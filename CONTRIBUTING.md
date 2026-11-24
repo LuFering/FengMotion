@@ -23,6 +23,13 @@ git switch -c fix/your-topic
 常用检查：
 
 ```bash
+# 仓库级：AI 入口、链接与文档同步检查
+node scripts/verify-docs-sync.mjs --working-tree
+node --test scripts/verify-docs-sync.test.mjs
+
+# 可选：为本机一键启用 Git pre-commit 与 Claude Code Stop 文档门禁
+bash scripts/install-agent-hooks.sh
+
 # 桌面端
 cd frontend
 npm install

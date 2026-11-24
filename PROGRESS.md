@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-11-24 · AI 入口分层与文档同步门禁
+
+建立跨端 AI 协作入口与自动化文档同步校验（决策记录见 [docs/decisions/2026-11-24-agent-doc-sync-workflow.md](docs/decisions/2026-11-24-agent-doc-sync-workflow.md)）：
+
+- 仓库根新增 [AGENTS.md](AGENTS.md) 与 [CLAUDE.md](CLAUDE.md)，`backend/`、`frontend/`、`desktop/` 设立各自子树 `AGENTS.md` / `CLAUDE.md`，统一定义「代码改动 → 项目规划/进度文档落点路由表」、字符预算与 Trivial 豁免口径。
+- 新增仓库级决策记录目录 [docs/decisions/](docs/decisions/README.md)。
+- 新增零依赖校验脚本 [scripts/verify-docs-sync.mjs](scripts/verify-docs-sync.mjs) 与单元测试 [scripts/verify-docs-sync.test.mjs](scripts/verify-docs-sync.test.mjs)，覆盖入口预算、死链、路径脱敏、`CHANGELOG.md` 唯一置顶 `## 未发布` 校验与按端归属文档同步校验；配套 Git `pre-commit` 钩子、Claude Code `Stop` 钩子（按当前轮 `transcript_path` 精准判定，消除脏工作区误放行与纯问答误拦截，并带 `stop_hook_active` 防循环）、一键启用脚本 [scripts/install-agent-hooks.sh](scripts/install-agent-hooks.sh)，并接入 CI（[.github/workflows/checks.yml](.github/workflows/checks.yml) `docs-contracts`）与 PR 模板。
+- 本项为研发流程与文档治理变更，未修改后端/前端/桌面运行时业务代码，未替换本机安装资源。
+
 ### 2026-11-24 · 后端连续复核（进行中）
 
 单帧PNG真实解码、素材删除事务保护、损坏场景拒绝与显式历史恢复均已通过隔离测试和真实运行。最近完整构建890项零失败、1跳过，Node30项通过。继续新增后台版本技术核验（文件/媒体规格/轨道/快照），已通过定向回归、待实际成片核验；它明确不等于视觉审片，不启用通用checkExecution或交付通过。没有替换8090的运行JAR，前端设计仍由独立工作负责。
