@@ -6,6 +6,14 @@
 
 ## 当前状态
 
+### 2026-11-24 · 后端子进程治理与产物生命周期收口
+
+- **子进程树终止与敏感信息脱敏**：在 `ProcessOutput` 统一 `terminate(Process)`（清理后代与父进程，等待回收并保留线程中断标记）与 `redact(String)`（对 Bearer/Authorization、`sk-*`、`api_key`/`token`/`secret`/`password` 及 URL 内嵌凭据脱敏）。已接入 `ProjectFilmRenderer`、`RemotionRenderer`、`WorkflowToolRunner`、`ThumbnailService`、`VideoTimelineProbe`、`SourceTargetInspector`、`ShotCandidateService`、`DshLauncher`、`DshDirectTextModel` 与 `DshModelCatalog`（已通过）。
+- **DSH 探活超时与临时文件清理**：修复 `DshLauncher.probeVersion` 先阻塞读流再等待超时的问题，改为重定向到有界临时文件后限时等待并限制 64 KiB 读取；`startSdk` 生成的流式插件临时 overlay 在 `DshProcess.close()` 或启动失败时立即删除，不再依赖进程退出才清理（已通过）。
+- **备份与封面缓存收口**：`SceneVersionService.restore`、`SceneElementEditService` 与 `ShotCandidateService.commit` 在数据库提交确认后改用 `commitAndDiscardBackup()` 清理 `.fengmotion/restore-backups/` 副本（提交结果不确定时仍保留 pending 供恢复）；`ProjectPosterController` 在视频替换重生成封面后清理同版本的过期 `.webp` 缓存；`ProjectFilmRenderService` 在捕获快照前提前拒绝无效或符号链接 `renders/` 目录；`SceneElementEditService` 补充空项目目录防御（已通过）。
+- **验证**：后端隔离测试 `mvn test` **915 项零失败、1 个可选实测跳过**，Node 测试 `node --test src/test/*.test.mjs` **13 项通过**（新增 `ProcessOutputTest` 2 项、`DshLauncherTest` 3 项及 3 项生命周期断言）。
+- **未验证边界与部署状态**：未在 Windows/macOS 实机验证；未触发真实外部模型/Remotion 实渲染；仅源码改动，未重新打包 JAR 或替换运行中的 `8090` 服务及桌面安装资源。
+
 ### 2026-11-24 · AI 入口分层与文档同步门禁
 
 建立跨端 AI 协作入口与自动化文档同步校验（决策记录见 [docs/decisions/2026-11-24-agent-doc-sync-workflow.md](docs/decisions/2026-11-24-agent-doc-sync-workflow.md)）：

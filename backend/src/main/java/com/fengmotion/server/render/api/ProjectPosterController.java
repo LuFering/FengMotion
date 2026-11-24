@@ -57,11 +57,25 @@ public class ProjectPosterController {
                             "poster_video_changed", "抽帧期间视频发生变化，请重新读取封面");
                     if (Files.isSymbolicLink(control) || Files.isSymbolicLink(cache) || Files.isSymbolicLink(target)) throw invalid();
                     Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    pruneVersionPosters(cache, version, target.getFileName().toString());
                 } finally { Files.deleteIfExists(temporary); }
             }
             return ResponseEntity.ok().contentType(MediaType.parseMediaType("image/webp"))
                     .cacheControl(CacheControl.noCache()).eTag(videoHash).body(new FileSystemResource(target));
         }
+    }
+
+    private static void pruneVersionPosters(Path cache, long version, String keepName) {
+        String prefix = "v" + version + "-";
+        try (var entries = Files.list(cache)) {
+            for (Path entry : entries.toList()) {
+                String name = entry.getFileName().toString();
+                if (!name.equals(keepName) && name.startsWith(prefix) && name.endsWith(".webp")
+                        && !Files.isSymbolicLink(entry) && Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.deleteIfExists(entry);
+                }
+            }
+        } catch (IOException ignored) { }
     }
 
     private static ApiException invalid() {

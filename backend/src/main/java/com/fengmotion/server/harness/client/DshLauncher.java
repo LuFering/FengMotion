@@ -61,12 +61,13 @@ public class DshLauncher {
            从任何其他地方都看不出是路径没解析到、还是 dsh 没接受 patch 参数。 */
         LOG.info("stream plugin: resolved={} exists={}", plugin,
                 plugin != null && java.nio.file.Files.isRegularFile(plugin.resolve("index.js")));
+        Path overlay = null;
         if (plugin != null) {
-            Path overlay = writePluginOverlay(plugin);
+            overlay = writePluginOverlay(plugin);
             if (overlay != null) {
                 command.add("--patch");
                 command.add(overlay.toString());
-                LOG.info("stream plugin: overlay={} args={}", overlay, command);
+                LOG.info("stream plugin: overlay={} argCount={}", overlay, command.size());
             } else {
                 LOG.warn("stream plugin: overlay 写入失败，退回整段到达模式（无逐字效果）");
             }
@@ -82,8 +83,19 @@ public class DshLauncher {
         // 项目指引里的接口示例用这个变量拼地址，见 LocalApiUrl
         apiUrl.applyTo(environment);
 
-        Process process = builder.start();
-        return new DshProcess(process);
+        Path createdOverlay = overlay;
+        try {
+            Process process = builder.start();
+            try {
+                return new DshProcess(process, false, () -> deleteQuietly(createdOverlay));
+            } catch (IOException | RuntimeException failure) {
+                com.fengmotion.server.common.ProcessOutput.terminate(process);
+                throw failure;
+            }
+        } catch (IOException | RuntimeException failure) {
+            deleteQuietly(createdOverlay);
+            throw failure;
+        }
     }
 
     /**
@@ -102,7 +114,6 @@ public class DshLauncher {
         }
         try {
             Path overlay = java.nio.file.Files.createTempFile("fengmotion-stream-", ".patch.yml");
-            overlay.toFile().deleteOnExit();
             String content = """
                     - insert:
                         - id: fengmotion-stream
@@ -115,6 +126,13 @@ public class DshLauncher {
         }
     }
 
+    private static void deleteQuietly(Path path) {
+        if (path == null) return;
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) { }
+    }
+
     /**
      * 探测引擎版本。
      *
@@ -125,33 +143,30 @@ public class DshLauncher {
      */
     public String probeVersion() {
         List<String> command = List.of(properties.getBin(), "--version");
+        Path outputFile = null;
+        Process process = null;
         try {
-            Process process = new ProcessBuilder(command)
+            outputFile = Files.createTempFile("fm-dsh-probe-", ".log");
+            process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
+                    .redirectOutput(outputFile.toFile())
                     .start();
-            StringBuilder output = new StringBuilder();
-            try (var reader = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append('\n');
-                }
-            }
             if (!process.waitFor(properties.getProbeTimeoutMs(), TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
                 return null;
             }
             if (process.exitValue() != 0) {
                 return null;
             }
-            String text = output.toString().trim();
+            String text = com.fengmotion.server.common.ProcessOutput.read(outputFile, 65536).trim();
             return text.isEmpty() ? null : text;
-        } catch (IOException notFound) {
-            // 命令不存在：这是「引擎不可用」，不是服务出错，因此返回 null 交给上层表述。
+        } catch (IOException | com.fengmotion.server.common.ApiException unavailable) {
             return null;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return null;
+        } finally {
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
+            deleteQuietly(outputFile);
         }
     }
 

@@ -58,7 +58,7 @@ public class VideoTimelineProbe {
             Thread.currentThread().interrupt();
             throw unavailable();
         } finally {
-            if (process != null && process.isAlive()) process.destroyForcibly();
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
             if (output != null) try { Files.deleteIfExists(output); } catch (IOException ignored) { }
         }
     }

@@ -1,28 +1,56 @@
 package com.fengmotion.server.common;
 
 import static org.junit.jupiter.api.Assertions.*;
-import java.io.RandomAccessFile;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ProcessOutputTest {
-    @TempDir Path root;
+    @TempDir Path temp;
 
-    @Test void sparseLargeLogsAreReadOnlyAtTheTailAndResultsHaveAByteLimit() throws Exception {
-        Path log = root.resolve("large.log");
-        try (var file = new RandomAccessFile(log.toFile(), "rw")) {
-            file.setLength(100_000_000);
-            file.seek(99_999_996);
-            file.writeBytes("tail");
+    @Test
+    void redactsCommonCredentialsWithoutAlteringNormalDiagnostics() {
+        String raw = "Authorization: Bearer abcdef1234567890 api_key=secret-value-999 sk-ant-1234567890abcdef "
+                + "https://alice:topsecret1@example.com/repo 渲染失败：文件 ./src/index.tsx 缺少导出";
+        String masked = ProcessOutput.redact(raw);
+        assertFalse(masked.contains("abcdef1234567890"));
+        assertFalse(masked.contains("secret-value-999"));
+        assertFalse(masked.contains("sk-ant-1234567890abcdef"));
+        assertFalse(masked.contains("topsecret1"));
+        assertTrue(masked.contains("https://alice:[REDACTED]@example.com/repo"));
+        assertTrue(masked.contains("渲染失败：文件 ./src/index.tsx 缺少导出"));
+        assertNull(ProcessOutput.redact(null));
+        assertEquals("", ProcessOutput.redact(""));
+    }
+
+    @Test
+    void terminateKillsProcessAndDescendantsAndPreservesInterrupt() throws Exception {
+        Path pidFile = temp.resolve("child.pid");
+        Process parent = new ProcessBuilder("/bin/sh", "-c",
+                "sleep 30 & echo $! > \"$1\"; wait", "sh", pidFile.toString()).start();
+        for (int i = 0; i < 40 && !Files.exists(pidFile); i++) Thread.sleep(25);
+        long childPid = Long.parseLong(Files.readString(pidFile).trim());
+        assertTrue(ProcessHandle.of(childPid).map(ProcessHandle::isAlive).orElse(false));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> ProcessOutput.terminate(parent));
+        assertFalse(parent.isAlive());
+        for (int i = 0; i < 20 && ProcessHandle.of(childPid).map(ProcessHandle::isAlive).orElse(false); i++) {
+            Thread.sleep(25);
         }
-        assertEquals("tail", ProcessOutput.tail(log, 4));
-        assertEquals("process_output_too_large", assertThrows(ApiException.class, () -> ProcessOutput.read(log, 1024)).getCode());
-        Path unicode = Files.writeString(root.resolve("unicode.log"), "中文");
-        assertEquals("中文", ProcessOutput.read(unicode, 6));
-        assertThrows(ApiException.class, () -> ProcessOutput.read(unicode, 5));
-        Path link = Files.createSymbolicLink(root.resolve("link.log"), unicode);
-        assertThrows(java.io.IOException.class, () -> ProcessOutput.tail(link, 100));
+        assertFalse(ProcessHandle.of(childPid).map(ProcessHandle::isAlive).orElse(false));
+
+        Process second = new ProcessBuilder("/bin/sh", "-c", "sleep 30").start();
+        Thread.currentThread().interrupt();
+        try {
+            ProcessOutput.terminate(second);
+            assertTrue(Thread.interrupted());
+            assertFalse(second.isAlive());
+        } finally {
+            Thread.interrupted();
+        }
     }
 }

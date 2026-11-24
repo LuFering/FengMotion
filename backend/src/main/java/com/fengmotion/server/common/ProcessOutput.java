@@ -7,10 +7,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 
 public final class ProcessOutput {
+    private static final Pattern BEARER_HEADER = Pattern.compile("(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;\"']+");
+    private static final Pattern BEARER_TOKEN = Pattern.compile("(?i)\\bbearer\\s+[A-Za-z0-9._~+/-]{8,}=*");
+    private static final Pattern PREFIXED_KEY = Pattern.compile("\\b(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,})\\b");
+    private static final Pattern KEY_VALUE_SECRET = Pattern.compile("(?i)((?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|secret|password|passwd)\\s*[:=]\\s*[\"']?)([^\\s,;\"'&]{4,})([\"']?)");
+    private static final Pattern URL_CREDENTIALS = Pattern.compile("([a-zA-Z][a-zA-Z0-9+.-]*://[^\\s:@/]+:)[^\\s@/]+(@)");
+
     private ProcessOutput() { }
 
     public static String read(Path file, int maxBytes) throws IOException {
@@ -32,5 +41,35 @@ public final class ProcessOutput {
             while (buffer.hasRemaining() && channel.read(buffer) > 0) { }
             return new String(buffer.array(), 0, buffer.position(), StandardCharsets.UTF_8);
         }
+    }
+
+    /** 终止进程及其所有后代，等待内核回收并保留当前线程的中断标记。 */
+    public static void terminate(Process process) {
+        if (process == null) return;
+        List<ProcessHandle> descendants = List.of();
+        try {
+            descendants = process.descendants().toList();
+        } catch (RuntimeException ignored) { }
+        descendants.forEach(ProcessHandle::destroyForcibly);
+        if (process.isAlive()) process.destroyForcibly();
+        boolean interrupted = Thread.interrupted();
+        try {
+            process.waitFor(2, TimeUnit.SECONDS);
+        } catch (InterruptedException failure) {
+            interrupted = true;
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+        descendants.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+    }
+
+    /** 脱敏子进程诊断日志与报错文本中的常见凭据，避免把密钥写进日志或 HTTP 错误。 */
+    public static String redact(String text) {
+        if (text == null || text.isEmpty()) return text;
+        String masked = BEARER_HEADER.matcher(text).replaceAll("$1[REDACTED]");
+        masked = BEARER_TOKEN.matcher(masked).replaceAll("Bearer [REDACTED]");
+        masked = PREFIXED_KEY.matcher(masked).replaceAll("[REDACTED]");
+        masked = KEY_VALUE_SECRET.matcher(masked).replaceAll("$1[REDACTED]$3");
+        return URL_CREDENTIALS.matcher(masked).replaceAll("$1[REDACTED]$2");
     }
 }

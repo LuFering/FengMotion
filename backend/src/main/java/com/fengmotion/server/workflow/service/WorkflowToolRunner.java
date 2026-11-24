@@ -184,19 +184,17 @@ public class WorkflowToolRunner {
                             "工作流工具超时（超过 " + timeoutSeconds + " 秒）");
                 }
             } finally {
-                if (process.isAlive()) {
-                    process.descendants().forEach(ProcessHandle::destroyForcibly);
-                    process.destroyForcibly();
-                }
+                com.fengmotion.server.common.ProcessOutput.terminate(process);
             }
 
             String stdout = com.fengmotion.server.common.ProcessOutput.read(stdoutFile, 2_097_152);
-            String stderr = com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384);
+            String stderr = com.fengmotion.server.common.ProcessOutput.redact(
+                    com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384));
             if (process.exitValue() != 0) {
                 log.warn("workflow 工具失败：{} exit={} stderr={}",
                         command.get(1), process.exitValue(), stderr.trim());
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "workflow_tool_failed",
-                        stderr.isBlank() ? stdout.trim() : stderr.trim());
+                        stderr.isBlank() ? com.fengmotion.server.common.ProcessOutput.redact(stdout.trim()) : stderr.trim());
             }
             log.info("workflow 工具完成：{}", command.get(1));
             return stdout;

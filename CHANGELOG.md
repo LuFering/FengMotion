@@ -4,6 +4,10 @@
 
 ## 未发布
 
+### 后端
+- 统一各子进程退出清理与诊断脱敏（`ProcessOutput.terminate` / `redact`），补齐 `DshLauncher.probeVersion` 超时与输出容量约束，会话结束即清理临时流式插件 overlay。
+- `SceneVersionService.restore`、`SceneElementEditService` 与 `ShotCandidateService` 在确认提交后清理已完成恢复备份目录，封面缓存替换后清理同版本过期封面，渲染前前置拦截无效/软链 `renders/` 目录。
+
 ### 研发流程与文档治理
 - 新增仓库根与 `backend/`、`frontend/`、`desktop/` 分层 `AGENTS.md` / `CLAUDE.md` 入口，明确代码改动后的项目规划与进度文档落点路由表。
 - 新增仓库级决策目录 `docs/decisions/`、自动化校验脚本 `scripts/verify-docs-sync.mjs`（含 `CHANGELOG.md` 唯一置顶 `## 未发布` 校验与按端归属文档校验）、Git `pre-commit` 与 Claude Code `Stop` 钩子（按本轮 transcript 精准拦截，防止脏工作区误放行），以及 CI `docs-contracts` 门禁。

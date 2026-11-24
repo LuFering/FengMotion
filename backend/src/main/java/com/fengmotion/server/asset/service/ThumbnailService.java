@@ -228,23 +228,20 @@ public class ThumbnailService {
                     .redirectError(err.toFile());
             process = builder.start();
             if (!process.waitFor(FFMPEG_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
+                com.fengmotion.server.common.ProcessOutput.terminate(process);
                 log.warn("外部命令超时：{}", command.get(0));
                 return null;
             }
             if (process.exitValue() != 0) {
-                String error = com.fengmotion.server.common.ProcessOutput.tail(err, 16384);
+                String error = com.fengmotion.server.common.ProcessOutput.redact(
+                        com.fengmotion.server.common.ProcessOutput.tail(err, 16384));
                 log.debug("外部命令失败（{}）：{}", process.exitValue(), error.strip());
                 return null;
             }
             if (Files.size(out) > 65536) return null;
             return com.fengmotion.server.common.ProcessOutput.read(out, 65536);
         } finally {
-            if(process!=null && process.isAlive()) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
-            }
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
             Files.deleteIfExists(out);
             Files.deleteIfExists(err);
         }

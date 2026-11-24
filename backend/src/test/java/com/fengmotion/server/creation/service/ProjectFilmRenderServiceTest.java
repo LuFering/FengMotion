@@ -42,8 +42,19 @@ class ProjectFilmRenderServiceTest {
             var service=service(root,mock(ProjectSceneRepository.class),renderer,mock(CreationStateStore.class));
             assertEquals("render_path_invalid",assertThrows(ApiException.class,()->service.render("project","render")).getCode());
             verify(renderer,never()).render(any(),any(),any());
+            assertFalse(Files.exists(root.resolve(".fengmotion/source-snapshots")));
             try(var files=Files.list(outside)) { assertEquals(0,files.count()); }
         } finally { Files.delete(outside); }
+    }
+
+    @Test void rejectsNonDirectoryRenderPathBeforeCapturingSnapshot() throws Exception {
+        Path root = projectRoot();
+        Files.writeString(root.resolve("renders"), "not-a-directory");
+        var renderer = mock(ProjectFilmRenderer.class);
+        var service = service(root, mock(ProjectSceneRepository.class), renderer, mock(CreationStateStore.class));
+        assertEquals("render_path_invalid", assertThrows(ApiException.class, () -> service.render("project", "render")).getCode());
+        verify(renderer, never()).render(any(), any(), any());
+        assertFalse(Files.exists(root.resolve(".fengmotion/source-snapshots")));
     }
 
     @Test

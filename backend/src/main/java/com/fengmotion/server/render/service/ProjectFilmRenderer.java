@@ -153,7 +153,7 @@ public class ProjectFilmRenderer {
                 /* 超时必须杀掉整棵进程树：node 会拉起 Chromium，
                    只杀父进程会留下占满 CPU 的孤儿。 */
                 killTree(process);
-                String tail = readTail(stderrFile);
+                String tail = com.fengmotion.server.common.ProcessOutput.redact(readTail(stderrFile));
                 log.warn("项目工程渲染超时（{}秒）：{}", timeoutSeconds, tail);
                 throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "render_timeout",
                         "渲染超时（超过 " + timeoutSeconds + " 秒）。可以调大 "
@@ -167,6 +167,7 @@ public class ProjectFilmRenderer {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "renderer_unavailable",
                     "无法启动渲染进程（需要 node）：" + failure.getMessage());
         } finally {
+            killTree(process);
             deleteQuietly(stdoutFile);
             deleteQuietly(stderrFile);
         }
@@ -202,6 +203,7 @@ public class ProjectFilmRenderer {
         if (exitCode != 0 || node == null || !node.path("ok").asBoolean(false)) {
             String reason = node != null ? node.path("error").asText("") : "";
             if (reason.isBlank()) reason = readTailFrom(stderr);
+            reason = com.fengmotion.server.common.ProcessOutput.redact(reason);
             if (reason.startsWith("frame_out_of_range:")) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "frame_out_of_range", reason);
             }
@@ -237,9 +239,7 @@ public class ProjectFilmRenderer {
      * @param process 进程
      */
     private void killTree(Process process) {
-        if (process == null) return;
-        process.descendants().forEach(ProcessHandle::destroyForcibly);
-        process.destroyForcibly();
+        com.fengmotion.server.common.ProcessOutput.terminate(process);
     }
 
     /**

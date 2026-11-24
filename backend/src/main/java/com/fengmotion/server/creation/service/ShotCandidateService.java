@@ -328,7 +328,7 @@ public class ShotCandidateService {
                         ProjectSceneVersion.SOURCE_SHOT_EDIT, null));
                 if (nextVersion.isEmpty()) throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict",
                         "项目在提交镜头候选期间已更新，本次结果未提交");
-                recovery.commit();
+                recovery.commitAndDiscardBackup();
                 ObjectNode saved = candidate.deepCopy().put("status", "committed")
                         .put("committedVersion", nextVersion.get()).put("artifactPath", artifactPath)
                         .put("sourceHash", newHash).put("durationInFrames", rendered.durationInFrames())
@@ -486,22 +486,27 @@ public class ShotCandidateService {
                     "-vn", "-af", "apad,atrim=duration=" + duration, "-ac", "2", "-ar", "48000",
                     "-c:a", "pcm_s16le", output.toString());
             Process process = new ProcessBuilder(command).redirectError(logFile.toFile()).start();
-            boolean finished;
             try {
-                finished = process.waitFor(AUDIO_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                process.destroyForcibly();
-                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "shot_audio_interrupted", "准备候选旁白时被中断");
+                boolean finished;
+                try {
+                    finished = process.waitFor(AUDIO_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "shot_audio_interrupted", "准备候选旁白时被中断");
+                }
+                if (!finished) {
+                    throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "shot_audio_timeout", "准备候选旁白超时");
+                }
+                if (process.exitValue() != 0 || !Files.isRegularFile(output, LinkOption.NOFOLLOW_LINKS)) {
+                    String detail = com.fengmotion.server.common.ProcessOutput.redact(
+                            com.fengmotion.server.common.ProcessOutput.tail(logFile, 4096)).trim();
+                    if (!detail.isEmpty()) log.warn("候选旁白截取失败 exit={} stderr={}", process.exitValue(), detail);
+                    throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "shot_audio_unavailable", "无法截取该镜头对应的旁白");
+                }
+                return "voiceover.wav";
+            } finally {
+                com.fengmotion.server.common.ProcessOutput.terminate(process);
             }
-            if (!finished) {
-                process.destroyForcibly();
-                throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "shot_audio_timeout", "准备候选旁白超时");
-            }
-            if (process.exitValue() != 0 || !Files.isRegularFile(output, LinkOption.NOFOLLOW_LINKS)) {
-                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "shot_audio_unavailable", "无法截取该镜头对应的旁白");
-            }
-            return "voiceover.wav";
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "shot_audio_unavailable", "本机 ffmpeg 不可用，无法生成带旁白的候选预览");
         } finally {

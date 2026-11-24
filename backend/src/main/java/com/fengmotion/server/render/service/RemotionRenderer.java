@@ -140,13 +140,11 @@ public class RemotionRenderer {
                             "渲染超时（超过 " + timeoutSeconds + " 秒）");
                 }
             } finally {
-                if (process.isAlive()) {
-                    process.descendants().forEach(ProcessHandle::destroyForcibly);
-                    process.destroyForcibly();
-                }
+                com.fengmotion.server.common.ProcessOutput.terminate(process);
             }
             String stdout = com.fengmotion.server.common.ProcessOutput.read(stdoutFile, 2_097_152).trim();
-            String stderr = com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384).trim();
+            String stderr = com.fengmotion.server.common.ProcessOutput.redact(
+                    com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384).trim());
             if (process.exitValue() != 0) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "render_failed", "渲染进程异常退出：" + tail(stderr, 400));
             log.info("render：node={} project={} stdout长度={} stderr长度={}",

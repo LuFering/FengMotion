@@ -69,11 +69,7 @@ public class DshModelCatalog {
             Thread.currentThread().interrupt();
             return List.of();
         } finally {
-            if (process != null) {
-                process.destroyForcibly();
-                try { process.waitFor(2, TimeUnit.SECONDS); }
-                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
-            }
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
             if (dir != null) {
                 try (var files = Files.list(dir)) {
                     for (Path file : files.toList()) Files.deleteIfExists(file);

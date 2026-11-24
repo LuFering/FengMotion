@@ -2,6 +2,7 @@ package com.fengmotion.server.creation.service;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -102,16 +103,17 @@ public class ProjectFilmRenderService {
         if (request != null && request.baseVersion() != baseVersion) {
             throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict", "当前版本已变化，请重新核对工作稿后出片");
         }
+        Path renders = root.resolve("renders");
+        if (Files.isSymbolicLink(renders)
+                || (Files.exists(renders, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(renders, LinkOption.NOFOLLOW_LINKS))) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "render_path_invalid", "渲染目录无效或不能是符号链接");
+        }
         readConfig(root, requireShots);
         String sourceSnapshot = sourceSnapshots.captureVerified(root,request==null
                 ? com.fengmotion.server.project.service.ProjectWorktreeService.fingerprint(root) : request.sourceHash());
 
         String fileName = "project-" + Instant.now().toEpochMilli() + "-" + UUID.randomUUID() + ".mp4";
-        Path output = root.resolve("renders").resolve(fileName);
-        if(Files.isSymbolicLink(root.resolve("renders"))) {
-            sourceSnapshots.discard(root,sourceSnapshot);
-            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,"render_path_invalid","渲染目录不能是符号链接");
-        }
+        Path output = renders.resolve(fileName);
         Instant startedAt = Instant.now();
         try {
             Path renderRoot = sourceSnapshots.resolve(root, sourceSnapshot);
