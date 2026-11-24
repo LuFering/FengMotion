@@ -26,7 +26,10 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
-@custom-variant dark (&:is(.dark *));
+/* `dark:` 变体跟随全局主题：App 只在 <html> 上写 data-theme（dark / light / tactile），
+   从不加 `.dark` class。原先只认 `.dark *`，shared/ui 里的 `dark:` 样式在全应用都不生效。
+   保留 `.dark` 是给局部自带深色开关的子树（如聊天输入框）用。 */
+@custom-variant dark (&:is([data-theme="dark"] *, .dark *));
 
 /* ═══════════════════════════════════════════════════════════════
    FengMotion · 设计系统

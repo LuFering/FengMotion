@@ -24,12 +24,12 @@
 .mya-pending-btn:focus-visible { opacity: 1; transform: translateY(0); }
 /* 已加入：常驻显示并点亮 —— 这是"已经在待发送里"的唯一标记，
    不再另加一个大标签，免得素材库被标签淹没。 */
-.mya-pending-btn[data-added] { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 55%, transparent); }
+.mya-pending-btn[data-added] { color: var(--acc-fg, var(--acc)); border-color: color-mix(in srgb, var(--acc) 55%, transparent); }
 .mya-card[data-pending] .mya-thumb { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--acc) 45%, transparent); }
 
 /* 批量工具栏里的「加入待发送」：多选之后的主操作，用强调色 */
 .mya-batch-pending {
-  color: var(--acc) !important;
+  color: var(--acc-fg, var(--acc)) !important;
   font-weight: 650;
   border-color: color-mix(in srgb, var(--acc) 45%, transparent) !important;
 }
@@ -37,7 +37,7 @@
 
 /* 检查器里的「加入待发送」 */
 .mya-actrow-use { margin-bottom: 6px; }
-.mya-use-btn { color: var(--acc) !important; }
+.mya-use-btn { color: var(--acc-fg, var(--acc)) !important; }
 .mya-use-btn[data-added] { color: var(--ok, #2e7d32) !important; }
 
 /* ── 对话输入框里的附件：显示用途 ─────────────────────────────── */

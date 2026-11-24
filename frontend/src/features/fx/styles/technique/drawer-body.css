@@ -90,3 +90,17 @@
    但 'video-shotcraft' 这种项目名是单个词，拆成两行读起来像两个值。 */
 .fx-modal .fx-io dd { overflow-wrap: anywhere; word-break: normal; }
 .fx-modal .fx-io dd:not(:has(a)) { white-space: nowrap; }
+
+/* 加载中（与「没有预览」的空底纹区分）：在底纹上叠一层扫光，默认跟随 --fg。 */
+.fxc-media-loading { overflow: hidden; }
+.fxc-media-loading::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--fg) 7%, transparent) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: fmShimmer 1.4s var(--fm-ease) infinite;
+}
+/* 原始画面预览区固定 #08090b 黑底、不随主题：这里才用白色扫光（卡片媒体区底色是 --inset，浅色主题下白光看不见） */
+.fx-original-preview .fxc-media-loading::after { background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.06) 50%, transparent 80%); }
+@media (prefers-reduced-motion: reduce) { .fxc-media-loading::after { animation: none; } }
+/* 扫光压到文字下面：.fxc-media-empty 自带 z-index:0 的层叠上下文 */
+.fxc-media-loading::after { z-index: -1; }

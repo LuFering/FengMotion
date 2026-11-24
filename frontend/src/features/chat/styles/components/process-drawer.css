@@ -42,7 +42,7 @@
   background: color-mix(in srgb, var(--tx, var(--fg)) 6%, transparent);
   color: var(--tx2, var(--dim));
 }
-.pd[data-running] .pd-icon { background: color-mix(in srgb, var(--acc) 12%, transparent); color: var(--acc); }
+.pd[data-running] .pd-icon { background: color-mix(in srgb, var(--acc) 12%, transparent); color: var(--acc-fg, var(--acc)); }
 .pd-icon-svg { width: 14px; height: 14px; }
 
 .pd-title {

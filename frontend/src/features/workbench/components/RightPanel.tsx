@@ -106,7 +106,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
      与对话界面同一套派生逻辑：模型列表以**后端目录**为准
      （`/api/harnesses/{id}/models`），本地 harness.models 只是产品侧写的名字，
      与 DSH 实际路由的模型对不上。 */
-  const { backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, workbenchEffort } = useComposerEngine()
+  const { harnessLoading, backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, workbenchEffort } = useComposerEngine()
 
   /* 草稿只在提交成功后清空：失败时保留输入，用户改一个字就能重发，
      而不用把整段要求重写一遍。onSubmit 返回是否成功。 */
@@ -209,11 +209,11 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             />
             {keepNotes && <button type="button" className="wb-keep-summary" onClick={() => onOpenReview('brief')} title={keepNotes}>始终保留：{keepNotes}</button>}
             {adjustPendingConfirm && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 my-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs text-amber-500">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 my-1.5 rounded-lg bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] border border-[color-mix(in_srgb,var(--warn)_25%,transparent)] text-xs text-[var(--warn)]">
                 <span>上一轮目标已清除，请选定新目标；或</span>
                 <button
                   type="button"
-                  className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 font-medium text-[11px] text-amber-500 transition-colors"
+                  className="px-2 py-0.5 rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] font-medium text-[11px] text-[var(--warn)] transition-colors"
                   onClick={onConfirmWholeProject}
                 >
                   确认整片修改
@@ -222,6 +222,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             )}
             <LeiBoxComposer
               harnesses={composerHarnesses}
+              harnessLoading={harnessLoading}
               harness={selectedHarness?.id}
               onHarnessChange={setHarnessId}
               selectedModel={backendModels.length ? effectiveModel : undefined}

@@ -10,7 +10,7 @@
 }
 #pane-flow .wb-a2.wb-studio .wb-result-details { min-width: 0; flex: 1; }
 #pane-flow .wb-a2.wb-studio .wb-result-details summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
-#pane-flow .wb-a2.wb-studio .wb-result-details summary:hover .wb-result-toggle { color: var(--acc); background: var(--hole); }
+#pane-flow .wb-a2.wb-studio .wb-result-details summary:hover .wb-result-toggle { color: var(--acc-fg, var(--acc)); background: var(--hole); }
 #pane-flow .wb-a2.wb-studio .wb-result-details summary::-webkit-details-marker { display: none; }
 #pane-flow .wb-a2.wb-studio .wb-result-heading { color: var(--tx); font-size: 11px; font-weight: 600; white-space: nowrap; }
 #pane-flow .wb-a2.wb-studio .wb-result-preview { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

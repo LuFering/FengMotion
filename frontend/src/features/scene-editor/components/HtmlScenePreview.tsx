@@ -98,7 +98,7 @@ export function HtmlScenePreview({
               }
             }}
           />
-          {!ready && <div className="se-loading">正在加载真实源工程…</div>}
+          {!ready && <div className="se-loading" role="status">正在加载真实源工程…</div>}
         </>
       )}
     </div>

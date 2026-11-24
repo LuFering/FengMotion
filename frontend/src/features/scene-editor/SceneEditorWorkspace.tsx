@@ -421,10 +421,20 @@ export function SceneEditorWorkspace({
             </details>
           )}
         </>
+      ) : loading ? (
+        /* 读取源工程期间只画舞台骨架：原先与空状态共用，「新建 Remotion 场景」按钮在读取中就露出来，
+           点下去会覆盖正在读取的工程 */
+        <div className="se-empty" role="status" aria-label="正在读取源工程">
+          <div className="se-empty-skel" aria-hidden="true">
+            <span className="fm-skeleton-media" />
+            <span className="fm-skeleton-line fm-skeleton-line-wide" />
+            <span className="fm-skeleton-line" />
+          </div>
+        </div>
       ) : (
         <div className="se-empty">
           <UiIcon icon={SemIcons.film} size="xl" />
-          <h2>{loading ? '正在读取源工程…' : '这个项目还没有可编辑场景'}</h2>
+          <h2>这个项目还没有可编辑场景</h2>
           <p>
             {message || '可以新建 Remotion 场景，或导入已保存的场景 JSON。已渲染的 MP4 无法还原成原始图层。'}
           </p>

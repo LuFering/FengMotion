@@ -178,3 +178,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* 读取源工程期间的舞台骨架：一块 16:9 画面 + 两行字，代替空状态（读取中不该露出「新建」按钮） */
+.se-empty-skel { width: min(560px, 100%); display: flex; flex-direction: column; gap: 12px; }
+.se-empty-skel .fm-skeleton-media { border-radius: 10px; }

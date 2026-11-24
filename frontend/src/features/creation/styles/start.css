@@ -35,7 +35,7 @@
   border: 1px solid var(--line); border-radius: 999px;
   padding: 8px 16px; font-size: 13px; cursor: pointer;
 }
-.stc-chip[data-on] { border-color: var(--acc); color: var(--acc); background: color-mix(in srgb, var(--acc) 13%, transparent); font-weight: 600; }
+.stc-chip[data-on] { border-color: var(--acc); color: var(--acc-fg, var(--acc)); background: color-mix(in srgb, var(--acc) 13%, transparent); font-weight: 600; }
 .stc-chip-note { font-size: 12px; color: var(--hint, var(--dim)); }
 /* 归属项目：共享 MenuSelect，这里铺满整行、保持原输入框尺寸 */
 .fm-menubtn.stc-select {
@@ -54,7 +54,7 @@
 .stc-fine { font-size: 12px; color: var(--dim); margin-top: 8px; line-height: 1.5; }
 .stc-pro-toggle {
   margin-top: 14px; background: transparent; border: 1px solid var(--line); border-radius: 999px;
-  padding: 7px 14px; color: var(--acc); font-size: 13px; cursor: pointer;
+  padding: 7px 14px; color: var(--acc-fg, var(--acc)); font-size: 13px; cursor: pointer;
 }
 .stc-pro-toggle:hover { border-color: var(--acc); }
 .stc-pro { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 12px; }
@@ -71,7 +71,7 @@
   background: none; border: 1px solid var(--line); border-radius: 999px;
   color: var(--fg); padding: 4px 11px; font-size: 12.5px; cursor: pointer;
 }
-.stc-libs button:hover { border-color: var(--acc); color: var(--acc); }
+.stc-libs button:hover { border-color: var(--acc); color: var(--acc-fg, var(--acc)); }
 .stc-secondary {
   width: 100%; margin-top: 12px;
   background: transparent; color: var(--fg);

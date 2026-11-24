@@ -75,4 +75,4 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.set-pick-item-ck { flex: 0 0 13px; width: 13px; height: 13px; color: var(--acc); }
+.set-pick-item-ck { flex: 0 0 13px; width: 13px; height: 13px; color: var(--acc-fg, var(--acc)); }

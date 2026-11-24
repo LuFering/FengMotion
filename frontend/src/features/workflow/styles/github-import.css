@@ -567,7 +567,7 @@ html[data-theme='tactile'] .gi-dialog {
   font-size: 12.5px;
 }
 
-.gi-progress .gi-spin { color: var(--acc); }
+.gi-progress .gi-spin { color: var(--acc-fg, var(--acc)); }
 .gi-progress-stage { color: var(--tx); font-weight: 550; }
 .gi-progress-time { font-variant-numeric: tabular-nums; }
 .gi-progress > :last-child { margin-left: auto; }
@@ -867,3 +867,6 @@ html[data-theme='tactile'] .gi-dialog {
 /* 共享字段下拉在导入审阅里：类型列占满格子，处理方式固定宽度靠右 */
 .gi-inputs .gi-kind-menu { height: 30px; }
 .gi-commands .gi-decision-menu { flex: none; width: 150px; height: 30px; margin-left: auto; }
+
+/* 已导入包加载骨架：结构同真实包行，只是不可点 */
+.gi-rail-skel { pointer-events: none; }

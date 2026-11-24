@@ -115,6 +115,11 @@ export interface LeiBoxComposerProps {
   selectedModel?: string
   /** 已接入的引擎清单（官方胶囊第一级抽屉） */
   harnesses?: Array<{ id: string; name: string; iconUrl?: string; available?: boolean; models?: Array<{ id: string; name: string; reasoningEfforts?: string[] }> }>
+  /**
+   * 引擎清单还在探测。为真时给 composer 挂 `data-harness-loading`，
+   * 模型按钮显示骨架，而不是引擎自带的占位 ✦；探测失败也会变回假，骨架不会一直转。
+   */
+  harnessLoading?: boolean
   /** 当前引擎 id */
   harness?: string
   /** 用户在抽屉里换了引擎 */
@@ -145,6 +150,7 @@ export function LeiBoxComposer({
   models,
   selectedModel,
   harnesses,
+  harnessLoading = false,
   harness,
   onHarnessChange,
   modelsByHarness,
@@ -182,7 +188,7 @@ export function LeiBoxComposer({
   const [localEffort, setLocalEffort] = useState('medium')
   /* 绑定完成时用一次 setState 触发重渲染，好让下面「每次渲染都校验」的
      草稿回填 effect 立刻有机会跑一次（官方组件异步挂载，光靠 draft 变化不够）。 */
-  const [, setTextareaReady] = useState(false)
+  const [textareaReady, setTextareaReady] = useState(false)
   /* 递增即触发官方组件重新挂载：用于「发送键 ⇄ 停止键」切换
      （官方没有暴露重新绑定回调的接口）。 */
   const [remountTick, setRemountTick] = useState(0)
@@ -203,8 +209,8 @@ export function LeiBoxComposer({
   modelsRef.current = models
   const selectedRef = useRef(selectedModel)
   selectedRef.current = selectedModel
-  const hzRef = useRef({ harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing })
-  hzRef.current = { harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing }
+  const hzRef = useRef({ harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing, harnessLoading })
+  hzRef.current = { harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing, harnessLoading }
   const modelCbRef = useRef(onModelChange)
   modelCbRef.current = onModelChange
   const thinkCbRef = useRef(onThinkingChange)
@@ -314,6 +320,17 @@ export function LeiBoxComposer({
       modelsByHarness: modelsByHarness ?? {},
     })
   }, [harnesses, harness, modelsByHarness, effectiveEffort, modelTrigger, showContextRing])
+
+  /* 引擎清单探测中：给 composer 挂 data-harness-loading，模型按钮显示骨架。
+     composer 在官方组件的 shadow DOM 里、异步挂载，所以等 textarea 就绪
+     （此时 flatten 已完成）或重挂载后再同步；探测结束（含失败）即移除。 */
+  useEffect(() => {
+    const surface = hostRef.current?.querySelector('[data-motion-surface]') as HTMLElement | null
+    const composer = surface?.shadowRoot?.querySelector('.original-composer-container') as HTMLElement | null
+    if (!composer) return
+    if (harnessLoading) composer.setAttribute('data-harness-loading', '')
+    else composer.removeAttribute('data-harness-loading')
+  }, [harnessLoading, textareaReady, remountTick])
 
   /* 上下文数据后到（一轮跑完才有），所以单独一个 effect 推给官方组件。
      官方 update() 内部会整包合并并重渲染，圆圈与它自己的分档面板一起刷新。 */

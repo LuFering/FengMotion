@@ -5,6 +5,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { LayoutGrid01 } from '@untitledui/icons'
 import { UNGROUPED, type Session } from '@/features/chat/hooks/useSessions'
 import { SessionGroup } from '@/features/chat/components/conversation/SessionGroup'
+import { SessionListSkeleton } from '@/features/chat/components/ChatSkeleton'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import type { ProjectSummary } from '@/features/project/model/projects'
 
@@ -122,7 +123,10 @@ export function ConversationSidebar({ archiveFilter, collapsedGroups, createProj
 
       {/* 读取/创建的项目与对话状态：放在标题下方，标题始终锚在左栏顶部，
           不因一条错误被推下去。 */}
-      {props.projectsLoading && <p role="status" className="cv3-side-hint">正在加载项目…</p>}
+      {/* 列表还空着：画行骨架；已有内容只是在刷新：一行提示，不把已显示的列表往下推 */}
+      {props.projectsLoading && (props.projects.length === 0
+        ? <SessionListSkeleton rows={2} />
+        : <p role="status" className="cv3-side-hint">正在加载项目…</p>)}
       {props.projectsError && (
         <p role="alert" className="cv3-side-error">
           项目加载失败：{props.projectsError}
@@ -145,7 +149,9 @@ export function ConversationSidebar({ archiveFilter, collapsedGroups, createProj
       )}
       {/* 会话列表读取：加载中 / 失败(可重试) / 未读到都如实显示，
           不让「没读到」看起来像「没有对话」。 */}
-      {props.threads.loading && <p role="status" className="cv3-side-hint">正在加载对话…</p>}
+      {props.threads.loading && (props.threads.sessions.length === 0
+        ? <SessionListSkeleton rows={5} />
+        : <p role="status" className="cv3-side-hint">正在加载对话…</p>)}
       {props.sessionsError && (
         <p role="alert" className="cv3-side-error">
           对话加载失败：{props.sessionsError}

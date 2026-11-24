@@ -276,7 +276,17 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
                 调用链未接入，只记入本地意向清单，不会执行。
               </p>
               {projects?.loading ? (
-                <p className="fx-wf-empty" role="status">正在读取项目…</p>
+                /* 骨架沿用真实项目行（.fx-wf-item：28px 首字母方块 + 名称），读完不跳 */
+                <ul className="fx-wf-list" role="status" aria-label="正在读取项目">
+                  {[58, 44, 66].map((w) => (
+                    <li key={w} aria-hidden="true">
+                      <span className="fx-wf-item fx-wf-skel">
+                        <span className="fx-wf-mark" />
+                        <span className="fx-wf-name"><span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: `${w}%`, height: '0.72em' }} />{'​'}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               ) : projects?.error ? (
                 <p className="fx-wf-empty" role="alert">项目读取失败：{projects.error}</p>
               ) : !projects || projects.list.length === 0 ? (

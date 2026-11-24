@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { studioHttpApi, ApiError, type HarnessDescriptor, type HarnessModel } from '@/api'
 import type { CapabilityStatus } from '@/api/contracts'
 import { readDesktopRuntimeConfig } from '@/shared/lib/desktopBridge'
@@ -178,19 +178,91 @@ function readAgentStatus(payload: unknown): CapabilityStatus | null {
  * 不是探测结果，拿它冒充可用性等于把未接入说成已接入。
  */
 export function useHarnesses() {
-  const [probe, setProbe] = useState<HarnessProbe>({
-    // 初始必须是 probing 而不是 unknown：unknown 是「测了但读不到」的结论，
-    // 拿它当初始值会让首屏误报「状态未知」。
-    access: 'probing',
-    listState: 'loading',
-    harnesses: [],
-    cachedAt: null,
-    note: null,
-    modelsByHarness: {},
-  })
+  const probe = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 
-  const refresh = useCallback(async (force = false) => {
-    setProbe((prev) => ({ ...prev, access: 'probing', listState: 'loading', note: null }))
+  /**
+   * 挂载时按需探测：没有结果或结果过期才发请求，进行中的请求直接合用。
+   *
+   * 先等桌面壳注入后端地址（initDesktopApiBase）：地址没就绪就发请求，
+   * 会打到默认的 8080 而不是壳里配的地址，探测结果就是错的。
+   */
+  useEffect(() => {
+    if (!needsLoad()) return
+    void Promise.resolve()
+      .then(() => readDesktopRuntimeConfig())
+      .catch(() => undefined)
+      .then(() => load(false))
+  }, [])
+
+  return { ...probe, refresh }
+}
+
+/* ── 全局共享缓存 ──
+   原先每个调用方各自 useState、各拉一遍：对话页、工作台右栏、底部托盘同时挂着就把
+   capabilities / harnesses / models 各请求 N 次；每次切页面重新挂载又从空清单开始，
+   输入框模型按钮这段时间找不到选中引擎，显示引擎自带的占位 ✦（2026-11-24 实测对话页约 2s）。
+   现在全应用共用一份：新挂载直接拿上次结果，过期才在后台静默刷新（不回到 loading）。 */
+
+const INITIAL_PROBE: HarnessProbe = {
+  // 初始必须是 probing 而不是 unknown：unknown 是「测了但读不到」的结论，
+  // 拿它当初始值会让首屏误报「状态未知」。
+  access: 'probing',
+  listState: 'loading',
+  harnesses: [],
+  cachedAt: null,
+  note: null,
+  modelsByHarness: {},
+}
+
+/** 结果多久内算新鲜：切页面不再重探。设置里「重新检测」走 refresh(true)，不受此限。 */
+const FRESH_MS = 60_000
+
+let snapshot: HarnessProbe = INITIAL_PROBE
+/** 最近一次拿到引擎清单（listState=ready）的时间；0 = 还没成功过。 */
+let loadedAt = 0
+let inflight: Promise<void> | null = null
+/** 每次探测递增；被更新的一次探测取代后，旧探测的结果不再发布。 */
+let generation = 0
+const listeners = new Set<() => void>()
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+function getSnapshot() {
+  return snapshot
+}
+
+function publish(next: HarnessProbe) {
+  snapshot = next
+  listeners.forEach((listener) => listener())
+}
+
+function needsLoad() {
+  if (inflight) return false
+  return loadedAt === 0 || Date.now() - loadedAt > FRESH_MS
+}
+
+/** 对外的重新探测。force=true：清单回到 loading，并让后端跳过它自己的缓存。 */
+function refresh(force = false): Promise<void> {
+  return load(force)
+}
+
+function load(force: boolean): Promise<void> {
+  if (inflight && !force) return inflight
+  const gen = ++generation
+  const task = probeOnce(force, gen).finally(() => {
+    if (generation === gen) inflight = null
+  })
+  inflight = task
+  return task
+}
+
+async function probeOnce(force: boolean, gen: number): Promise<void> {
+    /* 已有结果时的后台刷新不回到 loading：界面保持旧值，直到新值到 */
+    const hasData = loadedAt > 0
+    if (force || !hasData) publish({ ...snapshot, access: 'probing', listState: 'loading', note: null })
 
     // 两个请求互不阻塞，也不互相拖垮
     const [accessResult, listResult] = await Promise.allSettled([
@@ -238,6 +310,12 @@ export function useHarnesses() {
      * 为什么要单独拉：模型目录不在 `/api/harnesses` 里（后端实测该端点只给引擎元信息）。
      * 拉失败按引擎记，不影响其他引擎 —— 一个引擎的模型探测失败不该让整份清单作废。
      */
+    if (gen !== generation) return
+    /* 清单一到先发布：输入框马上能找到选中引擎和它的图标。模型目录先沿用上一次的
+       （首轮为空），逐个引擎拉完再补 —— 不让最慢的那个模型目录拖住整份清单。 */
+    publish({ access, listState, harnesses, cachedAt, note: accessNote ?? listNote, modelsByHarness: snapshot.modelsByHarness })
+    if (listState === 'ready') loadedAt = Date.now()
+
     const modelsByHarness: Record<string, HarnessModel[]> = {}
     await Promise.all(
       harnesses.map(async (h) => {
@@ -249,30 +327,6 @@ export function useHarnesses() {
       }),
     )
 
-    setProbe({ access, listState, harnesses, cachedAt, note: accessNote ?? listNote, modelsByHarness })
-  }, [])
-
-  /**
-   * 挂载时探测一次。不直接调 refresh()：它内部同步 setState，
-   * react 规则（set-state-in-effect）会判定为级联渲染。
-   *
-   * 先等桌面壳注入后端地址（initDesktopApiBase）：地址没就绪就发请求，
-   * 会打到默认的 8080 而不是壳里配的地址，探测结果就是错的。
-   */
-  useEffect(() => {
-    let cancelled = false
-    void Promise.resolve()
-      .then(() => readDesktopRuntimeConfig())
-      .then(() => {
-        if (!cancelled) return refresh()
-      })
-      .catch(() => {
-        if (!cancelled) return refresh()
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [refresh])
-
-  return { ...probe, refresh }
+    if (gen !== generation) return
+    publish({ ...snapshot, modelsByHarness })
 }

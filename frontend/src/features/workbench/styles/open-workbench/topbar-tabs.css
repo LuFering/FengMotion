@@ -116,7 +116,7 @@
 #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
   background: var(--sel, var(--hole));
   border-color: var(--line);
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 #pane-flow .wb-a2.wb-studio .wb-console-more {
   display: grid; place-items: center;
@@ -136,4 +136,4 @@
 #pane-flow .wb-a2.wb-studio .wb-switch-menu > button[role='menuitem'] {
   display: flex; width: 100%; align-items: center; gap: 10px; text-align: start;
 }
-#pane-flow .wb-a2.wb-studio .wb-switch-menu .wb-menu-check { flex: none; color: var(--acc); }
+#pane-flow .wb-a2.wb-studio .wb-switch-menu .wb-menu-check { flex: none; color: var(--acc-fg, var(--acc)); }

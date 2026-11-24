@@ -25,7 +25,8 @@ node --test tests/*.test.mjs
 ```
 
 - 界面/样式改动必须在真实浏览器截图核对（同视口、同主题、关键交互、空态/错误态与窄窗），构建通过不等于视觉达标；无法截图时须写明「未执行」及原因。
-- 用预览工具截图时，`preview_snapshot` 必须传 `includeImage: true`，否则只回传截图尺寸、看不到画面；也可传 `save: true`，再用 Read 读取返回的 PNG 路径。只拿到元数据时不得写「已目视核对」。
+- 用预览工具截图时，`preview_snapshot` 必须传 `includeImage: true`，否则只回传尺寸。
+- **不出帧兜底**：`preview_snapshot` 连续两次报 `not producing screenshot frames`（如在网页/手机端发起、桌面窗口在后台）时，**禁止重试或直接放弃**，必须立刻改用 `frontend/` 内置的 Playwright 无头浏览器运行 `node scripts/capture-themes.mjs --url <页面地址>`（参考 [assets-capture.mjs](tests/assets-capture.mjs)）生成 `dark / light / tactile` PNG，并用 Read 读图完成核对；仅拿到元数据时不得写「已目视核对」。
 
 ## 3. 前端文档同步落点
 

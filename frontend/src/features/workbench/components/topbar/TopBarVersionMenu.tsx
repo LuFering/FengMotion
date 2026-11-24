@@ -151,7 +151,7 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, deliv
                   )}
                 </div>
                 {isCurrent && (
-                  <UiIcon icon={SemIcons.check} size="sm" className="ml-auto text-[var(--acc)]" />
+                  <UiIcon icon={SemIcons.check} size="sm" className="ml-auto text-[var(--acc-fg,var(--acc))]" />
                 )}
               </DropdownMenuItem>
             )

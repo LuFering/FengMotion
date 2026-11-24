@@ -237,8 +237,9 @@ html[data-theme='tactile'] .wfl {
 .wfe-canvas .react-flow__controls { box-shadow: var(--shadow-base); border-radius: 10px; overflow: hidden; }
 .wfe-canvas .react-flow__controls-button { background: var(--panel); border-bottom: 1px solid var(--line); fill: var(--tx2); width: 26px; height: 26px; }
 .wfe-canvas .react-flow__controls-button:hover { background: var(--hover); }
-.wfe-canvas .react-flow__minimap { background: #1c1c21; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.wfe-canvas .react-flow__minimap-node { fill: #8a8d98; stroke: #3a3b44; }
+/* 小地图跟随主题：原先写死 #1c1c21，浅色 / 触感画布上是一块黑砖 */
+.wfe-canvas .react-flow__minimap { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.wfe-canvas .react-flow__minimap-node { fill: var(--tx3); stroke: var(--line2); }
 .wfe-canvas .react-flow__edge.selected .react-flow__edge-path { stroke: var(--acc); stroke-width: 2px; }
 .wfe-canvas .react-flow__edge:hover .react-flow__edge-path { stroke-width: 2px; }
 .wfe-canvas .react-flow__handle { width: 8px; height: 8px; border: 2px solid var(--canvas); transition: width 0.12s var(--eo), height 0.12s var(--eo); }

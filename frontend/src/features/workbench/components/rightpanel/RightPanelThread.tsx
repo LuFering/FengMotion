@@ -6,7 +6,7 @@ import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
 import { WorkbenchAiContent } from '@/features/workbench/components/rightpanel/WorkbenchAiContent'
 import { CreationProgress } from '@/features/chat/components/CreationProgress'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
-import { ChatMessage } from '@/features/chat/components'
+import { ChatMessage, ChatSkeleton } from '@/features/chat/components'
 import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
 import { TASK_STATUS_LABEL } from '@/shared/lib/status'
 import { RequestSnapshot } from '@/features/workbench/components/WorkbenchReview'
@@ -74,17 +74,17 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
         {/* 消息：AI 不用气泡，用户用 --soft 底（fm-components §9） */}
         {/* 历史读取中状态 */}
         {currentSession && currentSession.origin === 'server' && (isSessionLoading || (!currentSession.messagesLoaded && !currentSession.messagesError)) ? (
-          <div className="wb-chat-status flex flex-col items-center justify-center text-center py-12 px-4 select-none">
-            <UiIcon icon={SemIcons.loading} size="lg" className="animate-spin text-[var(--tx3)] mb-2" />
-            <div className="text-xs text-[var(--tx2)]">正在加载对话历史…</div>
+          /* 与对话页同一套消息骨架（原先是居中转圈 + 一行字），读完布局不跳 */
+          <div className="wb-chat-status py-4 px-1 select-none">
+            <ChatSkeleton rows={3} />
           </div>
         ) : currentSession && currentSession.origin === 'server' && currentSession.messagesError ? (
           /* 历史读取失败状态（带重试按钮，区分于空会话） */
           <div className="wb-chat-status flex flex-col items-center justify-center text-center py-10 px-4 select-none">
-            <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-red-500/10 text-red-400 mb-2 border border-red-500/20">
+            <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] text-[var(--bad)] mb-2 border border-[color-mix(in_srgb,var(--bad)_25%,transparent)]">
               <UiIcon icon={SemIcons.error} size="md" />
             </div>
-            <div className="text-xs text-red-400 font-medium mb-1">历史消息读取失败</div>
+            <div className="text-xs text-[var(--bad)] font-medium mb-1">历史消息读取失败</div>
             <div className="text-[11px] text-[var(--tx3)] max-w-[220px] mb-3 leading-relaxed">
               {currentSession.messagesError}
             </div>
@@ -211,10 +211,10 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
         {/* 约束 3：真实执行状态展示，按后端真实阶段（analyzing / rendering）展示，不模拟虚构进度 */}
         {/* 约束 1：多条回复补存提示，以服务端任务记录为依据，支持逐条与一键批量保存 */}
         {unsavedReplies && unsavedReplies.length > 0 && (
-          <div className="wb-unsaved-reply-alert mt-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex flex-col gap-2 shadow-sm">
+          <div className="wb-unsaved-reply-alert mt-2 p-3 rounded-lg bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] border border-[color-mix(in_srgb,var(--warn)_25%,transparent)] text-xs text-[var(--warn)] flex flex-col gap-2 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <UiIcon icon={SemIcons.error} size="sm" className="text-amber-400 shrink-0" />
+                <UiIcon icon={SemIcons.error} size="sm" className="text-[var(--warn)] shrink-0" />
                 <span>
                   {unsavedReplies.length === 1
                     ? '创作已完成，但本轮回复尚未成功同步到服务端会话'
@@ -225,7 +225,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
                 <button
                   type="button"
                   onClick={() => onRetrySaveAllReplies()}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 text-xs font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] text-[var(--warn)] text-xs font-medium cursor-pointer"
                 >
                   全部补存
                 </button>
@@ -233,14 +233,14 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
             </div>
             <div className="flex flex-col gap-1.5 max-h-36 overflow-y-auto pr-1">
               {unsavedReplies.map((item) => (
-                <div key={item.userMessageId} className="flex items-center justify-between gap-2 p-1.5 rounded bg-amber-500/5 border border-amber-500/10">
-                  <span className="truncate text-amber-200/90 text-[11px] max-w-[200px]" title={item.reply}>
+                <div key={item.userMessageId} className="flex items-center justify-between gap-2 p-1.5 rounded bg-[color-mix(in_srgb,var(--warn)_6%,transparent)] border border-[color-mix(in_srgb,var(--warn)_25%,transparent)]">
+                  <span className="truncate text-[var(--warn)] text-[11px] max-w-[200px]" title={item.reply}>
                     {item.reply.slice(0, 36)}
                   </span>
                   <button
                     type="button"
                     onClick={() => onRetrySaveReply?.(item)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] font-medium shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] text-[var(--warn)] text-[11px] font-medium shrink-0 cursor-pointer"
                   >
                     <UiIcon icon={SemIcons.refresh} size="xs" /> 补存
                   </button>

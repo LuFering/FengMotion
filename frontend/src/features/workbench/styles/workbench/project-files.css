@@ -66,7 +66,7 @@
 
 /* 视频用品牌色、图片用次级色：一眼能分出「这条片子」和「一张图」 */
 .fw-file[data-kind='video'] .fw-file-name {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 
 .fw-file-meta {
@@ -113,3 +113,7 @@
   background: var(--hover);
   color: var(--tx1);
 }
+
+/* 加载骨架：行容器与真实文件行同类名，色块 inline-block + 零宽空格保住行框高度 */
+.fw-file-skel .fw-file-row { cursor: default; pointer-events: none; }
+.fw-file-skel .fm-skeleton-line { display: inline-block; vertical-align: middle; height: 0.72em; }

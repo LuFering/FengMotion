@@ -10,7 +10,7 @@ export interface UseLeiBoxMountArgs {
   draftRef: React.RefObject<string | undefined>
   flushRef: React.RefObject<((text: string) => void) | undefined>
   hostRef: React.RefObject<HTMLDivElement | null>
-  hzRef: React.RefObject<{ harnesses: { id: string; name: string; iconUrl?: string; available?: boolean; models?: Array<{ id: string; name: string; reasoningEfforts?: string[] }> }[] | undefined; harness: string | undefined; onHarnessChange: ((id: string) => void) | undefined; modelsByHarness: Record<string, { id: string; label?: string }[]> | undefined; effectiveEffort: string; modelTrigger: 'pill' | 'square'; showContextRing: boolean }>
+  hzRef: React.RefObject<{ harnesses: { id: string; name: string; iconUrl?: string; available?: boolean; models?: Array<{ id: string; name: string; reasoningEfforts?: string[] }> }[] | undefined; harness: string | undefined; onHarnessChange: ((id: string) => void) | undefined; modelsByHarness: Record<string, { id: string; label?: string }[]> | undefined; effectiveEffort: string; modelTrigger: 'pill' | 'square'; showContextRing: boolean; harnessLoading: boolean }>
   instanceRef: React.RefObject<{ destroy?: () => void; update?: (options: Record<string, unknown>) => void } | null>
   latestTextRef: React.RefObject<string>
   modelCbRef: React.RefObject<((modelId: string) => void) | undefined>
@@ -131,6 +131,9 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         /* 保留类名里与排版相关的部分（font-sans / text-text-base），
            去掉深色舞台专用的布局类 */
         composer.classList.add('font-sans', 'text-text-base')
+        /* 引擎清单探测中：flatten 一拿到 composer 就挂骨架标记，赶在 restore() 让宿主可见之前，
+           否则按钮会先露出约 200ms 的占位 ✦（2026-11-24 慢路径实测）。之后的变化由 LeiBoxComposer 的 effect 同步。 */
+        composer.toggleAttribute('data-harness-loading', Boolean(hzRef.current.harnessLoading))
 
         const resolveEffectiveTheme = (): 'dark' | 'light' | 'tactile' => {
           const docTheme = document.documentElement.getAttribute('data-theme')
@@ -143,8 +146,16 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
           return 'dark' // 工作台默认纯黑模式兜底
         }
 
+        let switchTimer: number | undefined
         const syncTheme = () => {
           const theme = resolveEffectiveTheme()
+          /* 全局 html.theme-switching 进不了 Shadow DOM：不在这里同步禁用过渡，
+             输入框会单独从上一主题的底色慢慢渐变（浅→深时先闪一下白），与外面不同帧 */
+          if (composer.dataset.theme && composer.dataset.theme !== theme) {
+            composer.dataset.themeSwitching = '1'
+            window.clearTimeout(switchTimer)
+            switchTimer = window.setTimeout(() => { delete composer.dataset.themeSwitching }, 320)
+          }
           composer.dataset.theme = theme
           composer.classList.toggle('dark', theme === 'dark')
           const vars = theme === 'dark'

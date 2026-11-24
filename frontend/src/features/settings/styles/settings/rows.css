@@ -30,7 +30,7 @@
 }
 .set-rowtxt b { font-size: 13px; font-weight: 600; }
 .set-rowtxt small { color: var(--dim); font-size: 11px; }
-.set-ck { flex: 0 0 auto; width: 14px; height: 14px; color: var(--acc); }
+.set-ck { flex: 0 0 auto; width: 14px; height: 14px; color: var(--acc-fg, var(--acc)); }
 
 /* 主题样片：30×20 三色带（各主题 bg / surf / acc 的设计常量） */
 .set-swatch {
@@ -163,5 +163,5 @@ html[data-motion="reduce"] *::after {
 .set-wall[data-on] .set-wall-prev { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 30%, transparent); }
 
 /* 「关于」里的外链：触感主题的强调黄做文字读不清，用 --acc-tx */
-.set-link { color: var(--acc); }
+.set-link { color: var(--acc-fg, var(--acc)); }
 html[data-theme="tactile"] .set-link { color: var(--acc-tx); }

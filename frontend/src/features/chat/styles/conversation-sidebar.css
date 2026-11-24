@@ -416,7 +416,7 @@ html[data-theme="tactile"] .cv3-group-body::before { background: var(--cv-line);
 
 .cv3-session-pin {
   flex: none;
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 
 .cv3-session-time {
@@ -501,7 +501,7 @@ html[data-theme="tactile"] .cv3-menu { border-width: 1px; }
   cursor: pointer;
 }
 .cv3-menu button svg { flex: none; color: var(--tx2); }
-.cv3-menu button[aria-checked="true"] svg { color: var(--acc); }
+.cv3-menu button[aria-checked="true"] svg { color: var(--acc-fg, var(--acc)); }
 .cv3-menu button:hover:not(:disabled) { background: var(--hover); }
 .cv3-menu button[data-danger],
 .cv3-menu button[data-danger] svg { color: var(--bad); }

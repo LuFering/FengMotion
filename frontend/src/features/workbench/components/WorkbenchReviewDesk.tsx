@@ -86,7 +86,7 @@ export function WorkbenchReviewDesk({
                 <button
                   type="button"
                   className={`p-1 rounded transition-colors ${
-                    searchExpanded ? 'text-blue-500 bg-blue-500/10' : 'text-[var(--tx3)] hover:text-[var(--tx)]'
+                    searchExpanded ? 'text-[var(--acc-tx)] bg-[var(--sel)]' : 'text-[var(--tx3)] hover:text-[var(--tx)]'
                   }`}
                   onClick={() => {
                     setSearchExpanded((v) => !v)
@@ -105,7 +105,7 @@ export function WorkbenchReviewDesk({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                className="p-1 rounded text-blue-500 hover:bg-blue-500/10 transition-colors"
+                className="p-1 rounded text-[var(--acc-tx)] hover:bg-[var(--sel)] transition-colors"
                 onClick={onDiscuss}
                 aria-label="提新意见"
               >
@@ -124,7 +124,7 @@ export function WorkbenchReviewDesk({
             type="text"
             autoFocus
             aria-label="搜索意见或画面"
-            className="w-full text-xs py-1.5 pl-6 pr-6 rounded-lg bg-[var(--hole)] border border-blue-500/40 text-[var(--tx)] placeholder:text-[var(--tx3)] focus:outline-none"
+            className="w-full text-xs py-1.5 pl-6 pr-6 rounded-lg bg-[var(--hole)] border border-[color-mix(in_srgb,var(--acc)_40%,transparent)] text-[var(--tx)] placeholder:text-[var(--tx3)] focus:outline-none"
             placeholder="搜索意见描述、引用目标…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -181,7 +181,7 @@ export function WorkbenchReviewDesk({
           </p>
           <button
             type="button"
-            className="mt-3 text-xs text-blue-500 hover:underline"
+            className="mt-3 text-xs text-[var(--acc-tx)] hover:underline"
             onClick={onDiscuss}
           >
             去对话提意见 →
@@ -230,7 +230,7 @@ export function WorkbenchReviewDesk({
               <div className="flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className={`text-[11px] px-1.5 py-0.2 rounded font-medium ${
-                    opinion.status === 'resolved' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-blue-500/10 text-blue-500'
+                    opinion.status === 'resolved' ? 'bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] text-[var(--ok)]' : 'bg-[var(--sel)] text-[var(--acc-tx)]'
                   }`}>
                     {opinion.status === 'resolved' ? '已处理' : '待核对'}
                   </span>
@@ -249,12 +249,12 @@ export function WorkbenchReviewDesk({
               {/* 当时的修改目标位置 */}
               {target && (
                 <div className="flex items-center gap-1.5 mt-2 text-xs text-[var(--tx3)] bg-[var(--surf)]/60 px-2 py-1 rounded border border-[var(--line)]/40">
-                  <UiIcon icon={Target01} size="xs" className="shrink-0 text-blue-500" />
+                  <UiIcon icon={Target01} size="xs" className="shrink-0 text-[var(--acc-tx)]" />
                   <span className="truncate flex-1 font-mono text-[11px]">{target.label}</span>
                   {onLocate && (
                     <button
                       type="button"
-                      className="text-blue-500 hover:underline text-[11px] shrink-0"
+                      className="text-[var(--acc-tx)] hover:underline text-[11px] shrink-0"
                       onClick={() => onLocate(opinion)}
                       title="打开该目标所属版本并定位"
                     >
@@ -282,7 +282,7 @@ export function WorkbenchReviewDesk({
                   {canCompare ? (
                     <button
                       type="button"
-                      className="text-blue-500 hover:underline flex items-center gap-1 font-medium"
+                      className="text-[var(--acc-tx)] hover:underline flex items-center gap-1 font-medium"
                       onClick={() => onCompare(before!, after!, opinion)}
                     >
                       <UiIcon icon={SwitchHorizontal01} size="xs" />
@@ -297,7 +297,7 @@ export function WorkbenchReviewDesk({
                   {onContinue && (
                     <button
                       type="button"
-                      className="text-[var(--tx)] hover:text-blue-500 hover:underline flex items-center gap-1 font-medium"
+                      className="text-[var(--tx)] hover:text-[var(--acc-tx)] hover:underline flex items-center gap-1 font-medium"
                       onClick={() => onContinue(opinion)}
                       title="基于上一轮意见继续调整（将打开最新版本由你确认新目标）"
                     >
@@ -311,7 +311,7 @@ export function WorkbenchReviewDesk({
                   {opinion.status === 'open' ? (
                     <button
                       type="button"
-                      className="text-emerald-500 hover:underline flex items-center gap-1 font-medium"
+                      className="text-[var(--ok)] hover:underline flex items-center gap-1 font-medium"
                       onClick={() => review.resolve(opinion.id, viewedId)}
                     >
                       <UiIcon icon={SemIcons.check} size="xs" />

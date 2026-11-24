@@ -70,11 +70,11 @@ export function TaskDetailWorkspace({
           <span
             className={`text-xs px-2 py-0.5 rounded font-medium ${
               isLive
-                ? 'bg-blue-500/15 text-blue-500 flex items-center gap-1'
+                ? 'bg-[var(--sel)] text-[var(--acc-tx)] flex items-center gap-1'
                 : isDone
-                ? 'bg-emerald-500/15 text-emerald-500'
+                ? 'bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] text-[var(--ok)]'
                 : isFail
-                ? 'bg-red-500/15 text-red-500'
+                ? 'bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] text-[var(--bad)]'
                 : 'bg-[var(--line)] text-[var(--tx3)]'
             }`}
           >
@@ -86,7 +86,7 @@ export function TaskDetailWorkspace({
           {isLive && cancelTask && (
             <button
               type="button"
-              className="text-xs px-2.5 py-1 rounded bg-red-500/15 text-red-500 hover:bg-red-500/25 transition-colors flex items-center gap-1"
+              className="text-xs px-2.5 py-1 rounded bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] text-[var(--bad)] hover:bg-[color-mix(in_srgb,var(--bad)_22%,transparent)] transition-colors flex items-center gap-1"
               onClick={() => cancelTask(task.id)}
             >
               <UiIcon icon={Square} size="xs" />
@@ -95,7 +95,7 @@ export function TaskDetailWorkspace({
           )}
           <button
             type="button"
-            className="text-xs px-2.5 py-1 rounded bg-blue-500/10 text-blue-500 hover:bg-blue-500/20 font-medium transition-colors flex items-center gap-1"
+            className="text-xs px-2.5 py-1 rounded bg-[var(--sel)] text-[var(--acc-tx)] hover:bg-[color-mix(in_srgb,var(--acc)_24%,transparent)] font-medium transition-colors flex items-center gap-1"
             onClick={onClose}
             title="返回画面监看"
           >
@@ -110,7 +110,7 @@ export function TaskDetailWorkspace({
         <div className="max-w-[680px] w-full mx-auto flex flex-col gap-5">
           {/* 失败告警 */}
           {isFail && (
-            <div className="p-3.5 rounded-lg bg-red-500/10 border border-red-500/25 text-xs text-red-600 flex flex-col gap-2">
+            <div className="p-3.5 rounded-lg bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] border border-[color-mix(in_srgb,var(--bad)_25%,transparent)] text-xs text-[var(--bad)] flex flex-col gap-2">
               <div className="flex items-center gap-1.5 font-medium text-sm">
                 <UiIcon icon={SemIcons.warning} size="sm" />
                 <span>任务执行未完成</span>
@@ -122,7 +122,7 @@ export function TaskDetailWorkspace({
                 <div className="pt-1">
                   <button
                     type="button"
-                    className="px-3 py-1 rounded bg-blue-600 text-white font-medium hover:bg-blue-500 transition-colors flex items-center gap-1 text-xs"
+                    className="px-3 py-1 rounded bg-[var(--acc)] text-[var(--acc-ink)] font-medium hover:brightness-110 transition-colors flex items-center gap-1 text-xs"
                     onClick={() => {
                       if (record?.request) onResumeRequest(record.request)
                       onClose()
@@ -169,7 +169,7 @@ export function TaskDetailWorkspace({
               {record?.events && record.events.length > 0 && (
                 <button
                   type="button"
-                  className="text-xs text-blue-500 hover:underline flex items-center gap-1"
+                  className="text-xs text-[var(--acc-tx)] hover:underline flex items-center gap-1"
                   onClick={handleCopyLogs}
                 >
                   {copied ? <UiIcon icon={SemIcons.check} size="xs" /> : <UiIcon icon={SemIcons.copy} size="xs" />}

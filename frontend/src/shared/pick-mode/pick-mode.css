@@ -27,7 +27,7 @@
   white-space: nowrap;
   transition: border-color .15s var(--eo, ease), color .15s var(--eo, ease);
 }
-.pk-btn.pk-btn:hover { border-color: var(--acc); color: var(--acc); }
+.pk-btn.pk-btn:hover { border-color: var(--acc); color: var(--acc-fg, var(--acc)); }
 .pk-ico { width: 14px; height: 14px; flex: none; }
 
 /* 卡片左上角的选中框：
@@ -97,7 +97,7 @@
   white-space: nowrap;
   padding: 4px 2px;
 }
-.pk-bar-all:hover { color: var(--acc); }
+.pk-bar-all:hover { color: var(--acc-fg, var(--acc)); }
 .pk-bar-sep { width: 1px; height: 18px; background: var(--line2); }
 .pk-bar-cancel {
   border: 0;

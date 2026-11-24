@@ -71,7 +71,7 @@
 .rfc-card-add:focus-visible { opacity: 1; transform: translateY(0); }
 /* 已加入：常驻显示并点亮 —— 和素材库同一句语义 */
 .rfc-card-add[data-added] {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   border-color: color-mix(in srgb, var(--acc) 55%, transparent);
 }
 .rfc-card[data-added] .rfc-card-thumb {
@@ -112,7 +112,7 @@
 .fxc-add[data-added],
 .fxc-add:focus-visible { opacity: 1; transform: translateY(0); }
 .fxc-add[data-added] {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   border-color: color-mix(in srgb, var(--acc) 55%, transparent);
 }
 .fxc[data-added] .fxc-media {

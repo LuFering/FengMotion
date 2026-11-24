@@ -16,6 +16,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
+import { Copy01 } from '@untitledui/icons'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -75,9 +77,34 @@ function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; 
     }
   }, [code, lang, plain])
 
+  /* 头部：左边语言名，右边复制（参考 T3 Code 的代码块头）。
+     复制成功换成对勾 1.4s，与文件路径的复制反馈一致。流式中代码还没写完，不给复制。 */
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1400)
+    return () => clearTimeout(timer)
+  }, [copied])
+
   return (
     <div className="md-code">
-      {lang ? <span className="md-code-lang">{lang}</span> : null}
+      <div className="md-code-head">
+        <span className="md-code-lang">{lang || 'text'}</span>
+        {!plain ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="md-code-copy"
+            data-copied={copied || undefined}
+            aria-label={copied ? '已复制代码' : '复制代码'}
+            title={copied ? '已复制' : '复制代码'}
+            onClick={() => { void navigator.clipboard.writeText(code).then(() => setCopied(true), () => undefined) }}
+          >
+            <UiIcon icon={copied ? SemIcons.check : Copy01} size="xs" />
+          </Button>
+        ) : null}
+      </div>
       {html && !plain ? (
         <div className="md-code-body" dangerouslySetInnerHTML={{ __html: html }} />
       ) : (

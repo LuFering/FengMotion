@@ -169,7 +169,7 @@ html[data-theme="tactile"] .el-inspector {
   height: 24px;
   border-radius: 7px;
   background: color-mix(in srgb, var(--acc) 14%, transparent);
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 .el-insp-title {
   min-width: 0;
@@ -263,7 +263,7 @@ html[data-theme="tactile"] .el-inspector {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.el-link:hover { color: var(--acc); text-decoration-color: currentColor; }
+.el-link:hover { color: var(--acc-fg, var(--acc)); text-decoration-color: currentColor; }
 .el-ok { color: var(--ok); }
 .el-dim { color: var(--ph); }
 
@@ -339,7 +339,7 @@ html[data-theme="tactile"] .el-inspector {
   background: color-mix(in srgb, var(--fg) 2.5%, transparent);
 }
 .el-insp-ai-k { display: inline-flex; align-items: center; gap: 5px; }
-.el-insp-ai-k svg { color: var(--acc); }
+.el-insp-ai-k svg { color: var(--acc-fg, var(--acc)); }
 .el-ask { position: relative; }
 .el-ask-input { min-height: 34px; max-height: 96px; padding: 6px 38px 6px 9px; field-sizing: content; }
 .el-ask-input::placeholder { color: var(--ph); }
@@ -442,7 +442,7 @@ html[data-theme="tactile"] .el-inspector {
 .el-crumb { cursor: pointer; }
 .el-crumb + .el-crumb::before { content: '›'; margin-right: 6px; color: var(--ph); opacity: .6; }
 .el-crumb:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent); }
-.el-crumb[data-on] { color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); font-weight: 500; }
+.el-crumb[data-on] { color: var(--acc-fg, var(--acc)); background: color-mix(in srgb, var(--acc) 12%, transparent); font-weight: 500; }
 .el-crumb:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 
 .el-textblock {

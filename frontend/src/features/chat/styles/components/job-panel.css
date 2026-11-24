@@ -68,7 +68,7 @@
 
 /* 状态靠文字也靠色：只有「出事」才提亮，跑动中的只是普通色。
    状态不能只靠颜色表达 —— 所以 killed / failed 都带文字标签。 */
-.jobp-row[data-status='running'] .jobp-icon { color: var(--acc); }
+.jobp-row[data-status='running'] .jobp-icon { color: var(--acc-fg, var(--acc)); }
 .jobp-row[data-status='completed'] .jobp-icon { color: var(--ok); }
 .jobp-row[data-status='killed'] .jobp-time,
 .jobp-row[data-status='failed'] .jobp-time { color: var(--warn); }

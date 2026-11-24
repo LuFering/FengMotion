@@ -71,7 +71,7 @@
 }
 
 .wb-tl-clip[data-picked] .wb-tl-clip-icon {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 
 .wb-tl-clip-name {

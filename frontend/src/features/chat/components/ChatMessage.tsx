@@ -92,7 +92,9 @@ function formatAgo(at: number): string {
    碎片再变成完整单词时没有过渡，看起来是「卡一下」。
    行只挂载一次，所以不会重播也不会跳。 */
 
-const LINE_HIDDEN = { opacity: 0, filter: 'blur(5px)', y: 4 }
+/* 2026-11-24：模糊 5px → 3px、位移 4 → 2。保留逐行淡入（作者确认），
+   只让它更轻：13px 正文上 5px 模糊会把整行糊成色块，读起来像「闪」而不是「浮现」。 */
+const LINE_HIDDEN = { opacity: 0, filter: 'blur(3px)', y: 2 }
 const LINE_SHOWN = { opacity: 1, filter: 'blur(0px)', y: 0 }
 const LINE_TRANSITION = { duration: 0.42, ease: [0.22, 0.61, 0.36, 1] as const }
 
@@ -286,7 +288,7 @@ export function MessageActions({
       ) : null}
 
       {at ? (
-        <time dateTime={new Date(at).toISOString()} className="cm-time">
+        <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString('zh-CN', { hour12: false })} className="cm-time">
           {formatAgo(at)}
         </time>
       ) : null}
@@ -319,7 +321,7 @@ export function ChatMessage({
 
   if (role === 'user') {
     return (
-      <div className="cm cm-user-wrap">
+      <div className="cm cm-user-wrap" data-row-kind="user">
         {/* 附件在气泡之上（dsh 的 userStack 是 gap 8px 的纵向栈）：
             图片走预览，其余走 240×64 文件卡片 */}
         {attachments?.length ? (

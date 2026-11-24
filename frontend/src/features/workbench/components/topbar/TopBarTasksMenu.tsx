@@ -44,7 +44,7 @@ export function TopBarTasksMenu({ activeTaskSummary, isAnyMenuOpen, isTaskRunnin
       <DropdownMenuContent align="end" className="wb-topbar-menu">
         <DropdownMenuLabel className="wb-topbar-menu-label">
           <span>渲染与生成任务</span>
-          <span className={isTaskRunning ? 'text-[var(--acc)]' : 'text-[var(--portal-menu-tx3)]'}>
+          <span className={isTaskRunning ? 'text-[var(--acc-fg,var(--acc))]' : 'text-[var(--portal-menu-tx3)]'}>
             {isTaskRunning ? '正在执行' : '空闲'}
           </span>
         </DropdownMenuLabel>
@@ -78,7 +78,7 @@ export function TopBarTasksMenu({ activeTaskSummary, isAnyMenuOpen, isTaskRunnin
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          className="wb-topbar-menu-item text-[var(--acc)]"
+          className="wb-topbar-menu-item text-[var(--acc-fg,var(--acc))]"
           onClick={onOpenTasks}
         >
           <span>打开完整任务与日志面板 ›</span>

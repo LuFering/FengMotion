@@ -157,6 +157,9 @@ html[data-theme="tactile"] {
   --acc-d: #d9a92b;
   /* 强调黄做文字在米底上只有 1.1:1；文字用这一档（与 theme-v3 页面层 --acc-tx 同值） */
   --acc-tx: #7a5b00;
+  /* 强调色当文字 / 图标用时读 var(--acc-fg, var(--acc))。只有触感定义它：
+     黄色 --acc 是填充色，在米底上做字不可读；深色 / 浅色不定义，回落到原 --acc，外观不变。 */
+  --acc-fg: #7a5b00;
   --on-accent: #22231f;
   --soft: rgba(247, 201, 72, .40);
   --ok: #2e7d32;
@@ -164,7 +167,10 @@ html[data-theme="tactile"] {
   --bad: #a33d32;
 }
 
-/* ── A2 浅色：让全局壳层/侧栏跟随主题（页面 token 由各页自管）── */
+/* ── A2 浅色：让全局壳层/侧栏跟随主题（页面 token 由各页自管）──
+   同时写在 <html> 上：深色 / 触感都在 html 层定义变量，浅色原先只写 body，
+   html 层落回 paba :root 的绿色系（--acc:#147d5c、--bg:#f5f6f6），读 html 层变量的地方会串色。 */
+html[data-theme="light"],
 html[data-theme="light"] body.studio-shell.studio-shell {
   --bg: #e0e2e9;
   --surf: #fcfcfd;

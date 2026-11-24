@@ -84,11 +84,12 @@
   gap: 4px;
 }
 
-/* 逐行生长用 */
+/* 逐行生长用。间距与 .md p 的 10px 段距一致：
+   流式结束换成 Markdown 时段落位置不变，不会整体往上收一截。 */
 .cm-lines {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 .cm-line {
   margin: 0;
@@ -297,5 +298,5 @@
 
 /* 已投票的图标：用强调色标出，让「我评过了」可见 */
 .cm-voted {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }

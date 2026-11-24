@@ -8,6 +8,13 @@ export const DIAGNOSTIC_LABEL: Record<string, string> = {
   interrupted: '本轮被中断',
 }
 
+/**
+ * 「已停止生成」的说明。停止是用户自己点的，不需要再处理，
+ * 所以渲染层按全等判断把它画成分隔线；其余 replyNote（失败、未完成、停止没送达等）仍用 Notice 块。
+ * 两处赋值（流状态 effect 与 SSE onStopped）都必须用这个常量，否则会退回 Notice。
+ */
+export const REPLY_STOPPED_NOTE = '已停止生成。你的消息已保存，这条回复没有保存。'
+
 /* 相对时间（对齐 dsh time.ago：刚刚 / N分钟 / N小时 / N天 / N个月 / N年） */
 /**
  * 会话列表的时间 —— 与工作台侧栏**共用同一套规则**（`sessionTimeLabel`）。

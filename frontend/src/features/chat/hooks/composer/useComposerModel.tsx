@@ -180,5 +180,7 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
     window: composerWindow,
     promptTokens: messagePromptTokens,
   })
-  return { backendModels, effectiveEffort, effectiveModel, selectedHarness, showMessageMeter, messageMeterKinds, composerWindow, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel }
+  /** 引擎清单还在探测：输入框模型按钮据此显示骨架，而不是引擎自带的占位 ✦ */
+  const harnessLoading = probe.listState === 'loading'
+  return { harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, showMessageMeter, messageMeterKinds, composerWindow, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel }
 }

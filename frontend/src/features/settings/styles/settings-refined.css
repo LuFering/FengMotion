@@ -17,7 +17,7 @@
 .set-refined .set-nav-item { flex: none; min-height: 42px; padding: 7px 10px; gap: 9px; border-radius: 6px; }
 .set-refined .set-nav-item > svg { flex: none; color: var(--dim); stroke-width: 1.6; }
 .set-refined .set-nav-item[data-on] { background: color-mix(in srgb,var(--acc) 12%,transparent); color: var(--fg); }
-.set-refined .set-nav-item[data-on] > svg { color: var(--acc); }
+.set-refined .set-nav-item[data-on] > svg { color: var(--acc-fg, var(--acc)); }
 .set-refined .set-nav-txt b { font-size: 12px; line-height: 1.5; font-weight: 500; }
 .set-refined .set-nav-txt small { font-size: 10.5px; line-height: 1.5; color: var(--ph); margin-top: 2px; }
 .set-refined .set-nav-item[data-on] .set-nav-txt small { color: var(--dim); }
@@ -57,7 +57,7 @@
 .set-refined .set-theme-grid .set-rowtxt { padding: 11px 7px 6px; }
 .set-refined .set-theme-grid .set-rowtxt b { display: block; font-size: 12px; }
 .set-refined .set-theme-grid .set-rowtxt small { display: block; font-size: 10.5px; margin-top: 4px; }
-.set-refined .set-theme-grid .set-ck { position: absolute; bottom: 28px; right: 12px; color: var(--acc); }
+.set-refined .set-theme-grid .set-ck { position: absolute; bottom: 28px; right: 12px; color: var(--acc-fg, var(--acc)); }
 .set-theme-preview { --preview-bg:#0a0b0e; --preview-panel:#20222b; --preview-soft:#15171e; --preview-accent:#3b8cf8; display: block; height: 88px; position: relative; background: var(--preview-bg); border-radius: 4px; overflow: hidden; }
 .set-theme-preview[data-theme='light'] { --preview-bg:#e0e2e9; --preview-panel:#fcfcfd; --preview-soft:#d2d5df; --preview-accent:#2f6fe4; }
 .set-theme-preview[data-theme='tactile'] { --preview-bg:#e6e1d5; --preview-panel:#f6f2e8; --preview-soft:#d2ccbd; --preview-accent:#b08a30; }
@@ -114,7 +114,7 @@
 }
 .set-refined .set-wall-prev,.set-refined .set-wall-add { width:100%; aspect-ratio:auto; }
 .set-refined .set-row-control [data-slot='button'] { border-radius:6px; font-size:11px; }
-.set-refined .set-default-engine { margin-left:auto; display:inline-flex; align-items:center; gap:5px; color:var(--acc); font-size:10.5px; padding:5px 7px; border-radius:4px; background:color-mix(in srgb,var(--acc) 9%,transparent); }
+.set-refined .set-default-engine { margin-left:auto; display:inline-flex; align-items:center; gap:5px; color:var(--acc-fg, var(--acc)); font-size:10.5px; padding:5px 7px; border-radius:4px; background:color-mix(in srgb,var(--acc) 9%,transparent); }
 .set-refined .set-row-control { overflow-wrap:anywhere; }
 
 /* 已接入 Harness 固定三列；卡片内容纵向排布，模型选择器不挤占名称。 */

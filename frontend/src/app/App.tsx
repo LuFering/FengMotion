@@ -26,6 +26,7 @@ import { TooltipProvider } from '@/shared/ui/tooltip'
 import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProvider'
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
 import { LocalDocumentsBoundary } from '@/shared/local-documents/LocalDocumentsBoundary'
+import { installThemeDebug } from '@/app/themeDebug'
 
 /**
  * 应用外壳 —— 结构对应 paba.tv 的 #app：
@@ -264,6 +265,15 @@ function AppContent() {
   }, [view, settings.theme])
   /** 设置即改即存（loadSettings 读回；旧版 fengmotion:theme 由它迁移） */
   useEffect(() => { saveSettings(settings) }, [settings])
+  /** 开发构建挂 window.__fengmotionTheme，给三主题验收用（契约见 app/themeDebug.ts）；生产构建不挂 */
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    return installThemeDebug((theme) => {
+      document.documentElement.classList.add('theme-switching')
+      setSettings((prev) => ({ ...prev, theme }))
+      window.setTimeout(() => document.documentElement.classList.remove('theme-switching'), 320)
+    })
+  }, [])
 
   /**
    * 桌面壳初始化：把壳运行时才知道的后端地址注入 API 客户端。

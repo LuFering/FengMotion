@@ -44,7 +44,7 @@ export function ProcessDrawer({ tools, running = false }: { tools?: ProcessToolC
       </button>
       {open && (
         <div className="pd-body">
-          <TaskList tasks={toolCallsToTasks(tools, running)} revealed={toolCallsRevealed(tools)} run={false} working={false} />
+          <TaskList tasks={toolCallsToTasks(tools, running)} revealed={toolCallsRevealed(tools)} run={false} working={false} live={running} />
         </div>
       )}
     </div>

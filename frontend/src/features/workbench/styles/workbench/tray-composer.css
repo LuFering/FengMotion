@@ -144,7 +144,7 @@
   transition: background-color .12s, color .12s;
 }
 .wb-switch-menu > button:hover { background: var(--hole); color: var(--fg) }
-.wb-switch-menu > button[aria-current="true"] { color: var(--acc); font-weight: 600 }
+.wb-switch-menu > button[aria-current="true"] { color: var(--acc-fg, var(--acc)); font-weight: 600 }
 .wb-switch-menu > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .wb-switch-menu > button > em { margin-left: auto; font-style: normal; font-size: 10.5px; color: var(--ph) }
 .wb-switch-all { margin-top: 3px; border-top: 1px solid var(--line) !important; border-radius: 0 0 5px 5px !important }
@@ -185,7 +185,7 @@
   width: 28px; height: 28px; flex: 0 0 28px;
   display: grid; place-items: center;
   border-radius: 6px;
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   background: var(--hole);
 }
 .fw-artifact-main { min-width: 0; flex: 1; }
@@ -201,7 +201,7 @@
   flex: 0 0 auto; font-size: 10.5px; color: var(--dim);
   padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px;
 }
-.fw-artifact-status[data-status="confirmed"] { color: var(--acc); border-color: color-mix(in srgb, var(--acc) 40%, var(--line)); }
+.fw-artifact-status[data-status="confirmed"] { color: var(--acc-fg, var(--acc)); border-color: color-mix(in srgb, var(--acc) 40%, var(--line)); }
 .fw-artifact-status[data-status="needs-review"] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 
 .fw-artifact-view {
@@ -216,7 +216,7 @@
 .fw-artifact-head h3 { margin: 7px 0 4px; font-size: 22px; font-weight: 600; color: var(--fg); letter-spacing: -.02em; }
 .fw-artifact-head p { margin: 0; max-width: 720px; color: var(--dim); font-size: 12px; line-height: 1.7; }
 .fw-artifact-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; color: var(--ph); font-size: 10.5px; }
-.fw-artifact-meta span[data-status="confirmed"] { color: var(--acc); }
+.fw-artifact-meta span[data-status="confirmed"] { color: var(--acc-fg, var(--acc)); }
 .fw-artifact-meta span[data-status="needs-review"] { color: var(--warn); }
 .fw-artifact-body { max-width: 1000px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 24px; align-items: start; }
 .fw-artifact-sheet {

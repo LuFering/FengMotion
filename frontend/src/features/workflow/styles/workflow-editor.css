@@ -54,7 +54,7 @@ body:has(.wfe) { overflow:hidden; }
 .wfe-outline-item:hover { background:var(--hole); }
 .wfe-outline-item[data-selected] { background:var(--soft); border-color:color-mix(in srgb,var(--acc) 35%,transparent); }
 .wfe-outline-add { display:flex; align-items:center; justify-content:center; gap:6px; width:calc(100% - 16px); margin:18px 8px 0; height:34px; color:var(--dim); border:1px solid var(--editor-border); border-radius:6px; font-size:11px; }
-.wfe-outline-add:hover { color:var(--acc); border-color:var(--acc); }
+.wfe-outline-add:hover { color:var(--acc-fg, var(--acc)); border-color:var(--acc); }
 .wfe-outline-note { margin:30px 8px 0; border-top:1px solid var(--editor-border); padding-top:18px; color:var(--dim); }
 .wfe-outline-note span { font-size:10.5px; }.wfe-outline-note p { font-size:11px; line-height:1.8; margin:7px 0 0; }
 .wfe-stage-nav { display:flex; flex-direction:column; gap:5px; }
@@ -373,3 +373,7 @@ html[data-theme='tactile'] .wfe .wfe-libgroup .wfe-nodeitem { border:1.5px solid
 .wfe-drawer-body { max-height:min(30vh,240px); padding:4px 16px 12px; gap:8px; }
 .wfe-drawer-body .wfe-run-identity { margin:0; color:var(--tx3); font-size:11.5px; font-variant-numeric:tabular-nums; }
 .wfe-drawer-body .wfe-node-io summary { font-size:12px; }
+
+/* 项目列表加载骨架：与 .wfe-project-list button 同尺寸 */
+.wfe-project-skel { display:flex; align-items:center; min-height:32px; padding:0 10px; }
+.wfe-project-skel .fm-skeleton-line { height:10px; }

@@ -132,7 +132,7 @@ export function SceneVersionPanel({
         {compareSelection.length === 2 && onCompare && (
           <button
             type="button"
-            className="text-xs px-2.5 py-1 rounded bg-blue-600 text-white hover:bg-blue-500 font-medium flex items-center gap-1"
+            className="text-xs px-2.5 py-1 rounded bg-[var(--acc)] text-[var(--acc-ink)] hover:brightness-110 font-medium flex items-center gap-1"
             onClick={handleStartCompare}
           >
             <UiIcon icon={SwitchHorizontal01} size="xs" />
@@ -144,15 +144,36 @@ export function SceneVersionPanel({
       {failure && <FailureNotice failure={failure} onDismiss={clearFailure} />}
 
       {lastRestored && (
-        <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-600 flex items-center gap-2 mt-2" role="status">
+        <div className="p-2.5 rounded-lg bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] border border-[color-mix(in_srgb,var(--ok)_25%,transparent)] text-xs text-[var(--ok)] flex items-center gap-2 mt-2" role="status">
           <UiIcon icon={SemIcons.check} size="sm" className="shrink-0" />
           <span>已基于 v{lastRestored.fromVersion} 恢复，生成新版本 v{lastRestored.version}。</span>
         </div>
       )}
 
-      {loading && <p className="text-xs text-[var(--tx3)] py-4 text-center">正在读取版本历史…</p>}
+      {/* 一条都还没读到：画版本行骨架（外层 p-2.5 + 标题行 13px + 徽标行 11px，与真实行同结构，读完不跳）；
+          已有列表只是在刷新：一行提示，不把已显示的列表往下推 */}
+      {loading && items.length === 0 && (
+        <div className="flex flex-col gap-1 mt-2" role="status" aria-label="正在读取版本历史">
+          {[78, 62, 70].map((w) => (
+            <div key={w} aria-hidden="true" className="w-full p-2.5 rounded-lg border border-transparent flex flex-col gap-1.5">
+              <div className="text-[13px] leading-snug">
+                <span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: `${w}%`, height: '0.75em' }} />{'​'}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-[11px] px-1.5 py-0.5 rounded">
+                  <span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: '2.2em', height: '1em' }} />{'​'}
+                </span>
+                <span className="text-[11.5px]">
+                  <span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: '7em', height: '0.75em' }} />{'​'}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {loading && items.length > 0 && <p role="status" className="text-xs text-[var(--tx3)] py-2 text-center">正在刷新版本历史…</p>}
       {loadError && !loading && (
-        <p className="text-xs text-red-500 py-3 text-center">读取失败：{loadError}</p>
+        <p className="text-xs text-[var(--bad)] py-3 text-center">读取失败：{loadError}</p>
       )}
 
       {!loading && !loadError && items.length === 0 && (
@@ -190,9 +211,9 @@ export function SceneVersionPanel({
               }}
               className={`w-full p-2.5 rounded-lg text-left transition-colors flex flex-col gap-1.5 cursor-pointer group border ${
                 isViewing
-                  ? 'bg-blue-500/8 border-blue-500/40'
+                  ? 'bg-[var(--sel)] border-[color-mix(in_srgb,var(--acc)_40%,transparent)]'
                   : isSelectedForCompare
-                  ? 'bg-indigo-500/10 border-indigo-500/30'
+                  ? 'bg-[var(--hover)] border-[var(--line2)]'
                   : 'bg-transparent border-transparent hover:bg-[var(--hover)] text-[var(--tx2)] hover:text-[var(--tx)]'
               }`}
             >
@@ -218,7 +239,7 @@ export function SceneVersionPanel({
                         <button
                           type="button"
                           className={`p-1 rounded transition-colors ${
-                            isSelectedForCompare ? 'text-indigo-500' : 'text-[var(--tx3)] hover:text-[var(--tx)]'
+                            isSelectedForCompare ? 'text-[var(--acc-tx)]' : 'text-[var(--tx3)] hover:text-[var(--tx)]'
                           }`}
                           onClick={(e) => {
                             e.stopPropagation()
@@ -240,7 +261,7 @@ export function SceneVersionPanel({
                       <TooltipTrigger asChild>
                         <button
                           type="button"
-                          className="p-1 rounded text-[var(--tx3)] hover:text-indigo-500 transition-colors"
+                          className="p-1 rounded text-[var(--tx3)] hover:text-[var(--acc-tx)] transition-colors"
                           onClick={(e) => {
                             e.stopPropagation()
                             onCompare(versionVisual(projectId, item), versionVisual(projectId, currentItem))
@@ -270,7 +291,7 @@ export function SceneVersionPanel({
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="text-xs">
                         <DropdownMenuItem
-                          className="text-amber-500 focus:text-amber-500 focus:bg-amber-500/10 cursor-pointer"
+                          className="text-[var(--warn)] focus:text-[var(--warn)] focus:bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] cursor-pointer"
                           onClick={(e) => {
                             e.stopPropagation()
                             clearFailure()
@@ -302,14 +323,14 @@ export function SceneVersionPanel({
               {/* 第二行：版本号 + 时间 · 状态标签（适度提高次要文字对比度） */}
               <div className="flex items-center gap-2 text-xs text-[var(--tx2)]">
                 <span className={`font-semibold text-[11px] px-1.5 py-0.5 rounded ${
-                  isViewing ? 'bg-blue-500/20 text-blue-400 font-bold' : 'bg-[var(--hole)] text-[var(--tx2)]'
+                  isViewing ? 'bg-[var(--sel)] text-[var(--acc-tx)] font-bold' : 'bg-[var(--hole)] text-[var(--tx2)]'
                 }`}>
                   v{item.version}
                 </span>
                 <span className="text-[11.5px] text-[var(--tx2)]">
                   {when(item.createdAt)}
                   {' · '}
-                  <span className={isViewing ? 'text-blue-400 font-medium' : 'text-[var(--tx3)]'}>
+                  <span className={isViewing ? 'text-[var(--acc-tx)] font-medium' : 'text-[var(--tx3)]'}>
                     {isCurrent ? '最新版本' : isViewing ? '正在查看' : '历史版本'}
                   </span>
                   {item.source === 'restore' && item.fromVersion && ` (自 v${item.fromVersion} 恢复)`}
@@ -322,7 +343,7 @@ export function SceneVersionPanel({
                   className="mt-2 p-2.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-xs flex flex-col gap-1.5"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex items-center gap-1.5 text-amber-500 font-medium">
+                  <div className="flex items-center gap-1.5 text-[var(--warn)] font-medium">
                     <UiIcon icon={SemIcons.warning} size="xs" />
                     <span>确认恢复到此版本？</span>
                   </div>
@@ -339,7 +360,7 @@ export function SceneVersionPanel({
                     </button>
                     <button
                       type="button"
-                      className="px-3 py-1 rounded bg-blue-600 text-white font-medium text-xs hover:bg-blue-500 transition-colors"
+                      className="px-3 py-1 rounded bg-[var(--acc)] text-[var(--acc-ink)] font-medium text-xs hover:brightness-110 transition-colors"
                       disabled={restoring !== null}
                       onClick={async () => {
                         const ok = await restore(item.version, currentVersion || undefined)
@@ -363,9 +384,9 @@ export function SceneVersionPanel({
 function FailureNotice({ failure, onDismiss }: { failure: { reason?: string; message: string } | string; onDismiss: () => void }) {
   const msg = typeof failure === 'string' ? failure : failure.message
   return (
-    <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-500 flex items-center justify-between gap-2 mt-2" role="alert">
+    <div className="p-2.5 rounded-lg bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] border border-[color-mix(in_srgb,var(--bad)_25%,transparent)] text-xs text-[var(--bad)] flex items-center justify-between gap-2 mt-2" role="alert">
       <span>{msg}</span>
-      <button type="button" onClick={onDismiss} className="text-red-400 hover:text-red-600">×</button>
+      <button type="button" onClick={onDismiss} className="text-[var(--bad)] opacity-70 hover:opacity-100">×</button>
     </div>
   )
 }

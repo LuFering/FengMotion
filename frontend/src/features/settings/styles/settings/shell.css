@@ -98,7 +98,7 @@
   transition: background-color .15s, color .15s;
 }
 .set-nav-item:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
-.set-nav-item[data-on] { background: var(--soft); color: var(--acc); font-weight: 600; letter-spacing: .01em; }
+.set-nav-item[data-on] { background: var(--soft); color: var(--acc-fg, var(--acc)); font-weight: 600; letter-spacing: .01em; }
 .set-nav-item .ui-icon { width: 16px; height: 16px; flex: 0 0 16px; }
 /* 主标题 / 副标题：和 open-design 的 nav-item 一样是 strong + small 两行 */
 .set-nav-txt {

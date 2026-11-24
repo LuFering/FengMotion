@@ -4,6 +4,7 @@ import { useSessionStream, chatStreamManager } from '@/features/chat/services/ch
 import type { ContextBreakdown } from '@/api/contracts'
 import type { JobView } from '@/features/chat/components/JobPanel'
 import type { ConversationProps } from '@/features/chat/Conversation'
+import { REPLY_STOPPED_NOTE } from '@/features/chat/model/conversationFormat'
 
 export interface UseReplyStreamStateArgs {
   chat: ConversationProps['chat']
@@ -73,7 +74,7 @@ export function useReplyStreamState({ chat, props, setReplyNote }: UseReplyStrea
         if (confirmed) {
           if (confirmed.aiMessageId) chat.removeMessage(confirmed.aiMessageId)
           clearRoundTrace()
-          setReplyNote('已停止生成。你的消息已保存，这条回复没有保存。')
+          setReplyNote(REPLY_STOPPED_NOTE)
         }
       }
       // 严格保证：每次完成只在首次进入 completed 阶段时触发一次同步，绝不反复重读

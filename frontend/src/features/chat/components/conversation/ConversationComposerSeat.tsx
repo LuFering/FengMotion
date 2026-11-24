@@ -19,6 +19,8 @@ export interface ConversationComposerSeatProps {
   attachments: ComposerAttachment[]
   backendModels: HarnessModel[]
   composerContextUsage: ContextUsageSnapshot | null
+  /** 引擎清单还在探测（模型按钮显示骨架） */
+  harnessLoading: boolean
   composerHarnesses: { id: string; name: string; iconUrl: string; available: boolean; models: { id: string; name: string; reasoningEfforts: string[] | undefined }[] }[]
   composerMeterPanel: React.JSX.Element | null
   composerPromptTokens: number | null
@@ -48,7 +50,7 @@ export interface ConversationComposerSeatProps {
 }
 
 /** 对话页底部的输入区：任务清单抽屉、发送目标胶囊、附件条、输入框与发送失败提示。 */
-export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay }: ConversationComposerSeatProps) {
+export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay }: ConversationComposerSeatProps) {
   return (
     <div className="cv3-seat">
       {overlay}
@@ -154,6 +156,7 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
       />
       <LeiBoxComposer
         harnesses={composerHarnesses}
+        harnessLoading={harnessLoading}
         harness={selectedHarness?.id}
         onHarnessChange={setHarnessId}
         selectedModel={backendModels.length ? effectiveModel : undefined}

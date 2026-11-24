@@ -31,7 +31,7 @@
 }
 
 .cv3-changes td code {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);
   font-size: 13px;
   overflow-wrap: anywhere;

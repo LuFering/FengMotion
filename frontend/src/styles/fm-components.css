@@ -91,7 +91,7 @@
   white-space: nowrap;
 }
 .fm-tag[data-s="done"]    { border-color: color-mix(in srgb, var(--ok) 42%, transparent);   color: var(--ok) }
-.fm-tag[data-s="running"] { border-color: color-mix(in srgb, var(--acc) 42%, transparent);  color: var(--acc) }
+.fm-tag[data-s="running"] { border-color: color-mix(in srgb, var(--acc) 42%, transparent);  color: var(--acc-fg, var(--acc)) }
 .fm-tag[data-s="waiting"] { border-color: color-mix(in srgb, var(--warn) 42%, transparent); color: var(--warn) }
 .fm-tag[data-s="failed"]  { border-color: color-mix(in srgb, var(--bad) 42%, transparent);  color: var(--bad) }
 
@@ -143,7 +143,7 @@
   transition: opacity .16s, transform .16s, color .16s;
 }
 :is(.fm-cand, .fm-unit, .fm-heading > button, .fm-heading > a):hover .fm-go-arrow {
-  opacity: 1; transform: translateX(2px); color: var(--acc);
+  opacity: 1; transform: translateX(2px); color: var(--acc-fg, var(--acc));
 }
 
 /* ── 8b · 区块标题（我的创作等列表页）──────────────────────────
@@ -480,11 +480,48 @@
   background: var(--hole);
 }
 .fm-skeleton-line-wide { width: 88% }
-.fm-skeleton-media, .fm-skeleton-line {
+
+/* list-row：行高 32px，与侧栏会话行、历史版本行一致，加载完不跳 */
+.fm-state-loading-list-row {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: var(--fm-space-1) 0;
+}
+.fm-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-2);
+  height: 32px;
+  padding: 0 var(--fm-space-2);
+}
+.fm-skeleton-dot {
+  display: block;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--fm-radius-pill);
+  background: var(--hole);
+}
+.fm-skeleton-row .fm-skeleton-line { flex: 0 1 auto; height: 10px }
+
+/* inline：只有字线，跟随所在行排版，用于面板标题旁、按钮内等小块占位 */
+.fm-state-loading-inline {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 4em;
+  width: 100%;
+  vertical-align: middle;
+}
+.fm-state-loading-inline .fm-skeleton-line { height: 8px }
+
+.fm-skeleton-media, .fm-skeleton-line, .fm-skeleton-dot {
   position: relative;
   overflow: hidden;
 }
-.fm-skeleton-media::after, .fm-skeleton-line::after {
+.fm-skeleton-media::after, .fm-skeleton-line::after, .fm-skeleton-dot::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -494,7 +531,7 @@
 }
 @keyframes fmShimmer { to { transform: translateX(100%) } }
 @media (prefers-reduced-motion: reduce) {
-  .fm-skeleton-media::after, .fm-skeleton-line::after { animation: none }
+  .fm-skeleton-media::after, .fm-skeleton-line::after, .fm-skeleton-dot::after { animation: none }
 }
 
 .fm-status-badge {

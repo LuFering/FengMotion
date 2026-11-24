@@ -38,7 +38,7 @@
 .hm-pending .ui-icon { width: 20px; height: 20px; flex: 0 0 20px; }
 /* 有内容时图标点亮一点：一眼看出"我攒了东西" */
 .hm-pending:not([data-empty]) { color: var(--fg); }
-.hm-pending:not([data-empty]) .ui-icon { color: var(--acc); }
+.hm-pending:not([data-empty]) .ui-icon { color: var(--acc-fg, var(--acc)); }
 
 /* ── 拖拽接近：图标放大 + 等距扩散圆环 ───────────────────────
    为什么要有这个：拖拽时用户最怕的是"到底能不能放这儿"。鼠标形态
@@ -55,7 +55,7 @@
   transition: transform .18s cubic-bezier(.22, .61, .36, 1);
 }
 .hm-pending[data-near] .hm-pending-ico { transform: scale(1.35); }
-.hm-pending[data-near] .hm-pending-ico .ui-icon { color: var(--acc); }
+.hm-pending[data-near] .hm-pending-ico .ui-icon { color: var(--acc-fg, var(--acc)); }
 
 /* 圆环原点 = 图标中心，不是按钮中心 —— 圈要从图标长出来才读得懂。
    图标在 padding-left 10px + 自身 20px 的一半 = 20px；纵向跟随 .hm-pending-ico。 */

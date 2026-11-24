@@ -20,7 +20,7 @@
  *   · 读完的任务可折叠；`collapseOnComplete` 让它在自己步骤落地时就收起
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { AgentThinking } from './AgentThinking'
@@ -32,6 +32,35 @@ import {
   UNIT_TRANSITION,
 } from './chat-motion'
 import '@/features/chat/styles/components/task-list.css'
+
+/* ── 生长节奏（2026-11-24 重做，见 docs/design/对话界面优化方案-参考T3Code.md D 节）──
+   原来竖线 0.12s、钩子 0.14s、行高 0.38s、文字 0.42s 同时开跑，看到的是「一起冒出来」。
+   现在按顺序接力：主干匀速长到新的一行 → 该行弯钩横向画出 → 文字淡入 → 文件胶囊逐个出现。
+   一批同时到达的行排队放出（只改出现时机，不改内容），积压时加快，整批不超过约 0.6s。
+   只在 live（流式中挂载）时播放；读回的历史与减少动态效果时直接显示完整的树。 */
+const TRUNK_MS = 140
+const HOOK_MS = 120
+const TEXT_MS = 180
+const CHIP_STAGGER_MS = 40
+const PACE_MS = 110
+const PACE_MIN_MS = 30
+const BATCH_MAX_MS = 600
+/** 弯钩路径的竖段长度：主干长到最后一行的这个位置，之后交给钩子拐出去 */
+const TRUNK_HOOK_Y = 8
+
+/** 受控推进的排队：目标一次跳好几格时，按节奏一格一格追上去。
+    用 setTimeout 而不是 rAF：后台 / 自动化预览里 rAF 可能不触发。 */
+function usePacedCount(target: number, enabled: boolean): number {
+  const [shown, setShown] = useState(() => (enabled ? Math.min(target, 1) : target))
+  useEffect(() => {
+    if (!enabled || shown >= target) return
+    const backlog = target - shown
+    const interval = Math.max(PACE_MIN_MS, Math.min(PACE_MS, Math.floor(BATCH_MAX_MS / backlog)))
+    const timer = window.setTimeout(() => setShown((n) => Math.min(n + 1, target)), interval)
+    return () => window.clearTimeout(timer)
+  }, [enabled, shown, target])
+  return enabled ? Math.min(shown, target) : target
+}
 
 /* ── 数据形状 ──────────────────────────────────────────────── */
 
@@ -92,6 +121,12 @@ export interface TaskListProps {
   working?: string | false
   onComplete?: () => void
   className?: string
+  /**
+   * 流式中挂载（这一轮还在跑）：播放生长动效，并把一次到达的多行排队放出。
+   * 不传 / false（读回的历史、收起后重新展开）：直接显示完整的树，不重播。
+   * 只看挂载那一刻，之后变化不影响已挂载的行。
+   */
+  live?: boolean
 }
 
 /* ── 微光文字 ──────────────────────────────────────────────── */
@@ -120,7 +155,7 @@ function useRevealMask(reduce: boolean) {
 const HOOK_PATH = 'M0.5 0 V8 Q0.5 14 6.5 14 H11.5'
 const LINE_TRANSITION = { duration: 0.12, ease: 'linear' as const, delay: 0 }
 
-function StepConnector({ first, last, reduce }: { first: boolean; last: boolean; reduce: boolean }) {
+function StepConnector({ grow }: { grow: boolean }) {
   return (
     <span aria-hidden className="tl-connector">
       <svg width={12} height={15} viewBox="0 0 12 15" fill="none" className="tl-connector-hook">
@@ -130,20 +165,12 @@ function StepConnector({ first, last, reduce }: { first: boolean; last: boolean;
           /* 与 .tl-connector-line 的 1.5px 对齐：钩子和竖线粗细不一致时，
              拐角处会出现一个明显的「台阶」 */
           strokeWidth={1.5}
-          initial={!reduce && { pathLength: 0 }}
+          initial={grow ? { pathLength: 0 } : false}
           animate={{ pathLength: 1 }}
-          /* 非首行延后一拍：钩子等竖线先接上，否则看起来是两笔画同时落 */
-          transition={{ duration: 0.14, ease: 'linear', delay: 0.12 * (first ? 0 : 1) }}
+          /* 等主干长到这一行再拐出去 */
+          transition={{ duration: HOOK_MS / 1000, ease: 'linear', delay: grow ? TRUNK_MS / 1000 : 0 }}
         />
       </svg>
-      {!last && (
-        <motion.span
-          className="tl-connector-line"
-          initial={!reduce && { scaleY: 0 }}
-          animate={{ scaleY: 1 }}
-          transition={LINE_TRANSITION}
-        />
-      )}
     </span>
   )
 }
@@ -173,28 +200,24 @@ export function GuideBridge({
 /* ── 单行日志 ──────────────────────────────────────────────── */
 
 function LogRow({
-  first,
-  last,
-  reduce,
+  grow,
   className,
   children,
 }: {
-  first: boolean
-  last: boolean
-  reduce: boolean
+  grow: boolean
   className?: string
   children: React.ReactNode
 }) {
-  const mask = useRevealMask(reduce)
+  /* 行高只负责让位：0.14s 撑开；竖线由整组的主干负责（见 TaskBlock），
+     内容的出现交给 钩子 → 文字 → 胶囊 的接力 */
   return (
     <motion.li
-      initial={!reduce && UNIT_INITIAL}
-      animate={UNIT_ANIMATE}
-      transition={UNIT_TRANSITION}
-      {...mask}
+      initial={grow ? { height: 0 } : false}
+      animate={{ height: 'auto' }}
+      transition={{ height: { duration: 0.14, ease: SOFT_EASE } }}
       className={`tl-row${className ? ` ${className}` : ''}`}
     >
-      <StepConnector first={first} last={last} reduce={reduce} />
+      <StepConnector grow={grow} />
       {children}
     </motion.li>
   )
@@ -249,51 +272,51 @@ export function useRevealTicker({
 
 /* ── 步骤行 ────────────────────────────────────────────────── */
 
-function Chip({ chip }: { chip: TaskStepChip }) {
+function Chip({ chip, grow, delay }: { chip: TaskStepChip; grow: boolean; delay: number }) {
   return (
-    <span className={`tl-chip${chip.icon ? ' tl-chip--icon' : ''}${chip.tone === 'error' ? ' tl-chip--error' : ''}`} title={chip.title}>
+    <motion.span
+      initial={grow ? { opacity: 0, y: 2 } : false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.16, ease: SOFT_EASE, delay }}
+      className={`tl-chip${chip.icon ? ' tl-chip--icon' : ''}${chip.tone === 'error' ? ' tl-chip--error' : ''}`} title={chip.title}>
       {chip.icon ? (
         <span aria-hidden className="tl-chip-icon">
           {chip.icon}
         </span>
       ) : null}
       <span className="tl-chip-label">{chip.label}</span>
-    </span>
+    </motion.span>
   )
 }
 
-function StepRow({
-  step,
-  active,
-  first,
-  last,
-  reduce,
-}: {
-  step: TaskStep
-  active: boolean
-  first: boolean
-  last: boolean
-  reduce: boolean
-}) {
+function StepRow({ step, active, grow }: { step: TaskStep; active: boolean; grow: boolean }) {
+  /* 文字等主干到达、弯钩画完再出现；胶囊在文字淡入过半后逐个跟上 */
+  const textDelay = (TRUNK_MS + HOOK_MS) / 1000
+  const chipDelay = textDelay + TEXT_MS / 2000
   return (
-    <LogRow first={first} last={last} reduce={reduce}>
-      <span className={step.multiline ? 'tl-step tl-step--multiline' : 'tl-step'}>
+    <LogRow grow={grow}>
+      <motion.span
+        className={step.multiline ? 'tl-step tl-step--multiline' : 'tl-step'}
+        initial={grow ? { opacity: 0, x: -4, filter: 'blur(2px)' } : false}
+        animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+        transition={{ duration: TEXT_MS / 1000, ease: SOFT_EASE, delay: textDelay }}
+      >
         {active || step.running ? <ShimmerText>{step.label}</ShimmerText> : step.label}
         {step.chips?.map((chip, i) => (
-          <Chip key={`${chip.label}-${i}`} chip={chip} />
+          <Chip key={`${chip.label}-${i}`} chip={chip} grow={grow} delay={chipDelay + (i * CHIP_STAGGER_MS) / 1000} />
         ))}
-      </span>
+      </motion.span>
     </LogRow>
   )
 }
 
 /* ── 生长单元 ────────────────────────────────────────────────── */
 
-function Unit({ reduce, children }: { reduce: boolean; children: React.ReactNode }) {
-  const mask = useRevealMask(reduce)
+function Unit({ grow, children }: { grow: boolean; children: React.ReactNode }) {
+  const mask = useRevealMask(!grow)
   return (
     <motion.section
-      initial={!reduce && UNIT_INITIAL}
+      initial={grow && UNIT_INITIAL}
       animate={UNIT_ANIMATE}
       transition={UNIT_TRANSITION}
       {...mask}
@@ -337,6 +360,7 @@ function TaskBlock({
   total,
   collapseOnComplete,
   reduce,
+  grow,
 }: {
   task: TaskItem
   headIndex: number
@@ -345,11 +369,36 @@ function TaskBlock({
   total: number
   collapseOnComplete: boolean | 'all'
   reduce: boolean
+  grow: boolean
 }) {
   /* null = 跟随自动折叠策略；true/false = 用户手动改过，之后不再自动 */
   const [manualOpen, setManualOpen] = useState<boolean | null>(null)
   const done = revealed >= endIndex
   const Icon = task.icon
+
+  /* 主干：整组一根竖线，从步骤区顶端长到最后一行的拐点（行顶 + TRUNK_HOOK_Y），中间没有接缝。
+     新行撑开、思考段换行都会改变位置，由 ResizeObserver 跟上；长度变化靠 CSS 过渡匀速追。 */
+  const stepsRef = useRef<HTMLUListElement>(null)
+  const [trunk, setTrunk] = useState({ top: 0, left: 0, height: 0 })
+  const visibleSteps = Math.max(0, Math.min(revealed - headIndex - 1, task.steps.length))
+  useLayoutEffect(() => {
+    const ul = stepsRef.current
+    if (!ul) return
+    const measure = () => {
+      const rows = ul.querySelectorAll<HTMLElement>(':scope > .tl-row')
+      const lastRow = rows[rows.length - 1]
+      const next = {
+        top: ul.offsetTop,
+        left: ul.offsetLeft,
+        height: lastRow ? lastRow.offsetTop - ul.offsetTop + TRUNK_HOOK_Y : 0,
+      }
+      setTrunk((prev) => (prev.top === next.top && prev.left === next.left && prev.height === next.height ? prev : next))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(ul)
+    return () => ro.disconnect()
+  }, [visibleSteps])
 
   const open =
     manualOpen ??
@@ -357,7 +406,7 @@ function TaskBlock({
   const title = done ? task.title : (task.runningTitle ?? task.title)
 
   return (
-    <Unit reduce={reduce}>
+    <Unit grow={grow}>
       <button
         type="button"
         onClick={() => setManualOpen(!open)}
@@ -379,21 +428,25 @@ function TaskBlock({
         }}
         className="tl-task-body"
       >
-        <ul aria-live="polite" className="tl-steps">
+        {/* 主干始终挂载（高度 0 起步），第一行出现时才有过渡可走 */}
+        <span
+          aria-hidden
+          className="tl-trunk"
+          data-grow={grow || undefined}
+          style={{ top: trunk.top, insetInlineStart: trunk.left, height: trunk.height }}
+        />
+        <ul ref={stepsRef} aria-live="polite" className="tl-steps">
           {task.steps.map((step, i) => {
             const unit = headIndex + 1 + i
             /* 还没推进到这一步：整行不渲染，而不是渲染成灰的 ——
                灰色的「未完成」会让人以为它在等，而它其实还没开始 */
             if (revealed <= unit) return null
-            const lastStep = i === Math.min(revealed - headIndex - 2, task.steps.length - 1)
             return (
               <StepRow
                 key={step.id ?? `${step.label}-${i}`}
                 step={step}
                 active={!reduce && revealed === unit + 1 && revealed < total}
-                first={i === 0}
-                last={lastStep}
-                reduce={reduce}
+                grow={grow}
               />
             )
           })}
@@ -449,8 +502,11 @@ export function TaskList({
   working = '正在处理',
   onComplete,
   className,
+  live = false,
 }: TaskListProps) {
   const reduce = useReducedMotion() ?? false
+  /* 生长模式只在挂载时定一次：流式结束后已长出的树不该再变成「瞬间显示」 */
+  const [grow] = useState(() => live && !reduce)
 
   /* 把任务列表摊成「单元」序号：
      [0, 1+n0, 1+n0+1+n1, ...] —— 第 i 个任务的标题单元是 entry[i]，
@@ -464,7 +520,9 @@ export function TaskList({
   /* 末尾多给一个单元，留给「正在处理」那一行；受控时不需要 */
   const total = lastEnd + (revealed === undefined ? 1 : 0)
 
-  const shown = useRevealTicker({ total, run, stepInterval, startDelay, revealed, onComplete })
+  const target = useRevealTicker({ total, run, stepInterval, startDelay, revealed, onComplete })
+  /* 受控（真实事件驱动）时才排队：内部计时器本身已经按 stepInterval 一格一格走 */
+  const shown = usePacedCount(target, grow && revealed !== undefined)
 
   return (
     <div className={`tl-root${className ? ` ${className}` : ''}`}>
@@ -479,6 +537,7 @@ export function TaskList({
             total={total}
             collapseOnComplete={collapseOnComplete}
             reduce={reduce}
+            grow={grow}
           />
         ),
       )}

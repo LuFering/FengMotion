@@ -258,7 +258,7 @@
   color: var(--tx2); font-size: 12px; font-weight: 600; cursor: pointer;
   transition: border-color .15s, background-color .15s, color .15s;
 }
-#pane-flow .wb-a2 .fw-decide-btn:hover { border-color: var(--acc); color: var(--acc); }
+#pane-flow .wb-a2 .fw-decide-btn:hover { border-color: var(--acc); color: var(--acc-fg, var(--acc)); }
 #pane-flow .wb-a2 .fw-decide-btn[data-kind="done"]:hover { background: color-mix(in srgb, var(--acc) 12%, transparent); }
 #pane-flow .wb-a2 .fw-decide-btn[data-kind="rework"]:hover {
   border-color: var(--warn, #d08a2c); color: var(--warn, #d08a2c);
@@ -268,7 +268,7 @@
   padding: 0; border: 0; background: none; text-align: left;
   font-size: 11px; color: var(--tx3); cursor: pointer;
 }
-#pane-flow .wb-a2 .fw-rail-decision-more:hover { color: var(--acc); text-decoration: underline; }
+#pane-flow .wb-a2 .fw-rail-decision-more:hover { color: var(--acc-fg, var(--acc)); text-decoration: underline; }
 #pane-flow .wb-a2 .fw-rail-decision-main small { font-size: 11px; line-height: 1.45; color: var(--tx3); }
 
 #pane-flow .wb-a2 .fw-artifacts { padding: 2px 10px 10px; gap: 6px; }

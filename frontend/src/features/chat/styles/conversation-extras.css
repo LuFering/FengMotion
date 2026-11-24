@@ -127,13 +127,10 @@ html[data-theme="tactile"] .cv3-del-dlg {
    做成红色横幅会让人以为出错了。用 --warn 只在真的会截断
    （max-tokens）时提亮，其余走次要文字色。 */
 .cv3-diagnostic {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  margin: 2px 0 4px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dim);
+  justify-content: center;
+  gap: 4px 12px;
 }
 .cv3-diagnostic > span {
   display: inline-flex;
@@ -144,6 +141,45 @@ html[data-theme="tactile"] .cv3-del-dlg {
   color: var(--warn);
 }
 .cv3-diagnostic svg { flex: none; opacity: .85; }
+
+/* ── 系统分隔线（SystemDivider）─────────────────────────────
+   2026-11-24 参考 T3 Code：两侧细线 + 中间小字胶囊。中性事件用它，
+   需要处理的仍是 .cv3-notice。字号 11px（元数据档），线走 --cv-line。 */
+.cv3-divider {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--tx3, var(--ph));
+}
+.cv3-divider[data-tone="warn"] { color: var(--warn); }
+.cv3-divider-line {
+  flex: 1;
+  height: 1px;
+  background: var(--cv-line, var(--line));
+}
+.cv3-divider-pill {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 80%;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+.cv3-divider-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv3-divider-btn,
+.cv3-divider-x {
+  color: var(--tx2, var(--dim));
+  font-size: 11px;
+}
 
 html[data-theme="tactile"] .cv3-compose > .lbx-compose-box { --lbx-composer-radius: 22px; }
 

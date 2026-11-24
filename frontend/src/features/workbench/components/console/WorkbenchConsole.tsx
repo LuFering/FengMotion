@@ -152,7 +152,7 @@ export function WorkbenchConsole({ adjustPendingConfirm, boundSessionId, briefSe
           <div className="mt-4">
             <button
               type="button"
-              className="text-xs px-3 py-1.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] hover:border-blue-500/40 transition-colors"
+              className="text-xs px-3 py-1.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] hover:border-[color-mix(in_srgb,var(--acc)_40%,transparent)] transition-colors"
               onClick={closeEdit}
             >
               退出编辑，返回对话

@@ -127,6 +127,8 @@
 /* ── 步骤列表 ───────────────────────────────────────────────── */
 
 .tl-task-body {
+  /* 主干的定位参照：主干和各行的 offsetTop 都相对这里量 */
+  position: relative;
   overflow: hidden;
 }
 
@@ -163,16 +165,23 @@
   inset-inline-start: 0;
 }
 
-.tl-connector-line {
+/* 主干（2026-11-24 取代按行分段的 .tl-connector-line）：整组一根，
+   从步骤区顶端长到最后一行弯钩的拐点，中间没有接缝。
+   位置和高度由 TaskBlock 量出来写在 style 上；生长模式下高度匀速过渡，
+   时长与 TRUNK_MS 一致，弯钩在它到达后才开始画。
+   宽 1.5px：淡底上 1px 会糊成一团灰，连接线是「步骤属于这个任务」的唯一提示。 */
+.tl-trunk {
   position: absolute;
-  top: 8px;
-  bottom: 0;
-  inset-inline-start: 0;
-  /* 1px → 1.5px：淡底上 1px 会糊成一团灰，
-     连接线又是「步骤属于这个任务」的唯一提示，必须看得清。 */
   width: 1.5px;
   background: currentColor;
-  transform-origin: top;
+  color: var(--dim);
+  pointer-events: none;
+}
+.tl-trunk[data-grow] {
+  transition: height 140ms linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-trunk[data-grow] { transition: none; }
 }
 
 /* 跨级竖线（资源列表用） */

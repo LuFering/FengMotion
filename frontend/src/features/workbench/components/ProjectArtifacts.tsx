@@ -75,8 +75,21 @@ export function ProjectArtifacts({ projectId, refreshKey = 0 }: ProjectArtifacts
 
   if (state === 'loading' && items.length === 0) {
     return (
-      <div className="fw-artifacts-files">
-        <p className="fw-rail-none">正在读取项目文件…</p>
+      /* 骨架沿用真实文件行的类（.fw-file-row / .fw-file-name / .fw-file-meta），
+         行高由同字号的文字行撑起，读完不跳；色块样式见 project-files.css 的 .fw-file-skel */
+      <div className="fw-artifacts-files" role="status" aria-label="正在读取项目文件">
+        <ul className="fw-files-list" aria-hidden="true">
+          {[72, 54, 64].map((w) => (
+            <li key={w} className="fw-file fw-file-skel">
+              <span className="fw-file-row">
+                <span className="fw-file-text">
+                  <span className="fw-file-name"><span className="fm-skeleton-line" style={{ width: `${w}%` }} />{'​'}</span>
+                  <span className="fw-file-meta"><span className="fm-skeleton-line" style={{ width: '38%' }} />{'​'}</span>
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
     )
   }

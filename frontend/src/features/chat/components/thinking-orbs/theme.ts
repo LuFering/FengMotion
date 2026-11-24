@@ -11,7 +11,8 @@ function ancestorTheme(el: Element | null): boolean | null {
   while (node) {
     const attr = node.getAttribute('data-theme');
     if (attr === 'dark') return true;
-    if (attr === 'light') return false;
+    // 触感主题是奶油纸面（浅底），按浅色画深墨；不认它会落到系统配色，系统深色时在米底上画浅色点阵。
+    if (attr === 'light' || attr === 'tactile') return false;
     if (node.classList.contains('dark')) return true;
     if (node.classList.contains('light')) return false;
     node = node.parentElement;

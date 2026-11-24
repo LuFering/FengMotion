@@ -252,3 +252,9 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fx-loading .fm-skeleton-card { padding: 0; border: 0; background: none; }
 .fxlib .fx-loading .fm-skeleton-media { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; }
 .fxlib .fx-loading .fm-skeleton-lines { display: none; }
+
+/* 加入工作流的项目列表骨架：结构同 .fx-wf-item，首字母方块改为扫光底 */
+.fx-wf-skel { pointer-events: none; cursor: default; }
+.fx-wf-skel .fx-wf-mark { position: relative; overflow: hidden; background: var(--hole); border-color: transparent; }
+.fx-wf-skel .fx-wf-mark::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--fg) 7%, transparent) 50%, transparent 80%); transform: translateX(-100%); animation: fmShimmer 1.4s var(--fm-ease) infinite; }
+@media (prefers-reduced-motion: reduce) { .fx-wf-skel .fx-wf-mark::after { animation: none; } }

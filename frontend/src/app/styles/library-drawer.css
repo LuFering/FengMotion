@@ -90,7 +90,7 @@
 .libd-item-ico .ui-icon { width: 17px; height: 17px; }
 .libd-item[data-on] .libd-item-ico {
   background: color-mix(in srgb, var(--acc) 20%, transparent);
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 
 .libd-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
@@ -110,7 +110,7 @@
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   background: color-mix(in srgb, var(--acc) 16%, transparent);
 }
 html[data-theme="tactile"] .libd-item-cur { color: var(--acc-tx); }
@@ -127,7 +127,7 @@ body.hm-nav-expanded .nav-library-cur {
   padding: 0 6px;
   font-size: 10.5px;
   font-weight: 500;
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   opacity: .85;
   white-space: nowrap;
 }

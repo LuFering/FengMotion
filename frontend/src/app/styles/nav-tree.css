@@ -38,7 +38,7 @@
   /* 作者反馈：原来那块 15% 蓝底 + 大圆角像"药丸"，太重。
      改成与素材库组织栏同一套选中语言 —— 图标着色 + 左侧细竖条，不铺底色。 */
   background: none;
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   font-weight: 600;
 }
 .nav-leaf[aria-current="page"]::before {
@@ -55,7 +55,7 @@
 /* 「更多」是 <button>：paba 的 .hm-nav>button{color:var(--dim)!important} 压掉了上面的选中色，
    人在三个库里时它不亮。同样用 !important、提高特异性补回（浅色 / 触感见下方主题规则）。 */
 body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"],
-body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] .ui-icon { color: var(--acc) !important; }
+body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] .ui-icon { color: var(--acc-fg, var(--acc)) !important; }
 
 /* 收起态是图标在上、文字在下的双行块，只有 40px 宽 ——
    再塞一根竖条会直接压在文字上（实测叠在「我的素材」四个字上）。
@@ -154,7 +154,7 @@ body.studio-shell:not(.hm-nav-expanded) .nav-parent .hm-nav-text {
 .nav-children > a:active { transform: translateX(1px) }   /* 按下微移 */
 .nav-children > a[aria-current="page"] {
   background: color-mix(in srgb, var(--acc) 15%, transparent);
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   font-weight: 600;
 }
 .nav-children > a .ui-icon { width: 16px; height: 16px; flex: 0 0 16px }
@@ -165,7 +165,7 @@ body:not(.hm-nav-expanded) .nav-chevron,
 body:not(.hm-nav-expanded) .nav-children { display: none }
 body:not(.hm-nav-expanded) .nav-parent[data-active] {
   background: color-mix(in srgb, var(--acc) 15%, transparent);
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }
 
 /* 主题选中态 ---------------------------------------------------------------

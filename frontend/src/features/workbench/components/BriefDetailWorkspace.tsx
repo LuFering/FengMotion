@@ -107,7 +107,7 @@ export function BriefDetailWorkspace({
         </div>
         <div className="flex items-center gap-2">
           {savedNotice && (
-            <span className="text-xs text-blue-500 flex items-center gap-1 font-medium animate-fade-in mr-2">
+            <span className="text-xs text-[var(--acc-tx)] flex items-center gap-1 font-medium animate-fade-in mr-2">
               <UiIcon icon={SemIcons.check} size="xs" />
               <span>{savedNotice}</span>
             </span>
@@ -124,7 +124,7 @@ export function BriefDetailWorkspace({
           )}
           <button
             type="button"
-            className="text-xs px-2.5 py-1 rounded bg-blue-500/10 text-blue-500 hover:bg-blue-500/20 font-medium transition-colors flex items-center gap-1"
+            className="text-xs px-2.5 py-1 rounded bg-[var(--sel)] text-[var(--acc-tx)] hover:bg-[color-mix(in_srgb,var(--acc)_24%,transparent)] font-medium transition-colors flex items-center gap-1"
             onClick={onClose}
             title="返回画面监看"
           >
@@ -149,7 +149,7 @@ export function BriefDetailWorkspace({
                 {!isEditingOriginal && review.brief.original && (
                   <button
                     type="button"
-                    className="text-xs text-blue-500 hover:underline"
+                    className="text-xs text-[var(--acc-tx)] hover:underline"
                     onClick={() => {
                       setOriginalInput(review.brief.original || '')
                       setIsEditingOriginal(true)
@@ -164,7 +164,7 @@ export function BriefDetailWorkspace({
                 <div className="flex flex-col gap-2">
                   <textarea
                     rows={3}
-                    className="w-full text-[13px] p-2.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] placeholder:text-[var(--tx3)] focus:outline-none focus:border-blue-500/50 leading-relaxed"
+                    className="w-full text-[13px] p-2.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] placeholder:text-[var(--tx3)] focus:outline-none focus:border-[var(--acc)] leading-relaxed"
                     placeholder="录入本项目的原始制作愿景或整体要求…"
                     value={originalInput}
                     onChange={(e) => setOriginalInput(e.target.value)}
@@ -179,7 +179,7 @@ export function BriefDetailWorkspace({
                     </button>
                     <button
                       type="button"
-                      className="text-xs px-3 py-1 rounded bg-blue-600 text-white hover:bg-blue-500 font-medium transition-colors"
+                      className="text-xs px-3 py-1 rounded bg-[var(--acc)] text-[var(--acc-ink)] hover:brightness-110 font-medium transition-colors"
                       onClick={handleSaveOriginal}
                     >
                       保存原始需求
@@ -195,7 +195,7 @@ export function BriefDetailWorkspace({
                   <span className="text-[var(--tx3)]">暂无原始制作需求简述</span>
                   <button
                     type="button"
-                    className="text-xs px-2.5 py-1 rounded bg-blue-500/10 text-blue-500 hover:bg-blue-500/20 font-medium transition-colors"
+                    className="text-xs px-2.5 py-1 rounded bg-[var(--sel)] text-[var(--acc-tx)] hover:bg-[color-mix(in_srgb,var(--acc)_24%,transparent)] font-medium transition-colors"
                     onClick={() => setIsEditingOriginal(true)}
                   >
                     录入原始需求
@@ -225,7 +225,7 @@ export function BriefDetailWorkspace({
 
               <textarea
                 rows={3}
-                className="w-full text-[13px] p-2.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] placeholder:text-[var(--tx3)] focus:outline-none focus:border-blue-500/50 leading-relaxed"
+                className="w-full text-[13px] p-2.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] placeholder:text-[var(--tx3)] focus:outline-none focus:border-[var(--acc)] leading-relaxed"
                 placeholder="输入需要 AI 始终遵从并保留的要求…"
                 value={keepInput}
                 onChange={(e) => setKeepInput(e.target.value)}
@@ -234,7 +234,7 @@ export function BriefDetailWorkspace({
               <div className="flex items-center justify-end">
                 <button
                   type="button"
-                  className="text-xs px-3.5 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-500 font-medium transition-colors disabled:opacity-40"
+                  className="text-xs px-3.5 py-1.5 rounded bg-[var(--acc)] text-[var(--acc-ink)] hover:brightness-110 font-medium transition-colors disabled:opacity-40"
                   disabled={keepInput === review.keepNotes}
                   onClick={handleSaveKeepNotes}
                 >
@@ -283,7 +283,7 @@ export function BriefDetailWorkspace({
               <form onSubmit={handleAddCorrection} className="flex flex-col gap-2 mt-1">
                 <textarea
                   rows={2}
-                  className="w-full text-[13px] p-2.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] placeholder:text-[var(--tx3)] focus:outline-none focus:border-blue-500/50"
+                  className="w-full text-[13px] p-2.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] placeholder:text-[var(--tx3)] focus:outline-none focus:border-[var(--acc)]"
                   placeholder="新增一条具体的制作要求或纠正…"
                   value={correctionInput}
                   onChange={(e) => setCorrectionInput(e.target.value)}
@@ -292,7 +292,7 @@ export function BriefDetailWorkspace({
                   <button
                     type="submit"
                     disabled={!correctionInput.trim()}
-                    className="text-xs px-3.5 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-500 font-medium transition-colors disabled:opacity-40"
+                    className="text-xs px-3.5 py-1.5 rounded bg-[var(--acc)] text-[var(--acc-ink)] hover:brightness-110 font-medium transition-colors disabled:opacity-40"
                   >
                     添加补充要求
                   </button>

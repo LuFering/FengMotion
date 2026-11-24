@@ -7,7 +7,7 @@
   justify-content: center;
   color: var(--dim);
 }
-.fk-icon[data-kind="code"] { color: var(--acc); }
+.fk-icon[data-kind="code"] { color: var(--acc-fg, var(--acc)); }
 .fk-icon[data-kind="data"],
 .fk-icon[data-kind="folder"] { color: var(--warn); }
 .fk-icon[data-kind="image"] { color: var(--ok); }

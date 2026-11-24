@@ -65,7 +65,8 @@ export default function FxOriginalWavesPreview({
   return (
     <div className="fx-original-preview" ref={host} aria-label="原始画面快照帧预览">
       {failed && <span className="fxc-media-empty">原始画面加载失败</span>}
-      {!scene && !failed && <span className="fxc-media-empty">正在加载画面帧…</span>}
+      {/* 加载中叠扫光，和「没有预览」的静态底纹区分开 */}
+      {!scene && !failed && <span className="fxc-media-empty fxc-media-loading" role="status">正在加载画面帧…</span>}
       {scene && visible && foreground && (
         <Player
           ref={playerRef}

@@ -136,7 +136,21 @@ export function GithubImportPanel(props: {
               <UiIcon icon={SemIcons.plus} size="sm" />导入新仓库
             </button>
             <div className="gi-rail-label">已导入<span>{packages?.length ?? ''}</span></div>
-            {packages === null && <p className="gi-muted gi-rail-note">读取中…</p>}
+            {/* 骨架沿用真实包行（.gi-rail-pkg-main：名称 b + 提交 small 两行），读完不跳 */}
+            {packages === null && (
+              <div role="status" aria-label="正在读取已导入的 Skill 包">
+                {[70, 52].map((w) => (
+                  <div key={w} className="gi-rail-group gi-rail-skel" aria-hidden="true">
+                    <div className="gi-rail-pkg">
+                      <span className="gi-rail-pkg-main">
+                        <b><span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: `${w}%`, height: '0.72em' }} />{'​'}</b>
+                        <small><span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width: '40%', height: '0.72em' }} />{'​'}</small>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             {packages?.length === 0 && !listError && <p className="gi-muted gi-rail-note">还没有导入过</p>}
             {listError && <p className="gi-bad-text gi-rail-note" role="alert">{listError}</p>}
             {packages?.map((p) => (

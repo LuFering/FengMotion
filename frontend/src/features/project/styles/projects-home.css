@@ -4,3 +4,8 @@
 .ph-page-embedded>header{min-height:52px;margin:-14px 0 20px}
 .ph-page-embedded h1{font-size:18px;font-weight:600;letter-spacing:-.01em}
 .ph-page-embedded .ph-grid{grid-template-columns:repeat(auto-fill,minmax(235px,1fr))}
+/* 加载骨架：与 .ph-card 同尺寸（封面 170px、文字区 16px 内边距），扫光来自 fm-components.css 的 fm-skeleton-* */
+.ph-card-skel{pointer-events:none}
+.ph-card-skel:hover{border-color:var(--line)}
+.ph-skel-cover{height:170px;aspect-ratio:auto;border-radius:0}
+.ph-card-skel .ph-copy{display:flex;flex-direction:column;gap:12px;padding-bottom:24px}

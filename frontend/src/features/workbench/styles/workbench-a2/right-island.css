@@ -190,7 +190,7 @@
 #pane-flow .wb-a2 .wb-chat-block summary { cursor: pointer; }
 #pane-flow .wb-a2 .wb-chat-event { font-size: 11px; color: var(--tx3); }
 #pane-flow .wb-a2 .wb-chat-task { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--tx2); }
-#pane-flow .wb-a2 .wb-chat-task .animate-spin { color: var(--acc); }
+#pane-flow .wb-a2 .wb-chat-task .animate-spin { color: var(--acc-fg, var(--acc)); }
 /* 上下文构成卡：左栏只有 300 多像素，卡片要按栏宽收窄并压小字号，
    否则 320px 的固定宽度会顶出面板、被 .fw-panel 的 overflow:hidden 截掉。 */
 #pane-flow .wb-a2 .wb-ctxmeter { max-width: 100%; margin: 10px 0 2px; }
@@ -226,7 +226,7 @@
 #pane-flow .wb-a2 .fw-sheet .wb-input::placeholder { color: var(--tx3); }
 /* 作用范围：输入框上方一行。整行独占，名字不会被按钮挤到换行或截断；
    真名（整片 / 场景 · 03 S03 / 帧 · 00:12）用次级文字色，前两字更淡。 */
-#pane-flow .wb-a2 .wb-queue-note button { background: none; border: 0; padding: 0; color: var(--acc); cursor: pointer; }
+#pane-flow .wb-a2 .wb-queue-note button { background: none; border: 0; padding: 0; color: var(--acc-fg, var(--acc)); cursor: pointer; }
 #pane-flow .wb-a2 .wb-queue-note button:disabled { color: var(--tx3); cursor: default; }
 /* 保留条件摘要：只列已启用的，改约束走次级视图，不在输入框旁铺开关。 */
 #pane-flow .wb-a2 .fw-panel-reopen span { writing-mode: vertical-rl; font-size: 11px; }

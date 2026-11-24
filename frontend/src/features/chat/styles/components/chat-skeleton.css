@@ -37,14 +37,7 @@
 .cs-line {
   height: 12px;
   border-radius: 4px;
-  background: linear-gradient(
-    90deg,
-    var(--hole) 25%,
-    color-mix(in srgb, var(--hole) 60%, var(--fg) 6%) 37%,
-    var(--hole) 63%
-  );
-  background-size: 300% 100%;
-  animation: cs-shimmer 1.6s ease-in-out infinite;
+  background: var(--hole);
 }
 
 /* ── 会话列表骨架 ────────────────────────────────────────────── */
@@ -52,36 +45,49 @@
 .cs-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 4px 8px;
+}
+
+/* 行容器与 .cv3-session 同尺寸（2026-11-24 实测 offsetHeight 32px、margin-bottom 1px、左内边距 10px）。
+   原先是 14px 色块 + 6px 间距 = 每行 20px，读完列表会往下跳。 */
+.cs-list-item {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  margin-bottom: 1px;
+  padding: 0 6px 0 10px;
 }
 
 .cs-list-row {
-  height: 14px;
+  display: block;
+  height: 12px;
   border-radius: 4px;
-  background: linear-gradient(
-    90deg,
-    var(--hole) 25%,
-    color-mix(in srgb, var(--hole) 60%, var(--fg) 6%) 37%,
-    var(--hole) 63%
-  );
-  background-size: 300% 100%;
-  animation: cs-shimmer 1.6s ease-in-out infinite;
+  background: var(--hole);
 }
 
-@keyframes cs-shimmer {
-  from {
-    background-position: 150% center;
-  }
-  to {
-    background-position: -50% center;
-  }
+/* ── 扫光：与 LoadingState 共用 fm-components.css 的 fmShimmer ──
+   原先自带一份 cs-shimmer（1.6s、背景位移），节奏和全站其它骨架不一致；
+   改为 ::after 扫光层 + 全局 @keyframes fmShimmer（1.4s），同屏多处骨架同步闪动。 */
+.cs-line,
+.cs-list-row,
+.cs-avatar {
+  position: relative;
+  overflow: hidden;
+}
+.cs-line::after,
+.cs-list-row::after,
+.cs-avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--fg) 7%, transparent) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: fmShimmer 1.4s var(--fm-ease) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cs-line,
-  .cs-list-row {
+  .cs-line::after,
+  .cs-list-row::after,
+  .cs-avatar::after {
     animation: none;
-    background: var(--hole);
   }
 }

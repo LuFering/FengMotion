@@ -34,6 +34,6 @@
 
 /* 正常：图标给一点品牌色，和标题区分开，但不抢眼 */
 .sub-badge[data-state='ok'] svg {
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
   opacity: 0.75;
 }

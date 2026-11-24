@@ -72,15 +72,15 @@ export function BriefPanel({
               onClick={() => onSelectSection?.(item.id)}
               className={`w-full px-2.5 py-2 rounded-lg text-left transition-colors flex items-center justify-between ${
                 active
-                  ? 'bg-blue-500/10 text-blue-500 font-medium'
+                  ? 'bg-[var(--sel)] text-[var(--acc-tx)] font-medium'
                   : 'hover:bg-[var(--hover)] text-[var(--tx2)] hover:text-[var(--tx)]'
               }`}
             >
               <span className="flex items-center gap-2 text-[13px]">
-                <Icon size={14} className={active ? 'text-blue-500' : 'text-[var(--tx3)]'} />
+                <Icon size={14} className={active ? 'text-[var(--acc-tx)]' : 'text-[var(--tx3)]'} />
                 <span>{item.title}</span>
               </span>
-              <span className={`text-xs ${active ? 'text-blue-500' : 'text-[var(--tx3)]'}`}>
+              <span className={`text-xs ${active ? 'text-[var(--acc-tx)]' : 'text-[var(--tx3)]'}`}>
                 {item.hint}
               </span>
             </button>

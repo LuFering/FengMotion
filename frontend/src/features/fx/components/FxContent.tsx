@@ -150,7 +150,7 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                     mountOnlyWhenActive showFailure label={`${t.name} 动态预览`} />
                   {hasOriginal && previewActive && t.sourcePath && t.sourceProject && (
                     <FxPreviewBoundary>
-                      <Suspense fallback={<span className="fxc-media-empty">正在加载…</span>}>
+                      <Suspense fallback={<span className="fxc-media-empty fxc-media-loading" role="status">正在加载…</span>}>
                         <FxOriginalWavesPreview sourceProject={t.sourceProject} sourcePath={t.sourcePath} playing={previewActive} />
                       </Suspense>
                     </FxPreviewBoundary>

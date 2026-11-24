@@ -15,6 +15,7 @@ import { collectFileChanges } from '@/features/chat/model/fileChangesModel'
 import { FileChanges } from '@/features/chat/components/FileChanges'
 import { Deliverables } from '@/features/chat/components/Deliverables'
 import { Notice } from '@/features/chat/components/conversation/Notice'
+import { SystemDivider } from '@/features/chat/components/conversation/SystemDivider'
 import type { Session } from '@/features/chat/hooks/useSessions'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { ConversationProps } from '@/features/chat/Conversation'
@@ -41,7 +42,7 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
   const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed))
   const hideProcess = process !== null && !processOpen
   return (
-    <div className="cv3-ai-block" data-streaming={m.streaming || undefined}
+    <div className="cv3-ai-block" data-row-kind="assistant" data-streaming={m.streaming || undefined}
          data-last={m.id === messages[messages.length - 1]?.id || undefined}>
       {process && m.streaming !== true && (
         <ProcessToggle summary={process} open={processOpen} onToggle={() => setProcessManual(!processOpen)} />
@@ -53,9 +54,9 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
         const outcome = getRoundOutcome(m.taskId)
         if (!outcome) return null
         return (
-          <Notice onDismiss={() => clearRoundOutcome(activeThread?.projectId, props.activeSessionId, outcome.userMessageId)}>
+          <SystemDivider onDismiss={() => clearRoundOutcome(activeThread?.projectId, props.activeSessionId, outcome.userMessageId)}>
             本轮没有改动工程，也没有生成新版本
-          </Notice>
+          </SystemDivider>
         )
       })()}
       {/* ══ 过程区（turn-process）═══════════════════════════
@@ -114,13 +115,13 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
         renderReasoning={(text, last) => <TaskList
           tasks={[{ title: '思考', runningTitle: m.streaming === true && last ? '正在思考' : undefined,
             icon: ThinkingIcon, steps: [{ label: text, multiline: true }] }]}
-          revealed={2} run={false} working={false} />}
+          revealed={2} run={false} working={false} live={m.streaming === true} />}
         renderTools={(calls) => {
           const tools = calls.filter(call => !isSearchTool(call.name))
           return <>
             <WebSearchTrace calls={calls} live={m.streaming === true} revealed={calls.filter(call => isSearchTool(call.name)).length} />
             {tools.length > 0 && <TaskList tasks={toolCallsToTasks(tools, m.streaming === true)}
-              revealed={toolCallsRevealed(tools)} run={false} working={false} />}
+              revealed={toolCallsRevealed(tools)} run={false} working={false} live={m.streaming === true} />}
           </>
         }}
         renderText={(text) => <AnswerBody>

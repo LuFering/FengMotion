@@ -14,7 +14,7 @@
   flex: none; padding: 0; border: 0; background: none;
   color: var(--acc-tx); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
 }
-#pane-flow .wb-a2 .fw-mon-btn:hover { color: var(--acc); }
+#pane-flow .wb-a2 .fw-mon-btn:hover { color: var(--acc-fg, var(--acc)); }
 #pane-flow .wb-a2 .fw-mon-btn.strong { font-weight: 650; }
 #pane-flow .wb-a2 .fw-mon-btn:disabled { color: var(--tx3); cursor: not-allowed; }
 #pane-flow .wb-a2 .fw-mon-btn:disabled:hover { color: var(--tx3); }

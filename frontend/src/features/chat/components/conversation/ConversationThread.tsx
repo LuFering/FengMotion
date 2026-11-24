@@ -1,18 +1,19 @@
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
-import { ChatMessage as ChatBubble } from '@/features/chat/components'
+import { ChatMessage as ChatBubble, ChatSkeleton } from '@/features/chat/components'
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
 import { type RoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { CreationProgress } from '@/features/chat/components/CreationProgress'
 import { Minimize01, SlashCircle01 } from '@untitledui/icons'
-import { DIAGNOSTIC_LABEL } from '@/features/chat/model/conversationFormat'
+import { DIAGNOSTIC_LABEL, REPLY_STOPPED_NOTE } from '@/features/chat/model/conversationFormat'
 import type { Session } from '@/features/chat/hooks/useSessions'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import type { SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
 import { Notice } from '@/features/chat/components/conversation/Notice'
+import { SystemDivider } from '@/features/chat/components/conversation/SystemDivider'
 
 export interface ConversationThreadProps {
   activeIsServer: boolean
@@ -53,8 +54,12 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
 
       {/* 历史读取：加载中 / 失败（可重试）。失败时不清空已读到的部分，
           但必须说明「不是完整历史」—— 空会话与没读到是两件事。 */}
+      {/* 一条都还没读到：画消息骨架（形状同真实消息，读完不跳）；
+          已有部分消息时仍用一行提示，免得骨架把已显示的内容往下推。 */}
       {activeIsServer && !activeMessagesLoaded && !activeThread?.messagesError && (
-        <Notice tone="loading">正在读取历史消息…</Notice>
+        messages.length === 0
+          ? <ChatSkeleton rows={4} />
+          : <Notice tone="loading">正在读取历史消息…</Notice>
       )}
       {activeIsServer && activeThread?.messagesError && (
         <Notice tone="warn" detail={activeThread.messagesError} action={{ label: '重试', onClick: retryMessages }}>
@@ -155,8 +160,10 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
         const last = [...messages].reverse().find((x) => x.role === 'ai')
         const diags = last?.diagnostics
         if (!diags || diags.length === 0) return null
+        /* 分隔线样式：压缩 / 重试不算失败；只有 token 上限会截断，整条换警示色 */
         return (
-          <p className="cv3-diagnostic">
+          <SystemDivider tone={diags.some((d) => d.kind === 'max-tokens') ? 'warn' : 'neutral'}>
+          <span className="cv3-diagnostic">
             {diags.map((d, i) => (
               <span key={`${d.kind}-${i}`} data-kind={d.kind}>
                 {d.kind === 'max-tokens' ? <UiIcon icon={SemIcons.warning} size="xs" />
@@ -166,14 +173,20 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
                 {d.detail ?? DIAGNOSTIC_LABEL[d.kind]}
               </span>
             ))}
-          </p>
+          </span>
+          </SystemDivider>
         )
       })()}
       {/* 上下文占用只在输入框的圆环里看（悬停展开分档）；这一轮的用量在回复操作条右侧。
           消息底部不再单独铺一条占用条和一行用量文字。 */}
       {/* 服务端回复的如实说明：能力缺口（Agent 未接入）不是「回复失败」，
           所以用中性说明而不是红色失败块 —— 重试也不会好，别让人白等。 */}
-      {replyNote && (
+      {/* 「已停止生成」是用户自己点的，属于中性事件，画成分隔线、可关闭；
+          停止时不会设 unfinishedReply，所以这里不带「重新执行」。 */}
+      {replyNote === REPLY_STOPPED_NOTE && (
+        <SystemDivider onDismiss={() => setReplyNote(null)}>已停止生成，你的消息已保存，这条回复没有保存</SystemDivider>
+      )}
+      {replyNote && replyNote !== REPLY_STOPPED_NOTE && (
         <Notice role="note"
           action={unfinishedReply && !pending ? { label: '重新执行', onClick: () => { setReplyNote(null); startServerReply({ rerun: true }) } } : undefined}>
           {replyNote}

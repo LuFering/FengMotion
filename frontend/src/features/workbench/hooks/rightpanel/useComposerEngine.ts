@@ -32,5 +32,7 @@ export function useComposerEngine() {
       : (backendModels.find((m) => m.default) ?? backendModels[0]).id
   void effectiveModel
   void workbenchEffort
-  return { backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, workbenchEffort }
+  /** 引擎清单还在探测：输入框模型按钮据此显示骨架，而不是引擎自带的占位 ✦ */
+  const harnessLoading = probe.listState === 'loading'
+  return { harnessLoading, backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, workbenchEffort }
 }

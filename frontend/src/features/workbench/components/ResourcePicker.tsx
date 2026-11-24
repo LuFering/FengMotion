@@ -142,7 +142,10 @@ export function ResourcePicker({
         </DialogHeader>
 
         {error && <p role="alert" className="t-meta text-danger">{error}</p>}
-        {(loading || segmentsLoading) && <p role="status" className="t-meta text-muted-foreground">正在读取资源…</p>}
+        {/* 列表空着时由各列表自己画行骨架；这行提示只在「已有内容、正在刷新」时出现 */}
+        {(loading || segmentsLoading) && (kind === 'asset' ? assets.length > 0 : kind === 'technique' ? techniques.length > 0 : videos.length > 0 && !(segmentsLoading && segments.length === 0)) && (
+          <p role="status" className="t-meta text-muted-foreground">正在读取资源…</p>
+        )}
 
         <Tabs value={kind} onValueChange={(v) => { setKind(v as typeof kind); setActiveVideo('') }}>
           <TabsList>
@@ -167,6 +170,7 @@ export function ResourcePicker({
             <Input placeholder="补充说明（可选）" value={note} onChange={(e) => setNote(e.target.value)} />
             <ScrollArea className="h-64">
               <div className="flex flex-col gap-1 pr-3">
+                {loading && assets.length === 0 && <PickerRowsSkeleton rows={4} label="正在读取素材" />}
                 {!loading && !error && assets.length === 0 && <p className="t-meta text-muted-foreground">素材库还没有内容</p>}
                 {assets.map((a) => (
                   <Button key={a.id} disabled={loading || !!error} variant="ghost" className="h-auto justify-between px-2 py-2"
@@ -197,6 +201,7 @@ export function ResourcePicker({
           <TabsContent value="reference" className="flex flex-col gap-3">
             <ScrollArea className="h-40">
               <div className="flex flex-col gap-1 pr-3">
+                {loading && videos.length === 0 && <PickerRowsSkeleton rows={3} lines={1} label="正在读取参考片" />}
                 {!loading && !error && videos.length === 0 && <p className="t-meta text-muted-foreground">参考片库还没有内容</p>}
                 {videos.map((v) => (
                   <Button key={v.id} variant={activeVideo === v.id ? 'secondary' : 'ghost'}
@@ -213,6 +218,7 @@ export function ResourcePicker({
                 <span className="t-meta">要看哪一段</span>
                 <ScrollArea className="h-40">
                   <div className="flex flex-col gap-1 pr-3">
+                    {segmentsLoading && segments.length === 0 && <PickerRowsSkeleton rows={3} label="正在读取片段" />}
                     {!segmentsLoading && !error && segments.length === 0 && (
                       <p className="t-meta text-muted-foreground">这条参考片还没有切片段，请先在参考片库切出一段。</p>
                     )}
@@ -272,6 +278,7 @@ export function ResourcePicker({
             </div>
             <ScrollArea className="h-64">
               <div className="flex flex-col gap-1 pr-3">
+                {loading && techniques.length === 0 && <PickerRowsSkeleton rows={4} label="正在读取特效" />}
                 {!loading && !error && techniques.length === 0 && <p className="t-meta text-muted-foreground">特效库还没有内容</p>}
                 {techniques.map((t) => (
                   <Button key={t.id} disabled={loading || !!error} variant="ghost" className="h-auto justify-between px-2 py-2"
@@ -299,5 +306,28 @@ export function ResourcePicker({
         </Tabs>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * 资源列表的行骨架：直接用与真实行相同的 ghost Button（h-auto px-2 py-2）和 t-body / t-dim 两行，
+ * 行高由同字号的文字行撑起（色块 inline-block + 零宽空格），列表读完不跳。
+ */
+function PickerRowsSkeleton({ rows, lines = 2, label }: { rows: number; lines?: 1 | 2; label: string }) {
+  const bar = (width: string) => (
+    <><span className="fm-skeleton-line" style={{ display: 'inline-block', verticalAlign: 'middle', width, height: '0.7em' }} />{'​'}</>
+  )
+  return (
+    <div className="flex flex-col gap-1" role="status" aria-label={label}>
+      {Array.from({ length: rows }, (_, i) => (
+        <Button key={i} type="button" variant="ghost" tabIndex={-1} aria-hidden="true"
+          className="pointer-events-none h-auto justify-between px-2 py-2">
+          <span className="flex min-w-0 flex-1 flex-col items-start">
+            <span className="t-body w-full text-left">{bar(`${[62, 48, 56, 40][i % 4]}%`)}</span>
+            {lines === 2 && <span className="t-dim w-full text-left">{bar('28%')}</span>}
+          </span>
+        </Button>
+      ))}
+    </div>
   )
 }

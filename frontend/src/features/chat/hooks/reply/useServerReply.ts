@@ -3,6 +3,7 @@ import { studioHttpApi } from '@/api'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 import { MODULE_FAILED_IDS } from '@/features/chat/model/conversationSession'
+import { REPLY_STOPPED_NOTE } from '@/features/chat/model/conversationFormat'
 import { userMessageForError } from '@/api/errors'
 import type { JobView } from '@/features/chat/components/JobPanel'
 import type { Session } from '@/features/chat/hooks/useSessions'
@@ -246,7 +247,7 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
         if (!confirmed) {
           chat.removeMessage(aiId)
           clearRoundTrace()
-          setReplyNote('已停止生成。你的消息已保存，这条回复没有保存。')
+          setReplyNote(REPLY_STOPPED_NOTE)
         }
         setPending(false)
         setPendingStartedAt(null)

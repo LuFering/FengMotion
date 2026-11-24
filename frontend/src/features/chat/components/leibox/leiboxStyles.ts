@@ -39,6 +39,14 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             margin-top: 4px !important;
           }
 
+          /* 切主题的那一拍禁用过渡（对应外层 html.theme-switching，见 useLeiBoxMount syncTheme） */
+          [data-theme-switching],
+          [data-theme-switching] *,
+          [data-theme-switching] *::before,
+          [data-theme-switching] *::after {
+            transition: none !important;
+          }
+
           /* ── 主题模式 1：深色模式（dark） ── */
           /* --lbx-surface* 由宿主页面给（对话页 = 浮起层那一档），变量会穿过 Shadow DOM 继承进来；
              没给的页面（工作台右栏）回落到原来的写死值 */
@@ -84,7 +92,9 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           [data-theme="dark"] button:has(span.sr-only):not([aria-label*="添加"]):not([aria-label*="发送"]):hover {
             color: #ededed !important;
           }
-          /* 发送按钮深色禁用态 */
+          /* 发送按钮深色禁用态。引擎实际的 aria-label 是「发送」，原先只写「发送消息」从未命中，
+             深色下禁用态是浅灰底配深灰箭头（约 1.6:1）。两种标签都认。 */
+          [data-theme="dark"] button[aria-label="发送"]:disabled,
           [data-theme="dark"] button[aria-label="发送消息"]:disabled {
             background: rgba(255, 255, 255, 0.08) !important;
             color: rgba(255, 255, 255, 0.25) !important;
@@ -122,6 +132,17 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             background: var(--lbx-surface, #ffffff) !important;
             border: var(--lbx-surface-border, 0 solid #e5e7eb) !important;
             box-shadow: var(--lbx-surface-shadow, 0 8px 24px rgba(31, 38, 48, 0.09)) !important;
+          }
+          /* 浅色 / 触感的发送禁用态：引擎默认是墨色 22% 底配近白箭头，箭头几乎看不见；改为淡底配半透明墨色箭头 */
+          [data-theme="light"] button[aria-label="发送"]:disabled,
+          [data-theme="light"] button[aria-label="发送消息"]:disabled {
+            background: rgba(31, 41, 55, 0.08) !important;
+            color: rgba(31, 41, 55, 0.38) !important;
+          }
+          [data-theme="tactile"] button[aria-label="发送"]:disabled,
+          [data-theme="tactile"] button[aria-label="发送消息"]:disabled {
+            background: rgba(34, 35, 31, 0.08) !important;
+            color: rgba(34, 35, 31, 0.40) !important;
           }
           [data-theme="light"] [data-message-composer-surface]:focus-within {
             border-color: var(--lbx-surface-focus-line, #e5e7eb) !important;
@@ -193,6 +214,14 @@ export const PILL_CSS = `
   border-color:color-mix(in srgb,var(--lbx-engine-color) 28%,var(--theme-border,#e5e7eb)) !important;
   box-shadow:0 0 8px color-mix(in srgb,var(--lbx-engine-color) 18%,transparent) !important;
 }
+/* 方形模型按钮（窄输入框里只显示 logo）：引擎打包样式写死 #fff 底 / #d8dbe2 描边 / #f7f8fa 悬停，
+   上面那条 :not(.fm-model-square) 管不到它，深色和触感下是一块白方块。改为跟随 syncTheme 写入的主题变量。 */
+.fm-model-square {
+  background:var(--theme-elevated,#fff) !important;
+  border-color:var(--theme-border,#d8dbe2) !important;
+  box-shadow:none !important;
+}
+.fm-model-square:hover:not(:disabled) { background:var(--theme-hover,#f7f8fa) !important; }
 .fm-model-trigger:focus-visible { outline-color:var(--lbx-engine-color) !important; }
 /* 角度在主文档注册，光沿胶囊边缘顺时针绕行。 */
 .fm-model-trigger::after {
@@ -201,6 +230,34 @@ export const PILL_CSS = `
 }
 @keyframes lbx-model-flow { from { --lbx-model-angle: 0deg; } to { --lbx-model-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .fm-model-trigger::after { animation: none !important; } }
+
+/* 引擎清单探测中（LeiBoxComposer 给 composer 挂 data-harness-loading）：模型按钮显示骨架扫光，
+   不显示引擎自带的占位 ✦。::after 已被流光描边占用，扫光改用背景渐变；节奏与 fm-components.css
+   的 fmShimmer 一致（1.4s）。shadow DOM 里引用不到文档级 @keyframes，所以这里单独定义一份。
+   多加一层 .original-composer-container，优先级才能压过上面的悬停规则。 */
+.original-composer-container[data-harness-loading] .fm-model-trigger,
+.original-composer-container[data-harness-loading] .fm-model-square {
+  pointer-events:none;
+  /* 按钮自带 transition-colors：不关掉的话，描边会停在过渡起点的浅蓝色（实测 400ms 后仍是 rgb(204,226,249)） */
+  transition:none !important;
+  border-color:transparent !important;
+  box-shadow:none !important;
+  background:linear-gradient(100deg,
+    var(--theme-hover,#f1f2f4) 30%,
+    color-mix(in srgb,currentColor 9%,var(--theme-hover,#f1f2f4)) 50%,
+    var(--theme-hover,#f1f2f4) 70%) !important;
+  background-size:250% 100% !important;
+  animation:lbx-model-skel 1.4s ease-in-out infinite;
+}
+.original-composer-container[data-harness-loading] .fm-model-trigger > *,
+.original-composer-container[data-harness-loading] .fm-model-square > * { visibility:hidden; }
+.original-composer-container[data-harness-loading] .fm-model-trigger::after,
+.original-composer-container[data-harness-loading] .fm-model-square::after { display:none !important; }
+@keyframes lbx-model-skel { from { background-position:100% 0; } to { background-position:0% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .original-composer-container[data-harness-loading] .fm-model-trigger,
+  .original-composer-container[data-harness-loading] .fm-model-square { animation:none; }
+}
 
 .lbx-hz-panel { overflow: hidden; padding: 6px 0; }
 .lbx-hz-track { display: flex; width: 200%; transition: transform 320ms cubic-bezier(0.19, 1, 0.22, 1); }

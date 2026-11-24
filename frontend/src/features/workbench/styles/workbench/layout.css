@@ -128,7 +128,7 @@
   background: var(--hole); color: var(--dim); cursor: pointer;
   transition: color .14s, border-color .14s, background-color .14s;
 }
-.fw-zoom button:hover:not(:disabled) { color: var(--acc); border-color: var(--acc); background: var(--hole) }
+.fw-zoom button:hover:not(:disabled) { color: var(--acc-fg, var(--acc)); border-color: var(--acc); background: var(--hole) }
 .fw-zoom button:disabled { opacity: .35; cursor: default }
 
 /* ── 舞台（paba .fw-stage）────────────────────────────────────
@@ -178,7 +178,7 @@
   width: 56px; height: 32px; object-fit: cover;
   border-radius: 6px; flex: 0 0 auto; background: var(--hole);
 }
-.fw-ctx b { color: var(--acc); font-weight: 650 }
+.fw-ctx b { color: var(--acc-fg, var(--acc)); font-weight: 650 }
 .fw-ctx .spacer { flex: 1 }
 .fw-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 9px }
 .fw-chips:empty { display: none }
@@ -352,5 +352,5 @@ body.flowon #pane-flow > * { flex: 1; min-height: 0 }
 .mini[aria-pressed="true"] {
   background: var(--soft);
   border-color: var(--acc);
-  color: var(--acc);
+  color: var(--acc-fg, var(--acc));
 }

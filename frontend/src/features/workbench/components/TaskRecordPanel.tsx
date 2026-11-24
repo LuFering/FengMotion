@@ -72,7 +72,7 @@ export function TaskRecordPanel({
         {onDiscuss && (
           <button
             type="button"
-            className="text-xs text-blue-500 hover:underline flex items-center gap-1"
+            className="text-xs text-[var(--acc-tx)] hover:underline flex items-center gap-1"
             onClick={onDiscuss}
             title="在对话中提交新修改"
           >
@@ -91,7 +91,7 @@ export function TaskRecordPanel({
           {onDiscuss && (
             <button
               type="button"
-              className="mt-3 text-xs text-blue-500 hover:underline"
+              className="mt-3 text-xs text-[var(--acc-tx)] hover:underline"
               onClick={onDiscuss}
             >
               去对话发起修改 →
@@ -112,27 +112,27 @@ export function TaskRecordPanel({
                 onClick={() => onSelectTaskId?.(t.id)}
                 className={`w-full p-2.5 rounded-lg text-left transition-colors flex flex-col gap-1 ${
                   isSelected
-                    ? 'bg-blue-500/10 text-blue-500'
+                    ? 'bg-[var(--sel)] text-[var(--acc-tx)]'
                     : 'hover:bg-[var(--hover)] text-[var(--tx2)] hover:text-[var(--tx)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     {t.isLive && (
-                      <UiIcon icon={SemIcons.loading} size="xs" className="animate-spin text-blue-500 shrink-0" />
+                      <UiIcon icon={SemIcons.loading} size="xs" className="animate-spin text-[var(--acc-tx)] shrink-0" />
                     )}
-                    <span className={`text-[13px] font-medium truncate ${isSelected ? 'text-blue-500' : 'text-[var(--tx)]'}`}>
+                    <span className={`text-[13px] font-medium truncate ${isSelected ? 'text-[var(--acc-tx)]' : 'text-[var(--tx)]'}`}>
                       {t.title}
                     </span>
                   </div>
                   <span
                     className={`text-xs shrink-0 ${
                       t.isLive
-                        ? 'text-blue-500'
+                        ? 'text-[var(--acc-tx)]'
                         : isDone
-                        ? 'text-emerald-500'
+                        ? 'text-[var(--ok)]'
                         : isFail
-                        ? 'text-red-500'
+                        ? 'text-[var(--bad)]'
                         : 'text-[var(--tx3)]'
                     }`}
                   >

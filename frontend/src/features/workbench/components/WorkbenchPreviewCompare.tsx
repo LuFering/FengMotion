@@ -315,7 +315,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
                 <div className="flex items-center gap-1.5 px-2 py-1.5 bg-[var(--hole)] border-t border-[var(--line)] text-xs">
                   <button
                     type="button"
-                    className="p-1 text-[var(--tx)] hover:text-blue-500"
+                    className="p-1 text-[var(--tx)] hover:text-[var(--acc-tx)]"
                     onClick={() => void playSide(index, visual.id)}
                     aria-label={isSidePlaying ? '暂停' : '播放'}
                   >
@@ -325,7 +325,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
                   <input
                     type="range"
                     aria-label={`单独调整${isBaseline ? '基准' : '本轮'}画面时间`}
-                    className="flex-1 accent-blue-500 h-1"
+                    className="flex-1 accent-[var(--acc)] h-1"
                     min={0}
                     max={ownDuration || 0}
                     step={0.001}

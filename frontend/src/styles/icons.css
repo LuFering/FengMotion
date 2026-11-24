@@ -32,7 +32,7 @@
    用项目既有 token，不新增颜色，避免与主题切换脱节。 */
 .ico-fg { color: var(--fg) }
 .ico-dim { color: var(--dim) }
-.ico-acc { color: var(--acc) }
+.ico-acc { color: var(--acc-fg, var(--acc)) }
 .ico-ok { color: var(--ok) }
 .ico-warn { color: var(--warn) }
 .ico-bad { color: var(--bad) }

@@ -6,6 +6,25 @@
 
 ## 当前状态
 
+### 2026-11-24 · 对话界面打磨（参考 T3 Code，A–E）
+
+- **行节奏与用户气泡**：轮间距 24px、轮内 12px，消息行带 `data-row-kind`；对话页用户气泡宽度上限 80%，字号 13px / 20px，描边换成内嵌 1px 细环（三主题共用 `color-mix(--fg 9%)`）；时间戳改为悬停或聚焦时才出现，`title` 显示完整时间。工作台右栏的气泡样式没改。
+- **正文与代码块**：对话页正文 `--md-fs` / `--md-lh` 由 14/24 改为 13/22（工作台右栏不变）；流式逐行淡入保留，模糊从 5px 减到 3px，行距与 Markdown 段距对齐（10px）；代码块圆角 8px，头部有语言名和复制按钮。
+- **过程区**：`TaskList` 的连接线由按行分段改为整组一根主干，依次长出分支（主干 140ms/行，排队 110ms/行，整批不超过 600ms）；读回的历史和 `prefers-reduced-motion` 下不播放。
+- **系统分隔线**：新增 `SystemDivider`，本轮未改动工程、诊断（压缩 / 重试 / token 上限，出现上限时用警示色）、已停止生成三类改用分隔线；需要用户处理的提示仍用 `Notice`。「已停止」靠 `REPLY_STOPPED_NOTE` 常量识别。
+- **验证**：`tsc -b`、`npm run build` 已通过；`node --test tests/*.test.mjs` 159 项已通过；oxlint 在 HEAD 与工作区都是 281 条，按「文件 + 规则」逐项对比无新增（已通过）。分隔线计算样式读数已通过。预览窗口不出帧，按 `frontend/AGENTS.md` 改用 `scripts/capture-themes.mjs` 无头截图并读图核对（已通过）：三主题下分隔线（含 warn 色）、用户气泡（右对齐、13px / 20px、内嵌细环）、代码块头部（语言名 + 复制按钮）都正常；工作台右栏气泡没受影响（14px / 22px、圆角 10px、无细环）；轮间距 DOM 实测 24 / 12。真实会话里触发三类分隔线**未执行**：截图用的是页内临时插入的同结构节点。方案与落地取值见 [对话界面优化方案](frontend/docs/design/对话界面优化方案-参考T3Code.md)。
+- 部署状态：仅源码；未替换本机安装资源。
+
+### 2026-11-24 · 引擎清单共享缓存与全站加载骨架
+
+- **引擎清单共享缓存**：`useHarnesses` 改为全应用共用一份（`useSyncExternalStore`），60 秒内切页面不再重新探测，后台刷新时也不退回 loading。冷启动时 `capabilities` / `harnesses` / 各引擎模型目录各只请求 1 次（原先每个都会请求两遍）；切页面后模型按钮直接显示真 logo（已通过）。
+- **模型按钮骨架**：后端引擎探测缓存为 60 秒（`probeCacheMs`），缓存过期后 `/api/harnesses` 实测约 2.5 秒。这期间输入框会挂上 `data-harness-loading`，模型按钮显示扫光骨架，不再显示引擎的占位 ✦；探测失败时也会退出骨架。首次挂载在 flatten 阶段同步挂上标记，宿主变为可见的那一刻就已经是骨架。慢路径首次挂载、强制重测、缓存命中三种情况均已实测（已通过）。
+- **加载骨架**：`LoadingState` 新增 `list-row` / `inline` 两种变体；`ChatSkeleton` 改用全局 `fmShimmer`；会话列表骨架改为每行 32px，与真实会话行一致。项目页、参考片库、对话页历史与侧栏、工作台右栏历史、项目文件、版本历史、资源选择器、工作流项目菜单、特效库「加入工作流」、GitHub 导入左栏、特效预览、场景编辑器这几处的「正在读取…」文字或转圈，都换成了沿用真实行类名的骨架，实测骨架高度与真实行一致。只有列表为空时才显示骨架，刷新时仍保留一行提示（已通过）。
+- **顺带修复**：参考片库原先的 `.rfc-empty-spinner` 从未定义样式，等待期实际只显示两行字；场景编辑器读取源工程时会露出「新建 Remotion 场景」按钮，点下去会覆盖正在读取的工程。
+- **验证**：`tsc -b`、`npm run build` 通过；`npm run lint` 与 HEAD 对比，警告都是 267 条，按「文件 + 规则」统计没有新增；`node --test tests/*.test.mjs` 159 项通过。三主题下各骨架块的底色和扫光颜色逐项读数核对（已通过）；三主题带图截图已查验：在预览页挂展示面板，排出 `LoadingState` 的 grid / list-row / inline 三种变体，深色 / 浅色 / 触感下形状和尺寸都正确，没有串色。浅色和触感下骨架块与底色对比偏弱；扫光动画确实在跑（`::after` 上的 `fmShimmer`），但渐变峰值只有 7% 透明度，截图里几乎看不出来，本轮未调。
+- **已有问题，本轮未改**：`scripts/check-harness-access.ts` 11 项中 5 项失败。其中 3 项是 `availabilityOf` 从未检查 `probe.access`，另 2 项是当前后端 Claude / Codex 均为可用、与用例前提不符；另外，脚本注释里的环境变量名应为 `VITE_FENGMOTION_API_BASE`。`api-contract-check` 699 项中 1 项失败，原因是上传会话请求体多出 `projectId: null`，来自提交 3ee22e3。
+- 部署状态：仅源码；未替换本机安装资源。
+
 ### 2026-11-24 · 后端子进程治理与产物生命周期收口
 
 - **子进程树终止与敏感信息脱敏**：在 `ProcessOutput` 统一 `terminate(Process)`（清理后代与父进程，等待回收并保留线程中断标记）与 `redact(String)`（对 Bearer/Authorization、`sk-*`、`api_key`/`token`/`secret`/`password` 及 URL 内嵌凭据脱敏）。已接入 `ProjectFilmRenderer`、`RemotionRenderer`、`WorkflowToolRunner`、`ThumbnailService`、`VideoTimelineProbe`、`SourceTargetInspector`、`ShotCandidateService`、`DshLauncher`、`DshDirectTextModel` 与 `DshModelCatalog`（已通过）。
@@ -13,6 +32,33 @@
 - **备份与封面缓存收口**：`SceneVersionService.restore`、`SceneElementEditService` 与 `ShotCandidateService.commit` 在数据库提交确认后改用 `commitAndDiscardBackup()` 清理 `.fengmotion/restore-backups/` 副本（提交结果不确定时仍保留 pending 供恢复）；`ProjectPosterController` 在视频替换重生成封面后清理同版本的过期 `.webp` 缓存；`ProjectFilmRenderService` 在捕获快照前提前拒绝无效或符号链接 `renders/` 目录；`SceneElementEditService` 补充空项目目录防御（已通过）。
 - **验证**：后端隔离测试 `mvn test` **915 项零失败、1 个可选实测跳过**，Node 测试 `node --test src/test/*.test.mjs` **13 项通过**（新增 `ProcessOutputTest` 2 项、`DshLauncherTest` 3 项及 3 项生命周期断言）。
 - **未验证边界与部署状态**：未在 Windows/macOS 实机验证；未触发真实外部模型/Remotion 实渲染；仅源码改动，未重新打包 JAR 或替换运行中的 `8090` 服务及桌面安装资源。
+
+### 2026-11-24 · 三主题配色核对（第三轮：LeiBox 输入框）
+
+- **方形模型按钮白块**：窄输入框里只显示 logo 的 `.fm-model-square`，引擎打包样式给它写死了 `#fff` 底，而原有的胶囊规则用 `:not(.fm-model-square)` 把它排除在外。现在 `leiboxStyles.ts` 的 `PILL_CSS` 改为跟随 `syncTheme` 写入的 `--theme-elevated` / `--theme-border` / `--theme-hover`。工作台深色下实测为 `#16171b` 底、`rgba(255,255,255,.08)` 描边（已通过）。
+- **发送禁用态**：深色规则只认 `aria-label="发送消息"`，引擎实际用的是「发送」，所以从未命中。现在两种都认，并补上浅色 / 触感的禁用态（淡底配半透明墨色箭头）。三主题读数与规则一致（已通过）。
+- **切主题闪白**：全局 `html.theme-switching` 进不了 Shadow DOM，输入框会从上一主题的底色自己渐变 160ms。现在 `useLeiBoxMount.ts` 在主题变化时给 composer 加 320ms 的 `data-theme-switching`，`composerThemeCss` 在此期间禁用过渡。浅→深切换实测：+0ms 即为最终深色，过渡为 `none`，320ms 后恢复（已通过）。
+- **全前端写死白底扫描**：CSS 命中 18 处、TSX 命中 1 处，逐条核对后均为带回落值的变量 / 渐变、视频画面上的覆盖控件或深色浮层内的按钮，无需修改（已查验）。
+- 对话页与工作台右栏两处输入框，深 / 浅 / 触感共 6 张带图截图已查验。前端 `tsc -b`、`npm run lint`（只有原有 warning）、`npm run build` 已通过，`node --test tests/*.test.mjs` 159 项已通过。
+- 部署状态：仅源码；未替换本机安装资源。
+
+### 2026-11-24 · 三主题配色核对（第二轮）
+
+- **浅色根层串色**：深色 / 触感都在 `<html>` 定义变量，浅色只写在 `body.studio-shell`，`<html>` 层落回 paba 绿色系。`frontend/src/styles/brand.css` 浅色规则补 `html[data-theme="light"]`，实测三主题 `<html>` 与 `body` 变量逐项一致（已通过）。
+- **触感误判**：思考动画只认 `dark` / `light`，触感下跟随系统配色；现把 `tactile` 判为浅底（已查验）。
+- **写死颜色**：工作流小地图、工作台 12 个组件的 Tailwind 色板与 `hover:text-white` 改为主题 token；画面上的时间码标签等媒体覆盖层保持固定。工作台可见元素底色反常扫描三主题均为 0（已通过）。
+- 前端 `tsc -b`、`npm run lint`、`npm run build` 已通过，`node --test tests/*.test.mjs` 159 项已通过。工作台三主题截图已查验（带图截图）。
+- **触感强调字色**：约 88 条规则把填充用的黄色 `--acc` 当文字 / 图标色，米底上不可读；改为 `var(--acc-fg, var(--acc))`，`--acc-fg` 仅触感定义为 `#7a5b00`，深色 / 浅色回落原值、外观不变（实测已通过）。
+- 部署状态：仅源码；未替换本机安装资源。
+
+### 2026-11-24 · 三主题修复：深色模式 `dark:` 变体恢复生效 + 主题验证接口
+
+- **根因**：Tailwind `dark:` 变体定义为 `&:is(.dark *)`，但全应用只在 `<html>` 写 `data-theme`，从不加 `.dark`；`shared/ui/` 基础组件（按钮、输入框、开关、复选框、标签页、下拉菜单等）里的 `dark:` 样式在深色模式下一直不生效。
+- **修复**：`frontend/src/index.css` 的变体改为 `&:is([data-theme="dark"] *, .dark *)`，保留局部 `.dark`（聊天输入框自带开关）。构建产物已查验：43 条 `dark:` 规则都编译成了 `[data-theme=dark]` 选择器。
+- **验证接口**：新增 `frontend/src/app/themeDebug.ts`，只在开发构建挂 `window.__fengmotionTheme`（`list / get / set / audit`）。`set` 与设置界面走同一条切换路径，等 `data-theme` 真正落地后才返回，未知主题或超时直接报错，不会静默读到旧主题的值。轮询用 `setTimeout`（实测自动化预览里 `requestAnimationFrame` 不触发）。生产包不包含该接口（已查验）。
+- **测试**：新增 `frontend/tests/theme-contract.test.mjs`，5 项已通过；前端 `tsc -b`、`npm run lint`、`npm run build` 已通过，`node --test tests/*.test.mjs` 159 项已通过（154 项原有 + 本轮新增 5 项）。
+- **实测**：开发预览三主题切换，读数各不相同（dark 背景 `rgb(0,0,0)`、`dark:` 生效；light / tactile 不生效），已通过。基础组件逐页截图验收未执行（首页没有 shadcn 按钮，需要换页面）。
+- 部署状态：仅源码；未替换本机安装资源。
 
 ### 2026-11-24 · AI 入口分层与文档同步门禁
 

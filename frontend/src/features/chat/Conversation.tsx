@@ -619,7 +619,7 @@ export function Conversation(props: ConversationProps) {
   }, [props.activeSessionId, toBottom])
 
   /* ── 输入区派生值 ── */
-  const { backendModels, effectiveEffort, effectiveModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens })
+  const { harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens })
 
   /**
    * 服务端会话的回复流（SSE）。
@@ -846,6 +846,7 @@ export function Conversation(props: ConversationProps) {
             backendModels={backendModels}
             composerContextUsage={composerContextUsage}
             composerHarnesses={composerHarnesses}
+            harnessLoading={harnessLoading}
             composerMeterPanel={composerMeterPanel}
             composerPromptTokens={composerPromptTokens}
             effectiveModel={effectiveModel}
