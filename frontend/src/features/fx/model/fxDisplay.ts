@@ -1,5 +1,5 @@
 import { categoryLabel } from '@/features/fx/model/fxFilters'
-import { FX_CATEGORIES, type FxCategory, type FxTechnique } from '@/features/fx/model/fxTechniques'
+import { FX_CATEGORIES, FX_KINDS, type FxCategory, type FxKind, type FxTechnique } from '@/features/fx/model/fxTechniques'
 
 /**
  * 来源库自带的二级分类（`ThemeAnimations`、`camera` 这类目录名）。
@@ -43,14 +43,36 @@ export const SHORT_NAMES: Record<string, string> = {
   TransitionLiquidMorph: '液态变形', TransitionShutter: '快门', TransitionZoomBlur: '缩放模糊',
 }
 
+/* 常见缩写：转成可读标题时整体大写，不写成「3d」「Ui」 */
+const ACRONYMS = new Set(['2d', '3d', 'ab', 'ai', 'css', 'fx', 'gl', 'hdr', 'lut', 'rgb', 'svg', 'ui', 'ux', 'vfx'])
+
+/**
+ * 把文件名式的原名（`basic-3d-scene`、`crash_zoom`、`MagneticField`）转成能读的标题：
+ * 连字符 / 下划线换空格，驼峰拆词，词首大写，常见缩写全大写。
+ * 已含中文或空格的名字视为已经是展示名，原样返回。只改显示，不改数据，原名仍在悬停提示和详情里。
+ */
+export function readableName(raw: string): string {
+  const name = raw.trim()
+  if (!name || /[㐀-鿿]/.test(name) || /\s/.test(name)) return name
+  const words = name
+    .replace(/[_-]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .trim()
+    .split(/\s+/)
+  return words
+    .map((w) => ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
+}
+
 /**
  * 卡片标题：有中文短名时标题用短名、副名写原名（分组时去前缀）；
- * 没有短名时标题就是原名（分组时去前缀），不再重复副名。
+ * 没有短名时标题是原名转成的可读形式（分组时先去前缀），不再重复副名——原名放在悬停提示里。
  */
 export function cardTitle(t: Pick<FxTechnique, 'name' | 'category'>, grouped: boolean): { title: string; original: string | null } {
   const original = grouped ? stripCategoryPrefix(t.name, t.category) : t.name
   const short = SHORT_NAMES[t.name]
-  return short ? { title: short, original } : { title: original, original: null }
+  return short ? { title: short, original } : { title: readableName(original), original: null }
 }
 
 export interface FxGroup {
@@ -60,6 +82,40 @@ export interface FxGroup {
   items: FxTechnique[]
   /** 按分类分段时的分类；按细分类分段（镜头 / 创作风格）时为空，段内平铺 */
   category?: FxCategory
+  /** 「全部」视图按类型分段时的类型：段尾给「查看全部」，点了切到该类型页签 */
+  kind?: FxKind
+  /** 没有搜索词时段内只露前几张（概览），其余到类型页签里看 */
+  preview?: number
+}
+
+/** 「全部」视图每类先露的张数：宽屏两行 */
+export const KIND_PREVIEW = 10
+
+/**
+ * 「全部」视图按类型分段：组件特效 / 镜头 / 创作风格。
+ * 之前「全部」按分类分段，镜头卡大多落进「合成」、51 个风格全在「风格化」，
+ * 和标题行的类型页签说的是两套话（2026-11-25 界面打磨）。
+ */
+export function groupByKind(list: FxTechnique[], preview?: number): FxGroup[] {
+  /* 段内顺序和切到该类型页签后的墙面一致（组件特效按 WALL_ORDER：转场、粒子在前，合成最后；
+     镜头 / 风格按细分类条数），概览露出的前几张因此是各类的代表，不是 172 张合成里的头几张背景 */
+  const order = (kind: FxKind, items: FxTechnique[]) =>
+    wallOrder(kind === 'component' ? groupByCategory(items) : groupBySubcategory(items), true)
+  return FX_KINDS
+    .map((k) => ({ id: `kind:${k.id}`, kind: k.id, label: k.label, items: order(k.id, list.filter((t) => (t.kind ?? 'component') === k.id)), preview }))
+    .filter((g) => g.items.length > 0)
+}
+
+/**
+ * 卡片副行的短用途：取描述第一个分句（破折号、冒号、逗号、括号之前），超长截断。
+ * 来源描述常是「情绪运镜两式——bullet-time 冻结环绕、pull-back…」，整句塞进一行只剩半截；
+ * 完整描述仍在悬停提示和详情里。
+ */
+export function shortIntent(raw: string | undefined | null, max = 14): string | null {
+  const s = raw?.trim()
+  if (!s) return null
+  const head = s.split(/——|—|：|:|，|,|。|；|;|（|\(/)[0]?.trim() || s
+  return head.length > max ? `${head.slice(0, max - 1)}…` : head
 }
 
 /** 细分类显示名：后端映射过的中文名优先，旧后端没返回时用来源原名 */
@@ -210,8 +266,10 @@ export function sectionLayout<T extends Pick<FxTechnique, 'name' | 'sourceProjec
 }
 
 /** 按段布局展开后的实际墙面顺序 */
-export function wallOrder<T extends Pick<FxTechnique, 'name' | 'sourceProject' | 'categoryLabel' | 'subcategoryLabel'>>(groups: { id: string; category?: FxCategory; items: T[] }[], searching: boolean): T[] {
+export function wallOrder<T extends Pick<FxTechnique, 'name' | 'sourceProject' | 'categoryLabel' | 'subcategoryLabel'>>(groups: { id: string; category?: FxCategory; preview?: number; items: T[] }[], searching: boolean): T[] {
   return groups.flatMap((g) => {
+    /* 概览段只露前几张，详情翻页也只翻墙上看得到的 */
+    if (g.preview && !searching) return g.items.slice(0, g.preview)
     const layout = sectionLayout(g.items, g.category, searching)
     return layout.parts ? layout.parts.flatMap((p) => p.items) : g.items
   })

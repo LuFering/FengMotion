@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { FxPreviews } from '@/features/fx/hooks/useFxPreviews'
 import type { FxPreviewRef } from '@/features/fx/services/fxPreviewService'
 
@@ -29,9 +30,14 @@ export function FxPreviewRenderPanel({ previews, scopeRefs, scopeLabel }: {
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setConfirmClear(false) }}>
       <PopoverTrigger asChild>
-        <button type="button" className="fx-toolbtn" data-on={running ? '' : undefined}
-                aria-label={running ? `后台渲染预览，进度 ${progress}%` : '后台渲染预览'}>
-          后台渲染预览{running && <em className="num">{batch?.paused ? '已暂停' : `${progress}%`}</em>}
+        {/* 页头文字按钮「生成预览」：单独一颗下载箭头看不出是「后台渲染预览视频」（2026-11-25 界面打磨）。
+            批量进行中直接写进度，暂停时写「已暂停」，不用悬停或点开才知道 */}
+        <button type="button" className="fx-toolbtn fx-render-trigger"
+                data-on={running ? '' : undefined} data-paused={batch?.paused || undefined}
+                aria-label={running ? `后台渲染预览，${batch?.paused ? '已暂停，' : ''}进度 ${progress}%` : '后台渲染预览'}
+                title="把有源码的特效渲染成预览视频，悬停即可播放">
+          <UiIcon icon={SemIcons.download} size="sm" aria-hidden="true" />
+          {running ? <span className="num">{batch?.paused ? '已暂停' : '生成中'} {progress}%</span> : '生成预览'}
         </button>
       </PopoverTrigger>
       <PopoverContent className="fx-render-panel" align="end" sideOffset={6}>

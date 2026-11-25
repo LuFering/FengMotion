@@ -35,7 +35,7 @@ test('去前缀：只删紧跟大写或数字的类名前缀，不误删、不�
 test('卡片标题：有短名时标题为短名、副名为原名；无短名时只显示原名', () => {
   assert.deepEqual(display.cardTitle({ name: 'ParticleSnow', category: 'particles' }, true), { title: '飘雪', original: 'Snow' })
   assert.deepEqual(display.cardTitle({ name: 'ParticleSnow', category: 'particles' }, false), { title: '飘雪', original: 'ParticleSnow' })
-  assert.deepEqual(display.cardTitle({ name: 'wipe-transitions', category: 'transition' }, true), { title: 'wipe-transitions', original: null })
+  assert.deepEqual(display.cardTitle({ name: 'wipe-transitions', category: 'transition' }, true), { title: 'Wipe Transitions', original: null })
   assert.deepEqual(display.cardTitle({ name: 'TextGlitch', category: 'typography' }, true), { title: 'Glitch', original: null })
 })
 

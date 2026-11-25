@@ -57,20 +57,15 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
   const showImpl = impl !== 'all' || IMPL_IDS.some((id) => splits((t) => t.impl === id))
   const showInput = inputKind !== 'all' || INPUT_IDS.some((id) => splits((t) => t.inputKinds.includes(id)))
   const showComplexity = maxComplexity < 5 || new Set(searched.map((t) => t.complexity)).size > 1
-  /* 分类与来源已有自己的下拉，「筛选」只管其余条件；一组都分不出结果时按钮不出现 */
-  const showFilters = showExec || showPreview || showImpl || showInput || showComplexity
-  const techCount = activeCount - (cat !== 'all' ? 1 : 0) - (sourceFilter ? 1 : 0)
+  /* 分类与来源也收进「筛选」（2026-11-25 界面打磨）：工具条上原有分类 / 来源两个下拉，
+     和标题行的类型页签、内容区的分区导航叠成三套「按类别切」，看不出谁管谁。
+     一组都分不出结果时按钮不出现 */
+  const catIds = CATEGORY_IDS.filter((id) => (counts.category.get(id) ?? 0) > 0 || cat === id)
+  const showCat = cat !== 'all' || catIds.length > 1
+  const showSource = Boolean(sourceFilter) || sources.length > 1
+  const showFilters = showCat || showSource || showExec || showPreview || showImpl || showInput || showComplexity
+  const techCount = activeCount
 
-  const catOptions = [
-    { value: 'all', label: '全部分类', count: total },
-    ...CATEGORY_IDS
-      .filter((id) => (counts.category.get(id) ?? 0) > 0 || cat === id)
-      .map((id) => ({ value: id, label: categoryLabel(id), count: counts.category.get(id) ?? 0 })),
-  ]
-  const sourceOptions = [
-    { value: '', label: '全部来源', count: sources.reduce((n, [, c]) => n + c, 0) },
-    ...sources.map(([name, count]) => ({ value: name, label: name, count })),
-  ]
   const sortOptions = [
     { value: 'cat', label: '按分类' },
     { value: 'name', label: '名称' },
@@ -83,27 +78,11 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
       <nav className="fx-meta-scope" aria-label="范围">
         {SCOPES.map((s) => (
           <button key={s.id} type="button" data-on={scope === s.id ? '' : undefined} aria-pressed={scope === s.id} onClick={() => setScope(s.id)}>
-            {s.label}<em className="num">{s.count}</em>
+            {/* 「全部」的数字和上面类型页签的「全部」是同一个数，不再重复写 */}
+            {s.label}{s.id !== 'all' && <em className="num">{s.count}</em>}
           </button>
         ))}
       </nav>
-      <span className="fx-meta-sep" aria-hidden="true" />
-      <MenuSelect
-        label="分类"
-        ariaLabel="按分类筛选"
-        value={cat}
-        allValue="all"
-        options={catOptions}
-        onChange={(v) => setCat(v as 'all' | FxCategory)}
-      />
-      <MenuSelect
-        label="来源"
-        ariaLabel="按来源筛选"
-        value={sourceFilter}
-        allValue=""
-        options={sourceOptions}
-        onChange={setSourceFilter}
-      />
       {showFilters && <div className="fx-filterwrap">
         <button
           type="button"
@@ -121,6 +100,28 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
           <>
             <div className="fx-pop-backdrop" onClick={() => setFiltersOpen(false)} />
             <div className="fx-pop" role="dialog" aria-label="筛选条件">
+              {showCat && <div className="fx-filtergroup">
+                <span className="fx-filterlabel" id="fx-fg-cat">分类</span>
+                <div className="fx-chips" role="group" aria-labelledby="fx-fg-cat">
+                  <button type="button" className="fx-chip" aria-pressed={cat === 'all'} data-on={cat === 'all' ? '' : undefined} onClick={() => setCat('all')}>全部<em className="num">{total}</em></button>
+                  {catIds.map((id) => (
+                    <button key={id} type="button" className="fx-chip" aria-pressed={cat === id} data-on={cat === id ? '' : undefined} onClick={() => setCat(cat === id ? 'all' : id)}>
+                      {categoryLabel(id)}<em className="num">{counts.category.get(id) ?? 0}</em>
+                    </button>
+                  ))}
+                </div>
+              </div>}
+              {showSource && <div className="fx-filtergroup">
+                <span className="fx-filterlabel" id="fx-fg-src">来源</span>
+                <div className="fx-chips" role="group" aria-labelledby="fx-fg-src">
+                  <button type="button" className="fx-chip" aria-pressed={!sourceFilter} data-on={!sourceFilter ? '' : undefined} onClick={() => setSourceFilter('')}>全部</button>
+                  {sources.map(([name, count]) => (
+                    <button key={name} type="button" className="fx-chip" aria-pressed={sourceFilter === name} data-on={sourceFilter === name ? '' : undefined} onClick={() => setSourceFilter(sourceFilter === name ? '' : name)}>
+                      {name}<em className="num">{count}</em>
+                    </button>
+                  ))}
+                </div>
+              </div>}
               {showExec &&<div className="fx-filtergroup">
                 <span className="fx-filterlabel" id="fx-fg-exec">源库能力</span>
                 <div className="fx-chips" role="group" aria-labelledby="fx-fg-exec">
@@ -184,6 +185,18 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
           </>
         )}
       </div>}
+      {cat !== 'all' && (
+        <span className="fx-activechip">
+          分类 · {categoryLabel(cat)}
+          <button type="button" aria-label="移除分类筛选" onClick={() => setCat('all')}><UiIcon icon={SemIcons.close} size="xs" /></button>
+        </span>
+      )}
+      {sourceFilter && (
+        <span className="fx-activechip">
+          来源 · {sourceFilter}
+          <button type="button" aria-label="移除来源筛选" onClick={() => setSourceFilter('')}><UiIcon icon={SemIcons.close} size="xs" /></button>
+        </span>
+      )}
       {exec !== 'all' && (
         <span className="fx-activechip">
           能力 · {execLabel(exec)}

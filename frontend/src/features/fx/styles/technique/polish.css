@@ -316,9 +316,6 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fxc-ab i + i { margin-right: 64px; }
 .fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-ab { opacity: 0; }
 
-/* 转场横划拖进度（第四轮 §2）：画面底部一条细轨 + 当前位置竖线，只在拖动时出现 */
-.fxlib .fx-scrub { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 3; pointer-events: none; background: rgb(255 255 255 / .18); }
-.fxlib .fx-scrub i { position: absolute; bottom: 0; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
 
 /* 运镜三帧胶片条（第四轮 §2）：起 / 中 / 止三帧原片截图，放画面左上角；
    右上是收藏与加入按钮，下沿是标题，三处不重叠。悬停播放时整条隐去。 */

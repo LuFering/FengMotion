@@ -12,7 +12,7 @@ import { PickBar, PickButton } from '@/shared/pick-mode/PickModeUI'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { CapabilityImportDialog } from '@/features/fx/components/CapabilityImportDialog'
 import { FxDetailDialog } from '@/features/fx/components/FxDetailDialog'
-import { groupByCategory, groupBySubcategory, wallOrder, COMPARE_MAX, COMPARE_MIN } from '@/features/fx/model/fxDisplay'
+import { groupByCategory, groupByKind, groupBySubcategory, wallOrder, COMPARE_MAX, COMPARE_MIN, KIND_PREVIEW } from '@/features/fx/model/fxDisplay'
 import { FxCompareDialog } from '@/features/fx/components/FxCompareDialog'
 import { Button } from '@/shared/ui/button'
 import { FxContent } from '@/features/fx/components/FxContent'
@@ -134,8 +134,11 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   const playing = current !== null && playingId === current.id
   /* 墙的实际顺序：按分类且未限定分类时分段，详情的上一条/下一条也走这个顺序 */
   /* 镜头与创作风格按来源子类分段（运镜 / 开场…、游戏 / 水墨…）；组件特效与「全部」按分类 */
+  /* 「全部」按类型分三段（和标题行的类型页签同一套话）；没有任何筛选时每段先露两行，其余点「查看全部」 */
   const groups = sort === 'cat' && cat === 'all'
-    ? (kind === 'shot' || kind === 'style' ? groupBySubcategory(sorted) : groupByCategory(sorted))
+    ? (kind === 'all'
+        ? groupByKind(sorted, scope === 'all' && activeCount === 0 ? KIND_PREVIEW : undefined)
+        : kind === 'shot' || kind === 'style' ? groupBySubcategory(sorted) : groupByCategory(sorted))
     : null
   /* 对比台：取多选里的条目，最多 COMPARE_MAX 个。打开与否由多选状态推出：
      退出多选（确认 / 取消 / Esc）即关闭；再次进入多选时在入口处复位，不会自己弹出来 */
@@ -180,15 +183,10 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           .catch(() => setCatalogError('刷新技法库失败'))
       }} />
       <section className="fx-panel" aria-label="特效库" inert={drawerOpen || workflowFor ? true : undefined}>
+        {/* 页头一行：标题 + 类型分段控件 + 右侧动作。类型页签原先单独占一行，
+            和下面的范围行、分区条叠成三层导航，窄窗口里吃掉快一半高度 */}
         <div className="fx-cmd">
           <div className="fx-heading-group"><h1 className="fx-cmd-title">特效库</h1></div>
-          {!pick.active && <PickButton onClick={() => { setCompareOpen(false); pick.enter() }} label="特效" />}
-          {/* 入口：粘贴 GitHub 仓库地址，识别其中的技能后导入。 */}
-          <button type="button" className="fx-toolbtn" onClick={() => setImportOpen(true)}>导入来源</button>
-          {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
-          <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
-        </div>
-
         {/* 类型页签：组件特效 / 镜头 / 创作风格是三种用法不同的东西，先分开再谈分类。
             计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
         <nav className="fx-kinds" aria-label="类型">
@@ -203,6 +201,17 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
               </button>
             ))}
         </nav>
+          <div className="fx-cmd-actions">
+            {!pick.active && <PickButton onClick={() => { setCompareOpen(false); pick.enter() }} label="特效" />}
+            {/* 入口：粘贴 GitHub 仓库地址，识别其中的技能后导入。 */}
+            <button type="button" className="fx-toolbtn" onClick={() => setImportOpen(true)}>
+              <UiIcon icon={SemIcons.plus} size="sm" aria-hidden="true" />导入来源
+            </button>
+            <span className="fx-cmd-divider" aria-hidden="true" />
+            {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
+            <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
+          </div>
+        </div>
 
         {/* 去 AI 味：整行图例删除——组件不再解释自己；能力与复杂度直接写进卡片元信息行 */}
         <FxMetaBar
@@ -252,6 +261,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           hoveredPreviewId={hoveredPreviewId}
           lib={lib}
           openDrawer={openDrawer}
+          onShowKind={(k) => { setKind(k); setCat('all') }}
           originalPosters={originalPosters}
           pick={pick}
           previews={previews}

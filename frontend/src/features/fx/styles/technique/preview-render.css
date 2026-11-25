@@ -17,6 +17,34 @@
 @keyframes fxc-render-slide { from { left: -30%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .fxc-render-bar i[data-indeterminate] { animation: none; width: 100%; opacity: .5; } }
 
+/* 特效墙卡片：左上角胶囊（环形进度 + 短句）。卡片下沿是标题区，底部横条会叠字，所以放左上；
+   右上是加入 / 收藏两颗按钮（占右侧约 70px），胶囊最多到它们左边。 */
+.fxc-render-badge {
+  position: absolute; left: 8px; top: 8px; z-index: 4;
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: calc(100% - 96px); height: 24px; padding: 0 9px 0 6px; border-radius: 12px;
+  background: rgb(8 9 11 / .8); color: #f2f3f5; box-shadow: 0 1px 3px rgb(0 0 0 / .25);
+  font-size: 11px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.fxc-render-badge[data-state="failed"] { padding-left: 9px; color: #ffb4a8; }
+.fxc-render-badge-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fxc-render-ring { flex: none; width: 14px; height: 14px; transform: rotate(-90deg); }
+.fxc-render-ring circle { fill: none; stroke-width: 2.4; }
+.fxc-render-ring .track { stroke: rgb(255 255 255 / .22); }
+.fxc-render-ring .arc {
+  stroke: var(--acc, #7c8cff); stroke-linecap: round;
+  stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset .4s ease;
+}
+.fxc-render-ring .arc[data-indeterminate] {
+  stroke-dasharray: 28 72; stroke-dashoffset: 0;
+  transform-box: fill-box; transform-origin: center; animation: fxc-render-spin 1s linear infinite;
+}
+@keyframes fxc-render-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fxc-render-ring .arc[data-indeterminate] { animation: none; } }
+/* 胶囊占左上角：同位置的「动态预览」角标、运镜三帧条、转场 A·B 让位 */
+.fxlib .fxc-media:has(.fxc-render-badge) :is(.fxc-preview-label, .fxc-strip, .fxc-ab) { opacity: 0; }
+
 .fx-render-panel {
   width: 340px; padding: 14px; display: flex; flex-direction: column; gap: 9px;
   font-size: 12px; line-height: 1.45;

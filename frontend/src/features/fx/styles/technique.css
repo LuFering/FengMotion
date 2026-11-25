@@ -8,4 +8,5 @@
 @import "./technique/drawer-body.css";       /* 详情抽屉正文 */
 @import "./technique/detail-typography.css"; /* 技法详情弹窗排版、内容分节、技术细节 */
 @import "./technique/preview-render.css";    /* 后台渲染预览：卡片排队/进度层与页头面板 */
-@import "./technique/polish.css";            /* 2026-11-23 打磨：网格密度、海报卡文字层、画面按钮（必须最后） */
+@import "./technique/polish.css";            /* 2026-11-23 打磨：网格密度、海报卡文字层、画面按钮 */
+@import "./technique/library-layout.css";    /* 2026-11-25 版面整理：页头合行、分区导航进面板、封面减负（必须最后） */

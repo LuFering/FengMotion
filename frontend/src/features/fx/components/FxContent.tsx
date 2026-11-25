@@ -11,8 +11,8 @@ import { PickCheck } from '@/shared/pick-mode/PickModeUI'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Star01 } from '@untitledui/icons'
 import { categoryLabel, execLabel } from '@/features/fx/model/fxFilters'
-import { cardTitle, sectionLayout, sourceCategory, subcategoryOf } from '@/features/fx/model/fxDisplay'
-import { FX_KINDS } from '@/features/fx/model/fxTechniques'
+import { cardTitle, sectionLayout, shortIntent, sourceCategory, subcategoryOf } from '@/features/fx/model/fxDisplay'
+import { FX_KINDS, type FxKind } from '@/features/fx/model/fxTechniques'
 import { resolvePoster } from '@/features/fx/components/fxPoster'
 import { FxSectionNav, sectionAnchorId } from '@/features/fx/components/FxSectionNav'
 import { filmstripUrls, useFilmstrips } from '@/features/fx/hooks/useFilmstrips'
@@ -39,6 +39,8 @@ export interface FxContentProps {
   hoveredPreviewId: string | null
   lib: FxLibState
   openDrawer: (id: string) => void
+  /** 「全部」视图段标题旁的「查看全部」：切到该类型页签 */
+  onShowKind?: (kind: FxKind) => void
   originalPosters: Record<string, { file: string; frame: number; frameSource: string; checksum: string }>
   pick: PickMode
   /** 后台渲染的预览视频状态（见 useFxPreviews） */
@@ -58,7 +60,7 @@ export interface FxContentProps {
 }
 
 /** 技法库的主内容区：读取中/失败/空状态，以及技法卡片网格（悬停预览、收藏、加入待发送、拖拽与多选）。 */
-export function FxContent({ activeCount, addFxToPending, catalogError, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, uniformExec, visible, workflowFor }: FxContentProps) {
+export function FxContent({ activeCount, addFxToPending, catalogError, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, onShowKind, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, uniformExec, visible, workflowFor }: FxContentProps) {
   /* 悬停停留计时：停满 120ms 才把未生成的预览排进渲染队列，鼠标扫过一排卡片时不会每张都排 */
   const dwell = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (dwell.current) clearTimeout(dwell.current) }, [])
@@ -74,11 +76,13 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
     else next.add(id)
     return next
   })
-  const showNav = Boolean(groups && groups.length > 1 && !catalogLoading && !catalogError && visible.length > 0)
+  /* 「全部」视图按类型分段时不出分区导航：类型页签就在标题行，再列一遍是重复 */
+  const showNav = Boolean(groups && groups.length > 1 && !groups.some((g) => g.kind) && !catalogLoading && !catalogError && visible.length > 0)
   return (
     <>
-    {showNav && groups && <FxSectionNav groups={groups} scrollRef={scrollRef} />}
-    <div className="fx-content" ref={scrollRef}>
+    <div className="fx-content" ref={scrollRef} data-secnav={showNav || undefined}>
+      {/* 分区导航放进内容面板、吸在面板顶端：和墙面是一体的，不再在面板外多占一行 */}
+      {showNav && groups && <FxSectionNav groups={groups} scrollRef={scrollRef} />}
       {catalogLoading ? (
         /* 加载中与「没有技法」必须分开：技法目录来自服务端，
            还没读到时显示「空的」会让用户以为库是空的。 */
@@ -120,12 +124,18 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
               /* 转场 / 粒子：段内小组（前端按名称归类，标题旁注明）；
                  合成：没有搜索词时按来源子类横排，每行可「查看全部」展开成网格 */
               const layout = sectionLayout(g.items, g.category, Boolean(query.trim()))
+              /* 概览段（「全部」视图）：只露前几张，标题旁「查看全部」切到该类型 */
+              const overview = Boolean(g.preview && !query.trim() && g.items.length > g.preview)
               return (
-                <section key={g.id} id={sectionAnchorId(g.id)} className="fx-group" data-cat={g.category ?? 'sub'} data-layout={layout.mode} aria-label={`${g.label}，${g.items.length} 项`}>
+                <section key={g.id} id={sectionAnchorId(g.id)} className="fx-group" data-cat={g.category ?? 'sub'} data-kind={g.kind} data-layout={layout.mode} aria-label={`${g.label}，${g.items.length} 项`}>
+                  {/* 段标题只写「名称 + 数量」；小组怎么归的不再在墙上解释 */}
                   <h2 className="fx-group-head">
                     {g.label}<em>{g.items.length}</em>
-                    {layout.mode === 'sub' && <span className="fx-group-note">小组按名称归类</span>}
-                    {layout.mode === 'rows' && <span className="fx-group-note">按来源子类分组 · {layout.parts.length} 组</span>}
+                    {overview && g.kind && onShowKind && (
+                      <Button type="button" variant="ghost" size="xs" className="fx-group-more" onClick={() => onShowKind(g.kind!)}>
+                        查看全部 {g.label}
+                      </Button>
+                    )}
                   </h2>
                   {layout.mode === 'sub' && layout.parts.map((s) => (
                     <div key={s.id} className="fx-sub" data-sub={s.id} role="group" aria-label={`${s.label}，${s.items.length} 项`}>
@@ -148,7 +158,7 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                       </div>
                     )
                   })}
-                  {layout.mode === 'flat' && <div className="fx-grid">{g.items.map(renderCard)}</div>}
+                  {layout.mode === 'flat' && <div className="fx-grid">{(overview ? g.items.slice(0, g.preview) : g.items).map(renderCard)}</div>}
                 </section>
               )
             })}
@@ -216,10 +226,10 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
               >
                 <div className="fxc-media" data-original-preview={hasOriginal || undefined}>
                   <SilentVideoPreview src={t.previewVideo ?? renderedSrc} poster={poster}
-                    active={previewActive} scrub={t.category === 'transition' && Boolean(renderedSrc)}
+                    active={previewActive}
                     mountOnlyWhenActive showFailure label={`${t.name} 动态预览`} />
-                  {/* 还没有视频：已插到渲染队列最前，叠一层排队位置 / 渲染进度；视频落盘后自动开始播放 */}
-                  {hasOriginal && previewActive && !t.previewVideo && !renderedSrc && <FxRenderStatus item={previewItem} />}
+                  {/* 还没有视频：已插到渲染队列最前，左上角胶囊显示排队位置 / 渲染进度；视频落盘后自动开始播放 */}
+                  {hasOriginal && previewActive && !t.previewVideo && !renderedSrc && <FxRenderStatus item={previewItem} compact />}
                   {!poster && !t.previewVideo && !previewActive && (
                     <span className="fxc-media-empty"><span>暂无预览</span></span>
                   )}
@@ -235,10 +245,9 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                     <span className="fxc-ab" aria-hidden="true"><i>A</i><i>B</i></span>
                   )}
                   {pick.active && <PickCheck checked={pick.has(t.id)} />}
-                  {/* 统一角标：能播（原片组件或预览视频）写「动态预览」，播不了如实写「仅封面」，悬停前就知道会不会动 */}
-                  {(hasOriginal || t.previewVideo
-                    ? <span className="fxc-preview-label"><UiIcon icon={SemIcons.play} size="xs" aria-hidden="true" />动态预览</span>
-                    : poster ? <span className="fxc-preview-label" data-still="">仅封面</span> : null)}
+                  {/* 角标只标例外：几乎每张卡都能播，每张都写「动态预览」只是噪音；
+                      播不了的才写「仅封面」，悬停前就知道它不会动 */}
+                  {!hasOriginal && !t.previewVideo && poster && <span className="fxc-preview-label" data-still="">仅封面</span>}
                   {/* 加入待发送：与素材库/参考片库同一位置、同一规格 */}
                   {!pick.active && <button
                     type="button"
@@ -281,9 +290,11 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                     </span>
                   )}
                   <h3 className="fxc-title" title={t.name}>{heading.title}</h3>
-                  {heading.original && <span className="fxc-orig" title="中文名来自前端对照表，原名以来源为准">{heading.original}</span>}
-                  {/* 来源没给用途就不显示这一行，不补默认文案 */}
-                  {intent && <p className="fxc-intent">{intent}</p>}
+                  {/* 第二行只放一样东西：有中文短名时写原名，否则写一句短用途（完整描述在悬停提示和详情里）。
+                      来源没给用途就不显示这一行，不补默认文案 */}
+                  {heading.original
+                    ? <span className="fxc-orig" title="中文名来自前端对照表，原名以来源为准">{heading.original}</span>
+                    : intent && <p className="fxc-intent" title={intent}>{shortIntent(intent)}</p>}
                   {(!uniformExec || t.inputLabels.length > 0) && (
                     <div className="fxc-meta">
                       {!uniformExec && <span>{execLabel(t.execType)}</span>}

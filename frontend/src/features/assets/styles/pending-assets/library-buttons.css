@@ -108,7 +108,10 @@
   transform: translateY(-3px);
   transition: opacity .18s var(--eo), transform .18s var(--eo), color .18s var(--eo);
 }
+/* 显隐要和 card-details.css 同一组条件（含整卡 :focus-within），否则键盘聚焦卡片时按钮已显示、
+   位移却还停在 -3px，比旁边的收藏星标高出一截 */
 .fxc:hover .fxc-add,
+.fxc:focus-within .fxc-add,
 .fxc-add[data-added],
 .fxc-add:focus-visible { opacity: 1; transform: translateY(0); }
 .fxc-add[data-added] {
