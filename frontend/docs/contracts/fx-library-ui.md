@@ -89,6 +89,7 @@
 - **文件类型**（与对话框识别规则一一对应，大小写敏感）：`*.tsx`（排除 `index.tsx`、`*.test/spec/stories.tsx` 与 `node_modules` / `test(s)` / `dist` / `build` 目录，排除只在前端做）、`SKILL.md`、`style.json`；其他文件 400。
 - **`kind`**（可选）：`component` / `shot` / `style`；为空时 TSX → `component`，SKILL.md 与 style.json → `style`；其他取值 400。对话框每条有「导入为」下拉，默认值与后端一致。
 - **名称与说明**：SKILL.md 读 front matter `name` / `description`（无 front matter 时名称 = 目录名、说明留空）；style.json 读 `cn` → `name` → 目录名，说明 `line_cn` → `line`，分类 `category_cn` → `category` → 上级目录名；TSX 名称 = 文件名、分类 = 所在目录名。只取文件里真有的字段，不从正文编写。
+- **对话框流程（2026-11-25 打磨）**：识别后新增条目默认勾选（最多 60），更新条目不默认勾选，可能重复的不可选；列表按新增 → 更新 → 可能重复排序。整行可点切换；识别结果头显示分支名（不显示 commit），导入时用识别那一刻的仓库与 commit，识别后改了地址须重新识别才能导入。导入中显示读取进度与保存状态，期间不可关闭；完成走全局轻提示 `toast()`。GitHub 404 / 403·429 / 5xx 换成可操作的中文说明。
 - **ID 与来源**：`id = github:sha256(<owner/repo 小写>\n<path>)`，重复导入按 ID 更新；`sourceUrl` 指向 `blob/<commit>/<path>`。只保存文件，不执行仓库代码。
 - **识别阶段**：对话框读 GitHub 公开接口拿文件树，SKILL.md / style.json 识别时就读内容（最多 200 个，超出的只显示目录名）。前端 front matter 只解析单行 `key: value`，与后端解析器的差异未逐项核对（推断）。
 
