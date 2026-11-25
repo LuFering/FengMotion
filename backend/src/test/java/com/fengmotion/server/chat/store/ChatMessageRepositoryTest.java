@@ -199,4 +199,21 @@ class ChatMessageRepositoryTest {
         assertEquals("先看目录再改代码", found.reasoning());
         assertNull(append(sessionId, "旧写法").reasoningSegments());
     }
+
+    /** 诊断随消息往返（重开会话后每条回复下面的提示还在）；不带诊断的写法读回来为 null。 */
+    @Test
+    void roundTripsDiagnostics() throws Exception {
+        String sessionId = createSession();
+        var diagnostics = json.readTree("[{\"kind\":\"compaction\",\"detail\":\"压缩了 12 条\"},"
+                + "{\"kind\":\"max-tokens\"}]");
+        ChatMessage saved = messages.append(new ChatMessage(
+                UUID.randomUUID().toString(), sessionId, 0, ChatMessage.ROLE_ASSISTANT, "已完成。",
+                null, null, null, null, null, null, null, null, null, ChatMessage.STATUS_STOPPED, diagnostics, BASE));
+
+        assertEquals(diagnostics, saved.diagnostics());
+        ChatMessage found = messages.findById(saved.id()).orElseThrow();
+        assertEquals(diagnostics, found.diagnostics());
+        assertEquals(ChatMessage.STATUS_STOPPED, found.status());
+        assertNull(append(sessionId, "旧写法").diagnostics());
+    }
 }

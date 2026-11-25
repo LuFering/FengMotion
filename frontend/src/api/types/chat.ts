@@ -63,8 +63,16 @@ export interface ChatMessage {
   deliverables?: { path: string; description?: string }[]
   /** 回复状态：stopped 表示用户中途停止，已输出的内容照样保留；正常完成时不出现。 */
   status?: 'stopped'
+  /** 这一轮的过程诊断（压缩 / token 上限 / 重试 / 中断），同一种只留最后一条；没有诊断或旧消息时不出现。
+      带上它，重开会话后每条回复下面的提示还在。 */
+  diagnostics?: ChatMessageDiagnostic[]
   createdAt: IsoDateTime
   demo?: DemoFlag
+}
+
+export interface ChatMessageDiagnostic {
+  kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted'
+  detail?: string
 }
 
 /**

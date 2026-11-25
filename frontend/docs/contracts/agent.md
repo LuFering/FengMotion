@@ -89,6 +89,7 @@ data: {"type":"end"}
 - `done` 只表示整轮结束，不在首段阶段说明到达时提前发送。
 - 思考按阶段分段：`reasoning` 帧在按阶段排正文时带 `textOffset`（发生时正文的 UTF-16 长度）与 `order`；`status.phase=tool` 开始帧与 `toolCalls[]` 也带同一套 `order`。同一正文位置上，思考与工具调用按 `order` 分先后（DSH 每一步是「思考 → 正文 → 工具」，这一步的思考与上一步的工具落在同一位置）。
 - 落库消息与 `completed` 帧可带 `reasoningSegments: [{ textOffset, order, text }]`；`reasoning` 仍是整段拼接。旧消息没有分段，界面整块显示 `reasoning`；分段或工具缺 `order` 时同样不分段，不猜顺序。
+- 过程诊断（2026-11-25 落库）：流里的 `diagnostic` 帧（`{ type:"diagnostic", kind, detail? }`，kind 为 `compaction` / `max-tokens` / `retry` / `interrupted`）由后端按 kind 去重收集，同一种只留最后一条。落库消息与 `completed` 帧带 `diagnostics: [{ kind, detail? }]`；正常完成、停止、未完成都保存。没有诊断或旧消息时不出现该字段。前端读回时只认这四种 kind，未知种类丢掉。
 - 对话与制作 Agent 使用按工作块交流的指引：阶段开始前短述目标，完成、切换或遇阻时说明结果，同阶段可以连续调用工具，不要求逐工具旁白。规则写在项目 `AGENTS.md` 的「交流方式」一段（指引 v5，启动时自动升级带框架标记的旧项目）；工作目录的指引里没有这一段时，才拼进本轮消息兜底。模型内部推理仍与用户可见正文分离。
 - 自动出片：会话属于项目、且这一轮改动了工程源码（`src/`、`public/`、`film.config.json`、`package.json`）时，后端在 `completed` 之后渲染一次，按顺序发 `render` 帧：`{ type:"render", state:"rendering", message }`，渲染期间每 15 秒一帧 `heartbeat`，最后 `state` 为 `rendered`（带 `version`、`artifactPath`）、`failed` 或 `skipped`（没有可用的 `film.config.json` 入口，或项目正在制作/渲染）。源码没变时不发。这一轮失败（非用户停止）时同样先渲染，`render` 帧在 `error` 之前。
 - `task` 可在 `completed` 前后出现；前端据 `taskId` 另开任务事件流。

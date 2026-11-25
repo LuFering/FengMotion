@@ -13,6 +13,7 @@
 - `SceneVersionService.restore`、`SceneElementEditService` 与 `ShotCandidateService` 在确认提交后清理已完成恢复备份目录，封面缓存替换后清理同版本过期封面，渲染前前置拦截无效/软链 `renders/` 目录。
 - 新增特效预览渲染队列：单线程，悬停插队，批量渲染可暂停 / 取消，按指纹缓存。从 GitHub 导入的 TSX 在后台出静帧，并写回为卡片封面。
 - 新增 `GET /api/uploads/{fileId}`：读回已上传的对话图片附件（仅 png / jpeg / webp / gif，其余 404）。测试的附件目录改到 `target` 下，不再写进用户数据目录。
+- 每条回复的压缩、截断、重试、中断提示现在会保存下来，重开会话后仍显示在这条回复下面（新增 `chat_messages.diagnostics_json` 列，旧库启动时自动补上）。
 
 ### 前端
 - 历史消息里的图片附件显示缩略图，不再只是文件卡片；图片读不到时仍显示文件名和大小。每条回复下面显示它自己的压缩、截断、重试提示，翻回前面几轮也看得到。

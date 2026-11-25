@@ -109,6 +109,10 @@ final class ChatSseWriter {
         if (message.deliverables() != null) {
             body.set("deliverables", message.deliverables());
         }
+        // 诊断随 completed 一起下发：和历史接口同一个字段名，两个时刻看到的一致。
+        if (message.diagnostics() != null) {
+            body.set("diagnostics", message.diagnostics());
+        }
         body.put("createdAt", message.createdAt().toString());
         writeFrame(out, "completed", data);
     }

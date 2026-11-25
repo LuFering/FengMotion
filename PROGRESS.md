@@ -6,12 +6,19 @@
 
 ## 当前状态
 
+### 2026-11-25 · 诊断落库，重开会话后仍显示在所属回复下面
+
+- **问题**：上一批诊断只在流式过程中挂到回复上，后端没有保存，重开会话、读回历史后就没了。
+- **改动**：`chat_messages` 新增 `diagnostics_json` 列（`DatabaseMigration` 给旧库补列，旧消息为 NULL）。`ChatReplyListener.onDiagnostic` 在发 SSE 帧的同时按 kind 去重收集（同一种只留最后一条，顺序与前端 `addAiDiagnostic` 一致）；正常完成、停止、未完成、外部引擎四处保存都带上诊断，空数组存 NULL。`ChatMessage` / 仓储 / 映射 / `ChatMessageResponse` 加 `diagnostics`，completed 帧也带上同名字段。`ChatMessage` 保留旧的 16 参构造器，其他调用方不用改。前端 `ChatMessage` 契约类型加 `diagnostics`，`sessionMapping.toViewMessage` 读回时只保留已知的四种 kind。
+- **验证**：后端 `ChatMessageRepositoryTest`、`ChatReplyStoreTest`、`ChatSseWriterTest`、`DatabaseMigrationTest`、`UnfinishedTurnTest`、`ChatMessageServiceTest`、`CreationSessionBridgeTest`、`ModuleLayoutTest` 共 47 项已通过（新增诊断往返、旧库补列、completed 帧带诊断的断言）；前端 `tsc -b`、`lint`、`node --test` 197 项已通过（新增诊断读回用例）。界面未截图核对。
+- **边界**：本次改动前存下的回复没有诊断，读回后仍不显示。仅源码，未替换运行中 8090 或桌面 JAR。
+
 ### 2026-11-25 · 诊断挂到所属回复、历史图片附件显示缩略图（对话界面审计第五批：11、13）
 
 - **问题**：⑪压缩 / token 上限 / 重试等诊断只取最后一条回复，前面各轮的诊断翻回去就看不到。⑬历史消息里的图片附件只有 `fileId`、没有地址，只能画成文件卡片。
 - **改动**：新增 `DiagnosticsDivider`，挂在 `AiMessageBlock` 每条回复下面，按该条 `m.diagnostics` 显示，token 上限用警示色。后端 `UploadController` 新增 `GET /api/uploads/{fileId}`：路径走 `UploadService.resolve`（id 格式校验、限定附件目录、不跟随软链），只放行四种栅格图片，类型按落盘扩展名映射（不依赖 Spring 自带 mime.types），其余一律 404。前端 `chat.attachmentUrl(fileId)` 用 `http.url` 拼完整地址；`ConversationThread` 只给带 `fileId` 的图片附件取地址；`ChatMessage` 拆出 `AttachmentView`，图片加载失败退回文件卡片。测试 profile 新增 `fengmotion.upload-root: ./target/fengmotion-test-uploads`，此前不带 `-D` 跑测试会把附件写进用户真实数据目录。
 - **验证**：后端 `ModuleLayoutTest,UploadControllerTest,UploadServiceTest` 19 项已通过（新增 `UploadControllerTest` 5 项）；前端 `tsc -b`、`lint`、`build`、`node --test` 已通过。界面未截图核对。
-- **边界**：诊断只在当轮流式过程中挂到回复上，历史读回不带诊断（后端未落库），重开会话后不显示。仅源码，未替换运行中 8090 或桌面 JAR。
+- **边界**：当时诊断只在当轮流式过程中挂到回复上，历史读回不带诊断（已由上面「诊断落库」一节补上）。仅源码，未替换运行中 8090 或桌面 JAR。
 
 ### 2026-11-25 · 滚动跟随、切回保留阅读位置、「回到最新」防抖（对话界面审计第四批：9、10、12）
 

@@ -169,5 +169,8 @@ class DatabaseMigrationTest {
 
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM chat_messages WHERE id='m-old' AND reasoning_segments_json IS NULL", Integer.class));
+        // 诊断列同样补上，旧消息为 NULL（界面不显示诊断）。
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM chat_messages WHERE id='m-old' AND diagnostics_json IS NULL", Integer.class));
     }
 }

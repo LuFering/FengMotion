@@ -47,6 +47,9 @@ final class ChatReplyListener implements DshSdkSession.Listener {
     private final java.util.Map<String, com.fasterxml.jackson.databind.node.ObjectNode> deliverables
             = new java.util.LinkedHashMap<>();
 
+    /** 这一轮的过程诊断，按 kind 去重、只留最后一条，顺序为最后出现的先后（与前端 addAiDiagnostic 一致）。 */
+    private final java.util.Map<String, ObjectNode> diagnostics = new java.util.LinkedHashMap<>();
+
     ChatReplyListener(PrintWriter out, boolean ordered, ObjectMapper json,
                       ChatSseWriter sse, Consumer<String> titleChanged) {
         this.json = json;
@@ -90,6 +93,13 @@ final class ChatReplyListener implements DshSdkSession.Listener {
 
     com.fasterxml.jackson.databind.node.ArrayNode collectedReasoningSegments() {
         return publicText == null ? null : timeline.toJson(json);
+    }
+
+    /** 这一轮的过程诊断（JSON 数组）；没有时为空数组，落库时存 null。 */
+    ArrayNode collectedDiagnostics() {
+        ArrayNode array = json.createArrayNode();
+        diagnostics.values().forEach(array::add);
+        return array;
     }
 
     com.fasterxml.jackson.databind.node.ArrayNode collectedToolCalls() {
@@ -259,6 +269,16 @@ final class ChatReplyListener implements DshSdkSession.Listener {
 
     @Override
     public void onDiagnostic(String kind, String detail) {
+        if (kind != null && !kind.isBlank()) {
+            ObjectNode record = json.createObjectNode();
+            record.put("kind", kind);
+            if (detail != null && !detail.isBlank()) {
+                record.put("detail", detail);
+            }
+            // 先删再放：同一种诊断再次出现时挪到末尾，和前端的显示顺序一致。
+            diagnostics.remove(kind);
+            diagnostics.put(kind, record);
+        }
         ObjectNode data = json.createObjectNode();
         data.put("type", "diagnostic");
         data.put("kind", kind);

@@ -100,7 +100,19 @@ export function toViewMessage(m: ContractMessage, sessionId?: string): ChatMessa
     ...(m.deliverables && m.deliverables.length > 0 ? { deliverables: m.deliverables } : {}),
     // 停止的回复读回来仍标「已停止」，不当成正常完成
     ...(m.status === 'stopped' ? { stopped: true } : {}),
+    // 诊断同样随消息读回：不读回来，重开会话后每条回复下面的压缩、截断、重试提示就没了。
+    // 只认已知的几种，后端以后加了新种类也不会画出没有文案的空行。
+    ...diagnosticsOf(m),
   }
+}
+
+const DIAGNOSTIC_KINDS = new Set(['compaction', 'max-tokens', 'retry', 'interrupted'])
+
+function diagnosticsOf(m: ContractMessage): Pick<ChatMessage, 'diagnostics'> {
+  const list = (m.diagnostics ?? []).filter((d) => d && DIAGNOSTIC_KINDS.has(d.kind))
+  return list.length > 0
+    ? { diagnostics: list.map((d) => (d.detail ? { kind: d.kind, detail: d.detail } : { kind: d.kind })) }
+    : {}
 }
 
 export function toSession(s: ChatSession): Session {

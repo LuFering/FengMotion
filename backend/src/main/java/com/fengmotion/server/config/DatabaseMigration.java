@@ -154,6 +154,11 @@ public class DatabaseMigration {
         if (!messageColumns.contains("status")) {
             jdbc.execute("ALTER TABLE chat_messages ADD COLUMN status TEXT");
         }
+        // 诊断列：这一轮的压缩 / token 上限 / 重试 / 中断提示（JSON 数组）。
+        // 不落库的话，重开会话后每条回复下面的诊断就没了。旧消息为 NULL，界面不显示。
+        if (!messageColumns.contains("diagnostics_json")) {
+            jdbc.execute("ALTER TABLE chat_messages ADD COLUMN diagnostics_json TEXT");
+        }
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq ON chat_messages(session_id, seq)");
         // 任务域：任务主表与事件表。旧库没有，新库由这里补出。
         jdbc.execute("""

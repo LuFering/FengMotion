@@ -45,12 +45,12 @@ public interface ChatMessageMapper {
             INSERT INTO chat_messages
                 (id, session_id, seq, role, text, task_id, references_json, attachments_json,
                  tool_calls_json, reasoning, todos_json, usage_json, deliverables_json,
-                 reasoning_segments_json, status, created_at)
+                 reasoning_segments_json, status, diagnostics_json, created_at)
             VALUES
                 (#{id}, #{sessionId}, #{seq}, #{role}, #{text}, #{taskId},
                  #{referencesJson}, #{attachmentsJson}, #{toolCallsJson}, #{reasoning},
                  #{todosJson}, #{usageJson}, #{deliverablesJson},
-                 #{reasoningSegmentsJson}, #{status}, #{createdAt})
+                 #{reasoningSegmentsJson}, #{status}, #{diagnosticsJson}, #{createdAt})
             """)
     int insert(ChatMessageRow row);
 
@@ -76,6 +76,7 @@ public interface ChatMessageMapper {
                    deliverables_json AS deliverablesJson,
                    reasoning_segments_json AS reasoningSegmentsJson,
                    status         AS status,
+                   diagnostics_json AS diagnosticsJson,
                    created_at     AS createdAt
             FROM chat_messages
             WHERE id = #{id}
@@ -127,6 +128,7 @@ public interface ChatMessageMapper {
                    deliverables_json AS deliverablesJson,
                    reasoning_segments_json AS reasoningSegmentsJson,
                    status         AS status,
+                   diagnostics_json AS diagnosticsJson,
                    created_at     AS createdAt
             FROM chat_messages
             WHERE session_id = #{sessionId} AND seq > #{afterSeq} AND role <> 'system'

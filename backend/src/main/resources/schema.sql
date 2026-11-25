@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     deliverables_json TEXT,
     reasoning_segments_json TEXT,
     status TEXT,
+    diagnostics_json TEXT,
     created_at TEXT NOT NULL,
     FOREIGN KEY (session_id) REFERENCES chat_sessions(id),
     UNIQUE (session_id, seq)

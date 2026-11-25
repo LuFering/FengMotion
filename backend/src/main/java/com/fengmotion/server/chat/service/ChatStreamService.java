@@ -297,7 +297,7 @@ public class ChatStreamService {
                 sse.writeStopped(writer);
             } else {
                 applySourceEdit(sessionId);
-                var saved = replyStore.append(sessionId, reply, null, listener.collectedToolCalls(), listener.collectedTodos(), listener.collectedUsage(), listener.collectedDeliverables(), null);
+                var saved = replyStore.append(sessionId, reply, null, listener.collectedToolCalls(), listener.collectedTodos(), listener.collectedUsage(), listener.collectedDeliverables(), null, null, listener.collectedDiagnostics());
                 sessions.bindHarnessSession(sessionId, "external:" + engine);
                 listener.emitPhase("done", null, null); sse.writeCompleted(writer, saved);
                 renderAfterTurn(session, renderBefore, text, writer);
@@ -342,7 +342,8 @@ public class ChatStreamService {
         var tools = listener.collectedToolCalls();
         if ((text == null || text.isBlank()) && tools.isEmpty() && (reasoning == null || reasoning.isBlank())) return;
         replyStore.append(sessionId, text, reasoning, tools, listener.collectedTodos(), listener.collectedUsage(),
-                listener.collectedDeliverables(), listener.collectedReasoningSegments(), ChatMessage.STATUS_STOPPED);
+                listener.collectedDeliverables(), listener.collectedReasoningSegments(), ChatMessage.STATUS_STOPPED,
+                listener.collectedDiagnostics());
     }
 
     void saveUnfinished(String sessionId, ChatReplyListener listener, String reasoning, String reason, PrintWriter out) {
@@ -352,7 +353,8 @@ public class ChatStreamService {
         if ((text == null || text.isBlank()) && tools.isEmpty()) return;
         String body = (text == null || text.isBlank() ? "" : text + "\n\n") + "> 这一轮没有完成：" + reason;
         ChatMessage saved = replyStore.append(sessionId, body, reasoning, tools, listener.collectedTodos(),
-                listener.collectedUsage(), listener.collectedDeliverables(), listener.collectedReasoningSegments());
+                listener.collectedUsage(), listener.collectedDeliverables(), listener.collectedReasoningSegments(),
+                null, listener.collectedDiagnostics());
         sse.writeCompleted(out, saved);
     }
 
@@ -552,7 +554,7 @@ public class ChatStreamService {
                         sessionId, listener.publicText.text(), outcome.reasoning(),
                         listener.collectedToolCalls(), listener.collectedTodos(),
                         listener.collectedUsage(), listener.collectedDeliverables(),
-                        listener.collectedReasoningSegments());
+                        listener.collectedReasoningSegments(), null, listener.collectedDiagnostics());
                 // 先发 done 表达「本回合结束」，再发 completed 携带正文。
                 // 前端契约里 done 是收尾 phase，缺了它界面会停在「正在思考」。
                 listener.emitPhase("done", null, null);

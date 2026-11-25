@@ -37,6 +37,8 @@ import com.fasterxml.jackson.databind.JsonNode;
  *                     用于把每段思考放回它那一阶段的正文前面；旧消息或没有推理时为 null。
  * @param status      回复状态：{@link #STATUS_STOPPED} 表示用户中途停止，已输出的内容照样保留；
  *                     正常完成时为 null。
+ * @param diagnostics 这一轮的过程诊断（JSON 数组，每项 kind / detail；kind 为 compaction、max-tokens、retry、interrupted），
+ *                     同一种只留最后一条；没有诊断或旧消息为 null。落库后重开会话仍能显示在这条回复下面。
  * @param createdAt   创建时间
  */
 public record ChatMessage(
@@ -55,6 +57,7 @@ public record ChatMessage(
         JsonNode deliverables,
         JsonNode reasoningSegments,
         String status,
+        JsonNode diagnostics,
         Instant createdAt) {
 
     /** 回复状态：用户中途停止。正常完成时 status 为 null。 */
@@ -64,6 +67,28 @@ public record ChatMessage(
     public static final String ROLE_USER = "user";
     public static final String ROLE_ASSISTANT = "assistant";
     public static final String ROLE_SYSTEM = "system";
+
+    /** 不带诊断的完整构造：诊断为 null。用户消息与旧调用方都走这里。 */
+    public ChatMessage(
+            String id,
+            String sessionId,
+            long seq,
+            String role,
+            String text,
+            String taskId,
+            JsonNode references,
+            JsonNode attachments,
+            JsonNode toolCalls,
+            String reasoning,
+            JsonNode todos,
+            JsonNode usage,
+            JsonNode deliverables,
+            JsonNode reasoningSegments,
+            String status,
+            Instant createdAt) {
+        this(id, sessionId, seq, role, text, taskId, references, attachments, toolCalls, reasoning, todos, usage,
+                deliverables, reasoningSegments, status, null, createdAt);
+    }
 
     /** 不带状态的完整构造：状态为 null，即正常完成。 */
     public ChatMessage(

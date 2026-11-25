@@ -21,6 +21,18 @@ test('stopped reply keeps its text and flag after reload', () => {
   assert.equal(view.failed, undefined)
 })
 
+/* 诊断随历史读回挂到这条回复上；未知种类丢掉，没有诊断时不出现字段 */
+test('diagnostics survive reload and unknown kinds are dropped', () => {
+  const view = mapping.toViewMessage({ ...base, diagnostics: [
+    { kind: 'compaction', detail: '压缩了 12 条' },
+    { kind: 'max-tokens' },
+    { kind: 'something-new' },
+  ] }, 's1')
+  assert.deepEqual(view.diagnostics, [{ kind: 'compaction', detail: '压缩了 12 条' }, { kind: 'max-tokens' }])
+  assert.equal(mapping.toViewMessage(base, 's1').diagnostics, undefined)
+  assert.equal(mapping.toViewMessage({ ...base, diagnostics: [{ kind: 'something-new' }] }, 's1').diagnostics, undefined)
+})
+
 /* 正常完成的回复没有停止标记 */
 test('normal reply has no stopped flag', () => {
   assert.equal(mapping.toViewMessage(base, 's1').stopped, undefined)
