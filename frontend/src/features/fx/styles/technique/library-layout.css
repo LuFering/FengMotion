@@ -180,3 +180,84 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster:hover .fxc-media { bo
 @media (prefers-reduced-motion: reduce) {
   .fxlib .fx-render-trigger-ring .arc { transition: none; }
 }
+
+/* ── 选择特效全过程（2026-11-25 第四轮）──
+   截图核对的问题：确认按钮被 .fxlib :where(button) 复位成和「取消」一样的文字；选中框压在收藏星标上；
+   底栏盖住最后一行；选中染色把亮封面洗成浅蓝；退出后「已加入」的勾和选中框长得一样。 */
+
+/* 页头：进入多选后原位显示「退出选择」，强调色提示当前在模式里 */
+.fxlib .fx-cmd .pk-btn.pk-btn[data-on] { color: var(--acc-fg, var(--acc)); background: color-mix(in srgb, var(--acc) 12%, transparent); }
+.fxlib .fx-cmd .pk-btn.pk-btn[data-on]:hover { background: color-mix(in srgb, var(--acc) 18%, transparent); }
+
+/* 底栏在时内容区底部留出空间，最后一行能滚到底栏上方 */
+.fxlib:has(.pk-bar) .fx-content { padding-bottom: 96px; }
+
+/* 底栏：已选数加粗用强调色；确认是唯一实心按钮 */
+.fxlib .pk-bar { gap: 8px; padding: 7px 7px 7px 18px; min-height: 46px; }
+.fxlib .pk-bar-n { min-width: 86px; font-weight: 500; color: var(--tx2); }
+.fxlib .pk-bar-n b { font-weight: 650; color: var(--tx); }
+.fxlib .pk-bar-hint { color: var(--tx2); font-weight: 500; }
+.fxlib .pk-bar .pk-bar-all,
+.fxlib .pk-bar .pk-bar-cancel { height: 30px; padding: 0 10px; border-radius: 999px; color: var(--tx2); font-size: 12px; transition: background-color .15s, color .15s; }
+.fxlib .pk-bar .pk-bar-all:hover:not(:disabled),
+.fxlib .pk-bar .pk-bar-cancel:hover { color: var(--tx); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.fxlib .pk-bar .pk-bar-all:disabled { opacity: .45; cursor: default; }
+.fxlib .pk-bar .fx-cmp-open { height: 30px; border-radius: 999px; }
+.fxlib .pk-bar .pk-bar-ok {
+  height: 32px; padding: 0 16px; gap: 6px;
+  border: 0; border-radius: 999px;
+  background: var(--acc); color: #fff; font-weight: 600;
+}
+.fxlib .pk-bar .pk-bar-ok:hover:not(:disabled) { filter: brightness(1.1); }
+.fxlib .pk-bar .pk-bar-ok:disabled { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--tx3); opacity: 1; }
+
+/* 选中框：22px，未选时悬停才提亮；选中后强调色实心并轻弹一下 */
+.fxlib .fx-grid .fxc[data-pickmode] .pk-check {
+  top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 7px;
+  border: 1.5px solid rgb(255 255 255 / .78); background: rgb(8 9 11 / .42);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .3);
+  transition: background-color .14s, border-color .14s, transform .14s var(--eo, ease-out);
+}
+.fxlib .fx-grid .fxc[data-pickmode]:not([data-picked]):hover .pk-check { border-color: #fff; background: rgb(8 9 11 / .62); }
+.fxlib .fx-grid .fxc[data-pickmode][data-picked] .pk-check { border-color: var(--acc); background: var(--acc); animation: pk-check-pop .18s var(--eo, ease-out); }
+.fxlib .fx-grid .fxc[data-pickmode] .pk-check svg { width: 14px; height: 14px; }
+@keyframes pk-check-pop { 40% { transform: scale(1.14); } }
+
+/* 选中画面：去掉整块染色（亮封面会被洗成浅蓝），只留 2px 描边 + 选中框；
+   有选中时没选的卡稍压暗，选了哪些一眼可见，悬停恢复 */
+.fxlib .fx-grid .fxc-poster[data-picked] .fxc-media::after { content: none; }
+/* 用降饱和 + 压暗而不是透明度：浅色主题下透明度会把深色封面洗成一片灰 */
+.fxlib .fx-grid .fxc.fxc-poster[data-pickmode] .fxc-media { transition: box-shadow .22s var(--eo, ease-out), filter .18s; }
+.fxlib .fx-content:has(.fxc[data-picked]) .fx-grid .fxc.fxc-poster[data-pickmode]:not([data-picked]):not(:hover) .fxc-media { filter: saturate(.55) brightness(.72); }
+/* 浅色 / 触感主题的内描边规则带 html[data-theme] 前缀，权重更高，会把选中与焦点描边盖回 1px 淡线 */
+html[data-theme='light'] .fxlib .fx-grid .fxc.fxc-poster:has(.fxc-hit:focus-visible) .fxc-media::before,
+html[data-theme='light'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-media::before,
+html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster:has(.fxc-hit:focus-visible) .fxc-media::before,
+html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-media::before { box-shadow: inset 0 0 0 2px var(--acc); }
+/* 多选里不浮起：点击是在挑，不是在打开 */
+.fxlib .fx-grid .fxc.fxc-poster[data-pickmode]:hover { transform: none; }
+.fxlib .fx-grid .fxc.fxc-poster[data-pickmode]:hover .fxc-media { box-shadow: none; }
+
+/* 多选里「已在待发送」：画面左下角小胶囊 */
+.fxlib .fx-grid .fxc .fxc-pending-tag {
+  position: absolute; left: 8px; bottom: 8px; z-index: 4; pointer-events: none;
+  height: 20px; padding: 0 7px; border-radius: 999px;
+  display: inline-flex; align-items: center;
+  background: rgb(10 11 14 / .72); color: rgb(255 255 255 / .9);
+  font-size: 10.5px; font-weight: 500;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+
+/* 「已加入」：带字的小胶囊，和方形选中框区分开 */
+.fxlib .fx-grid .fxc .fxc-add[data-added] {
+  display: inline-flex; align-items: center; gap: 3px;
+  width: auto; padding: 0 8px 0 6px;
+  color: #fff; background: color-mix(in srgb, var(--acc) 82%, rgb(10 11 14));
+  border-color: transparent;
+}
+.fxlib .fx-grid .fxc .fxc-add[data-added]:hover { background: color-mix(in srgb, var(--acc) 92%, rgb(10 11 14)); }
+.fxlib .fx-grid .fxc .fxc-add .fxc-add-text { font-size: 11px; font-weight: 600; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fxlib .fx-grid .fxc[data-pickmode][data-picked] .pk-check { animation: none; }
+}

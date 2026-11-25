@@ -12,7 +12,7 @@
  *   · 底部浮一条确认条，只做三件事：报数、全选、确认。
  *   · 出口有三个：确认、取消、Esc。
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export interface PickMode {
   active: boolean
@@ -27,6 +27,10 @@ export interface PickMode {
   toggle: (id: string) => void
   /** 全选传入的这一批 */
   selectAll: (ids: string[]) => void
+  /** 清空已选，仍留在多选模式里 */
+  clear: () => void
+  /** Shift 连选：把上一次点的那条到 id 之间（按 order 的顺序）全部选上；没有起点时等同 toggle */
+  selectRange: (order: string[], id: string) => void
   /** 确认后调用 onConfirm，然后退出。没选任何东西时直接退出，不弹提示。 */
   confirm: (onConfirm: (ids: string[]) => void) => void
 }
@@ -35,17 +39,23 @@ export function usePickMode(): PickMode {
   const [active, setActive] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
 
+  /* 连选起点：最近一次单击的那条。只在事件里读写，不参与渲染 */
+  const anchor = useRef<string | null>(null)
+
   const enter = useCallback(() => {
+    anchor.current = null
     setSelected(new Set())
     setActive(true)
   }, [])
 
   const exit = useCallback(() => {
+    anchor.current = null
     setActive(false)
     setSelected(new Set())
   }, [])
 
   const toggle = useCallback((id: string) => {
+    anchor.current = id
     setSelected((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -56,13 +66,30 @@ export function usePickMode(): PickMode {
 
   const selectAll = useCallback((ids: string[]) => setSelected(new Set(ids)), [])
 
-  const confirm = useCallback((onConfirm: (ids: string[]) => void) => {
-    setSelected((prev) => {
-      if (prev.size > 0) onConfirm([...prev])
-      return new Set()
-    })
-    setActive(false)
+  const clear = useCallback(() => {
+    anchor.current = null
+    setSelected(new Set())
   }, [])
+
+  const selectRange = useCallback((order: string[], id: string) => {
+    const from = anchor.current ? order.indexOf(anchor.current) : -1
+    const to = order.indexOf(id)
+    if (from < 0 || to < 0) { toggle(id); return }
+    const [a, b] = from < to ? [from, to] : [to, from]
+    const span = order.slice(a, b + 1)
+    anchor.current = id
+    setSelected((prev) => new Set([...prev, ...span]))
+  }, [toggle])
+
+  /* 回调不能放进 setSelected 的更新函数里：StrictMode 下更新函数会跑两遍，
+     第二遍发现条目已在待发送，提示被换成「已在待发送中」（2026-11-25 实测） */
+  const confirm = useCallback((onConfirm: (ids: string[]) => void) => {
+    const ids = [...selected]
+    anchor.current = null
+    setActive(false)
+    setSelected(new Set())
+    if (ids.length > 0) onConfirm(ids)
+  }, [selected])
 
   /* Esc 退出 —— 否则进了模式只能去找那个按钮才能出来 */
   useEffect(() => {
@@ -82,6 +109,8 @@ export function usePickMode(): PickMode {
     exit,
     toggle,
     selectAll,
+    clear,
+    selectRange,
     confirm,
   }
 }

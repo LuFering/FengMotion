@@ -56,11 +56,13 @@ export interface FxContentProps {
   toggleFavorite: (id: string) => void
   uniformExec: boolean
   visible: FxTechnique[]
+  /** 墙面实际顺序（含段内小组、概览只露的前几张），Shift 连选按它取区间 */
+  wallIds: string[]
   workflowFor: FxTechnique | null
 }
 
 /** 技法库的主内容区：读取中/失败/空状态，以及技法卡片网格（悬停预览、收藏、加入待发送、拖拽与多选）。 */
-export function FxContent({ activeCount, addFxToPending, catalogError, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, onShowKind, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, uniformExec, visible, workflowFor }: FxContentProps) {
+export function FxContent({ activeCount, addFxToPending, catalogError, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, onShowKind, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, uniformExec, visible, wallIds, workflowFor }: FxContentProps) {
   /* 悬停停留计时：停满 120ms 才把未生成的预览排进渲染队列，鼠标扫过一排卡片时不会每张都排 */
   const dwell = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (dwell.current) clearTimeout(dwell.current) }, [])
@@ -245,6 +247,8 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                     <span className="fxc-ab" aria-hidden="true"><i>A</i><i>B</i></span>
                   )}
                   {pick.active && <PickCheck checked={pick.has(t.id)} />}
+                  {/* 多选里标出已在待发送的：再选上也只是去重，不会重复加入 */}
+                  {pick.active && fxInPending(t.id) && <span className="fxc-pending-tag">已在待发送</span>}
                   {/* 角标只标例外：几乎每张卡都能播，每张都写「动态预览」只是噪音；
                       播不了的才写「仅封面」，悬停前就知道它不会动 */}
                   {!hasOriginal && !t.previewVideo && poster && <span className="fxc-preview-label" data-still="">仅封面</span>}
@@ -257,9 +261,11 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                     title={fxInPending(t.id) ? '已在待发送' : '加入待发送'}
                     onClick={(e) => { e.stopPropagation(); addFxToPending([t]) }}
                   >
-                    {fxInPending(t.id) ? <UiIcon icon={SemIcons.check} size="sm" /> : <UiIcon icon={SemIcons.plus} size="sm" />}
+                    {/* 已加入写成「✓ 已加入」小胶囊：只放一个勾会和多选的选中框长得一样，退出多选后卡片像还选着 */}
+                    {fxInPending(t.id) ? <><UiIcon icon={SemIcons.check} size="sm" /><span className="fxc-add-text">已加入</span></> : <UiIcon icon={SemIcons.plus} size="sm" />}
                   </button>}
-                  <button
+                  {/* 多选里收藏星标让位给选中框（两者原先同在右上角，星标压在框底下） */}
+                  {!pick.active && <button
                     type="button"
                     className="fxc-fav"
                     data-on={fav ? '' : undefined}
@@ -268,7 +274,7 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                     onClick={() => toggleFavorite(t.id)}
                   >
                     <UiIcon icon={Star01} size="sm" fill={fav ? 'currentColor' : 'none'} />
-                  </button>
+                  </button>}
                 </div>
                 {/* 覆盖层只负责"点开详情"。它是 <button> 且铺满整卡，
                     从它上面起手拖拽时，浏览器会把"这个按钮"当成拖拽源，
@@ -276,7 +282,12 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                     关掉它自身的可拖性，让拖拽落到父级 article 上。 */}
                 <button type="button" className="fxc-hit" draggable={false}
                         aria-label={pick.active ? `${pick.has(t.id) ? '取消选择' : '选择'} ${t.name}` : `查看技法：${t.name}`}
-                        onClick={() => { if (pick.active) pick.toggle(t.id); else openDrawer(t.id) }} />
+                        aria-pressed={pick.active ? pick.has(t.id) : undefined}
+                        onClick={(e) => {
+                          if (!pick.active) { openDrawer(t.id); return }
+                          if (e.shiftKey) pick.selectRange(wallIds, t.id)
+                          else pick.toggle(t.id)
+                        }} />
                 <div className="fxc-body">
                   {/* 首行：中文分类 · 来源分类（来源分类与中文相同或为空时不写）。
                       分组模式下段标题已写了分类，来源分类（ThemeAnimations…）同一段里几乎都一样，

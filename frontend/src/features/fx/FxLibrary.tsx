@@ -151,6 +151,20 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
 
   /* 段内小组 / 合成横排会改变实际顺序，详情翻页要跟墙面一致 */
   const wall = groups ? wallOrder(groups, Boolean(query.trim())) : sorted
+  const wallIds = useMemo(() => wall.map((t) => t.id), [wall])
+  /* 多选里 Ctrl/⌘+A 全选墙上可见的；焦点在输入框里时让给文本全选 */
+  useEffect(() => {
+    if (!pick.active) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.key === 'a' || e.key === 'A') || !(e.ctrlKey || e.metaKey)) return
+      const el = e.target as HTMLElement | null
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
+      e.preventDefault()
+      pick.selectAll(wallIds)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pick, wallIds])
   const { clearFilters, resetAll } = useFilterReset({ setCat, setExec, setImpl, setInputKind, setMaxComplexity, setPreviewKind, setQuery, setScope, setSourceFilter })
 
   const { openDrawer, closeDrawer } = useFxDrawer({ closeRef, drawerOpen, pushRecent, selectedId, setDrawerOpen, setSelectedId })
@@ -202,7 +216,13 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
             ))}
         </nav>
           <div className="fx-cmd-actions">
-            {!pick.active && <PickButton onClick={() => { setCompareOpen(false); pick.enter() }} label="特效" />}
+            {/* 进入后原位换成「完成选择」：按钮不消失，右侧「导入来源」不跟着左移 */}
+            {pick.active
+              ? <button type="button" className="pk-btn pk-btn" data-on="" onClick={pick.exit} title="退出选择（Esc）">
+                  <svg className="pk-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  退出选择
+                </button>
+              : <PickButton onClick={() => { setCompareOpen(false); pick.enter() }} label="特效" />}
             {/* 入口：粘贴 GitHub 仓库地址，识别其中的技能后导入。 */}
             <button type="button" className="fx-toolbtn" onClick={() => setImportOpen(true)}>
               <UiIcon icon={SemIcons.plus} size="sm" aria-hidden="true" />导入来源
@@ -276,6 +296,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           toggleFavorite={toggleFavorite}
           uniformExec={uniformExec}
           visible={visible}
+          wallIds={wallIds}
           workflowFor={workflowFor}
         />
 
@@ -283,17 +304,22 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
         {pick.active && !compareOpen && (
           <PickBar
             count={pick.selected.size}
-            total={sorted.length}
+            total={wall.length}
             noun="个特效"
+            hint="点卡片选择，按住 Shift 连选"
+            allSelected={wallIds.length > 0 && wallIds.every((id) => pick.selected.has(id))}
+            onClear={pick.clear}
+            confirmLabel="加入待发送"
             extra={
               <Button type="button" variant="outline" size="xs" className="fx-cmp-open"
                       disabled={compareItems.length < COMPARE_MIN || pick.selected.size > COMPARE_MAX}
                       title={pick.selected.size > COMPARE_MAX ? `对比最多 ${COMPARE_MAX} 个` : `选 ${COMPARE_MIN}~${COMPARE_MAX} 个可并排对比`}
                       onClick={() => setCompareOpen(true)}>
-                对比{pick.selected.size >= COMPARE_MIN && pick.selected.size <= COMPARE_MAX ? `（${pick.selected.size}）` : ''}
+                对比
               </Button>
             }
-            onSelectAll={() => pick.selectAll(sorted.map((x) => x.id))}
+            /* 只全选墙上看得到的：「全部」视图每类只露两行，不能把没见过的 379 条一起选上 */
+            onSelectAll={() => pick.selectAll(wallIds)}
             onCancel={pick.exit}
             onConfirm={() => pick.confirm((ids) => {
               const list = ids.map((id) => techniques.find((x) => x.id === id)).filter((x): x is FxTechnique => !!x)

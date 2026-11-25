@@ -33,7 +33,18 @@ export function PickButton({
 /** 底部确认条：报数 / 全选 / 取消 / 确认 */
 export function PickBar({
   count, total, onSelectAll, onCancel, onConfirm, noun = '项', extra,
+  allSelected, onClear, hint, allLabel, confirmLabel,
 }: {
+  /** 可见的都已选上：全选按钮变成「取消全选」（需同时传 onClear） */
+  allSelected?: boolean
+  /** 清空已选但不退出；传了才在已选数旁出现「清空」 */
+  onClear?: () => void
+  /** 什么都没选时的提示，默认「点击卡片选择」 */
+  hint?: string
+  /** 全选按钮文字，默认「全选当前 N 项」 */
+  allLabel?: string
+  /** 确认按钮文字，默认「确认加入待发送（N）」 */
+  confirmLabel?: string
   /** 库自己的附加动作（如特效库的「对比」），放在取消/确认之前；不传则与原样一致 */
   extra?: ReactNode
   count: number
@@ -44,13 +55,18 @@ export function PickBar({
   onConfirm: () => void
   noun?: string
 }) {
+  const toggleAll = Boolean(allSelected && onClear)
   return (
-    <div className="pk-bar" role="region" aria-label="选择模式">
-      <span className="pk-bar-n">
-        {count > 0 ? `已选 ${count} ${noun}` : '点击卡片选择'}
+    <div className="pk-bar" role="region" aria-label="选择模式" data-count={count > 0 || undefined}>
+      <span className="pk-bar-n" aria-live="polite">
+        {count > 0 ? <>已选 <b>{count}</b> {noun}</> : <span className="pk-bar-hint">{hint ?? '点击卡片选择'}</span>}
       </span>
-      <button type="button" className="pk-bar-all" onClick={onSelectAll}>
-        全选当前 {total} {noun}
+      {onClear && count > 0 && !toggleAll && (
+        <button type="button" className="pk-bar-all" onClick={onClear}>清空</button>
+      )}
+      <button type="button" className="pk-bar-all" disabled={total === 0}
+              onClick={toggleAll && onClear ? onClear : onSelectAll}>
+        {toggleAll ? '取消全选' : (allLabel ?? `全选当前 ${total} ${noun}`)}
       </button>
       {extra}
       <span className="pk-bar-sep" aria-hidden="true" />
@@ -61,7 +77,7 @@ export function PickBar({
           <rect x="3" y="3" width="18" height="18" rx="4" />
           <path d="M8 12l3 3 5-6" />
         </svg>
-        确认加入待发送{count > 0 ? `（${count}）` : ''}
+        {confirmLabel ?? `确认加入待发送${count > 0 ? `（${count}）` : ''}`}
       </button>
     </div>
   )
