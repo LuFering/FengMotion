@@ -211,7 +211,28 @@ public class ChatStreamService {
         stoppedTurns.put(sessionId, System.currentTimeMillis());
         LOG.info("stop requested: session={} alive={}", sessionId, process.isAlive());
         process.close();
+        awaitTurnEnd(sessionId, process);
         return true;
+    }
+
+    /** 停止后最多等这么久，让这一轮把已输出的内容存完 */
+    private static final long STOP_SETTLE_MS = 5_000L;
+
+    /**
+     * 等这一轮收尾（存下已输出内容、从 runningTurns 移除）再返回。
+     * 前端收到 /stop 的确认就会断开本地流并重读历史；不等的话会读到一份还没有这条回复的历史，
+     * 界面上的半截回复随之消失。超时不报错：最坏情况是前端稍后重读才看到。
+     */
+    private void awaitTurnEnd(String sessionId, DshProcess process) {
+        long deadline = System.currentTimeMillis() + STOP_SETTLE_MS;
+        while (runningTurns.get(sessionId) == process && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     private boolean wasStopped(String sessionId) {
@@ -271,8 +292,10 @@ public class ChatStreamService {
                         if (runningTurns.putIfAbsent(sessionId, process) != null) throw new IllegalStateException("该会话已有正在执行的回复");
                         cleanupStopMark(sessionId);
                     });
-            if (wasStopped(sessionId)) sse.writeStopped(writer);
-            else {
+            if (wasStopped(sessionId)) {
+                saveStopped(sessionId, listener, null);
+                sse.writeStopped(writer);
+            } else {
                 applySourceEdit(sessionId);
                 var saved = replyStore.append(sessionId, reply, null, listener.collectedToolCalls(), listener.collectedTodos(), listener.collectedUsage(), listener.collectedDeliverables(), null);
                 sessions.bindHarnessSession(sessionId, "external:" + engine);
@@ -280,8 +303,10 @@ public class ChatStreamService {
                 renderAfterTurn(session, renderBefore, text, writer);
             }
         } catch (Exception ex) {
-            if (wasStopped(sessionId)) sse.writeStopped(writer);
-            else {
+            if (wasStopped(sessionId)) {
+                saveStopped(sessionId, partial, null);
+                sse.writeStopped(writer);
+            } else {
                 saveUnfinished(sessionId,partial,null,ex.getMessage()==null?"引擎执行失败":ex.getMessage(),writer);
                 sse.writeError(writer, ex instanceof ApiException api?api.getCode():"agent_error", ex.getMessage() == null ? "引擎执行失败" : ex.getMessage());
             }
@@ -304,6 +329,20 @@ public class ChatStreamService {
             }
         }
         return history.toString();
+    }
+
+    /**
+     * 用户中途停止：已输出的正文、工具调用、思考照原样存下，状态记为 stopped。
+     * 不加「没有完成」的说明文字，也不发 completed 帧 —— 界面按状态显示「已停止」，
+     * 前端在 /stop 确认后重读历史拿到这条消息。什么都还没输出时不存。
+     */
+    void saveStopped(String sessionId, ChatReplyListener listener, String reasoning) {
+        if (listener == null) return;
+        String text = listener.collectedText();
+        var tools = listener.collectedToolCalls();
+        if ((text == null || text.isBlank()) && tools.isEmpty() && (reasoning == null || reasoning.isBlank())) return;
+        replyStore.append(sessionId, text, reasoning, tools, listener.collectedTodos(), listener.collectedUsage(),
+                listener.collectedDeliverables(), listener.collectedReasoningSegments(), ChatMessage.STATUS_STOPPED);
     }
 
     void saveUnfinished(String sessionId, ChatReplyListener listener, String reasoning, String reason, PrintWriter out) {
@@ -496,6 +535,7 @@ public class ChatStreamService {
                 // 但「用户主动停止」不是失败 —— 用 stopped 帧区分，否则界面会
                 // 报「Agent 执行失败」，用户还以为是自己把引擎弄坏了。
                 if (wasStopped(sessionId)) {
+                    saveStopped(sessionId, listener, outcome.reasoning());
                     sse.writeStopped(out);
                 } else {
                     String reason = outcome.failure() == null ? "Agent 执行失败" : outcome.failure();
@@ -525,6 +565,7 @@ public class ChatStreamService {
             // 用户停止会让子进程 stdout 立刻关闭，这条路径与真实故障无法从异常本身区分，
             // 所以先查停止标记：是用户停的就报「已停止」，不是才报通信失败。
             if (wasStopped(sessionId)) {
+                saveStopped(sessionId, listener, null);
                 sse.writeStopped(writer);
             } else {
                 // 进程/协议层失败：已经说的、做的照样存下来并出片，再发错误帧，不假装完成。
@@ -536,9 +577,13 @@ public class ChatStreamService {
             sse.writeEnd(writer);
             finished.set(true);
         } catch (ApiException failure) {
-            saveUnfinished(sessionId, listener, null, failure.getMessage(), writer);
-            if (wasStopped(sessionId)) sse.writeStopped(writer);
-            else sse.writeError(writer, failure.getCode(), failure.getMessage());
+            if (wasStopped(sessionId)) {
+                saveStopped(sessionId, listener, null);
+                sse.writeStopped(writer);
+            } else {
+                saveUnfinished(sessionId, listener, null, failure.getMessage(), writer);
+                sse.writeError(writer, failure.getCode(), failure.getMessage());
+            }
             sse.writeEnd(writer);
             finished.set(true);
         } finally {

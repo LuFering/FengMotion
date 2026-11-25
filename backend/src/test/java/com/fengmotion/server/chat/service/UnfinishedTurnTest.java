@@ -59,6 +59,49 @@ class UnfinishedTurnTest {
         assertTrue(output.toString().contains("event: completed"));
     }
 
+    /* 用户中途停止：已输出的内容原样保留，状态记为 stopped，正文不追加「没有完成」，也不发 completed 帧 */
+    @Test
+    void savesStoppedTurnWithStatusAndUntouchedText() {
+        String sessionId = session();
+        var output = new StringWriter();
+        var listener = stream.replyListener(new PrintWriter(output), sessionId, true);
+        listener.onStepStarted(1, 1);
+        listener.onAssistantMessage(1, 1, "我先查一下上次渲染的状态。", "");
+        listener.onToolCall("a", "bash", "{}");
+
+        stream.saveStopped(sessionId, listener, "先确认产物");
+
+        ChatMessage saved = messages.findAfterSeq(sessionId, 0, 10).getLast();
+        assertEquals(ChatMessage.STATUS_STOPPED, saved.status());
+        assertEquals("我先查一下上次渲染的状态。", saved.text());
+        assertEquals("先确认产物", saved.reasoning());
+        assertEquals(1, saved.toolCalls().size());
+        assertTrue(!output.toString().contains("event: completed"));
+    }
+
+    @Test
+    void savesNothingWhenStoppedBeforeAnyOutput() {
+        String sessionId = session();
+        var listener = stream.replyListener(new PrintWriter(new StringWriter()), sessionId, true);
+
+        stream.saveStopped(sessionId, listener, null);
+
+        assertEquals(0, messages.countBySessionId(sessionId));
+    }
+
+    /* 正常完成的回复读回来没有状态 */
+    @Test
+    void normalRepliesHaveNoStatus() {
+        String sessionId = session();
+        var listener = stream.replyListener(new PrintWriter(new StringWriter()), sessionId, true);
+        listener.onStepStarted(1, 1);
+        listener.onAssistantMessage(1, 1, "半截", "");
+
+        stream.saveUnfinished(sessionId, listener, null, "引擎退出", new PrintWriter(new StringWriter()));
+
+        assertEquals(null, messages.findAfterSeq(sessionId, 0, 10).getLast().status());
+    }
+
     @Test
     void savesNothingWhenTheTurnProducedNothing() {
         String sessionId = session();

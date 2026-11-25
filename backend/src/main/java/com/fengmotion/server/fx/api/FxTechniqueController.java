@@ -175,6 +175,8 @@ public class FxTechniqueController {
                 t.attribution(),
                 t.sourcePath(),
                 t.importedAt() == null ? null : t.importedAt().toString(),
+                (t.kind() == null ? FxStates.Kind.COMPONENT : t.kind()).wire(),
+                t.subcategoryLabel() == null ? "" : t.subcategoryLabel(),
                 toUserState(state));
     }
 

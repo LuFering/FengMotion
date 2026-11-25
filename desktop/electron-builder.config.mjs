@@ -37,6 +37,9 @@ export default {
        界面的「建立创作上下文」会直接报 workflow_unavailable。
        这些工具是零依赖 .mjs，只需随包带上，不需要额外装依赖。 */
     { from: 'electron/resources/workflow-v0.1.1', to: 'workflow-v0.1.1' },
+    /* 特效库原始源码（含垫片与贴图）。render-fx-preview.mjs 在打包态找 resources/fx-sources，
+       缺了它特效卡片预览视频与导入 TSX 的静帧都出不来。 */
+    { from: 'electron/resources/fx-sources', to: 'fx-sources' },
     // ffmpeg/ffprobe：素材缩略图与音视频元数据。缺了不影响导入，但没有缩略图。
     { from: 'electron/resources/ffmpeg', to: 'ffmpeg' },
   ],

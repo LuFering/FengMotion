@@ -2,6 +2,7 @@ package com.fengmotion.server.fx.service.capability;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 一个来源库的导入配置。
@@ -31,7 +32,26 @@ public record SourceProfile(
         List<String> exclude,
         String categoryFrom,
         List<String> parsers,
-        boolean needsModel) {
+        boolean needsModel,
+        /* 条目类型 component / shot / style；空表示组件特效 */
+        String kind,
+        /* 强制分类（如 lemo 全部为 stylize）；空表示按 categoryHint 推断 */
+        String category,
+        /* 来源子类 → 中文细分类名；没有映射的子类原样显示 */
+        Map<String, String> labels) {
+
+    /** 旧签名：不声明类型与细分类映射。 */
+    public SourceProfile(String name, String root, List<String> include, List<String> exclude,
+            String categoryFrom, List<String> parsers, boolean needsModel) {
+        this(name, root, include, exclude, categoryFrom, parsers, needsModel, "", "", Map.of());
+    }
+
+    /** 来源子类的中文名；没有映射时原样返回，不编名字。 */
+    public String labelFor(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String mapped = labels == null ? null : labels.get(raw);
+        return mapped == null || mapped.isBlank() ? raw : mapped;
+    }
 
     /** 默认配置：包含全部、不排除、分类取上一级目录。 */
     public static SourceProfile defaults(String name) {

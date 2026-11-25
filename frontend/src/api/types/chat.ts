@@ -61,6 +61,8 @@ export interface ChatMessage {
   /** 这条回复交付的文件；没有交付时不出现。
       带上它，刷新后产物卡片仍在（否则 completed 重读历史会把它冲掉）。 */
   deliverables?: { path: string; description?: string }[]
+  /** 回复状态：stopped 表示用户中途停止，已输出的内容照样保留；正常完成时不出现。 */
+  status?: 'stopped'
   createdAt: IsoDateTime
   demo?: DemoFlag
 }

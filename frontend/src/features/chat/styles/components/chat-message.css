@@ -52,6 +52,7 @@
 
 .cm-user-actions {
   display: flex;
+  align-items: center;
   gap: 2px;
   opacity: 0;
   transition: opacity 150ms ease;
@@ -294,6 +295,10 @@
   color: var(--ph);
   font-size: 11px;
   line-height: 18px;
+}
+/* 挂在一轮回复正文下方时与正文留一点距离（对话页与工作台右栏共用） */
+.cm-stopped-turn {
+  margin-top: 6px;
 }
 
 /* 已投票的图标：用强调色标出，让「我评过了」可见 */

@@ -30,6 +30,7 @@ import com.fengmotion.server.chat.domain.ChatMessage;
  * @param deliverables 这条回复交付的文件；没有交付时不出现。
  *                    不带它的话，重读历史后产物卡片会消失。
  * @param reasoningSegments 思考按阶段的分段；旧消息或没有推理时不出现。
+ * @param status      回复状态：stopped 表示用户中途停止；正常完成时不出现。
  * @param createdAt   创建时间
  */
 public record ChatMessageResponse(
@@ -46,6 +47,7 @@ public record ChatMessageResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode usage,
         @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode deliverables,
         @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode reasoningSegments,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String status,
         Instant createdAt) {
 
     /** 将领域对象转换为 API 响应对象。 */
@@ -64,6 +66,7 @@ public record ChatMessageResponse(
                 message.usage(),
                 message.deliverables(),
                 message.reasoningSegments(),
+                message.status(),
                 message.createdAt());
     }
 }

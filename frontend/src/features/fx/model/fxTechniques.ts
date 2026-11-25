@@ -11,6 +11,14 @@ export type FxCategory = 'camera' | 'transition' | 'lighting' | 'particles' | 'c
 export type FxExecType = 'runnable' | 'composable' | 'reference'
 export type FxImpl = 'realtime' | 'offline' | 'ai' | 'composite'
 export type FxInputKind = 'image' | 'video' | 'audio' | 'text'
+/** 条目类型：组件特效 / 镜头 / 创作风格。三者用法不同，墙面顶层按它分（后端 fx/sources.yml 的 kind）。 */
+export type FxKind = 'component' | 'shot' | 'style'
+
+export const FX_KINDS: Array<{ id: FxKind; label: string; hint: string }> = [
+  { id: 'component', label: '组件特效', hint: '可直接复用的画面组件源码' },
+  { id: 'shot', label: '镜头', hint: '一张卡讲一个镜头怎么做' },
+  { id: 'style', label: '创作风格', hint: '作用于整支片子的视觉与叙事风格' },
+]
 
 export interface FxParam {
   key: string
@@ -69,6 +77,10 @@ export interface FxTechnique {
   attribution?: string
   sourcePath?: string
   importedAt?: string
+  /** 条目类型；旧后端不返回时由 fxApiService 按来源回退 */
+  kind?: FxKind
+  /** 细分类中文名（来源子类经后端映射）；旧后端不返回时为空 */
+  subcategoryLabel?: string
 }
 
 export const FX_CATEGORIES: Array<{ id: FxCategory; label: string }> = [

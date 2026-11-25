@@ -81,7 +81,25 @@ public class SourceProfileLoader {
                 stringList(map.get("exclude")),
                 text(map.get("categoryFrom")).isBlank() ? "parent" : text(map.get("categoryFrom")),
                 stringList(map.get("parsers")),
-                Boolean.TRUE.equals(map.get("needsModel")));
+                Boolean.TRUE.equals(map.get("needsModel")),
+                text(map.get("kind")),
+                text(map.get("category")),
+                stringMap(map.get("labels")));
+    }
+
+    private static Map<String, String> stringMap(Object value) {
+        if (!(value instanceof Map<?, ?> raw)) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : raw.entrySet()) {
+            String k = text(e.getKey());
+            String v = text(e.getValue());
+            if (!k.isEmpty() && !v.isEmpty()) {
+                out.put(k, v);
+            }
+        }
+        return Map.copyOf(out);
     }
 
     private static String text(Object value) {

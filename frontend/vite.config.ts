@@ -49,6 +49,12 @@ export default defineConfig(({ mode }) => {
         '@remotion/motion-blur': path.resolve(import.meta.dirname, './src/remotion/shims/motion-blur-mock.tsx'),
       },
     },
+    /* 特效库原始场景（src/fx-original）只在悬停卡片时才动态导入，Vite 启动时扫不到它们的依赖。
+       不提前声明的话，第一次悬停才发现 remotion / google-fonts，dev 服务会在运行中重新预构建，
+       已发出的旧哈希请求一律 504，204 个 remotion 场景全部显示「原始画面加载失败」。 */
+    optimizeDeps: {
+      include: ['remotion', '@remotion/player', '@remotion/google-fonts/Inter'],
+    },
     define: {
       ...(apiBase ? { 'import.meta.env.VITE_FENGMOTION_API_BASE': JSON.stringify(apiBase) } : {}),
       ...(livePreviewUrl ? { 'import.meta.env.VITE_FENGMOTION_LIVE_PREVIEW_URL': JSON.stringify(livePreviewUrl) } : {}),

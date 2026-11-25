@@ -1,8 +1,9 @@
 import '@/features/fx/styles/technique/page-chrome.css'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useStylePreviews, stylePreviewUrl } from '@/features/fx/hooks/useStylePreviews'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Clock, Star01 } from '@untitledui/icons'
-import { type FxCategory, type FxExecType, type FxImpl, type FxInputKind, type FxTechnique } from '@/features/fx/model/fxTechniques'
+import { FX_KINDS, type FxCategory, type FxExecType, type FxImpl, type FxInputKind, type FxKind, type FxTechnique } from '@/features/fx/model/fxTechniques'
 import { listTechniques } from '@/features/fx/services/fxApiService'
 import { STAGE_LABEL, type ProjectSummary } from '@/features/project/model/projects'
 import { usePendingAssets } from '@/features/assets/hooks/usePendingAssets'
@@ -11,8 +12,13 @@ import { PickBar, PickButton } from '@/shared/pick-mode/PickModeUI'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { CapabilityImportDialog } from '@/features/fx/components/CapabilityImportDialog'
 import { FxDetailDialog } from '@/features/fx/components/FxDetailDialog'
-import { groupByCategory } from '@/features/fx/model/fxDisplay'
+import { groupByCategory, groupBySubcategory, wallOrder, COMPARE_MAX, COMPARE_MIN } from '@/features/fx/model/fxDisplay'
+import { FxCompareDialog } from '@/features/fx/components/FxCompareDialog'
+import { Button } from '@/shared/ui/button'
 import { FxContent } from '@/features/fx/components/FxContent'
+import { useFxPreviews } from '@/features/fx/hooks/useFxPreviews'
+import { FxPreviewRenderPanel } from '@/features/fx/components/FxPreviewRenderPanel'
+import { originalSceneLoader } from '@/features/fx/components/fxOriginalRegistry'
 import { FxMetaBar } from '@/features/fx/components/FxMetaBar'
 import { type SortKey, type Scope, type FxLibState, EMPTY_TECHNIQUES, loadLibState } from '@/features/fx/model/fxLibraryStore'
 import { useFxRecipeActions } from '@/features/fx/hooks/useFxRecipeActions'
@@ -33,6 +39,8 @@ export interface FxLibraryProps {
 
 export function FxLibrary({ projects }: FxLibraryProps = {}) {
   const [query, setQuery] = useState('')
+  /* 顶层类型：组件特效 / 镜头 / 创作风格。三者用法不同；默认「全部」，一进来能看到三类各有多少 */
+  const [kind, setKind] = useState<FxKind | 'all'>('all')
   const [sourceFilter, setSourceFilter] = useState('')
   const [scope, setScope] = useState<Scope>('all')
   const [cat, setCat] = useState<FxCategory | 'all'>('all')
@@ -52,6 +60,8 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   const [focusedPreviewId, setFocusedPreviewId] = useState<string | null>(null)
   const [originalPosters, setOriginalPosters] = useState<Record<string, { file: string; frame: number; frameSource: string; checksum: string }>>({})
   useOriginalPosters({ setOriginalPosters })
+  /* 原始场景的预览视频由后端离线渲染：卡片悬停插队、顶栏面板批量控制共用同一份状态 */
+  const previews = useFxPreviews()
   const pick = usePickMode()
   const pendingStore = usePendingAssets()
   const fxInPending = (id: string) => pendingStore.has(id)
@@ -67,7 +77,15 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   /* 技法目录与用户状态都来自服务端（原先是静态常量 + localStorage）。
      分开两个 state：目录加载失败时，界面仍可以显示「读取失败」而不是把
      收藏也一起清空。 */
-  const [techniques, setTechniques] = useState<FxTechnique[]>(EMPTY_TECHNIQUES)
+  const [rawTechniques, setTechniques] = useState<FxTechnique[]>(EMPTY_TECHNIQUES)
+  /* 创作风格没有成片：把离线录好的 demo 片段补进 previewVideo（后端已有视频时不覆盖），
+     卡片悬停、详情、对比台、「有动态预览」筛选因此走同一条路，不用各自特判 */
+  const stylePreviews = useStylePreviews()
+  const techniques = useMemo(() => rawTechniques.map((t) => {
+    if (t.previewVideo) return t
+    const url = stylePreviewUrl(stylePreviews, t.sourcePath)
+    return url ? { ...t, previewVideo: url } : t
+  }), [rawTechniques, stylePreviews])
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true)
   /* 语义检索给出的候选排序。null 表示「还没查过或查询为空」，
@@ -107,12 +125,29 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   useSemanticSearch({ query, setSemanticNote, setSemanticOrder })
 
   /** 只应用搜索：分类/范围的计数不受其它分面影响，避免数字塌陷 */
-  const { current, searched, counts, activeCount, sources, visible, sorted, uniformExec } = useFxFilteredList({ cat, exec, impl, inputKind, lib, maxComplexity, previewKind, query, scope, selectedId, semanticOrder, sort, sourceFilter, techniques })
+  const { current, searched, kindSearched, counts, kindCounts, activeCount, sources, visible, sorted, uniformExec } = useFxFilteredList({ kind, cat, exec, impl, inputKind, lib, maxComplexity, previewKind, query, scope, selectedId, semanticOrder, sort, sourceFilter, techniques })
+  /* 「只渲染当前筛选」的范围：当前结果里有原始源码（能离线渲染）的条目 */
+  const previewScope = useMemo(() => sorted
+    .filter((t) => t.sourceProject && t.sourcePath && originalSceneLoader(t.sourceProject, t.sourcePath))
+    .map((t) => ({ project: t.sourceProject!, path: t.sourcePath! })), [sorted])
 
   const playing = current !== null && playingId === current.id
   /* 墙的实际顺序：按分类且未限定分类时分段，详情的上一条/下一条也走这个顺序 */
-  const groups = sort === 'cat' && cat === 'all' ? groupByCategory(sorted) : null
-  const wall = groups ? groups.flatMap((g) => g.items) : sorted
+  /* 镜头与创作风格按来源子类分段（运镜 / 开场…、游戏 / 水墨…）；组件特效与「全部」按分类 */
+  const groups = sort === 'cat' && cat === 'all'
+    ? (kind === 'shot' || kind === 'style' ? groupBySubcategory(sorted) : groupByCategory(sorted))
+    : null
+  /* 对比台：取多选里的条目，最多 COMPARE_MAX 个。打开与否由多选状态推出：
+     退出多选（确认 / 取消 / Esc）即关闭；再次进入多选时在入口处复位，不会自己弹出来 */
+  const [compareRequested, setCompareOpen] = useState(false)
+  const compareItems = pick.active && pick.selected.size <= COMPARE_MAX
+    ? techniques.filter((x) => pick.selected.has(x.id)).slice(0, COMPARE_MAX)
+    : []
+  /* 选中数不足 COMPARE_MIN 时视为关闭，底栏随之回来，不会出现「弹窗没开、底栏也没了」 */
+  const compareOpen = compareRequested && pick.active && compareItems.length >= COMPARE_MIN
+
+  /* 段内小组 / 合成横排会改变实际顺序，详情翻页要跟墙面一致 */
+  const wall = groups ? wallOrder(groups, Boolean(query.trim())) : sorted
   const { clearFilters, resetAll } = useFilterReset({ setCat, setExec, setImpl, setInputKind, setMaxComplexity, setPreviewKind, setQuery, setScope, setSourceFilter })
 
   const { openDrawer, closeDrawer } = useFxDrawer({ closeRef, drawerOpen, pushRecent, selectedId, setDrawerOpen, setSelectedId })
@@ -130,7 +165,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   const { copyRecipe, recordWorkflowIntent } = useFxRecipeActions({ copyTimer, current, setCopied, setWorkflowFor, showToast, workflowFor })
 
   const ALL_SCOPES: Array<{ id: Scope; label: string; count: number; icon: React.ReactNode }> = [
-    { id: 'all', label: '全部', count: searched.length, icon: null },
+    { id: 'all', label: '全部', count: kindSearched.length, icon: null },
     { id: 'featured', label: '精选', count: counts.featured, icon: null },
     { id: 'favorites', label: '收藏', count: counts.favorites, icon: <UiIcon icon={Star01} size="xs" aria-hidden="true" /> },
     { id: 'recent', label: '最近使用', count: counts.recent, icon: <UiIcon icon={Clock} size="xs" aria-hidden="true" /> },
@@ -147,10 +182,27 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
       <section className="fx-panel" aria-label="特效库" inert={drawerOpen || workflowFor ? true : undefined}>
         <div className="fx-cmd">
           <div className="fx-heading-group"><h1 className="fx-cmd-title">特效库</h1></div>
-          {!pick.active && <PickButton onClick={pick.enter} label="特效" />}
+          {!pick.active && <PickButton onClick={() => { setCompareOpen(false); pick.enter() }} label="特效" />}
           {/* 入口：粘贴 GitHub 仓库地址，识别其中的技能后导入。 */}
           <button type="button" className="fx-toolbtn" onClick={() => setImportOpen(true)}>导入来源</button>
+          {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
+          <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
         </div>
+
+        {/* 类型页签：组件特效 / 镜头 / 创作风格是三种用法不同的东西，先分开再谈分类。
+            计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
+        <nav className="fx-kinds" aria-label="类型">
+          {[{ id: 'all' as const, label: '全部', hint: '三类都看' }, ...FX_KINDS]
+            .filter((k) => k.id === 'all' || kind === k.id || (kindCounts.get(k.id) ?? 0) > 0)
+            .map((k) => (
+              <button key={k.id} type="button" className="fx-kind" title={k.hint}
+                      aria-pressed={kind === k.id} data-on={kind === k.id ? '' : undefined}
+                      onClick={() => { setKind(k.id); setCat('all') }}>
+                {k.label}
+                <em className="num">{k.id === 'all' ? searched.length : kindCounts.get(k.id) ?? 0}</em>
+              </button>
+            ))}
+        </nav>
 
         {/* 去 AI 味：整行图例删除——组件不再解释自己；能力与复杂度直接写进卡片元信息行 */}
         <FxMetaBar
@@ -168,7 +220,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           query={query}
           scope={scope}
           searchRef={searchRef}
-          searched={searched}
+          searched={kindSearched}
           semanticNote={semanticNote}
           setCat={setCat}
           setExec={setExec}
@@ -195,13 +247,14 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           drawerOpen={drawerOpen}
           focusedPreviewId={focusedPreviewId}
           groups={groups}
-          scrollKey={[scope, cat, sourceFilter, sort, query.trim(), exec, impl, inputKind, maxComplexity, previewKind].join('|')}
+          scrollKey={[kind, scope, cat, sourceFilter, sort, query.trim(), exec, impl, inputKind, maxComplexity, previewKind].join('|')}
           fxInPending={fxInPending}
           hoveredPreviewId={hoveredPreviewId}
           lib={lib}
           openDrawer={openDrawer}
           originalPosters={originalPosters}
           pick={pick}
+          previews={previews}
           query={query}
           resetAll={resetAll}
           scope={scope}
@@ -216,11 +269,20 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           workflowFor={workflowFor}
         />
 
-        {pick.active && (
+        {/* 对比台打开时收起底栏：底栏 z-index 高于弹窗，会压住最后一行画面 */}
+        {pick.active && !compareOpen && (
           <PickBar
             count={pick.selected.size}
             total={sorted.length}
             noun="个特效"
+            extra={
+              <Button type="button" variant="outline" size="xs" className="fx-cmp-open"
+                      disabled={compareItems.length < COMPARE_MIN || pick.selected.size > COMPARE_MAX}
+                      title={pick.selected.size > COMPARE_MAX ? `对比最多 ${COMPARE_MAX} 个` : `选 ${COMPARE_MIN}~${COMPARE_MAX} 个可并排对比`}
+                      onClick={() => setCompareOpen(true)}>
+                对比{pick.selected.size >= COMPARE_MIN && pick.selected.size <= COMPARE_MAX ? `（${pick.selected.size}）` : ''}
+              </Button>
+            }
             onSelectAll={() => pick.selectAll(sorted.map((x) => x.id))}
             onCancel={pick.exit}
             onConfirm={() => pick.confirm((ids) => {
@@ -229,6 +291,13 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
             })}
           />
         )}
+
+        {/* 对比台：多选里的 2~4 个并排同步循环（第四轮 §4） */}
+        <Dialog open={compareOpen && compareItems.length >= COMPARE_MIN} onOpenChange={(o) => { if (!o) setCompareOpen(false) }}>
+          {compareOpen && compareItems.length >= COMPARE_MIN && (
+            <FxCompareDialog items={compareItems} originalPosters={originalPosters} previews={previews} onRemove={(id) => pick.toggle(id)} />
+          )}
+        </Dialog>
       </section>
 
       {/* ── 详情弹窗：预览 → 用途 → 实现方法 → 参数 → 调用方式 ──
@@ -249,6 +318,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           openDrawer={openDrawer}
           originalPosters={originalPosters}
           playing={playing}
+          previews={previews}
           setPlayingId={setPlayingId}
           setWorkflowFor={setWorkflowFor}
           techniques={techniques}

@@ -111,12 +111,12 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc-poster .fxc-media::before {
 
 /* 详情遮罩：轻遮罩、不模糊背后页面（方案 §4.4）。弹窗经 portal 渲染在 .fxlib 之外，
    遮罩与内容是兄弟节点，用 :has 只命中特效库详情，不影响其它弹窗。 */
-[data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg) {
+[data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg, + .fx-cmp) {
   background: rgb(5 5 8 / .52);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg) { background: rgb(20 22 28 / .28); }
+html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf, + .fxi-dlg, + .fx-cmp) { background: rgb(20 22 28 / .28); }
 
 /* 页签计数：浅灰、正文字体（覆盖全局 .num 的等宽） */
 .fxlib .fx-meta-scope em.num { font-family: inherit; color: var(--tx3); }
@@ -258,3 +258,126 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fx-wf-skel .fx-wf-mark { position: relative; overflow: hidden; background: var(--hole); border-color: transparent; }
 .fx-wf-skel .fx-wf-mark::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--fg) 7%, transparent) 50%, transparent 80%); transform: translateX(-100%); animation: fmShimmer 1.4s var(--fm-ease) infinite; }
 @media (prefers-reduced-motion: reduce) { .fx-wf-skel .fx-wf-mark::after { animation: none; } }
+
+/* 分区导航（第四轮 §1）：在滚动区之外，始终可见；不是筛选，只负责跳到某一段。
+   当前分区用 aria-current 标记，靠字色与浅底区分，不加下划线或发光。 */
+.fxlib .fx-secnav {
+  flex: none; display: flex; align-items: center; gap: 2px;
+  margin: 0 16px 10px; padding: 0; overflow-x: auto; scrollbar-width: none;
+}
+.fxlib .fx-secnav::-webkit-scrollbar { display: none; }
+.fxlib .fx-secnav .fx-secnav-item {
+  height: 26px; padding: 0 10px; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--tx2);
+  border-radius: 7px; transition: color .15s, background-color .15s;
+}
+.fxlib .fx-secnav .fx-secnav-item em { font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.fxlib .fx-secnav .fx-secnav-item:hover { color: var(--tx); }
+.fxlib .fx-secnav .fx-secnav-item[aria-current='true'] { color: var(--tx); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+
+/* 按类的网格密度（第四轮 §2）：运镜看镜头怎么走，给大卡 16:9；
+   粒子看叠在画面上的氛围，用方卡、更密；其余类沿用 216px / 16:10。 */
+/* 卡片统一（第五轮）：三种类型、各个分类用同一张卡——同一列宽、同一 16:9 画幅、封面铺满。
+   之前运镜大卡 / 粒子方卡 / 其余 16:10 三种尺寸混排，切换分段时墙面忽大忽小，看起来像三个产品。
+   源素材都是 16:9（remotion 1280×720、shotcraft 1920×1080、lemo 1920×1080），16:9 不裁不留边。 */
+.fxlib .fx-grid { grid-template-columns: repeat(auto-fill, minmax(min(248px, 100%), 1fr)); gap: 14px; }
+.fxlib .fx-grid .fxc-poster .fxc-media { aspect-ratio: 16 / 9; }
+.fxlib .fx-grid .fxc-poster .fxc-media .silent-media-preview > img,
+.fxlib .fx-grid .fxc-poster .fxc-media .silent-media-preview > video { object-fit: cover; }
+.fxlib .fx-loading .fm-skeleton-media { aspect-ratio: 16 / 9; }
+
+/* 预览角标统一：「动态预览」与「仅封面」同位置同规格，后者更淡，悬停前就知道会不会动 */
+.fxlib .fxc-preview-label[data-still] { background: rgb(10 11 14 / .42); color: rgb(255 255 255 / .62); }
+/* 封面上的叠加物（角标 / A·B / 三帧条）：原片卡等预览视频开始播放再淡出，其他视频卡沿用悬停即隐 */
+.fxlib .fxc-poster .fxc-preview-label,
+.fxlib .fxc-poster .fxc-ab,
+.fxlib .fxc-poster .fxc-strip { transition: opacity .16s var(--fm-ease, ease-out); }
+.fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-preview-label,
+.fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-preview-label,
+.fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-ab,
+.fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-strip { opacity: 0; }
+
+/* 类型页签：组件特效 / 镜头 / 创作风格。比范围页签大一档，是墙面的第一层入口 */
+.fxlib .fx-kinds { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 16px 12px; padding: 3px; width: fit-content; border-radius: 9px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.fxlib .fx-kind { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--tx2); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: color .15s, background-color .15s; }
+.fxlib .fx-kind em { font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.fxlib .fx-kind:hover { color: var(--tx); }
+.fxlib .fx-kind[data-on] { color: var(--tx); background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.fxlib .fx-kind:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+/* 卡片首行的类型字样：只用字色区分，不加色块 */
+.fxlib .fxc-category[data-kind='shot'] { color: var(--tx2); }
+.fxlib .fxc-category[data-kind='style'] { color: var(--tx2); }
+
+/* 转场卡：左右两侧很淡的 A / B，说明它是「两个镜头之间」的东西。
+   放在文字层之下、按钮之下，不挡点击；预览播放时隐去。 */
+.fxlib .fxc-ab { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-start; padding: 9px 10px; }
+.fxlib .fxc-ab i { font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: rgb(255 255 255 / .62); background: rgb(10 11 14 / .5); border-radius: 4px; padding: 1px 5px; }
+.fxlib .fxc-ab i + i { margin-right: 64px; }
+.fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-ab { opacity: 0; }
+
+/* 转场横划拖进度（第四轮 §2）：画面底部一条细轨 + 当前位置竖线，只在拖动时出现 */
+.fxlib .fx-scrub { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 3; pointer-events: none; background: rgb(255 255 255 / .18); }
+.fxlib .fx-scrub i { position: absolute; bottom: 0; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
+
+/* 运镜三帧胶片条（第四轮 §2）：起 / 中 / 止三帧原片截图，放画面左上角；
+   右上是收藏与加入按钮，下沿是标题，三处不重叠。悬停播放时整条隐去。 */
+.fxlib .fxc-strip { position: absolute; left: 8px; top: 8px; z-index: 2; display: flex; gap: 3px; padding: 3px; border-radius: 6px; background: rgb(10 11 14 / .62); pointer-events: none; }
+.fxlib .fxc-strip img { position: static; display: block; width: 52px; height: 29px; object-fit: cover; border-radius: 3px; opacity: .95; }
+
+/* 中文短名下的原名：来自前端对照表时保留来源原名，元数据字号、半透明白 */
+.fxlib .fx-grid .fxc-poster .fxc-orig { display: block; margin-top: -1px; font-size: 11px; line-height: 1.3; color: rgb(255 255 255 / .58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 段内小组（第四轮 §2）：转场按机制、粒子按氛围。小组标题不吸顶，只做轻分隔；
+   段标题右侧注明「小组按名称归类」，说明这是前端归的类，不是来源数据。 */
+.fxlib .fx-group-head .fx-group-note { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--tx3); }
+.fxlib .fx-sub + .fx-sub { margin-top: 18px; }
+.fxlib .fx-sub-head {
+  display: flex; align-items: baseline; gap: 6px;
+  margin: 0 0 8px; padding: 0 2px;
+  font-size: 12px; font-weight: 500; color: var(--tx2);
+}
+.fxlib .fx-sub-head em { font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
+
+/* 合成分组横排（第四轮 §3）：每组一行、横向滚动，卡宽与网格同为 216px；
+   「查看全部」把这一行展开成普通网格。一屏能看到十几组都是什么。 */
+.fxlib .fx-row .fx-sub-head { align-items: center; }
+.fxlib .fx-row .fx-row-src { font-size: 11px; font-weight: 400; color: var(--tx3); }
+.fxlib .fx-row .fx-row-more { margin-left: auto; height: 22px; padding: 0 8px; font-size: 11.5px; color: var(--tx2); }
+.fxlib .fx-row .fx-row-more:hover { color: var(--tx); }
+.fxlib .fx-row .fx-grid.fx-row-track {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 216px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+}
+.fxlib .fx-row .fx-grid.fx-row-track > * { scroll-snap-align: start; }
+
+/* 对比台（第四轮 §4）：共享 Dialog 经 portal 渲染，主题 token 已在 base.css 里给 .fx-cmp。
+   2 条并排、3~4 条两行两列；画面统一 16:9、contain，不裁内容，方便逐帧比较。 */
+.fx-cmp {
+  display: flex; flex-direction: column; gap: 0;
+  width: min(1120px, calc(100vw - 48px)); max-width: none; max-height: min(90vh, 860px);
+  padding: 0; overflow: hidden;
+  background: var(--panel); color: var(--tx);
+  border: 1px solid var(--line2); border-radius: 14px; box-shadow: var(--shadow-overlay);
+}
+.fx-cmp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 16px 52px 12px 20px; border-bottom: 1px solid var(--line); }
+.fx-cmp-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--tx); }
+.fx-cmp-sub { flex: 1 1 320px; margin: 0; font-size: 12px; line-height: 1.5; color: var(--tx3); }
+.fx-cmp-sub .num { font-family: inherit; font-variant-numeric: tabular-nums; }
+.fx-cmp-actions { display: flex; gap: 6px; }
+.fx-cmp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px 16px 16px; overflow-y: auto; }
+.fx-cmp-cell { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.fx-cmp-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #08090b; }
+.fx-cmp-media > img, .fx-cmp-media > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.fx-cmp-flag { position: absolute; left: 8px; bottom: 8px; padding: 2px 7px; border-radius: 4px; background: rgb(10 11 14 / .7); color: rgb(255 255 255 / .82); font-size: 11px; }
+.fx-cmp-cap { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 2px; }
+.fx-cmp-name { font-size: 13px; font-weight: 550; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-cmp-orig, .fx-cmp-cat { flex: none; font-size: 11px; color: var(--tx3); }
+.fx-cmp-rm { margin-left: auto; height: 22px; padding: 0 8px; font-size: 11.5px; color: var(--tx2); }
+@media (max-width: 760px) { .fx-cmp-grid { grid-template-columns: minmax(0, 1fr); } }

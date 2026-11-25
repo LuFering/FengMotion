@@ -68,9 +68,19 @@ public class FxCapabilityImporter {
     /** 单批事务写入，失败时交由调用方报告，不将部分失败称为成功。 */
     @Transactional
     public int importItems(List<CapabilitySource.ParsedItem> items) {
+        return importItems(items, java.util.Map.of());
+    }
+
+    /**
+     * 单批写入，并允许逐条指定条目类型（GitHub 导入时用户在对话框里选的「导入为」）。
+     * 没有指定的条目按来源配置定类型；来源没有配置时为组件特效。
+     */
+    @Transactional
+    public int importItems(List<CapabilitySource.ParsedItem> items, java.util.Map<String, FxStates.Kind> kindById) {
         Instant now = Instant.now();
-        for (var item : dedupe(items)) repository.upsert(toTechnique(item, now));
-        return dedupe(items).size();
+        List<CapabilitySource.ParsedItem> unique = dedupe(items);
+        for (var item : unique) repository.upsert(toTechnique(item, now, kindById == null ? null : kindById.get(item.id())));
+        return unique.size();
     }
 
     /** 导入配置目录下的全部技能库。 */
@@ -241,7 +251,7 @@ public class FxCapabilityImporter {
         int imported = 0;
         for (CapabilitySource.ParsedItem item : items) {
             try {
-                repository.upsert(toTechnique(item, now));
+                repository.upsert(toTechnique(item, now, null));
                 imported++;
             } catch (RuntimeException failed) {
                 /* 单条失败不该让整批泡汤，但必须留痕：
@@ -252,7 +262,7 @@ public class FxCapabilityImporter {
         return imported;
     }
 
-    private FxTechnique toTechnique(CapabilitySource.ParsedItem item, Instant importedAt) {
+    private FxTechnique toTechnique(CapabilitySource.ParsedItem item, Instant importedAt, FxStates.Kind kindOverride) {
         /* 保留已存在的执行状态：那是「这台机器能不能跑」的本机事实，
            目录刷新把它重置回默认值，会让用户验证过的状态凭空消失。 */
         FxStates.ExecutionStatus status = repository.findById(item.id())
@@ -261,6 +271,15 @@ public class FxCapabilityImporter {
 
         String categoryLabel = item.categoryHint() == null || item.categoryHint().isBlank()
                 ? "参考" : item.categoryHint();
+        /* 类型、强制分类、细分类中文名都来自来源配置；没有配置的来源（如 GitHub 导入）按组件特效处理 */
+        SourceProfile profile = profileFor(item.sourceProject());
+        FxStates.Kind kind = kindOverride != null ? kindOverride
+                : profile == null ? FxStates.Kind.COMPONENT : FxStates.Kind.fromWire(profile.kind());
+        FxStates.Category category = forcedCategory(profile);
+        /* 导入为创作风格的条目整体是风格化，不按目录名猜成合成 —— 与 lemo 同一口径 */
+        if (category == null && kind == FxStates.Kind.STYLE) category = FxStates.Category.STYLIZE;
+        if (category == null) category = mapCategory(item.categoryHint());
+        String subcategoryLabel = profile == null ? nullToEmpty(item.categoryHint()) : profile.labelFor(item.categoryHint());
 
         return new FxTechnique(
                 item.id(),
@@ -269,7 +288,7 @@ public class FxCapabilityImporter {
                 List.of(),
                 item.keywords() == null ? List.of() : item.keywords(),
                 nullToEmpty(item.intent()),
-                mapCategory(item.categoryHint()),
+                category,
                 categoryLabel,
                 item.scenes() == null ? List.of() : item.scenes(),
                 List.of(),
@@ -310,7 +329,33 @@ public class FxCapabilityImporter {
                 nullToEmpty(item.licensePreview()),
                 nullToEmpty(item.attribution()),
                 nullToEmpty(item.sourcePath()),
-                importedAt);
+                importedAt,
+                kind,
+                subcategoryLabel);
+    }
+
+    /* sources.yml 在 classpath 里，运行期不变：读一次缓存 */
+    private volatile java.util.Map<String, SourceProfile> profileCache;
+
+    private SourceProfile profileFor(String sourceProject) {
+        if (sourceProject == null || sourceProject.isBlank()) return null;
+        java.util.Map<String, SourceProfile> cache = profileCache;
+        if (cache == null) {
+            cache = profileLoader.loadByName();
+            profileCache = cache;
+        }
+        return cache.get(sourceProject);
+    }
+
+    /** 来源配置里写死的分类；写错时记日志并回落到推断，不让整库导入失败。 */
+    private static FxStates.Category forcedCategory(SourceProfile profile) {
+        if (profile == null || profile.category() == null || profile.category().isBlank()) return null;
+        try {
+            return FxStates.Category.fromWire(profile.category());
+        } catch (RuntimeException invalid) {
+            log.warn("来源 {} 的 category 取值无效：{}，改用推断", profile.name(), profile.category());
+            return null;
+        }
     }
 
     /**

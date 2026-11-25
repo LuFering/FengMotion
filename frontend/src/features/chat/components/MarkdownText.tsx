@@ -14,15 +14,21 @@
  * 一段代码晚 20ms 上色比先闪一块灰框更不打扰。
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Copy01 } from '@untitledui/icons'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
-import Markdown from 'react-markdown'
+import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
+import { splitMarkdownBlocks } from '@/features/chat/model/markdownBlocks'
 import '@/features/chat/styles/components/markdown.css'
+
+/* remark-breaks 是必需的：Markdown 规范里单个换行不算换行，必须空一行才是新段落。
+   但 AI 回复的排版习惯是「一行一句」，不启用它，回复里所有单换行会被合并成一大段。
+   放在模块级：按块渲染时 memo 才能跳过没变的块。 */
+const REMARK_PLUGINS = [remarkGfm, remarkBreaks]
 
 /* ── shiki 单例 ──────────────────────────────────────────────
    高亮器很重（几百 KB），整个应用只该有一个实例，且只在真的出现代码块时
@@ -77,7 +83,7 @@ function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; 
     }
   }, [code, lang, plain])
 
-  /* 头部：左边语言名，右边复制（参考 T3 Code 的代码块头）。
+  /* 头部：左边语言名，右边复制（参考开源对话客户端 的代码块头）。
      复制成功换成对勾 1.4s，与文件路径的复制反馈一致。流式中代码还没写完，不给复制。 */
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -196,44 +202,52 @@ function escapeAttr(s: string) {
 /* ── 对外组件 ──────────────────────────────────────────────── */
 
 /**
- * @param streaming 正在逐字输出：代码块先不上色（见 CodeBlock）。
- *   还没闭合的代码块由 Markdown 解析器当作「一直延伸到末尾」的代码块，显示为正在变长的代码，
- *   不会露出裸的 ``` 。
+ * 组件表放在模块级、只建两份：react-markdown 把这里的函数当作元素类型，
+ * 每次渲染新建函数会让代码块、文件标签整棵重挂（流式时每来一批就重建一次，代码行的淡入从头再放）。
+ */
+function markdownComponents(streaming: boolean): Components {
+  return {
+    /* 链接一律新窗口打开，并且不带 opener —— 回复里的链接不该拿到本窗口的引用 */
+    a: ({ href, children }: { href?: string; children?: ReactNode }) => (
+      <a href={href} target="_blank" rel="noreferrer noopener">
+        {children}
+      </a>
+    ),
+    /* 代码块走 shiki；行内代码保持轻量，不上色器 */
+    code: ({ className: cls, children }: { className?: string; children?: ReactNode }) => {
+      const raw = String(children ?? '')
+      const match = /language-([\w-]+)/.exec(cls ?? '')
+      /* 有 language-* 才是块级；否则是行内 `code` */
+      if (!match) {
+        const inline = raw.replace(/\n$/, '')
+        return looksLikeFilePath(inline) ? <FileMention path={inline} /> : <code className="md-inline-code">{inline}</code>
+      }
+      return <CodeBlock code={raw.replace(/\n$/, '')} lang={match[1]} plain={streaming} />
+    },
+    /* react-markdown 默认会给块级代码再套一层 <pre>，这里已经自带容器，去掉 */
+    pre: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  }
+}
+const LIVE_COMPONENTS = markdownComponents(true)
+const SETTLED_COMPONENTS = markdownComponents(false)
+
+/** 一块 Markdown。memo：流式时前面写完的块文字不再变，整块跳过解析和渲染 */
+const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: string; streaming: boolean }) {
+  /* 不启用 raw HTML：AI 输出里的 HTML 不执行 */
+  return <Markdown remarkPlugins={REMARK_PLUGINS} components={streaming ? LIVE_COMPONENTS : SETTLED_COMPONENTS}>{text}</Markdown>
+})
+
+/**
+ * @param streaming 流式中：按空行分块渲染，只有最后一块随新文字重渲染（分块规则见 model/markdownBlocks）；
+ *   代码块先不上色（见 CodeBlock）；根节点带 `data-streaming`，新插入的段落、列表、代码块等淡入一次
+ *   （markdown.css）。还没闭合的代码块由解析器当作「一直延伸到末尾」，显示为正在变长的代码。
  */
 export function MarkdownText({ text, className, streaming = false }: { text: string; className?: string; streaming?: boolean }) {
+  /* 块的 key 用序号：流式中只有末尾在变，前面的块序号不变 */
+  const blocks = streaming ? (splitMarkdownBlocks(text) ?? [text]) : [text]
   return (
-    <div className={`md${className ? ` ${className}` : ''}`}>
-      <Markdown
-        /* remark-breaks 是必需的：Markdown 规范里单个换行不算换行，
-           必须空一行才是新段落。但 AI 回复的排版习惯是「一行一句」，
-           不启用它，回复里所有单换行会被合并成一大段 —— 真机验收时
-           看到的就是一段带 \n 字面量的文字，完全没法读。 */
-        remarkPlugins={[remarkGfm, remarkBreaks]}
-        /* 不启用 raw HTML：AI 输出里的 HTML 不执行 */
-        components={{
-          /* 链接一律新窗口打开，并且不带 opener —— 回复里的链接不该拿到本窗口的引用 */
-          a: ({ href, children }: { href?: string; children?: ReactNode }) => (
-            <a href={href} target="_blank" rel="noreferrer noopener">
-              {children}
-            </a>
-          ),
-          /* 代码块走 shiki；行内代码保持轻量，不上色器 */
-          code: ({ className: cls, children }: { className?: string; children?: ReactNode }) => {
-            const raw = String(children ?? '')
-            const match = /language-([\w-]+)/.exec(cls ?? '')
-            /* 有 language-* 才是块级；否则是行内 `code` */
-            if (!match) {
-              const inline = raw.replace(/\n$/, '')
-              return looksLikeFilePath(inline) ? <FileMention path={inline} /> : <code className="md-inline-code">{inline}</code>
-            }
-            return <CodeBlock code={raw.replace(/\n$/, '')} lang={match[1]} plain={streaming} />
-          },
-          /* react-markdown 默认会给块级代码再套一层 <pre>，这里已经自带容器，去掉 */
-          pre: ({ children }: { children?: ReactNode }) => <>{children}</>,
-        }}
-      >
-        {text}
-      </Markdown>
+    <div className={`md${className ? ` ${className}` : ''}`} data-streaming={streaming ? '' : undefined}>
+      {blocks.map((block, i) => <MarkdownBlock key={i} text={block} streaming={streaming} />)}
     </div>
   )
 }

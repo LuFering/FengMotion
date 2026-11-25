@@ -36,5 +36,6 @@ public class ChatMessageRow {
     private String deliverablesJson;
     /** 思考按阶段的分段（JSON 数组）；旧消息或没有推理时为 null。 */
     private String reasoningSegmentsJson;
+    private String status;
     private String createdAt;
 }

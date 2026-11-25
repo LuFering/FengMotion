@@ -35,3 +35,15 @@ npm run dist:linux     # 构建前端并打包 Linux AppImage
 资源准备脚本会将 `../frontend/live-preview/` 复制到 `electron/resources/live-preview/`，并把预览需要的 Player、esbuild、Babel、React/ReactDOM 显式放入与渲染共用的 `remotion/node_modules/`。Electron 启动 Java 时传入预览目录和共享依赖的绝对路径；发行包和本机安装脚本都包含预览目录。Node 可执行文件仍沿用 `fengmotion.remotion.node`，此次没有内置另一份 Node 或 Vite。
 
 开发态只验证了壳构建、资源目录复制后的实际预览脚本启动和后端进程生命周期。完整安装包实测尚未完成。接口与配置见 [live-preview.md](../frontend/docs/contracts/live-preview.md)。
+
+## 特效库预览源码（2026-11-25）
+
+`render-fx-preview.mjs`（特效卡预览视频与导入 TSX 静帧）在打包态会到 `remotion/` 的兄弟目录 `fx-sources/` 找源码，找不到时退回开发态的 `frontend/` 路径，而安装后那条路径并不存在。因此资源准备脚本第 5 步把 `../frontend/src/fx-original/*`、`../frontend/src/remotion/shims`、`../frontend/public/textures` 分别拷到 `electron/resources/fx-sources/`、`fx-sources/shims`、`fx-sources/public/textures`，并在 `remotion/node_modules` 中补装 `@remotion/google-fonts`。
+
+已验证：按这个布局读取场景清单，结果与开发态一致（328 条，指纹相同）；`npm run resources` 产出的 `remotion/` 与 `fx-sources/` 放到隔离目录后，常驻渲染进程能一次 bundle 全部 328 个场景，并渲染出组件特效与镜头各一条，画面正常。Linux AppImage（`npm run dist:linux`）启动后，经随包后端的 `/api/fx-techniques/previews` 接口插队渲染出同样两条，并能取回 mp4。
+
+已知问题（既有，未修）：安装态没有能力库。桌面壳不传 `fengmotion.retrieval.capabilities-dir`，打包也不带仓库外的 `capabilities/`，所以特效库卡片列表为空；`dist/capability-assets` 被打进 `app.asar`，后端读不到海报。0.1.2 也一样。
+
+未验证：安装态界面里的悬停预览（卡片列表为空）、导入静帧（`--stills`）、离线时的字体加载、Windows / macOS。
+
+用临时目录实测安装包、不碰真实数据：Linux 下设置 `XDG_CONFIG_HOME=<临时目录>` 再启动 AppImage，`userData` 与后端数据目录都会落在那里。

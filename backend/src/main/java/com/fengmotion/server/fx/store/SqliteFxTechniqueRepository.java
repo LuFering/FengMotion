@@ -89,7 +89,14 @@ public class SqliteFxTechniqueRepository implements FxTechniqueRepository {
         row.setAttribution(nullToEmpty(t.attribution()));
         row.setSourcePath(nullToEmpty(t.sourcePath()));
         row.setImportedAt(t.importedAt() == null ? null : t.importedAt().toString());
+        row.setKind((t.kind() == null ? FxStates.Kind.COMPONENT : t.kind()).wire());
+        row.setSubcategoryLabel(nullToEmpty(t.subcategoryLabel()));
         techniques.upsert(row);
+    }
+
+    @Override
+    public boolean updatePreviewImage(String id, String url) {
+        return techniques.updatePreviewImage(id, url == null ? "" : url) > 0;
     }
 
     @Override
@@ -224,7 +231,10 @@ public class SqliteFxTechniqueRepository implements FxTechniqueRepository {
                 nullToEmpty(row.getAttribution()),
                 nullToEmpty(row.getSourcePath()),
                 row.getImportedAt() == null || row.getImportedAt().isBlank()
-                        ? null : Instant.parse(row.getImportedAt()));
+                        ? null : Instant.parse(row.getImportedAt()),
+                FxStates.Kind.fromWire(row.getKind()),
+                row.getSubcategoryLabel() == null || row.getSubcategoryLabel().isBlank()
+                        ? nullToEmpty(row.getCategoryLabel()) : row.getSubcategoryLabel());
     }
 
     private static <E extends Enum<E>> Map<String, Integer> fill(E[] values,

@@ -16,7 +16,11 @@ import { shortArgs, toolCallsRevealed, toolCallsToTasks } from '@/features/chat/
 import { summarizeTools, type ProcessToolCall } from '@/features/chat/model/processSummaryModel'
 import '@/features/chat/styles/components/process-drawer.css'
 
-export function ProcessDrawer({ tools, running = false }: { tools?: ProcessToolCall[]; running?: boolean }) {
+/**
+ * @param stopped 这一轮被用户停止：没跑完的步骤标「已停止」
+ * @param failed  这一轮失败或断线结束：没跑完的步骤标「未完成」
+ */
+export function ProcessDrawer({ tools, running = false, stopped = false, failed: turnFailed = false }: { tools?: ProcessToolCall[]; running?: boolean; stopped?: boolean; failed?: boolean }) {
   /* null = 跟随状态：执行中展开、结束后收起；用户点过就以用户为准 */
   const [manual, setManual] = useState<boolean | null>(null)
   if (!tools || tools.length === 0) return null
@@ -44,7 +48,7 @@ export function ProcessDrawer({ tools, running = false }: { tools?: ProcessToolC
       </button>
       {open && (
         <div className="pd-body">
-          <TaskList tasks={toolCallsToTasks(tools, running)} revealed={toolCallsRevealed(tools)} run={false} working={false} live={running} />
+          <TaskList tasks={toolCallsToTasks(tools, running, stopped, turnFailed)} revealed={toolCallsRevealed(tools)} run={false} working={false} live={running} />
         </div>
       )}
     </div>

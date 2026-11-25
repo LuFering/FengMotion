@@ -52,7 +52,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
   /* 跟随最新内容与「回到最新」：规则与对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const { away, toBottom } = useScrollFollow(scrollRef, contentRef)
+  const { away, toBottom } = useScrollFollow(scrollRef, contentRef, currentSession?.id ?? null)
   const last = messages[messages.length - 1]
   const replying = last?.role === 'ai' && last.streaming === true
   const running = realModifyBusy || replying

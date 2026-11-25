@@ -18,7 +18,8 @@
 .fxlib,
 /* 详情弹窗经 portal 渲染在 .fxlib 之外，同一套 token 也要给它，否则 --sel/--tx 等为空 */
 .fx-modal,
-.fx-wf {
+.fx-wf,
+.fx-cmp {
   --fx-bg: #000000;
   --fx-bg-glow: radial-gradient(1100px 520px at 50% 18%, #0b0d12 0%, #000000 62%);
   --stage-bg: #0a0b0e;
@@ -37,7 +38,8 @@
 
 html[data-theme='light'] .fxlib,
 html[data-theme='light'] .fx-modal,
-html[data-theme='light'] .fx-wf {
+html[data-theme='light'] .fx-wf,
+html[data-theme='light'] .fx-cmp {
   --fx-bg: #e0e2e9;
   --fx-bg-glow: radial-gradient(1100px 520px at 50% 18%, #eef0f5 0%, #e0e2e9 62%);
   --stage-bg: #d7d9e0;
@@ -51,7 +53,8 @@ html[data-theme='light'] .fx-wf {
 
 html[data-theme='tactile'] .fxlib,
 html[data-theme='tactile'] .fx-modal,
-html[data-theme='tactile'] .fx-wf {
+html[data-theme='tactile'] .fx-wf,
+html[data-theme='tactile'] .fx-cmp {
   --fx-bg: #e6e1d5;
   --fx-bg-glow: linear-gradient(160deg, #efece3, #dcd8cc);
   --stage-bg: #b9bfa4;

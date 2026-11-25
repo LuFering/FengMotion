@@ -139,7 +139,9 @@ public class ShotCandidateService {
                         ShotTimeline.ENTRY, ShotTimeline.COMPOSITION, previewTimeline.width(),
                         previewTimeline.height(), previewTimeline.fps(), previewTimeline);
                 Path previewPath = candidateDirectory.resolve("preview.mp4");
-                ProjectFilmRenderer.Result rendered = renderer.render(workspace.path(), previewConfig, previewPath);
+                /* 候选稿预览只供查看，确认时按 FINAL 重新渲染（commit 路径），所以用 PREVIEW 提速。 */
+                ProjectFilmRenderer.Result rendered = renderer.render(workspace.path(), previewConfig, previewPath,
+                        ProjectFilmRenderer.Quality.PREVIEW);
                 CreationCancellation.requireRunning();
                 verifyRender(previewTimeline, rendered, "镜头预览渲染规格与候选槽位不一致");
                 String relativePreview = root.relativize(previewPath).toString().replace('\\', '/');

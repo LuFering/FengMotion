@@ -111,6 +111,7 @@ public class DatabaseMigration {
                     usage_json TEXT,
                     deliverables_json TEXT,
                     reasoning_segments_json TEXT,
+                    status TEXT,
                     created_at TEXT NOT NULL,
                     FOREIGN KEY (session_id) REFERENCES chat_sessions(id),
                     UNIQUE (session_id, seq)
@@ -147,6 +148,11 @@ public class DatabaseMigration {
         // 思考分段列：把每段思考放回它那一阶段。历史消息为 NULL，界面退回整块显示。
         if (!messageColumns.contains("reasoning_segments_json")) {
             jdbc.execute("ALTER TABLE chat_messages ADD COLUMN reasoning_segments_json TEXT");
+        }
+        // 回复状态列：NULL 表示正常完成，stopped 表示用户中途停止。
+        // 停止的回复也落库保留已输出的内容，界面据此标「已停止」，重读历史后不会消失。
+        if (!messageColumns.contains("status")) {
+            jdbc.execute("ALTER TABLE chat_messages ADD COLUMN status TEXT");
         }
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq ON chat_messages(session_id, seq)");
         // 任务域：任务主表与事件表。旧库没有，新库由这里补出。
@@ -388,6 +394,13 @@ public class DatabaseMigration {
         }
         if (!fxCols.contains("imported_at")) {
             jdbc.execute("ALTER TABLE fx_techniques ADD COLUMN imported_at TEXT");
+        }
+        /* 类型与细分类：老库补列后为默认值，启动时的能力库重导入会按 sources.yml 写回真实值 */
+        if (!fxCols.contains("kind")) {
+            jdbc.execute("ALTER TABLE fx_techniques ADD COLUMN kind TEXT NOT NULL DEFAULT 'component'");
+        }
+        if (!fxCols.contains("subcategory_label")) {
+            jdbc.execute("ALTER TABLE fx_techniques ADD COLUMN subcategory_label TEXT NOT NULL DEFAULT ''");
         }
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_fx_techniques_source "
                 + "ON fx_techniques(source_kind)");

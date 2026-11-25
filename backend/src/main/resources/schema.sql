@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     usage_json TEXT,
     deliverables_json TEXT,
     reasoning_segments_json TEXT,
+    status TEXT,
     created_at TEXT NOT NULL,
     FOREIGN KEY (session_id) REFERENCES chat_sessions(id),
     UNIQUE (session_id, seq)
@@ -333,7 +334,10 @@ CREATE TABLE IF NOT EXISTS fx_techniques (
     attribution TEXT NOT NULL DEFAULT '',
     -- 本地源码位置（相对 capabilities 根或绝对路径）；没有源码为空串。
     source_path TEXT NOT NULL DEFAULT '',
-    imported_at TEXT
+    imported_at TEXT,
+    -- 条目类型 component / shot / style 与细分类中文名，按 fx/sources.yml 写入
+    kind TEXT NOT NULL DEFAULT 'component',
+    subcategory_label TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_fx_techniques_category ON fx_techniques(category);

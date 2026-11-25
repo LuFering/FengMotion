@@ -76,6 +76,8 @@ export interface ChatMessage {
   streaming?: boolean
   /** 流失败或中断的原因。有值 = 这条回复没有完成，界面不得当作成功 */
   failed?: string
+  /** 用户中途停止：已输出的内容保留，界面标「已停止」，没跑完的工具步骤标「已停止」 */
+  stopped?: boolean
 }
 
 let sequence = 0
@@ -235,6 +237,22 @@ export function useChat() {
       m.id === messageId ? { ...m, streaming: false, failed: note } : m
     )))
   }
+  /* 用户停止：保留已输出的内容并标记已停止。什么都还没输出的空占位直接撤掉。 */
+  const stopAiMessage = (messageId: string) => {
+    setMessages((items) => items.flatMap((m) => {
+      if (m.id !== messageId) return [m]
+      const empty = !m.text && !m.thinking && !(m.executedTools?.length)
+      return empty ? [] : [{ ...m, streaming: false, stopped: true }]
+    }))
+  }
+  /* 结束流式态但不标失败：实时缓冲过期、要改读已保存的历史时用。空占位直接撤掉。 */
+  const settleAiMessage = (messageId: string) => {
+    setMessages((items) => items.flatMap((m) => {
+      if (m.id !== messageId) return [m]
+      const empty = !m.text && !m.thinking && !(m.executedTools?.length)
+      return empty ? [] : [{ ...m, streaming: false }]
+    }))
+  }
   /* 丢弃一条还没说完的消息：流被中断（切会话 / 卸载 / 重挂载）时用。
      不丢的话，重挂载会另起一条，用户就会看到两条半截回复。 */
   const removeMessage = (messageId: string) => {
@@ -249,7 +267,7 @@ export function useChat() {
   }
   return {
     messages, draft, setDraft, addUserMessage, setMessageTaskId, addAiMessage, appendMessage, clearChat,
-    replaceMessages, startAiMessage, appendAiText, appendAiReasoning, setAiTodos, recordToolCall, addAiDiagnostic, finishAiMessage, failAiMessage, removeMessage,
+    replaceMessages, startAiMessage, appendAiText, appendAiReasoning, setAiTodos, recordToolCall, addAiDiagnostic, finishAiMessage, failAiMessage, stopAiMessage, settleAiMessage, removeMessage,
   }
 }
 

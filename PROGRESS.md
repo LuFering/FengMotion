@@ -1,18 +1,153 @@
 # 项目进度
 
-最后核对：**2026-11-24** · 源码版本：**0.1.3**。
+最后核对：**2026-11-25** · 源码版本：**0.1.3**。
 
 本页是跨前端、后端与桌面端的进度入口。记录本地开发与验收事实；未提交的工作区改动、已安装的桌面资源、GitHub 发布包是三个不同状态。路线图见 [ROADMAP.md](ROADMAP.md)，架构细节见 [后端架构](backend/ARCHITECTURE.md) 与 [前端架构](frontend/ARCHITECTURE.md)。
 
 ## 当前状态
 
-### 2026-11-24 · 对话界面打磨（参考 T3 Code，A–E）
+### 2026-11-25 · 诊断挂到所属回复、历史图片附件显示缩略图（对话界面审计第五批：11、13）
+
+- **问题**：⑪压缩 / token 上限 / 重试等诊断只取最后一条回复，前面各轮的诊断翻回去就看不到。⑬历史消息里的图片附件只有 `fileId`、没有地址，只能画成文件卡片。
+- **改动**：新增 `DiagnosticsDivider`，挂在 `AiMessageBlock` 每条回复下面，按该条 `m.diagnostics` 显示，token 上限用警示色。后端 `UploadController` 新增 `GET /api/uploads/{fileId}`：路径走 `UploadService.resolve`（id 格式校验、限定附件目录、不跟随软链），只放行四种栅格图片，类型按落盘扩展名映射（不依赖 Spring 自带 mime.types），其余一律 404。前端 `chat.attachmentUrl(fileId)` 用 `http.url` 拼完整地址；`ConversationThread` 只给带 `fileId` 的图片附件取地址；`ChatMessage` 拆出 `AttachmentView`，图片加载失败退回文件卡片。测试 profile 新增 `fengmotion.upload-root: ./target/fengmotion-test-uploads`，此前不带 `-D` 跑测试会把附件写进用户真实数据目录。
+- **验证**：后端 `ModuleLayoutTest,UploadControllerTest,UploadServiceTest` 19 项已通过（新增 `UploadControllerTest` 5 项）；前端 `tsc -b`、`lint`、`build`、`node --test` 已通过。界面未截图核对。
+- **边界**：诊断只在当轮流式过程中挂到回复上，历史读回不带诊断（后端未落库），重开会话后不显示。仅源码，未替换运行中 8090 或桌面 JAR。
+
+### 2026-11-25 · 滚动跟随、切回保留阅读位置、「回到最新」防抖（对话界面审计第四批：9、10、12）
+
+- **问题**：⑨只有用户输入后 800ms 内发生的滚动才算「翻走了」。拖着滚动条停一下再拖、触控板惯性滚动都超过这个时间，跟随关不掉，新内容一来就把人拉回底部。⑩切换会话时无条件滚到底，原来看到的位置丢了。⑫一离开底部「回到最新」按钮就出现，贴着阈值来回滚动时会闪。
+- **改动**：新增纯函数 `model/scrollFollow.nextFollow`，只看滚动方向：往上移动超过 1px 且不在底部就停止跟随；回到底部 25px 以内恢复跟随。程序自己的滚动只会往底部去，不会被误判。`useScrollFollow` 重写：去掉时间窗口；新增 `key` 参数，按会话记住阅读位置（页面内有效，刷新后清空）。切回时，原来在跟随就回到底部；原来翻在中间，就等内容长到足够高再放回原位置，最多等 1 秒。等待期间用户自己滚动，就以用户为准。按钮离开底部 150ms 后才显示，回到底部立即隐藏。`Conversation.tsx` 去掉切换会话时无条件 `toBottom()` 的 effect，改为传 `activeSessionId`；切回仍在跑的会话时，`pending` 重新变成 true，用 `resumeRoundRef` 跳过这一次滚到底。工作台右栏 `RightPanelThread` 传 `currentSession.id`。
+- **验证**：`npx tsc -b`、`npm run lint`（退出码 0；改动文件只有 `Conversation.tsx:253` 一条既有告警）、`npm run build`、`node --test tests/*.test.mjs` 196 项（新增 `scroll-follow.test.mjs` 5 项）均已通过。另用挂真实 hook 的临时页（用后已删）在无头 Chromium 里实测：每步间隔 1 秒往上滚 100px，跟随关闭，内容再增高 400px，位置仍停在 1800；离开底部 40ms 时按钮未出现，290ms 时出现；在 A 翻到 600，切到 B 再切回 A，位置仍是 600。页面无报错。
+- **未验证边界**：「原来贴底的会话切回时回到底部」没有测出效果（临时页的 B 会话内容不足一屏），属于推断。没有在真实对话页和工作台右栏手动滚动实测；触控板惯性滚动没有真机测试。
+- 部署状态：仅源码（未提交）。
+
+### 2026-11-25 · 工具终态、转后台、空正文操作条、用户时间戳（对话界面审计第三批：5–8）
+
+- **问题**：⑤失败或断线结束的回复里，没收到结果的工具调用没有任何终态标记，看起来像还在跑；过程区收起后的标题写死「已完成」，失败的轮次也这样显示。⑥转后台（`background` 帧）只清了等待状态，回复本身还停在流式态：动画不停，操作条不出现，也不能复制。⑦操作条只在有正文时显示，只调用了工具就失败的回复看不到重试按钮和时间。⑧用户消息不显示时间。
+- **改动**：`toolCallsToTasks` 新增 `turnFailed` 参数（不叫 `failed`，因为组内已有同名的失败次数变量）：这一轮失败、且已不在流式中时，没收到结果的步骤标红色「未完成」。`AiMessageBlock` 与 `ProcessDrawer`（含工作台右栏 `WorkbenchAiContent`）都传入 `m.failed`。`ProcessToggle` 新增 `state` 参数，按结果显示「已完成 / 未完成 / 已停止」，对话页和工作台右栏都已接上。`useServerReply.onBackground` 改为调用 `settleAiMessage` 结束流式态。`AiMessageBlock` 的操作条显示条件改成「已结束且有正文、失败、停止、工具调用或思考之一」；`MessageActions` 在没有正文时不渲染复制和朗读按钮。用户气泡在 `.cm-user-actions` 一行显示相对时间（悬停或聚焦时出现，`title` 里是完整时间），与回复时间的显示规则一致。
+- **验证**：`npx tsc -b`、`npm run lint`（退出码 0，改动文件无新增告警）、`npm run build`、`node --test tests/*.test.mjs` 191 项（`stopped-reply.test.mjs` 新增 1 项）均已通过。另做了一个挂真实组件的临时核对页（用后已删），用 `scripts/capture-themes.mjs` 截了 dark / light / tactile 三张 1100×700 图并读图核对：用户消息下方显示相对时间；失败那一轮的标题为「未完成」，`node render.mjs` 一步标红色「未完成」。DOM 探测确认失败回复的操作条已渲染，里面有「重试这一轮」和时间，没有复制和朗读；它不是最后一条，所以透明度为 0，悬停才显现，符合设计。
+- **未验证边界**：没有接真实后端复现失败、断线和转后台；后端已不发 `background` 帧，这条修复只覆盖旧后端或兜底路径。窄窗与工作台右栏未截图。
+- 部署状态：仅源码（未提交）。
+
+### 2026-11-25 · 流式状态按会话隔离，切回会话能接上在途回复（对话界面审计第二批：3）
+
+- **问题**：①切到 B 会话时，合并逻辑只装 B 的消息，A 正在输出的回复被整条挤出列表；之后到达的文字找不到这条消息，全部丢掉；切回 A 只剩「正在回复」，要等这一轮跑完重读历史才出现。②切走后 A 那一轮的回调还在写组件级的阶段、用量、上下文读数、后台任务和提示，这些会显示在 B 上；切换会话时也没清掉本轮痕迹。③切回仍在跑的 A 时停止入口已被清空，点停止没反应，计时器从 0 重新数。
+- **改动**：`conversationRound` 新增纯函数 `streamingElsewhere`，`Conversation.tsx` 在服务端会话合并与草稿装载时都保留别的会话正在流式的回复（显示一律按 `sessionId` 过滤）；草稿写回改为只取本会话的消息。`useServerReply` 新增 `scoped(sessionId)`：本轮状态的 setter 先核对 `activeSessionRef`，这一轮的会话不在屏幕上就不写；停止逻辑抽成 `stopReply(sessionId)` 导出。切换会话时额外清空计时起点、停止中状态和 `clearRoundTrace()`；切回仍在跑的会话时，用 `chatStreamManager.get(sid).startedAt` 恢复计时，并补上 `streamStopRef = () => stopReply(sid)`。
+- **验证**：`npx tsc -b`、`npm run lint`（退出码 0；改动的三个文件只剩 `Conversation.tsx:253` 的既有告警）、`npm run build`、`node --test tests/*.test.mjs` 190 项（`conversation-merge.test.mjs` 新增 1 项）均已通过。
+- **未验证边界**：没有接真实后端做「A 输出中切到 B 再切回」的实测；工具调用、思考这类按消息 id 写入的内容推断能接上，但切走期间的阶段和用量不会补回，切回后从下一帧开始显示。工作台右栏未改。本批没改样式，截图未执行。
+- 部署状态：仅源码（未提交）。
+
+### 2026-11-25 · 断线、重放过期、完成后闪空不再删回复（对话界面审计第一批：2、4、1）
+
+- **问题**：①回复流一抖动就先报错，界面收到后删掉正在输出的回复，重连成功后的文字没有地方显示；②实时缓冲过期（`turn_replay_expired`）被当成失败，已存好的结果不再读回；③回复刚完成、历史还没读回时，会话消息数组一换，这条回复就闪没，重读失败就再也不出现。
+- **改动**：`chatStream.ts` 中，传输抖动静默重连，只在重连次数用完时报错，并附上最后一次原因；`session_busy` / `turn_not_running` / `turn_replay_expired` 是终态码，报一次就停（`rawCode` 收窄为字符串）。`useServerReply` 中，重放过期时用 `useChat.settleAiMessage` 保留内容、结束流式态，再强制重读历史；其他错误时回复已有输出就 `failAiMessage` 标失败，不删；`completed` 之后的错误不改动消息；回复上已挂失败说明时，底部不再重复提示。新增纯函数 `conversationRound.mergeServerMessages`：用服务端历史替换列表时，保留流式中的回复，以及服务端最后一条用户消息之后、服务端还没有回复时的本地回复；服务端一有这一轮的回复就以服务端为准。`Conversation.tsx` 改用它。
+- **验证**：`npx tsc -b`、`npm run lint`（退出码 0，只有既有告警）、`npm run build`、`node --test tests/*.test.mjs` 189 项（新增 `conversation-merge.test.mjs` 7 项）均已通过。
+- **未验证边界**：没有接真实后端复现断线、重放过期和完成后闪空。本批没改样式和布局，失败与已停止的展示沿用既有样式，截图未执行。后端未改动。
+- 部署状态：仅源码（未提交）。
+
+### 2026-11-25 · 停止生成后回复不再消失
+
+- **问题**：点停止后，这一轮的回复从界面上整条消失。原因有两层：后端停止时只发 `stopped` 帧，不保存已输出的内容；前端收到停止确认后调用 `removeMessage` 删掉半截回复，提示语也写着「这条回复没有保存」。
+- **改动**：后端 `chat_messages` 新增 `status` 列（`DatabaseMigration` 给旧库补列），`ChatMessage` / `ChatMessageResponse` 带 `status`。`ChatStreamService.saveStopped` 在三条停止路径（DSH 正常结束、IO 中断、原生引擎）都把已输出的正文、工具调用、思考存成 `status=stopped` 的回复；`stop()` 关进程后最多等 5 秒，等这一轮存完再返回。前端 `useChat.stopAiMessage` 保留内容并标 `stopped`（空占位才撤掉），对话页、工作台右栏的停止处理都改用它，随后重读历史；`sessionMapping` 读回 `status=stopped`；回复下方显示「已停止」，没收到结果的工具调用显示「已停止」；提示语改为「已停止生成，已输出的内容已保留」。
+- **品牌字样**：代码、注释、文档中参考项目的名称已全部换成中性描述，设计文档改名为 `frontend/docs/design/对话界面优化方案.md`。
+- **验证**：后端编译通过；定向测试 `ModuleLayoutTest`、`Chat*Test`、`CreationSessionBridgeTest` 共 109 项通过，`UnfinishedTurnTest`（新增 3 项）等 28 项通过。前端 `tsc -b`、`lint`（`useReplyStreamState.ts` 警告从 6 条降到 3 条，其余文件无新增）、`build`、`node --test` 182 项（新增 `stopped-reply.test.mjs` 3 项）已通过。
+- **未验证边界**：没有在真实后端会话中点停止实测；后端全量 `mvn test` 未执行；运行中的 8090 服务与桌面安装未替换。
+- 部署状态：仅源码（未提交）。
+
+### 2026-11-25 · 对话正文流式输出改为分块渲染、整块淡入（参考开源对话客户端源码）
+
+- **改动**：撤掉上一版的「按整行放出」。读参考实现的源码（MIT 许可）后改用它的做法。`frontend/src/features/chat/hooks/reply/useCoalescedText.ts`：增量每 50ms 合并一次再渲染，收到多少显示多少，不另控节奏（参考实现在服务端 `ThreadLiveEventCoalescer` 做同样的 50ms 合并）。`model/markdownBlocks.ts`：`splitMarkdownBlocks` 在空行处分块，`MarkdownText` 每块 `memo`，写完的块不再重新解析；`holdBackIncomplete` 暂扣还没成形的尾巴（空代码块开头、没有分隔行的表头、正在写的一行里没闭合的行内代码和加粗）。`markdown.css`：根节点带 `data-streaming`，新插入的块、列表项、表格行、行内代码与文件标签用 `@starting-style` 淡入一次，只动透明度、600ms。`components/StreamedText.tsx` 是外壳。已删除 `LineRevealText`、`useLineReveal`、`lineReveal.ts`、`markdownReveal.ts`。右栏兜底路径 `ChatMessage` 也改用 50ms 合并，逐行淡入去掉模糊和位移。
+- **修复**：行内代码和文件标签不跟着正文淡入（用户截图红框）。原因是旧插件只给纯文字包淡入 span，行内元素直接冒出来；另外反引号闭合前会先露出原文，再跳成标签。
+- **顺带修复**：`MarkdownText` 的组件表改为模块级常量。原先每次渲染都新建，流式中每来一批，代码块就整块重挂。另外补回 `.md ul / ol` 的列表符号：Tailwind 基础层把它清成了 none，这个问题改动前就存在。
+- **验证**：`npx tsc -b`、`npm run lint`（退出码 0，改动文件无警告）、`npm run build`、`node --test tests/*.test.mjs` 179 项（新增 `markdown-stream.test.mjs` 8 项，删除 `line-reveal.test.mjs` 7 项）已通过。无头 Chromium 临时测试页挂真实组件，模拟逐 token 推送（每 16ms 1～4 字）：深 / 浅 / 触感三套主题下，流式中节点重建 0 次、可见内容回缩 0 次，收尾前后高度都是 477px（已通过）；减弱动效下不淡入（已通过）；截图已查验，文件标签和所在行一起淡入。临时测试页已删除。
+- **未验证边界**：真实后端流与 Electron 窗口内未实测；工作台右栏未截图；GPU 下淡入帧率未测。
+- 部署状态：仅源码（未提交，桌面安装未更新）。
+
+### 2026-11-25 · 特效卡预览视频后台渲染、导入 TSX 只出静帧、打包带上特效源码
+
+- **后端**：`FxPreviewRenderJobs` 是单线程渲染队列：悬停 / 详情页可插队（最多 8 条），批量渲染可暂停、恢复、取消，结果按场景指纹缓存到 `<data-dir>/fx-previews/`。`render-fx-preview.mjs` 只 bundle 一次，由常驻进程逐条输出 640×360 静音 mp4。`FxPreviewController` 提供 `/api/fx-techniques/previews` 系列接口（契约见 [fx-library-ui.md §10](frontend/docs/contracts/fx-library-ui.md)）。GitHub 导入的 TSX 由 `FxImportStills` 在导入响应返回后于后台出静帧，并写回 `previewImageUrl`；依赖不全的条目跳过，原因记入日志。
+- **前端**：悬停时的加载 / 排队提示、后台渲染面板、详情页单条生成（`FxPreviewRenderPanel`、`FxRenderStatus`、`useFxPreviews`、`fxPreviewService`）。
+- **桌面打包**：`prepare-backend-resources.mjs` 新增第 5 步，按 `locateSources()` 期望的布局，把 `frontend/src/fx-original/*`、`frontend/src/remotion/shims`、`frontend/public/textures` 拷到 `electron/resources/fx-sources/`（约 14 MB），校验步骤抽查关键文件。运行依赖补上 `@remotion/google-fonts`：`remotion-scenes/src/common/fonts.ts` 引用了它，而预览是所有场景一起 bundle 的，缺它会整批失败。`electron-builder.config.mjs` 的 `extraResources` 加上 `fx-sources`；步骤编号统一为 1/7~7/7。
+- **验证**：两个脚本执行 `node --check` 通过，`npm run build:shell` 通过（已通过）。按新布局拷到临时目录后，用 `render-fx-preview.mjs --list --sources <临时目录>` 读到 328 条场景，与开发态逐条一致（含指纹）（已通过）。后端定向 `mvn test`（`ModuleLayoutTest`、`FxGithubImportControllerTest`、`FxTechniqueApiTest`、`FxPreviewRenderJobsTest`、`FxPreviewStoreTest`、`SourceKindConfigTest`，隔离数据目录）28 项 0 失败；后端 `node --test src/test/*.test.mjs` 13 项通过；前端 `npx tsc -b`、`npm run lint` 退出码 0（只有警告没有错误，警告分布在全仓既有文件中）；等聊天流式改动停止写入后，在 `frontend/` 下重跑 `node --test 'tests/**/*.test.mjs'`，189 项 0 失败（已通过；之后聊天会话又新增测试，190 项那次不是本节跑的）。
+- **打包产物实测**：`npm run resources` 7 步全部通过（fx-sources 12.6 MB，`remotion/node_modules/@remotion/google-fonts` 为 4.0.519）。把 `resources/remotion` 与 `resources/fx-sources` 拷到上层没有 `node_modules` 的隔离目录，按后端方式设置 `FENGMOTION_NODE_MODULES` 后启动 `--worker`：328 个场景一次 bundle 成功（57 秒，含首次下载浏览器）；`BackgroundAurora`（组件特效，经 `common/fonts.ts` 引用 google-fonts）与 `crash-zoom-punch`（镜头，用 `textures/live` 贴图）都输出了 640×360 mp4（已通过）。两条各抽一帧目视核对：极光与「AURORA」文字、贴图卡片与中文字段都正常（已查验）。
+- **Linux 安装包实测**：`npm run dist:linux` 退出码 0，约 3 分钟出 `FengMotion-0.1.3-x86_64.AppImage`（437 MB）；随包 `java --version` 为 OpenJDK 21.0.12.1，`fx-sources` 15 MB，google-fonts 4.0.519（已通过）。用临时 `XDG_CONFIG_HOME` 启动 AppImage，数据目录落在隔离位置，不碰真实库：随包后端 38 秒启动，`GET /api/fx-techniques/previews` 返回 `available: true`、`total: 328`；`POST /previews/request` 插队 `BackgroundAurora`（约 40 秒，含渲染进程首次启动 23 秒）与 `crash-zoom-punch`（约 15 秒）都变为 `ready`，经 `/previews/files/` 取回 640×360 h264（180 帧 6 秒、132 帧 4.4 秒）（已通过）；抽帧目视正常（已查验）。关闭应用后随包后端正常退出，8080 释放、挂载卸载、无残留进程（已通过）。
+- **顺带修复**：校验步骤里 `JRE:` 一行原先为空——`java -version` 输出到 stderr，`execFileSync` 只取 stdout；改用 `--version`，只影响日志，不影响产物（`node --check` 通过，用打包目录的 java 验证能打印版本，已通过）。
+- **发现的既有问题（未修）**：安装态特效库是空的。后端日志「能力库未导入：capabilities 目录不存在」，`/api/fx-techniques` 返回 0 条；已装 0.1.2 的日志里也有同一句，本轮之前就存在。原因：`fengmotion.retrieval.capabilities-dir` 默认是相对路径 `capabilities`，开发态靠后端工作目录恰好在工作区根才读到仓库外的 `capabilities/`（172 MB，去掉 `.git` 约 101 MB）；桌面壳不传这个参数，打包也不带能力库。另外 AppImage 把 `dist/capability-assets` 打进了 `app.asar`，壳按 `resources/../dist` 找不到，Java 也读不了 asar，所以海报映射同样缺失。修复需要决定是否让安装包多带约 100 MB。
+- **未验证边界**：特效库卡片列表为空，所以安装态界面里的悬停预览、后台渲染面板没有实测，只经接口验证了渲染链路；`--stills` 导入静帧未在打包产物上跑；Inter 字体由 google-fonts 在渲染时联网获取（推断），离线表现未测；Windows / macOS 未执行；后端全量 `mvn test` 与界面截图未执行。
+- 部署状态：仅源码。
+
+### 2026-11-25 · 原型：特效卡悬停预览移入跨站 iframe（未接入卡片墙）
+
+- **目的**：重场景在主窗口里渲染时，和应用界面共用渲染进程，会把整页拖慢。改为全页只放一个跨站 iframe（独立预览页），让站点隔离把它放进独立的渲染进程。
+- **新增**：`frontend/fx-preview.html`、`frontend/src/fx-preview/main.tsx`（只负责挂载）、`frontend/src/fx-preview/FxPreviewApp.tsx`（单个播放器，接收 show / play / pause / seek / hide 消息，靠 token 丢弃过期请求，画出首帧后回报 ready）、`frontend/src/features/fx/components/fxIsolatedPreviewProtocol.ts`（消息协议）。卡片墙尚未接入；`vite build` 入口未加这个页面，打包产物里没有。
+- **测量**（临时脚本 `frontend/.tmp-fx-isolation.mjs`，无头 Chromium，软件渲染，带 `--site-per-process`；平均每帧 ms，空闲 16.4）：跨站 iframe 拆成了独立进程，同站的没拆（已查验）。deck-deal-flyin 主界面从 125～167 降到 26～27；neon-triple-marquee 仍为 131～167，没有改善；steep-tilt-glide 两次结果是 28 和 109，不稳定。结论：卡在 JS 计算的场景能和主界面隔开；卡在合成和光栅化的场景（大面积模糊、3D）仍会拖慢主界面，因为这一步在共用的 GPU 进程里完成。软件渲染会放大这部分开销。
+- **未验证边界**：Electron 45 默认是否给跨站 iframe 开独立进程，未在真实窗口验证；GPU 下的表现未测。`npx tsc -b`、`npm run lint` 退出码 0，新文件没有警告（已通过）；`npm run build` 未执行。
+- 部署状态：仅源码（原型）。
+
+### 2026-11-25 · 特效卡悬停：封面到播放画面无缝衔接（重场景待定）
+
+- **原因**：悬停时 `FxOriginalWavesPreview` 先铺 `#08090b` 黑底 +「正在加载画面帧…」，外层 `Suspense` 也有一层加载占位，封面、三帧条同一瞬间撤下，场景模块加载完才出画面（实测占位停留约 360ms）。播放器统一从 `min(30, 时长×25%)` 起播，封面取帧位置各不相同（如 steep-tilt-glide 为第 107 帧），淡出后画面还会再跳一次。
+- **修复**：预览组件新增 `seamless`（卡片模式）与 `startFrame`。卡片模式下预览层叠在封面上方，加载期间透明、不出占位，播放器挂载并过两帧后标记 `data-ready` 才淡入（160ms）并开始播放；起播帧取 `manifest.json` 的封面 `frame`。三帧条、A/B、「动态预览」角标、标题改为 `:has(.fx-original-preview[data-ready])` 时才淡出；只有预览视频的卡片沿用悬停即隐。预览组件（含播放器）在墙面空闲时预取（新增 `fxPreviewLoader.ts`），场景模块在 `pointerenter` 时预取。对比台不传 `seamless`，行为不变。
+- **验证**：`tsc -b`、`npm run lint` 退出码 0，改动未新增警告（已通过）。无头浏览器悬停 steep-tilt-glide：加载占位全程未出现，悬停后约 40ms 截图仍为完整封面，约 840ms 画面就绪后标题才隐去（已查验）。
+- **重场景（未修，待定方案）**：无头浏览器逐张悬停 328 张原片卡，全部加载成功；45 张偏重（平均每帧 > 25ms 或 p95 > 40ms），最重为 steep-tilt-glide 197ms、neon-triple-marquee 193ms、deck-deal-flyin 163ms，多为 3D / 大面积模糊的镜头类。软件渲染，数值只作排序参考（已通过）。steep-tilt-glide 播放时「加入待发送」按钮图标未绘制，推断为重场景拖垮合成，未证实。
+- **未验证边界**：真实 GPU 窗口未截图（预览面板不出帧）；对比台未回归；`npm run build` 与 `node --test` 未执行。
+- 部署状态：仅源码。
+
+### 2026-11-24 · 修复特效库组件特效「原始画面加载失败」
+
+- **原因**：`remotion-scenes` 的 204 个场景都通过 `common/fonts.ts` 引用 `@remotion/google-fonts/Inter`。场景只在悬停时动态导入，Vite 启动时扫不到这个依赖，第一次悬停才在运行中重新预构建，已发出的旧哈希请求一律返回 504，所以这 204 个场景都导入失败。`video-shotcraft` 的 124 个场景不受影响。
+- **修复**：`frontend/vite.config.ts` 新增 `optimizeDeps.include: ['remotion', '@remotion/player', '@remotion/google-fonts/Inter']`。three / motion-blur 已由 `resolve.alias` 映射到占位实现，不需要预构建。只影响开发服务，生产构建会把依赖一起打包。
+- **验证**：在开发服务里把 328 个原始场景模块逐个导入：修复前 124 成功、204 失败，修复后 328 成功、0 失败（已查验）。特效库墙面 379 张卡片中带原始画面的 328 张，每隔 10 张聚焦一张，共 33 张，都加载成功；百叶窗、aurora-bloom-bg-flip、DataBarChart 三张读出了实际渲染内容（已查验）。
+- **未验证边界**：没有逐张核对全部 328 张卡片的画面；没有在打包后的桌面应用里复现。
+- 部署状态：仅源码。
+
+### 2026-11-24 · 特效库按类型重划：组件特效 / 镜头 / 创作风格 + 细分类
+
+- **后端**：新增 `FxStates.Kind`（`component` 组件特效 / `shot` 镜头 / `style` 创作风格），类型由 `fx/sources.yml` 每个来源的 `kind` 声明，不按名字猜：`remotion-scenes` → 组件特效、`video-shotcraft` → 镜头、`lemo-opuscar` → 创作风格。读到未知值回落为组件特效，不抛错。`fx_techniques` 新增 `kind`、`subcategory_label` 两列（`schema.sql` 与 `DatabaseMigration` 补列，老库补列后为默认值，启动时能力库重导入写回真实值）；`FxTechniqueResponse` 新增 `kind`、`subcategoryLabel`。
+- **前端**：墙面顶部按类型切换（全部 / 组件特效 / 镜头 / 创作风格，带条数，0 条的类型不显示）；镜头与创作风格按细分类分组（`groupBySubcategory`），组件特效仍按原分类；卡片显示「类型 · 细分类」。
+- **风格预览**：`scripts/fx-generate-style-previews.mjs` 用无头浏览器逐帧录制 lemo 风格 demo（4 秒、12fps），输出到 `public/fx-style-previews/` 与 `manifest.json`；录不了的写进 `skipped` 并附原因，界面如实只显示封面。`FxLibrary` 在后端没有预览视频时用录好的片段补上，卡片悬停、详情、对比台都能播。
+- **测试**：`SourceKindConfigTest`（5 项）已通过；前端 `tsc -b`、`lint`、`build`、`node --test`（171 项）已通过（与 GitHub 导入同一轮执行）。
+- **未验证边界**：按类型切换与分组后的墙面**未截图**；风格预览最终 51 条中录成 23、跳过 28（原因写在 `manifest.json` 的 `skipped`：没有 `window.render` / 30 秒内未就绪 / 帧渲染超时；另有 `game-show` 全程黑屏、`halftone-dossier` 只有空白纸面，经 25 帧总览图目视核对后降为跳过并删除文件），录成的 23 条已目视核对有内容（已查验）；跳过的风格只显示封面，要补需改 demo 或放宽超时；后端全量 `mvn test` 未执行。
+- 部署状态：仅源码。
+
+### 2026-11-24 · GitHub 导入支持 SKILL.md / style.json 与「导入为」
+
+- **后端**：`FxGithubImportController` 认 `*.tsx`、`SKILL.md`、`style.json` 三种文件；每个文件可带 `kind`（`component` / `shot` / `style`），为空时 TSX → 组件特效、其余 → 创作风格。SKILL.md 读 front matter `name` / `description`，style.json 读 `cn` / `en` / `line_cn` / `category_cn`；文件里没有的字段留空。
+- **前端**：`CapabilityImportDialog` 识别规则与后端一致；SKILL.md / style.json 识别时读内容取名称与说明（最多 200 个）；每条显示文件类型标签和「导入为」下拉（共享 `MenuSelect`），提交时带 `kind`。标题、说明、按钮、提示文字不再只写 TSX。
+- **测试**：新增 `FxGithubImportControllerTest`（5 项：三种文件识别、其他文件拒绝、不安全路径拒绝、默认类型、`kind` 覆盖与非法值）。
+- **验证**：前端 `tsc -b`、`lint`（0 error，本文件无新增 warning）、`build`、`node --test`（171 项）已通过；后端定向 `ModuleLayoutTest,SourceKindConfigTest,FxGithubImportControllerTest`（12 项）已通过。
+- **未验证边界**：对话框**未截图**、未连真实 GitHub 仓库实测识别与导入；前端 front matter 只解析单行 `key: value`，与后端 `FrontMatterSource` 的差异未逐项核对（推断）；后端全量 `mvn test` 未重跑。
+- 部署状态：仅源码。
+
+### 2026-11-24 · 特效库第四轮：按类展示形态、小组、合成横排与对比台
+
+- **分区与密度**：「按分类」时墙顶有分区导航条（只跳转、不筛选）；分段顺序运镜 → 转场 → 粒子 → 文字 → … → 合成。运镜 16:9 大卡、粒子方卡、其余 216px / 16:10。按类重取封面帧并重新生成封面（`public/fx-original-posters/`）。
+- **卡片**：分组时去掉 `Transition` / `Particle` / `Text` 前缀；10 个粒子与 10 个 remotion 转场有前端中文短名对照表，原名保留为副名。转场卡左右 A / B 标记、鼠标横划拖进度；运镜卡左上「起 · 中 · 止」三帧胶片条（原片截帧）。转场卡封面改 `cover`，去掉上下黑边。
+- **小组**：转场 25 条按擦除 9 / 闪切 5 / 形变 6 / 运动 5，粒子 10 条按庆祝 3 / 自然 3 / 能量 4（`fxDisplay.SUBGROUPS`）；段标题旁注明「小组按名称归类」，这是前端按名称归的类，不是来源数据；未登记条目进「其他」。
+- **合成横排**：293 条按「来源 + 子类」分 30 组，大组在前，每组一行横向滚动，「查看全部 / 收起」展开成网格；有搜索词时退回平铺，结果不被分组拆散。详情的上一条 / 下一条改用与墙面一致的顺序（`wallOrder`）。
+- **对比台**：多选底栏新增「对比」（2~4 个可用），弹窗并排同步循环，以最长一条为一轮、每轮一起回到第 0 帧；原片走 Remotion `seekTo`，动态预览视频走 `currentTime`，只有封面的写明「只有封面，不能播放」。共享 `PickBar` 新增可选 `extra` 插槽，参考片库不传、行为不变。
+- **验证**：`tsc -b`、`lint`（0 error）、`build`、`node --test`（169 项）已通过；1440×900 三主题截图已查验（胶片条、转场 / 粒子小组、合成横排 / 展开 / 搜索平铺、对比台）。
+- **未验证边界**：对比台只实测了 3 个 remotion 转场，视频预览路与 4 路未实测；同步精度靠肉眼，未逐帧测量；窄窗（< 760px）对比台单列未截图；「烟花」封面几乎全黑（取帧过早）未修；粒子小组每行只有 3~4 张，右侧留白。
+- 部署状态：仅源码。
+
+### 2026-11-24 · 出片提速第 1 轮：浏览器固定缓存、打包缓存、画质分档与自适应超时
+
+- **浏览器固定缓存**：根因是 Remotion 从 cwd 向上找最近的 `package.json`，渲染时 cwd 在临时副本里，于是每次出片都把约 92MB 的 Chrome Headless Shell 下载进临时目录，结束时连目录一起删掉，本机每次多花约 165 秒（实测）。新增 `resolveBrowser`，按这个顺序取浏览器：显式路径 → 共享依赖旁已有、且版本一致的浏览器 → 固定缓存目录（`FENGMOTION_BROWSER_CACHE`，未设置时用平台用户缓存目录下的 `fengmotion/remotion-browser`）→ 下载到固定缓存目录。下载时加目录锁，多个渲染同时缺浏览器也只下一次。stderr 输出 `stage browser <来源>` 和 `stage browser-download N%`，结果 JSON 带 `browserSource`。
+- **stdout 只输出结果**：两个渲染入口都调用 `routeLogsToStderr()`，把 Remotion 日志（例如浏览器下载进度）转到 stderr；`emitResult` 仍写原 stdout，失败结果也改走它。
+- **打包缓存**：时间线采集前缀由 `randomUUID()` 改为固定的 `fengmotion-timeline-v1-`（前缀会写进打包产物，随机值让每次打包内容都不同）；复制可写副本时跳过 `.fengmotion`（只有快照、候选稿元数据和预设记录，候选源码在 `src/shots/`）。新增 `cachedBundle`：键为工作目录全部内容（相对路径 + 大小 + 内容，含生成的装配入口与适配器）+ 入口 + 依赖目录与版本；未命中时打包到暂存目录、写完成标记后整体改名，按最近使用保留 16 条，目录为 `FENGMOTION_BUNDLE_CACHE` 或用户缓存目录下的 `fengmotion/remotion-bundle`，`FENGMOTION_BUNDLE_CACHE_DISABLE=1` 可关闭。不用 Remotion 自带 webpack 缓存：其键含临时副本绝对路径、目录又落在副本里。结果 JSON 带 `bundleSource`。
+- **画质档位**：渲染脚本新增 `--quality preview|final`，默认 `final`。不叫 draft，因为 `outputMode=draft` 已表示「只改工作稿、不出片」。`preview` 为 scale 0.5 + crf 28 + veryfast + jpeg 70；缩放后宽高不是偶数时不缩放。回报的 composition 宽高不变，`verifyRender` 照常通过。Java 新增 `ProjectFilmRenderer.Quality` 与四参数 `render` 重载，**只有镜头候选稿预览用 `PREVIEW`**，确认候选稿及其余出片仍为 `FINAL`。
+- **分阶段进度与自适应超时**：脚本输出 `stage bundle N%` / `stage bundle <built|cache|uncached|disabled>` / `stage browser <来源>` / `stage render N frames`，渲染时每涨 5% 或每 5 秒写一行 `progress N% frames a/b encoded c`。`ProjectFilmRenderer` 改为每秒检查 stderr 是否增长：连续 `project-stall-seconds`（默认 180）无输出判定卡住；读到帧数后总上限取 `max(project-timeout-seconds, 300 + 帧数 × project-frame-budget-seconds)`（默认 900 / 1.0）。错误码仍为 `render_timeout`，提示区分「卡住」与「超过上限」。
+- **实测（本机 Linux，12 核，均为单次）**：「工具链验证」90 帧工程不传 `--browser`，总耗时 169.4 秒 → 12.0 秒（`browserSource: shared`）。共享依赖无浏览器时下载到固定缓存目录 63.2 秒，第二次走缓存 1ms；两个进程同时缺浏览器只下载一次（另一个等锁后走缓存），锁已释放。打包缓存：首次 11.6 秒、命中 3.8 秒；换目录、内容相同仍命中（2.9 秒）；源码追加一行注释后重新打包（7.8 秒），再出一次又命中；三次轨道清单与改动前一致。画质：Autumn 1920×1080 前 90 帧默认 45.9 秒，只放宽编码 37.5 秒，并发 12 反而 44.1 秒，preview 档 13.1 秒；90 帧工程 `preview` 输出 960×540、帧数 90，非法档位 35ms 内报 `invalid_quality`、不开始打包。真实出片时进度行最大间隔约 8 秒（打包阶段），远低于 180 秒卡住阈值。stdout 均只有一行，临时目录均已清理（已通过）。
+- **测试**：四个脚本 `node --check` 已通过；定向 Java 测试两轮通过（43 项：`ShotCandidateApiTest` 改为预览校验 `PREVIEW` 档等 6 个类；32 项：含新增 `ProjectFilmRendererTimeoutTest` 4 项）。本机 `mvn` 不在 PATH，用 `~/.local/opt/apache-maven-3.9.11/bin/mvn`。**后端全量 `mvn test` 与 Node 测试本轮未重跑**；`RemotionRenderer`（内置场景）仍是固定 600 秒超时；阶段信息未接入作业状态和前端；Windows/macOS **未执行**。
+- 部署状态：仅源码；未替换本机 8090 或桌面安装资源。
+
+### 2026-11-24 · 对话界面打磨（参考开源对话客户端，A–E）
 
 - **行节奏与用户气泡**：轮间距 24px、轮内 12px，消息行带 `data-row-kind`；对话页用户气泡宽度上限 80%，字号 13px / 20px，描边换成内嵌 1px 细环（三主题共用 `color-mix(--fg 9%)`）；时间戳改为悬停或聚焦时才出现，`title` 显示完整时间。工作台右栏的气泡样式没改。
 - **正文与代码块**：对话页正文 `--md-fs` / `--md-lh` 由 14/24 改为 13/22（工作台右栏不变）；流式逐行淡入保留，模糊从 5px 减到 3px，行距与 Markdown 段距对齐（10px）；代码块圆角 8px，头部有语言名和复制按钮。
 - **过程区**：`TaskList` 的连接线由按行分段改为整组一根主干，依次长出分支（主干 140ms/行，排队 110ms/行，整批不超过 600ms）；读回的历史和 `prefers-reduced-motion` 下不播放。
 - **系统分隔线**：新增 `SystemDivider`，本轮未改动工程、诊断（压缩 / 重试 / token 上限，出现上限时用警示色）、已停止生成三类改用分隔线；需要用户处理的提示仍用 `Notice`。「已停止」靠 `REPLY_STOPPED_NOTE` 常量识别。
-- **验证**：`tsc -b`、`npm run build` 已通过；`node --test tests/*.test.mjs` 159 项已通过；oxlint 在 HEAD 与工作区都是 281 条，按「文件 + 规则」逐项对比无新增（已通过）。分隔线计算样式读数已通过。预览窗口不出帧，按 `frontend/AGENTS.md` 改用 `scripts/capture-themes.mjs` 无头截图并读图核对（已通过）：三主题下分隔线（含 warn 色）、用户气泡（右对齐、13px / 20px、内嵌细环）、代码块头部（语言名 + 复制按钮）都正常；工作台右栏气泡没受影响（14px / 22px、圆角 10px、无细环）；轮间距 DOM 实测 24 / 12。真实会话里触发三类分隔线**未执行**：截图用的是页内临时插入的同结构节点。方案与落地取值见 [对话界面优化方案](frontend/docs/design/对话界面优化方案-参考T3Code.md)。
+- **验证**：`tsc -b`、`npm run build` 已通过；`node --test tests/*.test.mjs` 159 项已通过；oxlint 在 HEAD 与工作区都是 281 条，按「文件 + 规则」逐项对比无新增（已通过）。分隔线计算样式读数已通过。预览窗口不出帧，按 `frontend/AGENTS.md` 改用 `scripts/capture-themes.mjs` 无头截图并读图核对（已通过）：三主题下分隔线（含 warn 色）、用户气泡（右对齐、13px / 20px、内嵌细环）、代码块头部（语言名 + 复制按钮）都正常；工作台右栏气泡没受影响（14px / 22px、圆角 10px、无细环）；轮间距 DOM 实测 24 / 12。真实会话里触发三类分隔线**未执行**：截图用的是页内临时插入的同结构节点。方案与落地取值见 [对话界面优化方案](frontend/docs/design/对话界面优化方案.md)。
 - 部署状态：仅源码；未替换本机安装资源。
 
 ### 2026-11-24 · 引擎清单共享缓存与全站加载骨架

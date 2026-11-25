@@ -10,6 +10,11 @@
 #   categoryFrom: top 取顶层目录名 / parent 取上一级目录名 / none 不设
 #
 # 新增一个库：加一段配置即可，不需要改代码。
+#
+# 类型与细分类（2026-11-24）：
+#   kind: component 组件特效 / shot 镜头 / style 创作风格 —— 三种东西用法不同，界面顶层按它分
+#   category: 可选，强制整库的分类（不写则按目录名推断）
+#   labels: 来源子类 → 中文细分类名；没写的子类原样显示，不编名字
 
 sources:
   # lemo-opuscar：一个风格目录含 style.json + poster.jpg + STYLE.md
@@ -28,6 +33,9 @@ sources:
     categoryFrom: parent
     parsers:
       - style-directory
+    # 每条是一套整片风格 skill（STYLE.md + demo），不是可拼接的组件；子类 style.json 已是中文
+    kind: style
+    category: stylize
 
   # video-shotcraft：一张镜头配方卡 = 一个带 front matter 的 md
   # 注意 references/ 下只收 shots/：其余是流程与方法论文档，不是技法。
@@ -46,6 +54,19 @@ sources:
     categoryFrom: parent
     parsers:
       - front-matter
+    # 一张卡讲一个镜头怎么做（运镜、开场、卡点…），是镜头配方，不是组件
+    kind: shot
+    labels:
+      camera: 运镜
+      transition: 转场
+      typography: 文字排版
+      ui-entrance: 界面入场
+      effects: 画面效果
+      interaction: 交互演示
+      opening: 开场
+      rhythm: 节奏卡点
+      outro: 结尾
+      data: 数据呈现
 
   # remotion-scenes：只有 .tsx 源码，没有元数据。
   # 需要源码候选发现器（纯规则）+ 模型补语义，本阶段先只做规则部分。
@@ -58,3 +79,23 @@ sources:
     parsers:
       - tsx-component
     needsModel: true
+    # 可直接复用的画面组件源码
+    kind: component
+    labels:
+      ThemeAnimations: 主题动画
+      RollerAnimations: 滚动展示
+      DemoAnimations: 产品演示
+      LayoutAnimations: 版式布局
+      ListAnimations: 列表
+      TextAnimations: 文字动画
+      BackgroundAnimations: 背景
+      CinematicAnimations: 电影感
+      EffectAnimations: 画面效果
+      LiquidAnimations: 流体
+      LogoAnimations: Logo 演绎
+      ShapeAnimations: 图形
+      UIAnimations: 界面 UI
+      ParticleAnimations: 粒子
+      TransitionAnimations: 转场
+      DataAnimations: 数据可视化
+      shared: 通用

@@ -98,6 +98,8 @@ export function toViewMessage(m: ContractMessage, sessionId?: string): ChatMessa
     ...(m.usage ? { usage: m.usage } : {}),
     // 产物同样随消息读回：不读回来，completed 之后重读历史会把卡片冲掉。
     ...(m.deliverables && m.deliverables.length > 0 ? { deliverables: m.deliverables } : {}),
+    // 停止的回复读回来仍标「已停止」，不当成正常完成
+    ...(m.status === 'stopped' ? { stopped: true } : {}),
   }
 }
 

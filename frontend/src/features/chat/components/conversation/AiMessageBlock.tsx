@@ -6,7 +6,7 @@ import { TaskList, AnswerBody, MarkdownText, AnswerActions, MessageActions } fro
 import { ProcessToggle } from '@/features/chat/components/conversation/ProcessToggle'
 import { processSummary } from '@/features/chat/model/processSummary'
 import { AssistantTurnContent } from '@/features/chat/components/AssistantTurnContent'
-import { TypewriterText } from '@/features/chat/components/TypewriterText'
+import { StreamedText } from '@/features/chat/components/StreamedText'
 import { isSearchTool, WebSearchTrace } from '@/features/chat/components/WebSearchTrace'
 import { toolCallsToTasks, toolCallsRevealed } from '@/features/chat/components/toolDisplay'
 import { splitQuestionForms } from '@/features/chat/model/questionForm'
@@ -16,6 +16,7 @@ import { FileChanges } from '@/features/chat/components/FileChanges'
 import { Deliverables } from '@/features/chat/components/Deliverables'
 import { Notice } from '@/features/chat/components/conversation/Notice'
 import { SystemDivider } from '@/features/chat/components/conversation/SystemDivider'
+import { DiagnosticsDivider } from '@/features/chat/components/conversation/DiagnosticsDivider'
 import type { Session } from '@/features/chat/hooks/useSessions'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { ConversationProps } from '@/features/chat/Conversation'
@@ -45,7 +46,8 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
     <div className="cv3-ai-block" data-row-kind="assistant" data-streaming={m.streaming || undefined}
          data-last={m.id === messages[messages.length - 1]?.id || undefined}>
       {process && m.streaming !== true && (
-        <ProcessToggle summary={process} open={processOpen} onToggle={() => setProcessManual(!processOpen)} />
+        <ProcessToggle summary={process} open={processOpen} onToggle={() => setProcessManual(!processOpen)}
+          state={m.failed ? 'failed' : m.stopped ? 'stopped' : 'done'} />
       )}
       {/* 「本轮未改动工程」按**轮次**显示：用这条回复的 taskId
           （= 触发它的用户消息 id）查共享 store。
@@ -120,13 +122,13 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
           const tools = calls.filter(call => !isSearchTool(call.name))
           return <>
             <WebSearchTrace calls={calls} live={m.streaming === true} revealed={calls.filter(call => isSearchTool(call.name)).length} />
-            {tools.length > 0 && <TaskList tasks={toolCallsToTasks(tools, m.streaming === true)}
+            {tools.length > 0 && <TaskList tasks={toolCallsToTasks(tools, m.streaming === true, m.stopped === true, Boolean(m.failed))}
               revealed={toolCallsRevealed(tools)} run={false} working={false} live={m.streaming === true} />}
           </>
         }}
         renderText={(text) => <AnswerBody>
-          <TypewriterText text={text} live={m.streaming === true}>{(visible, settled) => {
-            /* 逐字输出期间只渲染已放出的前缀；放完且流式结束后才走完整渲染（含提问表单）。 */
+          <StreamedText text={text} live={m.streaming === true}>{(visible, settled) => {
+            /* 流式中按块渲染已收到的文字；结束且最后一块淡入走完后才走完整渲染（含提问表单）。 */
             if (!settled) return <MarkdownText text={visible} streaming />
             const segs = splitQuestionForms(text)
             /* 没有表单就走原路径，不为「可能有」付额外渲染成本 */
@@ -150,7 +152,7 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
                   />
                 ),
             )
-          }}</TypewriterText>
+          }}</StreamedText>
         </AnswerBody>}
       />
 
@@ -161,9 +163,16 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
           这条回复没有完成{m.failed.length <= 40 ? `：${m.failed}` : ''}
         </Notice>
       ) : null}
+      {/* 用户中途停止：已输出的内容留在原处，下面挂一个小标记，不当成失败 */}
+      {m.stopped && !m.streaming && !m.failed ? (
+        <p className="cm-stopped cm-stopped-turn">已停止</p>
+      ) : null}
       {m.demo && !m.streaming && !m.failed ? (
         <Notice role="note">演示回复，未连接 Agent</Notice>
       ) : null}
+
+      {/* 这一轮的过程诊断（压缩 / 截断 / 重试）：挂在所属回复下面，翻回前面几轮也看得到 */}
+      <DiagnosticsDivider diagnostics={m.diagnostics} />
 
       {m.changes && m.changes.length > 0 && (
         <div className="cv3-changes">
@@ -191,7 +200,8 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
       )}
       {/* 操作条：复制、朗读、重试与时间，右侧是这一轮的用量（悬停看明细）。
           最后一条回复常显，其余悬停时出现。 */}
-      {!m.streaming && m.text ? (
+      {/* 没有正文也要出操作条：只调用了工具就失败的回复，重试和时间是唯一的出路 */}
+      {!m.streaming && (m.text || m.failed || m.stopped || m.executedTools?.length || m.thinking) ? (
         <AnswerActions>
           <MessageActions
             text={m.text}

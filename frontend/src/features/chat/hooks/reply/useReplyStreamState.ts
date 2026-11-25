@@ -72,9 +72,10 @@ export function useReplyStreamState({ chat, props, setReplyNote }: UseReplyStrea
       if (streamInfo.phase === 'stopped' && props.activeSessionId) {
         const confirmed = chatStreamManager.takeConfirmedStop(props.activeSessionId)
         if (confirmed) {
-          if (confirmed.aiMessageId) chat.removeMessage(confirmed.aiMessageId)
-          clearRoundTrace()
+          /* 保留半截回复并标「已停止」；后端在 /stop 返回前已存好，重读历史拿到持久的那条 */
+          if (confirmed.aiMessageId) chat.stopAiMessage(confirmed.aiMessageId)
           setReplyNote(REPLY_STOPPED_NOTE)
+          void loadMessages(props.activeSessionId, { force: true })
         }
       }
       // 严格保证：每次完成只在首次进入 completed 阶段时触发一次同步，绝不反复重读

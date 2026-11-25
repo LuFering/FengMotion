@@ -1,0 +1,13 @@
+{
+  "src/scenes/TransitionAnimations/TransitionBlinds.tsx": 15,
+  "src/scenes/TransitionAnimations/TransitionBoxReveal.tsx": 10,
+  "src/scenes/TransitionAnimations/TransitionCircleWipe.tsx": 2,
+  "src/scenes/TransitionAnimations/TransitionDiagonalSlice.tsx": 3,
+  "src/scenes/TransitionAnimations/TransitionFlash.tsx": 18,
+  "src/scenes/TransitionAnimations/TransitionGlitch.tsx": 18,
+  "src/scenes/TransitionAnimations/TransitionLineSweep.tsx": 17,
+  "src/scenes/TransitionAnimations/TransitionLiquidMorph.tsx": 25,
+  "src/scenes/TransitionAnimations/TransitionShutter.tsx": 24,
+  "src/scenes/TransitionAnimations/TransitionZoomBlur.tsx": 22,
+  "src/scenes/ParticleAnimations/ParticleLightning.tsx": 40
+}

@@ -57,6 +57,7 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
         row.setUsageJson(toJson(message.usage()));
         row.setDeliverablesJson(toJson(message.deliverables()));
         row.setReasoningSegmentsJson(toJson(message.reasoningSegments()));
+        row.setStatus(message.status());
         row.setCreatedAt(message.createdAt().toString());
         mapper.insert(row);
 
@@ -64,7 +65,7 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
         return new ChatMessage(message.id(), message.sessionId(), seq, message.role(), message.text(),
                 message.taskId(), message.references(), message.attachments(), message.toolCalls(),
                 message.reasoning(), message.todos(), message.usage(), message.deliverables(),
-                message.reasoningSegments(), message.createdAt());
+                message.reasoningSegments(), message.status(), message.createdAt());
     }
 
     @Override
@@ -134,6 +135,7 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
                 fromJson(row.getUsageJson()),
                 fromJson(row.getDeliverablesJson()),
                 fromJson(row.getReasoningSegmentsJson()),
+                row.getStatus(),
                 Instant.parse(row.getCreatedAt()));
     }
 }

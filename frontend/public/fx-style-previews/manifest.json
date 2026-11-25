@@ -1,0 +1,319 @@
+{
+ "items": {
+  "capabilities/lemo-opuscar/styles/pixel-rpg": {
+   "file": "pixel-rpg.mp4",
+   "start": 25.25,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "d79fdb93cdad"
+  },
+  "capabilities/lemo-opuscar/styles/ink-wash": {
+   "file": "ink-wash.mp4",
+   "start": 32.56,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "6f713449cafd",
+   "fontSubstitutes": [
+    "CormorantGaramond-Italic-VF.ttf",
+    "CormorantGaramond-VF.ttf",
+    "CormorantSC-Medium.ttf",
+    "CormorantSC-SemiBold.ttf",
+    "MaShanZheng-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/one-line": {
+   "file": "one-line.mp4",
+   "start": 37.9,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "72a1f408fa17",
+   "fontSubstitutes": [
+    "Caveat.ttf",
+    "Sacramento-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/whiteboard": {
+   "file": "whiteboard.mp4",
+   "start": 53.5,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "682f4d9fe019",
+   "fontSubstitutes": [
+    "ArchitectsDaughter-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/art-deco": {
+   "file": "art-deco.mp4",
+   "start": 15.52,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "31ee6b5a2ced",
+   "fontSubstitutes": [
+    "Italiana-Regular.ttf",
+    "JosefinSans[wght].ttf",
+    "Limelight-Regular.ttf",
+    "PoiretOne-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/ascii-crt": {
+   "file": "ascii-crt.mp4",
+   "start": 48.23,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "468ec7655315",
+   "fontSubstitutes": [
+    "VT323-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/blueprint": {
+   "file": "blueprint.mp4",
+   "start": 31.62,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "b0ba827c16fb",
+   "fontSubstitutes": [
+    "Allura-Regular.ttf",
+    "ArchitectsDaughter-Regular.ttf",
+    "B612-Bold.ttf",
+    "B612-Regular.ttf",
+    "B612Mono-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/backrooms": {
+   "file": "backrooms.mp4",
+   "start": 33.82,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "dccf4c46b704",
+   "fontSubstitutes": [
+    "IBMPlexMono-500.woff2",
+    "IBMPlexMono-600.woff2",
+    "IBMPlexSans-400.woff2",
+    "IBMPlexSans-600.woff2",
+    "IBMPlexSans-700.woff2",
+    "IBMPlexSansCondensed-600.woff2",
+    "IBMPlexSansCondensed-700.woff2"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/dataviz": {
+   "file": "dataviz.mp4",
+   "start": 40,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "755a7f909e3d",
+   "fontSubstitutes": [
+    "Caveat-VF.ttf",
+    "IBMPlexMono-Medium.ttf",
+    "IBMPlexMono-Regular.ttf",
+    "Newsreader-VF.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/hd-2d": {
+   "file": "hd-2d.mp4",
+   "start": 53.08,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "8fee1fcb8665",
+   "fontSubstitutes": [
+    "h0.woff2",
+    "h1.woff2",
+    "h2.woff2",
+    "h3.woff2",
+    "h4.woff2"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/hologram-hud": {
+   "file": "hologram-hud.mp4",
+   "start": 23.5,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "c0aea0fbc138",
+   "fontSubstitutes": [
+    "Rajdhani-Light.ttf",
+    "Rajdhani-Medium.ttf",
+    "Rajdhani-Regular.ttf",
+    "Rajdhani-SemiBold.ttf",
+    "ShareTechMono-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/iso-infographic": {
+   "file": "iso-infographic.mp4",
+   "start": 33.28,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "44278145b5c6",
+   "fontSubstitutes": [
+    "Jost.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/living-screencast": {
+   "file": "living-screencast.mp4",
+   "start": 3.94,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "0198b1297ca5",
+   "fontSubstitutes": [
+    "Inter.ttf",
+    "JetBrainsMono-var.ttf",
+    "Newsreader-Italic-VF.ttf",
+    "Newsreader-VF.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/lowpoly-island": {
+   "file": "lowpoly-island.mp4",
+   "start": 19.2,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "7627a72475f2",
+   "fontSubstitutes": [
+    "6xKtdSZaM9iE8KbpRA_hK1QNYuDyPw.woff2",
+    "Qw3aZQNVED7rKGKxtqIqX5EUDXx4Vn8sig.woff2"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/microgame": {
+   "file": "microgame.mp4",
+   "start": 21.92,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "719e26c2b74e",
+   "fontSubstitutes": [
+    "ArchitectsDaughter-Regular.ttf",
+    "GochiHand-Regular.ttf",
+    "Inter.ttf",
+    "LilitaOne-Regular.ttf",
+    "Silkscreen-Bold.ttf",
+    "Silkscreen-Regular.ttf",
+    "TitanOne-Regular.ttf",
+    "VT323-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/midcentury-toon": {
+   "file": "midcentury-toon.mp4",
+   "start": 1.2,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "57e15ca5333d",
+   "fontSubstitutes": [
+    "AlfaSlabOne-Regular.ttf",
+    "Jost.ttf",
+    "OleoScript-Bold.ttf",
+    "OleoScript-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/paper-lantern": {
+   "file": "paper-lantern.mp4",
+   "start": 58.9,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "41cdb8840095",
+   "fontSubstitutes": [
+    "LongCang.ttf",
+    "MaShanZheng.ttf",
+    "NotoSerifSC.ttf",
+    "ZhiMangXing.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/scifi-toon": {
+   "file": "scifi-toon.mp4",
+   "start": 9.5,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "9f9aeec54de9",
+   "fontSubstitutes": [
+    "baloo2.woff2",
+    "bungee.woff2",
+    "titanone.woff2",
+    "vt323.woff2"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/shadow-puppet": {
+   "file": "shadow-puppet.mp4",
+   "start": 19.76,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "a5e4cbf7fa21",
+   "fontSubstitutes": [
+    "CormorantGaramond-Bold.ttf",
+    "CormorantGaramond-Medium.ttf",
+    "CormorantGaramond-SemiBold.ttf",
+    "CormorantGaramond-SemiBoldItalic.ttf",
+    "MaShanZheng-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/silkscreen-poster": {
+   "file": "silkscreen-poster.mp4",
+   "start": 32,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "f3a59510d746",
+   "fontSubstitutes": [
+    "BigShouldersDisplay.ttf",
+    "Outfit.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/spy-titles": {
+   "file": "spy-titles.mp4",
+   "start": 24.46,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "13b287679051",
+   "fontSubstitutes": [
+    "LeagueGothic.ttf",
+    "LeagueSpartan.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/stained-glass": {
+   "file": "stained-glass.mp4",
+   "start": 38.68,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "e451df9f20f0",
+   "fontSubstitutes": [
+    "Cinzel-VF.ttf",
+    "IMFellEnglish-Regular.ttf"
+   ]
+  },
+  "capabilities/lemo-opuscar/styles/swiss-motion": {
+   "file": "swiss-motion.mp4",
+   "start": 29.68,
+   "seconds": 4,
+   "fps": 12,
+   "checksum": "c24f482c8756",
+   "fontSubstitutes": [
+    "Archivo-VF.ttf",
+    "DMSerifDisplay-Regular.ttf",
+    "UnifrakturMaguntia-Regular.ttf"
+   ]
+  }
+ },
+ "skipped": {
+  "capabilities/lemo-opuscar/styles/archive-lighttable": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/brick-toy": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/briefing-board": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/dark-keynote": "录制失败：第 2 帧渲染超时 20s",
+  "capabilities/lemo-opuscar/styles/crayon-book": "录制失败：第 1 帧渲染超时 20s",
+  "capabilities/lemo-opuscar/styles/cel-anime-80s": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/data-physical": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/glass-product": "录制失败：第 0 帧渲染超时 20s",
+  "capabilities/lemo-opuscar/styles/engraving": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/impasto": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/lidar-survey": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/microscope": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/papercut-red": "录制失败：读取时长超时 10s",
+  "capabilities/lemo-opuscar/styles/paper-popup": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/risograph": "录制失败：第 46 帧渲染超时 20s",
+  "capabilities/lemo-opuscar/styles/pictogram-motion": "录制失败：第 47 帧渲染超时 20s",
+  "capabilities/lemo-opuscar/styles/rubber-hose": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/satellite-briefing": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/silent-film": "录制失败：第 0 帧渲染超时 20s",
+  "capabilities/lemo-opuscar/styles/teardown": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/ukiyoe": "录制失败：第 0 帧渲染超时 20s",
+  "capabilities/lemo-opuscar/styles/urban-sketch": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/tilt-shift": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/watercolor": "demo 30 秒内未就绪，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/white-model": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/woodcut": "没有 window.render，无法逐帧录制",
+  "capabilities/lemo-opuscar/styles/game-show": "录出的片段全程黑屏（目视核对），不作为预览",
+  "capabilities/lemo-opuscar/styles/halftone-dossier": "录出的片段只有空白纸面、无内容（目视核对，缺约 90 个字体），不作为预览"
+ }
+}

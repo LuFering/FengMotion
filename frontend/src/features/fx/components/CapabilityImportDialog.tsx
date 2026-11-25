@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import '@/features/fx/styles/fx-import.css'
 import { studioHttpApi } from '@/api'
 import { listTechniques } from '@/features/fx/services/fxApiService'
+import { MenuSelect } from '@/shared/components/MenuSelect'
 
 /**
  * 从 GitHub 导入画面源码。
@@ -50,6 +51,9 @@ function parseRepoUrl(raw: string): RepoRef | null {
   return { owner, repo }
 }
 
+type FileType = 'tsx' | 'skill' | 'style'
+type ImportKind = 'component' | 'shot' | 'style'
+
 type SkillItem = {
   id: string
   name: string
@@ -57,6 +61,71 @@ type SkillItem = {
   path: string
   category: string
   action: 'add' | 'update' | 'possible_duplicate'
+  fileType: FileType
+  kind: ImportKind
+}
+
+const KIND_OPTIONS = [
+  { value: 'component', label: '组件特效' },
+  { value: 'shot', label: '镜头' },
+  { value: 'style', label: '创作风格' },
+]
+
+const FILE_TYPE_LABEL: Record<FileType, string> = { tsx: 'TSX', skill: 'SKILL.md', style: 'style.json' }
+
+const IGNORED_DIR = /(^|\/)(node_modules|__tests__|test|tests|dist|build)\//i
+
+/** 与后端 FxGithubImportController.validate 一致：只认这三种文件 */
+function fileTypeOf(path: string): FileType | null {
+  if (IGNORED_DIR.test(path)) return null
+  const base = path.split('/').pop() ?? ''
+  if (/\.tsx$/i.test(base)) {
+    if (/^index\.tsx$/i.test(base) || /\.(test|spec|stories)\.tsx$/i.test(base)) return null
+    return 'tsx'
+  }
+  if (base === 'SKILL.md') return 'skill'
+  if (base === 'style.json') return 'style'
+  return null
+}
+
+/** 默认类型与后端 kindOf 一致：TSX → 组件特效，其余 → 创作风格 */
+function defaultKind(type: FileType): ImportKind {
+  return type === 'tsx' ? 'component' : 'style'
+}
+
+/** 只读开头一段 --- front matter 里的 key: value，不解析正文 */
+function readFrontMatter(text: string): Record<string, string> {
+  const match = /^﻿?---\r?\n([\s\S]*?)\r?\n---/.exec(text)
+  if (!match) return {}
+  const out: Record<string, string> = {}
+  for (const line of match[1].split(/\r?\n/)) {
+    const kv = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
+    if (kv) out[kv[1]] = kv[2].trim().replace(/^(['"])(.*)\1$/, '$2')
+  }
+  return out
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** 名称与说明只取文件里真有的字段，没有就留空（规则同后端 toItem） */
+function describe(type: FileType, path: string, text: string | null): { name: string; description: string; category: string } {
+  const parts = path.split('/')
+  const dirName = parts.length > 1 ? parts[parts.length - 2] : ''
+  const parentName = parts.length > 2 ? parts[parts.length - 3] : ''
+  if (type === 'tsx') return { name: (parts.pop() ?? path).replace(/\.tsx$/i, ''), description: '', category: dirName }
+  if (type === 'skill') {
+    const meta = text ? readFrontMatter(text) : {}
+    return { name: meta.name || dirName || 'SKILL', description: meta.description || '', category: parentName }
+  }
+  let node: Record<string, unknown> = {}
+  try { node = text ? JSON.parse(text) as Record<string, unknown> : {} } catch { node = {} }
+  return {
+    name: str(node.cn) || str(node.name) || dirName,
+    description: str(node.line_cn) || str(node.line),
+    category: str(node.category_cn) || str(node.category) || parentName,
+  }
 }
 
 type Phase = 'idle' | 'scanning' | 'done'
@@ -83,6 +152,11 @@ async function entryId(repo: string, path: string): Promise<string> {
   const data = new TextEncoder().encode(`${repo.toLowerCase()}\n${path}`)
   const hash = await crypto.subtle.digest('SHA-256', data)
   return `github:${Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, '0')).join('')}`
+}
+
+function rawUrl(ref: RepoRef, commit: string, path: string): string {
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/')
+  return `https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/${commit}/${encodedPath}`
 }
 
 export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
@@ -129,18 +203,28 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
     try {
       const { branch: defBranch, paths } = await listRepoFiles(ref)
 
-      let candidates = paths.filter((path) => /\.tsx$/i.test(path) && !/(^|\/)(node_modules|__tests__|test|tests|dist|build)\//i.test(path) && !/(^|\/)index\.tsx$/i.test(path) && !/\.(test|spec|stories)\.tsx$/i.test(path))
+      let candidates = paths.filter((path) => fileTypeOf(path) !== null)
       if (ref.subPath) candidates = candidates.filter((path) => path.startsWith(`${ref.subPath}/`))
-      if (candidates.length === 0) throw new Error('没有找到可识别的 TSX 画面源码。当前仅支持 TSX 文件。')
-      if (candidates.length > 2000) throw new Error('源码文件超过 2000 个，请使用仓库子目录链接缩小范围。')
+      if (candidates.length === 0) throw new Error('没有找到可识别的文件。当前支持 .tsx、SKILL.md 与 style.json。')
+      if (candidates.length > 2000) throw new Error('可识别文件超过 2000 个，请使用仓库子目录链接缩小范围。')
       const repo = `${ref.owner}/${ref.repo}`
       const existing = await listTechniques()
       const known = new Set(existing.map((item) => item.id))
+      /* SKILL.md / style.json 体积小，识别时就读内容取名称与说明；最多读 200 个，其余用目录名、说明留空 */
+      let metaBudget = 200
       const withAction = await Promise.all(candidates.map(async (path): Promise<SkillItem> => {
         const id = await entryId(repo, path)
-        const name = path.split('/').pop()?.replace(/\.tsx$/i, '') || path
+        const fileType = fileTypeOf(path) as FileType
+        let text: string | null = null
+        if (fileType !== 'tsx' && metaBudget-- > 0) {
+          try {
+            const response = await fetch(rawUrl(ref, defBranch, path))
+            if (response.ok) text = await response.text()
+          } catch { text = null }
+        }
+        const info = describe(fileType, path, text)
         const possibleDuplicate = existing.some((item) => item.sourceProject?.toLowerCase() === ref.repo.toLowerCase() && item.sourcePath === path && !item.sourceUrl)
-        return { id, name, description: '', path, category: path.split('/').slice(-2, -1)[0] || '', action: known.has(id) ? 'update' : possibleDuplicate ? 'possible_duplicate' : 'add' }
+        return { id, ...info, path, fileType, kind: defaultKind(fileType), action: known.has(id) ? 'update' : possibleDuplicate ? 'possible_duplicate' : 'add' }
       }))
 
       setRepoName(`${ref.owner}/${ref.repo}`)
@@ -164,17 +248,16 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
       const ref = parseRepoUrl(url)
       if (!ref || !/^[0-9a-f]{40}$/.test(branch)) throw new Error('仓库信息已失效，请重新识别')
       const files = await Promise.all(picked.map(async (item) => {
-        const encodedPath = item.path.split('/').map(encodeURIComponent).join('/')
-        const response = await fetch(`https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/${branch}/${encodedPath}`)
+        const response = await fetch(rawUrl(ref, branch, item.path))
         if (!response.ok) throw new Error(`读取 ${item.path} 失败（HTTP ${response.status}）`)
         const code = await response.text()
         if (new TextEncoder().encode(code).length > 300_000) throw new Error(`${item.path} 超过 300 KB`)
-        return { path: item.path, code }
+        return { path: item.path, code, kind: item.kind }
       }))
       const result = await studioHttpApi().http.post<{ imported: number }>('/fx-techniques/github/import', { owner: ref.owner, repo: ref.repo, commit: branch, files })
       onOpenChange(false)
       onImported()
-      window.dispatchEvent(new CustomEvent('fm-toast', { detail: `已导入 ${result.imported} 条源码（${repoName}）` }))
+      window.dispatchEvent(new CustomEvent('fm-toast', { detail: `已导入 ${result.imported} 条（${repoName}）` }))
     } catch (e) {
       setError(e instanceof Error ? e.message : '导入失败，请重试')
     } finally { setBusy(false) }
@@ -189,8 +272,8 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
     <Dialog open={open} onOpenChange={(next) => { if (phase !== 'scanning' && !busy) onOpenChange(next) }}>
       <DialogContent className="fxi-dlg" showCloseButton aria-describedby={undefined}>
         <div className="fxi-head">
-          <DialogTitle className="fxi-title">从 GitHub 导入画面源码</DialogTitle>
-          <p className="fxi-sub">粘贴公开仓库地址，识别 TSX 源码候选，选择后保存到特效库。</p>
+          <DialogTitle className="fxi-title">从 GitHub 导入</DialogTitle>
+          <p className="fxi-sub">粘贴公开仓库地址，识别 TSX 源码、SKILL.md 与 style.json，选择并确认类型后保存到特效库。</p>
         </div>
 
         <div className="fxi-body">
@@ -209,7 +292,7 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
                 onKeyDown={(e) => { if (e.key === 'Enter' && phase !== 'scanning') void scan() }}
               />
               <button type="button" className="fxi-go" disabled={phase === 'scanning' || !url.trim()} onClick={() => void scan()}>
-                {phase === 'scanning' ? '识别中…' : '识别源码'}
+                {phase === 'scanning' ? '识别中…' : '识别文件'}
               </button>
             </div>
             <p className="fxi-hint">支持完整仓库地址、owner/repo，以及带分支或子目录的 /tree/ 链接。</p>
@@ -224,8 +307,8 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
           {phase === 'idle' && !error && (
             /* 原先是居中虚线大框，看起来像空状态占位；改成输入框下方的两条要点 */
             <ul className="fxi-rules" aria-label="识别规则">
-              <li>只识别 TSX 文件，候选不保证都能独立渲染；每次最多导入 60 个。</li>
-              <li>只保存所选源码，不会执行；依赖、许可证与预览暂不自动导入。</li>
+              <li>识别 .tsx（默认组件特效）、SKILL.md（默认创作风格，读 front matter 的 name / description）与 style.json（默认创作风格）；每条可改「导入为」。</li>
+              <li>只保存所选文件，不会执行；TSX 候选不保证都能独立渲染；依赖、许可证与预览暂不自动导入；每次最多导入 60 个。</li>
             </ul>
           )}
 
@@ -255,6 +338,18 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
                           <span className="fxi-tag" data-kind={s.action}>{s.action === 'add' ? '新增' : s.action === 'update' ? '更新' : '可能已存在，需核对来源'}</span>
                           {/* 分类与名字相同时不重复显示：技能库常见「目录名 = 技能名」 */}
                           {s.category && s.category !== s.name && <span className="fxi-tag">{s.category}</span>}
+                          <span className="fxi-tag">{FILE_TYPE_LABEL[s.fileType]}</span>
+                          <span className="fxi-spacer" />
+                          <MenuSelect
+                            label="导入为"
+                            value={s.kind}
+                            options={KIND_OPTIONS}
+                            ariaLabel={`${s.name} 导入为`}
+                            align="end"
+                            quiet
+                            disabled={s.action === 'possible_duplicate'}
+                            onChange={(v) => setSkills((prev) => prev.map((x) => (x.id === s.id ? { ...x, kind: v as ImportKind } : x)))}
+                          />
                         </div>
                         {s.description && <span className="fxi-item-desc">{s.description}</span>}
                         <span className="fxi-item-src">{s.path}</span>

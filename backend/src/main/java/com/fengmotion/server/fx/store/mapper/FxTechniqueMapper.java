@@ -30,7 +30,8 @@ public interface FxTechniqueMapper {
                  params_json, preview_image_url, preview_video_url, preview_caption,
                  related_json, alternatives_json, featured, version, updated_at, demo,
                  source_kind, source_project, source_url, source_version,
-                 license_code, license_preview, attribution, source_path, imported_at)
+                 license_code, license_preview, attribution, source_path, imported_at,
+                 kind, subcategory_label)
             VALUES
                 (#{id}, #{name}, #{nameEn}, #{aliasesJson}, #{keywordsJson}, #{intent}, #{category},
                  #{categoryLabel}, #{scenesJson}, #{antiScenesJson}, #{execType}, #{execLabel},
@@ -40,12 +41,17 @@ public interface FxTechniqueMapper {
                  #{previewImageUrl}, #{previewVideoUrl}, #{previewCaption}, #{relatedJson},
                  #{alternativesJson}, #{featured}, #{version}, #{updatedAt}, #{demo},
                  #{sourceKind}, #{sourceProject}, #{sourceUrl}, #{sourceVersion},
-                 #{licenseCode}, #{licensePreview}, #{attribution}, #{sourcePath}, #{importedAt})
+                 #{licenseCode}, #{licensePreview}, #{attribution}, #{sourcePath}, #{importedAt},
+                 #{kind}, #{subcategoryLabel})
             """)
     void upsert(FxTechniqueRow row);
 
     @Select("SELECT * FROM fx_techniques WHERE id = #{id}")
     FxTechniqueRow findById(@Param("id") String id);
+
+    /** 只改封面：导入 TSX 后台出完静帧时写回，不重写整条（upsert 是 INSERT OR REPLACE）。 */
+    @Update("UPDATE fx_techniques SET preview_image_url = #{url} WHERE id = #{id}")
+    int updatePreviewImage(@Param("id") String id, @Param("url") String url);
 
     @Select("SELECT COUNT(*) FROM fx_techniques")
     int countAll();

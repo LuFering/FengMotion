@@ -1,12 +1,11 @@
 import type * as React from 'react'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
+import { studioHttpApi } from '@/api'
 import { ChatMessage as ChatBubble, ChatSkeleton } from '@/features/chat/components'
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
 import { type RoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { CreationProgress } from '@/features/chat/components/CreationProgress'
-import { Minimize01, SlashCircle01 } from '@untitledui/icons'
-import { DIAGNOSTIC_LABEL, REPLY_STOPPED_NOTE } from '@/features/chat/model/conversationFormat'
+import { REPLY_STOPPED_NOTE } from '@/features/chat/model/conversationFormat'
 import type { Session } from '@/features/chat/hooks/useSessions'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { ConversationProps } from '@/features/chat/Conversation'
@@ -104,11 +103,16 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           role="user"
           text={m.text}
           at={m.at}
-          attachments={m.attachments?.map((a) => ({
-            name: a.name,
-            kind: a.mimeType?.startsWith('image/') ? 'image' as const : 'file' as const,
-            sizeBytes: a.sizeBytes,
-          }))}
+          attachments={m.attachments?.map((a) => {
+            const isImage = a.mimeType?.startsWith('image/') ?? false
+            return {
+              name: a.name,
+              kind: isImage ? 'image' as const : 'file' as const,
+              sizeBytes: a.sizeBytes,
+              /* 历史消息只带 fileId：图片按 id 从后端读回，才能画缩略图而不是文件卡片 */
+              url: isImage && a.fileId ? studioHttpApi().chat.attachmentUrl(a.fileId) : undefined,
+            }
+          })}
         />
       ) : (
         <AiMessageBlock key={m.id}
@@ -156,27 +160,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
       {/* 过程诊断：压缩 / token 上限 / 重试。
           只在真发生过时出现；不带正文，不看也不影响阅读，
           但它解释「为什么这次答复不对劲」，藏起来等于没有。 */}
-      {(() => {
-        const last = [...messages].reverse().find((x) => x.role === 'ai')
-        const diags = last?.diagnostics
-        if (!diags || diags.length === 0) return null
-        /* 分隔线样式：压缩 / 重试不算失败；只有 token 上限会截断，整条换警示色 */
-        return (
-          <SystemDivider tone={diags.some((d) => d.kind === 'max-tokens') ? 'warn' : 'neutral'}>
-          <span className="cv3-diagnostic">
-            {diags.map((d, i) => (
-              <span key={`${d.kind}-${i}`} data-kind={d.kind}>
-                {d.kind === 'max-tokens' ? <UiIcon icon={SemIcons.warning} size="xs" />
-                  : d.kind === 'compaction' ? <UiIcon icon={Minimize01} size="xs" />
-                  : d.kind === 'retry' ? <UiIcon icon={SemIcons.refresh} size="xs" />
-                  : <UiIcon icon={SlashCircle01} size="xs" />}
-                {d.detail ?? DIAGNOSTIC_LABEL[d.kind]}
-              </span>
-            ))}
-          </span>
-          </SystemDivider>
-        )
-      })()}
+      {/* 已挪到每条回复下面（DiagnosticsDivider，见 AiMessageBlock）：只看最后一条的话，前面各轮的诊断一翻回去就没了 */}
       {/* 上下文占用只在输入框的圆环里看（悬停展开分档）；这一轮的用量在回复操作条右侧。
           消息底部不再单独铺一条占用条和一行用量文字。 */}
       {/* 服务端回复的如实说明：能力缺口（Agent 未接入）不是「回复失败」，
@@ -184,7 +168,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
       {/* 「已停止生成」是用户自己点的，属于中性事件，画成分隔线、可关闭；
           停止时不会设 unfinishedReply，所以这里不带「重新执行」。 */}
       {replyNote === REPLY_STOPPED_NOTE && (
-        <SystemDivider onDismiss={() => setReplyNote(null)}>已停止生成，你的消息已保存，这条回复没有保存</SystemDivider>
+        <SystemDivider onDismiss={() => setReplyNote(null)}>已停止生成，已输出的内容已保留</SystemDivider>
       )}
       {replyNote && replyNote !== REPLY_STOPPED_NOTE && (
         <Notice role="note"

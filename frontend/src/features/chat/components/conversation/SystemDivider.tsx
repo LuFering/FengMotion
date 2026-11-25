@@ -3,7 +3,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 
 /**
- * 时间线里的系统事件：两侧细线、中间一枚小字胶囊（参考 T3 Code 的 TimelineSystemDivider，自行实现）。
+ * 时间线里的系统事件：两侧细线、中间一枚小字胶囊（参考开源对话客户端 的 TimelineSystemDivider，自行实现）。
  *
  * <p>只用于「知道一下就行」的中性事件：本轮未改动工程、已停止生成、上下文压缩 / 重试 / token 上限。
  * 需要用户处理的（历史没读全、没保存、回复未完成、演示回复）仍用 Notice 提示条 ——

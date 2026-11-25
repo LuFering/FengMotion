@@ -67,3 +67,45 @@
 - **用于工作流的目标**：只来自 `GET /projects`（前端 `useProjects`，由 App 传入），不得读演示常量 `PROJECTS`。为空时不显示假项目，给出引导文案。写入仍是本地意向清单 `fm-fx-usage-outbox-v1`，字段不变 `{techniqueId, techniqueName, projectId, projectName, at}`。
 - **弹窗**：详情、用于工作流、导入来源都走共享 `Dialog`；遮罩轻压暗、不模糊背后页面。
 - **读取中**：骨架卡与真实卡同尺寸；读取失败仍是独立状态，不显示成空库。
+
+## 8. 第四轮补充（2026-11-24）
+
+仍不新增后端接口或字段；以下均为前端规则。
+
+- **分段顺序**：`WALL_ORDER`（运镜、转场、粒子、文字动画、…、合成），只影响墙面分段，分类下拉仍按 `FX_CATEGORIES`。
+- **小组**：转场 / 粒子按 `name` 查 `SUBGROUPS`，前端按名称归类、界面注明；未登记条目进「其他」。后端补对应字段后以后端为准。
+- **合成横排**：分组键 = `sourceProject` + `categoryLabel`（子类为空时用来源名），标题显示来源原名、不翻译；组按条数降序。`q` 非空时不分组。
+- **墙面顺序**：详情上一条 / 下一条 = 段内布局展开后的顺序（`wallOrder`），与屏幕上一致。
+- **对比台**：只读，2~4 条；不写任何后端状态，也不改多选的确认语义（确认仍是加入待发送）。
+- **仍待后端**（同 §5）：`displayName`（中文短名目前是前端对照表）、合成分类重划、封面写回 `previewImageUrl`。
+
+## 9. GitHub 导入（2026-11-24，已实现）
+
+`POST /api/fx-techniques/github/import`，请求 `{ owner, repo, commit, files: [{ path, code, kind? }] }`，响应 `{ imported, ids }`。
+
+- **校验**：`owner` / `repo` 按 GitHub 命名规则，`commit` 为 40 位小写 sha；`files` 1~60 条；`path` 为相对路径，不含 `..` / `\\`、不以 `/` 开头、≤ 500 字符；`code` 非空且 ≤ 300 KB。不合规返回 400。
+- **文件类型**（与对话框识别规则一一对应，大小写敏感）：`*.tsx`（排除 `index.tsx`、`*.test/spec/stories.tsx` 与 `node_modules` / `test(s)` / `dist` / `build` 目录，排除只在前端做）、`SKILL.md`、`style.json`；其他文件 400。
+- **`kind`**（可选）：`component` / `shot` / `style`；为空时 TSX → `component`，SKILL.md 与 style.json → `style`；其他取值 400。对话框每条有「导入为」下拉，默认值与后端一致。
+- **名称与说明**：SKILL.md 读 front matter `name` / `description`（无 front matter 时名称 = 目录名、说明留空）；style.json 读 `cn` → `name` → 目录名，说明 `line_cn` → `line`，分类 `category_cn` → `category` → 上级目录名；TSX 名称 = 文件名、分类 = 所在目录名。只取文件里真有的字段，不从正文编写。
+- **ID 与来源**：`id = github:sha256(<owner/repo 小写>\n<path>)`，重复导入按 ID 更新；`sourceUrl` 指向 `blob/<commit>/<path>`。只保存文件，不执行仓库代码。
+- **识别阶段**：对话框读 GitHub 公开接口拿文件树，SKILL.md / style.json 识别时就读内容（最多 200 个，超出的只显示目录名）。前端 front matter 只解析单行 `key: value`，与后端解析器的差异未逐项核对（推断）。
+
+## 10. 预览视频与导入静帧（2026-11-25，源码已改）
+
+前缀 `/api/fx-techniques/previews`。状态类接口一律 `Cache-Control: no-store`；视频与静帧的文件名含指纹，按 `private, max-age=365 天, immutable` 缓存。
+
+| 接口 | 说明 |
+|---|---|
+| `GET /previews` | 状态快照 `Snapshot` |
+| `POST /previews/request` | 请求 `{ project, path }`：排到队列最前（悬停 / 详情页单条）；已有当前版本时不动。响应 `Item`，无状态时响应体为空。缺请求体返回 400 `validation_error` |
+| `POST /previews/batch` | 请求 `{ items?: [{ project, path }] }`；为空 = 全部未生成或待更新的（失败过的也重试）。`items` 非空但无一有效时返回 400 `validation_error`。响应 `Batch` |
+| `POST /previews/batch/pause` / `resume` / `cancel` | 响应 `Batch` |
+| `DELETE /previews/cache` | 清除全部已渲染视频，响应 `{ removed }`；只在用户点按钮时调用 |
+| `GET /previews/files/{name}` | `video/mp4`，`name` 形如 `<20 位 hex>-<12 位 hex>.mp4`；不存在返回 404 `not_found` |
+| `GET /previews/stills/{name}` | `image/jpeg`，`name` 形如 `<20 位 hex>-<12 位 hex>.jpg`；不存在返回 404 `not_found` |
+
+- **`Snapshot`**：`available`、`unavailableReason`（读场景清单失败时的原因）、`worker`（渲染进程状态）、`batch`、`current`（正在渲染的 `Item`，没有时为 `null`）、`queued`、`total`（可渲染场景数）、`cachedCount`、`cachedBytes`、`items`。
+- **`Batch`**：`active`、`paused`、`total`、`done`、`failed`、`remaining`。
+- **`Item`**：`project`、`path`（与条目 `sourceProject` / `sourcePath` 一致）、`state`、`file`、`percent`（仅 `rendering`）、`position`（`queued` 时为排位，`rendering` 时为 0）、`error`（仅 `failed`）。
+- **`state`**：`rendering` / `queued` / `ready`（已有当前指纹的视频）/ `failed` / `stale`（有旧视频，但指纹已不匹配）。没生成过、也不在队列里的场景**不出现在 `items` 里**，前端按「未生成」处理。插队队列最多 8 条，超出时丢弃最早插入的那条。
+- **导入静帧**：`github/import` 导入的 TSX 只出静帧、不出视频。导入响应先返回，静帧由后台单线程生成（任务队列上限 8，队列满时只记日志）；生成成功后，把条目的 `previewImageUrl` 写成 `/fx-techniques/previews/stills/<文件名>`，前端按 API base 解析。依赖不全的条目（引用了同仓库的其他文件，或本机没有的包）直接跳过并记日志，卡片保持「暂无预览」。§8 中「封面写回 `previewImageUrl`」一项，目前只覆盖导入的 TSX。

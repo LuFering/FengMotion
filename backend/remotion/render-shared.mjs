@@ -10,8 +10,9 @@
  * <p>所以这里只管共用流程，两个入口脚本各自决定 sourceRoot 与 compositionId。</p>
  */
 
-import { copyFile, mkdir, readdir, readFile, rm } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { createReadStream, existsSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -28,7 +29,9 @@ import { createTimelineCollector, timelineAdapter } from './timeline.mjs'
  * @param to 目标目录
  */
 /** 复制工程时跳过的目录名。 */
-const SKIP_DIRS = new Set(['node_modules', '.cache', '.remotion', 'renders', '.git'])
+/* .fengmotion 是后端的源码快照与元数据，工程源码不引用，且每个版本都会变；
+   复制进副本只会让打包缓存键无谓失效。 */
+const SKIP_DIRS = new Set(['node_modules', '.cache', '.remotion', 'renders', '.git', '.fengmotion'])
 
 export async function cpDir(from, to) {
   await mkdir(to, { recursive: true })
@@ -169,7 +172,297 @@ export async function cleanup(workDir) {
  * @param payload 结果对象
  */
 export function emitResult(payload) {
-  process.stdout.write(JSON.stringify(payload) + '\n')
+  writeStdout(JSON.stringify(payload) + '\n')
+}
+
+/* 模块加载时保存真正的 stdout 写入：routeLogsToStderr 之后只有 emitResult 还能写 stdout。 */
+const writeStdout = process.stdout.write.bind(process.stdout)
+
+/**
+ * 把其余 stdout 输出（Remotion 的 Log.info / console.log，如浏览器下载进度）转到 stderr。
+ *
+ * <p>实测未传浏览器时下载日志会在结果 JSON 前占十几行 stdout。Java 目前只取最后一行，
+ * 但协议本身要求 stdout 只有结果。只给渲染入口调用；自行写 stdout 的脚本不要调用。</p>
+ */
+export function routeLogsToStderr() {
+  process.stdout.write = (chunk, encoding, callback) => process.stderr.write(chunk, encoding, callback)
+}
+
+const BROWSER_PLATFORM = {
+  'linux:x64': 'linux64', 'linux:arm64': 'linux-arm64',
+  'darwin:x64': 'mac-x64', 'darwin:arm64': 'mac-arm64', 'win32:x64': 'win64',
+}
+
+/** 按 Remotion 的目录约定，给出某个 .remotion 目录下 headless shell 的可执行文件与版本文件。 */
+function headlessShellIn(downloadsRoot) {
+  const platform = BROWSER_PLATFORM[`${process.platform}:${os.arch()}`]
+  if (!platform) return null
+  const exe = platform === 'win64' ? 'chrome-headless-shell.exe'
+    : platform === 'linux-arm64' ? 'headless_shell' : 'chrome-headless-shell'
+  const folder = path.join(downloadsRoot, 'chrome-headless-shell')
+  return {
+    executable: path.join(folder, platform, `chrome-headless-shell-${platform}`, exe),
+    versionFile: path.join(folder, 'VERSION'),
+  }
+}
+
+/** Remotion 本版本测试过的浏览器版本；renderer 的 exports 不开放该常量，按源文件读取。 */
+async function testedBrowserVersion(nodeModules) {
+  const file = path.join(nodeModules, '@remotion', 'renderer', 'dist', 'browser', 'get-chrome-download-url.js')
+  const match = /TESTED_VERSION\s*=\s*'([^']+)'/.exec(await readFile(file, 'utf8'))
+  if (!match) throw new Error('无法读取 Remotion 要求的浏览器版本')
+  return match[1]
+}
+
+async function readyBrowser(downloadsRoot, version) {
+  const shell = headlessShellIn(downloadsRoot)
+  if (!shell || !existsSync(shell.executable)) return null
+  try {
+    return (await readFile(shell.versionFile, 'utf8')).trim() === version ? shell.executable : null
+  } catch { return null }
+}
+
+/** 浏览器下载缓存目录：FENGMOTION_BROWSER_CACHE，否则按平台放在用户缓存目录。 */
+export function browserCacheDir() {
+  const fromEnv = process.env.FENGMOTION_BROWSER_CACHE?.trim()
+  if (fromEnv) return path.resolve(fromEnv)
+  return path.join(userCacheRoot(), 'remotion-browser')
+}
+
+/** 按平台的用户缓存目录下的 fengmotion 子目录。 */
+function userCacheRoot() {
+  const base = process.platform === 'win32'
+    ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
+    : process.platform === 'darwin'
+      ? path.join(os.homedir(), 'Library', 'Caches')
+      : (process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'))
+  return path.join(base, 'fengmotion')
+}
+
+/** 打包缓存目录：FENGMOTION_BUNDLE_CACHE，否则放在用户缓存目录。 */
+export function bundleCacheDir() {
+  const fromEnv = process.env.FENGMOTION_BUNDLE_CACHE?.trim()
+  if (fromEnv) return path.resolve(fromEnv)
+  return path.join(userCacheRoot(), 'remotion-bundle')
+}
+
+/** 目录锁：多个渲染同时缺浏览器时只下载一次；超过 15 分钟未释放视为残留。 */
+async function acquireLock(dir, { staleMs = 15 * 60_000, waitMs = 20 * 60_000 } = {}) {
+  const started = Date.now()
+  for (;;) {
+    try {
+      await mkdir(dir)
+      return () => rm(dir, { recursive: true, force: true })
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+      try {
+        if (Date.now() - (await stat(dir)).mtimeMs > staleMs) { await rm(dir, { recursive: true, force: true }); continue }
+      } catch { continue }
+      if (Date.now() - started > waitMs) throw new Error('browser_download_busy: 等待其他渲染下载浏览器超时')
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
+  }
+}
+
+/**
+ * 确定渲染用的浏览器。
+ *
+ * <p>根因（2026-11-24 实测）：Remotion 从 cwd 向上找最近的 package.json，把浏览器下到其旁
+ * node_modules/.remotion。渲染先 chdir 到临时副本，副本带着项目的 package.json，于是每次
+ * 出片都把 92MB 浏览器下进临时目录、结束时随目录删除，本机每次约 165 秒。</p>
+ *
+ * <p>顺序：显式路径 → 共享依赖旁已有且版本一致的浏览器 → 固定缓存目录 → 下载到固定缓存目录。
+ * 不先用 ensureBrowser 试探共享目录：它内部串成一条 Promise 链，一次失败后同进程的后续调用都会失败。</p>
+ *
+ * @returns {{path: string, source: 'explicit'|'shared'|'cache'|'downloaded'}}
+ */
+export async function resolveBrowser({ nodeModules, browser }) {
+  if (browser) {
+    if (!existsSync(browser)) throw new Error(`browser_not_found: 指定的浏览器不存在：${browser}`)
+    return { path: browser, source: 'explicit' }
+  }
+  const version = await testedBrowserVersion(nodeModules)
+  const shared = await readyBrowser(path.join(nodeModules, '.remotion'), version)
+  if (shared) return { path: shared, source: 'shared' }
+
+  const cacheDir = browserCacheDir()
+  const downloadsRoot = path.join(cacheDir, 'node_modules', '.remotion')
+  const cached = await readyBrowser(downloadsRoot, version)
+  if (cached) return { path: cached, source: 'cache' }
+
+  await mkdir(cacheDir, { recursive: true })
+  const manifest = path.join(cacheDir, 'package.json')
+  if (!existsSync(manifest)) await writeFile(manifest, '{"name":"fengmotion-browser-cache","private":true}\n')
+  const release = await acquireLock(path.join(cacheDir, '.download.lock'))
+  const previous = process.cwd()
+  try {
+    const ready = await readyBrowser(downloadsRoot, version)
+    if (ready) return { path: ready, source: 'cache' }
+    process.chdir(cacheDir)
+    const { ensureBrowser } = await loadFrom(nodeModules, '@remotion/renderer')
+    let reported = -10
+    process.stderr.write('stage browser-download 0%\n')
+    await ensureBrowser({
+      browserExecutable: null, chromeMode: 'headless-shell', logLevel: 'warn',
+      onBrowserDownload: () => ({ version: null, onProgress: ({ percent }) => {
+        const pct = Math.floor(percent * 100)
+        if (pct >= reported + 10 || (pct === 100 && reported < 100)) { reported = pct; process.stderr.write(`stage browser-download ${pct}%\n`) }
+      } }),
+    })
+    const downloaded = await readyBrowser(downloadsRoot, version)
+    if (!downloaded) throw new Error(`browser_download_failed: 下载后仍找不到版本 ${version} 的浏览器`)
+    return { path: downloaded, source: 'downloaded' }
+  } finally {
+    process.chdir(previous)
+    await release()
+  }
+}
+
+/**
+ * 画质档位。不叫 draft：outputMode=draft 已表示「AI 只改工作稿、不出片」。
+ *
+ * <p>实测（2026-11-24，Autumn 1920×1080 前 90 帧，12 核，单次）：默认 45.9 秒；
+ * 只放宽编码 37.5 秒；再把并发调到 12 反而 44.1 秒；分辨率减半 13.1 秒。
+ * 耗时主要在浏览器截帧，所以预览档靠 scale 提速。</p>
+ *
+ * <p>scale 只改输出像素，回报的 composition 宽高不变，后端规格校验照常通过；
+ * 预览只用于候选稿查看，确认时按 final 重新渲染。</p>
+ */
+const QUALITY_PRESETS = {
+  final: { scale: 1, encoding: {} },
+  preview: { scale: 0.5, encoding: { crf: 28, x264Preset: 'veryfast', jpegQuality: 70 } },
+}
+
+export function renderQuality(value) {
+  const name = value === undefined || value === null || value === '' ? 'final' : String(value)
+  const preset = QUALITY_PRESETS[name]
+  if (!preset) throw new Error(`invalid_quality: quality 只能是 preview 或 final，收到 ${name}`)
+  return {
+    name,
+    /** h264 要求宽高为偶数：缩放后任一边不是偶数整数时不缩放，只放宽编码。 */
+    mediaOptions({ width, height }) {
+      const even = (n) => Number.isInteger(n) && n % 2 === 0
+      const scale = preset.scale !== 1 && even(width * preset.scale) && even(height * preset.scale) ? preset.scale : 1
+      return { ...preset.encoding, ...(scale !== 1 ? { scale } : {}) }
+    },
+  }
+}
+
+/** 打包缓存格式版本：改 bundlerOverride 或适配器生成方式时加一，让旧缓存失效。 */
+const BUNDLE_CACHE_FORMAT = 1
+/** 最多保留的打包结果数，按最近使用时间淘汰。 */
+const BUNDLE_CACHE_KEEP = 16
+const BUNDLE_COMPLETE_MARK = '.fengmotion-bundle-complete'
+
+function hashFile(file, hash) {
+  return new Promise((resolve, reject) => {
+    createReadStream(file).on('data', (chunk) => hash.update(chunk)).on('error', reject).on('end', resolve)
+  })
+}
+
+/** 按相对路径排序逐个哈希目录内容（路径、大小、内容）；跳过符号链接，与 cpDir 一致。 */
+async function hashTree(root, hash, rel = '') {
+  const entries = await readdir(path.join(root, rel), { withFileTypes: true })
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  for (const entry of entries) {
+    const childRel = rel ? `${rel}/${entry.name}` : entry.name
+    if (entry.isDirectory()) {
+      hash.update(`dir ${childRel}\n`)
+      await hashTree(root, hash, childRel)
+    } else if (entry.isFile()) {
+      const file = path.join(root, childRel)
+      hash.update(`file ${childRel} ${(await stat(file)).size}\n`)
+      await hashFile(file, hash)
+    }
+  }
+}
+
+/**
+ * 打包缓存键：工作目录全部内容（含生成的装配入口与轨道适配器）+ 入口相对路径 + 依赖目录与版本。
+ * 副本路径每次不同，所以只用相对路径；复制只要几毫秒，读一遍源码的代价同量级。
+ */
+async function bundleCacheKey({ workDir, entryPoint, nodeModules }) {
+  const hash = createHash('sha256')
+  hash.update(JSON.stringify({
+    format: BUNDLE_CACHE_FORMAT,
+    platform: process.platform,
+    entry: path.relative(workDir, entryPoint).split(path.sep).join('/'),
+    nodeModules: path.resolve(nodeModules),
+    versions: await runtimeVersions(nodeModules),
+  }) + '\n')
+  await hashTree(workDir, hash)
+  return hash.digest('hex').slice(0, 32)
+}
+
+async function pruneBundleCache(cacheDir) {
+  const kept = []
+  for (const entry of await readdir(cacheDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const dir = path.join(cacheDir, entry.name)
+    try {
+      if (entry.name.startsWith('.tmp-')) {
+        /* 残留暂存目录（进程被杀或改名失败）：一小时后清理。 */
+        if (Date.now() - (await stat(dir)).mtimeMs > 60 * 60_000) await rm(dir, { recursive: true, force: true })
+        continue
+      }
+      kept.push({ dir, usedAt: (await stat(path.join(dir, BUNDLE_COMPLETE_MARK))).mtimeMs })
+    } catch {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+  kept.sort((a, b) => b.usedAt - a.usedAt)
+  for (const { dir } of kept.slice(BUNDLE_CACHE_KEEP)) await rm(dir, { recursive: true, force: true })
+}
+
+/**
+ * 按内容缓存整份打包结果。
+ *
+ * <p>不用 Remotion 自带的 webpack 缓存：它的键是整份配置的 md5，含临时副本的绝对路径，
+ * 每次都不同；缓存目录又落在副本里，出片结束随副本删除。实测 90 帧工程 12 秒里打包占 6.7 秒。</p>
+ *
+ * <p>未命中时打包到暂存目录，写完成标记后整体改名，并发出片不会读到写了一半的结果；
+ * 别的进程先放好同一份时直接用它。缓存目录不可写时退回副本内打包；
+ * 打包本身报错（工程编译失败）照常抛出，不重复打包。</p>
+ *
+ * @param build (outDir) => Promise，执行一次实际打包
+ * @returns {{serveUrl: string, source: 'cache'|'built'|'uncached'|'disabled'}}
+ */
+async function cachedBundle({ workDir, entryPoint, nodeModules, build }) {
+  const inWorkDir = path.join(workDir, '.fengmotion-bundle')
+  if (process.env.FENGMOTION_BUNDLE_CACHE_DISABLE === '1') return { serveUrl: await build(inWorkDir), source: 'disabled' }
+  let cacheDir
+  let key
+  try {
+    cacheDir = bundleCacheDir()
+    key = await bundleCacheKey({ workDir, entryPoint, nodeModules })
+    await mkdir(cacheDir, { recursive: true })
+  } catch (error) {
+    process.stderr.write(`bundle cache unavailable: ${error?.message ?? error}\n`)
+    return { serveUrl: await build(inWorkDir), source: 'uncached' }
+  }
+  const target = path.join(cacheDir, key)
+  const mark = path.join(target, BUNDLE_COMPLETE_MARK)
+  if (existsSync(mark)) {
+    const now = new Date()
+    await utimes(mark, now, now).catch(() => {})
+    return { serveUrl: target, source: 'cache' }
+  }
+  const staging = path.join(cacheDir, `.tmp-${randomUUID()}`)
+  await build(staging)
+  await writeFile(path.join(staging, BUNDLE_COMPLETE_MARK), key + '\n')
+  try {
+    await rename(staging, target)
+  } catch (error) {
+    if (existsSync(mark)) {
+      await rm(staging, { recursive: true, force: true })
+      return { serveUrl: target, source: 'cache' }
+    }
+    /* 改名失败（如 Windows 上文件被占用）：本次直接用暂存目录，残留由 pruneBundleCache 清理。 */
+    process.stderr.write(`bundle cache store failed: ${error?.message ?? error}\n`)
+    return { serveUrl: staging, source: 'uncached' }
+  }
+  await pruneBundleCache(cacheDir).catch((error) => process.stderr.write(`bundle cache prune failed: ${error?.message ?? error}\n`))
+  return { serveUrl: target, source: 'built' }
 }
 
 /**
@@ -185,34 +478,44 @@ export function emitResult(payload) {
  * @returns 渲染结果摘要
  */
 export async function renderProject(options) {
+  /* 先校验档位：参数错误不该等打包完才报。 */
+  const quality = renderQuality(options.quality)
   const { bundle } = await loadFrom(options.nodeModules, '@remotion/bundler')
   const { renderMedia, renderFrames, renderStill, selectComposition } = await loadFrom(options.nodeModules, '@remotion/renderer')
 
-  /* chdir 到可写目录：Remotion 把 .remotion（Chrome 下载）与 .cache（webpack）
-     写到「当前工作目录」，只读镜像下直接 EACCES。仅复制源码不够。
-
-     浏览器本身不在这里下载：实测 Remotion 把它放在用户缓存目录
-     （~/.cache/google-chrome-headless），跨次渲染复用 ——
-     安装态实测首次 140 秒（含下载），第二次 33 秒。
-     所以这里不需要额外指定缓存路径；早期尝试用 REMOTION_BROWSER_CACHE
-     并不生效，已移除，避免留下一个看起来在起作用的假配置。 */
+  /* chdir 到可写目录：Remotion / webpack 会往「当前工作目录」写 .cache 等文件，
+     只读镜像下直接 EACCES，仅复制源码不够。
+     浏览器不在副本里下载（见 resolveBrowser）；打包结果按内容缓存（见 cachedBundle）。 */
   process.chdir(options.workDir)
 
   const collector = createTimelineCollector()
   const adapter = await timelineAdapter(options.workDir, options.nodeModules, collector.prefix)
-  const serveUrl = await bundle({ entryPoint: options.entryPoint, outDir: path.join(options.workDir, '.fengmotion-bundle'),
-    enableCaching: false,
-    bundlerOverride: config => {
-      const { remotion: original, ...alias } = config.resolve.alias
-      return { ...config, resolve: { ...config.resolve, alias: { ...alias, 'remotion$': adapter },
-        modules: [options.nodeModules, ...(config.resolve.modules || ['node_modules'])] } }
-    },
+  let reportedBundle = -25
+  const bundled = await cachedBundle({
+    workDir: options.workDir,
+    entryPoint: options.entryPoint,
+    nodeModules: options.nodeModules,
+    build: (outDir) => bundle({ entryPoint: options.entryPoint, outDir,
+      enableCaching: false,
+      onProgress: (pct) => {
+        if (pct >= reportedBundle + 25) { reportedBundle = pct; process.stderr.write(`stage bundle ${Math.floor(pct)}%\n`) }
+      },
+      bundlerOverride: config => {
+        const { remotion: original, ...alias } = config.resolve.alias
+        return { ...config, resolve: { ...config.resolve, alias: { ...alias, 'remotion$': adapter },
+          modules: [options.nodeModules, ...(config.resolve.modules || ['node_modules'])] } }
+      },
+    }),
   })
+  const serveUrl = bundled.serveUrl
+  process.stderr.write(`stage bundle ${bundled.source}\n`)
 
   /* browserExecutable 必须同时给 selectComposition：
      只给 renderMedia 的话，selectComposition 会先去找 Chrome Headless Shell，
      找不到就下载 90MB —— 用户首次渲染会平白等一次大文件下载。 */
-  const browserExecutable = options.browser || null
+  const browserChoice = await resolveBrowser({ nodeModules: options.nodeModules, browser: options.browser || null })
+  const browserExecutable = browserChoice.path
+  process.stderr.write(`stage browser ${browserChoice.source}\n`)
 
   const composition = await selectComposition({
     serveUrl,
@@ -221,6 +524,8 @@ export async function renderProject(options) {
     browserExecutable,
   })
 
+  process.stderr.write(`stage render ${composition.durationInFrames} frames\n`)
+  const lastProgress = { pct: -5, at: 0 }
   const shared = {
     composition,
     serveUrl,
@@ -239,10 +544,19 @@ export async function renderProject(options) {
   } else await renderMedia({
     ...shared,
     codec: 'h264',
+    ...quality.mediaOptions(composition),
     outputLocation: options.out,
-    onProgress: ({ progress }) => {
-      const pct = Math.round(progress * 100)
-      if (pct % 25 === 0) process.stderr.write(`progress ${pct}%\n`)
+    /* 进度行兼作心跳：Java 按 stderr 是否增长判断渲染是否卡住。
+       原先只在 25% 整数倍写，Autumn 两行间隔约 60 秒，长片更久，不能当心跳；
+       现改为每涨 5% 或距上一行超过 5 秒写一行。 */
+    onProgress: ({ progress, renderedFrames, encodedFrames }) => {
+      const pct = Math.floor(progress * 100)
+      const now = Date.now()
+      if (pct >= lastProgress.pct + 5 || now - lastProgress.at >= 5000 || (pct === 100 && lastProgress.pct < 100)) {
+        lastProgress.pct = pct
+        lastProgress.at = now
+        process.stderr.write(`progress ${pct}% frames ${renderedFrames ?? 0}/${composition.durationInFrames} encoded ${encodedFrames ?? 0}\n`)
+      }
     },
   })
 
@@ -251,6 +565,9 @@ export async function renderProject(options) {
     width: composition.width,
     height: composition.height,
     fps: composition.fps,
+    browserSource: browserChoice.source,
+    bundleSource: bundled.source,
+    quality: quality.name,
     sequences: options.assemblyTimeline ?? collector.manifest(composition),
   }
 }

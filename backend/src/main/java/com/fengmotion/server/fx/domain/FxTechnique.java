@@ -103,7 +103,11 @@ public record FxTechnique(
         /** 本地源码位置；没有为空串。 */
         String sourcePath,
         /** 导入时间；内置条目为 null。 */
-        Instant importedAt) {
+        Instant importedAt,
+        /** 条目类型：组件特效 / 镜头 / 创作风格（按来源配置）。 */
+        FxStates.Kind kind,
+        /** 细分类中文名（来源子类经 sources.yml labels 映射）；没有映射时为来源原名。 */
+        String subcategoryLabel) {
 
     /** 是否是外部导入的条目（而非本项目自带）。 */
     public boolean external() {

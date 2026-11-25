@@ -23,7 +23,7 @@ import { setSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
 import { useRoundOutcomes } from '@/features/chat/model/roundOutcomes'
 import { backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
-import { messagesForSession } from '@/features/chat/model/conversationRound'
+import { messagesForSession, mergeServerMessages, streamingElsewhere } from '@/features/chat/model/conversationRound'
 import { DRAFT_SESSION, usableName, MODULE_SERVED_IDS, MODULE_FAILED_IDS } from '@/features/chat/model/conversationSession'
 import { useComposerFiles } from '@/features/chat/hooks/composer/useComposerFiles'
 import { useSendMessage } from '@/features/chat/hooks/reply/useSendMessage'
@@ -341,10 +341,12 @@ export function Conversation(props: ConversationProps) {
       if (serverMirrorRef.current === activeThread.messages) return
       serverMirrorRef.current = activeThread.messages
       loadedRef.current = activeThread.id
-      const inFlight = messagesForSession(chat.messages, activeThread.id, true).filter((m) => m.streaming)
-      const next = [...activeThread.messages]
-      for (const m of inFlight) if (!next.some((x) => x.id === m.id)) next.push(m)
-      chat.replaceMessages(next)
+      /* 本地还没进服务端的回复（流式中、刚完成、失败、停止）留下，规则见 mergeServerMessages；
+         别的会话正在输出的回复也留下，否则切回去接不上（见 streamingElsewhere） */
+      chat.replaceMessages([
+        ...mergeServerMessages(activeThread.messages, messagesForSession(chat.messages, activeThread.id, true)),
+        ...streamingElsewhere(chat.messages, activeThread.id),
+      ])
       return
     }
     if (pending) return
@@ -354,7 +356,7 @@ export function Conversation(props: ConversationProps) {
     skipWriteRef.current = true
     /* 一律换成该会话的消息（空会话就清空）：否则从有消息的会话切到服务端空会话时，
        上一条会话的内容会留在下面，看起来像服务端读回来的。 */
-    chat.replaceMessages(activeThread.messages)
+    chat.replaceMessages([...activeThread.messages, ...streamingElsewhere(chat.messages, activeThread.id)])
     if (activeThread.messages.length > 0) {
       /* 把既有历史交给演示适配器：不给它的话，这条会话会被当成第一轮，
          用户早就答过的信息会被再问一遍 —— 正好违反「只在必要时提问」。 */
@@ -368,6 +370,8 @@ export function Conversation(props: ConversationProps) {
 
   /* 仅在会话真正改变（从 session A 切换至 session B）时断掉旧会话的回复流；
      切视图（如切至工作台）属于同一个会话，流由 chatStreamManager 全局托管，绝不断流！ */
+  /** 这次 pending 变 true 是接上已在跑的一轮（切回会话），不是新发的一轮 */
+  const resumeRoundRef = useRef(false)
   const activeSessionIdRef = useRef(props.activeSessionId)
   useEffect(() => {
     const prevSid = activeSessionIdRef.current
@@ -380,6 +384,10 @@ export function Conversation(props: ConversationProps) {
          一次切换会发出两次停止请求 —— 现已去掉。 */
       streamStopRef.current = null
       setPending(false)
+      setPendingStartedAt(null)
+      setStopping(false)
+      /* 阶段、用量、上下文读数属于上一条会话的这一轮，带过来会挂在新会话上 */
+      clearRoundTrace()
       setReplyNote(null)
       setUnfinishedReply(false)
       setSendError(null)
@@ -387,11 +395,14 @@ export function Conversation(props: ConversationProps) {
       idemTextRef.current = null
     }
     activeSessionIdRef.current = props.activeSessionId
+    /* 只在切换会话时跑：这里的 setter 与 clearRoundTrace 不该触发它 */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.activeSessionId])
   useEffect(() => {
     if (!props.activeSessionId) return
     if (loadedRef.current !== props.activeSessionId) return
-    const mine = chat.messages.filter((m) => m.id !== 'intro')
+    /* 只取这条会话的消息：列表里可能留着别的会话正在输出的回复，不能写进草稿 */
+    const mine = messagesForSession(chat.messages, props.activeSessionId, false)
     /* 先判断「是否需要写回」，再消费 skip 标记：空会话没有可写的内容，
        不能把标记吃掉，否则下一次真实装载会被误写。 */
     if (mine.length === 0) { skipWriteRef.current = false; return }
@@ -567,7 +578,14 @@ export function Conversation(props: ConversationProps) {
     if (isCreationTask) return
     /* 同一条已经在跑（首次挂载刚起的流或全局其他视图正在跑的流）：不要重复起流 */
     if (chatStreamManager.has(props.activeSessionId)) {
+      /* 切回仍在跑的会话：补上停止入口与计时起点。切走时这两样已清掉，
+         不补的话停止按钮点了没反应，计时器从 0 重新数 */
+      const sid = props.activeSessionId
+      /* 这是接上旧的一轮，不是新发的一轮：不要把阅读位置拉到底（位置由 useScrollFollow 按会话恢复） */
+      resumeRoundRef.current = true
       setPending(true)
+      setPendingStartedAt(chatStreamManager.get(sid)?.startedAt ?? Date.now())
+      streamStopRef.current = () => stopReply(sid)
       return
     }
     /* 不依赖 pending：它是 React state，发送后要等一次渲染才更新，
@@ -608,15 +626,16 @@ export function Conversation(props: ConversationProps) {
   /* 跟随最新内容：贴底时内容一变高就跟到底；用户往上翻就停，回到底部或发消息再恢复。
      翻离底部时显示 dsh 那个 34px 的「回到最新」圆钮。 */
   const viewRef = useRef<HTMLDivElement>(null)
-  const { away: awayFromBottom, toBottom } = useScrollFollow(scrollRef, viewRef)
+  /* 按会话记阅读位置：切走再切回，原来贴底就回到底部，原来翻在中间就放回原处 */
+  const { away: awayFromBottom, toBottom } = useScrollFollow(scrollRef, viewRef, props.activeSessionId)
   const backToBottom = useCallback(() => toBottom('smooth'), [toBottom])
-  /* 发出新一轮（或切到别的会话）时回到底部，让人看着这一轮从头执行 */
+  /* 发出新一轮时回到底部，让人看着这一轮从头执行。切回仍在跑的会话也会把 pending 置回 true，
+     那不是新一轮，跳过这一次（见 resumeRoundRef）。 */
   useEffect(() => {
-    if (pending) toBottom()
-  }, [pending, toBottom])
-  useEffect(() => {
+    if (!pending) return
+    if (resumeRoundRef.current) { resumeRoundRef.current = false; return }
     toBottom()
-  }, [props.activeSessionId, toBottom])
+  }, [pending, toBottom])
 
   /* ── 输入区派生值 ── */
   const { harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens })
@@ -632,7 +651,7 @@ export function Conversation(props: ConversationProps) {
    * 真接上 Agent 之后这里不用改：delta/completed 走与演示适配器同一套收尾逻辑。
    */
   /* attach：只接上还在跑（或刚跑完）的那一轮，不新开；rerun：用户点了「重新执行」 */
-  const { startServerReply } = useServerReply({ activeThread, backendModels, chat, clearRoundTrace, deliverablesRef, effectiveEffort, effectiveModel, harnessId, lastUserId, loadMessages, messages, props, selectedHarness, setAgentPhase, setBreakdown, setContextUsed, setContextWindow, setJobs, setPending, setPendingStartedAt, setReplyNote, setStopping, setToolsTokens, setUnfinishedReply, setUsage, streamStopRef })
+  const { startServerReply, stopReply } = useServerReply({ activeSessionRef, activeThread, backendModels, chat, clearRoundTrace, deliverablesRef, effectiveEffort, effectiveModel, harnessId, lastUserId, loadMessages, messages, props, selectedHarness, setAgentPhase, setBreakdown, setContextUsed, setContextWindow, setJobs, setPending, setPendingStartedAt, setReplyNote, setStopping, setToolsTokens, setUnfinishedReply, setUsage, streamStopRef })
 
   /** 发送失败的原因（人话优先；网络/未找到/内容不合规各有说法）。 */
   const { send, retrySaveReply, retryLastRound, submit } = useSendMessage({ activeIsServer, activeSessionRef, activeThread, attachments, chat, effectiveEffort, effectiveModel, harnessId, idemKeyRef, idemTextRef, inputRef, messages, mountedRef, pending, projectPending, props, replySaveRetry, selectedHarness, servedRef, sessionDraft, setAttachments, setPending, setReplySaveRetry, setSendError, setStageLeadVersion, setSubmitting, startServerReply, submissionInFlight })

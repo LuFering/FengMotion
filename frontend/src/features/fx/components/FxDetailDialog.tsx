@@ -9,6 +9,10 @@ import type { FxLibState } from '@/features/fx/model/fxLibraryStore'
 import { categoryLabel } from '@/features/fx/model/fxFilters'
 import { shortSourceUrl, sourceCategory } from '@/features/fx/model/fxDisplay'
 import { resolvePoster, type OriginalPosterMap } from '@/features/fx/components/fxPoster'
+import { originalSceneLoader } from '@/features/fx/components/fxOriginalRegistry'
+import { FxRenderStatus } from '@/features/fx/components/FxRenderStatus'
+import { previewFileUrl } from '@/features/fx/services/fxPreviewService'
+import type { FxPreviews } from '@/features/fx/hooks/useFxPreviews'
 
 export interface FxDetailDialogProps {
   /** 与卡片同一个「加入待发送」，同一去重规则 */
@@ -27,6 +31,8 @@ export interface FxDetailDialogProps {
   /** 原始场景封面清单：详情与卡片用同一张画面 */
   originalPosters: OriginalPosterMap
   playing: boolean
+  /** 后台渲染的预览视频状态：原始场景在这里播渲染好的视频，没有时可点「生成预览」 */
+  previews: FxPreviews
   setPlayingId: React.Dispatch<React.SetStateAction<string | null>>
   setWorkflowFor: React.Dispatch<React.SetStateAction<FxTechnique | null>>
   techniques: FxTechnique[]
@@ -34,8 +40,13 @@ export interface FxDetailDialogProps {
 }
 
 /** 技法详情弹窗：预览与动作播放，名称说明、收藏、复制配方与用于工作流，以及用处、步骤、参数、注意事项、同类技法和技术细节。 */
-export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer, closeRef, copied, copyRecipe, current, lib, modalRef, openDrawer, originalPosters, playing, setPlayingId, setWorkflowFor, techniques, toggleFavorite }: FxDetailDialogProps) {
+export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer, closeRef, copied, copyRecipe, current, lib, modalRef, openDrawer, originalPosters, playing, previews, setPlayingId, setWorkflowFor, techniques, toggleFavorite }: FxDetailDialogProps) {
   const poster = current ? resolvePoster(current, originalPosters) : ''
+  /* 原始场景：有渲染好的视频就当动作预览播；stale（源码改过）时旧视频照常可播 */
+  const hasOriginal = Boolean(current && originalSceneLoader(current.sourceProject, current.sourcePath))
+  const previewItem = hasOriginal ? previews.itemFor(current?.sourceProject, current?.sourcePath) : null
+  const videoSrc = current?.previewVideo ?? previewFileUrl(previewItem?.file)
+  const rendering = previewItem?.state === 'queued' || previewItem?.state === 'rendering'
   const subCategory = current ? sourceCategory(current) : null
   const added = current ? fxInPending(current.id) : false
   /* 从「同类技法」跳进来的条目可能不在当前墙里：那时不显示计数与切换 */
@@ -93,11 +104,11 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
               alt=""
               onError={(e) => e.currentTarget.classList.add('is-broken')}
             />
-            {playing && current.previewVideo && (
+            {playing && videoSrc && (
               <video
-                key={current.id}
+                key={`${current.id}|${videoSrc}`}
                 className="fx-preview-video"
-                src={current.previewVideo}
+                src={videoSrc}
                 poster={poster}
                 muted
                 loop
@@ -106,7 +117,17 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
                 onError={() => setPlayingId(null)}
               />
             )}
-            {current.previewVideo && (
+            {/* 原始场景还没有视频：单条「生成预览」排到队列最前；排队 / 渲染中显示进度，完成后出现播放键 */}
+            {hasOriginal && !videoSrc && current.sourceProject && current.sourcePath && (rendering
+              ? <FxRenderStatus item={previewItem} />
+              : (
+                <button type="button" className="fx-preview-generate"
+                        title={previewItem?.state === 'failed' ? previewItem.error ?? undefined : '把原始源码渲染成预览视频，排在队列最前'}
+                        onClick={() => void previews.request({ project: current.sourceProject!, path: current.sourcePath! })}>
+                  {previewItem?.state === 'failed' ? '重新生成预览' : '生成预览'}
+                </button>
+              ))}
+            {videoSrc && (
               <button
                 type="button"
                 className="fx-preview-toggle"

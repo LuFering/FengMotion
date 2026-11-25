@@ -19,7 +19,13 @@ const MAX_CHIPS = 3
  * 组和步骤都带稳定 id（取首个调用的 callId）：新调用到达时只在组底部长出新的一行，
  * 不会因为标题里的次数变了而整组重建、所有行重新生长一遍。
  */
-export function toolCallsToTasks(calls: SearchCall[], running: boolean): TaskItem[] {
+/** @param stopped 这一轮被用户停止：还没收到结果的调用标「已停止」，不再像还在跑 */
+/**
+ * @param stopped 用户停止了这一轮：没收到结果的步骤标「已停止」
+ * @param turnFailed 这一轮失败或断线结束：没收到结果的步骤标「未完成」，不再像还在跑
+ *                   （不叫 failed：组内已有同名变量表示失败次数）
+ */
+export function toolCallsToTasks(calls: SearchCall[], running: boolean, stopped = false, turnFailed = false): TaskItem[] {
   return groupAdjacent(calls).map(({ name, list, start }) => {
     const failed = list.filter((c) => c.isError).length
     const done = list.filter((c) => c.done === true).length
@@ -48,7 +54,10 @@ export function toolCallsToTasks(calls: SearchCall[], running: boolean): TaskIte
           /* 还没收到结果帧的那一条在跑：这一行扫光 */
           running: running && call.done !== true,
           /* 失败标记优先：出错时最该看到的是「失败了」，不是它碰了哪个文件 */
-          chips: call.isError ? [{ label: '失败', tone: 'error' as const }] : (chips.length > 0 ? chips : undefined),
+          chips: call.isError ? [{ label: '失败', tone: 'error' as const }]
+            : stopped && call.done !== true ? [{ label: '已停止' }]
+            : turnFailed && !running && call.done !== true ? [{ label: '未完成', tone: 'error' as const }]
+            : (chips.length > 0 ? chips : undefined),
         }
       }),
     }

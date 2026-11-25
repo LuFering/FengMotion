@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 
 export async function timelineAdapter(workDir, nodeModules, prefix) {
   const real = path.join(nodeModules, 'remotion/dist/esm/index.mjs')
@@ -65,7 +65,10 @@ export function Composition(props) {
 
 export function createTimelineCollector() {
   const frames = new Map()
-  const prefix = `fengmotion-timeline-${randomUUID()}-`
+  /* 固定前缀：前缀会写进打包产物，随机值会让每次打包内容都不同，打包缓存无法命中。
+     前缀只用于把轨道数据和工程自己的 artifact 分开；工程伪造同名 artifact
+     只影响它自己的轨道清单，且仍要通过 manifestFromFrames 的校验。 */
+  const prefix = 'fengmotion-timeline-v1-'
   return {
     prefix,
     onArtifact({ filename, frame, content }) {

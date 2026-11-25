@@ -17,6 +17,7 @@
 .fxlib,
 .fx-modal,
 .fx-wf,
+.fx-cmp,
 .rfc,
 #pane-flow {
   --panel: #16171d;
@@ -47,6 +48,7 @@ html[data-theme='light'] .wfl,
 html[data-theme='light'] .fxlib,
 html[data-theme='light'] .fx-modal,
 html[data-theme='light'] .fx-wf,
+html[data-theme='light'] .fx-cmp,
 html[data-theme='light'] .rfc,
 html[data-theme='light'] #pane-flow {
   --panel: #fcfcfd;
@@ -70,6 +72,7 @@ html[data-theme='tactile'] .wfl,
 html[data-theme='tactile'] .fxlib,
 html[data-theme='tactile'] .fx-modal,
 html[data-theme='tactile'] .fx-wf,
+html[data-theme='tactile'] .fx-cmp,
 html[data-theme='tactile'] .rfc,
 html[data-theme='tactile'] #pane-flow {
   --panel: #eae6da;

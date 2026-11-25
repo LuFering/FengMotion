@@ -2,7 +2,7 @@
 /**
  * 无头 Chromium 三主题通用截图脚本（Playwright 兜底验收用）。
  *
- * 当 T3 Code 内置 preview_snapshot 连续报「不出画面帧」（如网页/手机端操作、
+ * 当开发环境内置的 preview_snapshot 连续报「不出画面帧」（如网页/手机端操作、
  * 桌面端窗口在后台或未展开预览面板）时，改用本脚本截图并用 Read 核对 PNG。
  *
  * 用法（在 frontend/ 目录下执行）：

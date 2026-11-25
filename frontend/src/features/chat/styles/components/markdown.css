@@ -54,6 +54,10 @@
   margin: 0 0 10px;
   padding-inline-start: 22px;
 }
+/* Tailwind 基础层把 ul / ol 的 list-style 清成了 none，这里补回来，下面 ::marker 的配色才有落点 */
+.md ul { list-style: disc; }
+.md ul ul { list-style: circle; }
+.md ol { list-style: decimal; }
 .md li {
   margin: 2px 0;
 }
@@ -177,7 +181,7 @@
 
 /* ── 代码块 ──────────────────────────────────────────────────── */
 
-/* 2026-11-24 参考 T3 Code：圆角 12 → 8，头部一行（语言名 + 复制），上下外边距 10 */
+/* 2026-11-24 参考开源对话客户端：圆角 12 → 8，头部一行（语言名 + 复制），上下外边距 10 */
 .md-code {
   position: relative;
   margin: 10px 0;
@@ -262,4 +266,29 @@ html[data-theme='tactile'] .md-code-body .shiki span {
 html[data-theme='light'] .md-code,
 html[data-theme='tactile'] .md-code {
   background: color-mix(in srgb, var(--hole) 55%, #fff 45%);
+}
+
+/* ── 流式淡入 ──────────────────────────────────────────────────
+   流式中新插入的块（段落、标题、列表、表格、代码块）以及列表项、表格行淡入一次，只动透明度。
+   @starting-style 只在元素首次插入时生效，规则又只挂在 data-streaming 上，
+   所以已显示的内容不重播，打开历史消息也不会淡入。
+   行内代码和文件标签要等闭合后才放出（model/markdownBlocks 的 holdBackInline），
+   出现时所在段落往往已经显示了，所以给它们单独淡入一次，跟周围的文字一起变化。 */
+@media (prefers-reduced-motion: no-preference) {
+  .md[data-streaming] > *,
+  .md[data-streaming] li,
+  .md[data-streaming] tr,
+  .md[data-streaming] .md-inline-code,
+  .md[data-streaming] .md-file {
+    transition: opacity 600ms ease-out;
+  }
+  @starting-style {
+    .md[data-streaming] > *,
+    .md[data-streaming] li,
+    .md[data-streaming] tr,
+    .md[data-streaming] .md-inline-code,
+    .md[data-streaming] .md-file {
+      opacity: 0;
+    }
+  }
 }

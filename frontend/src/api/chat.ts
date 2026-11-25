@@ -81,6 +81,14 @@ export interface ChatResource {
     },
   ): Promise<UploadedAttachment>
   /**
+   * 已上传图片附件的可访问地址（`GET /api/uploads/{fileId}`）。
+   *
+   * 返回完整地址，直接给 `<img src>` 用：打包态后端端口是动态的，相对路径会打到前端 dev server。
+   * 后端只放行 png / jpeg / webp / gif，其他类型或文件不在时返回 404，
+   * 所以调用方只应对图片附件取这个地址，加载失败时退回文件卡片。
+   */
+  attachmentUrl(fileId: string): string
+  /**
    * 让服务端真正停下这条会话正在跑的那一轮。
    *
    * 必须调它，不能只 abort 前端那条 SSE：SDK 协议没有 cancel，
@@ -191,6 +199,10 @@ export function createChatResource(http: HttpClient): ChatResource {
         signal: options.signal,
         onProgress: options.onProgress,
       })
+    },
+
+    attachmentUrl(fileId) {
+      return http.url(`/uploads/${encodeURIComponent(fileId)}`)
     },
 
     async sendMessage(sessionId, body, options = {}) {

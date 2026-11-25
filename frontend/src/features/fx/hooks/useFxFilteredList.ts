@@ -1,9 +1,11 @@
 import { useMemo } from 'react'
 import { searchBlob } from '@/features/fx/model/fxRecipe'
-import type { FxTechnique, FxCategory, FxExecType, FxImpl, FxInputKind } from '@/features/fx/model/fxTechniques'
+import type { FxTechnique, FxCategory, FxExecType, FxImpl, FxInputKind, FxKind } from '@/features/fx/model/fxTechniques'
 import type { FxLibState, Scope, SortKey } from '@/features/fx/model/fxLibraryStore'
 
 export interface UseFxFilteredListArgs {
+  /** 顶层类型：组件特效 / 镜头 / 创作风格；'all' 不限 */
+  kind: FxKind | 'all'
   cat: FxCategory | 'all'
   exec: 'all' | FxExecType
   impl: 'all' | FxImpl
@@ -21,7 +23,7 @@ export interface UseFxFilteredListArgs {
 }
 
 /** 按搜索词、浏览范围和各项筛选算出技法库的可见列表、排序结果、分面计数与当前选中的技法。 */
-export function useFxFilteredList({ cat, exec, impl, inputKind, lib, maxComplexity, previewKind, query, scope, selectedId, semanticOrder, sort, sourceFilter, techniques }: UseFxFilteredListArgs) {
+export function useFxFilteredList({ kind, cat, exec, impl, inputKind, lib, maxComplexity, previewKind, query, scope, selectedId, semanticOrder, sort, sourceFilter, techniques }: UseFxFilteredListArgs) {
   /** 只应用搜索：分类/范围的计数不受其它分面影响，避免数字塌陷 */
   const searched = useMemo(() => {
     const key = query.trim().toLowerCase()
@@ -39,17 +41,31 @@ export function useFxFilteredList({ cat, exec, impl, inputKind, lib, maxComplexi
     return [...semantic, ...rest]
   }, [query, techniques, semanticOrder])
 
+  /* 类型计数只受搜索影响，切换类型时各页签数字不塌陷 */
+  const kindCounts = useMemo(() => {
+    const m = new Map<FxKind, number>()
+    for (const t of searched) { const k = t.kind ?? 'component'; m.set(k, (m.get(k) ?? 0) + 1) }
+    return m
+  }, [searched])
+
+  /* 当前类型页签内的搜索结果：范围计数、分类计数都以它为准，切到「创作风格」时「全部」显示 51 而不是 379 */
+  const kindSearched = useMemo(
+    () => (kind === 'all' ? searched : searched.filter((t) => (t.kind ?? 'component') === kind)),
+    [searched, kind],
+  )
+
   const scoped = useMemo(() => {
-    if (scope === 'featured') return searched.filter((t) => t.featured)
-    if (scope === 'favorites') return searched.filter((t) => lib.favorites.includes(t.id))
+    const base = kindSearched
+    if (scope === 'featured') return base.filter((t) => t.featured)
+    if (scope === 'favorites') return base.filter((t) => lib.favorites.includes(t.id))
     if (scope === 'recent') {
       const order = new Map(lib.recent.map((id, i) => [id, i]))
-      return searched
+      return base
         .filter((t) => order.has(t.id))
         .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
     }
-    return searched
-  }, [searched, scope, lib])
+    return base
+  }, [kindSearched, scope, lib])
 
   const sources = useMemo(() => {
     const counts = new Map<string, number>()
@@ -93,14 +109,14 @@ export function useFxFilteredList({ cat, exec, impl, inputKind, lib, maxComplexi
 
   const counts = useMemo(() => {
     const category = new Map<FxCategory, number>()
-    for (const t of searched) category.set(t.category, (category.get(t.category) ?? 0) + 1)
+    for (const t of kindSearched) category.set(t.category, (category.get(t.category) ?? 0) + 1)
     return {
       category,
-      featured: searched.filter((t) => t.featured).length,
-      favorites: searched.filter((t) => lib.favorites.includes(t.id)).length,
-      recent: searched.filter((t) => lib.recent.includes(t.id)).length,
+      featured: kindSearched.filter((t) => t.featured).length,
+      favorites: kindSearched.filter((t) => lib.favorites.includes(t.id)).length,
+      recent: kindSearched.filter((t) => lib.recent.includes(t.id)).length,
     }
-  }, [searched, lib])
+  }, [kindSearched, lib])
 
   const techActiveCount =
     (exec !== 'all' ? 1 : 0) +
@@ -109,5 +125,5 @@ export function useFxFilteredList({ cat, exec, impl, inputKind, lib, maxComplexi
     (maxComplexity < 5 ? 1 : 0) +
     (previewKind !== 'all' ? 1 : 0)
   const activeCount = techActiveCount + (cat !== 'all' ? 1 : 0) + (sourceFilter ? 1 : 0)
-  return { current, searched, counts, activeCount, sources, visible, sorted, uniformExec }
+  return { current, searched, kindSearched, counts, kindCounts, activeCount, sources, visible, sorted, uniformExec }
 }

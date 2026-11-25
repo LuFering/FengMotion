@@ -93,10 +93,12 @@ data: {"type":"end"}
 - 自动出片：会话属于项目、且这一轮改动了工程源码（`src/`、`public/`、`film.config.json`、`package.json`）时，后端在 `completed` 之后渲染一次，按顺序发 `render` 帧：`{ type:"render", state:"rendering", message }`，渲染期间每 15 秒一帧 `heartbeat`，最后 `state` 为 `rendered`（带 `version`、`artifactPath`）、`failed` 或 `skipped`（没有可用的 `film.config.json` 入口，或项目正在制作/渲染）。源码没变时不发。这一轮失败（非用户停止）时同样先渲染，`render` 帧在 `error` 之前。
 - `task` 可在 `completed` 前后出现；前端据 `taskId` 另开任务事件流。
 - 流中错误：`event: error` + `ApiErrorDetail`；不得用半截文本冒充完成。
+- 用户停止（2026-11-25）：`POST …/stream/stop` 关掉引擎进程后，最多等 5 秒，让这一轮把已输出的正文、工具调用、思考存成一条助手消息再返回 `{ stopped: true }`。这条消息带 `status: "stopped"`，正文不追加说明文字；流里只发 `stopped` 帧，不发 `completed`。什么都还没输出时不存。前端收到确认后保留界面上的半截回复、标「已停止」，再重读历史；没收到结果的工具调用显示「已停止」。正常完成或失败的消息不带 `status`。
 - 一轮的运行与订阅分开：后端在自己的线程里跑一轮，每一帧带 `id`（这一轮内从 1 递增）存进缓冲；回复流请求只是订阅，先补发、再推后续，等待期间每 15 秒一帧 `heartbeat`。请求断开不影响这一轮，它照常跑完、落库、出片。没有前台时长、不再转后台（不再发 `background` 帧），只有一个 6 小时的防卡死兜底。
 - 同一条用户消息只跑一次：再次订阅（含跑完之后）都是补发。可选查询参数：`attach=true` 只接上已有的一轮，没有就返回 409 `turn_not_running`，不新开；带 `Last-Event-ID` 时同样只接上；`rerun=true` 表示用户点了「重新执行」，上一轮跑完了也再跑一次。另一条消息的一轮还在跑时返回 409 `session_busy`。每个会话只保留最近一轮的缓冲，后端重启后清空。
 - 没跑完的一轮（引擎失败、进程退出，用户主动停止除外）：已有正文或工具调用时存成一条回复，正文末尾标明「这一轮没有完成：原因」，先发 `completed` 再发 `error`。
-- 断线重连：`Last-Event-ID` 为这一轮内的帧序号，从它之后补发。
+- 断线重连：`Last-Event-ID` 为这一轮内的帧序号，从它之后补发。请求的序号早于缓冲里最早的一帧时返回 409 `turn_replay_expired`（实时缓冲已过期，结果从已保存的消息记录读）。
+- 前端处理（2026-11-25）：`session_busy`、`turn_not_running`、`turn_replay_expired` 是终态码，报一次就停，不再重连；其余断线按传输抖动静默重连，用完重连次数才报错。`turn_replay_expired` 不当作失败：保留界面上已有的内容、结束流式态，强制重读一次历史。其他错误发生时回复已有正文、思考或工具调用，就保留并标失败，不删；`completed` 之后的 `error` 不改动这条回复。
 
 ## 5. 会话与任务的关系
 
@@ -110,5 +112,6 @@ data: {"type":"end"}
 - Agent 未连接：`503 agent_unavailable`；消息不落库（或落库标 `failed`），不得假装已发送。
 - 不允许把模型思考过程、工具调用参数明文写进 `text`；只给结论与可观察动作。
 - 附件必须先上传为 `Asset` 或上传会话，再以 `fileId` 引用；不在消息里传 base64。
+- 已实现（2026-11-25）：`GET /api/uploads/{fileId}` 读回已上传的对话附件，**只放行** png / jpeg / webp / gif 四种栅格图片（按落盘扩展名定类型，带 `X-Content-Type-Options: nosniff`、`Cache-Control: private, max-age=30 天`）。非图片或文件不在返回 404 `not_found`，id 格式不对返回 400 `validation_error`，响应不含路径。前端用 `chat.attachmentUrl(fileId)` 拼完整地址给历史消息的图片缩略图；加载失败退回文件卡片。
 - 对话历史是项目数据，跨项目不可见；不提供全局聊天列表。
 - 演示模式的助手回复必须带 `demo: true`，并明确「演示模式，未连接 Agent」。

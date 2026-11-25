@@ -13,6 +13,8 @@ import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { ContextBreakdown } from '@/api/contracts'
 
 export interface UseServerReplyArgs {
+  /** 屏幕上当前会话的 id（Conversation 每次渲染更新）：迟到的回调据此判断还能不能写本轮状态 */
+  activeSessionRef: React.RefObject<string | null>
   activeThread: Session | null
   backendModels: HarnessModel[]
   chat: ConversationProps['chat']
@@ -42,7 +44,7 @@ export interface UseServerReplyArgs {
 }
 
 /** 对话区发起服务端会话的一轮回复，并把回复流的各类事件写回消息与本轮状态；同时提供停止入口。 */
-export function useServerReply({ activeThread, backendModels, chat, clearRoundTrace, deliverablesRef, effectiveEffort, effectiveModel, harnessId, lastUserId, loadMessages, messages, props, selectedHarness, setAgentPhase, setBreakdown, setContextUsed, setContextWindow, setJobs, setPending, setPendingStartedAt, setReplyNote, setStopping, setToolsTokens, setUnfinishedReply, setUsage, streamStopRef }: UseServerReplyArgs) {
+export function useServerReply({ activeSessionRef, activeThread, backendModels, chat, deliverablesRef, effectiveEffort, effectiveModel, harnessId, lastUserId, loadMessages, messages, props, selectedHarness, setAgentPhase: setAgentPhaseRaw, setBreakdown: setBreakdownRaw, setContextUsed: setContextUsedRaw, setContextWindow: setContextWindowRaw, setJobs: setJobsRaw, setPending: setPendingRaw, setPendingStartedAt: setPendingStartedAtRaw, setReplyNote: setReplyNoteRaw, setStopping: setStoppingRaw, setToolsTokens: setToolsTokensRaw, setUnfinishedReply: setUnfinishedReplyRaw, setUsage: setUsageRaw, streamStopRef }: UseServerReplyArgs) {
   /**
    * 服务端会话的回复流（SSE）。
    *
@@ -53,10 +55,25 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
    *
    * 真接上 Agent 之后这里不用改：delta/completed 走与演示适配器同一套收尾逻辑。
    */
+  /* 一轮回复的回调可能在用户切到别的会话之后才到。阶段、用量、上下文、后台任务、提示这些是
+     组件级的「本轮」状态，只属于屏幕上那条会话：写之前核对这一轮的会话还在屏幕上，
+     否则 A 会话的阶段和用量会出现在 B 会话里。消息本身按 id 写，不受影响。 */
+  const scoped = (sessionId: string) => {
+    const guard = <A extends unknown[]>(fn: (...args: A) => void) => (...args: A) => {
+      if (activeSessionRef.current === sessionId) fn(...args)
+    }
+    return {
+      setAgentPhase: guard(setAgentPhaseRaw), setBreakdown: guard(setBreakdownRaw), setContextUsed: guard(setContextUsedRaw),
+      setContextWindow: guard(setContextWindowRaw), setJobs: guard(setJobsRaw), setPending: guard(setPendingRaw),
+      setPendingStartedAt: guard(setPendingStartedAtRaw), setReplyNote: guard(setReplyNoteRaw), setStopping: guard(setStoppingRaw),
+      setToolsTokens: guard(setToolsTokensRaw), setUnfinishedReply: guard(setUnfinishedReplyRaw), setUsage: guard(setUsageRaw),
+    }
+  }
   /* attach：只接上还在跑（或刚跑完）的那一轮，不新开；rerun：用户点了「重新执行」 */
   const startServerReply = (mode: { attach?: boolean; rerun?: boolean } = {}) => {
     const sessionId = props.activeSessionId
     if (!sessionId) return
+    const { setAgentPhase, setBreakdown, setContextUsed, setContextWindow, setJobs, setPending, setPendingStartedAt, setReplyNote, setToolsTokens, setUnfinishedReply, setUsage } = scoped(sessionId)
     setUnfinishedReply(false)
     /* 开新一轮前只需断掉本地旧流，**不能**调 streamStopRef ——
        它内部会请求后端 /stop，等于每次发送都先给上一轮发一次停止请求。
@@ -64,6 +81,8 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
     streamStopRef.current = null
     const aiId = chat.startAiMessage({ demo: false, projectId: activeThread?.projectId ?? undefined, sessionId })
     let produced = false
+    /* 收到过 completed：失败时后端会先把已输出的内容存好并发 completed，再发 error，这时不再动这条消息 */
+    let completedSeen = false
     setPendingStartedAt(Date.now())
     setPending(true)
     // 新的一轮从零开始记工具调用：上一轮的记录属于上一条回复，留着会串味。
@@ -73,6 +92,7 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
     const handle = studioHttpApi().chat.stream(sessionId, {
       /* 推理增量进「思考过程」块，不进正文 */
       onReasoning: (_messageId, delta, position) => {
+        produced = true
         chat.appendAiReasoning(aiId, delta, position)
       },
       /* 这一轮改动了工程：后端自动渲染。进度写在回复下方，出片后通知工作台刷新 */
@@ -97,6 +117,7 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
       onCompleted: (message) => {
         chatStreamManager.notifyCompleted(sessionId)
         produced = true
+        completedSeen = true
         // 带上本轮工具记录：completed 到服务端消息读回之间有个异步空档，
         // 不先挂上去，列表会在这一瞬间闪空。
         chat.finishAiMessage(aiId, message.text, message.toolCalls, message.reasoning, message.todos,
@@ -112,8 +133,24 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
       },
       onError: (error) => {
         chatStreamManager.notifyError(sessionId, error.message || '回复流中断')
-        // 能力缺口：删掉占位，改用「Agent 未接入」说明，不当作回复失败
-        chat.removeMessage(aiId)
+        const code = error.details?.rawCode
+        if (code === 'turn_replay_expired') {
+          /* 实时缓冲过期不等于没有结果：这一轮多半已经存好了。
+             保留界面上已有的内容、结束流式态，读一次已保存的历史换成服务端那条。 */
+          chat.settleAiMessage(aiId)
+          setPending(false)
+          setPendingStartedAt(null)
+          setAgentPhase(null)
+          setReplyNote('实时连接断开太久，已改为读取已保存的消息记录。')
+          void loadMessages(sessionId, { force: true })
+          return
+        }
+        /* 已经输出了内容（正文、思考或工具调用）就保留并标失败，不删：用户至少能看到说到哪了。
+           什么都还没输出时才撤掉空占位（能力缺口另有说明）。completed 之后的 error 不动这条消息。 */
+        if (!completedSeen) {
+          if (produced) chat.failAiMessage(aiId, userMessageForError(error, '回复流中断了。'))
+          else chat.removeMessage(aiId)
+        }
         /* 记下这条失败，自动路径不再重试 —— 否则删掉占位后
            「最后一轮没有 AI 回复」又成立，effect 会无限重起流。 */
         const failedUser = [...messages].reverse().find((mm) => mm.role === 'user')
@@ -121,16 +158,19 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
         setPending(false)
         setPendingStartedAt(null)
         setAgentPhase(null)
-        if (error.details?.rawCode === 'turn_not_running') {
+        if (code === 'turn_not_running') {
           setUnfinishedReply(true)
           setReplyNote('这一轮没有完成，也没有保存回复（应用可能重启过）。')
           return
         }
+        /* 回复上已经挂了失败说明，就不再在底部重复一遍 */
+        if (produced && !completedSeen) return
         setReplyNote(error.isCapabilityGap
           ? 'Agent 暂时不可用：这条消息已保存在服务端，但没有收到回复。'
           : `没有拿到回复：${userMessageForError(error, '回复流中断了。')}`)
       },
       onStatus: (status) => {
+        if (status.phase === 'tool') produced = true
         chat.recordToolCall(aiId, status)
         if (status.phase === 'thinking') {
           setAgentPhase({ phase: 'thinking' })
@@ -236,18 +276,18 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
         /* 服务端确认了这一轮已停止（收到 stopped 事件）。
            注意：这里**不再**调用 chatStreamManager.stop —— 那会再发一次 /stop 请求，
            且会把已是 stopped 的状态重新广播一遍。清理只做本地。
-           注意保存边界：**用户那条消息在启动回复流之前就已经写入服务端了**
-           （见发送流程里 sendMessage 先于 stream），停止后不保存的是这条
-           未完成的 AI 回复 —— 半截正文撤掉，避免下次读历史时它又消失。
-           文案不能说成「这一轮没有保存」，那会让人以为自己的话也没了。 */
+           停止后后端会把已输出的内容存成一条 stopped 回复，这里保留界面上的半截回复、
+           标「已停止」，再重读一次历史换成服务端那条（重读后状态仍在）。 */
         /* 只清本地，且与 phase effect 去重：若管理器登记的「确认停止」标记
            已被 takeConfirmedStop 取走，说明那条路径已经清理过，这里不重复。
            反之（服务端主动推 stopped 事件、非用户点击）则在这里清理。 */
         const confirmed = chatStreamManager.takeConfirmedStop(sessionId)
         if (!confirmed) {
-          chat.removeMessage(aiId)
-          clearRoundTrace()
+          chat.stopAiMessage(aiId)
           setReplyNote(REPLY_STOPPED_NOTE)
+          if (props.threads.sessions.some((t) => t.id === sessionId && t.origin === 'server')) {
+            void loadMessages(sessionId, { force: true })
+          }
         }
         setPending(false)
         setPendingStartedAt(null)
@@ -255,6 +295,9 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
       },
       onBackground: (info) => {
         chatStreamManager.release(sessionId)
+        /* 这条消息也要结束流式态：不然动画一直转、操作条不出现、不能复制。
+           已输出的内容留着；空占位撤掉。任务跑完落库后重读历史会换成服务端那条。 */
+        chat.settleAiMessage(aiId)
         /* 超时转后台 ≠ 失败。任务还在跑，完成时会落库。
            这里必须放在 replyNote（中性说明）而不是失败提示里，
            否则用户会以为挂了而重发一遍 —— 那才是真的重复消耗。 */
@@ -282,7 +325,11 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
       stop: () => handle.close(),
       startedAt: Date.now(),
     })
-    streamStopRef.current = () => {
+    streamStopRef.current = () => stopReply(sessionId)
+  }
+  /** 停止某条会话正在进行的回复。切回仍在跑的会话时，Conversation 用它补上停止入口。 */
+  const stopReply = (sessionId: string) => {
+    const { setReplyNote, setStopping } = scoped(sessionId)
       /* 停止必须打到后端，而且**不能在这里顺手 close()**：
          管理器会在后端确认后自行断开本地流。这里若提前 close，
          就变成「先断 SSE、再等后端」—— 与设计相反：
@@ -309,7 +356,6 @@ export function useServerReply({ activeThread, backendModels, chat, clearRoundTr
           setReplyNote(`停止请求没有送达（${(outcome.error ?? '').slice(0, 60)}）。回复可能继续，请再点一次停止或稍后重新读取会话确认。`)
         }
       })
-    }
   }
-  return { startServerReply }
+  return { startServerReply, stopReply }
 }

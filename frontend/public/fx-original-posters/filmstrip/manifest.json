@@ -1,0 +1,132 @@
+{
+  "references/shots/camera/basic-3d-scene.md": {
+    "files": [
+      "0bb264f57fe3f699-0.jpg",
+      "0bb264f57fe3f699-1.jpg",
+      "0bb264f57fe3f699-2.jpg"
+    ],
+    "frames": [
+      22,
+      112,
+      201
+    ],
+    "duration": 225
+  },
+  "references/shots/camera/crash-zoom-punch.md": {
+    "files": [
+      "40317257e1a4f241-0.jpg",
+      "40317257e1a4f241-1.jpg",
+      "40317257e1a4f241-2.jpg"
+    ],
+    "frames": [
+      13,
+      65,
+      117
+    ],
+    "duration": 132
+  },
+  "references/shots/camera/cursor-flyover.md": {
+    "files": [
+      "db3fa866a5923441-0.jpg",
+      "db3fa866a5923441-1.jpg",
+      "db3fa866a5923441-2.jpg"
+    ],
+    "frames": [
+      23,
+      119,
+      215
+    ],
+    "duration": 240
+  },
+  "references/shots/camera/depth-layer-moves.md": {
+    "files": [
+      "14176882c67efac9-0.jpg",
+      "14176882c67efac9-1.jpg",
+      "14176882c67efac9-2.jpg"
+    ],
+    "frames": [
+      16,
+      82,
+      147
+    ],
+    "duration": 165
+  },
+  "references/shots/camera/graze-face-tour.md": {
+    "files": [
+      "097da831f65635f2-0.jpg",
+      "097da831f65635f2-1.jpg",
+      "097da831f65635f2-2.jpg"
+    ],
+    "frames": [
+      14,
+      74,
+      134
+    ],
+    "duration": 150
+  },
+  "references/shots/camera/overhead-camera-moves.md": {
+    "files": [
+      "c0ea9e8b01b77bf7-0.jpg",
+      "c0ea9e8b01b77bf7-1.jpg",
+      "c0ea9e8b01b77bf7-2.jpg"
+    ],
+    "frames": [
+      11,
+      59,
+      107
+    ],
+    "duration": 120
+  },
+  "references/shots/camera/space-camera-moves.md": {
+    "files": [
+      "f458b9fd3a73df3a-0.jpg",
+      "f458b9fd3a73df3a-1.jpg",
+      "f458b9fd3a73df3a-2.jpg"
+    ],
+    "frames": [
+      16,
+      84,
+      152
+    ],
+    "duration": 170
+  },
+  "references/shots/camera/steep-tilt-glide.md": {
+    "files": [
+      "e8f5ea3287b1ed29-0.jpg",
+      "e8f5ea3287b1ed29-1.jpg",
+      "e8f5ea3287b1ed29-2.jpg"
+    ],
+    "frames": [
+      11,
+      59,
+      107
+    ],
+    "duration": 120
+  },
+  "references/shots/camera/tension-camera-moves.md": {
+    "files": [
+      "cc2a6cc858cf41b5-0.jpg",
+      "cc2a6cc858cf41b5-1.jpg",
+      "cc2a6cc858cf41b5-2.jpg"
+    ],
+    "frames": [
+      16,
+      84,
+      152
+    ],
+    "duration": 170
+  },
+  "references/shots/camera/terminal-3d.md": {
+    "files": [
+      "b749b5759b3453fb-0.jpg",
+      "b749b5759b3453fb-1.jpg",
+      "b749b5759b3453fb-2.jpg"
+    ],
+    "frames": [
+      24,
+      122,
+      220
+    ],
+    "duration": 246
+  }
+}

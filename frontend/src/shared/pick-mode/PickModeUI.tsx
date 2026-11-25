@@ -32,8 +32,10 @@ export function PickButton({
 
 /** 底部确认条：报数 / 全选 / 取消 / 确认 */
 export function PickBar({
-  count, total, onSelectAll, onCancel, onConfirm, noun = '项',
+  count, total, onSelectAll, onCancel, onConfirm, noun = '项', extra,
 }: {
+  /** 库自己的附加动作（如特效库的「对比」），放在取消/确认之前；不传则与原样一致 */
+  extra?: ReactNode
   count: number
   /** 当前可见条数，用于「全选当前 N 项」 */
   total: number
@@ -50,6 +52,7 @@ export function PickBar({
       <button type="button" className="pk-bar-all" onClick={onSelectAll}>
         全选当前 {total} {noun}
       </button>
+      {extra}
       <span className="pk-bar-sep" aria-hidden="true" />
       <button type="button" className="pk-bar-cancel" onClick={onCancel}>取消</button>
       <button type="button" className="pk-bar-ok" disabled={count === 0} onClick={onConfirm}>

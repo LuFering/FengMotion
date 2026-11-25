@@ -20,7 +20,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,7 +88,10 @@ class ShotCandidateApiTest {
         mvc.perform(post(PREVIEW, project.id(), 1).contentType(MediaType.APPLICATION_JSON).content(requestBody))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.candidateId").value(candidateId));
-        verify(renderer, org.mockito.Mockito.times(1)).render(any(), any(), any());
+        /* 候选稿预览必须走 PREVIEW 档；确认才按 FINAL（三参数默认）重渲。 */
+        verify(renderer, org.mockito.Mockito.times(1)).render(any(), any(), any(),
+                org.mockito.ArgumentMatchers.eq(ProjectFilmRenderer.Quality.PREVIEW));
+        verify(renderer, never()).render(any(), any(), any());
 
         assertEquals(originalHash, ProjectSourceFingerprint.compute(root));
         assertEquals(1, scenes.listVersions(project.id()).size());
@@ -141,6 +143,7 @@ class ShotCandidateApiTest {
                 .andExpect(jsonPath("$.error.code").value("scene_version_conflict"));
 
         verify(renderer, never()).render(any(), any(), any());
+        verify(renderer, never()).render(any(), any(), any(), any());
     }
 
     @Test
@@ -150,7 +153,7 @@ class ShotCandidateApiTest {
         Path root = Path.of(project.rootPath());
         String originalHash = ProjectSourceFingerprint.compute(root);
         String candidateId = UUID.randomUUID().toString();
-        when(renderer.render(any(), any(), any())).thenAnswer(invocation -> {
+        when(renderer.render(any(), any(), any(), any())).thenAnswer(invocation -> {
             Path output = invocation.getArgument(2);
             Files.createDirectories(output.getParent());
             Files.writeString(output, "partial");
@@ -176,9 +179,10 @@ class ShotCandidateApiTest {
         Path root = Path.of(project.rootPath());
         String originalHash = ProjectSourceFingerprint.compute(root);
         String candidateId = UUID.randomUUID().toString();
-        AtomicInteger calls = new AtomicInteger();
+        /* 预览走 PREVIEW 四参数重载；确认走三参数（FINAL）并失败。 */
+        when(renderer.render(any(), any(), any(), any()))
+                .thenAnswer(invocation -> renderTo(invocation.getArgument(2), 60, 960, 540, 30));
         when(renderer.render(any(), any(), any())).thenAnswer(invocation -> {
-            if (calls.incrementAndGet() == 1) return renderTo(invocation.getArgument(2), 60, 960, 540, 30);
             Path output = invocation.getArgument(2);
             Files.createDirectories(output.getParent());
             Files.writeString(output, "partial-final");
@@ -206,11 +210,11 @@ class ShotCandidateApiTest {
         Path root = Path.of(project.rootPath());
         String originalHash = ProjectSourceFingerprint.compute(root);
         String candidateId = UUID.randomUUID().toString();
-        AtomicInteger calls = new AtomicInteger();
+        when(renderer.render(any(), any(), any(), any())).thenAnswer(invocation -> renderTo(invocation.getArgument(2),
+                ((ProjectFilmConfig.FilmConfig) invocation.getArgument(1)).shotTimeline().durationInFrames(), 960, 540, 30));
         when(renderer.render(any(), any(), any())).thenAnswer(invocation -> {
             Path source = invocation.getArgument(0);
             int frames = ((ProjectFilmConfig.FilmConfig) invocation.getArgument(1)).shotTimeline().durationInFrames();
-            if (calls.incrementAndGet() == 1) return renderTo(invocation.getArgument(2), frames, 960, 540, 30);
             assertEquals("fm-candidate-" + candidateId.replace("-", ""), Files.readString(source.resolve("film.config.json")).contains(candidateId.replace("-", ""))
                     ? "fm-candidate-" + candidateId.replace("-", "") : "missing candidate source");
             assertEquals(Optional.of(2L), scenes.commitWithSnapshot(project.id(), 1, baseFilm, null,
@@ -307,11 +311,14 @@ class ShotCandidateApiTest {
     }
 
     private void mockSuccessfulRender() throws Exception {
-        when(renderer.render(any(), any(), any())).thenAnswer(invocation -> {
+        org.mockito.stubbing.Answer<ProjectFilmRenderer.Result> success = invocation -> {
             ProjectFilmConfig.FilmConfig config = invocation.getArgument(1);
             return renderTo(invocation.getArgument(2), config.shotTimeline().durationInFrames(),
                     config.shotTimeline().width(), config.shotTimeline().height(), config.shotTimeline().fps());
-        });
+        };
+        /* 预览走四参数（PREVIEW），确认走三参数（FINAL），两条都要接住。 */
+        when(renderer.render(any(), any(), any())).thenAnswer(success);
+        when(renderer.render(any(), any(), any(), any())).thenAnswer(success);
     }
 
     private ProjectFilmRenderer.Result renderTo(Path output, int frames, int width, int height, int fps) throws Exception {

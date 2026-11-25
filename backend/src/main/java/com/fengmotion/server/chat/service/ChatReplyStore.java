@@ -24,6 +24,13 @@ final class ChatReplyStore {
     ChatMessage append(String sessionId, String text, String reasoning,
                        JsonNode toolCalls, JsonNode todos, JsonNode usage,
                        JsonNode deliverables, JsonNode reasoningSegments) {
+        return append(sessionId, text, reasoning, toolCalls, todos, usage, deliverables, reasoningSegments, null);
+    }
+
+    /** @param replyStatus 回复状态；null 为正常完成，{@link ChatMessage#STATUS_STOPPED} 为用户中途停止 */
+    ChatMessage append(String sessionId, String text, String reasoning,
+                       JsonNode toolCalls, JsonNode todos, JsonNode usage,
+                       JsonNode deliverables, JsonNode reasoningSegments, String replyStatus) {
         String body = text == null || text.isBlank() ? "" : text;
         return transactions.execute(status -> {
             messages.acquireWriteLock();
@@ -47,6 +54,7 @@ final class ChatReplyStore {
                     // 空数组同样存 null：没有交付时读回来仍是「没有」。
                     deliverables == null || deliverables.isEmpty() ? null : deliverables,
                     reasoningSegments == null || reasoningSegments.isEmpty() ? null : reasoningSegments,
+                    replyStatus,
                     now));
             sessions.touch(sessionId, now);
             return saved;

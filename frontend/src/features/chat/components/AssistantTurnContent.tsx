@@ -9,7 +9,7 @@ import { splitAssistantTurn } from '@/features/chat/model/assistantTurn'
  */
 export function AssistantTurnContent({ text, tools = [], reasoning = [], renderText, renderTools, renderReasoning, hideProcess = false }: {
   text: string
-  /** 一轮结束后收起执行过程：只留交付正文（最后一段工具调用之后的正文）。正文块的 key 不变，正在逐字输出的段落不会被重建 */
+  /** 一轮结束后收起执行过程：只留交付正文（最后一段工具调用之后的正文）。正文块的 key 不变，正在按行放出的段落不会被重建 */
   hideProcess?: boolean
   tools?: ChatMessageToolCall[]
   reasoning?: ChatReasoningSegment[]

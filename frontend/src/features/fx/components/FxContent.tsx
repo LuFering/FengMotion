@@ -5,14 +5,20 @@ import { originalSceneLoader } from '@/features/fx/components/fxOriginalRegistry
 import { setAssetDragData } from '@/features/assets/hooks/usePendingAssets'
 import { setDragGhost, clearDragGhost } from '@/shared/pick-mode/dragGhost'
 import { SilentVideoPreview } from '@/shared/components/SilentVideoPreview'
-import { FxPreviewBoundary, FxOriginalWavesPreview } from '@/features/fx/components/FxPreview'
-import { Suspense, useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/shared/ui/button'
 import { PickCheck } from '@/shared/pick-mode/PickModeUI'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Star01 } from '@untitledui/icons'
 import { categoryLabel, execLabel } from '@/features/fx/model/fxFilters'
-import { sourceCategory } from '@/features/fx/model/fxDisplay'
+import { cardTitle, sectionLayout, sourceCategory, subcategoryOf } from '@/features/fx/model/fxDisplay'
+import { FX_KINDS } from '@/features/fx/model/fxTechniques'
 import { resolvePoster } from '@/features/fx/components/fxPoster'
+import { FxSectionNav, sectionAnchorId } from '@/features/fx/components/FxSectionNav'
+import { filmstripUrls, useFilmstrips } from '@/features/fx/hooks/useFilmstrips'
+import { FxRenderStatus } from '@/features/fx/components/FxRenderStatus'
+import { previewFileUrl } from '@/features/fx/services/fxPreviewService'
+import type { FxPreviews } from '@/features/fx/hooks/useFxPreviews'
 import type { FxGroup } from '@/features/fx/model/fxDisplay'
 import type { FxTechnique } from '@/features/fx/model/fxTechniques'
 import type { FxLibState, Scope } from '@/features/fx/model/fxLibraryStore'
@@ -35,6 +41,8 @@ export interface FxContentProps {
   openDrawer: (id: string) => void
   originalPosters: Record<string, { file: string; frame: number; frameSource: string; checksum: string }>
   pick: PickMode
+  /** 后台渲染的预览视频状态（见 useFxPreviews） */
+  previews: FxPreviews
   query: string
   resetAll: () => void
   scope: Scope
@@ -50,10 +58,26 @@ export interface FxContentProps {
 }
 
 /** 技法库的主内容区：读取中/失败/空状态，以及技法卡片网格（悬停预览、收藏、加入待发送、拖拽与多选）。 */
-export function FxContent({ activeCount, addFxToPending, catalogError, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, originalPosters, pick, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, uniformExec, visible, workflowFor }: FxContentProps) {
+export function FxContent({ activeCount, addFxToPending, catalogError, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, uniformExec, visible, workflowFor }: FxContentProps) {
+  /* 悬停停留计时：停满 120ms 才把未生成的预览排进渲染队列，鼠标扫过一排卡片时不会每张都排 */
+  const dwell = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (dwell.current) clearTimeout(dwell.current) }, [])
   const scrollRef = useRef<HTMLDivElement>(null)
+  const filmstrips = useFilmstrips()
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }) }, [scrollKey])
+  /* 卡片墙不再实时播源码（改播后台渲染的视频），所以不再空闲预拉播放器模块 */
+  /* 合成横排里展开成网格的行；可同时展开多行 */
+  const [expandedRows, setExpandedRows] = useState<Set<string>>(() => new Set())
+  const toggleRow = (id: string) => setExpandedRows((prev) => {
+    const next = new Set(prev)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+  const showNav = Boolean(groups && groups.length > 1 && !catalogLoading && !catalogError && visible.length > 0)
   return (
+    <>
+    {showNav && groups && <FxSectionNav groups={groups} scrollRef={scrollRef} />}
     <div className="fx-content" ref={scrollRef}>
       {catalogLoading ? (
         /* 加载中与「没有技法」必须分开：技法目录来自服务端，
@@ -92,18 +116,49 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
         groups ? (
           /* 按分类分段：段标题吸顶，滚到哪一段一眼可见（契约 §6） */
           <div className="fx-groups">
-            {groups.map((g) => (
-              <section key={g.id} className="fx-group" aria-label={`${g.label}，${g.items.length} 项`}>
-                <h2 className="fx-group-head">{g.label}<em>{g.items.length}</em></h2>
-                <div className="fx-grid">{g.items.map(renderCard)}</div>
-              </section>
-            ))}
+            {groups.map((g) => {
+              /* 转场 / 粒子：段内小组（前端按名称归类，标题旁注明）；
+                 合成：没有搜索词时按来源子类横排，每行可「查看全部」展开成网格 */
+              const layout = sectionLayout(g.items, g.category, Boolean(query.trim()))
+              return (
+                <section key={g.id} id={sectionAnchorId(g.id)} className="fx-group" data-cat={g.category ?? 'sub'} data-layout={layout.mode} aria-label={`${g.label}，${g.items.length} 项`}>
+                  <h2 className="fx-group-head">
+                    {g.label}<em>{g.items.length}</em>
+                    {layout.mode === 'sub' && <span className="fx-group-note">小组按名称归类</span>}
+                    {layout.mode === 'rows' && <span className="fx-group-note">按来源子类分组 · {layout.parts.length} 组</span>}
+                  </h2>
+                  {layout.mode === 'sub' && layout.parts.map((s) => (
+                    <div key={s.id} className="fx-sub" data-sub={s.id} role="group" aria-label={`${s.label}，${s.items.length} 项`}>
+                      <h3 className="fx-sub-head">{s.label}<em>{s.items.length}</em></h3>
+                      <div className="fx-grid">{s.items.map(renderCard)}</div>
+                    </div>
+                  ))}
+                  {layout.mode === 'rows' && layout.parts.map((r) => {
+                    const open = expandedRows.has(r.id)
+                    return (
+                      <div key={r.id} className="fx-sub fx-row" data-open={open || undefined} role="group" aria-label={`${r.label}，${r.items.length} 项`}>
+                        <h3 className="fx-sub-head">
+                          {r.label}<em>{r.items.length}</em>
+                          <span className="fx-row-src">{r.source}</span>
+                          <Button type="button" variant="ghost" size="xs" className="fx-row-more" aria-expanded={open} onClick={() => toggleRow(r.id)}>
+                            {open ? '收起' : '查看全部'}
+                          </Button>
+                        </h3>
+                        <div className={open ? 'fx-grid' : 'fx-grid fx-row-track'}>{r.items.map(renderCard)}</div>
+                      </div>
+                    )
+                  })}
+                  {layout.mode === 'flat' && <div className="fx-grid">{g.items.map(renderCard)}</div>}
+                </section>
+              )
+            })}
           </div>
         ) : (
           <div className="fx-grid">{sorted.map(renderCard)}</div>
         )
       )}
     </div>
+    </>
   )
 
   /* 函数声明会提升，放在 return 之后只是为了让上面的结构先读到 */
@@ -112,8 +167,12 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
             const hasOriginal = Boolean(originalSceneLoader(t.sourceProject, t.sourcePath))
             const previewActive = !drawerOpen && !workflowFor && (focusedPreviewId ?? hoveredPreviewId) === t.id
             const poster = resolvePoster(t, originalPosters)
+            /* 原始场景的预览视频由后端离线渲染；stale（源码改过）时旧视频照常可播 */
+            const previewItem = hasOriginal ? previews.itemFor(t.sourceProject, t.sourcePath) : null
+            const renderedSrc = previewFileUrl(previewItem?.file)
             const subCategory = sourceCategory(t)
             const intent = t.intent?.trim()
+            const heading = cardTitle(t, Boolean(groups))
             return (
               <article
                 key={t.id}
@@ -124,8 +183,19 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                 data-added={fxInPending(t.id) || undefined}
                 data-pickmode={pick.active || undefined}
                 data-picked={(pick.active && pick.has(t.id)) || undefined}
-                onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHoveredPreviewId(t.id) }}
-                onPointerLeave={() => setHoveredPreviewId((id) => id === t.id ? null : id)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType !== 'mouse') return
+                  setHoveredPreviewId(t.id)
+                  if (dwell.current) clearTimeout(dwell.current)
+                  if (hasOriginal && t.sourceProject && t.sourcePath) {
+                    const ref = { project: t.sourceProject, path: t.sourcePath }
+                    dwell.current = setTimeout(() => { void previews.request(ref) }, 120)
+                  }
+                }}
+                onPointerLeave={() => {
+                  if (dwell.current) clearTimeout(dwell.current)
+                  setHoveredPreviewId((id) => id === t.id ? null : id)
+                }}
                 onFocusCapture={() => setFocusedPreviewId(t.id)}
                 onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedPreviewId((id) => id === t.id ? null : id) }}
                 draggable={!pick.active}
@@ -145,21 +215,30 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                 onDragEnd={clearDragGhost}
               >
                 <div className="fxc-media" data-original-preview={hasOriginal || undefined}>
-                  <SilentVideoPreview src={t.previewVideo} poster={poster}
-                    active={previewActive}
+                  <SilentVideoPreview src={t.previewVideo ?? renderedSrc} poster={poster}
+                    active={previewActive} scrub={t.category === 'transition' && Boolean(renderedSrc)}
                     mountOnlyWhenActive showFailure label={`${t.name} 动态预览`} />
-                  {hasOriginal && previewActive && t.sourcePath && t.sourceProject && (
-                    <FxPreviewBoundary>
-                      <Suspense fallback={<span className="fxc-media-empty fxc-media-loading" role="status">正在加载…</span>}>
-                        <FxOriginalWavesPreview sourceProject={t.sourceProject} sourcePath={t.sourcePath} playing={previewActive} />
-                      </Suspense>
-                    </FxPreviewBoundary>
-                  )}
+                  {/* 还没有视频：已插到渲染队列最前，叠一层排队位置 / 渲染进度；视频落盘后自动开始播放 */}
+                  {hasOriginal && previewActive && !t.previewVideo && !renderedSrc && <FxRenderStatus item={previewItem} />}
                   {!poster && !t.previewVideo && !previewActive && (
                     <span className="fxc-media-empty"><span>暂无预览</span></span>
                   )}
+                  {t.category === 'camera' && (() => {
+                    const strip = filmstripUrls(t.sourcePath ? filmstrips[t.sourcePath] : undefined)
+                    return strip.length === 3 ? (
+                      <span className="fxc-strip" aria-hidden="true">
+                        {strip.map((src, k) => <img key={src} src={src} alt="" loading="lazy" decoding="async" data-k={['起', '中', '止'][k]} />)}
+                      </span>
+                    ) : null
+                  })()}
+                  {t.category === 'transition' && (
+                    <span className="fxc-ab" aria-hidden="true"><i>A</i><i>B</i></span>
+                  )}
                   {pick.active && <PickCheck checked={pick.has(t.id)} />}
-                  {t.previewVideo && <span className="fxc-preview-label"><UiIcon icon={SemIcons.play} size="xs" aria-hidden="true" />动态预览</span>}
+                  {/* 统一角标：能播（原片组件或预览视频）写「动态预览」，播不了如实写「仅封面」，悬停前就知道会不会动 */}
+                  {(hasOriginal || t.previewVideo
+                    ? <span className="fxc-preview-label"><UiIcon icon={SemIcons.play} size="xs" aria-hidden="true" />动态预览</span>
+                    : poster ? <span className="fxc-preview-label" data-still="">仅封面</span> : null)}
                   {/* 加入待发送：与素材库/参考片库同一位置、同一规格 */}
                   {!pick.active && <button
                     type="button"
@@ -193,13 +272,16 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                   {/* 首行：中文分类 · 来源分类（来源分类与中文相同或为空时不写）。
                       分组模式下段标题已写了分类，来源分类（ThemeAnimations…）同一段里几乎都一样，
                       不再占一行，只留在详情技术细节里（打磨方案 §3.9） */}
+                  {/* 首行统一「类型 · 细分类」：组件特效写中文分类，镜头 / 风格写来源子类的中文名。
+                      分组模式下段标题已写了同样的信息，不再重复 */}
                   {groups ? null : (
-                    <span className="fxc-category">
-                      {categoryLabel(t.category)}
-                      {subCategory && <span className="fxc-subcat">· {subCategory}</span>}
+                    <span className="fxc-category" data-kind={t.kind ?? 'component'}>
+                      {FX_KINDS.find((k) => k.id === (t.kind ?? 'component'))?.label}
+                      <span className="fxc-subcat">· {t.kind === 'shot' || t.kind === 'style' ? subcategoryOf(t) : (subCategory ? `${categoryLabel(t.category)} · ${subCategory}` : categoryLabel(t.category))}</span>
                     </span>
                   )}
-                  <h3 className="fxc-title" title={t.name}>{t.name}</h3>
+                  <h3 className="fxc-title" title={t.name}>{heading.title}</h3>
+                  {heading.original && <span className="fxc-orig" title="中文名来自前端对照表，原名以来源为准">{heading.original}</span>}
                   {/* 来源没给用途就不显示这一行，不补默认文案 */}
                   {intent && <p className="fxc-intent">{intent}</p>}
                   {(!uniformExec || t.inputLabels.length > 0) && (

@@ -47,10 +47,20 @@ const workflowOut = path.join(outRoot, 'workflow-v0.1.1')
    通过 LD_LIBRARY_PATH 指过去。这不是通用解法 —— 目标机 glibc 版本过旧仍可能起不来，
    那种情况下的表现是「没有缩略图」，不是崩溃，已由后端降级路径兜住。 */
 const ffmpegOut = path.join(outRoot, 'ffmpeg')
-const REMOTION_RUNTIME_PACKAGES = ['@remotion/bundler', '@remotion/renderer', '@remotion/player', 'remotion']
+/* @remotion/google-fonts：特效库 remotion-scenes/src/common/fonts.ts 引用它。
+   预览脚本对它不加别名、靠 node_modules 解析；运行依赖里缺了它，
+   特效预览是全部场景一起 bundle 的，一个模块找不到就整批失败。版本与 Remotion 同步。 */
+const REMOTION_RUNTIME_PACKAGES = ['@remotion/bundler', '@remotion/renderer', '@remotion/player', 'remotion', '@remotion/google-fonts']
 const PREVIEW_RUNTIME_PACKAGES = ['esbuild', '@babel/core', '@babel/parser', 'react', 'react-dom']
 const livePreviewSrc = path.resolve(repoRoot, '..', 'frontend', 'live-preview')
 const livePreviewOut = path.join(outRoot, 'live-preview')
+/* 特效库原始源码：卡片预览视频与导入静帧（render-fx-preview.mjs）都从这里 bundle。
+   脚本打包态找 remotion/ 的兄弟目录 fx-sources/，找不到就退回开发态的 frontend/ 路径，
+   安装后那条路径不存在 —— 预览面板与导入静帧会全部失败。 */
+const fxOriginalSrc = path.resolve(repoRoot, '..', 'frontend', 'src', 'fx-original')
+const fxShimsSrc = path.resolve(repoRoot, '..', 'frontend', 'src', 'remotion', 'shims')
+const fxTexturesSrc = path.resolve(repoRoot, '..', 'frontend', 'public', 'textures')
+const fxSourcesOut = path.join(outRoot, 'fx-sources')
 /** 与 desktop 使用的 Remotion 版本保持一致；换版本时这里和 desktop 一起改。 */
 const REMOTION_VERSION = '4.0.519'
 
@@ -99,7 +109,7 @@ function buildJar() {
     || findOnPath(IS_WIN ? ['mvn.cmd', 'mvn'] : ['mvn'])
     || (IS_WIN ? 'mvn.cmd' : 'mvn')
 
-  console.log('\n[1/5] 构建后端 jar')
+  console.log('\n[1/7] 构建后端 jar')
   run(mvnCmd, ['-q', 'package', '-DskipTests'], backendDir)
 
   const target = path.join(backendDir, 'target')
@@ -131,7 +141,7 @@ function resolveJavaHome() {
 }
 
 function buildJre() {
-  console.log('\n[2/5] 裁剪 JRE (jlink)')
+  console.log('\n[2/7] 裁剪 JRE (jlink)')
 
   const javaHome = resolveJavaHome()
   const jlink = path.join(javaHome, 'bin', IS_WIN ? 'jlink.exe' : 'jlink')
@@ -183,7 +193,7 @@ function buildJre() {
 
 /* ── 3. Remotion 渲染工程 ─────────────────────────────────── */
 function buildRemotion() {
-  console.log('\n[3/5] 打包 Remotion 渲染工程')
+  console.log('\n[3/7] 打包 Remotion 渲染工程')
 
   /* 只拷 render.mjs 与 src/：.cache 与 .remotion 是本机构建缓存和下载的
      Chromium，几百 MB，且换机器后无效。 */
@@ -241,7 +251,7 @@ function buildRemotion() {
 
 /* ── 4. workflow-v0.1.1 创作工具 ──────────────────────────────── */
 function buildWorkflowTools() {
-  console.log('\n[4/6] 打包 workflow-v0.1.1 创作工具')
+  console.log('\n[4/7] 打包 workflow-v0.1.1 创作工具')
 
   if (!existsSync(workflowSrc)) {
     throw new Error(`找不到 workflow-v0.1.1 目录：${workflowSrc}`)
@@ -261,9 +271,30 @@ function buildWorkflowTools() {
   console.log('  工具与模板已复制（不含 examples 夹具）')
 }
 
-/* ── 5. ffmpeg（缩略图与元数据）─────────────────────────── */
+/* ── 5. 特效库原始源码（卡片预览视频与导入静帧）──────────── */
+function buildFxSources() {
+  console.log('\n[5/7] 打包特效库原始源码')
+  for (const dir of [fxOriginalSrc, fxShimsSrc, fxTexturesSrc]) {
+    if (!existsSync(dir)) throw new Error(`找不到特效源码目录：${dir}`)
+  }
+  rmSync(fxSourcesOut, { recursive: true, force: true })
+  mkdirSync(path.join(fxSourcesOut, 'public'), { recursive: true })
+  /* 布局与 render-fx-preview.mjs 的 locateSources() 一一对应：
+       fx-sources/video-shotcraft、remotion-scenes ← frontend/src/fx-original/*
+       fx-sources/shims                            ← frontend/src/remotion/shims（three / motion-blur 垫片）
+       fx-sources/public/textures                  ← frontend/public/textures（staticFile 引用）
+     源码内的相对引用都不越出 fx-original，整份拷走不会断。 */
+  for (const entry of readdirSync(fxOriginalSrc)) {
+    cpSync(path.join(fxOriginalSrc, entry), path.join(fxSourcesOut, entry), { recursive: true })
+  }
+  cpSync(fxShimsSrc, path.join(fxSourcesOut, 'shims'), { recursive: true })
+  cpSync(fxTexturesSrc, path.join(fxSourcesOut, 'public', 'textures'), { recursive: true })
+  console.log(`  特效源码、垫片与贴图已复制（${(dirSizeBytes(fxSourcesOut) / 1024 / 1024).toFixed(1)} MB）`)
+}
+
+/* ── 6. ffmpeg（缩略图与元数据）─────────────────────────── */
 function buildFfmpeg() {
-  console.log('\n[5/6] 打包 ffmpeg')
+  console.log('\n[6/7] 打包 ffmpeg')
 
   const exe = IS_WIN ? '.exe' : ''
   const envFfmpeg = process.env.FENGMOTION_FFMPEG_BIN
@@ -345,16 +376,17 @@ function buildFfmpeg() {
   console.log(`  ffmpeg 与 ${copied} 个 libav/libsw 库已复制`)
 }
 
-/* ── 6. 校验 ─────────────────────────────────────────────── */
+/* ── 7. 校验 ─────────────────────────────────────────────── */
 function verify() {
-  console.log('\n[6/6] 校验产物')
+  console.log('\n[7/7] 校验产物')
   const exe = IS_WIN ? '.exe' : ''
   const java = path.join(jreDir, 'bin', `java${exe}`)
   const jar = path.join(backendOut, 'fengmotion-server.jar')
   if (!existsSync(java)) throw new Error(`JRE 缺少 java 可执行文件：${java}`)
   if (!existsSync(jar)) throw new Error(`后端 jar 缺失：${jar}`)
 
-  const version = execFileSync(java, ['-version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  // `-version` 输出到 stderr，execFileSync 只返回 stdout；`--version`（JDK 9+）输出到 stdout
+  const version = execFileSync(java, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   console.log('  JRE:', version.split('\n')[0])
   console.log('  jar:', (statSync(jar).size / 1024 / 1024).toFixed(1) + ' MB')
 
@@ -390,6 +422,12 @@ function verify() {
   if (!existsSync(initTool)) throw new Error(`缺少 workflow-v0.1.1 init-project：${initTool}`)
   console.log('  workflow-v0.1.1 工具: 就绪')
 
+  for (const rel of ['video-shotcraft/scene-map.json', 'remotion-scenes/src/scenes', 'remotion-scenes/src/common',
+    'shims/three-mock.tsx', 'shims/motion-blur-mock.tsx', 'public/textures/live']) {
+    if (!existsSync(path.join(fxSourcesOut, rel))) throw new Error(`缺少特效源码：fx-sources/${rel}（特效卡片预览会失败）`)
+  }
+  console.log('  特效库源码: 就绪')
+
   const ffmpegBin = path.join(ffmpegOut, `ffmpeg${exe}`)
   if (existsSync(ffmpegBin)) {
     try {
@@ -407,6 +445,7 @@ buildJar()
 buildJre()
 buildRemotion()
 buildWorkflowTools()
+buildFxSources()
 buildFfmpeg()
 verify()
 console.log('\n打包资源已就绪：electron/resources/')

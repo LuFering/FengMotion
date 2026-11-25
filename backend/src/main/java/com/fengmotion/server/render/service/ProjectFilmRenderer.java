@@ -52,20 +52,58 @@ public class ProjectFilmRenderer {
     @Value("${fengmotion.remotion.node-modules:}")
     private String nodeModules;
 
-    /** 浏览器可执行文件。留空则让 Remotion 自己下载 chrome-headless-shell。 */
+    /**
+     * 浏览器可执行文件。留空时由渲染脚本查找：共享依赖旁已有且版本一致的浏览器，
+     * 否则下载到固定用户缓存目录（FENGMOTION_BROWSER_CACHE 可覆盖），跨次复用。
+     *
+     * <p>2026-11-24 实测：此前 Remotion 把浏览器下进渲染临时副本、随副本删除，
+     * 每次出片都重新下载约 92MB。</p>
+     */
     @Value("${fengmotion.remotion.browser:}")
     private String browser;
 
-    /* 不需要指定浏览器缓存目录：实测 Remotion 自己放在 ~/.cache 下并跨次复用
-       （安装态首次 140 秒含下载，第二次 33 秒）。曾经加过一个 browser-cache
-       参数，但它并不生效，留着只会让人以为配置在起作用。 */
+    /**
+     * 画质档位，对应渲染脚本的 {@code --quality}。
+     *
+     * <p>不叫 draft：{@code outputMode=draft} 已表示「AI 只改工作稿、不出片」。
+     * PREVIEW 输出分辨率减半并放宽编码，回报的 composition 宽高不变，
+     * 只用于不进入成片的预览（如镜头候选稿）。</p>
+     */
+    public enum Quality {
+        PREVIEW("preview"), FINAL("final");
+
+        private final String arg;
+
+        Quality(String arg) { this.arg = arg; }
+
+        public String arg() { return arg; }
+    }
 
     /**
-     * 渲染超时（秒）。默认 15 分钟：项目工程要先 bundle 再渲染，
-     * 比内置 scenes 慢不少。可按机器与项目规模调整。
+     * 渲染总时长下限（秒），默认 15 分钟。脚本报出帧数后，实际上限取
+     * {@code max(本值, 300 + 帧数 × frame-budget-seconds)}，长片不再被固定值误杀。
      */
     @Value("${fengmotion.remotion.project-timeout-seconds:900}")
     private long timeoutSeconds;
+
+    /**
+     * 连续多少秒 stderr 没有新输出即判定卡住；0 关闭。
+     *
+     * <p>渲染脚本每涨 5% 或每 5 秒写一行进度，打包和浏览器下载也有阶段行，
+     * 所以 180 秒无输出基本可以断定进程卡死，不必等满总时长。</p>
+     */
+    @Value("${fengmotion.remotion.project-stall-seconds:180}")
+    private long stallSeconds;
+
+    /**
+     * 每帧预算（秒），用于按帧数放宽总时长；0 关闭。
+     * 2026-11-24 实测 Autumn 1920×1080 约 0.4 秒/帧，取 1 秒留余量。
+     */
+    @Value("${fengmotion.remotion.project-frame-budget-seconds:1.0}")
+    private double frameBudgetSeconds;
+
+    private static final java.util.regex.Pattern RENDER_FRAMES =
+            java.util.regex.Pattern.compile("stage render (\\d+) frames");
 
     /**
      * 渲染一个项目工程。
@@ -77,23 +115,30 @@ public class ProjectFilmRenderer {
      * @throws ApiException 超时、失败或环境缺失
      */
     public Result render(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output) {
-        return run(projectRoot, config, output);
+        return render(projectRoot, config, output, Quality.FINAL);
+    }
+
+    /**
+     * 按指定画质渲染项目工程。
+     *
+     * @param quality 画质档位；null 按 FINAL
+     */
+    public Result render(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Quality quality) {
+        return run(projectRoot, config, output, null, quality == null ? Quality.FINAL : quality);
     }
 
     public Result inspectTimeline(Path projectRoot, ProjectFilmConfig.FilmConfig config) {
-        return run(projectRoot, config, null);
-    }
-
-    private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output) {
-        return run(projectRoot, config, output, null);
+        return run(projectRoot, config, null, null, null);
     }
 
     public Result renderStill(Path root, ProjectFilmConfig.FilmConfig config, Path output, int frame) {
         if (frame < 0) throw new ApiException(HttpStatus.BAD_REQUEST, "frame_out_of_range", "帧号不能为负数");
-        return run(root, config, output, frame);
+        return run(root, config, output, frame, null);
     }
 
-    private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame) {
+    /** quality 为 null 时不传 --quality（取帧、只读轨道不出视频）。 */
+    private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
+                       Quality quality) {
         Path script = resolveScript();
 
         List<String> command = new ArrayList<>();
@@ -116,6 +161,10 @@ public class ProjectFilmRenderer {
         } else {
             command.add("--out");
             command.add(output.toString());
+            if (frame == null && quality != null) {
+                command.add("--quality");
+                command.add(quality.arg());
+            }
         }
         if (browser != null && !browser.isBlank()) {
             command.add("--browser");
@@ -140,24 +189,22 @@ public class ProjectFilmRenderer {
             }
 
             process = builder.start();
-            boolean finished;
+            String timedOut;
             try {
-                finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+                timedOut = awaitRender(process, stderrFile);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 killTree(process);
                 throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "render_interrupted",
                         "渲染被中断");
             }
-            if (!finished) {
+            if (timedOut != null) {
                 /* 超时必须杀掉整棵进程树：node 会拉起 Chromium，
                    只杀父进程会留下占满 CPU 的孤儿。 */
                 killTree(process);
                 String tail = com.fengmotion.server.common.ProcessOutput.redact(readTail(stderrFile));
-                log.warn("项目工程渲染超时（{}秒）：{}", timeoutSeconds, tail);
-                throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "render_timeout",
-                        "渲染超时（超过 " + timeoutSeconds + " 秒）。可以调大 "
-                                + "fengmotion.remotion.project-timeout-seconds 后重试。");
+                log.warn("项目工程渲染超时（{}）：{}", timedOut, tail);
+                throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "render_timeout", timedOut);
             }
 
             String stdout = com.fengmotion.server.common.ProcessOutput.read(stdoutFile, 2_097_152).trim();
@@ -170,6 +217,62 @@ public class ProjectFilmRenderer {
             killTree(process);
             deleteQuietly(stdoutFile);
             deleteQuietly(stderrFile);
+        }
+    }
+
+    /**
+     * 等待渲染进程结束，同时按 stderr 增长判断是否仍在推进。
+     *
+     * @return null 表示正常结束；否则为给用户看的超时原因
+     */
+    private String awaitRender(Process process, Path stderrFile) throws InterruptedException {
+        long start = System.nanoTime();
+        long limitSeconds = timeoutSeconds;
+        boolean scaled = frameBudgetSeconds <= 0;
+        long lastSize = -1;
+        long lastChange = start;
+        for (;;) {
+            if (process.waitFor(1, TimeUnit.SECONDS)) return null;
+            long now = System.nanoTime();
+            long size = sizeOf(stderrFile);
+            if (size != lastSize) {
+                lastSize = size;
+                lastChange = now;
+            }
+            if (!scaled) {
+                Integer frames = renderFrames(stderrFile);
+                if (frames != null) {
+                    limitSeconds = Math.max(timeoutSeconds, 300 + (long) Math.ceil(frames * frameBudgetSeconds));
+                    scaled = true;
+                }
+            }
+            if (stallSeconds > 0 && now - lastChange > TimeUnit.SECONDS.toNanos(stallSeconds)) {
+                return "渲染卡住（连续 " + stallSeconds + " 秒没有进度输出）。可以调大 "
+                        + "fengmotion.remotion.project-stall-seconds 后重试。";
+            }
+            if (now - start > TimeUnit.SECONDS.toNanos(limitSeconds)) {
+                return "渲染超时（超过 " + limitSeconds + " 秒）。可以调大 "
+                        + "fengmotion.remotion.project-timeout-seconds 后重试。";
+            }
+        }
+    }
+
+    private static long sizeOf(Path file) {
+        try {
+            return Files.size(file);
+        } catch (IOException unreadable) {
+            return -1;
+        }
+    }
+
+    /** 读脚本报出的总帧数；阶段行之后才有进度行，所以只看尾部即可。 */
+    private static Integer renderFrames(Path stderrFile) {
+        try {
+            java.util.regex.Matcher matcher = RENDER_FRAMES.matcher(
+                    com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384));
+            return matcher.find() ? Integer.valueOf(matcher.group(1)) : null;
+        } catch (IOException | NumberFormatException unreadable) {
+            return null;
         }
     }
 

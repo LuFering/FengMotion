@@ -111,6 +111,9 @@ export interface ChatStreamHandle {
  * 所以契约规定以 `completed` 的完整消息为准（agent.md §流式），
  * 调用方**不能**把拼接中的文本当作最终回答 —— 这里只负责忠实转发与终态判定。
  */
+/** 重连无意义的错误码：收到就作为终态上报，不再重试 */
+const TERMINAL_STREAM_CODES = new Set(['session_busy', 'turn_not_running', 'turn_replay_expired'])
+
 export function openChatSessionStream(
   http: HttpClient,
   sessionId: string,
@@ -383,6 +386,8 @@ export function openChatSessionStream(
   const run = async (): Promise<void> => {
     emitState('connecting')
     let attempt = 0
+    /* 最近一次可重试的传输错误：重连期间不上报，次数用完才作为终态报出去 */
+    let lastTransientError: ApiError | null = null
 
     for (;;) {
       /** 与任务流同理：连上、甚至收到一帧都不等于恢复，还要看这轮连接稳不稳定。 */
@@ -439,14 +444,19 @@ export function openChatSessionStream(
           emitState('aborted')
           return
         }
-        handlers.onError?.(apiError)
-        // session_busy：上一轮还在跑，重连只会一次次被拒，提示一次就停
-        // turn_not_running：这一轮已经不在了（后端重启过），重连只会一次次被拒
-        if (apiError.isNotFound || apiError.isCapabilityGap || apiError.details?.rawCode === 'session_busy'
-          || apiError.details?.rawCode === 'turn_not_running') {
+        /* 终态错误：重连只会一次次被拒，报一次就停。
+           session_busy：上一轮还在跑；turn_not_running：这一轮已经不在了（后端重启过）；
+           turn_replay_expired：实时缓冲已过期，结果要从已保存的消息记录读。 */
+        const rawCode = apiError.details?.rawCode
+        const code = typeof rawCode === 'string' ? rawCode : ''
+        if (apiError.isNotFound || apiError.isCapabilityGap || TERMINAL_STREAM_CODES.has(code)) {
+          handlers.onError?.(apiError)
           emitState('failed')
           return
         }
+        /* 其余按传输抖动处理：先不报错，静默重连。以前这里每次都先 onError，
+           界面一收到就把正在输出的回复删掉，重连成功后的文字也没有地方显示。 */
+        lastTransientError = apiError
       }
 
       if (progressed && Date.now() - cycleStartedAt >= stableMs) attempt = 0
@@ -458,7 +468,7 @@ export function openChatSessionStream(
           return
         }
         handlers.onError?.(
-          ApiError.transport('network_error', `回复流重连 ${reconnectLimit} 次仍未恢复，已停止等待。`),
+          ApiError.transport('network_error', `回复流重连 ${reconnectLimit} 次仍未恢复，已停止等待。${lastTransientError?.message ? `（${lastTransientError.message.slice(0, 60)}）` : ''}`),
         )
         emitState('failed')
         return

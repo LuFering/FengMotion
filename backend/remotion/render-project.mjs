@@ -27,9 +27,12 @@ import {
   parseArgs,
   renderProject,
   resolveNodeModules,
+  routeLogsToStderr,
   runtimeVersions,
   stageWritableCopy,
 } from './render-shared.mjs'
+
+routeLogsToStderr()
 
 async function main() {
   const args = parseArgs(process.argv.slice(2))
@@ -85,6 +88,7 @@ async function main() {
       props,
       out: args.out ? path.resolve(args.out) : null,
       browser: args.browser,
+      quality: args.quality,
       timelineOnly,
       stillFrame: args.frame === undefined ? undefined : Number(args.frame),
       assemblyTimeline: timeline ? shotTracks(timeline) : undefined,

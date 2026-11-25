@@ -6,9 +6,10 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import com.fengmotion.server.common.ApiException;
 
-final class RenderRuntimePaths {
+/** 定位 Remotion 工程里的渲染脚本；特效预览渲染（fx.service.preview）也用它，所以是 public。 */
+public final class RenderRuntimePaths {
     private RenderRuntimePaths() { }
-    static Path script(String configured,String name) {
+    public static Path script(String configured,String name) {
         if(configured!=null && !configured.isBlank()) {
             Path script=Path.of(configured).toAbsolutePath().normalize().resolve(name);
             if(Files.isRegularFile(script)) return script;
