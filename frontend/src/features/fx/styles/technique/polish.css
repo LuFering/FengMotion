@@ -123,8 +123,6 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 
 /* ═══ 第二轮 · 使用与观感（方案 §8） ═══════════════════════════════ */
 
-/* 工具条：分类 / 来源 / 排序 同款下拉按钮 */
-.fxlib .fx-meta-sep { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--line2); }
 .fxlib .fx-meta .fx-cmd-search { flex: 0 1 260px; max-width: 260px; margin-right: 0; }
 /* technique/page-chrome.css 给搜索 order:1、旧 .fx-sort order:3；新排序按钮没有 .fx-sort，
    不补 order 会被排到左侧。顺序：范围 | 分类 来源 …… 搜索 筛选 排序 */
@@ -288,14 +286,10 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 
 /* 预览角标统一：「动态预览」与「仅封面」同位置同规格，后者更淡，悬停前就知道会不会动 */
 .fxlib .fxc-preview-label[data-still] { background: rgb(10 11 14 / .42); color: rgb(255 255 255 / .62); }
-/* 封面上的叠加物（角标 / A·B / 三帧条）：原片卡等预览视频开始播放再淡出，其他视频卡沿用悬停即隐 */
-.fxlib .fxc-poster .fxc-preview-label,
-.fxlib .fxc-poster .fxc-ab,
-.fxlib .fxc-poster .fxc-strip { transition: opacity .16s var(--fm-ease, ease-out); }
+/* 封面角标「仅封面」：原片卡等预览视频开始播放再淡出，其他视频卡沿用悬停即隐 */
+.fxlib .fxc-poster .fxc-preview-label { transition: opacity .16s var(--fm-ease, ease-out); }
 .fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-preview-label,
-.fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-preview-label,
-.fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-ab,
-.fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-strip { opacity: 0; }
+.fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-preview-label { opacity: 0; }
 
 /* 类型页签：组件特效 / 镜头 / 创作风格。比范围页签大一档，是墙面的第一层入口 */
 .fxlib .fx-kinds { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 16px 12px; padding: 3px; width: fit-content; border-radius: 9px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
@@ -309,25 +303,10 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fxc-category[data-kind='shot'] { color: var(--tx2); }
 .fxlib .fxc-category[data-kind='style'] { color: var(--tx2); }
 
-/* 转场卡：左右两侧很淡的 A / B，说明它是「两个镜头之间」的东西。
-   放在文字层之下、按钮之下，不挡点击；预览播放时隐去。 */
-.fxlib .fxc-ab { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-start; padding: 9px 10px; }
-.fxlib .fxc-ab i { font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: rgb(255 255 255 / .62); background: rgb(10 11 14 / .5); border-radius: 4px; padding: 1px 5px; }
-.fxlib .fxc-ab i + i { margin-right: 64px; }
-.fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-ab { opacity: 0; }
-
-
-/* 运镜三帧胶片条（第四轮 §2）：起 / 中 / 止三帧原片截图，放画面左上角；
-   右上是收藏与加入按钮，下沿是标题，三处不重叠。悬停播放时整条隐去。 */
-.fxlib .fxc-strip { position: absolute; left: 8px; top: 8px; z-index: 2; display: flex; gap: 3px; padding: 3px; border-radius: 6px; background: rgb(10 11 14 / .62); pointer-events: none; }
-.fxlib .fxc-strip img { position: static; display: block; width: 52px; height: 29px; object-fit: cover; border-radius: 3px; opacity: .95; }
-
 /* 中文短名下的原名：来自前端对照表时保留来源原名，元数据字号、半透明白 */
 .fxlib .fx-grid .fxc-poster .fxc-orig { display: block; margin-top: -1px; font-size: 11px; line-height: 1.3; color: rgb(255 255 255 / .58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* 段内小组（第四轮 §2）：转场按机制、粒子按氛围。小组标题不吸顶，只做轻分隔；
-   段标题右侧注明「小组按名称归类」，说明这是前端归的类，不是来源数据。 */
-.fxlib .fx-group-head .fx-group-note { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--tx3); }
+/* 段内小组（第四轮 §2）：转场按机制、粒子按氛围。小组标题不吸顶，只做轻分隔 */
 .fxlib .fx-sub + .fx-sub { margin-top: 18px; }
 .fxlib .fx-sub-head {
   display: flex; align-items: baseline; gap: 6px;

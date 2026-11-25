@@ -6,6 +6,14 @@
 
 ## 当前状态
 
+### 2026-11-25 · 特效卡遗留元素清理
+
+- **问题**：用户反馈卡片悬停时闪过 A、B 两个元素。排查为转场卡 `.fxc-ab`（A·B 标签）与运镜卡 `.fxc-strip`（三帧胶片条），两者是横划拖进度时代的说明物，拖进度删除后只在「悬停后、视频开播前」一瞬间出现。
+- **改动**：`FxContent` 删除两处渲染；删除 `useFilmstrips` hook、生成脚本 `frontend/scripts/fx-generate-filmstrips.mjs` 与 `public/fx-original-posters/filmstrip/`（31 个文件，约 244KB）。全量扫描特效库样式里组件已不再引用的类：删除 9 个样式文件中约 120 条死规则（旧抽屉 `.fx-drawer-*` / `.fx-sect` / `.fx-kv` / `.fx-param*`、旧排序下拉 `.fx-sort*`、旧计数 `.fx-meta-count`、旧工作流弹窗 `.fx-dialog*` / `.fx-proj*`、旧进度环 `.fx-iconbtn` / `.fx-render-trigger-ring`、加载扫光 `.fxc-media-loading`、`.fx-group-note` / `.fx-meta-sep` / `.fx-empty` / `.fxc-catlabel` / `.fxc-motion` 等）及其孤立注释；契约「卡片角标」一条同步。
+- **验证**：页面 `.fxc-ab` / `.fxc-strip` 节点数为 0；无头浏览器深色 / 浅色 / 触感三主题墙面、转场卡与运镜卡悬停、详情弹窗截图已查验，样式无缺失，无脚本与控制台错误；`npx tsc -b`、`npm run lint`、`npm run build`、`node --test`（197/197）已通过。
+- **边界**：死类扫描只看静态类名字面量（已确认无动态拼接 `fx-${…}`）；参考片库 / 素材库样式不在扫描范围。
+- 部署状态：本机开发前端（5173，热更新）已生效；源码未提交；桌面安装未更新。
+
 ### 2026-11-25 · 特效库「选择特效」全过程打磨
 
 - **问题（无头浏览器逐步截图查验）**：确认后提示显示「已在待发送中」（`usePickMode.confirm` 把回调放在 `setSelected` 更新函数里，StrictMode 跑两遍）；确认按钮被 `.fxlib :where(button)` 复位成纯文字；选中框压在收藏星标上；「全选当前 379」把概览里看不到的条目也选上；底栏盖住最后一行；进入多选后页头按钮消失、右侧左移；选中染色把亮封面洗浅；浅色主题选中 / 焦点描边被高权重规则盖掉；退出后「已加入」的勾与选中框难区分。

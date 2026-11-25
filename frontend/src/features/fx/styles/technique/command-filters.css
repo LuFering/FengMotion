@@ -34,8 +34,7 @@
   background: var(--panel);
 }
 .fx-toolbtn:hover { background: var(--hover); color: var(--tx); }
-.fx-source-select { display: inline-flex; align-items: center; gap: 6px; color: var(--tx2); font-size: 12px; white-space: nowrap; }
-.fx-source-select select { max-width: 175px; min-height: 34px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 6px; background: var(--surface); color: var(--tx); font: inherit; }
+
 .fx-toolbtn[data-on] { color: var(--acc-tx); border-color: var(--acc); background: var(--sel); }
 .fx-badge {
   min-width: 16px;
@@ -130,8 +129,6 @@
   scrollbar-width: none;
 }
 .fx-meta::-webkit-scrollbar { display: none; }
-.fx-meta-count { font-size: 12px; color: var(--tx3); white-space: nowrap; }
-.fx-meta-count b { color: var(--tx); font-weight: 700; }
 
 .fx-activechip {
   display: inline-flex;
@@ -176,25 +173,3 @@
 .fx-meta-scope button:hover { background: var(--hover); color: var(--tx); }
 .fx-meta-scope button[data-on] { color: var(--acc-tx); background: var(--sel); }
 
-.fx-sort {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 4px 0 7px;
-  border-radius: 6px;
-  color: var(--tx3);
-  flex: none;
-}
-.fx-sort:hover { background: var(--hover); color: var(--tx2); }
-.fx-sort select {
-  appearance: none;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  padding-right: 2px;
-}

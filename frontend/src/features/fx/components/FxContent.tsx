@@ -15,7 +15,6 @@ import { cardTitle, sectionLayout, shortIntent, sourceCategory, subcategoryOf } 
 import { FX_KINDS, type FxKind } from '@/features/fx/model/fxTechniques'
 import { resolvePoster } from '@/features/fx/components/fxPoster'
 import { FxSectionNav, sectionAnchorId } from '@/features/fx/components/FxSectionNav'
-import { filmstripUrls, useFilmstrips } from '@/features/fx/hooks/useFilmstrips'
 import { FxRenderStatus } from '@/features/fx/components/FxRenderStatus'
 import { previewFileUrl } from '@/features/fx/services/fxPreviewService'
 import type { FxPreviews } from '@/features/fx/hooks/useFxPreviews'
@@ -67,7 +66,6 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
   const dwell = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (dwell.current) clearTimeout(dwell.current) }, [])
   const scrollRef = useRef<HTMLDivElement>(null)
-  const filmstrips = useFilmstrips()
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }) }, [scrollKey])
   /* 卡片墙不再实时播源码（改播后台渲染的视频），所以不再空闲预拉播放器模块 */
   /* 合成横排里展开成网格的行；可同时展开多行 */
@@ -234,17 +232,6 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                   {hasOriginal && previewActive && !t.previewVideo && !renderedSrc && <FxRenderStatus item={previewItem} compact />}
                   {!poster && !t.previewVideo && !previewActive && (
                     <span className="fxc-media-empty"><span>暂无预览</span></span>
-                  )}
-                  {t.category === 'camera' && (() => {
-                    const strip = filmstripUrls(t.sourcePath ? filmstrips[t.sourcePath] : undefined)
-                    return strip.length === 3 ? (
-                      <span className="fxc-strip" aria-hidden="true">
-                        {strip.map((src, k) => <img key={src} src={src} alt="" loading="lazy" decoding="async" data-k={['起', '中', '止'][k]} />)}
-                      </span>
-                    ) : null
-                  })()}
-                  {t.category === 'transition' && (
-                    <span className="fxc-ab" aria-hidden="true"><i>A</i><i>B</i></span>
                   )}
                   {pick.active && <PickCheck checked={pick.has(t.id)} />}
                   {/* 多选里标出已在待发送的：再选上也只是去重，不会重复加入 */}

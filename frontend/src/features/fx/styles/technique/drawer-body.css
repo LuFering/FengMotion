@@ -4,25 +4,13 @@
 /* 弹窗内标题区上下留白：原来贴边，副标题像是挤在标题里 */
 .fx-modal .fx-drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px 22px; }
 .fx-drawer-title > span { display: block; margin-top: 3px; font-size: 12px; color: var(--tx3); }
-.fx-featured { font-style: normal; font-size: 11px; color: var(--tx2); }
-.fx-detail-intent { margin: 0; font-size: 13px; line-height: 1.7; color: var(--tx2); }
-.fx-detail-capline { margin: 0; font-size: 12px; line-height: 1.65; color: var(--tx2); }
-.fx-dsec { display: flex; flex-direction: column; gap: 6px; }
-.fx-label { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--tx3); }
-.fx-use-line { margin: 0; font-size: 13px; line-height: 1.7; color: var(--tx2); }
-.fx-use-line b { color: var(--tx3); font-weight: 600; margin-right: 6px; }
-.fx-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
-.fx-steps li { font-size: 13px; line-height: 1.65; color: var(--tx2); }
-.fx-steps li::marker { color: var(--tx3); }
+
 .fx-io { display: grid; grid-template-columns: 64px 1fr; gap: 4px 12px; margin: 4px 0 0; font-size: 12.5px; }
 .fx-io dt { color: var(--tx3); }
 .fx-io dd { margin: 0; color: var(--tx2); line-height: 1.6; }
-.fx-bullets { margin: 0; padding-left: 17px; display: flex; flex-direction: column; gap: 4px; }
-.fx-bullets li { font-size: 13px; line-height: 1.65; color: var(--tx2); }
-.fx-bullets li::marker { color: var(--tx3); }
-.fx-subhead { margin: 6px 0 0; font-size: 12px; font-weight: 600; color: var(--tx2); }
+
 .fx-favbtn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line2); border-radius: 999px; background: transparent; color: var(--tx2); font-size: 12px; cursor: pointer; }
-.fx-related { display: flex; flex-wrap: wrap; gap: 6px; }
+
 .fx-relchip { padding: 4px 10px; border: 1px solid var(--line2); border-radius: 999px; background: transparent; color: var(--tx2); font-size: 12px; cursor: pointer; }
 .fx-relchip:hover, .fx-favbtn:hover { background: var(--hover); color: var(--tx); }
 
@@ -53,21 +41,6 @@
 .fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-body,
 .fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-body { opacity: 0; }
 
-/* 弹窗底部的版本/更新时间/条目 ID。
-   原来完全没有样式，三段内容挤成一行，时间戳和 id 连在一起读不出边界。 */
-.fx-source {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  margin-top: 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line2);
-  font-size: 11px;
-  color: var(--tx3);
-}
-.fx-source .num { font-variant-numeric: tabular-nums; }
-
 /* 弹窗里标签列比抽屉宽一点：'video-shotcraft' 这种长值在 64px 下会被拆成两行 */
 .fx-modal .fx-io { grid-template-columns: 96px minmax(0, 1fr); }
 /* URL 可以在任意处折行（否则会撑破弹窗），
@@ -75,15 +48,4 @@
 .fx-modal .fx-io dd { overflow-wrap: anywhere; word-break: normal; }
 .fx-modal .fx-io dd:not(:has(a)) { white-space: nowrap; }
 
-/* 加载中（与「没有预览」的空底纹区分）：在底纹上叠一层扫光，默认跟随 --fg。 */
-.fxc-media-loading { overflow: hidden; }
-.fxc-media-loading::after {
-  content: ""; position: absolute; inset: 0;
-  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--fg) 7%, transparent) 50%, transparent 80%);
-  transform: translateX(-100%);
-  animation: fmShimmer 1.4s var(--fm-ease) infinite;
-}
-/* 原始画面预览区固定 #08090b 黑底、不随主题：这里才用白色扫光（卡片媒体区底色是 --inset，浅色主题下白光看不见） */
-@media (prefers-reduced-motion: reduce) { .fxc-media-loading::after { animation: none; } }
-/* 扫光压到文字下面：.fxc-media-empty 自带 z-index:0 的层叠上下文 */
-.fxc-media-loading::after { z-index: -1; }
+

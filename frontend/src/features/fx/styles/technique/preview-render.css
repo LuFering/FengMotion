@@ -42,8 +42,6 @@
 }
 @keyframes fxc-render-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .fxc-render-ring .arc[data-indeterminate] { animation: none; } }
-/* 胶囊占左上角：同位置的「动态预览」角标、运镜三帧条、转场 A·B 让位 */
-.fxlib .fxc-media:has(.fxc-render-badge) :is(.fxc-preview-label, .fxc-strip, .fxc-ab) { opacity: 0; }
 
 .fx-render-panel {
   width: 340px; padding: 14px; display: flex; flex-direction: column; gap: 9px;

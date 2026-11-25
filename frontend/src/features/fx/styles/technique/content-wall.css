@@ -81,20 +81,6 @@
 }
 /* 去 AI 味：圆点复杂度已改成文字，点阵样式同步移除 */
 
-/* 能力标签：低对比胶囊（圆点 + 短文字），如实表达源库能力 */
-.fx-cap {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 20px;
-  padding: 0 7px;
-  border: 1px solid var(--line2);
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--tx2);
-}
-
 /* 海报式卡片：文字覆在画面底部渐变上（定稿形态） */
 .fxc-poster .fxc-body {
   position: absolute;
@@ -114,45 +100,4 @@
    海报图本身纯黑仍需换图数据源，不在本轮。 */
 .fxc-poster { border-color: var(--line2); }
 .fxc-poster .fxc-meta { color: rgba(235, 237, 240, 0.66); }
-.fxc-poster .fx-cap { border-color: rgba(255, 255, 255, 0.28); color: rgba(255, 255, 255, 0.88); background: rgba(10, 10, 12, 0.35); }
-.fxc-catlabel {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 3;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--media-scrim);
-  backdrop-filter: blur(6px);
-  color: var(--media-ink);
-  font-size: 11px;
-  font-weight: 600;
-}
-.fxc-motion {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  z-index: 3;
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--media-scrim);
-  backdrop-filter: blur(6px);
-  color: var(--media-ink);
-}
 
-/* 空状态 */
-.fx-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 64px 20px;
-  text-align: center;
-  color: var(--tx3);
-}
-.fx-empty h3 { margin: 4px 0 0; font-size: 14px; color: var(--tx); }
-.fx-empty p { margin: 0; font-size: 12.5px; line-height: 1.6; max-width: 420px; }
