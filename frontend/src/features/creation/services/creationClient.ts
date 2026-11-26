@@ -13,6 +13,8 @@ export interface CreationInput {
   target?: SourceTarget
   /** 结构化修改范围（契约 §12.2）；整片修改不带 */
   scope?: CreationScope
+  /** 技能选择（契约 skills.md §3）：不带 = 自动（项目已选用的沿用）；'none' 不用；技能 id 强制 */
+  skill?: string
 }
 export interface CreationJob { projectId:string; requestId:string; sessionId:string|null; userMessageId:string|null;state:string;phase:string;result:FilmCreateResult|null;error:string|null;createdAt:string }
 const inFlight=new Map<string,{ fingerprint:string; promise:Promise<FilmCreateResult> }>()
@@ -31,7 +33,7 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
   const fingerprint=stableStringify(input), id=`${input.projectId}:${input.requestId}`, existing=inFlight.get(id)
   if(existing)return existing.fingerprint===fingerprint?existing.promise:Promise.reject(new Error('这次请求身份已用于不同内容，请重新提交。'))
   const promise=(async():Promise<FilmCreateResult>=>{
-    const body={workflow:input.workflow,intent:input.intent,...input.selection,references:input.references,previewImage:input.previewImage,baseVersion:input.baseVersion,correction:input.correction,requestId:input.requestId,sessionId:input.sessionId,userMessageId:input.userMessageId,...(input.outputMode ? { outputMode:input.outputMode } : {}),...(input.sourceHash ? {sourceHash:input.sourceHash} : {}),...(input.target ? {target:input.target} : {}),...(input.scope ? {scope:input.scope} : {})}
+    const body={workflow:input.workflow,intent:input.intent,...input.selection,references:input.references,previewImage:input.previewImage,baseVersion:input.baseVersion,correction:input.correction,requestId:input.requestId,sessionId:input.sessionId,userMessageId:input.userMessageId,...(input.outputMode ? { outputMode:input.outputMode } : {}),...(input.sourceHash ? {sourceHash:input.sourceHash} : {}),...(input.target ? {target:input.target} : {}),...(input.scope ? {scope:input.scope} : {}),...(input.skill ? {skill:input.skill} : {})}
     let job:CreationJob
     try{job=await studioHttpApi().http.post<CreationJob>(path(input.projectId),body)}
     catch(error){

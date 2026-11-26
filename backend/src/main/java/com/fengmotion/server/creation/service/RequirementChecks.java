@@ -159,6 +159,13 @@ public final class RequirementChecks {
         return out;
     }
 
+    /** 提问卡答案（{@code [form answers — id]}）或方向样张选择（{@code [sketch — id]}）。 */
+    static boolean isChoiceMessage(String text) {
+        if (text == null) return false;
+        String lower = text.strip().toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("[form answers") || lower.startsWith("[sketch");
+    }
+
     /** 从用户原话里提取可核对项（保守：宁缺勿错）。 */
     public static Requirements extract(List<String> sources) {
         Map<String, Item> found = new LinkedHashMap<>();
@@ -167,6 +174,15 @@ public final class RequirementChecks {
         for (int i = 0; i < sources.size(); i++) {
             boolean current = i == sources.size() - 1;
             String text = URL.matcher(HTML_COMMENT.matcher(sources.get(i)).replaceAll(" ")).replaceAll(" ");
+            if (isChoiceMessage(text)) {
+                /* 表单答案 / 样张选择：引号与数字是 Agent 写的选项文案（「技术分解」“静音”「30 小时」），
+                   不是要上屏的字；只认其中用户选定的时长与画幅。 */
+                String d = durationOf(text);
+                if (d != null) duration = d;
+                String a = aspectOf(text);
+                if (a != null) aspect = a;
+                continue;
+            }
             Matcher quoted = QUOTED.matcher(text);
             while (quoted.find()) {
                 String value = firstGroup(quoted).trim();

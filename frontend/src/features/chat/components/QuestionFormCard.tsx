@@ -31,11 +31,14 @@ export function QuestionFormCard({
   form,
   onSubmit,
   interactive,
+  answered = false,
   submitLabel,
 }: {
   form: QuestionForm
   onSubmit: (message: string) => void
   interactive: boolean
+  /** 用户已经答过（下一条用户消息就是答案）：显示「已回答」，不再提示「已经过去了」 */
+  answered?: boolean
   submitLabel?: (form: QuestionForm) => string
 }) {
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({})
@@ -61,7 +64,7 @@ export function QuestionFormCard({
     })
 
   /* 已回答题数：给顶部一个「3 / 5」的进度，长表单里让人知道还剩多少。 */
-  const answered = form.questions.filter((q) => {
+  const answeredCount = form.questions.filter((q) => {
     const v = answers[q.id]
     if (Array.isArray(v)) return v.length > 0
     return typeof v === 'string' && v.trim().length > 0
@@ -73,7 +76,7 @@ export function QuestionFormCard({
         <span className="qf-title">{form.title}</span>
         {form.questions.length > 1 && (
           <span className="qf-progress num" aria-live="polite">
-            {answered}/{form.questions.length}
+            {answeredCount}/{form.questions.length}
           </span>
         )}
       </div>
@@ -155,7 +158,7 @@ export function QuestionFormCard({
         </button>
         {/* 提示说清「为什么不能提交」。只在真挡路时出现，不占常驻位置。 */}
         {!interactive ? (
-          <span className="qf-hint">这条提问已经过去了</span>
+          <span className="qf-hint">{answered ? '已回答' : '这条提问已经过去了'}</span>
         ) : missing.length > 0 ? (
           <span className="qf-hint">还差 {missing.length} 项必填</span>
         ) : null}

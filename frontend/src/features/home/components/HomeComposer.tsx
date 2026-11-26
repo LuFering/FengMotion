@@ -6,6 +6,8 @@ import type { Attachment, Workdir } from '@/features/home/Home'
 import type { HarnessModel, HarnessDescriptor } from '@/api/harnesses'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
 import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
+import { SkillPicker } from '@/features/skills/components/SkillPicker'
+import { HOME_KEY } from '@/features/skills/model/skillChoice'
 import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
 import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 
@@ -201,6 +203,8 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
               </div>
             )}
           </div>
+          {/* 技能选择：没有已启用的技能时不出现（见 SkillPicker） */}
+          <SkillPicker choiceKey={HOME_KEY} disabled={starting} />
           <span className="hf-spacer" />
           <span className="hf-count">{draft.length || ''}</span>
           <div className="hf-btnwrap hf-harnesswrap"

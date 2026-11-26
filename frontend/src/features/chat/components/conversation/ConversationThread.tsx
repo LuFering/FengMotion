@@ -146,6 +146,8 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           saveRetry={replySaveRetry && replySaveRetry.localId === item.m.id ? () => void retrySaveReply() : null}
           retryLastRound={retryLastRound}
           send={send}
+          /* 紧跟着的用户消息：提问卡 / 样帧卡据此显示「已回答」「已选」，刷新后照样成立 */
+          nextUserText={(() => { const next = items[index + 1]; return next?.kind === 'user' ? next.m.text : null })()}
         />
       ))}
 

@@ -37,4 +37,16 @@ public class CreationJobController {
                 .header("X-Progress-Pass",String.valueOf(meta.pass())).header("X-Progress-Frame",meta.frame())
                 .contentType(org.springframework.http.MediaType.IMAGE_PNG).body(frame.get().png());
     }
+    /**
+     * 这一轮的方向样张（契约 skills.md §5）。样张 id 来自 result.sketches[].id，只认白名单字符；不存在 404。
+     * 内容不可变（同一任务同一 id 只写一次），允许浏览器缓存。
+     */
+    @GetMapping("/{id}/sketches/{sketchId}")
+    public org.springframework.http.ResponseEntity<byte[]> sketch(@PathVariable String projectId,@PathVariable String id,
+            @PathVariable String sketchId,jakarta.servlet.http.HttpServletResponse response){
+        var png=jobs.sketchImage(projectId,id,sketchId).orElseThrow(()->new com.fengmotion.server.common.ApiException(
+                HttpStatus.NOT_FOUND,"sketch_not_found","没有这张样张"));
+        response.setHeader("Cache-Control","private, max-age=86400");
+        return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.IMAGE_PNG).body(png);
+    }
 }

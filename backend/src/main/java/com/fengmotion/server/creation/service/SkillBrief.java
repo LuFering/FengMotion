@@ -1,0 +1,262 @@
+package com.fengmotion.server.creation.service;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fengmotion.server.creation.domain.CreateRequest;
+import com.fengmotion.server.skill.service.SkillCatalog;
+
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * 本轮用哪个技能、怎么让 Agent 看到它（契约 skills.md）。
+ *
+ * <p><strong>像 Claude Code 的技能发现</strong>：Agent 每轮都看到「可用技能清单」（名称、一句话描述、
+ * SKILL.md 路径），需求匹配时由它自己决定读取并照做。技能原文整目录只读复制进工作副本的
+ * {@code .fengmotion/skills/<slug>/}，references/、template/、scripts/ 都在 —— 不再经过「映射」改写。</p>
+ *
+ * <p><strong>四种选择</strong>（{@link Mode}）：
+ * <ul>
+ *   <li>指定（forced）：用户在输入框选了某个技能，本轮必须按它做；</li>
+ *   <li>沿用（kept）：项目此前选用过某技能，本轮用户没改选择 —— 回答提问、修改都照它的流程走；</li>
+ *   <li>自动（auto）：列出全部启用的技能，Agent 自己判断用不用、用哪个；选中后写 {@code skill-used.txt} 回报；</li>
+ *   <li>不用（none）：本轮不列技能。</li>
+ * </ul>
+ * 项目的选择存在 {@code .fengmotion/skill-choice.json}（以点开头的目录：不进源码指纹、不写回、不进版本）。</p>
+ */
+@Slf4j
+public final class SkillBrief {
+
+    /** 项目选用记录（相对项目根）。 */
+    static final Path CHOICE = Path.of(".fengmotion", "skill-choice.json");
+    /** Agent 在自动模式下回报所选技能的文件（相对工作副本根）。根目录 .txt 不属于源码条目，不写回。 */
+    static final String USED_FILE = "skill-used.txt";
+    /** 清单里最多列几个技能：再多就挤占指令，Agent 也挑不过来。 */
+    static final int MAX_LISTED = 20;
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private SkillBrief() { }
+
+    /** 本轮的技能模式。 */
+    public enum Mode { FORCED, KEPT, AUTO, NONE }
+
+    /**
+     * 本轮的技能安排。
+     *
+     * @param mode     模式
+     * @param chosen   指定 / 沿用的技能；自动、不用时为 null
+     * @param listed   列给 Agent 的技能（自动模式为全部启用的；指定 / 沿用只有那一个；不用为空）
+     */
+    public record Plan(Mode mode, SkillCatalog.AvailableSkill chosen, List<SkillCatalog.AvailableSkill> listed) {
+        public Plan {
+            listed = listed == null ? List.of() : List.copyOf(listed);
+        }
+
+        static Plan none() {
+            return new Plan(Mode.NONE, null, List.of());
+        }
+    }
+
+    /**
+     * 本轮实际按哪个技能做（回给前端：「本轮按『xxx』技能制作」）。
+     *
+     * @param id   技能 id
+     * @param name 技能名
+     * @param mode forced / kept / auto
+     */
+    public record Used(String id, String name, String mode) { }
+
+    /**
+     * 定本轮的技能安排。
+     *
+     * <p>用户这一轮明确选了「不用」或某个技能，以这轮为准；没选（null / auto）时，
+     * 项目已选用的技能沿用；都没有才是自动。指定了却已停用 / 已删除，退回自动并记日志 ——
+     * 不报错拦住整轮创作（选择是辅助，不是必填）。</p>
+     *
+     * @param requested   请求里的 skill 字段
+     * @param projectRoot 项目根（读沿用记录）
+     * @param catalog     技能清单；为 null 时（单测 / 旧装配）一律不用技能
+     */
+    public static Plan plan(String requested, Path projectRoot, SkillCatalog catalog) {
+        if (catalog == null) return Plan.none();
+        if (CreateRequest.SKILL_NONE.equals(requested)) return Plan.none();
+        List<SkillCatalog.AvailableSkill> enabled;
+        try {
+            enabled = catalog.enabled();
+        } catch (RuntimeException failure) {
+            log.warn("读取技能清单失败，本轮不列技能：{}", failure.getMessage());
+            return Plan.none();
+        }
+        if (requested != null && !CreateRequest.SKILL_AUTO.equals(requested)) {
+            var forced = enabled.stream().filter(s -> s.id().equals(requested)).findFirst();
+            if (forced.isPresent()) return new Plan(Mode.FORCED, forced.get(), List.of(forced.get()));
+            log.info("指定的技能 {} 已停用或不存在，本轮按自动处理", requested);
+        }
+        if (requested == null || CreateRequest.SKILL_AUTO.equals(requested)) {
+            Choice previous = readChoice(projectRoot).orElse(null);
+            if (previous != null && CreateRequest.SKILL_NONE.equals(previous.skillId()) && requested == null) return Plan.none();
+            if (previous != null) {
+                var kept = enabled.stream().filter(s -> s.id().equals(previous.skillId())).findFirst();
+                if (kept.isPresent()) return new Plan(Mode.KEPT, kept.get(), List.of(kept.get()));
+            }
+        }
+        if (enabled.isEmpty()) return Plan.none();
+        return new Plan(Mode.AUTO, null, enabled.size() > MAX_LISTED ? enabled.subList(0, MAX_LISTED) : enabled);
+    }
+
+    /**
+     * 把清单里的技能原文复制进工作副本。复制失败的技能从清单里去掉（Agent 看得到却读不到，比看不到更糟）。
+     *
+     * @return 实际可读的技能
+     */
+    public static Plan install(Plan plan, Path workspace, SkillCatalog catalog) {
+        if (plan.listed().isEmpty() || catalog == null) return plan;
+        List<SkillCatalog.AvailableSkill> ok = new ArrayList<>();
+        for (var skill : plan.listed()) {
+            try {
+                if (catalog.copyInto(workspace, skill).isPresent()) ok.add(skill);
+                else log.warn("技能 {} 的原文已不在磁盘上，本轮不列出", skill.name());
+            } catch (IOException | RuntimeException failure) {
+                log.warn("技能 {} 复制进工作副本失败，本轮不列出：{}", skill.name(), failure.getMessage());
+            }
+        }
+        if (ok.isEmpty()) return Plan.none();
+        SkillCatalog.AvailableSkill chosen = plan.chosen() != null && ok.contains(plan.chosen()) ? plan.chosen() : null;
+        if (plan.chosen() != null && chosen == null) return new Plan(Mode.AUTO, null, ok);
+        return new Plan(plan.mode(), chosen, ok);
+    }
+
+    /** 技能目录（相对工作副本根，正斜杠）。 */
+    static String dir(SkillCatalog.AvailableSkill skill) {
+        return SkillCatalog.PROJECT_DIR.resolve(skill.slug()).toString().replace('\\', '/');
+    }
+
+    /** SKILL.md 在工作副本里的相对路径。 */
+    static String entry(SkillCatalog.AvailableSkill skill) {
+        return dir(skill) + "/" + Path.of(skill.skillPath()).getFileName();
+    }
+
+    /**
+     * 拼进本轮指令的技能段落。没有技能时为空串。
+     *
+     * <p>只给清单与「怎么用」，适配约定（提问卡、样帧、模板移植、脚本降级）在 AGENTS.md
+     * 「按技能做时的约定」一节，不在这里抄第二份。</p>
+     */
+    public static String instructionBlock(Plan plan) {
+        if (plan == null || plan.listed().isEmpty()) return "";
+        StringBuilder out = new StringBuilder("\n\n## 可用技能（用户导入的成熟工作流，原文只读）\n\n");
+        switch (plan.mode()) {
+            case FORCED -> out.append("用户这一轮**指定**按下面这个技能做：先完整读它的 SKILL.md，再按它的指引读同目录的其他文件，")
+                    .append("严格照它的流程推进（本轮做到它要求停下等用户的地方为止）。\n\n");
+            case KEPT -> out.append("这个项目此前已选用下面这个技能，本轮**沿用**：先读它的 SKILL.md 和你上一轮按它写下的项目文件")
+                    .append("（如需求确认、决定记录），从流程里该到的那一步继续，不要从头再问一遍已经确认过的事。")
+                    .append("只有用户这轮明确要求换做法时，才可以不按它做（并在回复里说一句）。\n\n");
+            case AUTO -> out.append("下面是用户导入的技能。先判断这次的需求是否匹配其中某一个（看名称和描述）：\n")
+                    .append("- **匹配** → 读它的 SKILL.md，按它的流程做；并在项目目录写 `").append(USED_FILE)
+                    .append("`，内容只有一行：技能目录名（下表「入口」里 `.fengmotion/skills/` 后面那一段）。\n")
+                    .append("- **都不匹配** → 不用技能，按 AGENTS.md 的常规方式做，不要写 `").append(USED_FILE).append("`。\n\n");
+            default -> { }
+        }
+        out.append("| 技能 | 一句话描述 | 入口 |\n|---|---|---|\n");
+        for (var skill : plan.listed()) {
+            out.append("| ").append(cell(skill.name())).append(" | ").append(cell(skill.description()))
+                    .append(" | `").append(entry(skill)).append("` |\n");
+        }
+        out.append("\n技能原文在 `.fengmotion/skills/` 下，只读：要用里面的模板 / 组件，复制进 `src/` 再改；")
+                .append("技能写的「工具目录」就是它自己的目录，「输出目录 / 工作区」就是本项目根目录（不要另建 `宣传片/` 这类子目录，")
+                .append("它要求写的需求确认、调研笔记等 .md 直接写在项目根目录，下一轮还能读到）。")
+                .append("技能的假设与本项目不一致时，按 AGENTS.md「按技能做时的约定」翻译。\n");
+        return out.toString();
+    }
+
+    /** 表格单元格：去掉换行与竖线。 */
+    private static String cell(String text) {
+        if (text == null || text.isBlank()) return "—";
+        String s = text.replace('|', '／').replaceAll("\\s+", " ").strip();
+        return s.length() > 240 ? s.substring(0, 240) + "…" : s;
+    }
+
+    /**
+     * 本轮实际用的技能，并把选择记到项目里（下一轮沿用）。
+     *
+     * <p>指定 / 沿用：就是那个技能。自动：读 Agent 写的 {@code skill-used.txt}，只认清单里的目录名；
+     * 没写或写错都算「没用技能」。不用：记一笔 none，免得下一轮又沿用旧技能。</p>
+     *
+     * @param plan        本轮安排（已 install）
+     * @param requested   请求里的 skill 字段（区分「用户选了不用」与「清单为空」）
+     * @param workspace   工作副本
+     * @param projectRoot 项目根
+     * @return 实际用的技能；没用时为空
+     */
+    public static Optional<Used> settle(Plan plan, String requested, Path workspace, Path projectRoot) {
+        Used used = switch (plan.mode()) {
+            case FORCED -> new Used(plan.chosen().id(), plan.chosen().name(), "forced");
+            case KEPT -> new Used(plan.chosen().id(), plan.chosen().name(), "kept");
+            case AUTO -> readUsed(workspace).flatMap(slug -> plan.listed().stream()
+                    .filter(s -> s.slug().equals(slug)).findFirst())
+                    .map(s -> new Used(s.id(), s.name(), "auto")).orElse(null);
+            case NONE -> null;
+        };
+        if (used != null) writeChoice(projectRoot, used.id(), used.name());
+        else if (CreateRequest.SKILL_NONE.equals(requested)) writeChoice(projectRoot, CreateRequest.SKILL_NONE, null);
+        return Optional.ofNullable(used);
+    }
+
+    private static Optional<String> readUsed(Path workspace) {
+        Path file = workspace.resolve(USED_FILE);
+        try {
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 1024) return Optional.empty();
+            String first = Files.readString(file, StandardCharsets.UTF_8).strip().split("\\R", 2)[0].strip();
+            /* 容忍 Agent 写成完整路径或带反引号：只取最后一段。 */
+            first = first.replace("`", "").replace('\\', '/');
+            if (first.endsWith("/SKILL.md")) first = first.substring(0, first.length() - "/SKILL.md".length());
+            String slug = first.contains("/") ? first.substring(first.lastIndexOf('/') + 1) : first;
+            return slug.matches("[a-z0-9-]{1,60}") ? Optional.of(slug) : Optional.empty();
+        } catch (IOException failure) {
+            return Optional.empty();
+        }
+    }
+
+    /** 项目里记下的选择。 */
+    record Choice(String skillId, String name) { }
+
+    static Optional<Choice> readChoice(Path projectRoot) {
+        if (projectRoot == null) return Optional.empty();
+        Path file = projectRoot.resolve(CHOICE);
+        try {
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 16 * 1024) return Optional.empty();
+            JsonNode node = JSON.readTree(Files.readString(file));
+            String id = node.path("skillId").asText(null);
+            if (id == null || (!CreateRequest.SKILL_NONE.equals(id) && !SkillCatalog.validId(id))) return Optional.empty();
+            return Optional.of(new Choice(id, node.path("name").asText(null)));
+        } catch (IOException | RuntimeException failure) {
+            return Optional.empty();
+        }
+    }
+
+    static void writeChoice(Path projectRoot, String skillId, String name) {
+        try {
+            Path file = projectRoot.resolve(CHOICE);
+            if (Files.isSymbolicLink(projectRoot.resolve(".fengmotion"))) return;
+            Files.createDirectories(file.getParent());
+            ObjectNode node = JSON.createObjectNode().put("skillId", skillId);
+            if (name != null) node.put("name", name);
+            node.put("updatedAt", java.time.Instant.now().toString());
+            Path temp = file.resolveSibling("skill-choice.json.tmp");
+            Files.writeString(temp, node.toString());
+            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | RuntimeException failure) {
+            log.warn("技能选择未能记进项目（下一轮不会沿用）：{}", failure.getMessage());
+        }
+    }
+}

@@ -111,9 +111,13 @@ public class CreationJobs implements ProjectCreationActivity {
                 started.put(request.requestId(), java.time.Instant.now());
             }
             if(cancellations.contains(request.requestId()))throw new InterruptedException("制作已取消");
-            var out=request.draftOnly() ? render.createDraft(projectId,request) : request.filmFormat()==null
+            /* 技能选择随调用线程带进创作服务（契约 skills.md §3）；草稿请求本身带着 skill 字段。
+               没带 skill（= 自动）时不包这一层：线程上本来就没有选择，行为与包了完全一样。 */
+            java.util.function.Supplier<ProjectCreationService.CreateOutcome> create = () -> request.filmFormat()==null
                     ? render.createThenRender(projectId,request.intent(),request.references(),request.previewImage(),request.baseVersion(),request.correction(),request.requestId(),request.sessionId(),request.userMessageId(),request.engineSelection())
                     : render.createShotFilm(projectId,request);
+            var out=request.draftOnly() ? render.createDraft(projectId,request)
+                    : request.skill()==null ? create.get() : render.withRequestedSkill(request.skill(), create);
             completed=out;
             ObjectNode result=result(out,request);
             // Evidence describes resolved inputs, never claims that the Agent actually used them.
@@ -143,9 +147,14 @@ public class CreationJobs implements ProjectCreationActivity {
         result.put("requestId",request.requestId()).put("userMessageId",request.userMessageId());
         // 原样回显修改范围（契约 §12.2），前端据此核对实际执行的范围。
         if(request.scope()!=null) result.set("scope",json.valueToTree(request.scope()));
-        // 需求核对（契约 §14）：只在这一轮做过核对时出现；自检次数读不到（-1）时不输出。
+        // 需求核对（契约 frontend-cross-module.md §15）：只在这一轮做过核对时出现；自检次数读不到（-1）时不输出。
         if(out.checks()!=null) result.set("checks",json.valueToTree(out.checks()));
         if(out.stillsUsed()>=0) result.put("stillsUsed",out.stillsUsed());
+        /* 方向样张（契约 skills.md §5）：只在这一轮真的做了样张时带上；图片由前端按
+           GET /projects/{pid}/creation-jobs/{requestId}/sketches/{id} 读取（不回传路径，避免把文件位置交给客户端）。 */
+        if(!out.sketches().isEmpty()) result.set("sketches",json.valueToTree(out.sketches()));
+        /* 本轮实际按哪个技能做（契约 skills.md §4）：前端显示「本轮按『xxx』技能制作」；没用技能不输出。 */
+        if(out.skill()!=null) result.set("skill",json.valueToTree(out.skill()));
         return result;
     }
     private void finish(String id,String state,JsonNode result,String error){
@@ -233,6 +242,16 @@ public class CreationJobs implements ProjectCreationActivity {
             if (entry.getValue() < mine && waiting(entry.getKey())) ahead++;
         }
         return ahead;
+    }
+    /**
+     * 这一轮的一张方向样张（PNG）。先校验任务属于该项目，再按「任务 + 样张 id」读，不接受路径。
+     * 任务结束后照样可读（样张存在项目 .fengmotion/sketches 下，不随工作副本删除）。
+     */
+    public Optional<byte[]> sketchImage(String projectId, String id, String sketchId) {
+        get(projectId, id);
+        var project = projects.findById(projectId).orElse(null);
+        if (project == null || project.rootPath() == null || project.rootPath().isBlank()) return Optional.empty();
+        return SketchCollector.read(java.nio.file.Path.of(project.rootPath()).toAbsolutePath().normalize(), id, sketchId);
     }
     /** 最近一帧过程画面（只在任务执行中给出；结束后一律不存在）。 */
     public Optional<CreationProgressFrames.Frame> progressFrame(String projectId, String id) {

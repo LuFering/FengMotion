@@ -3,12 +3,14 @@ package com.fengmotion.server.creation.service;
 import java.nio.file.Path;
 import java.util.function.Function;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
 import com.fengmotion.server.project.service.ProjectWorktreeService;
 import com.fengmotion.server.project.service.SourceEditSession;
+import com.fengmotion.server.skill.service.SkillCatalog;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +20,11 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class SourceDraftService {
     private final ProjectSourceSnapshots snapshots;
+    /** 可用技能清单；单测与旧装配没有它时一律不列技能。 */
+    private SkillCatalog skills;
+
+    @Autowired(required = false)
+    public void setSkillCatalog(SkillCatalog skills) { this.skills = skills; }
 
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId) {
@@ -45,6 +52,15 @@ public class SourceDraftService {
             boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
             StillsBudget.write(workspace.path(), StillsBudget.limit(edit));
 
+            /* 项目笔记（需求确认、调研笔记、决定记录……）带进副本，跑完把改过的写回项目根：
+               技能流程靠这些文件跨轮衔接，副本一关就丢等于每轮从头来。 */
+            var notes = ProjectNotes.copyIn(root, workspace.path());
+            /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；清单拼进本轮指令。 */
+            var skillPlan = SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills);
+            if (skillPlan.mode() != SkillBrief.Mode.NONE) {
+                log.info("本轮技能：project={} mode={} 列出 {} 个", projectId, skillPlan.mode(), skillPlan.listed().size());
+            }
+
             /* 需求核对只在会出片的轮次做：从用户原话提取可核对项，列进指令并写进 qa/requirements.json。 */
             boolean checking = metaReader != null && !request.draftOnly();
             var requirements = checking
@@ -53,8 +69,9 @@ public class SourceDraftService {
             if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
 
             String workspaceNote = "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
-                    + "其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。";
-            String scopedInstruction = instruction + RequirementChecks.instructionBlock(requirements) + workspaceNote;
+                    + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。";
+            String scopedInstruction = instruction + SkillBrief.instructionBlock(skillPlan)
+                    + RequirementChecks.instructionBlock(requirements) + workspaceNote;
             String startHash = ProjectWorktreeService.fingerprint(workspace.path());
             var outcome = ask(agent, shotTimeline, workspace.path(), scopedInstruction, resources, request.previewImage(), projectId, request);
             requireRunning();
@@ -79,11 +96,18 @@ public class SourceDraftService {
                         checks.missing(), checks.unverifiable());
             }
             int stillsUsed = StillsBudget.used(workspace.path());
+            /* 方向样张在副本的 sketches/ 下：不进指纹、不写回，副本一关就没了。
+               所以写回之前先收集到项目 .fengmotion/sketches/<requestId>/。只改工作稿的轮次不做样张。 */
+            var sketches = request.draftOnly() ? java.util.List.<SketchCollector.Sketch>of()
+                    : SketchCollector.collect(workspace.path(), root, request.requestId());
+            var used = SkillBrief.settle(skillPlan, request.skill(), workspace.path(), root).orElse(null);
 
             String hash=workspace.apply(()-> { requireRunning();return false; });
             boolean changed=!workspace.beforeHash().equals(hash);
+            /* 源码写回成功（或本轮没改源码）之后再写笔记：写回冲突时整轮作废，笔记也不该留下半截。 */
+            ProjectNotes.writeBack(workspace.path(), root, notes);
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
-                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed);
+                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used);
         }
     }
 

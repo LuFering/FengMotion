@@ -48,6 +48,29 @@ public class ProjectCreationService {
     private final WorkflowProjectService workflowProject;
     private final SourceTargetService sourceTargets;
     private final SourceDraftService sourceDrafts;
+    /**
+     * 本线程这一轮请求里的技能选择（契约 skills.md §3）。创作入口的参数链已经很长，
+     * 与引擎选择一样随调用线程带下去，不再给十几个重载各加一个参数。
+     */
+    private final ThreadLocal<String> requestedSkill = new ThreadLocal<>();
+
+    /**
+     * 带着技能选择执行一轮创作。{@code skill} 为 null 表示「自动」（项目已选用的技能沿用）。
+     */
+    public CreateOutcome withRequestedSkill(String skill, java.util.function.Supplier<CreateOutcome> body) {
+        requestedSkill.set(skill);
+        try { return body.get(); }
+        finally { requestedSkill.remove(); }
+    }
+
+    /** 结论里带上本轮实际按哪个技能做（前端显示「本轮按『xxx』技能制作」）；没用技能原样返回。 */
+    static JsonNode withSkill(JsonNode conclusion, SkillBrief.Used skill) {
+        if (skill == null) return conclusion;
+        var node = conclusion instanceof com.fasterxml.jackson.databind.node.ObjectNode object ? object
+                : com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("state", "asked");
+        node.putObject("skill").put("id", skill.id()).put("name", skill.name()).put("mode", skill.mode());
+        return node;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public ProjectCreationService(
@@ -286,6 +309,8 @@ public class ProjectCreationService {
                 if (draftOnly) requestHash += "|source=" + draftRequest.sourceHash() + "|target=" + draftRequest.target();
                 if (draftOnly && draftRequest.scope() != null) requestHash += "|scope=" + draftRequest.scope();
                 if (selection != null) requestHash += "|engine=" + selection.harness() + "|model=" + selection.model() + "|effort=" + selection.reasoningEffort();
+                String skillChoice = draftOnly && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get();
+                if (skillChoice != null) requestHash += "|skill=" + skillChoice;
                 var existingTask = creationTasks.findByRequestId(requestId);
                 if (existingTask.isPresent()) {
                     var task = existingTask.get();
@@ -415,6 +440,23 @@ public class ProjectCreationService {
         return node;
     }
 
+    /**
+     * 只提问又做了方向样张的一轮：结论 state=asked，带 sketches（id / label / description）。
+     * 存进会话消息，刷新后前端照样画样张卡；没有样张返回 null（与原来「只提问不写结论」一致）。
+     */
+    static JsonNode sketchConclusion(java.util.List<SketchCollector.Sketch> sketches, String requestId) {
+        if (sketches == null || sketches.isEmpty()) return null;
+        var node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        node.put("state", "asked");
+        /* 样帧图片按「任务 + 样帧 id」读（GET .../creation-jobs/{requestId}/sketches/{id}），刷新后前端要靠它拼地址。 */
+        if (requestId != null) node.put("requestId", requestId);
+        var list = node.putArray("sketches");
+        for (var sketch : sketches) {
+            list.addObject().put("id", sketch.id()).put("label", sketch.label()).put("description", sketch.description());
+        }
+        return node;
+    }
+
     /** 按任务记录的状态还原结论；用于手动同步回复。 */
     static JsonNode conclusionOf(String status, Long version, String artifactPath) {
         if (CreateOutcome.RENDERED.equals(status) && version != null) {
@@ -508,9 +550,15 @@ public class ProjectCreationService {
         var resources = resourceContexts.build(effectiveRefs);
         String instruction = intent;
         if (previous != null && sameSession && CreateOutcome.AWAITING_INFO.equals(previous.state())) {
-            instruction = "上一轮用户要求：\n" + previous.intent()
-                    + "\nAgent 上一轮的说明/问题：\n" + previous.reply()
-                    + "\n用户本轮补充：\n" + (intent == null ? "按已有要求继续" : intent);
+            /* 连续几轮都在对齐方向时，最初的需求原话不能丢：沿本会话的任务记录往回取整段问答。
+               取不到（旧数据没有会话任务）就退回只拼上一轮。 */
+            var rounds = DirectionContext.pendingRounds(
+                    creationTasks.findByProjectAndSession(projectId, sessionId), sessionId, requestId);
+            instruction = rounds.isEmpty()
+                    ? "上一轮用户要求：\n" + previous.intent()
+                        + "\nAgent 上一轮的说明/问题：\n" + previous.reply()
+                        + "\n用户本轮补充：\n" + (intent == null ? "按已有要求继续" : intent)
+                    : DirectionContext.instruction(rounds, intent);
         }
         if (draftOnly && draftRequest.scope() != null) {
             // 范围以结构化段落进提示（契约 §12.2）：不依赖前端在用户原话后拼的那句时间说明。
@@ -525,9 +573,10 @@ public class ProjectCreationService {
         }
         String reply = null;
         try {
-            var sourceRequest = draftOnly ? draftRequest : new CreateRequest(intent, references, previewImage,
+            var sourceRequest = (draftOnly ? draftRequest : new CreateRequest(intent, references, previewImage,
                     null, null, requestId, sessionId, userMessageId, selection == null ? null : selection.harness(),
-                    selection == null ? null : selection.model(), selection == null ? null : selection.reasoningEffort());
+                    selection == null ? null : selection.model(), selection == null ? null : selection.reasoningEffort()))
+                    .withSkill(draftOnly && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get());
             var agentResult = draftOnly && draftRequest.target() != null
                     ? sourceTargets.run(root, draftRequest, instruction, resources, agent, projectId)
                     : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
@@ -535,25 +584,28 @@ public class ProjectCreationService {
             reply = agentResult.reply();
             // 新项目尚无入口也能正常追问；先判断是否改动，再校验可渲染性。
             if (!agentResult.changed()) {
-                boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply, null);
+                /* 只提问（或只做了方向样张）：样张挂在会话消息的结论上，刷新后照样显示；没有样张不写结论。 */
+                JsonNode asked = withSkill(sketchConclusion(agentResult.sketches(), requestId), agentResult.skill());
+                boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply, asked);
                 creationStates.write(root, creationStates.state(CreateOutcome.AWAITING_INFO,
                         intent, reply, effectiveRefs, null, null, null, requestId, "awaiting_info", saved));
                 if (requestId != null && !requestId.isBlank()) {
                     creationTasks.updateCompleted(requestId, CreateOutcome.AWAITING_INFO, "awaiting_info", reply, null, null, saved);
                 }
-                return CreateOutcome.awaitingInfo(reply, agentResult.elapsedMs(), resources.resolved());
+                return new CreateOutcome(CreateOutcome.AWAITING_INFO, reply, agentResult.elapsedMs(), null, null, null,
+                        resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill());
             }
 
             if (draftOnly) {
                 boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
-                        renderConclusion(CreateOutcome.EDITED, null, null, EDITED_MESSAGE));
+                        withSkill(renderConclusion(CreateOutcome.EDITED, null, null, EDITED_MESSAGE), agentResult.skill()));
                 creationStates.write(root, creationStates.state(CreateOutcome.EDITED, intent, reply,
                         effectiveRefs, null, null, null, requestId, "edited", saved));
                 if (requestId != null && !requestId.isBlank()) {
                     creationTasks.updateCompleted(requestId, CreateOutcome.EDITED, "edited", reply, null, null, saved);
                 }
                 return new CreateOutcome(CreateOutcome.EDITED, reply, agentResult.elapsedMs(),
-                        null, null, null, resources.resolved());
+                        null, null, null, resources.resolved(), null, agentResult.stillsUsed(), null, agentResult.skill());
             }
 
             creationStates.write(root, creationStates.state("running", intent, reply, effectiveRefs, null, null, null, requestId, "rendering"));
@@ -564,8 +616,8 @@ public class ProjectCreationService {
             if (!shotTimeline) filmRenders.validateConfig(root);
             RenderOutcome rendered = renderCreation(projectId, intent, shotTimeline,requestId);
             boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
-                    renderConclusion(CreateOutcome.RENDERED, rendered.version(), rendered.artifactPath(),
-                            "已出片 v" + rendered.version() + "。"));
+                    withSkill(renderConclusion(CreateOutcome.RENDERED, rendered.version(), rendered.artifactPath(),
+                            "已出片 v" + rendered.version() + "。"), agentResult.skill()));
             try {
                 creationStates.write(root, creationStates.state(CreateOutcome.RENDERED, intent, reply,
                         effectiveRefs, rendered.artifactPath(), rendered.version(), null, requestId, "completed", saved));
@@ -578,7 +630,7 @@ public class ProjectCreationService {
 
             return new CreateOutcome(CreateOutcome.RENDERED, reply, agentResult.elapsedMs(),
                     rendered.artifactPath(), rendered.version(), rendered.result(), resources.resolved(),
-                    agentResult.checks(), agentResult.stillsUsed());
+                    agentResult.checks(), agentResult.stillsUsed(), null, agentResult.skill());
         } catch (RuntimeException failure) {
             if(!draftOnly) {
                 try {
@@ -636,13 +688,35 @@ public class ProjectCreationService {
     public record CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                                 Long version, ProjectFilmRenderer.Result render,
                                 java.util.List<ResourceContextBuilder.ResolvedResource> resources,
-                                RequirementChecks.Result checks, int stillsUsed) {
+                                RequirementChecks.Result checks, int stillsUsed,
+                                java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill) {
+
+        public CreateOutcome {
+            sketches = sketches == null ? java.util.List.of() : java.util.List.copyOf(sketches);
+        }
+
+        /** 不带技能记录的写法：本轮没有用技能。 */
+        public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
+                             Long version, ProjectFilmRenderer.Result render,
+                             java.util.List<ResourceContextBuilder.ResolvedResource> resources,
+                             RequirementChecks.Result checks, int stillsUsed,
+                             java.util.List<SketchCollector.Sketch> sketches) {
+            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, sketches, null);
+        }
+
+        /** 不带方向样张的写法。 */
+        public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
+                             Long version, ProjectFilmRenderer.Result render,
+                             java.util.List<ResourceContextBuilder.ResolvedResource> resources,
+                             RequirementChecks.Result checks, int stillsUsed) {
+            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, null, null);
+        }
 
         /** 不带需求核对的写法（旧调用方）：checks 为 null，自检次数未知记 -1。 */
         public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                              Long version, ProjectFilmRenderer.Result render,
                              java.util.List<ResourceContextBuilder.ResolvedResource> resources) {
-            this(state, reply, agentMs, artifactPath, version, render, resources, null, -1);
+            this(state, reply, agentMs, artifactPath, version, render, resources, null, -1, null, null);
         }
 
         /** 已出新片。 */

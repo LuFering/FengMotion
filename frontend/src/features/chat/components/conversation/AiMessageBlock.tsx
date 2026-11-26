@@ -18,6 +18,13 @@ import { SystemDivider } from '@/features/chat/components/conversation/SystemDiv
 import { DiagnosticsDivider } from '@/features/chat/components/conversation/DiagnosticsDivider'
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
 import { RenderCard } from '@/features/chat/components/RenderCard'
+import { SketchCards } from '@/features/chat/components/SketchCards'
+import { chosenSketchId } from '@/features/chat/model/sketchChoice'
+import { isFormAnswersMessage } from '@/features/chat/model/questionForm'
+import '@/features/chat/styles/components/sketch-cards.css'
+
+/** 「本轮按『xxx』技能制作」里的来由说明。 */
+const SKILL_MODE_LABEL: Record<string, string> = { forced: '你指定', kept: '沿用本项目', auto: '自动匹配' }
 import { Button } from '@/shared/ui/button'
 import { creationRunLabel, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 import { CreationRunPanel } from '@/features/chat/components/CreationRunPanel'
@@ -46,6 +53,11 @@ export interface AiMessageBlockProps {
   retryLastRound?: () => void
   /** 提问表单的作答出口；不传时表单只读（工作台左栏） */
   send?: (text: string) => void
+  /**
+   * 紧跟在这条回复后面的用户消息原文；没有为 null。
+   * 用来判定提问卡 / 样帧卡「已回答」：答案就是那条消息，刷新后从历史里照样推得出来。
+   */
+  nextUserText?: string | null
   /** 宿主在回复下方追加的内容（工作台的执行记录等） */
   extra?: ReactNode
   /** 回复左侧的头像（工作台用 EyeTracker；对话页不传） */
@@ -55,8 +67,14 @@ export interface AiMessageBlockProps {
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full' }: AiMessageBlockProps) {
+export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null }: AiMessageBlockProps) {
   const [stopping, setStopping] = useState(false)
+  /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
+  const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
+  const chosenSketch = chosenSketchId(nextUserText)
+  const usedSkill = m.render?.skill ?? null
+  /* 这一轮在等用户回答（有提问卡或方向样帧）：没改工程是预期的，不挂「本轮没有改动工程」那条提示 */
+  const asksUser = Boolean(m.render?.sketches?.length) || /<(question-form|ask-question)\b/i.test(m.text ?? '')
   const creationRunning = turn?.running === true
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
@@ -74,8 +92,12 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       {/* 「本轮未改动工程」按**轮次**显示：用这条回复的 taskId
           （= 触发它的用户消息 id）查共享 store。
           与工作台侧栏读同一份数据，取不到就不显示。 */}
-      {noChange ? (
+      {noChange && !asksUser ? (
         <SystemDivider onDismiss={noChange.onDismiss}>本轮没有改动工程，也没有生成新版本</SystemDivider>
+      ) : null}
+      {/* 本轮按哪个技能做（契约 skills.md §4）：没用技能不出现 */}
+      {usedSkill ? (
+        <p className="cv3-skill-used">本轮按『<b>{usedSkill.name}</b>』技能制作<span>· {SKILL_MODE_LABEL[usedSkill.mode] ?? '技能'}</span></p>
       ) : null}
       {/* ══ 过程区（turn-process）═══════════════════════════
           顺序照 dsh 的 ChatView：思考 → 工具调用 → 运行指示。
@@ -158,7 +180,8 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
                   <QuestionFormCard
                     key={i}
                     form={seg.form}
-                    interactive={!pending && isLast && Boolean(send)}
+                    interactive={!formAnswered && !chosenSketch && !pending && isLast && Boolean(send)}
+                    answered={formAnswered || Boolean(chosenSketch)}
                     onSubmit={(msg) => {
                       /* 答案走普通用户消息 —— 这是绕开 dsh 工具应答通道的关键。
                          直接调 send 而不是 submit：send 收文本参数，
@@ -230,6 +253,12 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
         </>
       ) : null}
       {/* 成片卡：这一轮出片 / 只改工作稿 / 没出片，挂在回合底部 */}
+      {/* 方向样帧（只提问的轮次才有）：点一张 = 回复「用这个方向」 */}
+      {m.render?.sketches?.length && !creationRunning ? (
+        <SketchCards projectId={projectId} requestId={m.render.requestId} sketches={m.render.sketches}
+                     interactive={!pending && isLast && Boolean(send) && !formAnswered}
+                     chosenId={chosenSketch} onChoose={(msg) => send?.(msg)} />
+      ) : null}
       {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench} /> : null}
       {extra}
       {/* 操作条：复制、朗读、重试与时间，右侧是这一轮的用量（悬停看明细）。

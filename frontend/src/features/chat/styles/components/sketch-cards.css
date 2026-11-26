@@ -1,0 +1,111 @@
+/* ── 方向样帧卡（第九轮 L2）────────────────────────────────
+   与提问表单同一套表面：细线框 + surf 底。并排样帧同尺寸、同裁切（设计原则「指认式表达」）：
+   比例取第一张读到的图（--sk-ar），读到之前按 16:9 占位，图片 contain，不裁切不拉伸。 */
+
+.sk-cards {
+  margin: 14px 0;
+  max-width: 760px;
+  border: .5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surf);
+  overflow: hidden;
+}
+
+.sk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: .5px solid var(--line);
+}
+
+.sk-grid {
+  --sk-ar: 1.7778;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+
+/* 竖屏样帧比例窄：同一行放 4 张也不挤 */
+.sk-grid:has(.sk-card:nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+@media (max-width: 1023px) {
+  .sk-grid, .sk-grid:has(.sk-card:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.sk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+  transition: opacity .15s ease;
+}
+
+.sk-card[data-dim] { opacity: .45; }
+
+.sk-frame {
+  position: relative;
+  aspect-ratio: var(--sk-ar);
+  max-height: 340px;
+  border-radius: 8px;
+  background: var(--inset, var(--bg));
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.sk-card[data-chosen] .sk-frame { outline: 1.5px solid var(--brand); outline-offset: 1px; }
+
+.sk-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.sk-cap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sk-label {
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sk-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sk-pick { align-self: flex-start; }
+
+.sk-chosen { color: var(--brand); font-weight: 600; }
+
+.sk-missing { padding: 8px; text-align: center; }
+
+/* 本轮技能标注：回复顶部一行小字，状态不只靠颜色（前面带文字） */
+.cv3-skill-used {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  font-size: 11px;
+  color: var(--tx3, var(--dim));
+}
+
+.cv3-skill-used b { color: var(--fg); font-weight: 600; }
+
+/* 输入框上方的技能选择行：只有控件本身的高度，没有技能时组件不渲染、行内为空不占高 */
+.fm-skill-row { display: flex; justify-content: flex-start; padding: 0 4px; }
+.fm-skill-row:empty { display: none; }

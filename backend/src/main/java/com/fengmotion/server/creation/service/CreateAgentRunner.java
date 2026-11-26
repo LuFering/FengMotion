@@ -172,6 +172,7 @@ public class CreateAgentRunner {
         String instruction = buildInstruction(intent, resources, references.resolveCandidates(projectRoot, intent),
                 Files.isRegularFile(projectRoot.resolve("skill-guide.md")),
                 com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot), shotTimeline);
+        if (!shotTimeline && firstRound(projectRoot, intent)) instruction = FIRST_ROUND_NOTE + instruction;
         Instant startedAt = Instant.now();
         String reply = ask(projectRoot, instruction, images, onProgress);
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();
@@ -214,6 +215,25 @@ public class CreateAgentRunner {
         if (before.startsWith("error:") || after.startsWith("error:")) return false;
         return !before.equals(after);
     }
+
+    /**
+     * 这部片的第一轮：还没有源码，也还没有和用户沟通过方向。
+     *
+     * <p>只有这一轮需要先判断「需求够不够具体」（见 AGENTS.md「先对齐方向」）。已有工程的修改、
+     * 或者指令里已经带着此前的方向沟通（用户答过了），都不再提醒 —— 避免一轮轮反复盘问。</p>
+     */
+    static boolean firstRound(Path projectRoot, String intent) {
+        if (Files.isDirectory(projectRoot.resolve("src"))) return false;
+        return intent == null || !intent.contains(DirectionContext.HEADING);
+    }
+
+    /** 首轮提醒：只说「先判断」，判断标准与表单格式都在 AGENTS.md，不在这里抄第二份。 */
+    static final String FIRST_ROUND_NOTE = """
+            这是这部片的第一轮。动手前先按 AGENTS.md「先对齐方向」判断需求是否已经足够具体：
+            缺两项及以上关键决定（用途/画幅、时长、风格、核心信息、素材用法）就这一轮只沟通（理解 + 提问表单，可附方向样张），不写工程；
+            已经足够具体就不要问，直接做。
+
+            """;
 
     /** 项目选用了从 skill 生成的视频类型时追加的一步。优先级规则在指引文件开头也写了一遍，这里再重申。 */
     static final String SKILL_GUIDE_STEP = """
@@ -421,11 +441,27 @@ public class CreateAgentRunner {
      */
     public record AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                                boolean changed, String beforeHash, String afterHash,
-                               RequirementChecks.Result checks, int stillsUsed) {
+                               RequirementChecks.Result checks, int stillsUsed,
+                               java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill) {
+        public AgentOutcome {
+            sketches = sketches == null ? java.util.List.of() : java.util.List.copyOf(sketches);
+        }
+        /** 不带技能记录的写法：本轮没有用技能。 */
+        public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
+                            boolean changed, String beforeHash, String afterHash,
+                            RequirementChecks.Result checks, int stillsUsed, java.util.List<SketchCollector.Sketch> sketches) {
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, checks, stillsUsed, sketches, null);
+        }
+        /** 不带方向样张的写法：只提问又没做样张、或不经过工作副本的调用方。 */
+        public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
+                            boolean changed, String beforeHash, String afterHash,
+                            RequirementChecks.Result checks, int stillsUsed) {
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, checks, stillsUsed, null, null);
+        }
         /** 不带需求核对与自检计数的写法（旧调用方）：checks 为 null，自检次数未知记 -1。 */
         public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                             boolean changed, String beforeHash, String afterHash) {
-            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, null, -1);
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, null, -1, null, null);
         }
     }
 

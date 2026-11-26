@@ -28,6 +28,7 @@ import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProv
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
 import { LocalDocumentsBoundary } from '@/shared/local-documents/LocalDocumentsBoundary'
 import { installThemeDebug } from '@/app/themeDebug'
+import { HOME_KEY, moveSkillChoice } from '@/features/skills/model/skillChoice'
 
 /**
  * 应用外壳 —— 结构对应 paba.tv 的 #app：
@@ -448,6 +449,8 @@ function AppContent() {
                   if (result.error || !result.session) throw new Error(result.error || '对话尚未准备好，请重试。')
                   sessionId = result.session.id
                 }
+                // 首页选的技能交给新会话：对话页自动发出的这一条按它做（契约 skills.md §3）
+                moveSkillChoice(HOME_KEY, sessionId)
                 // Hand the draft over; Conversation auto-sends it once when the composer is ready.
                 setSessionDraft(projectId, sessionId, { text: payload.draft, intentAction: payload.intent === 'create' ? 'modify' : 'query' })
                 setHomeTransfer({ sessionId, draft: payload.draft, files: payload.attachments, intent: payload.intent })

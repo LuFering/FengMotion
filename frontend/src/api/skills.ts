@@ -1,0 +1,34 @@
+import { studioHttpApi } from '@/api'
+
+/**
+ * 可用技能清单（契约 skills.md）：导入的 skill 包里每个 SKILL.md 都是一个技能，导入即可用，不需要先跑映射。
+ * 创作时选用技能走创作请求的 `skill` 字段（见 features/creation/services/creationClient.ts）。
+ */
+export interface AvailableSkill {
+  id: string
+  packageId: string
+  /** 来源 owner/repo */
+  source: string
+  commitSha: string
+  name: string
+  /** frontmatter 的一句话描述；缺失时为空串 */
+  description: string
+  /** SKILL.md 在包内的路径 */
+  skillPath: string
+  slug: string
+  enabled: boolean
+  fileCount: number
+}
+
+/** 本轮实际按哪个技能做（创作结果 `result.skill`、会话消息 `render.skill`）。 */
+export interface UsedSkill {
+  id: string
+  name: string
+  /** forced 用户指定 / kept 项目沿用 / auto Agent 自己选的 */
+  mode: 'forced' | 'kept' | 'auto'
+}
+
+export const listSkills = () => studioHttpApi().http.get<AvailableSkill[]>('/skills')
+
+export const setSkillEnabled = (id: string, enabled: boolean) =>
+  studioHttpApi().http.put<AvailableSkill>(`/skills/${encodeURIComponent(id)}/enabled`, { enabled })
