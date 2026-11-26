@@ -58,7 +58,7 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 
 ### 工作台本地审阅（2026-10-29）
 
-`features/workbench/services/workbenchReviewService.ts` 按项目保存本地原始需求、纠正、特别保留要求和意见快照；`features/workbench/hooks/useWorkbenchReview.ts` 管理用户标记与保存失败状态。`features/workbench/components/WorkbenchReviewDesk.tsx` 提供要求/意见/版本的按需面板，`WorkbenchPreviewCompare.tsx` 只比较现有真实文件。该链路不生成媒体，也不把用户标记当作检查运行。Remotion 原有参数编辑仍在工作台内按需打开。
+`features/workbench/services/workbenchReviewService.ts` 按项目保存本地原始需求、纠正与特别保留要求；`features/workbench/hooks/useWorkbenchReview.ts` 管理这几项与保存失败状态，左栏「创作要求」抽屉（`components/console/BriefDrawer.tsx`）读写它。旧的「看片意见」快照（`opinions`）自 2026-11-26（R6-G1）起不再写入，旧数据仍按原格式读入、不再增长。`WorkbenchPreviewCompare.tsx` 只比较现有真实文件。该链路不生成媒体，也不把用户标记当作检查运行。
 
 
 ### 工作台场景编辑器（2026-10-29）
@@ -75,3 +75,4 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 - `src/fx-original/**` 不参与 lint（`.oxlintrc.json` 的 `ignorePatterns`），仍参与构建按需加载。
 - 第三轮新增：`shared/components/ErrorBoundary.tsx`（`main.tsx` 根节点与编辑器按需加载的错误兜底）、`features/chat/model/homeAutoSend.ts`（首页交接自动发送判定与闸门）、`features/workbench/model/{restoreFailure,monitorNotice}.ts`、`features/scene-editor/model/loadError.ts`。删除工作流 `autoRun` 入口（`fm-open-workflow-v1` 不再读取）。
 - 第四轮新增：`features/chat/model/{creationTurn,threadItems}.ts`（创作任务回合与线程条目）、`features/chat/services/creationTurnsStore.ts` 与 `hooks/thread/useCreationTurns.ts`（对话页与工作台共用的创作任务订阅）、`features/chat/components/RenderCard.tsx`（成片卡）、`features/workbench/model/liveFallback.ts`（实时 / 成片回退判定）。删除 `CreationProgress`、`ProcessDrawer`、`WorkbenchAiContent`：工作台左栏改用对话页同一套消息组件。
+- 第五轮收尾（R6-G1）：新增 `features/workbench/model/openingFrame.ts`（打开版本时的定位规则：首个有主体的帧 / 片长 40% 兜底 / 按播放回 0），`hooks/stage/useFirstContentFrame.ts` 改为按边缘占比判主体；顶栏「出片」成功后广播 `project-rendered`（`useProjectRender`），工作台据此回到跟随最新版本，监视器在实时 / 成片两种模式下从 0 自动播放。删除 `components/TaskDetailWorkspace.tsx` 与 `Workbench.tsx` 的 `canvasView` / `briefSection` / `_reviewTab` / 任务记录选择状态（画面区只有监视器），`useWorkbenchReview` 删 `record / resolve / reopen`，`useReviewContext` 删 `roundSummaries`；工作台只从 `useReviewOpinionLocate` 取 `refreshCurrentScene`（其中的意见回看函数已无调用方，留待后续清理）；样式删无引用的 `.wb-assistant-heading`、`.wb-console-session{,-label,-single}`。

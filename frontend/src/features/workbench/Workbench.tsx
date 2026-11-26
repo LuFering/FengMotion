@@ -23,8 +23,6 @@ import { WorkbenchTopBar } from '@/features/workbench/components/WorkbenchTopBar
 import type { ViewId } from '@/shared/navigation/views'
 import { WorkflowExecutionLog } from '@/features/workbench/components/WorkbenchReview'
 import { WorkbenchPreviewCompare } from '@/features/workbench/components/WorkbenchPreviewCompare'
-import type { BriefSection } from '@/features/workbench/components/console/BriefDrawer'
-import { TaskDetailWorkspace } from '@/features/workbench/components/TaskDetailWorkspace'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import { useElementInspector } from '@/features/workbench/hooks/stage/useElementInspector'
 import { useLivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
@@ -65,6 +63,7 @@ import { useReviewContext } from '@/features/workbench/hooks/review/useReviewCon
 import { useWorkflowDecisions } from '@/features/workbench/hooks/review/useWorkflowDecisions'
 import { StepBackDialog } from '@/features/workbench/components/StepBackDialog'
 import { stepBackTarget } from '@/features/workbench/model/stepBackVersion'
+import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 
 export interface WorkbenchProps {
   chat: ChatState
@@ -116,7 +115,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
       return null
     }
   })())
-  const [_reviewTab, setReviewTab] = useState<string | null>(null)
   const [comparison, setComparison] = useState<[StageVisual, StageVisual] | null>(null)
   /* 打开对比时对齐到「用户指的那一帧」：把当时目标引用的时间与区域带过去，
      两侧才能对齐到同一位置、叠同一个框，才叫「在相同位置比较」（文档第 8 节）。 */
@@ -128,9 +126,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   /* 探测版本号：手动重试时递增，触发同一次 effect 重新探测 ——
      否则后端在打开项目后才启动，界面会一直停在「连接失败」。 */
   const [capabilityProbe, setCapabilityProbe] = useState(0)
-  const [briefSection, setBriefSection] = useState<BriefSection>('all')
-  const [selectedTaskRecordId, setSelectedTaskRecordId] = useState<string | null>(null)
-  const [canvasView, setCanvasView] = useState<'monitor' | 'brief' | 'task'>('monitor')
   const [selectedId, setSelectedId] = useState('s01')
   /* 正在跑的那一刻还没有运行记录（记录是跑完才写的），
      所以空态要单独听任务的实时状态，否则跑的过程中画面区一直写着「还没开始跑」。 */
@@ -277,11 +272,10 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   }, [projectId, boundSessionId])
 
   const { progressWorkflow } = useWorkflowDecisions({ projectId, workflowsSnapshot })
-  const { setReferences, review, references, selectedTaskRecord, selectedTask, retryBackendCapability } = useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, projectRecords, projectTask, selectedTaskRecordId, setBackendCapability, setCapabilityProbe })
+  const { setReferences, review, references, retryBackendCapability } = useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, setBackendCapability, setCapabilityProbe })
 
   const openReview = (tab: SideTab) => {
     if (previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()
-    setReviewTab(tab)
     selectSideTab(tab)
     setPanelOpen(true)
     setEditMode(false)
@@ -361,10 +355,10 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   }
   void askVisual
 
-  const { openEdit, closeEdit, selectScene } = useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSideTab, setSwitchOpen, switchOpen, switchRef, totalFrames, viewedPreview })
+  const { openEdit, closeEdit, selectScene } = useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSideTab, setSwitchOpen, switchOpen, switchRef, totalFrames, viewedPreview })
   const { previewSource, setTargetReference, currentProjectRef, defaultTarget, scopeFromReferences, clearTimeRange, effectiveTarget, openTaskRecords, scopeShort, selectTimeRange } = useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, project, projectId, projectVersion, range, references, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview })
   /** 切换右栏页签时退出 Remotion 编辑态，避免「参数 → 场景」后监看器仍停在编辑预览。 */
-  const { referenceRegion, referenceElement, focusFeedback, selectSideTab, removeReference, locateReference, toggleReferenceRole, clearReferences, saveCurrentFrame, referenceArtifact, addContextReference } = useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame: liveFrameReady ? { seconds: live.time, frame: live.frame, pause: live.pause } : null, previewMediaRef, previewSource, previewTime, project, projectRecords, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, selectedTaskRecordId, sessionDraft, setCanvasView, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview })
+  const { referenceRegion, referenceElement, focusFeedback, selectSideTab, removeReference, locateReference, toggleReferenceRole, clearReferences, saveCurrentFrame, referenceArtifact, addContextReference } = useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame: liveFrameReady ? { seconds: live.time, frame: live.frame, pause: live.pause } : null, previewMediaRef, previewSource, previewTime, project, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, sessionDraft, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview })
   /* 引用当前帧 / 框选（R5-F2）：实时与成片都截当前播放头那一帧，产出 atMs、视频像素尺寸与区域、截图 */
   const frameCapture = useFrameCapture({
     viewedPreview, previewMediaRef,
@@ -389,7 +383,14 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
      后按序启动；用户点了停止后，排队的先不动，等用户点「现在开始」或新发指令时
      再按序启动。请求在发送那一刻快照（引用与约束），排队期间改引用不影响已排的。 */
   const { showPreview, buildRequest, holdQueue, isLiveTask, pendingSubmits, setHoldQueue, setPendingSubmits, startNow, startQueued, cancelQueued } = useSubmitQueue({ chat, currentProjectRef, defaultTarget, progressWorkflow, projectId, references, scope, scopeFromReferences, selectedId, setBottomTab, setComparison, setEditMode, setPreviewLocation, setSelectedArtifactId, setSelectedStageVisual, stageLead, tasks })
-  const { refreshCurrentScene, locateReviewOpinion, continueOpinion } = useReviewOpinionLocate({ appendWorkbenchDraftText, capturedPreview, clearTimeRange, focusFeedback, previewMediaRef, previewReady, projectId, range, sceneVersions, sessionDraft, setComparison, setCurrentSceneState, setEditMode, setNotice, setPendingReviewLocate, setPreviewLocation, setPreviewTime, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, showPreview, stage, tasks, viewedPreview })
+  /* 出了新版本（顶栏「出片」或对话里的出片）：画面区回到「跟随最新」，退出对比，
+     监视器据同一条广播从 0 自动播放新版本（R6-G1）。用户此前手选的旧版本不再挡住新片。 */
+  const followLatest = useRef(() => {})
+  followLatest.current = () => { setComparison(null); setSelectedStageVisual(null) }
+  useEffect(() => onProjectRendered((event) => {
+    if (event.projectId === projectId && typeof event.version === 'number') followLatest.current()
+  }), [projectId])
+  const { refreshCurrentScene } = useReviewOpinionLocate({ appendWorkbenchDraftText, capturedPreview, clearTimeRange, focusFeedback, previewMediaRef, previewReady, projectId, range, sceneVersions, sessionDraft, setComparison, setCurrentSceneState, setEditMode, setNotice, setPendingReviewLocate, setPreviewLocation, setPreviewTime, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, showPreview, stage, tasks, viewedPreview })
 
   /**
    * 提交一次真实修改。
@@ -471,13 +472,11 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
         {panelOpen && <WorkbenchConsole
             adjustPendingConfirm={adjustPendingConfirm}
             boundSessionId={boundSessionId}
-            briefSection={briefSection}
             cancelQueued={cancelQueued}
             cancelTaskAndHold={cancelTaskAndHold}
             chat={chat}
             clearReferences={clearReferences}
             constraints={constraints}
-            continueOpinion={continueOpinion}
             currentProjectRef={currentProjectRef}
             currentSceneState={currentSceneState}
             currentSession={currentSession}
@@ -493,7 +492,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             handleRetrySaveAllReplies={handleRetrySaveAllReplies}
             handleRetrySaveReply={handleRetrySaveReply}
             locateReference={locateReference}
-            locateReviewOpinion={locateReviewOpinion}
             onNavigate={onNavigate}
             onSelectSession={onSelectSession}
             openReview={openReview}
@@ -520,11 +518,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             scope={scope}
             scopeShort={scopeShort}
             selectSideTab={selectSideTab}
-            selectedTaskRecordId={selectedTaskRecordId}
             sessionDraft={sessionDraft}
             setBoundSessionId={setBoundSessionId}
-            setBriefSection={setBriefSection}
-            setCanvasView={setCanvasView}
             setComparison={setComparison}
             setComparisonAt={setComparisonAt}
             setConstraints={setConstraints}
@@ -536,7 +531,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             setResourcePickerOpen={setResourcePickerOpen}
             setScope={setScope}
             setSelectedArtifactId={setSelectedArtifactId}
-            setSelectedTaskRecordId={setSelectedTaskRecordId}
             setSelectedVisual={setSelectedVisual}
             setSideTab={setSideTab}
             setTargetReference={setTargetReference}
@@ -639,22 +633,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
           />
 
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
-            {/* 创作要求改为左栏抽屉（BriefDrawer），不再替换画面区 */}
-            {canvasView === 'task' && selectedTaskRecord ? (
-              <TaskDetailWorkspace
-                task={selectedTask}
-                record={selectedTaskRecord}
-                cancelTask={cancelTaskAndHold}
-                onResumeRequest={(request) => {
-                  setReferences(structuredClone(request.references ?? []))
-                  setConstraints(structuredClone(request.constraints))
-                  setScope(request.scope)
-                  setWorkbenchDraftText(request.prompt)
-                  focusFeedback()
-                }}
-                onClose={() => setCanvasView('monitor')}
-              />
-            ) : (
+            {/* 画面区只有监视器：创作要求是左栏抽屉（BriefDrawer），「记录」页签不再替换画面（R6-G1 删 TaskDetailWorkspace） */}
               <>
 
           {comparison ? <WorkbenchPreviewCompare key={`${comparison[0].id}:${comparison[1].id}:${comparisonAt?.timeSeconds ?? 'x'}:${comparisonAt?.bbox ? 'r' : 'n'}`} left={comparison[0]} right={comparison[1]} initialTime={comparisonAt?.timeSeconds} bbox={comparisonAt?.bbox ?? null} focused={immersive} onFocus={toggleImmersive} onClose={() => { setComparison(null); setComparisonAt(null) }} onDiscuss={(visual, seconds, image, bbox) => {
@@ -769,7 +748,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
                             records={projectRecords} activeId={tasks.active?.task.id ?? null} onCancel={cancelTaskAndHold} />
               )}
             </>
-          )}
           </div>
         </main>
 

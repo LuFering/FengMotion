@@ -26,7 +26,7 @@ export interface FilmCorrectionBase {
  * <p>从 submitRealModify 原样拆出：每条分支都会返回，异常在这里就地处理。</p>
  */
 export async function submitFilmCorrection(
-  { buildRequest, capturedPreview, chat, constraints, correctionAttempt, ensureBoundSession, pendingSubmissionRef, projectId, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyError, setSelectedArtifactId, setSelectedVisual, setUnsavedReplies, setUsedResources, submissionEngine, tasks, threads, updatePendingSubmission, viewedPreview }: UseRealModifyArgs,
+  { buildRequest, capturedPreview, chat, constraints, correctionAttempt, ensureBoundSession, pendingSubmissionRef, projectId, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyError, setSelectedArtifactId, setSelectedVisual, setUnsavedReplies, setUsedResources, submissionEngine, tasks, threads, updatePendingSubmission }: UseRealModifyArgs,
   { prompt, span, previewImage, target, scopeHint, context, baseline, correctionText }: RealModifyInput & FilmCorrectionBase,
 ): Promise<boolean> {
   try {
@@ -263,15 +263,6 @@ export async function submitFilmCorrection(
       setAwaitingActive(false)
       setRealModifyError('')
       setNotice(`工作稿已修改，实时画面将自动更新；满意后点击出片${scopeNote}。`)
-      /* 与另外两个分支一样记下当时看的那条画面：审阅匹配（reviewVisualMatch）靠它区分同号重算 */
-      const editedBaseVer = baseline.scene?.version
-      const editedBaseVisual = viewedPreview && viewedPreview.origin === 'scene' && viewedPreview.revision === editedBaseVer ? viewedPreview : undefined
-      review.record(request, {
-        baseVersion: editedBaseVer,
-        baseVisualId: editedBaseVisual?.id,
-        baseOrigin: editedBaseVisual?.origin ?? 'scene',
-        resultSummary: result.reply,
-      })
       invalidateBackfill(projectId, effectiveSid)
       updatePendingSubmission(null)
       rereadRuns()
@@ -296,29 +287,11 @@ export async function submitFilmCorrection(
       rereadRuns()
       setRealModifyError('')
       setNotice('Agent 本轮没有改动工程，因此没有渲染新片。')
-      const baseVer = baseline.scene?.version
-      const baseVisual = viewedPreview && viewedPreview.origin === 'scene' && viewedPreview.revision === baseVer ? viewedPreview : undefined
-      review.record(request, {
-        baseVersion: baseVer,
-        baseVisualId: baseVisual?.id,
-        baseOrigin: baseVisual?.origin ?? 'scene',
-        resultSummary: result.reply ? `Agent 提问：${result.reply}` : 'Agent 本轮未修改工程，等待补充信息',
-      })
       updatePendingSubmission(null)
       return true
     }
 
     setAwaitingActive(false)
-    const baseVer = baseline.scene?.version
-    const baseVisual = viewedPreview && viewedPreview.origin === 'scene' && viewedPreview.revision === baseVer ? viewedPreview : undefined
-    review.record(request, {
-      baseVersion: baseVer,
-      baseVisualId: baseVisual?.id,
-      baseOrigin: baseVisual?.origin ?? 'scene',
-      resultVersion: result.version ?? undefined,
-      resultOrigin: 'scene',
-      resultSummary: result.reply,
-    })
     if (span && result.version !== null) setPendingPlayback({ version: result.version, start: span.start })
     setSelectedVisual(null); setSelectedArtifactId(null); setComparison(null)
     setNotice(result.version !== null

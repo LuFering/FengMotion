@@ -91,9 +91,6 @@
 #pane-flow .wb-a2.wb-studio .wb-studio-availability { display: flex; align-items: center; gap: 7px; flex: none; font-size: 10.5px; color: var(--tx3); padding: 15px 6px 0; }
 #pane-flow .wb-a2.wb-studio .wb-studio-availability > span { width: 4px; height: 4px; border-radius: 50%; background: var(--warn); flex: none; }
 /* 对话是一张连贯的工作面，输入区有清晰的层次。 */
-#pane-flow .wb-a2.wb-studio .wb-assistant-heading { height: 54px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 17px; border-bottom: 1px solid var(--line); color: var(--tx2); }
-#pane-flow .wb-a2.wb-studio .wb-assistant-heading strong { font-size: 12px; color: var(--tx); font-weight: 550; }
-#pane-flow .wb-a2.wb-studio .wb-assistant-heading > span { margin-left: auto; color: var(--tx3); font-size: 10.5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; }
 #pane-flow .wb-a2.wb-studio .fw-panel-hd { min-height: 44px; padding: 8px 12px; gap: 3px; }
 #pane-flow .wb-a2.wb-studio .fw-panel .fw-scroll > .flex { padding: 24px 18px; gap: 18px; }
 #pane-flow .wb-a2.wb-studio .wb-feedback-context { padding: 0 0 20px; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; align-items: flex-start; box-shadow: none; }

@@ -193,13 +193,22 @@
   white-space: nowrap;
 }
 
-/* R5-F2：「内容 / 参考ⓘ / fps」标签层删掉；轨道未确认对应当前版本时只留一个小圆点，说明放悬停 */
+/* R5-F2：「内容 / 参考ⓘ / fps」标签层删掉；轨道未确认对应当前版本时给「● 轨道未核对」，细节放悬停。
+   R6-G1：圆点旁补文字（状态不只靠颜色），焦点环挂在整体上 */
+.wb-tl-ref-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  border-radius: 4px;
+  cursor: help;
+}
+.wb-tl-ref-flag:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .wb-tl-ref-dot {
   display: inline-block;
+  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 99px;
   background: var(--warn, #e0a64b);
-  cursor: help;
 }
-.wb-tl-ref-dot:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }

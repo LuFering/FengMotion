@@ -36,7 +36,11 @@ export function TimelineRuler({ currentTime, frameFps, limit, minorTicks, onSeek
         {tracks.length > 0 && !tracksVerified && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="wb-tl-ref-dot" tabIndex={0} role="status" aria-label="轨道尚未确认与当前版本对应" />
+              <span className="wb-tl-ref-flag" tabIndex={0} role="status" aria-label="轨道尚未确认与当前版本对应">
+                {/* 圆点旁必须带文字（frontend/AGENTS.md §1.4）：R6-G1 补「轨道未核对」，细节仍在悬停里 */}
+                <span className="wb-tl-ref-dot" aria-hidden="true" />
+                <small className="wb-tl-note">轨道未核对</small>
+              </span>
             </TooltipTrigger>
             <TooltipContent>这些轨道尚未确认与当前版本对应，可浏览和定位。</TooltipContent>
           </Tooltip>

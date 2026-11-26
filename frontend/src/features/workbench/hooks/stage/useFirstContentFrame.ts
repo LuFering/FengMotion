@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { averageLuma, firstContentTime } from '@/features/workbench/model/frameCapture'
+import { edgeRatio, fallbackOpening, hasSubject, pickOpening, type OpeningPick } from '@/features/workbench/model/openingFrame'
 
 /**
- * 找视频里第一个「有内容」的时间：片头淡入时第 0 帧纯黑，打开就停在那儿像没加载（R5-F2）。
+ * 打开一个版本时监视器停在哪：首个「有主体」的帧，判不出就退到片长约 40%（R6-G1，规则见 model/openingFrame.ts）。
  *
  * <p>做法：另开一个离屏 &lt;video&gt;（不影响用户看到的那一个），按 0 / 0.25 / 0.5 / 1 秒，再按片长 5% 步进采样，
- * 每个采样点缩成 32×18 读平均亮度，第一个超过阈值的时间就是首个非黑帧；都黑或读不到返回 null（保持 0）。
- * 结果按视频地址缓存：同一版本来回切换不再重复采样。</p>
+ * 每个采样点缩成 64×36 量边缘占比，第一个达标的时间就是首个有主体的帧。
+ * 全部不达标、读不到像素（跨域）或超时 → 片长 40%；连片长都拿不到 → null（保持原位）。
+ * 结果按视频地址缓存：同一版本来回切换不再重复采样。实时模式用同一个结果（实时画面就是这一版的工程）。</p>
  */
-const cache = new Map<string, number | null>()
+const cache = new Map<string, OpeningPick | null>()
+const W = 64
+const H = 36
 
 export function sampleTimes(duration: number): number[] {
   if (!(duration > 0)) return []
@@ -29,13 +32,14 @@ function seek(video: HTMLVideoElement, t: number): Promise<void> {
   })
 }
 
-export async function findFirstContent(src: string): Promise<number | null> {
+export async function findOpening(src: string): Promise<OpeningPick | null> {
   if (cache.has(src)) return cache.get(src) ?? null
   const video = document.createElement('video')
   video.crossOrigin = 'anonymous'
   video.muted = true
   video.preload = 'auto'
   video.src = src
+  let result: OpeningPick | null = null
   try {
     await new Promise<void>((resolve, reject) => {
       video.addEventListener('loadeddata', () => resolve(), { once: true })
@@ -43,41 +47,44 @@ export async function findFirstContent(src: string): Promise<number | null> {
       window.setTimeout(() => reject(new Error('timeout')), 6000)
     })
     const canvas = document.createElement('canvas')
-    canvas.width = 32; canvas.height = 18
+    canvas.width = W; canvas.height = H
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return null
-    const samples: { t: number; luma: number }[] = []
-    for (const t of sampleTimes(video.duration)) {
-      await seek(video, t)
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-      const luma = averageLuma(ctx.getImageData(0, 0, canvas.width, canvas.height).data)
-      samples.push({ t, luma })
-      if (firstContentTime(samples) !== null) break
+    const samples: { t: number; subject: boolean }[] = []
+    if (ctx) {
+      for (const t of sampleTimes(video.duration)) {
+        await seek(video, t)
+        ctx.drawImage(video, 0, 0, W, H)
+        const subject = hasSubject(edgeRatio(ctx.getImageData(0, 0, W, H).data, W, H))
+        samples.push({ t, subject })
+        if (subject) break
+      }
     }
-    const found = firstContentTime(samples)
-    cache.set(src, found)
-    return found
+    result = pickOpening(samples, video.duration)
   } catch {
-    return null
+    /* 读不到像素（跨域）或加载超时：判定成本太高，按片长 40% 兜底 */
+    const t = fallbackOpening(video.duration)
+    result = t === null ? null : { t, reason: 'fallback' }
   } finally {
     video.removeAttribute('src')
     video.load()
   }
+  cache.set(src, result)
+  return result
 }
 
 /**
- * 打开一个视频版本时它该停在哪：首个非黑帧（找不到就是 0）。
- * 只在「这个版本第一次打开、播放头还在 0、用户没动过」时生效，key 换了才重新判断。
+ * 这个视频该停在哪：undefined = 还在判断；null = 不动；否则是定位结果。
+ * 只负责「算」，何时跳、跳不跳由监视器决定（用户动过就不跳）。
  */
-export function useFirstContentFrame(src: string | null | undefined) {
-  const [found, setFound] = useState<{ src: string; t: number | null } | null>(null)
+export function useFirstContentFrame(src: string | null | undefined): OpeningPick | null | undefined {
+  const [found, setFound] = useState<{ src: string; pick: OpeningPick | null } | null>(null)
   const started = useRef<string | null>(null)
   useEffect(() => {
     if (!src || started.current === src) return
     started.current = src
     let alive = true
-    void findFirstContent(src).then((t) => { if (alive) setFound({ src, t }) })
+    void findOpening(src).then((pick) => { if (alive) setFound({ src, pick }) })
     return () => { alive = false }
   }, [src])
-  return found && found.src === src ? found.t : undefined
+  return found && found.src === src ? found.pick : undefined
 }

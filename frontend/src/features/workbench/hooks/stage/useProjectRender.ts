@@ -6,7 +6,7 @@ import type { OverlayGuidesState } from '@/features/workbench/components/Workben
 import { studioHttpApi } from '@/api'
 import type { ChatMessage as ChatItem } from '@/features/chat/hooks/useChat'
 import { shouldRestoreLatestState, backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
-import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
+import { notifyProjectRendered, onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
@@ -263,11 +263,10 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, notic
     try {
       const result = await studioHttpApi().workflowContext.renderFilm(projectId, review.brief.original || undefined)
       setNotice(`已出片 v${result.version}`)
-      /* 渲染提交了新版本：刷新版本列表与当前场景，让画面区立刻能播这一版。
-         不刷新的话用户要手动重开才知道片子变了。 */
-      void sceneVersions.refresh(true)
-      void tasks.currentScene(projectId).then((probe) => { if (probe.scene) setCurrentSceneState(probe.scene) })
-      rereadRuns()
+      /* 渲染提交了新版本：广播 project-rendered（R6-G1）。下方订阅负责刷新版本列表与当前场景、重读记录；
+         监视器据此切到新版本并从 0 自动播放；对话页开着也会刷新。原来这里只在本地刷新、不广播，
+         顶栏「出片」后新版本不会自动播放。 */
+      notifyProjectRendered(projectId, result.version)
       return true
     } catch (error) {
       /* 失败原因要透出来：渲染失败可能是语法错误、超时、缺入口，

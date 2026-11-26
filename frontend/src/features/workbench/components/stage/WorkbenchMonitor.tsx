@@ -2,6 +2,7 @@ import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useFirstContentFrame } from '@/features/workbench/hooks/stage/useFirstContentFrame'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
+import { rewindOnPlay } from '@/features/workbench/model/openingFrame'
 import type { LiveAiSubmit } from '@/api/sourceRender'
 import { MonitorProblemsCollapsed, type MonitorProblem } from '@/features/workbench/components/MonitorZones'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -141,41 +142,100 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
     media.addEventListener('volumechange', sync)
     return () => media.removeEventListener('volumechange', sync)
   }, [previewMediaRef, tl?.meta, viewedPreview?.id])
-  /* 打开时避开片头黑场（R5-F2）：首个非黑帧由离屏视频采样得到（成片与实时用同一个结果）。
-     只在这个版本第一次打开、播放头还在 0、用户没动过时跳一次；有定位目标（审阅意见、引用）时让给它 */
-  const firstContent = useFirstContentFrame(viewedPreview?.media === 'video' ? viewedPreview.file : null)
-  const jumpedFor = useRef<string | null>(null)
+  /* 打开 / 切换版本时避开空白片头（R6-G1）：定位到首个有主体的帧，判不出就到片长 40%（model/openingFrame.ts）。
+     实时与成片同一个结果、同一套条件：每个「模式 + 版本」只定位一次；播放头不在 0 或正在播（用户动过）就不动；
+     有定位目标（审阅意见、引用）时让给它；刚出片要自动播放的版本也不动（从 0 播）。
+     自动定位的那一帧记在 autoAt：用户按播放时若还停在那儿，先回到 0 再播（与成片卡一致）。 */
+  const opening = useFirstContentFrame(viewedPreview?.media === 'video' ? viewedPreview.file : null)
+  const viewKey = viewedPreview ? `${tl?.meta ? 'live' : 'film'}:${viewedPreview.id}` : null
+  const openedFor = useRef<string | null>(null)
+  const autoAt = useRef<{ key: string; t: number } | null>(null)
+  const autoplayFor = useRef<number | null>(null)
   useEffect(() => {
-    if (!viewedPreview || firstContent === undefined || jumpedFor.current === viewedPreview.id) return
-    if (previewLocation?.visualId === viewedPreview.id && previewLocation.timeSeconds !== undefined) { jumpedFor.current = viewedPreview.id; return }
-    if (!firstContent) { jumpedFor.current = viewedPreview.id; return }
+    if (!viewedPreview || !viewKey || opening === undefined || openedFor.current === viewKey) return
+    const done = () => { openedFor.current = viewKey }
+    if (autoplayFor.current !== null && viewedPreview.revision === autoplayFor.current) return done()
+    if (previewLocation?.visualId === viewedPreview.id && previewLocation.timeSeconds !== undefined) return done()
+    if (!opening || opening.t <= 0) return done()
     if (tl?.meta) {
-      if (tl.frame !== 0 || tl.playing) { jumpedFor.current = viewedPreview.id; return }
-      jumpedFor.current = viewedPreview.id
-      tl.seekSeconds(firstContent)
+      if (tl.frame !== 0 || tl.playing) return done()
+      const t = Math.min(opening.t, Math.max(0, tl.duration - 1 / tl.fps))
+      done()
+      tl.seekSeconds(t)
+      autoAt.current = { key: viewKey, t: Math.round(t * tl.fps) / tl.fps }
       return
     }
     const media = previewMediaRef.current
-    if (!(media instanceof HTMLVideoElement) || media.readyState < 1) return
-    jumpedFor.current = viewedPreview.id
-    if (media.currentTime > 0.01 || !media.paused) return
-    media.currentTime = Math.min(firstContent, media.duration || firstContent)
-    setPreviewTime(media.currentTime)
+    if (!(media instanceof HTMLVideoElement)) return
+    const seekFilm = () => {
+      done()
+      if (media.currentTime > 0.01 || !media.paused) return
+      media.currentTime = Math.min(opening.t, media.duration || opening.t)
+      setPreviewTime(media.currentTime)
+      autoAt.current = { key: viewKey, t: media.currentTime }
+    }
+    /* 实时 → 成片切换时 <video> 刚挂上、还没数据，这时 previewReady 可能沿用旧值不再变化：
+       等它自己的 loadeddata 再定位（在 StageFrame 的 loadedmetadata 归零之后） */
+    if (media.readyState >= 2) { seekFilm(); return }
+    media.addEventListener('loadeddata', seekFilm, { once: true })
+    return () => media.removeEventListener('loadeddata', seekFilm)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewedPreview?.id, firstContent, previewReady, tl?.meta])
-  /* 出片后新版本自动开始播放（R5-F2）：等这一版真的成了当前画面、能播了才 play；
-     浏览器拦下自动播放（没有用户手势等）就停在原地，提示用户点播放，播放键照常可用 */
-  const autoplayFor = useRef<number | null>(null)
+  }, [viewKey, opening, previewReady, tl?.meta])
+  /* 成片：任何途径开始播放（播放键、空格）时，还停在自动定位处就先回到 0 */
+  useEffect(() => {
+    const media = previewMediaRef.current
+    if (tl?.meta || !(media instanceof HTMLVideoElement) || !viewKey) return
+    const onPlay = () => {
+      const at = autoAt.current
+      autoAt.current = null
+      if (at?.key === viewKey && rewindOnPlay(media.currentTime, at.t)) { media.currentTime = 0; setPreviewTime(0) }
+    }
+    media.addEventListener('play', onPlay)
+    return () => media.removeEventListener('play', onPlay)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewMediaRef, tl?.meta, viewKey])
+  /* 实时：时间线播放键走这里（实时画面的播放只经它和外壳，外壳不回报「按下播放」这一动作） */
+  const toggleLive = () => {
+    if (!tl) return
+    const at = autoAt.current
+    if (!tl.playing) autoAt.current = null
+    if (!tl.playing && at?.key === viewKey && rewindOnPlay(tl.time, at.t)) { tl.seekFrame(0); tl.play(); return }
+    tl.toggle()
+  }
+  /* 出片后新版本从 0 自动播放（R6-G1）：顶栏「出片」、对话里的出片都会广播 project-rendered；
+     等这一版成了当前画面再播。实时模式发 seek(0) + play，2.5 秒内没进入播放就提示手动播放；
+     成片模式先有声播放，被浏览器拦下（无用户手势）就静音重试并提示开声音，仍被拦则提示点播放键。 */
+  const livePlaying = useRef(false)
+  useEffect(() => { livePlaying.current = !!tl?.playing })
   useEffect(() => onProjectRendered((event) => {
     if (event.projectId === projectId && typeof event.version === 'number') autoplayFor.current = event.version
   }), [projectId])
   useEffect(() => {
     const want = autoplayFor.current
-    if (want === null || !previewReady || viewedPreview?.origin !== 'scene' || viewedPreview.revision !== want || tl?.meta) return
+    if (want === null || viewedPreview?.origin !== 'scene' || viewedPreview.revision !== want) return
+    if (tl?.meta) {
+      autoplayFor.current = null
+      autoAt.current = null
+      tl.seekFrame(0)
+      tl.play()
+      const timer = window.setTimeout(() => {
+        if (!livePlaying.current) setNotice(`v${want} 已出片；实时画面没能自动播放，点播放键查看。`)
+      }, 2500)
+      return () => window.clearTimeout(timer)
+    }
+    if (!previewReady) return
     const media = previewMediaRef.current
     if (!(media instanceof HTMLVideoElement)) return
     autoplayFor.current = null
-    void media.play().catch(() => setNotice(`v${want} 已出片；浏览器没有允许自动播放，点播放键查看。`))
+    autoAt.current = null
+    media.currentTime = 0
+    setPreviewTime(0)
+    void media.play()
+      .catch(() => {
+        media.muted = true
+        return media.play().then(() => setNotice(`v${want} 已出片；浏览器不允许有声自动播放，已静音播放，点时间线上的音量键开声音。`))
+      })
+      .catch(() => setNotice(`v${want} 已出片；浏览器没有允许自动播放，点播放键查看。`))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
   /* 画面外顶边一行：运行中 / 失败 / 等待补充（R5-F2）。本轮说了什么只在左栏对话里 */
@@ -251,7 +311,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
       <div className="fw-tl-slot" data-sized={timelineHeight !== null || undefined} style={timelineHeight !== null ? { height: timelineHeight } : undefined}>
       <WorkbenchTimeline
         playback={tl?.meta
-          ? { playing: tl.playing, toggle: tl.toggle }
+          ? { playing: tl.playing, toggle: toggleLive }
           : {
               playing: filmPlaying,
               muted: filmMuted,

@@ -9,7 +9,6 @@ import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/us
 import { useSubmitQueue } from '@/features/workbench/hooks/submit/useSubmitQueue'
 import { useWorkbenchSubmit } from '@/features/workbench/hooks/submit/useWorkbenchSubmit'
 import { useTargetReferences } from '@/features/workbench/hooks/modify-target/useTargetReferences'
-import { useReviewOpinionLocate } from '@/features/workbench/hooks/review/useReviewOpinionLocate'
 import { useTimeRangeTarget } from '@/features/workbench/hooks/modify-target/useTimeRangeTarget'
 import { useProjectRender } from '@/features/workbench/hooks/stage/useProjectRender'
 import { useUnsavedReplies } from '@/features/workbench/hooks/session/useUnsavedReplies'
@@ -19,7 +18,6 @@ import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchRevie
 import { useWorkbenchExport } from '@/features/workbench/hooks/stage/useWorkbenchExport'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
-import type { BriefSection } from '@/features/workbench/components/console/BriefDrawer'
 import type { ModificationConstraints, AgentReference } from '@/api/studioApi'
 import type { ProjectSceneState } from '@/api/taskClient'
 import type { Session } from '@/features/chat/hooks/useSessions'
@@ -33,13 +31,11 @@ import type { WorkbenchProps } from '@/features/workbench/Workbench'
 export interface WorkbenchConsoleProps {
   adjustPendingConfirm: ReturnType<typeof useTimelineManifest>['adjustPendingConfirm']
   boundSessionId: string | null
-  briefSection: BriefSection
   cancelQueued: ReturnType<typeof useSubmitQueue>['cancelQueued']
   cancelTaskAndHold: ReturnType<typeof useWorkbenchSubmit>['cancelTaskAndHold']
   chat: WorkbenchProps['chat']
   clearReferences: ReturnType<typeof useTargetReferences>['clearReferences']
   constraints: ModificationConstraints
-  continueOpinion: ReturnType<typeof useReviewOpinionLocate>['continueOpinion']
   currentProjectRef: ReturnType<typeof useTimeRangeTarget>['currentProjectRef']
   currentSceneState: ProjectSceneState | null
   currentSession: Session | null
@@ -55,7 +51,6 @@ export interface WorkbenchConsoleProps {
   handleRetrySaveAllReplies: ReturnType<typeof useUnsavedReplies>['handleRetrySaveAllReplies']
   handleRetrySaveReply: ReturnType<typeof useUnsavedReplies>['handleRetrySaveReply']
   locateReference: ReturnType<typeof useTargetReferences>['locateReference']
-  locateReviewOpinion: ReturnType<typeof useReviewOpinionLocate>['locateReviewOpinion']
   onNavigate: WorkbenchProps['onNavigate']
   onSelectSession: WorkbenchProps['onSelectSession']
   openReview: (tab: SideTab) => void
@@ -82,11 +77,8 @@ export interface WorkbenchConsoleProps {
   scope: 'scene' | 'project' | 'selection'
   scopeShort: ReturnType<typeof useTimeRangeTarget>['scopeShort']
   selectSideTab: ReturnType<typeof useTargetReferences>['selectSideTab']
-  selectedTaskRecordId: string | null
   sessionDraft: ReturnType<typeof useSessionDraft>
   setBoundSessionId: React.Dispatch<React.SetStateAction<string | null>>
-  setBriefSection: React.Dispatch<React.SetStateAction<BriefSection>>
-  setCanvasView: React.Dispatch<React.SetStateAction<'brief' | 'task' | 'monitor'>>
   setComparison: React.Dispatch<React.SetStateAction<[StageVisual, StageVisual] | null>>
   setComparisonAt: React.Dispatch<React.SetStateAction<{ timeSeconds?: number; bbox?: { x: number; y: number; w: number; h: number } } | null>>
   setConstraints: React.Dispatch<React.SetStateAction<ModificationConstraints>>
@@ -98,7 +90,6 @@ export interface WorkbenchConsoleProps {
   setResourcePickerOpen: ReturnType<typeof useProjectRender>['setResourcePickerOpen']
   setScope: React.Dispatch<React.SetStateAction<'scene' | 'project' | 'selection'>>
   setSelectedArtifactId: React.Dispatch<React.SetStateAction<string | null>>
-  setSelectedTaskRecordId: React.Dispatch<React.SetStateAction<string | null>>
   setSelectedVisual: ReturnType<typeof useVisualSelection>['setSelectedVisual']
   setSideTab: React.Dispatch<React.SetStateAction<SideTab>>
   setTargetReference: ReturnType<typeof useTimeRangeTarget>['setTargetReference']

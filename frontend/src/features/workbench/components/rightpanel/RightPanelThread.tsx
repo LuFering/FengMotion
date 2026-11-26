@@ -5,6 +5,7 @@ import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunSt
 import { stripEchoedRange } from '@/features/chat/model/userBubbleText'
 import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
 import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
+import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { buildThreadItems } from '@/features/chat/model/threadItems'
 import { creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender } from '@/features/chat/model/creationTurn'
@@ -308,7 +309,7 @@ const FOLD_MIN_OVERFLOW = 200
 /**
  * 工作台左栏里的一轮 AI 回复：与对话页同一个 AiMessageBlock，另加两处工作台专属表现 ——
  * 成片结论用紧凑一行条（播放交给右侧监视器），以及完成后的长回复默认折叠（进行中不折）。
- * 两者都经 AiMessageBlock 的 extra 槽挂进来，不改共享组件。
+ * 两者都经 AiMessageBlock 的 extra 槽挂进来；左侧头像是跟随鼠标的眼睛机器人（EyeTracker，作者要求保留）。
  */
 function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra'> & {
   renderOutcome: RenderOutcome | null
@@ -352,7 +353,8 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
   ) : null
   return (
     <div className="wb-fold" ref={wrapRef}>
-      <AiMessageBlock {...block} outcome={null} extra={toggle || card ? <>{toggle}{card}</> : undefined} />
+      <AiMessageBlock {...block} outcome={null} extra={toggle || card ? <>{toggle}{card}</> : undefined}
+        avatar={<EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />} />
     </div>
   )
 }

@@ -47,10 +47,12 @@ export interface AiMessageBlockProps {
   send?: (text: string) => void
   /** 宿主在回复下方追加的内容（工作台的执行记录等） */
   extra?: ReactNode
+  /** 回复左侧的头像（工作台用 EyeTracker；对话页不传） */
+  avatar?: ReactNode
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra }: AiMessageBlockProps) {
+export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar }: AiMessageBlockProps) {
   const [stopping, setStopping] = useState(false)
   const creationRunning = turn?.running === true
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
@@ -59,7 +61,7 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
   const process = processSummary(m)
   const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed))
   const hideProcess = process !== null && !processOpen
-  return (
+  const block = (
     <div className="cv3-ai-block" data-row-kind="assistant" data-streaming={m.streaming || undefined}
          data-last={isLast || undefined} data-creation={turn ? (creationRunning ? 'running' : 'done') : undefined}>
       {process && m.streaming !== true && (
@@ -236,6 +238,14 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
           />
         </AnswerActions>
       ) : null}
+    </div>
+  )
+  /* 工作台左栏在回复左侧挂头像（跟随鼠标的眼睛机器人）；对话页不传，版式不变。 */
+  if (!avatar) return block
+  return (
+    <div className="cv3-ai-row">
+      <div className="cm-avatar">{avatar}</div>
+      {block}
     </div>
   )
 }

@@ -12,3 +12,8 @@
 .cv3-col .cv3-ai-block > .ai-actions { margin-top: -6px; }
 /* 工作台窄栏：列宽跟随侧栏，不居中限宽 */
 .wb-thread-col { width: 100%; }
+/* 带头像的回复（工作台左栏）：头像固定在左侧，回复占满其余宽度 */
+.cv3-ai-row { display: flex; flex-direction: row; gap: 8px; min-width: 0; }
+.cv3-col > .cv3-ai-row { margin-top: 12px; }
+.cv3-col > .cv3-ai-row:first-child { margin-top: 0; }
+.cv3-ai-row > .cv3-ai-block { flex: 1; }

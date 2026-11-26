@@ -101,14 +101,14 @@ test('时间段修改：失败 → 重发 → 再失败，审阅记录只有 1 �
   assert.match(args.setRealModifyError.value, /构造的失败/)
 })
 
-test('时间段修改：失败 → 重发成功，审阅记录仍只有 1 条，成功结果照常记录', async () => {
+test('时间段修改：失败 → 重发成功，修正意见仍只有 1 条，不再写看片意见记录', async () => {
   scripted(['failed', 'rendered'])
   const args = makeArgs()
   assert.equal(await useSubmit(args), false)
   assert.equal(await useSubmit(args), true)
   assert.equal(corrections(args).length, 1)
-  assert.equal(args.review.record.calls.length, 1, '成功那次的审阅结果照常写入')
-  assert.equal(args.review.record.calls[0][1].resultVersion, 4)
+  /* R6-G1：本机「看片意见」记录无读取方，已停止写入 */
+  assert.equal(args.review.record.calls.length, 0, '不再写本机看片意见记录')
 })
 
 test('成功路径不受影响：每次成功的提交各记一条（成功后清掉标记，再提同一句是新请求）', async () => {

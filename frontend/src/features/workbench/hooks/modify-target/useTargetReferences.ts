@@ -13,7 +13,6 @@ import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { CapabilityResult, BackendCapabilityInfo } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { ProjectSummary } from '@/features/project/model/projects'
-import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { MonitorVisualItem } from '@/features/workbench/components/MonitorZones'
 
 export interface UseTargetReferencesArgs {
@@ -27,16 +26,13 @@ export interface UseTargetReferencesArgs {
   previewSource: (visual: StageVisual) => PreviewSource
   previewTime: number
   project: ProjectSummary
-  projectRecords: TaskRecord[]
   projectVersion: ProjectVersionInfo
   range: ReturnType<typeof useStageTimeRange>
   references: AgentReference[]
   referencesEdited: React.RefObject<boolean>
   regionStart: React.RefObject<{ sx: number; sy: number; mx: number; my: number; pointerId: number } | null>
   resumeFrameRef: React.RefObject<number>
-  selectedTaskRecordId: string | null
   sessionDraft: ReturnType<typeof useSessionDraft>
-  setCanvasView: React.Dispatch<React.SetStateAction<'monitor' | 'brief' | 'task'>>
   setComparison: React.Dispatch<React.SetStateAction<[StageVisual, StageVisual] | null>>
   setEditMode: React.Dispatch<React.SetStateAction<boolean>>
   setFocusChatKey: React.Dispatch<React.SetStateAction<number>>
@@ -48,7 +44,6 @@ export interface UseTargetReferencesArgs {
   setReferences: React.Dispatch<React.SetStateAction<AgentReference[]>>
   setRegionMode: React.Dispatch<React.SetStateAction<boolean>>
   setRegionRect: React.Dispatch<React.SetStateAction<{ x: number; y: number; w: number; h: number } | null>>
-  setReviewTab: React.Dispatch<React.SetStateAction<string | null>>
   setSelectedArtifactId: React.Dispatch<React.SetStateAction<string | null>>
   setSelectedId: React.Dispatch<React.SetStateAction<string>>
   setSelectedVisual: (item: MonitorVisualItem | null) => void
@@ -63,19 +58,11 @@ export interface UseTargetReferencesArgs {
  * 修改意见的引用管理：把当前画面、框选区域或产物加为引用并把目标固化进草稿，支持移除、清空、定位与目标/参考互换。
  * 另含右栏页签切换、聚焦意见输入框和保存当前帧。
  */
-export function useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame, previewMediaRef, previewSource, previewTime, project, projectRecords, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, selectedTaskRecordId, sessionDraft, setCanvasView, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview }: UseTargetReferencesArgs) {
+export function useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame, previewMediaRef, previewSource, previewTime, project, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, sessionDraft, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview }: UseTargetReferencesArgs) {
   /** 切换右栏页签时退出 Remotion 编辑态，避免「参数 → 场景」后监看器仍停在编辑预览。 */
   const selectSideTab = (next: SideTab) => {
-    setReviewTab(null)
     if (editMode && next !== 'edit') setEditMode(false)
     setSideTab(next)
-    if (next === 'brief') setCanvasView('brief')
-    else if (next === 'task') {
-      if (selectedTaskRecordId || projectRecords.length > 0) setCanvasView('task')
-      else setCanvasView('monitor')
-    } else {
-      setCanvasView('monitor')
-    }
   }
   const addContextReference = (ref: AgentReference) => {
     setReferences((old) => old.some((item) => item.id === ref.id) ? old : [...old, ref])
@@ -161,7 +148,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
       return updated
     })
   }
-  const focusFeedback = () => { setReviewTab(null); setSideTab('chat'); setPanelOpen(true); setFocusChatKey((k) => k + 1) }
+  const focusFeedback = () => { setSideTab('chat'); setPanelOpen(true); setFocusChatKey((k) => k + 1) }
   /**
    * 把当前画面（可带框选区域）挂成本轮的修改目标。
    *
