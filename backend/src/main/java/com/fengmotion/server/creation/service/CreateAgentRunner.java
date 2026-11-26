@@ -115,9 +115,11 @@ public class CreateAgentRunner {
                             String projectId, String sessionId, String requestId) {
         progressStore.begin(projectId, sessionId, requestId);
         phaseSink.set(phaseWriter(requestId));
+        CreationProgressFrames.register(requestId, projectRoot);
         try {
             return run(projectRoot, intent, resources, previewImage, text -> progressStore.append(projectId, requestId, text));
         } finally {
+            CreationProgressFrames.release(requestId);
             phaseSink.remove();
             progressStore.finish(projectId, requestId);
         }
@@ -129,9 +131,11 @@ public class CreateAgentRunner {
         selection.set(selected);
         progressStore.begin(projectId, sessionId, requestId);
         phaseSink.set(phaseWriter(requestId));
+        CreationProgressFrames.register(requestId, root);
         try {
             return run(root, intent, resources, image, text -> progressStore.append(projectId, requestId, text), true);
         } finally {
+            CreationProgressFrames.release(requestId);
             phaseSink.remove();
             progressStore.finish(projectId, requestId);
             selection.remove();
@@ -416,7 +420,13 @@ public class CreateAgentRunner {
      * @param afterHash  动手后的源码指纹
      */
     public record AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
-                               boolean changed, String beforeHash, String afterHash) {
+                               boolean changed, String beforeHash, String afterHash,
+                               RequirementChecks.Result checks, int stillsUsed) {
+        /** 不带需求核对与自检计数的写法（旧调用方）：checks 为 null，自检次数未知记 -1。 */
+        public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
+                            boolean changed, String beforeHash, String afterHash) {
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, null, -1);
+        }
     }
 
     /** Agent 还在读需求、查资料，尚未动工程。 */

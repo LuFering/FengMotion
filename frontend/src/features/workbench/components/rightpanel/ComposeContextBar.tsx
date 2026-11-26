@@ -17,6 +17,8 @@ export interface ComposeContextBarProps {
   onResetScope: (() => void) | undefined
   onRestoreVersion: ((version: number) => void) | undefined
   onToggleReferenceRole: (id: string) => void
+  /** 原地替换一条引用（上传文件改用途） */
+  onUpdateReference?: (ref: AgentReference) => void
   onViewLead: (() => void) | undefined
   preview: StageVisual | null
   projectId: string
@@ -33,7 +35,7 @@ export interface ComposeContextBarProps {
 }
 
 /** 输入框上方的发送上下文条：展示本次修改的目标、版本和意图，并列出可增删、定位的参考素材。 */
-export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveReference, onResetScope, onRestoreVersion, onToggleReferenceRole, onViewLead, preview, projectId, projectVersion, projectVersionNumber, references, sessionDraft, locked = false }: ComposeContextBarProps) {
+export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveReference, onResetScope, onRestoreVersion, onToggleReferenceRole, onUpdateReference, onViewLead, preview, projectId, projectVersion, projectVersionNumber, references, sessionDraft, locked = false }: ComposeContextBarProps) {
   return (
     /* 锁定时 inert：点不到、Tab 不进，读屏也跳过；样式上整组变暗（columns.css） */
     <div className="wb-compose-context" data-locked={locked || undefined} inert={locked || undefined}>
@@ -75,7 +77,7 @@ export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveRef
         }}
       />
       {/* 目标只在胶囊一处出现（R5 F3-2）；引用条只列上下文引用。「引用资源 / 清空」在输入框内的「+」（R5 F4-1） */}
-      <ReferenceChips references={references} onRemoveReference={onRemoveReference} onLocateReference={onLocateReference} onToggleReferenceRole={onToggleReferenceRole} />
+      <ReferenceChips references={references} onRemoveReference={onRemoveReference} onLocateReference={onLocateReference} onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={onUpdateReference} />
     </div>
   )
 }

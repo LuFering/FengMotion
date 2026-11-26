@@ -3,6 +3,8 @@ import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
 import { TargetSummaryPill } from '@/features/chat/components/TargetSummaryPill'
 import { ComposerAttachments } from '@/features/chat/components/ComposerAttachments'
 import { PURPOSE_LABEL, type AssetPurpose } from '@/features/assets/hooks/usePendingAssets'
+import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
+import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 import { LeiBoxComposer, type ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
 import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { noteDraftInput, type SessionDraft } from '@/features/chat/hooks/useDraftStore'
@@ -154,7 +156,13 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           progress: item.progress,
           error: item.uploadError,
           note: item.note,
-          caption: item.purpose && item.purpose !== 'unspecified' ? PURPOSE_LABEL[item.purpose as AssetPurpose] : item.kind === 'video' ? '视频' : undefined,
+          caption: item.purpose && item.purpose !== 'unspecified' && item.purpose in PURPOSE_LABEL ? PURPOSE_LABEL[item.purpose as AssetPurpose]
+            : item.kind === 'video' ? '视频' : (item.mimeType ?? '').startsWith('audio/') ? '音频' : undefined,
+          /* 真实上传文件（非素材库 / 参考片 / 技法）才有用途切换：缺省 ⇄ 仅参考（J1-5） */
+          purpose: !item.assetId && (item.source ?? 'asset') === 'asset' && FILM_UPLOAD_MIME.has(item.mimeType ?? '')
+            ? { mimeType: item.mimeType, value: item.purpose, onChange: (p: UploadPurpose) => setAttachments((old) => old.map((a) => (
+                a.uploadId && a.uploadId === item.uploadId ? { ...a, purpose: p === 'reference' ? 'reference' : undefined } : a))) }
+            : undefined,
         }))}
         /* 预览 URL 不在这里回收：移除会写回草稿库，由 setSessionDraft 统一回收
            （仍被其他草稿引用的不回收，见 draftStore 的 releaseDroppedPreviews）。 */

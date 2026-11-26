@@ -6,6 +6,95 @@
 
 ## 当前状态
 
+### 2026-11-26 · 第八轮：真实需求再摸底与补强
+
+- **摸底（隔离 8091/5174，真实 DeepSeek）**：
+  - 多镜头局部修改：在 20 秒四镜头片上，只改数据镜头（`scope.timeRange` 10.4–15.5 秒），80 秒完成，只有 `S03Numbers.tsx` 一个文件变化，其余镜头的源码哈希不变。已通过。
+  - 发现的问题：
+    - 首页带音频的需求被自动发送拦下（只认图片），之后页面回到首页；
+    - 打开首页立即发送，引擎还在检测就被误判为「未接入」；
+    - 自检轮数不受控（竖屏片 16 轮、12 分钟）；
+    - 成片与需求不符，自检没有发现（进度条要求停在 1/30 却全满；配文不是需求原话；回复里的切点与成片不一致）；
+    - 模型听不到音乐，只能相信用户写的 BPM；
+    - 多个渲染同时进行时，Remotion 打包服务端口冲突导致渲染失败。
+
+#### J1：首页发送链路与地址栏（前端）
+
+- **已实现**：
+  - `homeAutoSend` 放行 §12.6 列出的音视频（修改工程时）；
+  - 首页引擎还在检测时按发送，提示「正在检查引擎…检查完成后自动发送」，不再误报「未接入」（`home/model/homeSendGate.ts`）；
+  - 模型目录未加载完时不带本地默认模型名，交给后端用默认模型（`useComposerModel.requestModel`）。此前会被后端以「模型不在目录中」拒绝；
+  - 视图、项目、会话同步到地址栏（`app/appLocation.ts`）：换视图用 pushState，可以后退；同一视图里换项目或会话用 replaceState；刷新或 Electron 重载后回到原处；
+  - 附件用途切换（`UploadPurposeSelect`）：图片和视频默认「放进画面」，音频默认「用作音频」，可以改为「仅参考」。
+- **「被带回首页」的原因（推断）**：页面整页重载后，视图没有记在地址栏里，于是退回启动视图（首页），首页草稿又从本机读回。现在视图写进了地址栏，刷新后会留在原处。重载本身由什么触发，没有查实。
+- **已测试**：`j1-home-send-gate`、`j1-app-location`、`j1-upload-purpose` 单测。隔离环境实测：探测延迟 5 秒期间点发送，探测完成后自动发出；mp3 附件以 `purpose:audio` 自动发出；刷新后停在同一会话。
+
+#### J2：自检硬上限 + 需求核对 + 指引 v12
+
+- **已实现**：
+  - `render-project.mjs --stills` 在工作副本里累计调用次数（`stills-budget.mjs` / `StillsBudget`）：新建任务最多 6 次，修改类最多 3 次，用完返回中文提示，退出码为 3；
+  - `RequirementChecks` 从需求原文和本轮修改里提取引号文字、数值、时长、画幅，写入 `qa/requirements.json`，并作为「必须满足的具体项」交给 Agent；出片前对照源码和合成规格核对，有缺失就回灌补一轮（最多一次）；
+  - 结果写进任务结果的 `checks` / `stillsUsed` 字段，契约见 §15；
+  - 成片卡显示「需求核对 N/M · 缺：…」或「需求核对全部通过」；
+  - 指引 v12：说明自检上限是硬限制，回复里的时间点和数值必须来自工程常量。
+- **主智能体补充**：核对提示里加了一条，分数、百分比、进度在画面上的长度要和数值成比例。原因是实测时进度条写着 1/30 却画满了整条，核对只能确认这串字存在，判断不了画面比例。
+- **已测试（合并后整体验收）**：竖屏早起挑战 4 分 20 秒出片（上一轮 12 分钟），自检 3 次，核对 6/6 通过，成片卡显示「需求核对全部通过」。但进度条仍然画满了。源码根因是 `pct = (grow / (1/30)) * 100`，结尾恒为 100%，Agent 只信注释里的「终点严格是 1/30」，没在自检帧里发现。这条比例提示是之后才加的，还没重跑验证。
+
+#### J3：上传音频节拍分析
+
+- **已实现**：`AudioBeatAnalyzer` 用 ffmpeg 把音频解码为 PCM，测出谱通量起音、BPM（含置信度）、拍点、4/4 重拍和响度段落，按 sha256 缓存；分析失败不影响创作。`BeatBrief` 把这些写进 `resources-in-use.md`，资源证据接口返回 `beats` 字段，契约见 §14。指引里加了一句：节拍以系统测得的数据为准（由主智能体合并）。
+- **已测试**：`AudioBeatAnalyzerTest` 8 项（90/120/140 BPM、带前奏、纯持续音、缓存、无 ffmpeg 降级、无音轨），BPM 误差 ≤ 2，拍点偏差 ≤ 40ms。
+- **已测试（合并后整体验收）**：首页上传 mp3，需求里不写 BPM，6 分半出片，成片带音轨。Agent 用分析结果写了 `timing.ts`（120 BPM、24 拍、重拍 0/2/4/6 秒）。抽帧核对：1.95 秒仍是「灵感」，2.05 秒切到「草图」，4 秒、6 秒的切换也都卡在重拍上。
+
+#### 主智能体：渲染端口冲突
+
+- **已实现**：`render-shared.mjs` 先向系统要一个空闲端口（`freePort`），再固定传给 `selectComposition` 和各渲染调用。此前 Remotion 默认从 3000 起找空闲端口，多个渲染同时启动时会抢到同一端口而失败。
+- **已测试（合并后整体验收）**：卡点片和竖屏片两条任务同时制作，并伴随各自的截帧自检，都顺利出片。
+
+#### 第八轮门禁（合并后）
+
+- 后端隔离副本全量 `mvn package`：1036 项，0 失败，1 跳过；后端 node 测试 27/27；比例提示改动后定向跑 36 项（RequirementChecksTest、AgentGuide*、ModuleLayoutTest），已通过。
+- 前端 `tsc -b`、`lint`（0 错误 / 告警 168）、`node --test` 396/396、`npm run build`，已通过。
+- 未执行：浅色主题和工作台 compact 下成片卡核对行的截图；比例提示的真实重跑；音视频「仅参考」的真实出片。
+- 部署状态：仅源码，未提交；8090 与桌面安装未更新。
+
+### 2026-11-26 · 第七轮
+
+#### H1：用户上传的图片 / 视频 / 音频进入成片
+
+- **已实现（后端）**：创作请求 `references` 支持 `kind:'upload'`（`fileId`、`purpose`），契约见 [frontend-cross-module.md §12.6](frontend/docs/contracts/frontend-cross-module.md)。`creation/service/UploadReferences` 做校验，不合法一律 400 `reference_invalid`：类型白名单按落盘扩展名并核对文件头，不收 SVG；单个 64MB、合计 256MB、最多 6 个、不得重复。随后读取宽高（图片读文件头，音视频走 ffprobe）。执行时复制进 Agent 本轮实际工作的副本（`SourceDraftService` / `SourceTargetService` / 对话流 `SourceEditSession`）：画面、音频用途进 `public/uploads/<安全名>`，随改动写回工程并进入源码指纹与版本快照；仅参考、资料用途进不写回的 `reference-uploads/`。同内容复用，同名不同内容加后缀，符号链接或越界拒绝。`resources-in-use.md` 写清文件、尺寸、用途和 `staticFile('uploads/…')` + `<Img>/<OffthreadVideo>/<Audio>` 用法。`SourceEditSession.markPrepared()`：Agent 没改代码时，只多出附件不算改动。对话流 `/stream` 同样放置附件，只提问模式只放只读目录，原有 inline 图片保留。
+- **已实现（前端）**：首页、对话的已上传附件经 `uploadReferencesOf` 进入创作请求，发送拦截放开到上述视频、音频类型。工作台输入框「+」新增「上传图片 / 视频 / 音频」，上传完成后加入引用条，上传中拦住发送，失败如实提示。首页附件卡片修好：png 显示缩略图（原因是首页附件没有预览字段，选「文件」入口时 kind 被强制为 file）。
+- **已测试**：后端 `UploadReferencesTest` 9 项（缺 fileId、类型不对、内容不符、超量、重复、复制与去重、符号链接越界、对话流只提问）+ `SourceDraftUploadTest` 2 项 + 相关旧测试与 ModuleLayoutTest 通过（隔离副本）。前端 `tsc -b`、`npm run lint`（无新增警告）、`node --test` 376/376 通过。
+- **已测试（隔离 8092/5175，真实 DeepSeek）**：首页上传 `logo-playfast.png` 后发送品牌片头需求，约 4.5 分钟出片 v1（Agent 230 秒）。抽帧确认画面里是上传的橙色 Logo 本身，工程 `public/uploads/logo-playfast.png` 与原图逐字节一致。工作台上传绿色徽标要求放到右下角：75 秒落工作稿（edited），出片约 20 秒得到 v2，抽帧可见右下角徽标；v2 的源码快照含 `public/uploads/badge-green.png`。
+- **未执行**：音频、视频附件的真实出片；对话流 `/stream` 修改工程路径的真实 Agent 实测（只有单测）；附件卡片上「仅参考」用途下拉未做，上传默认用于画面或音频，后端已支持 `reference`。工作台会沿用上一轮保存的引用，因此第二轮请求仍带着上一轮的 Logo 引用；同内容复用，不会重复复制。
+
+#### H2：动效组件包 `@fengmotion/kit` + Agent 指引 v11
+
+- **已实现**：`backend/remotion/kit/v1/` 提供 CountUp、BarChart、LineChart、TextReveal、StaggerIn、FeatureCard、LogoReveal、SceneSequence（淡入/推移/擦除/缩放转场）、SafeArea、CenterGrid、layoutGuide，只依赖 remotion 与 react。最终渲染、截帧自检和实时预览三处打包都能解析导入名；`film.config.json` 的 `kit` 字段锁定版本，未写时按 v1；渲染结果 `dependencies` 记录 `vN+哈希`。方案见 [决策记录](docs/decisions/2026-11-26-motion-kit.md)。
+- **已实现**：最终渲染与 `--stills` 打包时显式指定 `rootDir`/`publicDir` 为工作副本，`staticFile()` 稳定取项目 `public/`。修复轨道采集适配器的重渲染死循环：此前任何 `Img + staticFile` 工程都报 React #185。
+- **已实现**：指引升到 v11，新增组件包表（附源码路径）、版面规则（安全区和字号建议值）、自检预算（通常 2–3 轮，最多 5 轮，超出就带着已知问题出片并说明）；素材段未改。起步骨架的 `Scene.tsx` 改为演示从 kit 导入，并写入 `kit: v1`。
+- **已测试**：`backend/src/test/motion-kit.test.mjs` 5 项通过，后端 node 测试共 22/22；隔离副本定向 Maven（AgentGuide*、ModuleLayoutTest、LivePreview*、ProjectFilmConfig 等，共 136 项）通过。演示工程 16 个关键帧已逐张查验，无裁切、无错位，中文正常。
+- **已测试（隔离 8093，真实 DeepSeek）**：
+  - 数据片：334 秒出片，自检 2 轮；终值 5.4/13.4/25.6/31.6/40.9/50.0% 全对，2025 那根高亮，结论句也有。但柱状图是 Agent 自写的，只用了 kit 的 TextReveal，因此补上了指引里的 kit 源码路径。
+  - Inkwell 宣传片（指引已补源码路径）：531 秒出片，自检 3 轮以上；4 个镜头都从 kit 导入（SafeArea、CountUp），「120万」完整，版面居中饱满。开场标点的留白偏大。
+  - 基线 v10：两条都超过 20 分钟未出片，且数字组件损坏。
+- **未执行**：桌面安装包内的 kit 拷贝与 Windows/macOS 实机（只改了 `prepare-backend-resources.mjs` 的拷贝与校验，并通过了语法检查）；kit 未覆盖的特殊画面仍由 Agent 自写。
+
+#### H3：制作排队与过程画面
+
+- **已实现**：任务视图新增 `queued` / `queueAhead` / `startedAt` / `progressFrame`，新增 `GET …/creation-jobs/{rid}/progress-frame`，返回工作副本最近一次自检帧（宽 ≤ 640，ETag，只往前走，严格路径边界），契约见 [frontend-cross-module.md §13](frontend/docs/contracts/frontend-cross-module.md)。前端运行中卡片显示过程画面与「第 N 轮检查 · 刚刚」；排队显示「排队中 · 前面还有 N 个」，计时不走，可取消排队；制作超过 10 分钟给一句温和提示。
+- **已测试**：后端 `CreationJobsQueueTest`、`CreationProgressFramesTest`（路径边界、无帧、任务结束、排队位置）；前端 `tests/h3-creation-queue-frame.test.mjs`。
+- **已测试（隔离 8094/4173，真实 DeepSeek）**：12 秒三行标语开场 279 秒出片，过程中卡片里的画面随自检从第 1 轮更新到第 3 轮。API 占住 2 个并发后从界面提交第三条：显示「排队中 · 下一个就是你」与「取消排队」，约 2 分钟后前一条完成，自动转为「正在读需求」。接口层另测 3 条连提，第三条 `queued=true`、`queueAhead=0`，随后转为 running 并出片。
+- **未执行**：浅色主题与 1024 窄窗下的过程画面截图；工作台左栏 compact 变体的实机截图。
+
+#### 第七轮小结
+
+- 对照组：旧指引 v10 下，20 秒四镜头宣传片和 15 秒柱状图数据片都在 20 分钟时超时失败（`等待 Agent 完成超时（1200 秒）`），一条没出片；数据片自写的数字滚动组件把数字截成半个。v11 + 组件包下两条分别 334 秒、531 秒出片，数字正确。
+- 合并后整体验收（隔离 8091/5174，三块合在一起的新包，已通过）：首页上传 Logo 发品牌片头需求，5 分 20 秒出片 v1；过程中卡片的过程画面从第 1 轮更新到第 4 轮；成片抽帧可见上传的橙色 Logo 原图，源码 `staticFile('uploads/logo-playfast.png')`。
+- 合并后门禁（已通过）：后端隔离副本全量 `mvn package` 1011 项 0 失败 / 1 跳过；后端 node 测试 22/22；前端 `tsc -b`、`lint`（0 错误 / 告警 168）、`node --test` 376/376、`npm run build`；`verify-docs-sync --working-tree`。
+- 已知问题：某次自动化测试里提交 7 秒后页面整页重载回到首页（任务照常在后台出片）；之后 3 分钟复现未出现，推断与开发服务器有关。应用页面状态不进地址栏，重载即回首页，记为后续项。
+- 部署状态：仅源码，未提交；8090 与桌面安装未更新。
+
 ### 2026-11-26 · 第五轮：工作台功能实测打通 + 重排
 
 - **补记（作者反馈）**：第四轮统一消息渲染时漏传了工作台头像 `EyeTracker`，已经恢复：`AiMessageBlock` 新增 `avatar` 槽，只有工作台左栏传入，对话页不变。截图已查验。

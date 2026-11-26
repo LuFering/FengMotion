@@ -18,6 +18,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { existsSync, lstatSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { KIT_IMPORT, LATEST_KIT_VERSION } from './kit/resolve.mjs'
 
 /** 占位标记；必须与后端 ProjectFilmConfig.STARTER_PLACEHOLDER 一致。 */
 export const PLACEHOLDER = 'fengmotion:starter-placeholder'
@@ -58,7 +59,8 @@ export function starterFiles(options = {}) {
   const background = options.background ?? '#000000'
   if (!/^#[0-9a-fA-F]{3,8}$/.test(background)) throw new Error('background 需要形如 #000000 的颜色')
 
-  const config = { entry: 'src/index.tsx', compositionId, width, height, fps, durationInFrames }
+  /* kit：锁定动效组件包版本，之后 kit 出新版本时这个项目仍按这一版渲染。 */
+  const config = { entry: 'src/index.tsx', compositionId, width, height, fps, durationInFrames, kit: LATEST_KIT_VERSION }
   const files = {
     'film.config.json': JSON.stringify(config, null, 2) + '\n',
     'src/film.ts': `/** 画布规格：改尺寸 / 帧率 / 时长时同时改 film.config.json。 */
@@ -91,10 +93,21 @@ registerRoot(Root)
     'src/Scene.tsx': `// ${PLACEHOLDER} —— 起步骨架的占位画面。写入真实画面后删掉这一行，后端才会出片。
 import React from 'react'
 import {AbsoluteFill} from 'remotion'
+/* 动效组件包：数字滚动、柱状/折线图、逐字入场、卡片依次入场、Logo、转场、安全区都在这里，
+   优先用它们，不够再自己写。可用组件：CountUp BarChart LineChart TextReveal StaggerIn
+   FeatureCard LogoReveal SceneSequence SafeArea CenterGrid layoutGuide */
+import {SafeArea, TextReveal} from '${KIT_IMPORT}'
 import {FILM} from './film'
 
 export const Scene: React.FC = () => {
-  return <AbsoluteFill style={{backgroundColor: FILM.background}} />
+  return (
+    <AbsoluteFill style={{backgroundColor: FILM.background}}>
+      {/* SafeArea 让主体居中占满安全区，避免内容挤在角落 */}
+      <SafeArea>
+        <TextReveal text="把这里换成真实画面" fontSize={96} color="#ffffff" />
+      </SafeArea>
+    </AbsoluteFill>
+  )
 }
 `,
   }

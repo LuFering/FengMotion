@@ -23,6 +23,8 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { File01 } from '@untitledui/icons'
 import '@/features/chat/styles/components/composer-attachments.css'
 import { useState } from 'react'
+import { UploadPurposeSelect } from './UploadPurposeSelect'
+import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 
 /** 附件分类，对应两种视觉形态。 */
 export type ComposerAttachmentKind = 'image' | 'file'
@@ -41,6 +43,8 @@ export interface ComposerAttachmentView {
   note?: string
   /** 文件项副标题：类型说明或错误。缺省按「文件」显示 */
   caption?: string
+  /** 上传文件的用途切换（缺省 ⇄ 仅参考）；只对能进成片的上传文件给出 */
+  purpose?: { mimeType?: string; value?: string; onChange: (purpose: UploadPurpose) => void }
 }
 
 export interface ComposerAttachmentsProps {
@@ -125,6 +129,13 @@ export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProp
                   </span>
                 )}
 
+                {/* 图片的用途切换压在底部（与失败提示同一位置，二者互斥） */}
+                {item.purpose && !item.error && !uploading ? (
+                  <span className="cat-purpose">
+                    <UploadPurposeSelect name={item.name} mimeType={item.purpose.mimeType}
+                                         purpose={item.purpose.value} onChange={item.purpose.onChange} />
+                  </span>
+                ) : null}
                 {/* 失败的图片：底部压一条错误提示（原版的 status 条位置） */}
                 {item.error ? (
                   <span className="cat-badge" role="alert">
@@ -140,9 +151,14 @@ export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProp
                 </span>
                 <span className="cat-file-text">
                   <span className="cat-file-name">{stem(item.name)}</span>
-                  <span className="cat-file-meta" data-error={item.error ? '' : undefined}>
-                    {item.error ? item.error : item.caption ?? '文件'}
-                  </span>
+                  {item.purpose && !item.error && !uploading ? (
+                    <UploadPurposeSelect name={item.name} mimeType={item.purpose.mimeType}
+                                         purpose={item.purpose.value} onChange={item.purpose.onChange} />
+                  ) : (
+                    <span className="cat-file-meta" data-error={item.error ? '' : undefined}>
+                      {item.error ? item.error : item.caption ?? '文件'}
+                    </span>
+                  )}
                 </span>
               </>
             )}

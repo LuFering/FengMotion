@@ -60,6 +60,7 @@ export type AgentReference =
   | { id: string; role: 'target' | 'context'; kind: 'asset'; assetId: string; purpose?: 'unspecified' | 'visual' | 'reference' | 'audio' | 'information'; note?: string; label: string }
   | { id: string; role: 'target' | 'context'; kind: 'reference'; segmentId: string; videoId?: string; startMs?: number; endMs?: number; wants?: string; avoid?: string; label: string }
   | { id: string; role: 'target' | 'context'; kind: 'technique'; techniqueId: string; version?: string; intent?: 'apply' | 'reference'; label: string }
+  | { id: string; role: 'target' | 'context'; kind: 'upload'; fileId: string; name?: string; purpose?: 'visual' | 'reference' | 'audio' | 'information'; label: string; /** 仅前端用：决定用途下拉给「用于画面」还是「用作音频」；后端不读 */ mimeType?: string }
 
 export interface TaskRequest {
   /** Local review envelope; pending backend contract, not an Agent execution receipt. */

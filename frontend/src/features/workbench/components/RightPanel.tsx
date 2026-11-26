@@ -23,6 +23,7 @@ import { type SideTab, quickActions } from '@/features/workbench/model/workbench
 import { useThreadMessages } from '@/features/workbench/hooks/rightpanel/useThreadMessages'
 import { useReplyStop } from '@/features/workbench/hooks/rightpanel/useReplyStop'
 import { useComposerEngine } from '@/features/workbench/hooks/rightpanel/useComposerEngine'
+import { useWorkbenchUploads } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
 
 /* ── 右栏：对话 / 修改设置 ──────────────────────────────────── */
 /* 注：scopeShort 曾是输入框占位文案的一部分，官方输入框的占位文案由它自己给，
@@ -42,7 +43,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   constraints, setConstraints, activeTask, cancelTask, records, onSubmit, onQuickAction,
   pending, onStartQueued, onCancelQueued,
   onNavigate, references, onRemoveReference,
-  onLocateReference, onToggleReferenceRole, onClearReferences, onScopeChange, onOpenResourcePicker,
+  onLocateReference, onToggleReferenceRole, onClearReferences, onAddReferences, onUpdateReference, onScopeChange, onOpenResourcePicker,
   onOpenReview, keepNotes, onResumeRequest,
   sourceMode, realModifyBusy, realModifyError, onClearRealModifyError,
   adjustPendingConfirm, canConfirmWholeProject, onConfirmWholeProject,
@@ -69,6 +70,10 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     references: AgentReference[]; onRemoveReference: (id: string) => void
     onLocateReference: (ref: AgentReference) => void; onToggleReferenceRole: (id: string) => void
     onClearReferences: () => void; onScopeChange: (next: 'project'|'scene'|'selection') => void
+    /** 加入上传文件引用（kind=upload）；不传时「+」里不出现上传入口 */
+    onAddReferences?: (refs: AgentReference[]) => void
+    /** 原地替换一条引用（上传文件改用途 · J1-5）；不传时引用条不显示用途切换 */
+    onUpdateReference?: (ref: AgentReference) => void
     onOpenResourcePicker: () => void
     onOpenReview: (tab: any) => void; keepNotes: string; onResumeRequest: (request: TaskRequest) => void
     realModifyBusy: boolean
@@ -141,6 +146,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
    */
   const { replyStreamActive, stopping, setStopping } = useReplyStop({ chat, currentSession, engineeringBusy, onNotice })
   const { messages } = useThreadMessages({ chat, currentSession, projectId })
+  const { busy: uploadBusy, pending: uploadPending, inputRef: uploadInputRef, openPicker: openUploadPicker, addFiles: addUploadFiles, available: uploadsAvailable } = useWorkbenchUploads({ references, onAdd: onAddReferences, onNotice })
 
   return (
     <aside className="fw-panel" aria-label="AI 对话">
@@ -204,6 +210,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               onResetScope={onResetScope}
               onRestoreVersion={onRestoreVersion}
               onToggleReferenceRole={onToggleReferenceRole}
+              onUpdateReference={onUpdateReference}
               onViewLead={onViewLead}
               preview={preview}
               projectId={projectId}
@@ -228,10 +235,16 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                 </button>
               </div>
             )}
+            {uploadsAvailable && (
+              <input ref={uploadInputRef} type="file" multiple hidden
+                     accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a"
+                     onChange={(e) => { addUploadFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+            )}
             <LeiBoxComposer
               /* 「引用资源 / 清空引用」并进输入框内左下的「+」（R5 F4-1），不再在输入区上方单占一行 */
               addMenu={[
                 { id: 'pick', label: '引用资源（素材 / 参考片 / 特效）', onSelect: onOpenResourcePicker },
+                ...(uploadsAvailable ? [{ id: 'upload', label: uploadBusy ? `正在上传 ${uploadPending} 个文件…` : '上传图片 / 视频 / 音频', disabled: uploadBusy, onSelect: openUploadPicker }] : []),
                 { id: 'clear', label: '清空引用', disabled: !references.some((r) => r.role !== 'target'), onSelect: onClearReferences },
               ]}
               /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
@@ -288,6 +301,8 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               onSubmit={(payload) => {
                 const v = payload.text.trim()
                 if (!v) return
+                /* 上传还没完成就发，文件不会进这次修改：拦住并说明，原话留在输入框 */
+                if (uploadBusy) { onNotice?.('附件还在上传，请等上传完成后再发送。'); return }
                 /* 发出即清空（与对话页一致）：这一轮可能要跑几分钟，原话一直留在输入框里会被当成没发出去。
                    没发出去时放回原话，用户改一个字就能重发；用户已经开始输入新内容则不覆盖。 */
                 chat.setDraft('')

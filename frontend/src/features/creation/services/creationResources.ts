@@ -24,12 +24,15 @@ export function deliveredReferences(items: DeliverableAsset[]): LibraryReference
   })
 }
 
+export type UploadReference = Extract<AgentReference, { kind: 'upload' }>
+
+/** 三库引用与用户上传文件引用都要随创作请求送达；其余（project/frame 等定位）由各自链路处理。 */
 export const libraryReferences = (refs: AgentReference[]) =>
-  refs.filter((ref): ref is LibraryReference => ref.kind === 'asset' || ref.kind === 'reference' || ref.kind === 'technique')
+  refs.filter((ref): ref is LibraryReference | UploadReference => ref.kind === 'asset' || ref.kind === 'reference' || ref.kind === 'technique' || ref.kind === 'upload')
 
 /** 与界面所示范围同源；定位元数据是用户要求，仍需 agent 实际观察并实现。 */
 export function creationIntent(prompt: string, refs: AgentReference[], constraints: ModificationConstraints, keepNotes: string): string {
-  const locations = refs.filter((ref) => !['asset', 'reference', 'technique'].includes(ref.kind))
+  const locations = refs.filter((ref) => !['asset', 'reference', 'technique', 'upload'].includes(ref.kind))
   const rules = [
     constraints.preserveCamera && '保留已有运镜',
     constraints.preserveCaptions && '保留已有字幕',

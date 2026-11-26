@@ -19,7 +19,8 @@ import { DiagnosticsDivider } from '@/features/chat/components/conversation/Diag
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
 import { RenderCard } from '@/features/chat/components/RenderCard'
 import { Button } from '@/shared/ui/button'
-import { creationPhaseLabel, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
+import { creationRunLabel, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
+import { CreationRunPanel } from '@/features/chat/components/CreationRunPanel'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import '@/features/chat/styles/components/thread-shared.css'
 
@@ -49,10 +50,12 @@ export interface AiMessageBlockProps {
   extra?: ReactNode
   /** 回复左侧的头像（工作台用 EyeTracker；对话页不传） */
   avatar?: ReactNode
+  /** 运行中过程画面的尺寸：对话页 full，工作台左栏 compact */
+  runVariant?: 'full' | 'compact'
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar }: AiMessageBlockProps) {
+export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full' }: AiMessageBlockProps) {
   const [stopping, setStopping] = useState(false)
   const creationRunning = turn?.running === true
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
@@ -211,16 +214,20 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
           onOpenWorkbench={onOpenWorkbench}
         />
       )}
-      {/* 创作任务运行中：与流式回复同一行状态（真实阶段 + 用时），停止接创作任务的取消 */}
-      {creationRunning ? (
-        <div className="cv3-turn-run">
-          <LiveRunStatus phase={null} startedAt={turn?.startedAt ?? null} hasText={Boolean(m.text)} afterUser={!m.text}
-            label={creationPhaseLabel(turn?.phase ?? null)} />
-          {onStopCreation ? (
-            <Button size="xs" variant="ghost" disabled={stopping}
-              onClick={() => { setStopping(true); onStopCreation() }}>{stopping ? '正在停止' : '停止'}</Button>
-          ) : null}
-        </div>
+      {/* 创作任务运行中：与流式回复同一行状态（排队 / 真实阶段 + 制作用时），停止接创作任务的取消。
+          排队时不计时（开跑才开始算），按钮是「取消排队」；下面挂过程画面与说明。 */}
+      {creationRunning && turn ? (
+        <>
+          <div className="cv3-turn-run" data-queued={turn.queued || undefined}>
+            <LiveRunStatus phase={null} startedAt={turn.queued ? null : turn.runStartedAt} hasText={Boolean(m.text)} afterUser={!m.text}
+              label={creationRunLabel(turn)} />
+            {onStopCreation ? (
+              <Button size="xs" variant="ghost" disabled={stopping}
+                onClick={() => { setStopping(true); onStopCreation() }}>{stopping ? '正在停止' : turn.queued ? '取消排队' : '停止'}</Button>
+            ) : null}
+          </div>
+          <CreationRunPanel projectId={projectId} turn={turn} variant={runVariant} />
+        </>
       ) : null}
       {/* 成片卡：这一轮出片 / 只改工作稿 / 没出片，挂在回合底部 */}
       {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench} /> : null}

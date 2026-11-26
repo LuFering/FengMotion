@@ -90,3 +90,16 @@ test('重复触发只发一次：闸门按 sessionId 绑定，StrictMode 双跑�
   run('s2')
   assert.equal(sent, 2, '另一条会话各自一次')
 })
+
+test('J1-1：MP4/MOV/WebM 视频、MP3/WAV/M4A 音频与图片同口径放行，PDF/SVG 仍停下', () => {
+  const p = pending({ expectedFiles: 1 })
+  for (const mimeType of ['video/mp4', 'video/quicktime', 'video/webm', 'audio/mpeg', 'audio/wav', 'audio/x-m4a', 'audio/mp4']) {
+    const d = m.decideHomeAutoSend(p, env({ attachments: [img({ name: 'clip', mimeType, fileId: 'f' })] }))
+    assert.equal(d.kind, 'send', mimeType)
+  }
+  for (const mimeType of ['application/pdf', 'image/svg+xml', '']) {
+    const d = m.decideHomeAutoSend(p, env({ attachments: [img({ name: 'x', mimeType, fileId: 'f' })] }))
+    assert.equal(d.kind, 'stop', mimeType)
+    assert.match(d.reason, /MP4\/MOV\/WebM 视频/)
+  }
+})

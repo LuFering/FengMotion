@@ -5,6 +5,9 @@ import { AVAILABILITY_LABEL, type HarnessAvailability, type DshAccess, type Harn
 import type { Attachment, Workdir } from '@/features/home/Home'
 import type { HarnessModel, HarnessDescriptor } from '@/api/harnesses'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
+import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
+import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
+import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 
 export interface HomeComposerProps {
   addFiles: (files: File[], forced?: Attachment['kind']) => void
@@ -25,11 +28,17 @@ export interface HomeComposerProps {
   menu: 'workdir' | 'add' | 'harness' | null
   modelsOfHarness: (id: string) => { models: HarnessModel[]; source: 'server' | 'none' | 'unknown' }
   notReady: boolean
+  /** 引擎还在探测：不算未接入，发送键可点 */
+  engineChecking: boolean
+  /** 探测中点了「开始」，正在等探测结论后自动发送 */
+  queuedSend: boolean
   phrase: string
   phraseChunks: RegExpMatchArray
   probe: { refresh: (force?: boolean) => Promise<void>; access: DshAccess; listState: HarnessListState; harnesses: HarnessDescriptor[]; cachedAt: string | null; note: string | null; modelsByHarness: Record<string, HarnessModel[]> }
   readyCount: number
   removeAttachment: (name: string, size: number) => void
+  /** 附件用途切换（仅参考 ⇄ 缺省） */
+  setAttachmentPurpose: (name: string, size: number, purpose: UploadPurpose) => void
   selectWorkdir: (path: string) => void
   send: () => Promise<void>
   setDraft: React.Dispatch<React.SetStateAction<string>>
@@ -49,7 +58,7 @@ export interface HomeComposerProps {
 }
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
-export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, phrase, phraseChunks, probe, readyCount, removeAttachment, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
+export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, engineChecking, queuedSend, phrase, phraseChunks, probe, readyCount, removeAttachment, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
   const ime = useImeGuard()
   return (
     <div className="hf-sample">
@@ -81,15 +90,21 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
           <div className="hf-chips">
             {attachments.map((a) => (
               <span className="hf-chip" key={`${a.kind}-${a.name}-${a.size}`}>
+                {a.previewUrl ? <img className="hf-chip-thumb" src={a.previewUrl} alt="" /> :
                 <svg className="hf-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
                   {a.kind === 'image'
                     ? <><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="1.6" /><path d="M4 17l5-4 4 3 3-2 4 3" /></>
                     : a.kind === 'video'
                       ? <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M10 9l5 3-5 3z" /></>
                       : <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></>}
-                </svg>
+                </svg>}
                 <span className="hf-chip-name" title={a.name}>{a.name}</span>
                 <span className="hf-chip-size">{fmtSize(a.size)}</span>
+                {FILM_UPLOAD_MIME.has(a.file.type) && (
+                  <UploadPurposeSelect name={a.name} mimeType={a.file.type} purpose={a.purpose}
+                                       disabled={starting}
+                                       onChange={(p) => setAttachmentPurpose(a.name, a.size, p)} />
+                )}
                 <button type="button" onClick={() => removeAttachment(a.name, a.size)} aria-label={`移除 ${a.name}`}>
                   <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
                 </button>
@@ -200,7 +215,8 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
                 <i aria-hidden="true" />
                 <span className="hf-harness-mark" aria-hidden="true"
                       style={{ '--brand': harness.color, maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` } as React.CSSProperties} />
-                {notReady ? <span className="hf-harness-off">未接入</span>
+                {engineChecking ? <span className="hf-harness-off">检测中…</span>
+                  : notReady ? <span className="hf-harness-off">{AVAILABILITY_LABEL[harnessState.state]}</span>
                   : <><span className="hf-harness-div" aria-hidden="true" /><span className="hf-harness-model">{effectiveModel}</span></>}
               </span>
               <svg className="hf-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
@@ -293,13 +309,14 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
               </div>
             )}
           </div>
-          <button className="hf-send" type="button" disabled={starting || notReady || (!draft.trim() && !attachments.length)}
-                  title={starting ? '正在准备…' : notReady ? `${harness.name} 未接入` : '开始制作：发送需求'}
-                  onClick={() => void send()} aria-label={starting ? '正在准备' : '开始制作'}>
+          <button className="hf-send" type="button" disabled={starting || queuedSend || notReady || (!draft.trim() && !attachments.length)}
+                  title={starting ? '正在准备…' : queuedSend ? '正在检查引擎…' : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}` : '开始制作：发送需求'}
+                  onClick={() => void send()} aria-label={starting ? '正在准备' : queuedSend ? '正在检查引擎' : '开始制作'}>
             <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
           </button>
         </div>
       </div>
+      {queuedSend && !starting && <p className="hf-entry-status" role="status">正在检查引擎…检查完成后自动发送</p>}
       {starting && <p className="hf-entry-status" role="status">正在准备项目与会话…</p>}
       {startError && <p className="hf-entry-error" role="alert">{startError}</p>}
       {/* 不可用原因常显（影响能不能发）；按键说明只在输入框聚焦或还空着时淡显（见 engine-picker.css） */}

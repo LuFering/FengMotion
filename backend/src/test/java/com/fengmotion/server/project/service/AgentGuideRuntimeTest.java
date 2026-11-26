@@ -91,7 +91,7 @@ class AgentGuideRuntimeTest {
         Files.writeString(dir.resolve("AGENTS.md"), "<!-- fengmotion:agent-guide:v7 --># 旧\n");
 
         assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v7"));
-        assertTrue(Files.readString(dir.resolve("AGENTS.md")).startsWith("<!-- fengmotion:agent-guide:v10 -->"));
+        assertTrue(Files.readString(dir.resolve("AGENTS.md")).startsWith("<!-- fengmotion:agent-guide:v12 -->"));
         assertEquals(ProjectDirectoryService.GuideUpgrade.CURRENT, service.upgradeAgentGuide(dir, "p-v7"));
 
         configureRuntime();
@@ -109,7 +109,7 @@ class AgentGuideRuntimeTest {
     @DisplayName("v9：回复里禁止提内部机制，不必声明没有连续审片")
     void v9ForbidsInternalMechanicsInReply() throws Exception {
         String guide = guide("p-v9");
-        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v10 -->"));
+        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v12 -->"));
         int reply = guide.indexOf("## 最终回复（写给创作者，不是开发者）");
         String section = guide.substring(reply, guide.indexOf("## 注意", reply));
         for (String word : new String[] {"静态帧", "源码提交", "后端校验", "占位标记", "入口文件", "Composition", "打包", "这份指引本身"}) {
@@ -131,12 +131,52 @@ class AgentGuideRuntimeTest {
         Files.writeString(dir.resolve("AGENTS.md"), "<!-- fengmotion:agent-guide:v8 --># 旧\n最终回复里可以说静态帧检查\n");
         assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v8"));
         String upgraded = Files.readString(dir.resolve("AGENTS.md"));
-        assertTrue(upgraded.startsWith("<!-- fengmotion:agent-guide:v10 -->"));
+        assertTrue(upgraded.startsWith("<!-- fengmotion:agent-guide:v12 -->"));
         assertTrue(upgraded.contains("回复里不要出现内部机制"));
 
         Path own = tempDir.resolve("p-own");
         Files.createDirectories(own);
         Files.writeString(own.resolve("AGENTS.md"), "# 我自己的约定\n");
         assertEquals(ProjectDirectoryService.GuideUpgrade.SKIPPED_USER_EDITED, service.upgradeAgentGuide(own, "p-own"));
+    }
+
+    @Test
+    @DisplayName("v12：动效组件包、版面规则；自检次数硬限制、需求清单与回复一致；素材段语义不变")
+    void v12IntroducesKitLayoutHardBudgetAndRequirements() throws Exception {
+        String guide = guide("p-v12");
+        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v12 -->"));
+        assertTrue(guide.contains("`@fengmotion/kit`"), "写明固定导入名");
+        for (String component : new String[] {"CountUp", "BarChart", "LineChart", "TextReveal", "StaggerIn", "FeatureCard", "LogoReveal", "SceneSequence", "SafeArea"}) {
+            assertTrue(guide.contains("`" + component), "组件表应列出 " + component);
+        }
+        assertTrue(guide.contains("先用组件包"), "数据/数字/Logo/卡片/转场优先用 kit");
+        assertTrue(guide.contains("照常自己写"), "kit 不够时允许自己写");
+        assertTrue(guide.contains("suffix:'%'"), "格式化后的百分号要原样出现（%% 转义）");
+        assertTrue(guide.contains("`kit`：动效组件包版本"), "film.config.json 的 kit 字段");
+
+        assertTrue(guide.contains("## 版面（画面饱满，不要缩在一角）"));
+        assertTrue(guide.contains("不要把唯一的内容挤在左上角"));
+        assertTrue(guide.contains("开场大字 110–150px"), "给出字号建议值");
+        assertTrue(guide.contains("约 5%（1920 宽时 ≈96px）"), "给出安全区建议值");
+
+        // v12：自检次数从建议改成硬限制，并要求对照需求清单、回复与工程一致。
+        assertTrue(guide.contains("**自检次数是硬限制**"));
+        assertTrue(guide.contains("每个任务最多 6 次") && guide.contains("最多 3 次"), "写明新建与修改类上限");
+        assertTrue(guide.contains("退出码为 3"), "用完后命令的表现要写清");
+        assertTrue(guide.contains("自检次数已用完：请按现有画面完成，并在回复里说明还有哪些已知问题"));
+        assertTrue(guide.contains("不要删改 `.fengmotion/` 下的文件"), "不许绕过计数");
+        assertFalse(guide.contains("最多 5 轮"), "旧的软预算说法已移除");
+        assertTrue(guide.contains("没做到的地方"), "超预算时在回复里说明还差什么");
+        assertTrue(guide.contains("`qa/requirements.json`"), "介绍需求清单");
+        assertTrue(guide.contains("结尾必须停在 1/30"), "给出实测踩过的反例");
+        int reply = guide.indexOf("## 最终回复（写给创作者，不是开发者）");
+        String section = guide.substring(reply, guide.indexOf("## 注意", reply));
+        assertTrue(section.contains("**回复要与工程一致**"));
+        assertTrue(section.contains("先把这些常量读一遍再写"));
+        assertTrue(section.contains("拿不准就不写具体秒数"));
+
+        assertTrue(guide.contains("`resources-in-use.md`"), "素材段仍在");
+        assertTrue(guide.contains("用 `staticFile()` 引用前要先复制进项目的 `public/`"), "素材段语义未改");
+        assertFalse(guide.contains("%%"), "不应残留未格式化的 %%");
     }
 }

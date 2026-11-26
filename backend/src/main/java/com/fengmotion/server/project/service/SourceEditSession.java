@@ -16,6 +16,8 @@ public final class SourceEditSession implements AutoCloseable {
     private final String baseline;
     private final ProjectSourceSnapshots.Workspace workspace;
     private boolean applied;
+    /** 预置文件放入后的指纹；没有预置时为 null。 */
+    private String prepared;
 
     public static SourceEditSession open(ProjectSourceSnapshots snapshots, Path root, String expected) {
         SourceWriteGuard.requireRecovered(root);
@@ -48,15 +50,24 @@ public final class SourceEditSession implements AutoCloseable {
     public Path path() { return workspace.path(); }
     public String beforeHash() { return expected; }
 
+    /**
+     * 系统在 Agent 开工前往副本里放了文件（如用户上传的附件）后调用：记下此刻的指纹。
+     * Agent 之后什么都没改时，副本只比原稿多了这些预置文件 —— 这不算用户要的改动，不写回、不出片。
+     */
+    public void markPrepared() {
+        if (applied) throw new IllegalStateException("候选已应用");
+        prepared = ProjectWorktreeService.fingerprint(path());
+    }
+
     public String apply(BooleanSupplier cancelled) {
         if (applied) throw new IllegalStateException("候选已应用");
         requireRunning(cancelled);
         String hash = ProjectWorktreeService.fingerprint(path());
-        if (hash.equals(expected)) {
+        if (hash.equals(expected) || hash.equals(prepared)) {
             if (!expected.equals(ProjectWorktreeService.fingerprint(root))) throw new ApiException(HttpStatus.CONFLICT,
                     "source_changed", "执行期间工作稿已变化，未将旧候选当作当前结果");
             applied = true;
-            return hash;
+            return expected;
         }
         String candidate = snapshots.capture(root, path());
         try (var guard = SourceWriteGuard.acquire(root)) {

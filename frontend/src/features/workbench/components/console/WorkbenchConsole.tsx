@@ -182,7 +182,10 @@ export function WorkbenchConsole({ adjustPendingConfirm, boundSessionId, cancelQ
                    onNavigate={onNavigate}
                    references={references} onRemoveReference={removeReference}
                    onLocateReference={locateReference} onToggleReferenceRole={toggleReferenceRole}
-                   onClearReferences={clearReferences} onOpenResourcePicker={() => setResourcePickerOpen(true)} onScopeChange={(next) => { setScope(next); setTargetReference(next === 'project' ? currentProjectRef : defaultTarget) }}
+                   onClearReferences={clearReferences}
+                   onAddReferences={(refs) => setReferences((old) => [...old, ...refs.filter((ref) => !old.some((o) => o.id === ref.id))])}
+                   onUpdateReference={(ref) => setReferences((old) => old.map((o) => (o.id === ref.id ? ref : o)))}
+                   onOpenResourcePicker={() => setResourcePickerOpen(true)} onScopeChange={(next) => { setScope(next); setTargetReference(next === 'project' ? currentProjectRef : defaultTarget) }}
                    onResumeRequest={(request) => {
                      setReferences(structuredClone(request.references ?? [])); setConstraints(structuredClone(request.constraints)); setScope(request.scope); setWorkbenchDraftText(request.prompt); focusFeedback()
                    }} onOpenReview={openReview} keepNotes={review.keepNotes}

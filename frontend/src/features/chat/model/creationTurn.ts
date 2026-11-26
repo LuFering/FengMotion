@@ -22,14 +22,51 @@ export interface CreationJobLike {
     height?: number
     fps?: number
     durationInFrames?: number
+    /** 需求核对（契约 §14）；这一轮没做核对或旧后端时缺省 */
+    checks?: unknown
   } | null
   error: string | null
   createdAt: string
+  /** 已受理、还没开跑（契约 §13）；旧后端没有这些字段 */
+  queued?: boolean | null
+  /** 排在前面、同样还没开跑的任务数 */
+  queueAhead?: number | null
+  /** 真正开跑的时间；排队时为 null */
+  startedAt?: string | null
+  /** 最近一次自检帧的元信息 */
+  progressFrame?: ProgressFrameMeta | null
+}
+
+export interface ProgressFrameMeta {
+  /** 第几轮自检（qa/passes 目录号） */
+  pass: number
+  frame: string
+  updatedAt: string
+  etag: string
+}
+
+/** 单项需求核对：passed 已满足 / missing 未找到 / unverifiable 无法自动核对 */
+export interface RequirementCheckItem {
+  kind: string
+  label: string
+  status: 'passed' | 'missing' | 'unverifiable'
+  detail: string
+}
+
+/** 出片前的需求核对汇总（契约 §14） */
+export interface RequirementChecks {
+  total: number
+  passed: number
+  missing: string[]
+  unverifiable: string[]
+  items: RequirementCheckItem[]
+  /** 已把缺失项回灌给 Agent 补过一轮 */
+  followUp: boolean
 }
 
 /** 一轮的出片结论。null = 这一轮没有出片相关的结论（还在跑、只提问、或普通对话）。 */
 export type RenderOutcome =
-  | { kind: 'rendered'; version: number | null; artifactPath: string; width?: number; height?: number; fps?: number; durationInFrames?: number }
+  | { kind: 'rendered'; version: number | null; artifactPath: string; width?: number; height?: number; fps?: number; durationInFrames?: number; checks?: RequirementChecks | null }
   | { kind: 'edited' }
   | { kind: 'failed'; reason: string }
 
@@ -40,8 +77,16 @@ export interface CreationTurn {
   running: boolean
   /** 后端真实阶段（analyzing / rendering …）；不按时长猜 */
   phase: string | null
-  /** 任务创建时间（毫秒），运行中头部的计时起点 */
+  /** 任务创建时间（毫秒）：这一轮在线程里的时间 */
   startedAt: number | null
+  /** 排队中：已受理、还没开跑（计时不走） */
+  queued: boolean
+  /** 排队时前面还有几个；不知道为 null */
+  queueAhead: number | null
+  /** 制作计时起点（毫秒）：真正开跑的时间；排队时 null；旧后端退回创建时间 */
+  runStartedAt: number | null
+  /** 最近一次自检帧；没有为 null */
+  frame: ProgressFrameMeta | null
   /** 完成后的回复正文（后端已保存进会话的那份） */
   reply: string | null
   outcome: RenderOutcome | null
@@ -65,18 +110,29 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
       outcome = { kind: 'failed', reason: job.state === 'cancelled' ? '已停止制作' : (job.error || r?.reply || '制作中断，请核对工程后重试') }
     } else if (job.state === 'rendered' || r?.state === 'rendered') {
       outcome = r?.artifactPath
-        ? { kind: 'rendered', version: r.version ?? null, artifactPath: r.artifactPath, width: r.width, height: r.height, fps: r.fps, durationInFrames: r.durationInFrames }
+        ? { kind: 'rendered', version: r.version ?? null, artifactPath: r.artifactPath, width: r.width, height: r.height, fps: r.fps, durationInFrames: r.durationInFrames, ...withChecks(parseRequirementChecks(r.checks)) }
         : { kind: 'failed', reason: '任务报告已出片，但没有返回成片文件' }
     } else if (job.state === 'edited' || r?.state === 'edited') {
       outcome = { kind: 'edited' }
     }
   }
+  const created = Number.isFinite(t) ? t : null
+  /* 排队：后端明说 queued，或旧后端 state=queued。cancelling 不算排队（已在停） */
+  const queued = running && job.state !== 'cancelling' && (job.queued === true || job.state === 'queued')
+  const began = job.startedAt ? Date.parse(job.startedAt) : NaN
+  const frame = running && !queued && job.progressFrame && typeof job.progressFrame.pass === 'number' && job.progressFrame.etag
+    ? job.progressFrame : null
   return {
     userMessageId: job.userMessageId,
     requestId: job.requestId,
     running,
     phase: running ? (job.phase || null) : null,
-    startedAt: Number.isFinite(t) ? t : null,
+    startedAt: created,
+    queued,
+    queueAhead: queued && typeof job.queueAhead === 'number' && job.queueAhead >= 0 ? job.queueAhead : null,
+    /* 新后端：开跑时间；还没写进来（刚出队）就用创建时间；旧后端没有该字段也退回创建时间 */
+    runStartedAt: !running || queued ? null : Number.isFinite(began) ? began : created,
+    frame,
     reply: job.result?.reply ?? null,
     outcome,
   }
@@ -133,7 +189,81 @@ export function creationPhaseLabel(phase: string | null): string {
   return '正在准备制作'
 }
 
+/** 运行中回合头部：排队时说前面还有几个，否则是真实阶段。 */
+export function creationRunLabel(turn: Pick<CreationTurn, 'queued' | 'queueAhead' | 'phase'>): string {
+  if (turn.queued) {
+    if (turn.queueAhead === null) return '排队中'
+    return turn.queueAhead > 0 ? `排队中 · 前面还有 ${turn.queueAhead} 个` : '排队中 · 下一个就是你'
+  }
+  return creationPhaseLabel(turn.phase)
+}
+
+/** 制作超过这个时长，给一句温和提示 */
+export const LONG_RUN_MS = 10 * 60 * 1000
+
+/** 运行中回合下方的说明：排队 / 长时间制作各一句；其他情况不说话。 */
+export function creationRunHint(turn: Pick<CreationTurn, 'queued' | 'runStartedAt'>, now: number): string | null {
+  if (turn.queued) return '前面的制作完成后会自动开始，可以先去做别的。'
+  if (turn.runStartedAt !== null && now - turn.runStartedAt >= LONG_RUN_MS) return '长片通常需要 10–20 分钟，可以先去做别的，完成后会在这里出现。'
+  return null
+}
+
+/** 「第 2 轮检查 · 刚刚」：帧时间按相对时间说，不足一分钟说「刚刚」。 */
+export function progressFrameCaption(frame: Pick<ProgressFrameMeta, 'pass' | 'updatedAt'>, now: number): string {
+  const at = Date.parse(frame.updatedAt)
+  const mins = Number.isFinite(at) ? Math.floor(Math.max(0, now - at) / 60000) : 0
+  const when = mins < 1 ? '刚刚' : mins < 60 ? `${mins} 分钟前` : `${Math.floor(mins / 60)} 小时前`
+  return `第 ${Math.max(1, frame.pass)} 轮检查 · ${when}`
+}
+
 /** 同一轮在两处界面（对话页 / 工作台左栏）用同一个 key：运行中占位与最终回复是同一条，原地过渡不重挂载。 */
 export function turnKey(userMessageId: string): string {
   return `turn:${userMessageId}`
+}
+
+const CHECK_STATUSES = new Set(['passed', 'missing', 'unverifiable'])
+
+/** 后端 result.checks → 需求核对；形状不对或没有项时为 null（不显示核对行，也不编造「全部通过」）。 */
+export function parseRequirementChecks(value: unknown): RequirementChecks | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  const strings = (x: unknown) => Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []
+  const items: RequirementCheckItem[] = Array.isArray(v.items)
+    ? v.items.flatMap((raw) => {
+      if (!raw || typeof raw !== 'object') return []
+      const i = raw as Record<string, unknown>
+      if (typeof i.label !== 'string' || typeof i.status !== 'string' || !CHECK_STATUSES.has(i.status)) return []
+      return [{ kind: typeof i.kind === 'string' ? i.kind : 'text', label: i.label, status: i.status as RequirementCheckItem['status'], detail: typeof i.detail === 'string' ? i.detail : '' }]
+    })
+    : []
+  if (items.length === 0) return null
+  return {
+    total: items.length,
+    passed: items.filter((i) => i.status === 'passed').length,
+    missing: strings(v.missing).length ? strings(v.missing) : items.filter((i) => i.status === 'missing').map((i) => i.label),
+    unverifiable: strings(v.unverifiable).length ? strings(v.unverifiable) : items.filter((i) => i.status === 'unverifiable').map((i) => i.label),
+    items,
+    followUp: v.followUp === true,
+  }
+}
+
+/** 核对行文案与状态：缺失 → failed（需处理）；全部满足 → done；只有无法核对的 → idle。 */
+export function checksSummary(c: RequirementChecks): { text: string; status: 'done' | 'failed' | 'idle' } {
+  if (c.missing.length > 0) {
+    const shown = c.missing.slice(0, 2).join('、')
+    const more = c.missing.length > 2 ? ` 等 ${c.missing.length} 项` : ''
+    return { text: `需求核对 ${c.passed}/${c.total} · 缺：${shown}${more}`, status: 'failed' }
+  }
+  if (c.passed === c.total) return { text: '需求核对全部通过', status: 'done' }
+  return { text: `需求核对 ${c.passed}/${c.total} · ${c.unverifiable.length} 项无法自动核对`, status: 'idle' }
+}
+
+/** 单项状态的中文 */
+export const CHECK_ITEM_LABEL: Record<RequirementCheckItem['status'], string> = {
+  passed: '已满足', missing: '未找到', unverifiable: '无法自动核对',
+}
+
+/* 只在确实做过核对时带 checks 键：没核对的结论与旧形状一致，界面据此不显示核对行。 */
+function withChecks(checks: RequirementChecks | null): { checks?: RequirementChecks } {
+  return checks ? { checks } : {}
 }

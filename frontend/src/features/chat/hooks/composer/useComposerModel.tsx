@@ -90,6 +90,13 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
    */
   const effectiveEffort = thinking
   /**
+   * 真正写进请求的模型（J1-6 实测）：只在后端目录里确有此模型时才带。
+   * 目录还没装载时 effectiveModel 会退回本地默认值（deepseek-chat），
+   * 创作任务带上它会被后端以「模型不在 DeepSeek Harness 目录中」拒掉；
+   * 不带则由后端用目录默认模型（与回复流 `backendModels.length ? … : undefined` 同口径）。
+   */
+  const requestModel = backendModels.some((m) => m.id === effectiveModel) ? effectiveModel : undefined
+  /**
    * 当前模型的上下文窗口（分母），来自后端模型目录。
    *
    * 这条兜底是必需的：DSH 只在 provider/model/窗口**变化时**才发一次
@@ -190,5 +197,5 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
   const harnessLoading = probe.listState === 'loading'
   /** 当前引擎还在探测（engineStatus 此时也为 null）：首页交接的自动发送要等它出结果 */
   const engineChecking = harnessState.state === 'checking'
-  return { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, showMessageMeter, messageMeterKinds, composerWindow, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel }
+  return { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, requestModel, selectedHarness, showMessageMeter, messageMeterKinds, composerWindow, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel }
 }

@@ -156,7 +156,7 @@ public class ChatStreamController {
                     && item.text() != null && !item.text().isBlank()) {
                 var resources = resourceContexts.build(item.references());
                 String text = item.text();
-                if (resources.available()) {
+                if (resources.available() && !resources.description().isBlank()) {
                     text += "\n\n用户随这条消息指定的资源及用途：\n" + resources.description();
                 }
                 return new Resolution(item.id(), text, item.attachments(), item.askOnly());

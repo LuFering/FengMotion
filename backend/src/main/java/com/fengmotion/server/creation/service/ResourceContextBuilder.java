@@ -43,13 +43,30 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class ResourceContextBuilder {
 
     private final AssetService assets;
     private final FxTechniqueService techniques;
     private final ReferenceVideoService references;
     private final AssetStorage storage;
+    /** 用户上传文件（kind=upload）的解析器；为 null 时拒绝上传引用（仅旧测试构造走这里）。 */
+    private final UploadReferences uploadReferences;
+
+    public ResourceContextBuilder(AssetService assets, FxTechniqueService techniques,
+                                  ReferenceVideoService references, AssetStorage storage) {
+        this(assets, techniques, references, storage, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ResourceContextBuilder(AssetService assets, FxTechniqueService techniques,
+                                  ReferenceVideoService references, AssetStorage storage,
+                                  UploadReferences uploadReferences) {
+        this.assets = assets;
+        this.techniques = techniques;
+        this.references = references;
+        this.storage = storage;
+        this.uploadReferences = uploadReferences;
+    }
 
     /**
      * 由请求体里的 references 组装人类可读 + 机器可读的资源上下文。
@@ -66,6 +83,7 @@ public class ResourceContextBuilder {
 
         List<String> lines = new ArrayList<>();
         List<ResolvedResource> resolved = new ArrayList<>();
+        List<UploadReferences.Pending> uploads = new ArrayList<>();
 
         for (JsonNode ref : refsNode) {
             String kind = ref.path("kind").asText("");
@@ -116,6 +134,15 @@ public class ResourceContextBuilder {
                     resolved.add(new ResolvedResource("technique", id, technique.name(),
                             intent, technique.sourcePath(), null, null, technique.version(), technique.sourceUrl(),technique.sourceVersion(),technique.licenseCode()));
                 }
+                case "upload" -> {
+                    /* 用户随消息上传的文件：这里只校验并读出事实，复制要等 Agent 的工作目录准备好
+                       （见 UploadReferences.prepare），否则文件落不进本轮会写回工程的那份副本。 */
+                    if (uploadReferences == null) throw UploadReferences.invalid("当前服务未启用上传文件引用");
+                    var upload = uploadReferences.resolve(ref);
+                    uploads.add(upload);
+                    resolved.add(new ResolvedResource("upload", upload.fileId(), upload.name(), upload.purpose(),
+                            null, null, null));
+                }
                 default -> {
                     /* 其它 kind（project/scene/frame 等）不属于三库，
                        由原有链路处理，这里不管 —— 但要说清不是被静默丢掉。 */
@@ -123,10 +150,11 @@ public class ResourceContextBuilder {
             }
         }
 
-        if (lines.isEmpty()) {
+        UploadReferences.checkLimits(uploads);
+        if (lines.isEmpty() && uploads.isEmpty()) {
             return ResourceContext.EMPTY;
         }
-        return new ResourceContext(true, String.join("\n", lines), List.copyOf(resolved));
+        return new ResourceContext(true, String.join("\n", lines), List.copyOf(resolved), List.copyOf(uploads));
     }
 
     /**
@@ -343,8 +371,11 @@ public class ResourceContextBuilder {
      * @param endMs     结束毫秒（参考片）
      */
     public record ResolvedResource(String kind, String id, String label, String usage,
-                                   String path, Long startMs, Long endMs, String version,String sourceUrl,String sourceVersion,String license) {
-        public ResolvedResource(String kind,String id,String label,String usage,String path,Long startMs,Long endMs){this(kind,id,label,usage,path,startMs,endMs,null,null,null,null);}
+                                   String path, Long startMs, Long endMs, String version,String sourceUrl,String sourceVersion,String license,
+                                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                                   BeatBrief.Summary beats) {
+        public ResolvedResource(String kind,String id,String label,String usage,String path,Long startMs,Long endMs){this(kind,id,label,usage,path,startMs,endMs,null,null,null,null,null);}
+        public ResolvedResource(String kind,String id,String label,String usage,String path,Long startMs,Long endMs,String version,String sourceUrl,String sourceVersion,String license){this(kind,id,label,usage,path,startMs,endMs,version,sourceUrl,sourceVersion,license,null);}
     }
 
     /**
@@ -354,9 +385,33 @@ public class ResourceContextBuilder {
      * @param description 给 agent 读的文字描述
      * @param resolved   已解析的资源清单（用于日志与核对）
      */
-    public record ResourceContext(boolean available, String description, List<ResolvedResource> resolved) {
+    public record ResourceContext(boolean available, String description, List<ResolvedResource> resolved,
+                                  List<UploadReferences.Pending> uploads) {
         /** 空上下文。 */
         public static final ResourceContext EMPTY =
-                new ResourceContext(false, "", List.of());
+                new ResourceContext(false, "", List.of(), List.of());
+
+        public ResourceContext(boolean available, String description, List<ResolvedResource> resolved) {
+            this(available, description, resolved, List.of());
+        }
+
+        public ResourceContext {
+            resolved = resolved == null ? List.of() : List.copyOf(resolved);
+            uploads = uploads == null ? List.of() : List.copyOf(uploads);
+        }
+
+        /** 附件已放进工作目录：把它们的描述并入，并清空待放置清单（再次放置即为空操作）。 */
+        public ResourceContext withPlacedUploads(List<UploadReferences.Placed> placed) {
+            List<String> parts = new ArrayList<>();
+            if (description != null && !description.isBlank()) parts.add(description);
+            for (var item : placed) parts.add(UploadReferences.describe(item));
+            List<ResolvedResource> merged = new ArrayList<>();
+            for (var item : resolved) {
+                var match = "upload".equals(item.kind()) ? placed.stream()
+                        .filter(p -> p.upload().fileId().equals(item.id())).findFirst().orElse(null) : null;
+                merged.add(match == null ? item : UploadReferences.resolved(match));
+            }
+            return new ResourceContext(true, String.join("\n", parts), merged, List.of());
+        }
     }
 }

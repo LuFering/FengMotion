@@ -1,9 +1,36 @@
 import type { ComposerAttachment } from '@/features/chat/model/composerAttachment'
 import type { TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
 import type { SessionsState } from '@/features/chat/hooks/useSessions'
+import type { UploadReference } from '@/features/creation/services/creationResources'
 
 /** 会话消息上的引用列表（与 `threads.sendMessage` 的 references 同型）。 */
 export type MessageReferences = NonNullable<NonNullable<Parameters<SessionsState['sendMessage']>[2]>['references']>
+
+/** 能放进成片的上传类型（与后端 UploadReferences 白名单一致；不收 SVG）。 */
+export const FILM_UPLOAD_MIME = new Set([
+  'image/png', 'image/jpeg', 'image/webp', 'image/gif',
+  'video/mp4', 'video/quicktime', 'video/webm',
+  'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mp4', 'audio/x-m4a', 'audio/m4a',
+])
+
+/** 上传附件的缺省用途：音频 = 音频，图片/视频 = 用于画面；用户改成「仅参考」时尊重选择。 */
+export function uploadPurposeOf(a: Pick<ComposerAttachment, 'mimeType' | 'purpose'>): 'visual' | 'reference' | 'audio' {
+  if (a.purpose === 'reference') return 'reference'
+  return (a.mimeType ?? '').startsWith('audio/') ? 'audio' : 'visual'
+}
+
+/**
+ * 已上传完成的附件 → 创作请求里的上传文件引用（kind=upload，契约 project.md「上传文件引用」）。
+ * 只带能放进成片的媒体类型；后端据此把文件复制进本轮工作稿的 public/uploads/。
+ */
+export function uploadReferencesOf(attachments: ComposerAttachment[]): UploadReference[] {
+  return attachments
+    .filter((a) => !a.assetId && a.fileId && !a.uploading && !a.uploadError && FILM_UPLOAD_MIME.has(a.mimeType ?? ''))
+    .map((a) => ({
+      id: `upload:${a.fileId}`, role: 'context', kind: 'upload', fileId: a.fileId!,
+      name: a.name, purpose: uploadPurposeOf(a), label: a.name,
+    }))
+}
 
 /**
  * 只把「上传成功」的附件带上。上传中或失败的跳过 ——

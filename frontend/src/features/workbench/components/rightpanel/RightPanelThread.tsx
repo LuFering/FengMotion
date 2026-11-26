@@ -353,7 +353,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
   ) : null
   return (
     <div className="wb-fold" ref={wrapRef}>
-      <AiMessageBlock {...block} outcome={null} extra={toggle || card ? <>{toggle}{card}</> : undefined}
+      <AiMessageBlock {...block} outcome={null} runVariant="compact" extra={toggle || card ? <>{toggle}{card}</> : undefined}
         avatar={<EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />} />
     </div>
   )

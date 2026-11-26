@@ -211,6 +211,9 @@ function buildRemotion() {
     }
   }
   cpSync(path.join(remotionSrc, 'src'), path.join(remotionOut, 'src'), { recursive: true })
+  /* 动效组件包 @fengmotion/kit（kit/resolve.mjs + kit/vN/*.tsx）：项目源码 import 它，
+     最终渲染、截帧自检与实时预览都从这里解析；漏拷会让用了 kit 的项目全部编译失败。 */
+  cpSync(path.join(remotionSrc, 'kit'), path.join(remotionOut, 'kit'), { recursive: true })
 
   /* 依赖用 npm install 装一份完整的，而不是从 desktop/node_modules 逐个拷。
      原因：@remotion/bundler 自身还有大量传递依赖（@remotion/studio-shared、
@@ -392,7 +395,8 @@ function verify() {
 
   console.log('  JRE 体积:', (dirSizeBytes(jreDir) / 1024 / 1024).toFixed(1) + ' MB')
 
-  for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'timeline.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs']) {
+  for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'timeline.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs', 'stills-budget.mjs',
+    'kit/resolve.mjs', 'kit/v1/index.ts']) {
     if (!existsSync(path.join(remotionOut, file))) {
       throw new Error(`缺少渲染脚本：${file}（项目工程渲染会失败）`)
     }

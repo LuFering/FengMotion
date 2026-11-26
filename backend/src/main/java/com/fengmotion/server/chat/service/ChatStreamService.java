@@ -77,7 +77,35 @@ public class ChatStreamService {
         if (edit != null) edit.apply(() -> wasStopped(sessionId));
     }
 
+    /** 本轮附件放进副本后的说明；随 sourceEditInstruction 一起交给 Agent。 */
+    private final ThreadLocal<String> uploadNote = new ThreadLocal<>();
+    private com.fengmotion.server.creation.service.UploadReferences uploadReferences;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setUploadReferences(com.fengmotion.server.creation.service.UploadReferences uploadReferences) {
+        this.uploadReferences = uploadReferences;
+    }
+
+    /**
+     * 把这条消息的附件放进本轮副本：修改轮放进 public/uploads（随改动写回工程），
+     * 只提问轮一律放进不写回的 reference-uploads/ 供只读查看。没有副本（会话无工程）时不落盘。
+     */
+    private void prepareAttachments(JsonNode attachments) {
+        var edit = sourceEdit.get();
+        if (edit == null || uploadReferences == null) return;
+        String note = uploadReferences.placeChatAttachments(edit.path(), attachments, asking());
+        if (!note.isEmpty()) {
+            uploadNote.set(note);
+            edit.markPrepared();
+        }
+    }
+
     private String sourceEditInstruction() {
+        String note = uploadNote.get();
+        return sourceEditBaseInstruction() + (note == null ? "" : note);
+    }
+
+    private String sourceEditBaseInstruction() {
         if (asking()) return (sourceEdit.get() == null ? "" : "\n历史记录中的绝对工程路径已过期，不要访问。") + ASK_INSTRUCTION;
         return sourceEdit.get() == null ? "" : "\n本轮在独立源码副本执行，当前工作目录是唯一可写工程。历史记录中的绝对工程路径已过期，不要访问。"
                 + "允许修改 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；项目身份、创作状态和说明资料不写回。改完即可，出片由应用处理，不要自行渲染；这些安排属于内部流程，不要在给用户的回复里提。";
@@ -280,9 +308,10 @@ public class ChatStreamService {
                        JsonNode attachments, String model, String reasoningEffort, Runnable flush) {
         currentFlush.set(flush);
         try (var activity = participate(sessionId); var edit = openSourceEdit(sessionId)) {
+            prepareAttachments(attachments);
             doStream(sessionId, writer, userText, attachments, model, reasoningEffort);
         } finally {
-            sourceEdit.remove();
+            sourceEdit.remove(); uploadNote.remove();
             currentFlush.remove();
         }
     }
@@ -310,6 +339,7 @@ public class ChatStreamService {
         DshProcess[] active = {null};
         ChatReplyListener partial = null;
         try (var activity = participate(sessionId); var edit = openSourceEdit(sessionId)) {
+            prepareAttachments(attachments);
             ChatSession session = sessions.findById(sessionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
             StringBuilder history = new StringBuilder(conversationHistory(sessionId));
             history.append("本轮要求：\n").append(text).append("\n开始或切换主要方向前先简短说明接下来做什么，不要披露内部推理。");
@@ -341,7 +371,7 @@ public class ChatStreamService {
                 sse.writeError(writer, ex instanceof ApiException api?api.getCode():"agent_error", ex.getMessage() == null ? "引擎执行失败" : ex.getMessage());
             }
         } finally {
-            sourceEdit.remove();
+            sourceEdit.remove(); uploadNote.remove();
             if (active[0] != null) runningTurns.remove(sessionId, active[0]);
             sse.writeEnd(writer); currentFlush.remove();
         }

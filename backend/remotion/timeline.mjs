@@ -14,6 +14,14 @@ if (!Internals.SequenceRegistrationContext || !Internals.SequenceManager || !Int
   throw new Error('当前 Remotion 运行时不支持轨道采集，请更新桌面渲染运行时');
 }
 const wrappers = new WeakMap();
+function rowsOf(registry) {
+  return [...registry.values()].map(sequence => ({
+    id: sequence.id, parent: sequence.parent,
+    name: sequence.displayName || sequence.singleChildComponent?.displayName || sequence.singleChildComponent?.name,
+    type: sequence.type, from: sequence.from, duration: sequence.duration, trimBefore: sequence.trimBefore || 0,
+    show: sequence.showInTimeline !== false,
+  }));
+}
 function wrap(Component) {
   if (wrappers.has(Component)) return wrappers.get(Component);
   function TimelineCapture(props) {
@@ -21,24 +29,33 @@ function wrap(Component) {
     const {registerRenderAsset, unregisterRenderAsset} = React.useContext(Internals.RenderAssetManager);
     const registry = React.useRef(new Map());
     const [revision, setRevision] = React.useState(0);
-    const manager = React.useMemo(() => ({
-      sequences: [],
-      registerSequence: (sequence) => {
-        registry.current.set(sequence.id, sequence);
-        setRevision(revision => revision + 1);
-      },
-      unregisterSequence: (id) => {
-        registry.current.delete(id);
-        setRevision(revision => revision + 1);
-      },
-    }), [setRevision]);
+    /* 只在「采集用到的字段」真的变化时才重渲染。
+       <Img> 等媒体组件每次渲染都会先注销再注册自己；若每次注册都 setState，
+       就成了「setState → 重渲染 → 再注册」的死循环（React #185，Img + staticFile 必现）。
+       注册/注销只改 registry，同一轮里的多次变动合并到一个微任务里比较签名。 */
+    const signature = React.useRef('[]');
+    const pending = React.useRef(false);
+    const manager = React.useMemo(() => {
+      const schedule = () => {
+        if (pending.current) return;
+        pending.current = true;
+        queueMicrotask(() => {
+          pending.current = false;
+          const next = JSON.stringify(rowsOf(registry.current));
+          if (next !== signature.current) {
+            signature.current = next;
+            setRevision(revision => revision + 1);
+          }
+        });
+      };
+      return {
+        sequences: [],
+        registerSequence: (sequence) => { registry.current.set(sequence.id, sequence); schedule(); },
+        unregisterSequence: (id) => { if (registry.current.delete(id)) schedule(); },
+      };
+    }, [setRevision]);
     React.useLayoutEffect(() => {
-      const rows = [...registry.current.values()].map(sequence => ({
-        id: sequence.id, parent: sequence.parent,
-        name: sequence.displayName || sequence.singleChildComponent?.displayName || sequence.singleChildComponent?.name,
-        type: sequence.type, from: sequence.from, duration: sequence.duration, trimBefore: sequence.trimBefore || 0,
-        show: sequence.showInTimeline !== false,
-      }));
+      const rows = rowsOf(registry.current);
       const filename = ${JSON.stringify(prefix)} + frame + '.json';
       registerRenderAsset({type: 'artifact', contentType: 'text', id: filename, filename,
         frame, content: JSON.stringify(rows), downloadBehavior: null});

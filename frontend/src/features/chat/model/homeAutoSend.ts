@@ -5,7 +5,12 @@
  * 对话页消费交接时只写草稿、入队附件、记下待发送；真正发送要等下面全部就绪：
  * 当前会话就是交接会话、会话消息已装载、草稿文本已就位、交接附件全部上传完成。
  * 引擎不可用、输入被任务锁住、附件失败或发送报错时停下，草稿与附件原样保留。
+ *
+ * 附件类型口径与发送键（useSendMessage）、后端 UploadReferences 白名单一致：
+ * 改工程按用途放进 public/uploads/，只提问一律按「仅参考」放进 reference-uploads/，
+ * 两种模式收的类型相同，所以这里不按模式分开判断。
  */
+import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
 
 /** 一次待自动发送：在消费交接时登记，发送结束（成功或停下）后清掉。 */
 export interface HomeAutoSendPending {
@@ -71,7 +76,6 @@ export function afterHomeAutoSubmit(result: HomeAutoSendSubmitResult): Extract<H
   return { kind: 'stop', reason: '发送时输入框正忙或会话未就绪' }
 }
 
-const IMAGE_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 
 /** 只有真实文件素材需要上传；参考片段与技法没有文件（与 useSendMessage 同口径）。 */
 const fileAttachmentsOf = (list: HomeAutoSendEnv['attachments']) =>
@@ -113,8 +117,8 @@ export function decideHomeAutoSend(pending: HomeAutoSendPending | null, env: Hom
   if (!filesArrivedNow) return { kind: 'wait', filesArrived: false, waitingFor: 'upload' }
   if (files.some((a) => a.uploading || !a.fileId)) return { kind: 'wait', filesArrived: true, waitingFor: 'upload' }
   if (files.length > 0 && !env.isServerSession) return { kind: 'stop', reason: '当前对话未保存到项目，附件无法随消息发送' }
-  const unsupported = files.find((a) => !IMAGE_MIME.includes(a.mimeType ?? ''))
-  if (unsupported) return { kind: 'stop', reason: `附件「${unsupported.name ?? '文件'}」不是 PNG、JPEG、WebP 或 GIF 图片` }
+  const unsupported = files.find((a) => !FILM_UPLOAD_MIME.has(a.mimeType ?? ''))
+  if (unsupported) return { kind: 'stop', reason: `附件「${unsupported.name ?? '文件'}」不是支持的格式（PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频）` }
   if (env.busy.settling) return { kind: 'wait', filesArrived: true, waitingFor: 'busy' }
   return { kind: 'send', text: env.draftText }
 }

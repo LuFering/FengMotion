@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v10 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v12 -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -241,6 +241,17 @@ public class ProjectDirectoryService {
                 + " --project . --width 1920 --height 1080 --fps 30 --seconds 5";
     }
 
+    /**
+     * 动效组件包源码目录（含每个组件的参数注释），写进指引让 Agent 直接查看参数。
+     * 版本目录与起步骨架写入的 kit 版本一致（remotion/kit/resolve.mjs 的 LATEST_KIT_VERSION）。
+     */
+    static String kitSourceDir(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时目录，组件源码路径本轮不可用：按上表示例使用）";
+        }
+        return Path.of(runtime.remotionDir()).toAbsolutePath().normalize().resolve("kit").resolve("v1").toString();
+    }
+
     /** 渲染几帧静图自检的命令。 */
     static String stillsCommand(GuideRuntime runtime) {
         if (blank(runtime.remotionDir())) {
@@ -294,7 +305,7 @@ public class ProjectDirectoryService {
                 ```
 
                 它写入 `film.config.json`、`src/index.tsx`（注册 Composition）、`src/film.ts`（尺寸/帧率/时长）
-                和 `src/Scene.tsx`（纯色占位画面）。`src/Scene.tsx` 第一行有占位标记
+                和 `src/Scene.tsx`（演示从动效组件包导入的占位画面）。`src/Scene.tsx` 第一行有占位标记
                 `fengmotion:starter-placeholder`：**写入真实画面后删掉这一行**。标记还在时，后端认为
                 「还没有画面」，不会出片。已有 `src/` 的项目不要再跑起步命令，直接改现有源码。
 
@@ -302,6 +313,45 @@ public class ProjectDirectoryService {
                 - `entry`：入口文件，相对项目根，放在 `src/` 下（通常 `src/index.tsx`）。
                 - `compositionId`：与入口里 `registerRoot` 注册的 `<Composition id>` 完全一致。
                 - `width` / `height` / `fps` / `durationInFrames`：与 Composition 一致；改规格时两处一起改。
+                - `kit`：动效组件包版本（如 `"v1"`），起步命令会写好；**不要改它**，没有这个字段时按 v1。
+
+                ## 动效组件包（数据、数字、Logo、卡片、转场优先用它）
+
+                共享运行时自带一套写好、验过的动效组件，导入名固定为 `@fengmotion/kit`（不用安装）：
+
+                ```tsx
+                import {CountUp, BarChart, TextReveal, StaggerIn, FeatureCard, LogoReveal, SceneSequence, SafeArea} from '@fengmotion/kit'
+                ```
+
+                | 组件 | 用途与一行示例 |
+                |---|---|
+                | `CountUp` | 数字滚动：整数/小数/百分号/千分位/万·亿，等宽不抖、不裁切。`<CountUp to={1200000} unit="万" suffix="篇" fontSize={160} />` |
+                | `BarChart` | 柱状图：逐根生长、柱顶数字同步滚动、高亮某根、网格/基线。`<BarChart data={[{label:'2020',value:5.4}]} valueFormat={{decimals:1,suffix:'%%'}} highlightIndex={5} />` |
+                | `LineChart` | 折线图：从左到右画出、数据点与数值依次出现。`<LineChart data={data} valueFormat={{suffix:'%%'}} />` |
+                | `TextReveal` | 文字入场：中文默认按字，也可按词/按行；上浮/淡入/模糊/遮罩。`<TextReveal text="你的想法，值得被记住" fontSize={130} />` |
+                | `StaggerIn` | 子元素依次入场（卡片、列表、图标）。`<StaggerIn stagger={10}>{cards}</StaggerIn>` |
+                | `FeatureCard` | 功能卡片：图标位 + 标题 + 描述，配合 StaggerIn。`<FeatureCard icon="⚡" title="秒速记录" description="…" />` |
+                | `LogoReveal` | Logo 入场：图片（public/ 下的相对路径，如 `uploads/logo.png`）和/或文字标，弹出/缩放/遮罩/擦除。`<LogoReveal text="Inkwell" />` |
+                | `SceneSequence` / `sceneTimeline` | 多镜头串联 + 转场（fade / slide-left / wipe-right / zoom…）；`sceneTimeline(scenes, 转场帧数).total` 就是片长。 |
+                | `SafeArea` / `CenterGrid` / `layoutGuide` | 16:9 与 9:16 安全区（内容默认居中）、等宽网格、字号建议值。 |
+
+                - **数据、数字、Logo、功能卡片、多镜头转场这几类画面，先用组件包**：参数都有默认值，改颜色、字号、时机即可。
+                  自己从零写数字滚动和图表最容易出错（数字被裁一半、终值不准），而且要反复截帧修。
+                - 组件包不够用（特殊图形、质感、运镜）时**照常自己写**，也可以和组件混用。
+                - **参数说明在组件源码里**（每个组件一个 `.tsx`，props 类型上逐项有注释和默认值）：用之前先 `cat` 你要用的那个文件看一眼，
+                  比自己重写快得多。源码目录（只读，不要改、不要复制进项目）：
+                  `%s`
+                - 组件内 `useCurrentFrame()` 相对所在 `<Sequence>` 计时，用 `delay` 调起始时机；`BarChart` 的 `highlightAt` 控制高亮开始帧。
+
+                ## 版面（画面饱满，不要缩在一角）
+
+                - **主体占画面主要区域**：标题、图表、卡片组这类主体应占安全区的大部分（宽度通常 60%%–90%%），
+                  整体居中或按明确的构图对齐。**不要把唯一的内容挤在左上角、只占下半屏，或让一半画面空着。**
+                - 安全区：16:9 左右留约 5%%（1920 宽时 ≈96px）、上下约 8%%（≈86px）；9:16 左右约 7%%、上下约 6%%。
+                  直接用 `<SafeArea>` 包住每一镜的主体即可。
+                - 字号建议（1920×1080）：开场大字 110–150px，镜头标题 64–80px，卡片标题 40–48px，正文 26–34px，注释/数据来源 22–26px；
+                  竖屏按短边等比例换算（`layoutGuide(width, height).type`）。
+                - 多元素用 flex / `CenterGrid` 排布，少用写死的 `left/top` 绝对坐标，免得换尺寸后跑位。
 
                 ## 看几帧自检（不出视频、不登记版本）
 
@@ -315,8 +365,22 @@ public class ProjectDirectoryService {
                   入口与 composition 从 `film.config.json` 读。输出 `frame-00000.png` 这样的文件，打开图片看即可。
                 - `--out-dir` 用 `qa/passes/NN` 这类目录，不能放进 `src/`、`public/`。
                 - 一次通常 10~60 秒。**不要**自己用 esbuild / webpack / Playwright 打包截帧，也不要 mock remotion。
-                - 先想清楚要验证什么再挑帧（开头、动画中段、结尾各一帧通常就够），不必大批量抽帧。
+                - 先想清楚要验证什么再挑帧（开头、动画中段、结尾各一帧通常就够），不必大批量抽帧；
+                  多镜头的片子一轮里每镜挑 1–2 帧，一次看全，而不是一镜一轮。
                 - 自检是你的工作过程：看完按结果改画面，**不要在给用户的回复里提**看了几帧、怎么看的。
+
+                **自检次数是硬限制**（一次 = 跑一次上面的命令，目录用 `qa/passes/01`、`02`…递增）：
+                新建一部片每个任务最多 6 次，修改类任务（小改、圈定范围、精确目标）最多 3 次，计数由截帧命令自己记。
+                成功时结果里的 `stillsBudget.remaining` 是剩余次数；用完后命令不再出帧，退出码为 3，
+                并返回「自检次数已用完：请按现有画面完成，并在回复里说明还有哪些已知问题」。
+                - 通常 2–3 次就够：每次只修看得见的明确问题（裁切、错位、重叠、数字不对、版面空），不为细枝末节反复打磨。
+                - 次数用完就**直接结束**：不要换参数、换目录重试，不要删改 `.fengmotion/` 下的文件，也不要自己搭截图工具绕过；
+                  在最终回复「没做到的地方」里用画面语言写清还差什么（如「结尾 Logo 出现得略早，下一轮可以再调」）。
+
+                **需求清单**：后端会把用户原话里能逐字核对的项（引号里的文字、数值、时长、画幅）
+                列进指令并写进 `qa/requirements.json`，出片前对照工程逐项核对；有缺失会让你补一轮。
+                自检时除了看好不好看，也要对照这份清单：文字逐字写进画面，
+                「从 0 涨到 1/30」这类要求结尾必须停在 1/30，不要多走。
 
                 ## 后端接口地址
 
@@ -401,6 +465,10 @@ public class ProjectDirectoryService {
                 参考片的具体时间区间。**按那份文件用，不要自行更改用途**：
                 「仅参考」的不要去改画面，「用作画面」的必须真的出现在成片里。
 
+                用户上传了音频时，那份文件里该条目带有系统从音频本身测得的节拍（BPM、首拍、
+                逐拍秒数、重拍、段落）。你听不到音乐：卡点时以这些数据为准，不要按经验或用户口述去猜 BPM；
+                切点用 `Math.round(beatSec * fps)` 换成帧号。写明「没有检测到稳定节拍」时，不要编造节拍。
+
                 素材与参考片是真实文件，用 `staticFile()` 引用前要先复制进项目的 `public/`
                 （参考片按需抽帧观察，但成片里不得出现它的画面）。
                 特效是「技法说明 + 做法步骤」，照着它写代码，不是一段可直接调用的组件。
@@ -436,6 +504,11 @@ public class ProjectDirectoryService {
                 3. **没做到的地方**：只有用户要求的某一项真的没做到、或做法与要求不同，才平实说一句原因；
                    都做到了就不写这一条，也不要补「暂无」。
 
+                **回复要与工程一致**：回复里的时间点、秒数、数值、文字必须来自工程里的实际常量
+                （合成的 durationInFrames / fps、时间轴或分镜配置、源码里的文字）。写回复前先把这些常量读一遍再写，
+                不要按最初的打算写（例如计划切点在 0/2/4/6 秒，实际代码是 0/1/2/3 秒，就写实际的）；
+                拿不准就不写具体秒数，只描述先后顺序。
+
                 **回复里不要出现内部机制**：静态帧 / 抽帧 / 截图检查、源码提交或保存、后端校验、
                 是否出片由谁决定、占位标记、入口文件、Composition、组件名、文件路径、打包 / 编译，
                 以及这份指引本身。这些是你的工作过程，不是创作者要读的结论。例如下面这类话都不要写：
@@ -455,7 +528,7 @@ public class ProjectDirectoryService {
                 - 如果只能用上面那条场景 props 路径，就明确告诉用户「这一版是文字卡，画面还没做」，
                   不要把它描述成完成的创作。
                 """.formatted(com.fengmotion.server.harness.client.DshNarration.guideSection(),
-                starterCommand(runtime), stillsCommand(runtime),
+                starterCommand(runtime), kitSourceDir(runtime), stillsCommand(runtime),
                 effectiveWorkflowDir(runtime.workflowDir()), projectId);
     }
 

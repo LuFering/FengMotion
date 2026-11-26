@@ -530,7 +530,8 @@ public class ProjectCreationService {
                     selection == null ? null : selection.model(), selection == null ? null : selection.reasoningEffort());
             var agentResult = draftOnly && draftRequest.target() != null
                     ? sourceTargets.run(root, draftRequest, instruction, resources, agent, projectId)
-                    : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline);
+                    : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
+                            draftOnly ? null : filmRenders::readMeta);
             reply = agentResult.reply();
             // 新项目尚无入口也能正常追问；先判断是否改动，再校验可渲染性。
             if (!agentResult.changed()) {
@@ -576,7 +577,8 @@ public class ProjectCreationService {
             }
 
             return new CreateOutcome(CreateOutcome.RENDERED, reply, agentResult.elapsedMs(),
-                    rendered.artifactPath(), rendered.version(), rendered.result(), resources.resolved());
+                    rendered.artifactPath(), rendered.version(), rendered.result(), resources.resolved(),
+                    agentResult.checks(), agentResult.stillsUsed());
         } catch (RuntimeException failure) {
             if(!draftOnly) {
                 try {
@@ -633,7 +635,15 @@ public class ProjectCreationService {
      */
     public record CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                                 Long version, ProjectFilmRenderer.Result render,
-                                java.util.List<ResourceContextBuilder.ResolvedResource> resources) {
+                                java.util.List<ResourceContextBuilder.ResolvedResource> resources,
+                                RequirementChecks.Result checks, int stillsUsed) {
+
+        /** 不带需求核对的写法（旧调用方）：checks 为 null，自检次数未知记 -1。 */
+        public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
+                             Long version, ProjectFilmRenderer.Result render,
+                             java.util.List<ResourceContextBuilder.ResolvedResource> resources) {
+            this(state, reply, agentMs, artifactPath, version, render, resources, null, -1);
+        }
 
         /** 已出新片。 */
         public static final String RENDERED = "rendered";

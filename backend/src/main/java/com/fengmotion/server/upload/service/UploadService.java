@@ -318,7 +318,9 @@ public class UploadService {
             case "video/quicktime" -> ".mov";
             case "video/webm" -> ".webm";
             case "audio/mpeg" -> ".mp3";
-            case "audio/wav", "audio/x-wav" -> ".wav";
+            case "audio/wav", "audio/x-wav", "audio/wave" -> ".wav";
+            /* m4a：浏览器多报 audio/mp4 或 audio/x-m4a。给出扩展名后创作引用才能按类型白名单识别它。 */
+            case "audio/mp4", "audio/x-m4a", "audio/m4a" -> ".m4a";
             case "application/pdf" -> ".pdf";
             case "text/plain" -> ".txt";
             case "application/msword" -> ".doc";

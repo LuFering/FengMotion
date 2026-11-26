@@ -3,7 +3,10 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEv
 import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
 import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
 import { shortenDir } from '@/features/home/model/homeFormat'
+import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model/attachmentKind'
 import { HomeComposer } from '@/features/home/components/HomeComposer'
+import { homeSendGate, queuedSendOutcome } from '@/features/home/model/homeSendGate'
+import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 import { toast } from '@/shared/lib/toast'
 
 /**
@@ -134,7 +137,7 @@ function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
   )
 }
 
-export type Attachment = { file: File; name: string; size: number; kind: 'file' | 'image' | 'video' }
+export type Attachment = { file: File; name: string; size: number; kind: HomeAttachmentKind; previewUrl?: string; purpose?: 'reference' }
 
 /** 工作目录条目：label 是显示名（目录名），path 是完整路径（演示态可为 ~ 前缀示意） */
 export interface Workdir { label: string; path: string }
@@ -143,7 +146,7 @@ export interface Workdir { label: string; path: string }
 export interface StartPayload {
   intent: 'create' | 'chat'
   draft: string
-  attachments: { file: File; kind: 'file' | 'image' | 'video' }[]
+  attachments: { file: File; kind: 'file' | 'image' | 'video'; purpose?: 'reference' }[]
   workdir: { label: string; path: string } | null
   harness: { id: string; name: string; model: string }
 }
@@ -312,14 +315,19 @@ export function Home(props: {
 
   const [dragging, setDragging] = useState(false)
   /* 按 MIME 判类型：拖放和粘贴拿不到 input 的 accept，只能看 File.type */
-  const kindOf = (f: File): Attachment['kind'] =>
-    f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'file'
-
-  /** 统一的附件入列口：文件选择、拖放、粘贴都走这里，上限 6 个 */
+  /** 统一的附件入列口：文件选择、拖放、粘贴都走这里，上限 6 个。
+      类型以文件本身为准（attachmentKindOf）：从「文件」入口选的 png 也是图片，要显示缩略图。 */
   const addFiles = (files: File[], forced?: Attachment['kind']) => {
     if (!files.length) return
-    const picked = files.map((f) => ({ file: f, name: f.name, size: f.size, kind: forced ?? kindOf(f) }))
-    setAttachments((prev) => [...prev, ...picked].slice(0, 6))
+    const picked = files.map((f) => {
+      const kind = attachmentKindOf(f, forced)
+      return { file: f, name: f.name, size: f.size, kind, previewUrl: kind === 'image' ? URL.createObjectURL(f) : undefined }
+    })
+    setAttachments((prev) => {
+      const next = [...prev, ...picked]
+      for (const dropped of next.slice(6)) if (dropped.previewUrl) URL.revokeObjectURL(dropped.previewUrl)
+      return next.slice(0, 6)
+    })
   }
 
   const pickFiles = (kind: Attachment['kind']) => (e: ChangeEvent<HTMLInputElement>) => {
@@ -329,16 +337,30 @@ export function Home(props: {
   }
 
   const removeAttachment = (name: string, size: number) =>
-    setAttachments((prev) => prev.filter((a) => !(a.name === name && a.size === size)))
+    setAttachments((prev) => prev.filter((a) => {
+      const hit = a.name === name && a.size === size
+      if (hit && a.previewUrl) URL.revokeObjectURL(a.previewUrl)
+      return !hit
+    }))
+
+  /** 附件用途：缺省（用于画面 / 用作音频）⇄ 仅参考；随交接带到对话页（见 model/uploadPurpose） */
+  const setAttachmentPurpose = (name: string, size: number, purpose: UploadPurpose) =>
+    setAttachments((prev) => prev.map((a) => (a.name === name && a.size === size
+      ? { ...a, purpose: purpose === 'reference' ? 'reference' : undefined }
+      : a)))
 
   /* 同步守卫：同一帧里连点几次时，state 里的 starting 还是旧值，
      后几次会被上层挡掉并立刻返回，它们的 finally 会把「正在准备」提前收掉、按钮重新可点。
      用 ref 让后到的点击直接忽略，提示与禁用态只跟第一次准备走。 */
   const startingRef = useRef(false)
+  /** 引擎还在探测时点了「开始」：先记下，探测有结论后由下方 effect 接着发或取消 */
+  const [queuedSend, setQueuedSend] = useState(false)
   const send = async () => {
     if (starting || startingRef.current) return
     if (!draft.trim() && !attachments.length) return
-    if (notReady) {
+    const gate = homeSendGate(harnessState.state)
+    if (gate === 'queue') { setStartError(''); setQueuedSend(true); return }
+    if (gate === 'blocked') {
       toast(`${harness.name} 未接入：不会创建任务，请切回已配置引擎。`)
       return
     }
@@ -355,7 +377,7 @@ export function Home(props: {
       try { await props.onStart({
         intent: 'create',
         draft,
-        attachments: attachments.map(({ file, kind }) => ({ file, kind })),
+        attachments: attachments.map(({ file, kind, purpose }) => ({ file, kind, ...(purpose ? { purpose } : {}) })),
         workdir: currentWorkdir,
         harness: { id: harness.id, name: harness.name, model: effectiveModel },
       }) } catch (error) {
@@ -370,7 +392,20 @@ export function Home(props: {
   /* 「能不能发送」必须按**真实探测结果**判定，不能用本地 harness.ready（那是演示数据）。
      DSH 未接入时这里是 true —— 与引擎弹窗里显示的「未接入」保持一致。 */
   const harnessState = harnessStateOf(harness.id)
-  const notReady = harnessState.state !== 'available'
+  /* 探测中不算「未接入」：按钮可点，点了先排队（见 homeSendGate） */
+  const engineChecking = harnessState.state === 'checking'
+  const notReady = homeSendGate(harnessState.state) === 'blocked'
+  /* 排队中的发送：探测有结论就接着发（与点按钮同一条 send），不可用则取消并说明，输入内容保留 */
+  useEffect(() => {
+    if (!queuedSend) return
+    const next = queuedSendOutcome(harnessState.state)
+    if (next.kind === 'wait') return
+    setQueuedSend(false)
+    if (next.kind === 'send') { void send(); return }
+    setStartError(`${harness.name} ${next.reason}，没有发送。输入内容仍保留。`)
+    // send 每次渲染都是新函数；重判只由排队标记与探测状态驱动
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedSend, harnessState.state])
   const phrase = MIST_PHRASES[phraseIndex]
   const phraseChunks = phrase.match(/.{1,3}/gu) ?? [phrase]
 
@@ -433,11 +468,14 @@ export function Home(props: {
               menu={menu}
               modelsOfHarness={modelsOfHarness}
               notReady={notReady}
+              engineChecking={engineChecking}
+              queuedSend={queuedSend}
               phrase={phrase}
               phraseChunks={phraseChunks}
               probe={probe}
               readyCount={readyCount}
               removeAttachment={removeAttachment}
+              setAttachmentPurpose={setAttachmentPurpose}
               selectWorkdir={selectWorkdir}
               send={send}
               setDraft={setDraft}

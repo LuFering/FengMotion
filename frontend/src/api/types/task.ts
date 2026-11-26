@@ -88,6 +88,19 @@ export type AgentReference =
       intent?: 'apply' | 'reference'
       label: string
     }
+  /**
+   * 用户随消息上传的文件（契约 project.md §12 后「上传文件引用」）。
+   * 后端校验后复制进本轮工作稿的 public/uploads/，画面/音频用途必须进入成片。
+   */
+  | {
+      id: string
+      role: 'target' | 'context'
+      kind: 'upload'
+      fileId: Id
+      name?: string
+      purpose?: 'visual' | 'reference' | 'audio' | 'information'
+      label: string
+    }
 
 export interface TaskAttachment {
   name: string

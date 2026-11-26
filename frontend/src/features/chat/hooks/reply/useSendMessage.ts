@@ -15,7 +15,7 @@ import type { ConversationProps } from '@/features/chat/Conversation'
 import type { ComposerAttachment } from '@/features/chat/model/composerAttachment'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { HarnessDescriptor } from '@/api/harnesses'
-import { readyAttachments, withProjectTarget } from '@/features/chat/model/sendRequest'
+import { FILM_UPLOAD_MIME, readyAttachments, uploadReferencesOf, withProjectTarget } from '@/features/chat/model/sendRequest'
 import { sendErrorText } from '@/features/chat/services/sendSupport'
 import { confirmBaseVersion, runCreationRound } from '@/features/chat/services/sendToServerSteps'
 import type { HomeAutoSendSubmitResult } from '@/features/chat/model/homeAutoSend'
@@ -27,7 +27,8 @@ export interface UseSendMessageArgs {
   attachments: ComposerAttachment[]
   chat: ConversationProps['chat']
   effectiveEffort: string | null
-  effectiveModel: string
+  /** 写进创作请求的模型：不在后端目录里时为 undefined（由后端用默认模型），见 useComposerModel.requestModel */
+  effectiveModel: string | undefined
   harnessId: string
   idemKeyRef: React.RefObject<string | null>
   idemTextRef: React.RefObject<string | null>
@@ -102,8 +103,8 @@ export function useSendMessage(args: UseSendMessageArgs) {
       setSendError('请等待附件上传完成；上传失败的附件请移除后重新添加。')
       return 'rejected'
     }
-    if (fileAttachments.some((a) => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(a.mimeType ?? ''))) {
-      setSendError('当前 AI 只能接收 PNG、JPEG、WebP 或 GIF 图片，请移除其他附件。')
+    if (fileAttachments.some((a) => !FILM_UPLOAD_MIME.has(a.mimeType ?? ''))) {
+      setSendError('附件只支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频，请移除其他附件。')
       return 'rejected'
     }
     if (activeIsServer) {
@@ -162,9 +163,11 @@ export function useSendMessage(args: UseSendMessageArgs) {
       /* 参考片与特效走 references 通道。
          它们没有文件可传，但必须让 agent 知道「这是要借鉴的片段/技法」——
          塞进 attachments 会被 fileId 校验挡掉，等于送不进去。 */
-      const refs = deliveredReferences(attachments
+      const refs = [...deliveredReferences(attachments
         .filter((item) => item.assetId)
-        .map((item) => ({ ...item, assetId: item.assetId!, purpose: (item.purpose ?? 'unspecified') as AssetPurpose })))
+        .map((item) => ({ ...item, assetId: item.assetId!, purpose: (item.purpose ?? 'unspecified') as AssetPurpose }))),
+        /* 上传文件：作为 kind=upload 引用进创作请求，后端复制进工作稿 public/uploads/ 并要求用进画面 */
+        ...uploadReferencesOf(attachments)]
 
       const targetSnapshot = sessionDraft.draft.targetSnapshot
       const continuationMode = sessionDraft.draft.continuationScopeMode

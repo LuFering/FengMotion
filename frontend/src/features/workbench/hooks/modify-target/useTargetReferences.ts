@@ -113,6 +113,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
     if (ref.kind === 'asset') { setNotice('素材在「我的素材」里管理。'); return }
     if (ref.kind === 'reference') { setNotice('参考片段在「参考片库」里查看。'); return }
     if (ref.kind === 'technique') { setNotice('技法在「特效库」里查看。'); return }
+    if (ref.kind === 'upload') { setNotice('上传的文件会随这次修改放进工程，没有画面位置可定位。'); return }
     const clip = ACTIVE_SCENES.find((item) => item.id === ref.shotId)
     /* 没有可靠定位数据时不假装跳转成功：给一句提示，而不是点下去毫无反应。 */
     if (!clip) { setNotice('该引用没有可定位的画面。'); return }

@@ -14,10 +14,12 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile
 import { createReadStream, existsSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import os from 'node:os'
+import net from 'node:net'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { createTimelineCollector, timelineAdapter } from './timeline.mjs'
+import { KIT_IMPORT, kitEntry, kitHash, normalizeKitVersion } from './kit/resolve.mjs'
 
 /**
  * 递归复制目录。
@@ -32,6 +34,19 @@ import { createTimelineCollector, timelineAdapter } from './timeline.mjs'
 /* .fengmotion 是后端的源码快照与元数据，工程源码不引用，且每个版本都会变；
    复制进副本只会让打包缓存键无谓失效。 */
 const SKIP_DIRS = new Set(['node_modules', '.cache', '.remotion', 'renders', '.git', '.fengmotion'])
+
+/** 向系统要一个当前空闲的本机端口（监听 0 号端口后立即释放）。 */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.unref()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+}
 
 export async function cpDir(from, to) {
   await mkdir(to, { recursive: true })
@@ -370,7 +385,7 @@ export function renderQuality(value) {
 }
 
 /** 打包缓存格式版本：改 bundlerOverride 或适配器生成方式时加一，让旧缓存失效。 */
-const BUNDLE_CACHE_FORMAT = 1
+const BUNDLE_CACHE_FORMAT = 2
 /** 最多保留的打包结果数，按最近使用时间淘汰。 */
 const BUNDLE_CACHE_KEEP = 16
 const BUNDLE_COMPLETE_MARK = '.fengmotion-bundle-complete'
@@ -402,7 +417,7 @@ async function hashTree(root, hash, rel = '') {
  * 打包缓存键：工作目录全部内容（含生成的装配入口与轨道适配器）+ 入口相对路径 + 依赖目录与版本。
  * 副本路径每次不同，所以只用相对路径；复制只要几毫秒，读一遍源码的代价同量级。
  */
-async function bundleCacheKey({ workDir, entryPoint, nodeModules }) {
+async function bundleCacheKey({ workDir, entryPoint, nodeModules, kitVersion }) {
   const hash = createHash('sha256')
   hash.update(JSON.stringify({
     format: BUNDLE_CACHE_FORMAT,
@@ -410,6 +425,8 @@ async function bundleCacheKey({ workDir, entryPoint, nodeModules }) {
     entry: path.relative(workDir, entryPoint).split(path.sep).join('/'),
     nodeModules: path.resolve(nodeModules),
     versions: await runtimeVersions(nodeModules),
+    /* kit 不在工作目录里，必须单独进键：kit 源码变了不能命中旧打包。 */
+    kit: { version: kitVersion, hash: kitHash(kitVersion) },
   }) + '\n')
   await hashTree(workDir, hash)
   return hash.digest('hex').slice(0, 32)
@@ -448,14 +465,14 @@ async function pruneBundleCache(cacheDir) {
  * @param build (outDir) => Promise，执行一次实际打包
  * @returns {{serveUrl: string, source: 'cache'|'built'|'uncached'|'disabled'}}
  */
-async function cachedBundle({ workDir, entryPoint, nodeModules, build }) {
+async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersion, build }) {
   const inWorkDir = path.join(workDir, '.fengmotion-bundle')
   if (process.env.FENGMOTION_BUNDLE_CACHE_DISABLE === '1') return { serveUrl: await build(inWorkDir), source: 'disabled' }
   let cacheDir
   let key
   try {
     cacheDir = bundleCacheDir()
-    key = await bundleCacheKey({ workDir, entryPoint, nodeModules })
+    key = await bundleCacheKey({ workDir, entryPoint, nodeModules, kitVersion })
     await mkdir(cacheDir, { recursive: true })
   } catch (error) {
     process.stderr.write(`bundle cache unavailable: ${error?.message ?? error}\n`)
@@ -512,18 +529,28 @@ export async function renderProject(options) {
   const collector = createTimelineCollector()
   const adapter = await timelineAdapter(options.workDir, options.nodeModules, collector.prefix)
   let reportedBundle = -25
+  /* 动效组件包：项目里 import '@fengmotion/kit'，按项目锁定的版本解析到运行时里的 kit/vN。 */
+  const kitVersion = normalizeKitVersion(options.kitVersion)
+  const kitEntryFile = kitEntry(kitVersion)
   const bundled = await cachedBundle({
     workDir: options.workDir,
     entryPoint: options.entryPoint,
     nodeModules: options.nodeModules,
+    kitVersion,
     build: (outDir) => bundle({ entryPoint: options.entryPoint, outDir,
       enableCaching: false,
+      /* 显式指定根目录与 public/：不传时 Remotion 按「入口往上最近的 package.json」推断，
+         项目里放了 package.json 或上层目录有一个时 staticFile() 就会指错地方。
+         工作目录是项目（或工作副本）的完整拷贝，public/ 就是项目的 public/。 */
+      rootDir: options.workDir,
+      publicDir: path.join(options.workDir, 'public'),
       onProgress: (pct) => {
         if (pct >= reportedBundle + 25) { reportedBundle = pct; process.stderr.write(`stage bundle ${Math.floor(pct)}%\n`) }
       },
       bundlerOverride: config => {
         const { remotion: original, ...alias } = config.resolve.alias
-        return { ...config, resolve: { ...config.resolve, alias: { ...alias, 'remotion$': adapter },
+        return { ...config, resolve: { ...config.resolve,
+          alias: { ...alias, 'remotion$': adapter, [`${KIT_IMPORT}$`]: kitEntryFile },
           modules: [options.nodeModules, ...(config.resolve.modules || ['node_modules'])] } }
       },
     }),
@@ -538,11 +565,15 @@ export async function renderProject(options) {
   const browserExecutable = browserChoice.path
   process.stderr.write(`stage browser ${browserChoice.source}\n`)
 
+  /* 渲染服务端口由系统分配：Remotion 默认从 3000 起找空闲端口，多个渲染（两个创作任务 + 自检截帧）
+     同时启动时会互相抢到同一端口，校验时拿到别人的页面而失败。先向系统要一个空闲端口再固定使用。 */
+  const port = await freePort()
   const composition = await selectComposition({
     serveUrl,
     id: options.compositionId,
     inputProps: options.props,
     browserExecutable,
+    port,
   })
 
   process.stderr.write(`stage render ${composition.durationInFrames} frames\n`)
@@ -552,6 +583,7 @@ export async function renderProject(options) {
     serveUrl,
     inputProps: options.props,
     browserExecutable,
+    port,
     onArtifact: collector.onArtifact,
   }
   let stills
@@ -580,6 +612,8 @@ export async function renderProject(options) {
       throw new Error(`frame_out_of_range: frame must be between 0 and ${composition.durationInFrames - 1}`)
     }
     await renderStill({ ...shared, frame: options.stillFrame, imageFormat: 'png', output: options.out })
+  } else if (options.metaOnly) {
+    /* 只取合成元数据（时长、尺寸、帧率）给需求核对用：不渲染任何帧。打包结果按内容缓存，随后出片不会重复打包。 */
   } else if (options.timelineOnly) {
     if (!options.assemblyTimeline) await renderFrames({...shared, imageFormat: 'none', outputDir: null,
       concurrency: 1, onStart: () => {}, onFrameUpdate: () => {}})
@@ -611,6 +645,6 @@ export async function renderProject(options) {
     bundleSource: bundled.source,
     quality: quality.name,
     /* 静图自检只渲染零散几帧，轨道必然不完整，不采集也不报回退诊断。 */
-    ...(stills ? { stills } : { sequences: options.assemblyTimeline ?? collector.manifest(composition) }),
+    ...(stills ? { stills } : options.metaOnly ? {} : { sequences: options.assemblyTimeline ?? collector.manifest(composition) }),
   }
 }

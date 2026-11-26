@@ -57,6 +57,11 @@ public class SourceTargetService {
         String baseline = snapshots.captureVerified(root, expected);
         try (var workspace = snapshots.createWorkspace(root, baseline, expected)) {
             copyContext(root, workspace.path());
+            /* 上传附件先放进副本；越界检查改以「放好附件后」的指纹为基线，附件本身不算越界改动。 */
+            resources = UploadReferences.prepare(workspace.path(), resources);
+            String preparedHash = ProjectWorktreeService.fingerprint(workspace.path());
+            /* 精确目标修改按修改类额度限制截帧次数（文件在 .fengmotion 下，不影响越界检查的指纹）。 */
+            StillsBudget.write(workspace.path(), StillsBudget.limit(true));
             String task = instruction + "\n\n精确修改目标：" + request.target().file() + ":" + request.target().line()
                     + ":" + request.target().column() + "\n只允许重写下面这一段 JSX，其他源码、导入、全局样式与素材保持原样。"
                     + "可自由调整此 JSX 的内部结构、表达式和属性；如果需要扩大范围请说明原因而不要修改其他位置。\n"
@@ -71,7 +76,7 @@ public class SourceTargetService {
             if (edited.length() < prefix.length() + suffix.length() || !edited.startsWith(prefix) || !edited.endsWith(suffix)) throw outOfScope();
             inspector.validate(edited);
             Files.writeString(candidate, original.content());
-            if (!expected.equals(ProjectWorktreeService.fingerprint(workspace.path()))) throw outOfScope();
+            if (!preparedHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) throw outOfScope();
             boolean changed = !original.content().equals(edited);
             if (changed) {
                 Files.writeString(candidate,edited);

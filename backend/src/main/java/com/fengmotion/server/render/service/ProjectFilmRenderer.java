@@ -131,6 +131,11 @@ public class ProjectFilmRenderer {
         return run(projectRoot, config, null, null, null);
     }
 
+    /** 只读合成元数据（时长、尺寸、帧率），不渲染任何帧；需求核对用。 */
+    public Result inspectMeta(Path projectRoot, ProjectFilmConfig.FilmConfig config) {
+        return run(projectRoot, config, null, null, null, true);
+    }
+
     public Result renderStill(Path root, ProjectFilmConfig.FilmConfig config, Path output, int frame) {
         if (frame < 0) throw new ApiException(HttpStatus.BAD_REQUEST, "frame_out_of_range", "帧号不能为负数");
         return run(root, config, output, frame, null);
@@ -139,6 +144,11 @@ public class ProjectFilmRenderer {
     /** quality 为 null 时不传 --quality（取帧、只读轨道不出视频）。 */
     private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
                        Quality quality) {
+        return run(projectRoot, config, output, frame, quality, false);
+    }
+
+    private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
+                       Quality quality, boolean metaOnly) {
         Path script = resolveScript();
 
         List<String> command = new ArrayList<>();
@@ -156,7 +166,7 @@ public class ProjectFilmRenderer {
             command.add(json.valueToTree(config.shotTimeline()).toString());
         }
         if (output == null) {
-            command.add("--timeline-only");
+            command.add(metaOnly ? "--meta-only" : "--timeline-only");
             command.add("true");
         } else {
             command.add("--out");

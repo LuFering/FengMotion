@@ -1,7 +1,11 @@
-import { useRef } from 'react'
+import { useId, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { Button } from '@/shared/ui/button'
-import { renderMeta, type RenderOutcome } from '@/features/chat/model/creationTurn'
+import { statusOf } from '@/shared/lib/status'
+import {
+  CHECK_ITEM_LABEL, checksSummary, renderMeta,
+  type RenderOutcome, type RequirementChecks,
+} from '@/features/chat/model/creationTurn'
 import '@/features/chat/styles/components/render-card.css'
 
 /**
@@ -29,7 +33,7 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
     const src = projectId ? studioHttpApi().artifacts.contentUrl(projectId, outcome.artifactPath) : ''
     if (variant === 'compact') {
       const meta = renderMeta({ version: outcome.version, durationInFrames: outcome.durationInFrames, fps: outcome.fps })
-      return (
+      const strip = (
         <section className="rc rc-compact" data-kind="rendered" aria-label="本轮成片">
           {src ? <PosterVideo src={src} thumb /> : null}
           <span className="rc-meta">{meta || '已出片'}</span>
@@ -38,6 +42,13 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
             {onCompare ? <Button size="xs" variant="ghost" onClick={onCompare}>对比上一版</Button> : null}
           </span>
         </section>
+      )
+      if (!outcome.checks) return strip
+      return (
+        <div className="rc-stack">
+          {strip}
+          <ChecksLine checks={outcome.checks} compact />
+        </div>
       )
     }
     const meta = renderMeta(outcome)
@@ -48,6 +59,7 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
           <span className="rc-meta">{meta || '已出片'}</span>
           {onOpenWorkbench ? <Button size="xs" variant="ghost" onClick={onOpenWorkbench}>在工作台打开</Button> : null}
         </div>
+        {outcome.checks ? <ChecksLine checks={outcome.checks} /> : null}
       </section>
     )
   }
@@ -106,5 +118,43 @@ function PosterVideo({ src, thumb = false }: { src: string; thumb?: boolean }) {
         if (posterAt.current !== null && Math.abs(v.currentTime - posterAt.current) < 0.05) v.currentTime = 0
       }}
     />
+  )
+}
+
+/**
+ * 需求核对行：一行小字 + 可展开的逐项清单（契约 §14）。
+ *
+ * <p>只核对源码文字与合成规格，不代表检查过画面：「未找到」是源码里没有这串字。
+ * 状态呈现走 status.ts（圆点旁必须带文字）。</p>
+ */
+function ChecksLine({ checks, compact = false }: { checks: RequirementChecks; compact?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const listId = useId()
+  const summary = checksSummary(checks)
+  const style = statusOf(summary.status)
+  return (
+    <div className="rc-checks" data-s={summary.status} data-variant={compact ? 'compact' : 'full'}>
+      <div className="rc-checks-line">
+        <i className="fm-dot" data-s={style.s} aria-hidden="true" />
+        <span className="rc-checks-text" title={summary.text}>{summary.text}</span>
+        <Button size="xs" variant="ghost" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((v) => !v)}>
+          {open ? '收起' : '查看全部'}
+        </Button>
+      </div>
+      {open ? (
+        <ul id={listId} className="rc-checks-list">
+          {checks.items.map((item, index) => (
+            <li key={`${item.kind}-${index}`} data-s={item.status}>
+              <i className="fm-dot" data-s={item.status === 'passed' ? 'done' : item.status === 'missing' ? 'failed' : 'idle'} aria-hidden="true" />
+              <span className="rc-checks-state">{CHECK_ITEM_LABEL[item.status]}</span>
+              <span className="rc-checks-label">{item.label}</span>
+              {item.detail ? <span className="rc-checks-detail">{item.detail}</span> : null}
+            </li>
+          ))}
+          {checks.followUp ? <li className="rc-checks-note">出片前已按缺失项让 Agent 补过一轮</li> : null}
+          <li className="rc-checks-note">只核对源码里的文字与合成时长、画幅，不代表检查过画面</li>
+        </ul>
+      ) : null}
+    </div>
   )
 }

@@ -81,6 +81,24 @@ const token = randomBytes(16).toString('hex')
 const publicDir = path.join(projectRoot, 'public')
 const registryFile = path.join(here, 'harness', 'registry.ts')
 
+/* 动效组件包（@fengmotion/kit）：与最终渲染用同一份解析约定（remotion/kit/resolve.mjs）。
+   位置：--kit-root（后端传入）→ 安装态 resources/remotion/kit → 开发态 backend/remotion/kit。
+   找不到时不阻断预览，只有项目真的 import 了 kit 才报编译错误。 */
+const kitRoot = [opts['kit-root'], path.join(here, '..', 'remotion', 'kit'), path.join(here, '..', '..', 'backend', 'remotion', 'kit')]
+  .filter(Boolean).map((dir) => path.resolve(dir)).find((dir) => existsSync(path.join(dir, 'resolve.mjs')))
+const kitApi = kitRoot ? await import(pathToFileURL(path.join(kitRoot, 'resolve.mjs')).href) : null
+let kitEntryFile = null
+let kitError = kitApi ? null : '渲染运行时里找不到动效组件包（remotion/kit）'
+if (kitApi) {
+  try { kitEntryFile = kitApi.kitEntry(kitApi.projectKitVersion(projectRoot)) } catch (error) { kitError = error?.message ?? String(error) }
+}
+const kitResolver = {
+  name: 'fm-kit',
+  setup(build) {
+    build.onResolve({ filter: /^@fengmotion\/kit$/ }, () => (kitEntryFile ? { path: kitEntryFile } : { errors: [{ text: kitError }] }))
+  },
+}
+
 /* ── 打包插件 ─────────────────────────────────────────────── */
 
 /**
@@ -219,7 +237,7 @@ const ctx = await esbuild.context({
   assetNames: 'assets/[name]-[hash]',
   publicPath: '/',
   logLevel: 'silent',
-  plugins: [remotionShim, annotate, report],
+  plugins: [kitResolver, remotionShim, annotate, report],
 })
 await ctx.watch()
 await firstBuildDone

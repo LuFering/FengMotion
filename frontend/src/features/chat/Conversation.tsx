@@ -76,7 +76,7 @@ export interface ConversationProps {
   threads: SessionsState
   /** 当前会话 id；null = 还没有会话（从空白进入） */
   activeSessionId: string | null
-  homeTransfer?: { sessionId: string; draft: string; files: { file: File; kind: 'file' | 'image' | 'video' }[]; intent: 'create' | 'chat' } | null
+  homeTransfer?: { sessionId: string; draft: string; files: { file: File; kind: 'file' | 'image' | 'video'; purpose?: 'reference' }[]; intent: 'create' | 'chat' } | null
   onHomeTransferConsumed?: () => void
   /** 归档项目：移出列表，项目目录与成片保留在磁盘上。 */
   onArchiveProject?: (projectId: string) => Promise<void>
@@ -700,7 +700,7 @@ export function Conversation(props: ConversationProps) {
   }, [pending, toBottom])
 
   /* ── 输入区派生值 ── */
-  const { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens })
+  const { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, requestModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens })
 
   /**
    * 服务端会话的回复流（SSE）。
@@ -716,7 +716,7 @@ export function Conversation(props: ConversationProps) {
   const { startServerReply, stopReply } = useServerReply({ activeSessionRef, activeThread, backendModels, chat, clearRoundTrace, deliverablesRef, effectiveEffort, effectiveModel, harnessId, lastUserId, loadMessages, messages, props, selectedHarness, setAgentPhase, setBreakdown, setContextUsed, setContextWindow, setJobs, setPending, setPendingStartedAt, setReplyNote, setStopping, setToolsTokens, setUnfinishedReply, setUsage, streamStopRef })
 
   /** 发送失败的原因（人话优先；网络/未找到/内容不合规各有说法）。 */
-  const { send, retrySaveReply, retryLastRound, submit } = useSendMessage({ activeIsServer, activeSessionRef, activeThread, attachments, chat, effectiveEffort, effectiveModel, harnessId, idemKeyRef, idemTextRef, inputRef, messages, mountedRef, pending, projectPending, props, replySaveRetry, selectedHarness, servedRef, sessionDraft, setAttachments, setPending, setReplySaveRetry, setSendError, setStageLeadVersion, setSubmitting, startServerReply, submissionInFlight })
+  const { send, retrySaveReply, retryLastRound, submit } = useSendMessage({ activeIsServer, activeSessionRef, activeThread, attachments, chat, effectiveEffort, effectiveModel: requestModel, harnessId, idemKeyRef, idemTextRef, inputRef, messages, mountedRef, pending, projectPending, props, replySaveRetry, selectedHarness, servedRef, sessionDraft, setAttachments, setPending, setReplySaveRetry, setSendError, setStageLeadVersion, setSubmitting, startServerReply, submissionInFlight })
   const { addFiles } = useComposerFiles({ mountedRef, setAttachments, bindSetter: bindAttachmentSetter })
   const transferredHomeSession = useRef<string | null>(null)
   /* 首页「开始」= 显式发送（契约 §6.1）。分两步：
@@ -732,7 +732,8 @@ export function Conversation(props: ConversationProps) {
     if (!transfer || transfer.sessionId !== props.activeSessionId || transferredHomeSession.current === transfer.sessionId) return
     transferredHomeSession.current = transfer.sessionId
     chat.setDraft(transfer.draft)
-    for (const item of transfer.files) addFiles([item.file], item.kind)
+    /* 首页选过「仅参考」的附件带着用途过来，不在这里丢掉 */
+    for (const item of transfer.files) addFiles([item.file], item.kind, undefined, item.purpose)
     if (!HOME_AUTO_SEND_GATE.has(transfer.sessionId)) {
       setHomeAutoSend({ sessionId: transfer.sessionId, expectedText: transfer.draft, expectedFiles: Math.min(transfer.files.length, 6) })
     }

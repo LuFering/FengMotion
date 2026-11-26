@@ -181,6 +181,22 @@ public class ProjectFilmRenderService {
         configs.read(root);
     }
 
+    /**
+     * 读工程合成的实际规格（需求核对用）：镜头装配直接取配置算出的总帧数，普通工程只打包、选合成，不渲染帧。
+     *
+     * @param root 工程目录（可以是 Agent 的工作副本）
+     * @return 规格
+     */
+    RequirementChecks.Meta readMeta(Path root) {
+        var config = configs.read(root);
+        if (config.shotTimeline() != null) {
+            var timeline = config.shotTimeline();
+            return new RequirementChecks.Meta(timeline.durationInFrames(), timeline.width(), timeline.height(), timeline.fps());
+        }
+        var meta = renderer.inspectMeta(root, config);
+        return new RequirementChecks.Meta(meta.durationInFrames(), meta.width(), meta.height(), meta.fps());
+    }
+
     void requireProject(String projectId) {
         projects.findById(projectId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
     }

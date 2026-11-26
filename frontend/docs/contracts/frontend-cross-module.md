@@ -246,3 +246,110 @@
 - **交给发送层**（不新增接口，沿用现有目标接口）：`setTargetReference` 挂 `kind:'preview'` 目标（`timeSeconds = atMs/1000`、归一化 `bbox`）；`capturedPreview.current = { id, image, capture }`（id 与目标引用同值，评估器按 id 认图）；`targetSnapshot.previewImage = image`、`targetSnapshot.references[0].capture` = 去掉 `image` 的上述字段；另按目标 id 登记，发送层用 `frameCaptureFor(id)` / `scopeFromCapture(c)` 取（只留最近 8 次）。
 - **实时预览截帧消息**（`livePreviewProtocol.ts`，纯新增、向后兼容）：工作台 → 预览窗口 `{ fm:'live', type:'capture', requestId, frame? }`（给了 `frame` 先暂停并跳到该帧）；预览窗口 → 工作台 `{ fm:'live', type:'capture-result', requestId, ok, image?, width?, height?, frame, message? }`。外壳实现见 `live-preview/harness/capture.ts`（画面节点按计算样式克隆进 SVG foreignObject 再画到 canvas；同源图片 / canvas / 视频先转 data URL，同源 `@font-face` 内联，跨域字体回退系统字体）。旧外壳不认识 `capture`，工作台 4 秒等不到回话即报「预览外壳可能是旧版本」，不挂无图目标；后端无需改动，重启该项目的预览进程即加载新外壳。
 - 截不到图（媒体未就绪、跨域、旧外壳）一律不挂目标并如实提示，不再出现「实时画面挂了目标却无图被拦」。
+
+### 12.6 上传文件引用 `kind:'upload'`（第七轮 H1，2026-11-26）
+
+用户随消息上传的图片 / 视频 / 音频进入成片。沿用 `POST /api/uploads` 拿到的 `fileId`，在创作请求（`POST /projects/{pid}/creation-jobs`）的 `references` 里追加：
+
+```json
+{ "id": "upload:<fileId>", "role": "context", "kind": "upload", "fileId": "<fileId>", "name": "logo.png", "purpose": "visual", "label": "logo.png" }
+```
+
+- `purpose`：`visual`（必须出现在画面里）/ `audio`（必须进成片）/ `reference`（仅参考，不进成片）/ `information`（仅资料）。缺省或 `unspecified`：音频按 `audio`，图片/视频按 `visual`。
+- **校验（不合法一律 400 `reference_invalid`，不静默跳过）**：缺 `fileId`、格式不对、文件不存在；类型只收 PNG/JPEG/WebP/GIF、MP4/MOV/WebM、MP3/WAV/M4A（按上传时由 MIME 推出的落盘扩展名，并核对文件头；不收 SVG）；单个 ≤ 64MB、合计 ≤ 256MB、≤ 6 个；同一 `fileId` 不能引用两次；图片不能用作 `audio`、音频不能用作 `visual`。
+- **落点（已实现）**：执行时复制进本轮 Agent 实际工作的那份副本——草稿/整片走 `SourceEditSession`，目标修改走 `SourceTargetService` 的候选副本。`visual`/`audio` 进 `public/uploads/<安全文件名>`（只保留 ASCII 字母数字与 `._-`，取不出时为 `upload-<fileId 前 8 位>`），随 Agent 的改动写回工程，进入源码指纹与版本快照；`reference`/`information` 进副本的 `reference-uploads/`（不在源码清单内，不写回、不进版本）。同内容已在目录里则复用该文件，同名不同内容加 `-2`、`-3` 后缀，不覆盖已有文件；目录为符号链接或路径越界时 500 `upload_place_failed`。
+- **Agent 看到什么**：`resources-in-use.md`（副本根目录）与本轮指令的资源段落写明文件名、类型、宽高（图片读文件头，音视频经已配置的 ffprobe；读不到就不写）、时长、大小、用途，以及用法 `staticFile('uploads/xxx.png')` + `<Img>` / `<OffthreadVideo>` / `<Audio>`；`visual` 明确要求画面里出现的是文件本身、不得重画或拉伸。
+- **只多出附件不算改动**：Agent 没改代码时副本只比原稿多了附件，按 `awaiting_info` 处理，不写回、不出片。
+- **幂等**：附件随 `references` 进入前端 `creationFingerprint` 与后端 `computeFingerprint`；同一 `requestId` 重放命中任务幂等，不再执行、不重复复制（即便再次放置也因同内容复用而不产生新文件）。
+- **对话流 `/stream`**：消息 `attachments` 里带 `fileId` 的附件在本轮副本打开后同样放置，说明追加在指令末尾；放不进的（类型不支持、已被清理）不报错，写进说明让 Agent 如实告诉用户。`mode=ask` 时一律放进不写回的 `reference-uploads/`，只供查看。原有 inline 图片照旧。
+- **前端**：首页 / 对话的已上传附件由 `uploadReferencesOf`（`chat/model/sendRequest.ts`）转成上述引用；还在上传或上传失败的拦住发送并提示。工作台输入框「+」→「上传图片 / 视频 / 音频」，上传完成后作为引用加入引用条，上传中拦住发送。
+
+## 13. 制作排队与过程画面（第七轮 H3，2026-11-26，已实现）
+
+### 13.1 任务视图新增字段（`GET /projects/{pid}/creation-jobs[/{rid}]`）
+
+`state` 语义不变（accepted / running / cancelling / 终态）。只在任务执行中（内存里还有句柄）给出，终态任务四项都为 `null`，旧前端忽略即可：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `queued` | boolean \| null | 已受理、还没有执行线程（全局 2 并发，跨项目一起排） |
+| `queueAhead` | number \| null | 排在前面、同样还没开跑的任务数；`queued=true` 时给出 |
+| `startedAt` | ISO 时间 \| null | 真正开跑的时间；排队时为 null |
+| `progressFrame` | `{ pass, frame, updatedAt, etag }` \| null | 最近一次自检帧的元信息（`pass` = `qa/passes/NN` 目录号） |
+
+### 13.2 `GET /projects/{pid}/creation-jobs/{rid}/progress-frame`
+
+- 返回该任务工作副本 `qa/passes/<数字>/frame-<数字>.png` 中最新的一张（按修改时间，只往前走：最新那张正在重写或被删时不退回更早的一轮），缩放到宽 ≤ 640 的 PNG。
+- 有帧 200，带 `ETag` / `Last-Modified` / `X-Progress-Pass` / `X-Progress-Frame`，`If-None-Match` 命中 304；在跑但还没有帧 204；任务已结束或不存在 404 `progress_frame_unavailable`。
+- 不接受任何路径参数；不跟随符号链接，真实路径必须在工作副本内；任务结束即丢弃缓存，之后一律 404。
+
+### 13.3 前端
+
+- `jobToTurn` 折算 `queued` / `queueAhead` / `runStartedAt` / `frame`；头部文案 `creationRunLabel`：「排队中 · 前面还有 N 个」/「排队中 · 下一个就是你」，排队时计时不走、按钮为「取消排队」。
+- `CreationRunPanel`（对话页 full、工作台左栏 compact）：图片地址带 `etag`，随共享轮询更新，etag 不变不重下；新帧加载完淡入，失败保留旧帧；下方「第 N 轮检查 · 刚刚」。制作超过 10 分钟显示一句「长片通常需要 10–20 分钟……」。
+
+## 14. 上传音频节拍分析（第八轮 J3，2026-11-26，已实现）
+
+### 14.1 何时分析
+
+- `kind:'upload'` 引用解析时（`UploadReferences.resolve`），对**音频文件（任何用途）**与**用途为 `visual` 的视频**的音轨做节拍分析；图片不分析。
+- 实现：`asset/service/AudioBeatAnalyzer`。用已配置的 ffmpeg（`fengmotion.asset.ffmpeg`）解码为 11025 Hz 单声道 PCM（只取前 10 分钟，超过时标 `partial`），在 Java 内做谱通量起音检测、自相关估速度、动态规划跟拍、采样级精修、4/4 重拍与响度分段，不引入额外依赖。
+- 缓存：按文件 sha256 + 算法版本（`beat-v1`）缓存在内存与数据目录 `cache/audio-analysis/`；失败结果不缓存。
+- 失败不影响创作：解码超时（30 秒）、ffmpeg 不可用、无音轨都只返回带原因的状态，不抛错、不拦请求。
+
+### 14.2 Agent 看到什么（`resources-in-use.md` 该上传条目追加）
+
+- `ok`：「节拍：约 N BPM（置信度高/中/低）· 首拍 x.xx 秒 · 平均拍间隔」、逐拍秒数（最多列前 64 个，其余给规律）、重拍 / 小节起点（4/4 假设；重音不明显时注明「按首拍起算，属推断」）、每拍帧数 @30fps、响度段落（安静 / 渐强 / 高潮 / 渐弱 / 平稳），以及用法建议（切点放在拍点帧上，用 `Math.round(beatSec * fps)` 换帧，不要固定帧数累加）。
+- `no_beat` / `no_audio` / `failed`（仅音频文件写）：明说没有节拍数据及原因，要求不要假设或编造 BPM。
+
+### 14.3 接口可见（`GET /projects/{pid}/creation-jobs/{rid}/resources` 与任务结果的 `resources`）
+
+`resolved[]` 中 `kind:'upload'` 的条目新增可选字段 `beats`（没有分析时字段不出现，旧前端忽略即可）：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `status` | `ok` \| `no_beat` \| `no_audio` \| `failed` | 分析结果 |
+| `reason` | string? | 非 `ok` 时的中文原因 |
+| `durationMs` / `loudnessDb` | number? | 分析时长、整体响度（dBFS） |
+| `bpm` / `confidence` | number? / `high`\|`medium`\|`low`? | 速度与置信度 |
+| `firstBeatMs` / `beatIntervalMs` / `beatCount` | number? | 首拍、平均拍间隔、拍点总数 |
+| `beatsMs` / `downbeatsMs` | number[]? | 前 64 个拍点、前 32 个重拍（毫秒） |
+| `segments` | `{startMs,endMs,kind,meanDb}[]`? | 响度段落，`kind` ∈ quiet / rising / climax / falling / steady |
+
+上传接口 `POST/GET /uploads` 本轮不变。
+
+## 15. 自检硬上限与需求核对（第八轮 J2，2026-11-26，已实现）
+
+### 15.1 截帧自检硬上限（`backend/remotion/render-project.mjs --stills`）
+
+- 后端在 Agent 开工前往工作副本写 `.fengmotion/stills-budget.json`（`{limit, used}`）：新建 / 整片推进默认 6 次，修改类（`outputMode=draft`、带 `scope`、带 `target`）默认 3 次；系统属性 / 环境变量 `fengmotion.stills.limit`（`FENGMOTION_STILLS_LIMIT`）、`fengmotion.stills.edit-limit`（`FENGMOTION_STILLS_EDIT_LIMIT`）可改。
+- 每调用一次（参数合法后）计一次；成功结果附 `stillsBudget: {used, limit, remaining}`。用完时不出帧，退出码 **3**，stdout 结果 `{ok:false, code:'stills_budget_exhausted', error:'…自检次数已用完…', used, limit}`，stderr 同样一行中文提示。
+- 计数文件在 `.fengmotion/` 下：不进源码指纹、不随写回进入项目。文件缺失但有 `prompt.original.md` 时按默认上限重建，已用次数取 `qa/passes/NN` 目录数（删文件换不回额度）；没有原文的独立工程（如 kit 演示）不限次数。
+- 新增 `--meta-only true`：只打包、选合成，返回 `durationInFrames / width / height / fps`，不渲染帧（需求核对用）。
+
+### 15.2 需求提取与核对（后端，确定性，不调用模型）
+
+- 来源按时间顺序：`prompt.original.md` 正文（去模板标题、引用说明、占位）→ `corrections.md` 的「- 用户原话：」→ 本轮意图。
+- 提取（保守，宁缺勿错）：「」“”『』里的文字；万/亿、百分比、分数、时刻（未加引号的普通数字不提）；时长须有「10 秒的 / 时长 10 秒」类上下文且同一段只有一个值；画幅只认常见比例或竖屏/横屏/方形，自相矛盾不提。时长、画幅取最新来源。
+- 写进工作副本 `qa/requirements.json`，并在给 Agent 的指令里列成「必须满足的具体项」。
+- Agent 完成且改了工程后、出片前核对：文字 / 数值在源码清单内文本文件里查找（NFKC 全半角统一、去空白、去注释；120万 也认 1200000 / 1,200,000）；时长 / 画幅对照合成实际规格（镜头装配取配置，普通工程走 `--meta-only`）。找不到记「未找到」（只说明源码里没有这串字，不代表检查过画面）；只出现在较早来源、之后有新要求的文字记「无法自动核对」；读不到规格时时长 / 画幅记「无法自动核对」，不阻断出片。
+- 有「未找到」时把清单回灌给 Agent 补一轮（**最多一次**，同一副本、沿用剩余自检额度），再核对后如实出片。
+- 只改工作稿（`outputMode=draft`）的轮次不做核对。
+
+### 15.3 任务结果新增字段（`GET /projects/{pid}/creation-jobs[/{rid}]` 的 `result`）
+
+仅在这一轮做过核对时出现；旧前端忽略即可。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `checks.total` / `checks.passed` | number | 项数 / 已满足项数 |
+| `checks.missing` | string[] | 未找到项的标签（如 `「用户已写下 120 万篇笔记」`） |
+| `checks.unverifiable` | string[] | 无法自动核对项的标签 |
+| `checks.items[]` | `{kind, label, status, detail}` | `kind` ∈ text / number / duration / aspect；`status` ∈ passed / missing / unverifiable；`detail` 中文说明（如「实际 10.0 秒（300 帧 @ 30 fps）」） |
+| `checks.followUp` | boolean | 是否已回灌补过一轮 |
+| `stillsUsed` | number? | 本轮工作副本里截帧自检实际用掉的次数（读不到时不出现） |
+
+### 15.4 前端
+
+- `creationTurn.parseRequirementChecks` 规范化（计数以逐项为准，形状不对或无项 → 不显示），出片结论只在有核对时带 `checks` 键。
+- 成片卡（对话页 full、工作台 compact）底部一行：「需求核对 6/7 · 缺：「…」」（`failed`）/「需求核对全部通过」（`done`）/「需求核对 n/m · k 项无法自动核对」（`idle`），状态点走 `status.ts` 且带文字，「查看全部」展开逐项清单。

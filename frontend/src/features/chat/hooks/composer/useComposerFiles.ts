@@ -15,11 +15,15 @@ export interface UseComposerFilesArgs {
 
 /** 对话输入框的附件添加：选中文件后先占位显示，再逐个上传到后端并回写进度、结果或失败原因。 */
 export function useComposerFiles({ mountedRef, setAttachments: setCurrent, bindSetter }: UseComposerFilesArgs) {
-  const addFiles = (files: File[], forced?: 'file' | 'image' | 'video', done?: () => void) => {
+  /** purpose：首页交接时带来的用途（如「仅参考」）；缺省按文件类型定（见 model/uploadPurpose） */
+  const addFiles = (files: File[], forced?: 'file' | 'image' | 'video', done?: () => void, purpose?: string) => {
     if (files.length > 0) {
       const setAttachments = bindSetter?.() ?? setCurrent
       const picked = files.slice(0, 6).map((f) => {
-        const kind = (forced ?? (f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'file')) as 'file' | 'image' | 'video'
+        /* 类型以文件本身为准：首页从「文件」入口交接过来的 png 也是图片，要画缩略图、默认用作画面。
+           入口指定的类型只在 MIME 认不出时兜底。 */
+        const detected = f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : null
+        const kind = (detected ?? forced ?? 'file') as 'file' | 'image' | 'video'
         return {
           file: f,
           uploadId: crypto.randomUUID(),
@@ -27,6 +31,7 @@ export function useComposerFiles({ mountedRef, setAttachments: setCurrent, bindS
           size: f.size,
           kind,
           mimeType: f.type,
+          ...(purpose === 'reference' ? { purpose: 'reference' } : {}),
           uploading: true,
           /* 图片直接给本地 object URL 做缩略图：卡片上显示真实画面，
              用户才能确认「选的是不是这张」。

@@ -35,6 +35,10 @@ public class CreationJobs implements ProjectCreationActivity {
     private final Map<String, Future<?>> futures = new ConcurrentHashMap<>();
     private final Set<String> cancellations = ConcurrentHashMap.newKeySet();
     private final Map<String, String> activeProjects = new ConcurrentHashMap<>();
+    /** 受理顺序（排队位置按它算）与真正开跑的时间；都只是内存句柄，任务结束即删。 */
+    private final Map<String, Long> admitted = new ConcurrentHashMap<>();
+    private final Map<String, java.time.Instant> started = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong admissions = new java.util.concurrent.atomic.AtomicLong();
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(2,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(20),new ThreadPoolExecutor.AbortPolicy());
     private boolean closed;
 
@@ -55,7 +59,14 @@ public class CreationJobs implements ProjectCreationActivity {
                         ProjectRepository projects, CreationSessionAccess sessionAccess, ObjectMapper json) {
         this(documents, tasks, render, projects, sessionAccess, json, new ProjectOperationLock());
     }
-    public record Job(String projectId,String requestId,String sessionId,String userMessageId,String state,String phase,JsonNode result,String error,String createdAt) {}
+    /**
+     * 任务视图。{@code state} 语义不变（accepted / running / cancelling / 终态）；排队与过程画面是附加字段：
+     * {@code queued} 已受理、还没有执行线程；{@code queueAhead} 排在它前面、同样还没开跑的任务数；
+     * {@code startedAt} 真正开跑的时间（排队时为 null）；{@code progressFrame} 最近一次自检帧的元信息。
+     * 不在执行中的任务四项都为 null。
+     */
+    public record Job(String projectId,String requestId,String sessionId,String userMessageId,String state,String phase,JsonNode result,String error,String createdAt,
+                      Boolean queued,Integer queueAhead,String startedAt,CreationProgressFrames.Meta progressFrame) {}
     public synchronized Job submit(String projectId,CreateRequest request) {
         try (var admission = operations.participate(projectId)) {
         if(request==null||request.requestId()==null||request.requestId().isBlank())throw bad("制作请求缺少身份");
@@ -76,8 +87,9 @@ public class CreationJobs implements ProjectCreationActivity {
         documents.put("creation-request",request.requestId(),projectId,0,envelope,false);
         active.put(request.requestId(),projectId);activeProjects.put(projectId,request.requestId());
         activities.put(request.requestId(), operations.participate(projectId));
+        admitted.put(request.requestId(), admissions.incrementAndGet());
         try{futures.put(request.requestId(), executor.submit(()->execute(projectId,request)));}
-        catch(RejectedExecutionException full){active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());releaseActivity(request.requestId());finish(request.requestId(),"failed",null,"制作队列已满，请稍后以新请求重试");}
+        catch(RejectedExecutionException full){admitted.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());releaseActivity(request.requestId());finish(request.requestId(),"failed",null,"制作队列已满，请稍后以新请求重试");}
         return get(projectId,request.requestId());
         }
     }
@@ -96,6 +108,7 @@ public class CreationJobs implements ProjectCreationActivity {
             synchronized(this) {
                 if (!active.containsKey(request.requestId())) return;
                 workers.put(request.requestId(), Thread.currentThread());
+                started.put(request.requestId(), java.time.Instant.now());
             }
             if(cancellations.contains(request.requestId()))throw new InterruptedException("制作已取消");
             var out=request.draftOnly() ? render.createDraft(projectId,request) : request.filmFormat()==null
@@ -117,7 +130,7 @@ public class CreationJobs implements ProjectCreationActivity {
                 else finish(request.requestId(),cancellations.contains(request.requestId())?"cancelled":"failed",null,cancellations.contains(request.requestId())?"制作已取消，已写入的工程更改仍保留，请核对后继续。":error.getMessage());
             } catch(RuntimeException persistence) { log.error("制作结果收尾失败 request={}",request.requestId(),persistence); }
         }
-        finally{ synchronized(this) { workers.remove(request.requestId());futures.remove(request.requestId());cancellations.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());releaseActivity(request.requestId());Thread.interrupted();} }
+        finally{ synchronized(this) { forget(request.requestId());workers.remove(request.requestId());futures.remove(request.requestId());cancellations.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());releaseActivity(request.requestId());Thread.interrupted();} }
     }
 
     private ObjectNode result(ProjectCreationService.CreateOutcome out,CreateRequest request) {
@@ -130,6 +143,9 @@ public class CreationJobs implements ProjectCreationActivity {
         result.put("requestId",request.requestId()).put("userMessageId",request.userMessageId());
         // 原样回显修改范围（契约 §12.2），前端据此核对实际执行的范围。
         if(request.scope()!=null) result.set("scope",json.valueToTree(request.scope()));
+        // 需求核对（契约 §14）：只在这一轮做过核对时出现；自检次数读不到（-1）时不输出。
+        if(out.checks()!=null) result.set("checks",json.valueToTree(out.checks()));
+        if(out.stillsUsed()>=0) result.put("stillsUsed",out.stillsUsed());
         return result;
     }
     private void finish(String id,String state,JsonNode result,String error){
@@ -158,7 +174,13 @@ public class CreationJobs implements ProjectCreationActivity {
             }
             state="interrupted";
         }
-        return new Job(projectId,id,req.path("sessionId").asText(null),req.path("userMessageId").asText(null),state,task==null?state:task.phase(),doc.data().get("result"),state.equals("interrupted")?"上次制作已中断，请核对工程后重新提交":doc.data().path("error").asText(null),doc.data().path("createdAt").asText(doc.updatedAt()));
+        boolean live=active.containsKey(id)&&Set.of("accepted","running","cancelling").contains(state);
+        Boolean queued=live?waiting(id):null;
+        Integer ahead=Boolean.TRUE.equals(queued)?queueAhead(id):null;
+        var began=live?started.get(id):null;
+        var frame=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.meta(id).orElse(null):null;
+        return new Job(projectId,id,req.path("sessionId").asText(null),req.path("userMessageId").asText(null),state,task==null?state:task.phase(),doc.data().get("result"),state.equals("interrupted")?"上次制作已中断，请核对工程后重新提交":doc.data().path("error").asText(null),doc.data().path("createdAt").asText(doc.updatedAt()),
+                queued,ahead,began==null?null:began.toString(),frame);
     }
     public JsonNode evidence(String projectId,String id){
         get(projectId,id);
@@ -180,6 +202,7 @@ public class CreationJobs implements ProjectCreationActivity {
         if(worker!=null)worker.interrupt();
         else {
             finish(id,"cancelled",null,"排队制作已取消，尚未修改工程");
+            forget(id);
             var future = futures.remove(id);
             if (future != null) {
                 future.cancel(false);
@@ -193,6 +216,30 @@ public class CreationJobs implements ProjectCreationActivity {
         return get(projectId,id);
     }
     private ApiException bad(String message){return new ApiException(HttpStatus.BAD_REQUEST,"validation_error",message);}
+    /** 任务结束（完成、失败、取消、关闭）：排队句柄与过程画面一并丢弃，之后过程画面一律「不存在」。 */
+    private void forget(String id) {
+        admitted.remove(id);
+        started.remove(id);
+        CreationProgressFrames.clear(id);
+    }
+    /** 已受理、还没有执行线程的任务。 */
+    private boolean waiting(String id) { return active.containsKey(id) && !workers.containsKey(id) && !cancellations.contains(id); }
+    /** 排在它前面、同样还没开跑的任务数（全局线程池，跨项目一起排）。 */
+    int queueAhead(String id) {
+        Long mine = admitted.get(id);
+        if (mine == null) return 0;
+        int ahead = 0;
+        for (var entry : admitted.entrySet()) {
+            if (entry.getValue() < mine && waiting(entry.getKey())) ahead++;
+        }
+        return ahead;
+    }
+    /** 最近一帧过程画面（只在任务执行中给出；结束后一律不存在）。 */
+    public Optional<CreationProgressFrames.Frame> progressFrame(String projectId, String id) {
+        get(projectId, id);
+        if (!active.containsKey(id)) return Optional.empty();
+        return CreationProgressFrames.latest(id);
+    }
     private void releaseActivity(String id) {
         var activity = activities.remove(id);
         if (activity != null) activity.close();
@@ -207,6 +254,7 @@ public class CreationJobs implements ProjectCreationActivity {
                 try { finish(entry.getKey(), "interrupted", null, "服务关闭，制作尚未执行"); }
                 catch (RuntimeException failure) { log.error("制作关闭状态保存失败 request={}", entry.getKey(), failure); }
                 finally {
+                    forget(entry.getKey());
                     active.remove(entry.getKey());
                     activeProjects.remove(entry.getValue(), entry.getKey());
                     releaseActivity(entry.getKey());

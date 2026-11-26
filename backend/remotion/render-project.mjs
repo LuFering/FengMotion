@@ -20,6 +20,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { shotAssembly, shotTracks } from './shot-assembly.mjs'
+import { KIT_IMPORT, kitProvenance, projectKitVersion } from './kit/resolve.mjs'
+import { BUDGET_EXHAUSTED, BUDGET_EXIT_CODE, consumeStillsBudget } from './stills-budget.mjs'
 
 import {
   cleanup,
@@ -39,11 +41,13 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
 
   const timelineOnly = args['timeline-only'] === 'true'
+  /* 只读合成元数据（需求核对用）：不出帧、不出视频。 */
+  const metaOnly = args['meta-only'] === 'true'
   /* 自检静图：--stills 0,30,149 --out-dir qa/passes/01。
      只出 PNG、不出视频、不登记版本，给创作 Agent 在交付前看几帧用。
      不传 --entry / --composition 时从项目的 film.config.json 读。 */
   const stillFrames = args.stills === undefined ? undefined : parseStills(args.stills)
-  if (stillFrames && args.project && (!args.entry || !args.composition)) {
+  if ((stillFrames || metaOnly) && args.project && (!args.entry || !args.composition)) {
     const config = await readFilmConfig(path.resolve(args.project))
     args.entry ??= config.entry
     args.composition ??= config.compositionId
@@ -52,8 +56,8 @@ async function main() {
     emitResult({ ok: false, error: '缺少 --out-dir（静图输出目录）' })
     process.exit(2)
   }
-  if (!args.project || !args.entry || !args.composition || (!timelineOnly && !stillFrames && !args.out)) {
-    emitResult({ ok: false, error: timelineOnly
+  if (!args.project || !args.entry || !args.composition || (!timelineOnly && !metaOnly && !stillFrames && !args.out)) {
+    emitResult({ ok: false, error: (timelineOnly || metaOnly)
       ? '缺少 --project / --entry / --composition'
       : '缺少 --project / --entry / --composition / --out' })
     process.exit(2)
@@ -94,8 +98,22 @@ async function main() {
     }
   }
 
+  /* 自检硬上限：参数都合法后才计数（写错参数不扣次数），用完就不再出帧。
+     提示同时写进 stdout 结果与 stderr，退出码 3 区别于参数错误（2）与渲染失败（1）。 */
+  let stillsBudget
+  if (stillFrames) {
+    stillsBudget = await consumeStillsBudget(projectDir)
+    if (!stillsBudget.ok) {
+      process.stderr.write(stillsBudget.message + '\n')
+      emitResult({ ok: false, code: BUDGET_EXHAUSTED, error: stillsBudget.message, used: stillsBudget.used, limit: stillsBudget.limit })
+      process.exit(BUDGET_EXIT_CODE)
+    }
+  }
+
   const nodeModules = resolveNodeModules(import.meta.dirname)
-  const dependencies = await runtimeVersions(nodeModules)
+  /* 动效组件包版本由项目的 film.config.json 锁定（未写为 v1）；写进出处，旧版本重渲染可追溯。 */
+  const kitVersion = projectKitVersion(projectDir)
+  const dependencies = { ...(await runtimeVersions(nodeModules)), [KIT_IMPORT]: kitProvenance(kitVersion) }
   const props = args.props ? JSON.parse(await readFile(args.props, 'utf8')) : {}
 
   /* 复制整个项目到可写目录再渲染：
@@ -111,18 +129,23 @@ async function main() {
       nodeModules,
       workDir,
       entryPoint: entryInWorkDir,
+      kitVersion,
       compositionId: args.composition,
       props,
       out: args.out ? path.resolve(args.out) : null,
       browser: args.browser,
       quality: args.quality,
       timelineOnly,
+      metaOnly,
       stillFrame: args.frame === undefined ? undefined : Number(args.frame),
       stillFrames,
       outDir: stillsOutDir,
       assemblyTimeline: timeline ? shotTracks(timeline) : undefined,
     })
-    emitResult({ ok: true, output: args.out ?? null, ...result, dependencies })
+    const budget = stillsBudget?.enforced
+      ? { stillsBudget: { used: stillsBudget.used, limit: stillsBudget.limit, remaining: stillsBudget.remaining } }
+      : {}
+    emitResult({ ok: true, output: args.out ?? null, ...result, dependencies, ...budget })
   } finally {
     await cleanup(workDir)
   }

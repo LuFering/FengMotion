@@ -1,0 +1,132 @@
+package com.fengmotion.server.creation.service;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+class CreationProgressFramesTest {
+    @TempDir Path dir;
+
+    @AfterEach void cleanup() {
+        for (String id : new String[] {"r-none", "r-new", "r-link", "r-names", "r-end", "r-scale", "r-keep"}) CreationProgressFrames.clear(id);
+    }
+
+    private static void png(Path file, int width, int height, long modifiedMillis) throws Exception {
+        Files.createDirectories(file.getParent());
+        ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", file.toFile());
+        Files.setLastModifiedTime(file, FileTime.fromMillis(modifiedMillis));
+    }
+
+    @Test void noFrameUntilAgentWritesOne() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        CreationProgressFrames.register("r-none", ws);
+        assertTrue(CreationProgressFrames.latest("r-none").isEmpty());
+        Files.createDirectories(ws.resolve("qa/passes/01"));
+        assertTrue(CreationProgressFrames.latest("r-none").isEmpty());
+        assertTrue(CreationProgressFrames.latest("never-registered").isEmpty());
+        assertTrue(CreationProgressFrames.latest(null).isEmpty());
+    }
+
+    @Test void newestFrameWinsAndPreexistingFramesAreIgnored() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        long t = Instant.now().toEpochMilli() - 60_000;
+        png(ws.resolve("qa/passes/01/frame-00000.png"), 64, 36, t); // 旧轮次留下的
+        CreationProgressFrames.register("r-new", ws);
+        assertTrue(CreationProgressFrames.latest("r-new").isEmpty());
+        png(ws.resolve("qa/passes/02/frame-00010.png"), 64, 36, t + 1_000);
+        png(ws.resolve("qa/passes/02/frame-00075.png"), 64, 36, t + 2_000);
+        var meta = CreationProgressFrames.meta("r-new").orElseThrow();
+        assertEquals(2, meta.pass());
+        assertEquals("frame-00075.png", meta.frame());
+        String first = meta.etag();
+        assertEquals(first, CreationProgressFrames.meta("r-new").orElseThrow().etag(), "内容不变 ETag 不变");
+        png(ws.resolve("qa/passes/03/frame-00000.png"), 64, 36, t + 3_000);
+        var next = CreationProgressFrames.meta("r-new").orElseThrow();
+        assertEquals(3, next.pass());
+        assertNotEquals(first, next.etag());
+    }
+
+    @Test void frameNeverGoesBackWhenNewestIsBeingRewritten() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        CreationProgressFrames.register("r-new", ws);
+        long t = Instant.now().toEpochMilli() - 60_000;
+        png(ws.resolve("qa/passes/02/frame-00000.png"), 64, 36, t);
+        Path third = ws.resolve("qa/passes/03/frame-00000.png");
+        png(third, 64, 36, t + 5_000);
+        assertEquals(3, CreationProgressFrames.meta("r-new").orElseThrow().pass());
+        Files.write(third, new byte[0]); // Agent 正在重写这一张
+        assertEquals(3, CreationProgressFrames.meta("r-new").orElseThrow().pass(), "不退回第 2 轮");
+        Files.delete(third);
+        assertEquals(3, CreationProgressFrames.meta("r-new").orElseThrow().pass(), "被删也保留已显示的最新一帧");
+    }
+
+    @Test void symlinksOutsideWorkspaceAreNeverRead() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        Path outside = dir.resolve("outside");
+        png(outside.resolve("frame-00001.png"), 64, 36, Instant.now().toEpochMilli());
+        CreationProgressFrames.register("r-link", ws);
+        Files.createDirectories(ws.resolve("qa/passes/01"));
+        Files.createSymbolicLink(ws.resolve("qa/passes/01/frame-00002.png"), outside.resolve("frame-00001.png"));
+        Files.createSymbolicLink(ws.resolve("qa/passes/02"), outside);
+        assertTrue(CreationProgressFrames.latest("r-link").isEmpty(), "文件链接与目录链接都不跟随");
+
+        Path ws2 = Files.createDirectories(dir.resolve("ws2"));
+        Files.createDirectories(ws2.resolve("qa"));
+        Files.createSymbolicLink(ws2.resolve("qa/passes"), outside.getParent());
+        CreationProgressFrames.register("r-link", ws2);
+        assertTrue(CreationProgressFrames.latest("r-link").isEmpty(), "passes 本身是链接也不读");
+    }
+
+    @Test void onlyFramePngsUnderNumberedPassesCount() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        CreationProgressFrames.register("r-names", ws);
+        long t = Instant.now().toEpochMilli();
+        png(ws.resolve("qa/passes/latest/frame-00001.png"), 64, 36, t);
+        png(ws.resolve("qa/passes/01/thumb.png"), 64, 36, t);
+        png(ws.resolve("qa/passes/01/frame-1.png.bak"), 64, 36, t);
+        png(ws.resolve("qa/frame-00001.png"), 64, 36, t);
+        png(ws.resolve("src/frame-00001.png"), 64, 36, t);
+        assertTrue(CreationProgressFrames.latest("r-names").isEmpty());
+        Files.createDirectories(ws.resolve("qa/passes/04"));
+        Files.writeString(ws.resolve("qa/passes/04/frame-00009.png"), "not a png");
+        assertTrue(CreationProgressFrames.latest("r-names").isEmpty(), "读不出的半张图不下发");
+    }
+
+    @Test void endedJobHasNoFrameEvenIfWorkspaceRemains() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        CreationProgressFrames.register("r-end", ws);
+        png(ws.resolve("qa/passes/01/frame-00000.png"), 64, 36, Instant.now().toEpochMilli());
+        assertTrue(CreationProgressFrames.latest("r-end").isPresent());
+        CreationProgressFrames.clear("r-end");
+        assertTrue(CreationProgressFrames.latest("r-end").isEmpty());
+    }
+
+    @Test void lastFrameSurvivesWorkspaceCleanupUntilJobEnds() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        CreationProgressFrames.register("r-keep", ws);
+        Path frame = ws.resolve("qa/passes/01/frame-00000.png");
+        png(frame, 64, 36, Instant.now().toEpochMilli());
+        CreationProgressFrames.release("r-keep");
+        Files.delete(frame);
+        assertEquals("frame-00000.png", CreationProgressFrames.meta("r-keep").orElseThrow().frame(), "渲染阶段仍显示 Agent 最后一帧");
+        CreationProgressFrames.clear("r-keep");
+        assertTrue(CreationProgressFrames.latest("r-keep").isEmpty());
+    }
+
+    @Test void wideFramesAreScaledTo640() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws"));
+        CreationProgressFrames.register("r-scale", ws);
+        png(ws.resolve("qa/passes/01/frame-00000.png"), 1920, 1080, Instant.now().toEpochMilli());
+        var image = ImageIO.read(new ByteArrayInputStream(CreationProgressFrames.latest("r-scale").orElseThrow().png()));
+        assertEquals(640, image.getWidth());
+        assertEquals(360, image.getHeight());
+    }
+}

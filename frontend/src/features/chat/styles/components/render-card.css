@@ -55,3 +55,58 @@
 }
 .rc-compact .rc-meta { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+
+/* 运行中回合的过程区：Agent 最近一次自检的画面 + 一行说明；与成片卡同一档细线，不加阴影与渐变底。 */
+.rc-run { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 520px; }
+.rc-run-frame { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rc-run-image {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: .5px solid var(--line);
+  border-radius: var(--radius-lg, 10px);
+  overflow: hidden;
+  background: var(--hole);
+}
+.rc-run-image > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  pointer-events: none;
+  user-select: none;
+}
+/* 新帧加载完成后淡入盖住旧帧 */
+.rc-run-image > img[data-incoming] { opacity: 0; transition: opacity .45s ease; }
+.rc-run-image > img[data-incoming][data-visible] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .rc-run-image > img[data-incoming] { transition-duration: .01s; } }
+.rc-run-caption, .rc-run-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--tx3);
+  font-variant-numeric: tabular-nums;
+}
+/* 工作台左栏：小缩略图与说明同一行 */
+.rc-run[data-variant="compact"] .rc-run-frame { flex-direction: row; align-items: center; gap: 8px; }
+.rc-run-image[data-compact] { flex: none; width: 96px; border-radius: 6px; }
+
+/* 需求核对行（契约 §14）：成片卡底部一行小字，可展开逐项清单；状态点颜色由 .fm-dot[data-s] 决定。 */
+.rc-stack { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 520px; }
+.rc-checks { min-width: 0; font-size: 11px; line-height: 16px; color: var(--tx2); }
+.rc > .rc-checks { border-top: .5px solid var(--line); padding: 2px 6px 4px 12px; }
+.rc-checks[data-variant="compact"] { padding: 0 6px 0 4px; }
+.rc-checks-line { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; }
+.rc-checks-text { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.rc-checks[data-s="failed"] .rc-checks-text { color: var(--bad); }
+.rc-checks-list { display: flex; flex-direction: column; gap: 2px; margin: 0 0 4px; padding: 0; list-style: none; }
+.rc-checks-list > li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; min-width: 0; }
+.rc-checks-list > li > .fm-dot { align-self: center; }
+.rc-checks-state { flex: none; color: var(--tx3); }
+.rc-checks-list > li[data-s="missing"] .rc-checks-state { color: var(--bad); }
+.rc-checks-label { min-width: 0; color: var(--tx); overflow-wrap: anywhere; }
+.rc-checks-detail { min-width: 0; color: var(--tx3); font-variant-numeric: tabular-nums; }
+.rc-checks-note { color: var(--tx3); padding-left: 11px; }

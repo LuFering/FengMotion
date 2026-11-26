@@ -1,4 +1,6 @@
 import type { AgentReference } from '@/api/studioApi'
+import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
+import { uploadRefLabel } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
 
 /* ── 输入框上方的引用条：只列参考素材与上下文引用 ───────────────────
    R5 F3-2：修改目标只有一处 —— 目标胶囊（与提交同源）。这里**永远不再列出 role=target 的引用**，
@@ -6,13 +8,15 @@ import type { AgentReference } from '@/api/studioApi'
    R5 F4-1：「引用资源」「清空」已并进输入框内左下的「+」（LeiBoxComposer addMenu），
    这里不再画自己的「+」；没有可列的引用时整条不渲染，不空占一行。 */
 export function ReferenceChips({ references, onRemoveReference, onLocateReference,
-  onToggleReferenceRole }:
+  onToggleReferenceRole, onUpdateReference }:
   { references: AgentReference[]
     onRemoveReference: (id: string) => void; onLocateReference: (ref: AgentReference) => void
-    onToggleReferenceRole: (id: string) => void }) {
+    onToggleReferenceRole: (id: string) => void
+    /** 原地替换一条引用（上传文件改用途）；不传则不显示用途切换 */
+    onUpdateReference?: (ref: AgentReference) => void }) {
   /* 三库引用单独标出来：它们决定 agent 会去读哪个文件、哪一段，
      和画面位置引用不是一回事。 */
-  const libraryKinds = new Set(['asset', 'reference', 'technique'])
+  const libraryKinds = new Set(['asset', 'reference', 'technique', 'upload'])
   const shown = references.filter((ref) => ref.role !== 'target')
   if (shown.length === 0) return null
   return (
@@ -27,6 +31,11 @@ export function ReferenceChips({ references, onRemoveReference, onLocateReferenc
                     if (libraryKinds.has(ref.kind)) return
                     onLocateReference(ref)
                   }}>{ref.label}</button>
+          {ref.kind === 'upload' && onUpdateReference && (
+            <UploadPurposeSelect name={ref.name ?? ref.label} mimeType={ref.mimeType ?? (ref.purpose === 'audio' ? 'audio/mpeg' : undefined)}
+                                 purpose={ref.purpose}
+                                 onChange={(p) => onUpdateReference({ ...ref, purpose: p, label: uploadRefLabel(ref.name ?? ref.fileId, p) })} />
+          )}
           <button type="button" title="移除引用" onClick={() => onRemoveReference(ref.id)}>×</button>
         </span>
       ))}

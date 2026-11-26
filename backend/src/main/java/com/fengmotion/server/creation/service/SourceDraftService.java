@@ -1,15 +1,19 @@
 package com.fengmotion.server.creation.service;
 
 import java.nio.file.Path;
+import java.util.function.Function;
 
 import org.springframework.stereotype.Service;
 
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.project.service.ProjectSourceSnapshots;
+import com.fengmotion.server.project.service.ProjectWorktreeService;
 import com.fengmotion.server.project.service.SourceEditSession;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SourceDraftService {
@@ -22,19 +26,85 @@ public class SourceDraftService {
 
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline) {
+        return run(root, request, instruction, resources, agent, projectId, shotTimeline, null);
+    }
+
+    /**
+     * @param metaReader 读合成实际规格（时长、尺寸）的回调；为 null 时不做需求核对（只改工作稿或旧调用方）
+     */
+    public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
+            ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
+            Function<Path, RequirementChecks.Meta> metaReader) {
         try (var workspace = SourceEditSession.open(snapshots,root,request.sourceHash())) {
-            String scopedInstruction = instruction
-                            + "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
-                            + "其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。";
-            var outcome = shotTimeline
-                    ? agent.runShotFilm(workspace.path(), scopedInstruction, resources, request.previewImage(), projectId, request.sessionId(), request.requestId(), request.engineSelection())
-                    : agent.run(workspace.path(), scopedInstruction, resources, request.previewImage(), projectId, request.sessionId(), request.requestId(), request.engineSelection());
+            /* 上传附件放进这份副本：public/uploads 随 Agent 的改动一起写回、进入指纹与版本快照。
+               放完记下基线 —— Agent 没改代码时，只多出附件不算改动。 */
+            var prepared = UploadReferences.prepare(workspace.path(), resources);
+            if (prepared != resources) workspace.markPrepared();
+            resources = prepared;
+            /* 截帧自检硬上限：写在副本 .fengmotion 下，不进指纹、不写回；修改类任务额度更少。 */
+            boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
+            StillsBudget.write(workspace.path(), StillsBudget.limit(edit));
+
+            /* 需求核对只在会出片的轮次做：从用户原话提取可核对项，列进指令并写进 qa/requirements.json。 */
+            boolean checking = metaReader != null && !request.draftOnly();
+            var requirements = checking
+                    ? RequirementChecks.extract(RequirementChecks.sources(workspace.path(), request.intent()))
+                    : new RequirementChecks.Requirements(java.util.List.of());
+            if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
+
+            String workspaceNote = "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
+                    + "其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。";
+            String scopedInstruction = instruction + RequirementChecks.instructionBlock(requirements) + workspaceNote;
+            String startHash = ProjectWorktreeService.fingerprint(workspace.path());
+            var outcome = ask(agent, shotTimeline, workspace.path(), scopedInstruction, resources, request.previewImage(), projectId, request);
             requireRunning();
+
+            String reply = outcome.reply();
+            long elapsed = outcome.elapsedMs();
+            RequirementChecks.Result checks = null;
+            if (!requirements.isEmpty() && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
+                checks = verify(workspace.path(), requirements, metaReader);
+                if (checks.hasMissing()) {
+                    /* 有「未找到」项：把清单回灌给 Agent 补一轮（只此一次，自检额度沿用本轮剩余）。 */
+                    log.info("需求核对未满足，回灌补齐：project={} 缺={}", projectId, checks.missing());
+                    var followUp = ask(agent, shotTimeline, workspace.path(),
+                            RequirementChecks.followUpInstruction(checks) + workspaceNote, resources, null, projectId, request);
+                    requireRunning();
+                    if (followUp.reply() != null && !followUp.reply().isBlank()) reply = followUp.reply();
+                    elapsed += followUp.elapsedMs();
+                    checks = verify(workspace.path(), requirements, metaReader).withFollowUp();
+                }
+                RequirementChecks.writeResult(workspace.path(), checks);
+                log.info("需求核对：project={} 通过 {}/{} 缺={} 无法核对={}", projectId, checks.passed(), checks.total(),
+                        checks.missing(), checks.unverifiable());
+            }
+            int stillsUsed = StillsBudget.used(workspace.path());
+
             String hash=workspace.apply(()-> { requireRunning();return false; });
             boolean changed=!workspace.beforeHash().equals(hash);
-            return new CreateAgentRunner.AgentOutcome(outcome.reply(), outcome.elapsedMs(), outcome.hasEntry(),
-                    outcome.hasConfig(), changed, workspace.beforeHash(), hash);
+            return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
+                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed);
         }
+    }
+
+    private static CreateAgentRunner.AgentOutcome ask(CreateAgentRunner agent, boolean shotTimeline, Path workspace, String instruction,
+            ResourceContextBuilder.ResourceContext resources, String image, String projectId, CreateRequest request) {
+        return shotTimeline
+                ? agent.runShotFilm(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection())
+                : agent.run(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection());
+    }
+
+    /** 对照工作副本核对；读不到规格时时长/画幅记为「无法自动核对」，不阻断出片。 */
+    private static RequirementChecks.Result verify(Path workspace, RequirementChecks.Requirements requirements,
+            Function<Path, RequirementChecks.Meta> metaReader) {
+        RequirementChecks.Meta meta = null;
+        try {
+            meta = metaReader.apply(workspace);
+        } catch (RuntimeException failure) {
+            requireRunning();
+            log.warn("需求核对读取合成规格失败（时长/画幅记为无法核对）：{}", failure.getMessage());
+        }
+        return RequirementChecks.verify(requirements, RequirementChecks.sourceText(workspace), meta);
     }
 
     private static void requireRunning() {

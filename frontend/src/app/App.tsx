@@ -6,6 +6,7 @@ import { useSessions } from '@/features/chat/hooks/useSessions'
 import { useProjects } from '@/features/project/hooks/useProjects'
 import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
+import { buildAppSearch, historyModeFor, locationFor, readAppLocation, type AppLocation } from '@/app/appLocation'
 import { AppShell } from '@/app/AppShell'
 import { SettingsScreen } from '@/features/settings/SettingsScreen'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
@@ -213,7 +214,7 @@ function AppContent() {
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
   }, [navigation, openList])
-  const [homeTransfer, setHomeTransfer] = useState<{ sessionId: string; draft: string; files: { file: File; kind: 'file' | 'image' | 'video' }[]; intent: 'create' | 'chat' } | null>(null)
+  const [homeTransfer, setHomeTransfer] = useState<{ sessionId: string; draft: string; files: { file: File; kind: 'file' | 'image' | 'video'; purpose?: 'reference' }[]; intent: 'create' | 'chat' } | null>(null)
   const homeStarting = useRef(false)
   const homePreparedProject = useRef<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -300,16 +301,44 @@ function AppContent() {
     /* 侧栏隐藏状态的恢复见上方「窄窗自动收起」effect */
     document.body.classList.toggle('flowon', view === 'production')
   }, [view, settings.theme])
-  /* 调试直达参数（?view=&project=&session=）只管首屏：用户一离开它指定的视图或项目就从地址栏清掉，
-     否则从「还没有打开的项目」点出口后地址仍停在原参数，一刷新又回到空态。 */
+  /* 视图 / 项目 / 会话 ⇄ 地址栏（J1-4）：刷新或 Electron 重载回到原处，不再按 startView 掉回首页。
+     换视图 pushState（可后退），同视图换项目/会话 replaceState；拼装规则见 app/appLocation.ts。
+     首屏仍由 initialQuery 读入（上方 view / openProject / deepLinkSession）。 */
+  const sessionInUrl = view === 'production' ? activeWorkbenchSessionId : threads.activeId
+  const lastLocation = useRef<AppLocation | null>(null)
+  const urlFor = (loc: AppLocation) => `${window.location.pathname}${buildAppSearch(loc, window.location.search)}${window.location.hash}`
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search)
-    if (!q.has('view') && !q.has('project') && !q.has('session')) return
-    if (q.get('view') === view && (q.get('project') ?? null) === openProject) return
-    q.delete('view'); q.delete('project'); q.delete('session')
-    const rest = q.toString()
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
-  }, [view, openProject])
+    const next = locationFor({ view, project: openProject, session: sessionInUrl ?? null })
+    const mode = historyModeFor(lastLocation.current, next)
+    lastLocation.current = next
+    if (mode === 'none') return
+    const url = urlFor(next)
+    if (url === `${window.location.pathname}${window.location.search}${window.location.hash}`) return
+    if (mode === 'push') window.history.pushState(window.history.state, '', url)
+    else window.history.replaceState(window.history.state, '', url)
+  }, [view, openProject, sessionInUrl])
+  /* 浏览器 / 壳的后退前进：地址已经变了。有未保存内容时先把地址改回当前处，再交给离开守卫；
+     用户选「留下」就停在原处，选「放弃 / 保存后离开」才切过去。 */
+  const setActiveSession = threads.setActiveId
+  useEffect(() => {
+    const onPop = () => {
+      const read = readAppLocation(window.location.search)
+      const rawView = read?.view ?? loadSettings().startView
+      const target = locationFor({ view: rawView in VIEW_META ? rawView : 'home', project: read?.project ?? null, session: read?.session ?? null })
+      const here = lastLocation.current
+      if (navigation.hasUnsaved() && here) window.history.pushState(window.history.state, '', urlFor(here))
+      navigation.request(() => {
+        lastLocation.current = target
+        window.history.replaceState(window.history.state, '', urlFor(target))
+        if (target.project) setOpenProject(target.project)
+        if (target.session) setActiveSession(target.session)
+        if (target.view === 'conversation') setProjectHome(false)
+        setView(target.view as View)
+      })
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [navigation, setActiveSession])
   /** 设置即改即存（loadSettings 读回；旧版 fengmotion:theme 由它迁移） */
   useEffect(() => { saveSettings(settings) }, [settings])
   /** 开发构建挂 window.__fengmotionTheme，给三主题验收用（契约见 app/themeDebug.ts）；生产构建不挂 */
