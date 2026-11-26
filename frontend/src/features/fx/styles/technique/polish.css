@@ -149,44 +149,7 @@ html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .fx-modal, + .fx-wf,
 .fxlib .fx-grid .fxc-media .silent-media-preview > img { transition: transform .5s var(--eo); }
 .fxlib .fx-grid .fxc-poster:hover .fxc-media .silent-media-preview > img { transform: scale(1.03); }
 
-/* 详情：预览限高，主图完整显示，同图虚化铺底 */
-.fx-modal .fx-preview { aspect-ratio: auto; height: min(320px, 38vh); border-radius: 0; background: #08090b; }
-.fx-modal .fx-preview img.fx-preview-main { object-fit: contain; z-index: 1; }
-.fx-modal .fx-preview video { z-index: 2; object-fit: contain; }
-.fx-modal .fx-preview img.fx-preview-bg { object-fit: cover; filter: blur(28px) saturate(1.15); transform: scale(1.18); opacity: .42; }
-.fx-modal .fx-preview-toggle, .fx-modal .fx-preview-caption { z-index: 3; }
-
-/* 详情：标题 + 说明 + 操作吸顶（正文 .fx-drawer-body 内边距 18/22） */
-.fx-modal .fxm-top {
-  position: sticky; top: -18px; z-index: 4;
-  margin: -18px -22px 0; padding: 16px 22px 14px;
-  background: var(--surf);
-  border-bottom: 1px solid var(--line);
-}
-.fx-modal .fx-drawer-body > .fxm-sec { margin-top: 2px; }
-.fx-modal .fxm-head h2 { font-size: 17px; font-weight: 600; }
-.fx-modal .fxm-intent { margin-top: 8px; }
-.fx-modal .fxm-actions { margin-top: 14px; }
-.fx-modal .fxm-actions .fx-btn { height: 32px; padding: 0 13px; font-weight: 550; }
-.fx-modal .fxm-actions .fx-btn.is-primary { flex: none; }
-.fx-modal .fxm-actions .fx-btn.is-primary:disabled { background: var(--sel); color: var(--acc-tx); filter: none; cursor: default; }
-.fx-modal .fx-io .num { font-family: inherit; font-variant-numeric: tabular-nums; }
-.fx-modal .fx-io a { color: var(--acc-tx); text-decoration: none; }
-.fx-modal .fx-io a:hover { text-decoration: underline; }
-
-/* 详情：上一条 / 下一条，与关闭键同一款深色底 */
-.fx-modal-nav {
-  position: absolute; top: 10px; right: 46px; z-index: 5;
-  display: inline-flex; align-items: center; height: 28px; padding: 0 2px;
-  border: 1px solid rgb(255 255 255 / .16); border-radius: 8px;
-  background: rgb(0 0 0 / .5); backdrop-filter: blur(6px); color: #fff;
-}
-.fx-modal-navbtn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: inherit; }
-.fx-modal-navbtn:hover:not(:disabled) { background: rgb(255 255 255 / .12); }
-.fx-modal-navbtn:disabled { opacity: .32; cursor: default; }
-.fx-modal-navbtn:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-.fx-modal-count { min-width: 56px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: rgb(255 255 255 / .78); }
-.fx-modal:not(:has(.fx-preview)) .fxm-head { padding-right: 150px; }
+/* 详情弹窗的布局与排版统一在 detail-dialog.css（2026-11-25 改为左右两栏） */
 
 /* ═══ 第三轮 · 弹窗、多选、状态与窄屏（方案 §9） ═══════════════════ */
 

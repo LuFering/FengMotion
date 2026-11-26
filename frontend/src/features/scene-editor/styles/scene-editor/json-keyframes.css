@@ -1,10 +1,12 @@
 /* ── JSON 就地编辑 ──────────────────────────────────────────── */
 .se-json-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin-left: 4px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--tx2);
-  padding: 3px 7px;
+  padding: 5px 8px;
   border-radius: 4px;
   border: 1px solid var(--line);
 }

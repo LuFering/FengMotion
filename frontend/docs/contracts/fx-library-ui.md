@@ -24,7 +24,7 @@
 | `intent` | 第三行，一行省略；空则不显示 | 标题下说明 |
 | `previewImageUrl` → 原始场景封面 | 画面，二者择一，前者优先 | 预览区，同一张图 |
 | `previewVideoUrl` | 悬停/聚焦时静音播放 | 播放按钮 |
-| `execType` / `execLabel` | 全部相同则不显示，否则首行附注 | 操作行旁的标签，带「来源库声明」提示 |
+| `execType` / `execLabel` | 全部相同则不显示，否则首行附注 | 详情右栏标题下方、原名旁的标签，带「来源库声明」提示 |
 | `executionStatus` | 不显示 | 非 `available` 时保留「尚未接入执行适配器，不能一键运行」 |
 | `sourceProject` / `sourceUrl` / `version` / 许可 | 不显示 | 技术细节 |
 | `userState.favorited` | 星标 | 收藏按钮 |

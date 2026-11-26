@@ -32,7 +32,7 @@ export function LibraryDrawer({
 
   /* 把浮层的垂直中心对到「更多」按钮的中心，并夹在视口内 */
   useLayoutEffect(() => {
-    if (!open) return
+    if (!open) { setTop(null); return }
     const place = () => {
       const anchor = document.querySelector(ANCHOR_SEL)
       const h = asideRef.current?.offsetHeight ?? 0
@@ -46,11 +46,26 @@ export function LibraryDrawer({
     return () => window.removeEventListener('resize', place)
   }, [open])
 
-  /* 打开时焦点落到第一项：键盘用户不用先 Tab 几次才能进去 */
+  /* 打开时焦点落到第一项：键盘用户不用先 Tab 几次才能进去。
+     要等浮层定位完（top 有值、visibility 不再是 hidden）才能聚焦，
+     否则对不可见元素 focus 无效，焦点停在「更多」上。 */
+  const placed = top !== null
   useEffect(() => {
-    if (!open) return
-    const t = window.setTimeout(() => firstRef.current?.focus(), 40)
-    return () => window.clearTimeout(t)
+    if (!open || !placed) return
+    const raf = window.requestAnimationFrame(() => firstRef.current?.focus())
+    return () => window.cancelAnimationFrame(raf)
+  }, [open, placed])
+
+  /* 关闭后焦点回到「更多」按钮：否则 Esc / 点空白关掉后焦点掉到 body，
+     键盘用户要从页面开头重新 Tab。只在 open 由 true 变 false 时还焦点。 */
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (open) { wasOpen.current = true; return }
+    if (!wasOpen.current) return
+    wasOpen.current = false
+    const anchor = document.querySelector<HTMLElement>(ANCHOR_SEL)
+    /* 选中某个库会切视图：焦点已被新页面接走时不抢回来 */
+    if (anchor && (document.activeElement === document.body || document.activeElement === null)) anchor.focus()
   }, [open])
 
   /* Esc 关闭 */

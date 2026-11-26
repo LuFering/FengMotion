@@ -4,6 +4,7 @@ import { evaluateGate, type GateEval, type WorkflowDef } from '@/features/workfl
 import { GATE_DEFS } from '@/features/workflow/model/workflowTemplates'
 import type { Edge, ReactFlowInstance, Node } from '@xyflow/react'
 import type { FmNode } from '@/features/workflow/model/editorNodes'
+import { fitCanvas, layoutNodes, reframeCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 
 export interface UseEditorEffectsArgs {
   edges: Edge[]
@@ -104,37 +105,44 @@ export function useEditorEffects({ edges, flow, initial, initialFramed, markDirt
     const shown = flow.getNodes().filter((n) => n.type !== 'lane' && (!initial || initial.path !== 'structured' || n.parentId === 'lane-0'))
     /* 首次打开：尽量按 100% 显示，太宽才缩小，最低 75%（再小端口字就读不清了；放不下的部分拖一下就能看到） */
     /* 适应完成前画布内容是隐藏的（workflow-editor.css `data-framed`），打开时不再先闪一帧 100% */
-    void flow.fitView({ nodes: shown.map((n) => ({ id: n.id })), padding: 0.14, minZoom: initial?.path === 'structured' ? 0.2 : 0.75, maxZoom: 1 })
+    /* 按安全区取景：底部工具条下面不放节点 */
+    void fitCanvas(flow, wrapRef.current, { nodes: shown.map((n) => ({ id: n.id })), minZoom: initial?.path === 'structured' ? 0.2 : 0.75 })
       .finally(() => wrapRef.current?.setAttribute('data-framed', ''))
   }, [nodesInitialized, flow, initial])
 
   useEffect(() => {
-    if (!nodesInitialized || !wrapRef.current) return
+    const host = wrapRef.current
+    if (!nodesInitialized || !host) return
     let frame = 0
     let viewport = `${window.innerWidth}:${window.innerHeight}`
-    let width = wrapRef.current.clientWidth
+    let size = { width: host.clientWidth, height: host.clientHeight }
     const observer = new ResizeObserver(() => {
+      const wrap = wrapRef.current
+      if (!wrap) return
       const next = `${window.innerWidth}:${window.innerHeight}`
-      const nextWidth = wrapRef.current?.clientWidth ?? width
+      const nextSize = { width: wrap.clientWidth, height: wrap.clientHeight }
       if (next === viewport) {
-        /* 窗口没变、画布变窄或变宽（左栏 / 检查器开合）：平移半个差值，画面中心不跟着跑 */
-        if (nextWidth !== width) {
-          const { x, y, zoom } = flow.getViewport()
-          void flow.setViewport({ x: x + (nextWidth - width) / 2, y, zoom })
-          width = nextWidth
+        /* 窗口没变、画布尺寸变了（左栏 / 检查器 / 运行记录开合）：原来整张图都看得见，就按新区域重新适配，
+           两侧节点不会被截或被盖；正放大看局部时只平移半个宽度差，画面中心不跟着跑 */
+        if (nextSize.width !== size.width || nextSize.height !== size.height) {
+          if (!reframeCanvas(flow, wrap, size, nextSize) && nextSize.width !== size.width) {
+            const { x, y, zoom } = flow.getViewport()
+            void flow.setViewport({ x: x + (nextSize.width - size.width) / 2, y, zoom })
+          }
+          size = nextSize
         }
         return
       }
       viewport = next
-      width = nextWidth
+      size = nextSize
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        void flow.fitView({ nodes: flow.getNodes().filter((n) => n.type !== 'lane').map((n) => ({ id: n.id })), padding: 0.16, minZoom: 0.2, maxZoom: 1 })
+        void fitCanvas(flow, wrapRef.current, { nodes: layoutNodes(flow).map((n) => ({ id: n.id })) })
       })
     })
-    observer.observe(wrapRef.current)
+    observer.observe(host)
     return () => { cancelAnimationFrame(frame); observer.disconnect() }
-  }, [nodesInitialized, flow])
+  }, [nodesInitialized, flow, wrapRef])
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 760px)')

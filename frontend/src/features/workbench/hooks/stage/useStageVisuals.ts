@@ -4,7 +4,6 @@ import { stageState, type StageVisual } from '@/features/workbench/model/stageVi
 import { studioHttpApi } from '@/api'
 import { workflowService } from '@/features/workflow/services/workflowService'
 import { versionSeriesOf, resolveProjectVersion, findProjectVersionVisual, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
-import { materialShelves } from '@/features/workbench/model/materialDeck'
 import { contentOutline } from '@/features/workbench/model/contentOutline'
 import { registerComposer } from '@/features/assets/hooks/usePendingAssets'
 import { deliveredReferences } from '@/features/creation/services/creationResources'
@@ -17,7 +16,6 @@ import type { AgentReference } from '@/api/studioApi'
 export interface UseStageVisualsArgs {
   currentSceneState: ProjectSceneState | null
   editorPreviews: StageVisual[]
-  progressWorkflow: WorkflowDef | null
   projectId: WorkbenchProps['projectId']
   projectWorkflows: WorkflowDef[]
   referencesEdited: React.RefObject<boolean>
@@ -32,7 +30,7 @@ export interface UseStageVisualsArgs {
  * 画面区的画面列表与版本基准：合并场景版本、编辑器试片与工作流产物，区分当前工程版本、可导出整片与可对比的两版；
  * 另提供素材卡与内容大纲，并接收从别处投递来的引用。
  */
-export function useStageVisuals({ currentSceneState, editorPreviews, progressWorkflow, projectId, projectWorkflows, referencesEdited, runsTick, sceneVersions, setReferences, stageLive, workflowsSnapshot }: UseStageVisualsArgs) {
+export function useStageVisuals({ currentSceneState, editorPreviews, projectId, projectWorkflows, referencesEdited, runsTick, sceneVersions, setReferences, stageLive, workflowsSnapshot }: UseStageVisualsArgs) {
   /* 场景版本自带的视频：修改/创建任务真正提交过的那条片子。
      它与工作流产物是两条来源，但用户只关心「现在这条片子长什么样」，
      所以并进同一份画面列表；origin 标成 scene，让界面能说清它是哪来的。 */
@@ -169,12 +167,6 @@ export function useStageVisuals({ currentSceneState, editorPreviews, progressWor
   /* 能导出的前提是这次制作真有整片那一档，且不是过期版本。
      试片、测试帧不能导出：那不是整片，导出来用户会以为拿到成片了。 */
   const stageDeliverable = Boolean(deliverableLead)
-  /* 资料页那摞素材卡：本项目真实文件按格式堆叠，外加一张「缺失 / 不可用」。
-     工作流引用节点绑定了哪些，卡片上如实标出（不吹成「AI 精选」）。 */
-  const materials = useMemo(
-    () => materialShelves(projectId, progressWorkflow?.nodes.find((n) => n.type === 'refs')?.params.assetIds as string[] ?? []),
-    [projectId, progressWorkflow],
-  )
 
   /* 内容页的行：整片之外，这部片真实有哪些内容单元。
      只读工作流运行产物（见 data/contentOutline.ts）。监看区的问题定位也用同一份行。
@@ -192,5 +184,5 @@ export function useStageVisuals({ currentSceneState, editorPreviews, progressWor
     })
     return () => registerComposer(null)
   }, [])
-  return { outline, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, materials, projectVersionNumber, projectVersionVisual, sceneVisuals, comparablePair }
+  return { outline, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, projectVersionNumber, projectVersionVisual, sceneVisuals, comparablePair }
 }

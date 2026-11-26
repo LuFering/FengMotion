@@ -3,7 +3,8 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Link04, Target01 } from '@untitledui/icons'
 import '@/features/chat/styles/components/target-pill.css'
 import type { TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
-import { resolveSendPlan, describeSendPlan } from '@/features/chat/model/sendPlan'
+import { resolveSendPlan, describeSendPlan, selectedComposeMode } from '@/features/chat/model/sendPlan'
+import { formatMediaTime, formatTenths } from '@/shared/lib/time'
 
 export interface TargetSummaryPillProps {
   /** 目标版本号 */
@@ -41,7 +42,7 @@ export interface TargetSummaryPillProps {
   onViewLead?: () => void
   /** 恢复工程至此历史版本 */
   onRestoreVersion?: (version: number) => void
-  /** 显式移除目标（转为全局修改/普通对话） */
+  /** 显式移除目标（修改模式下改回整片；只提问时不再带画面引用） */
   onRemoveTarget?: () => void
   /** 清理时间段选区 */
   onClearRange?: () => void
@@ -61,15 +62,14 @@ export interface TargetSummaryPillProps {
   layoutMode?: 'compact' | 'normal'
 }
 
+/** 工作台统一读数 m:ss.s（R5 F4-2，与时间线 / 对比同一把尺子）；精确毫秒见 {@link fmtPrecise}，放悬停 */
 function fmtClock(seconds: number | undefined): string {
-  if (seconds === undefined || isNaN(seconds)) return '00:00'
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  const ms = Math.floor((seconds % 1) * 1000)
-  if (ms > 0) {
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0').slice(0, 2)}`
-  }
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  if (seconds === undefined || isNaN(seconds)) return '0:00.0'
+  return formatTenths(seconds)
+}
+function fmtPrecise(seconds: number | undefined): string {
+  if (seconds === undefined || isNaN(seconds)) return '00:00.000'
+  return formatMediaTime(seconds)
 }
 
 export function TargetSummaryPill({
@@ -112,9 +112,8 @@ export function TargetSummaryPill({
   }, [expanded])
 
   /* 意图与去向一律来自共享判定（{@link resolveSendPlan}），本组件不再自己算。
-     历史 bug 就出在这里：组件默认 `?? 'modify'`，于是「没有目标、没有意图」
-     的普通对话被显示成「修改全局工程」，而实际发送走的是普通对话 ——
-     界面在说谎。现在显示什么、发出去是什么，是同一个函数的同一个结果。 */
+     历史 bug：组件与发送各写一套判定，显示与实际发送分叉。
+     现在显示什么、发出去是什么，是同一个函数的同一个结果。 */
   const plan = resolveSendPlan({
     targetSnapshot: targetSnapshot ?? null,
     draftIntent,
@@ -123,14 +122,10 @@ export function TargetSummaryPill({
     isServerSession,
   })
   const planCopy = describeSendPlan(plan)
-  /* 按钮高亮必须反映**用户实际的选择**，不能拿判定结果反推：
-     blocked 状态下判定既不是 chat 也不是 modify，若映射成「提问」，
-     用户会以为自己选的是提问，而他其实选的是修改 —— 只是缺条件发不出去。
-
-     但**没有显式选择时也不能默认高亮「修改」**：那种状态的发送计划是普通对话，
-     高亮修改会让用户以为自己在改工程。所以三态：明确修改 / 明确提问 / 未选择。 */
-  const explicitIntent = targetSnapshot?.intentAction ?? draftIntent
-  const selectedIntent: 'modify' | 'query' | null = explicitIntent ?? null
+  /* 按钮高亮反映**用户的选择**，与发送判定同一个函数（selectedComposeMode）：
+     只有两态 —— 修改工程（缺省，高亮）/ 只提问（显式选择）。
+     blocked 状态下用户选的仍是修改，只是缺条件发不出去，所以仍高亮「修改工程」。 */
+  const selectedIntent: 'modify' | 'query' = selectedComposeMode(targetSnapshot, draftIntent) === 'ask' ? 'query' : 'modify'
 
   // 综合从 targetSnapshot 或独立 props 获取有效数据
   const effectiveVersion = targetSnapshot?.version ?? (version !== undefined && version !== null ? Number(version) : null)
@@ -193,13 +188,9 @@ export function TargetSummaryPill({
   /* 拦截态：直接说清「先确认目标 / 先关联项目」。
      不能落到下面的「全局工程」分支 —— 那会让人以为这次要改整个工程，
      而实际上这条消息根本发不出去。 */
+  /* 只提问时胶囊同样显示所引用的目标（发送时作为上下文带上），不再有「普通对话」空胶囊。 */
   if (plan.kind === 'blocked') {
     parts.push(planCopy.label)
-  } else if (plan.kind === 'chat') {
-    /* 普通对话没有目标可讲：不要退回去显示「全局工程」——
-       那会被读成「这次要改整个工程」。 */
-    if (effectiveRange) parts.push(`${fmtClock(effectiveRange.start)}–${fmtClock(effectiveRange.end)}`)
-    if (hasBbox) parts.push('画面区域')
   } else if (effectiveRange) {
     parts.push(`${fmtClock(effectiveRange.start)}–${fmtClock(effectiveRange.end)}`)
   } else if (effectiveScope === 'project') {
@@ -208,9 +199,9 @@ export function TargetSummaryPill({
         ? (isHistorical
             ? `基准工程已更新至 v${stageLeadVersion}`
             : (effectiveSeries === 'scene' && (!effectiveConfirmed || versionUnconfirmed)
-                ? '全局工程 · 版本待确认'
-                : (targetSnapshot && !effectiveSeries ? '全局工程 · 来源未记录' : '全局工程')))
-        : '全局工程 · 尚无版本',
+                ? '整片 · 版本待确认'
+                : (targetSnapshot && !effectiveSeries ? '整片 · 来源未记录' : '整片')))
+        : '整片 · 尚无版本',
     )
   } else {
     parts.push('当前画面')
@@ -225,15 +216,15 @@ export function TargetSummaryPill({
     parts.push(`${extraRefs.length}个素材`)
   }
 
-  /* 普通对话没有目标可描述：直接说清「这次不改工程」，
-     不能留一个空胶囊 —— 空白会被读成「目标信息缺失」。 */
   if (parts.length === 0) parts.push(planCopy.label)
 
-  const summary = parts.join(' · ')
+  /* 没有指认时胶囊写「vN 整片」：版本与范围连成一个词组，读起来就是这次提交的目标。 */
+  const summary = parts.length >= 2 && parts[1] === '整片' && /^v\d+$/.test(parts[0])
+    ? [`${parts[0]} 整片`, ...parts.slice(2)].join(' · ')
+    : parts.join(' · ')
 
-  /* 移除目标之后会变成什么，要按**真实判定**说，不能一律承诺「转为全片修改」：
-     用户若已选「关于此提问」，移除目标后其实是普通对话（不改工程）。
-     说成「转为全片修改」会让人以为移除反而触发了修改。 */
+  /* 移除目标之后会变成什么，要按**真实判定**说：只提问时移除后仍是只提问，
+     不能一律承诺「改回整片」。 */
   /* 移除只清快照（见 onRemoveTarget），草稿级意图会**保留**；
      之后的发送判定读的就是草稿级那份。所以这里必须按「移除后真实留下的意图」算，
      不能优先沿用快照里的意图 —— 两者不同时，提示会和实际结果不一致。 */
@@ -246,10 +237,10 @@ export function TargetSummaryPill({
   })
   const afterRemoveCopy = describeSendPlan(afterRemove)
   const removeHint = afterRemove.kind === 'modify'
-    ? (afterRemove.scope === 'project' ? '移除目标引用（转为整片工程修改）' : '移除目标引用')
-    : afterRemove.kind === 'chat'
-      ? '移除目标引用（移除后为普通对话，不改工程）'
-      : `移除目标引用（移除后${afterRemoveCopy.label}）`
+    ? (afterRemove.scope === 'project' ? '移除目标（改回整片）' : '移除目标')
+    : afterRemove.kind === 'ask'
+      ? '移除目标（只提问，不带画面引用）'
+      : `移除目标（移除后${afterRemoveCopy.label}）`
   const isCustomized = Boolean(effectiveRange || hasBbox || effectiveScope !== 'project' || isHistorical)
 
   const handleRemoveClick = (e: React.MouseEvent) => {
@@ -274,9 +265,9 @@ export function TargetSummaryPill({
     { value: 'modify', label: '修改工程', title: '发送时会真实修改视频工程' },
     { value: 'query', label: '只提问', title: '只在对话里回答，不修改视频工程' },
   ]
-  const toneOf = planCopy.tone === 'modify' ? 'modify' : planCopy.tone === 'blocked' ? 'blocked' : 'neutral'
+  const toneOf = planCopy.tone
   const rangeText = plan.kind !== 'modify'
-    ? (effectiveRange || hasBbox ? '仅作为提问参考，不产生修改' : '不涉及修改范围')
+    ? (effectiveRange || hasBbox ? '仅作为提问参考，不修改工程' : '不修改工程')
     : effectiveRange
       ? `${fmtClock(effectiveRange.start)} – ${fmtClock(effectiveRange.end)}`
       : effectiveScope === 'project'
@@ -285,7 +276,7 @@ export function TargetSummaryPill({
 
   return (
     <div className={`wb-target-pill-wrap tp${layoutMode === 'normal' ? ' tp--normal' : ''}`} ref={wrapRef}>
-      <div className="tp-bar">
+      <div className="tp-bar" role="group" aria-label="这条消息怎么发">
         {/* 目标胶囊：写清这次发送的去向；点开看基准版本与范围 */}
         <div className="wb-target-pill tp-target" data-historical={isHistorical || undefined}>
           <button
@@ -296,7 +287,7 @@ export function TargetSummaryPill({
             onClick={() => setExpanded((v) => !v)}
           >
             <UiIcon icon={isHistorical ? SemIcons.warning : Target01} size="xs" className="tp-target-icon" />
-            <span className="tp-target-text">{summary}</span>
+            <span className="tp-target-text" title={effectiveRange ? `${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}` : undefined}>{summary}</span>
             <UiIcon icon={SemIcons.collapse} size="xs" className={`tp-caret${expanded ? ' is-open' : ''}`} />
           </button>
 
@@ -316,7 +307,7 @@ export function TargetSummaryPill({
         </div>
 
         {/* 意图切换：同一件事的两个互斥选项，用 radiogroup 语义 ——
-            看不到颜色的人也要能知道这句话发出去会不会改工程。未选择时两个都不高亮。 */}
+            看不到颜色的人也要能知道这句话发出去会不会改工程。总有一个高亮（缺省修改工程）。 */}
         {onIntentChange && (
           <div role="radiogroup" aria-label="这条消息的作用" className="tp-seg" data-value={selectedIntent ?? undefined}>
             {intentOptions.map((o) => (
@@ -334,10 +325,6 @@ export function TargetSummaryPill({
               </button>
             ))}
           </div>
-        )}
-        {/* 未显式选择时补一句真实去向；胶囊已经写着同一个去向时不再重复 */}
-        {onIntentChange && selectedIntent === null && summary !== planCopy.label && (
-          <span className="tp-hint">未选择：{planCopy.label === '普通对话' ? '按普通对话发送' : planCopy.label}</span>
         )}
       </div>
 

@@ -66,8 +66,17 @@ export interface ChatMessage {
   /** 这一轮的过程诊断（压缩 / token 上限 / 重试 / 中断），同一种只留最后一条；没有诊断或旧消息时不出现。
       带上它，重开会话后每条回复下面的提示还在。 */
   diagnostics?: ChatMessageDiagnostic[]
+  /** 这一轮的出片结论（与 SSE render 帧同形）；没有改工程或旧消息时不出现。 */
+  render?: ChatMessageRender
   createdAt: IsoDateTime
   demo?: DemoFlag
+}
+
+export interface ChatMessageRender {
+  state: 'rendered' | 'edited' | 'failed' | 'skipped'
+  version?: number
+  artifactPath?: string
+  message?: string
 }
 
 export interface ChatMessageDiagnostic {
@@ -110,4 +119,9 @@ export interface ChatMessageCreateRequest {
   attachments?: TaskAttachment[]
   /** 直接下达的修改约束；不传 = 用默认值。 */
   constraints?: ModificationConstraints
+  /**
+   * 发送模式（契约 frontend-cross-module §12.1）：`ask` = 只提问，后端对这一轮强制只读、不出片，
+   * `render` 结论为 `skipped`。缺省等于修改。
+   */
+  mode?: 'ask'
 }

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { subscribeDocuments, documentsStatus, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
+import { useNavigationGuard, useUnsavedEditor } from '@/shared/navigation/navigationGuardContext'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { createNativeDocument, documentFromSource, makeLayer } from './model/document'
 import { download, importDocument, loadManifest, readDocuments, saveDocument } from './services/sceneEditorService'
@@ -53,6 +55,12 @@ export function SceneEditorWorkspace({
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [savedAt, setSavedAt] = useState('')
+  /* 保存状态要如实：本机写失败、未同步到本机服务、尚未保存，三者都不能显示成「已保存」。 */
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [savedDoc, setSavedDoc] = useState<SceneDocument | null>(null)
+  const docStatus = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
+  /* 同一字段连续输入合并成一个撤销点：否则打「120」要按三次撤销。 */
+  const lastEdit = useRef<{ key: string; at: number } | null>(null)
   const undo = useRef<SceneDocument[]>([]),
     redo = useRef<SceneDocument[]>([])
   const [historySizes, setHistorySizes] = useState({ undo: 0, redo: 0 })
@@ -82,13 +90,16 @@ export function SceneEditorWorkspace({
       if (!doc) return false
       try {
         saveDocument(doc)
+        setSaveFailed(false)
+        setSavedDoc(doc)
         setLocals(readDocuments(projectId))
         setSavedAt(
           new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
         )
         return true
       } catch {
-        setMessage('本地保存失败，请导出场景文档备份。')
+        setSaveFailed(true)
+        setMessage('本机保存失败：修改仍在画布中，但没有写入本机。请先「导出参数 JSON」备份再离开。')
         return false
       }
     },
@@ -104,7 +115,10 @@ export function SceneEditorWorkspace({
     setElements([])
     setTime(Math.min(1.8, doc.durationSeconds * 0.5))
     setSavedAt('')
-    update(structuredClone(doc))
+    lastEdit.current = null
+    const copy = structuredClone(doc)
+    update(copy)
+    setSavedDoc(copy)
     setMessage('')
   }
   useEffect(() => {
@@ -123,6 +137,7 @@ export function SceneEditorWorkspace({
           if (confirmed) {
             current.current = confirmed
             setDocument(confirmed)
+            setSavedDoc(confirmed)
             setTime(Math.min(1.8, confirmed.durationSeconds * 0.5))
             /* 需要用户知道的前提留在编辑器里，而不是监看区那条一闪就没的提示。 */
             if (initialNotice) setMessage(initialNotice)
@@ -139,6 +154,7 @@ export function SceneEditorWorkspace({
         if (first) {
           current.current = first
           setDocument(first)
+          setSavedDoc(first)
           setTime(Math.min(1.8, first.durationSeconds * 0.5))
         }
       })
@@ -179,27 +195,40 @@ export function SceneEditorWorkspace({
     [rendered],
   )
   const checkpoint = () => {
+    lastEdit.current = null
+    const last = undo.current[undo.current.length - 1]
+    /* 拖动手势开始时已记过一次：内容没变就不重复记，否则撤销一次画面没变化。 */
+    if (last && current.current && JSON.stringify(last) === JSON.stringify(current.current)) return
     if (current.current) {
       undo.current = [...undo.current.slice(-49), structuredClone(current.current)]
       redo.current = []
       refreshHistory()
     }
   }
-  const change = (fn: (doc: SceneDocument) => SceneDocument, history = true) => {
+  const change = (fn: (doc: SceneDocument) => SceneDocument, history = true, coalesceKey?: string) => {
     if (!current.current || busy) return
-    if (history) checkpoint()
+    if (history) {
+      const now = Date.now()
+      const prev = lastEdit.current
+      const merge = Boolean(coalesceKey && prev && prev.key === coalesceKey && now - prev.at < 1000)
+      if (!merge) checkpoint()
+      lastEdit.current = coalesceKey ? { key: coalesceKey, at: now } : null
+    }
     update(stampEdit(fn(structuredClone(current.current))))
   }
   const changeLayer = (patch: Partial<EditorLayer>) =>
-    change((doc) => ({ ...doc, layers: doc.layers.map((l) => (l.id === selected ? { ...l, ...patch } : l)) }))
+    change((doc) => ({ ...doc, layers: doc.layers.map((l) => (l.id === selected ? { ...l, ...patch } : l)) }), true, `layer:${selected}:${Object.keys(patch).sort().join(',')}`)
   const changePatch = (patch: ElementPatch) => {
     if (!selected) return
     change((doc) => ({
       ...doc,
       patches: { ...doc.patches, [selected]: { ...doc.patches[selected], ...patch } },
-    }))
+    }), true, `patch:${selected}:${Object.keys(patch).sort().join(',')}`)
   }
   const historyMove = (back: boolean) => {
+    /* 渲染中文档已交给渲染器，撤销会让画布与正在渲染的内容不一致。 */
+    if (busy) return
+    lastEdit.current = null
     const from = back ? undo.current : redo.current,
       to = back ? redo.current : undo.current
     const next = from.pop()
@@ -208,6 +237,8 @@ export function SceneEditorWorkspace({
     update(next)
     refreshHistory()
     setPlaying(false)
+    /* 撤销后被选中的图层可能已不存在：选中框、图层树与属性面板要一起清掉，不能指向空对象。 */
+    if (next.engine === 'remotion' && selected && !next.layers.some((l) => l.id === selected)) setSelected(null)
   }
   const endPlayback = useCallback(() => setPlaying(false), [])
   const add = (kind: LayerKind) => {
@@ -273,7 +304,11 @@ export function SceneEditorWorkspace({
         setProgress,
       )
       download(result.blob, result.name)
-      setMessage(kind === 'still' ? '当前帧已导出为 PNG。' : '新视频已真实生成，并保存到素材库。')
+      setMessage(kind === 'still'
+        ? '当前帧已导出为 PNG。'
+        : result.record
+          ? `已生成试片「${result.record.sceneName} · 试片 ${result.record.revision}」，并保存到素材库。这是编辑器试片（局部试片），回到工作台后标为「编辑器试片 v${result.record.revision}」；它不是可交付整片，「导出最新版本」与「发布与验收」不会导出它。`
+          : '新视频已生成并保存到素材库。')
       if (result.record) {
         onRendered(result.record)
         setRendered({ url: URL.createObjectURL(result.blob), name: result.name })
@@ -296,6 +331,46 @@ export function SceneEditorWorkspace({
   const filteredAssets = assets.filter(
     (a) => a.mediaType === expectedKind && a.name.toLowerCase().includes(assetSearch.toLowerCase()),
   )
+  /* 未保存离开拦截：只读调用共享守卫。dirty 只在「画布内容尚未写入本机」或「本机服务同步失败」时为真。 */
+  const dirty = Boolean(document && (document !== savedDoc || saveFailed)) || Boolean(docStatus.error)
+  useUnsavedEditor({
+    name: document?.name ?? '未命名场景',
+    subject: '场景',
+    place: '场景编辑器',
+    dirty,
+    canSave: !busy,
+    save: async () => {
+      if (!persist(current.current)) return false
+      await flushLocalDocuments()
+      return true
+    },
+  })
+  const navigation = useNavigationGuard()
+  const closing = useRef(false)
+  const requestClose = () => {
+    if (closing.current) return
+    closing.current = true
+    setPlaying(false)
+    /* 先就地保存，再等本机服务的 PUT 真正落定：persist() 只是把 PUT 排进队列，
+       紧接着同步读 documentsStatus().error 永远是空的，保存失败也会被放行。
+       落定成功才离开；失败（含本机写失败）交给离开拦截。 */
+    const saved = persist(current.current)
+    void (saved ? flushLocalDocuments() : Promise.reject(new Error('本机保存失败')))
+      .then(() => { closing.current = false; onClose() })
+      .catch(() => {
+        /* 守卫读的是上一次提交时的 dirty：等这次失败引起的重渲染提交后再请求，否则会误判为已保存直接放行。 */
+        setTimeout(() => { closing.current = false; navigation.request(onClose) }, 0)
+      })
+  }
+  const saveState: 'saved' | 'pending' | 'unsaved' | 'local-failed' | 'sync-failed' | 'idle' = saveFailed
+    ? 'local-failed'
+    : docStatus.error
+      ? 'sync-failed'
+      : document && document !== savedDoc
+        ? 'unsaved'
+        : docStatus.pending
+          ? 'pending'
+          : savedAt ? 'saved' : 'idle'
   return (
     <section
       className="se-workspace"
@@ -362,6 +437,8 @@ export function SceneEditorWorkspace({
               persist={persist}
               progress={progress}
               savedAt={savedAt}
+              saveState={saveState}
+              saveError={docStatus.error}
               selected={selected}
               selectedElement={selectedElement}
               selectedLayer={selectedLayer}
@@ -387,6 +464,7 @@ export function SceneEditorWorkspace({
               locals={locals}
               nativeDocs={nativeDocs}
               onClose={onClose}
+              onRequestClose={requestClose}
               persist={persist}
               playing={playing}
               projectId={projectId}
@@ -411,18 +489,18 @@ export function SceneEditorWorkspace({
           {rendered && (
             <details className="se-render-result">
               <summary>
-                查看刚导出的视频 · {rendered.name}
+                查看刚生成的试片 · {rendered.name}
                 <UiIcon icon={SemIcons.collapse} size="xs" />
               </summary>
               <video src={rendered.url} controls playsInline />
               <a href={rendered.url} download={rendered.name}>
-                下载已生成的视频
+                下载这条试片
               </a>
             </details>
           )}
         </>
       ) : loading ? (
-        /* 读取源工程期间只画舞台骨架：原先与空状态共用，「新建 Remotion 场景」按钮在读取中就露出来，
+        /* 读取源工程期间只画舞台骨架：原先与空状态共用，「新建图层场景」按钮在读取中就露出来，
            点下去会覆盖正在读取的工程 */
         <div className="se-empty" role="status" aria-label="正在读取源工程">
           <div className="se-empty-skel" aria-hidden="true">
@@ -436,10 +514,10 @@ export function SceneEditorWorkspace({
           <UiIcon icon={SemIcons.film} size="xl" />
           <h2>这个项目还没有可编辑场景</h2>
           <p>
-            {message || '可以新建 Remotion 场景，或导入已保存的场景 JSON。已渲染的 MP4 无法还原成原始图层。'}
+            {message || '可以新建一个图层场景，或导入已保存的场景 JSON。已渲染的 MP4 无法还原成原始图层。'}
           </p>
           <button type="button" className="se-primary" onClick={() => load(createNativeDocument(projectId))}>
-            新建 Remotion 场景
+            新建图层场景
           </button>
         </div>
       )}

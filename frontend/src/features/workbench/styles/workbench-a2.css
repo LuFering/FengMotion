@@ -8,4 +8,4 @@
 @import "./workbench-a2/statusbar-motion.css"; /* 状态栏、动效、响应式 */
 @import "./workbench-a2/themes.css";           /* A2 Light、A2 Tactile 主题 */
 @import "./workbench-a2/card-stack.css";       /* Round 2 阴影、待决定牌堆与列表态 */
-@import "./workbench-a2/overview.css";         /* 监看区画面优先、资料页、概览栏 */
+@import "./workbench-a2/overview.css";         /* 监看区画面优先 */

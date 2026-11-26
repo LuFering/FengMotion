@@ -30,7 +30,7 @@ const PROJECT_DETAIL: Record<string, { execution: NodeExecution; detail: string 
   prompt: { execution: 'resolve', detail: '第一次运行时保存你的原话，之后的修改单独记录，原话不会被覆盖' },
   refs: { execution: 'resolve', detail: '选中的素材和参考片段会一起交给制作' },
   capability: { execution: 'resolve', detail: '勾选的技法作为参考交给制作，不会自动套用' },
-  create: { execution: 'agent', detail: '调用 Agent 修改项目并渲染，每次生成一个新版本' },
+  create: { execution: 'agent', detail: '调用 Agent 修改并渲染，每次出一个新版本' },
   review: { execution: 'manual', detail: '结论由你决定；选「需要修改」，下次运行会回到制作' },
   delivery: { execution: 'deterministic', detail: '审片通过的正是最新一次渲染时输出成片，不调用模型' },
 }

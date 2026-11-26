@@ -89,7 +89,6 @@ function makeArgs(over = {}) {
     },
     updatePendingSubmission: spy(),
     viewedPreview: null,
-    workflowRunning: false,
     ...over,
   }
   return args
@@ -149,7 +148,11 @@ test('工程修改成功：先落用户消息与修改意见，再发起创作�
   assert.equal(body.sessionId, 's1')
   assert.equal(body.userMessageId, 'u-1')
   assert.equal(body.requestId, 'u-1')
-  assert.equal(body.baseVersion, undefined, '非定点修改不带基准版本')
+  /* R5 F3-4：整片修改也先进工作稿 —— draft + 工作稿版本 + 源码指纹；整片不带 scope */
+  assert.equal(body.outputMode, 'draft')
+  assert.equal(body.baseVersion, 3)
+  assert.equal(body.sourceHash, 'h-3')
+  assert.equal(body.scope, undefined, '整片修改不带结构化范围')
 
   /* 回复落盘、界面状态更新 */
   assert.equal(args.setAgentReply.value, '已按要求修改')

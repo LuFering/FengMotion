@@ -8,9 +8,11 @@ import type { SessionDraft } from '@/features/chat/model/draft/draftTypes'
 
 export interface ComposeContextBarProps {
   onClearRange: (() => void) | undefined
-  onClearReferences: () => void
+  /** 已不读取：「引用资源 / 清空」移到输入框内的「+」（R5 F4-1）；保留字段免改调用方 */
+  onClearReferences?: () => void
   onLocateReference: (ref: AgentReference) => void
-  onOpenResourcePicker: () => void
+  /** 已不读取：同上 */
+  onOpenResourcePicker?: () => void
   onRemoveReference: (id: string) => void
   onResetScope: (() => void) | undefined
   onRestoreVersion: ((version: number) => void) | undefined
@@ -20,16 +22,21 @@ export interface ComposeContextBarProps {
   projectId: string
   projectVersion: ProjectVersionInfo | undefined
   projectVersionNumber: number | null | undefined
-  rangeSpan: TimeSpan | null | undefined
+  /** 已不读取：胶囊范围只认目标快照（R5 F3-2）；保留字段免改调用方 */
+  rangeSpan?: TimeSpan | null | undefined
   references: AgentReference[]
-  scope: 'project' | 'scene' | 'selection'
+  /** 已不读取：同上 */
+  scope?: 'project' | 'scene' | 'selection'
+  /** 任务进行中：整组控件（目标胶囊、修改 / 提问、引用资源、清空）一起不可用 */
+  locked?: boolean
   sessionDraft: { draft: SessionDraft; updateDraft: (updater: Partial<SessionDraft> | ((prev: SessionDraft) => Partial<SessionDraft>)) => SessionDraft; flushText: (text: string) => void; clearDraft: () => void; key: string }
 }
 
 /** 输入框上方的发送上下文条：展示本次修改的目标、版本和意图，并列出可增删、定位的参考素材。 */
-export function ComposeContextBar({ onClearRange, onClearReferences, onLocateReference, onOpenResourcePicker, onRemoveReference, onResetScope, onRestoreVersion, onToggleReferenceRole, onViewLead, preview, projectId, projectVersion, projectVersionNumber, rangeSpan, references, scope, sessionDraft }: ComposeContextBarProps) {
+export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveReference, onResetScope, onRestoreVersion, onToggleReferenceRole, onViewLead, preview, projectId, projectVersion, projectVersionNumber, references, sessionDraft, locked = false }: ComposeContextBarProps) {
   return (
-    <div className="wb-compose-context">
+    /* 锁定时 inert：点不到、Tab 不进，读屏也跳过；样式上整组变暗（columns.css） */
+    <div className="wb-compose-context" data-locked={locked || undefined} inert={locked || undefined}>
       <TargetSummaryPill
         version={preview ? preview.revision : null}
         /* 版本来源必须一起传：跨序列比大小会报假「历史」 */
@@ -38,12 +45,14 @@ export function ComposeContextBar({ onClearRange, onClearReferences, onLocateRef
            而不是拿「已知画面最高」去断言「已推进至 vN」。 */
         stageLeadVersion={projectVersion?.authoritative ? projectVersionNumber : null}
         versionUnconfirmed={!projectVersion?.authoritative}
-        scope={scope}
+        /* 范围与时间段只认目标快照（与提交同源，R5 F3-2）：没有快照就是「vN 整片」，
+           不再拿工作台的 scope / 选区状态兜底 —— 那两份状态会比快照活得久，胶囊就会说「当前画面」而实际按别的发。 */
+        scope={sessionDraft.draft.targetSnapshot?.scope ?? 'project'}
         targetSnapshot={sessionDraft.draft.targetSnapshot}
         draftIntent={sessionDraft.draft.intentAction}
         continuationScopeMode={sessionDraft.draft.continuationScopeMode}
         hasProject={Boolean(projectId)}
-        rangeSpan={rangeSpan}
+        rangeSpan={sessionDraft.draft.targetSnapshot?.rangeSpan ?? null}
         references={references}
         onClearRange={onClearRange}
         onResetScope={onResetScope}
@@ -65,7 +74,8 @@ export function ComposeContextBar({ onClearRange, onClearReferences, onLocateRef
           onResetScope?.()
         }}
       />
-      <ReferenceChips references={references} onRemoveReference={onRemoveReference} onLocateReference={onLocateReference} onToggleReferenceRole={onToggleReferenceRole} onClearReferences={onClearReferences} onOpenResourcePicker={onOpenResourcePicker} />
+      {/* 目标只在胶囊一处出现（R5 F3-2）；引用条只列上下文引用。「引用资源 / 清空」在输入框内的「+」（R5 F4-1） */}
+      <ReferenceChips references={references} onRemoveReference={onRemoveReference} onLocateReference={onLocateReference} onToggleReferenceRole={onToggleReferenceRole} />
     </div>
   )
 }

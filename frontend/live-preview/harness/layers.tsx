@@ -225,6 +225,14 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
         compositionWidth={width}
         compositionHeight={height}
         style={{ width: '100%', height: '100%' }}
+        /* 工程代码在采样画面里出错：采集到此为止，报一个空结果，工作台的「采集元素…」不会一直挂着 */
+        errorFallback={() => {
+          if (!done.current) {
+            done.current = true
+            queueMicrotask(() => { post({ type: 'layers', items: [], step, fps }); onDone?.() })
+          }
+          return null
+        }}
       />
     </div>
   )

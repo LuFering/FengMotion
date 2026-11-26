@@ -57,7 +57,7 @@ export async function cpDir(from, to) {
 /**
  * 解析依赖所在目录。
  *
- * <p>顺序：环境变量 → {@code <repo>/frontend/node_modules} → {@code <repo>/node_modules}。
+ * <p>顺序：环境变量 → 脚本旁 {@code node_modules}（安装态）→ {@code <repo>/frontend/node_modules} → {@code <repo>/node_modules}。
  * 逐个验证存在性：写死一条路径时目录改名会得到「Cannot find module」，
  * 而不是一句说清方向的错误。</p>
  *
@@ -71,6 +71,8 @@ export function resolveNodeModules(helperDir) {
 
   const repoRoot = path.resolve(helperDir, '..', '..')
   const candidates = [
+    /* 安装态：依赖装在脚本旁的 remotion/node_modules（见 desktop/scripts/prepare-backend-resources.mjs） */
+    path.join(helperDir, 'node_modules'),
     path.join(repoRoot, 'frontend', 'node_modules'),
     path.join(repoRoot, 'node_modules'),
   ]
@@ -133,6 +135,25 @@ export function parseArgs(argv) {
     out[key.slice(2)] = argv[i + 1]
   }
   return out
+}
+
+/**
+ * 解析 --stills：逗号分隔的非负整数帧号，去重后保持原顺序。
+ *
+ * @param value 参数值
+ * @returns 帧号数组
+ */
+export function parseStills(value) {
+  const parts = String(value ?? '').split(',').map((part) => part.trim()).filter(Boolean)
+  if (parts.length === 0) throw new Error('stills_invalid: --stills 需要逗号分隔的帧号，例如 0,30,149')
+  const frames = []
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) throw new Error(`stills_invalid: 帧号必须是非负整数（收到 ${part}）`)
+    const frame = Number(part)
+    if (!frames.includes(frame)) frames.push(frame)
+  }
+  if (frames.length > 24) throw new Error('stills_invalid: 一次最多 24 帧')
+  return frames
 }
 
 /**
@@ -533,7 +554,28 @@ export async function renderProject(options) {
     browserExecutable,
     onArtifact: collector.onArtifact,
   }
-  if (options.stillFrame !== undefined) {
+  let stills
+  if (options.stillFrames !== undefined) {
+    /* 自检用的多帧静图：一次打包、一次选 composition，逐帧 renderStill。
+       比逐帧调用 --frame 省掉每次重复打包，比整段渲染 MP4 再抽帧省掉编码。 */
+    const frames = options.stillFrames
+    if (!Array.isArray(frames) || frames.length === 0 || frames.length > 24) {
+      throw new Error('stills_invalid: 需要 1–24 个帧号')
+    }
+    for (const frame of frames) {
+      if (!Number.isInteger(frame) || frame < 0 || frame >= composition.durationInFrames) {
+        throw new Error(`frame_out_of_range: frame must be between 0 and ${composition.durationInFrames - 1}（收到 ${frame}）`)
+      }
+    }
+    await mkdir(options.outDir, { recursive: true })
+    stills = []
+    for (const frame of frames) {
+      const file = path.join(options.outDir, `frame-${String(frame).padStart(5, '0')}.png`)
+      await renderStill({ ...shared, frame, imageFormat: 'png', output: file })
+      process.stderr.write(`still ${frame} ${file}\n`)
+      stills.push({ frame, file })
+    }
+  } else if (options.stillFrame !== undefined) {
     if (!Number.isInteger(options.stillFrame) || options.stillFrame < 0 || options.stillFrame >= composition.durationInFrames) {
       throw new Error(`frame_out_of_range: frame must be between 0 and ${composition.durationInFrames - 1}`)
     }
@@ -568,6 +610,7 @@ export async function renderProject(options) {
     browserSource: browserChoice.source,
     bundleSource: bundled.source,
     quality: quality.name,
-    sequences: options.assemblyTimeline ?? collector.manifest(composition),
+    /* 静图自检只渲染零散几帧，轨道必然不完整，不采集也不报回退诊断。 */
+    ...(stills ? { stills } : { sequences: options.assemblyTimeline ?? collector.manifest(composition) }),
   }
 }

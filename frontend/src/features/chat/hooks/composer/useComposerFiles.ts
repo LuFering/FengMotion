@@ -5,12 +5,19 @@ import type { ComposerAttachment } from '@/features/chat/model/composerAttachmen
 export interface UseComposerFilesArgs {
   mountedRef: React.RefObject<boolean>
   setAttachments: React.Dispatch<React.SetStateAction<ComposerAttachment[]>>
+  /**
+   * 可选：在选文件那一刻取一个「绑定到当时会话」的写入函数。
+   * 上传是异步的，用户可能在结果回来前切到别的会话 —— 结果必须写回发起上传的那份草稿，
+   * 不能落到当时正在看的会话里，也不能因为找不到 uploadId 而丢掉。
+   */
+  bindSetter?: () => React.Dispatch<React.SetStateAction<ComposerAttachment[]>>
 }
 
 /** 对话输入框的附件添加：选中文件后先占位显示，再逐个上传到后端并回写进度、结果或失败原因。 */
-export function useComposerFiles({ mountedRef, setAttachments }: UseComposerFilesArgs) {
+export function useComposerFiles({ mountedRef, setAttachments: setCurrent, bindSetter }: UseComposerFilesArgs) {
   const addFiles = (files: File[], forced?: 'file' | 'image' | 'video', done?: () => void) => {
     if (files.length > 0) {
+      const setAttachments = bindSetter?.() ?? setCurrent
       const picked = files.slice(0, 6).map((f) => {
         const kind = (forced ?? (f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'file')) as 'file' | 'image' | 'video'
         return {

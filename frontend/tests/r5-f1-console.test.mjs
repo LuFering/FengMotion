@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { readFileSync, existsSync } from 'node:fs'
+import { startViteForModules } from './support/fake-studio.mjs'
+
+/* R5-F1 工作台左栏：记录页签的数据整理、工具记录路径剥前缀、页签与组件结构。 */
+let server, rec, td
+before(async () => {
+  server = await startViteForModules()
+  rec = await server.ssrLoadModule('/src/features/workbench/components/console/consoleRecords.ts')
+  td = await server.ssrLoadModule('/src/features/chat/components/toolDisplay.tsx')
+})
+after(async () => { await server?.close() })
+const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
+
+const MD = `# 用户纠正（追加）
+
+## 记录
+
+（暂无）
+
+## 2026-11-26T13:55:43+08:00
+
+<!-- fengmotion-request:req-b:abc -->
+- 用户原话：第二个方块弹入时加一个轻微旋转。
+
+## 2026-11-26T14:01:54+08:00
+
+<!-- fengmotion-request:req-c:def -->
+- 用户原话：修改时间段：第 2.063 秒 至 第 2.113 秒。
+用户对这几秒的要求：文字改成深青色。
+
+用户原话：这一段里的文字改成深青色。
+`
+
+test('corrections.md：按 requestId 取用户原话，包装提示里的第一处「用户原话」不用', () => {
+  const out = rec.parseCorrections(MD)
+  assert.equal(out.length, 2)
+  assert.deepEqual(out.map((c) => c.requestId), ['req-b', 'req-c'])
+  assert.equal(out[1].text, '这一段里的文字改成深青色。')
+})
+
+test('记录：创作任务 + 出片任务合并、按时间倒序，出片的挂版本与审阅状态', () => {
+  const creation = [
+    { requestId: 'req-b', state: 'rendered', result: { version: 2, reply: '已加旋转' }, createdAt: '2026-11-26T05:55:00Z' },
+    { requestId: 'req-c', state: 'edited', result: { version: null }, createdAt: '2026-11-26T06:01:00Z' },
+    { requestId: 'req-x', state: 'failed', error: 'Agent 超时', result: null, createdAt: '2026-11-26T05:00:00Z' },
+    { requestId: 'req-s', state: 'cancelled', error: '制作已取消，已写入的工程更改仍保留', result: null, createdAt: '2026-11-26T04:00:00Z' },
+  ]
+  const renders = [{ requestId: 'r1', state: 'rendered', result: { version: 3 }, createdAt: '2026-11-26T06:14:00Z' }]
+  assert.deepEqual(rec.producedVersions(creation, renders), [2, 3])
+  const items = rec.buildRecords(creation, renders, rec.parseCorrections(MD), [{ version: 2, state: 'approved' }, { version: 3, state: 'unreviewed' }])
+  assert.deepEqual(items.map((i) => i.id), ['render:r1', 'creation:req-c', 'creation:req-b', 'creation:req-x', 'creation:req-s'])
+  assert.equal(items[0].title, '出片')
+  assert.equal(items[0].review, '未审阅')
+  assert.equal(items[1].title, '这一段里的文字改成深青色。')
+  assert.equal(items[1].version, null)
+  assert.equal(items[2].status.label, '已出片')
+  assert.equal(items[2].review, '已通过')
+  assert.equal(items[3].title, '一轮修改')
+  assert.equal(items[3].detail, 'Agent 超时')
+  assert.equal(items[4].detail, null, '已停止不挂「已写入的工程更改仍保留」')
+})
+
+test('工具记录：剥掉工作稿临时目录前缀，只留工程内相对路径', () => {
+  const args = JSON.stringify({ file_path: '/tmp/fengmotion-scene-edit-1795673685457/src/Scene.tsx' })
+  assert.equal(td.shortArgs(args), 'src/Scene.tsx')
+  assert.equal(td.toolChips(args)[0].title, 'src/Scene.tsx')
+  assert.equal(td.shortArgs(JSON.stringify({ command: 'cat /tmp/fengmotion-scene-edit-42/src/index.tsx | head' })), 'cat src/index.tsx | head')
+  assert.equal(td.shortArgs(JSON.stringify({ file_path: 'src/a.tsx' })), 'src/a.tsx')
+})
+
+test('控制台页签只剩 对话 / 版本 / 记录；要求是抽屉，旧面板已删除', () => {
+  const chrome = src('features/workbench/components/ConsoleChrome.tsx')
+  assert.match(chrome, /'对话'[\s\S]*'版本'[\s\S]*'记录'/)
+  assert.doesNotMatch(chrome, /控制台<|当前对话|'审阅'|'执行'|'要求'/)
+  for (const f of ['TaskRecordPanel', 'BriefPanel', 'WorkbenchReviewDesk', 'BriefDetailWorkspace']) {
+    assert.equal(existsSync(new URL(`../src/features/workbench/components/${f}.tsx`, import.meta.url)), false, f)
+  }
+  const wb = src('features/workbench/Workbench.tsx')
+  assert.doesNotMatch(wb, /BriefDetailWorkspace/, '创作要求不再替换画面区')
+  const records = src('features/workbench/hooks/rightpanel/useConsoleRecords.ts')
+  assert.match(records, /render-jobs/)
+  assert.match(records, /watchCreation/, '创作任务复用对话页同一份共享轮询')
+  assert.match(records, /prompt\.original\.md/)
+})
+
+test('成片卡：工作台用 compact 一行条，对话页仍是大卡（同一组件，variant 区分）', () => {
+  const card = src('features/chat/components/RenderCard.tsx')
+  assert.match(card, /variant\?: 'full' \| 'compact'/)
+  assert.match(card, /在右侧播放/)
+  assert.match(card, /对比上一版/)
+  const thread = src('features/workbench/components/rightpanel/RightPanelThread.tsx')
+  assert.match(thread, /variant="compact"/)
+  assert.match(thread, /outcome=\{null\}/, '工作台不再挂共享组件里的大卡')
+  assert.doesNotMatch(src('features/chat/components/conversation/ConversationThread.tsx'), /variant="compact"/)
+})

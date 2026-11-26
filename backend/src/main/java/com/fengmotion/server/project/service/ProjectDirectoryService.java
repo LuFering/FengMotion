@@ -22,6 +22,23 @@ public class ProjectDirectoryService {
     private String workflowDir = "";
 
     /**
+     * 渲染运行时目录（含 render-project.mjs、project-starter.mjs）。
+     *
+     * <p>写进指引，让 Agent 能直接执行起步骨架与静图自检命令；
+     * 没有这条路径时，实测 Agent 会自己用 esbuild/webpack/Playwright 搭截帧工具，反复失败。</p>
+     */
+    @Value("${fengmotion.remotion.project-dir:}")
+    private String remotionDir = "";
+
+    /** 共享渲染依赖目录；静图命令通过 FENGMOTION_NODE_MODULES 传给脚本。 */
+    @Value("${fengmotion.remotion.node-modules:}")
+    private String nodeModules = "";
+
+    /** node 可执行文件。 */
+    @Value("${fengmotion.remotion.node:node}")
+    private String nodeBinary = "node";
+
+    /**
      * 项目目录里的身份标记文件。
      *
      * <p><strong>为什么需要它</strong>：删除项目要删掉整个目录，而目录路径来自
@@ -158,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v7 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v10 -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -170,7 +187,7 @@ public class ProjectDirectoryService {
             java.util.regex.Pattern.compile("<!--\\s*fengmotion:agent-guide:v\\d+\\s*-->");
 
     private void writeAgentGuide(Path projectDir) {
-        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectIdOf(projectDir), workflowDir));
+        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectIdOf(projectDir), runtime()));
     }
 
     /**
@@ -187,12 +204,62 @@ public class ProjectDirectoryService {
     }
 
     /**
+     * 指引里要填入的运行时路径。
+     *
+     * <p>Agent 的工作目录是项目（工作稿）目录，相对路径找不到后端的脚本；
+     * 这里把安装/开发态的真实路径写进指引，命令就能直接复制执行。</p>
+     */
+    record GuideRuntime(String workflowDir, String remotionDir, String nodeModules, String nodeBinary) { }
+
+    private GuideRuntime runtime() {
+        return new GuideRuntime(workflowDir, remotionDir, nodeModules, nodeBinary);
+    }
+
+    /** 单引号转义，路径里有空格、中文或引号时命令照样可执行。 */
+    static String shellQuote(String value) {
+        return "'" + value.replace("'", "'\"'\"'") + "'";
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static String node(GuideRuntime runtime) {
+        return blank(runtime.nodeBinary()) ? "node" : shellQuote(runtime.nodeBinary());
+    }
+
+    private static String script(GuideRuntime runtime, String name) {
+        return shellQuote(Path.of(runtime.remotionDir()).toAbsolutePath().normalize().resolve(name).toString());
+    }
+
+    /** 起步骨架命令；运行时没配置时给一句人话，而不是一条跑不通的命令。 */
+    static String starterCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时目录，起步脚本本轮不可用：按下面的约定手写这几个文件即可）";
+        }
+        return node(runtime) + " " + script(runtime, "project-starter.mjs")
+                + " --project . --width 1920 --height 1080 --fps 30 --seconds 5";
+    }
+
+    /** 渲染几帧静图自检的命令。 */
+    static String stillsCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时，本轮无法自检静图：如实说明，不要自己搭打包或截图工具）";
+        }
+        String modules = blank(runtime.nodeModules()) ? ""
+                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
+        return modules + node(runtime) + " " + script(runtime, "render-project.mjs")
+                + " --project . --stills 0,75,149 --out-dir qa/passes/01";
+    }
+
+    /**
      * 生成当前的 agent 指引正文。
      *
      * @param projectId 项目 ID（可能是占位符）
+     * @param runtime   要填入的运行时路径
      * @return 指引全文
      */
-    private static String agentGuide(String projectId, String workflowDir) {
+    private static String agentGuide(String projectId, GuideRuntime runtime) {
         return GENERATED_MARKER + """
                 # 这个项目怎么创作
 
@@ -213,6 +280,44 @@ public class ProjectDirectoryService {
                 原文与摘要冲突时以原文为准。看不懂需求就先问，不要自己编一个。
 
                 %s
+                ## 工程骨架与依赖（动手写代码前先看）
+
+                **依赖由 FengMotion 共享运行时提供**：`remotion`、`react`、`react-dom`、`@remotion/*`
+                在打包时自动解析，项目里只放源码。**不要** `npm install` / `pnpm` / `yarn`，
+                不要创建或链接 `node_modules`，不要为装依赖写 `package.json` —— 那只会浪费时间，
+                而且装进来的版本和后端渲染用的不一致。
+
+                **新项目还没有 `src/` 时，先执行起步命令**（数字按需求改；在项目目录里执行）：
+
+                ```bash
+                %s
+                ```
+
+                它写入 `film.config.json`、`src/index.tsx`（注册 Composition）、`src/film.ts`（尺寸/帧率/时长）
+                和 `src/Scene.tsx`（纯色占位画面）。`src/Scene.tsx` 第一行有占位标记
+                `fengmotion:starter-placeholder`：**写入真实画面后删掉这一行**。标记还在时，后端认为
+                「还没有画面」，不会出片。已有 `src/` 的项目不要再跑起步命令，直接改现有源码。
+
+                `film.config.json` 的约定：
+                - `entry`：入口文件，相对项目根，放在 `src/` 下（通常 `src/index.tsx`）。
+                - `compositionId`：与入口里 `registerRoot` 注册的 `<Composition id>` 完全一致。
+                - `width` / `height` / `fps` / `durationInFrames`：与 Composition 一致；改规格时两处一起改。
+
+                ## 看几帧自检（不出视频、不登记版本）
+
+                想确认文字落位、颜色、动画起止，用这条命令渲染指定帧为 PNG（在项目目录里执行）：
+
+                ```bash
+                %s
+                ```
+
+                - `--stills` 写逗号分隔的帧号，范围 0 到 durationInFrames-1，一次最多 24 帧；
+                  入口与 composition 从 `film.config.json` 读。输出 `frame-00000.png` 这样的文件，打开图片看即可。
+                - `--out-dir` 用 `qa/passes/NN` 这类目录，不能放进 `src/`、`public/`。
+                - 一次通常 10~60 秒。**不要**自己用 esbuild / webpack / Playwright 打包截帧，也不要 mock remotion。
+                - 先想清楚要验证什么再挑帧（开头、动画中段、结尾各一帧通常就够），不必大批量抽帧。
+                - 自检是你的工作过程：看完按结果改画面，**不要在给用户的回复里提**看了几帧、怎么看的。
+
                 ## 后端接口地址
 
                 下面所有接口都用环境变量 `FENGMOTION_API_URL` 拼地址（形如 `http://127.0.0.1:<端口>/api`）。
@@ -253,10 +358,10 @@ public class ProjectDirectoryService {
                 但**只要你写了 `film-plan.md` 这类结构化文件，就该跑对应校验**，
                 别把一份自己都没验过的计划当依据。
 
-                ## 语义检索（创作前必做一次）
+                ## 语义检索（创作前查一次）
 
                 三库（素材/参考片/特效）与外部能力库（风格 51 个、镜头卡 136 张、Remotion 组件）
-                已经统一建好语义索引。**用自然语言查，不要靠猜**：
+                统一建了语义索引。**用自然语言查，不要靠猜**：
 
                 ```bash
                 curl -sG "$FENGMOTION_API_URL/retrieval/search" \\
@@ -269,8 +374,13 @@ public class ProjectDirectoryService {
                 - 返回 `score` 是相似度（0–1，越大越像），`text` 是命中的原文片段，`id` 是资源标识。
 
                 **什么时候查**：定视觉方向（lookdev）、排镜头计划（film-plan）、需要具体动效写法时。
-                每轮至少查一次；没有匹配就写一句「已检索，无匹配」再自己设计 ——
-                不查就自己编视觉，是画面平庸的直接原因。
+                一句话的简单需求查一次就够；没有匹配就写一句「已检索，无匹配」再自己设计。
+
+                **检索不可用时**：响应里 `usable` 为 false，或 `status` 是 `INDEX_NOT_READY`、
+                `DEGRADED_LITERAL_*`（退回字面匹配）时，说明这次没有真正做语义比对。
+                不要反复重试、不要换写法硬查，也不要因此停下：在 `decisions.md` 记一句
+                「检索不可用（索引未就绪 / 退回字面匹配），本轮自行设计」，然后按需求直接做。
+                给用户的回复里最多带一句「这次没能参考素材库」，不要展开解释索引。
 
                 ## 三个资源库（素材 / 参考片 / 特效）
 
@@ -316,6 +426,28 @@ public class ProjectDirectoryService {
 
                 产物落在本项目 `renders/`，用户能在工作台「产物」页看到并播放。
 
+                ## 最终回复（写给创作者，不是开发者）
+
+                读你回复的是做视频的人，他只关心画面。最后一段回复用画面语言写：
+
+                1. **画面里是什么**：背景、主体、文字、颜色、动作与节奏（如「黑底正中一行白色大字，前 1 秒淡入，之后缓慢放大」）。
+                   小修改只说改到的部分即可。
+                2. **这一版改了什么**：按用户这次的要求说结果，如「圆环线条加粗了一些，颜色和节奏没动」。
+                3. **没做到的地方**：只有用户要求的某一项真的没做到、或做法与要求不同，才平实说一句原因；
+                   都做到了就不写这一条，也不要补「暂无」。
+
+                **回复里不要出现内部机制**：静态帧 / 抽帧 / 截图检查、源码提交或保存、后端校验、
+                是否出片由谁决定、占位标记、入口文件、Composition、组件名、文件路径、打包 / 编译，
+                以及这份指引本身。这些是你的工作过程，不是创作者要读的结论。例如下面这类话都不要写：
+                「这次只做了静态帧检查」「源码已提交，是否出片由后端校验后决定」
+                「技术方面：入口、镜头名与代码一致，占位标记已清除」。
+
+                - 用户圈定了时间段或画面区域时，用一句画面语言说明改动范围，
+                  如「只改了 1.0–2.1 秒中间方块的动作，其余画面没动」；改动波及了范围外的画面要明说。
+                - 不必声明「没有连续播放审片」或说明自检范围。
+                - 出片与否界面会显示：不要说「已出片」，也不要编造视频路径。
+                - 检索不可用时最多一句「这次没能参考素材库」。
+
                 ## 注意
 
                 - 一次渲染通常 10~60 秒，不要设太短的超时。
@@ -323,7 +455,8 @@ public class ProjectDirectoryService {
                 - 如果只能用上面那条场景 props 路径，就明确告诉用户「这一版是文字卡，画面还没做」，
                   不要把它描述成完成的创作。
                 """.formatted(com.fengmotion.server.harness.client.DshNarration.guideSection(),
-                effectiveWorkflowDir(workflowDir), projectId);
+                starterCommand(runtime), stillsCommand(runtime),
+                effectiveWorkflowDir(runtime.workflowDir()), projectId);
     }
 
     /**
@@ -410,7 +543,7 @@ public class ProjectDirectoryService {
            已有项目永远拿不到新指引。实测：25 个项目全部被跳过。 */
         if (FRAMEWORK_MARKER.matcher(text).lookingAt()) {
             // 已是当前版本：只在确实需要时重写，避免无谓改动文件时间
-            if (text.equals(agentGuide(projectId, workflowDir))) {
+            if (text.equals(agentGuide(projectId, runtime()))) {
                 return GuideUpgrade.CURRENT;
             }
             writeAgentGuide(projectDir, projectId);
@@ -427,7 +560,7 @@ public class ProjectDirectoryService {
      * @param projectId  项目 ID
      */
     private void writeAgentGuide(Path projectDir, String projectId) {
-        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectId, workflowDir));
+        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectId, runtime()));
     }
 
     /** 指引升级结果。 */

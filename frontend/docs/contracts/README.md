@@ -30,6 +30,7 @@
 | `library.md` | 特效库、参考片库、片型画像、收藏/集合 | `FxTechnique`、`ReferenceShot`、`Genome` |
 | `agent.md` | 对话会话、消息、流式输出、任务关联 | `ChatSession`、`ChatMessage` |
 | `settings.md` | 能力声明、应用设置、健康检查 | `Capabilities`、`AppSettings` |
+| [frontend-cross-module.md](frontend-cross-module.md) | 前端内部跨模块契约（界面优化轮冻结）：写集划分、组件/hook 签名、跨组类名、存储键、帧/区域/时间段/草稿/跨库资源结构 | `DraftAttachment`、`TargetSnapshot`、`TimeSpan`、`DeliverableAsset` |
 
 八页与端点对照：
 

@@ -241,6 +241,28 @@ public class ProjectCreationService {
             throw new ApiException(HttpStatus.CONFLICT, "source_changed", "工作稿已变化，请重新读取目标后提交");
         }
         if (request.target() != null) sourceTargets.validate(root, request.target());
+        if (request.scope() != null) request.scope().validateAgainst(versionSpec(projectId, actualVersion));
+    }
+
+    /**
+     * 当前版本的片长、画面尺寸与帧率，供修改范围校验与换算帧号。
+     * 只认已出片版本记录里的实测规格（output）；读不到的项为 null，对应上限不校验，不拿默认值冒充。
+     */
+    com.fengmotion.server.creation.domain.CreationScope.VersionSpec versionSpec(String projectId, long version) {
+        var current = scenes.find(projectId).orElse(null);
+        if (current == null || current.version() != version || current.film() == null) {
+            return com.fengmotion.server.creation.domain.CreationScope.VersionSpec.unknown(version);
+        }
+        JsonNode film = current.film();
+        JsonNode output = "project-render".equals(film.path("kind").asText()) ? film.path("output") : film;
+        Integer width = output.path("width").isIntegralNumber() && output.path("width").intValue() > 0 ? output.path("width").intValue() : null;
+        Integer height = output.path("height").isIntegralNumber() && output.path("height").intValue() > 0 ? output.path("height").intValue() : null;
+        double fpsValue = output.path("fps").isNumber() ? output.path("fps").doubleValue() : Double.NaN;
+        Double fps = Double.isFinite(fpsValue) && fpsValue >= 1 && fpsValue <= 240 ? fpsValue : null;
+        Long durationMs = null;
+        JsonNode frames = output.path("durationInFrames");
+        if (fps != null && frames.isIntegralNumber() && frames.longValue() > 0) durationMs = Math.round(frames.longValue() / fps * 1000);
+        return new com.fengmotion.server.creation.domain.CreationScope.VersionSpec(version, durationMs, width, height, fps);
     }
 
     private CreateOutcome createThenRender(String projectId, String intent, JsonNode references, String previewImage, Long expectedVersion,
@@ -262,6 +284,7 @@ public class ProjectCreationService {
                 if (shotTimeline) requestHash += "|film=" + ShotTimeline.FORMAT;
                 if (draftOnly) requestHash += "|output=draft";
                 if (draftOnly) requestHash += "|source=" + draftRequest.sourceHash() + "|target=" + draftRequest.target();
+                if (draftOnly && draftRequest.scope() != null) requestHash += "|scope=" + draftRequest.scope();
                 if (selection != null) requestHash += "|engine=" + selection.harness() + "|model=" + selection.model() + "|effort=" + selection.reasoningEffort();
                 var existingTask = creationTasks.findByRequestId(requestId);
                 if (existingTask.isPresent()) {
@@ -371,25 +394,59 @@ public class ProjectCreationService {
             // 失败任务的错误信息仅作为报错提示，严禁作为 AI 助手创作回复写入会话历史
             return false;
         }
-        boolean ok = recordAssistantReplyToSession(task.sessionId(), task.userMessageId(), task.requestId(), task.reply());
+        boolean ok = recordAssistantReplyToSession(task.sessionId(), task.userMessageId(), task.requestId(), task.reply(),
+                conclusionOf(task.status(), task.version(), task.artifactPath()));
         if (ok) {
             creationTasks.updateSessionSaved(task.requestId(), true);
         }
         return ok;
     }
 
-    private boolean recordAssistantReplyToSession(String sessionId, String userMessageId, String requestId, String reply) {
+    /**
+     * 这一轮的出片结论，形状同对话流 render 帧（state / version / artifactPath / message，没有的字段省略）。
+     * 只追问、没改工程（awaiting_info）没有结论，返回 null —— 与对话流「源码没变不发 render 帧」一致。
+     */
+    static JsonNode renderConclusion(String state, Long version, String artifactPath, String message) {
+        var node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        node.put("state", state);
+        if (version != null) node.put("version", version);
+        if (artifactPath != null) node.put("artifactPath", artifactPath);
+        if (message != null) node.put("message", message);
+        return node;
+    }
+
+    /** 按任务记录的状态还原结论；用于手动同步回复。 */
+    static JsonNode conclusionOf(String status, Long version, String artifactPath) {
+        if (CreateOutcome.RENDERED.equals(status) && version != null) {
+            return renderConclusion(CreateOutcome.RENDERED, version, artifactPath, "已出片 v" + version + "。");
+        }
+        if (CreateOutcome.EDITED.equals(status)) {
+            return renderConclusion(CreateOutcome.EDITED, null, null, EDITED_MESSAGE);
+        }
+        return null;
+    }
+
+    static final String EDITED_MESSAGE = "工作稿已修改，确认满意后再出片。";
+
+    private boolean recordAssistantReplyToSession(String sessionId, String userMessageId, String requestId, String reply,
+                                                  JsonNode render) {
         if (sessionId == null || sessionId.isBlank() || reply == null || reply.isBlank()) {
             return false;
         }
         try {
-            sessionAccess.saveReply(sessionId, userMessageId, requestId, reply);
+            sessionAccess.saveReply(sessionId, userMessageId, requestId, reply, render);
             log.info("已自动将创作助手回复持久化到服务端会话：sessionId={}, taskId={}", sessionId, userMessageId);
             return true;
         } catch (Exception ex) {
             log.warn("自动落盘创作助手回复到会话失败（非致命）：{}", ex.getMessage());
             return false;
         }
+    }
+
+    private void markSessionSaved(String requestId) {
+        if (creationTasks == null || requestId == null || requestId.isBlank()) return;
+        try { creationTasks.updateSessionSaved(requestId, true); }
+        catch (RuntimeException failure) { log.warn("回复已存入会话，但任务标记失败 request={}", requestId, failure); }
     }
 
     /** 运行中状态只对本进程有效，重启遗留的运行记录应告诉用户本轮已中断。 */
@@ -455,6 +512,11 @@ public class ProjectCreationService {
                     + "\nAgent 上一轮的说明/问题：\n" + previous.reply()
                     + "\n用户本轮补充：\n" + (intent == null ? "按已有要求继续" : intent);
         }
+        if (draftOnly && draftRequest.scope() != null) {
+            // 范围以结构化段落进提示（契约 §12.2）：不依赖前端在用户原话后拼的那句时间说明。
+            instruction = (instruction == null ? "按已有要求修改工程" : instruction) + "\n\n"
+                    + draftRequest.scope().promptBlock(versionSpec(projectId, currentVersion(projectId)), previewImage != null);
+        }
         if (draftOnly) instruction = (instruction == null ? "按已有要求修改工程" : instruction)
                 + "\n\n本轮仅修改工作稿。不要执行渲染、出片或登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。";
         creationStates.write(root, creationStates.state("running", intent, null, effectiveRefs, null, null, null, requestId, "analyzing"));
@@ -472,7 +534,7 @@ public class ProjectCreationService {
             reply = agentResult.reply();
             // 新项目尚无入口也能正常追问；先判断是否改动，再校验可渲染性。
             if (!agentResult.changed()) {
-                boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply);
+                boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply, null);
                 creationStates.write(root, creationStates.state(CreateOutcome.AWAITING_INFO,
                         intent, reply, effectiveRefs, null, null, null, requestId, "awaiting_info", saved));
                 if (requestId != null && !requestId.isBlank()) {
@@ -482,7 +544,8 @@ public class ProjectCreationService {
             }
 
             if (draftOnly) {
-                boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply);
+                boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
+                        renderConclusion(CreateOutcome.EDITED, null, null, EDITED_MESSAGE));
                 creationStates.write(root, creationStates.state(CreateOutcome.EDITED, intent, reply,
                         effectiveRefs, null, null, null, requestId, "edited", saved));
                 if (requestId != null && !requestId.isBlank()) {
@@ -499,7 +562,9 @@ public class ProjectCreationService {
 
             if (!shotTimeline) filmRenders.validateConfig(root);
             RenderOutcome rendered = renderCreation(projectId, intent, shotTimeline,requestId);
-            boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply);
+            boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
+                    renderConclusion(CreateOutcome.RENDERED, rendered.version(), rendered.artifactPath(),
+                            "已出片 v" + rendered.version() + "。"));
             try {
                 creationStates.write(root, creationStates.state(CreateOutcome.RENDERED, intent, reply,
                         effectiveRefs, rendered.artifactPath(), rendered.version(), null, requestId, "completed", saved));
@@ -516,12 +581,32 @@ public class ProjectCreationService {
             if(!draftOnly) {
                 try {
                     var recovered=recoverRenderResult(projectId,requestId);
-                    if(recovered.isPresent()) return recovered.get();
+                    if(recovered.isPresent()) {
+                        // 版本其实已提交（之后的步骤失败）：回复可能还没存，补存并带上出片结论。
+                        var found=recovered.get();
+                        if(reply!=null && recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
+                                renderConclusion(CreateOutcome.RENDERED, found.version(), found.artifactPath(),
+                                        "已出片 v" + found.version() + "。"))) markSessionSaved(requestId);
+                        return found;
+                    }
                 } catch(RuntimeException lookupFailure) {
                     failure.addSuppressed(lookupFailure);
                 }
             }
             if(com.fengmotion.server.project.service.SceneCommitVerifier.uncertain(failure)) throw failure;
+            // Agent 已写完回复、之后出片失败：回复照样存进会话并标明「这一轮没出片」，历史里这一轮才有据可查。
+            // reply 为 null 说明 Agent 本身没完成，不存（错误信息不当作助手回复）。
+            if(!draftOnly && reply!=null) {
+                boolean cancelled = failure instanceof ApiException api && "creation_cancelled".equals(api.getCode());
+                String note = cancelled ? "制作已取消，这一轮没有出片。"
+                        : "出片失败：" + (failure.getMessage() == null ? "渲染没有完成" : failure.getMessage());
+                try {
+                    if(recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
+                            renderConclusion("failed", null, null, note))) markSessionSaved(requestId);
+                } catch(RuntimeException saveFailure) {
+                    failure.addSuppressed(saveFailure);
+                }
+            }
             try {
                 creationStates.write(root, creationStates.state("failed", intent, reply, effectiveRefs,
                         null, null, failure.getMessage(), requestId, "failed"));

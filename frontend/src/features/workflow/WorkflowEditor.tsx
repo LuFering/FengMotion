@@ -39,11 +39,12 @@ import { EditorRunDrawer } from '@/features/workflow/components/editor/EditorRun
 import { EditorInspectorPanel } from '@/features/workflow/components/editor/EditorInspectorPanel'
 import { EditorCanvas } from '@/features/workflow/components/editor/EditorCanvas'
 import { EditorBuildPanel } from '@/features/workflow/components/editor/EditorBuildPanel'
+import { canvasSafeArea, fitCanvas, layoutNodes, overlayInset, reframeCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 
 /** 节点库开关（只记用户手动的开 / 关，本机，不上传） */
 const PANEL_OPEN_KEY = 'fm-wf-library-open'
 
-export function WorkflowEditor(props: { workflowId: string; onBack: () => void; autoRun?: boolean }) {
+export function WorkflowEditor(props: { workflowId: string; onBack: () => void }) {
   return (
     <ReactFlowProvider>
       <EditorInner {...props} />
@@ -51,9 +52,23 @@ export function WorkflowEditor(props: { workflowId: string; onBack: () => void; 
   )
 }
 
-export interface EditorInnerProps { workflowId: string; onBack: () => void; autoRun?: boolean }
+/** 工作流定义 → 画布节点。模块级纯函数：引用稳定，可放进 hook 依赖而不引起重建。 */
+function mapNodes(wf: WorkflowDef | null): FmNode[] {
+  if (!wf) return []
+  return (wf.path === 'structured' ? upgradeLegacyStructuredLayout(wf.nodes) : upgradeLegacyPromptLayout(wf.nodes, wf.edges)).map((n) => ({
+    id: n.id,
+    type: n.type === 'lane' ? 'lane' : 'fm',
+    position: n.position,
+    parentId: n.parentId,
+    hidden: n.hidden,
+    style: n.type === 'lane' ? { width: n.width ?? 1020, height: n.height ?? 148 } : undefined,
+    data: { defType: n.type, params: n.params, status: 'idle' as const },
+  })) as FmNode[]
+}
 
-function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
+export interface EditorInnerProps { workflowId: string; onBack: () => void }
+
+function EditorInner({ workflowId, onBack }: EditorInnerProps) {
   const navigation = useNavigationGuard()
   const initial = useMemo(() => workflowService.getWorkflow(workflowId), [workflowId])
   const [workflow, setWorkflow] = useState<WorkflowDef | null>(initial)
@@ -103,19 +118,6 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const focusRequest = useRef<string | null>(null)
 
-  function mapNodes(wf: WorkflowDef | null): FmNode[] {
-    if (!wf) return []
-    return (wf.path === 'structured' ? upgradeLegacyStructuredLayout(wf.nodes) : upgradeLegacyPromptLayout(wf.nodes, wf.edges)).map((n) => ({
-      id: n.id,
-      type: n.type === 'lane' ? 'lane' : 'fm',
-      position: n.position,
-      parentId: n.parentId,
-      hidden: n.hidden,
-      style: n.type === 'lane' ? { width: n.width ?? 1020, height: n.height ?? 148 } : undefined,
-      data: { defType: n.type, params: n.params, status: 'idle' as const },
-    })) as FmNode[]
-  }
-
   const selectedNode = nodes.find((n) => n.selected && n.type === 'fm')
   const selectedEdge = edges.find((e) => e.selected)
   const selectionId = selectedNode?.id
@@ -133,7 +135,7 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
       const zoom = Math.min(1, Math.max(.8, flow.getZoom()))
       const rect = wrapRef.current?.getBoundingClientRect()
       if (!rect) return
-      const available = rect.width - (window.innerWidth <= 1180 ? 340 : 0)
+      const available = rect.width - overlayInset(wrapRef.current)
       const centerX = node.internals.positionAbsolute.x + (node.measured.width ?? 292) / 2
       const centerY = node.internals.positionAbsolute.y + (node.measured.height ?? 220) / 2
       void flow.setViewport({ x: Math.max(160, available / 2) - centerX * zoom, y: rect.height / 2 - centerY * zoom, zoom }, { duration: 180 })
@@ -149,13 +151,14 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
         const node = flow.getInternalNode(selectionId)
         const canvas = wrapRef.current?.getBoundingClientRect()
         if (!node || !canvas) return
-        const insp = document.querySelector<HTMLElement>('.wfe-inspector:not([hidden])')?.getBoundingClientRect()
-        const right = insp && insp.left < canvas.right && insp.left > canvas.left ? insp.left : canvas.right
+        /* 右边让开浮动检查器，底部让开工具条（canvasFrame 的安全区） */
         const margin = 24
+        const right = canvas.right - overlayInset(wrapRef.current) - margin
+        const bottom = canvas.bottom - canvasSafeArea(wrapRef.current).bottom
         const a = flow.flowToScreenPosition(node.internals.positionAbsolute)
         const b = flow.flowToScreenPosition({ x: node.internals.positionAbsolute.x + (node.measured.width ?? 240), y: node.internals.positionAbsolute.y + (node.measured.height ?? 160) })
-        const dx = b.x > right - margin ? right - margin - b.x : a.x < canvas.left + margin ? canvas.left + margin - a.x : 0
-        const dy = b.y > canvas.bottom - 72 ? canvas.bottom - 72 - b.y : a.y < canvas.top + margin ? canvas.top + margin - a.y : 0
+        const dx = b.x > right ? right - b.x : a.x < canvas.left + margin ? canvas.left + margin - a.x : 0
+        const dy = b.y > bottom ? bottom - b.y : a.y < canvas.top + margin ? canvas.top + margin - a.y : 0
         if (!dx && !dy) return
         const { x, y, zoom } = flow.getViewport()
         void flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 220 })
@@ -163,6 +166,24 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
     })
     return () => cancelAnimationFrame(frame)
   }, [selectionId, flow])
+
+  /* 窄窗时检查器浮在画布右侧、画布尺寸不变：开合时按露出来的区域重新取景，右侧节点不被盖；
+     宽窗时检查器挤窄画布，由 useEditorEffects 的尺寸监听处理 */
+  const inspecting = !!(selectedNode || selectedEdge)
+  const overlayWidth = useRef(0)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const wrap = wrapRef.current
+      if (!wrap) return
+      const inset = overlayInset(wrap)
+      const prev = overlayWidth.current
+      overlayWidth.current = inset
+      if (inset === prev) return
+      const { width, height } = wrap.getBoundingClientRect()
+      reframeCanvas(flow, wrap, { width: width - prev, height }, { width: width - inset, height })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [inspecting, flow])
 
   const { redo, undo, markDirty, snapshot, fxIntents, refIds, refConsumed, undoStack, redoStack } = useEditorHistory({ edges, legacyDrafts, mapNodes, name, nodes, setDirty, setEdges, setHistoryVersion, setName, setNodes, setWorkflow, workflow })
   /* 画布快捷键（列表见 EditorMoreMenu）：输入框里打字时不拦截 */
@@ -184,7 +205,7 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
         setNodes((prev) => [...prev.map((n) => ({ ...n, selected: false })), { ...picked, id, selected: true, className: 'is-new', position: { x: picked.position.x + 36, y: picked.position.y + 36 }, data: { ...picked.data, params: structuredClone(picked.data.params), status: 'idle' } }])
       } else if (!mod && !event.altKey && key === 'f') {
         event.preventDefault()
-        void flow.fitView({ padding: 0.16, minZoom: 0.2, maxZoom: 1, duration: 200 })
+        void fitCanvas(flow, wrapRef.current, { duration: 200 })
       } else if (!mod && event.key === '/') {
         event.preventDefault()
         setPanelOpenByUser(true)
@@ -205,7 +226,7 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
 
   const { addNode, updateParams, onConnect, onConnectStart, onConnectEnd, isValidConnection, connectMenu, connectCandidates, pickConnectCandidate, setConnectMenu, linking } = useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, setActiveStage, setEdges, setNodes, workflow, wrapRef })
 
-  const { doSave, doRun, doRunNode, clearLegacyDraftKey } = useEditorRun({ autoRun, dirty, legacyDrafts, markDirty, name, runHandle, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setIntegrityWarn, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow })
+  const { doSave, doRun, doRunNode, clearLegacyDraftKey } = useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setIntegrityWarn, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow })
 
   /* 待处理资源 */
   const { runMatches, resumeSavedRun, awaitingDelivery, deliverSavedRun, goReview, addFxIntent, addRefSegment, latestRenderInfo, downloading, downloadArtifact } = useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, running, setActiveRunLabel, setDrawerOpen, setDrawerTab, setLastRun, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId })
@@ -233,7 +254,7 @@ function EditorInner({ workflowId, onBack, autoRun }: EditorInnerProps) {
   const focusStage = (index: number | null) => {
     setActiveStage(index)
     setNodes((prev) => prev.map((n) => ({ ...n, selected: false })))
-    window.setTimeout(() => { void flow.fitView({ nodes: flow.getNodes().filter((n) => n.type !== 'lane').map((n) => ({ id: n.id })), padding: 0.16, minZoom: 0.2, maxZoom: 1, duration: 250 }) }, 60)
+    window.setTimeout(() => { void fitCanvas(flow, wrapRef.current, { nodes: layoutNodes(flow).map((n) => ({ id: n.id })), duration: 250 }) }, 60)
   }
   const targetForRefs = isStructured
     ? nodes.some((n) => n.data.defType === 'artifact' && String(n.data.params.kind) === 'reference-log')

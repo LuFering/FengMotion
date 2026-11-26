@@ -26,7 +26,7 @@ export const DRAFT_SESSION = '__draft__'
  * 两条路径都不在视图里造数据 —— 那是「视图内造数据」，前后端协议第 1 条明令禁止。
  */
 
-/* 与 StartCreation 同口径：首行过短 / 只有数字标点时不直接当名字 */
+/* 从需求文字取项目 / 会话名：首行过短或只有数字标点时不直接当名字（返回空串，由调用方用默认名） */
 export function usableName(text: string): string {
   const first = text.trim().split('\n')[0] ?? ''
   return first.length >= 2 && !/^[\d\s\p{P}]+$/u.test(first) ? first : ''

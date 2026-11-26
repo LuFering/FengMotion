@@ -2,16 +2,15 @@ import type * as React from 'react'
 import { useMemo, useRef, useEffect } from 'react'
 import type { AgentReference, TaskRequest, PreviewSource, ModificationConstraints } from '@/api/studioApi'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
-import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
+import { formatTenths, formatTenthsRange } from '@/shared/lib/time'
 import type { TimeSpan } from '@/features/workbench/model/timeRange'
 import { versionSeriesOf, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
-import type { ContentRow } from '@/features/workbench/model/contentOutline'
-import { fmtClock } from '@/shared/lib/status'
 import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 import type { SideTab } from '@/features/workbench/model/workbenchConsole'
+import { targetStillApplies } from '@/features/workbench/services/workbenchTargetEvaluator'
 
 export interface UseTimeRangeTargetArgs {
   previewMediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>
@@ -24,8 +23,8 @@ export interface UseTimeRangeTargetArgs {
   sessionDraft: ReturnType<typeof useSessionDraft>
   setConstraints: React.Dispatch<React.SetStateAction<ModificationConstraints>>
   setEditMode: React.Dispatch<React.SetStateAction<boolean>>
-  setFocusChatKey: React.Dispatch<React.SetStateAction<number>>
   setLoopSpan: React.Dispatch<React.SetStateAction<boolean>>
+  /** 目标无法记录 / 旧目标作废时给用户一句话（R5 F3-2/F3-3） */
   setNotice: React.Dispatch<React.SetStateAction<string>>
   setPreviewTime: React.Dispatch<React.SetStateAction<number>>
   setReferences: React.Dispatch<React.SetStateAction<AgentReference[]>>
@@ -42,7 +41,7 @@ export interface UseTimeRangeTargetArgs {
  * 修改目标与时间段选择：给出默认目标（当前画面或整片）与作用域；圈选时间段时跳到起点、截取画面并固化进草稿，
  * 可清除，重进时从草稿恢复。另含把内容单元设为修改范围、打开任务记录。
  */
-export function useTimeRangeTarget({ previewMediaRef, previewTime, project, projectId, projectVersion, range, references, sessionDraft, setConstraints, setEditMode, setFocusChatKey, setLoopSpan, setNotice, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview }: UseTimeRangeTargetArgs) {
+export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, project, projectId, projectVersion, range, references, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview }: UseTimeRangeTargetArgs) {
   const currentProjectRef = useMemo<AgentReference>(() => ({
     id: `project:${projectId}`, role: 'target', kind: 'project', projectId,
     label: `整片 · ${project.name}`,
@@ -62,7 +61,7 @@ export function useTimeRangeTarget({ previewMediaRef, previewTime, project, proj
     kind: 'preview',
     source: previewSource(viewedPreview),
     ...(currentPreviewTime === undefined ? {} : { timeSeconds: currentPreviewTime }),
-    label: `${viewedPreview.name}${currentPreviewTime === undefined ? '' : ` · ${formatMediaTime(currentPreviewTime)}`}`,
+    label: `${viewedPreview.name}${currentPreviewTime === undefined ? '' : ` · ${formatTenths(currentPreviewTime)}`}`,
   } : null
   const defaultTarget = currentPreviewRef ?? currentProjectRef
   const effectiveTarget = references.find((ref) => ref.role === 'target') ?? defaultTarget
@@ -71,11 +70,6 @@ export function useTimeRangeTarget({ previewMediaRef, previewTime, project, proj
     : effectiveTarget.kind === 'scene' || effectiveTarget.kind === 'shot' ? effectiveTarget.label
     : effectiveTarget.kind === 'artifact' ? effectiveTarget.label : effectiveTarget.kind === 'preview' ? effectiveTarget.label : '当前画面'
 
-  /* 现在被设为 AI 修改范围的那个内容单元 */
-  const activeSceneId = useMemo(() => {
-    const target = references.find((ref) => ref.role === 'target')
-    return target && target.kind === 'scene' ? target.sceneId : null
-  }, [references])
   const setTargetReference = (ref: AgentReference) => {
     if (ref.kind !== 'preview' || ref.endTimeSeconds === undefined) { range.reset(); setLoopSpan(false) }
     setConstraints((old) => ({ ...old, limitToSelection: ref.kind !== 'project' }))
@@ -91,7 +85,14 @@ export function useTimeRangeTarget({ previewMediaRef, previewTime, project, proj
   } | null>(null)
 
   const selectTimeRange = (span: TimeSpan) => {
-    if (!viewedPreview) return
+    /* R5 F3-2：原先没有可用预览时静默返回，界面上的选区与实际提交的目标就此分叉。
+       时间段目标本身不依赖截帧（截帧只是附图，稍后异步补上），但必须知道是**哪条视频**的时间段；
+       连视频身份都没有时明确报错并撤掉选区，不留一个不会被提交的选区。 */
+    if (!viewedPreview) {
+      range.reset()
+      setNotice('当前没有可用的视频画面，时间段无法作为修改目标；请等画面加载后重新拖选。')
+      return
+    }
     const media = previewMediaRef.current
 
     // 辅助函数：从当前已渲染的视频/图片节点提取合规 JPEG 图像
@@ -116,7 +117,7 @@ export function useTimeRangeTarget({ previewMediaRef, previewTime, project, proj
 
     range.setSpan(span)
     setRegionMode(false)
-    const targetLabel = `${viewedPreview.tierLabel} · ${formatMediaTime(span.start)}–${formatMediaTime(span.end)}`
+    const targetLabel = `${viewedPreview.tierLabel} · ${formatTenthsRange(span.start, span.end)}`
     const targetRef: AgentReference = {
       id: `preview:${viewedPreview.id}:${span.start}:${span.end}`,
       role: 'target', kind: 'preview', source: previewSource(viewedPreview),
@@ -220,28 +221,39 @@ export function useTimeRangeTarget({ previewMediaRef, previewTime, project, proj
     })
   }
 
-  // 切入工作台时，若共享草稿中有目标快照且包含时间选区，自动恢复至播放器时间轴
+  /* R5 F3-3：旧选区不复活。草稿里的画面目标（时间段 / 框选 / 帧 / 元素）只在**同一项目、同一视频、同一版本**下恢复；
+     从草稿恢复（换会话 / 重进工作台）或切版本后对不上，就作废并提示，胶囊随之回到「vN 整片」。
+     画面还没加载出来时先不判（等 viewedPreview 就绪再核对），整片目标不涉及画面身份，不作废。 */
   useEffect(() => {
-    if (sessionDraft.draft.targetSnapshot?.rangeSpan && !range.active) {
-      range.setSpan(sessionDraft.draft.targetSnapshot.rangeSpan)
+    const snap = sessionDraft.draft.targetSnapshot
+    if (!snap || !viewedPreview) return
+    const pinnedRef = snap.references?.find((r) => r.role === 'target' && r.kind === 'preview') as { source?: { projectId?: string; visualId?: string } } | undefined
+    if (!pinnedRef && snap.scope === 'project') return
+    const applies = targetStillApplies(
+      { projectId: pinnedRef?.source?.projectId, visualId: pinnedRef?.source?.visualId, version: snap.version },
+      { projectId, visualId: viewedPreview.id, version: viewedPreview.revision ?? null },
+    )
+    if (applies) {
+      if (snap.rangeSpan && !range.active) range.setSpan(snap.rangeSpan)
+      /* 从草稿恢复时把这条目标放回引用列表，提交评估器才认得出它（快照与引用同一条） */
+      const ref = snap.references?.find((r) => r.role === 'target' && r.kind === 'preview') as AgentReference | undefined
+      if (ref) setReferences((old) => (old.some((r) => r.id === ref.id) ? old : [ref, ...old.filter((r) => r.role !== 'target')]))
+      return
     }
-  }, [sessionDraft.key])
-  /** 左栏内容页点中一个单元：把它设成 AI 的修改范围，右栏切到对话，
-      于是可以直接说「这一段……」。监看器与底部时间线不动 —— 它们放的是渲染切片
-      （占位数据），拿它去对应真实内容会串。 */
-  const selectContentRow = (row: ContentRow) => {
-    setTargetReference(row.ref)
-    setEditMode(false)
-    setSideTab('chat')
-    setFocusChatKey((k) => k + 1)
-    setNotice(row.span
-      ? `已把「${row.ref.label}」设为修改范围（${fmtClock(row.span.from)} 起，${row.span.duration.toFixed(1)}s）。`
-      : `已把「${row.ref.label}」设为修改范围。这一段还没有真实画面，监看与时间线暂时定位不过去。`)
-  }
+    if (activeSeekRef.current?.cleanup) { activeSeekRef.current.cleanup(); activeSeekRef.current = null }
+    range.reset()
+    setLoopSpan(false)
+    setReferences((old) => old.filter((ref) => !(ref.role === 'target' && ref.kind !== 'project')))
+    setScope('project')
+    setConstraints((old) => ({ ...old, limitToSelection: false }))
+    sessionDraft.updateDraft({ targetSnapshot: null })
+    setNotice(`上次选的目标（${snap.label ?? '画面目标'}）不属于当前画面${viewedPreview.revision ? ` v${viewedPreview.revision}` : ''}，已作废；如需局部修改请重新选择。`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionDraft.key, viewedPreview?.id, viewedPreview?.revision, projectId])
   const openTaskRecords = () => {
     setTaskReturnTab(sideTab)
     setEditMode(false)
     setSideTab('task')
   }
-  return { previewSource, setTargetReference, currentProjectRef, defaultTarget, scopeFromReferences, clearTimeRange, activeSceneId, selectContentRow, effectiveTarget, openTaskRecords, scopeShort, selectTimeRange }
+  return { previewSource, setTargetReference, currentProjectRef, defaultTarget, scopeFromReferences, clearTimeRange, effectiveTarget, openTaskRecords, scopeShort, selectTimeRange }
 }

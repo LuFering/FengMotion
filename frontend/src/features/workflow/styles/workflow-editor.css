@@ -104,11 +104,20 @@ html[data-theme='tactile'] .wfe-dock, html[data-theme='tactile'] .wfe-panel-reop
 .wfe-insp-type { display:flex; flex:1; align-items:center; gap:8px; min-width:0; overflow:hidden; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
 .wfe-insp-type .wfn-mark { margin:0; }
 .wfe-inspector-toolbar .wfn-state { margin:0; }
-.wfe-insp-tools { display:flex; gap:2px; }
+/* 运行状态紧跟标题、同一行垂直居中；标题太长时省略的是标题，状态始终看得见 */
+.wfe-insp-type > .wfe-insp-title { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.wfe-insp-type > .wfn-state { align-self:center; margin:0 0 0 2px; font-size:11px; font-weight:500; line-height:16px; }
+.wfe-insp-tools { display:flex; align-items:center; gap:2px; }
+/* 删除与关闭之间的分隔：竖线 + 两侧留白；删除保留危险色（选择器需压过 workflow-controls.css 的 .wfl .wfe-inspector-toolbar button） */
+.wfe-insp-sep { flex:none; width:1px; height:16px; margin:0 6px; background:var(--line); }
+.wfl .wfe-inspector-toolbar .wfe-insp-del { color:color-mix(in srgb,var(--danger) 82%,var(--tx2)); }
+.wfl .wfe-inspector-toolbar .wfe-insp-del:hover:not(:disabled) { background:color-mix(in srgb,var(--danger) 14%,transparent); color:var(--danger); }
 /* 执行方式：这个节点运行时会做什么，放在设置之前 */
 /* 一行小字，太长就省略，悬停看全文（title） */
 /* flex:none：检查器是纵向 flex，内容长（审片）时 overflow:hidden 的这一行会被压成 0 高 */
-.wfe-insp-exec { display:block; flex:none; margin:12px 0 0; overflow:hidden; color:var(--tx3); font-size:11.5px; line-height:18px; text-overflow:ellipsis; white-space:nowrap; }
+/* 执行方式说明允许换行：它说明这次会不会改动项目，截成半句会丢掉关键信息 */
+/* text-wrap:pretty：窄宽度折行时避免末行只剩一两个字 */
+.wfe-insp-exec { display:block; flex:none; margin:12px 0 0; color:var(--tx3); font-size:11.5px; line-height:18px; overflow-wrap:anywhere; text-wrap:pretty; }
 .wfe-insp-exec i { display:inline-block; width:6px; height:6px; margin-right:7px; border-radius:50%; background:var(--tx3); vertical-align:1px; }
 .wfe-insp-exec span { margin-right:8px; color:var(--tx); font-weight:600; }
 .wfe-insp-exec[data-x='agent'] i { background:var(--ok); }
@@ -301,8 +310,15 @@ html[data-theme='tactile'] .wfe-left>.wfe-tabs button[data-on] { background:var(
 .wfe-canvas:not([data-framed]) .react-flow__viewport { visibility:hidden; }
 .wfe-cmd .wfe-project-picker > .wfe-btn { padding:0 8px 0 9px; gap:6px; font-weight:500; }
 .wfe-cmd .wfe-project-picker > .wfe-btn svg:last-child { width:13px; height:13px; color:var(--tx3); }
-@media (max-width:1100px) { .wfe-run-hint { display:none; } }
-@media (max-width:760px) { .wfe-crumb-back { font-size:0; gap:0; padding:0 6px; }.wfe-crumb-sep { display:none; } }
+/* 窄窗不再藏掉执行方式：「演示 / 只评估 / 真实制作」决定这次运行会不会改项目，必须一直看得见 */
+@media (max-width:1100px) { .wfe-run-group { gap:8px; } .wfe-run-hint i { display:none; } }
+@media (max-width:760px) {
+  .wfe-crumb-back { font-size:0; gap:0; padding:0 6px; }.wfe-crumb-sep { display:none; }
+  /* 保存状态整体收起，但「未保存 / 保存失败」必须留着 */
+  .wfe-crumb .wfe-savestate:is([data-state='dirty'],[data-state='error']) { display:inline-flex!important; }
+}
+/* 侧栏收起时左上角有壳层把手：顶栏贴左内容让开它（各断点原值 8px） */
+.wfl .wfe-cmd { padding-left:max(8px, var(--hm-edge-inset, 0px)); }
 
 /* ── 左栏节点库（2026-11-21 返工）：页签即标题；按「输入 / 制作循环 / 交付」分组，条目是可拖的小卡片 ── */
 .wfe-left { width:244px; flex:0 0 244px; }

@@ -3,6 +3,7 @@ import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
 import { RightPanelThread } from '@/features/workbench/components/rightpanel/RightPanelThread'
 import { LeiBoxComposer } from '@/features/chat/components/LeiBoxComposer'
+import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { ComposeContextBar } from '@/features/workbench/components/rightpanel/ComposeContextBar'
 import { HistoryVersionNotice } from '@/features/workbench/components/rightpanel/HistoryVersionNotice'
 import { ComposeErrorBar } from '@/features/workbench/components/rightpanel/ComposeErrorBar'
@@ -51,7 +52,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   engineeringBusy = false,
   onNotice,
   onRetryMessages, isSessionLoading,
-  rangeSpan, onCompareVersions: _onCompareVersions, onShowPreview: _onShowPreview, onClearRange, onResetScope,
+  rangeSpan, onCompareVersions, onShowPreview, versionVisuals = [], onClearRange, onResetScope,
   onRestoreVersion, onViewLead, sessionDraft }:
   { projectId: string; target: AgentReference; preview: StageVisual | null; stageLead?: StageVisual | null; projectVersionNumber?: number | null; projectVersionAuthoritative?: boolean; projectVersion?: ProjectVersionInfo; chat: ChatState; sideTab: SideTab; setSideTab: (v: SideTab) => void; focusChatKey: number
     scope: 'project'|'scene'|'selection'
@@ -96,6 +97,8 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     rangeSpan?: TimeSpan | null
     onCompareVersions?: (before: StageVisual, after: StageVisual) => void
     onShowPreview?: (visual: StageVisual) => void
+    /** 场景版本画面：对话里紧凑成片条「在右侧播放 / 对比上一版」用 */
+    versionVisuals?: StageVisual[]
     onClearRange?: () => void
     onResetScope?: () => void
     onRestoreVersion?: (version: number) => void
@@ -108,9 +111,11 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
      与 DSH 实际路由的模型对不上。 */
   const { harnessLoading, backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, workbenchEffort } = useComposerEngine()
 
-  /* 草稿只在提交成功后清空：失败时保留输入，用户改一个字就能重发，
-     而不用把整段要求重写一遍。onSubmit 返回是否成功。 */
-
+  /* 草稿发出即清空；没发出去时放回原话（onSubmit 返回是否成功），除非用户已经在输入新内容。 */
+  const typedSinceSubmit = useRef(false)
+  const lastSubmitted = useRef<string | null>(null)
+  /** 发出后、用户还没再输入时，回到草稿的「刚发出的原话」都是迟来的回写，不收。 */
+  const isLateEcho = (text: string) => !typedSinceSubmit.current && lastSubmitted.current !== null && text.trim() === lastSubmitted.current
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   /* 问题/场景带入对话时聚焦输入框：只在切到对话后触发，不抢其他视图的焦点。 */
   useEffect(() => {
@@ -135,7 +140,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
    * 用户点了却什么都没停 —— 按钮在说谎。现在只在「确实能停」时给停止键。</p>
    */
   const { replyStreamActive, stopping, setStopping } = useReplyStop({ chat, currentSession, engineeringBusy, onNotice })
-  const { messages, workbenchMeterKinds, workbenchMeterWindow } = useThreadMessages({ backendModels, chat, currentSession, effectiveModel, projectId })
+  const { messages } = useThreadMessages({ chat, currentSession, projectId })
 
   return (
     <aside className="fw-panel" aria-label="AI 对话">
@@ -170,11 +175,13 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             realModifyBusy={realModifyBusy}
             records={records}
             unsavedReplies={unsavedReplies}
-            workbenchMeterKinds={workbenchMeterKinds}
-            workbenchMeterWindow={workbenchMeterWindow}
+            versionVisuals={versionVisuals}
+            onShowPreview={onShowPreview}
+            onCompareVersions={onCompareVersions}
           />
 
-          <div className="fw-compose">
+          {/* 锁定与输入框 busy 同一条件：任务 / 回复进行中整组控件一起不可用，不只是输入框变灰 */}
+          <div className="fw-compose" data-locked={(engineeringBusy || replyStreamActive || stopping) || undefined}>
             {/* 只在**同一条版本序列**内才提示「历史」。
                 原先 `preview.revision !== stageLead.revision` 跨来源比较：
                 看着场景 v4、而列表首项是试片 v2 时也会报「正在查看历史 v4」，
@@ -206,6 +213,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               references={references}
               scope={scope}
               sessionDraft={sessionDraft}
+              locked={engineeringBusy || replyStreamActive || stopping}
             />
             {keepNotes && <button type="button" className="wb-keep-summary" onClick={() => onOpenReview('brief')} title={keepNotes}>始终保留：{keepNotes}</button>}
             {adjustPendingConfirm && (
@@ -221,6 +229,13 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               </div>
             )}
             <LeiBoxComposer
+              /* 「引用资源 / 清空引用」并进输入框内左下的「+」（R5 F4-1），不再在输入区上方单占一行 */
+              addMenu={[
+                { id: 'pick', label: '引用资源（素材 / 参考片 / 特效）', onSelect: onOpenResourcePicker },
+                { id: 'clear', label: '清空引用', disabled: !references.some((r) => r.role !== 'target'), onSelect: onClearReferences },
+              ]}
+              /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
+              placeholder={composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}
               harnesses={composerHarnesses}
               harnessLoading={harnessLoading}
               harness={selectedHarness?.id}
@@ -258,23 +273,39 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                 })
               }}
               draft={sessionDraft.draft.text}
-              onDraftChange={(text) => sessionDraft.updateDraft({ text })}
-              onFlush={(text) => sessionDraft.flushText(text)}
+              /* 「用户在输入」只认真实键入/粘贴：清空、回填、重建这些程序化写入也会派发 input 事件，
+                 原先在 onDraftChange 里置真，于是一次程序化写回就把下面的守卫作废，原话被写回草稿（实测间歇复现）。 */
+              onUserInput={() => { typedSinceSubmit.current = true }}
+              onDraftChange={(text) => {
+                if (isLateEcho(text)) return
+                sessionDraft.updateDraft({ text })
+              }}
+              onFlush={(text) => {
+                /* 发出后输入框失焦 / 重建时，官方组件会把框里还没来得及清掉的原话 flush 回草稿：这一次不收。 */
+                if (isLateEcho(text)) return
+                sessionDraft.flushText(text)
+              }}
               onSubmit={(payload) => {
                 const v = payload.text.trim()
                 if (!v) return
-                /* 提交成功后清空：失败时保留输入，用户改一个字就能重发。 */
+                /* 发出即清空（与对话页一致）：这一轮可能要跑几分钟，原话一直留在输入框里会被当成没发出去。
+                   没发出去时放回原话，用户改一个字就能重发；用户已经开始输入新内容则不覆盖。 */
+                chat.setDraft('')
+                /* 目标快照留着：引用列表里的目标不会随清空消失，快照一清，胶囊就和下一次实际提交的目标对不上（R5 F3-2） */
+                const keptTarget = sessionDraft.draft.targetSnapshot
+                sessionDraft.clearDraft()
+                if (keptTarget) sessionDraft.updateDraft({ targetSnapshot: keptTarget })
+                typedSinceSubmit.current = false
+                lastSubmitted.current = v
                 void onSubmit(v).then((ok) => {
-                  if (ok) {
-                    chat.setDraft('')
-                    sessionDraft.clearDraft()
-                  }
+                  if (!ok && !typedSinceSubmit.current) sessionDraft.updateDraft({ text: v })
                 })
               }}
             />
             {realModifyError ? (
               <ComposeErrorBar adjustPendingConfirm={adjustPendingConfirm} canConfirmWholeProject={canConfirmWholeProject} onClearRealModifyError={onClearRealModifyError} onConfirmWholeProject={onConfirmWholeProject} realModifyError={realModifyError} />
             ) : null}
+            {(engineeringBusy || replyStreamActive || stopping) && <div className="fw-compose-note" role="status">{engineeringBusy ? '任务进行中，结束后可修改目标与引用。' : '回复生成中，结束后可继续编辑。'}</div>}
             {activeLive && <div className="fw-compose-note">排队记录</div>}
           </div>
         </>

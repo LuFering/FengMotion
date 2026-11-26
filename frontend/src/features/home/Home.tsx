@@ -4,6 +4,7 @@ import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPre
 import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
 import { shortenDir } from '@/features/home/model/homeFormat'
 import { HomeComposer } from '@/features/home/components/HomeComposer'
+import { toast } from '@/shared/lib/toast'
 
 /**
  * 首页 · 第一屏
@@ -238,7 +239,6 @@ export function Home(props: {
     })
   }
   const currentPrefs: ModelPrefs = prefs[prefKey] ?? DEFAULT_PREFS
-  const [toast, setToast] = useState('')
   const [phraseIndex, setPhraseIndex] = useState(0)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const moduleRef = useRef<HTMLDivElement>(null)
@@ -310,12 +310,6 @@ export function Home(props: {
     }
   }, [menu])
 
-  useEffect(() => {
-    if (!toast) return
-    const id = window.setTimeout(() => setToast(''), 2600)
-    return () => window.clearTimeout(id)
-  }, [toast])
-
   const [dragging, setDragging] = useState(false)
   /* 按 MIME 判类型：拖放和粘贴拿不到 input 的 accept，只能看 File.type */
   const kindOf = (f: File): Attachment['kind'] =>
@@ -337,19 +331,25 @@ export function Home(props: {
   const removeAttachment = (name: string, size: number) =>
     setAttachments((prev) => prev.filter((a) => !(a.name === name && a.size === size)))
 
+  /* 同步守卫：同一帧里连点几次时，state 里的 starting 还是旧值，
+     后几次会被上层挡掉并立刻返回，它们的 finally 会把「正在准备」提前收掉、按钮重新可点。
+     用 ref 让后到的点击直接忽略，提示与禁用态只跟第一次准备走。 */
+  const startingRef = useRef(false)
   const send = async () => {
-    if (starting) return
+    if (starting || startingRef.current) return
     if (!draft.trim() && !attachments.length) return
     if (notReady) {
-      setToast(`${harness.name} 未接入：不会创建任务，请切回已配置引擎。`)
+      toast(`${harness.name} 未接入：不会创建任务，请切回已配置引擎。`)
       return
     }
     if (currentWorkdir && !props.projects?.some((project) => project.path === currentWorkdir.path)) {
       setStartError('这个目录尚未关联视频项目。请在目录菜单选择“新建视频项目”或一个已有项目。')
       return
     }
-    /* 准备项目/会话与草稿；实际提交由创作区输入框显式完成。 */
+    /* 点「开始」即发送：上层建好项目/会话后切到对话页，附件就绪即自动发出这一条；
+       引擎不可用、附件失败或发送报错时停在对话页，草稿与附件保留。 */
     if (props.onStart && (draft.trim() || attachments.length)) {
+      startingRef.current = true
       setStarting(true)
       setStartError('')
       try { await props.onStart({
@@ -360,10 +360,10 @@ export function Home(props: {
         harness: { id: harness.id, name: harness.name, model: effectiveModel },
       }) } catch (error) {
         setStartError(error instanceof Error ? error.message : '准备失败，请重试。输入内容仍保留。')
-      } finally { setStarting(false) }
+      } finally { startingRef.current = false; setStarting(false) }
       return
     }
-    setToast('演示输入框：发送未接入，未创建任务。')
+    toast('演示输入框：发送未接入，未创建任务。')
   }
 
   const harness = HARNESSES.find((h) => h.id === harnessId) ?? HARNESSES[0]
@@ -400,7 +400,7 @@ export function Home(props: {
                      const dirName = e.target.files?.[0]?.webkitRelativePath?.split('/')[0]
                      if (dirName) addWorkdir(dirName, `~/${dirName}`)
                      setMenu(null)
-                     setToast(dirName
+                     toast(dirName
                        ? `已添加「${shortenDir(dirName)}」（浏览器演示：完整路径要等桌面版）`
                        : '浏览器里拿不到文件夹路径，桌面版才能直接选择')
                      e.target.value = ''
@@ -451,7 +451,6 @@ export function Home(props: {
               startError={startError}
               starting={starting}
               taRef={taRef}
-              toast={toast}
               videoRef={videoRef}
               workdirPath={workdirPath}
               workdirs={workdirs}

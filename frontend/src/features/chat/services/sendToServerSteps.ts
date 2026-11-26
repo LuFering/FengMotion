@@ -7,6 +7,8 @@ import { recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { invalidateBackfill } from '@/features/chat/services/roundOutcomeBackfill'
 import { correctionTextFor, previewImageOf, requestIdFor } from '@/features/chat/model/sendRequest'
 import { findStoredReply } from '@/features/chat/services/sendSupport'
+import { announceRendered, refreshCreation, upsertCreationJob } from '@/features/chat/services/creationTurnsStore'
+import { isRunningState, type CreationJobLike } from '@/features/chat/model/creationTurn'
 import type { SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import type { ConversationProps } from '@/features/chat/Conversation'
@@ -171,13 +173,34 @@ export async function runCreationRound(
       }
     }
 
+    /* 【发出即上屏】任务一被受理（第一次拿到任务状态）就把用户消息放进对话、清空输入框与持久化草稿：
+       原先要等整轮创作结束（十几分钟）才清，原话一路带到工作台输入框。
+       失败/结果未知的分支仍会写回 pendingSubmission，原样重试不受影响。 */
+    const projectId = activeThread.projectId
+    let accepted = false
+    const onAccepted = (job: CreationJobLike) => {
+      upsertCreationJob(projectId, job)
+      /* 只在任务以运行态被受理时提前上屏；一回来就是终态（尤其失败）的，交给下面原有的成功/失败分支 ——
+         失败要保留草稿与幂等键，便于原样重试。 */
+      if (accepted || !isRunningState(job.state)) return
+      accepted = true
+      idemKeyRef.current = null
+      idemTextRef.current = null
+      if (isSubmissionVisible()) chat.setDraft('')
+      markDraftSent(projectId, sessionId, text)
+      clearSentPartsOnly(projectId, sessionId, sentSnapshot)
+      if (isSubmissionVisible()) chat.appendMessage(saved)
+    }
     try {
       const outcome = await submitCreation({
         projectId: activeThread.projectId, intent:text.trim(), references:creationReferences as any,
         previewImage:validPreviewImg, baseVersion:targetSnapshot?.version ?? undefined,
         correction:correctionText, requestId:reqId, sessionId, userMessageId:saved.id,
         selection:{harness:selectedHarness?.id ?? harnessId,model:effectiveModel,reasoningEffort:effectiveEffort ?? undefined},
-      })
+      }, (job) => onAccepted(job as CreationJobLike))
+      refreshCreation(projectId)
+      /* 出片：通知目标胶囊与工作台刷新到新版本（按 requestId 去重，轮询看到的同一次不再重复） */
+      if (outcome.state === 'rendered') announceRendered(projectId, reqId, outcome.version)
       /* 从**对话区**发起的创作：结果要落两处，缺一处界面就会说谎。
          1. AI 回复写进会话 —— 工作台一直是显式 sendMessage 落库的，
             对话区此前没有这一步，于是「发起后当场看不到回复，
@@ -191,17 +214,23 @@ export async function runCreationRound(
            不等就说明不是这一轮，宁可不写。 */
       if (outcome.reply && outcome.state !== 'failed') {
         try {
-          const savedAi = await props.threads.sendMessage(sessionId, outcome.reply, {
-            role: 'assistant',
-            taskId: saved.id,
-            idempotencyKey: `idem-reply-${saved.id}`,
-          })
+          /* 后端创作完成时已用同一把键（idem-reply-<用户消息 id>）存过这条回复：先读回它，
+             读不到才补存 —— 不再每轮都多发一次写请求（内容有出入时那次补存还会撞 409）。 */
+          const stored = await findStoredReply(sessionId, saved.id, outcome.reply)
+          const savedAi = stored.kind === 'found'
+            ? { id: stored.messageId }
+            : await props.threads.sendMessage(sessionId, outcome.reply, {
+              role: 'assistant',
+              taskId: saved.id,
+              idempotencyKey: `idem-reply-${saved.id}`,
+            })
+          const replyText = stored.kind === 'found' ? stored.text : outcome.reply
           /* 用服务端返回的真实消息 id 追加，别自造一个本地 id ——
              刷新后同一条会以另一个 id 再出现一次。 */
           if (isSubmissionVisible()) chat.appendMessage({
             id: savedAi.id,
             role: 'ai',
-            text: outcome.reply,
+            text: replyText,
             projectId: activeThread.projectId,
             sessionId,
             /* 带上触发这条回复的用户消息 id：两处界面都按它查轮次结论 */

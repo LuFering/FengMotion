@@ -72,6 +72,18 @@ export const NAV: NavNode[] = [
   { id: '__library',  label: '更多',   icon: 'ellipsis', library: true },
 ]
 
+/**
+ * 当前视图在侧栏上归哪一项高亮。
+ * 工作台（production）与发布与验收（render）是从「我的创作」进项目后的子视图，
+ * 不占一级导航；不做归属映射时，进工作台后侧栏一项都不亮，用户看不出自己在哪个大区。
+ * 三个库归「更多」。返回 null = 没有对应项。
+ */
+export function navOwnerOf(view: ViewId): ViewId | '__library' | null {
+  if (view === 'production' || view === 'render') return 'conversation'
+  if (LIBRARY_VIEWS.some((v) => v.id === view)) return '__library'
+  return NAV.some((n) => n.id === view) ? view : null
+}
+
 /** 扁平导航，无可展开分组 */
 export const DEFAULT_EXPANDED: string[] = []
 
@@ -80,7 +92,7 @@ export const CONTEXT_VIEWS: ViewId[] = ['assets']
 
 export const VIEW_META: Record<ViewId, { title: string; hint: string }> = {
   home:       { title: '首页', hint: '从一句话开始' },
-  production: { title: '制作工作台', hint: '场景列表 + 监看器 + AI 对话' },
+  production: { title: '制作工作台', hint: '监看画面、时间线与 AI 对话' },
   assets:     { title: '我的素材', hint: '自己的图片/视频/音频/生成文件，导入与复用' },
   render:     { title: '发布与验收', hint: '能交付什么、缺什么、验收结果' },
   knowledge:  { title: '特效库', hint: '特效/场景设计/转场/动画的实现方法，供工作流检索调用' },

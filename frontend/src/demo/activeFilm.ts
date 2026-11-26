@@ -1,4 +1,4 @@
-// Derived from uncommented .clip elements in /home/lufering/video-cut/token/film/index.html.
+// Derived from uncommented .clip elements in <项目根>/token/film/index.html.
 // This describes the *current mixed legacy render*, not the V3 target timeline.
 export interface ActiveFilmClip {
   id: string

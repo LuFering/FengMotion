@@ -98,7 +98,7 @@ public class ChatStreamController {
             ChatTurns.Mode mode = lastEventId != null || attach ? ChatTurns.Mode.ATTACH
                     : rerun ? ChatTurns.Mode.RERUN : ChatTurns.Mode.START;
             ChatTurns.Turn turn = turns.open(sessionId, resolved.key(), mode, () -> stream.participate(sessionId), writer ->
-                    stream.stream(sessionId, writer, resolved.text(), resolved.attachments(), engine, model, reasoningEffort, null));
+                    stream.stream(sessionId, writer, resolved.text(), resolved.attachments(), engine, model, reasoningEffort, resolved.ask(), null));
 
             // 校验全部通过后才切换到流式响应头：一旦写出 200，就无法再改状态码。
             response.setStatus(HttpStatus.OK.value());
@@ -136,7 +136,7 @@ public class ChatStreamController {
     private Resolution resolvePrompt(String sessionId, String prompt) {
         // 显式 prompt 参数不带附件：它是调试/重放通道，附件只能来自已提交的用户消息。
         if (prompt != null && !prompt.isBlank()) {
-            return new Resolution("prompt:" + prompt, prompt, null);
+            return new Resolution("prompt:" + prompt, prompt, null, false);
         }
         // 历史按正序返回，这里翻到最后一页取最后一条用户消息。
         ChatMessageService.Page page = messages.list(sessionId, null, 200);
@@ -159,7 +159,7 @@ public class ChatStreamController {
                 if (resources.available()) {
                     text += "\n\n用户随这条消息指定的资源及用途：\n" + resources.description();
                 }
-                return new Resolution(item.id(), text, item.attachments());
+                return new Resolution(item.id(), text, item.attachments(), item.askOnly());
             }
         }
         return null;
@@ -171,8 +171,9 @@ public class ChatStreamController {
      * @param key         这一轮对应哪条用户消息：同一条消息只跑一次，重连时据此接上
      * @param text        用户正文
      * @param attachments 该条消息带的附件元信息；没有时为 null
+     * @param ask         该条消息是「只提问」：这一轮强制只读
      */
-    private record Resolution(String key, String text, com.fasterxml.jackson.databind.JsonNode attachments) {
+    private record Resolution(String key, String text, com.fasterxml.jackson.databind.JsonNode attachments, boolean ask) {
     }
 
     /** {@code Last-Event-ID} 是这一轮里的帧序号；缺省为 0（从头订阅）。 */

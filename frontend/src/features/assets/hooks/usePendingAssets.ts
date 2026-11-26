@@ -15,6 +15,7 @@
  *     静默消失会让人以为"我明明加过"。
  */
 import { useCallback, useEffect, useState } from 'react'
+import { toast } from '@/shared/lib/toast'
 
 export type AssetPurpose = 'unspecified' | 'visual' | 'reference' | 'audio' | 'information'
 
@@ -127,7 +128,7 @@ function write(list: PendingAsset[]) {
     pendingSaveFailed=false
   } catch {
     pendingSaveFailed=true
-    window.dispatchEvent(new CustomEvent('fm-toast',{detail:'待发送清单仅在当前页面保留，保存失败，请勿刷新。可稍后重试保存。'}))
+    toast('待发送清单仅在当前页面保留，保存失败，请勿刷新。可稍后重试保存。')
   }
 }
 

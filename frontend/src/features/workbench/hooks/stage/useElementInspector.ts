@@ -33,6 +33,11 @@ export interface UseElementInspectorArgs {
   referenceElement: (bbox: NormRect, label: string) => string | undefined
   submit: (prompt: string) => Promise<boolean>
   draft: SessionDraft
+  /**
+   * 拖拽框选松手（成片画面）：rect 为画面归一化坐标（已扣掉留黑）。
+   * 给了它就把框选直接挂成本轮目标（R5-F2，与实时模式一致），不再只弹属性小窗。
+   */
+  onRegion?: (rect: NormRect) => void
 }
 
 /** 拖动超过这么多像素才算框选，否则算点击 */
@@ -45,7 +50,7 @@ const DRAG_THRESHOLD = 5
  * <p>只按契约做事：命中只认声明里的帧区间与矩形；写回原样带上读到的版本和源码指纹；
  * 不是最新版本、没有声明、读不到声明时都不让直接改，只能交给 AI。</p>
  */
-export function useElementInspector({ projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef, fps, busy, setNotice, showLatest, referenceElement, submit, draft }: UseElementInspectorArgs) {
+export function useElementInspector({ projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef, fps, busy, setNotice, showLatest, referenceElement, submit, draft, onRegion }: UseElementInspectorArgs) {
   /* ── 这段画面对应哪个场景版本 ──
      场景来源的画面 revision 就是版本号；其他来源按登记的视频路径找，找不到就不是场景版本 */
   const version = useMemo(() => {
@@ -90,7 +95,8 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
   const [paused, setPaused] = useState(true)
   const [frame, setFrame] = useState(0)
   const [target, setTarget] = useState<InspectorTarget | null>(null)
-  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+  /* x / y：目标右缘中点（小窗默认贴在右侧）；leftX：目标左缘，右侧放不下翻到左侧时贴它，不压住目标本身 */
+  const [anchor, setAnchor] = useState<{ x: number; y: number; leftX?: number } | null>(null)
   useEffect(() => {
     const media = previewMediaRef.current
     if (!(media instanceof HTMLVideoElement)) return
@@ -213,10 +219,23 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     const at = currentFrame()
     setFrame(at)
     if (p.dragging) {
-      const rect = dragRect
+      /* 松手位置重新量一次：pointermove 的最后一帧可能没触发 setDragRect（拖得很快、或合成事件只有起止两点），
+         只靠 dragRect 会出现「拖了却没有框选」 */
+      const media = previewMediaRef.current
+      let rect = dragRect
+      if (media instanceof HTMLVideoElement && media.videoWidth && media.videoHeight) {
+        const box = media.getBoundingClientRect()
+        const inner = containedRect(box.width, box.height, media.videoWidth, media.videoHeight)
+        if (inner.width > 0 && inner.height > 0) {
+          const x = Math.min(1, Math.max(0, (event.clientX - box.left - inner.left) / inner.width))
+          const y = Math.min(1, Math.max(0, (event.clientY - box.top - inner.top) / inner.height))
+          rect = { x: Math.min(p.norm.x, x), y: Math.min(p.norm.y, y), w: Math.abs(x - p.norm.x), h: Math.abs(y - p.norm.y) }
+        }
+      }
       setDragRect(null)
       /* 拖得太小当成没拖：一条细线不是有意义的区域 */
-      if (!rect || rect.w < 0.01 || rect.h < 0.01) return
+      if (!rect || rect.w < 0.01 || rect.h < 0.01) { setNotice('框选范围太小，请重新拖拽选择画面区域。'); return }
+      if (onRegion) { onRegion(rect); return }
       setTarget({ kind: 'region', rect, frame: at })
       setAnchor({ x: event.clientX, y: event.clientY })
       return
@@ -244,6 +263,29 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [target, close])
+
+  /* 窗口或画面尺寸变化时，小窗锚点按目标的归一化位置重算：
+     松手时记下的是屏幕坐标，改窗口尺寸后它会离开框选框，甚至落到视口外（小窗被裁掉）。 */
+  useEffect(() => {
+    if (!target) return
+    const media = previewMediaRef.current
+    if (!(media instanceof HTMLVideoElement)) return
+    const reanchor = () => {
+      const box = media.getBoundingClientRect()
+      const inner = containedRect(box.width, box.height, media.videoWidth, media.videoHeight)
+      if (inner.width <= 0 || inner.height <= 0) return
+      const b: NormRect | null = target.kind === 'region' ? target.rect
+        : target.kind === 'element' ? target.element.placement?.bounds ?? null
+        : { x: target.point.x, y: target.point.y, w: 0, h: 0 }
+      if (!b) return
+      setAnchor({ x: box.left + inner.left + (b.x + b.w) * inner.width, y: box.top + inner.top + (b.y + b.h / 2) * inner.height, leftX: box.left + inner.left + b.x * inner.width })
+    }
+    reanchor()
+    const observer = new ResizeObserver(reanchor)
+    observer.observe(media)
+    window.addEventListener('resize', reanchor)
+    return () => { observer.disconnect(); window.removeEventListener('resize', reanchor) }
+  }, [target, previewMediaRef])
 
   /* 空格切换播放：焦点在输入框里（含对话区 LeiBox 的 Shadow DOM 输入框）时不抢 */
   useEffect(() => {
@@ -380,9 +422,11 @@ export function useElementInspector({ projectId, viewedPreview, sceneVersions, p
     if (!pending) return
     if (draftLabel === pending.label) {
       pendingAi.current = null
-      void submitRef.current(pending.prompt).then((ok) => {
+      /* 交出去就收起小窗：排队 / 执行要好一阵，小窗一直压在画面上挡住正在改的地方。
+         目标与指令已固化进输入区（目标胶囊 + 引用条），失败时在那里原样保留，可直接重试。 */
+      close()
+      void submitRef.current(pending.prompt).then(() => {
         setAiSending(false)
-        if (ok) close()
       })
       return
     }

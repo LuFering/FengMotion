@@ -126,17 +126,19 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
               const layout = sectionLayout(g.items, g.category, Boolean(query.trim()))
               /* 概览段（「全部」视图）：只露前几张，标题旁「查看全部」切到该类型 */
               const overview = Boolean(g.preview && !query.trim() && g.items.length > g.preview)
+              /* 「全部」里只有一个类型段：段名与数量已在范围行，不再重复一层标题 */
+              const soloKind = groups.length === 1 && Boolean(g.kind)
               return (
                 <section key={g.id} id={sectionAnchorId(g.id)} className="fx-group" data-cat={g.category ?? 'sub'} data-kind={g.kind} data-layout={layout.mode} aria-label={`${g.label}，${g.items.length} 项`}>
                   {/* 段标题只写「名称 + 数量」；小组怎么归的不再在墙上解释 */}
-                  <h2 className="fx-group-head">
+                  {!soloKind && <h2 className="fx-group-head">
                     {g.label}<em>{g.items.length}</em>
                     {overview && g.kind && onShowKind && (
                       <Button type="button" variant="ghost" size="xs" className="fx-group-more" onClick={() => onShowKind(g.kind!)}>
                         查看全部 {g.label}
                       </Button>
                     )}
-                  </h2>
+                  </h2>}
                   {layout.mode === 'sub' && layout.parts.map((s) => (
                     <div key={s.id} className="fx-sub" data-sub={s.id} role="group" aria-label={`${s.label}，${s.items.length} 项`}>
                       <h3 className="fx-sub-head">{s.label}<em>{s.items.length}</em></h3>
@@ -230,8 +232,10 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                     mountOnlyWhenActive showFailure label={`${t.name} 动态预览`} />
                   {/* 还没有视频：已插到渲染队列最前，左上角胶囊显示排队位置 / 渲染进度；视频落盘后自动开始播放 */}
                   {hasOriginal && previewActive && !t.previewVideo && !renderedSrc && <FxRenderStatus item={previewItem} compact />}
-                  {!poster && !t.previewVideo && !previewActive && (
-                    <span className="fxc-media-empty"><span>暂无预览</span></span>
+                  {/* 没封面时未悬停的卡面原本整块空白（有视频但还没播的也一样）：
+                     没有视频写「暂无预览」，有视频写「悬停播放」，告诉人悬停会发生什么 */}
+                  {!poster && !previewActive && (
+                    <span className="fxc-media-empty"><span>{t.previewVideo || renderedSrc ? '悬停播放' : '暂无预览'}</span></span>
                   )}
                   {pick.active && <PickCheck checked={pick.has(t.id)} />}
                   {/* 多选里标出已在待发送的：再选上也只是去重，不会重复加入 */}

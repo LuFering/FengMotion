@@ -36,14 +36,14 @@ export function FxPreviewRenderPanel({ previews, scopeRefs, scopeLabel }: {
                 data-on={running ? '' : undefined} data-paused={batch?.paused || undefined}
                 aria-label={running ? `后台渲染预览，${batch?.paused ? '已暂停，' : ''}进度 ${progress}%` : '后台渲染预览'}
                 title="把有源码的特效渲染成预览视频，悬停即可播放">
-          <UiIcon icon={SemIcons.download} size="sm" aria-hidden="true" />
+          <UiIcon icon={SemIcons.film} size="sm" aria-hidden="true" />
           {running ? <span className="num">{batch?.paused ? '已暂停' : '生成中'} {progress}%</span> : '生成预览'}
         </button>
       </PopoverTrigger>
       <PopoverContent className="fx-render-panel" align="end" sideOffset={6}>
         <h3>后台渲染预览</h3>
         {!s ? <p className="fx-render-muted">正在读取状态…</p> : !s.available ? (
-          <p className="fx-render-error" role="alert">预览渲染不可用：{s.unavailableReason}</p>
+          <p className="fx-render-error" role="alert">预览渲染未接入：{s.unavailableReason}</p>
         ) : (
           <>
             <p className="fx-render-muted">

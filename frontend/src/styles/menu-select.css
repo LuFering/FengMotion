@@ -15,7 +15,7 @@
   transition: background .15s, color .15s, border-color .15s;
 }
 .fm-menubtn:hover { background: var(--hover, color-mix(in srgb, var(--fg) 5%, transparent)); color: var(--tx, var(--fg)); }
-.fm-menubtn:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.fm-menubtn:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; }
 .fm-menubtn:disabled { opacity: .45; cursor: not-allowed; }
 .fm-menubtn-value { color: var(--tx, var(--fg)); font-weight: 550; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .fm-menubtn-value[data-sep]::before { content: '·'; margin-right: 6px; color: var(--tx3, var(--dim)); font-weight: 400; }

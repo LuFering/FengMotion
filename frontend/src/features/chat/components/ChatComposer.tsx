@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { ArrowUp, Square } from '@untitledui/icons'
 import { useSpringPress } from './useSpringPress'
+import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
 import '@/features/chat/styles/components/chat-composer.css'
 
 export interface ChatComposerProps {
@@ -162,6 +163,7 @@ export function ChatComposer({
      发送钮直接贴在文字右侧。 */
   const hasBarContent = Boolean(onAttach || attachMenu || leading || trailing)
 
+  const ime = useImeGuard()
   return (
     <div className="cc">
       {above}
@@ -187,10 +189,11 @@ export function ChatComposer({
           disabled={disabled}
           aria-label="创作要求或修改意见"
           onChange={(e) => onValueChange(e.target.value)}
+          {...ime.compositionProps}
           onKeyDown={(e) => {
-            /* Enter 发送、Shift+Enter 换行；输入法组字期间不拦
-               （否则中文选字时按 Enter 会把半截拼音发出去） */
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            /* Enter 发送、Shift+Enter 换行；输入法选词确认的 Enter 不发送
+               （组字中 / keyCode 229 / compositionend 余波，见 model/imeEnter.ts） */
+            if (ime.isSubmitEnter(e)) {
               e.preventDefault()
               if (canSend) onSubmit()
             }

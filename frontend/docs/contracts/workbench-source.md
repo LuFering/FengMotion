@@ -43,6 +43,33 @@
 
 显式 `draft` 请求的全工程修改也先在独立源码副本运行，保留工程指引作为上下文。候选只应用 `src/`、`public/`、`film.config.json` 和 `package.json`；写回时取得共享写入锁、复核原始工作稿指纹，普通异常回滚多文件变更，成功后清理临时副本及应用备份。Agent 失败、执行取消、基线变化或写入锁占用均不能将候选覆盖到原工作稿。该机制不等于操作系统沙箱，也不承诺断电时多文件原子提交。
 
+## 结构化修改范围 scope（2026-11-26 已实现）
+
+`POST /api/projects/{projectId}/creation-jobs` 可选字段 `scope`，与元素目标 `target` 并存，形状与规则见 [frontend-cross-module §12.2](frontend-cross-module.md)：`{ kind: timeRange|region|frame, baseVersion, timeRange?: {startMs,endMs}, atMs?, region?: {x,y,width,height}, frameWidth?, frameHeight? }`。
+
+- 只能与 `outputMode: draft` + `baseVersion` + `sourceHash` 一起用（同 `target`），`scope.baseVersion` 必须等于请求 `baseVersion`；镜头首次制作不能带。
+- 校验：`kind=timeRange` 需 `timeRange` 且 `0 ≤ startMs < endMs`；`region` / `frame` 需 `atMs`、`frameWidth`、`frameHeight`；`region` 宽高 > 0 且在画面内。按当前版本：`endMs`、`atMs` 不超过已出片版本的实测片长（`output.durationInFrames / fps`，允许 1 帧误差），`frameWidth/Height` 与版本画面尺寸一致；版本规格读不到时不校验该上限，不拿默认值冒充。不合法 → `400 validation_error`；版本已变 → `409 version_conflict`。提交时与开始执行时都校验。
+- 后端在用户原话之后追加结构化段落「## 本轮修改范围（结构化参数，后端已校验）」：范围类型、基准版本、起止秒/毫秒与换算帧号、截帧时间（`previewImage` 即该帧）、区域像素坐标，以及范围规则（只改范围内可见内容；不改影响范围外的共享常量/全局样式，确需改先说明并追问；范围内找不到对象就追问 `awaiting_info`，不猜；最终回复用一句画面语言说明改动范围）。项目指引 v10 在「最终回复」段加了同一句要求。
+- `scope` 进入请求幂等摘要；作业结果原样回显为 `result.scope`。
+- 前端现在仍在意图末尾拼一句时间段说明（`timeSpanBrief`），与结构化段落重复但不冲突；由前端决定何时去掉。
+
+## 创作作业 phase 取值（2026-11-26）
+
+`GET /api/projects/{projectId}/creation-jobs/{requestId}` 的 `phase` 在 Agent 执行期间随实际动作推进，`state` 语义不变：
+
+| phase | 含义 | 何时写入 |
+|---|---|---|
+| `accepted` | 已受理、尚未登记任务 | 排队中 |
+| `analyzing` | Agent 读需求、查资料，尚未改工程 | 作业开始 |
+| `editing` | Agent 正在写/改源码（含执行起步骨架脚本） | 第一次写文件类工具调用 |
+| `checking` | Agent 正在渲染几帧静图自检 | 执行 `render-project.mjs --stills` |
+| `rendering` | 后端正在渲染成片并登记版本 | Agent 结束且源码有改动 |
+| `completed` / `edited` / `awaiting_info` / `failed` | 终态 | 同原契约 |
+
+`editing` 与 `checking` 可在 Agent 执行期间多次往返。阶段只用于展示，是否改动工程仍以源码指纹为准。前端未识别的取值应按「执行中」处理（现有 `RightPanelThread` 对未知值显示「正在执行修改」，兼容）。
+
+起步骨架带占位标记 `fengmotion:starter-placeholder` 时，工程配置读取返回 `film_entry_placeholder`（400），对话不会自动出片、创作作业以 `failed` 结束并带该说明；删掉标记写入画面后恢复正常。
+
 ## 解析精准源码目标
 
 `POST /api/projects/{projectId}/source/target`

@@ -1,0 +1,14 @@
+/* 消息列的布局：对话页与工作台左栏共用（AiMessageBlock 自带引入，工作台不必先加载对话页样式）。
+   与 conversation-thread/messages.css 同值；那里保留对话页专属的宽度与用户气泡覆盖。 */
+.cv3-col { display: flex; flex-direction: column; min-width: 0; }
+.cv3-col > * { margin-top: 8px; }
+.cv3-col > :first-child { margin-top: 0; }
+.cv3-col > .cm-user-wrap { margin-top: 24px; }
+.cv3-col > .cv3-ai-block { margin-top: 12px; }
+.cv3-col > .cm-user-wrap:first-child,
+.cv3-col > .cv3-ai-block:first-child { margin-top: 0; }
+.cv3-ai-block { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cv3-col .cv3-ai-block > * { margin-block: 0; }
+.cv3-col .cv3-ai-block > .ai-actions { margin-top: -6px; }
+/* 工作台窄栏：列宽跟随侧栏，不居中限宽 */
+.wb-thread-col { width: 100%; }

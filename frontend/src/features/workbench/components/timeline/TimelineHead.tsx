@@ -5,13 +5,14 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { ChevronLeftDouble, ChevronRightDouble, Minus, Scan, SkipBack, SkipForward } from '@untitledui/icons'
 import type { SequenceEntry, SequenceTrack } from '@/features/workbench/model/sequenceManifest'
 import type { SpanElement } from '@/features/workbench/model/timelineGroups'
-import { clipTime } from '@/features/workbench/components/timeline/timelineDisplay'
+import { formatFrame, formatMediaTime, formatTenths, formatTenthsRange } from '@/shared/lib/time'
 import { SpanElements } from '@/features/workbench/components/timeline/SpanElements'
 import type { WorkbenchTimelineSpan } from '@/features/workbench/components/WorkbenchTimeline'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 
-/** 时间线顶栏的播放键：实时预览与成片共用这一个（打磨方案 §5 第 2 条） */
-export interface TimelinePlayback { playing: boolean; toggle: () => void }
+/** 时间线顶栏的播放键：实时预览与成片共用这一个（打磨方案 §5 第 2 条）。
+ *  R5 F4-4：画面内不再有第二套播放条，音量也放这里（成片才有声音，实时预览不给）。 */
+export interface TimelinePlayback { playing: boolean; toggle: () => void; muted?: boolean; toggleMuted?: () => void }
 
 export interface TimelineHeadProps {
   playback?: TimelinePlayback
@@ -57,16 +58,23 @@ export function TimelineHead({ playback, currentTime, frameFps, limit, looping, 
     <div className="wb-tl-head">
       {/* 左侧：时间线标题 + 时码读数 + 逐帧 + 选区（紧密靠拢，组间留 12-16px 呼吸间距，不加额外底框） */}
       <div className="wb-tl-head-left">
-        <span className="wb-tl-title">时间线</span>
+        {/* 「时间线」标题已删（R5-F2）：这块是什么一眼就看得出，标题不提供信息 */}
         {playback && (
           <button type="button" className="wb-tl-icon wb-tl-play" aria-label={playback.playing ? '暂停' : '播放'} onClick={playback.toggle}>
             <MediaIcon name={playback.playing ? 'pause' : 'play'} size={16} />
           </button>
         )}
-        <div className="wb-tl-readout">
-          <span className="wb-tl-time-current">{clipTime(currentTime, frameFps)}</span>
+        {playback?.toggleMuted && (
+          <button type="button" className="wb-tl-icon wb-tl-mute" aria-pressed={Boolean(playback.muted)}
+            aria-label={playback.muted ? '取消静音' : '静音'} title={playback.muted ? '取消静音' : '静音'} onClick={playback.toggleMuted}>
+            <UiIcon icon={playback.muted ? SemIcons.mute : SemIcons.volume} size="sm" />
+          </button>
+        )}
+        {/* 全工作台统一 m:ss.s；精确值（毫秒、第几帧）放悬停 */}
+        <div className="wb-tl-readout" title={`${formatMediaTime(currentTime)}${frameFps ? ` · ${formatFrame(currentTime, frameFps)}` : ''} / ${formatMediaTime(limit)}`}>
+          <span className="wb-tl-time-current">{formatTenths(currentTime)}</span>
           <span className="wb-tl-sep">/</span>
-          <span className="wb-tl-total">{clipTime(limit, frameFps)}</span>
+          <span className="wb-tl-total">{formatTenths(limit)}</span>
         </div>
 
         {/* 逐帧定位：紧贴时间读数 */}
@@ -132,7 +140,7 @@ export function TimelineHead({ playback, currentTime, frameFps, limit, looping, 
           <div className="wb-tl-focus-pill" role="status">
             <span className="wb-tl-focus-label">已选</span>
             <span className="wb-tl-focus-name" title={picked.name}>{picked.name}</span>
-            <span className="wb-tl-focus-range">{clipTime(picked.start, frameFps)}–{clipTime(picked.start + picked.duration, frameFps)}</span>
+            <span className="wb-tl-focus-range" title={`${formatMediaTime(picked.start)}–${formatMediaTime(picked.start + picked.duration)}`}>{formatTenthsRange(picked.start, picked.start + picked.duration)}</span>
             {tracksVerified && (trackClipCapability?.allowed ?? true) ? (
               <button
                 type="button"
@@ -161,7 +169,8 @@ export function TimelineHead({ playback, currentTime, frameFps, limit, looping, 
         ) : span ? (
           <div className="wb-tl-focus-pill" role="status">
             <span className="wb-tl-focus-label">选区</span>
-            <span className="wb-tl-focus-range">{clipTime(span.start, frameFps)}–{clipTime(span.end, frameFps)}</span>
+            {/* 选区胶囊始终保留时间（窄窗也不隐藏）；精确值放悬停 */}
+            <span className="wb-tl-focus-range" title={`${formatMediaTime(span.start)}–${formatMediaTime(span.end)}`}>{formatTenthsRange(span.start, span.end)}</span>
             <SpanElements span={span} elements={spanElements} fps={frameFps} onPick={onSpanPick} onAsk={onSpanAsk} busy={askBusy} />
             <Tooltip>
               <TooltipTrigger asChild>

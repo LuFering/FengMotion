@@ -1,4 +1,4 @@
-import { studioHttpApi } from '@/api'
+import { ApiError, studioHttpApi } from '@/api'
 
 type Document = { namespace: string; id: string; projectId: string | null; revision: number; data: unknown; deleted: boolean; updatedAt: string }
 type Status = { ready: boolean; pending: number; error: string; conflicts:number; epoch:number }
@@ -12,6 +12,8 @@ export const subscribeDocuments = (fn: () => void) => { listeners.add(fn); retur
 export const documentsStatus = () => status
 export function acknowledgeDocumentDifferences(){emit({conflicts:0})}
 function emit(patch: Partial<Status>) { status = { ...status, ...patch }; listeners.forEach((fn) => fn()) }
+/** 写入可能发生在别的组件渲染期间（例如首次读取时补种演示工作流），通知延后到微任务，避免渲染中更新边界组件。 */
+function emitLater(patch: Partial<Status>) { status = { ...status, ...patch }; queueMicrotask(() => listeners.forEach((fn) => fn())) }
 export const readLocalJson = <T,>(storageKey: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(storageKey) ?? 'null') ?? fallback } catch { return fallback } }
 
 function binding(storageKey: string): { namespace: string; projectId: string | null; array: boolean } | null {
@@ -34,7 +36,17 @@ function storageKey(row: Document) {
 }
 async function put(namespace: string, id: string, projectId: string | null, data: unknown, deleted = false) {
   const before = rows.get(key(namespace, id))
-  const row = await studioHttpApi().http.put<Document>(`/local-documents/${namespace}/${encodeURIComponent(id)}`, { projectId, expectedRevision: before?.revision ?? 0, data, deleted })
+  const path = `/local-documents/${namespace}/${encodeURIComponent(id)}`
+  const body = { projectId, expectedRevision: before?.revision ?? 0, data, deleted }
+  let row: Document
+  try {
+    row = await studioHttpApi().http.put<Document>(path, body)
+  } catch (error) {
+    // 关联的项目在本机不存在（如内置演示工作流指向的示例项目）：照原样保存、只是不挂项目，
+    // 不能因为一条关联失效就让整个应用停在「记录尚未载入」。
+    if (!(projectId && error instanceof ApiError && error.httpStatus === 404)) throw error
+    row = await studioHttpApi().http.put<Document>(path, { ...body, projectId: null })
+  }
   rows.set(key(namespace,id), row)
   localStorage.setItem(`fengmotion:document-sync:${namespace}:${id}`,JSON.stringify({revision:row.revision,data:row.data,deleted:row.deleted}))
 }
@@ -94,10 +106,10 @@ async function hydrate() {
 /** Called after a successful cache write. Sequential writes use the latest confirmed revision. */
 export function persistLocalDocument(storageKey: string, value: unknown) {
   if (!status.ready) return
-  if(status.error) {emit({error:'本机保存尚有冲突或错误，新增修改仍留在浏览器。请导出副本后重新核对。'});return}
+  if(status.error) {emitLater({error:'本机保存尚有冲突或错误，新增修改仍留在浏览器。请导出副本后重新核对。'});return}
   const bind = binding(storageKey); if (!bind) return
   const snapshot = structuredClone(value)
-  emit({ pending:status.pending+1 })
+  emitLater({ pending:status.pending+1 })
   chain = chain.then(async () => {
     if(status.error)throw new Error(status.error)
     const values = bind.array ? Array.isArray(snapshot) ? snapshot : [] : [snapshot]

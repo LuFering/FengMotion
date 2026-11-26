@@ -13,6 +13,7 @@ import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { MonitorVisualItem } from '@/features/workbench/components/MonitorZones'
 import { submitFilmCorrection } from '@/features/workbench/services/submitFilmCorrection'
 import { submitSceneModify } from '@/features/workbench/services/submitSceneModify'
+import type { ScopeInput } from '@/features/workbench/services/workbenchTargetEvaluator'
 
 /** 两条提交路径共用的这一次提交的输入。 */
 export interface RealModifyInput {
@@ -20,6 +21,11 @@ export interface RealModifyInput {
   span?: TimeSpan
   previewImage?: string
   target?: SourceTargetContext
+  /**
+   * 画面目标（引用帧 / 框选）的结构化范围线索（契约 §12.2）；基准版本在提交时由工作稿状态补上。
+   * 时间段不走这里：有 span 时由出片服务直接组装 timeRange。
+   */
+  scopeHint?: Omit<ScopeInput, 'baseVersion'>
 }
 
 export interface UseRealModifyArgs {
@@ -66,12 +72,11 @@ export interface UseRealModifyArgs {
   threads: WorkbenchProps['threads']
   updatePendingSubmission: (state: { promptKey: string; idempotencyKey: string; sessionId: string; userMessageId?: string; taskId?: string; path?: 'main' | 'alt'; createdAt: number } | null) => void
   viewedPreview: StageVisual | null
-  workflowRunning: boolean
 }
 
 /** 工作台的真实修改提交（含按时间段修改）：校验目标版本与后端能力后，按项目形态走工程修正或场景修改；失败如实报错并保留输入。 */
 export function useRealModify(args: UseRealModifyArgs) {
-  const { filmProject, focusFeedback, previewDuration, previewMediaRef, projectId, projectVersionLead, realModifyBusy, realRenderBusy, remoteCreationBusy, rereadRuns, setRealModifyBusy, setRealModifyError, setSourceCreationBusy, sourceOperation, tasks, viewedPreview, workflowRunning } = args
+  const { filmProject, focusFeedback, previewDuration, previewMediaRef, projectId, projectVersionLead, realModifyBusy, realRenderBusy, remoteCreationBusy, rereadRuns, setRealModifyBusy, setRealModifyError, setSourceCreationBusy, sourceOperation, tasks, viewedPreview } = args
   /**
    * 提交一次真实修改。
    *
@@ -88,7 +93,15 @@ export function useRealModify(args: UseRealModifyArgs) {
    * @param span   只看这几秒（「按时间段修改」入口传进来）；不传就是整条片子的意见
    * @returns 是否已成功提交
    */
-  const submitRealModify = async (prompt: string, span?: TimeSpan, previewImage?: string, target?: SourceTargetContext): Promise<boolean> => {
+  const submitRealModify = async (prompt: string, span?: TimeSpan, previewImage?: string, target?: SourceTargetContext, scopeHintIn?: Omit<ScopeInput, 'baseVersion'>): Promise<boolean> => {
+    /* 画面尺寸取自同一视频元素（目标身份已由评估器核对为当前视频），是视频真实像素，不是舞台尺寸。 */
+    let scopeHint = scopeHintIn
+    if (scopeHint && (scopeHint.kind === 'region' || scopeHint.kind === 'frame') && !(scopeHint.frameWidth && scopeHint.frameHeight)) {
+      const media = previewMediaRef.current
+      const w = media instanceof HTMLVideoElement ? media.videoWidth : media?.naturalWidth
+      const h = media instanceof HTMLVideoElement ? media.videoHeight : media?.naturalHeight
+      scopeHint = { ...scopeHint, frameWidth: w || null, frameHeight: h || null }
+    }
     if (!prompt.trim()) { setRealModifyError('请先写下制作要求'); focusFeedback(); return false }
     /* 时间段修改的基准是**当前工程版本**，不是画面列表首项：
        首项可能是编辑器试片，拿它比会把「看着当前工程版本」误判成历史。 */
@@ -99,7 +112,7 @@ export function useRealModify(args: UseRealModifyArgs) {
     /* 段落修改是同一件事的窄范围版本：落盘与请求里都要带「哪一段」。
        只把用户那句话写进去，下一轮（或换个会话）就再也看不出他指的是第 3–6 秒。 */
     const correctionText = span ? `${timeSpanBrief(span, prompt)}\n\n用户原话：${prompt.trim()}` : prompt
-    if (sourceOperation.current || realModifyBusy || realRenderBusy || workflowRunning || remoteCreationBusy) return false
+    if (sourceOperation.current || realModifyBusy || realRenderBusy || remoteCreationBusy) return false
     sourceOperation.current = true
     setRealModifyBusy(true)
     setSourceCreationBusy(true)
@@ -136,7 +149,7 @@ export function useRealModify(args: UseRealModifyArgs) {
         throw new Error(baseline.failure.message || '无法读取项目当前版本')
       }
       if (filmProject?.ready || context.initialized || !baseline.scene?.initialized) {
-        return await submitFilmCorrection(args, { prompt, span, previewImage, target, context, baseline, correctionText })
+        return await submitFilmCorrection(args, { prompt, span, previewImage, target, scopeHint, context, baseline, correctionText })
       }
 
       return await submitSceneModify(args, { prompt, span })

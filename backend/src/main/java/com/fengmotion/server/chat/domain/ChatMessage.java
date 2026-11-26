@@ -39,6 +39,11 @@ import com.fasterxml.jackson.databind.JsonNode;
  *                     正常完成时为 null。
  * @param diagnostics 这一轮的过程诊断（JSON 数组，每项 kind / detail；kind 为 compaction、max-tokens、retry、interrupted），
  *                     同一种只留最后一条；没有诊断或旧消息为 null。落库后重开会话仍能显示在这条回复下面。
+ * @param render      这一轮的出片结论（JSON 对象，形状同 SSE render 帧：state / version / artifactPath / message，
+ *                     state 只存终态 rendered、edited、failed、skipped）；没有结论或旧消息为 null。
+ *                     它是正文之外唯一允许事后补写的字段：对话流里出片在回复落库之后才结束。
+ * @param mode        用户消息的发送模式：{@link #MODE_ASK} 表示「只提问」，这一轮强制只读；
+ *                     缺省（null）为修改工程。助手消息恒为 null。
  * @param createdAt   创建时间
  */
 public record ChatMessage(
@@ -58,7 +63,68 @@ public record ChatMessage(
         JsonNode reasoningSegments,
         String status,
         JsonNode diagnostics,
+        JsonNode render,
+        String mode,
         Instant createdAt) {
+
+    /** 只提问：这一轮只回答，不修改工程、不出片。 */
+    public static final String MODE_ASK = "ask";
+
+    /** 这条用户消息是否「只提问」。 */
+    public boolean askOnly() { return MODE_ASK.equals(mode); }
+
+    /** 不带发送模式的完整构造：mode 为 null（修改工程）。助手消息与旧调用方都走这里。 */
+    public ChatMessage(
+            String id,
+            String sessionId,
+            long seq,
+            String role,
+            String text,
+            String taskId,
+            JsonNode references,
+            JsonNode attachments,
+            JsonNode toolCalls,
+            String reasoning,
+            JsonNode todos,
+            JsonNode usage,
+            JsonNode deliverables,
+            JsonNode reasoningSegments,
+            String status,
+            JsonNode diagnostics,
+            JsonNode render,
+            Instant createdAt) {
+        this(id, sessionId, seq, role, text, taskId, references, attachments, toolCalls, reasoning, todos, usage,
+                deliverables, reasoningSegments, status, diagnostics, render, null, createdAt);
+    }
+
+    /** 不带出片结论的完整构造：结论为 null。用户消息与旧调用方都走这里。 */
+    public ChatMessage(
+            String id,
+            String sessionId,
+            long seq,
+            String role,
+            String text,
+            String taskId,
+            JsonNode references,
+            JsonNode attachments,
+            JsonNode toolCalls,
+            String reasoning,
+            JsonNode todos,
+            JsonNode usage,
+            JsonNode deliverables,
+            JsonNode reasoningSegments,
+            String status,
+            JsonNode diagnostics,
+            Instant createdAt) {
+        this(id, sessionId, seq, role, text, taskId, references, attachments, toolCalls, reasoning, todos, usage,
+                deliverables, reasoningSegments, status, diagnostics, null, createdAt);
+    }
+
+    /** 换上出片结论的副本；其余字段不变。 */
+    public ChatMessage withRender(JsonNode value) {
+        return new ChatMessage(id, sessionId, seq, role, text, taskId, references, attachments, toolCalls, reasoning,
+                todos, usage, deliverables, reasoningSegments, status, diagnostics, value, mode, createdAt);
+    }
 
     /** 回复状态：用户中途停止。正常完成时 status 为 null。 */
     public static final String STATUS_STOPPED = "stopped";

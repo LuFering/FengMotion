@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { HARNESSES, prefsKey, DEFAULT_PREFS, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
-import { useHarnesses, availabilityOf, modelsOf, matchHarness } from '@/features/harness/hooks/useHarnesses'
+import { useHarnesses, availabilityOf, modelsOf, matchHarness, AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
 import { useMemo } from 'react'
 import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
 import type { ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
@@ -48,10 +48,16 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
    * 本地草稿会话的回复要靠 Agent，未接入时发送没有意义，因此禁用。
    */
   const probe = useHarnesses()
-  const harnessState = availabilityOf(probe, harness.id)
-  void harnessState
   const stateOf = (id: string) => availabilityOf(probe, id)
-  void stateOf
+  const harnessState = stateOf(harness.id)
+  /**
+   * 引擎不可用时模型胶囊要写出原因（未接入 / 配置有误 / 状态未知），不能只剩一句「选择模型」。
+   * 检测中由胶囊骨架表达（harnessLoading），这里不重复；已接入为 null。
+   * 状态词唯一来源是 harness 的 AVAILABILITY_LABEL（与设置页、首页同词）。
+   */
+  const engineStatus = harnessState.state === 'available' || harnessState.state === 'checking'
+    ? null
+    : { state: harnessState.state, label: AVAILABILITY_LABEL[harnessState.state], name: harness.name, note: harnessState.note }
   /**
    * 模型列表以**后端目录**为准（`/api/harnesses/{id}/models`）。
    * 本地 `harness.models` 是产品侧写的名字，与 DSH 实际路由的模型不一致。
@@ -72,7 +78,7 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
     iconUrl: HARNESSES.find((item) => item.id === (h.id === 'dsh-sdk' ? 'deepseek' : h.id))?.icon ?? './assets/brand/deepseek.svg',
     available: h.status === 'available',
     models: (probe.modelsByHarness[h.id] ?? []).map((m) => ({ id: m.id, name: m.label || m.id, reasoningEfforts: m.reasoningEfforts })),
-  })), [probe.harnesses, probe.modelsByHarness, probe.access])
+  })), [probe.harnesses, probe.modelsByHarness])
   const backendModels = modelsOfHarness(selectedHarness?.id ?? harnessId).models
   const effectiveModel =
     backendModels.length === 0 || backendModels.some((m) => m.id === model)
@@ -182,5 +188,7 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
   })
   /** 引擎清单还在探测：输入框模型按钮据此显示骨架，而不是引擎自带的占位 ✦ */
   const harnessLoading = probe.listState === 'loading'
-  return { harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, showMessageMeter, messageMeterKinds, composerWindow, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel }
+  /** 当前引擎还在探测（engineStatus 此时也为 null）：首页交接的自动发送要等它出结果 */
+  const engineChecking = harnessState.state === 'checking'
+  return { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, showMessageMeter, messageMeterKinds, composerWindow, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel }
 }

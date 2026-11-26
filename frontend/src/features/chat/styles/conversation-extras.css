@@ -181,7 +181,15 @@ html[data-theme="tactile"] .cv3-del-dlg {
   font-size: 11px;
 }
 
-html[data-theme="tactile"] .cv3-compose > .lbx-compose-box { --lbx-composer-radius: 22px; }
+html[data-theme="tactile"] .cv3-compose > .lbx-compose-box {
+  --lbx-composer-radius: 22px;
+  /* 纸感主题：输入框不用 #22231f 粗线 + 3px 硬阴影（太重，像贴了一块黑框），
+     改为与输入框引擎自带的 tactile 默认同一档：1px 淡墨线 + 柔和纸面投影，聚焦时线色转琥珀 */
+  --lbx-surface-border: 1px solid var(--cv-line);
+  --lbx-surface-shadow: 0 2px 8px rgba(34, 35, 31, .08);
+  --lbx-surface-focus-line: rgba(183, 121, 31, .55);
+  --lbx-surface-shadow-focus: 0 4px 12px rgba(34, 35, 31, .12);
+}
 
 /* 空态在消息区垂直居中、与下方输入框同一条中轴，不再贴在左上角留出整片空白。 */
 .cv3-view:has(> .cv3-col > .cv3-start-empty) { display: flex; flex-direction: column; }

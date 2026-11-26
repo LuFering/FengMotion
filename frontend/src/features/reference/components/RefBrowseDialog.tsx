@@ -1,7 +1,7 @@
 import type * as React from 'react'
 import { TAB_ITEMS, fieldOptions, shortValue, SORT_ITEMS, type SortKey, type BrowseTab } from '@/features/reference/model/refBrowse'
 import { Icon } from '@/features/reference/components/RefIcon'
-import { formatClock, formatDuration, STATUS_META, type ReferenceSegment, type ReferenceStatus } from '@/features/reference/model/referenceLibrary'
+import { formatClockRange, formatDuration, STATUS_META, type ReferenceSegment, type ReferenceStatus } from '@/features/reference/model/referenceLibrary'
 import { setAssetDragData } from '@/features/assets/hooks/usePendingAssets'
 import { setDragGhost, clearDragGhost } from '@/shared/pick-mode/dragGhost'
 import { PickButton, PickCheck } from '@/shared/pick-mode/PickModeUI'
@@ -174,7 +174,7 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
               role="button"
               tabIndex={0}
               className="rfc-card"
-              aria-label={`${v?.title ?? '参考片'} 片段 ${s.index + 1}，${formatClock(s.start)} 到 ${formatClock(s.end)}`}
+              aria-label={`${v?.title ?? '参考片'} 片段 ${s.index + 1}，${formatClockRange(s.start, s.end, ' 到 ')}`}
               data-on={s.id === segment?.id || undefined}
               data-added={added || undefined}
               draggable
@@ -225,7 +225,7 @@ export function RefBrowseDialog({ addRefToPending, browseList, collId, collectio
               </span>
               <span className="rfc-card-body">
                 <span className="rfc-card-t">{v?.title ?? '参考片'}</span>
-                <span className="rfc-card-m">{formatClock(s.start)} – {formatClock(s.end)} · {camera}</span>
+                <span className="rfc-card-m">{formatClockRange(s.start, s.end)} · {camera}</span>
               </span>
               {s.status !== 'analyzed' && (
                 <span className="rfc-card-status" data-s={s.status}><i />{STATUS_META[s.status].label}</span>

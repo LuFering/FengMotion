@@ -44,6 +44,7 @@
 | `taskId` | string? | 该消息触发的任务 |
 | `references` | AgentReference[]? | 结构化引用（场景/帧/区域/产物） |
 | `attachments` | TaskAttachment[]? | 附件元信息 |
+| `mode` | `"ask"`? | 用户消息的发送模式（2026-11-26 已实现）：`ask` 为只提问；修改工程与助手消息不出现 |
 | `createdAt` | ISO 8601 | 时间 |
 | `demo` | `true`? | 演示数据 |
 
@@ -64,6 +65,9 @@
 - 触发任务：`taskId` 出现，消息与任务同时创建；任务状态通过 `/tasks/{taskId}/events` 订阅，不塞进对话流。
 - 至多一个 `target` 引用；多个 target → `400 validation_error`。
 - 空文本 + 无附件 → `400 validation_error`。
+- 发送模式 `mode`（可选，2026-11-26 已实现，见 [frontend-cross-module §12.1](frontend-cross-module.md)）：缺省或 `"edit"` 为修改工程；`"ask"` 为只提问；其他值 → `400 validation_error`。`ask` 保存在用户消息上，历史接口读回；只在 `ask` 时并入幂等摘要。
+  - 只提问这一轮强制只读：回复流照常在一次性源码副本里运行，提示要求只回答、不改文件；结束后副本**整份丢弃、不写回项目**（模型即使写了文件也不落盘），不比较指纹、不触发自动出片。助手消息的 `render` 固定为 `{ "state": "skipped", "message": "只提问，未修改工程" }`，按 §4 时序先写库再发 `render` 帧；这一轮失败时同样记这条结论。
+  - 只读由后端保证，不依赖模型遵守提示；工作稿、实时预览读到的源码在这一轮前后一致。
 
 ## 4. 流式回复
 
@@ -92,6 +96,9 @@ data: {"type":"end"}
 - 过程诊断（2026-11-25 落库）：流里的 `diagnostic` 帧（`{ type:"diagnostic", kind, detail? }`，kind 为 `compaction` / `max-tokens` / `retry` / `interrupted`）由后端按 kind 去重收集，同一种只留最后一条。落库消息与 `completed` 帧带 `diagnostics: [{ kind, detail? }]`；正常完成、停止、未完成都保存。没有诊断或旧消息时不出现该字段。前端读回时只认这四种 kind，未知种类丢掉。
 - 对话与制作 Agent 使用按工作块交流的指引：阶段开始前短述目标，完成、切换或遇阻时说明结果，同阶段可以连续调用工具，不要求逐工具旁白。规则写在项目 `AGENTS.md` 的「交流方式」一段（指引 v5，启动时自动升级带框架标记的旧项目）；工作目录的指引里没有这一段时，才拼进本轮消息兜底。模型内部推理仍与用户可见正文分离。
 - 自动出片：会话属于项目、且这一轮改动了工程源码（`src/`、`public/`、`film.config.json`、`package.json`）时，后端在 `completed` 之后渲染一次，按顺序发 `render` 帧：`{ type:"render", state:"rendering", message }`，渲染期间每 15 秒一帧 `heartbeat`，最后 `state` 为 `rendered`（带 `version`、`artifactPath`）、`failed` 或 `skipped`（没有可用的 `film.config.json` 入口，或项目正在制作/渲染）。源码没变时不发。这一轮失败（非用户停止）时同样先渲染，`render` 帧在 `error` 之前。
+- 出片结论落库（2026-11-26 已实现）：这一轮最终的出片结论随助手消息保存，历史接口 `GET …/messages` 的每条消息与 `completed` 帧的 `message` 里以 `render` 字段返回，形状与 `render` 帧相同（去掉 `type`）：`{ "state": "rendered" | "edited" | "failed" | "skipped", "version"?: 2, "artifactPath"?: "renders/….mp4", "message"?: "…" }`，没有的字段省略；没有结论（源码没变、只追问、旧消息）时不出现该字段。只存终态，`rendering` 不落库。`edited` 表示实时预览开着、只改了工作稿未出片。
+  - 对话流时序：回复先落库并发 `completed`（此时 `message` 里还没有 `render`），出片结束后后端**先**把结论补写到同一条消息，**再**发终态 `render` 帧；前端收到终态 `render` 帧后重读历史，一定已带 `render`。补写失败只记日志，帧照常下发。未完成的一轮（`error` 前已存下回复）同样补写。
+  - 创作任务（creation-jobs）保存的助手回复：出片成功带 `rendered`（`version`、`artifactPath`）；只改工作稿带 `edited`；Agent 改完、出片失败或被取消时回复照样保存并带 `failed`（`message` 说明原因）；`awaiting_info`（只追问、未改工程）不带 `render`。这类回复在 `completed` 之前就已带 `render`。
 - `task` 可在 `completed` 前后出现；前端据 `taskId` 另开任务事件流。
 - 流中错误：`event: error` + `ApiErrorDetail`；不得用半截文本冒充完成。
 - 用户停止（2026-11-25）：`POST …/stream/stop` 关掉引擎进程后，最多等 5 秒，让这一轮把已输出的正文、工具调用、思考存成一条助手消息再返回 `{ stopped: true }`。这条消息带 `status: "stopped"`，正文不追加说明文字；流里只发 `stopped` 帧，不发 `completed`。什么都还没输出时不存。前端收到确认后保留界面上的半截回复、标「已停止」，再重读历史；没收到结果的工具调用显示「已停止」。正常完成或失败的消息不带 `status`。

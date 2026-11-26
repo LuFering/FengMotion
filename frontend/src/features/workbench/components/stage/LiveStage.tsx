@@ -1,10 +1,10 @@
+import { formatTenths } from '@/shared/lib/time'
 import { useState } from 'react'
 import type { LiveAiSubmit } from '@/api/sourceRender'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { FlipBackward } from '@untitledui/icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
-import { toTimecode } from '@/features/workbench/model/liveEdit'
 import { LiveEditBar, type DrawerId } from '@/features/workbench/components/stage/live-edit/LiveEditBar'
 import '@/features/workbench/styles/workbench/live-stage.css'
 
@@ -15,25 +15,24 @@ import '@/features/workbench/styles/workbench/live-stage.css'
  * <p>播放条的形态与成片播放器一致（悬浮胶囊、36px 圆钮、18px 白色图标、等宽时间码）；
  * 源码改了预览窗口会自己刷新并停回原来那一帧、选回原来的元素。</p>
  */
-export function LiveStage({ live, onAskAi, busy, onRender, renderBusy }: {
+export function LiveStage({ live, onAskAi, busy, renderBusy }: {
   live: LivePreview
   /** 交给 AI：工作台的提交入口；返回是否已提交 */
   onAskAi: LiveAiSubmit
   busy: boolean
   /** 出片：渲染当前工作稿，生成新版本 */
-  onRender: () => void
+  /** 出片入口已移到顶栏交付组；保留参数以免改调用方（不再在画面里使用） */
+  onRender?: () => void
   renderBusy: boolean
 }) {
   const ratio = live.meta ? live.meta.width / live.meta.height : 16 / 9
-  const [errorOpen, setErrorOpen] = useState(true)
   /* 抽屉跟着「点中的那个元素」：写回源码后画面刷新、元素被选回来，抽屉还开着 */
   const [drawerState, setDrawerState] = useState<{ key: string; id: DrawerId | null } | null>(null)
   const selKey = live.selection?.kind === 'element' ? live.selection.element.chain[0]?.src ?? 'el' : live.selection ? 'region' : null
   const drawer = drawerState && drawerState.key === selKey ? drawerState.id : null
   const setDrawer = (id: DrawerId | null) => setDrawerState(selKey ? { key: selKey, id } : null)
 
-  const error = live.buildError ?? live.runtimeError
-  const errorKind = live.buildError ? '编译失败' : '画面运行出错'
+  /* 编译失败 / 运行出错不在画面上盖卡片：统一由画面下方的提示条报（MonitorVisual · model/liveFallback.ts） */
   const total = live.meta ? live.meta.durationInFrames : 0
   const progress = total > 1 ? live.frame / (total - 1) : 0
 
@@ -53,52 +52,24 @@ export function LiveStage({ live, onAskAi, busy, onRender, renderBusy }: {
       )}
       {live.missing && <div className="fw-live-veil" role="alert">找不到要预览的画面；工程里只有 {live.missing.join('、') || '（无）'}</div>}
 
-      {/* 工作稿改动：写回过源码就出现；出片才生成新版本 */}
-      {(live.worktree?.dirty ?? live.edits > 0) && (
-        <div className="fw-live-edits" role="status">
-          <span className="fw-live-edits-dot" aria-hidden="true" />
-          <span>工作稿 · 有未出片的改动</span>
-          <Tooltip delayDuration={350}>
-            <TooltipTrigger asChild>
-              <button type="button" className="fw-live-edits-btn" aria-label="撤销" disabled={live.commit.pending || live.edits === 0} onClick={live.undo}>
-                <UiIcon icon={FlipBackward} size="xs" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" sideOffset={6}>撤销上一处修改（⌘Z）</TooltipContent>
-          </Tooltip>
-          <button type="button" className="fw-live-edits-render" disabled={renderBusy || live.commit.pending} onClick={onRender}>
-            {renderBusy ? '出片中…' : '出片'}
-          </button>
-        </div>
-      )}
-
-      {error && errorOpen && (
-        <div className="fw-live-error" role="alert">
-          <div className="fw-live-error-head">
-            <UiIcon icon={SemIcons.error} size="sm" />
-            <span>{errorKind}{live.buildError ? ' · 画面停在上一次成功的结果' : ''}</span>
-            <button type="button" className="fw-live-x" aria-label="收起" onClick={() => setErrorOpen(false)}>
-              <UiIcon icon={SemIcons.close} size="xs" />
+      {/* 「工作稿 · 有未出片的改动 [出片]」已挪到顶栏交付组（R5-F2），不再压在画面角上。
+          撤销上一处手改仍留在画面上：只在这次预览写回过、可撤销时出现 */}
+      {live.edits > 0 && (
+        <Tooltip delayDuration={350}>
+          <TooltipTrigger asChild>
+            <button type="button" className="fw-live-undo" aria-label="撤销上一处修改" disabled={live.commit.pending || renderBusy} onClick={live.undo}>
+              <UiIcon icon={FlipBackward} size="xs" />
             </button>
-          </div>
-          <pre className="fw-live-error-body">{error}</pre>
-          <button type="button" className="fw-live-btn" disabled={busy}
-                  onClick={() => void onAskAi(`工程源码${errorKind}，请修复，不要改动其他画面：\n${error}`)}>
-            交给 AI 修复
-          </button>
-        </div>
-      )}
-      {error && !errorOpen && (
-        <button type="button" className="fw-live-error-pill" onClick={() => setErrorOpen(true)}>
-          <UiIcon icon={SemIcons.error} size="xs" />{errorKind}
-        </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" sideOffset={6}>撤销上一处修改（⌘Z）</TooltipContent>
+        </Tooltip>
       )}
 
       {/* 只留读数（打磨方案 §5 第 2 条）：播放、逐帧、定位都在时间线顶栏，这里是一根进度细线 + 右下角读数，不接收点击 */}
       {live.meta && (
         <div className="fw-live-readout" aria-hidden="true">
           <span className="fw-live-line"><i style={{ width: `${progress * 100}%` }} /></span>
-          <span className="fw-live-time num">{toTimecode(live.frame, live.fps)}<em> / {toTimecode(Math.max(0, total - 1), live.fps)}</em></span>
+          <span className="fw-live-time num">{formatTenths(live.frame / (live.fps || 30))}<em> / {formatTenths(total / (live.fps || 30))}</em></span>
         </div>
       )}
 

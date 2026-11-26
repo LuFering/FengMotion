@@ -3,8 +3,10 @@ import { Button } from '@/shared/ui/button'
 import { studioHttpApi } from '@/api'
 import { ChatMessage as ChatBubble, ChatSkeleton } from '@/features/chat/components'
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
-import { type RoundOutcome } from '@/features/chat/model/roundOutcomes'
-import { CreationProgress } from '@/features/chat/components/CreationProgress'
+import { clearRoundOutcome, type RoundOutcome } from '@/features/chat/model/roundOutcomes'
+import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
+import { buildThreadItems } from '@/features/chat/model/threadItems'
+import { outcomeFromStoredRender, type CreationTurn } from '@/features/chat/model/creationTurn'
 import { REPLY_STOPPED_NOTE } from '@/features/chat/model/conversationFormat'
 import type { Session } from '@/features/chat/hooks/useSessions'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
@@ -44,6 +46,19 @@ export interface ConversationThreadProps {
 
 /** 对话页的消息线程：历史读取与同步状态、空会话入口、消息列表、回复中的思考态，以及诊断、上下文占用和用量。 */
 export function ConversationThread({ activeIsServer, activeMessagesLoaded, activeThread, agentPhase, entryNote, getRoundOutcome, messages, pending, pendingStartedAt, projectPending, props, replyNote, replySaveRetry, retryLastRound, retryMessages, retrySaveReply, retrySync, send, sessionDraft, setEntryNote, setReplyNote, startCreationFromEmpty, startServerReply, unfinishedReply, userMessages }: ConversationThreadProps) {
+  /* 创作任务回合与流式回复同一套条目：运行中占位与最终回复同 key，原地过渡 */
+  const creation = useCreationTurns(activeThread?.projectId, props.activeSessionId)
+  const items = buildThreadItems(messages, creation.turnOf, (turn, user): ChatMessage => ({
+    id: `turn-${user.id}`,
+    role: 'ai',
+    text: creation.progressOf(turn) ?? turn.reply ?? '',
+    taskId: user.id,
+    projectId: activeThread?.projectId ?? undefined,
+    sessionId: props.activeSessionId ?? undefined,
+    at: turn.startedAt ?? undefined,
+    streaming: turn.running,
+  }))
+  const openWorkbench = props.openProject !== null ? () => props.onOpenWorkbench(props.activeSessionId) : undefined
   return (
     <div className="cv3-col">
       {/* 服务端会话：历史、发送与 Agent 回复都已接上。
@@ -97,13 +112,13 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
         </Notice>
       )}
 
-      {messages.map((m) => m.role === 'user' ? (
+      {items.map((item, index) => item.kind === 'user' ? (
         <ChatBubble
-          key={m.id}
+          key={item.key}
           role="user"
-          text={m.text}
-          at={m.at}
-          attachments={m.attachments?.map((a) => {
+          text={item.m.text}
+          at={item.m.at}
+          attachments={item.m.attachments?.map((a) => {
             const isImage = a.mimeType?.startsWith('image/') ?? false
             return {
               name: a.name,
@@ -115,21 +130,24 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           })}
         />
       ) : (
-        <AiMessageBlock key={m.id}
-          activeThread={activeThread}
-          getRoundOutcome={getRoundOutcome}
-          m={m}
-          messages={messages}
+        <AiMessageBlock key={item.key}
+          m={item.m}
+          isLast={index === items.length - 1}
           pending={pending}
-          props={props}
-          replySaveRetry={replySaveRetry}
+          projectId={activeThread?.projectId}
+          turn={item.turn}
+          outcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
+          noChange={(() => {
+            const outcome = getRoundOutcome(item.m.taskId)
+            return outcome ? { onDismiss: () => clearRoundOutcome(activeThread?.projectId, props.activeSessionId, outcome.userMessageId) } : null
+          })()}
+          onOpenWorkbench={openWorkbench}
+          onStopCreation={item.turn?.running ? () => void creation.cancel(item.turn as CreationTurn) : undefined}
+          saveRetry={replySaveRetry && replySaveRetry.localId === item.m.id ? () => void retrySaveReply() : null}
           retryLastRound={retryLastRound}
-          retrySaveReply={retrySaveReply}
           send={send}
         />
       ))}
-
-      <CreationProgress projectId={activeThread?.projectId} sessionId={props.activeSessionId} />
 
       {/* 运行中的状态行：整轮在跑就常驻在最底部，正文出来后也不撤（见 LiveRunStatus） */}
       {pending && (

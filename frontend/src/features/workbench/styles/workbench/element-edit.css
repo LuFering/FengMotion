@@ -90,6 +90,9 @@
   box-shadow: 0 0 0 1px rgb(0 0 0 / .25);
 }
 .el-region[data-selected] { border-style: solid; }
+/* 框选区域与「意见引用区域」高亮常是同一块：两者的名字标签都默认贴在框的左上方，会叠成一团。
+   框选的标签改贴左下方；框贴着画面底边时由画面框裁掉，信息仍在右侧小窗里。 */
+.el-region .el-tag { top: calc(100% + 4px); bottom: auto; }
 
 /* 暂停时的操作提示：左上角一枚小胶囊，鼠标移进画面才出现 */
 .el-hint {

@@ -12,6 +12,8 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Download01 } from '@untitledui/icons'
 import { RUN_STATUS_TXT } from './model/editorNodes'
 import { SearchField } from '@/shared/components/SearchField'
+import { EmptyState } from '@/shared/components/fm/EmptyState'
+import { toast } from '@/shared/lib/toast'
 import { WF_PRESETS, promptFirstGraph, structuredGraph, type WfPath } from './model/workflowTemplates'
 import { workflowService, type WorkflowDef, type WorkflowRun } from './services/workflowService'
 import { buildGraphFromSkillPreset } from './services/workflowPresetBinding'
@@ -37,32 +39,18 @@ function displayWorkflowName(name: string): string {
   return name.trim() || '未命名工作流'
 }
 
-function fmtTime(iso: string): string {
+function fmtTime(iso: string, withSeconds = false): string {
   const d = new Date(iso)
   const now = new Date()
   const hh = String(d.getHours()).padStart(2, '0')
   const mm = String(d.getMinutes()).padStart(2, '0')
-  if (d.toDateString() === now.toDateString()) return `今天 ${hh}:${mm}`
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`
+  const ss = withSeconds ? `:${String(d.getSeconds()).padStart(2, '0')}` : ''
+  if (d.toDateString() === now.toDateString()) return `今天 ${hh}:${mm}${ss}`
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}${ss}`
 }
 
 export function Workflow() {
   const [page, setPage] = useState<Page>({ kind: 'home' })
-  /* 外部入口交接（创作启动层）：挂载时读一次 fm-open-workflow-v1，
-     命中就直开对应工作流的编辑器；autoRun 的在编辑器里自动跑一次。 */
-  const [autoRunId, setAutoRunId] = useState<string | null>(null)
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem('fm-open-workflow-v1')
-      if (!raw) return
-      localStorage.removeItem('fm-open-workflow-v1')
-      const h = JSON.parse(raw) as { id?: string; autoRun?: boolean }
-      if (h.id && workflowService.getWorkflow(h.id)) {
-        if (h.autoRun) setAutoRunId(h.id)
-        setPage({ kind: 'editor', id: h.id })
-      }
-    } catch { /* 交接数据损坏则忽略，停在首页 */ }
-  }, [])
   const [library, setLibrary] = useState(() => ({ workflows: workflowService.listWorkflows(), runs: workflowService.listRuns() }))
   const [presetStudioOpen, setPresetStudioOpen] = useState(false)
   const [presetsTick, setPresetsTick] = useState(0)
@@ -86,7 +74,7 @@ export function Workflow() {
   if (page.kind === 'editor') {
     return (
       <div className="wfl">
-        <WorkflowEditor workflowId={page.id} autoRun={autoRunId === page.id} onBack={() => { setPage({ kind: 'home' }); refresh() }} />
+        <WorkflowEditor workflowId={page.id} onBack={() => { setPage({ kind: 'home' }); refresh() }} />
       </div>
     )
   }
@@ -158,6 +146,12 @@ function WorkflowHome(props: {
       : filter === 'used'
         ? (recentById.get(b.id)?.startedAt ?? '').localeCompare(recentById.get(a.id)?.startedAt ?? '')
         : b.updatedAt.localeCompare(a.updatedAt))
+  /* 同名工作流：标题旁补类型，分钟相同的时间精确到秒，否则两张卡看起来一模一样 */
+  const nameCount = new Map<string, number>()
+  for (const w of props.workflows) nameCount.set(displayWorkflowName(w.name), (nameCount.get(displayWorkflowName(w.name)) ?? 0) + 1)
+  const stampOf = (w: WorkflowDef) => recentById.get(w.id)?.startedAt ?? w.updatedAt
+  const minuteCount = new Map<string, number>()
+  for (const w of props.workflows) { const k = `${displayWorkflowName(w.name)}|${fmtTime(stampOf(w))}`; minuteCount.set(k, (minuteCount.get(k) ?? 0) + 1) }
   return <section className="wf-library" aria-label="工作流首页">
     <header className="wf-library-header">
       <h1>工作流</h1>
@@ -171,12 +165,16 @@ function WorkflowHome(props: {
         <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>我的工作流 <span>{props.workflows.length}</span></button>
         <button type="button" aria-pressed={filter === 'used'} onClick={() => setFilter('used')}>最近使用</button>
       </div>
-      <div className="wf-library-search"><SearchField value={query} onChange={setQuery} placeholder="搜索工作流" ariaLabel="搜索工作流"/></div>
+      <div className="wf-library-search"><SearchField value={query} onChange={setQuery} onClear={() => setQuery('')} placeholder="搜索工作流" ariaLabel="搜索工作流"/></div>
       <MenuSelect className="wf-sort" label="" quiet align="end" ariaLabel="排序" value={sort} onChange={setSort}
         options={[{ value: 'updated', label: '最近编辑' }, { value: 'name', label: '名称排序' }]} />
     </div>
     {notice && <p className="wf-inline-notice" role="status">{notice}<button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><UiIcon icon={SemIcons.close} size="sm" /></button></p>}
-    {!filtered.length ? <div className="wf-library-empty"><UiIcon icon={SemIcons.workflow} size="xl" /><h2>{q ? '没有找到相关工作流' : filter === 'used' ? '还没有运行记录' : '创建你的第一条工作流'}</h2>{q && <p>换个名称或关键词试试。</p>}<button type="button" className="wf-secondary" onClick={() => { if(q) setQuery(''); else props.onCreate() }}>{q ? '清除搜索' : '新建工作流'}</button></div> :
+    {!filtered.length ? <div className="wf-library-empty">{q
+        ? <EmptyState icon="search" title={`没有找到「${query.trim()}」`} body="按名称、需求或关联项目搜索。" action={{ label: '清除搜索', onClick: () => setQuery('') }} secondary={{ label: '新建工作流', onClick: props.onCreate }} />
+        : filter === 'used'
+          ? <EmptyState icon="workflow" title="还没有运行记录" action={{ label: '查看全部工作流', onClick: () => setFilter('all') }} />
+          : <EmptyState icon="workflow" title="创建你的第一条工作流" action={{ label: '新建工作流', onClick: props.onCreate }} secondary={{ label: '从 GitHub 导入', onClick: props.onOpenPresets }} />}</div> :
       <div className="wf-library-grid">{filtered.map((w) => {
         const last = recentById.get(w.id)
         const count = w.nodes.filter((n) => n.type !== 'lane').length
@@ -185,6 +183,10 @@ function WorkflowHome(props: {
         const projectLabel = w.projectId ? workflowProjectLabel(w.projectId, projects.list, projects.loading, Boolean(projects.error)) : ''
         const poster = posterById.get(w.id)
         const meta = [w.path === 'structured' ? '分阶段评估' : '自由创作', `${count} 个节点`, `v${w.revision}`, ...(w.skillPresetMeta ? [`来自 GitHub：${w.skillPresetMeta.sourceRepo}`] : [])]
+        const kind = w.path === 'structured' ? '分阶段评估' : '自由创作'
+        const dupName = (nameCount.get(displayWorkflowName(w.name)) ?? 0) > 1
+        const stamp = stampOf(w)
+        const sameMinute = (minuteCount.get(`${displayWorkflowName(w.name)}|${fmtTime(stamp)}`) ?? 0) > 1
         return <article className="wf-library-card" key={w.id} data-poster={poster ? '' : undefined}>
           <div className="wf-card-stage" aria-hidden="true">
             {poster && <video className="wf-card-poster" src={`${poster}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} />}
@@ -192,23 +194,28 @@ function WorkflowHome(props: {
           </div>
           <button type="button" className="wf-card-hit" onClick={() => props.onOpen(w.id)} aria-label={`打开工作流：${displayWorkflowName(w.name)}`} />
           {last && runState && <span className="wf-card-run" data-s={runState}><i className="fm-dot" data-s={runState} />{last.demo ? '演示' : ''}{RUN_STATUS_TXT[last.status] ?? last.status}</span>}
-          <div className="wf-card-actions" data-confirming={deleting === w.id || undefined}><button type="button" title="复制工作流" aria-label={`复制 ${w.name}`} onClick={() => { try { workflowService.duplicateWorkflow(w.id); props.onChanged(); setNotice('已复制工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '复制失败，请重试。') } }}><UiIcon icon={SemIcons.copy} size="sm" /></button><button type="button" title="删除工作流" aria-label={`删除 ${w.name}`} onClick={() => setDeleting(deleting === w.id ? null : w.id)}><UiIcon icon={SemIcons.trash} size="sm" /></button></div>
+          <div className="wf-card-actions" data-confirming={deleting === w.id || undefined}><button type="button" title="复制工作流" aria-label={`复制 ${w.name}`} onClick={() => { try { workflowService.duplicateWorkflow(w.id); props.onChanged(); setNotice(''); toast('已复制工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '复制失败，请重试。') } }}><UiIcon icon={SemIcons.copy} size="sm" /></button><button type="button" title="删除工作流" aria-label={`删除 ${w.name}`} onClick={() => setDeleting(deleting === w.id ? null : w.id)}><UiIcon icon={SemIcons.trash} size="sm" /></button></div>
           <div className="wf-card-body">
-            <h3 className="wf-card-name" title={w.name}>{displayWorkflowName(w.name)}</h3>
+            <div className="wf-card-titlerow">
+              <h3 className="wf-card-name" title={w.name}>{displayWorkflowName(w.name)}</h3>
+              {dupName && <span className="wf-card-kind">{kind}</span>}
+            </div>
             {/* 写了需求才显示；没写是默认状态，不逐卡重复一句空值 */}
             {brief && <p className="wf-card-brief" title={brief}>{brief}</p>}
             {/* 版本与节点数常驻：同名工作流（多张「通用创作工作流」）靠它和时间区分 */}
             <div className="wf-card-meta">
               <span className="wf-card-facts" title={meta.join('，')}>
-                <span className="num">v{w.revision} · {count} 个节点</span>
-                {w.projectId && <span className="wf-card-project" title={projectLabel}><UiIcon icon={SemIcons.folder} size="xs" /><span>{projectLabel}</span></span>}
+                {/* 路径类型常驻：同名的自由创作 / 分阶段两张卡不靠悬停也能分清 */}
+                <span className="num">{dupName ? '' : `${kind} · `}v{w.revision} · {count} 个节点</span>
                 {/* 一行放不下三样：有关联项目时来源只进悬停提示（与改版前一致） */}
                 {w.skillPresetMeta && !w.projectId && <span className="wf-card-source" title={w.skillPresetMeta.sourceRepo}>来自 GitHub</span>}
               </span>
-              <time dateTime={last?.startedAt ?? w.updatedAt} title={`${last ? '运行于' : '编辑于'} ${new Date(last?.startedAt ?? w.updatedAt).toLocaleString('zh-CN')}`}>{fmtTime(last?.startedAt ?? w.updatedAt)}</time>
+              <time dateTime={stamp} title={`${last ? '运行于' : '编辑于'} ${new Date(stamp).toLocaleString('zh-CN')}`}>{fmtTime(stamp, sameMinute)}</time>
             </div>
+            {/* 关联项目单独一行：与类型、节点数挤在一行时项目名被截成「Token 科…」 */}
+            {w.projectId && <span className="wf-card-project" title={projectLabel}><UiIcon icon={SemIcons.folder} size="xs" /><span>{projectLabel}</span></span>}
           </div>
-          {deleting === w.id && <div className="wf-delete-confirm"><p>删除「{displayWorkflowName(w.name)}」？此操作不可撤销。</p><div><button type="button" className="wf-secondary" onClick={() => setDeleting(null)}>取消</button><button type="button" className="wf-danger" onClick={() => { try { workflowService.deleteWorkflow(w.id); props.onChanged(); setDeleting(null); setNotice('已删除工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '删除失败，请重试。') } }}>确认删除</button></div></div>}
+          {deleting === w.id && <div className="wf-delete-confirm"><p>删除「{displayWorkflowName(w.name)}」？此操作不可撤销。</p><div><button type="button" className="wf-secondary" onClick={() => setDeleting(null)}>取消</button><button type="button" className="wf-danger" onClick={() => { try { workflowService.deleteWorkflow(w.id); props.onChanged(); setDeleting(null); setNotice(''); toast('已删除工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '删除失败，请重试。') } }}>确认删除</button></div></div>}
         </article>
       })}</div>}
   </section>

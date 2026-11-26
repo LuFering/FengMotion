@@ -170,7 +170,24 @@ export interface FilmProjectState {
 }
 
 /** agent 创作 + 渲染结果。 */
+/**
+ * 创作任务的结构化修改范围（契约 frontend-cross-module §12.2）。
+ * 与元素目标 `target` 并存；时间单位毫秒，`region` 为视频像素坐标（已去留黑与缩放）。
+ */
+export interface CreationScope {
+  kind: 'timeRange' | 'region' | 'frame'
+  baseVersion: number
+  timeRange?: { startMs: number; endMs: number }
+  /** 截帧所在的播放头时间（region / frame 必填） */
+  atMs?: number
+  region?: { x: number; y: number; width: number; height: number }
+  frameWidth?: number
+  frameHeight?: number
+}
+
 export interface FilmCreateResult {
+  /** 后端原样回显的实际执行范围（契约 §12.2）；旧后端没有该字段 */
+  scope?: CreationScope | null
   /**
    * 结果状态。
    *

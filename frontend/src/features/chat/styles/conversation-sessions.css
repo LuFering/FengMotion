@@ -129,6 +129,10 @@
   cursor: pointer;
 }
 .cv3-compose-note-x:hover { background: var(--hover); color: var(--tx1); }
+/* 引擎不可用的说明：是状态不是报错，用警示色、灰阶正文；「去设置」沿用提示条按钮 */
+.cv3-compose-note[data-engine-status] { align-items: center; color: var(--tx2); }
+.cv3-compose-note[data-engine-status] svg { margin-top: 0; color: var(--warn); }
+.cv3-compose-note[data-engine-status] .cv3-notice-btn { flex: none; }
 
 /* 上下文占用（Bencho Context meter）：属于「辅助信息」层，和 token 用量同档。
    原版是独立大卡片（标题+大数字+条+chips），放进消息末尾会喧宾夺主。

@@ -5,7 +5,9 @@ import type { StageVisual } from '@/features/workbench/model/stageVisual'
 
 export interface UseRegionSelectArgs {
   comparison: [StageVisual, StageVisual] | null
-  panelOpen: boolean
+  /** 用户显式进入的沉浸全屏：Esc 依次退出对比、框选，最后退出它 */
+  immersive: boolean
+  onExitImmersive: () => void
   previewMediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>
   referenceRegion: (bbox: { x: number; y: number; w: number; h: number }) => void
   regionMode: boolean
@@ -13,14 +15,13 @@ export interface UseRegionSelectArgs {
   setComparison: React.Dispatch<React.SetStateAction<[StageVisual, StageVisual] | null>>
   setComparisonAt: React.Dispatch<React.SetStateAction<{ timeSeconds?: number; bbox?: { x: number; y: number; w: number; h: number } } | null>>
   setNotice: React.Dispatch<React.SetStateAction<string>>
-  setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
   setRegionMode: React.Dispatch<React.SetStateAction<boolean>>
   setRegionRect: React.Dispatch<React.SetStateAction<{ x: number; y: number; w: number; h: number } | null>>
   stageRef: React.RefObject<HTMLDivElement | null>
 }
 
 /** 监看区的画面框选：把拖拽换算成视频实际显示区域内的相对坐标并引用为修改目标；另统一处理 Esc 依次退出对比、框选与全屏。 */
-export function useRegionSelect({ comparison, panelOpen, previewMediaRef, referenceRegion, regionMode, regionStart, setComparison, setComparisonAt, setNotice, setPanelOpen, setRegionMode, setRegionRect, stageRef }: UseRegionSelectArgs) {
+export function useRegionSelect({ comparison, immersive, onExitImmersive, previewMediaRef, referenceRegion, regionMode, regionStart, setComparison, setComparisonAt, setNotice, setRegionMode, setRegionRect, stageRef }: UseRegionSelectArgs) {
   /** 实际视频显示矩形：stage 可能留白，Player 还会因 16:9 产生 letterbox。 */
   const mediaRect = () => {
     const media = previewMediaRef.current
@@ -65,7 +66,7 @@ export function useRegionSelect({ comparison, panelOpen, previewMediaRef, refere
   }
   // 全局 Esc 按键统一调度：对比模式、框选模式、工作台全屏均支持 Esc 退出
   useEffect(() => {
-    if (!comparison && !regionMode && panelOpen) return
+    if (!comparison && !regionMode && !immersive) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       // 优先退出对比模式
@@ -82,13 +83,11 @@ export function useRegionSelect({ comparison, panelOpen, previewMediaRef, refere
         return
       }
       // 退出工作台全屏
-      if (!panelOpen) {
-        setPanelOpen(true)
-      }
+      if (immersive) onExitImmersive()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [comparison, regionMode, panelOpen])
+  }, [comparison, regionMode, immersive])
   const endRegion = (e: React.PointerEvent<HTMLDivElement>) => {
     const start = regionStart.current
     if (!regionMode || !start || start.pointerId !== e.pointerId) return

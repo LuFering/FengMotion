@@ -30,7 +30,7 @@ export function AssetVideoThumb({ assetId, poster, active }: { assetId: string; 
 export function AssetImageThumb({ src }: { src: string }) {
   const [failed, setFailed] = useState(false)
   return failed
-    ? <span className="mya-preview-error"><Icon name="image" /><span>预览不可用</span></span>
+    ? <span className="mya-preview-error"><Icon name="image" /><span>暂无预览</span></span>
     : <img src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
 }
 
@@ -100,7 +100,17 @@ export function Preview({ asset, poster }: { asset: MyAsset; poster?: string }) 
     return () => { alive = false }
   }, [asset.id, asset.filePath, attempt])
 
-  if (failed) return <div className="mya-preview-error"><Icon name="circle-alert" /><span>暂时无法预览此文件</span><button className="mya-toolbtn" onClick={() => { setFailed(false); setUrl(null); setAttempt(n => n + 1) }}>重新加载</button></div>
+  const retry = () => { setFailed(false); setUrl(null); setAttempt(n => n + 1) }
+  /* 原文件读不到时：有卡片缩略图就先显示缩略图，与卡片一致；角标说明只是缩略图并可重试 */
+  if (failed && poster && (asset.mediaType === 'image' || asset.mediaType === 'video')) {
+    return (
+      <div className="mya-preview-fallback">
+        <img src={poster} alt={asset.name} />
+        <span className="mya-preview-fallback-note" role="status">缩略图 · 原文件暂无预览<button type="button" onClick={retry}>重新加载</button></span>
+      </div>
+    )
+  }
+  if (failed) return <div className="mya-preview-error"><Icon name="circle-alert" /><span>暂无预览</span><button className="mya-toolbtn" onClick={retry}>重新加载</button></div>
 
   if (asset.mediaType === 'image') {
     const src = url || poster
@@ -162,7 +172,7 @@ export function FontPreview({ asset }: { asset: MyAsset }) {
     })()
     return () => { alive = false; if (loadedFace) document.fonts.delete(loadedFace) }
   }, [asset.id, asset.filePath])
-  if (failed || !family) return <span className="mya-preview-ph">{failed ? '字体预览不可用' : '正在加载字体…'}</span>
+  if (failed || !family) return <span className="mya-preview-ph">{failed ? '暂无预览' : '正在加载字体…'}</span>
   return (
     <div className="mya-font" style={{ fontFamily: family }}>
       <div className="mya-font-big">风动影随 Aa 0123</div>

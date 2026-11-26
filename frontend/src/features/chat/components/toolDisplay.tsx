@@ -94,7 +94,8 @@ export function toolCallsRevealed(calls: SearchCall[]): number {
  * 只从参数里取真实出现的路径，不做推测：
  * 认 file_path / path / file 这类字段，以及命令里看起来像文件名的词。
  */
-export function toolChips(args: string): TaskStepChip[] {
+export function toolChips(rawArgs: string): TaskStepChip[] {
+  const args = stripWorktreePrefix(rawArgs)
   let parsed: Record<string, unknown> | null = null
   try {
     const v = JSON.parse(args)
@@ -162,7 +163,17 @@ export const NO_ARG_HINT: Record<string, string> = {
   get_goal: '查看当前目标',
 }
 
-export function shortArgs(args: string): string {
+/**
+ * 工作稿临时目录前缀（形如 `/tmp/fengmotion-scene-edit-<数字>/`）只是后端拷出来改的副本位置，
+ * 对用户没有意义：展示时剥掉，只留工程内相对路径。对话页与工作台的工具记录都经这里。
+ */
+const WORKTREE_PREFIX = /[^\s"'`=]*?fengmotion-scene-edit-[0-9A-Za-z_-]+[\\/]/g
+export function stripWorktreePrefix(text: string): string {
+  return text.replace(WORKTREE_PREFIX, '')
+}
+
+export function shortArgs(rawArgs: string): string {
+  const args = stripWorktreePrefix(rawArgs)
   let parsed: Record<string, unknown> | null = null
   try {
     const v = JSON.parse(args)

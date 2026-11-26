@@ -7,10 +7,15 @@ import { ElementLayer } from '@/features/workbench/components/stage/ElementLayer
 import { LiveStage } from '@/features/workbench/components/stage/LiveStage'
 import { ElementInspectorPopover } from '@/features/workbench/components/stage/ElementInspectorPopover'
 import type { WorkbenchMonitorProps } from '@/features/workbench/components/stage/WorkbenchMonitor'
+import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice'
+import { liveIssue, type LiveStageMode } from '@/features/workbench/model/liveFallback'
+import { Button } from '@/shared/ui/button'
 
 export interface MonitorVisualProps {
   inspector: WorkbenchMonitorProps['inspector']
   live: WorkbenchMonitorProps['live']
+  /** 画面来源判定（与时间线同源，见 model/liveFallback.ts） */
+  liveStage: LiveStageMode
   askAiLive: WorkbenchMonitorProps['askAiLive']
   workbenchBusy: WorkbenchMonitorProps['workbenchBusy']
   agentReply: WorkbenchMonitorProps['agentReply']
@@ -57,25 +62,29 @@ export interface MonitorVisualProps {
   timelineFps: WorkbenchMonitorProps['timelineFps']
   usedResources: WorkbenchMonitorProps['usedResources']
   viewedPreview: WorkbenchMonitorProps['viewedPreview']
-  workflowRunning: WorkbenchMonitorProps['workflowRunning']
 }
 
 /**
  * 监看器的画面区：播放选中的素材或当前查看的预览（含框选区域与辅助线），没有画面时显示开始制作的引导；
  * 下方附带本次使用的资源、本轮说明、渲染失败和后端能力不足等提示。
  */
-export function MonitorVisual({ inspector, live, askAiLive, workbenchBusy, agentReply, awaitingActive, backendCapability, chat, filmProject, filmRenderError, focusFeedback, liveTask, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setAgentReply, setBottomTab, setFilmRenderError, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview, workflowRunning }: MonitorVisualProps) {
+export function MonitorVisual({ inspector, live, liveStage, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview }: MonitorVisualProps) {
+  /* 待命：实时画面没就绪或运行出错，前台放这一版成片；实时画面留在原位透明加载，就绪 / 修好后自动切回（见 model/liveFallback.ts） */
+  const standby = liveStage === 'standby'
+  const issue = liveIssue(live, liveStage)
   return (
-    <div className="fw-mon-visual">
+    <div className="fw-mon-visual" data-live-standby={standby || undefined}>
       {/* 属性小窗挂到 body 上；放在画面框外面，React 事件沿组件树冒泡时不会被当成点画面 */}
-      {viewedPreview && !live && <ElementInspectorPopover inspector={inspector} fps={timelineFps || 30} />}
-      {live && viewedPreview ? (
-        /* 实时画面：运行工程源码；点选、悬停在预览窗口里处理（见 LiveStage） */
-        <div className="fw-stage fw-stage-frame fw-stage-live" ref={stageRef}>
+      {viewedPreview && liveStage !== 'live' && <ElementInspectorPopover inspector={inspector} fps={timelineFps || 30} />}
+      {/* 实时画面：运行工程源码；点选、悬停在预览窗口里处理（见 LiveStage）。始终挂在这一格，切换成片 / 实时时 iframe 不重新加载 */}
+      {live && viewedPreview && (
+        <div className="fw-stage fw-stage-frame fw-stage-live" ref={standby ? undefined : stageRef}
+             data-standby={standby || undefined} aria-hidden={standby || undefined} inert={standby}>
           <LiveStage live={live} onAskAi={askAiLive} busy={workbenchBusy}
                      onRender={() => void submitProjectRender()} renderBusy={realRenderBusy || realModifyBusy} />
         </div>
-      ) : selectedVisual && !viewedPreview ? (
+      )}
+      {live && viewedPreview && !standby ? null : selectedVisual && !viewedPreview ? (
         <MonitorMediaPreview key={selectedVisual.id} item={selectedVisual} />
       ) : viewedPreview ? (
         /* 这次制作做出来的那一档画面（测试帧 / 试片 / 粗略整片 / 整片）。
@@ -89,7 +98,8 @@ export function MonitorVisual({ inspector, live, askAiLive, workbenchBusy, agent
             setPreviewReady(ready)
             if (ready) setPreviewFailed(false)
           }} onFailed={setPreviewFailed} onDuration={setPreviewDuration} loopSpan={loopSpan ? range.span : null} location={previewLocation}/>
-          {notice && (
+          {/* 有画面时 notice 只在这里显示，底部状态条不再重复（判定见 model/monitorNotice.ts） */}
+          {notice && monitorNoticePlacement(true, liveStage === 'live') === 'inline' && (
             <button type="button" className="fw-mon-notice-inline" onClick={() => setNotice('')}>
               {notice}<UiIcon icon={SemIcons.close} className="ml-1 inline size-3" />
             </button>
@@ -104,11 +114,24 @@ export function MonitorVisual({ inspector, live, askAiLive, workbenchBusy, agent
           />
         </div>
       ) : (
-        <MonitorStageEmpty stage={awaitingActive && !stageLive ? { ...stage, lastRunStatus: 'awaiting_info' } : stage} realRunning={Boolean(liveTask && !projectTask?.task.mock) || workflowRunning || sourceCreationBusy || remoteCreationBusy} brief={review.brief.original} correctionCount={review.corrections.length}
+        <MonitorStageEmpty stage={awaitingActive && !stageLive ? { ...stage, lastRunStatus: 'awaiting_info' } : stage} realRunning={Boolean(liveTask && !projectTask?.task.mock) || sourceCreationBusy || remoteCreationBusy} brief={review.brief.original} correctionCount={review.corrections.length}
                            onDiscuss={() => openReview('brief')} onEdit={openEdit}
-                           onRealRender={() => void (filmProject?.ready ? submitProjectRender() : awaitingActive ? focusFeedback() : submitRealModify(review.brief.original || chat.draft))} realRenderBusy={realRenderBusy || realModifyBusy || workflowRunning || remoteCreationBusy}
+                           onRealRender={() => void (filmProject?.ready ? submitProjectRender() : awaitingActive ? focusFeedback() : submitRealModify(review.brief.original || chat.draft))} realRenderBusy={realRenderBusy || realModifyBusy || remoteCreationBusy}
                            renderTargetLabel={filmProject?.ready ? '渲染项目工程' : awaitingActive ? '补充制作要求' : '开始制作'}
                            onOpenExecution={() => { setBottomTab('activity'); setTrayOpen(true) }} />
+      )}
+      {/* 实时预览出错：画面下方一条，不遮画面；详细报错放进 title，悬停可见 */}
+      {issue && viewedPreview && (
+        <div className="fw-live-issue" role="alert" title={issue.detail}>
+          <UiIcon icon={SemIcons.error} size="xs" />
+          <span className="fw-live-issue-kind">{issue.kind}</span>
+          {issue.note && <span className="fw-live-issue-note">· {issue.note}</span>}
+          <span className="fw-live-issue-detail">{issue.detail}</span>
+          <Button type="button" size="xs" variant="secondary" disabled={workbenchBusy}
+                  onClick={() => void askAiLive(`工程源码${issue.kind === '编译失败' ? '编译失败' : '画面运行出错'}，请修复，不要改动其他画面：\n${issue.detail}`)}>
+            交给 AI 修复
+          </Button>
+        </div>
       )}
       {usedResources.length > 0 && (
       <div className="fw-mon-notice" role="status">
@@ -125,26 +148,13 @@ export function MonitorVisual({ inspector, live, askAiLive, workbenchBusy, agent
       {/* agent 这轮说了什么，左侧对话里已经有了（appendMessage / 恢复时写入）。
         这里只在对话尚未收到这条回复时才补一条 —— 两处同时显示同一句话，
         等于把同一条信息说两遍，还把画面区往下挤。 */}
-      {agentReply && !chat.messages.some((m) => m.role === 'ai' && m.text === agentReply) && (
-      <div className="fw-mon-notice fw-mon-agent-result" role="status">
-        <details className="wb-result-details">
-          <summary aria-label="本轮说明"><span className="wb-result-heading">本轮说明</span><span className="wb-result-preview">{agentReply}</span><span className="wb-result-toggle" aria-hidden="true"><span className="wb-result-open">展开</span><span className="wb-result-close">收起</span><UiIcon icon={SemIcons.collapse} size="sm" /></span></summary>
-          <p>{agentReply}</p>
-        </details>
-        <button type="button" onClick={() => setAgentReply('')} aria-label="关闭"><UiIcon icon={SemIcons.close} className="ml-1 inline size-3" /></button>
-      </div>
-      )}
-      {filmRenderError && !stageLead && (
-      <div className="fw-mon-notice" role="alert">
-        项目工程渲染失败：{filmRenderError.slice(0, 300)}
-        <button type="button" onClick={() => setFilmRenderError('')} aria-label="关闭"><UiIcon icon={SemIcons.close} className="ml-1 inline size-3" /></button>
-      </div>
-      )}
+      {/* 「本轮说明」浮条已删（R5-F2）：本轮说了什么只在左栏对话里，画面上不重复、不压画面。
+          渲染失败改由画面外顶边的状态行报（MonitorStatusLine），这里不再单独一条 */}
       {/* 后端能力探测失败：说清缺的是什么，并给一个重新检测的入口 ——
         否则后端在打开项目之后才启动，界面会一直停在不可用状态。 */}
       {backendCapability.status === 'connection_error' && (
-      <div className="fw-mon-notice" role="alert">
-        未能连接后端，画面与时间段的引用暂不可用：{backendCapability.error || '连接失败'}
+      <div className="fw-mon-notice" role="alert" title={backendCapability.error || undefined}>
+        连不上本地服务，暂时不能在画面上圈选或按时间段修改。
         <button
           type="button"
           className="ml-1.5 underline"
@@ -154,9 +164,15 @@ export function MonitorVisual({ inspector, live, askAiLive, workbenchBusy, agent
         </button>
       </div>
       )}
+      {/* 能力不全：只说用户能感知的那件事；缺了哪些接口放进 title，排查时悬停可见，不当正文念给用户 */}
       {backendCapability.status === 'unsupported' && (
-      <div className="fw-mon-notice" role="status">
-        当前后端能力不完整：画面引用{backendCapability.imageSupported ? '可用' : `缺少${(backendCapability.missingForImage ?? []).join('、') || '所需接口'}`}；时间段修改{backendCapability.spanSupported ? '可用' : `缺少${(backendCapability.missingForSpan ?? []).join('、') || '所需接口'}`}。
+      <div className="fw-mon-notice" role="status"
+           title={[...(backendCapability.missingForImage ?? []), ...(backendCapability.missingForSpan ?? [])].join('、') || undefined}>
+        {!backendCapability.imageSupported && !backendCapability.spanSupported
+          ? '当前服务版本还不支持在画面上圈选或按时间段修改。'
+          : !backendCapability.imageSupported
+            ? '当前服务版本还不支持在画面上圈选修改。'
+            : '当前服务版本还不支持按时间段修改。'}
         <button type="button" className="ml-1.5 underline" onClick={retryBackendCapability}>重新检测</button>
       </div>
       )}

@@ -127,6 +127,12 @@ export type LiveEvent =
   | { fm: 'live'; type: 'edits'; edits: number }
   /** 后台逐帧采集到的元素出现时间（每次源码刷新后重采）；step = 采样间隔帧数 */
   | { fm: 'live'; type: 'layers'; items: LiveLayerItem[]; step: number; fps: number }
+  /**
+   * 截帧结果（2026-11-26 新增，回应 capture 命令；旧外壳不发）。
+   * image 是 JPEG data URL（长边最多 1600）；width / height 是画面原尺寸（视频像素）；frame 是实际截到的帧。
+   */
+  | { fm: 'live'; type: 'capture-result'; requestId: string; ok: true; image: string; width: number; height: number; frame: number }
+  | { fm: 'live'; type: 'capture-result'; requestId: string; ok: false; message: string; frame: number }
 
 /** 工作台 → 预览窗口 */
 export type LiveCommand =
@@ -145,6 +151,11 @@ export type LiveCommand =
   | { fm: 'live'; type: 'undo' }
   /** 从轨道选元素：跳到这一帧并选中源码位置为 src 的元素（组件调用处也行） */
   | { fm: 'live'; type: 'select-src'; src: string; frame: number }
+  /**
+   * 截取一帧（2026-11-26 新增）：给了 frame 先暂停并跳到那一帧，否则截当前帧。
+   * 结果以 capture-result 回报；旧外壳不认识这条命令，工作台等不到回话按超时处理。
+   */
+  | { fm: 'live'; type: 'capture'; requestId: string; frame?: number }
 
 export function isLiveEvent(data: unknown): data is LiveEvent {
   return typeof data === 'object' && data !== null && (data as { fm?: unknown }).fm === 'live'

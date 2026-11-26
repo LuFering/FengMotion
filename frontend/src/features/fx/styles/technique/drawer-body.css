@@ -1,18 +1,14 @@
 /* ── 去 AI 味：详情抽屉正文（此前 fx-dsec / fx-label / fx-io 等类无样式，
    全靠浏览器默认排版，才显得像教程文档）──────────────────────── */
 .fx-drawer-title h2 { font-size: 17px; font-weight: 700; line-height: 1.35; margin: 0; }
-/* 弹窗内标题区上下留白：原来贴边，副标题像是挤在标题里 */
-.fx-modal .fx-drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px 22px; }
 .fx-drawer-title > span { display: block; margin-top: 3px; font-size: 12px; color: var(--tx3); }
 
 .fx-io { display: grid; grid-template-columns: 64px 1fr; gap: 4px 12px; margin: 4px 0 0; font-size: 12.5px; }
 .fx-io dt { color: var(--tx3); }
 .fx-io dd { margin: 0; color: var(--tx2); line-height: 1.6; }
 
-.fx-favbtn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line2); border-radius: 999px; background: transparent; color: var(--tx2); font-size: 12px; cursor: pointer; }
-
 .fx-relchip { padding: 4px 10px; border: 1px solid var(--line2); border-radius: 999px; background: transparent; color: var(--tx2); font-size: 12px; cursor: pointer; }
-.fx-relchip:hover, .fx-favbtn:hover { background: var(--hover); color: var(--tx); }
+.fx-relchip:hover { background: var(--hover); color: var(--tx); }
 
 /* 无预览条目的占位：给出分类名而不是空白。
    实测导入 124 条 shotcraft 卡片后整页是黑的，用户会以为导入没成功。 */
@@ -40,12 +36,3 @@
 .fxlib .fxc-poster .fxc-body { transition: opacity .16s var(--fm-ease, ease-out); }
 .fxlib .fxc-poster[data-preview-active]:not([data-original]) .fxc-body,
 .fxlib .fxc-poster:has(.silent-media-preview > video[data-ready]) .fxc-body { opacity: 0; }
-
-/* 弹窗里标签列比抽屉宽一点：'video-shotcraft' 这种长值在 64px 下会被拆成两行 */
-.fx-modal .fx-io { grid-template-columns: 96px minmax(0, 1fr); }
-/* URL 可以在任意处折行（否则会撑破弹窗），
-   但 'video-shotcraft' 这种项目名是单个词，拆成两行读起来像两个值。 */
-.fx-modal .fx-io dd { overflow-wrap: anywhere; word-break: normal; }
-.fx-modal .fx-io dd:not(:has(a)) { white-space: nowrap; }
-
-

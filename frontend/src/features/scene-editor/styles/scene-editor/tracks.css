@@ -43,7 +43,7 @@
   color: var(--acc-tx);
 }
 .se-track-type {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   color: var(--tx3);
   font-size: 10.5px;
   min-width: 26px;

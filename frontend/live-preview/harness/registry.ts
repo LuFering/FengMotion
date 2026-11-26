@@ -28,6 +28,27 @@ export interface CompositionEntry {
   defaultProps?: Record<string, unknown>
   calculateMetadata?: (args: { defaultProps: Record<string, unknown>; props: Record<string, unknown>; abortSignal: AbortSignal; compositionId: string }) => Promise<Record<string, unknown>> | Record<string, unknown>
 }
+/**
+ * 两份 props 内容是否相同：普通对象 / 数组逐项比，函数、组件等按引用比。
+ * 工程里常写 `defaultProps={{}}`，Root 每渲染一次就是新对象；只按引用比会判成「变了」，
+ * 登记 → 通知 → 重渲染 → 再登记，最后 React 报 Maximum update depth exceeded（2026-11-26 实测）。
+ */
+export function samePropsValue(a: unknown, b: unknown, depth = 0): boolean {
+  if (Object.is(a, b)) return true
+  if (depth > 8 || typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const plain = (v: object) => { const p = Object.getPrototypeOf(v); return p === Object.prototype || p === Array.prototype || p === null }
+  if (!plain(a) || !plain(b)) return false
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  for (const k of ka) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false
+    if (!samePropsValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth + 1)) return false
+  }
+  return true
+}
+
 let compositions = new Map<string, CompositionEntry>()
 export function registerComposition(props: CompositionEntry) {
   const prev = compositions.get(props.id)
@@ -35,7 +56,7 @@ export function registerComposition(props: CompositionEntry) {
   if (prev && prev.component === props.component && prev.lazyComponent === props.lazyComponent
     && prev.durationInFrames === props.durationInFrames && prev.fps === props.fps
     && prev.width === props.width && prev.height === props.height
-    && prev.defaultProps === props.defaultProps && prev.calculateMetadata === props.calculateMetadata) return
+    && samePropsValue(prev.defaultProps, props.defaultProps) && prev.calculateMetadata === props.calculateMetadata) return
   compositions = new Map(compositions).set(props.id, { ...props })
   notify()
 }

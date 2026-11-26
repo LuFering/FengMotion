@@ -14,7 +14,7 @@ export interface SceneTracksProps {
 /** 场景编辑器底部的轨道列表：HTML 源工程列出可选元素，Remotion 场景列出图层并可拖动手柄调整入点、出点。 */
 export function SceneTracks({ changeLayer, checkpoint, document, elements, selected, setSelected, trackDrag }: SceneTracksProps) {
   return (
-    <div className="se-tracks">
+    <div className="se-tracks" ref={(el) => { el?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }) }}>
       <div className="se-track-heading">
         <span>{document.engine === 'html-gsap' ? '源场景元素' : '图层与时间范围'}</span>
         <small>
@@ -37,7 +37,14 @@ export function SceneTracks({ changeLayer, checkpoint, document, elements, selec
                 <small>{el.id}</small>
               </button>
             ))
-          : [...document.layers].reverse().map((layer) => (
+          : [...document.layers].reverse().map((layer) => {
+              /* 轨道条只画片长以内的部分：4 秒的片子不能画出 0–5 秒的条。超出的部分如实标出。 */
+              const duration = document.durationSeconds
+              const shownStart = Math.min(Math.max(0, layer.start), duration)
+              const shownEnd = Math.min(Math.max(layer.end, shownStart), duration)
+              const overflow = Math.max(0, layer.end - duration)
+              const outside = layer.start >= duration
+              return (
               <button
                 type="button"
                 key={layer.id}
@@ -132,17 +139,23 @@ export function SceneTracks({ changeLayer, checkpoint, document, elements, selec
                     }}
                   />
                   <i
+                    data-overflow={overflow > 0 || undefined}
                     style={{
-                      left: `${(layer.start / document.durationSeconds) * 100}%`,
-                      width: `${((layer.end - layer.start) / document.durationSeconds) * 100}%`,
+                      left: `${(shownStart / duration) * 100}%`,
+                      width: `${((shownEnd - shownStart) / duration) * 100}%`,
                     }}
                   />
                 </span>
-                <small>
-                  {layer.start.toFixed(1)}–{layer.end.toFixed(1)}s
+                <small className="se-track-time" title={overflow > 0 ? `图层设定到 ${layer.end.toFixed(1)} 秒，超出片长的部分不会出现在画面里` : undefined}>
+                  {/* 文字写图层真实的起止：条形图已按片长裁切，若文字也裁切，
+                     「0.0–4.0 秒 · 超出片长 1.0 秒」会自相矛盾 */}
+                  {/* 起止一行、提示另起一行：两位数秒时一行放不下，截断会把「超出片长」截掉。 */}
+                  <span>{layer.start.toFixed(1)}–{layer.end.toFixed(1)} 秒</span>
+                  {outside ? <em>在片长之外</em> : overflow > 0 ? <em>超出片长 {overflow.toFixed(1)} 秒</em> : null}
                 </small>
               </button>
-            ))}
+              )
+            })}
       </div>
     </div>
   )

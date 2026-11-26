@@ -2,6 +2,8 @@ import type * as React from 'react'
 import { useEffect } from 'react'
 import { loadEngine, writeComposerText, isProgrammaticWrite } from '@/features/chat/components/leibox/leiboxEngine'
 import { composerThemeCss, PILL_CSS } from '@/features/chat/components/leibox/leiboxStyles'
+import { createImeTracker } from '@/features/chat/model/imeEnter'
+import { applyComposerOverrides } from '@/features/chat/components/leibox/leiboxOverrides'
 import type { LeiBoxSubmitPayload } from '@/features/chat/components/LeiBoxComposer'
 
 export interface UseLeiBoxMountArgs {
@@ -15,6 +17,8 @@ export interface UseLeiBoxMountArgs {
   latestTextRef: React.RefObject<string>
   modelCbRef: React.RefObject<((modelId: string) => void) | undefined>
   modelsRef: React.RefObject<{ id: string; label?: string }[] | undefined>
+  /** 占位词（随模式变化）；见 leiboxOverrides */
+  placeholderRef: React.RefObject<string | undefined>
   remountTick: number
   selectedRef: React.RefObject<string | undefined>
   setLocalEffort: React.Dispatch<React.SetStateAction<string>>
@@ -30,13 +34,21 @@ export interface UseLeiBoxMountArgs {
  * 挂载 LeiBox 官方输入框并适配到本页：传入引擎、模型与回调，压平演示舞台、同步主题与样式，
  * 定位上下文圆环，桥接内部输入框与草稿；remountTick 变化时整体重建。
  */
-export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef }: UseLeiBoxMountArgs) {
+export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef }: UseLeiBoxMountArgs) {
   useEffect(() => {
     let disposed = false
     let themeObserver: MutationObserver | null = null
     let anchorObserver: ResizeObserver | null = null
     let anchorMutation: MutationObserver | null = null
+    /** 隐藏权限下拉、替换占位词（官方包无对应参数）；见 leiboxOverrides */
+    let overrideObserver: MutationObserver | null = null
     let anchorFrame = 0
+    /** 解绑 textarea 上的输入法守卫；flatten 成功后才有值 */
+    let detachIme: (() => void) | null = null
+    /** 本次挂载绑定到的 textarea：清理时用它而不是 textareaRef.current ——
+        重建路径（LeiBoxComposer 的 canStop 翻转）会先把 ref 置空再触发清理，读 ref 会漏掉最后一次草稿 flush。
+        挂载是异步的，只能在绑定那一刻记下，不能在 effect 开头取。 */
+    let boundTextarea: HTMLTextAreaElement | null = null
     const host = hostRef.current
     if (!host) return
 
@@ -239,10 +251,18 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         }
         positionContextRing()
 
+        if (!overrideObserver) {
+          const applyOverrides = () => applyComposerOverrides(shadow, placeholderRef.current)
+          overrideObserver = new MutationObserver(applyOverrides)
+          overrideObserver.observe(shadow, { childList: true, subtree: true, characterData: true })
+          applyOverrides()
+        }
+
         /* ── 核心：绑定内部 Shadow DOM 原生 textarea，实现双向受控与草稿桥接 ── */
         const textarea = shadow.querySelector('textarea.composer-textarea') as HTMLTextAreaElement | null
         if (textarea) {
           textareaRef.current = textarea
+          boundTextarea = textarea
           setTextareaReady(true)
           if (draftRef.current && typeof draftRef.current === 'string') {
             latestTextRef.current = draftRef.current
@@ -263,6 +283,31 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
           }
           textarea.addEventListener('input', handleInput)
           textarea.addEventListener('blur', handleBlur)
+
+          /* 输入法守卫：官方组件只看 nativeEvent.isComposing，Safari / 部分中文输入法
+             在 compositionend 之后补发的 Enter（keyCode 229 或紧随其后）会被当成发送。
+             官方的 onKeyDown 挂在它自己的 React 根节点上（冒泡阶段），
+             这里在 textarea 本身截住这次 Enter、不让它冒泡上去 —— 不改官方打包文件。 */
+          const ime = createImeTracker()
+          const onCompStart = () => ime.start()
+          const onCompEnd = () => ime.end()
+          const onKeyDownGuard = (e: KeyboardEvent) => {
+            if (!ime.isImeEnter(e)) return
+            e.stopPropagation()
+            /* 组字中不 preventDefault：会把输入法的选词确认一起取消。
+               组字已结束的余波 Enter 才拦默认行为，免得多插一个换行。 */
+            if (!e.isComposing && e.keyCode !== 229) e.preventDefault()
+          }
+          textarea.addEventListener('compositionstart', onCompStart)
+          textarea.addEventListener('compositionend', onCompEnd)
+          textarea.addEventListener('keydown', onKeyDownGuard, true)
+          detachIme = () => {
+            textarea.removeEventListener('compositionstart', onCompStart)
+            textarea.removeEventListener('compositionend', onCompEnd)
+            textarea.removeEventListener('keydown', onKeyDownGuard, true)
+            textarea.removeEventListener('input', handleInput)
+            textarea.removeEventListener('blur', handleBlur)
+          }
         }
 
         return true
@@ -325,12 +370,15 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
       themeObserver?.disconnect()
       anchorObserver?.disconnect()
       anchorMutation?.disconnect()
+      overrideObserver?.disconnect()
       cancelAnimationFrame(anchorFrame)
       window.removeEventListener('resize', positionContextRing)
       host.removeAttribute('data-context-anchored')
-      if (textareaRef.current) {
-        flushRef.current?.(textareaRef.current.value)
+      if (boundTextarea) {
+        flushRef.current?.(boundTextarea.value)
       }
+      detachIme?.()
+      detachIme = null
       instanceRef.current?.destroy?.()
       instanceRef.current = null
       textareaRef.current = null

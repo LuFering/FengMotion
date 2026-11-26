@@ -39,5 +39,9 @@ public class ChatMessageRow {
     private String status;
     /** 这一轮的过程诊断（JSON 数组）；没有诊断或旧消息为 null。 */
     private String diagnosticsJson;
+    /** 出片结论 JSON（render 帧终态）；没有时为 NULL。 */
+    private String renderJson;
+    /** 用户消息的发送模式：ask 为只提问；修改工程与助手消息为 NULL。 */
+    private String mode;
     private String createdAt;
 }

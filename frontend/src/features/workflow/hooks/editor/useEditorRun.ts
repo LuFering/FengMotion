@@ -1,17 +1,16 @@
 import type * as React from 'react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect } from 'react'
 import { documentsStatus, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 import { workflowService, startDemoRun, startSingleNodeRun, type WorkflowRun, type WfArtifact, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import { studioHttpApi } from '@/api'
 import type { WorkflowLegacyDrafts } from '@/features/workflow/model/workflowTemplates'
 import { useUnsavedEditor } from '@/shared/navigation/navigationGuardContext'
 import { workflowGraphProblems } from '@/features/workflow/services/workflowGraph'
-import type { EditorInnerProps } from '@/features/workflow/WorkflowEditor'
 import type { TaskEvent } from '@/api/studioApi'
 import type { FmNode } from '@/features/workflow/model/editorNodes'
+import { roomForRunLog } from '@/features/workflow/hooks/editor/canvasFrame'
 
 export interface UseEditorRunArgs {
-  autoRun: EditorInnerProps['autoRun']
   dirty: boolean
   legacyDrafts: WorkflowLegacyDrafts | undefined
   markDirty: () => void
@@ -36,10 +35,10 @@ export interface UseEditorRunArgs {
 }
 
 /**
- * 工作流编辑器的保存与运行：保存（含 Ctrl+S 与离开前提示）、整图运行与单节点运行，带 autoRun 进入时自动跑一次；
+ * 工作流编辑器的保存与运行：保存（含 Ctrl+S 与离开前提示）、整图运行与单节点运行；
  * 另检查项目原始需求文件的完整性，并清理旧版草稿字段。
  */
-export function useEditorRun({ autoRun, dirty, legacyDrafts, markDirty, name, runHandle, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setIntegrityWarn, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
+export function useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setIntegrityWarn, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
   const doSave = useCallback(() => {
     if(documentsStatus().error){setRunNotice('本机记录尚有保存冲突，请先导出副本并重新核对。');return false}
     const snap = snapshot()
@@ -118,6 +117,17 @@ export function useEditorRun({ autoRun, dirty, legacyDrafts, markDirty, name, ru
     return () => window.removeEventListener('keydown', key)
   }, [doSave, dirty, running])
 
+  /* 运行失败：选中卡住的节点（画布会平移露出它），提示条写最后一条报错，抽屉切到节点状态。
+     三处都取自同一条运行记录，状态文字、高亮和日志不会对不上。 */
+  const revealFailure = useCallback((run: WorkflowRun) => {
+    const failedId = Object.entries(run.nodeStatus).find(([, s]) => s === 'failed')?.[0]
+    const lastError = [...run.events].reverse().find((e) => e.kind === 'error')?.message
+    setRunNotice(`${run.demo ? '演示运行' : '运行'}失败${lastError ? `：${lastError}` : '，详见运行记录。'}`)
+    setDrawerOpen((open) => open || roomForRunLog())
+    setDrawerTab('outputs')
+    if (failedId) setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === failedId })))
+  }, [])
+
   const doRun = useCallback(() => {
     const snap = snapshot()
     if (!snap || running) return
@@ -133,7 +143,7 @@ export function useEditorRun({ autoRun, dirty, legacyDrafts, markDirty, name, ru
     setActiveRunLabel(`${snap.path === 'structured' ? '状态评估' : snap.projectId ? '项目运行' : '演示运行'} · 工作流 v${snap.revision}`)
     setLiveEvents([])
     setViewing(null)
-    setDrawerOpen(true)
+    setDrawerOpen((open) => open || roomForRunLog())
     setDrawerTab('events')
     setNodes((prev) => prev.map((n) => (n.type === 'fm' ? { ...n, data: { ...n.data, status: 'pending' as const } } : n)))
     const handle = startDemoRun(snap, {
@@ -153,16 +163,10 @@ export function useEditorRun({ autoRun, dirty, legacyDrafts, markDirty, name, ru
       setRunning(false)
       runHandle.current = null
       if (run.status === 'completed') setDrawerTab('artifacts')
+      else if (run.status === 'failed') revealFailure(run)
     })
-  }, [snapshot, running, dirty])
+  }, [snapshot, running, dirty, revealFailure])
 
-  /* 创作启动层快速路径：带 autoRun 进来时，工作流载入后自动跑一次（仅一次） */
-  const autoRanRef = useRef(false)
-  useEffect(() => {
-    if (!autoRun || !workflow || autoRanRef.current) return
-    autoRanRef.current = true
-    doRun()
-  }, [autoRun, workflow, doRun])
 
   /* 单节点运行（检查器「只运行此节点 / 评估此节点」） */
   const doRunNode = useCallback(
@@ -174,7 +178,7 @@ export function useEditorRun({ autoRun, dirty, legacyDrafts, markDirty, name, ru
       setRunning(true)
       setActiveRunLabel(`${snap.path === 'structured' ? '状态评估' : '单节点演示'} · 工作流 v${snap.revision}`)
       setLiveEvents([])
-      setDrawerOpen(true)
+      setDrawerOpen((open) => open || roomForRunLog())
       setDrawerTab('events')
       setViewing(null)
       setNodes((prev) => prev.map((n) => ({ ...n, data: { ...n.data, status: 'idle' as const } })))
@@ -188,9 +192,10 @@ export function useEditorRun({ autoRun, dirty, legacyDrafts, markDirty, name, ru
         setLastRun(run)
         setRunning(false)
         runHandle.current = null
+        if (run.status === 'failed') revealFailure(run)
       })
     },
-    [snapshot, running, dirty],
+    [snapshot, running, dirty, revealFailure],
   )
   return { doSave, doRun, doRunNode, clearLegacyDraftKey }
 }

@@ -44,9 +44,8 @@ export function TopBarTasksMenu({ activeTaskSummary, isAnyMenuOpen, isTaskRunnin
       <DropdownMenuContent align="end" className="wb-topbar-menu">
         <DropdownMenuLabel className="wb-topbar-menu-label">
           <span>渲染与生成任务</span>
-          <span className={isTaskRunning ? 'text-[var(--acc-fg,var(--acc))]' : 'text-[var(--portal-menu-tx3)]'}>
-            {isTaskRunning ? '正在执行' : '空闲'}
-          </span>
+          {/* 空闲时只在正文说一句，表头不再重复「空闲」 */}
+          {isTaskRunning && <span className="text-[var(--acc-fg,var(--acc))]">正在执行</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <div className="wb-topbar-info-section">
@@ -72,7 +71,7 @@ export function TopBarTasksMenu({ activeTaskSummary, isAnyMenuOpen, isTaskRunnin
             </>
           ) : (
             <div className="text-[11.5px] text-[var(--portal-menu-tx3)] py-1">
-              当前无排队或运行中的渲染任务
+              没有排队或运行中的任务
             </div>
           )}
         </div>

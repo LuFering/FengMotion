@@ -52,6 +52,8 @@ export function NodeMark({ type }: { type: string }) {
 
 const STATE_TEXT: Partial<Record<FmNodeData['status'], string>> = {
   idle: '未运行', pending: '排队中', awaiting_info: '等你处理', completed: '已完成', skipped: '已跳过',
+  /* 与运行记录、提示条同一叫法（RUN_STATUS_TXT）；共享 status.ts 的「需处理」是通用词，这里不用 */
+  failed: '失败',
 }
 
 /** 状态：圆点 + 文字（不只靠颜色） */

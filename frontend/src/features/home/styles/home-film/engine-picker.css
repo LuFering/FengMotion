@@ -139,3 +139,12 @@
 /* 快捷键提示提一档对比：tx3 在浅色 / 触感底上接近看不见（打磨方案 §3.2） */
 .hf-sample-hint { margin-top: 13px; text-align: center; color: var(--hf-tx2); font: 12px var(--hf-sans); }
 .hf-sample-hint b { color: var(--hf-tx2); font-weight: 600; }
+/* 按键说明不常驻：有内容又没聚焦时收起（保留占位，输入框下方不跳动）；
+   聚焦或输入框为空时淡显。不可用原因（data-off）始终正常显示。 */
+.hf-sample-hint:not([data-off]) {
+  color: var(--hf-tx3);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.hf-sample-hint:not([data-off])[data-empty],
+.hf-sample:focus-within .hf-sample-hint:not([data-off]) { opacity: 1; }

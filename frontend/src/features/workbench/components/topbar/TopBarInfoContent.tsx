@@ -45,7 +45,7 @@ export function TopBarInfoContent({ currentTime, currentVersionLabel, naturalHei
           <span className="wb-topbar-info-val">
             {naturalWidth > 0 && naturalHeight > 0
               ? `${naturalWidth} × ${naturalHeight}`
-              : '检测中...'}
+              : '检测中…'}
           </span>
         </div>
         <div className="wb-topbar-info-row">

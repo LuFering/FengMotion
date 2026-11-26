@@ -86,6 +86,28 @@ export function AppShell({
   const [libOpen, setLibOpen] = useState(false)
   const [toast, setToast] = useState<ToastMessage | null>(null)
 
+  /* 侧栏收起（手动、窄窗自动、工作台全屏）时设为 inert：
+     移出视口的按钮不该还能被 Tab 到。焦点原本在侧栏里时交给左上角把手。
+     收起状态由多处切换 body.hm-nav-hidden，这里统一跟着类名走。 */
+  useEffect(() => {
+    const aside = document.getElementById('hm-sidebar')
+    if (!aside) return
+    const sync = () => {
+      const hidden = document.body.classList.contains('hm-nav-hidden')
+      if (hidden && aside.contains(document.activeElement)) {
+        /* 工作台全屏时把手也不显示：对不可见元素 focus 无效，退回主区 */
+        const handle = document.querySelector<HTMLElement>('.hm-sidebar-restore')
+        if (handle && handle.offsetParent !== null) handle.focus()
+        else (document.activeElement as HTMLElement | null)?.blur()
+      }
+      aside.inert = hidden
+    }
+    sync()
+    const mo = new MutationObserver(sync)
+    mo.observe(document.body, { attributes: true, attributeFilter: ['class'] })
+    return () => mo.disconnect()
+  }, [])
+
   /* 唯一的 toast 渲染点：任何视图 emitToast(...) 都落到这里。
      按 id 清除：新提示顶掉旧提示后，旧提示的计时器不会误关新提示 */
   useEffect(() => onToast((msg) => {
@@ -124,7 +146,7 @@ export function AppShell({
           </button>
         </div>
 
-        <SidebarNav current={view} onNavigate={onNavigate} onOpenLibrary={() => setLibOpen(true)} />
+        <SidebarNav current={view} onNavigate={onNavigate} onOpenLibrary={() => setLibOpen(true)} libraryOpen={libOpen} />
 
         <SidebarFooter onOpenSettings={onOpenSettings}
                       pendingSlot={

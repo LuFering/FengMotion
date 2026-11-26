@@ -19,7 +19,7 @@ Remotion 没有统一固定数量的业务参数；可编辑内容取决于组�
 
 ## 已执行验证
 
-- 导入 30 个原始 HTML 场景、19 个资源；逐一核对原始 SHA-256，未修改 `/home/lufering/video-cut/token/film`。GSAP 与字体本地化，无依赖外网脚本。
+- 导入 30 个原始 HTML 场景、19 个资源；逐一核对原始 SHA-256，未修改 演示项目 `token/film` 目录。GSAP 与字体本地化，无依赖外网脚本。
 - 实际操作 s01 文本/fontSize/位置，读回 iframe 的实际 DOM；定位并修正 GSAP 同时间 seek 优化导致的透明度恢复问题。刷新后覆盖记录保留。
 - 正式构建中 s02 的 element-8 替换为素材库 musk.jpg，实际 DOM src 变为 `/ledger/musk.jpg`；工程 ZIP 包含替换图片、原始场景、字体、GSAP、bridge 与预览页，scene.json 指向包内实际图片。
 - 原生测试场景 640×360、30fps、2 秒；文字位置修改与撤销/重做，图片拖动与单步撤销，真实 IndexedDB 图片及声音导入、工程 ZIP 导出后重新导入与刷新恢复。

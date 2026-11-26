@@ -7,6 +7,7 @@ import { retryFailedProjectRun, resumeProjectRun, deliverProjectRun, workflowSer
 import { workflowArtifactMedia } from '@/features/workflow/services/workflowGraph'
 import { runMatchesDefinition } from '@/features/workflow/services/workflowPresentation'
 import type { FmNode } from '@/features/workflow/model/editorNodes'
+import { roomForRunLog } from '@/features/workflow/hooks/editor/canvasFrame'
 import type { TaskEvent } from '@/api/studioApi'
 import type { EditorInnerProps } from '@/features/workflow/WorkflowEditor'
 
@@ -109,7 +110,7 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, 
   }
   const resumeSavedRun = (retry=false) => {
     if(!lastRun || running || dirty)return
-    setRunning(true);setActiveRunLabel(`继续项目运行 · 工作流 v${lastRun.revision}`);setLiveEvents([]);setDrawerOpen(true)
+    setRunning(true);setActiveRunLabel(`继续项目运行 · 工作流 v${lastRun.revision}`);setLiveEvents([]);setDrawerOpen((open) => open || roomForRunLog())
     const handle=(retry?retryFailedProjectRun:resumeProjectRun)(lastRun,{onEvent:e=>setLiveEvents(prev=>[...prev,e]),onNodeStatus:(id,status)=>setNodes(prev=>prev.map(n=>n.id===id?{...n,data:{...n.data,status}}:n))})
     runHandle.current=handle
     void handle.done.then(run=>{setLastRun(run);setRunning(false);runHandle.current=null;setDrawerTab('artifacts')})
@@ -122,7 +123,7 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, 
     try{
       handle=deliverProjectRun(lastRun,workflowService.getWorkflow(lastRun.workflowId),{onEvent:e=>setLiveEvents(prev=>[...prev,e]),onNodeStatus:(id,status)=>setNodes(prev=>prev.map(n=>n.id===id?{...n,data:{...n.data,status}}:n))})
     }catch(error){setRunNotice(error instanceof Error?error.message:'无法继续交付');return}
-    setRunNotice('');setRunning(true);setActiveRunLabel(`按最新审片继续交付 · 工作流 v${lastRun.revision}`);setLiveEvents([]);setDrawerOpen(true)
+    setRunNotice('');setRunning(true);setActiveRunLabel(`按最新审片继续交付 · 工作流 v${lastRun.revision}`);setLiveEvents([]);setDrawerOpen((open) => open || roomForRunLog())
     runHandle.current=handle
     void handle.done.then(run=>{setLastRun(run);setRunning(false);runHandle.current=null;setDrawerTab('events')})
   }

@@ -1,0 +1,48 @@
+/* 工作台控制台（左栏）：页头会话入口、记录页签、创作要求抽屉、长回复折叠。
+   只写本组件的规则；页签按钮沿用 open-workbench/topbar-tabs.css 的 .wb-console-tab。 */
+
+/* ── 页头一行：项目名 ▾ · 会话 ▾ · ↗完整对话 ── */
+#pane-flow .wb-a2.wb-studio .wb-projectbar .wb-crumb { gap: 6px; }
+#pane-flow .wb-a2.wb-studio .wb-projectbar .wb-project-context { min-width: 0; flex: 0 1 auto; }
+#pane-flow .wb-a2.wb-studio .wb-projectbar .wb-project-switch { min-width: 0; max-width: 100%; }
+#pane-flow .wb-a2.wb-studio .wb-console-head {
+  display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; margin-left: auto;
+}
+#pane-flow .wb-a2.wb-studio .wb-console-head .wb-console-session-select {
+  min-width: 0; max-width: 150px; height: 28px; font-size: 12px;
+}
+#pane-flow .wb-a2.wb-studio .wb-console-head .wb-console-full { flex: none; gap: 4px; font-size: 12px; color: var(--tx2); }
+
+/* ── 记录页签 ── */
+#pane-flow .wb-a2.wb-studio .wb-rec { display: flex; flex-direction: column; min-height: 0; height: 100%; padding: 6px 12px 16px; overflow-y: auto; }
+#pane-flow .wb-a2.wb-studio .wb-rec-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+#pane-flow .wb-a2.wb-studio .wb-rec-item { padding: 9px 4px; border-bottom: .5px solid var(--line); }
+#pane-flow .wb-a2.wb-studio .wb-rec-title {
+  margin: 0; font-size: 13px; line-height: 20px; color: var(--tx);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+#pane-flow .wb-a2.wb-studio .wb-rec-meta {
+  display: flex; align-items: center; gap: 8px; min-height: 24px; margin-top: 2px;
+  font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums;
+}
+#pane-flow .wb-a2.wb-studio .wb-rec-status { display: inline-flex; align-items: center; gap: 5px; color: var(--tx2); }
+#pane-flow .wb-a2.wb-studio .wb-rec-play { margin-left: auto; }
+#pane-flow .wb-a2.wb-studio .wb-rec-detail { margin: 2px 0 0; font-size: 11px; line-height: 16px; color: var(--bad); }
+.wb-rec-empty { margin: 0; padding: 20px 4px; font-size: 13px; color: var(--tx3, var(--muted-foreground)); }
+.wb-rec-error { margin: 0 0 8px; font-size: 12px; color: var(--bad, var(--destructive)); }
+
+/* ── 创作要求抽屉（经 portal 挂在 body 下，不能依赖 #pane-flow 作用域） ── */
+.wb-brief-sheet.wb-brief-sheet[data-side] { width: min(420px, 92vw); max-width: none; gap: 0; }
+.wb-brief-head { padding: 14px 16px 10px; border-bottom: .5px solid var(--border); }
+.wb-brief-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px 16px 20px; display: flex; flex-direction: column; gap: 18px; font-size: 13px; }
+.wb-brief-sec h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+.wb-brief-count { font-size: 11px; font-weight: 400; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.wb-brief-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 21px; color: var(--foreground); }
+.wb-brief-sec ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.wb-brief-sec li time { display: block; margin-top: 2px; font-size: 11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.wb-brief-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+/* ── 长回复折叠（工作台左栏）：只夹最后一段正文，进行中不夹 ── */
+#pane-flow .wb-a2 .wb-fold { display: contents; }
+#pane-flow .wb-a2 .wb-fold .ai-answer-body[data-wb-fold] { max-height: var(--wb-fold-h, 176px); overflow: hidden; }
+#pane-flow .wb-a2 .wb-fold-toggle { align-self: flex-start; }

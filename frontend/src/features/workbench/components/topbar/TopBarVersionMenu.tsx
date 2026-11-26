@@ -8,7 +8,8 @@ import type { StageVisual } from '@/features/workbench/model/stageVisual'
 export interface TopBarVersionMenuProps {
   availableVisuals: StageVisual[]
   currentVersionLabel: string
-  deliverableLead: StageVisual | null | undefined
+  /** 不再在菜单表头展示（「最新」只标一次）；保留字段以免改调用方 */
+  deliverableLead?: StageVisual | null | undefined
   hasVersion: boolean
   isHistorical: boolean
   isOlderThanKnown: boolean
@@ -22,8 +23,12 @@ export interface TopBarVersionMenuProps {
   viewedPreview: StageVisual | null
 }
 
-/** 工作台顶栏的版本菜单：显示正在查看的版本，展开后区分最新可下载与当前工程版本，可切换画面版本或打开完整版本历史。 */
-export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, deliverableLead, hasVersion, isHistorical, isOlderThanKnown, onOpenVersionHistory, onSelectVisual, projectVersionAuthoritative, projectVersionNumber, projectVersionVisual, setVersionMenuOpen, versionMenuOpen, viewedPreview }: TopBarVersionMenuProps) {
+/** 工作台顶栏的版本菜单：列出可切换的画面并勾出正在播放的那一项（试片不在场景序列里也补进来），「最新」只在列表里标一次。 */
+export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVersion, isHistorical, isOlderThanKnown, onOpenVersionHistory, onSelectVisual, projectVersionAuthoritative, projectVersionNumber, projectVersionVisual, setVersionMenuOpen, versionMenuOpen, viewedPreview }: TopBarVersionMenuProps) {
+  /* 正在播放的画面（例如编辑器试片）可能不在场景版本列表里：补到最前，否则菜单里找不到当前项、也就没有勾。 */
+  const listed = viewedPreview && !availableVisuals.some((v) => v.id === viewedPreview.id)
+    ? [viewedPreview, ...availableVisuals]
+    : availableVisuals
   return (
     <DropdownMenu open={versionMenuOpen} onOpenChange={setVersionMenuOpen}>
       <DropdownMenuTrigger asChild>
@@ -31,8 +36,10 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, deliv
           type="button"
           className="wb-topbar-version-pill"
           data-historical={isHistorical || undefined}
+          data-empty={!hasVersion || undefined}
           disabled={!hasVersion}
-          aria-label={`当前版本 ${currentVersionLabel}`}
+          aria-label={hasVersion ? `当前版本 ${currentVersionLabel}` : '还没有版本'}
+          title={hasVersion ? undefined : '还没有出片，没有可切换的版本'}
         >
           {isHistorical && (
             <span className="wb-topbar-version-hist-tag">历史</span>
@@ -46,32 +53,16 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, deliv
       <DropdownMenuContent align="start" className="wb-topbar-menu">
         <DropdownMenuLabel className="wb-topbar-menu-label">
           <span>版本清单</span>
-          {/* 【来源必须写明】这里报的是「最新可下载整片」，不是当前工程版本。
-              它可能来自工作流产物，编号与场景版本不是同一序列 ——
-              只写「最新 v3」会让用户把它当成项目版本号。
-              当前工程版本另有一行，两者分开表达。 */}
-          {deliverableLead && (
-            <span className="wb-topbar-menu-latest">
-              最新可下载：{versionItemLabel(deliverableLead)}
-            </span>
-          )}
         </DropdownMenuLabel>
-        {/* 当前工程版本单独一行，与「最新可下载」分开。
-            非权威时明确说「未能确认」—— 不把「已知画面里最高的一版」
-            冒充成当前工程版本。 */}
-        <div className="wb-topbar-version-project" data-authoritative={projectVersionAuthoritative ? 'yes' : 'no'}>
-          {typeof projectVersionNumber === 'number' ? (
-            projectVersionAuthoritative ? (
-              <span>当前工程版本 v{projectVersionNumber}</span>
-            ) : (
-              <span>
-                当前工程版本未能确认（已知画面最高为 v{projectVersionNumber}，工程可能已更新）
-              </span>
-            )
-          ) : (
-            <span>当前工程版本未能确认</span>
-          )}
-        </div>
+        {/* 版本标识只留一处：「最新」只标在列表里那一条上，表头不再重复「最新可下载 vN」「当前工程版本 vN」。
+            工程版本读不到权威值时才单独说一句 —— 那是真实的不确定，不能省。 */}
+        {!projectVersionAuthoritative && (
+          <div className="wb-topbar-version-project" data-authoritative="no">
+            <span>{typeof projectVersionNumber === 'number'
+              ? `工程版本未能确认（已知画面最高 v${projectVersionNumber}）`
+              : '工程版本未能确认'}</span>
+          </div>
+        )}
         <DropdownMenuSeparator />
 
         {/* 【回到当前工程版本】只跳到「当前工程版本对应的那条画面」。
@@ -109,7 +100,7 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, deliv
 
         {/* 版本列表 */}
         <div className="wb-topbar-version-list">
-          {availableVisuals.map((visual) => {
+          {listed.map((visual) => {
             const isCurrent = viewedPreview?.id === visual.id
             /* 「最新」只在**权威工程版本**下才标，且必须是场景序列里版本号
                完全相等的那一条。两层限制缺一不可：
@@ -134,21 +125,14 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, deliv
                 key={visual.id}
                 className="wb-topbar-menu-item"
                 data-current={isCurrent || undefined}
+                aria-current={isCurrent ? 'true' : undefined}
                 onClick={() => onSelectVisual(visual)}
               >
+                {/* 一行只写「v3 · 13:06 · 最新」：版本号只出现一次，不再跟一个同义的「场景版本 v3」 */}
                 <div className="wb-topbar-item-info">
                   <span className="wb-topbar-item-version">
-                    {versionItemLabel(visual)}
+                    {[versionItemLabel(visual), dateStr, isLead ? '最新' : ''].filter(Boolean).join(' · ')}
                   </span>
-                  <span className="wb-topbar-item-name truncate">
-                    {visual.tierLabel || visual.name}
-                  </span>
-                  {isLead && (
-                    <span className="wb-topbar-lead-pill">最新</span>
-                  )}
-                  {dateStr && (
-                    <span className="wb-topbar-item-time">{dateStr}</span>
-                  )}
                 </div>
                 {isCurrent && (
                   <UiIcon icon={SemIcons.check} size="sm" className="ml-auto text-[var(--acc-fg,var(--acc))]" />

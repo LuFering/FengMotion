@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import "./bencho-blocks.css";
 
@@ -155,9 +155,11 @@ export function ContextMeter({
   const hotKind = hot ? kinds.findIndex((c) => c.id === hot) : -1;
   const target = hotKind >= 0 ? sizes[hotKind] : used;
   /* which way the wheels turn: up for more, down for less */
-  const last = useRef(target);
-  const up = useRef(true);
-  if (target !== last.current) { up.current = target > last.current; last.current = target; }
+  /* 记上一值用 state 而不是 ref：渲染期不读写 ref。值变化时按「渲染期调整 state」
+     的写法同步更新（React 会在提交前立即重渲染），本次渲染直接用算出的方向。 */
+  const [roll, setRoll] = useState({ last: target, up: true });
+  const rollUp = target !== roll.last ? target > roll.last : roll.up;
+  if (target !== roll.last) setRoll({ last: target, up: rollUp });
 
   const rows = Math.max(1, Math.ceil(windowK / COLS));
 
@@ -174,7 +176,7 @@ export function ContextMeter({
       <div className="ctx-figure" aria-live="polite">
         <span className="ctx-num">
           <span className="ctx-sr">{fmt(target)}</span>
-          <Roll text={fmt(target)} up={up.current} />
+          <Roll text={fmt(target)} up={rollUp} />
         </span>
         <span className="ctx-of">{hotKind >= 0 ? kinds[hotKind].name : `/ ${windowK}K`}</span>
       </div>

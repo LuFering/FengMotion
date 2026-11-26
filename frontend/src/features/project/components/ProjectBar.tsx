@@ -27,7 +27,7 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
   const probe = useHarnesses()
   const agentState = availabilityOf(probe, 'deepseek').state
   const agentReady = agentState === 'available'
-  const agentLabel = agentState === 'checking' ? '检测中' : agentState === 'misconfigured' ? '配置有误' : agentState === 'unknown' ? '状态未知' : '未连接'
+  const agentLabel = agentState === 'checking' ? '检测中…' : agentState === 'misconfigured' ? '配置有误' : agentState === 'unknown' ? '状态未知' : '未接入'
 
   return (
     <div className="pj-bar">
@@ -46,8 +46,8 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
         ))}
       </nav>
       {/* Agent 状态读真实探测。原先固定「离线」，在 DSH 已接入后会误导用户。 */}
-      <span className="chip" title={agentReady ? 'Agent 已连接' : `Agent ${agentLabel}`}>
-        <span className={agentReady ? 'dot on' : 'dot off'} />{agentReady ? '已连接' : agentLabel}
+      <span className="chip" title={agentReady ? 'Agent 已接入' : `Agent ${agentLabel}`}>
+        <span className={agentReady ? 'dot ok' : 'dot off'} />{agentReady ? '已接入' : agentLabel}
       </span>
       <button className="mini" type="button" onClick={onOpenWorkbench} disabled={!!p.planned}>
         <Icon name="clapperboard" />进工作台

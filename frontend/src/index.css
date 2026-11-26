@@ -13,6 +13,7 @@
 @import "./features/project/styles/project.css";
 @import "./features/assets/styles/myassets.css";
 @import "./features/assets/styles/pending-assets.css";
+@import "./app/styles/toast.css";
 @import "./shared/pick-mode/pick-mode.css";
 @import "./app/styles/library-drawer.css";
 @import "./styles/wallpaper.css";

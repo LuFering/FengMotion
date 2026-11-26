@@ -53,6 +53,9 @@ public class CreateAgentRunner {
     private final HarnessProperties properties;
     private final ObjectMapper json;
     private final CreationProgressStore progressStore;
+    private final com.fengmotion.server.creation.store.CreationTaskStore creationTasks;
+    /** 本线程这一轮创作的阶段回写；不属于创作作业（如单测直接调用）时为 null。 */
+    private final ThreadLocal<java.util.function.Consumer<String>> phaseSink = new ThreadLocal<>();
 
     /**
      * 还没有任何源码时的指纹。
@@ -111,9 +114,11 @@ public class CreateAgentRunner {
     public AgentOutcome run(Path projectRoot, String intent, ResourceContextBuilder.ResourceContext resources, String previewImage,
                             String projectId, String sessionId, String requestId) {
         progressStore.begin(projectId, sessionId, requestId);
+        phaseSink.set(phaseWriter(requestId));
         try {
             return run(projectRoot, intent, resources, previewImage, text -> progressStore.append(projectId, requestId, text));
         } finally {
+            phaseSink.remove();
             progressStore.finish(projectId, requestId);
         }
     }
@@ -123,9 +128,11 @@ public class CreateAgentRunner {
                              com.fengmotion.server.harness.client.NativeHarnesses.Selection selected) {
         selection.set(selected);
         progressStore.begin(projectId, sessionId, requestId);
+        phaseSink.set(phaseWriter(requestId));
         try {
             return run(root, intent, resources, image, text -> progressStore.append(projectId, requestId, text), true);
         } finally {
+            phaseSink.remove();
             progressStore.finish(projectId, requestId);
             selection.remove();
         }
@@ -262,7 +269,8 @@ public class CreateAgentRunner {
                    并在 film.config.json 写清 entry 与 compositionId（两个名字必须与实际一致）。
                 """;
         String acceptance = shotTimeline ? "合法的镜头清单、每个命名导出的 Shot 能通过装配与渲染。"
-                : "src/index.tsx 存在且能通过打包；film.config.json 的 entry 指向真实文件，compositionId 与代码里的 id 一致。";
+                : "src/index.tsx 存在且能通过打包；film.config.json 的 entry 指向真实文件，compositionId 与代码里的 id 一致；"
+                        + "源码里不再有起步骨架的占位标记 fengmotion:starter-placeholder。";
 
         return """
                 这一轮要做的事：%s
@@ -284,7 +292,10 @@ public class CreateAgentRunner {
 
                 交付判据（后端会据此检查）：%s
 
-                做完后用一两句话说明你改了什么、画面变成什么样。不要贴大段代码。
+                做完后给创作者写结论（见 AGENTS.md「最终回复」），用画面语言：画面里是什么、这一版改了什么；
+                只有用户要求的某一项真的没做到才平实说明。上面的交付判据、自检、校验与出片安排都是内部流程，
+                回复里不要提静态帧/抽帧检查、源码提交、后端校验、占位标记、入口/Composition、打包或这些说明本身，
+                也不必声明没有连续播放审片；不要列文件路径，不要贴代码。
                 """.formatted(task, resourceBlock, candidates,
                         narrationInGuide ? "" : "交流方式：\n" + com.fengmotion.server.harness.client.DshNarration.WORK_BLOCKS,
                         hasSkillGuide ? SKILL_GUIDE_STEP : "", delivery, acceptance);
@@ -347,7 +358,7 @@ public class CreateAgentRunner {
         var selected = selection.get();
         if (selected != null && selected.nativeEngine()) {
             try {
-                return nativeHarnesses.run(selected, workdir, instruction, images, new ProgressListener(onProgress),
+                return nativeHarnesses.run(selected, workdir, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
                         Duration.ofSeconds(timeoutSeconds), ignored -> { });
             } catch (IOException | IllegalArgumentException failure) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed", "创作引擎执行失败：" + failure.getMessage());
@@ -367,7 +378,7 @@ public class CreateAgentRunner {
             driver.initialize(workdir.toString(), Duration.ofSeconds(20));
 
             DshSdkSession.Outcome outcome = driver.prompt(
-                    sessionId, instruction, images, new ProgressListener(onProgress),
+                    sessionId, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
                     Duration.ofSeconds(timeoutSeconds));
 
             if (outcome.failed()) {
@@ -408,15 +419,67 @@ public class CreateAgentRunner {
                                boolean changed, String beforeHash, String afterHash) {
     }
 
+    /** Agent 还在读需求、查资料，尚未动工程。 */
+    static final String PHASE_ANALYZING = "analyzing";
+    /** Agent 正在写或改工程源码（含执行起步骨架脚本）。 */
+    static final String PHASE_EDITING = "editing";
+    /** Agent 正在渲染几帧静图自检。 */
+    static final String PHASE_CHECKING = "checking";
+
+    /**
+     * 由一次工具调用推断创作阶段。
+     *
+     * <p>只认能确定含义的调用：写文件类工具算「改工程」，执行静图自检命令算「自检」；
+     * 读文件、查资料、其他命令不改变阶段（返回 null）。阶段只用于展示，
+     * 不参与任何判定 —— 是否改了工程仍以源码指纹为准。</p>
+     *
+     * @param name      工具名（DSH 为 read/write/edit/bash，原生引擎大小写不一）
+     * @param arguments 工具参数原文，可为 null
+     * @return 新阶段；无法判断时为 null
+     */
+    static String phaseForTool(String name, String arguments) {
+        if (name == null) return null;
+        String tool = name.toLowerCase(java.util.Locale.ROOT);
+        String args = arguments == null ? "" : arguments;
+        if (tool.equals("bash") || tool.equals("shell") || tool.contains("exec") || tool.contains("command")) {
+            if (args.contains("render-project.mjs") && args.contains("--stills")) return PHASE_CHECKING;
+            if (args.contains("project-starter.mjs")) return PHASE_EDITING;
+            return null;
+        }
+        if (tool.equals("write") || tool.equals("edit") || tool.contains("write_file") || tool.contains("edit_file")
+                || tool.contains("apply_patch") || tool.contains("str_replace") || tool.contains("create_file")
+                || tool.equals("multiedit")) return PHASE_EDITING;
+        return null;
+    }
+
+    private java.util.function.Consumer<String> phaseWriter(String requestId) {
+        if (requestId == null || requestId.isBlank() || creationTasks == null) return null;
+        return phase -> creationTasks.updatePhase(requestId, phase);
+    }
+
     /** 只传递 Agent 的公开文字；内部推理与工具参数不作为进度。 */
     static final class ProgressListener implements DshSdkSession.Listener {
         private final java.util.function.Consumer<String> progress;
+        private final java.util.function.Consumer<String> phases;
+        private String phase = PHASE_ANALYZING;
         private boolean streamed;
-        ProgressListener(java.util.function.Consumer<String> progress) { this.progress = progress; }
+        ProgressListener(java.util.function.Consumer<String> progress) { this(progress, null); }
+        ProgressListener(java.util.function.Consumer<String> progress, java.util.function.Consumer<String> phases) {
+            this.progress = progress;
+            this.phases = phases;
+        }
 
         @Override public void onTurnStarted(int turn) { }
         @Override public void onStepStarted(int turn, int step) { }
-        @Override public void onToolCall(String callId, String name, String arguments) { if (streamed) progress.accept("\n"); }
+        @Override public void onToolCall(String callId, String name, String arguments) {
+            if (streamed) progress.accept("\n");
+            String next = phaseForTool(name, arguments);
+            if (next != null && !next.equals(phase) && phases != null) {
+                phase = next;
+                try { phases.accept(next); }
+                catch (RuntimeException ignored) { /* 阶段只是展示，写不进去不影响创作 */ }
+            }
+        }
         @Override public void onToolResult(String callId, String text, boolean isError) { }
         @Override public void onTextDelta(String text) { streamed = true; progress.accept(text); }
         @Override public void onThinkingDelta(String text) { }

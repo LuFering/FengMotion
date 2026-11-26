@@ -159,6 +159,15 @@ public class DatabaseMigration {
         if (!messageColumns.contains("diagnostics_json")) {
             jdbc.execute("ALTER TABLE chat_messages ADD COLUMN diagnostics_json TEXT");
         }
+        // 出片结论列：这一轮最终是已出片 / 已改工作稿 / 渲染失败 / 没出片（JSON 对象，同 render 帧）。
+        // 不落库的话，刷新或重读历史后就看不出这一轮有没有出片。旧消息为 NULL，界面不显示。
+        if (!messageColumns.contains("render_json")) {
+            jdbc.execute("ALTER TABLE chat_messages ADD COLUMN render_json TEXT");
+        }
+        // 发送模式列：ask 表示「只提问」（这一轮强制只读）。旧消息为 NULL，即修改工程。
+        if (!messageColumns.contains("mode")) {
+            jdbc.execute("ALTER TABLE chat_messages ADD COLUMN mode TEXT");
+        }
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session_seq ON chat_messages(session_id, seq)");
         // 任务域：任务主表与事件表。旧库没有，新库由这里补出。
         jdbc.execute("""

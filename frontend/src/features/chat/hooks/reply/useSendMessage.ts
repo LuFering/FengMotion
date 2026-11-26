@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { resolveSendPlan } from '@/features/chat/model/sendPlan'
+import { messageModeFor, resolveSendPlan } from '@/features/chat/model/sendPlan'
 import { DRAFT_SESSION, MODULE_FAILED_IDS } from '@/features/chat/model/conversationSession'
 import { chatApi } from '@/features/chat/services/chatService'
 import { deliveredReferences } from '@/features/creation/services/creationResources'
@@ -18,6 +18,7 @@ import type { HarnessDescriptor } from '@/api/harnesses'
 import { readyAttachments, withProjectTarget } from '@/features/chat/model/sendRequest'
 import { sendErrorText } from '@/features/chat/services/sendSupport'
 import { confirmBaseVersion, runCreationRound } from '@/features/chat/services/sendToServerSteps'
+import type { HomeAutoSendSubmitResult } from '@/features/chat/model/homeAutoSend'
 
 export interface UseSendMessageArgs {
   activeIsServer: boolean
@@ -54,16 +55,19 @@ export interface UseSendMessageArgs {
 export function useSendMessage(args: UseSendMessageArgs) {
   const { activeIsServer, activeSessionRef, activeThread, attachments, chat, idemKeyRef, idemTextRef, inputRef, messages, mountedRef, pending, projectPending, props, replySaveRetry, servedRef, sessionDraft, setAttachments, setPending, setReplySaveRetry, setSendError, setSubmitting, startServerReply, submissionInFlight } = args
 
-  const send = (text: string) => {
+  /* 返回值只说明「这一次有没有发出去」（同步可知的部分），给首页自动发送核对用：
+     started = 已交给发送流程；rejected = 被校验拦下且原因已写进 sendError；
+     skipped = 没发也没写原因。发出后的异步失败仍由 sendError 表达。 */
+  const send = (text: string): HomeAutoSendSubmitResult => {
     const v = text.trim()
-    if (pending || submissionInFlight.current || projectPending) return
+    if (pending || submissionInFlight.current || projectPending) return 'skipped'
     if (!v) {
-      if (attachments.length) setSendError('请填写一条消息后再发送附件。')
-      return
+      if (attachments.length) { setSendError('请填写一条消息后再发送附件。'); return 'rejected' }
+      return 'skipped'
     }
     if (attachments.length && !activeIsServer) {
       setSendError('当前对话未保存到项目，附件无法随消息发送。请先创建或选择项目会话。')
-      return
+      return 'rejected'
     }
     /* 拦截必须在**两条路径分叉之前**。
        之前只在 sendToServer（服务端会话）里拦，而未归属项目的会话是 origin='local'，
@@ -87,7 +91,7 @@ export function useSendMessage(args: UseSendMessageArgs) {
             : gate.reason === 'unsaved_session'
               ? '这条会话还没有保存到项目，无法发起工程修改。请先在左栏重试保存这条对话，或新建一个已保存的项目会话。'
               : '这条会话还没有归属项目，无法发起工程修改。请先在「我的创作」里打开或新建一个项目会话，再提交修改意见。')
-        return
+        return 'rejected'
       }
     }
     /* 上传状态只对**真实文件素材**有意义。
@@ -96,13 +100,18 @@ export function useSendMessage(args: UseSendMessageArgs) {
     const fileAttachments = attachments.filter((a) => !a.assetId && (a.source ?? 'asset') === 'asset')
     if (fileAttachments.some((a) => !a.fileId || a.uploading || a.uploadError)) {
       setSendError('请等待附件上传完成；上传失败的附件请移除后重新添加。')
-      return
+      return 'rejected'
     }
     if (fileAttachments.some((a) => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(a.mimeType ?? ''))) {
       setSendError('当前 AI 只能接收 PNG、JPEG、WebP 或 GIF 图片，请移除其他附件。')
-      return
+      return 'rejected'
     }
-    if (activeIsServer) { void sendToServer(v); return }
+    if (activeIsServer) {
+      /* 与 sendToServer 入口守卫同口径（在途已在上面判过）：没有会话 id 时它会静默返回 */
+      if (!props.activeSessionId) return 'skipped'
+      void sendToServer(v)
+      return 'started'
+    }
     chat.addUserMessage(v)
     /* 同时交给服务层：回复流按「服务端收到的最后一条用户消息」起流，
        只加在界面上的话，适配器找不到这条提问，会去回上一条。
@@ -123,6 +132,7 @@ export function useSendMessage(args: UseSendMessageArgs) {
        （这里 addUserMessage 之后没有失败分支：真正的投递能力尚未接入，
        所以"成功"= 消息已进入对话。） */
     setAttachments([])
+    return 'started'
   }
 
   /**
@@ -183,10 +193,9 @@ export function useSendMessage(args: UseSendMessageArgs) {
         return
       }
 
-      /* 2. 意图直接取判定结果：
-         · 显式 query 优先（用户最后一次主动选择，范围确认不能推翻）；
-         · 显式 modify **没有目标也算修改**（旧注释写成「只有确认整片才修改」不准确）；
-         · 无目标、无意图、未确认整片 → 普通对话。 */
+      /* 2. 意图直接取判定结果（契约 §12.1 两态）：
+         · 只提问（显式选择）永远赢，范围确认不能推翻；
+         · 其余一律是修改（缺省即修改，没有目标也算整片修改）。 */
       const isModifyIntent = plan.kind === 'modify'
       const isWholeConfirmedContinuation = continuationMode === 'whole_confirmed'
 
@@ -245,6 +254,8 @@ export function useSendMessage(args: UseSendMessageArgs) {
         idempotencyKey: key,
         ...(ready.length > 0 ? { attachments: ready } : {}),
         ...(creationReferences.length > 0 ? { references: creationReferences } : {}),
+        /* 只提问：请求体带 mode:'ask'，后端对这一轮强制只读（契约 §12.1） */
+        ...(messageModeFor(plan) ? { mode: messageModeFor(plan) } : {}),
       })
       // A saved creation message must still register its durable job even when
       // the user has left this view. Ordinary chat can resume when reopened.
@@ -335,12 +346,13 @@ export function useSendMessage(args: UseSendMessageArgs) {
   }, [messages, pending])
 
   /* 输入框换成官方组件后文字由它自己持有，这里接收它交上来的正文 */
-  const submit = (text?: string) => {
-    send(text ?? chat.draft)
+  const submit = (text?: string): HomeAutoSendSubmitResult => {
+    const result = send(text ?? chat.draft)
     requestAnimationFrame(() => {
       const el = inputRef.current
       if (el) el.style.height = 'auto'
     })
+    return result
   }
   return { send, retrySaveReply, retryLastRound, submit }
 }

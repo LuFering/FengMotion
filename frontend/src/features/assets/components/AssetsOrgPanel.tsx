@@ -294,7 +294,7 @@ export function AssetsOrgPanel({
       </div>
       <div className="mya-org-foot">
         <Icon name="cylinder" />
-        {unknownCount ? <span>{countsState === 'loading' ? '正在读取素材库' : '素材数量未知'}</span> : <><span>{counts.all} 项</span><span>· {formatBytes(counts.totalBytes)}{countsState === 'stale' ? ' · 未更新' : ''}</span></>}
+        {unknownCount ? <span>{countsState === 'loading' ? '正在读取素材库' : '素材数量未知'}</span> : <span>共 {formatBytes(counts.totalBytes)}{countsState === 'stale' ? ' · 未更新' : ''}</span>}
       </div>
     </aside>
   )

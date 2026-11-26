@@ -1,36 +1,206 @@
 /**
- * 发布与验收 —— 渲染页（QC Analyzer）的完整复刻装载器。
+ * 发布与验收。
  *
- * 用户提供自包含单文件复刻 qc-preview-v2.html（Vite 构建产物内联：
- * React 19 + Tailwind + 内嵌 Geist 字体，缩略图为 CSS 渐变占位，零外部资源），
- * 放在 public/replica/ 下用 iframe 原样装载，与 Assets / ProjectOverview 同一模式。
+ * <p>上半部分是本项目的真实交付：可交付整片（最新、未过期的整片档）与局部试片分开列出，
+ * 导出只认整片，试片明确标为不在交付范围。判定口径与工作台顶栏「导出最新版本」一致。</p>
  *
- * 复刻页当前是示范内容（QC Analyzer — Demo Project，8 个示例文件）；
- * 下一阶段「适应项目」再换成 FengMotion 真实渲染/交付数据，然后「修复交互」。
+ * <p>下半部分是 QC 复刻页（public/replica/qc-preview-v2.html），内容是固定的示例数据
+ * （Demo Project），不是本项目的文件，也不是真实检测结果 —— 必须醒目标为演示，
+ * 不能让用户把它当成本项目的交付清单或 QC 结论。默认折叠，展开后才加载。</p>
  */
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
+import { studioHttpApi } from '@/api'
+import type { ProjectSceneVersion } from '@/api/taskClient'
+import { stageState, type StageVisual } from '@/features/workbench/model/stageVisual'
+import { versionItemLabel } from '@/features/workbench/model/versionIdentity'
+import { workflowService } from '@/features/workflow/services/workflowService'
+import { editorRenderVisuals } from '@/features/scene-editor/services/sceneRender'
+import { downloadDeliverable } from '@/features/workbench/hooks/stage/useWorkbenchExport'
+import { ErrorState } from '@/shared/components/fm/ErrorState'
+import { LoadingState } from '@/shared/components/fm/LoadingState'
+import { Button } from '@/shared/ui/button'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { toast } from '@/shared/lib/toast'
+
+interface FilmSpec { width?: number; height?: number; fps?: number; durationSeconds?: number }
+interface DeliveryRow { visual: StageVisual; spec: FilmSpec; sizeBytes?: number }
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined)
+function specOf(film: unknown): FilmSpec {
+  const f = (film && typeof film === 'object' ? film : {}) as Record<string, unknown>
+  return { width: num(f.width), height: num(f.height), fps: num(f.fps), durationSeconds: num(f.durationSeconds) ?? (num(f.durationMs) ? Number(f.durationMs) / 1000 : undefined) }
+}
+function specText(row: DeliveryRow): string {
+  const { width, height, fps, durationSeconds } = row.spec
+  const parts = [
+    row.visual.media === 'video' ? 'MP4 视频' : '图片',
+    width && height ? `${width}×${height}` : '',
+    fps ? `${fps} fps` : '',
+    durationSeconds ? `${durationSeconds.toFixed(1)} 秒` : '',
+    row.sizeBytes ? `${(row.sizeBytes / 1024 / 1024).toFixed(1)} MB` : '',
+  ].filter(Boolean)
+  return parts.join(' · ')
+}
+const when = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+function useDeliveryRows(projectId: string) {
+  const [state, setState] = useState<{ loading: boolean; error: string; rows: DeliveryRow[] }>({ loading: true, error: '', rows: [] })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const api = studioHttpApi()
+    void (async () => {
+      try {
+        const [versions, artifacts, editors] = await Promise.all([
+          api.task.sceneVersions(projectId),
+          api.artifacts.list(projectId).catch(() => ({ items: [], rootPath: null })),
+          editorRenderVisuals(projectId).catch(() => [] as StageVisual[]),
+        ])
+        const sizes = new Map(artifacts.items.map((a) => [a.path, a.sizeBytes]))
+        const sceneRows: DeliveryRow[] = versions.filter((v: ProjectSceneVersion) => Boolean(v.artifactPath)).map((v) => ({
+          visual: {
+            id: `scene:${v.version}`, origin: 'scene', tier: 'final', tierLabel: v.source === 'restore' ? `回退版本 v${v.version}` : `场景版本 v${v.version}`,
+            name: v.artifactPath!.split('/').pop() ?? v.artifactPath!, media: 'video', file: api.artifacts.contentUrl(projectId, v.artifactPath!),
+            artifactPath: v.artifactPath!, runId: `scene-${v.version}`, artifactId: `scene-${v.version}`, workflowId: '', revision: v.version,
+            createdAt: v.createdAt, artifactKind: 'scene-version', stale: false,
+          },
+          spec: specOf(v.film),
+          sizeBytes: sizes.get(v.artifactPath!),
+        }))
+        const workflows = workflowService.listWorkflows().filter((w) => w.projectId === projectId)
+        const flowRows = stageState(workflows, workflowService.listRuns()).visuals.map((visual) => ({ visual, spec: {} }))
+        const editorRows = editors.map((visual) => ({ visual: visual as StageVisual, spec: {} }))
+        const seen = new Set<string>()
+        const rows = [...sceneRows, ...editorRows, ...flowRows]
+          .filter((r) => (seen.has(r.visual.file) ? false : (seen.add(r.visual.file), true)))
+          .sort((a, b) => b.visual.createdAt.localeCompare(a.visual.createdAt))
+        if (alive) setState({ loading: false, error: '', rows })
+      } catch (error) {
+        if (alive) setState({ loading: false, error: error instanceof Error ? error.message : String(error), rows: [] })
+      }
+    })()
+    return () => { alive = false }
+  }, [projectId, attempt])
+  /* 重新读取时在回调里置为加载中，不在 effect 里同步写状态 */
+  const retry = useCallback(() => { setState((s) => ({ ...s, loading: true, error: '' })); setAttempt((n) => n + 1) }, [])
+  return { ...state, retry }
+}
 
 export function RenderDelivery({
   project,
 }: { project?: ProjectSummary; tasks?: { records: TaskRecord[] } } = {}) {
-  // Round 1：复刻 iframe 首屏数秒空白会使用户以为页面坏了；onLoad 前盖一层骨架提示。
+  // 复刻 iframe 首屏数秒空白会使用户以为页面坏了；onLoad 前盖一层骨架提示。
   const [loaded, setLoaded] = useState(false)
+  /* 演示区默认折叠：首屏留给真实交付 */
+  const [demoOpen, setDemoOpen] = useState(false)
+  const projectId = project?.id ?? ''
+  const { loading, error, rows, retry } = useDeliveryRows(projectId)
+  /* 与工作台同一口径：只认最新、未过期的整片档；试片 / 测试帧永远不进导出。 */
+  const deliverable = useMemo(() => rows.find((r) => r.visual.tier === 'final' && !r.visual.stale) ?? null, [rows])
+  const proofs = useMemo(() => rows.filter((r) => r.visual.tier !== 'final'), [rows])
+  const [exporting, setExporting] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const exportFilm = async () => {
+    if (!deliverable) return
+    setExporting(true)
+    setResult(null)
+    try {
+      const outcome = await downloadDeliverable(deliverable.visual)
+      setResult(outcome)
+      toast(outcome.message)
+    } finally {
+      setExporting(false)
+    }
+  }
+  const disabledReason = loading
+    ? '正在读取本项目的版本…'
+    : error
+      ? '读不到版本列表，暂时无法确认可交付整片。'
+      : !deliverable
+        ? proofs.length
+          ? `本项目还没有整片，只有 ${proofs.length} 条局部试片；试片不能作为交付导出。先在工作台渲染出整片。`
+          : '本项目还没有渲染出整片，没有可交付的文件。先在工作台提出制作要求并出片。'
+        : ''
+
   return (
-    <div className="acr" data-project={project?.name ?? ''}>
-      {!loaded && (
-        <div className="acr-loading" role="status" aria-live="polite">
-          <span className="acr-loading-spin" aria-hidden="true" />
-          正在加载渲染页…
+    <div className="acr flex flex-col overflow-y-auto" data-project={project?.name ?? ''}>
+      <section className="flex-none border-b border-[var(--line)] bg-[var(--panel)] px-6 py-4 text-[13px] text-[var(--tx)]" aria-label="本项目交付">
+        <div className="flex items-start gap-6">
+          <div className="min-w-0 flex-1">
+            <h2 className="m-0 text-[13px] font-medium">可交付整片</h2>
+            {loading ? (
+              <LoadingState rows={1} variant="list" label="正在读取本项目的版本" />
+            ) : error ? (
+              <ErrorState title="读不到本项目的版本" body={error} onRetry={retry} />
+            ) : deliverable ? (
+              <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <b className="font-medium tabular-nums">{versionItemLabel(deliverable.visual)}</b>
+                <span className="truncate">{deliverable.visual.name}</span>
+                <span className="text-[11px] text-[var(--tx3)] tabular-nums">{specText(deliverable)}</span>
+                <time className="text-[11px] text-[var(--tx3)] tabular-nums">{when(deliverable.visual.createdAt)}</time>
+              </div>
+            ) : null}
+            {disabledReason && !loading && !error && <p className="mt-1.5 mb-0 text-[11px] leading-relaxed text-[var(--tx2)]" role="status">{disabledReason}</p>}
+            {result && <p className={`mt-1.5 mb-0 text-[11px] leading-relaxed ${result.ok ? 'text-[var(--tx2)]' : 'text-[var(--warn)]'}`} role={result.ok ? 'status' : 'alert'}>{result.message}</p>}
+          </div>
+          <Button className="flex-none" disabled={!deliverable || exporting} title={disabledReason || '下载这一版整片'} onClick={() => void exportFilm()}>
+            <UiIcon icon={exporting ? SemIcons.loading : SemIcons.download} size="sm" className={exporting ? 'animate-spin' : undefined} />
+            {exporting ? '正在读取整片…' : '导出整片'}
+          </Button>
         </div>
-      )}
-      <iframe
-        className="acr-frame"
-        src="./replica/qc-preview-v2.html"
-        title="渲染页复刻（QC Analyzer — Demo Project）"
-        onLoad={() => setLoaded(true)}
-      />
+        {proofs.length > 0 && (
+          <details className="group/proofs mt-3 text-[11px] text-[var(--tx3)]">
+            {/* 展开标记与下方「演示示例」同一写法：去掉原生 ▶，用同一枚 › 图标旋转。 */}
+            <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-[var(--acc)]">
+              <UiIcon icon={SemIcons.collapse} size="xs" className="shrink-0 -rotate-90 transition-transform group-open/proofs:rotate-0" />
+              局部试片 {proofs.length} 条 · 不在导出范围
+            </summary>
+            <ul className="m-0 mt-2 list-none p-0">
+              {proofs.map((r) => (
+                <li key={r.visual.id} className="flex gap-3 border-t border-[var(--line)] py-1.5 tabular-nums">
+                  <span className="text-[var(--tx2)]">{versionItemLabel(r.visual)}</span>
+                  <span className="min-w-0 flex-1 truncate">{r.visual.name}</span>
+                  <span>{r.visual.tierLabel}</span>
+                  <time>{when(r.visual.createdAt)}</time>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
+      {/* QC 区是外部复刻演示页（iframe，内容与样式不由本页控制、不跟随主题）：默认折叠，
+          真实交付区占首屏；展开后才加载 iframe，折叠条本身用主题 token。 */}
+      <details className="acr-demo group flex min-h-0 flex-col border-b border-[var(--line)] bg-[var(--panel)]" open={demoOpen} onToggle={(e) => setDemoOpen(e.currentTarget.open)}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 border-l-2 border-l-[var(--warn)] px-6 py-2.5 text-[11px] leading-relaxed text-[var(--tx2)] hover:bg-[var(--hover)] focus-visible:outline-2 focus-visible:outline-[var(--acc)]">
+          <UiIcon icon={SemIcons.collapse} size="xs" className="shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
+          <b className="font-medium text-[var(--warn)]">演示示例</b>
+          <span>{demoOpen ? '收起' : '展开查看'}</span>
+          <span className="min-w-0 truncate text-[var(--tx3)]">
+            · 外部 QC 演示页（Demo Project，固定样例），文件与检测结果都不是{project?.name ? `「${project.name}」` : '本项目'}的；真实 QC 检测尚未接入，页内表头与配色不随主题。
+          </span>
+        </summary>
+        {demoOpen && (
+          <div className="relative h-[max(480px,calc(100vh-240px))] flex-none">
+            {!loaded && (
+              <div className="acr-loading" role="status" aria-live="polite">
+                <span className="acr-loading-spin" aria-hidden="true" />
+                正在加载演示页…
+              </div>
+            )}
+            <iframe
+              className="acr-frame"
+              src="./replica/qc-preview-v2.html"
+              title="演示示例：QC 页面（Demo Project，非本项目数据）"
+              onLoad={() => setLoaded(true)}
+            />
+          </div>
+        )}
+      </details>
     </div>
   )
 }

@@ -1,13 +1,18 @@
-import { useEffect, useRef } from 'react'
+import { Fragment, useEffect, useRef, useState, type ComponentProps } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MessageSquare01, Square } from '@untitledui/icons'
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
+import { stripEchoedRange } from '@/features/chat/model/userBubbleText'
 import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
-import { WorkbenchAiContent } from '@/features/workbench/components/rightpanel/WorkbenchAiContent'
-import { CreationProgress } from '@/features/chat/components/CreationProgress'
-import { EyeTracker } from '@/features/workbench/components/EyeTracker'
+import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
+import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
+import { buildThreadItems } from '@/features/chat/model/threadItems'
+import { creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender } from '@/features/chat/model/creationTurn'
+import { RenderCard } from '@/features/chat/components/RenderCard'
+import { Button } from '@/shared/ui/button'
+import type { StageVisual } from '@/features/workbench/model/stageVisual'
+import '@/features/workbench/components/console/console.css'
 import { ChatMessage, ChatSkeleton } from '@/features/chat/components'
-import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
 import { TASK_STATUS_LABEL } from '@/shared/lib/status'
 import { RequestSnapshot } from '@/features/workbench/components/WorkbenchReview'
 import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
@@ -40,32 +45,36 @@ export interface RightPanelThreadProps {
   realModifyBusy: boolean
   records: TaskRecord[]
   unsavedReplies: { userMessageId: string; reply: string; sessionId: string; requestId?: string }[]
-  workbenchMeterKinds: Kind[]
-  workbenchMeterWindow: number
+  /** 场景版本画面：紧凑成片条「在右侧播放 / 对比上一版」按版本号找它 */
+  versionVisuals?: StageVisual[]
+  onShowPreview?: (visual: StageVisual) => void
+  onCompareVersions?: (before: StageVisual, after: StageVisual) => void
 }
 
 /**
  * 工作台右栏的消息线程：历史加载中/失败/空会话三种状态，用户与 AI 消息及排队请求，
- * 以及本轮结论、执行进度、回复补存、上下文占用和任务结果等随消息流出现的提示。
+ * 以及本轮结论、执行进度、回复补存和任务结果等随消息流出现的提示。
  */
-export function RightPanelThread({ activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, workbenchMeterKinds, workbenchMeterWindow }: RightPanelThreadProps) {
+export function RightPanelThread({ activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, versionVisuals = [], onShowPreview, onCompareVersions }: RightPanelThreadProps) {
   /* 跟随最新内容与「回到最新」：规则与对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const { away, toBottom } = useScrollFollow(scrollRef, contentRef, currentSession?.id ?? null)
+  /* 与对话页同一份创作回合与同一套条目编排 */
+  const creation = useCreationTurns(projectId, currentSession?.id)
+  const items = buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => ({
+    id: `turn-${user.id}`, role: 'ai', text: creation.progressOf(turn) ?? turn.reply ?? '',
+    taskId: user.id, projectId, sessionId: currentSession?.id, at: turn.startedAt ?? undefined, streaming: turn.running,
+  }))
   const last = messages[messages.length - 1]
   const replying = last?.role === 'ai' && last.streaming === true
-  const running = realModifyBusy || replying
+  const running = realModifyBusy || replying || Boolean(creation.running)
   useEffect(() => {
     if (running) toBottom()
   }, [running, toBottom])
   const lastUserAt = [...messages].reverse().find((x) => x.role === 'user')?.at ?? null
   const runLabel = realModifyBusy
-    ? executionPhase === 'analyzing'
-      ? '正在分析需求并修改工程源码'
-      : executionPhase === 'rendering'
-        ? '源码已改完，正在渲染视频画面'
-        : '正在执行修改'
+    ? executionPhase ? creationPhaseLabel(executionPhase) : '正在执行修改'
     : undefined
 
   return (
@@ -112,24 +121,16 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
             </div>
           </div>
         ) : (
-          messages.map((m) => {
-          return m.role === 'user'
+          <div className="cv3-col wb-thread-col">
+          {items.map((item, index) => item.kind === 'user'
             ? (
-              <div key={m.id}>
-                {/* 用户消息走与对话界面同一个 ChatMessage（同一个语义在两处长成
-                    两个样，用户会以为是两种不同的东西）。 */}
-                <ChatMessage role="user" text={m.text} at={m.at} />
-                {m.references && m.references.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mt-1.5 ml-1 mb-2">
-                    {m.references.map((r, rIdx) => (
-                      <span key={r.id || rIdx} className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full bg-[var(--hole)] border border-[var(--line)] text-[var(--tx2)] select-none">
-                        {r.label || r.kind}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <RequestSnapshot request={records.find((r) => r.task.id === m.taskId)?.request}/>
-                {pending.filter((p) => p.messageId === m.id).map((p) => (
+              <Fragment key={item.key}>
+                {/* 用户气泡与对话页同一个组件；引用资源走它自带的引用摘要，不另画一排标签 */}
+                {/* 旧消息正文末尾可能拼过与引用标签同一段范围，显示时去重（R5 F4-3） */}
+                <ChatMessage role="user" text={stripEchoedRange(item.m.text, item.m.references)} at={item.m.at}
+                  referenceSummary={item.m.references?.length ? item.m.references.map((r) => r.label || r.kind) : undefined} />
+                <RequestSnapshot request={records.find((r) => r.task.id === item.m.taskId)?.request}/>
+                {pending.filter((p) => p.messageId === item.m.id).map((p) => (
                   p.status === 'waiting' ? (
                     <div key={p.key} className="wb-queue-note">
                       <span>等待处理 · 当前任务结束后处理</span>
@@ -140,48 +141,29 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
                     <div key={p.key} className="wb-queue-note"><span>已取消等待</span></div>
                   )
                 ))}
-              </div>
+              </Fragment>
             )
             : (
-              <div key={m.id} className="wb-ai-bubble-group">
-                {/* 过程摘要：只在该消息真的带 executedTools 时出现。
-                    侧栏窄，默认收起，展开看每步；状态用文字区分。
-                    数据随消息从服务端读回，刷新/切页后仍在。 */}
-                <ChatMessage
-                  role="ai"
-                  text={m.text}
-                  at={m.at}
-                  streaming={m.streaming}
-                  failed={m.failed}
-                  demo={m.demo}
-                  avatar={<EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />}
-                  content={<WorkbenchAiContent m={m} />}
-                />
-                {/* 「本轮未改动工程」按**轮次**显示：用这条回复的 taskId
-                    （= 触发它的用户消息 id）去查该轮结果。
-                    取不到就不显示 —— 绝不按「最近一条」猜。
-                    同一会话多轮都有结论时，各自显示各自的。 */}
-                {(() => {
-                  if (!getRoundOutcome) return null
-                  const outcome = getRoundOutcome(m.taskId)
-                  if (!outcome) return null
-                  return (
-                    <div className="wb-ai-attached-note mt-2 ml-7 flex items-center justify-between gap-2.5 px-3 py-1.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-xs text-[var(--tx2)] shadow-sm" role="status">
-                      <span className="truncate">本轮未改动工程 · 没有新版本{outcome.reply && !messages.some((message) => message.role === 'ai' && message.text === outcome.reply) ? ` · ${outcome.reply.slice(0, 100)}` : ''}</span>
-                      <button
-                        type="button"
-                        onClick={() => onClearRoundOutcome?.(outcome.userMessageId)}
-                        aria-label="关闭"
-                        className="shrink-0 p-1 rounded hover:bg-[var(--hover)] text-[var(--tx3)] hover:text-[var(--tx)] transition-colors"
-                      >
-                        <UiIcon icon={SemIcons.close} size="xs" />
-                      </button>
-                    </div>
-                  )
+              /* AI 回合与对话页同一个组件：过程、正文、操作条、成片卡都一样 */
+              <WorkbenchAiBlock key={item.key}
+                m={item.m}
+                isLast={index === items.length - 1}
+                pending={running}
+                projectId={projectId}
+                turn={item.turn}
+                renderOutcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
+                versionVisuals={versionVisuals}
+                onShowPreview={onShowPreview}
+                onCompareVersions={onCompareVersions}
+                noChange={(() => {
+                  const outcome = getRoundOutcome?.(item.m.taskId)
+                  return outcome ? { onDismiss: () => onClearRoundOutcome?.(outcome.userMessageId) } : null
                 })()}
-              </div>
-            )
-        }))}
+                onStopCreation={item.turn?.running ? () => void creation.cancel(item.turn as CreationTurn) : undefined}
+              />
+            ))}
+          </div>
+        )}
 
         {/* 兜底：本轮还没有 AI 回复（创作回复尚未落库）时也要能显示结论。
             按「该轮对应的用户消息是否在当前会话里」判断，
@@ -250,14 +232,6 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
           </div>
         )}
 
-        {/* 上下文占用卡：这一栏的圆环在输入框里已被关掉，读数改贴在这里 ——
-            它和上面的回复是同一轮的收尾信息，放在消息下方比塞进 32px 的圆钮里好读。 */}
-        {workbenchMeterKinds.length > 0 && workbenchMeterWindow > 0 && (
-          <div className="cv3-ctxmeter wb-ctxmeter">
-            <ContextMeter kinds={workbenchMeterKinds} windowK={Math.round(workbenchMeterWindow / 1000)} style="Bar" />
-          </div>
-        )}
-
         {/* 执行项只插在消息流里，不另开大卡片：进行中只露最新一条关键事件，
             演示身份挂在项上（不是只靠底部的离线行）。 */}
         {activeTask && activeLive && (
@@ -307,9 +281,8 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
           </div>
         )}
 
-        <CreationProgress projectId={projectId} sessionId={currentSession?.id} />
         {/* 这一轮在跑就常驻在最底部：此刻在做什么，加已用时长（从发出这条消息算起） */}
-        {running && (
+        {(replying || (realModifyBusy && !creation.running)) && (
           <LiveRunStatus
             phase={null}
             startedAt={lastUserAt}
@@ -324,6 +297,62 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
           <UiIcon icon={SemIcons.collapse} size="md" />
         </button>
       ) : null}
+    </div>
+  )
+}
+
+/** 折叠阈值：约 8 行正文（13px / 22px 行高）。超过 9 行才折，免得只藏一行 */
+const FOLD_PX = 176
+const FOLD_MIN_OVERFLOW = 200
+
+/**
+ * 工作台左栏里的一轮 AI 回复：与对话页同一个 AiMessageBlock，另加两处工作台专属表现 ——
+ * 成片结论用紧凑一行条（播放交给右侧监视器），以及完成后的长回复默认折叠（进行中不折）。
+ * 两者都经 AiMessageBlock 的 extra 槽挂进来，不改共享组件。
+ */
+function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra'> & {
+  renderOutcome: RenderOutcome | null
+  versionVisuals: StageVisual[]
+  onShowPreview?: (visual: StageVisual) => void
+  onCompareVersions?: (before: StageVisual, after: StageVisual) => void
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [overflow, setOverflow] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const live = block.m.streaming === true || block.turn?.running === true
+  useEffect(() => {
+    const bodies = wrapRef.current?.querySelectorAll<HTMLElement>('.ai-answer-body')
+    const body = bodies && bodies.length > 0 ? bodies[bodies.length - 1] : null
+    if (!body) return
+    if (live || expanded) { body.removeAttribute('data-wb-fold'); return }
+    body.style.setProperty('--wb-fold-h', `${FOLD_PX}px`)
+    const ro = new ResizeObserver(() => {
+      const tall = body.scrollHeight > FOLD_MIN_OVERFLOW
+      if (tall) body.setAttribute('data-wb-fold', '')
+      else body.removeAttribute('data-wb-fold')
+      setOverflow(tall)
+    })
+    ro.observe(body)
+    return () => ro.disconnect()
+  }, [live, expanded, block.m.text])
+
+  const version = renderOutcome?.kind === 'rendered' ? renderOutcome.version : null
+  const current = version !== null ? versionVisuals.find((v) => v.revision === version) ?? null : null
+  const previous = current
+    ? versionVisuals.filter((v) => v.revision < current.revision).sort((a, b) => b.revision - a.revision)[0] ?? null
+    : null
+  const card = renderOutcome && !block.turn?.running ? (
+    <RenderCard projectId={block.projectId} outcome={renderOutcome} variant="compact"
+      onPlay={current && onShowPreview ? () => onShowPreview(current) : undefined}
+      onCompare={current && previous && onCompareVersions ? () => onCompareVersions(previous, current) : undefined} />
+  ) : null
+  const toggle = !live && (overflow || expanded) ? (
+    <Button size="xs" variant="ghost" className="wb-fold-toggle" aria-expanded={expanded}
+      onClick={() => setExpanded((v) => !v)}>{expanded ? '收起' : '展开'}</Button>
+  ) : null
+  return (
+    <div className="wb-fold" ref={wrapRef}>
+      <AiMessageBlock {...block} outcome={null} extra={toggle || card ? <>{toggle}{card}</> : undefined} />
     </div>
   )
 }

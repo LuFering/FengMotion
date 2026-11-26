@@ -75,6 +75,58 @@ export function cardTitle(t: Pick<FxTechnique, 'name' | 'category'>, grouped: bo
   return short ? { title: short, original } : { title: readableName(original), original: null }
 }
 
+/**
+ * 详情标题：与卡片同一套（中文短名 / 可读原名），不再直接显示 `TransitionBlinds`、`blur-slide`。
+ * 副名优先用来源给的英文名（创作风格），否则在标题改写过时写原名，方便对照源码。
+ */
+export function detailTitle(t: Pick<FxTechnique, 'name' | 'category' | 'nameEn'>): { title: string; sub: string | null } {
+  const { title } = cardTitle(t, false)
+  const sub = t.nameEn?.trim() || (title !== t.name ? t.name : null)
+  return { title, sub: sub && sub !== title ? sub : null }
+}
+
+/**
+ * 详情右栏顶部的定位行：「组件特效 · 转场」「镜头 · 标题入场」。
+ * 组件特效用分类名；镜头 / 创作风格的分类对用户没有意义，用细分类。
+ */
+export function detailEyebrow(t: Pick<FxTechnique, 'kind' | 'category' | 'subcategoryLabel' | 'categoryLabel'>): string {
+  const kindId = t.kind ?? 'component'
+  const kind = FX_KINDS.find((k) => k.id === kindId)?.label ?? ''
+  const sub = kindId === 'component' ? categoryLabel(t.category) : (t.subcategoryLabel?.trim() || t.categoryLabel?.trim() || '')
+  return [kind, sub].filter(Boolean).join(' · ')
+}
+
+/* 导入器从源码里抽出的「步骤」，其实是元数据：放进技术细节，不当成「怎么做」 */
+const TECH_STEP = /^(源码注释|可调参数|使用\s*API|依赖组件|源码位置)\s*[:：]\s*/
+
+export function splitSteps(steps: readonly string[]): { steps: string[]; tech: { label: string; value: string }[] } {
+  const out: string[] = []
+  const tech: { label: string; value: string }[] = []
+  for (const raw of steps) {
+    const s = raw.trim()
+    const m = s.match(TECH_STEP)
+    if (m) {
+      const value = s.slice(m[0].length).trim()
+      if (value) tech.push({ label: m[1].replace(/\s+/g, ' ').replace('使用API', '使用 API'), value })
+    } else if (s) out.push(s)
+  }
+  return { steps: out, tech }
+}
+
+/**
+ * 一句话说明里混着动效参数时（`标题逐词入场，y 0.38em→0 + blur 18→0 …`），
+ * 只把第一个分句当说明，其余放进技术细节。两个以上箭头才算参数串，普通句子原样返回。
+ */
+export function splitIntent(raw: string | undefined | null): { intent: string | null; tech: string | null } {
+  const s = raw?.trim()
+  if (!s) return { intent: null, tech: null }
+  const arrows = (s.match(/→|->/g) ?? []).length
+  if (arrows < 2) return { intent: s, tech: null }
+  const m = s.match(/^(.+?)[，,；;：:]\s*(.+)$/)
+  if (!m || /→|->/.test(m[1])) return { intent: null, tech: s }
+  return { intent: m[1].trim(), tech: m[2].trim() }
+}
+
 export interface FxGroup {
   /** 分段锚点 id：按分类时是分类 id，按细分类时是 `sub:<名>` */
   id: string
@@ -101,9 +153,11 @@ export function groupByKind(list: FxTechnique[], preview?: number): FxGroup[] {
      镜头 / 风格按细分类条数），概览露出的前几张因此是各类的代表，不是 172 张合成里的头几张背景 */
   const order = (kind: FxKind, items: FxTechnique[]) =>
     wallOrder(kind === 'component' ? groupByCategory(items) : groupBySubcategory(items), true)
-  return FX_KINDS
+  const groups = FX_KINDS
     .map((k) => ({ id: `kind:${k.id}`, kind: k.id, label: k.label, items: order(k.id, list.filter((t) => (t.kind ?? 'component') === k.id)), preview }))
     .filter((g) => g.items.length > 0)
+  /* 只有一类时没有「概览」可言：全部露出，不再需要「查看全部」跳到同一批内容（R2-C2） */
+  return groups.length === 1 ? groups.map((g) => ({ ...g, preview: undefined })) : groups
 }
 
 /**

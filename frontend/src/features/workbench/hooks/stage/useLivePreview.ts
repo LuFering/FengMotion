@@ -159,6 +159,9 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
     setRuntimeError(null); setReloading(false); setSelection(null); setMissing(null); setEdits(0); setCommit({ pending: false, error: null })
   }
 
+  /** 截帧请求：requestId → 回话（预览窗口回 capture-result；旧外壳不认识这条命令，等到超时） */
+  const captures = useRef(new Map<string, (r: LiveCaptureResult) => void>())
+
   const origin = useMemo(() => { try { return url ? new URL(url).origin : null } catch { return null } }, [url])
 
   /** iframe 视口坐标 → 工作台页面坐标 */
@@ -217,6 +220,15 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
         case 'build-error': setBuildError(ev.message); break
         case 'runtime-error': setRuntimeError(ev.message); break
         case 'no-composition': setMissing(ev.available); break
+        case 'capture-result': {
+          const done = captures.current.get(ev.requestId)
+          if (!done) break
+          captures.current.delete(ev.requestId)
+          done(ev.ok
+            ? { ok: true, image: ev.image, width: ev.width, height: ev.height, frame: ev.frame }
+            : { ok: false, message: ev.message || '截帧失败', frame: ev.frame })
+          break
+        }
       }
     }
     window.addEventListener('message', onMessage)
@@ -264,7 +276,26 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
     },
     undo: () => { setCommit({ pending: true, error: null }); send({ type: 'undo' }) },
     dismissCommitError: () => setCommit((c) => ({ ...c, error: null })),
+    /**
+     * 截取一帧真实画面：给了帧号先停住并跳到那一帧。width / height 是画面原尺寸（视频像素）。
+     * 预览窗口是旧外壳（不认识 capture）时 4 秒后返回失败，调用方如实提示，不发无图的目标。
+     */
+    capture: (atFrame?: number) => new Promise<LiveCaptureResult>((resolve) => {
+      if (!origin || !iframeRef.current?.contentWindow) { resolve({ ok: false, message: '实时画面还没就绪', frame }); return }
+      const requestId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      const timer = window.setTimeout(() => {
+        if (!captures.current.delete(requestId)) return
+        resolve({ ok: false, message: '实时画面没有回应截帧（预览外壳可能是旧版本，重新打开实时预览后再试）', frame })
+      }, 4000)
+      captures.current.set(requestId, (r) => { window.clearTimeout(timer); resolve(r) })
+      send({ type: 'capture', requestId, ...(typeof atFrame === 'number' ? { frame: atFrame } : {}) })
+    }),
   }
 }
+
+/** 实时画面截帧结果：frame 是实际截到的帧 */
+export type LiveCaptureResult =
+  | { ok: true; image: string; width: number; height: number; frame: number }
+  | { ok: false; message: string; frame: number }
 
 export type LivePreview = ReturnType<typeof useLivePreview>

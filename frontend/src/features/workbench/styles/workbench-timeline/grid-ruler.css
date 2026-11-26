@@ -192,3 +192,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* R5-F2：「内容 / 参考ⓘ / fps」标签层删掉；轨道未确认对应当前版本时只留一个小圆点，说明放悬停 */
+.wb-tl-ref-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--warn, #e0a64b);
+  cursor: help;
+}
+.wb-tl-ref-dot:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }

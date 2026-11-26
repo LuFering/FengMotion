@@ -1,13 +1,11 @@
 import type * as React from 'react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DialogContent } from '@/shared/ui/dialog'
-import { ChevronLeft, ChevronRight } from '@untitledui/icons'
+import { ChevronLeft, ChevronRight, Dataflow04, Star01 } from '@untitledui/icons'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { FX_EXEC_TYPES, type FxTechnique } from '@/features/fx/model/fxTechniques'
-import { Star01, Dataflow04 } from '@untitledui/icons'
 import type { FxLibState } from '@/features/fx/model/fxLibraryStore'
-import { categoryLabel } from '@/features/fx/model/fxFilters'
-import { shortSourceUrl, sourceCategory } from '@/features/fx/model/fxDisplay'
+import { detailEyebrow, detailTitle, shortSourceUrl, sourceCategory, splitIntent, splitSteps } from '@/features/fx/model/fxDisplay'
 import { resolvePoster, type OriginalPosterMap } from '@/features/fx/components/fxPoster'
 import { originalSceneLoader } from '@/features/fx/components/fxOriginalRegistry'
 import { FxRenderStatus } from '@/features/fx/components/FxRenderStatus'
@@ -39,7 +37,11 @@ export interface FxDetailDialogProps {
   toggleFavorite: (id: string) => void
 }
 
-/** 技法详情弹窗：预览与动作播放，名称说明、收藏、复制配方与用于工作流，以及用处、步骤、参数、注意事项、同类技法和技术细节。 */
+/**
+ * 技法详情弹窗（2026-11-25 改版）：左栏深色舞台放画面与播放条，右栏是信息。
+ * 右栏分三段：标题区固定（类型 · 细分类、翻页、收藏、关闭、名称）→ 正文滚动 → 操作区固定在底部。
+ * 弹窗尺寸由左栏 16:9 画面推出并固定，翻页时按钮位置不动。
+ */
 export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer, closeRef, copied, copyRecipe, current, lib, modalRef, openDrawer, originalPosters, playing, previews, setPlayingId, setWorkflowFor, techniques, toggleFavorite }: FxDetailDialogProps) {
   const poster = current ? resolvePoster(current, originalPosters) : ''
   /* 原始场景：有渲染好的视频就当动作预览播；stale（源码改过）时旧视频照常可播 */
@@ -47,8 +49,31 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
   const previewItem = hasOriginal ? previews.itemFor(current?.sourceProject, current?.sourcePath) : null
   const videoSrc = current?.previewVideo ?? previewFileUrl(previewItem?.file)
   const rendering = previewItem?.state === 'queued' || previewItem?.state === 'rendering'
+  /* 渲染服务整体不可用（快照 available=false）：「生成预览」点了也不会排队，按钮置灰并写明原因 */
+  const renderUnavailable = previews.snapshot?.available === false
+  const unavailableReason = previews.snapshot?.unavailableReason || previews.error || '预览渲染未接入'
+  /* 视频地址加载失败：按「条目 + 地址」记，换条目或拿到新文件后自动清掉，不会串到别的技法 */
+  const mediaKey = current ? `${current.id}|${videoSrc ?? ''}` : ''
+  const [videoFailedKey, setVideoFailedKey] = useState<string | null>(null)
+  const videoFailed = Boolean(videoSrc) && videoFailedKey === mediaKey
   const subCategory = current ? sourceCategory(current) : null
+  /* 标题与卡片同名；步骤 / 说明里混进来的源码元数据挪到技术细节 */
+  const head = current ? detailTitle(current) : null
+  const eyebrow = current ? detailEyebrow(current) : ''
+  const split = current ? splitSteps(current.steps) : { steps: [], tech: [] }
+  const intent = splitIntent(current?.intent)
   const added = current ? fxInPending(current.id) : false
+  const fav = current ? lib.favorites.includes(current.id) : false
+  const related = current
+    ? [...new Set([...current.related, ...current.alternatives])]
+        .map((id) => techniques.find((t) => t.id === id))
+        .filter((t): t is FxTechnique => Boolean(t))
+    : []
+  /* 正文不超过一节时，技术细节默认展开：右栏不留大块空白，动效参数这类信息也直接可见 */
+  const sectionCount = [
+    (current?.scenes.length ?? 0) + (current?.antiScenes.length ?? 0), split.steps.length,
+    current?.params.length ?? 0, current?.limitations.length ?? 0, related.length,
+  ].filter((n) => n > 0).length
   /* 从「同类技法」跳进来的条目可能不在当前墙里：那时不显示计数与切换 */
   const idx = current ? wall.findIndex((t) => t.id === current.id) : -1
   const prev = idx > 0 ? wall[idx - 1] : null
@@ -66,237 +91,229 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
     if (e.key === 'ArrowRight' && next) { e.preventDefault(); openDrawer(next.id) }
   }
 
+  const closeButton = (
+    <button ref={closeRef} type="button" className="fxd-iconbtn" onClick={closeDrawer} aria-label="关闭技法详情" title="关闭（Esc）">
+      <UiIcon icon={SemIcons.close} size="sm" aria-hidden="true" />
+    </button>
+  )
+
   return (
     <DialogContent className="fx-modal" showCloseButton={false} onKeyDown={onKeyDown}>
-      {/* 关闭键挂在弹窗根部而不是预览图里：条目没有预览图时，
-          放在预览里的按钮会跟着一起消失，用户就只能靠 Esc 关闭。 */}
-      <button
-        ref={closeRef}
-        type="button"
-        className="fx-modal-close"
-        onClick={closeDrawer}
-        aria-label="关闭技法详情"
-        title="关闭（Esc）"
-      >
-        <UiIcon icon={SemIcons.close} size="sm" aria-hidden="true" />
-      </button>
-      {idx >= 0 && wall.length > 1 && (
-        <div className="fx-modal-nav" role="group" aria-label="切换技法">
-          <button type="button" className="fx-modal-navbtn" disabled={!prev} onClick={() => prev && openDrawer(prev.id)}
-                  aria-label={prev ? `上一条：${prev.name}` : '已是第一条'} title="上一条（←）">
-            <UiIcon icon={ChevronLeft} size="sm" aria-hidden="true" />
-          </button>
-          <span className="fx-modal-count" aria-live="polite">{idx + 1} / {wall.length}</span>
-          <button type="button" className="fx-modal-navbtn" disabled={!next} onClick={() => next && openDrawer(next.id)}
-                  aria-label={next ? `下一条：${next.name}` : '已是最后一条'} title="下一条（→）">
-            <UiIcon icon={ChevronRight} size="sm" aria-hidden="true" />
-          </button>
-        </div>
-      )}
-      {current && (
-        <div ref={modalRef} className="fx-modal-scroll">
-          {poster ? <div className="fx-preview">
-            {/* 同图虚化铺底：主图完整显示（contain），两侧不留死黑 */}
-            <img className="fx-preview-bg" src={poster} alt="" aria-hidden="true" />
-            <img
-              className="fx-preview-main"
-              src={poster}
-              alt=""
-              onError={(e) => e.currentTarget.classList.add('is-broken')}
-            />
-            {playing && videoSrc && (
-              <video
-                key={`${current.id}|${videoSrc}`}
-                className="fx-preview-video"
-                src={videoSrc}
-                poster={poster}
-                muted
-                loop
-                playsInline
-                autoPlay
-                onError={() => setPlayingId(null)}
-              />
-            )}
-            {/* 原始场景还没有视频：单条「生成预览」排到队列最前；排队 / 渲染中显示进度，完成后出现播放键 */}
-            {hasOriginal && !videoSrc && current.sourceProject && current.sourcePath && (rendering
-              ? <FxRenderStatus item={previewItem} />
-              : (
-                <button type="button" className="fx-preview-generate"
-                        title={previewItem?.state === 'failed' ? previewItem.error ?? undefined : '把原始源码渲染成预览视频，排在队列最前'}
-                        onClick={() => void previews.request({ project: current.sourceProject!, path: current.sourcePath! })}>
-                  {previewItem?.state === 'failed' ? '重新生成预览' : '生成预览'}
+      {!current && <div className="fxd-orphan-close">{closeButton}</div>}
+      {current && head && (
+        /* display:contents：两栏直接落到弹窗网格上，ref 仍指向这一层 */
+        <div ref={modalRef} className="fxd-layout">
+          {/* ── 左栏：舞台 ── */}
+          <div className="fxd-stage">
+            <div className="fxd-media">
+              {poster
+                ? <img src={poster} alt="" onError={(e) => e.currentTarget.classList.add('is-broken')} />
+                : <div className="fxd-empty">暂无预览</div>}
+              {playing && videoSrc && (
+                <video
+                  key={`${current.id}|${videoSrc}`}
+                  src={videoSrc}
+                  poster={poster || undefined}
+                  muted
+                  loop
+                  playsInline
+                  autoPlay
+                  onError={() => { setVideoFailedKey(mediaKey); setPlayingId(null) }}
+                />
+              )}
+            </div>
+            {/* 播放条：控件不压画面。没有动作预览时如实写明，不放一个点了没反应的按钮 */}
+            <div className="fxd-bar">
+              {videoSrc && videoFailed ? (
+                /* 视频加载失败：如实写出来并给重试，不再静默停掉（用户以为按钮没反应） */
+                <>
+                  <button type="button" className="fxd-play" onClick={() => { setVideoFailedKey(null); setPlayingId(current.id) }}>
+                    重试播放
+                  </button>
+                  <span className="fxd-bar-err" role="status">
+                    {hasOriginal ? '动作预览加载失败，可重试；仍失败时可在页头「生成预览」重新渲染' : '动作预览加载失败，可重试'}
+                  </span>
+                </>
+              ) : videoSrc ? (
+                <button type="button" className="fxd-play" aria-pressed={playing}
+                        onClick={() => setPlayingId((p) => (p === current.id ? null : current.id))}>
+                  <UiIcon icon={playing ? SemIcons.pause : SemIcons.play} size="sm" aria-hidden="true" />
+                  {playing ? '暂停' : '播放动作'}
                 </button>
-              ))}
-            {videoSrc && (
-              <button
-                type="button"
-                className="fx-preview-toggle"
-                onClick={() => setPlayingId((p) => (p === current.id ? null : current.id))}
-                aria-label={playing ? '暂停动作预览' : '播放动作预览'}
-                title={playing ? '暂停动作预览' : '播放动作预览'}
-              >
-                {playing ? <UiIcon icon={SemIcons.pause} size="sm" aria-hidden="true" /> : <UiIcon icon={SemIcons.play} size="sm" aria-hidden="true" />}
-              </button>
-            )}
-            {/* 能力标签只保留操作行旁那一处，画面上不再重复 */}
-            {current.previewCaption && <span className="fx-preview-caption">{current.previewCaption}</span>}
-          </div> : null}
+              ) : hasOriginal && current.sourceProject && current.sourcePath ? (
+                rendering ? <FxRenderStatus item={previewItem} /> : (
+                  <>
+                    <button type="button" className="fxd-play" disabled={renderUnavailable}
+                            title={renderUnavailable ? unavailableReason : '把原始源码渲染成预览视频，排在队列最前'}
+                            onClick={() => void previews.request({ project: current.sourceProject!, path: current.sourcePath! })}>
+                      {previewItem?.state === 'failed' ? '重新生成预览' : '生成预览'}
+                    </button>
+                    {/* 原因直接写在按钮旁：只放进 title 时用户看不到为什么失败、能不能再试 */}
+                    {renderUnavailable ? (
+                      <span className="fxd-bar-err" role="status" title={unavailableReason}>暂不能生成：{unavailableReason}</span>
+                    ) : previewItem?.state === 'failed' ? (
+                      <span className="fxd-bar-err" role="status" title={previewItem.error ?? undefined}>
+                        上次生成失败{previewItem.error ? `：${previewItem.error}` : ''}，可重试
+                      </span>
+                    ) : null}
+                  </>
+                )
+              ) : (
+                /* 没有封面时舞台已写「暂无预览」，底栏不再说第二遍 */
+                poster ? <span className="fxd-bar-note">只有封面，暂无动作预览</span> : null
+              )}
+              {current.previewCaption && <span className="fxd-caption" title={current.previewCaption}>{current.previewCaption}</span>}
+            </div>
+          </div>
 
-          <div className="fx-drawer-body" ref={bodyRef}>
-            {/* 打开卡片的意图：先认清「这是什么效果」，再决定「用不用得上」，
-                最后才是「怎么拿走」。所以顺序是 名称 → 一句话说明 → 操作 → 用处 → 细节，
-                技术元数据（复杂度/依赖/来源/版本）收进折叠区，不跟主信息抢位置。 */}
-
-            {/* 标题、说明、操作吸顶：正文滚下去也能随时加入待发送或复制 */}
-            <div className="fxm-top">
-            <header className="fxm-head">
-              {/* 分类、来源只在下方技术细节里写一处，标题区不重复（打磨方案 §3.9） */}
-              <div className="fxm-head-main">
-                <h2 id="fx-drawer-title">{current.name}</h2>
-                {current.nameEn && <span className="fxm-nameen">{current.nameEn}</span>}
+          {/* ── 右栏：信息 ── */}
+          <section className="fxd-panel" aria-labelledby="fx-drawer-title">
+            <header className="fxd-head">
+              <div className="fxd-topline">
+                <span className="fxd-eyebrow">{eyebrow}</span>
+                <div className="fxd-tools">
+                  {idx >= 0 && wall.length > 1 && (
+                    <div className="fx-modal-nav" role="group" aria-label="切换技法">
+                      <button type="button" className="fx-modal-navbtn" disabled={!prev} onClick={() => prev && openDrawer(prev.id)}
+                              aria-label={prev ? `上一条：${prev.name}` : '已是第一条'} title="上一条（←）">
+                        <UiIcon icon={ChevronLeft} size="sm" aria-hidden="true" />
+                      </button>
+                      <span className="fx-modal-count" aria-live="polite">{idx + 1} / {wall.length}</span>
+                      <button type="button" className="fx-modal-navbtn" disabled={!next} onClick={() => next && openDrawer(next.id)}
+                              aria-label={next ? `下一条：${next.name}` : '已是最后一条'} title="下一条（→）">
+                        <UiIcon icon={ChevronRight} size="sm" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                  <button type="button" className="fxd-iconbtn" aria-pressed={fav} onClick={() => toggleFavorite(current.id)}
+                          aria-label={fav ? '取消收藏' : '收藏'} title={fav ? '已收藏，点击取消' : '收藏'}>
+                    <UiIcon icon={Star01} size="sm" fill={fav ? 'currentColor' : 'none'} aria-hidden="true" />
+                  </button>
+                  {closeButton}
+                </div>
               </div>
-              <button
-                type="button"
-                className="fx-favbtn"
-                data-on={lib.favorites.includes(current.id) ? '' : undefined}
-                aria-pressed={lib.favorites.includes(current.id)}
-                onClick={() => toggleFavorite(current.id)}
-              >
-                <UiIcon icon={Star01} size="xs" fill={lib.favorites.includes(current.id) ? 'currentColor' : 'none'} aria-hidden="true" />
-                {lib.favorites.includes(current.id) ? '已收藏' : '收藏'}
-              </button>
+              <h2 id="fx-drawer-title" className="fxd-title" title={current.name}>{head.title}</h2>
+              <div className="fxd-subline">
+                {head.sub && <span className="fxd-sub">{head.sub}</span>}
+                {/* 能否一键运行：名字旁边就交代，免得读完才发现用不了 */}
+                <span className={`fxd-mode fx-cap-${current.execType}`} title={FX_EXEC_TYPES[current.execType].hint}>{current.execLabel}</span>
+              </div>
             </header>
 
-            {/* 来源没给说明就不留空段落：空 p 的外边距会在标题和操作之间撑出一块空白 */}
-            {current.intent?.trim() && <p className="fxm-intent">{current.intent}</p>}
+            <div className="fxd-body" ref={bodyRef}>
+              {intent.intent && <p className="fxd-intent">{intent.intent}</p>}
 
-            {/* 主操作紧跟说明：读懂了就能立刻拿走，不用滚到底部去找。
-                状态标签（能否一键运行）就放在按钮旁边，避免读完正文才发现用不了。 */}
-            <div className="fxm-actions">
-              {/* 主操作：交给创作对话。原先 fx-btn-primary 与样式里的 .is-primary 对不上，主按钮一直没有底色 */}
+              {(current.scenes.length > 0 || current.antiScenes.length > 0) && (
+                <section className="fxm-sec">
+                  <h3 className="fxm-label">用在哪</h3>
+                  <dl className="fxd-uses">
+                    {current.scenes.length > 0 && <><dt>适合</dt><dd>{current.scenes.join('、')}</dd></>}
+                    {current.antiScenes.length > 0 && <><dt>不适合</dt><dd>{current.antiScenes.join('、')}</dd></>}
+                  </dl>
+                </section>
+              )}
+
+              {split.steps.length > 0 && (
+                <section className="fxm-sec">
+                  <h3 className="fxm-label">怎么做</h3>
+                  <ol className="fxm-steps">
+                    {split.steps.map((step, i) => (
+                      <li key={i}><span className="fxm-stepno num">{i + 1}</span><span>{step}</span></li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
+              {current.params.length > 0 && (
+                <section className="fxm-sec">
+                  <h3 className="fxm-label">参数</h3>
+                  <ul className="fxm-params">
+                    {current.params.map((param) => (
+                      <li key={param.key}>
+                        <span className="fxm-param-label">{param.label}</span>
+                        <b className="num">{param.value}</b>
+                        {param.hint && <em title={param.hint}>{param.hint}</em>}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {/* 限制与失败：「用了会踩坑」的预警，属于主信息，不折叠 */}
+              {current.limitations.length > 0 && (
+                <section className="fxm-sec">
+                  <h3 className="fxm-label">注意</h3>
+                  <ul className="fxm-warns">
+                    {current.limitations.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                  {current.failures.length > 0 && (
+                    <ul className="fxm-warns fxm-warns-sub">
+                      {current.failures.map((item) => <li key={item}>{item}</li>)}
+                    </ul>
+                  )}
+                </section>
+              )}
+
+              {related.length > 0 && (
+                <section className="fxm-sec">
+                  <h3 className="fxm-label">同类技法</h3>
+                  <div className="fxm-related">
+                    {related.map((rel) => (
+                      <button key={rel.id} type="button" className="fx-relchip" title={rel.name} onClick={() => openDrawer(rel.id)}>
+                        {detailTitle(rel).title}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* 技术细节：「要不要用 / 出了事查」的信息，正文多时折起来；key 让每条重新按默认展开状态 */}
+              <details key={current.id} className="fxm-details" open={sectionCount <= 1}>
+                <summary>技术细节</summary>
+                <dl className="fx-io">
+                  {subCategory && <div><dt>来源分类</dt><dd>{subCategory}</dd></div>}
+                  <div><dt>实现</dt><dd>{current.implLabel}</dd></div>
+                  <div><dt>复杂度</dt><dd className="num">{current.complexity} / 5</dd></div>
+                  {intent.tech && <div><dt>动效参数</dt><dd>{intent.tech}</dd></div>}
+                  {split.tech.map((row) => (
+                    <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>
+                  ))}
+                  {current.inputRequirement && <div><dt>输入</dt><dd>{current.inputRequirement}</dd></div>}
+                  {current.output && <div><dt>输出</dt><dd>{current.output}</dd></div>}
+                  {current.dependencies.length > 0 && <div><dt>依赖</dt><dd>{current.dependencies.join('；')}</dd></div>}
+                  {current.compatibility.length > 0 && <div><dt>兼容</dt><dd>{current.compatibility.join('；')}</dd></div>}
+                  {current.sourceProject && <div><dt>来源</dt><dd>{current.sourceProject}</dd></div>}
+                  {current.sourceUrl && (
+                    <div><dt>链接</dt><dd><a href={current.sourceUrl} target="_blank" rel="noreferrer" title={current.sourceUrl}>{shortSourceUrl(current.sourceUrl)}</a></dd></div>
+                  )}
+                  {current.licenseCode && <div><dt>代码许可</dt><dd>{current.licenseCode}</dd></div>}
+                  {current.licensePreview && <div><dt>预览许可</dt><dd>{current.licensePreview}</dd></div>}
+                  <div><dt>版本</dt><dd className="num">v{current.version}</dd></div>
+                </dl>
+                {current.attribution && <p className="fxm-note">{current.attribution}</p>}
+                {/* 有源码不等于能一键跑 —— 这句必须留，否则用户会以为点了就生成 */}
+                {current.sourceKind && current.sourceKind !== 'builtin' && (
+                  <p className="fxm-note">该条目仅提供说明与源码参考，尚未接入执行适配器，不能一键运行。</p>
+                )}
+              </details>
+            </div>
+
+            {/* 操作区固定在右栏底部：正文怎么滚都能直接拿走 */}
+            <footer className="fxd-foot">
               <button type="button" className="fx-btn is-primary" disabled={added} onClick={() => addFxToPending([current])}>
                 <UiIcon icon={added ? SemIcons.check : SemIcons.plus} size="sm" aria-hidden="true" />
                 {added ? '已在待发送' : '加入待发送'}
               </button>
               <button type="button" className="fx-btn" onClick={copyRecipe}>
-                {copied === 'ok' ? <UiIcon icon={SemIcons.check} size="sm" aria-hidden="true" /> : <UiIcon icon={SemIcons.copy} size="sm" aria-hidden="true" />}
+                <UiIcon icon={copied === 'ok' ? SemIcons.check : SemIcons.copy} size="sm" aria-hidden="true" />
                 {copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制配方'}
               </button>
               <button type="button" className="fx-btn" onClick={() => setWorkflowFor(current)}>
                 <UiIcon icon={Dataflow04} size="sm" aria-hidden="true" />
                 用于工作流
               </button>
-              <span className={`fxm-mode fx-cap-${current.execType}`} title={FX_EXEC_TYPES[current.execType].hint}>
-                {current.execLabel}
-              </span>
-            </div>
-            </div>
-
-            {/* 用处：只有真填了才显示。外部导入的条目往往没有 antiScenes，
-                以前会留一个空的「不适用」标题，看起来像内容加载失败。 */}
-            {(current.scenes.length > 0 || current.antiScenes.length > 0) && (
-              <section className="fxm-sec">
-                <h3 className="fxm-label">用在哪</h3>
-                {current.scenes.length > 0 && (
-                  <p className="fxm-useline"><span className="fxm-useok">适合</span>{current.scenes.join('、')}</p>
-                )}
-                {current.antiScenes.length > 0 && (
-                  <p className="fxm-useline"><span className="fxm-useno">不适合</span>{current.antiScenes.join('、')}</p>
-                )}
-              </section>
-            )}
-
-            {/* 制作步骤：只有真写了步骤才成节。
-                没有步骤时「实现方式：AI 生成」这种一行信息并入技术细节，
-                不在正文里单独立一个只有五个字的标题。 */}
-            {current.steps.length > 0 && (
-              <section className="fxm-sec">
-                <h3 className="fxm-label">怎么做</h3>
-                <ol className="fxm-steps">
-                  {current.steps.map((step, i) => (
-                    <li key={i}><span className="fxm-stepno num">{i + 1}</span><span>{step}</span></li>
-                  ))}
-                </ol>
-              </section>
-            )}
-
-            {/* 参数：空数组时整节不出现（以前会留一个空标题） */}
-            {current.params.length > 0 && (
-              <section className="fxm-sec">
-                <h3 className="fxm-label">参数</h3>
-                <ul className="fxm-params">
-                  {current.params.map((param) => (
-                    <li key={param.key}>
-                      <span className="fxm-param-label">{param.label}</span>
-                      <b className="num">{param.value}</b>
-                      {param.hint && <em title={param.hint}>{param.hint}</em>}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {/* 限制与失败：这是「用了会踩坑」的预警，属于主信息，不折叠 */}
-            {current.limitations.length > 0 && (
-              <section className="fxm-sec">
-                <h3 className="fxm-label">注意</h3>
-                <ul className="fxm-warns">
-                  {current.limitations.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-                {current.failures.length > 0 && (
-                  <ul className="fxm-warns fxm-warns-sub">
-                    {current.failures.map((item) => <li key={item}>{item}</li>)}
-                  </ul>
-                )}
-              </section>
-            )}
-
-            {current.related.length > 0 && (
-              <section className="fxm-sec">
-                <h3 className="fxm-label">同类技法</h3>
-                <div className="fxm-related">
-                  {[...current.related, ...current.alternatives].map((id) => {
-                    const rel = techniques.find((t) => t.id === id)
-                    if (!rel) return null
-                    return (
-                      <button key={id} type="button" className="fx-relchip" onClick={() => openDrawer(id)}>
-                        {rel.name}
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* 技术细节：复杂度、依赖、兼容、输入输出、来源许可、版本。
-                这些是「要不要用/出了事查」的信息，不是打开卡片就想看的，
-                折起来让主内容一屏能读完。 */}
-            <details className="fxm-details">
-              <summary>技术细节</summary>
-              <dl className="fx-io">
-                <div><dt>分类</dt><dd>{categoryLabel(current.category)}</dd></div>
-                {subCategory && <div><dt>来源分类</dt><dd>{subCategory}</dd></div>}
-                <div><dt>实现</dt><dd>{current.implLabel}</dd></div>
-                <div><dt>复杂度</dt><dd className="num">{current.complexity} / 5</dd></div>
-                {current.inputRequirement && <div><dt>输入</dt><dd>{current.inputRequirement}</dd></div>}
-                {current.output && <div><dt>输出</dt><dd>{current.output}</dd></div>}
-                {current.dependencies.length > 0 && <div><dt>依赖</dt><dd>{current.dependencies.join('；')}</dd></div>}
-                {current.compatibility.length > 0 && <div><dt>兼容</dt><dd>{current.compatibility.join('；')}</dd></div>}
-                {current.sourceProject && <div><dt>来源</dt><dd>{current.sourceProject}</dd></div>}
-                {current.sourceUrl && (
-                  <div><dt>链接</dt><dd><a href={current.sourceUrl} target="_blank" rel="noreferrer" title={current.sourceUrl}>{shortSourceUrl(current.sourceUrl)}</a></dd></div>
-                )}
-                {current.licenseCode && <div><dt>代码许可</dt><dd>{current.licenseCode}</dd></div>}
-                {current.licensePreview && <div><dt>预览许可</dt><dd>{current.licensePreview}</dd></div>}
-                <div><dt>版本</dt><dd className="num">v{current.version}</dd></div>
-              </dl>
-              {current.attribution && <p className="fxm-note">{current.attribution}</p>}
-              {/* 有源码不等于能一键跑 —— 这句必须留，否则用户会以为点了就生成 */}
-              {current.sourceKind && current.sourceKind !== 'builtin' && (
-                <p className="fxm-note">该条目仅提供说明与源码参考，尚未接入执行适配器，不能一键运行。</p>
-              )}
-            </details>
-          </div>
+            </footer>
+          </section>
         </div>
       )}
     </DialogContent>

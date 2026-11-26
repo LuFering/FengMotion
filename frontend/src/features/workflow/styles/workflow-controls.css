@@ -118,9 +118,14 @@
   transform: scale(0.97);
 }
 
-.wfl :is(button, input, select, textarea, a, [role='button'], [tabindex]):focus-visible {
+.wfl :is(button, input, select, textarea, a, [role='button'], [tabindex]):not(.fm-searchfield-input):focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: 2px;
+}
+
+/* 搜索框：只由圆角容器表达焦点（一层），描边用焦点色，键盘聚焦看得出来 */
+.wfl .fm-searchfield:has(.fm-searchfield-input:focus-visible) {
+  border-color: var(--focus-ring, var(--acc));
 }
 
 .wfl :is(.wf-primary, .wf-secondary, .wf-danger, .wfe-btn, .wfh-btn, .wf-icon, .wfe-iconbtn, .wfh-iconbtn):disabled {
@@ -222,7 +227,12 @@ html[data-theme='tactile'] .wfl .wf-view-tabs button[aria-pressed='true'] {
   box-shadow: 0 1.5px 0 var(--line2);
 }
 
-html[data-theme='tactile'] .wfl :is(button, input, select, textarea, a, [role='button'], [tabindex]):focus-visible {
+html[data-theme='tactile'] .wfl .fm-searchfield:has(.fm-searchfield-input:focus-visible) {
+  border-color: var(--line2);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+
+html[data-theme='tactile'] .wfl :is(button, input, select, textarea, a, [role='button'], [tabindex]):not(.fm-searchfield-input):focus-visible {
   outline: 2.5px solid var(--line2);
 }
 

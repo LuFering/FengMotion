@@ -299,7 +299,6 @@ export function PendingAssetsDrawer({
         <header className="fmp-head">
           <div>
             <h2>待发送</h2>
-            <p>加入后尚未发送，也不算已使用。</p>
           </div>
           <button type="button" className="fmp-x" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></button>
         </header>
@@ -407,15 +406,16 @@ export function PendingAssetsDrawer({
           </ul>
         )}
 
-        <footer className="fmp-foot">
-          <button type="button" className="fmp-clear" disabled={resolved.length === 0}
+        {/* 空清单不放两个必然禁用的按钮；说明只留底栏这一处 */}
+        {resolved.length > 0 && <footer className="fmp-foot">
+          <button type="button" className="fmp-clear"
                   onClick={() => removeWithUndo(items.map((x) => x.assetId), `已清空待发送（${items.length} 项）`)}>
             <UiIcon icon={SemIcons.trash} size="sm" /> 清空
           </button>
           <span className="fmp-foot-note">
-            {resolved.length > 0 && sendable.length < resolved.length
+            {sendable.length < resolved.length
               ? `${resolved.length - sendable.length} 个素材已失效，不会被发送`
-              : '清空不会删除素材库里的文件'}
+              : '发送前不算已使用，清空也不删除原文件'}
           </span>
           <button type="button" className="fmp-send" disabled={sendable.length === 0 || sending}
                   onClick={() => {
@@ -431,7 +431,7 @@ export function PendingAssetsDrawer({
                   }}>
             <UiIcon icon={Send01} size="sm" /> 添加到对话
           </button>
-        </footer>
+        </footer>}
       </aside>
     </div>
   )

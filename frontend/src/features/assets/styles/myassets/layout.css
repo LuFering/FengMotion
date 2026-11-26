@@ -78,7 +78,7 @@
   border-color: var(--line);
 }
 .mya > .fm-page-head .fm-searchfield:focus-within {
-  border-color: var(--line2);
+  border-color: var(--focus-ring, var(--acc));
   background: var(--raised);
 }
 

@@ -29,7 +29,7 @@ export const PROJECT: Project = {
   fps: 30,
   activeDuration: ACTIVE_DURATION,
   targetDuration: PRODUCTION_FACTS.v3TargetDuration,
-  assemblySource: '/home/lufering/video-cut/token/film/index.html',
+  assemblySource: 'token/film/index.html',
   storyboardSource: PRODUCTION_FACTS.scriptPath,
   progress: {
     done: PRODUCTION_FACTS.progressDone,

@@ -62,13 +62,3 @@
 .fx-render-failed summary { cursor: pointer; color: #ffb4a8; }
 .fx-render-failed ul { margin: 6px 0 0; padding-left: 16px; max-height: 140px; overflow: auto; color: var(--dim, #a3a6ad); }
 .fx-toolbtn .num { font-style: normal; margin-left: 6px; font-variant-numeric: tabular-nums; }
-
-/* 详情弹窗：原始场景还没有预览视频时的「生成预览」 */
-.fx-modal .fx-preview-generate {
-  position: absolute; right: 12px; bottom: 12px; z-index: 3;
-  min-height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .22);
-  background: rgba(8, 9, 11, .72); color: #f2f3f5; font-size: 11px; cursor: pointer;
-}
-.fx-modal .fx-preview-generate:hover { background: rgba(8, 9, 11, .88); }
-.fx-modal .fx-preview-generate:focus-visible { outline: 2px solid var(--acc, #7c8cff); outline-offset: 2px; }
-.fx-modal .fx-preview .fxc-render-status { left: auto; width: 220px; right: 12px; bottom: 12px; }

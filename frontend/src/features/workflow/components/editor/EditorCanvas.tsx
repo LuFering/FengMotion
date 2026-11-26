@@ -6,6 +6,7 @@ import { canvasLayout } from '@/features/workflow/model/graphLayout'
 import { ReactFlow, Background, BackgroundVariant, type Edge, type ReactFlowInstance, type Node } from '@xyflow/react'
 import { nodeTypes, ConnectMenuView } from '@/features/workflow/components/WorkflowNodes'
 import { ReworkEdge } from '@/features/workflow/components/editor/ReworkEdge'
+import { fitCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 
 const edgeTypes = { rework: ReworkEdge }
 import { useGraphEditing } from '@/features/workflow/hooks/editor/useGraphEditing'
@@ -68,7 +69,7 @@ export function EditorCanvas({ activeStage, addNode, compact, linking, connectCa
         return prev.map((n) => ({ ...n, position: positions[n.id] }))
       })
     }
-    window.setTimeout(() => { void flow.fitView({ padding: 0.18, minZoom: 0.2, maxZoom: 1, duration: 200 }) }, 80)
+    window.setTimeout(() => { void fitCanvas(flow, wrapRef.current, { duration: 200 }) }, 80)
   }
   return (
     <div className="wfe-canvas" ref={wrapRef} data-compact={compact || undefined} data-linking={linking?.portType} data-linking-from={linking?.handleType}
@@ -97,7 +98,7 @@ export function EditorCanvas({ activeStage, addNode, compact, linking, connectCa
         <button type="button" onClick={() => { void flow.zoomOut({ duration: 150 }) }} aria-label="缩小" title="缩小"><UiIcon icon={Minus} size="sm" /></button>
         <button type="button" className="wfe-dock-zoom" onClick={() => { void flow.zoomTo(1, { duration: 150 }) }} title="恢复 100%">{Math.round(zoom * 100)}%</button>
         <button type="button" onClick={() => { void flow.zoomIn({ duration: 150 }) }} aria-label="放大" title="放大"><UiIcon icon={SemIcons.plus} size="sm" /></button>
-        <button type="button" onClick={() => { void flow.fitView({ padding: 0.16, minZoom: 0.2, maxZoom: 1, duration: 200 }) }} title="适应画布（F）" aria-label="适应画布"><UiIcon icon={Maximize01} size="sm" /></button>
+        <button type="button" onClick={() => { void fitCanvas(flow, wrapRef.current, { duration: 200 }) }} title="适应画布（F）" aria-label="适应画布"><UiIcon icon={Maximize01} size="sm" /></button>
       </div>
       {nodes.length === 0 && <div className="wfe-empty-canvas"><UiIcon icon={Dataflow04} size="xl" /><h2>从第一个节点开始</h2><p>从左侧节点库拖进来，再把输出连到下一个节点的输入。</p><button type="button" className="wfe-btn" onClick={() => { setPanelOpen(true); setLeftTab('nodes') }}><UiIcon icon={SemIcons.plus} size="sm" />添加节点</button></div>}
       <ReactFlow

@@ -34,6 +34,11 @@
 }
 .nav-leaf:hover,
 .nav-parent:hover { background: var(--hm-hover); color: var(--fg) }
+/* 鼠标点过的按钮（社区占位、更多）会留着焦点：鼠标移开后不再留一块底色，免得像被选中。
+   键盘聚焦仍由下方 :focus-visible 焦点环表达。 */
+body.studio-shell .hm-sidebar button.nav-leaf:focus:not(:focus-visible):not(:hover) { background: none }
+/* 「更多」抽屉打开时，入口保持按下态，让人知道浮层是从这里长出来的 */
+body.studio-shell .hm-sidebar .nav-leaf.nav-library[aria-expanded="true"] { background: var(--hm-hover); color: var(--fg) }
 .nav-leaf[aria-current="page"] {
   /* 作者反馈：原来那块 15% 蓝底 + 大圆角像"药丸"，太重。
      改成与素材库组织栏同一套选中语言 —— 图标着色 + 左侧细竖条，不铺底色。 */
@@ -268,6 +273,11 @@ html[data-theme="dark"] .hm-brand-word img{
    直接 display:none 会让过渡动画失效，看起来像闪一下。
    ═══════════════════════════════════════════════════════════════ */
 body.studio-shell.hm-nav-hidden { --hm-sidebar: 0px }
+/* 壳层契约：侧栏收起时左上角有「显示导航栏」把手（露出 22px，悬停完整滑出）。
+   各页顶栏贴左边的内容用 padding-left: max(<原值>, var(--hm-edge-inset)) 让开它，不各自写魔数。
+   侧栏可见或工作台全屏（把手不显示）时为 0。 */
+body.studio-shell { --hm-edge-inset: 0px }
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) { --hm-edge-inset: 30px }
 
 @media (min-width: 601px) {
   body.studio-shell.hm-nav-hidden .hm-sidebar {
@@ -401,3 +411,15 @@ body.studio-shell .hm-brand-toggle:hover .hm-brand-word,
 body.studio-shell .hm-brand-toggle:focus-visible .hm-brand-word { opacity: 0 }
 body.studio-shell .hm-brand-toggle:hover .hm-brand-hide,
 body.studio-shell .hm-brand-toggle:focus-visible .hm-brand-hide { opacity: 1 }
+
+/* 键盘焦点：侧栏一级项、底部「待发送 / 设置」、logo 开关与恢复把手统一用主题焦点环
+   （触感主题为墨线，见 brand.css --focus-ring），不靠浏览器默认细环。 */
+body.studio-shell .hm-sidebar .nav-leaf:focus-visible,
+body.studio-shell .hm-sidebar .nav-parent:focus-visible,
+body.studio-shell .hm-sidebar .nav-children > a:focus-visible,
+body.studio-shell .hm-sidebar-bottom button:focus-visible,
+body.studio-shell .hm-sidebar-head .hm-brand-toggle:focus-visible,
+.hm-sidebar-restore:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: 2px;
+}

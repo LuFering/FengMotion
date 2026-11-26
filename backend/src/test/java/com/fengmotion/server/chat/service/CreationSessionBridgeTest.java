@@ -61,6 +61,20 @@ class CreationSessionBridgeTest {
         verify(replies).send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-request"));
     }
 
+    @Test void savingReplyWithConclusionWritesItOnTheSameMessage() throws Exception {
+        var render = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree("{\"state\":\"rendered\",\"version\":4,\"artifactPath\":\"renders/v4.mp4\"}");
+        Instant now = Instant.parse("2026-11-26T00:00:00Z");
+        var reply = new ChatMessage("reply", "session", 2, ChatMessage.ROLE_ASSISTANT, "已渲染。", null, null, null, null, now);
+        when(replies.send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-message")))
+                .thenReturn(new ChatMessageService.Sent(reply, null));
+        bridge.saveReply("session", "message", "request", "已渲染。", render);
+        verify(messages).updateRender("reply", render);
+
+        bridge.saveReply("session", "message", "request", "已渲染。", null);
+        verify(messages, times(1)).updateRender(anyString(), any());
+    }
+
     private void seed(String project, String messageSession, String role) {
         Instant now = Instant.parse("2026-11-19T00:00:00Z");
         when(sessions.findById("session")).thenReturn(Optional.of(new ChatSession("session", project, "会话", now, now)));

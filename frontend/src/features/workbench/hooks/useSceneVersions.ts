@@ -1,55 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { ProjectSceneState, ProjectSceneVersion } from '@/api/taskClient'
+import { describeRestoreFailure, type RestoreFailure } from '@/features/workbench/model/restoreFailure'
 
-/**
- * 回退失败的原因。
- *
- * <p>为什么要分开：界面对这几种的处理完全不同 ——
- * 「有别的修改抢先了」应该让用户刷新后重试；「就是当前版本」根本不该报错，
- * 是用户点错了；「没有快照」则是这个项目从没留下历史。
- * 全塞进一个 message 里，用户只能看到一串文字而不知道该怎么办。</p>
- */
-export type RestoreFailure =
-  /** 看到的版本已过期，期间有别的修改提交了 */
-  | { reason: 'conflict'; message: string }
-  /** 目标就是当前版本，无需回退 */
-  | { reason: 'noop'; message: string }
-  /** 快照数据损坏，不能用来覆盖当前场景 */
-  | { reason: 'corrupt'; message: string }
-  /** 后端连不上 */
-  | { reason: 'unreachable'; message: string }
-  /** 其它拒绝 */
-  | { reason: 'rejected'; message: string }
-
-/**
- * 把回退异常归类。
- *
- * <p>只看错误码与 HTTP 状态，不猜文案 —— 靠 message 关键词判断
- * 会在改文案时静默失效。</p>
- *
- * @param error 抛出的异常
- * @returns 归类结果
- */
-function describeRestoreFailure(error: unknown): RestoreFailure {
-  const status = (error as { httpStatus?: number | null })?.httpStatus ?? null
-  const code = (error as { code?: string })?.code ?? null
-  const message = error instanceof Error ? error.message : String(error)
-
-  if (status === null) {
-    return { reason: 'unreachable', message }
-  }
-  if (code === 'scene_version_conflict' || status === 409) {
-    return { reason: 'conflict', message }
-  }
-  if (code === 'noop_restore') {
-    return { reason: 'noop', message }
-  }
-  if (code === 'snapshot_corrupt') {
-    return { reason: 'corrupt', message }
-  }
-  return { reason: 'rejected', message }
-}
+/** 归类与兜底文案已抽到 model/restoreFailure.ts（纯函数，有单测）；类型从这里继续导出，保持冻结契约的导入路径不变。 */
+export type { RestoreFailure }
 
 /**
  * 场景版本历史与回退。

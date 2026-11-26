@@ -57,6 +57,19 @@
   border-radius: 8px;
   background: var(--cv-inset, var(--hole));
   color: var(--dim);
+  align-content: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+/* 预览读不出来时的文件名：卡片只有 64px 宽，单行截断，完整名在 li 的 title 里 */
+.cat-thumb-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 10.5px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 图片的失败提示：贴在底部，与原版 status 条同位 */

@@ -2,38 +2,34 @@ import '@/features/workbench/styles/workbench-page-chrome.css'
 import { useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { ResourcePicker } from '@/features/workbench/components/ResourcePicker'
-import { libraryReferences } from '@/features/creation/services/creationResources'
-import { RailProgressPanel } from '@/features/workbench/components/RailProgress'
 import { type ProjectSummary } from '@/features/project/model/projects'
 import { ACTIVE_DURATION, FILM_FPS } from '@/demo/timeline'
 import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import type { ProjectSceneState } from '@/api/taskClient'
-import type { ModificationConstraints, TaskEvent } from '@/api/studioApi'
-import { evaluateGate, GATE_PRIMARY_KIND, workflowService } from '@/features/workflow/services/workflowService'
-import { stageState, type StageVisual } from '@/features/workbench/model/stageVisual'
+import type { ModificationConstraints } from '@/api/studioApi'
+import { workflowService } from '@/features/workflow/services/workflowService'
+import { type StageVisual } from '@/features/workbench/model/stageVisual'
 import { versionStanding } from '@/features/workbench/model/versionIdentity'
-import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
+import { formatTenths } from '@/shared/lib/time'
 import { type MonitorProblem, type MonitorVisualItem } from '@/features/workbench/components/MonitorZones'
 import { VISUAL_KIND_LABEL } from '@/features/workbench/model/monitorVisual'
 import type { ChatState } from '@/features/chat/hooks/useChat'
 import { type SideTab } from '@/features/workbench/model/workbenchConsole'
-import { ProjectRail } from '@/features/workbench/components/ProjectRail'
 import { BottomTray } from '@/features/workbench/components/BottomTray'
-import { ConsoleChrome } from '@/features/workbench/components/ConsoleChrome'
 import { ArtifactView } from '@/features/workbench/components/ArtifactView'
-import { recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
-import { invalidateBackfill } from '@/features/chat/services/roundOutcomeBackfill'
-import { SceneEditorWorkspace } from '@/features/scene-editor/SceneEditorWorkspace'
+/* 场景编辑器按需加载：Remotion 播放器与媒体编码器只在进入编辑态时才下载解析（主包减约 0.9MB） */
+import { LazySceneEditorWorkspace as SceneEditorWorkspace } from '@/features/scene-editor/LazySceneEditorWorkspace'
 import { WorkbenchTopBar } from '@/features/workbench/components/WorkbenchTopBar'
 import type { ViewId } from '@/shared/navigation/views'
 import { WorkflowExecutionLog } from '@/features/workbench/components/WorkbenchReview'
 import { WorkbenchPreviewCompare } from '@/features/workbench/components/WorkbenchPreviewCompare'
-import { BriefDetailWorkspace, type BriefSection } from '@/features/workbench/components/BriefDetailWorkspace'
+import type { BriefSection } from '@/features/workbench/components/console/BriefDrawer'
 import { TaskDetailWorkspace } from '@/features/workbench/components/TaskDetailWorkspace'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import { useElementInspector } from '@/features/workbench/hooks/stage/useElementInspector'
 import { useLivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
 import { useLiveAskAi } from '@/features/workbench/hooks/stage/useLiveAskAi'
+import { useFrameCapture } from '@/features/workbench/hooks/stage/useFrameCapture'
 import type { SessionsState } from '@/features/chat/hooks/useSessions'
 import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
 import { type BackendCapabilityInfo } from '@/features/workbench/services/workbenchCapabilityEvaluator'
@@ -67,6 +63,8 @@ import { useStageVisuals } from '@/features/workbench/hooks/stage/useStageVisual
 import { useStageRail } from '@/features/workbench/hooks/stage/useStageRail'
 import { useReviewContext } from '@/features/workbench/hooks/review/useReviewContext'
 import { useWorkflowDecisions } from '@/features/workbench/hooks/review/useWorkflowDecisions'
+import { StepBackDialog } from '@/features/workbench/components/StepBackDialog'
+import { stepBackTarget } from '@/features/workbench/model/stepBackVersion'
 
 export interface WorkbenchProps {
   chat: ChatState
@@ -81,11 +79,6 @@ export interface WorkbenchProps {
   onBack: () => void
   /** 换一个项目（工作台里直接切，不用先回列表） */
   onSwitchProject: (id: string) => void
-  /** 创作启动层刚建好的「本次制作」——双路径都落工作台，在这里执行与呈现 */
-  launch?: { workflowId: string; autoRun: boolean } | null
-  /** 从本次制作深链回方法工坊（工作流编辑器） */
-  onOpenWorkflowEditor?: (workflowId: string) => void
-  onDismissLaunch?: () => void
   /** 当前项目绑定的会话 id（由外层维护；为 null 表示当前项目尚无会话） */
   sessionId?: string | null
   /** 会话管理状态（与对话区共用，打通历史读取、新建与双向同步） */
@@ -94,10 +87,12 @@ export interface WorkbenchProps {
   onSelectSession?: (id: string) => void
 }
 
-export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack, onSwitchProject, launch, onOpenWorkflowEditor, onDismissLaunch, sessionId: propSessionId, threads, onSelectSession }: WorkbenchProps) {
-  const [workflowsSnapshot, setWorkflowsSnapshot] = useState(() => workflowService.listWorkflows())
+/** 宽于 1100px 时控制台与画面并排；窄于它控制台改为浮在画面上的抽屉，默认收起（R5-F2：原 900px，1024 宽时画面被挤到约 440×250）。 */
+const WIDE_PANEL_QUERY = '(min-width: 1100px)'
+
+export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack, onSwitchProject, sessionId: propSessionId, threads, onSelectSession }: WorkbenchProps) {
+  const [workflowsSnapshot] = useState(() => workflowService.listWorkflows())
   const [runsTick, setRunsTick] = useState(0)
-  const [workflowEvents, setWorkflowEvents] = useState<TaskEvent[]>([])
 
   /** 当前工作台绑定的会话 ID */
   const [boundSessionId, setBoundSessionId] = useState<string | null>(propSessionId ?? null)
@@ -137,12 +132,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   const [selectedTaskRecordId, setSelectedTaskRecordId] = useState<string | null>(null)
   const [canvasView, setCanvasView] = useState<'monitor' | 'brief' | 'task'>('monitor')
   const [selectedId, setSelectedId] = useState('s01')
-  /** 资料页开着哪一格（素材 / 参考 / 缺失）；内容行缺素材时也会把「素材」打开 */
-  const [openShelf, setOpenShelf] = useState<string | null>(null)
   /* 正在跑的那一刻还没有运行记录（记录是跑完才写的），
      所以空态要单独听任务的实时状态，否则跑的过程中画面区一直写着「还没开始跑」。 */
-  /* 工作流运行不走 tasks（那是对话提交的任务），所以「正在跑」要单独接一路信号。 */
-  const [workflowRunning, setWorkflowRunning] = useState(false)
   const [remoteCreationBusy, setRemoteCreationBusy] = useState(false)
   const [sourceCreationBusy, setSourceCreationBusy] = useState(false)
   const [editorPreviews, setEditorPreviews] = useState<StageVisual[]>([])
@@ -184,15 +175,58 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
     preserveCamera: true, preserveCaptions: true, limitToSelection: false, reuseExistingComponents: true,
     preserveOutsideSelection: false,
   })
-  /* 右栏收起态：窄屏下改走浮层，宽屏下留一条对话入口窄列。 */
-  const [panelOpen, setPanelOpen] = useState(() => window.matchMedia('(min-width: 901px)').matches)
+  /* 控制台（对话列）开合：窄屏（≤900px）下是浮在画面上的抽屉，默认收起；宽屏默认打开。
+     它只表示「控制台在不在」，不代表全屏 —— 收起时项目栏与左上角导航把手仍在，用户随时能找回。 */
+  const [panelOpen, setPanelOpen] = useState(() => window.matchMedia(WIDE_PANEL_QUERY).matches)
+  /* 沉浸全屏：只由用户点顶栏「工作台全屏」显式进入，Esc 或再点一次退出。
+     只有它会挂 body.wb-fullscreen-active（隐藏壳层把手与项目栏），窄窗自动收起控制台不算。 */
+  const [immersive, setImmersive] = useState(false)
+  const immersiveRef = useRef(false)
+  immersiveRef.current = immersive
+  /* 进入全屏前控制台是否打开：退出时按它恢复，不在窄窗下自动弹出抽屉盖住画面。 */
+  const panelBeforeImmersive = useRef<boolean | null>(null)
+  const enterImmersive = () => {
+    panelBeforeImmersive.current = panelOpen
+    setPanelOpen(false)
+    setImmersive(true)
+  }
+  const exitImmersive = () => {
+    const restore = panelBeforeImmersive.current ?? window.matchMedia(WIDE_PANEL_QUERY).matches
+    panelBeforeImmersive.current = null
+    setImmersive(false)
+    setPanelOpen(restore)
+  }
+  const toggleImmersive = () => { if (immersiveRef.current) exitImmersive(); else enterImmersive() }
+  /* 其他入口（带入对话、打开审阅、重置布局）要求打开控制台时，顺带退出全屏。 */
+  useEffect(() => {
+    if (panelOpen && immersive) { panelBeforeImmersive.current = null; setImmersive(false) }
+  }, [panelOpen, immersive])
+  /* 窗口跨过 900px：变宽自动打开控制台，变窄自动收起成抽屉。全屏期间只更新退出后的恢复值。 */
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE_PANEL_QUERY)
+    const onChange = () => {
+      if (immersiveRef.current) panelBeforeImmersive.current = mq.matches
+      else setPanelOpen(mq.matches)
+    }
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  /* 窄窗下控制台是盖在画面上的抽屉：开始双版本对比（含审阅台的「对比前后」）时把画面让出来，
+     否则抽屉正好挡住左侧基准画面。只在对比「刚开始」时收一次，用户之后再打开抽屉不会被反复收起；
+     宽屏控制台与画面并排，不受影响。 */
+  const comparingRef = useRef(false)
+  useEffect(() => {
+    const comparing = comparison !== null
+    if (comparing && !comparingRef.current && !window.matchMedia(WIDE_PANEL_QUERY).matches) setPanelOpen(false)
+    comparingRef.current = comparing
+  }, [comparison])
   /* 任务记录的返回视图：从对话进来回对话，从场景进来回场景。 */
   const [taskReturnTab, setTaskReturnTab] = useState<SideTab>('chat')
   /* 对话输入聚焦触发：问题/场景带入对话时加一，右栏切到对话后聚焦输入框。 */
   const [focusChatKey, setFocusChatKey] = useState(0)
-  const [bottomTab, setBottomTab] = useState<'activity'|'changes'|'versions'>('activity')
+  /* 底栏只剩「执行过程」，页签值不再被读取；setter 仍按原签名传给提交链（useRealModify / submitSceneModify / useSubmitQueue 及其测试依赖它）。 */
+  const [, setBottomTab] = useState<'activity'|'changes'|'versions'>('activity')
   const [trayOpen, setTrayOpen] = useState(false)
-  const [railOpen, setRailOpen] = useState(false)
   const [notice, setNotice] = useState('')
   /* 导出进行中：探测产物是否真的可读需要一次真实请求，期间按钮要能显示忙态，
      避免用户连点多次触发多个下载。 */
@@ -211,7 +245,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   const rangeVisual = useRef<string | null>(null)
   /* 问题收起态：只记展开了哪一条，默认全部收起。 */
   const [expandedProblemId, setExpandedProblemId] = useState<string | null>(null)
-  const { updatePendingSubmission, projectRecords, projectTask, workflow, refreshWorkflow, catalog, project, ensureBoundSession, currentSession, split, projectSessions } = useBoundSession({ boundSessionId, onSelectSession, pendingSubmissionRef, projectId, projects, propSessionId, setBoundSessionId, tasks, threads })
+  const { updatePendingSubmission, projectRecords, projectTask, catalog, project, ensureBoundSession, currentSession, split, projectSessions } = useBoundSession({ boundSessionId, onSelectSession, pendingSubmissionRef, projectId, projects, propSessionId, setBoundSessionId, tasks, threads })
 
   // 页面重新打开、刷新或激活时，向服务端核对未决创作任务的真实执行状态
   useEffect(() => {
@@ -242,8 +276,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
     void verifyPendingTask()
   }, [projectId, boundSessionId])
 
-  const { progressWorkflow, confirmed, decisions } = useWorkflowDecisions({ projectId, runsTick, workflowsSnapshot })
-  const { setReferences, review, references, selectedTaskRecord, selectedTask, retryBackendCapability, roundSummaries } = useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, projectRecords, projectTask, selectedTaskRecordId, setBackendCapability, setCapabilityProbe })
+  const { progressWorkflow } = useWorkflowDecisions({ projectId, workflowsSnapshot })
+  const { setReferences, review, references, selectedTaskRecord, selectedTask, retryBackendCapability } = useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, projectRecords, projectTask, selectedTaskRecordId, setBackendCapability, setCapabilityProbe })
 
   const openReview = (tab: SideTab) => {
     if (previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()
@@ -252,38 +286,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
     setPanelOpen(true)
     setEditMode(false)
   }
-  const decideNode = (wfId: string, nodeId: string, verdict: 'done' | 'rework') => {
-    const target = workflowService.getWorkflow(wfId)
-    if (!target || !target.nodes.some((n) => n.id === nodeId)) return
-    const checkedNode = target.nodes.find((n) => n.id === nodeId)!
-    const reviewVisual = checkedNode.type === 'review' ? stageState([target], workflowService.listRuns(target.id)).visuals[0] : null
-    if (checkedNode.type === 'review' && (!reviewVisual || reviewVisual.stale)) { setNotice('还没有可审阅的有效预览。'); return }
-    if (reviewVisual && viewedPreview?.id !== reviewVisual.id) {
-      setSelectedVisual(reviewVisual.id === stageLead?.id ? null : { id: `stage:${reviewVisual.id}`, name: reviewVisual.name, kind: 'testfilm', mediaType: reviewVisual.media, filePath: reviewVisual.file, sourceLabel: reviewVisual.tierLabel })
-      setNotice('已切到这条确认对应的预览，请查看后再给出结论。')
-      return
-    }
-    if (verdict === 'done' && checkedNode.type === 'gate' && evaluateGate(target, checkedNode).blocked.length) { setNotice('这个检查点仍有缺失项，请先补齐对应产物。'); return }
-    workflowService.saveWorkflow(target.id, {
-      nodes: target.nodes.map((n) => {
-        if (n.id !== nodeId) return n
-        if (n.type === 'review') {
-          return { ...n, params: { ...n.params, checks: { ...(n.params.checks as Record<string, boolean> | undefined), done: verdict === 'done', rework: verdict === 'rework' }, reviewedRunId: reviewVisual?.runId, reviewedVisualId: reviewVisual?.id, decidedAt: new Date().toISOString() } }
-        }
-        const primaryKind = GATE_PRIMARY_KIND[String(n.params.gate ?? '')] ?? ''
-        const primary = target.nodes.find((m) => m.type === 'artifact' && String(m.params.kind ?? '') === primaryKind)
-        return { ...n, params: verdict === 'done'
-          ? { ...n.params, rework: false, decision: 'confirmed', confirmedAt: new Date().toISOString(), confirmedFor: { kind: primaryKind, version: String(primary?.params.version ?? '') }, decidedAt: new Date().toISOString() }
-          : { ...n.params, decision: 'not-started', confirmedFor: undefined, confirmedAt: undefined, rework: true, decidedAt: new Date().toISOString() } }
-      }),
-      edges: target.edges,
-    })
-    if (workflow && workflow.id === target.id) refreshWorkflow()
-    setWorkflowsSnapshot(workflowService.listWorkflows())
-    setNotice(verdict === 'done' ? '已确认，记录到工作流。' : '已标记需要修改。')
-  }
   // 调试直达：?artifact=artifact-content-contract 直接打开产物只读视图。
-  const { setSelectedArtifactId, rereadRuns, projectWorkflows, stageLive, selectedArtifactId, setRailTab, railTab, liveTask } = useStageRail({ editorExportTick, projectId, projectTask, remoteCreationBusy, setCurrentSceneState, setEditorPreviews, setRunsTick, sourceCreationBusy, tasks, workflowRunning, workflowsSnapshot })
+  const { setSelectedArtifactId, rereadRuns, projectWorkflows, stageLive, selectedArtifactId, liveTask } = useStageRail({ editorExportTick, projectId, projectTask, remoteCreationBusy, setCurrentSceneState, setEditorPreviews, setRunsTick, sourceCreationBusy, tasks, workflowsSnapshot })
   /* 版本历史面板与审阅面板共用右栏位置。它不进 sideTab：
      那不是对话的子页签，而是一次「查看历史」的临时切换。 */
   /* 场景版本历史。回退成功后要把新的当前场景写回 currentSceneState，
@@ -301,7 +305,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   /* 场景版本自带的视频：修改/创建任务真正提交过的那条片子。
      它与工作流产物是两条来源，但用户只关心「现在这条片子长什么样」，
      所以并进同一份画面列表；origin 标成 scene，让界面能说清它是哪来的。 */
-  const { outline, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, materials, projectVersionNumber, projectVersionVisual, sceneVisuals, comparablePair } = useStageVisuals({ currentSceneState, editorPreviews, progressWorkflow, projectId, projectWorkflows, referencesEdited, runsTick, sceneVersions, setReferences, stageLive, workflowsSnapshot })
+  const { outline, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, projectVersionNumber, projectVersionVisual, sceneVisuals, comparablePair } = useStageVisuals({ currentSceneState, editorPreviews, projectId, projectWorkflows, referencesEdited, runsTick, sceneVersions, setReferences, stageLive, workflowsSnapshot })
   const range = useStageTimeRange(previewDuration)
   frameRef.current = frame
   const initialPanel = new URLSearchParams(window.location.search).get('panel')
@@ -316,7 +320,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   // 跨刷新与多轮可靠恢复待补存回复：以服务端任务记录为依据，合并本地未落盘项
   const { handleRetrySaveReply, handleRetrySaveAllReplies } = useUnsavedReplies({ boundSessionId, projectId, setNotice, setUnsavedReplies, threads, unsavedReplies })
   // 工作台全屏时隐藏主导航栏 hm-sidebar 并清除残留标记，退出时平滑恢复
-  const { realRenderBusy, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen } = useProjectRender({ boundSessionId, chat, editorExportTick, notice, panelOpen, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads, workflowRunning })
+  const { realRenderBusy, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen } = useProjectRender({ boundSessionId, chat, editorExportTick, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads })
 
   const { sceneFilmMeta, viewedPreview, viewedStanding, projectName, totalFrames, switchOpen, switchRef, setSwitchOpen, setSelectedVisual, setSelectedStageVisual, selectedArtifact, selectedVisual, monitorProblems } = useVisualSelection({ capturedPreview, catalog, outline, projectId, projectVersion, references, regionStart, sceneVersions, selectedArtifactId, sessionDraft, setNotice, setPreviewDuration, setPreviewFailed, setPreviewLocation, setPreviewReady, setReferences, setRegionMode, setRegionRect, stage, stageLead, workflowsSnapshot })
 
@@ -326,7 +330,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   const live = useLivePreview({ projectId, enabled: liveMode && liveEligible })
   /* 实时画面跑起来就算「预览就绪」：引用当前帧、框选这类能力不该因为没挂成片视频而被禁用 */
   const liveFrameReady = liveMode && liveEligible && live.active && !!live.meta
-  const { setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, adjustPendingConfirm, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability, sequenceMovePending } = useTimelineManifest({ backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady: previewReady || liveFrameReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, viewedPreview, viewedStanding, workflowRunning })
+  const { setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, adjustPendingConfirm, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability, sequenceMovePending } = useTimelineManifest({ backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady: previewReady || liveFrameReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, viewedPreview, viewedStanding })
   /* 新版本可能在播放器已经 ready 后才进入视图；不依赖 onReady 事件的触发顺序。 */
   const { toggleProblem } = useProblemTracking({ capturedPreview, pendingPlayback, pendingReviewLocate, previewMediaRef, previewReady, projectId, range, rangeVisual, references, sessionDraft, setExpandedProblemId, setLoopSpan, setNotice, setPendingPlayback, setPendingReviewLocate, setPreviewDuration, setPreviewLocation, setPreviewReady, setPreviewTime, setReferences, setSequenceMovePending, viewedPreview })
   /* 问题定位：设为修改范围 + 在左栏内容页高亮那一行。监看与时间线不动 —— 它们放的是渲染切片，拿它对应真实内容会串。 */
@@ -357,13 +361,29 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   }
   void askVisual
 
-  const { openEdit, closeEdit, selectScene } = useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setRailOpen, setRailTab, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSideTab, setSwitchOpen, switchOpen, switchRef, totalFrames, viewedPreview })
-  const { previewSource, setTargetReference, currentProjectRef, defaultTarget, scopeFromReferences, clearTimeRange, activeSceneId, selectContentRow, effectiveTarget, openTaskRecords, scopeShort, selectTimeRange } = useTimeRangeTarget({ previewMediaRef, previewTime, project, projectId, projectVersion, range, references, sessionDraft, setConstraints, setEditMode, setFocusChatKey, setLoopSpan, setNotice, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview })
+  const { openEdit, closeEdit, selectScene } = useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSideTab, setSwitchOpen, switchOpen, switchRef, totalFrames, viewedPreview })
+  const { previewSource, setTargetReference, currentProjectRef, defaultTarget, scopeFromReferences, clearTimeRange, effectiveTarget, openTaskRecords, scopeShort, selectTimeRange } = useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, project, projectId, projectVersion, range, references, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview })
   /** 切换右栏页签时退出 Remotion 编辑态，避免「参数 → 场景」后监看器仍停在编辑预览。 */
-  const { referenceRegion, referenceElement, focusFeedback, selectSideTab, removeReference, locateReference, toggleReferenceRole, clearReferences, referenceFrame, saveCurrentFrame, referenceArtifact, addContextReference } = useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame: liveFrameReady ? { seconds: live.time, frame: live.frame, pause: live.pause } : null, previewMediaRef, previewSource, previewTime, project, projectRecords, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, selectedTaskRecordId, sessionDraft, setCanvasView, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setRailTab, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview })
-  /** 实际视频显示矩形：stage 可能留白，Player 还会因 16:9 产生 letterbox。 */
+  const { referenceRegion, referenceElement, focusFeedback, selectSideTab, removeReference, locateReference, toggleReferenceRole, clearReferences, saveCurrentFrame, referenceArtifact, addContextReference } = useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame: liveFrameReady ? { seconds: live.time, frame: live.frame, pause: live.pause } : null, previewMediaRef, previewSource, previewTime, project, projectRecords, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, selectedTaskRecordId, sessionDraft, setCanvasView, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview })
+  /* 引用当前帧 / 框选（R5-F2）：实时与成片都截当前播放头那一帧，产出 atMs、视频像素尺寸与区域、截图 */
+  const frameCapture = useFrameCapture({
+    viewedPreview, previewMediaRef,
+    live: liveFrameReady ? { fps: live.fps, frame: live.frame, pause: live.pause, capture: live.capture } : null,
+    aiModifyTargetCapability, capturedPreview, setTargetReference, sessionDraft, references, previewSource, projectVersion, stageLead,
+    setPreviewLocation, setNotice, focusFeedback,
+  })
+  /* 实时画面里拖出的框选（预览窗口报 region）：松手就挂成目标，和成片模式一致 */
+  const liveRegionKey = live.selection?.kind === 'region' && !live.selection.stale
+    ? `${live.selection.frame}:${live.selection.rect.x}:${live.selection.rect.y}:${live.selection.rect.w}:${live.selection.rect.h}` : null
+  const liveRegionHandled = useRef<string | null>(null)
+  useEffect(() => {
+    if (!liveRegionKey || liveRegionHandled.current === liveRegionKey || live.selection?.kind !== 'region') return
+    liveRegionHandled.current = liveRegionKey
+    void frameCapture.referenceRegion(live.selection.rect)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveRegionKey])
   /* 画面框选已并进元素点选（拖拽即框选）；这里只保留它统一的 Esc 退出（对比、全屏） */
-  useRegionSelect({ comparison, panelOpen, previewMediaRef, referenceRegion, regionMode, regionStart, setComparison, setComparisonAt, setNotice, setPanelOpen, setRegionMode, setRegionRect, stageRef })
+  useRegionSelect({ comparison, immersive, onExitImmersive: exitImmersive, previewMediaRef, referenceRegion, regionMode, regionStart, setComparison, setComparisonAt, setNotice, setRegionMode, setRegionRect, stageRef })
   /* 制作中插话的排队规则（演示适配器没有实时干预接口）：
      任务在跑时新发的不并行启动、不假装已干预 —— 先排队，当前任务结束（完成/失败）
      后按序启动；用户点了停止后，排队的先不动，等用户点「现在开始」或新发指令时
@@ -387,7 +407,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
    * @param span   只看这几秒（「按时间段修改」入口传进来）；不传就是整条片子的意见
    * @returns 是否已成功提交
    */
-  const { submitRealModify, submitTimeSpan } = useRealModify({ draftOnly: liveMode && liveEligible, buildRequest, capturedPreview, chat, constraints, correctionAttempt, currentSceneState, ensureBoundSession, filmProject, focusFeedback, pendingSubmissionRef, previewDuration, previewMediaRef, projectId, projectVersionLead, realModifyBusy, realRenderBusy, refreshCurrentScene, remoteCreationBusy, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setBottomTab, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyBusy, setRealModifyError, setSelectedArtifactId, setSelectedVisual, setSourceCreationBusy, setUnsavedReplies, setUsedResources, sourceOperation, submissionEngine, tasks, threads, updatePendingSubmission, viewedPreview, workflowRunning })
+  const { submitRealModify, submitTimeSpan } = useRealModify({ draftOnly: liveMode && liveEligible, buildRequest, capturedPreview, chat, constraints, correctionAttempt, currentSceneState, ensureBoundSession, filmProject, focusFeedback, pendingSubmissionRef, previewDuration, previewMediaRef, projectId, projectVersionLead, realModifyBusy, realRenderBusy, refreshCurrentScene, remoteCreationBusy, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setBottomTab, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyBusy, setRealModifyError, setSelectedArtifactId, setSelectedVisual, setSourceCreationBusy, setUnsavedReplies, setUsedResources, sourceOperation, submissionEngine, tasks, threads, updatePendingSubmission, viewedPreview })
 
   /**
    * 提交修改：优先真实后端，只有用户显式选择演示才走 Mock。
@@ -403,23 +423,32 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   const inspector = useElementInspector({
     projectId, viewedPreview, sceneVersions, previewMediaRef, stageRef,
     fps: timelineFps || FILM_FPS,
-    busy: Boolean(liveTask) || workflowRunning || realRenderBusy || realModifyBusy || remoteCreationBusy,
+    busy: Boolean(liveTask) || realRenderBusy || realModifyBusy || remoteCreationBusy,
     setNotice,
     showLatest: () => { setSelectedVisual(null); setSelectedArtifactId(null); setComparison(null) },
     referenceElement, submit, draft: sessionDraft.draft,
+    onRegion: (rect) => void frameCapture.referenceRegion(rect),
   })
 
   const askAiLive = useLiveAskAi({ draft: sessionDraft.draft, updateDraft: sessionDraft.updateDraft, submit, onSent: focusFeedback })
-  const workbenchBusy = Boolean(liveTask) || workflowRunning || realRenderBusy || realModifyBusy || remoteCreationBusy
+  const workbenchBusy = Boolean(liveTask) || realRenderBusy || realModifyBusy || remoteCreationBusy
+  /* 回到上一版：与版本面板同一个 restore（scene/versions/{v}/restore）。打开确认时把目标定住，
+     确认期间版本列表刷新也不会悄悄换成另一版。 */
+  const stepBack = stepBackTarget(sceneVersions.versions, currentSceneState?.initialized ? currentSceneState.version : null,
+    { loading: sceneVersions.loading, loadError: sceneVersions.loadError, restoring: sceneVersions.restoring, busy: workbenchBusy })
+  const [stepBackPending, setStepBackPending] = useState<{ target: number; current: number } | null>(null)
 
   return (
     <div className="wb-a2 wb-studio flex h-full min-h-0 flex-col" data-editor={editMode} data-mode="dark">
 
-      {/* ═══ 基岛：顶栏（工作台全屏状态下彻底隐藏，释放视口与全部宽度） ═════════ */}
-      {panelOpen && (
+      {/* ═══ 基岛：顶栏。只有用户显式进入沉浸全屏才隐藏；控制台收起（含窄窗自动收起）时仍在，
+           窄窗下它右侧的「控制台」按钮就是找回对话抽屉的入口。 ═════════ */}
+      {!immersive && (
         <WorkbenchProjectBar
           catalog={catalog}
           editMode={editMode}
+          panelOpen={panelOpen}
+          onTogglePanel={() => setPanelOpen((v) => !v)}
           onBack={onBack}
           onSwitchProject={onSwitchProject}
           previewActions={previewActions}
@@ -428,84 +457,17 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
           split={split}
           switchOpen={switchOpen}
           switchRef={switchRef}
+          sessions={projectSessions}
+          currentSessionId={currentSession?.id}
+          onSelectSession={(sid) => { setBoundSessionId(sid); onSelectSession?.(sid) }}
+          onOpenConversation={() => { setPanelOpen(true); onNavigate('conversation') }}
+          onOpenBrief={() => openReview('brief')}
         />
       )}
 
       {/* ═══ 三栏（paba .fw 网格）══════════════════════════════ */}
       <div ref={split.containerRef} className="fw relative open-workbench-layout" data-panel={panelOpen ? 'open' : 'closed'} data-editor={editMode} data-resizing={split.dragging || undefined}
            style={{ '--open-chat-width': `${split.width}px` } as React.CSSProperties}>
-        {railOpen && <button className="fw-scrim" aria-label="收起场景列表" onClick={() => setRailOpen(false)} />}
-
-        <ProjectRail onOpenBrief={() => openReview('brief')} onEditScene={openEdit} projectName={project.name}
-                     directEditCapability={directEditCapability}
-                     projectId={projectId}
-                     open={railOpen} onClose={() => setRailOpen(false)}
-                     tab={railTab} onTab={setRailTab}
-                     confirmed={confirmed}
-                     decisions={decisions} onDecide={decideNode}
-                     workflowId={workflow?.id ?? null}
-                     outline={outline}
-                     materials={materials}
-                     openShelf={openShelf}
-                     onToggleShelf={(id) => setOpenShelf((cur) => (cur === id ? null : id))}
-                     activeSceneId={activeSceneId}
-                     liveState={liveTask?.state ?? null}
-                     onSelectContent={selectContentRow}
-                     onOpenWorkflowEditor={onOpenWorkflowEditor}
-                     wholeFilmActive={effectiveTarget.kind === 'project'}
-                     onSelectWholeFilm={() => {
-                       /* 选整片 = 把修改范围设成整个项目。submit() 是按引用推范围，
-                          所以这里必须同时换掉 target 引用，否则输入框仍会落到当前场景。 */
-                       setScope('project')
-                       setTargetReference(currentProjectRef)
-                       setEditMode(false)
-                     }}
-                     onOpenMaterials={() => { setRailTab('materials'); setOpenShelf('material') }}
-                     /* 概览第一格：当前进度 + 运行入口。原来这里还有一块「正在制作」
-                        面板，两块都在报同一件事，已并进这一张卡。 */
-                     progressPanel={
-                       <RailProgressPanel
-                         key={progressWorkflow?.id ?? 'none'}
-                         workflow={progressWorkflow}
-                         /* 传项目与原始需求：Prompt-first 开跑时要真实建立
-                            workflow-v0.1.1 创作上下文（写入 prompt.original.md）。
-                            用「制作要求原文」而不是输入框草稿 —— 后者是随时会变的一句话，
-                            原文才是 workflow-v0.1.1 要求的创作依据。 */
-                         projectId={projectId}
-                         prompt={review.brief.original || undefined}
-                          references={libraryReferences(references)}
-                          disabled={realModifyBusy || realRenderBusy || remoteCreationBusy}
-                          onCreateResult={(result) => {
-                            setAgentReply(result.reply)
-                            /* 同一条路径：按轮次写共享 store，拿不到身份就不写 */
-                            setAwaitingActive(result.state === 'awaiting_info'
-                              ? recordRoundOutcome(projectId, boundSessionId, {
-                                  reply: result.reply,
-                                  ...(result.userMessageId ? { userMessageId: result.userMessageId } : {}),
-                                  ...(result.requestId ? { requestId: result.requestId } : {}),
-                                })
-                              : false)
-                            /* 本页产生了新轮次 → 回填缓存立刻失效 */
-                            if (result.state === 'awaiting_info') invalidateBackfill(projectId, boundSessionId)
-                            setUsedResources(result.resources ?? [])
-                            if (result.state === 'rendered') {
-                              setSelectedVisual(null); setSelectedArtifactId(null); setComparison(null)
-                              void sceneVersions.refresh(true)
-                              void tasks.currentScene(projectId).then((probe) => { if (probe.scene) setCurrentSceneState(probe.scene) })
-                            }
-                          }}
-                         task={liveTask}
-                         onOpenTask={openTaskRecords}
-                         autoRun={!!(launch && progressWorkflow && launch.workflowId === progressWorkflow.id && launch.autoRun)}
-                         onRunEvent={(event) => setWorkflowEvents((old) => [...old, event])}
-                         onRunStart={() => { setWorkflowEvents([]); if (launch) onDismissLaunch?.(); rereadRuns() }}
-                         onRunEnd={rereadRuns}
-                         onRunningChange={setWorkflowRunning}
-                         onOpenEditor={() => progressWorkflow && onOpenWorkflowEditor?.(progressWorkflow.id)}
-                         onOpenExecution={() => { setBottomTab('activity'); setTrayOpen(true) }}
-                       />
-                     } />
-
         {panelOpen && <WorkbenchConsole
             adjustPendingConfirm={adjustPendingConfirm}
             boundSessionId={boundSessionId}
@@ -514,7 +476,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             cancelTaskAndHold={cancelTaskAndHold}
             chat={chat}
             clearReferences={clearReferences}
-            closeEdit={closeEdit}
             constraints={constraints}
             continueOpinion={continueOpinion}
             currentProjectRef={currentProjectRef}
@@ -594,7 +555,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             toggleReferenceRole={toggleReferenceRole}
             unsavedReplies={unsavedReplies}
             viewedPreview={viewedPreview}
-            workflowRunning={workflowRunning}
           />}
         {panelOpen && <div className="open-workbench-resize" role="separator" tabIndex={0}
           aria-label="调整对话区宽度" aria-orientation="vertical"
@@ -607,7 +567,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
           </svg>
         </div>}
 
-        {editMode ? <SceneEditorWorkspace projectId={projectId} initialSceneId={selectedId} initialDocumentId={editorDocumentId} initialNotice={editorNotice} onClose={closeEdit} onRendered={() => { setSelectedVisual(null); setSelectedArtifactId(null); setComparison(null); setEditorExportTick((n) => n + 1); /* 新试片产生了新的快照指纹，判定要重算 */ setDocumentsTick((n) => n + 1) }} consoleHeader={<ConsoleChrome sideTab={sideTab} onChange={selectSideTab} sessions={projectSessions} currentSessionId={currentSession?.id} onSelectSession={(sid) => { setBoundSessionId(sid); onSelectSession?.(sid) }} projectName={projectName} />}/> : <>
+        {editMode ? <SceneEditorWorkspace projectId={projectId} initialSceneId={selectedId} initialDocumentId={editorDocumentId} initialNotice={editorNotice} onClose={closeEdit} onRendered={() => { setSelectedVisual(null); setSelectedArtifactId(null); setComparison(null); setEditorExportTick((n) => n + 1); /* 新试片产生了新的快照指纹，判定要重算 */ setDocumentsTick((n) => n + 1) }}/> : <>
         {/* 中栏：全局固定顶栏 + 下方内容区（监看器 / 创作要求 / 任务详情） */}
         <main className="fw-canvas flex flex-col min-h-0 overflow-hidden">
           <WorkbenchTopBar
@@ -626,19 +586,20 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             comparablePair={comparablePair}
             elementInspector={inspector}
             live={{ on: liveMode && liveEligible, available: liveEligible, status: live.status, message: live.message, onChange: setLiveMode }}
-            onReferenceFrame={referenceFrame}
+            onReferenceFrame={() => void frameCapture.referenceFrame()}
             onSaveFrame={saveCurrentFrame}
             overlayGuides={overlayGuides}
             onToggleOverlayGuide={toggleOverlayGuide}
-            panelOpen={panelOpen}
-            onTogglePanel={() => setPanelOpen((v) => !v)}
+            immersive={immersive}
+            onToggleImmersive={toggleImmersive}
             onStartCompare={() => {
               if (!comparablePair) return
               if (previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()
               setEditMode(false)
               setSelectedArtifactId(null)
               setComparison([comparablePair[0], comparablePair[1]])
-              setComparisonAt(null)
+              /* 两路停在当前播放头（R5-F2）：原来传 null，对比总从 0 秒开始 */
+              setComparisonAt({ timeSeconds: liveFrameReady ? live.time : previewTime })
               setTrayOpen(false)
             }}
             onCloseCompare={() => {
@@ -655,23 +616,31 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             timelineFps={timelineFps || FILM_FPS}
             mediaElement={previewMediaRef.current}
             currentTime={previewTime}
-            isTaskRunning={Boolean(liveTask) || workflowRunning || realRenderBusy || realModifyBusy}
-            activeTaskSummary={liveTask ? { title: liveTask.label, state: liveTask.state, error: realModifyError || undefined } : null}
-            onOpenTasks={() => { setBottomTab('activity'); setTrayOpen(true) }}
+            /* 运行中状态改到画面外顶边一行（WorkbenchMonitor 的状态行），顶栏不再放任务菜单 */
+            /* 与原来画面角上的判定同源：工作稿状态优先，读不到时看本次预览写回过几处 */
+            draft={liveFrameReady
+              ? { dirty: live.worktree?.dirty ?? live.edits > 0, busy: realRenderBusy || realModifyBusy || live.commit.pending, onRender: () => void submitProjectRender() }
+              : null}
+            capturing={frameCapture.busy}
+            onRegionHint={() => {
+              if (liveFrameReady) live.pause()
+              else if (previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()
+              setNotice('在画面上按住鼠标拖出一块区域，松手即作为本轮修改目标。')
+            }}
             onResetLayout={() => { split.reset(); setPanelOpen(true) }}
             onOpenBrief={() => openReview('brief')}
+            sceneEdit={{ allowed: directEditCapability.allowed, reason: directEditCapability.reason, onOpen: openEdit }}
+            stepBack={{
+              allowed: stepBack.ok,
+              reason: stepBack.ok ? undefined : stepBack.reason,
+              label: stepBack.ok ? `回到上一版（v${stepBack.target}）` : '回到上一版',
+              onOpen: () => { if (!stepBack.ok) return; sceneVersions.clearFailure(); setStepBackPending({ target: stepBack.target, current: stepBack.current }) },
+            }}
           />
 
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
-            {canvasView === 'brief' ? (
-              <BriefDetailWorkspace
-                review={review}
-                projectId={projectId}
-                activeSection={briefSection}
-                onClose={() => setCanvasView('monitor')}
-                onDiscuss={focusFeedback}
-              />
-            ) : canvasView === 'task' && selectedTaskRecord ? (
+            {/* 创作要求改为左栏抽屉（BriefDrawer），不再替换画面区 */}
+            {canvasView === 'task' && selectedTaskRecord ? (
               <TaskDetailWorkspace
                 task={selectedTask}
                 record={selectedTaskRecord}
@@ -688,13 +657,13 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             ) : (
               <>
 
-          {comparison ? <WorkbenchPreviewCompare key={`${comparison[0].id}:${comparison[1].id}:${comparisonAt?.timeSeconds ?? 'x'}:${comparisonAt?.bbox ? 'r' : 'n'}`} left={comparison[0]} right={comparison[1]} initialTime={comparisonAt?.timeSeconds} bbox={comparisonAt?.bbox ?? null} focused={!panelOpen} onFocus={() => setPanelOpen((value) => !value)} onClose={() => { setComparison(null); setComparisonAt(null) }} onDiscuss={(visual, seconds, image, bbox) => {
+          {comparison ? <WorkbenchPreviewCompare key={`${comparison[0].id}:${comparison[1].id}:${comparisonAt?.timeSeconds ?? 'x'}:${comparisonAt?.bbox ? 'r' : 'n'}`} left={comparison[0]} right={comparison[1]} initialTime={comparisonAt?.timeSeconds} bbox={comparisonAt?.bbox ?? null} focused={immersive} onFocus={toggleImmersive} onClose={() => { setComparison(null); setComparisonAt(null) }} onDiscuss={(visual, seconds, image, bbox) => {
             setComparison(null)
             showPreview(visual)
             const id = `preview:${visual.id}:${seconds ?? 'image'}:${bbox ? JSON.stringify(bbox) : ''}`
             capturedPreview.current = { id, image }
             setPreviewLocation({ visualId: visual.id, timeSeconds: seconds, bbox: bbox ?? undefined })
-            setTargetReference({ id, role: 'target', kind: 'preview', source: previewSource(visual), timeSeconds: seconds, bbox: bbox ?? undefined, label: `${visual.name}${seconds !== undefined ? ` · ${formatMediaTime(seconds)}` : ''}${bbox ? ' · 框选区域' : ''}` })
+            setTargetReference({ id, role: 'target', kind: 'preview', source: previewSource(visual), timeSeconds: seconds, bbox: bbox ?? undefined, label: `${visual.name}${seconds !== undefined ? ` · ${formatTenths(seconds)}` : ''}${bbox ? ' · 框选区域' : ''}` })
             /* 引用画面时判断「是否历史」必须与其它位置同源：
                不能拿 stageLead（可能是试片）比 id，也不能在工程版本未确认时断言历史。 */
             {
@@ -719,6 +688,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
                           onClose={() => setSelectedArtifactId(null)} />
           ) : (
             <WorkbenchMonitor
+              onStopTask={cancelTaskAndHold}
               projectId={projectId}
               inspector={inspector}
               live={live.active ? live : null}
@@ -792,12 +762,11 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
               trackClipCapability={trackClipCapability}
               usedResources={usedResources}
               viewedPreview={viewedPreview}
-              workflowRunning={workflowRunning}
             />
           )}
           {trayOpen && (
-                <BottomTray previews={stage.visuals} onPreview={(visual) => { setSelectedArtifactId(null); setSelectedVisual(visual.id === stageLead?.id ? null : { id: `stage:${visual.id}`, name: visual.name, kind: 'testfilm', mediaType: visual.media, filePath: visual.file, sourceLabel: visual.tierLabel }); setTrayOpen(false) }} workflowLog={<WorkflowExecutionLog runs={workflowService.listRuns().filter((r) => projectWorkflows.some((w) => w.id === r.workflowId))} liveEvents={workflowEvents} running={workflowRunning}/>} records={projectRecords} rounds={roundSummaries} activeId={tasks.active?.task.id ?? null}
-                            onCancel={cancelTaskAndHold} tab={bottomTab} setTab={setBottomTab} />
+                <BottomTray workflowLog={<WorkflowExecutionLog runs={workflowService.listRuns().filter((r) => projectWorkflows.some((w) => w.id === r.workflowId))}/>}
+                            records={projectRecords} activeId={tasks.active?.task.id ?? null} onCancel={cancelTaskAndHold} />
               )}
             </>
           )}
@@ -806,6 +775,18 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
 
         </>}
       </div>
+
+      <StepBackDialog
+        pending={stepBackPending}
+        restoring={sceneVersions.restoring}
+        failure={sceneVersions.failure}
+        onCancel={() => setStepBackPending(null)}
+        onConfirm={async () => {
+          if (!stepBackPending) return
+          const ok = await sceneVersions.restore(stepBackPending.target, stepBackPending.current)
+          if (ok) { setNotice(`已回到 v${stepBackPending.target} 的内容，并存为新版本。`); setStepBackPending(null) }
+        }}
+      />
 
       {/* 从资源库引用：素材/参考片/特效在这里挂到本轮意见上。
           放在工作台根节点，右栏收起时也能打开。 */}

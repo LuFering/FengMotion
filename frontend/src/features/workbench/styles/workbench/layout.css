@@ -49,17 +49,6 @@
   overflow: hidden;
 }
 
-/* ── 左栏（镜头列表）─────────────────────────────────────── */
-.fw-ing {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0 16px;
-  gap: 16px;
-  background: var(--surf);
-  border: 1px solid var(--ht-edge);
-  border-radius: 10px;
-}
 .fw-ing-hd {
   display: flex;
   align-items: center;
@@ -68,36 +57,9 @@
   flex-shrink: 0;
   color: var(--dim);
 }
-.fw-ing-hd h2, .fw-toolbar h2 {
+.fw-toolbar h2 {
   font-size: 13px; font-weight: 600; margin: 0; color: var(--fg);
 }
-.fw-ing-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px;
-  overscroll-behavior: contain;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
-}
-
-.fw-ing-empty .ui-icon { width: 30px; height: 30px; opacity: .7 }
-.fw-ing-footer {
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  font-size: 11px; color: var(--dim);
-  flex-shrink: 0;
-}
-
-.fw-ing-btns .mini { flex: 1; min-width: 0 }
-
-/* 镜头卡在左栏里的约束 —— 缩略图固定，文字可截断 */
-.fw-ing-list .fm-unit { padding: 7px 9px; gap: 9px }
-.fw-ing-list .fm-unit-frame { width: 52px; height: 30px; flex: 0 0 52px }
-.fw-ing-list .fm-unit-body { min-width: 0 }
-.fw-ing-list .fm-unit-body > b { font-size: 11.5px; font-weight: 500 }
 
 /* ── 中栏工具条 ────────────────────────────────────────────── */
 .fw-toolbar {
@@ -266,25 +228,9 @@ body.flowon #pane-flow {
 }
 body.flowon #pane-flow > * { flex: 1; min-height: 0 }
 
-/* ── 窄屏：左栏变抽屉（paba .fw-mobile / .fw-scrim）───────── */
-.fw-mobile, .fw-scrim { display: none }
-
 @media (max-width: 1200px) {
   .fw { grid-template-columns: minmax(0, 1fr) var(--panel-width, 340px) }
-  .fw-ing {
-    position: absolute; inset: 8px auto 8px 8px; z-index: 31;
-    width: min(300px, calc(100% - 48px));
-    display: none;
-    box-shadow: 8px 0 28px rgba(0, 0, 0, .28);
-  }
-  .fw-ing[data-open] { display: flex }
-  .fw-scrim {
-    display: block; position: absolute; inset: 0; z-index: 30;
-    border: 0; border-radius: 0;
-    background: rgba(0, 0, 0, .28);
-    cursor: pointer;
-  }
-  .fw-mobile { display: grid }
+
 }
 
 @media (max-width: 860px) {

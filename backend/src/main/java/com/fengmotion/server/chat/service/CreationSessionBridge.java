@@ -33,9 +33,22 @@ public class CreationSessionBridge implements CreationSessionAccess {
 
     @Override
     public void saveReply(String sessionId, String userMessageId, String requestId, String reply) {
+        saveReply(sessionId, userMessageId, requestId, reply, null);
+    }
+
+    /**
+     * 回复与出片结论写到同一条消息上。幂等重试拿到的是首次写入的那条消息，
+     * 结论照样补写到它上面（同一轮的结论相同，重复写无副作用）。
+     */
+    @Override
+    public void saveReply(String sessionId, String userMessageId, String requestId, String reply,
+                          com.fasterxml.jackson.databind.JsonNode render) {
         String key = "idem-reply-" + (userMessageId != null && !userMessageId.isBlank() ? userMessageId : requestId);
-        chatMessages.send(sessionId,
+        var sent = chatMessages.send(sessionId,
                 new CreateChatMessageRequest(reply, null, null, ChatMessage.ROLE_ASSISTANT, userMessageId), key);
+        if (render != null && sent != null && sent.message() != null) {
+            messages.updateRender(sent.message().id(), render);
+        }
     }
 
     private static ApiException bad(String message) {

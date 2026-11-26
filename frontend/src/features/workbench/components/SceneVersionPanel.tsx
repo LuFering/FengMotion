@@ -266,13 +266,13 @@ export function SceneVersionPanel({
                             e.stopPropagation()
                             onCompare(versionVisual(projectId, item), versionVisual(projectId, currentItem))
                           }}
-                          aria-label="与最新版对比"
+                          aria-label="与当前版本对比"
                         >
                           <UiIcon icon={SwitchHorizontal01} size="xs" />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="top">
-                        与最新版本 (v{currentItem.version}) 对比
+                        与当前版本 (v{currentItem.version}) 对比
                       </TooltipContent>
                     </Tooltip>
                   )}
@@ -331,7 +331,7 @@ export function SceneVersionPanel({
                   {when(item.createdAt)}
                   {' · '}
                   <span className={isViewing ? 'text-[var(--acc-tx)] font-medium' : 'text-[var(--tx3)]'}>
-                    {isCurrent ? '最新版本' : isViewing ? '正在查看' : '历史版本'}
+                    {isCurrent ? '当前版本' : isViewing ? '正在查看' : '历史版本'}
                   </span>
                   {item.source === 'restore' && item.fromVersion && ` (自 v${item.fromVersion} 恢复)`}
                 </span>

@@ -6,6 +6,7 @@ import type { Session } from '@/features/chat/hooks/useSessions'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import { flipMenuUp } from '@/features/chat/components/conversation/flipMenuUp'
+import { InlineRenameInput } from '@/features/chat/components/conversation/InlineRenameInput'
 
 export interface SessionGroupRowProps {
   collapsed: boolean
@@ -38,19 +39,14 @@ export function SessionGroupRow({ collapsed, dropTarget, editText, editing, g, i
       {!isUng && proj && editing === proj.id ? (
         <div className="cv3-group-head cv3-group-editrow">
           <ProjectTile name={editText || proj.name} size="sm" />
-          <input className="cv3-group-edit" autoFocus value={editText}
-                 aria-label="项目名称"
-                 onChange={(e) => setEditText(e.target.value)}
-                 onBlur={() => {
-                   void props.onRenameProject?.(proj.id, editText).catch(showProjectError)
+          <InlineRenameInput className="cv3-group-edit" value={editText} original={proj.name}
+                 ariaLabel="项目名称"
+                 onChange={setEditText}
+                 onCommit={(name) => {
                    setEditing(null)
+                   void props.onRenameProject?.(proj.id, name).catch(showProjectError)
                  }}
-                 onKeyDown={(e) => {
-                   if (e.key === 'Enter') {
-                     e.currentTarget.blur()
-                   }
-                   if (e.key === 'Escape') setEditing(null)
-                 }} />
+                 onCancel={() => setEditing(null)} />
         </div>
       ) : (
       <button type="button" className="cv3-group-head"

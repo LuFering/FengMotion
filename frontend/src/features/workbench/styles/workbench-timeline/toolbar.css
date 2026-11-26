@@ -349,3 +349,7 @@ html[data-theme="tactile"] #pane-flow .wb-tl-action-btn.primary:active:not(:disa
   color: var(--acc-ink);
   font-weight: 500;
 }
+
+/* R5-F2：选区胶囊里的元素数：图标 + 数字，说明放悬停；时间始终保留不截断 */
+.wb-tl-span-count { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; }
+.wb-tl-focus-pill .wb-tl-focus-range { white-space: nowrap; flex: none; }

@@ -293,6 +293,10 @@ final class ChatReplyListener implements DshSdkSession.Listener {
         if (title == null || title.isBlank()) {
             return;
         }
+        // 续聊轮的 prompt 以历史包装语开头，引擎可能拿它当标题：那不是用户的话，保留原标题。
+        if (title.strip().startsWith(ChatStreamService.HISTORY_PREFIX)) {
+            return;
+        }
         titleChanged.accept(title);
 
         ObjectNode data = json.createObjectNode();

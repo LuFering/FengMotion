@@ -70,7 +70,7 @@
   transition: background-color .14s, border-color .14s;
 }
 .libd-item:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
-.libd-item:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.libd-item:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; }
 /* 当前所在：淡强调底 + 描边，和导航栏选中态同一套语言 */
 .libd-item[data-on] {
   background: color-mix(in srgb, var(--acc) 12%, transparent);
@@ -137,8 +137,7 @@ body.hm-nav-expanded .nav-library-cur {
 /* 选择器要压过 nav-tree.css 收起态的 `body.studio-shell:not(.hm-nav-expanded) .nav-leaf .hm-nav-text { opacity: 1 }`
    （同权重，本文件加载更晚）；导航图标实际是 svg.ico，不是 .ui-icon。原来这条一直没生效。 */
 body.studio-shell .nav-leaf.nav-placeholder :is(.ico, .ui-icon, .hm-nav-text) { opacity: .55; }
-.nav-placeholder::after {
-  content: '开发中';
+.nav-soon-tag {
   position: absolute;
   right: 8px;
   top: 50%;
@@ -148,5 +147,5 @@ body.studio-shell .nav-leaf.nav-placeholder :is(.ico, .ui-icon, .hm-nav-text) { 
   opacity: .8;
   pointer-events: none;
 }
-/* 收起态不显示角标文字，只留图标 */
-body:not(.hm-nav-expanded) .nav-placeholder::after { display: none; }
+/* 收起态图标轨放不下角标：只留灰显图标，状态由 title / aria-label「（规划中）」给出 */
+body:not(.hm-nav-expanded) .nav-soon-tag { display: none; }

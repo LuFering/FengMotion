@@ -89,7 +89,7 @@ export function useSessionMessages({ commitSessions, loadingMessages, messageReq
       loadingMessages.current.delete(sessionId)
       messageRequests.current.delete(sessionId)
     }
-  }, [commitSessions])
+  }, [commitSessions, loadingMessages, messageRequests, mountedRef, sessionsRef])
 
   /**
    * 发一条消息（支持 user 用户消息或 assistant 助手创作答复）。
@@ -109,6 +109,8 @@ export function useSessionMessages({ commitSessions, loadingMessages, messageReq
       taskId?: string
       attachments?: ContractMessage['attachments']
       references?: ContractMessage['references']
+      /** 只提问时传 'ask'（契约 §12.1）；修改不传 */
+      mode?: 'ask'
     } = {},
   ): Promise<ChatMessage> => {
     /* 附件只带 fileId 等元信息，不带路径与字节 —— 契约要求消息只引用已上传的附件。
@@ -118,6 +120,7 @@ export function useSessionMessages({ commitSessions, loadingMessages, messageReq
       ...(options.role ? { role: options.role } : {}),
       ...(options.taskId ? { taskId: options.taskId } : {}),
       ...(options.references?.length ? { references: options.references } : {}),
+      ...(options.mode ? { mode: options.mode } : {}),
       ...(options.attachments && options.attachments.length > 0
         ? { attachments: options.attachments }
         : {}),
@@ -141,6 +144,6 @@ export function useSessionMessages({ commitSessions, loadingMessages, messageReq
       }))
     }
     return view
-  }, [commitSessions])
+  }, [commitSessions, mountedRef])
   return { loadMessages, sendMessage }
 }

@@ -11,6 +11,7 @@ import { type Settings, type ThemeId, type WallpaperId, FEEDBACK, applyBackup, r
 import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
+import { EmptyState } from '@/shared/components/fm/EmptyState'
 import pkg from '../../../package.json'
 import { Row, Seg } from '@/features/settings/components/SettingsParts'
 import { SettingsDataSection } from '@/features/settings/components/SettingsDataSection'
@@ -30,9 +31,9 @@ const APP_VERSION = pkg.version
  *   · 通用       启动视图（App 启动读取）+ 快捷键表（照真实键位写）
  *   · 外观       三主题即时切换、壁纸（含自定义图与遮罩）、显示范围、减弱动效
  *   · AI 与模型   默认引擎 / 模型 / 端点 / 思考强度 / 上下文上限
- *   · 创作与预览  显示尚未接入的状态，并保留既有偏好数据
- *   · 插件       目前没有插件机制 —— 如实说明，不放空列表和假开关
- *   · 实验室     分析开关未被消费，暂不提供无效操作
+ *   · 创作与预览  偏好已保存但还没有消费方，标「暂未生效」，保留既有偏好数据
+ *   · 插件       规划中：目前没有插件机制 —— 如实说明，不放空列表和假开关
+ *   · 实验室     规划中：分析开关未被消费，暂不提供无效操作
  *   · 数据与存储  真实素材统计、设置备份、清除偏好、清空本地素材（写明影响）
  *   · 关于与反馈  版本、数据存放、写邮件 / 复制邮箱 / GitHub Issues
  */
@@ -43,16 +44,18 @@ type SectionId =
   | 'general' | 'appearance' | 'ai' | 'creation'
   | 'plugins' | 'lab' | 'data' | 'about'
 
-/* pending：功能尚未接入，导航里归到「尚未接入」小标签下弱化显示（settings-ui 契约 §2） */
-const SECTIONS: Array<{ id: SectionId; label: string; icon: string; pending?: true }> = [
-  { id: 'general', label: '通用', icon: 'compass' },
-  { id: 'appearance', label: '外观', icon: 'sun' },
-  { id: 'ai', label: 'AI 与模型', icon: 'boxes' },
-  { id: 'creation', label: '创作与预览', icon: 'clapperboard', pending: true },
-  { id: 'plugins', label: '插件', icon: 'ungroup', pending: true },
-  { id: 'lab', label: '实验室', icon: 'sparkles', pending: true },
-  { id: 'data', label: '数据与存储', icon: 'cylinder' },
-  { id: 'about', label: '关于与反馈', icon: 'circle-help' },
+/* pending：分区状态词，导航里归到同名小标签下弱化显示（settings-ui 契约 §2）。
+   口径：功能还没做 =「规划中」；偏好已保存但没有地方用到 =「暂未生效」。 */
+/* keywords：分区里真实存在的设置项名称。用户搜的是「主题」「备份」，不是分类名 */
+const SECTIONS: Array<{ id: SectionId; label: string; icon: string; pending?: '暂未生效' | '规划中'; keywords: string }> = [
+  { id: 'general', label: '通用', icon: 'compass', keywords: '启动 启动页 首页 快捷键 按键' },
+  { id: 'appearance', label: '外观', icon: 'sun', keywords: '主题 深色 浅色 纸感 壁纸 背景 遮罩 动效 减弱动效 动画' },
+  { id: 'ai', label: 'AI 与模型', icon: 'boxes', keywords: '引擎 模型 deepseek claude codex 默认引擎 重新检测 端点 思考强度 上下文' },
+  { id: 'creation', label: '创作与预览', icon: 'clapperboard', pending: '暂未生效', keywords: '画幅 帧率 分辨率 循环 时间显示 渲染提醒' },
+  { id: 'plugins', label: '插件', icon: 'ungroup', pending: '规划中', keywords: '插件 扩展' },
+  { id: 'lab', label: '实验室', icon: 'sparkles', pending: '规划中', keywords: '实验 分析' },
+  { id: 'data', label: '数据与存储', icon: 'cylinder', keywords: '存储 占用 素材 备份 导出 导入 清除 清空 索引 恢复默认 重置' },
+  { id: 'about', label: '关于与反馈', icon: 'circle-help', keywords: '版本 反馈 邮箱 邮件 github issue 仓库' },
 ]
 
 /**
@@ -87,6 +90,8 @@ export function SettingsScreen({
   const [prefs, setPrefs] = useState<Record<string, ModelPrefs>>(() => loadPrefs())
   /** 本地素材索引统计：打开弹窗时真实读取一次 */
   const [stats, setStats] = useState<{ count: number; bytes: number } | null>(null)
+  /** 统计读取失败：与「读取中」分开，失败时给重试出口 */
+  const [statsFailed, setStatsFailed] = useState(false)
   /** 数据分区的操作回执（导入成功/失败、清理结果），只活在本弹窗内 */
   const [notice, setNotice] = useState('')
   /** 清空素材的二次确认：影响说明展开后才允许执行 */
@@ -102,9 +107,11 @@ export function SettingsScreen({
   /* 统计读服务端素材库：素材页已经迁到服务端，这里若还读 IndexedDB，
      用户在设置里看到的条数会和素材页对不上。 */
   const refreshStats = () => {
+    setStats(null)
+    setStatsFailed(false)
     void assetStats()
       .then((s) => setStats(s))
-      .catch(() => setStats(null))
+      .catch(() => { setStats(null); setStatsFailed(true) })
   }
 
   /* 弹窗打开时重置本地状态。setState 放进微任务：
@@ -115,6 +122,8 @@ export function SettingsScreen({
     void Promise.resolve().then(() => {
       if (cancelled) return
       setPrefs(loadPrefs())
+      /* 重开时保留上次停留的分类，但清掉搜索词：带着旧过滤打开会让人以为分类丢了 */
+      setQuery('')
       setNotice('')
       setConfirmWipe(false)
       refreshStats()
@@ -241,7 +250,8 @@ export function SettingsScreen({
   }
 
   const activeSection = SECTIONS.find((s) => s.id === section)!
-  const filteredSections = SECTIONS.filter((s) => s.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const q = query.trim().toLocaleLowerCase()
+  const filteredSections = SECTIONS.filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
   const navIcons = { general: Sliders01, appearance: Palette, ai: CpuChip01, creation: Film01, plugins: PuzzlePiece01, lab: Star01, data: Database01, about: HelpCircle }
 
   return (
@@ -266,6 +276,7 @@ export function SettingsScreen({
                         data-on={section === s.id || undefined}
                         data-pending={s.pending || undefined}
                         aria-current={section === s.id ? 'true' : undefined}
+                        aria-label={s.pending ? `${s.label}（${s.pending}）` : undefined}
                         onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}>
                   <NavIcon size={16} />
                   <span className="set-nav-txt">
@@ -274,14 +285,19 @@ export function SettingsScreen({
                 </button>
               }
               const ready = filteredSections.filter((s) => !s.pending)
-              const later = filteredSections.filter((s) => s.pending)
+              const groups = (['暂未生效', '规划中'] as const).map((tag) => ({ tag, list: filteredSections.filter((s) => s.pending === tag) }))
               return <>
                 {ready.map(item)}
-                {later.length > 0 && <p className="set-nav-label">尚未接入</p>}
-                {later.map(item)}
+                {/* 小标签只是视觉分组：读屏从按钮自己的 aria-label（如「插件（规划中）」）读到状态，标签本身隐藏 */}
+                {groups.flatMap(({ tag, list }) => list.length > 0 ? [<p key={`label-${tag}`} className="set-nav-label" aria-hidden="true">{tag}</p>, ...list.map(item)] : [])}
               </>
             })()}
-            {filteredSections.length === 0 && <p className="set-search-empty">没有匹配的分类</p>}
+            {filteredSections.length === 0 && (
+              <div className="set-search-empty">
+                <EmptyState icon="search" title="没有匹配的设置" body={`换个词试试，例如「主题」「模型」「备份」`}
+                            action={{ label: '清除搜索', onClick: () => { setQuery(''); document.querySelector<HTMLInputElement>('.set-nav-search input')?.focus() } }} />
+              </div>
+            )}
           </nav>
 
           {/* 分区标题已移除：用 aria-label 保留给读屏软件的分区名 */}
@@ -350,17 +366,17 @@ export function SettingsScreen({
             {/* 默认值还没有消费方，保留已有数据，界面不把它当作已生效能力。 */}
             {section === 'creation' && (
               <section className="set-sec">
-                <div className="set-unavailable"><UiIcon icon={SemIcons.film} size="xl" /><h3>创作默认值尚未生效</h3><p>视频规格仍在场景编辑器中设置。</p></div>
+                <div className="set-unavailable"><UiIcon icon={SemIcons.film} size="xl" /><h3>创作默认值暂未生效</h3><p>视频规格仍在场景编辑器中设置。</p></div>
                 <div className="set-group"><h4 className="set-subhead">已保留的偏好</h4><Row label="画幅 / 帧率 / 分辨率"><span className="num">{settings.aspectRatio} · {settings.fps} fps · {settings.resolution}</span></Row><Row label="循环播放"><span>{settings.previewLoop ? '开启' : '关闭'}</span></Row><Row label="时间显示"><span>{{timecode: '时间码', seconds: '秒数', frames: '帧数'}[settings.timeDisplay]}</span></Row><Row label="渲染完成提醒"><span>{settings.notifyOnRender ? '开启' : '关闭'}</span></Row></div>
               </section>
             )}
 
             {section === 'plugins' && (
-              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={PuzzlePiece01} size="xl" /><h3>插件服务尚未接入</h3><p>还没有插件机制，这里暂无可安装或启停的内容。</p></div></section>
+              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={PuzzlePiece01} size="xl" /><h3>插件功能规划中</h3><p>还没有插件机制，这里暂无可安装或启停的内容。</p></div></section>
             )}
 
             {section === 'lab' && (
-              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={Star01} size="xl" /><h3>暂没有可启用的实验功能</h3><p>实验开关只在对应功能真正可用时出现，不提供无效开关。</p></div></section>
+              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={Star01} size="xl" /><h3>实验室功能规划中</h3><p>实验开关只在对应功能真正可用时出现，不提供无效开关。</p></div></section>
             )}
 
             {/* ── 数据与存储 ────────────────────────────────── */}
@@ -378,6 +394,8 @@ export function SettingsScreen({
                 setPrefs={setPrefs}
                 settings={settings}
                 stats={stats}
+                statsFailed={statsFailed}
+                onRetryStats={refreshStats}
               />
             )}
 
@@ -388,23 +406,22 @@ export function SettingsScreen({
                 <h4 className="set-subhead">应用</h4>
                 <Row label="产品"><span>FengMotion Desktop</span></Row>
                 <Row label="版本"><span className="num">v{APP_VERSION}</span></Row>
-                <Row label="数据存放">
-                  <span>本机，不上传</span>
-                </Row>
                 </div>
 
                 <div className="set-group">
                 <h4 className="set-subhead">反馈</h4>
                 <div className="set-links">
-                  <Button variant="outline" size="sm" onClick={mailto}>
-                    写邮件…
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => void copyEmail()}>
-                    复制邮箱
-                  </Button>
+                  {FEEDBACK.email && <>
+                    <Button variant="outline" size="sm" onClick={mailto}>
+                      写邮件…
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => void copyEmail()}>
+                      复制邮箱
+                    </Button>
+                  </>}
                   <Button variant="outline" size="sm" asChild><a href={FEEDBACK.issuesUrl} target="_blank" rel="noreferrer">在 GitHub 提 Issue…</a></Button>
                 </div>
-                <Row label="邮箱"><span className="num">{FEEDBACK.email}</span></Row>
+                {FEEDBACK.email && <Row label="邮箱"><span className="num">{FEEDBACK.email}</span></Row>}
                 <Row label="仓库">
                   <a href={FEEDBACK.repoUrl} target="_blank" rel="noreferrer" className="set-link">
                     {FEEDBACK.repoUrl.replace('https://', '')}
@@ -416,7 +433,7 @@ export function SettingsScreen({
                   </a>
                 </Row>
                 </div>
-                {notice && <p className="set-notice">{notice}</p>}
+                {notice && <p className="set-notice" role={/失败/.test(notice) ? "alert" : "status"} data-bad={/失败/.test(notice) || undefined}>{notice}</p>}
               </section>
             )}
           </div>

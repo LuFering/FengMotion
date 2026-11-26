@@ -1,6 +1,4 @@
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
-import { UiIcon } from '@/shared/icons/UiIcon'
-import { HelpCircle } from '@untitledui/icons'
 import { formatTimecode } from '@/features/workbench/model/timeRange'
 import { clamp, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
 import type { SequenceTrack } from '@/features/workbench/model/sequenceManifest'
@@ -26,22 +24,24 @@ export interface TimelineRulerProps {
 
 /** 时间线的标尺行：刻度与播放头标记，点击、拖动或方向键定位播放位置；轨道未与当前版本确认时标出「参考」。 */
 export function TimelineRuler({ currentTime, frameFps, limit, minorTicks, onSeek, pct, playheadVisible, step, ticks, scrubAt, onHover, tracks, tracksVerified, unavailable, note }: TimelineRulerProps & { note?: string }) {
+  /* 原来的「内容 / 参考ⓘ / 30fps」三层标签删掉（R5-F2）：帧率与「轨道尚未确认对应当前版本」放悬停，
+     未确认时只留一个小圆点；实时模式的「采集元素…」等短状态照常显示 */
+  const hint = [
+    frameFps ? `${Math.round(frameFps * 100) / 100} fps` : null,
+    tracks.length > 0 && !tracksVerified ? '轨道尚未确认与当前版本对应，可浏览和定位' : null,
+  ].filter(Boolean).join(' · ')
   return (
     <div className="wb-tl-grid wb-tl-ruler-row">
-      <div className="wb-tl-ruler-meta">
-        <span className="wb-tl-meta-title">内容</span>
+      <div className="wb-tl-ruler-meta" title={hint || undefined}>
         {tracks.length > 0 && !tracksVerified && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="wb-tl-ref-badge" tabIndex={0} role="status">
-                参考 <UiIcon icon={HelpCircle} size="xs" className="inline ml-0.5 opacity-70" />
-              </span>
+              <span className="wb-tl-ref-dot" tabIndex={0} role="status" aria-label="轨道尚未确认与当前版本对应" />
             </TooltipTrigger>
             <TooltipContent>这些轨道尚未确认与当前版本对应，可浏览和定位。</TooltipContent>
           </Tooltip>
         )}
         {note && <small className="wb-tl-note" role="status">{note}</small>}
-        {frameFps && <small className="wb-tl-fps-label">{Math.round(frameFps * 100) / 100} fps</small>}
       </div>
 
       <div
@@ -91,7 +91,8 @@ export function TimelineRuler({ currentTime, frameFps, limit, minorTicks, onSeek
             key={tick}
             className="wb-tl-tick"
             data-first={i === 0 && pct(tick) < 3 || undefined}
-            data-last={i === ticks.length - 1 && pct(tick) > 97 || undefined}
+            /* 最后一个刻度靠右时改为右对齐：窄窗下标签宽度占轨道比例大，阈值放宽到 80%，避免「0:04」被裁掉 */
+            data-last={i === ticks.length - 1 && pct(tick) > 80 || undefined}
             style={{ left: `${pct(tick)}%` }}
           >
             {tickLabel(tick, step)}

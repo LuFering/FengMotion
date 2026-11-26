@@ -96,3 +96,16 @@ test('leave prompt updates when a running editor becomes savable', async () => {
   assert.equal(guard.getSnapshot().canSave, true)
   await guard.saveAndLeave(); assert.equal(left, true)
 })
+
+test('离开拦截弹窗按编辑器对象显示文案，默认仍是工作流 / 画布', () => {
+  const guard = new NavigationGuard()
+  const off = guard.register(() => ({ name: '雨夜', dirty: true, canSave: true, save: () => true }))
+  guard.request(() => {})
+  assert.equal(guard.getSnapshot().subject, '工作流')
+  assert.equal(guard.getSnapshot().place, '画布')
+  guard.stay(); off()
+  guard.register(() => ({ name: '雨夜', dirty: true, canSave: true, save: () => true, subject: '场景', place: '场景编辑器' }))
+  guard.request(() => {})
+  assert.equal(guard.getSnapshot().subject, '场景')
+  assert.equal(guard.getSnapshot().place, '场景编辑器')
+})

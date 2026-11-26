@@ -127,10 +127,12 @@
   padding: 4px;
 }
 .se-transport > span {
-  font-size: 10.5px;
-  font-family: var(--font-mono);
+  font-size: 11px;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   color: var(--tx2);
-  min-width: 38px;
+  min-width: 44px;
+  white-space: nowrap;
 }
 .se-transport input {
   flex: 1;

@@ -7,6 +7,7 @@ import type { Session } from '@/features/chat/hooks/useSessions'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import { flipMenuUp } from '@/features/chat/components/conversation/flipMenuUp'
+import { InlineRenameInput } from '@/features/chat/components/conversation/InlineRenameInput'
 
 export interface SessionGroupBodyProps {
   dragId: string | null
@@ -38,8 +39,16 @@ export function SessionGroupBody({ dragId, editText, editing, flat, g, isUng, pr
              data-current={t.id === props.activeSessionId || undefined}
              data-dragging={dragId === t.id || undefined}
              data-archived={t.archived || undefined}
+             /* 键盘可达：Tab 落到行上，Enter / 空格选中这条会话；行内的「操作」钮仍单独可聚焦 */
+             tabIndex={editing === t.id ? -1 : 0}
+             aria-current={t.id === props.activeSessionId ? 'true' : undefined}
+             aria-label={`${sessionDisplayTitle(t)}${t.archived ? '（已归档）' : ''}`}
              onDragStart={(e) => { setDragId(t.id); e.dataTransfer.effectAllowed = 'move' }}
              onDragEnd={() => { setDragId(null); setDropTarget(null) }}
+             onKeyDown={(e) => {
+               if (e.target !== e.currentTarget || editing === t.id) return
+               if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click() }
+             }}
              onClick={() => {
                if (editing === t.id) return
                props.onOverviewChange?.(false)
@@ -48,14 +57,11 @@ export function SessionGroupBody({ dragId, editText, editing, flat, g, isUng, pr
              }}
              title={`${t.title} · 创建于 ${fmtWhen(t.createdAt)}`}>
           {editing === t.id ? (
-            <input className="cv3-session-edit" autoFocus value={editText}
-                   onChange={(e) => setEditText(e.target.value)}
-                   onBlur={() => { props.threads.rename(t.id, editText); setEditing(null) }}
-                   onKeyDown={(e) => {
-                     if (e.key === 'Enter') { props.threads.rename(t.id, editText); setEditing(null) }
-                     if (e.key === 'Escape') setEditing(null)
-                   }}
-                   onClick={(e) => e.stopPropagation()} />
+            <InlineRenameInput className="cv3-session-edit" value={editText} original={t.title}
+                   ariaLabel="对话名称"
+                   onChange={setEditText}
+                   onCommit={(name) => { setEditing(null); props.threads.rename(t.id, name) }}
+                   onCancel={() => setEditing(null)} />
           ) : (
             <>
               {/* 两行：上面是标题，下面是时间或状态。一行挤标题和时间时，
@@ -93,7 +99,15 @@ export function SessionGroupBody({ dragId, editText, editing, flat, g, isUng, pr
                  用户只是想删掉一条不相关的会话。 */
               <div className="cv3-menu cv3-rowmenu" role="menu" ref={flipMenuUp}
                    onClick={(e) => e.stopPropagation()}
-                   onKeyDown={(e) => e.stopPropagation()}>
+                   onKeyDown={(e) => {
+                     /* 拦冒泡后外层 document 的 Esc 监听收不到，菜单自己处理 Esc：关菜单、焦点回到「操作」钮，不连带关面板 */
+                     e.stopPropagation()
+                     if (e.key === 'Escape') {
+                       e.preventDefault()
+                       setRowMenu(null)
+                       ;(e.currentTarget.parentElement?.querySelector('.cv3-row-more') as HTMLElement | null)?.focus()
+                     }
+                   }}>
                 {/* 服务端会话暂无重命名端点：不提供会「只改本页却像已保存」的操作 */}
                 {t.origin === 'local' ? (
                   <button type="button" role="menuitem"

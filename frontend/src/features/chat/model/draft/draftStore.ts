@@ -13,6 +13,35 @@ export function draftKey(projectId?: string | null, sessionId?: string | null): 
 const memoryDrafts = new Map<string, SessionDraft>()
 export const listeners = new Map<string, Set<() => void>>()
 
+/**
+ * 回收这次写入丢掉的本地预览（`blob:` object URL）。
+ *
+ * <p>附件的所有写入（发送后清理、移除、素材投递、上传回写）最终都经过本库，
+ * 所以在这里统一回收，不靠每个调用点各自记得 revoke。只回收**已没有任何一份
+ * 内存草稿再引用**的 URL：项目刚解析出来时同一会话会换键，新旧两份草稿可能暂时
+ * 共用同一张预览，不能因为旧键被清就把新键还在显示的图回收掉。</p>
+ *
+ * <p>组件卸载不回收：草稿库是单例，切回来时还要显示同一张预览。</p>
+ */
+function releaseDroppedPreviews(prev: DraftAttachment[], next: DraftAttachment[]): void {
+  const kept = new Set(next.map((a) => a.previewUrl).filter(Boolean))
+  const dropped = prev
+    .map((a) => a.previewUrl)
+    .filter((url): url is string => Boolean(url && url.startsWith('blob:') && !kept.has(url)))
+  if (dropped.length === 0) return
+  const inUse = new Set<string>()
+  memoryDrafts.forEach((d) => d.attachments.forEach((a) => { if (a.previewUrl) inUse.add(a.previewUrl) }))
+  for (const url of dropped) {
+    if (inUse.has(url)) continue
+    try { URL.revokeObjectURL(url) } catch { /* 已回收或环境不支持：忽略 */ }
+  }
+}
+
+/** 仅供回归测试：回收规则（新草稿不再引用、且没有其他草稿引用时才回收）。 */
+export function releaseDroppedPreviewsForTest(prev: DraftAttachment[], next: DraftAttachment[]): void {
+  releaseDroppedPreviews(prev, next)
+}
+
 function emit(key: string) {
   const set = listeners.get(key)
   if (set) {
@@ -88,6 +117,7 @@ export function setSessionDraft(
   bumpFields(key, changed)
 
   memoryDrafts.set(key, next)
+  if (!attachmentsUnchanged) releaseDroppedPreviews(current.attachments, next.attachments)
   persistDraft(key, next)
   emit(key)
   return next
@@ -237,19 +267,10 @@ export function clearSessionDraft(projectId?: string | null, sessionId?: string 
     updatedAt: Date.now(),
   }
 
-  // 释放可能残留的预览 object URL
+  // 释放可能残留的预览 object URL（与 setSessionDraft 同一规则：其他草稿仍引用的不回收）
   const prev = memoryDrafts.get(key)
-  if (prev) {
-    prev.attachments.forEach((a) => {
-      if (a.previewUrl && a.previewUrl.startsWith('blob:')) {
-        try {
-          URL.revokeObjectURL(a.previewUrl)
-        } catch {}
-      }
-    })
-  }
-
   memoryDrafts.set(key, empty)
+  if (prev) releaseDroppedPreviews(prev.attachments, [])
   try {
     localStorage.removeItem(`${STORAGE_PREFIX}${key}`)
   } catch {}

@@ -205,9 +205,10 @@ export function WorkbenchTimeline({
   }
 
   const limit = Number.isFinite(duration) && duration > 0 ? duration : 0
-  /* 没有轨道清单时只有一条成片轨（不改传进来的 tracks：后面的 useMemo 都依赖它保持不变） */
-  const tracks = useMemo<SequenceTrack[]>(() => (tracksProp.length || !(limit > 0) ? tracksProp : [{ id: 'composition', name: '成片', clips: [
-    { id: 'composition', name: '成片', kind: 'video', start: 0, duration: limit },
+  /* 没有轨道清单时只有一条整片轨（不改传进来的 tracks：后面的 useMemo 都依赖它保持不变）。
+     轨名写「整片」而不是「成片」：运行中轨道清单暂时读不到时，轨名不该跳成另一个词（R5-F2） */
+  const tracks = useMemo<SequenceTrack[]>(() => (tracksProp.length || !(limit > 0) ? tracksProp : [{ id: 'composition', name: '整片', clips: [
+    { id: 'composition', name: '整片', kind: 'video', start: 0, duration: limit },
   ] }]), [tracksProp, limit])
   const unavailable = disabled || limit === 0 || !(timelineOpsCapability?.allowed ?? true)
   const opsDisabledReason = timelineOpsCapability && !timelineOpsCapability.allowed
@@ -275,6 +276,9 @@ export function WorkbenchTimeline({
     const kind = edge === 'start' || edge === 'end' ? edge : 'create'
     if (kind !== 'create' && !span) return
     e.preventDefault()
+    /* preventDefault 会连带取消浏览器的默认聚焦：手动把焦点交给时间线，点完轨道接着按 I / O 才有效。
+       拖的是边缘手柄时焦点留在手柄上，方向键继续逐帧微调。 */
+    if (kind === 'create') root.current?.focus({ preventScroll: true })
     drag.current = { pointerId: e.pointerId, kind, anchor: snapAt(e.clientX, e.shiftKey), x: e.clientX, original: span, moved: false, viewStart, viewWidth: width }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
@@ -545,6 +549,10 @@ export function WorkbenchTimeline({
       ref={root}
       data-gutter={gutter < 125 ? 'tight' : gutter < 155 ? 'narrow' : undefined}
       aria-label="时间线"
+      /* 可聚焦：I / O 标入出点、+ / - 缩放、[ / ] 跳剪辑点都挂在这一层的 onKeyDown 上。
+         原先 section 不可聚焦，点轨道后焦点落到 body，快捷键永远收不到；键盘用户也 Tab 不进来。 */
+      tabIndex={0}
+      aria-keyshortcuts="I O + - 0 [ ]"
       style={{ '--wb-tl-gutter': `${gutter}px` } as CSSProperties}
       onKeyDown={(e) => {
         const target = e.target as HTMLElement | null

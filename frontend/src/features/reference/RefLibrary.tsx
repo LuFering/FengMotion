@@ -34,7 +34,10 @@ export function RefLibrary() {
   const { addRef } = pendingStore
   const refInPending = (id: string) => pendingStore.has(id)
   /* 「开始分析」闸门：读 /capabilities 的 referenceAnalysis，不可用时置灰并给出服务端原因 */
-  const analyzeGate = useAnalysisGate()
+  const capabilityGate = useAnalysisGate()
+  /* 能力接口说可用、真点下去却回 422 capability_unavailable：按钮就地锁成禁用并写明原因，不再反复点出同一条错误（R2-C2） */
+  const [analyzeBlocked, setAnalyzeBlocked] = useState<string | null>(null)
+  const analyzeGate = analyzeBlocked ? { enabled: false, reason: analyzeBlocked } : capabilityGate
   const [stored, setStored] = useState<StoredLibrary>(readStored)
   const [outbox, setOutbox] = useState<string[]>(readOutbox)
   /* 视频与片段来自服务端。加载前为空数组，界面据此显示「正在读取」，
@@ -185,11 +188,17 @@ export function RefLibrary() {
     if (!analyzeGate.enabled) return
     void analyzeVideo(film.id)
       .then(() => showToast('已提交分析，完成后片段状态会更新'))
-      .catch((error: unknown) => showToast(error instanceof Error ? error.message : '发起分析失败'))
+      .catch((error: unknown) => {
+        if ((error as { code?: unknown } | null)?.code === 'capability_unavailable') {
+          setAnalyzeBlocked('参考片解析未接入')
+          return
+        }
+        showToast(error instanceof Error ? error.message : '发起分析失败')
+      })
   }
 
   return (
-    <div className={idle && !browseOpen && playing && hasVideo ? 'rfc is-idle' : 'rfc'} data-previewing={hasVideo && playing && !browseOpen || undefined}>
+    <div className={idle && !browseOpen && playing && hasVideo ? 'rfc is-idle' : 'rfc'} data-previewing={hasVideo && playing && !browseOpen || undefined} data-panel={panelOpen || undefined}>
       <div className="rfc-stage">
         {/* 画面完整显示（contain），两侧用同一帧模糊铺底，不再裁边 */}
         {film.thumbnailUrl && <img className="rfc-stage-bg" src={film.thumbnailUrl} alt="" aria-hidden="true" />}
@@ -199,7 +208,7 @@ export function RefLibrary() {
           className="rfc-frame rfc-video"
           src={film.fileUrl ?? undefined}
           poster={film.thumbnailUrl ?? undefined}
-          muted loop={playableFilms.length === 1} playsInline preload="metadata" aria-label={`${film.title} 动态示例`}
+          muted loop={playableFilms.length === 1} playsInline preload="metadata" aria-label={film.title}
           onEnded={advanceFilm}
           onLoadedMetadata={(e) => {
             e.currentTarget.playbackRate = rate
@@ -215,6 +224,9 @@ export function RefLibrary() {
               return
             }
             setPos(time)
+            /* 当前片段仍覆盖播放位置就不换：片段重叠时，按最先命中的那条会把用户刚选中 /
+               刚标记的片段顶掉，按 [ / ] 复核首尾会跳到别的片段上 */
+            if (hasSegment && time >= current.start && time <= current.end) return
             const cur = filmSegments.find((s) => time >= s.start && time < s.end)
             if (cur && cur.id !== segmentId) setSegmentId(cur.id)
           }}

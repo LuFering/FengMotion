@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ChatMessageToolCall, ChatReasoningSegment, ChatStreamStatus } from '@/api/contracts'
 import { appendReasoningSegment, applyTextDelta, updateTurnTools } from '@/features/chat/model/assistantTurn'
 
@@ -38,6 +38,8 @@ export interface ChatMessage {
    * 与 failed 分开：诊断不表示失败，只表示「这次为什么可能不对劲」。
    */
   diagnostics?: { kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted'; detail?: string }[]
+  /** 历史里这一轮的出片结论（落库形态，与 render 帧同形）；没有就不挂成片卡。 */
+  render?: import('@/api/types/chat').ChatMessageRender
   /**
    * 这条回复交付的文件（present 工具）。
    *
@@ -238,13 +240,15 @@ export function useChat() {
     )))
   }
   /* 用户停止：保留已输出的内容并标记已停止。什么都还没输出的空占位直接撤掉。 */
-  const stopAiMessage = (messageId: string) => {
+  /* 引用稳定（只用函数式 setMessages）：useReplyStreamState 的阶段 effect 把它列为依赖，
+     每次渲染换新函数会让那个 effect 每帧重跑、反复清 pending。 */
+  const stopAiMessage = useCallback((messageId: string) => {
     setMessages((items) => items.flatMap((m) => {
       if (m.id !== messageId) return [m]
       const empty = !m.text && !m.thinking && !(m.executedTools?.length)
       return empty ? [] : [{ ...m, streaming: false, stopped: true }]
     }))
-  }
+  }, [])
   /* 结束流式态但不标失败：实时缓冲过期、要改读已保存的历史时用。空占位直接撤掉。 */
   const settleAiMessage = (messageId: string) => {
     setMessages((items) => items.flatMap((m) => {

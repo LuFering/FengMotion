@@ -756,8 +756,9 @@ html[data-theme="tactile"] #pane-flow .wb-tl-search[data-active] {
 
 @container (max-width: 760px) {
   .wb-tl-zoom-slider { display: none; }
+  /* 窄时让出位置的是「已选/选区」标签和片段名，选区时间始终保留（R5-F2） */
   .wb-tl-title,
-  .wb-tl-focus-pill .wb-tl-focus-range { display: none; }
+  .wb-tl-focus-pill .wb-tl-focus-label { display: none; }
   .wb-tl-head:has(.wb-tl-search:focus-within, .wb-tl-search[data-active]) .wb-tl-head-center { visibility: hidden; }
 }
 
@@ -784,6 +785,9 @@ html[data-theme="tactile"] #pane-flow .wb-tl-search[data-active] {
   max-height: none;
 }
 
+/* 时间线根节点可聚焦（承载 I / O 等快捷键）：鼠标点进来不画焦点环，键盘 Tab 进来才画，内描边不溢出容器 */
+.wb-tl:focus { outline: none; }
+.wb-tl:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--acc); }
 .fw-tl-slot > .wb-tl {
   flex: 1 1 auto;
   max-height: none;

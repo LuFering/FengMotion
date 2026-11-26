@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { StatusPill } from '@/features/reference/components/StatusPill'
-import { formatClock, formatDuration, ANALYSIS_FIELDS, type AnalysisKey, type ReferenceSegment } from '@/features/reference/model/referenceLibrary'
+import { formatClockRange, formatDuration, ANALYSIS_FIELDS, type AnalysisKey, type ReferenceSegment } from '@/features/reference/model/referenceLibrary'
 import { Icon } from '@/features/reference/components/RefIcon'
 import type { LocalSegment } from '@/features/reference/services/referenceApiService'
 import type { AnalysisGate } from '@/features/reference/hooks/useAnalysisGate'
@@ -65,7 +65,7 @@ export function RefAnalysisPanel({ addRefToPending, added, analyzeGate, current,
           <Icon name="star" />
         </button>
         <p className="rfc-panel-tc">
-          {formatClock(current.start)} – {formatClock(current.end)} · {formatDuration(current.end - current.start)}
+          {formatClockRange(current.start, current.end)} · {formatDuration(current.end - current.start)}
         </p>
       </header>
 

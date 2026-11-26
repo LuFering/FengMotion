@@ -1,0 +1,57 @@
+/* 成片卡：一层 .5px 细线、radius-lg，与文件改动 / 交付卡同一档；不加渐变、发光与阴影。 */
+.rc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 520px;
+  border: .5px solid var(--line);
+  border-radius: var(--radius-lg, 10px);
+  overflow: hidden;
+}
+.rc-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  object-fit: contain;
+}
+.rc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 6px 4px 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--tx2);
+}
+.rc-meta { min-width: 0; font-variant-numeric: tabular-nums; }
+.rc[data-kind="failed"] .rc-meta { color: var(--bad); }
+
+/* 运行中的创作回合：头部状态行与「停止」同一行 */
+.cv3-turn-run { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cv3-turn-run > .cv3-live-status { flex: 1 1 auto; min-width: 0; margin: 0; }
+
+/* 紧凑条（工作台左栏）：一行 —— 缩略图 · v3 · 0:05 · 在右侧播放 · 对比上一版。播放交给右侧监视器。 */
+.rc.rc-compact {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 6px 4px 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--tx2);
+}
+.rc-thumb {
+  flex: none;
+  width: 64px;
+  height: 36px;
+  border-radius: 6px;
+  background: #000;
+  object-fit: cover;
+  pointer-events: none;
+}
+.rc-compact .rc-meta { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }

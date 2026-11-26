@@ -14,12 +14,12 @@ import { prepareCreationEntry } from '@/features/creation/services/creationEntry
 import { setSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { Workbench } from '@/features/workbench/Workbench'
 import { Assets } from '@/features/assets/Assets'
-import { ProjectBar, PickProject } from '@/features/project/components/ProjectBar'
+import { ProjectBar } from '@/features/project/components/ProjectBar'
+import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { RenderDelivery } from '@/features/creation/RenderDelivery'
 import { FxLibrary } from '@/features/fx/FxLibrary'
 import { RefLibrary } from '@/features/reference/RefLibrary'
 import { Workflow } from '@/features/workflow/Workflow'
-import { StartCreation } from '@/features/creation/StartCreation'
 import { ProjectsHome } from '@/features/project/ProjectsHome'
 import { Conversation } from '@/features/chat/Conversation'
 import { TooltipProvider } from '@/shared/ui/tooltip'
@@ -44,6 +44,9 @@ import { installThemeDebug } from '@/app/themeDebug'
 
 type View = ViewId
 
+/** 窄于 lg（1024px）自动收起侧栏 */
+const NARROW_NAV_QUERY = '(max-width: 1023px)'
+
 export default function App() {
   return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent /></NavigationGuardProvider></LocalDocumentsBoundary>
 }
@@ -52,7 +55,8 @@ function AppContent() {
   const navigation = useNavigationGuard()
   const [projectHome,setProjectHome]=useState(false)
   /** 开发调试入口：?view=production&project=token 直接进工作台；普通访问不变。 */
-  const initialQuery = new URLSearchParams(window.location.search)
+  /* 只在首次渲染读一次：之后会清掉地址栏里的调试参数，深链逻辑仍要用到首次的值 */
+  const [initialQuery] = useState(() => new URLSearchParams(window.location.search))
   const initialView = initialQuery.get('view') as View | null
   /** 启动视图：?view= 参数 > 设置里的「默认进入视图」> 首页 */
   const [view, setView] = useState<View>(initialView && initialView in VIEW_META
@@ -73,10 +77,19 @@ function AppContent() {
   /* 调试入口：?session=<id> 直达某条会话（配合 ?view=conversation&project=）。
      会话列表加载完成后才认这个 id，否则会被「默认选第一条」的逻辑覆盖掉。 */
   const deepLinkSession = initialQuery.get('session')
+  /* 深链只生效一次：原先依赖整个 threads，会话列表每变一次就把用户新选的会话拉回深链那条 */
+  const deepLinkConsumed = useRef(false)
+  const activeAtStart = useRef(threads.activeId)
   useEffect(() => {
-    if (!deepLinkSession) return
-    /* 会话列表还没回来时先不动 —— 否则会被「默认选第一条」覆盖掉 */
-    if (!threads.sessions.some((s) => s.id === deepLinkSession)) return
+    if (!deepLinkSession || deepLinkConsumed.current) return
+    /* 会话列表还没回来时先不动 —— 否则会被「默认选第一条」覆盖掉。
+       但列表回来前用户已经手动换了会话，就以用户为准，深链作废。
+       所属项目由下方「当前项目跟着打开的对话走」effect 对齐。 */
+    if (!threads.sessions.some((s) => s.id === deepLinkSession)) {
+      if (threads.activeId && threads.activeId !== deepLinkSession && threads.activeId !== activeAtStart.current) deepLinkConsumed.current = true
+      return
+    }
+    deepLinkConsumed.current = true
     if (threads.activeId !== deepLinkSession) threads.setActiveId(deepLinkSession)
   }, [deepLinkSession, threads])
   /** 当前项目 —— 项目管理组的每个视图都要它 */
@@ -116,25 +129,22 @@ function AppContent() {
    *  3. 再次回退到当前 openProject 下最新活跃的一条会话；
    *  4. 若该项目暂无任何会话，则为 null。
    */
-  const activeWorkbenchSessionId = useMemo(() => {
-    if (!openProject) return null
-    if (threads.activeId) {
-      const s = threads.sessions.find((x) => x.id === threads.activeId)
-      if (s && s.projectId === openProject) return threads.activeId
-    }
+  /** 某项目「该用哪条会话」的唯一规则：当前激活（且属于该项目）→ 该项目上次在工作台用的 → 该项目最新一条。
+      工作台、项目总览「打开」、对话页「去工作台」三处共用，避免各自回退到「最新一条」把用户正在看的会话换掉。 */
+  const sessionForProject = useCallback((projectId: string | null): string | null => {
+    if (!projectId) return null
+    const own = (id: string | null | undefined) => !!id && threads.sessions.some((x) => x.id === id && x.projectId === projectId)
+    if (own(threads.activeId)) return threads.activeId
     try {
-      const saved = localStorage.getItem(`fengmotion:workbench-session:${openProject}`)
-      if (saved) {
-        const matched = threads.sessions.find((x) => x.id === saved && x.projectId === openProject)
-        if (matched) return saved
-      }
+      const saved = localStorage.getItem(`fengmotion:workbench-session:${projectId}`)
+      if (own(saved)) return saved
     } catch { /* 忽略存储不可用 */ }
-
     const projectSessions = threads.sessions
-      .filter((s) => s.projectId === openProject)
+      .filter((s) => s.projectId === projectId)
       .sort((a, b) => b.updatedAt - a.updatedAt)
     return projectSessions[0]?.id ?? null
-  }, [openProject, threads.activeId, threads.sessions])
+  }, [threads.activeId, threads.sessions])
+  const activeWorkbenchSessionId = useMemo(() => sessionForProject(openProject), [sessionForProject, openProject])
 
   /* 当前项目跟着打开的对话走。
      启动时会恢复上次打开的对话，但当前项目（openProject）只认地址栏，于是对话内容显示出来了，
@@ -160,17 +170,23 @@ function AppContent() {
     if (!projects.list.every((p) => threads.loadedProjects.has(p.id))) return
     autoOpened.current = true
     if (threads.activeId && threads.sessions.some((s) => s.id === threads.activeId)) return
+    /* 地址栏直达的会话已在列表里：交给深链 effect，不在同一帧再选「最新一条」把它顶掉
+       （两处同帧各调一次 setActiveId，后调的赢） */
+    if (deepLinkSession && threads.sessions.some((s) => s.id === deepLinkSession)) return
     const latest = [...threads.sessions].filter((s) => !s.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0]
     if (latest) threads.setActiveId(latest.id)
-  }, [projects.loading, projects.list, threads.loading, threads.loadedProjects, threads.sessions, threads.activeId, threads])
+  }, [projects.loading, projects.list, threads.loading, threads.loadedProjects, threads.sessions, threads.activeId, threads, deepLinkSession])
 
+  /** 记下某项目在工作台用的会话（键见契约 §5，只写属于该项目的会话） */
+  const rememberWorkbenchSession = (projectId: string, sessionId: string) => {
+    try { localStorage.setItem(`fengmotion:workbench-session:${projectId}`, sessionId) } catch { /* 忽略存储不可用 */ }
+  }
   const handleSelectWorkbenchSession = useCallback((sessionId: string) => {
     threads.setActiveId(sessionId)
-    if (openProject) {
-      try {
-        localStorage.setItem(`fengmotion:workbench-session:${openProject}`, sessionId)
-      } catch { /* 忽略存储不可用 */ }
-    }
+    /* 只把属于当前项目的会话记成该项目的工作台会话：
+       只点了项目头（换了 openProject）而激活会话还停在别的项目时，不能把它写进新项目的记忆 */
+    const owner = threads.sessions.find((x) => x.id === sessionId)?.projectId
+    if (openProject && owner === openProject) rememberWorkbenchSession(openProject, sessionId)
   }, [openProject, threads])
 
   /* 「返回项目目录」：项目列表页已移除，回「我的创作」（对话视图）。
@@ -197,25 +213,28 @@ function AppContent() {
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
   }, [navigation, openList])
-  /** 创作启动层（M1）：首页发送后带着草稿打开，null = 关闭
-      原型分支：首页发送改走项目对话视图（见 Home 的 onStart），启动层本体保留未删，
-      目前没有入口触发它；M1 去留待定案后再统一收口。 */
-  const [startDraft, setStartDraft] = useState<string | null>(null)
   const [homeTransfer, setHomeTransfer] = useState<{ sessionId: string; draft: string; files: { file: File; kind: 'file' | 'image' | 'video' }[]; intent: 'create' | 'chat' } | null>(null)
   const homeStarting = useRef(false)
   const homePreparedProject = useRef<string | null>(null)
-  /** 启动层刚建好的「本次制作」：双路径都落工作台，由工作台的任务面执行与呈现 */
-  const [pendingLaunch, setPendingLaunch] = useState<{ workflowId: string; projectId: string | null; autoRun: boolean } | null>(null)
-  /** 落工作台的统一入口：启动层与对话视图共用。
-      落点 = 工作台（创作者做片子的地方）；工作流编辑器只是方法工坊，
-      从工作台的「本次制作」深链回去，不再作为创作落点。 */
-  const handleLaunch = (r: { workflowId: string; projectId: string | null; autoRun: boolean }) => {
-    setPendingLaunch(r)
-    if (r.projectId) setOpenProject(r.projectId)
-    setStartDraft(null)
-    setView('production')
-  }
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /* 设置弹窗不是由 DialogTrigger 打开的，关闭后焦点会掉到 body：记下打开前的焦点，关闭时还回去 */
+  const settingsReturnFocus = useRef<HTMLElement | null>(null)
+  const openSettings = () => {
+    settingsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setSettingsOpen(true)
+  }
+  const closeSettings = () => {
+    setSettingsOpen(false)
+    const el = settingsReturnFocus.current
+    settingsReturnFocus.current = null
+    /* 弹窗有退场动画，卸载后 Radix 才把焦点交给 body：等弹窗真正离开 DOM 再还焦点（最多等 600ms） */
+    const startedAt = performance.now()
+    const tick = () => {
+      if (document.querySelector('.set-dlg') && performance.now() - startedAt < 600) { window.requestAnimationFrame(tick); return }
+      if (el?.isConnected && (document.activeElement === document.body || document.activeElement === null)) el.focus()
+    }
+    window.requestAnimationFrame(tick)
+  }
   const [settings, setSettings] = useState<Settings>(loadSettings)
   /* 更新状态文案。只在桌面壳里有；浏览器/开发态恒为 null。
      有值时在页面顶部显示一条窄条 —— 用户必须能看到「有新版本」，
@@ -230,7 +249,11 @@ function AppContent() {
 
   /** 切视图**不清**项目上下文：项目管理组的子视图（素材/交付）都挂在
       当前项目上；要回列表就走 openList()（项目条上的「全部项目」或总览的返回）。 */
-  const go = (v: string) => { if (v !== view || v === 'conversation') navigation.request(() => {if(v==='conversation')setProjectHome(false);setView(v as View)}) }
+  const go = (v: string) => {
+    /* 窄窗下侧栏是临时唤出的：选完去处就收回，不让它一直占着 68px */
+    if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+    if (v !== view || v === 'conversation') navigation.request(() => {if(v==='conversation')setProjectHome(false);setView(v as View)})
+  }
   /* 侧栏现在是「隐藏 / 显示」，不再做 68 ↔ 216 的展开切换：
      作者要求 logo 当开关 —— 工具型界面要的是"把导航让出来给画布"，
      半展开的图标轨既不省空间也没多给信息。
@@ -238,8 +261,25 @@ function AppContent() {
      状态记在 localStorage，刷新后保持用户的选择。 */
   const toggleNav = () => {
     const hidden = document.body.classList.toggle('hm-nav-hidden')
+    /* 窄窗下的收放是临时的：不写进偏好，窗口拉宽后回到用户在宽屏下的选择 */
+    if (window.matchMedia(NARROW_NAV_QUERY).matches) return
     try { localStorage.setItem('fengmotion:nav-hidden', hidden ? '1' : '0') } catch { /* 隐私模式下忽略 */ }
   }
+  /* 窄窗（< lg，1024px）自动收起侧栏，不硬挤：内容区让出 68px，左上角把手随时可唤回。
+     宽屏时恢复用户保存的选择。工作台全屏期间（出片面板收起）由工作台自己管导航显隐，这里不插手。 */
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW_NAV_QUERY)
+    const apply = () => {
+      if (document.body.classList.contains('wb-fullscreen-active')) return
+      if (mq.matches) { document.body.classList.add('hm-nav-hidden'); return }
+      let saved = false
+      try { saved = localStorage.getItem('fengmotion:nav-hidden') === '1' } catch { /* 忽略 */ }
+      document.body.classList.toggle('hm-nav-hidden', saved)
+    }
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [])
   /** 切主题：短暂加上 theme-switching，期间全局禁用过渡，各区块同一帧换色（样式见 styles/theme-v3.css） */
   const changeTheme = (theme: Settings['theme']) => {
     document.documentElement.classList.add('theme-switching')
@@ -257,12 +297,19 @@ function AppContent() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme)
     document.body.classList.add('studio-shell')   // 本产品所有视图都在 shell 内
-    /* 恢复上次的侧栏隐藏状态 */
-    try {
-      if (localStorage.getItem('fengmotion:nav-hidden') === '1') document.body.classList.add('hm-nav-hidden')
-    } catch { /* 忽略 */ }
+    /* 侧栏隐藏状态的恢复见上方「窄窗自动收起」effect */
     document.body.classList.toggle('flowon', view === 'production')
   }, [view, settings.theme])
+  /* 调试直达参数（?view=&project=&session=）只管首屏：用户一离开它指定的视图或项目就从地址栏清掉，
+     否则从「还没有打开的项目」点出口后地址仍停在原参数，一刷新又回到空态。 */
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    if (!q.has('view') && !q.has('project') && !q.has('session')) return
+    if (q.get('view') === view && (q.get('project') ?? null) === openProject) return
+    q.delete('view'); q.delete('project'); q.delete('session')
+    const rest = q.toString()
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
+  }, [view, openProject])
   /** 设置即改即存（loadSettings 读回；旧版 fengmotion:theme 由它迁移） */
   useEffect(() => { saveSettings(settings) }, [settings])
   /** 开发构建挂 window.__fengmotionTheme，给三主题验收用（契约见 app/themeDebug.ts）；生产构建不挂 */
@@ -334,7 +381,7 @@ function AppContent() {
     <TooltipProvider delayDuration={300}>
       <AppShell view={view as ViewId} onNavigate={go}
                 wallpaper={activeWallpaper}
-                onOpenSettings={() => setSettingsOpen(true)}
+                onOpenSettings={openSettings}
                 onToggleNav={toggleNav}>
 
         {/* 更新提示条。只在桌面壳报告状态时出现，用户点掉后不再显示。
@@ -346,7 +393,7 @@ function AppContent() {
           </div>
         )}
 
-        {/* 首页先准备真实项目/会话和带意图的草稿，不预先保存消息或起流。 */}
+        {/* 首页「开始」即发送：先建真实项目/会话并交接草稿与附件，对话页就绪后自动发送一次。 */}
         {view === 'home' && (
           <div id="pane-home">
             <Home projects={projects.list}
@@ -372,7 +419,7 @@ function AppContent() {
                   if (result.error || !result.session) throw new Error(result.error || '对话尚未准备好，请重试。')
                   sessionId = result.session.id
                 }
-                // Only prepare the draft. Sending always remains an explicit composer action.
+                // Hand the draft over; Conversation auto-sends it once when the composer is ready.
                 setSessionDraft(projectId, sessionId, { text: payload.draft, intentAction: payload.intent === 'create' ? 'modify' : 'query' })
                 setHomeTransfer({ sessionId, draft: payload.draft, files: payload.attachments, intent: payload.intent })
                 setOpenProject(projectId)
@@ -389,12 +436,13 @@ function AppContent() {
         {view === 'conversation' && (
           <div id="pane-conversation">
             <Conversation chat={chat}
+                          onOpenSettings={openSettings}
                           overviewOpen={projectHome}
                           onOverviewChange={setProjectHome}
                           projectOverview={projectHome ? <ProjectsHome embedded projects={projects.list} loading={projects.loading} error={projects.error} onRefresh={()=>void projects.refresh()}
                             onChat={()=>setProjectHome(false)}
                             onCreate={async()=>{const p=await projects.createBlank();const result=await threads.create({projectId:p.id});if(!result.session||result.error)throw new Error(result.error??'会话创建失败');setSessionDraft(p.id,result.session.id,{intentAction:'modify'});setOpenProject(p.id);setProjectHome(false)}}
-                            onOpen={(id,mode)=>{setOpenProject(id);const sid=threads.sessions.filter(s=>s.projectId===id).sort((a,b)=>b.updatedAt-a.updatedAt)[0]?.id;threads.setActiveId(sid??null);setProjectHome(false);setView(mode)}}/> : null}
+                            onOpen={(id,mode)=>{setOpenProject(id);threads.setActiveId(sessionForProject(id));setProjectHome(false);setView(mode)}}/> : null}
                           homeTransfer={homeTransfer}
                           onHomeTransferConsumed={() => setHomeTransfer(null)}
                           threads={threads}
@@ -428,7 +476,19 @@ function AppContent() {
                             if (openProject === id) setOpenProject(null)
                           }}
                           onOpenWorkbench={(sid) => {
-                            if (sid) handleSelectWorkbenchSession(sid)
+                            /* 进工作台跟着「正在看的那条会话」走：顶栏、正文都按会话所属项目显示，
+                               只展开别的项目分组（openProject 变了）不应把工作台带去那个项目。
+                               没传会话时按当前项目的规则取。 */
+                            const owner = sid ? threads.sessions.find((x) => x.id === sid)?.projectId ?? null : null
+                            if (sid && owner) {
+                              threads.setActiveId(sid)
+                              rememberWorkbenchSession(owner, sid)
+                              if (owner !== openProject) setOpenProject(owner)
+                              setView('production')
+                              return
+                            }
+                            /* 刚建好、还没进会话列表的会话：归属未知，按当前项目进，只激活不写记忆 */
+                            if (sid) threads.setActiveId(sid)
                             else if (activeWorkbenchSessionId) handleSelectWorkbenchSession(activeWorkbenchSessionId)
                             if (openProject) setView('production')
                           }} />
@@ -456,17 +516,7 @@ function AppContent() {
                        projectId={openProject!}
                        projects={projects.list}
                        onBack={openList}
-                       onSwitchProject={(id) => setOpenProject(id)}
-                       launch={pendingLaunch && pendingLaunch.projectId === openProject
-                         ? { workflowId: pendingLaunch.workflowId, autoRun: pendingLaunch.autoRun }
-                         : null}
-                       onOpenWorkflowEditor={(workflowId) => {
-                         try {
-                           localStorage.setItem('fm-open-workflow-v1', JSON.stringify({ id: workflowId, autoRun: false }))
-                         } catch { /* localStorage 不可用时仅跳视图 */ }
-                         setView('methods')
-                       }}
-                       onDismissLaunch={() => setPendingLaunch(null)} />
+                       onSwitchProject={(id) => setOpenProject(id)} />
           </div>
         )}
 
@@ -485,13 +535,18 @@ function AppContent() {
                             onOpenWorkbench={() => setView('production')} />
               )}
               {isSub && !current && view !== 'assets' && (
-                <PickProject onBack={openList} />
+                <EmptyState icon="folder-open" title="还没有打开的项目"
+                            body="发布与验收针对具体项目。先在「我的创作」里打开一个项目。"
+                            action={{ label: '去我的创作', onClick: openList }} />
               )}
               {/* 进入「工作台」但没有当前项目：原先这里什么都不渲染，
                   整页只剩侧栏 —— 看起来像白屏，用户不知道发生了什么。
                   明确告诉他还没选项目，并给一条回列表的路。 */}
               {view === 'production' && !current && (
-                <PickProject onBack={openList} />
+                <EmptyState icon="folder-open" title="还没有打开的项目"
+                            body="工作台要打开具体项目。先在「我的创作」里选一个项目或对话。"
+                            action={{ label: '去我的创作', onClick: openList }}
+                            secondary={{ label: '回首页新建', onClick: () => go('home') }} />
               )}
               {/* 创作资产是例外：既可作为项目内的上下文视图，
                   也可作为不带项目过滤的全局入口 */}
@@ -510,22 +565,10 @@ function AppContent() {
           </div>
         )}
         {/* 设置：居中弹窗（Esc / 遮罩 / X 关闭），即改即生效存本机 */}
-        <SettingsScreen open={settingsOpen} onClose={() => setSettingsOpen(false)}
+        <SettingsScreen open={settingsOpen} onClose={closeSettings}
                         settings={settings} onChange={setSettings}
                         onThemeChange={changeTheme} />
 
-        {/* 创作启动层：承接首页需求 → 建项目与工作流 → 落工作台呈现「本次制作」
-            （快速路径在工作台自动运行；专业路径只创建不运行） */}
-        {startDraft !== null && (
-          <StartCreation
-            initialDraft={startDraft}
-            projects={projects.list}
-            onClose={() => setStartDraft(null)}
-            onCreateProject={(input) => projects.create(input)}
-            onBrowseLibrary={(v) => { setStartDraft(null); setView(v) }}
-            onLaunch={handleLaunch}
-          />
-        )}
 
         {/* 新建项目不再走弹窗：左栏「新建项目」直接建出来并就地改名
             （dsh workspace.create 的语义 —— 只接管，不问片型/时长）。 */}

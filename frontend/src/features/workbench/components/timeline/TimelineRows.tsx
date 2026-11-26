@@ -160,8 +160,11 @@ export function TimelineRows(props: TimelineRowsProps) {
                   </button>
                 )}
                 <span className="wb-tl-track-type-icon" aria-hidden="true"><Icon size={13} /></span>
-                <span className="wb-tl-group-name">{group.label}</span>
-                <span className="wb-tl-group-count">{countText}</span>
+                {/* 轨道只写「场景 · 名称」；个数放悬停 */}
+                <span className="wb-tl-group-name">{single && group.tracks[0].clips.length === 1
+                  ? `${group.label} · ${group.tracks[0].clips[0].name}`
+                  : group.label}</span>
+                {!single && <span className="wb-tl-group-count">{countText}</span>}
                 {matches && hits > 0 && <span className="wb-tl-group-hits" title={`${hits} 处符合`}>{hits}</span>}
                 {changedSrcs.size > 0 && (
                   <button type="button" className="wb-tl-change-badge" title={`有 ${changedSrcs.size} 处改动，点一下跳到下一处`}

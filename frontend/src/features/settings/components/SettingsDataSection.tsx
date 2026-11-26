@@ -20,10 +20,20 @@ export interface SettingsDataSectionProps {
   setPrefs: React.Dispatch<React.SetStateAction<Record<string, ModelPrefs>>>
   settings: Settings
   stats: { count: number; bytes: number } | null
+  /** 统计读取失败（与读取中区分） */
+  statsFailed?: boolean
+  onRetryStats?: () => void
+}
+
+/* 字段缺失（旧后端 / 异常响应）时显示「—」，不把 undefined 漏到界面上 */
+function statsText(stats: { count: number; bytes: number }) {
+  const count = Number.isFinite(stats.count) ? `${stats.count} 项` : '— 项'
+  const bytes = Number.isFinite(stats.bytes) ? formatBytes(stats.bytes) : '—'
+  return `${count} · ${bytes}`
 }
 
 /** 设置页的数据分区：本机占用，设置的导出与导入，清除对话偏好、清空浏览器旧素材索引和恢复默认设置。 */
-export function SettingsDataSection({ backupInputRef, confirmWipe, notice, onChange, onPickBackup, onThemeChange, onWipeLibrary, setConfirmWipe, setNotice, setPrefs, settings, stats }: SettingsDataSectionProps) {
+export function SettingsDataSection({ backupInputRef, confirmWipe, notice, onChange, onPickBackup, onThemeChange, onWipeLibrary, setConfirmWipe, setNotice, setPrefs, settings, stats, statsFailed, onRetryStats }: SettingsDataSectionProps) {
   /* 恢复默认改为页内确认，与「清空旧素材索引」一致（原先是浏览器原生 confirm） */
   const [confirmReset, setConfirmReset] = useState(false)
   return (
@@ -32,7 +42,9 @@ export function SettingsDataSection({ backupInputRef, confirmWipe, notice, onCha
       <div className="set-group">
       <h4 className="set-subhead">本机占用</h4>
       <Row label="素材">
-        <span className="num">{stats ? `${stats.count} 项 · ${formatBytes(stats.bytes)}` : '读取中…'}</span>
+        {stats ? <span className="num">{statsText(stats)}</span>
+          : statsFailed ? <span className="set-stats-failed">读取失败{onRetryStats && <Button variant="ghost" size="sm" onClick={onRetryStats}>重试</Button>}</span>
+          : <span className="num">读取中…</span>}
       </Row>
       <Row label="设置与偏好" hint="仅存本机，不上传">
         <span className="num">JSON · 约 {settingsBytes()} KB</span>
@@ -113,7 +125,7 @@ export function SettingsDataSection({ backupInputRef, confirmWipe, notice, onCha
         </div>
       )}
       </div>
-      {notice && <p className="set-notice">{notice}</p>}
+      {notice && <p className="set-notice" role={/失败/.test(notice) ? "alert" : "status"} data-bad={/失败/.test(notice) || undefined}>{notice}</p>}
     </section>
   )
 }

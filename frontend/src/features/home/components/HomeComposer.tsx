@@ -4,6 +4,7 @@ import { HARNESSES, type ModelPrefs, type Harness } from '@/features/harness/mod
 import { AVAILABILITY_LABEL, type HarnessAvailability, type DshAccess, type HarnessListState } from '@/features/harness/hooks/useHarnesses'
 import type { Attachment, Workdir } from '@/features/home/Home'
 import type { HarnessModel, HarnessDescriptor } from '@/api/harnesses'
+import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
 
 export interface HomeComposerProps {
   addFiles: (files: File[], forced?: Attachment['kind']) => void
@@ -42,14 +43,14 @@ export interface HomeComposerProps {
   startError: string
   starting: boolean
   taRef: React.RefObject<HTMLTextAreaElement | null>
-  toast: string
   videoRef: React.RefObject<HTMLInputElement | null>
   workdirPath: string | null
   workdirs: Workdir[]
 }
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
-export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, phrase, phraseChunks, probe, readyCount, removeAttachment, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, toast, videoRef, workdirPath, workdirs }: HomeComposerProps) {
+export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, phrase, phraseChunks, probe, readyCount, removeAttachment, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
+  const ime = useImeGuard()
   return (
     <div className="hf-sample">
       <div className="hf-composer" data-drag={dragging || undefined}
@@ -108,9 +109,11 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
                       e.preventDefault()
                       addFiles(files)
                     }}
+                    {...ime.compositionProps}
                     onKeyDown={(e) => {
-                      /* Enter 发送（与下方提示一致）；中文输入法组字中不触发，Shift+Enter 换行 */
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      /* Enter 发送（与下方提示一致）；Shift+Enter 换行。
+                         输入法选词确认的 Enter（组字中 / keyCode 229 / compositionend 余波）不发送 */
+                      if (ime.isSubmitEnter(e)) {
                         e.preventDefault()
                         void send()
                       }
@@ -126,7 +129,6 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
             </div>
           )}
         </div>
-        {toast && <div className="hf-toast" role="status">{toast}</div>}
         <div className="hf-toolbar">
           <div className="hf-btnwrap">
             <button className="hf-ibtn" type="button" title="添加附件" aria-expanded={menu === 'add'}
@@ -189,7 +191,7 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
           <div className="hf-btnwrap hf-harnesswrap"
                data-connected={harnessState.state === 'available' || undefined}
                style={{ '--brand': harness.color } as React.CSSProperties}>
-            {/* 引擎按钮：接入 = 绿点 + 引擎图标 | 模型名；未接入 = 黄点 + 引擎图标 + 未接入AI */}
+            {/* 引擎按钮：接入 = 绿点 + 引擎图标 | 模型名；未接入 = 黄点 + 引擎图标 + 未接入（与设置页 AVAILABILITY_LABEL 同词） */}
             <button className="hf-harness" type="button" aria-haspopup="dialog"
                     data-off={notReady || undefined}
                     aria-expanded={menu === 'harness'} title={notReady ? '该引擎未接入' : '切换执行引擎'}
@@ -198,7 +200,7 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
                 <i aria-hidden="true" />
                 <span className="hf-harness-mark" aria-hidden="true"
                       style={{ '--brand': harness.color, maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` } as React.CSSProperties} />
-                {notReady ? <span className="hf-harness-off">未接入AI</span>
+                {notReady ? <span className="hf-harness-off">未接入</span>
                   : <><span className="hf-harness-div" aria-hidden="true" /><span className="hf-harness-model">{effectiveModel}</span></>}
               </span>
               <svg className="hf-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
@@ -292,22 +294,24 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
             )}
           </div>
           <button className="hf-send" type="button" disabled={starting || notReady || (!draft.trim() && !attachments.length)}
-                  title={starting ? '正在准备…' : notReady ? `${harness.name} 未接入` : '准备制作：带入需求后确认发送'}
-                  onClick={() => void send()} aria-label={starting ? '正在准备' : '准备制作'}>
+                  title={starting ? '正在准备…' : notReady ? `${harness.name} 未接入` : '开始制作：发送需求'}
+                  onClick={() => void send()} aria-label={starting ? '正在准备' : '开始制作'}>
             <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
           </button>
         </div>
       </div>
       {starting && <p className="hf-entry-status" role="status">正在准备项目与会话…</p>}
       {startError && <p className="hf-entry-error" role="alert">{startError}</p>}
-      <div className="hf-sample-hint" data-off={notReady || undefined}>
+      {/* 不可用原因常显（影响能不能发）；按键说明只在输入框聚焦或还空着时淡显（见 engine-picker.css） */}
+      <div className="hf-sample-hint" data-off={notReady || undefined}
+           data-empty={(!draft.trim() && !attachments.length) || undefined}>
         {notReady
           ? harnessState.state === 'misconfigured'
             ? `${harness.name} 配置有误，暂时不能发送`
             : harnessState.state === 'unknown'
               ? `${harness.name} 接入状态未知，暂时不能发送`
               : `${harness.name} 未接入，暂时不能发送`
-          : 'Enter 继续 · Shift + Enter 换行 · 支持拖放 / 粘贴文件'}
+          : 'Enter 发送 · Shift + Enter 换行 · 支持拖放 / 粘贴文件'}
       </div>
     </div>
   )

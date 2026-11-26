@@ -1,6 +1,5 @@
 import type * as React from 'react'
 import { useState, useMemo, useEffect } from 'react'
-import type { RailTab } from '@/features/workbench/model/workbenchConsole'
 import { TASK_STATUS_LABEL } from '@/shared/lib/status'
 import { initLibrary } from '@/features/assets/services/assetApiService'
 import { editorRenderVisuals } from '@/features/scene-editor/services/sceneRender'
@@ -20,15 +19,13 @@ export interface UseStageRailArgs {
   setRunsTick: React.Dispatch<React.SetStateAction<number>>
   sourceCreationBusy: boolean
   tasks: WorkbenchProps['tasks']
-  workflowRunning: boolean
   workflowsSnapshot: WorkflowDef[]
 }
 
-/** 工作台左栏与画面区的基础状态：栏目页签与选中产物、「正在制作」提示、本项目工作流与运行记录重读，进入时读取当前场景与编辑器试片。 */
-export function useStageRail({ editorExportTick, projectId, projectTask, remoteCreationBusy, setCurrentSceneState, setEditorPreviews, setRunsTick, sourceCreationBusy, tasks, workflowRunning, workflowsSnapshot }: UseStageRailArgs) {
+/** 工作台画面区的基础状态：选中产物、「正在制作」提示、本项目工作流与运行记录重读，进入时读取当前场景与编辑器试片。 */
+export function useStageRail({ editorExportTick, projectId, projectTask, remoteCreationBusy, setCurrentSceneState, setEditorPreviews, setRunsTick, sourceCreationBusy, tasks, workflowsSnapshot }: UseStageRailArgs) {
   // 调试直达：?artifact=artifact-content-contract 直接打开产物只读视图。
   const initialArtifact = new URLSearchParams(window.location.search).get('artifact')
-  const [railTab, setRailTab] = useState<RailTab>(initialArtifact ? 'artifacts' : 'overview')
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(initialArtifact)
   /* 「正在制作」：AI 任务此刻在哪个内容上。只认真的还在跑的状态（排队/执行/构建）——
      完成、停止、失败都不算在跑，整块随卡片一起不显示，左栏不常驻「暂无任务」。
@@ -45,7 +42,7 @@ export function useStageRail({ editorExportTick, projectId, projectTask, remoteC
   }, [projectTask])
 
   /* 素材种子：工作台进来先把内置素材写进 IndexedDB，
-     资料页和别处读的是同一份，不各读一张内存表。 */
+     资源选择器与素材库读的是同一份，不各读一张内存表。 */
   useEffect(() => {
     void initLibrary().catch(() => undefined)
   }, [])
@@ -62,7 +59,7 @@ export function useStageRail({ editorExportTick, projectId, projectTask, remoteC
      所以这里显式挂一个「重读」钩子 —— 运行开始和结束各调一次。
      只依赖 workflowsSnapshot 的话，跑完画面区还停在「这次制作还没开始跑」。 */
   const rereadRuns = () => setRunsTick((n) => n + 1)
-  const stageLive = Boolean(liveTask) || workflowRunning || sourceCreationBusy || remoteCreationBusy
+  const stageLive = Boolean(liveTask) || sourceCreationBusy || remoteCreationBusy
   useEffect(() => { let active = true; void editorRenderVisuals(projectId).then(items => { if (active) setEditorPreviews(items) }).catch(() => undefined); return () => { active = false } }, [projectId, editorExportTick])
   /* 打开工作台就读一次当前场景：让「场景版本 vN」从一开始就可信，
      而不是等到用户第一次提交后才知道改动会基于哪一版。
@@ -74,5 +71,5 @@ export function useStageRail({ editorExportTick, projectId, projectTask, remoteC
     })
     return () => { active = false }
   }, [projectId])
-  return { setSelectedArtifactId, rereadRuns, projectWorkflows, stageLive, selectedArtifactId, setRailTab, railTab, liveTask }
+  return { setSelectedArtifactId, rereadRuns, projectWorkflows, stageLive, selectedArtifactId, liveTask }
 }

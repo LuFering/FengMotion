@@ -1,7 +1,7 @@
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Menu01 } from '@untitledui/icons'
 import { useHarnessSelection, setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { JobPanel } from '@/features/chat/components/JobPanel'
 import { SubagentBadge } from '@/features/chat/components/SubagentBadge'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
@@ -19,7 +19,9 @@ import {
 import { Button } from '@/shared/ui/button'
 import { ViewSwitch } from '@/shared/components/ViewSwitch'
 import type { ProjectSummary } from '@/features/project/model/projects'
-import { setSessionDraft } from '@/features/chat/hooks/useDraftStore'
+import { getSessionDraft, setSessionDraft } from '@/features/chat/hooks/useDraftStore'
+import { applyListUpdate, resolveAttachmentBox, sameAttachmentOwner, type AttachmentBox } from '@/features/chat/model/draft/draftSync'
+import { isEquivalentAttachments } from '@/features/chat/model/draft/draftEquivalence'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
 import { useRoundOutcomes } from '@/features/chat/model/roundOutcomes'
 import { backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
@@ -38,11 +40,19 @@ import { ConversationComposerSeat } from '@/features/chat/components/conversatio
 import { ProjectTile } from '@/shared/components/ProjectTile'
 import { isUntitledSession, sessionDisplayTitle } from '@/features/chat/model/sessionDisplay'
 import { ConversationThread } from '@/features/chat/components/conversation/ConversationThread'
+import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
+import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
 import { ConversationSidebar } from '@/features/chat/components/conversation/ConversationSidebar'
+import { afterHomeAutoSubmit, decideHomeAutoSend, homeAutoSendNote, HOME_AUTO_SEND_GATE } from '@/features/chat/model/homeAutoSend'
 import '@/features/chat/styles/conversation.css'
 
 export interface ConversationProps {
+  /**
+   * 打开设置（AI 与模型）。可选：壳层接上后，引擎不可用时输入框旁出现「去设置」；
+   * 不传则只显示状态，不给入口（不在这里自行改视图）。
+   */
+  onOpenSettings?: () => void
   overviewOpen?: boolean
   onOverviewChange?: (open: boolean) => void
   projectOverview?: ReactNode
@@ -81,10 +91,13 @@ export function Conversation(props: ConversationProps) {
   const submissionInFlight = useRef(false)
   const [submitting, setSubmitting] = useState(false)
   const preparedEmptyProject = useRef<string | null>(null)
+  /** 「开始制作」在途闸门：同一帧连点时 projectPending 还是旧值，靠它保证只准备一次 */
+  const creationEntryInFlight = useRef(false)
   const [entryNote, setEntryNote] = useState<{ sessionId: string | null; text: string } | null>(null)
   /** 新建项目/开始制作失败（服务端拒绝/连不上）：明确的错误，不做乐观成功 */
   const [projectError, setProjectError] = useState<string | null>(null)
-  const showProjectError = (error: unknown) => setProjectError(error instanceof Error ? error.message : '项目操作失败')
+  /* 引用稳定：useSidebarUi 的确认回调把它列为依赖 */
+  const showProjectError = useCallback((error: unknown) => setProjectError(error instanceof Error ? error.message : '项目操作失败'), [])
   /** 服务端会话发送失败的原因（没有发出去）：显示在输入框上方，草稿保留可重试 */
   const [sendError, setSendError] = useState<string | null>(null)
   /** 服务端回复的如实说明（Agent 未接入等）：显示在最后一条用户消息下方。
@@ -130,9 +143,27 @@ export function Conversation(props: ConversationProps) {
      attachments=待发送附件；permission=权限模式（dsh preset.readOnly/workspaceWrite/fullAccess）；
      harnessId/model/prefs=引擎与模型配置（与首页共用同一份 data/harnesses）；
      composerMenu=当前展开的弹层（'add' 附件菜单 / 'perm' 权限 / 'model' 模型） */
-  const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
-  const attachmentsRef = useRef(attachments)
-  attachmentsRef.current = attachments
+  /* 附件连同它所属的草稿身份一起存（规则见 model/draft/draftSync）：
+     切会话那一帧不会把上一会话的附件当成当前会话的，回写也只写回附件自己那份草稿。
+     初始键为空，首次渲染就会按当前草稿键对齐（见下方 shownBox）。 */
+  const [attBox, setAttBox] = useState<AttachmentBox<ComposerAttachment>>({ key: '', list: [] })
+  const attBoxRef = useRef(attBox)
+  const attachmentsRef = useRef<ComposerAttachment[]>([])
+  /** 改当前会话的附件（发送、移除、素材投递都走这里）。 */
+  const setAttachments = useCallback<Dispatch<SetStateAction<ComposerAttachment[]>>>((update) => {
+    setAttBox((prev) => ({ ...prev, list: applyListUpdate(update, prev.list) }))
+  }, [])
+  /** 选文件那一刻绑定归属：上传结果回来时若已切走，写回发起上传的那份草稿。 */
+  const bindAttachmentSetter = useCallback((): Dispatch<SetStateAction<ComposerAttachment[]>> => {
+    const owner = attBoxRef.current
+    return (update) => {
+      if (sameAttachmentOwner(owner.key, attBoxRef.current.key)) {
+        setAttBox((prev) => (sameAttachmentOwner(owner.key, prev.key) ? { ...prev, list: applyListUpdate(update, prev.list) } : prev))
+        return
+      }
+      setSessionDraft(owner.projectId, owner.sessionId, (prev) => ({ attachments: applyListUpdate(update, prev.attachments as ComposerAttachment[]) }))
+    }
+  }, [])
   const activeSessionRef = useRef(props.activeSessionId)
   activeSessionRef.current = props.activeSessionId
   const engineSelection = useHarnessSelection()
@@ -190,7 +221,7 @@ export function Conversation(props: ConversationProps) {
       return true
     })
     return () => registerComposer(null)
-  }, [])
+  }, [setAttachments])
 
   /* 会话 ⇄ 当前对话的双向同步：
      - 切到另一条会话：把它的消息装进 chat（正在思考中不切，避免丢回复）
@@ -242,29 +273,37 @@ export function Conversation(props: ConversationProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeThread?.projectId, props.activeSessionId, activeIsServer])
 
-  // 维护当前会话 key 与切换保护锁，严格防止切换会话时旧会话附件被异步写入新草稿
-  const prevSessionKeyRef = useRef(sessionDraft.key)
-  const isSwitchingSessionRef = useRef(false)
+  /* 附件与草稿键对齐（渲染期完成，不等 effect）：
+     归属键与当前草稿键不一致（切会话、首次挂载）时，当场按当前键从存储同步读取，
+     绝不沿用上一会话的列表。同键（含 StrictMode 重挂载重跑）原样保留，
+     首页交接进来的附件不会被存储里的旧值冲掉。 */
+  const draftTarget = { key: sessionDraft.key, projectId: activeThread?.projectId, sessionId: props.activeSessionId }
+  const shownBox = resolveAttachmentBox(attBox, draftTarget, () => (
+    draftTarget.sessionId ? getSessionDraft(draftTarget.projectId, draftTarget.sessionId).attachments as ComposerAttachment[] : []
+  ))
+  if (shownBox !== attBox) setAttBox(shownBox)
+  const attachments = shownBox.list
+  attBoxRef.current = shownBox
+  attachmentsRef.current = attachments
 
-  // 切换会话时，从 sessionDraft 恢复未发送附件
+  /* 回写：附件只写回它自己所属的那份草稿（内存库保留原生 File，持久化规则见 draftPersistence）。
+     归属键随列表一起存，切换那一帧不会把 A 的附件写进 B，也不会把 B 的空列表写回 A。 */
   useEffect(() => {
-    isSwitchingSessionRef.current = true
-    prevSessionKeyRef.current = sessionDraft.key
-    setAttachments(sessionDraft.draft.attachments || [])
-    const timer = setTimeout(() => {
-      isSwitchingSessionRef.current = false
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [sessionDraft.key])
+    if (!attBox.key) return
+    setSessionDraft(attBox.projectId, attBox.sessionId, { attachments: attBox.list })
+  }, [attBox])
 
-  // 附件变化时同步回 sessionDraft 内存库（保留原生 File 对象）
-  // 严格隔离：仅在非切换会话期间，且当前 key 匹配时允许写回当前草稿，依赖项精简杜绝多余刷新
-  const { updateDraft, key: draftSessionKey } = sessionDraft
+  /* 外部改了同一份草稿（例如发送成功后 clearSentPartsOnly 清掉了已发出的附件）：同步回界面。
+     必须放在回写之后、并直接读存储：回写在同一次提交里先把本地变化写进去，
+     这里比较时存储已是最新，不会把用户刚加的附件当成「外部变化」撤回。 */
   useEffect(() => {
-    if (isSwitchingSessionRef.current) return
-    if (prevSessionKeyRef.current !== draftSessionKey) return
-    updateDraft({ attachments })
-  }, [attachments, draftSessionKey, updateDraft])
+    const box = attBoxRef.current
+    if (!box.key || box.key !== sessionDraft.key || !box.sessionId) return
+    const stored = getSessionDraft(box.projectId, box.sessionId).attachments as ComposerAttachment[]
+    if (!isEquivalentAttachments(stored, box.list)) {
+      setAttBox((prev) => (prev.key === box.key ? { ...prev, list: stored } : prev))
+    }
+  }, [sessionDraft.draft, sessionDraft.key])
 
   // 实时获取当前会话所属项目的最新工程版本，用于过期警示核验（支持会话切换与窗口激活实时校准）
   const [stageLeadVersion, setStageLeadVersion] = useState<number | null>(null)
@@ -293,8 +332,24 @@ export function Conversation(props: ConversationProps) {
   useEffect(() => {
     refreshProjectVersion()
     window.addEventListener('focus', refreshProjectVersion)
-    return () => window.removeEventListener('focus', refreshProjectVersion)
-  }, [refreshProjectVersion, activeThread?.id])
+    /* 出了新版本（本页发起的创作、流式回复的自动渲染、工作台）：立刻重读，目标胶囊跟上 */
+    const off = onProjectRendered((event) => { if (event.projectId === activeThread?.projectId) refreshProjectVersion() })
+    return () => { window.removeEventListener('focus', refreshProjectVersion); off() }
+  }, [refreshProjectVersion, activeThread?.id, activeThread?.projectId])
+  /* 本会话正在跑的创作任务：输入框据此给停止键 */
+  const creationTurns = useCreationTurns(activeThread?.projectId, props.activeSessionId)
+  const [creationStopping, setCreationStopping] = useState<string | null>(null)
+  const runningCreation = creationTurns.running
+  const creationRun = runningCreation ? {
+    stopping: creationStopping === runningCreation.requestId,
+    stop: () => {
+      setCreationStopping(runningCreation.requestId)
+      void creationTurns.cancel(runningCreation).catch((err: unknown) => {
+        setCreationStopping(null)
+        setSendError(`没能停止制作：${err instanceof Error ? err.message : String(err)}`)
+      })
+    },
+  } : null
   /* 进服务端会话时读一次详情（GET /chat-sessions/{id}），用服务端的最新标题/更新时间/
      消息计数校准列表里的那份。只补读一次：这是补充刷新，不是数据来源 —— 失败时列表
      里的元数据照常显示，只是标出「不是最新」，由用户决定要不要重试。 */
@@ -492,11 +547,16 @@ export function Conversation(props: ConversationProps) {
     }
   }
   const firstBrief = userMessages[0]?.text ?? ''
-  const currentProject = props.projects.find((p) => p.id === props.openProject) ?? null
-  /* 标题优先用当前项目名：左栏选项目之后，这里应该跟着变，
-     否则用户会不知道现在聊的是哪一支片子 */
+  /* 顶栏的项目与会话必须是同一个对象：有当前会话时一律取它所属的项目，
+     不取 openProject —— 在切换器里只展开别的项目、还没选会话时，openProject 已经变了，
+     会拼出「新项目头像 + 旧项目会话名」。没有当前会话时才退回 openProject。 */
+  const currentProject = activeThread
+    ? props.projects.find((p) => p.id === activeThread.projectId) ?? null
+    : props.projects.find((p) => p.id === props.openProject) ?? null
   const title = currentProject?.name ?? (usableName(firstBrief).slice(0, 14) || '未命名创作')
   const headTitle = activeThread && !isUntitledSession(activeThread) ? sessionDisplayTitle(activeThread) : title
+  /* 会话名与项目名相同（未命名会话兜底成项目名）时只写一次 */
+  const headSession = currentProject && headTitle !== currentProject.name ? headTitle : null
 
   /**
    * 当前会话的全部工具调用（历史 + 本轮实时）。
@@ -543,6 +603,8 @@ export function Conversation(props: ConversationProps) {
       /* Esc 先关面板里的小菜单，再关面板 */
       if (rowMenu || viewMenu) { setRowMenu(null); setViewMenu(false); return }
       setSideOpen(false)
+      /* 键盘关面板：焦点回到切换按钮，不落到 body 上 */
+      switchRef.current?.querySelector<HTMLElement>('.cv3-switch-btn')?.focus()
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('keydown', onKeyDown)
@@ -638,7 +700,7 @@ export function Conversation(props: ConversationProps) {
   }, [pending, toBottom])
 
   /* ── 输入区派生值 ── */
-  const { harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens })
+  const { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens })
 
   /**
    * 服务端会话的回复流（SSE）。
@@ -655,19 +717,68 @@ export function Conversation(props: ConversationProps) {
 
   /** 发送失败的原因（人话优先；网络/未找到/内容不合规各有说法）。 */
   const { send, retrySaveReply, retryLastRound, submit } = useSendMessage({ activeIsServer, activeSessionRef, activeThread, attachments, chat, effectiveEffort, effectiveModel, harnessId, idemKeyRef, idemTextRef, inputRef, messages, mountedRef, pending, projectPending, props, replySaveRetry, selectedHarness, servedRef, sessionDraft, setAttachments, setPending, setReplySaveRetry, setSendError, setStageLeadVersion, setSubmitting, startServerReply, submissionInFlight })
-  const { addFiles } = useComposerFiles({ mountedRef, setAttachments })
+  const { addFiles } = useComposerFiles({ mountedRef, setAttachments, bindSetter: bindAttachmentSetter })
   const transferredHomeSession = useRef<string | null>(null)
+  /* 首页「开始」= 显式发送（契约 §6.1）。分两步：
+     ① 消费交接：写草稿、入队附件、登记「待自动发送」；此刻附件还在上传、草稿也可能没同步，不能直接发。
+     ② 下面的 effect 每次渲染按 decideHomeAutoSend 判定：就绪了才走与发送键同一条 submit；
+        引擎不可用、输入被锁、附件失败、发送报错都停下，草稿与附件原样保留，只说明原因。
+     「只发一次」由按 sessionId 绑定的模块级闸门保证（StrictMode 双跑、依赖跳变、重挂载都不会重发）。 */
+  const [homeAutoSend, setHomeAutoSend] = useState<{ sessionId: string; expectedText: string; expectedFiles: number } | null>(null)
+  /** 交接附件已到齐过的会话：之后用户自己移除附件，不再傻等数量 */
+  const homeFilesArrived = useRef<string | null>(null)
   useEffect(() => {
     const transfer = props.homeTransfer
     if (!transfer || transfer.sessionId !== props.activeSessionId || transferredHomeSession.current === transfer.sessionId) return
     transferredHomeSession.current = transfer.sessionId
     chat.setDraft(transfer.draft)
-    setEntryNote({ sessionId: transfer.sessionId, text: transfer.intent === 'create' ? '项目已准备好，确认下方需求后发送，即可开始制作。' : '想法已带入，发送后进入讨论，不修改工程。' })
     for (const item of transfer.files) addFiles([item.file], item.kind)
+    if (!HOME_AUTO_SEND_GATE.has(transfer.sessionId)) {
+      setHomeAutoSend({ sessionId: transfer.sessionId, expectedText: transfer.draft, expectedFiles: Math.min(transfer.files.length, 6) })
+    }
     props.onHomeTransferConsumed?.()
     // 一次性交接，避免重渲染或 StrictMode 重复上传。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.homeTransfer, props.activeSessionId])
+  /* 判定读的是这一刻的全部现状（草稿、附件、引擎、锁、错误），任何一项变化都要重判；
+     发送本身由闸门保证只有一次。submit 每次渲染都是新函数，不进依赖（重判已由上面这些值驱动）。 */
+  const engineUnavailable = engineStatus ? `${engineStatus.name} ${engineStatus.label}` : null
+  useEffect(() => {
+    if (!homeAutoSend) return
+    const sid = homeAutoSend.sessionId
+    const decision = decideHomeAutoSend({ ...homeAutoSend, fired: HOME_AUTO_SEND_GATE.has(sid) }, {
+      activeSessionId: props.activeSessionId ?? null,
+      isServerSession: activeIsServer,
+      messagesLoaded: activeIsServer ? activeMessagesLoaded : true,
+      userMessageCount: userMessages.length,
+      draftText: sessionDraft.draft.text,
+      attachments,
+      filesArrived: homeFilesArrived.current === sid,
+      engine: { checking: engineChecking, unavailable: engineUnavailable },
+      busy: { locked: pending || stopping, settling: submitting || projectPending || submissionInFlight.current },
+      sendError,
+    })
+    if (decision.kind === 'idle') return
+    if (decision.kind === 'wait') {
+      if (decision.filesArrived) homeFilesArrived.current = sid
+      return
+    }
+    if (decision.kind === 'send') {
+      homeFilesArrived.current = sid
+      /* 与用户按发送键完全同一条路径（LeiBoxComposer.onSubmit → submit） */
+      if (!HOME_AUTO_SEND_GATE.claim(sid)) return
+      /* submit 结束立刻核对：没发出去就停下，不留在「等结果」（skipped 不会带来任何状态变化） */
+      const halted = afterHomeAutoSubmit(submit(decision.text))
+      if (!halted) return
+      setHomeAutoSend(null)
+      if (!halted.shownInComposer) setEntryNote({ sessionId: sid, text: homeAutoSendNote(halted.reason) })
+      return
+    }
+    setHomeAutoSend(null)
+    /* 原因已由输入框红字显示（sendError）时不再在上方重复一遍 */
+    if (decision.kind === 'stop' && !decision.shownInComposer) setEntryNote({ sessionId: sid, text: homeAutoSendNote(decision.reason) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeAutoSend, props.activeSessionId, activeIsServer, activeMessagesLoaded, userMessages.length, sessionDraft.draft.text, attachments, engineChecking, engineUnavailable, pending, stopping, submitting, projectPending, sendError])
   const onPickFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     addFiles(Array.from(e.target.files ?? []), undefined, () => { e.target.value = '' })
   }
@@ -723,7 +834,9 @@ export function Conversation(props: ConversationProps) {
   }
 
   const startCreationFromEmpty = async () => {
-    if (projectPending) return
+    /* state 拦不住同一帧的连点（两次都读到旧的 false）：用 ref 闸门保证只建一个项目 / 一条会话 */
+    if (projectPending || creationEntryInFlight.current) return
+    creationEntryInFlight.current = true
     setProjectPending(true)
     setSendError(null)
     // Snapshot the complete draft before changing sessions; never move an old target.
@@ -745,7 +858,10 @@ export function Conversation(props: ConversationProps) {
       setEntryNote({ sessionId: prepared.sessionId, text: '项目已准备好，写下需求并发送，即可开始制作。' })
     } catch (error) {
       setSendError(error instanceof Error ? error.message : '项目尚未准备好，请重试。')
-    } finally { setProjectPending(false) }
+    } finally {
+      creationEntryInFlight.current = false
+      setProjectPending(false)
+    }
   }
 
   return (
@@ -762,7 +878,9 @@ export function Conversation(props: ConversationProps) {
                       title={currentProject ? `${currentProject.name} · ${headTitle}` : headTitle}
                       onClick={() => setSideOpen((o) => !o)}>
                 {currentProject ? <ProjectTile name={currentProject.name} size="xs" /> : <UiIcon icon={Menu01} size="sm" className="cv3-switch-icon" />}
-                <span className="cv3-crumb-text">{headTitle}</span>
+                {currentProject && <span className="cv3-crumb-project">{currentProject.name}</span>}
+                {currentProject && headSession && <span className="cv3-crumb-sep" aria-hidden="true">/</span>}
+                {(!currentProject || headSession) && <span className="cv3-crumb-text">{currentProject ? headSession : headTitle}</span>}
                 <UiIcon icon={SemIcons.collapse} size="xs" className="cv3-switch-caret" />
               </button>
               {sidePresence && (
@@ -865,6 +983,7 @@ export function Conversation(props: ConversationProps) {
             backendModels={backendModels}
             composerContextUsage={composerContextUsage}
             composerHarnesses={composerHarnesses}
+            engineStatus={engineStatus}
             harnessLoading={harnessLoading}
             composerMeterPanel={composerMeterPanel}
             composerPromptTokens={composerPromptTokens}
@@ -886,6 +1005,7 @@ export function Conversation(props: ConversationProps) {
             setThinking={setThinking}
             stageLeadVersion={stageLeadVersion}
             stopping={stopping}
+            creationRun={creationRun}
             streamStopRef={streamStopRef}
             submit={submit}
             submitting={submitting}

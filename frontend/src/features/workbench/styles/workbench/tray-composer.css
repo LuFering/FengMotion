@@ -16,6 +16,8 @@
   border-bottom: 1px solid var(--line);
 }
 .fw-tray-hd .mini { height: 26px; padding: 0 9px; font-size: 11px }
+/* 底栏只剩「执行过程」一页：标题用文字，不再是一组分段按钮 */
+.fw-tray-title { font-size: 12px; font-weight: 600; color: var(--fg) }
 .tray-note { color: var(--warn) }   /* 「演示数据」是提醒，用等待色 */
 .fw-tray-body { padding: 8px 10px }
 .fw-tray-empty {
@@ -27,47 +29,6 @@
   line-height: 1.6;
   color: var(--dim);
 }
-/* 「变更审阅」= 每一轮提交了什么、和上一轮比改了什么。
-   托盘只有 172px 高，滚动交给外面的 .fw-scroll，这里只管排版。 */
-.wb-changes { display: flex; flex-direction: column; gap: 6px }
-/* 说明行：为什么这一栏没有文件清单。比内容弱一档，不抢每轮记录 */
-.wb-changes-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
-  padding: 2px 2px 4px;
-  color: var(--dim);
-  font-size: 10.5px;
-  line-height: 15px;
-}
-.wb-round {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: var(--hole);
-}
-.wb-round-hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 11px; color: var(--dim) }
-.wb-round-hd b { color: var(--fg); font-weight: 600 }
-.wb-round-hd .num { font-size: 10.5px; color: var(--ph) }
-/* 版本标：这一轮改的是哪一版，别和轮次数字混在一起 */
-.wb-round-ver { padding: 0 5px; border-radius: 4px; background: var(--surf); color: var(--ph); font-size: 10.5px }
-.wb-round-on { margin-left: auto; color: var(--ph); font-size: 10.5px }
-/* 意见原文：一行截断，完整内容放 title，托盘里不铺开会把列表挤没 */
-.wb-round-prompt {
-  margin: 0;
-  color: var(--fg);
-  font-size: 11px;
-  line-height: 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wb-round-scale,
-.wb-round-diff { margin: 0; font-size: 10.5px; line-height: 15px; color: var(--dim) }
-.wb-round-diff { color: var(--ph) }
 
 .fw-tray-row {
   display: grid;
@@ -149,18 +110,6 @@
 .wb-switch-menu > button > em { margin-left: auto; font-style: normal; font-size: 10.5px; color: var(--ph) }
 .wb-switch-all { margin-top: 3px; border-top: 1px solid var(--line) !important; border-radius: 0 0 5px 5px !important }
 
-.fw-rail-tabs .mini { flex: 1; height: 28px; font-size: 11px; }
-
-.fw-artifacts {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 4px 2px;
-  overscroll-behavior: contain;
-}
 .fw-artifact {
   display: flex;
   align-items: center;

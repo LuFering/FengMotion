@@ -14,12 +14,15 @@
  * （见下方 fitStyle），让它以输入框的自然高度嵌进对话页。
  */
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { HARNESSES } from '@/features/harness/model/harnesses'
 import '@/features/chat/styles/components/leibox-composer.css'
 import { type MountFn, writeComposerText } from '@/features/chat/components/leibox/leiboxEngine'
 import { useContextPopover } from '@/features/chat/components/leibox/useContextPopover'
 import { useLeiBoxMount } from '@/features/chat/components/leibox/useLeiBoxMount'
+import { applyComposerOverrides, composerShadowOf, setCustomAddButton } from '@/features/chat/components/leibox/leiboxOverrides'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 
 declare global {
   interface Window {
@@ -120,6 +123,12 @@ export interface LeiBoxComposerProps {
    * 模型按钮显示骨架，而不是引擎自带的占位 ✦；探测失败也会变回假，骨架不会一直转。
    */
   harnessLoading?: boolean
+  /**
+   * 当前引擎不可用时的状态词（取自 harness 的 AVAILABILITY_LABEL：未接入 / 配置有误 / 状态未知）。
+   * 有值时模型胶囊显示「引擎名 · 状态词」，不再只剩官方的「选择模型」占位；null / 不传 = 照旧。
+   * 可选字段，工作台等其他调用方不传则外观不变。
+   */
+  engineStatusLabel?: string | null
   /** 当前引擎 id */
   harness?: string
   /** 用户在抽屉里换了引擎 */
@@ -139,6 +148,25 @@ export interface LeiBoxComposerProps {
   onDraftChange?: (text: string) => void
   /** 即时刷写回调（切页、失焦、发送前强刷，避免防抖遗漏） */
   onFlush?: (text: string) => void
+  /**
+   * 占位词。官方包写死「尽管问...」且无挂载参数，由包装层在 Shadow DOM 里替换（leiboxOverrides）。
+   * 随发送模式变化：修改「描述要怎么改…」、只提问「问点什么…」（见 sendPlan.composerPlaceholderFor）。
+   */
+  placeholder?: string
+  /**
+   * 输入框内左下「+」的菜单项（R5 F4-1）。官方「+」只会点开本机文件选择（悬停文字「添加文件」），
+   * 包装层不读它选的附件；传了本项时，官方「+」在原位隐藏（保留占位），由本组件在同一位置画一个
+   * 带这些菜单项的「+」。不传 = 照旧显示官方「+」（对话页）。
+   */
+  addMenu?: ComposerAddMenuItem[]
+}
+
+/** 输入框「+」菜单的一项。 */
+export interface ComposerAddMenuItem {
+  id: string
+  label: string
+  disabled?: boolean
+  onSelect: () => void
 }
 
 export function LeiBoxComposer({
@@ -151,6 +179,7 @@ export function LeiBoxComposer({
   selectedModel,
   harnesses,
   harnessLoading = false,
+  engineStatusLabel = null,
   harness,
   onHarnessChange,
   modelsByHarness,
@@ -166,25 +195,23 @@ export function LeiBoxComposer({
   canStop = false,
   stopping = false,
   onUserInput,
+  placeholder,
+  addMenu,
 }: LeiBoxComposerProps) {
+  const customAdd = Boolean(addMenu && addMenu.length > 0)
   const hostRef = useRef<HTMLDivElement>(null)
   const instanceRef = useRef<ReturnType<MountFn> | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const latestTextRef = useRef<string>(draft ?? '')
   const draftRef = useRef(draft)
-  draftRef.current = draft
   const draftChangeRef = useRef(onDraftChange)
-  draftChangeRef.current = onDraftChange
   const flushRef = useRef(onFlush)
-  flushRef.current = onFlush
   /* 停止回调：挂载 effect 只跑一次，闭包会捕获旧的 onStop，
      所以和 flush/submit 一样用 ref 转发最新值。 */
   const stopRef = useRef(onStop)
   const userInputRef = useRef(onUserInput)
-  userInputRef.current = onUserInput
-  stopRef.current = onStop
   const canStopRef = useRef(canStop)
-  canStopRef.current = canStop
+  const placeholderRef = useRef(placeholder)
   const [localEffort, setLocalEffort] = useState('medium')
   /* 绑定完成时用一次 setState 触发重渲染，好让下面「每次渲染都校验」的
      草稿回填 effect 立刻有机会跑一次（官方组件异步挂载，光靠 draft 变化不够）。 */
@@ -204,19 +231,31 @@ export function LeiBoxComposer({
   const ringRef = useRef<HTMLButtonElement>(null)
   /* 回调放 ref：挂载只发生一次，不能因 props 变化重建组件 */
   const submitRef = useRef(onSubmit)
-  submitRef.current = onSubmit
   const modelsRef = useRef(models)
-  modelsRef.current = models
   const selectedRef = useRef(selectedModel)
-  selectedRef.current = selectedModel
   const hzRef = useRef({ harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing, harnessLoading })
-  hzRef.current = { harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing, harnessLoading }
   const modelCbRef = useRef(onModelChange)
-  modelCbRef.current = onModelChange
   const thinkCbRef = useRef(onThinkingChange)
-  thinkCbRef.current = onThinkingChange
+  /* 「最新值」ref 在每次提交后同步，而不是在渲染期写（渲染期读写 ref 不纯，
+     并发渲染被丢弃时会留下没提交的值）。布局 effect 先于本组件所有普通 effect
+     与官方组件的事件回调执行，读到的仍是本次渲染的最新 props。故意不写依赖数组。 */
+  useLayoutEffect(() => {
+    draftRef.current = draft
+    draftChangeRef.current = onDraftChange
+    flushRef.current = onFlush
+    stopRef.current = onStop
+    userInputRef.current = onUserInput
+    canStopRef.current = canStop
+    placeholderRef.current = placeholder
+    submitRef.current = onSubmit
+    modelsRef.current = models
+    selectedRef.current = selectedModel
+    hzRef.current = { harnesses, harness, onHarnessChange, modelsByHarness, effectiveEffort, modelTrigger, showContextRing, harnessLoading }
+    modelCbRef.current = onModelChange
+    thinkCbRef.current = onThinkingChange
+  })
 
-  useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef })
+  useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef, hostRef, hzRef, instanceRef, latestTextRef, modelCbRef, modelsRef, placeholderRef, remountTick, selectedRef, setLocalEffort, setTextareaReady, stopRef, submitRef, textareaRef, thinkCbRef, userInputRef })
 
   /**
    * 把外部草稿写回官方组件的 textarea。
@@ -246,6 +285,42 @@ export function LeiBoxComposer({
   useEffect(() => {
     instanceRef.current?.update?.({ busy: canStop ? busy : false, stopping })
   }, [busy, stopping, canStop])
+
+  /* 「+」菜单（R5 F4-1）：传了菜单项就让官方「+」原位隐藏，自己的「+」跟着它的坐标走。
+     官方工具条会因模型名、宽度变化挪位，所以宽度变化与 shadow 内节点变化时都重新量。 */
+  const [addAnchor, setAddAnchor] = useState<{ left: number; top: number } | null>(null)
+  useEffect(() => {
+    const host = hostRef.current
+    const shadow = composerShadowOf(host)
+    if (!host || !shadow) return
+    let frame = 0
+    const place = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const next = setCustomAddButton(shadow, host, customAdd)
+        setAddAnchor((prev) => (prev?.left === next?.left && prev?.top === next?.top ? prev : next))
+      })
+    }
+    place()
+    if (!customAdd) return () => cancelAnimationFrame(frame)
+    const ro = new ResizeObserver(place)
+    ro.observe(host)
+    const mo = new MutationObserver(place)
+    mo.observe(shadow, { childList: true, subtree: true })
+    window.addEventListener('resize', place)
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+      mo.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [customAdd, textareaReady, remountTick])
+
+  /* 模式切换时立刻换占位词（挂载期的观察者只在 DOM 变化时补写） */
+  useEffect(() => {
+    const shadow = composerShadowOf(hostRef.current)
+    if (shadow) applyComposerOverrides(shadow, placeholder)
+  }, [placeholder, textareaReady])
 
   /**
    * 工程任务运行中（busy 为真但停不了）时，锁住整个输入框。
@@ -279,8 +354,10 @@ export function LeiBoxComposer({
     if (prevCanStopRef.current === canStop) return
     prevCanStopRef.current = canStop
     /* 官方实例没有暴露「重新绑定回调」的入口，只能重建。
-       重建前把当前文本留住，重建后由草稿回填 effect 写回去。 */
-    const text = textareaRef.current?.value ?? draftRef.current ?? ''
+       重建前把当前文本留住，重建后由草稿回填 effect 写回去。
+       受控时以外部草稿为准：发送后草稿已清空，但 textarea 里的原话可能还没被回填 effect 清掉，
+       此时（回复流刚登记、canStop 翻转）若读 textarea，会把已发出的原话带进新实例并写回草稿。 */
+    const text = draftRef.current !== undefined ? draftRef.current : (textareaRef.current?.value ?? '')
     instanceRef.current?.destroy?.()
     instanceRef.current = null
     textareaRef.current = null
@@ -331,6 +408,22 @@ export function LeiBoxComposer({
     if (harnessLoading) composer.setAttribute('data-harness-loading', '')
     else composer.removeAttribute('data-harness-loading')
   }, [harnessLoading, textareaReady, remountTick])
+
+  /* 引擎不可用：模型胶囊的文字由官方词条「选择模型」写死（composer.selectModel，挂载参数改不了），
+     所以在 composer 上挂 data-engine-status 与一个字符串变量，由 leiboxStyles 把胶囊文字换成状态词。
+     时机与上面的骨架标记相同：等 textarea 就绪或重挂载后再同步。 */
+  useEffect(() => {
+    const surface = hostRef.current?.querySelector('[data-motion-surface]') as HTMLElement | null
+    const composer = surface?.shadowRoot?.querySelector('.original-composer-container') as HTMLElement | null
+    if (!composer) return
+    if (engineStatusLabel) {
+      composer.setAttribute('data-engine-status', '')
+      composer.style.setProperty('--lbx-engine-status', JSON.stringify(engineStatusLabel))
+    } else {
+      composer.removeAttribute('data-engine-status')
+      composer.style.removeProperty('--lbx-engine-status')
+    }
+  }, [engineStatusLabel, textareaReady, remountTick])
 
   /* 上下文数据后到（一轮跑完才有），所以单独一个 effect 推给官方组件。
      官方 update() 内部会整包合并并重渲染，圆圈与它自己的分档面板一起刷新。 */
@@ -399,6 +492,23 @@ export function LeiBoxComposer({
               {contextPanel}
             </div>
           )}
+        </div>
+      ) : null}
+      {/* 自己的「+」：盖在官方「+」原位（官方那枚已隐藏但保留占位） */}
+      {customAdd && addAnchor ? (
+        <div className="lbx-addwrap" style={{ left: addAnchor.left, top: addAnchor.top }}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="lbx-addbtn" aria-label="引用与清空" title="引用资源 / 清空引用">
+                <UiIcon icon={SemIcons.plus} size="sm" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top">
+              {addMenu!.map((item) => (
+                <DropdownMenuItem key={item.id} disabled={item.disabled} onClick={item.onSelect}>{item.label}</DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       ) : null}
     </div>

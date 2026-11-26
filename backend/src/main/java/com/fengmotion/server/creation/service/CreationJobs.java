@@ -128,6 +128,8 @@ public class CreationJobs implements ProjectCreationActivity {
                 .put("height",media==null?0:media.height()).put("fps",media==null?0:media.fps());
         result.set("resources",json.valueToTree(out.resources()));
         result.put("requestId",request.requestId()).put("userMessageId",request.userMessageId());
+        // 原样回显修改范围（契约 §12.2），前端据此核对实际执行的范围。
+        if(request.scope()!=null) result.set("scope",json.valueToTree(request.scope()));
         return result;
     }
     private void finish(String id,String state,JsonNode result,String error){
@@ -151,7 +153,7 @@ public class CreationJobs implements ProjectCreationActivity {
         if(active.containsKey(id)&&!Set.of("edited","rendered","awaiting_info","failed","cancelled").contains(state))state=cancellations.contains(id)?"cancelling":task==null?"accepted":"running";
         else if("accepted".equals(state)||"running".equals(state)){
             if(task!=null&&Set.of("edited","rendered","awaiting_info").contains(task.status())){
-                ObjectNode recovered=json.createObjectNode();recovered.put("state",task.status());recovered.put("reply",task.reply());recovered.put("artifactPath",task.artifactPath());if(task.version()!=null)recovered.put("version",task.version());recovered.put("agentMs",0);recovered.put("width",0);recovered.put("height",0);recovered.put("fps",0);recovered.put("durationInFrames",0);recovered.put("requestId",id);recovered.put("userMessageId",task.userMessageId());
+                ObjectNode recovered=json.createObjectNode();recovered.put("state",task.status());recovered.put("reply",task.reply());recovered.put("artifactPath",task.artifactPath());if(task.version()!=null)recovered.put("version",task.version());recovered.put("agentMs",0);recovered.put("width",0);recovered.put("height",0);recovered.put("fps",0);recovered.put("durationInFrames",0);recovered.put("requestId",id);recovered.put("userMessageId",task.userMessageId());if(req.hasNonNull("scope"))recovered.set("scope",req.get("scope"));
                 finish(id,task.status(),recovered,null);return get(projectId,id);
             }
             state="interrupted";

@@ -56,6 +56,10 @@ export function ConversationSidebar({ archiveFilter, collapsedGroups, createProj
     const rows = panelRef.current?.querySelectorAll<HTMLElement>(
       '.cv3-side-top, .cv3-new-chat, .cv3-side > .cv3-side-hint, .cv3-side > .cv3-side-error, .cv3-group-row, .cv3-session, .cv3-group-body > .cv3-side-hint, .cv3-side-list > .cv3-side-hint')
     rows?.forEach((row, i) => row.style.setProperty('--i', String(i)))
+    /* 打开即把焦点放进面板：优先当前会话行，其次「新对话」—— 键盘用户不必从页面顶部 Tab 进来 */
+    const first = panelRef.current?.querySelector<HTMLElement>('.cv3-session[aria-current="true"]')
+      ?? panelRef.current?.querySelector<HTMLElement>('.cv3-new-chat')
+    first?.focus({ preventScroll: true })
   }, [])
   return (
     <aside ref={panelRef} className="cv3-side" data-state={state} role="dialog" aria-label="项目与对话">

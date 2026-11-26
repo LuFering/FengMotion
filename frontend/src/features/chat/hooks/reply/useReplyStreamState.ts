@@ -29,7 +29,27 @@ export function useReplyStreamState({ chat, props, setReplyNote }: UseReplyStrea
   const [stopping, setStopping] = useState(false)
 
   const loadMessages = props.threads.loadMessages
+  /* chat 每次渲染都是新对象，不能整个进依赖；stopAiMessage 本身引用稳定（useChat 里 useCallback） */
+  const stopAiMessage = chat.stopAiMessage
   const handledStreamPhaseRef = useRef<{ phase: string; sessionId?: string | null }>({ phase: 'idle' })
+
+  /**
+   * Agent 当前阶段。
+   *
+   * 正文由 `delta` 逐 token 到达（见后端 §11），所以这里的阶段只负责回答
+   * 「模型在想、还是在跑工具」。工具阶段额外带 `callId` / `arguments`：
+   * 后端把 DSH 的 `tool/call` 结构化透传过来了，界面才有机会显示
+   * 「在跑哪个工具、参数是什么」，而不是只有一句「正在调用工具」。
+   *
+   * 声明放在 clearRoundTrace 之前：后者引用 setAgentPhase，先定义后使用。
+   */
+  const [agentPhase, setAgentPhase] = useState<{
+    phase: string
+    label?: string
+    callId?: string
+    arguments?: string
+    isError?: boolean
+  } | null>(null)
 
   /**
    * 清空「本轮」的过程痕迹：工具调用、token 用量、上下文分档、当前阶段。
@@ -73,7 +93,7 @@ export function useReplyStreamState({ chat, props, setReplyNote }: UseReplyStrea
         const confirmed = chatStreamManager.takeConfirmedStop(props.activeSessionId)
         if (confirmed) {
           /* 保留半截回复并标「已停止」；后端在 /stop 返回前已存好，重读历史拿到持久的那条 */
-          if (confirmed.aiMessageId) chat.stopAiMessage(confirmed.aiMessageId)
+          if (confirmed.aiMessageId) stopAiMessage(confirmed.aiMessageId)
           setReplyNote(REPLY_STOPPED_NOTE)
           void loadMessages(props.activeSessionId, { force: true })
         }
@@ -90,7 +110,7 @@ export function useReplyStreamState({ chat, props, setReplyNote }: UseReplyStrea
         setReplyNote(`没有拿到回复：${streamInfo.error}`)
       }
     }
-  }, [streamInfo.phase, streamInfo.startedAt, streamInfo.error, props.activeSessionId, loadMessages])
+  }, [streamInfo.phase, streamInfo.startedAt, streamInfo.error, props.activeSessionId, loadMessages, stopAiMessage, setReplyNote])
   /**
    * 每秒自增一次，只为驱动思考态计时器的重渲染。
    *
@@ -106,21 +126,6 @@ export function useReplyStreamState({ chat, props, setReplyNote }: UseReplyStrea
     const timer = window.setInterval(() => setTick((n) => n + 1), 1000)
     return () => window.clearInterval(timer)
   }, [pending])
-  /**
-   * Agent 当前阶段。
-   *
-   * 正文由 `delta` 逐 token 到达（见后端 §11），所以这里的阶段只负责回答
-   * 「模型在想、还是在跑工具」。工具阶段额外带 `callId` / `arguments`：
-   * 后端把 DSH 的 `tool/call` 结构化透传过来了，界面才有机会显示
-   * 「在跑哪个工具、参数是什么」，而不是只有一句「正在调用工具」。
-   */
-  const [agentPhase, setAgentPhase] = useState<{
-    phase: string
-    label?: string
-    callId?: string
-    arguments?: string
-    isError?: boolean
-  } | null>(null)
 
   /**
    * 本轮的完整工具调用记录。

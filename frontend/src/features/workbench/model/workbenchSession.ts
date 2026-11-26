@@ -11,7 +11,7 @@ import type { TaskRequest } from '@/api/studioApi'
  *      工作台  .wb-/.fw-  工具面板（--surf/--hole/--line）—— 平、密、6px 圆角
  *    工作台要能长时间盯着干活，所以**不用纸、不用大圆角、不用阴影**。
  *
- * 三栏：场景列表（.fw-ing）/ 监看器（.fw-canvas）/ 对话设置（.fw-bar）
+ * 两栏：控制台（.open-workbench-conversation，页签栏沿用 .fw-ing-hd；原场景列表已删）/ 监看器（.fw-canvas）
  */
 
 /**

@@ -1,9 +1,8 @@
 import type * as React from 'react'
 import { ConsoleChrome } from '@/features/workbench/components/ConsoleChrome'
 import { SceneVersionPanel } from '@/features/workbench/components/SceneVersionPanel'
-import { WorkbenchReviewDesk } from '@/features/workbench/components/WorkbenchReviewDesk'
-import { BriefPanel } from '@/features/workbench/components/BriefPanel'
-import { TaskRecordPanel } from '@/features/workbench/components/TaskRecordPanel'
+import { BriefDrawer } from '@/features/workbench/components/console/BriefDrawer'
+import { RecordPanel } from '@/features/workbench/components/console/RecordPanel'
 import { RightPanel } from '@/features/workbench/components/RightPanel'
 import { clearRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/useTimelineManifest'
@@ -20,7 +19,7 @@ import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchRevie
 import { useWorkbenchExport } from '@/features/workbench/hooks/stage/useWorkbenchExport'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
-import type { BriefSection } from '@/features/workbench/components/BriefDetailWorkspace'
+import type { BriefSection } from '@/features/workbench/components/console/BriefDrawer'
 import type { ModificationConstraints, AgentReference } from '@/api/studioApi'
 import type { ProjectSceneState } from '@/api/taskClient'
 import type { Session } from '@/features/chat/hooks/useSessions'
@@ -39,7 +38,6 @@ export interface WorkbenchConsoleProps {
   cancelTaskAndHold: ReturnType<typeof useWorkbenchSubmit>['cancelTaskAndHold']
   chat: WorkbenchProps['chat']
   clearReferences: ReturnType<typeof useTargetReferences>['clearReferences']
-  closeEdit: () => void
   constraints: ModificationConstraints
   continueOpinion: ReturnType<typeof useReviewOpinionLocate>['continueOpinion']
   currentProjectRef: ReturnType<typeof useTimeRangeTarget>['currentProjectRef']
@@ -119,89 +117,42 @@ export interface WorkbenchConsoleProps {
   toggleReferenceRole: ReturnType<typeof useTargetReferences>['toggleReferenceRole']
   unsavedReplies: { userMessageId: string; reply: string; sessionId: string; requestId?: string }[]
   viewedPreview: ReturnType<typeof useVisualSelection>['viewedPreview']
-  workflowRunning: boolean
 }
 
 /**
- * 工作台右栏：按页签在对话、版本、修改审阅、创作要求和执行记录之间切换内容，
- * 场景编辑态下改为提示并提供返回对话的入口。
+ * 工作台左栏（控制台）：页签「对话 / 版本 / 记录」切换内容，「创作要求」是覆盖在左栏上的抽屉；
+ * 场景编辑态下只保留页签，内容区不再渲染（出口是编辑器的「返回工作台」或任一页签）。
  */
-export function WorkbenchConsole({ adjustPendingConfirm, boundSessionId, briefSection, cancelQueued, cancelTaskAndHold, chat, clearReferences, closeEdit, constraints, continueOpinion, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, locateReviewOpinion, onNavigate, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectRecords, projectSessions, projectTask, projectVersion, projectVersionNumber, projectWorkflows, range, realModifyBusy, realModifyError, realRenderBusy, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, selectedTaskRecordId, sessionDraft, setBoundSessionId, setBriefSection, setCanvasView, setComparison, setComparisonAt, setConstraints, setEditMode, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedArtifactId, setSelectedTaskRecordId, setSelectedVisual, setSideTab, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, taskReturnTab, threads, toggleReferenceRole, unsavedReplies, viewedPreview, workflowRunning }: WorkbenchConsoleProps) {
+export function WorkbenchConsole({ adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onNavigate, openReview, openTaskRecords, pendingSubmits, projectId, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, range, realModifyBusy, realModifyError, realRenderBusy, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setConstraints, setEditMode, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedArtifactId, setSelectedVisual, setSideTab, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, taskReturnTab, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
   return (
     <div className="open-workbench-conversation">
       {/* 标题与页签栏是这一列所有面板共用的底座：
-          对话 / 创作要求 / 执行记录 / 版本 / 修改审阅 都在这条页签上，
+          对话 / 版本 / 记录 都在这条页签上，
           切换时只换下面的内容区，导航本身在任何情况下（包括编辑态）均不消失。 */}
       <ConsoleChrome
         sideTab={sideTab}
+        editing={editMode}
         onChange={(next) => { if (editMode) setEditMode(false); selectSideTab(next) }}
-        sessions={projectSessions}
-        currentSessionId={currentSession?.id}
-        onSelectSession={(sid) => {
-          setBoundSessionId(sid)
-          onSelectSession?.(sid)
-        }}
-        projectName={projectName}
       />
-      {editMode ? (
-        <div className="fw-scroll flex flex-col h-full p-4">
-          <div className="font-medium text-sm text-[var(--tx)]">场景对象与属性</div>
-          <p className="text-xs text-[var(--tx2)] mt-2 leading-relaxed">
-            当前正在右侧工作区编辑 Remotion 场景。点击上方“对话”或任意页签可随时退出编辑态返回对话。
-          </p>
-          <div className="mt-4">
-            <button
-              type="button"
-              className="text-xs px-3 py-1.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] hover:border-[color-mix(in_srgb,var(--acc)_40%,transparent)] transition-colors"
-              onClick={closeEdit}
-            >
-              退出编辑，返回对话
-            </button>
-          </div>
-        </div>
-      ) : sideTab === 'versions' ? (
+      {/* 创作要求：项目菜单打开（sideTab 'brief' / 旧 'settings'），抽屉覆盖在左栏上，下面仍是对话 */}
+      <BriefDrawer projectId={projectId} review={review}
+        open={!editMode && (sideTab === 'brief' || (sideTab as string) === 'settings')}
+        onClose={() => selectSideTab('chat')} />
+      {/* 编辑态：控制台只留上面的页签；场景对象与属性在右侧编辑器里，出口是编辑器的「返回工作台」或任一页签。 */}
+      {editMode ? null : sideTab === 'versions' ? (
         <SceneVersionPanel projectId={projectId} scene={currentSceneState} versions={sceneVersions}
           viewedVersion={viewedPreview?.origin === 'scene' ? viewedPreview.revision : undefined}
           onView={(visual) => showPreview(visual)}
           onCompare={(left, right) => { setEditMode(false); setSelectedArtifactId(null); setSelectedVisual(null); setComparison([left, right]); setComparisonAt(null); setTrayOpen(false) }}
           onClose={() => { selectSideTab('chat'); void sceneVersions.refresh(true) }}/>
-      ) : sideTab === 'review' ? (
-        <WorkbenchReviewDesk projectId={projectId} review={review} visuals={stage.visuals} viewedId={viewedPreview?.id}
-          onClose={() => { focusFeedback() }} onDiscuss={focusFeedback}
-          onView={showPreview} onCompare={(left, right, opinion) => {
-            setEditMode(false); setSelectedArtifactId(null); setComparison([left, right]); setTrayOpen(false)
-            const at = opinion?.request.references?.find((ref) => ref.role === 'target') ?? effectiveTarget
-            setComparisonAt(at.kind === 'preview' && 'timeSeconds' in at ? { timeSeconds: at.timeSeconds, bbox: at.bbox } : null)
-          }}
-          onLocate={locateReviewOpinion}
-          onContinue={continueOpinion}/>
-      ) : sideTab === 'brief' || (sideTab as string) === 'settings' ? (
-        <BriefPanel
-          review={review}
-          onDiscuss={focusFeedback}
-          activeSection={briefSection}
-          onSelectSection={(sec) => {
-            setBriefSection(sec)
-            setCanvasView('brief')
-          }}
-        />
-      ) : sideTab === 'task' ? (
-        <TaskRecordPanel
-          activeTask={projectTask?.task ?? null}
-          records={projectRecords}
-          cancelTask={cancelTaskAndHold}
-          selectedTaskId={selectedTaskRecordId}
-          onSelectTaskId={(id) => {
-            setSelectedTaskRecordId(id)
-            setCanvasView('task')
-          }}
-          onResumeRequest={(request) => {
-            setReferences(structuredClone(request.references ?? [])); setConstraints(structuredClone(request.constraints)); setScope(request.scope); setWorkbenchDraftText(request.prompt); focusFeedback()
-          }}
-          onDiscuss={focusFeedback}
-        />
+      ) : sideTab === 'task' || sideTab === 'review' ? (
+        /* 记录：创作任务 + 出片任务（后端真实列表），出了版本的挂审阅状态 */
+        <RecordPanel projectId={projectId} onShowVersion={(v) => {
+          const visual = stage.visuals.find((x) => x.origin === 'scene' && x.revision === v)
+          if (visual) showPreview(visual)
+        }} />
       ) : (
-        <RightPanel sourceMode={!!filmProject?.ready || projectWorkflows.length > 0 || !currentSceneState?.initialized} realModifyBusy={realModifyBusy || realRenderBusy || workflowRunning || remoteCreationBusy} realModifyError={realModifyError}
+        <RightPanel sourceMode={!!filmProject?.ready || projectWorkflows.length > 0 || !currentSceneState?.initialized} realModifyBusy={realModifyBusy || realRenderBusy || remoteCreationBusy} realModifyError={realModifyError}
                    projectVersion={projectVersion}
                    projectVersionNumber={projectVersionNumber}
                    projectVersionAuthoritative={projectVersion.authoritative}
@@ -218,7 +169,7 @@ export function WorkbenchConsole({ adjustPendingConfirm, boundSessionId, briefSe
                    currentSession={currentSession}
                    /* 工程任务（改工程/渲染/工作流/远程）不能用会话流停止，
                       单独传下去，让输入框只在「确实能停」时显示停止键。 */
-                   engineeringBusy={realModifyBusy || realRenderBusy || workflowRunning || remoteCreationBusy || sourceCreationBusy}
+                   engineeringBusy={realModifyBusy || realRenderBusy || remoteCreationBusy || sourceCreationBusy}
                    onNotice={setNotice}
                    onRetryMessages={(sid) => void threads?.loadMessages(sid, { force: true })}
                    isSessionLoading={currentSession && threads ? threads.isSessionLoadingMessages(currentSession.id) : false}
@@ -248,6 +199,7 @@ export function WorkbenchConsole({ adjustPendingConfirm, boundSessionId, briefSe
                      setEditMode(false); setSelectedArtifactId(null); setComparison([before, after]); setTrayOpen(false)
                    }}
                    onShowPreview={(visual) => showPreview(visual)}
+                   versionVisuals={stage.visuals.filter((x) => x.origin === 'scene')}
                    onClearRange={() => { range.reset(); setLoopSpan(false) }}
                    onResetScope={() => { setScope('project'); setTargetReference(currentProjectRef) }}
         />

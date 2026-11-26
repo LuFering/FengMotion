@@ -7,6 +7,7 @@ import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 import type { ProjectSceneState } from '@/api/taskClient'
 import type { AgentReference } from '@/api/studioApi'
+import { matchReviewVisual, opinionIdentity } from '@/features/workbench/hooks/review/reviewVisualMatch'
 
 export interface UseReviewOpinionLocateArgs {
   appendWorkbenchDraftText: (extra: string) => void
@@ -43,19 +44,10 @@ export interface UseReviewOpinionLocateArgs {
 export function useReviewOpinionLocate({ appendWorkbenchDraftText, capturedPreview, clearTimeRange, focusFeedback, previewMediaRef, previewReady, projectId, range, sceneVersions, sessionDraft, setComparison, setCurrentSceneState, setEditMode, setNotice, setPendingReviewLocate, setPreviewLocation, setPreviewTime, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, showPreview, stage, tasks, viewedPreview }: UseReviewOpinionLocateArgs) {
   const continueOpinion = (opinion: ReviewOpinion) => {
     // 1. 若本轮修改产出了新版本，核查新版本画面来源并切换供用户审视最新画面
-    let afterVisual: StageVisual | undefined = undefined
-    if (opinion.resultVisualId) {
-      afterVisual = stage.visuals.find((v) => v.id === opinion.resultVisualId)
-    } else if (typeof opinion.resultVersion === 'number') {
-      const expectedOrigin = opinion.resultOrigin ?? 'scene'
-      afterVisual = stage.visuals.find((v) => v.revision === opinion.resultVersion && v.origin === expectedOrigin)
-      if (!afterVisual) {
-        const matches = stage.visuals.filter((v) => v.revision === opinion.resultVersion)
-        if (matches.length === 1 && matches[0].origin === 'scene') {
-          afterVisual = matches[0]
-        }
-      }
-    }
+    /* 与审阅台同一套匹配：核对具体序列、唯一性与生成时间，同号重算的新产物不算这条意见的结果。 */
+    const resultIdentity = opinionIdentity(opinion, 'result')
+    const resultMatch = resultIdentity ? matchReviewVisual(stage.visuals, resultIdentity) : null
+    const afterVisual: StageVisual | undefined = resultMatch?.visual ?? undefined
 
     if (afterVisual && viewedPreview?.id !== afterVisual.id) {
       showPreview(afterVisual)
@@ -80,6 +72,9 @@ export function useReviewOpinionLocate({ appendWorkbenchDraftText, capturedPrevi
     appendWorkbenchDraftText(next)
     if (typeof opinion.resultVersion === 'number' && afterVisual) {
       setNotice(`已为你打开最新版本（v${opinion.resultVersion}）。新版时间轴与画面可能已变动，请在播放器中重新核对或圈定新目标后再提交。`)
+    } else if (resultMatch?.failure) {
+      /* 结果画面绑不上（同号重算 / 已清理）：留在当前画面并说明原因，不自动切到同号新产物 */
+      setNotice(`${resultMatch.message}已保留在当前画面，请核对修改目标后提出补充意见。`)
     } else {
       setNotice('上一轮未生成新版本画面，已保留在当前画面。请核对修改目标后提出补充意见。')
     }
@@ -95,32 +90,19 @@ export function useReviewOpinionLocate({ appendWorkbenchDraftText, capturedPrevi
 
     const previewTarget = target.kind === 'preview' ? target : null
 
-    // 1. 严格核对基准版本：有 ID 严格按 ID 查，查不到直接提示画面不可用，绝不退回按版本号瞎猜！
-    let targetVisual: StageVisual | undefined = undefined
-    const knownId = opinion.baseVisualId || previewTarget?.source?.visualId
-    if (knownId) {
-      targetVisual = stage.visuals.find((v) => v.id === knownId)
-      if (!targetVisual) {
-        setNotice(`该意见关联的画面（${knownId}）已不可用，无法还原原版画面。未在当前版本展示旧选框。`)
-        return
-      }
-    } else if (typeof opinion.baseVersion === 'number') {
-      const expectedOrigin = opinion.baseOrigin ?? 'scene'
-      targetVisual = stage.visuals.find((v) => v.revision === opinion.baseVersion && v.origin === expectedOrigin)
-      if (!targetVisual) {
-        const matches = stage.visuals.filter((v) => v.revision === opinion.baseVersion)
-        if (matches.length === 1 && matches[0].origin === 'scene') {
-          targetVisual = matches[0]
-        }
-      }
-      if (!targetVisual) {
-        setNotice(`该意见关联的基准版本（v${opinion.baseVersion}）已不可用，无法还原原版画面。未在当前版本展示旧选框。`)
-        return
-      }
-    } else {
+    // 1. 严格核对基准画面：与审阅台同一套匹配（具体序列、唯一性、文件指纹、生成时间）。
+    //    同号重算、历史源缺失、来源无法区分时一律不定位，绝不把旧选框套到别的画面上。
+    const baseIdentity = opinionIdentity(opinion, 'base')
+    if (!baseIdentity) {
       setNotice('该意见历史记录未关联有效版本或画面，无法定位。')
       return
     }
+    const baseMatch = matchReviewVisual(stage.visuals, baseIdentity)
+    if (!baseMatch.visual) {
+      setNotice(`${baseMatch.message}未在当前画面展示旧选框。`)
+      return
+    }
+    const targetVisual: StageVisual = baseMatch.visual
 
     // 2. 准备定位信息
     setComparison(null)

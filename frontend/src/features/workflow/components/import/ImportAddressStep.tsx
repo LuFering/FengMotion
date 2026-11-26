@@ -89,6 +89,7 @@ export function ImportAddressStep({ onImported }: { onImported: (res: ImportSkil
         <div className="gi-alert" data-tone="bad" role="alert">
           <b>没有导入</b>
           <ul>{errors.map((m, i) => <li key={i}>{m}</li>)}</ul>
+          <p className="gi-muted">地址已保留，核对后可以直接再点「导入」。</p>
         </div>
       )}
 

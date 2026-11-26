@@ -7,4 +7,3 @@
 @import "./workbench/remotion-edit.css";       /* P0.2 Remotion 编辑 */
 @import "./workbench/bench-pass1.css";         /* Bench · Pass 1：平面分区、单一材质层 */
 @import "./workbench/scene-inspector.css";     /* 场景检查器 */
-@import "./workbench/project-files.css";       /* 项目文件产物 */

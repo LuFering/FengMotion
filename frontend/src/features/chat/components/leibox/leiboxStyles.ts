@@ -254,6 +254,24 @@ export const PILL_CSS = `
 .original-composer-container[data-harness-loading] .fm-model-trigger::after,
 .original-composer-container[data-harness-loading] .fm-model-square::after { display:none !important; }
 @keyframes lbx-model-skel { from { background-position:100% 0; } to { background-position:0% 0; } }
+
+/* 引擎不可用（LeiBoxComposer 挂 data-engine-status，状态词放在 --lbx-engine-status）：
+   官方胶囊只会写「选择模型」，看不出原因。这里把模型名换成状态词（未接入 / 配置有误 / 状态未知），
+   用警示色描边、停掉流光，强度短标也藏起来 —— 引擎不可用时强度没有意义。
+   读屏仍读官方 aria-label；可见文字由宿主的 title 与输入框旁的「去设置」入口补充。 */
+.original-composer-container[data-engine-status] .fm-model-trigger:not(.fm-model-square) {
+  border-color:color-mix(in srgb,#d08a2c 55%,var(--theme-border,#e5e7eb)) !important;
+  background:color-mix(in srgb,#d08a2c 8%,var(--theme-bg,#fff)) !important;
+  box-shadow:none !important;
+}
+.original-composer-container[data-engine-status] .fm-model-trigger::after { display:none !important; }
+.original-composer-container[data-engine-status] .fm-model-name { font-size:0 !important; }
+.original-composer-container[data-engine-status] .fm-model-name::before {
+  content:var(--lbx-engine-status);
+  font-size:12px;
+  color:color-mix(in srgb,#d08a2c 85%,var(--theme-fg,#1f2937));
+}
+.original-composer-container[data-engine-status] .fm-model-name + span { display:none !important; }
 @media (prefers-reduced-motion: reduce) {
   .original-composer-container[data-harness-loading] .fm-model-trigger,
   .original-composer-container[data-harness-loading] .fm-model-square { animation:none; }

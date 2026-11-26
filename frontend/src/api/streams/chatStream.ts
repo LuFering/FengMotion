@@ -7,6 +7,9 @@ import { isRecord, delay } from './streamUtils'
 
 /* ============================ 对话回复流 ============================ */
 
+/** render 帧：契约类型之外再认 `edited`（实时预览开着时后端只改工作稿）。 */
+export type ChatStreamRenderFrame = Omit<ChatStreamRender, 'state'> & { state: ChatStreamRender['state'] | 'edited' }
+
 export interface ChatStreamHandlers {
   onDelta?: (messageId: string, delta: string, replaceFrom?: number) => void
   /**
@@ -15,8 +18,8 @@ export interface ChatStreamHandlers {
    */
   onReasoning?: (messageId: string, delta: string, position?: { textOffset: number; order: number }) => void
   onCompleted?: (message: ChatMessage) => void
-  /** 这一轮改动了工程，后端自动渲染的进度；源码没变时不会调用。 */
-  onRender?: (render: ChatStreamRender) => void
+  /** 这一轮改动了工程，后端自动渲染的进度；源码没变时不会调用。`edited` = 只改了工作稿、没出片。 */
+  onRender?: (render: ChatStreamRenderFrame) => void
   /**
    * 用户主动停止了一轮。
    *
@@ -173,7 +176,8 @@ export function openChatSessionStream(
       }
       case 'render': {
         const r = payload as { state?: unknown; version?: unknown; artifactPath?: unknown; message?: unknown }
-        if (r.state === 'rendering' || r.state === 'rendered' || r.state === 'failed' || r.state === 'skipped') {
+        /* edited：实时预览开着时后端只改工作稿、不出片 —— 也要转发，否则界面以为这一轮什么都没发生 */
+        if (r.state === 'rendering' || r.state === 'rendered' || r.state === 'failed' || r.state === 'skipped' || r.state === 'edited') {
           handlers.onRender?.({
             type: 'render',
             state: r.state,

@@ -110,7 +110,7 @@ export function useSessionCreate({ begin, commitSessions, end, loadedRef, mounte
     } finally {
       end()
     }
-  }, [commitSessions])
+  }, [begin, commitSessions, end, loadedRef, mountedRef, setActiveId, setCreateError, setLoadedProjects])
 
   /**
    * 对创建失败的本页草稿重试真实创建。成功时用服务端会话替换本地 id：
@@ -153,6 +153,6 @@ export function useSessionCreate({ begin, commitSessions, end, loadedRef, mounte
     } finally {
       end()
     }
-  }, [commitSessions])
+  }, [begin, commitSessions, end, loadedRef, mountedRef, sessionsRef, setActiveId, setCreateError, setLoadedProjects])
   return { create, retryCreate }
 }

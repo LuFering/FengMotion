@@ -1,10 +1,4 @@
 /* ── 右岛：属性 / 场景检查器 ──────────────────────────────── */
-#pane-flow .wb-a2 .fw-panel .fw-ing-hd {
-  min-height: 52px;
-  padding: 13px 14px 9px;
-  gap: 6px;
-  border: 0;
-}
 #pane-flow .wb-a2 .fw-panel .fw-panel-seg { flex: 1; min-width: 0; }
 #pane-flow .wb-a2 .fw-panel .fw-toolbtn { flex: 0 0 26px; width: 26px; height: 26px; border-radius: var(--r-ctl); }
 #pane-flow .wb-a2 .wb-insp { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }

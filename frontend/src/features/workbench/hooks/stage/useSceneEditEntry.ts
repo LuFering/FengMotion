@@ -5,12 +5,12 @@ import { resolveDirectEditTarget, documentContentFingerprint, evaluateDirectEdit
 import { readDocuments } from '@/features/scene-editor/services/sceneEditorService'
 import { readEditorRenders } from '@/features/scene-editor/services/sceneRender'
 import { FILM_FPS } from '@/demo/timeline'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/useTimelineManifest'
 import { useVisualSelection } from '@/features/workbench/hooks/stage/useVisualSelection'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
-import type { RailTab, SideTab } from '@/features/workbench/model/workbenchConsole'
+import type { SideTab } from '@/features/workbench/model/workbenchConsole'
 import type { AgentReference } from '@/api/studioApi'
 
 export interface UseSceneEditEntryArgs {
@@ -28,8 +28,6 @@ export interface UseSceneEditEntryArgs {
   setFrame: React.Dispatch<React.SetStateAction<number>>
   setNotice: React.Dispatch<React.SetStateAction<string>>
   setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
-  setRailOpen: React.Dispatch<React.SetStateAction<boolean>>
-  setRailTab: React.Dispatch<React.SetStateAction<RailTab>>
   setReferences: React.Dispatch<React.SetStateAction<AgentReference[]>>
   setRegionMode: React.Dispatch<React.SetStateAction<boolean>>
   setRegionRect: React.Dispatch<React.SetStateAction<{ x: number; y: number; w: number; h: number } | null>>
@@ -48,13 +46,15 @@ export interface UseSceneEditEntryArgs {
  * 场景选择与直接编辑的进出：选中场景时跳到有画面的代表帧，进入编辑前重新核对画面对应的场景文档，
  * 退出后让文档与画面的一致性重新判定。另管项目切换菜单的点外与 Esc 收起。
  */
-export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setRailOpen, setRailTab, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSideTab, setSwitchOpen, switchOpen, switchRef, totalFrames, viewedPreview }: UseSceneEditEntryArgs) {
+export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSideTab, setSwitchOpen, switchOpen, switchRef, totalFrames, viewedPreview }: UseSceneEditEntryArgs) {
+  /* 进入编辑前控制台是否打开：编辑态需要控制台承载编辑页签，返回时按它还原。
+     否则窄窗（控制台是浮在画面上的抽屉，默认收起）从编辑器回来后抽屉会一直盖住画面。 */
+  const panelBeforeEdit = useRef<boolean | null>(null)
   const selectScene = (id: string) => {
     setSelectedId(id)
     setSelectedArtifactId(null)
     setEditMode(false)
     setReferences([])
-    setRailTab('overview')
     const clip = ACTIVE_SCENES.find((item) => item.id === id)
     // 0s 往往是黑场/入点，镜头发车时先落到该场有画面的代表帧。
     if (clip) {
@@ -62,7 +62,6 @@ export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, p
       resumeFrameRef.current = target
       seek(target)
     }
-    setRailOpen(false)                    // 窄屏选完就收起抽屉
   }
   const openEdit = () => {
     if (!directEditCapability.allowed) {
@@ -111,11 +110,16 @@ export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, p
     if (previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()
     setRegionMode(false)
     setRegionRect(null)
-    setPanelOpen(true)
+    setPanelOpen((prev) => { if (panelBeforeEdit.current === null) panelBeforeEdit.current = prev; return true })
     setEditMode(true)
     setSideTab('edit')
   }
   const closeEdit = () => {
+    if (panelBeforeEdit.current !== null) {
+      const restore = panelBeforeEdit.current
+      panelBeforeEdit.current = null
+      setPanelOpen(restore)
+    }
     setEditMode(false)
     setSideTab('chat')
     /* 编辑器里可能保存过：让「文档与画面是否一致」的判定下次重新计算。 */

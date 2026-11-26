@@ -157,6 +157,8 @@ html[data-theme="tactile"] {
   --acc-d: #d9a92b;
   /* 强调黄做文字在米底上只有 1.1:1；文字用这一档（与 theme-v3 页面层 --acc-tx 同值） */
   --acc-tx: #7a5b00;
+  /* 焦点环：强调黄在米底上对比不足 3:1，改用墨线（与工作台 tactile 顶栏 focus 同值） */
+  --focus-ring: #22231f;
   /* 强调色当文字 / 图标用时读 var(--acc-fg, var(--acc))。只有触感定义它：
      黄色 --acc 是填充色，在米底上做字不可读；深色 / 浅色不定义，回落到原 --acc，外观不变。 */
   --acc-fg: #7a5b00;
@@ -211,6 +213,8 @@ html[data-theme="tactile"] body.studio-shell.studio-shell {
   --acc-d: #d9a92b;
   /* 强调黄做文字在米底上只有 1.1:1；文字用这一档（与 theme-v3 页面层 --acc-tx 同值） */
   --acc-tx: #7a5b00;
+  /* 焦点环：强调黄在米底上对比不足 3:1，改用墨线（与工作台 tactile 顶栏 focus 同值） */
+  --focus-ring: #22231f;
   --on-accent: #22231f;
   --soft: rgba(247, 201, 72, .40);
   --ht-edge: #22231f;

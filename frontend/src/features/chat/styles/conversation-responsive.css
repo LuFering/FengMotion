@@ -3,5 +3,5 @@
    项目与对话面板宽屏窄屏同一个（浮层，见 sidebar），窄屏不另做抽屉。 */
 @media (max-width: 760px) {
   #pane-conversation { --cv-gutter: 16px; }
-  .cv3-head { padding: 0 16px 0 10px; }
+  .cv3-head { padding: 0 16px 0 max(10px, var(--hm-edge-inset, 0px)); }
 }

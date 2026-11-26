@@ -22,12 +22,13 @@ import { SpringDisclosure } from './SpringDisclosure'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { File01 } from '@untitledui/icons'
 import '@/features/chat/styles/components/composer-attachments.css'
+import { useState } from 'react'
 
 /** 附件分类，对应两种视觉形态。 */
 export type ComposerAttachmentKind = 'image' | 'file'
 
-/** 一张待发送附件。 */
-export interface ComposerAttachment {
+/** 一张待发送附件的显示形态（与草稿模型 model/composerAttachment 的 ComposerAttachment 区分）。 */
+export interface ComposerAttachmentView {
   name: string
   kind: ComposerAttachmentKind
   /** 图片的本地预览地址（object URL）；有则铺满方图 */
@@ -43,7 +44,7 @@ export interface ComposerAttachment {
 }
 
 export interface ComposerAttachmentsProps {
-  items: ComposerAttachment[]
+  items: ComposerAttachmentView[]
   onRemove: (index: number) => void
 }
 
@@ -86,6 +87,8 @@ function stem(name: string): string {
 }
 
 export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProps) {
+  /* 本组件内记下读不出来的预览地址：只影响展示，不改附件数据 */
+  const [brokenSrc, setBrokenSrc] = useState<Set<string>>(() => new Set())
   if (items.length === 0) {
     return null
   }
@@ -110,11 +113,15 @@ export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProp
           >
             {isImage ? (
               <>
-                {item.src ? (
-                  <img className="cat-thumb" src={item.src} alt="" />
+                {item.src && !brokenSrc.has(item.src) ? (
+                  <img className="cat-thumb" src={item.src} alt=""
+                       onError={() => { const src = item.src; if (src) setBrokenSrc((prev) => new Set(prev).add(src)) }} />
                 ) : (
+                  /* 没有预览或预览读不出来（刷新后 blob 失效、文件损坏）：图标 + 文件名，
+                     不留一个看不出是什么的裂图框 */
                   <span className="cat-thumb-empty" aria-hidden>
                     <UiIcon icon={SemIcons.image} size="lg" />
+                    {!item.error && <span className="cat-thumb-name">{stem(item.name)}</span>}
                   </span>
                 )}
 

@@ -142,6 +142,8 @@ public class ChatMessageService {
                 null, // 用户消息没有任务清单
                 null, // 用户消息没有用量记录（用量只属于助手回复）
                 null, // 用户消息没有交付物
+                null, null, null, null, // 思考分段、回复状态、诊断、出片结论都只属于助手回复
+                validated.mode(),
                 now));
 
         if (idempotencyKey != null) {
@@ -190,7 +192,17 @@ public class ChatMessageService {
         if (targets > 1) {
             throw invalid("一条消息最多只能指定一个 target 引用");
         }
-        return new ValidatedMessage(text, references, attachments);
+        return new ValidatedMessage(text, references, attachments, mode(request.mode()));
+    }
+
+    /**
+     * 发送模式（契约 §12.1）：缺省或 {@code edit} 为修改工程，存 null；{@code ask} 为只提问，这一轮强制只读。
+     * 其他值按 400 拒绝，不能静默当成修改 —— 用户选了只提问却被当成修改，工程就会被改掉。
+     */
+    private String mode(String raw) {
+        if (raw == null || "edit".equals(raw)) return null;
+        if (ChatMessage.MODE_ASK.equals(raw)) return ChatMessage.MODE_ASK;
+        throw invalid("mode 只能是 ask 或 edit");
     }
 
     /** 可选字段出现时必须是数组；类型错误属于客户端问题，按 400 处理而不是静默忽略。 */
@@ -215,6 +227,8 @@ public class ChatMessageService {
         canonical.put("references", request.references());
         canonical.put("attachments", request.attachments());
         canonical.put("constraints", request.constraints());
+        // 只在只提问时并入摘要：修改模式的摘要与旧版本保持一致，已登记的幂等键不受影响。
+        if (ChatMessage.MODE_ASK.equals(request.mode())) canonical.put("mode", ChatMessage.MODE_ASK);
         try {
             byte[] bytes = json.writeValueAsString(canonical).getBytes(StandardCharsets.UTF_8);
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
@@ -252,6 +266,6 @@ public class ChatMessageService {
     }
 
     /** 校验通过后的消息内容。 */
-    private record ValidatedMessage(String text, JsonNode references, JsonNode attachments) {
+    private record ValidatedMessage(String text, JsonNode references, JsonNode attachments, String mode) {
     }
 }

@@ -3,6 +3,8 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Maximize01, SwitchHorizontal01 } from '@untitledui/icons'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import { containedMediaRect, formatMediaTime } from '@/features/workbench/model/previewGeometry'
+import { formatTenths } from '@/shared/lib/time'
+import { versionItemLabel } from '@/features/workbench/model/versionIdentity'
 
 /**
  * 真实预览对比组件：
@@ -11,13 +13,14 @@ import { containedMediaRect, formatMediaTime } from '@/features/workbench/model/
  * 左右交换时保留各自独立播放时间；切回联动时先统一对齐两侧时间再恢复同步；
  * 旧框选区域默认标为基准目标，新版本仅作为原位置参考且提意见时绝不自动绑定旧框。
  */
-export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClose, onDiscuss, onFocus, focused }: {
+export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDiscuss, onFocus, focused }: {
   left: StageVisual
   right: StageVisual
   /** 打开时对齐到的秒数：从「用户指的那一帧」打开，而不是从 0 开始 */
   initialTime?: number
   /** 用户框选的区域（归一化 0–1，相对媒体画面） */
   bbox?: { x: number; y: number; w: number; h: number } | null
+  /** 退出对比：入口只在顶栏（与 Esc）；保留字段以免改调用方 */
   onClose: () => void
   onFocus: () => void
   focused: boolean
@@ -44,8 +47,17 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
   const [time, setTime] = useState(startAt)
   const [mode, setMode] = useState<'linked' | 'independent'>('linked')
   const [playing, setPlaying] = useState(false)
-  const [failed, setFailed] = useState(false)
+  /* 失败按版本 id 记：只说「有画面失败」用户不知道是哪一侧、哪个文件。 */
+  const [failedIds, setFailedIds] = useState<Record<string, true>>({})
+  const failed = Object.keys(failedIds).length > 0
+  const setFailed = (visualId: string) => setFailedIds((old) => ({ ...old, [visualId]: true }))
+  /* 两侧原始尺寸：宽高比不同则各自留黑边，旧框选位置不能套到另一侧。 */
+  const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({})
+  const noteSize = (visualId: string, w: number, h: number) => {
+    if (w > 0 && h > 0) setSizes((old) => (old[visualId]?.w === w && old[visualId]?.h === h ? old : { ...old, [visualId]: { w, h } }))
+  }
   const [captureError, setCaptureError] = useState('')
+  const [playError, setPlayError] = useState('')
 
   // 左右交换功能：只改显示槽位，各版本自身保留独立进度
   const [swapped, setSwapped] = useState(false)
@@ -60,6 +72,35 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
   const duration = (leftDuration > 0 && rightDuration > 0)
     ? Math.min(leftDuration, rightDuration)
     : Math.max(leftDuration, rightDuration)
+
+  /* 宽高比 / 时长不一致：如实提示。比例不同时两侧各自留黑边，框选位置不能互相套用；
+     时长不同时联动只到较短一侧结束。 */
+  const ratioOf = (id: string) => (sizes[id] ? sizes[id].w / sizes[id].h : null)
+  const leftRatio = ratioOf(left.id), rightRatio = ratioOf(right.id)
+  const aspectDiffers = leftRatio !== null && rightRatio !== null && Math.abs(leftRatio - rightRatio) / Math.max(leftRatio, rightRatio) > 0.02
+  const durationDiffers = leftDuration > 0 && rightDuration > 0 && Math.abs(leftDuration - rightDuration) > 0.05
+  const failedSides = [left, right].filter((v) => failedIds[v.id])
+
+  /* 两路画面按可用空间排：并排与上下堆叠里取画面更大的一种。
+     半栏宽时并排只剩两条小画面，下面大片空着（审计 wb-compare）。 */
+  const pairRef = useRef<HTMLDivElement>(null)
+  const [stacked, setStacked] = useState(false)
+  useEffect(() => {
+    const el = pairRef.current
+    if (!el) return
+    const ratio = leftRatio ?? rightRatio ?? 16 / 9
+    const CHROME = 72, GAP = 12
+    const measure = () => {
+      const w = el.clientWidth, h = el.clientHeight
+      const rowWidth = Math.min((w - GAP) / 2, Math.max(0, h - CHROME) * ratio)
+      const stackWidth = Math.min(w, Math.max(0, (h - GAP) / 2 - CHROME) * ratio)
+      setStacked(stackWidth > rowWidth * 1.08)
+    }
+    /* ResizeObserver 在开始观察时会先回调一次，不必在 effect 里同步测量。 */
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [leftRatio, rightRatio])
 
   useEffect(() => {
     if (duration > 0 && mode === 'linked') {
@@ -128,7 +169,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
       setSidePlaying([true, true])
     } catch {
       pauseAll()
-      setFailed(true)
+      setPlayError('同步播放没有开始，请再点一次播放。')
     }
   }
 
@@ -149,7 +190,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
       await v.play()
       setSidePlaying((old) => [index === 0 ? true : old[0], index === 1 ? true : old[1]])
     } catch {
-      setFailed(true)
+      setPlayError(`${sides[index].id === left.id ? '基准' : '本轮'}画面播放没有开始，请再试一次。`)
     }
   }
 
@@ -200,17 +241,13 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
     }
   }
 
-  const alignLabel = startAt > 0 ? `对齐到 ${formatMediaTime(startAt)}` : ''
+  const alignLabel = startAt > 0 ? `对齐到 ${formatTenths(startAt)}` : ''
 
   return (
     <section className="wb-preview-compare" aria-label="真实预览对比">
       <header>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <UiIcon icon={SwitchHorizontal01} size="md" />
-          <span>{mode === 'linked' ? '联动同步对比' : '分别定位对比'}</span>
-          {alignLabel && <small>{alignLabel}</small>}
-        </div>
-
+        {/* 标题写版本号（v2 ↔ v3），不写原始文件名（R5-F2） */}
+        <h2 className="wb-compare-title">{versionItemLabel(sides[0])} ↔ {versionItemLabel(sides[1])}</h2>
         {/* 模式切换：联动同步 vs 分别定位 */}
         <div className="flex items-center gap-1 bg-[var(--hole)] p-0.5 rounded-md border border-[var(--line)] text-xs">
           <button
@@ -234,19 +271,18 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
             分别定位
           </button>
         </div>
+        {alignLabel && <small className="wb-compare-align">{alignLabel}</small>}
 
-        <button type="button" className="wb-compare-swap" onClick={swap} title="交换左右两侧">
+        <button type="button" className="wb-compare-swap" onClick={swap} title="交换两侧位置">
           <UiIcon icon={SwitchHorizontal01} size="sm" />交换
         </button>
         <button type="button" className="wb-compare-focus" onClick={onFocus}>
           <UiIcon icon={Maximize01} size="sm" />{focused ? '展开审阅' : '专注画面'}
         </button>
-        <button type="button" onClick={onClose} aria-label="关闭预览对比">
-          <UiIcon icon={SemIcons.close} size="md" />
-        </button>
+        {/* 退出只留一个入口：顶栏「退出对比」（或 Esc），这里不再另放关闭钮 */}
       </header>
 
-      <div className="wb-compare-pair">
+      <div className="wb-compare-pair" ref={pairRef} data-layout={stacked ? 'stacked' : 'row'}>
         {[0, 1].map((index) => {
           const visual = sides[index]
           const isBaseline = visual.id === left.id
@@ -256,10 +292,10 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
 
           return (
             <figure key={`${index}:${visual.id}`} className="flex flex-col">
-              <figcaption>
-                <span>{isBaseline ? '基准对照画面' : '本轮生成画面'}</span>
-                <b>{visual.name}</b>
-                <small>{visual.tierLabel} · {visual.origin === 'scene' ? '场景版本' : visual.origin === 'editor' ? '编辑版本' : '工作流'} v{visual.revision}</small>
+              <figcaption title={versionItemLabel(visual)}>
+                <span>{isBaseline ? '基准' : '对比'}</span>
+                <b>{versionItemLabel(visual)}</b>
+                <small>{sizes[visual.id] ? `${sizes[visual.id].w}×${sizes[visual.id].h}` : ''}</small>
               </figcaption>
 
               <div className="wb-compare-media">
@@ -273,6 +309,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
                     ref={(v) => { videos.current[index] = v }}
                     onLoadedMetadata={(e) => {
                       const media = e.currentTarget
+                      noteSize(visual.id, media.videoWidth, media.videoHeight)
                       const own = media.duration
                       if (Number.isFinite(own)) {
                         visualDurations.current[visual.id] = own
@@ -286,20 +323,21 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
                     }}
                     onTimeUpdate={(e) => tick(index, visual.id, e.currentTarget)}
                     onEnded={pauseAll}
-                    onError={() => { pauseAll(); setFailed(true) }}
+                    onError={() => { pauseAll(); setFailed(visual.id) }}
                   />
                 ) : (
                   <img
                     crossOrigin="anonymous"
                     src={visual.file}
-                    alt={`${isBaseline ? '对照' : '本轮'}：${visual.name}`}
+                    alt={`${isBaseline ? '基准' : '对比'}：${versionItemLabel(visual)}`}
                     ref={(el) => { stills.current[index] = el }}
-                    onError={() => setFailed(true)}
+                    onLoad={(e) => noteSize(visual.id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
+                    onError={() => setFailed(visual.id)}
                   />
                 )}
 
                 {/* 框选区域：基准画面绘制原目标区域；新版本画面若展示则明确标为原位置参考虚线 */}
-                {bbox && (
+                {bbox && (isBaseline || !aspectDiffers) && (
                   <CompareRegionBox
                     media={visual.media === 'video' ? videos : stills}
                     index={index}
@@ -321,7 +359,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
                   >
                     {isSidePlaying ? <UiIcon icon={SemIcons.pause} size="xs" /> : <UiIcon icon={SemIcons.play} size="xs" />}
                   </button>
-                  <time className="font-mono text-[11px] shrink-0 text-[var(--tx2)]">{formatMediaTime(currentVisualTime)}</time>
+                  <time className="tabular-nums text-[11px] shrink-0 text-[var(--tx2)]" title={formatMediaTime(currentVisualTime)}>{formatTenths(currentVisualTime)}</time>
                   <input
                     type="range"
                     aria-label={`单独调整${isBaseline ? '基准' : '本轮'}画面时间`}
@@ -333,7 +371,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
                     disabled={!ownDuration}
                     onChange={(e) => seekSide(index, visual.id, Number(e.target.value))}
                   />
-                  <time className="font-mono text-[11px] shrink-0 text-[var(--tx3)]">{formatMediaTime(ownDuration)}</time>
+                  <time className="tabular-nums text-[11px] shrink-0 text-[var(--tx3)]" title={formatMediaTime(ownDuration)}>{formatTenths(ownDuration)}</time>
                 </div>
               )}
 
@@ -345,19 +383,26 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
         })}
       </div>
 
+      {(aspectDiffers || durationDiffers) && (
+        <p className="wb-compare-note" role="note">
+          {aspectDiffers && `两版画面比例不同（${sizes[left.id].w}×${sizes[left.id].h} 与 ${sizes[right.id].w}×${sizes[right.id].h}），各自按原比例显示，原目标区域只标在基准画面上。`}
+          {durationDiffers && `两版时长不同（${formatTenths(leftDuration)} 与 ${formatTenths(rightDuration)}），联动播放到较短一版结束；需要分别查看请用「分别定位」。`}
+        </p>
+      )}
       {captureError && <div className="wb-compare-error" role="alert">{captureError}</div>}
+      {playError && !failed && <div className="wb-compare-error" role="alert">{playError}</div>}
 
       {failed ? (
         <div className="wb-compare-error" role="alert">
-          有画面加载或播放失败，请返回预览检查文件后重试。
-          <button type="button" onClick={onClose}>返回预览</button>
+          {failedSides.map((v) => `${versionItemLabel(v)} 的文件无法读取，可能已被清理或移动。`).join(' ')}
+          这一组无法并列对比，用顶栏「退出对比」返回。
         </div>
       ) : mode === 'linked' && left.media === 'video' && (
         <div className="wb-compare-transport">
           <button type="button" onClick={() => void playLinked()} disabled={!duration} aria-label={playing ? '暂停同步对比' : '播放同步对比'}>
             {playing ? <UiIcon icon={SemIcons.pause} size="md" /> : <UiIcon icon={SemIcons.play} size="md" />}
           </button>
-          <time>{formatMediaTime(time)}</time>
+          <time title={formatMediaTime(time)}>{formatTenths(time)}</time>
           <input
             type="range"
             aria-label="同步对比时间"
@@ -368,7 +413,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onClos
             disabled={!duration}
             onChange={(e) => seekLinked(Number(e.target.value))}
           />
-          <time>{formatMediaTime(duration)}</time>
+          <time title={formatMediaTime(duration)}>{formatTenths(duration)}</time>
         </div>
       )}
     </section>
@@ -420,7 +465,7 @@ function CompareRegionBox({ media, index, bbox: { x, y, w, h }, tickSeconds, isB
       aria-label={isBaseline ? '原目标区域' : '原位置参考（新画面可能已变动）'}
       style={rect}
     >
-      <span className="text-[10px] absolute -top-5 left-0 px-1 py-0.5 rounded bg-black/75 text-white font-mono whitespace-nowrap pointer-events-none">
+      <span className="text-[10px] absolute -top-5 left-0 px-1 py-0.5 rounded bg-black/75 text-white whitespace-nowrap pointer-events-none">
         {isBaseline ? '原目标区域' : '原位置参考'}
       </span>
     </div>

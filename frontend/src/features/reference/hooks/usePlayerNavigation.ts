@@ -78,7 +78,16 @@ export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, fi
     return () => document.removeEventListener('visibilitychange', syncPlayback)
   }, [playing, browseOpen, hasVideo, film?.id])
 
-  /* 键盘：空格播放/暂停、←/→ 切片段、Esc 关覆层（输入框内不劫持）。 */
+  /** 只改本地播放位置（不写服务端），先暂停；范围夹在 0 ~ 视频时长 */
+  const seekLocal = (sec: number) => {
+    const total = (film?.durationMs ?? 0) / 1000
+    const t = Math.round(Math.max(0, Math.min(total, sec)) * 10) / 10
+    setPlaying(false)
+    if (videoRef.current) videoRef.current.currentTime = t
+    setPos(t)
+  }
+
+  /* 键盘：空格播放/暂停、←/→ 切片段、, / . 精细定位、[ / ] 片段起止、Esc 关覆层（输入框内不劫持）。 */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
@@ -95,6 +104,18 @@ export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, fi
         setPlaying((p) => !p)
       } else if (e.key === 'ArrowRight') stepSegment(1)
       else if (e.key === 'ArrowLeft') stepSegment(-1)
+      else if (hasVideo && (e.code === 'Comma' || e.code === 'Period')) {
+        /* 精细定位：, / . 退进 0.1 秒（Shift 1 秒），与时间轴把手同一步进。
+           参考片没有帧率字段，不编帧号；先暂停，定位后画面停在目标位置 */
+        e.preventDefault()
+        seekLocal((videoRef.current?.currentTime ?? 0) + (e.code === 'Comma' ? -1 : 1) * (e.shiftKey ? 1 : 0.1))
+      } else if (hasVideo && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+        /* [ / ] 跳到当前片段起点 / 终点，复核首尾画面 */
+        const seg = filmSegments[segmentIndex]
+        if (!seg) return
+        e.preventDefault()
+        seekLocal(e.code === 'BracketLeft' ? seg.start : seg.end)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

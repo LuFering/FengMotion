@@ -18,7 +18,8 @@ export interface UseProjectRenderArgs {
   chat: WorkbenchProps['chat']
   editorExportTick: number
   notice: string
-  panelOpen: boolean
+  /** 用户显式进入的沉浸全屏；控制台收起（含窄窗自动收起）不算全屏 */
+  immersive: boolean
   projectId: WorkbenchProps['projectId']
   realModifyBusy: boolean
   referencesEdited: React.RefObject<boolean>
@@ -36,18 +37,18 @@ export interface UseProjectRenderArgs {
   sourceOperation: React.RefObject<boolean>
   tasks: WorkbenchProps['tasks']
   threads: WorkbenchProps['threads']
-  workflowRunning: boolean
 }
 
 /**
  * 工作台的工程状态与真实渲染：读取 Remotion 工程与创作记录，恢复并回填各轮结论，渲染工程并在出新版本后刷新画面。
  * 另管全屏时隐藏主导航、提示条自动消失、辅助覆盖层与资源库引用面板的开合。
  */
-export function useProjectRender({ boundSessionId, chat, editorExportTick, notice, panelOpen, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads, workflowRunning }: UseProjectRenderArgs) {
-  // 工作台全屏时隐藏主导航栏 hm-sidebar 并清除残留标记，退出时平滑恢复
+export function useProjectRender({ boundSessionId, chat, editorExportTick, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads }: UseProjectRenderArgs) {
+  /* 沉浸全屏（仅用户显式进入）时隐藏主导航并挂 wb-fullscreen-active；
+     退出或工作台卸载时清理，并恢复进入前的 hm-nav-hidden 状态（契约 §3.6）。 */
   const prevNavHiddenRef = useRef<boolean | null>(null)
   useEffect(() => {
-    if (!panelOpen) {
+    if (immersive) {
       if (prevNavHiddenRef.current === null) {
         prevNavHiddenRef.current = document.body.classList.contains('hm-nav-hidden')
       }
@@ -66,7 +67,7 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, notic
       }
       document.body.classList.remove('wb-fullscreen-active')
     }
-  }, [panelOpen])
+  }, [immersive])
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(''), 4500)
@@ -148,7 +149,7 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, notic
         if (!active || !saved) return
         const running = saved.state === 'running'
         setRemoteCreationBusy(running)
-        if (!sourceOperation.current && !workflowRunning && saved.updatedAt !== restoredCreationAt.current) {
+        if (!sourceOperation.current && saved.updatedAt !== restoredCreationAt.current) {
           restoredCreationAt.current = saved.updatedAt
           /* 恢复路径：把结论写回**正确的轮次**。
              两个身份都要对上才写：
@@ -255,13 +256,13 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, notic
    * @returns 是否成功
    */
   const submitProjectRender = async (): Promise<boolean> => {
-    if (sourceOperation.current || realRenderBusy || realModifyBusy || workflowRunning || remoteCreationBusy) return false
+    if (sourceOperation.current || realRenderBusy || realModifyBusy || remoteCreationBusy) return false
     sourceOperation.current = true
     setRealRenderBusy(true)
     setFilmRenderError('')
     try {
       const result = await studioHttpApi().workflowContext.renderFilm(projectId, review.brief.original || undefined)
-      setNotice(`已渲染工程 ${result.entry} · 版本 v${result.version}`)
+      setNotice(`已出片 v${result.version}`)
       /* 渲染提交了新版本：刷新版本列表与当前场景，让画面区立刻能播这一版。
          不刷新的话用户要手动重开才知道片子变了。 */
       void sceneVersions.refresh(true)

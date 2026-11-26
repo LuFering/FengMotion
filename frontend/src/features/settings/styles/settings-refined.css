@@ -171,11 +171,10 @@ html[data-theme='tactile'] [data-slot='dialog-overlay']:has(+ .set-dlg) { backgr
 .set-refined .set-endpoint { font-size: 12px; }
 .set-refined .set-agent-more-head { font-size: 12px; }
 
-/* 模型不在清单里：警示色，提示重新选择 */
-.set-refined .set-agent-pick[data-stale] { border-color: color-mix(in srgb, var(--warn, #f5b83d) 55%, transparent); }
-.set-refined .set-agent-pick[data-stale] .v { color: var(--warn, #f5b83d); }
+/* 模型不在清单里：不再整框橙色警示，按钮保持常态，原因在卡片下单独一行（状态文字 + 图标前缀之外不靠颜色） */
+.set-refined .set-hcard-stale { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
 
-/* 导航：尚未接入的分区归在小标签下，弱化 */
+/* 导航：规划中 / 暂未生效的分区归在同名小标签下，弱化 */
 .set-refined .set-nav-label { margin: 14px 10px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; color: var(--ph); }
 .set-refined .set-nav-item[data-pending]:not([data-on]) { color: var(--ph); }
 .set-refined .set-nav-item[data-pending]:not([data-on]) > svg { color: var(--ph); opacity: .8; }
@@ -199,3 +198,36 @@ html[data-theme='tactile'] [data-slot='dialog-overlay']:has(+ .set-dlg) { backgr
 /* 页内确认（恢复默认 / 清空旧索引） */
 .set-refined .set-confirm { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bad, #e5534b) 8%, transparent); }
 .set-refined .set-confirm p { margin: 0; color: var(--fg); line-height: 1.7; }
+
+/* ═══ 2026-11-25 S5b：引擎整体状态与状态标签 ═══
+   探测中 / 清单读不到时，引擎区先给一条整体状态（圆点 + 文字 + 原因 + 重试），
+   不对单个引擎下「未接入」的结论。圆点颜色走 .fm-dot[data-s]。 */
+.set-refined .set-probe { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 6px; background: var(--hole); color: var(--fg); font-size: 13px; }
+.set-refined .set-probe em { margin-left: 8px; font-style: normal; color: var(--dim); font-size: 11px; }
+.set-refined .set-probe-txt { flex: 1; min-width: 0; }
+.set-refined .set-probe-txt em { display: block; margin: 2px 0 0; line-height: 1.6; }
+.set-refined .set-probe > button { flex: none; }
+/* 状态标签按可用性着色，文字即状态词（与首页引擎选择器同一套 AVAILABILITY_LABEL） */
+.set-refined .set-agent-tag[data-s="idle"] { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--dim); }
+.set-refined .set-agent-tag[data-s="failed"] { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.set-refined .set-agent-tag[data-s="waiting"] { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+/* 不可用原因带恢复出口，允许两行，不再一行截断 */
+.set-refined .set-hcard[data-pending] .set-agent-who small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.55; }
+.set-refined .set-agent-more-head:focus-visible, .set-refined .set-nav-item:focus-visible, .set-refined .set-default-engine:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
+
+/* 搜索无结果：复用共享 EmptyState，只在窄导航栏里收紧尺寸（不改共享样式） */
+.set-refined .set-search-empty { padding: 4px 0; }
+.set-refined .set-search-empty .fm-state { min-height: 0; padding: 18px 8px; }
+.set-refined .set-search-empty .fm-state-icon { width: 24px; height: 24px; }
+.set-refined .set-search-empty .fm-state-title { margin-top: 8px; font-size: 13px; }
+.set-refined .set-search-empty .fm-state-body { font-size: 11px; line-height: 1.6; }
+.set-refined .set-search-empty .fm-state-action:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
+.set-refined .set-notice[data-bad] { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, var(--hole)); }
+
+/* 弹窗高度固定：原先 height 被内容撑缩（关于 / 插件 506px，其余 624px），
+   切分类或探测结束时整窗跳动。用 min-height 锁成同一高度，内容区自己滚动。 */
+.set-dlg.set-refined { min-height: min(624px, calc(100dvh - 72px)); }
+
+/* 素材统计读取失败：状态文字 + 重试，与「读取中」区分 */
+.set-refined .set-stats-failed { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
+.set-refined .set-stats-failed [data-slot='button'] { height: 24px; padding: 0 8px; }

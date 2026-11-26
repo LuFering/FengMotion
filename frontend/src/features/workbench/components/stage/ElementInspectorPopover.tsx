@@ -28,7 +28,7 @@ export function ElementInspectorPopover({ inspector, fps }: { inspector: Element
   return createPortal(<Popover key={key} inspector={inspector} target={target} anchor={anchor} fps={fps} />, document.body)
 }
 
-function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspector; target: InspectorTarget; anchor: { x: number; y: number }; fps: number }) {
+function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspector; target: InspectorTarget; anchor: { x: number; y: number; leftX?: number }; fps: number }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number; side: 'right' | 'left' } | null>(null)
   const original = target.kind === 'element' ? target.element.properties.text : ''
@@ -43,7 +43,9 @@ function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspect
       const { width, height } = el.getBoundingClientRect()
       const right = anchor.x + GAP
       const side = right + width <= window.innerWidth - EDGE ? 'right' : 'left'
-      const left = side === 'right' ? right : Math.max(EDGE, anchor.x - GAP - width)
+      /* 翻到左侧时贴目标左缘（有的话），否则小窗会盖住刚框住的物体 */
+      const leftEdge = anchor.leftX ?? anchor.x
+      const left = side === 'right' ? right : Math.max(EDGE, leftEdge - GAP - width)
       const top = Math.min(Math.max(EDGE, anchor.y - 24), window.innerHeight - height - EDGE)
       setPos({ left, top, side })
     }
@@ -52,7 +54,7 @@ function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspect
     observer.observe(el)
     window.addEventListener('resize', place)
     return () => { observer.disconnect(); window.removeEventListener('resize', place) }
-  }, [anchor.x, anchor.y])
+  }, [anchor.x, anchor.y, anchor.leftX])
 
   const timeOf = (frame: number) => formatMediaTime(frame / fps)
   const pct = (n: number) => `${Math.round(n * 100)}%`

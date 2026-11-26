@@ -1,5 +1,8 @@
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { Group, NumberField } from '@/features/scene-editor/components/inspector/InspectorFields'
+/* 只读复用 S2 的取色控件与样式（.lve-color 作用域 #pane-flow，编辑器就挂在其中）；不改对方文件。 */
+import { ColorField } from '@/features/workbench/components/stage/live-edit/fields'
+import '@/features/workbench/styles/workbench/live-edit.css'
 import type { SceneDocument } from '@/features/scene-editor/model/types'
 
 export interface SceneSpecGroupProps {
@@ -66,15 +69,18 @@ export function SceneSpecGroup({ document, native, onDocument }: SceneSpecGroupP
               options={[24, 25, 30, 60].map((v) => ({ value: String(v), label: `${v} fps` }))}
               onChange={(v) => onDocument({ fps: Number(v) })} />
           </label>
-          <label className="se-field">
+          {/* 色块 + 十六进制：原生取色框在深色主题里只剩一圈白边空框，看不出当前是什么颜色。
+              复用工作台实时编辑的 ColorField（只读引用）。只在取色器关闭或回车时写回：
+              拖动中逐次写入会让每一帧都成为一个撤销点。 */}
+          <div className="se-field se-color-field">
             <span>背景颜色</span>
-            <input
-              aria-label="背景颜色"
-              type="color"
+            <ColorField
+              label="背景颜色"
               value={document.background}
-              onChange={(e) => onDocument({ background: e.target.value })}
+              onInput={() => {}}
+              onCommit={(background) => onDocument({ background })}
             />
-          </label>
+          </div>
         </>
       ) : (
         <p className="se-caption">

@@ -9,7 +9,6 @@ import type { StageState } from '@/features/workbench/model/stageVisual'
  *   <li>左上角「尚未开始制作」状态角标</li>
  *   <li>标题下方那句引导说明</li>
  *   <li>「打开场景编辑器 / 制作记录 / 开始制作」按钮排</li>
- *   <li>右下角「画面预览」角标</li>
  *   <li>底部整块「创作简报」（含「查看要求」与「Agent 已连接」行）</li>
  * </ul>
  *

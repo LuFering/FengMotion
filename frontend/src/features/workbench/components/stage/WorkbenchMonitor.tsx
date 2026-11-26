@@ -1,4 +1,7 @@
 import type * as React from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useFirstContentFrame } from '@/features/workbench/hooks/stage/useFirstContentFrame'
+import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import type { LiveAiSubmit } from '@/api/sourceRender'
 import { MonitorProblemsCollapsed, type MonitorProblem } from '@/features/workbench/components/MonitorZones'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -20,14 +23,19 @@ import type { SideTab } from '@/features/workbench/model/workbenchConsole'
 import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
+import { MonitorStatusLine, type MonitorStatus } from '@/features/workbench/components/stage/MonitorStatusLine'
 import { MonitorVisual } from '@/features/workbench/components/stage/MonitorVisual'
 import type { ElementInspector } from '@/features/workbench/hooks/stage/useElementInspector'
 import { LAYER_CLIP_PREFIX, layerClipFor, type LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
 import { sequenceClipKey } from '@/features/workbench/model/sequenceManifest'
+import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice'
+import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import { FILM_FPS } from '@/demo/timeline'
 import { useMediaPlaying } from '@/features/workbench/hooks/stage/useMediaPlaying'
 
 export interface WorkbenchMonitorProps {
+  /** 状态行里的「停止」：停掉本地任务（与托盘、对话里的停止同一处理）；不给就不显示停止 */
+  onStopTask?: (taskId: string) => void
   /** 时间线按项目记住抽屉收起状态 */
   projectId: string
   /** 画面元素编辑（点选 / 框选 / 属性小窗） */
@@ -104,23 +112,91 @@ export interface WorkbenchMonitorProps {
   trackClipCapability: ReturnType<typeof useTimelineManifest>['trackClipCapability']
   usedResources: ReturnType<typeof useProjectRender>['usedResources']
   viewedPreview: ReturnType<typeof useVisualSelection>['viewedPreview']
-  workflowRunning: boolean
 }
 
 /**
  * 工作台中间的监看器：画面区，视频预览下方的时间线（片段与轨道操作转成待确认的修改请求），
  * 以及提示、进行中任务和问题列表。
  */
-export function WorkbenchMonitor({ projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, clearTimeRange, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewSource, previewTime, projectTask, range, realModifyBusy, realRenderBusy, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectSideTab, selectTimeRange, selectedVisual, sequenceManifest, sequenceMovePending, setAgentReply, setBottomTab, setFilmRenderError, setFocusChatKey, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setSequenceMovePending, setTargetReference, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview, workflowRunning }: WorkbenchMonitorProps) {
+export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, clearTimeRange, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewSource, previewTime, projectTask, range, realModifyBusy, realRenderBusy, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectSideTab, selectTimeRange, selectedVisual, sequenceManifest, sequenceMovePending, setAgentReply, setBottomTab, setFilmRenderError, setFocusChatKey, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setSequenceMovePending, setTargetReference, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview }: WorkbenchMonitorProps) {
   const { height: timelineHeight, containerRef: monitorRef, handle: splitHandle } = useTimelineSplit(projectId)
+  /* 运行计时：从看到「在跑」那一刻算起（任务本身没有开始时间时的近似），停下就清零 */
+  const busyNow = Boolean(liveTask) || realRenderBusy || realModifyBusy || remoteCreationBusy || sourceCreationBusy
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null)
+  const [busyWas, setBusyWas] = useState(false)
+  if (busyNow !== busyWas) { setBusyWas(busyNow); setRunStartedAt(busyNow ? Date.now() : null) }
+  /* 画面区与时间线同一个判定：实时没就绪 / 运行出错且有成片 → 放成片，时间线也控制成片（见 model/liveFallback.ts） */
+  const liveStage = liveStageMode(live, viewedPreview?.media === 'video' && !!viewedPreview.file)
+  const tl = liveStage === 'live' ? live : null
   /* 成片的播放状态：时间线顶栏的播放键要跟着它变 */
   /* 键里带上模式：实时 → 成片切换时片子 id 不变，但成片 <video> 这时才挂上，监听要重挂 */
-  const filmPlaying = useMediaPlaying(previewMediaRef, `${live?.meta ? 'live' : 'film'}:${viewedPreview?.id ?? ''}`)
+  const filmPlaying = useMediaPlaying(previewMediaRef, `${tl?.meta ? 'live' : 'film'}:${viewedPreview?.id ?? ''}`)
+  /* 成片静音状态：画面内播放条已删（R5 F4-4），音量键在时间线顶栏，跟着 video 的 volumechange 变 */
+  const [filmMuted, setFilmMuted] = useState(false)
+  useEffect(() => {
+    const media = previewMediaRef.current
+    if (!(media instanceof HTMLVideoElement)) return
+    const sync = () => setFilmMuted(media.muted)
+    sync()
+    media.addEventListener('volumechange', sync)
+    return () => media.removeEventListener('volumechange', sync)
+  }, [previewMediaRef, tl?.meta, viewedPreview?.id])
+  /* 打开时避开片头黑场（R5-F2）：首个非黑帧由离屏视频采样得到（成片与实时用同一个结果）。
+     只在这个版本第一次打开、播放头还在 0、用户没动过时跳一次；有定位目标（审阅意见、引用）时让给它 */
+  const firstContent = useFirstContentFrame(viewedPreview?.media === 'video' ? viewedPreview.file : null)
+  const jumpedFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (!viewedPreview || firstContent === undefined || jumpedFor.current === viewedPreview.id) return
+    if (previewLocation?.visualId === viewedPreview.id && previewLocation.timeSeconds !== undefined) { jumpedFor.current = viewedPreview.id; return }
+    if (!firstContent) { jumpedFor.current = viewedPreview.id; return }
+    if (tl?.meta) {
+      if (tl.frame !== 0 || tl.playing) { jumpedFor.current = viewedPreview.id; return }
+      jumpedFor.current = viewedPreview.id
+      tl.seekSeconds(firstContent)
+      return
+    }
+    const media = previewMediaRef.current
+    if (!(media instanceof HTMLVideoElement) || media.readyState < 1) return
+    jumpedFor.current = viewedPreview.id
+    if (media.currentTime > 0.01 || !media.paused) return
+    media.currentTime = Math.min(firstContent, media.duration || firstContent)
+    setPreviewTime(media.currentTime)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewedPreview?.id, firstContent, previewReady, tl?.meta])
+  /* 出片后新版本自动开始播放（R5-F2）：等这一版真的成了当前画面、能播了才 play；
+     浏览器拦下自动播放（没有用户手势等）就停在原地，提示用户点播放，播放键照常可用 */
+  const autoplayFor = useRef<number | null>(null)
+  useEffect(() => onProjectRendered((event) => {
+    if (event.projectId === projectId && typeof event.version === 'number') autoplayFor.current = event.version
+  }), [projectId])
+  useEffect(() => {
+    const want = autoplayFor.current
+    if (want === null || !previewReady || viewedPreview?.origin !== 'scene' || viewedPreview.revision !== want || tl?.meta) return
+    const media = previewMediaRef.current
+    if (!(media instanceof HTMLVideoElement)) return
+    autoplayFor.current = null
+    void media.play().catch(() => setNotice(`v${want} 已出片；浏览器没有允许自动播放，点播放键查看。`))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
+  /* 画面外顶边一行：运行中 / 失败 / 等待补充（R5-F2）。本轮说了什么只在左栏对话里 */
+  const runningLabel = liveTask ? `${liveTask.state} · ${liveTask.label}`
+    : realRenderBusy ? '正在出片'
+    : realModifyBusy || remoteCreationBusy || sourceCreationBusy ? '正在修改工程'
+    : null
+  const monitorStatus: MonitorStatus | null = runningLabel
+    ? { kind: 'running', label: runningLabel, startedAt: runStartedAt, onStop: liveTask && onStopTask ? () => onStopTask(liveTask.taskId) : null }
+    : filmRenderError
+      ? { kind: 'failed', label: '出片失败', detail: filmRenderError.slice(0, 300), onDismiss: () => setFilmRenderError('') }
+      : awaitingActive
+        ? { kind: 'awaiting', label: 'AI 需要你补充信息，这一轮还没有改画面', onAnswer: focusFeedback }
+        : null
   return (
     <div className="fw-monitor" ref={monitorRef}>
+      <MonitorStatusLine status={monitorStatus} />
       <MonitorVisual
         inspector={inspector}
         live={live}
+        liveStage={liveStage}
         askAiLive={askAiLive}
         workbenchBusy={workbenchBusy}
         agentReply={agentReply}
@@ -167,7 +243,6 @@ export function WorkbenchMonitor({ projectId, inspector, live, askAiLive, workbe
         timelineFps={timelineFps}
         usedResources={usedResources}
         viewedPreview={viewedPreview}
-        workflowRunning={workflowRunning}
       />
       {viewedPreview?.media === 'video' && <>
       {/* 画面与时间线的分隔条：上下拖动分高度，双击回到自动 */}
@@ -175,10 +250,15 @@ export function WorkbenchMonitor({ projectId, inspector, live, askAiLive, workbe
            data-sized={timelineHeight !== null || undefined} {...splitHandle} />
       <div className="fw-tl-slot" data-sized={timelineHeight !== null || undefined} style={timelineHeight !== null ? { height: timelineHeight } : undefined}>
       <WorkbenchTimeline
-        playback={live?.meta
-          ? { playing: live.playing, toggle: live.toggle }
+        playback={tl?.meta
+          ? { playing: tl.playing, toggle: tl.toggle }
           : {
               playing: filmPlaying,
+              muted: filmMuted,
+              toggleMuted: () => {
+                const media = previewMediaRef.current
+                if (media instanceof HTMLVideoElement) media.muted = !media.muted
+              },
               toggle: () => {
                 const media = previewMediaRef.current
                 if (!(media instanceof HTMLVideoElement)) return
@@ -186,37 +266,37 @@ export function WorkbenchMonitor({ projectId, inspector, live, askAiLive, workbe
                 else media.pause()
               },
             }}
-        filmMediaRef={live?.meta ? undefined : previewMediaRef}
-        filmPlaying={!live?.meta && filmPlaying}
+        filmMediaRef={tl?.meta ? undefined : previewMediaRef}
+        filmPlaying={!tl?.meta && filmPlaying}
         key={viewedPreview.id} videoUrl={viewedPreview.file}
-        duration={live?.meta ? live.duration : previewDuration} currentTime={live ? live.time : previewTime} span={range.span}
-        fps={live?.meta ? live.fps : timelineFps}
+        duration={tl?.meta ? tl.duration : previewDuration} currentTime={tl ? tl.time : previewTime} span={range.span}
+        fps={tl?.meta ? tl.fps : timelineFps}
         /* 实时模式的轨道来自运行中的片段登记（和出片时采集的是同一套），一定属于当前源码 */
-        tracks={live?.meta ? live.tracks : (timelineManifest ?? referenceTimeline)?.tracks ?? []}
-        tracksVerified={live?.meta ? true : !!timelineManifest}
-        trackStatus={live?.meta ? undefined : trackClipCapability && !trackClipCapability.allowed ? trackClipCapability.reason : (manifestStatus === 'loading' ? '正在读取轨道信息' : manifestStatus === 'missing' ? '当前项目没有轨道清单' : manifestStatus === 'invalid' ? '轨道清单格式无效' : manifestStatus === 'error' ? '轨道信息读取失败' : !sequenceManifest?.sourceHash || !sceneFilmMeta?.sourceHash ? '缺少版本校验信息，无法确认轨道归属' : '轨道清单与当前版本不匹配')}
+        tracks={tl?.meta ? tl.tracks : (timelineManifest ?? referenceTimeline)?.tracks ?? []}
+        tracksVerified={tl?.meta ? true : !!timelineManifest}
+        trackStatus={tl?.meta ? undefined : trackClipCapability && !trackClipCapability.allowed ? trackClipCapability.reason : (manifestStatus === 'loading' ? '正在读取轨道信息' : manifestStatus === 'missing' ? '当前项目没有轨道清单' : manifestStatus === 'invalid' ? '轨道清单格式无效' : manifestStatus === 'error' ? '轨道信息读取失败' : !sequenceManifest?.sourceHash || !sceneFilmMeta?.sourceHash ? '缺少版本校验信息，无法确认轨道归属' : '轨道清单与当前版本不匹配')}
         looping={loopSpan}
-        note={live?.meta ? (live.layersPending ? '采集元素…' : '实时') : undefined}
+        note={tl?.meta ? (tl.layersPending ? '采集元素…' : '实时') : undefined}
         /* 实时模式：点元素轨上的片段，跳到它出现处并在画面里选中它；画面里选中元素时，轨道上高亮它那一段 */
-        onClipPick={live ? (clip, _track, atSeconds) => {
+        onClipPick={tl ? (clip, _track, atSeconds) => {
           if (!clip.id.startsWith(LAYER_CLIP_PREFIX)) return
           const body = clip.id.slice(LAYER_CLIP_PREFIX.length)
           const src = body.slice(0, body.lastIndexOf('@'))
-          const from = Math.round(clip.start * live.fps)
-          const span = Math.round(clip.duration * live.fps)
+          const from = Math.round(clip.start * tl.fps)
+          const span = Math.round(clip.duration * tl.fps)
           /* 指定了时刻（点疏密条、选区里的元素）就落在那一刻；否则落在片段靠前的位置而不是第一帧 ——
              很多元素第一帧还在淡入，几乎看不见 */
-          const at = atSeconds !== undefined ? Math.round(atSeconds * live.fps) : from + Math.min(Math.max(1, Math.round(span / 3)), 15)
-          live.selectSource(src, Math.min(Math.max(at, from), from + Math.max(0, span - 1)))
+          const at = atSeconds !== undefined ? Math.round(atSeconds * tl.fps) : from + Math.min(Math.max(1, Math.round(span / 3)), 15)
+          tl.selectSource(src, Math.min(Math.max(at, from), from + Math.max(0, span - 1)))
         } : undefined}
         persistKey={projectId || undefined}
-        changed={live?.meta ? live.changed : undefined}
-        onClearChanges={live?.clearChanges}
-        onSpanAsk={live?.meta ? askAiLive : undefined}
+        changed={tl?.meta ? tl.changed : undefined}
+        onClearChanges={tl?.clearChanges}
+        onSpanAsk={tl?.meta ? askAiLive : undefined}
         askBusy={workbenchBusy}
-        previewNote={live ? '上次出片' : undefined}
-        externalPick={live && live.selection?.kind === 'element' ? (() => {
-          const hit = layerClipFor(live.tracks, live.selection.element.chain.slice(live.selection.element.level).map((c) => c.src), live.time)
+        previewNote={tl ? '上次出片' : undefined}
+        externalPick={tl && tl.selection?.kind === 'element' ? (() => {
+          const hit = layerClipFor(tl.tracks, tl.selection.element.chain.slice(tl.selection.element.level).map((c) => c.src), tl.time)
           return hit ? sequenceClipKey(hit.trackId, hit.clipId) : null
         })() : null}
         marker={inspector.target?.kind === 'element' && inspector.target.element.placement ? {
@@ -225,13 +305,13 @@ export function WorkbenchMonitor({ projectId, inspector, live, askAiLive, workbe
           label: inspector.target.element.label,
         } : null}
         /* 成片模式的轨道能力按「轨道清单是否属于这个视频」判定；实时模式的轨道来自正在运行的源码，本来就对得上 */
-        timelineOpsCapability={live?.meta ? undefined : timelineOpsCapability}
-        trackClipCapability={live?.meta ? undefined : trackClipCapability}
+        timelineOpsCapability={tl?.meta ? undefined : timelineOpsCapability}
+        trackClipCapability={tl?.meta ? undefined : trackClipCapability}
         /* 上限按「能看清单帧」定：最细视野 = 12 帧（30fps 约 0.4 秒），
            一帧约占视野 1/12，足以逐帧对照。原来固定 1.5 秒视野，
            4 秒的片子只能放到 2.7 倍，根本看不到细节。 */
-        maxZoom={Math.max(1, Math.min(240, (live?.meta ? live.duration * live.fps : previewDuration * 30) / 12))}
-        disabled={(live ? !live.meta : !previewReady) || realModifyBusy || realRenderBusy || workflowRunning || remoteCreationBusy}
+        maxZoom={Math.max(1, Math.min(240, (tl?.meta ? tl.duration * tl.fps : previewDuration * 30) / 12))}
+        disabled={(tl ? !tl.meta : !previewReady) || realModifyBusy || realRenderBusy || remoteCreationBusy}
         onToggleLoop={() => {
           const media = previewMediaRef.current
           if (!loopSpan && range.span && media instanceof HTMLVideoElement) {
@@ -241,14 +321,14 @@ export function WorkbenchMonitor({ projectId, inspector, live, askAiLive, workbe
           setLoopSpan((on) => !on)
         }}
         onSeek={(seconds) => {
-          if (live) { live.pause(); live.seekSeconds(seconds); return }
+          if (tl) { tl.pause(); tl.seekSeconds(seconds); return }
           const media = previewMediaRef.current
           if (media instanceof HTMLVideoElement) { media.currentTime = seconds; setPreviewTime(seconds) }
         }}
         onSpanChange={range.setSpan} onSpanCommit={selectTimeRange} onClear={clearTimeRange}
         onClipReference={(clip, track) => {
           if (!viewedPreview) return
-          if (!live && !trackClipCapability.allowed) {
+          if (!tl && !trackClipCapability.allowed) {
             setNotice(trackClipCapability.reason || '当前轨道片段无法作为修改目标')
             return
           }
@@ -331,9 +411,9 @@ export function WorkbenchMonitor({ projectId, inspector, live, askAiLive, workbe
         }} />
       </div>
       </>}
-      {/* 提示不该只在「没有画面」时出现：轨道操作失败（例如复制放不下）
-          也走这里，而那时画面上通常是有内容的。 */}
-      {notice && (
+      {/* 同一条 notice 只显示一处（判定见 model/monitorNotice.ts）：有画面时在画面右上浮条（MonitorVisual），
+          其余情况（实时画面、素材预览、空态）画面里没有浮条，就在这里显示 —— 轨道操作失败等提示不会丢。 */}
+      {notice && monitorNoticePlacement(!!viewedPreview, !!tl) === 'bar' && (
         <button type="button" className="fw-mon-notice" onClick={() => setNotice('')}>
           {notice}<UiIcon icon={SemIcons.close} className="ml-1 inline size-3" />
         </button>
@@ -343,14 +423,7 @@ export function WorkbenchMonitor({ projectId, inspector, live, askAiLive, workbe
           缩略条是「这一档画面有哪几个版本」，和控制台的「场景版本」页签重复；
           交付信息（最终文件 / 输出规格 / 审片 / 检查）属于交付环节，
           挂在监看器下面只是把画面往下挤。画面区只留画面本身。 */}
-      {liveTask && (
-        <div className="fw-mon-rail">
-          <span className="fw-mon-task">
-            <span className="fm-dot" data-s="running" />
-            {liveTask.state} · {liveTask.label}
-          </span>
-        </div>
-      )}
+      {/* 运行状态已移到画面上方的状态行（MonitorStatusLine），这里不再重复 */}
       <MonitorProblemsCollapsed problems={monitorProblems} expandedId={expandedProblemId}
                                 onToggle={toggleProblem} onLocate={locateProblem} onAskFix={askFix} />
 

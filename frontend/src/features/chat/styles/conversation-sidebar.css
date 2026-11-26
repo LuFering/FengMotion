@@ -15,8 +15,9 @@
   display: flex;
   flex-direction: column;
   width: min(312px, calc(100vw - var(--hm-sidebar, 68px) - 24px));
-  /* 固定长度：不随内容伸缩，内容多了在列表里滚动 */
-  height: min(600px, calc(100dvh - 72px));
+  /* 按内容收缩、封顶滚动：项目少时不留大片空白，多了在列表里滚动 */
+  height: auto;
+  max-height: min(600px, calc(100dvh - 72px));
   padding: 0 10px 10px;
   box-sizing: border-box;
   border: .5px solid var(--cv-line-strong);
@@ -385,6 +386,11 @@ html[data-theme="tactile"] .cv3-group-body::before { background: var(--cv-line);
   content: '';
 }
 .cv3-session[data-dragging] { opacity: .45; }
+/* 键盘聚焦：与切换按钮同一套描边，只在键盘操作时出现，不影响鼠标点选的外观 */
+.cv3-session:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
 
 .cv3-session-text {
   display: flex;

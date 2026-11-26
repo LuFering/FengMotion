@@ -69,7 +69,7 @@ export function useEditorHistory({ edges, legacyDrafts, mapNodes, name, nodes, s
       }
     }
     setDirty(true)
-  }, [snapshot])
+  }, [snapshot, setDirty, setHistoryVersion])
   const restoreSnapshot = useCallback((value: WorkflowDef) => {
     setWorkflow((prev) => prev ? { ...prev, projectId: value.projectId } : prev)
     setName(value.name)
@@ -78,7 +78,8 @@ export function useEditorHistory({ edges, legacyDrafts, mapNodes, name, nodes, s
     lastHistoryKey.current = ''
     setDirty(true)
     setHistoryVersion((v) => v + 1)
-  }, [])
+    // mapNodes 是 WorkflowEditor 的模块级函数，setter 来自 useState：均为稳定引用，列进依赖不会让撤销/重做重建
+  }, [mapNodes, setWorkflow, setName, setNodes, setEdges, setDirty, setHistoryVersion])
   const undo = useCallback(() => {
     const previous = undoStack.current.pop()
     const current = snapshot()

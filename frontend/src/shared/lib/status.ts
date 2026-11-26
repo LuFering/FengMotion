@@ -1,4 +1,5 @@
-import type { UnitStatus } from '@/demo/productionData'
+/** 制作单元状态：通用层自己定义，演示数据（demo/）反向引用这里，不再让 shared 依赖 demo */
+export type UnitStatus = 'done' | 'running' | 'waiting' | 'failed' | 'idle' | 'untracked'
 
 /**
  * 状态呈现的唯一来源（工作台语言）。

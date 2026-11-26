@@ -85,7 +85,8 @@
 .fxlib .fx-panel { background:transparent; border:0; border-radius:0; box-shadow:none; overflow:visible; }
 .fxlib .fx-cmd { min-height:56px; padding:6px 16px 10px; }
 .fxlib .fx-meta { padding:0 16px 14px; border-bottom:0; }
-.fxlib .fx-content { background:var(--panel2); border:1px solid var(--line); border-radius:var(--r-panel); box-shadow:var(--shadow-base); padding:18px 16px 22px; }
+/* 网格直接落在页面上，不再外套一层大卡片（R2-C2） */
+.fxlib .fx-content { background:none; border:0; border-radius:0; box-shadow:none; padding:18px 16px 22px; }
 @media(max-width:600px) {
   .fxlib .fx-cmd { min-height:52px; padding-top:4px; padding-bottom:8px; }
 }

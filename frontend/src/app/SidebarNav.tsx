@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { NAV, LIBRARY_VIEWS, DEFAULT_EXPANDED, type NavNode, type ViewId } from '@/shared/navigation/views'
+import { NAV, LIBRARY_VIEWS, DEFAULT_EXPANDED, navOwnerOf, type NavNode, type ViewId } from '@/shared/navigation/views'
 import { NavChevron, NavGlyph } from '@/shared/icons/NavGlyph'
+import { toast } from '@/shared/lib/toast'
 
 /**
  * 侧栏导航 —— 树形，一级项可点击展开/收缩。
@@ -12,14 +13,18 @@ import { NavChevron, NavGlyph } from '@/shared/icons/NavGlyph'
  */
 
 export function SidebarNav({
-  current, onNavigate, onOpenLibrary,
+  current, onNavigate, onOpenLibrary, libraryOpen = false,
 }: {
   current: ViewId
   onNavigate: (id: ViewId) => void
   /** 打开「更多」抽屉（三个库的入口） */
   onOpenLibrary: () => void
+  /** 「更多」抽屉当前是否展开（读屏用） */
+  libraryOpen?: boolean
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(DEFAULT_EXPANDED))
+  /* 工作台 / 发布与验收归「我的创作」，三个库归「更多」 */
+  const owner = navOwnerOf(current)
 
   const toggle = (label: string) =>
     setExpanded((prev) => {
@@ -48,7 +53,7 @@ export function SidebarNav({
         /* 库入口：不是跳转，点开抽屉选具体哪个库。
            三个库当前所在的页面就在这一项上高亮。 */
         if (node.library) {
-          const inLibrary = LIBRARY_VIEWS.some((v) => v.id === current)
+          const inLibrary = owner === '__library'
           return (
             <button
               key={node.label}
@@ -56,7 +61,10 @@ export function SidebarNav({
               className="nav-leaf nav-library"
               aria-current={inLibrary ? 'page' : undefined}
               aria-haspopup="dialog"
-              aria-label="更多：特效库、参考片库、我的素材"
+              aria-expanded={libraryOpen}
+              aria-label={inLibrary
+                ? `更多：当前在${LIBRARY_VIEWS.find((v) => v.id === current)?.label ?? ''}；${LIBRARY_VIEWS.map((v) => v.label).join('、')}`
+                : `更多：${LIBRARY_VIEWS.map((v) => v.label).join('、')}`}
               onClick={onOpenLibrary}
             >
               <NavGlyph name={node.icon} />
@@ -79,11 +87,13 @@ export function SidebarNav({
               type="button"
               className="nav-leaf nav-placeholder"
               data-soon="true"
-              title={`${node.label}（开发中）`}
-              onClick={() => window.dispatchEvent(new CustomEvent('fm-toast', { detail: `${node.label}正在开发中` }))}
+              aria-label={`${node.label}（规划中）`}
+              title={`${node.label}（规划中）`}
+              onClick={() => toast(`${node.label}功能规划中，暂未开放`)}
             >
               <NavGlyph name={node.icon} />
               <span className="hm-nav-text">{node.label}</span>
+              <span className="nav-soon-tag" aria-hidden="true">规划中</span>
             </button>
           )
         }
@@ -93,7 +103,7 @@ export function SidebarNav({
             key={node.id}
             href={`#${node.id}`}
             className="nav-leaf"
-            aria-current={current === node.id ? 'page' : undefined}
+            aria-current={owner === node.id ? 'page' : undefined}
             onClick={(e) => { e.preventDefault(); onNavigate(node.id as ViewId) }}
           >
             <NavGlyph name={node.icon} />

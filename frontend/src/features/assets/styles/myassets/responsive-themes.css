@@ -54,9 +54,10 @@
 html[data-theme="tactile"] .mya button:active:not(:disabled) { transform: translateY(1.5px); }
 
 .mya button:focus-visible,
-.mya input:focus-visible,
+/* 搜索框的输入本身不画焦点环：焦点由外层 .fm-searchfield 描边表达，否则会出现两层环 */
+.mya input:not(.fm-searchfield-input):focus-visible,
 .mya select:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-.mya input:focus-visible { outline-offset: 1px; }
+.mya input:not(.fm-searchfield-input):focus-visible { outline-offset: 1px; }
 
 @media (prefers-reduced-motion: reduce) {
   .mya *, .mya *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

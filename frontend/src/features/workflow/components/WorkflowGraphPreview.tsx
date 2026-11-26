@@ -12,6 +12,44 @@ const NODE = { width: FRAME.w, height: 50, colGap: 18, rowGap: 10 }
 const COMPACT = { width: 18, height: 12, colGap: 9, rowGap: 5 }
 const COMPACT_ABOVE = 8
 
+/**
+ * 分阶段工作流（有泳道）：每个阶段画成一行，产物是小方格、检查点是菱形。
+ * 按连线分层会把 22 个节点排成一长串看不出结构；按泳道分行，一眼能和自由创作区分开。
+ * 节点归属：有 parentId 的跟泳道走；检查点是画布绝对坐标，按纵坐标落在哪条泳道（最近的一条）。
+ */
+function laneLayout(all: WfNodeInstance[], items: WfNodeInstance[]) {
+  const lanes = all.filter((n) => n.type === 'lane').sort((a, b) => a.position.y - b.position.y)
+  if (!lanes.length) return null
+  const laneById = new Map(lanes.map((l, i) => [l.id, i]))
+  const rowOf = (n: WfNodeInstance) => {
+    const own = n.parentId ? laneById.get(n.parentId) : undefined
+    if (own !== undefined) return own
+    let best = 0, dist = Infinity
+    lanes.forEach((l, i) => {
+      const top = l.position.y, bottom = top + (l.height ?? 148)
+      const d = n.position.y < top ? top - n.position.y : n.position.y > bottom ? n.position.y - bottom : 0
+      if (d < dist) { dist = d; best = i }
+    })
+    return best
+  }
+  const absX = (n: WfNodeInstance) => n.position.x + (n.parentId ? all.find((l) => l.id === n.parentId)?.position.x ?? 0 : 0)
+  const rows = lanes.map(() => [] as WfNodeInstance[])
+  for (const n of items) rows[rowOf(n)].push(n)
+  const filled = rows.filter((r) => r.length).map((r) => r.sort((a, b) => absX(a) - absX(b)))
+  const positions: Record<string, { x: number; y: number }> = {}
+  const cols: Record<string, number> = {}
+  filled.forEach((row, r) => row.forEach((n, c) => {
+    positions[n.id] = { x: c * (COMPACT.width + COMPACT.colGap), y: r * (COMPACT.height + COMPACT.rowGap) }
+    cols[n.id] = c
+  }))
+  const maxCols = Math.max(...filled.map((r) => r.length))
+  return {
+    positions, cols, rowOf: (id: string) => Math.round(positions[id].y / (COMPACT.height + COMPACT.rowGap)),
+    width: maxCols * COMPACT.width + (maxCols - 1) * COMPACT.colGap,
+    height: filled.length * COMPACT.height + (filled.length - 1) * COMPACT.rowGap,
+  }
+}
+
 const labelOf = (node: WfNodeInstance) =>
   NODE_COPY[node.type]?.title
   ?? (node.type === 'artifact' ? ARTIFACT_KIND_MAP[String(node.params.kind ?? '')]?.label : undefined)
@@ -58,6 +96,35 @@ export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, 
   const items = nodes.filter((n) => n.type !== 'lane' && !n.hidden)
   if (!items.length) {
     return <div className="wf-graph-empty"><svg viewBox="0 0 56 36" aria-hidden="true"><rect x="0.5" y="0.5" width="55" height="35" rx="4" /><path d="M24 18h8m-4-4v8" /></svg><span>空白画布</span></div>
+  }
+  const lanes = laneLayout(nodes, items)
+  if (lanes) {
+    const ids = new Set(items.map((n) => n.id))
+    /* 只画同一阶段内的连线；跨阶段的那一笔交给行与行的上下关系表达 */
+    const links = edges.filter((e) => ids.has(e.source) && ids.has(e.target) && lanes.rowOf(e.source) === lanes.rowOf(e.target))
+    const pad = 2, midY = COMPACT.height / 2
+    return (
+      <svg className="wf-graph-preview" data-compact data-lanes
+           viewBox={`${-pad} ${-pad} ${lanes.width + pad * 2} ${lanes.height + pad * 2}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true"
+           style={{ '--nw': lanes.width + pad * 2 } as React.CSSProperties}>
+        {links.map((edge) => {
+          const a = lanes.positions[edge.source], b = lanes.positions[edge.target]
+          const d = `M${a.x + COMPACT.width + 1},${a.y + midY} L${b.x - 1},${b.y + midY}`
+          return <g key={edge.id}><path className="wf-sb-edge" d={d} /><path className="wf-sb-trace" pathLength={1} style={{ '--col': lanes.cols[edge.source] } as React.CSSProperties} d={d} /></g>
+        })}
+        {items.map((node) => {
+          const { x, y } = lanes.positions[node.id]
+          const w = COMPACT.width, h = COMPACT.height
+          return (
+            <g key={node.id} className="wf-sb" data-cat={nodeCategory(node.type)} transform={`translate(${x},${y})`} style={{ '--col': lanes.cols[node.id] } as React.CSSProperties}>
+              {node.type === 'gate'
+                ? <path className="wf-sb-gate" d={`M${w / 2} 0.5L${w / 2 + h / 2 - 0.5} ${h / 2}L${w / 2} ${h - 0.5}L${w / 2 - h / 2 + 0.5} ${h / 2}Z`} />
+                : <rect className="wf-sb-cell" x="0.5" y="0.5" width={w - 1} height={h - 1} rx="2.5" />}
+            </g>
+          )
+        })}
+      </svg>
+    )
   }
   const compact = items.length > COMPACT_ABOVE
   const size = compact ? COMPACT : NODE

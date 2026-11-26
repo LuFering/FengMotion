@@ -1,6 +1,7 @@
 package com.fengmotion.server.chat.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -215,5 +216,38 @@ class ChatMessageRepositoryTest {
         assertEquals(diagnostics, found.diagnostics());
         assertEquals(ChatMessage.STATUS_STOPPED, found.status());
         assertNull(append(sessionId, "旧写法").diagnostics());
+    }
+
+    @Test
+    void rendersAreWrittenAfterwardsOnTheSameMessage() throws Exception {
+        String sessionId = createSession();
+        ChatMessage saved = append(sessionId, "改好了。");
+        assertNull(saved.render());
+        assertNull(messages.findById(saved.id()).orElseThrow().render(), "保存时还没有结论");
+
+        var render = json.readTree("{\"state\":\"rendered\",\"version\":2,\"artifactPath\":\"renders/v2.mp4\",\"message\":\"已出片 v2。\"}");
+        assertTrue(messages.updateRender(saved.id(), render));
+        ChatMessage found = messages.findById(saved.id()).orElseThrow();
+        assertEquals(render, found.render());
+        assertEquals("改好了。", found.text(), "补写结论不改正文");
+        assertEquals(saved.seq(), found.seq());
+        assertEquals(render, messages.findAfterSeq(sessionId, 0, 10).getLast().render(), "历史列表同样读回");
+
+        assertFalse(messages.updateRender("missing", render), "消息不存在时如实返回 false");
+    }
+
+    /** 发送模式随用户消息往返；旧写法保存的消息读回来没有 mode（即修改工程）。 */
+    @Test
+    void roundTripsAskMode() {
+        String sessionId = createSession();
+        ChatMessage asked = messages.append(new ChatMessage(UUID.randomUUID().toString(), sessionId, 0,
+                ChatMessage.ROLE_USER, "三个方块是什么颜色？", null, null, null, null, null, null, null, null, null,
+                null, null, null, ChatMessage.MODE_ASK, BASE));
+        ChatMessage plain = append(sessionId, "把方块改红");
+
+        assertEquals("ask", messages.findById(asked.id()).orElseThrow().mode());
+        assertTrue(messages.findById(asked.id()).orElseThrow().askOnly());
+        assertNull(messages.findById(plain.id()).orElseThrow().mode());
+        assertEquals("ask", messages.findAfterSeq(sessionId, 0, 10).getFirst().mode(), "历史列表同样读回");
     }
 }

@@ -21,9 +21,15 @@ export function useFxDrawer({ closeRef, drawerOpen, pushRecent, selectedId, setD
   function closeDrawer() {
     const id = selectedId
     setDrawerOpen(false)
-    window.requestAnimationFrame(() => {
-      if (id) document.querySelector<HTMLElement>(`[data-fx-id="${id}"]`)?.focus()
-    })
+    /* 卡片 <article> 本身不可聚焦，焦点要落在卡内的「查看技法」按钮上；
+       弹窗打开期间列表区是 inert，关闭后下一帧才解除，所以隔两帧再聚焦。
+       preventScroll：焦点回来不触发滚动，列表停在关闭前的位置。 */
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      if (!id) return
+      const card = document.querySelector<HTMLElement>(`[data-fx-id="${id}"]`)
+      const target = card?.querySelector<HTMLElement>('.fxc-hit') ?? card
+      target?.focus({ preventScroll: true })
+    }))
   }
 
   /**

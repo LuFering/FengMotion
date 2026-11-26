@@ -45,7 +45,7 @@ export function createNativeDocument(projectId: string): SceneDocument {
     schemaVersion: 1,
     id: crypto.randomUUID(),
     projectId,
-    name: '新的 Remotion 场景',
+    name: '新的场景',
     engine: 'remotion',
     width: 1920,
     height: 1080,

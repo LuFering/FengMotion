@@ -1,9 +1,10 @@
 import type * as React from 'react'
-import type { SideTab, RailTab } from '@/features/workbench/model/workbenchConsole'
+import type { SideTab } from '@/features/workbench/model/workbenchConsole'
 import type { AgentReference, PreviewSource } from '@/api/studioApi'
 import { ACTIVE_SCENES } from '@/demo/projectModel'
 import { scenePreviewOffset } from '@/features/workbench/model/workbenchSession'
 import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
+import { formatTenths } from '@/shared/lib/time'
 import { versionSeriesOf, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
 import { useCallback } from 'react'
 import type { WorkbenchArtifact } from '@/features/workbench/model/workbenchArtifacts'
@@ -44,7 +45,6 @@ export interface UseTargetReferencesArgs {
   setNotice: React.Dispatch<React.SetStateAction<string>>
   setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
   setPreviewLocation: React.Dispatch<React.SetStateAction<{ visualId: string; timeSeconds?: number; bbox?: { x: number; y: number; w: number; h: number } } | null>>
-  setRailTab: React.Dispatch<React.SetStateAction<RailTab>>
   setReferences: React.Dispatch<React.SetStateAction<AgentReference[]>>
   setRegionMode: React.Dispatch<React.SetStateAction<boolean>>
   setRegionRect: React.Dispatch<React.SetStateAction<{ x: number; y: number; w: number; h: number } | null>>
@@ -63,7 +63,7 @@ export interface UseTargetReferencesArgs {
  * 修改意见的引用管理：把当前画面、框选区域或产物加为引用并把目标固化进草稿，支持移除、清空、定位与目标/参考互换。
  * 另含右栏页签切换、聚焦意见输入框和保存当前帧。
  */
-export function useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame, previewMediaRef, previewSource, previewTime, project, projectRecords, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, selectedTaskRecordId, sessionDraft, setCanvasView, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setRailTab, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview }: UseTargetReferencesArgs) {
+export function useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame, previewMediaRef, previewSource, previewTime, project, projectRecords, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, selectedTaskRecordId, sessionDraft, setCanvasView, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setReviewTab, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview }: UseTargetReferencesArgs) {
   /** 切换右栏页签时退出 Remotion 编辑态，避免「参数 → 场景」后监看器仍停在编辑预览。 */
   const selectSideTab = (next: SideTab) => {
     setReviewTab(null)
@@ -116,11 +116,11 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
       setPreviewLocation({ visualId: visual.id, timeSeconds: ref.timeSeconds, bbox: ref.bbox })
       return
     }
-    if (ref.kind === 'artifact') { setSelectedArtifactId(ref.artifactId); setRailTab('artifacts'); return }
-    if (ref.kind === 'project') { setComparison(null); setEditMode(false); setSelectedArtifactId(null); setSelectedVisual(null); setRailTab('overview'); return }
-    /* 内容单元：监看器播的是渲染切片，定位不过去；把它在左栏那一页高亮出来。
+    if (ref.kind === 'artifact') { setSelectedArtifactId(ref.artifactId); return }
+    if (ref.kind === 'project') { setComparison(null); setEditMode(false); setSelectedArtifactId(null); setSelectedVisual(null); return }
+    /* 内容单元：监看器播的是渲染切片，定位不过去；只把它设为目标（调用方负责提示）。
        真实画面接上之后，这里再换成按时间轴 seek。 */
-    if (ref.kind === 'scene') { setSelectedArtifactId(null); setRailTab('content'); return }
+    if (ref.kind === 'scene') { setSelectedArtifactId(null); return }
     /* 三库资源没有「画面位置」可定位：素材在素材库、参考片在参考片库、
        技法在特效库。跳过去比什么都不做强，但要说清去了哪。 */
     if (ref.kind === 'asset') { setNotice('素材在「我的素材」里管理。'); return }
@@ -132,7 +132,6 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
     setSelectedId(ref.shotId)
     setSelectedArtifactId(null)
     setEditMode(false)
-    setRailTab('overview')
     const targetFrame = ref.kind === 'frame' || ref.kind === 'region'
       ? ref.frame
       : ref.kind === 'range'
@@ -181,7 +180,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
       const id = `preview:${viewedPreview.id}:live:${liveFrame.frame}`
       capturedPreview.current = null
       setPreviewLocation({ visualId: viewedPreview.id, timeSeconds })
-      const targetLabel = `${viewedPreview.name} · 实时画面 ${formatMediaTime(timeSeconds)}（第 ${liveFrame.frame} 帧）`
+      const targetLabel = `${viewedPreview.name} · 实时画面 ${formatTenths(timeSeconds)}（第 ${liveFrame.frame} 帧）`
       const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds, label: targetLabel }
       setTargetReference(targetRef)
       sessionDraft.updateDraft({
@@ -231,7 +230,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
     setRegionMode(false)
     setRegionRect(null)
     setPreviewLocation({ visualId: viewedPreview.id, timeSeconds, bbox: region })
-    const timeLabel = timeSeconds === undefined ? '' : ` · ${formatMediaTime(timeSeconds)}`
+    const timeLabel = timeSeconds === undefined ? '' : ` · ${formatTenths(timeSeconds)}`
     const targetLabel = `${viewedPreview.name}${timeLabel}${region ? ` · ${options.label ?? '框选区域'}` : ''}`
     const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds, bbox: region, label: targetLabel }
     setTargetReference(targetRef)

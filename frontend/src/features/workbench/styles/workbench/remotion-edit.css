@@ -173,8 +173,6 @@ textarea.fw-edit-input { resize: vertical; }
 }
 .fw-ref-clear:hover { color: var(--bad); }
 
-/* Segmented placement */
-.fw-rail-seg { margin-bottom: var(--wb-space-2); flex-shrink: 0; }
 .fw-panel-hd { gap: var(--wb-space-2); }
 .fw-panel-seg { flex: 1; min-width: 0; }
 

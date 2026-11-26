@@ -1,7 +1,7 @@
-import { timeSpanBrief } from '@/features/workbench/model/timeRange'
 import { readWorktreeState } from './worktreeClient'
+import { correctionRecordKey, noteTargetedCorrection } from './correctionRecordGuard'
 import { studioHttpApi } from '@/api'
-import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
+import { formatTenthsRange } from '@/shared/lib/time'
 import type { ChatMessage as ContractMessage } from '@/api/contracts'
 import { libraryReferences, creationIntent } from '@/features/creation/services/creationResources'
 import { submitCreation } from '@/features/creation/services/creationClient'
@@ -9,6 +9,8 @@ import type { ChatMessage as ChatItem } from '@/features/chat/hooks/useChat'
 import { recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { invalidateBackfill } from '@/features/chat/services/roundOutcomeBackfill'
 import type { UseRealModifyArgs, RealModifyInput } from '@/features/workbench/hooks/submit/useRealModify'
+import { buildCreationScope, scopeDiffers, SCOPE_MISMATCH_NOTE } from './workbenchTargetEvaluator'
+import type { CreationScope } from '@/api/workflowContext'
 
 /** 修改前读到的工程上下文与当前场景（由主流程统一读取一次）。 */
 export interface FilmCorrectionBase {
@@ -24,14 +26,26 @@ export interface FilmCorrectionBase {
  * <p>从 submitRealModify 原样拆出：每条分支都会返回，异常在这里就地处理。</p>
  */
 export async function submitFilmCorrection(
-  { draftOnly: liveDraft, buildRequest, capturedPreview, chat, constraints, correctionAttempt, currentSceneState, ensureBoundSession, pendingSubmissionRef, projectId, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyError, setSelectedArtifactId, setSelectedVisual, setUnsavedReplies, setUsedResources, submissionEngine, tasks, threads, updatePendingSubmission, viewedPreview }: UseRealModifyArgs,
-  { prompt, span, previewImage, target, context, baseline, correctionText }: RealModifyInput & FilmCorrectionBase,
+  { buildRequest, capturedPreview, chat, constraints, correctionAttempt, ensureBoundSession, pendingSubmissionRef, projectId, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyError, setSelectedArtifactId, setSelectedVisual, setUnsavedReplies, setUsedResources, submissionEngine, tasks, threads, updatePendingSubmission, viewedPreview }: UseRealModifyArgs,
+  { prompt, span, previewImage, target, scopeHint, context, baseline, correctionText }: RealModifyInput & FilmCorrectionBase,
 ): Promise<boolean> {
   try {
-    const draftOnly = Boolean(liveDraft || target)
-    const state = draftOnly && !target ? await readWorktreeState(projectId) : null
+    /* R5 F3-4：工作台的所有修改（整片 / 时间段 / 框选 / 引用帧 / 元素）一律先进工作稿：
+       outputMode:'draft' + baseVersion + sourceHash。不再直接出片，也就不会把未出片的改动一起打包。 */
+    const draftOnly = true
+    const state = !target ? await readWorktreeState(projectId) : null
     const draftBaseline = target ?? (state ? { projectId, baseVersion: state.version, sourceHash: state.sourceHash } : null)
-    if (draftBaseline && draftBaseline.projectId !== projectId) throw new Error('源码目标不属于当前项目')
+    if (!draftBaseline) throw new Error('无法读取工作稿状态，未提交修改')
+    if (draftBaseline.projectId !== projectId) throw new Error('源码目标不属于当前项目')
+    /* 结构化范围（契约 §12.2）：时间段直接由 span 组装；画面目标由 scopeHint 组装。缺字段就拦下，不发残缺范围。 */
+    let scope: CreationScope | undefined
+    if (span || scopeHint) {
+      const built = buildCreationScope(span
+        ? { kind: 'timeRange', baseVersion: draftBaseline.baseVersion, span }
+        : { ...scopeHint!, baseVersion: draftBaseline.baseVersion })
+      if (!built.ok) { setRealModifyError(built.reason); return false }
+      scope = built.scope
+    }
     // 确保有绑定的服务端会话，若无则自动为当前项目创建；失败则明确报错阻断
     const sessionResult = await ensureBoundSession(prompt)
     if (sessionResult.error || !sessionResult.sessionId) {
@@ -39,8 +53,11 @@ export async function submitFilmCorrection(
       return false
     }
     const effectiveSid = sessionResult.sessionId
-    const targetedCorrection = Boolean(span || previewImage || draftOnly)
-    const userPromptText = span ? `${prompt}\n（${formatMediaTime(span.start)}–${formatMediaTime(span.end)}）` : prompt
+    /* 「定点」指有局部目标（时间段 / 画面 / 元素），不等于草稿模式：整片修改仍照常写进 corrections.md。 */
+    const targetedCorrection = Boolean(span || previewImage || target)
+    /* R5 F4-3：消息正文只存用户原话。范围由结构化 scope（契约 §12.2）与引用标签表达，
+       原先在正文末尾再拼「（00:01.039–00:02.113）」，气泡里就和上方「引用：时间段修改（…）」重复。 */
+    const userPromptText = prompt
 
     /* 提前构建请求引用，确保服务端持久化明确的创作目标引用与 workflow_modify 类型标记，
        彻底防止切回对话区时被误判为未回复的普通聊天而自动二次起流 */
@@ -50,7 +67,8 @@ export async function submitFilmCorrection(
       role: 'target',
       kind: 'project',
       projectId,
-      label: span ? `时间段修改（${formatMediaTime(span.start)}–${formatMediaTime(span.end)}）` : '工作台创作修改',
+      /* 工作台统一读数 m:ss.s（R5 F4-2）；精确毫秒在结构化 scope.timeRange 里 */
+      label: span ? `时间段修改（${formatTenthsRange(span.start, span.end)}）` : '工作台创作修改',
       action: 'workflow_modify',
     }
     const creationReferences: NonNullable<ContractMessage['references']> = [targetRef,...libraryReferences(request.references ?? [])] as NonNullable<ContractMessage['references']>
@@ -117,10 +135,10 @@ export async function submitFilmCorrection(
 
     /* 只传三库资源：project/scene/frame 这些由原有链路处理，
        agent 侧只认「用户明确交给它的素材/参考片/特效」。
-       时间段作为明确参数追加在意图末尾 —— 混在用户那句话里，agent 只能猜。 */
+       R5 F4-3：时间段不再以文字追加到意图末尾 —— 后端把结构化 scope 写进 Agent 提示（契约 §12.2），
+       两份说法并存反而可能对不上；落盘所需的定位说明只放在 correction 字段。 */
     const baseIntent = creationIntent(prompt, request.references ?? [], constraints, review.keepNotes)
-    const previewPath = viewedPreview ? (new URL(viewedPreview.file, window.location.href).searchParams.get('path') ?? viewedPreview.file.split('?')[0]) : null
-    const intent = span ? `${baseIntent}\n\n${timeSpanBrief(span, prompt, { version: viewedPreview?.origin === 'scene' ? viewedPreview.revision : currentSceneState?.version ?? null, file: previewPath?.split('/').pop() ?? null })}` : previewImage
+    const intent = !span && previewImage
       ? `${baseIntent}\n\n随本次请求附带的是用户选择时的完整画面；如目标包含 bbox，请按归一化坐标定位该区域，无法识别时先询问。`
       : baseIntent
     const attemptKey = JSON.stringify([projectId, baseline.scene?.version, intent, capturedPreview.current?.id, request.references, constraints, submissionEngine,draftBaseline,target?.target])
@@ -161,6 +179,7 @@ export async function submitFilmCorrection(
         ...(draftOnly ? { outputMode: 'draft' as const } : {}),
         ...(draftBaseline ? { sourceHash:draftBaseline.sourceHash } : {}),
         ...(target ? { target:target.target } : {}),
+        ...(scope ? { scope } : {}),
       }, (job)=>setExecutionPhase(job.phase))
     } finally {
       window.clearInterval(phasePollTimer)
@@ -169,7 +188,9 @@ export async function submitFilmCorrection(
     if (targetedCorrection) {
       correctionAttempt.current = null
       try { sessionStorage.removeItem(`fm-correction-attempt:${projectId}`) } catch { /* 存储不可用时无需清理 */ }
-      review.addCorrection(correctionText)
+      /* 失败也记一次，让用户看得到这条意见提过；但同一请求失败后重发（新 requestId）
+         不再重复追加，否则审阅文档里会出现两条一样的补充并随 creativeBrief 进入后续提交。 */
+      noteTargetedCorrection(projectId, correctionRecordKey(baseline.scene?.version, correctionText), result.state === 'failed', () => review.addCorrection(correctionText))
     }
     if (result.state === 'failed') {
       setAwaitingActive(false)
@@ -235,12 +256,22 @@ export async function submitFilmCorrection(
       threads?.appendExtraMessage(effectiveSid, aiItem)
     }
     setUsedResources(result.resources ?? [])
+    /* F3-7：后端回显的实际范围与发送时不一致时，在结论旁如实提示（旧后端不回显则不判） */
+    const scopeNote = scopeDiffers(scope, result.scope) ? `；${SCOPE_MISMATCH_NOTE}，请核对改动` : ''
 
     if (result.state === 'edited') {
       setAwaitingActive(false)
       setRealModifyError('')
-      setNotice('工作稿已修改，实时画面将自动更新；满意后点击出片。')
-      review.record(request, { baseVersion: baseline.scene?.version, resultSummary: result.reply })
+      setNotice(`工作稿已修改，实时画面将自动更新；满意后点击出片${scopeNote}。`)
+      /* 与另外两个分支一样记下当时看的那条画面：审阅匹配（reviewVisualMatch）靠它区分同号重算 */
+      const editedBaseVer = baseline.scene?.version
+      const editedBaseVisual = viewedPreview && viewedPreview.origin === 'scene' && viewedPreview.revision === editedBaseVer ? viewedPreview : undefined
+      review.record(request, {
+        baseVersion: editedBaseVer,
+        baseVisualId: editedBaseVisual?.id,
+        baseOrigin: editedBaseVisual?.origin ?? 'scene',
+        resultSummary: result.reply,
+      })
       invalidateBackfill(projectId, effectiveSid)
       updatePendingSubmission(null)
       rereadRuns()
@@ -291,8 +322,8 @@ export async function submitFilmCorrection(
     if (span && result.version !== null) setPendingPlayback({ version: result.version, start: span.start })
     setSelectedVisual(null); setSelectedArtifactId(null); setComparison(null)
     setNotice(result.version !== null
-      ? `Agent 已完成修改，渲染出版本 v${result.version}。`
-      : 'Agent 已返回渲染结果，正在更新版本列表。')
+      ? `Agent 已完成修改，渲染出版本 v${result.version}${scopeNote}。`
+      : `Agent 已返回渲染结果，正在更新版本列表${scopeNote}。`)
     /* 刷新版本与画面：让用户立刻看到新一版，并能与上一版对比。 */
     void sceneVersions.refresh(true)
     const probe = await tasks.currentScene(projectId)

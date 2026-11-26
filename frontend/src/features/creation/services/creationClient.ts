@@ -1,7 +1,7 @@
 import { studioHttpApi } from '@/api'
 import { stableStringify } from '@/features/chat/model/sendFingerprint'
 import type { AgentReference } from '@/api/studioApi'
-import type { FilmCreateResult } from '@/api/workflowContext'
+import type { CreationScope, FilmCreateResult } from '@/api/workflowContext'
 import type { SourceTarget } from '@/api/sourceRender'
 export interface CreationInput {
   projectId: string; requestId: string; sessionId?: string; userMessageId?: string
@@ -11,6 +11,8 @@ export interface CreationInput {
   outputMode?: 'draft' | 'render'
   sourceHash?: string
   target?: SourceTarget
+  /** 结构化修改范围（契约 §12.2）；整片修改不带 */
+  scope?: CreationScope
 }
 export interface CreationJob { projectId:string; requestId:string; sessionId:string|null; userMessageId:string|null;state:string;phase:string;result:FilmCreateResult|null;error:string|null;createdAt:string }
 const inFlight=new Map<string,{ fingerprint:string; promise:Promise<FilmCreateResult> }>()
@@ -19,6 +21,8 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,1500))
 export const readCreationJob=(projectId:string,id:string)=>studioHttpApi().http.get<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}`)
 export const listCreationJobs=(projectId:string)=>studioHttpApi().http.get<CreationJob[]>(path(projectId))
 export const cancelCreationJob=(projectId:string,id:string)=>studioHttpApi().http.post<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}/cancel`,{})
+/** 停止后的如实文案（不承诺「已写入的更改仍保留」） */
+export const CANCELLED_REPLY='已停止制作，本轮没有出片；工作稿是否有改动请以顶栏的工作稿状态为准。'
 export class CreationOutcomeUnknown extends Error { readonly outcomeUnknown=true }
 
 /** Exact request identities survive connection loss. Never silently fall back to legacy POST. */
@@ -27,7 +31,7 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
   const fingerprint=stableStringify(input), id=`${input.projectId}:${input.requestId}`, existing=inFlight.get(id)
   if(existing)return existing.fingerprint===fingerprint?existing.promise:Promise.reject(new Error('这次请求身份已用于不同内容，请重新提交。'))
   const promise=(async():Promise<FilmCreateResult>=>{
-    const body={workflow:input.workflow,intent:input.intent,...input.selection,references:input.references,previewImage:input.previewImage,baseVersion:input.baseVersion,correction:input.correction,requestId:input.requestId,sessionId:input.sessionId,userMessageId:input.userMessageId,...(input.outputMode ? { outputMode:input.outputMode } : {}),...(input.sourceHash ? {sourceHash:input.sourceHash} : {}),...(input.target ? {target:input.target} : {})}
+    const body={workflow:input.workflow,intent:input.intent,...input.selection,references:input.references,previewImage:input.previewImage,baseVersion:input.baseVersion,correction:input.correction,requestId:input.requestId,sessionId:input.sessionId,userMessageId:input.userMessageId,...(input.outputMode ? { outputMode:input.outputMode } : {}),...(input.sourceHash ? {sourceHash:input.sourceHash} : {}),...(input.target ? {target:input.target} : {}),...(input.scope ? {scope:input.scope} : {})}
     let job:CreationJob
     try{job=await studioHttpApi().http.post<CreationJob>(path(input.projectId),body)}
     catch(error){
@@ -46,7 +50,8 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
         if(!job.result)throw new Error('制作结果尚未读取完整，请稍后重新读取原任务。')
         return job.result
       }
-      if(job.state==='failed'||job.state==='interrupted'||job.state==='cancelled')return {state:'failed',reply:job.error??'制作中断，请核对工程后重试',agentMs:0,artifactPath:null,version:null,durationInFrames:0,width:0,height:0,fps:0,resources:[],requestId:input.requestId,userMessageId:input.userMessageId}
+      /* R5 F3-6：取消时后端 error 写的是「已写入的工程更改仍保留」，实测取消后源码未变化 —— 不转述这句，如实说「已停止、没出片」，工作稿是否有改动以工作稿状态为准 */
+      if(job.state==='failed'||job.state==='interrupted'||job.state==='cancelled')return {state:'failed',reply:job.state==='cancelled'?CANCELLED_REPLY:(job.error??'制作中断，请核对工程后重试'),agentMs:0,artifactPath:null,version:null,durationInFrames:0,width:0,height:0,fps:0,resources:[],requestId:input.requestId,userMessageId:input.userMessageId}
       await wait();
       try{job=await readCreationJob(input.projectId,input.requestId)}catch{throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。')}
     }

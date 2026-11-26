@@ -10,6 +10,25 @@ import { CONTEXTS } from '@/features/settings/model/settingsOptions'
 import type { HarnessModel, HarnessDescriptor } from '@/api/harnesses'
 import type { Settings } from '@/features/settings/model/settings-model'
 import type { DshAccess, HarnessListState, HarnessAvailability } from '@/features/harness/hooks/useHarnesses'
+import { AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
+import type { StatusKey } from '@/shared/lib/status'
+import { toast } from '@/shared/lib/toast'
+import { useState } from 'react'
+
+/* 引擎可用性 → 状态点语义（颜色由 .fm-dot[data-s] 决定，旁边一律带文字） */
+const STATE_KEY: Record<HarnessAvailability, StatusKey> = {
+  available: 'done', checking: 'running', misconfigured: 'failed', unknown: 'waiting', not_connected: 'idle',
+}
+/* 不可用时的恢复出口：写清下一步去哪做什么，不只报一个状态词 */
+const RECOVERY: Record<HarnessAvailability, string> = {
+  available: '',
+  checking: '',
+  not_connected: '在本机安装并登录该引擎后，点「重新检测」。',
+  misconfigured: '检查该引擎的账号与模型配置后，点「重新检测」。',
+  unknown: '确认本地服务已启动后，点「重新检测」。',
+}
+/* 原因句与恢复出口拼接时补句号：后端 note 多数不带标点 */
+const sentence = (s: string) => (/[。.！!？?]$/.test(s) ? s : `${s}。`)
 
 export interface SettingsAiSectionProps {
   connectedHarnesses: Harness[]
@@ -31,20 +50,54 @@ export interface SettingsAiSectionProps {
 
 /** 设置页的 AI 引擎分区：已接入引擎的模型选择与默认引擎、待接入引擎说明、引擎检测与服务端点、默认思考强度和上下文上限。 */
 export function SettingsAiSection({ connectedHarnesses, curPrefs, modelsFor, onChange, pendingHarnesses, pickHarness, pickOpen, probe, set, setPickOpen, setPref, setShowInstall, settings, showInstall, stateOf }: SettingsAiSectionProps) {
+  const [rechecking, setRechecking] = useState(false)
+  /* 重新检测：按钮进入「检测中…」并禁用，结束后轻提示；结果本身就画在引擎区里 */
+  const recheck = () => {
+    if (rechecking) return
+    setRechecking(true)
+    void probe.refresh(true)
+      .then(() => toast('已重新检测本机引擎'))
+      .catch(() => toast('重新检测失败，请稍后再试'))
+      .finally(() => setRechecking(false))
+  }
+  /* 清单还在探测：不对任何引擎下「未接入」的结论 */
+  const listChecking = probe.listState === 'loading'
+  /* 清单读不到：每个引擎都是「状态未知」，合并成一条带重试的说明，不逐卡重复 */
+  const listBroken = probe.listState === 'failed' || probe.listState === 'not_implemented'
+  /* 一个可用引擎都没有时，不可用清单直接摊开：原因不该藏在折叠里 */
+  const noneReady = connectedHarnesses.length === 0
+  const checkedAt = probe.cachedAt ? new Date(probe.cachedAt) : null
+  const checkedLabel = checkedAt && !Number.isNaN(checkedAt.getTime())
+    ? `上次检测 ${checkedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
+    : undefined
   return (
     <section className="set-sec">
 
       <div className="set-group">
       <h4 className="set-subhead">引擎</h4>
+      {listChecking && (
+        <p className="set-probe" role="status">
+          <span className="fm-dot" data-s="running" />{AVAILABILITY_LABEL.checking}<em>正在读取本机引擎与模型</em>
+        </p>
+      )}
+      {listBroken && (
+        <div className="set-probe" role="alert" data-s="waiting">
+          <span className="fm-dot" data-s="waiting" />
+          <span className="set-probe-txt">{AVAILABILITY_LABEL.unknown}<em>{sentence(probe.note ?? '读不到本机引擎清单')}{RECOVERY.unknown}</em></span>
+          <Button variant="outline" size="sm" disabled={rechecking} onClick={recheck}>{rechecking ? AVAILABILITY_LABEL.checking : '重新检测'}</Button>
+        </div>
+      )}
       {/* 已接入引擎三列等宽排列，只渲染实际接入项。 */}
-      <div className="set-hcards">
+      {/* 没有可用引擎时不渲染空网格：空格子会在小标题下多画一条分隔线 */}
+      {!noneReady && <div className="set-hcards">
         {connectedHarnesses.map((h) => {
           const on = h.id === settings.harness
           /* 模型按钮如实显示：已保存模型不在引擎实际清单里时标出来，不静默改写设置（settings-ui 契约 §2） */
           const list = modelsFor(h.id).models
           const cur = on ? list.find((m) => m.id === settings.model) : undefined
           const stale = on && !cur && !!settings.model && list.length > 0
-          const pickLabel = cur?.label ?? (stale ? `${settings.model} · 不在列表中` : '选择模型')
+          /* 不在清单时按钮只显示模型名，原因单独一行写全（不挤进按钮被截断） */
+          const pickLabel = cur?.label ?? (stale ? settings.model : '选择模型')
           return (
             <div key={h.id} className="set-hcard" data-on={on || undefined} title={stateOf(h.id).note ?? undefined}>
               {/* logo 占满卡片左侧整列（不再是一行里的小方块） */}
@@ -56,7 +109,7 @@ export function SettingsAiSection({ connectedHarnesses, curPrefs, modelsFor, onC
                   <div className="set-agent-who">
                     <b>{h.name}</b>
                     <small>
-                      <em data-ready />本机引擎已载入
+                      <em data-ready />{AVAILABILITY_LABEL.available}
                     </small>
                   </div>
                   <Popover modal open={pickOpen === h.id}
@@ -64,8 +117,8 @@ export function SettingsAiSection({ connectedHarnesses, curPrefs, modelsFor, onC
                     <PopoverTrigger asChild>
                       <button type="button" className="set-agent-pick"
                               data-stale={stale || undefined}
-                              title={stale ? `已保存的模型 ${settings.model} 不在当前引擎的模型列表中，请重新选择` : undefined}
-                              aria-label={`${h.name} 的模型：${pickLabel}`}>
+                              aria-label={`${h.name} 的模型：${pickLabel}${stale ? '（不在当前模型列表中）' : ''}`}
+                              aria-describedby={stale ? `set-stale-${h.id}` : undefined}>
                         <span className="set-agent-pick-ic" style={{ '--h-color': h.color } as React.CSSProperties}>
                           <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
                         </span>
@@ -100,44 +153,51 @@ export function SettingsAiSection({ connectedHarnesses, curPrefs, modelsFor, onC
                   {/* 「默认」是状态（实心浅底 + 勾），「设为默认」是动作（文字按钮，悬停才出边框），两者不能长得一样 */}
                   {on ? <span className="set-default-engine" data-current><UiIcon icon={SemIcons.check} size="xs" />默认</span> : <button type="button" className="set-default-engine" aria-label={`将 ${h.name} 设为默认引擎`} onClick={() => pickHarness(h.id)}>设为默认</button>}
                 </div>
+                {stale && <p id={`set-stale-${h.id}`} className="set-hcard-stale">已保存的模型 {settings.model} 不在当前引擎的模型列表中，请重新选择。</p>}
               </div>
             </div>
           )
         })}
-      </div>
+      </div>}
 
       {/* 待安装：未接入的引擎收在这里，展开看它需要什么。
           不是可有可无的装饰 —— 用户要知道「为什么它不在上面」。
           没有待接入引擎时整行不渲染：一个计数为 0 的折叠入口展开后什么也没有。 */}
-      {pendingHarnesses.length > 0 && <div className="set-agent-more">
-        <button type="button" className="set-agent-more-head"
-                aria-expanded={showInstall || undefined}
-                onClick={() => setShowInstall((v) => !v)}>
-          <Icon name="download" />
-          <span>待接入的引擎</span>
-          <small>{pendingHarnesses.length}</small>
-          <Icon name="chevron-down" className="ui-icon set-agent-more-chev" />
-        </button>
-        {showInstall && (
+      {/* 探测中 / 清单读不到时不列「不可用」引擎：那时还下不了结论，上面已有整体状态 */}
+      {!listChecking && !listBroken && pendingHarnesses.length > 0 && <div className="set-agent-more">
+        {/* 一个可用引擎都没有：清单直接摊开，不让原因藏在折叠里 */}
+        {!noneReady && (
+          <button type="button" className="set-agent-more-head"
+                  aria-expanded={showInstall}
+                  onClick={() => setShowInstall((v) => !v)}>
+            <Icon name="circle-alert" />
+            <span>暂不可用的引擎</span>
+            <small className="num">{pendingHarnesses.length}</small>
+            <Icon name="chevron-down" className="ui-icon set-agent-more-chev" />
+          </button>
+        )}
+        {(showInstall || noneReady) && (
           <div className="set-agent-more-body">
             <p className="set-hint">
-              以下引擎尚未接入，暂不能发送任务。
+              {noneReady ? '本机还没有可用的引擎，暂不能发送任务。' : '以下引擎暂不可用，不能发送任务。'}
             </p>
             <div className="set-hcards set-pending-hcards">
-              {pendingHarnesses.map((h) => (
-                <div key={h.id} className="set-hcard" data-pending>
-                  <span className="set-hcard-side" style={{ '--h-color': h.color } as React.CSSProperties}>
-                    <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
-                  </span>
-                  <div className="set-agent-who">
-                    <b>{h.name}</b>
-                    <small>
-                      {stateOf(h.id).note ?? '未检测到可用引擎，请检查本机安装与配置。'}
-                    </small>
+              {pendingHarnesses.map((h) => {
+                const st = stateOf(h.id)
+                const reason = `${sentence(st.note ?? '本机未接入这个引擎')}${RECOVERY[st.state]}`
+                return (
+                  <div key={h.id} className="set-hcard" data-pending>
+                    <span className="set-hcard-side" style={{ '--h-color': h.color } as React.CSSProperties}>
+                      <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
+                    </span>
+                    <div className="set-agent-who">
+                      <b>{h.name}</b>
+                      <small title={reason}>{reason}</small>
+                    </div>
+                    <span className="set-agent-tag" data-s={STATE_KEY[st.state]}>{AVAILABILITY_LABEL[st.state]}</span>
                   </div>
-                  <span className="set-agent-tag">待接入</span>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         )}
@@ -148,8 +208,10 @@ export function SettingsAiSection({ connectedHarnesses, curPrefs, modelsFor, onC
       <h4 className="set-subhead">连接</h4>
       {/* 原来是一行灰字按钮夹在小标题和输入框之间，看起来像说明文字。
           改为一行正式设置：标签说明它做什么，右侧是按钮。 */}
-      <Row label="本机引擎与模型">
-        <Button variant="outline" size="sm" onClick={() => void probe.refresh(true)}>重新检测</Button>
+      <Row label="本机引擎与模型" hint={checkedLabel}>
+        <Button variant="outline" size="sm" disabled={rechecking || listChecking} onClick={recheck}>
+          {rechecking || listChecking ? AVAILABILITY_LABEL.checking : '重新检测'}
+        </Button>
       </Row>
       <Row label="服务端点" hint="尚未验证连通性">
         <Input aria-label="服务端点" className="set-endpoint" value={settings.harnessEndpoint} spellCheck={false}

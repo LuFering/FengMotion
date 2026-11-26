@@ -8,7 +8,8 @@ import { MEDIA_LABEL } from '@/features/assets/model/myAssets'
 import { FX_TECHNIQUES } from '@/features/fx/model/fxTechniques'
 import { REFERENCE_SEGMENTS, REFERENCE_VIDEOS } from '@/features/reference/model/referenceLibrary'
 import { QUALITY_QUESTIONS, type WorkflowDef, type WfArtifact } from '@/features/workflow/services/workflowService'
-import { type FmNode, NODE_COPY, ARTIFACT_STATUS_LABEL, RUN_STATUS_TXT } from '@/features/workflow/model/editorNodes'
+import { type FmNode, NODE_COPY, ARTIFACT_STATUS_LABEL } from '@/features/workflow/model/editorNodes'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 
 export function InspHead(props: { kicker: string; title: string; chip?: ReactNode }) {
   return (
@@ -83,16 +84,20 @@ export function InspInputs({ items, onSelectNode }: { items: InspInputItem[]; on
  * 「设置」小标题 + 单独运行按钮。按钮渲染在检查器底部的固定栏里（.wfe-insp-foot），
  * 滚到哪都能点到；这里只留标题。
  */
-export function InspParamsHead({ runLabel, busy, onRunNode }: { runLabel: string; busy: boolean; onRunNode: () => void }) {
+export function InspParamsHead({ runLabel, busy, onRunNode, tip = '只跑这一个节点，用上游最近一次的结果' }: { runLabel: string; busy: boolean; onRunNode: () => void; tip?: string }) {
   return (
     <>
       {/* 页签已经写着「设置」，这里不再重复小标题 */}
-      {/* 次级按钮：顶栏「运行」才是这一屏唯一的主操作 */}
+      {/* 次级按钮：顶栏「运行」才是这一屏唯一的主操作；它做什么放进悬停 / 聚焦提示，不常驻占行 */}
       <div className="wfe-insp-foot">
-        <button type="button" className="wfe-btn" disabled={busy} onClick={onRunNode}>
-          <UiIcon icon={SemIcons.play} size="sm" />{runLabel}
-        </button>
-        <span>只跑这一个节点，用上游最近一次的结果</span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button type="button" className="wfe-btn" disabled={busy} onClick={onRunNode}>
+              <UiIcon icon={SemIcons.play} size="sm" />{runLabel}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={6}>{tip}</TooltipContent>
+        </Tooltip>
       </div>
     </>
   )
@@ -251,12 +256,12 @@ export function Inspector(props: {
       <InspHead
         kicker={def.group}
         title={NODE_COPY[node.data.defType]?.title ?? def.label}
-        chip={node.data.status !== 'idle' ? <span className="wfe-insp-run" data-s={node.data.status}>{RUN_STATUS_TXT[node.data.status] ?? ''}</span> : undefined}
       />
+      {/* 运行状态只在检查器顶栏标题旁显示一次，这里不再重复 */}
       {/* 节点用途在节点库里已经写过；这里的引导放进各字段的占位文字和说明里 */}
       <div className="wfe-sect3">
       {/* 需求、参考、能力只是把材料交给下游，单独运行没有可看的结果，不给这个按钮 */}
-      {!['prompt', 'refs', 'capability'].includes(node.data.defType) && <InspParamsHead runLabel="只运行此节点" busy={props.busy} onRunNode={props.onRunNode} />}
+      {!['prompt', 'refs', 'capability'].includes(node.data.defType) && <InspParamsHead runLabel="只运行此节点" busy={props.busy} onRunNode={props.onRunNode} tip={node.data.defType === 'create' && props.workflow?.projectId ? '只生成一份制作请求，不渲染；顶栏「运行」才会在关联项目里制作并渲染' : undefined} />}
 
       {node.data.defType === 'prompt' && (
         <>
@@ -377,7 +382,7 @@ export function Inspector(props: {
                 { value: '4k', label: '4K（3840×2160）' },
               ]} />
           </div>
-          <p className="wfe-hint">{props.workflow?.projectId ? '完整运行会在关联项目里制作并渲染；只运行这个节点时，只生成一份制作请求，不渲染。' : '还没关联项目，运行只演示流程，不会制作视频。'}</p>
+          {/* 「只运行此节点」做什么写在它的提示里；没关联项目时检查器顶部的执行方式已写明只演示 */}
         </>
       )}
 

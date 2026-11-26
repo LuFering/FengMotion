@@ -152,6 +152,8 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   /* 段内小组 / 合成横排会改变实际顺序，详情翻页要跟墙面一致 */
   const wall = groups ? wallOrder(groups, Boolean(query.trim())) : sorted
   const wallIds = useMemo(() => wall.map((t) => t.id), [wall])
+  /* 详情翻页按当前筛选结果计数：概览段墙上只露前几张，但「1 / N」的 N 与筛选结果一致，翻页也能翻到没露出的 */
+  const detailOrder = groups ? wallOrder(groups.map((g) => ({ ...g, preview: undefined })), Boolean(query.trim())) : sorted
   /* 多选里 Ctrl/⌘+A 全选墙上可见的；焦点在输入框里时让给文本全选 */
   useEffect(() => {
     if (!pick.active) return
@@ -189,6 +191,10 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   ]
   /* 「精选」为 0 时只会通向空页，未选中就不显示；收藏/最近有空态引导，保留。 */
   const SCOPES = ALL_SCOPES.filter((s) => s.id !== 'featured' || s.count > 0 || scope === 'featured')
+  /* 只有一类可选时「全部」与该类同数，类型页签不再单列一层；总数改写在范围行「全部」上（R2-C2） */
+  const kindTabs = [{ id: 'all' as const, label: '全部', hint: '三类都看' }, ...FX_KINDS]
+    .filter((k) => k.id === 'all' || kind === k.id || (kindCounts.get(k.id) ?? 0) > 0)
+  const showKinds = kindTabs.length > 2 || kind !== 'all'
 
   return (
     <div className="fxlib">
@@ -203,10 +209,8 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           <div className="fx-heading-group"><h1 className="fx-cmd-title">特效库</h1></div>
         {/* 类型页签：组件特效 / 镜头 / 创作风格是三种用法不同的东西，先分开再谈分类。
             计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
-        <nav className="fx-kinds" aria-label="类型">
-          {[{ id: 'all' as const, label: '全部', hint: '三类都看' }, ...FX_KINDS]
-            .filter((k) => k.id === 'all' || kind === k.id || (kindCounts.get(k.id) ?? 0) > 0)
-            .map((k) => (
+        {showKinds && <nav className="fx-kinds" aria-label="类型">
+          {kindTabs.map((k) => (
               <button key={k.id} type="button" className="fx-kind" title={k.hint}
                       aria-pressed={kind === k.id} data-on={kind === k.id ? '' : undefined}
                       onClick={() => { setKind(k.id); setCat('all') }}>
@@ -214,7 +218,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
                 <em className="num">{k.id === 'all' ? searched.length : kindCounts.get(k.id) ?? 0}</em>
               </button>
             ))}
-        </nav>
+        </nav>}
           <div className="fx-cmd-actions">
             {/* 进入后原位换成「完成选择」：按钮不消失，右侧「导入来源」不跟着左移 */}
             {pick.active
@@ -266,6 +270,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           sourceFilter={sourceFilter}
           sources={sources}
           visible={visible}
+          showAllCount={!showKinds}
         />
 
         <FxContent
@@ -343,7 +348,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
         <FxDetailDialog
           addFxToPending={addFxToPending}
           fxInPending={fxInPending}
-          wall={wall}
+          wall={detailOrder}
           closeDrawer={closeDrawer}
           closeRef={closeRef}
           copied={copied}

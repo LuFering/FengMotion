@@ -52,4 +52,13 @@ public interface ChatMessageRepository {
      * @return 序号更大的消息
      */
     List<ChatMessage> findAfterSeq(String sessionId, long afterSeq, int limit);
+
+    /**
+     * 把这一轮的出片结论补写到已保存的助手消息上（只改 render 一列，正文不动）。
+     *
+     * @param id     消息 ID
+     * @param render 出片结论（形状同 SSE render 帧）；null 时清空
+     * @return 消息存在并已写入时为 true
+     */
+    boolean updateRender(String id, com.fasterxml.jackson.databind.JsonNode render);
 }

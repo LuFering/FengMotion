@@ -242,17 +242,6 @@
   background: var(--ht-paper-back); color: var(--fg); font: inherit; font-size: 13px;
 }
 .pj-field input:focus-visible { outline: 0; border-color: var(--ht-ink) }
-.pj-genomes, .pj-durs { display: flex; flex-wrap: wrap; gap: 5px }
-.pj-genomes > button, .pj-durs > button {
-  padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: 0 0;
-  color: var(--dim); font: inherit; font-size: 11.5px; cursor: pointer;
-  transition: border-color .14s, color .14s, background-color .14s;
-}
-.pj-genomes > button:hover, .pj-durs > button:hover { color: var(--fg); border-color: var(--acc) }
-.pj-genomes > button[aria-pressed="true"], .pj-durs > button[aria-pressed="true"] {
-  background: var(--soft); border-color: var(--acc); color: var(--acc-fg, var(--acc)); font-weight: 600;
-}
-.pj-durs > button > b { font-weight: 600 }
 .pj-preview { margin: 0; font-size: 11px; color: var(--dim); overflow-wrap: anywhere }
 .pj-preview > em { font-style: normal; color: var(--ph) }
 .pj-demo {

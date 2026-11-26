@@ -113,6 +113,11 @@ final class ChatSseWriter {
         if (message.diagnostics() != null) {
             body.set("diagnostics", message.diagnostics());
         }
+        // 出片结论：创作任务保存的回复落库时就带着；对话流的结论在 completed 之后才补写，
+        // 那时由 render 帧下发，重读历史时同一字段名读回。
+        if (message.render() != null) {
+            body.set("render", message.render());
+        }
         body.put("createdAt", message.createdAt().toString());
         writeFrame(out, "completed", data);
     }

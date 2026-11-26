@@ -1,21 +1,35 @@
 /* ── 顶栏：项目标识胶囊 ────────────────────────────────────────
    原来顶栏左边是四样东西并排：返回按钮、一个方形图标按钮、白色图标方块、项目名。
    四块等重的控件挤在一起，眼睛要先数一遍才知道哪个是「我在哪个项目」。
-   现在只留一颗胶囊：图标、项目名、展开箭头同属一个控件，点它切换项目 / 进项目空间。 */
+   现在只留一颗胶囊：图标、项目名、展开箭头同属一个控件，点它切换项目。 */
+/* 胶囊尺寸的唯一定义处：原先 workbench-a2/frame.css、workbench/bench-pass1.css、
+   workbench-studio.css 与本文件后段各写了一份高度 / 内边距 / 字号，互相覆盖，
+   改一处常常不生效。现在全部收在这里，其他文件不再定义 .wb-project-switch。 */
 #pane-flow .wb-a2.wb-studio .wb-project-switch {
-  height: 34px;
-  padding: 0 8px 0 4px;
-  gap: 8px;
+  display: inline-flex; align-items: center;
+  height: 34px; max-width: 230px;
+  padding: 0 10px 0 4px;
+  gap: 9px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
+  color: var(--tx);
+  font: inherit; font-size: 13px; font-weight: 650;
+  cursor: pointer;
   transition: background-color 160ms var(--eo), border-color 160ms var(--eo);
 }
 #pane-flow .wb-a2.wb-studio .wb-project-switch:hover,
 #pane-flow .wb-a2.wb-studio .wb-project-switch[aria-expanded='true'] { background: var(--hole); border-color: var(--line); }
 
-#pane-flow .wb-a2.wb-studio .wb-project-switch .wb-project-name { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
-#pane-flow .wb-a2.wb-studio .wb-project-switch .wb-caret { width: 13px; height: 13px; }
+#pane-flow .wb-a2.wb-studio .wb-project-switch .wb-project-name {
+  max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 14px; font-weight: 600; letter-spacing: -.01em;
+}
+#pane-flow .wb-a2.wb-studio .wb-project-switch .wb-caret {
+  width: 13px; height: 13px; flex: 0 0 auto;
+  color: var(--tx3); transition: transform 160ms var(--eo);
+}
+#pane-flow .wb-a2.wb-studio .wb-project-switch:hover .wb-caret { color: var(--tx2); }
 #pane-flow .wb-a2.wb-studio .wb-project-switch[aria-expanded='true'] .wb-caret { transform: rotate(180deg); }
 /* 菜单是绝对定位，得有个定位祖先贴在胶囊下面。
    原来这层没有 position，菜单会跑到整个工作区布局的左上角去，
@@ -31,9 +45,13 @@
   grid-template-columns: minmax(0, var(--open-chat-width, 460px)) 4px minmax(0, 1fr);
   gap: 0; padding: 0; border-bottom: 0;
 }
+/* 侧栏收起（窄于 1024px 由壳层自动收起，或手动收起）时左上角有「显示导航栏」把手，
+   胶囊用 --hm-edge-inset 让开它；侧栏可见或沉浸全屏时该变量为 0。 */
 #pane-flow .wb-a2.wb-studio .wb-projectbar .wb-crumb {
-  grid-column: 1; padding: 0 16px; pointer-events: auto; transform: translateY(-5px);
+  grid-column: 1; padding: 0 16px 0 max(16px, var(--hm-edge-inset, 0px)); pointer-events: auto; transform: translateY(-5px);
 }
+/* 控制台开合入口：只在窄窗（≤900px，控制台改为抽屉）时出现。 */
+#pane-flow .wb-a2.wb-studio .wb-projectbar-console { display: none; }
 #pane-flow .wb-a2.wb-studio .wb-projectbar-actions {
   grid-column: 3; display: flex; align-items: center; justify-content: flex-end;
   min-width: 0; padding: 0 16px; pointer-events: auto;
@@ -64,7 +82,7 @@
 }
 #pane-flow .wb-a2.wb-studio .wb-switch-menu .wb-menu-project b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pane-flow .wb-a2.wb-studio .wb-switch-menu .wb-menu-project small { flex: 0 0 auto; }
-@media (max-width: 900px) {
+@media (max-width: 1099px) {
   #pane-flow .wb-a2.wb-studio .open-workbench-layout,
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'],
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] { grid-template-columns: minmax(0, 1fr); }
@@ -80,6 +98,27 @@
     width: 0 !important;
   }
   #pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel { box-shadow: var(--shadow-float); }
+  /* 窄屏：画面列铺满全宽，不能再向上覆盖项目栏那一行（宽屏时项目栏只占对话列宽度，
+     画面列靠 -72px 与它并排；窄屏没有对话列，上顶就会压住版本胶囊与「实时 | 成片」）。
+     项目栏单独一行：左侧项目胶囊，右侧控制台开合入口。 */
+  #pane-flow .wb-a2.wb-studio .wb-projectbar,
+  #pane-flow .wb-a2.wb-studio .wb-projectbar[data-panel='closed'] {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 44px; min-height: 44px; flex: 0 0 44px;
+  }
+  #pane-flow .wb-a2.wb-studio .wb-projectbar .wb-crumb { transform: none; min-width: 0; }
+  #pane-flow .wb-a2.wb-studio .wb-projectbar-console {
+    display: flex; align-items: center; flex: none; padding: 0 6px; pointer-events: auto;
+  }
+  #pane-flow .wb-a2.wb-studio .wb-console-toggle { height: 30px; gap: 6px; padding: 0 10px; font-size: 12px; color: var(--tx2); }
+  #pane-flow .wb-a2.wb-studio .wb-console-toggle[aria-pressed='true'] { background: var(--sel, var(--hole)); color: var(--tx); }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas { margin-top: 0; }
+  #pane-flow .wb-a2.wb-studio .open-workbench-conversation { margin-top: 0; }
+  /* 编辑态控制台只剩标题与页签（场景属性在编辑器自己的左栏）：不再做整列浮层，
+     否则页签下面是一整块空底，正好盖住编辑器的属性栏。和宽屏一样排在编辑器上方。 */
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='true'] .open-workbench-conversation {
+    position: relative; inset: auto; width: auto; border-right: 0;
+  }
 }
 
 /* ── 控制台页签栏：图标 + 悬浮文字 ──────────────────────────────
@@ -90,6 +129,7 @@
   display: flex; align-items: center; gap: 12px;
   padding: 0 16px 10px;
   border-bottom: 1px solid var(--line);
+  container-type: inline-size; container-name: wb-console-tabs;
 }
 #pane-flow .wb-a2.wb-studio .wb-console-tablist {
   display: flex; align-items: center; gap: 2px;
@@ -97,19 +137,22 @@
 }
 #pane-flow .wb-a2.wb-studio .wb-console-tab {
   position: relative;
-  display: grid; place-items: center;
-  width: 32px; height: 32px; flex: 0 0 32px;
-  padding: 0; border: 1px solid transparent; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 30px; min-width: 32px; flex: 0 0 auto;
+  padding: 0 9px; border: 1px solid transparent; border-radius: 6px;
+  font: inherit; font-size: 12px; font-weight: 550; white-space: nowrap;
   background: transparent; color: var(--tx3);
   cursor: pointer;
   transition: background-color 140ms var(--eo), color 140ms var(--eo), border-color 140ms var(--eo);
 }
 #pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: var(--hole); color: var(--tx2); }
 #pane-flow .wb-a2.wb-studio .wb-console-tab:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-#pane-flow .wb-a2.wb-studio .wb-console-current {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding-left: 12px; border-left: 1px solid var(--line);
-  color: var(--tx2); font-size: 11px; font-weight: 500;
+/* 页签文字：短名（对话 / 要求 / 执行 / 版本 / 审阅）；控制台窄到放不下时退回只显示图标，
+   名称仍在 tooltip 与 aria-label 里。原先右侧单独再写一遍当前页名，已随文字上页签删除。 */
+#pane-flow .wb-a2.wb-studio .wb-console-tab-text { line-height: 1; }
+@container wb-console-tabs (max-width: 330px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding: 0; width: 32px; }
+  #pane-flow .wb-a2.wb-studio .wb-console-tab-text { display: none; }
 }
 /* 选中态靠「实底 + 主色」表达，不靠一条下划线 ——
    图标按钮没有文字宽度可以挂下划线，实底是唯一一眼可辨的选中形态。 */
@@ -126,11 +169,6 @@
   transition: background-color 140ms var(--eo), color 140ms var(--eo);
 }
 #pane-flow .wb-a2.wb-studio .wb-console-more:hover { background: var(--hole); color: var(--tx2); }
-
-/* 胶囊：色块贴左、名字、箭头；悬停或展开时整颗胶囊有底色 */
-#pane-flow .wb-a2.wb-studio .wb-project-switch { padding: 0 10px 0 4px; gap: 9px; }
-#pane-flow .wb-a2.wb-studio .wb-project-switch .wb-caret { color: var(--tx3); transition: transform 160ms var(--eo); }
-#pane-flow .wb-a2.wb-studio .wb-project-switch:hover .wb-caret { color: var(--tx2); }
 
 /* 切换菜单：每个项目一行，色块 + 名字 + 场次，当前项目打勾 */
 #pane-flow .wb-a2.wb-studio .wb-switch-menu > button[role='menuitem'] {

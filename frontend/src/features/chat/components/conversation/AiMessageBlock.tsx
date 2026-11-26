@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { clearRoundOutcome, type RoundOutcome } from '@/features/chat/model/roundOutcomes'
+import { useState, type ReactNode } from 'react'
 import { splitAssistantTurn } from '@/features/chat/model/assistantTurn'
 import { ThinkingIcon } from '@/features/chat/components/ToolIcons'
 import { TaskList, AnswerBody, MarkdownText, AnswerActions, MessageActions } from '@/features/chat/components'
@@ -17,25 +16,43 @@ import { Deliverables } from '@/features/chat/components/Deliverables'
 import { Notice } from '@/features/chat/components/conversation/Notice'
 import { SystemDivider } from '@/features/chat/components/conversation/SystemDivider'
 import { DiagnosticsDivider } from '@/features/chat/components/conversation/DiagnosticsDivider'
-import type { Session } from '@/features/chat/hooks/useSessions'
+import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
+import { RenderCard } from '@/features/chat/components/RenderCard'
+import { Button } from '@/shared/ui/button'
+import { creationPhaseLabel, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
-import type { ConversationProps } from '@/features/chat/Conversation'
+import '@/features/chat/styles/components/thread-shared.css'
 
 export interface AiMessageBlockProps {
-  activeThread: Session | null
-  getRoundOutcome: (userMessageId: string | undefined) => RoundOutcome | null
   m: ChatMessage
-  messages: ChatMessage[]
+  /** 是不是线程里最后一条（操作条常显、提问表单可交互） */
+  isLast: boolean
+  /** 整轮回复流在跑：提问表单此时不可交互 */
   pending: boolean
-  props: ConversationProps
-  replySaveRetry: { sessionId: string; userMessageId: string; reply: string; localId: string } | null
-  retryLastRound: () => void
-  retrySaveReply: () => Promise<void>
-  send: (text: string) => void
+  projectId: string | null | undefined
+  /** 这一轮的创作任务回合（普通对话轮为 null） */
+  turn?: CreationTurn | null
+  /** 这一轮的出片结论：挂成片卡 */
+  outcome?: RenderOutcome | null
+  /** 「本轮没有改动工程」：有就显示，onDismiss 关掉 */
+  noChange?: { onDismiss: () => void } | null
+  /** 有项目工作台可去时传入（成片卡、交付卡用） */
+  onOpenWorkbench?: () => void
+  /** 停止正在跑的创作任务 */
+  onStopCreation?: () => void
+  /** 回复没存进会话时的补存入口 */
+  saveRetry?: (() => void) | null
+  retryLastRound?: () => void
+  /** 提问表单的作答出口；不传时表单只读（工作台左栏） */
+  send?: (text: string) => void
+  /** 宿主在回复下方追加的内容（工作台的执行记录等） */
+  extra?: ReactNode
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pending, props, replySaveRetry, retryLastRound, retrySaveReply, send }: AiMessageBlockProps) {
+export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra }: AiMessageBlockProps) {
+  const [stopping, setStopping] = useState(false)
+  const creationRunning = turn?.running === true
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
   const [processManual, setProcessManual] = useState<boolean | null>(null)
@@ -44,7 +61,7 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
   const hideProcess = process !== null && !processOpen
   return (
     <div className="cv3-ai-block" data-row-kind="assistant" data-streaming={m.streaming || undefined}
-         data-last={m.id === messages[messages.length - 1]?.id || undefined}>
+         data-last={isLast || undefined} data-creation={turn ? (creationRunning ? 'running' : 'done') : undefined}>
       {process && m.streaming !== true && (
         <ProcessToggle summary={process} open={processOpen} onToggle={() => setProcessManual(!processOpen)}
           state={m.failed ? 'failed' : m.stopped ? 'stopped' : 'done'} />
@@ -52,15 +69,9 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
       {/* 「本轮未改动工程」按**轮次**显示：用这条回复的 taskId
           （= 触发它的用户消息 id）查共享 store。
           与工作台侧栏读同一份数据，取不到就不显示。 */}
-      {(() => {
-        const outcome = getRoundOutcome(m.taskId)
-        if (!outcome) return null
-        return (
-          <SystemDivider onDismiss={() => clearRoundOutcome(activeThread?.projectId, props.activeSessionId, outcome.userMessageId)}>
-            本轮没有改动工程，也没有生成新版本
-          </SystemDivider>
-        )
-      })()}
+      {noChange ? (
+        <SystemDivider onDismiss={noChange.onDismiss}>本轮没有改动工程，也没有生成新版本</SystemDivider>
+      ) : null}
       {/* ══ 过程区（turn-process）═══════════════════════════
           顺序照 dsh 的 ChatView：思考 → 工具调用 → 运行指示。
           这三块回答的是「它怎么做到的」，正文回答「结论是什么」，
@@ -142,12 +153,12 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
                   <QuestionFormCard
                     key={i}
                     form={seg.form}
-                    interactive={!pending && m.id === messages[messages.length - 1]?.id}
+                    interactive={!pending && isLast && Boolean(send)}
                     onSubmit={(msg) => {
                       /* 答案走普通用户消息 —— 这是绕开 dsh 工具应答通道的关键。
                          直接调 send 而不是 submit：send 收文本参数，
                          submit 是从输入框草稿里取的，这里不该污染草稿。 */
-                      void send(msg)
+                      send?.(msg)
                     }}
                   />
                 ),
@@ -159,7 +170,7 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
       {/* 失败 / 演示标记：必须可见，不能只靠别处说明 */}
       {m.failed ? (
         <Notice tone="error" detail={m.failed}
-          action={replySaveRetry && replySaveRetry.localId === m.id ? { label: '重试补存', onClick: () => void retrySaveReply() } : undefined}>
+          action={saveRetry ? { label: '重试补存', onClick: saveRetry } : undefined}>
           这条回复没有完成{m.failed.length <= 40 ? `：${m.failed}` : ''}
         </Notice>
       ) : null}
@@ -195,9 +206,23 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
       {m.deliverables && m.deliverables.length > 0 && (
         <Deliverables
           files={m.deliverables}
-          onOpenWorkbench={props.openProject !== null ? () => props.onOpenWorkbench(props.activeSessionId) : undefined}
+          onOpenWorkbench={onOpenWorkbench}
         />
       )}
+      {/* 创作任务运行中：与流式回复同一行状态（真实阶段 + 用时），停止接创作任务的取消 */}
+      {creationRunning ? (
+        <div className="cv3-turn-run">
+          <LiveRunStatus phase={null} startedAt={turn?.startedAt ?? null} hasText={Boolean(m.text)} afterUser={!m.text}
+            label={creationPhaseLabel(turn?.phase ?? null)} />
+          {onStopCreation ? (
+            <Button size="xs" variant="ghost" disabled={stopping}
+              onClick={() => { setStopping(true); onStopCreation() }}>{stopping ? '正在停止' : '停止'}</Button>
+          ) : null}
+        </div>
+      ) : null}
+      {/* 成片卡：这一轮出片 / 只改工作稿 / 没出片，挂在回合底部 */}
+      {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench} /> : null}
+      {extra}
       {/* 操作条：复制、朗读、重试与时间，右侧是这一轮的用量（悬停看明细）。
           最后一条回复常显，其余悬停时出现。 */}
       {/* 没有正文也要出操作条：只调用了工具就失败的回复，重试和时间是唯一的出路 */}
@@ -206,7 +231,7 @@ export function AiMessageBlock({ activeThread, getRoundOutcome, m, messages, pen
           <MessageActions
             text={m.text}
             at={m.at}
-            onRetry={m.failed ? () => retryLastRound() : undefined}
+            onRetry={m.failed && retryLastRound ? () => retryLastRound() : undefined}
             extra={usageBadge(m.usage)}
           />
         </AnswerActions>

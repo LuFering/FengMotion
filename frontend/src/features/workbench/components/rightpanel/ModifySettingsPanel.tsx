@@ -65,7 +65,7 @@ export function ModifySettingsPanel({ constraints, onNavigate, onOpenReview, onQ
         <div className="wb-sep" />
         <div className="fw-scene-hd">快捷操作</div>
         <div className="grid grid-cols-3 gap-1.5">
-          {quickActions.filter((a) => !['undo', 'redo', 'compare', 'assets', 'camera', 'captions'].includes(a.id)).map((a) => (
+          {quickActions.filter((a) => !['compare', 'camera', 'captions'].includes(a.id)).map((a) => (
             <button key={a.id} type="button" onClick={() => onQuickAction(a)}
                     className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-md border border-line bg-hole p-1 text-center text-[10px] text-dim transition-colors hover:border-acc/60 hover:text-fg">
               <a.icon className="size-3.5" />{a.label}

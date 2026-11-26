@@ -18,6 +18,7 @@ import * as registry from './registry'
 import { componentNameInside, installProbe, sequenceNamesFromTree } from './probe'
 import { LayerSampler } from './layers'
 import { post, CANVAS_ATTR } from './bridge'
+import { captureCanvas } from './capture'
 import type { LiveCommand } from '../../src/features/workbench/model/livePreviewProtocol'
 
 declare const __FM_COMPOSITION__: string
@@ -110,9 +111,18 @@ function useStore<T>(get: () => T) {
   return useSyncExternalStore(registry.subscribe, get)
 }
 
-/** 渲染 Root 只为收集 <Composition>，不显示任何东西 */
-function Collector({ Root }: { Root: ComponentType }) {
+/** 渲染 Root 只为收集 <Composition>，不显示任何东西。
+ *  memo：登记变化会让 App 重渲染，Root 本身没换就不跟着重渲染，免得「登记 → 重渲染 → 再登记」绕成死循环 */
+const Collector = React.memo(function Collector({ Root }: { Root: ComponentType }) {
   return <div style={{ display: 'none' }}><Root /></div>
+})
+
+/** 工程代码出错只在画面里报错，不拖垮整个预览页（React 根被卸掉会白屏，探针与事件也随之失效） */
+class ProjectBoundary extends React.Component<{ title: string; children: React.ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  componentDidCatch(error: Error) { reportRuntime(error) }
+  render() { return this.state.error ? <Problem title={this.props.title} detail={this.state.error.message} /> : this.props.children }
 }
 
 interface Resolved { durationInFrames: number; fps: number; width: number; height: number; props: Record<string, unknown> }
@@ -173,6 +183,18 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
       else if (cmd.type === 'pause') player.pause()
       else if (cmd.type === 'toggle') player.toggle()
       else if (cmd.type === 'seek') player.seekTo(Math.max(0, Math.min(resolved.durationInFrames - 1, Math.round(cmd.frame))))
+      else if (cmd.type === 'capture') {
+        /* 截帧：先停住（给了帧号就跳过去），等画面画完再截 */
+        player.pause()
+        if (typeof cmd.frame === 'number') player.seekTo(Math.max(0, Math.min(resolved.durationInFrames - 1, Math.round(cmd.frame))))
+        const requestId = cmd.requestId
+        void captureCanvas(resolved.width, resolved.height).then((r) => {
+          const frame = player.getCurrentFrame()
+          post(r.ok
+            ? { type: 'capture-result', requestId, ok: true, image: r.image, width: r.width, height: r.height, frame }
+            : { type: 'capture-result', requestId, ok: false, message: r.message, frame })
+        })
+      }
     }
     window.addEventListener('message', onMessage)
     const uninstall = installProbe({ player, fps: resolved.fps, durationInFrames: resolved.durationInFrames })
@@ -208,6 +230,8 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     clickToPlay: false,
     doubleClickToFullscreen: false,
     spaceKeyToPlayOrPause: false,
+    /* 本机自用的预览窗口；与场景编辑器的 Player 一致，免得每次打开都在控制台刷授权提示 */
+    acknowledgeRemotionLicense: true,
     errorFallback: ({ error }: { error: Error }) => {
       reportRuntime(error)
       return <Problem title="画面运行出错" detail={error.message} />
@@ -256,8 +280,8 @@ function App() {
   }, [Root, compositions, entry])
   return (
     <>
-      {Root && <Collector Root={Root} />}
-      {entry ? <Stage key={entry.id} entry={entry} /> : Root && compositions.size > 0
+      {Root && <ProjectBoundary title="读取工程入口出错"><Collector Root={Root} /></ProjectBoundary>}
+      {entry ? <ProjectBoundary key={entry.id} title="画面运行出错"><Stage entry={entry} /></ProjectBoundary> : Root && compositions.size > 0
         ? <Problem title="找不到要预览的画面" detail={`film.config.json 指定的是「${__FM_COMPOSITION__}」，工程里只有：${[...compositions.keys()].join('、')}`} />
         : null}
     </>

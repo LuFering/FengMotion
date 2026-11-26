@@ -30,6 +30,7 @@ import {
   routeLogsToStderr,
   runtimeVersions,
   stageWritableCopy,
+  parseStills,
 } from './render-shared.mjs'
 
 routeLogsToStderr()
@@ -38,7 +39,20 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
 
   const timelineOnly = args['timeline-only'] === 'true'
-  if (!args.project || !args.entry || !args.composition || (!timelineOnly && !args.out)) {
+  /* 自检静图：--stills 0,30,149 --out-dir qa/passes/01。
+     只出 PNG、不出视频、不登记版本，给创作 Agent 在交付前看几帧用。
+     不传 --entry / --composition 时从项目的 film.config.json 读。 */
+  const stillFrames = args.stills === undefined ? undefined : parseStills(args.stills)
+  if (stillFrames && args.project && (!args.entry || !args.composition)) {
+    const config = await readFilmConfig(path.resolve(args.project))
+    args.entry ??= config.entry
+    args.composition ??= config.compositionId
+  }
+  if (stillFrames && !args['out-dir']) {
+    emitResult({ ok: false, error: '缺少 --out-dir（静图输出目录）' })
+    process.exit(2)
+  }
+  if (!args.project || !args.entry || !args.composition || (!timelineOnly && !stillFrames && !args.out)) {
     emitResult({ ok: false, error: timelineOnly
       ? '缺少 --project / --entry / --composition'
       : '缺少 --project / --entry / --composition / --out' })
@@ -67,6 +81,19 @@ async function main() {
     process.exit(2)
   }
 
+  /* 输出目录必须在 chdir 到临时副本之前解析成绝对路径；
+     也不能落进源码目录（src/、public/ 等）——那会改变源码指纹，被当成「改了工程」。 */
+  const stillsOutDir = stillFrames ? path.resolve(args['out-dir']) : undefined
+  if (stillsOutDir) {
+    const relative = path.relative(projectDir, stillsOutDir)
+    const first = relative.split(path.sep)[0]
+    if (!relative.startsWith('..') && !path.isAbsolute(relative)
+        && ['', 'src', 'public', 'components', 'scenes', 'styles', 'assets', 'renders'].includes(first)) {
+      emitResult({ ok: false, error: `--out-dir 不能放在源码或产物目录里（收到 ${args['out-dir']}），请用 qa/passes/NN 之类的目录` })
+      process.exit(2)
+    }
+  }
+
   const nodeModules = resolveNodeModules(import.meta.dirname)
   const dependencies = await runtimeVersions(nodeModules)
   const props = args.props ? JSON.parse(await readFile(args.props, 'utf8')) : {}
@@ -91,12 +118,29 @@ async function main() {
       quality: args.quality,
       timelineOnly,
       stillFrame: args.frame === undefined ? undefined : Number(args.frame),
+      stillFrames,
+      outDir: stillsOutDir,
       assemblyTimeline: timeline ? shotTracks(timeline) : undefined,
     })
     emitResult({ ok: true, output: args.out ?? null, ...result, dependencies })
   } finally {
     await cleanup(workDir)
   }
+}
+
+/** 从项目的 film.config.json 读出 entry 与 compositionId（只用于静图自检的便捷默认）。 */
+async function readFilmConfig(projectDir) {
+  let config
+  try {
+    config = JSON.parse(await readFile(path.join(projectDir, 'film.config.json'), 'utf8'))
+  } catch (error) {
+    throw new Error(`读不到 film.config.json：${error?.message ?? error}；请先写好它，或显式传 --entry 与 --composition`)
+  }
+  if (config?.format === 'shot-timeline-v1') throw new Error('镜头装配工程请用 --entry/--composition 之外的后端渲染，不支持静图自检')
+  if (typeof config?.entry !== 'string' || typeof config?.compositionId !== 'string') {
+    throw new Error('film.config.json 需要 entry 与 compositionId')
+  }
+  return config
 }
 
 main().catch((error) => {

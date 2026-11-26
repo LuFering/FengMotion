@@ -130,6 +130,26 @@
 
 .tp-hint { color: var(--ph); font-size: 11px; white-space: nowrap; }
 
+/* ── 对话页：去向胶囊与意图切换拼成一组 ──
+   原先「普通对话▾」与「修改工程 / 只提问」并排各自成块，看不出是同一件事的两半。
+   这里共用一圈描边、中间一道细分隔，像一个分段控件：左边说去向、右边选意图。
+   只作用于 normal 布局（对话页）；工作台窄栏（compact）外观不变。 */
+.tp--normal .tp-bar { gap: 0; }
+.tp--normal .tp-target {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  border-inline-end-width: 0;
+}
+.tp--normal .tp-seg {
+  border: 0.5px solid var(--line);
+  border-inline-start-color: color-mix(in srgb, var(--line) 60%, transparent);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  background: var(--surf);
+}
+.tp--normal .tp-target:hover + .tp-seg { border-color: color-mix(in srgb, var(--line) 50%, var(--fg) 22%); }
+.tp--normal .tp-hint { margin-inline-start: 8px; }
+
 /* ── 详情浮层：在目标条上方弹出 ── */
 .tp-pop {
   position: absolute;
@@ -159,7 +179,7 @@
 .tp-pop-plan span { color: var(--dim); }
 .tp-pop-plan[data-tone="modify"] b { color: color-mix(in srgb, var(--warn) 80%, var(--fg)); }
 .tp-pop-plan[data-tone="blocked"] b { color: var(--bad); }
-.tp-pop-plan[data-tone="neutral"] b { color: var(--acc-fg, var(--acc)); }
+.tp-pop-plan[data-tone="ask"] b { color: var(--acc-fg, var(--acc)); }
 
 .tp-rows { display: grid; gap: 6px; margin: 0; }
 .tp-row { display: flex; justify-content: space-between; gap: 16px; }

@@ -142,7 +142,8 @@ html[data-theme='tactile'] .wfl {
 .wfl button, .wfl input, .wfl select, .wfl textarea { font: inherit; color: inherit; }
 .wfl :where(button) { cursor: pointer; background: none; border: 0; padding: 0; }
 .wfl button:active { transform: scale(0.97); }
-.wfl :where(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+/* 共享搜索框的输入框不画自己的焦点环：焦点由 .fm-searchfield 容器表达（见 workflow-controls.css），避免双层环 */
+.wfl :where(button, input, select, textarea, a):not(.fm-searchfield-input):focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 .wfl .num { font-variant-numeric: tabular-nums; }
 .wfh-spacer, .wfe-spacer { flex: 1; }
 

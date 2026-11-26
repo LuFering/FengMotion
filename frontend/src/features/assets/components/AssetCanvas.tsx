@@ -2,6 +2,7 @@ import type * as React from 'react'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
+import { AssetName } from '@/features/assets/components/AssetName'
 import { assetUseBlock, assetFlag, assetFormatBadge, fullMeta, cardSpec, listSpec, licenseTone, mayHaveAlpha, reviewTone, type SortKey } from '@/features/assets/model/assetDisplay'
 import {
   setAssetDragData,
@@ -20,6 +21,7 @@ import {
 import { Icon } from '@/features/assets/components/AssetIcon'
 import {
   MEDIA_ICON,
+  MEDIA_LABEL,
   SOURCE_LABEL,
   LICENSE_LABEL,
   REVIEW_LABEL,
@@ -46,6 +48,8 @@ export interface AssetCanvasProps {
   node: NodeId
   /** 当前分类名，用于项目空态文案 */
   scopeLabel: string
+  /** 当前搜索词：筛选无结果时写明是哪几个条件筛空的 */
+  search?: string
   /** 切到「全部素材」：项目为空、库里却有素材时给直达，不让人以为素材丢了 */
   onShowAll: () => void
   onGridKeys: (e: React.KeyboardEvent) => void
@@ -93,6 +97,7 @@ export function AssetCanvas({
   migrationDone,
   node,
   scopeLabel,
+  search = '',
   onShowAll,
   onGridKeys,
   openDetail,
@@ -159,8 +164,9 @@ export function AssetCanvas({
               body="导入图片、视频、音频、字体或文档，留待下一次创作使用。也可以直接拖入文件。"
               action={{ label: '导入素材', onClick: () => inputRef.current?.click() }}
             />
-          ) : node.startsWith('proj:') && typeFilter === 'all' ? (
-            // 项目本身还没有素材：不是「筛选条件不对」，要告诉用户怎么把素材放进来
+          ) : node.startsWith('proj:') && typeFilter === 'all' && !search.trim() ? (
+            // 项目本身还没有素材：不是「筛选条件不对」，要告诉用户怎么把素材放进来。
+            // 有搜索词时项目里可能有素材、只是没搜到，走下面的「筛选无结果」，不能说成「还没有素材」
             <EmptyState
               icon="clapperboard"
               title={`「${scopeLabel}」还没有素材`}
@@ -172,7 +178,7 @@ export function AssetCanvas({
             <EmptyState
               icon="image"
               title="没有符合当前筛选的素材"
-              body="换个分类，或清除搜索条件。"
+              body={filterSummary(scopeLabel, node, typeFilter, search)}
               action={{ label: '清除筛选', onClick: clearFilter }}
             />
           )
@@ -299,7 +305,7 @@ export function AssetCanvas({
                         {flag.label}
                       </span>
                     )}
-                    <div className="mya-card-name">{a.name}</div>
+                    <div className="mya-card-name"><AssetName name={a.name} /></div>
                     <div className="mya-card-meta">
                       <span className="mya-fmt">{assetFormatBadge(a)}</span>
                       <span className="mya-card-spec">
@@ -396,7 +402,7 @@ export function AssetCanvas({
                       )}
                     </span>
                     <span className="mya-row-text">
-                      <span className="mya-row-name" title={a.name}>{a.name}</span>
+                      <span className="mya-row-name" title={a.name}><AssetName name={a.name} /></span>
                       <span className="mya-row-sub">
                         <span className="mya-fmt">{assetFormatBadge(a)}</span>
                         {a.demo && <span className="mya-demo">演示</span>}
@@ -455,4 +461,14 @@ export function AssetCanvas({
       </div>
     </main>
   )
+}
+
+/** 筛选无结果时的说明：把生效的条件逐个写出来（分类 · 类型 · 搜索词），用户才知道该放宽哪一个 */
+function filterSummary(scopeLabel: string, node: NodeId, typeFilter: 'all' | MediaType, search: string): string {
+  const parts: string[] = []
+  if (node !== 'all') parts.push(`分类「${scopeLabel}」`)
+  if (typeFilter !== 'all') parts.push(`类型「${MEDIA_LABEL[typeFilter]}」`)
+  const q = search.trim()
+  if (q) parts.push(`搜索「${q.length > 24 ? `${q.slice(0, 24)}…` : q}」`)
+  return parts.length ? `当前条件：${parts.join(' · ')}。放宽其中一项，或清除全部筛选。` : '换个分类，或清除搜索条件。'
 }

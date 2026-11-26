@@ -1,9 +1,10 @@
 import type * as React from 'react'
 import type { SourceTargetContext } from '@/api/sourceRender'
-import { resolveSendPlanFromDraft } from '@/features/chat/model/sendPlan'
-import { studioHttpApi } from '@/api'
-import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
-import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
+import { messageModeFor, resolveSendPlanFromDraft } from '@/features/chat/model/sendPlan'
+import { startReplyStream } from '@/features/chat/services/serverReplyStream'
+import { MODULE_SERVED_IDS } from '@/features/chat/model/conversationSession'
+import type { MessageReferences } from '@/features/chat/model/sendRequest'
+import { queryReferencesFor } from '@/features/workbench/model/queryReferences'
 import { useEffect } from 'react'
 import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
@@ -13,7 +14,8 @@ import type { AgentReference, AgentTask, ModificationConstraints, TaskRequest } 
 import type { Session } from '@/features/chat/hooks/useSessions'
 import type { PendingSubmit } from '@/features/workbench/model/workbenchSession'
 import type { TimeSpan } from '@/features/workbench/model/timeRange'
-import type { ExecutableLocalTargetResult } from '@/features/workbench/services/workbenchTargetEvaluator'
+import type { ExecutableLocalTargetResult, ScopeInput } from '@/features/workbench/services/workbenchTargetEvaluator'
+import { frameCaptureFor } from '@/features/workbench/model/frameCapture'
 
 export interface UseWorkbenchSubmitArgs {
   adjustPendingConfirm: boolean
@@ -42,7 +44,7 @@ export interface UseWorkbenchSubmitArgs {
   spanModifyCapability: CapabilityResult
   startNow: (item: { prompt: string; request: TaskRequest; messageId?: string }) => string
   submissionEngine: { model: string; harness: string; reasoningEffort?: string }
-  submitRealModify: (prompt: string, span?: TimeSpan, previewImage?: string, target?: SourceTargetContext) => Promise<boolean>
+  submitRealModify: (prompt: string, span?: TimeSpan, previewImage?: string, target?: SourceTargetContext, scopeHint?: Omit<ScopeInput, 'baseVersion'>) => Promise<boolean>
   submitTimeSpan: (span: TimeSpan, requirement: string) => Promise<boolean>
   targetEvaluation: ExecutableLocalTargetResult
   tasks: WorkbenchProps['tasks']
@@ -65,9 +67,11 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
        这里不再自己读一遍意图：两套顺序一旦分叉，界面就会说谎。 */
     const plan = resolveSendPlanFromDraft(sessionDraft.draft, Boolean(projectId))
 
-    /* 继续调整保护模式缺目标：这里也要拦，不能因为工作台默认显示「全局工程」就当成整片修改。 */
+    /* 拦截态按真实原因说：缺目标（继续调整保护模式）与缺项目是两回事。 */
     if (plan.kind === 'blocked') {
-      setRealModifyError('继续调整已清空上一轮目标。请在播放器中框选画面或选择时间段；若确需调整整片工程，请点击【确认整片修改】后再提交。')
+      setRealModifyError(plan.reason === 'missing_target'
+        ? '继续调整已清空上一轮目标。请在播放器中框选画面或选择时间段；若确需调整整片工程，请点击【确认整片修改】后再提交。'
+        : '当前工作台没有可修改的项目，无法发起工程修改。')
       return false
     }
 
@@ -76,101 +80,44 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
       return submitRealModify(prompt, undefined, undefined, sourceTarget)
     }
 
-    /* 明确提问意图：仅作为会话对话发送并启动真实 AI 回复，绝不触发视频修改 */
-    const isQueryIntent = plan.kind === 'chat'
-    if (isQueryIntent) {
+    /* 只提问（用户显式选择）：作为会话消息发送并带 mode:'ask'（契约 §12.1，后端强制只读），
+       启动真实 AI 回复，绝不触发视频修改。
+       回复流与对话页是同一份实现（startReplyStream）：流式过程、出片结论 → 成片卡、停止、完成后重读历史都一致。
+       工作台特有的只有引用：选中的资源 / 目标一律作为上下文带上（见 queryReferencesFor）。
+       发出后不另发「已就……发起提问」的提示：消息本身已出现在对话里，同一信息只在一处。 */
+    if (plan.kind === 'ask') {
       const effectiveSid = boundSessionId || currentSession?.id || null
       if (!effectiveSid) {
         setRealModifyError('当前项目尚未绑定或选择会话，无法发起会话提问。请先在对话区选择会话。')
         return false
       }
-
-      const target = references.find((ref) => ref.role === 'target')
-      const targetLabel = sessionDraft.draft.targetSnapshot?.label || target?.label || '当前目标'
-      const queryReferences: any[] = [
-        ...(references || []).map((r) => ({ ...r, role: 'context' as const })),
-        {
-          id: `ref-query-${projectId}`,
-          role: 'context' as const,
-          kind: 'project' as const,
-          projectId,
-          label: targetLabel,
-          action: 'workflow_query',
-        },
-      ]
-
+      const queryReferences = queryReferencesFor(references, projectId, sessionDraft.draft.targetSnapshot?.label)
       try {
-        let savedMsgId: string | undefined = undefined
+        let savedMsgId: string
         if (threads) {
           const savedMsg = await threads.sendMessage(effectiveSid, prompt, {
             idempotencyKey: crypto.randomUUID(),
-            references: queryReferences as any,
+            references: queryReferences as unknown as MessageReferences,
+            mode: messageModeFor(plan),
           })
           savedMsgId = savedMsg.id
           chat.appendMessage(savedMsg)
         } else {
           savedMsgId = chat.addUserMessage(prompt, undefined, projectId, effectiveSid)
         }
-
-        // 启动真实 AI 流式回复：明确附带 projectId 与 sessionId，确保在工作台过滤白名单内实时可见
-        const aiId = chat.startAiMessage({ demo: false, projectId, sessionId: effectiveSid })
-        try {
-          const streamHandle = studioHttpApi().chat.stream(effectiveSid, {
-            onReasoning: (_mid, delta) => {
-              chat.appendAiReasoning(aiId, delta)
-            },
-            onDelta: (_mid, delta, replaceFrom) => {
-              chat.appendAiText(aiId, delta, replaceFrom)
-            },
-            onTodo: (todos) => {
-              chat.setAiTodos(aiId, todos)
-            },
-            /* 工具调用必须实时接上 —— 原先这里没有 onStatus，侧栏执行过程中
-               看不到任何步骤，只有 onCompleted 之后重读历史才有。
-               用户在最关心「AI 到底改了什么」的地方，反而看不到执行过程。 */
-            onStatus: (status) => {
-              chat.recordToolCall(aiId, status)
-            },
-            /* 这一轮改动了工程：后端自动渲染，出片后刷新版本，画面区直接播新片 */
-            onRender: (render) => {
-              if (render.message) setNotice(render.message)
-              if (render.state === 'rendered') notifyProjectRendered(projectId, render.version)
-            },
-            onCompleted: (message) => {
-              chatStreamManager.notifyCompleted(effectiveSid)
-              chat.finishAiMessage(aiId, message.text, message.toolCalls, message.reasoning, message.todos, message.deliverables)
-              if (threads) {
-                void threads.loadMessages(effectiveSid, { force: true })
-              }
-            },
-            onError: (err) => {
-              chatStreamManager.notifyError(effectiveSid, err.message)
-              chat.failAiMessage(aiId, err.message)
-            },
-            onStopped: () => {
-              /* 服务端已确认这一轮停止（收到 stopped 事件），这里只做本地清理。
-                 **不再调用 chatStreamManager.stop** —— 停止请求由用户点击时发出，
-                 这里再调一次会重复打 /stop，也会把已是 stopped 的状态重新广播。
-                 与对话区同一套语义：用户消息在启动回复流之前已写入服务端，
-                 停止后不保存的只是这条未完成的 AI 回复，撤掉占位避免半截回复留在侧栏。 */
-              chat.removeMessage(aiId)
-              setNotice('已停止生成。你的消息已保存，这条回复没有保存。')
-            },
-          }, submissionEngine)
-          chatStreamManager.register({
-            sessionId: effectiveSid,
-            userMessageId: savedMsgId,
-            aiMessageId: aiId,
-            stop: () => streamHandle.close(),
-            startedAt: Date.now(),
-          })
-        } catch (streamErr: unknown) {
-          const msg = streamErr instanceof Error ? streamErr.message : String(streamErr)
-          chatStreamManager.notifyError(effectiveSid, msg)
-          chat.failAiMessage(aiId, `AI 回复流连接失败：${msg}`)
-        }
-
-        setNotice(`已就「${targetLabel}」在会话中发起提问。`)
+        /* 与对话页同口径登记「这条已起过流」：切到对话页时它的自动续流不会再为同一条起第二条流 */
+        MODULE_SERVED_IDS.add(savedMsgId)
+        startReplyStream({
+          sessionId: effectiveSid,
+          projectId,
+          userMessageId: savedMsgId,
+          chat,
+          threads,
+          loadMessages: (sid, options) => threads?.loadMessages(sid, options),
+          engine: submissionEngine,
+          /* 工作台没有对话页那套阶段 / 用量状态：只接中性说明（能力缺口、转后台等） */
+          sinks: { setReplyNote: (note) => { if (note) setNotice(note) } },
+        })
         return true
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
@@ -187,33 +134,52 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
       return false
     }
 
+    /* R5 F3-2 单一目标源：胶囊只显示目标快照，所以提交也只认快照 —— 没有快照就是整片，
+       不让一条只存在于引用列表里的旧目标（场景引用、发送后残留等）悄悄成为实际提交范围。 */
+    const evaluation: ExecutableLocalTargetResult = sessionDraft.draft.targetSnapshot ? targetEvaluation : { status: 'none' }
+
     // 2. 检查选中的目标是否属于不支持局部修改的类型，明确报错拦截，绝不放行滑入无范围整片修改！
-    if (targetEvaluation.status === 'unsupported_target') {
-      setRealModifyError(targetEvaluation.reason)
+    if (evaluation.status === 'unsupported_target') {
+      setRealModifyError(evaluation.reason)
       return false
     }
 
     // 3. 严格按支持的局部修改能力分发执行：
-    if (targetEvaluation.status === 'valid_frame') {
+    if (evaluation.status === 'valid_frame') {
       /* 提交前再核一次能力：界面状态可能因服务变化而滞后，真正发请求时必须以当下为准。 */
       if (!aiModifyTargetCapability.allowed) {
         setRealModifyError(aiModifyTargetCapability.reason || '当前无法提交画面修改')
         return false
       }
-      return submitRealModify(prompt, undefined, targetEvaluation.image)
+      /* 结构化范围线索（契约 §12.2）：atMs = 引用时的播放头（引用里的 timeSeconds 就是截帧时 media.currentTime），
+         bbox 为相对画面内容区的 0～1 归一化值（§6.2）；画面像素尺寸由 useRealModify 从同一视频元素读出。 */
+      const t = evaluation.target
+      /* valid_frame 只会由 kind=preview 的引用产生（见 evaluateExecutableLocalTarget），这里收窄联合类型 */
+      const pv = t.kind === 'preview' ? t : null
+      /* 优先用 F2 截帧登记的数据（与 previewImage 是同一帧：atMs、视频像素区域、画面尺寸）；
+         旧路径截的帧查不到登记时，退回引用里的秒数与归一化 bbox，由 useRealModify 补画面尺寸。 */
+      const cap = frameCaptureFor(t.id)
+      const scopeHint: Omit<ScopeInput, 'baseVersion'> = cap
+        ? { kind: cap.region ? 'region' : 'frame', atSeconds: cap.atMs / 1000, regionPx: cap.region ?? null, frameWidth: cap.frameWidth, frameHeight: cap.frameHeight }
+        : {
+            kind: pv?.bbox ? 'region' : 'frame',
+            atSeconds: typeof pv?.timeSeconds === 'number' ? pv.timeSeconds : null,
+            bboxNorm: pv?.bbox ?? null,
+          }
+      return submitRealModify(prompt, undefined, evaluation.image, undefined, scopeHint)
     }
-    if (targetEvaluation.status === 'valid_span') {
+    if (evaluation.status === 'valid_span') {
       if (!spanModifyCapability.allowed) {
         setRealModifyError(spanModifyCapability.reason || '当前无法提交时间段修改')
         return false
       }
-      const requirement = targetEvaluation.target.id.startsWith('clip:')
-        ? `修改目标：${targetEvaluation.target.label}。\n${prompt}`
+      const requirement = evaluation.target.id.startsWith('clip:')
+        ? `修改目标：${evaluation.target.label}。\n${prompt}`
         : prompt
-      return submitTimeSpan(targetEvaluation.span, requirement)
+      return submitTimeSpan(evaluation.span, requirement)
     }
 
-    // 4. 只有当明确没有任何局部目标（targetEvaluation.status === 'none' 且已确认整片或常规制作）时，才调用整片修改
+    // 4. 只有当明确没有任何局部目标（evaluation.status === 'none' 且已确认整片或常规制作）时，才调用整片修改
     return submitRealModify(prompt)
   }
 

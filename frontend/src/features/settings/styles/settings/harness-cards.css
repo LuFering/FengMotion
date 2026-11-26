@@ -217,7 +217,7 @@
   font-variant-numeric: tabular-nums;
 }
 .set-agent-more-chev { transition: transform .28s cubic-bezier(.22, 1, .36, 1); }
-.set-agent-more-head[aria-expanded] .set-agent-more-chev { transform: rotate(180deg); }
+.set-agent-more-head[aria-expanded="true"] .set-agent-more-chev { transform: rotate(180deg); }
 .set-agent-more-body {
   margin-top: 4px;
   padding: 2px 0 0;

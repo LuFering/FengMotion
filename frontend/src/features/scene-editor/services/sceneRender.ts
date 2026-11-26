@@ -1,4 +1,5 @@
-import { SceneComposition } from '@/features/scene-editor/components/SceneComposition'
+/* 合成组件连带 remotion / @remotion/media / mediabunny：只在真正渲染时按需加载，
+   工作台静态取 readEditorRenders / editorRenderVisuals 不会把它们打进主包。 */
 import { resolveDocument } from './sceneEditorService'
 import { importFiles, updateAsset, getFileURL } from '@/features/assets/services/assetApiService'
 import type { SceneDocument } from '@/features/scene-editor/model/types'
@@ -8,6 +9,31 @@ import { studioHttpApi } from '@/api'
 import { readEditorRenders, writeEditorRender, type EditorRenderRecord } from './documentStore'
 export type { EditorRenderRecord }
 export { readEditorRenders }
+
+/* Remotion 用量上报兜底。
+   @remotion/web-renderer 4.0.519 在 renderStillOnWeb / renderMediaOnWeb 成功后调用 sendUsageEvent()，
+   向 https://www.remotion.pro/api/track/register-usage-point 发 POST（dist/esm/index.mjs:1465）；
+   成功路径的调用没有 .catch（index.mjs:5852、5865、5884、6134），网络被拦时重试 3 次（1/2/4 秒）后抛出，
+   成为未处理的 TypeError。两个函数都没有关闭上报的参数：isProduction 只写进上报内容，
+   licenseKey 为 null 时照样上报（index.mjs:1516–1540）；不替作者填任何 licenseKey。
+   这个 Promise 不交给调用方，所以只能在渲染结束后的有限时间内，把这类网络失败的未处理异常降级为警告。 */
+const USAGE_REPORT_WINDOW_MS = 60_000
+const USAGE_REPORT_FAILURE = /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource|Request timed out after 10 seconds)/
+let usageReportUntil = 0
+let usageGuardInstalled = false
+export function isUsageReportFailure(reason: unknown, now: number, until: number): boolean {
+  return now <= until && reason instanceof Error && USAGE_REPORT_FAILURE.test(reason.message)
+}
+function expectUsageReport() {
+  usageReportUntil = Date.now() + USAGE_REPORT_WINDOW_MS
+  if (usageGuardInstalled || typeof window === 'undefined') return
+  usageGuardInstalled = true
+  window.addEventListener('unhandledrejection', (event) => {
+    if (!isUsageReportFailure(event.reason, Date.now(), usageReportUntil)) return
+    event.preventDefault()
+    console.warn('[scene-render] Remotion 用量上报未送达，已忽略；导出结果不受影响。', event.reason)
+  })
+}
 export async function renderScene(
   document: SceneDocument,
   kind: 'still' | 'video',
@@ -19,7 +45,10 @@ export async function renderScene(
   const doc = await resolveDocument(document)
   const missing = doc.layers.find((l) => l.visible && ['image', 'video', 'audio'].includes(l.kind) && !l.src)
   if (missing) throw Error(`图层“${missing.name}”还没有绑定素材。`)
-  const renderer = await import('@remotion/web-renderer')
+  const [renderer, { SceneComposition }] = await Promise.all([
+    import('@remotion/web-renderer'),
+    import('@/features/scene-editor/components/SceneComposition'),
+  ])
   await Promise.all([
     window.document.fonts.load('800 24px FengEditorDisplay'),
     window.document.fonts.load('900 24px FengEditorCJK'),
@@ -33,13 +62,15 @@ export async function renderScene(
     fps: doc.fps,
     durationInFrames: Math.max(1, Math.round(doc.durationSeconds * doc.fps)),
   }
+  /* 渲染不论成败都会触发一次上报：渲染前就打开兜底窗口，结束后再顺延 60 秒（见文件顶部说明）。 */
+  expectUsageReport()
   if (kind === 'still') {
     const result = await renderer.renderStillOnWeb({
       composition,
       inputProps: { document: doc },
       frame: Math.min(composition.durationInFrames - 1, Math.round(time * doc.fps)),
       signal,
-    })
+    }).finally(expectUsageReport)
     return { blob: await result.blob({ format: 'png' }), name: `${doc.name}.png`, record: null }
   }
   const support = await renderer.canRenderMediaOnWeb({
@@ -57,7 +88,7 @@ export async function renderScene(
     signal,
     onProgress: (p) => onProgress(p.progress),
     pageResponsiveness: 'high',
-  })
+  }).finally(expectUsageReport)
   const blob = await result.getBlob()
   if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
   const name = `${doc.name}.mp4`
@@ -101,7 +132,7 @@ export async function editorRenderVisuals(projectId: string) {
       id: `editor:${r.id}`,
       tier: 'proof' as const,
       tierLabel: '编辑器试片',
-      name: `${r.sceneName} · 导出 ${r.revision}`,
+      name: `${r.sceneName} · 试片 ${r.revision}`,
       media: 'video' as const,
       file: (await getFileURL(r.assetId)) ?? '',
       assetId: r.assetId,

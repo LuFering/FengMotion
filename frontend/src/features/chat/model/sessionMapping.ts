@@ -103,6 +103,8 @@ export function toViewMessage(m: ContractMessage, sessionId?: string): ChatMessa
     // 诊断同样随消息读回：不读回来，重开会话后每条回复下面的压缩、截断、重试提示就没了。
     // 只认已知的几种，后端以后加了新种类也不会画出没有文案的空行。
     ...diagnosticsOf(m),
+    // 出片结论随消息读回（与 SSE render 帧同形）：历史里的回合也能挂成片卡。skipped / 缺失时不带。
+    ...(m.render && m.render.state !== 'skipped' ? { render: m.render } : {}),
   }
 }
 
@@ -115,10 +117,22 @@ function diagnosticsOf(m: ContractMessage): Pick<ChatMessage, 'diagnostics'> {
     : {}
 }
 
+/** 后端拼在 prompt 前的历史包装语开头；引擎据此命名出的标题一律不采用（库里可能有旧数据）。 */
+const WRAPPED_PROMPT_PREFIX = '以下是此会话历史'
+export function isWrappedPromptTitle(title: string): boolean {
+  return title.trim().startsWith(WRAPPED_PROMPT_PREFIX)
+}
+
+/** 服务端标题 → 可用标题：空的或是历史包装语时返回 ''，由调用方按无标题处理。 */
+export function usableServerTitle(title: string | null | undefined): string {
+  const t = (title ?? '').trim()
+  return t && !isWrappedPromptTitle(t) ? t : ''
+}
+
 export function toSession(s: ChatSession): Session {
   return {
     id: s.id,
-    title: s.title || '未命名对话',
+    title: usableServerTitle(s.title) || '未命名对话',
     projectId: s.projectId,
     workdir: null,
     messages: [],

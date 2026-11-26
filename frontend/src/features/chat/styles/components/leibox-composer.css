@@ -122,3 +122,29 @@
   background: transparent;
   border-radius: inherit;
 }
+
+/* ── 自建「+」菜单（R5 F4-1）──────────────────────────────
+   盖在官方「+」（已 visibility:hidden、保留占位）的原位，尺寸与外观沿用官方：
+   32×32 圆形、浅色底、次要文字色。坐标由 JS 量官方按钮后写入行内 left/top。 */
+.lbx-addwrap {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  z-index: 20;
+}
+.lbx-addbtn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  color: color-mix(in srgb, var(--fg) 62%, transparent);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.lbx-addbtn:hover { background: color-mix(in srgb, var(--fg) 11%, transparent); color: var(--fg); }
+.lbx-addbtn:focus-visible { outline: 2px solid var(--acc, var(--fg)); outline-offset: 2px; }
+.lbx-host[data-locked-by-task] .lbx-addwrap { pointer-events: none; opacity: .4; }

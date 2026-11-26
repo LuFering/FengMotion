@@ -71,7 +71,7 @@ export function useSidebarUi({ props, setProjectError, showProjectError }: UseSi
     } finally {
       setDeletingBusy(false)
     }
-  }, [archivingProject, props])
+  }, [archivingProject, props, setProjectError, showProjectError])
 
   /**
    * 确认删除项目：物理删除，目录与成片真的被删掉。
@@ -103,6 +103,6 @@ export function useSidebarUi({ props, setProjectError, showProjectError }: UseSi
     } finally {
       setDeletingBusy(false)
     }
-  }, [deletingProject, props])
+  }, [deletingProject, props, setProjectError, showProjectError])
   return { archiveFilter, groupMode, orderMode, query, sideOpen, setEditing, setEditText, setCollapsedGroups, setSideOpen, setQuery, viewMenu, setViewMenu, setRowMenu, setGroupMode, setOrderMode, setArchiveFilter, collapsedGroups, dragId, setDropTarget, setDragId, editing, editText, dropTarget, rowMenu, setArchivingProject, setDeleteConfirmText, setDeletingProject, archivingProject, deletingBusy, confirmArchiveProject, deletingProject, deleteConfirmText, confirmDeleteProject }
 }

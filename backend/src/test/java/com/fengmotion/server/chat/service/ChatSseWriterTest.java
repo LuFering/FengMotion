@@ -86,5 +86,18 @@ class ChatSseWriterTest {
         assertNull(frame.path("message").get("toolCalls"));
         assertNull(frame.path("message").get("usage"));
         assertNull(frame.path("message").get("diagnostics"));
+        assertNull(frame.path("message").get("render"), "没有结论时不出现 render 字段");
+    }
+
+    @Test
+    void completedFrameCarriesRenderConclusion() throws Exception {
+        var render = json.readTree("{\"state\":\"edited\",\"message\":\"工作稿已修改\"}");
+        var saved = new ChatMessage("message", "session", 3, "assistant", "完成", null, null, null,
+                null, null, null, null, null, null, null, null, render, Instant.parse("2026-11-26T02:00:00Z"));
+        var output = new StringWriter();
+        new ChatSseWriter(json, () -> null).writeCompleted(new PrintWriter(output), saved);
+        var frame = json.readTree(output.toString().lines().filter(line -> line.startsWith("data: "))
+                .findFirst().orElseThrow().substring(6));
+        assertEquals(render, frame.path("message").path("render"));
     }
 }

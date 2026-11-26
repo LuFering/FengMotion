@@ -61,6 +61,11 @@
 .wf-preset-copy>span { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--acc-fg, var(--acc)); }
 @media(max-width:1000px) { .wf-library { padding:28px 24px 20px; }.wf-library-grid { grid-template-columns:repeat(auto-fill,minmax(245px,1fr)); gap:16px; } }
 @media(max-width:650px) { .wf-library { padding:24px 16px; }.wf-library-header { align-items:flex-start; gap:14px; margin-bottom:24px; }.wf-library h1,.wf-new h1 { font-size:23px; }.wf-library-tools { flex-wrap:wrap; }.wf-library-search { order:3; width:100%; }.wf-sort { margin-left:auto; }.wf-new-header { padding:0 18px; }.wf-new-body { padding:28px 18px; }.wf-preset-grid { grid-template-columns:1fr; }.wf-preset-heading { align-items:flex-start; flex-direction:column; } }
+/* 侧栏收起时左上角有壳层把手：页面内容左缘让开它（原值 32 / 24 / 16px） */
+.wfl .wf-library { padding-left:max(32px, var(--hm-edge-inset, 0px)); }
+.wfl .wf-new-header { padding-left:max(32px, var(--hm-edge-inset, 0px)); }
+@media(max-width:1000px) { .wfl .wf-library { padding-left:max(24px, var(--hm-edge-inset, 0px)); } }
+@media(max-width:650px) { .wfl .wf-library { padding-left:max(16px, var(--hm-edge-inset, 0px)); }.wfl .wf-new-header { padding-left:max(18px, var(--hm-edge-inset, 0px)); } }
 @media(prefers-reduced-motion:reduce) { .wfl *, .wfl *::before, .wfl *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
 
 /* ── 首页打磨（2026-11-21）：顶栏两个按钮、卡片元信息里的来源与最近运行、Tactile 卡片 ── */
@@ -180,3 +185,10 @@ html[data-theme='tactile'] .wf-card-run, html[data-theme='tactile'] .wf-card-act
 
 /* 新建页预设卡片的缩略图区与首页同一套画布 */
 .wf-preset-preview { display:grid; place-items:center; height:132px; padding:14px; border-bottom:1px solid var(--line); background:var(--canvas); }
+
+/* 同名工作流：标题旁补类型；关联项目单独一行，不与类型、节点数抢宽度 */
+.wf-card-titlerow { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.wf-card-titlerow .wf-card-name { min-width:0; }
+.wf-card-kind { flex:none; color:var(--tx2); font-size:11px; font-weight:550; }
+.wf-library-card[data-poster] .wf-card-kind { color:rgba(235,237,240,.82); }
+.wf-card-body > .wf-card-project { color:var(--tx3); }

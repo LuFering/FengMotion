@@ -4,6 +4,12 @@
 
 /* ═══ 画面：完整显示，两侧同帧模糊铺底 ═══ */
 .rfc .rfc-stage .rfc-frame { object-fit: contain; z-index: 1; }
+/* R2-C2：画面贴顶，宽屏下多出的高度留在底部播放坞后面，顶部不再空一条黑带 */
+.rfc .rfc-stage .rfc-frame { object-position: 50% 0; }
+/* 片段检查器打开时画面让位：右侧留出检查器宽度（340 + 右距 16 + 间隔 16），不再盖住画面 */
+@media (min-width: 901px) {
+  .rfc[data-panel] .rfc-stage .rfc-frame { width: calc(100% - 372px); right: auto; }
+}
 .rfc .rfc-stage .rfc-frame.is-playing { animation: none; }
 .rfc .rfc-stage-bg {
   position: absolute; inset: -6%; z-index: 0; width: 112%; height: 112%;
@@ -98,6 +104,9 @@
 .rfc .rfc-dock .rfc-films { gap: 8px; }
 .rfc .rfc-dock .rfc-film { width: 132px; border-radius: 8px; border-color: rgb(255 255 255 / .12); }
 .rfc .rfc-dock .rfc-film-t { font-size: 12px; }
+/* 没有封面时的占位图标：放在卡片上半部居中，不再落在片名上 */
+.rfc .rfc-film-ph { position: absolute; left: 0; right: 0; top: 0; bottom: 38px; display: grid; place-items: center; color: rgb(255 255 255 / .42); }
+.rfc .rfc-film-ph .ui-icon { width: 18px; height: 18px; }
 
 @media (max-width: 900px) {
   .rfc .rfc-panel { width: auto; max-height: 44%; }
@@ -110,9 +119,24 @@
 /* 画面设了 z-index:1 后，未定层级的覆层（片名区等）会被压到画面下面；覆层整体抬到画面之上 */
 .rfc .rfc-stage > .rfc-overlays { z-index: 3; }
 
+/* 覆层是铺满全屏的定位容器，本身不接指针：只有真正的控件（按钮组、面板、坞、片库、吐司）接。
+   原先容器 pointer-events:auto，播放 3 秒控件淡出（pointer-events:none）后，
+   点「片库」「分析」落在透明容器上，看起来像按钮失灵；画面本身也点不到。
+   子项规则用 :where() 包住容器，权重只有 (0,1,0)，闲置淡出规则（.rfc.is-idle .rfc-actions，0,2,0）
+   仍能把淡出的按钮组关掉 —— 看不见的按钮不能被点到。 */
+.rfc .rfc-stage > .rfc-overlays { pointer-events: none; }
+:where(.rfc .rfc-stage > .rfc-overlays) > :not(.rfc-head) { pointer-events: auto; }
+
 /* 面板底边让出底部播放区（播放条 + 展开时间轴 + 片单约 200px），不压住右侧时间读数 */
 .rfc .rfc-overlays .rfc-panel { max-height: calc(100% - 74px - 214px); }
-@media (max-width: 900px) { .rfc .rfc-overlays .rfc-panel { max-height: 40%; } }
+/* 窄窗：面板贴在播放区上方、左右留边，不再从顶部垂下来盖住片名和画面中部。
+   browse.css 原本就是这个意图（top:auto; bottom:188px），但被上面 `.rfc .rfc-panel { top:74px }` 压掉了。 */
+@media (max-width: 900px) {
+  .rfc .rfc-overlays .rfc-panel {
+    top: auto; bottom: 182px; left: 12px; right: 12px; width: auto;
+    max-height: min(46%, calc(100% - 182px - 128px));
+  }
+}
 
 /* ═══ 第三轮（方案 §9） ═══ */
 

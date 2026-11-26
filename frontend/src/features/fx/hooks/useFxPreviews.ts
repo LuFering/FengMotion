@@ -33,7 +33,7 @@ export function useFxPreviews() {
       const next = await fetchPreviewSnapshot(abort.signal)
       if (abort.signal.aborted) return null
       setSnapshot(next)
-      setError(next.available ? null : next.unavailableReason || '预览渲染不可用')
+      setError(next.available ? null : next.unavailableReason || '预览渲染未接入')
       /* 后端已经有了这条的状态（或已完成），本地的乐观标记就不再需要 */
       setOptimistic((prev) => {
         const keys = new Set(next.items.map((item) => previewKey(item.project, item.path)))

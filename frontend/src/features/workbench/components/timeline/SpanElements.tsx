@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
-import { ArrowUp } from '@untitledui/icons'
+import { ArrowUp, LayersTwo01 } from '@untitledui/icons'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { CATEGORY_ICON, clipLabel, clipTime, spanPrompt } from '@/features/workbench/components/timeline/timelineDisplay'
 import type { SpanElement } from '@/features/workbench/model/timelineGroups'
@@ -37,8 +37,10 @@ export function SpanElements({ span, elements, fps, onPick, onAsk, busy }: {
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger asChild>
-        <button type="button" className="wb-tl-action-btn primary" aria-label={`选区里有 ${elements.length} 个元素`}>
-          {elements.length} 个元素
+        {/* 「N 个元素」改为图标 + 数字，文字放悬停（R5-F2）：窄窗下胶囊里只留时间也不截断 */}
+        <button type="button" className="wb-tl-action-btn wb-tl-span-count" aria-label={`选区里有 ${elements.length} 个元素`} title={`选区里有 ${elements.length} 个元素，点开查看`}>
+          <UiIcon icon={LayersTwo01} size="xs" />
+          <span className="num">{elements.length}</span>
         </button>
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal container={host ?? undefined}>

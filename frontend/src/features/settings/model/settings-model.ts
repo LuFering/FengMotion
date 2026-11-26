@@ -88,8 +88,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** 反馈渠道 —— 配置值，不要编造（规划文档 §10） */
 export const FEEDBACK = {
-  /** 反馈邮箱：维护者配置 */
-  email: 'lufering@icloud.com',
+  /** 反馈邮箱：维护者配置；默认留空，空值时「关于」页不显示邮件入口 */
+  email: '' as string,
   /** 问题 / 建议 / 其他 */
   issuesUrl: 'https://github.com/LuFering/FengMotion/issues/new/choose',
   repoUrl: 'https://github.com/LuFering/FengMotion',

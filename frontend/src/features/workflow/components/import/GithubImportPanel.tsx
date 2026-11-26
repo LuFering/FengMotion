@@ -55,14 +55,23 @@ export function GithubImportPanel(props: {
   const presetOf = view.kind === 'preset' ? presets.find((p) => p.id === view.id) ?? null : null
   const packageId = view.kind === 'package' ? view.id : presetOf?.skillPackageId ?? null
 
+  /* 每个包每次只读一回详情：以前依赖 details，后端返回 report: null 时读完又触发自己，无限刷请求。
+     读到了但清点结果为空，就如实显示并给「重新读取」，由用户决定是否再请求。 */
+  const requested = useRef(new Set<string>())
+  const [detailTick, setDetailTick] = useState(0)
   useEffect(() => {
-    if (!open || !packageId || details[packageId]?.report) return
+    if (!open || !packageId || requested.current.has(packageId)) return
+    requested.current.add(packageId)
     let alive = true
     void studioHttpApi().skillPresets.getSkillPackage(packageId)
       .then((d) => { if (alive) setDetails((prev) => ({ ...prev, [d.id]: d })) })
-      .catch((err) => { if (alive) setListError(extractPresetValidationErrors(err)[0] ?? '读取失败') })
+      .catch((err) => {
+        requested.current.delete(packageId)
+        if (alive) setListError(extractPresetValidationErrors(err)[0] ?? '读取失败')
+      })
     return () => { alive = false }
-  }, [open, packageId, details])
+  }, [open, packageId, detailTick])
+  const rereadDetail = (id: string) => { requested.current.delete(id); setListError(''); setDetailTick((n) => n + 1) }
 
   const generation = useMappingGeneration(view.kind === 'package' ? view.id : null, {
     onDone: (preset) => {
@@ -193,7 +202,13 @@ export function GithubImportPanel(props: {
                   void refresh()
                 }} />
               )}
-              {view.kind === 'package' && (current
+              {view.kind === 'package' && (current && !current.report
+                ? <div className="gi-alert" role="status">
+                    <b>清点结果还没有生成</b>
+                    <p className="gi-muted">包已导入，但后端还没有给出清点报告。</p>
+                    <button type="button" className="wf-secondary sm" onClick={() => rereadDetail(current.id)}>重新读取</button>
+                  </div>
+                : current
                 ? <PackageInventoryStep
                     pkg={current}
                     presets={byPackage(current.id)}

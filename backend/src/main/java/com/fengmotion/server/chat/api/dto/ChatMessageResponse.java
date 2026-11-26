@@ -33,6 +33,9 @@ import com.fengmotion.server.chat.domain.ChatMessage;
  * @param status      回复状态：stopped 表示用户中途停止；正常完成时不出现。
  * @param diagnostics 这一轮的过程诊断（每项 kind / detail）；没有诊断或旧消息时不出现。
  *                    带上它，重开会话后每条回复下面的压缩、截断、重试提示还在。
+ * @param render      这一轮的出片结论（state / version / artifactPath / message，形状同 SSE render 帧）；
+ *                    没有结论或旧消息时不出现。带上它，刷新后仍知道这一轮「已出片 / 已改工作稿 / 没出片」。
+ * @param mode        用户消息的发送模式：ask 为只提问；修改工程与助手消息不出现。
  * @param createdAt   创建时间
  */
 public record ChatMessageResponse(
@@ -51,6 +54,8 @@ public record ChatMessageResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode reasoningSegments,
         @JsonInclude(JsonInclude.Include.NON_NULL) String status,
         @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode diagnostics,
+        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode render,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String mode,
         Instant createdAt) {
 
     /** 将领域对象转换为 API 响应对象。 */
@@ -71,6 +76,8 @@ public record ChatMessageResponse(
                 message.reasoningSegments(),
                 message.status(),
                 message.diagnostics(),
+                message.render(),
+                message.mode(),
                 message.createdAt());
     }
 }

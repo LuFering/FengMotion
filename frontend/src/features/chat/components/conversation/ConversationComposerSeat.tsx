@@ -4,6 +4,7 @@ import { TargetSummaryPill } from '@/features/chat/components/TargetSummaryPill'
 import { ComposerAttachments } from '@/features/chat/components/ComposerAttachments'
 import { PURPOSE_LABEL, type AssetPurpose } from '@/features/assets/hooks/usePendingAssets'
 import { LeiBoxComposer, type ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
+import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { noteDraftInput, type SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { Session } from '@/features/chat/hooks/useSessions'
@@ -21,6 +22,8 @@ export interface ConversationComposerSeatProps {
   composerContextUsage: ContextUsageSnapshot | null
   /** 引擎清单还在探测（模型按钮显示骨架） */
   harnessLoading: boolean
+  /** 当前引擎不可用的状态（AVAILABILITY_LABEL 用词）；可用或检测中为 null */
+  engineStatus?: { state: string; label: string; name: string; note: string | null } | null
   composerHarnesses: { id: string; name: string; iconUrl: string; available: boolean; models: { id: string; name: string; reasoningEfforts: string[] | undefined }[] }[]
   composerMeterPanel: React.JSX.Element | null
   composerPromptTokens: number | null
@@ -45,12 +48,14 @@ export interface ConversationComposerSeatProps {
   streamStopRef: React.RefObject<(() => void) | null>
   submit: (text?: string) => void
   submitting: boolean
+  /** 本会话有创作任务在跑：发送键换成停止，停止接创作任务的取消 */
+  creationRun?: { stop: () => void; stopping: boolean } | null
   /** 浮在输入席上缘的内容（「回到最新」圆钮）：跟着输入席的实际高度走，不会压到目标条 */
   overlay?: React.ReactNode
 }
 
 /** 对话页底部的输入区：任务清单抽屉、发送目标胶囊、附件条、输入框与发送失败提示。 */
-export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay }: ConversationComposerSeatProps) {
+export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, engineStatus = null, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay, creationRun = null }: ConversationComposerSeatProps) {
   return (
     <div className="cv3-seat">
       {overlay}
@@ -90,9 +95,12 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           hasProject={Boolean(activeThread?.projectId)}
           isServerSession={Boolean(activeIsServer)}
           /* 目标版本来源：胶囊据此决定是否可与工程版本比较 */
+          /* 没有目标快照时，目标就是「当前工程」：用权威的当前场景版本，出片后胶囊才不再写「尚无版本」 */
+          version={sessionDraft.draft.targetSnapshot ? undefined : stageLeadVersion}
           versionSeries={
-            sessionDraft.draft.targetSnapshot?.version !== undefined
-              && sessionDraft.draft.targetSnapshot?.version !== null
+            (sessionDraft.draft.targetSnapshot?.version !== undefined
+              && sessionDraft.draft.targetSnapshot?.version !== null)
+              || (!sessionDraft.draft.targetSnapshot && stageLeadVersion !== null)
               ? 'scene'
               : null
           }
@@ -148,26 +156,27 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           note: item.note,
           caption: item.purpose && item.purpose !== 'unspecified' ? PURPOSE_LABEL[item.purpose as AssetPurpose] : item.kind === 'video' ? '视频' : undefined,
         }))}
-        onRemove={(index) => setAttachments((old) => {
-          const item = old[index]
-          if (item?.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl)
-          return old.filter((_, i) => i !== index)
-        })}
+        /* 预览 URL 不在这里回收：移除会写回草稿库，由 setSessionDraft 统一回收
+           （仍被其他草稿引用的不回收，见 draftStore 的 releaseDroppedPreviews）。 */
+        onRemove={(index) => setAttachments((old) => old.filter((_, i) => i !== index))}
       />
       <LeiBoxComposer
+        /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
+        placeholder={composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}
         harnesses={composerHarnesses}
         harnessLoading={harnessLoading}
+        engineStatusLabel={engineStatus?.label ?? null}
         harness={selectedHarness?.id}
         onHarnessChange={setHarnessId}
         selectedModel={backendModels.length ? effectiveModel : undefined}
         onModelChange={setModel}
         onThinkingChange={setThinking}
-        busy={pending || stopping || submitting || projectPending}
-        /* 对话区的 busy 只表示回复流，能停就是能停。
+        busy={pending || stopping || submitting || projectPending || Boolean(creationRun)}
+        /* 回复流与创作任务都能停：两者在跑时发送键都换成停止，与流式一致。
            停止结果未回时仍保留停止键：用户可以再点一次重试。 */
-        canStop={pending}
-        stopping={stopping}
-        onStop={() => streamStopRef.current?.()}
+        canStop={pending || Boolean(creationRun)}
+        stopping={stopping || Boolean(creationRun?.stopping)}
+        onStop={() => { if (creationRun) creationRun.stop(); else streamStopRef.current?.() }}
         contextUsage={composerContextUsage}
         contextUsageFallbackTokens={composerPromptTokens ?? undefined}
         contextPanel={composerMeterPanel}
@@ -181,6 +190,17 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           if (payload.text.trim()) submit(payload.text)
         }}
       />
+      {/* 引擎不可用：胶囊已写状态词，这里补一句原因和去处（壳层接了 onOpenSettings 才给按钮）。
+          服务端会话仍可发送（消息会保存），所以只说明，不禁用输入。 */}
+      {engineStatus && !sendError ? (
+        <p className="cv3-compose-note" data-engine-status="" role="status">
+          <UiIcon icon={SemIcons.warning} size="sm" />
+          <span>{engineStatus.name} {engineStatus.label}{engineStatus.note ? `：${engineStatus.note.replace(/[。.]$/, '')}` : ''}，暂时收不到回复</span>
+          {props.onOpenSettings ? (
+            <button type="button" className="cv3-notice-btn" onClick={props.onOpenSettings}>去设置</button>
+          ) : null}
+        </p>
+      ) : null}
       {/* 发送失败提示：官方组件只负责输入与提交，
           发送结果（网络/校验失败）仍由本页判断并显示。 */}
       {sendError ? (

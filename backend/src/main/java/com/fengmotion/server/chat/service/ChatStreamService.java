@@ -50,6 +50,16 @@ public class ChatStreamService {
 
     private final ThreadLocal<Runnable> currentFlush = new ThreadLocal<>();
     private final ThreadLocal<com.fengmotion.server.project.service.SourceEditSession> sourceEdit = new ThreadLocal<>();
+    /** 这一轮是「只提问」（契约 §12.1）：照常在一次性副本里跑，结束后不写回、不出片。 */
+    private final ThreadLocal<Boolean> askTurn = new ThreadLocal<>();
+
+    private boolean asking() { return Boolean.TRUE.equals(askTurn.get()); }
+
+    /** 只提问轮次的出片结论：没有改工程，不出片。 */
+    static final String ASK_SKIPPED_MESSAGE = "只提问，未修改工程";
+
+    static final String ASK_INSTRUCTION = "\n本轮用户选择了「只提问」：只回答问题，不要修改、创建或删除任何文件，也不要渲染或出片。"
+            + "需要时可以读取工程文件来回答；这一轮的任何写入都不会保存到工程。这些安排属于内部流程，不要在给用户的回复里提。";
 
     private com.fengmotion.server.project.service.SourceEditSession openSourceEdit(String sessionId) {
         var session = sessions.findById(sessionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
@@ -61,13 +71,16 @@ public class ChatStreamService {
     }
 
     private void applySourceEdit(String sessionId) {
+        // 只提问：副本里的任何改动都不写回，随会话关闭丢弃（SourceEditSession.close）。
+        if (asking()) return;
         var edit = sourceEdit.get();
         if (edit != null) edit.apply(() -> wasStopped(sessionId));
     }
 
     private String sourceEditInstruction() {
+        if (asking()) return (sourceEdit.get() == null ? "" : "\n历史记录中的绝对工程路径已过期，不要访问。") + ASK_INSTRUCTION;
         return sourceEdit.get() == null ? "" : "\n本轮在独立源码副本执行，当前工作目录是唯一可写工程。历史记录中的绝对工程路径已过期，不要访问。"
-                + "允许修改 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；项目身份、创作状态和说明资料不写回。后端校验后才应用源码并决定是否出片，不要自行渲染。";
+                + "允许修改 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；项目身份、创作状态和说明资料不写回。改完即可，出片由应用处理，不要自行渲染；这些安排属于内部流程，不要在给用户的回复里提。";
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -122,6 +135,9 @@ public class ChatStreamService {
     ChatReplyListener replyListener(PrintWriter out, String sessionId, boolean ordered) {
         return new ChatReplyListener(out, ordered, json, sse, title -> sessions.updateTitle(sessionId, title));
     }
+
+    /** 续聊时拼在本轮要求前的历史包装语开头；引擎拿它命名的会话标题不是用户的话，见 {@link ChatReplyListener#onSessionTitle}。 */
+    static final String HISTORY_PREFIX = "以下是此会话历史";
 
     public static final String SESSION_BUSY_MESSAGE = "上一轮回复还在执行，结束后可在消息记录里查看结果；要中止请点停止。";
 
@@ -271,6 +287,20 @@ public class ChatStreamService {
         }
     }
 
+    /**
+     * 带发送模式的回复流入口。{@code ask=true} 时这一轮强制只读：Agent 在一次性副本里运行并被告知只回答，
+     * 结束后副本丢弃、不写回工程、不触发自动出片，助手消息的出片结论记为 skipped。
+     */
+    public void stream(String sessionId, PrintWriter writer, String text, JsonNode attachments,
+                       String engine, String model, String effort, boolean ask, Runnable flush) {
+        askTurn.set(ask);
+        try {
+            stream(sessionId, writer, text, attachments, engine, model, effort, flush);
+        } finally {
+            askTurn.remove();
+        }
+    }
+
     public void stream(String sessionId, PrintWriter writer, String text, JsonNode attachments,
                        String engine, String model, String effort, Runnable flush) {
         if (!com.fengmotion.server.harness.client.NativeHarnesses.supports(engine)) {
@@ -285,7 +315,7 @@ public class ChatStreamService {
             history.append("本轮要求：\n").append(text).append("\n开始或切换主要方向前先简短说明接下来做什么，不要披露内部推理。");
             ChatReplyListener listener = replyListener(writer, sessionId, false);
             partial = listener;
-            String renderBefore = turnRender == null ? null : turnRender.before(session.projectId(), projectRootFor(session));
+            String renderBefore = turnRender == null || asking() ? null : turnRender.before(session.projectId(), projectRootFor(session));
             String reply = nativeHarnesses.run(new com.fengmotion.server.harness.client.NativeHarnesses.Selection(engine, model, effort),
                     java.nio.file.Path.of(workingDirectoryFor(session)), history + sourceEditInstruction(), inlineImages(attachments), listener, turnBudget(), process -> {
                         active[0] = process;
@@ -300,7 +330,7 @@ public class ChatStreamService {
                 var saved = replyStore.append(sessionId, reply, null, listener.collectedToolCalls(), listener.collectedTodos(), listener.collectedUsage(), listener.collectedDeliverables(), null, null, listener.collectedDiagnostics());
                 sessions.bindHarnessSession(sessionId, "external:" + engine);
                 listener.emitPhase("done", null, null); sse.writeCompleted(writer, saved);
-                renderAfterTurn(session, renderBefore, text, writer);
+                renderAfterTurn(session, renderBefore, text, writer, saved.id());
             }
         } catch (Exception ex) {
             if (wasStopped(sessionId)) {
@@ -318,7 +348,7 @@ public class ChatStreamService {
     }
 
     private String conversationHistory(String sessionId) {
-        StringBuilder history = new StringBuilder("以下是此会话历史，仅作上下文；请回答最后的本轮要求。\n");
+        StringBuilder history = new StringBuilder(HISTORY_PREFIX + "，仅作上下文；请回答最后的本轮要求。\n");
         long cursor = 0;
         while (true) {
             var page = messages.findAfterSeq(sessionId, cursor, 200);
@@ -346,16 +376,18 @@ public class ChatStreamService {
                 listener.collectedDiagnostics());
     }
 
-    void saveUnfinished(String sessionId, ChatReplyListener listener, String reasoning, String reason, PrintWriter out) {
-        if (listener == null) return;
+    /** @return 存下的那条回复；什么都还没输出、没有存时为 null */
+    ChatMessage saveUnfinished(String sessionId, ChatReplyListener listener, String reasoning, String reason, PrintWriter out) {
+        if (listener == null) return null;
         String text = listener.collectedText();
         var tools = listener.collectedToolCalls();
-        if ((text == null || text.isBlank()) && tools.isEmpty()) return;
+        if ((text == null || text.isBlank()) && tools.isEmpty()) return null;
         String body = (text == null || text.isBlank() ? "" : text + "\n\n") + "> 这一轮没有完成：" + reason;
         ChatMessage saved = replyStore.append(sessionId, body, reasoning, tools, listener.collectedTodos(),
                 listener.collectedUsage(), listener.collectedDeliverables(), listener.collectedReasoningSegments(),
                 null, listener.collectedDiagnostics());
         sse.writeCompleted(out, saved);
+        return saved;
     }
 
     private java.nio.file.Path projectRootFor(ChatSession session) {
@@ -368,6 +400,27 @@ public class ChatStreamService {
     }
 
     void renderAfterTurn(ChatSession session, String before, String prompt, PrintWriter out) {
+        renderAfterTurn(session, before, prompt, out, null);
+    }
+
+    /**
+     * 改了工程就出片，并把最终结论记到这一轮的助手消息上。
+     *
+     * <p><strong>时序</strong>：回复先落库、先发 completed（前端立刻能读到正文），
+     * 出片要再等 10~60 秒。结论出来后<strong>先</strong>按 {@code replyMessageId} 补写到同一条消息，
+     * <strong>再</strong>发 render 帧 —— 前端收到 render 帧时重读历史，一定已带 render 字段。
+     * 「正在渲染」只是过程帧，不落库；补写失败不影响帧下发（只少了刷新后的回看）。</p>
+     *
+     * @param replyMessageId 这一轮存下的助手消息；没有存消息时为 null（只发帧）
+     */
+    void renderAfterTurn(ChatSession session, String before, String prompt, PrintWriter out, String replyMessageId) {
+        if (asking()) {
+            // 只提问：不比较指纹、不出片；结论照常先写库再发帧，界面据此显示「没出片」。
+            ObjectNode conclusion = renderConclusion("skipped", null, null, ASK_SKIPPED_MESSAGE);
+            persistRender(replyMessageId, conclusion);
+            writeRenderFrame(out, conclusion);
+            return;
+        }
         if (turnRender == null || before == null) return;
         java.nio.file.Path root = projectRootFor(session);
         if (root == null) return;
@@ -386,7 +439,11 @@ public class ChatStreamService {
                 }, renderHeartbeatMillis, renderHeartbeatMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
             });
             stopTicker(ticker);
-            result.ifPresent(r -> writeRender(out, r.state(), r.version(), r.artifactPath(), r.message()));
+            result.ifPresent(r -> {
+                ObjectNode conclusion = renderConclusion(r.state(), r.version(), r.artifactPath(), r.message());
+                persistRender(replyMessageId, conclusion);
+                writeRenderFrame(out, conclusion);
+            });
         } finally {
             stopTicker(ticker);
         }
@@ -404,13 +461,36 @@ public class ChatStreamService {
     long renderHeartbeatMillis = 15_000;
 
     private void writeRender(PrintWriter out, String state, Long version, String artifactPath, String message) {
+        writeRenderFrame(out, renderConclusion(state, version, artifactPath, message));
+    }
+
+    /** render 帧与消息上 render 字段共用的形状：没有的字段省略。 */
+    ObjectNode renderConclusion(String state, Long version, String artifactPath, String message) {
         ObjectNode data = json.createObjectNode();
-        data.put("type", "render");
         data.put("state", state);
         if (version != null) data.put("version", version);
         if (artifactPath != null) data.put("artifactPath", artifactPath);
         if (message != null) data.put("message", message);
+        return data;
+    }
+
+    private void writeRenderFrame(PrintWriter out, ObjectNode conclusion) {
+        ObjectNode data = json.createObjectNode();
+        data.put("type", "render");
+        data.setAll(conclusion);
         sse.writeFrame(out, "render", data);
+    }
+
+    /** 结论补写到这一轮的回复上；写库失败只记日志，不拦帧。 */
+    private void persistRender(String replyMessageId, ObjectNode conclusion) {
+        if (replyMessageId == null || messages == null) return;
+        try {
+            if (!messages.updateRender(replyMessageId, conclusion)) {
+                LOG.warn("出片结论未写入：消息不存在 message={}", replyMessageId);
+            }
+        } catch (RuntimeException failure) {
+            LOG.warn("出片结论写入失败 message={}", replyMessageId, failure);
+        }
     }
 
     private String workingDirectoryFor(ChatSession session) {
@@ -505,7 +585,7 @@ public class ChatStreamService {
 
             String workingDirectory = workingDirectoryFor(session);
             // 这一轮之后要判断工程改没改，好决定是否自动出片
-            renderBefore = turnRender == null ? null : turnRender.before(session.projectId(), projectRootFor(session));
+            renderBefore = turnRender == null || asking() ? null : turnRender.before(session.projectId(), projectRootFor(session));
             driver.initialize(workingDirectory, Duration.ofSeconds(10));
             timing.markReady();
 
@@ -541,8 +621,9 @@ public class ChatStreamService {
                     sse.writeStopped(out);
                 } else {
                     String reason = outcome.failure() == null ? "Agent 执行失败" : outcome.failure();
-                    saveUnfinished(sessionId, listener, outcome.reasoning(), reason, out);
-                    if (sourceEdit.get() == null) renderAfterTurn(session, renderBefore, userText, out);
+                    ChatMessage unfinished = saveUnfinished(sessionId, listener, outcome.reasoning(), reason, out);
+                    if (sourceEdit.get() == null || asking()) renderAfterTurn(session, renderBefore, userText, out,
+                            unfinished == null ? null : unfinished.id());
                     sse.writeError(out, "agent_error", reason);
                 }
                 sse.writeEnd(out);
@@ -559,7 +640,8 @@ public class ChatStreamService {
                 // 前端契约里 done 是收尾 phase，缺了它界面会停在「正在思考」。
                 listener.emitPhase("done", null, null);
                 sse.writeCompleted(out, saved);
-                renderAfterTurn(session, renderBefore, userText, out);
+                // 出片在回复落库之后才结束：结论按消息 ID 补写到这条回复上，再发 render 帧。
+                renderAfterTurn(session, renderBefore, userText, out, saved.id());
                 sse.writeEnd(out);
             }
             finished.set(true);
@@ -572,8 +654,9 @@ public class ChatStreamService {
             } else {
                 // 进程/协议层失败：已经说的、做的照样存下来并出片，再发错误帧，不假装完成。
                 String reason = failure.getMessage() == null ? "与引擎通信失败" : failure.getMessage();
-                saveUnfinished(sessionId, listener, null, reason, writer);
-                if (sourceEdit.get() == null) renderAfterTurn(session, renderBefore, userText, writer);
+                ChatMessage unfinished = saveUnfinished(sessionId, listener, null, reason, writer);
+                if (sourceEdit.get() == null || asking()) renderAfterTurn(session, renderBefore, userText, writer,
+                        unfinished == null ? null : unfinished.id());
                 sse.writeError(writer, "agent_unavailable", reason);
             }
             sse.writeEnd(writer);

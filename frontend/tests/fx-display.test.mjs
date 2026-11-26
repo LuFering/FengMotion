@@ -121,3 +121,32 @@ test('分段：段内保持传入顺序，未登记的分类追加在最后，�
   assert.deepEqual(groups[0].items.map((i) => i.id), ['b', 'a'])
   assert.equal(groups.reduce((n, g) => n + g.items.length, 0), 3)
 })
+
+test('详情标题：与卡片同一套短名 / 可读名，副名为英文名或原名', () => {
+  assert.deepEqual(display.detailTitle({ name: 'TransitionBlinds', category: 'transition' }), { title: '百叶窗', sub: 'TransitionBlinds' })
+  assert.deepEqual(display.detailTitle({ name: 'blur-slide', category: 'typography' }), { title: 'Blur Slide', sub: 'blur-slide' })
+  assert.deepEqual(display.detailTitle({ name: '产品拆解', category: 'stylize', nameEn: 'Exploded Teardown' }), { title: '产品拆解', sub: 'Exploded Teardown' })
+  assert.deepEqual(display.detailTitle({ name: 'Glow', category: 'lighting' }), { title: 'Glow', sub: null })
+})
+
+test('步骤拆分：源码注释 / 可调参数 / 使用 API 进技术细节，真步骤保留', () => {
+  const r = display.splitSteps(['源码注释：ブラインド', '可调参数: startDelay、direction', '使用API：useCurrentFrame', '先铺底色', '  '])
+  assert.deepEqual(r.steps, ['先铺底色'])
+  assert.deepEqual(r.tech.map((x) => x.label), ['源码注释', '可调参数', '使用 API'])
+  assert.equal(r.tech[1].value, 'startDelay、direction')
+})
+
+test('说明拆分：参数串挪进技术细节，普通句子原样', () => {
+  const s = '标题逐词入场，y 0.38em→0 + blur 18→0 + opacity 0→1 同步收敛'
+  assert.deepEqual(display.splitIntent(s), { intent: '标题逐词入场', tech: 'y 0.38em→0 + blur 18→0 + opacity 0→1 同步收敛' })
+  assert.deepEqual(display.splitIntent('开源键盘逐层拆开，再合拢'), { intent: '开源键盘逐层拆开，再合拢', tech: null })
+  assert.deepEqual(display.splitIntent('a→b，c→d'), { intent: null, tech: 'a→b，c→d' })
+  assert.deepEqual(display.splitIntent('  '), { intent: null, tech: null })
+})
+
+test('详情定位行：组件特效用分类名，镜头 / 风格用细分类', () => {
+  assert.equal(display.detailEyebrow({ kind: 'component', category: 'camera' }), '组件特效 · 运镜')
+  assert.equal(display.detailEyebrow({ category: 'camera' }), '组件特效 · 运镜')
+  assert.equal(display.detailEyebrow({ kind: 'shot', category: 'compositing', subcategoryLabel: '标题入场' }), '镜头 · 标题入场')
+  assert.equal(display.detailEyebrow({ kind: 'style', category: 'stylize', subcategoryLabel: '', categoryLabel: '' }), '创作风格')
+})

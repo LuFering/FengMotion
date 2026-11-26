@@ -85,12 +85,8 @@
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-videojs-skin:fullscreen {
   width: 100vw; height: 100vh; aspect-ratio: auto; border-radius: 0;
 }
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-stage-label {
-  position: absolute; top: 20px; left: 20px; z-index: 4;
-  padding: 6px 10px; border-radius: 6px;
-  background: rgb(20 22 27 / .78); color: #fff;
-  font-size: 11px; font-weight: 600; pointer-events: none;
-}
+/* 「画面预览」角标已删除：它压在画面内容上（试片自带的版本号、烧录时间码、标题都会被挡），
+   而「看的是哪一版、来自实时还是成片」顶栏的版本胶囊与实时 / 成片开关已经说清，同一信息只留一处。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-toolbar {
   position: relative; z-index: 5; flex: 0 0 auto; height: auto; min-height: 0;
   display: flex; flex-direction: column; align-items: stretch;
@@ -194,11 +190,5 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-
   #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-agent-result { animation: none; }
 }
 
-/* 成片画面：共享播放条浮在画面底部，悬停或键盘聚焦时出现（取代 Video.js 皮肤控件） */
+/* 成片画面：画面内不再放播放条（R5 F4-4），播放 / 音量在时间线顶栏 */
 .wb-stage-film { position: relative; }
-.wb-stage-film > .wb-stage-transport {
-  position: absolute; right: 8px; bottom: 8px; left: 8px; z-index: 3;
-  opacity: 0; transition: opacity .18s var(--fm-ease, ease);
-}
-.wb-stage-film:hover > .wb-stage-transport,
-.wb-stage-film > .wb-stage-transport:focus-within { opacity: 1; }

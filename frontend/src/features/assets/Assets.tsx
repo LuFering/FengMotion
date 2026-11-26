@@ -21,6 +21,7 @@ import { useAssetThumbs } from '@/features/assets/hooks/useAssetThumbs'
 import { useAssetLoad } from '@/features/assets/hooks/useAssetLoad'
 import { useAssetPendingPick } from '@/features/assets/hooks/useAssetPendingPick'
 import { AssetsOrgPanel } from '@/features/assets/components/AssetsOrgPanel'
+import { AssetImportStatus, importDestination } from '@/features/assets/components/AssetImportStatus'
 
 const NO_PROJECTS: ProjectOption[] = []
 
@@ -164,6 +165,10 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
     { id: 'refs:none', label: '未被引用', icon: 'link', count: counts.refsNone },
   ]
   const activeLabel = nodeLabel(node, folders, projects)
+  const importFolderId = node.startsWith('folder:') ? node.slice(7) : null
+  const importProjectId = node.startsWith('proj:') ? node.slice(5) : null
+  const importTarget = importDestination({ folderId: importFolderId, projectId: importProjectId }, folders, projects)
+  const scopeHint = importProjectId ? (importProjectId === currentProjectId ? '当前项目素材' : '项目素材') : '全局素材库'
   const countsState = loading ? 'loading' : loadError ? assets.length ? 'stale' : 'unknown' : 'ready'
 
   const renderNav = (t: TreeEntry) => (
@@ -196,7 +201,7 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
 
   return (
     <div className="mya mya-library" data-selecting={pickMode || selected.size > 0 || undefined}>
-      <AssetsHeader inputRef={inputRef} search={search} setSearch={setSearch} importing={importing} />
+      <AssetsHeader inputRef={inputRef} search={search} setSearch={setSearch} importing={importing} importTarget={importTarget} />
       <input ref={inputRef} type="file" multiple hidden disabled={importing} onChange={onPick} />
 
       <div className="mya-body">
@@ -221,19 +226,12 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
         )}
 
         <div className="mya-main">
-          <AssetsToolbar activeLabel={activeLabel} visibleCount={visible.length} typeCounts={typeCounts}
+          <AssetsToolbar activeLabel={activeLabel} scopeHint={scopeHint} visibleCount={visible.length} typeCounts={typeCounts}
             typeFilter={typeFilter} setTypeFilter={setTypeFilter} sortKey={sortKey} setSortKey={setSortKey}
             viewMode={viewMode} setViewMode={setViewMode} orgOpen={orgOpen} toggleOrg={() => setOrgOpen(true)}
             pickMode={pickMode} togglePick={pickMode ? exitPick : enterPick}
-            hasFilter={node !== 'all' || typeFilter !== 'all' || !!search.trim()} clearFilter={clearFilter} countsState={countsState} />
-          {importState && <div className="mya-import-status" role="status" data-error={importState.failed.length > 0 || undefined}>
-            <Icon name={importing ? 'loader-circle' : importState.failed.length ? 'circle-alert' : 'check'} />
-            <div><strong>{importing ? `正在导入 ${importState.index} / ${importState.total}` : `已入库 ${importState.done} 项${importState.failed.length ? ` · ${importState.failed.length} 项失败` : ''}`}</strong>
-              {importing ? <span>{importState.name}</span> : importState.failed.length > 0 && <span>{importState.failed.map(f => `${f.name}：${f.error}`).join('；')}</span>}
-            </div>
-            {!importing && importState.failed.length > 0 && <button className="mya-toolbtn" onClick={retryImport}>重试失败项</button>}
-            {!importing && <button className="mya-iconbtn" aria-label="关闭导入结果" onClick={dismissImport}><Icon name="x" /></button>}
-          </div>}
+            hasFilter={node !== 'all' || typeFilter !== 'all' || !!search.trim()} clearFilter={clearFilter} countsState={countsState} searching={!!search.trim()} />
+          {importState && <AssetImportStatus state={importState} importing={importing} folders={folders} projects={projects} onRetry={retryImport} onDismiss={dismissImport} />}
           {(pop || dockPop) && (
             <div
               className="mya-popshade"
@@ -259,6 +257,7 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
             migrationDone={migrationDone}
             node={node}
             scopeLabel={activeLabel}
+            search={search}
             onShowAll={() => setNode('all')}
             onGridKeys={onGridKeys}
             openDetail={openDetail}

@@ -2,9 +2,12 @@ import type * as React from 'react'
 import { useCallback } from 'react'
 import { now } from '@/features/chat/model/sessionStorage'
 import { studioHttpApi } from '@/api'
-import { toMs, type Session } from '@/features/chat/model/sessionMapping'
+import { isWrappedPromptTitle, toMs, usableServerTitle, type Session } from '@/features/chat/model/sessionMapping'
 import { ApiError } from '@/api/errors'
 import { detailErrorMessage, withPeriod } from '@/features/chat/model/sessionErrors'
+
+/* 包装语标题的判定与会话映射同一处（sessionMapping），这里转出原名 */
+export { isWrappedPromptTitle } from '@/features/chat/model/sessionMapping'
 
 export interface UseSessionMetaArgs {
   commitSessions: (next: Session[] | ((list: Session[]) => Session[])) => void
@@ -31,6 +34,9 @@ export function useSessionMeta({ commitSessions, mountedRef, sessionsRef, setAct
   const adoptServerTitle = useCallback((id: string, title: string) => {
     const t = title.trim()
     if (!t) return
+    /* 后端带历史上下文的轮次会在 prompt 前加「以下是此会话历史…」，引擎可能拿它给会话命名。
+       这种标题不是用户的话：不采用，保留原标题（根因在后端，见契约已知缺口）。 */
+    if (isWrappedPromptTitle(t)) return
     commitSessions((list) => list.map((s) => (
       s.id === id ? { ...s, title: t.slice(0, 60) } : s
     )))
@@ -82,7 +88,7 @@ export function useSessionMeta({ commitSessions, mountedRef, sessionsRef, setAct
         if (s.id !== sessionId) return s
         return {
           ...s,
-          title: detail.title || s.title,
+          title: usableServerTitle(detail.title) || (isWrappedPromptTitle(s.title) ? '未命名对话' : s.title),
           updatedAt: toMs(detail.updatedAt),
           messageCount: detail.messageCount,
           syncError: undefined,

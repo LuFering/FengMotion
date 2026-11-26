@@ -51,9 +51,10 @@ export default defineConfig(({ mode }) => {
     },
     /* 特效库原始场景（src/fx-original）只在悬停卡片时才动态导入，Vite 启动时扫不到它们的依赖。
        不提前声明的话，第一次悬停才发现 remotion / google-fonts，dev 服务会在运行中重新预构建，
-       已发出的旧哈希请求一律 504，204 个 remotion 场景全部显示「原始画面加载失败」。 */
+       已发出的旧哈希请求一律 504，204 个 remotion 场景全部显示「原始画面加载失败」。
+       @remotion/web-renderer 同理：只在场景编辑器「导出当前帧 / 生成试片视频」时动态导入。 */
     optimizeDeps: {
-      include: ['remotion', '@remotion/player', '@remotion/google-fonts/Inter'],
+      include: ['remotion', '@remotion/player', '@remotion/google-fonts/Inter', '@remotion/web-renderer'],
     },
     define: {
       ...(apiBase ? { 'import.meta.env.VITE_FENGMOTION_API_BASE': JSON.stringify(apiBase) } : {}),
