@@ -73,10 +73,17 @@ export interface ChatMessage {
 }
 
 export interface ChatMessageRender {
-  state: 'rendered' | 'edited' | 'failed' | 'skipped'
+  /** asked：只提问 / 只做了方向样帧（契约 skills.md §5），不画成片卡 */
+  state: 'rendered' | 'edited' | 'failed' | 'skipped' | 'asked'
   version?: number
   artifactPath?: string
   message?: string
+  /** 本轮实际按哪个技能做（契约 skills.md §4）；没用技能不出现 */
+  skill?: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' }
+  /** 这一轮的方向样帧（契约 skills.md §5）；图片按 requestId + id 读取 */
+  sketches?: { id: string; label: string; description?: string }[]
+  /** 产生这条结论的创作任务；样帧图片接口要用 */
+  requestId?: string
 }
 
 export interface ChatMessageDiagnostic {

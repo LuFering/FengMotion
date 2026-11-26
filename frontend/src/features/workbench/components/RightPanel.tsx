@@ -3,6 +3,7 @@ import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
 import { RightPanelThread } from '@/features/workbench/components/rightpanel/RightPanelThread'
 import { LeiBoxComposer } from '@/features/chat/components/LeiBoxComposer'
+import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { ComposeContextBar } from '@/features/workbench/components/rightpanel/ComposeContextBar'
 import { HistoryVersionNotice } from '@/features/workbench/components/rightpanel/HistoryVersionNotice'
@@ -240,6 +241,8 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                      accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a"
                      onChange={(e) => { addUploadFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             )}
+            {/* 技能选择：与首页、对话同一控件，记在当前会话上；没有已启用的技能时整行不出现 */}
+            <div className="fm-skill-row"><SkillPicker choiceKey={currentSession?.id} disabled={engineeringBusy} /></div>
             <LeiBoxComposer
               /* 「引用资源 / 清空引用」并进输入框内左下的「+」（R5 F4-1），不再在输入区上方单占一行 */
               addMenu={[

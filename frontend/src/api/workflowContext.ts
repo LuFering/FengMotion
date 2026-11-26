@@ -188,6 +188,10 @@ export interface CreationScope {
 export interface FilmCreateResult {
   /** 后端原样回显的实际执行范围（契约 §12.2）；旧后端没有该字段 */
   scope?: CreationScope | null
+  /** 本轮实际按哪个技能做（契约 skills.md §4）；没用技能不出现 */
+  skill?: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' } | null
+  /** 只提问轮次的方向样帧（契约 skills.md §5）；图片按 requestId + id 读取 */
+  sketches?: { id: string; label: string; description?: string }[] | null
   /**
    * 结果状态。
    *

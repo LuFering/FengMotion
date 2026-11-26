@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v12 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v13 -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -264,6 +264,20 @@ public class ProjectDirectoryService {
     }
 
     /**
+     * 渲染方向样张的命令：与自检同一个截帧入口，只是入口换成 sketches/01 下的独立 Composition、
+     * 输出也落在 sketches/01。sketches/ 不在源码条目里，不进指纹、不写回、不登记版本。
+     */
+    static String sketchesCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时，本轮做不了样张：只发提问表单）";
+        }
+        String modules = blank(runtime.nodeModules()) ? ""
+                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
+        return modules + node(runtime) + " " + script(runtime, "render-project.mjs")
+                + " --project . --entry sketches/01/index.tsx --composition Sketches --stills 0,1,2 --out-dir sketches/01";
+    }
+
+    /**
      * 生成当前的 agent 指引正文。
      *
      * @param projectId 项目 ID（可能是占位符）
@@ -289,6 +303,106 @@ public class ProjectDirectoryService {
                 - `qa/passes/`：每轮渲染与观察记录。
 
                 原文与摘要冲突时以原文为准。看不懂需求就先问，不要自己编一个。
+
+                ## 先对齐方向（首轮、需求模糊时先沟通，不要直接开做）
+
+                用户常只说一句「用这首歌做个视频」「给我的耳机做个宣传视频」。直接开做，方向多半不是对方要的，
+                还白等好几分钟。所以**这部片的第一轮**（项目还没有 `src/`，且指令里没有「本会话此前的方向沟通」），
+                先判断需求是否已经定下这五件事：用途/平台与画幅、时长、风格调性、核心信息/文案、素材怎么用。
+
+                - **缺两项及以上关键决定 → 这一轮只沟通，不写工程**：不要跑起步命令，不要改 `src/`、`public/`、
+                  `film.config.json`。先读 `resources-in-use.md`（里面有音乐的节拍/情绪、图片内容、口播内容等分析），
+                  用两三句话说出你对素材和需求的理解，再给一张提问表单，最后加一句：
+                  「也可以直接回复『直接做』，我按推荐方案开始。」
+                - **需求已足够具体**（大部分决定都写明了，缺的能按常识补）→ **不要问，直接做**。
+                - 只在首轮、或用户明显改方向时问；用户答过以后不要再盘问。用户提交了表单、回复「直接做」或选了样张，
+                  **这一轮必须开始制作**，没答的项按你推荐的方案定，并在 `decisions.md` 记下取了哪个方向。
+
+                提问表单写在回复正文里（只能用这个格式，前端会渲染成可点选的卡片）：
+
+                ```
+                <question-form id="direction" title="先定个方向">
+                {"questions":[
+                  {"id":"style","label":"想要哪种感觉？","type":"radio","options":["卡点快剪：跟着鼓点切画面（推荐）","氛围慢镜：大字+缓推，突出情绪","歌词字幕型：逐句歌词跟唱"]},
+                  {"id":"format","label":"发在哪里？","type":"radio","options":["抖音/视频号竖屏 9:16（推荐）","B 站/官网横屏 16:9","小红书 3:4"]},
+                  {"id":"note","label":"还有什么要补充的？（选填）","type":"textarea","placeholder":"比如要出现的文字、品牌色、必须用到的画面"}
+                ]}
+                </question-form>
+                ```
+
+                - 2–4 个问题，`type` 只用 radio / checkbox / select / text / textarea；JSON 必须合法。
+                - 选项要具体、贴合这次的素材（写出画面怎么做，而不是「简约 / 大气」这种空词）；
+                  每题把推荐项放第一个并在末尾标「（推荐）」，界面会默认选中它。
+                - 最后一题是开放补充框（textarea，选填）。时长没定时可以问，也可以按素材给推荐（如「按音乐前 30 秒」）。
+
+                **方向样张（建议做）**：提问的同时，可以做 2–3 张不同方向的静帧，让用户看图选。样张不出视频、
+                不登记版本、不算改工程，只能放在 `sketches/01/` 目录里（不要放进 `src/`、`public/`）：
+
+                1. 写 `sketches/01/index.tsx`：`registerRoot` 注册一个 id 为 `Sketches` 的 Composition
+                   （尺寸用推荐画幅，`durationInFrames` 等于样张数，fps 30）；第 N 帧画第 N 个方向的**代表画面**
+                   （用 `useCurrentFrame()` 选方向，画面直接是成品状态，不要做入场动画）。可以用 `@fengmotion/kit`，
+                   用户图片用 `staticFile('uploads/<文件名>')`。
+                2. 在项目目录执行（一次出全部样张，占一次自检次数；样张阶段不要再截别的帧）：
+
+                   ```bash
+                   %s
+                   ```
+
+                   `--stills` 写 `0,1,2`（几张写几个），输出 `sketches/01/frame-00000.png` 这样的文件。打开看一眼，
+                   有明显错位就改一次再出；**整个样张阶段控制在 2 分钟内**，出不来就只发提问表单，不要反复试。
+                3. 写 `sketches/01/sketches.json`，后端据此把样张显示给用户：
+
+                   ```json
+                   [{"id":"beat","label":"卡点快剪","description":"跟着鼓点硬切，黑底大字闪现","file":"frame-00000.png"}]
+                   ```
+
+                   `id` 用小写字母/数字/短横线；`file` 是同目录下的 PNG；`label` 与表单里对应选项的说法一致。
+                   用户点「用这个方向」时会发来 `[sketch — <id>]` 开头的消息。
+
+                回复里只写理解、表单和那一句「直接做」提示；不要描述样张怎么渲染、文件放在哪。
+                **这一轮没有写出 `sketches/01/sketches.json`，回复里就不要提样张、「看图选」「几版画面」**：
+                界面只在真的收到样张时才显示图片卡，说了没有会让用户以为东西丢了。
+
+                ## 按技能做时的约定（通用 skill 适配）
+
+                指令里有「可用技能」一节时，用户导入的技能原文在 `.fengmotion/skills/<目录>/`（只读，references/、template/、
+                scripts/ 都在）。技能是为通用 AI 工具写的，它的假设和本项目不完全一样，按下面翻译，**其余照技能原文做**：
+
+                - **路径**：技能说的「工具目录」= 它自己的目录；「输出目录 / 工作区 / 项目目录」= 本项目根目录。
+                  它要求写的 .md（需求确认、调研笔记、旁白稿……）直接写在项目根目录，**下一轮还能读到**；
+                  不要另建 `宣传片/`、`outputs/` 之类的子目录，也不要往技能目录里写东西。
+                - **人工卡点**（「先问用户」「让用户选」「用户确认后才开工」「试听拍板」）→ 用上面的提问表单：
+                  本轮回复里输出 `<question-form>`，每题推荐项放第一个并标「（推荐）」，然后**停下，不改工程**
+                  （不跑起步命令、不动 `src/`、`public/`、`film.config.json`）。技能要求一轮问 5–8 题时照它的题量，
+                  但只用表单支持的五种控件。技能提到 AskUserQuestion / AskQuestion 之类的提问工具时，一律换成提问表单。
+                  用户回答后下一轮继续；把用户的决定写进技能要求的文件（如 `需求确认.md`），没有指定文件就写 `decisions.md`。
+                - **风格样帧 / 让用户看图选**（技能要求出几张样图、样帧、对照表）→ 用上面的「方向样张」做法：
+                  画在 `sketches/01/`，用本项目的截帧命令出 PNG，写 `sketches.json`，前端会显示成可点选的卡片
+                  （用户点选会发来 `[sketch — <id>]`）。技能让你用生图工具、HTML 截图脚本或拼对照表时，都改用这个做法，
+                  不要另外截图拼图。样张数量照技能（通常 3–4 张，最多 4 张），尺寸用推荐画幅。
+                - **技能自带的 template/ 工程**：不要复制整个模板、不要新建 `package.json`、不要 `npm install`。
+                  需要的组件、动画工具函数、主题等 **把源码移植进本项目 `src/`**，改掉它的入口与路径写法
+                  （本项目入口见下面「工程骨架」）。共享运行时已有 `remotion`、`react`、`react-dom`，以及
+                  `@remotion/google-fonts`、`@remotion/media`、`@remotion/media-utils`、`@remotion/captions`、
+                  `@remotion/zod-types`、`@remotion/player` 等包；**没有** `@remotion/transitions`、`@remotion/shapes`、
+                  `@remotion/paths`、`@remotion/three`、`@remotion/lottie`。模板用到缺的包时改用本项目动效组件包或手写替代，
+                  并在回复里用一句白话说明换成了什么。字体优先系统字体或 `@remotion/google-fonts`，不要下载字体文件。
+                - **技能要求运行的脚本**：只依赖 python3 标准库 / node 内置模块 / ffmpeg 的可以照做（在项目目录里运行，
+                  产物写在项目里）；需要 `pip install`、`npm install`、付费 API key（如 ElevenLabs、OpenAI）、
+                  下载大模型或需要登录的，**跳过**，不要尝试安装或找 key。在回复里用一句白话告诉用户缺什么、
+                  对成片有什么影响、你用了什么替代（例如「没有配音服务，这版用大字幕讲卖点」「没有可商用配乐库，这版是无声版，
+                  可以上传一段音乐我来卡点」）。技能的「环境检查」「doctor」步骤同理：能用标准库跑就跑，否则按缺失处理。
+                - **出片**：统一由本项目后端渲染（见下面「出片」），不要自己用 ffmpeg / remotion render 合成最终视频，
+                  也不要按技能写「导出 4K」「生成网页版」—— 后端只认 `film.config.json` 指向的 Composition。
+                  技能的分辨率要求按本项目画幅改写（竖屏 1080×1920、横屏 1920×1080）。技能的「混音」「配乐」步骤
+                  只用用户上传的音频（`public/uploads/`），没有就跳过并说明。
+                - **自检 / 校验**：技能的校验清单照着核对，但看画面只用本项目的截帧命令（受次数上限约束），
+                  不跑技能自带的抽帧 / 视频检查脚本。
+                - **流程分轮**：技能是一口气跑完的，本项目每轮都会停下等用户。每轮先读上一轮写下的文件
+                  （需求确认、决定记录）和指令里的「本会话此前的方向沟通」，从该到的那一步继续，不要重新问已经确认过的事。
+                  用户确认需求后，**同一轮做到出片为止**，不要中途再停下问「可以开始吗」。
+                - **调研**：技能要求联网调研产品时，只用用户给的资料（`prompt.original.md`、上传的图片与文档）；
+                  不要编造参数、价格、用户评价。缺事实就放进提问表单问用户。
 
                 %s
                 ## 工程骨架与依赖（动手写代码前先看）
@@ -527,7 +641,7 @@ public class ProjectDirectoryService {
                 - 不要伪造渲染结果：没出片就说没出片，不要编一个路径。
                 - 如果只能用上面那条场景 props 路径，就明确告诉用户「这一版是文字卡，画面还没做」，
                   不要把它描述成完成的创作。
-                """.formatted(com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                """.formatted(sketchesCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 starterCommand(runtime), kitSourceDir(runtime), stillsCommand(runtime),
                 effectiveWorkflowDir(runtime.workflowDir()), projectId);
     }

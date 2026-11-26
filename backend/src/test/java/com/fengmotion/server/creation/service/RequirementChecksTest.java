@@ -39,6 +39,19 @@ class RequirementChecksTest {
     }
 
     @Test
+    void choiceMessagesContributeNoTextOrNumbers() {
+        String sketch = "[sketch — tech] 用「技术分解」这个方向";
+        String form = "[form answers — direction]\n- 想要哪种感觉？: 主动降噪：一声“静音”，城市噪音被抽走（推荐）\n- 续航？: 电量一路数到「30 小时」";
+        assertTrue(RequirementChecks.isChoiceMessage(sketch));
+        assertTrue(RequirementChecks.isChoiceMessage(form));
+        assertFalse(RequirementChecks.isChoiceMessage("直接做，标题用「静音」"));
+        assertTrue(RequirementChecks.extract(List.of(sketch)).items().isEmpty());
+        var r = RequirementChecks.extract(List.of("结尾出现「Inkwell」", form, sketch));
+        assertEquals(List.of("「Inkwell」"), labels(r).stream().filter(l -> l.startsWith("「")).toList());
+        assertTrue(r.items().stream().noneMatch(i -> i.value().contains("技术分解") || i.value().contains("静音") || i.value().contains("30")));
+    }
+
+    @Test
     void ambiguousDurationOrAspectIsNotExtracted() {
         assertEquals("", RequirementChecks.durationOf("开场 3 秒的标题，结尾 5 秒的 Logo"));
         assertNull(RequirementChecks.durationOf("每 2 秒切一次"));

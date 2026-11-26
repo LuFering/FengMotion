@@ -14,6 +14,7 @@ import type { ComposerAttachment } from '@/features/chat/model/composerAttachmen
 import type { HarnessModel, HarnessDescriptor } from '@/api/harnesses'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { ConversationProps } from '@/features/chat/Conversation'
+import { SkillPicker } from '@/features/skills/components/SkillPicker'
 
 export interface ConversationComposerSeatProps {
   activeIsServer: boolean
@@ -168,6 +169,8 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
            （仍被其他草稿引用的不回收，见 draftStore 的 releaseDroppedPreviews）。 */
         onRemove={(index) => setAttachments((old) => old.filter((_, i) => i !== index))}
       />
+      {/* 技能选择：与首页、工作台同一控件；没有已启用的技能时整行不出现 */}
+      <div className="fm-skill-row"><SkillPicker choiceKey={props.activeSessionId} disabled={pending || submitting || Boolean(creationRun)} /></div>
       <LeiBoxComposer
         /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
         placeholder={composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}

@@ -11,6 +11,7 @@ import { invalidateBackfill } from '@/features/chat/services/roundOutcomeBackfil
 import type { UseRealModifyArgs, RealModifyInput } from '@/features/workbench/hooks/submit/useRealModify'
 import { buildCreationScope, scopeDiffers, SCOPE_MISMATCH_NOTE } from './workbenchTargetEvaluator'
 import type { CreationScope } from '@/api/workflowContext'
+import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
 
 /** 修改前读到的工程上下文与当前场景（由主流程统一读取一次）。 */
 export interface FilmCorrectionBase {
@@ -180,6 +181,8 @@ export async function submitFilmCorrection(
         ...(draftBaseline ? { sourceHash:draftBaseline.sourceHash } : {}),
         ...(target ? { target:target.target } : {}),
         ...(scope ? { scope } : {}),
+        /* 工作台与对话共用同一会话的技能选择；自动不带字段（后端沿用项目已选用的技能）。 */
+        ...skillRequestField(getSkillChoice(effectiveSid)),
       }, (job)=>setExecutionPhase(job.phase))
     } finally {
       window.clearInterval(phasePollTimer)

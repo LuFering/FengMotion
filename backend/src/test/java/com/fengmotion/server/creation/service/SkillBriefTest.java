@@ -1,0 +1,211 @@
+package com.fengmotion.server.creation.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.project.service.ProjectSourceFingerprint;
+import com.fengmotion.server.skill.domain.SkillInventory;
+import com.fengmotion.server.skill.domain.SkillPackage;
+import com.fengmotion.server.skill.service.SkillCatalog;
+import com.fengmotion.server.skill.store.SkillPackageRepository;
+
+/** 第九轮 L2：技能清单导入即可用、本轮选用（自动 / 指定 / 沿用 / 不用）、原文只读副本、笔记跨轮保留。 */
+class SkillBriefTest {
+
+    @TempDir Path temp;
+    Path packages;
+    Path project;
+    Path workspace;
+    MemoryRepository repository;
+    SkillCatalog catalog;
+    SkillPackage pkg;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        packages = Files.createDirectories(temp.resolve("skill-packages"));
+        project = Files.createDirectories(temp.resolve("project"));
+        workspace = Files.createDirectories(temp.resolve("workspace"));
+        Path root = Files.createDirectories(packages.resolve("liyupi__promo").resolve("abc").resolve("_all"));
+        Files.writeString(root.resolve("SKILL.md"), "---\nname: promo-video-maker\ndescription: 为产品制作宣传片\n---\n读 AGENTS.md\n");
+        Files.writeString(root.resolve("AGENTS.md"), "# 工作流\n第一步永远是需求问询\n");
+        Files.createDirectories(root.resolve("references"));
+        Files.writeString(root.resolve("references").resolve("需求问询.md"), "# 需求问询\n每题第一项是推荐项\n");
+        Files.createDirectories(root.resolve("docs"));
+        Files.write(root.resolve("docs").resolve("showcase.gif"), new byte[3 * 1024 * 1024]);
+        var files = new ArrayList<SkillInventory.FileEntry>();
+        for (String p : List.of("SKILL.md", "AGENTS.md", "references/需求问询.md", "docs/showcase.gif")) {
+            files.add(new SkillInventory.FileEntry(p, 1, "x", "doc", null));
+        }
+        var report = new SkillInventory(1, List.of(new SkillInventory.Skill("SKILL.md", "", "promo-video-maker",
+                "为产品制作宣传片", Map.of(), null)), files, List.of(), List.of(), null, null, List.of(), null);
+        pkg = new SkillPackage(UUID.randomUUID().toString(), "liyupi", "promo", null, "abc", "", root.toString(),
+                files.size(), 0, report, Instant.now());
+        repository = new MemoryRepository();
+        repository.save(pkg);
+        catalog = new SkillCatalog(repository, new ObjectMapper(), packages.toString());
+    }
+
+    @Test
+    @DisplayName("导入即可用：每个 SKILL.md 直接出现在清单里，名称/描述取 frontmatter，默认启用")
+    void importedSkillIsListedWithoutMapping() {
+        var skills = catalog.list();
+        assertEquals(1, skills.size());
+        var skill = skills.get(0);
+        assertEquals("promo-video-maker", skill.name());
+        assertEquals("为产品制作宣传片", skill.description());
+        assertEquals("promo-video-maker", skill.slug());
+        assertTrue(skill.enabled());
+        assertTrue(SkillCatalog.validId(skill.id()));
+    }
+
+    @Test
+    @DisplayName("自动：清单进指令（名称、描述、SKILL.md 路径），并要求匹配时写 skill-used.txt")
+    void autoPlanListsSkillsInInstruction() {
+        var plan = SkillBrief.plan(null, project, catalog);
+        assertEquals(SkillBrief.Mode.AUTO, plan.mode());
+        String block = SkillBrief.instructionBlock(plan);
+        assertTrue(block.contains("promo-video-maker"));
+        assertTrue(block.contains("为产品制作宣传片"));
+        assertTrue(block.contains(".fengmotion/skills/promo-video-maker/SKILL.md"));
+        assertTrue(block.contains(SkillBrief.USED_FILE));
+    }
+
+    @Test
+    @DisplayName("指定：本轮强制按该技能做；记为 forced 并写进项目供下一轮沿用")
+    void forcedSkillIsMandatoryAndRemembered() {
+        String id = catalog.list().get(0).id();
+        var plan = SkillBrief.install(SkillBrief.plan(id, project, catalog), workspace, catalog);
+        assertEquals(SkillBrief.Mode.FORCED, plan.mode());
+        assertTrue(SkillBrief.instructionBlock(plan).contains("**指定**"));
+        var used = SkillBrief.settle(plan, id, workspace, project).orElseThrow();
+        assertEquals("forced", used.mode());
+        assertEquals(SkillBrief.Mode.KEPT, SkillBrief.plan(null, project, catalog).mode());
+    }
+
+    @Test
+    @DisplayName("自动选中后沿用：Agent 写了 skill-used.txt，下一轮没改选择时按 kept 继续")
+    void autoChoiceIsKeptNextRound() throws Exception {
+        var plan = SkillBrief.install(SkillBrief.plan(null, project, catalog), workspace, catalog);
+        Files.writeString(workspace.resolve(SkillBrief.USED_FILE), "promo-video-maker\n");
+        var used = SkillBrief.settle(plan, null, workspace, project).orElseThrow();
+        assertEquals("auto", used.mode());
+        var next = SkillBrief.plan(null, project, catalog);
+        assertEquals(SkillBrief.Mode.KEPT, next.mode());
+        assertTrue(SkillBrief.instructionBlock(next).contains("**沿用**"));
+    }
+
+    @Test
+    @DisplayName("自动但 Agent 没选技能：不记沿用，结论里也没有技能")
+    void autoWithoutChoiceUsesNothing() {
+        var plan = SkillBrief.install(SkillBrief.plan(null, project, catalog), workspace, catalog);
+        assertTrue(SkillBrief.settle(plan, null, workspace, project).isEmpty());
+        assertEquals(SkillBrief.Mode.AUTO, SkillBrief.plan(null, project, catalog).mode());
+    }
+
+    @Test
+    @DisplayName("不用：本轮不列技能；记下 none，下一轮不沿用旧技能；显式选「自动」又能列出")
+    void noneOverridesKeptChoice() {
+        String id = catalog.list().get(0).id();
+        SkillBrief.writeChoice(project, id, "promo-video-maker");
+        var plan = SkillBrief.plan("none", project, catalog);
+        assertEquals(SkillBrief.Mode.NONE, plan.mode());
+        assertEquals("", SkillBrief.instructionBlock(plan));
+        SkillBrief.settle(plan, "none", workspace, project);
+        assertEquals(SkillBrief.Mode.NONE, SkillBrief.plan(null, project, catalog).mode());
+        assertEquals(SkillBrief.Mode.AUTO, SkillBrief.plan("auto", project, catalog).mode());
+    }
+
+    @Test
+    @DisplayName("停用的技能不进清单；指定一个已停用的技能退回自动（但清单为空时为不用）")
+    void disabledSkillIsHidden() {
+        String id = catalog.list().get(0).id();
+        catalog.setEnabled(id, false);
+        assertFalse(catalog.list().get(0).enabled());
+        assertTrue(catalog.enabled().isEmpty());
+        assertEquals(SkillBrief.Mode.NONE, SkillBrief.plan(id, project, catalog).mode());
+        catalog.setEnabled(id, true);
+        assertEquals(SkillBrief.Mode.FORCED, SkillBrief.plan(id, project, catalog).mode());
+    }
+
+    @Test
+    @DisplayName("保真：技能原文整目录只读进副本（含 references/），大文件跳过并记录；不进源码指纹")
+    void installCopiesOriginalFilesReadOnly() throws Exception {
+        String before = ProjectSourceFingerprint.compute(workspace);
+        var plan = SkillBrief.install(SkillBrief.plan(null, project, catalog), workspace, catalog);
+        Path dir = workspace.resolve(".fengmotion/skills/promo-video-maker");
+        assertEquals(1, plan.listed().size());
+        assertTrue(Files.readString(dir.resolve("references/需求问询.md")).contains("推荐项"));
+        assertTrue(Files.isRegularFile(dir.resolve("AGENTS.md")));
+        assertFalse(Files.isWritable(dir.resolve("SKILL.md")));
+        assertFalse(Files.exists(dir.resolve("docs/showcase.gif")));
+        assertTrue(Files.readString(dir.resolve("_skipped.txt")).contains("docs/showcase.gif"));
+        assertEquals(before, ProjectSourceFingerprint.compute(workspace));
+    }
+
+    @Test
+    @DisplayName("原文已不在磁盘上：本轮不列出该技能，而不是列出一个读不到的路径")
+    void missingFilesAreNotListed() throws Exception {
+        var plan = SkillBrief.plan(null, project, catalog);
+        repository.packages.clear();
+        assertEquals(SkillBrief.Mode.NONE, SkillBrief.install(plan, workspace, catalog).mode());
+    }
+
+    @Test
+    @DisplayName("笔记跨轮：副本里新写的需求确认.md 写回项目根；用户原文不被覆盖；本轮期间被别处改过的不覆盖")
+    void notesSurviveTheWorkspace() throws Exception {
+        Files.writeString(project.resolve("prompt.original.md"), "给我的耳机做个宣传视频");
+        Files.writeString(project.resolve("decisions.md"), "# 决定\n");
+        var baseline = ProjectNotes.copyIn(project, workspace);
+        assertTrue(Files.isRegularFile(workspace.resolve("decisions.md")));
+        Files.writeString(workspace.resolve("需求确认.md"), "竖屏 15 秒");
+        Files.writeString(workspace.resolve("prompt.original.md"), "被改写的原文");
+        Files.writeString(workspace.resolve("decisions.md"), "# 决定\n选了 A\n");
+        Files.writeString(project.resolve("decisions.md"), "# 决定\n用户在别处改了\n");
+        assertEquals(1, ProjectNotes.writeBack(workspace, project, baseline));
+        assertEquals("竖屏 15 秒", Files.readString(project.resolve("需求确认.md")));
+        assertEquals("给我的耳机做个宣传视频", Files.readString(project.resolve("prompt.original.md")));
+        assertTrue(Files.readString(project.resolve("decisions.md")).contains("别处改了"));
+    }
+
+    @Test
+    @DisplayName("样帧读取只认任务 id 与样帧 id 白名单，拒绝路径穿越")
+    void sketchReadRejectsTraversal() throws Exception {
+        Path store = Files.createDirectories(project.resolve(".fengmotion/sketches/req-1"));
+        Files.write(store.resolve("a.png"), new byte[] {(byte) 137, 80, 78, 71, 13, 10, 26, 10});
+        assertTrue(SketchCollector.read(project, "req-1", "a").isPresent());
+        assertTrue(SketchCollector.read(project, "../req-1", "a").isEmpty());
+        assertTrue(SketchCollector.read(project, "req-1", "../../x").isEmpty());
+        assertTrue(SketchCollector.read(project, "req-1", "A").isEmpty());
+    }
+
+    /** 内存版登记表：列表接口与 SQLite 实现一致，不带报告。 */
+    static final class MemoryRepository implements SkillPackageRepository {
+        final List<SkillPackage> packages = new ArrayList<>();
+        @Override public void save(SkillPackage p) { packages.add(p); }
+        @Override public Optional<SkillPackage> findById(String id) {
+            return packages.stream().filter(p -> p.id().equals(id)).findFirst();
+        }
+        @Override public Optional<SkillPackage> findByIdentity(String owner, String repo, String commitSha, String subPath) {
+            return Optional.empty();
+        }
+        @Override public List<SkillPackage> findAll() {
+            return packages.stream().map(p -> new SkillPackage(p.id(), p.owner(), p.repo(), p.requestedRef(), p.commitSha(),
+                    p.subPath(), p.rootDir(), p.fileCount(), p.totalBytes(), null, p.importedAt())).toList();
+        }
+        @Override public boolean delete(String id) { return packages.removeIf(p -> p.id().equals(id)); }
+    }
+}

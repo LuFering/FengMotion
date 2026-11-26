@@ -8,6 +8,7 @@ import { PresetReview } from './PresetReview'
 import { useMappingGeneration } from './useMappingGeneration'
 import { IMPORT_STEPS, STATUS_LABEL, packageLabel, shortSha, type ImportStep } from './importDisplay'
 import '@/features/workflow/styles/github-import.css'
+import { refreshSkills } from '@/features/skills/model/skillChoice'
 
 type View = { kind: 'import' } | { kind: 'package'; id: string } | { kind: 'preset'; id: string }
 
@@ -198,7 +199,13 @@ export function GithubImportPanel(props: {
                 <ImportAddressStep onImported={(res) => {
                   setDetails((prev) => ({ ...prev, [res.skillPackage.id]: res.skillPackage }))
                   setView({ kind: 'package', id: res.skillPackage.id })
-                  setNotice(res.reused ? `这个 commit（${shortSha(res.skillPackage.commitSha)}）已经导入过，下面是当时的清点结果。` : '')
+                  /* 导入即可用（契约 skills.md §1）：包里的每个 SKILL.md 立刻进技能清单，不必先生成视频类型 */
+                  const skillCount = res.skillPackage.report?.skills?.length ?? 0
+                  const ready = skillCount > 0
+                    ? `包里有 ${skillCount} 个技能，已可在创作时使用：首页、对话、工作台输入框旁的「技能」里选它，或保持「自动」让 Agent 按需求匹配。`
+                    : '这个包里没有找到 SKILL.md，创作时不会出现在技能里。'
+                  setNotice(res.reused ? `这个 commit（${shortSha(res.skillPackage.commitSha)}）已经导入过。${ready}` : ready)
+                  void refreshSkills()
                   void refresh()
                 }} />
               )}

@@ -13,6 +13,8 @@ import type { SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import type { UseSendMessageArgs } from '@/features/chat/hooks/reply/useSendMessage'
+import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
+import type { ChatMessageRender } from '@/api/types/chat'
 
 /* sendToServer 里的两个阶段，从原函数原样拆出。
    原来在阶段里直接 return 结束整次发送；拆出后改成返回布尔值，由调用方照旧 return，控制流不变。 */
@@ -113,6 +115,8 @@ export async function runCreationRound(
       baseVersion: targetSnapshot?.version ?? null,
       correction: correctionText,
       selection: { harness: selectedHarness?.id ?? harnessId, model: effectiveModel, reasoningEffort: effectiveEffort ?? undefined },
+      /* 换了技能就是另一份请求，不复用旧任务 */
+      ...skillRequestField(getSkillChoice(sessionId)),
     })
     /* 【连接层核对】只有当这次创作字段与上次记录**完全一致**时才复用旧任务。
        isRetryOfPending 保证「是同一条消息」；creationIdFp 保证「是同一份创作请求」。
@@ -197,10 +201,20 @@ export async function runCreationRound(
         previewImage:validPreviewImg, baseVersion:targetSnapshot?.version ?? undefined,
         correction:correctionText, requestId:reqId, sessionId, userMessageId:saved.id,
         selection:{harness:selectedHarness?.id ?? harnessId,model:effectiveModel,reasoningEffort:effectiveEffort ?? undefined},
+        /* 技能选择按会话记（输入框旁的「技能」下拉；首页选的已转到这个会话）。自动不带字段。 */
+        ...skillRequestField(getSkillChoice(sessionId)),
       }, (job) => onAccepted(job as CreationJobLike))
       refreshCreation(projectId)
       /* 出片：通知目标胶囊与工作台刷新到新版本（按 requestId 去重，轮询看到的同一次不再重复） */
       if (outcome.state === 'rendered') announceRendered(projectId, reqId, outcome.version)
+      /* 本轮技能与方向样帧（契约 skills.md §4/§5）：后端存进会话消息的结论里也有，
+         这里同形挂到当场追加的回复上 —— 不刷新也看得到「本轮按『xxx』技能制作」和样帧卡。 */
+      const liveRender: ChatMessageRender | undefined = outcome.skill || outcome.sketches?.length ? {
+        state: outcome.state === 'rendered' && outcome.artifactPath ? 'rendered' : outcome.state === 'edited' ? 'edited' : 'asked',
+        ...(outcome.state === 'rendered' && outcome.artifactPath ? { version: outcome.version ?? undefined, artifactPath: outcome.artifactPath } : {}),
+        ...(outcome.skill ? { skill: outcome.skill } : {}),
+        ...(outcome.sketches?.length ? { sketches: outcome.sketches, requestId: reqId } : {}),
+      } : undefined
       /* 从**对话区**发起的创作：结果要落两处，缺一处界面就会说谎。
          1. AI 回复写进会话 —— 工作台一直是显式 sendMessage 落库的，
             对话区此前没有这一步，于是「发起后当场看不到回复，
@@ -236,6 +250,7 @@ export async function runCreationRound(
             /* 带上触发这条回复的用户消息 id：两处界面都按它查轮次结论 */
             taskId: saved.id,
             at: Date.now(),
+            ...(liveRender ? { render: liveRender } : {}),
           })
         } catch (replyErr) {
           /* 【保存失败 ≠ 一定没保存】后端可能在返回前就已自动落库
