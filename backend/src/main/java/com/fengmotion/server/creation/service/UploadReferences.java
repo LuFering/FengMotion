@@ -23,7 +23,9 @@ import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fengmotion.server.asset.domain.AudioBeatAnalysis;
+import com.fengmotion.server.asset.domain.SpeechTranscript;
 import com.fengmotion.server.asset.service.AudioBeatAnalyzer;
+import com.fengmotion.server.asset.service.SpeechTranscriber;
 import com.fengmotion.server.asset.service.ThumbnailService;
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.upload.service.UploadService;
@@ -52,33 +54,43 @@ public class UploadReferences {
     static final String REFERENCE_DIR = "reference-uploads";
     private static final Set<String> PURPOSES = Set.of("visual", "reference", "audio", "information");
     /** 白名单按落盘扩展名（由上传服务从 MIME 推出，不取用户文件名），再核对文件头。不收 SVG：它可以携带脚本。 */
-    private static final Map<String, Type> TYPES = Map.of(
-            "png", new Type("image", "PNG 图片"),
-            "jpg", new Type("image", "JPEG 图片"),
-            "webp", new Type("image", "WebP 图片"),
-            "gif", new Type("image", "GIF 图片"),
-            "mp4", new Type("video", "MP4 视频"),
-            "mov", new Type("video", "MOV 视频"),
-            "webm", new Type("video", "WebM 视频"),
-            "mp3", new Type("audio", "MP3 音频"),
-            "wav", new Type("audio", "WAV 音频"),
-            "m4a", new Type("audio", "M4A 音频"));
-    static final String SUPPORTED = "PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频";
+    private static final Map<String, Type> TYPES = Map.ofEntries(
+            Map.entry("png", new Type("image", "PNG 图片")),
+            Map.entry("jpg", new Type("image", "JPEG 图片")),
+            Map.entry("webp", new Type("image", "WebP 图片")),
+            Map.entry("gif", new Type("image", "GIF 图片")),
+            Map.entry("mp4", new Type("video", "MP4 视频")),
+            Map.entry("mov", new Type("video", "MOV 视频")),
+            Map.entry("webm", new Type("video", "WebM 视频")),
+            Map.entry("mp3", new Type("audio", "MP3 音频")),
+            Map.entry("wav", new Type("audio", "WAV 音频")),
+            Map.entry("m4a", new Type("audio", "M4A 音频")),
+            /* 用户自带字幕：不进画面，解析成 public/captions/ 下的 Caption[] JSON + SRT，不跑转写模型 */
+            Map.entry("srt", new Type("subtitle", "SRT 字幕")));
+    static final String SUPPORTED = "PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕";
 
     private final UploadService uploads;
     private final ThumbnailService probes;
     /** 节拍分析；为 null 时不分析（旧测试构造）。 */
     private final AudioBeatAnalyzer beatAnalyzer;
+    /** 本地转写；为 null 时不转写（旧测试构造）。 */
+    private final SpeechTranscriber transcriber;
 
     public UploadReferences(UploadService uploads, ThumbnailService probes) {
-        this(uploads, probes, null);
+        this(uploads, probes, null, null);
+    }
+
+    public UploadReferences(UploadService uploads, ThumbnailService probes, AudioBeatAnalyzer beatAnalyzer) {
+        this(uploads, probes, beatAnalyzer, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
-    public UploadReferences(UploadService uploads, ThumbnailService probes, AudioBeatAnalyzer beatAnalyzer) {
+    public UploadReferences(UploadService uploads, ThumbnailService probes, AudioBeatAnalyzer beatAnalyzer,
+                            SpeechTranscriber transcriber) {
         this.uploads = uploads;
         this.probes = probes;
         this.beatAnalyzer = beatAnalyzer;
+        this.transcriber = transcriber;
     }
 
     record Type(String kind, String label) { }
@@ -86,12 +98,23 @@ public class UploadReferences {
     /** 已校验、尚未放置的附件。 */
     public record Pending(String fileId, String name, String extension, String kind, String label, String purpose,
                           long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
-                          AudioBeatAnalysis beats) {
+                          AudioBeatAnalysis beats, SpeechTranscript speech) {
+        public Pending(String fileId, String name, String extension, String kind, String label, String purpose,
+                       long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
+                       AudioBeatAnalysis beats) {
+            this(fileId, name, extension, kind, label, purpose, sizeBytes, sha256, source, width, height, durationMs,
+                    beats, null);
+        }
+
         boolean inFilm() { return "visual".equals(purpose) || "audio".equals(purpose); }
     }
 
-    /** 已放进工作目录的附件；relativePath 相对工作目录，用 / 分隔。 */
-    public record Placed(Pending upload, String relativePath) {
+    /** 已放进工作目录的附件；relativePath 相对工作目录，用 / 分隔；captions 为写进 public/captions 的字幕（没有时为 null）。 */
+    public record Placed(Pending upload, String relativePath, CaptionFiles.Written captions) {
+        public Placed(Pending upload, String relativePath) {
+            this(upload, relativePath, null);
+        }
+
         String staticPath() { return relativePath.startsWith("public/") ? relativePath.substring("public/".length()) : null; }
     }
 
@@ -121,6 +144,7 @@ public class UploadReferences {
         }
         if (size <= 0) throw invalid("上传文件「" + name + "」是空文件");
         if (size > MAX_BYTES) throw invalid("上传文件「" + name + "」超过 " + (MAX_BYTES >> 20) + "MB 上限");
+        if ("subtitle".equals(type.kind())) return resolveSubtitle(fileId, name, extension, type, size, source);
         if (!headerMatches(source, extension)) throw invalid("上传文件「" + name + "」的内容与类型不符，请重新导出后上传");
         String purpose = ref.path("purpose").asText("").trim();
         if (purpose.isEmpty() || "unspecified".equals(purpose)) purpose = "audio".equals(type.kind()) ? "audio" : "visual";
@@ -146,8 +170,48 @@ public class UploadReferences {
         AudioBeatAnalysis beats = null;
         boolean wantsBeats = "audio".equals(type.kind()) || ("video".equals(type.kind()) && "visual".equals(purpose));
         if (beatAnalyzer != null && wantsBeats) beats = beatAnalyzer.analyze(source, sha);
+        /* 模型也听不到人声：进成片的音频与画面视频（口播）转写出逐字时间，做字幕和按句剪辑用。
+           仅参考 / 仅资料的不转写（不进成片，省 CPU）；转写失败同样只记原因。 */
+        SpeechTranscript speech = null;
+        boolean wantsSpeech = (("audio".equals(type.kind()) && "audio".equals(purpose))
+                || ("video".equals(type.kind()) && "visual".equals(purpose)));
+        if (transcriber != null && wantsSpeech) speech = transcriber.transcribe(source, sha);
         return new Pending(fileId.toLowerCase(Locale.ROOT), name, extension, type.kind(), type.label(), purpose,
-                size, sha, source, width, height, durationMs, beats);
+                size, sha, source, width, height, durationMs, beats, speech);
+    }
+
+    /** 用户自带的字幕模型名：资源清单据此说明「时间来自用户字幕文件」。 */
+    static final String USER_SRT_MODEL = "user-srt";
+
+    /**
+     * 用户上传的 .srt：直接解析成 Caption[]（每条字幕一个 Caption，一条即一句），不跑转写模型。
+     * 原文件作资料放进 reference-uploads/（不进成片），解析结果在放置时写进 public/captions/。
+     */
+    private Pending resolveSubtitle(String fileId, String name, String extension, Type type, long size, Path source) {
+        if (size > CaptionFiles.MAX_SRT_BYTES) {
+            throw invalid("字幕文件「" + name + "」超过 " + (CaptionFiles.MAX_SRT_BYTES >> 20) + "MB 上限");
+        }
+        List<SpeechTranscript.Caption> captions;
+        try {
+            captions = CaptionFiles.parseSrt(Files.readAllBytes(source));
+        } catch (IOException unreadable) {
+            throw invalid("字幕文件「" + name + "」读取失败，请重新上传");
+        } catch (IllegalArgumentException malformed) {
+            throw invalid("字幕文件「" + name + "」无法解析：" + malformed.getMessage());
+        }
+        List<SpeechTranscript.Sentence> sentences = new ArrayList<>();
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < captions.size(); i++) {
+            SpeechTranscript.Caption c = captions.get(i);
+            sentences.add(new SpeechTranscript.Sentence(c.text(), c.startMs(), c.endMs(), i, i));
+            if (!text.isEmpty()) text.append(' ');
+            text.append(c.text().replace('\n', ' '));
+        }
+        long end = captions.get(captions.size() - 1).endMs();
+        SpeechTranscript speech = new SpeechTranscript(SpeechTranscriber.VERSION, "ok", null, USER_SRT_MODEL, null,
+                end, null, null, null, text.toString(), captions, sentences, null, null);
+        return new Pending(fileId.toLowerCase(Locale.ROOT), name, extension, type.kind(), type.label(), "information",
+                size, sha256Unchecked(source), source, null, null, end, null, speech);
     }
 
     /** 数量、总量、重复引用的整体约束。 */
@@ -195,13 +259,37 @@ public class UploadReferences {
                     Files.deleteIfExists(temporary);
                 }
             }
-            placed.put(upload.fileId(), new Placed(upload, base.relativize(target).toString().replace('\\', '/')));
+            placed.put(upload.fileId(), new Placed(upload, base.relativize(target).toString().replace('\\', '/'),
+                    writeCaptions(base, target, upload)));
         }
         return List.copyOf(placed.values());
     }
 
+    /**
+     * 有字幕（转写出人声，或用户自带 SRT）时写 {@code public/captions/<资产名>.json} 与 {@code .srt}。
+     * 资产名取放进工程的文件名主干，与 {@code public/uploads/<资产名>.<扩展名>} 一一对应。
+     * 用户自带 SRT 本身不进成片，但解析结果要进 public/ 才能被 staticFile 引用、随版本保留。
+     * 写失败只记日志：字幕缺了不该让整轮创作失败，资源清单会如实说明。
+     *
+     * @return 写出的文件；没有字幕或没写成时为 null
+     */
+    static CaptionFiles.Written writeCaptions(Path base, Path target, Pending upload) {
+        SpeechTranscript speech = upload.speech();
+        if (speech == null || !speech.hasCaptions()) return null;
+        if (!upload.inFilm() && !"subtitle".equals(upload.kind())) return null;
+        String fileName = target.getFileName().toString();
+        int dot = fileName.lastIndexOf('.');
+        String stem = dot > 0 ? fileName.substring(0, dot) : fileName;
+        try {
+            return CaptionFiles.write(base, stem, speech);
+        } catch (IOException | RuntimeException failure) {
+            log.warn("字幕文件没能写进工程：{}", failure.toString());
+            return null;
+        }
+    }
+
     /** 逐级建目录并拒绝符号链接：工作目录里任何一级被换成链接，复制就可能写到工程之外。 */
-    private static Path ensureDirectory(Path base, String relative) throws IOException {
+    static Path ensureDirectory(Path base, String relative) throws IOException {
         Path current = base;
         for (Path part : Path.of(relative)) {
             current = current.resolve(part);
@@ -275,13 +363,16 @@ public class UploadReferences {
         }
         String beats = BeatBrief.describe(upload.beats(), "audio".equals(upload.kind()));
         if (!beats.isEmpty()) sb.append(beats).append('\n');
+        String speech = SpeechBrief.describe(upload.speech(), placed.captions(), upload.kind());
+        if (!speech.isEmpty()) sb.append(speech).append('\n');
         return sb.toString().stripTrailing();
     }
 
     static ResourceContextBuilder.ResolvedResource resolved(Placed placed) {
         Pending upload = placed.upload();
         return new ResourceContextBuilder.ResolvedResource("upload", upload.fileId(), upload.name(), upload.purpose(),
-                placed.relativePath(), null, null, null, null, null, null, BeatBrief.summary(upload.beats()));
+                placed.relativePath(), null, null, null, null, null, null, BeatBrief.summary(upload.beats()),
+                SpeechBrief.summary(upload.speech(), placed.captions()));
     }
 
     private static String humanSize(long bytes) {

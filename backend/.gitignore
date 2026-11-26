@@ -21,3 +21,6 @@ pm.json
 # Remotion 渲染缓存（Chrome Headless 下载，约 220MB，不入库）
 remotion/.remotion/
 remotion/.cache/
+
+# 转写工具依赖（npm install 生成；package-lock.json 入库锁定版本）
+tools/asr/node_modules/

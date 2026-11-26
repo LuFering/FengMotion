@@ -353,3 +353,41 @@
 
 - `creationTurn.parseRequirementChecks` 规范化（计数以逐项为准，形状不对或无项 → 不显示），出片结论只在有核对时带 `checks` 键。
 - 成片卡（对话页 full、工作台 compact）底部一行：「需求核对 6/7 · 缺：「…」」（`failed`）/「需求核对全部通过」（`done`）/「需求核对 n/m · k 项无法自动核对」（`idle`），状态点走 `status.ts` 且带文字，「查看全部」展开逐项清单。
+
+## 16. 口播逐字转写与用户字幕（第九轮 L3，2026-11-27，已实现）
+
+### 16.1 何时转写、写到哪里
+
+- 创作请求里 `kind:'upload'` 的引用：音频且用途 `audio`、视频且用途 `visual` 时，后端在本地离线转写音轨（`asset/service/SpeechTranscriber` → `backend/tools/asr/transcribe.mjs`，FireRedASR2-CTC + silero-vad v5，选型与许可见 `docs/decisions/2026-11-27-口播转写模型选型与许可.md`）。仅参考 / 仅资料不转写。
+- 有人声时写进工作副本（随源码进版本）：`public/captions/<资产名>.json`（`@remotion/captions` 的 `Caption[]`：`{text,startMs,endMs,timestampMs,confidence}`，中文一字一条，`confidence` 为 `null`）与 `public/captions/<资产名>.srt`（句子级）。`<资产名>` 与 `public/uploads/<资产名>.<扩展名>` 一致。
+- 纯音乐 / 环境声判为 `no_speech`，不写字幕文件；无音轨为 `no_audio`，不写也不提示。
+- 用户上传 `.srt`：不跑模型，直接解析（每条字幕一个 Caption，`confidence: 1.0`，去掉 `<i>` 等标签与 `{\an8}` 样式码），原文件作资料放 `reference-uploads/`，解析结果同样写进 `public/captions/<资产名>.json/.srt`。非 UTF-8、无有效条目、超 2MB 或超 5000 条时拒绝该引用（`400`，中文原因）。
+- 缓存：按 sha256 + 格式版本（`asr-v3`）+ 模型名缓存在内存与数据目录 `cache/transcripts/`；`capability_unavailable` 与 `failed` 不缓存。
+
+### 16.2 模型未就绪（不阻塞创作）
+
+- 模型不进安装包。首次需要时后台调 `tools/asr/fetch-models.mjs` 下载到 `fengmotion.asr.models-dir`（默认数据目录 `models/asr/`），逐文件核对 sha256；本次结果为 `capability_unavailable`，`reason` 写明「已在后台开始下载 / 正在下载 / 下载失败（原因）/ 转写工具缺失 / 依赖未安装」。创作照常进行。
+- 配置：`fengmotion.asr.tool-dir`（桌面打包态由主进程传 `resources/asr`）、`models-dir`、`auto-download`（默认 true）、`threads`（2）、`timeout-seconds`（300）。
+
+### 16.3 Agent 看到什么（`resources-in-use.md` 该上传条目追加）
+
+- `ok`：字数与句数、全文（最多 500 字）、两个字幕文件路径、经实测可用的读取写法 `const r = await fetch(staticFile('captions/<资产名>.json')); const captions = await r.json();`（配合 `delayRender` / `continueRender`）、前 20 句的起止秒、「时间以此为准，不要自己编时间戳；字面按用户文案校正」。用户 SRT 另注明「只有整句起止，没有逐字时间」。
+- `no_speech`：明说没有人声，不要编台词或字幕时间。
+- `capability_unavailable` / `failed`：写明原因，要求不要自编时间戳并如实告诉用户（可改为上传 `.srt`）。
+
+### 16.4 接口可见（`GET /projects/{pid}/creation-jobs/{rid}/resources` 与任务结果的 `resources`）
+
+`resolved[]` 中 `kind:'upload'` 的条目新增可选字段 `speech`（没有转写结果时字段不出现，旧前端忽略即可）：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `status` | `ok` \| `no_speech` \| `no_audio` \| `capability_unavailable` \| `failed` | 结果 |
+| `reason` | string? | 非 `ok` 时的中文原因 |
+| `source` | `asr` \| `user-srt` | 本地转写 / 用户上传的 SRT |
+| `durationMs` / `speechRatio` | number? | 音频时长（SRT 为末条结束）、语音占比（SRT 无） |
+| `captionCount` / `sentenceCount` | number? | Caption 条数、句数 |
+| `text` | string? | 全文（超 500 字截断） |
+| `captionsPath` / `srtPath` | string? | 工程内字幕文件（相对工作目录）；没写出时不出现 |
+| `sentences` | `{text,startMs,endMs,firstCaption,lastCaption}[]`? | 前 20 句 |
+
+上传接口 `POST /uploads` 的允许扩展名新增 `srt`（浏览器给 `application/x-subrip`、`text/plain` 或不给 MIME 都按扩展名落成 `.srt`）；创作引用白名单新增「SRT 字幕」，用途固定为 `information`。不提供静音区间、节拍等其它 JSON 导出。

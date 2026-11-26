@@ -373,9 +373,12 @@ public class ResourceContextBuilder {
     public record ResolvedResource(String kind, String id, String label, String usage,
                                    String path, Long startMs, Long endMs, String version,String sourceUrl,String sourceVersion,String license,
                                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                                   BeatBrief.Summary beats) {
-        public ResolvedResource(String kind,String id,String label,String usage,String path,Long startMs,Long endMs){this(kind,id,label,usage,path,startMs,endMs,null,null,null,null,null);}
-        public ResolvedResource(String kind,String id,String label,String usage,String path,Long startMs,Long endMs,String version,String sourceUrl,String sourceVersion,String license){this(kind,id,label,usage,path,startMs,endMs,version,sourceUrl,sourceVersion,license,null);}
+                                   BeatBrief.Summary beats,
+                                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                                   SpeechBrief.Summary speech) {
+        public ResolvedResource(String kind,String id,String label,String usage,String path,Long startMs,Long endMs){this(kind,id,label,usage,path,startMs,endMs,null,null,null,null,null,null);}
+        public ResolvedResource(String kind,String id,String label,String usage,String path,Long startMs,Long endMs,String version,String sourceUrl,String sourceVersion,String license){this(kind,id,label,usage,path,startMs,endMs,version,sourceUrl,sourceVersion,license,null,null);}
+        public ResolvedResource(String kind,String id,String label,String usage,String path,Long startMs,Long endMs,String version,String sourceUrl,String sourceVersion,String license,BeatBrief.Summary beats){this(kind,id,label,usage,path,startMs,endMs,version,sourceUrl,sourceVersion,license,beats,null);}
     }
 
     /**

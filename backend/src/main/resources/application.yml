@@ -75,6 +75,17 @@ fengmotion:
     node: ${FENGMOTION_NODE:/usr/bin/node}
     # 渲染超时：长片会更久
     timeout-seconds: 600
+  # 本地离线转写（sherpa-onnx + FireRedASR2-CTC，node 跑 tools/asr/transcribe.mjs；node 沿用 remotion.node）
+  asr:
+    # 工具目录：含 transcribe.mjs、fetch-models.mjs 与 node_modules/。留空时按 user.dir 找 tools/asr（开发态）
+    tool-dir: ${FENGMOTION_ASR_TOOL_DIR:}
+    # 模型目录：FireRedASR2-CTC 与 silero_vad_v5.onnx。留空时用 data-dir/models/asr
+    models-dir: ${FENGMOTION_ASR_MODELS_DIR:}
+    # 模型缺失时首次需要即在后台下载（约 500MB，校验 sha256）；下载期间转写如实标为不可用
+    auto-download: ${FENGMOTION_ASR_AUTO_DOWNLOAD:true}
+    threads: 2
+    # 单个文件转写超时（只转前 10 分钟；实测 29 秒口播识别约 7–8 秒）
+    timeout-seconds: 300
   live-preview:
     project-dir: ${FENGMOTION_LIVE_PREVIEW_DIR:}
     start-timeout-seconds: 60

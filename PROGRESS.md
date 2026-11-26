@@ -6,6 +6,16 @@
 
 ## 当前状态
 
+### 2026-11-27 · 第九轮 L3：口播逐字转写（最小后端能力）
+
+- **已实现**：上传含人声的音频/视频进创作时，后端本地离线转写（FireRedASR2-CTC + silero-vad v5，Apache-2.0 / MIT，可商用分发），写 `public/captions/<资产名>.json`（Caption[]）与 `.srt`，资源清单给全文、句子时间与读取写法；用户上传 `.srt` 直接解析不跑模型；纯音乐判无人声不写；sha256 缓存；模型首次使用时后台下载到数据目录，未就绪如实写原因不阻塞创作。桌面打包带上 `tools/asr`。
+- **弃用 SenseVoice / CT-Transformer 标点**：FunASR 自定义模型许可写明仅供参考学习、可单方修订，不适合商用分发；sherpa-onnx 的无版本 `silero_vad.onnx` 也换成来源明确的 v5。决策见 [docs/decisions/2026-11-27-口播转写模型选型与许可.md](docs/decisions/2026-11-27-口播转写模型选型与许可.md)。
+- **修复（实测发现）**：换 v5 后相邻语音段补边重叠、VAD 在字中留 66 ms 缝，导致重复字；改为短缝合并 + 每字只归属一段，准确率回到 97.6%。
+- **已通过**：`mvn -o test`（副本，1048 例 0 失败，跳过 2）、`node --test backend/tools/asr/test`（10 例）、desktop `backend.ts` 类型检查。
+- **已查验（隔离 8092，真实 Agent）**：29 秒口播去语气词字符准确率 97.6%、句首误差均值 0.26 s；91 s / 60 s 纯音乐判无人声；工作副本出现 136 字 Caption JSON 与 7 句 SRT，Agent 生成的字幕代码按该 JSON 取时间；用户 SRT 去标签后写入；`fetch(staticFile('captions/…json'))` 写法经最小工程截帧实测可读到 136 条。Agent 写完即取消，未出片。
+- **未执行**：桌面安装包实际打包与安装态转写；Windows / macOS 上的 sherpa-onnx 原生包；超过 10 分钟或多人对话、方言、英文为主的音频。
+- 部署状态：仅源码（worktree 分支），8090 未更新。
+
 ### 2026-11-26 · 第八轮：真实需求再摸底与补强
 
 - **摸底（隔离 8091/5174，真实 DeepSeek）**：
