@@ -42,6 +42,9 @@ export default {
     { from: 'electron/resources/fx-sources', to: 'fx-sources' },
     // ffmpeg/ffprobe：素材缩略图与音视频元数据。缺了不影响导入，但没有缩略图。
     { from: 'electron/resources/ffmpeg', to: 'ffmpeg' },
+    /* 本地离线转写工具（口播逐字字幕）。node_modules 同样被排除，由 afterPack 补拷。
+       模型不在这里：首次使用时由后端下载到数据目录。 */
+    { from: 'electron/resources/asr', to: 'asr' },
   ],
   /* electron-builder 无论如何都会排除 node_modules（它假定依赖由自己管理），
      但 remotion/node_modules 是给渲染脚本用的、不参与打包期依赖解析。
@@ -60,6 +63,15 @@ export default {
     }
     cpSync(from, to, { recursive: true })
     console.log('[afterPack] 已复制 remotion 运行依赖 -> ' + to)
+    // 转写工具的 sherpa-onnx 原生依赖：缺了后端如实标「转写工具依赖未安装」，不影响其它功能
+    const asrFrom = path.resolve('electron', 'resources', 'asr', 'node_modules')
+    const asrTo = path.join(resourcesDir, 'asr', 'node_modules')
+    if (existsSync(asrFrom)) {
+      cpSync(asrFrom, asrTo, { recursive: true })
+      console.log('[afterPack] 已复制转写工具依赖 -> ' + asrTo)
+    } else {
+      console.warn('[afterPack] 未找到转写工具依赖，口播转写将不可用：' + asrFrom)
+    }
   },
   linux: {
     target: [{ target: 'AppImage', arch: ['x64'] }],

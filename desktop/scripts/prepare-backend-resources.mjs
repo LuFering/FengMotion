@@ -61,6 +61,11 @@ const fxOriginalSrc = path.resolve(repoRoot, '..', 'frontend', 'src', 'fx-origin
 const fxShimsSrc = path.resolve(repoRoot, '..', 'frontend', 'src', 'remotion', 'shims')
 const fxTexturesSrc = path.resolve(repoRoot, '..', 'frontend', 'public', 'textures')
 const fxSourcesOut = path.join(outRoot, 'fx-sources')
+/* 本地离线转写工具（口播逐字字幕）：transcribe.mjs + fetch-models.mjs + sherpa-onnx-node 原生包。
+   版本由 backend/tools/asr/package-lock.json 锁定，这里用 npm ci 按锁文件装，不随 desktop 依赖漂移。
+   模型（约 500MB）不进安装包：首次需要时由后端下载到数据目录。 */
+const asrSrc = path.resolve(repoRoot, '..', 'backend', 'tools', 'asr')
+const asrOut = path.join(outRoot, 'asr')
 /** 与 desktop 使用的 Remotion 版本保持一致；换版本时这里和 desktop 一起改。 */
 const REMOTION_VERSION = '4.0.519'
 
@@ -109,7 +114,7 @@ function buildJar() {
     || findOnPath(IS_WIN ? ['mvn.cmd', 'mvn'] : ['mvn'])
     || (IS_WIN ? 'mvn.cmd' : 'mvn')
 
-  console.log('\n[1/7] 构建后端 jar')
+  console.log('\n[1/8] 构建后端 jar')
   run(mvnCmd, ['-q', 'package', '-DskipTests'], backendDir)
 
   const target = path.join(backendDir, 'target')
@@ -141,7 +146,7 @@ function resolveJavaHome() {
 }
 
 function buildJre() {
-  console.log('\n[2/7] 裁剪 JRE (jlink)')
+  console.log('\n[2/8] 裁剪 JRE (jlink)')
 
   const javaHome = resolveJavaHome()
   const jlink = path.join(javaHome, 'bin', IS_WIN ? 'jlink.exe' : 'jlink')
@@ -193,7 +198,7 @@ function buildJre() {
 
 /* ── 3. Remotion 渲染工程 ─────────────────────────────────── */
 function buildRemotion() {
-  console.log('\n[3/7] 打包 Remotion 渲染工程')
+  console.log('\n[3/8] 打包 Remotion 渲染工程')
 
   /* 只拷 render.mjs 与 src/：.cache 与 .remotion 是本机构建缓存和下载的
      Chromium，几百 MB，且换机器后无效。 */
@@ -254,7 +259,7 @@ function buildRemotion() {
 
 /* ── 4. workflow-v0.1.1 创作工具 ──────────────────────────────── */
 function buildWorkflowTools() {
-  console.log('\n[4/7] 打包 workflow-v0.1.1 创作工具')
+  console.log('\n[4/8] 打包 workflow-v0.1.1 创作工具')
 
   if (!existsSync(workflowSrc)) {
     throw new Error(`找不到 workflow-v0.1.1 目录：${workflowSrc}`)
@@ -276,7 +281,7 @@ function buildWorkflowTools() {
 
 /* ── 5. 特效库原始源码（卡片预览视频与导入静帧）──────────── */
 function buildFxSources() {
-  console.log('\n[5/7] 打包特效库原始源码')
+  console.log('\n[5/8] 打包特效库原始源码')
   for (const dir of [fxOriginalSrc, fxShimsSrc, fxTexturesSrc]) {
     if (!existsSync(dir)) throw new Error(`找不到特效源码目录：${dir}`)
   }
@@ -297,7 +302,7 @@ function buildFxSources() {
 
 /* ── 6. ffmpeg（缩略图与元数据）─────────────────────────── */
 function buildFfmpeg() {
-  console.log('\n[6/7] 打包 ffmpeg')
+  console.log('\n[6/8] 打包 ffmpeg')
 
   const exe = IS_WIN ? '.exe' : ''
   const envFfmpeg = process.env.FENGMOTION_FFMPEG_BIN
@@ -379,9 +384,29 @@ function buildFfmpeg() {
   console.log(`  ffmpeg 与 ${copied} 个 libav/libsw 库已复制`)
 }
 
-/* ── 7. 校验 ─────────────────────────────────────────────── */
+/* ── 7. 本地转写工具 ───────────────────────────────────────── */
+function buildAsrTool() {
+  console.log('\n[7/8] 打包本地转写工具')
+  if (!existsSync(path.join(asrSrc, 'package-lock.json'))) throw new Error(`找不到转写工具锁文件：${asrSrc}`)
+  rmSync(asrOut, { recursive: true, force: true })
+  mkdirSync(asrOut, { recursive: true })
+  // 只拷脚本与清单：test/ 与本机 node_modules 不进包，依赖按锁文件重装（原生包分平台）
+  for (const file of readdirSync(asrSrc)) {
+    if (file.endsWith('.mjs') || file === 'package.json' || file === 'package-lock.json') {
+      cpSync(path.join(asrSrc, file), path.join(asrOut, file))
+    }
+  }
+  const args = ['ci', '--omit=dev', '--no-audit', '--no-fund']
+  if (process.env.npm_execpath && existsSync(process.env.npm_execpath)) {
+    run(process.execPath, [process.env.npm_execpath, ...args], asrOut)
+  } else {
+    run(IS_WIN ? 'npm.cmd' : 'npm', args, asrOut)
+  }
+}
+
+/* ── 8. 校验 ─────────────────────────────────────────────── */
 function verify() {
-  console.log('\n[7/7] 校验产物')
+  console.log('\n[8/8] 校验产物')
   const exe = IS_WIN ? '.exe' : ''
   const java = path.join(jreDir, 'bin', `java${exe}`)
   const jar = path.join(backendOut, 'fengmotion-server.jar')
@@ -432,6 +457,12 @@ function verify() {
   }
   console.log('  特效库源码: 就绪')
 
+  /* 转写工具缺了不影响创作（后端如实标「转写工具缺失」），但口播字幕会失去时间依据，这里当错误处理。 */
+  for (const rel of ['transcribe.mjs', 'fetch-models.mjs', 'lib.mjs', 'node_modules/sherpa-onnx-node/package.json']) {
+    if (!existsSync(path.join(asrOut, rel))) throw new Error(`缺少转写工具文件：asr/${rel}`)
+  }
+  console.log('  转写工具: 就绪（模型首次使用时下载）')
+
   const ffmpegBin = path.join(ffmpegOut, `ffmpeg${exe}`)
   if (existsSync(ffmpegBin)) {
     try {
@@ -451,5 +482,6 @@ buildRemotion()
 buildWorkflowTools()
 buildFxSources()
 buildFfmpeg()
+buildAsrTool()
 verify()
 console.log('\n打包资源已就绪：electron/resources/')

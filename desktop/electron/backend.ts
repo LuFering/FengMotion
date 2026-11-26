@@ -277,6 +277,21 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     }
   }
 
+  /* 本地离线转写工具：打包态在 resources/asr，开发态在后端仓库的 tools/asr。
+     不传的话后端按 user.dir 猜，安装后猜不到，资源清单会如实写「转写工具缺失」。
+     node 沿用 fengmotion.remotion.node；模型由后端按需下载到数据目录。 */
+  const asrArgs: string[] = []
+  {
+    const candidates = [
+      path.join(options.resourcesRoot, 'asr'),
+      // 开发态 resourcesRoot 就是后端仓库目录（见 main.ts）
+      path.join(options.resourcesRoot, 'tools', 'asr'),
+    ]
+    const found = candidates.find((directory) => existsSync(path.join(directory, 'transcribe.mjs')))
+    if (found) asrArgs.push(`--fengmotion.asr.tool-dir=${found}`)
+    else console.warn('[backend] 未找到转写工具（口播逐字字幕将不可用）')
+  }
+
   /* 能力库海报（特效库卡片的预览图）由前端 dist/capability-assets 提供，
      但前端把它拼成 /api/capability-assets/... 走后端取。
      不传这个参数，后端就不挂静态映射，所有特效卡片预览变成 404「预览加载失败」。
@@ -304,6 +319,7 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     ...workflowArgs,
     ...harnessArgs,
     ...ffmpegArgs,
+    ...asrArgs,
   ], {
     // 后端只需要本机回环，不需要继承 shell
     stdio: ['ignore', logFd ?? 'ignore', logFd ?? 'ignore'],

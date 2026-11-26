@@ -89,7 +89,7 @@ public class UploadService {
      */
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
             "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "rtf",
-            "odt", "ods", "odp", "pdf", "txt", "md", "csv");
+            "odt", "ods", "odp", "pdf", "txt", "md", "csv", "srt");
 
     /** 落盘根目录；默认 {@code ~/.fengmotion/uploads}，与工作区目录分开。 */
     private final Path root;
@@ -120,7 +120,9 @@ public class UploadService {
         }
 
         String id = UUID.randomUUID().toString();
-        String storedName = id + extensionFor(mimeType);
+        /* SRT 字幕：浏览器报 application/x-subrip、text/plain 或干脆不给 MIME，都按扩展名落成 .srt，
+           否则创作引用认不出它是字幕。只认这一个纯文本扩展名，不会成为写可执行文件的入口。 */
+        String storedName = id + ("srt".equals(extensionOf(file.getOriginalFilename())) ? ".srt" : extensionFor(mimeType));
         Path target = root.resolve(storedName);
 
         // 目标路径必须仍在 root 之下：storedName 由本方法生成（UUID + 白名单扩展名），
