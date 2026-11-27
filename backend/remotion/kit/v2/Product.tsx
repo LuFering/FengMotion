@@ -6,6 +6,8 @@ import {AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, use
 import {WhiteKeyFilter, LogoReveal} from './LogoReveal'
 import {safeAreaFor, type SafePlatform} from './SafeArea'
 import {FONT_NUMERIC, FONT_SANS, layoutGuide, toRatio} from './theme'
+import {breakCost, splitUnits} from './captions'
+import {splitCjk} from './text'
 
 const resolveSrc = (src: string) => (/^(https?:|data:|blob:|\/)/.test(src) ? src : staticFile(src.replace(/^public\//, '')))
 const safeId = (raw: string) => raw.replace(/[^a-zA-Z0-9_-]/g, '')
@@ -125,6 +127,12 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
   const effSide = dir > 0 ? 'right' : 'left'
   const textW = Math.max(fs * 2.4, Math.min(textW0, room(dir)))
   const wrap = textW < textW0
+  const labelFs = Math.max(fs * 0.4, Math.min(width, height) * 0.038)
+  const labelUnits = splitCjk(label)
+  const labelLines = wrap
+    ? splitUnits(labelUnits.map((u) => labelFs * (/^[\x00-\x7f]+$/.test(u) ? 0.58 * u.length : 1)), textW - labelFs * 0.6, (m) => breakCost(labelUnits, m))
+      .map((g) => g.map((i) => labelUnits[i]).join(''))
+    : [label]
   const bx = ax + dir * Math.abs(rise) * height * 0.6, by = ay + rise * height
   let cx = bx + dir * length * width
   cx = Math.min(width - insets.right, Math.max(insets.left, cx))
@@ -149,9 +157,12 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
         opacity: txt, transform: `translateY(${(1 - txt) * fs * 0.3}px)`, fontFamily: FONT_SANS, color}}>
         <div style={{fontFamily: FONT_NUMERIC, fontVariantNumeric: 'tabular-nums', fontSize: fs, fontWeight: 900, lineHeight: 1, whiteSpace: 'nowrap',
           textShadow: '0 2px 12px rgba(0,0,0,0.45)'}}>{shown}</div>
-        {/* 说明小字：至少画面短边的 3.8%（竖屏约 41px）+ 深色描边阴影——产品片实测 0.38 倍在产品上几乎看不清 */}
-        <div style={{fontSize: Math.max(fs * 0.4, Math.min(width, height) * 0.038), fontWeight: 700, marginTop: fs * 0.14, color: accent, whiteSpace: wrap ? 'normal' : 'nowrap', lineHeight: 1.25,
-          textShadow: '0 0 6px rgba(0,0,0,0.9), 0 2px 4px rgba(0,0,0,0.8)'}}>{label}</div>
+        {/* 说明小字：至少画面短边的 3.8%（竖屏约 41px）+ 半透明深底——压在白色产品上也看得清（产品片实测）；
+            需要折行时按字幕的断点规则断（不拆「小时」这类词） */}
+        <div style={{display: 'inline-block', fontSize: labelFs, fontWeight: 700, marginTop: fs * 0.14, color: accent, lineHeight: 1.25,
+          padding: `${labelFs * 0.12}px ${labelFs * 0.3}px`, borderRadius: labelFs * 0.25, background: 'rgba(6,10,18,0.72)'}}>
+          {labelLines.map((l, i) => <div key={i} style={{whiteSpace: 'nowrap'}}>{l}</div>)}
+        </div>
       </div>
     </AbsoluteFill>
   )
