@@ -285,6 +285,9 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, notic
      画面区立刻能播这一版，不用手动重开。 */
   useEffect(() => onProjectRendered((event) => {
     if (event.projectId !== projectId) return
+    /* RC11（工作台侧）：别处（对话自动出片 / 另一入口）出了新版本，上一次的「出片失败」已不成立 ——
+       不清掉的话出片一结束旧失败条又冒出来，和刚出的新版本互相矛盾 */
+    setFilmRenderError('')
     void sceneVersions.refresh(true)
     void tasks.currentScene(projectId).then((probe) => { if (probe.scene) setCurrentSceneState(probe.scene) })
     rereadRuns()
