@@ -149,6 +149,9 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
               <WorkbenchAiBlock key={item.key}
                 m={item.m}
                 isLast={index === items.length - 1}
+                /* 与对话页同一口径：下一条用户消息是表单答案 / 样帧选择 → 提问卡显示「已回答」，
+                   不传的话工作台里答过的卡一律显示「这条提问已经过去了」 */
+                nextUserText={(() => { const next = items[index + 1]; return next?.kind === 'user' ? next.m.text : null })()}
                 pending={running}
                 projectId={projectId}
                 turn={item.turn}
