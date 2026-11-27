@@ -18,6 +18,8 @@ export interface MonitorVisualProps {
   liveStage: LiveStageMode
   /** 制作中最近一次自检帧（N-FE-B）：还没有画面时铺进空态 */
   progressFrame?: { url: string; caption: string } | null
+  /** 实时预览在工程 meta 到达前的画幅（宽 / 高，取当前这一版成片；N-FE-B） */
+  liveFallbackRatio?: number | null
   askAiLive: WorkbenchMonitorProps['askAiLive']
   workbenchBusy: WorkbenchMonitorProps['workbenchBusy']
   agentReply: WorkbenchMonitorProps['agentReply']
@@ -70,7 +72,7 @@ export interface MonitorVisualProps {
  * 监看器的画面区：播放选中的素材或当前查看的预览（含框选区域与辅助线），没有画面时显示开始制作的引导；
  * 下方附带本次使用的资源、本轮说明、渲染失败和后端能力不足等提示。
  */
-export function MonitorVisual({ inspector, live, liveStage, progressFrame, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview }: MonitorVisualProps) {
+export function MonitorVisual({ inspector, live, liveStage, progressFrame, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview }: MonitorVisualProps) {
   /* 待命：实时画面没就绪或运行出错，前台放这一版成片；实时画面留在原位透明加载，就绪 / 修好后自动切回（见 model/liveFallback.ts） */
   const standby = liveStage === 'standby'
   const issue = liveIssue(live, liveStage)
@@ -82,7 +84,7 @@ export function MonitorVisual({ inspector, live, liveStage, progressFrame, askAi
       {live && viewedPreview && (
         <div className="fw-stage fw-stage-frame fw-stage-live" ref={standby ? undefined : stageRef}
              data-standby={standby || undefined} aria-hidden={standby || undefined} inert={standby}>
-          <LiveStage live={live} onAskAi={askAiLive} busy={workbenchBusy}
+          <LiveStage live={live} onAskAi={askAiLive} busy={workbenchBusy} fallbackRatio={liveFallbackRatio}
                      onRender={() => void submitProjectRender()} renderBusy={realRenderBusy || realModifyBusy} />
         </div>
       )}

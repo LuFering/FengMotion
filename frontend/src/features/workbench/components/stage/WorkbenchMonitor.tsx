@@ -267,6 +267,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
         live={live}
         liveStage={liveStage}
         progressFrame={progressFrame}
+        liveFallbackRatio={sceneFilmMeta?.width && sceneFilmMeta?.height ? sceneFilmMeta.width / sceneFilmMeta.height : null}
         askAiLive={askAiLive}
         workbenchBusy={workbenchBusy}
         agentReply={agentReply}
