@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
+
+/* N-FE-A / RC11：失败文案按真实原因区分；同一错误不重复显示；用户界面不展示 token 用量 */
+const root = fileURLToPath(new URL('..', import.meta.url))
+let server, turn
+before(async () => {
+  server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
+  turn = await server.ssrLoadModule('/src/features/chat/model/creationTurn.ts')
+})
+after(async () => { await server?.close() })
+const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
+
+test('Agent 回合超时不说成「无法启动」，换算成分钟', () => {
+  const f = turn.describeFailure('无法启动创作 agent：等待 Agent 完成超时（1200 秒）')
+  assert.equal(f.kind, 'timeout')
+  assert.equal(f.text, '这一轮做了 20 分钟还没完成，已自动停下')
+  assert.ok(!f.text.includes('无法启动'))
+  assert.equal(f.raw, '无法启动创作 agent：等待 Agent 完成超时（1200 秒）', '原文保留给悬停提示')
+})
+
+test('各类原因分开说', () => {
+  const cases = [
+    ['无法启动创作 agent：Cannot run program "dsh"', 'start', '创作 Agent 没能启动，这一轮没有开始'],
+    ['无法启动创作 agent：等待 JSON-RPC 响应超时（id=3）', 'start', '创作 Agent 没有响应，这一轮没能开始'],
+    ['创作 agent 执行失败：未知原因', 'agent', '创作 Agent 中途出错，这一轮没有做完'],
+    ['渲染失败：Remotion exited 1', 'render', '渲染成片时出错了，这一轮没有出片'],
+    ['渲染超时', 'timeout', '渲染成片太久没完成，已自动停下'],
+    ['模型返回超时', 'timeout', '这一轮做了太久还没完成，已自动停下'],
+    ['已停止制作', 'stopped', '你停止了这一轮，已经写进工程的修改仍保留'],
+    ['后台重启，这次制作中断了，本轮没有出片；工作稿已保留，可以点「重新出片」再来一次。', 'shutdown', '后台重启，这一轮中断了，工作稿已保留'],
+    ['奇怪的错误', 'other', '奇怪的错误'],
+  ]
+  for (const [raw, kind, text] of cases) {
+    const f = turn.describeFailure(raw)
+    assert.equal(f.kind, kind, raw)
+    assert.equal(f.text, text, raw)
+    assert.ok(f.retryLabel.length > 0)
+  }
+  assert.equal(turn.describeFailure('').text, '这一轮没有完成')
+})
+
+test('成片卡失败态用白话原因与对应重试按钮；jobToTurn 结论形状不变', () => {
+  const card = src('features/chat/components/RenderCard.tsx')
+  assert.match(card, /describeFailure\(outcome\.reason\)/)
+  assert.match(card, /\{failure\.retryLabel\}/)
+  assert.match(card, /data-failure=\{failure\.kind\}/)
+  const job = { requestId: 'r', sessionId: 's', userMessageId: 'u', phase: 'failed', state: 'failed', error: '渲染超时', createdAt: '2026-11-27T00:00:00Z' }
+  assert.deepEqual(turn.jobToTurn(job).outcome, { kind: 'failed', reason: '渲染超时' })
+})
+
+test('创作失败挂在本条消息上时不再写输入框下方（只刷新卡片），挂不上才兜底', () => {
+  const steps = src('features/chat/services/sendToServerSteps.ts')
+  assert.match(steps, /outcome\.userMessageId === saved\.id\) refreshCreation\(activeThread\.projectId\)\n\s*else showSubmissionError\(errText\)/)
+})
+
+test('对话气泡操作条不展示 token 用量', () => {
+  const block = src('features/chat/components/conversation/AiMessageBlock.tsx')
+  assert.ok(!/usageBadge|tok<\/span>|用量 \{/.test(block))
+  assert.ok(!src('features/chat/styles/components/ai-turn.css').includes('cv3-usage-badge'))
+})

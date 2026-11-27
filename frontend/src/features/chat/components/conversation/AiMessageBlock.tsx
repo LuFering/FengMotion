@@ -282,7 +282,8 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench}
         onRetry={outcome.kind === 'failed' && isLast && !pending && retryLastRound ? () => retryLastRound() : undefined} /> : null}
       {extra}
-      {/* 操作条：复制、朗读、重试与时间，右侧是这一轮的用量（悬停看明细）。
+      {/* 操作条：复制、朗读、重试与时间。token 用量不给用户看（N-FE-A：创作者不关心 tok，
+          数据仍随消息落库在 m.usage，需要时由开发者信息另行展示）。
           最后一条回复常显，其余悬停时出现。 */}
       {/* 没有正文也要出操作条：只调用了工具就失败的回复，重试和时间是唯一的出路 */}
       {!m.streaming && (m.text || m.failed || m.stopped || m.executedTools?.length || m.thinking) ? (
@@ -291,7 +292,6 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
             text={m.text}
             at={m.at}
             onRetry={m.failed && retryLastRound ? () => retryLastRound() : undefined}
-            extra={usageBadge(m.usage)}
           />
         </AnswerActions>
       ) : null}
@@ -305,24 +305,4 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       {block}
     </div>
   )
-}
-
-/** 1234 → 1.2k；用于用量这种只需要量级的数字 */
-function compactTokens(n: number): string {
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n)
-}
-
-/** 这一轮的用量：只显示上游真的报了的数；没有就不占位 */
-function usageBadge(usage: ChatMessage['usage']) {
-  if (!usage) return null
-  const input = usage.inputTokens
-  const output = usage.outputTokens
-  const total = usage.totalTokens ?? (input !== undefined || output !== undefined ? (input ?? 0) + (output ?? 0) : undefined)
-  if (total === undefined || total <= 0) return null
-  const detail = [
-    input !== undefined ? `输入 ${input.toLocaleString()}` : null,
-    output !== undefined ? `输出 ${output.toLocaleString()}` : null,
-    usage.cacheReadTokens ? `缓存命中 ${usage.cacheReadTokens.toLocaleString()}` : null,
-  ].filter(Boolean).join(' · ')
-  return <span className="cv3-usage-badge" title={detail || undefined}>用量 {compactTokens(total)} tok</span>
 }

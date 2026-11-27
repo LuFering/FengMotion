@@ -63,7 +63,20 @@ test('超过 10 分钟给一句温和提示，之前不说话', () => {
   const start = Date.parse('2026-11-26T10:00:00Z')
   const t = { queued: false, runStartedAt: start }
   assert.equal(turn.creationRunHint(t, start + 9 * 60_000), null)
-  assert.match(turn.creationRunHint(t, start + 10 * 60_000), /10–20 分钟.*先去做别的/)
+  /* N-FE-A：不再报固定的「10–20 分钟」（片长差很多、后端没有渲染进度），只说实话；渲染阶段单独说明 */
+  const hint = turn.creationRunHint(t, start + 10 * 60_000)
+  assert.match(hint, /做得比较久.*先去做别的/)
+  assert.ok(!/10–20 分钟/.test(hint))
+  assert.match(turn.creationRunHint({ ...t, phase: 'rendering' }, start + 10 * 60_000), /逐帧渲染.*先去做别的/)
+})
+
+test('计时起点：排队不计时；渲染阶段从阶段起点算；其余从开跑算', () => {
+  const run = Date.parse('2026-11-26T10:00:00Z')
+  const phase = run + 5 * 60_000
+  assert.equal(turn.creationTimerStart({ queued: true, phase: 'analyzing', runStartedAt: run, phaseStartedAt: phase }), null)
+  assert.equal(turn.creationTimerStart({ queued: false, phase: 'rendering', runStartedAt: run, phaseStartedAt: phase }), phase)
+  assert.equal(turn.creationTimerStart({ queued: false, phase: 'rendering', runStartedAt: run, phaseStartedAt: null }), run)
+  assert.equal(turn.creationTimerStart({ queued: false, phase: 'analyzing', runStartedAt: run, phaseStartedAt: phase }), run)
 })
 
 test('画面说明：第 N 轮检查 · 相对时间', () => {
@@ -76,7 +89,7 @@ test('界面接线：运行中回合挂过程区，排队按钮是「取消排�
   const block = src('features/chat/components/conversation/AiMessageBlock.tsx')
   assert.match(block, /<CreationRunPanel /)
   assert.match(block, /取消排队/)
-  assert.match(block, /startedAt=\{turn\.queued \? null : turn\.runStartedAt\}/)
+  assert.match(block, /startedAt=\{creationTimerStart\(turn\)\}/)
   assert.match(src('features/workbench/components/rightpanel/RightPanelThread.tsx'), /runVariant="compact"/)
   const panel = src('features/chat/components/CreationRunPanel.tsx')
   assert.match(panel, /progress-frame\?v=\$\{encodeURIComponent\(frame\.etag\)\}/)

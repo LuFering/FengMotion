@@ -328,6 +328,43 @@ export function missingReasons(c: RequirementChecks): string[] {
   return c.items.filter((i) => i.status === 'missing').map(missingReason)
 }
 
+/** 失败原因的分类。后端 job 目前只有 error 原文、没有错误码，只能按原文判定（需要后端补 errorCode，见 N-FE-A 汇报）。 */
+export type FailureKind = 'timeout' | 'render' | 'start' | 'agent' | 'shutdown' | 'stopped' | 'other'
+
+export interface FailureCopy {
+  kind: FailureKind
+  /** 给用户看的一句白话 */
+  text: string
+  /** 重试按钮文案。后端还没有「接着上一轮做」的状态，所以都是用同样的要求重发 */
+  retryLabel: string
+  /** 后端原文，只放在悬停提示里供排查 */
+  raw: string
+}
+
+/**
+ * 失败原文 → 白话说法。
+ *
+ * <p>关键是不把超时说成「无法启动」：后端把 Agent 回合超时的 IOException
+ * 也包成了「无法启动创作 agent：等待 Agent 完成超时（N 秒）」，所以超时要先于启动失败判定。</p>
+ */
+export function describeFailure(reason: string): FailureCopy {
+  const raw = (reason || '').trim()
+  const mk = (kind: FailureKind, text: string, retryLabel = '用同样的要求重试') => ({ kind, text, retryLabel, raw })
+  if (raw === '已停止制作' || raw.includes('制作已取消')) return mk('stopped', '你停止了这一轮，已经写进工程的修改仍保留', '重新做这一轮')
+  if (raw.includes('后台重启')) return mk('shutdown', '后台重启，这一轮中断了，工作稿已保留')
+  if (raw.includes('JSON-RPC 响应超时')) return mk('start', '创作 Agent 没有响应，这一轮没能开始')
+  const agentTimeout = raw.match(/等待 Agent 完成超时（(\d+)\s*秒）/)
+  if (agentTimeout || /超时|timed?\s*out/i.test(raw)) {
+    if (/渲染|render/i.test(raw) && !agentTimeout) return mk('timeout', '渲染成片太久没完成，已自动停下')
+    const minutes = agentTimeout ? Math.max(1, Math.round(Number(agentTimeout[1]) / 60)) : null
+    return mk('timeout', minutes ? `这一轮做了 ${minutes} 分钟还没完成，已自动停下` : '这一轮做了太久还没完成，已自动停下')
+  }
+  if (/渲染|render_failed|出片失败/i.test(raw)) return mk('render', '渲染成片时出错了，这一轮没有出片')
+  if (/无法启动|启动失败/.test(raw)) return mk('start', '创作 Agent 没能启动，这一轮没有开始')
+  if (/执行失败|create_agent_failed/.test(raw)) return mk('agent', '创作 Agent 中途出错，这一轮没有做完')
+  return mk('other', raw || '这一轮没有完成')
+}
+
 /** 通过率低于这个比例且有缺失项时，成片卡醒目提示。 */
 export const CHECKS_WARN_RATIO = 0.8
 

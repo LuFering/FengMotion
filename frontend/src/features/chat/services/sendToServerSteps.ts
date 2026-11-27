@@ -310,7 +310,11 @@ export async function runCreationRound(
       }
       if (outcome.state === 'failed') {
         const errText = outcome.reply || '视频修改任务未能成功执行'
-        showSubmissionError(errText)
+        /* 任务挂在这条消息上时，成片卡会按真实原因显示失败并给重试按钮（creationTurnsStore 轮询）；
+           这里再写一份到输入框下方就是同一错误显示两遍。只立即刷新快照让卡片尽快出现。
+           挂不上消息（旧后端没回 userMessageId）时卡片不会出现，才退回输入框提示。 */
+        if (outcome.userMessageId && outcome.userMessageId === saved.id) refreshCreation(activeThread.projectId)
+        else showSubmissionError(errText)
         sessionDraft.updateDraft({
           pendingSubmission: {
             requestId: reqId,

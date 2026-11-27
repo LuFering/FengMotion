@@ -3,7 +3,7 @@ import { studioHttpApi } from '@/api'
 import { Button } from '@/shared/ui/button'
 import { statusOf } from '@/shared/lib/status'
 import {
-  CHECK_ITEM_LABEL, checksSummary, checksWarning, missingReasons, renderMeta,
+  CHECK_ITEM_LABEL, checksSummary, checksWarning, describeFailure, missingReasons, renderMeta,
   type RenderOutcome, type RequirementChecks,
 } from '@/features/chat/model/creationTurn'
 import '@/features/chat/styles/components/render-card.css'
@@ -75,11 +75,13 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
       </section>
     )
   }
+  /* 按真实原因说：超时 / 渲染失败 / 启动失败 / 后台重启 / 自己停的，原文只放在悬停提示里 */
+  const failure = describeFailure(outcome.reason)
   return (
-    <section className="rc" data-kind="failed" data-variant={variant} aria-label="本轮结果" role="status">
+    <section className="rc" data-kind="failed" data-failure={failure.kind} data-variant={variant} aria-label="本轮结果" role="status">
       <div className="rc-foot">
-        <span className="rc-meta">这一轮没有出片：{outcome.reason}</span>
-        {onRetry ? <Button size="xs" variant="ghost" onClick={onRetry}>重新出片</Button> : null}
+        <span className="rc-meta" title={failure.raw && failure.raw !== failure.text ? failure.raw : undefined}>这一轮没有出片：{failure.text}</span>
+        {onRetry ? <Button size="xs" variant="ghost" onClick={onRetry}>{failure.retryLabel}</Button> : null}
       </div>
     </section>
   )
