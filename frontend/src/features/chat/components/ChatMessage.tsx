@@ -20,6 +20,8 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { File01, ThumbsDown, ThumbsUp, VolumeMax, VolumeMin } from '@untitledui/icons'
 import { motion, useReducedMotion } from 'motion/react'
 import { MarkdownText } from './MarkdownText'
+import { parseFormAnswers, shortQuestionLabel } from '@/features/chat/model/questionForm'
+import { sketchChoiceDisplay } from '@/features/chat/model/sketchChoice'
 import { useCoalescedText } from '@/features/chat/hooks/reply/useCoalescedText'
 import '@/features/chat/styles/components/chat-message.css'
 
@@ -109,6 +111,34 @@ function AttachmentView({ attachment: a }: { attachment: AttachmentViewModel }) 
 }
 
 /* ── 相对时间（与左栏会话列表同一套口径）──────────────────── */
+
+/**
+ * 用户气泡正文。
+ *
+ * <p>提问卡答案（`[form answers — id]`）和样帧选择（`[sketch — id]`）都是带机器头的普通用户消息，
+ * 后端靠机器头认「已给方向」，所以原文不能改；只在气泡里换成人话：
+ * 答案显示成「已回答」+「节奏 → 再紧一点」列表，样帧选择去掉机器头。解析不了就照原文显示。</p>
+ */
+function UserBubble({ text }: { text: string }) {
+  const answers = useMemo(() => parseFormAnswers(text), [text])
+  if (answers) {
+    return (
+      <div className="cm-user cm-user-answers">
+        <div className="cm-answers-head">已回答</div>
+        <ul className="cm-answers">
+          {answers.map((a, i) => (
+            <li key={i} className={a.skipped ? 'cm-answers-row is-skipped' : 'cm-answers-row'}>
+              <span className="cm-answers-q">{shortQuestionLabel(a.label)}</span>
+              <span className="cm-answers-arrow" aria-hidden="true">→</span>
+              <span className="cm-answers-v">{a.skipped ? '跳过' : a.value}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+  return <div className="cm-user">{sketchChoiceDisplay(text) ?? text}</div>
+}
 
 function formatAgo(at: number): string {
   const sec = Math.max(0, Math.round((Date.now() - at) / 1000))
@@ -320,7 +350,7 @@ export function ChatMessage({
           <div className="cm-refs">引用：{referenceSummary.join('、')}</div>
         ) : null}
 
-        {text ? <div className="cm-user">{text}</div> : null}
+        {text ? <UserBubble text={text} /> : null}
         {/* 用户消息也带时间：与回复一样只在悬停或聚焦时出现，完整时间放在 title 里 */}
         {(onEditResend && !streaming) || at ? (
           <div className="cm-user-actions">

@@ -82,6 +82,8 @@ class SkillBriefTest {
         assertTrue(block.contains("为产品制作宣传片"));
         assertTrue(block.contains(".fengmotion/skills/promo-video-maker/SKILL.md"));
         assertTrue(block.contains(SkillBrief.USED_FILE));
+        /* 第九轮 N-FE-A：提问轮也要回报，否则首轮看不到「本轮按哪个技能」 */
+        assertTrue(block.contains("这一轮只提问、出样帧、不改工程也要写"));
     }
 
     @Test

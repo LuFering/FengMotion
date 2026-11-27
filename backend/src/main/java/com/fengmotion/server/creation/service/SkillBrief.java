@@ -164,7 +164,9 @@ public final class SkillBrief {
                     .append("只有用户这轮明确要求换做法时，才可以不按它做（并在回复里说一句）。\n\n");
             case AUTO -> out.append("下面是用户导入的技能。先判断这次的需求是否匹配其中某一个（看名称和描述）：\n")
                     .append("- **匹配** → 读它的 SKILL.md，按它的流程做；并在项目目录写 `").append(USED_FILE)
-                    .append("`，内容只有一行：技能目录名（下表「入口」里 `.fengmotion/skills/` 后面那一段）。\n")
+                    .append("`，内容只有一行：技能目录名（下表「入口」里 `.fengmotion/skills/` 后面那一段）。")
+                    /* 第九轮 N-FE-A：提问轮 Agent 常常只问不动工程、也就不写回报文件，首轮就看不到「本轮按哪个技能」 */
+                    .append("**一判断匹配就先写这个文件，再做别的**——这一轮只提问、出样帧、不改工程也要写。\n")
                     .append("- **都不匹配** → 不用技能，按 AGENTS.md 的常规方式做，不要写 `").append(USED_FILE).append("`。\n\n");
             default -> { }
         }

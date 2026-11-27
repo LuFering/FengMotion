@@ -26,6 +26,12 @@ export const cancelCreationJob=(projectId:string,id:string)=>studioHttpApi().htt
 /** 停止后的如实文案（不承诺「已写入的更改仍保留」） */
 export const CANCELLED_REPLY='已停止制作，本轮没有出片；工作稿是否有改动请以顶栏的工作稿状态为准。'
 export class CreationOutcomeUnknown extends Error { readonly outcomeUnknown=true }
+/** 是不是一个任务对象。http 层对 2xx 空体如实返回 undefined（任务刚受理、还没登记好时会遇到）：
+    不判就直接读字段，用户看到的是「Cannot read properties of undefined (reading 'projectId')」 */
+export const isCreationJob=(v:unknown):v is CreationJob=>typeof v==='object'&&v!==null&&typeof (v as {projectId?:unknown}).projectId==='string'&&typeof (v as {requestId?:unknown}).requestId==='string'
+/** 连续读到空任务多少次才放弃（每次间隔 1.5s）；中间读到正常任务就清零 */
+const EMPTY_JOB_TOLERANCE=5
+const EMPTY_JOB_REPLY='制作已提交，但暂时读不到这次任务的状态，原请求已保留。稍后在项目里重新读取，勿重复制作。'
 
 /** Exact request identities survive connection loss. Never silently fall back to legacy POST. */
 export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>void):Promise<FilmCreateResult>{
@@ -34,7 +40,7 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
   if(existing)return existing.fingerprint===fingerprint?existing.promise:Promise.reject(new Error('这次请求身份已用于不同内容，请重新提交。'))
   const promise=(async():Promise<FilmCreateResult>=>{
     const body={workflow:input.workflow,intent:input.intent,...input.selection,references:input.references,previewImage:input.previewImage,baseVersion:input.baseVersion,correction:input.correction,requestId:input.requestId,sessionId:input.sessionId,userMessageId:input.userMessageId,...(input.outputMode ? { outputMode:input.outputMode } : {}),...(input.sourceHash ? {sourceHash:input.sourceHash} : {}),...(input.target ? {target:input.target} : {}),...(input.scope ? {scope:input.scope} : {}),...(input.skill ? {skill:input.skill} : {})}
-    let job:CreationJob
+    let job:CreationJob|undefined
     try{job=await studioHttpApi().http.post<CreationJob>(path(input.projectId),body)}
     catch(error){
       // POST may have reached the server even if its response was lost. Query, don't re-run.
@@ -45,7 +51,16 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
         throw new CreationOutcomeUnknown('制作请求是否送达尚未确认，原请求已保留。恢复连接后接回此轮，勿重复制作。')
       }
     }
+    let empty=0
     for(let i=0;i<1200;i++){
+      if(!isCreationJob(job)){
+        /* 空体不是失败：按 requestId 再读；连续读不到才如实说「未确认」，不当成 JS 异常抛给界面 */
+        if(++empty>EMPTY_JOB_TOLERANCE)throw new CreationOutcomeUnknown(EMPTY_JOB_REPLY)
+        await wait()
+        try{job=await readCreationJob(input.projectId,input.requestId)}catch{throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。')}
+        continue
+      }
+      empty=0
       if(job.projectId!==input.projectId||job.requestId!==input.requestId||input.sessionId&&job.sessionId!==input.sessionId||input.userMessageId&&job.userMessageId!==input.userMessageId)throw new Error('制作返回的项目或会话身份不匹配，已停止接收。')
       onState?.(job)
       if(job.state==='edited'||job.state==='rendered'||job.state==='awaiting_info'){

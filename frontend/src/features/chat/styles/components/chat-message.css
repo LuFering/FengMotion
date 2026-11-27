@@ -50,6 +50,51 @@
   word-break: break-word;
 }
 
+/* 提问卡答案：「已回答」小标题 + 一问一答列表（原文是带机器头的消息，只改显示） */
+.cm-answers-head {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dim);
+  margin-bottom: 4px;
+}
+
+.cm-answers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cm-answers-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.cm-answers-q {
+  flex: none;
+  max-width: 45%;
+  color: var(--dim);
+}
+
+.cm-answers-arrow {
+  flex: none;
+  color: var(--dim);
+}
+
+.cm-answers-v {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.cm-answers-row.is-skipped .cm-answers-v {
+  color: var(--dim);
+}
+
 .cm-user-actions {
   display: flex;
   align-items: center;

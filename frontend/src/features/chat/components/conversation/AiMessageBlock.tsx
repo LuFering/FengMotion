@@ -26,7 +26,7 @@ import '@/features/chat/styles/components/sketch-cards.css'
 /** 「本轮按『xxx』技能制作」里的来由说明。 */
 const SKILL_MODE_LABEL: Record<string, string> = { forced: '你指定', kept: '沿用本项目', auto: '自动匹配' }
 import { Button } from '@/shared/ui/button'
-import { creationRunLabel, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
+import { creationRunLabel, creationTimerStart, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 import { CreationRunPanel } from '@/features/chat/components/CreationRunPanel'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import '@/features/chat/styles/components/thread-shared.css'
@@ -79,6 +79,9 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
   const [processManual, setProcessManual] = useState<boolean | null>(null)
+  /* 创作回合结束后的「制作过程」（Agent 边做边说的话，后端随终态落盘）：默认收起，刷新后照样能展开 */
+  const [narrationOpen, setNarrationOpen] = useState(false)
+  const narration = turn && !creationRunning && turn.narration && turn.narration.trim() !== (m.text ?? '').trim() ? turn.narration : null
   const process = processSummary(m)
   const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed))
   const hideProcess = process !== null && !processOpen
@@ -242,7 +245,7 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       {creationRunning && turn ? (
         <>
           <div className="cv3-turn-run" data-queued={turn.queued || undefined}>
-            <LiveRunStatus phase={null} startedAt={turn.queued ? null : turn.runStartedAt} hasText={Boolean(m.text)} afterUser={!m.text}
+            <LiveRunStatus phase={null} startedAt={creationTimerStart(turn)} hasText={Boolean(m.text)} afterUser={!m.text}
               label={creationRunLabel(turn)} />
             {onStopCreation ? (
               <Button size="xs" variant="ghost" disabled={stopping}
@@ -252,6 +255,14 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
           <CreationRunPanel projectId={projectId} turn={turn} variant={runVariant} />
         </>
       ) : null}
+      {narration ? (
+        <div className="cv3-narration" data-open={narrationOpen || undefined}>
+          <Button size="xs" variant="ghost" aria-expanded={narrationOpen} onClick={() => setNarrationOpen((v) => !v)}>
+            {narrationOpen ? '收起制作过程' : '查看制作过程'}
+          </Button>
+          {narrationOpen ? <div className="cv3-narration-body"><MarkdownText text={narration} /></div> : null}
+        </div>
+      ) : null}
       {/* 成片卡：这一轮出片 / 只改工作稿 / 没出片，挂在回合底部 */}
       {/* 方向样帧（只提问的轮次才有）：点一张 = 回复「用这个方向」 */}
       {m.render?.sketches?.length && !creationRunning ? (
@@ -259,7 +270,9 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
                      interactive={!pending && isLast && Boolean(send) && !formAnswered}
                      chosenId={chosenSketch} onChoose={(msg) => send?.(msg)} />
       ) : null}
-      {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench} /> : null}
+      {/* 失败卡给「重新出片」：只在最后一轮、没有任务在跑时给，避免对旧轮次重发或和在跑的一轮并发 */}
+      {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench}
+        onRetry={outcome.kind === 'failed' && isLast && !pending && retryLastRound ? () => retryLastRound() : undefined} /> : null}
       {extra}
       {/* 操作条：复制、朗读、重试与时间，右侧是这一轮的用量（悬停看明细）。
           最后一条回复常显，其余悬停时出现。 */}

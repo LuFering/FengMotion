@@ -40,7 +40,10 @@ public class CreationJobs implements ProjectCreationActivity {
     private final Map<String, java.time.Instant> started = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong admissions = new java.util.concurrent.atomic.AtomicLong();
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(2,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(20),new ThreadPoolExecutor.AbortPolicy());
-    private boolean closed;
+    /* worker 线程在锁外读它判断「是不是后台关闭导致的失败」，必须 volatile */
+    private volatile boolean closed;
+    /** 后台关闭 / 重启导致这轮中断的统一说法（对话气泡、横幅、任务记录同一句）：如实、白话、给下一步 */
+    static final String SHUTDOWN_INTERRUPTED = "后台重启，这次制作中断了，本轮没有出片；工作稿已保留，可以点「重新出片」再来一次。";
 
     @org.springframework.beans.factory.annotation.Autowired
     public CreationJobs(LocalStateStore documents, CreationTaskStore tasks, ProjectCreationService render,
@@ -59,6 +62,19 @@ public class CreationJobs implements ProjectCreationActivity {
                         ProjectRepository projects, CreationSessionAccess sessionAccess, ObjectMapper json) {
         this(documents, tasks, render, projects, sessionAccess, json, new ProjectOperationLock());
     }
+
+    /** 过程叙述（Agent 边做边说的话）。可选注入：单测不传时任务照常，只是不带叙述 */
+    private volatile com.fengmotion.server.creation.store.CreationProgressStore progressStore;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProgressStore(com.fengmotion.server.creation.store.CreationProgressStore progressStore) { this.progressStore = progressStore; }
+
+    /** 这一轮的过程叙述：已落盘的优先；Agent 已结束、任务还在渲染时从进程内另存的全文读 */
+    private String narrationOf(String id, JsonNode data) {
+        String saved = data.path("narration").asText(null);
+        if (saved != null && !saved.isBlank()) return saved;
+        var store = progressStore;
+        return store == null ? null : store.peekFinished(id);
+    }
     /**
      * 任务视图。{@code state} 语义不变（accepted / running / cancelling / 终态）；排队与过程画面是附加字段：
      * {@code queued} 已受理、还没有执行线程；{@code queueAhead} 排在它前面、同样还没开跑的任务数；
@@ -66,7 +82,10 @@ public class CreationJobs implements ProjectCreationActivity {
      * 不在执行中的任务四项都为 null。
      */
     public record Job(String projectId,String requestId,String sessionId,String userMessageId,String state,String phase,JsonNode result,String error,String createdAt,
-                      Boolean queued,Integer queueAhead,String startedAt,CreationProgressFrames.Meta progressFrame) {}
+                      Boolean queued,Integer queueAhead,String startedAt,CreationProgressFrames.Meta progressFrame,String narration,
+                      /* 当前阶段（analyzing / rendering …）开始的时间：阶段切换时任务记录的 updated_at 随之刷新，
+                         运行中到收尾前没有别的写入，所以就是本阶段起点。不在执行中为 null。前端渲染计时从这里起算 */
+                      String phaseStartedAt) {}
     public synchronized Job submit(String projectId,CreateRequest request) {
         try (var admission = operations.participate(projectId)) {
         if(request==null||request.requestId()==null||request.requestId().isBlank())throw bad("制作请求缺少身份");
@@ -131,6 +150,9 @@ public class CreationJobs implements ProjectCreationActivity {
             try {
                 if(completed!=null) finish(request.requestId(),completed.state(),result(completed,request),null);
                 else if(com.fengmotion.server.project.service.SceneCommitVerifier.uncertain(error)) log.warn("制作版本提交待核实 request={}",request.requestId());
+                /* 后台关闭时 close() 也会把在跑的任务放进 cancellations：那不是用户点了停止，
+                   记成 interrupted 并如实说是后台重启，不能和「已取消」混成一种说法 */
+                else if(closed) finish(request.requestId(),"interrupted",null,SHUTDOWN_INTERRUPTED);
                 else finish(request.requestId(),cancellations.contains(request.requestId())?"cancelled":"failed",null,cancellations.contains(request.requestId())?"制作已取消，已写入的工程更改仍保留，请核对后继续。":error.getMessage());
             } catch(RuntimeException persistence) { log.error("制作结果收尾失败 request={}",request.requestId(),persistence); }
         }
@@ -159,6 +181,9 @@ public class CreationJobs implements ProjectCreationActivity {
     }
     private void finish(String id,String state,JsonNode result,String error){
         var before=find(id);if(before==null)return;ObjectNode value=before.data().deepCopy();value.put("state",state);value.set("result",result);value.put("error",error);
+        /* 过程叙述随终态一起落盘：刷新、重启后对话里仍能展开「制作过程」 */
+        var store=progressStore;
+        if(store!=null){String narration=store.takeFinished(id);if(narration!=null&&!narration.isBlank())value.put("narration",narration);}
         documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
     }
     private LocalStateStore.Document find(String id){return documents.find("creation-request",id).orElse(null);}
@@ -188,8 +213,9 @@ public class CreationJobs implements ProjectCreationActivity {
         Integer ahead=Boolean.TRUE.equals(queued)?queueAhead(id):null;
         var began=live?started.get(id):null;
         var frame=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.meta(id).orElse(null):null;
-        return new Job(projectId,id,req.path("sessionId").asText(null),req.path("userMessageId").asText(null),state,task==null?state:task.phase(),doc.data().get("result"),state.equals("interrupted")?"上次制作已中断，请核对工程后重新提交":doc.data().path("error").asText(null),doc.data().path("createdAt").asText(doc.updatedAt()),
-                queued,ahead,began==null?null:began.toString(),frame);
+        return new Job(projectId,id,req.path("sessionId").asText(null),req.path("userMessageId").asText(null),state,task==null?state:task.phase(),doc.data().get("result"),state.equals("interrupted")?SHUTDOWN_INTERRUPTED:doc.data().path("error").asText(null),doc.data().path("createdAt").asText(doc.updatedAt()),
+                queued,ahead,began==null?null:began.toString(),frame,narrationOf(id,doc.data()),
+                live&&task!=null&&!Boolean.TRUE.equals(queued)&&task.updatedAt()!=null?task.updatedAt().toString():null);
     }
     public JsonNode evidence(String projectId,String id){
         get(projectId,id);
@@ -270,7 +296,7 @@ public class CreationJobs implements ProjectCreationActivity {
         for (var entry : List.copyOf(active.entrySet())) {
             cancellations.add(entry.getKey());
             if (!workers.containsKey(entry.getKey())) {
-                try { finish(entry.getKey(), "interrupted", null, "服务关闭，制作尚未执行"); }
+                try { finish(entry.getKey(), "interrupted", null, SHUTDOWN_INTERRUPTED); }
                 catch (RuntimeException failure) { log.error("制作关闭状态保存失败 request={}", entry.getKey(), failure); }
                 finally {
                     forget(entry.getKey());

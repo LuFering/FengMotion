@@ -692,9 +692,12 @@ export function Conversation(props: ConversationProps) {
   const { away: awayFromBottom, toBottom } = useScrollFollow(scrollRef, viewRef, props.activeSessionId)
   const backToBottom = useCallback(() => toBottom('smooth'), [toBottom])
   /* 发出新一轮时回到底部，让人看着这一轮从头执行。切回仍在跑的会话也会把 pending 置回 true，
-     那不是新一轮，跳过这一次（见 resumeRoundRef）。 */
+     那不是新一轮，跳过这一次（见 resumeRoundRef）。
+     这个标记只属于它被设上的那一轮：从首页进来时流状态常比消息先到，pending 已是 true，
+     「接上旧的一轮」再设标记就不会触发这里、标记留到下一轮，用户回答提问卡后就不回到底部了。
+     所以一轮结束（pending 回到 false）时一并清掉。 */
   useEffect(() => {
-    if (!pending) return
+    if (!pending) { resumeRoundRef.current = false; return }
     if (resumeRoundRef.current) { resumeRoundRef.current = false; return }
     toBottom()
   }, [pending, toBottom])
@@ -717,6 +720,14 @@ export function Conversation(props: ConversationProps) {
 
   /** 发送失败的原因（人话优先；网络/未找到/内容不合规各有说法）。 */
   const { send, retrySaveReply, retryLastRound, submit } = useSendMessage({ activeIsServer, activeSessionRef, activeThread, attachments, chat, effectiveEffort, effectiveModel: requestModel, harnessId, idemKeyRef, idemTextRef, inputRef, messages, mountedRef, pending, projectPending, props, replySaveRetry, selectedHarness, servedRef, sessionDraft, setAttachments, setPending, setReplySaveRetry, setSendError, setStageLeadVersion, setSubmitting, startServerReply, submissionInFlight })
+  /* 消息里的发送入口（提问卡提交、样帧选择等）：发出去就回到底部恢复跟随。
+     不只靠上面「pending 变 true」那条：用户为填表往上翻过、跟随已关，
+     而 pending 的变化可能被「接上旧的一轮」吞掉或晚到，这一轮就看不到从头执行。 */
+  const sendAndFollow: typeof send = (text) => {
+    const result = send(text)
+    if (result === 'started') toBottom()
+    return result
+  }
   const { addFiles } = useComposerFiles({ mountedRef, setAttachments, bindSetter: bindAttachmentSetter })
   const transferredHomeSession = useRef<string | null>(null)
   /* 首页「开始」= 显式发送（契约 §6.1）。分两步：
@@ -958,7 +969,7 @@ export function Conversation(props: ConversationProps) {
               retryMessages={retryMessages}
               retrySaveReply={retrySaveReply}
               retrySync={retrySync}
-              send={send}
+              send={sendAndFollow}
               sessionDraft={sessionDraft}
               setEntryNote={setEntryNote}
               setReplyNote={setReplyNote}

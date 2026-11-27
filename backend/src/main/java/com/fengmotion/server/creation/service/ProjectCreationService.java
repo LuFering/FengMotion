@@ -64,6 +64,18 @@ public class ProjectCreationService {
     }
 
     /** 结论里带上本轮实际按哪个技能做（前端显示「本轮按『xxx』技能制作」）；没用技能原样返回。 */
+    /**
+     * 这一轮按「只提问 / 样帧轮」收尾（awaiting_info），不进渲染。
+     *
+     * <p>没改工程自然是；另外：指定技能的首轮常按技能流程写需求确认等项目文件（指纹变了），
+     * 但还没有可用的出片入口、只出了方向样帧 —— 以前会进渲染、卡在 film.config.json 校验整轮失败，
+     * 已生成的样帧也一起丢了。这种情况同样按样帧轮收尾。没有样帧的仍走原校验，不放宽。</p>
+     */
+    static boolean endsAsAskRound(CreateAgentRunner.AgentOutcome agentResult, boolean draftOnly) {
+        if (!agentResult.changed()) return true;
+        return !draftOnly && !agentResult.hasEntry() && !agentResult.sketches().isEmpty();
+    }
+
     static JsonNode withSkill(JsonNode conclusion, SkillBrief.Used skill) {
         if (skill == null) return conclusion;
         var node = conclusion instanceof com.fasterxml.jackson.databind.node.ObjectNode object ? object
@@ -583,7 +595,7 @@ public class ProjectCreationService {
                             draftOnly ? null : filmRenders::readMeta, draftOnly ? null : filmRenders::probeRenderable);
             reply = agentResult.reply();
             // 新项目尚无入口也能正常追问；先判断是否改动，再校验可渲染性。
-            if (!agentResult.changed()) {
+            if (endsAsAskRound(agentResult, draftOnly)) {
                 /* 只提问（或只做了方向样张）：样张挂在会话消息的结论上，刷新后照样显示；没有样张不写结论。 */
                 JsonNode asked = withSkill(sketchConclusion(agentResult.sketches(), requestId), agentResult.skill());
                 boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply, asked);

@@ -35,6 +35,10 @@ export interface CreationJobLike {
   startedAt?: string | null
   /** 最近一次自检帧的元信息 */
   progressFrame?: ProgressFrameMeta | null
+  /** 这一轮 Agent 的过程叙述（Agent 结束后保留、终态时落盘）；旧后端没有 */
+  narration?: string | null
+  /** 当前阶段开始的时间（后端时间）；不在执行中为 null，旧后端没有 */
+  phaseStartedAt?: string | null
 }
 
 export interface ProgressFrameMeta {
@@ -85,10 +89,14 @@ export interface CreationTurn {
   queueAhead: number | null
   /** 制作计时起点（毫秒）：真正开跑的时间；排队时 null；旧后端退回创建时间 */
   runStartedAt: number | null
+  /** 当前阶段的计时起点（毫秒，后端时间）：渲染阶段从这里算，不把 Agent 写代码的时间算进「正在渲染」；没有为 null */
+  phaseStartedAt: number | null
   /** 最近一次自检帧；没有为 null */
   frame: ProgressFrameMeta | null
   /** 完成后的回复正文（后端已保存进会话的那份） */
   reply: string | null
+  /** 这一轮的过程叙述：渲染阶段继续显示，结束后收进「制作过程」；没有为 null */
+  narration: string | null
   outcome: RenderOutcome | null
 }
 
@@ -132,8 +140,14 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
     queueAhead: queued && typeof job.queueAhead === 'number' && job.queueAhead >= 0 ? job.queueAhead : null,
     /* 新后端：开跑时间；还没写进来（刚出队）就用创建时间；旧后端没有该字段也退回创建时间 */
     runStartedAt: !running || queued ? null : Number.isFinite(began) ? began : created,
+    phaseStartedAt: (() => {
+      if (!running || queued || !job.phaseStartedAt) return null
+      const t = Date.parse(job.phaseStartedAt)
+      return Number.isFinite(t) ? t : null
+    })(),
     frame,
     reply: job.result?.reply ?? null,
+    narration: typeof job.narration === 'string' && job.narration.trim() ? job.narration : null,
     outcome,
   }
 }
@@ -202,10 +216,22 @@ export function creationRunLabel(turn: Pick<CreationTurn, 'queued' | 'queueAhead
 export const LONG_RUN_MS = 10 * 60 * 1000
 
 /** 运行中回合下方的说明：排队 / 长时间制作各一句；其他情况不说话。 */
-export function creationRunHint(turn: Pick<CreationTurn, 'queued' | 'runStartedAt'>, now: number): string | null {
+export function creationRunHint(turn: Pick<CreationTurn, 'queued' | 'runStartedAt'> & Partial<Pick<CreationTurn, 'phase'>>, now: number): string | null {
   if (turn.queued) return '前面的制作完成后会自动开始，可以先去做别的。'
-  if (turn.runStartedAt !== null && now - turn.runStartedAt >= LONG_RUN_MS) return '长片通常需要 10–20 分钟，可以先去做别的，完成后会在这里出现。'
+  /* 不报「10–20 分钟」这种固定数：15 秒的片和 3 分钟的片差很多，后端也没有渲染进度可依，只说实话 */
+  if (turn.runStartedAt !== null && now - turn.runStartedAt >= LONG_RUN_MS) {
+    return turn.phase === 'rendering'
+      ? '正在把画面逐帧渲染成视频，片子越长越久；完成后会在这里出现，可以先去做别的。'
+      : '这一轮做得比较久，可以先去做别的，完成后会在这里出现。'
+  }
   return null
+}
+
+/** 状态行计时起点：渲染阶段从渲染开始算（后端 phaseStartedAt），其余从开跑算；排队不计时 */
+export function creationTimerStart(turn: Pick<CreationTurn, 'queued' | 'phase' | 'runStartedAt' | 'phaseStartedAt'>): number | null {
+  if (turn.queued) return null
+  if (turn.phase === 'rendering' && turn.phaseStartedAt !== null) return turn.phaseStartedAt
+  return turn.runStartedAt
 }
 
 /** 「第 2 轮检查 · 刚刚」：帧时间按相对时间说，不足一分钟说「刚刚」。 */

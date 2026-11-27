@@ -7,6 +7,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class CreationProgressStore {
     private final ConcurrentHashMap<String, Entry> active = new ConcurrentHashMap<>();
+    static final int FINISHED_LIMIT = 64;
+    /** requestId → 已结束那一轮的全文；按插入顺序淘汰最旧的 */
+    private final java.util.Map<String, String> finished = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(16, 0.75f, false) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) { return size() > FINISHED_LIMIT; }
+            });
 
     public void begin(String projectId, String sessionId, String requestId) {
         if (projectId != null && sessionId != null && requestId != null)
@@ -22,8 +28,29 @@ public class CreationProgressStore {
         }
     }
 
+    /**
+     * Agent 跑完时调用：实时条目照旧移除，但这一轮的全文按 requestId 另存一份 ——
+     * Agent 结束后还要渲染（「正在渲染视频」），以前这一刻叙述就整段消失，刷新后也找不回来。
+     * 另存的全文由 {@link #takeFinished} 交给任务记录落盘；只留最近 {@value #FINISHED_LIMIT} 轮，防止无界增长。
+     */
     public void finish(String projectId, String requestId) {
-        active.computeIfPresent(projectId, (key, entry) -> entry.requestId.equals(requestId) ? null : entry);
+        active.computeIfPresent(projectId, (key, entry) -> {
+            if (!entry.requestId.equals(requestId)) return entry;
+            String text;
+            synchronized (entry) { text = entry.text.toString(); }
+            if (!text.isBlank()) finished.put(requestId, text);
+            return null;
+        });
+    }
+
+    /** 已结束那一轮的全文（不移除）；渲染阶段任务还没终结时用它继续显示 */
+    public String peekFinished(String requestId) {
+        return requestId == null ? null : finished.get(requestId);
+    }
+
+    /** 取走已结束那一轮的全文（任务收尾落盘时调用一次） */
+    public String takeFinished(String requestId) {
+        return requestId == null ? null : finished.remove(requestId);
     }
 
     public Snapshot get(String projectId, String sessionId) {

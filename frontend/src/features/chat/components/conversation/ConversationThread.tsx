@@ -51,7 +51,8 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
   const items = buildThreadItems(messages, creation.turnOf, (turn, user): ChatMessage => ({
     id: `turn-${user.id}`,
     role: 'ai',
-    text: creation.progressOf(turn) ?? turn.reply ?? '',
+    /* Agent 结束后进入渲染：实时过程已清空、回复还没出来，用已存下的叙述接着显示，不让对话变空 */
+    text: creation.progressOf(turn) ?? turn.reply ?? (turn.running ? turn.narration : null) ?? '',
     taskId: user.id,
     projectId: activeThread?.projectId ?? undefined,
     sessionId: props.activeSessionId ?? undefined,

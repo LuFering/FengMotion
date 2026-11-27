@@ -169,3 +169,45 @@ export function formatFormAnswers(form: QuestionForm, answers: Record<string, st
 export function isFormAnswersMessage(text: string): boolean {
   return text.trim().toLowerCase().startsWith(FORM_ANSWERS_PREFIX)
 }
+
+/** 答案消息里的一问一答（只用于气泡显示）。skipped：用户没答这一题。 */
+export interface FormAnswerItem {
+  label: string
+  value: string
+  skipped: boolean
+}
+
+/**
+ * 把答案消息还原成「问题 → 答案」列表，供用户气泡友好显示（发给后端的原文不变）。
+ *
+ * <p>格式见 {@link formatFormAnswers}：首行机器头，之后每题一行 `- 问题: 答案`。
+ * 补充框里的多行文字只有第一行带 `- `，后面的行接回上一题的答案。
+ * 问题里一般不含「: 」，答案（自由填写）可能含，所以按第一个「: 」切。</p>
+ *
+ * @returns 不是答案消息、或一题都解析不出来时返回 null（调用方照原文显示）
+ */
+export function parseFormAnswers(text: string | null | undefined): FormAnswerItem[] | null {
+  if (!text || !isFormAnswersMessage(text)) return null
+  const lines = text.trim().split('\n').slice(1)
+  const items: FormAnswerItem[] = []
+  for (const raw of lines) {
+    if (raw.startsWith('- ')) {
+      const body = raw.slice(2)
+      const cut = body.indexOf(': ')
+      if (cut <= 0) { items.push({ label: body.trim(), value: '', skipped: true }); continue }
+      const value = body.slice(cut + 2).trim()
+      items.push({ label: body.slice(0, cut).trim(), value, skipped: value === '(跳过)' || !value })
+    } else if (items.length > 0 && raw.trim()) {
+      const last = items[items.length - 1]
+      last.value = last.value ? `${last.value}\n${raw.trim()}` : raw.trim()
+      last.skipped = false
+    }
+  }
+  return items.length > 0 ? items : null
+}
+
+/** 气泡里问题的短写法：去掉句末问号与「（选填）」这类括注，读起来像「节奏 → 再紧一点」 */
+export function shortQuestionLabel(label: string): string {
+  const s = label.replace(/[（(][^（）()]*[）)]\s*$/, '').replace(/[？?：:]\s*$/, '').trim()
+  return s || label
+}

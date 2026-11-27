@@ -18,7 +18,7 @@ import '@/features/chat/styles/components/render-card.css'
  * （+ 有上一版时「对比上一版」），播放交给右侧监视器，不在对话里再放一套播放器。
  * 对话页用默认的 {@code full}。</p>
  */
-export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'full', onPlay, onCompare }: {
+export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'full', onPlay, onCompare, onRetry }: {
   projectId: string | null | undefined
   outcome: RenderOutcome
   /** 有项目工作台可去时传入 */
@@ -28,6 +28,8 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
   onPlay?: () => void
   /** compact：与上一版对比；没有上一版时不传 */
   onCompare?: () => void
+  /** 失败：重新出片（把这一轮的原话再发一次）。只有最后一轮、且没有任务在跑时才传 */
+  onRetry?: () => void
 }) {
   if (outcome.kind === 'rendered') {
     const src = projectId ? studioHttpApi().artifacts.contentUrl(projectId, outcome.artifactPath) : ''
@@ -77,6 +79,7 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
     <section className="rc" data-kind="failed" data-variant={variant} aria-label="本轮结果" role="status">
       <div className="rc-foot">
         <span className="rc-meta">这一轮没有出片：{outcome.reason}</span>
+        {onRetry ? <Button size="xs" variant="ghost" onClick={onRetry}>重新出片</Button> : null}
       </div>
     </section>
   )

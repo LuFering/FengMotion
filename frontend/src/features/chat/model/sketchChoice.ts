@@ -20,3 +20,14 @@ export function chosenSketchId(text: string | undefined | null): string | null {
   const end = t.indexOf(']')
   return end > SKETCH_PREFIX.length ? t.slice(SKETCH_PREFIX.length, end).trim() : null
 }
+
+/**
+ * 样帧选择消息在用户气泡里显示的文字：去掉 `[sketch — id]` 机器头，只留「用「…」这个方向」。
+ * 只改显示，发给后端的原文不变；不是样帧选择、或去掉机器头后没有文字时返回 null（照原文显示）。
+ */
+export function sketchChoiceDisplay(text: string | undefined | null): string | null {
+  if (chosenSketchId(text) === null) return null
+  const t = (text ?? '').trim()
+  const rest = t.slice(t.indexOf(']') + 1).trim()
+  return rest || null
+}
