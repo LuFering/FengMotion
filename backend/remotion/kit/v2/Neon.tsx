@@ -4,6 +4,7 @@
  */
 import React, {useId} from 'react'
 import {AbsoluteFill, interpolate, random, useCurrentFrame, useVideoConfig} from 'remotion'
+import {useFilmFrame} from './film'
 
 const glowFilter = (id: string, blur: number) => (
   <filter id={id} x="-50%" y="-50%" width="200%" height="200%">
@@ -12,6 +13,13 @@ const glowFilter = (id: string, blur: number) => (
   </filter>
 )
 const safeId = (raw: string) => raw.replace(/[^a-zA-Z0-9_-]/g, '')
+
+/** at（整片帧）/ atMs（整片毫秒）→ 整片帧号；都没给或不是数字时中文报错。 */
+function startFrame(at: number | undefined, atMs: number | undefined, fps: number, name: string): number {
+  if (typeof atMs === 'number' && Number.isFinite(atMs)) return Math.round((atMs / 1000) * fps)
+  if (typeof at === 'number' && Number.isFinite(at)) return Math.round(at)
+  throw new Error(`${name} 需要触发时刻：atMs（整片毫秒，如 atMs={drop.startMs}）或 at（整片帧号）。收到 at=${at}、atMs=${atMs}。`)
+}
 
 export type NeonGridProps = {
   color?: string
@@ -140,7 +148,10 @@ export const Wireframe: React.FC<WireframeProps> = ({shape = 'icosahedron', size
 
 export type ParticleBurstProps = {
   /** 爆发的帧（相对当前 Sequence）。 */
-  at: number
+  /** 触发时刻：**整片**帧号（放在任何 Sequence 里都按整片算，RC13）。和 atMs 二选一。 */
+  at?: number
+  /** 触发时刻：整片毫秒（推荐，如 drop.startMs）。 */
+  atMs?: number
   count?: number
   colors?: string[]
   /** 持续帧数，默认 0.9 秒。 */
@@ -155,14 +166,14 @@ export type ParticleBurstProps = {
 /**
  * 粒子爆发：从一点向四周喷出发光粒子，减速、拖尾、淡出。
  *
- * @example <ParticleBurst at={dropFrame} count={140} />
+ * @example <ParticleBurst atMs={drop.startMs} count={140} />
  */
-export const ParticleBurst: React.FC<ParticleBurstProps> = ({at, count = 120, colors = ['#22E4FF', '#FF3BD4', '#FFFFFF', '#FFE14D'], duration, spread, x = 0.5, y = 0.5, seed = 'burst'}) => {
-  const frame = useCurrentFrame()
+export const ParticleBurst: React.FC<ParticleBurstProps> = ({at, atMs, count = 120, colors = ['#22E4FF', '#FF3BD4', '#FFFFFF', '#FFE14D'], duration, spread, x = 0.5, y = 0.5, seed = 'burst'}) => {
+  const frame = useFilmFrame()
   const {fps, width, height} = useVideoConfig()
   const id = safeId(useId())
   const dur = duration ?? Math.round(fps * 0.9)
-  const local = frame - at
+  const local = frame - startFrame(at, atMs, fps, 'ParticleBurst')
   if (local < 0 || local > dur) return null
   const p = local / dur
   const ease = 1 - Math.pow(1 - p, 3)
@@ -189,7 +200,10 @@ export const ParticleBurst: React.FC<ParticleBurstProps> = ({at, count = 120, co
 }
 
 export type ShockwaveProps = {
-  at: number
+  /** 触发时刻：**整片**帧号（放在任何 Sequence 里都按整片算，RC13）。和 atMs 二选一。 */
+  at?: number
+  /** 触发时刻：整片毫秒（推荐，如 drop.startMs）。 */
+  atMs?: number
   color?: string
   duration?: number
   /** 最大半径（px），默认画面对角线的 0.6。 */
@@ -203,15 +217,15 @@ export type ShockwaveProps = {
 /**
  * 冲击波：从一点扩散的发光圆环，越扩越细越淡。适合落在重拍 / 高潮第一拍上。
  *
- * @example <Shockwave at={cutFrames[0]} color="#22E4FF" />
+ * @example <Shockwave atMs={drop.startMs} color="#22E4FF" />
  */
-export const Shockwave: React.FC<ShockwaveProps> = ({at, color = '#FFFFFF', duration, radius, rings = 2, x = 0.5, y = 0.5}) => {
-  const frame = useCurrentFrame()
+export const Shockwave: React.FC<ShockwaveProps> = ({at, atMs, color = '#FFFFFF', duration, radius, rings = 2, x = 0.5, y = 0.5}) => {
+  const frame = useFilmFrame()
   const {fps, width, height} = useVideoConfig()
   const id = safeId(useId())
   const dur = duration ?? Math.round(fps * 0.7)
   const R = radius ?? Math.hypot(width, height) * 0.6
-  const local = frame - at
+  const local = frame - startFrame(at, atMs, fps, 'Shockwave')
   if (local < 0 || local > dur + rings * 4) return null
   return (
     <AbsoluteFill style={{pointerEvents: 'none'}}>
@@ -232,7 +246,10 @@ export const Shockwave: React.FC<ShockwaveProps> = ({at, color = '#FFFFFF', dura
 
 export type DropFlashProps = {
   /** 高潮第一拍所在帧（相对当前 Sequence）。 */
-  at: number
+  /** 触发时刻：**整片**帧号（放在任何 Sequence 里都按整片算，RC13）。和 atMs 二选一。 */
+  at?: number
+  /** 触发时刻：整片毫秒（推荐，如 drop.startMs）。 */
+  atMs?: number
   color?: string
   /** 被震动的画面（不传就只叠加闪光与粒子）。 */
   children?: React.ReactNode
@@ -247,12 +264,12 @@ export type DropFlashProps = {
  * 高潮「炸开」：白闪（2–3 帧到顶后快速消退）+ 冲击波 + 粒子爆发 + 短促震屏。放在 drop 第一拍上。
  * 白闪不会停留成全白画面：峰值后 0.3 秒内退完。
  *
- * @example <DropFlash at={msToFrame(climaxStartMs, fps)}><MainShot /></DropFlash>
+ * @example <DropFlash atMs={drop.startMs}><MainShot /></DropFlash>
  */
-export const DropFlash: React.FC<DropFlashProps> = ({at, color = '#22E4FF', children, shake, flash = 0.85, particles = 140}) => {
-  const frame = useCurrentFrame()
+export const DropFlash: React.FC<DropFlashProps> = ({at, atMs, color = '#22E4FF', children, shake, flash = 0.85, particles = 140}) => {
+  const frame = useFilmFrame()
   const {fps, width, height} = useVideoConfig()
-  const local = frame - at
+  const local = frame - startFrame(at, atMs, fps, 'DropFlash')
   const amp = shake ?? Math.min(width, height) * 0.012
   const shakeT = Math.max(0, 1 - local / (fps * 0.35))
   const dx = local >= 0 && shakeT > 0 ? (random(`sx-${frame}`) - 0.5) * 2 * amp * shakeT : 0
@@ -261,8 +278,8 @@ export const DropFlash: React.FC<DropFlashProps> = ({at, color = '#22E4FF', chil
   return (
     <AbsoluteFill>
       <AbsoluteFill style={{transform: `translate(${dx}px, ${dy}px) scale(${1 + 0.03 * shakeT * (local >= 0 ? 1 : 0)})`}}>{children}</AbsoluteFill>
-      <Shockwave at={at} color={color} />
-      <ParticleBurst at={at} count={particles} seed={`drop-${at}`} />
+      <Shockwave at={at} atMs={atMs} color={color} />
+      <ParticleBurst at={at} atMs={atMs} count={particles} seed={`drop-${at ?? atMs}`} />
       {white > 0 ? <AbsoluteFill style={{background: '#fff', opacity: white, mixBlendMode: 'screen'}} /> : null}
     </AbsoluteFill>
   )
