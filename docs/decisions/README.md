@@ -39,6 +39,7 @@ Owner：path/to/primary-owner
 
 | 日期 | 决策 | 状态 | 范围 |
 |---|---|---|---|
+| 2026-11-27 | [kit v2 运行时依赖：显式声明 @remotion/captions 与 @remotion/media-utils](2026-11-27-kit-v2-运行时依赖.md) | 已采纳 | 后端 / 桌面端 / 前端依赖 |
 | 2026-11-27 | [口播转写模型选型与许可（FireRedASR2-CTC + silero-vad v5）](2026-11-27-口播转写模型选型与许可.md) | 已采纳 | 后端 / 桌面端 |
 | 2026-11-26 | [动效组件包 @fengmotion/kit 与版本锁定](2026-11-26-motion-kit.md) | 已采纳 | 后端 / 桌面端 / 跨端 |
 | 2026-11-24 | [AI Agent 入口分层与文档同步门禁](2026-11-24-agent-doc-sync-workflow.md) | 已采纳 | 跨端 / 流程 |
