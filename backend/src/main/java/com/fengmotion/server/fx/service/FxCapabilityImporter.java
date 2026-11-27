@@ -262,6 +262,10 @@ public class FxCapabilityImporter {
         return imported;
     }
 
+    private static boolean isTsx(String sourcePath) {
+        return sourcePath != null && sourcePath.toLowerCase(java.util.Locale.ROOT).endsWith(".tsx");
+    }
+
     private FxTechnique toTechnique(CapabilitySource.ParsedItem item, Instant importedAt, FxStates.Kind kindOverride) {
         /* 保留已存在的执行状态：那是「这台机器能不能跑」的本机事实，
            目录刷新把它重置回默认值，会让用户验证过的状态凭空消失。 */
@@ -296,8 +300,9 @@ public class FxCapabilityImporter {
                 FxStates.ExecType.REFERENCE,
                 "仅参考",
                 status,
-                FxStates.Impl.AI,
-                "AI 生成",
+                /* 第九轮 N-FE-C：导入的是源码或说明，不是 AI 生成的；按落盘文件如实写（.tsx 是 Remotion 离线渲染源码） */
+                isTsx(item.sourcePath()) ? FxStates.Impl.OFFLINE : FxStates.Impl.COMPOSITE,
+                isTsx(item.sourcePath()) ? "Remotion 源码（离线渲染）" : "说明文档",
                 3,
                 List.of(),
                 List.of(),
