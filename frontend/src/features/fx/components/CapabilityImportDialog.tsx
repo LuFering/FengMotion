@@ -231,7 +231,9 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
     } finally { setBusy(false); setProgress(null) }
   }
 
-  const adds = skills.filter((s) => s.action === 'add').length
+  /* 新增只数组件；演示 / 入口单列，说明它们默认不选（第九轮 N-FE-C） */
+  const adds = skills.filter((s) => s.action === 'add' && s.role === 'component').length
+  const extras = skills.filter((s) => s.role !== 'component').length
   const updates = skills.filter((s) => s.action === 'update').length
   const dups = skills.filter((s) => s.action === 'possible_duplicate').length
   const selectable = skills.filter((s) => s.action !== 'possible_duplicate' && !s.tooLarge)
@@ -319,7 +321,7 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
               <div className="fxi-summary">
                 <span className="fxi-repo"><b>{repoName}</b>{branchName && <span className="fxi-branch">{branchName}</span>}</span>
                 <span className="fxi-counts">
-                  {skills.length} 个文件 · 新增 <b>{adds}</b>{updates > 0 && <> · 更新 <b>{updates}</b></>}{dups > 0 && <> · 需核对 <b>{dups}</b></>}
+                  {skills.length} 个文件 · 新增 <b>{adds}</b>{updates > 0 && <> · 更新 <b>{updates}</b></>}{dups > 0 && <> · 需核对 <b>{dups}</b></>}{extras > 0 && <> · 演示 / 入口 <b>{extras}</b>（默认不选）</>}
                 </span>
                 <button type="button" className="fxi-selectall" disabled={busy || selectable.length === 0}
                         onClick={() => setSelected(allChecked ? [] : target.map((s) => s.id))}>
