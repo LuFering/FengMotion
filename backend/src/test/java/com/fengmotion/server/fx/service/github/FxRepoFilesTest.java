@@ -41,6 +41,7 @@ class FxRepoFilesTest {
         assertEquals(Role.DEMO, FxRepoFiles.roleOf("src/examples/Basic.tsx", ""));
         assertEquals(Role.DEMO, FxRepoFiles.roleOf("src/CaptionDemo.tsx", ""));
         assertEquals(Role.ENTRY, FxRepoFiles.roleOf("demo/Root.tsx", ""));
+        assertEquals(Role.DEMO, FxRepoFiles.roleOf("demo/AutoShrink.tsx", "<Composition id=\"a\" />"));
         assertEquals(Role.ENTRY, FxRepoFiles.roleOf("src/Video.tsx", "registerRoot(RemotionRoot)"));
         assertEquals(Role.ENTRY, FxRepoFiles.roleOf("src/Compositions.tsx", "<Composition id=\"a\" />"));
         assertEquals(Role.COMPONENT, FxRepoFiles.roleOf("skills/a/SKILL.md", ""));

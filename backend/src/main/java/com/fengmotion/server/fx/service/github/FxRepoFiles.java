@@ -37,7 +37,8 @@ public final class FxRepoFiles {
             "showcase", "sandbox", "sample", "samples", "docs", "website", "site", "preview", "previews");
     private static final Pattern DEMO_NAME = Pattern.compile("(?i).*(demo|example|showcase|playground)s?\\.tsx$");
     private static final Set<String> ENTRY_NAMES = Set.of("root.tsx", "index.tsx", "main.tsx", "app.tsx");
-    private static final Pattern REGISTERS = Pattern.compile("registerRoot\\s*\\(|<Composition[\\s>]|<Folder[\\s>]");
+    private static final Pattern REGISTER_ROOT = Pattern.compile("registerRoot\\s*\\(");
+    private static final Pattern REGISTERS = Pattern.compile("<Composition[\\s>]|<Folder[\\s>]");
     private static final Pattern DOC = Pattern.compile("/\\*\\*([\\s\\S]*?)\\*/");
 
     /** 缓存里保留的文件：组件可能引用到的代码 / 数据，加上技能说明 */
@@ -67,12 +68,14 @@ public final class FxRepoFiles {
     public static Role roleOf(String path, String code) {
         if (typeOf(path) != FileType.TSX) return Role.COMPONENT;
         String base = base(path).toLowerCase(Locale.ROOT);
-        if (ENTRY_NAMES.contains(base) || (code != null && REGISTERS.matcher(code).find())) return Role.ENTRY;
+        /* 先认真正的入口（固定文件名 / registerRoot），再认演示目录；演示目录里注册 <Composition> 的文件仍算演示 */
+        if (ENTRY_NAMES.contains(base) || (code != null && REGISTER_ROOT.matcher(code).find())) return Role.ENTRY;
         String[] segments = path.toLowerCase(Locale.ROOT).split("/");
         for (int i = 0; i < segments.length - 1; i++) {
             if (DEMO_DIRS.contains(segments[i])) return Role.DEMO;
         }
         if (DEMO_NAME.matcher(base).matches()) return Role.DEMO;
+        if (code != null && REGISTERS.matcher(code).find()) return Role.ENTRY;
         return Role.COMPONENT;
     }
 
