@@ -105,10 +105,18 @@ public final class RenderCheck {
      * @return 结果
      */
     public static Result run(Prober prober, Path workspace) {
+        return run(prober, workspace, null);
+    }
+
+    /**
+     * @param inspect 渲染成功后、删除检查帧之前，拿到帧目录（RC8 画面检查用）；可为 null
+     */
+    public static Result run(Prober prober, Path workspace, java.util.function.Consumer<Path> inspect) {
         long start = System.nanoTime();
         BudgetSnapshot budget = BudgetSnapshot.take(workspace);
         try {
             List<Integer> frames = prober.probe(workspace);
+            if (inspect != null) inspect.accept(workspace.resolve(OUT_DIR));
             return new Result(true, false, null, frames, elapsed(start), false);
         } catch (ApiException failure) {
             CreationCancellation.requireRunning();

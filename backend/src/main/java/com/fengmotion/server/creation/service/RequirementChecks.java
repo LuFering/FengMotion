@@ -54,6 +54,8 @@ public final class RequirementChecks {
     public static final String EXCLUDED = "excluded";
     /** 用户说「片长别动」：成片长度要与改动前一致（RC5）。value 是改动前的秒数，读不到为空串。 */
     public static final String DURATION_KEPT = "duration_kept";
+    /** 成片画面的客观检查（按秒试渲染找长段近黑、要字幕时是否截帧看过），RC8。 */
+    public static final String FRAMES = "frames";
 
     public static final String PASSED = "passed";
     public static final String MISSING = "missing";
@@ -134,6 +136,24 @@ public final class RequirementChecks {
                          List<Check> items, boolean followUp) {
         @JsonIgnore public boolean hasMissing() { return !missing.isEmpty(); }
         Result withFollowUp() { return new Result(total, passed, missing, unverifiable, items, true); }
+    }
+
+    /** 在已有核对结果后追加一项（RC8 画面检查）；base 为 null 时只有这一项。 */
+    public static Result append(Result base, Check extra) {
+        List<Check> items = new ArrayList<>(base == null ? List.of() : base.items());
+        items.add(extra);
+        List<String> missing = new ArrayList<>();
+        List<String> unverifiable = new ArrayList<>();
+        int passed = 0;
+        for (Check check : items) {
+            switch (check.status()) {
+                case PASSED -> passed++;
+                case MISSING -> missing.add(check.label());
+                default -> unverifiable.add(check.label());
+            }
+        }
+        return new Result(items.size(), passed, List.copyOf(missing), List.copyOf(unverifiable), List.copyOf(items),
+                base != null && base.followUp());
     }
 
     // ---------- 来源与提取 ----------

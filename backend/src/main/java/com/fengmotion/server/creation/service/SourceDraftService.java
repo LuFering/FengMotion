@@ -115,9 +115,12 @@ public class SourceDraftService {
             /* 出片前的可渲染性检查：Agent 改过工程、这轮要出片才做。在写回之前、同一份副本里检查，
                回灌修好的代码随这次写回一起进项目。检查不占 Agent 的自检次数（见 RenderCheck）。 */
             RenderCheck.Result renderCheck = null;
+            /* RC8：试渲染帧在检查目录删除前量好亮度，留给下面的近黑检查。 */
+            var audited = new java.util.concurrent.atomic.AtomicReference<java.util.List<FrameAudit.Frame>>(java.util.List.of());
+            java.util.function.Consumer<Path> measure = dir -> audited.set(FrameAudit.measureAll(dir));
             if (renderProbe != null && !request.draftOnly()
                     && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
-                renderCheck = RenderCheck.run(renderProbe, workspace.path());
+                renderCheck = RenderCheck.run(renderProbe, workspace.path(), measure);
                 requireRunning();
                 if (renderCheck.failed()) {
                     /* 渲染不了：把精简报错回灌给 Agent 修一次（与需求核对同一做法，只此一次）。 */
@@ -127,7 +130,7 @@ public class SourceDraftService {
                     requireRunning();
                     if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
                     elapsed += fix.elapsedMs();
-                    renderCheck = RenderCheck.run(renderProbe, workspace.path()).afterFollowUp(renderCheck);
+                    renderCheck = RenderCheck.run(renderProbe, workspace.path(), measure).afterFollowUp(renderCheck);
                     requireRunning();
                 }
                 log.info("出片前检查：project={} 通过={} 跳过={} 帧={} 耗时={}ms 回灌={}", projectId, renderCheck.passed(),
@@ -141,6 +144,36 @@ public class SourceDraftService {
                 if (followed) checks = checks.withFollowUp();
                 log.info("出片前检查修复后重新核对：project={} 通过 {}/{} 无法核对={}", projectId, checks.passed(), checks.total(),
                         checks.unverifiable());
+            }
+            /* RC8：需求核对只看源码文字，Agent 自检常只看代码。这里看试渲染出来的画面本身：
+               连续 1 秒以上几乎全黑（用户没要黑场）就回灌一次，修完再试渲染，结果并进需求核对。 */
+            if (renderCheck != null && renderCheck.passed() && !audited.get().isEmpty()
+                    && !FrameAudit.allowsBlack(RequirementChecks.sources(workspace.path(), request.intent()))) {
+                double fps = fpsOf(workspace.path(), metaReader);
+                var black = FrameAudit.longestBlack(audited.get(), fps);
+                boolean fixed = false;
+                if (black != null) {
+                    log.info("出片前画面检查发现长段近黑，回灌修复：project={} 段={}", projectId, black.label());
+                    var fix = ask(agent, shotTimeline, workspace.path(),
+                            FrameAudit.followUpInstruction(black) + workspaceNote, resources, null, projectId, request);
+                    requireRunning();
+                    if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
+                    elapsed += fix.elapsedMs();
+                    fixed = true;
+                    var again = RenderCheck.run(renderProbe, workspace.path(), measure);
+                    requireRunning();
+                    if (again.failed()) renderCheck = again.afterFollowUp(renderCheck);
+                    else if (again.passed()) black = FrameAudit.longestBlack(audited.get(), fps);
+                }
+                checks = RequirementChecks.append(checks, FrameAudit.check(black, fixed));
+                log.info("出片前画面检查：project={} 抽帧={} 近黑={}", projectId, audited.get().size(), black == null ? "无" : black.label());
+            }
+            /* RC8：要字幕却一帧成片都没截过——「字幕已修好」只是看代码下的结论。 */
+            if (checks != null && requirements.items().stream()
+                    .anyMatch(i -> RequirementChecks.CAPTIONS.equals(i.kind()) && "on".equals(i.value()))
+                    && StillsBudget.used(workspace.path()) == 0) {
+                checks = RequirementChecks.append(checks, new RequirementChecks.Check(RequirementChecks.FRAMES, "字幕截帧确认",
+                        RequirementChecks.MISSING, "这一轮没有截过一帧成片看字幕，字幕是否看得见、是否对得上没有确认"));
             }
             /* 核对结果在出片前检查之后才写进 qa/：打包缓存键含工作副本全部内容（qa/ 也在内），
                先写会让检查用不上刚才读合成规格时的打包，实测多花约 40 秒重新打包。 */
@@ -166,6 +199,13 @@ public class SourceDraftService {
         return shotTimeline
                 ? agent.runShotFilm(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection())
                 : agent.run(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection());
+    }
+
+    /** 近黑检查换算秒数用的帧率；读不到按 30。 */
+    private static double fpsOf(Path workspace, Function<Path, RequirementChecks.Meta> metaReader) {
+        if (metaReader == null) return 30;
+        var meta = baseline(workspace, metaReader);
+        return meta == null || meta.fps() <= 0 ? 30 : meta.fps();
     }
 
     /** Agent 动手前的合成规格（「片长不变」的基准）；读不到返回 null，核对时记为无法核对。 */
