@@ -52,6 +52,8 @@ public final class RequirementChecks {
     public static final String CAPTIONS = "captions";
     /** 用户明确不要的元素（只能在画面上确认，后端列出但不假装核对过）。 */
     public static final String EXCLUDED = "excluded";
+    /** 用户说「片长别动」：成片长度要与改动前一致（RC5）。value 是改动前的秒数，读不到为空串。 */
+    public static final String DURATION_KEPT = "duration_kept";
 
     public static final String PASSED = "passed";
     public static final String MISSING = "missing";
@@ -99,6 +101,17 @@ public final class RequirementChecks {
     /** 提取结果。 */
     public record Requirements(List<Item> items) {
         @JsonIgnore public boolean isEmpty() { return items.isEmpty(); }
+        @JsonIgnore public boolean keepsDuration() { return items.stream().anyMatch(i -> DURATION_KEPT.equals(i.kind())); }
+
+        /** 片长不变项填上改动前的实际长度（Agent 动手前读的合成规格）；读不到保持空值，核对时记为无法核对。 */
+        public Requirements withBaseline(Meta before) {
+            if (before == null || before.fps() <= 0 || before.durationInFrames() <= 0) return this;
+            String secs = String.format(Locale.ROOT, "%.3f", before.durationInFrames() / before.fps()).replaceAll("[.]?0+$", "");
+            List<Item> out = new ArrayList<>();
+            for (Item item : items) out.add(DURATION_KEPT.equals(item.kind())
+                    ? new Item(DURATION_KEPT, "片长不变（改动前 " + secs + " 秒）", secs, true) : item);
+            return new Requirements(List.copyOf(out));
+        }
     }
 
     /** 合成的实际规格。 */
@@ -147,22 +160,30 @@ public final class RequirementChecks {
             for (String line : corrections.split("\n")) {
                 String trimmed = line.trim();
                 if (trimmed.startsWith("- 用户原话：")) {
-                    if (said != null && !said.toString().isBlank()) out.add(said.toString().trim());
+                    if (said != null) addSaid(out, said.toString());
                     said = new StringBuilder(trimmed.substring("- 用户原话：".length()));
                 } else if (trimmed.startsWith("## ") || trimmed.startsWith("<!--")) {
-                    if (said != null && !said.toString().isBlank()) out.add(said.toString().trim());
+                    if (said != null) addSaid(out, said.toString());
                     said = null;
                 } else if (said != null) {
                     said.append('\n').append(line);
                 }
             }
-            if (said != null && !said.toString().isBlank()) out.add(said.toString().trim());
+            if (said != null) addSaid(out, said.toString());
         }
-        if (intent != null && !intent.isBlank()) {
+        /* RC5：本轮意图里前端拼的时间段前缀、目标 JSON 不是用户原话，剥掉再算。 */
+        String own = intent == null ? null : UserWords.said(intent);
+        if (own != null && !own.isBlank()) {
             String last = out.isEmpty() ? null : out.get(out.size() - 1);
-            if (last == null || !normalize(last).equals(normalize(intent))) out.add(intent);
+            if (last == null || !normalize(last).equals(normalize(own))) out.add(own);
         }
         return out;
+    }
+
+    /** corrections.md 的一条「用户原话」：旧工程里被原样记下的系统前缀同样剥掉（RC5）。 */
+    private static void addSaid(List<String> out, String raw) {
+        String own = UserWords.said(raw);
+        if (own != null && !own.isBlank()) out.add(own.trim());
     }
 
     /** 提问卡答案（{@code [form answers — id]}）或方向样张选择（{@code [sketch — id]}）。 */
@@ -221,7 +242,11 @@ public final class RequirementChecks {
         }
         List<Item> items = new ArrayList<>();
         if (aspect != null && !aspect.isEmpty()) items.add(new Item(ASPECT, "画幅 " + aspectLabel(aspect), aspect, true));
+        /* RC5：最新一轮用户原话说「片长别动」，以它为准：旧的时长要求作废，改核对「与改动前一致」。 */
+        boolean keepLength = !sources.isEmpty() && UserWords.keepsDuration(sources.get(sources.size() - 1));
+        if (keepLength) duration = null;
         if (duration != null && !duration.isEmpty()) items.add(new Item(DURATION, "时长 " + duration + " 秒", duration, true));
+        if (keepLength) items.add(new Item(DURATION_KEPT, "片长不变（与改动前一致）", "", true));
         if (Boolean.TRUE.equals(audio)) items.add(new Item(AUDIO, "成片带音频（用户给的音乐 / 配乐）", "on", true));
         if (captions != null) items.add(captions
                 ? new Item(CAPTIONS, "字幕可见", "on", true)
@@ -424,6 +449,7 @@ public final class RequirementChecks {
     private static Check check(Item item, String source, Meta meta) {
         return switch (item.kind()) {
             case DURATION -> checkDuration(item, meta);
+            case DURATION_KEPT -> checkKept(item, meta);
             case ASPECT -> checkAspect(item, meta);
             case AUDIO -> checkAudio(item, source);
             case CAPTIONS -> checkCaptions(item, source);
@@ -482,6 +508,20 @@ public final class RequirementChecks {
         return new Check(CAPTIONS, item.label(), present ? PASSED : MISSING, present
                 ? "源码里有字幕组件（是否看得见、是否同步请在自检帧里确认；startMs/endMs 是毫秒）"
                 : "源码里没有字幕组件，也没有读 public/captions 下的字幕文件");
+    }
+
+    /** 片长不变：对照改动前的长度，容差 1.5 帧（不是「约等于」，是没动）。 */
+    private static Check checkKept(Item item, Meta meta) {
+        if (item.value() == null || item.value().isBlank()) {
+            return new Check(DURATION_KEPT, item.label(), UNVERIFIABLE, "读不到改动前的片长");
+        }
+        if (meta == null || meta.fps() <= 0 || meta.durationInFrames() <= 0) {
+            return new Check(DURATION_KEPT, item.label(), UNVERIFIABLE, "读不到合成的实际时长");
+        }
+        double expected = Double.parseDouble(item.value());
+        double actual = meta.durationInFrames() / meta.fps();
+        String detail = String.format(Locale.ROOT, "改动前 %s 秒，现在 %.2f 秒（%d 帧）", item.value(), actual, meta.durationInFrames());
+        return new Check(DURATION_KEPT, item.label(), Math.abs(actual - expected) <= 1.5 / meta.fps() ? PASSED : MISSING, detail);
     }
 
     private static Check checkDuration(Item item, Meta meta) {
@@ -555,6 +595,9 @@ public final class RequirementChecks {
 
     private static String describe(Item item) {
         return switch (item.kind()) {
+            case DURATION_KEPT -> item.value().isBlank()
+                    ? "片长不变：不改 durationInFrames，各段加起来的总长度保持改动前的样子"
+                    : "片长不变：保持改动前的 " + item.value() + " 秒，不改 durationInFrames";
             case DURATION -> "总时长 " + item.value() + " 秒（durationInFrames = " + item.value() + " × fps）";
             case ASPECT -> "画幅 " + aspectLabel(item.value()) + (item.value().contains(":") ? "（width:height = " + item.value() + "）" : "");
             case NUMBER -> "数值 " + item.value() + " 原样出现";

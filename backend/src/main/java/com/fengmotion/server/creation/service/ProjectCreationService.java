@@ -425,7 +425,9 @@ public class ProjectCreationService {
                 }
                 if (previewImage != null) CreateAgentRunner.previewImages(previewImage);
                 if (draftOnly) validateDraftRequest(projectId, draftRequest);
-                if (correction != null && !correction.isBlank()) workflowProject.recordCorrection(projectId, correction, requestId);
+                /* RC5：corrections.md 只记用户原话；时间段前缀、目标 JSON 是界面拼的，不是用户说的。 */
+                String saidCorrection = UserWords.said(correction);
+                if (saidCorrection != null && !saidCorrection.isBlank()) workflowProject.recordCorrection(projectId, saidCorrection, requestId);
                 return createUnlocked(projectId, intent, references, previewImage, requestId, sessionId, userMessageId, selection, shotTimeline, draftRequest);
             } catch (RuntimeException failure) {
                 if (requestId != null && !requestId.isBlank() && !com.fengmotion.server.project.service.SceneCommitVerifier.uncertain(failure)) {
@@ -608,7 +610,8 @@ public class ProjectCreationService {
         }
         var resources = resourceContexts.build(effectiveRefs);
         int uploadsThisRound = countUploads(effectiveRefs);
-        String instruction = intent;
+        /* RC5：系统拼的定位文字改写成白话（改动范围 / 被指的画面时间），不给 Agent 看裸 id 与「时长 Z 秒」。 */
+        String instruction = UserWords.forAgent(intent);
         if (continuing) {
             /* 连续几轮都在对齐方向时，最初的需求原话不能丢：沿本会话的任务记录往回取整段问答。
                取不到（旧数据没有会话任务）就退回只拼上一轮。 */

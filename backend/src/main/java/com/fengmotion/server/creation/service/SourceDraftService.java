@@ -82,6 +82,8 @@ public class SourceDraftService {
                     ? RequirementChecks.extract(RequirementChecks.sources(workspace.path(), request.intent()),
                             resources.resolved().stream().anyMatch(r -> "upload".equals(r.kind()) && "audio".equals(r.usage())))
                     : new RequirementChecks.Requirements(java.util.List.of());
+            /* RC5：用户说片长别动，动手前先记下现在的长度，出片前按它核对。 */
+            if (requirements.keepsDuration()) requirements = requirements.withBaseline(baseline(workspace.path(), metaReader));
             if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
 
             String workspaceNote = "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
@@ -164,6 +166,17 @@ public class SourceDraftService {
         return shotTimeline
                 ? agent.runShotFilm(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection())
                 : agent.run(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection());
+    }
+
+    /** Agent 动手前的合成规格（「片长不变」的基准）；读不到返回 null，核对时记为无法核对。 */
+    private static RequirementChecks.Meta baseline(Path workspace, Function<Path, RequirementChecks.Meta> metaReader) {
+        try {
+            return metaReader.apply(workspace);
+        } catch (RuntimeException failure) {
+            requireRunning();
+            log.warn("读取改动前的合成规格失败（片长不变记为无法核对）：{}", failure.getMessage());
+            return null;
+        }
     }
 
     /** 对照工作副本核对；读不到规格时时长/画幅记为「无法自动核对」，不阻断出片。 */
