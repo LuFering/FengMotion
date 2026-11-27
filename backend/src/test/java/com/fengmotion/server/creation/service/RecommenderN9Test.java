@@ -45,6 +45,10 @@ class RecommenderN9Test {
                 .map(r -> r.kind() == SkillRecommender.Kind.TALKING && r.reason().contains("按附件类型优先")).orElse(false));
         String text = "上一轮用户要求：\n做个视频\nAgent 上一轮的说明/问题：\n要不要卡点？高潮怎么处理？配乐用哪首歌？\n用户本轮补充：\n按推荐";
         assertFalse(SkillRecommender.userText(text).contains("卡点"));
+        /* DirectionContext 的实际格式：「用户：…」「你的回复：…」 */
+        String rounds = "## 此前的方向沟通\n\n### 第 1 轮\n用户：用这首歌做个视频\n你的回复：要不要卡点？\n高潮怎么处理？\n\n## 用户本轮的回答\n\n[form answers — direction]";
+        assertFalse(SkillRecommender.userText(rounds).contains("卡点"), SkillRecommender.userText(rounds));
+        assertTrue(SkillRecommender.userText(rounds).contains("这首歌"));
         assertTrue(SkillRecommender.recommend(text, new SkillRecommender.Signals(false, false, false, false), LISTED).isEmpty());
     }
 

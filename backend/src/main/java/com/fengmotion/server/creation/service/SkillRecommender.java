@@ -153,7 +153,7 @@ public final class SkillRecommender {
         boolean agent = false;
         for (String line : UserWords.said(text).split("\n")) {
             String trimmed = line.strip();
-            if (trimmed.startsWith("Agent 上一轮") || trimmed.startsWith("- Agent") || trimmed.startsWith("**Agent")
+            if (trimmed.startsWith("你的回复：") || trimmed.startsWith("Agent 上一轮") || trimmed.startsWith("- Agent") || trimmed.startsWith("**Agent")
                     || trimmed.startsWith("Agent：") || trimmed.startsWith("Agent:")) { agent = true; continue; }
             if (trimmed.startsWith("用户") || trimmed.startsWith("- 用户") || trimmed.startsWith("**用户")
                     || trimmed.startsWith("### ") || trimmed.startsWith("## ")) agent = false;
