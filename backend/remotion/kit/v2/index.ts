@@ -39,6 +39,11 @@ export type {Palette, SpringOptions} from './theme'
 export {loadKitFonts, kitFontStatus, useKitFontsReady, KIT_FONT_FAMILY} from './fonts'
 export {measureTextWidth} from './measure'
 export {toRatio, coverPosition} from './geometry'
+/* 整片时间（嵌套 Sequence 里拿整片帧号，RC13）与长度 / 空档自检（RC9） */
+export {useSequenceWindow, useFilmFrame} from './film'
+export type {FilmWindow} from './film'
+export {planShots, coverageGaps, checkFits} from './plan'
+export type {ShotSpan, PlanShotsInput, FitCheck} from './plan'
 export {splitCjk, markKeywords, stripClausePunctuation} from './text'
 
 /* 口播 */
