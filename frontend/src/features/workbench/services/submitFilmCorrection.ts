@@ -12,6 +12,7 @@ import type { UseRealModifyArgs, RealModifyInput } from '@/features/workbench/ho
 import { buildCreationScope, scopeDiffers, SCOPE_MISMATCH_NOTE } from './workbenchTargetEvaluator'
 import type { CreationScope } from '@/api/workflowContext'
 import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
+import { previewReferencesBrief } from '@/features/workbench/model/referenceBrief'
 
 /** 修改前读到的工程上下文与当前场景（由主流程统一读取一次）。 */
 export interface FilmCorrectionBase {
@@ -138,7 +139,15 @@ export async function submitFilmCorrection(
        agent 侧只认「用户明确交给它的素材/参考片/特效」。
        R5 F4-3：时间段不再以文字追加到意图末尾 —— 后端把结构化 scope 写进 Agent 提示（契约 §12.2），
        两份说法并存反而可能对不上；落盘所需的定位说明只放在 correction 字段。 */
-    const baseIntent = creationIntent(prompt, request.references ?? [], constraints, review.keepNotes)
+    /* N-FE-B（RC4/RC5）：画面引用（选帧 / 选段）不再原样 JSON 化进意图 —— 实时画面引用 id 带帧号
+       （preview:scene:2:live:20067），Agent 曾把它读成目标时长。改成白话「用户指着第 N 秒这一帧」，
+       并写明「不是目标时长」；精确毫秒在结构化 scope 里。其余定位引用照旧。 */
+    const allRefs = request.references ?? []
+    const referenceBrief = previewReferencesBrief(allRefs)
+    const baseIntent = [
+      creationIntent(prompt, allRefs.filter((ref) => ref.kind !== 'preview'), constraints, review.keepNotes),
+      referenceBrief,
+    ].filter(Boolean).join('\n\n')
     const intent = !span && previewImage
       ? `${baseIntent}\n\n随本次请求附带的是用户选择时的完整画面；如目标包含 bbox，请按归一化坐标定位该区域，无法识别时先询问。`
       : baseIntent

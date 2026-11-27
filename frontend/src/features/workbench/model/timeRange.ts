@@ -158,7 +158,9 @@ export function timeSpanBrief(span: TimeSpan, prompt: string, base?: { version?:
     ? `本次修改基于版本 v${base.version}${base.file ? `（${base.file}）` : ''}。`
     : base?.label ? `本次修改基于${base.label}。` : ''
   return [
-    `修改时间段：第 ${start} 秒 至 第 ${end} 秒（时长 ${(span.end - span.start).toFixed(3)} 秒）。`,
+    /* N-FE-B（RC5）：写「改动范围」而不是「时长」—— 原先的「（时长 Z 秒）」被出片前需求核对读成成片目标时长，
+       把 29 秒的片子剪成了选段长度。这里只说这是要改的位置，并明写不是目标时长。 */
+    `改动范围：第 ${start} 秒 到 第 ${end} 秒之间的画面（这是要改的位置，不是成片的目标时长；成片总时长保持不变，除非用户明确要求）。`,
     `用户对这几秒的要求：${prompt.trim()}`,
     baseLine,
     '时间范围就是这次要改的目标：请只改这一段的表现，其余时间段尽量保持原有画面与节奏。',
