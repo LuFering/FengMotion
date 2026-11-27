@@ -46,6 +46,12 @@ public final class RequirementChecks {
     public static final String NUMBER = "number";
     public static final String DURATION = "duration";
     public static final String ASPECT = "aspect";
+    /** 成片要带音频（用户上传了用作音频的文件，或明确要配乐）。第九轮 N-SK-FLOW。 */
+    public static final String AUDIO = "audio";
+    /** 字幕：on = 要字幕且要看得见；off = 明确不要字幕。 */
+    public static final String CAPTIONS = "captions";
+    /** 用户明确不要的元素（只能在画面上确认，后端列出但不假装核对过）。 */
+    public static final String EXCLUDED = "excluded";
 
     public static final String PASSED = "passed";
     public static final String MISSING = "missing";
@@ -168,12 +174,29 @@ public final class RequirementChecks {
 
     /** 从用户原话里提取可核对项（保守：宁缺勿错）。 */
     public static Requirements extract(List<String> sources) {
+        return extract(sources, false);
+    }
+
+    /**
+     * @param audioAttached 本轮带了「用作音频」的上传（用户给了歌，成片就必须有这首歌）
+     */
+    public static Requirements extract(List<String> sources, boolean audioAttached) {
         Map<String, Item> found = new LinkedHashMap<>();
         String duration = null;
         String aspect = null;
+        /* 第九轮 N-SK-FLOW：音频 / 字幕 / 明确不要的元素。null = 没提；取最新一次提及。 */
+        Boolean audio = audioAttached ? Boolean.TRUE : null;
+        Boolean captions = null;
+        Map<String, Item> excluded = new LinkedHashMap<>();
         for (int i = 0; i < sources.size(); i++) {
             boolean current = i == sources.size() - 1;
             String text = URL.matcher(HTML_COMMENT.matcher(sources.get(i)).replaceAll(" ")).replaceAll(" ");
+            /* 表单答案里只列用户选中的那一项，所以「无声版」「不加字幕」「不要任何文字」照样算用户原话。 */
+            Boolean audioSaid = audioOf(text);
+            if (audioSaid != null) audio = audioSaid;
+            Boolean captionsSaid = captionsOf(text);
+            if (captionsSaid != null) captions = captionsSaid;
+            exclusions(text, current, excluded);
             if (isChoiceMessage(text)) {
                 /* 表单答案 / 样张选择：引号与数字是 Agent 写的选项文案（「技术分解」“静音”「30 小时」），
                    不是要上屏的字；只认其中用户选定的时长与画幅。 */
@@ -199,6 +222,14 @@ public final class RequirementChecks {
         List<Item> items = new ArrayList<>();
         if (aspect != null && !aspect.isEmpty()) items.add(new Item(ASPECT, "画幅 " + aspectLabel(aspect), aspect, true));
         if (duration != null && !duration.isEmpty()) items.add(new Item(DURATION, "时长 " + duration + " 秒", duration, true));
+        if (Boolean.TRUE.equals(audio)) items.add(new Item(AUDIO, "成片带音频（用户给的音乐 / 配乐）", "on", true));
+        if (captions != null) items.add(captions
+                ? new Item(CAPTIONS, "字幕可见", "on", true)
+                : new Item(CAPTIONS, "不加字幕", "off", true));
+        for (Item item : excluded.values()) {
+            if (items.size() >= MAX_ITEMS) break;
+            items.add(item);
+        }
         for (Item item : found.values()) {
             if (items.size() >= MAX_ITEMS) break;
             items.add(item);
@@ -235,6 +266,44 @@ public final class RequirementChecks {
             return;
         }
         if (found.size() < MAX_ITEMS) found.put(key, item);
+    }
+
+    private static final Pattern NO_AUDIO = Pattern.compile("无声版|静音版|不要(?:音乐|配乐|背景音乐|声音)|不加(?:音乐|配乐)|不需要(?:音乐|配乐)");
+    private static final Pattern WANT_AUDIO = Pattern.compile("这首歌|这段音乐|这首曲子|配乐|背景音乐|bgm|卡点|用(?:我)?上传的(?:音乐|歌)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NO_CAPTIONS = Pattern.compile("不加字幕|不要字幕|无字幕|不需要字幕|不用字幕");
+    private static final Pattern WANT_CAPTIONS = Pattern.compile("(?:加|配)上?字幕|逐字(?:高亮)?(?:大)?字幕|大字幕|字幕风格|整句白字");
+    /** 明确不要的元素：短语 → 标签。只收能说清「画面上不该出现什么」的几类。 */
+    private static final List<String[]> EXCLUSIONS = List.of(
+            new String[]{"不要任何文字|不出现任何文字|不要文字|全片不出现文字|画面上不要字|纯画面不要字", "画面上不出现任何文字"},
+            new String[]{"不要价格|不显示价格|不放价格", "不出现价格"},
+            new String[]{"不要英文|不出现英文", "不出现英文"},
+            new String[]{"不要水印|不加水印", "不出现水印"},
+            new String[]{"不要人名条|不加人名条", "不加人名条"},
+            new String[]{"不要关键词卡|不加关键词卡|都不要", "不加关键词卡 / 人名条"},
+            new String[]{"不要logo|不放logo|不要标志", "不出现 Logo"});
+
+    /** 本段话对音频的态度：明确不要为 false，明确要为 true，没提为 null。 */
+    static Boolean audioOf(String text) {
+        if (text == null) return null;
+        if (NO_AUDIO.matcher(text).find()) return false;
+        return WANT_AUDIO.matcher(text).find() ? Boolean.TRUE : null;
+    }
+
+    /** 本段话对字幕的态度。 */
+    static Boolean captionsOf(String text) {
+        if (text == null) return null;
+        if (NO_CAPTIONS.matcher(text).find()) return false;
+        return WANT_CAPTIONS.matcher(text).find() ? Boolean.TRUE : null;
+    }
+
+    private static void exclusions(String text, boolean current, Map<String, Item> out) {
+        if (text == null) return;
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String[] rule : EXCLUSIONS) {
+            if (Pattern.compile(rule[0]).matcher(lower).find()) {
+                out.putIfAbsent(rule[1], new Item(EXCLUDED, rule[1], rule[1], current));
+            }
+        }
     }
 
     /** 本段话里的时长：没提为 null，提了多个不同值（可能是分镜时长）为空串。 */
@@ -356,6 +425,10 @@ public final class RequirementChecks {
         return switch (item.kind()) {
             case DURATION -> checkDuration(item, meta);
             case ASPECT -> checkAspect(item, meta);
+            case AUDIO -> checkAudio(item, source);
+            case CAPTIONS -> checkCaptions(item, source);
+            /* 「不要的元素」只能看画面确认：列进清单提醒 Agent 截帧看，后端不假装核对过。 */
+            case EXCLUDED -> new Check(EXCLUDED, item.label(), UNVERIFIABLE, "只能在画面上确认，请在自检帧里亲眼看");
             default -> {
                 if (source == null) yield new Check(item.kind(), item.label(), UNVERIFIABLE, "工程源码无法读取");
                 boolean found = false;
@@ -381,6 +454,34 @@ public final class RequirementChecks {
             }
         }
         return List.of(value);
+    }
+
+    /**
+     * 音频：源码里要有挂音频的组件，并引用 public/uploads 下的文件（静音片的直接原因是根本没挂 &lt;Audio&gt;）。
+     * 只核对源码，不解码成片 —— 成片音轨是否全零在渲染后另查。
+     */
+    private static Check checkAudio(Item item, String source) {
+        if (source == null) return new Check(AUDIO, item.label(), UNVERIFIABLE, "工程源码无法读取");
+        boolean mounted = source.contains("<audio") || source.contains("<html5audio");
+        boolean upload = source.contains("uploads/");
+        if (mounted && upload) return new Check(AUDIO, item.label(), PASSED, "源码里挂了 <Audio> 且引用了 public/uploads 下的文件");
+        return new Check(AUDIO, item.label(), MISSING, mounted
+                ? "源码里有 <Audio>，但没有引用 public/uploads 下用户上传的文件"
+                : "源码里没有 <Audio>：成片会是静音的");
+    }
+
+    /** 字幕：要字幕时源码里要有字幕组件或读字幕文件；明确不要时不能有。是否「看得见」要看帧。 */
+    private static Check checkCaptions(Item item, String source) {
+        if (source == null) return new Check(CAPTIONS, item.label(), UNVERIFIABLE, "工程源码无法读取");
+        boolean present = source.contains("tiktokcaptions") || source.contains("createtiktokstylecaptions")
+                || source.contains("usecaptions(") || source.contains("captions/") || source.contains("parsesrt(");
+        if ("off".equals(item.value())) {
+            return new Check(CAPTIONS, item.label(), present ? MISSING : PASSED,
+                    present ? "用户说不要字幕，源码里却有字幕组件" : "源码里没有字幕组件");
+        }
+        return new Check(CAPTIONS, item.label(), present ? PASSED : MISSING, present
+                ? "源码里有字幕组件（是否看得见、是否同步请在自检帧里确认；startMs/endMs 是毫秒）"
+                : "源码里没有字幕组件，也没有读 public/captions 下的字幕文件");
     }
 
     private static Check checkDuration(Item item, Meta meta) {
@@ -457,6 +558,11 @@ public final class RequirementChecks {
             case DURATION -> "总时长 " + item.value() + " 秒（durationInFrames = " + item.value() + " × fps）";
             case ASPECT -> "画幅 " + aspectLabel(item.value()) + (item.value().contains(":") ? "（width:height = " + item.value() + "）" : "");
             case NUMBER -> "数值 " + item.value() + " 原样出现";
+            case AUDIO -> "成片要有声音：在根 Composition 挂 <Audio src={staticFile('uploads/<文件名>')} />，文件就是用户上传的那首";
+            case CAPTIONS -> "on".equals(item.value())
+                    ? "字幕要看得见、对得上：Caption 的 startMs/endMs 是毫秒，换帧用 Math.round(ms / 1000 * fps)"
+                    : "不加字幕（用户明确说了）";
+            case EXCLUDED -> "用户明确不要：" + item.label() + "（截帧时确认画面上确实没有）";
             default -> "文字 " + item.label() + " 逐字出现";
         };
     }

@@ -65,7 +65,13 @@ public class SourceDraftService {
                技能流程靠这些文件跨轮衔接，副本一关就丢等于每轮从头来。 */
             var notes = ProjectNotes.copyIn(root, workspace.path());
             /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；清单拼进本轮指令。 */
-            var skillPlan = SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills);
+            var skillPlan = SkillBrief.recommend(
+                    SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills),
+                    instruction, resources);
+            if (skillPlan.recommendation() != null) {
+                log.info("本轮推荐技能：project={} skill={} 原因={}", projectId, skillPlan.recommendation().skill().name(),
+                        skillPlan.recommendation().reason());
+            }
             if (skillPlan.mode() != SkillBrief.Mode.NONE) {
                 log.info("本轮技能：project={} mode={} 列出 {} 个", projectId, skillPlan.mode(), skillPlan.listed().size());
             }
@@ -73,7 +79,8 @@ public class SourceDraftService {
             /* 需求核对只在会出片的轮次做：从用户原话提取可核对项，列进指令并写进 qa/requirements.json。 */
             boolean checking = metaReader != null && !request.draftOnly();
             var requirements = checking
-                    ? RequirementChecks.extract(RequirementChecks.sources(workspace.path(), request.intent()))
+                    ? RequirementChecks.extract(RequirementChecks.sources(workspace.path(), request.intent()),
+                            resources.resolved().stream().anyMatch(r -> "upload".equals(r.kind()) && "audio".equals(r.usage())))
                     : new RequirementChecks.Requirements(java.util.List.of());
             if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
 

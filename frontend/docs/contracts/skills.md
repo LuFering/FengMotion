@@ -5,7 +5,7 @@
 ## 1. 导入即可用
 
 - `POST /api/skill-packages/import` 成功后，包内每个 `SKILL.md` 立即出现在技能清单里，默认启用，不必先跑映射或生成视频类型。
-- `GET /api/skills`：可用技能清单，数组元素 `{id, packageId, source, commitSha, name, description, skillPath, slug, enabled, fileCount}`。`id` 为 `<packageId>.<短哈希>`，跨重启稳定。
+- `GET /api/skills`：可用技能清单，数组元素 `{id, packageId, source, commitSha, name, description, skillPath, slug, enabled, fileCount, builtin}`。`id` 为 `<packageId>.<短哈希>`，跨重启稳定。`builtin`（第九轮 N-SK-FLOW）为 `true` 的是随应用分发的内置技能，见 §9。
 - `PUT /api/skills/{id}/enabled`，请求体 `{enabled: boolean}`：启用 / 停用。停用的技能不进清单、不参与自动匹配。
 - 前端导入面板在成功后提示「已加入 N 个技能」。
 
@@ -44,7 +44,9 @@
 
 ## 4. 本轮实际用了哪个技能
 
-任务结果（及会话消息里保存的出片结论）新增 `skill?: {id, name, mode}`，`mode` ∈ `forced` / `kept` / `auto`；本轮没用技能时不出现。`auto` 模式下只有 Agent 真的选用了清单里的某个技能才会出现。
+任务结果（及会话消息里保存的出片结论）新增 `skill?: {id, name, mode, builtin?, recommended?, reason?, matchedRecommendation?}`，`mode` ∈ `forced` / `kept` / `auto`；本轮没用技能时不出现。`auto` 模式下只有 Agent 真的选用了清单里的某个技能才会出现。
+
+第九轮 N-SK-FLOW 新增的可选字段（旧字段不变）：`builtin: true` 表示用的是内置技能；`recommended` / `reason` 是本轮自动推荐的技能名与原因（§9.2，只在有推荐时出现）；`matchedRecommendation` 表示 Agent 实际用的就是推荐的那个。
 
 回复上方显示一行「本轮按『name』技能制作 · 你指定 / 沿用本项目 / 自动匹配」。
 

@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v14 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v15 -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -314,7 +314,10 @@ public class ProjectDirectoryService {
                   `film.config.json`。先读 `resources-in-use.md`（里面有音乐的节拍/情绪、图片内容、口播内容等分析），
                   用两三句话说出你对素材和需求的理解，再给一张提问表单，最后加一句：
                   「也可以直接回复『直接做』，我按推荐方案开始。」
-                - **需求已足够具体**（大部分决定都写明了，缺的能按常识补）→ **不要问，直接做**。
+                - **平台/画幅、时长是必须已知项**：用户原话里没写其中任何一项，就算其他都很清楚，也先问（按技能做时用技能自带的问询题，
+                  题里必须含画幅与时长）。不要默认横屏，也不要自己定时长就开做。
+                - **需求已足够具体**（画幅与时长都写明了，其他决定大部分写明、缺的能按常识补）→ **不要问，直接做**。
+                  用户明确说「直接做」「你决定」「不用问」时也直接做，在 `decisions.md` 写下你定的画幅与时长。
                 - 只在首轮、或用户明显改方向时问；用户答过以后不要再盘问。用户提交了表单、回复「直接做」或选了样张，
                   **这一轮必须开始制作**，没答的项按你推荐的方案定，并在 `decisions.md` 记下取了哪个方向。
 
@@ -365,8 +368,11 @@ public class ProjectDirectoryService {
 
                 ## 按技能做时的约定（通用 skill 适配）
 
-                指令里有「可用技能」一节时，用户导入的技能原文在 `.fengmotion/skills/<目录>/`（只读，references/、template/、
-                scripts/ 都在）。技能是为通用 AI 工具写的，它的假设和本项目不完全一样，按下面翻译，**其余照技能原文做**：
+                指令里有「可用技能」一节时，技能原文在 `.fengmotion/skills/<目录>/`（只读，references/、template/、
+                scripts/ 都在）。标「（内置）」的（`fm-promo-video` / `fm-music-video` / `fm-talking-video`）是 FengMotion 为本环境改写的
+                工作流，已经按下面的约定写好，**逐步照做，不要跳步**（尤其是问询题、样帧选一、出片前自检清单）。
+                指令里写了「本轮推荐使用 X」时优先用它；不用就在 `decisions.md` 写一行理由。
+                用户导入的技能是为通用 AI 工具写的，它的假设和本项目不完全一样，按下面翻译，**其余照技能原文做**：
 
                 - **路径**：技能说的「工具目录」= 它自己的目录；「输出目录 / 工作区 / 项目目录」= 本项目根目录。
                   它要求写的 .md（需求确认、调研笔记、旁白稿……）直接写在项目根目录，**下一轮还能读到**；
@@ -591,7 +597,9 @@ public class ProjectDirectoryService {
 
                 带人声的音频/视频（或用户上传的 `.srt`）在 `public/captions/` 下有系统生成的字幕：
                 `<资产名>.json` 是 `@remotion/captions` 的 Caption[]（逐字时间），`<资产名>.srt` 是句子级 SRT，
-                用 `fetch(staticFile('captions/<资产名>.json'))` 读取；字幕时间以它为准，不要自己编时间戳，
+                用 `fetch(staticFile('captions/<资产名>.json'))` 读取；字幕时间以它为准，不要自己编时间戳。
+                **Caption 的 `startMs` / `endMs` 是毫秒**：换帧用 `Math.round(ms / 1000 * fps)`，不要当成秒直接乘 fps
+                （实测这样写字幕会整片看不见）；自检时截一帧有人说话的画面，确认字幕真的显示出来。
                 写明「转写不可用」或「没有人声」时如实告诉用户。素材画面里已经烧录了字幕时，先抽帧看清它的位置，
                 再决定新字幕放哪里（避开或盖住旧字幕），不要两层字幕叠在一起。
 

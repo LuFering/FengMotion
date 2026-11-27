@@ -64,11 +64,59 @@ public class ProjectCreationService {
     }
 
     /** 结论里带上本轮实际按哪个技能做（前端显示「本轮按『xxx』技能制作」）；没用技能原样返回。 */
+    /**
+     * 续带结果。
+     *
+     * @param references 合并后的引用（可能为 null）
+     * @param added      从上一轮补进来的附件数
+     */
+    record Carried(JsonNode references, int added) { }
+
+    /**
+     * 把上一轮（只提问）的上传附件并进本轮引用：本轮已带同一 fileId 的不重复；本轮为空时直接沿用上一轮。
+     * 只续带 {@code kind=upload}：目标引用、参考片段等按本轮为准。
+     */
+    static Carried carryUploads(JsonNode current, JsonNode previous) {
+        if (previous == null || !previous.isArray() || previous.isEmpty()) return new Carried(current, 0);
+        var out = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        if (current != null && current.isArray()) {
+            for (JsonNode ref : current) {
+                out.add(ref);
+                if ("upload".equals(ref.path("kind").asText())) seen.add(ref.path("fileId").asText());
+            }
+        }
+        int added = 0;
+        for (JsonNode ref : previous) {
+            if (!"upload".equals(ref.path("kind").asText())) continue;
+            String fileId = ref.path("fileId").asText("");
+            if (fileId.isBlank() || !seen.add(fileId)) continue;
+            out.add(ref.deepCopy());
+            added++;
+        }
+        if (added == 0) return new Carried(current, 0);
+        return new Carried(out, added);
+    }
+
+    static int countUploads(JsonNode refs) {
+        if (refs == null || !refs.isArray()) return 0;
+        int n = 0;
+        for (JsonNode ref : refs) if ("upload".equals(ref.path("kind").asText())) n++;
+        return n;
+    }
+
     static JsonNode withSkill(JsonNode conclusion, SkillBrief.Used skill) {
         if (skill == null) return conclusion;
         var node = conclusion instanceof com.fasterxml.jackson.databind.node.ObjectNode object ? object
                 : com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("state", "asked");
-        node.putObject("skill").put("id", skill.id()).put("name", skill.name()).put("mode", skill.mode());
+        var out = node.putObject("skill").put("id", skill.id()).put("name", skill.name()).put("mode", skill.mode());
+        /* 第九轮 N-SK-FLOW：内置标记与自动匹配的推荐（前端可显示「自动匹配：xxx（原因）」），旧字段不变。 */
+        if (skill.builtin()) out.put("builtin", true);
+        if (skill.recommended() != null) {
+            out.put("recommended", skill.recommended());
+            if (skill.reason() != null) out.put("reason", skill.reason());
+            out.put("matchedRecommendation", skill.recommended().equals(skill.name()));
+        }
         return node;
     }
 
@@ -547,9 +595,21 @@ public class ProjectCreationService {
         boolean sameSession=previousTask!=null && java.util.Objects.equals(sessionId,previousTask.sessionId());
         JsonNode effectiveRefs = references == null || references.isNull()
                 ? previous == null || !sameSession ? null : previous.references() : references;
+        /* RC1（第九轮 N-SK-FLOW）：回答提问卡的这一轮，前端会带上「整片工程修改」目标引用，references 不为空，
+           上一轮（只提问、没写回工程）的上传附件就被整体丢掉 —— 音乐片静音的直接原因。
+           续接 awaiting_info 时把上一轮的 upload 引用并进本轮（同一文件不重复），走同一条 prepare 复制进副本。 */
+        boolean continuing = previous != null && sameSession && CreateOutcome.AWAITING_INFO.equals(previous.state());
+        int carriedUploads = 0;
+        if (continuing) {
+            var carried = carryUploads(effectiveRefs, previous.references());
+            carriedUploads = carried.added();
+            effectiveRefs = carried.references();
+            if (carriedUploads > 0) log.info("续接提问轮：带上上一轮附件 {} 个：project={}", carriedUploads, projectId);
+        }
         var resources = resourceContexts.build(effectiveRefs);
+        int uploadsThisRound = countUploads(effectiveRefs);
         String instruction = intent;
-        if (previous != null && sameSession && CreateOutcome.AWAITING_INFO.equals(previous.state())) {
+        if (continuing) {
             /* 连续几轮都在对齐方向时，最初的需求原话不能丢：沿本会话的任务记录往回取整段问答。
                取不到（旧数据没有会话任务）就退回只拼上一轮。 */
             var rounds = DirectionContext.pendingRounds(
@@ -558,7 +618,8 @@ public class ProjectCreationService {
                     ? "上一轮用户要求：\n" + previous.intent()
                         + "\nAgent 上一轮的说明/问题：\n" + previous.reply()
                         + "\n用户本轮补充：\n" + (intent == null ? "按已有要求继续" : intent)
-                    : DirectionContext.instruction(rounds, intent);
+                        + "\n" + DirectionContext.uploadNote(uploadsThisRound, carriedUploads)
+                    : DirectionContext.instruction(rounds, intent, uploadsThisRound, carriedUploads);
         }
         if (draftOnly && draftRequest.scope() != null) {
             // 范围以结构化段落进提示（契约 §12.2）：不依赖前端在用户原话后拼的那句时间说明。

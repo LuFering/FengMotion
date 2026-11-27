@@ -63,12 +63,22 @@ public class SkillCatalog {
     private final SkillPackageRepository repository;
     private final Path root;
     private final ObjectMapper json;
+    /** 随应用分发的内置技能（第九轮 N-SK-FLOW）；单测 / 旧装配为空。 */
+    private final BuiltinSkills builtins;
 
+    /** 不带内置技能（单测 / 旧装配）。 */
+    public SkillCatalog(SkillPackageRepository repository, ObjectMapper json, String root) {
+        this(repository, json, root, BuiltinSkills.none());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public SkillCatalog(SkillPackageRepository repository, ObjectMapper json,
-                        @Value("${fengmotion.skill-packages.root:${fengmotion.data-dir}/skill-packages}") String root) {
+                        @Value("${fengmotion.skill-packages.root:${fengmotion.data-dir}/skill-packages}") String root,
+                        BuiltinSkills builtins) {
         this.repository = repository;
         this.json = json;
         this.root = Path.of(root).toAbsolutePath().normalize();
+        this.builtins = builtins == null ? BuiltinSkills.none() : builtins;
     }
 
     /**
@@ -84,16 +94,25 @@ public class SkillCatalog {
      * @param slug        复制进项目时的目录名（小写字母、数字、短横线，全清单内唯一）
      * @param enabled     是否启用
      * @param fileCount   技能目录下的文件数
+     * @param builtin     随应用分发的内置技能（不能删除，可以停用；与用户导入的同名技能并存）
      */
     public record AvailableSkill(String id, String packageId, String source, String commitSha, String name,
-                                 String description, String skillPath, String slug, boolean enabled, int fileCount) {
+                                 String description, String skillPath, String slug, boolean enabled, int fileCount,
+                                 boolean builtin) {
     }
 
-    /** 全部技能（含停用），按导入时间、包内路径排序。 */
+    /** 全部技能（含停用）：内置技能在前（按目录名），再按导入时间、包内路径排序。 */
     public List<AvailableSkill> list() {
         Set<String> disabled = readDisabled();
         List<AvailableSkill> out = new ArrayList<>();
         Set<String> slugs = new HashSet<>();
+        /* 内置技能先占 slug：目录名固定（fm-*），用户导入的同名技能 slug 自动加 -2，副本里互不覆盖。 */
+        for (BuiltinSkills.Entry entry : builtins.entries()) {
+            String id = BuiltinSkills.PACKAGE_ID + "." + hash(entry.skillPath());
+            out.add(new AvailableSkill(id, BuiltinSkills.PACKAGE_ID, BuiltinSkills.SOURCE, "builtin", entry.name(),
+                    oneLine(entry.description()), entry.skillPath(), uniqueSlug(entry.dir(), slugs),
+                    !disabled.contains(id), entry.files().size(), true));
+        }
         var packages = new ArrayList<>(repository.findAll());
         packages.sort(java.util.Comparator.comparing(SkillPackage::importedAt, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
         for (SkillPackage pkg : packages) {
@@ -111,7 +130,7 @@ public class SkillCatalog {
                         .filter(f -> inside(f.path(), skill.directory())).count();
                 out.add(new AvailableSkill(id, full.id(), full.owner() + "/" + full.repo(), full.commitSha(), name,
                         skill.description() == null ? "" : oneLine(skill.description()), skill.path(), slug,
-                        !disabled.contains(id), files));
+                        !disabled.contains(id), files, false));
             }
         }
         return List.copyOf(out);
@@ -144,7 +163,7 @@ public class SkillCatalog {
         if (enabled) disabled.remove(id); else disabled.add(id);
         writeDisabled(disabled);
         return new AvailableSkill(skill.id(), skill.packageId(), skill.source(), skill.commitSha(), skill.name(),
-                skill.description(), skill.skillPath(), skill.slug(), enabled, skill.fileCount());
+                skill.description(), skill.skillPath(), skill.slug(), enabled, skill.fileCount(), skill.builtin());
     }
 
     /**
@@ -160,6 +179,14 @@ public class SkillCatalog {
      * @return 复制后的技能目录（相对 target）；包已不在磁盘上时为空
      */
     public Optional<Path> copyInto(Path target, AvailableSkill skill) throws IOException {
+        if (skill.builtin()) {
+            /* 内置技能原文在内存里（启动时从 jar 读出），直接写进副本。 */
+            Path relative = PROJECT_DIR.resolve(skill.slug());
+            Path dest = target.resolve(relative).normalize();
+            if (!dest.startsWith(target.resolve(PROJECT_DIR).normalize())) return Optional.empty();
+            String dir = Path.of(skill.skillPath()).getParent() == null ? "" : Path.of(skill.skillPath()).getParent().toString();
+            return builtins.copyTo(dir, dest) > 0 ? Optional.of(relative) : Optional.empty();
+        }
         SkillPackage pkg = repository.findById(skill.packageId()).orElse(null);
         if (pkg == null) return Optional.empty();
         Path pkgRoot = Path.of(pkg.rootDir()).toAbsolutePath().normalize();
