@@ -463,6 +463,16 @@ function verify() {
   }
   console.log('  转写工具: 就绪（模型首次使用时下载）')
 
+  /* 内置三类片工作流（N-SK-FLOW）随 jar 分发：zip 中央目录里文件名不压缩，直接在字节里找即可，
+     不依赖 jar / unzip 命令（Windows 打包机上通常没有）。缺了不会报错，只是技能清单里少了内置技能。 */
+  const jarBytes = readFileSync(jar)
+  for (const dir of ['fm-promo-video', 'fm-music-video', 'fm-talking-video']) {
+    if (!jarBytes.includes(Buffer.from(`builtin-skills/${dir}/SKILL.md`))) {
+      throw new Error(`后端 jar 缺少内置技能：builtin-skills/${dir}/SKILL.md（检查 backend/pom.xml 的 resources 配置）`)
+    }
+  }
+  console.log('  内置技能: 3 套已打进 jar')
+
   const ffmpegBin = path.join(ffmpegOut, `ffmpeg${exe}`)
   if (existsSync(ffmpegBin)) {
     try {
