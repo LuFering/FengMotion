@@ -95,16 +95,18 @@
 .sk-missing { padding: 8px; text-align: center; }
 
 /* 本轮技能标注：回复顶部一行小字，状态不只靠颜色（前面带文字） */
+/* 普通行内排版，不用 flex：flex 会把『、技能名、』拆成独立块，
+   gap 在书名号内侧留出空隙，innerText 也会在它们之间插换行（读屏/复制时断成三行）。 */
 .cv3-skill-used {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: block;
   margin: 2px 0 6px;
   font-size: 11px;
+  line-height: 1.5;
   color: var(--tx3, var(--dim));
 }
 
 .cv3-skill-used b { color: var(--fg); font-weight: 600; }
+.cv3-skill-used span { margin-left: 6px; }
 
 /* 输入框上方的技能选择行：只有控件本身的高度，没有技能时组件不渲染、行内为空不占高 */
 .fm-skill-row { display: flex; justify-content: flex-start; padding: 0 4px; }
