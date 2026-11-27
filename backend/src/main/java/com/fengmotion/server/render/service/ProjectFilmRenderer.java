@@ -141,6 +141,22 @@ public class ProjectFilmRenderer {
         return run(root, config, output, frame, null);
     }
 
+    /**
+     * 一次打包渲染多帧 PNG（出片前的可渲染性检查用，与 Agent 自检同一个 {@code --stills} 入口）。
+     *
+     * @param root   工程目录（Agent 的工作副本）
+     * @param config 工程配置
+     * @param frames 帧号（1–24 个）
+     * @param outDir 输出目录：必须在工程目录内、不在源码目录里
+     * @return 渲染结果（无视频产物）
+     */
+    public Result renderStills(Path root, ProjectFilmConfig.FilmConfig config, List<Integer> frames, Path outDir) {
+        if (frames == null || frames.isEmpty() || frames.size() > 24 || frames.stream().anyMatch(f -> f == null || f < 0)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "frame_out_of_range", "需要 1–24 个非负帧号");
+        }
+        return run(root, config, null, null, null, false, frames, outDir);
+    }
+
     /** quality 为 null 时不传 --quality（取帧、只读轨道不出视频）。 */
     private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
                        Quality quality) {
@@ -149,6 +165,11 @@ public class ProjectFilmRenderer {
 
     private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
                        Quality quality, boolean metaOnly) {
+        return run(projectRoot, config, output, frame, quality, metaOnly, null, null);
+    }
+
+    private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
+                       Quality quality, boolean metaOnly, List<Integer> stills, Path stillsDir) {
         Path script = resolveScript();
 
         List<String> command = new ArrayList<>();
@@ -165,7 +186,12 @@ public class ProjectFilmRenderer {
             command.add("--shot-timeline");
             command.add(json.valueToTree(config.shotTimeline()).toString());
         }
-        if (output == null) {
+        if (stills != null) {
+            command.add("--stills");
+            command.add(stills.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
+            command.add("--out-dir");
+            command.add(stillsDir.toString());
+        } else if (output == null) {
             command.add(metaOnly ? "--meta-only" : "--timeline-only");
             command.add("true");
         } else {

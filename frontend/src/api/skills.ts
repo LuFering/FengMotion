@@ -32,3 +32,15 @@ export const listSkills = () => studioHttpApi().http.get<AvailableSkill[]>('/ski
 
 export const setSkillEnabled = (id: string, enabled: boolean) =>
   studioHttpApi().http.put<AvailableSkill>(`/skills/${encodeURIComponent(id)}/enabled`, { enabled })
+
+/**
+ * 项目当前沿用的技能（契约 skills.md §3.1）：`skillId` 为技能 id、`none`（此前选了不用）或 null（没有沿用）。
+ * 输入框据此显示「沿用：xxx」。
+ */
+export interface ProjectSkillChoice {
+  skillId: string | null
+  name: string | null
+}
+
+export const getProjectSkillChoice = (projectId: string) =>
+  studioHttpApi().http.get<ProjectSkillChoice>(`/projects/${encodeURIComponent(projectId)}/skill-choice`)

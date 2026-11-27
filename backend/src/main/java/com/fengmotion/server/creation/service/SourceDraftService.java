@@ -42,6 +42,15 @@ public class SourceDraftService {
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
             Function<Path, RequirementChecks.Meta> metaReader) {
+        return run(root, request, instruction, resources, agent, projectId, shotTimeline, metaReader, null);
+    }
+
+    /**
+     * @param renderProbe 出片前的可渲染性检查（见 {@link RenderCheck}）；为 null 时不检查（只改工作稿或旧调用方）
+     */
+    public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
+            ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
+            Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe) {
         try (var workspace = SourceEditSession.open(snapshots,root,request.sourceHash())) {
             /* 上传附件放进这份副本：public/uploads 随 Agent 的改动一起写回、进入指纹与版本快照。
                放完记下基线 —— Agent 没改代码时，只多出附件不算改动。 */
@@ -91,10 +100,42 @@ public class SourceDraftService {
                     elapsed += followUp.elapsedMs();
                     checks = verify(workspace.path(), requirements, metaReader).withFollowUp();
                 }
-                RequirementChecks.writeResult(workspace.path(), checks);
                 log.info("需求核对：project={} 通过 {}/{} 缺={} 无法核对={}", projectId, checks.passed(), checks.total(),
                         checks.missing(), checks.unverifiable());
             }
+            /* 出片前的可渲染性检查：Agent 改过工程、这轮要出片才做。在写回之前、同一份副本里检查，
+               回灌修好的代码随这次写回一起进项目。检查不占 Agent 的自检次数（见 RenderCheck）。 */
+            RenderCheck.Result renderCheck = null;
+            if (renderProbe != null && !request.draftOnly()
+                    && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
+                renderCheck = RenderCheck.run(renderProbe, workspace.path());
+                requireRunning();
+                if (renderCheck.failed()) {
+                    /* 渲染不了：把精简报错回灌给 Agent 修一次（与需求核对同一做法，只此一次）。 */
+                    log.info("出片前检查未通过，回灌修复：project={} 报错={}", projectId, renderCheck.error());
+                    var fix = ask(agent, shotTimeline, workspace.path(),
+                            RenderCheck.followUpInstruction(renderCheck.error()) + workspaceNote, resources, null, projectId, request);
+                    requireRunning();
+                    if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
+                    elapsed += fix.elapsedMs();
+                    renderCheck = RenderCheck.run(renderProbe, workspace.path()).afterFollowUp(renderCheck);
+                    requireRunning();
+                }
+                log.info("出片前检查：project={} 通过={} 跳过={} 帧={} 耗时={}ms 回灌={}", projectId, renderCheck.passed(),
+                        renderCheck.skipped(), renderCheck.frames(), renderCheck.elapsedMs(), renderCheck.followUp());
+            }
+            /* 回灌修过渲染错误：先前读合成规格时同样报错，时长 / 画幅被记成「无法核对」。
+               按修好的代码重新核对一次（只核对，不再回灌），否则通过的片子也会显示「0/2 无法核对」。 */
+            if (checks != null && renderCheck != null && renderCheck.followUp() && renderCheck.passed()) {
+                boolean followed = checks.followUp();
+                checks = verify(workspace.path(), requirements, metaReader);
+                if (followed) checks = checks.withFollowUp();
+                log.info("出片前检查修复后重新核对：project={} 通过 {}/{} 无法核对={}", projectId, checks.passed(), checks.total(),
+                        checks.unverifiable());
+            }
+            /* 核对结果在出片前检查之后才写进 qa/：打包缓存键含工作副本全部内容（qa/ 也在内），
+               先写会让检查用不上刚才读合成规格时的打包，实测多花约 40 秒重新打包。 */
+            if (checks != null) RequirementChecks.writeResult(workspace.path(), checks);
             int stillsUsed = StillsBudget.used(workspace.path());
             /* 方向样张在副本的 sketches/ 下：不进指纹、不写回，副本一关就没了。
                所以写回之前先收集到项目 .fengmotion/sketches/<requestId>/。只改工作稿的轮次不做样张。 */
@@ -107,7 +148,7 @@ public class SourceDraftService {
             /* 源码写回成功（或本轮没改源码）之后再写笔记：写回冲突时整轮作废，笔记也不该留下半截。 */
             ProjectNotes.writeBack(workspace.path(), root, notes);
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
-                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used);
+                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck);
         }
     }
 

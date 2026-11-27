@@ -442,9 +442,17 @@ public class CreateAgentRunner {
     public record AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                                boolean changed, String beforeHash, String afterHash,
                                RequirementChecks.Result checks, int stillsUsed,
-                               java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill) {
+                               java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill,
+                               RenderCheck.Result renderCheck) {
         public AgentOutcome {
             sketches = sketches == null ? java.util.List.of() : java.util.List.copyOf(sketches);
+        }
+        /** 不带出片前检查的写法：只改工作稿、精确目标或旧调用方。 */
+        public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
+                            boolean changed, String beforeHash, String afterHash,
+                            RequirementChecks.Result checks, int stillsUsed,
+                            java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill) {
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, checks, stillsUsed, sketches, skill, null);
         }
         /** 不带技能记录的写法：本轮没有用技能。 */
         public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
@@ -461,7 +469,7 @@ public class CreateAgentRunner {
         /** 不带需求核对与自检计数的写法（旧调用方）：checks 为 null，自检次数未知记 -1。 */
         public AgentOutcome(String reply, long elapsedMs, boolean hasEntry, boolean hasConfig,
                             boolean changed, String beforeHash, String afterHash) {
-            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, null, -1, null, null);
+            this(reply, elapsedMs, hasEntry, hasConfig, changed, beforeHash, afterHash, null, -1, null, null, null);
         }
     }
 

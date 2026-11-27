@@ -33,6 +33,7 @@ import {
   runtimeVersions,
   stageWritableCopy,
   parseStills,
+  describeRenderError,
 } from './render-shared.mjs'
 
 routeLogsToStderr()
@@ -141,6 +142,10 @@ async function main() {
       stillFrames,
       outDir: stillsOutDir,
       assemblyTimeline: timeline ? shotTracks(timeline) : undefined,
+    }).catch((error) => {
+      /* 页面报错（如模块顶层 TDZ）带上出错文件行：出片前检查据此回灌给 Agent。原始栈仍写 stderr。 */
+      process.stderr.write(String(error?.stack ?? error) + '\n')
+      throw new Error(describeRenderError(error, workDir))
     })
     const budget = stillsBudget?.enforced
       ? { stillsBudget: { used: stillsBudget.used, limit: stillsBudget.limit, remaining: stillsBudget.remaining } }

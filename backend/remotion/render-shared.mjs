@@ -11,7 +11,7 @@
  */
 
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { createReadStream, existsSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import os from 'node:os'
 import net from 'node:net'
@@ -209,6 +209,76 @@ export async function cleanup(workDir) {
  */
 export function emitResult(payload) {
   writeStdout(JSON.stringify(payload) + '\n')
+}
+
+/**
+ * 把渲染报错整理成「一句错误 + 出错文件行」，给出片前检查回灌给 Agent。
+ *
+ * <p>页面里抛的错（如模块顶层 TDZ：Cannot access 'X' before initialization）由 Remotion
+ * 按 source map 还原成 {@code symbolicatedStackFrames}；取第一帧不在依赖里的位置。没有还原帧时
+ * 从原始栈里找第一个 .tsx/.ts/.jsx/.js 位置。路径一律相对工程目录，不带本机绝对路径。</p>
+ *
+ * @param error   渲染抛出的错误
+ * @param workDir 渲染用的工程副本目录（用来把绝对路径换成相对路径）
+ * @returns 精简后的报错文本
+ */
+export function describeRenderError(error, workDir) {
+  const message = String(error?.message ?? error ?? '渲染失败').split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 3).join(' ')
+  const location = renderErrorLocation(error, workDir)
+  return location ? `${message}（位置：${location}）` : message
+}
+
+function renderErrorLocation(error, workDir) {
+  const frames = Array.isArray(error?.symbolicatedStackFrames) ? error.symbolicatedStackFrames : []
+  for (const frame of frames) {
+    const file = relativeSource(frame?.originalFileName, workDir)
+    if (file && Number.isInteger(frame?.originalLineNumber)) return `${file} 第 ${frame.originalLineNumber} 行`
+  }
+  const stack = typeof error?.stack === 'string' ? error.stack : ''
+  for (const match of stack.matchAll(/([^\s()]+\.(?:tsx|ts|jsx|js|mjs)):(\d+)(?::\d+)?/g)) {
+    const file = relativeSource(match[1], workDir)
+    if (file) return `${file} 第 ${match[2]} 行`
+  }
+  /* 选合成（--meta-only）时页面抛的错常常一帧栈都没有：TDZ 报错按名字回源码里找它的声明。 */
+  const tdz = /Cannot access '([A-Za-z_$][\w$]*)' before initialization/.exec(String(error?.message ?? ''))
+  return tdz ? declarationLocation(tdz[1], workDir) : null
+}
+
+/** 在工程源码（src/ 与根目录，跳过依赖与点目录）里找 {@code name} 的 const/let/class/function 声明位置。 */
+function declarationLocation(name, workDir) {
+  if (typeof workDir !== 'string' || !workDir) return null
+  const pattern = new RegExp(`^\\s*(?:export\\s+)?(?:const|let|class|function)\\s+${name.replace(/\$/g, '\\$')}\\b`)
+  const queue = ['']
+  let seen = 0
+  while (queue.length && seen < 400) {
+    const dir = queue.shift()
+    let entries
+    try { entries = readdirSync(path.join(workDir, dir), { withFileTypes: true }) } catch { continue }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.isSymbolicLink()) continue
+      const rel = dir ? `${dir}/${entry.name}` : entry.name
+      if (entry.isDirectory()) { if (!dir || dir.split('/').length < 4) queue.push(rel); continue }
+      if (!/\.(?:tsx|ts|jsx|js|mjs)$/.test(entry.name)) continue
+      seen += 1
+      let lines
+      try { lines = readFileSync(path.join(workDir, rel), 'utf8').split('\n') } catch { continue }
+      const index = lines.findIndex((line) => pattern.test(line))
+      if (index >= 0) return `${rel} 第 ${index + 1} 行声明了 ${name}，但在这之前就被用到`
+    }
+  }
+  return null
+}
+
+/** 把 source map 里的文件名换成工程内相对路径；依赖、打包产物与工程外的文件返回 null。 */
+function relativeSource(name, workDir) {
+  if (typeof name !== 'string' || !name) return null
+  let file = name.replace(/^webpack:\/\/[^/]*\//, '').replace(/^file:\/\//, '').replace(/\\/g, '/')
+  const root = typeof workDir === 'string' && workDir ? workDir.replace(/\\/g, '/').replace(/\/$/, '') + '/' : null
+  if (root && file.startsWith(root)) file = file.slice(root.length)
+  file = file.replace(/^\.\//, '')
+  if (file.startsWith('/') || /^[A-Za-z]:\//.test(file) || file.startsWith('..')) return null
+  if (/(^|\/)node_modules\//.test(file) || /^(webpack|http|https):/.test(file) || file.startsWith('.fengmotion-')) return null
+  return file
 }
 
 /* 模块加载时保存真正的 stdout 写入：routeLogsToStderr 之后只有 emitResult 还能写 stdout。 */

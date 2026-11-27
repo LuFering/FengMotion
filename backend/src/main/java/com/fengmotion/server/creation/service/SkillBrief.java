@@ -102,9 +102,10 @@ public final class SkillBrief {
             if (forced.isPresent()) return new Plan(Mode.FORCED, forced.get(), List.of(forced.get()));
             log.info("指定的技能 {} 已停用或不存在，本轮按自动处理", requested);
         }
-        if (requested == null || CreateRequest.SKILL_AUTO.equals(requested)) {
+        /* 只有「不带字段」才沿用：用户在输入框显式选了「自动」，就是要重新按需求匹配（第九轮 F1）。 */
+        if (requested == null) {
             Choice previous = readChoice(projectRoot).orElse(null);
-            if (previous != null && CreateRequest.SKILL_NONE.equals(previous.skillId()) && requested == null) return Plan.none();
+            if (previous != null && CreateRequest.SKILL_NONE.equals(previous.skillId())) return Plan.none();
             if (previous != null) {
                 var kept = enabled.stream().filter(s -> s.id().equals(previous.skillId())).findFirst();
                 if (kept.isPresent()) return new Plan(Mode.KEPT, kept.get(), List.of(kept.get()));
@@ -209,7 +210,49 @@ public final class SkillBrief {
         };
         if (used != null) writeChoice(projectRoot, used.id(), used.name());
         else if (CreateRequest.SKILL_NONE.equals(requested)) writeChoice(projectRoot, CreateRequest.SKILL_NONE, null);
+        /* 显式「自动」而 Agent 没选技能：清掉旧的沿用记录，下一轮不会又悄悄回到旧技能。 */
+        else if (CreateRequest.SKILL_AUTO.equals(requested)) clearChoice(projectRoot);
         return Optional.ofNullable(used);
+    }
+
+    /**
+     * 项目当前沿用的技能（给输入框显示「沿用：xxx」，契约 skills.md §3.1）。
+     *
+     * <p>与 {@link #plan} 不带字段时的判定一致：记的技能已停用 / 删除时按自动处理，返回空；
+     * 记的是「不用」时返回 none。</p>
+     *
+     * @param projectRoot 项目根
+     * @param catalog     技能清单；为 null 时为空
+     * @return 沿用的选择
+     */
+    public static Optional<Kept> kept(Path projectRoot, SkillCatalog catalog) {
+        if (catalog == null) return Optional.empty();
+        Choice previous = readChoice(projectRoot).orElse(null);
+        if (previous == null) return Optional.empty();
+        if (CreateRequest.SKILL_NONE.equals(previous.skillId())) return Optional.of(new Kept(CreateRequest.SKILL_NONE, null));
+        try {
+            return catalog.enabled().stream().filter(s -> s.id().equals(previous.skillId())).findFirst()
+                    .map(s -> new Kept(s.id(), s.name()));
+        } catch (RuntimeException failure) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 项目当前沿用的选择。
+     *
+     * @param skillId 技能 id，或 {@code none}
+     * @param name    技能名（none 时为 null）
+     */
+    public record Kept(String skillId, String name) { }
+
+    static void clearChoice(Path projectRoot) {
+        try {
+            if (projectRoot == null || Files.isSymbolicLink(projectRoot.resolve(".fengmotion"))) return;
+            Files.deleteIfExists(projectRoot.resolve(CHOICE));
+        } catch (IOException | RuntimeException failure) {
+            log.warn("未能清除技能沿用记录：{}", failure.getMessage());
+        }
     }
 
     private static Optional<String> readUsed(Path workspace) {

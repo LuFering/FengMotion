@@ -170,7 +170,7 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
         onRemove={(index) => setAttachments((old) => old.filter((_, i) => i !== index))}
       />
       {/* 技能选择：与首页、工作台同一控件；没有已启用的技能时整行不出现 */}
-      <div className="fm-skill-row"><SkillPicker choiceKey={props.activeSessionId} disabled={pending || submitting || Boolean(creationRun)} /></div>
+      <div className="fm-skill-row"><SkillPicker choiceKey={props.activeSessionId} projectId={activeThread?.projectId} disabled={pending || submitting || Boolean(creationRun)} /></div>
       <LeiBoxComposer
         /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
         placeholder={composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}

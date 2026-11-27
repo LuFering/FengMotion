@@ -1,17 +1,19 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { listSkills, type AvailableSkill } from '@/api/skills'
+import { getProjectSkillChoice, listSkills, type AvailableSkill, type ProjectSkillChoice } from '@/api/skills'
 
 /**
  * 输入框里的技能选择（契约 skills.md §3）。
  *
- * - `auto`（默认）：请求里不带 skill —— 后端沿用项目已选用的技能，没有就把清单交给 Agent 自己判断；
+ * - `inherit`（默认，没做过选择）：请求里不带 skill —— 后端沿用项目已选用的技能，没有就自动匹配；
+ *   控件显示「沿用：xxx」（项目沿用的技能，见 {@link useProjectSkillChoice}），没有沿用时显示「自动」；
+ * - `auto`：用户显式选了「自动」—— 请求带 `skill: 'auto'`，后端重新按需求匹配、不沿用旧技能；
  * - `none`：本轮不用技能；
  * - 技能 id：本轮强制按它做。
  *
  * 选择按会话记（首页还没有会话，用 {@link HOME_KEY}，建好会话时由 {@link moveSkillChoice} 转过去）。
- * 只存在内存里：刷新后回到「自动」，而「自动」在后端会沿用项目已选用的技能 —— 不会丢掉流程。
+ * 只存在内存里：刷新后回到「沿用」—— 控件照项目实际沿用的技能显示，与回复上的标注一致（第九轮 F1）。
  */
-export type SkillChoice = 'auto' | 'none' | string
+export type SkillChoice = 'inherit' | 'auto' | 'none' | string
 
 export const HOME_KEY = '__home__'
 
@@ -20,12 +22,12 @@ const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
 
 export function getSkillChoice(key: string | null | undefined): SkillChoice {
-  return (key && choices.get(key)) || 'auto'
+  return (key && choices.get(key)) || 'inherit'
 }
 
 export function setSkillChoice(key: string | null | undefined, choice: SkillChoice) {
   if (!key) return
-  if (choice === 'auto') choices.delete(key)
+  if (choice === 'inherit') choices.delete(key)
   else choices.set(key, choice)
   emit()
 }
@@ -38,9 +40,36 @@ export function moveSkillChoice(from: string, to: string) {
   emit()
 }
 
-/** 创作请求里的 skill 字段：自动不带（undefined），其余原样。 */
+/** 创作请求里的 skill 字段：沿用不带（undefined，后端沿用项目技能），其余（含显式「自动」）原样。 */
 export function skillRequestField(choice: SkillChoice): { skill?: string } {
-  return choice === 'auto' ? {} : { skill: choice }
+  return choice === 'inherit' ? {} : { skill: choice }
+}
+
+export interface SkillPickerModel {
+  value: string
+  options: { value: string; label: string }[]
+}
+
+/**
+ * 控件显示什么、有哪些选项（纯函数，便于单测）。
+ *
+ * - 项目沿用某技能：首项「沿用：名称」（默认选中），其后「自动」、各技能、「不用技能」；
+ * - 项目沿用「不用」：首项「沿用：不用技能」；
+ * - 没有沿用：没有「沿用」项，默认显示「自动」（与不带字段时后端的行为一致）。
+ * 选了的技能后来被停用 / 删除：回到默认（后端同样不认）。
+ */
+export function skillPickerModel(choice: SkillChoice, skills: AvailableSkill[], kept: ProjectSkillChoice | null): SkillPickerModel {
+  const keptSkill = kept?.skillId && kept.skillId !== 'none' ? skills.find((s) => s.id === kept.skillId) ?? null : null
+  const keptLabel = keptSkill ? `沿用：${keptSkill.name}` : kept?.skillId === 'none' ? '沿用：不用技能' : null
+  const options = [
+    ...(keptLabel ? [{ value: 'inherit', label: keptLabel }] : []),
+    { value: 'auto', label: '自动' },
+    ...skills.map((s) => ({ value: s.id, label: s.name })),
+    { value: 'none', label: '不用技能' },
+  ]
+  const fallback = keptLabel ? 'inherit' : 'auto'
+  const known = choice === 'auto' || choice === 'none' || skills.some((s) => s.id === choice)
+  return { value: choice === 'inherit' || !known ? fallback : choice, options }
 }
 
 export function useSkillChoice(key: string | null | undefined): [SkillChoice, (c: SkillChoice) => void] {
@@ -76,9 +105,37 @@ export function useEnabledSkills(): AvailableSkill[] | null {
   return list === null ? null : list.filter((s) => s.enabled)
 }
 
+/* ── 项目当前沿用的技能：按项目缓存，项目切换与每轮结束（控件重新可用）时重读 ─────────── */
+
+const kept = new Map<string, ProjectSkillChoice | null>()
+const keptListeners = new Set<() => void>()
+
+export function refreshProjectSkill(projectId: string): Promise<void> {
+  return getProjectSkillChoice(projectId)
+    .then((choice) => { kept.set(projectId, choice && typeof choice === 'object' ? choice : null) })
+    /* 读不到（旧后端没有这个接口、离线）按「没有沿用」显示：控件回到「自动」，创作照常（后端照旧沿用）。 */
+    .catch(() => { kept.set(projectId, null) })
+    .finally(() => keptListeners.forEach((l) => l()))
+}
+
+/**
+ * 项目当前沿用的技能；没有项目、还没读到或没有沿用时为 null。
+ *
+ * @param refreshKey 变化时重读（传「控件是否可用」：一轮创作结束、控件重新可用时，沿用的技能可能变了）
+ */
+export function useProjectSkillChoice(projectId: string | null | undefined, refreshKey?: unknown): ProjectSkillChoice | null {
+  const value = useSyncExternalStore(
+    (l) => { keptListeners.add(l); return () => keptListeners.delete(l) },
+    () => (projectId ? kept.get(projectId) ?? null : null),
+  )
+  useEffect(() => { if (projectId) void refreshProjectSkill(projectId) }, [projectId, refreshKey])
+  return value
+}
+
 /** 测试用：清空缓存。 */
 export function resetSkillState() {
   choices.clear()
+  kept.clear()
   skills = null
   loading = null
 }

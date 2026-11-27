@@ -580,7 +580,7 @@ public class ProjectCreationService {
             var agentResult = draftOnly && draftRequest.target() != null
                     ? sourceTargets.run(root, draftRequest, instruction, resources, agent, projectId)
                     : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
-                            draftOnly ? null : filmRenders::readMeta);
+                            draftOnly ? null : filmRenders::readMeta, draftOnly ? null : filmRenders::probeRenderable);
             reply = agentResult.reply();
             // 新项目尚无入口也能正常追问；先判断是否改动，再校验可渲染性。
             if (!agentResult.changed()) {
@@ -606,6 +606,12 @@ public class ProjectCreationService {
                 }
                 return new CreateOutcome(CreateOutcome.EDITED, reply, agentResult.elapsedMs(),
                         null, null, null, resources.resolved(), null, agentResult.stillsUsed(), null, agentResult.skill());
+            }
+
+            /* 出片前检查回灌一次后仍渲染不出来：不再跑注定失败的整片渲染，直接以白话原因结束。
+               改动已随工作副本写回项目，用户可以接着改。 */
+            if (agentResult.renderCheck() != null && agentResult.renderCheck().failed()) {
+                throw RenderCheck.failure(agentResult.renderCheck());
             }
 
             creationStates.write(root, creationStates.state("running", intent, reply, effectiveRefs, null, null, null, requestId, "rendering"));

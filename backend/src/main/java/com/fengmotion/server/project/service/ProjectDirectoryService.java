@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v13 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v14 -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -469,7 +469,12 @@ public class ProjectDirectoryService {
 
                 ## 看几帧自检（不出视频、不登记版本）
 
-                想确认文字落位、颜色、动画起止，用这条命令渲染指定帧为 PNG（在项目目录里执行）：
+                **改完工程、结束这一轮之前，至少跑一次这条命令并打开图片看一眼**（哪怕只截一帧）：
+                没截过帧就交付等于没确认片子能渲染出来 —— 曾经有一轮在模块顶层用了下方才声明的组件，
+                一帧没截就结束，出片时直接报错，用户白等几分钟。这一条不因「改动很小」「很有把握」而省略；
+                自检次数用完时才可以不截（照下面说明结束）。
+
+                也用它确认文字落位、颜色、动画起止，渲染指定帧为 PNG（在项目目录里执行）：
 
                 ```bash
                 %s
@@ -479,6 +484,7 @@ public class ProjectDirectoryService {
                   入口与 composition 从 `film.config.json` 读。输出 `frame-00000.png` 这样的文件，打开图片看即可。
                 - `--out-dir` 用 `qa/passes/NN` 这类目录，不能放进 `src/`、`public/`。
                 - 一次通常 10~60 秒。**不要**自己用 esbuild / webpack / Playwright 打包截帧，也不要 mock remotion。
+                - 命令报错（结果 `ok:false`）说明画面渲染不出来：按报错里的文件和行修好，再截一次确认，不要带着报错交付；
                 - 先想清楚要验证什么再挑帧（开头、动画中段、结尾各一帧通常就够），不必大批量抽帧；
                   多镜头的片子一轮里每镜挑 1–2 帧，一次看全，而不是一镜一轮。
                 - 自检是你的工作过程：看完按结果改画面，**不要在给用户的回复里提**看了几帧、怎么看的。

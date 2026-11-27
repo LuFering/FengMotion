@@ -197,6 +197,24 @@ public class ProjectFilmRenderService {
         return new RequirementChecks.Meta(meta.durationInFrames(), meta.width(), meta.height(), meta.fps());
     }
 
+    /**
+     * 出片前的可渲染性检查：在 Agent 的工作副本里渲染首、中、尾 3 帧 PNG（见 {@link RenderCheck}）。
+     *
+     * <p>和 Agent 自检同一个截帧入口：打包、选合成、页面求值都走一遍，但不出视频、不登记版本。
+     * 渲染不了抛 {@link ApiException}（render_failed / film_config_* 等），由调用方决定是否回灌。</p>
+     *
+     * @param workspace 工作副本根
+     * @return 渲染了哪些帧
+     */
+    List<Integer> probeRenderable(Path workspace) {
+        var config = configs.read(workspace);
+        int duration = config.shotTimeline() != null ? config.shotTimeline().durationInFrames()
+                : renderer.inspectMeta(workspace, config).durationInFrames();
+        List<Integer> frames = RenderCheck.frames(duration);
+        renderer.renderStills(workspace, config, frames, workspace.resolve(RenderCheck.OUT_DIR));
+        return frames;
+    }
+
     void requireProject(String projectId) {
         projects.findById(projectId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
     }

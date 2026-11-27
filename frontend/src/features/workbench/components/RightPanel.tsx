@@ -242,7 +242,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                      onChange={(e) => { addUploadFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             )}
             {/* 技能选择：与首页、对话同一控件，记在当前会话上；没有已启用的技能时整行不出现 */}
-            <div className="fm-skill-row"><SkillPicker choiceKey={currentSession?.id} disabled={engineeringBusy} /></div>
+            <div className="fm-skill-row"><SkillPicker choiceKey={currentSession?.id} projectId={projectId} disabled={engineeringBusy} /></div>
             <LeiBoxComposer
               /* 「引用资源 / 清空引用」并进输入框内左下的「+」（R5 F4-1），不再在输入区上方单占一行 */
               addMenu={[

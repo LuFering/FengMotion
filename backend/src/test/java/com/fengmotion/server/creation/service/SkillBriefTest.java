@@ -117,6 +117,36 @@ class SkillBriefTest {
     }
 
     @Test
+    @DisplayName("第九轮 F1：显式选「自动」重新匹配、不沿用；Agent 没选技能时清掉沿用记录")
+    void explicitAutoDoesNotKeepPreviousSkill() {
+        String id = catalog.list().get(0).id();
+        SkillBrief.writeChoice(project, id, "promo-video-maker");
+        assertEquals(SkillBrief.Mode.KEPT, SkillBrief.plan(null, project, catalog).mode(), "不带字段照旧沿用");
+        var plan = SkillBrief.install(SkillBrief.plan("auto", project, catalog), workspace, catalog);
+        assertEquals(SkillBrief.Mode.AUTO, plan.mode());
+        assertTrue(SkillBrief.settle(plan, "auto", workspace, project).isEmpty());
+        assertTrue(SkillBrief.kept(project, catalog).isEmpty(), "沿用记录已清");
+        assertEquals(SkillBrief.Mode.AUTO, SkillBrief.plan(null, project, catalog).mode());
+    }
+
+    @Test
+    @DisplayName("第九轮 F1：沿用查询——记的技能、记的「不用」、停用后按没有沿用")
+    void keptReportsTheProjectChoice() {
+        assertTrue(SkillBrief.kept(project, catalog).isEmpty());
+        String id = catalog.list().get(0).id();
+        SkillBrief.writeChoice(project, id, "promo-video-maker");
+        var kept = SkillBrief.kept(project, catalog).orElseThrow();
+        assertEquals(id, kept.skillId());
+        assertEquals(catalog.list().get(0).name(), kept.name());
+        catalog.setEnabled(id, false);
+        assertTrue(SkillBrief.kept(project, catalog).isEmpty(), "停用后与 plan 一致：按自动处理");
+        catalog.setEnabled(id, true);
+        SkillBrief.writeChoice(project, "none", null);
+        assertEquals("none", SkillBrief.kept(project, catalog).orElseThrow().skillId());
+        assertTrue(SkillBrief.kept(project, null).isEmpty());
+    }
+
+    @Test
     @DisplayName("不用：本轮不列技能；记下 none，下一轮不沿用旧技能；显式选「自动」又能列出")
     void noneOverridesKeptChoice() {
         String id = catalog.list().get(0).id();

@@ -18,10 +18,11 @@ after(async () => { await server?.close() })
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
 
-test('技能选择默认「自动」，自动不往请求里带 skill 字段（后端沿用项目已选用的技能）', () => {
+test('技能选择默认「沿用」，沿用不往请求里带 skill 字段（后端沿用项目已选用的技能）；显式「自动」带 auto', () => {
   choice.resetSkillState()
-  assert.equal(choice.getSkillChoice('s1'), 'auto')
-  assert.deepEqual(choice.skillRequestField('auto'), {})
+  assert.equal(choice.getSkillChoice('s1'), 'inherit')
+  assert.deepEqual(choice.skillRequestField('inherit'), {})
+  assert.deepEqual(choice.skillRequestField('auto'), { skill: 'auto' })
   assert.deepEqual(choice.skillRequestField('none'), { skill: 'none' })
   assert.deepEqual(choice.skillRequestField('abc.123'), { skill: 'abc.123' })
 })
@@ -32,10 +33,10 @@ test('选择按会话记；首页选的技能建好会话后转给新会话', ()
   choice.setSkillChoice('other', 'none')
   choice.moveSkillChoice(choice.HOME_KEY, 'new-session')
   assert.equal(choice.getSkillChoice('new-session'), 'pkg.skill1')
-  assert.equal(choice.getSkillChoice(choice.HOME_KEY), 'auto')
+  assert.equal(choice.getSkillChoice(choice.HOME_KEY), 'inherit')
   assert.equal(choice.getSkillChoice('other'), 'none')
-  choice.setSkillChoice('new-session', 'auto')
-  assert.equal(choice.getSkillChoice('new-session'), 'auto')
+  choice.setSkillChoice('new-session', 'inherit')
+  assert.equal(choice.getSkillChoice('new-session'), 'inherit')
 })
 
 test('样帧选择消息可往返；普通消息、表单答案都不算样帧选择', () => {
