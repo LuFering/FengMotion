@@ -1,6 +1,5 @@
 import { TargetSummaryPill } from '@/features/chat/components/TargetSummaryPill'
 import { versionSeriesOf, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
-import { ReferenceChips } from '@/features/workbench/components/rightpanel/ReferenceChips'
 import type { AgentReference } from '@/api/studioApi'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { TimeSpan } from '@/features/workbench/model/timeRange'
@@ -34,8 +33,8 @@ export interface ComposeContextBarProps {
   sessionDraft: { draft: SessionDraft; updateDraft: (updater: Partial<SessionDraft> | ((prev: SessionDraft) => Partial<SessionDraft>)) => SessionDraft; flushText: (text: string) => void; clearDraft: () => void; key: string }
 }
 
-/** 输入框上方的发送上下文条：展示本次修改的目标、版本和意图，并列出可增删、定位的参考素材。 */
-export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveReference, onResetScope, onRestoreVersion, onToggleReferenceRole, onUpdateReference, onViewLead, preview, projectId, projectVersion, projectVersionNumber, references, sessionDraft, locked = false }: ComposeContextBarProps) {
+/** 输入框上方只展示发送目标与意图；引用管理在输入框内的工具行。 */
+export function ComposeContextBar({ onClearRange, onResetScope, onRestoreVersion, onViewLead, preview, projectId, projectVersion, projectVersionNumber, references, sessionDraft, locked = false }: ComposeContextBarProps) {
   return (
     <div className="wb-compose-context" data-locked={locked || undefined}>
       {/* 仅锁定目标操作，引用列表继续保留滚轮、键盘滚动和读屏访问。 */}
@@ -57,6 +56,7 @@ export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveRef
         hasProject={Boolean(projectId)}
         rangeSpan={sessionDraft.draft.targetSnapshot?.rangeSpan ?? null}
         references={references}
+        showReferenceCount={false}
         onClearRange={onClearRange}
         onResetScope={onResetScope}
         onRestoreVersion={onRestoreVersion}
@@ -78,8 +78,6 @@ export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveRef
         }}
       />
       </div>
-      {/* 目标只在胶囊一处出现（R5 F3-2）；引用条只列上下文引用。「引用资源 / 清空」在输入框内的「+」（R5 F4-1） */}
-      <ReferenceChips references={references} locked={locked} onRemoveReference={onRemoveReference} onLocateReference={onLocateReference} onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={onUpdateReference} />
     </div>
   )
 }

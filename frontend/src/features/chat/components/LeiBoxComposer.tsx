@@ -159,6 +159,8 @@ export interface LeiBoxComposerProps {
    * 带这些菜单项的「+」。不传 = 照旧显示官方「+」（对话页）。
    */
   addMenu?: ComposerAddMenuItem[]
+  /** 外部显式请求聚焦；异步输入框就绪后处理一次，普通重渲染不抢焦点。 */
+  focusRequestKey?: number
 }
 
 /** 输入框「+」菜单的一项。 */
@@ -197,11 +199,13 @@ export function LeiBoxComposer({
   onUserInput,
   placeholder,
   addMenu,
+  focusRequestKey = 0,
 }: LeiBoxComposerProps) {
   const customAdd = Boolean(addMenu && addMenu.length > 0)
   const hostRef = useRef<HTMLDivElement>(null)
   const instanceRef = useRef<ReturnType<MountFn> | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const handledFocusRequest = useRef(0)
   const latestTextRef = useRef<string>(draft ?? '')
   const draftRef = useRef(draft)
   const draftChangeRef = useRef(onDraftChange)
@@ -424,6 +428,14 @@ export function LeiBoxComposer({
       composer.style.removeProperty('--lbx-engine-status')
     }
   }, [engineStatusLabel, textareaReady, remountTick])
+
+  useEffect(() => {
+    if (!textareaReady || busy || focusRequestKey <= 0 || handledFocusRequest.current === focusRequestKey) return
+    const textarea = textareaRef.current
+    if (!textarea) return
+    handledFocusRequest.current = focusRequestKey
+    textarea.focus({ preventScroll: true })
+  }, [focusRequestKey, textareaReady, busy])
 
   /* 上下文数据后到（一轮跑完才有），所以单独一个 effect 推给官方组件。
      官方 update() 内部会整包合并并重渲染，圆圈与它自己的分档面板一起刷新。 */

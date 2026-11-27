@@ -81,7 +81,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
     : undefined
 
   return (
-    <div className="fw-scroll open-workbench-thread" ref={scrollRef}>
+    <div className="fw-scroll open-workbench-thread" ref={scrollRef} role="region" aria-label="对话消息" tabIndex={0}>
       <div className="open-workbench-messages" ref={contentRef}>
         {/* 消息：AI 不用气泡，用户用 --soft 底（fm-components §9） */}
         {/* 历史读取中状态 */}
@@ -100,13 +100,13 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
             <div className="text-[11px] text-[var(--tx3)] max-w-[220px] mb-3 leading-relaxed">
               {currentSession.messagesError}
             </div>
-            <button
+            <Button variant="secondary" size="sm"
               type="button"
               onClick={() => onRetryMessages?.(currentSession.id)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md bg-[var(--hole)] border border-[var(--line)] text-[var(--tx)] hover:bg-[var(--hover)] transition-colors cursor-pointer"
             >
               <UiIcon icon={SemIcons.refresh} size="xs" /> 重新加载
-            </button>
+            </Button>
           </div>
         ) : messages.length === 0 ? (
           /* 真实空会话引导 */
@@ -300,17 +300,17 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
         )}
       </div>
       {away ? (
-        <button type="button" className="cv3-to-bottom wb-to-bottom" aria-label="回到最新" title="回到最新" onClick={() => toBottom('smooth')}>
-          <UiIcon icon={SemIcons.collapse} size="md" />
-        </button>
+        <Button variant="secondary" size="sm" type="button" className="cv3-to-bottom wb-to-bottom" aria-label="回到最新" onClick={() => toBottom(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')}>
+          <UiIcon icon={SemIcons.collapse} size="sm" />回到最新
+        </Button>
       ) : null}
     </div>
   )
 }
 
-/** 折叠阈值：约 8 行正文（13px / 22px 行高）。超过 9 行才折，免得只藏一行 */
-const FOLD_PX = 176
-const FOLD_MIN_OVERFLOW = 200
+/** 较长的历史回复收起，最新回复完整展示；用户正在读的这一轮不截断。 */
+const FOLD_PX = 220
+const FOLD_MIN_OVERFLOW = 264
 
 /**
  * 工作台左栏里的一轮 AI 回复：与对话页同一个 AiMessageBlock，另加两处工作台专属表现 ——
@@ -328,11 +328,12 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
   const [overflow, setOverflow] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const live = block.m.streaming === true || block.turn?.running === true
+  const collapsible = !live && !block.isLast
   useEffect(() => {
     const bodies = wrapRef.current?.querySelectorAll<HTMLElement>('.ai-answer-body')
     const body = bodies && bodies.length > 0 ? bodies[bodies.length - 1] : null
     if (!body) return
-    if (live || expanded) { body.removeAttribute('data-wb-fold'); return }
+    if (!collapsible || expanded) { body.removeAttribute('data-wb-fold'); return }
     body.style.setProperty('--wb-fold-h', `${FOLD_PX}px`)
     const ro = new ResizeObserver(() => {
       const tall = body.scrollHeight > FOLD_MIN_OVERFLOW
@@ -342,7 +343,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
     })
     ro.observe(body)
     return () => ro.disconnect()
-  }, [live, expanded, block.m.text])
+  }, [collapsible, expanded, block.m.text])
 
   const version = renderOutcome?.kind === 'rendered' ? renderOutcome.version : null
   const current = version !== null ? versionVisuals.find((v) => v.revision === version) ?? null : null
@@ -381,7 +382,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
     </section>
   ) : null
   const tail = shippedCard ?? draftCta ?? card
-  const toggle = !live && (overflow || expanded) ? (
+  const toggle = collapsible && (overflow || expanded) ? (
     <Button size="xs" variant="ghost" className="wb-fold-toggle" aria-expanded={expanded}
       onClick={() => setExpanded((v) => !v)}>{expanded ? '收起全文' : '展开全文'}</Button>
   ) : null

@@ -100,8 +100,9 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .wb-console-session-select:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 /* 页签行跟着上移，省下的一段高度全给消息流和输入框。 */
 #pane-flow .wb-a2.wb-studio .fw-panel .fw-panel-hd { padding: 0 16px 4px; border-bottom: 0; }
-#pane-flow .wb-a2.wb-studio .open-workbench-thread { flex: 1; min-height: 0; overflow-y: auto; }
-#pane-flow .wb-a2.wb-studio .open-workbench-messages { display: flex; flex-direction: column; gap: 16px; padding: 16px 20px 24px; }
+#pane-flow .wb-a2.wb-studio .open-workbench-thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+#pane-flow .wb-a2.wb-studio .open-workbench-thread:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+#pane-flow .wb-a2.wb-studio .open-workbench-messages { display: flex; flex-direction: column; gap: 16px; padding: 16px 16px 20px; }
 #pane-flow .wb-a2.wb-studio .open-workbench-empty { padding: 20px 0 8px; }
 #pane-flow .wb-a2.wb-studio .open-workbench-empty b { color: var(--tx); font-size: 14px; font-weight: 600; }
 #pane-flow .wb-a2.wb-studio .open-workbench-empty p { color: var(--tx2); font-size: 12px; line-height: 1.6; margin: 8px 0 0; }
@@ -121,85 +122,85 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   opacity: 0 !important;
 }
 
-#pane-flow .wb-a2.wb-studio .fw-compose { flex: none; padding: 4px 14px 10px; border-top: 0; }
-/* 锁定态：目标操作变暗、不可点，引用列表仍能滚动阅读，输入框一并降低存在感；
-   不只靠颜色 —— 下方有一句原因（.fw-compose-note）。 */
-#pane-flow .wb-a2.wb-studio .wb-compose-context[data-locked] .wb-compose-target { opacity: .45; filter: saturate(.4); pointer-events: none; }
-#pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .wb-keep-summary { opacity: .45; pointer-events: none; }
-/* 输入框内部在 shadow DOM 里（LeiBoxComposer），发送键的禁用态外部改不到：宿主整体去色降透明，
-   连同发送键一眼看出不可用；真正的拦截在组件自身（busy && !canStop 时宿主锁定）。 */
-#pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .lbx-host { opacity: .5; filter: grayscale(1); cursor: not-allowed; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context {
-  margin-bottom: 8px; padding: 10px 11px 8px;
-  border: 1px solid var(--line); border-radius: 10px;
-  background: color-mix(in srgb, var(--surf) 60%, transparent);
-}
-#pane-flow .wb-a2.wb-studio .wb-compose-context .wb-target-pill-wrap { margin-bottom: 6px; }
-/* 目标条（胶囊 + 修改/提问切换）的样式由组件自带的 target-pill.css 统一提供，对话页与工作台共用，这里不再覆盖。 */
-#pane-flow .wb-a2.wb-studio .wb-compose-context button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add {
-  display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 3px 7px;
-  /* 实线细边：虚线是「拖放区」的语言，这里只是一个普通按钮（设计原则：不用虚线装饰）。 */
-  border: 1px solid var(--line2); border-radius: 6px; color: var(--tx2); font-size: 11px;
-}
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add:hover { color: var(--acc-fg, var(--acc)); border-color: var(--acc); background: var(--surf); }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chip { min-height: 26px; padding: 3px 8px; }
-#pane-flow .wb-a2.wb-studio .fw-compose > .fw-ref-chips { margin-bottom: 6px; max-height: 80px; overflow-y: auto; }
-#pane-flow .wb-a2.wb-studio .fw-sheet { padding: 12px; }
-#pane-flow .wb-a2.wb-studio .fw-sheet .wb-input { min-height: 76px; }
-#pane-flow .wb-a2.wb-studio .fw-sheet:focus-within { box-shadow: none; }
+/* 发送目标独立一行；引用与技能收进同一个输入表面。 */
+#pane-flow .wb-a2.wb-studio .fw-compose { flex: none; padding: 10px 16px 14px; border-top: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context { margin: 0 0 8px; padding: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-target { min-width: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .wb-target-pill-wrap { margin: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .tp-bar { width: 100%; gap: 6px; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .tp-target { min-width: 0; flex: 0 1 auto; max-width: 100%; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .tp-target-text { max-width: 100%; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .tp-seg { flex: none; margin-left: auto; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .tp-seg-item { padding-inline: 9px; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context[data-locked] .wb-compose-target,
+#pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .wb-keep-summary { opacity: .55; pointer-events: none; }
 
-/* 发送上下文条：不再是输入框上面再套一张卡（两层框叠在一起），而是贴着输入框的一行：
-   目标胶囊 · 修改/提问 · 去向提示 ……… 引用资源；挂了引用才多出一行引用条。 */
-#pane-flow .wb-a2.wb-studio .wb-compose-context {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-  margin-bottom: 6px; padding: 0 2px;
-  border: 0; border-radius: 0; background: transparent;
+#pane-flow .wb-a2.wb-studio .wb-compose-box {
+  border: 1px solid var(--line2); border-radius: 12px; background: var(--surf);
+  transition: border-color 150ms ease;
+  --lbx-surface: transparent;
+  --lbx-surface-border: 0 solid transparent;
+  --lbx-surface-shadow: none;
+  --lbx-surface-shadow-focus: none;
+  --lbx-composer-radius: 0px;
+  --lbx-empty-height: 40px;
+  --lbx-input-max-height: min(180px, 25vh);
+  --lbx-toolbar-gap: 6px;
+  --lbx-placeholder: var(--tx2);
 }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .wb-target-pill-wrap { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-target { display: flex; flex: 1 1 auto; min-width: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips {
-  flex: 0 1 auto; min-width: 0; margin-left: auto;
-  /* 两行附件完整可读；更多内容独立滚动，不挤进下方技能行和输入框。 */
-  max-height: 100px; padding: 4px; margin-bottom: 0;
-  align-items: center; align-content: flex-start; gap: 6px;
-  overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
-  scroll-padding-block: 4px;
+#pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within { border-color: var(--acc); }
+#pane-flow .wb-a2.wb-studio .wb-compose-tools {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 0;
 }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips:has(.fw-ref-chip) { flex-basis: 100%; margin-left: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chip { min-width: 0; flex-shrink: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-label { min-width: 0; font-size: 11px; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chip > :not(.fw-ref-label) { flex-shrink: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chip button:disabled { cursor: default; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
-/* 去向提示是说明，不是链接：用次要灰字，不用强调色 */
-#pane-flow .wb-a2.wb-studio .wb-compose-context .tp-hint { color: var(--tx3); font-size: 11px; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add {
-  min-height: 28px; padding: 0 11px 0 8px; gap: 4px;
-  border: 1px solid var(--line2); border-radius: 999px; background: transparent;
-  color: var(--tx2); font-size: 11.5px;
-  transition: color 150ms var(--eo, ease-out), border-color 150ms var(--eo, ease-out), background-color 150ms var(--eo, ease-out), transform 150ms var(--eo, ease-out);
+#pane-flow .wb-a2.wb-studio .wb-compose-tools:empty { display: none; }
+#pane-flow .wb-a2.wb-studio .wb-reference-trigger {
+  flex: none; gap: 5px; height: 28px; padding: 0 5px; color: var(--tx2);
+  font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; border-radius: 5px;
 }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add:hover { color: var(--tx); border-color: var(--tx3); background: var(--hover); }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add:active { transform: scale(.97); }
-html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add { border: 1.5px solid var(--line2); box-shadow: 0 2px 0 var(--line2); }
-html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add:active { transform: translateY(1.5px); box-shadow: 0 .5px 0 var(--line2); }
+#pane-flow .wb-a2.wb-studio .wb-reference-trigger:hover,
+#pane-flow .wb-a2.wb-studio .wb-reference-trigger[data-state='open'] { color: var(--tx); background: var(--hover); }
+#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker {
+  margin-left: auto; min-width: 0; max-width: 100%; flex: 0 1 auto; height: 28px;
+  padding: 0 5px; border: 0; background: transparent; color: var(--tx2); box-shadow: none; font-size: 11px;
+}
+#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-label,
+#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { flex: none; }
+#pane-flow .wb-a2.wb-studio .wb-compose-tools button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+#pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .lbx-host { opacity: .65; }
+#pane-flow .wb-a2.wb-studio .fw-compose-note { line-height: 18px; }
+
+/* 引用弹层经共享 Popover portal 挂到 body，不依赖工作台祖先的主题变量。 */
+.wb-reference-popover {
+  width: min(380px, calc(100vw - 24px)); max-height: var(--radix-popover-content-available-height);
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  color: var(--fg); background: var(--surf); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / .16);
+}
+.wb-reference-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.wb-reference-heading strong { font-size: 13px; font-weight: 600; }
+.wb-reference-heading > span, .wb-reference-readonly { font-size: 11px; color: var(--dim); }
+.wb-reference-readonly { margin: 0; }
+.wb-reference-popover .fw-ref-chips {
+  display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 4px;
+  min-height: 0; max-height: min(280px, 45vh); margin: 0; padding: 2px;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+}
+.wb-reference-popover .fw-ref-chip {
+  display: flex; align-items: center; gap: 6px; flex: none; width: 100%; max-width: none;
+  min-height: 40px; padding: 4px 6px; border: 0; border-radius: 5px; background: var(--hole, var(--hover));
+}
+.wb-reference-popover .fw-ref-label {
+  flex: 1; min-width: 0; max-width: none; font-size: 12px; color: var(--fg);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
+}
+.wb-reference-popover .fw-ref-chip > :not(.fw-ref-label) { flex-shrink: 0; }
+.wb-reference-popover .fw-ref-chip button { min-height: 28px; }
+.wb-reference-popover .fw-ref-chips:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 
 /* R5-F2 窄窗：1100–1279 控制台并排但限宽 360，画面不被压缩；<1100 改覆盖抽屉（见 topbar-tabs.css） */
 @media (min-width: 1100px) and (max-width: 1279px) {
-  #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'] {
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'],
+  #pane-flow .wb-a2.wb-studio .wb-projectbar[data-panel='open']:not([data-editor='true']) {
     grid-template-columns: minmax(0, min(var(--open-chat-width, 360px), 360px)) 4px minmax(0, 1fr);
   }
 }
-
-/* 引用单列独立展开；全部文件可读，技能与输入框不会叠在列表上。 */
-#pane-flow .wb-a2.wb-studio .wb-reference-list { flex: 1 0 100%; min-width: 0; color: var(--tx2); font-size: 11px; }
-#pane-flow .wb-a2.wb-studio .wb-reference-list > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px 2px; min-height: 28px; list-style: none; }
-#pane-flow .wb-a2.wb-studio .wb-reference-list > summary > span { margin-left: auto; color: var(--tx3); }
-#pane-flow .wb-a2.wb-studio .wb-reference-list[open] > summary > span { font-size: 0; }
-#pane-flow .wb-a2.wb-studio .wb-reference-list[open] > summary > span::after { content: '收起'; font-size: 11px; }
-#pane-flow .wb-a2.wb-studio .wb-reference-list > summary:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .wb-reference-list .fw-ref-chips { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; max-height: 150px; margin: 0 0 6px; padding: 4px 2px; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .wb-reference-list .fw-ref-chip { width: 100%; max-width: none; min-height: 34px; border-radius: 6px; }
-#pane-flow .wb-a2.wb-studio .wb-reference-list .fw-ref-label { flex: 1; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#pane-flow .wb-a2.wb-studio .wb-reference-list .fw-ref-chip button { height: 26px; }

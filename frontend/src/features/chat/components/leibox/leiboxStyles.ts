@@ -18,6 +18,9 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           /* ── 压缩输入区域最小高度：从 60px 缩为 36px ── */
           textarea.composer-textarea {
             min-height: 36px !important;
+            max-height: var(--lbx-input-max-height, 300px) !important;
+            /* 宿主可给更小高度；不能沿用引擎按 300px 判断后的 overflow:hidden。 */
+            overflow-y: auto !important;
             line-height: 20px !important;
             font-size: 13px !important;
             padding: 0 !important;
@@ -41,6 +44,16 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           [data-message-composer-content] {
             color: var(--theme-fg, inherit);
             padding: 0 !important;
+            max-height: var(--lbx-input-max-height, 300px) !important;
+          }
+          textarea.composer-textarea--empty {
+            height: var(--lbx-empty-height, 60px) !important;
+          }
+          [data-message-composer-surface] .composer-toolbar {
+            margin-top: var(--lbx-toolbar-gap, 10px) !important;
+          }
+          [data-message-composer-content] > span[data-fm-placeholder] {
+            color: var(--lbx-placeholder, var(--theme-text-secondary)) !important;
           }
 
           /* ── 底部操作工具行（加号、权限、模型、发送）微调紧凑 ── */

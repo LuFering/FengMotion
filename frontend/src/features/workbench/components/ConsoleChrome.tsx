@@ -1,6 +1,7 @@
 import { Clock, List, MessageSquare01 } from '@untitledui/icons'
 import type { UntIcon } from '@/shared/icons/UiIcon'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
+import { Button } from '@/shared/ui/button'
 import { type SideTab } from '@/features/workbench/model/workbenchConsole'
 
 /* 控制台三个页签：对话 / 版本 / 记录。
@@ -35,12 +36,23 @@ export function ConsoleChrome({ sideTab, onChange, editing = false }: {
           return (
             <Tooltip key={t.id}>
               <TooltipTrigger asChild>
-                <button type="button" role="tab" aria-selected={active} aria-label={t.label}
+                <Button variant="ghost" type="button" role="tab" aria-selected={active} aria-label={t.label}
+                        tabIndex={active || (editing && t.id === 'chat') ? 0 : -1}
                         className="wb-console-tab" data-active={active || undefined}
-                        onClick={() => onChange(t.id)}>
+                        onClick={() => onChange(t.id)}
+                        onKeyDown={(event) => {
+                          const index = CONSOLE_TABS.findIndex(tab => tab.id === t.id)
+                          const next = event.key === 'ArrowRight' ? (index + 1) % CONSOLE_TABS.length
+                            : event.key === 'ArrowLeft' ? (index + CONSOLE_TABS.length - 1) % CONSOLE_TABS.length
+                            : event.key === 'Home' ? 0 : event.key === 'End' ? CONSOLE_TABS.length - 1 : null
+                          if (next === null) return
+                          event.preventDefault()
+                          onChange(CONSOLE_TABS[next].id)
+                          event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+                        }}>
                   <t.icon size={15} aria-hidden="true" />
                   <span className="wb-console-tab-text">{t.label}</span>
-                </button>
+                </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom" sideOffset={6}>{editing ? `退出编辑，打开${t.label}` : t.label}</TooltipContent>
             </Tooltip>

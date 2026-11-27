@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
 import { RightPanelThread } from '@/features/workbench/components/rightpanel/RightPanelThread'
@@ -6,6 +6,7 @@ import { LeiBoxComposer } from '@/features/chat/components/LeiBoxComposer'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { ComposeContextBar } from '@/features/workbench/components/rightpanel/ComposeContextBar'
+import { ReferenceChips } from '@/features/workbench/components/rightpanel/ReferenceChips'
 import { HistoryVersionNotice } from '@/features/workbench/components/rightpanel/HistoryVersionNotice'
 import { ComposeErrorBar } from '@/features/workbench/components/rightpanel/ComposeErrorBar'
 import { ModifySettingsPanel } from '@/features/workbench/components/rightpanel/ModifySettingsPanel'
@@ -123,11 +124,6 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   const lastSubmitted = useRef<string | null>(null)
   /** 发出后、用户还没再输入时，回到草稿的「刚发出的原话」都是迟来的回写，不收。 */
   const isLateEcho = (text: string) => !typedSinceSubmit.current && lastSubmitted.current !== null && text.trim() === lastSubmitted.current
-  const inputRef = useRef<HTMLTextAreaElement | null>(null)
-  /* 问题/场景带入对话时聚焦输入框：只在切到对话后触发，不抢其他视图的焦点。 */
-  useEffect(() => {
-    if (sideTab === 'chat' && focusChatKey > 0) inputRef.current?.focus()
-  }, [focusChatKey, sideTab])
   const activeRecord = activeTask ? records.find((r) => r.task.id === activeTask.id) ?? null : null
   const activeLive = !!activeTask && (activeTask.status === 'queued' || activeTask.status === 'running' || activeTask.status === 'building')
   const activeDone = !!activeTask && (activeTask.status === 'completed' || activeTask.status === 'failed' || activeTask.status === 'cancelled')
@@ -243,9 +239,15 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                      accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a"
                      onChange={(e) => { addUploadFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             )}
-            {/* 技能选择：与首页、对话同一控件，记在当前会话上；没有已启用的技能时整行不出现 */}
-            <div className="fm-skill-row"><SkillPicker choiceKey={currentSession?.id} projectId={projectId} disabled={engineeringBusy} /></div>
+            <div className="wb-compose-box">
+            <div className="wb-compose-tools">
+              <ReferenceChips references={references} locked={engineeringBusy || replyStreamActive || stopping}
+                onRemoveReference={onRemoveReference} onLocateReference={onLocateReference}
+                onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={onUpdateReference} />
+              <SkillPicker choiceKey={currentSession?.id} projectId={projectId} disabled={engineeringBusy || replyStreamActive || stopping} />
+            </div>
             <LeiBoxComposer
+              focusRequestKey={focusChatKey}
               /* 「引用资源 / 清空引用」并进输入框内左下的「+」（R5 F4-1），不再在输入区上方单占一行 */
               addMenu={[
                 { id: 'pick', label: '引用资源（素材 / 参考片 / 特效）', onSelect: onOpenResourcePicker },
@@ -322,6 +324,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                 })
               }}
             />
+            </div>
             {realModifyError ? (
               <ComposeErrorBar adjustPendingConfirm={adjustPendingConfirm} canConfirmWholeProject={canConfirmWholeProject} onClearRealModifyError={onClearRealModifyError} onConfirmWholeProject={onConfirmWholeProject} realModifyError={realModifyError} />
             ) : null}

@@ -60,6 +60,8 @@ export interface TargetSummaryPillProps {
   isServerSession?: boolean
   /** 界面模式：紧凑（工作台窄栏）或标准（对话区居中） */
   layoutMode?: 'compact' | 'normal'
+  /** 调用方已有独立引用入口时，目标摘要不重复显示素材数量。 */
+  showReferenceCount?: boolean
 }
 
 /** 工作台统一读数 m:ss.s（R5 F4-2，与时间线 / 对比同一把尺子）；精确毫秒见 {@link fmtPrecise}，放悬停 */
@@ -92,6 +94,7 @@ export function TargetSummaryPill({
   hasProject = true,
   isServerSession = true,
   layoutMode = 'compact',
+  showReferenceCount = true,
 }: TargetSummaryPillProps) {
   const [expanded, setExpanded] = useState(false)
   const [confirmRemoveGlobal, setConfirmRemoveGlobal] = useState(false)
@@ -212,7 +215,7 @@ export function TargetSummaryPill({
   }
 
   const extraRefs = (targetSnapshot?.references ?? references).filter((r) => r.role === 'context')
-  if (extraRefs.length > 0) {
+  if (showReferenceCount && extraRefs.length > 0) {
     parts.push(`${extraRefs.length}个素材`)
   }
 
@@ -287,7 +290,7 @@ export function TargetSummaryPill({
             onClick={() => setExpanded((v) => !v)}
           >
             <UiIcon icon={isHistorical ? SemIcons.warning : Target01} size="xs" className="tp-target-icon" />
-            <span className="tp-target-text" title={effectiveRange ? `${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}` : undefined}>{summary}</span>
+            <span className="tp-target-text" title={effectiveRange ? `${summary}（${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}）` : summary}>{summary}</span>
             <UiIcon icon={SemIcons.collapse} size="xs" className={`tp-caret${expanded ? ' is-open' : ''}`} />
           </button>
 
@@ -316,10 +319,18 @@ export function TargetSummaryPill({
                 type="button"
                 role="radio"
                 aria-checked={selectedIntent === o.value}
+                tabIndex={selectedIntent === o.value ? 0 : -1}
                 className="tp-seg-item"
                 data-intent={o.value}
                 title={o.title}
                 onClick={() => onIntentChange(o.value)}
+                onKeyDown={(event) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                  event.preventDefault()
+                  const next = event.key === 'Home' ? 'modify' : event.key === 'End' ? 'query' : selectedIntent === 'modify' ? 'query' : 'modify'
+                  onIntentChange(next)
+                  event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-intent="${next}"]`)?.focus()
+                }}
               >
                 {o.label}
               </button>

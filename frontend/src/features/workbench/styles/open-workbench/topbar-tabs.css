@@ -147,12 +147,10 @@
 }
 #pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: var(--hole); color: var(--tx2); }
 #pane-flow .wb-a2.wb-studio .wb-console-tab:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-/* 页签文字：短名（对话 / 要求 / 执行 / 版本 / 审阅）；控制台窄到放不下时退回只显示图标，
-   名称仍在 tooltip 与 aria-label 里。原先右侧单独再写一遍当前页名，已随文字上页签删除。 */
+/* 三个短页签在窄栏也保留文字，避免版本与记录只能靠猜图标区分。 */
 #pane-flow .wb-a2.wb-studio .wb-console-tab-text { line-height: 1; }
 @container wb-console-tabs (max-width: 330px) {
-  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding: 0; width: 32px; }
-  #pane-flow .wb-a2.wb-studio .wb-console-tab-text { display: none; }
+  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding: 0 8px; gap: 4px; }
 }
 /* 选中态靠「实底 + 主色」表达，不靠一条下划线 ——
    图标按钮没有文字宽度可以挂下划线，实底是唯一一眼可辨的选中形态。 */

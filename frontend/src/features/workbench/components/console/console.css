@@ -46,3 +46,10 @@
 #pane-flow .wb-a2 .wb-fold { display: contents; }
 #pane-flow .wb-a2 .wb-fold .ai-answer-body[data-wb-fold] { max-height: var(--wb-fold-h, 176px); overflow: hidden; }
 #pane-flow .wb-a2 .wb-fold-toggle { align-self: flex-start; }
+
+/* 上翻后有文字的返回入口，位置随可见消息区底边移动。 */
+#pane-flow .wb-a2.wb-studio .wb-to-bottom {
+  width: auto; height: 30px; gap: 5px; padding: 0 10px; font-size: 11px;
+  border-radius: 6px; background: var(--panel); color: var(--tx);
+  border: 1px solid var(--line2); box-shadow: none;
+}

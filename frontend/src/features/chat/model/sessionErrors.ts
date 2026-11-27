@@ -48,7 +48,8 @@ export function messagesErrorMessage(cause: unknown): string {
     if (cause.code === 'network_error') return '无法连接本地服务，历史消息没有读到。请确认后端已启动。'
     if (cause.code === 'not_found') return '服务端没有找到这条会话，可能已被删除。'
     if (cause.code === 'validation_error' && cause.message.trim()) return cause.message
-    return userMessageForError(cause, '历史消息没有读到。')
+    const id = cause.requestId ? `（请求 ID：${cause.requestId}）` : ''
+    return `暂时无法读取历史消息${id}，请重试。`
   }
   return cause instanceof Error ? cause.message : '历史消息没有读到。'
 }
