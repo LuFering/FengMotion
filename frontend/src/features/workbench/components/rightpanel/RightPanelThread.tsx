@@ -50,13 +50,15 @@ export interface RightPanelThreadProps {
   versionVisuals?: StageVisual[]
   onShowPreview?: (visual: StageVisual) => void
   onCompareVersions?: (before: StageVisual, after: StageVisual) => void
+  /** 工作稿有未出片改动时的出片入口（与顶栏同一份）：只挂在最后一轮 */
+  draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
 }
 
 /**
  * 工作台右栏的消息线程：历史加载中/失败/空会话三种状态，用户与 AI 消息及排队请求，
  * 以及本轮结论、执行进度、回复补存和任务结果等随消息流出现的提示。
  */
-export function RightPanelThread({ activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, versionVisuals = [], onShowPreview, onCompareVersions }: RightPanelThreadProps) {
+export function RightPanelThread({ activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, versionVisuals = [], onShowPreview, onCompareVersions, draftRender = null }: RightPanelThreadProps) {
   /* 跟随最新内容与「回到最新」：规则与对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -159,6 +161,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
                 versionVisuals={versionVisuals}
                 onShowPreview={onShowPreview}
                 onCompareVersions={onCompareVersions}
+                draftRender={index === items.length - 1 ? draftRender : null}
                 noChange={(() => {
                   const outcome = getRoundOutcome?.(item.m.taskId)
                   return outcome ? { onDismiss: () => onClearRoundOutcome?.(outcome.userMessageId) } : null
@@ -314,11 +317,12 @@ const FOLD_MIN_OVERFLOW = 200
  * 成片结论用紧凑一行条（播放交给右侧监视器），以及完成后的长回复默认折叠（进行中不折）。
  * 两者都经 AiMessageBlock 的 extra 槽挂进来；左侧头像是跟随鼠标的眼睛机器人（EyeTracker，作者要求保留）。
  */
-function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra'> & {
+function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, draftRender = null, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra'> & {
   renderOutcome: RenderOutcome | null
   versionVisuals: StageVisual[]
   onShowPreview?: (visual: StageVisual) => void
   onCompareVersions?: (before: StageVisual, after: StageVisual) => void
+  draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState(false)
@@ -350,13 +354,24 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
       onPlay={current && onShowPreview ? () => onShowPreview(current) : undefined}
       onCompare={current && previous && onCompareVersions ? () => onCompareVersions(previous, current) : undefined} />
   ) : null
+  /* RC10：修改轮只改工作稿、不自动出片（首轮会自动出片），用户常不知道还要去点出片。
+     最后一轮是「已改工作稿」且工作稿确有未出片改动时，就地给出片按钮（与顶栏「出片」同一入口）。 */
+  const draftCta = renderOutcome?.kind === 'edited' && !block.turn?.running && draftRender?.dirty ? (
+    <section className="rc rc-compact wb-draft-cta" data-kind="edited" aria-label="本轮结果">
+      <span className="rc-meta">已改工作稿，还没出片</span>
+      <Button size="xs" variant="secondary" disabled={draftRender.busy} onClick={draftRender.onRender}>
+        {draftRender.busy ? '出片中…' : '出片生成新版本'}
+      </Button>
+    </section>
+  ) : null
+  const tail = draftCta ?? card
   const toggle = !live && (overflow || expanded) ? (
     <Button size="xs" variant="ghost" className="wb-fold-toggle" aria-expanded={expanded}
       onClick={() => setExpanded((v) => !v)}>{expanded ? '收起' : '展开'}</Button>
   ) : null
   return (
     <div className="wb-fold" ref={wrapRef}>
-      <AiMessageBlock {...block} outcome={null} runVariant="compact" extra={toggle || card ? <>{toggle}{card}</> : undefined}
+      <AiMessageBlock {...block} outcome={null} runVariant="compact" extra={toggle || tail ? <>{toggle}{tail}</> : undefined}
         avatar={<EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />} />
     </div>
   )

@@ -68,6 +68,8 @@ export interface WorkbenchConsoleProps {
   realModifyBusy: boolean
   realModifyError: string
   realRenderBusy: ReturnType<typeof useProjectRender>['realRenderBusy']
+  /** 工作稿有未出片改动时的出片入口（与顶栏「出片」同一份）；左栏修改轮结尾用 */
+  draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
   references: AgentReference[]
   remoteCreationBusy: boolean
   removeReference: ReturnType<typeof useTargetReferences>['removeReference']
@@ -114,7 +116,7 @@ export interface WorkbenchConsoleProps {
  * 工作台左栏（控制台）：页签「对话 / 版本 / 记录」切换内容，「创作要求」是覆盖在左栏上的抽屉；
  * 场景编辑态下只保留页签，内容区不再渲染（出口是编辑器的「返回工作台」或任一页签）。
  */
-export function WorkbenchConsole({ adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onNavigate, openReview, openTaskRecords, pendingSubmits, projectId, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, range, realModifyBusy, realModifyError, realRenderBusy, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setConstraints, setEditMode, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedArtifactId, setSelectedVisual, setSideTab, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, taskReturnTab, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
+export function WorkbenchConsole({ draftRender = null, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onNavigate, openReview, openTaskRecords, pendingSubmits, projectId, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, range, realModifyBusy, realModifyError, realRenderBusy, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setConstraints, setEditMode, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedArtifactId, setSelectedVisual, setSideTab, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, taskReturnTab, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
   return (
     <div className="open-workbench-conversation">
       {/* 标题与页签栏是这一列所有面板共用的底座：
@@ -194,6 +196,7 @@ export function WorkbenchConsole({ adjustPendingConfirm, boundSessionId, cancelQ
                    }}
                    onShowPreview={(visual) => showPreview(visual)}
                    versionVisuals={stage.visuals.filter((x) => x.origin === 'scene')}
+                   draftRender={draftRender}
                    onClearRange={() => { range.reset(); setLoopSpan(false) }}
                    onResetScope={() => { setScope('project'); setTargetReference(currentProjectRef) }}
         />

@@ -54,7 +54,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   engineeringBusy = false,
   onNotice,
   onRetryMessages, isSessionLoading,
-  rangeSpan, onCompareVersions, onShowPreview, versionVisuals = [], onClearRange, onResetScope,
+  rangeSpan, onCompareVersions, onShowPreview, versionVisuals = [], draftRender = null, onClearRange, onResetScope,
   onRestoreVersion, onViewLead, sessionDraft }:
   { projectId: string; target: AgentReference; preview: StageVisual | null; stageLead?: StageVisual | null; projectVersionNumber?: number | null; projectVersionAuthoritative?: boolean; projectVersion?: ProjectVersionInfo; chat: ChatState; sideTab: SideTab; setSideTab: (v: SideTab) => void; focusChatKey: number
     scope: 'project'|'scene'|'selection'
@@ -105,6 +105,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     onShowPreview?: (visual: StageVisual) => void
     /** 场景版本画面：对话里紧凑成片条「在右侧播放 / 对比上一版」用 */
     versionVisuals?: StageVisual[]
+    draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
     onClearRange?: () => void
     onResetScope?: () => void
     onRestoreVersion?: (version: number) => void
@@ -183,6 +184,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             records={records}
             unsavedReplies={unsavedReplies}
             versionVisuals={versionVisuals}
+            draftRender={draftRender}
             onShowPreview={onShowPreview}
             onCompareVersions={onCompareVersions}
           />

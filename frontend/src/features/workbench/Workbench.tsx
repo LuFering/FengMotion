@@ -470,6 +470,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
       <div ref={split.containerRef} className="fw relative open-workbench-layout" data-panel={panelOpen ? 'open' : 'closed'} data-editor={editMode} data-resizing={split.dragging || undefined}
            style={{ '--open-chat-width': `${split.width}px` } as React.CSSProperties}>
         {panelOpen && <WorkbenchConsole
+            draftRender={liveFrameReady ? { dirty: live.worktree?.dirty ?? live.edits > 0, busy: realRenderBusy || realModifyBusy || live.commit.pending, onRender: () => void submitProjectRender() } : null}
             adjustPendingConfirm={adjustPendingConfirm}
             boundSessionId={boundSessionId}
             cancelQueued={cancelQueued}
