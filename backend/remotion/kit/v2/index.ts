@@ -38,7 +38,8 @@ export {layoutGuide, progressAt, isCjk, FONT_SANS, FONT_NUMERIC, PALETTES} from 
 export type {Palette, SpringOptions} from './theme'
 export {loadKitFonts, kitFontStatus, useKitFontsReady, KIT_FONT_FAMILY} from './fonts'
 export {measureTextWidth} from './measure'
-export {toRatio, coverPosition} from './geometry'
+export {toRatio, coverPosition, calloutElbowY} from './geometry'
+export type {Rect} from './geometry'
 /* 整片时间（嵌套 Sequence 里拿整片帧号，RC13）与长度 / 空档自检（RC9） */
 export {useSequenceWindow, useFilmFrame} from './film'
 export type {FilmWindow} from './film'

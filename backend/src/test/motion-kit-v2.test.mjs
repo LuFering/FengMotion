@@ -273,3 +273,22 @@ test('beats: clipBeats 把节拍与段落平移到片段时间轴，非法区间
   assert.throws(() => B.clipBeats(beats, { fromMs: 50000, toMs: 20000 }), /必须大于/)
   assert.throws(() => B.clipBeats(beats, { fromMs: 999999, toMs: 1000000 }), /超出了歌曲长度/)
 })
+
+test('geometry: calloutElbowY 标注压到产品框才抬高拐点，不重叠/不传 avoid 原样返回，抬到顶停在安全区', () => {
+  const pods = { x0: 296, y0: 871, x1: 784, y1: 1194 }
+  const text = { x0: 80, y0: 760, x1: 520, y1: 915 }
+  // 不传 avoid：旧用法不变
+  assert.equal(G.calloutElbowY(845, text, 690, 540, null, 24, 200), 845)
+  // 产品片 36h 实测场景：说明文字压在左耳机上 → 文字底边抬到产品顶上方 gap 处
+  const y = G.calloutElbowY(845, text, 690, 540, pods, 24, 200)
+  assert.equal(y, 777)
+  assert.ok(text.y1 + (y - 845) <= pods.y0 - 24)
+  // 文字与引线都在产品外：不动
+  assert.equal(G.calloutElbowY(400, { x0: 80, y0: 315, x1: 280, y1: 470 }, 290, 200, pods, 24, 200), 400)
+  // 水平引线穿过产品框（文字不重叠）也要抬
+  assert.ok(G.calloutElbowY(900, { x0: 820, y0: 815, x1: 1000, y1: 950 }, 500, 810, pods, 24, 200) < pods.y0)
+  // 产品顶太高、抬不下：停在安全区 minY（文字顶 = minY），不出画
+  const high = { x0: 296, y0: 250, x1: 784, y1: 900 }
+  const yh = G.calloutElbowY(845, text, 690, 540, high, 24, 200)
+  assert.equal(yh - (845 - 760), 200)
+})

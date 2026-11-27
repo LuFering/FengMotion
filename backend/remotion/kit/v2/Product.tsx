@@ -6,6 +6,7 @@ import {AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, use
 import {WhiteKeyFilter, LogoReveal} from './LogoReveal'
 import {safeAreaFor, type SafePlatform} from './SafeArea'
 import {FONT_NUMERIC, FONT_SANS, layoutGuide, toRatio} from './theme'
+import {calloutElbowY} from './geometry'
 import {breakCost, splitUnits} from './captions'
 import {splitCjk} from './text'
 
@@ -95,6 +96,8 @@ export type SpecCalloutProps = {
   length?: number
   /** 引线先斜向上走多少（占画面高度），默认 -0.06（负数向上）。 */
   rise?: number
+  /** 要避让的产品框（占画面比例，如 {x0: 0.27, y0: 0.45, x1: 0.73, y1: 0.63}）。说明文字或水平引线会压到它时，拐点自动抬到产品顶上方；不传则不避让。 */
+  avoid?: {x0: number; y0: number; x1: number; y1: number}
   accent?: string
   color?: string
   delay?: number
@@ -107,7 +110,7 @@ export type SpecCalloutProps = {
  *
  * @example <SpecCallout value="-42dB" label="主动降噪" anchor={{x: 0.55, y: 0.4}} side="right" />
  */
-export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, side = 'right', length: rawLength, rise: rawRise, accent = '#22E4FF', color = '#FFFFFF',
+export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, side = 'right', length: rawLength, rise: rawRise, avoid, accent = '#22E4FF', color = '#FFFFFF',
   delay = 0, fontSize, platform = 'generic'}) => {
   const frame = useCurrentFrame()
   const {fps, width, height} = useVideoConfig()
@@ -133,9 +136,14 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
     ? splitUnits(labelUnits.map((u) => labelFs * (/^[\x00-\x7f]+$/.test(u) ? 0.58 * u.length : 1)), textW - labelFs * 0.6, (m) => breakCost(labelUnits, m))
       .map((g) => g.map((i) => labelUnits[i]).join(''))
     : [label]
-  const bx = ax + dir * Math.abs(rise) * height * 0.6, by = ay + rise * height
+  const bx = ax + dir * Math.abs(rise) * height * 0.6, by0 = ay + rise * height
   let cx = bx + dir * length * width
   cx = Math.min(width - insets.right, Math.max(insets.left, cx))
+  const tx = effSide === 'right' ? Math.min(cx + fs * 0.2, width - insets.right - textW) : Math.max(cx - fs * 0.2 - textW, insets.left)
+  /* 避让产品框：文字框高度 = 数字行 + 间距 + 说明行（含深底内边距）；压到产品时拐点抬到产品顶上方（产品片实测 36h 说明压在左耳机上） */
+  const textH = fs + fs * 0.14 + labelLines.length * labelFs * 1.25 + labelFs * 0.24
+  const avoidPx = avoid ? {x0: avoid.x0 * width, y0: avoid.y0 * height, x1: avoid.x1 * width, y1: avoid.y1 * height} : null
+  const by = calloutElbowY(by0, {x0: tx, y0: by0 - fs * 1.05, x1: tx + textW, y1: by0 - fs * 1.05 + textH}, bx, cx, avoidPx, fs * 0.25, insets.top)
   const dot = spring({frame: frame - delay, fps, config: {damping: 14, stiffness: 220}})
   const line = interpolate(frame - delay - 4, [0, fps * 0.4], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'})
   const txt = spring({frame: frame - delay - Math.round(fps * 0.35), fps, config: {damping: 200, stiffness: 120}})
@@ -144,7 +152,6 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
   const total = seg1 + seg2
   const spec = splitSpecValue(value)
   const shown = spec.number === null ? value : `${spec.prefix}${(spec.number * (1 - Math.pow(1 - count, 3))).toFixed(spec.decimals)}${spec.suffix}`
-  const tx = effSide === 'right' ? Math.min(cx + fs * 0.2, width - insets.right - textW) : Math.max(cx - fs * 0.2 - textW, insets.left)
   return (
     <AbsoluteFill style={{pointerEvents: 'none'}}>
       <svg width={width} height={height} style={{position: 'absolute', inset: 0}}>

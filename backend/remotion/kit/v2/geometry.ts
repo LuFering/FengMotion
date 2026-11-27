@@ -47,3 +47,25 @@ export function coverPosition(canvasW: number, canvasH: number, srcW: number, sr
   }
   return {x: axis(canvasW, srcW * scale, focusX), y: axis(canvasH, srcH * scale, focusY)}
 }
+
+/** 画面上的矩形（像素），x0/y0 左上、x1/y1 右下。 */
+export type Rect = {x0: number; y0: number; x1: number; y1: number}
+
+/**
+ * 参数标注避让产品：返回引线拐点（水平线）的 y（像素）。纯函数，node 可测。
+ * 只有「文字框压到产品框」或「水平引线穿过产品框」时才动：把拐点抬到产品顶上方，文字底边离产品顶留 gap；
+ * 不重叠的标注原样返回（不传 avoid 的旧用法不变）。抬到顶也放不下时停在 minY（文字顶不出安全区），宁可贴近也不出画。
+ * 产品片实测：锚点在右耳机、右侧放不下翻到左边后，说明文字压在左耳机上。
+ *
+ * @param by 原拐点 y；text 按原拐点算的文字框；lineX0/lineX1 水平引线两端 x
+ * @example calloutElbowY(845, {x0: 80, y0: 760, x1: 520, y1: 915}, 690, 540, {x0: 296, y0: 871, x1: 784, y1: 1194}, 24, 200) // 777
+ */
+export function calloutElbowY(by: number, text: Rect, lineX0: number, lineX1: number, avoid: Rect | null | undefined, gap: number, minY: number): number {
+  if (!avoid) return by
+  const hit = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0) > 0
+  const textHits = hit(text.x0, text.x1, avoid.x0, avoid.x1) && hit(text.y0, text.y1, avoid.y0 - gap, avoid.y1)
+  const lineHits = hit(Math.min(lineX0, lineX1), Math.max(lineX0, lineX1), avoid.x0, avoid.x1) && by > avoid.y0 - gap && by < avoid.y1 + gap
+  if (!textHits && !lineHits) return by
+  const lifted = Math.min(by, avoid.y0 - gap - Math.max(0, text.y1 - by))
+  return Math.max(minY + (by - text.y0), lifted)
+}
