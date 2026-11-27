@@ -38,6 +38,8 @@ public record FxTechniqueResponse(
         String previewImageUrl,
         String previewVideoUrl,
         String previewCaption,
+        /** 没有封面时的原因（如缺依赖、出静帧失败）；有封面或原因未知时为 null。 */
+        String previewNote,
         List<String> related,
         List<String> alternatives,
         boolean featured,
