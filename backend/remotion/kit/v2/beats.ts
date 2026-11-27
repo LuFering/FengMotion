@@ -336,3 +336,45 @@ function dedupe(frames: number[]): number[] {
   for (const f of [...frames].sort((a, b) => a - b)) if (out[out.length - 1] !== f) out.push(f)
   return out
 }
+
+/**
+ * 从整首歌里截一段做短片：把节拍数据平移到「片段时间轴」（片段第 0 毫秒 = 歌曲 fromMs），之后 BeatCut、sections、energyAt、
+ * useBeat 都直接用返回值，**不用再自己加减偏移**（RC6 / RC13：上一轮手写帧号偏移，切点落段外、声音错位）。
+ * 声音用 <SongClip src fromMs toMs /> 播同一段（内部按成片 fps 换算），两边都只写毫秒。
+ *
+ * 区间非法时抛中文错误：说清哪个参数、歌有多长、怎么改。
+ *
+ * @example
+ * const beats = useBeatAnalysis('analysis/song.beats.json'); if (!beats) return null
+ * const clip = clipBeats(beats, {fromMs: 60000, toMs: 90000})   // 片长 = msToFrame(clip.durationMs, fps)
+ * <SongClip src="uploads/song.mp3" fromMs={60000} toMs={90000} />
+ * <BeatCut beats={clip} every={2}>{shots}</BeatCut>
+ */
+export function clipBeats(beats: BeatData, range: {fromMs: number; toMs?: number}): BeatData {
+  const total = typeof beats.durationMs === 'number' && beats.durationMs > 0 ? beats.durationMs : null
+  const {fromMs} = range
+  const toMs = range.toMs ?? total ?? NaN
+  const sec = (ms: number) => `${(ms / 1000).toFixed(2)} 秒`
+  if (!Number.isFinite(fromMs) || fromMs < 0) throw new Error(`clipBeats 的 fromMs 要是 ≥0 的毫秒数，收到 ${fromMs}。例：从第 60 秒开始写 fromMs: 60000。`)
+  if (!Number.isFinite(toMs)) throw new Error('clipBeats 需要 toMs（毫秒）：节拍数据里没有歌曲总长，没法默认截到结尾。')
+  if (fromMs > 0 && fromMs < 1000 && toMs < 1000) throw new Error(`clipBeats 的区间 ${fromMs}–${toMs} 看起来是秒而不是毫秒；60 秒请写 60000。`)
+  if (toMs <= fromMs) throw new Error(`clipBeats 的 toMs（${sec(toMs)}）必须大于 fromMs（${sec(fromMs)}）。`)
+  if (total !== null && fromMs >= total) throw new Error(`clipBeats 的 fromMs（${sec(fromMs)}）超出了歌曲长度（${sec(total)}），请把起点放在 0–${total} 毫秒之间。`)
+  const end = total !== null ? Math.min(toMs, total) : toMs
+  const inRange = (ms: number) => ms >= fromMs && ms < end
+  const shift = (list: number[] | null | undefined) => (list ? list.filter(inRange).map((ms) => Math.round(ms - fromMs)) : list)
+  const segments = beats.segments
+    ? beats.segments.filter((s) => s.endMs > fromMs && s.startMs < end)
+      .map((s) => ({...s, startMs: Math.max(0, s.startMs - fromMs), endMs: Math.min(end, s.endMs) - fromMs}))
+    : beats.segments
+  /* 手填数据（没有 beatsMs）：首拍按间隔推到片段里第一拍 */
+  let firstBeatMs = beats.firstBeatMs ?? null
+  if (!beats.beatsMs?.length && typeof firstBeatMs === 'number' && typeof beats.beatIntervalMs === 'number' && beats.beatIntervalMs > 0) {
+    const k = Math.max(0, Math.ceil((fromMs - firstBeatMs) / beats.beatIntervalMs))
+    firstBeatMs = firstBeatMs + k * beats.beatIntervalMs - fromMs
+  } else if (beats.beatsMs?.length) {
+    const first = beats.beatsMs.find(inRange)
+    firstBeatMs = first === undefined ? null : first - fromMs
+  }
+  return {...beats, beatsMs: shift(beats.beatsMs), downbeatsMs: shift(beats.downbeatsMs), segments, firstBeatMs, durationMs: Math.round(end - fromMs)}
+}
