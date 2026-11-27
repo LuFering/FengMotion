@@ -4,14 +4,13 @@
  */
 import React, {useMemo} from 'react'
 import {AbsoluteFill, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion'
-import {createTikTokStyleCaptions, type Caption, type TikTokPage} from '@remotion/captions'
+import {paginateCaptions, type Caption, type CaptionPage} from './captions'
 import {measureTextWidth} from './measure'
-import {markKeywords} from './text'
 import {safeAreaFor, type SafePlatform} from './SafeArea'
-import {FONT_SANS, isCjk, layoutGuide} from './theme'
+import {FONT_SANS, layoutGuide} from './theme'
 import {useKitFontsReady} from './fonts'
 
-export type {Caption} from '@remotion/captions'
+export type {Caption} from './captions'
 
 export type CaptionPosition = 'bottom' | 'center' | 'top'
 
@@ -69,53 +68,8 @@ export type TikTokCaptionsProps = {
   style?: React.CSSProperties
 }
 
-const SENTENCE_END = /[。！？!?.…；;]$/
-const CLAUSE_END = /[，,、：:]$/
+/** 显示时去掉的句中标点（？！保留）。 */
 const STRIP = /[，,。、；;：:]/g
-
-/**
- * 把整句时间的字幕拆成逐字（中文）/ 逐词（其他）时间戳，时长按字数平均分配。
- * ASR 只给句级时间、或手写示例时用。
- *
- * @example captionsFromSentences([{text: '今天聊聊降噪耳机', startMs: 0, endMs: 1800}])
- */
-export function captionsFromSentences(sentences: {text: string; startMs: number; endMs: number}[]): Caption[] {
-  const out: Caption[] = []
-  for (const s of sentences) {
-    const units = isCjk(s.text) ? Array.from(s.text.replace(/\s+/g, '')) : s.text.split(/(?=\s)/).filter((w) => w.trim())
-    /* 标点不占读音时间：并到前一个字上 */
-    const merged: string[] = []
-    for (const u of units) {
-      if (merged.length && /^[，,。、；;：:！!？?…”’）)」』]+$/.test(u.trim())) merged[merged.length - 1] += u
-      else merged.push(u)
-    }
-    const step = (s.endMs - s.startMs) / Math.max(1, merged.length)
-    merged.forEach((text, i) => {
-      const startMs = Math.round(s.startMs + step * i)
-      out.push({text: !isCjk(text) && i > 0 && !text.startsWith(' ') ? ` ${text}` : text, startMs, endMs: Math.round(startMs + step), timestampMs: startMs, confidence: null})
-    })
-  }
-  return out
-}
-
-/** 按字数上限、句末标点、停顿给 token 打分页标记，再交给 createTikTokStyleCaptions 分页。 */
-export function paginateCaptions(captions: Caption[], maxChars: number, breakOnSilenceMs: number): TikTokPage[] {
-  const sorted = [...captions].filter((c) => c.text.trim() !== '').sort((a, b) => a.startMs - b.startMs)
-  const flagged: Caption[] = []
-  let count = 0
-  sorted.forEach((c, i) => {
-    const next = sorted[i + 1]
-    const len = c.text.replace(STRIP, '').trim().length
-    count += len
-    const nextLen = next ? next.text.replace(STRIP, '').trim().length : 0
-    const gap = next ? next.startMs - c.endMs : Infinity
-    const brk = !next || gap >= breakOnSilenceMs || SENTENCE_END.test(c.text.trim())
-      || count + nextLen > maxChars || (CLAUSE_END.test(c.text.trim()) && count >= maxChars * 0.5)
-    flagged.push({...c, pageBreakAfter: brk})
-    if (brk) count = 0
-  })
-  return createTikTokStyleCaptions({captions: flagged, combineTokensWithinMilliseconds: Number.MAX_SAFE_INTEGER}).pages
-}
 
 type Token = {text: string; fromMs: number; toMs: number; width: number; kw?: boolean}
 
@@ -136,15 +90,14 @@ function layoutLines(tokens: Token[], maxWidth: number): Token[][] {
   return lines
 }
 
-const CaptionPage: React.FC<{page: TikTokPage; props: Required<Pick<TikTokCaptionsProps,
+const PageView: React.FC<{page: CaptionPage; props: Required<Pick<TikTokCaptionsProps,
   'fontSize' | 'fontWeight' | 'color' | 'highlightColor' | 'spokenColor' | 'highlight' | 'strokeWidth' | 'background'
   | 'activeScale' | 'enter' | 'stripPunctuation' | 'maxLines' | 'offsetMs' | 'keywordColor'>> & {keywords: string[]; strokeColor: string | null; maxWidth: number; centerY: number; padL: number; padR: number; style?: React.CSSProperties}}> = ({page, props}) => {
   const frame = useCurrentFrame()
   const {fps} = useVideoConfig()
   const nowMs = page.startMs + (frame / fps) * 1000 - props.offsetMs
-  const visible = page.tokens.map((t) => ({...t, text: props.stripPunctuation ? t.text.replace(STRIP, '') : t.text})).filter((t) => t.text.trim() !== '')
-  const marks = markKeywords(visible.map((t) => t.text), props.keywords)
-  const shown = visible.map((t, i) => ({...t, kw: marks[i]}))
+  /* 关键词已在分页时按整页连续字匹配（跨字的「上百万」也能命中） */
+  const shown = page.tokens.map((t) => ({...t, kw: t.keyword, text: props.stripPunctuation ? t.text.replace(STRIP, '') : t.text})).filter((t) => t.text.trim() !== '')
 
   /* 测宽排版：放不下 maxLines 行时按比例缩小字号 */
   let fontSize = props.fontSize
@@ -219,7 +172,9 @@ export const TikTokCaptions: React.FC<TikTokCaptionsProps> = ({
   const douyin = platform === 'douyin' && portrait
   /* 抖音竖屏：字幕整体放在左右安全边之间，不压右侧按钮栏 */
   const maxWidth = douyin ? Math.min(width * (widthRatio ?? 1), width - insets.left - insets.right) : width * (widthRatio ?? (portrait ? 0.84 : 0.72))
-  const pages = useMemo(() => paginateCaptions(captions, maxChars, breakOnSilenceMs), [captions, maxChars, breakOnSilenceMs])
+  const keyList = keywords.join('|')
+  const pages = useMemo(() => paginateCaptions(captions, {maxChars, breakOnSilenceMs, keywords: keyList ? keyList.split('|') : []}),
+    [captions, maxChars, breakOnSilenceMs, keyList])
 
   /* 竖直位置（页中心占画面高度的比例） */
   const boxH = (fs * 1.18 * maxLines) / height
@@ -239,15 +194,13 @@ export const TikTokCaptions: React.FC<TikTokCaptionsProps> = ({
   return (
     <AbsoluteFill style={{pointerEvents: 'none'}}>
       {pages.map((page, i) => {
-        const next = pages[i + 1]
-        const lastToken = page.tokens[page.tokens.length - 1]
-        const lingerEnd = (lastToken?.toMs ?? page.startMs) + 350
-        const endMs = next ? Math.min(next.startMs, Math.max(lingerEnd, page.startMs + 400)) : lingerEnd
+        /* 页尾已含停留（最后一个字读完后约 300ms，不晚于下一页开始） */
+        const endMs = page.endMs
         const from = Math.round(((page.startMs + offsetMs) / 1000) * fps)
         const dur = Math.max(1, Math.round(((endMs - page.startMs) / 1000) * fps))
         return (
           <Sequence key={i} from={from} durationInFrames={dur} name={`caption-${i + 1}`} layout="none">
-            <CaptionPage page={page} props={{fontSize: fs, fontWeight, color, highlightColor, spokenColor: spokenColor ?? color, highlight,
+            <PageView page={page} props={{fontSize: fs, fontWeight, color, highlightColor, spokenColor: spokenColor ?? color, highlight,
               strokeColor, strokeWidth: strokeWidth ?? Math.max(2, Math.round(fs * 0.16)), background, activeScale, enter, stripPunctuation,
               maxLines, offsetMs: 0, maxWidth, centerY, style, keywords, keywordColor, padL: douyin ? insets.left : 0, padR: douyin ? insets.right : 0}} />
           </Sequence>

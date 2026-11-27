@@ -4,7 +4,17 @@
  */
 import React, {useMemo} from 'react'
 import {AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig} from 'remotion'
-import {beatInfoAt, cutsOnBeats, type BeatData, type BeatInfo, type CutsOnBeatsOptions} from './beats'
+import {beatInfoAt, cutsOnBeats, frameToMs, sectionAt, sectionPlan, type BeatData, type BeatInfo, type CutsOnBeatsOptions, type SectionRole, type SectionSpan} from './beats'
+
+/**
+ * 段落帧区间（intro/build/drop/break/outro），按段落安排镜头与动效强度。
+ *
+ * @example const plan = useSectionPlan(beats); const drop = plan.find((s) => s.role === 'drop')
+ */
+export function useSectionPlan(beats: BeatData): SectionSpan[] {
+  const {fps} = useVideoConfig()
+  return useMemo(() => sectionPlan(beats, fps), [beats, fps])
+}
 
 /**
  * 当前帧的节拍状态：beatIndex、pulse（拍上 1 → 衰减到 0）、isDownbeat、section、energy。
@@ -28,6 +38,8 @@ export type BeatCutProps = CutsOnBeatsOptions & {
   tailFrames?: number
   /** 只切到这一帧为止（不含），默认整片 durationInFrames。 */
   endFrame?: number
+  /** 只在这些段落角色里切，如 ['drop'] = 只在高潮段快切；其余段落保持上一个镜头。默认全部段落。 */
+  roles?: SectionRole[]
 }
 
 /**
@@ -39,12 +51,14 @@ export type BeatCutProps = CutsOnBeatsOptions & {
  *   {[<ShotA />, <ShotB />, <ShotC />]}
  * </BeatCut>
  */
-export const BeatCut: React.FC<BeatCutProps> = ({beats, children, intro, tailFrames, endFrame, ...options}) => {
+export const BeatCut: React.FC<BeatCutProps> = ({beats, children, intro, tailFrames, endFrame, roles, ...options}) => {
   const {fps, durationInFrames} = useVideoConfig()
   const end = endFrame ?? durationInFrames
-  const cuts = useMemo(() => cutsOnBeats(beats, fps, options).filter((f) => f < end),
+  /* 切点比拍点早 1–2 帧，判断所在段落时按拍点本身（往后 2 帧）算 */
+  const cuts = useMemo(() => cutsOnBeats(beats, fps, options).filter((f) => f < end
+      && (!roles?.length || roles.includes(sectionAt(beats, frameToMs(f + 2, fps))?.role ?? 'build'))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [beats, fps, end, options.every, options.phase, options.lead, options.fromMs, options.toMs, options.downbeatsOnly, options.minGapFrames, options.durationMs])
+    [beats, fps, end, roles?.join(','), options.every, options.phase, options.lead, options.fromMs, options.toMs, options.downbeatsOnly, options.minGapFrames, options.durationMs])
   const shots = React.Children.toArray(children)
   if (!shots.length) return null
   const lastLen = tailFrames ?? (cuts.length >= 2 ? cuts[cuts.length - 1] - cuts[cuts.length - 2] : fps)

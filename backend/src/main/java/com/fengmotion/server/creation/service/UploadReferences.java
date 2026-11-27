@@ -25,6 +25,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fengmotion.server.asset.domain.AudioBeatAnalysis;
 import com.fengmotion.server.asset.domain.SpeechTranscript;
 import com.fengmotion.server.asset.service.AudioBeatAnalyzer;
+import com.fengmotion.server.asset.service.SilenceDetector;
 import com.fengmotion.server.asset.service.SpeechTranscriber;
 import com.fengmotion.server.asset.service.ThumbnailService;
 import com.fengmotion.server.common.ApiException;
@@ -75,6 +76,8 @@ public class UploadReferences {
     private final AudioBeatAnalyzer beatAnalyzer;
     /** 本地转写；为 null 时不转写（旧测试构造）。 */
     private final SpeechTranscriber transcriber;
+    /** 声学静音检测；为 null 时不检测（旧测试构造）。 */
+    private final SilenceDetector silenceDetector;
 
     public UploadReferences(UploadService uploads, ThumbnailService probes) {
         this(uploads, probes, null, null);
@@ -84,13 +87,19 @@ public class UploadReferences {
         this(uploads, probes, beatAnalyzer, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public UploadReferences(UploadService uploads, ThumbnailService probes, AudioBeatAnalyzer beatAnalyzer,
                             SpeechTranscriber transcriber) {
+        this(uploads, probes, beatAnalyzer, transcriber, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public UploadReferences(UploadService uploads, ThumbnailService probes, AudioBeatAnalyzer beatAnalyzer,
+                            SpeechTranscriber transcriber, SilenceDetector silenceDetector) {
         this.uploads = uploads;
         this.probes = probes;
         this.beatAnalyzer = beatAnalyzer;
         this.transcriber = transcriber;
+        this.silenceDetector = silenceDetector;
     }
 
     record Type(String kind, String label) { }
@@ -98,12 +107,19 @@ public class UploadReferences {
     /** 已校验、尚未放置的附件。 */
     public record Pending(String fileId, String name, String extension, String kind, String label, String purpose,
                           long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
-                          AudioBeatAnalysis beats, SpeechTranscript speech) {
+                          AudioBeatAnalysis beats, SpeechTranscript speech, SilenceDetector.Result silences) {
         public Pending(String fileId, String name, String extension, String kind, String label, String purpose,
                        long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
                        AudioBeatAnalysis beats) {
             this(fileId, name, extension, kind, label, purpose, sizeBytes, sha256, source, width, height, durationMs,
-                    beats, null);
+                    beats, null, null);
+        }
+
+        public Pending(String fileId, String name, String extension, String kind, String label, String purpose,
+                       long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
+                       AudioBeatAnalysis beats, SpeechTranscript speech) {
+            this(fileId, name, extension, kind, label, purpose, sizeBytes, sha256, source, width, height, durationMs,
+                    beats, speech, null);
         }
 
         boolean inFilm() { return "visual".equals(purpose) || "audio".equals(purpose); }
@@ -176,8 +192,11 @@ public class UploadReferences {
         boolean wantsSpeech = (("audio".equals(type.kind()) && "audio".equals(purpose))
                 || ("video".equals(type.kind()) && "visual".equals(purpose)));
         if (transcriber != null && wantsSpeech) speech = transcriber.transcribe(source, sha);
+        /* 声音本身的静音区间：剪口播停顿时以声音为准（转写的逐字时间把停顿并进了前一个字）。同样失败不阻断。 */
+        SilenceDetector.Result silences = null;
+        if (silenceDetector != null && wantsSpeech) silences = silenceDetector.detect(source, durationMs);
         return new Pending(fileId.toLowerCase(Locale.ROOT), name, extension, type.kind(), type.label(), purpose,
-                size, sha, source, width, height, durationMs, beats, speech);
+                size, sha, source, width, height, durationMs, beats, speech, silences);
     }
 
     /** 用户自带的字幕模型名：资源清单据此说明「时间来自用户字幕文件」。 */
@@ -260,6 +279,7 @@ public class UploadReferences {
                 }
             }
             writeBeats(base, target, upload);
+            writeSilences(base, target, upload);
             placed.put(upload.fileId(), new Placed(upload, base.relativize(target).toString().replace('\\', '/'),
                     writeCaptions(base, target, upload)));
         }
@@ -302,6 +322,16 @@ public class UploadReferences {
             BeatFiles.write(base, stemOf(target.getFileName().toString()), upload.beats());
         } catch (IOException | RuntimeException failure) {
             log.warn("节拍文件没能写进工程：{}", failure.toString());
+        }
+    }
+
+    /** 进成片且检测成功的附件写 {@code public/analysis/<资产名>.silences.json}（见 {@link SilenceFiles}）；写失败只记日志。 */
+    static void writeSilences(Path base, Path target, Pending upload) {
+        if (!upload.inFilm() || upload.silences() == null || !upload.silences().ok()) return;
+        try {
+            SilenceFiles.write(base, stemOf(target.getFileName().toString()), upload.silences());
+        } catch (IOException | RuntimeException failure) {
+            log.warn("静音文件没能写进工程：{}", failure.toString());
         }
     }
 
@@ -385,11 +415,23 @@ public class UploadReferences {
                 String file = BeatFiles.relativePath(stemOf(Path.of(placed.relativePath()).getFileName().toString()));
                 sb.append("  完整节拍数据（全部拍点、重拍、段落，毫秒）：").append(file)
                   .append("；代码里用 fetch(staticFile('").append(file.substring("public/".length()))
-                  .append("')) 读取，或用动效组件包的 useBeatAnalysis 读取\n");
+                  .append("')) 读取，或用动效组件包（film.config.json 写 \"kit\": \"v2\"）的 useBeatAnalysis('")
+                  .append(file.substring("public/".length())).append("') 读取，切点用 cutsOnBeats / BeatCut\n");
             }
         }
         String speech = SpeechBrief.describe(upload.speech(), placed.captions(), upload.kind());
         if (!speech.isEmpty()) sb.append(speech).append('\n');
+        String stem = stemOf(Path.of(placed.relativePath()).getFileName().toString());
+        if (placed.captions() != null && placed.captions().jsonPath() != null && placed.captions().jsonPath().startsWith("public/")) {
+            sb.append("  动效组件包 kit v2：useCaptions('").append(placed.captions().jsonPath().substring("public/".length()))
+              .append("') 读字幕（毫秒，已校验），<TikTokCaptions captions={…} /> 逐字高亮显示，不要自己换算时间\n");
+        }
+        if (staticPath != null && upload.inFilm() && upload.silences() != null && upload.silences().ok()) {
+            String file = SilenceFiles.relativePath(stem);
+            sb.append("  声学静音区间（毫秒，").append(upload.silences().silences().size()).append(" 段）：").append(file)
+              .append("；剪口播停顿用 useSilences('").append(file.substring("public/".length()))
+              .append("') 读取后交给 buildTalkingCut(captions, {silences})，冲突时以声音为准\n");
+        }
         return sb.toString().stripTrailing();
     }
 

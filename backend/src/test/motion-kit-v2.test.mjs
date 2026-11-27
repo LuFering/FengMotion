@@ -1,0 +1,200 @@
+/**
+ * 动效组件包 kit v2 的纯函数测试（节拍、字幕、口播剪辑、版面几何），不起浏览器、不渲染。
+ * kit 源码是 TypeScript、相对导入不带扩展名：这里注册一个只补 .ts/.tsx 扩展名的解析钩子，由 node 自带的类型擦除执行。
+ */
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+registerHooks({
+  resolve(spec, ctx, next) {
+    if ((spec.startsWith('./') || spec.startsWith('../')) && !/\.[cm]?[jt]sx?$/.test(spec) && ctx.parentURL?.startsWith('file:')) {
+      for (const ext of ['.ts', '.tsx']) {
+        const url = new URL(spec + ext, ctx.parentURL)
+        if (existsSync(fileURLToPath(url))) return next(url.href, ctx)
+      }
+    }
+    return next(spec, ctx)
+  },
+})
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const kit = path.resolve(here, '../../remotion/kit/v2')
+const load = (name) => import(pathToFileURL(path.join(kit, name)).href)
+
+const B = await load('beats.ts')
+const C = await load('captions.ts')
+const K = await load('cut.ts')
+const G = await load('geometry.ts')
+
+/** 节奏有波动的歌：拍间隔在 440–560ms 之间摆动（按 BPM 累加会越往后越偏）。 */
+function wobblyBeats() {
+  const beatsMs = []
+  let t = 480
+  for (let i = 0; i < 160; i++) { beatsMs.push(Math.round(t)); t += 500 + 60 * Math.sin(i / 5) }
+  return {
+    version: 'beat-v1', status: 'ok', bpm: 120, firstBeatMs: 480, beatIntervalMs: 500,
+    beatsMs, downbeatsMs: beatsMs.filter((_, i) => i % 4 === 0), durationMs: Math.round(t),
+    segments: [
+      { startMs: 0, endMs: 15000, kind: 'quiet', meanDb: -30 },
+      { startMs: 15000, endMs: 40000, kind: 'rising', meanDb: -18 },
+      { startMs: 40000, endMs: 62000, kind: 'climax', meanDb: -9 },
+      { startMs: 62000, endMs: 70000, kind: 'quiet', meanDb: -34 },
+      { startMs: 70000, endMs: Math.round(t), kind: 'falling', meanDb: -26 },
+    ],
+  }
+}
+
+test('beats: parseBeats 拦截秒当毫秒，status 非 ok 不给拍点', () => {
+  assert.throws(() => B.parseBeats({ beatsMs: [0.5, 1, 1.5, 2, 2.5, 3], durationMs: 60000 }), /秒而不是毫秒/)
+  assert.throws(() => B.parseBeats([1, 2, 3]), /需要节拍分析 JSON/)
+  const none = B.parseBeats({ version: 'beat-v1', status: 'no_beat', bpm: 120, beatsMs: [500, 1000] })
+  assert.deepEqual(none.beatsMs, [])
+  assert.deepEqual(B.beatGrid(none), [])
+  assert.deepEqual(B.cutsOnBeats(none, 30), [])
+})
+
+test('beats: 后端文件切点取真实拍点，默认提前 1–2 帧且全部在 ±2 帧内', () => {
+  const beats = B.parseBeats(wobblyBeats())
+  for (const fps of [25, 30, 60]) {
+    const cuts = B.cutsOnBeats(beats, fps, { every: 2 })
+    assert.ok(cuts.length > 60)
+    const { within, offsets } = B.beatAlignment(cuts, beats, fps)
+    assert.equal(within, 1, `fps=${fps} 有切点超出 ±2 帧`)
+    assert.ok(offsets.every((o) => o <= 0 && o > -2.001), `fps=${fps} 切点应比拍点早 0–2 帧：${offsets.slice(0, 8)}`)
+    assert.ok(cuts.every((f, i) => i === 0 || f > cuts[i - 1]), '切点严格递增')
+  }
+})
+
+test('beats: 手填 BPM + 首拍按间隔补全拍网格', () => {
+  const grid = B.beatGrid({ bpm: 120, firstBeatMs: 300, durationMs: 10000 })
+  assert.equal(grid[0], 300)
+  assert.equal(grid[1], 800)
+  assert.ok(grid.at(-1) <= 10000 && grid.at(-1) > 9000)
+  assert.equal(B.beatHitRate(B.cutsOnBeats({ bpm: 120, firstBeatMs: 300, durationMs: 10000 }, 30), { bpm: 120, firstBeatMs: 300, durationMs: 10000 }, 30), 1)
+})
+
+test('beats: 段落角色 intro/build/drop/break/outro 与 sectionPlan 帧区间', () => {
+  const beats = B.parseBeats(wobblyBeats())
+  assert.deepEqual(B.sections(beats).map((s) => s.role), ['intro', 'build', 'drop', 'break', 'outro'])
+  assert.equal(B.sectionAt(beats, 45000).role, 'drop')
+  assert.ok(B.energyAt(beats, 45000) > B.energyAt(beats, 5000))
+  const plan = B.sectionPlan(beats, 30)
+  const drop = plan.find((s) => s.role === 'drop')
+  assert.equal(drop.from, 1200)
+  assert.equal(drop.durationInFrames, 660)
+  assert.ok(plan.every((s, i) => i === 0 || s.from === plan[i - 1].from + plan[i - 1].durationInFrames), '段落首尾相接')
+  const info = B.beatInfoAt(beats, B.msToFrame(beats.beatsMs[100], 30), 30)
+  assert.equal(info.beatIndex, 100)
+  assert.ok(info.pulse > 0.9)
+})
+
+/** 逐字字幕：「大家好，我是小明。今天聊聊降噪耳机」，句末停顿 900ms。 */
+function sampleCaptions() {
+  const text = ['大', '家', '好，', '我', '是', '小', '明。', '今', '天', '聊', '聊', '降', '噪', '耳', '机']
+  let t = 200
+  return text.map((ch, i) => {
+    const startMs = t
+    const endMs = t + 260
+    t = endMs + (i === 6 ? 900 : 20)
+    return { text: ch, startMs, endMs, timestampMs: startMs, confidence: 0.9 }
+  })
+}
+
+test('captions: 字段名写错 / 秒当毫秒直接报中文错', () => {
+  assert.throws(() => C.normalizeCaptions([{ text: '好', start: 0.1, end: 0.3 }]), /startMs \/ endMs/)
+  assert.throws(() => C.normalizeCaptions(sampleCaptions().map((c) => ({ ...c, startMs: c.startMs / 1000, endMs: c.endMs / 1000 }))), /秒/)
+  assert.throws(() => C.normalizeCaptions({ captions: [] }), /不是 Caption 数组/)
+  assert.equal(C.normalizeCaptions(sampleCaptions()).length, 15)
+})
+
+test('captions: 句号必换页、关键词跨字匹配、phraseStartMs', () => {
+  const caps = sampleCaptions()
+  const pages = C.paginateCaptions(caps, { keywords: ['降噪耳机'] })
+  assert.equal(pages.length, 2)
+  assert.equal(pages[0].tokens.map((t) => t.text).join(''), '大家好，我是小明。')
+  assert.deepEqual(pages[1].tokens.filter((t) => t.keyword).map((t) => t.text), ['降', '噪', '耳', '机'])
+  assert.ok(pages[0].endMs <= pages[1].startMs, '页不重叠')
+  assert.equal(C.pageAt(pages, caps[8].startMs + 10), pages[1])
+  assert.equal(C.phraseStartMs(caps, '聊聊降噪'), caps[9].startMs)
+  assert.equal(C.phraseStartMs(caps, '不存在'), null)
+  assert.deepEqual(C.markKeywordUnits(['收', '入', '上', '百', '万'], ['百万']), [false, false, false, true, true])
+})
+
+test('captions: normalizeSilences 接受数组与后端文件格式，拦截秒', () => {
+  assert.deepEqual(C.normalizeSilences({ version: 'silence-v1', silences: [{ startMs: 3000, endMs: 3600 }, { startMs: 100, endMs: 400 }] }),
+    [{ startMs: 100, endMs: 400 }, { startMs: 3000, endMs: 3600 }])
+  assert.throws(() => C.normalizeSilences([{ startMs: 1.2, endMs: 1.8 }, { startMs: 3, endMs: 3.5 }]), /秒/)
+  assert.throws(() => C.normalizeSilences('x'), /startMs, endMs/)
+})
+
+test('cut: 长停顿被压缩、字幕平移到成片时间轴且与片段表一致', () => {
+  const caps = sampleCaptions()
+  const cut = K.buildTalkingCut(caps)
+  assert.ok(cut.removedMs >= 600, `应剪掉句末停顿，实际 ${cut.removedMs}ms`)
+  assert.equal(cut.removedPauses >= 1, true)
+  assert.ok(cut.durationMs < caps.at(-1).endMs)
+  for (const c of cut.captions) {
+    const seg = cut.segments.find((s) => c.startMs >= s.outStartMs && c.startMs < s.outEndMs)
+    assert.ok(seg, `字幕「${c.text}」落在某个片段里`)
+  }
+  const src = caps[10]
+  assert.equal(cut.mapMs(src.startMs), cut.captions.find((c) => c.text === src.text && c.timestampMs !== undefined && Math.abs(c.startMs - cut.mapMs(src.startMs)) < 1)?.startMs)
+  const frames = K.cutFrames(cut.segments, 30)
+  assert.ok(frames.every((f, i) => i === 0 || f.from === frames[i - 1].from + frames[i - 1].durationInFrames), '片段首尾相接、无黑帧')
+})
+
+test('cut: 声学静音参与判断（冲突以声音为准）', () => {
+  const caps = sampleCaptions()
+  /* 「今天」之间有一段字幕看不出的静音 */
+  const gapStart = caps[7].endMs - 10
+  const withSil = K.buildTalkingCut(caps, { silences: [{ startMs: gapStart, endMs: gapStart + 500 }] })
+  const without = K.buildTalkingCut(caps)
+  assert.ok(withSil.removedMs > without.removedMs, '给了静音区间后应多剪掉该段')
+})
+
+test('geometry: toRatio 收比例 / 像素 / 百分比，不产生 NaN', () => {
+  assert.equal(G.toRatio(0.4, 1920, 0.5), 0.4)
+  assert.equal(G.toRatio('140%', 1920, 0.5), 1.4)
+  assert.equal(G.toRatio(960, 1920, 0.5), 0.5)
+  assert.equal(G.toRatio('960px', 1920, 0.5), 0.5)
+  assert.equal(G.toRatio(undefined, 1920, 0.5), 0.5)
+  assert.equal(G.toRatio('auto', 1920, 0.5), 0.5)
+  assert.equal(G.toRatio(Number.NaN, 1920, 0.5), 0.5)
+})
+
+test('geometry: 横屏人物裁 9:16 时焦点居中、不露边', () => {
+  /* 1920×1080 → 1080×1920：放大到高 1920，宽 3413，焦点在原片 0.5 → 正中 */
+  assert.deepEqual(G.coverPosition(1080, 1920, 1920, 1080, 0.5, 0.4), { x: 50, y: 50 })
+  const left = G.coverPosition(1080, 1920, 1920, 1080, 0.3, 0.4)
+  assert.ok(left.x > 20 && left.x < 30, `焦点偏左应往左平移：${left.x}`)
+  assert.equal(G.coverPosition(1080, 1920, 1920, 1080, 0, 0.4).x, 0, '焦点在最左时夹到 0，不露黑边')
+  assert.equal(G.coverPosition(1080, 1920, 1920, 1080, 1, 0.4).x, 100)
+  /* 同比例时等于普通全屏 */
+  assert.deepEqual(G.coverPosition(1920, 1080, 3840, 2160, 0.2, 0.9), { x: 50, y: 50 })
+})
+
+test('kit v2 只依赖渲染运行时里有的包', () => {
+  const allowed = new Set(['react', 'remotion', '@remotion/captions', '@remotion/media-utils'])
+  for (const file of readdirSync(kit).filter((f) => /\.tsx?$/.test(f))) {
+    const src = readFileSync(path.join(kit, file), 'utf8')
+    for (const [, spec] of src.matchAll(/from\s+'([^'.][^']*)'/g)) {
+      assert.ok(allowed.has(spec), `${file} 导入了运行时没有的包 ${spec}`)
+    }
+  }
+})
+
+test('kit v2 index 导出的名字都存在于源文件', () => {
+  const index = readFileSync(path.join(kit, 'index.ts'), 'utf8')
+  for (const [, names, from] of index.matchAll(/export \{([^}]+)\} from '(\.\/[^']+)'/g)) {
+    const file = ['.ts', '.tsx'].map((e) => path.join(kit, from + e)).find(existsSync)
+    assert.ok(file, `${from} 不存在`)
+    const src = readFileSync(file, 'utf8')
+    for (const name of names.split(',').map((n) => n.trim()).filter(Boolean)) {
+      assert.match(src, new RegExp(`export (const|function|class|let) ${name}\\b|export \\{[^}]*\\b${name}\\b`), `${from} 没有导出 ${name}`)
+    }
+  }
+})

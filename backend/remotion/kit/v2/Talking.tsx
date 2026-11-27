@@ -1,11 +1,13 @@
 /**
  * 口播组件：按片段表拼接原片（TalkingCut）、横屏人物裁竖屏（PortraitCrop）、关键词卡（KeywordCard）、人名条（LowerThird）。
  */
-import React from 'react'
-import {AbsoluteFill, OffthreadVideo, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion'
+import React, {useEffect, useState} from 'react'
+import {AbsoluteFill, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion'
+import {getVideoMetadata} from '@remotion/media-utils'
 import {cutFrames, type CutSegment} from './cut'
 import {safeAreaFor, type SafePlatform} from './SafeArea'
-import {FONT_SANS, layoutGuide} from './theme'
+import {FONT_SANS, layoutGuide, toRatio} from './theme'
+import {coverPosition} from './geometry'
 import {splitCjk} from './text'
 
 const resolveSrc = (src: string) => (/^(https?:|data:|blob:|\/)/.test(src) ? src : staticFile(src.replace(/^public\//, '')))
@@ -13,7 +15,10 @@ const resolveSrc = (src: string) => (/^(https?:|data:|blob:|\/)/.test(src) ? src
 export type PortraitCropProps = {
   /** 视频地址：public/ 下的相对路径（如 'uploads/talk.mp4'）或完整 URL。 */
   src: string
-  /** 原片宽高（像素）。不传按 1920×1080。 */
+  /**
+   * 原片宽高（像素），一般不用填：组件会读视频真实尺寸，读到后以真实尺寸为准（填错也不会变形或偏到一角）。
+   * 只在读不到元数据时作兜底。
+   */
   sourceWidth?: number
   sourceHeight?: number
   /** 焦点（人脸中心）在原片里的位置，0–1。默认 x 0.5、y 0.4。 */
@@ -34,21 +39,51 @@ export type PortraitCropProps = {
  *
  * @example <PortraitCrop src="uploads/talk.mp4" focusX={0.47} focusY={0.38} />
  */
-export const PortraitCrop: React.FC<PortraitCropProps> = ({src, sourceWidth = 1920, sourceHeight = 1080, focusX = 0.5, focusY = 0.4, zoom = 1,
+export const PortraitCrop: React.FC<PortraitCropProps> = ({src, sourceWidth, sourceHeight, focusX = 0.5, focusY = 0.4, zoom = 1,
   trimBefore, volume, muted, style}) => {
   const {width, height} = useVideoConfig()
-  const scale = Math.max(width / sourceWidth, height / sourceHeight) * Math.max(1, zoom)
-  const w = sourceWidth * scale
-  const h = sourceHeight * scale
-  /* 焦点放到画面中心，再夹紧到不露边 */
-  const left = Math.min(0, Math.max(width - w, width / 2 - focusX * w))
-  const top = Math.min(0, Math.max(height - h, height / 2 - focusY * h))
+  const url = resolveSrc(src)
+  const real = useVideoSize(url)
+  const fx = clamp01(focusX)
+  const fy = clamp01(focusY)
+  const z = Number.isFinite(zoom) ? Math.max(1, zoom) : 1
+  /* 真实尺寸优先；读不到时用调用方给的，再不行按画布同比例（等于普通全屏，不会拉伸） */
+  const sw = real?.width ?? (positive(sourceWidth) ? sourceWidth : width)
+  const sh = real?.height ?? (positive(sourceHeight) ? sourceHeight : height)
+  const pos = coverPosition(width, height, sw, sh, fx, fy)
   return (
     <AbsoluteFill style={{overflow: 'hidden', background: '#000', ...style}}>
-      <OffthreadVideo src={resolveSrc(src)} trimBefore={trimBefore} volume={volume} muted={muted}
-        style={{position: 'absolute', left, top, width: w, height: h, maxWidth: 'none'}} />
+      {/* 视频本身始终 object-fit: cover 铺满画布：比例由浏览器按真实像素算，任何参数都不会让画面变形或只占一角 */}
+      <OffthreadVideo src={url} trimBefore={trimBefore} volume={volume} muted={muted}
+        style={{position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${pos.x}% ${pos.y}%`,
+          transform: z > 1 ? `scale(${z})` : undefined, transformOrigin: `${fx * 100}% ${fy * 100}%`}} />
     </AbsoluteFill>
   )
+}
+
+const clamp01 = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5)
+const positive = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+
+const sizeCache = new Map<string, {width: number; height: number} | null>()
+
+/** 读视频真实宽高（@remotion/media-utils getVideoMetadata）；读的期间挡住截帧，读不到返回 null 并退回参数。 */
+function useVideoSize(url: string): {width: number; height: number} | null {
+  const [size, setSize] = useState(() => sizeCache.get(url) ?? null)
+  const [handle] = useState(() => (sizeCache.has(url) ? null : delayRender(`读取视频尺寸 ${url}`)))
+  useEffect(() => {
+    if (handle === null) return
+    let alive = true
+    getVideoMetadata(url)
+      .then((m) => (m.width > 0 && m.height > 0 ? {width: m.width, height: m.height} : null))
+      .catch(() => null)
+      .then((s) => {
+        sizeCache.set(url, s)
+        if (alive) setSize(s)
+        continueRender(handle)
+      })
+    return () => { alive = false }
+  }, [url, handle])
+  return size
 }
 
 export type TalkingCutProps = Omit<PortraitCropProps, 'trimBefore'> & {
@@ -100,7 +135,8 @@ export type KeywordCardProps = {
  *
  * @example <Sequence from={msToFrame(9200, fps)} durationInFrames={60}><KeywordCard text="普普通通的小员工" /></Sequence>
  */
-export const KeywordCard: React.FC<KeywordCardProps> = ({text, sub, accent = '#FF7A1A', y = 0.3, delay = 0, hold, fontSize, platform = 'generic'}) => {
+export const KeywordCard: React.FC<KeywordCardProps> = ({text, sub, accent = '#FF7A1A', y: rawY, delay = 0, hold, fontSize, platform = 'generic'}) => {
+  const y = toRatio(rawY, useVideoConfig().height, 0.3)
   const frame = useCurrentFrame()
   const {fps, width, height} = useVideoConfig()
   const {type} = layoutGuide(width, height)

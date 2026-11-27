@@ -12,7 +12,8 @@
  * |---|---|
  * | 通用 | SafeArea / safeAreaFor（douyin 竖屏安全区）、CenterGrid、SceneSequence / sceneTimeline、TextReveal、StaggerIn、PALETTES、FONT_SANS |
  * | 口播 | useCaptions、TikTokCaptions、buildTalkingCut、TalkingCut、PortraitCrop、KeywordCard、LowerThird、splitCjk |
- * | 音乐 | beatGrid / beatFrames / cutsOnBeats / sectionAt / energyAt / beatHitRate、useBeat、BeatCut、BeatPulse、AudioSpectrum、AudioWaveform、EnergyRing、NeonGrid、Wireframe、ParticleBurst、Shockwave、DropFlash |
+ * | 数据 | useCaptions（public/captions/<资产名>.json）、useBeatAnalysis（public/analysis/<资产名>.beats.json）、useSilences（public/analysis/<资产名>.silences.json） |
+ * | 音乐 | parseBeats / beatGrid / beatFrames / cutsOnBeats / sections / sectionAt / sectionPlan（段落角色 intro/build/drop/break/outro）/ energyAt / beatHitRate、useBeat、useSectionPlan、BeatCut（roles）、BeatPulse、AudioSpectrum、AudioWaveform、EnergyRing、NeonGrid、Wireframe、ParticleBurst、Shockwave、DropFlash |
  * | 产品 | ProductHero、SpecCallout、PriceEndCard / endCardFrames、LogoReveal（whiteToAlpha）、FeatureCard、CountUp、BarChart、LineChart |
  */
 export {CountUp, formatNumber} from './CountUp'
@@ -37,21 +38,24 @@ export {layoutGuide, progressAt, isCjk, FONT_SANS, FONT_NUMERIC, PALETTES} from 
 export type {Palette, SpringOptions} from './theme'
 export {loadKitFonts, kitFontStatus, useKitFontsReady, KIT_FONT_FAMILY} from './fonts'
 export {measureTextWidth} from './measure'
+export {toRatio, coverPosition} from './geometry'
 export {splitCjk, markKeywords, stripClausePunctuation} from './text'
 
 /* 口播 */
-export {TikTokCaptions, captionsFromSentences, paginateCaptions} from './TikTokCaptions'
-export type {TikTokCaptionsProps, CaptionPosition, Caption} from './TikTokCaptions'
-export {useCaptions, normalizeCaptions} from './captions'
+export {TikTokCaptions} from './TikTokCaptions'
+export type {TikTokCaptionsProps, CaptionPosition} from './TikTokCaptions'
+export {normalizeCaptions, captionsFromSentences, paginateCaptions, pageAt, phraseStartMs, markKeywordUnits, normalizeSilences, spokenLength, speechEndMs} from './captions'
+export type {Caption, CaptionPage, CaptionToken, PaginateOptions, Silence} from './captions'
+export {useCaptions, useBeatAnalysis, useSilences, usePublicJson, resolvePublic} from './load'
 export {buildTalkingCut, cutFrames} from './cut'
 export type {CutCaption, CutSegment, TalkingCutResult, TalkingCutOptions} from './cut'
 export {TalkingCut, PortraitCrop, KeywordCard, LowerThird} from './Talking'
 export type {TalkingCutProps, PortraitCropProps, KeywordCardProps, LowerThirdProps} from './Talking'
 
 /* 音乐 */
-export {msToFrame, frameToMs, beatInterval, beatGrid, downbeatGrid, beatFrames, cutsOnBeats, sectionAt, energyAt, beatInfoAt, beatHitRate} from './beats'
-export type {BeatData, BeatSegment, BeatInfo, CutsOnBeatsOptions} from './beats'
-export {useBeat, BeatCut, BeatPulse} from './Beat'
+export {msToFrame, frameToMs, parseBeats, beatInterval, beatGrid, downbeatGrid, beatFrames, cutsOnBeats, sections, sectionAt, mergedSections, sectionPlan, energyAt, beatInfoAt, beatHitRate, beatAlignment} from './beats'
+export type {BeatData, BeatSegment, BeatInfo, CutsOnBeatsOptions, SectionRole, Section, SectionSpan} from './beats'
+export {useBeat, useSectionPlan, BeatCut, BeatPulse} from './Beat'
 export type {BeatCutProps, BeatPulseProps} from './Beat'
 export {AudioSpectrum, AudioWaveform, EnergyRing, useSpectrum} from './AudioViz'
 export type {AudioSpectrumProps, AudioWaveformProps, EnergyRingProps} from './AudioViz'

@@ -73,3 +73,6 @@ export const PALETTES: Record<'neon' | 'tech' | 'clean' | 'warm', Palette> = {
   clean: {bg: '#F6F7F9', fg: '#111318', muted: '#5B6170', accent: '#2457FF', accent2: '#FF7A1A', highlight: '#2457FF'},
   warm: {bg: '#1A1210', fg: '#FFF8F0', muted: 'rgba(255,248,240,0.7)', accent: '#FF7A1A', accent2: '#FFC24D', highlight: '#FFE14D'},
 }
+
+
+export {toRatio} from './geometry'

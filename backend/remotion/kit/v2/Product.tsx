@@ -5,7 +5,7 @@ import React, {useId} from 'react'
 import {AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion'
 import {WhiteKeyFilter, LogoReveal} from './LogoReveal'
 import {safeAreaFor, type SafePlatform} from './SafeArea'
-import {FONT_NUMERIC, FONT_SANS, layoutGuide} from './theme'
+import {FONT_NUMERIC, FONT_SANS, layoutGuide, toRatio} from './theme'
 
 const resolveSrc = (src: string) => (/^(https?:|data:|blob:|\/)/.test(src) ? src : staticFile(src.replace(/^public\//, '')))
 const safeId = (raw: string) => raw.replace(/[^a-zA-Z0-9_-]/g, '')
@@ -42,16 +42,19 @@ export type ProductHeroProps = {
  * @example <ProductHero src="uploads/pods.png" />
  * @example <ProductHero src="uploads/pods.jpg" whiteToAlpha y={0.4} maxHeight={0.42} />
  */
-export const ProductHero: React.FC<ProductHeroProps> = ({src, maxWidth, maxHeight, x = 0.5, y = 0.45, enter = 'rise', delay = 0, float, rotate = 2,
+export const ProductHero: React.FC<ProductHeroProps> = ({src, maxWidth, maxHeight, x: rawX, y: rawY, enter = 'rise', delay = 0, float, rotate = 2,
   shadow = true, glow = 'rgba(255,255,255,0.18)', whiteToAlpha = false, style}) => {
   const frame = useCurrentFrame()
   const {fps, width, height} = useVideoConfig()
   const fid = `kit-hero-${safeId(useId())}`
   const portrait = height > width
-  const boxW = width * (maxWidth ?? (portrait ? 0.78 : 0.5))
-  const boxH = height * (maxHeight ?? (portrait ? 0.5 : 0.66))
+  /* 比例参数一律过 toRatio：传 0.5、'50%'、像素 640 都行，不会算出 NaN */
+  const boxW = width * toRatio(maxWidth, width, portrait ? 0.78 : 0.5)
+  const boxH = height * toRatio(maxHeight, height, portrait ? 0.5 : 0.66)
+  const x = toRatio(rawX, width, 0.5)
+  const y = toRatio(rawY, height, 0.45)
   const p = enter === 'none' ? 1 : spring({frame: frame - delay, fps, config: {damping: 200, stiffness: 90}})
-  const amp = float ?? Math.min(width, height) * 0.01
+  const amp = Number.isFinite(float) ? (float as number) : Math.min(width, height) * 0.01
   const t = (frame - delay) / fps
   const dy = (enter === 'rise' ? (1 - p) * boxH * 0.12 : 0) + Math.sin(t * Math.PI * 0.8) * amp
   const sc = enter === 'scale' ? 0.85 + 0.15 * p : 1
@@ -102,7 +105,7 @@ export type SpecCalloutProps = {
  *
  * @example <SpecCallout value="-42dB" label="主动降噪" anchor={{x: 0.55, y: 0.4}} side="right" />
  */
-export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, side = 'right', length = 0.14, rise = -0.06, accent = '#22E4FF', color = '#FFFFFF',
+export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, side = 'right', length: rawLength, rise: rawRise, accent = '#22E4FF', color = '#FFFFFF',
   delay = 0, fontSize, platform = 'generic'}) => {
   const frame = useCurrentFrame()
   const {fps, width, height} = useVideoConfig()
@@ -110,7 +113,9 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
   const insets = safeAreaFor(width, height, platform)
   const fs = fontSize ?? Math.round(type.title * 1.25)
   const dir = side === 'right' ? 1 : -1
-  const ax = anchor.x * width, ay = anchor.y * height
+  const length = toRatio(rawLength, width, 0.14)
+  const rise = toRatio(rawRise, height, -0.06)
+  const ax = toRatio(anchor?.x, width, 0.5) * width, ay = toRatio(anchor?.y, height, 0.45) * height
   const bx = ax + dir * Math.abs(rise) * height * 0.6, by = ay + rise * height
   let cx = bx + dir * length * width
   cx = Math.min(width - insets.right, Math.max(insets.left, cx))

@@ -246,6 +246,23 @@ export function mergedSections(beats: BeatData, options: {gapToleranceMs?: numbe
   return out.map((s, index) => ({...s, index}))
 }
 
+/** 一段落在成片里的帧区间（按音乐 0 秒起算）。 */
+export type SectionSpan = {role: SectionRole; energy: number; startMs: number; endMs: number; from: number; durationInFrames: number}
+
+/**
+ * 段落排镜头用：合并后的段落（mergedSections）换成帧区间。没有段落数据时返回 []。
+ *
+ * @example sectionPlan(beats, fps).map((s) => <Sequence from={s.from} durationInFrames={s.durationInFrames}>{s.role === 'drop' ? <Climax /> : <Calm />}</Sequence>)
+ */
+export function sectionPlan(beats: BeatData, fps: number): SectionSpan[] {
+  return mergedSections(beats)
+    .map((s) => {
+      const from = msToFrame(s.startMs, fps)
+      return {role: s.role, energy: s.energy, startMs: s.startMs, endMs: s.endMs, from, durationInFrames: msToFrame(s.endMs, fps) - from}
+    })
+    .filter((s) => s.durationInFrames > 0)
+}
+
 /** 某时刻能量 0–1；段落交界处在 smoothMs 内线性过渡。没有段落数据时 0.5。 */
 export function energyAt(beats: BeatData, ms: number, smoothMs = 400): number {
   const all = sections(beats)
