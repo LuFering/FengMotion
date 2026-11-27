@@ -15,7 +15,7 @@ test('工作台与发布与验收归「我的创作」高亮', () => {
   assert.equal(navOwnerOf('render'), 'conversation')
 })
 
-test('三个库归「更多」', () => {
+test('三个库归「资源库」', () => {
   for (const v of ['assets', 'reference', 'knowledge']) assert.equal(navOwnerOf(v), '__library')
 })
 

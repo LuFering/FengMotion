@@ -27,7 +27,7 @@ import { UiIcon, type UntIcon } from './UiIcon'
  *   我的创作  MessageCircle01    单气泡：与其它图标墨量均衡（双气泡在 20px 下偏重）
  *   工作流   Dataflow02         节点 + 连线，正是工作流画布的抽象
  *   社区     Users03            双人轮廓，明确是「人」而非「方框叠方框」
- *   更多     DotsHorizontal     横向三点，标准溢出菜单
+ *   资源库   LayersTwo01        叠层资源入口
  *   特效库   MagicWand02        魔棒：一种做法 / 效果。原先误映射成与「我的创作」同一个对话气泡
  */
 const NAV_ICON: Record<string, UntIcon> = {

@@ -281,7 +281,7 @@ export function SettingsScreen({
 
         <div className="set-dlg-body">
           <nav className="set-nav" aria-label="设置分区">
-            <div className="set-nav-search"><UiIcon icon={SemIcons.search} size="sm" /><input aria-label="查找设置分类" placeholder="查找设置分类" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } if (e.key === 'Enter' && filteredSections[0]) { setSection(filteredSections[0].id); setQuery('') } }}/></div>
+            <div className="set-nav-search"><UiIcon icon={SemIcons.search} size="sm" /><input aria-label="查找设置分类" placeholder="查找设置分类" value={query} onChange={(e) => { setQuery(e.target.value); setNotice(''); setConfirmWipe(false) }} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } if (e.key === 'Enter' && filteredSections[0]) { setSection(filteredSections[0].id); setQuery('') } }}/></div>
             {(() => {
               const item = (s: (typeof SECTIONS)[number]) => {
                 const NavIcon = navIcons[s.id]
@@ -318,6 +318,7 @@ export function SettingsScreen({
 
           {/* 分区标题已移除：用 aria-label 保留给读屏软件的分区名 */}
           <div className="set-panel" key={visibleSection ?? 'empty'} role="region" aria-label={activeSection?.label ?? '搜索结果'}>
+            {notice && visibleSection !== 'data' && visibleSection !== 'about' && <p className="set-notice" role={/失败/.test(notice) ? 'alert' : 'status'} data-bad={/失败/.test(notice) || undefined}>{notice}</p>}
             {!visibleSection && <EmptyState icon="search" title="没有匹配的设置" body="试试「主题」「模型」或「备份」。"
               action={{ label: '清除搜索', onClick: () => { setQuery(''); document.querySelector<HTMLInputElement>('.set-nav-search input')?.focus() } }} />}
             {/* ── 通用 ─────────────────────────────────────── */}

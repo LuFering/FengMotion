@@ -58,7 +58,7 @@ export function skillHint(description: string | null | undefined): string | unde
   return first.length > 80 ? `${first.slice(0, 80)}…` : first
 }
 
-const AUTO_HINT = '按这次的需求和附件，自动挑最合适的工作流或技能；都不合适就不用'
+const AUTO_HINT = '按这次的需求和附件，自动选择合适的制作技能；都不合适就不用'
 
 /**
  * 控件显示什么、有哪些选项（纯函数，便于单测）。
@@ -71,7 +71,7 @@ const AUTO_HINT = '按这次的需求和附件，自动挑最合适的工作流�
 export function skillPickerModel(choice: SkillChoice, skills: AvailableSkill[], kept: ProjectSkillChoice | null): SkillPickerModel {
   const keptSkill = kept?.skillId && kept.skillId !== 'none' ? skills.find((s) => s.id === kept.skillId) ?? null : null
   const keptLabel = keptSkill ? `沿用：${keptSkill.name}` : kept?.skillId === 'none' ? '沿用：不用技能' : null
-  /* 内置工作流在前、导入的技能在后，各成一组；旧后端没有 builtin 字段时都算导入，不分组（与原样一致）。 */
+  /* 内置制作技能在前、导入的技能在后，各成一组；旧后端没有 builtin 字段时都算导入，不分组（与原样一致）。 */
   const builtin = skills.filter((s) => s.builtin)
   const imported = skills.filter((s) => !s.builtin)
   const grouped = builtin.length > 0
@@ -83,7 +83,7 @@ export function skillPickerModel(choice: SkillChoice, skills: AvailableSkill[], 
       value: s.id, label: s.name, group: grouped ? '导入的技能' : undefined,
       title: [skillHint(s.description), s.source ? `来源：${s.source}` : ''].filter(Boolean).join(' · ') || undefined,
     })),
-    { value: 'none', label: '不用技能', title: '这一轮不按任何工作流或技能做' },
+    { value: 'none', label: '不用技能', title: '这一轮不使用制作技能' },
   ]
   const fallback = keptLabel ? 'inherit' : 'auto'
   const known = choice === 'auto' || choice === 'none' || skills.some((s) => s.id === choice)

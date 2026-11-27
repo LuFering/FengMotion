@@ -103,6 +103,11 @@ function AppContent() {
   }, [deepLinkSession, threads])
   /** 当前项目 —— 项目管理组的每个视图都要它 */
   const current = projects.list.find((p) => p.id === openProject) ?? null
+  const currentProjectName = current?.name
+  useEffect(() => {
+    const pageName = VIEW_META[view].title
+    document.title = currentProjectName && view !== 'home' ? `${currentProjectName} · ${pageName} · FengMotion` : `${pageName} · FengMotion`
+  }, [view, currentProjectName])
   /** 项目加载完成后读取各项目的已存会话（后端契约 agent.md §2）。
       只读一次/项目：refresh 内部按项目去重，切换视图不会反复打请求。 */
   const refreshSessionsForProjects = threads.refresh

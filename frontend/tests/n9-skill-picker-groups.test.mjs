@@ -29,7 +29,7 @@ test('有内置技能：内置在前成组，导入的技能另成一组并带�
   const imported = model.options.find((o) => o.value === 'i.1')
   assert.equal(imported.group, '导入的技能')
   assert.match(imported.title, /来源：buzyowl\/song-video-director/)
-  assert.match(model.options.find((o) => o.value === 'auto').title, /自动挑/)
+  assert.match(model.options.find((o) => o.value === 'auto').title, /自动选择/)
 })
 
 test('旧后端没有 builtin 字段：不分组，选项与原来一致', () => {

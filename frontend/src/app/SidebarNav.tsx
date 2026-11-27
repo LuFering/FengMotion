@@ -21,13 +21,13 @@ export function SidebarNav({
 }: {
   current: ViewId
   onNavigate: (id: ViewId) => void
-  /** 打开「更多」抽屉（三个库的入口） */
+  /** 打开「资源库」浮层（三个库的入口） */
   onOpenLibrary: () => void
-  /** 「更多」抽屉当前是否展开（读屏用） */
+  /** 「资源库」浮层当前是否展开（读屏用） */
   libraryOpen?: boolean
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(DEFAULT_EXPANDED))
-  /* 工作台 / 发布与验收归「我的创作」，三个库归「更多」 */
+  /* 工作台 / 发布与验收归「我的创作」，三个库归「资源库」 */
   const owner = navOwnerOf(current)
 
   const toggle = (label: string) =>
@@ -73,7 +73,7 @@ export function SidebarNav({
             >
               <NavGlyph name={node.icon} />
               <span className="hm-nav-text">{node.label}</span>
-              {/* 当前所在库的名字，让"更多"不只是个省略号 */}
+              {/* 展开导航时补充当前库的名字 */}
               {inLibrary && (
                 <span className="nav-library-cur">
                   {LIBRARY_VIEWS.find((v) => v.id === current)?.label}

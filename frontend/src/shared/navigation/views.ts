@@ -49,7 +49,7 @@ export interface NavNode {
  * 项目内子视图（编排/时序/交付）不占全局导航，从「我的创作」进入任务后切换。
  */
 /**
- * 三个「库」收进一个「更多」入口 —— 导航栏只放「去哪做」，
+ * 三个「库」收进一个「资源库」入口 —— 导航栏只放「去哪做」，
  * 三个库是「拿什么做」，属于同一类资源。
  *
  * 为什么不是可展开分组：分组展开会在栏里多占三四行，而收起态只有 68px，
@@ -76,7 +76,7 @@ export const NAV: NavNode[] = [
  * 当前视图在侧栏上归哪一项高亮。
  * 工作台（production）与发布与验收（render）是从「我的创作」进项目后的子视图，
  * 不占一级导航；不做归属映射时，进工作台后侧栏一项都不亮，用户看不出自己在哪个大区。
- * 三个库归「更多」。返回 null = 没有对应项。
+ * 三个库归「资源库」。返回 null = 没有对应项。
  */
 export function navOwnerOf(view: ViewId): ViewId | '__library' | null {
   if (view === 'production' || view === 'render') return 'conversation'
