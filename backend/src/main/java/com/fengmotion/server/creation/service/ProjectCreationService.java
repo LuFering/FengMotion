@@ -612,6 +612,11 @@ public class ProjectCreationService {
         int uploadsThisRound = countUploads(effectiveRefs);
         /* RC5：系统拼的定位文字改写成白话（改动范围 / 被指的画面时间），不给 Agent 看裸 id 与「时长 Z 秒」。 */
         String instruction = UserWords.forAgent(intent);
+        /* RC7：上一轮超时、改动留在了工作稿里：这一轮（多半是用户说「继续」）接着做，不要从头来。 */
+        if (previousTask != null && sameSession && "failed".equals(previousTask.status())
+                && AgentFailure.keptMessage(previousTask.errorMessage())) {
+            instruction = AgentFailure.CONTINUE_NOTE + (instruction == null ? "按已有要求继续" : instruction);
+        }
         if (continuing) {
             /* 连续几轮都在对齐方向时，最初的需求原话不能丢：沿本会话的任务记录往回取整段问答。
                取不到（旧数据没有会话任务）就退回只拼上一轮。 */

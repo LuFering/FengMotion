@@ -91,6 +91,9 @@ public class SourceDraftService {
             String scopedInstruction = instruction + SkillBrief.instructionBlock(skillPlan)
                     + RequirementChecks.instructionBlock(requirements) + workspaceNote;
             String startHash = ProjectWorktreeService.fingerprint(workspace.path());
+            /* RC7：Agent 超时时副本里已有的改动不能随副本一起丢（实测 20 分钟改动全回滚）。
+               这一层 try 只为在副本关闭前把改动写回工作稿，见 keepDraft；正文缩进保持原样。 */
+            try {
             var outcome = ask(agent, shotTimeline, workspace.path(), scopedInstruction, resources, request.previewImage(), projectId, request);
             requireRunning();
 
@@ -191,6 +194,29 @@ public class SourceDraftService {
             ProjectNotes.writeBack(workspace.path(), root, notes);
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
                     outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck);
+            } catch (com.fengmotion.server.common.ApiException failure) {
+                throw keepDraft(failure, workspace, startHash, root, notes, projectId);
+            }
+        }
+    }
+
+    /**
+     * 超时时把副本里已有的改动写回工作稿（源码与笔记），下一轮可以接着做；没有改动或写回失败时原样返回。
+     * 只处理超时：其他失败（取消、写回冲突、渲染不了）沿用原来的语义。
+     */
+    private static com.fengmotion.server.common.ApiException keepDraft(com.fengmotion.server.common.ApiException failure,
+            SourceEditSession workspace, String startHash, Path root, ProjectNotes.Baseline notes, String projectId) {
+        if (!AgentFailure.TIMEOUT.equals(failure.getCode())) return failure;
+        if (startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) return AgentFailure.untouched(failure);
+        try {
+            workspace.apply(() -> false);
+            ProjectNotes.writeBack(workspace.path(), root, notes);
+            log.info("Agent 超时，已把做到一半的改动写回工作稿：project={}", projectId);
+            return AgentFailure.kept(failure);
+        } catch (RuntimeException writeFailure) {
+            log.warn("Agent 超时后写回工作稿失败：project={} {}", projectId, writeFailure.getMessage());
+            failure.addSuppressed(writeFailure);
+            return failure;
         }
     }
 

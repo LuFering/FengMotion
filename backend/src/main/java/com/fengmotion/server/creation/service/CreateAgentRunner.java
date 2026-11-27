@@ -438,10 +438,13 @@ public class CreateAgentRunner {
                 return nativeHarnesses.run(selected, workdir, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
                         Duration.ofSeconds(timeoutSeconds), ignored -> { });
             } catch (IOException | IllegalArgumentException failure) {
-                throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed", "创作引擎执行失败：" + failure.getMessage());
+                /* RC7：超时 / 中途出错分开报，文案说白话。 */
+                throw AgentFailure.from(failure, true, timeoutSeconds);
             }
         }
         DshProcess process = null;
+        /* RC7：初始化完成之前的失败才叫「没启动」；之后的超时原来也报成「无法启动创作 agent」。 */
+        boolean initialized = false;
         try {
             process = launcher.startSdk();
             DshSdkSession driver = new DshSdkSession(
@@ -453,6 +456,7 @@ public class CreateAgentRunner {
             /* cwd 指向项目目录：agent 看到的是真实文件，
                也会自动加载该项目里的 AGENTS.md 指引。 */
             driver.initialize(workdir.toString(), Duration.ofSeconds(20));
+            initialized = true;
 
             DshSdkSession.Outcome outcome = driver.prompt(
                     sessionId, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
@@ -464,8 +468,7 @@ public class CreateAgentRunner {
             }
             return outcome.text() == null ? "" : outcome.text();
         } catch (IOException failure) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed",
-                    "无法启动创作 agent：" + failure.getMessage());
+            throw AgentFailure.from(failure, initialized, timeoutSeconds);
         } finally {
             if (process != null) {
                 process.close();

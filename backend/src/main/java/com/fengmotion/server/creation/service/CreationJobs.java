@@ -66,7 +66,10 @@ public class CreationJobs implements ProjectCreationActivity {
      * 不在执行中的任务四项都为 null。
      */
     public record Job(String projectId,String requestId,String sessionId,String userMessageId,String state,String phase,JsonNode result,String error,String createdAt,
-                      Boolean queued,Integer queueAhead,String startedAt,CreationProgressFrames.Meta progressFrame) {}
+                      Boolean queued,Integer queueAhead,String startedAt,CreationProgressFrames.Meta progressFrame,
+                      /* RC7（契约 creation：失败原因）：errorCode 区分超时 / 没启动 / 中途出错 / 渲染失败；
+                         draftKept=true 表示做到一半的改动已留在工作稿，前端可给「继续」。未失败时都为 null。 */
+                      String errorCode,Boolean draftKept) {}
     public synchronized Job submit(String projectId,CreateRequest request) {
         try (var admission = operations.participate(projectId)) {
         if(request==null||request.requestId()==null||request.requestId().isBlank())throw bad("制作请求缺少身份");
@@ -131,7 +134,11 @@ public class CreationJobs implements ProjectCreationActivity {
             try {
                 if(completed!=null) finish(request.requestId(),completed.state(),result(completed,request),null);
                 else if(com.fengmotion.server.project.service.SceneCommitVerifier.uncertain(error)) log.warn("制作版本提交待核实 request={}",request.requestId());
-                else finish(request.requestId(),cancellations.contains(request.requestId())?"cancelled":"failed",null,cancellations.contains(request.requestId())?"制作已取消，已写入的工程更改仍保留，请核对后继续。":error.getMessage());
+                else {
+                    boolean cancelled=cancellations.contains(request.requestId());
+                    finish(request.requestId(),cancelled?"cancelled":"failed",null,cancelled?"制作已取消，已写入的工程更改仍保留，请核对后继续。":error.getMessage());
+                    if(!cancelled) markFailure(request.requestId(),error);
+                }
             } catch(RuntimeException persistence) { log.error("制作结果收尾失败 request={}",request.requestId(),persistence); }
         }
         finally{ synchronized(this) { forget(request.requestId());workers.remove(request.requestId());futures.remove(request.requestId());cancellations.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());releaseActivity(request.requestId());Thread.interrupted();} }
@@ -159,6 +166,15 @@ public class CreationJobs implements ProjectCreationActivity {
     }
     private void finish(String id,String state,JsonNode result,String error){
         var before=find(id);if(before==null)return;ObjectNode value=before.data().deepCopy();value.put("state",state);value.set("result",result);value.put("error",error);
+        documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
+    }
+    /** 失败原因与是否留了工作稿（RC7）：只有 ApiException 带错误码。 */
+    private void markFailure(String id,Exception error){
+        if(!(error instanceof ApiException api))return;
+        var before=find(id);if(before==null)return;ObjectNode value=before.data().deepCopy();
+        value.put("errorCode",api.getCode());
+        Object kept=api.getDetails().get("draftKept");
+        if(kept instanceof Boolean flag)value.put("draftKept",flag);
         documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
     }
     private LocalStateStore.Document find(String id){return documents.find("creation-request",id).orElse(null);}
@@ -189,7 +205,8 @@ public class CreationJobs implements ProjectCreationActivity {
         var began=live?started.get(id):null;
         var frame=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.meta(id).orElse(null):null;
         return new Job(projectId,id,req.path("sessionId").asText(null),req.path("userMessageId").asText(null),state,task==null?state:task.phase(),doc.data().get("result"),state.equals("interrupted")?"上次制作已中断，请核对工程后重新提交":doc.data().path("error").asText(null),doc.data().path("createdAt").asText(doc.updatedAt()),
-                queued,ahead,began==null?null:began.toString(),frame);
+                queued,ahead,began==null?null:began.toString(),frame,doc.data().path("errorCode").asText(null),
+                doc.data().path("draftKept").isBoolean()?Boolean.valueOf(doc.data().path("draftKept").booleanValue()):null);
     }
     public JsonNode evidence(String projectId,String id){
         get(projectId,id);
