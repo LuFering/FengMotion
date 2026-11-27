@@ -235,7 +235,11 @@ export function FxContent({ activeCount, addFxToPending, catalogError, catalogLo
                   {/* 没封面时未悬停的卡面原本整块空白（有视频但还没播的也一样）：
                      没有视频写「暂无预览」，有视频写「悬停播放」，告诉人悬停会发生什么 */}
                   {!poster && !previewActive && (
-                    <span className="fxc-media-empty"><span>{t.previewVideo || renderedSrc ? '悬停播放' : '暂无预览'}</span></span>
+                    <span className="fxc-media-empty" title={!t.previewVideo && !renderedSrc && t.previewNote ? t.previewNote : undefined}>
+                      <span>{t.previewVideo || renderedSrc ? '悬停播放' : '暂无预览'}</span>
+                      {/* 没出成预览的原因（缺依赖、出静帧失败）如实写出来，不只说「暂无」（第九轮 N-FE-C） */}
+                      {!t.previewVideo && !renderedSrc && t.previewNote && <span className="fxc-media-note">{t.previewNote}</span>}
+                    </span>
                   )}
                   {pick.active && <PickCheck checked={pick.has(t.id)} />}
                   {/* 多选里标出已在待发送的：再选上也只是去重，不会重复加入 */}

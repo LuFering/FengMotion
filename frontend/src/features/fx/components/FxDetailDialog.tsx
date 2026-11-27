@@ -108,7 +108,7 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
             <div className="fxd-media">
               {poster
                 ? <img src={poster} alt="" onError={(e) => e.currentTarget.classList.add('is-broken')} />
-                : <div className="fxd-empty">暂无预览</div>}
+                : <div className="fxd-empty"><span>暂无预览</span>{current.previewNote && <span className="fxd-empty-note">{current.previewNote}</span>}</div>}
               {playing && videoSrc && (
                 <video
                   key={`${current.id}|${videoSrc}`}

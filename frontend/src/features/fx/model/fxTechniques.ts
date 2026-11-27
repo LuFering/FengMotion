@@ -59,6 +59,8 @@ export interface FxTechnique {
   previewImage: string
   previewVideo: string | null
   previewCaption: string
+  /** 没有封面时的白话原因；null 表示有封面或原因未知 */
+  previewNote?: string | null
   related: string[]
   alternatives: string[]
   featured: boolean

@@ -58,6 +58,8 @@ interface ServerFxTechnique {
   previewImageUrl: string
   previewVideoUrl: string | null
   previewCaption: string
+  /** 没有封面时的原因（缺依赖、出静帧失败等）；有封面或原因未知时为 null（第九轮 N-FE-C） */
+  previewNote?: string | null
   related: string[]
   alternatives: string[]
   featured: boolean
@@ -135,6 +137,7 @@ function toLocal(item: ServerFxTechnique): FxTechnique & { executionStatus?: str
     previewImage: item.previewImageUrl ? toAbsolute(item.previewImageUrl, item.sourceProject) : '',
     previewVideo: item.previewVideoUrl ? toAbsolute(item.previewVideoUrl, item.sourceProject) : null,
     previewCaption: item.previewCaption,
+    previewNote: item.previewNote ?? null,
     related: item.related ?? [],
     alternatives: item.alternatives ?? [],
     featured: item.featured,
