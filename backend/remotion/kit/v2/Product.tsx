@@ -112,10 +112,16 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
   const {type} = layoutGuide(width, height)
   const insets = safeAreaFor(width, height, platform)
   const fs = fontSize ?? Math.round(type.title * 1.25)
-  const dir = side === 'right' ? 1 : -1
   const length = toRatio(rawLength, width, 0.14, 'SpecCallout.length')
   const rise = toRatio(rawRise, height, -0.06, 'SpecCallout.rise')
   const ax = toRatio(anchor?.x, width, 0.5, 'SpecCallout.anchor.x') * width, ay = toRatio(anchor?.y, height, 0.45, 'SpecCallout.anchor.y') * height
+  const textW = Math.max(fs * 4.2, Math.min(width, height) * 0.038 * Math.max(4, label.length) * 1.05)
+  /* 标注放不下就整体翻到另一侧（引线 + 文字一起翻），不把文字硬推回去压在产品上——产品片实测右侧放不下时文字盖住了耳机 */
+  const reach = (d: number) => ax + d * (Math.abs(rise) * height * 0.6 + length * width) + d * (fs * 0.2 + textW)
+  const fits = (d: number) => (d > 0 ? reach(d) <= width - insets.right : reach(d) >= insets.left)
+  const want = side === 'right' ? 1 : -1
+  const dir = fits(want) || !fits(-want) ? want : -want
+  const effSide = dir > 0 ? 'right' : 'left'
   const bx = ax + dir * Math.abs(rise) * height * 0.6, by = ay + rise * height
   let cx = bx + dir * length * width
   cx = Math.min(width - insets.right, Math.max(insets.left, cx))
@@ -127,8 +133,7 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
   const total = seg1 + seg2
   const spec = splitSpecValue(value)
   const shown = spec.number === null ? value : `${spec.prefix}${(spec.number * (1 - Math.pow(1 - count, 3))).toFixed(spec.decimals)}${spec.suffix}`
-  const textW = Math.max(fs * 4.2, Math.min(width, height) * 0.038 * Math.max(4, label.length) * 1.05)
-  const tx = side === 'right' ? Math.min(cx + fs * 0.2, width - insets.right - textW) : Math.max(cx - fs * 0.2 - textW, insets.left)
+  const tx = effSide === 'right' ? Math.min(cx + fs * 0.2, width - insets.right - textW) : Math.max(cx - fs * 0.2 - textW, insets.left)
   return (
     <AbsoluteFill style={{pointerEvents: 'none'}}>
       <svg width={width} height={height} style={{position: 'absolute', inset: 0}}>
@@ -137,7 +142,7 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
         <polyline points={`${ax},${ay} ${bx},${by} ${cx},${by}`} fill="none" stroke={accent} strokeWidth={Math.max(2, fs * 0.04)}
           strokeDasharray={total} strokeDashoffset={total * (1 - line)} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-      <div style={{position: 'absolute', left: tx, top: by - fs * 1.05, width: textW, textAlign: side === 'right' ? 'left' : 'right',
+      <div style={{position: 'absolute', left: tx, top: by - fs * 1.05, width: textW, textAlign: effSide === 'right' ? 'left' : 'right',
         opacity: txt, transform: `translateY(${(1 - txt) * fs * 0.3}px)`, fontFamily: FONT_SANS, color}}>
         <div style={{fontFamily: FONT_NUMERIC, fontVariantNumeric: 'tabular-nums', fontSize: fs, fontWeight: 900, lineHeight: 1, whiteSpace: 'nowrap',
           textShadow: '0 2px 12px rgba(0,0,0,0.45)'}}>{shown}</div>

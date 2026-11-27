@@ -32,7 +32,7 @@ export type LogoRevealProps = {
   /** 混合模式兜底：浅色背景上的白底图用 'multiply'，深色背景上的黑底图用 'screen'。默认 normal。 */
   blend?: 'normal' | 'multiply' | 'screen'
   /**
-   * Logo 底板，默认 'auto'：测 logo 不透明部分的平均亮度，偏暗（< 0.4，如深蓝字标）就垫一块浅色圆角底板——
+   * Logo 底板，默认 'auto'：logo 不透明部分里深色像素超过 20%（如深蓝字标）就垫一块浅色圆角底板——
    * 产品片实测深蓝字标放在深色背景上几乎看不见。'light' / 'dark' 强制浅 / 深底板，'none' 不垫。
    */
   plate?: 'auto' | 'light' | 'dark' | 'none'
@@ -41,7 +41,8 @@ export type LogoRevealProps = {
 
 const lumaCache = new Map<string, number | null>()
 
-/** logo 不透明像素的平均亮度（0–1）；读不到返回 null。读的期间挡住截帧。去白时不计接近白色的像素。 */
+/** logo 不透明像素里「深色」（亮度 < 0.3）的占比（0–1）；读不到返回 null。读的期间挡住截帧。去白时不计接近白色的像素。
+ *  不用平均亮度：亮色图标 + 深色字标的 logo 平均值偏亮，但字标照样在深底上看不见（产品片实测）。 */
 function useLogoLuma(url: string | undefined, skipWhite: boolean): number | null {
   const key = `${url}|${skipWhite}`
   const [luma, setLuma] = useState<number | null>(() => (url ? lumaCache.get(key) ?? null : null))
@@ -59,14 +60,15 @@ function useLogoLuma(url: string | undefined, skipWhite: boolean): number | null
         const ctx = c.getContext('2d'); if (!ctx) return done(null)
         ctx.drawImage(img, 0, 0, w, h)
         const d = ctx.getImageData(0, 0, w, h).data
-        let sum = 0, n = 0
+        let dark = 0, n = 0
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] < 128) continue
           const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255
           if (skipWhite && l > 0.92) continue
-          sum += l; n++
+          if (l < 0.3) dark++
+          n++
         }
-        done(n ? sum / n : null)
+        done(n ? dark / n : null)
       } catch { done(null) }
     }
     img.onerror = () => done(null)
@@ -104,8 +106,8 @@ export const LogoReveal: React.FC<LogoRevealProps> = ({
   const filterId = `kit-white-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const frame = useCurrentFrame()
   const {fps} = useVideoConfig()
-  const luma = useLogoLuma(src && plate === 'auto' ? resolveSrc(src) : undefined, whiteToAlpha)
-  const plateKind = plate === 'auto' ? (luma !== null && luma < 0.4 ? 'light' : 'none') : plate
+  const darkShare = useLogoLuma(src && plate === 'auto' ? resolveSrc(src) : undefined, whiteToAlpha)
+  const plateKind = plate === 'auto' ? (darkShare !== null && darkShare > 0.2 ? 'light' : 'none') : plate
   const plateStyle: React.CSSProperties | undefined = plateKind === 'none' ? undefined : {
     background: plateKind === 'light' ? 'rgba(255,255,255,0.92)' : 'rgba(10,14,22,0.82)',
     borderRadius: size * 0.22, padding: `${size * 0.16}px ${size * 0.26}px`,
