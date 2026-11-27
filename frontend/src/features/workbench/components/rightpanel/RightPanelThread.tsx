@@ -364,7 +364,27 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
       </Button>
     </section>
   ) : null
-  const tail = draftCta ?? card
+  /* 修改轮只改工作稿；之后从左栏 / 顶栏出片走独立的出片任务，不会回写这一轮的结论，
+     落库的 render 永远停在 edited。工作稿没有「放弃改动」，所以只要这条回复之后有过场景版本，
+     这一轮的改动就已包含在其后最早的那一版里 —— 据此改说「已随 vN 出片」，不再误报「还没出片」。
+     回退版本是旧内容，不含这一轮的改动，跳过不算。 */
+  const repliedAt = block.m.at
+  const shippedIn = renderOutcome?.kind === 'edited' && !block.turn?.running && typeof repliedAt === 'number' && Number.isFinite(repliedAt)
+    ? versionVisuals
+      .filter((v) => { if (v.restored) return false; const t = Date.parse(v.createdAt ?? ''); return Number.isFinite(t) && t > repliedAt })
+      .sort((a, b) => a.revision - b.revision)[0] ?? null
+    : null
+  const shippedCard = shippedIn ? (
+    <section className="rc rc-compact" data-kind="edited-shipped" aria-label="本轮结果">
+      <span className="rc-meta">已改工作稿，已随 v{shippedIn.revision} 出片</span>
+      {onShowPreview ? (
+        <span className="rc-actions">
+          <Button size="xs" variant="ghost" onClick={() => onShowPreview(shippedIn)}>在右侧播放</Button>
+        </span>
+      ) : null}
+    </section>
+  ) : null
+  const tail = shippedCard ?? draftCta ?? card
   const toggle = !live && (overflow || expanded) ? (
     <Button size="xs" variant="ghost" className="wb-fold-toggle" aria-expanded={expanded}
       onClick={() => setExpanded((v) => !v)}>{expanded ? '收起' : '展开'}</Button>
