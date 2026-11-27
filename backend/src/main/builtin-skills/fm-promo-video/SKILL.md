@@ -70,7 +70,7 @@ description: FengMotion 内置。给实物产品、App、品牌或活动做宣�
 | 画面 | 组件 | 要点 |
 |---|---|---|
 | 产品主镜 | `ProductHero` | `src="uploads/<文件名>"`（public/ 相对路径，组件内部解析，组件包的图片参数都这样写）；完整居中（contain），**不要自己写 objectFit: cover**，主体不能被裁；白底产品图加 `whiteToAlpha` |
-| 参数 / 卖点标注 | `SpecCallout` | `value`（如 `-42dB`）+ `label` + `anchor:{x,y}`（产品图上的点，0–1）；数字必须是用户给的原值 |
+| 参数 / 卖点标注 | `SpecCallout` | `value`（如 `-42dB`）+ `label` + `anchor:{x,y}`（产品图上的点，0–1）；数字必须是用户给的原值；传 `avoid={{x0,y0,x1,y1}}`（产品在画面里的范围，0–1）让标注不压产品 |
 | 数字强调 | `CountUp` | 终值与用户原话逐字一致（「30 小时」就停在 30） |
 | 多卖点 | `FeatureCard` + `StaggerIn` | 一屏最多 3 张卡 |
 | Logo | `LogoReveal` | 白底 logo 用 `whiteToAlpha` 或 `blend='multiply'`，**不能在深色背景上露出白方块** |

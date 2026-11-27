@@ -54,8 +54,10 @@ if (!beats) return null
   按帧排镜头用 `useSectionPlan(beats)` → `{role, from, durationInFrames, energy}`。
 - **没有 `.beats.json`**（`resources-in-use.md` 写了节拍但没写文件路径）时，才手填，**注意单位**：条目写的是**秒**，要 ×1000：
   `const beats = parseBeats({bpm: 128, firstBeatMs: 420, durationMs: 182000})`，`beatGrid(beats)` 按首拍 + 间隔补全。
-- 截取区间不从 0 开始时：`<Audio src={staticFile('uploads/<文件名>')} startFrom={msToFrame(区间起点ms, fps)} />`，组件里所有拍点相关调用都传
-  `fromMs/toMs` 只取这段，并在 `useBeat(beats, {offsetFrames})` 等处把区间起点换算的帧数作为偏移，不要自己逐个减。
+- 截取区间不从 0 开始时（如只做 0:60–1:28）：**不要自己写 `<Audio startFrom=…>` 或手算帧偏移**（源素材与成片帧率不同时会越播越错位）。
+  节拍用 `const clip = clipBeats(beats, {fromMs: 60000, toMs: 88000})`，之后所有节拍组件、`sections`、`BeatCut` 都传 `clip`（片段第 0 毫秒 = 歌曲 fromMs）；
+  声音用 `<SongClip src="uploads/<文件名>" fromMs={60000} toMs={88000} />`；频谱 / 波形 / 能量环传 `songStartMs={60000}` 与声音对齐。
+  片长 = `msToFrame(toMs - fromMs, fps)`。
 
 ## 3. 镜头表（写进 `decisions.md` 再动手）
 
@@ -95,7 +97,7 @@ if (!beats) return null
 截这几帧：开场第 1 秒、第一个切点的前一帧和当帧、高潮起点当帧和 +3 帧、安静段中点、最后一帧。逐条打勾：
 
 - [ ] **对拍率**：在代码里用 `beatHitRate(切点帧号数组, beats, fps)` 算一遍，切点落在拍上（容差 ±2 帧）的比例 ≥ 80%；
-      不到就检查是否混用了秒/毫秒、是否忘了减截取起点。把数字写进 `decisions.md`。
+      不到就检查是否混用了秒/毫秒、截取时是否所有节拍调用都用了 `clipBeats` 的结果。把数字写进 `decisions.md`。
 - [ ] **段落能量曲线**：高潮段的动效强度（切点密度、闪光、粒子）明显高于其他段；安静段明显更静。
 - [ ] **没有用户不要的文字**：用户选了「不要任何文字」时，画面上没有任何字（包括四角读数、水印、调试文字）。
 - [ ] **音轨存在**：`src/` 里有 `<Audio>`，指向 `public/uploads/` 里真实存在的文件；音频起点与拍点偏移一致。

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 export const KIT_IMPORT = '@fengmotion/kit'
 
 /** 已发布的版本；只增不改。 */
-export const KIT_VERSIONS = ['v1']
+export const KIT_VERSIONS = ['v1', 'v2']
 
 /** 未声明版本时使用的版本：固定为 v1，不跟随最新版。 */
 export const DEFAULT_KIT_VERSION = 'v1'
@@ -78,7 +78,9 @@ function walk(dir, rel = '') {
   for (const entry of entries) {
     const childRel = rel ? `${rel}/${entry.name}` : entry.name
     if (entry.isDirectory()) out.push(...walk(dir, childRel))
-    else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) out.push(childRel)
+    /* 字体等打包资源也进哈希：v2 起 kit 自带字体文件，换字体同样要让缓存失效、被不可变测试发现。
+       v1 目录里只有 ts/tsx，加上这些扩展名不改变 v1 的哈希。 */
+    else if (entry.isFile() && /\.(ts|tsx|woff2|woff|ttf|otf)$/.test(entry.name)) out.push(childRel)
   }
   return out
 }

@@ -5,19 +5,21 @@ import os from 'node:os'
 import path from 'node:path'
 import { PLACEHOLDER, starterFiles, writeStarter } from '../../remotion/project-starter.mjs'
 import { parseStills } from '../../remotion/render-shared.mjs'
+import { LATEST_KIT_VERSION } from '../../remotion/kit/resolve.mjs'
 
 test('starter writes config, entry and placeholder scene with requested spec', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'fm-starter-'))
   try {
     const result = await writeStarter(root, { width: '1920', height: '1080', fps: '30', seconds: '5', composition: 'Title' })
-    assert.deepEqual(result.config, { entry: 'src/index.tsx', compositionId: 'Title', width: 1920, height: 1080, fps: 30, durationInFrames: 150, kit: 'v1' })
+    assert.deepEqual(result.config, { entry: 'src/index.tsx', compositionId: 'Title', width: 1920, height: 1080, fps: 30, durationInFrames: 150, kit: LATEST_KIT_VERSION })
+    assert.equal(LATEST_KIT_VERSION, 'v2', '新项目默认用 kit v2（旧项目不写 kit 仍按 v1）')
     const config = JSON.parse(await readFile(path.join(root, 'film.config.json'), 'utf8'))
     assert.equal(config.compositionId, 'Title')
     assert.match(await readFile(path.join(root, 'src/index.tsx'), 'utf8'), /id="Title"/)
     const scene = await readFile(path.join(root, 'src/Scene.tsx'), 'utf8')
     assert.ok(scene.includes(PLACEHOLDER))
     assert.match(scene, /from '@fengmotion\/kit'/, '起步画面演示从动效组件包导入')
-    assert.equal(config.kit, 'v1', '新项目锁定当前 kit 版本')
+    assert.equal(config.kit, LATEST_KIT_VERSION, '新项目锁定当前 kit 版本')
     assert.match(await readFile(path.join(root, 'src/film.ts'), 'utf8'), /durationInFrames: 150/)
   } finally { await rm(root, { recursive: true, force: true }) }
 })

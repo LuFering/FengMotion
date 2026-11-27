@@ -218,14 +218,29 @@ class UploadReferencesTest {
                 new UploadReferences(new UploadService(uploadRoot.toString()), null, analyzer));
         var context = withBeats.build(refs(ref(id, "节拍.mp3", "audio")));
         assertEquals("ok", context.uploads().get(0).beats().status());
-        var placed = UploadReferences.prepare(Files.createDirectories(temp.resolve("work-beat")), context);
+        Path work = Files.createDirectories(temp.resolve("work-beat"));
+        var placed = UploadReferences.prepare(work, context);
         assertTrue(placed.description().contains("约 120 BPM"), placed.description());
+        /* 完整节拍进工程（摘要只列前 64 拍）：文件名与 public/uploads 的资产名一一对应，内容是全部拍点 */
+        String asset = UploadReferences.stemOf(Path.of(placed.resolved().get(0).path()).getFileName().toString());
+        Path beatFile = work.resolve("public/analysis/" + asset + ".beats.json");
+        assertTrue(Files.isRegularFile(beatFile), "缺少 " + beatFile);
+        var written = JSON.readTree(beatFile.toFile());
+        assertEquals("beat-v1", written.path("version").asText());
+        assertEquals(context.uploads().get(0).beats().beatsMs().size(), written.path("beatsMs").size());
+        assertTrue(placed.description().contains("public/analysis/" + asset + ".beats.json"), placed.description());
+        assertTrue(placed.description().contains("staticFile('analysis/" + asset + ".beats.json')"), placed.description());
+        /* 重复放置内容不变：不重写（mtime 不变） */
+        var mtime = Files.getLastModifiedTime(beatFile);
+        UploadReferences.prepare(work, context);
+        assertEquals(mtime, Files.getLastModifiedTime(beatFile));
         assertTrue(placed.description().contains("拍点（秒）：0.00, 0.50"), placed.description());
         var beats = placed.resolved().get(0).beats();
         assertEquals(120.0, beats.bpm(), 2.0);
         assertTrue(JSON.writeValueAsString(placed.resolved()).contains("\"beats\":{\"status\":\"ok\""));
-        var plain = UploadReferences.prepare(Files.createDirectories(temp.resolve("work-plain")),
-                builder.build(refs(ref(id, "节拍.mp3", "audio"))));
+        Path plainWork = Files.createDirectories(temp.resolve("work-plain"));
+        var plain = UploadReferences.prepare(plainWork, builder.build(refs(ref(id, "节拍.mp3", "audio"))));
         assertFalse(plain.description().contains("BPM"), plain.description());
+        assertFalse(Files.exists(plainWork.resolve("public/analysis")), "没有节拍分析时不该写节拍文件");
     }
 }

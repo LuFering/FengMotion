@@ -7,6 +7,11 @@
 ## 当前状态
 
 
+### 2026-11-27 · 第九轮集成：kit v2 并入与工作流对齐
+
+- 合入 N-SK-KIT（e347543）。核对三套内置 SKILL.md 引用的组件 / 函数，全部存在于 kit v2 导出（已查验）。
+- 音乐工作流截取片段原教 `<Audio startFrom={msToFrame(...)}>` 手算帧偏移，正是 RC6 帧率错位写法；改为 `clipBeats` + `SongClip` + `songStartMs`（只写毫秒）。产品工作流 `SpecCallout` 提示传 `avoid` 产品框；kit v2 README 补 `avoid` 参数。源码已改。
+
 ### 2026-11-27 · 第九轮集成：N-FE-B 与 N-SK-FLOW 衔接（UserWords 认新前缀）
 
 - N-FE-B 把时间段首行改成「改动范围：第 X 秒 到 第 Y 秒之间的画面（…不是成片的目标时长…）」，画面引用改为白话句子拼进意图；N-SK-FLOW 的 `UserWords` 原只认旧前缀「修改时间段：…（时长 Z 秒）」，合并后新文本会被当成用户原话进 corrections.md / 需求提取。已补：新首行、`referenceBrief` 四类白话句、correction 末尾「用户原话：」去重。源码已改；`UserWordsN9Test` 9/9 已通过（新增 3 例）。
@@ -77,6 +82,23 @@
 - **已查验，非前端问题**：竖屏实时预览只显示左上一块 = 口播工程 `TalkingCut.tsx` 竖窗参数错（前端三种画幅实测铺满）；控制台 NaN marginTop = 工程 `Product.tsx` 的 Sheen 收到百分比高度。转 N-SK-KIT / N-SK-FLOW。
 - **未执行**：制作中自检帧与计时的真实 Agent 截图验收。
 - `creationClient.ts` 空任务对象（F1 遗留）由 N-FE-A 修复，本分支未改该文件。
+### 2026-11-27 · 第九轮 N-SK-KIT：动效组件包 kit v2（逐字字幕、口播剪辑、卡点、产品展示）
+
+- **已实现**（组件 API 见 `backend/remotion/kit/v2/README.md`，依赖取舍见 [决策记录](docs/decisions/2026-11-27-kit-v2-运行时依赖.md)）：
+  - 口播：`TikTokCaptions` 逐字高亮 + 关键词色；分页与页内换行共用一套断点规则（不切叠词、常用双字词、关键词，「的了呢」不放行首）；`buildTalkingCut` / `TalkingCut` 按字幕 + 声学静音剪语气词与长停顿，源片与成片帧率不同也对得上（RC6）；人名条、关键词卡；
+  - 音乐：节拍纯函数（`cutsOnBeats`、`clipBeats` 截段平移）、`BeatCut`、`SongClip`、`AudioViz`，霓虹触发组件按整片帧号 + `atMs` 定位；
+  - 产品：`ProductHero` 整件不裁；`SpecCallout` 一侧放不下整体翻边、两侧都不够时收窄按词折行，新增 `avoid` 产品框——说明或引线会压到产品时拐点自动抬到产品顶上方（`calloutElbowY`）；`LogoReveal` 深底自动加底板、白底图去白；`PriceEndCard` 结尾停留；
+  - 通用：`checkFits` 片长放不下报错、片尾空画面告警（RC9）；尺寸参数只收数字（`toRatio`，字符串 / NaN 中文报错）；
+  - 新项目起步骨架默认 `"kit": "v2"`，已有项目仍按锁定版本解析，v1 内容不变；
+  - 后端：进成片的音视频附件额外写 `public/analysis/<资产名>.beats.json`（完整拍点）与 `.silences.json`（ffmpeg 静音区间），资源清单附 kit v2 读取写法；写失败只记日志、不阻断创作；
+  - 依赖：前端显式声明 `@remotion/captions`、`@remotion/media-utils`，桌面打包清单与资源校验同步。
+- **已测试（隔离工作目录用 `render-project.mjs` 实际出片，联系表与关键帧已查验；演示片不入库）**：
+  - 口播（25fps 横屏 → 30fps 竖屏，27.9s）：5 字互相关实测音画 / 字幕最大偏差 63ms（固定偏移、无漂移）；13 页字幕页内换行全部落在词边界，旧版「按月领工 / 资」「普普通 / 通」不再出现；自评 6.5/10；
+  - 音乐（截 60–88s）：43 个切点 100% 在 ±2 帧内，能量递进到高潮段最强，无黑段，drop 闪白 0.3s 退净；自评 7.3/10；
+  - 产品（15s）：主体不裁、无黑段、价格卡停留约 2.5s；「36h」标注不再压耳机；自评 7.1/10。
+- **未执行**：kit v2 进特效库——下一轮做正式导入路径（kit/v2 组件目录 JSON + 后端新来源 + 前端来源类型）；桌面安装包构建与安装后渲染；真实 Agent 使用 kit v2 的整轮创作。
+- **已知问题**：关键词卡副标题偏小；口播素材自带的烧录字幕只能压暗，kit 没有遮挡方案；三片构图变化少、开头缺钩子（属演示编排）。
+- **门禁**：后端构建副本全量 `mvn -o test` 1080 项：1 失败 0 错误 39 跳过；唯一失败 `AssetApiTest.pathImportReportsUnavailable`（期望 404 得 403）是本机 `/tmp/x.png` 真实存在所致，用 bwrap 私有 /tmp 单独重跑 `AssetApiTest` 10/10 已通过；跳过项未逐项核对（推断为副本缺示例视频、未开 live 测试）。`node --test backend/src/test/*.test.mjs` 51/51 已通过（其中 kit v2 纯函数 20/20）；kit v2 `tsc --noUnusedLocals --noUnusedParameters` 已通过；`node scripts/verify-docs-sync.mjs --working-tree` 已通过。
 
 ### 2026-11-27 · 第九轮 F1：出片前可渲染性检查、刷新后技能显示「沿用」
 
