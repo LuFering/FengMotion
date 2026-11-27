@@ -59,6 +59,10 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
     at: turn.startedAt ?? undefined,
     streaming: turn.running,
   }))
+  /* 只提问不会取代最新已改稿轮次的出片入口；有更新的制作结论才收起旧入口。
+     这里按已有结果找最后一次实质制作，不从用户文字猜模式。 */
+  const latestProductionKey = [...items].reverse().find(item => item.kind === 'ai'
+    && (creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)))?.key
   const openWorkbench = props.openProject !== null ? () => props.onOpenWorkbench(props.activeSessionId) : undefined
   return (
     <div className="cv3-col">
@@ -135,6 +139,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           m={item.m}
           isLast={index === items.length - 1}
           pending={pending}
+          allowRenderDraft={item.key === latestProductionKey && !pending && !creation.running}
           projectId={activeThread?.projectId}
           turn={item.turn}
           outcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}

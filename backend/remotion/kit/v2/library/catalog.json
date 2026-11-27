@@ -1,0 +1,508 @@
+{
+  "schemaVersion": 1,
+  "defaults": {
+    "aliases": [],
+    "keywords": [],
+    "antiScenes": [],
+    "execType": "composable",
+    "execLabel": "AI 参数组合",
+    "executionStatus": "not-implemented",
+    "impl": "offline",
+    "implLabel": "@fengmotion/kit v2 · 参数组件",
+    "complexity": 2,
+    "inputKinds": [],
+    "inputLabels": [],
+    "inputRequirement": "",
+    "output": "由 AI 引入项目源码的 Remotion 画面组件",
+    "dependencies": [
+      "@fengmotion/kit v2（内置）",
+      "React / Remotion（运行时自带）"
+    ],
+    "compatibility": [
+      "film.config.json: kit = v2",
+      "横屏 / 竖屏；按画布尺寸配置参数"
+    ],
+    "failures": [],
+    "previewImageUrl": "",
+    "previewVideoUrl": null,
+    "related": [],
+    "alternatives": [],
+    "featured": false,
+    "version": "2.0.0",
+    "updatedAt": "2026-11-27T00:00:00Z",
+    "demo": false,
+    "sourceKind": "kit",
+    "sourceProject": "fengmotion-kit-v2",
+    "sourceUrl": "",
+    "sourceVersion": "v2",
+    "licenseCode": "",
+    "licensePreview": "",
+    "attribution": "FengMotion 内置组件；字体许可见 kit/v2/fonts/OFL.txt。",
+    "importedAt": null,
+    "kind": "component",
+    "subcategoryLabel": "Kit v2 参数组件"
+  },
+  "items": [
+    {
+      "id": "kit-v2-tiktok-captions",
+      "name": "逐字高亮字幕",
+      "nameEn": "TikTokCaptions",
+      "category": "typography",
+      "categoryLabel": "文字动画",
+      "keywords": [
+        "kit",
+        "kit v2",
+        "@fengmotion/kit",
+        "TikTokCaptions",
+        "逐字高亮字幕",
+        "口播",
+        "字幕",
+        "逐字时间戳"
+      ],
+      "intent": "按时间戳逐字高亮并自动分页。这是 @fengmotion/kit v2 的参数组件，由 AI 在项目源码中组合使用。",
+      "inputKinds": [
+        "text"
+      ],
+      "inputLabels": [
+        "口播",
+        "字幕",
+        "逐字时间戳"
+      ],
+      "inputRequirement": "口播；字幕；逐字时间戳",
+      "scenes": [
+        "口播",
+        "字幕",
+        "逐字时间戳"
+      ],
+      "params": [
+        {
+          "key": "captions",
+          "label": "字幕时间戳",
+          "value": "Caption[]",
+          "hint": "text / startMs / endMs 均使用真实配音时间"
+        },
+        {
+          "key": "position",
+          "label": "位置",
+          "value": "bottom",
+          "hint": "bottom / center / top"
+        },
+        {
+          "key": "keywords",
+          "label": "关键词",
+          "value": "[]",
+          "hint": "跨字匹配；keywordColor 控制强调色"
+        },
+        {
+          "key": "platform",
+          "label": "安全区",
+          "value": "generic",
+          "hint": "竖屏短视频可设 douyin"
+        }
+      ],
+      "steps": [
+        "将项目 film.config.json 的 kit 设为 v2，并由 AI 在场景源码中导入：import { TikTokCaptions } from \"@fengmotion/kit\";",
+        "使用 <TikTokCaptions captions={captions} position=\"bottom\" keywords={[\"重点\"]} platform=\"douyin\" />；captions 为毫秒时间戳数组。",
+        "可调 maxCharsPerPage、highlightColor、keywordColor、avoid 与 offsetMs；先核对实际语音时间，再调整避让区域。",
+        "加入待发送只携带此 technique 引用；发送后由 AI 结合项目素材与时序编写参数，仍需实际渲染和检查。"
+      ],
+      "limitations": [
+        "选用组件不等于已应用，也不自动完成整片。",
+        "不从文字自动得到真实逐字时间；需要转写/配音时间戳。"
+      ],
+      "sourcePath": "library/TikTokCaptionsPreview.tsx",
+      "preview": {
+        "module": "library/TikTokCaptionsPreview.tsx",
+        "exportName": "TikTokCaptionsPreview",
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120
+      },
+      "previewCaption": "真实组件参数预览 · 示例内容与时间点，非项目成片",
+      "related": []
+    },
+    {
+      "id": "kit-v2-keyword-card",
+      "name": "关键词强调卡",
+      "nameEn": "KeywordCard",
+      "category": "typography",
+      "categoryLabel": "文字动画",
+      "keywords": [
+        "kit",
+        "kit v2",
+        "@fengmotion/kit",
+        "KeywordCard",
+        "关键词强调卡",
+        "口播",
+        "科普",
+        "重点提示"
+      ],
+      "intent": "关键词逐字弹入并扫出下划线。这是 @fengmotion/kit v2 的参数组件，由 AI 在项目源码中组合使用。",
+      "inputKinds": [
+        "text"
+      ],
+      "inputLabels": [
+        "口播",
+        "科普",
+        "重点提示"
+      ],
+      "inputRequirement": "口播；科普；重点提示",
+      "scenes": [
+        "口播",
+        "科普",
+        "重点提示"
+      ],
+      "params": [
+        {
+          "key": "text",
+          "label": "关键词",
+          "value": "必填",
+          "hint": "短句，不替代完整旁白"
+        },
+        {
+          "key": "sub",
+          "label": "补充说明",
+          "value": "可选",
+          "hint": "简短解释"
+        },
+        {
+          "key": "y",
+          "label": "垂直位置",
+          "value": "0.3",
+          "hint": "画面高度比例"
+        },
+        {
+          "key": "hold",
+          "label": "停留",
+          "value": "由 Sequence 控制",
+          "hint": "单位为帧，按 fps 换算"
+        }
+      ],
+      "steps": [
+        "将项目 film.config.json 的 kit 设为 v2，并由 AI 在场景源码中导入：import { KeywordCard } from \"@fengmotion/kit\";",
+        "使用 <KeywordCard text=\"说清重点\" sub=\"跟随内容强调\" y={0.45} accent=\"#FF7A1A\" hold={Math.round(fps * 3)} />。",
+        "用 Sequence 的 from / durationInFrames 对齐实际关键词出现时刻；delay 与 hold 使用当前 fps 的帧数。",
+        "加入待发送只携带此 technique 引用；发送后由 AI 结合项目素材与时序编写参数，仍需实际渲染和检查。"
+      ],
+      "limitations": [
+        "选用组件不等于已应用，也不自动完成整片。",
+        "需要 AI 选择真实关键词与出现时刻；避免遮挡人脸或字幕。"
+      ],
+      "sourcePath": "library/KeywordCardPreview.tsx",
+      "preview": {
+        "module": "library/KeywordCardPreview.tsx",
+        "exportName": "KeywordCardPreview",
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120
+      },
+      "previewCaption": "真实组件参数预览 · 示例内容与时间点，非项目成片",
+      "related": []
+    },
+    {
+      "id": "kit-v2-product-hero",
+      "name": "产品主图展示",
+      "nameEn": "ProductHero",
+      "category": "compositing",
+      "categoryLabel": "合成",
+      "keywords": [
+        "kit",
+        "kit v2",
+        "@fengmotion/kit",
+        "ProductHero",
+        "产品主图展示",
+        "产品宣传",
+        "产品图片"
+      ],
+      "intent": "完整展示产品主图，轻漂浮并保留主体边界。这是 @fengmotion/kit v2 的参数组件，由 AI 在项目源码中组合使用。",
+      "inputKinds": [
+        "image"
+      ],
+      "inputLabels": [
+        "产品宣传",
+        "产品图片"
+      ],
+      "inputRequirement": "产品宣传；产品图片",
+      "scenes": [
+        "产品宣传",
+        "产品图片"
+      ],
+      "params": [
+        {
+          "key": "src",
+          "label": "产品图",
+          "value": "必填",
+          "hint": "public/ 下相对路径"
+        },
+        {
+          "key": "maxWidth",
+          "label": "最大宽度",
+          "value": "横屏 0.5 / 竖屏 0.78",
+          "hint": "画面比例"
+        },
+        {
+          "key": "maxHeight",
+          "label": "最大高度",
+          "value": "横屏 0.66 / 竖屏 0.5",
+          "hint": "contain 不裁切主体"
+        },
+        {
+          "key": "whiteToAlpha",
+          "label": "去白底",
+          "value": "false",
+          "hint": "可能影响白色产品，优先透明 PNG"
+        }
+      ],
+      "steps": [
+        "将项目 film.config.json 的 kit 设为 v2，并由 AI 在场景源码中导入：import { ProductHero } from \"@fengmotion/kit\";",
+        "使用 <ProductHero src=\"uploads/product.png\" maxWidth={0.5} maxHeight={0.66} x={0.5} y={0.45} enter=\"rise\" />。",
+        "按真实素材调整 float、rotate、shadow、glow 与 whiteToAlpha；预览中的几何产品图仅用于展示组件行为。",
+        "加入待发送只携带此 technique 引用；发送后由 AI 结合项目素材与时序编写参数，仍需实际渲染和检查。"
+      ],
+      "limitations": [
+        "选用组件不等于已应用，也不自动完成整片。",
+        "需要提供可用产品图；不会自动生成商品照片或保证去白底效果。"
+      ],
+      "sourcePath": "library/ProductHeroPreview.tsx",
+      "preview": {
+        "module": "library/ProductHeroPreview.tsx",
+        "exportName": "ProductHeroPreview",
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120
+      },
+      "previewCaption": "真实组件参数预览 · 示例内容与时间点，非项目成片",
+      "related": []
+    },
+    {
+      "id": "kit-v2-price-end-card",
+      "name": "产品价格收尾卡",
+      "nameEn": "PriceEndCard",
+      "category": "compositing",
+      "categoryLabel": "合成",
+      "keywords": [
+        "kit",
+        "kit v2",
+        "@fengmotion/kit",
+        "PriceEndCard",
+        "产品价格收尾卡",
+        "产品宣传",
+        "已确认价格",
+        "收尾卡"
+      ],
+      "intent": "产品名、价格与行动文案按顺序入场。这是 @fengmotion/kit v2 的参数组件，由 AI 在项目源码中组合使用。",
+      "inputKinds": [
+        "text"
+      ],
+      "inputLabels": [
+        "产品宣传",
+        "已确认价格",
+        "收尾卡"
+      ],
+      "inputRequirement": "产品宣传；已确认价格；收尾卡",
+      "scenes": [
+        "产品宣传",
+        "已确认价格",
+        "收尾卡"
+      ],
+      "params": [
+        {
+          "key": "name",
+          "label": "产品名",
+          "value": "必填",
+          "hint": "以用户确认内容为准"
+        },
+        {
+          "key": "price",
+          "label": "价格",
+          "value": "必填",
+          "hint": "字符串，如 ¥399"
+        },
+        {
+          "key": "product",
+          "label": "产品图",
+          "value": "可选",
+          "hint": "public/ 下相对路径"
+        },
+        {
+          "key": "cta",
+          "label": "行动文案",
+          "value": "可选",
+          "hint": "如 了解更多"
+        }
+      ],
+      "steps": [
+        "将项目 film.config.json 的 kit 设为 v2，并由 AI 在场景源码中导入：import { PriceEndCard } from \"@fengmotion/kit\";",
+        "使用 <PriceEndCard name=\"产品名称\" price=\"¥399\" product=\"uploads/product.png\" cta=\"了解更多\" accent=\"#22E4FF\" />。",
+        "可传 originalPrice、priceLabel、logo、tagline 与 platform；Sequence 时长使用 endCardFrames(fps)，保证信息全部出现后至少停留 1.5 秒。",
+        "加入待发送只携带此 technique 引用；发送后由 AI 结合项目素材与时序编写参数，仍需实际渲染和检查。"
+      ],
+      "limitations": [
+        "选用组件不等于已应用，也不自动完成整片。",
+        "示例价格不是事实或报价；须由用户确认价格、产品名与活动内容。"
+      ],
+      "sourcePath": "library/PriceEndCardPreview.tsx",
+      "preview": {
+        "module": "library/PriceEndCardPreview.tsx",
+        "exportName": "PriceEndCardPreview",
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120
+      },
+      "previewCaption": "真实组件参数预览 · 示例内容与时间点，非项目成片",
+      "related": []
+    },
+    {
+      "id": "kit-v2-wireframe",
+      "name": "霓虹旋转线框",
+      "nameEn": "Wireframe",
+      "category": "lighting",
+      "categoryLabel": "光影",
+      "keywords": [
+        "kit",
+        "kit v2",
+        "@fengmotion/kit",
+        "Wireframe",
+        "霓虹旋转线框",
+        "音乐短片",
+        "科技视觉",
+        "节拍强调"
+      ],
+      "intent": "发光几何线框按帧旋转。这是 @fengmotion/kit v2 的参数组件，由 AI 在项目源码中组合使用。",
+      "inputKinds": [],
+      "inputLabels": [
+        "音乐短片",
+        "科技视觉",
+        "节拍强调"
+      ],
+      "inputRequirement": "音乐短片；科技视觉；节拍强调",
+      "scenes": [
+        "音乐短片",
+        "科技视觉",
+        "节拍强调"
+      ],
+      "params": [
+        {
+          "key": "shape",
+          "label": "几何体",
+          "value": "icosahedron",
+          "hint": "cube / icosahedron / octahedron"
+        },
+        {
+          "key": "color",
+          "label": "发光颜色",
+          "value": "#22E4FF",
+          "hint": "CSS 颜色"
+        },
+        {
+          "key": "speed",
+          "label": "旋转速度",
+          "value": "0.15",
+          "hint": "每秒旋转圈数"
+        },
+        {
+          "key": "pulse",
+          "label": "节拍脉冲",
+          "value": "0",
+          "hint": "可接 useBeat 的 pulse"
+        }
+      ],
+      "steps": [
+        "将项目 film.config.json 的 kit 设为 v2，并由 AI 在场景源码中导入：import { Wireframe } from \"@fengmotion/kit\";",
+        "使用 <Wireframe shape=\"icosahedron\" color=\"#22E4FF\" speed={0.15} pulse={pulse} />。",
+        "pulse 可接 useBeat(beats).pulse；size 为像素，x / y 为画面比例。先提供真实节拍数据再做同步。",
+        "加入待发送只携带此 technique 引用；发送后由 AI 结合项目素材与时序编写参数，仍需实际渲染和检查。"
+      ],
+      "limitations": [
+        "选用组件不等于已应用，也不自动完成整片。",
+        "旋转本身不代表已与音乐对齐；预览为参数动画，没有音乐分析。"
+      ],
+      "sourcePath": "library/WireframePreview.tsx",
+      "preview": {
+        "module": "library/WireframePreview.tsx",
+        "exportName": "WireframePreview",
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120
+      },
+      "previewCaption": "真实组件参数预览 · 示例内容与时间点，非项目成片",
+      "related": []
+    },
+    {
+      "id": "kit-v2-shockwave",
+      "name": "重拍扩散冲击波",
+      "nameEn": "Shockwave",
+      "category": "particles",
+      "categoryLabel": "粒子",
+      "keywords": [
+        "kit",
+        "kit v2",
+        "@fengmotion/kit",
+        "Shockwave",
+        "重拍扩散冲击波",
+        "音乐短片",
+        "重拍",
+        "高潮点"
+      ],
+      "intent": "在指定时刻扩散发光圆环。这是 @fengmotion/kit v2 的参数组件，由 AI 在项目源码中组合使用。",
+      "inputKinds": [],
+      "inputLabels": [
+        "音乐短片",
+        "重拍",
+        "高潮点"
+      ],
+      "inputRequirement": "音乐短片；重拍；高潮点",
+      "scenes": [
+        "音乐短片",
+        "重拍",
+        "高潮点"
+      ],
+      "params": [
+        {
+          "key": "atMs",
+          "label": "触发时间",
+          "value": "必填",
+          "hint": "整片毫秒；与 at 二选一"
+        },
+        {
+          "key": "rings",
+          "label": "圆环数",
+          "value": "2",
+          "hint": "每环延迟 4 帧"
+        },
+        {
+          "key": "duration",
+          "label": "持续时长",
+          "value": "约 0.7 秒",
+          "hint": "传参单位是帧"
+        },
+        {
+          "key": "color",
+          "label": "发光颜色",
+          "value": "#FFFFFF",
+          "hint": "CSS 颜色"
+        }
+      ],
+      "steps": [
+        "将项目 film.config.json 的 kit 设为 v2，并由 AI 在场景源码中导入：import { Shockwave } from \"@fengmotion/kit\";",
+        "使用 <Shockwave atMs={drop.startMs} color=\"#22E4FF\" rings={2} duration={Math.round(fps * 0.7)} />。",
+        "atMs 是整片毫秒，放入嵌套 Sequence 时仍使用整片时间；radius 是像素，x / y 是画面比例。",
+        "加入待发送只携带此 technique 引用；发送后由 AI 结合项目素材与时序编写参数，仍需实际渲染和检查。"
+      ],
+      "limitations": [
+        "选用组件不等于已应用，也不自动完成整片。",
+        "必须确定真实重拍/高潮时间；示例触发点不表示自动检测过音乐。"
+      ],
+      "sourcePath": "library/ShockwavePreview.tsx",
+      "preview": {
+        "module": "library/ShockwavePreview.tsx",
+        "exportName": "ShockwavePreview",
+        "width": 1280,
+        "height": 720,
+        "durationInFrames": 120
+      },
+      "previewCaption": "真实组件参数预览 · 示例内容与时间点，非项目成片",
+      "related": []
+    }
+  ]
+}

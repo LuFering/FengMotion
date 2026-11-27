@@ -691,6 +691,9 @@ export async function renderProject(options) {
     ...shared,
     codec: 'h264',
     ...quality.mediaOptions(composition),
+    /* 桌面同时有制作、自检与预览；Remotion 按 CPU 默认开的页面会让 16GB 机器耗尽内存。
+       默认单页渲染，显式环境变量可调到 2–4；只影响吞吐，不降低输出尺寸或帧率。 */
+    concurrency: renderConcurrency(),
     outputLocation: options.out,
     /* 进度行兼作心跳：Java 按 stderr 是否增长判断渲染是否卡住。
        原先只在 25% 整数倍写，Autumn 两行间隔约 60 秒，长片更久，不能当心跳；
@@ -717,4 +720,13 @@ export async function renderProject(options) {
     /* 静图自检只渲染零散几帧，轨道必然不完整，不采集也不报回退诊断。 */
     ...(stills ? { stills } : options.metaOnly ? {} : { sequences: options.assemblyTimeline ?? collector.manifest(composition) }),
   }
+}
+
+export function renderConcurrency(value = process.env.FENGMOTION_RENDER_CONCURRENCY) {
+  if (value === undefined || value === '') return 1
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 4) {
+    throw new Error('render_concurrency_invalid: 渲染并发必须是 1–4 的整数')
+  }
+  return parsed
 }

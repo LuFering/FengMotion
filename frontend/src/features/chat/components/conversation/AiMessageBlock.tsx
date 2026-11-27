@@ -46,6 +46,7 @@ export interface AiMessageBlockProps {
   noChange?: { onDismiss: () => void } | null
   /** 有项目工作台可去时传入（成片卡、交付卡用） */
   onOpenWorkbench?: () => void
+  allowRenderDraft?: boolean
   /** 停止正在跑的创作任务 */
   onStopCreation?: () => void
   /** 回复没存进会话时的补存入口 */
@@ -67,7 +68,7 @@ export interface AiMessageBlockProps {
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null }: AiMessageBlockProps) {
+export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft }: AiMessageBlockProps) {
   const [stopping, setStopping] = useState(false)
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
@@ -193,6 +194,7 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
                     form={seg.form}
                     interactive={!formAnswered && !chosenSketch && !pending && isLast && Boolean(send)}
                     answered={formAnswered || Boolean(chosenSketch)}
+                    answerMessage={nextUserText}
                     onSubmit={(msg) => {
                       /* 答案走普通用户消息 —— 这是绕开 dsh 工具应答通道的关键。
                          直接调 send 而不是 submit：send 收文本参数，
@@ -280,6 +282,7 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       ) : null}
       {/* 失败卡给「重新出片」：只在最后一轮、没有任务在跑时给，避免对旧轮次重发或和在跑的一轮并发 */}
       {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench}
+        allowRenderDraft={allowRenderDraft ?? (isLast && !pending)}
         onRetry={outcome.kind === 'failed' && isLast && !pending && retryLastRound ? () => retryLastRound() : undefined} /> : null}
       {extra}
       {/* 操作条：复制、朗读、重试与时间。token 用量不给用户看（N-FE-A：创作者不关心 tok，

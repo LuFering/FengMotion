@@ -48,7 +48,7 @@ class FxTechniqueServiceTest {
     @DisplayName("目录导入全部条目，字段与源数据一致")
     void importsBuiltinCatalog() {
         importer.importBuiltin(false);
-        assertEquals(5, service.total());
+        assertEquals(11, service.total(), "5 条测试技法 + 6 条随包 kit 组件");
 
         FxTechnique dolly = service.require("fx-dolly-zoom");
         assertEquals("多莉变焦", dolly.name());
@@ -156,8 +156,9 @@ class FxTechniqueServiceTest {
         assertEquals(7, categories.size());
         assertEquals(2, categories.get("camera"));
         assertEquals(1, categories.get("transition"));
-        assertEquals(0, categories.get("lighting"), "数据里没有的分类也要补 0");
-        assertEquals(5, service.total());
+        assertEquals(1, categories.get("lighting"), "kit 霓虹线框");
+        assertEquals(0, categories.get("stylize"), "数据里没有的分类也要补 0");
+        assertEquals(11, service.total());
     }
 
     @Test

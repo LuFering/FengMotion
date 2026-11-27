@@ -122,9 +122,9 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 }
 
 #pane-flow .wb-a2.wb-studio .fw-compose { flex: none; padding: 4px 14px 10px; border-top: 0; }
-/* 锁定态：上下文条整组变暗、不可点（另有 inert 挡键盘），输入框一并降低存在感；
+/* 锁定态：目标操作变暗、不可点，引用列表仍能滚动阅读，输入框一并降低存在感；
    不只靠颜色 —— 下方有一句原因（.fw-compose-note）。 */
-#pane-flow .wb-a2.wb-studio .wb-compose-context[data-locked] { opacity: .45; filter: saturate(.4); pointer-events: none; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context[data-locked] .wb-compose-target { opacity: .45; filter: saturate(.4); pointer-events: none; }
 #pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .wb-keep-summary { opacity: .45; pointer-events: none; }
 /* 输入框内部在 shadow DOM 里（LeiBoxComposer），发送键的禁用态外部改不到：宿主整体去色降透明，
    连同发送键一眼看出不可用；真正的拦截在组件自身（busy && !canStop 时宿主锁定）。 */
@@ -135,10 +135,8 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   background: color-mix(in srgb, var(--surf) 60%, transparent);
 }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .wb-target-pill-wrap { margin-bottom: 6px; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips { max-height: 72px; overflow-y: auto; }
 /* 目标条（胶囊 + 修改/提问切换）的样式由组件自带的 target-pill.css 统一提供，对话页与工作台共用，这里不再覆盖。 */
 #pane-flow .wb-a2.wb-studio .wb-compose-context button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips { align-items: center; gap: 6px; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add {
   display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 3px 7px;
   /* 实线细边：虚线是「拖放区」的语言，这里只是一个普通按钮（设计原则：不用虚线装饰）。 */
@@ -159,8 +157,21 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   border: 0; border-radius: 0; background: transparent;
 }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .wb-target-pill-wrap { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips { flex: 0 1 auto; margin-left: auto; max-height: 64px; }
+#pane-flow .wb-a2.wb-studio .wb-compose-target { display: flex; flex: 1 1 auto; min-width: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips {
+  flex: 0 1 auto; min-width: 0; margin-left: auto;
+  /* 两行附件完整可读；更多内容独立滚动，不挤进下方技能行和输入框。 */
+  max-height: 100px; padding: 4px; margin-bottom: 0;
+  align-items: center; align-content: flex-start; gap: 6px;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+  scroll-padding-block: 4px;
+}
 #pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips:has(.fw-ref-chip) { flex-basis: 100%; margin-left: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chip { min-width: 0; flex-shrink: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-label { min-width: 0; font-size: 11px; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chip > :not(.fw-ref-label) { flex-shrink: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chip button:disabled { cursor: default; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-chips:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
 /* 去向提示是说明，不是链接：用次要灰字，不用强调色 */
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-hint { color: var(--tx3); font-size: 11px; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .fw-ref-add {

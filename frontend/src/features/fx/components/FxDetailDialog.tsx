@@ -108,8 +108,8 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
             <div className="fxd-media">
               {poster
                 ? <img src={poster} alt="" onError={(e) => e.currentTarget.classList.add('is-broken')} />
-                : <div className="fxd-empty"><span>暂无预览</span>{current.previewNote && <span className="fxd-empty-note">{current.previewNote}</span>}</div>}
-              {playing && videoSrc && (
+                : !videoSrc ? <div className="fxd-empty"><span>暂无预览</span>{current.previewNote && <span className="fxd-empty-note">{current.previewNote}</span>}</div> : null}
+              {videoSrc && (
                 <video
                   key={`${current.id}|${videoSrc}`}
                   src={videoSrc}
@@ -117,7 +117,15 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
                   muted
                   loop
                   playsInline
-                  autoPlay
+                  autoPlay={playing}
+                  ref={(video) => {
+                    if (!video) return
+                    if (playing) void video.play().catch(() => undefined)
+                    else video.pause()
+                  }}
+                  onLoadedMetadata={(event) => {
+                    if (!playing && !poster) event.currentTarget.currentTime = Math.min(1.5, event.currentTarget.duration / 2)
+                  }}
                   onError={() => { setVideoFailedKey(mediaKey); setPlayingId(null) }}
                 />
               )}
@@ -292,7 +300,9 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
                 </dl>
                 {current.attribution && <p className="fxm-note">{current.attribution}</p>}
                 {/* 有源码不等于能一键跑 —— 这句必须留，否则用户会以为点了就生成 */}
-                {current.sourceKind && current.sourceKind !== 'builtin' && (
+                {current.sourceKind === 'kit' ? (
+                  <p className="fxm-note">这是 @fengmotion/kit v2 参数组件。加入待发送后，由 AI 结合项目素材和时序使用；预览展示示例参数，不代表已应用或已完成整片。</p>
+                ) : current.sourceKind && current.sourceKind !== 'builtin' && (
                   <p className="fxm-note">该条目仅提供说明与源码参考，尚未接入执行适配器，不能一键运行。</p>
                 )}
               </details>

@@ -120,7 +120,7 @@ class RenderCheckTest {
                 },
                 workspace -> {
                     if (probes.incrementAndGet() == 1) throw tdz();
-                    return List.of(0, 150, 299);
+                    return auditFrames(workspace, true, List.of(0, 150, 299));
                 });
         assertTrue(outcome.renderCheck().passed());
         assertTrue(outcome.renderCheck().followUp());
@@ -138,6 +138,140 @@ class RenderCheckTest {
         assertEquals(1, instructions.size());
         assertTrue(outcome.renderCheck().passed());
         assertFalse(outcome.renderCheck().followUp());
+    }
+
+    /** 用真实 PNG 贯通检查回调与副本清理，不用只有帧号的桩冒充画面证据。 */
+    private static List<Integer> auditFrames(Path workspace, boolean content, List<Integer> frames) {
+        try {
+            Path dir = Files.createDirectories(workspace.resolve(RenderCheck.OUT_DIR));
+            var image = new java.awt.image.BufferedImage(320, 180, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            var g = image.createGraphics();
+            g.setColor(new java.awt.Color(70, 40, 110));
+            g.fillRect(0, 0, 320, 180);
+            if (content) {
+                g.setColor(java.awt.Color.WHITE);
+                g.fillRect(80, 45, 160, 90);
+            }
+            g.dispose();
+            for (int frame : frames) javax.imageio.ImageIO.write(image, "png", dir.resolve(String.format("frame-%05d.png", frame)).toFile());
+            return frames;
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+    }
+
+    private static RequirementChecks.Check frameCheck(CreateAgentRunner.AgentOutcome outcome) {
+        return outcome.checks().items().stream().filter(i -> RequirementChecks.FRAMES.equals(i.kind())).findFirst().orElseThrow();
+    }
+
+    @Test
+    @DisplayName("只有底色 → 回灌一次 → 主体恢复，核对按复查帧通过，工作稿保留修复")
+    void emptyFramesAreRepairedOnce() throws Exception {
+        var calls = new AtomicInteger();
+        var outcome = run(workspace -> auditFrames(workspace, calls.incrementAndGet() > 1, List.of(0, 30, 60)));
+        assertEquals(2, calls.get());
+        assertEquals(2, instructions.size());
+        assertEquals(RequirementChecks.PASSED, frameCheck(outcome).status());
+        assertTrue(outcome.renderCheck().followUp());
+        assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("v2"));
+        assertFalse(Files.exists(root.resolve(RenderCheck.OUT_DIR)));
+    }
+
+    @Test
+    @DisplayName("复查后仍是纯底色：保留待确认而不是断言没有主体，不重复回灌")
+    void intentionalBlankRemainsUnverified() {
+        var outcome = run(workspace -> auditFrames(workspace, false, List.of(0, 30, 60)));
+        assertEquals(2, instructions.size());
+        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
+        assertTrue(frameCheck(outcome).detail().contains("有意留白"));
+    }
+
+    @Test
+    @DisplayName("首次抽帧缺失或损坏：不自动判通过，也不让 Agent 为缺失的检查证据改图")
+    void unreadableInitialFramesAreUnverified() {
+        var outcome = run(workspace -> {
+            auditFrames(workspace, true, List.of(0));
+            try {
+                Files.writeString(workspace.resolve(RenderCheck.OUT_DIR).resolve("frame-00030.png"), "not a PNG");
+            } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+            return List.of(0, 30, 60);
+        });
+        assertEquals(1, instructions.size());
+        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
+    }
+
+    @Test
+    @DisplayName("回灌后没读到帧，不能沿用旧样本或把空列表判通过")
+    void missingFollowUpFramesAreUnverified() {
+        var calls = new AtomicInteger();
+        var outcome = run(workspace -> calls.incrementAndGet() == 1
+                ? auditFrames(workspace, false, List.of(0, 30, 60)) : List.of(0, 30, 60));
+        assertEquals(2, calls.get());
+        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
+        assertTrue(frameCheck(outcome).detail().contains("未能完整读取"));
+    }
+
+    @Test
+    @DisplayName("空镜修复后重新读取规格和需求：不能按旧帧率标秒数，不能沿用旧片长通过结果")
+    void auditRepairRefreshesMetaAndRequirements() {
+        request = new CreateRequest("做一条 10 秒的片子", null, null, null, null, "req-1", null, null,
+                null, null, null, null, null, null);
+        var outcome = drafts.run(root, request, "做片", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project", false,
+                workspace -> instructions.size() < 2 ? new RequirementChecks.Meta(300, 1920, 1080, 30)
+                        : new RequirementChecks.Meta(300, 1920, 1080, 60),
+                workspace -> auditFrames(workspace, false, List.of(0, 60, 120)));
+        assertEquals(2, instructions.size());
+        assertTrue(frameCheck(outcome).detail().startsWith("第 0–2 秒"));
+        assertTrue(outcome.checks().items().stream().anyMatch(i -> RequirementChecks.DURATION.equals(i.kind())
+                && RequirementChecks.MISSING.equals(i.status()) && i.detail().contains("实际 5.0 秒")));
+    }
+
+    @Test
+    @DisplayName("明确要黑场时不回灌")
+    void explicitBlackRequestSkipsButObjectionDoesNot() {
+        request = new CreateRequest("结尾淡出到黑", null, null, null, null, "req-1", null, null,
+                null, null, null, null, null, null);
+        var outcome = run(workspace -> auditFrames(workspace, false, List.of(0, 30, 60)));
+        assertEquals(1, instructions.size());
+        assertTrue(outcome.checks() == null || outcome.checks().items().stream().noneMatch(i -> RequirementChecks.FRAMES.equals(i.kind())));
+    }
+
+    @Test
+    @DisplayName("不要黑屏是检查要求，不能当成黑场豁免")
+    void objectionToBlackStillRunsAudit() {
+        request = new CreateRequest("不要黑屏", null, null, null, null, "req-1", null, null,
+                null, null, null, null, null, null);
+        var outcome = run(workspace -> auditFrames(workspace, false, List.of(0, 30, 60)));
+        assertEquals(2, instructions.size());
+        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
+    }
+
+    @Test
+    @DisplayName("空镜回灌后渲染代码出错：保留失败，不沿用首次可渲染结论")
+    void auditRepairCanFailRendering() {
+        var calls = new AtomicInteger();
+        var outcome = run(workspace -> {
+            if (calls.incrementAndGet() > 1) throw tdz();
+            return auditFrames(workspace, false, List.of(0, 30, 60));
+        });
+        assertEquals(2, instructions.size());
+        assertTrue(outcome.renderCheck().failed());
+        assertTrue(outcome.renderCheck().followUp());
+        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
+    }
+
+    @Test
+    @DisplayName("空镜回灌后渲染环境不可用：复查为跳过，不能沿用旧帧或通过结论")
+    void auditRepairCanLoseRenderer() {
+        var calls = new AtomicInteger();
+        var outcome = run(workspace -> {
+            if (calls.incrementAndGet() > 1) throw new ApiException(HttpStatus.BAD_GATEWAY, "renderer_unavailable", "无法启动渲染进程");
+            return auditFrames(workspace, false, List.of(0, 30, 60));
+        });
+        assertEquals(2, instructions.size());
+        assertTrue(outcome.renderCheck().skipped());
+        assertFalse(outcome.renderCheck().passed());
+        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
     }
 
     @Test

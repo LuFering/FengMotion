@@ -52,6 +52,105 @@ class RequirementChecksTest {
     }
 
     @Test
+    void formPriceQuestionDoesNotCreateExclusionInCorrectionHistory(@TempDir Path root) throws Exception {
+        Files.writeString(root.resolve("prompt.original.md"), "给耳机做个宣传视频");
+        Files.writeString(root.resolve("corrections.md"), """
+                ## 第一轮
+                - 用户原话：[form answers — direction]
+                - 结尾要不要价格？: 显示价格，但不写购买按钮
+                - 还有什么要补充的？（选填）: 首发价 ¥399。时长 15 到 20 秒都可以。
+                """);
+        var sources = RequirementChecks.sources(root, null);
+        assertEquals(2, sources.size());
+        var requirements = RequirementChecks.extract(sources);
+        assertFalse(labels(requirements).contains("不出现价格"));
+        assertFalse(RequirementChecks.instructionBlock(requirements).contains("用户明确不要"));
+    }
+
+    @Test
+    void formAttitudesComeOnlyFromSelectedAnswers() {
+        var selected = RequirementChecks.extract(List.of("""
+                [form answers — direction]
+                - 要不要配乐？: 加上配乐
+                - 要不要字幕？: 加字幕
+                - 不要价格还是显示价格？: 显示价格
+                - 不要任何文字还是加上文字？: 加上文字
+                """));
+        assertTrue(selected.items().stream().anyMatch(i -> RequirementChecks.AUDIO.equals(i.kind())));
+        assertTrue(selected.items().stream().anyMatch(i -> RequirementChecks.CAPTIONS.equals(i.kind()) && "on".equals(i.value())));
+        assertTrue(selected.items().stream().noneMatch(i -> RequirementChecks.EXCLUDED.equals(i.kind())));
+
+        var skipped = RequirementChecks.extract(List.of("""
+                [form answers — direction]
+                - 要不要配乐？: (跳过)
+                - 要不要字幕？: (跳过)
+                - 要不要价格？: (跳过)
+                - 要不要 Logo？: (跳过)
+                """));
+        assertTrue(skipped.isEmpty(), "题目本身不代表任何音频、字幕或排除要求");
+    }
+
+    @Test
+    void selectedAnswersKeepActualNegativesAndMultilineAdditions() {
+        var requirements = RequirementChecks.extract(List.of("用这首歌做视频，加字幕", """
+                [form answers — direction]
+                - 要不要配乐？: 不要配乐
+                - 要不要字幕？: 不加字幕
+                - 结尾要不要价格？: 不显示价格
+                - 补充？: 画面要求：干净
+                不要任何文字，不要水印，不要logo
+                """), true);
+        assertFalse(requirements.items().stream().anyMatch(i -> RequirementChecks.AUDIO.equals(i.kind())));
+        assertEquals(List.of("不加字幕", "画面上不出现任何文字", "不出现价格", "不出现水印", "不出现 Logo"), labels(requirements));
+    }
+
+    @Test
+    void formDurationAndAspectStillUseQuestionContext() {
+        var requirements = RequirementChecks.extract(List.of("""
+                [form answers — direction]
+                - 总时长: 15 秒
+                - 画幅: 竖屏 9:16
+                - 结尾要不要价格？: 显示价格，但不写购买按钮
+                """));
+        assertEquals(List.of("画幅 9:16", "时长 15 秒"), labels(requirements));
+    }
+
+    @Test
+    void explicitLaterAdditionsCancelOnlyMatchingExclusions() {
+        for (String addition : List.of("加上价格", "要价格", "价格加回", "结尾把首发价 ¥399 加上", "显示价格，但不写购买按钮",
+                "我表单里选的是要显示价格，结尾把首发价 ¥399 加上，不用购买按钮。",
+                "[form answers — direction]\n- 结尾要不要价格？: 显示价格，但不写购买按钮")) {
+            var requirements = RequirementChecks.extract(List.of("不要价格，不要水印", addition));
+            assertEquals(List.of("不出现水印"), labels(requirements), addition);
+        }
+        for (String addition : List.of("加上文字", "加回标题", "恢复文字", "显示价格", "加上字幕")) {
+            var requirements = RequirementChecks.extract(List.of("不要任何文字，不要水印", addition));
+            assertFalse(labels(requirements).contains("画面上不出现任何文字"), addition);
+            assertTrue(labels(requirements).contains("不出现水印"), addition);
+        }
+    }
+
+    @Test
+    void questionsMentionsAndNegatedAdditionsDoNotCancelExclusions() {
+        for (String correction : List.of("结尾要不要价格？", "价格以后再讨论", "只把耳机放大", "不要加上价格",
+                "别显示价格", "不用恢复价格", "没有添加价格", "不需要价格", "不想要价格", "不要把首发价 ¥399 加上", "要不要显示价格？",
+                "[form answers — direction]\n- 显示价格还是不要价格？: (跳过)")) {
+            var requirements = RequirementChecks.extract(List.of("不要价格，不要任何文字", correction));
+            assertEquals(List.of("画面上不出现任何文字", "不出现价格"), labels(requirements), correction);
+        }
+        assertTrue(RequirementChecks.extract(List.of("要不要价格？要不要配乐？要不要字幕？要不要logo？")).isEmpty());
+    }
+
+    @Test
+    void laterNegativeCanRestoreAnExclusionAfterAddingTheElementBack() {
+        var requirements = RequirementChecks.extract(List.of("不要价格，不要任何文字", "加上价格，加上文字", "不要价格"));
+        assertEquals(List.of("不出现价格"), labels(requirements));
+        assertTrue(requirements.items().getFirst().current());
+        var repeated = RequirementChecks.extract(List.of("不要价格", "不要价格"));
+        assertTrue(repeated.items().getFirst().current(), "最新重申的排除项仍属于当前来源");
+    }
+
+    @Test
     void ambiguousDurationOrAspectIsNotExtracted() {
         assertEquals("", RequirementChecks.durationOf("开场 3 秒的标题，结尾 5 秒的 Logo"));
         assertNull(RequirementChecks.durationOf("每 2 秒切一次"));
@@ -141,6 +240,16 @@ class RequirementChecksTest {
         assertTrue(followUp.contains("「第 1 天」"));
         assertFalse(followUp.contains("时长 10 秒"), "已满足项不回灌");
         assertEquals("", RequirementChecks.instructionBlock(new RequirementChecks.Requirements(List.of())));
+    }
+
+    @Test
+    void referencedSecondsAndListsNeverBecomeFilmLength() {
+        for (String text : List.of("第11秒的视频有问题", "9秒和11秒的图形也要有完整外轮廓", "77到84秒的画面太空了",
+                "第9秒仍只有四个点，第11秒仍是椭圆，第58秒只有小白点；9秒和11秒的图形请修好")) {
+            assertNull(RequirementChecks.durationOf(text), text);
+        }
+        assertEquals("91", RequirementChecks.durationOf("第11秒的图形要修，片长91秒"));
+        assertEquals("18", RequirementChecks.durationOf("做一条18秒的宣传片，9秒和11秒的图形要清楚"));
     }
 
     @Test

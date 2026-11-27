@@ -118,7 +118,7 @@ public class SourceDraftService {
             /* 出片前的可渲染性检查：Agent 改过工程、这轮要出片才做。在写回之前、同一份副本里检查，
                回灌修好的代码随这次写回一起进项目。检查不占 Agent 的自检次数（见 RenderCheck）。 */
             RenderCheck.Result renderCheck = null;
-            /* RC8：试渲染帧在检查目录删除前量好亮度，留给下面的近黑检查。 */
+            /* RC8：检查目录删除前量好亮度与颜色边界，留给下面的抽样检查。 */
             var audited = new java.util.concurrent.atomic.AtomicReference<java.util.List<FrameAudit.Frame>>(java.util.List.of());
             java.util.function.Consumer<Path> measure = dir -> audited.set(FrameAudit.measureAll(dir));
             if (renderProbe != null && !request.draftOnly()
@@ -148,28 +148,37 @@ public class SourceDraftService {
                 log.info("出片前检查修复后重新核对：project={} 通过 {}/{} 无法核对={}", projectId, checks.passed(), checks.total(),
                         checks.unverifiable());
             }
-            /* RC8：需求核对只看源码文字，Agent 自检常只看代码。这里看试渲染出来的画面本身：
-               连续 1 秒以上几乎全黑（用户没要黑场）就回灌一次，修完再试渲染，结果并进需求核对。 */
-            if (renderCheck != null && renderCheck.passed() && !audited.get().isEmpty()
+            /* RC8：相邻异常样本跨度达到 1 秒时回灌一次；抽样不保证中间每一帧都异常。
+               缺帧与低细节留白保留为未确认，不用不完整样本判通过。 */
+            if (renderCheck != null && renderCheck.passed()
                     && !FrameAudit.allowsBlack(RequirementChecks.sources(workspace.path(), request.intent()))) {
                 double fps = fpsOf(workspace.path(), metaReader);
-                var black = FrameAudit.longestBlack(audited.get(), fps);
+                boolean complete = FrameAudit.complete(audited.get(), renderCheck.frames());
+                var black = complete ? FrameAudit.longestBlack(audited.get(), fps) : null;
                 boolean fixed = false;
                 if (black != null) {
-                    log.info("出片前画面检查发现长段近黑，回灌修复：project={} 段={}", projectId, black.label());
+                    log.info("出片前抽样发现疑似黑屏或空镜，回灌确认：project={} 段={}", projectId, black.label());
                     var fix = ask(agent, shotTimeline, workspace.path(),
                             FrameAudit.followUpInstruction(black) + workspaceNote, resources, null, projectId, request);
                     requireRunning();
                     if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
                     elapsed += fix.elapsedMs();
                     fixed = true;
+                    audited.set(java.util.List.of());
                     var again = RenderCheck.run(renderProbe, workspace.path(), measure);
                     requireRunning();
-                    if (again.failed()) renderCheck = again.afterFollowUp(renderCheck);
-                    else if (again.passed()) black = FrameAudit.longestBlack(audited.get(), fps);
+                    renderCheck = again.afterFollowUp(renderCheck);
+                    complete = again.passed() && FrameAudit.complete(audited.get(), again.frames());
+                    black = complete ? FrameAudit.longestBlack(audited.get(), fpsOf(workspace.path(), metaReader)) : null;
+                    if (again.passed() && checks != null) {
+                        boolean followed = checks.followUp();
+                        checks = verify(workspace.path(), requirements, metaReader);
+                        if (followed) checks = checks.withFollowUp();
+                    }
                 }
-                checks = RequirementChecks.append(checks, FrameAudit.check(black, fixed));
-                log.info("出片前画面检查：project={} 抽帧={} 近黑={}", projectId, audited.get().size(), black == null ? "无" : black.label());
+                checks = RequirementChecks.append(checks, complete ? FrameAudit.check(black, fixed) : FrameAudit.unavailable());
+                log.info("出片前画面检查：project={} 抽帧={} 完整={} 疑点={}", projectId, audited.get().size(), complete,
+                        black == null ? "无" : black.label());
             }
             /* RC8：要字幕却一帧成片都没截过——「字幕已修好」只是看代码下的结论。 */
             if (checks != null && requirements.items().stream()

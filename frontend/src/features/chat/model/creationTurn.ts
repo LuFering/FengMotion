@@ -323,8 +323,22 @@ export function missingReason(item: RequirementCheckItem): string {
     }
     case 'number':
       return `缺：画面文字里没有数字 ${item.label}`
-    default:
+    case 'text':
       return `缺：画面文字里没有${item.label}`
+    case 'frames':
+      return item.detail.trim() || item.label
+    case 'audio':
+      return item.detail.includes('引用') ? '还未确认使用了你提供的音频' : '还未加入需要的音轨'
+    case 'captions':
+      return /不加|不要|无字幕/.test(item.label) ? '要求不加字幕，但仍发现字幕内容' : '还未加入需要的字幕'
+    case 'duration_kept': {
+      const before = item.label.match(/改动前\s*([\d.]+)\s*秒/)?.[1]
+      const current = actual || item.detail.match(/现在\s*([^（(]+)/)?.[1]?.trim()
+      return before && current ? `片长改变了：改动前 ${before} 秒，实际 ${current}`
+        : current ? `片长没有保持不变，实际 ${current}` : '片长没有保持不变'
+    }
+    default:
+      return item.detail.trim() ? `${item.label}：${item.detail.trim()}` : item.label
   }
 }
 

@@ -76,6 +76,10 @@ export function MonitorVisual({ inspector, live, liveStage, progressFrame, liveF
   /* 待命：实时画面没就绪或运行出错，前台放这一版成片；实时画面留在原位透明加载，就绪 / 修好后自动切回（见 model/liveFallback.ts） */
   const standby = liveStage === 'standby'
   const issue = liveIssue(live, liveStage)
+  /* 工作流记录可能仍是 none / awaiting_info，真实创作由独立任务轮询驱动。
+     progressFrame 仅来自当前运行中的创作任务，也能覆盖任务列表尚未同步的瞬间。
+     此状态只用于无预览的分支，不替换用户正在查看的版本或素材。 */
+  const realRunning = Boolean(liveTask && !projectTask?.task.mock) || sourceCreationBusy || remoteCreationBusy || realRenderBusy || realModifyBusy || Boolean(progressFrame)
   return (
     <div className="fw-mon-visual" data-live-standby={standby || undefined}>
       {/* 属性小窗挂到 body 上；放在画面框外面，React 事件沿组件树冒泡时不会被当成点画面 */}
@@ -118,12 +122,22 @@ export function MonitorVisual({ inspector, live, liveStage, progressFrame, liveF
           />
         </div>
       ) : (
-        <MonitorStageEmpty stage={awaitingActive && !stageLive ? { ...stage, lastRunStatus: 'awaiting_info' } : stage} realRunning={Boolean(liveTask && !projectTask?.task.mock) || sourceCreationBusy || remoteCreationBusy} progressFrame={progressFrame} brief={review.brief.original} correctionCount={review.corrections.length}
+        <MonitorStageEmpty stage={awaitingActive && !stageLive && !realRunning ? { ...stage, lastRunStatus: 'awaiting_info' } : stage} realRunning={realRunning} progressFrame={progressFrame} brief={review.brief.original} correctionCount={review.corrections.length}
                            onDiscuss={() => openReview('brief')} onEdit={openEdit}
                            onRealRender={() => void (filmProject?.ready ? submitProjectRender() : awaitingActive ? focusFeedback() : submitRealModify(review.brief.original || chat.draft))} realRenderBusy={realRenderBusy || realModifyBusy || remoteCreationBusy}
                            renderTargetLabel={filmProject?.ready ? '渲染项目工程' : awaitingActive ? '补充制作要求' : '开始制作'}
                            onOpenExecution={() => { setBottomTab('activity'); setTrayOpen(true) }} />
       )}
+      {/* 修改在隔离副本里进行，旧版本不会即时变更；同时展示真实新帧，用户可展开看清，历史播放不被替换。 */}
+      {realRunning && progressFrame && (viewedPreview || selectedVisual) ? (
+        <details className="wb-making-preview">
+          <summary aria-label="查看正在制作的画面">
+            <img src={progressFrame.url} alt="" draggable={false} />
+            <span>正在制作的画面<small>{progressFrame.caption}</small></span>
+          </summary>
+          <div className="wb-making-preview-image"><img src={progressFrame.url} alt="本轮最新制作画面，还未出片" draggable={false} /></div>
+        </details>
+      ) : null}
       {/* 实时预览出错：画面下方一条，不遮画面；详细报错放进 title，悬停可见 */}
       {issue && viewedPreview && (
         <div className="fw-live-issue" role="alert" title={issue.detail}>

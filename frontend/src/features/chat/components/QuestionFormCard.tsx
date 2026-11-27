@@ -19,7 +19,7 @@
 import { useMemo, useState } from 'react'
 import { UiIcon } from '@/shared/icons/UiIcon'
 import { Send01 } from '@untitledui/icons'
-import { formatFormAnswers as formatAnswersFor, type QuestionForm } from '@/features/chat/model/questionForm'
+import { formatFormAnswers as formatAnswersFor, parseFormAnswers, type QuestionForm } from '@/features/chat/model/questionForm'
 import '@/features/chat/styles/components/question-form.css'
 
 /**
@@ -32,6 +32,7 @@ export function QuestionFormCard({
   onSubmit,
   interactive,
   answered = false,
+  answerMessage,
   submitLabel,
 }: {
   form: QuestionForm
@@ -39,9 +40,12 @@ export function QuestionFormCard({
   interactive: boolean
   /** 用户已经答过（下一条用户消息就是答案）：显示「已回答」，不再提示「已经过去了」 */
   answered?: boolean
+  /** 历史真实答案；仅展示已答内容，不把问题选项当成用户选择。 */
+  answerMessage?: string | null
   submitLabel?: (form: QuestionForm) => string
 }) {
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({})
+  const saved = answered ? parseFormAnswers(answerMessage) : null
 
   /* 必填项都填了才能提交。checkbox 视为空数组也算未填。 */
   const missing = useMemo(
@@ -69,6 +73,16 @@ export function QuestionFormCard({
     if (Array.isArray(v)) return v.length > 0
     return typeof v === 'string' && v.trim().length > 0
   }).length
+
+  if (answered) return (
+    <div className="qf" role="group" aria-label={`${form.title}（已回答）`}>
+      <div className="qf-head"><span className="qf-title">{form.title}</span><span className="qf-progress">已回答</span></div>
+      <div className="qf-body">
+        {saved ? <dl className="qf-saved-answers">{saved.map((item, index) => <div key={index}><dt>{item.label}</dt><dd>{item.skipped ? '未填写' : item.value}</dd></div>)}</dl>
+          : <p className="qf-hint">已在后续消息中确认方向</p>}
+      </div>
+    </div>
+  )
 
   return (
     <div className="qf" role="group" aria-label={form.title}>

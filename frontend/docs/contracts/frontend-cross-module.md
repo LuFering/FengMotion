@@ -358,7 +358,7 @@
 | `checks.total` / `checks.passed` | number | 项数 / 已满足项数 |
 | `checks.missing` | string[] | 未找到项的标签（如 `「用户已写下 120 万篇笔记」`） |
 | `checks.unverifiable` | string[] | 无法自动核对项的标签 |
-| `checks.items[]` | `{kind, label, status, detail}` | `kind` ∈ text / number / duration / aspect，第九轮 N-SK-FLOW 起另有 audio / captions / excluded / `duration_kept`（片长不变）/ `frames`（出片前画面检查：长段黑屏、字幕截帧确认）；`status` ∈ passed / missing / unverifiable；`detail` 中文说明（如「实际 10.0 秒（300 帧 @ 30 fps）」「第 70–86 秒几乎全黑」）。前端按 `label` 显示即可，不必认识新 kind |
+| `checks.items[]` | `{kind, label, status, detail}` | `kind` ∈ text / number / duration / aspect，第九轮 N-SK-FLOW 起另有 audio / captions / excluded / `duration_kept`（片长不变）/ `frames`（黑屏与空镜抽样检查、字幕截帧确认）；`status` ∈ passed / missing / unverifiable；`detail` 中文说明（如「实际 10.0 秒（300 帧 @ 30 fps）」「第 70–86 秒的抽样画面几乎全黑」）。前端逐项展示 `label/detail`；生成失败原因须按 `kind` 区分，未知类别不能当成缺画面文字。低细节疑似空镜与缺帧为 `unverifiable`，详见 [skills.md §9.4](skills.md#94-第二批修复n-sk-flow指引-v16) |
 | `checks.followUp` | boolean | 是否已回灌补过一轮 |
 | `stillsUsed` | number? | 本轮工作副本里截帧自检实际用掉的次数（读不到时不出现） |
 
@@ -366,6 +366,7 @@
 
 - `creationTurn.parseRequirementChecks` 规范化（计数以逐项为准，形状不对或无项 → 不显示），出片结论只在有核对时带 `checks` 键。
 - 成片卡（对话页 full、工作台 compact）底部一行：「需求核对 6/7 · 缺：「…」」（`failed`）/「需求核对全部通过」（`done`）/「需求核对 n/m · k 项无法自动核对」（`idle`），状态点走 `status.ts` 且带文字，「查看全部」展开逐项清单。
+- P 轮补充：`frames` 失败直接显示画面检查 `detail`，音轨、字幕与片长保持项分别说明；未知类别回退自身标签与说明，不再拼成「画面文字里没有…」。
 - 第九轮 N-FE-A 起：未满足项（`missing`）的白话原因直接列在核对行下（不用点开）——文字「缺：画面文字里没有「…」」、数值「缺：画面文字里没有数字 …」、时长 / 画幅「时长不对：要 X，实际 Y」（实际值取 `detail` 里「实际 …」）；`passed / total < 0.8` 且有缺失时，核对行上方醒目提示「这一版可能没达到你的要求」。
 
 ## 16. 口播逐字转写与用户字幕（第九轮 L3，2026-11-27，已实现）

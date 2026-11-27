@@ -1,7 +1,12 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { Button } from '@/shared/ui/button'
 import { statusOf } from '@/shared/lib/status'
+import type { SourceState } from '@/api/sourceRender'
+import { hasPendingSourceRender, settlePendingSourceRender } from '@/api/sourceRender'
+import type { FilmRenderResult } from '@/api/workflowContext'
+import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
+import { downloadDeliverable, exportFileName } from '@/features/workbench/hooks/stage/useWorkbenchExport'
 import {
   CHECK_ITEM_LABEL, checksSummary, checksWarning, describeFailure, missingReasons, renderMeta,
   type RenderOutcome, type RequirementChecks,
@@ -18,7 +23,7 @@ import '@/features/chat/styles/components/render-card.css'
  * （+ 有上一版时「对比上一版」），播放交给右侧监视器，不在对话里再放一套播放器。
  * 对话页用默认的 {@code full}。</p>
  */
-export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'full', onPlay, onCompare, onRetry }: {
+export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'full', onPlay, onCompare, onRetry, allowRenderDraft = false }: {
   projectId: string | null | undefined
   outcome: RenderOutcome
   /** 有项目工作台可去时传入 */
@@ -30,6 +35,8 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
   onCompare?: () => void
   /** 失败：重新出片（把这一轮的原话再发一次）。只有最后一轮、且没有任务在跑时才传 */
   onRetry?: () => void
+  /** 仅当前会话最后一轮修改完成后开放出片；提交仍由服务端校验项目版本与源码指纹。 */
+  allowRenderDraft?: boolean
 }) {
   if (outcome.kind === 'rendered') {
     const src = projectId ? studioHttpApi().artifacts.contentUrl(projectId, outcome.artifactPath) : ''
@@ -59,6 +66,7 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
         {src ? <PosterVideo src={src} /> : null}
         <div className="rc-foot">
           <span className="rc-meta">{meta || '已出片'}</span>
+          {projectId ? <DownloadVideo projectId={projectId} outcome={outcome} /> : null}
           {onOpenWorkbench ? <Button size="xs" variant="ghost" onClick={onOpenWorkbench}>在工作台打开</Button> : null}
         </div>
         {outcome.checks ? <ChecksLine checks={outcome.checks} /> : null}
@@ -66,6 +74,9 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
     )
   }
   if (outcome.kind === 'edited') {
+    if (projectId && allowRenderDraft && variant === 'full') {
+      return <DraftDelivery key={projectId} projectId={projectId} onOpenWorkbench={onOpenWorkbench} />
+    }
     return (
       <section className="rc" data-kind="edited" data-variant={variant} aria-label="本轮结果">
         <div className="rc-foot">
@@ -78,13 +89,103 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
   /* 按真实原因说：超时 / 渲染失败 / 启动失败 / 后台重启 / 自己停的，原文只放在悬停提示里 */
   const failure = describeFailure(outcome.reason, outcome.errorCode, outcome.draftKept)
   return (
+    <div className="rc-stack">
     <section className="rc" data-kind="failed" data-failure={failure.kind} data-variant={variant} aria-label="本轮结果" role="status">
       <div className="rc-foot">
         <span className="rc-meta" title={failure.raw && failure.raw !== failure.text ? failure.raw : undefined}>这一轮没有出片：{failure.text}</span>
         {onRetry ? <Button size="xs" variant="ghost" onClick={onRetry}>{failure.retryLabel}</Button> : null}
       </div>
     </section>
+    {projectId && outcome.draftKept && allowRenderDraft && variant === 'full' ?
+      <DraftDelivery key={projectId} projectId={projectId} onOpenWorkbench={onOpenWorkbench} kept /> : null}
+    </div>
   )
+}
+
+function DownloadVideo({ projectId, outcome }: { projectId: string; outcome: Extract<RenderOutcome, { kind: 'rendered' }> }) {
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const downloading = useRef(false)
+  const download = async () => {
+    if (downloading.current) return
+    downloading.current = true
+    setBusy(true)
+    setNote('')
+    try {
+      const api = studioHttpApi()
+      const project = await api.projects.get(projectId)
+      const filename = exportFileName(project.name, outcome.version ?? 0, outcome.artifactPath)
+      const result = await downloadDeliverable({ file: api.artifacts.contentUrl(projectId, outcome.artifactPath), name: filename, revision: outcome.version ?? 0 }, filename)
+      setNote(result.message)
+    } catch (e) {
+      setNote(`导出失败：${e instanceof Error ? e.message : String(e)}`)
+    } finally { downloading.current = false; setBusy(false) }
+  }
+  return <span className="rc-download">
+    <Button size="xs" variant="ghost" disabled={busy} onClick={() => void download()}>{busy ? '正在获取文件…' : `导出${outcome.version == null ? '' : ` v${outcome.version}`}`}</Button>
+    {note ? <span className="rc-download-note" role="status">{note}</span> : null}
+  </span>
+}
+
+/** 完整对话中的当前工作稿出片入口，与工作台共用有基线校验、可重连的渲染客户端。 */
+function DraftDelivery({ projectId, onOpenWorkbench, kept = false }: { projectId: string; onOpenWorkbench?: () => void; kept?: boolean }) {
+  const [source, setSource] = useState<SourceState | null>(null)
+  const [result, setResult] = useState<FilmRenderResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submitting = useRef(false)
+  useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = () => {
+      if (document.hidden) { timer = setTimeout(read, 5000); return }
+      const api = studioHttpApi()
+      void settlePendingSourceRender(api.http, projectId)
+        .then(() => api.http.get<SourceState>(`/projects/${encodeURIComponent(projectId)}/source/state`))
+        .then(state => {
+          if (!active || state.projectId !== projectId) return
+          setSource(state)
+          if (state.operationBusy) timer = setTimeout(read, 5000)
+        })
+        .catch(e => { if (active) setError(`工作稿状态未能读取：${e instanceof Error ? e.message : String(e)}`) })
+    }
+    read()
+    return () => { active = false; clearTimeout(timer) }
+  }, [projectId])
+  const render = async () => {
+    if (submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const current = await studioHttpApi().http.get<SourceState>(`/projects/${encodeURIComponent(projectId)}/source/state`)
+      if (current.projectId !== projectId) throw new Error('工作稿状态不属于当前项目')
+      setSource(current)
+      if (current.status === 'clean' && current.artifactPath) {
+        await settlePendingSourceRender(studioHttpApi().http, projectId)
+        return
+      }
+      const rendered = await studioHttpApi().workflowContext.renderFilm(projectId)
+      const latest = await studioHttpApi().http.get<SourceState>(`/projects/${encodeURIComponent(projectId)}/source/state`)
+      setSource(latest)
+      if (latest.projectId === projectId && latest.status === 'clean' && latest.artifactPath === rendered.artifactPath) setResult(rendered)
+      else setError(`已出片 v${rendered.version}，当前工作稿还有新改动，可以再次出片`)
+      notifyProjectRendered(projectId, rendered.version)
+    } catch (e) { setError(`本次未出片，工作稿仍保留：${e instanceof Error ? e.message : String(e)}`) }
+    finally { submitting.current = false; setBusy(false) }
+  }
+  if (result) return <RenderCard projectId={projectId} outcome={{ kind: 'rendered', ...result }} onOpenWorkbench={onOpenWorkbench} />
+  const clean = source?.status === 'clean' && source.artifactPath
+  const reconnect = hasPendingSourceRender(projectId)
+  return <section className="rc" data-kind="edited" aria-label="当前工作稿出片">
+    <div className="rc-foot">
+      <span className="rc-meta" role="status">{busy ? '正在出片，完成后可在这里播放和导出' : clean ? `当前工作稿已出片 v${source.version}` : kept ? '工作稿已保留，可尝试出片；画面是否完整仍需确认' : '已改工作稿，还没出片'}</span>
+      {!clean ? <Button size="xs" disabled={busy || (!source && !reconnect) || Boolean(source?.operationBusy && !reconnect)} onClick={() => void render()}>{busy ? '出片中…' : reconnect ? '接回出片任务' : !source ? '正在读取工作稿…' : error ? '重试出片' : kept ? '从保留稿出片' : '出片生成新版本'}</Button> : null}
+      {clean ? <DownloadVideo projectId={projectId} outcome={{ kind: 'rendered', version: source.version, artifactPath: source.artifactPath! }} /> : null}
+      {onOpenWorkbench ? <Button size="xs" variant="ghost" onClick={onOpenWorkbench}>在工作台查看</Button> : null}
+    </div>
+    {error ? <p className="rc-delivery-error" role="alert">{error}</p> : null}
+  </section>
 }
 
 /** 封面取片中约 40% 处的位置（片头常是淡入的全黑） */
@@ -129,7 +230,7 @@ function PosterVideo({ src, thumb = false }: { src: string; thumb?: boolean }) {
 /**
  * 需求核对行：一行小字 + 可展开的逐项清单（契约 §14）。
  *
- * <p>只核对源码文字与合成规格，不代表检查过画面：「未找到」是源码里没有这串字。
+ * <p>文字与规格按源码核对，画面检查只代表抽样；具体证据与状态以逐项说明为准。
  * 状态呈现走 status.ts（圆点旁必须带文字）。</p>
  */
 function ChecksLine({ checks, compact = false }: { checks: RequirementChecks; compact?: boolean }) {
@@ -172,7 +273,7 @@ function ChecksLine({ checks, compact = false }: { checks: RequirementChecks; co
             </li>
           ))}
           {checks.followUp ? <li className="rc-checks-note">出片前已按缺失项让 Agent 补过一轮</li> : null}
-          <li className="rc-checks-note">只核对源码里的文字与合成时长、画幅，不代表检查过画面</li>
+          <li className="rc-checks-note">文字与规格按工程核对；画面检查仅覆盖抽样，不代表检查过画面的每一帧</li>
         </ul>
       ) : null}
     </div>

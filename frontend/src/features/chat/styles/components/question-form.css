@@ -204,3 +204,7 @@
   font-size: 11px;
   color: var(--dim);
 }
+.qf-saved-answers { display: grid; gap: 12px; margin: 0; }
+.qf-saved-answers > div { min-width: 0; }
+.qf-saved-answers dt { color: var(--dim); font-size: 11px; line-height: 1.5; }
+.qf-saved-answers dd { margin: 3px 0 0; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -16,7 +16,7 @@
  *       {"cmd":"quit"}               做完手上这条后退出
  *     回报：ready / progress / done（ok=false 时带 error）。队列与优先级由后端负责，这里一次只渲染一条。
  *
- * <p>指纹 = 场景源码（shotcraft 取所在目录）+ 共用目录 + PREVIEW_FORMAT + Remotion 版本。
+ * <p>指纹 = 场景源码（shotcraft 取所在目录，kit 取完整 v2 含清单/字体）+ 共用目录 + PREVIEW_FORMAT + Remotion 版本。
  * 指纹不变时后端直接复用已有视频，不会重渲；改输出规格时把 PREVIEW_FORMAT 加一。</p>
  *
  * <p>源码位置：打包态在 resources/fx-sources（与本脚本所在的 resources/remotion 同级），
@@ -83,6 +83,26 @@ async function walkTsx(dir) {
 async function catalog(src, versions) {
   const base = `${PREVIEW_FORMAT}|${OUTPUT_WIDTH}|${MAX_FRAMES}|${JSON.stringify(versions)}`
   const scenes = []
+  /* 随渲染运行时分发的参数组件；与 Java 启动导入共用这一份清单。 */
+  const kitRoot = path.join(here, 'kit', 'v2')
+  const kitCatalog = path.join(kitRoot, 'library', 'catalog.json')
+  if (existsSync(kitCatalog)) {
+    const manifest = JSON.parse(await readFile(kitCatalog, 'utf8'))
+    if (manifest.schemaVersion !== 1 || !Array.isArray(manifest.items)) throw new Error('kit v2 预览清单格式无效')
+    const kitFingerprint = await treeDigest(kitRoot)
+    for (const item of manifest.items) {
+      const info = item.preview
+      const module = path.resolve(kitRoot, info?.module ?? '')
+      if (!info || info.module !== item.sourcePath || !module.startsWith(`${kitRoot}${path.sep}`) || !existsSync(module)
+          || !/^[A-Za-z][A-Za-z0-9_]*$/.test(info.exportName)
+          || ![info.width, info.height, info.durationInFrames].every((n) => Number.isSafeInteger(n) && n > 0)) {
+        throw new Error(`kit v2 预览入口无效：${item.id}`)
+      }
+      scenes.push({ project: 'fengmotion-kit-v2', path: item.sourcePath, module, exportName: info.exportName,
+        durationExport: null, durationInFrames: info.durationInFrames, width: info.width, height: info.height,
+        fingerprint: sha(`${base}|${kitFingerprint}|${JSON.stringify(item)}`) })
+    }
+  }
   const shot = path.join(src.root, 'video-shotcraft')
   if (existsSync(path.join(shot, 'scene-map.json'))) {
     const map = JSON.parse(await readFile(path.join(shot, 'scene-map.json'), 'utf8'))
@@ -226,7 +246,7 @@ async function bundleOnce({ src, scenes, nodeModules, versions }) {
     /* 与 vite.config.ts 的 fx-waves-font-subset 一致：只加载拉丁与扩展拉丁字符，全部字重。 */
     await writeFile(loader, `module.exports = function (source) { if (!source.includes('loadInter()')) throw new Error('remotion-scenes 字体入口变化，请重新核对预览'); return source.replace('loadInter()', "loadInter('normal', { subsets: ['latin', 'latin-ext'] })") }`)
     const imports = scenes.map((s) => `import { ${s.exportName} as ${s.id}${s.durationExport ? `, ${s.durationExport} as ${s.id}d` : ''} } from ${JSON.stringify(slash(s.module))};`)
-    const compositions = scenes.map((s) => `<Composition id="${s.id}" component={${s.id}} width={${s.width}} height={${s.height}} fps={30} durationInFrames={${s.durationExport ? `${s.id}d` : DEFAULT_FRAMES}} />`)
+    const compositions = scenes.map((s) => `<Composition id="${s.id}" component={${s.id}} width={${s.width}} height={${s.height}} fps={30} durationInFrames={${s.durationExport ? `${s.id}d` : (s.durationInFrames ?? DEFAULT_FRAMES)}} />`)
     await writeFile(entry, ["import React from 'react'", "import { registerRoot, Composition } from 'remotion'", ...imports,
       `const Root = () => <>${compositions.join('')}</>`, 'registerRoot(Root)'].join(os.EOL))
     /* staticFile 只用到 textures/；不把整个 frontend/public（含封面、风格视频）拷进包里。 */

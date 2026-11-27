@@ -198,7 +198,7 @@ public class ProjectFilmRenderService {
     }
 
     /**
-     * 出片前的可渲染性检查：在 Agent 的工作副本里渲染首、中、尾 3 帧 PNG（见 {@link RenderCheck}）。
+     * 出片前的可渲染性检查：在 Agent 的工作副本里抽取最多 24 帧 PNG，包含首、中、尾（见 {@link FrameAudit}）。
      *
      * <p>和 Agent 自检同一个截帧入口：打包、选合成、页面求值都走一遍，但不出视频、不登记版本。
      * 渲染不了抛 {@link ApiException}（render_failed / film_config_* 等），由调用方决定是否回灌。</p>
@@ -218,7 +218,7 @@ public class ProjectFilmRenderService {
             duration = meta.durationInFrames();
             fps = meta.fps();
         }
-        /* RC8：首中尾之外按秒抽帧（上限见 FrameAudit），出片前检查据此找长段黑屏。 */
+        /* RC8：短片约按秒、长片等距抽帧；检查结果仅代表样本，不能保证覆盖每一秒。 */
         List<Integer> frames = FrameAudit.sample(duration, fps);
         for (var batch : FrameAudit.batches(frames)) renderer.renderStills(workspace, config, batch, workspace.resolve(RenderCheck.OUT_DIR));
         return frames;

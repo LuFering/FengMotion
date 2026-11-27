@@ -17,6 +17,7 @@
 }
 .rc-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -117,3 +118,6 @@
 .rc-checks-missing { margin: 0 0 4px; padding: 0 0 0 11px; list-style: none; display: flex; flex-direction: column; gap: 2px; color: var(--tx); }
 .rc-checks-missing > li { min-width: 0; overflow-wrap: anywhere; }
 .rc-checks-missing > li::before { content: '· '; color: var(--bad); }
+.rc-download { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.rc-download-note { flex-basis: 100%; color: var(--dim); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.rc-delivery-error { margin: 0; padding: 8px 12px; color: var(--bad); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }

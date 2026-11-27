@@ -47,6 +47,25 @@ function recalled(projectId: string): RenderRequest | null {
   return null
 }
 
+/** 页面切换/刷新后仍有已提交的请求身份，可接回同一出片任务。 */
+export function hasPendingSourceRender(projectId: string): boolean {
+  return recalled(projectId) !== null
+}
+
+/** 挂载时只查询已有请求；终态清理身份，不自动发起或重发任何渲染。 */
+export async function settlePendingSourceRender(http: HttpClient, projectId: string): Promise<void> {
+  const request = recalled(projectId)
+  if (!request || inFlight.has(projectId)) return
+  try {
+    const job = await http.get<RenderJob>(`/projects/${encodeURIComponent(projectId)}/render-jobs/${encodeURIComponent(request.requestId)}`)
+    if (job.projectId !== projectId || job.requestId !== request.requestId) throw new Error('出片返回的请求身份不一致')
+    if (['rendered', 'failed', 'interrupted', 'cancelled'].includes(job.state)) remember(projectId, null)
+  } catch (error) {
+    if ((error as { httpStatus?: number }).httpStatus === 404) remember(projectId, null)
+    else throw error
+  }
+}
+
 export function renderWorktree(http: HttpClient, projectId: string, prompt = ''): Promise<FilmRenderResult> {
   const running = inFlight.get(projectId)
   if (running) return running
@@ -56,6 +75,9 @@ export function renderWorktree(http: HttpClient, projectId: string, prompt = '')
     if (!request) {
       const state = await http.get<SourceState>(`/projects/${encodeURIComponent(projectId)}/source/state`)
       if (state.projectId !== projectId) throw new Error('工作稿状态不属于当前项目')
+      if (state.status === 'clean' && state.artifactPath) {
+        throw Object.assign(new Error('当前工作稿已经出片，无需重复渲染'), { code: 'source_already_rendered' })
+      }
       request = { requestId: crypto.randomUUID(), baseVersion: state.version, sourceHash: state.sourceHash, prompt }
       remember(projectId, request)
     }
@@ -73,6 +95,13 @@ export function renderWorktree(http: HttpClient, projectId: string, prompt = '')
       if (job.state === 'rendered') {
         if (!job.result) throw new Error('出片已结束，但结果尚未读取完整；请接回原任务')
         remember(projectId, null)
+        /* 恢复的旧任务可能早已完成，其后工作稿又变化；不能把旧片当作新稿结果。 */
+        if (job.result.sourceHash) {
+          const current = await http.get<SourceState>(`/projects/${encodeURIComponent(projectId)}/source/state`)
+          if (current.projectId !== projectId || current.sourceHash !== job.result.sourceHash) {
+            throw Object.assign(new Error('上一轮已出片，但当前工作稿还有新改动；请重新出片'), { code: 'source_render_outdated' })
+          }
+        }
         return job.result
       }
       if (['failed', 'interrupted', 'cancelled'].includes(job.state)) {

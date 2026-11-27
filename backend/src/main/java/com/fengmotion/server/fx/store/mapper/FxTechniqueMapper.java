@@ -22,7 +22,7 @@ import org.apache.ibatis.annotations.Update;
 public interface FxTechniqueMapper {
 
     @Insert("""
-            INSERT OR REPLACE INTO fx_techniques
+            INSERT INTO fx_techniques
                 (id, name, name_en, aliases_json, keywords_json, intent, category, category_label,
                  scenes_json, anti_scenes_json, exec_type, exec_label, execution_status, impl, impl_label,
                  complexity, input_kinds_json, input_labels_json, input_requirement, output,
@@ -43,13 +43,59 @@ public interface FxTechniqueMapper {
                  #{sourceKind}, #{sourceProject}, #{sourceUrl}, #{sourceVersion},
                  #{licenseCode}, #{licensePreview}, #{attribution}, #{sourcePath}, #{importedAt},
                  #{kind}, #{subcategoryLabel})
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                name_en = excluded.name_en,
+                aliases_json = excluded.aliases_json,
+                keywords_json = excluded.keywords_json,
+                intent = excluded.intent,
+                category = excluded.category,
+                category_label = excluded.category_label,
+                scenes_json = excluded.scenes_json,
+                anti_scenes_json = excluded.anti_scenes_json,
+                exec_type = excluded.exec_type,
+                exec_label = excluded.exec_label,
+                execution_status = excluded.execution_status,
+                impl = excluded.impl,
+                impl_label = excluded.impl_label,
+                complexity = excluded.complexity,
+                input_kinds_json = excluded.input_kinds_json,
+                input_labels_json = excluded.input_labels_json,
+                input_requirement = excluded.input_requirement,
+                output = excluded.output,
+                dependencies_json = excluded.dependencies_json,
+                steps_json = excluded.steps_json,
+                compatibility_json = excluded.compatibility_json,
+                limitations_json = excluded.limitations_json,
+                failures_json = excluded.failures_json,
+                params_json = excluded.params_json,
+                preview_image_url = excluded.preview_image_url,
+                preview_video_url = excluded.preview_video_url,
+                preview_caption = excluded.preview_caption,
+                related_json = excluded.related_json,
+                alternatives_json = excluded.alternatives_json,
+                featured = excluded.featured,
+                version = excluded.version,
+                updated_at = excluded.updated_at,
+                demo = excluded.demo,
+                source_kind = excluded.source_kind,
+                source_project = excluded.source_project,
+                source_url = excluded.source_url,
+                source_version = excluded.source_version,
+                license_code = excluded.license_code,
+                license_preview = excluded.license_preview,
+                attribution = excluded.attribution,
+                source_path = excluded.source_path,
+                imported_at = excluded.imported_at,
+                kind = excluded.kind,
+                subcategory_label = excluded.subcategory_label
             """)
     void upsert(FxTechniqueRow row);
 
     @Select("SELECT * FROM fx_techniques WHERE id = #{id}")
     FxTechniqueRow findById(@Param("id") String id);
 
-    /** 只改封面：导入 TSX 后台出完静帧时写回，不重写整条（upsert 是 INSERT OR REPLACE）。 */
+    /** 只改封面：导入 TSX 后台出完静帧时写回，不重写整条（upsert 会更新整条目录）。 */
     @Update("UPDATE fx_techniques SET preview_image_url = #{url} WHERE id = #{id}")
     int updatePreviewImage(@Param("id") String id, @Param("url") String url);
 

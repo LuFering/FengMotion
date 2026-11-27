@@ -18,7 +18,6 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           /* ── 压缩输入区域最小高度：从 60px 缩为 36px ── */
           textarea.composer-textarea {
             min-height: 36px !important;
-            height: 36px !important;
             line-height: 20px !important;
             font-size: 13px !important;
             padding: 0 !important;
@@ -29,6 +28,19 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             min-height: 36px !important;
             line-height: 20px !important;
             font-size: 13px !important;
+          }
+
+          /* 文字由镜像层绘制，textarea 仅接收输入/选择；主题不可把两层同时染色。
+             使用同一排版参数，自动高度由组件内测量维护，避免长句两行重叠与裁切。 */
+          [data-theme] textarea.composer-textarea,
+          [data-theme] textarea.composer-textarea::placeholder {
+            color: transparent !important;
+            -webkit-text-fill-color: transparent !important;
+            caret-color: var(--theme-fg, currentColor);
+          }
+          [data-message-composer-content] {
+            color: var(--theme-fg, inherit);
+            padding: 0 !important;
           }
 
           /* ── 底部操作工具行（加号、权限、模型、发送）微调紧凑 ── */
@@ -59,13 +71,6 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           [data-theme="dark"] [data-message-composer-surface]:focus-within {
             border-color: var(--lbx-surface-focus-line, rgba(59, 140, 248, 0.45)) !important;
             box-shadow: var(--lbx-surface-shadow-focus, 0 6px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(59, 140, 248, 0.25)) !important;
-          }
-          [data-theme="dark"] textarea.composer-textarea {
-            color: #ededed !important;
-          }
-          [data-theme="dark"] textarea.composer-textarea::placeholder,
-          [data-theme="dark"] .composer-textarea--empty {
-            color: #6e6e6e !important;
           }
           /* 占位文字高亮层深色适配 */
           [data-theme="dark"] .text-gray-400,
@@ -110,12 +115,6 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
           [data-theme="tactile"] [data-message-composer-surface]:focus-within {
             border-color: var(--lbx-surface-focus-line, rgba(217, 169, 43, 0.6)) !important;
             box-shadow: var(--lbx-surface-shadow-focus, 0 4px 12px rgba(34, 35, 31, 0.12)) !important;
-          }
-          [data-theme="tactile"] textarea.composer-textarea {
-            color: #22231f !important;
-          }
-          [data-theme="tactile"] textarea.composer-textarea::placeholder {
-            color: #8a8676 !important;
           }
           [data-theme="tactile"] button[aria-label*="添加"],
           [data-theme="tactile"] button[aria-label*="Add"],

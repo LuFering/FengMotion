@@ -21,7 +21,7 @@ import type { StageState } from '@/features/workbench/model/stageVisual'
  */
 export function MonitorStageEmpty({ stage, realRunning, progressFrame }: {
   stage: StageState
-  /** 真实任务在跑（与演示执行区分）：只影响标题文案 */
+  /** 真实任务在跑（与工作流演示状态分开）：驱动画面与标题 */
   realRunning?: boolean
   /** 制作中 Agent 最近一次自检截的帧（N-FE-B）：有就铺进画面区，制作时也能看到画面 */
   progressFrame?: { url: string; caption: string } | null
@@ -35,10 +35,10 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame }: {
   realRenderBusy?: boolean
   renderTargetLabel?: string
 }) {
-  const running = stage.lastRunStatus === 'running'
+  const running = Boolean(realRunning) || stage.lastRunStatus === 'running'
   /* 真实任务在跑时用「正在制作」，演示执行时说明是演示 —— 两句话不能混成一句。 */
   const runningTitle = realRunning ? '正在制作第一份画面' : '正在制作第一份画面（演示）'
-  const waiting = stage.lastRunStatus === 'awaiting_info'
+  const waiting = !running && stage.lastRunStatus === 'awaiting_info'
   const title = running ? runningTitle
     : waiting ? '等待你补充制作要求'
       : stage.lastRunStatus === 'failed' ? '制作遇到了问题'

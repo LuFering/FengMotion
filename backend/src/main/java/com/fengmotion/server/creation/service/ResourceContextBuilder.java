@@ -320,6 +320,16 @@ public class ResourceContextBuilder {
         if (technique.steps() != null && !technique.steps().isEmpty()) {
             sb.append("  做法步骤：").append(truncate(String.join("；", technique.steps()), 300)).append('\n');
         }
+        if ("kit".equals(technique.sourceKind()) && "fengmotion-kit-v2".equals(technique.sourceProject())) {
+            sb.append("  内置参数组件：从 @fengmotion/kit 导入 ").append(technique.nameEn())
+                    .append("，film.config.json 使用 kit=v2；参数与源码说明见项目指引里的动效组件包目录。\n");
+            sb.append("  预览是参数示例，成片须换成用户实际素材/时间戳；不要复制预览里的示例文字或数据。\n");
+            if (technique.params() != null && !technique.params().isEmpty()) {
+                sb.append("  参数提示：").append(truncate(technique.params().stream()
+                        .map(p -> p.key() + "=" + p.value() + "（" + p.hint() + "）")
+                        .collect(java.util.stream.Collectors.joining("；")), 600)).append('\n');
+            }
+        }
         return sb.toString().stripTrailing();
     }
 

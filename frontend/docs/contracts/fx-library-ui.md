@@ -138,3 +138,11 @@
 - **预览交互**：所有卡片同一种——悬停（或键盘聚焦）即从头循环播放，离开即停。转场卡的横划拖进度已删除（取代打磨方案第四轮 §2 中的「鼠标横划拖进度」）。
 - **排队 / 渲染提示**：卡片上是左上角胶囊（`FxRenderStatus compact`），不压在底部标题区；详情弹窗与对比台仍用说明块加横条。
 - **页头**：后台渲染入口是文字按钮「生成预览」，批量进行中直接显示「生成中 N%」或「已暂停 N%」。
+
+
+## 11. 内置 kit v2 参数组件（2026-11-27 Q轮）
+
+- 运行时 `kit/v2/library/catalog.json` 为单一清单，后端启动按稳定ID `kit-v2-*` 导入6项，`sourceKind=kit`、`sourceProject=fengmotion-kit-v2`、`kind=component`、`demo=false`、`execType=composable`。它们由AI组合参数，不代表点击即可自动完成成片；`executionStatus` 不凭目录声称可一键执行。
+- 参数预览复用原有 `/fx-techniques/previews` 队列/文件接口；前端 `originalSceneLoader` 识别同一清单，播放离线视频。预览显示示例内容标识，不能冒充当前项目成果。缓存指纹覆盖组件、预览入口、字体与清单。
+- 选择继续通过「加入待发送」/已有挑选器，携带 `kind=technique` 引用；资源上下文提供真实导出名、import、参数和限制，不直接复制预览示例到用户片子。
+- 启动刷新不覆盖收藏与最近浏览；SQLite upsert不使用会触发外键级联删除的REPLACE。

@@ -239,6 +239,7 @@ export interface FilmCreateResult {
 
 /** 项目工程渲染结果。 */
 export interface FilmRenderResult {
+  sourceHash?: string
   artifactPath: string
   version: number
   entry: string

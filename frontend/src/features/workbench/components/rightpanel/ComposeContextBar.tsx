@@ -29,7 +29,7 @@ export interface ComposeContextBarProps {
   references: AgentReference[]
   /** 已不读取：同上 */
   scope?: 'project' | 'scene' | 'selection'
-  /** 任务进行中：整组控件（目标胶囊、修改 / 提问、引用资源、清空）一起不可用 */
+  /** 任务进行中：目标与引用操作不可用，附件仍可滚动阅读 */
   locked?: boolean
   sessionDraft: { draft: SessionDraft; updateDraft: (updater: Partial<SessionDraft> | ((prev: SessionDraft) => Partial<SessionDraft>)) => SessionDraft; flushText: (text: string) => void; clearDraft: () => void; key: string }
 }
@@ -37,8 +37,9 @@ export interface ComposeContextBarProps {
 /** 输入框上方的发送上下文条：展示本次修改的目标、版本和意图，并列出可增删、定位的参考素材。 */
 export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveReference, onResetScope, onRestoreVersion, onToggleReferenceRole, onUpdateReference, onViewLead, preview, projectId, projectVersion, projectVersionNumber, references, sessionDraft, locked = false }: ComposeContextBarProps) {
   return (
-    /* 锁定时 inert：点不到、Tab 不进，读屏也跳过；样式上整组变暗（columns.css） */
-    <div className="wb-compose-context" data-locked={locked || undefined} inert={locked || undefined}>
+    <div className="wb-compose-context" data-locked={locked || undefined}>
+      {/* 仅锁定目标操作，引用列表继续保留滚轮、键盘滚动和读屏访问。 */}
+      <div className="wb-compose-target" inert={locked || undefined}>
       <TargetSummaryPill
         version={preview ? preview.revision : null}
         /* 版本来源必须一起传：跨序列比大小会报假「历史」 */
@@ -76,8 +77,9 @@ export function ComposeContextBar({ onClearRange, onLocateReference, onRemoveRef
           onResetScope?.()
         }}
       />
+      </div>
       {/* 目标只在胶囊一处出现（R5 F3-2）；引用条只列上下文引用。「引用资源 / 清空」在输入框内的「+」（R5 F4-1） */}
-      <ReferenceChips references={references} onRemoveReference={onRemoveReference} onLocateReference={onLocateReference} onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={onUpdateReference} />
+      <ReferenceChips references={references} locked={locked} onRemoveReference={onRemoveReference} onLocateReference={onLocateReference} onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={onUpdateReference} />
     </div>
   )
 }

@@ -213,6 +213,23 @@ public final class RequirementChecks {
         return lower.startsWith("[form answers") || lower.startsWith("[sketch");
     }
 
+    /** 表单沿用前端的「- 题目: 答案」格式；只有答案及其续行表达用户意图，题目和机器头不算。 */
+    private static String selectedAnswers(String text) {
+        if (!text.strip().toLowerCase(Locale.ROOT).startsWith("[form answers")) return text;
+        StringBuilder answers = new StringBuilder();
+        boolean inAnswer = false;
+        for (String line : text.strip().split("\n")) {
+            if (line.startsWith("- ")) {
+                int separator = line.indexOf(": ", 2);
+                inAnswer = separator > 2;
+                if (inAnswer) answers.append(line.substring(separator + 2)).append('\n');
+            } else if (inAnswer) {
+                answers.append(line).append('\n');
+            }
+        }
+        return answers.toString();
+    }
+
     /** 从用户原话里提取可核对项（保守：宁缺勿错）。 */
     public static Requirements extract(List<String> sources) {
         return extract(sources, false);
@@ -232,12 +249,13 @@ public final class RequirementChecks {
         for (int i = 0; i < sources.size(); i++) {
             boolean current = i == sources.size() - 1;
             String text = URL.matcher(HTML_COMMENT.matcher(sources.get(i)).replaceAll(" ")).replaceAll(" ");
-            /* 表单答案里只列用户选中的那一项，所以「无声版」「不加字幕」「不要任何文字」照样算用户原话。 */
-            Boolean audioSaid = audioOf(text);
+            /* 题目可能是「要不要价格 / 配乐 / 字幕」；这些态度只从选中答案提取。 */
+            String selected = selectedAnswers(text);
+            Boolean audioSaid = audioOf(selected);
             if (audioSaid != null) audio = audioSaid;
-            Boolean captionsSaid = captionsOf(text);
+            Boolean captionsSaid = captionsOf(selected);
             if (captionsSaid != null) captions = captionsSaid;
-            exclusions(text, current, excluded);
+            exclusions(selected, current, excluded);
             if (isChoiceMessage(text)) {
                 /* 表单答案 / 样张选择：引号与数字是 Agent 写的选项文案（「技术分解」“静音”「30 小时」），
                    不是要上屏的字；只认其中用户选定的时长与画幅。 */
@@ -313,19 +331,32 @@ public final class RequirementChecks {
         if (found.size() < MAX_ITEMS) found.put(key, item);
     }
 
-    private static final Pattern NO_AUDIO = Pattern.compile("无声版|静音版|不要(?:音乐|配乐|背景音乐|声音)|不加(?:音乐|配乐)|不需要(?:音乐|配乐)");
-    private static final Pattern WANT_AUDIO = Pattern.compile("这首歌|这段音乐|这首曲子|配乐|背景音乐|bgm|卡点|用(?:我)?上传的(?:音乐|歌)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern NO_CAPTIONS = Pattern.compile("不加字幕|不要字幕|无字幕|不需要字幕|不用字幕");
-    private static final Pattern WANT_CAPTIONS = Pattern.compile("(?:加|配)上?字幕|逐字(?:高亮)?(?:大)?字幕|大字幕|字幕风格|整句白字");
-    /** 明确不要的元素：短语 → 标签。只收能说清「画面上不该出现什么」的几类。 */
-    private static final List<String[]> EXCLUSIONS = List.of(
-            new String[]{"不要任何文字|不出现任何文字|不要文字|全片不出现文字|画面上不要字|纯画面不要字", "画面上不出现任何文字"},
-            new String[]{"不要价格|不显示价格|不放价格", "不出现价格"},
-            new String[]{"不要英文|不出现英文", "不出现英文"},
-            new String[]{"不要水印|不加水印", "不出现水印"},
-            new String[]{"不要人名条|不加人名条", "不加人名条"},
-            new String[]{"不要关键词卡|不加关键词卡|都不要", "不加关键词卡 / 人名条"},
-            new String[]{"不要logo|不放logo|不要标志", "不出现 Logo"});
+    private static final Pattern NO_AUDIO = Pattern.compile("(?<!要)(?:无声版|静音版|不要(?:音乐|配乐|背景音乐|声音)|不加(?:音乐|配乐)|不需要(?:音乐|配乐))");
+    private static final Pattern WANT_AUDIO = Pattern.compile("(?<!要不要)(?:这首歌|这段音乐|这首曲子|配乐|背景音乐|bgm|卡点|用(?:我)?上传的(?:音乐|歌))", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NO_CAPTIONS = Pattern.compile("(?<!要)(?:不加字幕|不要字幕|无字幕|不需要字幕|不用字幕)");
+    private static final Pattern WANT_CAPTIONS = Pattern.compile("(?<!要不要)(?:(?:加|配)上?字幕|逐字(?:高亮)?(?:大)?字幕|大字幕|字幕风格|整句白字)");
+    /** 明确不要的元素及有限的加回说法；不从单纯提到元素、问题或无关修改里推断撤销。 */
+    private record ExclusionRule(Pattern negative, Pattern positive, String label) { }
+
+    private static ExclusionRule exclusionRule(String negative, String elements, String label) {
+        String priceWithAmount = elements.contains("价格")
+                ? "|(?:价格|首发价)\\s*[¥￥]?\\s*\\d+(?:\\.\\d+)?\\s*元?\\s*(?:加上|加回|放回|显示出来)" : "";
+        return new ExclusionRule(Pattern.compile("(?<!要)(?:" + negative + ")"),
+                Pattern.compile("(?:显示|展示|加上|加回|添加|保留|恢复|放上|放回|要)\\s*(?:" + elements + ")"
+                        + "|(?:" + elements + ")\\s*(?:加上|加回|放回|显示出来)" + priceWithAmount), label);
+    }
+
+    private static final List<ExclusionRule> EXCLUSIONS = List.of(
+            exclusionRule("不要任何文字|不出现任何文字|不要文字|全片不出现文字|画面上不要字|纯画面不要字",
+                    "文字|字|字幕|标题|文案|价格|首发价|英文|人名条|关键词卡", "画面上不出现任何文字"),
+            exclusionRule("不要价格|不显示价格|不放价格", "价格|首发价", "不出现价格"),
+            exclusionRule("不要英文|不出现英文", "英文", "不出现英文"),
+            exclusionRule("不要水印|不加水印", "水印", "不出现水印"),
+            exclusionRule("不要人名条|不加人名条", "人名条", "不加人名条"),
+            exclusionRule("不要关键词卡|不加关键词卡|都不要", "关键词卡|人名条", "不加关键词卡 / 人名条"),
+            exclusionRule("不要logo|不放logo|不要标志", "logo|标志", "不出现 Logo"));
+
+    private static final Pattern NEGATED_ADDITION = Pattern.compile("(?:不|别|没|没有|不要|不用|不需|不需要|不想|无需|要不要|不要把|别把)(?:再|继续)?(?:把)?\\s*$");
 
     /** 本段话对音频的态度：明确不要为 false，明确要为 true，没提为 null。 */
     static Boolean audioOf(String text) {
@@ -344,17 +375,27 @@ public final class RequirementChecks {
     private static void exclusions(String text, boolean current, Map<String, Item> out) {
         if (text == null) return;
         String lower = text.toLowerCase(Locale.ROOT);
-        for (String[] rule : EXCLUSIONS) {
-            if (Pattern.compile(rule[0]).matcher(lower).find()) {
-                out.putIfAbsent(rule[1], new Item(EXCLUDED, rule[1], rule[1], current));
+        for (ExclusionRule rule : EXCLUSIONS) {
+            if (rule.negative().matcher(lower).find()) {
+                out.put(rule.label(), new Item(EXCLUDED, rule.label(), rule.label(), current));
+            } else {
+                Matcher addition = rule.positive().matcher(lower);
+                while (addition.find()) {
+                    if (!NEGATED_ADDITION.matcher(lower.substring(0, addition.start())).find()) {
+                        out.remove(rule.label());
+                        break;
+                    }
+                }
             }
         }
     }
 
     /** 数字前面是比较 / 频率说法时，说的是阈值或间隔，不是片长（「超过 0.25 秒的停顿」「每 2 秒的切换」）。 */
     private static final Pattern NOT_LENGTH_BEFORE = Pattern.compile("(?:超过|大于|小于|少于|多于|不到|不超过|低于|高于|每隔?|间隔|以内|最多|最少|至少)\\s*$");
+    /** 第11秒、9秒和11秒、77到84秒都是定位；不能回灌成目标片长。 */
+    private static final Pattern POSITION_BEFORE = Pattern.compile("(?:第|在|到|至|前|后)\\s*$|\\d+(?:\\.\\d+)?\\s*(?:秒钟?|s)?\\s*(?:和|与|及|、|到|至|[-–—~～])\\s*$");
     /** 数字后面说的是停顿、间隔、单个镜头等局部时长，不是片长（「0.3 秒的停顿」「2 秒的镜头」）。 */
-    private static final Pattern NOT_LENGTH_AFTER = Pattern.compile("^\\s*(?:秒钟?|s)?\\s*(?:以上|以下|以内)?\\s*(?:的|左右的)?\\s*(?:停顿|间隔|空白|静音|空隙|气口|镜头|一个镜头|切换|一切|淡入|淡出|转场|过渡|动画时长)");
+    private static final Pattern NOT_LENGTH_AFTER = Pattern.compile("^\\s*(?:秒钟?|s)?\\s*(?:以上|以下|以内)?\\s*(?:的|左右的)?\\s*(?:停顿|间隔|空白|静音|空隙|气口|镜头|一个镜头|切换|一切|淡入|淡出|转场|过渡|动画时长|图形|画面|位置|主体|字幕)");
 
     /** 本段话里的时长：没提为 null，提了多个不同值（可能是分镜时长）为空串。 */
     static String durationOf(String text) {
@@ -363,9 +404,10 @@ public final class RequirementChecks {
             Matcher matcher = pattern.matcher(text);
             while (matcher.find()) {
                 /* 宁缺勿错（P 轮口播实测：表单答「剪掉超过 0.25 秒的停顿」被当成片长 0.25 秒回灌，Agent 把片子剪成 8 帧）。 */
-                String before = text.substring(Math.max(0, matcher.start(1) - 6), matcher.start(1));
+                String before = text.substring(Math.max(0, matcher.start(1) - 24), matcher.start(1));
                 String after = text.substring(matcher.end(1));
                 if (NOT_LENGTH_BEFORE.matcher(before).find() || NOT_LENGTH_AFTER.matcher(after).find()) continue;
+                if (pattern == DURATION_AFTER && POSITION_BEFORE.matcher(before).find()) continue;
                 if (Double.parseDouble(matcher.group(1)) < 1) continue;
                 values.add(plainNumber(matcher.group(1)));
             }
