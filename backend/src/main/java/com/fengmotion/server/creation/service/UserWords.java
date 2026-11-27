@@ -43,7 +43,25 @@ public final class UserWords {
             "(?:片长|时长|长度|总长)[^。！？!?]{0,8}?(?:别动|不要动|不动|别改|不要改|不改|不变)"
             + "|(?:还是|保持)原来(?:那么|一样)?长|别(?:改|动)(?:片长|时长)");
 
+    /** 本机回环地址前缀（端口每次启动都不同，写进工程状态就成了死链）。 */
+    private static final Pattern LOOPBACK = Pattern.compile("https?://(?:127\\.0\\.0\\.1|localhost|\\[::1\\]):[0-9]{2,5}(?=/)");
+
     private UserWords() { }
+
+    /** 去掉本机回环地址前缀，只留 {@code /api/...} 这样的相对路径（RC：source.file 写死 http://127.0.0.1:8092）。 */
+    public static String withoutLoopback(String text) {
+        return text == null ? null : LOOPBACK.matcher(text).replaceAll("");
+    }
+
+    /** 引用 JSON 里所有字符串去掉本机回环地址前缀；没有变化时返回原对象。 */
+    public static JsonNode withoutLoopback(JsonNode node) {
+        if (node == null || !node.toString().matches("(?s).*https?://(?:127\\.0\\.0\\.1|localhost|\\[::1\\]):.*")) return node;
+        try {
+            return JSON.readTree(withoutLoopback(JSON.writeValueAsString(node)));
+        } catch (Exception failure) {
+            return node;
+        }
+    }
 
     /**
      * @param said  用户原话

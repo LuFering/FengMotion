@@ -595,6 +595,9 @@ public class ProjectCreationService {
         // Continuation is scoped to its originating session, never the last job of another conversation.
         var previousTask=previous==null||previous.requestId()==null?null:creationTasks.findByRequestId(previous.requestId()).orElse(null);
         boolean sameSession=previousTask!=null && java.util.Objects.equals(sessionId,previousTask.sessionId());
+        /* 工程状态与提示词不带本机回环地址（端口每次启动不同）：前端带进来的成片地址只留相对路径。 */
+        intent = UserWords.withoutLoopback(intent);
+        references = UserWords.withoutLoopback(references);
         JsonNode effectiveRefs = references == null || references.isNull()
                 ? previous == null || !sameSession ? null : previous.references() : references;
         /* RC1（第九轮 N-SK-FLOW）：回答提问卡的这一轮，前端会带上「整片工程修改」目标引用，references 不为空，

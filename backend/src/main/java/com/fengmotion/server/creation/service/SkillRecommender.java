@@ -106,8 +106,18 @@ public final class SkillRecommender {
      */
     public static Optional<Recommendation> recommend(String text, Signals signals, List<SkillCatalog.AvailableSkill> listed) {
         if (listed == null || listed.isEmpty()) return Optional.empty();
-        String lower = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        /* RC12：关键词只看用户原话。界面拼的定位说明、Agent 上一轮的提问（「要不要配乐」「高潮怎么处理」）
+           都不是用户说的，实测会把口播素材推成音乐类。 */
+        String lower = userText(text).toLowerCase(Locale.ROOT);
         Signals s = signals == null ? Signals.NONE : signals;
+        /* RC12：附件比文字可靠。上传了有人声的视频、又没单独给音乐，就是口播 —— 不让「卡点」「高潮」这类词翻盘。 */
+        if (s.speechVideo() && !s.audio()) {
+            var talking = pick(Kind.TALKING, listed);
+            if (talking.isPresent()) {
+                return Optional.of(new Recommendation(talking.get(), Kind.TALKING,
+                        Kind.TALKING.label + "类：上传了有人声的视频（按附件类型优先）"));
+            }
+        }
         int[] score = new int[Kind.values().length];
         List<List<String>> why = new ArrayList<>();
         for (Kind kind : Kind.values()) why.add(new ArrayList<>());
@@ -134,6 +144,22 @@ public final class SkillRecommender {
         if (skill == null) return Optional.empty();
         return Optional.of(new Recommendation(skill, best,
                 best.label + "类：" + String.join("、", why.get(best.ordinal()))));
+    }
+
+    /** 指令里属于用户的话：去掉界面拼的定位说明，以及方向沟通里 Agent 的说明 / 问题。 */
+    static String userText(String text) {
+        if (text == null) return "";
+        StringBuilder out = new StringBuilder();
+        boolean agent = false;
+        for (String line : UserWords.said(text).split("\n")) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("Agent 上一轮") || trimmed.startsWith("- Agent") || trimmed.startsWith("**Agent")
+                    || trimmed.startsWith("Agent：") || trimmed.startsWith("Agent:")) { agent = true; continue; }
+            if (trimmed.startsWith("用户") || trimmed.startsWith("- 用户") || trimmed.startsWith("**用户")
+                    || trimmed.startsWith("### ") || trimmed.startsWith("## ")) agent = false;
+            if (!agent) out.append(line).append('\n');
+        }
+        return out.toString();
     }
 
     /** 这一类里的技能：内置优先，再看名称/描述命中的关键词数。 */
