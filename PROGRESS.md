@@ -18,9 +18,14 @@
   - 指定技能首轮样帧轮：改了项目文件、但没有出片入口、只出了样帧时按样帧轮（awaiting_info）收尾，保留样帧与技能标注，不再卡 `film.config.json` 整轮失败；没有样帧的仍走原校验；
   - 自动模式技能回报：指引写明「一判断匹配就先写 skill-used.txt，只提问也要写」，提问轮也能显示本轮技能（推断有效，需真实 Agent 配合）；
   - 「查看制作过程」展开后不再露出 `<question-form>` 原始 JSON：叙述里能解析的提问表单换成一行「（这里出了一张提问卡「…」）」，解析不了的照原文保留（`stripQuestionForms`）。
+  - **收尾（接手）**：成片卡需求核对直接列未满足项的白话原因（`missingReason`，按 text / number / duration / aspect 拼，不出现「源码」），通过率 < 80% 且有缺失时卡片醒目提示（`checksWarning`）；
+  - 失败文案按真实原因区分（`describeFailure`）：超时 / 渲染失败 / 启动失败 / 中途出错 / 后台重启 / 自己停的；根因是后端 `CreateAgentRunner.ask()` 把回合超时的 IOException 也包成「无法启动创作 agent：等待 Agent 完成超时（N 秒）」，前端先判超时；原文只放悬停提示；按钮「用同样的要求重试」（后端暂无续做状态，重试即原样重发）；
+  - 同一错误不重复：创作失败且任务挂在本条消息上时不再写输入框下方（成片卡已显示），只立即刷新任务快照；挂不上时保留输入框提示（防御分支）；
+  - 对话气泡操作条不再显示「用量 N tok」（`m.usage` 仍随消息落库）；技能标注改为普通行内排版（原 inline-flex + gap 让书名号内侧有空隙、innerText 断成三行）。
+- **待后端配合**：任务返回体补 `errorCode`（`agent_timeout` / `render_failed` / `agent_start_failed` / `agent_failed` / `shutdown` / `cancelled`），前端即可不再按原文匹配；超时保留工作稿后补「可续做」标记（如 `resumable: true` + 续做入口），前端再把「重试」换成「继续这一轮」；`CreateAgentRunner` 的超时不应再包成「无法启动」（N-SK-FLOW 在改，本轮未动）。
 - **计时字段约定（交 N-FE-B 对齐工作台）**：开跑计时用任务 `startedAt`，阶段计时用 `phaseStartedAt`，都是后端时间，不用页面打开时间。
-- **已测试**：前端 tsc / oxlint 已通过，node 测试 23/23（新增 `tests/n9-fe-a-chat.test.mjs`）；后端隔离副本定向测试 42 项 0 失败 0 错误（新增 `AskRoundEndingTest`，扩充 `CreationProgressStoreTest`、`SkillBriefTest`）。
-- **真实 Agent 验收（隔离 8094/4173）**：进行中，结果见下方补记。
+- **已测试**：前端 tsc 0 错误、oxlint 0 错误（`src/features/chat` 与新增测试）已通过；前端全量 node 测试 428/428 已通过（新增 `tests/n9-fe-a-checks.test.mjs`、`tests/n9-fe-a-failure.test.mjs`；`h3-creation-queue-frame`、`send-to-server` 断言同步新行为）；后端在隔离副本（带 frontend/workflow-v0.1.1、frontend/live-preview 相对结构）全量 1080 项 0 失败 0 错误 39 跳过已通过（用 bwrap 给测试私有 /tmp；不隔离时 `AssetApiTest.pathImportReportsUnavailable` 因本机存在他人创建的 `/tmp/x.png` 返回 403 而非 404，属环境问题，与本轮无关）。
+- **真实 Agent 验收（隔离 8094/4173）**：已通过——模糊需求首轮先问、提问卡回答、出片、修改轮、只提问轮、刷新后叙述仍在、技能标注每轮出现。需求核对低通过率与超时失败两种卡片用拦截任务列表注入数据截图核对（修前 / 修后对比）。e2e 脚本报「没找到只提问开关」是脚本在输入区重渲染瞬间用不等待的 `count()` 取元素，界面入口正常（同选择器探针命中 1 个、可见）；控制台 3 条 403 是工作树 vite 经 `/@fs/` 读主检出 node_modules 的 Geist 字体被 `fs.allow` 拒绝，属环境问题。
 
 ### 2026-11-27 · 第九轮 F1：出片前可渲染性检查、刷新后技能显示「沿用」
 
