@@ -84,6 +84,17 @@ test('一轮结束时清掉「接上旧的一轮」标记；消息里的发送�
   assert.match(bubble, /<UserBubble text=\{text\} \/>/)
 })
 
+test('Agent结束但平台仍检查或渲染时，两处线程继续显示同请求叙述，不混用别轮过程', async () => {
+  const ct = await server.ssrLoadModule('/src/features/chat/model/creationTurn.ts')
+  const turn = { running: true, requestId: 'current', narration: '画面已连上，正在出片。' }
+  assert.equal(ct.creationProgressText(turn, { requestId: 'current', text: '正在写画面。' }), '正在写画面。')
+  assert.equal(ct.creationProgressText(turn), turn.narration)
+  assert.equal(ct.creationProgressText(turn, { requestId: 'current', text: '' }), turn.narration)
+  assert.equal(ct.creationProgressText(turn, { requestId: 'old', text: '旧任务过程' }), turn.narration)
+  assert.equal(ct.creationProgressText({ ...turn, narration: null }), null)
+  assert.equal(ct.creationProgressText({ ...turn, running: false }), null)
+})
+
 test('「制作过程」叙述去掉能解析的提问表单，换成一行说明；解析不了的照原文留着', () => {
   const body = '{"questions":[{"id":"style","label":"想要哪种感觉？","type":"radio","options":["A","B"]}]}'
   const text = `先判断方向。\n\n<question-form id="direction" title="先定个方向">${body}</question-form>\n\n也可以直接回复「直接做」。`

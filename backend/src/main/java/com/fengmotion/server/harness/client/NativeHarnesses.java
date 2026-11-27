@@ -93,6 +93,18 @@ public class NativeHarnesses {
     }
     public String run(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
                       DshSdkSession.Listener listener, Duration budget, Consumer<DshProcess> registered) throws IOException {
+        return run(s, cwd, prompt, images, listener, budget, registered, false);
+    }
+
+    /** 制作自检需监听本机渲染端口，原生技能也会读取素材/配音服务；文件写入仍限工作副本及临时目录。 */
+    public String runCreation(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
+                              DshSdkSession.Listener listener, Duration budget, Consumer<DshProcess> registered) throws IOException {
+        return run(s, cwd, prompt, images, listener, budget, registered, true);
+    }
+
+    private String run(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
+                       DshSdkSession.Listener listener, Duration budget, Consumer<DshProcess> registered,
+                       boolean creationNetwork) throws IOException {
         validate(s);
         try (Channel ch = open(s.harness(), cwd, s)) {
             registered.accept(ch.process);
@@ -108,12 +120,18 @@ public class NativeHarnesses {
                 String thread = ch.rpc("thread/start", params, until).path("result").path("thread").path("id").asText();
                 if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
                 ObjectNode turn = json.createObjectNode().put("threadId", thread);
+                if (creationNetwork) {
+                    var sandbox = turn.putObject("sandboxPolicy").put("type", "workspaceWrite")
+                            .put("networkAccess", true).put("excludeTmpdirEnvVar", false).put("excludeSlashTmp", false);
+                    sandbox.putArray("writableRoots").add(cwd.toAbsolutePath().normalize().toString());
+                }
                 var input = turn.putArray("input");
                 input.addObject().put("type", "text").put("text", prompt);
                 for (var image : images) input.addObject().put("type", "image").put("url", "data:" + image.mimeType() + ";base64," + image.base64());
                 if (selectedEffort != null) turn.put("effort", selectedEffort);
                 ch.send(json.createObjectNode().put("id", ++ch.seq).put("method", "turn/start").set("params", turn));
                 Map<String, String> texts = new LinkedHashMap<>();
+                Map<String, String> finalTexts = new LinkedHashMap<>();
                 while (true) {
                     JsonNode frame = ch.next(until);
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
@@ -122,7 +140,10 @@ public class NativeHarnesses {
                     if (method.equals("error")) listener.onDiagnostic("retry", p.path("error").path("message").asText("Codex 正在处理连接错误"));
                     if (method.equals("item/started") || method.equals("item/completed")) {
                         JsonNode item = p.path("item"); String type = item.path("type").asText(); String itemId = item.path("id").asText();
-                        if (type.equals("agentMessage") && method.equals("item/completed")) texts.put(itemId, item.path("text").asText());
+                        if (type.equals("agentMessage") && method.equals("item/completed")) {
+                            texts.put(itemId, item.path("text").asText());
+                            if ("final_answer".equals(item.path("phase").asText())) finalTexts.put(itemId, item.path("text").asText());
+                        }
                         else if (List.of("commandExecution", "fileChange", "mcpToolCall", "webSearch").contains(type)) {
                             if (method.equals("item/started")) listener.onToolCall(itemId, type, item.has("command") ? item.path("command").asText() : "");
                             else listener.onToolResult(itemId, item.path("aggregatedOutput").asText(), "failed".equals(item.path("status").asText()));
@@ -135,7 +156,8 @@ public class NativeHarnesses {
                     }
                     if (frame.has("id") && frame.has("method")) ch.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持交互批准")));
                 }
-                answer = String.join("\n\n", texts.values());
+                // 公开阶段说明仍经delta保留在过程记录；最终回复只用协议标明的结论，旧引擎无phase时兼容原行为。
+                answer = String.join("\n\n", (finalTexts.isEmpty() ? texts : finalTexts).values());
             } else {
                 ch.claudeInit(until);
                 ObjectNode user = json.createObjectNode().put("type", "user").put("session_id", "");

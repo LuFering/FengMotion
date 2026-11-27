@@ -86,3 +86,11 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 - `features/settings/model/choiceKey.ts` 统一外观选项键盘交互；设置持久化明确返回成功/失败供壳层与设置窗呈现。
 
 - 本轮新增 `features/home/model/homeDraft.ts`（首页页内附件与文字/目录恢复）、`features/chat/hooks/thread/useShippableVersions.ts`（历史改稿的后续出片事实）、`features/creation/styles/delivery.css`（真实成片交付布局）。原跨模块类型与HTTP接口保持兼容。
+
+## 2026-11-28 外部技能项目绑定与原生画面
+
+- `api/projectWorkflowBindings.ts` 负责明确项目绑定接口和变更通知；`features/workflow/hooks/useProjectWorkflowBinding.ts` 给工作流编辑器与工作台提供同一份默认绑定状态。
+- `workflowProjectBinding.ts` 负责显式保存、同步、应用与失败后回读；`WorkflowProjectApplication.tsx` 展示待选项目、应用/替换/重试和去创作。`WorkflowDef.sourceSkillId/sourceSkillMeta` 保存完整来源身份，原preset映射仍可选。
+- `features/skills/model/skillChoice.ts` 将待发送技能按会话/首页项目持久化，读取错误与来源不可用独立呈现；选择器与后端默认绑定一致。
+- `features/workbench/model/restoredFrameCapture.ts` 核验成片草稿的跨刷新图像与像素目标；`api/sourceRender.ts` 的原生页面取帧前后复核源码指纹。`live-preview/harness/capture.ts` 不克隆原生iframe空壳，交由受控后台渲染真实帧。
+- Vite缓存按检出分离，避免共享node_modules的并行服务互相使预构建哈希失效。

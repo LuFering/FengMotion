@@ -3,6 +3,14 @@ import { type NodeIO } from '@/features/workflow/services/workflowExecution'
 import type { AgentReference, AgentTask, ChangeSet, TaskEvent, TaskStatus } from '@/api/studioApi'
 import { type WfEdgeInstance, type WfNodeInstance, type WfPath, type WorkflowLegacyDrafts, type WorkflowPresetMeta } from '@/features/workflow/model/workflowTemplates'
 
+export interface SourceSkillMeta {
+  name: string
+  source: string
+  commitSha: string
+  skillPath: string
+  packageId: string
+}
+
 export interface WorkflowDef {
   id: string
   name: string
@@ -16,6 +24,9 @@ export interface WorkflowDef {
   /** 若从后端启用的 skill 预设新建，保存其 presetId 与来源快照 */
   skillPresetId?: string | null
   skillPresetMeta?: WorkflowPresetMeta
+  /** 直接以完整源技能创建；不要求先生成模型摘要映射。 */
+  sourceSkillId?: string
+  sourceSkillMeta?: SourceSkillMeta
   createdAt: string
   updatedAt: string
   nodes: WfNodeInstance[]

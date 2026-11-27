@@ -13,6 +13,28 @@ export interface SourceState {
 }
 
 export interface SourceTarget { file: string; line: number; column: number; fileHash: string; code: string }
+export interface SourceFrame {
+  projectId: string; baseVersion: number; sourceHash: string; frame: number
+  width: number; height: number; fps: number; dataUrl: string
+}
+
+/** 原生 iframe 无法在页面内截图时，核对工作稿前后指纹再返回后台实际渲染帧。 */
+export async function captureWorktreeFrame(http: HttpClient, projectId: string, frame: number): Promise<SourceFrame> {
+  if (!Number.isSafeInteger(frame) || frame < 0) throw new Error('当前帧位置无效，请重新选择。')
+  const endpoint = `/projects/${encodeURIComponent(projectId)}/source`
+  const before = await http.get<SourceState>(`${endpoint}/state`)
+  if (before.projectId !== projectId || before.operationBusy) throw new Error('工作稿正在变化，请等本轮结束后重新选帧。')
+  const result = await http.post<SourceFrame>(`${endpoint}/frame`, { baseVersion: before.version, sourceHash: before.sourceHash, frame }, { timeoutMs: 120000 })
+  if (result.projectId !== projectId || result.baseVersion !== before.version || result.sourceHash !== before.sourceHash
+    || result.frame !== frame || !result.dataUrl?.startsWith('data:image/png;base64,') || !(result.width > 0 && result.height > 0 && result.fps > 0)) {
+    throw new Error('取帧结果与当前工作稿不一致，请重新选帧。')
+  }
+  const after = await http.get<SourceState>(`${endpoint}/state`)
+  if (after.projectId !== projectId || after.version !== before.version || after.sourceHash !== before.sourceHash || after.operationBusy) {
+    throw new Error('取帧期间工作稿已变化，请在新画面中重新选择。')
+  }
+  return result
+}
 export interface SourceTargetContext { projectId: string; baseVersion: number; sourceHash: string; target: SourceTarget }
 export type LiveAiSubmit = (prompt: string, target?: SourceTargetContext) => Promise<boolean>
 

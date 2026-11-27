@@ -124,3 +124,11 @@ backend/
 目录修改后运行 `mvn clean package`，以避免旧包编译产物造成重复 Bean；再用独立数据库做启动和路由检查。测试覆盖原有 API、会话归属、幂等、取消、草稿冲突、渲染超时及版本恢复，以及工程渲染的快照、提交与冲突清理、创作检索状态和证据日志；回执间通知不丢失、跨会话隔离、后台交接、推理去重、回复字段往返与事务回滚。
 
 渲染缓存迁移、常驻引擎进程和统一任务运行时仍需单独设计与验收；本轮拆分不引入这些行为变化。
+
+## 2026-11-28 源技能工作流绑定与原生影片桥
+
+`creation.service.ProjectWorkflowBindingService`/对应Controller保存独立项目默认来源凭据，检查已同步工作流定义和catalog；`SkillBrief`消费绑定，`ProjectSkillChoiceService`给UI回显。`SourceDraftService`通过ObjectProvider延迟核验绑定，避免CreationJobs装配环；无新package反向依赖。
+
+`ProjectOperationLock.acquireIdleConfiguration`原子拒绝已接受的活动再取得配置锁，绑定/旧预设应用不抢排队出片锁；已有制作准入保持原路径。
+
+`remotion/kit/v2/NativeFilm.tsx`及`native-page-bridge.ts`驱动隔离HTML/Canvas/DOM/GSAP页面，`native-adapter.mjs`保留源码和运行输出并生成明确profile的包装组件。正式渲染、源码快照和版本提交仍走既有Composition管线；`render-shared.mjs`的只读bundle服务仅对public资源开放CORS。第三方技能原文在用户导入包中，不把上游AGPL/BUSL代码合进平台kit。

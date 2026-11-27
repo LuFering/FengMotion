@@ -2,7 +2,8 @@ import type { WorkflowDef, WorkflowRun } from './workflowService'
 
 export function workflowBrief(workflow: WorkflowDef) {
   const prompt = workflow.nodes.find((n) => n.type === 'prompt')?.params.text
-  return (typeof prompt === 'string' && prompt.trim() ? prompt : workflow.description).trim().replace(/阶段泳道/g, '阶段').replace(/Gate\s*检查点/g, '检查点').replace(/Gate/g, '检查点').replace(/Prompt-first/g, '自由创作').replace(/quality-bar/g, '质量要求').replace(/\s+/g, ' ')
+  const fallback = typeof workflow.description === 'string' ? workflow.description : ''
+  return (typeof prompt === 'string' && prompt.trim() ? prompt : fallback).trim().replace(/阶段泳道/g, '阶段').replace(/Gate\s*检查点/g, '检查点').replace(/Gate/g, '检查点').replace(/Prompt-first/g, '自由创作').replace(/quality-bar/g, '质量要求').replace(/\s+/g, ' ')
 }
 
 /** Historical outputs only project onto the exact definition that produced them. */

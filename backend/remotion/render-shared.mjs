@@ -10,9 +10,10 @@
  * <p>所以这里只管共用流程，两个入口脚本各自决定 sourceRoot 与 compositionId。</p>
  */
 
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
 import os from 'node:os'
 import net from 'node:net'
 import path from 'node:path'
@@ -46,6 +47,97 @@ export function freePort() {
       server.close(() => resolve(port))
     })
   })
+}
+
+const BUNDLE_MIME_TYPES = new Map([
+  ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'], ['.mjs', 'text/javascript; charset=utf-8'],
+  ['.css', 'text/css; charset=utf-8'], ['.json', 'application/json; charset=utf-8'], ['.map', 'application/json; charset=utf-8'],
+  ['.svg', 'image/svg+xml'], ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.webp', 'image/webp'],
+  ['.gif', 'image/gif'], ['.woff', 'font/woff'], ['.woff2', 'font/woff2'], ['.ttf', 'font/ttf'], ['.otf', 'font/otf'],
+  ['.mp3', 'audio/mpeg'], ['.wav', 'audio/wav'], ['.m4a', 'audio/mp4'], ['.mp4', 'video/mp4'], ['.webm', 'video/webm'],
+])
+
+/**
+ * Serve a render bundle from a loopback-only read-only server. Only public assets get CORS;
+ * the app bundle, chunks and source maps remain same-origin. API-shaped paths are unavailable.
+ */
+export async function startBundleServer(bundleDir) {
+  const root = await realpath(bundleDir)
+  const publicRoot = path.join(root, 'public')
+  const publicCors = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+    'Access-Control-Allow-Headers': 'Range, Content-Type',
+    'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Length, Content-Range, Last-Modified',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+  }
+  const server = createServer(async (request, response) => {
+    const pathname = (() => {
+      try { return decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname) }
+      catch { return null }
+    })()
+    if (pathname === null) { response.writeHead(400).end('Bad path'); return }
+    const isPublic = pathname.startsWith('/public/')
+    if (request.method === 'OPTIONS') {
+      if (!isPublic) { response.writeHead(404).end('Not found'); return }
+      response.writeHead(204, publicCors).end()
+      return
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405, {'Allow': 'GET, HEAD'}).end('Method not allowed'); return }
+    let relative
+    if (pathname === '/' || pathname === '/index.html') relative = 'index.html'
+    else if (/^\/[a-zA-Z0-9_.-]+\.(?:js|js\.map|css|wasm|ico)$/.test(pathname)) relative = pathname.slice(1)
+    else if (isPublic) relative = pathname.slice(1)
+    else { response.writeHead(404).end('Not found'); return }
+
+    const absolute = path.resolve(root, relative)
+    if (!absolute.startsWith(root + path.sep) || (isPublic && !absolute.startsWith(publicRoot + path.sep))) {
+      response.writeHead(404, isPublic ? publicCors : {}).end('Not found')
+      return
+    }
+    let cursor = root
+    for (const part of path.relative(root, absolute).split(path.sep)) {
+      cursor = path.join(cursor, part)
+      try { if ((await lstat(cursor)).isSymbolicLink()) { response.writeHead(404, isPublic ? publicCors : {}).end('Not found'); return } }
+      catch { response.writeHead(404, isPublic ? publicCors : {}).end('Not found'); return }
+    }
+    const info = await stat(absolute).catch(() => null)
+    if (!info?.isFile()) { response.writeHead(404, isPublic ? publicCors : {}).end('Not found'); return }
+    const headers = {
+      ...(isPublic ? publicCors : {}),
+      'Content-Type': BUNDLE_MIME_TYPES.get(path.extname(absolute).toLowerCase()) ?? 'application/octet-stream',
+      'Accept-Ranges': 'bytes',
+      'Last-Modified': info.mtime.toUTCString(),
+      'Cache-Control': isPublic ? 'no-store' : 'no-cache',
+    }
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '')
+    if (range && info.size) {
+      const suffix = !range[1] && range[2] ? Number(range[2]) : null
+      const start = suffix !== null ? Math.max(0, info.size - suffix) : Number(range[1] || 0)
+      const end = suffix !== null ? info.size - 1 : range[2] ? Math.min(Number(range[2]), info.size - 1) : info.size - 1
+      if ((!range[1] && !range[2]) || suffix === 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= info.size) {
+        response.writeHead(416, {...headers, 'Content-Range': `bytes */${info.size}`}).end()
+        return
+      }
+      response.writeHead(206, {...headers, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${info.size}`})
+      if (request.method === 'HEAD') response.end()
+      else createReadStream(absolute, {start, end}).on('error', () => response.destroy()).pipe(response)
+      return
+    }
+    response.writeHead(200, {...headers, 'Content-Length': info.size})
+    if (request.method === 'HEAD') response.end()
+    else createReadStream(absolute).on('error', () => response.destroy()).pipe(response)
+  })
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => { server.removeListener('error', reject); resolve() })
+  })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('bundle_server_address_unavailable')
+  return {
+    serveUrl: `http://127.0.0.1:${address.port}`,
+    close: () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
+  }
 }
 
 export async function cpDir(from, to) {
@@ -473,6 +565,7 @@ async function hashTree(root, hash, rel = '') {
   for (const entry of entries) {
     const childRel = rel ? `${rel}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue
       hash.update(`dir ${childRel}\n`)
       await hashTree(root, hash, childRel)
     } else if (entry.isFile()) {
@@ -522,32 +615,43 @@ async function pruneBundleCache(cacheDir) {
   for (const { dir } of kept.slice(BUNDLE_CACHE_KEEP)) await rm(dir, { recursive: true, force: true })
 }
 
-/**
- * 按内容缓存整份打包结果。
- *
- * <p>不用 Remotion 自带的 webpack 缓存：它的键是整份配置的 md5，含临时副本的绝对路径，
- * 每次都不同；缓存目录又落在副本里，出片结束随副本删除。实测 90 帧工程 12 秒里打包占 6.7 秒。</p>
- *
- * <p>未命中时打包到暂存目录，写完成标记后整体改名，并发出片不会读到写了一半的结果；
- * 别的进程先放好同一份时直接用它。缓存目录不可写时退回副本内打包；
- * 打包本身报错（工程编译失败）照常抛出，不重复打包。</p>
- *
- * @param build (outDir) => Promise，执行一次实际打包
- * @returns {{serveUrl: string, source: 'cache'|'built'|'uncached'|'disabled'}}
- */
-async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersion, build }) {
-  const inWorkDir = path.join(workDir, '.fengmotion-bundle')
-  if (process.env.FENGMOTION_BUNDLE_CACHE_DISABLE === '1') return { serveUrl: await build(inWorkDir), source: 'disabled' }
-  let cacheDir
-  let key
-  try {
-    cacheDir = bundleCacheDir()
-    key = await bundleCacheKey({ workDir, entryPoint, nodeModules, kitVersion })
-    await mkdir(cacheDir, { recursive: true })
-  } catch (error) {
-    process.stderr.write(`bundle cache unavailable: ${error?.message ?? error}\n`)
-    return { serveUrl: await build(inWorkDir), source: 'uncached' }
+const CACHE_STORAGE_ERROR_CODES = new Set(['EACCES', 'EDQUOT', 'EMFILE', 'ENFILE', 'ENOENT', 'ENOSPC', 'ENOTDIR', 'EPERM', 'EROFS'])
+
+class BundleCacheStorageError extends Error {
+  constructor(cacheDir, cause) {
+    super(`bundle cache storage unavailable at ${cacheDir}: ${cause?.message ?? cause}`, { cause })
+    this.name = 'BundleCacheStorageError'
+    this.cacheDir = cacheDir
   }
+}
+
+/** 检查缓存目录确实可写；有些 Agent 沙箱对 home cache 返回成功但实际创建临时子目录时会 ENOENT。 */
+async function verifyBundleCacheWritable(cacheDir) {
+  const probe = path.join(cacheDir, `.fengmotion-write-${process.pid}-${randomUUID()}`)
+  try {
+    await mkdir(cacheDir, { recursive: true })
+    await writeFile(probe, '', { flag: 'wx' })
+  } catch (error) {
+    throw new BundleCacheStorageError(cacheDir, error)
+  } finally {
+    await rm(probe, { force: true }).catch(() => {})
+  }
+}
+
+function failedInsideCache(error, cacheDir) {
+  const candidate = error?.path ?? error?.cause?.path
+  const code = error?.code ?? error?.cause?.code
+  if (!CACHE_STORAGE_ERROR_CODES.has(code)) return false
+  if (typeof candidate === 'string') {
+    const resolved = path.resolve(candidate)
+    const root = path.resolve(cacheDir)
+    return resolved === root || resolved.startsWith(root + path.sep)
+  }
+  return String(error?.message ?? error).includes(cacheDir)
+}
+
+async function buildCachedBundleAt({ cacheDir, key, build }) {
+  await verifyBundleCacheWritable(cacheDir)
   const target = path.join(cacheDir, key)
   const mark = path.join(target, BUNDLE_COMPLETE_MARK)
   if (existsSync(mark)) {
@@ -555,9 +659,16 @@ async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersion, buil
     await utimes(mark, now, now).catch(() => {})
     return { serveUrl: target, source: 'cache' }
   }
+
   const staging = path.join(cacheDir, `.tmp-${randomUUID()}`)
-  await build(staging)
-  await writeFile(path.join(staging, BUNDLE_COMPLETE_MARK), key + '\n')
+  try {
+    await build(staging)
+    await writeFile(path.join(staging, BUNDLE_COMPLETE_MARK), key + '\n')
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true }).catch(() => {})
+    if (failedInsideCache(error, cacheDir)) throw new BundleCacheStorageError(cacheDir, error)
+    throw error
+  }
   try {
     await rename(staging, target)
   } catch (error) {
@@ -565,12 +676,57 @@ async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersion, buil
       await rm(staging, { recursive: true, force: true })
       return { serveUrl: target, source: 'cache' }
     }
+    if (failedInsideCache(error, cacheDir)) throw new BundleCacheStorageError(cacheDir, error)
     /* 改名失败（如 Windows 上文件被占用）：本次直接用暂存目录，残留由 pruneBundleCache 清理。 */
     process.stderr.write(`bundle cache store failed: ${error?.message ?? error}\n`)
     return { serveUrl: staging, source: 'uncached' }
   }
   await pruneBundleCache(cacheDir).catch((error) => process.stderr.write(`bundle cache prune failed: ${error?.message ?? error}\n`))
   return { serveUrl: target, source: 'built' }
+}
+
+/**
+ * 按内容缓存整份打包结果。
+ *
+ * <p>不用 Remotion 自带的 webpack 缓存：它的键是整份配置的 md5，含临时副本的绝对路径，
+ * 每次都不同；缓存目录又落在副本里，出片结束随副本删除。实测 90 帧工程 12 秒里打包占 6.7 秒。</p>
+ *
+ * <p>未命中时打包到暂存目录，写完成标记后整体改名，并发出片不会读到写了一半的结果；
+ * 别的进程先放好同一份时直接用它。先实测全局缓存可写，目录或暂存文件写入失败时
+ * 仅对缓存存储错误回退一次到 workDir/.cache/fengmotion-render；局部缓存也不可用才不缓存。
+ * 打包本身报错（工程编译失败）照常抛出，不重复打包。</p>
+ *
+ * @param build (outDir) => Promise，执行一次实际打包
+ * @returns {{serveUrl: string, source: 'cache'|'built'|'uncached'|'disabled'|'workdir-cache'|'workdir-built'|'workdir-uncached'}}
+ */
+export async function cachedBundle({ workDir, entryPoint, nodeModules, kitVersion, build }) {
+  const inWorkDir = path.join(workDir, '.fengmotion-bundle')
+  if (process.env.FENGMOTION_BUNDLE_CACHE_DISABLE === '1') return { serveUrl: await build(inWorkDir), source: 'disabled' }
+  let key
+  try {
+    key = await bundleCacheKey({ workDir, entryPoint, nodeModules, kitVersion })
+  } catch (error) {
+    process.stderr.write(`bundle cache key unavailable: ${error?.message ?? error}\n`)
+    return { serveUrl: await build(inWorkDir), source: 'uncached' }
+  }
+
+  const globalCacheDir = bundleCacheDir()
+  try {
+    return await buildCachedBundleAt({ cacheDir: globalCacheDir, key, build })
+  } catch (error) {
+    if (!(error instanceof BundleCacheStorageError)) throw error
+    process.stderr.write(`bundle cache unavailable; trying work directory cache: ${error.message}\n`)
+  }
+
+  const localCacheDir = path.join(workDir, '.cache', 'fengmotion-render')
+  try {
+    const result = await buildCachedBundleAt({ cacheDir: localCacheDir, key, build })
+    return { ...result, source: `workdir-${result.source}` }
+  } catch (error) {
+    if (!(error instanceof BundleCacheStorageError)) throw error
+    process.stderr.write(`work directory bundle cache unavailable; building without cache: ${error.message}\n`)
+    return { serveUrl: await build(inWorkDir), source: 'uncached' }
+  }
 }
 
 /**
@@ -625,7 +781,6 @@ export async function renderProject(options) {
       },
     }),
   })
-  const serveUrl = bundled.serveUrl
   process.stderr.write(`stage bundle ${bundled.source}\n`)
 
   /* browserExecutable 必须同时给 selectComposition：
@@ -638,6 +793,9 @@ export async function renderProject(options) {
   /* 渲染服务端口由系统分配：Remotion 默认从 3000 起找空闲端口，多个渲染（两个创作任务 + 自检截帧）
      同时启动时会互相抢到同一端口，校验时拿到别人的页面而失败。先向系统要一个空闲端口再固定使用。 */
   const port = await freePort()
+  const server = await startBundleServer(bundled.serveUrl)
+  const serveUrl = server.serveUrl
+  try {
   const composition = await selectComposition({
     serveUrl,
     id: options.compositionId,
@@ -719,6 +877,9 @@ export async function renderProject(options) {
     quality: quality.name,
     /* 静图自检只渲染零散几帧，轨道必然不完整，不采集也不报回退诊断。 */
     ...(stills ? { stills } : options.metaOnly ? {} : { sequences: options.assemblyTimeline ?? collector.manifest(composition) }),
+  }
+  } finally {
+    await server.close()
   }
 }
 

@@ -6,7 +6,7 @@ import { PURPOSE_LABEL, type AssetPurpose } from '@/features/assets/hooks/usePen
 import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
 import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 import { LeiBoxComposer, type ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
-import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
+import { composerPlaceholderFor, describeSendPlan, resolveSendPlan, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { noteDraftInput, type SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { Session } from '@/features/chat/hooks/useSessions'
@@ -59,6 +59,8 @@ export interface ConversationComposerSeatProps {
 
 /** 对话页底部的输入区：任务清单抽屉、发送目标胶囊、附件条、输入框与发送失败提示。 */
 export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, engineStatus = null, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay, creationRun = null }: ConversationComposerSeatProps) {
+  const needsSession = Boolean(props.openProject && !activeThread)
+  const entryCopy = describeSendPlan(resolveSendPlan({ targetSnapshot: null, hasProject: Boolean(props.openProject), hasSession: false }))
   return (
     <div className="cv3-seat">
       {overlay}
@@ -89,7 +91,7 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
       {/* 始终显示：用户在看到输入框时就该知道这句话发出去会走哪条路。
           显示内容由 resolveSendPlan 决定，与真实发送是同一个判定 ——
           不再「有目标才显示」，也不再让组件默认值把普通对话画成修改工程。 */}
-      {(
+      {activeThread ? (
         <TargetSummaryPill
           layoutMode="normal"
           targetSnapshot={sessionDraft.draft.targetSnapshot}
@@ -127,7 +129,7 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
             }
           }}
         />
-      )}
+      ) : <p className="cv3-compose-note" role="status">{projectPending ? '正在准备当前项目的对话…' : entryCopy.label}</p>}
       {/* 继续调整却没选目标：同一套提示条，两个出路并排 —— 去工作台圈定，或确认整片改 */}
       {sessionDraft.draft.continuationScopeMode === 'target_required' && !sessionDraft.draft.targetSnapshot && (
         <div className="cv3-notice cv3-scope-note" data-tone="warn" role="status">
@@ -173,7 +175,7 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
       <div className="fm-skill-row"><SkillPicker choiceKey={props.activeSessionId} projectId={activeThread?.projectId} disabled={pending || submitting || Boolean(creationRun)} /></div>
       <LeiBoxComposer
         /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
-        placeholder={composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}
+        placeholder={needsSession ? '先创建或选择对话，再写下制作需求…' : composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}
         harnesses={composerHarnesses}
         harnessLoading={harnessLoading}
         engineStatusLabel={engineStatus?.label ?? null}
@@ -182,7 +184,7 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
         selectedModel={backendModels.length ? effectiveModel : undefined}
         onModelChange={setModel}
         onThinkingChange={setThinking}
-        busy={pending || stopping || submitting || projectPending || Boolean(creationRun)}
+        busy={pending || stopping || submitting || projectPending || needsSession || Boolean(creationRun)}
         /* 回复流与创作任务都能停：两者在跑时发送键都换成停止，与流式一致。
            停止结果未回时仍保留停止键：用户可以再点一次重试。 */
         canStop={pending || Boolean(creationRun)}

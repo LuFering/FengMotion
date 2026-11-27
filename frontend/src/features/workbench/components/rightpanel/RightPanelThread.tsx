@@ -62,7 +62,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
   /* 跟随最新内容与「回到最新」：规则与对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const { away, toBottom } = useScrollFollow(scrollRef, contentRef, currentSession?.id ?? null)
+  const { away, toBottom } = useScrollFollow(scrollRef, contentRef, currentSession?.id ?? null, '[data-question-form-interactive="true"]')
   /* 与对话页同一份创作回合与同一套条目编排 */
   const creation = useCreationTurns(projectId, currentSession?.id)
   const items = buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => ({
@@ -358,6 +358,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
     versionVisuals.length > 0 ? versionVisuals : null)
   const card = renderOutcome && !block.turn?.running ? (
     <RenderCard projectId={block.projectId} outcome={renderOutcome} variant="compact" shippedIn={shippedIn}
+      allowRenderDraft={block.isLast && !block.pending && (!draftRender || renderOutcome.kind === 'failed')}
       onPlay={current && onShowPreview ? () => onShowPreview(current) : undefined}
       onCompare={current && previous && onCompareVersions ? () => onCompareVersions(previous, current) : undefined} />
   ) : null

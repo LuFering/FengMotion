@@ -44,20 +44,22 @@ test('项目此前选了「不用」：显示「沿用：不用技能」', () =>
   assert.equal(model.options[0].label, '沿用：不用技能')
 })
 
-test('没有沿用 / 沿用的技能已停用 / 读不到：没有「沿用」项，默认显示「自动」', () => {
-  for (const kept of [null, { skillId: null, name: null }, { skillId: 'gone.9', name: '已删' }]) {
+test('明确没有沿用才显示自动；失效来源保留不可用身份', () => {
+  for (const kept of [null, { skillId: null, name: null }]) {
     const model = choice.skillPickerModel('inherit', skills, kept)
     assert.equal(model.value, 'auto')
     assert.ok(!labels(model).some((l) => l.startsWith('沿用')))
   }
-  /* 选过的技能后来停用：回到默认 */
-  assert.equal(choice.skillPickerModel('gone.9', skills, { skillId: 'b.2', name: '口播' }).value, 'inherit')
+  const missing = choice.skillPickerModel('inherit', skills, { skillId: 'gone.9', name: '已删', available: false })
+  assert.equal(missing.value, 'inherit')
+  assert.match(missing.options[0].label, /不可用/)
+  assert.equal(choice.skillPickerModel('gone.9', skills, { skillId: 'b.2', name: '口播' }).value, 'gone.9')
 })
 
-test('三处输入框一致：对话与工作台传项目 id（读沿用），首页没有项目不传', () => {
+test('三处输入框一致：首页选已有项目也读取项目默认', () => {
   assert.match(src('features/chat/components/conversation/ConversationComposerSeat.tsx'), /<SkillPicker choiceKey=\{props\.activeSessionId\} projectId=\{activeThread\?\.projectId\}/)
   assert.match(src('features/workbench/components/RightPanel.tsx'), /<SkillPicker choiceKey=\{currentSession\?\.id\} projectId=\{projectId\}/)
-  assert.match(src('features/home/components/HomeComposer.tsx'), /<SkillPicker choiceKey=\{HOME_KEY\} disabled=/)
+  assert.match(src('features/home/components/HomeComposer.tsx'), /<SkillPicker choiceKey=\{HOME_KEY\} projectId=\{projectId\}/)
   const picker = src('features/skills/components/SkillPicker.tsx')
   assert.match(picker, /useProjectSkillChoice\(projectId, disabled\)/, '一轮结束（控件重新可用）时重读沿用')
   assert.match(picker, /skillPickerModel\(choice, skills, kept\)/)

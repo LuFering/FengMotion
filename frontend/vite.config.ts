@@ -26,6 +26,8 @@ export default defineConfig(({ mode }) => {
   const livePreviewUrl = env.VITE_FENGMOTION_LIVE_PREVIEW_URL
 
   return {
+    // 工作树可共享 node_modules，但预构建缓存必须随检出隔离，避免另一测试服务刷新依赖哈希导致504。
+    cacheDir: path.resolve(import.meta.dirname, '.vite'),
     plugins: [
       {
         name: 'fx-waves-font-subset',
@@ -54,6 +56,7 @@ export default defineConfig(({ mode }) => {
        已发出的旧哈希请求一律 504，204 个 remotion 场景全部显示「原始画面加载失败」。
        @remotion/web-renderer 同理：只在场景编辑器「导出当前帧 / 生成试片视频」时动态导入。 */
     optimizeDeps: {
+      entries: ['index.html'],
       include: ['remotion', '@remotion/player', '@remotion/google-fonts/Inter', '@remotion/web-renderer'],
     },
     define: {

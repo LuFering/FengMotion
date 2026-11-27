@@ -158,7 +158,7 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
       const pv = t.kind === 'preview' ? t : null
       /* 优先用 F2 截帧登记的数据（与 previewImage 是同一帧：atMs、视频像素区域、画面尺寸）；
          旧路径截的帧查不到登记时，退回引用里的秒数与归一化 bbox，由 useRealModify 补画面尺寸。 */
-      const cap = frameCaptureFor(t.id)
+      const cap = evaluation.capture ?? frameCaptureFor(t.id)
       const scopeHint: Omit<ScopeInput, 'baseVersion'> = cap
         ? { kind: cap.region ? 'region' : 'frame', atSeconds: cap.atMs / 1000, regionPx: cap.region ?? null, frameWidth: cap.frameWidth, frameHeight: cap.frameHeight }
         : {

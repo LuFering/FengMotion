@@ -61,7 +61,7 @@ public class SkillPackageService {
 
     public SkillPackageService(SkillPackageRepository repository, GithubArchiveClient github,
                                @Value("${fengmotion.skill-packages.root:${fengmotion.data-dir}/skill-packages}") String root,
-                               @Value("${fengmotion.skill-packages.max-total-bytes:52428800}") long maxTotalBytes,
+                               @Value("${fengmotion.skill-packages.max-total-bytes:134217728}") long maxTotalBytes,
                                @Value("${fengmotion.skill-packages.max-file-bytes:10485760}") long maxFileBytes,
                                @Value("${fengmotion.skill-packages.max-files:5000}") int maxFiles) {
         this.repository = repository;

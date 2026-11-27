@@ -40,3 +40,16 @@ test('超时保稿可直达渲染，未保稿的失败不能伪造可出片入�
  const lost=renderToStaticMarkup(React.createElement(Card,{...props,outcome:{...props.outcome,draftKept:false}}))
  assert.doesNotMatch(lost,/当前工作稿出片/)
 })
+
+test('无首版也未开实时预览时，工作台紧凑卡仍可核对保留稿再出片；历史轮不开放',()=>{
+ const props={projectId:'fixture',variant:'compact',outcome:{kind:'failed',reason:'制作超时',errorCode:'agent_timeout',draftKept:true}}
+ const current=renderToStaticMarkup(React.createElement(Card,{...props,allowRenderDraft:true}))
+ assert.match(current,/当前工作稿出片/)
+ assert.match(current,/正在核对工作稿状态/)
+ assert.match(current,/disabled/)
+ assert.doesNotMatch(current,/<video/)
+ const historical=renderToStaticMarkup(React.createElement(Card,props))
+ assert.doesNotMatch(historical,/当前工作稿出片/)
+ const edited=renderToStaticMarkup(React.createElement(Card,{...props,outcome:{kind:'edited'},allowRenderDraft:true}))
+ assert.match(edited,/当前工作稿出片/)
+})

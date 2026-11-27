@@ -5,6 +5,8 @@ import { type WorkflowPreset } from '@/api/skillPresets'
 import type { AgentReference } from '@/api/studioApi'
 import { WORKFLOW_SCHEMA_VERSION, promptFirstGraph, structuredGraph, type WfEdgeInstance, type WfNodeInstance, type WfPath, type WorkflowLegacyDrafts } from '@/features/workflow/model/workflowTemplates'
 import type { WorkflowDef, WorkflowRun } from '@/features/workflow/model/workflowTypes'
+import type { AvailableSkill } from '@/api/skills'
+import { getProjectWorkflowBinding, putProjectWorkflowBinding, deleteProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
 
 export const WF_KEY = 'fm-workflows-v2'
 
@@ -115,6 +117,10 @@ export function saveRuns(runs: WorkflowRun[]) {
 }
 
 export const workflowService = {
+  getProjectBinding: getProjectWorkflowBinding,
+  bindProjectWorkflow: putProjectWorkflowBinding,
+  unbindProjectWorkflow: deleteProjectWorkflowBinding,
+
   listWorkflows(): WorkflowDef[] {
     return loadWorkflows().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   },
@@ -168,6 +174,32 @@ export const workflowService = {
     return wf
   },
 
+  createFromSourceSkill(
+    skill: AvailableSkill,
+    name?: string,
+    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[] },
+  ): WorkflowDef {
+    if (!skill.enabled) throw new Error('这个技能已停用，请先启用后再创建工作流。')
+    const graph = promptFirstGraph('general')
+    const seed = opts?.seedPrompt?.trim() ?? ''
+    const prompt = graph.nodes.find((node) => node.type === 'prompt')
+    if (prompt) prompt.params = { ...prompt.params, text: seed }
+    const now = new Date().toISOString()
+    const wf: WorkflowDef = {
+      id: uid('wf'), name: name?.trim() || `${skill.name}工作流`,
+      description: seed || skill.description || '', path: 'prompt-first', presetId: 'general',
+      projectId: opts?.projectId ?? null, sourceSkillId: skill.id,
+      sourceSkillMeta: { name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId },
+      resourceReferences: opts?.resourceReferences ? structuredClone(opts.resourceReferences) : undefined,
+      revision: 1, schemaVersion: WORKFLOW_SCHEMA_VERSION, createdAt: now, updatedAt: now,
+      nodes: graph.nodes, edges: graph.edges,
+    }
+    const list = loadWorkflows()
+    list.push(wf)
+    writeWorkflows(list)
+    return wf
+  },
+
   createFromSkillPreset(
     preset: WorkflowPreset,
     name?: string,
@@ -214,6 +246,8 @@ export const workflowService = {
       nodes: WfNodeInstance[]
       edges: WfEdgeInstance[]
       legacyDrafts?: WorkflowLegacyDrafts | null
+      sourceSkillId?: string | null
+      sourceSkillMeta?: WorkflowDef['sourceSkillMeta'] | null
     },
   ): WorkflowDef | null {
     const list = loadWorkflows()
@@ -230,6 +264,14 @@ export const workflowService = {
       schemaVersion: WORKFLOW_SCHEMA_VERSION,
       revision: list[at].revision + 1,
       updatedAt: new Date().toISOString(),
+    }
+    if (patch.sourceSkillId !== undefined) {
+      if (patch.sourceSkillId === null) delete next.sourceSkillId
+      else next.sourceSkillId = patch.sourceSkillId
+    }
+    if (patch.sourceSkillMeta !== undefined) {
+      if (patch.sourceSkillMeta === null) delete next.sourceSkillMeta
+      else next.sourceSkillMeta = patch.sourceSkillMeta
     }
     if (nextLegacy && (nextLegacy.lookdev?.trim() || nextLegacy.filmplan?.trim())) {
       next.legacyDrafts = nextLegacy

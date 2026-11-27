@@ -1,0 +1,65 @@
+import { useState } from 'react'
+import { Button } from '@/shared/ui/button'
+import { WorkflowProjectPicker } from './WorkflowProjectPicker'
+import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
+import { applyWorkflowToProject, WorkflowProjectApplyError, type WorkflowProjectApplyOutcome } from '@/features/workflow/services/workflowProjectBinding'
+import type { WorkflowDef } from '@/features/workflow/model/workflowTypes'
+
+export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty, onSaved, onOpenProject }: {
+  workflow: WorkflowDef
+  snapshot: () => WorkflowDef | null
+  disabled: boolean
+  dirty: boolean
+  onSaved: (workflow: WorkflowDef) => void
+  onOpenProject?: (projectId: string) => void
+}) {
+  const [projectId, setProjectId] = useState(workflow.projectId)
+  const [applying, setApplying] = useState(false)
+  const [error, setError] = useState('')
+  const [errorOutcome, setErrorOutcome] = useState<WorkflowProjectApplyOutcome | null>(null)
+  const [appliedProject, setAppliedProject] = useState<string | null>(null)
+  const { binding, loading, error: readError, refresh } = useProjectWorkflowBinding(projectId)
+  const isSkillWorkflow = !!(workflow.sourceSkillId || workflow.skillPresetId)
+  const matches = isSkillWorkflow && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
+  const applied = !!projectId && workflow.projectId === projectId && (isSkillWorkflow ? matches && !readError && !loading : appliedProject === projectId)
+  const unavailable = binding?.workflowId === workflow.id && binding.available === false
+  const apply = async () => {
+    const next = snapshot()
+    if (!next || !projectId || applying) return
+    setApplying(true)
+    setError('')
+    setErrorOutcome(null)
+    setAppliedProject(null)
+    try {
+      await applyWorkflowToProject(next, projectId, onSaved)
+      await refresh()
+      setAppliedProject(projectId)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '应用失败，请重试。')
+      setErrorOutcome(failure instanceof WorkflowProjectApplyError ? failure.outcome : 'not-applied')
+    }
+    finally { setApplying(false) }
+  }
+  const source = workflow.sourceSkillMeta
+  return <div className="wfe-application" aria-label="应用工作流到项目">
+    <div className="wfe-application-source">
+      <b>{source?.name || '项目工作流'}</b>
+      {source ? <span title={`${source.source} · ${source.commitSha} · ${source.skillPath}`}>{source.source} · {source.commitSha.slice(0, 7)} · 创作会使用此技能，流程图仍可编辑</span>
+        : <span>{workflow.skillPresetId ? '使用已审阅的技能预设' : '选择项目后，保存并使用当前工作流'}</span>}
+    </div>
+    <div className="wfe-application-actions">
+      <WorkflowProjectPicker projectId={projectId} disabled={disabled || applying} onChange={(id) => { setProjectId(id); setError(''); setAppliedProject(null) }} />
+      <Button variant={applied && !dirty ? 'outline' : 'default'} size="sm" disabled={disabled || applying || !projectId || (isSkillWorkflow && (loading || !!readError))} onClick={() => void apply()}>
+        {applying ? '正在应用…' : error ? errorOutcome === 'preset-incomplete' ? '重试预设资料' : errorOutcome === 'binding-unconfirmed' ? '重试核对并应用' : '重试应用' : applied ? dirty ? '保存并重新应用' : '重新应用' : binding ? '替换项目工作流' : '应用到项目'}
+      </Button>
+      {applied && !error && !unavailable && onOpenProject && <Button variant="outline" size="sm" disabled={disabled || applying || dirty} onClick={() => onOpenProject(projectId!)}>去创作</Button>}
+    </div>
+    {(error || (isSkillWorkflow && readError) || unavailable) ? <p className="wfe-application-message" data-error role="alert">
+      {error ? errorOutcome === 'preset-incomplete' ? `绑定已保存，预设资料应用未完成：${error}` : errorOutcome === 'binding-unconfirmed' ? `结果待核对：${error}` : `未应用：${error}` : unavailable ? `工作流不可用：${binding?.unavailableReason || '源技能已删除或停用'}。请重新导入或启用后重试。` : `无法确认项目工作流：${readError}`}
+      {isSkillWorkflow && readError && !error && <Button variant="ghost" size="sm" disabled={applying} onClick={() => void refresh()}>重新读取</Button>}
+    </p> : <p className="wfe-application-message" role="status">
+      {applying ? '正在保存工作流并应用到项目。' : loading && projectId ? '正在读取项目工作流…' : applied ? dirty ? '已有更改尚未保存。' : isSkillWorkflow ? '已应用到项目。下一轮创作将沿用此工作流和技能。' : '已关联项目；制作时会使用当前工作流。'
+        : projectId ? binding ? `未应用。项目当前使用「${binding.workflowName}」。` : '未应用。确认后再写入项目。' : '选择一个项目，再应用此工作流。'}
+    </p>}
+  </div>
+}

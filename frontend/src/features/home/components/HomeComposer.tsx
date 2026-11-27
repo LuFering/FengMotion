@@ -12,6 +12,7 @@ import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
 import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 
 export interface HomeComposerProps {
+  projectId?: string | null
   addFiles: (files: File[], forced?: Attachment['kind']) => void
   attachments: Attachment[]
   currentPrefs: ModelPrefs
@@ -60,7 +61,7 @@ export interface HomeComposerProps {
 }
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
-export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, engineChecking, queuedSend, phrase, phraseChunks, probe, readyCount, removeAttachment, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
+export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, engineChecking, queuedSend, phrase, phraseChunks, probe, readyCount, removeAttachment, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
   const ime = useImeGuard()
   return (
     <div className="hf-sample">
@@ -184,7 +185,7 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
               <div className="hf-menu hf-workdir-menu">
                 <div className="hf-wd-list">
                   <button type="button" className={workdirPath === null ? 'is-sel' : undefined} onClick={() => { setWorkdirPath(null); setMenu(null) }}>
-                    <span>新建视频项目</span>
+                    <span>发送时新建项目</span>
                   </button>
                   {workdirs.map((d) => (
                     <button key={d.path} type="button" className={workdirPath === d.path ? 'is-sel' : undefined}
@@ -204,7 +205,7 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
             )}
           </div>
           {/* 技能选择：没有已启用的技能时不出现（见 SkillPicker） */}
-          <SkillPicker choiceKey={HOME_KEY} disabled={starting} />
+          <SkillPicker choiceKey={HOME_KEY} projectId={projectId} disabled={starting} />
           <span className="hf-spacer" />
           {/* 输入字数：带单位，否则只是一个看不懂的数字（第九轮 N-FE-C） */}
           <span className="hf-count" title={draft.length ? `已输入 ${draft.length} 字` : undefined}>{draft.length ? `${draft.length} 字` : ''}</span>

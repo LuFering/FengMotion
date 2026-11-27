@@ -42,6 +42,12 @@ export const setSkillEnabled = (id: string, enabled: boolean) =>
 export interface ProjectSkillChoice {
   skillId: string | null
   name: string | null
+  available?: boolean
+  unavailableReason?: string
+  boundWorkflowId?: string | null
+  /** 前端状态：区分项目技能查询失败与项目没有技能绑定。 */
+  readError?: string
+  loading?: boolean
 }
 
 export const getProjectSkillChoice = (projectId: string) =>

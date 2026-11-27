@@ -1,0 +1,107 @@
+import { studioHttpApi } from '@/api'
+import { listSkills } from '@/api/skills'
+import { flushLocalDocuments, documentsStatus } from '@/shared/local-documents/localDocuments'
+import type { WorkflowDef } from '@/features/workflow/model/workflowTypes'
+import { workflowService } from '@/features/workflow/services/workflow/store'
+import type { ProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
+
+export type WorkflowProjectApplyOutcome = 'not-applied' | 'binding-unconfirmed' | 'preset-incomplete'
+
+export class WorkflowProjectApplyError extends Error {
+  readonly outcome: WorkflowProjectApplyOutcome
+  constructor(outcome: WorkflowProjectApplyOutcome, message: string) {
+    super(message)
+    this.outcome = outcome
+    this.name = 'WorkflowProjectApplyError'
+  }
+}
+
+function sameBinding(a: ProjectWorkflowBinding | null, b: ProjectWorkflowBinding | null): boolean {
+  if (a === null || b === null) return a === b
+  return a.workflowId === b.workflowId && a.workflowName === b.workflowName && a.skillId === b.skillId
+}
+
+async function restoreLocalAssociation(snapshot: WorkflowDef, onSaved: (saved: WorkflowDef) => void): Promise<void> {
+  const restored = workflowService.saveWorkflow(snapshot.id, {
+    name: snapshot.name, description: snapshot.description, projectId: snapshot.projectId,
+    nodes: snapshot.nodes, edges: snapshot.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
+    sourceSkillId: snapshot.sourceSkillId ?? null, sourceSkillMeta: snapshot.sourceSkillMeta ?? null,
+  })
+  if (!restored) throw new Error('本机工作流关联未能恢复。')
+  onSaved(restored)
+  await flushLocalDocuments()
+}
+
+/** 运行已有源技能工作流时只读校验；不会把一次运行偷偷变为项目默认。 */
+export async function assertWorkflowProjectBinding(workflow: WorkflowDef, projectId: string): Promise<void> {
+  if (!workflow.sourceSkillId && !workflow.skillPresetId) return
+  const binding = await workflowService.getProjectBinding(projectId)
+  if (binding?.available === false) throw new Error(`项目工作流不可用：${binding.unavailableReason || '源技能已删除或停用'}。请重新导入或启用后重试。`)
+  if (!binding || binding.workflowId !== workflow.id || binding.skillId !== workflow.sourceSkillId) throw new Error('此工作流尚未应用到当前项目，请先应用或替换项目工作流。')
+  const skills = await listSkills()
+  if (!skills.some((skill) => skill.id === workflow.sourceSkillId && skill.enabled)) throw new Error('源技能已删除或停用，请重新导入或启用后重试。')
+}
+
+/** 保存到本机并同步后再绑定；选择项目、普通保存与运行都不会调用此入口。 */
+export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: string, onSaved: (saved: WorkflowDef) => void): Promise<{ workflow: WorkflowDef; binding: ProjectWorkflowBinding | null }> {
+  if (documentsStatus().error) throw new Error('本机记录存在保存冲突，请先处理后再应用到项目。')
+  if (!projectId) throw new Error('请先选择项目。')
+  let sourceSkillId = snapshot.sourceSkillId
+  let sourceSkillMeta = snapshot.sourceSkillMeta
+  if (sourceSkillId || snapshot.skillPresetId) {
+    const skills = await listSkills()
+    const skill = sourceSkillId
+      ? skills.find((item) => item.id === sourceSkillId)
+      : skills.find((item) => item.source === snapshot.skillPresetMeta?.sourceRepo && item.commitSha === snapshot.skillPresetMeta?.commitSha && item.skillPath === snapshot.skillPresetMeta?.skillPath)
+    if (!skill?.enabled) throw new Error('源技能已删除或停用，未应用到项目。请重新导入或启用技能后重试。')
+    sourceSkillId = skill.id
+    sourceSkillMeta = { name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId }
+  }
+  const previousBinding = sourceSkillId ? await workflowService.getProjectBinding(projectId) : null
+  const saved = workflowService.saveWorkflow(snapshot.id, {
+    name: snapshot.name, description: snapshot.description, projectId,
+    nodes: snapshot.nodes, edges: snapshot.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
+    sourceSkillId, sourceSkillMeta,
+  })
+  if (!saved) throw new Error('工作流已不存在，未应用到项目。')
+  onSaved(saved)
+  try {
+    await flushLocalDocuments()
+  } catch (error) {
+    try { await restoreLocalAssociation(snapshot, onSaved) }
+    catch { throw new WorkflowProjectApplyError('not-applied', `本机保存失败；工作流关联未能恢复：${error instanceof Error ? error.message : '请重试'}`) }
+    throw new WorkflowProjectApplyError('not-applied', `本机保存失败，未应用到项目：${error instanceof Error ? error.message : '请重试'}`)
+  }
+
+  let binding: ProjectWorkflowBinding | null = null
+  if (sourceSkillId) {
+    const request = { workflowId: saved.id, workflowName: saved.name, skillId: sourceSkillId }
+    try {
+      binding = await workflowService.bindProjectWorkflow(projectId, request)
+    } catch (putError) {
+      let current: ProjectWorkflowBinding | null
+      try { current = await workflowService.getProjectBinding(projectId) }
+      catch {
+        throw new WorkflowProjectApplyError('binding-unconfirmed', `工作流已保存，项目绑定结果待核对。重读项目绑定后可继续重试。${putError instanceof Error ? ` ${putError.message}` : ''}`)
+      }
+      const isTarget = current?.workflowId === request.workflowId && current.workflowName === request.workflowName && current.skillId === request.skillId
+      if (isTarget) {
+        binding = current
+      } else if (sameBinding(current, previousBinding)) {
+        try { await restoreLocalAssociation(snapshot, onSaved) }
+        catch { throw new WorkflowProjectApplyError('not-applied', '项目绑定没有变更；本机工作流关联恢复失败，请刷新后核对。') }
+        throw new WorkflowProjectApplyError('not-applied', `项目绑定失败，未应用到项目：${putError instanceof Error ? putError.message : '请重试'}`)
+      } else {
+        throw new WorkflowProjectApplyError('binding-unconfirmed', '工作流已保存，项目绑定已发生变化，结果待核对。重读项目绑定后可继续重试。')
+      }
+    }
+  }
+
+  if (saved.skillPresetId) {
+    try { await studioHttpApi().skillPresets.applyPresetToProject(projectId, saved.skillPresetId) }
+    catch (error) {
+      throw new WorkflowProjectApplyError('preset-incomplete', error instanceof Error ? error.message : '预设资料应用失败，请重试。')
+    }
+  }
+  return { workflow: saved, binding }
+}

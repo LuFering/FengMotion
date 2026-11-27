@@ -180,6 +180,13 @@ export function turnsForSession(jobs: CreationJobLike[], sessionId: string | nul
   return out
 }
 
+/** Agent退出后平台仍在检查/渲染，同一请求已保存的公开叙述继续显示。 */
+export function creationProgressText(turn: CreationTurn | null, live?: { requestId: string; text: string }): string | null {
+  if (!turn?.running) return null
+  if (live?.requestId === turn.requestId && live.text.trim()) return live.text
+  return turn.narration?.trim() ? turn.narration : null
+}
+
 /** 聊天流 render 帧 → 出片结论。rendering / skipped 不产生结论。 */
 export function outcomeFromRenderFrame(frame: { state: string; version?: number; artifactPath?: string; message?: string }): RenderOutcome | null {
   if (frame.state === 'rendered') {

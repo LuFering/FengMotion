@@ -87,6 +87,40 @@ class SkillArchiveExtractorTest {
     }
 
     @Test
+    @DisplayName("总量、单文件和文件数恰好到达各自上限时允许完整解压")
+    void acceptsExactLimits() throws Exception {
+        var entries = new LinkedHashMap<String, String>();
+        entries.put("SKILL.md", "s".repeat(400));
+        entries.put("examples/a.gif", "a".repeat(400));
+        entries.put("examples/b.gif", "b".repeat(200));
+        entries.put("scripts/empty.sh", "");
+        entries.put("README.md", "");
+
+        Path target = temp.resolve("exact");
+        var result = extract(TestZips.github(entries), "", target);
+        assertEquals(5, result.fileCount());
+        assertEquals(1000, result.totalBytes());
+        for (var entry : entries.entrySet()) {
+            assertEquals(entry.getValue(), Files.readString(target.resolve(entry.getKey())), entry.getKey());
+        }
+    }
+
+    @Test
+    @DisplayName("高压缩率 ZIP 的实际总字节仅超限 1 字节也必须拒绝")
+    void rejectsOneByteOverTotalLimit() throws Exception {
+        var entries = new LinkedHashMap<String, String>();
+        entries.put("a.gif", "x".repeat(400));
+        entries.put("b.gif", "x".repeat(400));
+        entries.put("c.gif", "x".repeat(201));
+
+        ApiException error = assertThrows(ApiException.class,
+                () -> extract(TestZips.github(entries), "", temp.resolve("one-byte-over")));
+        assertEquals(413, error.getStatus().value());
+        assertEquals("package_too_large", error.getCode());
+        assertTrue(error.getMessage().contains("总量"), error.getMessage());
+    }
+
+    @Test
     @DisplayName("目标目录已存在时拒绝写入，不覆盖")
     void refusesExistingTarget() throws Exception {
         Path target = Files.createDirectories(temp.resolve("exists"));

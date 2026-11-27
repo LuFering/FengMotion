@@ -577,11 +577,12 @@ function AppContent() {
                           onRetrySessions={retrySessions}
                           onCreateProject={(input) => projects.create(input)}
                           openProject={openProject}
-                          onSelectProject={(id) => setOpenProject(id)}
+                          onSelectProject={(id) => { setOpenProject(id); threads.setActiveId(id ? sessionForProject(id) : null) }}
                           /* 左栏直建（dsh workspace.create）：不弹表单，建完在行内改名 */
                           onNewProject={async () => {
                             const p = await projects.createBlank()
                             setOpenProject(p.id)
+                            threads.setActiveId(null)
                             return p
                           }}
                           onRenameProject={(id, name) => projects.rename(id, name)}
@@ -684,7 +685,12 @@ function AppContent() {
               )}
               {view === 'knowledge' && <FxLibrary projects={projects} />}
               {view === 'reference' && <RefLibrary />}
-              {view === 'methods' && <Workflow />}
+              {view === 'methods' && <Workflow onOpenProject={(id) => {
+                setOpenProject(id)
+                threads.setActiveId(sessionForProject(id))
+                setProjectHome(false)
+                setView('conversation')
+              }} />}
             </div>
           </div>
         )}

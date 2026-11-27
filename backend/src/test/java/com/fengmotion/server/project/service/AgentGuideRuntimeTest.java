@@ -91,7 +91,7 @@ class AgentGuideRuntimeTest {
         Files.writeString(dir.resolve("AGENTS.md"), "<!-- fengmotion:agent-guide:v7 --># 旧\n");
 
         assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v7"));
-        assertTrue(Files.readString(dir.resolve("AGENTS.md")).startsWith("<!-- fengmotion:agent-guide:v16 -->"));
+        assertTrue(Files.readString(dir.resolve("AGENTS.md")).startsWith(ProjectDirectoryService.GENERATED_MARKER));
         assertEquals(ProjectDirectoryService.GuideUpgrade.CURRENT, service.upgradeAgentGuide(dir, "p-v7"));
 
         configureRuntime();
@@ -109,7 +109,7 @@ class AgentGuideRuntimeTest {
     @DisplayName("v9：回复里禁止提内部机制，不必声明没有连续审片")
     void v9ForbidsInternalMechanicsInReply() throws Exception {
         String guide = guide("p-v9");
-        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v16 -->"));
+        assertTrue(guide.startsWith(ProjectDirectoryService.GENERATED_MARKER));
         int reply = guide.indexOf("## 最终回复（写给创作者，不是开发者）");
         String section = guide.substring(reply, guide.indexOf("## 注意", reply));
         for (String word : new String[] {"静态帧", "源码提交", "后端校验", "占位标记", "入口文件", "Composition", "打包", "这份指引本身"}) {
@@ -131,7 +131,7 @@ class AgentGuideRuntimeTest {
         Files.writeString(dir.resolve("AGENTS.md"), "<!-- fengmotion:agent-guide:v8 --># 旧\n最终回复里可以说静态帧检查\n");
         assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v8"));
         String upgraded = Files.readString(dir.resolve("AGENTS.md"));
-        assertTrue(upgraded.startsWith("<!-- fengmotion:agent-guide:v16 -->"));
+        assertTrue(upgraded.startsWith(ProjectDirectoryService.GENERATED_MARKER));
         assertTrue(upgraded.contains("回复里不要出现内部机制"));
 
         Path own = tempDir.resolve("p-own");
@@ -144,7 +144,7 @@ class AgentGuideRuntimeTest {
     @DisplayName("v12：动效组件包、版面规则；自检次数硬限制、需求清单与回复一致；素材段语义不变")
     void v12IntroducesKitLayoutHardBudgetAndRequirements() throws Exception {
         String guide = guide("p-v12");
-        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v16 -->"));
+        assertTrue(guide.startsWith(ProjectDirectoryService.GENERATED_MARKER));
         assertTrue(guide.contains("`@fengmotion/kit`"), "写明固定导入名");
         for (String component : new String[] {"CountUp", "BarChart", "LineChart", "TextReveal", "StaggerIn", "FeatureCard", "LogoReveal", "SceneSequence", "SafeArea"}) {
             assertTrue(guide.contains("`" + component), "组件表应列出 " + component);
@@ -178,5 +178,42 @@ class AgentGuideRuntimeTest {
         assertTrue(guide.contains("`resources-in-use.md`"), "素材段仍在");
         assertTrue(guide.contains("用 `staticFile()` 引用前要先复制进项目的 `public/`"), "素材段语义未改");
         assertFalse(guide.contains("%%"), "不应残留未格式化的 %%");
+    }
+
+    @Test
+    @DisplayName("v18：原生技能保留页面、原配字体和完整制作链，通过显式异步 bridge 接入")
+    void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
+        configureRuntime();
+        String guide = guide("p-native");
+        assertEquals("<!-- fengmotion:agent-guide:v18 -->", ProjectDirectoryService.GENERATED_MARKER);
+        int nativeStart = guide.indexOf("### 原生 HTML / Canvas / DOM / React / GSAP 技能");
+        int genericStart = guide.indexOf("### 其他通用 skill", nativeStart);
+        assertTrue(nativeStart >= 0 && genericStart > nativeStart, "专用分支必须先于通用源码移植规则");
+        String nativeGuide = guide.substring(nativeStart, genericStart);
+        for (String required : new String[] {"保留它的原生页面和镜头", "references/", "template/", "scripts/", "音效", "检查清单",
+                "public/native/", "src/native/", "NativeFilm", "timeUnit=\"seconds\"", "--profile music-mv", "--profile wallstreet-seek", "--profile guizang",
+                "毫秒", "Promise", "music-mv", "wallstreet", "guizang", "真实 React", "GSAP", "allow-scripts", "allow-same-origin",
+                "connect-src", "易失存储", "<Audio", "首帧", "中间帧", "末帧", "不能假成功"}) {
+            assertTrue(nativeGuide.contains(required), "原生分支缺少：" + required);
+        }
+        assertFalse(nativeGuide.contains("把源码移植进本项目"));
+        assertTrue(nativeGuide.contains("原配字体优先"));
+        assertTrue(nativeGuide.contains("不适用于此分支"));
+        assertTrue(nativeGuide.contains("--update"));
+        assertTrue(guide.contains("/opt/fm app/remotion/kit/v2"));
+        assertTrue(guide.contains("'/opt/fm app/node/bin/node' '/opt/fm app/remotion/kit/v2/native-adapter.mjs' --project . --source"));
+        assertTrue(guide.contains("NativeScene.tsx"));
+        assertTrue(guide.contains("旧 v1 工程确实要接原生页面 `NativeFilm`"));
+    }
+
+    @Test
+    @DisplayName("旧指引升级成原生技能 v18，重复升级不改文件")
+    void v16GuideUpgradesToNativeSupport() throws Exception {
+        Path dir = tempDir.resolve("p-v16");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("AGENTS.md"), "<!-- fengmotion:agent-guide:v16 --># 旧技能源码移植规则\n");
+        assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v16"));
+        assertTrue(Files.readString(dir.resolve("AGENTS.md")).contains("NativeFilm"));
+        assertEquals(ProjectDirectoryService.GuideUpgrade.CURRENT, service.upgradeAgentGuide(dir, "p-v16"));
     }
 }

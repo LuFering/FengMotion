@@ -20,6 +20,7 @@ import { buildGraphFromSkillPreset } from './services/workflowPresetBinding'
 import { workflowArtifactMedia } from './services/workflowGraph'
 import { studioHttpApi } from '@/api'
 import type { WorkflowPreset } from '@/api/skillPresets'
+import type { AvailableSkill } from '@/api/skills'
 import { useProjects } from '@/features/project/hooks/useProjects'
 import { workflowBrief, workflowProjectLabel } from './services/workflowPresentation'
 import { WorkflowGraphPreview } from './components/WorkflowGraphPreview'
@@ -49,7 +50,9 @@ function fmtTime(iso: string, withSeconds = false): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}${ss}`
 }
 
-export function Workflow() {
+export interface WorkflowProps { onOpenProject?: (projectId: string) => void }
+
+export function Workflow({ onOpenProject }: WorkflowProps = {}) {
   const [page, setPage] = useState<Page>({ kind: 'home' })
   const [library, setLibrary] = useState(() => ({ workflows: workflowService.listWorkflows(), runs: workflowService.listRuns() }))
   const [presetStudioOpen, setPresetStudioOpen] = useState(false)
@@ -58,9 +61,18 @@ export function Workflow() {
   const { workflows, runs } = library
   /* 导入面板里启用的预设可以直接拿来新建工作流，建好就进画布 */
   const usePreset = (preset: WorkflowPreset) => {
+    try {
     const wf = workflowService.createFromSkillPreset(preset, `${preset.name || preset.mapping.name}工作流`)
     setPresetStudioOpen(false)
     setPage({ kind: 'editor', id: wf.id })
+    } catch (error) { toast(error instanceof Error ? error.message : '工作流创建失败，请重试。') }
+  }
+  const createFromSkill = (skill: AvailableSkill) => {
+    try {
+    const wf = workflowService.createFromSourceSkill(skill)
+    setPresetStudioOpen(false)
+    setPage({ kind: 'editor', id: wf.id })
+    } catch (error) { toast(error instanceof Error ? error.message : '工作流创建失败，请重试。') }
   }
   const importPanel = presetStudioOpen && (
     <GithubImportPanel
@@ -68,13 +80,14 @@ export function Workflow() {
       onClose={() => setPresetStudioOpen(false)}
       onPresetsChanged={() => setPresetsTick((n) => n + 1)}
       onUsePreset={usePreset}
+      onCreateWorkflow={createFromSkill}
     />
   )
 
   if (page.kind === 'editor') {
     return (
       <div className="wfl">
-        <WorkflowEditor workflowId={page.id} onBack={() => { setPage({ kind: 'home' }); refresh() }} />
+        <WorkflowEditor workflowId={page.id} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} />
       </div>
     )
   }

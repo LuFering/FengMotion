@@ -35,6 +35,7 @@ import com.fengmotion.server.project.store.ProjectRepository;
 import com.fengmotion.server.skill.service.SkillReferences;
 import com.fengmotion.server.skill.store.SkillPackageRepository;
 import com.fengmotion.server.creation.service.CreationJobs;
+import com.fengmotion.server.creation.service.ProjectWorkflowBindingService;
 import com.fengmotion.server.project.service.ProjectOperationLock;
 import com.fengmotion.server.workflow.service.WorkflowDraftService;
 
@@ -122,8 +123,11 @@ public class PresetApplyService {
      * @throws ApiException 视频类型未启用（409 preset_not_active）、项目正在制作（409 project_busy）
      */
     public synchronized ApplyResult apply(String projectId, String presetId) {
-        try (var activity = operations.participate(projectId)) {
+        operations.acquireIdleConfiguration(projectId);
+        try {
             return applyActive(projectId, presetId);
+        } finally {
+            operations.release(projectId);
         }
     }
 
@@ -134,8 +138,16 @@ public class PresetApplyService {
         if (!preset.status().equals(WorkflowPreset.ACTIVE)) {
             throw new ApiException(HttpStatus.CONFLICT, "preset_not_active", "只有启用中的视频类型可以用到项目上");
         }
-        if (operations.isBusy(projectId) || jobs.hasActive(projectId)) {
+        if (jobs.hasActive(projectId)) {
             throw new ApiException(HttpStatus.CONFLICT, "project_busy", "这个项目正在制作，请等本轮结束后再切换视频类型");
+        }
+        var binding = ProjectWorkflowBindingService.readStored(root).orElse(null);
+        if (binding != null && (!java.util.Objects.equals(binding.packageId(), preset.skillPackageId())
+                || !java.util.Objects.equals(binding.source(), preset.sourceRepo())
+                || !java.util.Objects.equals(binding.commitSha(), preset.commitSha())
+                || !java.util.Objects.equals(binding.skillPath(), preset.skillPath()))) {
+            throw new ApiException(HttpStatus.CONFLICT, "workflow_binding_conflict",
+                    "这个预设与项目当前绑定的来源技能不同。请先明确更换或解除项目工作流绑定，再应用其他预设");
         }
 
         List<String> warnings = new ArrayList<>();

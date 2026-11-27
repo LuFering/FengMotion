@@ -21,6 +21,7 @@ public class ProjectSkillChoiceService {
     private final ProjectRepository projects;
     /** 可用技能清单；旧装配没有它时一律视为没有沿用。 */
     private SkillCatalog skills;
+    private ProjectWorkflowBindingService bindings;
 
     public ProjectSkillChoiceService(ProjectRepository projects) {
         this.projects = projects;
@@ -28,6 +29,9 @@ public class ProjectSkillChoiceService {
 
     @Autowired(required = false)
     public void setSkillCatalog(SkillCatalog skills) { this.skills = skills; }
+
+    @Autowired(required = false)
+    public void setWorkflowBindings(ProjectWorkflowBindingService bindings) { this.bindings = bindings; }
 
     /**
      * 读项目沿用的选择。
@@ -40,6 +44,22 @@ public class ProjectSkillChoiceService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
         if (project.rootPath() == null || project.rootPath().isBlank()) return new Choice(null, null);
         Path root = Path.of(project.rootPath()).toAbsolutePath().normalize();
+        if (bindings != null) {
+            var binding = bindings.read(projectId);
+            if (binding != null) return new Choice(binding.skillId(), binding.name(), binding.available(),
+                    binding.unavailableReason(), binding.workflowId());
+        } else {
+            // 旧装配仍认独立绑定，不能因没有注入新服务而静默显示旧 skill-choice 或内置默认。
+            var binding = ProjectWorkflowBindingService.readStored(root).orElse(null);
+            if (binding != null) {
+                try {
+                    var skill = ProjectWorkflowBindingService.requireCatalogSkill(binding, skills);
+                    return new Choice(skill.id(), skill.name(), true, null, binding.workflowId());
+                } catch (ApiException failure) {
+                    return new Choice(binding.skillId(), binding.name(), false, failure.getMessage(), binding.workflowId());
+                }
+            }
+        }
         return SkillBrief.kept(root, skills).map(k -> new Choice(k.skillId(), k.name())).orElse(new Choice(null, null));
     }
 
@@ -49,5 +69,7 @@ public class ProjectSkillChoiceService {
      * @param skillId 技能 id；{@code none} 表示此前选了「不用技能」；null 表示没有沿用
      * @param name    技能名（只有 skillId 是技能 id 时才有）
      */
-    public record Choice(String skillId, String name) { }
+    public record Choice(String skillId, String name, boolean available, String unavailableReason, String boundWorkflowId) {
+        public Choice(String skillId, String name) { this(skillId, name, true, null, null); }
+    }
 }

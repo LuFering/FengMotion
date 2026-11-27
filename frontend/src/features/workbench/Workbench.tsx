@@ -272,7 +272,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   }, [projectId, boundSessionId])
 
   const { progressWorkflow } = useWorkflowDecisions({ projectId, workflowsSnapshot })
-  const { setReferences, review, references, retryBackendCapability } = useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, setBackendCapability, setCapabilityProbe })
+  const { setReferences, review, references, retryBackendCapability } = useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, referencesEdited, setBackendCapability, setCapabilityProbe })
 
   const openReview = (tab: SideTab) => {
     if (previewMediaRef.current instanceof HTMLVideoElement) previewMediaRef.current.pause()

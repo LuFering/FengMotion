@@ -132,7 +132,7 @@ export type LiveEvent =
    * image 是 JPEG data URL（长边最多 1600）；width / height 是画面原尺寸（视频像素）；frame 是实际截到的帧。
    */
   | { fm: 'live'; type: 'capture-result'; requestId: string; ok: true; image: string; width: number; height: number; frame: number }
-  | { fm: 'live'; type: 'capture-result'; requestId: string; ok: false; message: string; frame: number }
+  | { fm: 'live'; type: 'capture-result'; requestId: string; ok: false; message: string; frame: number; requiresSourceFrame?: boolean }
 
 /** 工作台 → 预览窗口 */
 export type LiveCommand =

@@ -1,5 +1,8 @@
+import { useEffect } from 'react'
 import { MenuSelect } from '@/shared/components/MenuSelect'
-import { skillPickerModel, useEnabledSkills, useProjectSkillChoice, useSkillChoice } from '@/features/skills/model/skillChoice'
+import { Button } from '@/shared/ui/button'
+import { HOME_KEY, homeSkillChoiceKey, refreshProjectSkill, refreshSkills, setActiveHomeChoiceKey, skillPickerModel, useEnabledSkills, useProjectSkillChoice, useSkillChoice, useSkillsLoadError } from '@/features/skills/model/skillChoice'
+import '@/features/skills/styles/skill-picker.css'
 
 /**
  * 输入框旁的技能选择：「沿用：xxx」（项目已选用的技能，默认）/「自动」/ 指定某个技能 / 不用技能。
@@ -13,17 +16,35 @@ import { skillPickerModel, useEnabledSkills, useProjectSkillChoice, useSkillChoi
  */
 export function SkillPicker({ choiceKey, projectId, disabled }: { choiceKey: string | null | undefined; projectId?: string | null; disabled?: boolean }) {
   const skills = useEnabledSkills()
-  const [choice, setChoice] = useSkillChoice(choiceKey)
+  const skillsError = useSkillsLoadError()
+  const effectiveChoiceKey = choiceKey === HOME_KEY ? homeSkillChoiceKey(projectId) : choiceKey
+  const [choice, setChoice, choiceError] = useSkillChoice(effectiveChoiceKey)
   /* 一轮创作结束（控件重新可用）时重读：这一轮可能刚选用或换了技能。 */
   const kept = useProjectSkillChoice(projectId, disabled)
-  if (!skills || skills.length === 0 || !choiceKey) return null
+  useEffect(() => { if (choiceKey === HOME_KEY && effectiveChoiceKey) setActiveHomeChoiceKey(effectiveChoiceKey) }, [choiceKey, effectiveChoiceKey])
+  if (!choiceKey) return null
+  if (skillsError) return <span className="fm-skill-picker-wrap"><span className="fm-skill-error" role="status">技能清单未读到<Button variant="ghost" size="xs" disabled={disabled} title={skillsError} onClick={() => void refreshSkills()}>重试</Button></span></span>
+  if (!skills || skills.length === 0) {
+    return kept?.readError
+      ? <span className="text-xs text-destructive" role="status">项目技能状态读取失败<Button variant="ghost" size="xs" disabled={disabled} onClick={() => projectId && void refreshProjectSkill(projectId)}>重试</Button></span>
+      : kept?.available === false && !kept.loading
+        ? <span className="text-xs text-destructive" role="status">项目技能不可用：{kept.unavailableReason || kept.name || '请重新导入或启用'}</span>
+        : null
+  }
   const model = skillPickerModel(choice, skills, kept)
+  const displayModel = choiceError
+    ? { ...model, value: '__choice_read_error__', options: [{ value: '__choice_read_error__', label: '选择未恢复', disabled: true }, ...model.options] }
+    : model
   return (
-    <MenuSelect quiet label="技能" className="fm-skill-picker" ariaLabel="本轮技能"
-                title="沿用：继续按本项目已选用的技能做；自动：按需求选择内置制作技能或导入的技能"
-                /* allValue 仍是「自动」：自动时只显示「技能」（与原样一致），沿用时显示「技能 · 沿用：xxx」。 */
-                disabled={disabled} value={model.value} allValue="auto"
-                options={model.options}
-                onChange={setChoice} />
+    <span className="fm-skill-picker-wrap">
+      <MenuSelect quiet label="技能" className="fm-skill-picker" ariaLabel="本轮技能"
+                  title={kept?.readError || kept?.unavailableReason || choiceError || '沿用：继续按本项目已选用的技能做；自动：按需求选择内置制作技能或导入的技能'}
+                  disabled={disabled} value={displayModel.value} allValue="auto"
+                  options={displayModel.options}
+                  onChange={setChoice} />
+      {kept?.readError && <span className="text-xs text-destructive" role="status">项目技能状态读取失败，本轮不会自动猜选<Button variant="ghost" size="xs" disabled={disabled} onClick={() => projectId && void refreshProjectSkill(projectId)}>重试</Button></span>}
+      {kept?.available === false && !kept.loading && !kept.readError && <span className="text-xs text-destructive" role="status">{kept.unavailableReason || '项目沿用技能不可用'}</span>}
+      {choiceError && <span className="text-xs text-destructive" role="status">{choiceError}</span>}
+    </span>
   )
 }

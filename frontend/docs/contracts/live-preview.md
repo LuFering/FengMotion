@@ -135,3 +135,13 @@ Java 的职责是本机进程管理和入口校验。预览页面的来源隔离
 写回、撤销排队执行。只改项目自己的源码（不进 `node_modules`、不出项目目录）。写回只改工作稿，不创建版本；用户在工作台点「出片」时走现有工程渲染生成新版本。实现见 `frontend/live-preview/source-edit.mjs` 与 `server.mjs`，测试见 `frontend/tests/live-edit.test.mjs`。
 
 2026-11-21：工作稿状态、AI 精准目标与确认出片新增 [workbench-source.md](workbench-source.md)。手动写回/撤销与 Java 精准写回共用短期源码锁；工作台出片改走带基线的后台作业。预览进程的撤销步数不再代表工作稿与成片是否一致。
+
+## 2026-11-28 原生影片页面与取帧
+
+原生Canvas/DOM/GSAP页面由kit v2 NativeFilm置于隔离iframe中，帧由Composition时间驱动。实时服务仅`/public/`的有效普通静态文件允许跨源读取（ACAO `*`，含Range）；预览页、bundle与源码写回API不开放，API仍校验来源和令牌。
+
+实时壳检测主Player中的`data-fengmotion-native-film`后，不再运行隐藏的LayerSampler/Thumbnail：它无法读取opaque页内部元素，却会重复初始化整份原生影片。返回空的元素采样结果结束等待，真实Composition的Sequence/音频轨道继续保留。原生内部元素不伪造为可直接编辑图层；帧、区域和时间段引用仍可用。
+
+iframe画面不能通过父页面SVG/foreignObject克隆伪装截图：实时壳检测`iframe[data-fengmotion-native-film]`时返回`requiresSourceFrame:true`。工作台调用既有`POST /projects/{id}/source/frame`，使用GET source/state取得的版本/源码指纹及准确帧号，响应后再读状态核对；指纹变化、任务开始或返回身份不一致时拒绝引用。返回PNG直接用于修改截图。取帧期间切换项目/画面时不挂旧结果。不创建制作任务、不提交新版本。
+
+本轮原生运行时的完整制片验证尚在进行，不能以组件存在或取帧接口通过推断三套源技能已完整验收。

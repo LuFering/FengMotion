@@ -256,7 +256,7 @@ if (existsSync(publicDir)) {
 /* ── HTTP ─────────────────────────────────────────────────── */
 
 const TYPES = {
-  '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.map': 'application/json',
+  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.map': 'application/json',
   '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
@@ -280,6 +280,8 @@ function servePublic(req, res, rel) {
   if (!file.startsWith(`${publicDir}${path.sep}`) || !localFile(file) || !statSync(file).isFile()) {
     res.writeHead(404).end(); return
   }
+  // 原生影片在 opaque sandbox 中加载字体、模块与静态 JSON；只开放 public 文件读取，API 保持令牌/来源校验。
+  res.setHeader('Access-Control-Allow-Origin', '*')
   const size = statSync(file).size
   const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '')
   if (range) {
@@ -412,8 +414,8 @@ const server = http.createServer((req, res) => {
   let pathname
   try { pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname) }
   catch { res.writeHead(400).end(); return }
-  /* 不发任何跨域许可：预览页、打包结果、静态文件都只给 iframe 里这个同源页面用。
-     别的网页即使能嵌入预览页，也读不到页面内容，拿不到写回令牌。 */
+  /* 预览页、打包结果与 API 不发跨域许可，写回仍校验来源和令牌。
+     仅 public 静态资源供原生影片的隔离 iframe 读取（见 servePublic）。 */
   res.setHeader('Cache-Control', 'no-store')
   if (pathname.startsWith('/api/')) {
     const ownOrigin = `http://${req.headers.host}`

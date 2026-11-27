@@ -2,9 +2,12 @@ import type { CreationScope } from '@/api/workflowContext'
 import type { AgentReference } from '@/api/studioApi'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { TimeSpan } from '@/features/workbench/model/timeRange'
+import type { TargetSnapshot } from '@/features/chat/model/draft/draftTypes'
+import type { FrameCapture } from '@/features/workbench/model/frameCapture'
+import { restoredFrameCapture } from '@/features/workbench/model/restoredFrameCapture'
 
 export type ExecutableLocalTargetResult =
-  | { status: 'valid_frame'; target: AgentReference; image: string }
+  | { status: 'valid_frame'; target: AgentReference; image: string; capture?: FrameCapture }
   | { status: 'valid_span'; target: AgentReference; span: TimeSpan }
   | { status: 'unsupported_target'; target: AgentReference; reason: string }
   | { status: 'none' }
@@ -18,7 +21,8 @@ export function evaluateExecutableLocalTarget(
   viewedPreview: StageVisual | null,
   capturedPreviewCurrent: { id: string; image: string } | null,
   previewDuration: number,
-  timelineManifest: any
+  timelineManifest: any,
+  persisted?: { projectId: string; snapshot: TargetSnapshot | null }
 ): ExecutableLocalTargetResult {
   const target = references.find((ref) => ref.role === 'target' && ref.kind !== 'project')
   if (!target) return { status: 'none' }
@@ -29,6 +33,8 @@ export function evaluateExecutableLocalTarget(
       return { status: 'unsupported_target', target, reason: '引用画面已不可用或已切换版本，请重新在当前画面中选择或框选。' }
     }
     if (!capturedPreviewCurrent?.image || capturedPreviewCurrent.id !== target.id) {
+      const capture = persisted ? restoredFrameCapture(persisted.snapshot, target, persisted.projectId, viewedPreview) : null
+      if (capture) return { status: 'valid_frame', target, image: capture.image, capture }
       return { status: 'unsupported_target', target, reason: '所引用画面未提取到有效图像快照，请重新选择或框选画面。' }
     }
     return { status: 'valid_frame', target, image: capturedPreviewCurrent.image }

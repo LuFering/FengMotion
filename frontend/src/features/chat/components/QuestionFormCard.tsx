@@ -34,6 +34,7 @@ export function QuestionFormCard({
   answered = false,
   answerMessage,
   submitLabel,
+  revealKey,
 }: {
   form: QuestionForm
   onSubmit: (message: string) => void
@@ -43,6 +44,8 @@ export function QuestionFormCard({
   /** 历史真实答案；仅展示已答内容，不把问题选项当成用户选择。 */
   answerMessage?: string | null
   submitLabel?: (form: QuestionForm) => string
+  /** 同一轮表单的稳定身份：任务占位换成存档消息时不重复定位。 */
+  revealKey?: string
 }) {
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({})
   const saved = answered ? parseFormAnswers(answerMessage) : null
@@ -85,7 +88,8 @@ export function QuestionFormCard({
   )
 
   return (
-    <div className="qf" role="group" aria-label={form.title}>
+    <div className="qf" role="group" aria-label={form.title}
+         data-question-form={revealKey ?? form.id} data-question-form-interactive={interactive || undefined}>
       <div className="qf-head">
         <span className="qf-title">{form.title}</span>
         {form.questions.length > 1 && (

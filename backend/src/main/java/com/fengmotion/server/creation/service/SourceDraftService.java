@@ -22,9 +22,13 @@ public class SourceDraftService {
     private final ProjectSourceSnapshots snapshots;
     /** 可用技能清单；单测与旧装配没有它时一律不列技能。 */
     private SkillCatalog skills;
+    private org.springframework.beans.factory.ObjectProvider<ProjectWorkflowBindingService> workflowBindings;
 
     @Autowired(required = false)
     public void setSkillCatalog(SkillCatalog skills) { this.skills = skills; }
+
+    @Autowired(required = false)
+    public void setWorkflowBindings(org.springframework.beans.factory.ObjectProvider<ProjectWorkflowBindingService> bindings) { this.workflowBindings = bindings; }
 
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId) {
@@ -51,6 +55,10 @@ public class SourceDraftService {
     public CreateAgentRunner.AgentOutcome run(Path root, CreateRequest request, String instruction,
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
             Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe) {
+        if (workflowBindings != null && request.skill() == null) {
+            var bindings = workflowBindings.getIfAvailable();
+            if (bindings != null) bindings.requireForCreation(projectId, root);
+        }
         try (var workspace = SourceEditSession.open(snapshots,root,request.sourceHash())) {
             /* 上传附件放进这份副本：public/uploads 随 Agent 的改动一起写回、进入指纹与版本快照。
                放完记下基线 —— Agent 没改代码时，只多出附件不算改动。 */

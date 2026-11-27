@@ -131,6 +131,8 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
   const [resolved, setResolved] = useState<Resolved | null>(null)
   const [metaError, setMetaError] = useState<string | null>(null)
   const playerRef = useRef<PlayerRef>(null)
+  const stageHostRef = useRef<HTMLDivElement>(null)
+  const [hasNativeFilm, setHasNativeFilm] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -192,7 +194,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
           const frame = player.getCurrentFrame()
           post(r.ok
             ? { type: 'capture-result', requestId, ok: true, image: r.image, width: r.width, height: r.height, frame }
-            : { type: 'capture-result', requestId, ok: false, message: r.message, frame })
+            : { type: 'capture-result', requestId, ok: false, message: r.message, frame, requiresSourceFrame: r.requiresSourceFrame })
         })
       }
     }
@@ -215,6 +217,22 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     .map((seq) => registry.displayNameOf(seq.id)).filter((n): n is string => Boolean(n))), [])
   const [ready, setReady] = useState(false)
   useEffect(() => { if (!resolved) return; const t = window.setTimeout(() => setReady(true), 600); return () => window.clearTimeout(t) }, [resolved])
+  useEffect(() => {
+    const host = stageHostRef.current
+    if (!host) return
+    /* opaque原生页不能由宿主读取元素；隐藏Thumbnail会重复运行完整影片并等待不可见iframe绘制。 */
+    let nativeSeen = false
+    const detect = () => {
+      if (nativeSeen || !host.querySelector('iframe[data-fengmotion-native-film="true"]')) return
+      nativeSeen = true
+      setHasNativeFilm(true)
+      post({type: 'layers', items: [], step: 1, fps: resolved!.fps})
+    }
+    detect()
+    const observer = new MutationObserver(detect)
+    observer.observe(host, {childList: true, subtree: true})
+    return () => observer.disconnect()
+  }, [resolved, entry.id])
 
   if (metaError) return <Problem title="读取画面规格失败" detail={metaError} />
   if (!resolved) return null
@@ -243,8 +261,8 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
   /* 等画面先出来再在后台采元素轨，不和首帧抢渲染 */
   return (
     <>
-      {player}
-      {ready && entry.component && (
+      <div ref={stageHostRef} style={{position: 'absolute', inset: 0}}>{player}</div>
+      {ready && !hasNativeFilm && entry.component && (
         <LayerSampler component={entry.component} props={resolved.props} width={resolved.width} height={resolved.height}
                       fps={resolved.fps} durationInFrames={resolved.durationInFrames} sceneNames={sceneNames} />
       )}

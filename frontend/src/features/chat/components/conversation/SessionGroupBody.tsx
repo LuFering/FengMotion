@@ -28,7 +28,7 @@ export interface SessionGroupBodyProps {
 }
 
 /** 左栏一个分组展开后的会话列表：每行可切换、拖动、就地重命名，并带置顶、归档、删除等行菜单。 */
-export function SessionGroupBody({ dragId, editText, editing, flat, g, isUng, proj, props, rowMenu, setDragId, setDropTarget, setEditText, setEditing, setRowMenu, setViewMenu }: SessionGroupBodyProps) {
+export function SessionGroupBody({ dragId, editText, editing, flat, g, isUng, props, rowMenu, setDragId, setDropTarget, setEditText, setEditing, setRowMenu, setViewMenu }: SessionGroupBodyProps) {
   return (
     <div className="cv3-group-body">
       {g.sessions.length === 0 ? (
@@ -52,8 +52,9 @@ export function SessionGroupBody({ dragId, editText, editing, flat, g, isUng, pr
              onClick={() => {
                if (editing === t.id) return
                props.onOverviewChange?.(false)
+               props.onSelectProject(t.projectId)
+               /* 选项目会同步该项目的默认会话；具体行的选择最后写，不能被默认值覆盖。 */
                props.threads.setActiveId(t.id)
-               if (!isUng && !flat && proj) props.onSelectProject(proj.id)
              }}
              title={`${t.title} · 创建于 ${fmtWhen(t.createdAt)}`}>
           {editing === t.id ? (

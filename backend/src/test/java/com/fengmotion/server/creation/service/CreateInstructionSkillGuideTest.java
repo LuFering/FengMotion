@@ -8,7 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 制作指令：项目选用了视频类型时要求先读指引，并重申优先级与不执行脚本。 */
+/** 制作指令：先读指引，保留原生技能链路与平台出片职责。 */
 class CreateInstructionSkillGuideTest {
 
     private static final ResourceContextBuilder.ResourceContext NONE = new ResourceContextBuilder.ResourceContext(false, "", List.of());
@@ -28,7 +28,9 @@ class CreateInstructionSkillGuideTest {
         String with = CreateAgentRunner.buildInstruction(null, NONE, "", true, true);
         assertTrue(with.contains("再读 skill-guide.md"));
         assertTrue(with.contains("以原文和纠正为准"));
-        assertTrue(with.contains("脚本一律不要执行"));
+        assertTrue(with.contains("原生分支保留构建、素材分析和检查脚本"));
+        assertFalse(with.contains("脚本一律不要执行"));
+        assertTrue(with.contains("正式出片和版本登记仍由平台完成"));
         assertTrue(with.indexOf("再读 skill-guide.md") < with.indexOf("2. 修改 src/"), "读指引要在动手改源码之前");
 
         String without = CreateAgentRunner.buildInstruction(null, NONE, "", false, true);

@@ -9,6 +9,7 @@ import { useMappingGeneration } from './useMappingGeneration'
 import { IMPORT_STEPS, STATUS_LABEL, packageLabel, shortSha, type ImportStep } from './importDisplay'
 import '@/features/workflow/styles/github-import.css'
 import { refreshSkills } from '@/features/skills/model/skillChoice'
+import { listSkills, type AvailableSkill } from '@/api/skills'
 
 type View = { kind: 'import' } | { kind: 'package'; id: string } | { kind: 'preset'; id: string }
 
@@ -21,13 +22,17 @@ export function GithubImportPanel(props: {
   onClose: () => void
   onPresetsChanged?: () => void
   onUsePreset: (preset: WorkflowPreset) => void
+  onCreateWorkflow: (skill: AvailableSkill) => void
 }) {
-  const { open, onClose, onPresetsChanged, onUsePreset } = props
+  const { open, onClose, onPresetsChanged, onUsePreset, onCreateWorkflow } = props
   const [packages, setPackages] = useState<SkillPackage[] | null>(null)
   const [presets, setPresets] = useState<WorkflowPreset[]>([])
   const [details, setDetails] = useState<Record<string, SkillPackage>>({})
+  const [availableSkills, setAvailableSkills] = useState<AvailableSkill[] | null>(null)
+  const [skillListError, setSkillListError] = useState('')
   const [view, setView] = useState<View>({ kind: 'import' })
   const [listError, setListError] = useState('')
+  const [presetListError, setPresetListError] = useState('')
   const [notice, setNotice] = useState('')
   const [deleting, setDeleting] = useState<string | null>(null)
   const dialog = useRef<HTMLDivElement>(null)
@@ -35,9 +40,18 @@ export function GithubImportPanel(props: {
   const refresh = useCallback(async () => {
     try {
       const api = studioHttpApi().skillPresets
-      const [pkgs, all] = await Promise.all([api.listSkillPackages(), api.listPresets('all').catch(() => [] as WorkflowPreset[])])
+      const [pkgs, presetResult] = await Promise.all([
+        api.listSkillPackages(),
+        api.listPresets('all').then((list) => ({ list })).catch((error: unknown) => ({ error })),
+      ])
       setPackages(pkgs)
-      setPresets(all.filter((p) => p.status !== 'archived'))
+      if ('list' in presetResult) {
+        setPresets(presetResult.list.filter((preset) => preset.status !== 'archived'))
+        setPresetListError('')
+      } else {
+        setPresets([])
+        setPresetListError(extractPresetValidationErrors(presetResult.error)[0] ?? '技能预设暂时读不到。')
+      }
       setListError('')
       return pkgs
     } catch (err) {
@@ -47,11 +61,23 @@ export function GithubImportPanel(props: {
     }
   }, [])
 
+  const refreshAvailableSkills = useCallback(async () => {
+    try {
+      const next = await listSkills()
+      setAvailableSkills(Array.isArray(next) ? next : [])
+      setSkillListError('')
+    } catch (error) {
+      setAvailableSkills(null)
+      setSkillListError(error instanceof Error ? error.message : '技能清单暂时读不到。')
+    }
+  }, [])
+
   /* 打开时（父组件只在打开时挂载本面板，状态每次从头开始）：有包就停在第一个包，没有就停在填地址 */
   useEffect(() => {
     if (!open) return
     void refresh().then((pkgs) => setView(pkgs?.length ? { kind: 'package', id: pkgs[0].id } : { kind: 'import' }))
-  }, [open, refresh])
+    void refreshAvailableSkills()
+  }, [open, refresh, refreshAvailableSkills])
 
   const presetOf = view.kind === 'preset' ? presets.find((p) => p.id === view.id) ?? null : null
   const packageId = view.kind === 'package' ? view.id : presetOf?.skillPackageId ?? null
@@ -64,19 +90,22 @@ export function GithubImportPanel(props: {
     if (!open || !packageId || requested.current.has(packageId)) return
     requested.current.add(packageId)
     let alive = true
+    let settled = false
     void studioHttpApi().skillPresets.getSkillPackage(packageId)
-      .then((d) => { if (alive) setDetails((prev) => ({ ...prev, [d.id]: d })) })
+      .then((d) => { settled = true; if (alive) setDetails((prev) => ({ ...prev, [d.id]: d })) })
       .catch((err) => {
+        settled = true
         requested.current.delete(packageId)
         if (alive) setListError(extractPresetValidationErrors(err)[0] ?? '读取失败')
       })
-    return () => { alive = false }
+    return () => { alive = false; if (!settled) requested.current.delete(packageId) }
   }, [open, packageId, detailTick])
   const rereadDetail = (id: string) => { requested.current.delete(id); setListError(''); setDetailTick((n) => n + 1) }
 
   const generation = useMappingGeneration(view.kind === 'package' ? view.id : null, {
     onDone: (preset) => {
       setPresets((prev) => [preset, ...prev.filter((p) => p.id !== preset.id)])
+      setPresetListError('')
       setView({ kind: 'preset', id: preset.id })
       setNotice('预设草稿已生成，并通过了格式和职责校验。逐项看一遍，再启用。')
       onPresetsChanged?.()
@@ -206,7 +235,15 @@ export function GithubImportPanel(props: {
 
           <main className="gi-main">
             <div className="gi-main-inner">
-              {notice && view.kind !== 'preset' && <p className="gi-alert" data-tone="ok" role="status">{notice}</p>}
+              {notice && view.kind !== 'preset' && <div className="gi-alert" data-tone="ok" role="status">
+                <p>{notice}</p>
+                {view.kind === 'package' && current?.report?.skills && current.report.skills.length > 1 && <p className="gi-muted">可在下面选择一个 Skill 创建工作流。</p>}
+                {view.kind === 'package' && skillListError && <button type="button" className="wf-secondary sm" onClick={() => { setSkillListError(''); void refreshAvailableSkills() }}>重试读取技能</button>}
+              </div>}
+              {view.kind === 'package' && presetListError && <div className="gi-alert" data-tone="warn" role="alert">
+                <p>技能预设列表暂时读不到；已导入的 Skill 仍可直接创建工作流。</p>
+                <button type="button" className="wf-secondary sm" onClick={() => void refresh()}>重试读取预设</button>
+              </div>}
               {view.kind === 'import' && (
                 <ImportAddressStep onImported={(res) => {
                   setDetails((prev) => ({ ...prev, [res.skillPackage.id]: res.skillPackage }))
@@ -218,6 +255,7 @@ export function GithubImportPanel(props: {
                     : '这个包里没有找到 SKILL.md，创作时不会出现在技能里。'
                   setNotice(res.reused ? `这个 commit（${shortSha(res.skillPackage.commitSha)}）已经导入过。${ready}` : ready)
                   void refreshSkills()
+                  void refreshAvailableSkills()
                   void refresh()
                 }} />
               )}
@@ -231,12 +269,16 @@ export function GithubImportPanel(props: {
                 ? <PackageInventoryStep
                     pkg={current}
                     presets={byPackage(current.id)}
+                    availableSkills={availableSkills?.filter((skill) => skill.packageId === current.id) ?? null}
+                    skillListError={skillListError}
+                    onRetrySkills={() => { setSkillListError(''); void refreshAvailableSkills() }}
                     generating={generation.generating}
                     elapsedMs={generation.elapsedMs}
                     failure={generation.failure}
                     onGenerate={(path) => { setNotice(''); void generation.start(path) }}
                     onCancel={() => void generation.cancel()}
                     onOpenPreset={(p) => { setNotice(''); setView({ kind: 'preset', id: p.id }) }}
+                    onCreateWorkflow={onCreateWorkflow}
                   />
                 : <p className="gi-muted">正在读取清点结果…</p>)}
               {view.kind === 'preset' && (presetOf

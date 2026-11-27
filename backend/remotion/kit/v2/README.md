@@ -9,8 +9,8 @@
 
 1. **时间一律毫秒**：字幕 `startMs/endMs`、节拍 `beatsMs/downbeatsMs`、段落 `segments[].startMs/endMs`、静音区间都是毫秒。换帧只用 `msToFrame(ms, fps)`。把秒当毫秒（或反过来）时 kit 会直接报中文错误，不会悄悄渲染出全透明字幕或挤在开头的切点。
 2. **尺寸参数只收数字**：位置/尺寸要么是「占画面比例」（0–1.5，如 `y={0.3}`、`maxHeight={0.42}`），要么是像素数字。传 `'44%'`、`'320px'`、`'auto'` 或 NaN 会直接报中文错误并给出改法（如「'44%' → 0.44」），不会悄悄算出 NaN。
-4. **帧号一律按整片算**：`useBeat`、频谱、`ParticleBurst / Shockwave / DropFlash` 放在任何一层 `<Sequence>` 里都按整片时间取数，不用传偏移；要在自己的组件里拿整片帧号用 `useFilmFrame()`。触发时刻优先写毫秒 `atMs`。
-3. **画幅不用自己算**：所有组件按 `useVideoConfig()` 的实际输出宽高排版（竖屏/横屏/方形自动适配），不要在项目里写死 `{1728, 3072}` 之类的画布尺寸。
+3. **帧号一律按整片算**：`useBeat`、频谱、`ParticleBurst / Shockwave / DropFlash` 放在任何一层 `<Sequence>` 里都按整片时间取数，不用传偏移；`NativeFilm` 也用整片帧号换成毫秒。要在自己的组件里拿整片帧号用 `useFilmFrame()`。触发时刻优先写毫秒 `atMs`。
+4. **画幅不用自己算**：所有组件按 `useVideoConfig()` 的实际输出宽高排版（竖屏/横屏/方形自动适配），不要在项目里写死 `{1728, 3072}` 之类的画布尺寸。
 
 ## 1. 数据文件约定（后端上传素材后自动写进工程 public/）
 
@@ -34,6 +34,7 @@
 | `checkFits(contentMs, frames, fps, label?)` / `coverageGaps(spans, total)` | — | 自检：内容放不放得下（放不下 `ok=false` 给中文改法，多出 0.5 秒以上提示会黑屏）/ 找出会黑屏的空档 |
 | `SafeArea` | `platform?: 'generic'\|'douyin'`, `align?`, `padding?`, `direction?`, `gap?`, `debug?` | 内容放进安全区：竖屏抖音避开底部文案区与右侧按钮 |
 | `safeAreaFor(width, height, platform?)` | — | 安全边距 `{top,right,bottom,left}`（像素），自己排版时用 |
+| `NativeFilm` | `src`, `handler?='renderAt'`, `adapterScript?`, `assetOrigins?`, `readyTimeoutMs?`, `seekTimeoutMs?` | 在隔离 iframe 中逐帧驱动 public/native HTML；每帧必须 async seek 成功并完成绘制才继续 |
 | `CenterGrid` | `columns?`, `gap?`, `widthRatio?`, `platform?` | 居中网格（功能卡、卖点并排） |
 | `SceneSequence` / `sceneTimeline(scenes, transitionDuration)` | `scenes: {durationInFrames, transition?, children}[]`, `transition?: 'fade'\|'slide-left'\|'slide-right'\|'slide-up'\|'wipe-left'\|'wipe-right'\|'zoom'\|'none'`, `transitionDuration?` | 多镜头串联 + 转场；`sceneTimeline(...).total` 就是 Composition 时长 |
 | `TextReveal` / `StaggerIn` | 同 v1 | 文字逐字入场 / 子元素依次入场 |
@@ -117,3 +118,59 @@ const cut = buildTalkingCut(captions, {silences})   // durationInFrames = msToFr
   <PriceEndCard logo="uploads/logo.png" product="uploads/pods.png" name="Pods Air" price="¥399" cta="立即抢购" />
 </Sequence>
 ```
+
+## 6. 原生 HTML / Canvas / DOM / GSAP 页面
+
+`NativeFilm` 保留源页面的Canvas/DOM/真实组件和GSAP镜头，只负责逐帧推进时间、等待绘制和输出像素。
+源码位于`src/native/<name>/source/`，浏览器运行文件位于`public/native/<name>/`，均进入源码指纹和版本快照。
+
+先根据原技能生成可浏览HTML，或者给工具原构建入口：
+
+```bash
+FENGMOTION_NODE_MODULES=<共享运行依赖目录> node <运行时>/kit/v2/native-adapter.mjs \
+  --project . --source <原生工程目录> --name music-mv --html index.html --profile music-mv --audio uploads/master.wav
+# React/GSAP原工程尚需构建时追加：--build-entry build.mjs --build-output dist
+```
+
+工具不改根Composition/film.config，不安装依赖。原生构建在`.cache/native-build`暂存，用共享依赖完成；
+只有制作源码和构建输出复制入快照范围。保留源码会获得当前用户写权限，导入包自身仍保持只读。
+后续修改直接以`src/native/<name>/source`作为`--source`重建；同主题保留自定义adapter、wrapper和音轨，完整同步发布树并移除旧文件。
+从另一份外部源码替换已有主题时必须显式`--update`；构建失败保留原发布内容。profile、HTML入口、音轨及资源origin变化需先明确调整清单与适配器。
+
+构建依赖只预检build-entry可达模块；浏览器模块由真实构建器解析，缺包明确报错。可以重复`--require <包名>`增加已知直接依赖；
+Guizang默认starter已实证需要esbuild、React、React DOM、GSAP，附带渲染工具所需Playwright/Three不会被误列为当前构建的必需项。
+接入真实产品组件还应核对其JS/CSS/字体依赖，FengMotion产品影片的桌面清单见`desktop/README.md`。
+
+| profile | 原生时间入口 | 单位 | 就绪信号 |
+|---|---|---|---|
+| music-mv | renderAt | 秒 | sceneReady |
+| wallstreet-seek | seek | 秒 | ready |
+| wallstreet-renderAt | renderAt | 秒 | ready |
+| guizang | seek | 秒 | __filmReady |
+| custom | 必须给handler/time-unit | 明确seconds或milliseconds | 存在的ready/sceneReady/__filmReady等Promise |
+
+工具生成`NativeScene.tsx`、`adapter.ts`及来源适配清单，创作方把NativeScene放进现有Composition。手动写时例如：
+
+```tsx
+import {NativeFilm} from '@fengmotion/kit'
+import {Audio, staticFile} from 'remotion'
+export const Scene = () => <>
+  <NativeFilm src="native/movie/index.html" handler="seek" timeUnit="seconds" />
+  <Audio src={staticFile('uploads/master.wav')} />
+</>
+```
+
+平台输入按frame/fps换算为毫秒，再按显式timeUnit传给原函数，不能凭函数名猜单位。每帧等待异步seek和浏览器绘制；
+Player合并待处理跳帧，正式渲染仍逐帧等待。缺handler、readiness拒绝、seek拒绝/超时均明确失败。
+
+iframe只开`allow-scripts`，没有`allow-same-origin`；本地存储为易失隔离存储。静态fetch通过父桥校验，只读本项目public静态前缀，
+禁止真实API和跨源fetch。CDN字体/脚本需要`--asset-origin <origin>`或NativeFilm的assetOrigins；推荐将许可允许的资源本地化。
+渲染bundle服务与实时预览仅对有效public文件开放CORS，控制接口不开放。iframe内audio/video/WebAudio静音，最终母带必须显式挂Audio。
+原技能合成的音乐、旁白和动作音效应先混为真实母带，记录来源和许可。
+
+Wallstreet原仓不附带字体，其ready会等待MiSans、阿里妈妈数黑体、Bebas Neue和Montserrat等原配字体；按源README准备许可允许的字体并记录出处，缺字体不能声称就绪。
+桥对本项目静态图片的动态src设置匿名CORS，避免opaque iframe内Canvas取像素被污染；不开放同源权限或第三方无CORS资源。
+
+工作台实时引用检测`data-fengmotion-native-film`，用后台source/frame取真实画面，不能把iframe空壳克隆为黑图。
+每次适配须真实验首/中/尾、异步失败、快速跳帧和音轨。`backend/src/test/native-film.browser.test.mjs`为显式启用的真实Chromium回归；
+技术fixture和上游样板通过不代表最终三片质量已验收。

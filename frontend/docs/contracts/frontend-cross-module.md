@@ -417,3 +417,9 @@
 - `RenderCard` 可选 `shippedIn?: { revision: number } | null`：版本有值显示随后出片，null表示已确认无后续片，undefined表示无法判定。`shippedInVersion`仅接收同项目场景版本，时间/回退/缺artifact边界不跨越。
 - `PendingAssetsDrawer` 可选 `targetLabel`，投递仍以同步boolean决定是否清单清理。新增壳层写指定会话草稿路径只添加资源，不发消息、不触发AI。
 - 首页 `homeDraft` 的File与用途只在本页内存恢复；sessionStorage仅存文字和目录。共享控件原props保持兼容。
+
+## 2026-11-28 持久成片指认与原生页面截图补充
+
+成片帧/框选草稿刷新后，工作台可从targetSnapshot恢复图像与结构化capture，但必须同时匹配projectId、visualId、scene版本、已确认标记、目标id、时刻与归一化/像素区域；缺图、来源不明或任一不符时拒绝恢复，不自动改为整片。实时工作稿可在版本不变时变更，跨刷新不盲目恢复live截图。
+
+NativeFilm实时画面走后端source/frame精确取帧，前后核对源码指纹；图像不再由iframe空壳的SVG克隆产生。见[live-preview](live-preview.md)。

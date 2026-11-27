@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+let server, bindingsApi, workflowService, skillChoice, workflowPresentation, applicationService, apiIndex, cacheDir
+const values = new Map()
+const sessionValues = new Map()
+globalThis.localStorage = {
+  getItem: (key) => values.get(key) ?? null,
+  setItem: (key, value) => values.set(key, String(value)),
+  removeItem: (key) => values.delete(key),
+}
+globalThis.window = {
+  sessionStorage: {
+    getItem: (key) => sessionValues.get(key) ?? null,
+    setItem: (key, value) => sessionValues.set(key, String(value)),
+    removeItem: (key) => sessionValues.delete(key),
+  },
+}
+
+before(async () => {
+  cacheDir = mkdtempSync(join(tmpdir(), 'fengmotion-workflow-test-'))
+  server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), cacheDir, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
+  bindingsApi = await server.ssrLoadModule('/src/api/projectWorkflowBindings.ts')
+  workflowService = (await server.ssrLoadModule('/src/features/workflow/services/workflow/store.ts')).workflowService
+  skillChoice = await server.ssrLoadModule('/src/features/skills/model/skillChoice.ts')
+  workflowPresentation = await server.ssrLoadModule('/src/features/workflow/services/workflowPresentation.ts')
+  applicationService = await server.ssrLoadModule('/src/features/workflow/services/workflowProjectBinding.ts')
+  apiIndex = await server.ssrLoadModule('/src/api/index.ts')
+})
+
+after(async () => {
+  await server?.close()
+  if (cacheDir) rmSync(cacheDir, { recursive: true, force: true })
+  delete globalThis.localStorage
+  delete globalThis.window
+})
+
+const skill = {
+  id: 'pkg_skill_1', packageId: 'pkg_1', source: 'owner/repo', commitSha: 'abc123456789',
+  name: '音乐视频制作', description: '使用来源技能制作音乐视频。', skillPath: 'skills/music/SKILL.md',
+  slug: 'music', enabled: true, fileCount: 4,
+}
+
+test('source Skill creates an editable prompt-first workflow with its source metadata retained on save', () => {
+  const workflow = workflowService.createFromSourceSkill(skill)
+  assert.equal(workflow.path, 'prompt-first')
+  assert.equal(workflow.sourceSkillId, skill.id)
+  assert.deepEqual(workflow.sourceSkillMeta, {
+    name: skill.name, source: skill.source, commitSha: skill.commitSha,
+    skillPath: skill.skillPath, packageId: skill.packageId,
+  })
+  assert.equal(workflow.nodes.find((node) => node.type === 'prompt')?.params.text, '')
+  const saved = workflowService.saveWorkflow(workflow.id, { projectId: 'project-1', nodes: workflow.nodes, edges: workflow.edges })
+  assert.equal(saved.sourceSkillId, skill.id)
+  assert.deepEqual(saved.sourceSkillMeta, workflow.sourceSkillMeta)
+})
+
+test('project binding resource uses the frozen routes and publishes explicit put/delete updates', async () => {
+  const calls = []
+  const binding = {
+    workflowId: 'wf-1', workflowName: '音乐视频工作流', skillId: skill.id,
+    name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath,
+    packageId: skill.packageId, boundAt: '2026-11-28T00:00:00Z', available: true,
+  }
+  const http = {
+    get: async (path) => { calls.push(['GET', path]); return null },
+    put: async (path, body) => { calls.push(['PUT', path, body]); return binding },
+    del: async (path) => { calls.push(['DELETE', path]) },
+  }
+  const resource = bindingsApi.createProjectWorkflowBindingsResource(http)
+  const events = []
+  const unsubscribe = bindingsApi.subscribeProjectWorkflowBindingChanges((...event) => events.push(event))
+  assert.equal(await resource.get('project one'), null)
+  assert.equal(await resource.put('project one', { workflowId: binding.workflowId, workflowName: binding.workflowName, skillId: skill.id }), binding)
+  await resource.remove('project one')
+  unsubscribe()
+  assert.deepEqual(calls, [
+    ['GET', '/projects/project%20one/workflow-binding'],
+    ['PUT', '/projects/project%20one/workflow-binding', { workflowId: 'wf-1', workflowName: '音乐视频工作流', skillId: skill.id }],
+    ['DELETE', '/projects/project%20one/workflow-binding'],
+  ])
+  assert.deepEqual(events, [['project one', binding], ['project one', null]])
+})
+
+test('project-scoped home selection persists by session and moves to the created session', () => {
+  skillChoice.resetSkillState()
+  const one = skillChoice.homeSkillChoiceKey('project-1')
+  const two = skillChoice.homeSkillChoiceKey('project-2')
+  skillChoice.setActiveHomeChoiceKey(one)
+  skillChoice.setSkillChoice(one, skill.id)
+  assert.notEqual(one, two)
+  skillChoice.resetSkillState()
+  assert.equal(skillChoice.getSkillChoice(one), skill.id)
+  skillChoice.setActiveHomeChoiceKey(one)
+  skillChoice.moveSkillChoice(skillChoice.HOME_KEY, 'session-1')
+  assert.equal(skillChoice.getSkillChoice('session-1'), skill.id)
+  assert.equal(skillChoice.getSkillChoice(one), 'inherit')
+})
+
+test('unavailable selected skill stays visible and is not silently replaced by auto', () => {
+  const model = skillChoice.skillPickerModel('removed-skill', [skill], { skillId: skill.id, name: skill.name, available: false, unavailableReason: '技能已停用' })
+  assert.equal(model.value, 'removed-skill')
+  assert.ok(model.options.some((option) => option.value === 'removed-skill' && option.disabled && option.label === '所选技能不可用'))
+  assert.deepEqual(skillChoice.skillRequestField(model.value), { skill: 'removed-skill' })
+
+  const inherited = skillChoice.skillPickerModel('inherit', [skill], { skillId: skill.id, name: skill.name, available: false, unavailableReason: '技能已停用' })
+  assert.equal(inherited.value, 'inherit')
+  assert.match(inherited.options[0].label, /沿用不可用/)
+})
+
+test('legacy workflow descriptions may be absent without crashing the library', () => {
+  assert.equal(workflowPresentation.workflowBrief({ nodes: [], description: undefined }), '')
+})
+
+function fakeApi({ initialBinding = null, failPutAfterWrite = false, failReadback = false, failPreset = false } = {}) {
+  const calls = []
+  let currentBinding = initialBinding
+  const config = apiIndex.resolveApiConfig({ explicit: { baseUrl: 'http://fake.test/api' }, storage: null, skipEnv: true })
+  const client = apiIndex.createStudioApiClient({ config, deps: { fetchImpl: async (url, init = {}) => {
+    const method = init.method ?? 'GET'
+    const path = new URL(String(url)).pathname
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined
+    calls.push({ method, path, body })
+    const respond = (status, value) => new Response(value === undefined ? null : JSON.stringify(value), { status, headers: value === undefined ? undefined : { 'content-type': 'application/json' } })
+    if (path === '/api/skills') return respond(200, [skill])
+    if (path.endsWith('/workflow-binding')) {
+      if (method === 'GET') {
+        if (failReadback && calls.filter((call) => call.method === 'GET' && call.path.endsWith('/workflow-binding')).length > 1) throw new TypeError('readback disconnected')
+        return respond(200, currentBinding)
+      }
+      if (method === 'PUT') {
+        currentBinding = {
+          workflowId: body.workflowId, workflowName: body.workflowName, skillId: body.skillId,
+          name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath,
+          packageId: skill.packageId, boundAt: '2026-11-28T00:00:00Z', available: true,
+        }
+        if (failPutAfterWrite) throw new TypeError('response disconnected after commit')
+        return respond(200, currentBinding)
+      }
+    }
+    if (path.endsWith('/workflow/preset') && method === 'POST' && failPreset) {
+      return respond(409, { error: { code: 'workflow_binding_conflict', message: '预设资料应用失败', requestId: 'req-preset' } })
+    }
+    return respond(method === 'DELETE' ? 204 : 200, method === 'DELETE' ? undefined : {})
+  } } })
+  apiIndex.installStudioHttpApi(client)
+  return { calls, get binding() { return currentBinding }, reset: () => apiIndex.installStudioHttpApi(null) }
+}
+
+test('binding response loss is read back before deciding whether to keep the local project association', async () => {
+  const mock = fakeApi({ failPutAfterWrite: true })
+  try {
+    const workflow = workflowService.createFromSourceSkill(skill)
+    let saved
+    const result = await applicationService.applyWorkflowToProject(workflow, 'project-reply-lost', (next) => { saved = next })
+    assert.equal(result.binding.workflowId, workflow.id)
+    assert.equal(mock.binding.workflowId, workflow.id)
+    assert.equal(saved.projectId, 'project-reply-lost')
+    assert.equal(mock.calls.some((call) => call.method === 'DELETE'), false)
+    assert.deepEqual(mock.calls.filter((call) => call.path.endsWith('/workflow-binding')).map((call) => call.method), ['GET', 'PUT', 'GET'])
+  } finally { mock.reset() }
+})
+
+test('unconfirmed binding response keeps the saved workflow and reports verification pending without compensation', async () => {
+  const mock = fakeApi({ failPutAfterWrite: true, failReadback: true })
+  try {
+    const workflow = workflowService.createFromSourceSkill(skill)
+    await assert.rejects(
+      applicationService.applyWorkflowToProject(workflow, 'project-pending', () => {}),
+      (error) => error.outcome === 'binding-unconfirmed',
+    )
+    assert.equal(workflowService.getWorkflow(workflow.id).projectId, 'project-pending')
+    assert.equal(mock.binding.workflowId, workflow.id)
+    assert.equal(mock.calls.some((call) => call.method === 'DELETE'), false)
+  } finally { mock.reset() }
+})
+
+test('preset material failure keeps the newly saved binding and reports the incomplete step', async () => {
+  const oldBinding = { workflowId: 'old-wf', workflowName: '旧工作流', skillId: 'old-skill', name: '旧技能', source: 'old/repo', commitSha: 'old', skillPath: 'SKILL.md', packageId: 'old-pkg', boundAt: '2026-11-27T00:00:00Z', available: true }
+  const mock = fakeApi({ initialBinding: oldBinding, failPreset: true })
+  try {
+    const preset = {
+      id: 'preset-1', name: '已审阅预设', description: '', status: 'active', skillPackageId: skill.packageId,
+      sourceRepo: skill.source, skillPath: skill.skillPath, commitSha: skill.commitSha,
+      mappingVersion: 1, createdAt: '2026-11-28T00:00:00Z',
+      mapping: { name: '已审阅预设', description: '', slug: 'reviewed', promptScaffold: '', defaults: { duration: null, ratio: null }, requiredInputs: [], reviewChecklist: [], guide: [], components: [], instructedCommands: [], stepMapping: [], unmapped: [], truncatedSources: [] },
+    }
+    const workflow = workflowService.createFromSkillPreset(preset)
+    await assert.rejects(
+      applicationService.applyWorkflowToProject(workflow, 'project-preset', () => {}),
+      (error) => error.outcome === 'preset-incomplete',
+    )
+    assert.equal(workflowService.getWorkflow(workflow.id).projectId, 'project-preset')
+    assert.equal(mock.binding.workflowId, workflow.id)
+    assert.equal(mock.binding.skillId, skill.id)
+    assert.equal(mock.calls.some((call) => call.method === 'DELETE'), false)
+    const bindingPut = mock.calls.findIndex((call) => call.method === 'PUT' && call.path.endsWith('/workflow-binding'))
+    const presetPost = mock.calls.findIndex((call) => call.method === 'POST' && call.path.endsWith('/workflow/preset'))
+    assert.ok(bindingPut >= 0 && presetPost > bindingPut)
+  } finally { mock.reset() }
+})

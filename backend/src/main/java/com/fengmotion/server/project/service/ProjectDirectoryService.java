@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v16 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v18 -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -249,7 +249,18 @@ public class ProjectDirectoryService {
         if (blank(runtime.remotionDir())) {
             return "（未配置渲染运行时目录，组件源码路径本轮不可用：按上表示例使用）";
         }
-        return Path.of(runtime.remotionDir()).toAbsolutePath().normalize().resolve("kit").resolve("v1").toString();
+        return Path.of(runtime.remotionDir()).toAbsolutePath().normalize().resolve("kit").resolve("v2").toString();
+    }
+
+    /** 原生页面接入工具，只复制本轮原生源码并生成 NativeFilm 包装组件。 */
+    static String nativeAdapterCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时目录，原生接入工具本轮不可用：先核对运行时，不要伪造成片）";
+        }
+        String modules = blank(runtime.nodeModules()) ? ""
+                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
+        return modules + node(runtime) + " " + script(runtime, "kit/v2/native-adapter.mjs")
+                + " --project . --source <原生页面目录> --name <主题> --html index.html --profile <music-mv|wallstreet-seek|guizang> --audio uploads/master.wav";
     }
 
     /** 渲染几帧静图自检的命令。 */
@@ -366,7 +377,54 @@ public class ProjectDirectoryService {
                 **这一轮没有写出 `sketches/01/sketches.json`，回复里就不要提样张、「看图选」「几版画面」**：
                 界面只在真的收到样张时才显示图片卡，说了没有会让用户以为东西丢了。
 
-                ## 按技能做时的约定（通用 skill 适配）
+                ## 按技能做时的约定
+
+                ### 原生 HTML / Canvas / DOM / React / GSAP 技能（专用分支，优先于下方通用适配）
+
+                技能原生交付物是网页、Canvas、DOM、SVG、React 组件或 GSAP 时间轴时，**保留它的原生页面和镜头**，
+                不要把整片强制移植成 Remotion 镜头。先读技能原文和它的 `references/`、`template/`、`scripts/`、
+                音效素材与检查清单；可复用的模板、脚本、音效和验收项按技能与其许可保留、适配路径并执行，不能因为进入
+                FengMotion 就跳过。缺少运行所需依赖时先用现有共享运行时和浏览器工具核对；不能装缺失依赖时如实报告，
+                不要静默改成另一条能力路线，也不要说页面已由用户界面制作。
+
+                - 原生页面与资源放 `public/native/<主题>/`，适配器与制作辅助源码放 `src/native/<主题>/`。两处都进入当前工程
+                  的源码指纹和版本快照。不要改写导入页面；只添加必要的局部 adapter 或桥接入口。
+                  先用平台接入工具生成两棵目录与 `NativeScene.tsx`（在项目目录执行；尖括号替换成真实路径/主题，
+                  `--audio` 换成用户母带；无音轨时去掉该参数并如实说明）：
+
+                  ```bash
+                  %s
+                  ```
+
+                  工具保留原生源码，生成可导入的 `src/native/<主题>/NativeScene.tsx` 和 `adapter.ts`，不改工程入口。
+                  把 `NativeScene` 挂到现有 Composition；原项目只有 React/GSAP 源码、尚未生成浏览器 HTML 时，
+                  先按原技能的构建脚本与现有依赖生成 HTML，缺依赖就明确说明，工具不会假装已构建。
+                  原生构建可给接入工具 `--build-entry build.mjs --build-output dist`：工具在`.cache/native-build/`临时目录
+                  使用共享node_modules完成构建（此目录不进快照），不会污染原产品源码；不要在src/public中创建依赖链接。
+                  `--profile`是必填；常见profile见下方。后续修改以`src/native/<主题>/source`作为`--source`重建；原adapter、wrapper与音轨会保留。
+                  新的外部源码替换同主题时显式传`--update`；不能重新初始化丢掉上一版。
+                - 用 v2 的 `NativeFilm` 包装原页面：`<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />`。
+                  按原页面明确选择 `renderAt` 或 `seek`，时间单位也须明确。music-mv 的 renderAt、wallstreet 和 guizang 的 seek 均为秒；
+                  平台从帧号计算毫秒再按 `timeUnit="seconds"` 转换。页面侧 adapter 可写在 `src/native/`，用 `adapterScript` 注入。
+                  Promise 完成前要完成 React/Canvas/DOM/GSAP 更新；就绪失败、缺 handler、seek 异常或超时都要报错，不能假成功。
+                - 已知原生来源优先适配原入口：music-mv 使用 `--profile music-mv`，wallstreet 使用 `--profile wallstreet-seek`，
+                  guizang 使用 `--profile guizang`。分别等 sceneReady、ready、__filmReady；其他页面选custom并显式指定handler/time-unit。
+                  保留Canvas/DOM/真实 React 组件和GSAP镜头；内容依据用户题材，不套成示范片。
+                - `NativeFilm` 的 iframe 只开 `allow-scripts`，不允许 `allow-same-origin`；桥接页的 `connect-src` 禁止 API 网络请求，
+                  iframe 自己的 localStorage/sessionStorage 仅为隔离的易失存储。不要扩大 sandbox 权限、不要连接真实 API；
+                  页面所需脚本、字体、图片与媒体作为本地资源，必须用 CDN 时只在 `assetOrigins` 列资源 origin。
+                - 原生技能的原配字体优先：下方通用技能的“不下载字体”规则不适用于此分支。原仓未附带的字体，按源README从官方来源
+                  获取许可允许使用的文件，放入本项目public/native并记录来源和许可。Wallstreet的MiSans、阿里妈妈数黑体、Bebas Neue、
+                  Montserrat须先准备再等字体ready；不要把源kit的字体声明静默改成系统字体。确实取不到时明确报告并保留失败原因。
+                - HTML 自带的音效、`<audio>`、`<video>` 与 WebAudio 会静音。最终音乐/口播统一在 Remotion 根 Composition 上
+                  显式挂 `<Audio src={staticFile('uploads/<母带音轨>')} />`；母带可以是用户音频、原技能配音/合成配乐和音效混音的真实产物，
+                  必须先落盘并核对来源。不得依赖 iframe 内音频，预览与成片才会同一时间轴。
+                - 自检至少真实渲染首帧、中间帧、末帧，核对 bridge readiness、异步 seek、无 handler/seek 异常路径，并确认母带来自
+                  Composition 的显式 `<Audio>`。不要只跑 jsdom、手工做几张图或将静帧证据称作成片审片。
+
+                ### 其他通用 skill
+
+                原生页面专用分支不适用时，继续按以下通用 skill 适配规则执行。
 
                 指令里有「可用技能」一节时，技能原文在 `.fengmotion/skills/<目录>/`（只读，references/、template/、
                 scripts/ 都在）。标「（内置）」的（`fm-promo-video` / `fm-music-video` / `fm-talking-video`）是 FengMotion 为本环境改写的
@@ -392,7 +450,7 @@ public class ProjectDirectoryService {
                   `@remotion/google-fonts`、`@remotion/media`、`@remotion/media-utils`、`@remotion/captions`、
                   `@remotion/zod-types`、`@remotion/player` 等包；**没有** `@remotion/transitions`、`@remotion/shapes`、
                   `@remotion/paths`、`@remotion/three`、`@remotion/lottie`。模板用到缺的包时改用本项目动效组件包或手写替代，
-                  并在回复里用一句白话说明换成了什么。字体优先系统字体或 `@remotion/google-fonts`，不要下载字体文件。
+                  并在回复里用一句白话说明换成了什么。仅此通用分支字体优先系统字体或 `@remotion/google-fonts`，不要下载字体文件；原生分支按原配字体规则执行。
                 - **技能要求运行的脚本**：只依赖 python3 标准库 / node 内置模块 / ffmpeg 的可以照做（在项目目录里运行，
                   产物写在项目里）；需要 `pip install`、`npm install`、付费 API key（如 ElevenLabs、OpenAI）、
                   下载大模型或需要登录的，**跳过**，不要尝试安装或找 key。在回复里用一句白话告诉用户缺什么、
@@ -433,7 +491,8 @@ public class ProjectDirectoryService {
                 - `entry`：入口文件，相对项目根，放在 `src/` 下（通常 `src/index.tsx`）。
                 - `compositionId`：与入口里 `registerRoot` 注册的 `<Composition id>` 完全一致。
                 - `width` / `height` / `fps` / `durationInFrames`：与 Composition 一致；改规格时两处一起改。
-                - `kit`：动效组件包版本（如 `"v1"`），起步命令会写好；**不要改它**，没有这个字段时按 v1。
+                - `kit`：动效组件包版本（新项目为 `"v2"`），起步命令会写好；通常**不要改它**，没有这个字段时按 v1。
+                  只有旧 v1 工程确实要接原生页面 `NativeFilm` 时，先查 v2 README 并明确记录升级决定，再设为 `"v2"`。
 
                 ## 动效组件包（数据、数字、Logo、卡片、转场优先用它）
 
@@ -672,7 +731,7 @@ public class ProjectDirectoryService {
                 - 不要伪造渲染结果：没出片就说没出片，不要编一个路径。
                 - 如果只能用上面那条场景 props 路径，就明确告诉用户「这一版是文字卡，画面还没做」，
                   不要把它描述成完成的创作。
-                """.formatted(sketchesCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                """.formatted(sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 starterCommand(runtime), kitSourceDir(runtime), stillsCommand(runtime),
                 effectiveWorkflowDir(runtime.workflowDir()), projectId);
     }

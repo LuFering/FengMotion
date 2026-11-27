@@ -25,6 +25,7 @@ class CreationPhaseTest {
         assertEquals("editing", CreateAgentRunner.phaseForTool("write", "{\"path\":\"src/Scene.tsx\"}"));
         assertEquals("editing", CreateAgentRunner.phaseForTool("edit", null));
         assertEquals("editing", CreateAgentRunner.phaseForTool("apply_patch", ""));
+        assertEquals("editing", CreateAgentRunner.phaseForTool("fileChange", ""));
         assertEquals("editing", CreateAgentRunner.phaseForTool("bash", "{\"command\":\"node /x/project-starter.mjs --project .\"}"));
         assertEquals("checking", CreateAgentRunner.phaseForTool("bash",
                 "{\"command\":\"node /x/render-project.mjs --project . --stills 0,75 --out-dir qa/passes/01\"}"));

@@ -253,106 +253,60 @@ test('running with the untouched scaffold is rejected before any side effect', a
   assert.equal(workflowGraphProblems(wf.nodes, wf.edges).some((p) => /骨架/.test(p.message)), false, '在骨架上填写过就可以运行')
 })
 
-test('F4 running workflow with skillPresetId calls applyPresetToProject before agent creation and stops on failure', async () => {
+test('source-bound preset verifies identity and passes skill without reapplying project files', async () => {
   const { installStudioHttpApi, createStudioApiClient, resetStudioHttpApi } = await server.ssrLoadModule('/src/api/index.ts')
   const { startDemoRun } = await server.ssrLoadModule('/src/features/workflow/services/workflowService.ts')
-  values.set('fm-workflows-v2', '[]')
-  const wf = service.createFromSkillPreset(samplePreset('active'), '落地验证')
+  const wf = service.createFromSkillPreset(samplePreset('active'), '明确绑定后制作')
   wf.projectId = 'prj_apply'
-  wf.nodes.find((n) => n.type === 'prompt').params.text = '给晨光咖啡做 Logo 动画'
-
-  const callOrder = []
+  wf.sourceSkillId = 'source-skill'
+  wf.nodes.find(n => n.type === 'prompt').params.text = '给咖啡做个广告'
+  const posts = []
+  let binding = { workflowId: wf.id, skillId: wf.sourceSkillId, available: true }
   const client = createStudioApiClient({ config: { baseUrl: 'http://127.0.0.1:8080/api', mode: 'http' } })
-  client.http.get = async (path) => {
+  client.http.get = async path => {
+    if (path.endsWith('/workflow-binding')) return binding
+    if (path.endsWith('/skills')) return [{ id: wf.sourceSkillId, enabled: true }]
     if (path.endsWith('/workflow')) return { initialized: true }
-    if (path.includes('/creation-jobs/')) return { projectId: 'prj_apply', requestId: 'r', state: 'rendered', result: { state: 'rendered', version: 1, artifactPath: 'a.mp4', reply: 'ok', agentMs: 1, durationInFrames: 30, width: 1920, height: 1080, fps: 30 } }
     return []
   }
   client.http.put = async (_path, body) => ({ revision: 1, data: body.data })
   client.http.post = async (path, body) => {
-    callOrder.push([path, body])
-    if (path.endsWith('/workflow/preset')) {
-      return {
-        presetId: body.presetId,
-        previousPresetId: null,
-        guide: 'written',
-        guideBackup: null,
-        componentsCopied: 1,
-        drafts: [{ name: 'lookdev-brief', action: 'written', reason: '模板原样，已写入预设' }],
-        warnings: [],
-      }
-    }
-    if (path.endsWith('/creation-jobs')) {
-      return { projectId: 'prj_apply', requestId: body.requestId, sessionId: null, userMessageId: null, state: 'rendered', phase: 'completed', result: { state: 'rendered', version: 1, artifactPath: 'a.mp4', reply: 'done', agentMs: 10, durationInFrames: 30, width: 1920, height: 1080, fps: 30 }, error: null, createdAt: new Date().toISOString() }
-    }
+    posts.push([path, body])
+    if (path.endsWith('/workflow/preset')) throw new Error('运行不得重新应用预设')
+    if (path.endsWith('/creation-jobs')) return { projectId: wf.projectId, requestId: body.requestId, sessionId: null, userMessageId: null,
+      state: 'rendered', phase: 'completed', result: { state: 'rendered', version: 1, artifactPath: 'a.mp4', reply: 'done', agentMs: 10, durationInFrames: 30, width: 1920, height: 1080, fps: 30 }, error: null, createdAt: new Date().toISOString() }
     return {}
   }
   installStudioHttpApi(client)
   try {
-    const run1 = await startDemoRun(wf, { projectId: 'prj_apply', onEvent() {}, onNodeStatus() {} }).done
-    assert.equal(run1.status, 'awaiting_info') // waiting for review approval
-    const presetIdx = callOrder.findIndex(([p]) => p === '/projects/prj_apply/workflow/preset')
-    const jobIdx = callOrder.findIndex(([p]) => p === '/projects/prj_apply/creation-jobs')
-    assert.ok(presetIdx >= 0 && jobIdx > presetIdx)
-
-    // Fail applyPresetToProject -> must fail before calling creation-jobs
-    const calls2 = []
-    client.http.post = async (path) => {
-      calls2.push(path)
-      if (path.endsWith('/workflow/preset')) throw new Error('预设落地失败')
-      return {}
-    }
-    const run2 = await startDemoRun(wf, { projectId: 'prj_apply', onEvent() {}, onNodeStatus() {} }).done
-    assert.equal(run2.status, 'failed')
-    assert.equal(calls2.includes('/projects/prj_apply/creation-jobs'), false)
-  } finally {
-    resetStudioHttpApi()
-  }
+    const run = await startDemoRun(wf, { projectId: wf.projectId, onEvent() {}, onNodeStatus() {} }).done
+    assert.equal(run.status, 'awaiting_info', run.events.map(e => e.message).join(' / '))
+    assert.equal(posts.some(([path]) => path.endsWith('/workflow/preset')), false)
+    assert.equal(posts.find(([path]) => path.endsWith('/creation-jobs'))[1].skill, wf.sourceSkillId)
+    posts.length = 0
+    binding = null
+    const blocked = await startDemoRun(wf, { projectId: wf.projectId, onEvent() {}, onNodeStatus() {} }).done
+    assert.equal(blocked.status, 'failed')
+    assert.equal(posts.some(([path]) => path.endsWith('/creation-jobs')), false)
+  } finally { resetStudioHttpApi() }
 })
 
-test('archived preset: run warns and continues, and tells whether the project already has the guide', async () => {
+test('legacy preset without source binding cannot silently run without its intended skill', async () => {
   const { installStudioHttpApi, createStudioApiClient, resetStudioHttpApi } = await server.ssrLoadModule('/src/api/index.ts')
   const { startDemoRun } = await server.ssrLoadModule('/src/features/workflow/services/workflowService.ts')
-  const { ApiError } = await server.ssrLoadModule('/src/api/errors.ts')
-  values.set('fm-workflows-v2', '[]')
-  const wf = service.createFromSkillPreset(samplePreset('active'), '归档后运行')
-  wf.projectId = 'prj_archived'
-  wf.nodes.find((n) => n.type === 'prompt').params.text = '给晨光咖啡做 Logo 动画'
-
-  const notActive = () => new ApiError({ code: 'conflict', message: '只有启用中的视频类型可以用到项目上', httpStatus: 409, details: { rawCode: 'preset_not_active' } })
-  const rendered = { state: 'rendered', version: 1, artifactPath: 'a.mp4', reply: 'ok', agentMs: 1, durationInFrames: 30, width: 1920, height: 1080, fps: 30 }
-  const runWith = async (record) => {
-    const posts = []
-    const client = createStudioApiClient({ config: { baseUrl: 'http://127.0.0.1:8080/api', mode: 'http' } })
-    client.http.get = async (path) => {
-      if (path.endsWith('/workflow/preset')) return { record }
-      if (path.endsWith('/workflow')) return { initialized: true }
-      if (path.includes('/creation-jobs/')) return { projectId: 'prj_archived', requestId: 'r', state: 'rendered', result: rendered }
-      return []
-    }
-    client.http.put = async (_path, body) => ({ revision: 1, data: body.data })
-    client.http.post = async (path, body) => {
-      posts.push(path)
-      if (path.endsWith('/workflow/preset')) throw notActive()
-      if (path.endsWith('/creation-jobs')) return { projectId: 'prj_archived', requestId: body.requestId, sessionId: null, userMessageId: null, state: 'rendered', phase: 'completed', result: rendered, error: null, createdAt: new Date().toISOString() }
-      return {}
-    }
-    installStudioHttpApi(client)
-    try {
-      const events = []
-      const run = await startDemoRun(wf, { projectId: 'prj_archived', onEvent: (e) => events.push(e.message), onNodeStatus() {} }).done
-      return { run, events, posts }
-    } finally {
-      resetStudioHttpApi()
-    }
-  }
-
-  const applied = await runWith({ presetId: 'preset_logo_1', name: 'Logo 动画' })
-  assert.equal(applied.run.status, 'awaiting_info', '归档不应让运行失败，停在等待审片')
-  assert.ok(applied.posts.includes('/projects/prj_archived/creation-jobs'), '要继续制作')
-  assert.ok(applied.events.some((m) => /已归档.*沿用项目里已有的 Skill 指引/.test(m)), applied.events.join(' / '))
-
-  const never = await runWith(null)
-  assert.ok(never.posts.includes('/projects/prj_archived/creation-jobs'))
-  assert.ok(never.events.some((m) => /已归档.*本次运行没有 Skill 指引/.test(m)), never.events.join(' / '))
+  const wf = service.createFromSkillPreset(samplePreset('active'), '旧预设需确认绑定')
+  wf.projectId = 'legacy-project'
+  wf.nodes.find(n => n.type === 'prompt').params.text = '给咖啡做个广告'
+  const posts = []
+  const client = createStudioApiClient({ config: { baseUrl: 'http://127.0.0.1:8080/api', mode: 'http' } })
+  client.http.get = async () => null
+  client.http.put = async (_path, body) => ({ revision: 1, data: body.data })
+  client.http.post = async path => { posts.push(path); return {} }
+  installStudioHttpApi(client)
+  try {
+    const result = await startDemoRun(wf, { projectId: wf.projectId, onEvent() {}, onNodeStatus() {} }).done
+    assert.equal(result.status, 'failed')
+    assert.match(result.events.map(e => e.message).join(' / '), /应用/)
+    assert.equal(posts.length, 0)
+  } finally { resetStudioHttpApi() }
 })

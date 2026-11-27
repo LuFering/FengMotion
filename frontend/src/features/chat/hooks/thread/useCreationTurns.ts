@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { creationSnapshot, watchCreation, watchStreamOutcomes, streamOutcomesVersion, streamOutcomeOf, cancelCreationTurn } from '@/features/chat/services/creationTurnsStore'
-import { turnsForSession, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
+import { creationProgressText, turnsForSession, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 
 /**
  * 一条会话里的创作回合（按触发它的用户消息 id）与出片结论。
@@ -23,7 +23,7 @@ export function useCreationTurns(projectId: string | null | undefined, sessionId
 
   /** 运行中回合的阶段说明（只属于正在跑的那一次 requestId） */
   const progressOf = (turn: CreationTurn | null): string | null =>
-    turn?.running && progressText && progressText.requestId === turn.requestId ? progressText.text : null
+    creationProgressText(turn, progressText)
 
   const running = useMemo(() => [...turns.values()].find((t) => t.running) ?? null, [turns])
 

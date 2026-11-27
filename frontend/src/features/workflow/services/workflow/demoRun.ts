@@ -1,11 +1,8 @@
 import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 import { executeWorkflow, extractReworkCorrection } from '@/features/workflow/services/workflowExecution'
-import { workflowGraphProblems } from '@/features/workflow/services/workflowGraph'
-import { formatApplyPresetSummary } from '@/features/workflow/services/workflowPresetBinding'
-import { isPresetNotActiveError } from '@/api/skillPresets'
 import { submitCreation, cancelCreationJob } from '@/features/creation/services/creationClient'
-import { ensureCreationContext } from '@/features/creation/services/creationEntry'
+import { assertWorkflowProjectBinding } from '@/features/workflow/services/workflowProjectBinding'
 import type { AgentReference, AgentTask, ChangeSet, TaskEvent, TaskStatus } from '@/api/studioApi'
 import { studioHttpApi } from '@/api'
 import type { FilmCreateResult, WorkflowContextState } from '@/api/workflowContext'
@@ -394,30 +391,7 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
     try{
       run.status='running';run.task.status='running';run.finishedAt=null
       await save()
-      /* 先校验再动项目：图不合法（比如创作需求还是骨架原样）时，不能先把它写进 prompt.original.md。
-         executeWorkflow 会再校验一次并给出失败原因。 */
-      if(fixed.skillPresetId&&callbacks.projectId&&workflowGraphProblems(fixed.nodes,fixed.edges).length===0){
-        const promptText=String(fixed.nodes.find(n=>n.type==='prompt')?.params.text??'').trim()
-        if(promptText){
-          await ensureCreationContext(callbacks.projectId,promptText,studioHttpApi().workflowContext)
-        }
-        const presetLabel=fixed.skillPresetMeta?.name||fixed.presetId
-        let presetMessage:string
-        try{
-          const applied=await studioHttpApi().skillPresets.applyPresetToProject(callbacks.projectId,fixed.skillPresetId)
-          presetMessage=formatApplyPresetSummary(presetLabel,applied)
-        }catch(error){
-          /* 视频类型归档后后端不再允许落地，但已经写进项目的指引仍然有效：给出警告、继续运行。
-             其他失败（项目正在制作、网络中断）照旧中止。 */
-          if(!isPresetNotActiveError(error))throw error
-          const current=await studioHttpApi().skillPresets.getProjectPreset(callbacks.projectId).catch(()=>null)
-          presetMessage=current?.presetId===fixed.skillPresetId
-            ?`注意：预设「${presetLabel}」已归档，沿用项目里已有的 Skill 指引继续运行。`
-            :`注意：预设「${presetLabel}」已归档，这个项目还没有写入过它的指引，本次运行没有 Skill 指引。`
-        }
-        const presetEvent:TaskEvent={id:uid('evt'),taskId:runId,kind:'progress',status:'running',mock:false,message:presetMessage,at:new Date().toISOString()}
-        run.events.push(presetEvent);callbacks.onEvent(presetEvent)
-      }
+      if(callbacks.projectId) await assertWorkflowProjectBinding(fixed,callbacks.projectId)
       const result=await executeWorkflow(fixed,{
         cancelled:()=>cancelled,
         completedIO:run.nodeIO,
@@ -436,7 +410,7 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
           const attemptKey=`${nodeId}:${run.nodeAttempts?.[nodeId]??0}`
           if(!run.nodeRequestIds![attemptKey]){run.nodeRequestIds![attemptKey]=newUuid();await save()}
           activeRequest=run.nodeRequestIds![attemptKey]
-          const result=await submitCreation({projectId:callbacks.projectId!,requestId:activeRequest,intent:'',correction:input.correction,references:input.references as AgentReference[],selection:run.engineSelection??readHarnessSelection(),workflow:{id:fixed.id,revision:fixed.revision,nodeId,runId}},job=>{
+          const result=await submitCreation({projectId:callbacks.projectId!,requestId:activeRequest,intent:'',correction:input.correction,references:input.references as AgentReference[],selection:run.engineSelection??readHarnessSelection(),skill:fixed.sourceSkillId,workflow:{id:fixed.id,revision:fixed.revision,nodeId,runId}},job=>{
             const event:TaskEvent={id:uid('evt'),taskId:runId,kind:'progress',status:'running',mock:false,message:`制作阶段：${job.phase}`,at:new Date().toISOString()}
             if(run.events.at(-1)?.message!==event.message){run.events.push(event);callbacks.onEvent(event)}
           })

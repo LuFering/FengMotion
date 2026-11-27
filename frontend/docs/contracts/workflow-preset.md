@@ -117,3 +117,7 @@ ApplyResult：
 | 422 | `mapping_invalid` | 模型输出不是合法 JSON，或映射没通过校验。`error.problems[]` 为 `{ field, message }`，例如 `guide[0].sources[0]` |
 | 503 | `model_unavailable` | 模型未接入或调用失败 |
 | 500 | `skill_unreadable` / `preset_apply_failed` | 本机文件读写失败 |
+
+## 2026-11-28 直接来源工作流与替换边界
+
+映射仍为可选编辑器能力，源Skill可直接创建工作流并显式绑定项目，见[skills §11](skills.md#11-明确项目工作流绑定2026-11-28)。项目选择不再立刻应用预设，须明确点击应用。已绑定源技能时，旧preset只有来源相同才可应用；不同来源返回409 `workflow_binding_conflict`，不能因保存或运行旧定义悄悄覆盖项目指引。

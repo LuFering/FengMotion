@@ -89,6 +89,7 @@ data: {"type":"end"}
 
 - `delta` 默认追加文本；同一 `messageId` 按到达顺序拼接。可选 `replaceFrom` 为 UTF-16 字符偏移，表示从该位置替换尾部，用于重试或已提交段落修正流式临时文本。
 - `completed` 给最终完整消息（以它为准，覆盖已拼接的文本）。
+- Codex原生适配器识别`agentMessage.phase=final_answer`作为最终正文；公开`commentary`仍随delta进入过程说明，不再拼进最终回复重复展示。旧引擎不提供phase时沿用收集全部正文的兼容行为。
 - DSH 多阶段的公开正文会依次保留，阶段内部允许无正文的连续工具调用。`status.phase=tool` 开始帧与消息的 `toolCalls[]` 可带 `textOffset`，标记调用发生时正文的 UTF-16 长度；实时和历史均按这些位置交替展示阶段正文与调用组。旧记录无偏移时保留原分区展示，不猜顺序。
 - `done` 只表示整轮结束，不在首段阶段说明到达时提前发送。
 - 思考按阶段分段：`reasoning` 帧在按阶段排正文时带 `textOffset`（发生时正文的 UTF-16 长度）与 `order`；`status.phase=tool` 开始帧与 `toolCalls[]` 也带同一套 `order`。同一正文位置上，思考与工具调用按 `order` 分先后（DSH 每一步是「思考 → 正文 → 工具」，这一步的思考与上一步的工具落在同一位置）。
@@ -117,6 +118,7 @@ data: {"type":"end"}
 
 ## 6. 规则与边界
 
+- 2026-11-28 原生引擎运行边界：Codex创作任务通过`runCreation`使用`workspaceWrite`文件沙箱，写入根指向本轮源码副本并保留原有临时目录；显式启用网络供本机渲染、素材与配音读取使用，不设置`dangerFullAccess`。该网络开关同时允许外部网络，并非仅回环白名单；普通问答`run`不应用此覆盖。HTML影片内部仍按`NativeFilm`的独立iframe策略隔离真实API与持久存储。策略传参和无模型浏览器探针已通过，完整制片复测继续。
 - Agent 未连接：`503 agent_unavailable`；消息不落库（或落库标 `failed`），不得假装已发送。
 - 不允许把模型思考过程、工具调用参数明文写进 `text`；只给结论与可观察动作。
 - 附件必须先上传为 `Asset` 或上传会话，再以 `fileId` 引用；不在消息里传 base64。

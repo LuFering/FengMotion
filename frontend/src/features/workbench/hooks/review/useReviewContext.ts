@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import type { AgentReference } from '@/api/studioApi'
 import { workflowResourceReferences } from '@/features/workflow/services/workflowService'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
@@ -13,6 +13,7 @@ export interface UseReviewContextArgs {
   capabilityProbe: number
   progressWorkflow: WorkflowDef | null
   projectId: WorkbenchProps['projectId']
+  referencesEdited: React.RefObject<boolean>
   setBackendCapability: React.Dispatch<React.SetStateAction<BackendCapabilityInfo>>
   setCapabilityProbe: React.Dispatch<React.SetStateAction<number>>
 }
@@ -21,11 +22,21 @@ export interface UseReviewContextArgs {
  * 工作台看片意见的上下文：维护本轮引用、意见记录与各轮摘要、当前选中的任务记录；
  * 并探测后端是否支持画面与时间段修改，连接失败时定时重探。
  */
-export function useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, setBackendCapability, setCapabilityProbe }: UseReviewContextArgs) {
+export function useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, referencesEdited, setBackendCapability, setCapabilityProbe }: UseReviewContextArgs) {
   const [references, setReferences] = useState<AgentReference[]>(() => progressWorkflow ? workflowResourceReferences(progressWorkflow) : [])
+  const seededWorkflow = useRef(progressWorkflow ? `${projectId}:${progressWorkflow.id}` : null)
+  useEffect(() => {
+    if (!progressWorkflow) return
+    const key = `${projectId}:${progressWorkflow.id}`
+    if (seededWorkflow.current === key) return
+    seededWorkflow.current = key
+    if (referencesEdited.current) return
+    const initial = workflowResourceReferences(progressWorkflow)
+    setReferences(previous => previous.length ? previous : initial)
+  }, [progressWorkflow, projectId, referencesEdited])
   const originalBrief = String(progressWorkflow?.nodes.find((n) => n.type === 'prompt')?.params.text ?? progressWorkflow?.description ?? '')
   const review = useWorkbenchReview(projectId, originalBrief)
-  const retryBackendCapability = useCallback(() => setCapabilityProbe((n) => n + 1), [])
+  const retryBackendCapability = useCallback(() => setCapabilityProbe((n) => n + 1), [setCapabilityProbe])
   useEffect(() => {
     let active = true
     setBackendCapability({ status: 'checking' })
@@ -52,13 +63,13 @@ export function useReviewContext({ backendCapability, capabilityProbe, progressW
         setBackendCapability({ status: 'connection_error', error: msg })
       })
     return () => { active = false }
-  }, [projectId, capabilityProbe])
+  }, [projectId, capabilityProbe, setBackendCapability])
   /* 后端恢复后自动重探：只在「连接失败」状态下轮询，避免常态打扰服务。 */
   useEffect(() => {
     if (backendCapability.status !== 'connection_error') return
     const timer = window.setTimeout(() => setCapabilityProbe((n) => n + 1), 15000)
     return () => window.clearTimeout(timer)
-  }, [backendCapability.status, capabilityProbe])
+  }, [backendCapability.status, capabilityProbe, setCapabilityProbe])
 
   return { setReferences, review, references, retryBackendCapability }
 }

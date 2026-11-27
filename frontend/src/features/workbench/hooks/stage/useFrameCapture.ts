@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { AgentReference, PreviewSource } from '@/api/studioApi'
 import type { SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -80,6 +80,9 @@ async function captureFilm(media: HTMLVideoElement | HTMLImageElement): Promise<
 export function useFrameCapture(args: UseFrameCaptureArgs) {
   const { viewedPreview, previewMediaRef, live, aiModifyTargetCapability, capturedPreview, setTargetReference, sessionDraft, references, previewSource, projectVersion, stageLead, setPreviewLocation, setNotice, focusFeedback } = args
   const [busy, setBusy] = useState(false)
+  const captureContext = viewedPreview ? `${previewSource(viewedPreview).projectId}:${viewedPreview.id}:${live ? 'live' : 'film'}` : null
+  const latestContext = useRef(captureContext)
+  latestContext.current = captureContext
 
   const capture = useCallback(async (rect?: NormRectLike | null): Promise<FrameCapture | null> => {
     if (!viewedPreview) return null
@@ -103,13 +106,20 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
         }
         result = buildFrameCapture({ source: 'film', seconds: shot.seconds, frameWidth: shot.width, frameHeight: shot.height, image: shot.image, rect })
       }
+      if (latestContext.current !== captureContext) {
+        setNotice('取帧时画面已切换，请在当前画面重新引用。')
+        return null
+      }
       attach(result)
       return result
+    } catch (error) {
+      setNotice(`没有取得画面：${error instanceof Error ? error.message : String(error)}`)
+      return null
     } finally {
       setBusy(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewedPreview, aiModifyTargetCapability, busy, live, previewMediaRef, references, sessionDraft.draft])
+  }, [viewedPreview, aiModifyTargetCapability, busy, live, previewMediaRef, references, sessionDraft.draft, captureContext])
 
   /** 挂成本轮修改目标：id 同时写进 capturedPreview，发送层的评估器按 id 认图 */
   const attach = (c: FrameCapture) => {

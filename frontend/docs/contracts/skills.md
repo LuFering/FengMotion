@@ -12,8 +12,8 @@
 ## 2. 原文保真（只读副本）
 
 - 本轮用到的技能，原文整目录（`references/`、`template/`、`scripts/`）复制到工作副本 `.fengmotion/skills/<目录>/`，只读；不进源码指纹，不写回项目。
-- 后端不执行包内任何脚本。技能与本项目假设不同之处由指引「按技能做时的约定（通用 skill 适配）」翻译（截帧、样图、渲染命令改用本项目的做法），其余照原文。
-- 原文已不在磁盘上的技能本轮不列出（记 WARN），不报错。
+- 导入/绑定本身不执行包内脚本；创作Agent在显式发送后按项目指引使用技能。原生HTML/Canvas/GSAP走原生页面桥接分支，保留源镜头与工具；其他技能按通用适配。原生适配当前验证范围见本轮验收，不能把导入成功说成完整出片已验收。
+- 未绑定的兼容自动选择中，缺原文可不列出；已明确绑定的技能缺失、停用或无法复制时明确报错，不能静默回退内置技能。
 
 ## 3. 请求里的技能选择
 
@@ -27,7 +27,7 @@
 | 技能 `id` | 指定（`forced`）；该技能已停用或不存在时按自动处理（记 INFO） |
 
 - 项目选择存于 `.fengmotion/skill-choice.json`。
-- 前端：三处输入框（首页、对话页、工作台右栏）挂同一个技能控件，选项为「自动 / 各技能 / 不用技能」。选择**按会话**记在内存里；首页选的技能在建好会话后转给新会话（`moveSkillChoice(HOME_KEY, sessionId)`）。「自动」不往请求体带 `skill` 字段。
+- 前端：三处输入框（首页、对话页、工作台右栏）挂同一个技能控件，选项为「自动 / 各技能 / 不用技能」。选择**按会话**记在内存里；首页选的技能在建好会话后转给新会话（`moveSkillChoice(HOME_KEY, sessionId)`）。默认「沿用」不往请求体带 `skill`；显式「自动」带 `skill: "auto"`。
 - 创作指纹：带 `skill` 时参与指纹（换技能是另一份请求）；不带时与旧指纹一致。
 
 ### 3.1 项目当前沿用的技能（第九轮 F1）
@@ -136,3 +136,14 @@
 - 产品工作流明确问声音方向；样帧不编参数；多品牌素材确认主产品，实际主体轮廓尺寸和安全区中线须看帧核对。口播工作流补烧录字幕、短关键词卡和原话校正要求。
 - 完整对话页最后一轮已改稿可发起现有 `/render-jobs`，沿用版本/源码指纹校验与幂等；成功卡显示返回版本与文件，下载只取该卡的文件。历史修改卡不提供重新渲染旧稿的假入口。
 - 历史提问卡从下一条真实答案消息还原问题/答案，未取得答案时只说明后续已确认，不补造选择。
+
+## 11. 明确项目工作流绑定（2026-11-28）
+
+- `GET /api/projects/{id}/workflow-binding`：无绑定返回JSON `null`；有绑定返回 `{workflowId,workflowName,skillId,name,source,commitSha,skillPath,packageId,boundAt,available,unavailableReason?}`。不缓存，`available`按实际来源重新核对。
+- `PUT`同路径，请求 `{workflowId,workflowName,skillId}`：在项目锁内核对服务端已保存的workflow定义、projectId、sourceSkillId/sourceSkillMeta与catalog，元数据从catalog取值，原子写入`.fengmotion/workflow-binding.json`；重复请求保持时间，不自动制作。未同步报`workflow_not_synced`，不一致报`workflow_binding_mismatch`；任务中`project_busy`。
+- `DELETE`同路径返回204，显式解除默认绑定，不删工作流、视频、源码或历史。
+- 选择优先级：显式本轮`skill`覆盖 → 请求不带字段时严格用绑定 → 没绑定才兼容旧`skill-choice`和自动。单轮覆盖不改绑定或旧沿用记录；来源失效报`workflow_binding_unavailable`。损坏或不安全凭据不能当作没有绑定。
+- `GET /skill-choice`保留`skillId/name`，扩展`available/unavailableReason/boundWorkflowId`。绑定失效仍返回原身份供界面提示；不得显示假自动。
+- 绑定项目的旧`skill-guide.md`只在工作副本替换成本轮来源优先指引，原工程资料保留；旧preset来源不同禁止自动覆盖，报`workflow_binding_conflict`。
+- 前端从`AvailableSkill`直接生成source-skill工作流，`WorkflowDef`保存`sourceSkillId/sourceSkillMeta`，不要求有损映射。显式“应用到项目”先保存并`flushLocalDocuments()`再绑定；选项目、普通保存或查看旧工作流不改默认。
+- 待发送技能按会话持久化，首页按所选项目分开；刷新不能把明确选择改为自动。工作台读取已绑定workflowId，旧定义的updatedAt不能改变当前工作流。

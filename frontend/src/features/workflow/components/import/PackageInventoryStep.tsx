@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { SkillPackage, WorkflowPreset } from '@/api/skillPresets'
+import type { AvailableSkill } from '@/api/skills'
 import type { GenerationFailure, GenerationState } from './useMappingGeneration'
 import { STAGE_LABEL, STATUS_LABEL, formatBytes, formatElapsed, groupProblems, packageLabel, problemLabel, shortSha } from './importDisplay'
 
@@ -11,14 +12,18 @@ import { STAGE_LABEL, STATUS_LABEL, formatBytes, formatElapsed, groupProblems, p
 export function PackageInventoryStep(props: {
   pkg: SkillPackage
   presets: WorkflowPreset[]
+  availableSkills: AvailableSkill[] | null
+  skillListError: string
+  onRetrySkills: () => void
   generating: GenerationState | null
   elapsedMs: number
   failure: GenerationFailure | null
   onGenerate: (skillPath: string) => void
   onCancel: () => void
   onOpenPreset: (preset: WorkflowPreset) => void
+  onCreateWorkflow: (skill: AvailableSkill) => void
 }) {
-  const { pkg, presets, generating, elapsedMs, failure, onGenerate, onCancel, onOpenPreset } = props
+  const { pkg, presets, availableSkills, skillListError, onRetrySkills, generating, elapsedMs, failure, onGenerate, onCancel, onOpenPreset, onCreateWorkflow } = props
   const report = pkg.report
   if (!report) return <p className="gi-muted">正在读取清点结果…</p>
 
@@ -54,14 +59,16 @@ export function PackageInventoryStep(props: {
       )}
 
       <section className="gi-section">
-        <h4>{single ? '生成预设' : '选一个 Skill 生成预设'}</h4>
-        {report.skills.length === 0 && <p className="gi-muted">这个包里没有 SKILL.md，不能生成预设。</p>}
+        <h4>{single ? '从 Skill 创建工作流' : '选择 Skill 创建工作流'}</h4>
+        {report.skills.length === 0 && <p className="gi-muted">这个包里没有 SKILL.md，不能创建工作流。</p>}
+        {skillListError && <div className="gi-alert" data-tone="bad" role="alert"><p>技能清单暂时读不到，不能创建工作流。</p><button type="button" className="wf-secondary sm" onClick={onRetrySkills}>重试读取</button></div>}
         <ul className="gi-skills">
           {report.skills.map((s) => {
             const existing = presets.filter((p) => p.skillPath === s.path)
             const running = busyHere && generating?.skillPath === s.path
             const failed = failure?.skillPath === s.path && !running ? failure : null
             const blocked = !!generating && !running
+            const sourceSkill = availableSkills?.find((skill) => skill.packageId === pkg.id && skill.skillPath === s.path)
             return (
               <li key={s.path} className="gi-skill" data-running={running || undefined}>
                 <div className="gi-skill-main">
@@ -72,15 +79,18 @@ export function PackageInventoryStep(props: {
                     {s.frontmatterError && <p className="gi-bad-text">frontmatter 解析失败：{s.frontmatterError}</p>}
                   </div>
                   <div className="gi-skill-actions">
+                    {sourceSkill?.enabled && <button type="button" className="wf-primary sm" onClick={() => onCreateWorkflow(sourceSkill)}>创建工作流</button>}
+                    {sourceSkill && !sourceSkill.enabled && <span className="gi-muted">技能已停用</span>}
+                    {availableSkills && !sourceSkill && !skillListError && <span className="gi-muted">技能尚未进入可用清单</span>}
                     {existing.map((p) => (
                       <button key={p.id} type="button" className="gi-chip" data-status={p.status} onClick={() => onOpenPreset(p)} title={`打开${STATUS_LABEL[p.status]}「${p.name || p.mapping.name}」`}>
                         {STATUS_LABEL[p.status]}<UiIcon icon={SemIcons.forward} size="xs" />
                       </button>
                     ))}
                     {!running && (
-                      <button type="button" className={single && !existing.length ? 'wf-primary' : 'wf-secondary'} disabled={blocked} onClick={() => onGenerate(s.path)}
-                              title={blocked ? '另一个预设正在生成，完成后再试' : undefined}>
-                        {existing.length ? '重新生成' : '生成预设草稿'}
+                      <button type="button" className="wf-secondary sm" disabled={blocked} onClick={() => onGenerate(s.path)}
+                        title={blocked ? '另一个预设正在生成，完成后再试' : undefined}>
+                        {existing.length ? '重新生成预设' : '选做技能预设'}
                       </button>
                     )}
                   </div>

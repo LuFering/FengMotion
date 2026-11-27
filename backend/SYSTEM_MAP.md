@@ -160,6 +160,8 @@ sequenceDiagram
 
 映射调用不创建工具型 Agent。生成、编辑、启用均校验结构/职责；状态 draft → active → archived，来源绑定 commit。`PresetApplyService` 获取项目锁、检查在途创作，把指引与候选源码落入项目，保护用户已修改的工作稿。详见 [Skill 契约](../frontend/docs/contracts/skill-package.md)、[预设契约](../frontend/docs/contracts/workflow-preset.md)。
 
+2026-11-28 增量：源Skill可直接创建工作流并通过`/projects/{id}/workflow-binding`明确绑定；请求省略skill时严格使用绑定来源，单轮覆盖不改默认。读取/制作均校验workflow仍存在且归属本项目，失效明确拒绝。原生HTML页面通过kit v2 NativeFilm保留Canvas/DOM/GSAP，并由既有渲染/快照/版本链提交；详细接口见[技能契约§11](../frontend/docs/contracts/skills.md)。
+
 ### 3.6 素材、参考、技法与检索
 
 - `asset` 将原文件复制入素材库，按哈希去重，ffmpeg/ffprobe 生成缩略图与元数据；引用关系约束删除。

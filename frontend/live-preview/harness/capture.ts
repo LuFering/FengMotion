@@ -90,12 +90,15 @@ function embeddedFonts(): Promise<string> {
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
 
 export interface CaptureOutcome { ok: true; image: string; width: number; height: number }
-export interface CaptureFailure { ok: false; message: string }
+export interface CaptureFailure { ok: false; message: string; requiresSourceFrame?: boolean }
 
 /** 把画面节点截成 JPEG；width / height 是画面原尺寸（视频像素），图片本身可能按长边 1600 缩小 */
 export async function captureCanvas(width: number, height: number): Promise<CaptureOutcome | CaptureFailure> {
   const root = document.querySelector(`[${CANVAS_ATTR}]`)
   if (!root) return { ok: false, message: '找不到画面节点' }
+  if (root.querySelector('iframe[data-fengmotion-native-film]')) {
+    return { ok: false, message: '原生画面需要从当前工作稿精确取帧', requiresSourceFrame: true }
+  }
   /* 等画面按新的帧画完；字体加载完再截，免得截到回退字体的那一瞬 */
   await nextFrame(); await nextFrame()
   try { await document.fonts?.ready } catch { /* 忽略 */ }

@@ -292,8 +292,9 @@ public class CreateAgentRunner {
     static final String SKILL_GUIDE_STEP = """
                再读 skill-guide.md：这是本项目选用的视频类型的方法指引，按它的方法做。
                与 prompt.original.md、corrections.md 冲突时，以原文和纠正为准。
-               指引里提到的脚本一律不要执行；需要检查时用本项目自己的渲染与检查。
-               .fengmotion/skill-sources/ 里的组件源码只读，要用时复制进 src/ 再按本项目的视觉系统改写。
+               原生 HTML/Canvas/React/GSAP 来源按 AGENTS.md 原生分支保留构建、素材分析和检查脚本；正式出片和版本登记仍由平台完成。
+               其他通用映射指引中的外部渲染脚本不要执行，需要检查时用本项目检查入口。
+               .fengmotion/skill-sources/ 里的历史组件源码只读；本轮绑定来源和原生页面优先，不得用旧摘要替换它们。
             """;
 
     /**
@@ -435,7 +436,7 @@ public class CreateAgentRunner {
         var selected = selection.get();
         if (selected != null && selected.nativeEngine()) {
             try {
-                return nativeHarnesses.run(selected, workdir, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
+                return nativeHarnesses.runCreation(selected, workdir, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
                         Duration.ofSeconds(timeoutSeconds), ignored -> { });
             } catch (IOException | IllegalArgumentException failure) {
                 /* RC7：超时 / 中途出错分开报，文案说白话。 */
@@ -556,7 +557,7 @@ public class CreateAgentRunner {
             if (args.contains("project-starter.mjs")) return PHASE_EDITING;
             return null;
         }
-        if (tool.equals("write") || tool.equals("edit") || tool.contains("write_file") || tool.contains("edit_file")
+        if (tool.equals("write") || tool.equals("edit") || tool.equals("filechange") || tool.contains("write_file") || tool.contains("edit_file")
                 || tool.contains("apply_patch") || tool.contains("str_replace") || tool.contains("create_file")
                 || tool.equals("multiedit")) return PHASE_EDITING;
         return null;

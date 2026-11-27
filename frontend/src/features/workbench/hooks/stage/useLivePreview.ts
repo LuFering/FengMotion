@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
+import { captureWorktreeFrame } from '@/api/sourceRender'
 import type { SequenceEntry, SequenceTrack, TrackCategory } from '@/features/workbench/model/sequenceManifest'
 import { diffLayers } from '@/features/workbench/model/layerChanges'
 import { useWorktreeState } from './useWorktreeState'
@@ -226,7 +227,7 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
           captures.current.delete(ev.requestId)
           done(ev.ok
             ? { ok: true, image: ev.image, width: ev.width, height: ev.height, frame: ev.frame }
-            : { ok: false, message: ev.message || '截帧失败', frame: ev.frame })
+            : { ok: false, message: ev.message || '截帧失败', frame: ev.frame, requiresSourceFrame: ev.requiresSourceFrame })
           break
         }
       }
@@ -287,7 +288,14 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
         if (!captures.current.delete(requestId)) return
         resolve({ ok: false, message: '实时画面没有回应截帧（预览外壳可能是旧版本，重新打开实时预览后再试）', frame })
       }, 4000)
-      captures.current.set(requestId, (r) => { window.clearTimeout(timer); resolve(r) })
+      captures.current.set(requestId, (r) => {
+        window.clearTimeout(timer)
+        if (r.ok || !r.requiresSourceFrame) { resolve(r); return }
+        // iframe 的像素无法通过父页面 SVG 克隆取得；用版本和源码指纹锁定后台取帧。
+        void captureWorktreeFrame(studioHttpApi().http, projectId, r.frame).then((shot) => {
+          resolve({ ok: true, image: shot.dataUrl, width: shot.width, height: shot.height, frame: shot.frame })
+        }).catch((error: unknown) => resolve({ ok: false, message: error instanceof Error ? error.message : '工作稿取帧失败，请重试', frame: r.frame }))
+      })
       send({ type: 'capture', requestId, ...(typeof atFrame === 'number' ? { frame: atFrame } : {}) })
     }),
   }
@@ -296,6 +304,6 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
 /** 实时画面截帧结果：frame 是实际截到的帧 */
 export type LiveCaptureResult =
   | { ok: true; image: string; width: number; height: number; frame: number }
-  | { ok: false; message: string; frame: number }
+  | { ok: false; message: string; frame: number; requiresSourceFrame?: boolean }
 
 export type LivePreview = ReturnType<typeof useLivePreview>

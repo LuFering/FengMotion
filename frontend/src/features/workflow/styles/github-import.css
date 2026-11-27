@@ -854,8 +854,10 @@ html[data-theme='tactile'] .gi-dialog {
 /* ── 窄窗口：左栏收到上面，进度只留数字 ── */
 @media (max-width: 860px) {
   .gi-overlay { padding: 12px; }
-  .gi-top { grid-template-columns: auto 1fr auto; }
-  .gi-stepper { justify-self: center; }
+  .gi-top { grid-template-columns: max-content minmax(0, 1fr) auto; gap: 8px; }
+  .gi-top h2 { white-space: nowrap; }
+  .gi-stepper { justify-self: center; min-width: 0; gap: 3px; }
+  .gi-stepper li + li::before { width: 8px; margin-right: 0; }
   .gi-stepper li:not([data-state='current']) { font-size: 0; gap: 0; }
   .gi-stepper li:not([data-state='current']) .gi-stepper-dot { font-size: 10.5px; }
   .gi-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }

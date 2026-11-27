@@ -39,8 +39,8 @@ export function TopBarTools({ aiModifyTargetCapability, guidesMenuOpen, isAnyMen
     <div className="wb-topbar-tools">
       <TopBarIconButton
         icon={<MediaIcon name="comment" size={18} />}
-        label="引用当前帧"
-        text="引用帧"
+        label={capturing ? '正在截取当前帧' : '引用当前帧'}
+        text={capturing ? '取帧中…' : '引用帧'}
         tooltip={capturing ? '正在截取当前帧…' : '引用当前帧：截下播放头这一帧，作为本轮修改目标'}
         disabled={!previewReady || targetBlocked || capturing}
         disabledReason={capturing ? '正在截取当前帧…' : targetReason}

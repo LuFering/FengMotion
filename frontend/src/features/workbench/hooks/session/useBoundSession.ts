@@ -3,6 +3,7 @@ import { useWorkbenchSplit } from '@/features/workbench/hooks/useWorkbenchSplit'
 import { PROJECTS } from '@/features/project/model/projects'
 import { useState, useEffect, useMemo } from 'react'
 import { workflowService } from '@/features/workflow/services/workflowService'
+import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 
 export interface UseBoundSessionArgs {
@@ -23,23 +24,24 @@ export interface UseBoundSessionArgs {
  */
 export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmissionRef, projectId, projects, propSessionId, setBoundSessionId, tasks, threads }: UseBoundSessionArgs) {
   const split = useWorkbenchSplit()
+  const projectBinding = useProjectWorkflowBinding(projectId)
   /** 打开的哪个项目 —— 从一级目录传下来的 id 解析。
       ⚠️ 必须用传入的目录：对话视图里新建的项目只存在于内存态，
         拿静态 PROJECTS 查不到会静默落回第一个种子项目（顶栏名字对不上）。 */
   const catalog = projects?.length ? projects : PROJECTS
   const project = catalog.find((p) => p.id === projectId) ?? catalog[0]
-  /* 当前项目的工作流实例：没有就按默认 Prompt-first 建一个。
-     左栏「待你决定」与执行确认都挂在它上面 —— 这是数据源，不是装饰。
-     Prompt-first 主干是 提示词 → 创作与渲染 → 看片与修改；
-     看片节点的 checks 就是「等你决定」的真实载体。 */
-  const [workflow, setWorkflow] = useState(() => {
-    if (!projectId) return null
-    const existing = workflowService.listWorkflows().find((w) => w.projectId === projectId)
-    if (existing) return existing
-    return workflowService.createFromPath('prompt-first', 'general', project?.name ?? '未命名创作', { projectId })
-  })
+  /* 项目明确绑定优先；读取未完成时不另建工作流，以免刷新或保存旧定义改变当前制作依据。 */
+  const [workflowTick, setWorkflowTick] = useState(0)
+  const workflow = useMemo(() => {
+    void workflowTick
+    if (!projectId || projectBinding.loading || projectBinding.error) return null
+    const list = workflowService.listWorkflows().filter(w => w.projectId === projectId)
+    return projectBinding.binding
+      ? list.find(w => w.id === projectBinding.binding?.workflowId) ?? null
+      : list[0] ?? null
+  }, [projectId, projectBinding.binding, projectBinding.loading, projectBinding.error, workflowTick])
   const refreshWorkflow = () => {
-    if (workflow) setWorkflow(workflowService.getWorkflow(workflow.id))
+    setWorkflowTick(value => value + 1)
   }
   /* 待你决定：本项目所有工作流里真正等你拍板的节点。
      Prompt-first 的看片结论 + Structured 的门禁（Gate，pending 态）。

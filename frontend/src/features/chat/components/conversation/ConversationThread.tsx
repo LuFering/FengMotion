@@ -110,9 +110,9 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
       )}
       {userMessages.length === 0 && !activeIsServer && sessionDraft.draft.intentAction !== 'query' && (
         <div className="cv3-start-empty">
-          <h2>把想法做成视频</h2>
+          <h2>{props.openProject ? '在当前项目开始对话' : '把想法做成视频'}</h2>
           <div>
-            <Button disabled={projectPending || props.projectsLoading} onClick={() => void startCreationFromEmpty()}>{projectPending ? '正在准备项目…' : props.openProject ? '在当前项目开始制作' : '新建项目开始制作'}</Button>
+            <Button disabled={projectPending || props.projectsLoading} onClick={() => void startCreationFromEmpty()}>{projectPending ? '正在准备对话…' : props.openProject ? '新建对话' : '新建项目并创建对话'}</Button>
             <Button variant="ghost" disabled={projectPending} onClick={() => { sessionDraft.updateDraft({ intentAction: 'query' }); setEntryNote({ sessionId: props.activeSessionId, text: '先在本页梳理想法，不制作视频；对话刷新后不保留。' }) }}>先聊想法</Button>
           </div>
         </div>

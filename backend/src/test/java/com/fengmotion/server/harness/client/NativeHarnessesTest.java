@@ -35,6 +35,7 @@ for line in sys.stdin:
   print(json.dumps({'id':f['id'],'result':{'thread':{'id':'test'}}}),flush=True)
  if m=='turn/start':
   assert len(p['input'])==2 and p['input'][1]['type']=='image'
+  assert 'sandboxPolicy' not in p
   print(json.dumps({'method':'item/agentMessage/delta','params':{'delta':'ok'}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','text':'ok'}}}),flush=True)
   print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'completed'}}}),flush=True)
@@ -47,6 +48,31 @@ for line in sys.stdin:
         String reply = harness.run(new NativeHarnesses.Selection("codex", "b", null), dir, "hello",
             List.of(new DshSdkSession.InlineImage("abcd", "image/png")), new Listener(progress), Duration.ofSeconds(5), process -> {});
         assertEquals("ok", reply); assertEquals("ok", progress.toString());
+    }
+    @Test void creationAllowsRenderNetworkingWithoutFullFilesystemAccess() throws Exception {
+        var harness = adapter("codex", """
+import sys,json,os
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/start':
+  assert p['sandbox']=='workspace-write' and p['approvalPolicy']=='never'
+  print(json.dumps({'id':f['id'],'result':{'thread':{'id':'creation'}}}),flush=True)
+ if m=='turn/start':
+  policy=p['sandboxPolicy']
+  assert policy['type']=='workspaceWrite' and policy['networkAccess'] is True
+  assert policy['writableRoots']==[os.getcwd()]
+  assert policy['excludeTmpdirEnvVar'] is False and policy['excludeSlashTmp'] is False
+  print(json.dumps({'method':'item/agentMessage/delta','params':{'delta':'正在处理画面。'}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'progress','phase':'commentary','text':'正在处理画面。'}}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'render ready'}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'completed'}}}),flush=True)
+""");
+        var progress = new StringBuilder();
+        assertEquals("render ready", harness.runCreation(new NativeHarnesses.Selection("codex", "a", null), dir,
+                "make a film", List.of(), new Listener(progress), Duration.ofSeconds(5), process -> {}));
+        assertEquals("正在处理画面。", progress.toString(), "阶段说明仍保留在过程流，最终回复不再重放全文");
     }
     @Test void claudeUsesItsOwnCatalogAndSelectedModel() throws Exception {
         var harness = adapter("claude", """

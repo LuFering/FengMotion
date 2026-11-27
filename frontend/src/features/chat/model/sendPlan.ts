@@ -30,7 +30,7 @@ export type ComposeMode = 'modify' | 'ask'
 export type SendPlan =
   | { kind: 'ask' }
   | { kind: 'modify'; scope: 'project' | 'target'; target: TargetSnapshot | null }
-  | { kind: 'blocked'; reason: 'missing_target' | 'missing_project' | 'unsaved_session' }
+  | { kind: 'blocked'; reason: 'missing_target' | 'missing_project' | 'missing_session' | 'unsaved_session' }
 
 export interface SendPlanInput {
   targetSnapshot: TargetSnapshot | null
@@ -39,6 +39,8 @@ export interface SendPlanInput {
   continuationScopeMode?: 'target_required' | 'whole_confirmed' | null
   /** 会话是否已归属项目。凡是真正发请求的地方都必须传真实值。缺省视为有。 */
   hasProject?: boolean
+  /** 项目已选中，但还没有创建/选择对话时为 false；不同于保存失败的本地会话。 */
+  hasSession?: boolean
   /** 会话是否已经是服务端会话（`origin: 'server'`）。缺省视为是。 */
   isServerSession?: boolean
 }
@@ -51,7 +53,7 @@ export function selectedComposeMode(targetSnapshot: TargetSnapshot | null | unde
 
 /** 解析这次发送的真实去向（唯一实现）。 */
 export function resolveSendPlan(input: SendPlanInput): SendPlan {
-  const { targetSnapshot, draftIntent, continuationScopeMode, hasProject = true, isServerSession = true } = input
+  const { targetSnapshot, draftIntent, continuationScopeMode, hasProject = true, hasSession = true, isServerSession = true } = input
 
   if (selectedComposeMode(targetSnapshot, draftIntent) === 'ask') return { kind: 'ask' }
 
@@ -59,6 +61,7 @@ export function resolveSendPlan(input: SendPlanInput): SendPlan {
     return { kind: 'blocked', reason: 'missing_target' }
   }
   if (!hasProject) return { kind: 'blocked', reason: 'missing_project' }
+  if (!hasSession) return { kind: 'blocked', reason: 'missing_session' }
   if (!isServerSession) return { kind: 'blocked', reason: 'unsaved_session' }
 
   /* 范围按快照的**真实** scope：快照本身也可能是整片工程（scope: 'project'）。 */
@@ -108,6 +111,9 @@ export function describeSendPlan(plan: SendPlan): SendPlanCopy {
       }
       if (plan.reason === 'unsaved_session') {
         return { label: '请先保存会话', detail: '这条会话还没保存到项目，无法发起工程修改', tone: 'blocked' }
+      }
+      if (plan.reason === 'missing_session') {
+        return { label: '请先创建或选择对话', detail: '项目已选中，创建对话后即可发送制作需求', tone: 'blocked' }
       }
       return { label: '请先关联项目', detail: '这条会话还没有归属项目，无法发起工程修改', tone: 'blocked' }
     case 'modify':

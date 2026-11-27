@@ -373,7 +373,7 @@ export function Home(props: {
       return
     }
     if (currentWorkdir && !props.projects?.some((project) => project.path === currentWorkdir.path)) {
-      setStartError('这个目录尚未关联视频项目。请在目录菜单选择“新建视频项目”或一个已有项目。')
+      setStartError('这个目录尚未关联视频项目。请在目录菜单选择“发送时新建项目”或一个已有项目。')
       return
     }
     /* 点「开始」即发送：上层建好项目/会话后切到对话页，附件就绪即自动发出这一条；
@@ -460,6 +460,7 @@ export function Home(props: {
               <span className="hf-brandstart">开始创作</span>
             </div>
             <HomeComposer
+              projectId={props.projects?.find((project) => project.path === currentWorkdir?.path)?.id ?? null}
               addFiles={addFiles}
               attachments={attachments}
               currentPrefs={currentPrefs}

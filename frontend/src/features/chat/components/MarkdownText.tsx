@@ -23,6 +23,7 @@ import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { splitMarkdownBlocks } from '@/features/chat/model/markdownBlocks'
+import { isInternalAssistantLink } from '@/features/chat/model/assistantLink'
 import '@/features/chat/styles/components/markdown.css'
 
 /* remark-breaks 是必需的：Markdown 规范里单个换行不算换行，必须空一行才是新段落。
@@ -208,7 +209,7 @@ function escapeAttr(s: string) {
 function markdownComponents(streaming: boolean): Components {
   return {
     /* 链接一律新窗口打开，并且不带 opener —— 回复里的链接不该拿到本窗口的引用 */
-    a: ({ href, children }: { href?: string; children?: ReactNode }) => (
+    a: ({ href, children }: { href?: string; children?: ReactNode }) => isInternalAssistantLink(href) ? <span>{children}</span> : (
       <a href={href} target="_blank" rel="noreferrer noopener">
         {children}
       </a>

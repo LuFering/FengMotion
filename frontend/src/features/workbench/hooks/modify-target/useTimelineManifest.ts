@@ -87,7 +87,8 @@ export function useTimelineManifest({ backendCapability, capturedPreview, docume
     viewedPreview,
     capturedPreview.current,
     previewDuration,
-    timelineManifest
+    timelineManifest,
+    { projectId, snapshot: sessionDraft.draft.targetSnapshot }
   )
   const isContinuationTargetRequired = sessionDraft.draft.continuationScopeMode === 'target_required'
   const hasValidExecutableTarget = targetEvaluation.status === 'valid_frame' || targetEvaluation.status === 'valid_span'

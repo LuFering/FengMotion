@@ -4,6 +4,8 @@
 
 ## 最近本机更新
 
+2026-11-28 R10 源码准备：原生影片桥、接入工具随 `remotion/kit` 打包，运行依赖补入与开发态同版的 GSAP、Tailwind 编译/扫描、真实产品组件及其 CSS/字体依赖，供导入的 React 产品影片编辑后重建使用。此条是资源准备改动；本轮桌面安装更新及三片出片验收仍待完成。
+
 2026-11-28：已安装 Linux 用户级应用更新到集成源码 `dbef3ec`，前端、全部壳模块、JAR/JRE、Remotion/kit v2、live-preview、工作流、特效源码、转写工具和 Electron 同步。安装版使用独立配置与测试项目启动自带后端，新左栏与引用交互已查验；不是新的发行包或跨平台验收。当前日常桌面窗口显式连接开发后端8090，与浏览器共用一个后端，避免两个进程写同一份数据。详见[更新记录](../frontend/docs/dev/2026-11-28-本机开发与桌面更新.md)。
 
 ## 开发与打包
@@ -51,3 +53,17 @@ npm run dist:linux     # 构建前端并打包 Linux AppImage
 未验证：安装态界面里的悬停预览（卡片列表为空）、导入静帧（`--stills`）、离线时的字体加载、Windows / macOS。
 
 用临时目录实测安装包、不碰真实数据：Linux 下设置 `XDG_CONFIG_HOME=<临时目录>` 再启动 AppImage，`userData` 与后端数据目录都会落在那里。
+
+## 原生产品影片构建依赖（2026-11-28）
+
+`prepare-backend-resources.mjs` 为 `resources/remotion/package.json` 显式写入以下直接依赖，版本逐包读取 `frontend/node_modules/<包名>/package.json`，不写前端声明中的范围版本：
+
+- 构建入口：已有的 `esbuild`、`react`、`react-dom`，以及 `gsap`、`@tailwindcss/node`、`@tailwindcss/oxide`。
+- 真实产品组件 imports：`@untitledui/icons`、`class-variance-authority`、`cn`、`media-icons`、`radix-ui`。
+- 产品 CSS imports：`tailwindcss`、`tw-animate-css`、`shadcn`（`shadcn/tailwind.css`）、`@fontsource-variable/geist`（本地字体）。
+
+这些依赖由资源准备阶段的 npm 安装解析传递依赖和当前目标平台的原生包（包括 Tailwind 扫描器）；不把产品或上游技能源码复制进 kit，也不为影片安装 Vite、Playwright 等未用到的工具。静态发布页已将 JS、CSS 与字体打包，播放或渲染成片本身不再解析这组构建包；修改保留源码后重新构建仍需要它们。
+
+本轮已通过（Linux x64 隔离技术夹具）：15 个直接依赖从独立安装目录解析；原生适配器构建复制的保留稿，6 个真实产品组件进入 bundle，CSS 经 Tailwind 编译且 5 份本地字体文件齐全；修改夹具的保留 CSS 后再次重建，发布 CSS 更新且 JS 不变。技术验证不代表影片质量验收。
+
+窄测试可单独执行 `node --test desktop/scripts/prepare-backend-resources.test.mjs`（仓库根目录），只核验依赖清单与版本。本轮该测试 4 项、桌面壳编译与文档同步检查均已通过；全资源构建、桌面部署及 Windows / macOS 验证未执行。已安装桌面尚未据此更新。

@@ -25,9 +25,10 @@ const positions = new Map<string, { top: number; follow: boolean }>()
  * @param scrollRef  滚动容器
  * @param contentRef 会变高的内容容器
  * @param key        阅读位置按它分开记；不传就不记
+ * @param revealSelector 新出现的交互卡片；仅跟随最新时定位首张卡头，随后暂停贴底
  * @returns away：是否已翻离底部（显示「回到最新」）；toBottom：恢复跟随并回到底部
  */
-export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, contentRef: RefObject<HTMLElement | null>, key?: string | null) {
+export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, contentRef: RefObject<HTMLElement | null>, key?: string | null, revealSelector?: string) {
   const followRef = useRef(true)
   const lastTopRef = useRef(0)
   /** 等待恢复的阅读位置；非 null 时不保存位置、不判定跟随 */
@@ -35,6 +36,8 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
   const keyRef = useRef<string | null>(null)
   const showTimer = useRef<number | undefined>(undefined)
   const restoreTimer = useRef<number | undefined>(undefined)
+  /** 一轮占位换成存档消息时卡片可能重挂载，按稳定身份记住，不能再次抢阅读位置。 */
+  const revealed = useRef(new Map<string, Set<string>>())
   const [away, setAway] = useState(false)
 
   const setFollow = useCallback((follow: boolean) => {
@@ -66,10 +69,16 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     if (!el) return
     /* 用户自己动手了：不再替他放回旧位置 */
     const takeOver = () => { restoreRef.current = null }
+    const onWheel = (e: WheelEvent) => {
+      takeOver()
+      /* wheel 的默认滚动可能晚于卡片挂载；收到上翻意图就先停跟随，不等 scroll。 */
+      if (e.deltaY < 0) setFollow(false)
+    }
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (READING_KEYS.has(e.key)) takeOver()
+      if (!e.defaultPrevented && (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home')) setFollow(false)
     }
     const onScroll = () => {
       const top = el.scrollTop
@@ -79,13 +88,13 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
       if (keyRef.current) positions.set(keyRef.current, { top, follow })
       if (follow !== followRef.current) setFollow(follow)
     }
-    el.addEventListener('wheel', takeOver, { passive: true })
+    el.addEventListener('wheel', onWheel, { passive: true })
     el.addEventListener('touchstart', takeOver, { passive: true })
     el.addEventListener('pointerdown', takeOver, { passive: true })
     window.addEventListener('keydown', onKey)
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => {
-      el.removeEventListener('wheel', takeOver)
+      el.removeEventListener('wheel', onWheel)
       el.removeEventListener('touchstart', takeOver)
       el.removeEventListener('pointerdown', takeOver)
       window.removeEventListener('keydown', onKey)
@@ -97,15 +106,39 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     const el = scrollRef.current
     const content = contentRef.current
     if (!el || !content || typeof ResizeObserver === 'undefined') return
+    const revealNewCard = () => {
+      if (!revealSelector) return
+      const owner = keyRef.current ?? '__draft__'
+      let seen = revealed.current.get(owner)
+      if (!seen) { seen = new Set(); revealed.current.set(owner, seen) }
+      const cards = [...content.querySelectorAll<HTMLElement>(revealSelector)]
+      const fresh = cards.filter((card) => {
+        const id = card.dataset.questionForm
+        if (!id || seen.has(id)) return false
+        seen.add(id)
+        return true
+      })
+      /* 上翻或恢复阅读位置时只登记身份，不事后补滚；用户的阅读优先。 */
+      if (!fresh.length || !followRef.current || restoreRef.current !== null) return
+      const top = Math.max(0, el.scrollTop + fresh[0].getBoundingClientRect().top - el.getBoundingClientRect().top - 24)
+      /* 先暂停，再改位置：同一帧的 ResizeObserver 也不能把长卡拉回末尾。 */
+      setFollow(false)
+      el.scrollTop = top
+      lastTopRef.current = el.scrollTop
+      if (keyRef.current) positions.set(keyRef.current, { top: el.scrollTop, follow: false })
+    }
+    const mutations = revealSelector && typeof MutationObserver !== 'undefined' ? new MutationObserver(revealNewCard) : null
+    mutations?.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-question-form-interactive'] })
     const observer = new ResizeObserver(() => {
+      revealNewCard()
       if (restoreRef.current !== null) { tryRestore(); return }
       if (followRef.current) el.scrollTop = el.scrollHeight
     })
     observer.observe(content)
     // 窗口或输入区高度变化也改变可见底部；仅跟随状态下保持最新，阅读历史不抢滚动。
     observer.observe(el)
-    return () => observer.disconnect()
-  }, [scrollRef, contentRef, tryRestore])
+    return () => { observer.disconnect(); mutations?.disconnect() }
+  }, [scrollRef, contentRef, tryRestore, revealSelector, setFollow])
 
   /* 换会话：原来贴底（或第一次来）就到底部跟随；原来翻在中间就等内容长出来放回原处。
      不在这里立刻恢复：这一刻列表里多半还是上一条会话的内容，按它的高度放会被新内容夹掉。 */

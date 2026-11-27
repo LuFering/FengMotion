@@ -16,6 +16,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(import.meta.dirname, '..')
 /* 单仓两目录：后端在同级的 backend/。合仓前这里是 ../FengMotion-backend，
@@ -57,6 +58,15 @@ const KIT_RUNTIME_PACKAGES = ['@remotion/captions', '@remotion/media-utils']
 const REMOTION_RUNTIME_PACKAGES = ['@remotion/bundler', '@remotion/renderer', '@remotion/player', 'remotion', '@remotion/google-fonts',
   ...KIT_RUNTIME_PACKAGES]
 const PREVIEW_RUNTIME_PACKAGES = ['esbuild', '@babel/core', '@babel/parser', 'react', 'react-dom']
+/* 原生 React/GSAP 产品影片保留真实组件与 CSS，编辑后仍需按源技能重建。
+   esbuild、React/ReactDOM 由 PREVIEW_RUNTIME_PACKAGES 提供；这里补 Tailwind 编译/扫描、
+   组件 imports 与 CSS imports（shadcn 只用 tailwind.css、Geist 为本地字体）。
+   不复制产品/技能源码进 kit；包版本从 frontend/node_modules 取，避免安装态与开发态漂移。 */
+const NATIVE_RUNTIME_PACKAGES = [
+  'gsap', '@tailwindcss/node', '@tailwindcss/oxide', 'tailwindcss',
+  '@untitledui/icons', 'class-variance-authority', 'cn', 'media-icons', 'radix-ui',
+  'tw-animate-css', 'shadcn', '@fontsource-variable/geist',
+]
 const livePreviewSrc = path.resolve(repoRoot, '..', 'frontend', 'live-preview')
 const livePreviewOut = path.join(outRoot, 'live-preview')
 /* 特效库原始源码：卡片预览视频与导入静帧（render-fx-preview.mjs）都从这里 bundle。
@@ -201,6 +211,26 @@ function buildJre() {
   ], repoRoot)
 }
 
+/** 可独立核验运行依赖清单，不执行 Maven、资源复制或安装。 */
+export function createRemotionRuntimePackage(frontendModules = path.resolve(repoRoot, '..', 'frontend', 'node_modules')) {
+  return {
+    name: 'fengmotion-remotion-runtime',
+    private: true,
+    version: '0.0.0',
+    dependencies: {
+      ...Object.fromEntries(REMOTION_RUNTIME_PACKAGES.map((name) => [name, REMOTION_VERSION])),
+      ...Object.fromEntries([...PREVIEW_RUNTIME_PACKAGES, ...NATIVE_RUNTIME_PACKAGES].map((name) => {
+        const manifest = path.join(frontendModules, name, 'package.json')
+        const { version } = JSON.parse(readFileSync(manifest, 'utf8'))
+        if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\da-z.-]+)?(?:\+[\da-z.-]+)?$/i.test(version)) {
+          throw new Error(`前端依赖 ${name} 缺少精确版本：${manifest}`)
+        }
+        return [name, version]
+      })),
+    },
+  }
+}
+
 /* ── 3. Remotion 渲染工程 ─────────────────────────────────── */
 function buildRemotion() {
   console.log('\n[3/8] 打包 Remotion 渲染工程')
@@ -231,21 +261,9 @@ function buildRemotion() {
      打包应用渲染报 Cannot find module。unpacked 测试能过是因为它蹭到了
      desktop/node_modules 的完整依赖树，AppImage 里是隔离的，不会侥幸。
      版本锁在这里，避免随 desktop 依赖漂移。 */
-  const deps = REMOTION_RUNTIME_PACKAGES.map((p) => `${p}@${REMOTION_VERSION}`)
-  const pkgJson = {
-    name: 'fengmotion-remotion-runtime',
-    private: true,
-    version: '0.0.0',
-    dependencies: {
-      ...Object.fromEntries(REMOTION_RUNTIME_PACKAGES.map((name) => [name, REMOTION_VERSION])),
-      ...Object.fromEntries(PREVIEW_RUNTIME_PACKAGES.map((name) => {
-        const manifest = path.resolve(repoRoot, '..', 'frontend', 'node_modules', name, 'package.json')
-        return [name, JSON.parse(readFileSync(manifest, 'utf8')).version]
-      })),
-    },
-  }
+  const pkgJson = createRemotionRuntimePackage()
   writeFileSync(path.join(remotionOut, 'package.json'), JSON.stringify(pkgJson, null, 2) + '\n')
-  console.log(`  安装运行依赖：${deps.join(', ')}`)
+  console.log(`  安装运行依赖：${Object.entries(pkgJson.dependencies).map(([name, version]) => `${name}@${version}`).join(', ')}`)
   if (process.env.npm_execpath && existsSync(process.env.npm_execpath)) {
     run(process.execPath, [process.env.npm_execpath, 'install', '--omit=dev', '--no-audit', '--no-fund'], remotionOut)
   } else {
@@ -435,7 +453,7 @@ function verify() {
   const entry = path.join(remotionOut, 'src', 'index.tsx')
   if (!existsSync(renderScript)) throw new Error(`缺少 Remotion 渲染脚本：${renderScript}`)
   if (!existsSync(entry)) throw new Error(`缺少 Remotion 工程入口：${entry}`)
-  for (const pkg of [...REMOTION_RUNTIME_PACKAGES, ...PREVIEW_RUNTIME_PACKAGES]) {
+  for (const pkg of [...REMOTION_RUNTIME_PACKAGES, ...PREVIEW_RUNTIME_PACKAGES, ...NATIVE_RUNTIME_PACKAGES]) {
     if (!existsSync(path.join(remotionModulesOut, pkg))) {
       throw new Error(`缺少 Remotion 运行依赖：${pkg}`)
     }
@@ -491,12 +509,14 @@ function verify() {
   }
 }
 
-buildJar()
-buildJre()
-buildRemotion()
-buildWorkflowTools()
-buildFxSources()
-buildFfmpeg()
-buildAsrTool()
-verify()
-console.log('\n打包资源已就绪：electron/resources/')
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  buildJar()
+  buildJre()
+  buildRemotion()
+  buildWorkflowTools()
+  buildFxSources()
+  buildFfmpeg()
+  buildAsrTool()
+  verify()
+  console.log('\n打包资源已就绪：electron/resources/')
+}

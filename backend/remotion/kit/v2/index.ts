@@ -47,6 +47,12 @@ export {planShots, coverageGaps, checkFits} from './plan'
 export type {ShotSpan, PlanShotsInput, FitCheck} from './plan'
 export {splitCjk, markKeywords, stripClausePunctuation} from './text'
 
+/* 原生 HTML / Canvas / DOM 页面：sandbox iframe + async postMessage seek。 */
+export {NativeFilm} from './NativeFilm'
+export type {NativeFilmProps} from './NativeFilm'
+export {buildNativePageDocument} from './native-page-bridge'
+export type {NativePageHandler, NativePageTimeUnit, NativePageBridgeOptions} from './native-page-bridge'
+
 /* 口播 */
 export {TikTokCaptions} from './TikTokCaptions'
 export type {TikTokCaptionsProps, CaptionPosition} from './TikTokCaptions'

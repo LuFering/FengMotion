@@ -194,6 +194,7 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
                   <QuestionFormCard
                     key={i}
                     form={seg.form}
+                    revealKey={`${m.taskId ?? m.id}:${i}:${seg.form.id}`}
                     interactive={!formAnswered && !chosenSketch && !pending && isLast && Boolean(send)}
                     answered={formAnswered || Boolean(chosenSketch)}
                     answerMessage={nextUserText}

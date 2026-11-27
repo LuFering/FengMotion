@@ -19,6 +19,7 @@ import {
 import { Button } from '@/shared/ui/button'
 import { ViewSwitch } from '@/shared/components/ViewSwitch'
 import type { ProjectSummary } from '@/features/project/model/projects'
+import { conversationSendBlock, resolveConversationBinding } from '@/features/project/model/conversationBinding'
 import { getSessionDraft, setSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { applyListUpdate, resolveAttachmentBox, sameAttachmentOwner, type AttachmentBox } from '@/features/chat/model/draft/draftSync'
 import { isEquivalentAttachments } from '@/features/chat/model/draft/draftEquivalence'
@@ -59,7 +60,7 @@ export interface ConversationProps {
   chat: ChatState
   projects: ProjectSummary[]
   openProject: string | null
-  onSelectProject: (id: string) => void
+  onSelectProject: (id: string | null) => void
   /** 左栏直建项目（dsh workspace.create 语义：不弹表单，建完就地改名） */
   onNewProject: () => Promise<{ id: string; name: string }>
   /** 左栏行内改名（Enter/失焦提交，Esc 放弃） */
@@ -85,7 +86,15 @@ export interface ConversationProps {
   onDeleteProject?: (projectId: string) => Promise<void>
 }
 
-export function Conversation(props: ConversationProps) {
+export function Conversation(routeProps: ConversationProps) {
+  /* 项目路由是当前目标。切换期间残留的旧会话不参与消息、草稿或发送，
+     而不是把旧会话的项目反过来当作当前项目。 */
+  const binding = resolveConversationBinding(routeProps.openProject, routeProps.activeSessionId, routeProps.threads.sessions)
+  const selectionBlocked = binding.status === 'loading' || binding.status === 'mismatch'
+  const props = selectionBlocked ? { ...routeProps, activeSessionId: null, homeTransfer: null } : routeProps
+  const activeThread = binding.thread
+  const bindingRef = useRef(binding)
+  bindingRef.current = binding
   const { chat } = props
   const [projectPending, setProjectPending] = useState(false)
   const submissionInFlight = useRef(false)
@@ -234,7 +243,6 @@ export function Conversation(props: ConversationProps) {
   /** 当前会话是否来自服务端。服务端会话：消息历史与发送都走真实接口；
       回复（SSE）后端已就绪但 Agent 未接入，会如实返回 agent_unavailable，
       所以这类会话不发演示回复 —— 演示回复只能属于「仅本页」的草稿会话。 */
-  const activeThread = props.threads.sessions.find((t) => t.id === props.activeSessionId) ?? null
   const activeIsServer = activeThread?.origin === 'server'
   const sessionDraft = useSessionDraft(activeThread?.projectId, props.activeSessionId)
   /* 「本轮未改动工程」按轮次读共享 store —— 与工作台侧栏同一份数据 */
@@ -477,7 +485,10 @@ export function Conversation(props: ConversationProps) {
   }, [chat.messages, props.activeSessionId])
 
   /* 工作台对话 tab 的 intro 免责句不属于创作会话，对话视图里滤掉 */
-  const messages = useMemo(() => messagesForSession(chat.messages, props.activeSessionId, activeIsServer), [chat.messages, props.activeSessionId, activeIsServer])
+  const messages = useMemo(() => selectionBlocked || (props.openProject && !activeThread)
+    ? []
+    : messagesForSession(chat.messages, props.activeSessionId, activeIsServer),
+  [chat.messages, props.activeSessionId, props.openProject, activeIsServer, activeThread, selectionBlocked])
   /**
    * 当前这轮实时推理的文本。
    *
@@ -547,12 +558,8 @@ export function Conversation(props: ConversationProps) {
     }
   }
   const firstBrief = userMessages[0]?.text ?? ''
-  /* 顶栏的项目与会话必须是同一个对象：有当前会话时一律取它所属的项目，
-     不取 openProject —— 在切换器里只展开别的项目、还没选会话时，openProject 已经变了，
-     会拼出「新项目头像 + 旧项目会话名」。没有当前会话时才退回 openProject。 */
-  const currentProject = activeThread
-    ? props.projects.find((p) => p.id === activeThread.projectId) ?? null
-    : props.projects.find((p) => p.id === props.openProject) ?? null
+  /* 会话已在入口按项目核对；没有匹配会话时只显示当前项目，不回退到旧项目。 */
+  const currentProject = props.projects.find((p) => p.id === props.openProject) ?? null
   const title = currentProject?.name ?? (usableName(firstBrief).slice(0, 14) || '未命名创作')
   const headTitle = activeThread && !isUntitledSession(activeThread) ? sessionDisplayTitle(activeThread) : title
   /* 会话名与项目名相同（未命名会话兜底成项目名）时只写一次 */
@@ -689,7 +696,7 @@ export function Conversation(props: ConversationProps) {
      翻离底部时显示 dsh 那个 34px 的「回到最新」圆钮。 */
   const viewRef = useRef<HTMLDivElement>(null)
   /* 按会话记阅读位置：切走再切回，原来贴底就回到底部，原来翻在中间就放回原处 */
-  const { away: awayFromBottom, toBottom } = useScrollFollow(scrollRef, viewRef, props.activeSessionId)
+  const { away: awayFromBottom, toBottom } = useScrollFollow(scrollRef, viewRef, props.activeSessionId, '[data-question-form-interactive="true"]')
   const backToBottom = useCallback(() => toBottom('smooth'), [toBottom])
   /* 发出新一轮时回到底部，让人看着这一轮从头执行。切回仍在跑的会话也会把 pending 置回 true，
      那不是新一轮，跳过这一次（见 resumeRoundRef）。
@@ -719,7 +726,17 @@ export function Conversation(props: ConversationProps) {
   const { startServerReply, stopReply } = useServerReply({ activeSessionRef, activeThread, backendModels, chat, clearRoundTrace, deliverablesRef, effectiveEffort, effectiveModel, harnessId, lastUserId, loadMessages, messages, props, selectedHarness, setAgentPhase, setBreakdown, setContextUsed, setContextWindow, setJobs, setPending, setPendingStartedAt, setReplyNote, setStopping, setToolsTokens, setUnfinishedReply, setUsage, streamStopRef })
 
   /** 发送失败的原因（人话优先；网络/未找到/内容不合规各有说法）。 */
-  const { send, retrySaveReply, retryLastRound, submit } = useSendMessage({ activeIsServer, activeSessionRef, activeThread, attachments, chat, effectiveEffort, effectiveModel: requestModel, harnessId, idemKeyRef, idemTextRef, inputRef, messages, mountedRef, pending, projectPending, props, replySaveRetry, selectedHarness, servedRef, sessionDraft, setAttachments, setPending, setReplySaveRetry, setSendError, setStageLeadVersion, setSubmitting, startServerReply, submissionInFlight })
+  const { send: sendMessage, retrySaveReply, retryLastRound: retryRound, submit: submitMessage } = useSendMessage({ activeIsServer, activeSessionRef, activeThread, attachments, chat, effectiveEffort, effectiveModel: requestModel, harnessId, idemKeyRef, idemTextRef, inputRef, messages, mountedRef, pending, projectPending, props, replySaveRetry, selectedHarness, servedRef, sessionDraft, setAttachments, setPending, setReplySaveRetry, setSendError, setStageLeadVersion, setSubmitting, startServerReply, submissionInFlight })
+  const maySend = () => {
+    const reason = conversationSendBlock(bindingRef.current, binding)
+    if (!reason) return true
+    setSendError(reason)
+    return false
+  }
+  /* 输入框、提问卡、首页交接与重试都先核对项目/会话身份；只提问也不能误发到旧会话。 */
+  const send: typeof sendMessage = (text) => maySend() ? sendMessage(text) : 'rejected'
+  const submit: typeof submitMessage = (text) => maySend() ? submitMessage(text) : 'rejected'
+  const retryLastRound = () => { if (maySend()) retryRound() }
   /* 消息里的发送入口（提问卡提交、样帧选择等）：发出去就回到底部恢复跟随。
      不只靠上面「pending 变 true」那条：用户为填表往上翻过、跟随已关，
      而 pending 的变化可能被「接上旧的一轮」吞掉或晚到，这一轮就看不到从头执行。 */
@@ -822,6 +839,7 @@ export function Conversation(props: ConversationProps) {
        归属：行内按钮给了就用它，否则沿用当前项目（在项目里开新对话，
        默认还是这个项目的活）；都没有就落未分组，之后可拖过去。 */
     const projectId = intoProject === undefined ? props.openProject : intoProject
+    if (intoProject !== undefined) props.onSelectProject(projectId)
     /* 创建完成前先不锁 loadedRef：会话要等拿到 id 后才能装消息。
        只有服务端创建成功才锁；失败时选中的是可继续输入的本地草稿，
        若锁上会跳过「装载即清空」，上一会话的消息会留在下面。 */
@@ -874,8 +892,10 @@ export function Conversation(props: ConversationProps) {
       })
       setSessionDraft(prepared.projectId, prepared.sessionId, { text, attachments: files, intentAction: 'modify' })
       props.onSelectProject(prepared.projectId)
+      /* 项目切换回调可能仍持有创建前的列表；最后显式选中刚创建的会话。 */
+      props.threads.setActiveId(prepared.sessionId)
       preparedEmptyProject.current = null
-      setEntryNote({ sessionId: prepared.sessionId, text: '项目已准备好，写下需求并发送，即可开始制作。' })
+      setEntryNote({ sessionId: prepared.sessionId, text: '对话已创建。写下需求并发送，即可开始制作。' })
     } catch (error) {
       setSendError(error instanceof Error ? error.message : '项目尚未准备好，请重试。')
     } finally {
@@ -967,9 +987,9 @@ export function Conversation(props: ConversationProps) {
               entryNote={entryNote}
               getRoundOutcome={getRoundOutcome}
               messages={messages}
-              pending={pending}
+              pending={Boolean(activeThread) && pending}
               pendingStartedAt={pendingStartedAt}
-              projectPending={projectPending}
+              projectPending={projectPending || selectionBlocked}
               props={props}
               replyNote={replyNote}
               replySaveRetry={replySaveRetry}
@@ -1012,8 +1032,8 @@ export function Conversation(props: ConversationProps) {
             imageRef={imageRef}
             messages={messages}
             onPickFiles={onPickFiles}
-            pending={pending}
-            projectPending={projectPending}
+            pending={Boolean(activeThread) && pending}
+            projectPending={projectPending || selectionBlocked}
             props={props}
             selectedHarness={selectedHarness}
             sendError={sendError}
