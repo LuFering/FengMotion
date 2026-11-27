@@ -27,15 +27,17 @@
 .hf-chip-name { flex: 0 1 auto; min-width: 2em; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hf-tx); }
 .hf-chip-size { flex: none; font: 11px var(--hf-mono); color: var(--hf-tx3); white-space: nowrap; }
 /* 用途下拉（用作音频 / 仅参考）放进胶囊：压成 20px 行高，不再撑出胶囊压住大小与关闭（第九轮 N-FE-C） */
-.hf-chip .fm-upload-purpose { height: 20px; padding: 0 2px 0 6px; gap: 3px; border-left: 1px solid var(--hf-line); border-radius: 0; font-size: 11px; }
+.hf-chip .fm-upload-purpose { height: 20px; padding: 0 4px 0 7px; gap: 3px; border: 0; border-left: 1px solid var(--hf-line); border-radius: 0; font-size: 11px; }
+.hf-chip .fm-upload-purpose:hover { background: transparent; }
 .hf-chip .fm-upload-purpose .fm-menubtn-value { max-width: 72px; font-size: 11px; }
 .hf-chip > button { flex: none; }
-.hf-chip button {
+/* 只管关闭按钮：原来写成 .hf-chip button，把用途下拉的触发按钮也压成 16px 方块，文字与箭头竖着叠出胶囊（第九轮 N-FE-C） */
+.hf-chip > button:not(.fm-menubtn) {
   display: grid; place-items: center; width: 16px; height: 16px; padding: 0;
   border: 0; border-radius: 50%; background: transparent; color: var(--hf-tx3); cursor: pointer;
 }
-.hf-chip button:hover { background: var(--hf-line); color: var(--hf-tx); }
-.hf-chip button svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.hf-chip > button:not(.fm-menubtn):hover { background: var(--hf-line); color: var(--hf-tx); }
+.hf-chip > button:not(.fm-menubtn) svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .hf-toast {
   position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%);
   padding: 8px 14px; border: 1px solid var(--hf-line); border-radius: 999px;
