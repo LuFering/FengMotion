@@ -4,7 +4,8 @@
  * 这些组件只「看」音频不「放」音频：声音仍由项目里的 <Audio> 负责。
  */
 import React, {useId} from 'react'
-import {AbsoluteFill, staticFile, useCurrentFrame, useVideoConfig} from 'remotion'
+import {AbsoluteFill, staticFile, useVideoConfig} from 'remotion'
+import {useFilmFrame} from './film'
 import {useAudioData, visualizeAudio} from '@remotion/media-utils'
 
 const resolveSrc = (src: string) => (/^(https?:|data:|blob:|\/)/.test(src) ? src : staticFile(src.replace(/^public\//, '')))
@@ -16,12 +17,14 @@ const pow2 = (n: number) => 2 ** Math.max(4, Math.min(12, Math.round(Math.log2(M
  * 当前帧的频谱（0–1，低频在前）。音频还在解码时返回全 0 数组。
  * 低频能量天然偏大、高频偏小，这里按对数压缩并做轻度均衡，柱子高度更均匀。
  */
-export function useSpectrum(src: string, bars = 48, options: {smoothing?: boolean; offsetFrames?: number} = {}): number[] {
-  const frame = useCurrentFrame()
+export function useSpectrum(src: string, bars = 48, options: {smoothing?: boolean; offsetFrames?: number; songStartMs?: number} = {}): number[] {
+  /* 整片帧号（RC13：放在 Sequence 里也不错位）；截片段时 songStartMs = <SongClip fromMs>，和声音对齐 */
+  const frame = useFilmFrame()
   const {fps} = useVideoConfig()
   const audioData = useAudioData(resolveSrc(src))
   if (!audioData) return new Array(bars).fill(0)
-  const raw = visualizeAudio({fps, frame: frame + (options.offsetFrames ?? 0), audioData, numberOfSamples: pow2(bars * 2), smoothing: options.smoothing ?? true})
+  const songFrame = frame + (options.offsetFrames ?? 0) + Math.round(((options.songStartMs ?? 0) / 1000) * fps)
+  const raw = visualizeAudio({fps, frame: songFrame, audioData, numberOfSamples: pow2(bars * 2), smoothing: options.smoothing ?? true})
   /* 只取前一半（高频段几乎没有内容），重采样到 bars 根 */
   const usable = raw.slice(0, Math.max(bars, Math.floor(raw.length / 2)))
   const out: number[] = []
@@ -51,7 +54,10 @@ export type AudioSpectrumProps = {
   /** 组件宽高（px），默认铺满画面宽、高 30%。 */
   width?: number
   height?: number
+  /** 只为兼容旧写法保留，一般不传（组件已按整片帧号取数）。 */
   offsetFrames?: number
+  /** 截歌曲片段时填 <SongClip> 的 fromMs（毫秒），频谱就和声音对齐。 */
+  songStartMs?: number
   style?: React.CSSProperties
 }
 
@@ -61,11 +67,11 @@ export type AudioSpectrumProps = {
  * @example <AbsoluteFill style={{justifyContent: 'flex-end'}}><AudioSpectrum src="uploads/music.mp3" mirror /></AbsoluteFill>
  */
 export const AudioSpectrum: React.FC<AudioSpectrumProps> = ({src, bars = 48, colors = ['#22E4FF', '#FF3BD4'], glow = 18, heightRatio = 1, mirror = false,
-  width, height, offsetFrames, style}) => {
+  width, height, offsetFrames, songStartMs, style}) => {
   const cfg = useVideoConfig()
   const w = width ?? cfg.width
   const h = height ?? Math.round(cfg.height * 0.3)
-  const values = useSpectrum(src, bars, {offsetFrames})
+  const values = useSpectrum(src, bars, {offsetFrames, songStartMs})
   const uid = `kit-viz-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const [c1, c2] = Array.isArray(colors) ? colors : [colors, colors]
   const gap = (w / bars) * 0.28
@@ -99,11 +105,11 @@ export type AudioWaveformProps = Omit<AudioSpectrumProps, 'bars' | 'mirror' | 'h
  *
  * @example <AudioWaveform src="uploads/music.mp3" colors="#22E4FF" />
  */
-export const AudioWaveform: React.FC<AudioWaveformProps> = ({src, points = 64, colors = ['#22E4FF', '#FF3BD4'], glow = 14, width, height, strokeWidth = 4, offsetFrames, style}) => {
+export const AudioWaveform: React.FC<AudioWaveformProps> = ({src, points = 64, colors = ['#22E4FF', '#FF3BD4'], glow = 14, width, height, strokeWidth = 4, offsetFrames, songStartMs, style}) => {
   const cfg = useVideoConfig()
   const w = width ?? cfg.width
   const h = height ?? Math.round(cfg.height * 0.25)
-  const values = useSpectrum(src, points, {offsetFrames})
+  const values = useSpectrum(src, points, {offsetFrames, songStartMs})
   const uid = `kit-viz-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const [c1, c2] = Array.isArray(colors) ? colors : [colors, colors]
   const pts = values.map((v, i) => [ (i / (points - 1)) * w, h / 2 - (i % 2 ? -1 : 1) * v * h * 0.45 ] as const)
@@ -133,7 +139,10 @@ export type EnergyRingProps = {
   glow?: number
   /** 中间放的东西（Logo、封面、标题）。 */
   children?: React.ReactNode
+  /** 只为兼容旧写法保留，一般不传（组件已按整片帧号取数）。 */
   offsetFrames?: number
+  /** 截歌曲片段时填 <SongClip> 的 fromMs（毫秒），频谱就和声音对齐。 */
+  songStartMs?: number
 }
 
 /**
@@ -141,10 +150,10 @@ export type EnergyRingProps = {
  *
  * @example <EnergyRing src="uploads/music.mp3"><LogoReveal src="uploads/logo.png" /></EnergyRing>
  */
-export const EnergyRing: React.FC<EnergyRingProps> = ({src, radius, bars = 72, colors = ['#22E4FF', '#FF3BD4'], glow = 16, children, offsetFrames}) => {
+export const EnergyRing: React.FC<EnergyRingProps> = ({src, radius, bars = 72, colors = ['#22E4FF', '#FF3BD4'], glow = 16, children, offsetFrames, songStartMs}) => {
   const {width, height} = useVideoConfig()
   const r = radius ?? Math.min(width, height) * 0.22
-  const values = useSpectrum(src, bars / 2, {offsetFrames})
+  const values = useSpectrum(src, bars / 2, {offsetFrames, songStartMs})
   const uid = `kit-viz-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   /* 左右对称：前半圈用频谱，后半圈镜像，接缝不跳 */
   const ring = [...values, ...[...values].reverse()]

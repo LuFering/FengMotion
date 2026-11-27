@@ -58,10 +58,10 @@ export {TalkingCut, PortraitCrop, KeywordCard, LowerThird} from './Talking'
 export type {TalkingCutProps, PortraitCropProps, KeywordCardProps, LowerThirdProps} from './Talking'
 
 /* 音乐 */
-export {msToFrame, frameToMs, parseBeats, beatInterval, beatGrid, downbeatGrid, beatFrames, cutsOnBeats, sections, sectionAt, mergedSections, sectionPlan, energyAt, beatInfoAt, beatHitRate, beatAlignment} from './beats'
+export {msToFrame, frameToMs, parseBeats, beatInterval, beatGrid, downbeatGrid, beatFrames, cutsOnBeats, sections, sectionAt, mergedSections, sectionPlan, energyAt, beatInfoAt, beatHitRate, beatAlignment, clipBeats} from './beats'
 export type {BeatData, BeatSegment, BeatInfo, CutsOnBeatsOptions, SectionRole, Section, SectionSpan} from './beats'
-export {useBeat, useSectionPlan, BeatCut, BeatPulse} from './Beat'
-export type {BeatCutProps, BeatPulseProps} from './Beat'
+export {useBeat, useSectionPlan, BeatCut, BeatPulse, SongClip} from './Beat'
+export type {BeatCutProps, BeatPulseProps, SongClipProps} from './Beat'
 export {AudioSpectrum, AudioWaveform, EnergyRing, useSpectrum} from './AudioViz'
 export type {AudioSpectrumProps, AudioWaveformProps, EnergyRingProps} from './AudioViz'
 export {NeonGrid, Wireframe, ParticleBurst, Shockwave, DropFlash} from './Neon'

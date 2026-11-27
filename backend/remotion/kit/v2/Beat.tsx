@@ -3,7 +3,8 @@
  * 节拍数据格式见 beats.ts 的 BeatData（毫秒）。
  */
 import React, {useMemo} from 'react'
-import {AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig} from 'remotion'
+import {AbsoluteFill, Audio, Sequence, staticFile, useVideoConfig} from 'remotion'
+import {useFilmFrame} from './film'
 import {beatInfoAt, cutsOnBeats, frameToMs, sectionAt, sectionPlan, type BeatData, type BeatInfo, type CutsOnBeatsOptions, type SectionRole, type SectionSpan} from './beats'
 
 /**
@@ -18,12 +19,13 @@ export function useSectionPlan(beats: BeatData): SectionSpan[] {
 
 /**
  * 当前帧的节拍状态：beatIndex、pulse（拍上 1 → 衰减到 0）、isDownbeat、section、energy。
- * 注意：在 Sequence 里调用时帧号是局部的，传 offsetFrames（该 Sequence 的 from）换回整片帧号。
+ * 帧号一律按**整片**算（内部用 useFilmFrame）：放在 BeatCut 子镜头、任意层 Sequence 里都不用再传偏移（RC13）。
+ * offsetFrames 只为兼容旧写法保留，额外再加的帧数，一般不要传。
  *
  * @example const {pulse, energy} = useBeat(beats); <div style={{transform: `scale(${1 + pulse * 0.06 * energy})`}} />
  */
 export function useBeat(beats: BeatData, options: {offsetFrames?: number; decayBeats?: number} = {}): BeatInfo {
-  const frame = useCurrentFrame()
+  const frame = useFilmFrame()
   const {fps} = useVideoConfig()
   return beatInfoAt(beats, frame + (options.offsetFrames ?? 0), fps, {decayBeats: options.decayBeats})
 }
@@ -100,4 +102,56 @@ export const BeatPulse: React.FC<BeatPulseProps> = ({beats, children, scale = 0.
       {children}
     </AbsoluteFill>
   )
+}
+
+export type SongClipProps = {
+  /** 歌曲：public/ 下的相对路径（如 'uploads/song.mp3'）。 */
+  src: string
+  /** 从歌曲第几毫秒开始（整首歌时间）。和 clipBeats 用同一个数。 */
+  fromMs: number
+  /** 到第几毫秒结束（不传就播到片尾）。 */
+  toMs?: number
+  /** 音量 0–1，默认 1。 */
+  volume?: number
+  /** 片头 / 片尾淡入淡出（毫秒），默认 0 / 600：截在歌中间时结尾不戛然而止。 */
+  fadeInMs?: number
+  fadeOutMs?: number
+}
+
+/**
+ * 截一段歌来做短片：只写毫秒，内部按**成片 fps** 换算 trimBefore / trimAfter（RC6：上一轮按源片帧率换算，声音错位）。
+ * 节拍用 clipBeats(beats, {fromMs, toMs})，两边同一组数，切点与声音天然对齐；频谱类组件传 songStartMs={fromMs}。
+ *
+ * @example
+ * <SongClip src="uploads/song.mp3" fromMs={60000} toMs={90000} />
+ * const clip = clipBeats(beats, {fromMs: 60000, toMs: 90000})
+ */
+export const SongClip: React.FC<SongClipProps> = ({src, fromMs, toMs, volume = 1, fadeInMs = 0, fadeOutMs = 600}) => {
+  const {fps, durationInFrames} = useVideoConfig()
+  if (!Number.isFinite(fromMs) || fromMs < 0) throw new Error(`SongClip 的 fromMs 要是 ≥0 的毫秒数，收到 ${fromMs}。从第 60 秒开始写 fromMs={60000}。`)
+  if (toMs !== undefined && !(toMs > fromMs)) throw new Error(`SongClip 的 toMs（${toMs}）必须大于 fromMs（${fromMs}），都是毫秒。`)
+  if (fromMs > 0 && fromMs < 1000 && (toMs ?? 0) < 1000) throw new Error(`SongClip 的区间 ${fromMs}–${toMs} 看起来是秒而不是毫秒；60 秒请写 60000。`)
+  const startFrame = Math.round((fromMs / 1000) * fps)
+  const clipFrames = toMs === undefined ? durationInFrames : Math.max(1, Math.round(((toMs - fromMs) / 1000) * fps))
+  if (toMs !== undefined && clipFrames + 1 < durationInFrames) {
+    warnSongOnce(`SongClip 只截了 ${((toMs - fromMs) / 1000).toFixed(2)} 秒，比成片（${(durationInFrames / fps).toFixed(2)} 秒）短，最后 ${((durationInFrames - clipFrames) / fps).toFixed(2)} 秒没有声音。把 toMs 改大，或片长改成 msToFrame(toMs - fromMs, fps)。`)
+  }
+  const inF = Math.max(0, Math.round((fadeInMs / 1000) * fps))
+  const outF = Math.max(0, Math.round((fadeOutMs / 1000) * fps))
+  const end = Math.min(clipFrames, durationInFrames)
+  return (
+    <Audio src={staticFile(src.replace(/^public\//, ''))} trimBefore={startFrame} trimAfter={startFrame + clipFrames}
+      volume={(f) => {
+        const a = inF > 0 ? Math.min(1, f / inF) : 1
+        const b = outF > 0 ? Math.min(1, Math.max(0, (end - f) / outF)) : 1
+        return volume * a * b
+      }} />
+  )
+}
+
+const songWarned = new Set<string>()
+const warnSongOnce = (msg: string) => {
+  if (songWarned.has(msg)) return
+  songWarned.add(msg)
+  console.warn(`[kit] ${msg}`)
 }
