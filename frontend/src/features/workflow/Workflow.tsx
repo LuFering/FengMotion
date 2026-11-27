@@ -140,7 +140,7 @@ function WorkflowHome(props: {
     return map
   }, [props.runs])
   const q = query.trim().toLocaleLowerCase()
-  const filtered = props.workflows.filter((w) => `${w.name} ${workflowBrief(w)} ${projects.list.find((p) => p.id === w.projectId)?.name ?? ''}`.toLocaleLowerCase().includes(q)
+  const filtered = props.workflows.filter((w) => `${w.name} ${w.path === 'structured' ? '分阶段评估' : '自由创作'} ${workflowBrief(w)} ${projects.list.find((p) => p.id === w.projectId)?.name ?? ''}`.toLocaleLowerCase().includes(q)
     && (filter !== 'used' || recentById.has(w.id))).sort((a, b) => sort === 'name'
       ? a.name.localeCompare(b.name, 'zh-CN')
       : filter === 'used'
@@ -180,7 +180,7 @@ function WorkflowHome(props: {
         const count = w.nodes.filter((n) => n.type !== 'lane').length
         const brief = workflowBrief(w)
         const runState = last ? (last.status === 'completed' ? 'done' : last.status === 'failed' ? 'failed' : last.status === 'running' ? 'running' : last.status === 'awaiting_info' ? 'waiting' : 'idle') : null
-        const projectLabel = w.projectId ? workflowProjectLabel(w.projectId, projects.list, projects.loading, Boolean(projects.error)) : ''
+        const projectLabel = w.projectId ? workflowProjectLabel(w.projectId, projects.list, projects.loading, Boolean(projects.error)) : '未关联项目 · 可演示流程'
         const poster = posterById.get(w.id)
         const meta = [w.path === 'structured' ? '分阶段评估' : '自由创作', `${count} 个节点`, `v${w.revision}`, ...(w.skillPresetMeta ? [`来自 GitHub：${w.skillPresetMeta.sourceRepo}`] : [])]
         const kind = w.path === 'structured' ? '分阶段评估' : '自由创作'
@@ -193,7 +193,7 @@ function WorkflowHome(props: {
             <div className="wf-card-graph"><WorkflowGraphPreview nodes={w.nodes} edges={w.edges}/></div>
           </div>
           <button type="button" className="wf-card-hit" onClick={() => props.onOpen(w.id)} aria-label={`打开工作流：${displayWorkflowName(w.name)}`} />
-          {last && runState && <span className="wf-card-run" data-s={runState}><i className="fm-dot" data-s={runState} />{last.demo ? '演示' : ''}{RUN_STATUS_TXT[last.status] ?? last.status}</span>}
+          {last && runState && <span className="wf-card-run" data-s={runState}><i className="fm-dot" data-s={runState} />{last.demo ? '演示 · ' : ''}{RUN_STATUS_TXT[last.status] ?? last.status}</span>}
           <div className="wf-card-actions" data-confirming={deleting === w.id || undefined}><button type="button" title="复制工作流" aria-label={`复制 ${w.name}`} onClick={() => { try { workflowService.duplicateWorkflow(w.id); props.onChanged(); setNotice(''); toast('已复制工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '复制失败，请重试。') } }}><UiIcon icon={SemIcons.copy} size="sm" /></button><button type="button" title="删除工作流" aria-label={`删除 ${w.name}`} onClick={() => setDeleting(deleting === w.id ? null : w.id)}><UiIcon icon={SemIcons.trash} size="sm" /></button></div>
           <div className="wf-card-body">
             <div className="wf-card-titlerow">
@@ -213,7 +213,7 @@ function WorkflowHome(props: {
               <time dateTime={stamp} title={`${last ? '运行于' : '编辑于'} ${new Date(stamp).toLocaleString('zh-CN')}`}>{fmtTime(stamp, sameMinute)}</time>
             </div>
             {/* 关联项目单独一行：与类型、节点数挤在一行时项目名被截成「Token 科…」 */}
-            {w.projectId && <span className="wf-card-project" title={projectLabel}><UiIcon icon={SemIcons.folder} size="xs" /><span>{projectLabel}</span></span>}
+            {<span className="wf-card-project" title={projectLabel}><UiIcon icon={SemIcons.folder} size="xs" /><span>{projectLabel}</span></span>}
           </div>
           {deleting === w.id && <div className="wf-delete-confirm"><p>删除「{displayWorkflowName(w.name)}」？此操作不可撤销。</p><div><button type="button" className="wf-secondary" onClick={() => setDeleting(null)}>取消</button><button type="button" className="wf-danger" onClick={() => { try { workflowService.deleteWorkflow(w.id); props.onChanged(); setDeleting(null); setNotice(''); toast('已删除工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '删除失败，请重试。') } }}>确认删除</button></div></div>}
         </article>
@@ -273,9 +273,9 @@ function CreatePage(props: { presetsTick: number; onBack: () => void; onOpenPres
       {path === 'structured' && <p className="wf-preset-note">仅评估阶段产物与检查点，不会自动制作视频。</p>}
       {presetLoadWarn && path === 'prompt-first' && <p className="wf-preset-note">{presetLoadWarn}</p>}
       <div className="wf-preset-grid">
-        {ready.map((preset) => {
+        {(path === 'structured' ? ready.slice(0, 1) : ready).map((preset) => {
           const graph = path === 'prompt-first' ? promptFirstGraph(preset.id) : structuredGraph()
-          return <button type="button" className="wf-preset" key={preset.id} disabled={creating} onClick={() => create(preset.id)}><div className="wf-preset-preview"><WorkflowGraphPreview nodes={graph.nodes} edges={graph.edges}/></div><div className="wf-preset-copy"><h3>{preset.name}</h3><p>{preset.id === 'general' ? '不限定题材，直接填写你的创作需求。' : '带入已有口播科普的初始要求，所有节点均可继续修改。'}</p><span>使用预设 <UiIcon icon={SemIcons.forward} size="sm" /></span></div></button>
+          return <button type="button" className="wf-preset" key={preset.id} disabled={creating} onClick={() => create(preset.id)}><div className="wf-preset-preview"><WorkflowGraphPreview nodes={graph.nodes} edges={graph.edges}/></div><div className="wf-preset-copy"><h3>{path === 'structured' ? '阶段检查流程' : preset.name}</h3><p>{path === 'structured' ? '按阶段核对已有产物，不会自动制作视频。' : preset.id === 'general' ? '不限定题材，直接填写你的创作需求。' : '带入已有口播科普的初始要求，所有节点均可继续修改。'}</p><span>使用预设 <UiIcon icon={SemIcons.forward} size="sm" /></span></div></button>
         })}
         {path === 'prompt-first' && skillPresets.map((preset) => {
           const graph = buildGraphFromSkillPreset(preset)

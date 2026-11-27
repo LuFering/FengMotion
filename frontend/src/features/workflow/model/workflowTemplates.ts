@@ -233,10 +233,10 @@ function artifactDef(k: ArtifactKindDef): WfNodeDef {
 
 export const GATE_DEFS: Record<string, { label: string; question: string; afterStage: number }> = {
   ref: { label: '参考门', question: '参考的使用边界成立吗？', afterStage: 2 },
-  A: { label: 'Gate A · 方向验证', question: '视觉语言成立吗？', afterStage: 3 },
-  B: { label: 'Gate B · 场景布局', question: '场景布局成立吗？', afterStage: 4 },
-  C: { label: 'Gate C · 运动验收', question: '运动成立吗？（仅 production）', afterStage: 5 },
-  D: { label: 'Gate D · 终审', question: '成片真的成立吗？', afterStage: 7 },
+  A: { label: '检查点 A · 方向验证', question: '视觉语言成立吗？', afterStage: 3 },
+  B: { label: '检查点 B · 场景布局', question: '场景布局成立吗？', afterStage: 4 },
+  C: { label: '检查点 C · 运动验收', question: '运动成立吗？（仅 production）', afterStage: 5 },
+  D: { label: '检查点 D · 终审', question: '成片真的成立吗？', afterStage: 7 },
 }
 
 const gateDef = (gate: string): WfNodeDef => ({
@@ -267,7 +267,7 @@ export function defForNode(
     return GATE_DEFS[g] ? gateDef(g) : undefined
   }
   if (node.type === 'lane') {
-    return { type: 'lane', label: '阶段泳道', group: '泳道', description: '', inputs: [], outputs: [] }
+    return { type: 'lane', label: '阶段', group: '阶段', description: '', inputs: [], outputs: [] }
   }
   const active = WF_NODE_DEFS.find((d) => d.type === node.type && !d.artifactKind)
   if (active) return active

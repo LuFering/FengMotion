@@ -46,6 +46,13 @@ html[data-theme="tactile"] .hf-seal circle { stroke: currentColor; }
 .hf-workdir-chip { max-width: 150px; }
 .hf-workdir-chip .hf-folder { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .hf-workdir-chip > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 项目胶囊：中性底、正文色，与引擎按钮同一层级；强调色只留给发送键，不再一片蓝去抢主动作。
+   未选项目（「新建项目」）用次级字色，选了项目用正文色。 */
+.hf-modechip.hf-workdir-chip { border-color: var(--hf-line); background: var(--hf-panel2); color: var(--hf-tx); font-weight: 600; }
+.hf-modechip.hf-workdir-chip[data-unset] { color: var(--hf-tx2); }
+.hf-modechip.hf-workdir-chip:hover:not(:disabled) { border-color: var(--hf-line2); background: var(--hf-panel); }
+html[data-theme="tactile"] .hf-modechip.hf-workdir-chip { border: 2px solid var(--hf-line2); background: var(--hf-raised); color: var(--hf-tx); box-shadow: 0 3px 0 var(--hf-line2); }
+html[data-theme="tactile"] .hf-modechip.hf-workdir-chip[data-unset] { color: var(--hf-tx2); }
 /* 工作目录菜单：列表区最长 4 项，超出滚动；底部固定「添加工作目录…」 */
 .hf-workdir-menu { width: 216px; padding-bottom: 4px; }
 .hf-wd-list {
@@ -108,9 +115,10 @@ html[data-theme="tactile"] .hf-seal circle { stroke: currentColor; }
   70%  { opacity: 0; filter: blur(7px); transform: translateY(-1px); }
   100% { opacity: 0; filter: blur(7px); transform: translateY(-1px); }
 }
+/* 减弱动效：整句静止显示（Home 里 reduced 时也不再轮换）。
+   示例句按三字一段拆成多个 span，原先只留第一段，占位就停在「做一条」 */
 @media (prefers-reduced-motion: reduce) {
   .hf-ph > span { animation: none; opacity: 1; filter: none; transform: none; }
-  .hf-ph > span:not(:first-child) { display: none; }
 }
 
 /* 多行输入：随内容向下增长，到上限后内部滚动 */

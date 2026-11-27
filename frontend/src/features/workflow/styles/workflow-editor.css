@@ -393,3 +393,7 @@ html[data-theme='tactile'] .wfe .wfe-libgroup .wfe-nodeitem { border:1.5px solid
 /* 项目列表加载骨架：与 .wfe-project-list button 同尺寸 */
 .wfe-project-skel { display:flex; align-items:center; min-height:32px; padding:0 10px; }
 .wfe-project-skel .fm-skeleton-line { height:10px; }
+
+.wfe-name { text-overflow: ellipsis; }
+.wfl .wfe-btn.wfe-save[data-dirty] { background: var(--acc-d, var(--acc)); color: var(--acc-ink); border-color: transparent; }
+.wfe-savestate { font-variant-numeric: tabular-nums; }

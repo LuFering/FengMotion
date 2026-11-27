@@ -8,6 +8,8 @@
 .hf-harness-seg { display: flex; align-items: center; gap: 6px; color: var(--hf-tx); font: 600 12px var(--hf-sans); white-space: nowrap; }
 .hf-harness-seg i { width: 7px; height: 7px; border-radius: 50%; background: #3fb96f; }
 .hf-harness-seg[data-off] i { background: #d08a2c; }
+/* 检测中：灰点 + 中性文字（不再绿点配橙字），也不转圈；有结论再换成绿点或黄点 */
+.hf-harness-seg[data-checking] i { background: var(--hf-tx3); }
 /* 引擎图标：无底色，SVG 作遮罩、品牌色作填充，尺寸放大到 17px */
 .hf-harness-mark {
   display: block;
@@ -19,6 +21,7 @@
 }
 .hf-harness[data-off] .hf-harness-mark { background-color: #b97f2a; opacity: .82; }
 .hf-harness-off { color: #b97f2a; font-weight: 600; }
+.hf-harness-checking { color: var(--hf-tx2); font-weight: 500; }
 .hf-harness-div { width: 1px; height: 13px; background: var(--hf-line2); opacity: .6; }
 /* 模型名与对话页输入框里的模型按钮同一套字体（界面无衬线体，不用等宽）。 */
 .hf-harness-model { font: 12px var(--hf-sans); color: var(--hf-tx2); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }

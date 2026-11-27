@@ -8,7 +8,7 @@ import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessag
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { buildThreadItems } from '@/features/chat/model/threadItems'
-import { creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender } from '@/features/chat/model/creationTurn'
+import { creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender, shippedInVersion } from '@/features/chat/model/creationTurn'
 import { RenderCard } from '@/features/chat/components/RenderCard'
 import { Button } from '@/shared/ui/button'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -349,8 +349,14 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
   const previous = current
     ? versionVisuals.filter((v) => v.revision < current.revision).sort((a, b) => b.revision - a.revision)[0] ?? null
     : null
+  /* 修改轮只改工作稿；之后从左栏 / 顶栏出片走独立的出片任务，不会回写这一轮的结论，落库的 render 永远停在 edited。
+     与对话页同一判定（shippedInVersion）：这一轮之后紧接着的那一版是正常出片，才说「随后已出片 vN」，不担保它含这一轮的全部改动；
+     确知之后没出过片才说「还没出片」；紧接着的是回退版本（关联边界，不跳过）、版本没读到或时间不明时不下结论，只说改了工作稿。
+     场景版本要另行读回后才并进画面区，空列表分不清「真没有」和「还没读到」，按没读到处理：宁可少说，也不误报「还没出片」。 */
+  const shippedIn = shippedInVersion({ outcome: renderOutcome, repliedAt: block.m.at, running: block.turn?.running },
+    versionVisuals.length > 0 ? versionVisuals : null)
   const card = renderOutcome && !block.turn?.running ? (
-    <RenderCard projectId={block.projectId} outcome={renderOutcome} variant="compact"
+    <RenderCard projectId={block.projectId} outcome={renderOutcome} variant="compact" shippedIn={shippedIn}
       onPlay={current && onShowPreview ? () => onShowPreview(current) : undefined}
       onCompare={current && previous && onCompareVersions ? () => onCompareVersions(previous, current) : undefined} />
   ) : null
@@ -364,19 +370,9 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
       </Button>
     </section>
   ) : null
-  /* 修改轮只改工作稿；之后从左栏 / 顶栏出片走独立的出片任务，不会回写这一轮的结论，
-     落库的 render 永远停在 edited。工作稿没有「放弃改动」，所以只要这条回复之后有过场景版本，
-     这一轮的改动就已包含在其后最早的那一版里 —— 据此改说「已随 vN 出片」，不再误报「还没出片」。
-     回退版本是旧内容，不含这一轮的改动，跳过不算。 */
-  const repliedAt = block.m.at
-  const shippedIn = renderOutcome?.kind === 'edited' && !block.turn?.running && typeof repliedAt === 'number' && Number.isFinite(repliedAt)
-    ? versionVisuals
-      .filter((v) => { if (v.restored) return false; const t = Date.parse(v.createdAt ?? ''); return Number.isFinite(t) && t > repliedAt })
-      .sort((a, b) => a.revision - b.revision)[0] ?? null
-    : null
   const shippedCard = shippedIn ? (
     <section className="rc rc-compact" data-kind="edited-shipped" aria-label="本轮结果">
-      <span className="rc-meta">已改工作稿，已随 v{shippedIn.revision} 出片</span>
+      <span className="rc-meta">已改工作稿，随后已出片 v{shippedIn.revision}</span>
       {onShowPreview ? (
         <span className="rc-actions">
           <Button size="xs" variant="ghost" onClick={() => onShowPreview(shippedIn)}>在右侧播放</Button>
@@ -387,7 +383,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
   const tail = shippedCard ?? draftCta ?? card
   const toggle = !live && (overflow || expanded) ? (
     <Button size="xs" variant="ghost" className="wb-fold-toggle" aria-expanded={expanded}
-      onClick={() => setExpanded((v) => !v)}>{expanded ? '收起' : '展开'}</Button>
+      onClick={() => setExpanded((v) => !v)}>{expanded ? '收起全文' : '展开全文'}</Button>
   ) : null
   return (
     <div className="wb-fold" ref={wrapRef}>

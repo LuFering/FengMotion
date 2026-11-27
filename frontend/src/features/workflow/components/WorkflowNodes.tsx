@@ -57,9 +57,9 @@ const STATE_TEXT: Partial<Record<FmNodeData['status'], string>> = {
 }
 
 /** 状态：圆点 + 文字（不只靠颜色） */
-export function NodeState({ status }: { status: FmNodeData['status'] }) {
+export function NodeState({ status, label }: { status: FmNodeData['status']; label?: string }) {
   const state = statusOf(status === 'completed' ? 'done' : status === 'running' ? 'running' : status === 'failed' ? 'failed' : status === 'awaiting_info' ? 'waiting' : 'idle')
-  return <span className="wfn-state" data-s={status}><i className="fm-dot" data-s={state.s}/>{STATE_TEXT[status] ?? state.label}</span>
+  return <span className="wfn-state" data-s={status}><i className="fm-dot" data-s={state.s}/>{label ?? STATE_TEXT[status] ?? state.label}</span>
 }
 
 /* 审片取景框四角：画在 16:9 的 viewBox 里，跟着屏幕一起缩放 */
@@ -158,7 +158,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
           {/* 真实制作 / 演示是整条工作流的运行方式，顶栏运行按钮旁已经写了；节点上只标它自己特有的执行方式 */}
           {cap && cap.execution !== 'agent' && cap.execution !== 'demo' && <small className="wfn-exec" data-x={cap.execution} title={cap.detail}>{cap.label}</small>}
         </div>
-        {data.status !== 'idle' && <NodeState status={data.status}/>}
+        {data.status !== 'idle' && <NodeState status={data.status} label={data.executionLabel}/>}
       </div>
       {stage}
       <Ports node={pseudoNode}/>

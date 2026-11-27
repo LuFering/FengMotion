@@ -30,8 +30,8 @@ test('各类原因分开说', () => {
     ['渲染失败：Remotion exited 1', 'render', '渲染成片时出错了，这一轮没有出片'],
     ['渲染超时', 'timeout', '渲染成片太久没完成，已自动停下'],
     ['模型返回超时', 'timeout', '这一轮做了太久还没完成，已自动停下'],
-    ['已停止制作', 'stopped', '你停止了这一轮，已经写进工程的修改仍保留'],
-    ['后台重启，这次制作中断了，本轮没有出片；工作稿已保留，可以点「重新出片」再来一次。', 'shutdown', '后台重启，这一轮中断了，工作稿已保留'],
+    ['已停止制作', 'stopped', '你停止了这一轮'],
+    ['后台重启，这次制作中断了，本轮没有出片；工作稿已保留，可以点「重新出片」再来一次。', 'shutdown', '后台重启，这一轮中断了'],
     ['奇怪的错误', 'other', '奇怪的错误'],
   ]
   for (const [raw, kind, text] of cases) {
@@ -94,4 +94,29 @@ test('任务带 errorCode / draftKept 时结论把它们带到成片卡', () => 
   assert.match(card, /describeFailure\(outcome\.reason, outcome\.errorCode, outcome\.draftKept\)/)
   const model = src('features/chat/model/creationTurn.ts')
   assert.match(model, /job\.errorCode \? \{ errorCode: job\.errorCode \}/)
+})
+
+test('停止 / 后台重启：后端没确认 draftKept 时不承诺改动保留', () => {
+  for (const [raw, code] of [['已停止制作', 'cancelled'], ['后台重启', 'shutdown'], ['已停止制作', null]]) {
+    assert.ok(!turn.describeFailure(raw, code).text.includes('保留'), `${raw}/${code}`)
+    assert.match(turn.describeFailure(raw, code, true).text, /保留在工作稿里/, `${raw}/${code}`)
+  }
+})
+
+/* S1：对话页历史与工作台左栏共用这一条判定 */
+test('shippedInVersion：取这一轮之后紧接着的一版；确知没出过为 null；版本读不到、时间不明、先遇到回退都不下结论', () => {
+  const edited = { outcome: { kind: 'edited' }, repliedAt: Date.parse('2026-11-27T10:00:00Z') }
+  const v = (revision, at, restored, artifactPath = `v${revision}.mp4`) => ({ revision, createdAt: `2026-11-27T${at}:00Z`, restored, artifactPath })
+  assert.equal(turn.shippedInVersion(edited, [v(2, '09:00'), v(4, '12:00'), v(3, '11:00')]).revision, 3)
+  assert.equal(turn.shippedInVersion(edited, [v(2, '09:00')]), null)
+  assert.equal(turn.shippedInVersion(edited, null), undefined)
+  assert.equal(turn.shippedInVersion(edited, [v(3, '11:00', true), v(4, '12:00')]), undefined)
+  /* 紧接的那一版没有成片文件：不算出片，也不越过它去关联 v4 */
+  assert.equal(turn.shippedInVersion(edited, [v(2, '09:00'), v(3, '11:00', false, null), v(4, '12:00')]), undefined)
+  /* 时间不明的版本：排在确定更早的版本之前不影响；紧接在这一轮之后就不下结论 */
+  assert.equal(turn.shippedInVersion(edited, [{ revision: 1 }, v(2, '09:00'), v(3, '11:00')]).revision, 3)
+  assert.equal(turn.shippedInVersion(edited, [v(2, '09:00'), { revision: 3 }, v(4, '12:00')]), undefined)
+  /* 只到秒的版本时间与回复落在同一秒：分不清先后 */
+  assert.equal(turn.shippedInVersion({ ...edited, repliedAt: Date.parse('2026-11-27T10:00:00.400Z') }, [{ revision: 3, createdAt: '2026-11-27T10:00:00Z' }]), undefined)
+  assert.equal(turn.shippedInVersion({ ...edited, outcome: { kind: 'failed', reason: 'x' } }, [v(3, '11:00')]), null)
 })

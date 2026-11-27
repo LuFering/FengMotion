@@ -383,12 +383,14 @@ export function describeFailure(reason: string, errorCode?: string | null, draft
     case 'agent_failed': return mk('agent', '创作 Agent 中途出错，这一轮没有做完')
     case 'render_failed':
     case 'render_check_failed': return mk('render', '渲染成片时出错了，这一轮没有出片')
-    case 'shutdown': return mk('shutdown', '后台重启，这一轮中断了，工作稿已保留')
-    case 'cancelled': return mk('stopped', '你停止了这一轮，已经写进工程的修改仍保留', '重新做这一轮')
+    /* 停止 / 后台重启：工作稿里有没有留下改动只认 draftKept === true（mk 会补「已经做好的部分保留在工作稿里」）。
+       后端取消时写的「已写入的工程更改仍保留」实测不成立（见 creationClient 的 CANCELLED_REPLY），这里不替它承诺。 */
+    case 'shutdown': return mk('shutdown', '后台重启，这一轮中断了')
+    case 'cancelled': return mk('stopped', '你停止了这一轮', '重新做这一轮')
     default: break
   }
-  if (raw === '已停止制作' || raw.includes('制作已取消')) return mk('stopped', '你停止了这一轮，已经写进工程的修改仍保留', '重新做这一轮')
-  if (raw.includes('后台重启')) return mk('shutdown', '后台重启，这一轮中断了，工作稿已保留')
+  if (raw === '已停止制作' || raw.includes('制作已取消')) return mk('stopped', '你停止了这一轮', '重新做这一轮')
+  if (raw.includes('后台重启')) return mk('shutdown', '后台重启，这一轮中断了')
   if (raw.includes('JSON-RPC 响应超时')) return mk('start', '创作 Agent 没有响应，这一轮没能开始')
   const agentTimeout = raw.match(/等待 Agent 完成超时（(\d+)\s*秒）/)
   if (agentTimeout || /超时|timed?\s*out/i.test(raw)) {
@@ -400,6 +402,68 @@ export function describeFailure(reason: string, errorCode?: string | null, draft
   if (/无法启动|启动失败/.test(raw)) return mk('start', '创作 Agent 没能启动，这一轮没有开始')
   if (/执行失败|create_agent_failed/.test(raw)) return mk('agent', '创作 Agent 中途出错，这一轮没有做完')
   return mk('other', raw || '这一轮没有完成')
+}
+
+/** 判定「这一轮之后出过哪一版」用到的场景版本字段：工作台左栏的版本条、对话页读到的场景版本都满足。 */
+export interface ShippableVersion {
+  revision: number
+  /** 版本生成时间（ISO）；没有或读不懂时，它与这一轮的先后不明 */
+  createdAt?: string | null
+  /** 回退出来的版本：内容是旧版 */
+  restored?: boolean
+  /** 这一版的成片文件。没有（null / 空串 / 不传）就不算出过片：只有确有成片的版本才说「已出片」 */
+  artifactPath?: string | null
+}
+
+/* 回复时间是毫秒数，看不出原始精度（可能由只到秒的时间换算而来），按 1 秒算：同一秒内分不清先后 */
+const REPLY_PRECISION_MS = 1000
+
+/** ISO 时间串本身的精度（毫秒）：带小数秒按位数算，只到秒为 1000，只到分为 60000，没有时刻为一天 */
+function isoPrecisionMs(iso: string): number {
+  const m = iso.match(/T\d{2}:\d{2}(:\d{2}(\.\d+)?)?/)
+  if (!m) return 86400000
+  if (m[2]) return 10 ** Math.max(0, 4 - m[2].length)
+  return m[1] ? 1000 : 60000
+}
+
+/** 一个版本相对这一轮回复的先后：时间缺失、读不懂，或与回复落在同一个时间格里分不清时为 unknown */
+function sideOfReply(createdAt: string | null | undefined, repliedAt: number): 'before' | 'after' | 'unknown' {
+  const t = Date.parse(createdAt ?? '')
+  if (!createdAt || !Number.isFinite(t)) return 'unknown'
+  if (t + isoPrecisionMs(createdAt) <= repliedAt) return 'before'
+  if (t >= repliedAt + REPLY_PRECISION_MS) return 'after'
+  return 'unknown'
+}
+
+/**
+ * 修改轮（edited）之后紧接着出的是哪一版。对话页历史与工作台左栏都按这一条说，两边才一致。
+ *
+ * <p>修改轮只改工作稿；之后从顶栏 / 工作台出片走独立的出片任务，不会回写这一轮的结论，落库的 render 永远停在 edited。
+ * 这里只按时间认定「这一轮之后出过 vN」这件事实，不保证 vN 含这一轮的全部改动（之后的纠正、重做都可能覆盖），
+ * 所以界面说「随后已出片 vN」，不说「修改已随 vN 出片」。</p>
+ *
+ * <p>版本号按生成先后递增：时间不明的版本若排在某个确定早于回复的版本之前，也就早于回复，不影响判定；
+ * 紧接在这一轮之后的那一版若时间不明、是回退出来的旧内容，或没有成片文件，就到此为界，不越过它去关联更晚的版本。</p>
+ *
+ * @returns 这一轮之后紧接着出的那一版；确知之后还没出过片为 null；不是修改轮或这一轮还在跑也为 null。
+ *          版本没读到、回复没有时间、先后分不清、之后先遇到回退或无成片的版本时无从判断，返回 undefined —— 界面不下结论。
+ */
+export function shippedInVersion<V extends ShippableVersion>(
+  turn: { outcome: RenderOutcome | null | undefined; repliedAt: number | null | undefined; running?: boolean },
+  versions: readonly V[] | null | undefined,
+): V | null | undefined {
+  if (turn.outcome?.kind !== 'edited' || turn.running) return null
+  const repliedAt = turn.repliedAt
+  if (typeof repliedAt !== 'number' || !Number.isFinite(repliedAt) || !versions) return undefined
+  const sorted = [...versions].sort((a, b) => a.revision - b.revision)
+  const sides = sorted.map((v) => sideOfReply(v.createdAt, repliedAt))
+  const lastBefore = sides.lastIndexOf('before')
+  /* 版本号更小的反倒晚于回复：时间对不上，不下结论 */
+  if (sides.slice(0, Math.max(0, lastBefore)).includes('after')) return undefined
+  const next = sorted[lastBefore + 1]
+  if (!next) return null
+  /* 紧接的那一版须时间确定在回复之后、不是回退、确有成片文件；否则到此为界，不越过它去关联更晚的版本 */
+  return sides[lastBefore + 1] === 'after' && !next.restored && Boolean(next.artifactPath) ? next : undefined
 }
 
 /** 通过率低于这个比例且有缺失项时，成片卡醒目提示。 */

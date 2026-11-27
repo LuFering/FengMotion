@@ -107,7 +107,7 @@ export function pfArtifact(node: WfNodeInstance): WfArtifact {
         note: '未勾选的问题视为尚未看片确认；demo 不生成「检查通过」。',
       }
       const done = data.qualityBar.filter((x) => x.checkedByUser).length
-      return { ...base, kind: 'review', title: '看片与修改 · 记录快照', filename: 'review-notes.json', summary: `看片记录 · quality-bar 已确认 ${done}/${QUALITY_QUESTIONS.length}`, content: json(data) }
+      return { ...base, kind: 'review', title: '看片与修改 · 记录快照', filename: 'review-notes.json', summary: `看片记录 · 质量要求已确认 ${done}/${QUALITY_QUESTIONS.length}`, content: json(data) }
     }
     case 'delivery': {
       const data = { notes: String(p.notes ?? ''), source: '确定性交付节点（演示快照）' }

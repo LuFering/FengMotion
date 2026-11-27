@@ -29,14 +29,14 @@ test('仅获准的当前修改轮显示出片按钮，历史修改卡不伪称�
  const props={projectId:'fixture',outcome:{kind:'edited'},onOpenWorkbench:()=>{}}
  const current=renderToStaticMarkup(React.createElement(Card,{...props,allowRenderDraft:true}))
  const historical=renderToStaticMarkup(React.createElement(Card,props))
- assert.match(current,/正在读取工作稿/);assert.match(current,/disabled/);assert.doesNotMatch(historical,/出片生成新版本/)
+ assert.match(current,/正在核对工作稿状态/);assert.match(current,/disabled/);assert.doesNotMatch(historical,/出片生成新版本/)
  assert.match(historical,/在工作台查看/)
 })
 
 test('超时保稿可直达渲染，未保稿的失败不能伪造可出片入口',()=>{
  const props={projectId:'fixture',allowRenderDraft:true,outcome:{kind:'failed',reason:'制作超时',errorCode:'agent_timeout',draftKept:true}}
  const kept=renderToStaticMarkup(React.createElement(Card,props))
- assert.match(kept,/工作稿已保留，可尝试出片/)
+ assert.match(kept,/保留在工作稿里/)
  const lost=renderToStaticMarkup(React.createElement(Card,{...props,outcome:{...props.outcome,draftKept:false}}))
  assert.doesNotMatch(lost,/当前工作稿出片/)
 })

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { ShieldTick } from '@untitledui/icons'
 import { studioHttpApi } from '@/api'
@@ -14,6 +14,8 @@ export function ImportAddressStep({ onImported }: { onImported: (res: ImportSkil
   const [importing, setImporting] = useState<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [errors, setErrors] = useState<string[]>([])
+  const addressRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (errors.length && importing === null) addressRef.current?.focus() }, [errors, importing])
 
   useEffect(() => {
     if (importing === null) return
@@ -58,6 +60,7 @@ export function ImportAddressStep({ onImported }: { onImported: (res: ImportSkil
       <label className="gi-field">
         <span>仓库地址</span>
         <input
+          ref={addressRef}
           autoFocus
           value={repo}
           onChange={(e) => { setRepo(e.target.value); setErrors([]) }}

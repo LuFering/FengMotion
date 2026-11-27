@@ -47,6 +47,8 @@ export interface AiMessageBlockProps {
   /** 有项目工作台可去时传入（成片卡、交付卡用） */
   onOpenWorkbench?: () => void
   allowRenderDraft?: boolean
+  /** 修改轮之后紧接着出的那一版（shippedInVersion 的结果）：null = 确知还没出片；不传 = 无从判断，不下结论 */
+  shippedIn?: { revision: number } | null
   /** 停止正在跑的创作任务 */
   onStopCreation?: () => void
   /** 回复没存进会话时的补存入口 */
@@ -68,7 +70,7 @@ export interface AiMessageBlockProps {
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft }: AiMessageBlockProps) {
+export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn }: AiMessageBlockProps) {
   const [stopping, setStopping] = useState(false)
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
@@ -282,7 +284,7 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       ) : null}
       {/* 失败卡给「重新出片」：只在最后一轮、没有任务在跑时给，避免对旧轮次重发或和在跑的一轮并发 */}
       {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench}
-        allowRenderDraft={allowRenderDraft ?? (isLast && !pending)}
+        allowRenderDraft={allowRenderDraft ?? (isLast && !pending)} shippedIn={shippedIn}
         onRetry={outcome.kind === 'failed' && isLast && !pending && retryLastRound ? () => retryLastRound() : undefined} /> : null}
       {extra}
       {/* 操作条：复制、朗读、重试与时间。token 用量不给用户看（N-FE-A：创作者不关心 tok，

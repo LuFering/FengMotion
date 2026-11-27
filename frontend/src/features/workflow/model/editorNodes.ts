@@ -9,6 +9,7 @@ export type FmNodeData = {
   gateEval?: GateEval | null
   laneSummary?: string
   onToggleLane?: () => void
+  executionLabel?: string
   renderMode?: 'real' | 'demo'
   renderFile?: string
   /** 这个节点在当前条件下怎么执行（services/workflowCapabilities.ts） */
@@ -44,7 +45,7 @@ export function pfSummary(defType: string, p: Record<string, unknown>): string {
       if (checks.done && !checks.rework) return '审片通过'
       if (checks.rework && !checks.done) return '需要修改 · 待返工'
       const done = QUALITY_QUESTIONS.filter((q) => checks[q]).length
-      return `quality-bar 已确认 ${done}/${QUALITY_QUESTIONS.length}`
+      return `质量要求已确认 ${done}/${QUALITY_QUESTIONS.length}`
     }
     case 'delivery':
       return String(p.notes ?? '').trim() ? String(p.notes).trim().slice(0, 42) : '等待审片通过后输出'

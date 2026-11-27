@@ -121,3 +121,15 @@
 .rc-download { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .rc-download-note { flex-basis: 100%; color: var(--dim); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .rc-delivery-error { margin: 0; padding: 8px 12px; color: var(--bad); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* 完整对话中的结果与下一步：一层清楚的表面，状态与动作分组。 */
+.cv3 .rc:not(.rc-compact) { max-width: 640px; background: var(--hole); border: 1px solid var(--line); }
+.cv3 .rc:not(.rc-compact) .rc-foot { padding: 12px 14px; gap: 10px; color: var(--fg); font-size: 13px; line-height: 1.6; }
+.cv3 .rc:not(.rc-compact) .rc-meta { flex: 1 0 100%; font-weight: 500; }
+.cv3 .rc:not(.rc-compact) .rc-foot > button:last-child { margin-left: auto; }
+.cv3 .rc:not(.rc-compact) .rc-download > button { min-height: 30px; padding: 0 12px; background: var(--acc-d, var(--acc)); color: var(--on-accent); }
+.cv3 .rc[data-shipped='true'] { background: transparent; }
+.cv3 .rc[data-shipped='true'] .rc-foot { padding-block: 9px; color: var(--dim); }
+.cv3 .rc[data-shipped='true'] .rc-meta { flex-basis: auto; font-weight: 400; }
+.cv3 .rc > .rc-checks { padding: 6px 14px 10px; }
+.cv3 .rc[data-kind='failed'] { background: color-mix(in srgb, var(--bad) 5%, var(--hole)); }

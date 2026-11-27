@@ -8,7 +8,7 @@
  * （Demo Project），不是本项目的文件，也不是真实检测结果 —— 必须醒目标为演示，
  * 不能让用户把它当成本项目的交付清单或 QC 结论。默认折叠，展开后才加载。</p>
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import { studioHttpApi } from '@/api'
@@ -17,12 +17,15 @@ import { stageState, type StageVisual } from '@/features/workbench/model/stageVi
 import { versionItemLabel } from '@/features/workbench/model/versionIdentity'
 import { workflowService } from '@/features/workflow/services/workflowService'
 import { editorRenderVisuals } from '@/features/scene-editor/services/sceneRender'
-import { downloadDeliverable } from '@/features/workbench/hooks/stage/useWorkbenchExport'
+import { downloadDeliverable, exportFileName } from '@/features/workbench/hooks/stage/useWorkbenchExport'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { toast } from '@/shared/lib/toast'
+import { EmptyState } from '@/shared/components/fm/EmptyState'
+import { MediaTransport } from '@/shared/components/MediaTransport'
+import '@/features/creation/styles/delivery.css'
 
 interface FilmSpec { width?: number; height?: number; fps?: number; durationSeconds?: number }
 interface DeliveryRow { visual: StageVisual; spec: FilmSpec; sizeBytes?: number }
@@ -92,8 +95,13 @@ function useDeliveryRows(projectId: string) {
 }
 
 export function RenderDelivery({
-  project,
-}: { project?: ProjectSummary; tasks?: { records: TaskRecord[] } } = {}) {
+  project, onOpenWorkbench,
+}: {
+  project?: ProjectSummary
+  tasks?: { records: TaskRecord[] }
+  /** 回到工作台出片 / 重新渲染。不传就不渲染这类按钮。 */
+  onOpenWorkbench?: () => void
+} = {}) {
   // 复刻 iframe 首屏数秒空白会使用户以为页面坏了；onLoad 前盖一层骨架提示。
   const [loaded, setLoaded] = useState(false)
   /* 演示区默认折叠：首屏留给真实交付 */
@@ -110,7 +118,7 @@ export function RenderDelivery({
     setExporting(true)
     setResult(null)
     try {
-      const outcome = await downloadDeliverable(deliverable.visual)
+      const outcome = await downloadDeliverable(deliverable.visual, exportFileName(project?.name, deliverable.visual.revision, deliverable.visual.file))
       setResult(outcome)
       toast(outcome.message)
     } finally {
@@ -129,49 +137,34 @@ export function RenderDelivery({
 
   return (
     <div className="acr flex flex-col overflow-y-auto" data-project={project?.name ?? ''}>
-      <section className="flex-none border-b border-[var(--line)] bg-[var(--panel)] px-6 py-4 text-[13px] text-[var(--tx)]" aria-label="本项目交付">
-        <div className="flex items-start gap-6">
-          <div className="min-w-0 flex-1">
-            <h2 className="m-0 text-[13px] font-medium">可交付整片</h2>
-            {loading ? (
-              <LoadingState rows={1} variant="list" label="正在读取本项目的版本" />
-            ) : error ? (
-              <ErrorState title="读不到本项目的版本" body={error} onRetry={retry} />
-            ) : deliverable ? (
-              <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <b className="font-medium tabular-nums">{versionItemLabel(deliverable.visual)}</b>
-                <span className="truncate">{deliverable.visual.name}</span>
-                <span className="text-[11px] text-[var(--tx3)] tabular-nums">{specText(deliverable)}</span>
-                <time className="text-[11px] text-[var(--tx3)] tabular-nums">{when(deliverable.visual.createdAt)}</time>
-              </div>
-            ) : null}
-            {disabledReason && !loading && !error && <p className="mt-1.5 mb-0 text-[11px] leading-relaxed text-[var(--tx2)]" role="status">{disabledReason}</p>}
-            {result && <p className={`mt-1.5 mb-0 text-[11px] leading-relaxed ${result.ok ? 'text-[var(--tx2)]' : 'text-[var(--warn)]'}`} role={result.ok ? 'status' : 'alert'}>{result.message}</p>}
-          </div>
-          <Button className="flex-none" disabled={!deliverable || exporting} title={disabledReason || '下载这一版整片'} onClick={() => void exportFilm()}>
-            <UiIcon icon={exporting ? SemIcons.loading : SemIcons.download} size="sm" className={exporting ? 'animate-spin' : undefined} />
-            {exporting ? '正在读取整片…' : '导出整片'}
-          </Button>
-        </div>
-        {proofs.length > 0 && (
-          <details className="group/proofs mt-3 text-[11px] text-[var(--tx3)]">
-            {/* 展开标记与下方「演示示例」同一写法：去掉原生 ▶，用同一枚 › 图标旋转。 */}
-            <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-[var(--acc)]">
-              <UiIcon icon={SemIcons.collapse} size="xs" className="shrink-0 -rotate-90 transition-transform group-open/proofs:rotate-0" />
-              局部试片 {proofs.length} 条 · 不在导出范围
-            </summary>
-            <ul className="m-0 mt-2 list-none p-0">
-              {proofs.map((r) => (
-                <li key={r.visual.id} className="flex gap-3 border-t border-[var(--line)] py-1.5 tabular-nums">
-                  <span className="text-[var(--tx2)]">{versionItemLabel(r.visual)}</span>
-                  <span className="min-w-0 flex-1 truncate">{r.visual.name}</span>
-                  <span>{r.visual.tierLabel}</span>
-                  <time>{when(r.visual.createdAt)}</time>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
+      <section className="delivery-main" aria-label="本项目交付">
+        <header className="delivery-heading"><h1>成片交付</h1></header>
+        {loading ? <LoadingState rows={1} label="正在读取交付版本" /> : error ? <ErrorState title="暂时读不到交付版本" body={error} onRetry={retry} />
+          : deliverable ? <div className="delivery-layout">
+            <DeliveryPreview key={deliverable.visual.file} row={deliverable} />
+            <div className="delivery-info">
+              <span className="delivery-version">{versionItemLabel(deliverable.visual)} · 最新整片</span>
+              <h2>{project?.name || '视频作品'}</h2>
+              <p className="delivery-spec">{specText(deliverable)}</p>
+              <p className="delivery-date">出片于 {when(deliverable.visual.createdAt)}</p>
+              <Button className="delivery-export" disabled={exporting} onClick={() => void exportFilm()}>
+                <UiIcon icon={exporting ? SemIcons.loading : SemIcons.download} size="md" />
+                {exporting ? '正在获取文件…' : `导出 ${versionItemLabel(deliverable.visual)}`}
+              </Button>
+              <p className="delivery-filename">{exportFileName(project?.name, deliverable.visual.revision, deliverable.visual.file)}</p>
+              {result && <p role={result.ok ? 'status' : 'alert'} className="delivery-feedback">{result.message}</p>}
+              <details className="delivery-history"><summary>其他整片版本 · {Math.max(0, rows.filter(row => row.visual.tier === 'final').length - 1)}</summary>
+                {rows.filter(row => row.visual.tier === 'final' && row.visual.id !== deliverable.visual.id).map(row => <div key={row.visual.id}>
+                  <span>{versionItemLabel(row.visual)}<small>{when(row.visual.createdAt)}</small></span>
+                  <Button variant="ghost" size="sm" onClick={() => void downloadDeliverable(row.visual, exportFileName(project?.name, row.visual.revision, row.visual.file)).then(outcome => toast(outcome.message))}>导出</Button>
+                </div>)}
+              </details>
+            </div>
+          </div> : <EmptyState icon="film" title="还没有可交付的整片" body={disabledReason}
+            action={onOpenWorkbench ? { label: '回工作台出片', onClick: onOpenWorkbench } : undefined} />}
+        {proofs.length > 0 && <details className="delivery-proofs"><summary>局部试片 {proofs.length} 条 · 不作为整片交付</summary>
+          {proofs.map(row => <p key={row.visual.id}>{versionItemLabel(row.visual)} · {row.visual.tierLabel}</p>)}
+        </details>}
       </section>
       {/* QC 区是外部复刻演示页（iframe，内容与样式不由本页控制、不跟随主题）：默认折叠，
           真实交付区占首屏；展开后才加载 iframe，折叠条本身用主题 token。 */}
@@ -203,4 +196,21 @@ export function RenderDelivery({
       </details>
     </div>
   )
+}
+
+
+function DeliveryPreview({ row }: { row: DeliveryRow }) {
+  const media = useRef<HTMLVideoElement>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [metadata, setMetadata] = useState('')
+  return <div className="delivery-preview">
+    <div className="delivery-screen">
+      {failed ? <ErrorState title="这一版画面暂时无法播放" body="文件可能已移动或连接中断。" onRetry={() => { setFailed(false); setAttempt(n => n + 1) }} />
+        : <video key={attempt} ref={media} src={row.visual.file} playsInline preload="metadata" aria-label={`${versionItemLabel(row.visual)} 成片预览`}
+          onError={() => setFailed(true)} onLoadedMetadata={event => { const v = event.currentTarget; setMetadata(`${v.videoWidth}×${v.videoHeight} · ${v.duration.toFixed(1)} 秒`); v.currentTime = Math.min(.1, v.duration) }} />}
+    </div>
+    <MediaTransport mediaRef={media} mediaKey={`${row.visual.file}:${attempt}:${failed}`} disabled={failed} fallbackDuration={row.spec.durationSeconds} />
+    {metadata && <p className="delivery-media-facts">{metadata}</p>}
+  </div>
 }

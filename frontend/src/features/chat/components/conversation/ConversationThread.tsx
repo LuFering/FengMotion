@@ -6,7 +6,8 @@ import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunSt
 import { clearRoundOutcome, type RoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { buildThreadItems } from '@/features/chat/model/threadItems'
-import { outcomeFromStoredRender, type CreationTurn } from '@/features/chat/model/creationTurn'
+import { outcomeFromStoredRender, shippedInVersion, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
+import { useShippableVersions } from '@/features/chat/hooks/thread/useShippableVersions'
 import { REPLY_STOPPED_NOTE } from '@/features/chat/model/conversationFormat'
 import type { Session } from '@/features/chat/hooks/useSessions'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
@@ -64,6 +65,15 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
   const latestProductionKey = [...items].reverse().find(item => item.kind === 'ai'
     && (creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)))?.key
   const openWorkbench = props.openProject !== null ? () => props.onOpenWorkbench(props.activeSessionId) : undefined
+  /* 历史修改轮「随后已出片 vN」：与工作台左栏同一判定（shippedInVersion）。线程里有修改轮时才读场景版本；
+     又一轮结束（条目数 / 运行态变化）或项目出片时重读。 */
+  const hasEditedRound = items.some(item => item.kind === 'ai'
+    && (creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render))?.kind === 'edited')
+  const shippable = useShippableVersions(activeThread?.projectId, hasEditedRound, `${items.length}:${creation.running ? 1 : 0}`)
+  /* 占位回复（turn-…）的时间是任务开始时间，不是回复时间：不拿来判定，等存下的回复读回 */
+  const shippedInFor = (item: { m: ChatMessage; synthetic: boolean; turn: CreationTurn | null }, outcome: RenderOutcome | null | undefined) => outcome?.kind === 'edited'
+    ? shippedInVersion({ outcome, repliedAt: item.synthetic ? null : item.m.at, running: item.turn?.running }, shippable)
+    : undefined
   return (
     <div className="cv3-col">
       {/* 服务端会话：历史、发送与 Agent 回复都已接上。
@@ -140,6 +150,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           isLast={index === items.length - 1}
           pending={pending}
           allowRenderDraft={item.key === latestProductionKey && !pending && !creation.running}
+          shippedIn={shippedInFor(item, creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render))}
           projectId={activeThread?.projectId}
           turn={item.turn}
           outcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}

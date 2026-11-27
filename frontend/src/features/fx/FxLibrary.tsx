@@ -103,7 +103,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   /* 首次加载：拉技法目录与用户状态。
      旧版收藏存在 localStorage，先批量推到服务端再清空本地标记 ——
      用户收藏过的技法不该因为换存储而消失。 */
-  useFxCatalogLoad({ setCatalogError, setCatalogLoading, setLib, setTechniques })
+  const { reload: reloadCatalog } = useFxCatalogLoad({ setCatalogError, setCatalogLoading, setLib, setTechniques })
 
   function showToast(msg: string) {
     setToast(msg)
@@ -277,6 +277,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           activeCount={activeCount}
           addFxToPending={addFxToPending}
           catalogError={catalogError}
+          onRetryCatalog={reloadCatalog}
           catalogLoading={catalogLoading}
           drawerOpen={drawerOpen}
           focusedPreviewId={focusedPreviewId}

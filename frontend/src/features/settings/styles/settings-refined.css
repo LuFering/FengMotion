@@ -92,26 +92,6 @@
 .set-refined .set-unavailable p { font-size: 12px; line-height: 1.8; margin: 0; max-width: 430px; }
 .set-refined .set-unavailable > span { display: inline-block; font-size: 10.5px; color: var(--ph); margin-top: 17px; border: 1px solid var(--line); border-radius: 4px; padding: 4px 7px; }
 .set-refined button:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
-@media(max-width:800px) {
-  .set-dlg.set-refined { width:calc(100vw - 24px); height:calc(100dvh - 24px); }
-  .set-refined .set-nav { flex-basis: 170px; padding: 14px 9px; }
-  .set-refined .set-panel { padding: 23px 20px; }
-  .set-refined .set-row { flex-wrap: wrap; gap: 10px; }
-  .set-refined .set-row-control { margin-left: auto; }
-  .set-refined .set-theme-grid { gap: 8px; }
-  .set-refined .set-theme-grid .set-rowtxt small { display: none; }
-  .set-refined .set-theme-grid .set-ck { bottom: 13px; right: 9px; }
-  .set-refined .set-theme-preview { height: 70px; }
-}
-@media(max-width:570px) {
-  .set-refined .set-local-label { display:none; }
-  .set-refined .set-dlg-body { flex-direction:column; }
-  .set-refined .set-nav { flex-basis:auto; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; padding:10px; gap:5px; }
-  .set-refined .set-nav-item { min-height:34px; padding:7px 10px; white-space:nowrap; }
-  .set-refined .set-nav-item svg,.set-refined .set-nav-txt small,.set-refined .set-nav-foot,.set-refined .set-nav-search { display:none; }
-  .set-refined .set-nav-txt b { font-size:11px; }
-  .set-refined .set-panel { padding:22px 18px; }
-}
 .set-refined .set-wall-prev,.set-refined .set-wall-add { width:100%; aspect-ratio:auto; }
 .set-refined .set-row-control [data-slot='button'] { border-radius:6px; font-size:11px; }
 .set-refined .set-default-engine { margin-left:auto; display:inline-flex; align-items:center; gap:5px; color:var(--acc-fg, var(--acc)); font-size:10.5px; padding:5px 7px; border-radius:4px; background:color-mix(in srgb,var(--acc) 9%,transparent); }
@@ -249,6 +229,8 @@ html[data-theme='tactile'] [data-slot='dialog-overlay']:has(+ .set-dlg) { backgr
   .set-dlg.set-refined { width: calc(100vw - 32px); height: calc(100dvh - 32px); min-height: 0; max-height: none; }
   .set-refined .set-nav { flex-basis: 160px; }
   .set-refined .set-panel { padding: 18px; }
+  .set-refined .set-theme-grid .set-ck { bottom: 13px; right: 9px; }
+  .set-refined .set-theme-grid .set-rowtxt small { display: none; }
   .set-refined .set-row { flex-wrap: wrap; gap: 8px; }
   .set-refined .set-row-control { max-width: 100%; }
 }

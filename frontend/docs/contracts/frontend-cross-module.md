@@ -409,3 +409,11 @@
 上传接口 `POST /uploads` 的允许扩展名新增 `srt`（浏览器给 `application/x-subrip`、`text/plain` 或不给 MIME 都按扩展名落成 `.srt`）；创作引用白名单新增「SRT 字幕」，用途固定为 `information`。不提供静音区间、节拍等其它 JSON 导出。
 
 > 2026-11-27 第九轮集成：对话页消费创作任务的 `errorCode` / `draftKept`（见 [skills.md §9.4](skills.md)）判定失败文案与「继续这一轮」，无码时退回按 `error` 原文判定。
+
+
+## 2026-11-28 体验升级兼容增量
+
+- `RenderDelivery` 可选 `onOpenWorkbench?: () => void` 用于无整片时返回当前项目工作台；App提供回调。
+- `RenderCard` 可选 `shippedIn?: { revision: number } | null`：版本有值显示随后出片，null表示已确认无后续片，undefined表示无法判定。`shippedInVersion`仅接收同项目场景版本，时间/回退/缺artifact边界不跨越。
+- `PendingAssetsDrawer` 可选 `targetLabel`，投递仍以同步boolean决定是否清单清理。新增壳层写指定会话草稿路径只添加资源，不发消息、不触发AI。
+- 首页 `homeDraft` 的File与用途只在本页内存恢复；sessionStorage仅存文字和目录。共享控件原props保持兼容。

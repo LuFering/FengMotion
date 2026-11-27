@@ -171,7 +171,7 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
             )}
           </div>
           <div className="hf-modewrap" data-open={menu === 'workdir' || undefined}>
-            <button className="hf-modechip hf-workdir-chip" type="button" aria-expanded={menu === 'workdir'}
+            <button className="hf-modechip hf-workdir-chip" type="button" aria-expanded={menu === 'workdir'} data-unset={currentWorkdir ? undefined : true}
                     disabled={starting} onClick={() => setMenu(menu === 'workdir' ? null : 'workdir')}>
               <svg className="hf-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
               {/* 按钮显示当前目录名（超长截到 6 个字符加省略号），未选时才是「工作目录」 */}
@@ -211,16 +211,16 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
           <div className="hf-btnwrap hf-harnesswrap"
                data-connected={harnessState.state === 'available' || undefined}
                style={{ '--brand': harness.color } as React.CSSProperties}>
-            {/* 引擎按钮：接入 = 绿点 + 引擎图标 | 模型名；未接入 = 黄点 + 引擎图标 + 未接入（与设置页 AVAILABILITY_LABEL 同词） */}
+            {/* 引擎按钮：接入 = 绿点 + 引擎图标 | 模型名；未接入 = 黄点 + 引擎图标 + 未接入（与设置页 AVAILABILITY_LABEL 同词）；检测中 = 灰点 + 检测中… */}
             <button className="hf-harness" type="button" aria-haspopup="dialog"
                     data-off={notReady || undefined}
                     aria-expanded={menu === 'harness'} title={notReady ? '该引擎未接入' : '切换执行引擎'}
                     onClick={() => { setHarnessPane(null); setMenu(menu === 'harness' ? null : 'harness') }}>
-              <span className="hf-harness-seg" data-off={notReady || undefined}>
+              <span className="hf-harness-seg" data-off={notReady || undefined} data-checking={engineChecking || undefined}>
                 <i aria-hidden="true" />
                 <span className="hf-harness-mark" aria-hidden="true"
                       style={{ '--brand': harness.color, maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` } as React.CSSProperties} />
-                {engineChecking ? <span className="hf-harness-off">检测中…</span>
+                {engineChecking ? <span className="hf-harness-checking">检测中…</span>
                   : notReady ? <span className="hf-harness-off">{AVAILABILITY_LABEL[harnessState.state]}</span>
                   : <><span className="hf-harness-div" aria-hidden="true" /><span className="hf-harness-model">{effectiveModel}</span></>}
               </span>

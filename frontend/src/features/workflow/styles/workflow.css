@@ -7,19 +7,6 @@
 .wfl {
   --wf-bg: #000000;
   --wf-bg-glow: radial-gradient(1100px 520px at 50% 18%, #0b0d12 0%, #000000 62%);
-  --panel: #16171d;
-  --panel2: #101116;
-  --raised: #23242d;
-  --line: rgba(255, 255, 255, 0.06);
-  --line2: #34353f;
-  --tx: #edeef3;
-  --tx2: #a4a7b1;
-  --tx3: #62646e;
-  --acc: #3B8CF8;
-  --acc-ink: #ffffff;
-  --acc-tx: #8AB4FF;
-  --sel: rgba(59, 140, 248, 0.16);
-  --hover: rgba(255, 255, 255, 0.04);
   --ok: #4caf7d;
   --warn: #f5b83d;
   --bad: #d0695f;
@@ -30,9 +17,6 @@
   --shadow-base: 0 3px 10px rgba(0, 0, 0, 0.18);
   --shadow-mid: 0 12px 32px rgba(0, 0, 0, 0.3);
   --shadow-control: 0 1px 4px rgba(0, 0, 0, 0.25);
-  --r-panel: var(--fm-radius-panel);
-  --r-ctl: var(--fm-radius-ctl);
-  --r-card: var(--fm-radius-card);
   --eo: cubic-bezier(0.23, 1, 0.32, 1);
   /* 旧变量名 → V3 token：工作流样式里还有大量 --fg / --dim / --surf / --hole 的引用，
      让它们指向同一套值（与工作台 #pane-flow 的做法相同），不再各自取应用调色板 */
@@ -55,19 +39,6 @@
 html[data-theme='light'] .wfl {
   --wf-bg: #e0e2e9;
   --wf-bg-glow: radial-gradient(1100px 520px at 50% 18%, #eef0f5 0%, #e0e2e9 62%);
-  --panel: #fcfcfd;
-  --panel2: #eef0f4;
-  --raised: #ffffff;
-  --line: rgba(25, 25, 50, 0.06);
-  --line2: #cdcdd6;
-  --tx: #191a20;
-  --tx2: #5b5e66;
-  --tx3: #7a7d86;
-  --acc: #2F6FE4;
-  --acc-ink: #ffffff;
-  --acc-tx: #1E5BBF;
-  --sel: rgba(47, 111, 228, 0.1);
-  --hover: rgba(25, 25, 50, 0.035);
   --canvas: #e8eaef;
   --grid-dot: rgba(25, 25, 50, 0.16);
   --scrim: rgba(20, 20, 40, 0.3);
@@ -88,19 +59,6 @@ html[data-theme='light'] .wfl {
 html[data-theme='tactile'] .wfl {
   --wf-bg: #e6e1d5;
   --wf-bg-glow: linear-gradient(160deg, #efece3, #dcd8cc);
-  --panel: #eae6da;
-  --panel2: #ddd8c9;
-  --raised: #f4f1e8;
-  --line: rgba(34, 35, 31, 0.16);
-  --line2: #22231f;
-  --tx: #22231f;
-  --tx2: #55534a;
-  --tx3: #7a7666;
-  --acc: #f7c948;
-  --acc-ink: #22231f;
-  --acc-tx: #7a5b00;
-  --sel: rgba(247, 201, 72, 0.40);
-  --hover: rgba(34, 35, 31, 0.05);
   --canvas: #d8d2c0;
   --grid-dot: rgba(34, 35, 31, 0.22);
   --ok: #2e7d32;
@@ -117,7 +75,6 @@ html[data-theme='tactile'] .wfl {
   --scrim: rgba(34, 35, 31, 0.22);
   --shadow-base: 2px 2px 0 #22231f;
   --shadow-mid: 5px 5px 0 #22231f;
-  --r-panel: 20px;
 }
 
 .hm-main:has(.wfl) { margin: 0 0 0 var(--hm-sidebar, 68px) !important; padding: 0 !important; }

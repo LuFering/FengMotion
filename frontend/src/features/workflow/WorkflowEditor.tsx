@@ -6,7 +6,7 @@
  * 阶段泳道 + 产物节点 + Gate 检查点。Gate 的确认只能由用户在检查器里对
  * 具体产物版本做出；演示运行永不代确认。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Clock, SlashCircle01 } from '@untitledui/icons'
 import { ReactFlowProvider, useReactFlow, useNodesInitialized, type Edge } from '@xyflow/react'
@@ -24,7 +24,7 @@ import { formatApplyPresetSummary } from '@/features/workflow/services/workflowP
 import { studioHttpApi } from '@/api'
 import { upgradeLegacyPromptLayout, upgradeLegacyStructuredLayout } from '@/features/workflow/services/workflowGraph'
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
-import { documentsStatus } from '@/shared/local-documents/localDocuments'
+import { documentsStatus, subscribeDocuments } from '@/shared/local-documents/localDocuments'
 import { workflowRunLabel } from '@/features/workflow/services/workflowPresentation'
 import { nid, toRfEdge } from '@/features/workflow/model/editorStorage'
 import { runCapability } from '@/features/workflow/services/workflowCapabilities'
@@ -69,6 +69,7 @@ function mapNodes(wf: WorkflowDef | null): FmNode[] {
 export interface EditorInnerProps { workflowId: string; onBack: () => void }
 
 function EditorInner({ workflowId, onBack }: EditorInnerProps) {
+  const savingState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const navigation = useNavigationGuard()
   const initial = useMemo(() => workflowService.getWorkflow(workflowId), [workflowId])
   const [workflow, setWorkflow] = useState<WorkflowDef | null>(initial)
@@ -246,8 +247,8 @@ function EditorInner({ workflowId, onBack }: EditorInnerProps) {
 
   const isStructured = workflow.path === 'structured'
   const runCap = runCapability({ path: workflow.path, projectId: workflow.projectId })
-  const saveError = !!documentsStatus().error
-  const savePending = !!documentsStatus().pending
+  const saveError = !!savingState.error
+  const savePending = !!savingState.pending
   const eventsToShow = running || liveEvents.length > 0 ? liveEvents : (lastRun?.events ?? [])
   const artifactsToShow = running ? [] : lastRun?.artifacts ?? []
   const selectedRunCaption = running ? activeRunLabel : lastRun ? `${workflowRunLabel(lastRun)} · 工作流 v${lastRun.revision} · ${RUN_STATUS_TXT[lastRun.status] ?? lastRun.status}` : ''
@@ -302,7 +303,7 @@ function EditorInner({ workflowId, onBack }: EditorInnerProps) {
           onOpenWorkbench={goReview}
         />
         <i className="wfe-cmd-sep" aria-hidden="true" />
-        <button type="button" className="wfe-btn wfe-save" title="保存（Ctrl+S）" onClick={doSave} disabled={!dirty || running}>保存</button>
+        <button type="button" className="wfe-btn wfe-save" data-dirty={dirty || undefined} title="保存（Ctrl+S）" onClick={doSave} disabled={!dirty || running}>保存</button>
         {running ? (
           <button type="button" className="wfe-btn wfe-run is-running" onClick={() => runHandle.current?.cancel()} title="请求停止这次运行">
             <UiIcon icon={SemIcons.loading} size="sm" className="wfe-spin" />运行中<span className="wfe-run-sep" />

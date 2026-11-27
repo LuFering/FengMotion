@@ -90,14 +90,14 @@
   /* 窄屏时这一列是浮在画面上的抽屉，必须有自己的底 ——
      否则对话文字会直接叠在视频上，两边的字互相干扰。 */
   #pane-flow .wb-a2.wb-studio .open-workbench-conversation {
-    position: absolute; inset: 0 auto 0 0; z-index: 25; width: min(400px, 92%);
-    background: var(--bg); border-right: 1px solid var(--line);
+    position: absolute; inset: 44px auto 0 0; z-index: 25; width: min(400px, 92%);
+    background: var(--panel); border-right: 1px solid var(--line);
   }
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] .open-workbench-conversation {
     display: none !important;
     width: 0 !important;
   }
-  #pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel { box-shadow: var(--shadow-float); }
+  #pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel { box-shadow: 8px 0 24px rgb(0 0 0 / .14); }
   /* 窄屏：画面列铺满全宽，不能再向上覆盖项目栏那一行（宽屏时项目栏只占对话列宽度，
      画面列靠 -72px 与它并排；窄屏没有对话列，上顶就会压住版本胶囊与「实时 | 成片」）。
      项目栏单独一行：左侧项目胶囊，右侧控制台开合入口。 */

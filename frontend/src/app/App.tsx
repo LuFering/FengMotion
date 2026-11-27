@@ -106,7 +106,8 @@ function AppContent() {
   const currentProjectName = current?.name
   useEffect(() => {
     const pageName = VIEW_META[view].title
-    document.title = currentProjectName && view !== 'home' ? `${currentProjectName} · ${pageName} · FengMotion` : `${pageName} · FengMotion`
+    const projectPage = view === 'conversation' || view === 'production' || view === 'render'
+    document.title = currentProjectName && projectPage ? `${currentProjectName} · ${pageName} · FengMotion` : `${pageName} · FengMotion`
   }, [view, currentProjectName])
   /** 项目加载完成后读取各项目的已存会话（后端契约 agent.md §2）。
       只读一次/项目：refresh 内部按项目去重，切换视图不会反复打请求。 */
@@ -347,6 +348,10 @@ function AppContent() {
   const deliveryTarget = resourceView && returnLocation?.project && returnLocation.session
     && threads.sessions.some((session) => session.id === returnLocation.session && session.projectId === returnLocation.project)
     && projects.list.some((project) => project.id === returnLocation.project) ? returnLocation : null
+  const deliveryProjectName = projects.list.find((project) => project.id === deliveryTarget?.project)?.name
+  const deliverySessionName = threads.sessions.find((session) => session.id === deliveryTarget?.session)?.title
+  const deliveryTargetLabel = deliveryTarget ? (deliveryProjectName === deliverySessionName
+    ? deliveryProjectName : [deliveryProjectName, deliverySessionName].filter(Boolean).join(' / ')) : undefined
   const focusDeliveredDraft = useRef(false)
   useEffect(() => {
     if (view !== 'conversation' || !focusDeliveredDraft.current) return
@@ -496,10 +501,7 @@ function AppContent() {
                 onOpenSettings={openSettings}
                 returnToCreation={returnToCreation}
                 onDeliverPending={deliverPending}
-                deliveryTargetLabel={deliveryTarget ? [
-                  projects.list.find((project) => project.id === deliveryTarget.project)?.name,
-                  threads.sessions.find((session) => session.id === deliveryTarget.session)?.title,
-                ].filter(Boolean).join(' / ') : undefined}
+                deliveryTargetLabel={deliveryTargetLabel}
                 onToggleNav={toggleNav}>
 
         {/* 更新提示条。只在桌面壳报告状态时出现，用户点掉后不再显示。
@@ -678,7 +680,7 @@ function AppContent() {
                         projects={projects.list.map((p) => ({ id: p.id, name: p.name }))} />
               )}
               {isSub && current && view === 'render' && (
-                <RenderDelivery project={current} tasks={tasks} />
+                <RenderDelivery project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
               {view === 'knowledge' && <FxLibrary projects={projects} />}
               {view === 'reference' && <RefLibrary />}

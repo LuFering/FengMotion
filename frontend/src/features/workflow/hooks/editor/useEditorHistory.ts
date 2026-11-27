@@ -1,7 +1,7 @@
 import type * as React from 'react'
 import { readJson, FX_OUTBOX_KEY, REF_OUTBOX_KEY, REF_CONSUMED_KEY, toRfEdge, type FxIntent } from '@/features/workflow/model/editorStorage'
 import { useCallback, useRef } from 'react'
-import type { WorkflowDef } from '@/features/workflow/services/workflowService'
+import { workflowService, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import type { Edge } from '@xyflow/react'
 import type { WorkflowLegacyDrafts } from '@/features/workflow/model/workflowTemplates'
 import type { FmNode } from '@/features/workflow/model/editorNodes'
@@ -76,7 +76,9 @@ export function useEditorHistory({ edges, legacyDrafts, mapNodes, name, nodes, s
     setNodes(mapNodes(value))
     setEdges(value.edges.map((edge) => toRfEdge(edge, value.nodes)))
     lastHistoryKey.current = ''
-    setDirty(true)
+    const saved = workflowService.getWorkflow(value.id)
+    const content = (wf: WorkflowDef) => JSON.stringify([wf.name, wf.projectId, wf.nodes, wf.edges, wf.legacyDrafts ?? null])
+    setDirty(!saved || content(saved) !== content(value))
     setHistoryVersion((v) => v + 1)
     // mapNodes 是 WorkflowEditor 的模块级函数，setter 来自 useState：均为稳定引用，列进依赖不会让撤销/重做重建
   }, [mapNodes, setWorkflow, setName, setNodes, setEdges, setDirty, setHistoryVersion])

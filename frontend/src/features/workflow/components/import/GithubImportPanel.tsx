@@ -87,10 +87,14 @@ export function GithubImportPanel(props: {
   /* Esc 关闭；焦点留在面板里 */
   useEffect(() => {
     if (!open) return
+    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose() }
     window.addEventListener('keydown', onKey)
     dialog.current?.focus()
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      if (origin?.isConnected) origin.focus()
+    }
   }, [open, onClose])
 
   const step: ImportStep = useMemo(() => {

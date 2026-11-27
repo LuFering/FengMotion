@@ -43,7 +43,7 @@ export function WorkflowProjectPicker({ projectId, disabled, onChange }: {
   }, [open])
   /* 菜单没打开时项目列表还没读：先用应用里已有的项目列表找名字，不显示笼统的「已关联项目」 */
   const known = useProjects()
-  const label = projects.find((p) => p.id === projectId)?.name ?? known.list.find((p) => p.id === projectId)?.name ?? (projectId ? '已关联项目' : '关联项目')
+  const label = projects.find((p) => p.id === projectId)?.name ?? known.list.find((p) => p.id === projectId)?.name ?? (projectId ? known.loading ? '读取项目…' : '重新关联项目' : '关联项目')
   return <div className="wfe-project-picker" ref={root}>
     <button type="button" className="wfe-btn" disabled={disabled} aria-expanded={open} aria-label="选择工作流关联项目" onClick={() => { if (!open) { setLoading(true); setError('') }; setOpen(!open) }} title={projectId ? '运行使用这个项目的工程' : '没有关联项目时只能演示运行'}><UiIcon icon={SemIcons.folder} size="sm" /><span>{label}</span><UiIcon icon={SemIcons.collapse} size="xs" /></button>
     {open && <div className="wfe-project-menu"><div className="wfe-project-menu-head"><b>关联项目</b><button type="button" className="wfe-iconbtn" aria-label="关闭项目选择" onClick={() => setOpen(false)}><UiIcon icon={SemIcons.close} size="sm" /></button></div><p>运行时使用这个项目的工程。改完要保存工作流。</p>

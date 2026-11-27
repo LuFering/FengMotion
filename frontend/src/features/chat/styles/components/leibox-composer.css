@@ -148,3 +148,8 @@
 .lbx-addbtn:hover { background: color-mix(in srgb, var(--fg) 11%, transparent); color: var(--fg); }
 .lbx-addbtn:focus-visible { outline: 2px solid var(--acc, var(--fg)); outline-offset: 2px; }
 .lbx-host[data-locked-by-task] .lbx-addwrap { pointer-events: none; opacity: .4; }
+
+/* 占用环明确为容量数值，避免静止圆环被理解为一直在加载。 */
+.lbx-ctxring { position: relative; }
+.lbx-ctx-value { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; line-height: 1; }
+.lbx-ctxring > svg { width: 28px; height: 28px; }

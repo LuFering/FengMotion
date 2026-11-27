@@ -191,3 +191,15 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .wb-compose-context .fw-r
     grid-template-columns: minmax(0, min(var(--open-chat-width, 360px), 360px)) 4px minmax(0, 1fr);
   }
 }
+
+/* 引用单列独立展开；全部文件可读，技能与输入框不会叠在列表上。 */
+#pane-flow .wb-a2.wb-studio .wb-reference-list { flex: 1 0 100%; min-width: 0; color: var(--tx2); font-size: 11px; }
+#pane-flow .wb-a2.wb-studio .wb-reference-list > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px 2px; min-height: 28px; list-style: none; }
+#pane-flow .wb-a2.wb-studio .wb-reference-list > summary > span { margin-left: auto; color: var(--tx3); }
+#pane-flow .wb-a2.wb-studio .wb-reference-list[open] > summary > span { font-size: 0; }
+#pane-flow .wb-a2.wb-studio .wb-reference-list[open] > summary > span::after { content: '收起'; font-size: 11px; }
+#pane-flow .wb-a2.wb-studio .wb-reference-list > summary:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .wb-reference-list .fw-ref-chips { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; max-height: 150px; margin: 0 0 6px; padding: 4px 2px; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .wb-reference-list .fw-ref-chip { width: 100%; max-width: none; min-height: 34px; border-radius: 6px; }
+#pane-flow .wb-a2.wb-studio .wb-reference-list .fw-ref-label { flex: 1; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pane-flow .wb-a2.wb-studio .wb-reference-list .fw-ref-chip button { height: 26px; }

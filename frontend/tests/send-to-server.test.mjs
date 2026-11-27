@@ -190,7 +190,7 @@ test('修改：创作返回失败时报错并记下失败，不清草稿、保�
   /* N-FE-A：任务挂在这条消息上时，失败原因由成片卡显示（带重试），输入框下方不再重复一遍 */
   assert.equal(args.setSendError.value, null, '同一错误不在输入框下方重复显示')
   const last = args.sessionDraft.updateDraft.calls.at(-1)[0].pendingSubmission
-  assert.equal(last.error, '渲染超时')
+  assert.equal(last.error, '渲染成片太久没完成，已自动停下')
   assert.equal(last.userMessageId, 'u-1')
   assert.notEqual(args.idemKeyRef.current, null, '保留幂等键以便原样重试')
   assert.equal(drafts.getSessionDraft('p1', sid).text, '整片换成暖色', '失败不清草稿')

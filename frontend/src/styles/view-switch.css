@@ -72,7 +72,7 @@ html[data-theme="tactile"] .view-switch {
 }
 
 .view-switch button:focus-visible {
-  outline: 2px solid var(--vs-acc);
+  outline: 2px solid var(--focus-ring, var(--vs-acc));
   outline-offset: 1px;
 }
 

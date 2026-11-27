@@ -1,5 +1,6 @@
 import { studioHttpApi } from '@/api'
 import { stableStringify } from '@/features/chat/model/sendFingerprint'
+import { describeFailure } from '@/features/chat/model/creationTurn'
 import type { AgentReference } from '@/api/studioApi'
 import type { CreationScope, FilmCreateResult } from '@/api/workflowContext'
 import type { SourceTarget } from '@/api/sourceRender'
@@ -72,7 +73,12 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
         return job.result
       }
       /* R5 F3-6：取消时后端 error 写的是「已写入的工程更改仍保留」，实测取消后源码未变化 —— 不转述这句，如实说「已停止、没出片」，工作稿是否有改动以工作稿状态为准 */
-      if(job.state==='failed'||job.state==='interrupted'||job.state==='cancelled')return {state:'failed',reply:job.state==='cancelled'?CANCELLED_REPLY:(job.error??'制作中断，请核对工程后重试'),agentMs:0,artifactPath:null,version:null,durationInFrames:0,width:0,height:0,fps:0,resources:[],requestId:input.requestId,userMessageId:input.userMessageId}
+      if(job.state==='failed'||job.state==='interrupted'||job.state==='cancelled') {
+        const code=job.errorCode??(job.state==='cancelled'?'cancelled':job.state==='interrupted'?'shutdown':undefined)
+        const reason=job.state==='cancelled'?'已停止制作':(job.error??'制作中断，请核对工程后重试')
+        const failure=describeFailure(reason,code,job.draftKept===true)
+        return {state:'failed',reply:failure.text,agentMs:0,artifactPath:null,version:null,durationInFrames:0,width:0,height:0,fps:0,resources:[],requestId:input.requestId,userMessageId:input.userMessageId}
+      }
       await wait();
       try{job=await readCreationJob(input.projectId,input.requestId)}catch{throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。')}
     }

@@ -1,3 +1,4 @@
+import { Button } from '@/shared/ui/button'
 import { useEffect, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Maximize01, SwitchHorizontal01 } from '@untitledui/icons'
@@ -49,6 +50,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
   const [playing, setPlaying] = useState(false)
   /* 失败按版本 id 记：只说「有画面失败」用户不知道是哪一侧、哪个文件。 */
   const [failedIds, setFailedIds] = useState<Record<string, true>>({})
+  const [reloadAttempt, setReloadAttempt] = useState(0)
   const failed = Object.keys(failedIds).length > 0
   const setFailed = (visualId: string) => setFailedIds((old) => ({ ...old, [visualId]: true }))
   /* 两侧原始尺寸：宽高比不同则各自留黑边，旧框选位置不能套到另一侧。 */
@@ -291,7 +293,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
           const isSidePlaying = sidePlaying[index]
 
           return (
-            <figure key={`${index}:${visual.id}`} className="flex flex-col">
+            <figure key={`${index}:${visual.id}:${reloadAttempt}`} className="flex flex-col">
               <figcaption title={versionItemLabel(visual)}>
                 <span>{isBaseline ? '基准' : '对比'}</span>
                 <b>{versionItemLabel(visual)}</b>
@@ -396,6 +398,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
         <div className="wb-compare-error" role="alert">
           {failedSides.map((v) => `${versionItemLabel(v)} 的文件无法读取，可能已被清理或移动。`).join(' ')}
           这一组无法并列对比，用顶栏「退出对比」返回。
+          <Button variant="outline" size="sm" onClick={() => { setFailedIds({}); setReloadAttempt(n => n + 1) }}>重新加载画面</Button>
         </div>
       ) : mode === 'linked' && left.media === 'video' && (
         <div className="wb-compare-transport">

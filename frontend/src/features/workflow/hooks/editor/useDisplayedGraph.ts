@@ -65,7 +65,8 @@ export function useDisplayedGraph({ activeStage, edges, lastRun, nodes, runMatch
       const status = running ? n.data.status : runMatches ? lastRun?.nodeStatus[n.id] ?? 'idle' : 'idle'
       const capability = n.type === 'lane' ? undefined : capOf(n.data.defType)
       const same = n.data.status === status && n.data.capability?.execution === capability?.execution && n.data.capability?.detail === capability?.detail
-      const data = same ? n.data : { ...n.data, status: status as FmNodeData['status'], capability }
+      const executionLabel = status === 'completed' ? structured ? '已评估' : !workflow?.projectId ? '已演示' : undefined : undefined
+      const data = same && n.data.executionLabel === executionLabel ? n.data : { ...n.data, status: status as FmNodeData['status'], capability, executionLabel }
       if (n.data.defType !== 'create') return data === n.data ? n : { ...n, data }
       const renderFile = !running && runMatches ? workflowArtifactMedia(lastRun?.artifacts.find((a) => a.nodeId === n.id && !a.demo)) ?? undefined : undefined
       return { ...n, data: { ...data, renderMode: workflow?.projectId ? 'real' as const : 'demo' as const, renderFile } }

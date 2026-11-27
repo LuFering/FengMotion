@@ -1,3 +1,5 @@
+import { Button } from '@/shared/ui/button'
+
 /**
  * 视图切换器（对话 ⇄ 工作台）
  *
@@ -26,16 +28,16 @@ export function ViewSwitch({
   const isCurrent = (target: ViewSwitchTarget) => (target === current ? 'page' : undefined)
   return (
     <div className="view-switch" role="group" aria-label="对话与工作台切换">
-      <button type="button" aria-current={isCurrent('conversation')}
-              title="回到对话，查看完整思考过程" onClick={() => go('conversation')}>
+      <Button variant="ghost" size="sm" type="button" aria-current={isCurrent('conversation')}
+              title="回到完整对话，查看需求与制作记录" onClick={() => go('conversation')}>
         对话
-      </button>
-      <button type="button" aria-current={isCurrent('workbench')}
+      </Button>
+      <Button variant="ghost" size="sm" type="button" aria-current={isCurrent('workbench')}
               disabled={workbenchDisabled}
               title={workbenchDisabled ? '开始制作后可进入工作台' : '进入工作台，查看完整制作过程'}
               onClick={() => go('workbench')}>
         工作台
-      </button>
+      </Button>
     </div>
   )
 }

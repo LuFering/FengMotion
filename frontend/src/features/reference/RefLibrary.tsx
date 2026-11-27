@@ -99,7 +99,7 @@ export function RefLibrary() {
      旧版收藏与最近浏览在 localStorage 里，这里不再迁移 —— 参考片片段是
      服务端生成的 ID，旧演示片段的 ID 在新库里不存在，硬迁移只会产生一堆
      「收藏了但查不到」的孤儿记录。 */
-  useRefCatalogLoad({ setCatalogError, setCatalogLoading, setCollId, setCollections, setFilmId, setSegmentId, setSegments, setStored, setVideos })
+  const { reload: reloadCatalog } = useRefCatalogLoad({ setCatalogError, setCatalogLoading, setCollId, setCollections, setFilmId, setSegmentId, setSegments, setStored, setVideos })
 
   /* 横向片条：鼠标落在上面时，上下滚轮就左右平移。
      必须用原生监听 —— React 的 onWheel 是 passive 的，preventDefault 会被忽略，
@@ -159,7 +159,7 @@ export function RefLibrary() {
   }
 
   if (catalogError) {
-    return <RefCatalogError catalogError={catalogError} />
+    return <RefCatalogError catalogError={catalogError} onRetry={reloadCatalog} />
   }
 
   /* 空库（一条视频都没有）才显示引导页。

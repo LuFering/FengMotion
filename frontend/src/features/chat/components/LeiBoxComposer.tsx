@@ -479,6 +479,7 @@ export function LeiBoxComposer({
                 transform="rotate(-90 16 16)"
               />
             </svg>
+            <span className="lbx-ctx-value" aria-hidden="true">{Math.round(ratio * 100)}</span>
           </button>
           {(ctxOpen || ctxClosing) && (
             <div

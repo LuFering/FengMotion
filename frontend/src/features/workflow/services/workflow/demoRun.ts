@@ -89,7 +89,7 @@ export function startDemoRun(
     /* 真实渲染出来的产物；null 表示这一轮没有真的出片 */
     let createdArtifact: FilmCreateResult | null = null
     if (wf.path === 'structured') {
-      emit('accepted', 'queued', `演示评估已接收（${wf.name} · 修订 ${wf.revision}）。Structured 运行只做状态评估：清点产物与 Gate，不生成产物、不代替用户确认。`)
+      emit('accepted', 'queued', `演示评估已接收（${wf.name} · 修订 ${wf.revision}）。分阶段运行只做状态评估：清点产物与检查点，不生成产物、不代替用户确认。`)
       const stageRows: Array<Record<string, unknown>> = []
       const arts = wf.nodes.filter((n) => n.type === 'artifact')
       for (const node of arts) {
@@ -124,7 +124,7 @@ export function startDemoRun(
           workflow: { id: wf.id, name: wf.name, revision: wf.revision, path: wf.path },
           artifacts: stageRows,
           gates: gateRows,
-          note: '状态评估报告：反映本次评估时工作流内的产物与 Gate 状态；不代表任何产物被新生成或被确认。',
+          note: '状态评估报告：反映本次评估时工作流内的产物与检查点 状态；不代表任何产物被新生成或被确认。',
         }
         artifacts.push({
           id: uid('art'),
@@ -133,14 +133,14 @@ export function startDemoRun(
           kind: 'evaluation',
           title: 'Structured · 状态评估报告',
           filename: 'workflow-status-report.json',
-          summary: `状态评估 · 产物 ${stageRows.length} 项（缺 ${missing}）/ Gate ${gateRows.length} 个`,
+          summary: `状态评估 · 产物 ${stageRows.length} 项（缺 ${missing}）/ 检查点 ${gateRows.length} 个`,
           content: json(report),
           demo: true,
         })
-        emit('complete', 'completed', '状态评估结束：已生成评估报告；没有新产物被生成、没有 Gate 被代为确认。')
+        emit('complete', 'completed', '状态评估结束：已生成评估报告；没有新产物被生成、没有检查点被代为确认。')
       }
     } else {
-      emit('accepted', 'queued', `已接收运行请求（${wf.name} · 修订 ${wf.revision}）。Prompt-first 路径无强制门。`)
+      emit('accepted', 'queued', `已接收运行请求（${wf.name} · 修订 ${wf.revision}）。自由创作流程。`)
       const order = topoOrder(wf)
       if (!order) {
         status = 'failed'

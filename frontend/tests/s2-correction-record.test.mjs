@@ -98,7 +98,7 @@ test('时间段修改：失败 → 重发 → 再失败，审阅记录只有 1 �
   assert.equal(corrections(args).length, 1, '重发再失败不再追加')
   assert.equal(requestIds.length, 2)
   assert.notEqual(requestIds[0], requestIds[1], '前提：重发确实换了 requestId（原缺陷成立的条件）')
-  assert.match(args.setRealModifyError.value, /构造的失败/)
+  assert.match(args.setRealModifyError.value, /渲染成片时出错了/)
 })
 
 test('时间段修改：失败 → 重发成功，修正意见仍只有 1 条，不再写看片意见记录', async () => {

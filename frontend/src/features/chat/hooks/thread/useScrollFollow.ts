@@ -102,6 +102,8 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
       if (followRef.current) el.scrollTop = el.scrollHeight
     })
     observer.observe(content)
+    // 窗口或输入区高度变化也改变可见底部；仅跟随状态下保持最新，阅读历史不抢滚动。
+    observer.observe(el)
     return () => observer.disconnect()
   }, [scrollRef, contentRef, tryRestore])
 

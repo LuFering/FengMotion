@@ -1,5 +1,6 @@
 import { useHarnessSelection, setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
+import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
 import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
 import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
 import { shortenDir } from '@/features/home/model/homeFormat'
@@ -157,7 +158,9 @@ export function Home(props: {
   projects?: { id: string; name: string; path: string }[]
 }) {
   const [ready, setReady] = useState(false)
-  const [draft, setDraft] = useState('')
+  /* 草稿往返：离开首页再回来，输入、附件与所选项目还在（见 homeDraft）；发送成功才清空 */
+  const [restoredDraft] = useState(() => readHomeDraft<Attachment>())
+  const [draft, setDraft] = useState(restoredDraft.text)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
   const [menu, setMenu] = useState<null | 'workdir' | 'add' | 'harness'>(null)
@@ -185,8 +188,9 @@ export function Home(props: {
   }, [props.projects, extraDirs])
   /* 首页初始化一律「未选择工作目录」：不继承上次的选择。
      这样「不选目录直接发送 → 会话落进未分组」这条路径才成立；
-     目录列表本身仍持久化（用户不必每次重新录入）。 */
-  const [workdirPath, setWorkdirPath] = useState<string | null>(null)
+     目录列表本身仍持久化（用户不必每次重新录入）。
+     例外是草稿往返：还没发出就离开首页，回来时所选项目随草稿一起恢复；发送成功后清空，下次照旧从未选择开始。 */
+  const [workdirPath, setWorkdirPath] = useState<string | null>(restoredDraft.workdirPath)
   const dirInputRef = useRef<HTMLInputElement>(null)
   const currentWorkdir = workdirs.find((d) => d.path === workdirPath) ?? null
   const addWorkdir = (label: string, path: string) => {
@@ -201,7 +205,8 @@ export function Home(props: {
     setWorkdirPath(path)
     setMenu(null)
   }
-  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [attachments, setAttachments] = useState<Attachment[]>(restoredDraft.attachments)
+  useEffect(() => { writeHomeDraft({ text: draft, attachments, workdirPath }) }, [draft, attachments, workdirPath])
   const engineSelection = useHarnessSelection()
   const harnessId = engineSelection.harness
   const setHarnessId = (harness: string) => setHarnessSelection({ harness, model: undefined, reasoningEffort: undefined })
@@ -266,10 +271,12 @@ export function Home(props: {
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const sync = () => setReduced(mq.matches)
+    const sync = () => setReduced(mq.matches || document.documentElement.dataset.motion === 'reduce')
     sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] })
     mq.addEventListener('change', sync)
-    return () => mq.removeEventListener('change', sync)
+    return () => { mq.removeEventListener('change', sync); observer.disconnect() }
   }, [])
 
   // 轮转时间线：文案停留 → 翻出 → 视频 10s → 翻出 → 下一轮
@@ -285,11 +292,12 @@ export function Home(props: {
     return () => window.clearTimeout(id)
   }, [phase, reduced])
 
+  /* 减弱动效时示例句不轮换：占位固定显示完整的一句，不在输入框里换字 */
   useEffect(() => {
-    if (draft) return
+    if (draft || reduced) return
     const id = window.setInterval(() => setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length), 4800)
     return () => window.clearInterval(id)
-  }, [draft])
+  }, [draft, reduced])
 
   useEffect(() => {
     const el = taRef.current
@@ -380,7 +388,9 @@ export function Home(props: {
         attachments: attachments.map(({ file, kind, purpose }) => ({ file, kind, ...(purpose ? { purpose } : {}) })),
         workdir: currentWorkdir,
         harness: { id: harness.id, name: harness.name, model: effectiveModel },
-      }) } catch (error) {
+      })
+      /* 已交给对话页（失败时由对话页保留草稿与附件）：首页这份到此清空 */
+      clearHomeDraft() } catch (error) {
         setStartError(error instanceof Error ? error.message : '准备失败，请重试。输入内容仍保留。')
       } finally { startingRef.current = false; setStarting(false) }
       return
@@ -502,8 +512,6 @@ export function Home(props: {
                  className={`hf-panel hf-panel-text${phase === 'textOut' ? ' is-out' : ''}${phase === 'video' || phase === 'videoOut' ? ' is-hidden' : ''}`}>
               <HeroTitle copy={HERO_CYCLES[cycle]} cycle={cycle} />
               <p className="hf-lead">{HERO_LEAD}</p>
-              {/* 视觉上已删除输入区；保留同高占位，维持标题/描述的原始纵向位置 */}
-              <div className="hf-reserve" aria-hidden="true" />
             </div>
 
             {(phase === 'video' || phase === 'videoOut') && (

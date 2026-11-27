@@ -89,18 +89,20 @@ export function humanClipName(name: string): string | null {
  */
 export function clipLabel(item: { name: string; text?: string; kind?: string; category?: string }): { lead: string; sub: string } {
   const text = item.text?.trim() ?? ''
+  const machine = /^<?(?:Img|img|Image|Video|Audio|Sequence|AbsoluteFill)>?$/.test(item.name)
+  const name = machine ? ({ image: '图片', video: '视频', audio: '音频', text: '文字', shape: '图形' }[item.kind ?? ''] ?? (/<(?:Img|img)>/.test(item.name) ? '图片' : '画面元素')) : item.name
   const fromText = !!text && (text === item.name || (item.name.endsWith('…') && text.startsWith(item.name.slice(0, -1))))
-  if (!text || fromText) return { lead: fromText ? text : item.name, sub: '' }
+  if (!text || fromText) return { lead: fromText ? text : name, sub: '' }
   const textFirst = item.kind === 'text' || item.category === 'text'
-  return textFirst ? { lead: text, sub: item.name } : { lead: item.name, sub: text }
+  return textFirst ? { lead: text, sub: machine ? '' : name } : { lead: name, sub: text }
 }
 
 /** 交给 AI 的那句话：时间范围、帧号、范围里每个元素的名称 / 文字 / 源码位置一起带上 */
-export function spanPrompt(span: { start: number; end: number }, elements: SpanElement[], fps: number | undefined, ask: string) {
-  const range = `${clipTime(span.start, fps)}–${clipTime(span.end, fps)}${fps ? `（第 ${Math.round(span.start * fps)}–${Math.round(span.end * fps)} 帧）` : ''}`
+export function spanPrompt(span: { start: number; end: number }, elements: SpanElement[], _fps: number | undefined, ask: string) {
+  const range = `第 ${span.start.toFixed(2)} 秒到第 ${span.end.toFixed(2)} 秒`
   const list = elements.map((e) => {
     const { lead, sub } = clipLabel(e)
     return `${CATEGORY_LABEL[e.category]}「${lead}」${sub ? `（${sub}）` : ''}${e.src ? `，源码 ${e.src}` : ''}`
   })
-  return `修改 ${range} 这段时间里的画面。${list.length ? `这段里出现的元素：${list.join('、')}。` : ''}只改这段时间里的内容，其余时间保持不变。要求：${ask}`
+  return `修改 ${range} 之间的画面（这是改动范围，不是目标片长）。${list.length ? `这段里出现的元素：${list.join('、')}。` : ''}只改这段时间里的内容，其余时间保持不变。要求：${ask}`
 }

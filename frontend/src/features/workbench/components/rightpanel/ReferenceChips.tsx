@@ -1,3 +1,4 @@
+import { Button } from '@/shared/ui/button'
 import type { AgentReference } from '@/api/studioApi'
 import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
 import { uploadRefLabel } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
@@ -22,25 +23,26 @@ export function ReferenceChips({ references, onRemoveReference, onLocateReferenc
   const shown = references.filter((ref) => ref.role !== 'target')
   if (shown.length === 0) return null
   return (
+    <details className="wb-reference-list" open={shown.length <= 2}>
+      <summary>{shown.length} 项引用{shown.some(ref => ref.kind === 'upload' && (ref.purpose === 'audio' || ref.mimeType?.startsWith('audio/'))) ? ' · 含音频' : ''}<span>展开查看</span></summary>
     <div className="fw-ref-chips" role="region" aria-label="引用素材" tabIndex={0}>
       {shown.map((ref) => (
         <span key={ref.id} className="fw-ref-chip" data-role={ref.role}>
-          <button className="fw-ref-role" type="button" title={ref.kind === 'preview' && !ref.source.workflowId && ref.source.origin !== 'editor' ? '参考资料仅作为上下文' : '切换目标/上下文'} disabled={locked || (ref.kind === 'preview' && (ref.endTimeSeconds !== undefined || (!ref.source.workflowId && ref.source.origin !== 'editor')))}
-                  onClick={() => onToggleReferenceRole(ref.id)}>上下文</button>
-          <button className="fw-ref-label" type="button" title={ref.label} aria-label={`定位到引用：${ref.label}`} disabled={locked}
-                  onClick={() => {
-                    /* 三库资源没有「画面位置」可定位：不假装跳转成功。 */
-                    if (libraryKinds.has(ref.kind)) return
-                    onLocateReference(ref)
-                  }}>{ref.label}</button>
+          {!libraryKinds.has(ref.kind) && <Button variant="ghost" className="fw-ref-role" type="button" title="切换目标与上下文" disabled={locked}
+            onClick={() => onToggleReferenceRole(ref.id)}>上下文</Button>}
+          {libraryKinds.has(ref.kind)
+            ? <span className="fw-ref-label" title={ref.label}>{ref.kind === 'upload' ? ref.name ?? ref.label : ref.label}</span>
+            : <Button variant="ghost" className="fw-ref-label" type="button" title={ref.label} aria-label={`定位到引用：${ref.label}`} disabled={locked}
+                onClick={() => onLocateReference(ref)}>{ref.label}</Button>}
           {ref.kind === 'upload' && onUpdateReference && (
             <UploadPurposeSelect name={ref.name ?? ref.label} mimeType={ref.mimeType ?? (ref.purpose === 'audio' ? 'audio/mpeg' : undefined)}
                                  purpose={ref.purpose} disabled={locked}
                                  onChange={(p) => onUpdateReference({ ...ref, purpose: p, label: uploadRefLabel(ref.name ?? ref.fileId, p) })} />
           )}
-          <button type="button" title="移除引用" disabled={locked} onClick={() => onRemoveReference(ref.id)}>×</button>
+          <Button variant="ghost" size="icon-xs" type="button" aria-label={`移除引用：${ref.label}`} title="移除引用" disabled={locked} onClick={() => onRemoveReference(ref.id)}>×</Button>
         </span>
       ))}
     </div>
+    </details>
   )
 }

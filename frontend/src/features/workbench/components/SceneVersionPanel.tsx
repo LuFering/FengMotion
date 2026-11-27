@@ -62,6 +62,12 @@ function cleanCreativeTitle(summary?: string, prompt?: string, version = 1): str
   const extractCleanUserText = (raw?: string): string => {
     if (!raw) return ''
     let cleaned = raw
+    if (/^\[form answers/.test(cleaned.trim())) {
+      const answers = cleaned.split('\n').filter(line => /^\s*- /.test(line)).map(line => line.replace(/^\s*- [^:：]+[:：]\s*/, '').trim()).filter(Boolean)
+      return answers.length ? `已选：${answers.join(' · ')}` : '已确认制作方向'
+    }
+    const userWords = cleaned.lastIndexOf('用户原话：')
+    if (userWords >= 0) cleaned = cleaned.slice(userWords + 5)
     // 剥离向 AI 注入的上下文标记、定位坐标与约束词
     if (cleaned.includes('用户指定的目标与上下文')) {
       cleaned = cleaned.split('用户指定的目标与上下文')[0]

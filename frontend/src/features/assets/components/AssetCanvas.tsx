@@ -160,8 +160,8 @@ export function AssetCanvas({
           assets.length === 0 ? (
             <EmptyState
               icon="image"
-              title="素材库还是空的"
-              body="导入图片、视频、音频、字体或文档，留待下一次创作使用。也可以直接拖入文件。"
+              title={node.startsWith('proj:') ? '素材库中暂无此项目的素材' : '还没有入库的素材'}
+              body={node.startsWith('proj:') ? '对话中上传的附件仍在原对话中。需要跨项目复用的文件，可以在这里导入素材库。' : '导入图片、视频、音频、字体或文档，供不同项目选用。也可以直接拖入文件。'}
               action={{ label: '导入素材', onClick: () => inputRef.current?.click() }}
             />
           ) : node.startsWith('proj:') && typeFilter === 'all' && !search.trim() ? (
@@ -169,7 +169,7 @@ export function AssetCanvas({
             // 有搜索词时项目里可能有素材、只是没搜到，走下面的「筛选无结果」，不能说成「还没有素材」
             <EmptyState
               icon="clapperboard"
-              title={`「${scopeLabel}」还没有素材`}
+              title={`素材库中暂无「${scopeLabel}」的素材`}
               body="在这里导入的素材会归属到这个项目；也可以在全部素材里选中后「移至项目」。"
               action={{ label: '导入素材', onClick: () => inputRef.current?.click() }}
               secondary={{ label: `查看全部素材（${assets.length}）`, onClick: onShowAll }}

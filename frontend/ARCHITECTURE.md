@@ -4,15 +4,16 @@
 
 ## 鸟瞰
 
-FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态：**可运行的前端 + 明确标注的演示适配器**；Agent 后端尚未接入，任务状态均为演示数据，不伪装真实执行。
+FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先）。当前前端已接入本地后端的项目、会话、创作任务、工作稿、渲染版本、资源与能力接口；真实状态和演示适配器并存，界面必须按来源区分，不能把演示运行当真实制作。
 
-前端为 React + TypeScript + Vite 单页应用（`src/`），共 8 个视图：
+前端为 React + TypeScript + Vite 单页应用（`src/`）：
 
-- 导航级（6）：首页 `Home`、我的创作 `WorkbenchCatalog`、工作流 `WorkflowGallery`、特效库 `FxLibrary`、参考片库 `RefLibrary`、我的素材 `Assets`
-- 项目级（2）：制作工作台 `Workbench`、发布与验收 `RenderDelivery`
-- 其中工作流、发布与验收、项目总览（`ProjectOverview`）当前以 iframe 装载 `public/replica/` 下的静态复刻页，是过渡形态，原生化路径见 [前端开发计划](docs/dev/开发进度.md)
+- 导航：首页 `Home`、我的创作 `Conversation`、工作流 `Workflow`、社区占位、资源库入口。
+- 资源库：我的素材 `Assets`、参考片库 `RefLibrary`、特效库 `FxLibrary`。
+- 项目内：制作工作台 `Workbench`、交付页 `RenderDelivery`，以及按需加载的场景编辑器。
+- 工作流目录与编辑画布、真实交付信息均为 React 页面。`public/replica/` 中的 QC 示例仍作为明确标注、默认折叠的演示存在。
 
-创作管线位于 `workflow-v0.1.1/`，定义「怎么创作」；前端工作台是它的操作界面。工作流默认采用 Prompt-first，相关规格见 `docs/design/`。
+当前主线为需求沟通→制作工作稿→预览/出片→带目标修改→按版本导出。工作流定义和制作技能用途不同，界面不得把选中的制作技能伪装成已运行的可编辑工作流。
 
 ## 目录职责
 
@@ -45,7 +46,7 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 
 ## 核心链路与边界
 
-- **数据唯一入口**：视图不直接拼数据，一律经 `src/api/`（含 `studioApi`）；真实后端未接入前由演示适配器实现，UI 必须显式标注 Demo。细则见 [前后端协议](docs/dev/前后端协议.md)。
+- **数据唯一入口**：视图不直接拼数据，一律经 `src/api/`（含 `studioApi`）；真实接口不可用时明确失败与恢复出口，不能自动改用演示；演示适配器使用处须显式标注。细则见 [前后端协议](docs/dev/前后端协议.md)。
 - **范式层与通用层**：当前视频范式（场景/镜头等概念）是实现层，不是产品地基；通用层（项目、任务、产物、检查）不得反向依赖范式概念。既有约定以根目录 `CLAUDE.md` 与 `docs/页面职责合同.md`、`docs/UI实现规范.md` 为准。
 - **样式边界**：颜色/字体/间距/圆角只准引用 token；每页私有一套大 CSS 是已知待治理问题，迁移路线见开发进度 04 期。
 
@@ -83,3 +84,5 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 - `app/AppToast.tsx` 统一通知生命周期（阅读时长、悬停/焦点暂停、关闭）；`app/pendingDelivery.ts` 负责跨库到指定会话草稿的整批去重与容量检查，界面不自动发送。
 - `app/LibraryDrawer.tsx` 复用共享 Popover 负责资源入口定位与键盘；`App.tsx` 保存返回创作的位置并处理跨库投递。
 - `features/settings/model/choiceKey.ts` 统一外观选项键盘交互；设置持久化明确返回成功/失败供壳层与设置窗呈现。
+
+- 本轮新增 `features/home/model/homeDraft.ts`（首页页内附件与文字/目录恢复）、`features/chat/hooks/thread/useShippableVersions.ts`（历史改稿的后续出片事实）、`features/creation/styles/delivery.css`（真实成片交付布局）。原跨模块类型与HTTP接口保持兼容。

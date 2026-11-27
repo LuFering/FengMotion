@@ -202,7 +202,7 @@ test('工程修改：创作返回失败时如实报错并清掉待恢复记录',
   api.installStudioHttpApi(studio.client)
   const args = makeArgs()
   assert.equal(await useRealModify(args).submitRealModify('把标题改成红色'), false)
-  assert.equal(args.setRealModifyError.value, '渲染超时')
+  assert.equal(args.setRealModifyError.value, '渲染成片太久没完成，已自动停下')
   assert.equal(args.updatePendingSubmission.calls.at(-1)[0], null)
   assert.equal(args.setAgentReply.calls.length, 0, '失败时不显示回复')
   assertReleased(args)

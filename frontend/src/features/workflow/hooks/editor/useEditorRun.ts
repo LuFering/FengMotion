@@ -128,10 +128,14 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, 
     if (failedId) setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === failedId })))
   }, [])
 
-  const doRun = useCallback(() => {
+  const doRun = useCallback(async () => {
     const snap = snapshot()
     if (!snap || running) return
     if (dirty) { setRunNotice('请先保存工作流，再运行当前版本。'); return }
+    if (snap.projectId) {
+      try { await studioHttpApi().projects.get(snap.projectId) }
+      catch { setRunNotice('关联项目暂时无法读取。请在「关联项目」重新选择，保存后再运行。'); return }
+    }
     const problems = workflowGraphProblems(snap.nodes, snap.edges, { validateInputs: snap.path !== 'structured' })
     if (problems.length) {
       setRunNotice(problems[0].message)

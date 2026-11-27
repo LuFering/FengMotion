@@ -20,6 +20,10 @@ import {
   usePendingAssets, type AssetPurpose, type PendingAsset,
 } from '@/features/assets/hooks/usePendingAssets'
 import type { DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
+import { Button } from '@/shared/ui/button'
+import { LoadingState } from '@/shared/components/fm/LoadingState'
+import { ErrorState } from '@/shared/components/fm/ErrorState'
 
 /**
  * 待发送条目 → 投递条目。
@@ -145,7 +149,7 @@ export function PendingAssetsButton({
   }, [onWindowDrag])
 
   return (
-    <button
+    <Button variant="ghost"
       ref={ref}
       type="button"
       className="hm-pending"
@@ -200,7 +204,7 @@ export function PendingAssetsButton({
       {over && hintAt && (
         <span className="hm-pending-hint" style={{ left: hintAt.left, top: hintAt.top }}>松手放入</span>
       )}
-    </button>
+    </Button>
   )
 }
 
@@ -227,31 +231,38 @@ export function PendingAssetsDrawer({
   const [assets, setAssets] = useState<MyAsset[]>([])
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({})
   const [sending, setSending] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const assetIds = items.filter(item => !item.kind || item.kind === 'asset').map(item => item.assetId).join('|')
+  const returnFocus = useRef<HTMLElement | null>(null)
+  const delivered = useRef(false)
 
-  /* 每次打开都重新问素材服务要一次：素材可能被删、被改名，缓存会骗人 */
+  useEffect(() => {
+    if (!open) return
+    delivered.current = false
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }, [open])
   useEffect(() => {
     if (!open) return
     let alive = true
+    setLoading(true)
+    setLoadError('')
     void (async () => {
-      const list = await listAssets()
-      if (!alive) return
-      setAssets(list)
-      const map: Record<string, string | null> = {}
-      for (const p of items) {
-        map[p.assetId] = await getThumbURL(p.assetId)
+      try {
+        const ids = assetIds ? assetIds.split('|') : []
+        const list = ids.length ? await listAssets() : []
         if (!alive) return
+        setAssets(list)
+        setLoading(false)
+        const entries = await Promise.all(ids.map(async id => [id, await getThumbURL(id).catch(() => null)] as const))
+        if (alive) setThumbs(Object.fromEntries(entries))
+      } catch (error) {
+        if (alive) { setLoadError(error instanceof Error && error.message ? error.message : '暂时无法读取素材'); setLoading(false) }
       }
-      setThumbs(map)
     })()
     return () => { alive = false }
-  }, [open, items])
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open, assetIds, loadAttempt])
 
   const resolved = useMemo<Resolved[]>(() => {
     const byId = new Map(assets.map((a) => [a.id, a]))
@@ -271,42 +282,52 @@ export function PendingAssetsDrawer({
 
   const sendable = resolved.filter((r) => !r.missing)
 
+  useEffect(() => {
+    if (!open || loading || loadError) return
+    const overComposer = (event: DragEvent) => Array.from(document.querySelectorAll('.cv3-compose, .fw-compose')).some(element => {
+      const box = element.getBoundingClientRect()
+      return box.width > 0 && box.height > 0 && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom
+    })
+    const over = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes(PENDING_ITEM_DRAG) || !overComposer(event)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    }
+    const drop = (event: DragEvent) => {
+      const id = event.dataTransfer?.getData(PENDING_ITEM_DRAG)
+      const item = id && sendable.find(entry => entry.assetId === id)
+      if (!item || !overComposer(event)) return
+      event.preventDefault()
+      if (onSend([toDeliverable(item)])) { delivered.current = true; removeMany([item.assetId]); onClose() }
+    }
+    window.addEventListener('dragover', over, true)
+    window.addEventListener('drop', drop, true)
+    return () => { window.removeEventListener('dragover', over, true); window.removeEventListener('drop', drop, true) }
+  }, [open, loading, loadError, sendable, onSend, removeMany, onClose])
+
   if (!open) return null
 
   return (
-    <div className="fmp-backdrop" onClick={onClose}
-      onDragOver={(e) => {
-        if (!Array.from(e.dataTransfer.types).includes(PENDING_ITEM_DRAG)) return
-        const target = Array.from(document.querySelectorAll('.cv3-compose, .fw-compose')).find((el) => {
-          const rect = el.getBoundingClientRect()
-          return rect.width > 0 && rect.height > 0 && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom
-        })
-        if (target) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }
-      }}
-      onDrop={(e) => {
-        const id = e.dataTransfer.getData(PENDING_ITEM_DRAG)
-        if (!id) return
-        const target = Array.from(document.querySelectorAll('.cv3-compose, .fw-compose')).find((el) => {
-          const rect = el.getBoundingClientRect()
-          return rect.width > 0 && rect.height > 0 && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom
-        })
-        const item = sendable.find((entry) => entry.assetId === id)
-        if (!target || !item) return
-        e.preventDefault()
-        if (onSend([toDeliverable(item)])) { removeMany([id]); onClose() }
-      }}>
-      <aside className="fmp" role="dialog" aria-modal="true" aria-label="待发送素材"
-             onClick={(e) => e.stopPropagation()}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent className="fmp" showCloseButton={false} aria-label="待发送素材" aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          if (delivered.current) return
+          const target = returnFocus.current
+          if (target?.isConnected && !target.closest('[inert]')) target.focus()
+        }}>
         <header className="fmp-head">
           <div>
-            <h2>待发送</h2>
+            <DialogTitle>待发送</DialogTitle>
             {targetLabel && <p className="fmp-target" title={targetLabel}>添加到「{targetLabel}」的输入框</p>}
           </div>
-          <button type="button" className="fmp-x" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></button>
+          <Button variant="ghost" type="button" className="fmp-x" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></Button>
         </header>
-        {saveFailed && <p className="fmp-save-warning" role="alert">仅当前页面保留，保存尚未完成。<button type="button" onClick={retrySave}>重试保存</button></p>}
+        {saveFailed && <p className="fmp-save-warning" role="alert">仅当前页面保留，保存尚未完成。<Button variant="ghost" type="button" onClick={retrySave}>重试保存</Button></p>}
 
-        {resolved.length === 0 ? (
+        {loading && items.length > 0 ? <LoadingState variant="list-row" rows={3} label="正在读取待发送素材" />
+          : loadError ? <ErrorState title="暂时读不到待发送素材" body="清单已保留，恢复连接后重新读取。" onRetry={() => setLoadAttempt(n => n + 1)} />
+          : resolved.length === 0 ? (
           <div className="fmp-empty">
             <UiIcon icon={Package} size="xl" />
             <b>还没有待发送的素材</b>
@@ -401,25 +422,25 @@ export function PendingAssetsDrawer({
                 </div>
                 )}
 
-                <button type="button" className="fmp-rm" aria-label={`从待发送移除 ${r.ref?.title ?? r.asset?.name ?? r.assetId}`}
-                        onClick={() => removeWithUndo([r.assetId], `已移除「${r.ref?.title ?? r.fx?.name ?? r.asset?.name ?? '素材'}」`)}><UiIcon icon={SemIcons.close} size="sm" /></button>
+                <Button variant="ghost" type="button" className="fmp-rm" aria-label={`从待发送移除 ${r.ref?.title ?? r.asset?.name ?? r.assetId}`}
+                        onClick={() => removeWithUndo([r.assetId], `已移除「${r.ref?.title ?? r.fx?.name ?? r.asset?.name ?? '素材'}」`)}><UiIcon icon={SemIcons.close} size="sm" /></Button>
               </li>
             ))}
           </ul>
         )}
 
         {/* 空清单不放两个必然禁用的按钮；说明只留底栏这一处 */}
-        {resolved.length > 0 && <footer className="fmp-foot">
-          <button type="button" className="fmp-clear"
+        {!loading && !loadError && resolved.length > 0 && <footer className="fmp-foot">
+          <Button variant="ghost" type="button" className="fmp-clear"
                   onClick={() => removeWithUndo(items.map((x) => x.assetId), `已清空待发送（${items.length} 项）`)}>
             <UiIcon icon={SemIcons.trash} size="sm" /> 清空
-          </button>
+          </Button>
           <span className="fmp-foot-note">
             {sendable.length < resolved.length
               ? `${resolved.length - sendable.length} 个素材已失效，不会被发送`
               : '发送前不算已使用，清空也不删除原文件'}
           </span>
-          <button type="button" className="fmp-send" disabled={sendable.length === 0 || sending}
+          <Button variant="ghost" type="button" className="fmp-send" disabled={sendable.length === 0 || sending}
                   onClick={() => {
                     setSending(true)
                     /* 只有真的放进了输入框才清理清单；放不进去（没有当前对话）就原样留着 */
@@ -427,14 +448,15 @@ export function PendingAssetsDrawer({
                        原实现读 `r.asset!.name`，而参考片与特效的 asset 恒为 null ——
                        点「添加到对话」时必然抛错，等于这两个库的东西送不进创作。 */
                     const ok = onSend(sendable.map((r) => toDeliverable(r)))
+                    delivered.current = ok
                     if (ok) removeMany(sendable.map((r) => r.assetId))
                     setSending(false)
                     if (ok) onClose()
                   }}>
             <UiIcon icon={Send01} size="sm" /> 添加到对话
-          </button>
+          </Button>
         </footer>}
-      </aside>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
