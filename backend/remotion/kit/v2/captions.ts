@@ -169,45 +169,59 @@ const COMMON_WORDS = new Set(['然后', '因为', '所以', '但是', '其实', 
   '收入', '留言', '想法', '东西', '今天', '明天', '视频', '喜欢', '真的', '一下', '一些', '为什么', '不是'].filter((w) => w.length === 2))
 
 /**
- * 一句话超过 maxChars 时挑断点（动态规划，纯函数）：页数尽量少、每页长短接近；
- * 逗号 / 停顿处断得便宜，关键词中间、叠词中间、常用双字词中间断得很贵，「的了呢」不放页首。
+ * 在 units[m] 与 units[m+1] 之间断开（换页或换行）的代价，纯函数，分页与页内换行共用：
+ * 逗号 / 停顿处便宜；关键词中间、叠词（普普|通通）中间、常用双字词（然|后）中间很贵；「的了呢」不放行首。
  */
-function splitSentence(items: PageItem[], maxChars: number, keywords: string[]): CaptionToken[][] {
-  const n = items.length
+export function breakCost(units: string[], m: number, opts: {gapMs?: number[]; clause?: boolean[]; keywords?: string[]; marks?: boolean[]} = {}): number {
+  const bare = units.map((u) => bareText(u).toLowerCase())
+  const marks = opts.marks ?? markKeywordUnits(units, opts.keywords ?? [])
+  const n = units.length
+  let c = 200 - Math.min(Math.max(opts.gapMs?.[m] ?? 0, 0), 400)
+  if (opts.clause?.[m] || /[，,、；;：:]$/.test(units[m].trim())) c -= 500
+  if (marks[m] && marks[m + 1]) c += 2000
+  const a = bare[m] ?? '', b = bare[m + 1] ?? ''
+  if (a && a === b) c += 1500
+  if (m > 0 && m + 2 < n && bare[m - 1] === a && b === bare[m + 2]) c += 1500
+  if (COMMON_WORDS.has(a.slice(-1) + b.slice(0, 1))) c += 600
+  if (BAD_PAGE_START.test(b)) c += 400
+  return c
+}
+
+/**
+ * 把一串单位按「容量」分成若干组（动态规划，纯函数）：组数尽量少、各组接近等长、断点代价最低。
+ * 分页用字数做长度、页内换行用实测像素宽度做长度。
+ */
+export function splitUnits(sizes: number[], capacity: number, cost: (m: number) => number): number[][] {
+  const n = sizes.length
   const pre = [0]
-  for (const it of items) pre.push(pre[pre.length - 1] + it.len)
+  for (const v of sizes) pre.push(pre[pre.length - 1] + v)
   const total = pre[n]
-  if (total <= maxChars) return [items.map((x) => x.tok)]
-  const marks = markKeywordUnits(items.map((x) => x.tok.text), keywords)
-  const bare = items.map((x) => bareText(x.tok.text).toLowerCase())
-  const target = total / Math.ceil(total / maxChars)
-  /* 在 items[m] 与 items[m+1] 之间断开的代价 */
-  const breakCost = (m: number) => {
-    let c = 200 - Math.min(Math.max(items[m].gap, 0), 400)
-    if (items[m].clause) c -= 500
-    if (marks[m] && marks[m + 1]) c += 2000
-    const a = bare[m], b = bare[m + 1]
-    if (a && a === b) c += 1500
-    if (m > 0 && m + 2 < n && bare[m - 1] === a && b === bare[m + 2]) c += 1500
-    if (COMMON_WORDS.has(a.slice(-1) + b.slice(0, 1))) c += 600
-    if (BAD_PAGE_START.test(b)) c += 400
-    return c
-  }
+  if (total <= capacity || n <= 1) return [Array.from({length: n}, (_, i) => i)]
+  const target = total / Math.ceil(total / capacity)
+  const minSize = Math.min(...sizes.filter((v) => v > 0), capacity) * 3
   const best = new Array<number>(n + 1).fill(Infinity)
   const prev = new Array<number>(n + 1).fill(-1)
   best[0] = 0
   for (let j = 1; j <= n; j++) {
     for (let i = j - 1; i >= 0; i--) {
       const len = pre[j] - pre[i]
-      if (len > maxChars && j - i > 1) break
-      const short = len < 3 && !(i === 0 && j === n) ? 500 : 0
-      const cost = best[i] + 1000 + ((len - target) / maxChars) ** 2 * 800 + short + (j < n ? breakCost(j - 1) : 0)
-      if (cost < best[j]) { best[j] = cost; prev[j] = i }
+      if (len > capacity && j - i > 1) break
+      const short = len < minSize && !(i === 0 && j === n) ? 500 : 0
+      const v = best[i] + 1000 + ((len - target) / capacity) ** 2 * 800 + short + (j < n ? cost(j - 1) : 0)
+      if (v < best[j]) { best[j] = v; prev[j] = i }
     }
   }
-  const out: CaptionToken[][] = []
-  for (let j = n; j > 0; j = prev[j]) out.unshift(items.slice(prev[j], j).map((x) => x.tok))
+  const out: number[][] = []
+  for (let j = n; j > 0; j = prev[j]) out.unshift(Array.from({length: j - prev[j]}, (_, k) => prev[j] + k))
   return out
+}
+
+/** 一句话超过 maxChars 时挑断点。 */
+function splitSentence(items: PageItem[], maxChars: number, keywords: string[]): CaptionToken[][] {
+  const units = items.map((x) => x.tok.text)
+  const marks = markKeywordUnits(units, keywords)
+  const opts = {gapMs: items.map((x) => x.gap), clause: items.map((x) => x.clause), marks}
+  return splitUnits(items.map((x) => x.len), maxChars, (m) => breakCost(units, m, opts)).map((g) => g.map((i) => items[i].tok))
 }
 
 /**

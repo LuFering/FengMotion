@@ -4,7 +4,7 @@
  */
 import React, {useMemo} from 'react'
 import {AbsoluteFill, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion'
-import {paginateCaptions, type Caption, type CaptionPage} from './captions'
+import {breakCost, paginateCaptions, splitUnits, type Caption, type CaptionPage} from './captions'
 import {measureTextWidth} from './measure'
 import {safeAreaFor, type SafePlatform} from './SafeArea'
 import {FONT_SANS, layoutGuide} from './theme'
@@ -75,19 +75,11 @@ type Token = {text: string; fromMs: number; toMs: number; width: number; kw?: bo
 
 /** 按实测宽度分行；需要换行时尽量让各行等长（避免最后一行只剩一两个字）。 */
 function layoutLines(tokens: Token[], maxWidth: number): Token[][] {
-  const total = tokens.reduce((s, t) => s + t.width, 0)
-  if (total <= maxWidth) return [tokens]
-  const lineCount = Math.ceil(total / maxWidth)
-  const target = total / lineCount
-  const lines: Token[][] = [[]]
-  let w = 0
-  for (const t of tokens) {
-    const line = lines[lines.length - 1]
-    if (line.length && (w + t.width > maxWidth || (w + t.width / 2 > target && lines.length < lineCount))) {
-      lines.push([t]); w = t.width
-    } else { line.push(t); w += t.width }
-  }
-  return lines
+  /* 和分页共用断点规则：不在关键词 / 叠词 / 常用词中间换行，「的了呢」不放行首，各行尽量等长。
+     口播实测旧版贪心折出「上百万啊什么 / 的其实呢自己」「按月领工 / 资」。 */
+  const units = tokens.map((t) => t.text)
+  const marks = tokens.map((t) => !!t.kw)
+  return splitUnits(tokens.map((t) => t.width), maxWidth, (m) => breakCost(units, m, {marks})).map((g) => g.map((i) => tokens[i]))
 }
 
 const PageView: React.FC<{page: CaptionPage; props: Required<Pick<TikTokCaptionsProps,
