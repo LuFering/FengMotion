@@ -22,7 +22,7 @@
   - 产品（15s）：主体不裁、无黑段、价格卡停留约 2.5s；「36h」标注不再压耳机；自评 7.1/10。
 - **未执行**：kit v2 进特效库——下一轮做正式导入路径（kit/v2 组件目录 JSON + 后端新来源 + 前端来源类型）；桌面安装包构建与安装后渲染；真实 Agent 使用 kit v2 的整轮创作。
 - **已知问题**：关键词卡副标题偏小；口播素材自带的烧录字幕只能压暗，kit 没有遮挡方案；三片构图变化少、开头缺钩子（属演示编排）。
-- **门禁**：进行中（见下次更新）。
+- **门禁**：后端构建副本全量 `mvn -o test` 1080 项：1 失败 0 错误 39 跳过；唯一失败 `AssetApiTest.pathImportReportsUnavailable`（期望 404 得 403）是本机 `/tmp/x.png` 真实存在所致，用 bwrap 私有 /tmp 单独重跑 `AssetApiTest` 10/10 已通过；跳过项未逐项核对（推断为副本缺示例视频、未开 live 测试）。`node --test backend/src/test/*.test.mjs` 51/51 已通过（其中 kit v2 纯函数 20/20）；kit v2 `tsc --noUnusedLocals --noUnusedParameters` 已通过；`node scripts/verify-docs-sync.mjs --working-tree` 已通过。
 
 ### 2026-11-27 · 第九轮 F1：出片前可渲染性检查、刷新后技能显示「沿用」
 
