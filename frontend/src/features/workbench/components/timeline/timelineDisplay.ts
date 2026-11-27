@@ -57,7 +57,30 @@ export const clipTime = (seconds: number, fps: number | undefined) =>
  */
 const GENERIC_CLIP_NAME = '序列'
 export function displayClip<T extends { name: string }>(clip: T, sceneIndex?: number): T {
-  return sceneIndex !== undefined && clip.name === GENERIC_CLIP_NAME ? { ...clip, name: `场景 ${sceneIndex}` } : clip
+  if (sceneIndex !== undefined && clip.name === GENERIC_CLIP_NAME) return { ...clip, name: `场景 ${sceneIndex}` }
+  const human = humanClipName(clip.name)
+  return human ? { ...clip, name: human } : clip
+}
+
+/**
+ * 工程里的代码名换成给人看的叫法（N-FE-B：轨道上直接写 shot-1 / Backdrop / score.wav，作者看不懂）。
+ *
+ * <p>只认几种确定的写法，认不出就返回 null 照原名显示 —— 不猜。只改显示：
+ * 元素匹配与交给 AI 的修改说明（{@link spanPrompt}）仍用原名，Agent 才找得到源码里的那个组件。</p>
+ */
+export function humanClipName(name: string): string | null {
+  const n = name.trim()
+  const numbered = /^(shot|scene|seq|segment|section|part)[-_ ]?(\d+)$/i.exec(n)
+  if (numbered) return `${/^shot$/i.test(numbered[1]) ? '镜头' : '场景'} ${Number(numbered[2])}`
+  if (/\.(wav|mp3|m4a|aac|ogg|flac)$/i.test(n)) {
+    const base = n.replace(/\.[^.]+$/, '')
+    if (/score|music|bgm|song|beat|track/i.test(base)) return '配乐'
+    if (/voice|vo\b|narr|dub|speech/i.test(base)) return '配音'
+    if (/sfx|fx|whoosh|hit|click/i.test(base)) return '音效'
+    return null
+  }
+  if (/^(backdrop|background|bg)$/i.test(n)) return '背景'
+  return null
 }
 
 /**

@@ -159,10 +159,14 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
     if (viewedPreview?.origin !== 'scene') return null
     const film = sceneVersions.versions.find((version) => version.version === viewedPreview.revision)?.film
     if (!film || typeof film !== 'object') return null
-    const output = 'output' in film ? (film.output as { fps?: number } | undefined) : undefined
+    const output = 'output' in film ? (film.output as { fps?: number; width?: unknown; height?: unknown } | undefined) : undefined
     const fps = output?.fps ?? ('fps' in film ? (film.fps as number) : undefined)
     const sourceHash = 'sourceHash' in film && typeof film.sourceHash === 'string' ? film.sourceHash : undefined
-    return { fps, sourceHash }
+    /* 这一版成片的画幅（N-FE-B）：实时预览在工程 meta 到达前先按它排版，不再先按 16:9 排一帧再跳 */
+    const dim = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined)
+    const width = dim(output?.width)
+    const height = dim(output?.height)
+    return { fps, sourceHash, width, height }
   }, [sceneVersions.versions, viewedPreview?.origin, viewedPreview?.revision])
   return { sceneFilmMeta, viewedPreview, viewedStanding, projectName, totalFrames, switchOpen, switchRef, setSwitchOpen, setSelectedVisual, setSelectedStageVisual, selectedArtifact, selectedVisual, monitorProblems }
 }

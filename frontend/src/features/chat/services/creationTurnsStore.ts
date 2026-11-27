@@ -7,7 +7,8 @@ import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/feat
  * 创作任务的共享读数：按项目一份，对话页与工作台左栏订阅同一份，不各自轮询。
  *
  * <p>有任务在跑时 2 秒一读（含运行中会话的阶段说明），空闲 8 秒一读 ——
- * 别处（工作台提交、另一个窗口）发起的创作也能在对话里出现。没有订阅者就停。</p>
+ * 别处（工作台提交、另一个窗口）发起的创作也能在对话里出现。没有订阅者就停；
+ * 页面隐藏时也停，回到前台立刻补读一次。</p>
  *
  * <p>出片通知（notifyProjectRendered）按 requestId 去重：本页亲眼看到它从运行中变成已出片，
  * 或发送流程拿到了出片结果，都只通知一次，目标胶囊与工作台据此刷新版本。</p>
@@ -106,12 +107,38 @@ function schedule(projectId: string): void {
   if (e.timer) clearTimeout(e.timer)
   e.timer = null
   if (e.subs.size === 0) return
+  /* 页面隐藏时不排下一次：回到前台由 visibilitychange 立刻补读（出片通知靠 seenRunning 补发） */
+  if (pageHidden()) return
   const running = e.snap.jobs.some((j) => isRunningState(j.state))
   e.timer = setTimeout(() => { e.timer = null; void tick(projectId) }, running ? 2000 : 8000)
 }
 
+function pageHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden
+}
+
+let wakeInstalled = false
+/** 回到前台：有订阅者的项目立刻读一次，之后回到 2 秒 / 8 秒节奏。全局只装一次。 */
+function installWake(): void {
+  if (wakeInstalled || typeof document === 'undefined') return
+  wakeInstalled = true
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      /* 已排好的下一次也撤掉；正在进行的那次读完后 schedule 会看到隐藏而停 */
+      for (const e of entries.values()) {
+        if (e.timer) { clearTimeout(e.timer); e.timer = null }
+      }
+      return
+    }
+    for (const [projectId, e] of entries) {
+      if (e.subs.size > 0) void tick(projectId)
+    }
+  })
+}
+
 /** 订阅一个项目的创作任务；sessionId 用于决定读哪条会话的阶段说明。 */
 export function watchCreation(projectId: string, sessionId: string | null | undefined, onChange: () => void): () => void {
+  installWake()
   const e = entryOf(projectId)
   e.subs.add(onChange)
   if (sessionId) e.sessions.set(sessionId, (e.sessions.get(sessionId) ?? 0) + 1)

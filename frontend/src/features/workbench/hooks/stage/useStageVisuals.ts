@@ -42,6 +42,7 @@ export function useStageVisuals({ currentSceneState, editorPreviews, projectId, 
         origin: 'scene' as const,
         tier: 'final' as const,
         tierLabel: v.source === 'restore' ? `回退版本 v${v.version}` : `场景版本 v${v.version}`,
+        restored: v.source === 'restore',
         name: v.artifactPath!.split('/').pop() ?? v.artifactPath!,
         media: 'video' as const,
         /* 场景版本存的是相对项目目录的路径（renders/xxx.mp4），

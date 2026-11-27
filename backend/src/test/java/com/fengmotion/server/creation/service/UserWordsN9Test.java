@@ -99,4 +99,41 @@ class UserWordsN9Test {
         assertTrue(UserWords.keepsDuration("片子还是原来那么长"));
         assertFalse(UserWords.keepsDuration("把片长改成 20 秒"));
     }
+
+    /** N-FE-B 之后前端 timeSpanBrief 的实际输出（首行改成「改动范围」，不再写「（时长 Z 秒）」）。 */
+    private static final String SPAN_V2 = String.join("\n",
+            "改动范围：第 10.000 秒 到 第 15.000 秒之间的画面（这是要改的位置，不是成片的目标时长；成片总时长保持不变，除非用户明确要求）。",
+            "用户对这几秒的要求：这一段太平了，加点动感，片长别动。",
+            "本次修改基于版本 v2（final-v2.mp4）。",
+            "时间范围就是这次要改的目标：请只改这一段的表现，其余时间段尽量保持原有画面与节奏。",
+            "「尽量不变」是目标而不是承诺：如果你判断为了让这一秒接得上、必须动到相邻内容，先说清动了哪里、为什么，再动手。",
+            "如果你无法定位到这一段（片段里没有对应内容、时间对不上、或找不到这一段的实现），请直接说明并询问，不要自行扩大修改范围。");
+
+    @Test
+    @DisplayName("N-FE-B 新格式：「改动范围」首行同样不算用户原话，给 Agent 的说明照常改写")
+    void spanV2PrefixIsNotUserWords() {
+        assertEquals("这一段太平了，加点动感，片长别动。", UserWords.said(SPAN_V2));
+        String agent = UserWords.forAgent(SPAN_V2);
+        assertTrue(agent.contains("改动范围：第 10 秒到第 15 秒这一段"), agent);
+        assertTrue(agent.contains("不得修改 durationInFrames"), agent);
+    }
+
+    @Test
+    @DisplayName("N-FE-B 落盘 correction 末尾的「用户原话：…」不重复记两遍")
+    void correctionSaidLineNotDuplicated() {
+        String correction = SPAN_V2 + "\n\n用户原话：这一段太平了，加点动感，片长别动。";
+        assertEquals("这一段太平了，加点动感，片长别动。", UserWords.said(correction));
+    }
+
+    @Test
+    @DisplayName("N-FE-B 新格式：referenceBrief 的画面引用白话与片长提醒归入说明，不算用户原话")
+    void previewBriefIsNote() {
+        String intent = "这一帧 -42dB 被耳机挡住了，挪开\n\n"
+                + "用户指着第 4.20 秒 这一帧（画面：场景 2）。这是被指的画面时间，不是目标时长。\n"
+                + "用户没有明确要求改时长时，成片总时长保持不变。";
+        assertEquals("这一帧 -42dB 被耳机挡住了，挪开", UserWords.said(intent));
+        String agent = UserWords.forAgent(intent);
+        assertTrue(agent.contains("用户指着第 4.20 秒 这一帧"), agent);
+        assertTrue(agent.contains("不是用户原话"), agent);
+    }
 }

@@ -9,6 +9,22 @@ import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 
 /**
+ * 导出文件名：「项目名-v版本号.mp4」（RC10：原先是内部 id，用户在下载文件夹里认不出是哪条片、哪一版）。
+ * 去掉文件系统不允许的字符；项目名为空时退回「FengMotion」。
+ */
+export function exportFileName(projectName: string | null | undefined, revision: number, file?: string | null): string {
+  const safe = (projectName ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'FengMotion'
+  const ext = /\.(mp4|mov|webm)(?:[?#]|$)/i.exec(file ?? '')?.[1]?.toLowerCase() ?? 'mp4'
+  return `${safe}-v${revision}.${ext}`
+}
+
+/** 下载落到哪里：浏览器进默认下载文件夹；桌面壳没有接管下载时 Electron 会弹保存窗口。 */
+export function exportWhereNote(): string {
+  const desktop = typeof window !== 'undefined' && window.fengmotion?.isDesktop === true
+  return desktop ? '在弹出的保存窗口里选择位置即可' : '保存在浏览器的下载文件夹（通常是「下载」）'
+}
+
+/**
  * 下载一条整片（工作台顶栏与「发布与验收」共用同一套行为与文案）。
  *
  * <p>先取字节、校验类型与大小，再用 blob: 地址发起下载：产物地址与页面不同源，
@@ -17,7 +33,7 @@ import type { WorkbenchProps } from '@/features/workbench/Workbench'
  *
  * @returns ok 表示已发起下载；message 为给用户看的一句结果
  */
-export async function downloadDeliverable(target: Pick<StageVisual, 'file' | 'name' | 'revision'> & Partial<StageVisual>): Promise<{ ok: boolean; message: string }> {
+export async function downloadDeliverable(target: Pick<StageVisual, 'file' | 'name' | 'revision'> & Partial<StageVisual>, fileName?: string): Promise<{ ok: boolean; message: string }> {
   const label = target.origin ? versionItemLabel(target as StageVisual) : `v${target.revision}`
   if (!target.file) return { ok: false, message: `${label} 的整片没有可下载的地址，无法导出。` }
   try {
@@ -32,12 +48,13 @@ export async function downloadDeliverable(target: Pick<StageVisual, 'file' | 'na
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = target.name
+    a.download = fileName ?? target.name
     document.body.append(a)
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    return { ok: true, message: `已获取 ${label} 的整片（${(blob.size / 1024 / 1024).toFixed(1)} MB），已发起下载` }
+    const size = `${(blob.size / 1024 / 1024).toFixed(1)} MB`
+    return { ok: true, message: fileName ? `已导出「${fileName}」（${label} · ${size}），${exportWhereNote()}` : `已获取 ${label} 的整片（${size}），已发起下载` }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return { ok: false, message: `导出失败：无法读取 ${label} 的整片（${message.slice(0, 80)}）。` }
@@ -58,10 +75,12 @@ export interface UseWorkbenchExportArgs {
   setWorkbenchDraftText: (text: string) => void
   stageDeliverable: boolean
   viewedPreview: StageVisual | null
+  /** 导出文件名用 */
+  projectName?: string | null
 }
 
 /** 工作台顶栏的导出与快捷操作：确认取得到最新整片后再发起下载并如实提示结果，处理快捷操作，并提供导出按钮与视图切换。 */
-export function useWorkbenchExport({ constraints, deliverableLead, exporting, focusFeedback, onNavigate, openReview, setConstraints, setExporting, setNotice, setPanelOpen, setWorkbenchDraftText, stageDeliverable, viewedPreview }: UseWorkbenchExportArgs) {
+export function useWorkbenchExport({ constraints, deliverableLead, exporting, focusFeedback, onNavigate, openReview, setConstraints, setExporting, setNotice, setPanelOpen, setWorkbenchDraftText, stageDeliverable, viewedPreview, projectName = null }: UseWorkbenchExportArgs) {
   const runQuickAction = (action: (typeof quickActions)[number]) => {
     if (action.compare) {
       /* 只从当前项目真实存在的预览选择比较来源。 */
@@ -91,8 +110,11 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
    * <p>所以先用一次 HEAD/GET 探测产物是否真的可读，确认后才触发下载；
    * 取不到就如实说取不到，并指出是哪个版本。</p>
    */
+  /* RC10：原先只能导出最新版本。现在正在看某一版整片（含历史版本）就导出这一版，没在看整片时导出最新整片。 */
+  const viewedFinal = viewedPreview && viewedPreview.tier === 'final' && !viewedPreview.stale && viewedPreview.media === 'video' && viewedPreview.file ? viewedPreview : null
+  const exportTarget = viewedFinal ?? deliverableLead
   const exportDeliverable = async () => {
-    const target = deliverableLead
+    const target = exportTarget
     if (!target) {
       setNotice('这次制作还没有产出整片，没有可导出的文件。')
       return
@@ -104,11 +126,11 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
     setExporting(true)
     try {
       /* 取字节、校验、发起下载统一走 downloadDeliverable（与「发布与验收」同一套行为与文案）。 */
-      const result = await downloadDeliverable(target)
+      const result = await downloadDeliverable(target, exportFileName(projectName, target.revision, target.file))
       if (!result.ok) { setNotice(result.message); return }
-      /* 说明这次导出的是哪一版 —— 用户可能正在看历史版本。 */
+      /* 正在看的不是整片（实时画面 / 试片）时，说明导出的是最新整片哪一版 */
       const viewing = viewedPreview && viewedPreview.id !== target.id
-        ? `（当前正在查看 ${versionBadgeLabel(viewedPreview)}，导出的仍是最新整片 ${versionItemLabel(target)}）`
+        ? `（当前画面是 ${versionBadgeLabel(viewedPreview)}，导出的是最新整片 ${versionItemLabel(target)}）`
         : ''
       setNotice(`${result.message}${viewing}`)
     } finally {
@@ -144,5 +166,5 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
       </div>
   )
   const previewActions = <div className="wb-preview-actions">{previewExport}{workbenchViewSwitch}</div>
-  return { previewActions, runQuickAction, exportDeliverable, workbenchViewSwitch }
+  return { previewActions, runQuickAction, exportDeliverable, exportTarget, workbenchViewSwitch }
 }

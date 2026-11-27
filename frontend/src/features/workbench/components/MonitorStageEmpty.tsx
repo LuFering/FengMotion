@@ -19,10 +19,12 @@ import type { StageState } from '@/features/workbench/model/stageVisual'
  * <p>标题与图标保留 —— 它回答的是「这块区域是什么、现在处于什么状态」，
  * 不是又一个动作入口。</p>
  */
-export function MonitorStageEmpty({ stage, realRunning }: {
+export function MonitorStageEmpty({ stage, realRunning, progressFrame }: {
   stage: StageState
   /** 真实任务在跑（与演示执行区分）：只影响标题文案 */
   realRunning?: boolean
+  /** 制作中 Agent 最近一次自检截的帧（N-FE-B）：有就铺进画面区，制作时也能看到画面 */
+  progressFrame?: { url: string; caption: string } | null
   /* 以下参数保留在签名里，调用方继续按原形状传参（内容已不再渲染） */
   brief?: string
   correctionCount?: number
@@ -42,6 +44,7 @@ export function MonitorStageEmpty({ stage, realRunning }: {
       : stage.lastRunStatus === 'failed' ? '制作遇到了问题'
         : stage.lastRunStatus === 'cancelled' ? '已暂停这次制作'
           : '等待第一份画面'
+  if (running && progressFrame) return <ProgressFrameStage frame={progressFrame} />
   return (
     <div className="wb-preflight wb-studio-preflight" aria-live="polite">
       <div className="wb-waiting-stage">
@@ -59,6 +62,22 @@ export function MonitorStageEmpty({ stage, realRunning }: {
               : '在左侧提出制作要求。'}
           </p>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 制作中的画面区（N-FE-B）：放 Agent 最近一次自检截的帧，左下角写「第 N 轮检查 · 刚刚」。
+ * 帧地址带 etag，共享轮询拿到新帧才换；图片按比例完整放进画面区（竖屏、横屏、方形都不裁）。
+ * 这是过程帧，不是成片：说明里写清楚，画面不接受点选。
+ */
+function ProgressFrameStage({ frame }: { frame: { url: string; caption: string } }) {
+  return (
+    <div className="wb-preflight wb-studio-preflight" aria-live="polite">
+      <div className="wb-waiting-stage wb-progress-stage">
+        <img className="wb-progress-frame" src={frame.url} alt="制作中的画面（自检截帧）" draggable={false} />
+        <span className="wb-progress-caption">正在制作 · {frame.caption}</span>
       </div>
     </div>
   )

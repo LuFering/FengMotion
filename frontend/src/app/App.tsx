@@ -6,7 +6,7 @@ import { useSessions } from '@/features/chat/hooks/useSessions'
 import { useProjects } from '@/features/project/hooks/useProjects'
 import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
-import { buildAppSearch, historyModeFor, locationFor, readAppLocation, type AppLocation } from '@/app/appLocation'
+import { buildAppSearch, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
 import { AppShell } from '@/app/AppShell'
 import { SettingsScreen } from '@/features/settings/SettingsScreen'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
@@ -59,11 +59,13 @@ function AppContent() {
   /** 开发调试入口：?view=production&project=token 直接进工作台；普通访问不变。 */
   /* 只在首次渲染读一次：之后会清掉地址栏里的调试参数，深链逻辑仍要用到首次的值 */
   const [initialQuery] = useState(() => new URLSearchParams(window.location.search))
-  const initialView = initialQuery.get('view') as View | null
-  /** 启动视图：?view= 参数 > 设置里的「默认进入视图」> 首页 */
-  const [view, setView] = useState<View>(initialView && initialView in VIEW_META
-    ? initialView
-    : loadSettings().startView)
+  /** 启动视图：?view= 参数（认 workbench 等别名）> 设置里的「默认进入视图」> 首页。
+      无效值带 project 时进该项目工作台，不再静默回首页（N-FE-B） */
+  const [view, setView] = useState<View>(() => {
+    const start = resolveStartView(initialQuery.get('view'), Boolean(initialQuery.get('project')), (v) => v in VIEW_META, loadSettings().startView)
+    if (start.unknown) console.warn(`[FengMotion] 地址里的 view=${start.unknown} 不认识，已打开${start.view === 'production' ? '工作台' : '默认页面'}`)
+    return start.view as View
+  })
   /**
    * 制作工作台是**两级**的：
    *   null      → 一级：项目目录（铺满页面）

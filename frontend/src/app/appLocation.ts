@@ -50,3 +50,17 @@ export function historyModeFor(prev: AppLocation | null, next: AppLocation): 'pu
   if (prev.project !== next.project || prev.session !== next.session) return 'replace'
   return 'none'
 }
+
+/** 地址里 view 的别名（N-FE-B）：按钮叫「工作台」，有人会手写 ?view=workbench */
+const VIEW_ALIASES: Record<string, string> = { workbench: 'production', studio: 'production', chat: 'conversation' }
+
+/**
+ * 解析启动地址里的 view（N-FE-B）：认别名；无效值不再静默回首页——
+ * 带了 project 就进该项目的工作台，否则用设置里的默认视图。`unknown` 留给调用方提示。
+ */
+export function resolveStartView(raw: string | null, hasProject: boolean, known: (v: string) => boolean, fallback: string): { view: string; unknown: string | null } {
+  if (!raw) return { view: fallback, unknown: null }
+  const v = VIEW_ALIASES[raw.toLowerCase()] ?? raw
+  if (known(v)) return { view: v, unknown: null }
+  return { view: hasProject ? 'production' : fallback, unknown: raw }
+}

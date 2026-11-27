@@ -15,8 +15,10 @@ import '@/features/workbench/styles/workbench/live-stage.css'
  * <p>播放条的形态与成片播放器一致（悬浮胶囊、36px 圆钮、18px 白色图标、等宽时间码）；
  * 源码改了预览窗口会自己刷新并停回原来那一帧、选回原来的元素。</p>
  */
-export function LiveStage({ live, onAskAi, busy, renderBusy }: {
+export function LiveStage({ live, onAskAi, busy, renderBusy, fallbackRatio }: {
   live: LivePreview
+  /** 工程 meta 到达前的画幅（宽 / 高，取当前这一版成片；N-FE-B）：没有才按 16:9 */
+  fallbackRatio?: number | null
   /** 交给 AI：工作台的提交入口；返回是否已提交 */
   onAskAi: LiveAiSubmit
   busy: boolean
@@ -25,7 +27,7 @@ export function LiveStage({ live, onAskAi, busy, renderBusy }: {
   onRender?: () => void
   renderBusy: boolean
 }) {
-  const ratio = live.meta ? live.meta.width / live.meta.height : 16 / 9
+  const ratio = live.meta ? live.meta.width / live.meta.height : fallbackRatio || 16 / 9
   /* 抽屉跟着「点中的那个元素」：写回源码后画面刷新、元素被选回来，抽屉还开着 */
   const [drawerState, setDrawerState] = useState<{ key: string; id: DrawerId | null } | null>(null)
   const selKey = live.selection?.kind === 'element' ? live.selection.element.chain[0]?.src ?? 'el' : live.selection ? 'region' : null

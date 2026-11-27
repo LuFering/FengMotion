@@ -74,6 +74,10 @@
 #pane-flow .wb-a2.wb-studio .wb-waiting-symbol { margin: 0 auto 21px; display: grid; place-items: center; width: 58px; height: 58px; color: var(--tx2); border: 1px solid var(--line2); border-radius: 14px; background: var(--panel); transform: rotate(-6deg); }
 #pane-flow .wb-a2.wb-studio .wb-waiting-content h2 { margin: 0; color: var(--tx); font-size: 18px; font-weight: 600; letter-spacing: -.015em; line-height: 1.4; }
 #pane-flow .wb-a2.wb-studio .wb-waiting-content p { max-width: 340px; color: var(--tx2); font-size: 12px; line-height: 1.7; margin: 8px auto 0; }
+/* 制作中的自检帧（N-FE-B）：画面区放帧，按比例完整显示，不裁；说明用现有面板色，不新增颜色 */
+#pane-flow .wb-a2.wb-studio .wb-progress-stage { padding: 0; align-items: center; justify-content: center; overflow: hidden; background: var(--stage-bg); }
+#pane-flow .wb-a2.wb-studio .wb-progress-frame { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; user-select: none; pointer-events: none; }
+#pane-flow .wb-a2.wb-studio .wb-progress-caption { position: absolute; left: 10px; bottom: 10px; padding: 3px 9px; border-radius: 99px; background: var(--panel); color: var(--tx2); font-size: 11px; line-height: 18px; }
 #pane-flow .wb-a2.wb-studio .wb-waiting-actions { display: flex; justify-content: center; gap: 15px; align-items: center; }
 #pane-flow .wb-a2.wb-studio .wb-waiting-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; font-size: 11px; min-height: 35px; border-radius: 6px; white-space: nowrap; }
 #pane-flow .wb-a2.wb-studio .wb-start-editor { padding: 0 14px; color: var(--acc-ink); background: var(--acc); box-shadow: var(--shadow-control); }

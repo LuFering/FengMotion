@@ -29,6 +29,17 @@ public final class UserWords {
     /** 前端 timeSpanBrief 的首行。 */
     private static final Pattern SPAN_HEAD = Pattern.compile(
             "^修改时间段：第 *" + NUM + " *秒 *至 *第 *" + NUM + " *秒（时长 *[0-9.]+ *秒）。? *$");
+    /** N-FE-B 之后 timeSpanBrief 的首行：「改动范围：第 X 秒 到 第 Y 秒之间的画面（…不是成片的目标时长…）。」 */
+    private static final Pattern SPAN_HEAD_V2 = Pattern.compile(
+            "^改动范围：第 *" + NUM + " *秒 *到 *第 *" + NUM + " *秒之间的画面（[^）]*）。? *$");
+    /** N-FE-B 之后 referenceBrief 写进意图的画面引用白话（选帧 / 选段 / 框选）与末尾的片长提醒：本身已是给 Agent 的说明。 */
+    private static final List<Pattern> PREVIEW_NOTES = List.of(
+            Pattern.compile("^改动范围：用户圈的是第 .+ 之间的画面.*。这是要改的位置，不是成片的目标时长。$"),
+            Pattern.compile("^用户指着第 .+。这是被指的画面时间，不是目标时长。$"),
+            Pattern.compile("^用户在画面里框出了一块区域.*。$"),
+            Pattern.compile("^用户没有明确要求改时长时，成片总时长保持不变。$"));
+    /** useRealModify 落盘的 correction：timeSpanBrief 之后再附一行「用户原话：…」，与「用户对这几秒的要求」重复。 */
+    private static final String SAID_LINE = "用户原话：";
     private static final String SPAN_ASK = "用户对这几秒的要求：";
     private static final List<String> SPAN_NOTES = List.of("时间范围就是这次要改的目标", "「尽量不变」是目标而不是承诺",
             "如果你无法定位到这一段");
@@ -87,6 +98,7 @@ public final class UserWords {
         for (String line : text.split("\n", -1)) {
             String trimmed = line.trim();
             Matcher span = SPAN_HEAD.matcher(trimmed);
+            if (!span.matches()) span = SPAN_HEAD_V2.matcher(trimmed);
             if (span.matches()) {
                 notes.add("改动范围：第 " + seconds(span.group(1)) + " 秒到第 " + seconds(span.group(2))
                         + " 秒这一段。这是本轮要改的范围，不是成片时长，成片总长度不因选了这一段而改变；"
@@ -95,6 +107,15 @@ public final class UserWords {
             }
             if (trimmed.startsWith(SPAN_ASK)) {
                 kept.add(trimmed.substring(SPAN_ASK.length()));
+                continue;
+            }
+            if (trimmed.startsWith(SAID_LINE)) {
+                String words = trimmed.substring(SAID_LINE.length()).trim();
+                if (!kept.contains(words)) kept.add(words);
+                continue;
+            }
+            if (PREVIEW_NOTES.stream().anyMatch(p -> p.matcher(trimmed).matches())) {
+                notes.add(trimmed);
                 continue;
             }
             if (trimmed.startsWith(BASE_NOTE)) {

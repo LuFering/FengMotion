@@ -417,7 +417,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
    * 现在默认打真实接口；演示入口保留为独立按钮，标注清楚。</p>
    */
   const { cancelTaskAndHold, handleConfirmWholeProject, submit } = useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentProjectRef, currentSession, holdQueue, isLiveTask, pendingSubmits, projectId, range, references, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, spanModifyCapability, startNow, submissionEngine, submitRealModify, submitTimeSpan, targetEvaluation, tasks, threads })
-  const { previewActions, runQuickAction, exportDeliverable, workbenchViewSwitch } = useWorkbenchExport({ constraints, deliverableLead, exporting, focusFeedback, onNavigate, openReview, setConstraints, setExporting, setNotice, setPanelOpen, setWorkbenchDraftText, stageDeliverable, viewedPreview })
+  const { previewActions, runQuickAction, exportDeliverable, exportTarget, workbenchViewSwitch } = useWorkbenchExport({ projectName: project.name, constraints, deliverableLead, exporting, focusFeedback, onNavigate, openReview, setConstraints, setExporting, setNotice, setPanelOpen, setWorkbenchDraftText, stageDeliverable, viewedPreview })
 
   /* 画面元素编辑：暂停时点选 / 框选画面，鼠标右侧弹出属性小窗 ——
      声明过的文字可以自己改（版本化写回），任何位置都可以交给 AI。 */
@@ -470,6 +470,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
       <div ref={split.containerRef} className="fw relative open-workbench-layout" data-panel={panelOpen ? 'open' : 'closed'} data-editor={editMode} data-resizing={split.dragging || undefined}
            style={{ '--open-chat-width': `${split.width}px` } as React.CSSProperties}>
         {panelOpen && <WorkbenchConsole
+            draftRender={liveFrameReady ? { dirty: live.worktree?.dirty ?? live.edits > 0, busy: realRenderBusy || realModifyBusy || live.commit.pending, onRender: () => void submitProjectRender() } : null}
             adjustPendingConfirm={adjustPendingConfirm}
             boundSessionId={boundSessionId}
             cancelQueued={cancelQueued}
@@ -604,6 +605,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             onOpenVersionHistory={() => openReview('versions')}
             canExport={Boolean(stageDeliverable)}
             onExport={() => void exportDeliverable()}
+            exportTarget={exportTarget}
             viewSwitchElement={workbenchViewSwitch}
             projectName={project.name}
             projectDuration={previewDuration || ACTIVE_DURATION}

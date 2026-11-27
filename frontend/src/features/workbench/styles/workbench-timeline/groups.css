@@ -84,9 +84,8 @@ html[data-theme="tactile"] #pane-flow .wb-tl {
   color: var(--tx);
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  /* 不转大写：轨道名是中文类别 + 片段名，转大写只会把 Backdrop / score.wav 变成 BACKDROP / SCORE.WAV */
   text-overflow: ellipsis;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 

@@ -1,6 +1,8 @@
 import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useFirstContentFrame } from '@/features/workbench/hooks/stage/useFirstContentFrame'
+import { useActiveCreation } from '@/features/workbench/hooks/stage/useActiveCreation'
+import { progressFrameCaption } from '@/features/chat/model/creationTurn'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { rewindOnPlay } from '@/features/workbench/model/openingFrame'
 import type { LiveAiSubmit } from '@/api/sourceRender'
@@ -126,6 +128,13 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null)
   const [busyWas, setBusyWas] = useState(false)
   if (busyNow !== busyWas) { setBusyWas(busyNow); setRunStartedAt(busyNow ? Date.now() : null) }
+  /* 创作任务在跑：计时用后端开跑时间（与对话里的计时同源，中途打开工作台也不从 0 算），
+     主预览空态放最近一次自检帧（N-FE-B）。出片等本地操作没有后端起点，仍用上面的本地计时 */
+  const creation = useActiveCreation(projectId)
+  const statusStartedAt = creation?.runStartedAt ?? runStartedAt
+  const progressFrame = creation?.frame && creation.frameUrl
+    ? { url: creation.frameUrl, caption: progressFrameCaption(creation.frame, Date.now()) }
+    : null
   /* 画面区与时间线同一个判定：实时没就绪 / 运行出错且有成片 → 放成片，时间线也控制成片（见 model/liveFallback.ts） */
   const liveStage = liveStageMode(live, viewedPreview?.media === 'video' && !!viewedPreview.file)
   const tl = liveStage === 'live' ? live : null
@@ -244,7 +253,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
     : realModifyBusy || remoteCreationBusy || sourceCreationBusy ? '正在修改工程'
     : null
   const monitorStatus: MonitorStatus | null = runningLabel
-    ? { kind: 'running', label: runningLabel, startedAt: runStartedAt, onStop: liveTask && onStopTask ? () => onStopTask(liveTask.taskId) : null }
+    ? { kind: 'running', label: runningLabel, startedAt: statusStartedAt, onStop: liveTask && onStopTask ? () => onStopTask(liveTask.taskId) : null }
     : filmRenderError
       ? { kind: 'failed', label: '出片失败', detail: filmRenderError.slice(0, 300), onDismiss: () => setFilmRenderError('') }
       : awaitingActive
@@ -257,6 +266,8 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
         inspector={inspector}
         live={live}
         liveStage={liveStage}
+        progressFrame={progressFrame}
+        liveFallbackRatio={sceneFilmMeta?.width && sceneFilmMeta?.height ? sceneFilmMeta.width / sceneFilmMeta.height : null}
         askAiLive={askAiLive}
         workbenchBusy={workbenchBusy}
         agentReply={agentReply}
