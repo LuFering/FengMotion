@@ -161,9 +161,12 @@ export function TimelineRows(props: TimelineRowsProps) {
                 )}
                 <span className="wb-tl-track-type-icon" aria-hidden="true"><Icon size={13} /></span>
                 {/* 轨道只写「场景 · 名称」；个数放悬停 */}
-                <span className="wb-tl-group-name">{single && group.tracks[0].clips.length === 1
-                  ? `${group.label} · ${group.tracks[0].clips[0].name}`
-                  : group.label}</span>
+                <span className="wb-tl-group-name">{(() => {
+                  if (!(single && group.tracks[0].clips.length === 1)) return group.label
+                  /* 单片段轨写「类别 · 名称」；名称换成人话后与类别重复（背景 · 背景）就只写类别 */
+                  const shownName = displayClip(group.tracks[0].clips[0]).name
+                  return shownName === group.label ? group.label : `${group.label} · ${shownName}`
+                })()}</span>
                 {!single && <span className="wb-tl-group-count">{countText}</span>}
                 {matches && hits > 0 && <span className="wb-tl-group-hits" title={`${hits} 处符合`}>{hits}</span>}
                 {changedSrcs.size > 0 && (
