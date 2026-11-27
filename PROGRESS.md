@@ -9,6 +9,10 @@
 
 
 
+
+### 2026-11-27 · 第九轮 P 轮修复：需求核对不再把「停顿阈值」当片长
+
+- P 轮口播实测（P0）：提问卡答「剪掉超过 0.25 秒的停顿」，`RequirementChecks.durationOf` 按「数字 + 秒 + 的」抽成片长 0.25 秒并回灌，Agent 把片子改成 8 帧（被 kit v2 长度检查拦下后修回，但成片卡仍挂「缺：时长 0.25 秒」）。现在数字前是比较 / 频率说法（超过、大于、不到、每、间隔…）、后面跟停顿 / 间隔 / 空白 / 镜头 / 切换等局部时长、或小于 1 秒的，都不当片长。源码已改；`RequirementChecksTest` 12/12 已通过（新增 5 例）。
 ### 2026-11-27 · 第九轮集成：对话页失败卡改用后端 errorCode / draftKept
 
 - N-FE-A 原按错误原文猜失败类型；N-SK-FLOW 已给出 `errorCode` 与 `draftKept`（skills.md §9.4 RC7）。`CreationJob` / `CreationJobLike` 加两个可选字段，`jobToTurn` 只在后端真给了时带进结论（旧数据形状不变），`describeFailure(reason, errorCode, draftKept)` 有码按码说、无码按原文。`draftKept=true` 时按钮为「继续这一轮」并说明已做的部分保留（后端下一轮接着做，重发同样的要求即可）。源码已改；前端 node 457/457、tsc 已通过；真实超时场景未执行。

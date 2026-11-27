@@ -351,12 +351,24 @@ public final class RequirementChecks {
         }
     }
 
+    /** 数字前面是比较 / 频率说法时，说的是阈值或间隔，不是片长（「超过 0.25 秒的停顿」「每 2 秒的切换」）。 */
+    private static final Pattern NOT_LENGTH_BEFORE = Pattern.compile("(?:超过|大于|小于|少于|多于|不到|不超过|低于|高于|每隔?|间隔|以内|最多|最少|至少)\\s*$");
+    /** 数字后面说的是停顿、间隔、单个镜头等局部时长，不是片长（「0.3 秒的停顿」「2 秒的镜头」）。 */
+    private static final Pattern NOT_LENGTH_AFTER = Pattern.compile("^\\s*(?:秒钟?|s)?\\s*(?:以上|以下|以内)?\\s*(?:的|左右的)?\\s*(?:停顿|间隔|空白|静音|空隙|气口|镜头|一个镜头|切换|一切|淡入|淡出|转场|过渡|动画时长)");
+
     /** 本段话里的时长：没提为 null，提了多个不同值（可能是分镜时长）为空串。 */
     static String durationOf(String text) {
         var values = new java.util.LinkedHashSet<String>();
         for (Pattern pattern : List.of(DURATION_AFTER, DURATION_BEFORE)) {
             Matcher matcher = pattern.matcher(text);
-            while (matcher.find()) values.add(plainNumber(matcher.group(1)));
+            while (matcher.find()) {
+                /* 宁缺勿错（P 轮口播实测：表单答「剪掉超过 0.25 秒的停顿」被当成片长 0.25 秒回灌，Agent 把片子剪成 8 帧）。 */
+                String before = text.substring(Math.max(0, matcher.start(1) - 6), matcher.start(1));
+                String after = text.substring(matcher.end(1));
+                if (NOT_LENGTH_BEFORE.matcher(before).find() || NOT_LENGTH_AFTER.matcher(after).find()) continue;
+                if (Double.parseDouble(matcher.group(1)) < 1) continue;
+                values.add(plainNumber(matcher.group(1)));
+            }
         }
         if (values.isEmpty()) return null;
         return values.size() == 1 ? values.iterator().next() : "";

@@ -56,6 +56,12 @@ class RequirementChecksTest {
         assertEquals("", RequirementChecks.durationOf("开场 3 秒的标题，结尾 5 秒的 Logo"));
         assertNull(RequirementChecks.durationOf("每 2 秒切一次"));
         assertEquals("12", RequirementChecks.durationOf("总时长 12 秒，节奏轻快"));
+        /* P 轮口播实测：停顿阈值、间隔、单镜头时长都不是片长 */
+        assertNull(RequirementChecks.durationOf("剪掉超过 0.25 秒的停顿，语气词也剪掉"));
+        assertNull(RequirementChecks.durationOf("把 0.5 秒以上的停顿剪掉"));
+        assertNull(RequirementChecks.durationOf("每个镜头 2 秒的切换"));
+        assertNull(RequirementChecks.durationOf("剪掉大于 1 秒的空白"));
+        assertEquals("15", RequirementChecks.durationOf("做一条 15 秒的竖屏视频，剪掉超过 0.3 秒的停顿"));
         assertEquals("", RequirementChecks.aspectOf("横屏 9:16"));
         assertEquals("", RequirementChecks.aspectOf("先做 16:9 再出 9:16"));
         assertEquals("portrait", RequirementChecks.aspectOf("竖屏短视频"));
