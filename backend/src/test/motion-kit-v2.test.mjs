@@ -29,6 +29,7 @@ const B = await load('beats.ts')
 const C = await load('captions.ts')
 const K = await load('cut.ts')
 const G = await load('geometry.ts')
+const P = await load('plan.ts')
 
 /** 节奏有波动的歌：拍间隔在 440–560ms 之间摆动（按 BPM 累加会越往后越偏）。 */
 function wobblyBeats() {
@@ -200,4 +201,39 @@ test('kit v2 index 导出的名字都存在于源文件', () => {
       assert.match(src, new RegExp(`export (const|function|class|let) ${name}\\b|export \\{[^}]*\\b${name}\\b`), `${from} 没有导出 ${name}`)
     }
   }
+})
+
+test('plan: checkFits 放不下报错不截断、片尾空画面给告警（RC9）', () => {
+  /* 口播实测：剪完 27.852s，合成写死 720 帧@25fps = 28.8s → 片尾约 0.95s 黑屏 */
+  const under = P.checkFits(27852, 720, 25, '口播剪辑')
+  assert.equal(under.ok, true)
+  assert.ok(under.underflowMs > 900)
+  assert.match(under.message, /没有画面（会黑屏）.*697 帧/)
+  /* 反过来：合成比内容短 → ok=false，提示最少要多少帧，不悄悄截掉 */
+  const over = P.checkFits(27852, 600, 25, '口播剪辑')
+  assert.equal(over.ok, false)
+  assert.match(over.message, /会被截掉.*至少 697/)
+  /* 刚好放下（差不到一帧）：无提示 */
+  assert.deepEqual(P.checkFits(27852, 836, 30), { ok: true, overflowMs: 0, underflowMs: 15, message: null })
+})
+
+test('plan: coverageGaps 找出会黑屏的空档', () => {
+  assert.deepEqual(P.coverageGaps([{ from: 0, durationInFrames: 60 }, { from: 90, durationInFrames: 30 }], 150), [{ from: 60, to: 90 }, { from: 120, to: 150 }])
+  assert.deepEqual(P.coverageGaps([{ from: 0, durationInFrames: 150 }], 150), [])
+})
+
+test('cut: 片段表按成片 fps 换帧，与源片帧率无关（RC6）', () => {
+  /* RC6：上一轮按源片 25fps 算 startFrom，Remotion 按成片 30fps 解释 → 声音从 0.833 倍处起播。
+     kit 只收毫秒，换帧统一用成片 fps：原片第 13.38s → 30fps 下第 401 帧 */
+  const segs = [
+    { srcStartMs: 0, srcEndMs: 5280, outStartMs: 0, outEndMs: 5280 },
+    { srcStartMs: 13380, srcEndMs: 21680, outStartMs: 5400, outEndMs: 13700 },
+  ]
+  const f30 = K.cutFrames(segs, 30)
+  assert.equal(f30[1].startFrom, 401)
+  assert.equal(f30[1].from, 162)
+  assert.equal(f30[0].from + f30[0].durationInFrames <= f30[1].from, true)
+  /* 同一张表换到 25fps，原片秒数不变（startFrom/fps 相同） */
+  const f25 = K.cutFrames(segs, 25)
+  assert.ok(Math.abs(f25[1].startFrom / 25 - f30[1].startFrom / 30) < 0.04)
 })
