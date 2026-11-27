@@ -73,9 +73,12 @@ class AssetApiTest {
     @Test
     @DisplayName("按路径导入拒绝不存在的文件")
     void pathImportReportsUnavailable() throws Exception {
+        // 文件名每次随机：固定的 /tmp/x.png 可能被本机别的程序建出来，那时会先按「不在允许目录」返回 403。
+        String missing = java.nio.file.Path.of(System.getProperty("java.io.tmpdir"),
+                "fm-missing-" + java.util.UUID.randomUUID() + ".png").toString().replace("\\", "/");
         mvc.perform(post("/api/assets/import")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"filePath\":\"/tmp/x.png\"}"))
+                        .content("{\"filePath\":\"" + missing + "\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("not_found"));
     }
