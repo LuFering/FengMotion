@@ -115,13 +115,16 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
   const length = toRatio(rawLength, width, 0.14, 'SpecCallout.length')
   const rise = toRatio(rawRise, height, -0.06, 'SpecCallout.rise')
   const ax = toRatio(anchor?.x, width, 0.5, 'SpecCallout.anchor.x') * width, ay = toRatio(anchor?.y, height, 0.45, 'SpecCallout.anchor.y') * height
-  const textW = Math.max(fs * 4.2, Math.min(width, height) * 0.038 * Math.max(4, label.length) * 1.05)
+  const textW0 = Math.max(fs * 4.2, Math.min(width, height) * 0.038 * Math.max(4, label.length) * 1.05)
   /* 标注放不下就整体翻到另一侧（引线 + 文字一起翻），不把文字硬推回去压在产品上——产品片实测右侧放不下时文字盖住了耳机 */
-  const reach = (d: number) => ax + d * (Math.abs(rise) * height * 0.6 + length * width) + d * (fs * 0.2 + textW)
-  const fits = (d: number) => (d > 0 ? reach(d) <= width - insets.right : reach(d) >= insets.left)
+  /* 两侧都放不下（长说明 + 锚点靠中）：挑空间大的一侧，文字宽度收进该侧空间、说明折行，绝不越过引线压回产品 */
+  const lineSpan = Math.abs(rise) * height * 0.6 + length * width + fs * 0.2
+  const room = (d: number) => (d > 0 ? width - insets.right - (ax + lineSpan) : ax - lineSpan - insets.left)
   const want = side === 'right' ? 1 : -1
-  const dir = fits(want) || !fits(-want) ? want : -want
+  const dir = room(want) >= textW0 || room(want) >= room(-want) ? want : -want
   const effSide = dir > 0 ? 'right' : 'left'
+  const textW = Math.max(fs * 2.4, Math.min(textW0, room(dir)))
+  const wrap = textW < textW0
   const bx = ax + dir * Math.abs(rise) * height * 0.6, by = ay + rise * height
   let cx = bx + dir * length * width
   cx = Math.min(width - insets.right, Math.max(insets.left, cx))
@@ -147,7 +150,7 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
         <div style={{fontFamily: FONT_NUMERIC, fontVariantNumeric: 'tabular-nums', fontSize: fs, fontWeight: 900, lineHeight: 1, whiteSpace: 'nowrap',
           textShadow: '0 2px 12px rgba(0,0,0,0.45)'}}>{shown}</div>
         {/* 说明小字：至少画面短边的 3.8%（竖屏约 41px）+ 深色描边阴影——产品片实测 0.38 倍在产品上几乎看不清 */}
-        <div style={{fontSize: Math.max(fs * 0.4, Math.min(width, height) * 0.038), fontWeight: 700, marginTop: fs * 0.14, color: accent, whiteSpace: 'nowrap',
+        <div style={{fontSize: Math.max(fs * 0.4, Math.min(width, height) * 0.038), fontWeight: 700, marginTop: fs * 0.14, color: accent, whiteSpace: wrap ? 'normal' : 'nowrap', lineHeight: 1.25,
           textShadow: '0 0 6px rgba(0,0,0,0.9), 0 2px 4px rgba(0,0,0,0.8)'}}>{label}</div>
       </div>
     </AbsoluteFill>
