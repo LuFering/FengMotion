@@ -26,6 +26,26 @@
 - **计时字段约定（交 N-FE-B 对齐工作台）**：开跑计时用任务 `startedAt`，阶段计时用 `phaseStartedAt`，都是后端时间，不用页面打开时间。
 - **已测试**：前端 tsc 0 错误、oxlint 0 错误（`src/features/chat` 与新增测试）已通过；前端全量 node 测试 428/428 已通过（新增 `tests/n9-fe-a-checks.test.mjs`、`tests/n9-fe-a-failure.test.mjs`；`h3-creation-queue-frame`、`send-to-server` 断言同步新行为）；后端在隔离副本（带 frontend/workflow-v0.1.1、frontend/live-preview 相对结构）全量 1080 项 0 失败 0 错误 39 跳过已通过（用 bwrap 给测试私有 /tmp；不隔离时 `AssetApiTest.pathImportReportsUnavailable` 因本机存在他人创建的 `/tmp/x.png` 返回 403 而非 404，属环境问题，与本轮无关）。
 - **真实 Agent 验收（隔离 8094/4173）**：已通过——模糊需求首轮先问、提问卡回答、出片、修改轮、只提问轮、刷新后叙述仍在、技能标注每轮出现。需求核对低通过率与超时失败两种卡片用拦截任务列表注入数据截图核对（修前 / 修后对比）。e2e 脚本报「没找到只提问开关」是脚本在输入区重渲染瞬间用不等待的 `count()` 取元素，界面入口正常（同选择器探针命中 1 个、可见）；控制台 3 条 403 是工作树 vite 经 `/@fs/` 读主检出 node_modules 的 Geist 字体被 `fs.allow` 拒绝，属环境问题。
+### 2026-11-27 · 第九轮 N-SK-FLOW：内置三类片工作流、自动推荐、创作流程根因修复
+
+- **已实现**（契约见 [skills.md §9](frontend/docs/contracts/skills.md)、[frontend-cross-module.md §15.3](frontend/docs/contracts/frontend-cross-module.md)；决策记录 [2026-11-27-内置三类片工作流](docs/decisions/2026-11-27-内置三类片工作流.md)）：
+  - 内置工作流 `fm-promo-video` / `fm-music-video` / `fm-talking-video`：随 jar 分发，默认启用，可以停用；与导入技能同名时导入方 slug 自动加后缀；打包校验会检查 jar 里是否带着这三套。
+  - 自动推荐（`SkillRecommender`）：按附件类型和需求关键词打分；上传人声视频且没单独给音乐时直接推口播；关键词只看用户原话。
+  - RC1：回答提问卡那一轮续带上一轮的上传附件，附件说明按实际数量写。RC3：首轮缺画幅或时长时必须先问。
+  - RC5（`UserWords`）：时间段前缀、目标 JSON 等系统文字不再进 corrections.md 和需求提取；发给 Agent 时改写成白话的「改动范围 / 被指的画面时间」，不给裸 id；用户说「片长别动」时按改动前的片长核对（`duration_kept`）；需求以最新一轮原话为准。
+  - RC8（`FrameAudit`）：出片前按秒试渲染，最多 24 帧；连续 1 秒以上几乎全黑时回灌修一次，结果并进需求核对；要字幕却没截过帧时记为未确认。
+  - RC7（`AgentFailure`）：失败分为超时、没启动、中途出错三类，文案改成白话；超时时把副本里已做好的改动写回工作稿，任务带上 `errorCode` / `draftKept`，下一轮提示 Agent 接着做。
+  - 工程状态与提示词里去掉 `http://127.0.0.1:<端口>` 这类本机地址；指引升到 v16（在具体时刻截成片帧、回复只写确认过的内容、制作叙述说白话）。
+- **已测试**：新增单测 `UserWordsN9Test` 6、`FrameAuditN9Test` 4、`AgentFailureN9Test` 3、`RecommenderN9Test` 3、`SkillFlowN9Test` 8，以及 `BuiltinSkillsTest`。在隔离副本里定向跑过（含 `RequirementChecksTest`、`RenderCheckTest`、`SourceDraftServiceTest`、`CreationJobsTest`、`AgentGuide*`、`ModuleLayoutTest`），已通过。全量结果见本节「门禁」。
+- **未执行 / 边界**：真实 Agent 验收结果见下方「门禁」。超时保稿只有单测和代码阅读，没有在真实环境里等到 20 分钟超时（推断可行）。近黑阈值取「亮像素 < 0.5%」，在合成图上已通过，真实成片未校准。内置工作流依赖 kit v2：只合并本分支、不合并 kit v2 时，组件不可用。
+- **需要前端配合**（N-FE-A / N-FE-B）：失败卡按 `errorCode` 区分文案；`draftKept=true` 时显示「继续」，点了发一条「继续」即可；新的 `checks.items[].kind` 按 `label` 显示即可；对用户隐藏「用量 xxx tok」；N-FE-B 如果改时间段前缀的格式，后端 `UserWords` 的识别规则要同步改。
+- **门禁**：后端隔离副本全量 `mvn -o test` 共 1100 项，0 失败、0 错误、跳过 39（副本里缺示例视频、没开 live 测试），已通过；`verify-docs-sync --working-tree` 已通过。推荐器后补一处（方向沟通里「你的回复」那几行不算用户关键词），定向单测已通过。
+- **真实验收**（隔离 8098/4177，真实 Agent，headless 1440×900，截图在 `/tmp/fm-iso/nsf/evidence/`）：三类模糊提示词各跑一次，都走到「提问卡 → 回答 → 制作开始」，并且都已出片，已通过：
+  - 自动选中的工作流：耳机图片对应产品宣传片工作流，歌对应音乐短片工作流，人声视频对应口播视频工作流（原因写的是「按附件类型优先」）；
+  - 提问卡三类都问了画幅和时长；回答那一轮后端日志里有「续接提问轮：带上上一轮附件 1 个」，附件确实在工作稿副本的 `public/uploads/` 里；
+  - 出片前画面检查各抽了 17 / 23 / 23 帧，都没有近黑段；三条的 v1 分别是 450 / 1800 / 653 帧；
+  - RC5：在宣传片 v1 上按工作台格式发「修改时间段 0–5 秒 +『字幕和文字都放大一点，片长别动』」，得到 v2，仍是 450 帧；核对项「片长不变（改动前 15 秒）」通过；corrections.md 只记了用户原话，没有记进前缀；Agent 回复写的是「只改了 0–5 秒……全片仍是 15 秒」。
+- **验收中发现、未修**：表单答案里的「多长？: 15 秒快节奏」没有提取成时长核对项（时长规则需要「15 秒的」这类上下文）；宣传片修改轮多出一项排除项「不加关键词卡 / 人名条」，来源未查（推断是规则误命中）；界面上「本轮技能标注」在这三次里都是空的（前端未查验）。kit v2 没有合并进本分支，组件包按 v1 解析，内置工作流里用到 v2 组件的部分没有被验证到。
 
 ### 2026-11-27 · 第九轮 F1：出片前可渲染性检查、刷新后技能显示「沿用」
 

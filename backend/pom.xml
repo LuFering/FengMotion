@@ -74,6 +74,13 @@
              没有这一项，构建出来的包里会留下字面量 @project.version@。 -->
         <filtering>true</filtering>
       </resource>
+      <!-- 内置工作流技能（SKILL.md 等原文）：随 jar 分发，不做过滤 —— 正文里的 ${…} / @…@ 是给 Agent 看的代码示例，
+           过滤会把它们替换掉。见 docs/decisions/2026-11-27-内置三类片工作流.md。 -->
+      <resource>
+        <directory>src/main/builtin-skills</directory>
+        <targetPath>builtin-skills</targetPath>
+        <filtering>false</filtering>
+      </resource>
     </resources>
     <plugins>
       <plugin>

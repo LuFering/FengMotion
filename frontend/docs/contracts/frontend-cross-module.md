@@ -358,7 +358,7 @@
 | `checks.total` / `checks.passed` | number | 项数 / 已满足项数 |
 | `checks.missing` | string[] | 未找到项的标签（如 `「用户已写下 120 万篇笔记」`） |
 | `checks.unverifiable` | string[] | 无法自动核对项的标签 |
-| `checks.items[]` | `{kind, label, status, detail}` | `kind` ∈ text / number / duration / aspect；`status` ∈ passed / missing / unverifiable；`detail` 中文说明（如「实际 10.0 秒（300 帧 @ 30 fps）」） |
+| `checks.items[]` | `{kind, label, status, detail}` | `kind` ∈ text / number / duration / aspect，第九轮 N-SK-FLOW 起另有 audio / captions / excluded / `duration_kept`（片长不变）/ `frames`（出片前画面检查：长段黑屏、字幕截帧确认）；`status` ∈ passed / missing / unverifiable；`detail` 中文说明（如「实际 10.0 秒（300 帧 @ 30 fps）」「第 70–86 秒几乎全黑」）。前端按 `label` 显示即可，不必认识新 kind |
 | `checks.followUp` | boolean | 是否已回灌补过一轮 |
 | `stillsUsed` | number? | 本轮工作副本里截帧自检实际用掉的次数（读不到时不出现） |
 

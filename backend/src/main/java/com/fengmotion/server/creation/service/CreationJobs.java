@@ -85,7 +85,10 @@ public class CreationJobs implements ProjectCreationActivity {
                       Boolean queued,Integer queueAhead,String startedAt,CreationProgressFrames.Meta progressFrame,String narration,
                       /* 当前阶段（analyzing / rendering …）开始的时间：阶段切换时任务记录的 updated_at 随之刷新，
                          运行中到收尾前没有别的写入，所以就是本阶段起点。不在执行中为 null。前端渲染计时从这里起算 */
-                      String phaseStartedAt) {}
+                      String phaseStartedAt,
+                      /* RC7（契约 creation：失败原因）：errorCode 区分超时 / 没启动 / 中途出错 / 渲染失败；
+                         draftKept=true 表示做到一半的改动已留在工作稿，前端可给「继续」。未失败时都为 null。 */
+                      String errorCode,Boolean draftKept) {}
     public synchronized Job submit(String projectId,CreateRequest request) {
         try (var admission = operations.participate(projectId)) {
         if(request==null||request.requestId()==null||request.requestId().isBlank())throw bad("制作请求缺少身份");
@@ -153,7 +156,11 @@ public class CreationJobs implements ProjectCreationActivity {
                 /* 后台关闭时 close() 也会把在跑的任务放进 cancellations：那不是用户点了停止，
                    记成 interrupted 并如实说是后台重启，不能和「已取消」混成一种说法 */
                 else if(closed) finish(request.requestId(),"interrupted",null,SHUTDOWN_INTERRUPTED);
-                else finish(request.requestId(),cancellations.contains(request.requestId())?"cancelled":"failed",null,cancellations.contains(request.requestId())?"制作已取消，已写入的工程更改仍保留，请核对后继续。":error.getMessage());
+                else {
+                    boolean cancelled=cancellations.contains(request.requestId());
+                    finish(request.requestId(),cancelled?"cancelled":"failed",null,cancelled?"制作已取消，已写入的工程更改仍保留，请核对后继续。":error.getMessage());
+                    if(!cancelled) markFailure(request.requestId(),error);
+                }
             } catch(RuntimeException persistence) { log.error("制作结果收尾失败 request={}",request.requestId(),persistence); }
         }
         finally{ synchronized(this) { forget(request.requestId());workers.remove(request.requestId());futures.remove(request.requestId());cancellations.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());releaseActivity(request.requestId());Thread.interrupted();} }
@@ -186,6 +193,15 @@ public class CreationJobs implements ProjectCreationActivity {
         if(store!=null){String narration=store.takeFinished(id);if(narration!=null&&!narration.isBlank())value.put("narration",narration);}
         documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
     }
+    /** 失败原因与是否留了工作稿（RC7）：只有 ApiException 带错误码。 */
+    private void markFailure(String id,Exception error){
+        if(!(error instanceof ApiException api))return;
+        var before=find(id);if(before==null)return;ObjectNode value=before.data().deepCopy();
+        value.put("errorCode",api.getCode());
+        Object kept=api.getDetails().get("draftKept");
+        if(kept instanceof Boolean flag)value.put("draftKept",flag);
+        documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
+    }
     private LocalStateStore.Document find(String id){return documents.find("creation-request",id).orElse(null);}
     public synchronized Job get(String projectId,String id){
         try(var activity=operations.participate(projectId)) { return getActive(projectId,id); }
@@ -215,7 +231,9 @@ public class CreationJobs implements ProjectCreationActivity {
         var frame=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.meta(id).orElse(null):null;
         return new Job(projectId,id,req.path("sessionId").asText(null),req.path("userMessageId").asText(null),state,task==null?state:task.phase(),doc.data().get("result"),state.equals("interrupted")?SHUTDOWN_INTERRUPTED:doc.data().path("error").asText(null),doc.data().path("createdAt").asText(doc.updatedAt()),
                 queued,ahead,began==null?null:began.toString(),frame,narrationOf(id,doc.data()),
-                live&&task!=null&&!Boolean.TRUE.equals(queued)&&task.updatedAt()!=null?task.updatedAt().toString():null);
+                live&&task!=null&&!Boolean.TRUE.equals(queued)&&task.updatedAt()!=null?task.updatedAt().toString():null,
+                doc.data().path("errorCode").asText(null),
+                doc.data().path("draftKept").isBoolean()?Boolean.valueOf(doc.data().path("draftKept").booleanValue()):null);
     }
     public JsonNode evidence(String projectId,String id){
         get(projectId,id);

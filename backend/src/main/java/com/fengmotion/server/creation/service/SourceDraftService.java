@@ -65,7 +65,13 @@ public class SourceDraftService {
                技能流程靠这些文件跨轮衔接，副本一关就丢等于每轮从头来。 */
             var notes = ProjectNotes.copyIn(root, workspace.path());
             /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；清单拼进本轮指令。 */
-            var skillPlan = SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills);
+            var skillPlan = SkillBrief.recommend(
+                    SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills),
+                    instruction, resources);
+            if (skillPlan.recommendation() != null) {
+                log.info("本轮推荐技能：project={} skill={} 原因={}", projectId, skillPlan.recommendation().skill().name(),
+                        skillPlan.recommendation().reason());
+            }
             if (skillPlan.mode() != SkillBrief.Mode.NONE) {
                 log.info("本轮技能：project={} mode={} 列出 {} 个", projectId, skillPlan.mode(), skillPlan.listed().size());
             }
@@ -73,8 +79,11 @@ public class SourceDraftService {
             /* 需求核对只在会出片的轮次做：从用户原话提取可核对项，列进指令并写进 qa/requirements.json。 */
             boolean checking = metaReader != null && !request.draftOnly();
             var requirements = checking
-                    ? RequirementChecks.extract(RequirementChecks.sources(workspace.path(), request.intent()))
+                    ? RequirementChecks.extract(RequirementChecks.sources(workspace.path(), request.intent()),
+                            resources.resolved().stream().anyMatch(r -> "upload".equals(r.kind()) && "audio".equals(r.usage())))
                     : new RequirementChecks.Requirements(java.util.List.of());
+            /* RC5：用户说片长别动，动手前先记下现在的长度，出片前按它核对。 */
+            if (requirements.keepsDuration()) requirements = requirements.withBaseline(baseline(workspace.path(), metaReader));
             if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
 
             String workspaceNote = "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
@@ -82,6 +91,9 @@ public class SourceDraftService {
             String scopedInstruction = instruction + SkillBrief.instructionBlock(skillPlan)
                     + RequirementChecks.instructionBlock(requirements) + workspaceNote;
             String startHash = ProjectWorktreeService.fingerprint(workspace.path());
+            /* RC7：Agent 超时时副本里已有的改动不能随副本一起丢（实测 20 分钟改动全回滚）。
+               这一层 try 只为在副本关闭前把改动写回工作稿，见 keepDraft；正文缩进保持原样。 */
+            try {
             var outcome = ask(agent, shotTimeline, workspace.path(), scopedInstruction, resources, request.previewImage(), projectId, request);
             requireRunning();
 
@@ -106,9 +118,12 @@ public class SourceDraftService {
             /* 出片前的可渲染性检查：Agent 改过工程、这轮要出片才做。在写回之前、同一份副本里检查，
                回灌修好的代码随这次写回一起进项目。检查不占 Agent 的自检次数（见 RenderCheck）。 */
             RenderCheck.Result renderCheck = null;
+            /* RC8：试渲染帧在检查目录删除前量好亮度，留给下面的近黑检查。 */
+            var audited = new java.util.concurrent.atomic.AtomicReference<java.util.List<FrameAudit.Frame>>(java.util.List.of());
+            java.util.function.Consumer<Path> measure = dir -> audited.set(FrameAudit.measureAll(dir));
             if (renderProbe != null && !request.draftOnly()
                     && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
-                renderCheck = RenderCheck.run(renderProbe, workspace.path());
+                renderCheck = RenderCheck.run(renderProbe, workspace.path(), measure);
                 requireRunning();
                 if (renderCheck.failed()) {
                     /* 渲染不了：把精简报错回灌给 Agent 修一次（与需求核对同一做法，只此一次）。 */
@@ -118,7 +133,7 @@ public class SourceDraftService {
                     requireRunning();
                     if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
                     elapsed += fix.elapsedMs();
-                    renderCheck = RenderCheck.run(renderProbe, workspace.path()).afterFollowUp(renderCheck);
+                    renderCheck = RenderCheck.run(renderProbe, workspace.path(), measure).afterFollowUp(renderCheck);
                     requireRunning();
                 }
                 log.info("出片前检查：project={} 通过={} 跳过={} 帧={} 耗时={}ms 回灌={}", projectId, renderCheck.passed(),
@@ -132,6 +147,36 @@ public class SourceDraftService {
                 if (followed) checks = checks.withFollowUp();
                 log.info("出片前检查修复后重新核对：project={} 通过 {}/{} 无法核对={}", projectId, checks.passed(), checks.total(),
                         checks.unverifiable());
+            }
+            /* RC8：需求核对只看源码文字，Agent 自检常只看代码。这里看试渲染出来的画面本身：
+               连续 1 秒以上几乎全黑（用户没要黑场）就回灌一次，修完再试渲染，结果并进需求核对。 */
+            if (renderCheck != null && renderCheck.passed() && !audited.get().isEmpty()
+                    && !FrameAudit.allowsBlack(RequirementChecks.sources(workspace.path(), request.intent()))) {
+                double fps = fpsOf(workspace.path(), metaReader);
+                var black = FrameAudit.longestBlack(audited.get(), fps);
+                boolean fixed = false;
+                if (black != null) {
+                    log.info("出片前画面检查发现长段近黑，回灌修复：project={} 段={}", projectId, black.label());
+                    var fix = ask(agent, shotTimeline, workspace.path(),
+                            FrameAudit.followUpInstruction(black) + workspaceNote, resources, null, projectId, request);
+                    requireRunning();
+                    if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
+                    elapsed += fix.elapsedMs();
+                    fixed = true;
+                    var again = RenderCheck.run(renderProbe, workspace.path(), measure);
+                    requireRunning();
+                    if (again.failed()) renderCheck = again.afterFollowUp(renderCheck);
+                    else if (again.passed()) black = FrameAudit.longestBlack(audited.get(), fps);
+                }
+                checks = RequirementChecks.append(checks, FrameAudit.check(black, fixed));
+                log.info("出片前画面检查：project={} 抽帧={} 近黑={}", projectId, audited.get().size(), black == null ? "无" : black.label());
+            }
+            /* RC8：要字幕却一帧成片都没截过——「字幕已修好」只是看代码下的结论。 */
+            if (checks != null && requirements.items().stream()
+                    .anyMatch(i -> RequirementChecks.CAPTIONS.equals(i.kind()) && "on".equals(i.value()))
+                    && StillsBudget.used(workspace.path()) == 0) {
+                checks = RequirementChecks.append(checks, new RequirementChecks.Check(RequirementChecks.FRAMES, "字幕截帧确认",
+                        RequirementChecks.MISSING, "这一轮没有截过一帧成片看字幕，字幕是否看得见、是否对得上没有确认"));
             }
             /* 核对结果在出片前检查之后才写进 qa/：打包缓存键含工作副本全部内容（qa/ 也在内），
                先写会让检查用不上刚才读合成规格时的打包，实测多花约 40 秒重新打包。 */
@@ -149,6 +194,29 @@ public class SourceDraftService {
             ProjectNotes.writeBack(workspace.path(), root, notes);
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
                     outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck);
+            } catch (com.fengmotion.server.common.ApiException failure) {
+                throw keepDraft(failure, workspace, startHash, root, notes, projectId);
+            }
+        }
+    }
+
+    /**
+     * 超时时把副本里已有的改动写回工作稿（源码与笔记），下一轮可以接着做；没有改动或写回失败时原样返回。
+     * 只处理超时：其他失败（取消、写回冲突、渲染不了）沿用原来的语义。
+     */
+    private static com.fengmotion.server.common.ApiException keepDraft(com.fengmotion.server.common.ApiException failure,
+            SourceEditSession workspace, String startHash, Path root, ProjectNotes.Baseline notes, String projectId) {
+        if (!AgentFailure.TIMEOUT.equals(failure.getCode())) return failure;
+        if (startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) return AgentFailure.untouched(failure);
+        try {
+            workspace.apply(() -> false);
+            ProjectNotes.writeBack(workspace.path(), root, notes);
+            log.info("Agent 超时，已把做到一半的改动写回工作稿：project={}", projectId);
+            return AgentFailure.kept(failure);
+        } catch (RuntimeException writeFailure) {
+            log.warn("Agent 超时后写回工作稿失败：project={} {}", projectId, writeFailure.getMessage());
+            failure.addSuppressed(writeFailure);
+            return failure;
         }
     }
 
@@ -157,6 +225,24 @@ public class SourceDraftService {
         return shotTimeline
                 ? agent.runShotFilm(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection())
                 : agent.run(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection());
+    }
+
+    /** 近黑检查换算秒数用的帧率；读不到按 30。 */
+    private static double fpsOf(Path workspace, Function<Path, RequirementChecks.Meta> metaReader) {
+        if (metaReader == null) return 30;
+        var meta = baseline(workspace, metaReader);
+        return meta == null || meta.fps() <= 0 ? 30 : meta.fps();
+    }
+
+    /** Agent 动手前的合成规格（「片长不变」的基准）；读不到返回 null，核对时记为无法核对。 */
+    private static RequirementChecks.Meta baseline(Path workspace, Function<Path, RequirementChecks.Meta> metaReader) {
+        try {
+            return metaReader.apply(workspace);
+        } catch (RuntimeException failure) {
+            requireRunning();
+            log.warn("读取改动前的合成规格失败（片长不变记为无法核对）：{}", failure.getMessage());
+            return null;
+        }
     }
 
     /** 对照工作副本核对；读不到规格时时长/画幅记为「无法自动核对」，不阻断出片。 */

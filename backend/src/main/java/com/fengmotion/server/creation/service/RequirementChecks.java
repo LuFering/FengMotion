@@ -46,6 +46,16 @@ public final class RequirementChecks {
     public static final String NUMBER = "number";
     public static final String DURATION = "duration";
     public static final String ASPECT = "aspect";
+    /** 成片要带音频（用户上传了用作音频的文件，或明确要配乐）。第九轮 N-SK-FLOW。 */
+    public static final String AUDIO = "audio";
+    /** 字幕：on = 要字幕且要看得见；off = 明确不要字幕。 */
+    public static final String CAPTIONS = "captions";
+    /** 用户明确不要的元素（只能在画面上确认，后端列出但不假装核对过）。 */
+    public static final String EXCLUDED = "excluded";
+    /** 用户说「片长别动」：成片长度要与改动前一致（RC5）。value 是改动前的秒数，读不到为空串。 */
+    public static final String DURATION_KEPT = "duration_kept";
+    /** 成片画面的客观检查（按秒试渲染找长段近黑、要字幕时是否截帧看过），RC8。 */
+    public static final String FRAMES = "frames";
 
     public static final String PASSED = "passed";
     public static final String MISSING = "missing";
@@ -93,6 +103,17 @@ public final class RequirementChecks {
     /** 提取结果。 */
     public record Requirements(List<Item> items) {
         @JsonIgnore public boolean isEmpty() { return items.isEmpty(); }
+        @JsonIgnore public boolean keepsDuration() { return items.stream().anyMatch(i -> DURATION_KEPT.equals(i.kind())); }
+
+        /** 片长不变项填上改动前的实际长度（Agent 动手前读的合成规格）；读不到保持空值，核对时记为无法核对。 */
+        public Requirements withBaseline(Meta before) {
+            if (before == null || before.fps() <= 0 || before.durationInFrames() <= 0) return this;
+            String secs = String.format(Locale.ROOT, "%.3f", before.durationInFrames() / before.fps()).replaceAll("[.]?0+$", "");
+            List<Item> out = new ArrayList<>();
+            for (Item item : items) out.add(DURATION_KEPT.equals(item.kind())
+                    ? new Item(DURATION_KEPT, "片长不变（改动前 " + secs + " 秒）", secs, true) : item);
+            return new Requirements(List.copyOf(out));
+        }
     }
 
     /** 合成的实际规格。 */
@@ -115,6 +136,24 @@ public final class RequirementChecks {
                          List<Check> items, boolean followUp) {
         @JsonIgnore public boolean hasMissing() { return !missing.isEmpty(); }
         Result withFollowUp() { return new Result(total, passed, missing, unverifiable, items, true); }
+    }
+
+    /** 在已有核对结果后追加一项（RC8 画面检查）；base 为 null 时只有这一项。 */
+    public static Result append(Result base, Check extra) {
+        List<Check> items = new ArrayList<>(base == null ? List.of() : base.items());
+        items.add(extra);
+        List<String> missing = new ArrayList<>();
+        List<String> unverifiable = new ArrayList<>();
+        int passed = 0;
+        for (Check check : items) {
+            switch (check.status()) {
+                case PASSED -> passed++;
+                case MISSING -> missing.add(check.label());
+                default -> unverifiable.add(check.label());
+            }
+        }
+        return new Result(items.size(), passed, List.copyOf(missing), List.copyOf(unverifiable), List.copyOf(items),
+                base != null && base.followUp());
     }
 
     // ---------- 来源与提取 ----------
@@ -141,22 +180,30 @@ public final class RequirementChecks {
             for (String line : corrections.split("\n")) {
                 String trimmed = line.trim();
                 if (trimmed.startsWith("- 用户原话：")) {
-                    if (said != null && !said.toString().isBlank()) out.add(said.toString().trim());
+                    if (said != null) addSaid(out, said.toString());
                     said = new StringBuilder(trimmed.substring("- 用户原话：".length()));
                 } else if (trimmed.startsWith("## ") || trimmed.startsWith("<!--")) {
-                    if (said != null && !said.toString().isBlank()) out.add(said.toString().trim());
+                    if (said != null) addSaid(out, said.toString());
                     said = null;
                 } else if (said != null) {
                     said.append('\n').append(line);
                 }
             }
-            if (said != null && !said.toString().isBlank()) out.add(said.toString().trim());
+            if (said != null) addSaid(out, said.toString());
         }
-        if (intent != null && !intent.isBlank()) {
+        /* RC5：本轮意图里前端拼的时间段前缀、目标 JSON 不是用户原话，剥掉再算。 */
+        String own = intent == null ? null : UserWords.said(intent);
+        if (own != null && !own.isBlank()) {
             String last = out.isEmpty() ? null : out.get(out.size() - 1);
-            if (last == null || !normalize(last).equals(normalize(intent))) out.add(intent);
+            if (last == null || !normalize(last).equals(normalize(own))) out.add(own);
         }
         return out;
+    }
+
+    /** corrections.md 的一条「用户原话」：旧工程里被原样记下的系统前缀同样剥掉（RC5）。 */
+    private static void addSaid(List<String> out, String raw) {
+        String own = UserWords.said(raw);
+        if (own != null && !own.isBlank()) out.add(own.trim());
     }
 
     /** 提问卡答案（{@code [form answers — id]}）或方向样张选择（{@code [sketch — id]}）。 */
@@ -168,12 +215,29 @@ public final class RequirementChecks {
 
     /** 从用户原话里提取可核对项（保守：宁缺勿错）。 */
     public static Requirements extract(List<String> sources) {
+        return extract(sources, false);
+    }
+
+    /**
+     * @param audioAttached 本轮带了「用作音频」的上传（用户给了歌，成片就必须有这首歌）
+     */
+    public static Requirements extract(List<String> sources, boolean audioAttached) {
         Map<String, Item> found = new LinkedHashMap<>();
         String duration = null;
         String aspect = null;
+        /* 第九轮 N-SK-FLOW：音频 / 字幕 / 明确不要的元素。null = 没提；取最新一次提及。 */
+        Boolean audio = audioAttached ? Boolean.TRUE : null;
+        Boolean captions = null;
+        Map<String, Item> excluded = new LinkedHashMap<>();
         for (int i = 0; i < sources.size(); i++) {
             boolean current = i == sources.size() - 1;
             String text = URL.matcher(HTML_COMMENT.matcher(sources.get(i)).replaceAll(" ")).replaceAll(" ");
+            /* 表单答案里只列用户选中的那一项，所以「无声版」「不加字幕」「不要任何文字」照样算用户原话。 */
+            Boolean audioSaid = audioOf(text);
+            if (audioSaid != null) audio = audioSaid;
+            Boolean captionsSaid = captionsOf(text);
+            if (captionsSaid != null) captions = captionsSaid;
+            exclusions(text, current, excluded);
             if (isChoiceMessage(text)) {
                 /* 表单答案 / 样张选择：引号与数字是 Agent 写的选项文案（「技术分解」“静音”「30 小时」），
                    不是要上屏的字；只认其中用户选定的时长与画幅。 */
@@ -198,7 +262,19 @@ public final class RequirementChecks {
         }
         List<Item> items = new ArrayList<>();
         if (aspect != null && !aspect.isEmpty()) items.add(new Item(ASPECT, "画幅 " + aspectLabel(aspect), aspect, true));
+        /* RC5：最新一轮用户原话说「片长别动」，以它为准：旧的时长要求作废，改核对「与改动前一致」。 */
+        boolean keepLength = !sources.isEmpty() && UserWords.keepsDuration(sources.get(sources.size() - 1));
+        if (keepLength) duration = null;
         if (duration != null && !duration.isEmpty()) items.add(new Item(DURATION, "时长 " + duration + " 秒", duration, true));
+        if (keepLength) items.add(new Item(DURATION_KEPT, "片长不变（与改动前一致）", "", true));
+        if (Boolean.TRUE.equals(audio)) items.add(new Item(AUDIO, "成片带音频（用户给的音乐 / 配乐）", "on", true));
+        if (captions != null) items.add(captions
+                ? new Item(CAPTIONS, "字幕可见", "on", true)
+                : new Item(CAPTIONS, "不加字幕", "off", true));
+        for (Item item : excluded.values()) {
+            if (items.size() >= MAX_ITEMS) break;
+            items.add(item);
+        }
         for (Item item : found.values()) {
             if (items.size() >= MAX_ITEMS) break;
             items.add(item);
@@ -235,6 +311,44 @@ public final class RequirementChecks {
             return;
         }
         if (found.size() < MAX_ITEMS) found.put(key, item);
+    }
+
+    private static final Pattern NO_AUDIO = Pattern.compile("无声版|静音版|不要(?:音乐|配乐|背景音乐|声音)|不加(?:音乐|配乐)|不需要(?:音乐|配乐)");
+    private static final Pattern WANT_AUDIO = Pattern.compile("这首歌|这段音乐|这首曲子|配乐|背景音乐|bgm|卡点|用(?:我)?上传的(?:音乐|歌)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NO_CAPTIONS = Pattern.compile("不加字幕|不要字幕|无字幕|不需要字幕|不用字幕");
+    private static final Pattern WANT_CAPTIONS = Pattern.compile("(?:加|配)上?字幕|逐字(?:高亮)?(?:大)?字幕|大字幕|字幕风格|整句白字");
+    /** 明确不要的元素：短语 → 标签。只收能说清「画面上不该出现什么」的几类。 */
+    private static final List<String[]> EXCLUSIONS = List.of(
+            new String[]{"不要任何文字|不出现任何文字|不要文字|全片不出现文字|画面上不要字|纯画面不要字", "画面上不出现任何文字"},
+            new String[]{"不要价格|不显示价格|不放价格", "不出现价格"},
+            new String[]{"不要英文|不出现英文", "不出现英文"},
+            new String[]{"不要水印|不加水印", "不出现水印"},
+            new String[]{"不要人名条|不加人名条", "不加人名条"},
+            new String[]{"不要关键词卡|不加关键词卡|都不要", "不加关键词卡 / 人名条"},
+            new String[]{"不要logo|不放logo|不要标志", "不出现 Logo"});
+
+    /** 本段话对音频的态度：明确不要为 false，明确要为 true，没提为 null。 */
+    static Boolean audioOf(String text) {
+        if (text == null) return null;
+        if (NO_AUDIO.matcher(text).find()) return false;
+        return WANT_AUDIO.matcher(text).find() ? Boolean.TRUE : null;
+    }
+
+    /** 本段话对字幕的态度。 */
+    static Boolean captionsOf(String text) {
+        if (text == null) return null;
+        if (NO_CAPTIONS.matcher(text).find()) return false;
+        return WANT_CAPTIONS.matcher(text).find() ? Boolean.TRUE : null;
+    }
+
+    private static void exclusions(String text, boolean current, Map<String, Item> out) {
+        if (text == null) return;
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String[] rule : EXCLUSIONS) {
+            if (Pattern.compile(rule[0]).matcher(lower).find()) {
+                out.putIfAbsent(rule[1], new Item(EXCLUDED, rule[1], rule[1], current));
+            }
+        }
     }
 
     /** 本段话里的时长：没提为 null，提了多个不同值（可能是分镜时长）为空串。 */
@@ -355,7 +469,12 @@ public final class RequirementChecks {
     private static Check check(Item item, String source, Meta meta) {
         return switch (item.kind()) {
             case DURATION -> checkDuration(item, meta);
+            case DURATION_KEPT -> checkKept(item, meta);
             case ASPECT -> checkAspect(item, meta);
+            case AUDIO -> checkAudio(item, source);
+            case CAPTIONS -> checkCaptions(item, source);
+            /* 「不要的元素」只能看画面确认：列进清单提醒 Agent 截帧看，后端不假装核对过。 */
+            case EXCLUDED -> new Check(EXCLUDED, item.label(), UNVERIFIABLE, "只能在画面上确认，请在自检帧里亲眼看");
             default -> {
                 if (source == null) yield new Check(item.kind(), item.label(), UNVERIFIABLE, "工程源码无法读取");
                 boolean found = false;
@@ -381,6 +500,48 @@ public final class RequirementChecks {
             }
         }
         return List.of(value);
+    }
+
+    /**
+     * 音频：源码里要有挂音频的组件，并引用 public/uploads 下的文件（静音片的直接原因是根本没挂 &lt;Audio&gt;）。
+     * 只核对源码，不解码成片 —— 成片音轨是否全零在渲染后另查。
+     */
+    private static Check checkAudio(Item item, String source) {
+        if (source == null) return new Check(AUDIO, item.label(), UNVERIFIABLE, "工程源码无法读取");
+        boolean mounted = source.contains("<audio") || source.contains("<html5audio");
+        boolean upload = source.contains("uploads/");
+        if (mounted && upload) return new Check(AUDIO, item.label(), PASSED, "源码里挂了 <Audio> 且引用了 public/uploads 下的文件");
+        return new Check(AUDIO, item.label(), MISSING, mounted
+                ? "源码里有 <Audio>，但没有引用 public/uploads 下用户上传的文件"
+                : "源码里没有 <Audio>：成片会是静音的");
+    }
+
+    /** 字幕：要字幕时源码里要有字幕组件或读字幕文件；明确不要时不能有。是否「看得见」要看帧。 */
+    private static Check checkCaptions(Item item, String source) {
+        if (source == null) return new Check(CAPTIONS, item.label(), UNVERIFIABLE, "工程源码无法读取");
+        boolean present = source.contains("tiktokcaptions") || source.contains("createtiktokstylecaptions")
+                || source.contains("usecaptions(") || source.contains("captions/") || source.contains("parsesrt(");
+        if ("off".equals(item.value())) {
+            return new Check(CAPTIONS, item.label(), present ? MISSING : PASSED,
+                    present ? "用户说不要字幕，源码里却有字幕组件" : "源码里没有字幕组件");
+        }
+        return new Check(CAPTIONS, item.label(), present ? PASSED : MISSING, present
+                ? "源码里有字幕组件（是否看得见、是否同步请在自检帧里确认；startMs/endMs 是毫秒）"
+                : "源码里没有字幕组件，也没有读 public/captions 下的字幕文件");
+    }
+
+    /** 片长不变：对照改动前的长度，容差 1.5 帧（不是「约等于」，是没动）。 */
+    private static Check checkKept(Item item, Meta meta) {
+        if (item.value() == null || item.value().isBlank()) {
+            return new Check(DURATION_KEPT, item.label(), UNVERIFIABLE, "读不到改动前的片长");
+        }
+        if (meta == null || meta.fps() <= 0 || meta.durationInFrames() <= 0) {
+            return new Check(DURATION_KEPT, item.label(), UNVERIFIABLE, "读不到合成的实际时长");
+        }
+        double expected = Double.parseDouble(item.value());
+        double actual = meta.durationInFrames() / meta.fps();
+        String detail = String.format(Locale.ROOT, "改动前 %s 秒，现在 %.2f 秒（%d 帧）", item.value(), actual, meta.durationInFrames());
+        return new Check(DURATION_KEPT, item.label(), Math.abs(actual - expected) <= 1.5 / meta.fps() ? PASSED : MISSING, detail);
     }
 
     private static Check checkDuration(Item item, Meta meta) {
@@ -454,9 +615,17 @@ public final class RequirementChecks {
 
     private static String describe(Item item) {
         return switch (item.kind()) {
+            case DURATION_KEPT -> item.value().isBlank()
+                    ? "片长不变：不改 durationInFrames，各段加起来的总长度保持改动前的样子"
+                    : "片长不变：保持改动前的 " + item.value() + " 秒，不改 durationInFrames";
             case DURATION -> "总时长 " + item.value() + " 秒（durationInFrames = " + item.value() + " × fps）";
             case ASPECT -> "画幅 " + aspectLabel(item.value()) + (item.value().contains(":") ? "（width:height = " + item.value() + "）" : "");
             case NUMBER -> "数值 " + item.value() + " 原样出现";
+            case AUDIO -> "成片要有声音：在根 Composition 挂 <Audio src={staticFile('uploads/<文件名>')} />，文件就是用户上传的那首";
+            case CAPTIONS -> "on".equals(item.value())
+                    ? "字幕要看得见、对得上：Caption 的 startMs/endMs 是毫秒，换帧用 Math.round(ms / 1000 * fps)"
+                    : "不加字幕（用户明确说了）";
+            case EXCLUDED -> "用户明确不要：" + item.label() + "（截帧时确认画面上确实没有）";
             default -> "文字 " + item.label() + " 逐字出现";
         };
     }

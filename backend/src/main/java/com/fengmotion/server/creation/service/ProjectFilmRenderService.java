@@ -208,10 +208,19 @@ public class ProjectFilmRenderService {
      */
     List<Integer> probeRenderable(Path workspace) {
         var config = configs.read(workspace);
-        int duration = config.shotTimeline() != null ? config.shotTimeline().durationInFrames()
-                : renderer.inspectMeta(workspace, config).durationInFrames();
-        List<Integer> frames = RenderCheck.frames(duration);
-        renderer.renderStills(workspace, config, frames, workspace.resolve(RenderCheck.OUT_DIR));
+        int duration;
+        double fps;
+        if (config.shotTimeline() != null) {
+            duration = config.shotTimeline().durationInFrames();
+            fps = config.shotTimeline().fps();
+        } else {
+            var meta = renderer.inspectMeta(workspace, config);
+            duration = meta.durationInFrames();
+            fps = meta.fps();
+        }
+        /* RC8：首中尾之外按秒抽帧（上限见 FrameAudit），出片前检查据此找长段黑屏。 */
+        List<Integer> frames = FrameAudit.sample(duration, fps);
+        for (var batch : FrameAudit.batches(frames)) renderer.renderStills(workspace, config, batch, workspace.resolve(RenderCheck.OUT_DIR));
         return frames;
     }
 

@@ -66,11 +66,19 @@ public final class DirectionContext {
      * @return 指令
      */
     static String instruction(List<CreationTaskStore.Record> rounds, String intent) {
+        return instruction(rounds, intent, -1, 0);
+    }
+
+    /**
+     * @param uploads 本轮实际带上的附件数（含续带的）；-1 表示调用方不知道（旧调用，不写附件说明）
+     * @param carried 其中从上一轮续带过来的个数
+     */
+    static String instruction(List<CreationTaskStore.Record> rounds, String intent, int uploads, int carried) {
         if (rounds == null || rounds.isEmpty()) return intent;
         StringBuilder out = new StringBuilder();
         out.append("## ").append(HEADING).append("\n\n");
-        out.append("下面是这部片在本会话里此前的几轮沟通（最早一条就是用户最初的需求原话，");
-        out.append("附件与上传素材仍在 resources-in-use.md 里，照常可用）：\n\n");
+        out.append("下面是这部片在本会话里此前的几轮沟通（最早一条就是用户最初的需求原话）：\n\n");
+        if (uploads >= 0) out.append(uploadNote(uploads, carried)).append("\n\n");
         int n = 1;
         for (var round : rounds) {
             out.append("### 第 ").append(n++).append(" 轮\n");
@@ -87,6 +95,24 @@ public final class DirectionContext {
                     .append("只有用户明显换了方向、或答案自相矛盾时才再问一次，不要重复问已经答过的问题。\n");
         }
         return out.toString();
+    }
+
+    /**
+     * 附件说明按实际情况写（RC1）：原来一律说「附件仍在 resources-in-use.md 里」，附件其实丢了 Agent 也照常出片。
+     *
+     * @param uploads 本轮工作副本里会有的附件数（含续带）
+     * @param carried 其中从此前提问轮续带过来的个数
+     */
+    static String uploadNote(int uploads, int carried) {
+        if (uploads <= 0) {
+            return "附件：本轮**没有**任何上传附件（此前几轮也没有带上）。如果用户的需求或回答里提到了他上传的歌 / 图 / 视频，"
+                    + "而 resources-in-use.md 里没有，就在回复里如实说「没收到文件，请重新上传」，不要假装用上了，也不要出一部缺素材的片子。";
+        }
+        if (carried > 0) {
+            return "附件：此前提问轮里用户上传的 " + carried + " 个文件已随本轮带上（本轮共 " + uploads
+                    + " 个），已放进工程，见 resources-in-use.md，照常使用；用作画面 / 音频的必须真的用进成片。";
+        }
+        return "附件：本轮带了 " + uploads + " 个上传文件，见 resources-in-use.md；用作画面 / 音频的必须真的用进成片。";
     }
 
     /** 用户本轮是不是已经给了方向：表单答案、样张选择或「直接做」。 */

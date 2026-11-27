@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -172,7 +174,7 @@ public class CreateAgentRunner {
         String instruction = buildInstruction(intent, resources, references.resolveCandidates(projectRoot, intent),
                 Files.isRegularFile(projectRoot.resolve("skill-guide.md")),
                 com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot), shotTimeline);
-        if (!shotTimeline && firstRound(projectRoot, intent)) instruction = FIRST_ROUND_NOTE + instruction;
+        if (!shotTimeline && firstRound(projectRoot, intent)) instruction = firstRoundNote(intent) + instruction;
         Instant startedAt = Instant.now();
         String reply = ask(projectRoot, instruction, images, onProgress);
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();
@@ -230,10 +232,61 @@ public class CreateAgentRunner {
     /** 首轮提醒：只说「先判断」，判断标准与表单格式都在 AGENTS.md，不在这里抄第二份。 */
     static final String FIRST_ROUND_NOTE = """
             这是这部片的第一轮。动手前先按 AGENTS.md「先对齐方向」判断需求是否已经足够具体：
-            缺两项及以上关键决定（用途/画幅、时长、风格、核心信息、素材用法）就这一轮只沟通（理解 + 提问表单，可附方向样张），不写工程；
-            已经足够具体就不要问，直接做。
+            **平台/画幅、时长是必须已知项**，用户原话没写其中任何一项，这一轮就只沟通（理解 + 提问表单，可附方向样张），不写工程；
+            按技能做时用技能自带的问询题目（题目里必须含画幅与时长）。
+            两项都写明了、其他关键决定（风格、核心信息、素材用法）也大致清楚，才不要问、直接做。
+            用户明确说「直接做」「你决定」「不用问」时跳过提问，按推荐方案做，并在 decisions.md 写下你定的画幅与时长。
 
             """;
+
+    /** 用户明确授权跳过提问的说法。 */
+    private static final java.util.regex.Pattern SKIP_ASKING =
+            java.util.regex.Pattern.compile("直接做|直接开始|你决定|你来定|你定吧|不用问|别问了|随便做|按推荐");
+    /** 只说平台、没写比例时也算画幅已知：这些平台默认画幅明确。 */
+    private static final java.util.regex.Pattern PLATFORM =
+            java.util.regex.Pattern.compile("抖音|快手|视频号|小红书|tiktok|reels|shorts|b站|bilibili|youtube|油管|朋友圈",
+                    java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 首轮提醒，带上后端从用户原话里检测出的缺失必问项（RC3）。
+     *
+     * <p>只看用户原话：指令后半段是技能清单、需求清单等系统拼接的说明，里面的「9:16」不代表用户说过。</p>
+     */
+    static String firstRoundNote(String instruction) {
+        String said = userWords(instruction);
+        if (SKIP_ASKING.matcher(said).find()) {
+            return FIRST_ROUND_NOTE + "用户已明确让你直接做：这一轮不要提问，按推荐方案开始制作。\n\n";
+        }
+        List<String> missing = missingMustKnow(said);
+        if (missing.isEmpty()) return FIRST_ROUND_NOTE;
+        return FIRST_ROUND_NOTE + "后端核对用户原话：**没有写明「" + String.join("」「", missing)
+                + "」**。这一轮必须先出提问表单问清（推荐项放第一个），不要默认横屏、不要自己定时长就开做。\n\n";
+    }
+
+    /** 用户原话里缺的必问项：画幅（比例 / 横竖屏 / 平台）与时长。 */
+    static List<String> missingMustKnow(String said) {
+        List<String> missing = new ArrayList<>();
+        String text = said == null ? "" : said;
+        String aspect = RequirementChecks.aspectOf(text);
+        if ((aspect == null || aspect.isEmpty()) && !PLATFORM.matcher(text).find()) missing.add("平台/画幅");
+        String duration = RequirementChecks.durationOf(text);
+        boolean anyDuration = duration != null && !duration.isEmpty()
+                || java.util.regex.Pattern.compile("\\d+(?:\\.\\d+)?\\s*(?:秒|s\\b|分钟|min)|半分钟|一分钟|整首|前奏").matcher(text).find();
+        if (!anyDuration) missing.add("时长");
+        return missing;
+    }
+
+    /** 指令里属于用户原话的部分：切掉系统拼接的技能清单、需求清单与工作稿说明。 */
+    static String userWords(String instruction) {
+        if (instruction == null) return "";
+        int cut = instruction.length();
+        for (String marker : List.of("\n\n## 可用技能", "\n\n必须满足的具体项", "\n本轮在独立工作稿副本中执行",
+                "\n\n本轮仅修改工作稿")) {
+            int at = instruction.indexOf(marker);
+            if (at >= 0 && at < cut) cut = at;
+        }
+        return instruction.substring(0, cut);
+    }
 
     /** 项目选用了从 skill 生成的视频类型时追加的一步。优先级规则在指引文件开头也写了一遍，这里再重申。 */
     static final String SKILL_GUIDE_STEP = """
@@ -385,10 +438,13 @@ public class CreateAgentRunner {
                 return nativeHarnesses.run(selected, workdir, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
                         Duration.ofSeconds(timeoutSeconds), ignored -> { });
             } catch (IOException | IllegalArgumentException failure) {
-                throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed", "创作引擎执行失败：" + failure.getMessage());
+                /* RC7：超时 / 中途出错分开报，文案说白话。 */
+                throw AgentFailure.from(failure, true, timeoutSeconds);
             }
         }
         DshProcess process = null;
+        /* RC7：初始化完成之前的失败才叫「没启动」；之后的超时原来也报成「无法启动创作 agent」。 */
+        boolean initialized = false;
         try {
             process = launcher.startSdk();
             DshSdkSession driver = new DshSdkSession(
@@ -400,6 +456,7 @@ public class CreateAgentRunner {
             /* cwd 指向项目目录：agent 看到的是真实文件，
                也会自动加载该项目里的 AGENTS.md 指引。 */
             driver.initialize(workdir.toString(), Duration.ofSeconds(20));
+            initialized = true;
 
             DshSdkSession.Outcome outcome = driver.prompt(
                     sessionId, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
@@ -411,8 +468,7 @@ public class CreateAgentRunner {
             }
             return outcome.text() == null ? "" : outcome.text();
         } catch (IOException failure) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed",
-                    "无法启动创作 agent：" + failure.getMessage());
+            throw AgentFailure.from(failure, initialized, timeoutSeconds);
         } finally {
             if (process != null) {
                 process.close();

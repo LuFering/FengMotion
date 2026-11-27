@@ -57,13 +57,24 @@ public final class SkillBrief {
      * @param chosen   指定 / 沿用的技能；自动、不用时为 null
      * @param listed   列给 Agent 的技能（自动模式为全部启用的；指定 / 沿用只有那一个；不用为空）
      */
-    public record Plan(Mode mode, SkillCatalog.AvailableSkill chosen, List<SkillCatalog.AvailableSkill> listed) {
+    public record Plan(Mode mode, SkillCatalog.AvailableSkill chosen, List<SkillCatalog.AvailableSkill> listed,
+                       SkillRecommender.Recommendation recommendation) {
         public Plan {
             listed = listed == null ? List.of() : List.copyOf(listed);
         }
 
+        public Plan(Mode mode, SkillCatalog.AvailableSkill chosen, List<SkillCatalog.AvailableSkill> listed) {
+            this(mode, chosen, listed, null);
+        }
+
         static Plan none() {
             return new Plan(Mode.NONE, null, List.of());
+        }
+
+        /** 自动模式下带上后端推荐（推荐的技能必须在清单里）。 */
+        Plan withRecommendation(SkillRecommender.Recommendation rec) {
+            if (mode != Mode.AUTO || rec == null || !listed.contains(rec.skill())) return this;
+            return new Plan(mode, chosen, listed, rec);
         }
     }
 
@@ -73,8 +84,28 @@ public final class SkillBrief {
      * @param id   技能 id
      * @param name 技能名
      * @param mode forced / kept / auto
+     * @param builtin     是否内置技能
+     * @param recommended 自动模式下后端推荐的技能名（没有推荐为 null）；与 name 相同表示「按推荐自动匹配」
+     * @param reason      推荐原因（没有推荐为 null）
      */
-    public record Used(String id, String name, String mode) { }
+    public record Used(String id, String name, String mode, boolean builtin, String recommended, String reason) {
+        public Used(String id, String name, String mode) {
+            this(id, name, mode, false, null, null);
+        }
+    }
+
+    /**
+     * 按需求与附件给自动模式补上推荐（见 {@link SkillRecommender}）。非自动模式原样返回。
+     *
+     * @param plan      已 install 的安排
+     * @param text      本轮指令（含此前方向沟通）
+     * @param resources 本轮资源
+     */
+    public static Plan recommend(Plan plan, String text, ResourceContextBuilder.ResourceContext resources) {
+        if (plan == null || plan.mode() != Mode.AUTO) return plan;
+        return SkillRecommender.recommend(text, SkillRecommender.signals(resources), plan.listed())
+                .map(plan::withRecommendation).orElse(plan);
+    }
 
     /**
      * 定本轮的技能安排。
@@ -155,14 +186,14 @@ public final class SkillBrief {
      */
     public static String instructionBlock(Plan plan) {
         if (plan == null || plan.listed().isEmpty()) return "";
-        StringBuilder out = new StringBuilder("\n\n## 可用技能（用户导入的成熟工作流，原文只读）\n\n");
+        StringBuilder out = new StringBuilder("\n\n## 可用技能（FengMotion 内置与用户导入的成熟工作流，原文只读）\n\n");
         switch (plan.mode()) {
             case FORCED -> out.append("用户这一轮**指定**按下面这个技能做：先完整读它的 SKILL.md，再按它的指引读同目录的其他文件，")
                     .append("严格照它的流程推进（本轮做到它要求停下等用户的地方为止）。\n\n");
             case KEPT -> out.append("这个项目此前已选用下面这个技能，本轮**沿用**：先读它的 SKILL.md 和你上一轮按它写下的项目文件")
                     .append("（如需求确认、决定记录），从流程里该到的那一步继续，不要从头再问一遍已经确认过的事。")
                     .append("只有用户这轮明确要求换做法时，才可以不按它做（并在回复里说一句）。\n\n");
-            case AUTO -> out.append("下面是用户导入的技能。先判断这次的需求是否匹配其中某一个（看名称和描述）：\n")
+            case AUTO -> out.append("下面是可用的技能（标「内置」的是 FengMotion 为本环境写的工作流）。先判断这次的需求是否匹配其中某一个（看名称和描述）：\n")
                     .append("- **匹配** → 读它的 SKILL.md，按它的流程做；并在项目目录写 `").append(USED_FILE)
                     .append("`，内容只有一行：技能目录名（下表「入口」里 `.fengmotion/skills/` 后面那一段）。")
                     /* 第九轮 N-FE-A：提问轮 Agent 常常只问不动工程、也就不写回报文件，首轮就看不到「本轮按哪个技能」 */
@@ -170,9 +201,17 @@ public final class SkillBrief {
                     .append("- **都不匹配** → 不用技能，按 AGENTS.md 的常规方式做，不要写 `").append(USED_FILE).append("`。\n\n");
             default -> { }
         }
+        if (plan.mode() == Mode.AUTO && plan.recommendation() != null) {
+            var rec = plan.recommendation();
+            out.append("**本轮推荐使用「").append(cell(rec.skill().name())).append("」**（").append(cell(rec.reason()))
+                    .append("）：入口 `").append(entry(rec.skill())).append("`。照它的流程做，并在 `").append(USED_FILE)
+                    .append("` 写 `").append(rec.skill().slug()).append("`。")
+                    .append("你可以改用别的技能或不用技能，但必须在 `decisions.md` 写一行理由（为什么推荐的不合适）。\n\n");
+        }
         out.append("| 技能 | 一句话描述 | 入口 |\n|---|---|---|\n");
         for (var skill : plan.listed()) {
-            out.append("| ").append(cell(skill.name())).append(" | ").append(cell(skill.description()))
+            out.append("| ").append(cell(skill.name())).append(skill.builtin() ? "（内置）" : "")
+                    .append(" | ").append(cell(skill.description()))
                     .append(" | `").append(entry(skill)).append("` |\n");
         }
         out.append("\n技能原文在 `.fengmotion/skills/` 下，只读：要用里面的模板 / 组件，复制进 `src/` 再改；")
@@ -202,14 +241,20 @@ public final class SkillBrief {
      * @return 实际用的技能；没用时为空
      */
     public static Optional<Used> settle(Plan plan, String requested, Path workspace, Path projectRoot) {
+        var rec = plan.recommendation();
+        String recName = rec == null ? null : rec.skill().name();
+        String recReason = rec == null ? null : rec.reason();
         Used used = switch (plan.mode()) {
-            case FORCED -> new Used(plan.chosen().id(), plan.chosen().name(), "forced");
-            case KEPT -> new Used(plan.chosen().id(), plan.chosen().name(), "kept");
+            case FORCED -> new Used(plan.chosen().id(), plan.chosen().name(), "forced", plan.chosen().builtin(), null, null);
+            case KEPT -> new Used(plan.chosen().id(), plan.chosen().name(), "kept", plan.chosen().builtin(), null, null);
             case AUTO -> readUsed(workspace).flatMap(slug -> plan.listed().stream()
                     .filter(s -> s.slug().equals(slug)).findFirst())
-                    .map(s -> new Used(s.id(), s.name(), "auto")).orElse(null);
+                    .map(s -> new Used(s.id(), s.name(), "auto", s.builtin(), recName, recReason)).orElse(null);
             case NONE -> null;
         };
+        if (used == null && rec != null) {
+            log.info("自动模式推荐了技能「{}」但 Agent 没有选用（{}）", recName, recReason);
+        }
         if (used != null) writeChoice(projectRoot, used.id(), used.name());
         else if (CreateRequest.SKILL_NONE.equals(requested)) writeChoice(projectRoot, CreateRequest.SKILL_NONE, null);
         /* 显式「自动」而 Agent 没选技能：清掉旧的沿用记录，下一轮不会又悄悄回到旧技能。 */
