@@ -8,6 +8,16 @@ import {cutFrames, type CutSegment} from './cut'
 import {safeAreaFor, type SafePlatform} from './SafeArea'
 import {FONT_SANS, layoutGuide, toRatio} from './theme'
 import {coverPosition} from './geometry'
+import {checkFits} from './plan'
+import {useSequenceWindow} from './film'
+
+const warned = new Set<string>()
+/** 开发期中文提示：同一句只说一次，避免每帧刷屏。 */
+const warnOnce = (msg: string | null) => {
+  if (!msg || warned.has(msg)) return
+  warned.add(msg)
+  console.warn(`[kit] ${msg}`)
+}
 import {splitCjk} from './text'
 
 const resolveSrc = (src: string) => (/^(https?:|data:|blob:|\/)/.test(src) ? src : staticFile(src.replace(/^public\//, '')))
@@ -102,6 +112,13 @@ export type TalkingCutProps = Omit<PortraitCropProps, 'trimBefore'> & {
  */
 export const TalkingCut: React.FC<TalkingCutProps> = ({segments, ...crop}) => {
   const {fps} = useVideoConfig()
+  const win = useSequenceWindow()
+  /* RC9：片段表总长和可用时长对不上时不悄悄截断——放不下直接报错，片尾空出来就提示会黑屏 */
+  const contentMs = segments.length ? segments[segments.length - 1].outEndMs : 0
+  const fit = checkFits(contentMs, win.durationInFrames, fps, '口播剪辑（TalkingCut）')
+  if (!fit.ok) throw new Error(fit.message ?? '口播剪辑放不下')
+  warnOnce(fit.message)
+  if (!segments.length) warnOnce('TalkingCut 收到空的片段表（segments 为空），这一段会是黑屏。检查 buildTalkingCut 的输入字幕是否读到了。')
   return (
     <AbsoluteFill>
       {cutFrames(segments, fps).map((s, i) => (
