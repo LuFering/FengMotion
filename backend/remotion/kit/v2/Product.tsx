@@ -127,7 +127,7 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
   const total = seg1 + seg2
   const spec = splitSpecValue(value)
   const shown = spec.number === null ? value : `${spec.prefix}${(spec.number * (1 - Math.pow(1 - count, 3))).toFixed(spec.decimals)}${spec.suffix}`
-  const textW = fs * 4.2
+  const textW = Math.max(fs * 4.2, Math.min(width, height) * 0.038 * Math.max(4, label.length) * 1.05)
   const tx = side === 'right' ? Math.min(cx + fs * 0.2, width - insets.right - textW) : Math.max(cx - fs * 0.2 - textW, insets.left)
   return (
     <AbsoluteFill style={{pointerEvents: 'none'}}>
@@ -141,7 +141,9 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
         opacity: txt, transform: `translateY(${(1 - txt) * fs * 0.3}px)`, fontFamily: FONT_SANS, color}}>
         <div style={{fontFamily: FONT_NUMERIC, fontVariantNumeric: 'tabular-nums', fontSize: fs, fontWeight: 900, lineHeight: 1, whiteSpace: 'nowrap',
           textShadow: '0 2px 12px rgba(0,0,0,0.45)'}}>{shown}</div>
-        <div style={{fontSize: fs * 0.38, fontWeight: 600, marginTop: fs * 0.14, color: accent, whiteSpace: 'nowrap'}}>{label}</div>
+        {/* 说明小字：至少画面短边的 3.8%（竖屏约 41px）+ 深色描边阴影——产品片实测 0.38 倍在产品上几乎看不清 */}
+        <div style={{fontSize: Math.max(fs * 0.4, Math.min(width, height) * 0.038), fontWeight: 700, marginTop: fs * 0.14, color: accent, whiteSpace: 'nowrap',
+          textShadow: '0 0 6px rgba(0,0,0,0.9), 0 2px 4px rgba(0,0,0,0.8)'}}>{label}</div>
       </div>
     </AbsoluteFill>
   )
