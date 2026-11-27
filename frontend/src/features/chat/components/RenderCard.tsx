@@ -3,7 +3,7 @@ import { studioHttpApi } from '@/api'
 import { Button } from '@/shared/ui/button'
 import { statusOf } from '@/shared/lib/status'
 import {
-  CHECK_ITEM_LABEL, checksSummary, renderMeta,
+  CHECK_ITEM_LABEL, checksSummary, checksWarning, missingReasons, renderMeta,
   type RenderOutcome, type RequirementChecks,
 } from '@/features/chat/model/creationTurn'
 import '@/features/chat/styles/components/render-card.css'
@@ -135,8 +135,18 @@ function ChecksLine({ checks, compact = false }: { checks: RequirementChecks; co
   const listId = useId()
   const summary = checksSummary(checks)
   const style = statusOf(summary.status)
+  /* 未满足项直接列白话原因，不用点开；比例低时再加一条醒目提示（RC11：「3/6」看不出片子有问题） */
+  const warning = checksWarning(checks)
+  const reasons = missingReasons(checks)
   return (
-    <div className="rc-checks" data-s={summary.status} data-variant={compact ? 'compact' : 'full'}>
+    <div className="rc-checks" data-s={summary.status} data-warn={warning ? 'true' : undefined} data-variant={compact ? 'compact' : 'full'}>
+      {warning ? (
+        <p className="rc-checks-warn" role="status">
+          <i className="fm-dot" data-s="failed" aria-hidden="true" />
+          <b>{warning}</b>
+          <span>可以直接回复让它补上下面这些</span>
+        </p>
+      ) : null}
       <div className="rc-checks-line">
         <i className="fm-dot" data-s={style.s} aria-hidden="true" />
         <span className="rc-checks-text" title={summary.text}>{summary.text}</span>
@@ -144,6 +154,11 @@ function ChecksLine({ checks, compact = false }: { checks: RequirementChecks; co
           {open ? '收起' : '查看全部'}
         </Button>
       </div>
+      {reasons.length > 0 ? (
+        <ul className="rc-checks-missing" aria-label="没达到的要求">
+          {reasons.map((r, i) => <li key={i}>{r}</li>)}
+        </ul>
+      ) : null}
       {open ? (
         <ul id={listId} className="rc-checks-list">
           {checks.items.map((item, index) => (

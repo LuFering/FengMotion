@@ -299,6 +299,45 @@ export const CHECK_ITEM_LABEL: Record<RequirementCheckItem['status'], string> = 
   passed: '已满足', missing: '未找到', unverifiable: '无法自动核对',
 }
 
+/**
+ * 未满足项的白话原因（成片卡直接列出，不用点开）。
+ *
+ * <p>后端 label 已是给人看的写法（「…」/ 120万 / 时长 10 秒 / 画幅 9:16），detail 对时长、画幅是实际值，
+ * 对文字是技术说明。这里按 kind 拼成「缺：…」「时长不对：…」，不把「源码」之类的词给用户看。</p>
+ */
+export function missingReason(item: RequirementCheckItem): string {
+  const actual = item.detail.match(/实际\s*([^（(]+)/)?.[1]?.trim()
+  switch (item.kind) {
+    case 'duration': {
+      const want = item.label.replace(/^时长\s*/, '')
+      return actual ? `时长不对：要 ${want}，实际 ${actual}` : `时长不对：要 ${want}`
+    }
+    case 'aspect': {
+      const want = item.label.replace(/^画幅\s*/, '')
+      return actual ? `画幅不对：要 ${want}，实际 ${actual}` : `画幅不对：要 ${want}`
+    }
+    case 'number':
+      return `缺：画面文字里没有数字 ${item.label}`
+    default:
+      return `缺：画面文字里没有${item.label}`
+  }
+}
+
+/** 所有「未找到」项的白话原因，按核对顺序。 */
+export function missingReasons(c: RequirementChecks): string[] {
+  return c.items.filter((i) => i.status === 'missing').map(missingReason)
+}
+
+/** 通过率低于这个比例且有缺失项时，成片卡醒目提示。 */
+export const CHECKS_WARN_RATIO = 0.8
+
+/** 比例低时的醒目提示；没有缺失或比例够高时为 null。 */
+export function checksWarning(c: RequirementChecks): string | null {
+  if (c.missing.length === 0 || c.total === 0) return null
+  if (c.passed / c.total >= CHECKS_WARN_RATIO) return null
+  return '这一版可能没达到你的要求'
+}
+
 /* 只在确实做过核对时带 checks 键：没核对的结论与旧形状一致，界面据此不显示核对行。 */
 function withChecks(checks: RequirementChecks | null): { checks?: RequirementChecks } {
   return checks ? { checks } : {}

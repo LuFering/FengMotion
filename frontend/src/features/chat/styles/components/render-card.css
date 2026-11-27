@@ -110,3 +110,10 @@
 .rc-checks-label { min-width: 0; color: var(--tx); overflow-wrap: anywhere; }
 .rc-checks-detail { min-width: 0; color: var(--tx3); font-variant-numeric: tabular-nums; }
 .rc-checks-note { color: var(--tx3); padding-left: 11px; }
+/* RC11：通过率低时的醒目提示 + 直接列出的未满足项（白话原因） */
+.rc-checks[data-warn="true"] { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.rc-checks-warn { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--tx2); }
+.rc-checks-warn b { color: var(--bad); font-weight: 600; }
+.rc-checks-missing { margin: 0 0 4px; padding: 0 0 0 11px; list-style: none; display: flex; flex-direction: column; gap: 2px; color: var(--tx); }
+.rc-checks-missing > li { min-width: 0; overflow-wrap: anywhere; }
+.rc-checks-missing > li::before { content: '· '; color: var(--bad); }
