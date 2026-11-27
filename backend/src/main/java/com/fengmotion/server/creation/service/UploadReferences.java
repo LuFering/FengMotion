@@ -259,6 +259,7 @@ public class UploadReferences {
                     Files.deleteIfExists(temporary);
                 }
             }
+            writeBeats(base, target, upload);
             placed.put(upload.fileId(), new Placed(upload, base.relativize(target).toString().replace('\\', '/'),
                     writeCaptions(base, target, upload)));
         }
@@ -277,14 +278,30 @@ public class UploadReferences {
         SpeechTranscript speech = upload.speech();
         if (speech == null || !speech.hasCaptions()) return null;
         if (!upload.inFilm() && !"subtitle".equals(upload.kind())) return null;
-        String fileName = target.getFileName().toString();
-        int dot = fileName.lastIndexOf('.');
-        String stem = dot > 0 ? fileName.substring(0, dot) : fileName;
         try {
-            return CaptionFiles.write(base, stem, speech);
+            return CaptionFiles.write(base, stemOf(target.getFileName().toString()), speech);
         } catch (IOException | RuntimeException failure) {
             log.warn("字幕文件没能写进工程：{}", failure.toString());
             return null;
+        }
+    }
+
+    /** 放进工程的文件名主干（资产名），与 public/captions、public/analysis 下的文件一一对应。 */
+    static String stemOf(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        return dot > 0 ? fileName.substring(0, dot) : fileName;
+    }
+
+    /**
+     * 测到拍点的进成片附件写 {@code public/analysis/<资产名>.beats.json}（完整拍点，见 {@link BeatFiles}）。
+     * 写失败只记日志：摘要里仍有前 64 拍，缺了完整文件不该让整轮创作失败。
+     */
+    static void writeBeats(Path base, Path target, Pending upload) {
+        if (!upload.inFilm() || upload.beats() == null || !upload.beats().beatsAvailable()) return;
+        try {
+            BeatFiles.write(base, stemOf(target.getFileName().toString()), upload.beats());
+        } catch (IOException | RuntimeException failure) {
+            log.warn("节拍文件没能写进工程：{}", failure.toString());
         }
     }
 
@@ -362,7 +379,15 @@ public class UploadReferences {
               .append("）。它不在工程里、不会进成片；可以打开查看，不要用 staticFile 引用，也不要复制进 public/\n");
         }
         String beats = BeatBrief.describe(upload.beats(), "audio".equals(upload.kind()));
-        if (!beats.isEmpty()) sb.append(beats).append('\n');
+        if (!beats.isEmpty()) {
+            sb.append(beats).append('\n');
+            if (staticPath != null && upload.inFilm() && upload.beats().beatsAvailable()) {
+                String file = BeatFiles.relativePath(stemOf(Path.of(placed.relativePath()).getFileName().toString()));
+                sb.append("  完整节拍数据（全部拍点、重拍、段落，毫秒）：").append(file)
+                  .append("；代码里用 fetch(staticFile('").append(file.substring("public/".length()))
+                  .append("')) 读取，或用动效组件包的 useBeatAnalysis 读取\n");
+            }
+        }
         String speech = SpeechBrief.describe(upload.speech(), placed.captions(), upload.kind());
         if (!speech.isEmpty()) sb.append(speech).append('\n');
         return sb.toString().stripTrailing();

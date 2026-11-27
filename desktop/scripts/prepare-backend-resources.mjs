@@ -50,7 +50,12 @@ const ffmpegOut = path.join(outRoot, 'ffmpeg')
 /* @remotion/google-fonts：特效库 remotion-scenes/src/common/fonts.ts 引用它。
    预览脚本对它不加别名、靠 node_modules 解析；运行依赖里缺了它，
    特效预览是全部场景一起 bundle 的，一个模块找不到就整批失败。版本与 Remotion 同步。 */
-const REMOTION_RUNTIME_PACKAGES = ['@remotion/bundler', '@remotion/renderer', '@remotion/player', 'remotion', '@remotion/google-fonts']
+/* 动效组件包 kit v2 直接 import 的 @remotion 包：captions（字幕分页）、media-utils（音频可视化，传递依赖 mediabunny）。
+   漏装时用了 kit v2 的项目在最终渲染、截帧自检与实时预览里全部编译失败。版本与 Remotion 同步；
+   新增前须确认前端 package.json 已声明（开发态三处打包靠 frontend/node_modules 解析）。 */
+const KIT_RUNTIME_PACKAGES = ['@remotion/captions', '@remotion/media-utils']
+const REMOTION_RUNTIME_PACKAGES = ['@remotion/bundler', '@remotion/renderer', '@remotion/player', 'remotion', '@remotion/google-fonts',
+  ...KIT_RUNTIME_PACKAGES]
 const PREVIEW_RUNTIME_PACKAGES = ['esbuild', '@babel/core', '@babel/parser', 'react', 'react-dom']
 const livePreviewSrc = path.resolve(repoRoot, '..', 'frontend', 'live-preview')
 const livePreviewOut = path.join(outRoot, 'live-preview')
@@ -421,7 +426,7 @@ function verify() {
   console.log('  JRE 体积:', (dirSizeBytes(jreDir) / 1024 / 1024).toFixed(1) + ' MB')
 
   for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'timeline.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs', 'stills-budget.mjs',
-    'kit/resolve.mjs', 'kit/v1/index.ts']) {
+    'kit/resolve.mjs', 'kit/v1/index.ts', 'kit/v2/index.ts', 'kit/v2/fonts/NotoSansSC-Regular.subset.woff2']) {
     if (!existsSync(path.join(remotionOut, file))) {
       throw new Error(`缺少渲染脚本：${file}（项目工程渲染会失败）`)
     }
@@ -437,7 +442,7 @@ function verify() {
   }
   /* 传递依赖也必须抽查：它们是「打包后渲染失败」的真实原因，
      只检查两个顶层包会漏掉整类问题。 */
-  for (const pkg of ['@remotion/studio-shared', '@remotion/studio']) {
+  for (const pkg of ['@remotion/studio-shared', '@remotion/studio', 'mediabunny']) {
     if (!existsSync(path.join(remotionModulesOut, pkg))) {
       throw new Error(`缺少 Remotion 传递依赖：${pkg}`)
     }
