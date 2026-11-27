@@ -350,11 +350,21 @@ function AppContent() {
   const focusDeliveredDraft = useRef(false)
   useEffect(() => {
     if (view !== 'conversation' || !focusDeliveredDraft.current) return
-    const raf = window.requestAnimationFrame(() => {
-      document.querySelector<HTMLTextAreaElement>('.cv3-compose textarea')?.focus()
-      focusDeliveredDraft.current = false
-    })
-    return () => window.cancelAnimationFrame(raf)
+    const startedAt = performance.now()
+    let frame = 0
+    const focus = () => {
+      // 输入组件异步挂在 Shadow DOM；等待真实 textarea 就绪再交还焦点。
+      const surface = document.querySelector<HTMLElement>('.cv3-compose [data-motion-surface]')
+      const input = surface?.shadowRoot?.querySelector<HTMLTextAreaElement>('textarea')
+        ?? document.querySelector<HTMLTextAreaElement>('.cv3-compose textarea')
+      if (input && !input.disabled && !document.querySelector('[aria-modal="true"]')) {
+        input.focus()
+        focusDeliveredDraft.current = false
+      } else if (performance.now() - startedAt < 2000) frame = window.requestAnimationFrame(focus)
+      else focusDeliveredDraft.current = false
+    }
+    frame = window.requestAnimationFrame(focus)
+    return () => window.cancelAnimationFrame(frame)
   }, [view, threads.activeId])
   const deliverPending = (items: DeliverableAsset[]): boolean => {
     if (!deliveryTarget) {

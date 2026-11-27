@@ -20,3 +20,19 @@ test('设置保存明确返回成功或失败，不能把存储失败当作已�
   assert.equal(model.saveSettings({ ...changed, theme: 'light' }), false)
   assert.equal(model.loadSettings().theme, 'tactile')
 })
+
+test('备份第二项写入失败时恢复第一项，保留原设置和模型偏好', () => {
+  const old = JSON.stringify({ ...model.DEFAULT_SETTINGS, theme: 'dark' })
+  const saved = new Map([['fengmotion:settings', old], ['fengmotion:model-prefs', '{"old":true}']])
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    removeItem: key => saved.delete(key),
+    setItem: (key, value) => {
+      if (key === 'fengmotion:model-prefs') throw new Error('Quota exceeded')
+      saved.set(key, value)
+    },
+  }
+  assert.throws(() => model.applyBackup({ settings: { ...model.DEFAULT_SETTINGS, theme: 'light' }, modelPrefs: { next: true } }), /原设置已保留/)
+  assert.equal(saved.get('fengmotion:settings'), old)
+  assert.equal(saved.get('fengmotion:model-prefs'), '{"old":true}')
+})

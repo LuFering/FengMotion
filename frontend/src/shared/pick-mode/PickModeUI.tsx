@@ -6,6 +6,7 @@
  * 但用独立类名 .pk-*，避免依赖素材库的样式文件顺序。
  */
 import type { ReactNode } from 'react'
+import { Button } from '@/shared/ui/button'
 
 /** 入口按钮：进入多选模式 */
 export function PickButton({
@@ -17,7 +18,7 @@ export function PickButton({
   icon?: ReactNode
 }) {
   return (
-    <button type="button" className="pk-btn" onClick={onClick}>
+    <Button variant="ghost" type="button" className="pk-btn" onClick={onClick}>
       {icon ?? (
         <svg className="pk-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -26,7 +27,7 @@ export function PickButton({
         </svg>
       )}
       选择{label}
-    </button>
+    </Button>
   )
 }
 
@@ -62,23 +63,23 @@ export function PickBar({
         {count > 0 ? <>已选 <b>{count}</b> {noun}</> : <span className="pk-bar-hint">{hint ?? '点击卡片选择'}</span>}
       </span>
       {onClear && count > 0 && !toggleAll && (
-        <button type="button" className="pk-bar-all" onClick={onClear}>清空</button>
+        <Button variant="ghost" type="button" className="pk-bar-all" onClick={onClear}>清空</Button>
       )}
-      <button type="button" className="pk-bar-all" disabled={total === 0}
+      <Button variant="ghost" type="button" className="pk-bar-all" disabled={total === 0}
               onClick={toggleAll && onClear ? onClear : onSelectAll}>
         {toggleAll ? '取消全选' : (allLabel ?? `全选当前 ${total} ${noun}`)}
-      </button>
+      </Button>
       {extra}
       <span className="pk-bar-sep" aria-hidden="true" />
-      <button type="button" className="pk-bar-cancel" onClick={onCancel}>取消</button>
-      <button type="button" className="pk-bar-ok" disabled={count === 0} onClick={onConfirm}>
+      <Button variant="ghost" type="button" className="pk-bar-cancel" onClick={onCancel}>取消</Button>
+      <Button variant="ghost" type="button" className="pk-bar-ok" disabled={count === 0} onClick={onConfirm}>
         <svg className="pk-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="18" height="18" rx="4" />
           <path d="M8 12l3 3 5-6" />
         </svg>
         {confirmLabel ?? `确认加入待发送${count > 0 ? `（${count}）` : ''}`}
-      </button>
+      </Button>
     </div>
   )
 }

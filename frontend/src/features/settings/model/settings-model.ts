@@ -220,9 +220,24 @@ export function readBackup(raw: string): { settings: Settings; modelPrefs: unkno
 }
 
 export function applyBackup(b: { settings: Settings; modelPrefs: unknown }) {
-  if (!saveSettings(b.settings)) throw new Error('本机空间不足或存储不可用，设置未导入，请释放空间后重试')
-  if (b.modelPrefs) {
-    try { localStorage.setItem('fengmotion:model-prefs', JSON.stringify(b.modelPrefs)) } catch { /* 存不下就算了 */ }
+  const entries = [[STORE, JSON.stringify(b.settings)],
+    ...(b.modelPrefs ? [['fengmotion:model-prefs', JSON.stringify(b.modelPrefs)]] : [])]
+  const previous: Array<[string, string | null]> = []
+  try {
+    // 先保留旧值。任一项写入失败就恢复本次已写的部分，避免“成功导入”半份设置。
+    for (const [key] of entries) previous.push([key, localStorage.getItem(key)])
+    for (const [key, value] of entries) localStorage.setItem(key, value)
+  } catch {
+    let restored = true
+    for (const [key, value] of previous) {
+      try {
+        if (localStorage.getItem(key) === value) continue
+        if (value === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, value)
+      } catch { restored = false }
+    }
+    throw new Error(restored ? '设置未导入：本机存储不可用或空间不足，原设置已保留。请释放空间后重试。'
+      : '设置导入未完成，部分本机记录未能恢复。请检查存储空间后重新导入备份。')
   }
 }
 
