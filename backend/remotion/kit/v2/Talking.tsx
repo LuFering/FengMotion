@@ -178,7 +178,9 @@ export const KeywordCard: React.FC<KeywordCardProps> = ({text, sub, accent = '#F
           })}
           <div style={{position: 'absolute', left: 0, bottom: 0, height: fs * 0.14, width: `${underline * 100}%`, background: accent, borderRadius: fs * 0.07, zIndex: -1}} />
         </div>
-        {sub ? <div style={{fontSize: fs * 0.36, fontWeight: 600, color: '#fff', opacity: underline, textShadow: '0 2px 8px rgba(0,0,0,0.7)'}}>{sub}</div> : null}
+        {/* 小字：至少画面短边的 4.2%（竖屏 1080 宽约 45px）+ 半透明底板——口播实测 0.36 倍无底板时在花背景上几乎看不清 */}
+        {sub ? <div style={{fontSize: Math.max(fs * 0.46, Math.min(width, height) * 0.042), fontWeight: 700, color: '#fff', opacity: underline, lineHeight: 1.3,
+          padding: `${fs * 0.06}px ${fs * 0.22}px`, borderRadius: fs * 0.1, background: 'rgba(0,0,0,0.55)', textShadow: '0 2px 6px rgba(0,0,0,0.6)'}}>{sub}</div> : null}
       </div>
     </AbsoluteFill>
   )
