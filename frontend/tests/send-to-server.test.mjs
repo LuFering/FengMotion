@@ -187,7 +187,8 @@ test('修改：创作返回失败时报错并记下失败，不清草稿、保�
   const { args, sid } = makeArgs({ draft: modifyDraft({ text: '整片换成暖色' }) })
   drafts.setSessionDraft('p1', sid, { text: '整片换成暖色' })
   await sendAndWait(args, '整片换成暖色')
-  assert.equal(args.setSendError.value, '渲染超时')
+  /* N-FE-A：任务挂在这条消息上时，失败原因由成片卡显示（带重试），输入框下方不再重复一遍 */
+  assert.equal(args.setSendError.value, null, '同一错误不在输入框下方重复显示')
   const last = args.sessionDraft.updateDraft.calls.at(-1)[0].pendingSubmission
   assert.equal(last.error, '渲染超时')
   assert.equal(last.userMessageId, 'u-1')
