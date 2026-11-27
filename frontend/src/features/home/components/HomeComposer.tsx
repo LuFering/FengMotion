@@ -206,7 +206,8 @@ export function HomeComposer({ addFiles, attachments, currentPrefs, currentWorkd
           {/* 技能选择：没有已启用的技能时不出现（见 SkillPicker） */}
           <SkillPicker choiceKey={HOME_KEY} disabled={starting} />
           <span className="hf-spacer" />
-          <span className="hf-count">{draft.length || ''}</span>
+          {/* 输入字数：带单位，否则只是一个看不懂的数字（第九轮 N-FE-C） */}
+          <span className="hf-count" title={draft.length ? `已输入 ${draft.length} 字` : undefined}>{draft.length ? `${draft.length} 字` : ''}</span>
           <div className="hf-btnwrap hf-harnesswrap"
                data-connected={harnessState.state === 'available' || undefined}
                style={{ '--brand': harness.color } as React.CSSProperties}>
