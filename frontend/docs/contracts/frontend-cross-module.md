@@ -360,6 +360,7 @@
 
 - 创作请求里 `kind:'upload'` 的引用：音频且用途 `audio`、视频且用途 `visual` 时，后端在本地离线转写音轨（`asset/service/SpeechTranscriber` → `backend/tools/asr/transcribe.mjs`，FireRedASR2-CTC + silero-vad v5，选型与许可见 `docs/decisions/2026-11-27-口播转写模型选型与许可.md`）。仅参考 / 仅资料不转写。
 - 有人声时写进工作副本（随源码进版本）：`public/captions/<资产名>.json`（`@remotion/captions` 的 `Caption[]`：`{text,startMs,endMs,timestampMs,confidence}`，中文一字一条，`confidence` 为 `null`）与 `public/captions/<资产名>.srt`（句子级）。`<资产名>` 与 `public/uploads/<资产名>.<扩展名>` 一致。
+- （第九轮 N-SK-KIT）同一类进成片附件还会写 `public/analysis/<资产名>.beats.json`（测到拍点时；后端 beat-v1 完整结果：全部拍点、重拍、段落，毫秒）与 `public/analysis/<资产名>.silences.json`（有人声且静音检测成功时；`{version, noiseDb, minSilenceMs, silences:[{startMs,endMs}]}`）。写失败只记日志，不影响本轮。资源证据接口返回结构不变；`resources-in-use.md` 追加这两个文件的路径与 kit v2 读取写法（`useBeatAnalysis` / `useSilences`）。
 - 纯音乐 / 环境声判为 `no_speech`，不写字幕文件；无音轨为 `no_audio`，不写也不提示。
 - 用户上传 `.srt`：不跑模型，直接解析（每条字幕一个 Caption，`confidence: 1.0`，去掉 `<i>` 等标签与 `{\an8}` 样式码），原文件作资料放 `reference-uploads/`，解析结果同样写进 `public/captions/<资产名>.json/.srt`。非 UTF-8、无有效条目、超 2MB 或超 5000 条时拒绝该引用（`400`，中文原因）。
 - 缓存：按 sha256 + 格式版本（`asr-v3`）+ 模型名缓存在内存与数据目录 `cache/transcripts/`；`capability_unavailable` 与 `failed` 不缓存。
