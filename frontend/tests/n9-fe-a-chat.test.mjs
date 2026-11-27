@@ -79,6 +79,56 @@ test('一轮结束时清掉「接上旧的一轮」标记；消息里的发送�
   assert.match(s, /if \(!pending\) \{ resumeRoundRef\.current = false; return \}/)
   assert.match(s, /send=\{sendAndFollow\}/)
   assert.match(s, /if \(result === 'started'\) toBottom\(\)/)
+  assert.match(s, /submit=\{submitAndFollow\}/, '输入框发送（含修改轮）发出后也回到底部')
   const bubble = src('features/chat/components/ChatMessage.tsx')
   assert.match(bubble, /<UserBubble text=\{text\} \/>/)
+})
+
+test('「制作过程」叙述去掉能解析的提问表单，换成一行说明；解析不了的照原文留着', () => {
+  const body = '{"questions":[{"id":"style","label":"想要哪种感觉？","type":"radio","options":["A","B"]}]}'
+  const text = `先判断方向。\n\n<question-form id="direction" title="先定个方向">${body}</question-form>\n\n也可以直接回复「直接做」。`
+  const out = qf.stripQuestionForms(text)
+  assert.ok(!out.includes('<question-form'), '不露原始标记')
+  assert.ok(!out.includes('"questions"'), '不露 JSON')
+  assert.match(out, /提问卡「先定个方向」/)
+  assert.ok(out.startsWith('先判断方向。') && out.endsWith('也可以直接回复「直接做」。'))
+  assert.equal(qf.stripQuestionForms('没有表单的叙述'), '没有表单的叙述')
+  const broken = '<question-form id="x">不是 JSON</question-form>'
+  assert.equal(qf.stripQuestionForms(broken), broken, '解析不了不吞内容')
+})
+
+test('任务空体（2xx 无 body）不当任务读字段：isCreationJob 拦住 undefined / 缺身份的对象', async () => {
+  const cc = await server.ssrLoadModule('/src/features/creation/services/creationClient.ts')
+  assert.equal(cc.isCreationJob(undefined), false)
+  assert.equal(cc.isCreationJob(null), false)
+  assert.equal(cc.isCreationJob({}), false)
+  assert.equal(cc.isCreationJob({ projectId: 'p' }), false)
+  assert.equal(cc.isCreationJob({ projectId: 'p', requestId: 'r', state: 'running' }), true)
+})
+
+test('任务结果里的 skill / sketches 进回合：会话回复读回前，技能标注与样帧卡靠它', async () => {
+  const ct = await server.ssrLoadModule('/src/features/chat/model/creationTurn.ts')
+  const base = { requestId: 'r', sessionId: 's', userMessageId: 'u', error: null, createdAt: '2026-11-27T01:00:00Z' }
+  const skill = { id: 'p.1', name: 'promo-video-maker', mode: 'auto' }
+  const asked = ct.jobToTurn({ ...base, state: 'awaiting_info', phase: 'awaiting_info', result: { state: 'awaiting_info', reply: '先定方向', skill, sketches: [{ id: 'stage', label: '暗场' }] } })
+  assert.deepEqual(asked.skill, skill)
+  assert.equal(asked.sketches.length, 1)
+  const plain = ct.jobToTurn({ ...base, state: 'rendered', phase: 'completed', result: { state: 'rendered', reply: 'ok' } })
+  assert.equal(plain.skill, null, '没用技能为 null')
+  assert.equal(plain.sketches, null)
+  const block = src('features/chat/components/conversation/AiMessageBlock.tsx')
+  assert.match(block, /m\.render\?\.skill \?\? turn\?\.skill \?\? null/)
+})
+
+test('制作过程去掉结尾和回复重复的那段：只留过程，叙述就是回复时不显示', async () => {
+  const ct = await server.ssrLoadModule('/src/features/chat/model/creationTurn.ts')
+  const f = ct.narrationWithoutReply
+  assert.equal(f('先读一下项目。\n\n结尾停留 1 秒最合适。', '结尾停留 1 秒最合适。'), '先读一下项目。')
+  assert.equal(f('先读一下项目。\n结尾停留\n  1 秒最合适。', '结尾停留 1 秒\n最合适。'), '先读一下项目。', '空白差异不影响判断')
+  assert.equal(f('结尾停留 1 秒最合适。', ' 结尾停留 1 秒最合适。\n'), null, '叙述就是回复：不显示')
+  assert.equal(f('先读一下项目，再改字幕。', '改好了。'), '先读一下项目，再改字幕。', '不重复时原样保留')
+  assert.equal(f('先读一下项目。', ''), '先读一下项目。', '回复为空时原样保留')
+  assert.equal(f('   ', '回复'), null)
+  const block = src('features/chat/components/conversation/AiMessageBlock.tsx')
+  assert.match(block, /narrationWithoutReply\(narrationText, stripQuestionForms\(m\.text \?\? ''\)\)/)
 })

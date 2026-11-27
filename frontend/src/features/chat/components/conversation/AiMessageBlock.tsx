@@ -8,7 +8,7 @@ import { AssistantTurnContent } from '@/features/chat/components/AssistantTurnCo
 import { StreamedText } from '@/features/chat/components/StreamedText'
 import { isSearchTool, WebSearchTrace } from '@/features/chat/components/WebSearchTrace'
 import { toolCallsToTasks, toolCallsRevealed } from '@/features/chat/components/toolDisplay'
-import { splitQuestionForms } from '@/features/chat/model/questionForm'
+import { splitQuestionForms, stripQuestionForms } from '@/features/chat/model/questionForm'
 import { QuestionFormCard } from '@/features/chat/components/QuestionFormCard'
 import { collectFileChanges } from '@/features/chat/model/fileChangesModel'
 import { FileChanges } from '@/features/chat/components/FileChanges'
@@ -26,7 +26,7 @@ import '@/features/chat/styles/components/sketch-cards.css'
 /** 「本轮按『xxx』技能制作」里的来由说明。 */
 const SKILL_MODE_LABEL: Record<string, string> = { forced: '你指定', kept: '沿用本项目', auto: '自动匹配' }
 import { Button } from '@/shared/ui/button'
-import { creationRunLabel, creationTimerStart, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
+import { creationRunLabel, creationTimerStart, narrationWithoutReply, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 import { CreationRunPanel } from '@/features/chat/components/CreationRunPanel'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import '@/features/chat/styles/components/thread-shared.css'
@@ -72,16 +72,24 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
   const chosenSketch = chosenSketchId(nextUserText)
-  const usedSkill = m.render?.skill ?? null
+  /* 回复还没从会话读回时，这一轮显示的是按任务合成的消息（没有 render）：技能标注退到任务结果里的 skill，
+     不然提问轮 / 出片轮结束那一刻看不到「本轮按哪个技能」，要刷新才出现 */
+  const usedSkill = m.render?.skill ?? turn?.skill ?? null
   /* 这一轮在等用户回答（有提问卡或方向样帧）：没改工程是预期的，不挂「本轮没有改动工程」那条提示 */
-  const asksUser = Boolean(m.render?.sketches?.length) || /<(question-form|ask-question)\b/i.test(m.text ?? '')
+  /* 方向样帧同理：回复读回前从任务结果取，图片地址要用这一轮任务的 requestId */
+  const sketchList = m.render?.sketches?.length ? m.render.sketches : (turn?.sketches ?? null)
+  const sketchRequestId = m.render?.sketches?.length ? m.render.requestId : (turn?.requestId ?? null)
+  const asksUser = Boolean(sketchList?.length) || /<(question-form|ask-question)\b/i.test(m.text ?? '')
   const creationRunning = turn?.running === true
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
   const [processManual, setProcessManual] = useState<boolean | null>(null)
   /* 创作回合结束后的「制作过程」（Agent 边做边说的话，后端随终态落盘）：默认收起，刷新后照样能展开 */
   const [narrationOpen, setNarrationOpen] = useState(false)
-  const narration = turn && !creationRunning && turn.narration && turn.narration.trim() !== (m.text ?? '').trim() ? turn.narration : null
+  /* 叙述里的提问表单换成一行说明：表单已在正文渲染成卡片，这里露原始 JSON 既重复又难读 */
+  const narrationText = turn && !creationRunning && turn.narration ? stripQuestionForms(turn.narration) : ''
+  /* 叙述结尾往往就是回复本身（正文已显示），去掉这段只留过程；叙述就是回复时不显示「制作过程」 */
+  const narration = narrationText ? narrationWithoutReply(narrationText, stripQuestionForms(m.text ?? '')) : null
   const process = processSummary(m)
   const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed))
   const hideProcess = process !== null && !processOpen
@@ -265,8 +273,8 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       ) : null}
       {/* 成片卡：这一轮出片 / 只改工作稿 / 没出片，挂在回合底部 */}
       {/* 方向样帧（只提问的轮次才有）：点一张 = 回复「用这个方向」 */}
-      {m.render?.sketches?.length && !creationRunning ? (
-        <SketchCards projectId={projectId} requestId={m.render.requestId} sketches={m.render.sketches}
+      {sketchList?.length && !creationRunning ? (
+        <SketchCards projectId={projectId} requestId={sketchRequestId} sketches={sketchList}
                      interactive={!pending && isLast && Boolean(send) && !formAnswered}
                      chosenId={chosenSketch} onChoose={(msg) => send?.(msg)} />
       ) : null}

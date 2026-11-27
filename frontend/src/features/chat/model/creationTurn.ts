@@ -24,6 +24,10 @@ export interface CreationJobLike {
     durationInFrames?: number
     /** 需求核对（契约 §14）；这一轮没做核对或旧后端时缺省 */
     checks?: unknown
+    /** 本轮实际按哪个技能做（契约 skills.md §4）；没用技能缺省 */
+    skill?: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' } | null
+    /** 只提问轮次的方向样帧（契约 skills.md §5） */
+    sketches?: { id: string; label: string; description?: string }[] | null
   } | null
   error: string | null
   createdAt: string
@@ -97,6 +101,10 @@ export interface CreationTurn {
   reply: string | null
   /** 这一轮的过程叙述：渲染阶段继续显示，结束后收进「制作过程」；没有为 null */
   narration: string | null
+  /** 本轮实际按哪个技能做（任务结果里的 skill）；会话里的回复还没读回时，标注靠它；没用技能为 null */
+  skill: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' } | null
+  /** 本轮方向样帧（任务结果里的 sketches）；同上，回复读回前靠它；没有为 null */
+  sketches: { id: string; label: string; description?: string }[] | null
   outcome: RenderOutcome | null
 }
 
@@ -148,6 +156,8 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
     frame,
     reply: job.result?.reply ?? null,
     narration: typeof job.narration === 'string' && job.narration.trim() ? job.narration : null,
+    skill: job.result?.skill && typeof job.result.skill.name === 'string' ? job.result.skill : null,
+    sketches: Array.isArray(job.result?.sketches) && job.result.sketches.length > 0 ? job.result.sketches : null,
     outcome,
   }
 }
@@ -292,4 +302,31 @@ export const CHECK_ITEM_LABEL: Record<RequirementCheckItem['status'], string> = 
 /* 只在确实做过核对时带 checks 键：没核对的结论与旧形状一致，界面据此不显示核对行。 */
 function withChecks(checks: RequirementChecks | null): { checks?: RequirementChecks } {
   return checks ? { checks } : {}
+}
+
+/**
+ * 「制作过程」要显示的叙述：去掉结尾和回复重复的那段。
+ *
+ * <p>Agent 边做边说的话里，最后一段往往就是给用户的回复本身；回复已在正文显示，
+ * 收进「制作过程」再写一遍既重复又啰嗦。比较时忽略空白差异（换行、缩进可能不同）。
+ * 去掉后不剩内容（叙述就是回复）返回 null，不显示「制作过程」。</p>
+ */
+export function narrationWithoutReply(narration: string, reply: string): string | null {
+  const n = narration.trim()
+  const r = reply.trim()
+  if (!n) return null
+  if (!r) return n
+  const squash = (s: string) => s.replace(/\s+/g, '')
+  const rs = squash(r)
+  if (squash(n) === rs) return null
+  if (!squash(n).endsWith(rs)) return n
+  /* 从后往前数够回复的非空白字符数，切在那里 */
+  let need = rs.length
+  let i = n.length
+  while (i > 0 && need > 0) {
+    i -= 1
+    if (!/\s/.test(n[i])) need -= 1
+  }
+  const head = n.slice(0, i).trim()
+  return head || null
 }

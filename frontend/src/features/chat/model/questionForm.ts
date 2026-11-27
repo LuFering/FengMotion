@@ -142,6 +142,19 @@ export function splitQuestionForms(text: string): FormSegment[] {
   return segments
 }
 
+/**
+ * 去掉正文里能解析的提问表单，只留散文（「制作过程」叙述用：表单已在正式回复里渲染成卡片，
+ * 叙述里再露出 `<question-form>` 原始 JSON 既重复又难读）。表单位置换成一行说明，读的人知道这里问过问题。
+ * 解析不了的标记照 {@link splitQuestionForms} 的口径留在原文里。
+ */
+export function stripQuestionForms(text: string): string {
+  return splitQuestionForms(text)
+    .map((s) => (s.kind === 'form' ? `\n（这里出了一张提问卡「${s.form.title}」）\n` : s.text))
+    .join('')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 /** 答案消息的机器头。open-design 用同一条约定，模型复述时能认回来。 */
 export const FORM_ANSWERS_PREFIX = '[form answers'
 

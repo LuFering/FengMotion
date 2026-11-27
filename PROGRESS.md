@@ -16,7 +16,8 @@
   - `creationClient` 空任务防御：http 层对 2xx 空体返回 undefined，轮询直接读 `job.projectId` 报 JS 异常；现在空体按 requestId 重读，连续 5 次读不到才如实提示「暂时读不到这次任务的状态」；
   - 渲染计时：任务返回体新增 `phaseStartedAt`（当前阶段起点，后端时间），「正在渲染视频」从渲染开始算，不含 Agent 写代码时间；长时间提示不再写死「10–20 分钟」；
   - 指定技能首轮样帧轮：改了项目文件、但没有出片入口、只出了样帧时按样帧轮（awaiting_info）收尾，保留样帧与技能标注，不再卡 `film.config.json` 整轮失败；没有样帧的仍走原校验；
-  - 自动模式技能回报：指引写明「一判断匹配就先写 skill-used.txt，只提问也要写」，提问轮也能显示本轮技能（推断有效，需真实 Agent 配合）。
+  - 自动模式技能回报：指引写明「一判断匹配就先写 skill-used.txt，只提问也要写」，提问轮也能显示本轮技能（推断有效，需真实 Agent 配合）；
+  - 「查看制作过程」展开后不再露出 `<question-form>` 原始 JSON：叙述里能解析的提问表单换成一行「（这里出了一张提问卡「…」）」，解析不了的照原文保留（`stripQuestionForms`）。
 - **计时字段约定（交 N-FE-B 对齐工作台）**：开跑计时用任务 `startedAt`，阶段计时用 `phaseStartedAt`，都是后端时间，不用页面打开时间。
 - **已测试**：前端 tsc / oxlint 已通过，node 测试 23/23（新增 `tests/n9-fe-a-chat.test.mjs`）；后端隔离副本定向测试 42 项 0 失败 0 错误（新增 `AskRoundEndingTest`，扩充 `CreationProgressStoreTest`、`SkillBriefTest`）。
 - **真实 Agent 验收（隔离 8094/4173）**：进行中，结果见下方补记。

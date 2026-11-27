@@ -728,6 +728,14 @@ export function Conversation(props: ConversationProps) {
     if (result === 'started') toBottom()
     return result
   }
+  /* 输入框发送同理：创作任务轮不经过回复流、不置 pending（见上面 isCreationTask 的提前返回），
+     「pending 变 true 回到底部」那条不会触发；用户先往上翻过（比如展开了上一轮的制作过程），
+     发出修改后就停在旧位置看不到这一轮。发出成功就回到底部恢复跟随。 */
+  const submitAndFollow: typeof submit = (text) => {
+    const result = submit(text)
+    if (result === 'started') toBottom()
+    return result
+  }
   const { addFiles } = useComposerFiles({ mountedRef, setAttachments, bindSetter: bindAttachmentSetter })
   const transferredHomeSession = useRef<string | null>(null)
   /* 首页「开始」= 显式发送（契约 §6.1）。分两步：
@@ -1019,7 +1027,7 @@ export function Conversation(props: ConversationProps) {
             stopping={stopping}
             creationRun={creationRun}
             streamStopRef={streamStopRef}
-            submit={submit}
+            submit={submitAndFollow}
             submitting={submitting}
           />
         </div>
