@@ -156,14 +156,17 @@ test('cut: 声学静音参与判断（冲突以声音为准）', () => {
   assert.ok(withSil.removedMs > without.removedMs, '给了静音区间后应多剪掉该段')
 })
 
-test('geometry: toRatio 收比例 / 像素 / 百分比，不产生 NaN', () => {
+test('geometry: toRatio 只收数字（比例 / 像素），字符串与 NaN 报中文错误并给改法', () => {
   assert.equal(G.toRatio(0.4, 1920, 0.5), 0.4)
-  assert.equal(G.toRatio('140%', 1920, 0.5), 1.4)
   assert.equal(G.toRatio(960, 1920, 0.5), 0.5)
-  assert.equal(G.toRatio('960px', 1920, 0.5), 0.5)
   assert.equal(G.toRatio(undefined, 1920, 0.5), 0.5)
-  assert.equal(G.toRatio('auto', 1920, 0.5), 0.5)
-  assert.equal(G.toRatio(Number.NaN, 1920, 0.5), 0.5)
+  assert.equal(G.toRatio(null, 1920, 0.5), 0.5)
+  /* N-FE-B 查明：height="140%" 参与运算 → NaN。现在字符串直接拦下，提示里带参数名和改法 */
+  assert.throws(() => G.toRatio('44%', 1920, 0.5, 'ProductHero.maxHeight'), /ProductHero\.maxHeight.*只收数字.*0\.44/)
+  assert.throws(() => G.toRatio('960px', 1920, 0.5, 'ProductHero.y'), /像素请直接写数字.*960/)
+  assert.throws(() => G.toRatio('auto', 1920, 0.5), /只收数字.*不传这个参数/)
+  assert.throws(() => G.toRatio(Number.NaN, 1920, 0.5, 'KeywordCard.y'), /KeywordCard\.y.*不是有效数字/)
+  assert.throws(() => G.toRatio(Infinity, 1920, 0.5), /不是有效数字/)
 })
 
 test('geometry: 横屏人物裁 9:16 时焦点居中、不露边', () => {

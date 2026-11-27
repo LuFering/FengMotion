@@ -48,11 +48,11 @@ export const ProductHero: React.FC<ProductHeroProps> = ({src, maxWidth, maxHeigh
   const {fps, width, height} = useVideoConfig()
   const fid = `kit-hero-${safeId(useId())}`
   const portrait = height > width
-  /* 比例参数一律过 toRatio：传 0.5、'50%'、像素 640 都行，不会算出 NaN */
-  const boxW = width * toRatio(maxWidth, width, portrait ? 0.78 : 0.5)
-  const boxH = height * toRatio(maxHeight, height, portrait ? 0.5 : 0.66)
-  const x = toRatio(rawX, width, 0.5)
-  const y = toRatio(rawY, height, 0.45)
+  /* 比例参数一律过 toRatio：只收数字（比例 0.5 或像素 640），写成 '50%' 之类直接报中文错误，不会算出 NaN */
+  const boxW = width * toRatio(maxWidth, width, portrait ? 0.78 : 0.5, 'ProductHero.maxWidth')
+  const boxH = height * toRatio(maxHeight, height, portrait ? 0.5 : 0.66, 'ProductHero.maxHeight')
+  const x = toRatio(rawX, width, 0.5, 'ProductHero.x')
+  const y = toRatio(rawY, height, 0.45, 'ProductHero.y')
   const p = enter === 'none' ? 1 : spring({frame: frame - delay, fps, config: {damping: 200, stiffness: 90}})
   const amp = Number.isFinite(float) ? (float as number) : Math.min(width, height) * 0.01
   const t = (frame - delay) / fps
@@ -113,9 +113,9 @@ export const SpecCallout: React.FC<SpecCalloutProps> = ({value, label, anchor, s
   const insets = safeAreaFor(width, height, platform)
   const fs = fontSize ?? Math.round(type.title * 1.25)
   const dir = side === 'right' ? 1 : -1
-  const length = toRatio(rawLength, width, 0.14)
-  const rise = toRatio(rawRise, height, -0.06)
-  const ax = toRatio(anchor?.x, width, 0.5) * width, ay = toRatio(anchor?.y, height, 0.45) * height
+  const length = toRatio(rawLength, width, 0.14, 'SpecCallout.length')
+  const rise = toRatio(rawRise, height, -0.06, 'SpecCallout.rise')
+  const ax = toRatio(anchor?.x, width, 0.5, 'SpecCallout.anchor.x') * width, ay = toRatio(anchor?.y, height, 0.45, 'SpecCallout.anchor.y') * height
   const bx = ax + dir * Math.abs(rise) * height * 0.6, by = ay + rise * height
   let cx = bx + dir * length * width
   cx = Math.min(width - insets.right, Math.max(insets.left, cx))

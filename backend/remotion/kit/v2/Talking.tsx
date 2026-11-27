@@ -136,7 +136,7 @@ export type KeywordCardProps = {
  * @example <Sequence from={msToFrame(9200, fps)} durationInFrames={60}><KeywordCard text="普普通通的小员工" /></Sequence>
  */
 export const KeywordCard: React.FC<KeywordCardProps> = ({text, sub, accent = '#FF7A1A', y: rawY, delay = 0, hold, fontSize, platform = 'generic'}) => {
-  const y = toRatio(rawY, useVideoConfig().height, 0.3)
+  const y = toRatio(rawY, useVideoConfig().height, 0.3, 'KeywordCard.y')
   const frame = useCurrentFrame()
   const {fps, width, height} = useVideoConfig()
   const {type} = layoutGuide(width, height)
