@@ -2,6 +2,10 @@
 
 本目录维护 Electron 桌面壳、打包配置和安装脚本。应用界面与静态资源在 [frontend/](../frontend/README.md)，后端在 [backend/](../backend/README.md)。已有 Linux AppImage、Windows NSIS / portable 和 macOS DMG / ZIP 配置；2026-11-20 这轮安装态验证覆盖本机 Linux，其他平台不据此宣称已通过。实际发布资产以 [Releases](https://github.com/LuFering/FengMotion/releases) 为准。
 
+## 最近本机更新
+
+2026-11-28：已安装 Linux 用户级应用更新到集成源码 `dbef3ec`，前端、全部壳模块、JAR/JRE、Remotion/kit v2、live-preview、工作流、特效源码、转写工具和 Electron 同步。安装版使用独立配置与测试项目启动自带后端，新左栏与引用交互已查验；不是新的发行包或跨平台验收。当前日常桌面窗口显式连接开发后端8090，与浏览器共用一个后端，避免两个进程写同一份数据。详见[更新记录](../frontend/docs/dev/2026-11-28-本机开发与桌面更新.md)。
+
 ## 开发与打包
 
 需要 Node.js、Java 21、Maven 和 jlink。先安装前端与桌面端各自的依赖：
