@@ -8,6 +8,10 @@
 
 
 
+
+### 2026-11-27 · 第九轮集成：对话页失败卡改用后端 errorCode / draftKept
+
+- N-FE-A 原按错误原文猜失败类型；N-SK-FLOW 已给出 `errorCode` 与 `draftKept`（skills.md §9.4 RC7）。`CreationJob` / `CreationJobLike` 加两个可选字段，`jobToTurn` 只在后端真给了时带进结论（旧数据形状不变），`describeFailure(reason, errorCode, draftKept)` 有码按码说、无码按原文。`draftKept=true` 时按钮为「继续这一轮」并说明已做的部分保留（后端下一轮接着做，重发同样的要求即可）。源码已改；前端 node 457/457、tsc 已通过；真实超时场景未执行。
 ### 2026-11-27 · 第九轮 N-FE-C：首页输入框、技能导入与特效库导入体验
 
 - 技能导入：清点完成即「已可用」，生成 / 审阅 / 启用标为可选后续；错误不露环境变量名；统计卡间距、描述可展开。

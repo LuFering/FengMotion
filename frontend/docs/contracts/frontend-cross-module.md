@@ -406,3 +406,5 @@
 | `sentences` | `{text,startMs,endMs,firstCaption,lastCaption}[]`? | 前 20 句 |
 
 上传接口 `POST /uploads` 的允许扩展名新增 `srt`（浏览器给 `application/x-subrip`、`text/plain` 或不给 MIME 都按扩展名落成 `.srt`）；创作引用白名单新增「SRT 字幕」，用途固定为 `information`。不提供静音区间、节拍等其它 JSON 导出。
+
+> 2026-11-27 第九轮集成：对话页消费创作任务的 `errorCode` / `draftKept`（见 [skills.md §9.4](skills.md)）判定失败文案与「继续这一轮」，无码时退回按 `error` 原文判定。

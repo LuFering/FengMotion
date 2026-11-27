@@ -9,6 +9,9 @@
 /** 与 creationClient 的 CreationJob 同形（只取这里用到的字段），避免 model 层反向依赖 services。 */
 export interface CreationJobLike {
   requestId: string
+  /** 失败原因码与「工作稿已保留」（契约 skills.md §9.4 RC7）；旧后端没有 */
+  errorCode?: string | null
+  draftKept?: boolean | null
   sessionId: string | null
   userMessageId: string | null
   state: string
@@ -76,7 +79,7 @@ export interface RequirementChecks {
 export type RenderOutcome =
   | { kind: 'rendered'; version: number | null; artifactPath: string; width?: number; height?: number; fps?: number; durationInFrames?: number; checks?: RequirementChecks | null }
   | { kind: 'edited' }
-  | { kind: 'failed'; reason: string }
+  | { kind: 'failed'; reason: string; errorCode?: string | null; draftKept?: boolean }
 
 export interface CreationTurn {
   userMessageId: string
@@ -123,7 +126,9 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
   if (!running) {
     const r = job.result
     if (FAILED.has(job.state) || r?.state === 'failed') {
-      outcome = { kind: 'failed', reason: job.state === 'cancelled' ? '已停止制作' : (job.error || r?.reply || '制作中断，请核对工程后重试') }
+      outcome = { kind: 'failed', reason: job.state === 'cancelled' ? '已停止制作' : (job.error || r?.reply || '制作中断，请核对工程后重试'),
+        /* 只在后端真给了才带上：旧后端 / 旧记录的结论形状不变 */
+        ...(job.errorCode ? { errorCode: job.errorCode } : {}), ...(job.draftKept === true ? { draftKept: true } : {}) }
     } else if (job.state === 'rendered' || r?.state === 'rendered') {
       outcome = r?.artifactPath
         ? { kind: 'rendered', version: r.version ?? null, artifactPath: r.artifactPath, width: r.width, height: r.height, fps: r.fps, durationInFrames: r.durationInFrames, ...withChecks(parseRequirementChecks(r.checks)) }
@@ -328,14 +333,14 @@ export function missingReasons(c: RequirementChecks): string[] {
   return c.items.filter((i) => i.status === 'missing').map(missingReason)
 }
 
-/** 失败原因的分类。后端 job 目前只有 error 原文、没有错误码，只能按原文判定（需要后端补 errorCode，见 N-FE-A 汇报）。 */
+/** 失败原因的分类。优先按后端 errorCode（N-SK-FLOW RC7）判定；旧后端 / 旧记录没有错误码时按原文判定。 */
 export type FailureKind = 'timeout' | 'render' | 'start' | 'agent' | 'shutdown' | 'stopped' | 'other'
 
 export interface FailureCopy {
   kind: FailureKind
   /** 给用户看的一句白话 */
   text: string
-  /** 重试按钮文案。后端还没有「接着上一轮做」的状态，所以都是用同样的要求重发 */
+  /** 重试按钮文案。保留了工作稿（draftKept）时叫「继续这一轮」：后端下一轮会接着做，重发同样的要求即可 */
   retryLabel: string
   /** 后端原文，只放在悬停提示里供排查 */
   raw: string
@@ -347,9 +352,27 @@ export interface FailureCopy {
  * <p>关键是不把超时说成「无法启动」：后端把 Agent 回合超时的 IOException
  * 也包成了「无法启动创作 agent：等待 Agent 完成超时（N 秒）」，所以超时要先于启动失败判定。</p>
  */
-export function describeFailure(reason: string): FailureCopy {
+export function describeFailure(reason: string, errorCode?: string | null, draftKept?: boolean): FailureCopy {
   const raw = (reason || '').trim()
-  const mk = (kind: FailureKind, text: string, retryLabel = '用同样的要求重试') => ({ kind, text, retryLabel, raw })
+  const kept = draftKept === true
+  const mk = (kind: FailureKind, text: string, retryLabel = '用同样的要求重试') => kept
+    ? { kind, text: `${text}，已经做好的部分保留在工作稿里`, retryLabel: '继续这一轮', raw }
+    : { kind, text, retryLabel, raw }
+  /* 后端给了错误码就按码说，不再猜原文 */
+  switch (errorCode) {
+    case 'agent_timeout': {
+      const seconds = raw.match(/(\d+)\s*(?:秒|分钟)/)
+      const minutes = seconds ? (raw.includes('分钟') ? Number(seconds[1]) : Math.max(1, Math.round(Number(seconds[1]) / 60))) : null
+      return mk('timeout', minutes ? `这一轮做了 ${minutes} 分钟还没完成，已自动停下` : '这一轮做了太久还没完成，已自动停下')
+    }
+    case 'agent_start_failed': return mk('start', '创作 Agent 没能启动，这一轮没有开始')
+    case 'agent_failed': return mk('agent', '创作 Agent 中途出错，这一轮没有做完')
+    case 'render_failed':
+    case 'render_check_failed': return mk('render', '渲染成片时出错了，这一轮没有出片')
+    case 'shutdown': return mk('shutdown', '后台重启，这一轮中断了，工作稿已保留')
+    case 'cancelled': return mk('stopped', '你停止了这一轮，已经写进工程的修改仍保留', '重新做这一轮')
+    default: break
+  }
   if (raw === '已停止制作' || raw.includes('制作已取消')) return mk('stopped', '你停止了这一轮，已经写进工程的修改仍保留', '重新做这一轮')
   if (raw.includes('后台重启')) return mk('shutdown', '后台重启，这一轮中断了，工作稿已保留')
   if (raw.includes('JSON-RPC 响应超时')) return mk('start', '创作 Agent 没有响应，这一轮没能开始')

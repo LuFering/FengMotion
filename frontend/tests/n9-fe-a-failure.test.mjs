@@ -45,11 +45,14 @@ test('各类原因分开说', () => {
 
 test('成片卡失败态用白话原因与对应重试按钮；jobToTurn 结论形状不变', () => {
   const card = src('features/chat/components/RenderCard.tsx')
-  assert.match(card, /describeFailure\(outcome\.reason\)/)
+  assert.match(card, /describeFailure\(outcome\.reason, outcome\.errorCode, outcome\.draftKept\)/)
   assert.match(card, /\{failure\.retryLabel\}/)
   assert.match(card, /data-failure=\{failure\.kind\}/)
   const job = { requestId: 'r', sessionId: 's', userMessageId: 'u', phase: 'failed', state: 'failed', error: '渲染超时', createdAt: '2026-11-27T00:00:00Z' }
+  /* 旧后端没有 errorCode / draftKept：结论形状不变，界面退回按原文判定 */
   assert.deepEqual(turn.jobToTurn(job).outcome, { kind: 'failed', reason: '渲染超时' })
+  assert.deepEqual(turn.jobToTurn({ ...job, errorCode: 'agent_timeout', draftKept: true }).outcome,
+    { kind: 'failed', reason: '渲染超时', errorCode: 'agent_timeout', draftKept: true })
 })
 
 test('创作失败挂在本条消息上时不再写输入框下方（只刷新卡片），挂不上才兜底', () => {
@@ -61,4 +64,34 @@ test('对话气泡操作条不展示 token 用量', () => {
   const block = src('features/chat/components/conversation/AiMessageBlock.tsx')
   assert.ok(!/usageBadge|tok<\/span>|用量 \{/.test(block))
   assert.ok(!src('features/chat/styles/components/ai-turn.css').includes('cv3-usage-badge'))
+})
+
+/* 第九轮集成：后端给了 errorCode / draftKept（N-SK-FLOW RC7）时按码说，不再猜原文 */
+test('errorCode 优先：agent_timeout 即使原文像「无法启动」也说成超时', () => {
+  const f = turn.describeFailure('这一轮制作做了 20 分钟还没做完，已经停下。', 'agent_timeout', false)
+  assert.equal(f.kind, 'timeout')
+  assert.match(f.text, /20 分钟/)
+  assert.equal(f.retryLabel, '用同样的要求重试')
+})
+
+test('draftKept=true：按钮改「继续这一轮」，并说明已做的部分保留', () => {
+  const f = turn.describeFailure('这一轮制作做了 20 分钟还没做完，已经停下。', 'agent_timeout', true)
+  assert.equal(f.retryLabel, '继续这一轮')
+  assert.match(f.text, /保留在工作稿里/)
+})
+
+test('errorCode 各值与旧数据兼容', () => {
+  assert.equal(turn.describeFailure('x', 'agent_start_failed').kind, 'start')
+  assert.equal(turn.describeFailure('x', 'agent_failed').kind, 'agent')
+  assert.equal(turn.describeFailure('x', 'render_check_failed').kind, 'render')
+  /* 没有错误码时照旧按原文 */
+  assert.equal(turn.describeFailure('无法启动创作 agent：等待 Agent 完成超时（1200 秒）', null).kind, 'timeout')
+  assert.equal(turn.describeFailure('x', 'unknown_code').kind, 'other')
+})
+
+test('任务带 errorCode / draftKept 时结论把它们带到成片卡', () => {
+  const card = src('features/chat/components/RenderCard.tsx')
+  assert.match(card, /describeFailure\(outcome\.reason, outcome\.errorCode, outcome\.draftKept\)/)
+  const model = src('features/chat/model/creationTurn.ts')
+  assert.match(model, /job\.errorCode \? \{ errorCode: job\.errorCode \}/)
 })

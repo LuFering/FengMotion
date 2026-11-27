@@ -76,7 +76,7 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
     )
   }
   /* 按真实原因说：超时 / 渲染失败 / 启动失败 / 后台重启 / 自己停的，原文只放在悬停提示里 */
-  const failure = describeFailure(outcome.reason)
+  const failure = describeFailure(outcome.reason, outcome.errorCode, outcome.draftKept)
   return (
     <section className="rc" data-kind="failed" data-failure={failure.kind} data-variant={variant} aria-label="本轮结果" role="status">
       <div className="rc-foot">

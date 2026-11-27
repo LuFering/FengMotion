@@ -16,7 +16,11 @@ export interface CreationInput {
   /** 技能选择（契约 skills.md §3）：不带 = 自动（项目已选用的沿用）；'none' 不用；技能 id 强制 */
   skill?: string
 }
-export interface CreationJob { projectId:string; requestId:string; sessionId:string|null; userMessageId:string|null;state:string;phase:string;result:FilmCreateResult|null;error:string|null;createdAt:string }
+export interface CreationJob { projectId:string; requestId:string; sessionId:string|null; userMessageId:string|null;state:string;phase:string;result:FilmCreateResult|null;error:string|null;createdAt:string
+  /** 失败原因码（契约 skills.md §9.4 RC7）：agent_timeout / agent_start_failed / agent_failed / render_check_failed …；旧后端没有 */
+  errorCode?:string|null
+  /** true = 超时前做好的改动已写回工作稿，下一轮会接着做 */
+  draftKept?:boolean|null }
 const inFlight=new Map<string,{ fingerprint:string; promise:Promise<FilmCreateResult> }>()
 const path=(p:string)=>`/projects/${encodeURIComponent(p)}/creation-jobs`
 const wait=()=>new Promise(resolve=>setTimeout(resolve,1500))
