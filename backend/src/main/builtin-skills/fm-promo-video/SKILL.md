@@ -60,7 +60,7 @@ description: FengMotion 内置。给实物产品、App、品牌或活动做宣�
 - **前 3 秒给痛点或最强卖点**，5 秒内第一个高能点；不做慢热铺垫。
 - 一屏只讲一件事：一个标题 + 一个数字或一张产品图。一屏标题 + 一组数据至少停 2.5 秒（15 秒版）/ 3.5 秒（30 秒以上）。
 - 每段都有产品图出镜；代码画的图形只做包装与转场。
-- 有上传音乐时，段落边界放在 `resources-in-use.md` 里的重拍（小节起点）上，用组件包的 `cutsOnBeats` 换成帧号（提前 1 帧）。
+- 有上传音乐时，段落边界放在 `resources-in-use.md` 里的重拍（小节起点）上，用 `useBeatAnalysis('analysis/<资产名>.beats.json')` 读节拍、`cutsOnBeats(beats, fps, {downbeatsOnly: true})` 换成帧号（默认提前 1–2 帧）。
 - 结尾段固定：Logo + 产品 + 价格/CTA，**静止停留 ≥ 1.5 秒**，最后一帧不能是黑屏。
 
 ## 4. 拼装（优先用组件包 v2，参数看源码注释）
@@ -69,16 +69,16 @@ description: FengMotion 内置。给实物产品、App、品牌或活动做宣�
 
 | 画面 | 组件 | 要点 |
 |---|---|---|
-| 产品主镜 | `ProductHero` | `src` 用 `staticFile('uploads/<文件名>')`；完整居中（contain），**不要自己写 objectFit: cover**，主体不能被裁；白底产品图加 `whiteToAlpha` |
+| 产品主镜 | `ProductHero` | `src="uploads/<文件名>"`（public/ 相对路径，组件内部解析，组件包的图片参数都这样写）；完整居中（contain），**不要自己写 objectFit: cover**，主体不能被裁；白底产品图加 `whiteToAlpha` |
 | 参数 / 卖点标注 | `SpecCallout` | `value`（如 `-42dB`）+ `label` + `anchor:{x,y}`（产品图上的点，0–1）；数字必须是用户给的原值 |
 | 数字强调 | `CountUp` | 终值与用户原话逐字一致（「30 小时」就停在 30） |
 | 多卖点 | `FeatureCard` + `StaggerIn` | 一屏最多 3 张卡 |
 | Logo | `LogoReveal` | 白底 logo 用 `whiteToAlpha` 或 `blend='multiply'`，**不能在深色背景上露出白方块** |
-| 结尾卡 | `PriceEndCard` | `name` / `price` / `cta` / `logo` / `product`；`holdFrames` ≥ 1.5 × fps |
+| 结尾卡 | `PriceEndCard` | `name` / `price` / `cta` / `logo` / `product`；放在 `<Sequence from={total - endCardFrames(fps)} durationInFrames={endCardFrames(fps)}>` 里，入场约 1 秒后静止停留 ≥1.5 秒 |
 | 镜头串联 | `SceneSequence` / `sceneTimeline` | `sceneTimeline(...).total` 就是片长，写进 durationInFrames |
 | 安全区 | `SafeArea` | 竖屏每一镜的主体都包在里面（避开抖音底部文案区与右侧按钮） |
 
-组件不够用（特殊质感、运镜）时照常自己写；有上传音乐时用 `<Audio src={staticFile('uploads/<文件名>')} />` 挂上，
+组件不够用（特殊质感、运镜）时照常自己写；有上传音乐时用 remotion 的 `<Audio src={staticFile('uploads/<文件名>')} />` 挂上（remotion 自带组件要 `staticFile`），
 并确认 `src/` 里真的有这一行。
 
 ## 5. 出片前自检（逐条核对，看帧用本项目截帧命令）

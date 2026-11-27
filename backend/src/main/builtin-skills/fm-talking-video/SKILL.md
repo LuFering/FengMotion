@@ -51,7 +51,9 @@ import {useCaptions, buildTalkingCut, TalkingCut, TikTokCaptions, msToFrame} fro
 const captions = useCaptions('captions/<资产名>.json')   // Caption[]，毫秒；加载期间自动挂起渲染
 ```
 
-- 剪语气词与停顿：`buildTalkingCut(captions, {fillers: ['嗯','呃','额','唔'], phraseFillers: [], maxGapMs: 150, padMs: 60})`。
+- 有静音文件时一起读：`const silences = useSilences('analysis/<资产名>.silences.json')`（声学静音区间，毫秒），传给
+  `buildTalkingCut(..., {silences})`，剪辑点以真实声音为准；两个 hook 都返回 `null` 时先 `return null`。
+- 剪语气词与停顿：`buildTalkingCut(captions, {silences, fillers: ['嗯','呃','额','唔'], phraseFillers: [], maxGapMs: 150, padMs: 60})`。
   「那个」「就是」常有实义，只在用户明确要剪时加进 `phraseFillers`。用户选「不剪」就不调用它，直接放原片。
 - 返回的 `cut.captions` 已平移到成片时间轴，**字幕只用它**，不要再用原始 captions；`cut.durationMs` 就是口播总时长，
   `durationInFrames = msToFrame(cut.durationMs, fps)`（片头片尾另加的帧数要算进去）。
@@ -62,7 +64,7 @@ const captions = useCaptions('captions/<资产名>.json')   // Caption[]，毫�
 
 | 画面 | 组件 | 要点 |
 |---|---|---|
-| 剪好的口播 | `TalkingCut` | `src="uploads/<文件名>"` + `segments={cut.segments}`；横屏素材做竖屏时传 `sourceWidth/sourceHeight` 与 `focusX/focusY`（人脸中心，0–1，按你截的帧估），必要时 `zoom` 1.1–1.3 |
+| 剪好的口播 | `TalkingCut` | `src="uploads/<文件名>"` + `segments={cut.segments}`；按当前画布自动铺满（cover），只需传 `focusX/focusY`（人脸中心，0–1，按你截的帧估），必要时 `zoom` 1.1–1.3；原片宽高不用填，也不要写死画布尺寸 |
 | 不剪时铺满 | `PortraitCrop` | 同上，横屏人物做 9:16 时人物居中，不会只占一角 |
 | 字幕 | `TikTokCaptions` | `captions={cut.captions}`、`platform="douyin"`（竖屏）、`keywords` 关键词变色；原片有烧录字幕时传 `avoid={{from: 0.8, to: 0.95}}`（按截帧实际位置填）或 `position="top"` |
 | 关键词卡 | `KeywordCard` | 包在 `<Sequence from={msToFrame(该句 startMs, fps)} durationInFrames={…}>` 里；字在句子出口那一刻出现，不早于这句话 |

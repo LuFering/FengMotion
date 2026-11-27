@@ -15,12 +15,12 @@ description: FengMotion 内置。用一首歌 / 一段音乐做卡点视频、MV
 
 | 能用 | 不能用（不要尝试，也不要找替代安装） |
 |---|---|
-| 用户上传的音频（`public/uploads/`），以及 `resources-in-use.md` 里系统测好的**节拍条目**（BPM、首拍、逐拍秒数、重拍、段落） | Python（song_facts.py / film_gate.py / doctor.py 都不存在）、librosa、人声分离 |
+| 用户上传的音频（`public/uploads/`），后端写好的节拍文件 `public/analysis/<资产名>.beats.json`（完整拍点、重拍、段落，毫秒），以及 `resources-in-use.md` 里的**节拍条目**摘要 | Python（song_facts.py / film_gate.py / doctor.py 都不存在）、librosa、人声分离 |
 | `@fengmotion/kit` v2 节拍工具与可视化组件（film.config.json `"kit": "v2"`） | three.js / p5 / `@remotion/three`、AI 视频片段、生图 |
 | Canvas2D / SVG / CSS 自己画的几何、粒子、光效 | Whisper 逐词对齐（有人声的歌只做关键词或不放歌词） |
 | 提问卡、方向样张、本项目截帧命令（有次数上限） | 自己用 ffmpeg 混音 / mux、上传 YouTube、写 `~/.video-director/` |
 
-- **你听不到音乐**。节奏、段落、高潮只看 `resources-in-use.md` 的节拍条目，不按经验或用户口述猜 BPM。
+- **你听不到音乐**。节奏、段落、高潮只看节拍文件（或 `resources-in-use.md` 的节拍条目），不按经验或用户口述猜 BPM。
   写明「没有检测到稳定节拍」时不要编造节拍：大切换放在段落变化处，其余按画面节奏。
 - **音轨必须挂上**：成片的声音只来自工程里的 `<Audio>`。没有 `<Audio>` 就是静音片，后端出片前会拦下。
 
@@ -42,27 +42,28 @@ description: FengMotion 内置。用一首歌 / 一段音乐做卡点视频、MV
 
 ## 2. 读节拍、定段落能量
 
-把节拍条目抄成组件包的 `BeatData`（**注意单位**：`resources-in-use.md` 写的是**秒**，`BeatData` 要**毫秒**，×1000）：
+**优先读后端写好的节拍文件**（完整真实拍点，毫秒）。`resources-in-use.md` 每条音频都写了它对应的数据文件路径：
 
-```ts
-import {BeatData} from '@fengmotion/kit'
-export const BEATS: BeatData = {
-  bpm: 128, firstBeatMs: 420, beatIntervalMs: 468.75,   // 首拍 0.42 秒 → 420
-  beatsMs: [420, 889, /* … 抄列出的拍点 */], downbeatsMs: [420, 2295 /* … */],
-  segments: [{startMs: 0, endMs: 15000, kind: 'quiet'}, /* … 抄段落 */],
-}
+```tsx
+import {useBeatAnalysis, sections, msToFrame} from '@fengmotion/kit'
+const beats = useBeatAnalysis('analysis/<资产名>.beats.json')   // 加载期间自动挂起渲染
+if (!beats) return null
 ```
 
-拍点只列了前若干个时，填 `firstBeatMs + beatIntervalMs`，组件包的 `beatGrid(BEATS, durationMs)` 会补全。
-截取区间不从 0 开始时，`<Audio startFrom={msToFrame(区间起点ms, fps)}>`，并把所有拍点同步减去区间起点。
+- 段落：`sections(beats)` → `{startMs, endMs, role, energy}`，`role` 是 `intro / build / drop / break / outro`（`drop` = 高潮）。
+  按帧排镜头用 `useSectionPlan(beats)` → `{role, from, durationInFrames, energy}`。
+- **没有 `.beats.json`**（`resources-in-use.md` 写了节拍但没写文件路径）时，才手填，**注意单位**：条目写的是**秒**，要 ×1000：
+  `const beats = parseBeats({bpm: 128, firstBeatMs: 420, durationMs: 182000})`，`beatGrid(beats)` 按首拍 + 间隔补全。
+- 截取区间不从 0 开始时：`<Audio src={staticFile('uploads/<文件名>')} startFrom={msToFrame(区间起点ms, fps)} />`，组件里所有拍点相关调用都传
+  `fromMs/toMs` 只取这段，并在 `useBeat(beats, {offsetFrames})` 等处把区间起点换算的帧数作为偏移，不要自己逐个减。
 
 ## 3. 镜头表（写进 `decisions.md` 再动手）
 
-每段一行：`区间 · 段落(quiet/rising/climax/falling) · 能量 0–1 · 画面 · 动效强度 · 切换方式`。
+每段一行：`区间 · 段落(intro/build/drop/break/outro) · 能量 0–1 · 画面 · 动效强度 · 切换方式`（段落与能量直接抄 `sections(beats)` 的结果）。
 
 - **按 BPM 定切点密度**：< 75 BPM 在乐句（4–8 小节）上切；75–110 在小节（重拍）上切；> 110 可以在拍上切。
 - **能量曲线**：安静段画面少动、元素少；渐强段逐步加元素和速度；**高潮段最强**（最快的切、最亮的颜色、`DropFlash`）；
-  回落段收。不要全片一个强度。用 `energyAt(BEATS, ms)` / `useBeat(BEATS).energy` 驱动强度，而不是写死。
+  回落段收。不要全片一个强度。用 `energyAt(beats, ms)` / `useBeat(beats).energy` 驱动强度，而不是写死。
 - **钩子**：前 1.5 秒要有一个抓眼的画面，标题（如有）落在第一个重拍上。
 - **重复要成长**：第二次副歌沿用第一次的母题，但换镜头、换揭示方式，不原样重放。
 - **静止必须有意**：长停顿时也保留一点呼吸（颗粒、光晕、缓慢漂移），完全冻结的画面看起来像 bug。
@@ -71,16 +72,17 @@ export const BEATS: BeatData = {
 
 | 用途 | 组件 / 函数 | 要点 |
 |---|---|---|
-| 切点帧号 | `cutsOnBeats(BEATS, fps, {every, lead, downbeatsOnly, from, to})` | **`lead: 1` 或 `2`**：切点提前 1–2 帧，看起来正好在拍上；不要自己 `Math.round(sec*fps)` 再晚几帧 |
-| 按拍轮换镜头 | `BeatCut` | `children` 是镜头数组，按 `every` 拍轮换 |
-| 随拍脉冲 | `useBeat(BEATS)` → `pulse`、`section`、`energy`；`BeatPulse` | 缩放/亮度随 `pulse` 衰减，强度乘 `energy` |
-| 高潮 | `DropFlash at={高潮帧}` | `at` 用高潮段起点的重拍帧（`cutsOnBeats` 算出来的） |
-| 可视化 | `AudioSpectrum` / `AudioWaveform` / `EnergyRing` | `src` 与 `<Audio>` 同一个 `staticFile('uploads/<文件名>')` |
+| 切点帧号 | `cutsOnBeats(beats, fps, {every, lead, downbeatsOnly, fromMs, toMs})` | 默认 `lead: 2` 即切点提前 1–2 帧，看起来正好在拍上；不要自己 `Math.round(sec*fps)` 再晚几帧 |
+| 按拍轮换镜头 | `BeatCut` | `children` 是镜头数组，按 `every` 拍轮换；`roles={['drop']}` 只在高潮段快切，其余段落保持镜头 |
+| 按段落排镜头 | `useSectionPlan(beats)` | 每段一个 `<Sequence from={s.from} durationInFrames={s.durationInFrames}>`，强度按 `s.energy` |
+| 随拍脉冲 | `useBeat(beats)` → `pulse`、`section`、`energy`；`BeatPulse` | 缩放/亮度随 `pulse` 衰减，强度乘 `energy` |
+| 高潮 | `DropFlash at={高潮帧}` | `at` = `msToFrame(sections(beats).find(s => s.role === 'drop').startMs, fps)`；没有 `drop` 段就用能量最高的段 |
+| 可视化 | `AudioSpectrum` / `AudioWaveform` / `EnergyRing` | `src="uploads/<文件名>"`（public/ 相对路径，组件内部解析），与 `<Audio>` 是同一个文件 |
 | 几何背景 | `NeonGrid` / `Wireframe` / `ParticleBurst` / `Shockwave` | Canvas2D/SVG，不需要 three.js |
 | 毫秒↔帧 | `msToFrame` / `frameToMs` | 所有时间都过这两个函数，不要混用秒和毫秒 |
 | 安全区 | `SafeArea` | 竖屏有文字时包住文字 |
 
-**音轨**：在根 Composition 里挂 `<Audio src={staticFile('uploads/<文件名>')} />`（只挂一次），
+**音轨**：在根 Composition 里挂 remotion 的 `<Audio src={staticFile('uploads/<文件名>')} />`（只挂一次；remotion 自带的 `<Audio>` 要 `staticFile`，组件包的组件直接收 `'uploads/<文件名>'`），
 `durationInFrames` 不超过音频剩余长度。写完 `grep -rn "<Audio" src/` 确认它在。
 
 ## 5. 样帧选一（与第 1 步同一轮）
@@ -92,7 +94,7 @@ export const BEATS: BeatData = {
 
 截这几帧：开场第 1 秒、第一个切点的前一帧和当帧、高潮起点当帧和 +3 帧、安静段中点、最后一帧。逐条打勾：
 
-- [ ] **对拍率**：在代码里用 `beatHitRate(切点帧号数组, BEATS, fps)` 算一遍，切点落在拍上（容差 ±2 帧）的比例 ≥ 80%；
+- [ ] **对拍率**：在代码里用 `beatHitRate(切点帧号数组, beats, fps)` 算一遍，切点落在拍上（容差 ±2 帧）的比例 ≥ 80%；
       不到就检查是否混用了秒/毫秒、是否忘了减截取起点。把数字写进 `decisions.md`。
 - [ ] **段落能量曲线**：高潮段的动效强度（切点密度、闪光、粒子）明显高于其他段；安静段明显更静。
 - [ ] **没有用户不要的文字**：用户选了「不要任何文字」时，画面上没有任何字（包括四角读数、水印、调试文字）。
