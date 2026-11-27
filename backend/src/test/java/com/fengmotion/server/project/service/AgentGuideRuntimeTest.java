@@ -91,7 +91,7 @@ class AgentGuideRuntimeTest {
         Files.writeString(dir.resolve("AGENTS.md"), "<!-- fengmotion:agent-guide:v7 --># 旧\n");
 
         assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v7"));
-        assertTrue(Files.readString(dir.resolve("AGENTS.md")).startsWith("<!-- fengmotion:agent-guide:v15 -->"));
+        assertTrue(Files.readString(dir.resolve("AGENTS.md")).startsWith("<!-- fengmotion:agent-guide:v16 -->"));
         assertEquals(ProjectDirectoryService.GuideUpgrade.CURRENT, service.upgradeAgentGuide(dir, "p-v7"));
 
         configureRuntime();
@@ -109,7 +109,7 @@ class AgentGuideRuntimeTest {
     @DisplayName("v9：回复里禁止提内部机制，不必声明没有连续审片")
     void v9ForbidsInternalMechanicsInReply() throws Exception {
         String guide = guide("p-v9");
-        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v15 -->"));
+        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v16 -->"));
         int reply = guide.indexOf("## 最终回复（写给创作者，不是开发者）");
         String section = guide.substring(reply, guide.indexOf("## 注意", reply));
         for (String word : new String[] {"静态帧", "源码提交", "后端校验", "占位标记", "入口文件", "Composition", "打包", "这份指引本身"}) {
@@ -131,7 +131,7 @@ class AgentGuideRuntimeTest {
         Files.writeString(dir.resolve("AGENTS.md"), "<!-- fengmotion:agent-guide:v8 --># 旧\n最终回复里可以说静态帧检查\n");
         assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v8"));
         String upgraded = Files.readString(dir.resolve("AGENTS.md"));
-        assertTrue(upgraded.startsWith("<!-- fengmotion:agent-guide:v15 -->"));
+        assertTrue(upgraded.startsWith("<!-- fengmotion:agent-guide:v16 -->"));
         assertTrue(upgraded.contains("回复里不要出现内部机制"));
 
         Path own = tempDir.resolve("p-own");
@@ -144,7 +144,7 @@ class AgentGuideRuntimeTest {
     @DisplayName("v12：动效组件包、版面规则；自检次数硬限制、需求清单与回复一致；素材段语义不变")
     void v12IntroducesKitLayoutHardBudgetAndRequirements() throws Exception {
         String guide = guide("p-v12");
-        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v15 -->"));
+        assertTrue(guide.startsWith("<!-- fengmotion:agent-guide:v16 -->"));
         assertTrue(guide.contains("`@fengmotion/kit`"), "写明固定导入名");
         for (String component : new String[] {"CountUp", "BarChart", "LineChart", "TextReveal", "StaggerIn", "FeatureCard", "LogoReveal", "SceneSequence", "SafeArea"}) {
             assertTrue(guide.contains("`" + component), "组件表应列出 " + component);
