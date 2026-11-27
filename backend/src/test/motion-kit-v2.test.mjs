@@ -250,3 +250,26 @@ test('captions: 长句分页不切断叠词、常用词与关键词（口播实�
   }
   assert.ok(!joined.slice(1).some((s) => /^[的了呢]/.test(s)), '「的了呢」不放页首')
 })
+
+test('captions: 页内换行（按像素宽）不切常用词与关键词', () => {
+  const units = Array.from('然后按月领工资其实看到')
+  const groups = C.splitUnits(units.map(() => 100), 600, (m) => C.breakCost(units, m, { keywords: ['按月领工资'] }))
+  const lines = groups.map((g) => g.map((i) => units[i]).join(''))
+  assert.equal(lines.join(''), units.join(''))
+  assert.ok(lines.some((l) => l.includes('按月领工资')), lines.join(' / '))
+  assert.ok(lines.some((l) => l.includes('然后')), lines.join(' / '))
+})
+
+test('beats: clipBeats 把节拍与段落平移到片段时间轴，非法区间中文报错（RC6/RC13）', () => {
+  const beats = B.parseBeats(wobblyBeats())
+  const clip = B.clipBeats(beats, { fromMs: 20000, toMs: 50000 })
+  assert.equal(clip.durationMs, 30000)
+  assert.ok(clip.beatsMs.every((ms) => ms >= 0 && ms < 30000))
+  assert.equal(clip.beatsMs[0], beats.beatsMs.find((ms) => ms >= 20000) - 20000)
+  /* 切点在片段时间轴上仍全部落拍 */
+  const cuts = B.cutsOnBeats(clip, 30, { every: 2 })
+  assert.ok(B.beatHitRate(cuts, clip, 30) >= 0.9)
+  assert.throws(() => B.clipBeats(beats, { fromMs: 20, toMs: 50 }), /秒而不是毫秒/)
+  assert.throws(() => B.clipBeats(beats, { fromMs: 50000, toMs: 20000 }), /必须大于/)
+  assert.throws(() => B.clipBeats(beats, { fromMs: 999999, toMs: 1000000 }), /超出了歌曲长度/)
+})

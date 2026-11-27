@@ -178,7 +178,8 @@ export function breakCost(units: string[], m: number, opts: {gapMs?: number[]; c
   const n = units.length
   let c = 200 - Math.min(Math.max(opts.gapMs?.[m] ?? 0, 0), 400)
   if (opts.clause?.[m] || /[，,、；;：:]$/.test(units[m].trim())) c -= 500
-  if (marks[m] && marks[m + 1]) c += 2000
+  /* 关键词中间断开要比「多换一行」（约 1000 + 短行罚分）贵得多，否则窄行里会宁可切开关键词 */
+  if (marks[m] && marks[m + 1]) c += 5000
   const a = bare[m] ?? '', b = bare[m + 1] ?? ''
   if (a && a === b) c += 1500
   if (m > 0 && m + 2 < n && bare[m - 1] === a && b === bare[m + 2]) c += 1500
