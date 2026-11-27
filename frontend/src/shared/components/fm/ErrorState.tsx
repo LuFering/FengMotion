@@ -1,3 +1,5 @@
+import { Button } from '@/shared/ui/button'
+
 /**
  * 错误状态 —— 三库共用（01 期 Issue ④）。
  *
@@ -21,9 +23,9 @@ export function ErrorState({
       <b className="fm-state-title">{title}</b>
       {body ? <p className="fm-state-body">{body}</p> : null}
       {onRetry ? (
-        <button type="button" className="fm-state-action" onClick={onRetry}>
+        <Button type="button" className="fm-state-action" onClick={onRetry}>
           重试
-        </button>
+        </Button>
       ) : null}
     </div>
   )

@@ -2,6 +2,10 @@ import { useState, type ReactNode } from 'react'
 import { NAV, LIBRARY_VIEWS, DEFAULT_EXPANDED, navOwnerOf, type NavNode, type ViewId } from '@/shared/navigation/views'
 import { NavChevron, NavGlyph } from '@/shared/icons/NavGlyph'
 import { toast } from '@/shared/lib/toast'
+import { Button } from '@/shared/ui/button'
+import { ArrowLeft } from '@untitledui/icons'
+import { UiIcon } from '@/shared/icons/UiIcon'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 
 /**
  * 侧栏导航 —— 树形，一级项可点击展开/收缩。
@@ -55,7 +59,7 @@ export function SidebarNav({
         if (node.library) {
           const inLibrary = owner === '__library'
           return (
-            <button
+            <Button variant="ghost"
               key={node.label}
               type="button"
               className="nav-leaf nav-library"
@@ -63,8 +67,8 @@ export function SidebarNav({
               aria-haspopup="dialog"
               aria-expanded={libraryOpen}
               aria-label={inLibrary
-                ? `更多：当前在${LIBRARY_VIEWS.find((v) => v.id === current)?.label ?? ''}；${LIBRARY_VIEWS.map((v) => v.label).join('、')}`
-                : `更多：${LIBRARY_VIEWS.map((v) => v.label).join('、')}`}
+                ? `资源库：当前在${LIBRARY_VIEWS.find((v) => v.id === current)?.label ?? ''}；${LIBRARY_VIEWS.map((v) => v.label).join('、')}`
+                : `资源库：${LIBRARY_VIEWS.map((v) => v.label).join('、')}`}
               onClick={onOpenLibrary}
             >
               <NavGlyph name={node.icon} />
@@ -75,7 +79,7 @@ export function SidebarNav({
                   {LIBRARY_VIEWS.find((v) => v.id === current)?.label}
                 </span>
               )}
-            </button>
+            </Button>
           )
         }
 
@@ -117,16 +121,26 @@ export function SidebarNav({
 
 /** 侧栏底部：待发送 + 设置入口（paba 的 .hm-sidebar-bottom）*/
 export function SidebarFooter({
-  onOpenSettings, pendingSlot,
+  onOpenSettings, pendingSlot, returnToCreation,
 }: {
   onOpenSettings: () => void
   /** 「待发送」入口：放在底部工具区最上面 ——
    *  它是常驻功能入口，和设置一样属于"随时要用"的一类，
    *  不该混在页面导航（首页/工作流/素材库…）里。 */
   pendingSlot?: ReactNode
+  returnToCreation?: { label: string; onReturn: () => void }
 }) {
   return (
     <div className="hm-sidebar-bottom">
+      {returnToCreation && <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" className="nav-parent nav-return" onClick={returnToCreation.onReturn}
+            aria-label={`返回创作：${returnToCreation.label}`}>
+            <UiIcon icon={ArrowLeft} size="lg" /><span className="hm-nav-text">返回创作</span>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="right" sideOffset={12}>返回 {returnToCreation.label}</TooltipContent>
+      </Tooltip>}
       {pendingSlot}
       <button type="button" className="nav-parent" onClick={onOpenSettings}>
         <NavGlyph name="settings" />

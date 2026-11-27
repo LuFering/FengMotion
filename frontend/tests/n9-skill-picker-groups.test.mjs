@@ -24,7 +24,7 @@ test('有内置技能：内置在前成组，导入的技能另成一组并带�
   const model = choice.skillPickerModel('auto', skills, null)
   assert.deepEqual(model.options.map((o) => o.label), ['自动', '口播视频工作流', 'video-director', '不用技能'])
   const builtin = model.options.find((o) => o.value === 'b.1')
-  assert.equal(builtin.group, '内置工作流')
+  assert.equal(builtin.group, '内置制作技能')
   assert.equal(builtin.title, '把一段口播视频剪成短视频并加字幕：必问平台画幅。')
   const imported = model.options.find((o) => o.value === 'i.1')
   assert.equal(imported.group, '导入的技能')

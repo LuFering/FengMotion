@@ -69,7 +69,7 @@ export const NAV: NavNode[] = [
      放一个能点却没内容的页面比放个图标更让人困惑。 */
   { id: 'community',  label: '社区',   icon: 'group', placeholder: true },
   /* 库入口：点击打开抽屉，不直接跳转 */
-  { id: '__library',  label: '更多',   icon: 'ellipsis', library: true },
+  { id: '__library',  label: '资源库', icon: 'library', library: true },
 ]
 
 /**

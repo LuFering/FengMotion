@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
 import '@/styles/menu-select.css'
 
 export interface MenuOption {
@@ -57,7 +58,7 @@ export function MenuSelect({ label, value, options, onChange, allValue, icon, qu
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
-        <button
+        <Button variant="ghost"
           type="button"
           className={cls}
           data-on={active ? '' : undefined}
@@ -72,7 +73,7 @@ export function MenuSelect({ label, value, options, onChange, allValue, icon, qu
             </span>
           )}
           <UiIcon icon={SemIcons.collapse} size="xs" className="fm-menubtn-chev" aria-hidden="true" />
-        </button>
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className={field ? 'fm-menu fm-menu-field w-auto' : 'fm-menu w-auto min-w-44'}>
         <DropdownMenuRadioGroup value={value} onValueChange={onChange}>

@@ -31,7 +31,7 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 | 路径 | 职责 |
 |---|---|
 | `main.tsx`、`index.css` | 入口与全局样式（**token 的唯一事实来源是 `src/index.css`**） |
-| `app/` | 入口组装（`App.tsx`）与应用壳：侧栏导航、资源库抽屉 |
+| `app/` | 入口组装（`App.tsx`）与应用壳：侧栏导航、资源库浮层、返回创作位置、跨库资源整批投递（`pendingDelivery.ts`）与全局通知（`AppToast.tsx`） |
 | `features/<模块>/` | 业务模块：`chat` 对话、`workbench` 工作台、`scene-editor` 场景编辑器、`workflow` 工作流、`assets` 素材、`fx` 特效库、`reference` 参考片库、`project` 项目、`creation` 创作任务、`home` 首页、`settings` 设置、`harness` 引擎。模块根目录放页面组件，内部按 `components/`、`hooks/`、`model/`（纯逻辑与类型）、`services/`、`styles/` 分。子目录按职责命名，不按「从哪个页面拆出来」命名（例如工作台 hooks 分 `session/`、`submit/`、`stage/`、`modify-target/`、`review/`）；不是 hook 的普通函数放 `services/` 或 `model/`，样式统一放 `styles/` |
 | `api/` | 后端接口客户端，一个文件对应后端一个模块；`contracts.ts` 是契约类型的统一入口，内容按领域拆在 `api/types/` |
 | `shared/` | 跨模块复用：`ui/`（shadcn）、`icons/`、`components/`、`navigation/`、`local-documents/`、`pick-mode/`、`lib/`、`vendor/` |
@@ -76,3 +76,10 @@ FengMotion Desktop 是 AI 视频创作工作台（桌面优先）。当前形态
 - 第三轮新增：`shared/components/ErrorBoundary.tsx`（`main.tsx` 根节点与编辑器按需加载的错误兜底）、`features/chat/model/homeAutoSend.ts`（首页交接自动发送判定与闸门）、`features/workbench/model/{restoreFailure,monitorNotice}.ts`、`features/scene-editor/model/loadError.ts`。删除工作流 `autoRun` 入口（`fm-open-workflow-v1` 不再读取）。
 - 第四轮新增：`features/chat/model/{creationTurn,threadItems}.ts`（创作任务回合与线程条目）、`features/chat/services/creationTurnsStore.ts` 与 `hooks/thread/useCreationTurns.ts`（对话页与工作台共用的创作任务订阅）、`features/chat/components/RenderCard.tsx`（成片卡）、`features/workbench/model/liveFallback.ts`（实时 / 成片回退判定）。删除 `CreationProgress`、`ProcessDrawer`、`WorkbenchAiContent`：工作台左栏改用对话页同一套消息组件。
 - 第五轮收尾（R6-G1）：新增 `features/workbench/model/openingFrame.ts`（打开版本时的定位规则：首个有主体的帧 / 片长 40% 兜底 / 按播放回 0），`hooks/stage/useFirstContentFrame.ts` 改为按边缘占比判主体；顶栏「出片」成功后广播 `project-rendered`（`useProjectRender`），工作台据此回到跟随最新版本，监视器在实时 / 成片两种模式下从 0 自动播放。删除 `components/TaskDetailWorkspace.tsx` 与 `Workbench.tsx` 的 `canvasView` / `briefSection` / `_reviewTab` / 任务记录选择状态（画面区只有监视器），`useWorkbenchReview` 删 `record / resolve / reopen`，`useReviewContext` 删 `roundSummaries`；工作台只从 `useReviewOpinionLocate` 取 `refreshCurrentScene`（其中的意见回看函数已无调用方，留待后续清理）；样式删无引用的 `.wb-assistant-heading`、`.wb-console-session{,-label,-single}`。
+
+
+## 2026-11-27 前端体验升级结构
+
+- `app/AppToast.tsx` 统一通知生命周期（阅读时长、悬停/焦点暂停、关闭）；`app/pendingDelivery.ts` 负责跨库到指定会话草稿的整批去重与容量检查，界面不自动发送。
+- `app/LibraryDrawer.tsx` 复用共享 Popover 负责资源入口定位与键盘；`App.tsx` 保存返回创作的位置并处理跨库投递。
+- `features/settings/model/choiceKey.ts` 统一外观选项键盘交互；设置持久化明确返回成功/失败供壳层与设置窗呈现。

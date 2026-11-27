@@ -1,3 +1,5 @@
+import { Button } from '@/shared/ui/button'
+
 /**
  * 空状态 —— 三库共用（01 期 Issue ④）。
  *
@@ -28,14 +30,14 @@ export function EmptyState({
       {action || secondary ? (
         <div className="fm-state-actions">
           {action ? (
-            <button type="button" className="fm-state-action" onClick={action.onClick}>
+            <Button type="button" className="fm-state-action" onClick={action.onClick}>
               {action.label}
-            </button>
+            </Button>
           ) : null}
           {secondary ? (
-            <button type="button" className="fm-state-action is-quiet" onClick={secondary.onClick}>
+            <Button variant="ghost" type="button" className="fm-state-action is-quiet" onClick={secondary.onClick}>
               {secondary.label}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}

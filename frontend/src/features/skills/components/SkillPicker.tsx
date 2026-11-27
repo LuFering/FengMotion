@@ -20,7 +20,7 @@ export function SkillPicker({ choiceKey, projectId, disabled }: { choiceKey: str
   const model = skillPickerModel(choice, skills, kept)
   return (
     <MenuSelect quiet label="技能" className="fm-skill-picker" ariaLabel="本轮技能"
-                title="沿用：继续按本项目已选用的技能做；自动：按需求自动挑内置工作流或导入的技能"
+                title="沿用：继续按本项目已选用的技能做；自动：按需求选择内置制作技能或导入的技能"
                 /* allValue 仍是「自动」：自动时只显示「技能」（与原样一致），沿用时显示「技能 · 沿用：xxx」。 */
                 disabled={disabled} value={model.value} allValue="auto"
                 options={model.options}

@@ -3,7 +3,8 @@ import { SidebarNav, SidebarFooter } from '@/app/SidebarNav'
 import { PendingAssetsButton, PendingAssetsDrawer } from '@/features/assets/components/PendingAssets'
 import { LibraryDrawer } from '@/app/LibraryDrawer'
 import { deliverToComposer, usePendingAssets, type DeliverableAsset, type PendingFxCard, type PendingRefCard } from '@/features/assets/hooks/usePendingAssets'
-import { onToast, toast as emitToast, toastDuration, type ToastMessage } from '@/shared/lib/toast'
+import { toast as emitToast } from '@/shared/lib/toast'
+import { AppToast } from '@/app/AppToast'
 import type { ViewId } from '@/shared/navigation/views'
 
 /**
@@ -68,7 +69,7 @@ function takeRefCards(ids: string[]): PendingRefCard[] {
 
 export function AppShell({
   view, onNavigate, wallpaper, onOpenSettings, onToggleNav,
-  onDeliverPending, children,
+  onDeliverPending, returnToCreation, deliveryTargetLabel, children,
 }: {
   view: ViewId
   onNavigate: (id: ViewId) => void
@@ -76,6 +77,8 @@ export function AppShell({
   wallpaper?: { id: string; src: string | null; dim: number } | null
   onOpenSettings: () => void
   onToggleNav: () => void
+  returnToCreation?: { label: string; onReturn: () => void }
+  deliveryTargetLabel?: string
   /** 把待发送素材放进某个对话的输入框。返回 false = 当前没有可用的对话，
    *  此时清单原样保留（绝不假装发送成功、也不清空）。 */
   onDeliverPending?: (list: DeliverableAsset[]) => boolean
@@ -84,7 +87,6 @@ export function AppShell({
   const pending = usePendingAssets()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [libOpen, setLibOpen] = useState(false)
-  const [toast, setToast] = useState<ToastMessage | null>(null)
 
   /* 侧栏收起（手动、窄窗自动、工作台全屏）时设为 inert：
      移出视口的按钮不该还能被 Tab 到。焦点原本在侧栏里时交给左上角把手。
@@ -107,13 +109,6 @@ export function AppShell({
     mo.observe(document.body, { attributes: true, attributeFilter: ['class'] })
     return () => mo.disconnect()
   }, [])
-
-  /* 唯一的 toast 渲染点：任何视图 emitToast(...) 都落到这里。
-     按 id 清除：新提示顶掉旧提示后，旧提示的计时器不会误关新提示 */
-  useEffect(() => onToast((msg) => {
-    setToast(msg)
-    window.setTimeout(() => setToast((t) => (t?.id === msg.id ? null : t)), toastDuration(msg))
-  }), [])
 
   return (
     <div id="app">
@@ -146,9 +141,10 @@ export function AppShell({
           </button>
         </div>
 
-        <SidebarNav current={view} onNavigate={onNavigate} onOpenLibrary={() => setLibOpen(true)} libraryOpen={libOpen} />
+        <SidebarNav current={view} onNavigate={onNavigate} onOpenLibrary={() => setLibOpen((open) => !open)} libraryOpen={libOpen} />
 
         <SidebarFooter onOpenSettings={onOpenSettings}
+                      returnToCreation={returnToCreation}
                       pendingSlot={
                         <PendingAssetsButton
                           onOpen={() => setDrawerOpen(true)}
@@ -192,24 +188,15 @@ export function AppShell({
       <PendingAssetsDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
+        targetLabel={deliveryTargetLabel}
         onSend={(list) => {
           /* 优先用外部注入的投递器（工作台对话），否则落到全局注册的当前输入框 */
           const ok = onDeliverPending ? onDeliverPending(list) : deliverToComposer(list)
-          if (!ok) emitToast('当前没有打开输入框，请在「我的创作」打开项目，或选择「直接进入对话」后再添加。清单已保留。')
+          if (!ok && !onDeliverPending) emitToast('请先在「我的创作」打开项目，再添加资源。待发送清单已保留。')
           return ok
         }} />
 
-      {toast && (
-        <div className="fm-toast" role="status" data-action={toast.action ? '' : undefined}>
-          <span>{toast.text}</span>
-          {toast.action && (
-            <button type="button" className="fm-toast-action"
-                    onClick={() => { toast.action?.run(); setToast(null) }}>
-              {toast.action.label}
-            </button>
-          )}
-        </div>
-      )}
+      <AppToast />
     </div>
   )
 }

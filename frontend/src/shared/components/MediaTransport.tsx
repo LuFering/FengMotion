@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { formatClock } from '@/shared/lib/time'
+import { Button } from '@/shared/ui/button'
+import { toast } from '@/shared/lib/toast'
 import '@/styles/media-transport.css'
 
 export interface MediaTransportProps {
@@ -94,8 +96,7 @@ export function MediaTransport({ mediaRef, mediaKey, fallbackDuration = 0, disab
     if (!m) return
     if (m.paused || m.ended) {
       if (m.ended) m.currentTime = 0
-      /* 播放被浏览器拒绝时元素保持暂停，按钮状态随 pause 事件回到「播放」，不另提示 */
-      void m.play().catch(() => {})
+      void m.play().catch(() => { toast('暂时无法播放，请重试；若仍无画面，请重新打开预览。') })
     } else {
       m.pause()
     }
@@ -134,15 +135,16 @@ export function MediaTransport({ mediaRef, mediaKey, fallbackDuration = 0, disab
 
   return (
     <div className={['fm-mt', className].filter(Boolean).join(' ')} data-disabled={off || undefined}>
-      <button
+      <Button variant="ghost" size="icon-sm"
         type="button"
         className="fm-mt-btn"
         onClick={toggle}
         disabled={off}
         aria-label={playing ? '暂停' : '播放'}
+        title={off ? '媒体就绪后可以播放' : playing ? '暂停' : '播放'}
       >
         <UiIcon icon={playing ? SemIcons.pause : SemIcons.play} size="sm" />
-      </button>
+      </Button>
       <div
         ref={trackRef}
         className="fm-mt-track"
@@ -174,7 +176,7 @@ export function MediaTransport({ mediaRef, mediaKey, fallbackDuration = 0, disab
         {/* 总时长不取整：与时间线读数同一写法（0:30.1），全页只有一个总时长 */}
         {formatClock(pos)}<i>/</i>{formatClock(total)}
       </span>
-      <button
+      <Button variant="ghost" size="icon-sm"
         type="button"
         className="fm-mt-btn"
         onClick={toggleMute}
@@ -183,7 +185,7 @@ export function MediaTransport({ mediaRef, mediaKey, fallbackDuration = 0, disab
         aria-label={muted ? '取消静音' : '静音'}
       >
         <UiIcon icon={muted ? SemIcons.mute : SemIcons.volume} size="sm" />
-      </button>
+      </Button>
     </div>
   )
 }

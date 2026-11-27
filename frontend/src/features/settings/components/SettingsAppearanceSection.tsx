@@ -3,6 +3,7 @@ import { THEMES, WALLPAPERS, SCOPES } from '@/features/settings/model/settingsOp
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Icon, Row, Seg } from '@/features/settings/components/SettingsParts'
 import { Button } from '@/shared/ui/button'
+import { handleChoiceKey } from '@/features/settings/model/choiceKey'
 import { DEFAULT_SETTINGS, type WallpaperScope, type Settings, type ThemeId, type WallpaperId } from '@/features/settings/model/settings-model'
 import { Slider } from '@/shared/ui/slider'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -25,8 +26,10 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
       <h4 className="set-subhead">主题</h4>
       <div className="set-theme-grid" role="radiogroup" aria-label="主题">
         {THEMES.map((t) => (
-          <button key={t.id} type="button" role="radio"
+          <Button variant="ghost" key={t.id} type="button" role="radio"
                   aria-checked={settings.theme === t.id}
+                  tabIndex={settings.theme === t.id ? 0 : -1}
+                  onKeyDown={handleChoiceKey}
                   className="set-rowbtn"
                   data-on={settings.theme === t.id || undefined}
                   onClick={() => onThemeChange(t.id)}>
@@ -36,7 +39,7 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
               {t.desc && <small>{t.desc}</small>}
             </span>
             {settings.theme === t.id && <UiIcon icon={SemIcons.check} size="sm" className="set-ck" />}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -47,8 +50,10 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
         {WALLPAPERS.map((w) => {
           const pv = wallPreview(w.id)
           return (
-            <button key={w.id} type="button" role="radio"
+            <Button variant="ghost" key={w.id} type="button" role="radio"
                     aria-checked={settings.wallpaper === w.id}
+                    tabIndex={settings.wallpaper === w.id ? 0 : -1}
+                    onKeyDown={handleChoiceKey}
                     className="set-wall"
                     data-on={settings.wallpaper === w.id || undefined}
                     onClick={() => set('wallpaper', w.id)}>
@@ -57,12 +62,15 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
               {settings.wallpaper === w.id && (
                 <span className="set-wall-ck"><Icon name="check" /></span>
               )}
-            </button>
+            </Button>
           )
         })}
         {/* 自定义：没有图时就是「上传」入口，有图时显示这张图 */}
-        <button type="button" role="radio"
+        <Button variant="ghost" type="button" role="radio"
                 aria-checked={settings.wallpaper === 'custom'}
+                data-pick-file={!settings.wallpaperCustom ? '' : undefined}
+                tabIndex={settings.wallpaper === 'custom' ? 0 : -1}
+                onKeyDown={handleChoiceKey}
                 className="set-wall"
                 data-on={settings.wallpaper === 'custom' || undefined}
                 onClick={() => {
@@ -79,7 +87,7 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
           {settings.wallpaper === 'custom' && (
             <span className="set-wall-ck"><Icon name="check" /></span>
           )}
-        </button>
+        </Button>
         <input ref={wallInputRef} type="file" accept="image/*" hidden onChange={onPickWallpaper} />
       </div>
 

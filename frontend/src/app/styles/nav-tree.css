@@ -359,6 +359,8 @@ body.studio-shell .hm-brand-toggle:focus-visible .hm-brand-hide { opacity: 1 }
   box-shadow: 0 4px 16px rgb(0 0 0 / .22);
 }
 body.studio-shell.hm-nav-hidden .hm-sidebar-restore { display: flex }
+/* 模态弹窗期间恢复导航把手不能浮在弹窗之上。 */
+body:has([data-slot='dialog-content'][data-state='open']) .hm-sidebar-restore { visibility: hidden; }
 
 /* 隐藏导航后，内容区要补回原本由侧栏提供的左侧留白：
    否则页面标题会贴着窗口边（素材库、工作流这类自带 padding 的视图不受影响，

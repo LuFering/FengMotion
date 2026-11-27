@@ -1,4 +1,4 @@
-
+import { Button } from '@/shared/ui/button'
 
 export function Icon({ name, className = 'ui-icon' }: { name: string; className?: string }) {
   return (
@@ -18,7 +18,7 @@ export function Seg({ value, options, onChange, ariaLabel }: {
   return (
     <div className="ch-tabs" role="radiogroup" aria-label={ariaLabel}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio"
+        <Button variant="ghost" key={o.value} type="button" role="radio"
                 aria-checked={value === o.value}
                 tabIndex={value === o.value ? 0 : -1}
                 onKeyDown={(event) => {
@@ -32,7 +32,7 @@ export function Seg({ value, options, onChange, ariaLabel }: {
                 }}
                 onClick={() => onChange(o.value)}>
           {o.label}
-        </button>
+        </Button>
       ))}
     </div>
   )

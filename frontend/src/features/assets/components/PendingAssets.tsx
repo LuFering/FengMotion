@@ -205,10 +205,11 @@ export function PendingAssetsButton({
 }
 
 export function PendingAssetsDrawer({
-  open, onClose, onSend,
+  open, onClose, onSend, targetLabel,
 }: {
   open: boolean
   onClose: () => void
+  targetLabel?: string
   /** 交给对话输入框；返回 true 表示已放入，可以据此清理本次发送项 */
   onSend: (list: DeliverableAsset[]) => boolean
 }) {
@@ -299,6 +300,7 @@ export function PendingAssetsDrawer({
         <header className="fmp-head">
           <div>
             <h2>待发送</h2>
+            {targetLabel && <p className="fmp-target" title={targetLabel}>添加到「{targetLabel}」的输入框</p>}
           </div>
           <button type="button" className="fmp-x" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></button>
         </header>

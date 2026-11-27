@@ -27,7 +27,7 @@
   --line2: #34353f;
   --tx: #edeef3;
   --tx2: #a4a7b1;
-  --tx3: #62646e;
+  --tx3: #898d9a;
   --acc: #3B8CF8;
   --acc-ink: #ffffff;
   --acc-tx: #8AB4FF;
@@ -58,7 +58,7 @@ html[data-theme='light'] #pane-flow {
   --line2: #cdcdd6;
   --tx: #191a20;
   --tx2: #5b5e66;
-  --tx3: #7a7d86;
+  --tx3: #696d78;
   --acc: #2F6FE4;
   --acc-ink: #ffffff;
   --acc-tx: #1E5BBF;
@@ -82,7 +82,7 @@ html[data-theme='tactile'] #pane-flow {
   --line2: #22231f;
   --tx: #22231f;
   --tx2: #55534a;
-  --tx3: #7a7666;
+  --tx3: #605c50;
   --acc: #f7c948;
   --acc-ink: #22231f;
   --acc-tx: #7a5b00;

@@ -78,7 +78,7 @@ export function skillPickerModel(choice: SkillChoice, skills: AvailableSkill[], 
   const options = [
     ...(keptLabel ? [{ value: 'inherit', label: keptLabel, title: '继续按本项目上次用的技能做' }] : []),
     { value: 'auto', label: '自动', title: AUTO_HINT },
-    ...builtin.map((s) => ({ value: s.id, label: s.name, group: '内置工作流', title: skillHint(s.description) })),
+    ...builtin.map((s) => ({ value: s.id, label: s.name, group: '内置制作技能', title: skillHint(s.description) })),
     ...imported.map((s) => ({
       value: s.id, label: s.name, group: grouped ? '导入的技能' : undefined,
       title: [skillHint(s.description), s.source ? `来源：${s.source}` : ''].filter(Boolean).join(' · ') || undefined,

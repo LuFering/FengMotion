@@ -67,6 +67,9 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: string; pending?: '�
  * 自定义快捷键尚未实现，这里如实标注「暂不可改」。
  */
 const SHORTCUTS: Array<{ area: string; name: string; keys: string[] }> = [
+  { area: '工作台 · 时间线聚焦时', name: '逐帧查看', keys: ['←', '→'] },
+  { area: '工作台 · 时间线聚焦时', name: '设置选区起点 / 终点', keys: ['I', 'O'] },
+  { area: '工作台 · 时间线聚焦时', name: '上一个 / 下一个切点', keys: ['[', ']'] },
   { area: '参考片库', name: '播放 / 暂停当前片段', keys: ['Space'] },
   { area: '参考片库', name: '上一个 / 下一个片段', keys: ['←', '→'] },
   { area: '我的素材', name: '在卡片间移动焦点', keys: ['←', '↑', '→', '↓'] },
@@ -75,7 +78,7 @@ const SHORTCUTS: Array<{ area: string; name: string; keys: string[] }> = [
 ]
 
 export function SettingsScreen({
-  open, onClose, settings, onChange, onThemeChange,
+  open, onClose, settings, onChange, onThemeChange, persistenceError = false, onRetrySave,
 }: {
   open: boolean
   onClose: () => void
@@ -83,6 +86,8 @@ export function SettingsScreen({
   onChange: (next: Settings) => void
   /** 主题走 App 的 changeTheme：带全局过渡类，避免切换闪屏 */
   onThemeChange: (theme: ThemeId) => void
+  persistenceError?: boolean
+  onRetrySave?: () => void
 }) {
   const [section, setSection] = useState<SectionId>('general')
   const [query, setQuery] = useState('')
@@ -249,9 +254,11 @@ export function SettingsScreen({
     }
   }
 
-  const activeSection = SECTIONS.find((s) => s.id === section)!
   const q = query.trim().toLocaleLowerCase()
   const filteredSections = SECTIONS.filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
+  // 搜索不仅过滤目录，也显示匹配的内容，避免搜「主题」右侧还停在快捷键。
+  const visibleSection = filteredSections.some((item) => item.id === section) ? section : filteredSections[0]?.id
+  const activeSection = SECTIONS.find((s) => s.id === visibleSection)
   const navIcons = { general: Sliders01, appearance: Palette, ai: CpuChip01, creation: Film01, plugins: PuzzlePiece01, lab: Star01, data: Database01, about: HelpCircle }
 
   return (
@@ -264,7 +271,13 @@ export function SettingsScreen({
                      }}>
         <div className="set-dlg-head">
           <UiIcon icon={SemIcons.settings} size="md" /><DialogTitle className="set-dlg-title">设置</DialogTitle>
+          <span className="set-current-section">{activeSection?.label ?? '搜索'}</span>
+          <span className="set-local-label">仅当前设备</span>
         </div>
+        {persistenceError && <div className="set-save-error" role="alert">
+          <span>更改仅在本次使用中生效，尚未保存到本机。</span>
+          {onRetrySave && <Button variant="outline" size="sm" onClick={onRetrySave}>重试保存</Button>}
+        </div>}
 
         <div className="set-dlg-body">
           <nav className="set-nav" aria-label="设置分区">
@@ -272,17 +285,26 @@ export function SettingsScreen({
             {(() => {
               const item = (s: (typeof SECTIONS)[number]) => {
                 const NavIcon = navIcons[s.id]
-                return <button key={s.id} type="button" className="set-nav-item"
-                        data-on={section === s.id || undefined}
+                return <Button variant="ghost" key={s.id} type="button" className="set-nav-item"
+                        data-on={visibleSection === s.id || undefined}
                         data-pending={s.pending || undefined}
-                        aria-current={section === s.id ? 'true' : undefined}
+                        aria-current={visibleSection === s.id ? 'true' : undefined}
                         aria-label={s.pending ? `${s.label}（${s.pending}）` : undefined}
-                        onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}>
+                        onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}
+                        onKeyDown={(event) => {
+                          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+                          event.preventDefault()
+                          const items = Array.from(event.currentTarget.closest('nav')?.querySelectorAll<HTMLButtonElement>('.set-nav-item') ?? [])
+                          const index = items.indexOf(event.currentTarget)
+                          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+                          items[next]?.focus()
+                          items[next]?.click()
+                        }}>
                   <NavIcon size={16} />
                   <span className="set-nav-txt">
                     <b>{s.label}</b>
                   </span>
-                </button>
+                </Button>
               }
               const ready = filteredSections.filter((s) => !s.pending)
               const groups = (['暂未生效', '规划中'] as const).map((tag) => ({ tag, list: filteredSections.filter((s) => s.pending === tag) }))
@@ -292,18 +314,14 @@ export function SettingsScreen({
                 {groups.flatMap(({ tag, list }) => list.length > 0 ? [<p key={`label-${tag}`} className="set-nav-label" aria-hidden="true">{tag}</p>, ...list.map(item)] : [])}
               </>
             })()}
-            {filteredSections.length === 0 && (
-              <div className="set-search-empty">
-                <EmptyState icon="search" title="没有匹配的设置" body={`换个词试试，例如「主题」「模型」「备份」`}
-                            action={{ label: '清除搜索', onClick: () => { setQuery(''); document.querySelector<HTMLInputElement>('.set-nav-search input')?.focus() } }} />
-              </div>
-            )}
           </nav>
 
           {/* 分区标题已移除：用 aria-label 保留给读屏软件的分区名 */}
-          <div className="set-panel" key={section} role="region" aria-label={activeSection.label}>
+          <div className="set-panel" key={visibleSection ?? 'empty'} role="region" aria-label={activeSection?.label ?? '搜索结果'}>
+            {!visibleSection && <EmptyState icon="search" title="没有匹配的设置" body="试试「主题」「模型」或「备份」。"
+              action={{ label: '清除搜索', onClick: () => { setQuery(''); document.querySelector<HTMLInputElement>('.set-nav-search input')?.focus() } }} />}
             {/* ── 通用 ─────────────────────────────────────── */}
-            {section === 'general' && (
+            {visibleSection === 'general' && (
               <section className="set-sec">
                 <div className="set-group">
                 <h4 className="set-subhead">启动</h4>
@@ -330,7 +348,7 @@ export function SettingsScreen({
             )}
 
             {/* ── 外观 ─────────────────────────────────────── */}
-            {section === 'appearance' && (
+            {visibleSection === 'appearance' && (
               <SettingsAppearanceSection
                 onChange={onChange}
                 onPickWallpaper={onPickWallpaper}
@@ -343,7 +361,7 @@ export function SettingsScreen({
             )}
 
             {/* ── AI 与模型 ─────────────────────────────────── */}
-            {section === 'ai' && (
+            {visibleSection === 'ai' && (
               <SettingsAiSection
                 connectedHarnesses={connectedHarnesses}
                 curPrefs={curPrefs}
@@ -364,23 +382,23 @@ export function SettingsScreen({
             )}
 
             {/* 默认值还没有消费方，保留已有数据，界面不把它当作已生效能力。 */}
-            {section === 'creation' && (
+            {visibleSection === 'creation' && (
               <section className="set-sec">
                 <div className="set-unavailable"><UiIcon icon={SemIcons.film} size="xl" /><h3>创作默认值暂未生效</h3><p>视频规格仍在场景编辑器中设置。</p></div>
                 <div className="set-group"><h4 className="set-subhead">已保留的偏好</h4><Row label="画幅 / 帧率 / 分辨率"><span className="num">{settings.aspectRatio} · {settings.fps} fps · {settings.resolution}</span></Row><Row label="循环播放"><span>{settings.previewLoop ? '开启' : '关闭'}</span></Row><Row label="时间显示"><span>{{timecode: '时间码', seconds: '秒数', frames: '帧数'}[settings.timeDisplay]}</span></Row><Row label="渲染完成提醒"><span>{settings.notifyOnRender ? '开启' : '关闭'}</span></Row></div>
               </section>
             )}
 
-            {section === 'plugins' && (
+            {visibleSection === 'plugins' && (
               <section className="set-sec"><div className="set-unavailable"><UiIcon icon={PuzzlePiece01} size="xl" /><h3>插件功能规划中</h3><p>还没有插件机制，这里暂无可安装或启停的内容。</p></div></section>
             )}
 
-            {section === 'lab' && (
+            {visibleSection === 'lab' && (
               <section className="set-sec"><div className="set-unavailable"><UiIcon icon={Star01} size="xl" /><h3>实验室功能规划中</h3><p>实验开关只在对应功能真正可用时出现，不提供无效开关。</p></div></section>
             )}
 
             {/* ── 数据与存储 ────────────────────────────────── */}
-            {section === 'data' && (
+            {visibleSection === 'data' && (
               <SettingsDataSection
                 backupInputRef={backupInputRef}
                 confirmWipe={confirmWipe}
@@ -400,7 +418,7 @@ export function SettingsScreen({
             )}
 
             {/* ── 关于与反馈 ────────────────────────────────── */}
-            {section === 'about' && (
+            {visibleSection === 'about' && (
               <section className="set-sec">
                 <div className="set-group">
                 <h4 className="set-subhead">应用</h4>

@@ -145,8 +145,8 @@ export function normalizeSettings(input: Partial<Settings>): Settings {
   return { ...s, harness: h.id, model: typeof s.model === "string" && s.model.trim() ? s.model : h.models[0] }
 }
 
-export function saveSettings(s: Settings) {
-  try { localStorage.setItem(STORE, JSON.stringify(s)) } catch { /* 内存态即可 */ }
+export function saveSettings(s: Settings): boolean {
+  try { localStorage.setItem(STORE, JSON.stringify(s)); return true } catch { return false }
 }
 
 // ── 备份 / 恢复 ──────────────────────────────────────────────
@@ -220,7 +220,7 @@ export function readBackup(raw: string): { settings: Settings; modelPrefs: unkno
 }
 
 export function applyBackup(b: { settings: Settings; modelPrefs: unknown }) {
-  saveSettings(b.settings)
+  if (!saveSettings(b.settings)) throw new Error('本机空间不足或存储不可用，设置未导入，请释放空间后重试')
   if (b.modelPrefs) {
     try { localStorage.setItem('fengmotion:model-prefs', JSON.stringify(b.modelPrefs)) } catch { /* 存不下就算了 */ }
   }

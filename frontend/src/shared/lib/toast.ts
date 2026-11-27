@@ -18,7 +18,7 @@ export interface ToastAction {
 
 export interface ToastOptions {
   action?: ToastAction
-  /** 停留毫秒数；默认纯文字 2400、带动作 5000 */
+  /** 停留毫秒数；默认随文字长度调整，带操作至少 6 秒。 */
   duration?: number
 }
 
@@ -35,7 +35,7 @@ export function toast(text: string, options: ToastOptions = {}) {
 }
 
 export function toastDuration(msg: ToastMessage): number {
-  return msg.duration ?? (msg.action ? 5000 : 2400)
+  return msg.duration ?? Math.max(msg.action ? 6000 : 3200, Math.min(10000, msg.text.length * 110))
 }
 
 export function onToast(handler: (msg: ToastMessage) => void) {

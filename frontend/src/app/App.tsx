@@ -12,11 +12,16 @@ import { SettingsScreen } from '@/features/settings/SettingsScreen'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
 import { Home, type StartPayload } from '@/features/home/Home'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
-import { setSessionDraft } from '@/features/chat/hooks/useDraftStore'
+import { getSessionDraft, setSessionDraft } from '@/features/chat/hooks/useDraftStore'
+import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
+import { mergePendingDelivery } from '@/app/pendingDelivery'
+import { toast } from '@/shared/lib/toast'
 import { Workbench } from '@/features/workbench/Workbench'
 import { Assets } from '@/features/assets/Assets'
 import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
+import { LoadingState } from '@/shared/components/fm/LoadingState'
+import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { RenderDelivery } from '@/features/creation/RenderDelivery'
 import { FxLibrary } from '@/features/fx/FxLibrary'
 import { RefLibrary } from '@/features/reference/RefLibrary'
@@ -235,11 +240,16 @@ function AppContent() {
     const startedAt = performance.now()
     const tick = () => {
       if (document.querySelector('.set-dlg') && performance.now() - startedAt < 600) { window.requestAnimationFrame(tick); return }
-      if (el?.isConnected && (document.activeElement === document.body || document.activeElement === null)) el.focus()
+      if (document.activeElement === document.body || document.activeElement === null) {
+        const target = el?.isConnected && el.offsetParent !== null && !el.closest('[inert]')
+          ? el : document.querySelector<HTMLElement>('.hm-sidebar-restore')
+        target?.focus()
+      }
     }
     window.requestAnimationFrame(tick)
   }
   const [settings, setSettings] = useState<Settings>(loadSettings)
+  const [settingsPersisted, setSettingsPersisted] = useState(true)
   /* 更新状态文案。只在桌面壳里有；浏览器/开发态恒为 null。
      有值时在页面顶部显示一条窄条 —— 用户必须能看到「有新版本」，
      否则更新检查等于没做（主进程早就发状态，但此前没人接收）。 */
@@ -308,6 +318,61 @@ function AppContent() {
      换视图 pushState（可后退），同视图换项目/会话 replaceState；拼装规则见 app/appLocation.ts。
      首屏仍由 initialQuery 读入（上方 view / openProject / deepLinkSession）。 */
   const sessionInUrl = view === 'production' ? activeWorkbenchSessionId : threads.activeId
+  // 从资源库返回具体创作位置，而不是再次寻找项目与会话。仅记录真实创作页。
+  const creationReturn = useRef<AppLocation | null>(null)
+  useEffect(() => {
+    if (view === 'home' || view === 'conversation' || view === 'production') {
+      creationReturn.current = locationFor({ view, project: openProject, session: sessionInUrl ?? null })
+    }
+  }, [view, openProject, sessionInUrl])
+  const returnLocation = creationReturn.current ?? (current
+    ? locationFor({ view: 'production', project: current.id, session: activeWorkbenchSessionId }) : null)
+  const resourceView = ['assets', 'knowledge', 'reference', 'methods'].includes(view)
+  const returnToCreation = resourceView && returnLocation ? {
+    label: returnLocation.view === 'home' ? '首页'
+      : projects.list.find((project) => project.id === returnLocation.project)?.name ?? '我的创作',
+    onReturn: () => navigation.request(() => {
+      if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+      setOpenProject(returnLocation.project)
+      if (returnLocation.session) threads.setActiveId(returnLocation.session)
+      setProjectHome(false)
+      setView(returnLocation.view as View)
+    }),
+  } : undefined
+  const deliveryTarget = resourceView && returnLocation?.project && returnLocation.session
+    && threads.sessions.some((session) => session.id === returnLocation.session && session.projectId === returnLocation.project)
+    && projects.list.some((project) => project.id === returnLocation.project) ? returnLocation : null
+  const focusDeliveredDraft = useRef(false)
+  useEffect(() => {
+    if (view !== 'conversation' || !focusDeliveredDraft.current) return
+    const raf = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLTextAreaElement>('.cv3-compose textarea')?.focus()
+      focusDeliveredDraft.current = false
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [view, threads.activeId])
+  const deliverPending = (items: DeliverableAsset[]): boolean => {
+    if (!deliveryTarget) {
+      const delivered = deliverToComposer(items)
+      if (!delivered) toast('请先在「我的创作」打开可编辑的对话，再添加资源。待发送清单已保留。')
+      return delivered
+    }
+    if (navigation.hasUnsaved()) {
+      toast('请先保存或放弃当前更改，再添加到对话。待发送清单已保留。')
+      return false
+    }
+    const existing = getSessionDraft(deliveryTarget.project, deliveryTarget.session)
+    const merged = mergePendingDelivery(existing.attachments, items)
+    if (!merged.ok) { toast(merged.reason); return false }
+    setSessionDraft(deliveryTarget.project, deliveryTarget.session, { attachments: merged.attachments })
+    focusDeliveredDraft.current = true
+    setOpenProject(deliveryTarget.project)
+    threads.setActiveId(deliveryTarget.session)
+    setProjectHome(false)
+    setView('conversation')
+    toast(merged.added ? `已添加 ${merged.added} 项到输入框，尚未发送` : '所选资源已在输入框中，尚未发送')
+    return true
+  }
   const lastLocation = useRef<AppLocation | null>(null)
   const urlFor = (loc: AppLocation) => `${window.location.pathname}${buildAppSearch(loc, window.location.search)}${window.location.hash}`
   useEffect(() => {
@@ -343,7 +408,7 @@ function AppContent() {
     return () => window.removeEventListener('popstate', onPop)
   }, [navigation, setActiveSession])
   /** 设置即改即存（loadSettings 读回；旧版 fengmotion:theme 由它迁移） */
-  useEffect(() => { saveSettings(settings) }, [settings])
+  useEffect(() => { setSettingsPersisted(saveSettings(settings)) }, [settings])
   /** 开发构建挂 window.__fengmotionTheme，给三主题验收用（契约见 app/themeDebug.ts）；生产构建不挂 */
   useEffect(() => {
     if (!import.meta.env.DEV) return
@@ -414,6 +479,12 @@ function AppContent() {
       <AppShell view={view as ViewId} onNavigate={go}
                 wallpaper={activeWallpaper}
                 onOpenSettings={openSettings}
+                returnToCreation={returnToCreation}
+                onDeliverPending={deliverPending}
+                deliveryTargetLabel={deliveryTarget ? [
+                  projects.list.find((project) => project.id === deliveryTarget.project)?.name,
+                  threads.sessions.find((session) => session.id === deliveryTarget.session)?.title,
+                ].filter(Boolean).join(' / ') : undefined}
                 onToggleNav={toggleNav}>
 
         {/* 更新提示条。只在桌面壳报告状态时出现，用户点掉后不再显示。
@@ -577,8 +648,10 @@ function AppContent() {
                   整页只剩侧栏 —— 看起来像白屏，用户不知道发生了什么。
                   明确告诉他还没选项目，并给一条回列表的路。 */}
               {view === 'production' && !current && (
-                <EmptyState icon="folder-open" title="还没有打开的项目"
-                            body="工作台要打开具体项目。先在「我的创作」里选一个项目或对话。"
+                projects.loading ? <LoadingState rows={3} variant="list" label="正在读取项目" />
+                  : projects.error ? <ErrorState title="暂时读不到项目" body="本地服务没有返回项目列表，现有项目和文件不会因此丢失。" onRetry={() => void projects.refresh()} />
+                  : <EmptyState icon="folder-open" title={openProject ? '这个项目暂时不在列表中' : '还没有打开的项目'}
+                            body={openProject ? '它可能已归档或移除。返回「我的创作」选择一个项目。' : '先在「我的创作」里选一个项目，或从首页开始。'}
                             action={{ label: '去我的创作', onClick: openList }}
                             secondary={{ label: '回首页新建', onClick: () => go('home') }} />
               )}
@@ -601,6 +674,8 @@ function AppContent() {
         {/* 设置：居中弹窗（Esc / 遮罩 / X 关闭），即改即生效存本机 */}
         <SettingsScreen open={settingsOpen} onClose={closeSettings}
                         settings={settings} onChange={setSettings}
+                        persistenceError={!settingsPersisted}
+                        onRetrySave={() => setSettingsPersisted(saveSettings(settings))}
                         onThemeChange={changeTheme} />
 
 
@@ -610,4 +685,3 @@ function AppContent() {
     </TooltipProvider>
   )
 }
-

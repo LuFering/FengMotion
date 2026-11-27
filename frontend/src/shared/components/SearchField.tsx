@@ -1,4 +1,5 @@
-import type { RefObject } from 'react'
+import { useRef, type RefObject } from 'react'
+import { Button } from '@/shared/ui/button'
 
 /**
  * 搜索框 —— 三个库页共用的唯一实现（01 期 P0）。
@@ -21,13 +22,15 @@ export function SearchField({
   /** 空输入时在右侧显示的快捷键提示（如「/」）；有内容时让位给清除按钮 */
   shortcutHint?: string
 }) {
+  const ownRef = useRef<HTMLInputElement | null>(null)
+  const ref = inputRef ?? ownRef
   return (
     <div className="fm-searchfield" role="search">
       <svg className="ui-icon fm-searchfield-icon" aria-hidden="true">
         <use href="./assets/paba-icons.svg#search" />
       </svg>
       <input
-        ref={inputRef}
+        ref={ref}
         className="fm-searchfield-input"
         type="search"
         value={value}
@@ -36,9 +39,9 @@ export function SearchField({
         onChange={(e) => onChange(e.target.value)}
       />
       {value && onClear ? (
-        <button className="fm-searchfield-clear" type="button" aria-label="清空搜索" onClick={onClear}>
+        <Button variant="ghost" size="icon-sm" className="fm-searchfield-clear" type="button" aria-label="清空搜索" onClick={() => { onClear(); ref.current?.focus() }}>
           <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#x" /></svg>
-        </button>
+        </Button>
       ) : !value && shortcutHint ? (
         <kbd className="fm-searchfield-kbd" aria-hidden="true">{shortcutHint}</kbd>
       ) : null}

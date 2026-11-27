@@ -7,6 +7,7 @@
  */
 import { PROJECT_SUBVIEWS, STAGE_LABEL, type ProjectSummary } from '@/features/project/model/projects'
 import { useHarnesses, availabilityOf } from '@/features/harness/hooks/useHarnesses'
+import { Button } from '@/shared/ui/button'
 
 function Icon({ name, className = 'ui-icon' }: { name: string; className?: string }) {
   return (
@@ -31,11 +32,11 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
 
   return (
     <div className="pj-bar">
-      <button className="pj-bar-back" type="button" onClick={onBack} title="回我的创作">
-        <Icon name="folder-open" />全部项目
-      </button>
+      <Button variant="ghost" className="pj-bar-back" type="button" onClick={onBack} title="回我的创作">
+        <Icon name="arrow-left" />我的创作
+      </Button>
       <span className="pj-bar-name" title={p.name}>{p.name}</span>
-      <span className="pj-stage" data-s={p.stage}>{STAGE_LABEL[p.stage]}</span>
+      {view !== 'render' && <span className="pj-stage" data-s={p.stage}>{STAGE_LABEL[p.stage]}</span>}
       <span className="spacer" />
       <nav className="pj-tabs" aria-label="项目子视图">
         {PROJECT_SUBVIEWS.map((v) => (
@@ -46,12 +47,12 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
         ))}
       </nav>
       {/* Agent 状态读真实探测。原先固定「离线」，在 DSH 已接入后会误导用户。 */}
-      <span className="chip" title={agentReady ? 'Agent 已接入' : `Agent ${agentLabel}`}>
+      {view !== 'render' && <span className="chip" title={agentReady ? 'Agent 已接入' : `Agent ${agentLabel}`}>
         <span className={agentReady ? 'dot ok' : 'dot off'} />{agentReady ? '已接入' : agentLabel}
-      </span>
-      <button className="mini" type="button" onClick={onOpenWorkbench} disabled={!!p.planned}>
-        <Icon name="clapperboard" />进工作台
-      </button>
+      </span>}
+      <Button variant="outline" className="mini" type="button" onClick={onOpenWorkbench} disabled={!!p.planned}>
+        <Icon name="clapperboard" />返回工作台
+      </Button>
     </div>
   )
 }
