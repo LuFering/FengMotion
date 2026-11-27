@@ -106,7 +106,7 @@ html[data-theme='tactile'] .gi-dialog {
 .gi-facts + .gi-alert,
 .gi-facts + .gi-section { margin-top: 14px; }
 .gi-skill-copy p[data-expanded] { display: block; -webkit-line-clamp: unset; }
-.gi-more { align-self: flex-start; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--acc-tx, var(--acc)); font-size: 11.5px; cursor: pointer; }
+.gi-more { align-self: flex-start; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--acc); font-size: 11.5px; cursor: pointer; }
 .gi-more:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 3px; }
 
 /* ── 主体：左栏 + 当前一步 ── */
