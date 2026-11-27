@@ -79,6 +79,8 @@ export interface WorkbenchTopBarProps {
   onOpenVersionHistory: () => void
   canExport: boolean
   onExport: () => void
+  /** 这次导出的是哪一版（正在看的整片优先，否则最新整片） */
+  exportTarget?: StageVisual | null
   /** 页面切换（对话页）：放在顶栏最右、与工具组拉开距离 */
   viewSwitchElement: React.ReactNode
   aiModifyTargetCapability?: CapabilityResult
@@ -113,7 +115,7 @@ export function WorkbenchTopBar({
   viewedPreview, deliverableLead, projectVersionNumber, projectVersionAuthoritative, projectVersionVisual,
   availableVisuals, previewReady, liveFrame = false, comparison, comparablePair, elementInspector, live,
   onReferenceFrame, capturing = false, onRegionHint, onSaveFrame, overlayGuides, onToggleOverlayGuide, immersive, onToggleImmersive,
-  onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, viewSwitchElement,
+  onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, exportTarget = null, viewSwitchElement,
   aiModifyTargetCapability, draft, projectName, projectDuration, timelineFps, mediaElement, currentTime,
   onResetLayout, onOpenBrief, sceneEdit, stepBack,
 }: WorkbenchTopBarProps) {
@@ -154,7 +156,11 @@ export function WorkbenchTopBar({
   const compact = width < COMPACT_BELOW
   const iconOnly = width < ICON_ONLY_BELOW
 
-  const exportTip = deliverableLead ? `导出最新整片（v${deliverableLead.revision}）` : '导出最新版本'
+  const exportVersion = exportTarget ?? deliverableLead
+  const exportTip = exportVersion
+    ? (exportVersion.id === deliverableLead?.id ? `导出最新整片 v${exportVersion.revision}` : `导出正在看的 v${exportVersion.revision}`)
+    : '导出最新版本'
+  const exportLabel = exportVersion ? `导出 v${exportVersion.revision}` : '导出最新版本'
   /* 实时画面是网页实时渲染的，存不了视频帧原图；存帧只对成片可用 */
   const saveFrame = liveFrame
     ? { disabled: true, short: '切到成片后可用' }
@@ -259,8 +265,8 @@ export function WorkbenchTopBar({
               {!compact && (
                 <TopBarIconButton
                   icon={<UiIcon icon={SemIcons.download} size="md" />}
-                  label="导出最新版本"
-                  text={iconOnly ? undefined : '导出'}
+                  label={exportLabel}
+                  text={iconOnly ? undefined : exportVersion ? `导出 v${exportVersion.revision}` : '导出'}
                   tooltip={exportTip}
                   disabled={!canExport}
                   disabledReason={EXPORT_DISABLED}
@@ -288,7 +294,7 @@ export function WorkbenchTopBar({
                         {!comparison && !comparablePair && <small className="wb-topbar-menu-why">只有一个版本</small>}
                       </DropdownMenuItem>
                       <DropdownMenuItem className="wb-topbar-menu-item" disabled={!canExport} onClick={onExport}>
-                        <span>导出最新版本</span>
+                        <span>{exportLabel}</span>
                         {!canExport && <small className="wb-topbar-menu-why">还没有整片</small>}
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
