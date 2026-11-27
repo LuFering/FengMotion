@@ -18,6 +18,8 @@ export interface AvailableSkill {
   slug: string
   enabled: boolean
   fileCount: number
+  /** 随应用自带的内置工作流（契约 skills.md §9.1）；旧后端没有这个字段 */
+  builtin?: boolean
 }
 
 /** 本轮实际按哪个技能做（创作结果 `result.skill`、会话消息 `render.skill`）。 */

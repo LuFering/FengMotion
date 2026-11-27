@@ -95,10 +95,10 @@ public class HttpGithubArchiveClient implements GithubArchiveClient {
     private static void check(int status, String what) {
         if (status == 200) return;
         if (status == 404 || status == 422) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "not_found", "GitHub 上找不到 " + what + "（私有仓库需要配置 FENGMOTION_GITHUB_TOKEN）");
+            throw new ApiException(HttpStatus.NOT_FOUND, "not_found", "GitHub 上找不到 " + what + "：请确认地址拼写正确、仓库是公开的");
         }
         if (status == 403 || status == 429) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "upstream_unavailable", "GitHub 拒绝或限流（HTTP " + status + "），稍后重试或配置 FENGMOTION_GITHUB_TOKEN");
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "upstream_unavailable", "GitHub 暂时限制了访问（HTTP " + status + "，未登录每小时约 60 次），请过几分钟再试");
         }
         throw new ApiException(HttpStatus.BAD_GATEWAY, "upstream_unavailable", "GitHub 暂时不可用（HTTP " + status + "）");
     }

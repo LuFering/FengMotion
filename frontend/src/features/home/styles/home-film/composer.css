@@ -108,4 +108,4 @@
 .hf-menu .hf-ck { margin-left: auto; color: var(--hf-acc); opacity: 0; }
 .hf-menu button.is-sel .hf-ck { opacity: 1; }
 .hf-spacer { flex: 1; }
-.hf-count { min-width: 20px; color: var(--hf-tx3); font: 11.5px var(--hf-mono); text-align: right; }
+.hf-count { min-width: 20px; color: var(--hf-tx3); font: 11px var(--hf-sans); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }

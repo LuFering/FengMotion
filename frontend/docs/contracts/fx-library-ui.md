@@ -93,6 +93,17 @@
 - **ID 与来源**：`id = github:sha256(<owner/repo 小写>\n<path>)`，重复导入按 ID 更新；`sourceUrl` 指向 `blob/<commit>/<path>`。只保存文件，不执行仓库代码。
 - **识别阶段**：对话框读 GitHub 公开接口拿文件树，SKILL.md / style.json 识别时就读内容（最多 200 个，超出的只显示目录名）。前端 front matter 只解析单行 `key: value`，与后端解析器的差异未逐项核对（推断）。
 
+### 9.1 第九轮 N-FE-C：识别与导入改由后端访问 GitHub（源码已改）
+
+- **`POST /api/fx-techniques/github/scan`**：请求 `{ owner, repo, ref?, subPath? }`。后端按 commit 下载一次仓库 zip 到本机缓存（数据目录 `fx-github-sources/`），列出可识别文件。响应 `{ owner, repo, commit, ref, files: [{ id, path, fileType, role, roleNote, name, description, category, tooLarge }] }`：
+  - `fileType`：`tsx` / `skill` / `style`；
+  - `role`：`component` / `demo` / `entry`。演示目录（demo、examples、stories、playground 等）与 `*Demo/Example/Showcase.tsx` 判为 `demo`，注册合成的入口（如 `Root.tsx`）判为 `entry`；`roleNote` 是白话说明。对话框默认只勾选 `component`；
+  - 可识别文件 0 个返回 422「没有找到可识别的文件」；超过 2000 个返回 422 并提示粘贴子目录 `/tree/` 链接；单文件超过 300 KB 标 `tooLarge`，不能导入。
+  - 浏览器不再直连 api.github.com，限流、找不到、网络错误都由后端返回中文原因。
+- **`POST /api/fx-techniques/github/import`**：`files[].code` 改为可选，为空时从同一 commit 的扫描缓存读。TSX 导入时用 esbuild 把组件和它引用的同仓库文件合成单文件（只做语法转换与拼接，不执行仓库代码；依赖最多 40 个、读入 ≤ 800 KB、产物 ≤ 300 KB），另生成一份带示例 props 的预览包装用来出静帧。响应新增 `bundled`（合成成单文件的 TSX 条数）。
+- **`previewNote`**（条目字段，列表与详情都返回）：预览静帧没出成的白话原因（如「引用的同仓库文件太多（52 个，上限 40）」），成功时为 `null`。卡片与详情如实显示这条原因，不再只写「暂无预览」。
+- **实现方式**：GitHub 导入条目按源码类型如实标注（`.tsx` 为 Remotion 源码），不再一律「AI 生成」。
+
 ## 10. 预览视频与导入静帧（2026-11-25，源码已改）
 
 前缀 `/api/fx-techniques/previews`。状态类接口一律 `Cache-Control: no-store`；视频与静帧的文件名含指纹，按 `private, max-age=365 天, immutable` 缓存。

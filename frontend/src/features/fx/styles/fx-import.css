@@ -218,7 +218,10 @@
 .fxi-item-top { gap: 6px; }
 .fxi-cat { flex: none; font-size: 11px; color: var(--ph); }
 .fxi-cat::before { content: '·'; margin-right: 6px; }
-.fxi-tag[data-kind='dup'] { color: var(--dim); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.fxi-tag[data-kind='dup'],
+.fxi-tag[data-kind='role'] { color: var(--dim); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+/* 演示 / 入口的白话说明：与描述同字号、更淡，一行截断（第九轮 N-FE-C） */
+.fxi-item-note { font-size: 11px; line-height: 1.5; color: var(--ph); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fxi-item-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .fxi-item-src { display: flex; gap: 6px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
 .fxi-item-src em { flex: none; font-style: normal; color: var(--dim); }

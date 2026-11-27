@@ -131,11 +131,19 @@ export function GithubImportPanel(props: {
         <header className="gi-top">
           <h2 id="gi-title">从 GitHub 导入</h2>
           <ol className="gi-stepper" aria-label="导入进度">
-            {IMPORT_STEPS.map((label, i) => (
-              <li key={label} data-state={i < step ? 'done' : i === step ? 'current' : undefined} aria-current={i === step ? 'step' : undefined}>
-                <span className="gi-stepper-dot">{i < step ? <UiIcon icon={SemIcons.check} size="xs" /> : i + 1}</span>{label}
-              </li>
-            ))}
+            {IMPORT_STEPS.map((label, i) => {
+              /* 第九轮 N-FE-C：导入 + 清点完成即已可用，「清点」直接打勾；生成 / 审阅 / 启用是可选的预设流程，单独淡显 */
+              const done = i < step || (i === 1 && step >= 1)
+              const current = !done && i === step
+              const optional = i >= 2 && !done && !current
+              return (
+                <li key={label} data-state={done ? 'done' : current ? 'current' : undefined} data-optional={optional || undefined}
+                    aria-current={current || (i === 1 && step === 1) ? 'step' : undefined}>
+                  {i === 2 && <em className="gi-stepper-opt">可选</em>}
+                  <span className="gi-stepper-dot">{done ? <UiIcon icon={SemIcons.check} size="xs" /> : i + 1}</span>{label}
+                </li>
+              )
+            })}
           </ol>
           <button type="button" className="wf-icon" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></button>
         </header>

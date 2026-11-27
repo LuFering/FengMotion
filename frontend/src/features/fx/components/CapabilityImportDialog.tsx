@@ -57,6 +57,8 @@ function parseRepoUrl(raw: string): RepoRef | null {
 
 type FileType = 'tsx' | 'skill' | 'style'
 type ImportKind = 'component' | 'shot' | 'style'
+/** 后端识别的角色：演示页与注册合成的入口导进特效库对 Agent 没用，默认不勾选 */
+type FileRole = 'component' | 'demo' | 'entry'
 
 type SkillItem = {
   id: string
@@ -67,7 +69,12 @@ type SkillItem = {
   action: 'add' | 'update' | 'possible_duplicate'
   fileType: FileType
   kind: ImportKind
+  role: FileRole
+  roleNote: string
+  tooLarge: boolean
 }
+
+const ROLE_LABEL: Record<FileRole, string> = { component: '', demo: '演示', entry: '入口' }
 
 const KIND_OPTIONS = [
   { value: 'component', label: '组件特效' },
@@ -77,99 +84,41 @@ const KIND_OPTIONS = [
 
 const FILE_TYPE_LABEL: Record<FileType, string> = { tsx: 'TSX', skill: 'SKILL.md', style: 'style.json' }
 
-const IGNORED_DIR = /(^|\/)(node_modules|__tests__|test|tests|dist|build)\//i
-
-/** 与后端 FxGithubImportController.validate 一致：只认这三种文件 */
-function fileTypeOf(path: string): FileType | null {
-  if (IGNORED_DIR.test(path)) return null
-  const base = path.split('/').pop() ?? ''
-  if (/\.tsx$/i.test(base)) {
-    if (/^index\.tsx$/i.test(base) || /\.(test|spec|stories)\.tsx$/i.test(base)) return null
-    return 'tsx'
-  }
-  if (base === 'SKILL.md') return 'skill'
-  if (base === 'style.json') return 'style'
-  return null
-}
-
 /** 默认类型与后端 kindOf 一致：TSX → 组件特效，其余 → 创作风格 */
 function defaultKind(type: FileType): ImportKind {
   return type === 'tsx' ? 'component' : 'style'
 }
 
-/** 只读开头一段 --- front matter 里的 key: value，不解析正文 */
-function readFrontMatter(text: string): Record<string, string> {
-  const match = /^﻿?---\r?\n([\s\S]*?)\r?\n---/.exec(text)
-  if (!match) return {}
-  const out: Record<string, string> = {}
-  for (const line of match[1].split(/\r?\n/)) {
-    const kv = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
-    if (kv) out[kv[1]] = kv[2].trim().replace(/^(['"])(.*)\1$/, '$2')
-  }
-  return out
-}
-
-function str(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-/** 名称与说明只取文件里真有的字段，没有就留空（规则同后端 toItem） */
-function describe(type: FileType, path: string, text: string | null): { name: string; description: string; category: string } {
-  const parts = path.split('/')
-  const dirName = parts.length > 1 ? parts[parts.length - 2] : ''
-  const parentName = parts.length > 2 ? parts[parts.length - 3] : ''
-  if (type === 'tsx') return { name: (parts.pop() ?? path).replace(/\.tsx$/i, ''), description: '', category: dirName }
-  if (type === 'skill') {
-    const meta = text ? readFrontMatter(text) : {}
-    return { name: meta.name || dirName || 'SKILL', description: meta.description || '', category: parentName }
-  }
-  let node: Record<string, unknown> = {}
-  try { node = text ? JSON.parse(text) as Record<string, unknown> : {} } catch { node = {} }
-  return {
-    name: str(node.cn) || str(node.name) || dirName,
-    description: str(node.line_cn) || str(node.line),
-    category: str(node.category_cn) || str(node.category) || parentName,
-  }
-}
-
 type Phase = 'idle' | 'scanning' | 'done'
 
-/** GitHub 常见失败码换成能照着做的话；其余保留状态码便于排查 */
-function githubError(step: string, status: number): Error {
-  if (status === 404) return new Error('找不到这个仓库或分支：请确认地址拼写正确，且仓库是公开的。')
-  if (status === 403 || status === 429) return new Error('GitHub 暂时限制了访问（未登录每小时约 60 次），请过几分钟再试。')
-  if (status >= 500) return new Error(`GitHub 服务暂时不可用（HTTP ${status}），请稍后重试。`)
-  return new Error(`${step}失败（HTTP ${status}）`)
+/** 后端 /scan 返回的一条文件（第九轮 N-FE-C：GitHub 由后端下载一次仓库 zip，浏览器不再直连） */
+type ScanFile = {
+  id: string
+  path: string
+  fileType: FileType
+  role: FileRole
+  roleNote: string | null
+  name: string
+  description: string
+  category: string
+  tooLarge: boolean
+}
+type ScanResponse = { owner: string; repo: string; commit: string; ref: string | null; files: ScanFile[] }
+
+/** 识别与导入都要下载 / 打包，比普通请求慢；给足时间，超时再如实报 */
+const SCAN_TIMEOUT_MS = 120_000
+const IMPORT_TIMEOUT_MS = 150_000
+
+/** 后端错误已是中文白话；这里只补网络不通时的说法，不露出内部变量名 */
+function importError(e: unknown, fallback: string): string {
+  const message = e instanceof Error ? e.message : ''
+  const code = (e as { code?: string } | null)?.code
+  if (code === 'network_error' || /Failed to fetch|NetworkError/i.test(message)) return '连不上本机服务，请确认 FengMotion 正在运行后重试。'
+  if (code === 'timeout') return 'GitHub 下载太慢，已超时。可以稍后重试，或粘贴子目录链接缩小范围。'
+  /* 私有仓库 / 限流提示里的环境变量名对用户没有意义，换成能照着做的话 */
+  return (message || fallback).replace(/（?[^（）]*FENGMOTION_GITHUB_TOKEN[^（）]*）?/g, '').replace(/[，,]\s*$/, '') || fallback
 }
 
-async function listRepoFiles(ref: RepoRef): Promise<{ branchName: string; commit: string; paths: string[] }> {
-  const base = `https://api.github.com/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}`
-  const metaResponse = await fetch(base, { headers: { Accept: 'application/vnd.github+json' } })
-  if (!metaResponse.ok) throw githubError('读取仓库', metaResponse.status)
-  const metadata = await metaResponse.json() as { default_branch?: string }
-  const branch = ref.branch || metadata.default_branch
-  if (!branch) throw new Error('无法确定仓库默认分支')
-  const revisionResponse = await fetch(`${base}/commits/${encodeURIComponent(branch)}`, { headers: { Accept: 'application/vnd.github+json' } })
-  if (!revisionResponse.ok) throw githubError('读取分支版本', revisionResponse.status)
-  const revision = await revisionResponse.json() as { sha?: string }
-  if (!revision.sha || !/^[0-9a-f]{40}$/.test(revision.sha)) throw new Error('仓库版本无效')
-  const treeResponse = await fetch(`${base}/git/trees/${revision.sha}?recursive=1`, { headers: { Accept: 'application/vnd.github+json' } })
-  if (!treeResponse.ok) throw githubError('读取文件列表', treeResponse.status)
-  const tree = await treeResponse.json() as { tree?: Array<{path: string; type: string}>; truncated?: boolean }
-  if (tree.truncated) throw new Error('仓库文件列表过大，GitHub 返回不完整，暂不能安全识别')
-  return { branchName: branch, commit: revision.sha, paths: (tree.tree ?? []).filter((item) => item.type === 'blob').map((item) => item.path) }
-}
-
-async function entryId(repo: string, path: string): Promise<string> {
-  const data = new TextEncoder().encode(`${repo.toLowerCase()}\n${path}`)
-  const hash = await crypto.subtle.digest('SHA-256', data)
-  return `github:${Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, '0')).join('')}`
-}
-
-function rawUrl(ref: RepoRef, commit: string, path: string): string {
-  const encodedPath = path.split('/').map(encodeURIComponent).join('/')
-  return `https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/${commit}/${encodedPath}`
-}
 
 export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
   open: boolean
@@ -221,45 +170,37 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
     setSkills([])
     setSelected([])
     try {
-      const { branchName: name, commit: defBranch, paths } = await listRepoFiles(ref)
-
-      let candidates = paths.filter((path) => fileTypeOf(path) !== null)
-      if (ref.subPath) candidates = candidates.filter((path) => path.startsWith(`${ref.subPath}/`))
-      if (candidates.length === 0) throw new Error('没有找到可识别的文件。当前支持 .tsx、SKILL.md 与 style.json。')
-      if (candidates.length > 2000) throw new Error('可识别文件超过 2000 个，请使用仓库子目录链接缩小范围。')
-      const repo = `${ref.owner}/${ref.repo}`
-      const existing = await listTechniques()
+      /* 后端下载一次仓库 zip 并识别；浏览器不直连 GitHub（第九轮 N-FE-C） */
+      const [scanned, existing] = await Promise.all([
+        studioHttpApi().http.post<ScanResponse>('/fx-techniques/github/scan',
+          { owner: ref.owner, repo: ref.repo, ref: ref.branch ?? null, subPath: ref.subPath ?? null },
+          { timeoutMs: SCAN_TIMEOUT_MS }),
+        listTechniques(),
+      ])
       const known = new Set(existing.map((item) => item.id))
-      /* SKILL.md / style.json 体积小，识别时就读内容取名称与说明；最多读 200 个，其余用目录名、说明留空 */
-      let metaBudget = 200
-      const withAction = await Promise.all(candidates.map(async (path): Promise<SkillItem> => {
-        const id = await entryId(repo, path)
-        const fileType = fileTypeOf(path) as FileType
-        let text: string | null = null
-        if (fileType !== 'tsx' && metaBudget-- > 0) {
-          try {
-            const response = await fetch(rawUrl(ref, defBranch, path))
-            if (response.ok) text = await response.text()
-          } catch { text = null }
+      const withAction = scanned.files.map((file): SkillItem => {
+        const possibleDuplicate = existing.some((item) => item.sourceProject?.toLowerCase() === ref.repo.toLowerCase() && item.sourcePath === file.path && !item.sourceUrl)
+        return {
+          id: file.id, name: file.name || file.path.split('/').pop() || file.path, description: file.description ?? '', category: file.category ?? '',
+          path: file.path, fileType: file.fileType, kind: defaultKind(file.fileType), role: file.role, roleNote: file.roleNote ?? '', tooLarge: file.tooLarge,
+          action: known.has(file.id) ? 'update' : possibleDuplicate ? 'possible_duplicate' : 'add',
         }
-        const info = describe(fileType, path, text)
-        const possibleDuplicate = existing.some((item) => item.sourceProject?.toLowerCase() === ref.repo.toLowerCase() && item.sourcePath === path && !item.sourceUrl)
-        return { id, ...info, path, fileType, kind: defaultKind(fileType), action: known.has(id) ? 'update' : possibleDuplicate ? 'possible_duplicate' : 'add' }
-      }))
+      })
 
-      /* 列表顺序：新增在前、更新其次、可能重复最后，同组按路径 */
+      /* 列表顺序：组件在前、演示 / 入口其后；组内新增在前、更新其次、可能重复最后，同组按路径 */
       const rank = { add: 0, update: 1, possible_duplicate: 2 } as const
-      withAction.sort((a, b) => rank[a.action] - rank[b.action] || a.path.localeCompare(b.path))
-      setRepoName(`${ref.owner}/${ref.repo}`)
-      setBranch(defBranch)
-      setBranchName(name)
+      const roleRank = { component: 0, demo: 1, entry: 2 } as const
+      withAction.sort((a, b) => roleRank[a.role] - roleRank[b.role] || rank[a.action] - rank[b.action] || a.path.localeCompare(b.path))
+      setRepoName(`${scanned.owner}/${scanned.repo}`)
+      setBranch(scanned.commit)
+      setBranchName(scanned.ref ?? '默认分支')
       setScannedRef(ref)
       setSkills(withAction)
-      /* 新增的默认选上（最多 MAX_IMPORT 条）；更新的不默认勾选，避免误覆盖已有条目 */
-      setSelected(withAction.filter((s) => s.action === 'add').slice(0, MAX_IMPORT).map((s) => s.id))
+      /* 默认只选新增的组件（最多 MAX_IMPORT 条）；演示 / 入口、更新、超大的都不默认勾选 */
+      setSelected(withAction.filter((s) => s.action === 'add' && s.role === 'component' && !s.tooLarge).slice(0, MAX_IMPORT).map((s) => s.id))
       setPhase('done')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '识别失败')
+      setError(importError(e, '识别失败，请重试。'))
       setPhase('idle')
     }
   }
@@ -274,29 +215,28 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
       if (picked.length > MAX_IMPORT) throw new Error(`每次最多导入 ${MAX_IMPORT} 个文件，请减少选择后分批导入。`)
       const ref = scannedRef
       if (!ref || !/^[0-9a-f]{40}$/.test(branch)) throw new Error('仓库信息已失效，请重新识别')
-      const files = await Promise.all(picked.map(async (item) => {
-        const response = await fetch(rawUrl(ref, branch, item.path))
-        if (!response.ok) throw new Error(`读取 ${item.path} 失败（HTTP ${response.status}）`)
-        const code = await response.text()
-        if (new TextEncoder().encode(code).length > 300_000) throw new Error(`${item.path} 超过 300 KB`)
-        setProgress((p) => (p ? { ...p, done: p.done + 1 } : p))
-        return { path: item.path, code, kind: item.kind }
-      }))
+      if (picked.some((item) => item.tooLarge)) throw new Error('有文件超过 300 KB，不能导入，请取消勾选。')
+      /* 源码由后端从识别时的缓存读：浏览器只发路径；TSX 会连同引用的同仓库文件合成单文件 */
+      const files = picked.map((item) => ({ path: item.path, kind: item.kind }))
       setProgress(null)
-      const result = await studioHttpApi().http.post<{ imported: number }>('/fx-techniques/github/import', { owner: ref.owner, repo: ref.repo, commit: branch, files })
+      const result = await studioHttpApi().http.post<{ imported: number; bundled?: number }>('/fx-techniques/github/import',
+        { owner: ref.owner, repo: ref.repo, commit: branch, files }, { timeoutMs: IMPORT_TIMEOUT_MS })
       onOpenChange(false)
       onImported()
+      const tsx = picked.filter((item) => item.fileType === 'tsx').length
       /* 走全局轻提示总线；原先直接派发字符串，接收方要的是 { id, text }，提示框是空的 */
-      emitToast(`已从 ${repoName} 导入 ${result.imported} 条，TSX 预览静帧在后台生成`)
+      emitToast(`已从 ${repoName} 导入 ${result.imported} 条${tsx ? '，预览静帧在后台生成' : ''}`)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '导入失败，请重试')
+      setError(importError(e, '导入失败，请重试。'))
     } finally { setBusy(false); setProgress(null) }
   }
 
-  const adds = skills.filter((s) => s.action === 'add').length
+  /* 新增只数组件；演示 / 入口单列，说明它们默认不选（第九轮 N-FE-C） */
+  const adds = skills.filter((s) => s.action === 'add' && s.role === 'component').length
+  const extras = skills.filter((s) => s.role !== 'component').length
   const updates = skills.filter((s) => s.action === 'update').length
   const dups = skills.filter((s) => s.action === 'possible_duplicate').length
-  const selectable = skills.filter((s) => s.action !== 'possible_duplicate')
+  const selectable = skills.filter((s) => s.action !== 'possible_duplicate' && !s.tooLarge)
   const target = selectable.slice(0, MAX_IMPORT)
   const allChecked = target.length > 0 && target.every((s) => selected.includes(s.id))
   /* 识别后又改了地址：结果属于旧仓库，导入前必须重新识别 */
@@ -304,7 +244,7 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
   const stale = phase === 'done' && !!scannedRef && (!now || now.owner !== scannedRef.owner || now.repo !== scannedRef.repo || now.branch !== scannedRef.branch || now.subPath !== scannedRef.subPath)
   const overLimit = selected.length > MAX_IMPORT
   const toggle = (s: SkillItem) => {
-    if (s.action === 'possible_duplicate' || busy) return
+    if (s.action === 'possible_duplicate' || s.tooLarge || busy) return
     setSelected((prev) => (prev.includes(s.id) ? prev.filter((x) => x !== s.id) : [...prev, s.id]))
   }
   const footNote = busy
@@ -381,7 +321,7 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
               <div className="fxi-summary">
                 <span className="fxi-repo"><b>{repoName}</b>{branchName && <span className="fxi-branch">{branchName}</span>}</span>
                 <span className="fxi-counts">
-                  {skills.length} 个文件 · 新增 <b>{adds}</b>{updates > 0 && <> · 更新 <b>{updates}</b></>}{dups > 0 && <> · 需核对 <b>{dups}</b></>}
+                  {skills.length} 个文件 · 新增 <b>{adds}</b>{updates > 0 && <> · 更新 <b>{updates}</b></>}{dups > 0 && <> · 需核对 <b>{dups}</b></>}{extras > 0 && <> · 演示 / 入口 <b>{extras}</b>（默认不选）</>}
                 </span>
                 <button type="button" className="fxi-selectall" disabled={busy || selectable.length === 0}
                         onClick={() => setSelected(allChecked ? [] : target.map((s) => s.id))}>
@@ -391,7 +331,7 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
               <ul className="fxi-list">
                 {skills.map((s) => {
                   const on = selected.includes(s.id)
-                  const dup = s.action === 'possible_duplicate'
+                  const dup = s.action === 'possible_duplicate' || s.tooLarge
                   return (
                     <li key={s.id} className="fxi-item" data-on={on || undefined} data-dup={dup || undefined} onClick={() => toggle(s)}>
                       <span onClick={(e) => e.stopPropagation()}>
@@ -403,9 +343,12 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
                           {/* 新增是常态不标；只标需要注意的：更新会覆盖已有条目、可能重复不可选 */}
                           {s.action === 'update' && <span className="fxi-tag" data-kind="update" title="已导入过，导入会覆盖原条目">更新</span>}
                           {dup && <span className="fxi-tag" data-kind="dup" title="库里已有同项目同路径的本地条目">可能重复</span>}
+                          {s.role !== 'component' && <span className="fxi-tag" data-kind="role" title={s.roleNote || undefined}>{ROLE_LABEL[s.role]}</span>}
+                          {s.tooLarge && <span className="fxi-tag" data-kind="dup" title="单个文件上限 300 KB">超过 300 KB</span>}
                           {s.category && s.category !== s.name && <span className="fxi-cat">{s.category}</span>}
                         </div>
-                        {s.description && <span className="fxi-item-desc">{s.description}</span>}
+                        {s.description && <span className="fxi-item-desc" title={s.description}>{s.description}</span>}
+                        {s.role !== 'component' && s.roleNote && <span className="fxi-item-note">{s.roleNote}</span>}
                         <span className="fxi-item-src"><em>{FILE_TYPE_LABEL[s.fileType]}</em>{s.path}</span>
                       </div>
                       <span className="fxi-kind" onClick={(e) => e.stopPropagation()}>

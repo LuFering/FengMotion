@@ -99,6 +99,15 @@ html[data-theme='tactile'] .gi-dialog {
 .gi-stepper li[data-state='done'] .gi-stepper-dot { border-color: transparent; background: var(--sel); color: var(--acc-tx); }
 .gi-stepper li[data-state='current'] { color: var(--tx); font-weight: 600; }
 .gi-stepper li[data-state='current'] .gi-stepper-dot { border-color: transparent; background: var(--acc); color: var(--acc-ink); }
+/* 可选的预设流程：比必经步骤更淡，前面标「可选」（第九轮 N-FE-C） */
+.gi-stepper li[data-optional] { opacity: .62; }
+.gi-stepper-opt { color: var(--tx3); font-size: 10.5px; font-style: normal; }
+/* 统计卡与下面的提示 / 生成预设之间留出间距，原来贴在一起 */
+.gi-facts + .gi-alert,
+.gi-facts + .gi-section { margin-top: 14px; }
+.gi-skill-copy p[data-expanded] { display: block; -webkit-line-clamp: unset; }
+.gi-more { align-self: flex-start; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--acc); font-size: 11.5px; cursor: pointer; }
+.gi-more:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 3px; }
 
 /* ── 主体：左栏 + 当前一步 ── */
 .gi-body {

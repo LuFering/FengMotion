@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { SkillPackage, WorkflowPreset } from '@/api/skillPresets'
 import type { GenerationFailure, GenerationState } from './useMappingGeneration'
@@ -67,7 +68,7 @@ export function PackageInventoryStep(props: {
                   <div className="gi-skill-copy">
                     <b>{s.name || s.directory || s.path}</b>
                     <code>{s.path}</code>
-                    {s.description && <p>{s.description}</p>}
+                    {s.description && <SkillDescription text={s.description} />}
                     {s.frontmatterError && <p className="gi-bad-text">frontmatter 解析失败：{s.frontmatterError}</p>}
                   </div>
                   <div className="gi-skill-actions">
@@ -134,5 +135,17 @@ export function PackageInventoryStep(props: {
         <p className="gi-muted">依赖是按 import 语句静态提取的，可能有出入。</p>
       </details>
     </div>
+  )
+}
+
+/** 描述默认两行；长描述可展开看全文（第九轮 N-FE-C：原来截断后看不到完整用途） */
+function SkillDescription({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 120
+  return (
+    <>
+      <p data-expanded={open || undefined} title={long && !open ? text : undefined}>{text}</p>
+      {long && <button type="button" className="gi-more" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? '收起' : '展开全文'}</button>}
+    </>
   )
 }
