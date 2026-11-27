@@ -237,3 +237,16 @@ test('cut: 片段表按成片 fps 换帧，与源片帧率无关（RC6）', () =
   const f25 = K.cutFrames(segs, 25)
   assert.ok(Math.abs(f25[1].startFrom / 25 - f30[1].startFrom / 30) < 0.04)
 })
+
+test('captions: 长句分页不切断叠词、常用词与关键词（口播实测「普普通 / 通」）', () => {
+  const text = '其实呢自己只是一个普普通通的小员工然后按月领工资'
+  const caps = Array.from(text).map((ch, i) => ({ text: ch, startMs: i * 200, endMs: i * 200 + 200, timestampMs: i * 200, confidence: null }))
+  const pages = C.paginateCaptions(caps, { maxChars: 12, keywords: ['按月领工资'] })
+  const joined = pages.map((p) => p.tokens.map((t) => t.text).join(''))
+  assert.equal(joined.join(''), text, '分页不丢字')
+  assert.ok(pages.every((p) => p.tokens.length <= 12), '每页不超过 maxChars')
+  for (const word of ['普普通通', '然后', '按月领工资']) {
+    assert.ok(joined.some((s) => s.includes(word)), `「${word}」不该被拆到两页：${joined.join(' / ')}`)
+  }
+  assert.ok(!joined.slice(1).some((s) => /^[的了呢]/.test(s)), '「的了呢」不放页首')
+})

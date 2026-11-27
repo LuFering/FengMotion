@@ -122,19 +122,27 @@ export function paginateCaptions(captions: Caption[], options: PaginateOptions =
   const linger = options.lingerMs ?? 300
   const list = normalizeCaptions(captions)
   const pages: CaptionPage[] = []
-  let cur: CaptionToken[] = []
-  let count = 0
-  const flush = () => { if (cur.length) pages.push({startMs: cur[0].fromMs, endMs: cur[cur.length - 1].toMs, tokens: cur}); cur = []; count = 0 }
+  /* 1. 先按句号 / 长停顿断成整句（硬断点）；2. 句子超过 maxChars 再用 splitSentence 挑最好的断点，
+     不在关键词、叠词（普普通通）、常用双字词（然后）中间断——上一版按字数硬切出了「普普通 / 通的小员工」。 */
+  let cur: PageItem[] = []
+  const flush = () => {
+    if (!cur.length) return
+    for (const tokens of splitSentence(cur, maxChars, options.keywords ?? [])) {
+      pages.push({startMs: tokens[0].fromMs, endMs: tokens[tokens.length - 1].toMs, tokens})
+    }
+    cur = []
+  }
   list.forEach((c, i) => {
     const len = spokenLength(c.text)
     const end = speechEndMs(c, perUnit)
-    if (len > 0) { cur.push({text: c.text, fromMs: c.startMs, toMs: end, keyword: false}); count += len }
-    else if (cur.length) cur[cur.length - 1].text += c.text
     const next = list[i + 1]
     const gap = next ? next.startMs - end : Infinity
-    const nextLen = next ? spokenLength(next.text) : 0
+    if (len > 0) cur.push({tok: {text: c.text, fromMs: c.startMs, toMs: end, keyword: false}, len, gap, clause: false})
+    else if (cur.length) { cur[cur.length - 1].tok.text += c.text; cur[cur.length - 1].gap = gap }
+    const last = cur[cur.length - 1]
     const t = c.text.trim()
-    if (!next || SENTENCE_END.test(t) || gap >= silence || count + nextLen > maxChars || (CLAUSE_END.test(t) && count >= maxChars * 0.5)) flush()
+    if (last && CLAUSE_END.test(t)) last.clause = true
+    if (!next || SENTENCE_END.test(t) || gap >= silence) flush()
   })
   flush()
   pages.forEach((p, i) => {
@@ -149,6 +157,57 @@ export function paginateCaptions(captions: Caption[], options: PaginateOptions =
     }
   }
   return pages
+}
+
+type PageItem = {tok: CaptionToken; len: number; gap: number; clause: boolean}
+
+/** 不该放在页首的字（附着在前一个字上读）。 */
+const BAD_PAGE_START = /^[的了着过们吗呢吧啊呀嘛么]/
+/** 口播里高频的双字词：断在中间读起来像口吃。只是兜底小词表，不求全。 */
+const COMMON_WORDS = new Set(['然后', '因为', '所以', '但是', '其实', '就是', '可能', '如果', '什么', '这样', '那样', '那么', '我们', '你们', '他们',
+  '自己', '工作', '时候', '一个', '怎么', '觉得', '还是', '而且', '只是', '已经', '现在', '没有', '知道', '大家', '朋友', '家庭', '这些', '那些',
+  '收入', '留言', '想法', '东西', '今天', '明天', '视频', '喜欢', '真的', '一下', '一些', '为什么', '不是'].filter((w) => w.length === 2))
+
+/**
+ * 一句话超过 maxChars 时挑断点（动态规划，纯函数）：页数尽量少、每页长短接近；
+ * 逗号 / 停顿处断得便宜，关键词中间、叠词中间、常用双字词中间断得很贵，「的了呢」不放页首。
+ */
+function splitSentence(items: PageItem[], maxChars: number, keywords: string[]): CaptionToken[][] {
+  const n = items.length
+  const pre = [0]
+  for (const it of items) pre.push(pre[pre.length - 1] + it.len)
+  const total = pre[n]
+  if (total <= maxChars) return [items.map((x) => x.tok)]
+  const marks = markKeywordUnits(items.map((x) => x.tok.text), keywords)
+  const bare = items.map((x) => bareText(x.tok.text).toLowerCase())
+  const target = total / Math.ceil(total / maxChars)
+  /* 在 items[m] 与 items[m+1] 之间断开的代价 */
+  const breakCost = (m: number) => {
+    let c = 200 - Math.min(Math.max(items[m].gap, 0), 400)
+    if (items[m].clause) c -= 500
+    if (marks[m] && marks[m + 1]) c += 2000
+    const a = bare[m], b = bare[m + 1]
+    if (a && a === b) c += 1500
+    if (m > 0 && m + 2 < n && bare[m - 1] === a && b === bare[m + 2]) c += 1500
+    if (COMMON_WORDS.has(a.slice(-1) + b.slice(0, 1))) c += 600
+    if (BAD_PAGE_START.test(b)) c += 400
+    return c
+  }
+  const best = new Array<number>(n + 1).fill(Infinity)
+  const prev = new Array<number>(n + 1).fill(-1)
+  best[0] = 0
+  for (let j = 1; j <= n; j++) {
+    for (let i = j - 1; i >= 0; i--) {
+      const len = pre[j] - pre[i]
+      if (len > maxChars && j - i > 1) break
+      const short = len < 3 && !(i === 0 && j === n) ? 500 : 0
+      const cost = best[i] + 1000 + ((len - target) / maxChars) ** 2 * 800 + short + (j < n ? breakCost(j - 1) : 0)
+      if (cost < best[j]) { best[j] = cost; prev[j] = i }
+    }
+  }
+  const out: CaptionToken[][] = []
+  for (let j = n; j > 0; j = prev[j]) out.unshift(items.slice(prev[j], j).map((x) => x.tok))
+  return out
 }
 
 /**
