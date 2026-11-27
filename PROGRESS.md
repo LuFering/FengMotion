@@ -6,6 +6,21 @@
 
 ## 当前状态
 
+### 2026-11-27 · 第九轮 N-SK-FLOW：内置三类片工作流、自动推荐、创作流程根因修复
+
+- **已实现**（契约见 [skills.md §9](frontend/docs/contracts/skills.md)、[frontend-cross-module.md §15.3](frontend/docs/contracts/frontend-cross-module.md)；决策记录 [2026-11-27-内置三类片工作流](docs/decisions/2026-11-27-内置三类片工作流.md)）：
+  - 内置工作流 `fm-promo-video` / `fm-music-video` / `fm-talking-video`：随 jar 分发，默认启用，可以停用；与导入技能同名时导入方 slug 自动加后缀；打包校验会检查 jar 里是否带着这三套。
+  - 自动推荐（`SkillRecommender`）：按附件类型和需求关键词打分；上传人声视频且没单独给音乐时直接推口播；关键词只看用户原话。
+  - RC1：回答提问卡那一轮续带上一轮的上传附件，附件说明按实际数量写。RC3：首轮缺画幅或时长时必须先问。
+  - RC5（`UserWords`）：时间段前缀、目标 JSON 等系统文字不再进 corrections.md 和需求提取；发给 Agent 时改写成白话的「改动范围 / 被指的画面时间」，不给裸 id；用户说「片长别动」时按改动前的片长核对（`duration_kept`）；需求以最新一轮原话为准。
+  - RC8（`FrameAudit`）：出片前按秒试渲染，最多 24 帧；连续 1 秒以上几乎全黑时回灌修一次，结果并进需求核对；要字幕却没截过帧时记为未确认。
+  - RC7（`AgentFailure`）：失败分为超时、没启动、中途出错三类，文案改成白话；超时时把副本里已做好的改动写回工作稿，任务带上 `errorCode` / `draftKept`，下一轮提示 Agent 接着做。
+  - 工程状态与提示词里去掉 `http://127.0.0.1:<端口>` 这类本机地址；指引升到 v16（在具体时刻截成片帧、回复只写确认过的内容、制作叙述说白话）。
+- **已测试**：新增单测 `UserWordsN9Test` 6、`FrameAuditN9Test` 4、`AgentFailureN9Test` 3、`RecommenderN9Test` 3、`SkillFlowN9Test` 8，以及 `BuiltinSkillsTest`。在隔离副本里定向跑过（含 `RequirementChecksTest`、`RenderCheckTest`、`SourceDraftServiceTest`、`CreationJobsTest`、`AgentGuide*`、`ModuleLayoutTest`），已通过。全量结果见本节「门禁」。
+- **未执行 / 边界**：真实 Agent 验收结果见下方「门禁」。超时保稿只有单测和代码阅读，没有在真实环境里等到 20 分钟超时（推断可行）。近黑阈值取「亮像素 < 0.5%」，在合成图上已通过，真实成片未校准。内置工作流依赖 kit v2：只合并本分支、不合并 kit v2 时，组件不可用。
+- **需要前端配合**（N-FE-A / N-FE-B）：失败卡按 `errorCode` 区分文案；`draftKept=true` 时显示「继续」，点了发一条「继续」即可；新的 `checks.items[].kind` 按 `label` 显示即可；对用户隐藏「用量 xxx tok」；N-FE-B 如果改时间段前缀的格式，后端 `UserWords` 的识别规则要同步改。
+- **门禁**：后端隔离副本全量 `mvn -o test` 共 1100 项，0 失败、0 错误、跳过 39（副本里缺示例视频、没开 live 测试），已通过；`verify-docs-sync --working-tree` 已通过。真实 Agent 验收的结果在下一行补上。
+
 ### 2026-11-27 · 第九轮 F1：出片前可渲染性检查、刷新后技能显示「沿用」
 
 - **已实现**（契约见 [skills.md §3.1 / §8](frontend/docs/contracts/skills.md)）：
