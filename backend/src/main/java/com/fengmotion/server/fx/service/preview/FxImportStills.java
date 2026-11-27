@@ -82,6 +82,14 @@ public class FxImportStills {
 
     public Optional<String> skippedReason(String techniqueId) { return Optional.ofNullable(skipped.get(techniqueId)); }
 
+    /** 不排静帧、直接记下没有预览的原因（如打包失败）；reason 为空表示清掉旧原因。 */
+    public void note(String techniqueId, String reason) {
+        if (techniqueId == null) return;
+        if (reason == null || reason.isBlank()) skipped.remove(techniqueId);
+        else skipped.put(techniqueId, clip(reason));
+        saveNotes();
+    }
+
     /** 只认本目录下合规文件名，防止路径穿越。 */
     public Optional<Path> file(String name) {
         if (name == null || !FILE.matcher(name).matches()) return Optional.empty();
