@@ -90,8 +90,19 @@ public class CreationJobs implements ProjectCreationActivity {
                          draftKept=true 表示做到一半的改动已留在工作稿，前端可给「继续」。未失败时都为 null。 */
                       String errorCode,Boolean draftKept) {}
     public synchronized Job submit(String projectId,CreateRequest request) {
+        return submit(projectId, request, false);
+    }
+
+    /**
+     * 受理一次作业。
+     *
+     * @param stepRun true 表示来源技能步骤作业：收尾时把终态交给步骤台账（{@link #skillWorkflows()}），
+     *                由服务器按本次作业结果与进度报告登记这一步；请求本身仍是普通只改稿草稿作业。
+     */
+    public synchronized Job submit(String projectId,CreateRequest request, boolean stepRun) {
         try (var admission = operations.participate(projectId)) {
         if(request==null||request.requestId()==null||request.requestId().isBlank())throw bad("制作请求缺少身份");
+        if (request.skillStepRun() != stepRun) throw bad("步骤请求必须从技能步骤入口提交");
         request.validateOutputMode();
         if(request.filmFormat()!=null&&!ShotTimeline.FORMAT.equals(request.filmFormat()))throw bad("不支持的 filmFormat");
         projects.findById(projectId).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"not_found","项目不存在"));
@@ -110,8 +121,8 @@ public class CreationJobs implements ProjectCreationActivity {
         active.put(request.requestId(),projectId);activeProjects.put(projectId,request.requestId());
         activities.put(request.requestId(), operations.participate(projectId));
         admitted.put(request.requestId(), admissions.incrementAndGet());
-        try{futures.put(request.requestId(), executor.submit(()->execute(projectId,request)));}
-        catch(RejectedExecutionException full){admitted.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());releaseActivity(request.requestId());finish(request.requestId(),"failed",null,"制作队列已满，请稍后以新请求重试");}
+        try{futures.put(request.requestId(), executor.submit(()->execute(projectId,request,stepRun)));}
+        catch(RejectedExecutionException full){admitted.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());finish(request.requestId(),"failed",null,"制作队列已满，请稍后以新请求重试");releaseActivity(request.requestId());}
         return get(projectId,request.requestId());
         }
     }
@@ -125,12 +136,35 @@ public class CreationJobs implements ProjectCreationActivity {
         }, stored);
     }
     private void execute(String projectId,CreateRequest request){
+        execute(projectId, request, false);
+    }
+
+    private void execute(String projectId,CreateRequest request,final boolean stepRun){
+        // 步骤作业在本线程上跑时带步骤上下文：草稿服务据此校验 skillStep 元数据、注入步骤要求。
+        var stepService = stepRun && request.skillStepRef() != null ? skillWorkflows() : null;
+        // 上下文由步骤服务按可信台账重建（含步骤定义与已确认前置产物），不从客户端 ref 拼。
+        var stepContext = stepService == null ? null
+                : stepService.contextForRegisteredRequest(projectId, request.requestId()).orElse(null);
+        if (stepService != null && stepContext != null) stepService.withStep(stepContext, () -> { executeBody(projectId, request, stepRun); return null; });
+        else executeBody(projectId, request, stepRun);
+    }
+
+    private void executeBody(String projectId,CreateRequest request,final boolean stepRun){
         ProjectCreationService.CreateOutcome completed=null;
         try(var cancellation=CreationCancellation.watch(()->cancellations.contains(request.requestId()))){
+            boolean gone;
             synchronized(this) {
-                if (!active.containsKey(request.requestId())) return;
-                workers.put(request.requestId(), Thread.currentThread());
-                started.put(request.requestId(), java.time.Instant.now());
+                gone = !active.containsKey(request.requestId());
+                if (!gone) {
+                    workers.put(request.requestId(), Thread.currentThread());
+                    started.put(request.requestId(), java.time.Instant.now());
+                }
+            }
+            if (gone) {
+                // 已在别的线程收尾；记账在锁外做（台账锁与 this 不交叉持有）。
+                try { if(stepRun) rememberStepOutcome(projectId,request.requestId()); }
+                finally { synchronized(this) { releaseActivity(request.requestId()); } }
+                return;
             }
             if(cancellations.contains(request.requestId()))throw new InterruptedException("制作已取消");
             /* 技能选择随调用线程带进创作服务（契约 skills.md §3）；草稿请求本身带着 skill 字段。
@@ -163,7 +197,49 @@ public class CreationJobs implements ProjectCreationActivity {
                 }
             } catch(RuntimeException persistence) { log.error("制作结果收尾失败 request={}",request.requestId(),persistence); }
         }
-        finally{ synchronized(this) { forget(request.requestId());workers.remove(request.requestId());futures.remove(request.requestId());cancellations.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());releaseActivity(request.requestId());Thread.interrupted();} }
+        finally{
+            /* 记账要拿步骤台账锁；它不能发生在 synchronized(this) 内（get 也是 synchronized，会造成锁反转）。
+               顺序：先在锁内清内存句柄（除活动租约）→ 锁外记账 → 最后释放本作业的项目活动租约，保证记账期间仍是同一个租约。 */
+            synchronized(this) { forget(request.requestId());workers.remove(request.requestId());futures.remove(request.requestId());cancellations.remove(request.requestId());active.remove(request.requestId());activeProjects.remove(projectId,request.requestId());Thread.interrupted(); }
+            try { if(stepRun) rememberStepOutcome(projectId,request.requestId()); }
+            finally { synchronized(this) { releaseActivity(request.requestId()); } }
+        }
+    }
+
+    /** 来源技能步骤作业的终态交给步骤台账登记（只认步骤服务预登记的请求；失败不影响作业本身的结果）。 */
+    private void rememberStepOutcome(String projectId,String requestId){
+        var service=skillWorkflows();
+        var document=find(requestId);
+        if(service==null||document==null)return;
+        try {
+            String state=document.data().path("state").asText(null);
+            String error=document.data().path("error").asText(null);
+            String reply=document.data().path("result").path("reply").asText(null);
+            // 暂存的报告与产物在作业收尾前已由草稿作业写进项目受控目录，这里不再需要工作副本路径。
+            service.recordJobOutcome(projectId,requestId,state,error!=null?error:reply);
+        } catch(RuntimeException failure) { log.warn("步骤作业终态未能登记到台账 request={} {}",requestId,failure.getMessage()); }
+    }
+
+    /** 步骤服务（可选注入：测试与旧装配没有它时，步骤作业照常跑，只是不登记台账）。 */
+    private org.springframework.beans.factory.ObjectProvider<com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService> skillWorkflowProvider;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setSkillWorkflows(org.springframework.beans.factory.ObjectProvider<com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService> provider){this.skillWorkflowProvider=provider;}
+    private com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService skillWorkflows(){
+        return skillWorkflowProvider==null?null:skillWorkflowProvider.getIfAvailable();
+    }
+
+    /** 步骤服务只通过本视图读作业状态，不直接依赖 CreationJobs 实现，避免装配环。 */
+    @org.springframework.context.annotation.Bean
+    /** 供步骤服务读取作业状态（也可在单测里直接装配）。 */
+    public com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.JobViews skillWorkflowJobViews(){
+        return new com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.JobViews(){
+            @Override public String state(String projectId,String requestId){
+                try{return get(projectId,requestId).state();}catch(RuntimeException missing){return null;}
+            }
+            @Override public String error(String projectId,String requestId){
+                try{return get(projectId,requestId).error();}catch(RuntimeException missing){return null;}
+            }
+        };
     }
 
     private ObjectNode result(ProjectCreationService.CreateOutcome out,CreateRequest request) {
@@ -308,7 +384,7 @@ public class CreationJobs implements ProjectCreationActivity {
         if (activity != null) activity.close();
     }
 
-    @PreDestroy void close(){
+    @PreDestroy public void close(){
         synchronized(this) {
         closed = true;
         for (var entry : List.copyOf(active.entrySet())) {

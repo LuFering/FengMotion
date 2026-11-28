@@ -2,6 +2,7 @@ import { studioHttpApi } from '@/api'
 import { listSkills } from '@/api/skills'
 import { flushLocalDocuments, documentsStatus } from '@/shared/local-documents/localDocuments'
 import type { WorkflowDef } from '@/features/workflow/model/workflowTypes'
+import { buildSourceSkillDefinition } from '@/features/workflow/model/sourceSkillDefinition'
 import { getSkillIntegration } from '@/api/skillIntegrations'
 import { workflowService } from '@/features/workflow/services/workflow/store'
 import type { ProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
@@ -28,6 +29,7 @@ async function restoreLocalAssociation(snapshot: WorkflowDef, onSaved: (saved: W
     nodes: snapshot.nodes, edges: snapshot.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
     sourceSkillId: snapshot.sourceSkillId ?? null, sourceSkillMeta: snapshot.sourceSkillMeta ?? null,
     sourceIntegrationRevision: snapshot.sourceIntegrationRevision ?? null,
+    sourceGraphMode: snapshot.sourceGraphMode ?? null,
   })
   if (!restored) throw new Error('本机工作流关联未能恢复。')
   onSaved(restored)
@@ -51,6 +53,8 @@ export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: s
   let sourceSkillId = snapshot.sourceSkillId
   let sourceSkillMeta = snapshot.sourceSkillMeta
   let sourceIntegrationRevision = snapshot.sourceIntegrationRevision
+  let sourceGraph = { nodes: snapshot.nodes, edges: snapshot.edges }
+  let sourceGraphMode = snapshot.sourceGraphMode
   if (sourceSkillId || snapshot.skillPresetId) {
     const skills = await listSkills()
     const skill = sourceSkillId
@@ -65,14 +69,18 @@ export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: s
         if(!integration.executionReady||integration.status!=='checked')throw new Error('接入说明已保存但尚未通过检查，请打开接入说明处理缺项。')
         if(integration.spec.purpose!=='video')throw new Error('这项技能属于辅助能力，可在制作中检索使用，不作为独立出片流程。')
         sourceIntegrationRevision=integration.revision
+        if (!snapshot.skillPresetId) {
+          sourceGraph = buildSourceSkillDefinition(integration, snapshot.sourceStepPositions)
+          sourceGraphMode = 'steps-v1'
+        }
       }
     }
   }
   const previousBinding = sourceSkillId ? await workflowService.getProjectBinding(projectId) : null
   const saved = workflowService.saveWorkflow(snapshot.id, {
     name: snapshot.name, description: snapshot.description, projectId,
-    nodes: snapshot.nodes, edges: snapshot.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
-    sourceSkillId, sourceSkillMeta,sourceIntegrationRevision,
+    nodes: sourceGraph.nodes, edges: sourceGraph.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
+    sourceSkillId, sourceSkillMeta, sourceIntegrationRevision, sourceGraphMode,
   })
   if (!saved) throw new Error('工作流已不存在，未应用到项目。')
   onSaved(saved)

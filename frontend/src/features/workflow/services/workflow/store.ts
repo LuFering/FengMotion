@@ -1,6 +1,8 @@
 import { persistLocalDocument } from '@/shared/local-documents/localDocuments'
 import { migrateWorkflowDefinition } from '@/features/workflow/services/workflowMigration'
 import { buildGraphFromSkillPreset, extractPresetMeta } from '@/features/workflow/services/workflowPresetBinding'
+import { buildSourceSkillDefinition } from '@/features/workflow/model/sourceSkillDefinition'
+import type { SkillIntegration } from '@/api/skillIntegrations'
 import { type WorkflowPreset } from '@/api/skillPresets'
 import type { AgentReference } from '@/api/studioApi'
 import { WORKFLOW_SCHEMA_VERSION, promptFirstGraph, structuredGraph, type WfEdgeInstance, type WfNodeInstance, type WfPath, type WorkflowLegacyDrafts } from '@/features/workflow/model/workflowTemplates'
@@ -177,10 +179,13 @@ export const workflowService = {
   createFromSourceSkill(
     skill: AvailableSkill,
     name?: string,
-    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[]; integrationRevision?: number },
+    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[]; integrationRevision?: number; integration?: SkillIntegration },
   ): WorkflowDef {
     if (!skill.enabled) throw new Error('这个技能已停用，请先启用后再创建工作流。')
-    const graph = promptFirstGraph('general')
+    const integration = opts?.integration
+    if (integration && (integration.skillId !== skill.id || integration.source.commitSha !== skill.commitSha
+      || integration.source.skillPath !== skill.skillPath)) throw new Error('接入说明与来源技能不一致，请重新读取。')
+    const graph = integration ? buildSourceSkillDefinition(integration) : promptFirstGraph('general')
     const seed = opts?.seedPrompt?.trim() ?? ''
     const prompt = graph.nodes.find((node) => node.type === 'prompt')
     if (prompt) prompt.params = { ...prompt.params, text: seed }
@@ -191,6 +196,7 @@ export const workflowService = {
       projectId: opts?.projectId ?? null, sourceSkillId: skill.id,
       sourceSkillMeta: { name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId },
       ...(opts?.integrationRevision ? {sourceIntegrationRevision:opts.integrationRevision} : {}),
+      ...(integration ? { sourceIntegrationRevision: integration.revision, sourceGraphMode: 'steps-v1' as const } : {}),
       resourceReferences: opts?.resourceReferences ? structuredClone(opts.resourceReferences) : undefined,
       revision: 1, schemaVersion: WORKFLOW_SCHEMA_VERSION, createdAt: now, updatedAt: now,
       nodes: graph.nodes, edges: graph.edges,
@@ -250,6 +256,9 @@ export const workflowService = {
       sourceSkillId?: string | null
       sourceSkillMeta?: WorkflowDef['sourceSkillMeta'] | null
       sourceIntegrationRevision?: number | null
+      sourceGraphMode?: 'steps-v1' | null
+      /** 步骤画布上用户拖出来的位置；只影响显示，不影响执行顺序 */
+      sourceStepPositions?: WorkflowDef['sourceStepPositions'] | null
     },
   ): WorkflowDef | null {
     const list = loadWorkflows()
@@ -276,6 +285,9 @@ export const workflowService = {
       else next.sourceSkillMeta = patch.sourceSkillMeta
     }
     if(patch.sourceIntegrationRevision!==undefined){if(patch.sourceIntegrationRevision===null)delete next.sourceIntegrationRevision;else next.sourceIntegrationRevision=patch.sourceIntegrationRevision}
+    if (patch.sourceGraphMode === null) delete next.sourceGraphMode
+    else if (patch.sourceGraphMode) next.sourceGraphMode = patch.sourceGraphMode
+    if(patch.sourceStepPositions!==undefined){if(patch.sourceStepPositions===null)delete next.sourceStepPositions;else next.sourceStepPositions=structuredClone(patch.sourceStepPositions)}
     if (nextLegacy && (nextLegacy.lookdev?.trim() || nextLegacy.filmplan?.trim())) {
       next.legacyDrafts = nextLegacy
     } else {

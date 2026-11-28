@@ -93,6 +93,20 @@ export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, 
   nodes: WfNodeInstance[]
   edges: WfEdgeInstance[]
 }) {
+  if (nodes.length && nodes.every((node) => node.type === 'skill-step')) {
+    const cols = 3, cellWidth = 88, cellHeight = 30, gap = 10
+    const rows = Math.ceil(nodes.length / cols)
+    return <svg className="wf-graph-preview" viewBox={`0 0 ${cols * (cellWidth + gap)} ${rows * (cellHeight + gap)}`} aria-hidden="true">
+      {nodes.map((node, index) => {
+        const row = Math.floor(index / cols)
+        const col = row % 2 === 0 ? index % cols : cols - 1 - index % cols
+        return <g key={node.id} transform={`translate(${col * (cellWidth + gap)},${row * (cellHeight + gap)})`}>
+          <rect className="wf-sb-cell" x="1" y="1" width={cellWidth - 2} height={cellHeight - 2} rx="4" />
+          <text x={cellWidth / 2} y="19" textAnchor="middle" fill="var(--tx2)" fontSize="10.5">{String(node.params.title ?? '').slice(0, 7)}</text>
+        </g>
+      })}
+    </svg>
+  }
   const items = nodes.filter((n) => n.type !== 'lane' && !n.hidden)
   if (!items.length) {
     return <div className="wf-graph-empty"><svg viewBox="0 0 56 36" aria-hidden="true"><rect x="0.5" y="0.5" width="55" height="35" rx="4" /><path d="M24 18h8m-4-4v8" /></svg><span>空白画布</span></div>

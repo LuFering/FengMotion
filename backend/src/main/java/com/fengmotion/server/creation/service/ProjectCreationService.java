@@ -369,6 +369,8 @@ public class ProjectCreationService {
                 if (draftOnly) requestHash += "|output=draft";
                 if (draftOnly) requestHash += "|source=" + draftRequest.sourceHash() + "|target=" + draftRequest.target();
                 if (draftOnly && draftRequest.scope() != null) requestHash += "|scope=" + draftRequest.scope();
+                /* 来源技能步骤：步骤身份 / 接入修订 / 台账修订都进幂等指纹，同一 requestId 不能复用到别的步骤。 */
+                if (draftRequest != null && draftRequest.skillStepRun()) requestHash += "|skillStep=" + draftRequest.skillStep();
                 if (selection != null) requestHash += "|engine=" + selection.harness() + "|model=" + selection.model() + "|effort=" + selection.reasoningEffort();
                 String skillChoice = draftOnly && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get();
                 if (skillChoice != null) requestHash += "|skill=" + skillChoice;
@@ -650,8 +652,12 @@ public class ProjectCreationService {
             instruction = (instruction == null ? "按已有要求修改工程" : instruction) + "\n\n"
                     + draftRequest.scope().promptBlock(versionSpec(projectId, currentVersion(projectId)), previewImage != null);
         }
-        if (draftOnly) instruction = (instruction == null ? "按已有要求修改工程" : instruction)
-                + "\n\n本轮仅修改工作稿。不要执行渲染、出片或登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。";
+        if (draftOnly) instruction = (instruction == null ? "按已有要求修改工程" : instruction) + (draftRequest.skillStepRun()
+                /* 来源技能步骤：本步要求的样帧 / 试片 / 混音 / 自检必须真实做出来（技能原工具照常可用）；
+                   禁止的只是「通过平台提交正式成片版本」，正式成片仍由用户在工作台显式发起。 */
+                ? "\n\n本轮只交付这一步的成果：可以用技能原工具生成样帧、短试片、音频/混音、自检截图，并把它们作为本步成果登记；"
+                    + "但不要通过平台接口提交 FengMotion 正式成片版本或替用户出片，也不要推进后续步骤。"
+                : "\n\n本轮仅修改工作稿。不要执行渲染、出片或登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。");
         creationStates.write(root, creationStates.state("running", intent, null, effectiveRefs, null, null, null, requestId, "analyzing"));
         if (requestId != null && !requestId.isBlank()) {
             creationTasks.updatePhase(requestId, "analyzing");
@@ -661,7 +667,9 @@ public class ProjectCreationService {
             var sourceRequest = (draftOnly ? draftRequest : new CreateRequest(intent, references, previewImage,
                     null, null, requestId, sessionId, userMessageId, selection == null ? null : selection.harness(),
                     selection == null ? null : selection.model(), selection == null ? null : selection.reasoningEffort()))
-                    .withSkill(draftOnly && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get());
+                    .withSkill(draftOnly && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get())
+                    /* 步骤元数据全程保留在请求上（草稿作业按它校验「只做这一步」）。 */
+                    .withSkillStep(draftOnly ? draftRequest.skillStep() : null);
             var agentResult = draftOnly && draftRequest.target() != null
                     ? sourceTargets.run(root, draftRequest, instruction, resources, agent, projectId)
                     : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
@@ -785,6 +793,7 @@ public class ProjectCreationService {
         public CreateOutcome {
             sketches = sketches == null ? java.util.List.of() : java.util.List.copyOf(sketches);
         }
+
 
         /** 不带技能记录的写法：本轮没有用技能。 */
         public CreateOutcome(String state, String reply, long agentMs, String artifactPath,

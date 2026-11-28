@@ -50,6 +50,8 @@ export interface SkillIntegrationStep {
   /** 原文出处，例如 SKILL.md#L12-L30；空串表示用户没写 */
   sourceRef: string
   outputs: string[]
+  /** Exact project paths, directory prefixes ending in /, or explicit * for full production. */
+  allowedWrites?: string[]
   /** 这一步结束后是否要人停下确认 */
   checkpoint: boolean
 }

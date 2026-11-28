@@ -50,7 +50,7 @@ SkillIntegrationSpec {
     ready?: { path: string, kind: 'promise' | 'function' }
   }
   inputs: { id, label, kind: 'text'|'audio'|'video'|'image'|'file', required: boolean }[]
-  steps: { id, title, instruction, sourceRef: string, outputs: string[], checkpoint: boolean }[]
+  steps: { id, title, instruction, sourceRef: string, outputs: string[], checkpoint: boolean, allowedWrites?: string[] }[]
   requirements: { kind: 'command'|'node-package'|'python-package'|'file'|'resource-file'|'resource-dir'|'service', name, required: boolean, when?: string }[]
   reviewChecks: { id, label, sourceRef: string }[]
   outputs: { kind: 'video'|'audio'|'captions'|'report'|'image'|'project', label }[]
@@ -112,3 +112,7 @@ POST `/projects/{id}/skill-integration/check`：只在用户明确点击后运�
 - 可配置`fengmotion.skill-runtime.config`，JSON字段`python`、`nodeModules`、`browser`、`resources`均为宿主机绝对路径。它不来自导入包。检查和Agent进程均使用同一Python及原生Node环境；Remotion平台渲染继续使用平台依赖目录。
 - `resource-file` / `resource-dir`名称相对配置的resources根；目录保留内部相对层级，复制到候选`.fengmotion/skill-resources/`，不修改原始包。字体CSS须声明包含其字体文件的目录。路径越界、符号链接、特殊文件及单文件10MiB/目录128MiB/5000文件超限拒绝；执行前重查，必需资源丢失不静默跳过。
 - 上述状态不保证字体许可、配音服务可用、ASR/抠像模型权重已下载或最终作品质量；这些保持独立验证。
+
+## 9. 步骤可修改范围
+
+`steps[].allowedWrites`为项目相对文件列表；以`/`结尾表示目录，`*`明确允许整份工程。未提供时不允许改写已有源码/根笔记，可在qa/sketches生成独立成果并由步骤接口归档。只在新的skill-workflow/run路径强制，不改变旧聊天入口。校验包括新增、修改、删除；越界返回`skill_step_scope_violation`，候选不写回。此范围是文件边界，不是任意语义效果或文件内字段的精确权限。检索采用日志由平台保留，不因此阻止辅助检索。

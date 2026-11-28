@@ -21,6 +21,7 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
   const { binding, loading, error: readError, refresh } = useProjectWorkflowBinding(projectId)
   const isSkillWorkflow = !!(workflow.sourceSkillId || workflow.skillPresetId)
   const matches = isSkillWorkflow && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
+    && (binding.integrationRevision ?? undefined) === workflow.sourceIntegrationRevision
   const applied = !!projectId && workflow.projectId === projectId && (isSkillWorkflow ? matches && !readError && !loading : appliedProject === projectId)
   const unavailable = binding?.workflowId === workflow.id && binding.available === false
   const apply = async () => {
@@ -44,7 +45,7 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
   return <div className="wfe-application" aria-label="应用工作流到项目">
     <div className="wfe-application-source">
       <b>{source?.name || '项目工作流'}</b>
-      {source ? <span title={`${source.source} · ${source.commitSha} · ${source.skillPath}`}>{source.source} · {source.commitSha.slice(0, 7)} · 创作会使用此技能，流程图仍可编辑</span>
+      {source ? <span title={`${source.source} · ${source.commitSha} · ${source.skillPath}`}>{source.source} · {source.commitSha.slice(0, 7)} · {workflow.sourceIntegrationRevision ? '沿原技能步骤制作' : '创作会使用此技能'}</span>
         : <span>{workflow.skillPresetId ? '使用已审阅的技能预设' : '选择项目后，保存并使用当前工作流'}</span>}
     </div>
     <div className="wfe-application-actions">

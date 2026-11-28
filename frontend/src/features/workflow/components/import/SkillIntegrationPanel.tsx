@@ -493,6 +493,12 @@ function StepsEditor({ steps, onChange }: { steps: SkillIntegrationSpec['steps']
                   onChange={(e) => update(index, { outputs: e.target.value.split(/[、,，]/).map((v) => v.trim()).filter(Boolean) })}
                 />
               </label>
+              <label className="sip-field sip-step-outputs">
+                <span>允许修改的文件范围</span>
+                <Input value={(step.allowedWrites ?? []).join('、')} aria-label={`第 ${index + 1} 步允许修改的文件范围`}
+                  placeholder="例如 plan.json、public/samples/；* 表示整个工程"
+                  onChange={(e)=>update(index,{allowedWrites:e.target.value.split(/[、,，]/).map(v=>v.trim()).filter(Boolean)})} />
+              </label>
             </div>
           </li>
         ))}

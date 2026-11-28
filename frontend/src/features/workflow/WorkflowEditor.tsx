@@ -19,6 +19,7 @@ import { workflowService, type WorkflowDef, type WorkflowRun, type WfArtifact } 
 import type { TaskEvent } from '@/api/studioApi'
 import { WorkflowProjectApplication } from '@/features/workflow/components/WorkflowProjectApplication'
 import { WorkflowSkillConnection } from '@/features/workflow/components/WorkflowSkillConnection'
+import { SourceSkillWorkflowEditor } from '@/features/workflow/components/SourceSkillWorkflowEditor'
 import { WorkflowDraftsPanel } from '@/features/workflow/components/WorkflowDraftsPanel'
 import { hasLegacyDrafts } from '@/features/workflow/services/workflowMigration'
 import { upgradeLegacyPromptLayout, upgradeLegacyStructuredLayout } from '@/features/workflow/services/workflowGraph'
@@ -45,6 +46,10 @@ import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectW
 const PANEL_OPEN_KEY = 'fm-wf-library-open'
 
 export function WorkflowEditor(props: EditorInnerProps) {
+  const definition = workflowService.getWorkflow(props.workflowId)
+  if (definition?.sourceSkillId && definition.sourceIntegrationRevision && !definition.skillPresetId) {
+    return <SourceSkillWorkflowEditor key={props.workflowId} {...props} />
+  }
   return (
     <ReactFlowProvider>
       <EditorInner {...props} />
@@ -66,7 +71,7 @@ function mapNodes(wf: WorkflowDef | null): FmNode[] {
   })) as FmNode[]
 }
 
-export interface EditorInnerProps { workflowId: string; onBack: () => void; onOpenProject?: (projectId: string) => void }
+export interface EditorInnerProps { workflowId: string; onBack: () => void; onOpenProject?: (projectId: string) => void; onOpenWorkbench?: (projectId: string) => void }
 
 function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
   const savingState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)

@@ -140,3 +140,7 @@ backend/
 ## 通用技能与辅助检索（2026-11-28）
 
 `skill/SkillIntegrationService`与Validator、DraftModel负责只读包旁的独立接入说明；模型只有文本整理权限。`creation/SkillStepProgress`和RuntimeService负责项目进度/技术检查，绑定固定说明修订。`retrieval/ImportedSkillCorpus`、SourceService与Configuration负责辅助技能语料和真实来源文本读取，`creation-tools/library.mjs`为所有创作引擎提供search/read/use。`common/InstalledToolProbe`只执行固定环境探针。依赖仍保持creation→skill/retrieval，skill通过事件通知retrieval，模块无环测试覆盖。
+
+## 来源技能步骤执行（2026-11-28）
+
+`creation.skillworkflow`内API/domain/service负责固定接入步骤的运行记录、确认与受控成果，仍属于creation域；作业执行复用CreationJobs，SourceDraftService在候选副本中带入StepInputs、核对StepWriteGuard并暂存本轮报告。步骤服务按真实作业终态登记，不以临时目录路径、mtime或旧视频推断完成。`allowedWrites`来自独立接入说明，源包仍只读。

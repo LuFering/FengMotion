@@ -1,0 +1,332 @@
+#!/usr/bin/env node
+/**
+ * 技能步骤画布 · 真实 React hook 的异步交错测试（进 `node --test` 的常规集合）。
+ *
+ * 为什么不是单元测试：要验证的东西几乎全是「真实组件 + 真实 hook 在真实浏览器里的时序」——
+ * 双击闸门、丢回执后不换身份、切项目时迟到响应、串行轮询、confirm→下一步。纯函数测不到。
+ *
+ * 做法：起一个临时 Vite（指定端口，不用开发服务），Chromium 打开
+ * `tests/source-skill-workflow.harness.html`，里面挂载**真实**的 SourceSkillWorkflowEditor 与
+ * useSourceSkillWorkflow；只把 `fetch` 换成桩，用来模拟后端台账并注入丢回执 / 延迟 / 失败。
+ * 没有 Playwright 或端口被占用时，本文件直接跳过（只跳过，不假通过）。
+ */
+import { after, before, describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const PORT = 5197
+const URL_BASE = `http://127.0.0.1:${PORT}/tests/source-skill-workflow.harness.html`
+
+let browser
+let server
+let skipReason = ''
+let chromium
+
+before(async () => {
+  try {
+    ({ chromium } = await import('playwright'))
+  } catch {
+    skipReason = '没有安装 Playwright，跳过真实浏览器交错测试'
+    return
+  }
+  if (!existsSync(`${root}node_modules/playwright`)) {
+    skipReason = '没有安装 Playwright，跳过真实浏览器交错测试'
+    return
+  }
+  const { createServer } = await import('vite')
+  server = await createServer({ root, server: { port: PORT, strictPort: true, host: '127.0.0.1' }, logLevel: 'silent' })
+  await server.listen()
+  try {
+    browser = await chromium.launch({ headless: true })
+  } catch (error) {
+    skipReason = `Chromium 不可用：${error instanceof Error ? error.message.slice(0, 120) : String(error)}`
+  }
+})
+
+after(async () => {
+  if (skipReason) console.error(`[ssw-browser] skipped: ${skipReason}`)
+  await browser?.close()
+  await server?.close()
+})
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** 打开一个干净的页面；ledger 由测试给出 */
+async function open(opts = {}) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  /* 先设好台账再挂载：GET 一回来就是本场景的状态 */
+  if (opts.ledger) {
+    await page.addInitScript((seed) => { localStorage.setItem('ssw-seed', JSON.stringify(seed)) }, opts.ledger)
+  }
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.addInitScript(() => {
+    localStorage.setItem('fengmotion:engine-selection', JSON.stringify({ harness: 'codex', model: 'm-1', reasoningEffort: 'high' }))
+  })
+  page.on('console', (message) => { if (message.type() === 'error') console.error('[page]', message.text().slice(0, 300)) })
+  page.__errors = errors
+  await page.goto(URL_BASE, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!window.__ssw && !!document.querySelector('.ssw-card'))
+  await sleep(200)
+  await page.evaluate(() => { window.__ssw.log.length = 0 })
+  return page
+}
+
+const hookCall = (page, method, ...args) => page.evaluate(({ method, args }) => window.__hook[method](...args), { method, args })
+const hookView = (page) => page.evaluate(() => window.__hook.view)
+const log = (page) => page.evaluate(() => window.__ssw.log.map(({ method, path, body }) => ({ method, path, body })))
+const stored = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('fengmotion:source-skill-request:v1') ?? '{}'))
+
+describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason || false }, () => {
+  test('连点两次只发一次 run；请求体带当前引擎选择与 expectedRevision', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'pending' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await page.evaluate(() => { window.__ssw.behavior.runDelayMs = 150 })
+    /* 同一帧连续两次（busy 的 React 状态此时还没刷新，必须靠 ref 闸门） */
+    await page.evaluate(() => { window.__hook.act('start', 's1', '做一支 30 秒竖屏短片'); window.__hook.act('start', 's1', '做一支 30 秒竖屏短片') })
+    await sleep(400)
+    const runs = (await log(page)).filter((entry) => entry.path.endsWith('/run'))
+    assert.equal(runs.length, 1, `只允许一次 run，实际 ${runs.length}`)
+    assert.equal(runs[0].body.expectedRevision, 5)
+    assert.equal(runs[0].body.integrationRevision, 2)
+    assert.equal(runs[0].body.harness, 'codex')
+    assert.equal(runs[0].body.model, 'm-1')
+    assert.equal(runs[0].body.instruction, '做一支 30 秒竖屏短片')
+    assert.match(runs[0].body.requestId, /^[0-9a-f-]{36}$/)
+    const view = await hookView(page)
+    assert.equal(view.steps[0].status, 'running')
+    await page.close()
+  })
+
+  test('首步必须有需求；后续步骤留空用默认指令', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'pending' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await hookCall(page, 'act', 'start', 's1', '   ')
+    await sleep(100)
+    assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0, '首步空需求不发 run')
+    assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /第一步需要你来定方向/)
+
+    const completed = await page.evaluate(() => { const steps = window.__ssw.ledger.steps.map((s) => (s.id === 's1' ? { ...s, status: 'completed' } : s)); window.__ssw.ledger.steps = steps; return steps[0].status })
+    await hookCall(page, 'refresh')
+    await sleep(150)
+    /* 先确认 hook 看到的新状态（已完成的 s1），否则 act 会因为「按顺序来」被挡下 */
+    assert.match(completed, /completed/)
+    await page.waitForFunction(() => window.__hook.view.steps[0]?.status === 'completed')
+    await hookCall(page, 'act', 'start', 's2')
+    await sleep(200)
+    const runs = (await log(page)).filter((entry) => entry.path.endsWith('/run'))
+    assert.equal(runs.length, 1)
+    assert.equal(runs[0].body.instruction, '继续下一步', '后续步骤不必每步手写')
+    await page.close()
+  })
+
+  test('丢回执：按同一 requestId 接回，不换 UUID；重试沿用保存的 payload', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'pending' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    /* 第一次 run：服务已受理，回执丢掉 */
+    await page.evaluate(() => { window.__ssw.behavior.dropRunReceipt = 1 })
+    const running = hookCall(page, 'act', 'start', 's1', '做一个音乐视频')
+    await sleep(300)
+    const runs1 = (await log(page)).filter((entry) => entry.path.endsWith('/run'))
+    assert.equal(runs1.length, 1)
+    const firstId = runs1[0].body.requestId
+    /* 丢回执后：界面给出「结果未知、按原请求接回」的提示，并最终用同一身份接回 */
+    assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /还没确认|已按原请求接回|没有重发/)
+    await running
+    await sleep(200)
+    const view = await hookView(page)
+    assert.equal(view.steps[0].requestId, firstId, '接回后状态就是原来那条运行')
+    // 接回已受理的任务后，用户再点开始也不能产生第二次 run。
+    await hookCall(page, 'act', 'start', 's1', '改一点')
+    const runs2 = (await log(page)).filter(entry => entry.path.endsWith('/run'))
+    assert.equal(runs2.length, 1)
+    assert.equal(Object.keys(await stored(page)).length, 0, '明确接回后清除待确认身份')
+    await page.close()
+  })
+
+  test('confirm 回执为 completed 才继续：先 confirm，再对下一步发一次 run', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'completed' }, { id: 's2', status: 'awaiting_confirmation' }, { id: 's3', status: 'pending' }] },
+    })
+    await page.evaluate(() => { window.__ssw.behavior.confirmDelayMs = 120 })
+    await page.evaluate(() => { window.__hook.act('confirm', 's2'); window.__hook.act('confirm', 's2') })
+    await sleep(500)
+    const entries = await log(page)
+    const confirms = entries.filter((entry) => entry.path.endsWith('/confirm'))
+    const runs = entries.filter((entry) => entry.path.endsWith('/run'))
+    assert.equal(confirms.length, 1, '双击只确认一次')
+    assert.equal(runs.length, 1, '下一步只发一次 run')
+    const confirmIndex = entries.findIndex((entry) => entry.path.endsWith('/confirm'))
+    const runIndex = entries.findIndex((entry) => entry.path.endsWith('/run'))
+    assert.ok(confirmIndex < runIndex, '顺序必须是先 confirm 后 run')
+    assert.equal(runs[0].body.stepId, 's3')
+    assert.equal(runs[0].body.instruction, '继续下一步')
+    const view = await hookView(page)
+    assert.equal(view.steps[1].status, 'completed')
+    assert.equal(view.steps[2].status, 'running')
+    await page.close()
+  })
+
+  test('confirm 回执没有 completed 时不发下一步 run', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'completed' }, { id: 's2', status: 'awaiting_confirmation' }, { id: 's3', status: 'pending' }] },
+    })
+    /* 让服务「回执了但没确认成功」：篡改场景——confirm 直接返回未完成的状态 */
+    await page.evaluate(() => {
+      const original = window.fetch
+      window.fetch = async (input, init) => {
+        const url = String(input)
+        if (url.endsWith('/confirm')) {
+          window.__ssw.log.push({ method: 'POST', path: url.replace(/^.*\/api/, '') })
+          return new Response(JSON.stringify(window.__ssw.ledger), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        return original(input, init)
+      }
+    })
+    await hookCall(page, 'act', 'confirm', 's2')
+    await sleep(300)
+    assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0)
+    assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /还不是已完成/)
+    await page.close()
+  })
+
+  test('前置未完成不许跳步', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'pending' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await hookCall(page, 'act', 'start', 's3', '跳过前面的')
+    await sleep(150)
+    assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0)
+    assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /前一步还没完成/)
+    await page.close()
+  })
+
+  test('运行中刷新只 GET（不发 run）；轮询串行不覆盖新结果', async () => {
+    const page = await open({
+      ledger: { activeRequestId: 'r-1', steps: [{ id: 's1', status: 'running', requestId: 'r-1' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await page.evaluate(() => { window.__ssw.log.length = 0 })
+    await sleep(4000)
+    const entries = await log(page)
+    assert.ok(entries.length >= 1)
+    assert.ok(entries.every((entry) => entry.method === 'GET'), '运行中只有 GET')
+    await page.close()
+  })
+
+  test('切项目：迟到的旧响应不写进新项目；请求身份不删除', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'pending' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await page.evaluate(() => {
+      window.__ssw.other = { projectId: 'p2', workflowId: 'wf1', skillId: 'skill1', integrationRevision: 2, revision: 9, activeRequestId: null, canRender: false, steps: [{ id: 's1', title: 't', instruction: 'i', sourceRef: 's', checkpoint: false, outputs: [], status: 'pending', requestId: null, artifacts: [], message: null }] }
+    })
+    /* 先给 p2 建一条未确认身份，模拟「结果未知」 */
+    await page.evaluate(() => {
+      sessionStorage.setItem('fengmotion:source-skill-request:v1', JSON.stringify({
+        'p2|wf1|2|s1|run': { requestId: '11111111-1111-4111-8111-111111111111', projectId: 'p2', workflowId: 'wf1', integrationRevision: 2, stepId: 's1', action: 'run', instruction: 'x', expectedRevision: 7, engine: {}, createdAt: 'now' },
+      }))
+    })
+    /* p1 的 GET 故意慢：切走之后才回来 */
+    await page.evaluate(() => { window.__ssw.behavior.getDelay = (index) => (index % 2 === 0 ? 400 : 0) })
+    await hookCall(page, 'refresh')
+    await page.evaluate(() => window.__setProject('p2'))
+    await sleep(700)
+    const view = await hookView(page)
+    assert.equal(view.identity?.projectId, 'p2', '显示的是新项目')
+    const saved = await stored(page)
+    assert.ok(saved['p2|wf1|2|s1|run'], '切项目不删除未确认的请求身份')
+    await page.close()
+  })
+
+  test('取消：GET 一直失败时不能说「已停止」；明确终态才说', async () => {
+    const page = await open({
+      ledger: { activeRequestId: 'r-1', steps: [{ id: 's1', status: 'running', requestId: 'r-1' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await page.evaluate(() => { window.__ssw.behavior.getFailures = 100 })
+    const running = page.evaluate(() => window.__hook.cancelRunning())
+    await sleep(300)
+    assert.doesNotMatch(await page.evaluate(() => window.__hook.notice?.text ?? ''), /已停止制作/)
+    await page.evaluate(() => { window.__ssw.behavior.getFailures = 0; Object.assign(window.__ssw.ledger, { activeRequestId: null, steps: window.__ssw.ledger.steps.map((s) => (s.status === 'running' ? { ...s, status: 'cancelled' } : s)) }) })
+    await running
+    await sleep(2600)
+    assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /已停止制作/)
+    await page.close()
+  })
+
+  test('来源不可用 / 接入版本不一致：不启用开始', async () => {
+    const page = await open({
+      ledger: { binding: { available: false, unavailableReason: '源技能已停用' }, steps: [{ id: 's1', status: 'pending' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await page.locator('.ssw-card').first().click()
+    await sleep(400)
+    const start = page.getByRole('button', { name: '开始这一步' })
+    assert.ok(await start.count() > 0, '按钮仍在，只是禁用并说明原因')
+    assert.ok(await start.isDisabled())
+    assert.match(await page.locator('.ssw-hint[data-warn]').first().innerText(), /源技能不可用|重新应用/)
+    await page.close()
+  })
+
+  test('读取还没回来时不能开始（不拿 revision 0 发 expectedRevision）', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'pending' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    /* 让下一次 GET 一直失败：hook 处于「还没拿到记录」 */
+    await page.evaluate(() => { window.__ssw.behavior.getFailures = 1000; window.__ssw.log.length = 0 })
+    /* 重新挂载，模拟首屏 GET 未回来 */
+    await page.evaluate(() => window.__setProject('p9'))
+    await sleep(150)
+    await hookCall(page, 'act', 'start', 's1', '现在就开始')
+    await sleep(150)
+    assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0, '未连接时绝不发 run')
+    await page.close()
+  })
+
+  test('画布可读：默认按 3 列折行，卡片文字不被缩成针尖；有适配/当前步骤控件', async () => {
+    const page = await open({ ledger: { steps: Array.from({ length: 15 }, (_, i) => ({ id: `s${i + 1}`, status: 'pending' })) } })
+    await sleep(600)
+    assert.equal(await page.locator('.ssw-card').count(), 15, '15 步就是 15 张卡')
+    const fontPx = await page.locator('.ssw-card-title').first().evaluate((el) => {
+      const node = el.getBoundingClientRect()
+      return { width: node.width, size: parseFloat(getComputedStyle(el).fontSize) }
+    })
+    assert.ok(fontPx.size >= 12 && fontPx.width > 100, `卡片文字应可读，实际 ${JSON.stringify(fontPx)}`)
+    await page.getByRole('button', { name: '适配' }).click()
+    await page.getByRole('button', { name: '当前步骤' }).click()
+    await sleep(300)
+    /* 没有出片条件时不出现工作台按钮 */
+    assert.equal(await page.getByRole('button', { name: '去工作台出片' }).count(), 0)
+    await page.close()
+  })
+
+  test('canRender 后「去工作台出片」只走 onOpenWorkbench；等待确认的一步有「提出修改」', async () => {
+    const page = await open({
+      ledger: { canRender: true, steps: [{ id: 's1', status: 'completed' }, { id: 's2', status: 'awaiting_confirmation' }, { id: 's3', status: 'pending' }] },
+    })
+    /* 等待确认的一步不是「已完成重做」：后续步骤还没做，不触发失效提示 */
+    await page.locator('.ssw-card').nth(1).click()
+    await sleep(200)
+    assert.equal(await page.locator('.ssw-hint[data-warn]').filter({ hasText: '失效' }).count(), 0)
+    await page.getByRole('button', { name: '去工作台出片' }).click()
+    assert.equal(await page.evaluate(() => window.__workbench), 1)
+    await page.locator('.ssw-card').nth(1).click()
+    await sleep(200)
+    const revise = page.getByRole('button', { name: '提出修改' })
+    assert.ok(await revise.count() === 1)
+    await revise.click()
+    const submit = page.getByRole('button', { name: '提交修改' })
+    assert.ok(await submit.isDisabled(), '没写意见时不能提交')
+    await page.locator('.ssw-panel textarea').fill('第三个镜头拉近一点')
+    await submit.click()
+    await sleep(300)
+    const runs = (await log(page)).filter((entry) => entry.path.endsWith('/run'))
+    assert.equal(runs.length, 1)
+    assert.equal(runs[0].body.stepId, 's2', '提出修改回到同一步')
+    assert.equal(runs[0].body.instruction, '第三个镜头拉近一点')
+    await page.close()
+  })
+})

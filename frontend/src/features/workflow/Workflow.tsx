@@ -51,9 +51,9 @@ function fmtTime(iso: string, withSeconds = false): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}${ss}`
 }
 
-export interface WorkflowProps { onOpenProject?: (projectId: string) => void }
+export interface WorkflowProps { onOpenProject?: (projectId: string) => void; onOpenWorkbench?: (projectId: string) => void }
 
-export function Workflow({ onOpenProject }: WorkflowProps = {}) {
+export function Workflow({ onOpenProject, onOpenWorkbench }: WorkflowProps = {}) {
   const [page, setPage] = useState<Page>({ kind: 'home' })
   const [library, setLibrary] = useState(() => ({ workflows: workflowService.listWorkflows(), runs: workflowService.listRuns() }))
   const [presetStudioOpen, setPresetStudioOpen] = useState(false)
@@ -75,7 +75,10 @@ export function Workflow({ onOpenProject }: WorkflowProps = {}) {
       toast('这项技能用于辅助制作，可在已选工作流中通过检索使用。原文件已保留，无需另建出片工作流。')
       return
     }
-    const wf = workflowService.createFromSourceSkill(skill,undefined,{integrationRevision:integration?.revision || undefined})
+    const wf = workflowService.createFromSourceSkill(skill,undefined,{
+      integrationRevision: integration?.revision || undefined,
+      ...(integration && integration.revision > 0 && integration.spec.purpose === 'video' ? { integration } : {}),
+    })
     setPresetStudioOpen(false)
     setPage({ kind: 'editor', id: wf.id })
     } catch (error) { toast(error instanceof Error ? error.message : '工作流创建失败，请重试。') }
@@ -93,7 +96,7 @@ export function Workflow({ onOpenProject }: WorkflowProps = {}) {
   if (page.kind === 'editor') {
     return (
       <div className="wfl">
-        <WorkflowEditor workflowId={page.id} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} />
+        <WorkflowEditor workflowId={page.id} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
       </div>
     )
   }
@@ -202,7 +205,7 @@ function WorkflowHome(props: {
         const projectLabel = w.projectId ? workflowProjectLabel(w.projectId, projects.list, projects.loading, Boolean(projects.error)) : '未关联项目 · 可演示流程'
         const poster = posterById.get(w.id)
         const meta = [w.path === 'structured' ? '分阶段评估' : '自由创作', `${count} 个节点`, `v${w.revision}`, ...(w.skillPresetMeta ? [`来自 GitHub：${w.skillPresetMeta.sourceRepo}`] : [])]
-        const kind = w.path === 'structured' ? '分阶段评估' : '自由创作'
+        const kind = w.sourceGraphMode === 'steps-v1' ? '技能流程' : w.path === 'structured' ? '分阶段评估' : '自由创作'
         const dupName = (nameCount.get(displayWorkflowName(w.name)) ?? 0) > 1
         const stamp = stampOf(w)
         const sameMinute = (minuteCount.get(`${displayWorkflowName(w.name)}|${fmtTime(stamp)}`) ?? 0) > 1

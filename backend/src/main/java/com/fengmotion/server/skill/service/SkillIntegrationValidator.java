@@ -23,10 +23,15 @@ public final class SkillIntegrationValidator {
             choice(item,"kind","text","audio","video","image","file"); bool(item,"required");
         }
         for (var step : array(spec, "steps", 80)) {
-            object(step,Set.of("id","title","instruction","sourceRef","outputs","checkpoint")); id(step);
+            object(step,Set.of("id","title","instruction","sourceRef","outputs","checkpoint","allowedWrites")); id(step);
             text(step,"title",200); text(step,"instruction",16000); text(step,"sourceRef",600); reference(step.path("sourceRef").asText());
             bool(step,"checkpoint");
             for (var output : array(step,"outputs",30)) if (!output.isTextual() || output.asText().isBlank() || output.asText().length()>300) fail("步骤产物说明无效");
+            if(step.has("allowedWrites"))for(var write:array(step,"allowedWrites",80)){
+                if(!write.isTextual()||write.asText().isBlank())fail("可修改范围必须是路径列表");
+                String name=write.asText();if(name.equals("*"))continue;
+                relative(name.endsWith("/")?name.substring(0,name.length()-1):name);
+            }
         }
         for (var requirement : array(spec,"requirements",100)) {
             object(requirement,Set.of("kind","name","required","when"));

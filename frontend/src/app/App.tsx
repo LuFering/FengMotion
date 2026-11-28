@@ -690,6 +690,11 @@ function AppContent() {
                 threads.setActiveId(sessionForProject(id))
                 setProjectHome(false)
                 setView('conversation')
+              }} onOpenWorkbench={(id) => {
+                setOpenProject(id)
+                threads.setActiveId(sessionForProject(id))
+                setProjectHome(false)
+                setView('production')
               }} />}
             </div>
           </div>

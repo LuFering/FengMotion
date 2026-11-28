@@ -269,6 +269,10 @@ export function defForNode(
   if (node.type === 'lane') {
     return { type: 'lane', label: '阶段', group: '阶段', description: '', inputs: [], outputs: [] }
   }
+  if (node.type === 'skill-step') {
+    return { type: 'skill-step', label: String(node.params.title || '技能步骤'), group: '来源技能',
+      description: String(node.params.instruction || ''), inputs: [], outputs: [] }
+  }
   const active = WF_NODE_DEFS.find((d) => d.type === node.type && !d.artifactKind)
   if (active) return active
   return options?.includeLegacy ? LEGACY_PF_NODE_DEFS.find((d) => d.type === node.type) : undefined

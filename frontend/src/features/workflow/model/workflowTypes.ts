@@ -29,6 +29,14 @@ export interface WorkflowDef {
   sourceSkillMeta?: SourceSkillMeta
   /** Reviewed connection notes are pinned; library edits never change an existing workflow silently. */
   sourceIntegrationRevision?: number
+  /** Source steps are executed by the step service, not the generic graph executor. */
+  sourceGraphMode?: 'steps-v1'
+  /**
+   * 步骤画布（`steps-v1`）上用户拖出来的卡片位置，key 是接入说明里的步骤 id。
+   * 只是显示位置：不参与执行顺序，也不改变后端对步骤先后的检查。
+   * 字段由主线程接线（WorkflowDef / saveWorkflow）；这里先声明以便步骤画布读取与保存。
+   */
+  sourceStepPositions?: Record<string, { x: number; y: number }>
   createdAt: string
   updatedAt: string
   nodes: WfNodeInstance[]

@@ -1,0 +1,279 @@
+// 技能步骤画布：不同步骤数/内容、零 run 的选择与拖动、confirm→next、重复点击与丢回执保留 requestId、
+// 运行中刷新只 GET、前置未完成禁跳、项目切换旧响应隔离、长标题与窄窗、布局保存不重建执行顺序。
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const src = (path) => readFileSync(`${root}/src/${path}`, 'utf8')
+
+let server
+let model, requests, graph, apiModule, apiIndex
+const values = new Map()
+const sessionValues = new Map()
+
+globalThis.localStorage = {
+  getItem: (key) => values.get(key) ?? null,
+  setItem: (key, value) => values.set(key, String(value)),
+  removeItem: (key) => values.delete(key),
+}
+globalThis.sessionStorage = { getItem: key => sessionValues.get(key) ?? null, setItem: (key,value) => sessionValues.set(key,String(value)), removeItem:key=>sessionValues.delete(key) }
+globalThis.window = {
+  sessionStorage: {
+    getItem: (key) => sessionValues.get(key) ?? null,
+    setItem: (key, value) => sessionValues.set(key, String(value)),
+    removeItem: (key) => sessionValues.delete(key),
+  },
+}
+
+before(async () => {
+  server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
+  model = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillWorkflow.ts')
+  requests = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillRequests.ts')
+  graph = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillGraph.ts')
+  apiModule = await server.ssrLoadModule('/src/api/skillWorkflow.ts')
+  apiIndex = await server.ssrLoadModule('/src/api/index.ts')
+})
+
+after(async () => {
+  await server?.close()
+  delete globalThis.localStorage
+  delete globalThis.window
+  delete globalThis.sessionStorage
+})
+
+const step = (id, extra = {}) => ({ id, title: `步骤 ${id}`, instruction: `做法 ${id}`, sourceRef: `SKILL.md#${id}`, checkpoint: false, outputs: [], ...extra })
+
+function state(steps, extra = {}) {
+  return {
+    projectId: 'p1', workflowId: 'wf1', skillId: 's1', integrationRevision: 3, revision: 4,
+    activeRequestId: null, canRender: false,
+    steps: steps.map((s) => ({ title: s.title, instruction: s.instruction, sourceRef: s.sourceRef, checkpoint: s.checkpoint, outputs: s.outputs, status: 'pending', requestId: null, artifacts: [], message: null, ...s })),
+    ...extra,
+  }
+}
+
+test('步骤数取自固定接入说明：10 / 11 / 15 步不会被合成四节点', () => {
+  for (const count of [10, 11, 15]) {
+    const steps = Array.from({ length: count }, (_, i) => step(`s${i + 1}`))
+    const view = model.buildSourceStepView({ steps, state: null })
+    assert.equal(view.steps.length, count)
+    assert.deepEqual(view.steps.map((s) => s.index), [...Array(count).keys()])
+    assert.ok(view.steps.every((s) => s.status === 'not_started'), '没有后端记录时是尚未开始，不是完成')
+    assert.equal(view.completedCount, 0)
+    assert.ok(view.steps.every((s) => s.title && s.instruction && s.sourceRef), '标题/做法/出处来自接入说明正文')
+  }
+})
+
+test('后端步骤按 stepId 对齐；旧版本记录不当成完成；多余后端步骤不额外长卡', () => {
+  const steps = [step('a'), step('b'), step('c')]
+  const partial = state([{ id: 'a', status: 'completed', requestId: 'r-a' }, { id: 'b', status: 'running', requestId: 'r-b' }])
+  const view = model.buildSourceStepView({ steps, state: partial })
+  assert.deepEqual(view.steps.map((s) => s.status), ['completed', 'running', 'not_started'])
+  assert.equal(view.runningStepId, 'b')
+  assert.equal(view.completedCount, 1)
+
+  const legacy = state([{ id: 'a', status: 'completed', requestId: 'r' }], { integrationRevision: 2 })
+  const mismatch = model.buildSourceStepView({ steps, state: legacy, expectedIntegrationRevision: 3 })
+  assert.equal(mismatch.connected, false)
+  assert.equal(mismatch.reason, 'error')
+  assert.match(mismatch.error, /v2/)
+  assert.ok(mismatch.steps.every((s) => s.status === 'not_started'), '接入说明版本对不上时，不沿用旧记录的「完成」')
+})
+
+test('顺序与动作：前置未完成禁跳；首步开始、needs_input 继续、失败重试、确认、完成重做', () => {
+  const steps = [step('a'), step('b', { checkpoint: true }), step('c')]
+  const views = (statuses, running = null) => {
+    const view = model.buildSourceStepView({ steps, state: state(statuses.map((s, i) => ({ id: steps[i].id, status: s, requestId: null }))) })
+    return { ...view, runningStepId: running }
+  }
+  const fresh = views(['pending', 'pending', 'pending'])
+  assert.deepEqual(model.sourceStepAction(fresh.steps[0], fresh).kind, 'start')
+  assert.deepEqual(model.sourceStepAction(fresh.steps[1], fresh).kind, 'wait')
+  assert.match(model.sourceStepAction(fresh.steps[1], fresh).reason, /前一步还没完成/)
+
+  const afterFirst = views(['needs_input', 'pending', 'pending'])
+  assert.equal(model.sourceStepAction(afterFirst.steps[0], afterFirst).kind, 'continue')
+
+  const running = views(['running', 'pending', 'pending'], 'a')
+  assert.equal(model.sourceStepAction(running.steps[1], running).kind, 'wait')
+  assert.equal(model.sourceStepAction(running.steps[0], running).kind, 'wait')
+
+  const awaiting = views(['completed', 'awaiting_confirmation', 'pending'])
+  assert.equal(model.sourceStepAction(awaiting.steps[1], awaiting).kind, 'confirm')
+  assert.equal(model.sourceStepAction(awaiting.steps[2], awaiting).kind, 'wait', '确认前不能跳到下一步')
+
+  const failed = views(['completed', 'failed', 'pending'])
+  assert.equal(model.sourceStepAction(failed.steps[1], failed).kind, 'retry')
+  const cancelled = views(['completed', 'cancelled', 'pending'])
+  assert.equal(model.sourceStepAction(cancelled.steps[1], cancelled).kind, 'retry')
+
+  const done = views(['completed', 'completed', 'completed'])
+  const rerun = model.sourceStepAction(done.steps[0], done)
+  assert.equal(rerun.kind, 'rerun')
+  assert.equal(rerun.invalidatesFollowing, 2, '重做首步要让后面两步失效，界面必须明说')
+  assert.equal(model.sourceStepAction(done.steps[2], done).invalidatesFollowing, 0)
+})
+
+test('当前步骤 = 第一个没完成的步骤；全完成时为 null', () => {
+  const steps = [step('a'), step('b')]
+  const view = model.buildSourceStepView({ steps, state: state([{ id: 'a', status: 'completed' }, { id: 'b', status: 'pending' }]) })
+  assert.equal(model.currentStepIndex(view.steps), 1)
+  const done = model.buildSourceStepView({ steps, state: state([{ id: 'a', status: 'completed' }, { id: 'b', status: 'completed' }]) })
+  assert.equal(model.currentStepIndex(done.steps), null)
+})
+
+test('布局：按行折行、位置优先取已保存值；连线只有原顺序，且不可删不可重连', () => {
+  const steps = Array.from({ length: 12 }, (_, i) => model.buildSourceStepView({ steps: [step(`s${i}`)], state: null }).steps[0])
+  assert.equal(graph.columnsForWidth(1440), 3)
+  assert.equal(graph.columnsForWidth(900), 3)
+  assert.equal(graph.columnsForWidth(600), 1)
+  const nodes = graph.layoutSourceSteps(steps, { s7: { x: 40, y: 900 } }, 5)
+  assert.equal(nodes.length, 12)
+  assert.deepEqual(nodes[7].position, { x: 40, y: 900 }, '拖过的位置优先')
+  assert.deepEqual(nodes[0].position, { x: 0, y: 0 })
+  assert.deepEqual(nodes[5].position, { x: 0, y: graph.SOURCE_STEP_ROW_GAP }, '第 6 张换行')
+  assert.equal(nodes[0].id, 'skill-step:s0')
+  assert.equal(nodes[0].type, 'skill-step')
+  assert.equal(nodes[0].connectable, false)
+  assert.equal(nodes[0].deletable, false)
+
+  const edges = graph.orderedSourceEdges(steps)
+  assert.equal(edges.length, 11)
+  assert.ok(edges.every((e) => e.deletable === false && e.selectable === false))
+  for (const edge of edges) assert.ok(graph.isOrderedSourceEdge(edge, steps), `只允许原顺序边：${edge.id}`)
+  assert.equal(graph.isOrderedSourceEdge({ source: 'skill-step:s0', target: 'skill-step:s3' }, steps), false)
+})
+
+test('画布源文件：只能拖动、不连线、不删除、不进删除快捷键、不自动 run', () => {
+  const code = src('features/workflow/components/SourceSkillWorkflowEditor.tsx')
+  assert.match(code, /nodesConnectable=\{false\}/)
+  assert.match(code, /deleteKeyCode=\{null\}/)
+  assert.match(code, /onNodeDragStop=/)
+  assert.match(code, /nodesDraggable/)
+  assert.doesNotMatch(code, /onConnect=/)
+  assert.doesNotMatch(code, /\.run\(/, '组件自身不直接发 run，动作统一在 hook 里')
+  assert.match(code, /sourceStepPositions: next/, '拖动后保存位置')
+  assert.match(code, /nodes: latest\.nodes,\s*edges: latest\.edges/, '保存必须带原 nodes/edges')
+  assert.doesNotMatch(code, /setEdges\(\)\s*\{[^}]*\{\s*id:\s*`skill-order/, '没有新增自由连线入口')
+  assert.match(code, /canRender && view\.runningStepId === null[\s\S]*去工作台出片/, 'canRender 才出「去工作台出片」')
+  assert.match(code, /onClick=\{\(\) => onOpenWorkbench\(projectId\)\}/, '去工作台只导航')
+  assert.match(code, /WorkflowProjectApplication/, '未绑定项目时也能从这里应用')
+})
+
+test('状态机：进入与刷新只 GET；confirm 后再开始下一步；运行中轮询；取消等服务确认', () => {
+  const code = src('features/workflow/hooks/useSourceSkillWorkflow.ts')
+  const effect = code.slice(code.indexOf('/* 进入 / 切项目'), code.indexOf('/* 运行中轮询'))
+  assert.match(effect, /void refresh\(\)/)
+  assert.doesNotMatch(effect, /\.(run|confirm)\(/, '进入 / 刷新不能发 run')
+  const poll = code.slice(code.indexOf('/* 运行中轮询'), code.indexOf('const reconcile = useCallback'))
+  assert.ok(!poll.includes('useCallback'), '切段应止于轮询 effect')
+  assert.match(poll, /readClient\(\)\.get\(projectId\)/)
+  assert.doesNotMatch(poll, /\.(run|confirm)\(/)
+  assert.match(code, /shareInFlight\(requestId/)
+  assert.match(code, /isDefiniteRejection/)
+  assert.match(code, /reconcile\(\(value\) => value\.steps\.some/, '丢回执按原身份接回')
+  const cancel = code.slice(code.indexOf('const cancelRunning'), code.indexOf('/* 意见草稿'))
+  assert.match(cancel, /cancelCreationJob\(projectId, requestId\)/)
+  assert.match(cancel, /STOPPED\.includes/, '等服务确认后才说已停止')
+  assert.match(code, /httpStatus === 409/, '409明确提示刷新')
+  const act = code.slice(code.indexOf('const act = useCallback'), code.indexOf('/** 取消'))
+  assert.doesNotMatch(act.slice(0, act.indexOf('try {')), /setDraftState\(''\)/, '提交前不清用户意见')
+})
+
+test('身份：同一意图复用同一 requestId；不同步骤/项目各自独立；只记 UUID；切项目保留隔离身份', () => {
+  requests.__resetSourceRequests()
+  const scope = { projectId: 'p1', workflowId: 'wf1', integrationRevision: 3, stepId: 's1', action: 'run', instruction: '做一支竖屏短片' }
+  assert.equal(requests.readSourceRequest(scope), null)
+  const first = requests.newRequestId()
+  requests.writeSourceRequest({ requestId: first, ...scope, expectedRevision:4,engine:{harness:'codex',model:'m'},createdAt: new Date().toISOString() })
+  assert.equal(requests.readSourceRequest(scope).requestId, first, '重复点击读到同一身份')
+  const other = requests.readSourceRequest({ ...scope, stepId: 's2' })
+  assert.equal(other, null, '不同步骤不复用身份')
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  assert.match(first, uuid)
+  requests.discardSourceRequest(scope)
+  assert.equal(requests.readSourceRequest(scope), null)
+  requests.writeSourceRequest({ requestId:first,...scope,expectedRevision:4,engine:{harness:'codex',model:'m'},createdAt:'now' })
+  assert.equal(requests.readSourceRequest({...scope,projectId:'p2'}),null)
+  assert.equal(requests.readSourceRequest(scope).requestId,first,'切项目只隔离，不能丢未确认身份')
+})
+
+test('身份共享在途请求：连点不会产生第二个 UUID / 第二次调用', async () => {
+  requests.__resetSourceRequests()
+  let calls = 0
+  const run = () => new Promise((resolve) => setTimeout(() => { calls += 1; resolve('ok') }, 10))
+  const [a, b] = await Promise.all([requests.shareInFlight('rid-1', run), requests.shareInFlight('rid-1', run)])
+  assert.equal(a, 'ok')
+  assert.equal(b, 'ok')
+  assert.equal(calls, 1)
+  assert.equal(requests.hasInFlight('rid-1'), false, '结束后释放，允许明确重试')
+})
+
+test('确定性拒绝才丢身份；超时/断网/5xx 保留以便接回', () => {
+  assert.equal(requests.isDefiniteRejection({ httpStatus: 409 }), true)
+  assert.equal(requests.isDefiniteRejection({ httpStatus: 422 }), true)
+  assert.equal(requests.isDefiniteRejection({ httpStatus: 503 }), false)
+  assert.equal(requests.isDefiniteRejection(new TypeError('Failed to fetch')), false)
+  assert.equal(requests.isDefiniteRejection(new Error('Request timed out after 10 seconds')), false)
+})
+
+test('API 契约：GET/run/confirm 路径与字段名；run 带 harness 选择与幂等键', async () => {
+  const calls = []
+  const http = {
+    get: (path, options) => { calls.push({ method: 'GET', path, options }); return Promise.resolve({}) },
+    post: (path, body, options) => { calls.push({ method: 'POST', path, body, options }); return Promise.resolve({}) },
+  }
+  const client = apiModule.createSkillWorkflowResource(http)
+  await client.get('p 1')
+  assert.equal(calls[0].path, '/projects/p%201/skill-workflow')
+  const requestId = requests.newRequestId()
+  await client.run('p1', { requestId, expectedRevision: 4, integrationRevision: 3, stepId: 's1', instruction: 'hi', harness: 'codex', model: 'm', reasoningEffort: 'high' })
+  assert.equal(calls[1].path, '/projects/p1/skill-workflow/run')
+  assert.deepEqual(calls[1].body, { requestId, expectedRevision: 4, integrationRevision: 3, stepId: 's1', instruction: 'hi', harness: 'codex', model: 'm', reasoningEffort: 'high' })
+  assert.equal(calls[1].options.idempotencyKey, requestId, '幂等键就是 requestId')
+  await client.confirm('p1', { requestId, expectedRevision: 4, integrationRevision: 3, stepId: 's1' })
+  assert.equal(calls[2].path, '/projects/p1/skill-workflow/confirm')
+  assert.deepEqual(Object.keys(calls[2].body).sort(), ['expectedRevision', 'integrationRevision', 'requestId', 'stepId'])
+  assert.equal(typeof apiIndex.studioHttpApi, 'function')
+})
+
+test('请求使用当前引擎选择，不默认换模型', () => {
+  const hook = src('features/workflow/hooks/useSourceSkillWorkflow.ts')
+  assert.match(hook, /readHarnessSelection\(\)/)
+  assert.match(hook, /\.\.\.readHarnessSelection\(\)/)
+  assert.doesNotMatch(hook, /model:\s*'/, '不硬写模型')
+})
+
+test('实际成果：图片/视频可预览，其它类型走查看/下载，不执行 HTML', () => {
+  assert.equal(model.artifactPreviewKind('a/b/cover.PNG'), 'image')
+  assert.equal(model.artifactPreviewKind('clip.mp4'), 'video')
+  assert.equal(model.artifactPreviewKind('voice.wav'), 'audio')
+  assert.equal(model.artifactPreviewKind('page.html'), 'file')
+  assert.equal(model.artifactPreviewKind('SKILL.md'), 'file')
+  const code = src('features/workflow/components/SourceSkillWorkflowEditor.tsx')
+  assert.match(code, /skillWorkflowArtifactUrl\(projectId, stepId, artifact\.path\)/, '成果来自步骤登记的受限接口')
+  assert.doesNotMatch(code, /dangerouslySetInnerHTML/, '不执行 HTML')
+  assert.doesNotMatch(code, /if '(file)'.*<iframe/s)
+  assert.match(code, /title=\{`\$\{artifact\.path\} · \$\{artifact\.sha256\.slice/, '校验值只在悬停提示里')
+})
+
+test('长标题：卡片两行截断、右栏完整显示；窄窗右栏下移', () => {
+  const css = src('features/workflow/styles/source-skill-workflow.css')
+  assert.match(css, /\.ssw-card-title[\s\S]*?-webkit-line-clamp: 2/)
+  assert.match(css, /\.ssw-panel-head h2[\s\S]*?overflow-wrap: anywhere/)
+  assert.match(css, /@media \(max-width: 900px\)[\s\S]*?\.ssw-body \{ flex-direction: column; \}/)
+  assert.match(css, /html\[data-theme='tactile'\] \.ssw-card/, '触感主题单独处理阴影')
+  assert.ok(css.split('\n').every((line) => !line.includes('--acc:') && !line.includes('--tx:')), '不覆盖全局 token')
+  assert.match(model.stepCardSummary({ outputs: ['a'] }).sub, /应交/)
+})
+
+test('保存位置不重建执行顺序：只写 sourceStepPositions，节点与边原样带回去', () => {
+  const store = src('features/workflow/services/workflow/store.ts')
+  assert.match(store, /sourceStepPositions\?: WorkflowDef\['sourceStepPositions'\] \| null/)
+  const patch = store.slice(store.indexOf('saveWorkflow('), store.indexOf('duplicateWorkflow'))
+  assert.match(patch, /nodes: patch\.nodes,\s*edges: patch\.edges/)
+  assert.match(patch, /sourceStepPositions=structuredClone/)
+})

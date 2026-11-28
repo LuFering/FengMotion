@@ -83,6 +83,9 @@ export async function executeWorkflow(wf: Pick<WorkflowDef, 'nodes' | 'edges'>, 
   correction?: string
 }): Promise<ExecutionResult> {
   const nodeIO: Record<string, NodeIO> = structuredClone(deps.completedIO ?? {})
+  if (wf.nodes.some(node => node.type === 'skill-step')) {
+    return { nodeIO, status: 'failed', error: '来源技能步骤请在步骤画布中运行；不会按普通制作节点重复出整片。' }
+  }
   const problems = workflowGraphProblems(wf.nodes, wf.edges)
   if (problems.length) return { nodeIO, status: 'failed', error: problems[0].message }
   for (const n of wf.nodes) {

@@ -25,6 +25,7 @@
 | [skills.md](skills.md) | 技能直接驱动创作：导入即可用、请求 `skill` 字段（自动/指定/沿用/不用）、本轮技能标注、方向样帧与先对齐方向 | `AvailableSkill`、`skill`、`sketches` |
 | `workflow-preset.md` | 从 skill 生成视频类型：映射生成与校验、审阅启用、落地到项目 | `WorkflowPreset`、`PresetMapping` |
 | [skill-integration.md](skill-integration.md) | 技能通用接入说明：草稿保存、静态/环境检查、角色多选（按规划实现，后端并行开发） | `SkillIntegration`、`SkillIntegrationSpec` |
+| [skill-workflow.md](skill-workflow.md) | 项目技能步骤运行：GET 状态、run/confirm、requestId 身份与 409 语义；取消沿用 creation-jobs | `SkillWorkflowState`、`SkillWorkflowStep` |
 | [workflow-editor-ui.md](workflow-editor-ui.md) | 工作流界面补充接口：生成预设草稿的后台作业、导入预检、节点执行能力；界面术语 | `MappingJob`、`NodeCapability` |
 | `check.md` | 检查运行、问题项、证据、处理状态、结论派生 | `CheckRun`、`CheckFinding` |
 | `render.md` | 渲染作业、产物、交付状态、验收 | `RenderJob`、`DeliveryState`、`AcceptanceRecord` |

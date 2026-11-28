@@ -36,7 +36,8 @@ public final class SkillStepProgress {
         if(state.path("integrationRevision").asLong(-1)!=integration.revision())throw invalid("技能进度引用了另一份接入说明");
         String id=state.path("stepId").asText(),status=state.path("state").asText();
         boolean found=false;for(var step:integration.spec().path("steps"))if(step.path("id").asText().equals(id))found=true;
-        if(!found||!java.util.Set.of("working","awaiting_user","ready").contains(status))throw invalid("技能进度的步骤或状态无效");
+        if(!found||!java.util.Set.of("working","awaiting_user","ready","skipped").contains(status))throw invalid("技能进度的步骤或状态无效");
+        if("skipped".equals(status)&&state.path("skippedReason").asText().isBlank())throw invalid("不适用步骤须提供依据，不能直接跳过");
         if(!state.path("artifacts").isArray()||state.path("artifacts").size()>40)throw invalid("技能进度缺少产物清单");
         for(var artifact:state.path("artifacts")) {
             if(!artifact.isTextual())throw invalid("技能产物路径无效");

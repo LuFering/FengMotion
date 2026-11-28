@@ -12,7 +12,12 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                             @JsonInclude(JsonInclude.Include.NON_NULL) String sourceHash,
                             @JsonInclude(JsonInclude.Include.NON_NULL) com.fengmotion.server.project.domain.SourceTarget target,
                             @JsonInclude(JsonInclude.Include.NON_NULL) CreationScope scope,
-                            @JsonInclude(JsonInclude.Include.NON_NULL) String skill) {
+                            @JsonInclude(JsonInclude.Include.NON_NULL) String skill,
+                            /**
+                             * 来源技能步骤运行（契约 skills.md §9）：只有由步骤服务预登记的请求才允许带，
+                             * 普通制作 / 对话请求保持 null。放在 workflow 之外，避免改坏旧 workflow 树的比较。
+                             */
+                            @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode skillStep) {
     /** 技能选择（契约 skills.md §3）：自动（默认，null 同义）。 */
     public static final String SKILL_AUTO = "auto";
     /** 技能选择：本轮不用任何技能。 */
@@ -25,13 +30,13 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                          String outputMode, String sourceHash, com.fengmotion.server.project.domain.SourceTarget target,
                          CreationScope scope) {
         this(intent, references, previewImage, baseVersion, correction, requestId, sessionId, userMessageId,
-                harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, null);
+                harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, null, null);
     }
 
     /** 换掉技能选择，其余原样（服务层把「沿用」解析成具体技能时用）。 */
     public CreateRequest withSkill(String chosen) {
         return new CreateRequest(intent, references, previewImage, baseVersion, correction, requestId, sessionId,
-                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, chosen);
+                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, chosen, skillStep);
     }
 
     /** 不带结构化范围的写法：scope 为 null。旧调用方都走这里。 */
@@ -55,7 +60,27 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                 userMessageId, harness, model, reasoningEffort, workflow, filmFormat, null);
     }
 
+    /** 换成另一份步骤元数据，其余原样（草稿作业重建请求时保留步骤身份）。 */
+    public CreateRequest withSkillStep(JsonNode step) {
+        return new CreateRequest(intent, references, previewImage, baseVersion, correction, requestId, sessionId,
+                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, skill, step);
+    }
+
+    /** 一次来源技能步骤作业的身份（契约 skills.md §9）；非步骤请求为 null。 */
+    public SkillStepRef skillStepRef() {
+        if (!skillStepRun()) return null;
+        return new SkillStepRef(skillStep.path("workflowId").asText(null), skillStep.path("skillId").asText(null),
+                skillStep.path("stepId").asText(null), skillStep.path("integrationRevision").asLong(0),
+                skillStep.path("revision").asLong(0));
+    }
+
+    /** 步骤作业身份（只看这几个字段，避免把任意 workflow 树当作步骤凭据）。 */
+    public record SkillStepRef(String workflowId, String skillId, String stepId, long integrationRevision, long revision) { }
+
     public boolean draftOnly() { return "draft".equals(outputMode); }
+
+    /** 是否是一次来源技能步骤作业（只改稿、不渲染、不推进下一步）。 */
+    public boolean skillStepRun() { return skillStep != null && !skillStep.isNull(); }
 
     public void validateOutputMode() {
         if ((target != null || sourceHash != null || scope != null) && (!draftOnly() || baseVersion == null || baseVersion < 0
