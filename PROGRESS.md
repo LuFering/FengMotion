@@ -5,6 +5,14 @@
 本页是跨前端、后端与桌面端的进度入口。记录本地开发与验收事实；未提交的工作区改动、已安装的桌面资源、GitHub 发布包是三个不同状态。路线图见 [ROADMAP.md](ROADMAP.md)，架构细节见 [后端架构](backend/ARCHITECTURE.md) 与 [前端架构](frontend/ARCHITECTURE.md)。
 
 ## 当前状态
+
+### 2026-11-28 · 导入映射按真实步骤画出差异化节点（Q 轮排查）
+
+- 已查验：排查发现 `createFromSkillPreset`（从 GitHub 导入 → 生成映射 → 审阅启用的「预设」路径）此前完全不读模型生成的 `stepMapping`，固定只套用一套四节点骨架（创作需求 → 制作 → 审片 → 交付），只按 `requiredInputs` 非空与否决定是否多加一个素材节点；三套不同 skill 若 `requiredInputs` 都非空，画出来的画布节点类型会一模一样，看不出内容差异。
+- 源码已改：`workflowPresetBinding.ts` 的 `buildGraphFromSkillPreset` 改为按 `stepMapping[].node` 实际归类决定「素材」「技法」节点是否出现，并把每个节点归到的真实步骤文本（`mappedSteps`）写进节点参数；`WorkflowNodes.tsx` 在节点卡画面窗口下方新增一块只读步骤列表渲染 `mappedSteps`；`workflow-nodes.css` 补充对应样式（`.wfn-steps`）。不新增节点类型、不编造结构——`capability`/`refs` 仍是已有节点类型，只是现在真的按数据决定出现与否。
+- 已通过：`node --test tests/skill-presets.test.mjs`（9/9，含新增用例「三套不同 stepMapping 必须画出互不相同的节点集合」）、`npx tsc -b`、`npm run lint`（0 error，既有警告不变）、`npm run build`。
+- 未验证边界：当前项目里真实存在的三套绑定技能（music-mv / wallstreet-explainer / guizang-product-video-skill）是通过「直接来源技能」入口（`createFromSourceSkill`）绑定到项目的，这条路径设计上整目录只读复制、不经过映射改写，没有 `stepMapping` 可用，本次改动**不覆盖**它——它固定画同一套骨架是现状的设计决定，不是本次要修的缺陷范围；是否要为它另开一条差异化方案待用户确认。本轮也未能用真实三包重新生成映射验证（三包各自的模型输出都未过现有 `PresetMappingValidator` 校验：components 误选了文档/脚本/样例入口、部分 instructedCommands 判为自动运行），这是模型生成侧的既有问题，与本次修复无关，未处理。
+
 ### 2026-11-28 · 三套外部技能重新导入核验
 
 - 已通过：三包在空库重新下载，按固定commit逐文件核对50/159/104项，与日常数据一致；日常重导入复用原包身份，不覆盖项目、对话或视频。

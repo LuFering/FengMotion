@@ -310,3 +310,63 @@ test('legacy preset without source binding cannot silently run without its inten
     assert.equal(posts.length, 0)
   } finally { resetStudioHttpApi() }
 })
+
+test('different skills with different stepMapping shapes produce visibly different graphs (P 轮：三套导入工作流曾经画出一模一样的节点)', () => {
+  const makePreset = (id, stepMapping, requiredInputs = []) => {
+    const preset = samplePreset('active')
+    preset.id = id
+    preset.mapping = { ...preset.mapping, requiredInputs, stepMapping }
+    return preset
+  }
+
+  // music-mv：有素材步骤，也有技法步骤 → 应该同时画出 refs 和 capability 节点
+  const music = makePreset('preset_music', [
+    { step: '分析上传的音乐节拍', node: 'refs', action: 'collect-input' },
+    { step: '选择已有的卡点转场技法', node: 'capability', action: 'select-technique' },
+    { step: '按节拍合成画面', node: 'create', action: 'compose' },
+  ], [{ kind: 'asset', label: '背景音乐', required: true }])
+
+  // wallstreet-explainer：只有素材步骤，没有技法步骤 → 不应该画出 capability 节点
+  const explainer = makePreset('preset_explainer', [
+    { step: '核对数据来源表格', node: 'refs', action: 'collect-input' },
+    { step: '渲染解读动画', node: 'create', action: 'render' },
+  ], [{ kind: 'text', label: '数据表格', required: true }])
+
+  // guizang-product-video-skill：没有素材步骤也没有技法步骤 → 都不画，只剩固定四节点
+  const bare = makePreset('preset_bare', [
+    { step: '明确产品卖点', node: 'prompt', action: 'define-intent' },
+    { step: '制作产品展示画面', node: 'create', action: 'compose' },
+  ])
+
+  const musicGraph = bindingMod.buildGraphFromSkillPreset(music)
+  const explainerGraph = bindingMod.buildGraphFromSkillPreset(explainer)
+  const bareGraph = bindingMod.buildGraphFromSkillPreset(bare)
+
+  const typesOf = (g) => g.nodes.map((n) => n.type).sort()
+  assert.deepEqual(typesOf(musicGraph), ['capability', 'create', 'delivery', 'prompt', 'refs', 'review'])
+  assert.deepEqual(typesOf(explainerGraph), ['create', 'delivery', 'prompt', 'refs', 'review'])
+  assert.deepEqual(typesOf(bareGraph), ['create', 'delivery', 'prompt', 'review'])
+
+  // 三套图的节点类型集合必须两两不同：这正是之前缺失的行为（三者曾完全一样）
+  assert.notDeepEqual(typesOf(musicGraph), typesOf(explainerGraph))
+  assert.notDeepEqual(typesOf(explainerGraph), typesOf(bareGraph))
+  assert.notDeepEqual(typesOf(musicGraph), typesOf(bareGraph))
+
+  // 节点卡上要能看到真实步骤文本（mappedSteps），不是空壳
+  assert.deepEqual(
+    musicGraph.nodes.find((n) => n.type === 'capability').params.mappedSteps,
+    ['选择已有的卡点转场技法'],
+  )
+  assert.deepEqual(
+    musicGraph.nodes.find((n) => n.type === 'create').params.mappedSteps,
+    ['按节拍合成画面'],
+  )
+  assert.deepEqual(
+    explainerGraph.nodes.find((n) => n.type === 'refs').params.mappedSteps,
+    ['核对数据来源表格'],
+  )
+
+  // capability 节点存在时必须真的接进了画布（有连线进 create），不是孤立摆件
+  const capEdge = musicGraph.edges.find((e) => e.source === 'n-capability' && e.target === 'n-create')
+  assert.ok(capEdge, 'capability 节点必须连到制作节点，否则画了也没用')
+})

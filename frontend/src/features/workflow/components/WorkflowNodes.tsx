@@ -94,6 +94,9 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
   const promptText = String(p.text ?? '').trim()
   const cap = data.capability
   const running = data.status === 'running'
+  /* 这个节点归到的 skill 真实步骤（buildGraphFromSkillPreset 按 stepMapping 填的）：
+     不同 skill 导入同一套骨架时，这是节点卡上唯一能看出真实差异的地方。 */
+  const mappedSteps = Array.isArray(p.mappedSteps) ? p.mappedSteps.map(String).filter(Boolean) : []
   const facts = (items: unknown[]) => {
     const list = items.filter((x) => x !== undefined && x !== null && String(x).trim() !== '').map(String)
     return list.length ? <span className="wfn-facts">{list.map((item, i) => <span key={i}>{item}</span>)}</span> : null
@@ -161,6 +164,12 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
         {data.status !== 'idle' && <NodeState status={data.status} label={data.executionLabel}/>}
       </div>
       {stage}
+      {mappedSteps.length > 0 && (
+        <ul className="wfn-steps" aria-label="来自技能的步骤">
+          {mappedSteps.slice(0, 4).map((s, i) => <li key={i}>{s}</li>)}
+          {mappedSteps.length > 4 && <li className="wfn-steps-more">还有 {mappedSteps.length - 4} 项…</li>}
+        </ul>
+      )}
       <Ports node={pseudoNode}/>
     </div>
   )

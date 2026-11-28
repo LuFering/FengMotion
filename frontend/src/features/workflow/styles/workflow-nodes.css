@@ -286,8 +286,42 @@ html:not([data-theme]) .wfe .wfn {
 .wfe .wfn-blocked { margin: 0; color: var(--bad); font-size: 11px; line-height: 1.55; }
 .wfe .wfn-gate .wfn-paper { gap: 6px; }
 
+/* 来自 skill 的真实步骤：同一套骨架下，不同 skill 导入后唯一能看出内容差异的地方
+   （buildGraphFromSkillPreset 按 stepMapping 填的 mappedSteps）。只读列表，不是可编辑配置。 */
+.wfe .wfn-steps {
+  margin: 8px 10px 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.wfe .wfn-steps li {
+  position: relative;
+  overflow: hidden;
+  padding: 2px 0 2px 11px;
+  color: var(--tx2);
+  font-size: 10.5px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wfe .wfn-steps li::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 1px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--acc) 55%, transparent);
+}
+
+.wfe .wfn-steps-more { color: var(--tx3); font-style: italic; }
+.wfe .wfn-steps-more::before { display: none; }
+
 /* 缩小到 55% 以下：只留头部和端口，画面窗口收起 */
 .wfe-canvas[data-compact] .wfn-window { display: none; }
+.wfe-canvas[data-compact] .wfn-steps { display: none; }
 .wfe-canvas[data-compact] .wfn-ports { padding-top: 0; }
 
 /* ── Tactile：墨线卡片、硬阴影；选中整圈信号黄 ── */
