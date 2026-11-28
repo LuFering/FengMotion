@@ -246,6 +246,9 @@ public class SourceDraftService {
                 +"上一轮进度如有在 .fengmotion/integrations/previous-progress.json。本轮必须将实际进度写入 .fengmotion/skill-progress.json：{integrationRevision,stepId,state:'working'|'awaiting_user'|'ready',artifacts:[项目相对文件路径]}。"
                 +"不要为满足流程编造完成记录。正在等待用户时必须返回提问卡，不能直接出整片。辅助技能可继续通过library.mjs按需搜索。"
                 +"网页制作如有driver，使用 `.fengmotion/integrations/"+description.skillId()+".driver.json` 作为native-adapter --driver-file，不再按仓库名字选择接法。"
+                +"若已配置共享工具，Python与原生页面构建依赖由FENGMOTION_SKILL_PYTHON、FENGMOTION_SKILL_NODE_MODULES传入；Remotion自检仍用项目指引中平台的FENGMOTION_NODE_MODULES，二者用途不同。"
+                +"已找到的配套字体等resource-file/resource-dir只读放入.fengmotion/skill-resources；目录资源须连同CSS引用文件完整复制到本片public需要的位置，不能修改原始包。"
+                +"requirements.when表示选用该条件分支时必须满足；基础检查通过不等于这些分支已验证。若本轮需要该分支，先核对依赖、模型/服务和用户输入，再执行。"
                 +"reviewChecks是待执行的检查清单，文件存在和技术能运行均不代表视觉、内容、听感已经验收。\n";
     }
 

@@ -78,4 +78,39 @@ class SkillIntegrationServiceTest {
         result=service.check(id,service.save(id,new SkillIntegrationService.Save(result.revision(),helper)).revision());
         assertTrue(result.executionReady());
     }
+    @Test void branchRequirementsStayVisibleWithoutFalselyPassingOrBlockingUnrelatedModes() throws Exception {
+        var spec=spec("video","remotion");
+        spec.withArray("requirements").addObject().put("kind","command").put("name","missing-caption-tool-987").put("required",true).put("when","需要自动识别歌词时");
+        var checked=service.check(id,service.save(id,new SkillIntegrationService.Save(0,spec)).revision());
+        assertTrue(checked.executionReady());assertTrue(checked.checks().stream().anyMatch(c->c.id().equals("requirement-0")&&c.status().equals("unverified")&&c.message().contains("使用条件")));
+        assertNotNull(service.requireExecutable(id,checked.revision()));
+    }
+    @Test void resourceDirectoryCopiesCssAndFontsAndRejectsMissingOrUnsafeResources() throws Exception {
+        Path resources=Files.createDirectories(temp.resolve("resources/fonts/example/files"));
+        Files.writeString(resources.resolve("face.woff2"),"font-bytes");
+        Files.writeString(resources.getParent().resolve("400.css"),"@font-face{src:url(./files/face.woff2)}");
+        Path config=temp.resolve("runtime.json");Files.writeString(config,json.writeValueAsString(java.util.Map.of("resources",resources.getParent().getParent().getParent().toString())));
+        var runtime=new com.fengmotion.server.common.SkillRuntimeEnvironment();org.springframework.test.util.ReflectionTestUtils.setField(runtime,"config",config.toString());service.setRuntime(runtime);
+        var spec=spec("video","remotion");spec.withArray("requirements").addObject().put("kind","resource-dir").put("name","fonts/example").put("required",true);
+        var checked=service.check(id,service.save(id,new SkillIntegrationService.Save(0,spec)).revision());assertTrue(checked.executionReady());
+        Path workspace=Files.createDirectories(temp.resolve("candidate"));service.install(workspace,checked,catalog.find(id).orElseThrow());
+        Path copied=workspace.resolve(".fengmotion/skill-resources/fonts/example");
+        assertEquals("font-bytes",Files.readString(copied.resolve("files/face.woff2")));
+        assertEquals(Files.readString(resources.getParent().resolve("400.css")),Files.readString(copied.resolve("400.css")));
+        Files.createSymbolicLink(resources.resolve("escape.woff2"),config);
+        assertEquals("integration_environment_changed",assertThrows(ApiException.class,()->service.requireExecutable(id,checked.revision())).getCode());
+        Files.delete(resources.resolve("escape.woff2"));Files.delete(resources.resolve("face.woff2"));Files.delete(resources.getParent().resolve("400.css"));
+        assertThrows(ApiException.class,()->service.install(temp.resolve("missing-candidate"),checked,catalog.find(id).orElseThrow()));
+    }
+    @Test void nativePackageCheckUsesTheRuntimeActuallyChosenByTheAdapter() throws Exception {
+        Path modules=Files.createDirectories(temp.resolve("host-node/node_modules"));Path config=temp.resolve("runtime.json");
+        Files.writeString(config,json.writeValueAsString(java.util.Map.of("nodeModules",modules.toString())));
+        var runtime=new com.fengmotion.server.common.SkillRuntimeEnvironment();org.springframework.test.util.ReflectionTestUtils.setField(runtime,"config",config.toString());service.setRuntime(runtime);
+        var spec=spec("video","native-page");spec.set("driver",json.readTree("{\"schemaVersion\":1,\"seek\":{\"path\":\"movie.draw\",\"timeUnit\":\"seconds\"}}"));
+        spec.withArray("requirements").addObject().put("kind","node-package").put("name","custom-motion").put("required",true);
+        var first=service.check(id,service.save(id,new SkillIntegrationService.Save(0,spec)).revision());assertFalse(first.executionReady());
+        Files.createDirectories(modules.resolve("custom-motion"));Files.writeString(modules.resolve("custom-motion/package.json"),"{}");
+        assertTrue(service.check(id,first.revision()).executionReady());
+    }
+
 }

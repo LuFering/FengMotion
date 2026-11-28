@@ -32,7 +32,7 @@ SkillIntegration {
   source: { packageId, commitSha, skillPath, contentHash }
   spec: SkillIntegrationSpec
   checks: Check[]
-  executionReady: boolean        // 服务端声明执行侧已就绪；不等于本机试运行通过
+  executionReady: boolean        // 无条件必需项已核对；不等于条件分支、试运行或质量通过
   checkedAt: string | null       // ISO 时间
 }
 
@@ -51,7 +51,7 @@ SkillIntegrationSpec {
   }
   inputs: { id, label, kind: 'text'|'audio'|'video'|'image'|'file', required: boolean }[]
   steps: { id, title, instruction, sourceRef: string, outputs: string[], checkpoint: boolean }[]
-  requirements: { kind: 'command'|'node-package'|'python-package'|'file'|'service', name, required: boolean }[]
+  requirements: { kind: 'command'|'node-package'|'python-package'|'file'|'resource-file'|'resource-dir'|'service', name, required: boolean, when?: string }[]
   reviewChecks: { id, label, sourceRef: string }[]
   outputs: { kind: 'video'|'audio'|'captions'|'report'|'image'|'project', label }[]
   tracks: 'runtime' | 'declared' | 'none' | 'unknown'
@@ -105,3 +105,10 @@ POST `/projects/{id}/skill-integration/check`：只在用户明确点击后运�
 ## 7. 辅助能力检索
 
 主工作流选择不会过滤检索范围，见[检索原文与采用](retrieval-source.md)。搜索、读取和AI声明采用分开记录；不能从有轨道或有MP4反推使用了某技能。
+
+## 8. 工具环境、条件分支与配套资源（2026-11-28）
+
+- `when`是原文定义的适用条件，不将必要工具降为可选。无条件的required缺失阻止基础就绪；条件项缺失仍显示unverified，使用该分支前AI必须核对模型、服务与输入。当前不从自然语言自动判定分支，不能把executionReady当全功能已通过。
+- 可配置`fengmotion.skill-runtime.config`，JSON字段`python`、`nodeModules`、`browser`、`resources`均为宿主机绝对路径。它不来自导入包。检查和Agent进程均使用同一Python及原生Node环境；Remotion平台渲染继续使用平台依赖目录。
+- `resource-file` / `resource-dir`名称相对配置的resources根；目录保留内部相对层级，复制到候选`.fengmotion/skill-resources/`，不修改原始包。字体CSS须声明包含其字体文件的目录。路径越界、符号链接、特殊文件及单文件10MiB/目录128MiB/5000文件超限拒绝；执行前重查，必需资源丢失不静默跳过。
+- 上述状态不保证字体许可、配音服务可用、ASR/抠像模型权重已下载或最终作品质量；这些保持独立验证。

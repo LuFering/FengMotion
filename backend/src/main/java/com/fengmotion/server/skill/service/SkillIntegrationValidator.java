@@ -29,14 +29,15 @@ public final class SkillIntegrationValidator {
             for (var output : array(step,"outputs",30)) if (!output.isTextual() || output.asText().isBlank() || output.asText().length()>300) fail("步骤产物说明无效");
         }
         for (var requirement : array(spec,"requirements",100)) {
-            object(requirement,Set.of("kind","name","required"));
-            choice(requirement,"kind","command","node-package","python-package","file","service");
+            object(requirement,Set.of("kind","name","required","when"));
+            choice(requirement,"kind","command","node-package","python-package","file","service","resource-file","resource-dir");
+            if(requirement.has("when"))text(requirement,"when",500);
             text(requirement,"name",300); bool(requirement,"required");
             String kind=requirement.path("kind").asText(), name=requirement.path("name").asText();
             if (kind.equals("command") && !name.matches("[A-Za-z0-9][A-Za-z0-9._+-]{0,80}")) fail("工具名只填写名称，不填写执行命令");
             if (kind.equals("node-package") && !name.matches("(@[A-Za-z0-9_.-]+/)?[A-Za-z0-9][A-Za-z0-9_.-]*")) fail("Node依赖应填写包名");
             if (kind.equals("python-package") && !name.matches("[A-Za-z_][A-Za-z0-9_]*")) fail("Python依赖应填写模块名");
-            if (kind.equals("file")) relative(name);
+            if (kind.equals("file")||kind.equals("resource-file")||kind.equals("resource-dir")) relative(name);
         }
         for (var review : array(spec,"reviewChecks",60)) {
             object(review,Set.of("id","label","sourceRef"));id(review);text(review,"label",500);text(review,"sourceRef",600);reference(review.path("sourceRef").asText());

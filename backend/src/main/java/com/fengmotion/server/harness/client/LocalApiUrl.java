@@ -20,6 +20,9 @@ public class LocalApiUrl implements ApplicationListener<WebServerInitializedEven
     public static final String ENV = "FENGMOTION_API_URL";
 
     private volatile String url;
+    private com.fengmotion.server.common.SkillRuntimeEnvironment runtime;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setRuntime(com.fengmotion.server.common.SkillRuntimeEnvironment runtime){this.runtime=runtime;}
 
     @Override
     public void onApplicationEvent(WebServerInitializedEvent event) {
@@ -37,6 +40,7 @@ public class LocalApiUrl implements ApplicationListener<WebServerInitializedEven
      * <p>没有地址时连继承来的同名变量也删掉：留一个别处的旧值，比没有更容易把 agent 引到错的进程上。</p>
      */
     public void applyTo(Map<String, String> environment) {
+        if(runtime!=null)runtime.applyTo(environment);
         String value = url;
         if (value == null) environment.remove(ENV);
         else environment.put(ENV, value);

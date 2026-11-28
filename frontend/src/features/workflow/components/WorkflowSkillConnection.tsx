@@ -42,7 +42,7 @@ export function WorkflowSkillConnection({ workflow }: { workflow: WorkflowDef })
       {error?<p role="alert">{error}<Button variant="ghost" size="sm" onClick={()=>setTick(t=>t+1)}>重新读取</Button></p>:fact?<ol>
         {fact.spec.steps.map(step=><li key={step.id}><strong>{step.title}</strong>{step.checkpoint&&<span> · 等你确认</span>}<p>{step.instruction}</p><small>原文：{step.sourceRef}</small></li>)}
       </ol>:<p role="status">正在读取…</p>}
-      {fact&&<p>{fact.executionReady?'运行条件已核对；实际工程仍需试运行。':'接入说明尚待核对，不能据此认定完整可用。'} 修改说明后需重新应用到项目才生效。</p>}
+      {fact&&<p>{fact.executionReady?'基础运行条件已核对；按需使用的分支和实际作品仍需验证。':'接入说明尚待核对，不能据此认定完整可用。'} 修改说明后需重新应用到项目才生效。</p>}
       {current?.progress&&<p>当前步骤：{fact?.spec.steps.find(s=>s.id===current.progress?.stepId)?.title||current.progress.stepId} · {current.progress.state==='awaiting_user'?'等待你确认':current.progress.state==='ready'?'AI已交出本轮成果':'制作中'}（不是质量验收结论）</p>}
       {current?.runtime&&<div role="status"><p>{current.runtime.stale?'工程已经变化，上次技术检查已过期。':'工程技术检查记录'}</p><ul>{current.runtime.checks.map((c,i)=><li key={i}>{c.label}：{c.status==='passed'?'已通过':c.status==='missing'?'待处理':'未核实'} · {c.message}</li>)}</ul></div>}
       {!!current?.usageRecords?.length&&<details><summary>辅助能力采用记录（AI说明，需审片核对）</summary><ul>{current.usageRecords.map((u,i)=><li key={i}>{u.id} → {u.file}：{u.reason}</li>)}</ul></details>}

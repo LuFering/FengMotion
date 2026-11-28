@@ -32,7 +32,7 @@ function relativePath(value, label) {
 
 /** Resolve the installed FengMotion runtime; no global package lookup or install fallback. */
 export function resolveSharedNodeModules(explicit) {
-  const configured = explicit?.trim() || process.env.FENGMOTION_NODE_MODULES?.trim()
+  const configured = explicit?.trim() || process.env.FENGMOTION_SKILL_NODE_MODULES?.trim() || process.env.FENGMOTION_NODE_MODULES?.trim()
   const resolved = configured ? path.resolve(configured) : path.resolve(TOOL_DIR, '../../node_modules')
   if (!existsSync(resolved)) throw new Error(`shared_runtime_unavailable: 找不到共享 node_modules ${resolved}；设置 FENGMOTION_NODE_MODULES 后重试，不要 npm install`)
   return resolved

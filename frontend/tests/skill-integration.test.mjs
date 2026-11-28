@@ -83,6 +83,14 @@ test('API 包装：412 变成 precondition_failed，界面据此走「重新读�
   )
 })
 
+test('条件依赖保留条件文字，目录资源不降为单个CSS文件', () => {
+  const items = [{kind: 'resource-dir', name: 'fonts/custom-family', required: true, when: '使用此画风时'}]
+  const parsed = draftMod.parseAdvancedSection('requirements', JSON.stringify(items))
+  assert.deepEqual(parsed.problems, [])
+  assert.deepEqual(parsed.value, items)
+  assert.ok(draftMod.parseAdvancedSection('requirements', JSON.stringify([{...items[0], when: ''}])).problems.length)
+})
+
 test('草稿脏态只看 spec：服务端 revision / checks 变化不算用户改动', () => {
   const saved = apiMod.emptyIntegrationSpec()
   assert.equal(draftMod.isIntegrationDirty(saved, draftMod.draftFrom(integrationFixture())), false)
@@ -173,7 +181,8 @@ test('面板首屏：说明原文不改、未试运行、不显示「已检查 /
   const html = renderToStaticMarkup(createElement(Panel, { skillId: 'pkg_1.music', skillName: '音乐视频', skillPath: 'skills/music/SKILL.md' }))
   assert.match(html, /正在读取接入说明/)
   assert.match(html, /原文保留在技能包里/)
-  assert.match(html, /实际工程还没有试运行过这个技能/)
+  assert.match(html, /这份说明不代表实际作品已经验证/)
+  assert.doesNotMatch(html, /实际工程还没有试运行过/)
   assert.match(html, /接入说明 ·|音乐视频|skills\/music\/SKILL\.md/)
   assert.doesNotMatch(html, /已检查/)
   assert.doesNotMatch(html, /已试运行/)

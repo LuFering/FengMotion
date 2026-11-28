@@ -27,7 +27,7 @@ export interface AdvancedSectionDef {
 
 export const ADVANCED_SECTIONS: AdvancedSectionDef[] = [
   { key: 'inputs', title: '输入', hint: '每项 {id,label,kind: text|audio|video|image|file,required}' },
-  { key: 'requirements', title: '依赖条件', hint: '每项 {kind: command|node-package|python-package|file|service,name,required}' },
+  { key: 'requirements', title: '依赖条件', hint: '每项 {kind: command|node-package|python-package|file|resource-file|resource-dir|service,name,required,when?}；when说明使用该分支时必须满足的条件' },
   { key: 'reviewChecks', title: '自检项', hint: '每项 {id,label,sourceRef}；只是提醒，不是验收结果' },
   { key: 'outputs', title: '产物', hint: '每项 {kind: video|audio|captions|report|image|project,label}' },
 ]
@@ -99,7 +99,8 @@ export function parseAdvancedSection(section: IntegrationJsonSection, text: stri
         requireBoolean(item, 'required', at, problems)
         break
       case 'requirements':
-        requireString(item, 'kind', at, problems, ['command', 'node-package', 'python-package', 'file', 'service'])
+        requireString(item, 'kind', at, problems, ['command', 'node-package', 'python-package', 'file', 'service', 'resource-file', 'resource-dir'])
+        if (item.when !== undefined) requireString(item, 'when', at, problems)
         requireString(item, 'name', at, problems)
         requireBoolean(item, 'required', at, problems)
         break

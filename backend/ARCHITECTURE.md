@@ -5,6 +5,9 @@
 完整的运行链路、接口/数据地图、并发边界与缺口见 [SYSTEM_MAP.md](SYSTEM_MAP.md)；后续功能、优化、文档和测试的开发方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。本页继续维护目录和职责约定，避免重复充当接口规范。
 
 ## 运行边界
+2026-11-28增量：`common.SkillRuntimeEnvironment`读取显式本机工具配置（不读取技能提供的任意命令），由`InstalledToolProbe`与`harness.client.LocalApiUrl`复用。`skill`负责条件核对及候选副本资源复制；`render`保留独立Remotion运行时，不将原生构建库误作平台渲染库。
+
+
 
 后端是 Java 21 / Spring Boot 模块化单体，使用 SQLite，默认监听 `127.0.0.1:8080`，API 前缀为 `/api`。Java 负责业务编排与持久化，Node.js / Remotion 负责渲染，DSH 和本机原生引擎负责模型执行。
 

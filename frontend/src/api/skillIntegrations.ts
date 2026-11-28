@@ -13,7 +13,7 @@ export type SkillIntegrationStatus = 'draft' | 'checked'
 export type SkillIntegrationPurpose = 'video' | 'helper' | 'unknown'
 export type SkillIntegrationExecution = 'native-page' | 'remotion' | 'tool' | 'unknown'
 export type SkillIntegrationInputKind = 'text' | 'audio' | 'video' | 'image' | 'file'
-export type SkillIntegrationRequirementKind = 'command' | 'node-package' | 'python-package' | 'file' | 'service'
+export type SkillIntegrationRequirementKind = 'command' | 'node-package' | 'python-package' | 'file' | 'service' | 'resource-file' | 'resource-dir'
 export type SkillIntegrationOutputKind = 'video' | 'audio' | 'captions' | 'report' | 'image' | 'project'
 export type SkillIntegrationTrack = 'runtime' | 'declared' | 'none' | 'unknown'
 export type SkillIntegrationCheckStatus = 'passed' | 'missing' | 'unverified'
@@ -58,6 +58,8 @@ export interface SkillIntegrationRequirement {
   kind: SkillIntegrationRequirementKind
   name: string
   required: boolean
+  /** Required when this source-defined branch is selected; not silently treated as globally optional. */
+  when?: string
 }
 
 export interface SkillIntegrationReviewCheck {
@@ -155,7 +157,7 @@ export const checkProjectSkillIntegration=(projectId:string)=>studioHttpApi().ht
 export const PURPOSE_LABEL: Record<SkillIntegrationPurpose, string> = { video: '做视频', helper: '辅助能力', unknown: '还没确定' }
 export const EXECUTION_LABEL: Record<SkillIntegrationExecution, string> = { 'native-page': '原生网页', remotion: 'Remotion', tool: '工具 / 脚本', unknown: '还没确定' }
 export const INPUT_KIND_LABEL: Record<SkillIntegrationInputKind, string> = { text: '文字', audio: '音频', video: '视频', image: '图片', file: '文件' }
-export const REQUIREMENT_KIND_LABEL: Record<SkillIntegrationRequirementKind, string> = { command: '命令', 'node-package': 'npm 包', 'python-package': 'Python 包', file: '文件', service: '服务' }
+export const REQUIREMENT_KIND_LABEL: Record<SkillIntegrationRequirementKind, string> = { command: '命令', 'node-package': 'npm 包', 'python-package': 'Python 包', file: '包内文件', service: '服务', 'resource-file': '配套文件', 'resource-dir': '配套资源目录' }
 export const OUTPUT_KIND_LABEL: Record<SkillIntegrationOutputKind, string> = { video: '视频', audio: '音频', captions: '字幕', report: '报告', image: '图片', project: '工程' }
 export const TRACK_LABEL: Record<SkillIntegrationTrack, string> = { runtime: '运行时生成', declared: '原文声明', none: '不需要', unknown: '还没确认' }
 export const CHECK_STATUS_LABEL: Record<SkillIntegrationCheckStatus, string> = { passed: '已满足', missing: '缺条件', unverified: '未核实' }

@@ -213,7 +213,7 @@ export function SkillIntegrationPanel(props: PanelProps) {
           <span>这里只记做法，不改 <code>{skillPath}</code>。</span>
         </p>
         <p className="sip-warn" role="note">
-          <UiIcon icon={SemIcons.warning} size="xs" />实际工程还没有试运行过这个技能。
+          <UiIcon icon={SemIcons.warning} size="xs" />这份说明不代表实际作品已经验证。
         </p>
       </div>
 
@@ -432,7 +432,7 @@ function StatusBar({ fact, dirty }: { fact: SkillIntegration; dirty: boolean }) 
     <dl className="sip-status">
       <div><dt>说明</dt><dd data-status={fact.status}>{fact.status === 'checked' ? '已检查' : '草稿'}{dirty && ' · 有未保存改动'}</dd></div>
       <div><dt>版本</dt><dd className="tabular-nums">第 {fact.revision} 版</dd></div>
-      <div><dt>执行</dt><dd data-ready={fact.executionReady}>{fact.executionReady ? '服务端标记可执行' : '还不可执行'}</dd></div>
+      <div><dt>条件</dt><dd data-ready={fact.executionReady}>{fact.executionReady ? '基础条件已核对' : '基础条件待核对'}</dd></div>
       <div><dt>来源</dt><dd className="sip-hash" title={fact.source.contentHash}>@{fact.source.commitSha.slice(0, 7)} · {fact.source.skillPath}</dd></div>
     </dl>
   )
@@ -525,7 +525,7 @@ function ChecksList({ checks, checkedAt, executionReady }: { checks: SkillIntegr
         </ul>
       )}
       <p className="sip-muted">
-        {executionReady ? '服务端认为执行侧已就绪，但这不等于在本机跑通过。' : '检查只核对静态信息与环境，不运行任何脚本，也不代表已经能做片。'}
+        {executionReady ? '基础条件已核对；按需使用的分支仍要单独确认，也不代表已经做出合格作品。' : '检查只核对说明与环境，不运行技能脚本，也不代表已经能做片。'}
       </p>
     </section>
   )

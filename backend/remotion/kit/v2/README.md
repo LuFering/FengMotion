@@ -207,3 +207,7 @@ window.fengmotionTimeline = {
 仅解析安全的全局自有属性路径，不执行字符串表达式或原型链getter；明确等待Promise或调用就绪函数，保留异步seek及错误传播。同一文件的driver不能与旧handler/timeUnit混用。缺就绪、拒绝、超时和非法路径均明确失败。
 
 已用未知命名的movie.drawFrame和stage.paint在Chromium及短MP4实测秒/毫秒与异步驱动；这验证驱动能力，不表示任意skill自动完整兼容。原生timeline声明、画面元素映射和声音仍各自验证。
+
+### 本机共享技能工具（2026-11-28）
+
+原生构建依赖优先级为显式`--node-modules`、`FENGMOTION_SKILL_NODE_MODULES`、平台`FENGMOTION_NODE_MODULES`。平台Remotion渲染仍用原平台目录；不要把只含上游构建工具的目录交给Remotion。修改现有影片时以`src/native/<name>/source`重建；外部`--source --update`明确替换保留源码，不是合并补丁。构建缓存目录是可丢弃暂存信息，不作为版本产物身份。

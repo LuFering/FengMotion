@@ -3,6 +3,9 @@
 本目录维护 Electron 桌面壳、打包配置和安装脚本。应用界面与静态资源在 [frontend/](../frontend/README.md)，后端在 [backend/](../backend/README.md)。已有 Linux AppImage、Windows NSIS / portable 和 macOS DMG / ZIP 配置；2026-11-20 这轮安装态验证覆盖本机 Linux，其他平台不据此宣称已通过。实际发布资产以 [Releases](https://github.com/LuFering/FengMotion/releases) 为准。
 
 ## 最近本机更新
+2026-11-28技能重导入：Linux本机可通过`fengmotion.skill-runtime.config`配置共享Python/原生Node/浏览器/字体目录；默认读取用户目录下`.local/share/FengMotion/skill-runtime/runtime.json`。该环境独立于原始skill包及影片快照，不内置进跨平台发行包。本次只验证现有Linux配置；其他机器缺配置时如实显示缺项。已更新本机安装dist/JAR/原生接入工具并核对哈希；桌面窗口本轮未单独重启。详见[技能重新导入核验](../backend/docs/audits/2026-11-28-skill-reimport.md)。
+
+
 
 2026-11-28 R10：源码`b200f45`已更新本机开发态及Linux用户级安装，包含原生影片桥与完整构建依赖；实际安装Electron自带后端已用独立数据验证。三片验收继续，未公开发布。见[R10部署记录](../frontend/docs/dev/2026-11-28-R10本机开发与桌面更新.md)。
 

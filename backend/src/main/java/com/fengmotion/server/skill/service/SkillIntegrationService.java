@@ -38,6 +38,9 @@ public class SkillIntegrationService {
     private final Path nodeModules;
     private SkillIntegrationDraftModel draftModel;
     private com.fengmotion.server.common.InstalledToolProbe tools;
+    private com.fengmotion.server.common.SkillRuntimeEnvironment runtime;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setRuntime(com.fengmotion.server.common.SkillRuntimeEnvironment runtime){this.runtime=runtime;}
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     public void setTools(com.fengmotion.server.common.InstalledToolProbe tools){this.tools=tools;}
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -128,8 +131,12 @@ public class SkillIntegrationService {
         for(var review:spec.path("reviewChecks"))checks.add(referenceCheck(context,review,"检查 "+review.path("label").asText()));
         checks.add(new Check("review","审阅要求",!helper&&spec.path("reviewChecks").isEmpty()?"missing":"passed",spec.path("reviewChecks").isEmpty()?helper?"辅助资料按主流程要求审阅，不强加出片检查":"请列出技能原有的质量检查，不以出片成功替代审片":"已记录质量检查；实际看过、听过需在项目中单独记录"));
         checks.add(new Check("outputs","交付内容",spec.path("outputs").isEmpty()?"missing":"passed",spec.path("outputs").isEmpty()?"请明确这项技能交出什么":"已声明交付内容"));
-        int index=0;for(var requirement:spec.path("requirements"))checks.add(requirement(context,requirement,index++));
         boolean ready=checks.stream().allMatch(c->c.status().equals("passed"));
+        int index=0;for(var requirement:spec.path("requirements")){
+            var checked=requirement(context,requirement,index++,spec.path("execution").asText());checks.add(checked);
+            if(requirement.path("required").asBoolean()&&!requirement.hasNonNull("when")&&!checked.status().equals("passed"))ready=false;
+        }
+        if(spec.path("requirements").findValuesAsText("when").size()>0)checks.add(new Check("conditional","条件分支","unverified","基础接入检查不替代条件分支验证；选用真人、抠像、参考片或其他分支时必须核对对应条件"));
         checks.add(new Check("runtime","实际工程","unverified","未试运行：导入包不等于已生成页面，不能据此判断成片质量或完整编辑能力"));
         SkillIntegration next=new SkillIntegration(skillId,current.revision()+1,"checked",context.source(),spec,List.copyOf(checks),ready,Instant.now().toString());
         write(next);return next;
@@ -144,8 +151,9 @@ public class SkillIntegrationService {
         if(!"checked".equals(value.status())||!value.executionReady())throw new ApiException(HttpStatus.CONFLICT,"integration_not_ready","技能接入说明尚未通过运行条件检查，请在接入说明中处理缺项");
         if(!verifyFiles(context))throw new ApiException(HttpStatus.CONFLICT,"integration_source_changed","原始技能文件已变化，请重新导入并核对接入说明");
         for(int i=0;i<value.spec().path("requirements").size();i++) {
-            Check check=requirement(context,value.spec().path("requirements").get(i),i);
-            if(!check.status().equals("passed"))throw new ApiException(HttpStatus.CONFLICT,"integration_environment_changed",check.message());
+            Check check=requirement(context,value.spec().path("requirements").get(i),i,value.spec().path("execution").asText());
+            var requirement=value.spec().path("requirements").get(i);
+            if(requirement.path("required").asBoolean()&&!requirement.hasNonNull("when")&&!check.status().equals("passed"))throw new ApiException(HttpStatus.CONFLICT,"integration_environment_changed",check.message());
         }
         return value;
     }
@@ -156,6 +164,17 @@ public class SkillIntegrationService {
             Files.createDirectories(dir);Path target=dir.resolve(skill.id()+".json");if(Files.isSymbolicLink(target))throw invalid("接入说明路径不安全");
             Files.writeString(target,json.writerWithDefaultPrettyPrinter().writeValueAsString(description));
             if(description.spec().hasNonNull("driver")){Path driver=dir.resolve(skill.id()+".driver.json");if(Files.isSymbolicLink(driver))throw invalid("驱动说明路径不安全");Files.writeString(driver,description.spec().path("driver").toPrettyString());}
+            Path resourceRoot=workspace.resolve(".fengmotion/skill-resources");
+            if(Files.isSymbolicLink(resourceRoot))throw invalid("配套资源目录不安全");
+            for(var item:description.spec().path("requirements"))if(Set.of("resource-file","resource-dir").contains(item.path("kind").asText())){
+                List<Path> sources=runtime==null?List.of():runtime.resourceFiles(item.path("name").asText(),"resource-dir".equals(item.path("kind").asText()));
+                if(sources.isEmpty()&&item.path("required").asBoolean()&&!item.hasNonNull("when"))throw new ApiException(HttpStatus.CONFLICT,"integration_environment_changed","配套资源已缺失，未能写入工作副本："+item.path("name").asText());
+                for(Path source:sources){
+                    String relative=runtime.path("resources").relativize(source).toString().replace('\\','/');
+                    Path destination=safe(resourceRoot,relative);Files.createDirectories(destination.getParent());
+                    Files.copy(source,destination,StandardCopyOption.REPLACE_EXISTING);destination.toFile().setReadOnly();
+                }
+            }
         }catch(IOException failure){throw io("接入说明未能写入工作副本");}
     }
     private Check referenceCheck(Context context,JsonNode item,String label) {
@@ -169,18 +188,24 @@ public class SkillIntegrationService {
         }catch(IOException|RuntimeException ignored){present=false;}
         return new Check("ref-"+item.path("id").asText(),label,present?"passed":"missing",present?"来源文件存在；执行时仍完整阅读原文":"找不到对应来源或行号："+ref);
     }
-    private Check requirement(Context context,JsonNode item,int index) {
+    private Check requirement(Context context,JsonNode item,int index,String execution) {
         String kind=item.path("kind").asText(),name=item.path("name").asText();boolean required=item.path("required").asBoolean();
+        String when=item.path("when").asText("");
         boolean found=false;
         try {
             if(kind.equals("file"))found=Files.isRegularFile(safe(context.root(),name),LinkOption.NOFOLLOW_LINKS);
+            if(Set.of("resource-file","resource-dir").contains(kind)&&runtime!=null)found=!runtime.resourceFiles(name,kind.equals("resource-dir")).isEmpty();
             if(kind.equals("command"))found=java.util.Arrays.stream(System.getenv().getOrDefault("PATH","").split(java.io.File.pathSeparator))
                     .filter(s->!s.isBlank()).map(s->Path.of(s).resolve(name)).anyMatch(Files::isExecutable);
-            if(kind.equals("node-package")&&nodeModules!=null)found=Files.isRegularFile(nodeModules.resolve(name).resolve("package.json"));
+            if(kind.equals("node-package")){
+                Path modules=runtime!=null&&!"remotion".equals(execution)&&runtime.path("nodeModules")!=null?runtime.path("nodeModules"):nodeModules;
+                found=modules!=null&&Files.isRegularFile(modules.resolve(name).resolve("package.json"));
+            }
+            if(kind.equals("command")&&!found&&runtime!=null&&runtime.path("python")!=null)found=Files.isExecutable(runtime.path("python").getParent().resolve(name));
             if(kind.equals("python-package")&&tools!=null)found=tools.pythonModule(name,storeRoot.getParent());
-        }catch(RuntimeException ignored){found=false;}
-        String status=found?"passed":required?(kind.equals("service")||kind.equals("python-package")?"unverified":"missing"):"passed";
-        return new Check("requirement-"+index,name,status,found?"本机已找到；未执行包内脚本":!required?"可选条件尚未核实，不影响其他步骤":"运行条件尚未满足或未核实："+name);
+        }catch(IOException|RuntimeException ignored){found=false;}
+        String status=found?"passed":!when.isBlank()||!required?"unverified":kind.equals("service")||kind.equals("python-package")?"unverified":"missing";
+        return new Check("requirement-"+index,name,status,(when.isBlank()?"":"使用条件："+when+"。")+(found?"本机已找到；未执行包内脚本":!required?"可选条件尚未核实":"运行条件尚未满足或未核实："+name));
     }
     private Context context(String id) {
         var skill=catalog.find(id).orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"not_found","技能不存在"));
