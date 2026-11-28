@@ -60,6 +60,7 @@ export interface SequenceManifest {
   artifactPath?: string
   detail?: 'sequences' | 'composition' | 'limited' | 'unavailable'
   recovered?: boolean
+  origin?: string
   fps: number
   durationSeconds: number
   tracks: SequenceTrack[]
@@ -129,6 +130,7 @@ export function parseSequenceManifest(input: unknown): SequenceManifest | null {
   }
   const sourceHash = typeof raw.sourceHash === 'string' && raw.sourceHash ? raw.sourceHash : undefined
   return { schemaVersion: 2, ...(sourceHash ? { sourceHash } : {}),
+    ...(typeof raw.origin === 'string' ? {origin: raw.origin} : {}),
     ...(raw.artifactPath ? { artifactPath: raw.artifactPath } : {}),
     ...(raw.detail ? { detail: raw.detail } : {}), ...(raw.recovered ? { recovered: true } : {}),
     fps: raw.fps, durationSeconds: raw.durationSeconds, tracks }

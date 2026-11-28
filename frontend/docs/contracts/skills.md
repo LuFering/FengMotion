@@ -147,3 +147,8 @@
 - 绑定项目的旧`skill-guide.md`只在工作副本替换成本轮来源优先指引，原工程资料保留；旧preset来源不同禁止自动覆盖，报`workflow_binding_conflict`。
 - 前端从`AvailableSkill`直接生成source-skill工作流，`WorkflowDef`保存`sourceSkillId/sourceSkillMeta`，不要求有损映射。显式“应用到项目”先保存并`flushLocalDocuments()`再绑定；选项目、普通保存或查看旧工作流不改默认。
 - 待发送技能按会话持久化，首页按所选项目分开；刷新不能把明确选择改为自动。工作台读取已绑定workflowId，旧定义的updatedAt不能改变当前工作流。
+
+
+## 2026-11-28 主流程与辅助技能分离
+
+指定/沿用技能只确定主流程，不构成辅助库白名单。CreateAgentRunner每次仍调用CreationReferenceService并安装library工具，检索kind包括technique/capability/skill。导入技能完整包复制保留包内skillPath和同级依赖，不再2MiB静默裁剪；超限明确失败。接入说明独立修订、项目固定版本及生成后检查见[通用接入](skill-integration.md)，原文/源码读取和采用记录见[辅助检索](retrieval-source.md)。

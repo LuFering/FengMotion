@@ -54,6 +54,8 @@ test('NativeFilm waits for original async frames, isolates APIs/storage, coalesc
   await mkdir(path.join(project, 'public/uploads'), {recursive: true})
   await mkdir(original, {recursive: true})
   await writeFile(path.join(project, 'public/uploads/master.wav'), wav(440))
+  await writeFile(path.join(project, 'public/uploads/trim.wav'), wav(330))
+  await writeFile(path.join(project, 'public/uploads/conditional.wav'), wav(220))
   await writeFile(path.join(original, 'html-only.wav'), wav(880))
   await cp(path.join(runtime, 'kit/v2/fonts/NotoSansSC-Regular.subset.woff2'), path.join(original, 'fixture.woff2'))
   await writeFile(path.join(original, 'index.html'), `<!doctype html><html><head><style>
@@ -62,6 +64,7 @@ test('NativeFilm waits for original async frames, isolates APIs/storage, coalesc
   await writeFile(path.join(original, 'timeline.json'), '{"duration":2,"title":"Native fixture"}')
   await writeFile(path.join(original, 'scene.mjs'), `
 window.calls=[];window.parentStorageBlocked=false;window.realApiBlocked=false;window.staticLoaded=false;
+window.fengmotionTimeline={schemaVersion:1,timeUnit:'seconds',durationSeconds:2,tracks:[{id:'shots',name:'原生场景',clips:[{id:'red',name:'红色',kind:'shape',start:0,duration:.5},{id:'green',name:'绿色',kind:'shape',start:.5,duration:1},{id:'blue',name:'蓝色',kind:'shape',start:1.5,duration:.5}]}]};
 localStorage.clear();localStorage.setItem('fixture','isolated');
 try{parent.localStorage.clear()}catch{window.parentStorageBlocked=true}
 window.ready=(async()=>{window.timeline=await (await fetch('timeline.json')).json();await new Promise(r=>setTimeout(r,90));window.staticLoaded=true;try{await fetch('/api/never-call')}catch{window.realApiBlocked=true}})();
@@ -80,9 +83,10 @@ window.renderAt=async(seconds)=>{await window.ready;await new Promise(r=>setTime
   await writeFile(path.join(upstreamCopy, 'song.js'), '// Optional analysis absent in template validation; original tempo fallback remains in use.\n')
   await writeFile(path.join(upstreamCopy, 'lyrics.js'), '// No user lyrics in this technical template validation.\n')
   const upstreamManifest = await prepareNativeSource({projectDir: project, sourceDir: upstreamCopy, name: 'music-mv', profile: 'music-mv'})
-  await writeFile(path.join(project, 'src/index.tsx'), `import React from 'react';import {Composition,registerRoot} from 'remotion';import {NativeFilm} from '@fengmotion/kit';import {NativeScene} from './native/fixture/NativeScene';import {NativeScene as UpstreamScene} from './native/music-mv/NativeScene';
+  await writeFile(path.join(project, 'src/index.tsx'), `import React from 'react';import {Composition,registerRoot,Audio,Sequence,useCurrentFrame,staticFile} from 'remotion';import {NativeFilm} from '@fengmotion/kit';import {NativeScene} from './native/fixture/NativeScene';import {NativeScene as UpstreamScene} from './native/music-mv/NativeScene';
+const AudioScope=()=>{const f=useCurrentFrame();return <><Audio src={staticFile('uploads/master.wav')}/><Sequence from={6} durationInFrames={12}><Audio src={staticFile('uploads/trim.wav')} trimBefore={3}/></Sequence>{f>=12&&f<18?<Audio src={staticFile('uploads/conditional.wav')}/>:null}</>};
 const Failure=({page})=><NativeFilm src={'native/'+page+'.html'} readyTimeoutMs={1000} seekTimeoutMs={500}/>;
-registerRoot(()=><><Composition id="Fixture" component={NativeScene} width={640} height={360} fps={12} durationInFrames={24}/><Composition id="Upstream" component={UpstreamScene} width={640} height={360} fps={12} durationInFrames={144}/>{['missing','reject','timeout','ready-reject'].map(page=><Composition key={page} id={page} component={Failure} defaultProps={{page}} width={640} height={360} fps={12} durationInFrames={24}/>)}</>);
+registerRoot(()=><><Composition id="AudioScope" component={AudioScope} width={640} height={360} fps={12} durationInFrames={24}/><Composition id="Fixture" component={NativeScene} width={640} height={360} fps={12} durationInFrames={24}/><Composition id="Upstream" component={UpstreamScene} width={640} height={360} fps={12} durationInFrames={144}/>{['missing','reject','timeout','ready-reject'].map(page=><Composition key={page} id={page} component={Failure} defaultProps={{page}} width={640} height={360} fps={12} durationInFrames={24}/>)}</>);
 `)
   await writeFile(path.join(project, 'film.config.json'), JSON.stringify({entry: 'src/index.tsx', compositionId: 'Fixture', width: 640, height: 360, fps: 12, durationInFrames: 24, kit: 'v2'}))
   const render = async (name, args, expected = 0) => {
@@ -110,6 +114,13 @@ registerRoot(()=><><Composition id="Fixture" component={NativeScene} width={640}
   }
   const media = await render('fixture-mp4', ['--composition', 'Fixture', '--out', path.join(evidence, 'fixture.mp4')])
   assert.equal(media.ok, true)
+  const collected = media.sequences.tracks.flatMap(track => track.clips)
+  assert.deepEqual(collected.filter(clip => ['红色','绿色','蓝色'].includes(clip.name)).map(clip => [clip.name,clip.start,clip.duration]),
+    [['红色',0,.5],['绿色',.5,1],['蓝色',1.5,.5]])
+  assert.ok(collected.some(clip => clip.kind === 'audio' && clip.name === 'master.wav' && clip.start === 0 && clip.duration === 2))
+  const scoped = await render('audio-scope', ['--composition','AudioScope','--out',path.join(evidence,'audio-scope.mp4')])
+  const audioClips = scoped.sequences.tracks.flatMap(t => t.clips).filter(c => c.kind === 'audio')
+  assert.deepEqual(audioClips.map(c => [c.name,c.start,c.duration]).sort(), [['conditional.wav',1,.5],['master.wav',0,2],['trim.wav',.5,1]])
   const probe = await command('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path.join(evidence, 'fixture.mp4')])
   assert.equal(probe.code, 0)
   const streams = JSON.parse(probe.stdout.toString())
@@ -132,6 +143,9 @@ registerRoot(()=><><Composition id="Fixture" component={NativeScene} width={640}
   const playerBundle = path.join(evidence, 'player-bundle')
   await mkdir(playerBundle, {recursive: true})
   await cp(path.join(project, 'public'), path.join(playerBundle, 'public'), {recursive: true})
+  // The stress Player intentionally lasts four seconds; its metadata must match that composition.
+  const playerNative = path.join(playerBundle, 'public/native/fixture/scene.mjs')
+  await writeFile(playerNative, (await readFile(playerNative, 'utf8')).replace('durationSeconds:2,', 'durationSeconds:4,'))
   await build({entryPoints: [playerEntry], bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', outfile: path.join(playerBundle, 'bundle.js'),
     alias: {'@fengmotion/kit': nativeKitEntry}, nodePaths: [nodeModules], loader: {'.woff2': 'file'}, define: {'process.env.NODE_ENV': '"production"'}})
   await writeFile(path.join(playerBundle, 'index.html'), '<!doctype html><html><body style="margin:0"><div id="root"></div><script>window.remotion_staticBase="/public";localStorage.setItem("host-sentinel","preserved");window.nativeMessages=[];addEventListener("message",e=>{if(e.data?.__fengmotionNativeFilm)window.nativeMessages.push(e.data)})</script><script src="/bundle.js"></script></body></html>')

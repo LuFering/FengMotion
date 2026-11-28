@@ -27,6 +27,8 @@ export interface WorkflowDef {
   /** 直接以完整源技能创建；不要求先生成模型摘要映射。 */
   sourceSkillId?: string
   sourceSkillMeta?: SourceSkillMeta
+  /** Reviewed connection notes are pinned; library edits never change an existing workflow silently. */
+  sourceIntegrationRevision?: number
   createdAt: string
   updatedAt: string
   nodes: WfNodeInstance[]

@@ -82,6 +82,10 @@ public class SqliteProjectPurgeRepository implements ProjectPurgeRepository {
         jdbc.update("DELETE FROM project_scene_versions WHERE project_id = ?", projectId);
         jdbc.update("DELETE FROM project_scenes WHERE project_id = ?", projectId);
 
+        /* 项目轨道挂在项目上：先删片段再删轨，满足外键约束。 */
+        jdbc.update("DELETE FROM project_track_clips WHERE project_id = ?", projectId);
+        jdbc.update("DELETE FROM project_tracks WHERE project_id = ?", projectId);
+
         /* 资源引用：这张表记的是「资源 ↔ 谁引用它」，没有 project_id 列。
            项目引用素材时写的是 ref_kind='project'，随项目一起消失；
            而资源之间的引用（素材↔参考片）不动 —— 那是三库自己的关系，

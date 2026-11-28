@@ -174,17 +174,21 @@ class SkillBriefTest {
     }
 
     @Test
-    @DisplayName("保真：技能原文整目录只读进副本（含 references/），大文件跳过并记录；不进源码指纹")
+    @DisplayName("保真：导入技能整包完整复制进副本（含 references/ 与 3MB 演示图，不再跳过）；不进源码指纹")
     void installCopiesOriginalFilesReadOnly() throws Exception {
+        Files.createDirectories(workspace.resolve("src"));
+        Files.writeString(workspace.resolve("src").resolve("Film.tsx"), "export const Film = () => null;\n");
         String before = ProjectSourceFingerprint.compute(workspace);
         var plan = SkillBrief.install(SkillBrief.plan(null, project, catalog), workspace, catalog);
+        // 冻结语义：导入技能的副本根是整包副本，入口 = 副本根.resolve(skillPath)。
         Path dir = workspace.resolve(".fengmotion/skills/promo-video-maker");
         assertEquals(1, plan.listed().size());
+        assertEquals(".fengmotion/skills/promo-video-maker/SKILL.md", SkillBrief.entry(plan.listed().get(0)));
         assertTrue(Files.readString(dir.resolve("references/需求问询.md")).contains("推荐项"));
         assertTrue(Files.isRegularFile(dir.resolve("AGENTS.md")));
         assertFalse(Files.isWritable(dir.resolve("SKILL.md")));
-        assertFalse(Files.exists(dir.resolve("docs/showcase.gif")));
-        assertTrue(Files.readString(dir.resolve("_skipped.txt")).contains("docs/showcase.gif"));
+        assertEquals(3 * 1024 * 1024, Files.size(dir.resolve("docs/showcase.gif")), "大文件不再被裁掉");
+        assertFalse(Files.exists(dir.resolve("_skipped.txt")), "不再静默跳过并记录");
         assertEquals(before, ProjectSourceFingerprint.compute(workspace));
     }
 

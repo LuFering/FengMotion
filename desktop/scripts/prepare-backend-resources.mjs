@@ -321,6 +321,12 @@ function buildFxSources() {
   cpSync(fxShimsSrc, path.join(fxSourcesOut, 'shims'), { recursive: true })
   cpSync(fxTexturesSrc, path.join(fxSourcesOut, 'public', 'textures'), { recursive: true })
   console.log(`  特效源码、垫片与贴图已复制（${(dirSizeBytes(fxSourcesOut) / 1024 / 1024).toFixed(1)} MB）`)
+  const knowledgeSrc=process.env.FENGMOTION_CAPABILITIES_DIR || path.resolve(repoRoot,'..','..','capabilities')
+  const knowledgeOut=path.join(outRoot,'capabilities')
+  if(!existsSync(knowledgeSrc))throw new Error('缺少能力库原文；设置 FENGMOTION_CAPABILITIES_DIR 后再准备完整安装资源')
+  rmSync(knowledgeOut,{recursive:true,force:true})
+  cpSync(knowledgeSrc,knowledgeOut,{recursive:true,filter:(source)=>!path.relative(knowledgeSrc,source).split(path.sep).some(part=>['.git','node_modules','.cache'].includes(part))})
+  console.log('  检索用的组件、动画和风格原文已复制')
 }
 
 /* ── 6. ffmpeg（缩略图与元数据）─────────────────────────── */

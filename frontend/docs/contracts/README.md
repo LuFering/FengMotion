@@ -24,6 +24,7 @@
 | `skill-package.md` | GitHub skill 包导入（固定 commit、只读落盘、不执行）与静态清点 | `SkillPackage`、`SkillInventory` |
 | [skills.md](skills.md) | 技能直接驱动创作：导入即可用、请求 `skill` 字段（自动/指定/沿用/不用）、本轮技能标注、方向样帧与先对齐方向 | `AvailableSkill`、`skill`、`sketches` |
 | `workflow-preset.md` | 从 skill 生成视频类型：映射生成与校验、审阅启用、落地到项目 | `WorkflowPreset`、`PresetMapping` |
+| [skill-integration.md](skill-integration.md) | 技能通用接入说明：草稿保存、静态/环境检查、角色多选（按规划实现，后端并行开发） | `SkillIntegration`、`SkillIntegrationSpec` |
 | [workflow-editor-ui.md](workflow-editor-ui.md) | 工作流界面补充接口：生成预设草稿的后台作业、导入预检、节点执行能力；界面术语 | `MappingJob`、`NodeCapability` |
 | `check.md` | 检查运行、问题项、证据、处理状态、结论派生 | `CheckRun`、`CheckFinding` |
 | `render.md` | 渲染作业、产物、交付状态、验收 | `RenderJob`、`DeliveryState`、`AcceptanceRecord` |
@@ -378,3 +379,5 @@ completed 且有 blocker/major → failed
 3. 检查运行由渲染完成自动触发，还是只允许用户显式发起——影响 `delivery` 的 `missing` 判定。
 4. 验收人 `decidedBy` 的取值：本地用户 ID 还是系统账户 ID。
 5. 工作流定义的 `projectId` 是否允许多项目复用同一份定义（当前类型允许 `null` = 全局模板）。
+
+- [检索原文与辅助能力采用](retrieval-source.md)：主工作流下的原文/源码读取、采用记录与运行资源。

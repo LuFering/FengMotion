@@ -99,7 +99,6 @@
 ### 4.1 时间线
 
 `GET /projects/{projectId}/timeline` → `Timeline`
-
 - `durationMs` 是成片总时长，必须等于 `max(startMs + durationMs)`，不允许另算一套。
 - `source`：`assembly` = 真实组装；`demo` = 演示数据。演示时间轴不得驱动渲染。
 - 片段按 `startMs` 升序返回，同起点按 `track` 升序。
@@ -108,7 +107,24 @@
 
 轨道片段 ID 由轨道 ID 与片段 ID 组合生成，避免不同轨道同名冲突。视频/图形/图片可关联实际场景条目；音频或未建立场景关系的片段 `sceneId:null`（客户端类型接入时须允许null），不能伪造场景。`durationMs` 保留权威成片总时长，最后没有可采集对象时可能大于片段末尾；不要为凑满时长编造空白片段。
 
-### 4.2 场景列表
+### 4.2 项目当前轨道
+
+`GET /projects/{projectId}/tracks` → `{ projectId, tracks[] }`（2026-11-28 起 `已实现`，只读）
+
+```json
+{ "projectId": "…", "tracks": [
+  { "id": "picture", "name": "画面", "kind": "shape", "ordinal": 0, "origin": "project",
+    "clips": [ { "id": "c1", "name": "开场", "kind": "shape", "startMs": 0, "durationMs": 4000 } ] }
+] }
+```
+
+- **与 4.1 的区别**：这里返回的是**项目当前状态**，随编辑变化；4.1 返回的是某一版成片的结构。两者不互相替代，也不应互相推断。
+- `kind` 取值与渲染采集同源：`shape`、`text`、`audio`、`video`、`image`。
+- `origin`：`project` 表示由项目自身建立；`backfill` 表示由历史成片回填，仅作历史参考，不代表当前编辑状态。
+- 项目创建时只建立一条基础画面轨（`id: "picture"`），**不预设轨道数量**；字幕、音乐等轨道随实际内容出现。用这个接口判断「有没有轨」时，一条基础轨就表示"项目已具备时间线"，而不是"这支片只有一条轨"。
+- 尚未建立轨道的旧项目返回空数组，客户端应据此区分「旧数据未回填」与「项目确实无轨」。
+
+### 4.3 场景列表
 
 `GET /projects/{projectId}/scenes` → `Scene[]`（场景数量有限，不分页；超过 500 才改分页）
 
@@ -127,7 +143,7 @@
 
 封面 `/projects/{id}/poster?version=N` 按该版视频SHA-256缓存，原视频替换后不能沿用旧封面；输出 `ETag` 与 `Cache-Control:no-cache`。抽帧采用临时文件，路径/缓存链接拒绝，失败不发布半图，抽帧期间项目不允许物理删除。
 
-### 4.3 场景详情
+### 4.4 场景详情
 
 `GET /projects/{projectId}/scenes/{sceneId}` → `Scene` + 可选 `storyboard`（分镜段对象）。
 

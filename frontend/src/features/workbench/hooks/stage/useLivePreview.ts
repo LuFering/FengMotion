@@ -46,10 +46,13 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
     if (!(seq.duration > 0) || !Number.isFinite(seq.duration)) continue
     const media = seq.type === 'audio' || seq.type === 'video' || seq.type === 'image' ? MEDIA[seq.type] : null
     const depth = depthOf(seq)
+    const native = seq.fmNativeTrack
+    const kind = seq.fmNativeKind ?? (media ? seq.type as SequenceEntry['kind'] : 'shape')
     pending.push({
-      group: media ? media[0] : `场景层 ${depth}`, label: media ? media[0] : `场景层 ${depth}`, numbered: false,
-      category: media ? media[1] : 'scene', order: media ? media[2] : depth,
-      clip: { id: seq.id, name: seq.name, kind: media ? (seq.type as SequenceEntry['kind']) : 'shape', start: seq.from / fps, duration: seq.duration / fps },
+      group: native ? `native:${native.id}` : media ? media[0] : `场景层 ${depth}`,
+      label: native?.name ?? (media ? media[0] : `场景层 ${depth}`), numbered: false,
+      category: kind === 'text' ? 'text' : media ? media[1] : 'scene', order: kind === 'text' ? 500 : media ? media[2] : depth,
+      clip: { id: seq.id, name: seq.name, kind, start: seq.from / fps, duration: seq.duration / fps },
     })
   }
   for (const item of layers) {

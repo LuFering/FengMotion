@@ -30,3 +30,15 @@ test('missing or oversized captures produce an explicit full-film fallback', () 
   assert.equal(fallback.tracks.length, 1)
   assert.equal(fallback.tracks[0].clips[0].duration, 2)
 })
+
+test('native metadata keeps track names and text clips separate from outer sequences', () => {
+  const frames = new Map(Array.from({length: 20}, (_, f) => [f, [
+    {...row('s1', 0, 10), name: '开场', fmNativeTrack: {id: 'movie:shots', name: '场景'}, fmNativeKind: 'shape'},
+    {...row('s2', 10, 10), name: '结尾', fmNativeTrack: {id: 'movie:shots', name: '场景'}, fmNativeKind: 'shape'},
+    {...row('sub', 3, 5), name: '真实字幕', fmNativeTrack: {id: 'movie:subs', name: '字幕'}, fmNativeKind: 'text'},
+  ]]))
+  const manifest = manifestFromFrames(frames, composition)
+  assert.equal(manifest.origin, 'native-runtime')
+  assert.deepEqual(manifest.tracks.map(t => [t.name, t.clips.length]), [['场景', 2], ['字幕', 1]])
+  assert.equal(manifest.tracks[1].clips[0].kind, 'text')
+})

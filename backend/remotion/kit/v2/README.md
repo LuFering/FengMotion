@@ -174,3 +174,36 @@ Wallstreet原仓不附带字体，其ready会等待MiSans、阿里妈妈数黑�
 工作台实时引用检测`data-fengmotion-native-film`，用后台source/frame取真实画面，不能把iframe空壳克隆为黑图。
 每次适配须真实验首/中/尾、异步失败、快速跳帧和音轨。`backend/src/test/native-film.browser.test.mjs`为显式启用的真实Chromium回归；
 技术fixture和上游样板通过不代表最终三片质量已验收。
+
+### 原生时间线元数据
+
+原生页面在readiness完成后暴露`window.fengmotionTimeline`对象或返回该对象的异步函数。数据须来自实际渲染所用的分段/字幕时间结构：
+
+```js
+window.fengmotionTimeline = {
+  schemaVersion: 1, timeUnit: 'seconds', durationSeconds: 10,
+  tracks: [{id: 'shots', name: '场景', clips: [
+    {id: 'opening', name: '开场', kind: 'shape', start: 0, duration: 4},
+    {id: 'result', name: '结果', kind: 'shape', start: 4, duration: 6},
+  ]}],
+}
+```
+
+类型为`shape/text/image/video/audio`，每条轨及其片段使用唯一稳定ID，同轨按时间排序且不重叠；最多60轨/400片段，元数据不超过256KiB。
+桥等待声明完成，校验时长、范围、身份后登记到SequenceManager，实时和正式渲染使用同一来源。声明错误明确失败；没有声明时保留覆盖全片的“原生画面（未提供分段）”。
+标题、Canvas人物和内部DOM不会自动变成独立可直接编辑的图层。轨道片段可用于定位/引用真实时间范围，修改仍通过确认后的AI请求。
+最终根Audio由真实渲染音频注册采集；母带中的音效/配乐不拆成虚构独立轨。
+
+
+### 通用页面驱动（不按仓库名称分派）
+
+新技能使用独立JSON驱动说明：
+
+```json
+{"schemaVersion":1,"seek":{"path":"movie.drawFrame","timeUnit":"seconds"},"ready":{"path":"movie.boot","kind":"promise"}}
+```
+
+`native-adapter.mjs --project . --source <页面目录> --name <主题> --driver-file <JSON路径>`生成NativeScene和持久化driver；旧profile继续兼容。接入说明的版本格式会规范化为NativeFilm内部`{handler,timeUnit,readiness:{path,type}}`。
+仅解析安全的全局自有属性路径，不执行字符串表达式或原型链getter；明确等待Promise或调用就绪函数，保留异步seek及错误传播。同一文件的driver不能与旧handler/timeUnit混用。缺就绪、拒绝、超时和非法路径均明确失败。
+
+已用未知命名的movie.drawFrame和stage.paint在Chromium及短MP4实测秒/毫秒与异步驱动；这验证驱动能力，不表示任意skill自动完整兼容。原生timeline声明、画面元素映射和声音仍各自验证。

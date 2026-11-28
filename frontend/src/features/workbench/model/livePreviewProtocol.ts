@@ -50,6 +50,8 @@ export interface LiveSequence {
   type: string
   from: number
   duration: number
+  fmNativeTrack?: {id: string; name: string}
+  fmNativeKind?: 'shape' | 'text' | 'audio' | 'image' | 'video'
 }
 
 /** 点选后预览窗口报上来的元素信息 */

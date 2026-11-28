@@ -369,3 +369,6 @@ DSH 的 provider 配置与外部会话属于本机引擎；只备份 SQLite 不�
 | 初始化分散 | schema、迁移、LocalStateStore 各有建表 | 在不破坏旧库的前提下统一迁移入口 |
 
 建议后续任务从“用户问题 → 权威数据 → 执行入口 → 提交点 → 失败恢复 → 测试与文档”展开，具体模板和验证矩阵见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
+
+2026-11-28：通用技能说明与辅助检索的新增入口见[架构补充](ARCHITECTURE.md#通用技能与辅助检索2026-11-28)，契约见[接入说明](../frontend/docs/contracts/skill-integration.md)与[检索原文](../frontend/docs/contracts/retrieval-source.md)。

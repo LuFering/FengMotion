@@ -101,6 +101,33 @@ export interface Timeline {
   etag: string
 }
 
+/** 项目当前轨道上的片段（project.md §4.2）：描述「项目现在长什么样」，不是某一版成片的结果。 */
+export interface ProjectTrackClip {
+  id: Id
+  name: string
+  /** 与渲染采集同源：shape / text / audio / video / image。 */
+  kind: 'shape' | 'text' | 'audio' | 'video' | 'image'
+  startMs: number
+  durationMs: number
+}
+
+/** 项目当前的一条轨道。 */
+export interface ProjectTrack {
+  id: Id
+  name: string
+  kind: ProjectTrackClip['kind']
+  ordinal: number
+  /** project = 项目自身建立；backfill = 由历史成片回填，仅作历史参考。 */
+  origin: 'project' | 'backfill'
+  clips: ProjectTrackClip[]
+}
+
+/** `GET /projects/{projectId}/tracks` 的响应。 */
+export interface ProjectTracks {
+  projectId: Id
+  tracks: ProjectTrack[]
+}
+
 export type SceneStatus = 'done' | 'running' | 'waiting' | 'failed' | 'idle' | 'untracked'
 
 /** 场景（通用层叫法）。范式层的「镜头」在 05 期前仍可能出现在实现内部，不进口径。 */

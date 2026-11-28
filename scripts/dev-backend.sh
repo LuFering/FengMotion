@@ -57,6 +57,7 @@ args=(
   "--fengmotion.live-preview.project-dir=$REPO/frontend/live-preview"
   "--fengmotion.workflow.dir=$REPO/frontend/workflow-v0.1.1"
   "--fengmotion.fx.assets-dir=$REPO/frontend/dist/capability-assets"
+  "--fengmotion.retrieval.capabilities-dir=${FENGMOTION_CAPABILITIES_DIR:-$REPO/../capabilities}"
 )
 [[ -x "$HOME/.local/bin/dsh" ]] && args+=("--fengmotion.harness.bin=$HOME/.local/bin/dsh")
 # 素材缩略图用桌面安装里那份 ffmpeg（系统未必装了）

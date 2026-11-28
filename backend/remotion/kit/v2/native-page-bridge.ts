@@ -4,16 +4,18 @@
  * 这段小模板由平台注入，不包含任何第三方实现。项目原有 Canvas / DOM / React 页面保持原样，
  * 只需显式暴露 window.renderAt(tMs)，或由创作方显式选择 window.seek(tMs) 适配器。
  */
+import {resolveNativeDriver, type NativePageDriver, type NativePageTimeUnit} from './native-driver-contract.ts'
+export type {NativePageDriver, NativePageTimeUnit} from './native-driver-contract.ts'
 export type NativePageHandler = 'renderAt' | 'seek'
-export type NativePageTimeUnit = 'milliseconds' | 'seconds'
 
 export type NativePageBridgeOptions = {
   html: string
   sourceUrl: string
   channel: string
-  handler: NativePageHandler
+  handler?: NativePageHandler
   /** 页面 handler 的原生单位；Remotion 输入始终为毫秒。 */
-  timeUnit: NativePageTimeUnit
+  timeUnit?: NativePageTimeUnit
+  driver?: NativePageDriver
   readyTimeoutMs: number
   assetOrigins?: string[]
   /** 可从项目 src/native/*.ts 传入的小型页面适配器源码；原样在隔离 iframe 中执行。 */
@@ -56,8 +58,8 @@ export function nativeStaticUrl(sourceUrl: string, requestedUrl: string): string
   return target.href
 }
 
-function bridgeScript(channel: string, handler: NativePageHandler, timeUnit: NativePageTimeUnit, readyTimeoutMs: number): string {
-  const config = `{channel:${serialized(channel)},handler:${serialized(handler)},timeUnit:${serialized(timeUnit)},readyTimeoutMs:${readyTimeoutMs}}`
+function bridgeScript(channel: string, driver: NativePageDriver, legacyReady: boolean, readyTimeoutMs: number): string {
+  const config = `{channel:${serialized(channel)},handler:${serialized(driver.handler)},timeUnit:${serialized(driver.timeUnit)},readiness:${JSON.stringify(driver.readiness ?? null)},legacyReady:${legacyReady},readyTimeoutMs:${readyTimeoutMs}}`
   return `(()=>{
   const cfg=${config};
   const send=(type,detail={})=>{try{window.parent.postMessage({__fengmotionNativeFilm:1,channel:cfg.channel,type,...detail},'*')}catch{}};
@@ -72,17 +74,20 @@ function bridgeScript(channel: string, handler: NativePageHandler, timeUnit: Nat
   for(const name of ['localStorage','sessionStorage']){try{Object.defineProperty(window,name,{configurable:true,value:memoryStorage()})}catch{}}
   try{const media=window.HTMLMediaElement&&window.HTMLMediaElement.prototype;if(media){const muted=Object.getOwnPropertyDescriptor(media,'muted');const volume=Object.getOwnPropertyDescriptor(media,'volume');const silence=element=>{muted&&muted.set&&muted.set.call(element,true);volume&&volume.set&&volume.set.call(element,0)};const originalPlay=media.play;media.play=function(...args){silence(this);return originalPlay.apply(this,args)};Object.defineProperty(media,'muted',{configurable:true,get(){return true},set(){silence(this)}});Object.defineProperty(media,'volume',{configurable:true,get(){return 0},set(){silence(this)}});const silenceAll=()=>document.querySelectorAll('audio,video').forEach(silence);new MutationObserver(silenceAll).observe(document,{childList:true,subtree:true});silenceAll()}}catch{}
   try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){const SilentAudio=new Proxy(Audio,{construct(target,args){const context=Reflect.construct(target,args);const gain=context.createGain();gain.gain.value=0;gain.connect(context.destination);try{Object.defineProperty(context,'destination',{configurable:true,value:gain})}catch{}return context}});window.AudioContext=SilentAudio;if(window.webkitAudioContext)window.webkitAudioContext=SilentAudio}}catch{}
-  window.addEventListener('error',event=>send('error',{requestId:null,message:event.message||'原生页面脚本出错',filename:event.filename||'',line:event.lineno||0,column:event.colno||0}));
-  window.addEventListener('unhandledrejection',event=>send('error',{requestId:null,message:'原生页面未处理的异步错误：'+describe(event.reason)}));
-  const resolveHandler=()=>cfg.handler==='seek'?window.seek:window.renderAt;
+  window.addEventListener('error',event=>{pageFailed=true;send('error',{requestId:null,message:event.message||'原生页面脚本出错',filename:event.filename||'',line:event.lineno||0,column:event.colno||0})});
+  window.addEventListener('unhandledrejection',event=>{pageFailed=true;send('error',{requestId:null,message:'原生页面未处理的异步错误：'+describe(event.reason)})});
+  // Traverse only own data properties, retain the owner as this, never evaluate code.
+  const resolvePath=path=>{let owner=window;const parts=path.split('.');for(let i=0;i<parts.length;i++){if(owner===null||(typeof owner!=='object'&&typeof owner!=='function'))return{owner:null,value:undefined};const property=Object.getOwnPropertyDescriptor(owner,parts[i]);if(!property)return{owner:null,value:undefined};if(!('value' in property))throw Error('驱动路径不允许 getter：'+path);if(i===parts.length-1)return{owner,value:property.value};owner=property.value}};
+  const resolveHandler=()=>resolvePath(cfg.handler);
+  let pageReady=false;let pageFailed=false;
   const paint=latestOnly=>new Promise(resolve=>requestAnimationFrame(()=>latestOnly?resolve():requestAnimationFrame(resolve)));
   let running=false;let queue=[];let activeId=null;const cancelled=new Set();
   const pump=async()=>{
     if(running)return;running=true;
     try{while(queue.length){const target=queue.shift();const {requestId,tMs,latestOnly}=target;activeId=requestId;
       try{if(cancelled.has(requestId))continue;if(!Number.isFinite(tMs)||tMs<0)throw new Error('seek 时间必须是非负毫秒数');const renderAt=resolveHandler();
-        if(typeof renderAt!=='function')throw new Error('原生页面没有 window.'+(cfg.handler==='seek'?'seek(t)':'renderAt(t)')+'；请按技能适配后再渲染');
-        await renderAt.call(window,cfg.timeUnit==='seconds'?tMs/1000:tMs);
+        if(typeof renderAt.value!=='function')throw new Error('原生页面没有 window.'+cfg.handler+'(t)；请按技能适配后再渲染');
+        await renderAt.value.call(renderAt.owner,cfg.timeUnit==='seconds'?tMs/1000:tMs);
         if(cancelled.has(requestId))continue;
         await paint(latestOnly);
         if(!cancelled.has(requestId))send('seek-complete',{requestId,tMs});
@@ -93,13 +98,25 @@ function bridgeScript(channel: string, handler: NativePageHandler, timeUnit: Nat
     const data=event.data;if(event.source!==window.parent||!data||data.__fengmotionNativeFilm!==1||data.channel!==cfg.channel)return;
     if(data.type==='cancel-seek'){queue=queue.filter(target=>target.requestId!==data.requestId);if(activeId===data.requestId)cancelled.add(data.requestId);return}
     if(data.type!=='seek')return;
+    if(!pageReady||pageFailed){send('error',{requestId:data.requestId,message:'原生页面 readiness 尚未完成或已失败'});return}
     if(data.latestOnly){for(const old of queue)send('seek-skipped',{requestId:old.requestId});queue=[]}
     queue.push({requestId:data.requestId,tMs:data.tMs,latestOnly:Boolean(data.latestOnly)});void pump();
   });
   const waitForHandler=async()=>{
     const deadline=performance.now()+cfg.readyTimeoutMs;
-    while(performance.now()<deadline){if(typeof resolveHandler()==='function'){try{for(const name of ['ready','sceneReady','__filmReady','fengmotionNativeReady'])if(window[name]&&typeof window[name].then==='function')await window[name];if(window.__fengmotionNativeAdapterPromise)await window.__fengmotionNativeAdapterPromise;if(document.fonts&&document.fonts.ready)await document.fonts.ready;await Promise.all(Array.from(document.images).map(image=>typeof image.decode==='function'?image.decode():Promise.resolve()));send('ready')}catch(error){send('error',{requestId:null,message:'原生页面 readiness 失败：'+describe(error)})}return}await new Promise(resolve=>setTimeout(resolve,25))}
-    send('error',{requestId:null,message:'原生页面已加载，但没有 window.'+(cfg.handler==='seek'?'seek(tMs)':'renderAt(tMs)')+'；请按技能适配后再渲染'});
+    const bounded=async(promise,label)=>{let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' 超时')),Math.max(0,deadline-performance.now()))})])}finally{clearTimeout(timer)}};
+    const waitPath=async(path,label)=>{while(performance.now()<deadline){const resolved=resolvePath(path);if(resolved.value!==undefined)return resolved;await new Promise(resolve=>setTimeout(resolve,25))}throw Error('原生页面没有 window.'+path+'；'+label+' 超时')};
+    try{
+      if(cfg.readiness){const ready=await waitPath(cfg.readiness.path,'readiness');if(cfg.readiness.type==='function'){if(typeof ready.value!=='function')throw Error('readiness function 路径不是函数：'+cfg.readiness.path);await bounded(Promise.resolve().then(()=>ready.value.call(ready.owner)),'readiness '+cfg.readiness.path)}else{if(!ready.value||typeof ready.value.then!=='function')throw Error('readiness promise 路径不是 Promise：'+cfg.readiness.path);await bounded(ready.value,'readiness '+cfg.readiness.path)}}
+      const handler=await waitPath(cfg.handler,'handler');if(typeof handler.value!=='function')throw Error('handler 路径不是函数：'+cfg.handler);
+      if(cfg.legacyReady){for(const name of ['ready','sceneReady','__filmReady','fengmotionNativeReady'])if(window[name]&&typeof window[name].then==='function')await bounded(window[name],'readiness '+name)}
+      if(window.__fengmotionNativeAdapterPromise)await bounded(window.__fengmotionNativeAdapterPromise,'adapter readiness');
+      if(document.fonts&&document.fonts.ready)await bounded(document.fonts.ready,'fonts readiness');
+      await bounded(Promise.all(Array.from(document.images).map(image=>typeof image.decode==='function'?image.decode():Promise.resolve())),'images readiness');
+      const timeline=typeof window.fengmotionTimeline==='function'?await bounded(Promise.resolve().then(()=>window.fengmotionTimeline()),'timeline readiness'):window.fengmotionTimeline;
+      if(timeline&&JSON.stringify(timeline).length>262144)throw Error('原生轨道元数据超过256KiB');
+      if(pageFailed)return;pageReady=true;send('ready',{timeline:timeline??null});
+    }catch(error){pageFailed=true;send('error',{requestId:null,message:'原生页面 readiness 失败：'+describe(error)})}
   };
   const start=()=>{void waitForHandler()};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
@@ -111,10 +128,9 @@ function bridgeScript(channel: string, handler: NativePageHandler, timeUnit: Nat
  * connect-src 只放行项目 public 静态路径前缀；额外 origin 只允许静态资源，不会开放 API fetch/XHR/WebSocket。
  */
 export function buildNativePageDocument(options: NativePageBridgeOptions): string {
-  const {sourceUrl, channel, handler, readyTimeoutMs} = options
+  const {sourceUrl, channel, readyTimeoutMs} = options
   let {html} = options
-  if (handler !== 'renderAt' && handler !== 'seek') throw new Error(`NativeFilm handler 不支持：${String(handler)}`)
-  if (options.timeUnit !== 'milliseconds' && options.timeUnit !== 'seconds') throw new Error(`NativeFilm timeUnit 不支持：${String(options.timeUnit)}`)
+  const driver = resolveNativeDriver(options)
   if (!Number.isFinite(readyTimeoutMs) || readyTimeoutMs < 100) throw new Error('NativeFilm readyTimeoutMs 必须是至少 100ms 的有限数字')
   const source = new URL(sourceUrl)
   if (!['http:', 'https:'].includes(source.protocol)) throw new Error('NativeFilm 页面必须来自本地 http(s) staticFile 路径')
@@ -138,7 +154,7 @@ export function buildNativePageDocument(options: NativePageBridgeOptions): strin
     `base-uri ${source.origin}`,
     `worker-src data: blob: ${sources}`,
   ].join('; ')
-  const prefix = `<meta http-equiv="Content-Security-Policy" content="${escapedAttribute(policy)}"><base href="${escapedAttribute(new URL('.', source).href)}"><script data-fengmotion-native-bridge>${bridgeScript(channel, handler, options.timeUnit, readyTimeoutMs)}</script>`
+  const prefix = `<meta http-equiv="Content-Security-Policy" content="${escapedAttribute(policy)}"><base href="${escapedAttribute(new URL('.', source).href)}"><script data-fengmotion-native-bridge>${bridgeScript(channel, driver, options.driver === undefined, readyTimeoutMs)}</script>`
   if (options.adapterScript?.trim()) {
     // Put project source after the native page's own inline/deferred scripts, before DOMContentLoaded.
     const adapter = options.adapterScript.replace(/<\/script/gi, '<\\/script')

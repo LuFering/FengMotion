@@ -79,6 +79,8 @@ export interface SequenceEntry {
   refForOutline?: { current: HTMLElement | null } | null
   showInTimeline?: boolean
   singleChildComponent?: { displayName?: string; name?: string } | null
+  fmNativeTrack?: {id: string; name: string}
+  fmNativeKind?: 'shape' | 'text' | 'audio' | 'image' | 'video'
 }
 const sequences = new Map<string, SequenceEntry>()
 const sequenceListeners = new Set<Listener>()

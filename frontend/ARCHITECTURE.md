@@ -94,3 +94,8 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 - `features/skills/model/skillChoice.ts` 将待发送技能按会话/首页项目持久化，读取错误与来源不可用独立呈现；选择器与后端默认绑定一致。
 - `features/workbench/model/restoredFrameCapture.ts` 核验成片草稿的跨刷新图像与像素目标；`api/sourceRender.ts` 的原生页面取帧前后复核源码指纹。`live-preview/harness/capture.ts` 不克隆原生iframe空壳，交由受控后台渲染真实帧。
 - Vite缓存按检出分离，避免共享node_modules的并行服务互相使预构建哈希失效。
+
+
+## 技能接入说明（2026-11-28）
+
+`api/skillIntegrations.ts`封装说明/修订/条件检查/项目技术检查；`workflow/components/import/SkillIntegrationPanel`编辑独立说明，`WorkflowSkillConnection`展示完整步骤及项目检索采用记录。`sourceIntegrationRevision`固定项目绑定语义，不能从图节点数推断skill完成度。

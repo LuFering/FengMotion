@@ -4,6 +4,7 @@ import type { SkillPackage, WorkflowPreset } from '@/api/skillPresets'
 import type { AvailableSkill } from '@/api/skills'
 import type { GenerationFailure, GenerationState } from './useMappingGeneration'
 import { STAGE_LABEL, STATUS_LABEL, formatBytes, formatElapsed, groupProblems, packageLabel, problemLabel, shortSha } from './importDisplay'
+import { SkillIntegrationPanel } from './SkillIntegrationPanel'
 
 /**
  * 第 2、3 步：清点结果一屏摘要 + 选 SKILL.md 生成预设草稿。
@@ -24,6 +25,8 @@ export function PackageInventoryStep(props: {
   onCreateWorkflow: (skill: AvailableSkill) => void
 }) {
   const { pkg, presets, availableSkills, skillListError, onRetrySkills, generating, elapsedMs, failure, onGenerate, onCancel, onOpenPreset, onCreateWorkflow } = props
+  // 接入说明面板：每个技能行一个，展开时读取服务端事实；开在 report 判空之前，避免条件 Hook。
+  const [integrationFor, setIntegrationFor] = useState<string | null>(null)
   const report = pkg.report
   if (!report) return <p className="gi-muted">正在读取清点结果…</p>
 
@@ -82,6 +85,14 @@ export function PackageInventoryStep(props: {
                     {sourceSkill?.enabled && <button type="button" className="wf-primary sm" onClick={() => onCreateWorkflow(sourceSkill)}>创建工作流</button>}
                     {sourceSkill && !sourceSkill.enabled && <span className="gi-muted">技能已停用</span>}
                     {availableSkills && !sourceSkill && !skillListError && <span className="gi-muted">技能尚未进入可用清单</span>}
+                    <button
+                      type="button"
+                      className="wf-secondary sm"
+                      aria-expanded={integrationFor === s.path}
+                      onClick={() => setIntegrationFor((prev) => (prev === s.path ? null : s.path))}
+                    >
+                      接入说明
+                    </button>
                     {existing.map((p) => (
                       <button key={p.id} type="button" className="gi-chip" data-status={p.status} onClick={() => onOpenPreset(p)} title={`打开${STATUS_LABEL[p.status]}「${p.name || p.mapping.name}」`}>
                         {STATUS_LABEL[p.status]}<UiIcon icon={SemIcons.forward} size="xs" />
@@ -95,6 +106,20 @@ export function PackageInventoryStep(props: {
                     )}
                   </div>
                 </div>
+
+                {integrationFor === s.path && sourceSkill && (
+                  <SkillIntegrationPanel
+                    key={sourceSkill.id}
+                    skillId={sourceSkill.id}
+                    skillName={sourceSkill.name || s.name || s.directory || s.path}
+                    skillPath={s.path}
+                    mode="dialog"
+                    onClose={() => setIntegrationFor(null)}
+                  />
+                )}
+                {integrationFor === s.path && !sourceSkill && (
+                  <p className="gi-muted">技能进入可用清单后才能整理接入说明。</p>
+                )}
 
                 {running && generating && (
                   <div className="gi-progress" role="status" aria-live="polite">

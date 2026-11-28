@@ -236,6 +236,41 @@ public class DatabaseMigration {
                 """);
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_scene_versions_project_version "
                 + "ON project_scene_versions(project_id, version DESC)");
+        // 项目当前轨道：轨是项目本身的实体，随创建就存在、随编辑变化，不由渲染期采集定义。
+        // 它与某一版成片的关系是「出片时把当前状态定格存档」，而不是「出片才有轨道」。
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS project_tracks (
+                    project_id TEXT NOT NULL,
+                    track_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    ordinal INTEGER NOT NULL,
+                    origin TEXT NOT NULL DEFAULT 'project',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (project_id) REFERENCES projects(id),
+                    PRIMARY KEY (project_id, track_id)
+                )
+                """);
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_project_tracks_order "
+                + "ON project_tracks(project_id, ordinal)");
+        // 轨道上的片段：属于项目当前状态，不是某一版成片的结果快照。
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS project_track_clips (
+                    project_id TEXT NOT NULL,
+                    clip_id TEXT NOT NULL,
+                    track_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    start_ms INTEGER NOT NULL,
+                    duration_ms INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (project_id) REFERENCES projects(id),
+                    FOREIGN KEY (project_id, track_id) REFERENCES project_tracks(project_id, track_id),
+                    PRIMARY KEY (project_id, clip_id)
+                )
+                """);
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_project_track_clips_track "
+                + "ON project_track_clips(project_id, track_id, start_ms)");
         // 任务上的场景版本关联：可追溯「这次任务基于哪一版、产出了哪一版」。
         Set<String> taskColumns = new HashSet<>(jdbc.query("PRAGMA table_info(tasks)",
                 (rs, row) -> rs.getString("name")));

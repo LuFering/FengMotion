@@ -11,6 +11,8 @@ import {builtinModules, createRequire} from 'node:module'
 import path from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 
+import {validateNativeDriver} from './native-driver-contract.ts'
+
 const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url))
 
 const SOURCE_PROFILES = {
@@ -137,7 +139,19 @@ async function copyNativeTree(from, to) {
   }
 }
 
-function resolveContract({profile, handler, timeUnit}) {
+async function resolveContract({profile, handler, timeUnit, driver, driverFile}) {
+  if (driver !== undefined || driverFile !== undefined) {
+    if (profile !== undefined || handler !== undefined || timeUnit !== undefined || (driver !== undefined && driverFile !== undefined)) {
+      throw new Error('driver/--driver-file 不能与 profile、handler、timeUnit 或另一份 driver 配置混用')
+    }
+    if (driverFile !== undefined) {
+      if (typeof driverFile !== 'string' || !driverFile.trim()) throw new Error('--driver-file 必须是独立 JSON 文件路径')
+      try { driver = JSON.parse(await readFile(path.resolve(driverFile), 'utf8')) }
+      catch (error) { throw new Error(`native_driver_invalid: 无法读取 driver-file JSON：${error.message}`) }
+    }
+    const validated = validateNativeDriver(driver)
+    return {...validated, driver: validated}
+  }
   if (profile === 'custom') {
     if (!['renderAt', 'seek'].includes(handler) || !['milliseconds', 'seconds'].includes(timeUnit)) {
       throw new Error('custom 页面必须显式填写 --handler renderAt|seek 与 --time-unit milliseconds|seconds')
@@ -163,9 +177,9 @@ function validateAssetOrigin(value) {
 }
 
 /** 为已有的原生 HTML 技能输出建立可追踪源码与 iframe 发布树，不改 film.config 或根入口。 */
-export async function prepareNativeSource({projectDir, sourceDir, html = 'index.html', name, profile, handler, timeUnit, audio, assetOrigins, buildEntry, buildOutput, nodeModules, requiredPackages = [], update = false}) {
+export async function prepareNativeSource({projectDir, sourceDir, html = 'index.html', name, profile, handler, timeUnit, driver, driverFile, audio, assetOrigins, buildEntry, buildOutput, nodeModules, requiredPackages = [], update = false}) {
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(name ?? '')) throw new Error('name 只允许小写字母、数字、短横线与下划线（最多 80 字符）')
-  const contract = resolveContract({profile, handler, timeUnit})
+  const contract = await resolveContract({profile, handler, timeUnit, driver, driverFile})
   let allowedAssets = [...new Set((assetOrigins ?? []).map(validateAssetOrigin))]
   relativePath(html, 'html')
   const building = Boolean(buildEntry || buildOutput)
@@ -194,10 +208,10 @@ export async function prepareNativeSource({projectDir, sourceDir, html = 'index.
   if (hasExisting) {
     const previous = await readFile(path.join(targetSource, 'native-film.json'), 'utf8').then(JSON.parse).catch(() => null)
     if (previous?.format !== 'native-film-v1' || previous.name !== name) throw new Error(`原生主题 ${name} 缺少有效 native-film.json，不能自动重建或覆盖`)
-    if (previous.profile !== profile || previous.html !== html || previous.handler !== contract.handler || previous.timeUnit !== contract.timeUnit
+    if ((previous.profile ?? undefined) !== profile || JSON.stringify(previous.driver) !== JSON.stringify(contract.driver) || previous.html !== html || previous.handler !== contract.handler || previous.timeUnit !== contract.timeUnit
         || (audio !== undefined && audio !== previous.audio)
         || (assetOrigins !== undefined && JSON.stringify(allowedAssets) !== JSON.stringify(previous.assetOrigins))) {
-      throw new Error('原生重建只更新源码与发布树，须保留原 profile/html/audio/assetOrigins；接口变化请编辑项目 adapter.ts 与 NativeScene.tsx 并核对清单')
+      throw new Error('原生重建只更新源码与发布树，须保留原 driver/profile/html/audio/assetOrigins；接口变化请编辑项目 adapter.ts 与 NativeScene.tsx 并核对清单')
     }
     audio = previous.audio ?? undefined
     allowedAssets = previous.assetOrigins ?? []
@@ -220,14 +234,14 @@ export async function prepareNativeSource({projectDir, sourceDir, html = 'index.
   await replaceDirectory(building ? build.outputRoot : sourceRoot, targetPublic)
   const nativeSrc = `native/${name}/${html}`
   if (!hasExisting) {
-    await writeFile(path.join(targetSource, 'adapter.ts'), `/** 根据原生仓库页面契约显式选 profile；NativeFilm 输入始终为毫秒。 */\nexport const nativeFilmAdapter = {handler: ${JSON.stringify(contract.handler)}, timeUnit: ${JSON.stringify(contract.timeUnit)}} as const\nexport const adapterScript = '' // 仅在页面还需要一层局部适配时填写\nexport const assetOrigins = ${JSON.stringify(allowedAssets)} as const\n`)
+    await writeFile(path.join(targetSource, 'adapter.ts'), `/** 显式原生页面契约；NativeFilm 输入始终为毫秒。 */\nexport const nativeFilmAdapter = ${contract.driver ? `{driver: ${JSON.stringify(contract.driver)}}` : `{handler: ${JSON.stringify(contract.handler)}, timeUnit: ${JSON.stringify(contract.timeUnit)}}`} as const\nexport const adapterScript = '' // 仅在页面还需要一层局部适配时填写\nexport const assetOrigins = ${JSON.stringify(allowedAssets)} as const\n`)
     await writeFile(path.join(targetSource, 'NativeScene.tsx'), `import {NativeFilm} from '@fengmotion/kit'\n${audio ? "import {Audio, staticFile} from 'remotion'\n" : ''}import {adapterScript, assetOrigins, nativeFilmAdapter} from './adapter'\n\nexport const NativeScene = () => <>\n  <NativeFilm src=${JSON.stringify(nativeSrc)} {...nativeFilmAdapter} adapterScript={adapterScript} assetOrigins={[...assetOrigins]} />\n${audio ? `  <Audio src={staticFile(${JSON.stringify(audio)})} />\n` : ''}</>\n`)
   }
-  const manifest = {format: 'native-film-v1', name, html, profile, handler: contract.handler, timeUnit: contract.timeUnit, readiness: contract.readiness, assetOrigins: allowedAssets, audio: audio ?? null,
+  const manifest = {format: 'native-film-v1', name, html, profile: profile ?? null, ...(contract.driver ? {driver: contract.driver} : {}), handler: contract.handler, timeUnit: contract.timeUnit, readiness: contract.readiness ?? null, assetOrigins: allowedAssets, audio: audio ?? null,
     ...(building ? {build: {entry: buildEntry, output: buildOutput, dependencies: build.packages, workspace: build.buildWorkspace}} : {}),
     source: `src/native/${name}/source`, page: `public/${nativeSrc}`,
     component: `src/native/${name}/NativeScene.tsx`,
-    requirements: ['kit=v2', `window.${contract.handler}(t) 单位=${contract.timeUnit}；NativeFilm 根据显式 timeUnit 换算`, `等待 ${contract.readiness} 与字体/图片就绪`, '根 Composition 显式音轨；HTML 内音频静音', '真实首/中/尾渲染与错误检查']}
+    requirements: ['kit=v2', `window.${contract.handler}(t) 单位=${contract.timeUnit}；NativeFilm 根据显式 timeUnit 换算`, `等待 ${contract.driver ? (contract.driver.readiness ? `${contract.driver.readiness.type} window.${contract.driver.readiness.path}` : '显式 handler') : contract.readiness} 与字体/图片就绪`, '根 Composition 显式音轨；HTML 内音频静音', '真实首/中/尾渲染与错误检查']}
   await writeFile(path.join(targetSource, 'native-film.json'), JSON.stringify(manifest, null, 2) + '\n')
   return manifest
 }
@@ -274,13 +288,13 @@ async function main(args) {
       index += 2
       continue
     }
-    if (!key?.startsWith('--') || !args[index + 1] || args[index + 1].startsWith('--')) throw new Error('参数需要 --project . --source <原生页面目录> --name <主题> --profile <music-mv|wallstreet-renderAt|wallstreet-seek|guizang|custom>；custom 另需 --handler 与 --time-unit')
+    if (!key?.startsWith('--') || !args[index + 1] || args[index + 1].startsWith('--')) throw new Error('参数需要 --project . --source <原生页面目录> --name <主题> --driver-file <独立驱动 JSON> 或旧 --profile；custom 另需 --handler 与 --time-unit')
     options[key.slice(2)] = args[index + 1]
     index += 2
   }
-  if (!options.project || !options.source || !options.name || !options.profile) throw new Error('缺少 --project / --source / --name / --profile')
+  if (!options.project || !options.source || !options.name || (!options.profile && !options['driver-file'])) throw new Error('缺少 --project / --source / --name，以及 --driver-file 或旧 --profile')
   const manifest = await prepareNativeSource({projectDir: options.project, sourceDir: options.source, name: options.name,
-    html: options.html ?? 'index.html', profile: options.profile, handler: options.handler, timeUnit: options['time-unit'],
+    html: options.html ?? 'index.html', driverFile: options['driver-file'], profile: options.profile, handler: options.handler, timeUnit: options['time-unit'],
     audio: options.audio, assetOrigins: options.assetOrigins, buildEntry: options['build-entry'], buildOutput: options['build-output'],
     nodeModules: options['node-modules'], requiredPackages: options.requiredPackages ?? [], update: options.update ?? false})
   process.stdout.write(JSON.stringify({ok: true, ...manifest}) + '\n')

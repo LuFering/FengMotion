@@ -35,6 +35,11 @@ import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import { FILM_FPS } from '@/demo/timeline'
 import { useMediaPlaying } from '@/features/workbench/hooks/stage/useMediaPlaying'
+import { nativeTimelineForWorktree } from '@/features/workbench/model/nativeTimelineIdentity'
+import { useProjectTracks } from '@/features/workbench/hooks/projectTracks'
+
+/* 没有任何轨道来源时的空集合：共享引用，避免每次渲染都给时间线一个新数组。 */
+const NO_TRACKS: ReturnType<typeof useProjectTracks>['tracks'] = []
 
 export interface WorkbenchMonitorProps {
   /** 状态行里的「停止」：停掉本地任务（与托盘、对话里的停止同一处理）；不给就不显示停止 */
@@ -138,6 +143,12 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
   /* 画面区与时间线同一个判定：实时没就绪 / 运行出错且有成片 → 放成片，时间线也控制成片（见 model/liveFallback.ts） */
   const liveStage = liveStageMode(live, viewedPreview?.media === 'video' && !!viewedPreview.file)
   const tl = liveStage === 'live' ? live : null
+  const nativeTimeline = tl?.meta
+    ? nativeTimelineForWorktree(timelineManifest, tl.worktree, projectId, tl.duration) : null
+  /* 项目自己的轨道：实时预览与成片清单都拿不到结构时，时间线仍显示项目当前的真实结构。
+     它不是对成片的猜测，也不参与任何修改判定——只解决「没出片就一片空白」。 */
+  const projectTracks = useProjectTracks(projectId)
+  const fallbackTracks = !tl?.meta && !timelineManifest && !referenceTimeline ? projectTracks.tracks : NO_TRACKS
   /* 成片的播放状态：时间线顶栏的播放键要跟着它变 */
   /* 键里带上模式：实时 → 成片切换时片子 id 不变，但成片 <video> 这时才挂上，监听要重挂 */
   const filmPlaying = useMediaPlaying(previewMediaRef, `${tl?.meta ? 'live' : 'film'}:${viewedPreview?.id ?? ''}`)
@@ -343,7 +354,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
         duration={tl?.meta ? tl.duration : previewDuration} currentTime={tl ? tl.time : previewTime} span={range.span}
         fps={tl?.meta ? tl.fps : timelineFps}
         /* 实时模式的轨道来自运行中的片段登记（和出片时采集的是同一套），一定属于当前源码 */
-        tracks={tl?.meta ? tl.tracks : (timelineManifest ?? referenceTimeline)?.tracks ?? []}
+        tracks={tl?.meta ? (nativeTimeline?.tracks ?? tl.tracks) : (timelineManifest ?? referenceTimeline)?.tracks ?? fallbackTracks}
         tracksVerified={tl?.meta ? true : !!timelineManifest}
         trackStatus={tl?.meta ? undefined : trackClipCapability && !trackClipCapability.allowed ? trackClipCapability.reason : (manifestStatus === 'loading' ? '正在读取轨道信息' : manifestStatus === 'missing' ? '当前项目没有轨道清单' : manifestStatus === 'invalid' ? '轨道清单格式无效' : manifestStatus === 'error' ? '轨道信息读取失败' : !sequenceManifest?.sourceHash || !sceneFilmMeta?.sourceHash ? '缺少版本校验信息，无法确认轨道归属' : '轨道清单与当前版本不匹配')}
         looping={loopSpan}

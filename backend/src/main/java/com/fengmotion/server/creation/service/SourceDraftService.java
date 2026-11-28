@@ -23,6 +23,9 @@ public class SourceDraftService {
     /** 可用技能清单；单测与旧装配没有它时一律不列技能。 */
     private SkillCatalog skills;
     private org.springframework.beans.factory.ObjectProvider<ProjectWorkflowBindingService> workflowBindings;
+    private com.fengmotion.server.skill.service.SkillIntegrationService integrations;
+    @Autowired(required=false)
+    public void setIntegrations(com.fengmotion.server.skill.service.SkillIntegrationService integrations){this.integrations=integrations;}
 
     @Autowired(required = false)
     public void setSkillCatalog(SkillCatalog skills) { this.skills = skills; }
@@ -76,6 +79,8 @@ public class SourceDraftService {
             var skillPlan = SkillBrief.recommend(
                     SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills),
                     instruction, resources);
+            var integration=installIntegration(skillPlan,workspace.path());
+            SkillStepProgress.prepare(root,workspace.path(),integration);
             if (skillPlan.recommendation() != null) {
                 log.info("本轮推荐技能：project={} skill={} 原因={}", projectId, skillPlan.recommendation().skill().name(),
                         skillPlan.recommendation().reason());
@@ -97,6 +102,7 @@ public class SourceDraftService {
             String workspaceNote = "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
                     + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。";
             String scopedInstruction = instruction + SkillBrief.instructionBlock(skillPlan)
+                    + integrationInstruction(integration)
                     + RequirementChecks.instructionBlock(requirements) + workspaceNote;
             String startHash = ProjectWorktreeService.fingerprint(workspace.path());
             /* RC7：Agent 超时时副本里已有的改动不能随副本一起丢（实测 20 分钟改动全回滚）。
@@ -104,6 +110,9 @@ public class SourceDraftService {
             try {
             var outcome = ask(agent, shotTimeline, workspace.path(), scopedInstruction, resources, request.previewImage(), projectId, request);
             requireRunning();
+            var skillProgress=SkillStepProgress.validate(workspace.path(),integration);
+            boolean awaitingSkillDecision=skillProgress!=null && !"ready".equals(skillProgress.path("state").asText());
+            if(awaitingSkillDecision) {metaReader=null;renderProbe=null;requirements=new RequirementChecks.Requirements(java.util.List.of());}
 
             String reply = outcome.reply();
             long elapsed = outcome.elapsedMs();
@@ -204,17 +213,40 @@ public class SourceDraftService {
             var sketches = request.draftOnly() ? java.util.List.<SketchCollector.Sketch>of()
                     : SketchCollector.collect(workspace.path(), root, request.requestId());
             var used = SkillBrief.settle(skillPlan, request.skill(), workspace.path(), root).orElse(null);
+            skillProgress=SkillStepProgress.validate(workspace.path(),integration);
+            awaitingSkillDecision=skillProgress!=null&&!"ready".equals(skillProgress.path("state").asText());
 
             String hash=workspace.apply(()-> { requireRunning();return false; });
             boolean changed=!workspace.beforeHash().equals(hash);
             /* 源码写回成功（或本轮没改源码）之后再写笔记：写回冲突时整轮作废，笔记也不该留下半截。 */
             ProjectNotes.writeBack(workspace.path(), root, notes);
+            SkillStepProgress.save(root,skillProgress);
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
-                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck);
+                    outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck,awaitingSkillDecision);
             } catch (com.fengmotion.server.common.ApiException failure) {
                 throw keepDraft(failure, workspace, startHash, root, notes, projectId);
             }
         }
+    }
+
+    private com.fengmotion.server.skill.domain.SkillIntegration installIntegration(SkillBrief.Plan plan,Path workspace){
+        if(integrations==null||plan.chosen()==null||plan.chosen().builtin())return null;
+        var binding=plan.workflowBinding();
+        var description=binding!=null&&binding.skillId().equals(plan.chosen().id())&&binding.integrationRevision()!=null
+                ?integrations.requireExecutable(plan.chosen().id(),binding.integrationRevision())
+                :integrations.read(plan.chosen().id());
+        integrations.install(workspace,description,plan.chosen());return description;
+    }
+    static String integrationInstruction(com.fengmotion.server.skill.domain.SkillIntegration description){
+        if(description==null)return "";
+        String path=".fengmotion/integrations/"+description.skillId()+".json";
+        return "\n\n## 技能接入说明\n完整读取 `"+path+"`；它是独立接入记录，不能取代原始SKILL.md。"
+                +"当前修订="+description.revision()+"，状态="+description.status()+"，运行条件已核对="+description.executionReady()+"。尚未检查的项不能自行当成通过。"
+                +"按steps原有顺序、来源文件及用户已授权范围推进；checkpoint步骤须展示真实成果并等待用户选择，已有明确授权则按授权继续。"
+                +"上一轮进度如有在 .fengmotion/integrations/previous-progress.json。本轮必须将实际进度写入 .fengmotion/skill-progress.json：{integrationRevision,stepId,state:'working'|'awaiting_user'|'ready',artifacts:[项目相对文件路径]}。"
+                +"不要为满足流程编造完成记录。正在等待用户时必须返回提问卡，不能直接出整片。辅助技能可继续通过library.mjs按需搜索。"
+                +"网页制作如有driver，使用 `.fengmotion/integrations/"+description.skillId()+".driver.json` 作为native-adapter --driver-file，不再按仓库名字选择接法。"
+                +"reviewChecks是待执行的检查清单，文件存在和技术能运行均不代表视觉、内容、听感已经验收。\n";
     }
 
     /**

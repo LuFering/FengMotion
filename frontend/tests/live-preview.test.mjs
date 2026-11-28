@@ -61,6 +61,18 @@ test('live tracks follow the render-time rules: scene layers by depth, media by 
 
 const clip = (id, start, duration, extra = {}) => ({ id, name: id, kind: 'shape', start, duration, ...extra })
 
+test('native authored ranges keep separate track identities and subtitle semantics', () => {
+  const tracks = live.liveTracks([
+    {id: 'native-shot', parent: null, name: '打开项目', type: 'sequence', from: 0, duration: 90,
+      fmNativeTrack: {id: 'native-shots', name: '场景'}, fmNativeKind: 'shape'},
+    {id: 'native-sub', parent: null, name: '一句话做视频', type: 'sequence', from: 30, duration: 30,
+      fmNativeTrack: {id: 'native-subtitles', name: '字幕'}, fmNativeKind: 'text'},
+  ], 30)
+  assert.deepEqual(tracks.map(t => [t.name, t.category]), [['场景', 'scene'], ['字幕', 'text']])
+  assert.equal(tracks[1].clips[0].kind, 'text')
+  assert.deepEqual([tracks[1].clips[0].start, tracks[1].clips[0].duration], [1, 1])
+})
+
 test('tracks group into category drawers; busy categories start collapsed, scenes stay open', () => {
   const tracks = [
     { id: 's1', name: '场景层 1', category: 'scene', clips: [clip('Hook', 0, 3)] },

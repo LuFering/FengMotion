@@ -128,6 +128,7 @@ function fakeApi({ initialBinding = null, failPutAfterWrite = false, failReadbac
     calls.push({ method, path, body })
     const respond = (status, value) => new Response(value === undefined ? null : JSON.stringify(value), { status, headers: value === undefined ? undefined : { 'content-type': 'application/json' } })
     if (path === '/api/skills') return respond(200, [skill])
+    if (path.endsWith('/integration')) return respond(200, {revision:0,status:'draft',executionReady:false,spec:{purpose:'unknown'}})
     if (path.endsWith('/workflow-binding')) {
       if (method === 'GET') {
         if (failReadback && calls.filter((call) => call.method === 'GET' && call.path.endsWith('/workflow-binding')).length > 1) throw new TypeError('readback disconnected')

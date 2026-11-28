@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -78,7 +79,6 @@ public class SemanticIndex {
      */
     public int upsert(List<Doc> docs) {
         if (docs.isEmpty()) return 0;
-        if (!embeddings.available()) return 0;
 
         /* 先清掉本轮语料里已经不存在、且未被重写的旧条目。
            不做这一步的话，源文件删掉或改名后旧索引会永远留着：
@@ -88,6 +88,16 @@ public class SemanticIndex {
            只清理本轮语料覆盖到的 kind：asset/reference/technique 由各自的服务维护，
            在 capabilities 重建时不该顺手抹掉。 */
         removeStale(docs);
+        // Always retain searchable source text, including first startup without an embedding service.
+        String textAt=Instant.now().toString();
+        for(Doc doc:docs) jdbc.update("""
+                INSERT INTO semantic_index(ref_kind,ref_id,chunk_no,text,content_hash,model,dim,vector,updated_at)
+                VALUES(?,?,?,?,?,'',0,?,?)
+                ON CONFLICT(ref_kind,ref_id,chunk_no) DO UPDATE SET
+                  text=excluded.text,content_hash=excluded.content_hash,model='',dim=0,vector=excluded.vector,updated_at=excluded.updated_at
+                WHERE semantic_index.content_hash<>excluded.content_hash
+                """,doc.kind(),doc.id(),doc.chunk(),doc.text(),sha256(doc.text()),new byte[0],textAt);
+        if (!embeddings.available()) return 0;
 
         /* 再挑出真正需要重算的：与库里的 content_hash 比对。
            这一步很关键 —— 全量重算在每次启动时都会烧一遍 token。 */
@@ -173,6 +183,15 @@ public class SemanticIndex {
         log.info("语义索引清理 {} 段已失效条目（对应的源已不存在或已改名）", removed);
     }
 
+    /** Only a complete source-kind refresh may remove all its obsolete rows, including an empty corpus. */
+    public synchronized int synchronizeKind(String kind,List<Doc> docs) {
+        if(!Set.of("skill","capability").contains(kind)||docs.stream().anyMatch(d->!kind.equals(d.kind())))throw new IllegalArgumentException("invalid corpus kind");
+        Set<String> keys=new java.util.HashSet<>();for(Doc doc:docs)keys.add(doc.id()+"\u0000"+doc.chunk());
+        var obsolete=jdbc.query("SELECT ref_id,chunk_no FROM semantic_index WHERE ref_kind=?",(rs,row)->new Object[]{rs.getString(1),rs.getInt(2)},kind);
+        for(var row:obsolete)if(!keys.contains(row[0]+"\u0000"+row[1]))jdbc.update("DELETE FROM semantic_index WHERE ref_kind=? AND ref_id=? AND chunk_no=?",kind,row[0],row[1]);
+        return upsert(docs);
+    }
+
     /**
      * 语义检索。
      *
@@ -194,7 +213,9 @@ public class SemanticIndex {
         if (size() == 0) {
             return RetrievalResult.empty(RetrievalResult.Status.INDEX_NOT_READY, query, kinds);
         }
-        if (!embeddings.available()) {
+        String pendingFilter=kinds==null||kinds.isEmpty()?"":" AND ref_kind IN ("+String.join(",",kinds.stream().map(k->"?").toList())+")";
+        Integer incomplete=jdbc.queryForObject("SELECT COUNT(*) FROM semantic_index WHERE dim=0"+pendingFilter,Integer.class,kinds==null?new Object[0]:kinds.toArray());
+        if (!embeddings.available() || incomplete != null && incomplete>0) {
             /* 没有 key 不等于「查不了」：索引表里存着当初写入的原文，
                这些原文可以按字面匹配。此时如实标成降级，而不是把整个检索判成失败 ——
                用户至少还能凭字面找到东西，也知道这次不是语义匹配。 */

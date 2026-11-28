@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -48,6 +49,16 @@ public class RetrievalCorpus {
     private final ReferenceRepository references;
     private final ObjectMapper json;
 
+    /**
+     * 技能原文（kind = skill）。
+     *
+     * <p>可选注入：单测与旧装配没有技能清单时为空，其余五类照常索引。
+     * 用 {@code required = false} 而不是加进构造参数 —— 构造参数一改，
+     * 所有既有 {@code new RetrievalCorpus(...)} 单测都得跟着改，而它们与本功能无关。</p>
+     */
+    @Autowired(required = false)
+    private ImportedSkillCorpus skillCorpus;
+
     @Value("${fengmotion.retrieval.capabilities-dir:}")
     private String capabilitiesDir;
 
@@ -62,7 +73,26 @@ public class RetrievalCorpus {
         docs.addAll(fromTechniques());
         docs.addAll(fromReferences());
         docs.addAll(fromCapabilities());
+        docs.addAll(fromSkills());
         return docs;
+    }
+
+    /**
+     * 导入技能原文：SKILL.md、参考文档与代码说明。
+     *
+     * <p>失败只跳过技能来源，不影响其它库的索引 —— 技能包是用户自己导入的，
+     * 一个包有问题不该让整个检索瘫掉。失败必须记 warn，不能静默。</p>
+     *
+     * @return 文档
+     */
+    private List<SemanticIndex.Doc> fromSkills() {
+        if (skillCorpus == null) return List.of();
+        try {
+            return skillCorpus.collect();
+        } catch (RuntimeException failed) {
+            log.warn("索引技能原文失败，本轮跳过技能来源：{}", failed.getMessage());
+            return List.of();
+        }
     }
 
     /**
@@ -217,6 +247,7 @@ public class RetrievalCorpus {
         try (Stream<Path> dirs = Files.list(styles)) {
             for (Path dir : dirs.toList()) {
                 if (!Files.isDirectory(dir)) continue;
+                if(dir.getFileName().toString().startsWith("_")||Files.isSymbolicLink(dir))continue;
                 Path style = dir.resolve("STYLE.md");
                 if (!Files.isRegularFile(style)) continue;
                 String body = excerpt(style, 900);

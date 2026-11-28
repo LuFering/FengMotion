@@ -79,7 +79,8 @@ function sendTracks() {
           used.set(key, i + 1)
           if (found) registry.setDisplayName(s.id, found)
         }
-        return { id: s.id, parent: s.parent, name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type, from: registry.absoluteFrom(s), duration: s.duration }
+        return { id: s.id, parent: s.parent, name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type, from: registry.absoluteFrom(s), duration: s.duration,
+          ...(s.fmNativeTrack ? {fmNativeTrack: s.fmNativeTrack, fmNativeKind: s.fmNativeKind} : {}) }
       })
     const key = JSON.stringify(sequences)
     if (key === lastTracks) return

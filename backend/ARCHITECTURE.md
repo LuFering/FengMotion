@@ -132,3 +132,8 @@ backend/
 `ProjectOperationLock.acquireIdleConfiguration`原子拒绝已接受的活动再取得配置锁，绑定/旧预设应用不抢排队出片锁；已有制作准入保持原路径。
 
 `remotion/kit/v2/NativeFilm.tsx`及`native-page-bridge.ts`驱动隔离HTML/Canvas/DOM/GSAP页面，`native-adapter.mjs`保留源码和运行输出并生成明确profile的包装组件。正式渲染、源码快照和版本提交仍走既有Composition管线；`render-shared.mjs`的只读bundle服务仅对public资源开放CORS。第三方技能原文在用户导入包中，不把上游AGPL/BUSL代码合进平台kit。
+
+
+## 通用技能与辅助检索（2026-11-28）
+
+`skill/SkillIntegrationService`与Validator、DraftModel负责只读包旁的独立接入说明；模型只有文本整理权限。`creation/SkillStepProgress`和RuntimeService负责项目进度/技术检查，绑定固定说明修订。`retrieval/ImportedSkillCorpus`、SourceService与Configuration负责辅助技能语料和真实来源文本读取，`creation-tools/library.mjs`为所有创作引擎提供search/read/use。`common/InstalledToolProbe`只执行固定环境探针。依赖仍保持creation→skill/retrieval，skill通过事件通知retrieval，模块无环测试覆盖。

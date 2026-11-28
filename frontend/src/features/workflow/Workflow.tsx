@@ -21,6 +21,7 @@ import { workflowArtifactMedia } from './services/workflowGraph'
 import { studioHttpApi } from '@/api'
 import type { WorkflowPreset } from '@/api/skillPresets'
 import type { AvailableSkill } from '@/api/skills'
+import { getSkillIntegration } from '@/api/skillIntegrations'
 import { useProjects } from '@/features/project/hooks/useProjects'
 import { workflowBrief, workflowProjectLabel } from './services/workflowPresentation'
 import { WorkflowGraphPreview } from './components/WorkflowGraphPreview'
@@ -67,9 +68,14 @@ export function Workflow({ onOpenProject }: WorkflowProps = {}) {
     setPage({ kind: 'editor', id: wf.id })
     } catch (error) { toast(error instanceof Error ? error.message : '工作流创建失败，请重试。') }
   }
-  const createFromSkill = (skill: AvailableSkill) => {
+  const createFromSkill = async (skill: AvailableSkill) => {
     try {
-    const wf = workflowService.createFromSourceSkill(skill)
+    const integration = skill.builtin ? null : await getSkillIntegration(skill.id)
+    if(integration?.spec.purpose==='helper'){
+      toast('这项技能用于辅助制作，可在已选工作流中通过检索使用。原文件已保留，无需另建出片工作流。')
+      return
+    }
+    const wf = workflowService.createFromSourceSkill(skill,undefined,{integrationRevision:integration?.revision || undefined})
     setPresetStudioOpen(false)
     setPage({ kind: 'editor', id: wf.id })
     } catch (error) { toast(error instanceof Error ? error.message : '工作流创建失败，请重试。') }

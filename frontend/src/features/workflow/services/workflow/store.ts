@@ -177,7 +177,7 @@ export const workflowService = {
   createFromSourceSkill(
     skill: AvailableSkill,
     name?: string,
-    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[] },
+    opts?: { projectId?: string | null; seedPrompt?: string; resourceReferences?: AgentReference[]; integrationRevision?: number },
   ): WorkflowDef {
     if (!skill.enabled) throw new Error('这个技能已停用，请先启用后再创建工作流。')
     const graph = promptFirstGraph('general')
@@ -190,6 +190,7 @@ export const workflowService = {
       description: seed || skill.description || '', path: 'prompt-first', presetId: 'general',
       projectId: opts?.projectId ?? null, sourceSkillId: skill.id,
       sourceSkillMeta: { name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId },
+      ...(opts?.integrationRevision ? {sourceIntegrationRevision:opts.integrationRevision} : {}),
       resourceReferences: opts?.resourceReferences ? structuredClone(opts.resourceReferences) : undefined,
       revision: 1, schemaVersion: WORKFLOW_SCHEMA_VERSION, createdAt: now, updatedAt: now,
       nodes: graph.nodes, edges: graph.edges,
@@ -248,6 +249,7 @@ export const workflowService = {
       legacyDrafts?: WorkflowLegacyDrafts | null
       sourceSkillId?: string | null
       sourceSkillMeta?: WorkflowDef['sourceSkillMeta'] | null
+      sourceIntegrationRevision?: number | null
     },
   ): WorkflowDef | null {
     const list = loadWorkflows()
@@ -273,6 +275,7 @@ export const workflowService = {
       if (patch.sourceSkillMeta === null) delete next.sourceSkillMeta
       else next.sourceSkillMeta = patch.sourceSkillMeta
     }
+    if(patch.sourceIntegrationRevision!==undefined){if(patch.sourceIntegrationRevision===null)delete next.sourceIntegrationRevision;else next.sourceIntegrationRevision=patch.sourceIntegrationRevision}
     if (nextLegacy && (nextLegacy.lookdev?.trim() || nextLegacy.filmplan?.trim())) {
       next.legacyDrafts = nextLegacy
     } else {

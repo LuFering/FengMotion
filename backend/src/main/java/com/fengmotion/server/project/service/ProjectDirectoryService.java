@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v18 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v20 -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -401,7 +401,7 @@ public class ProjectDirectoryService {
                   先按原技能的构建脚本与现有依赖生成 HTML，缺依赖就明确说明，工具不会假装已构建。
                   原生构建可给接入工具 `--build-entry build.mjs --build-output dist`：工具在`.cache/native-build/`临时目录
                   使用共享node_modules完成构建（此目录不进快照），不会污染原产品源码；不要在src/public中创建依赖链接。
-                  `--profile`是必填；常见profile见下方。后续修改以`src/native/<主题>/source`作为`--source`重建；原adapter、wrapper与音轨会保留。
+                  新的页面用`--driver-file`读取独立接入说明；旧`--profile`仅作兼容快捷项。后续修改以`src/native/<主题>/source`作为`--source`重建；原adapter、wrapper与音轨会保留。
                   新的外部源码替换同主题时显式传`--update`；不能重新初始化丢掉上一版。
                 - 用 v2 的 `NativeFilm` 包装原页面：`<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />`。
                   按原页面明确选择 `renderAt` 或 `seek`，时间单位也须明确。music-mv 的 renderAt、wallstreet 和 guizang 的 seek 均为秒；
@@ -410,6 +410,11 @@ public class ProjectDirectoryService {
                 - 已知原生来源优先适配原入口：music-mv 使用 `--profile music-mv`，wallstreet 使用 `--profile wallstreet-seek`，
                   guizang 使用 `--profile guizang`。分别等 sceneReady、ready、__filmReady；其他页面选custom并显式指定handler/time-unit。
                   保留Canvas/DOM/真实 React 组件和GSAP镜头；内容依据用户题材，不套成示范片。
+                - 原生页面必须从实际播放使用的分段/字幕数据导出 `window.fengmotionTimeline`（对象或异步函数），格式见v2 README。
+                  schemaVersion=1、timeUnit="seconds"、durationSeconds、tracks[{id,name,clips[{id,name,kind,start,duration}]}]。
+                  同轨片段不重叠，时间必须与实际seek逻辑一致；Canvas内部图元不是独立图层，不凭计划或文案猜造可编辑元素。
+                  NativeFilm将其登记进实时与成片轨道；缺少分段时只能显示完整原生画面，不得把“视频能播”当作轨道接入完成。
+                  音轨由根Composition的Audio自动采集；已混成母带的音乐/音效不能虚构为可单独编辑的音频轨。
                 - `NativeFilm` 的 iframe 只开 `allow-scripts`，不允许 `allow-same-origin`；桥接页的 `connect-src` 禁止 API 网络请求，
                   iframe 自己的 localStorage/sessionStorage 仅为隔离的易失存储。不要扩大 sandbox 权限、不要连接真实 API；
                   页面所需脚本、字体、图片与媒体作为本地资源，必须用 CDN 时只在 `assetOrigins` 列资源 origin。
@@ -435,27 +440,20 @@ public class ProjectDirectoryService {
                 - **路径**：技能说的「工具目录」= 它自己的目录；「输出目录 / 工作区 / 项目目录」= 本项目根目录。
                   它要求写的 .md（需求确认、调研笔记、旁白稿……）直接写在项目根目录，**下一轮还能读到**；
                   不要另建 `宣传片/`、`outputs/` 之类的子目录，也不要往技能目录里写东西。
-                - **人工卡点**（「先问用户」「让用户选」「用户确认后才开工」「试听拍板」）→ 用上面的提问表单：
-                  本轮回复里输出 `<question-form>`，每题推荐项放第一个并标「（推荐）」，然后**停下，不改工程**
-                  （不跑起步命令、不动 `src/`、`public/`、`film.config.json`）。技能要求一轮问 5–8 题时照它的题量，
-                  但只用表单支持的五种控件。技能提到 AskUserQuestion / AskQuestion 之类的提问工具时，一律换成提问表单。
-                  用户回答后下一轮继续；把用户的决定写进技能要求的文件（如 `需求确认.md`），没有指定文件就写 `decisions.md`。
-                - **风格样帧 / 让用户看图选**（技能要求出几张样图、样帧、对照表）→ 用上面的「方向样张」做法：
-                  画在 `sketches/01/`，用本项目的截帧命令出 PNG，写 `sketches.json`，前端会显示成可点选的卡片
-                  （用户点选会发来 `[sketch — <id>]`）。技能让你用生图工具、HTML 截图脚本或拼对照表时，都改用这个做法，
-                  不要另外截图拼图。样张数量照技能（通常 3–4 张，最多 4 张），尺寸用推荐画幅。
-                - **技能自带的 template/ 工程**：不要复制整个模板、不要新建 `package.json`、不要 `npm install`。
-                  需要的组件、动画工具函数、主题等 **把源码移植进本项目 `src/`**，改掉它的入口与路径写法
-                  （本项目入口见下面「工程骨架」）。共享运行时已有 `remotion`、`react`、`react-dom`，以及
-                  `@remotion/google-fonts`、`@remotion/media`、`@remotion/media-utils`、`@remotion/captions`、
-                  `@remotion/zod-types`、`@remotion/player` 等包；**没有** `@remotion/transitions`、`@remotion/shapes`、
-                  `@remotion/paths`、`@remotion/three`、`@remotion/lottie`。模板用到缺的包时改用本项目动效组件包或手写替代，
-                  并在回复里用一句白话说明换成了什么。仅此通用分支字体优先系统字体或 `@remotion/google-fonts`，不要下载字体文件；原生分支按原配字体规则执行。
-                - **技能要求运行的脚本**：只依赖 python3 标准库 / node 内置模块 / ffmpeg 的可以照做（在项目目录里运行，
-                  产物写在项目里）；需要 `pip install`、`npm install`、付费 API key（如 ElevenLabs、OpenAI）、
-                  下载大模型或需要登录的，**跳过**，不要尝试安装或找 key。在回复里用一句白话告诉用户缺什么、
-                  对成片有什么影响、你用了什么替代（例如「没有配音服务，这版用大字幕讲卖点」「没有可商用配乐库，这版是无声版，
-                  可以上传一段音乐我来卡点」）。技能的「环境检查」「doctor」步骤同理：能用标准库跑就跑，否则按缺失处理。
+                - **人工卡点**（先问、选方向、确认、试听拍板）→ 用提问表单或方向样张卡展示真实成果，再停下等待。
+                  制作样张、草图和试片所需的工程修改可以保留，但等待确认时不要自动出整片。
+                  用户已经明确授权的步骤沿用决定，不反复提问；未授权时不要代替用户确认。
+                  有独立接入说明时按其skill-progress约定保存当前步骤，否则把进度与决定写进decisions.md。
+                - **风格样帧**：优先保留技能原本的画法与工具，生成PNG后登记到sketches/01/sketches.json，前端以卡片展示。
+                  不要求为了展示卡片重写成Remotion画法；原技能的对照图、角色设定与关键镜头可以作为真实样张。
+                  样张数量与已授权选择照原技能，平台卡片一次最多4张，更多内容分批展示。
+                - **技能自带的template/工程**：保留源实现和依赖关系，在隔离工作副本接入本项目，不能因平台限制擅自简化效果。
+                  Remotion工程接入现有入口；原生网页使用上方驱动分支。不要在用户原产品仓库里安装或修改依赖。
+                  共享运行时缺少必要包时先报告并解决接入条件，不把手写近似版、换字体、删音效当作能力已完整保留。
+                  来源组件、样式和说明可以复制到工程并按需要适配，保留来源与许可证，依赖一并核对。
+                - **技能脚本、字体与声音**：按原文执行已具备条件的分析、配音、混音、检查步骤。缺工具、模型或服务时明确列出缺项。
+                  不能擅自把配音片变成无声字幕片、把指定字体换成系统字体；替代方案影响用户要求时先让用户决定。
+                  原始技能包只读，运行脚本的输出写在工作副本。允许获取的字体和素材保留来源与许可。
                 - **出片**：统一由本项目后端渲染（见下面「出片」），不要自己用 ffmpeg / remotion render 合成最终视频，
                   也不要按技能写「导出 4K」「生成网页版」—— 后端只认 `film.config.json` 指向的 Composition。
                   技能的分辨率要求按本项目画幅改写（竖屏 1080×1920、横屏 1920×1080）。技能的「混音」「配乐」步骤
@@ -518,7 +516,7 @@ public class ProjectDirectoryService {
                   自己从零写数字滚动和图表最容易出错（数字被裁一半、终值不准），而且要反复截帧修。
                 - 组件包不够用（特殊图形、质感、运镜）时**照常自己写**，也可以和组件混用。
                 - **参数说明在组件源码里**（每个组件一个 `.tsx`，props 类型上逐项有注释和默认值）：用之前先 `cat` 你要用的那个文件看一眼，
-                  比自己重写快得多。源码目录（只读，不要改、不要复制进项目）：
+                  比自己重写快得多。源码目录只读；使用时可将需要的组件与依赖复制到本项目，保留来源：
                   `%s`
                 - 组件内 `useCurrentFrame()` 相对所在 `<Sequence>` 计时，用 `delay` 调起始时机；`BarChart` 的 `highlightAt` 控制高亮开始帧。
 
@@ -613,10 +611,20 @@ public class ProjectDirectoryService {
                 但**只要你写了 `film-plan.md` 这类结构化文件，就该跑对应校验**，
                 别把一份自己都没验过的计划当依据。
 
-                ## 语义检索（创作前查一次）
+                ## 能力检索（主工作流和辅助能力并存）
 
-                三库（素材/参考片/特效）与外部能力库（风格 51 个、镜头卡 136 张、Remotion 组件）
-                统一建了语义索引。**用自然语言查，不要靠猜**：
+                三库（素材/参考片/特效）、已部署的组件/动画/风格库，以及已启用导入技能统一可检索。
+                选定主工作流不会禁用辅助库；主流程定步骤，辅助库提供具体做法，不要把两者当成只能二选一。
+                优先使用本轮工作副本工具：
+
+                ```bash
+                node .fengmotion/tools/library.mjs search --query "需要的组件、动画或风格"
+                node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"
+                ```
+
+                read返回完整入口文本、相关文件清单；按path继续取依赖，nextOffset非空时分页读完。
+                真正采用后用use命令关联实际工程文件及原因，搜索/读到候选不等于采用。
+                也可以通过当前本机API搜索：
 
                 ```bash
                 curl -sG "$FENGMOTION_API_URL/retrieval/search" \\
@@ -625,7 +633,7 @@ public class ProjectDirectoryService {
 
                 - 中文查询必须用 `--data-urlencode` 传：直接拼进网址，后端会拒绝这个请求。
                 - `q` 写你想要的**视觉感受**，不是库里的术语。说「老电影那种颗粒感」比说「film grain」更容易命中。
-                - `kinds` 可选：`technique`（特效）、`capability`（风格/镜头卡/组件）、`asset`、`reference`。
+                - `kinds` 可选：`technique`（特效）、`capability`（风格/镜头卡/组件）、`skill`（导入技能原文）、`asset`、`reference`。
                 - 返回 `score` 是相似度（0–1，越大越像），`text` 是命中的原文片段，`id` 是资源标识。
 
                 **什么时候查**：定视觉方向（lookdev）、排镜头计划（film-plan）、需要具体动效写法时。
@@ -633,8 +641,8 @@ public class ProjectDirectoryService {
 
                 **检索不可用时**：响应里 `usable` 为 false，或 `status` 是 `INDEX_NOT_READY`、
                 `DEGRADED_LITERAL_*`（退回字面匹配）时，说明这次没有真正做语义比对。
-                不要反复重试、不要换写法硬查，也不要因此停下：在 `decisions.md` 记一句
-                「检索不可用（索引未就绪 / 退回字面匹配），本轮自行设计」，然后按需求直接做。
+                字面匹配有结果仍可读原文使用，但必须标为字面检索；服务失败与真正无匹配不能混为一谈。
+                不要反复重试服务故障；需要换一个具体组件或风格查询时可再次调用工具。在decisions.md记下采用或未采用的具体原因。
                 给用户的回复里最多带一句「这次没能参考素材库」，不要展开解释索引。
 
                 ## 三个资源库（素材 / 参考片 / 特效）

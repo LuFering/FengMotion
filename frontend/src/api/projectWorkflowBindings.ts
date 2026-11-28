@@ -14,6 +14,7 @@ export interface ProjectWorkflowBinding {
   boundAt: string
   available?: boolean
   unavailableReason?: string
+  integrationRevision?: number | null
 }
 
 export interface ProjectWorkflowBindingInput {

@@ -71,6 +71,7 @@ public class ProjectCreationService {
      * 已生成的样帧也一起丢了。这种情况同样按样帧轮收尾。没有样帧的仍走原校验，不放宽。</p>
      */
     static boolean endsAsAskRound(CreateAgentRunner.AgentOutcome agentResult, boolean draftOnly) {
+        if(agentResult.awaitingSkillDecision())return true;
         if (!agentResult.changed()) return true;
         return !draftOnly && !agentResult.hasEntry() && !agentResult.sketches().isEmpty();
     }

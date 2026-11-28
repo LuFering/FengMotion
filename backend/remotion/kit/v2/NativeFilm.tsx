@@ -1,7 +1,9 @@
-import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
-import {AbsoluteFill, cancelRender, continueRender, delayRender, staticFile, useRemotionEnvironment, useVideoConfig} from 'remotion'
+import {useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Context} from 'react'
+import {AbsoluteFill, Internals, cancelRender, continueRender, delayRender, staticFile, useRemotionEnvironment, useVideoConfig} from 'remotion'
 import {useFilmFrame} from './film'
 import {buildNativePageDocument, nativeStaticUrl, type NativePageHandler, type NativePageTimeUnit} from './native-page-bridge'
+import {resolveNativeDriver, type NativePageDriver} from './native-driver-contract'
+import {nativeTimelineRows, parseNativeTimeline, type NativeTimeline} from './native-timeline'
 
 const PROTOCOL = '__fengmotionNativeFilm'
 const EMPTY_ASSET_ORIGINS: string[] = []
@@ -11,6 +13,8 @@ export type NativeFilmProps = {
   src: string
   /** 默认直接调用 window.renderAt(tMs)；只有明确适配 window.seek(tMs) 时选 `seek`。 */
   handler?: NativePageHandler
+  /** 通用页面驱动；必须显式单位，可声明嵌套函数及 readiness 路径。不可与 handler/timeUnit 混用。 */
+  driver?: NativePageDriver
   /** 原生页面 handler 的时间单位。默认毫秒；已知源页面以秒计时，必须显式设为 `seconds`。 */
   timeUnit?: NativePageTimeUnit
   /** HTML 页面加载静态脚本、字体、图片、媒体所需的额外 http(s) origin；API fetch 仍被 CSP 阻挡。 */
@@ -104,8 +108,9 @@ function NativeFilmFrameSeek({
  */
 export function NativeFilm({
   src,
-  handler = 'renderAt',
-  timeUnit = 'milliseconds',
+  handler,
+  timeUnit,
+  driver,
   assetOrigins = EMPTY_ASSET_ORIGINS,
   adapterScript,
   readyTimeoutMs = 15000,
@@ -115,10 +120,11 @@ export function NativeFilm({
   const nativePath = nativePublicPath(src)
   if (!Number.isFinite(readyTimeoutMs) || readyTimeoutMs < 100) throw new Error('NativeFilm readyTimeoutMs 必须是至少 100ms 的有限数字')
   if (!Number.isFinite(seekTimeoutMs) || seekTimeoutMs < 100) throw new Error('NativeFilm seekTimeoutMs 必须是至少 100ms 的有限数字')
-  if (handler !== 'renderAt' && handler !== 'seek') throw new Error(`NativeFilm handler 不支持：${String(handler)}`)
-  if (timeUnit !== 'milliseconds' && timeUnit !== 'seconds') throw new Error(`NativeFilm timeUnit 不支持：${String(timeUnit)}`)
+  const resolvedDriver = resolveNativeDriver({driver, handler, timeUnit})
+  const driverKey = JSON.stringify(driver ?? null)
+  const stableDriver = useMemo(() => driverKey === 'null' ? undefined : JSON.parse(driverKey) as NativePageDriver, [driverKey])
 
-  const {fps} = useVideoConfig()
+  const {fps, durationInFrames} = useVideoConfig()
   const {isRendering} = useRemotionEnvironment()
   const frame = useFilmFrame()
   const reactId = useId()
@@ -137,6 +143,22 @@ export function NativeFilm({
   }))
   const [pageDocument, setPageDocument] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  const [timeline, setTimeline] = useState<NativeTimeline | null>(null)
+  const sequenceContext = useContext(Internals.SequenceContext) as {id: string} | null
+  const timelineEnabled = useContext(Internals.SequenceRegistrationContext)
+  const manager = useContext(Internals.SequenceManager as unknown as Context<{
+    registerSequence?: (row: Record<string, unknown>) => void
+    unregisterSequence?: (id: string) => void
+  } | null>)
+  const timelineRows = useMemo(() => nativeTimelineRows(timeline, nativePath, durationInFrames, fps),
+    [timeline, nativePath, durationInFrames, fps])
+  useLayoutEffect(() => {
+    // Only surface native ranges where the caller actually collects sequences (Studio/Player/render timeline);
+    // Remotion's default SequenceManager context throws on use, so never call it without a provider.
+    if (!timelineEnabled || typeof manager?.registerSequence !== 'function') return
+    for (const row of timelineRows) manager.registerSequence({...row, id: `${channel}:${row.id}`, parent: sequenceContext?.id ?? null})
+    return () => {for (const row of timelineRows) manager.unregisterSequence?.(`${channel}:${row.id}`)}
+  }, [channel, manager, sequenceContext?.id, timelineEnabled, timelineRows])
 
   const finishStartup = useCallback(() => {
     if (startupFinished.current) return
@@ -195,6 +217,8 @@ export function NativeFilm({
       if (!data || data[PROTOCOL] !== 1 || data.channel !== channel) return
       if (data.type === 'ready') {
         if (!startupFinished.current) {
+          try {setTimeline(parseNativeTimeline(data.timeline, durationInFrames / fps, fps))}
+          catch (error) {fail(error); return}
           setReady(true)
           if (readyTimer.current !== null) window.clearTimeout(readyTimer.current)
           readyTimer.current = null
@@ -230,7 +254,7 @@ export function NativeFilm({
     }
     window.addEventListener('message', onMessage)
     readyTimer.current = window.setTimeout(() => {
-      fail(new Error(`NativeFilm 页面 ${nativePath} 在 ${readyTimeoutMs}ms 内未完成 bridge readiness；需要 window.${handler}(tMs)，或显式 handler="seek" 并提供 window.seek(tMs)`))
+      fail(new Error(`NativeFilm 页面 ${nativePath} 在 ${readyTimeoutMs}ms 内未完成 bridge readiness；需要 window.${resolvedDriver.handler}(t)，单位 ${resolvedDriver.timeUnit}；检查 driver readiness 配置`))
     }, readyTimeoutMs)
 
     void (async () => {
@@ -239,7 +263,7 @@ export function NativeFilm({
       const response = await fetch(absoluteUrl, {credentials: 'same-origin'})
       if (!response.ok) throw new Error(`NativeFilm 页面加载失败：HTTP ${response.status} ${response.statusText}`)
       const html = await response.text()
-      const doc = buildNativePageDocument({html, sourceUrl: absoluteUrl, channel, handler, timeUnit, readyTimeoutMs, assetOrigins: stableAssetOrigins, adapterScript})
+      const doc = buildNativePageDocument({html, sourceUrl: absoluteUrl, channel, handler, timeUnit, driver: stableDriver, readyTimeoutMs, assetOrigins: stableAssetOrigins, adapterScript})
       if (alive) setPageDocument(doc)
     })().catch((error: unknown) => {
       if (alive) fail(new Error(`NativeFilm 页面加载失败（${nativePath}）：${asError(error).message}`))
@@ -254,7 +278,7 @@ export function NativeFilm({
       for (const request of pending.current.values()) request.reject(new Error('NativeFilm 已卸载'))
       pending.current.clear()
     }
-  }, [adapterScript, channel, fail, finishStartup, handler, nativePath, pageUrl, readyTimeoutMs, stableAssetOrigins, timeUnit])
+  }, [adapterScript, channel, durationInFrames, fail, finishStartup, fps, handler, nativePath, pageUrl, readyTimeoutMs, stableAssetOrigins, stableDriver, timeUnit, resolvedDriver.handler, resolvedDriver.timeUnit])
 
   return <AbsoluteFill style={{overflow: 'hidden', backgroundColor: 'transparent'}}>
     <iframe

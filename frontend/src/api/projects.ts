@@ -17,6 +17,7 @@ import type {
   ProjectDetail,
   ProjectListQuery,
   ProjectSummary,
+  ProjectTracks,
   ProjectUpdateRequest,
   ProjectVersion,
   Scene,
@@ -82,6 +83,8 @@ export interface ProjectsResource {
   /** 物理删除：删掉项目目录与从属数据，不可撤销。 */
   purge(projectId: string): Promise<void>
   timeline(projectId: string): Promise<Timeline>
+  /** 项目当前轨道（project.md §4.2）：随编辑变化，与某一版成片清单互不替代。 */
+  tracks(projectId: string): Promise<ProjectTracks>
   scenes(projectId: string, query?: PageQuery): Promise<Page<Scene>>
   scene(projectId: string, sceneId: string): Promise<Scene>
   storyboard(projectId: string, query?: PageQuery): Promise<Page<StoryboardEntry>>
@@ -162,6 +165,10 @@ export function createProjectsResource(http: HttpClient): ProjectsResource {
       // Timeline.source 区分 assembly（真实组装）与 demo（演示数据）：演示时间轴不得驱动渲染（project.md §4.1），
       // 本层只如实透出，不在这里降级或加默认值。
       return http.get<Timeline>(`${projectPath(projectId)}/timeline`)
+    },
+
+    tracks(projectId) {
+      return http.get<ProjectTracks>(`${projectPath(projectId)}/tracks`)
     },
 
     async scenes(projectId, query) {

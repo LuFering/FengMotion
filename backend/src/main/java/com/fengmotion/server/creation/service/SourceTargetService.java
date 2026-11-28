@@ -57,6 +57,7 @@ public class SourceTargetService {
         String baseline = snapshots.captureVerified(root, expected);
         try (var workspace = snapshots.createWorkspace(root, baseline, expected)) {
             copyContext(root, workspace.path());
+            var notes=ProjectNotes.copyIn(root,workspace.path());
             /* 上传附件先放进副本；越界检查改以「放好附件后」的指纹为基线，附件本身不算越界改动。 */
             resources = UploadReferences.prepare(workspace.path(), resources);
             String preparedHash = ProjectWorktreeService.fingerprint(workspace.path());
@@ -94,6 +95,7 @@ public class SourceTargetService {
                 }
                 } finally { snapshots.discard(root,updated); }
             }
+            ProjectNotes.writeBack(workspace.path(),root,notes);
             return new CreateAgentRunner.AgentOutcome(outcome.reply(), outcome.elapsedMs(), outcome.hasEntry(),
                     outcome.hasConfig(), changed, expected, ProjectWorktreeService.fingerprint(root));
         } catch (IOException failure) {

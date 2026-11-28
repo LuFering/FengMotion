@@ -297,6 +297,15 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
      不传这个参数，后端就不挂静态映射，所有特效卡片预览变成 404「预览加载失败」。
      打包态 dist 与 resources 是兄弟目录；开发态 dist 在 frontend/dist。 */
   const capabilityAssetsArgs: string[] = []
+  // Knowledge source files must accompany the searchable index, not just its poster images.
+  const capabilitySourceArgs: string[] = []
+  {
+    const configured=process.env.FENGMOTION_CAPABILITIES_DIR
+    const candidates=[configured,path.join(options.resourcesRoot,'capabilities'),path.resolve(__dirname,'..','..','..','..','capabilities')].filter((p):p is string=>Boolean(p))
+    const found=candidates.find(p=>existsSync(p))
+    if(found)capabilitySourceArgs.push(`--fengmotion.retrieval.capabilities-dir=${path.resolve(found)}`)
+    else console.warn('[backend] 未找到能力库原文，检索原文读取将明确返回不可用')
+  }
   {
     const candidates = [
       path.join(options.resourcesRoot, '..', 'dist', 'capability-assets'),
@@ -315,6 +324,7 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     `--server.port=${port}`,
     `--fengmotion.data-dir=${options.dataDir}`,
     ...capabilityAssetsArgs,
+    ...capabilitySourceArgs,
     ...remotionArgs,
     ...workflowArgs,
     ...harnessArgs,

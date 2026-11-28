@@ -6,6 +6,53 @@
 
 ## 当前状态
 
+### 2026-11-28 · 通用技能接入与辅助检索联通
+
+- 源码已改：原始包保持只读，接入说明独立修订并固定到项目工作流；用途与组件/动画/风格等角色可并存。导入、静态条件、生成后技术出图、作品质量分开呈现；未知技能不因没有页面被拒。
+- 源码已改：任意安全函数路径/显式时间单位/异步就绪驱动，保留旧profile；完整包复制到候选，保留>2MiB字体和同级依赖，不再静默跳过。步骤进度等待状态不自动出片。
+- 源码已改：主工作流保留辅助检索；候选→完整原文/源码/共享依赖→项目内文件及采用记录。导入技能入索引，启用变化刷新；无向量服务首次启动仍可文字检索并明确降级。查询剔除注入的系统技能说明。
+- 已通过：主线程独立回归前端525/525、后端全量1213项0失败/0错误（39跳过）及最新定向检查；Node69通过/3显式浏览器用例跳过，陌生驱动真实Chromium/短视频2项另行通过。原生三项目旧片未重做、不把测试计数当视觉质量。
+- 已查验：隔离真实后端的接入说明保存/检查、三主题与420px无横溢；既有风格/镜头/组件库及陌生辅助skill实际搜索→全文接口；生成工程技术检查frames-passed，源码变化后stale=true。未调用真实创作模型重制三片；模型整理草稿失败恢复仍保留原文。
+- 额外校验：DeepSeek交付后主线程修正冲突错误码、驱动字段、默认读原文仅给清单、来源库公共依赖目录、草稿高级字段脏态等；独立审查中的误判用实际调用链与回归澄清。
+- 部署状态：已更新日常5173/8090和Linux桌面dist/JAR/壳/原生运行时/能力库原文；12项目、15会话、62消息、17视频版本前后不变。开发接口实际语义检索有命中并可读原文；未公开发布。接口/边界见[接入说明](frontend/docs/contracts/skill-integration.md)、[辅助检索](frontend/docs/contracts/retrieval-source.md)。
+
+
+### 2026-11-28 · 技能通用接入说明（前端界面）
+
+- 源码已改：新增 `frontend/src/api/skillIntegrations.ts`（冻结的 `GET/PUT /skills/{id}/integration`、`POST .../check` 包装，与 `studioHttpApi().http` 一致）与 `features/workflow/components/import/SkillIntegrationPanel.tsx`；导入清点每个源技能行加「接入说明」入口，就地展开面板。
+- 源码已改：表单含用途 / 制作方式 / 时间轨、角色多选（完整制作流程、组件、动画手法、视觉风格、声音、分析工具，非互斥）、网页驱动寻址、可增删步骤（标题/说明/出处/停点/产出）与折叠的高级 JSON（输入/依赖条件/自检项/产物，错误逐条显示）。
+- 规格新增可选 `roles`：旧草稿缺省按 `[]`，且不算「已修改」；`purpose=helper` 不视为不可用，界面注明可作组件、手法、风格或分析工具在别的流程中取用。草稿描述只说明位置，不宣称已验证或用过。
+- 已通过：新增 `frontend/tests/skill-integration.test.mjs` 12 项（API 路径/body、412 映射、脏态、旧 roles 兼容、多选、JSON 错误全列、本地提示不宣称可执行）；`skill-presets.test.mjs` 8 项回归；`tsc -b`、lint（0 错误）、`npm run build`。
+- 已查验：隔离 Vite + 本地假数据（/tmp harness，未触真实数据）三主题 1440、窄窗 420、脏态、JSON 错误、412 过期重读、404 空错态截图；零横向溢出、无 pageerror。
+- 边界：后端契约由主线程并行实现，未对接真实接口，未保存真实草稿；Workspace 主线程补接入说明读取与制作约束。
+
+### 2026-11-28 · 工作台改读项目轨道（第二步）
+
+- 源码已改：新增前端 `ProjectTrack`/`ProjectTracks` 契约类型与 `studioHttpApi().projects.tracks()`；`useProjectTracks` 在切换项目时清空旧项目轨道，读取失败时如实置为 error，不回退成假轨道。
+- 源码已改：`WorkbenchMonitor` 增加 `fallbackTracks`——仅当实时预览与成片清单都拿不到结构时，时间线显示项目当前轨道；有实时或成片数据时仍以它们为准，行为不变。
+- 源码已改：轨道到时间线的转换拆到 `model/projectTracks.ts`（纯函数），空轨如实显示为空轨，不补造片段；分类沿用既有 `scene/text/audio/media` 分档。
+- 已通过：新增 `project-tracks.test.mjs` 3 项；前端全量 513/513；`tsc -b`、lint（0 错误、167 条既有告警）、构建通过。
+- 边界：未在真实浏览器截图核对；历史项目未回填轨道，打开仍显示空；「加轨/删轨」写回新表属下一步。
+
+### 2026-11-28 · 轨道改为项目实体（第一步：只加不改）
+
+- 问题确认：轨道此前只是成片清单里的一个数组字段，后端没有 `Track` 实体；项目时间线只有扁平片段与整数下标，实时预览的轨道只存在于浏览器内存。于是同一支片在「预览」「成片」「项目」三处互不认账，未出片时时间线无结构可显示——这是软件缺少项目层轨道，而不是数据迁移或工作流的问题。
+- 源码已改：新增 `project_tracks` / `project_track_clips` 两表（旧库由 `DatabaseMigration` 补建、新库由 `schema.sql` 建出）；新增 `ProjectTrack`、`ProjectTrackClip` 领域模型与 `ProjectTrackStore` 及其 SQLite 实现，整体替换在单事务内完成。
+- 源码已改：`ProjectService.create()` 在项目保存后调用 `ProjectTrackInitializer`，**只建立一条基础画面轨**（`id: picture`），不预设轨道数量；`ProjectTrackInitializer` 幂等，重复调用不叠加。删除项目时同步清理两张新表。
+- 源码已改：新增只读端点 `GET /api/projects/{projectId}/tracks`，返回项目当前轨道与片段；契约写入 [project.md §4.2](frontend/docs/contracts/project.md)。
+- 已通过：`ProjectTrackStoreTest` 3 项（建表、初始化只建基础轨且幂等、整体替换不残留）、`DatabaseMigrationTest` 5 项、`ModuleLayoutTest` 2 项、`ProjectServiceTest` 8 项，共 18 项；`mvn compile` 通过；文档同步门禁通过。
+- 边界：本步**只加不改**——工作台仍读原有时间线接口，实时预览与成片清单未切换到新表，历史项目未回填。下一步才切换读取与接入编辑。
+
+### 2026-11-28 · 原生页面轨道接入实时与成片时间线（进行中）
+
+- 源码已改：原生页面可在 readiness 完成后暴露 `window.fengmotionTimeline`（对象或异步函数），由 `native-page-bridge.ts` 读取并随 `ready` 消息上报；`NativeFilm.tsx` 经新增的 `kit/v2/native-timeline.ts` 校验后登记到运行中的序列管理器，实时预览与成片渲染共用同一来源，不需要为原生影片另外猜轨道。
+- 源码已改：元数据须 `schemaVersion=1`、`timeUnit="seconds"`，时长与 Composition 一致（容差 1 帧），同轨片段按时间排序且不重叠、ID 唯一；上限 60 轨 / 400 片段 / 256KiB。声明缺失时保留覆盖全片的「原生画面（未提供分段）」，声明错误明确失败，不静默降级。
+- 源码已改：`timeline.mjs` 让原生片段携带 `fmNativeTrack`/`fmNativeKind`，成片清单按作者声明的轨道名与 `shape/text/audio/video/image` 类型分组，`origin` 标为 `native-runtime`；根 Composition 的 `Audio` 经 `RenderAssetManager` 采集为真实音轨（含 trim 与条件挂载），已混成母带的音乐/音效不虚构独立轨。
+- 源码已改：工作台实时轨道（`useLivePreview.ts`）与恢复清单（`nativeTimelineIdentity.ts`）沿用同一身份；只有干净工作树、`sourceHash`/`artifactPath` 与时长全部吻合时才采用回退清单，避免改稿后显示过期轨道。
+- 源码已改：Agent 指引升至 `agent-guide:v19`，要求原生页面导出与实际 seek 一致的分段/字幕数据，并明确 Canvas 内部图元不是独立可编辑图层、父级混音不拆分。
+- 已通过：真实 Chromium 原生渲染回归（`backend/src/test/native-film.browser.test.mjs`，真实 music-mv 上游模板）采集到红色/绿色/蓝色三段起点 0/0.5/1.5 秒及其时长，以及 `master.wav`/`trim.wav`/`conditional.wav` 的真实音频范围与 trim；后端 timeline/native-timeline 5 项、kit v2 与 native-film 相关 26 项、前端全量 510/510，前端类型检查、lint（0 错误、166 条既有告警）与构建通过。
+- 边界：`AgentGuideRuntimeTest` 的 v19 断言未执行（本机未安装 Maven）；工作台真实页面截图本轮未重做；仅源码，日常服务与桌面安装未更新，未公开发布。
+
 ### 2026-11-28 · R10 数据已迁入日常开发态，效果待改进
 
 - 用户反馈三片效果未达预期；此前“交付完成”只描述制作、导出与软件更新事实，不代表用户接受视觉质量。

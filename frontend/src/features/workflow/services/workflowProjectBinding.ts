@@ -2,6 +2,7 @@ import { studioHttpApi } from '@/api'
 import { listSkills } from '@/api/skills'
 import { flushLocalDocuments, documentsStatus } from '@/shared/local-documents/localDocuments'
 import type { WorkflowDef } from '@/features/workflow/model/workflowTypes'
+import { getSkillIntegration } from '@/api/skillIntegrations'
 import { workflowService } from '@/features/workflow/services/workflow/store'
 import type { ProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
 
@@ -18,7 +19,7 @@ export class WorkflowProjectApplyError extends Error {
 
 function sameBinding(a: ProjectWorkflowBinding | null, b: ProjectWorkflowBinding | null): boolean {
   if (a === null || b === null) return a === b
-  return a.workflowId === b.workflowId && a.workflowName === b.workflowName && a.skillId === b.skillId
+  return a.workflowId === b.workflowId && a.workflowName === b.workflowName && a.skillId === b.skillId && a.integrationRevision === b.integrationRevision
 }
 
 async function restoreLocalAssociation(snapshot: WorkflowDef, onSaved: (saved: WorkflowDef) => void): Promise<void> {
@@ -26,6 +27,7 @@ async function restoreLocalAssociation(snapshot: WorkflowDef, onSaved: (saved: W
     name: snapshot.name, description: snapshot.description, projectId: snapshot.projectId,
     nodes: snapshot.nodes, edges: snapshot.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
     sourceSkillId: snapshot.sourceSkillId ?? null, sourceSkillMeta: snapshot.sourceSkillMeta ?? null,
+    sourceIntegrationRevision: snapshot.sourceIntegrationRevision ?? null,
   })
   if (!restored) throw new Error('本机工作流关联未能恢复。')
   onSaved(restored)
@@ -48,6 +50,7 @@ export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: s
   if (!projectId) throw new Error('请先选择项目。')
   let sourceSkillId = snapshot.sourceSkillId
   let sourceSkillMeta = snapshot.sourceSkillMeta
+  let sourceIntegrationRevision = snapshot.sourceIntegrationRevision
   if (sourceSkillId || snapshot.skillPresetId) {
     const skills = await listSkills()
     const skill = sourceSkillId
@@ -56,12 +59,20 @@ export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: s
     if (!skill?.enabled) throw new Error('源技能已删除或停用，未应用到项目。请重新导入或启用技能后重试。')
     sourceSkillId = skill.id
     sourceSkillMeta = { name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId }
+    if(!skill.builtin){
+      const integration=await getSkillIntegration(skill.id)
+      if(integration.revision>0){
+        if(!integration.executionReady||integration.status!=='checked')throw new Error('接入说明已保存但尚未通过检查，请打开接入说明处理缺项。')
+        if(integration.spec.purpose!=='video')throw new Error('这项技能属于辅助能力，可在制作中检索使用，不作为独立出片流程。')
+        sourceIntegrationRevision=integration.revision
+      }
+    }
   }
   const previousBinding = sourceSkillId ? await workflowService.getProjectBinding(projectId) : null
   const saved = workflowService.saveWorkflow(snapshot.id, {
     name: snapshot.name, description: snapshot.description, projectId,
     nodes: snapshot.nodes, edges: snapshot.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
-    sourceSkillId, sourceSkillMeta,
+    sourceSkillId, sourceSkillMeta,sourceIntegrationRevision,
   })
   if (!saved) throw new Error('工作流已不存在，未应用到项目。')
   onSaved(saved)
@@ -85,6 +96,7 @@ export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: s
         throw new WorkflowProjectApplyError('binding-unconfirmed', `工作流已保存，项目绑定结果待核对。重读项目绑定后可继续重试。${putError instanceof Error ? ` ${putError.message}` : ''}`)
       }
       const isTarget = current?.workflowId === request.workflowId && current.workflowName === request.workflowName && current.skillId === request.skillId
+        && (current.integrationRevision ?? undefined) === saved.sourceIntegrationRevision
       if (isTarget) {
         binding = current
       } else if (sameBinding(current, previousBinding)) {

@@ -36,6 +36,7 @@ public class ProjectService {
     // final 依赖由 Lombok 生成的构造方法接收，Spring 负责注入。
     private final ProjectRepository projectRepository;
     private final ProjectDirectoryService projectDirectoryService;
+    private final ProjectTrackInitializer trackInitializer;
 
     // 优先读取配置；没有配置时使用用户目录下的 FengMotion/projects。
     @Value("${fengmotion.workspace-root:${user.home}/FengMotion/projects}")
@@ -154,6 +155,11 @@ public class ProjectService {
             }
             throw ex;
         }
+
+        /* 项目一建立就要有轨道，而不是等到出片才由渲染采集出来。
+           这里只建一条基础画面轨：具体有几条轨是这支片做出来才决定的，
+           预先写死数量等于替用户决定结构。后续按编辑内容长出轨道。 */
+        trackInitializer.initialize(project.id());
 
         // ID 到这一步才存在，回填到 AGENTS.md 的渲染命令里。
         // 失败不影响项目可用（Agent 只是不知道渲染接口），所以不让它抛出去。

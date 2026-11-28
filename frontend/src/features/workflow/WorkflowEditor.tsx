@@ -18,6 +18,7 @@ import { type WorkflowLegacyDrafts } from '@/features/workflow/model/workflowTem
 import { workflowService, type WorkflowDef, type WorkflowRun, type WfArtifact } from '@/features/workflow/services/workflowService'
 import type { TaskEvent } from '@/api/studioApi'
 import { WorkflowProjectApplication } from '@/features/workflow/components/WorkflowProjectApplication'
+import { WorkflowSkillConnection } from '@/features/workflow/components/WorkflowSkillConnection'
 import { WorkflowDraftsPanel } from '@/features/workflow/components/WorkflowDraftsPanel'
 import { hasLegacyDrafts } from '@/features/workflow/services/workflowMigration'
 import { upgradeLegacyPromptLayout, upgradeLegacyStructuredLayout } from '@/features/workflow/services/workflowGraph'
@@ -310,6 +311,7 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
 
       <WorkflowProjectApplication key={workflow.id} workflow={workflow} snapshot={snapshot} disabled={running} dirty={dirty}
         onSaved={(saved) => { setWorkflow(saved); setLegacyDrafts(saved.legacyDrafts); setDirty(false) }} onOpenProject={onOpenProject} />
+      <WorkflowSkillConnection workflow={workflow}/>
 
       {integrityWarn && <div className="wfe-run-alert is-warn" role="alert"><span>原始需求（prompt.original.md）检测存疑：{integrityWarn}</span><button type="button" aria-label="关闭原文警告" onClick={() => setIntegrityWarn(null)}><UiIcon icon={SemIcons.close} size="sm" /></button></div>}
       {hasLegacyDrafts({ legacyDrafts }) && !isStructured && (

@@ -45,6 +45,25 @@ class SourceDraftServiceTest {
         return service.run(root, request, "仅修改工作稿", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project");
     }
 
+    @Test void retrievalToolLivesInCandidateAndReadUseRecordsSurviveWriteBack() throws Exception {
+        Files.writeString(root.resolve("prompt.original.md"),"文字像打字机一样出现");
+        var index=mock(com.fengmotion.server.retrieval.SemanticIndex.class);
+        when(index.search(anyString(),anyList(),anyInt())).thenReturn(com.fengmotion.server.retrieval.RetrievalResult.empty(
+                com.fengmotion.server.retrieval.RetrievalResult.Status.SUCCESS_NO_MATCH,"query",java.util.List.of("skill")));
+        var references=new CreationReferenceService(index);
+        when(agent.run(any(),any(),any(),any(),any(),any(),any(),any())).thenAnswer(call->{
+            Path candidate=call.getArgument(0);references.resolveCandidates(candidate,"标题动画");
+            assertTrue(Files.isRegularFile(candidate.resolve(".fengmotion/tools/library.mjs")));
+            assertFalse(Files.exists(root.resolve(".fengmotion/tools/library.mjs")));
+            Files.writeString(candidate.resolve("retrieval-agent-log.md"),"{\"action\":\"read\"}\n");
+            Files.writeString(candidate.resolve("reference-usage.md"),"{\"verification\":\"agent-declared-file-present\"}\n");
+            return outcome();
+        });
+        run();
+        assertTrue(Files.readString(root.resolve("retrieval-agent-log.md")).contains("read"));
+        assertTrue(Files.readString(root.resolve("reference-usage.md")).contains("agent-declared-file-present"));
+    }
+
     @Test void appliesMultipleSourceChangesAfterAgentFinishesAndCleansTemporaryCopies() throws Exception {
         var candidatePath = new AtomicReference<Path>();
         when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {

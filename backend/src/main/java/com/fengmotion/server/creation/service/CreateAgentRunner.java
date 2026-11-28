@@ -500,7 +500,11 @@ public class CreateAgentRunner {
                                boolean changed, String beforeHash, String afterHash,
                                RequirementChecks.Result checks, int stillsUsed,
                                java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill,
-                               RenderCheck.Result renderCheck) {
+                               RenderCheck.Result renderCheck, boolean awaitingSkillDecision) {
+        public AgentOutcome(String reply,long elapsedMs,boolean hasEntry,boolean hasConfig,boolean changed,String beforeHash,String afterHash,
+                            RequirementChecks.Result checks,int stillsUsed,java.util.List<SketchCollector.Sketch> sketches,SkillBrief.Used skill,RenderCheck.Result renderCheck){
+            this(reply,elapsedMs,hasEntry,hasConfig,changed,beforeHash,afterHash,checks,stillsUsed,sketches,skill,renderCheck,false);
+        }
         public AgentOutcome {
             sketches = sketches == null ? java.util.List.of() : java.util.List.copyOf(sketches);
         }

@@ -69,3 +69,8 @@ npm run dist:linux     # 构建前端并打包 Linux AppImage
 本轮已通过（Linux x64 隔离技术夹具）：15 个直接依赖从独立安装目录解析；原生适配器构建复制的保留稿，6 个真实产品组件进入 bundle，CSS 经 Tailwind 编译且 5 份本地字体文件齐全；修改夹具的保留 CSS 后再次重建，发布 CSS 更新且 JS 不变。技术验证不代表影片质量验收。
 
 窄测试可单独执行 `node --test desktop/scripts/prepare-backend-resources.test.mjs`（仓库根目录），只核验依赖清单与版本。本轮该测试 4 项、桌面壳编译与文档同步检查均已通过；全资源构建、桌面部署及 Windows / macOS 验证未执行。已安装桌面尚未据此更新。
+
+
+## 通用技能与检索原文资源（2026-11-28）
+
+资源准备第5步同步capabilities完整源库（排除.git/node_modules/.cache），包含风格说明、镜头卡、组件和共享依赖及许可；来源用FENGMOTION_CAPABILITIES_DIR或工作区capabilities。桌面启动明确传入该根，避免只有索引/海报而无原文。原生自定义驱动与timeline文件随remotion/kit复制。运行状态和本机安装记录以PROGRESS为准。

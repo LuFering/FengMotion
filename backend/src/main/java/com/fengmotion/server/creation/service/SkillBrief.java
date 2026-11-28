@@ -178,7 +178,7 @@ public final class SkillBrief {
     public static Plan install(Plan plan, Path workspace, SkillCatalog catalog) {
         if (plan.workflowBinding() != null) replaceLegacyGuide(workspace, plan);
         if (plan.listed().isEmpty() || catalog == null) return plan;
-        boolean mandatory = plan.workflowBinding() != null && plan.chosen() != null;
+        boolean mandatory = plan.chosen() != null;
         List<SkillCatalog.AvailableSkill> ok = new ArrayList<>();
         for (var skill : plan.listed()) {
             try {
@@ -223,9 +223,18 @@ public final class SkillBrief {
         return SkillCatalog.PROJECT_DIR.resolve(skill.slug()).toString().replace('\\', '/');
     }
 
-    /** SKILL.md 在工作副本里的相对路径。 */
+    /**
+     * SKILL.md 在工作副本里的相对路径 —— 必须与 {@link SkillCatalog#copyInto} 的返回语义一致。
+     *
+     * <p>导入技能：副本根 {@code .fengmotion/skills/<slug>} 是<a>整包副本</a>，入口为
+     * {@code 副本根.resolve(skill.skillPath())}（保留包内子目录，如 skillPath 是 {@code skills/x/SKILL.md}）。</p>
+     *
+     * <p>内置技能：沿用旧的扁平语义，副本根就是技能目录本身，入口为
+     * {@code 副本根.resolve(SKILL.md 文件名)}（内置技能的 skillPath 恒为 {@code <dir>/SKILL.md}）。</p>
+     */
     static String entry(SkillCatalog.AvailableSkill skill) {
-        return dir(skill) + "/" + Path.of(skill.skillPath()).getFileName();
+        if (skill.builtin()) return dir(skill) + "/" + Path.of(skill.skillPath()).getFileName();
+        return dir(skill) + "/" + Path.of(skill.skillPath()).toString().replace('\\', '/');
     }
 
     /**
@@ -268,7 +277,9 @@ public final class SkillBrief {
                     .append(" | ").append(cell(skill.description()))
                     .append(" | `").append(entry(skill)).append("` |\n");
         }
-        out.append("\n技能原文在 `.fengmotion/skills/` 下，只读。原生 HTML/Canvas/GSAP 技能按 AGENTS.md 的原生影片分支保留页面、模板与工具，")
+        out.append("\n以上是本轮主流程选择，不是辅助能力白名单。组件、动画、风格与分析技能仍可通过 `.fengmotion/tools/library.mjs` 检索、读取和组合；")
+                .append("借鉴辅助技能不改变主流程绑定，不必为每个辅助技能重新创建项目工作流。\n")
+                .append("技能原文在 `.fengmotion/skills/` 下，只读，导入包保留原有目录结构和共享依赖。原生 HTML/Canvas/GSAP 技能按 AGENTS.md 的原生影片分支保留页面、模板与工具，")
                 .append("制作源码放 `src/native/`，运行页面放 `public/native/`；其他组件按现有工程结构放进 `src/`。")
                 .append("技能写的「工具目录」就是它自己的目录，「输出目录 / 工作区」就是本项目根目录（不要另建 `宣传片/` 这类子目录，")
                 .append("它要求写的需求确认、调研笔记等 .md 直接写在项目根目录，下一轮还能读到）。")

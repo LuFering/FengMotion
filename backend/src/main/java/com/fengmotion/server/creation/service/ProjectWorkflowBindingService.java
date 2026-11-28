@@ -43,6 +43,9 @@ public class ProjectWorkflowBindingService {
     private final ObjectMapper json;
     private final BuiltinSkills builtins;
     private final Path packageRoot;
+    private com.fengmotion.server.skill.service.SkillIntegrationService integrations;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setIntegrations(com.fengmotion.server.skill.service.SkillIntegrationService service){integrations=service;}
 
     public ProjectWorkflowBindingService(ProjectRepository projects, SkillCatalog catalog, SkillPackageRepository packages,
             LocalStateStore documents, ProjectOperationLock operations, CreationJobs jobs, ObjectMapper json,
@@ -65,10 +68,13 @@ public class ProjectWorkflowBindingService {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Binding(String workflowId, String workflowName, String skillId, String name, String source,
                           String commitSha, String skillPath, String packageId, String boundAt,
-                          boolean available, String unavailableReason) {
+                          boolean available, String unavailableReason, Long integrationRevision) {
+        public Binding(String workflowId,String workflowName,String skillId,String name,String source,String commitSha,String skillPath,String packageId,String boundAt,boolean available,String unavailableReason){
+            this(workflowId,workflowName,skillId,name,source,commitSha,skillPath,packageId,boundAt,available,unavailableReason,null);
+        }
         Binding availability(boolean usable, String reason) {
             return new Binding(workflowId, workflowName, skillId, name, source, commitSha, skillPath, packageId,
-                    boundAt, usable, reason);
+                    boundAt, usable, reason,integrationRevision);
         }
     }
 
@@ -88,12 +94,18 @@ public class ProjectWorkflowBindingService {
             requireEnabled(skill);
             requireSkillFiles(skill);
             var workflow = requireWorkflow(projectId, request.workflowId(), skill);
+            Long integrationRevision=integrationRevision(workflow);
+            if(integrationRevision!=null){
+                if(integrations==null)throw unavailable("接入说明服务不可用");
+                var description=integrations.requireExecutable(skill.id(),integrationRevision);
+                if(!"video".equals(description.spec().path("purpose").asText()))throw mismatch("辅助技能请通过检索用于制作，不作为项目唯一的出片流程");
+            }
             String workflowName = workflow.path("name").asText("").strip();
             if (!text(workflowName, 200)) throw mismatch("已保存的工作流没有有效名称，请重新保存后再绑定");
 
             Binding previous = readStored(root).orElse(null);
             Binding next = new Binding(request.workflowId(), workflowName, skill.id(), skill.name(), skill.source(),
-                    skill.commitSha(), skill.skillPath(), skill.packageId(), Instant.now().toString(), true, null);
+                    skill.commitSha(), skill.skillPath(), skill.packageId(), Instant.now().toString(), true, null,integrationRevision);
             // 同一请求重试保持原凭据和时间；刷新也不会重复改变项目默认值。
             if (previous != null && sameBinding(previous, next)) return previous.availability(true, null);
             write(root, next);
@@ -121,7 +133,9 @@ public class ProjectWorkflowBindingService {
         try {
             var skill = requireCatalogSkill(binding, catalog);
             requireSkillFiles(skill);
-            requireWorkflow(projectId, binding.workflowId(), skill);
+            var workflow=requireWorkflow(projectId, binding.workflowId(), skill);
+            if(!Objects.equals(binding.integrationRevision(),integrationRevision(workflow)))throw mismatch("工作流接入说明已改变，请重新应用到项目");
+            if(binding.integrationRevision()!=null){if(integrations==null)throw unavailable("接入说明服务不可用");integrations.requireExecutable(skill.id(),binding.integrationRevision());}
             return binding.availability(true, null);
         } catch (ApiException failure) {
             return binding.availability(false, failure.getMessage());
@@ -165,6 +179,11 @@ public class ProjectWorkflowBindingService {
             throw mismatch("已保存的工作流与来源技能不一致，请等待最新工作流同步后重试");
         }
         return workflow;
+    }
+
+    private static Long integrationRevision(JsonNode workflow){
+        JsonNode value=workflow.path("sourceIntegrationRevision");if(value.isMissingNode()||value.isNull())return null;
+        if(!value.isIntegralNumber()||!value.canConvertToLong()||value.asLong()<1)throw mismatch("工作流接入修订号无效");return value.asLong();
     }
 
     private void requireSkillFiles(SkillCatalog.AvailableSkill skill) {
@@ -302,7 +321,7 @@ public class ProjectWorkflowBindingService {
     }
 
     private static boolean sameBinding(Binding a, Binding b) {
-        return a.workflowId().equals(b.workflowId()) && a.workflowName().equals(b.workflowName())
+        return Objects.equals(a.integrationRevision(),b.integrationRevision()) && a.workflowId().equals(b.workflowId()) && a.workflowName().equals(b.workflowName())
                 && a.skillId().equals(b.skillId()) && a.name().equals(b.name()) && a.source().equals(b.source())
                 && a.commitSha().equals(b.commitSha()) && a.skillPath().equals(b.skillPath()) && a.packageId().equals(b.packageId());
     }

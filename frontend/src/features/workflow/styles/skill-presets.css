@@ -3,3 +3,147 @@
 .wfe-req-box { padding:9px 10px; border-radius:6px; background:var(--hole); border:1px solid var(--editor-border); margin-bottom:12px; font-size:11px; line-height:1.6; }
 .wfe-req-box b { display:block; margin-bottom:4px; color:var(--fg); }
 .wfe-req-box ul { margin:0; padding-left:16px; color:var(--dim); }
+
+/* ── 接入说明（SkillIntegrationPanel）：嵌在导入清点的技能行下，或作为弹窗 ── */
+.sip-panel,
+.sip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--tx);
+}
+
+.sip-panel {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--panel2);
+}
+
+.sip-dialog { z-index: 82; max-width: min(760px, calc(100vw - 2rem)); max-height: min(86vh, 900px); }
+body:has(.sip-dialog) [data-slot="dialog-overlay"] { z-index: 81; }
+.sip-dialog .sip-body { max-height: calc(86vh - 120px); overflow-y: auto; padding-right: 2px; }
+
+.sip-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; }
+.sip-source { margin: 0; font-size: 12px; color: var(--tx2); }
+.sip-source b { margin-right: 6px; color: var(--tx); font-weight: 600; }
+.sip-source code { color: var(--tx2); }
+.sip-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.sip-muted { margin: 0; color: var(--tx3); font-size: 12px; line-height: 1.6; }
+.sip-notice { margin: 0; color: var(--ok); font-size: 12px; line-height: 1.6; }
+
+.sip-status {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-ctl);
+  background: var(--hole);
+}
+.sip-status dt { margin: 0 0 2px; color: var(--tx3); font-size: 11px; }
+.sip-status dd { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.sip-status dd[data-status='draft'] { color: var(--warn); }
+.sip-status dd[data-status='checked'] { color: var(--tx); }
+.sip-status dd[data-ready='false'] { color: var(--tx2); }
+.sip-hash { color: var(--tx2); font-size: 11.5px; }
+
+.sip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; }
+.sip-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sip-roles legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 0; color: var(--tx2); font-size: 12px; font-weight: 500; }
+.sip-roles legend small { color: var(--tx3); font-size: 11px; font-weight: 400; }
+.sip-role-list { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.sip-roles .sip-checkbox[data-checked] { color: var(--tx); }
+.sip-roles-note { margin: 0; color: var(--tx3); font-size: 11.5px; line-height: 1.6; }
+
+.sip-driver {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+}
+.sip-driver legend { padding: 0 4px; color: var(--tx2); font-size: 11.5px; font-weight: 550; }
+
+.sip-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--tx2); font-size: 12px; font-weight: 500; }
+.sip-field > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.sip-field small { color: var(--tx3); font-size: 11px; font-weight: 400; }
+.sip-field :is(input, textarea) { font-size: 12.5px; font-weight: 400; }
+.sip-field textarea { line-height: 1.6; resize: vertical; }
+
+.sip-alert { padding: 8px 12px; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--bad) 7%, var(--panel2)); font-size: 12px; line-height: 1.6; }
+.sip-alert[data-tone='warn'] { background: color-mix(in srgb, var(--warn) 9%, var(--panel2)); }
+.sip-alert b { display: block; color: var(--tx); font-weight: 600; }
+.sip-alert p { margin: 2px 0 0; color: var(--tx2); overflow-wrap: anywhere; }
+.sip-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+.sip-steps { display: flex; flex-direction: column; gap: 8px; }
+.sip-steps > header,
+.sip-checks > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sip-steps h4,
+.sip-checks h4 { margin: 0; font-size: 12.5px; font-weight: 600; }
+.sip-steps h4 span,
+.sip-advanced summary span { margin-left: 6px; color: var(--tx3); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.sip-steps ol { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.sip-step { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.sip-step-head { display: flex; align-items: center; gap: 8px; }
+.sip-step-head .sip-step-no { flex: none; min-width: 18px; color: var(--tx3); font-size: 11.5px; }
+.sip-step-head :is(input) { flex: 1; font-weight: 550; }
+.sip-step-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.sip-step-foot .sip-field { flex: 1 1 180px; }
+.sip-step-outputs { flex: 1 1 240px; }
+.sip-step-foot > label { flex-wrap: wrap; }
+.sip-checkbox { display: inline-flex; align-items: center; gap: 6px; color: var(--tx2); font-size: 12px; font-weight: 400; }
+.sip-checkbox input { width: auto; }
+
+.sip-advanced { border-top: 1px solid var(--line); padding-top: 10px; }
+.sip-advanced summary { cursor: pointer; color: var(--tx2); font-size: 12.5px; font-weight: 550; }
+.sip-json { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.sip-json-input { min-height: 64px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; }
+.sip-json[data-invalid] .sip-json-input { border-color: var(--bad); }
+.sip-problems { margin: 2px 0 0; padding: 6px 10px 6px 24px; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--bad) 7%, var(--panel2)); color: var(--bad); font-size: 12px; line-height: 1.6; }
+
+.sip-checks { display: flex; flex-direction: column; gap: 8px; }
+.sip-checks ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sip-checks li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.6; }
+.sip-checks li :is(svg) { margin-top: 2px; flex: none; }
+.sip-checks li[data-tone='ok'] :is(svg) { color: var(--ok); }
+.sip-checks li[data-tone='bad'] :is(svg) { color: var(--bad); }
+.sip-checks li[data-tone='warn'] :is(svg) { color: var(--warn); }
+.sip-checks li b { margin-right: 8px; font-weight: 550; }
+.sip-checks li span { color: var(--tx3); font-size: 11px; }
+.sip-checks li[data-tone='bad'] span { color: var(--bad); }
+.sip-checks li[data-tone='warn'] span { color: var(--warn); }
+.sip-checks li p { margin: 2px 0 0; color: var(--tx2); }
+
+.sip-footer { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+.sip-footer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sip-dirty { color: var(--warn); font-size: 11px; }
+.sip-footer .sip-step-outputs { flex: 0 1 auto; }
+.sip-footer :is(button):disabled { border-color: var(--line); background: transparent; color: var(--tx3); opacity: 1; }
+.sip-footer :is(button)[data-variant='default']:disabled { background: var(--hover); color: var(--tx3); }
+.sip-hints { margin: 0; padding-left: 16px; color: var(--tx3); font-size: 11.5px; line-height: 1.6; }
+.wfe-skill-connection { padding: 8px 18px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.wfe-skill-connection summary { cursor: pointer; }
+.wfe-skill-connection summary span, .wfe-skill-connection small { color: var(--muted-foreground); }
+.wfe-skill-connection ol { max-height: 260px; overflow: auto; padding-left: 24px; }
+.wfe-skill-connection li { padding: 8px 0; }
+.wfe-skill-connection li p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0; }

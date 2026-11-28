@@ -14,20 +14,41 @@ if (!Internals.SequenceRegistrationContext || !Internals.SequenceManager || !Int
   throw new Error('当前 Remotion 运行时不支持轨道采集，请更新桌面渲染运行时');
 }
 const wrappers = new WeakMap();
-function rowsOf(registry) {
-  return [...registry.values()].map(sequence => ({
+function mediaName(src) {
+  try {
+    const pathname = new URL(src, window.location.href).pathname;
+    const segment = pathname.split('/').filter(Boolean).at(-1);
+    if (segment) return decodeURIComponent(segment).slice(0, 80);
+  } catch {}
+  return '音频';
+}
+function rowsOf(registry, audioByFrame, frame, durationInFrames) {
+  const sequences = [...registry.values()].map(sequence => ({
     id: sequence.id, parent: sequence.parent,
     name: sequence.displayName || sequence.singleChildComponent?.displayName || sequence.singleChildComponent?.name,
     type: sequence.type, from: sequence.from, duration: sequence.duration, trimBefore: sequence.trimBefore || 0,
     show: sequence.showInTimeline !== false,
+    fmNativeTrack: sequence.fmNativeTrack, fmNativeKind: sequence.fmNativeKind,
   }));
+  const audio = [...(audioByFrame.get(frame)?.values() || [])]
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .map(asset => {
+      const from = 0;
+      return {
+        id: 'render-audio-' + asset.id, parent: null, name: mediaName(asset.src), type: 'audio',
+        from, duration: Math.max(1, durationInFrames - from), trimBefore: 0, show: true,
+      };
+    });
+  return [...sequences, ...audio];
 }
 function wrap(Component) {
   if (wrappers.has(Component)) return wrappers.get(Component);
   function TimelineCapture(props) {
     const frame = useCurrentFrame();
-    const {registerRenderAsset, unregisterRenderAsset} = React.useContext(Internals.RenderAssetManager);
+    const {durationInFrames} = Real.useVideoConfig();
+    const renderAssets = React.useContext(Internals.RenderAssetManager);
     const registry = React.useRef(new Map());
+    const audioByFrame = React.useRef(new Map());
     const [revision, setRevision] = React.useState(0);
     /* 只在「采集用到的字段」真的变化时才重渲染。
        <Img> 等媒体组件每次渲染都会先注销再注册自己；若每次注册都 setState，
@@ -35,34 +56,55 @@ function wrap(Component) {
        注册/注销只改 registry，同一轮里的多次变动合并到一个微任务里比较签名。 */
     const signature = React.useRef('[]');
     const pending = React.useRef(false);
-    const manager = React.useMemo(() => {
-      const schedule = () => {
-        if (pending.current) return;
-        pending.current = true;
-        queueMicrotask(() => {
-          pending.current = false;
-          const next = JSON.stringify(rowsOf(registry.current));
-          if (next !== signature.current) {
-            signature.current = next;
-            setRevision(revision => revision + 1);
-          }
-        });
-      };
-      return {
-        sequences: [],
-        registerSequence: (sequence) => { registry.current.set(sequence.id, sequence); schedule(); },
-        unregisterSequence: (id) => { if (registry.current.delete(id)) schedule(); },
-      };
-    }, [setRevision]);
+    const currentFrame = React.useRef(frame);
+    currentFrame.current = frame;
+    const schedule = React.useCallback(() => {
+      if (pending.current) return;
+      pending.current = true;
+      queueMicrotask(() => {
+        pending.current = false;
+        const next = JSON.stringify([currentFrame.current, rowsOf(registry.current, audioByFrame.current, currentFrame.current, durationInFrames)]);
+        if (next !== signature.current) {
+          signature.current = next;
+          setRevision(revision => revision + 1);
+        }
+      });
+    }, [durationInFrames]);
+    const manager = React.useMemo(() => ({
+      sequences: [],
+      registerSequence: (sequence) => { registry.current.set(sequence.id, sequence); schedule(); },
+      unregisterSequence: (id) => { if (registry.current.delete(id)) schedule(); },
+    }), [schedule]);
+    const registerRenderAsset = React.useCallback(asset => {
+      renderAssets.registerRenderAsset(asset);
+      if (asset?.type !== 'audio' || !Number.isInteger(asset.frame) || !Number.isFinite(asset.mediaFrame)
+        || typeof asset.src !== 'string' || !asset.src) return;
+      let assetsAtFrame = audioByFrame.current.get(asset.frame);
+      if (!assetsAtFrame) {
+        assetsAtFrame = new Map();
+        audioByFrame.current.set(asset.frame, assetsAtFrame);
+      }
+      const previous = assetsAtFrame.get(asset.id);
+      if (previous?.src === asset.src && previous?.mediaFrame === asset.mediaFrame) return;
+      assetsAtFrame.set(asset.id, asset);
+      schedule();
+    }, [renderAssets.registerRenderAsset, schedule]);
+    const unregisterRenderAsset = renderAssets.unregisterRenderAsset;
+    const captureRenderAssets = React.useMemo(() => ({
+      ...renderAssets,
+      registerRenderAsset,
+      unregisterRenderAsset,
+    }), [renderAssets, registerRenderAsset, unregisterRenderAsset]);
     React.useLayoutEffect(() => {
-      const rows = rowsOf(registry.current);
+      const rows = rowsOf(registry.current, audioByFrame.current, frame, durationInFrames);
       const filename = ${JSON.stringify(prefix)} + frame + '.json';
       registerRenderAsset({type: 'artifact', contentType: 'text', id: filename, filename,
         frame, content: JSON.stringify(rows), downloadBehavior: null});
       return () => unregisterRenderAsset(filename);
-    }, [frame, revision, registerRenderAsset, unregisterRenderAsset]);
+    }, [frame, revision, durationInFrames, registerRenderAsset, unregisterRenderAsset]);
     return React.createElement(Internals.SequenceRegistrationContext.Provider, {value: true},
-      React.createElement(Internals.SequenceManager.Provider, {value: manager}, React.createElement(Component, props)));
+      React.createElement(Internals.SequenceManager.Provider, {value: manager},
+        React.createElement(Internals.RenderAssetManager.Provider, {value: captureRenderAssets}, React.createElement(Component, props))));
   }
   wrappers.set(Component, TimelineCapture);
   return TimelineCapture;
@@ -138,7 +180,7 @@ export function manifestFromFrames(frames, { durationInFrames, fps, id }) {
       const start = Math.max(parentPosition.start, offset)
       const end = Math.min(parentPosition.end, offset + row.duration)
       return { offset, start, end, depth: parentPosition.depth + (structuralNames.has(row.name) ? 0 : 1),
-        key: parentPosition.key + JSON.stringify([row.name, row.type, row.from, row.duration, row.trimBefore]) }
+        key: parentPosition.key + JSON.stringify([row.name, row.type, row.from, row.duration, row.trimBefore, row.fmNativeTrack?.id, row.fmNativeKind]) }
     }
     for (const row of visibleRows) {
       const placement = position(row)
@@ -146,10 +188,11 @@ export function manifestFromFrames(frames, { durationInFrames, fps, id }) {
       const ordinal = duplicates.get(placement.key) || 0
       duplicates.set(placement.key, ordinal + 1)
       const key = placement.key + ':' + ordinal
-      const kind = ['audio', 'video', 'image'].includes(row.type) ? row.type : 'shape'
+      const kind = ['shape', 'text', 'audio', 'video', 'image'].includes(row.fmNativeKind) ? row.fmNativeKind
+        : ['audio', 'video', 'image'].includes(row.type) ? row.type : 'shape'
       let entry = objects.get(key)
       if (!entry) {
-        entry = {name: String(row.name || '序列').slice(0, 80), kind, depth: placement.depth, ranges: []}
+        entry = {name: String(row.name || '序列').slice(0, 80), kind, depth: placement.depth, nativeTrack: row.fmNativeTrack, ranges: []}
         objects.set(key, entry)
       }
       const last = entry.ranges.at(-1)
@@ -160,13 +203,14 @@ export function manifestFromFrames(frames, { durationInFrames, fps, id }) {
   const clips = [...objects.entries()].flatMap(([key, value]) => value.ranges.map((range, index) => ({
     id: createHash('sha256').update(key + ':' + index).digest('hex').slice(0, 20),
     name: value.name, kind: value.kind, start: range.start / fps, duration: (range.end - range.start) / fps,
-    group: value.kind === 'shape' ? `场景层 ${value.depth + 1}` : {audio: '音频', video: '视频', image: '图片'}[value.kind],
+    group: value.nativeTrack ? `native:${value.nativeTrack.id}` : value.kind === 'shape' ? `场景层 ${value.depth + 1}` : {audio: '音频', video: '视频', image: '图片', text: '文字'}[value.kind],
+    trackName: value.nativeTrack?.name,
   }))).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
   const tracks = []
-  for (const {group, ...clip} of clips) {
+  for (const {group, trackName, ...clip} of clips) {
     let track = tracks.find(t => t.group === group && (t.clips.at(-1)?.start + t.clips.at(-1)?.duration || 0) <= clip.start + 0.00001)
     if (!track) {
-      track = {id: `track-${tracks.length + 1}`, name: group, group, clips: []}
+      track = {id: `track-${tracks.length + 1}`, name: String(trackName || group).slice(0, 60), group, clips: []}
       tracks.push(track)
     }
     track.clips.push(clip)
@@ -175,6 +219,6 @@ export function manifestFromFrames(frames, { durationInFrames, fps, id }) {
   if (!tracks.length) tracks.push({id: 'composition', name: '成片（无独立序列）', clips: [
     {id: 'composition', name: id || '成片', kind: 'video', start: 0, duration: durationInFrames / fps},
   ]})
-  return {schemaVersion: 2, fps, durationSeconds: durationInFrames / fps, origin: 'render-runtime',
+  return {schemaVersion: 2, fps, durationSeconds: durationInFrames / fps, origin: [...objects.values()].some(value => value.nativeTrack) ? 'native-runtime' : 'render-runtime',
     detail: clips.length ? 'sequences' : 'composition', tracks: tracks.map(({group, ...track}) => track)}
 }

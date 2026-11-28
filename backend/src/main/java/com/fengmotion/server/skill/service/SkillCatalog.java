@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -49,16 +50,27 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class SkillCatalog {
+    private org.springframework.context.ApplicationEventPublisher events;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setEvents(org.springframework.context.ApplicationEventPublisher events) { this.events=events; }
 
     /** 技能 id 的形状：包 id（uuid）+ 点 + 12 位十六进制。 */
     private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("[0-9a-f-]{36}\\.[0-9a-f]{12}");
     /** 项目副本里技能原文的位置（相对工作副本根）。以点开头：不进源码指纹、不写回、不被渲染复制。 */
     public static final Path PROJECT_DIR = Path.of(".fengmotion", "skills");
-    /** 复制进项目副本时跳过的单个大文件（截图、演示 gif 等，与方法无关）。 */
-    static final long MAX_COPY_FILE_BYTES = 2L * 1024 * 1024;
-    /** 单个技能复制进副本的总量上限。 */
-    static final long MAX_COPY_TOTAL_BYTES = 30L * 1024 * 1024;
-    private static final Set<String> SKIP_DIRS = Set.of(".git", "node_modules", ".github");
+    /**
+     * 单个文件上限。技能包里有真实的大字体 / 大素材（授权字体、贴图），10MB 足以覆盖，
+     * 又能挡住误打包进来的视频。超限明确失败，不静默裁掉。
+     */
+    static final long MAX_COPY_FILE_BYTES = 10L * 1024 * 1024;
+    /** 单个导入技能整包复制进副本的总量上限；与「导入即落满 128MiB」的上限对齐。 */
+    static final long MAX_COPY_TOTAL_BYTES = 128L * 1024 * 1024;
+    /** 单个导入技能整包的文件数上限；与导入上限对齐。 */
+    static final int MAX_COPY_FILES = 5000;
+    /** 复制前就剔掉的目录：版本库元数据与可再生的依赖安装目录，不属于技能原文，也不该进副本。 */
+    private static final Set<String> SKIP_DIRS = Set.of(".git", "node_modules");
+    /** 复制过程中先写到同级的临时目录，成功了才原子改名到最终 slug 目录。 */
+    private static final String PARTIAL_PREFIX = ".partial-";
 
     private final SkillPackageRepository repository;
     private final Path root;
@@ -162,6 +174,7 @@ public class SkillCatalog {
         Set<String> disabled = new TreeSet<>(readDisabled());
         if (enabled) disabled.remove(id); else disabled.add(id);
         writeDisabled(disabled);
+        if(events!=null)events.publishEvent(new com.fengmotion.server.skill.domain.SkillCatalogChanged(skill.packageId()));
         return new AvailableSkill(skill.id(), skill.packageId(), skill.source(), skill.commitSha(), skill.name(),
                 skill.description(), skill.skillPath(), skill.slug(), enabled, skill.fileCount(), skill.builtin());
     }
@@ -169,21 +182,31 @@ public class SkillCatalog {
     /**
      * 把技能原文（只读）复制到目标根目录的 {@code .fengmotion/skills/<slug>/}。
      *
-     * <p>复制的是技能所在目录的全部文件：SKILL.md 常把方法拆在 references/、template/ 里，
-     * 只给 SKILL.md 等于又回到「有损摘要」。只跳过 .git / node_modules、单个超过 2MB 的文件
-     * （演示图、视频），以及总量超出上限后的剩余文件 —— 跳过的写进 {@code _skipped.txt}，
-     * Agent 读到引用时知道是被省略了，而不是包里没有。</p>
+     * <p><strong>导入技能：整包完整复制。</strong>返回 .fengmotion/skills/&lt;slug&gt; 这个完整包副本根，
+     * 技能入口是 {@code 副本根.resolve(skill.skillPath())}。包里除了 SKILL.md，还有字体、素材，
+     * 以及 SKILL.md 用 {@code ../shared/...} 引用的同级目录 —— 少一个就不是「原文」，所以整包照搬，
+     * 不再按「技能子目录」裁剪，也不再跳过 2MB 以上的文件。超出上限（单文件 10MB / 整包 128MB / 5000 个文件）
+     * 明确失败并清理，绝不静默裁掉媒体或内容。符号链接、特殊文件、越界路径一律拒绝。</p>
+     *
+     * <p><strong>原子性</strong>：先写进同级的 {@code .partial-<slug>-<uuid>}，成功后整体改名到 slug 目录；
+     * 中途任何失败（超限、IO）都删掉临时目录，副本里不留半成品，也不碰已存在的同名目录。</p>
+     *
+     * <p><strong>内置技能：维持扁平旧语义</strong>，只把技能目录的内容直接写到 slug 目录下
+     * （原文在内存里，没有兄弟目录，也不存在原始包）。</p>
      *
      * @param target 工作副本根
      * @param skill  技能
-     * @return 复制后的技能目录（相对 target）；包已不在磁盘上时为空
+     * @return 复制后的副本根（相对 target，导入技能即整包根）；包已不在磁盘上或复制失败时为空
      */
     public Optional<Path> copyInto(Path target, AvailableSkill skill) throws IOException {
+        target=target.toAbsolutePath().normalize();
+        Path skillsRoot = target.resolve(PROJECT_DIR).toAbsolutePath().normalize();
+        if(Files.isSymbolicLink(target.resolve(".fengmotion"))||Files.isSymbolicLink(skillsRoot))throw new ApiException(HttpStatus.BAD_REQUEST,"skill_path_unsafe","技能副本目录不安全");
         if (skill.builtin()) {
-            /* 内置技能原文在内存里（启动时从 jar 读出），直接写进副本。 */
+            /* 内置技能原文在内存里（启动时从 jar 读出），直接写进副本。扁平旧语义。 */
             Path relative = PROJECT_DIR.resolve(skill.slug());
             Path dest = target.resolve(relative).normalize();
-            if (!dest.startsWith(target.resolve(PROJECT_DIR).normalize())) return Optional.empty();
+            if (!dest.startsWith(skillsRoot)) return Optional.empty();
             String dir = Path.of(skill.skillPath()).getParent() == null ? "" : Path.of(skill.skillPath()).getParent().toString();
             return builtins.copyTo(dir, dest) > 0 ? Optional.of(relative) : Optional.empty();
         }
@@ -191,46 +214,119 @@ public class SkillCatalog {
         if (pkg == null) return Optional.empty();
         Path pkgRoot = Path.of(pkg.rootDir()).toAbsolutePath().normalize();
         if (!pkgRoot.startsWith(root) || !Files.isDirectory(pkgRoot, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
-        String dir = Path.of(skill.skillPath()).getParent() == null ? "" : Path.of(skill.skillPath()).getParent().toString();
-        Path source = dir.isEmpty() ? pkgRoot : pkgRoot.resolve(dir).normalize();
-        if (!source.startsWith(pkgRoot) || !Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
+        Path sourcePart=root;
+        for(Path part:root.relativize(pkgRoot)){sourcePart=sourcePart.resolve(part);if(Files.isSymbolicLink(sourcePart))throw new ApiException(HttpStatus.BAD_REQUEST,"skill_symlink_unsafe","技能包路径包含符号链接");}
+        if(!pkgRoot.toRealPath().startsWith(root.toRealPath()))throw new ApiException(HttpStatus.BAD_REQUEST,"skill_path_unsafe","技能包路径越界");
+        // 入口必须在包内（skillPath 来自清点报告，仍再校验一次；拒绝绝对路径 / 越界 / 符号链接）。
+        Path entry = pkgRoot.resolve(skill.skillPath()).normalize();
+        if (!entry.startsWith(pkgRoot) || Path.of(skill.skillPath()).isAbsolute() || Files.isSymbolicLink(entry)
+                || !Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
 
-        Path relative = PROJECT_DIR.resolve(skill.slug());
-        Path dest = target.resolve(relative).normalize();
-        if (!dest.startsWith(target.resolve(PROJECT_DIR).normalize())) return Optional.empty();
-        Files.createDirectories(dest);
-        List<String> skipped = new ArrayList<>();
-        long[] total = {0};
-        try (var walk = Files.walk(source)) {
-            for (Path file : walk.sorted().toList()) {
-                Path rel = source.relativize(file);
-                if (rel.toString().isEmpty()) continue;
-                boolean skipDir = false;
-                for (Path part : rel) if (SKIP_DIRS.contains(part.toString())) { skipDir = true; break; }
-                if (skipDir || Files.isSymbolicLink(file)) continue;
-                Path out = dest.resolve(rel.toString()).normalize();
-                if (!out.startsWith(dest)) continue;
-                if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)) { Files.createDirectories(out); continue; }
-                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) continue;
-                long size = Files.size(file);
-                if (size > MAX_COPY_FILE_BYTES || total[0] + size > MAX_COPY_TOTAL_BYTES) {
-                    skipped.add(rel.toString().replace('\\', '/') + "（" + (size / 1024) + " KB）");
-                    continue;
-                }
-                Files.createDirectories(out.getParent());
-                Files.copy(file, out, StandardCopyOption.REPLACE_EXISTING);
-                out.toFile().setReadOnly();
-                total[0] += size;
-            }
-        }
-        if (!skipped.isEmpty()) {
-            Files.writeString(dest.resolve("_skipped.txt"), "以下文件太大，未复制进项目（与方法说明无关的演示图片/视频居多）：\n"
-                    + String.join("\n", skipped) + "\n", StandardCharsets.UTF_8);
-        }
-        return Optional.of(relative);
+        Path slugDir = skillsRoot.resolve(skill.slug()).normalize();
+        if (!slugDir.startsWith(skillsRoot)) return Optional.empty();
+        Files.createDirectories(skillsRoot);
+        copyWholePackage(pkgRoot, slugDir);
+        return Optional.of(PROJECT_DIR.resolve(skill.slug()));
     }
 
     /* ── 内部 ─────────────────────────────────────────────────────── */
+
+    /**
+     * 整包复制到「临时目录 → 原子改名」。任一步失败都删掉临时目录，副本不留半成品。
+     */
+    private void copyWholePackage(Path pkgRoot, Path slugDir) throws IOException {
+        Path staging = slugDir.resolveSibling(PARTIAL_PREFIX + slugDir.getFileName() + "-" + UUID.randomUUID());
+        // 收集到的每个待写条目：(源绝对路径, 相对包根路径, 大小)。
+        List<Path[]> plan = new ArrayList<>();
+        long[] total = {0};
+        int[] count = {0};
+        try {
+            Files.createDirectories(staging);
+            try (var walk = Files.walk(pkgRoot)) {
+                for (Path file : (Iterable<Path>) walk.sorted()::iterator) {
+                    Path rel = pkgRoot.relativize(file);
+                    if (rel.toString().isEmpty()) continue;
+                    Path norm = rel.normalize();
+                    if (norm.isAbsolute() || norm.getNameCount() == 0 || norm.startsWith("..")
+                            || !norm.equals(rel)) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "skill_path_unsafe",
+                                "技能包含越界路径：" + rel.toString().replace('\\', '/'));
+                    }
+                    boolean skipDir = false;
+                    for (Path part : norm) if (SKIP_DIRS.contains(part.toString())) { skipDir = true; break; }
+                    if (skipDir) continue;
+                    if (Files.isSymbolicLink(file)) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "skill_symlink_unsafe",
+                                "技能包含符号链接，已拒绝复制：" + rel.toString().replace('\\', '/'));
+                    }
+                    if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)) {
+                        Files.createDirectories(staging.resolve(norm.toString()));
+                        continue;
+                    }
+                    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "skill_file_unsafe",
+                                "技能包含特殊文件，已拒绝复制：" + rel.toString().replace('\\', '/'));
+                    }
+                    long size = Files.size(file);
+                    String shown = rel.toString().replace('\\', '/');
+                    if (size > MAX_COPY_FILE_BYTES) {
+                        throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "skill_file_too_large",
+                                "技能文件超过 10MB，无法完整复制进项目：" + shown);
+                    }
+                    count[0]++;
+                    total[0] += size;
+                    if (count[0] > MAX_COPY_FILES) {
+                        throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "skill_too_many_files",
+                                "技能文件数超过 " + MAX_COPY_FILES + "，无法完整复制进项目");
+                    }
+                    if (total[0] > MAX_COPY_TOTAL_BYTES) {
+                        throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "skill_package_too_large",
+                                "技能整包超过 128MB，无法完整复制进项目");
+                    }
+                    plan.add(new Path[] {file, staging.resolve(norm.toString()), rel});
+                }
+            }
+            for (Path[] item : plan) {
+                Path out = item[1].normalize();
+                if (!out.startsWith(staging)) throw new IOException("复制的目标路径越界");
+                Files.createDirectories(out.getParent());
+                Files.copy(item[0], out, StandardCopyOption.REPLACE_EXISTING);
+                out.toFile().setReadOnly();
+            }
+            // 已存在同名目录：先挪开旧副本，成功后再删，避免留下混合内容。
+            Path backup = null;
+            if (Files.exists(slugDir, LinkOption.NOFOLLOW_LINKS)) {
+                backup = slugDir.resolveSibling(PARTIAL_PREFIX + "old-" + UUID.randomUUID());
+                Files.move(slugDir, backup, StandardCopyOption.ATOMIC_MOVE);
+            }
+            try {
+                Files.move(staging, slugDir, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException moveFailure) {
+                if (backup != null) Files.move(backup, slugDir, StandardCopyOption.ATOMIC_MOVE);
+                throw moveFailure;
+            }
+            if (backup != null) deleteTree(backup);
+        } catch (IOException | RuntimeException failure) {
+            deleteTree(staging);
+            throw failure;
+        }
+    }
+
+    private static void deleteTree(Path dir) {
+        if (dir == null || !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    p.toFile().setWritable(true);
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                    // 尽力清理；残留的临时目录不会进入 .fengmotion/skills/<slug>。
+                }
+            });
+        } catch (IOException ignored) {
+            // 同上。
+        }
+    }
 
     private Path stateFile() {
         return root.resolve("catalog-state.json");

@@ -185,7 +185,8 @@ class AgentGuideRuntimeTest {
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v18 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertEquals("<!-- fengmotion:agent-guide:v20 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertTrue(guide.contains("window.fengmotionTimeline"));
         int nativeStart = guide.indexOf("### 原生 HTML / Canvas / DOM / React / GSAP 技能");
         int genericStart = guide.indexOf("### 其他通用 skill", nativeStart);
         assertTrue(nativeStart >= 0 && genericStart > nativeStart, "专用分支必须先于通用源码移植规则");

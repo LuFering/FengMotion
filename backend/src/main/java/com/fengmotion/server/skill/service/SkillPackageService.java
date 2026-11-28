@@ -48,6 +48,9 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class SkillPackageService {
+    private org.springframework.context.ApplicationEventPublisher events;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setEvents(org.springframework.context.ApplicationEventPublisher events) { this.events=events; }
 
     private static final String OWNER = "[A-Za-z0-9-]{1,39}";
     private static final String REPO = "[A-Za-z0-9_.-]{1,100}";
@@ -133,6 +136,7 @@ public class SkillPackageService {
             }
             log.info("已导入 skill 包 {}/{}@{} path='{}'：{} 个文件，{} 个 skill", source.owner(), source.repo(),
                     commit, source.path(), extracted.fileCount(), report.summary().skills());
+            if(events!=null)events.publishEvent(new com.fengmotion.server.skill.domain.SkillCatalogChanged(pkg.id()));
             return new ImportOutcome(pkg, false);
         } catch (IOException failed) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "skill_import_failed", "skill 包未能落盘：" + failed.getMessage());
@@ -194,6 +198,7 @@ public class SkillPackageService {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "skill_delete_failed", "skill 包文件未能删除：" + failed.getMessage());
         }
         repository.delete(id);
+        if(events!=null)events.publishEvent(new com.fengmotion.server.skill.domain.SkillCatalogChanged(id));
     }
 
     /* ── 输入校验 ─────────────────────────────────────────────────── */
