@@ -103,3 +103,5 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 ### 来源技能步骤编辑器（2026-11-28）
 
 WorkflowEditor将固定接入说明的直接来源技能交给SourceSkillWorkflowEditor；sourceSkillDefinition负责存储投影，sourceSkillGraph负责画布布局，useSourceSkillWorkflow负责真实操作/恢复，sourceSkillRequests保留请求身份。普通预设图执行器保持独立，skill-step拒绝误入通用create执行。成果查看走skillWorkflow域API，不执行上游HTML。
+
+2026-11-29展示返修：`SourceStepCard`复用普通workflow节点表面，`sourceStepPresentation`仅生成可读显示标签/产物类型；原文本及步骤ID保持不变。`sourceSkillGraph`以邻近折行显示原顺序，详情和目录交互不进入制作请求链。

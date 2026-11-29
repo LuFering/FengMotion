@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const src = (path) => readFileSync(`${root}/src/${path}`, 'utf8')
 
 let server
-let model, requests, graph, apiModule, apiIndex
+let model, requests, graph, apiModule, apiIndex, presentation
 const values = new Map()
 const sessionValues = new Map()
 
@@ -33,6 +33,7 @@ before(async () => {
   model = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillWorkflow.ts')
   requests = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillRequests.ts')
   graph = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillGraph.ts')
+  presentation = await server.ssrLoadModule('/src/features/workflow/model/sourceStepPresentation.ts')
   apiModule = await server.ssrLoadModule('/src/api/skillWorkflow.ts')
   apiIndex = await server.ssrLoadModule('/src/api/index.ts')
 })
@@ -45,6 +46,15 @@ after(async () => {
 })
 
 const step = (id, extra = {}) => ({ id, title: `步骤 ${id}`, instruction: `做法 ${id}`, sourceRef: `SKILL.md#${id}`, checkpoint: false, outputs: [], ...extra })
+
+test('卡片文案保留出处，产物只按声明或真实文件区分，不生成假预览',()=>{
+  assert.equal(presentation.sourceStepTitle('站2 导演表（确认后制作）'),'导演表')
+  assert.equal(presentation.sourceStepTitle('Plain title'),'Plain title')
+  assert.equal(presentation.sourceOutputLabel('song-analysis.json'),'音乐分析')
+  assert.equal(presentation.sourceOutputLabel('custom.data'),'custom.data')
+  assert.equal(presentation.sourceStepOutputKind({outputs:['character-sheet.png'],artifacts:[]}), 'image')
+  assert.equal(presentation.sourceStepOutputKind({outputs:['未知产物'],artifacts:[]}), 'document')
+})
 
 function state(steps, extra = {}) {
   return {
@@ -134,7 +144,7 @@ test('布局：按行折行、位置优先取已保存值；连线只有原顺�
   assert.equal(nodes.length, 12)
   assert.deepEqual(nodes[7].position, { x: 40, y: 900 }, '拖过的位置优先')
   assert.deepEqual(nodes[0].position, { x: 0, y: 0 })
-  assert.deepEqual(nodes[5].position, { x: 0, y: graph.SOURCE_STEP_ROW_GAP }, '第 6 张换行')
+  assert.deepEqual(nodes[5].position, { x: 4 * graph.SOURCE_STEP_COL_GAP, y: graph.SOURCE_STEP_ROW_GAP }, '下一行反向衔接，跨行只走相邻列')
   assert.equal(nodes[0].id, 'skill-step:s0')
   assert.equal(nodes[0].type, 'skill-step')
   assert.equal(nodes[0].connectable, false)
@@ -145,6 +155,10 @@ test('布局：按行折行、位置优先取已保存值；连线只有原顺�
   assert.ok(edges.every((e) => e.deletable === false && e.selectable === false))
   for (const edge of edges) assert.ok(graph.isOrderedSourceEdge(edge, steps), `只允许原顺序边：${edge.id}`)
   assert.equal(graph.isOrderedSourceEdge({ source: 'skill-step:s0', target: 'skill-step:s3' }, steps), false)
+  const turns = graph.orderedSourceEdges(steps, 3)
+  assert.equal(turns[2].sourceHandle, 'bottom')
+  assert.equal(turns[2].targetHandle, 'top')
+  assert.equal(turns[1].sourceHandle, 'out')
 })
 
 test('画布源文件：只能拖动、不连线、不删除、不进删除快捷键、不自动 run', () => {
@@ -260,12 +274,11 @@ test('实际成果：图片/视频可预览，其它类型走查看/下载，不
   assert.match(code, /title=\{`\$\{artifact\.path\} · \$\{artifact\.sha256\.slice/, '校验值只在悬停提示里')
 })
 
-test('长标题：卡片两行截断、右栏完整显示；窄窗右栏下移', () => {
+test('长标题保留原文，窄窗详情作为可关闭浮层', () => {
   const css = src('features/workflow/styles/source-skill-workflow.css')
-  assert.match(css, /\.ssw-card-title[\s\S]*?-webkit-line-clamp: 2/)
-  assert.match(css, /\.ssw-panel-head h2[\s\S]*?overflow-wrap: anywhere/)
-  assert.match(css, /@media \(max-width: 900px\)[\s\S]*?\.ssw-body \{ flex-direction: column; \}/)
-  assert.match(css, /html\[data-theme='tactile'\] \.ssw-card/, '触感主题单独处理阴影')
+  assert.match(css, /\.ssw-card-title[\s\S]*?-webkit-line-clamp:\s*2/)
+  assert.match(css, /\.ssw-panel-title h2[\s\S]*?overflow-wrap:\s*anywhere/)
+  assert.match(css, /@media \(max-width:1180px\)[\s\S]*?\.ssw-panel \{ position:absolute/)
   assert.ok(css.split('\n').every((line) => !line.includes('--acc:') && !line.includes('--tx:')), '不覆盖全局 token')
   assert.match(model.stepCardSummary({ outputs: ['a'] }).sub, /应交/)
 })

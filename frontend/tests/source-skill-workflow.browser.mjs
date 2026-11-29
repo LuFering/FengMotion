@@ -69,6 +69,7 @@ async function open(opts = {}) {
   page.__errors = errors
   await page.goto(URL_BASE, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.__ssw && !!document.querySelector('.ssw-card'))
+  await page.locator('.ssw-card').first().click()
   await sleep(200)
   await page.evaluate(() => { window.__ssw.log.length = 0 })
   return page

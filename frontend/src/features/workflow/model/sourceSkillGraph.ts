@@ -5,7 +5,7 @@
  * - 用户拖过的位置优先（`sourceStepPositions`），没拖过的新步骤按网格补位；
  * - 连线只有 i → i+1，表示原顺序，不可删、不可重连。
  */
-import type { Edge, Node } from '@xyflow/react'
+import { MarkerType, type Edge, type Node } from '@xyflow/react'
 import type { SourceStepView } from '@/features/workflow/model/sourceSkillWorkflow'
 
 /**
@@ -18,14 +18,15 @@ export function columnsForWidth(width: number): number {
   return 3
 }
 
-export const SOURCE_STEP_COL_GAP = 296
-export const SOURCE_STEP_ROW_GAP = 196
+export const SOURCE_STEP_COL_GAP = 332
+export const SOURCE_STEP_ROW_GAP = 272
 
 /** 卡片数据里与位置无关的部分：选中回调由组件在绘制时注入，避免保存进节点后被丢 */
 export interface SourceStepNodeData {
   runningElsewhere: boolean
   selected: boolean
   onSelect: (stepId: string) => void
+  projectId?: string | null
 }
 
 export function layoutSourceSteps(
@@ -36,13 +37,14 @@ export function layoutSourceSteps(
 ): Node[] {
   return steps.map((view, index) => {
     const saved = positions?.[view.id]
-    const col = index % columns
     const row = Math.floor(index / columns)
+    const reverse = row % 2 === 1
+    const col = reverse ? columns - 1 - index % columns : index % columns
     return {
       id: `skill-step:${view.id}`,
       type: 'skill-step',
       position: saved ?? { x: col * SOURCE_STEP_COL_GAP, y: row * SOURCE_STEP_ROW_GAP },
-      data: { view, ...nodeData },
+      data: { view, reverse, ...nodeData },
       draggable: true,
       connectable: false,
       deletable: false,
@@ -51,17 +53,20 @@ export function layoutSourceSteps(
   })
 }
 
-export function orderedSourceEdges(steps: Array<Pick<SourceStepView, 'id'>>): Edge[] {
+export function orderedSourceEdges(steps: Array<Pick<SourceStepView, 'id'>>, columns = 3): Edge[] {
   return steps.slice(1).map((view, index) => ({
     id: `skill-order:${steps[index].id}->${view.id}`,
     source: `skill-step:${steps[index].id}`,
     target: `skill-step:${view.id}`,
+    sourceHandle: (index + 1) % columns === 0 ? 'bottom' : 'out',
+    targetHandle: (index + 1) % columns === 0 ? 'top' : 'in',
     deletable: false,
     selectable: false,
     focusable: false,
     reconnectable: false,
     type: 'smoothstep',
-    style: { stroke: 'var(--line2)', strokeWidth: 1.2 },
+    markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: 'var(--wf-step-edge)' },
+    style: { stroke: 'var(--wf-step-edge, var(--tx3))', strokeWidth: 1.4 },
   }))
 }
 

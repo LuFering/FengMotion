@@ -13,6 +13,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@/index.css'
 import '@/features/workflow/styles/workflow-editor.css'
+import '@/features/workflow/styles/workflow.css'
 import { SourceSkillWorkflowEditor } from '@/features/workflow/components/SourceSkillWorkflowEditor'
 import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProvider'
 import { SourceSkillHookProbe } from './source-skill-workflow.probe'
@@ -199,7 +200,7 @@ function App() {
   const [projectId, setProjectId] = useState('p1')
   ;(window as unknown as { __setProject: (id: string) => void }).__setProject = setProjectId
   return (
-    <div style={{ height: '100dvh' }}>
+    <div className="wfl" style={{ height: '100dvh' }}>
       <NavigationGuardProvider>
         <SourceSkillWorkflowEditor
           key={projectId}

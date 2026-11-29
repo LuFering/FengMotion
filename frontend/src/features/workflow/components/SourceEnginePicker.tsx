@@ -21,6 +21,7 @@ export function SourceEnginePicker({ disabled }: { disabled?: boolean }) {
   const models = modelsOf(probe, selection.harness).models
   const ready = state.state === 'available'
   const modelLabel = selection.model ?? models.find((m) => m.default)?.id ?? models[0]?.id ?? '默认模型'
+  const modelDisplay = models.find(m => m.id === modelLabel)?.label ?? modelLabel
   const engineName = local?.name ?? matched?.name ?? selection.harness
 
   return (
@@ -36,7 +37,7 @@ export function SourceEnginePicker({ disabled }: { disabled?: boolean }) {
       >
         <i className="fm-dot" data-s={ready ? 'done' : 'waiting'} aria-hidden="true" />
         <b>{engineName}</b>
-        <span>{ready ? modelLabel : AVAILABILITY_LABEL[state.state]}</span>
+        <span>{ready ? modelDisplay : AVAILABILITY_LABEL[state.state]}</span>
       </button>
       {open && (
         <div className="ssw-engine-pop" role="dialog" aria-label="执行引擎与模型">
