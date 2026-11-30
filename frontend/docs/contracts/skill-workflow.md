@@ -8,6 +8,8 @@
 
 `GET /api/projects/{projectId}/skill-workflow` → `SkillWorkflowState`（`Cache-Control: no-store`）
 
+批量列表摘要：`GET /api/skill-workflows/summaries?projectIds=p1,p2,...` → `{ "items": SkillWorkflowSummary[] }`（`Cache-Control: no-store`）。纯只读，供工作流列表卡片展示多个关联项目的真实步骤完成度（`stepsTotal` / `completedCount` / `checkpointCount` / `overallStatus` / `currentStepId` / `steps[]`）及最新登记可预览产物（`latestPreviewArtifact`，前端仍通过受控 `/artifacts` 接口读取）；未绑定来源技能、项目不存在或不可用时静默跳过，不报错、不写磁盘台账。
+
 ```json
 {
   "projectId": "...", "workflowId": "...", "skillId": "...",
@@ -18,22 +20,26 @@
     "checkpoint": false, "outputs": ["..."],
     "status": "pending|running|needs_input|awaiting_confirmation|completed|failed|cancelled|stale",
     "requestId": null, "artifacts": [{ "path": "...", "sha256": "...", "sizeBytes": 1 }],
-    "message": null
+    "message": null,
+    "skippedReason": null
   }],
-  "canRender": false
+  "canRender": false,
+  "renderReadyReason": null
 }
 ```
 
 - 后端可能额外返回 `stepsTotal`；前端忽略。
+- `canRender=true` 除全部步骤已完成外，还要求项目工作目录真实存在出片入口 `film.config.json`；否则 `canRender=false` 并通过 `renderReadyReason` 如实告知原因。
 - **GET 只显示 / 接回，不自动 run。** 步骤数以前端固定的 `integration.spec.steps` 为准，按 `stepId` 对齐后端状态；没有记录即「尚未开始」。
 
-## 2. 运行 / 确认
+## 2. 运行 / 确认 / 跳过
 
 `POST /skill-workflow/run`
 
 ```json
 { "requestId": "uuid", "expectedRevision": 7, "integrationRevision": 2, "stepId": "step-1",
-  "instruction": "本轮用户原话", "harness": "codex", "model": "…", "reasoningEffort": "…" }
+  "instruction": "本轮用户原话", "harness": "codex", "model": "…", "reasoningEffort": "…",
+  "references": [{ "id": "upload:...", "role": "context", "kind": "upload", "fileId": "...", "name": "song.mp3", "purpose": "audio", "label": "song.mp3 · 音频" }] }
 ```
 
 `POST /skill-workflow/confirm`
@@ -42,8 +48,18 @@
 { "requestId": "uuid", "expectedRevision": 7, "integrationRevision": 2, "stepId": "step-1" }
 ```
 
+`POST /skill-workflow/skip`
+
+```json
+{ "requestId": "uuid", "expectedRevision": 7, "integrationRevision": 2, "stepId": "step-3", "reason": "无参考视频，跳过分析" }
+```
+
 - 返回同样是 `SkillWorkflowState`；进度由 GET 轮询（界面 3s）。
-- `requestId` 是一次运行的唯一身份，持久在 sessionStorage（项目 + 工作流 + 接入说明版本 + 步骤 + 本轮原话）；丢回执时只按同一身份 GET，不换 UUID。界面 run 请求同时用 `requestId` 作幂等键。
+- `POST /run` 支持透传 `references`（通过既有上传接口上传的音/视/图素材、`.srt` 字幕及 `.md/.txt` 资料文档），后端将其写入 `public/uploads/`、`public/captions/` 或 `reference-uploads/`；即使首轮 Agent 返回 `awaiting_user` 未修改源码，步骤工作流也会将上传文件持久保留在项目中，并在每步指令自动列出当前工程已有的全部上传素材与参考/字幕清单；对 `native-page` 技能不再注入 Remotion `OffthreadVideo`/`staticFile` 强指令。
+- 来源技能步骤工作流通过 `SkillWorkspaceFiles` 跨步骤增量持久化项目根下的非源码工作目录与中间产物（如 `mv/`、`evidence/`、`fixtures/`、`lib/`、`kit/`、`fonts/`、`voice/`、`out/`、`renders/`、`covers/`、`reference-uploads/`、`lyrics.srt` 等），跳过隐藏目录与依赖缓存并逐级校验符号链接与 SHA-256 基线。
+- 前置产物通过 `StepInputs` 核对 hash 并复制到 `.fengmotion/step-inputs/`（上限 200 文件 / 512MB）；所有前置产物先全量核对真实存在与 hash 一致性，仅缺失或被篡改时 409 拦截，完好但超出本轮副本预算的较早产物按近期优先复制并记入 `omitted`，避免长流程触发不可解除的 409 死锁。
+- `POST /skip` 同样按 `requestId` 幂等与 `expectedRevision` / `integrationRevision` 乐观锁保护，且严格校验前置步骤顺序；跳过后的步骤记为 `completed` 并记录 `skippedReason`。
+- `requestId` 是一次运行的唯一身份，持久在 sessionStorage（项目 + 工作流 + 接入说明版本 + 步骤 + 本轮原话 + 附带引用）；丢回执时只按同一身份 GET，不换 UUID。界面 run / skip 请求同时用 `requestId` 作幂等键。
 - `expectedRevision` 不一致 → 409：界面提示刷新并保留用户意见。400/404/409/422 视为确定未受理，丢弃身份；超时/断网/5xx 保留身份以便接回。
 - 引擎选择取当前 `readHarnessSelection()`，不默认换模型。
 
@@ -63,10 +79,12 @@ GET也可对账已终结作业并保存真实状态，绝不启动新任务。
 - run只做本步工作稿，允许本步样帧/短片/声音工具；不自动提交平台成片版本。普通creation请求不接受伪造skillStep。
 - 候选副本关闭前按requestId暂存报告与成果，作业真实终态后归档。产物路径、大小和hash核对；需要确认的步骤进入awaiting_confirmation，AI自报ready不等于用户批准。未报告/未完成归needs_input。
 - 首步原话保留，后续步收到本流程原需求、已确认成果在本轮副本中的实际路径。前置产物缺失/变化拒绝继续。
-- 每步allowedWrites校验将写回的源码与笔记；越界整轮拒绝，原工程保持。条件不适用也要有说明成果，确认点仍需确认。
+- 每步写回范围由 `StepWriteGuard.effectiveAllowed(allowedWrites, outputs, instruction, isLastStep)` 计算：前期策划/调研/分镜步骤保持严格隔离，仅放行显式 `allowedWrites` 与 `outputs` 中的非核心安全路径，严禁修改 `src/*` 与 `film.config.json`；导出/自检修补步骤（指令明确要求修改 `film.jsx`/`film.js`、重建海报、重跑 `mix_audio.py` 或报错必须改且 `allowedWrites` 为空）与工作流末步自动放行平台出片桥接与修补目录（含 `film.config.json` 与 `src/`），保证 `native-page` 末步可完成 `native-adapter` 桥接。条件可选步骤可通过 `POST /skip` 显式跳过并记录 `skippedReason`。
+- 成果登记与前置输入体积上限：单产物上限 256MB，单步产物总上限与前置步骤输入总上限 512MB，可容纳高清样片、无损母带音频与配乐素材。
+- 轮询对账（`syncRunning`）保留 `CreationJobs` 登记的 Agent 完整回复文本并写入步骤 `message`，确保 `needs_input` 阶段的追问与说明在前端完整展示。
 - 读取旧修订台账时先备份旧记录再建立新修订pending；不继承完成，原视频/源码不变。
 - 成果读取GET `/skill-workflow/artifacts?stepId=&path=`仅允许当前台账登记且hash一致的归档。HTML/SVG/未知格式下载，不执行。
-- canRender表示流程步骤完成且最后工作稿仍对应，不代表存在有效成片、音画/内容/审美已验收。
+- canRender表示流程步骤全部完成、最后工作稿仍对应且项目目录真实存在 `film.config.json` 出片入口，不代表存在有效成片或音画/内容/审美已验收；缺少入口时 `canRender=false` 并返回 `renderReadyReason`。
 
 ## 6. 前端恢复与历史
 

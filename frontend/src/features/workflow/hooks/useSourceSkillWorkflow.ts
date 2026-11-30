@@ -18,6 +18,7 @@ import { ApiError } from '@/api/errors'
 import { cancelCreationJob, CANCELLED_REPLY } from '@/features/creation/services/creationClient'
 import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { createSkillWorkflowResource, type SkillWorkflowState, type SkillWorkflowStepStatus } from '@/api/skillWorkflow'
+import type { AgentReference } from '@/api/studioApi'
 import {
   discardSourceRequest,
   isDefiniteRejection,
@@ -44,7 +45,7 @@ export interface SourceWorkflowNotice {
   text: string
 }
 
-export type SourceWorkflowActionKind = 'start' | 'continue' | 'retry' | 'confirm' | 'rerun'
+export type SourceWorkflowActionKind = 'start' | 'continue' | 'retry' | 'confirm' | 'rerun' | 'skip'
 export type SourceWorkflowBusy = { kind: SourceWorkflowActionKind; stepId: string } | { kind: 'cancel' }
 
 export interface UseSourceSkillWorkflowInput {
@@ -66,9 +67,15 @@ export interface SourceWorkflowApi {
   /** 本轮意见（brief / 短意见）：按项目+工作流存，切步骤不串味，409 时保留 */
   draft: string
   setDraft: (text: string) => void
+  /** 本轮附带的上传素材、字幕或参考资料 */
+  references: AgentReference[]
+  addReferences: (items: AgentReference[]) => void
+  updateReferencePurpose: (id: string, purpose: 'visual' | 'audio' | 'reference' | 'information', label: string) => void
+  removeReference: (id: string) => void
+  clearReferences: () => void
   refresh: () => Promise<void>
   /** instruction 省略时：首步必须有，其它步骤默认「继续下一步 / 按这一步的要求重做」 */
-  act: (kind: SourceWorkflowActionKind, stepId: string, instruction?: string) => Promise<void>
+  act: (kind: SourceWorkflowActionKind, stepId: string, instruction?: string, references?: AgentReference[]) => Promise<void>
   cancelRunning: () => Promise<void>
   dismissNotice: () => void
 }
@@ -113,6 +120,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
   const [busy, setBusy] = useState<SourceWorkflowBusy | null>(null)
   const [notice, setNotice] = useState<SourceWorkflowNotice | null>(null)
   const [draft, setDraftState] = useState('')
+  const [references, setReferences] = useState<AgentReference[]>([])
   const [fetchError, setFetchError] = useState('')
   const epoch = useRef(0)
   const scopeKey = `${workflowId}|${projectId ?? ''}|${integrationRevision}`
@@ -179,6 +187,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     setFetchError('')
     setNotice(null)
     setDraftState('')
+    setReferences([])
     if (projectId && ready) void refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflowId, projectId, integrationRevision, ready])
@@ -250,6 +259,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       integrationRevision: record.integrationRevision,
       stepId: record.stepId,
       instruction: submitText ?? record.instruction,
+      ...(record.references?.length ? { references: record.references } : {}),
       ...record.engine,
     }), key)
     if (!live(at)) return null
@@ -267,6 +277,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     stepId: string,
     text: string,
     at: number,
+    refs?: AgentReference[],
   ): Promise<SkillWorkflowState | null> => {
     if (!projectId) return null
     const scope = { projectId, workflowId, integrationRevision, stepId, action: 'run' as const }
@@ -277,6 +288,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
         const value = await submitRun(existing, at)
         discardSourceRequest(scope)
         setDraftState('')
+        setReferences([])
         return value
       } catch (error) {
         if (!live(at)) return null
@@ -300,6 +312,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       instruction: text,
       expectedRevision: view.revision,
       engine: { ...readHarnessSelection() },
+      ...(refs?.length ? { references: refs } : {}),
       createdAt: new Date().toISOString(),
     }
     writeSourceRequest(record)
@@ -307,6 +320,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       const value = await submitRun(record, at)
       discardSourceRequest(scope)
       setDraftState('')
+      setReferences([])
       return value
     } catch (error) {
       if (!live(at)) return null
@@ -344,7 +358,12 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     }
   }
 
-  const act = useCallback(async (kind: SourceWorkflowActionKind, stepId: string, instruction?: string) => {
+  const act = useCallback(async (
+    kind: SourceWorkflowActionKind,
+    stepId: string,
+    instruction?: string,
+    explicitRefs?: AgentReference[],
+  ) => {
     if (!projectId || !ready || busyRef.current) return
     /* 读取还没回来 / 没有记录（404 属项目未绑定或不可用）：revision 还是 0，绝不能拿它发 expectedRevision */
     if (loading || !view.connected) {
@@ -361,16 +380,20 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     const revise = kind === 'rerun' && step.status === 'awaiting_confirmation'
     const allowed = sourceStepAction(step, view)
     const allowedKind = allowed.kind === 'wait' ? null : allowed.kind
-    if (!revise && allowedKind !== kind) {
+    const skippable = kind === 'skip' && (allowedKind === 'start' || allowedKind === 'continue' || allowedKind === 'retry')
+    if (!revise && !skippable && allowedKind !== kind) {
       setNotice({ kind: 'warn', text: allowed.kind === 'wait' ? allowed.reason : '这一步现在不能这样做。' })
       return
     }
     const isFirst = step.index === 0
     const explicit = (instruction ?? '').trim()
-    /* 确认不需要原话（它只是在认可已有成果）；只有需要「跑一遍」的动作才要求首步写清方向 */
-    const text = kind === 'confirm' ? '' : explicit || defaultInstruction(kind, isFirst)
-    if (kind !== 'confirm' && !text) {
-      setNotice({ kind: 'warn', text: '先用一句话说说你想怎么做（第一步需要你来定方向）。' })
+    const refs = explicitRefs ?? references
+    /* 确认 / 跳过不需要必填原话；需要「跑一遍」的动作在首步要求写方向或先上传素材 */
+    const text = (kind === 'confirm' || kind === 'skip')
+      ? explicit
+      : explicit || (isFirst && refs.length > 0 ? '按所附素材开始制作' : defaultInstruction(kind, isFirst))
+    if (kind !== 'confirm' && kind !== 'skip' && !text) {
+      setNotice({ kind: 'warn', text: '先用一句话说说你想怎么做，或先上传素材（第一步需要你来定方向）。' })
       return
     }
     busyRef.current = true
@@ -378,8 +401,69 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     setBusy({ kind, stepId })
     setNotice(null)
     try {
+      if (kind === 'skip') {
+        const skipScope = { projectId, workflowId, integrationRevision, stepId, action: 'skip' as const }
+        const existingSkip = readSourceRequest(skipScope)
+        const record: SourceRequestRecord = existingSkip ?? {
+          requestId: newRequestId(),
+          ...skipScope,
+          instruction: explicit,
+          expectedRevision: view.revision,
+          engine: { ...readHarnessSelection() },
+          createdAt: new Date().toISOString(),
+        }
+        if (!existingSkip) writeSourceRequest(record)
+        const requestId = record.requestId
+        const expectedRevision = record.expectedRevision
+        const client = readClient()
+        try {
+          const skipped = await shareInFlight(
+            requestId,
+            () => client.skip(projectId, {
+              requestId,
+              expectedRevision,
+              integrationRevision,
+              stepId,
+              reason: record.instruction || undefined,
+            }),
+            `${projectId}|${workflowId}|${integrationRevision}|${stepId}|skip`,
+          )
+          if (!live(at)) return
+          if (!skipped || stepState(skipped, stepId) !== 'completed') {
+            if (skipped) applyState(skipped, at)
+            setNotice({ kind: 'warn', text: '跳过回执里这一步还不是已完成，先刷新再看。' })
+            return
+          }
+          applyState(skipped, at)
+          discardSourceRequest(skipScope)
+          setNotice({
+            kind: 'info',
+            text: skipped.canRender ? '已跳过这一步，现在可以去工作台出片。' : '已跳过这一步，可以继续下一步。',
+          })
+          return
+        } catch (error) {
+          if (!live(at)) return
+          if (isDefiniteRejection(error)) {
+            discardSourceRequest(skipScope)
+            setNotice({ kind: (error as { httpStatus?: number }).httpStatus === 409 ? 'warn' : 'error', text: explain(error) })
+            await refresh().catch(() => undefined)
+            return
+          }
+          setNotice({ kind: 'info', text: '跳过是否送达还没确定，正在读取最新状态。' })
+          const recovered = await reconcile((value) => stepState(value, stepId) === 'completed' && value.revision !== expectedRevision)
+          if (recovered) {
+            applyState(recovered, at)
+            discardSourceRequest(skipScope)
+            setNotice({ kind: 'info', text: '已跳过这一步，可以继续下一步。' })
+          } else {
+            setNotice({ kind: 'error', text: '暂时读不到跳过结果。记录已保留，刷新后再继续。' })
+          }
+          return
+        }
+      }
+
       if (kind !== 'confirm') {
-        await runAction(stepId, text, at)
+        await runAction(stepId, text, at, refs)
         return
       }
 
@@ -469,7 +553,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       if (live(at)) setBusy(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, integrationRevision, projectId, ready, loading, reconcile, refresh, runAction, skillId, steps, submitRun, view, workflowId])
+  }, [draft, integrationRevision, projectId, ready, loading, reconcile, references, refresh, runAction, skillId, steps, submitRun, view, workflowId])
 
   /** 取消：先确认后端接受，再等读到不再是 running 才说「已停止」。 */
   const cancelRunning = useCallback(async () => {
@@ -535,7 +619,41 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     } catch { /* ignore */ }
   }, [draftKey])
 
-  return { view, loading, busy, notice, draft, setDraft, refresh, act, cancelRunning, dismissNotice: () => setNotice(null) }
+  const addReferences = useCallback((items: AgentReference[]) => {
+    if (!items.length) return
+    setReferences((prev) => {
+      const seen = new Set(prev.map((item) => item.id))
+      const added = items.filter((item) => !seen.has(item.id))
+      return added.length ? [...prev, ...added] : prev
+    })
+  }, [])
+  const updateReferencePurpose = useCallback((id: string, purpose: 'visual' | 'audio' | 'reference' | 'information', label: string) => {
+    setReferences((prev) => prev.map((item) => (item.id === id ? { ...item, purpose, label } : item)))
+  }, [])
+  const removeReference = useCallback((id: string) => {
+    setReferences((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+  const clearReferences = useCallback(() => {
+    setReferences([])
+  }, [])
+
+  return {
+    view,
+    loading,
+    busy,
+    notice,
+    draft,
+    setDraft,
+    references,
+    addReferences,
+    updateReferencePurpose,
+    removeReference,
+    clearReferences,
+    refresh,
+    act,
+    cancelRunning,
+    dismissNotice: () => setNotice(null),
+  }
 }
 
 export { currentStepIndex }

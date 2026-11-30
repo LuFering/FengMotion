@@ -67,8 +67,12 @@ public class UploadReferences {
             Map.entry("wav", new Type("audio", "WAV 音频")),
             Map.entry("m4a", new Type("audio", "M4A 音频")),
             /* 用户自带字幕：不进画面，解析成 public/captions/ 下的 Caption[] JSON + SRT，不跑转写模型 */
-            Map.entry("srt", new Type("subtitle", "SRT 字幕")));
-    static final String SUPPORTED = "PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕";
+            Map.entry("srt", new Type("subtitle", "SRT 字幕")),
+            /* 用户自带文本文档/发布说明：仅作资料放进 reference-uploads/，不进成片 */
+            Map.entry("md", new Type("document", "Markdown 文档")),
+            Map.entry("txt", new Type("document", "文本文档")));
+    static final String SUPPORTED = "PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕、MD/TXT 文档";
+    private static final long MAX_DOCUMENT_BYTES = 4L * 1024 * 1024;
 
     private final UploadService uploads;
     private final ThumbnailService probes;
@@ -161,6 +165,7 @@ public class UploadReferences {
         if (size <= 0) throw invalid("上传文件「" + name + "」是空文件");
         if (size > MAX_BYTES) throw invalid("上传文件「" + name + "」超过 " + (MAX_BYTES >> 20) + "MB 上限");
         if ("subtitle".equals(type.kind())) return resolveSubtitle(fileId, name, extension, type, size, source);
+        if ("document".equals(type.kind())) return resolveDocument(fileId, name, extension, type, size, source);
         if (!headerMatches(source, extension)) throw invalid("上传文件「" + name + "」的内容与类型不符，请重新导出后上传");
         String purpose = ref.path("purpose").asText("").trim();
         if (purpose.isEmpty() || "unspecified".equals(purpose)) purpose = "audio".equals(type.kind()) ? "audio" : "visual";
@@ -233,6 +238,23 @@ public class UploadReferences {
                 size, sha256Unchecked(source), source, null, null, end, null, speech);
     }
 
+    /** 用户上传的 .md / .txt 资料文档：校验为纯文本后以 information 放进 reference-uploads/。 */
+    private Pending resolveDocument(String fileId, String name, String extension, Type type, long size, Path source) {
+        if (size > MAX_DOCUMENT_BYTES) {
+            throw invalid("文档文件「" + name + "」超过 " + (MAX_DOCUMENT_BYTES >> 20) + "MB 上限");
+        }
+        try {
+            byte[] bytes = Files.readAllBytes(source);
+            for (byte b : bytes) {
+                if (b == 0) throw invalid("文档文件「" + name + "」包含二进制内容，请导出为纯文本后上传");
+            }
+        } catch (IOException unreadable) {
+            throw invalid("文档文件「" + name + "」读取失败，请重新上传");
+        }
+        return new Pending(fileId.toLowerCase(Locale.ROOT), name, extension, type.kind(), type.label(), "information",
+                size, sha256Unchecked(source), source, null, null, null, null, null);
+    }
+
     /** 数量、总量、重复引用的整体约束。 */
     static void checkLimits(List<Pending> pending) {
         if (pending.size() > MAX_UPLOADS) throw invalid("一次最多带 " + MAX_UPLOADS + " 个上传文件");
@@ -250,9 +272,14 @@ public class UploadReferences {
      * 没有附件时原样返回同一个对象，调用方据此判断是否要重新记基线指纹。
      */
     static ResourceContextBuilder.ResourceContext prepare(Path workdir, ResourceContextBuilder.ResourceContext resources) {
+        return prepare(workdir, resources, false);
+    }
+
+    static ResourceContextBuilder.ResourceContext prepare(Path workdir, ResourceContextBuilder.ResourceContext resources,
+                                                          boolean nativePage) {
         if (resources == null || resources.uploads().isEmpty()) return resources;
         try {
-            return resources.withPlacedUploads(place(workdir, resources.uploads()));
+            return resources.withPlacedUploads(place(workdir, resources.uploads()), nativePage);
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "upload_place_failed",
                     "上传文件没能放进工程：" + failure.getMessage());
@@ -380,6 +407,15 @@ public class UploadReferences {
 
     /** 给 Agent 读的一段描述：文件在哪、是什么、怎么用、必须怎样用。 */
     static String describe(Placed placed) {
+        return describe(placed, false);
+    }
+
+    /**
+     * 给 Agent 读的上传文件描述。
+     * {@code nativePage=true} 时属于原生网页技能工作流，不注入 Remotion 的 {@code staticFile()/OffthreadVideo} 强指令，
+     * 避免把参考视频或原曲误导成 Remotion 组件写法。
+     */
+    static String describe(Placed placed, boolean nativePage) {
         Pending upload = placed.upload();
         StringBuilder facts = new StringBuilder(upload.label());
         if (upload.width() != null && upload.height() != null) facts.append("，").append(upload.width()).append('×').append(upload.height());
@@ -395,42 +431,58 @@ public class UploadReferences {
         String staticPath = placed.staticPath();
         if (staticPath != null) {
             sb.append("  工程内文件：").append(placed.relativePath()).append("（").append(facts).append("），已放好，不要移动、改名或另存副本\n");
-            String component = "audio".equals(upload.purpose()) ? "Audio" : "image".equals(upload.kind()) ? "Img" : "OffthreadVideo";
-            sb.append("  代码用法：import { ").append(component).append(", staticFile } from 'remotion'; ")
-              .append('<').append(component).append(" src={staticFile('").append(staticPath).append("')} />\n");
-            if ("visual".equals(upload.purpose())) {
-                sb.append("  要求：画面里出现的必须是这个文件本身；不要用代码、SVG、文字或占位图重画/仿制它，")
-                  .append("需要做动画就对这个元素做位移、缩放、透明度等变换");
-                if ("image".equals(upload.kind())) sb.append("；保持原始宽高比，不要拉伸变形");
-                sb.append('\n');
+            if (nativePage) {
+                sb.append("  用法：本技能为原生网页/脚本工作流，直接按当前技能规范读取 `").append(placed.relativePath())
+                  .append("`（无需套用 Remotion 写法）\n");
+            } else {
+                String component = "audio".equals(upload.purpose()) ? "Audio" : "image".equals(upload.kind()) ? "Img" : "OffthreadVideo";
+                sb.append("  代码用法：import { ").append(component).append(", staticFile } from 'remotion'; ")
+                  .append('<').append(component).append(" src={staticFile('").append(staticPath).append("')} />\n");
+                if ("visual".equals(upload.purpose())) {
+                    sb.append("  要求：画面里出现的必须是这个文件本身；不要用代码、SVG、文字或占位图重画/仿制它，")
+                      .append("需要做动画就对这个元素做位移、缩放、透明度等变换");
+                    if ("image".equals(upload.kind())) sb.append("；保持原始宽高比，不要拉伸变形");
+                    sb.append('\n');
+                }
             }
         } else {
             sb.append("  只读文件：").append(placed.relativePath()).append("（").append(facts)
-              .append("）。它不在工程里、不会进成片；可以打开查看，不要用 staticFile 引用，也不要复制进 public/\n");
+              .append("）。它作为参考/资料保存，不直接进入成片画面；可由技能脚本直接读取分析\n");
         }
         String beats = BeatBrief.describe(upload.beats(), "audio".equals(upload.kind()));
         if (!beats.isEmpty()) {
             sb.append(beats).append('\n');
             if (staticPath != null && upload.inFilm() && upload.beats().beatsAvailable()) {
                 String file = BeatFiles.relativePath(stemOf(Path.of(placed.relativePath()).getFileName().toString()));
-                sb.append("  完整节拍数据（全部拍点、重拍、段落，毫秒）：").append(file)
-                  .append("；代码里用 fetch(staticFile('").append(file.substring("public/".length()))
-                  .append("')) 读取，或用动效组件包（film.config.json 写 \"kit\": \"v2\"）的 useBeatAnalysis('")
-                  .append(file.substring("public/".length())).append("') 读取，切点用 cutsOnBeats / BeatCut\n");
+                sb.append("  完整节拍数据（全部拍点、重拍、段落，毫秒）：").append(file);
+                if (!nativePage) {
+                    sb.append("；代码里用 fetch(staticFile('").append(file.substring("public/".length()))
+                      .append("')) 读取，或用动效组件包（film.config.json 写 \"kit\": \"v2\"）的 useBeatAnalysis('")
+                      .append(file.substring("public/".length())).append("') 读取，切点用 cutsOnBeats / BeatCut");
+                }
+                sb.append('\n');
             }
         }
         String speech = SpeechBrief.describe(upload.speech(), placed.captions(), upload.kind());
         if (!speech.isEmpty()) sb.append(speech).append('\n');
         String stem = stemOf(Path.of(placed.relativePath()).getFileName().toString());
         if (placed.captions() != null && placed.captions().jsonPath() != null && placed.captions().jsonPath().startsWith("public/")) {
-            sb.append("  动效组件包 kit v2：useCaptions('").append(placed.captions().jsonPath().substring("public/".length()))
-              .append("') 读字幕（毫秒，已校验），<TikTokCaptions captions={…} /> 逐字高亮显示，不要自己换算时间\n");
+            if (nativePage) {
+                sb.append("  已解析字幕文件：").append(placed.captions().jsonPath())
+                  .append(placed.captions().srtPath() != null ? " / " + placed.captions().srtPath() : "").append('\n');
+            } else {
+                sb.append("  动效组件包 kit v2：useCaptions('").append(placed.captions().jsonPath().substring("public/".length()))
+                  .append("') 读字幕（毫秒，已校验），<TikTokCaptions captions={…} /> 逐字高亮显示，不要自己换算时间\n");
+            }
         }
         if (staticPath != null && upload.inFilm() && upload.silences() != null && upload.silences().ok()) {
             String file = SilenceFiles.relativePath(stem);
-            sb.append("  声学静音区间（毫秒，").append(upload.silences().silences().size()).append(" 段）：").append(file)
-              .append("；剪口播停顿用 useSilences('").append(file.substring("public/".length()))
-              .append("') 读取后交给 buildTalkingCut(captions, {silences})，冲突时以声音为准\n");
+            sb.append("  声学静音区间（毫秒，").append(upload.silences().silences().size()).append(" 段）：").append(file);
+            if (!nativePage) {
+                sb.append("；剪口播停顿用 useSilences('").append(file.substring("public/".length()))
+                  .append("') 读取后交给 buildTalkingCut(captions, {silences})，冲突时以声音为准");
+            }
+            sb.append('\n');
         }
         return sb.toString().stripTrailing();
     }

@@ -2,6 +2,8 @@ package com.fengmotion.server.creation.service;
 
 import java.nio.file.*;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.security.MessageDigest;
 import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.project.service.ProjectSourceLayout;
@@ -9,7 +11,90 @@ import org.springframework.http.HttpStatus;
 
 /** Enforces declared writes before candidate promotion. Layout/notes cannot silently rewrite a film. */
 public final class StepWriteGuard {
+    private static final Pattern DECLARED_PATH = Pattern.compile(
+            "(?<![A-Za-z0-9_./-])([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*(?:\\.(?:json|md|txt|srt|html|css|js|mjs|cjs|py|png|jpg|jpeg|webp|svg|wav|mp3|m4a|mp4|webm)|/))(?![A-Za-z0-9_./-])");
+    private static final Set<String> CORE_PROTECTED = Set.of(
+            "film.config.json", "package.json", "package-lock.json",
+            "src/index.tsx", "src/Root.tsx", "src/index.ts", "src/main.tsx");
+
     private StepWriteGuard(){}
+
+    /**
+     * 合并步骤声明的 allowedWrites 与 outputs 中明确出现的非核心安全路径，
+     * 避免接入说明里要求写出 public/poster.png、evidence/*.json 等文件却因 allowedWrites 遗漏而自相矛盾。
+     * 核心入口源码（src/index.tsx、src/Root.tsx、film.config.json 等）绝不从 outputs 自动放行。
+     */
+    public static List<String> effectiveAllowed(List<String> allowed, List<String> outputs) {
+        return effectiveAllowed(allowed, outputs, null, false);
+    }
+
+    /**
+     * 完整步骤写范围计算：
+     * <ul>
+     *   <li>前期策划/调研/分镜步保持严格隔离，仅放行 {@code allowedWrites} 与 {@code outputs} 中非核心路径；</li>
+     *   <li>工作流最后一步（{@code isLastStep == true}）自动放行平台出片桥接与收尾修补所需目录（{@code src/}、{@code public/}、{@code assets/}、{@code film.config.json}、{@code package.json}），
+     *       避免 {@code allowedWrites=[]} 导致末步永远无法补齐 {@code film.config.json} 渲染入口；</li>
+     *   <li>导出 / 审片修补步（如指令明确要求修改 {@code film.jsx}/{@code film.js}、重建首帧海报、重跑 {@code mix_audio.py} 或「报错必须改」「修改后重新导出」）
+     *       且 {@code allowedWrites} 为空时，自动放行对应的安全制作与导出目录。</li>
+     * </ul>
+     */
+    public static List<String> effectiveAllowed(List<String> allowed, List<String> outputs, String instruction, boolean isLastStep) {
+        LinkedHashSet<String> merged = new LinkedHashSet<>();
+        boolean declaredEmpty = allowed == null || allowed.stream().allMatch(item -> item == null || item.isBlank());
+        if (allowed != null) {
+            for (String item : allowed) {
+                if (item != null && !item.isBlank()) merged.add(item.strip());
+            }
+        }
+        if (merged.contains("*")) return List.copyOf(merged);
+        if (outputs != null) {
+            for (String output : outputs) {
+                if (output == null || output.isBlank()) continue;
+                Matcher matcher = DECLARED_PATH.matcher(output);
+                while (matcher.find()) {
+                    String candidate = matcher.group(1);
+                    if (candidate.startsWith("/") || candidate.contains("..") || candidate.startsWith(".")) continue;
+                    if (CORE_PROTECTED.contains(candidate) || candidate.startsWith("src/")) continue;
+                    merged.add(candidate);
+                }
+            }
+        }
+        if (isLastStep) {
+            merged.add("src/");
+            merged.add("public/");
+            merged.add("assets/");
+            merged.add("styles/");
+            merged.add("components/");
+            merged.add("scenes/");
+            merged.add("film.config.json");
+            merged.add("package.json");
+            merged.add("plan.json");
+            merged.add("film.js");
+            merged.add("film.jsx");
+        } else if (declaredEmpty && requiresProductionWrite(instruction, outputs)) {
+            merged.add("src/");
+            merged.add("public/");
+            merged.add("assets/");
+            merged.add("styles/");
+            merged.add("plan.json");
+            merged.add("film.js");
+            merged.add("film.jsx");
+        }
+        return List.copyOf(merged);
+    }
+
+    private static boolean requiresProductionWrite(String instruction, List<String> outputs) {
+        String text = (instruction == null ? "" : instruction) + " "
+                + (outputs == null ? "" : String.join(" ", outputs));
+        return text.contains("film.jsx")
+                || text.contains("film.js")
+                || text.contains("mix_audio.py")
+                || text.contains("重建首帧海报")
+                || text.contains("修改后重新导出")
+                || text.contains("报错必须改")
+                || text.contains("native-adapter");
+    }
+
     public static Map<String,String> capture(Path root){
         try{
             Set<Path> files=new HashSet<>(ProjectSourceLayout.files(root));

@@ -49,6 +49,12 @@ public class SkillWorkflowController {
         return workflows.confirm(projectId, request);
     }
 
+    /** 跳过不适用的可选步骤：只推进状态并记录原因，不调用模型、不渲染。 */
+    @PostMapping("/skip")
+    public SkillWorkflowState skip(@PathVariable String projectId, @RequestBody SkillWorkflowService.SkipRequest request) {
+        return workflows.skip(projectId, request);
+    }
+
     /** 读取某一步登记过的受控产物；只开放这一步、且内容与登记 hash 一致的文件。 */
     @GetMapping("/artifacts")
     public org.springframework.http.ResponseEntity<byte[]> artifact(@PathVariable String projectId,

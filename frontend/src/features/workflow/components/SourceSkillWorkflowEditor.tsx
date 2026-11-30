@@ -1,15 +1,12 @@
 /**
  * 技能步骤画布（sourceSkillId + 已固定 sourceIntegrationRevision 的工作流走这里）。
  *
- * 为什么不是通用工作流编辑器：技能的每个步骤是一段**原文序**的动作，不是可以被
- * 自由连线、随意首尾的节点。这里：
- * - 卡片从固定接入说明 `spec.steps` 投影（音乐 10 / 解读 11 / 宣传 15 步就是这么多），不合并成四节点；
- * - 拖动只改位置（保存进工作流 `sourceStepPositions`），不触发任何制作；
+ * 视觉与交互语言与通用工作流编辑器保持统一（顶栏面包屑、项目状态胶囊、点阵画布、
+ * 底部工具栏、右侧按需抽屉），同时严守来源技能步骤的顺序与确认语义：
+ * - 卡片从固定接入说明 `spec.steps` 投影，不合并成四节点；
+ * - 拖动只改位置（保存进 `sourceStepPositions`），不触发任何制作；
  * - 连线只表示原顺序，不可增删、不可改顺序；
- * - 右栏说清「这一步做什么 / 原文在哪 / 应交什么 / 已经交出什么 / 现在什么状态」；
- * - 技术 ID（requestId、sha256）只在悬停提示里出现，不摊给新手看。
- *
- * `GET` 只显示与接回；所有真实动作都走用户点按钮，身份（requestId）持久化避免丢回执重发。
+ * - `GET` 只显示与接回；所有真实动作由用户点按钮，身份（requestId）持久化。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -30,14 +27,19 @@ import '@/features/workflow/styles/source-skill-workflow.css'
 
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
+import { studioHttpApi } from '@/api'
 import { skillWorkflowArtifactUrl } from '@/api/skillWorkflow'
-import { getSkillIntegrationRevision, type SkillIntegration } from '@/api/skillIntegrations'
+import { getSkillIntegrationRevision, INPUT_KIND_LABEL, type SkillIntegration } from '@/api/skillIntegrations'
 import { workflowService, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import { WorkflowProjectApplication } from '@/features/workflow/components/WorkflowProjectApplication'
 import { useSourceSkillWorkflow } from '@/features/workflow/hooks/useSourceSkillWorkflow'
+import { useProjects } from '@/features/project/hooks/useProjects'
+import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
+import { defaultUploadPurpose, UPLOAD_PURPOSE_LABEL } from '@/features/chat/model/uploadPurpose'
 import {
   briefInstruction,
   formatBytes,
+  isOptionalSourceStep,
   placeholderStepViews,
   sourceSkillSteps,
   sourceStepAction,
@@ -47,14 +49,20 @@ import { documentsStatus, flushLocalDocuments, subscribeDocuments } from '@/shar
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { SlashCircle01, Minus, Maximize01, File01, Grid01 } from '@untitledui/icons'
+import { SlashCircle01, Minus, Maximize01, File01, Grid01, ChevronLeft, ChevronRight, Download01 } from '@untitledui/icons'
 import { SourceStepCard } from './SourceStepCard'
 import { sourceStepTitle, sourceOutputLabel } from '../model/sourceStepPresentation'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/shared/ui/tabs'
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/popover'
 import { SourceEnginePicker } from '@/features/workflow/components/SourceEnginePicker'
-import { columnsForWidth, layoutSourceSteps, orderedSourceEdges } from '@/features/workflow/model/sourceSkillGraph'
+import {
+  columnsForWidth,
+  layoutSourceSteps,
+  orderedSourceEdges,
+  SOURCE_STEP_COL_GAP,
+  SOURCE_STEP_ROW_GAP,
+} from '@/features/workflow/model/sourceSkillGraph'
 import { artifactViewKind, downloadArtifactSafely, readArtifactText } from '@/features/workflow/model/sourceSkillArtifacts'
 
 export interface SourceSkillWorkflowEditorProps {
@@ -62,20 +70,39 @@ export interface SourceSkillWorkflowEditorProps {
   onBack: () => void
   /** 去创作：只在「应用 / 去创作」这类入口使用 */
   onOpenProject?: (projectId: string) => void
-  /** 「去工作台出片」只走这个回调（不要再拿 onOpenProject 兼作工作台导航） */
+  /** 「去工作台出片」只走这个回调 */
   onOpenWorkbench?: (projectId: string) => void
 }
 
 const nodeTypes = { 'skill-step': SourceStepCard }
+const MAX_STEP_UPLOADS = 6
+const DOC_EXTENSIONS = new Set(['srt', 'md', 'txt'])
 
-/**
- * 实际成果：图片 / 视频直接内嵌；纯文本按纯文本显示前 200KB；
- * 其它（HTML、SVG、脚本、未知类型）只给「下载」，且走 Blob 保存——不打开新页执行不可信内容。
- */
-function ArtifactPreview({ projectId, stepId, artifact }: { projectId: string | null; stepId: string; artifact: { path: string; sha256: string; sizeBytes: number } }) {
+function stepFileExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+}
+
+function isSupportedStepFile(file: File): boolean {
+  return FILM_UPLOAD_MIME.has(file.type) || DOC_EXTENSIONS.has(stepFileExtension(file.name))
+}
+
+function purposeTagText(purpose: string | undefined, name: string): string {
+  const ext = stepFileExtension(name)
+  if (ext === 'srt') return '字幕'
+  if (purpose === 'information' || ext === 'md' || ext === 'txt') return '资料'
+  if (purpose === 'reference') return UPLOAD_PURPOSE_LABEL.reference
+  if (purpose === 'audio') return UPLOAD_PURPOSE_LABEL.audio
+  return UPLOAD_PURPOSE_LABEL.visual
+}
+
+function ArtifactPreview({ projectId, stepId, artifact }: {
+  projectId: string | null
+  stepId: string
+  artifact: { path: string; sha256: string; sizeBytes: number }
+}) {
   const kind = artifactViewKind(artifact.path)
   const name = artifact.path.split('/').pop() ?? artifact.path
-  /* 受控地址：只读这一步登记过的产物（含 .fengmotion 归档），不拼通用 artifacts/content */
   const url = projectId ? skillWorkflowArtifactUrl(projectId, stepId, artifact.path) : ''
   const [failed, setFailed] = useState(false)
   const [text, setText] = useState<{ text: string; truncated: boolean } | null>(null)
@@ -99,22 +126,25 @@ function ArtifactPreview({ projectId, stepId, artifact }: { projectId: string | 
   return (
     <li className="ssw-artifact" data-kind={kind} title={`${artifact.path} · ${artifact.sha256.slice(0, 10)}… · ${formatBytes(artifact.sizeBytes)}`}>
       {kind === 'image' && !failed
-        ? <img src={url} alt={name} loading="lazy" onError={() => setFailed(true)} />
+        ? <div className="ssw-artifact-media"><img src={url} alt={name} loading="lazy" onError={() => setFailed(true)} /></div>
         : kind === 'video'
-          ? <video src={url} controls preload="metadata" onError={() => setFailed(true)} />
+          ? <div className="ssw-artifact-media"><video src={url} controls preload="metadata" onError={() => setFailed(true)} /></div>
           : kind === 'audio'
-            ? <audio src={url} controls preload="metadata" onError={() => setFailed(true)} />
+            ? <div className="ssw-artifact-audio"><audio src={url} controls preload="metadata" onError={() => setFailed(true)} /></div>
             : null}
-      {kind === 'text' && text && <pre className="ssw-artifact-text">{text.text}{text.truncated ? '\n…（只显示前 200 KB，完整内容请下载）' : ''}</pre>}
-      <span className="ssw-artifact-row">
-        <b>{name}</b>
-        <span>{formatBytes(artifact.sizeBytes)}{kind === 'file' ? ' · 不能预览，可下载' : kind === 'text' && failed ? ' · 读不到文本，可下载' : ''}</span>
-      </span>
-      <span className="ssw-artifact-actions">
-        <Button variant="ghost" size="xs" disabled={downloadState === 'busy'} onClick={() => void download()}>
-          {downloadState === 'busy' ? '正在下载…' : downloadState === 'error' ? '下载失败，重试' : '下载'}
+      {kind === 'text' && text && (
+        <pre className="ssw-artifact-text">{text.text}{text.truncated ? '\n…（只显示前 200 KB，完整内容请下载）' : ''}</pre>
+      )}
+      <div className="ssw-artifact-foot">
+        <div className="ssw-artifact-meta">
+          <b>{name}</b>
+          <span>{formatBytes(artifact.sizeBytes)}{kind === 'file' ? ' · 需下载查看' : kind === 'text' && failed ? ' · 文本不可读' : ''}</span>
+        </div>
+        <Button variant="ghost" size="xs" className="ssw-artifact-dl" disabled={downloadState === 'busy'} onClick={() => void download()}>
+          <UiIcon icon={Download01} size="xs" />
+          {downloadState === 'busy' ? '下载中…' : downloadState === 'error' ? '重试' : '下载'}
         </Button>
-      </span>
+      </div>
     </li>
   )
 }
@@ -130,8 +160,10 @@ export function SourceSkillWorkflowEditor(props: SourceSkillWorkflowEditorProps)
 function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: SourceSkillWorkflowEditorProps) {
   const navigation = useNavigationGuard()
   const savingState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
+  const projects = useProjects()
   const initial = useMemo(() => workflowService.getWorkflow(workflowId), [workflowId])
   const [workflow, setWorkflow] = useState<WorkflowDef | null>(initial)
+  const [nameDraft, setNameDraft] = useState(initial?.name ?? '')
   const [integration, setIntegration] = useState<SkillIntegration | null>(null)
   const [sourceError, setSourceError] = useState('')
   const [sourceTick, setSourceTick] = useState(0)
@@ -142,8 +174,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const canvasRef = useRef<HTMLDivElement>(null)
   const framed = useRef(false)
   const [affirmRerun, setAffirmRerun] = useState(false)
-  /* 「提出修改」：在等待确认的一步上，用一句意见回到同一步重跑（不改后续步骤的状态） */
   const [revising, setRevising] = useState(false)
+  const [skipOpen, setSkipOpen] = useState(false)
+  const [skipReason, setSkipReason] = useState('')
   const [panelOpen, setPanelOpen] = useState(false)
   const [projectOpen, setProjectOpen] = useState(false)
   const [inspectorTab, setInspectorTab] = useState('results')
@@ -151,6 +184,10 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const [canvasWidth, setCanvasWidth] = useState(1100)
   const [surfaceWidth, setSurfaceWidth] = useState(typeof window === 'undefined' ? 1440 : window.innerWidth)
   const [directoryOpen, setDirectoryOpen] = useState(false)
+
+  useEffect(() => {
+    setNameDraft(workflow?.name ?? '')
+  }, [workflow?.name])
 
   const projectBinding = useProjectWorkflowBinding(workflow?.projectId)
   const skillId = workflow?.sourceSkillId ?? ''
@@ -169,19 +206,93 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
 
   const steps = useMemo(() => sourceSkillSteps(integration), [integration])
   const projectId = workflow?.projectId ?? null
+  const linkedProjectName = useMemo(
+    () => (projectId ? projects.list.find((p) => p.id === projectId)?.name ?? '' : ''),
+    [projectId, projects.list],
+  )
 
   /* 2. 步骤状态：只 GET；运行中自动轮询 */
   const api = useSourceSkillWorkflow({ workflowId, skillId, projectId, integrationRevision: revision ?? 0, steps, ready: !!integration })
-  const { view, draft, setDraft, busy, notice: stateNotice } = api
+  const { view, draft, setDraft, busy, notice: stateNotice, references, addReferences, updateReferencePurpose, removeReference } = api
+  const [uploadPending, setUploadPending] = useState(0)
+  const uploadInputRef = useRef<HTMLInputElement | null>(null)
+  const uploadBusy = uploadPending > 0
+  const uploadAccept = useMemo(() => [...FILM_UPLOAD_MIME, '.srt', '.md', '.txt'].join(','), [])
+
+  const addStepFiles = useCallback((files: File[]) => {
+    if (!files.length) return
+    const existing = references.filter((ref) => ref.kind === 'upload').length
+    const room = Math.max(0, MAX_STEP_UPLOADS - existing - uploadPending)
+    const unsupported = files.filter((f) => !isSupportedStepFile(f))
+    const accepted = files.filter(isSupportedStepFile).slice(0, room)
+    if (unsupported.length) {
+      setNotice({
+        kind: 'warn',
+        text: `「${unsupported.map((f) => f.name).join('」「')}」暂不支持：可上传 PNG/JPG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕或 MD/TXT 文档。`,
+      })
+    }
+    if (files.length - unsupported.length > accepted.length) {
+      setNotice({ kind: 'warn', text: `单步最多同时附带 ${MAX_STEP_UPLOADS} 个文件，多出的未添加。` })
+    }
+    for (const file of accepted) {
+      setUploadPending((n) => n + 1)
+      void studioHttpApi().chat.uploadAttachment(file)
+        .then((uploaded: { fileId: string; mimeType: string }) => {
+          const ext = stepFileExtension(file.name)
+          const isDoc = DOC_EXTENSIONS.has(ext)
+          const purpose = isDoc ? 'information' : defaultUploadPurpose(uploaded.mimeType)
+          const tag = purposeTagText(purpose, file.name)
+          addReferences([{
+            id: `upload:${uploaded.fileId}`,
+            role: 'context',
+            kind: 'upload',
+            fileId: uploaded.fileId,
+            name: file.name,
+            purpose,
+            mimeType: uploaded.mimeType,
+            label: `${file.name} · ${tag}`,
+          }])
+        })
+        .catch((cause: unknown) => {
+          const reason = cause instanceof Error && cause.message.trim() ? cause.message.trim() : '上传失败'
+          setNotice({ kind: 'warn', text: `「${file.name}」上传失败：${reason}` })
+        })
+        .finally(() => setUploadPending((n) => Math.max(0, n - 1)))
+    }
+  }, [addReferences, references, uploadPending])
+
+  const toggleReferencePurpose = useCallback((ref: typeof references[number]) => {
+    if (ref.kind !== 'upload') return
+    const name = ref.name ?? ref.label
+    if (DOC_EXTENSIONS.has(stepFileExtension(name)) || ref.purpose === 'information') return
+    const main = defaultUploadPurpose(ref.mimeType)
+    const next = ref.purpose === 'reference' ? main : 'reference'
+    updateReferencePurpose(ref.id, next, `${name} · ${UPLOAD_PURPOSE_LABEL[next]}`)
+  }, [updateReferencePurpose])
 
   const columns = columnsForWidth(surfaceWidth)
   useEffect(() => {
-    const el = canvasRef.current; if (!el) return
-    const observer = new ResizeObserver(() => { setCanvasWidth(el.clientWidth);setSurfaceWidth(el.closest('.ssw')?.clientWidth ?? el.clientWidth) })
-    observer.observe(el);setCanvasWidth(el.clientWidth);return () => observer.disconnect()
+    const el = canvasRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      setCanvasWidth(el.clientWidth)
+      setSurfaceWidth(el.closest('.ssw')?.clientWidth ?? el.clientWidth)
+    })
+    observer.observe(el)
+    setCanvasWidth(el.clientWidth)
+    return () => observer.disconnect()
   }, [])
-  /* 卡片选中回调保持稳定引用：节点投影时注入，不把回调写进保存的节点里 */
-  const onSelect = useCallback((stepId: string) => { setSelectedStepId(stepId); setPanelOpen(true); setInspectorTab('results'); setAffirmRerun(false); setRevising(false) }, [])
+
+  const onSelect = useCallback((stepId: string) => {
+    setSelectedStepId(stepId)
+    setPanelOpen(true)
+    setInspectorTab('results')
+    setAffirmRerun(false)
+    setRevising(false)
+    setSkipOpen(false)
+    setSkipReason('')
+  }, [])
+
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges] = useEdgesState<Edge>([])
   const nodesInitialized = useNodesInitialized()
@@ -196,41 +307,66 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [steps, columns])
 
-  /* 4. 状态变化注入卡片：只更新 data，不动用户位置 */
+  /* 4. 状态变化注入卡片与连线：只更新 data 与边样式，不动用户位置 */
   useEffect(() => {
+    const currentId = view.runningStepId ?? view.steps.find((s) => s.status !== 'completed')?.id
     setNodes((prev) => prev.map((node) => {
       const step = view.steps.find((item) => `skill-step:${item.id}` === node.id)
       if (!step) return node
-      return { ...node, data: { ...(node.data as object), view: step, onSelect, projectId, current: step.id === (view.runningStepId ?? view.steps.find(s => s.status !== 'completed')?.id), selected: panelOpen && selectedStepId === step.id } }
+      return {
+        ...node,
+        data: {
+          ...(node.data as object),
+          view: step,
+          onSelect,
+          projectId,
+          current: step.id === currentId,
+          selected: panelOpen && selectedStepId === step.id,
+        },
+      }
     }))
-  }, [view.steps, view.runningStepId, selectedStepId, panelOpen, projectId, setNodes, onSelect])
+    if (view.steps.length) {
+      setEdges(orderedSourceEdges(view.steps, columns))
+    }
+  }, [view.steps, view.runningStepId, selectedStepId, panelOpen, projectId, columns, setNodes, setEdges, onSelect])
 
   const fitAll = useCallback(() => {
-    void flow.fitView({ padding: { top: '52px', left: '48px', right: '48px', bottom: '80px' }, duration: 180, maxZoom: 1, minZoom: 0.25 })
+    void flow.fitView({ padding: { top: '56px', left: '44px', right: '44px', bottom: '84px' }, duration: 180, maxZoom: 1, minZoom: 0.25 })
   }, [flow])
+
   const focusStep = useCallback((id: string, animate = true) => {
-    const node = flow.getNode(`skill-step:${id}`), rect = canvasRef.current?.getBoundingClientRect()
+    const node = flow.getNode(`skill-step:${id}`)
+    const rect = canvasRef.current?.getBoundingClientRect()
     if (!node || !rect) return
     const z = Math.min(1, Math.max(0.88, flow.getZoom()))
-    void flow.setViewport({ x: Math.max(32, (rect.width - 928 * z) / 2),
-      y: Math.max(64, (rect.height - 3 * 272 * z) / 2) - Math.floor(node.position.y / 272) * 272 * z,
-      zoom: z }, { duration: animate ? 180 : 0 })
-    // Ensure a manually positioned node is visible, while preserving room for its neighbours.
+    const gridW = columns * SOURCE_STEP_COL_GAP - (SOURCE_STEP_COL_GAP - 272)
+    void flow.setViewport({
+      x: Math.max(32, (rect.width - gridW * z) / 2),
+      y: Math.max(66, (rect.height - 3 * SOURCE_STEP_ROW_GAP * z) / 2) - Math.floor(node.position.y / SOURCE_STEP_ROW_GAP) * SOURCE_STEP_ROW_GAP * z,
+      zoom: z,
+    }, { duration: animate ? 180 : 0 })
     if (node.position.x < 0 || node.position.x * z > rect.width - 300 * z) {
-      void flow.setCenter(node.position.x + 132, node.position.y + 110, { zoom: z, duration: animate ? 180 : 0 })
+      void flow.setCenter(node.position.x + 136, node.position.y + 96, { zoom: z, duration: animate ? 180 : 0 })
     }
-  }, [flow])
+  }, [flow, columns])
+
   useEffect(() => {
     if (!nodesInitialized || framed.current || !steps.length) return
     framed.current = true
-    const rect = canvasRef.current?.getBoundingClientRect();if (!rect) return
-    const z = Math.min(1, Math.max(0.85, (rect.width - 96) / (columns * 332 - 68)))
-    void flow.setViewport({ x: Math.max(32, (rect.width - (columns * 332 - 68) * z) / 2), y: 64, zoom: z }, { duration: 0 })
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const gridW = columns * SOURCE_STEP_COL_GAP - (SOURCE_STEP_COL_GAP - 272)
+    const z = Math.min(1, Math.max(0.84, (rect.width - 96) / gridW))
+    void flow.setViewport({ x: Math.max(32, (rect.width - gridW * z) / 2), y: 68, zoom: z }, { duration: 0 })
   }, [nodesInitialized, steps, columns, flow])
+
+  const currentStepId = view.runningStepId ?? view.steps.find((step) => step.status !== 'completed')?.id ?? view.steps[0]?.id
+  const currentStepIdx = view.steps.findIndex((step) => step.id === currentStepId)
+
   const focusCurrent = useCallback(() => {
-    const current = view.runningStepId ?? view.steps.find(step => step.status !== 'completed')?.id ?? view.steps[0]?.id
-    if (current) { onSelect(current); focusStep(current) }
-  }, [view.runningStepId, view.steps, onSelect, focusStep])
+    if (currentStepId) { onSelect(currentStepId); focusStep(currentStepId) }
+  }, [currentStepId, onSelect, focusStep])
+
   useEffect(() => {
     if (!panelOpen || !selectedStepId) return
     const frame = requestAnimationFrame(() => focusStep(selectedStepId))
@@ -240,20 +376,57 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const selected = view.steps.find((step) => step.id === selectedStepId) ?? null
   const brief = briefInstruction(selected?.instruction ?? '')
   const action = selected ? sourceStepAction(selected, view) : null
+  const checkpointCount = useMemo(() => view.steps.filter((s) => s.checkpoint).length, [view.steps])
+  const skillInputs = useMemo(() => integration?.spec?.inputs ?? [], [integration])
+  const hasFileInput = useMemo(() => skillInputs.some((item) => item.kind === 'file'), [skillInputs])
+  const optionalStep = !!selected && selected.index > 0 && selected.index < view.steps.length - 1 && isOptionalSourceStep(selected)
+  const canSkipStep = !!selected && !!action
+    && (action.kind === 'start' || action.kind === 'continue' || action.kind === 'retry')
+    && optionalStep
+  const canUploadInAction = !!action && (
+    action.kind === 'start'
+    || action.kind === 'continue'
+    || action.kind === 'retry'
+    || action.kind === 'rerun'
+    || (action.kind === 'confirm' && revising)
+  )
+  const allCompleted = steps.length > 0 && view.completedCount === steps.length
+  const renderBlockedReason = allCompleted && !view.canRender && view.runningStepId === null ? view.renderReadyReason : null
+
+  /* 行内重命名工作流：只更新名称，不改步骤与状态 */
+  const commitRename = async () => {
+    const trimmed = nameDraft.trim()
+    if (!workflow) return
+    if (!trimmed || trimmed === workflow.name) { setNameDraft(workflow.name); return }
+    const latest = workflowService.getWorkflow(workflowId)
+    if (!latest) return
+    try {
+      await flushLocalDocuments()
+      const saved = workflowService.saveWorkflow(workflowId, {
+        name: trimmed,
+        nodes: latest.nodes,
+        edges: latest.edges,
+        sourceStepPositions: positionsRef.current,
+      })
+      await flushLocalDocuments()
+      if (saved) setWorkflow((prev) => (prev ? { ...prev, name: saved.name, revision: saved.revision, updatedAt: saved.updatedAt } : saved))
+    } catch {
+      setNotice({ kind: 'error', text: '名称保存失败，请稍后重试。' })
+      setNameDraft(workflow.name)
+    }
+  }
 
   /* 6. 拖动结束：只记位置、保存（带原节点与边、先等本机写入落定），不触发制作、不改业务状态 */
   const saveLayout = async (next: Record<string, { x: number; y: number }>) => {
     const latest = workflowService.getWorkflow(workflowId)
     if (!latest) return
     try {
-      /* 顶点编辑可能在写 prompt 等文档：先把本机文档写入落定，再保存位置，避免覆盖未落的改动 */
       await flushLocalDocuments()
       const saved = workflowService.saveWorkflow(workflowId, {
         nodes: latest.nodes,
         edges: latest.edges,
         sourceStepPositions: next,
       })
-      /* 只换位置字段：不换工作流 id，不重挂读取逻辑、不重置步骤状态 */
       await flushLocalDocuments()
       if (saved) setWorkflow((prev) => (prev ? { ...prev, revision: saved.revision, updatedAt: saved.updatedAt, sourceStepPositions: saved.sourceStepPositions } : saved))
     } catch {
@@ -271,9 +444,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   }
   const tidy = () => {
     const arranged = layoutSourceSteps(view.steps, undefined, columns)
-    const next = Object.fromEntries(arranged.map(node => [node.id.slice('skill-step:'.length), node.position]))
+    const next = Object.fromEntries(arranged.map((node) => [node.id.slice('skill-step:'.length), node.position]))
     positionsRef.current = next
-    setNodes(previous => previous.map(node => ({ ...node, position: next[node.id.slice('skill-step:'.length)] ?? node.position })))
+    setNodes((previous) => previous.map((node) => ({ ...node, position: next[node.id.slice('skill-step:'.length)] ?? node.position })))
     void saveLayout(next)
     requestAnimationFrame(() => fitAll())
   }
@@ -281,10 +454,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const dirty = !!savingState.pending
   const binding = projectBinding.binding
   const projectMatches = !!projectId && !!workflow?.sourceSkillId && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
-  /**
-   * 开始 / 继续 / 重试的前置：项目绑定可用、同一接入说明版本、接入说明已读到。
-   * 任何一项不确定都不放行——加载失败时不能「先开始看看」。
-   */
+  const bindingHealthy = !!projectId && projectMatches && !projectBinding.error && binding?.available !== false
   const buildRefusal = !projectId
     ? '先把这份工作流应用到项目。'
     : !projectMatches
@@ -304,68 +474,127 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   if (!workflow) {
     return (
       <section className="ssw wfe" aria-label="技能步骤工作流" data-panel-open={panelOpen || undefined}>
-        <div className="ssw-cmd"><Button variant="ghost" size="sm" onClick={() => navigation.request(onBack)}><UiIcon icon={SemIcons.back} size="sm" />工作流</Button><b>工作流不存在或已被删除</b></div>
+        <div className="ssw-cmd">
+          <button type="button" className="wfe-crumb-back" onClick={() => navigation.request(onBack)}><UiIcon icon={SemIcons.back} size="sm" />工作流</button>
+          <b>工作流不存在或已被删除</b>
+        </div>
       </section>
     )
   }
 
+  const stepPrev = selected && selected.index > 0 ? view.steps[selected.index - 1] : null
+  const stepNext = selected && selected.index < view.steps.length - 1 ? view.steps[selected.index + 1] : null
+  const blockedByOrder = action?.kind === 'wait' && selected?.status !== 'running' && !!currentStepId && currentStepId !== selected?.id
+
   const runButton = (() => {
     if (!selected || !action) return null
-    if (busy) return <Button size="sm" disabled>{busy.kind === 'cancel' ? '正在停止…' : '正在提交…'}</Button>
+    if (busy) return <Button size="sm" disabled>{busy.kind === 'cancel' ? '正在停止…' : busy.kind === 'skip' ? '正在跳过…' : '正在提交…'}</Button>
+    const submitDisabled = !!buildRefusal || uploadBusy
+    const submitTitle = uploadBusy ? '素材正在上传中，请稍候…' : buildRefusal || undefined
     switch (action.kind) {
-      case 'wait': return <Button size="sm" variant="outline" disabled title={action.reason}>{selected.status === 'running' ? '进行中' : '按顺序来'}</Button>
-      case 'start': return <Button size="sm" disabled={!!buildRefusal} title={buildRefusal || undefined} onClick={() => void api.act('start', selected.id, draft)}>开始这一步</Button>
-      case 'continue': return <Button size="sm" disabled={!!buildRefusal} title={buildRefusal || undefined} onClick={() => void api.act('continue', selected.id, draft)}>继续这一步</Button>
-      case 'retry': return <Button size="sm" disabled={!!buildRefusal} title={buildRefusal || undefined} onClick={() => void api.act('retry', selected.id, draft)}>{selected.status === 'cancelled' ? '重新开始这一步' : '重试这一步'}</Button>
-      /* 「确认并继续」= 先确认拿到回执，再由界面发下一步（唯一 requestId）；回执不对就不会继续 */
+      case 'wait':
+        if (blockedByOrder) {
+          return (
+            <Button size="sm" variant="outline" onClick={focusCurrent}>
+              前往第 {currentStepIdx + 1} 步
+            </Button>
+          )
+        }
+        return <Button size="sm" variant="outline" disabled title={action.reason}>{selected.status === 'running' ? '正在执行…' : '等待前序步骤'}</Button>
+      case 'start': return <Button size="sm" disabled={submitDisabled} title={submitTitle} onClick={() => void api.act('start', selected.id, draft, references)}>开始这一步</Button>
+      case 'continue': return <Button size="sm" disabled={submitDisabled} title={submitTitle} onClick={() => void api.act('continue', selected.id, draft, references)}>继续这一步</Button>
+      case 'retry': return <Button size="sm" disabled={submitDisabled} title={submitTitle} onClick={() => void api.act('retry', selected.id, draft, references)}>{selected.status === 'cancelled' ? '重新开始这一步' : '重试这一步'}</Button>
       case 'confirm': return <Button size="sm" disabled={!!buildRefusal} title={buildRefusal || undefined} onClick={() => void api.act('confirm', selected.id)}>{selected.index === view.steps.length - 1 ? '确认这一步' : '确认并继续'}</Button>
       case 'rerun': return (
         <span className="ssw-rerun">
           {action.invalidatesFollowing > 0 && !affirmRerun
             ? <Button size="sm" variant="outline" onClick={() => setAffirmRerun(true)}>重做这一步</Button>
-            /* 重做必须写清这次要怎么改：blank 时不让点 */
-            : <Button size="sm" variant="destructive" disabled={!draft.trim()} title={draft.trim() ? undefined : '先写一句这次要怎么改'} onClick={() => { setAffirmRerun(false); void api.act('rerun', selected.id, draft) }}>确认重做</Button>}
+            : <Button size="sm" variant="destructive" disabled={uploadBusy || (!draft.trim() && references.length === 0)} title={uploadBusy ? '素材上传中…' : draft.trim() || references.length > 0 ? undefined : '先写一句这次要怎么改，或附带新素材'} onClick={() => { setAffirmRerun(false); void api.act('rerun', selected.id, draft, references) }}>确认重做</Button>}
         </span>
       )
     }
   })()
 
   const stepNotice = stateNotice ?? (notice ? { kind: notice.kind, text: notice.text } : null)
+  const progressPct = steps.length > 0 ? Math.round((view.completedCount / steps.length) * 100) : 0
 
   return (
     <section className="ssw wfe" aria-label="技能步骤工作流" data-panel-open={panelOpen || undefined}>
-      <div className="ssw-cmd">
-        <nav className="ssw-crumb" aria-label="位置">
-          {/* 图标返回键复用 .wfe-iconbtn：只放图标时不会被共享 Button 的变体底色盖成浅色块 */}
-          <button type="button" className="wfe-iconbtn" onClick={() => navigation.request(onBack)} title="返回工作流首页" aria-label="返回工作流首页"><UiIcon icon={SemIcons.back} size="md" /></button>
-          <span className="ssw-crumb-link">工作流</span>
-          <span aria-hidden="true" className="ssw-crumb-sep">/</span>
-          <b title={workflow.name}>{workflow.name}</b>
+      <div className="ssw-cmd wfe-cmd">
+        <nav className="wfe-crumb" aria-label="位置">
+          <button type="button" className="wfe-crumb-back" onClick={() => navigation.request(onBack)} title="返回工作流首页">
+            <UiIcon icon={SemIcons.back} size="sm" />工作流
+          </button>
+          <span className="wfe-crumb-sep" aria-hidden="true">/</span>
+          <span className="wfe-titleblock">
+            <input
+              className="wfe-name"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={() => void commitRename()}
+              onKeyDown={(e) => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); if (e.key === 'Escape') { setNameDraft(workflow.name); (e.currentTarget as HTMLInputElement).blur() } }}
+              aria-label="工作流名称"
+              maxLength={120}
+              size={Math.max(4, Math.min(28, nameDraft.length + 1))}
+            />
+          </span>
+          <span className="wfe-savestate" data-state={dirty ? 'pending' : 'saved'}>
+            <span className="wfe-revision">v{workflow.revision}</span>
+            <i aria-hidden="true" />
+            {dirty ? '正在保存…' : '已保存'}
+          </span>
+          {view.runningStepId && (
+            <span className="ssw-running-pill" data-s="running">
+              <i className="fm-dot" data-s="running" aria-hidden="true" />进行中
+            </span>
+          )}
         </nav>
-        <span className="ssw-cmd-meta"><span>v{workflow.revision}</span><span>{dirty ? '正在保存…' : '已保存'}</span>
 
-          {view.runningStepId && <span className="ssw-running-dot" data-s="running"><i className="fm-dot" data-s="running" aria-hidden="true" />进行中</span>}
-        </span>
         <span className="ssw-spacer" />
-        {/* 引擎与模型始终可见、可改：用哪个引擎做这一步由用户决定，不藏在默认值里 */}
-        <Button variant="ghost" size="sm" aria-expanded={projectOpen} onClick={() => setProjectOpen(v => !v)}><UiIcon icon={SemIcons.folder} size="sm"/>关联项目</Button>
+
+        <button
+          type="button"
+          className="ssw-project-pill"
+          data-linked={bindingHealthy || undefined}
+          data-warn={(!bindingHealthy && !!projectId) || undefined}
+          aria-expanded={projectOpen || !bindingHealthy}
+          onClick={() => setProjectOpen((v) => !v)}
+          title={linkedProjectName ? `已关联项目：${linkedProjectName}（点击切换或查看绑定）` : '关联或应用到项目'}
+        >
+          <i className="fm-dot" data-s={bindingHealthy ? 'done' : projectId ? 'waiting' : 'idle'} aria-hidden="true" />
+          <UiIcon icon={SemIcons.folder} size="xs" />
+          <span>{linkedProjectName || '关联项目'}</span>
+        </button>
+
         <SourceEnginePicker disabled={!!busy || view.runningStepId !== null} />
-        {!view.runningStepId && !view.canRender && <Button size="sm" className="ssw-primary" onClick={focusCurrent}><UiIcon icon={SemIcons.play} size="sm"/>{view.steps.some(step=>step.status==='awaiting_confirmation') ? '查看待确认' : view.completedCount ? '继续流程' : '开始制作'}</Button>}
-        {view.runningStepId && <Button size="sm" variant="outline" disabled={busy?.kind === 'cancel'} onClick={() => void api.cancelRunning()}><UiIcon icon={SlashCircle01} size="sm" />停止</Button>}
+
+        {!view.runningStepId && !view.canRender && (
+          <Button size="sm" className="ssw-primary" onClick={focusCurrent}>
+            <UiIcon icon={SemIcons.play} size="sm" />
+            {view.steps.some((step) => step.status === 'awaiting_confirmation') ? '查看待确认' : view.completedCount ? '继续流程' : '开始制作'}
+          </Button>
+        )}
+        {view.runningStepId && (
+          <Button size="sm" variant="outline" disabled={busy?.kind === 'cancel'} onClick={() => void api.cancelRunning()}>
+            <UiIcon icon={SlashCircle01} size="sm" />停止
+          </Button>
+        )}
         {view.canRender && view.runningStepId === null && projectId && onOpenWorkbench && (
-          <Button size="sm" onClick={() => onOpenWorkbench(projectId)}>去工作台出片</Button>
+          <Button size="sm" className="ssw-primary" onClick={() => onOpenWorkbench(projectId)}>去工作台出片</Button>
         )}
       </div>
 
-      <div className="ssw-project-config" hidden={!projectOpen && !!projectId && projectMatches && !projectBinding.error && binding?.available !== false}><WorkflowProjectApplication
-        key={workflow.id}
-        workflow={workflow}
-        snapshot={() => workflowService.getWorkflow(workflowId)}
-        disabled={view.runningStepId !== null}
-        dirty={dirty}
-        onSaved={(saved) => setWorkflow(saved)}
-        onOpenProject={onOpenProject}
-      /></div>
+      <div className="ssw-project-config" hidden={!projectOpen && bindingHealthy}>
+        <WorkflowProjectApplication
+          key={workflow.id}
+          workflow={workflow}
+          snapshot={() => workflowService.getWorkflow(workflowId)}
+          disabled={view.runningStepId !== null}
+          dirty={dirty}
+          onSaved={(saved) => setWorkflow(saved)}
+          onOpenProject={onOpenProject}
+        />
+      </div>
 
       {sourceError && (
         <div className="ssw-alert" role="alert">
@@ -380,12 +609,31 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
           <button type="button" className="ssw-alert-close" aria-label="关闭提示" onClick={() => { api.dismissNotice(); setNotice(null) }}><UiIcon icon={SemIcons.close} size="sm" /></button>
         </div>
       )}
+      {renderBlockedReason && (
+        <div className="ssw-alert" data-kind="warn" role="status">
+          <UiIcon icon={SemIcons.warning} size="sm" tone="warn" />
+          <span>{renderBlockedReason}</span>
+          {view.steps.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => { const last = view.steps[view.steps.length - 1]; onSelect(last.id); focusStep(last.id) }}>查看末步</Button>
+          )}
+        </div>
+      )}
 
       <div className="ssw-body">
         <div className="ssw-canvas" ref={canvasRef}>
-          <div className="ssw-canvas-caption"><b>{workflow.sourceSkillMeta?.name ?? workflow.name}</b><span>{steps.length} 个步骤</span><span>{view.completedCount}/{steps.length} 已完成</span></div>
+          <div className="ssw-canvas-caption">
+            <b>{workflow.sourceSkillMeta?.name ?? workflow.name}</b>
+            <span className="ssw-cap-sep" aria-hidden="true">·</span>
+            <span className="ssw-cap-num">{view.completedCount}/{steps.length} 已完成</span>
+            {checkpointCount > 0 && <span className="ssw-cap-cp">含 {checkpointCount} 个确认点</span>}
+            {steps.length > 0 && (
+              <span className="ssw-cap-bar" aria-hidden="true">
+                <i style={{ width: `${progressPct}%` }} data-done={progressPct === 100 || undefined} />
+              </span>
+            )}
+          </div>
           {steps.length === 0 && !sourceError
-            ? <div className="ssw-empty"><EmptyState icon="workflow" title={integration ? '这份技能还没有制作步骤' : '正在读取制作步骤…'} body={integration ? '在接入说明中补充步骤后，重新应用到项目。' : undefined}/></div>
+            ? <div className="ssw-empty"><EmptyState icon="workflow" title={integration ? '这份技能还没有制作步骤' : '正在读取制作步骤…'} body={integration ? '在接入说明中补充步骤后，重新应用到项目。' : undefined} /></div>
             : (
               <ReactFlow
                 nodes={nodes}
@@ -410,20 +658,40 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
               </ReactFlow>
             )}
           {steps.length > 0 && (
-            /* 画布工具：只调整看的方式，不改任何步骤状态 */
             <div className="ssw-canvas-tools wfe-dock" role="group" aria-label="画布缩放">
-              <Popover open={directoryOpen} onOpenChange={setDirectoryOpen}><PopoverTrigger asChild><Button variant="ghost" size="sm" aria-label="步骤目录"><UiIcon icon={SemIcons.sliders} size="sm"/>步骤</Button></PopoverTrigger><PopoverContent side="top" align="start" className="ssw-step-directory">
-                <b>制作步骤 <span>{steps.length}</span></b><nav aria-label="制作步骤目录">{view.steps.map(step=><Button key={step.id} variant="ghost" className="ssw-directory-item" aria-current={selectedStepId===step.id?'step':undefined} onClick={()=>{onSelect(step.id);focusStep(step.id);setDirectoryOpen(false)}}><span>{String(step.index+1).padStart(2,'0')}</span><span>{sourceStepTitle(step.title)}</span><i title={stepViewStatus(step.status).label} className="fm-dot" data-s={stepViewStatus(step.status).s}/></Button>)}</nav>
-              </PopoverContent></Popover>
-              <i aria-hidden="true"/>
-              <Button variant="ghost" size="sm" onClick={focusCurrent} title="定位当前待处理步骤"><UiIcon icon={SemIcons.workflow} size="sm"/>当前步骤</Button>
-              <Button variant="ghost" size="icon-sm" onClick={tidy} aria-label="整理布局" title="按原顺序整理位置"><UiIcon icon={Grid01} size="sm"/></Button>
-              <i aria-hidden="true"/>
-              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomOut({duration:120})} aria-label="缩小"><UiIcon icon={Minus} size="sm"/></Button>
-              <Button variant="ghost" size="sm" onClick={() => void flow.zoomTo(1,{duration:120})} title="恢复100%缩放" className="ssw-zoom">{Math.round(zoom * 100)}%</Button>
-              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomIn({duration:120})} aria-label="放大"><UiIcon icon={SemIcons.plus} size="sm"/></Button>
-              <i aria-hidden="true"/>
-              <Button variant="ghost" size="icon-sm" onClick={fitAll} aria-label="适配" title="查看全部步骤"><UiIcon icon={Maximize01} size="sm"/></Button>
+              <Popover open={directoryOpen} onOpenChange={setDirectoryOpen}>
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="sm" aria-label="步骤目录"><UiIcon icon={SemIcons.sliders} size="sm" />步骤</Button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="start" className="ssw-step-directory">
+                  <b>制作步骤 <span>{view.completedCount}/{steps.length}</span></b>
+                  <nav aria-label="制作步骤目录">
+                    {view.steps.map((step) => (
+                      <Button
+                        key={step.id}
+                        variant="ghost"
+                        className="ssw-directory-item"
+                        aria-current={selectedStepId === step.id ? 'step' : undefined}
+                        onClick={() => { onSelect(step.id); focusStep(step.id); setDirectoryOpen(false) }}
+                      >
+                        <span>{String(step.index + 1).padStart(2, '0')}</span>
+                        <span>{sourceStepTitle(step.title)}</span>
+                        {step.checkpoint && <em className="ssw-dir-cp" title="确认点">确认</em>}
+                        <i title={stepViewStatus(step.status).label} className="fm-dot" data-s={stepViewStatus(step.status).s} />
+                      </Button>
+                    ))}
+                  </nav>
+                </PopoverContent>
+              </Popover>
+              <i aria-hidden="true" />
+              <Button variant="ghost" size="sm" onClick={focusCurrent} title="定位当前待处理步骤"><UiIcon icon={SemIcons.workflow} size="sm" />当前步骤</Button>
+              <Button variant="ghost" size="icon-sm" onClick={tidy} aria-label="整理布局" title="按原顺序整理位置"><UiIcon icon={Grid01} size="sm" /></Button>
+              <i aria-hidden="true" />
+              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomOut({ duration: 120 })} aria-label="缩小"><UiIcon icon={Minus} size="sm" /></Button>
+              <Button variant="ghost" size="sm" onClick={() => void flow.zoomTo(1, { duration: 120 })} title="恢复100%缩放" className="ssw-zoom">{Math.round(zoom * 100)}%</Button>
+              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomIn({ duration: 120 })} aria-label="放大"><UiIcon icon={SemIcons.plus} size="sm" /></Button>
+              <i aria-hidden="true" />
+              <Button variant="ghost" size="icon-sm" onClick={fitAll} aria-label="适配" title="查看全部步骤"><UiIcon icon={Maximize01} size="sm" /></Button>
             </div>
           )}
         </div>
@@ -433,44 +701,223 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
           {selected && (
             <>
               <header className="ssw-panel-head">
-                <span className="ssw-panel-num">第 {selected.index + 1} / {view.steps.length} 步</span>
-                <div className="ssw-panel-title"><h2 title={selected.title}>{sourceStepTitle(selected.title)}</h2><Button variant="ghost" size="icon-sm" aria-label="关闭步骤详情" onClick={() => setPanelOpen(false)}><UiIcon icon={SemIcons.close} size="sm"/></Button></div>
-                <span className="fm-tag" data-s={stepViewStatus(selected.status).s}>
-                  {stepViewStatus(selected.status).s !== 'idle' && <i className="fm-dot" data-s={stepViewStatus(selected.status).s} aria-hidden="true" />}
-                  {stepViewStatus(selected.status).label}
-                </span>
+                <div className="ssw-panel-bar">
+                  <span className="ssw-panel-num">第 {selected.index + 1} / {view.steps.length} 步</span>
+                  <div className="ssw-panel-nav">
+                    <Button variant="ghost" size="icon-sm" disabled={!stepPrev} aria-label="上一步" title={stepPrev ? `上一步：${sourceStepTitle(stepPrev.title)}` : '已是第一步'} onClick={() => stepPrev && onSelect(stepPrev.id)}>
+                      <UiIcon icon={ChevronLeft} size="sm" />
+                    </Button>
+                    <Button variant="ghost" size="icon-sm" disabled={!stepNext} aria-label="下一步" title={stepNext ? `下一步：${sourceStepTitle(stepNext.title)}` : '已是最后一步'} onClick={() => stepNext && onSelect(stepNext.id)}>
+                      <UiIcon icon={ChevronRight} size="sm" />
+                    </Button>
+                    <i aria-hidden="true" />
+                    <Button variant="ghost" size="icon-sm" aria-label="关闭步骤详情" onClick={() => setPanelOpen(false)}>
+                      <UiIcon icon={SemIcons.close} size="sm" />
+                    </Button>
+                  </div>
+                </div>
+                <h2 className="ssw-panel-heading" title={selected.title}>{sourceStepTitle(selected.title)}</h2>
+                <div className="ssw-panel-badges">
+                  <span className="fm-tag" data-s={stepViewStatus(selected.status).s}>
+                    {stepViewStatus(selected.status).s !== 'idle' && <i className="fm-dot" data-s={stepViewStatus(selected.status).s} aria-hidden="true" />}
+                    {selected.skippedReason && selected.status === 'completed' ? '已跳过' : stepViewStatus(selected.status).label}
+                  </span>
+                  {selected.checkpoint && <span className="ssw-panel-cp">完成后需人工确认</span>}
+                  {optionalStep && !selected.skippedReason && <span className="ssw-panel-opt">条件可选步骤</span>}
+                </div>
               </header>
 
               <Tabs value={inspectorTab} onValueChange={setInspectorTab} className="ssw-inspector-tabs">
-                <TabsList className="ssw-tablist"><TabsTrigger value="results">成果</TabsTrigger><TabsTrigger value="requirements">步骤要求</TabsTrigger></TabsList>
+                <TabsList className="ssw-tablist">
+                  <TabsTrigger value="results">成果{selected.artifacts.length > 0 ? ` (${selected.artifacts.length})` : ''}</TabsTrigger>
+                  <TabsTrigger value="requirements">步骤要求</TabsTrigger>
+                </TabsList>
                 <TabsContent value="results" className="ssw-tabcontent">
-                  {selected.artifacts.length > 0 ? <ul className="ssw-artifacts">{selected.artifacts.map(artifact => <ArtifactPreview key={artifact.path} projectId={projectId} stepId={selected.id} artifact={artifact}/>)}</ul>
-                    : <div className="ssw-result-empty"><span className="wfn-mark"><UiIcon icon={File01} size="md"/></span><b>{selected.status === 'completed' ? '没有可查看的成果' : selected.status === 'running' ? '正在准备这一步的成果' : '这一步还没有成果'}</b><p>{selected.status === 'running' ? '你可以继续查看其它步骤。' : '完成后，文档、样图和视频会保存在这里。'}</p></div>}
-                  {selected.message && <div className="ssw-message">{selected.message}</div>}
-                  {selected.outputs.length > 0 && <section className="ssw-expected"><h3>这一步将交付</h3><ul>{selected.outputs.map((output,i)=><li key={i} title={output}><UiIcon icon={File01} size="xs"/>{sourceOutputLabel(output)}</li>)}</ul></section>}
+                  {selected.skippedReason && (
+                    <div className="ssw-message" data-tone="skipped">
+                      <div className="ssw-message-head">
+                        <UiIcon icon={SemIcons.info} size="xs" />
+                        <b>已跳过这一步</b>
+                      </div>
+                      <div className="ssw-message-body">{selected.skippedReason}</div>
+                    </div>
+                  )}
+                  {selected.message && selected.message !== selected.skippedReason && (
+                    <div
+                      className="ssw-message"
+                      data-tone={selected.status === 'needs_input' ? 'question' : selected.status === 'failed' ? 'error' : 'info'}
+                    >
+                      <div className="ssw-message-head">
+                        <UiIcon
+                          icon={selected.status === 'needs_input' ? SemIcons.creation : selected.status === 'failed' ? SemIcons.error : SemIcons.info}
+                          size="xs"
+                        />
+                        <b>
+                          {selected.status === 'needs_input'
+                            ? 'AI 回复与待补充问题'
+                            : selected.status === 'failed'
+                              ? '这一步没做成的原因'
+                              : 'AI 执行说明'}
+                        </b>
+                      </div>
+                      <div className="ssw-message-body">{selected.message}</div>
+                    </div>
+                  )}
+                  {selected.artifacts.length > 0 ? (
+                    <ul className="ssw-artifacts">
+                      {selected.artifacts.map((artifact) => (
+                        <ArtifactPreview key={artifact.path} projectId={projectId} stepId={selected.id} artifact={artifact} />
+                      ))}
+                    </ul>
+                  ) : !selected.skippedReason ? (
+                    <div className="ssw-result-empty">
+                      <UiIcon icon={File01} size="sm" />
+                      <div>
+                        <b>{selected.status === 'completed' ? '这一步没有登记文件成果' : selected.status === 'running' ? '正在准备这一步的成果…' : '还没有产出文件'}</b>
+                        <p>{selected.status === 'running' ? '运行期间可以继续浏览其它步骤。' : '本步完成后，样图、视频或文档会归档并展示在这里。'}</p>
+                      </div>
+                    </div>
+                  ) : null}
+                  {selected.index === 0 && skillInputs.length > 0 && selected.artifacts.length === 0 && (
+                    <section className="ssw-inputs">
+                      <h3>本流程所需输入</h3>
+                      <ul>
+                        {skillInputs.map((item) => (
+                          <li key={item.id}>
+                            <span className="ssw-input-kind">{INPUT_KIND_LABEL[item.kind]}</span>
+                            <span className="ssw-input-label">{item.label}</span>
+                            <em data-required={item.required || undefined}>{item.required ? '必需' : '选填'}</em>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                  {selected.outputs.length > 0 && (
+                    <section className="ssw-expected">
+                      <h3>本步预计交付</h3>
+                      <ul>
+                        {selected.outputs.map((output, i) => (
+                          <li key={i} title={output}>
+                            <i className="ssw-expected-dot" aria-hidden="true" />
+                            <span>{sourceOutputLabel(output)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
                 </TabsContent>
                 <TabsContent value="requirements" className="ssw-tabcontent">
                   <p className="ssw-instruction">{brief.brief || '按原技能要求完成本步骤。'}</p>
-                  <details className="ssw-details"><summary>完整做法与原文出处</summary><p className="ssw-source-text">{selected.instruction}</p><code>{selected.sourceRef}</code></details>
-                  {selected.checkpoint && <p className="ssw-checkpoint-note"><UiIcon icon={SemIcons.check} size="sm"/>成果完成后，由你确认再继续。</p>}
+                  {selected.checkpoint && (
+                    <p className="ssw-checkpoint-note"><UiIcon icon={SemIcons.check} size="sm" />成果完成后会停在这一步，经你确认再推进下一步。</p>
+                  )}
+                  {skillInputs.length > 0 && (
+                    <section className="ssw-inputs">
+                      <h3>全流程输入清单</h3>
+                      <ul>
+                        {skillInputs.map((item) => (
+                          <li key={item.id}>
+                            <span className="ssw-input-kind">{INPUT_KIND_LABEL[item.kind]}</span>
+                            <span className="ssw-input-label">{item.label}</span>
+                            <em data-required={item.required || undefined}>{item.required ? '必需' : '选填'}</em>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                  <details className="ssw-details">
+                    <summary>查看技能原文与出处</summary>
+                    <p className="ssw-source-text">{selected.instruction}</p>
+                    <code>{selected.sourceRef}</code>
+                  </details>
                 </TabsContent>
               </Tabs>
-              <section className="ssw-block ssw-actions" aria-label="这一步的操作">
 
+              <section className="ssw-block ssw-actions" aria-label="这一步的操作">
+                <input
+                  ref={uploadInputRef}
+                  type="file"
+                  multiple
+                  accept={uploadAccept}
+                  hidden
+                  onChange={(event) => {
+                    const picked = Array.from(event.target.files ?? [])
+                    event.target.value = ''
+                    if (picked.length) addStepFiles(picked)
+                  }}
+                />
                 {(action?.kind === 'start' || action?.kind === 'continue' || action?.kind === 'retry' || action?.kind === 'rerun') && (
                   <label className="ssw-draft">
-                    <span>{action.kind === 'start' && selected.index === 0 ? '你的想法' : action.kind === 'continue' ? '这一步缺什么、要补什么' : '补充要求（选填）'}</span>
-                    <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder={action.kind === 'start' && selected.index === 0 ? '用一句话说说你想做的内容…' : '留空按这一步的要求继续'} />
+                    <span>{action.kind === 'start' && selected.index === 0 ? '你的想法 / 需求说明' : action.kind === 'continue' ? '补充回答或修改说明' : '补充要求（选填）'}</span>
+                    <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder={action.kind === 'start' && selected.index === 0 ? '用一句话说明主题、风格，或粘贴产品仓库/参考资料说明…' : action.kind === 'continue' ? '逐项回复上方 AI 的问题，或说明你要补充的方向…' : '留空按这一步的要求继续'} />
                   </label>
                 )}
                 {action?.kind === 'confirm' && !revising && (
-                  <p className="ssw-hint">确认后按原顺序继续{selected.index === view.steps.length - 1 ? '收尾' : '下一步'}。不满意就给一句意见，让这一步改完再确认。</p>
+                  <p className="ssw-hint">确认后按原顺序继续{selected.index === view.steps.length - 1 ? '收尾' : '下一步'}；不满意可直接提出修改。</p>
                 )}
                 {action?.kind === 'confirm' && revising && (
                   <label className="ssw-draft">
                     <span>对这一步的意见（必填）：说清要改成什么</span>
                     <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder="例如：第 3 个镜头换成长焦，整体再慢一点" autoFocus />
                   </label>
+                )}
+                {canUploadInAction && (
+                  <div className="ssw-upload-area">
+                    <div className="ssw-upload-bar">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        className="ssw-upload-btn"
+                        disabled={!!busy || uploadBusy}
+                        onClick={() => uploadInputRef.current?.click()}
+                      >
+                        <UiIcon icon={SemIcons.upload} size="xs" />
+                        {uploadBusy ? `上传中（${uploadPending}）…` : '上传素材'}
+                      </Button>
+                      <span className="ssw-upload-note">音/视/图、.srt 字幕或 .md/.txt 文档；点用途可切换「仅参考」</span>
+                    </div>
+                    {references.length > 0 && (
+                      <ul className="ssw-upload-chips" aria-label="已附素材">
+                        {references.map((ref) => {
+                          const isUpload = ref.kind === 'upload'
+                          const fileName = isUpload ? (ref.name ?? ref.label) : ref.label
+                          const purpose = isUpload ? ref.purpose : undefined
+                          const tag = purposeTagText(purpose, fileName)
+                          const canToggle = isUpload && !DOC_EXTENSIONS.has(stepFileExtension(fileName)) && purpose !== 'information'
+                          return (
+                            <li key={ref.id} className="ssw-upload-chip" title={ref.label}>
+                              <span className="ssw-upload-name">{fileName}</span>
+                              {canToggle ? (
+                                <button
+                                  type="button"
+                                  className="ssw-upload-purpose"
+                                  data-ref={purpose === 'reference' || undefined}
+                                  title="点击切换「用作素材 / 仅作参考」"
+                                  onClick={() => toggleReferencePurpose(ref)}
+                                >
+                                  {tag}
+                                </button>
+                              ) : (
+                                <span className="ssw-upload-purpose" data-static>{tag}</span>
+                              )}
+                              <button
+                                type="button"
+                                className="ssw-upload-remove"
+                                aria-label={`移除 ${ref.label}`}
+                                onClick={() => removeReference(ref.id)}
+                              >
+                                <UiIcon icon={SemIcons.close} size="xs" />
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                    {hasFileInput && selected.index === 0 && (
+                      <p className="ssw-upload-tip">如需提供本地代码仓库、文档目录或字幕/脚本文件，直接将本机路径贴进上方文本框即可。</p>
+                    )}
+                  </div>
                 )}
                 {action?.kind === 'rerun' && action.invalidatesFollowing > 0 && (
                   <p className="ssw-hint" data-warn>重做这一步会让后面已经做过的步骤失效，需要按顺序重来。</p>
@@ -480,25 +927,45 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                 )}
                 {action?.kind === 'wait' && <p className="ssw-hint" data-warn>{action.reason}</p>}
                 {buildRefusal && action?.kind !== 'wait' && <p className="ssw-hint" data-warn>{buildRefusal}</p>}
+                {canSkipStep && skipOpen && (
+                  <div className="ssw-skip-box">
+                    <input
+                      type="text"
+                      className="ssw-skip-input"
+                      value={skipReason}
+                      maxLength={240}
+                      placeholder="跳过原因（选填，例如：本片没有提供参考视频）"
+                      onChange={(event) => setSkipReason(event.target.value)}
+                    />
+                    <div className="ssw-action-row">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!!busy || !!buildRefusal}
+                        onClick={() => { setSkipOpen(false); void api.act('skip', selected.id, skipReason || '本片不适用，用户选择跳过') }}
+                      >
+                        确认跳过
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setSkipOpen(false)}>取消</Button>
+                    </div>
+                  </div>
+                )}
                 <div className="ssw-action-row">
-                  {action?.kind === 'confirm' && revising
-                    ? (
-                      <>
-                        <Button size="sm" variant="destructive" disabled={!!buildRefusal || !draft.trim() || !!busy} title={buildRefusal || (draft.trim() ? undefined : '先写一句要改什么')} onClick={() => { setRevising(false); void api.act('rerun', selected.id, draft) }}>提交修改</Button>
-                        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setRevising(false)}>取消</Button>
-                      </>
-                    )
-                    : runButton}
+                  {action?.kind === 'confirm' && revising ? (
+                    <>
+                      <Button size="sm" variant="destructive" disabled={!!buildRefusal || uploadBusy || (!draft.trim() && references.length === 0) || !!busy} title={uploadBusy ? '素材上传中…' : buildRefusal || (draft.trim() || references.length > 0 ? undefined : '先写一句要改什么')} onClick={() => { setRevising(false); void api.act('rerun', selected.id, draft, references) }}>提交修改</Button>
+                      <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setRevising(false)}>取消</Button>
+                    </>
+                  ) : runButton}
                   {action?.kind === 'confirm' && !revising && (
                     <Button size="sm" variant="outline" disabled={!!busy || !!buildRefusal} title={buildRefusal || undefined} onClick={() => setRevising(true)}>提出修改</Button>
                   )}
-                  {projectId && selected.artifacts.length > 0 && (
-                    <Button size="sm" variant="ghost" onClick={() => onSelect(view.steps[Math.min(selected.index + 1, view.steps.length - 1)].id)} disabled={selected.index === view.steps.length - 1}>
-                      查看下一步
+                  {canSkipStep && !skipOpen && !busy && (
+                    <Button size="sm" variant="ghost" disabled={!!buildRefusal} title="这是条件可选步骤，不适用时可跳过直接进入下一步" onClick={() => setSkipOpen(true)}>
+                      跳过此步
                     </Button>
                   )}
                 </div>
-
               </section>
             </>
           )}

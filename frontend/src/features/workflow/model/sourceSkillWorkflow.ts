@@ -28,6 +28,7 @@ export interface SourceStepView {
   requestId: string | null
   artifacts: SkillWorkflowStep['artifacts']
   message: string | null
+  skippedReason: string | null
 }
 
 export interface SourceStepStateView {
@@ -41,6 +42,7 @@ export interface SourceStepStateView {
   error: string
   revision: number
   canRender: boolean
+  renderReadyReason: string | null
   /** 正在跑的步骤（running 且有 requestId）；没有就是 null */
   runningStepId: string | null
   activeRequestId: string | null
@@ -94,6 +96,7 @@ export function buildSourceStepView(input: {
       requestId: live?.requestId ?? null,
       artifacts: live?.artifacts ?? [],
       message: live?.message ?? null,
+      skippedReason: live?.skippedReason ?? null,
     }
   })
   const completedCount = view.filter((step) => step.status === 'completed').length
@@ -106,6 +109,7 @@ export function buildSourceStepView(input: {
     error: state && mismatch ? mismatchText(state, expect, wantRevision) : error,
     revision: usable?.revision ?? 0,
     canRender: !!usable?.canRender,
+    renderReadyReason: usable?.renderReadyReason ?? null,
     runningStepId: running?.id ?? null,
     activeRequestId: usable?.activeRequestId ?? null,
     completedCount,
@@ -260,4 +264,13 @@ export function planAfterConfirm(input: {
 /** 没写原话时下一步用的指令（首步之后不必每步手写） */
 export function defaultNextInstruction(index: number): string {
   return index === 0 ? '' : '继续下一步'
+}
+
+/**
+ * 判断该步骤是否为可选/条件步骤（如「仅在给了 reference.mp4 时」「可选」「如发布」）。
+ * 非首末步中，标题或原文明确带条件词时高亮提供「跳过此步」入口。
+ */
+export function isOptionalSourceStep(step: Pick<SourceStepView, 'title' | 'instruction'>): boolean {
+  const text = `${step.title} ${step.instruction}`
+  return /仅在|可选|不适用时|没有.*时.*跳过|如不需要|无参考/.test(text)
 }

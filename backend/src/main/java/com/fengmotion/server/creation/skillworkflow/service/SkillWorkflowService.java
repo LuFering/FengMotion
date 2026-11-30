@@ -26,6 +26,7 @@ import com.fengmotion.server.creation.service.ProjectWorkflowBindingService;
 import com.fengmotion.server.creation.skillworkflow.domain.SkillWorkflowLedger;
 import com.fengmotion.server.creation.skillworkflow.domain.SkillWorkflowLedger.Status;
 import com.fengmotion.server.creation.skillworkflow.domain.SkillWorkflowState;
+import com.fengmotion.server.creation.skillworkflow.domain.SkillWorkflowSummary;
 import com.fengmotion.server.creation.skillworkflow.domain.SkillStepArtifact;
 import com.fengmotion.server.creation.skillworkflow.domain.SkillWorkflowStep;
 import com.fengmotion.server.project.domain.ProjectScene;
@@ -98,12 +99,22 @@ public class SkillWorkflowService {
         };
     }
 
-    /** POST /skill-workflow/run 的请求体。 */
+    /** POST /skill-workflow/run 的请求体（references 为本轮上传的音频/视频/图片或参考引用，可选）。 */
     public record RunRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId,
-                             String instruction, String harness, String model, String reasoningEffort) { }
+                             String instruction, String harness, String model, String reasoningEffort,
+                             JsonNode references) {
+        public RunRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId,
+                          String instruction, String harness, String model, String reasoningEffort) {
+            this(requestId, expectedRevision, integrationRevision, stepId, instruction, harness, model, reasoningEffort, null);
+        }
+    }
 
     /** POST /skill-workflow/confirm 的请求体。 */
     public record ConfirmRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId) { }
+
+    /** POST /skill-workflow/skip 的请求体（跳过不适用于本项目的可选步骤）。 */
+    public record SkipRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId,
+                              String reason) { }
 
     /**
      * 一轮草稿作业的步骤上下文（线程局部）。{@code sourceDraft=true} 表示由本服务预登记；
@@ -169,6 +180,8 @@ public class SkillWorkflowService {
         String state(String projectId, String requestId);
         /** 作业的失败说明（没有则 null）。 */
         String error(String projectId, String requestId);
+        /** 作业的 Agent 正文回复（没有则 null）。 */
+        default String reply(String projectId, String requestId) { return null; }
 
     }
 
@@ -190,6 +203,98 @@ public class SkillWorkflowService {
 
     public SkillWorkflowState read(String projectId) {
         return withLedger(projectId, () -> readLocked(projectId));
+    }
+
+    /**
+     * 批量只读汇总多个项目的来源技能步骤进度；未绑定、项目不存在或技能不可用时跳过，不抛错、不写台账。
+     */
+    public List<SkillWorkflowSummary> summarize(List<String> projectIds) {
+        if (projectIds == null || projectIds.isEmpty()) return List.of();
+        List<String> unique = projectIds.stream()
+                .filter(Objects::nonNull)
+                .map(String::strip)
+                .filter(id -> !id.isEmpty())
+                .distinct()
+                .limit(100)
+                .toList();
+        List<SkillWorkflowSummary> results = new ArrayList<>();
+        for (String projectId : unique) {
+            try {
+                results.add(toSummary(read(projectId)));
+            } catch (ApiException ignored) {
+                // 未绑定来源技能、项目不存在或来源不可用时跳过，避免列表页被单个历史项目阻塞。
+            }
+        }
+        return List.copyOf(results);
+    }
+
+    private static SkillWorkflowSummary toSummary(SkillWorkflowState state) {
+        int total = state.steps().size();
+        int completed = 0;
+        int checkpoints = 0;
+        SkillWorkflowState.Step current = null;
+        int currentIndex = -1;
+        SkillWorkflowSummary.PreviewArtifact latestPreview = null;
+        List<SkillWorkflowSummary.StepDigest> digests = new ArrayList<>(total);
+
+        for (int i = 0; i < total; i++) {
+            var step = state.steps().get(i);
+            if (step.checkpoint()) checkpoints++;
+            if (Status.COMPLETED.equals(step.status())) completed++;
+            if (current == null && !Status.COMPLETED.equals(step.status())) {
+                current = step;
+                currentIndex = i;
+            }
+            digests.add(new SkillWorkflowSummary.StepDigest(step.id(), step.status(), step.checkpoint()));
+            for (var artifact : step.artifacts()) {
+                String kind = previewKind(artifact.path());
+                if (kind != null) latestPreview = new SkillWorkflowSummary.PreviewArtifact(step.id(), artifact.path(), kind);
+            }
+        }
+
+        String overall;
+        if (state.activeRequestId() != null || state.steps().stream().anyMatch(s -> Status.RUNNING.equals(s.status()))) {
+            overall = "running";
+        } else if (state.steps().stream().anyMatch(s -> Status.AWAITING_CONFIRMATION.equals(s.status()))) {
+            overall = "awaiting_confirmation";
+        } else if (state.steps().stream().anyMatch(s -> Status.NEEDS_INPUT.equals(s.status()))) {
+            overall = "needs_input";
+        } else if (state.steps().stream().anyMatch(s -> Status.FAILED.equals(s.status()))) {
+            overall = "failed";
+        } else if (state.steps().stream().anyMatch(s -> Status.CANCELLED.equals(s.status()))) {
+            overall = "cancelled";
+        } else if (total > 0 && completed == total) {
+            overall = "completed";
+        } else {
+            overall = "idle";
+        }
+
+        return new SkillWorkflowSummary(
+                state.projectId(),
+                state.workflowId(),
+                state.skillId(),
+                state.integrationRevision(),
+                state.revision(),
+                total,
+                completed,
+                checkpoints,
+                overall,
+                current != null ? current.id() : null,
+                currentIndex >= 0 ? currentIndex : null,
+                current != null ? current.title() : null,
+                current != null ? current.status() : null,
+                state.canRender(),
+                latestPreview,
+                List.copyOf(digests));
+    }
+
+    private static String previewKind(String path) {
+        if (path == null) return null;
+        String lower = path.toLowerCase();
+        if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".avif")) return "image";
+        if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".mov")) return "video";
+        return null;
     }
 
     private SkillWorkflowState readLocked(String projectId) {
@@ -371,8 +476,8 @@ public class SkillWorkflowService {
             StepContext context = new StepContext(projectId, requestId, binding.workflowId(), binding.skillId(),
                     integrationRevision, revision + 1, request.stepId(), request.instruction().strip(),
                     step.path("checkpoint").asBoolean(), frozenSteps(ledger), prior, true, priorRecords);
-            CreateRequest creation = new CreateRequest(instructionOf(ledger, index, request.instruction().strip(), prior),
-                    null, null, baseVersion, null, requestId, null, null,
+            CreateRequest creation = new CreateRequest(instructionOf(ledger, index, request.instruction().strip(), prior, existingUploads(root)),
+                    request.references(), null, baseVersion, null, requestId, null, null,
                     request.harness(), request.model(), request.reasoningEffort(),
                     stepWorkflow(binding, integrationRevision, revision), null, "draft", sourceHash,
                     null, null, binding.skillId(), stepMetadata(binding, integrationRevision, revision + 1, request.stepId()));
@@ -448,6 +553,72 @@ public class SkillWorkflowService {
             step.put("confirmedAt", Instant.now().toString());
             step.put("confirmRequestId", requestId);
             step.remove("message");
+            appendHistory(step, before);
+            ledger.put("revision", revision + 1);
+            ledger.put("updatedAt", Instant.now().toString());
+            ledgers.write(root, ledger);
+            return state(projectId, ledger);
+        }
+    }
+
+    // ------------------------------------------------------------------ skip
+
+    public SkillWorkflowState skip(String projectId, SkipRequest request) {
+        return withLedger(projectId, () -> skipLocked(projectId, request));
+    }
+
+    private SkillWorkflowState skipLocked(String projectId, SkipRequest request) {
+        String requestId = request == null || request.requestId() == null ? null : request.requestId().toString();
+        if (requestId == null || request.stepId() == null || request.stepId().isBlank()) {
+            throw bad("跳过步骤需要请求身份与步骤标识");
+        }
+        try (var activity = operations.participate(projectId)) {
+            Path root = root(projectId);
+            var binding = bindings.read(projectId);
+            if (binding == null) throw unavailable("这个项目还没有应用工作流；请先把含接入说明的来源技能工作流应用到项目");
+            if (!binding.available()) throw unavailable(binding.unavailableReason());
+            if (request.integrationRevision() == null || !Objects.equals(binding.integrationRevision(), request.integrationRevision())) {
+                throw stale();
+            }
+            ObjectNode ledger = ledgers.read(root);
+            var description = requireIntegration(binding.skillId(), binding.integrationRevision());
+            if (ledger == null) {
+                ledger = plan(binding.workflowId(), binding.skillId(), description.revision(), description.spec());
+                reorient(projectId, ledger, binding, description);
+            } else {
+                reorient(projectId, ledger, binding, description);
+            }
+            requireCurrent(ledger, binding);
+            int index = indexOf(ledger, request.stepId());
+            ObjectNode step = (ObjectNode) ledger.path("steps").get(index);
+
+            boolean already = Status.COMPLETED.equals(step.path("state").asText())
+                    && requestId.equals(step.path("confirmRequestId").asText(null))
+                    && "user_skipped".equals(step.path("confirmedVia").asText(null));
+            if (already) return state(projectId, ledger);
+
+            if (request.expectedRevision() == null || request.expectedRevision() != ledger.path("revision").asLong()) {
+                throw revisionConflict();
+            }
+            if (ledger.hasNonNull("pendingRequestId")) throw busy();
+            requireRunnable(projectId, ledger, index, false, root);
+
+            String reason = request.reason() == null || request.reason().isBlank()
+                    ? "当前项目不适用此步骤，已由用户跳过"
+                    : request.reason().strip();
+            if (reason.length() > 500) reason = reason.substring(0, 500);
+
+            long revision = ledger.path("revision").asLong();
+            ObjectNode before = step.deepCopy();
+            step.put("state", Status.COMPLETED);
+            step.put("confirmedAt", Instant.now().toString());
+            step.put("confirmRequestId", requestId);
+            step.put("confirmedVia", "user_skipped");
+            step.put("skippedReason", reason);
+            step.put("message", "已跳过：" + reason);
+            step.remove("artifacts");
+            String contentHash = contentHash(root);
+            if (contentHash != null) step.put("sourceHash", contentHash);
             appendHistory(step, before);
             ledger.put("revision", revision + 1);
             ledger.put("updatedAt", Instant.now().toString());
@@ -588,7 +759,7 @@ public class SkillWorkflowService {
             boolean broken = List.of("failed", "cancelled", "interrupted").contains(jobState);
             if ((settled || broken) && requestId.equals(ledger.path("pendingRequestId").asText(null))) {
                 // recordLocked 自己重读 / 写台账并清暂存；之后必须重新读取，后面的循环用新对象。
-                recordLocked(projectId, requestId, jobState, settled ? null : views.error(projectId, requestId));
+                recordLocked(projectId, requestId, jobState, settled ? views.reply(projectId, requestId) : views.error(projectId, requestId));
                 ledger = ledgers.read(root(projectId));
                 if (ledger == null) return true;
                 changed = true;
@@ -812,7 +983,7 @@ public class SkillWorkflowService {
      * 注入草稿作业的步骤指令：只做当前步、不得推进、不得出片，必须按本次作业写报告，
      * 并列出已确认的前置产物，让 Agent 直接接着用真正做过的东西，而不是重做整条流程。
      */
-    String instructionOf(ObjectNode ledger, int index, String userInstruction, List<String> priorArtifacts) {
+    String instructionOf(ObjectNode ledger, int index, String userInstruction, List<String> priorArtifacts, List<String> uploads) {
         JsonNode step = ledger.path("steps").get(index);
         String skillId = ledger.path("skillId").asText();
         long revision = ledger.path("integrationRevision").asLong();
@@ -824,7 +995,12 @@ public class SkillWorkflowService {
                 .append("步骤说明：").append(step.path("instruction").asText("")).append("\n")
                 .append("来源：`").append(step.path("sourceRef").asText("")).append("`\n")
                 .append("用户这一步的要求：").append(userInstruction).append("\n\n");
-        if(ledger.path("originalBrief").isTextual())out.append("本流程最初的用户要求：").append(ledger.path("originalBrief").asText()).append("\n\n");
+        if (ledger.path("originalBrief").isTextual()) out.append("本流程最初的用户要求：").append(ledger.path("originalBrief").asText()).append("\n\n");
+        if (uploads != null && !uploads.isEmpty()) {
+            out.append("项目中已有的用户上传素材与参考/字幕文件（跨步骤保留，可直接读取使用）：\n");
+            for (String path : uploads) out.append("- `").append(path).append("`\n");
+            out.append("\n");
+        }
         if (!priorArtifacts.isEmpty()) {
             out.append("前几步**已经做完并由用户确认**的产物。它们在项目里，且本轮开始前已复制进副本的 `.fengmotion/step-inputs/`：\n");
             for (String path : priorArtifacts) out.append("- `").append(path).append("`（副本内：`.fengmotion/step-inputs/").append(path).append("`）\n");
@@ -838,15 +1014,36 @@ public class SkillWorkflowService {
                 .append("边界：\n")
                 .append("1. 只做这一步；不推进后续步骤、不宣布整条流程完成。\n")
                 .append("2. **不要**通过平台接口提交 FengMotion 正式成片版本或替用户出片——正式成片仍由用户在实时工作台显式发起。")
-                .append("本步自己导出的 mp4 / 试片只作为供审核的成果文件，不是正式版本。\n")
+                .append("本步自己导出的 mp4 / 试片只作为供审核的成果文件，不是正式版本；进入整片搭建/最终步骤时须确保项目 `film.config.json` 与 `src/` 渲染入口桥接完整，便于工作台直接预览与出片。\n")
                 .append("3. 做完后必须写 `.fengmotion/skill-progress.json`：{\"integrationRevision\":").append(revision)
                 .append(",\"stepId\":\"").append(step.path("id").asText())
                 .append("\",\"state\":\"ready\",\"artifacts\":[\"项目相对路径\", ...]}；artifacts 只写这一步真实写出、服务器可读到的文件。\n")
-                .append("4. 仍在做或需要用户回答时写 state \"working\" / \"awaiting_user\"，并在回复里把问题问清楚——服务器不会把这种情况当成完成。\n")
+                .append("4. 仍在做或需要用户回答时写 state \"working\" / \"awaiting_user\"，并在回复里把问题和选项问清楚——服务器会向用户展示你的回复，不会把这种情况当成完成。\n")
                 .append("5. 若原文条件下的某一步确实不适用于本项目，写 state \"skipped\" 并给出 \"skippedReason\"（引用原文依据），")
                 .append("并把说明写成 `.md` 文件放进 artifacts——没有依据的空答复不算完成。\n")
                 .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n");
         return out.toString();
+    }
+
+    private static List<String> existingUploads(Path root) {
+        List<String> out = new ArrayList<>();
+        collectUploadDir(root, "public/uploads", "", out, 20);
+        collectUploadDir(root, "public/captions", "（已解析字幕）", out, 10);
+        collectUploadDir(root, "reference-uploads", "（仅参考/资料，不直接进成片）", out, 15);
+        return List.copyOf(out);
+    }
+
+    private static void collectUploadDir(Path root, String relativeDir, String note, List<String> out, int limit) {
+        Path dir = root.resolve(relativeDir);
+        if (!java.nio.file.Files.isDirectory(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+        try (var stream = java.nio.file.Files.list(dir)) {
+            stream.filter(p -> java.nio.file.Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    .map(p -> relativeDir + "/" + p.getFileName().toString() + note)
+                    .sorted()
+                    .limit(limit)
+                    .forEach(out::add);
+        } catch (java.io.IOException ignored) {
+        }
     }
 
     private ObjectNode stepWorkflow(ProjectWorkflowBindingService.Binding binding, long integrationRevision, long revision) {
@@ -925,6 +1122,7 @@ public class SkillWorkflowService {
 
     SkillWorkflowState state(String projectId, ObjectNode ledger) {
         boolean canRender = !ledger.path("stale").asBoolean();
+        String renderReadyReason = null;
         List<SkillWorkflowState.Step> steps = new ArrayList<>();
         String lastSourceHash = null;
         for (var record : SkillWorkflowLedger.records(ledger.path("steps"))) {
@@ -934,22 +1132,32 @@ public class SkillWorkflowService {
             List<String> outputs = new ArrayList<>();
             for (var output : node.path("outputs")) outputs.add(output.asText());
             if (Status.COMPLETED.equals(record.status()) && node.path("sourceHash").isTextual()) lastSourceHash = node.path("sourceHash").asText();
+            String skippedReason = node.path("skippedReason").isTextual() ? node.path("skippedReason").asText(null) : null;
             steps.add(new SkillWorkflowState.Step(record.id(), node.path("title").asText(""), node.path("instruction").asText(""),
                     node.path("sourceRef").asText(""), node.path("checkpoint").asBoolean(), List.copyOf(outputs),
-                    record.status(), record.requestId(), record.artifacts(), record.message()));
+                    record.status(), record.requestId(), record.artifacts(), record.message(), skippedReason));
         }
-        if (steps.isEmpty() || steps.stream().anyMatch(step -> !Status.COMPLETED.equals(step.status()))) canRender = false;
-        else if (lastSourceHash != null) {
+        if (steps.isEmpty() || steps.stream().anyMatch(step -> !Status.COMPLETED.equals(step.status()))) {
+            canRender = false;
+        } else {
             try {
-                canRender = lastSourceHash.equals(contentHash(root(projectId)));
+                Path projectRoot = root(projectId);
+                if (!java.nio.file.Files.isRegularFile(projectRoot.resolve(com.fengmotion.server.project.service.ProjectFilmConfig.FILE_NAME))) {
+                    canRender = false;
+                    renderReadyReason = "所有步骤已完成，但项目尚未生成可渲染的 film.config.json 工程配置；请先补齐平台渲染桥接再出片";
+                } else if (lastSourceHash != null && !lastSourceHash.equals(contentHash(projectRoot))) {
+                    canRender = false;
+                    renderReadyReason = "最后一步完成后工作稿发生过改动，请重跑或确认受影响步骤后再出片";
+                }
             } catch (RuntimeException failure) {
                 canRender = false;
+                renderReadyReason = "无法核对项目工程配置，暂时不能确认是否可出片";
             }
         }
         Long integrationRevision = ledger.path("integrationRevision").isIntegralNumber() ? ledger.path("integrationRevision").asLong() : null;
         return new SkillWorkflowState(projectId, ledger.path("workflowId").asText(null), ledger.path("skillId").asText(null),
                 integrationRevision, ledger.path("revision").asLong(), ledger.path("pendingRequestId").asText(null),
-                List.copyOf(steps), canRender, steps.size());
+                List.copyOf(steps), canRender, steps.size(), renderReadyReason);
     }
 
     // ------------------------------------------------------------------ 基础
@@ -995,8 +1203,10 @@ public class SkillWorkflowService {
     /** 一次运行的请求身份：同一 requestId 的同一内容重试必须回执，不同内容必须拒绝。 */
     record Identity(String requestId, String bodyHash) {
         static Identity of(RunRequest request, long integrationRevision) {
+            String refs = request.references() == null || request.references().isNull() ? "" : request.references().toString();
             String raw = request.requestId().toString() + "|" + integrationRevision + "|" + request.stepId() + "|"
-                    + request.instruction().strip() + "|" + request.harness() + "|" + request.model() + "|" + request.reasoningEffort();
+                    + request.instruction().strip() + "|" + request.harness() + "|" + request.model() + "|"
+                    + request.reasoningEffort() + "|" + refs;
             return new Identity(request.requestId().toString(), sha256(raw));
         }
 

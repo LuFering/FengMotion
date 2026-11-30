@@ -415,9 +415,14 @@ public class ResourceContextBuilder {
 
         /** 附件已放进工作目录：把它们的描述并入，并清空待放置清单（再次放置即为空操作）。 */
         public ResourceContext withPlacedUploads(List<UploadReferences.Placed> placed) {
+            return withPlacedUploads(placed, false);
+        }
+
+        /** 同上；{@code nativePage=true} 时不注入 Remotion 强指令。 */
+        public ResourceContext withPlacedUploads(List<UploadReferences.Placed> placed, boolean nativePage) {
             List<String> parts = new ArrayList<>();
             if (description != null && !description.isBlank()) parts.add(description);
-            for (var item : placed) parts.add(UploadReferences.describe(item));
+            for (var item : placed) parts.add(UploadReferences.describe(item, nativePage));
             List<ResolvedResource> merged = new ArrayList<>();
             for (var item : resolved) {
                 var match = "upload".equals(item.kind()) ? placed.stream()

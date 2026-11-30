@@ -6,6 +6,29 @@
 
 ## 当前状态
 
+### 2026-12-01 · 三套外部技能端到端步骤执行能力补齐
+
+- 后端源码已改：
+  - 新增 `SkillWorkspaceFiles` 并在 `SourceDraftService` 步骤模式启用：跨步骤增量持久同步外部技能在项目根下自建的非源码工程目录与中间产物（如 `mv/`、`evidence/`、`fixtures/`、`lib/`、`kit/`、`fonts/`、`voice/`、`out/`、`renders/`、`covers/`、`reference-uploads/`、`lyrics.srt` 等），跳过隐藏条目与依赖缓存，逐级防符号链接并按 SHA-256 基线原子写回。
+  - 修复步骤模式上传文件丢失与 `native-page` 指令误导：`SourceDraftService` 在步骤模式下不对上传附件调用 `markPrepared()`，确保首轮 Agent 先提问（`awaiting_user`）或仅写笔记时 `public/uploads/`、`public/captions/` 与 `reference-uploads/` 全部落盘保留；`UploadReferences` 新增 `.md/.txt` 资料文档支持，并对 `native-page` 技能停用 Remotion `OffthreadVideo`/`staticFile` 强指令；`SkillWorkflowService.existingUploads()` 同步列出 `public/uploads/`、`public/captions/` 与 `reference-uploads/`。
+  - `SkillWorkflowService` / `SkillWorkflowController`：`POST /run` 支持透传 `references`；新增 `POST /skip`（幂等 + 乐观锁 + 顺序校验，记录 `skippedReason`）；`CreationJobs.skillWorkflowJobViews()` 补齐 `reply()` 使轮询对账保留 Agent 完整回复文本；`state()` 核验项目根目录存在 `film.config.json` 才置 `canRender=true`，缺失时如实返回 `renderReadyReason` 并在末步给出 `native-adapter` 桥接指引。
+  - `StepWriteGuard` / `SourceDraftService`：升级 `StepWriteGuard.effectiveAllowed(allowedWrites, outputs, instruction, isLastStep)`，前期策划步继续严格拦截 `src/*` 与 `film.config.json`，对明确需要修改页面/重导出的导出修补步（如 `guizang` 第 14/15 步、`wallstreet` 第 10 步）及工作流末步自动放行出片桥接所需目录。
+  - `SkillStepProgressReport` / `StepInputs`：单产物上限 256MB、单步与前置输入总上限 512MB；`StepInputs` 上限升至 200 文件并将「完好但超复制预算的较早产物」拆入 `omitted`（按近期步骤优先复制），根除长流程 60+ 产物永久 409 死锁；`outputs` 核对跳过纯中文描述句。
+- 前端源码已改：
+  - `api/skillWorkflow.ts`、`sourceSkillRequests.ts`、`sourceSkillWorkflow.ts`、`useSourceSkillWorkflow.ts`：完整接通 `references` 上传态与持久化重放、`updateReferencePurpose` 用途切换、`skip` 动作状态机、`skippedReason` / `renderReadyReason` 与 `isOptionalSourceStep` 识别。
+  - `SourceSkillWorkflowEditor.tsx`、`SourceStepCard.tsx`、`source-skill-workflow.css`：右栏展示本技能所需输入清单；操作区支持直接上传音/视/图、`.srt` 字幕与 `.md/.txt` 文档，并可在已附素材胶囊上一键切换「用作素材 ↔ 仅参考」；升级 AI 回复为区分追问/失败/已跳过/说明的结构化卡片；对中间条件可选步骤提供内联「跳过此步」确认与虚线跳过态；全步完成但缺少 `film.config.json` 时如实展示 `renderReadyReason` 提示。
+- 已通过：后端 10 组综合测试（`SkillWorkflowEndToEndPipelinesTest`、`SkillWorkflowServiceTest`、`SkillWorkflowApiIntegrationTest`、`StepWriteGuardTest`、`SourceDraftServiceTest`、`SourceDraftUploadTest`、`UploadReferencesTest`、`UploadServiceTest`、`RenderCheckTest`、`ModuleLayoutTest`）合计 77/77；前端 `tsc -b`、`oxlint`（0 error）、`vite build`、全量前端单测 549/549 与真实浏览器异步交错回归 13/13；Playwright Round 2 实机截图（三主题 + 720px 窄窗）0 `pageerror`、0 横向溢出、0 写请求并已目视核对。
+- 未验证边界与部署状态：后端全量 `mvn test` 未执行；未调用真实大模型对三套外部技能跑完整多步真片生成；Windows/macOS 未执行。本机开发态（5173 + 8090）与 Linux 桌面安装（`~/.local/opt/fengmotion-desktop/app`）已同步更新：开发与安装 JAR SHA-256 一致（`8ca21320088208627e63558c4ef908ee41c7c0a580c2cf865c80d670a31bb167`），`dist` 4055 个文件与 4 个桌面壳 `.cjs` 逐文件哈希一致；更新前已备份 SQLite 与旧安装至用户状态目录，日常库 12 项目 / 15 会话 / 62 消息 / 17 场景版本前后不变且 `integrity_check=ok`；8090 实测 `/api/health` 正常且 `/api/skill-workflows/summaries` 正确返回 3 个绑定项目（10 / 11 / 15 步）。未推送远端、未公开发布 Release。
+
+### 2026-12-01 · 工作流卡片与双编辑器前后端重构
+
+- 后端源码已改：新增只读批量摘要模型 `SkillWorkflowSummary`、`SkillWorkflowService.summarize(projectIds)` 与 `GET /api/skill-workflows/summaries`（`Cache-Control: no-store`，未绑定或不可用项目跳过、不初始化磁盘台账、不触发运行），返回步骤完成计数、确认点数、总态、当前步与最新登记图片/视频产物。
+- 前端源码已改：工作流列表页接入 `listSkillWorkflowSummaries`，卡片支持展示来源技能真实步骤进度条、状态胶囊、确认点计数与登记产物预览；重构 `WorkflowGraphPreview` 技能步骤缩略图为带蛇形连线、确认点菱形徽记和进度状态的微型轨道图，统一 3/4/5 节点通用缩略图视觉尺度。
+- 前端源码已改：重构 `SourceStepCard` 与 `SourceSkillWorkflowEditor`——修复 `sourceOutputLabel` 截出「的 scope…」「的 music 项」等残句，固定卡片等高消除连线阶梯折弯，仅显示实际被连线使用的端口消除孤立蓝点，按文档/画面/声音/视频差异化呈现预览窗，连线随完成与运行状态着色；编辑器顶栏支持行内重命名与真实项目状态胶囊，详情抽屉支持上/下一步步进切换与一键「前往当前步骤」。
+- 前端源码已改：通用工作流编辑器 `WorkflowEditor` 将常驻占高的项目绑定横条收拢进与来源技能一致的顶栏项目胶囊（异常或点击展开），把画布空间还给节点图；三套主题（dark / light / tactile）与 1440/1024/720 窄窗统一调校。
+- 已通过：后端定向 `ModuleLayoutTest`、`SkillWorkflowApiIntegrationTest`（含 `/api/skill-workflows/summaries` 断言）、`SkillWorkflowServiceTest` 16/16；前端 `tsc -b`、`oxlint`（0 error）、`vite build`、全量前端单测与 13 项真实浏览器异步交错回归；Playwright 15 张实机截图（三主题 + 1440/1024/720 + 双编辑器与抽屉）0 `pageerror`、0 横向溢出、0 写请求并已目视核对。
+- 未验证边界与部署状态：见上方同日端到端补齐小节，本机开发态 5173/8090 与 Linux 桌面安装（JAR / dist / 桌面壳）已一并同步更新并完成逐文件哈希校验；未推送远端、未公开发布。
+
 ### 2026-11-29 · 来源技能画布展示返修
 
 - 目标：上轮功能接线未达到通用工作流的展示水平，本轮按通用节点/画布/检查器实屏对照返修，不将测试通过写成用户视觉认可。

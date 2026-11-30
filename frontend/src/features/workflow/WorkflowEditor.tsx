@@ -41,6 +41,7 @@ import { EditorCanvas } from '@/features/workflow/components/editor/EditorCanvas
 import { EditorBuildPanel } from '@/features/workflow/components/editor/EditorBuildPanel'
 import { canvasSafeArea, fitCanvas, layoutNodes, overlayInset, reframeCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
+import { useProjects } from '@/features/project/hooks/useProjects'
 
 /** 节点库开关（只记用户手动的开 / 关，本机，不上传） */
 const PANEL_OPEN_KEY = 'fm-wf-library-open'
@@ -78,7 +79,9 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
   const navigation = useNavigationGuard()
   const initial = useMemo(() => workflowService.getWorkflow(workflowId), [workflowId])
   const [workflow, setWorkflow] = useState<WorkflowDef | null>(initial)
+  const projects = useProjects()
   const projectBinding = useProjectWorkflowBinding(workflow?.projectId)
+  const [projectOpen, setProjectOpen] = useState(false)
   const [name, setName] = useState(initial?.name ?? '')
   const [nodes, setNodes] = useState<FmNode[]>(() => mapNodes(initial))
   const [edges, setEdges] = useState<Edge[]>(() =>
@@ -255,6 +258,8 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
   const runCap = runCapability({ path: workflow.path, projectId: workflow.projectId })
   const bindingBlocked = !!workflow.projectId && (projectBinding.binding?.available === false || (!!workflow.sourceSkillId && (projectBinding.loading || !!projectBinding.error || projectBinding.binding?.workflowId !== workflow.id || projectBinding.binding.skillId !== workflow.sourceSkillId)))
   const bindingHint = bindingBlocked ? '先将工作流应用到项目，并确认源技能可用。' : runCap.detail
+  const linkedProjectName = workflow.projectId ? projects.list.find((p) => p.id === workflow.projectId)?.name ?? '' : ''
+  const showProjectBar = projectOpen || bindingBlocked
   const saveError = !!savingState.error
   const savePending = !!savingState.pending
   const eventsToShow = running || liveEvents.length > 0 ? liveEvents : (lastRun?.events ?? [])
@@ -285,6 +290,19 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
         </nav>
 
         <span className="wfe-spacer" />
+        <button
+          type="button"
+          className="wfe-project-pill"
+          data-linked={(!!workflow.projectId && !bindingBlocked) || undefined}
+          data-warn={bindingBlocked || undefined}
+          aria-expanded={showProjectBar}
+          onClick={() => setProjectOpen((v) => !v)}
+          title={linkedProjectName ? `已关联项目：${linkedProjectName}（点击切换或重新应用）` : '关联或应用到项目'}
+        >
+          <i className="fm-dot" data-s={bindingBlocked ? 'waiting' : workflow.projectId ? 'done' : 'idle'} aria-hidden="true" />
+          <UiIcon icon={SemIcons.folder} size="xs" />
+          <span>{linkedProjectName || '关联项目'}</span>
+        </button>
         {!running && lastRun?.definition && lastRun.projectId && lastRun.status === 'running' && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : undefined} onClick={()=>resumeSavedRun()}>接回上次运行</button>}
         {!running && lastRun?.definition && lastRun.projectId && lastRun.status === 'failed' && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : undefined} onClick={()=>resumeSavedRun(true)}>重试失败节点</button>}
         {!running && lastRun?.definition && lastRun.projectId && awaitingDelivery && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : '读取最新审片结论，审片通过最新渲染时输出成片；不重新渲染'} onClick={deliverSavedRun}>按最新审片交付</button>}
@@ -314,8 +332,10 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
         )}
       </div>
 
-      <WorkflowProjectApplication key={workflow.id} workflow={workflow} snapshot={snapshot} disabled={running} dirty={dirty}
-        onSaved={(saved) => { setWorkflow(saved); setLegacyDrafts(saved.legacyDrafts); setDirty(false) }} onOpenProject={onOpenProject} />
+      <div className="wfe-project-config" hidden={!showProjectBar}>
+        <WorkflowProjectApplication key={workflow.id} workflow={workflow} snapshot={snapshot} disabled={running} dirty={dirty}
+          onSaved={(saved) => { setWorkflow(saved); setLegacyDrafts(saved.legacyDrafts); setDirty(false) }} onOpenProject={onOpenProject} />
+      </div>
       <WorkflowSkillConnection workflow={workflow}/>
 
       {integrityWarn && <div className="wfe-run-alert is-warn" role="alert"><span>原始需求（prompt.original.md）检测存疑：{integrityWarn}</span><button type="button" aria-label="关闭原文警告" onClick={() => setIntegrityWarn(null)}><UiIcon icon={SemIcons.close} size="sm" /></button></div>}

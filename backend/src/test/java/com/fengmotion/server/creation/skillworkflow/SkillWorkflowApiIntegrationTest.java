@@ -92,10 +92,20 @@ class SkillWorkflowApiIntegrationTest {
         String base="/api/projects/"+pid+"/skill-workflow";
         var initial=read(base);assertEquals("pending",initial.path("steps").get(0).path("status").asText());
         assertFalse(Files.exists(root.resolve(".fengmotion/skill-workflow.json")),"GET must not initialize ledger on disk");
+        var initialSummaries=read("/api/skill-workflows/summaries?projectIds="+pid+",missing-project-id");
+        assertEquals(1,initialSummaries.path("items").size(),"unknown/unbound projects must be skipped without error");
+        assertEquals("idle",initialSummaries.path("items").get(0).path("overallStatus").asText());
+        assertEquals(2,initialSummaries.path("items").get(0).path("stepsTotal").asInt());
+        assertEquals(0,initialSummaries.path("items").get(0).path("completedCount").asInt());
+        assertEquals(1,initialSummaries.path("items").get(0).path("checkpointCount").asInt());
+        assertFalse(Files.exists(root.resolve(".fengmotion/skill-workflow.json")),"summaries must remain read-only");
         var run=json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",initial.path("revision").asLong()).put("integrationRevision",checked.revision()).put("stepId","plan").put("instruction","做一个简单片头");
         mvc.perform(post(base+"/run").contentType("application/json").content(run.deepCopy().put("integrationRevision",checked.revision()+1).toString())).andExpect(status().isConflict());
         assertEquals(0,calls.get());
         postOk(base+"/run",run);var waiting=awaitStatus(base,0,"awaiting_confirmation");assertEquals(1,calls.get());assertFalse(Files.exists(candidate.get()));
+        var waitingSummaries=read("/api/skill-workflows/summaries?projectIds="+pid);
+        assertEquals("awaiting_confirmation",waitingSummaries.path("items").get(0).path("overallStatus").asText());
+        assertEquals("plan",waitingSummaries.path("items").get(0).path("currentStepId").asText());
         postOk(base+"/run",run);assertEquals(1,calls.get(),"duplicate run must not start another model call");
         JsonNode artifact=waiting.path("steps").get(0).path("artifacts").get(0);assertNotNull(artifact);
         String text=mvc.perform(get(base+"/artifacts").param("stepId","plan").param("path",artifact.path("path").asText())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);assertEquals("FIRST-STEP-CONTENT",text);
@@ -103,6 +113,13 @@ class SkillWorkflowApiIntegrationTest {
         var done=postOk(base+"/confirm",confirm);postOk(base+"/confirm",confirm);assertEquals(1,calls.get(),"confirm does not call a model");
         var next=run.deepCopy().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",done.path("revision").asLong()).put("stepId","next").put("instruction","继续下一步");
         postOk(base+"/run",next);var finished=awaitStatus(base,1,"completed");assertEquals(2,calls.get());assertEquals("completed",finished.path("steps").get(0).path("status").asText());
+        assertFalse(finished.path("canRender").asBoolean(),"missing film.config.json must keep canRender=false");
+        assertTrue(finished.path("renderReadyReason").asText().contains("film.config.json"));
+        Files.writeString(root.resolve("film.config.json"),"{\"width\":1920,\"height\":1080,\"fps\":30,\"durationInFrames\":90}");
+        var doneSummaries=read("/api/skill-workflows/summaries?projectIds="+pid);
+        assertEquals("completed",doneSummaries.path("items").get(0).path("overallStatus").asText());
+        assertEquals(2,doneSummaries.path("items").get(0).path("completedCount").asInt());
+        assertFalse(doneSummaries.path("items").get(0).path("canRender").asBoolean(),"changing root files after final step invalidates fingerprint until rerun");
         assertFalse(Files.exists(root.resolve("renders")),"steps must not create a rendered version");
         Path archived=root.resolve(artifact.path("path").asText());Files.writeString(archived,"CHANGED");
         var invalidated=read(base);assertEquals("needs_input",invalidated.path("steps").get(0).path("status").asText());assertEquals("stale",invalidated.path("steps").get(1).path("status").asText());
@@ -115,6 +132,61 @@ class SkillWorkflowApiIntegrationTest {
         postOk(base+"/run",run.deepCopy().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",invalidated.path("revision").asLong()));
         awaitStatus(base,0,"failed");
         assertEquals(unchangedSource,Files.readString(root.resolve("src/index.tsx")),"out-of-scope candidate must never overwrite the project");
+    }
+
+    @Test void skipOptionalStepIsIdempotentAndEffectiveAllowedProtectsCoreSources() throws Exception {
+        var merged = com.fengmotion.server.creation.service.StepWriteGuard.effectiveAllowed(
+                List.of(), List.of("public/poster.png 首帧海报", "evidence/audio-mix.json 混音报告", "src/index.tsx", "film.config.json"));
+        assertTrue(merged.contains("public/poster.png"));
+        assertTrue(merged.contains("evidence/audio-mix.json"));
+        assertFalse(merged.contains("src/index.tsx"), "core src/ must never be auto-allowed from outputs");
+        assertFalse(merged.contains("film.config.json"), "film.config.json must never be auto-allowed from outputs");
+
+        String pid=UUID.randomUUID().toString(),pkgId=UUID.randomUUID().toString(),wid="wf-skip-"+pid;
+        Path root=Files.createDirectories(Path.of("target/skill-api-integration/projects").resolve(pid).toAbsolutePath());
+        Files.createDirectories(root.resolve("src"));Files.writeString(root.resolve("src/index.tsx"),"export const Main=()=>null;");
+        Files.writeString(root.resolve("film.config.json"),"{\"width\":1920,\"height\":1080,\"fps\":30,\"durationInFrames\":90}");
+        projects.save(new Project(pid,"跳过与引用夹具","general",null,root.toString(),Instant.now()));
+        Path pkg=Files.createDirectories(Path.of("target/fengmotion-test-skill-packages").resolve(pkgId).toAbsolutePath());
+        Files.writeString(pkg.resolve("SKILL.md"),"---\nname: skip-fixture\ndescription: test skip\n---\n## Step 1\nOptional style.\n## Step 2\nMain.\n");
+        var report=new SkillInventoryScanner().scan(pkg);
+        packages.save(new SkillPackage(pkgId,"fixture","skip-"+pkgId,null,"b".repeat(40),"",pkg.toString(),report.files().size(),Files.size(pkg.resolve("SKILL.md")),report,Instant.now()));
+        var skill=catalog.list().stream().filter(s->pkgId.equals(s.packageId())).findFirst().orElseThrow();
+        var spec=json.readTree("""
+            {"schemaVersion":1,"purpose":"video","execution":"remotion","tracks":"none","roles":["workflow"],
+             "inputs":[],"requirements":[],"steps":[
+              {"id":"opt","title":"学一支视频的风格（仅在给了 reference.mp4 时）","instruction":"无参考可跳过","sourceRef":"SKILL.md#L5-L6","checkpoint":false,"outputs":["style.md"],"allowedWrites":["style.md"]},
+              {"id":"final","title":"完成","instruction":"收尾","sourceRef":"SKILL.md#L7-L8","checkpoint":false,"outputs":["done.md"],"allowedWrites":["done.md"]}],
+             "reviewChecks":[{"id":"qa","label":"核对跳过记录","sourceRef":"SKILL.md#L5-L8"}],"outputs":[{"kind":"project","label":"工程"}]}
+            """);
+        var checked=integrations.check(skill.id(),integrations.save(skill.id(),new SkillIntegrationService.Save(0,spec)).revision());
+        var workflow=json.createObjectNode().put("id",wid).put("name","跳过测试流程").put("projectId",pid).put("sourceSkillId",skill.id()).put("sourceIntegrationRevision",checked.revision());
+        workflow.putObject("sourceSkillMeta").put("source",skill.source()).put("commitSha",skill.commitSha()).put("skillPath",skill.skillPath()).put("packageId",skill.packageId());
+        documents.put("workflow",wid,pid,0,workflow,false);
+        bindings.put(pid,new ProjectWorkflowBindingService.Request(wid,"跳过测试流程",skill.id()));
+
+        String base="/api/projects/"+pid+"/skill-workflow";
+        var initial=read(base);
+        // 不能越过前置跳第 2 步
+        var badSkip=json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",initial.path("revision").asLong())
+                .put("integrationRevision",checked.revision()).put("stepId","final").put("reason","试图越步");
+        mvc.perform(post(base+"/skip").contentType("application/json").content(badSkip.toString())).andExpect(status().isConflict());
+
+        // 跳过第 1 步并幂等重试
+        var skip1=json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",initial.path("revision").asLong())
+                .put("integrationRevision",checked.revision()).put("stepId","opt").put("reason","本项目没有提供参考视频");
+        var after1=postOk(base+"/skip",skip1);
+        assertEquals("completed",after1.path("steps").get(0).path("status").asText());
+        assertEquals("本项目没有提供参考视频",after1.path("steps").get(0).path("skippedReason").asText());
+        var retry1=postOk(base+"/skip",skip1);
+        assertEquals(after1.path("revision").asLong(),retry1.path("revision").asLong(),"same skip requestId must be idempotent");
+
+        // 跳过第 2 步后，因为项目根已有 film.config.json 且源码未变，canRender 应为 true
+        var skip2=json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",after1.path("revision").asLong())
+                .put("integrationRevision",checked.revision()).put("stepId","final").put("reason","仅验证收尾");
+        var after2=postOk(base+"/skip",skip2);
+        assertTrue(after2.path("canRender").asBoolean(),"all completed + film.config.json present => canRender=true");
+        assertTrue(after2.path("renderReadyReason").isMissingNode() || after2.path("renderReadyReason").isNull());
     }
     private JsonNode read(String path)throws Exception{return json.readTree(mvc.perform(get(path)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));}
     private JsonNode postOk(String path,JsonNode data)throws Exception{return json.readTree(mvc.perform(post(path).contentType("application/json").content(data.toString())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));}

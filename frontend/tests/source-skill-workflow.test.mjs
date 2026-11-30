@@ -52,8 +52,21 @@ test('卡片文案保留出处，产物只按声明或真实文件区分，不�
   assert.equal(presentation.sourceStepTitle('Plain title'),'Plain title')
   assert.equal(presentation.sourceOutputLabel('song-analysis.json'),'音乐分析')
   assert.equal(presentation.sourceOutputLabel('custom.data'),'custom.data')
+  assert.equal(presentation.sourceOutputLabel('plan.json 的 scope 与工程规格'),'工程范围与规格')
+  assert.equal(presentation.sourceOutputLabel('evidence/audio-selection.json 的 music 项'),'配乐选材记录')
+  assert.equal(presentation.sourceOutputLabel('evidence/audio-selection.json 的 sfx[] 许可与来源'),'音效素材许可与来源')
+  assert.equal(presentation.sourceOutputLabel('plan.json 的 audio.music/audio.cues/beatGrid'),'配乐与节拍对位表')
+  assert.doesNotMatch(presentation.sourceOutputLabel('foo.json 的 测试产物'),/^的\s/)
   assert.equal(presentation.sourceStepOutputKind({outputs:['character-sheet.png'],artifacts:[]}), 'image')
   assert.equal(presentation.sourceStepOutputKind({outputs:['未知产物'],artifacts:[]}), 'document')
+})
+
+test('端口掩码只开放实际被连线使用的端口，消灭孤立端口点',()=>{
+  assert.deepEqual(graph.sourceStepPorts(0, 6, 3), { in: false, top: false, out: true, bottom: false })
+  assert.deepEqual(graph.sourceStepPorts(1, 6, 3), { in: true, top: false, out: true, bottom: false })
+  assert.deepEqual(graph.sourceStepPorts(2, 6, 3), { in: true, top: false, out: false, bottom: true })
+  assert.deepEqual(graph.sourceStepPorts(3, 6, 3), { in: false, top: true, out: true, bottom: false })
+  assert.deepEqual(graph.sourceStepPorts(5, 6, 3), { in: true, top: false, out: false, bottom: false })
 })
 
 function state(steps, extra = {}) {
@@ -251,7 +264,45 @@ test('API 契约：GET/run/confirm 路径与字段名；run 带 harness 选择�
   await client.confirm('p1', { requestId, expectedRevision: 4, integrationRevision: 3, stepId: 's1' })
   assert.equal(calls[2].path, '/projects/p1/skill-workflow/confirm')
   assert.deepEqual(Object.keys(calls[2].body).sort(), ['expectedRevision', 'integrationRevision', 'requestId', 'stepId'])
+  const sumClient = apiModule.createSkillWorkflowResource({
+    get: async (path, options) => { calls.push({ method: 'GET', path, options }); return { items: [] } },
+    post: async (path, body, options) => { calls.push({ method: 'POST', path, body, options }); return {} },
+    url: () => '',
+  })
+  await sumClient.summaries(['p1', 'p2', 'p1'])
+  assert.equal(calls[3].path, '/skill-workflows/summaries')
+  assert.equal(calls[3].options.query.projectIds, 'p1,p2')
+  const skipRid = requests.newRequestId()
+  await sumClient.skip('p1', { requestId: skipRid, expectedRevision: 5, integrationRevision: 3, stepId: 's3', reason: '无参考视频' })
+  assert.equal(calls[4].path, '/projects/p1/skill-workflow/skip')
+  assert.equal(calls[4].options.idempotencyKey, skipRid)
+  assert.deepEqual(calls[4].body, { requestId: skipRid, expectedRevision: 5, integrationRevision: 3, stepId: 's3', reason: '无参考视频' })
+  const refRid = requests.newRequestId()
+  const ref = { id: 'upload:f1', role: 'context', kind: 'upload', fileId: 'f1', name: 'song.mp3', purpose: 'audio', label: 'song.mp3 · 音频' }
+  await sumClient.run('p1', { requestId: refRid, expectedRevision: 5, integrationRevision: 3, stepId: 's1', instruction: '开始', references: [ref] })
+  assert.equal(calls[5].path, '/projects/p1/skill-workflow/run')
+  assert.deepEqual(calls[5].body.references, [ref])
   assert.equal(typeof apiIndex.studioHttpApi, 'function')
+})
+
+test('可选步骤识别、skippedReason 与 renderReadyReason 透传', () => {
+  assert.equal(model.isOptionalSourceStep({ title: '参考视频分析（仅在提供参考视频时）', instruction: '仅在提供 reference.mp4 时执行' }), true)
+  assert.equal(model.isOptionalSourceStep({ title: '站 1 需求与音频分析', instruction: '读取用户音频并分析节拍' }), false)
+  const steps = [step('s1'), step('s2')]
+  const view = model.buildSourceStepView({
+    steps,
+    state: state([
+      { id: 's1', status: 'completed', skippedReason: null },
+      { id: 's2', status: 'completed', skippedReason: '无参考视频，跳过分析' },
+    ], { canRender: false, renderReadyReason: '尚缺少项目出片入口 film.config.json，无法进入工作台渲染。' }),
+  })
+  assert.equal(view.steps[1].skippedReason, '无参考视频，跳过分析')
+  assert.equal(view.canRender, false)
+  assert.match(view.renderReadyReason ?? '', /film\.config\.json/)
+
+  const editor = src('features/workflow/components/SourceSkillWorkflowEditor.tsx')
+  assert.match(editor, /'\.srt',\s*'\.md',\s*'\.txt'/, '步骤上传支持 SRT 字幕与 MD/TXT 资料')
+  assert.match(editor, /toggleReferencePurpose/, '支持在素材胶囊上切换「用作素材 / 仅作参考」')
 })
 
 test('请求使用当前引擎选择，不默认换模型', () => {
@@ -274,11 +325,11 @@ test('实际成果：图片/视频可预览，其它类型走查看/下载，不
   assert.match(code, /title=\{`\$\{artifact\.path\} · \$\{artifact\.sha256\.slice/, '校验值只在悬停提示里')
 })
 
-test('长标题保留原文，窄窗详情作为可关闭浮层', () => {
+test('长标题保留原文，卡片等高防连线折弯，窄窗详情作为可关闭浮层', () => {
   const css = src('features/workflow/styles/source-skill-workflow.css')
-  assert.match(css, /\.ssw-card-title[\s\S]*?-webkit-line-clamp:\s*2/)
-  assert.match(css, /\.ssw-panel-title h2[\s\S]*?overflow-wrap:\s*anywhere/)
-  assert.match(css, /@media \(max-width:1180px\)[\s\S]*?\.ssw-panel \{ position:absolute/)
+  assert.match(css, /\.ssw-card-title[\s\S]*?text-overflow:\s*ellipsis/)
+  assert.match(css, /\.ssw-panel-heading[\s\S]*?overflow-wrap:\s*anywhere/)
+  assert.match(css, /@media\s*\(max-width:\s*1180px\)[\s\S]*?\.ssw-panel\s*\{[\s\S]*?position:\s*absolute/)
   assert.ok(css.split('\n').every((line) => !line.includes('--acc:') && !line.includes('--tx:')), '不覆盖全局 token')
   assert.match(model.stepCardSummary({ outputs: ['a'] }).sub, /应交/)
 })

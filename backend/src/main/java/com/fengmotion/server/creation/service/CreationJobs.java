@@ -239,6 +239,14 @@ public class CreationJobs implements ProjectCreationActivity {
             @Override public String error(String projectId,String requestId){
                 try{return get(projectId,requestId).error();}catch(RuntimeException missing){return null;}
             }
+            @Override public String reply(String projectId,String requestId){
+                try{
+                    var doc=find(requestId);
+                    if(doc==null||!projectId.equals(doc.projectId()))return null;
+                    String text=doc.data().path("result").path("reply").asText(null);
+                    return text!=null&&!text.isBlank()?text:null;
+                }catch(RuntimeException missing){return null;}
+            }
         };
     }
 

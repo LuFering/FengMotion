@@ -407,3 +407,15 @@ html[data-theme='tactile'] .wfe .wfe-libgroup .wfe-nodeitem { border:1.5px solid
 .wfe-name { text-overflow: ellipsis; }
 .wfl .wfe-btn.wfe-save[data-dirty] { background: var(--acc-d, var(--acc)); color: var(--acc-ink); border-color: transparent; }
 .wfe-savestate { font-variant-numeric: tabular-nums; }
+.wfe-project-pill { display:inline-flex; align-items:center; gap:6px; height:28px; max-width:200px; padding:0 10px; border:1px solid var(--line); border-radius:var(--r-ctl); background:var(--surf); color:var(--tx2); font-size:12px; font-weight:500; cursor:pointer; }
+.wfe-project-pill:hover { border-color:color-mix(in srgb,var(--tx) 24%,transparent); color:var(--tx); }
+.wfe-project-pill[data-linked] { color:var(--tx); }
+.wfe-project-pill[data-warn] { border-color:color-mix(in srgb,var(--warn) 45%,var(--line)); }
+.wfe-project-pill span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wfe-project-pill .fm-dot { flex:none; width:6px; height:6px; border-radius:50%; background:var(--tx3); }
+.wfe-project-pill .fm-dot[data-s='done'] { background:var(--ok); }
+.wfe-project-pill .fm-dot[data-s='waiting'] { background:var(--warn); }
+.wfe-project-config { flex:none; }
+html[data-theme='tactile'] .wfe-project-pill { border:1.5px solid var(--line2); background:var(--raised); }
+@media(max-width:1180px) { .wfe-project-pill { max-width:140px; } }
+@media(max-width:760px) { .wfe-project-pill { max-width:110px; padding:0 7px; } }

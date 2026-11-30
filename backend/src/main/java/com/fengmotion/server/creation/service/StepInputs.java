@@ -22,8 +22,8 @@ import com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService
  */
 public final class StepInputs {
     static final String DIR = ".fengmotion/step-inputs";
-    private static final long MAX_TOTAL = 256L * 1024 * 1024;
-    private static final int MAX_FILES = 60;
+    private static final long MAX_TOTAL = 512L * 1024 * 1024;
+    private static final int MAX_FILES = 200;
 
     private StepInputs() { }
 
@@ -31,17 +31,23 @@ public final class StepInputs {
     public record Entry(String original, String copy) { }
 
     /**
-     * 本轮副本里实际可读的入口 + 读不到或已变化的原登记产物。
+     * 本轮副本里实际可读的入口 + 读不到或已变化的原登记产物 + 完好但超出复制预算的较早步骤产物。
      *
      * @param entries 已复制进副本的映射
-     * @param missing 读不到的原登记路径
-     * @param changed 内容与登记 hash 不一致的原登记路径（被用户改过）
+     * @param missing 读不到的原登记路径（真实缺失，应触发前置冲突）
+     * @param changed 内容与登记 hash 不一致的原登记路径（被用户改过，应触发前置冲突）
+     * @param omitted 文件完好且 hash 一致，但超出本轮副本数量/体积预算而省略复制的较早步骤产物（不触发 409 死锁）
      */
-    public record Result(List<Entry> entries, List<String> missing, List<String> changed) {
+    public record Result(List<Entry> entries, List<String> missing, List<String> changed, List<String> omitted) {
+        public Result(List<Entry> entries, List<String> missing, List<String> changed) {
+            this(entries, missing, changed, List.of());
+        }
+
         public Result {
             entries = List.copyOf(entries);
             missing = List.copyOf(missing);
             changed = List.copyOf(changed);
+            omitted = omitted == null ? List.of() : List.copyOf(omitted);
         }
 
         public boolean conflicted() { return !missing.isEmpty() || !changed.isEmpty(); }
@@ -59,21 +65,23 @@ public final class StepInputs {
         List<Entry> entries = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         List<String> changed = new ArrayList<>();
+        List<String> omitted = new ArrayList<>();
         List<String> paths = new ArrayList<>();
         if (expected != null && !expected.isEmpty()) {
             for (var artifact : expected) paths.add(artifact.path());
         } else if (confirmed != null) {
             paths.addAll(confirmed);
         }
-        if (paths.isEmpty()) return new Result(entries, missing, changed);
+        if (paths.isEmpty()) return new Result(entries, missing, changed, omitted);
         Path root = projectRoot.toAbsolutePath().normalize();
-        long total = 0;
+
+        // 1. 先全量校验每个前置产物是否真实存在且内容与登记 hash 一致，区分「真实丢失/篡改」与「超预算省略」。
+        record Verified(String original, SkillStepArtifact measured) { }
+        List<Verified> verified = new ArrayList<>();
         for (int i = 0; i < paths.size(); i++) {
             String original = paths.get(i);
-            if (entries.size() >= MAX_FILES) { missing.add(original); continue; }
             var measured = SkillStepProgressReport.measure(root, original);
             if (measured == null) { missing.add(original); continue; }
-            // 与台账登记核对：登记过的（有 hash）必须一致，用户改过就不带进去。
             if (expected != null && i < expected.size()) {
                 var registered = expected.get(i);
                 if (!registered.sha256().equals(measured.sha256()) || registered.sizeBytes() != measured.sizeBytes()) {
@@ -81,8 +89,22 @@ public final class StepInputs {
                     continue;
                 }
             }
-            // 超限判断必须在本文件加入之前：不能先算进去再超界。
-            if (total + measured.sizeBytes() > MAX_TOTAL) { missing.add(original); continue; }
+            verified.add(new Verified(original, measured));
+        }
+        if (!missing.isEmpty() || !changed.isEmpty()) {
+            return new Result(entries, missing, changed, omitted);
+        }
+
+        // 2. 从最近步骤向前优先复制，超出数量或总大小预算的较早产物记入 omitted，绝不伪造 missing 造成 409 死锁。
+        long total = 0;
+        List<Entry> reversedEntries = new ArrayList<>();
+        for (int i = verified.size() - 1; i >= 0; i--) {
+            Verified item = verified.get(i);
+            String original = item.original();
+            if (reversedEntries.size() >= MAX_FILES || total + item.measured().sizeBytes() > MAX_TOTAL) {
+                omitted.add(original);
+                continue;
+            }
             String copy = DIR + "/" + original;
             Path target = workspace.resolve(copy).normalize();
             if (!target.startsWith(workspace.resolve(DIR))) { missing.add(original); continue; }
@@ -96,12 +118,14 @@ public final class StepInputs {
                 Files.createDirectories(parent);
                 Files.copy(root.resolve(original), target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) { missing.add(original); continue; }
-                entries.add(new Entry(original, copy));
-                total += measured.sizeBytes();
+                reversedEntries.add(new Entry(original, copy));
+                total += item.measured().sizeBytes();
             } catch (IOException | RuntimeException failure) {
                 missing.add(original);
             }
         }
-        return new Result(entries, missing, changed);
+        for (int i = reversedEntries.size() - 1; i >= 0; i--) entries.add(reversedEntries.get(i));
+        java.util.Collections.reverse(omitted);
+        return new Result(entries, missing, changed, omitted);
     }
 }

@@ -139,8 +139,8 @@ public final class SkillStepProgressReport {
     public static final String ARTIFACTS = ".fengmotion/skill-workflow-artifacts";
     /** 每轮作业的暂存目录（工作副本关闭前写入，收尾对账后删除）。 */
     public static final String STAGING = ".fengmotion/skill-workflow-staging";
-    private static final long MAX_ARTIFACT_BYTES = 32L * 1024 * 1024;
-    private static final long MAX_STEP_ARTIFACT_BYTES = 256L * 1024 * 1024;
+    private static final long MAX_ARTIFACT_BYTES = 256L * 1024 * 1024;
+    private static final long MAX_STEP_ARTIFACT_BYTES = 512L * 1024 * 1024;
 
     /**
      * 在工作副本关闭之前，把这一轮的进度报告与它声称产出的文件复制到
@@ -216,7 +216,9 @@ public final class SkillStepProgressReport {
         if (!stepId.equals(report.path("stepId").asText()))
             return failed("进度报告写的是其他步骤，这一步不能算完成");
         String state = report.path("state").asText("");
-        if ("awaiting_user".equals(state)) return failed("Agent 正在等用户回答，先处理问题再运行这一步");
+        if ("awaiting_user".equals(state)) {
+            return new Archive(Outcome.AWAITING_USER, "本步正在等待你的回复或确认，请在下方补充后点「继续这一步」。", List.of(), state, null);
+        }
         if ("skipped".equals(state)) {
             String reason = report.path("skippedReason").asText("").strip();
             if (reason.isEmpty()) return failed("报告说这一步不适用，但没说依据，不能算完成");
@@ -255,10 +257,14 @@ public final class SkillStepProgressReport {
             if (archived == null) return failed("产物未能安全复制到受控目录，这一步不能算完成：" + relative);
             if (!artifacts.contains(archived)) artifacts.add(archived);
         }
-        /* 报告中声明的产出（接入说明的 outputs）要在成果里有对应内容：只写了报告、声明要的图 / 页面 / 音频
-           一个都没产出时，只能算「提交了部分成果」，不能当成这一步真的做完。 */
+        /* 报告中声明的产出（仅对显式路径型声明做后缀核对；纯中文描述不按文件名硬匹配）：
+           声明要的图 / 页面 / 音频一个都没产出时，不能当成这一步真的做完。 */
         List<String> outputs = new ArrayList<>();
-        for (var output : report.path("outputs")) if (output.isTextual() && !output.asText().isBlank()) outputs.add(output.asText().strip());
+        for (var output : report.path("outputs")) {
+            if (!output.isTextual()) continue;
+            String raw = output.asText().strip();
+            if (!raw.isBlank() && looksLikeRelativePath(raw)) outputs.add(raw);
+        }
         if (!outputs.isEmpty()) {
             List<String> missing = new ArrayList<>();
             for (String expected : outputs) {
@@ -273,6 +279,10 @@ public final class SkillStepProgressReport {
             }
         }
         return new Archive(Outcome.COMPLETED, null, List.copyOf(artifacts), state, null);
+    }
+
+    private static boolean looksLikeRelativePath(String value) {
+        return value.matches("[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\\.[A-Za-z0-9]{1,8}");
     }
 
     /** 收尾完成后删除本 requestId 的暂存（成功失败都清，只留受控归档）。 */

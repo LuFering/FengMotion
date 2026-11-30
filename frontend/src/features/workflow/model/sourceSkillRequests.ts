@@ -13,6 +13,8 @@
  * key 的构成：项目 + 工作流 + 接入说明版本 + 步骤 + 动作。key 相同则身份必须相同。
  */
 
+import type { AgentReference } from '@/api/studioApi'
+
 export interface SourceRunSnapshot {
   harness?: string
   model?: string
@@ -25,13 +27,15 @@ export interface SourceRequestRecord {
   workflowId: string
   integrationRevision: number
   stepId: string
-  action: 'run' | 'confirm'
-  /** 发起时用户这一轮的原话（run 才有；confirm 为 ''） */
+  action: 'run' | 'confirm' | 'skip'
+  /** 发起时用户这一轮的原话（run / skip 才有；confirm 为 ''） */
   instruction: string
   /** 发起那一刻读到的台账 revision（后端按它做乐观锁） */
   expectedRevision: number
   /** 发起那一刻的引擎选择；重发必须原样带上，不能重新读成新值 */
   engine: SourceRunSnapshot
+  /** 发起那一刻附带的上传素材或引用；重发必须原样带上 */
+  references?: AgentReference[]
   /**
    * 只有 confirm 记录才有：确认成功后要接着开的下一步。
    * 连点 / 丢确认回执后重发时，下一步也按这份 payload 原样发，不再重新读状态、不换身份。
@@ -45,7 +49,7 @@ export interface SourceRequestScope {
   workflowId: string
   integrationRevision: number
   stepId: string
-  action: 'run' | 'confirm'
+  action: 'run' | 'confirm' | 'skip'
 }
 
 const NS = 'fengmotion:source-skill-request:v1'

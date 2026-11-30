@@ -68,20 +68,32 @@ public class SourceDraftService {
             if (bindings != null) bindings.requireForCreation(projectId, root);
         }
         try (var workspace = SourceEditSession.open(snapshots,root,request.sourceHash())) {
-            /* 上传附件放进这份副本：public/uploads 随 Agent 的改动一起写回、进入指纹与版本快照。
-               放完记下基线 —— Agent 没改代码时，只多出附件不算改动。 */
-            var prepared = UploadReferences.prepare(workspace.path(), resources);
-            if (prepared != resources) workspace.markPrepared();
-            resources = prepared;
-    /* 截帧自检硬上限：写在副本 .fengmotion 下，不进指纹、不写回；修改类任务额度更少。 */
+            /* 截帧自检硬上限：写在副本 .fengmotion 下，不进指纹、不写回；修改类任务额度更少。 */
             boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
             StillsBudget.write(workspace.path(), StillsBudget.limit(edit));
-            /* 来源技能步骤运行：Agent 必须知道「只做这一步」、不能推进、必须写本次作业的进度报告。 */
-
 
             /* 项目笔记（需求确认、调研笔记、决定记录……）带进副本，跑完把改过的写回项目根：
                技能流程靠这些文件跨轮衔接，副本一关就丢等于每轮从头来。 */
             var notes = ProjectNotes.copyIn(root, workspace.path());
+            /* 来源技能步骤工作流：同步外部技能自建工作目录与非源码产物（如 mv/、evidence/、lib/、voice/、
+               renders/、reference-uploads/、lyrics.srt 等），避免副本一关前一步的工程骨架被清空。 */
+            var skillFiles = step.isPresent() ? SkillWorkspaceFiles.copyIn(root, workspace.path()) : null;
+            /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；先解出接入说明，
+               以便判断是否为 native-page 工作流（决定上传素材描述是否注入 Remotion 强指令）。 */
+            var skillPlan = SkillBrief.recommend(
+                    SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills),
+                    instruction, resources);
+            var integration=installIntegration(skillPlan,workspace.path());
+            boolean nativePage = integration != null && "native-page".equals(integration.spec().path("execution").asText(""));
+
+            /* 上传附件放进这份副本：public/uploads 随改动写回、进入指纹与版本快照；
+               普通对话模式下 Agent 没改代码时调用 markPrepared() 不触发无意义写回；
+               但来源技能步骤工作流中用户首步上传音频/视频后 Agent 往往先提问（awaiting_user）或只写笔记，
+               必须保留上传文件落盘，绝不能因 markPrepared() 随副本一起删掉。 */
+            var prepared = UploadReferences.prepare(workspace.path(), resources, nativePage);
+            if (prepared != resources && step.isEmpty()) workspace.markPrepared();
+            resources = prepared;
+
             /* 已确认的前置产物在项目 .fengmotion/ 下，不会随源码副本带进来：本轮开始前安全复制进副本的
                .fengmotion/step-inputs/，并把映射写进步骤上下文，保证下一步真的能读到上一步的文件。 */
             StepInputs.Result stepInputs = step.map(context -> StepInputs.prepare(root, workspace.path(), context)).orElse(null);
@@ -93,12 +105,7 @@ public class SourceDraftService {
                                 ? "前一步的产物内容变了，不能继续；请回到那一步重新运行"
                                 : "前一步的产物不见了，不能继续；请回到那一步重新运行");
             }
-            if (step.isPresent()) writeStepContext(workspace.path(), step.get(), stepInputs);
-            /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；清单拼进本轮指令。 */
-            var skillPlan = SkillBrief.recommend(
-                    SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills),
-                    instruction, resources);
-            var integration=installIntegration(skillPlan,workspace.path());
+            if (step.isPresent()) writeStepContext(workspace.path(), step.get(), stepInputs, nativePage);
             SkillStepProgress.prepare(root,workspace.path(),integration);
             if (skillPlan.recommendation() != null) {
                 log.info("本轮推荐技能：project={} skill={} 原因={}", projectId, skillPlan.recommendation().skill().name(),
@@ -118,15 +125,23 @@ public class SourceDraftService {
             if (requirements.keepsDuration()) requirements = requirements.withBaseline(baseline(workspace.path(), metaReader));
             if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
 
-            String workspaceNote = "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
+            String workspaceNote = step.isPresent()
+                    ? "\n本轮在独立工作稿副本中执行。除平台源码目录（src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/JSON）与根目录 .md 笔记外，"
+                    + "本技能在项目根下新建的工作子目录与中间产物（如 mv/、evidence/、fixtures/、lib/、kit/、fonts/、voice/、out/、renders/、covers/、reference-uploads/、lyrics.srt 等）也会跨步骤完整保留。"
+                    + "不要操作原项目绝对路径。"
+                    : "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
                     + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。";
             String scopedInstruction = instruction + SkillBrief.instructionBlock(skillPlan)
                     + integrationInstruction(integration)
-                    + stepInstruction(step.orElse(null), stepInputs)
+                    + stepInstruction(step.orElse(null), stepInputs, nativePage)
                     + RequirementChecks.instructionBlock(requirements) + workspaceNote;
             String startHash = ProjectWorktreeService.fingerprint(workspace.path());
             var stepBaseline=step.isPresent()?StepWriteGuard.capture(workspace.path()):null;
-            var allowedWrites=step.map(s->s.steps().stream().filter(v->v.id().equals(s.stepId())).findFirst().orElseThrow().allowedWrites()).orElse(java.util.List.of());
+            var allowedWrites=step.map(s->{
+                var currentStep=s.steps().stream().filter(v->v.id().equals(s.stepId())).findFirst().orElseThrow();
+                boolean lastStep=!s.steps().isEmpty()&&s.steps().get(s.steps().size()-1).id().equals(s.stepId());
+                return StepWriteGuard.effectiveAllowed(currentStep.allowedWrites(),currentStep.outputs(),currentStep.instruction(),lastStep);
+            }).orElse(java.util.List.of());
             /* RC7：Agent 超时时副本里已有的改动不能随副本一起丢（实测 20 分钟改动全回滚）。
                这一层 try 只为在副本关闭前把改动写回工作稿，见 keepDraft；正文缩进保持原样。 */
             try {
@@ -245,8 +260,9 @@ public class SourceDraftService {
 
             String hash=workspace.apply(()-> { requireRunning();return false; });
             boolean changed=!workspace.beforeHash().equals(hash);
-            /* 源码写回成功（或本轮没改源码）之后再写笔记：写回冲突时整轮作废，笔记也不该留下半截。 */
+            /* 源码写回成功（或本轮没改源码）之后再写笔记与技能工作目录：写回冲突时整轮作废，不留半截状态。 */
             ProjectNotes.writeBack(workspace.path(), root, notes);
+            if (skillFiles != null) SkillWorkspaceFiles.writeBack(workspace.path(), root, skillFiles);
             SkillStepProgress.save(root,skillProgress);
             // 来源技能步骤作业：把工作副本路径一并交回（副本 close 后才删），供步骤收尾时归档源快照不收的产物。
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
@@ -283,9 +299,10 @@ public class SourceDraftService {
 
     /** 工作副本里的步骤上下文（与指令同内容，便于 Agent 中途回看）。 */
     private static void writeStepContext(Path workspace,
-            com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.StepContext step, StepInputs.Result inputs) {
+            com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.StepContext step,
+            StepInputs.Result inputs, boolean nativePage) {
         try {
-            java.nio.file.Files.writeString(workspace.resolve(".fengmotion/step-context.md"), stepInstruction(step, inputs));
+            java.nio.file.Files.writeString(workspace.resolve(".fengmotion/step-context.md"), stepInstruction(step, inputs, nativePage));
         } catch (java.io.IOException failure) {
             throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.CONFLICT, "skill_step_context_invalid",
                     "无法在工作副本写步骤要求，已停止这一步");
@@ -294,7 +311,7 @@ public class SourceDraftService {
 
     /** 步骤指令块。 */
     private static String stepInstruction(com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.StepContext step,
-            StepInputs.Result inputs) {
+            StepInputs.Result inputs, boolean nativePage) {
         if (step == null) return "";
         StringBuilder out = new StringBuilder("\n\n## 来源技能步骤运行（只做这一步）\n\n")
                 .append("当前步骤：**").append(com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.title(step.steps(), step.stepId()))
@@ -305,11 +322,23 @@ public class SourceDraftService {
                 .append("做完后必须写 `.fengmotion/skill-progress.json`：{\"integrationRevision\":").append(step.integrationRevision())
                 .append(",\"stepId\":\"").append(step.stepId()).append("\",\"state\":\"ready\",\"artifacts\":[\"项目相对路径\"]}。")
                 .append("仍在做或要用户回答时写 working / awaiting_user——服务器不会把它们当成完成。\n");
-        var scope=step.steps().stream().filter(s->s.id().equals(step.stepId())).findFirst().orElseThrow().allowedWrites();
-        out.append("本步允许改写到项目的文件/目录：").append(scope).append("。其余已有影片源码、时长和音轨不许改；越界会拒绝整轮写回。新样图和报告可放qa/或sketches/，列进产物清单归档。\n");
+        var currentStep=step.steps().stream().filter(s->s.id().equals(step.stepId())).findFirst().orElseThrow();
+        boolean lastStep=!step.steps().isEmpty()&&step.steps().get(step.steps().size()-1).id().equals(step.stepId());
+        var scope=StepWriteGuard.effectiveAllowed(currentStep.allowedWrites(),currentStep.outputs(),currentStep.instruction(),lastStep);
+        out.append("本步允许改写到平台源码与笔记的文件/目录：").append(scope).append("。其余已有影片源码、时长和音轨不许改；越界会拒绝整轮写回。新样图和报告可放qa/或sketches/，列进产物清单归档。\n");
+        if (nativePage && lastStep) {
+            out.append("\n### 末步平台出片桥接要求（native-page）\n")
+                    .append("这是本工作流的最后一步：除完成本步技能产出外，请确保使用 `.fengmotion/integrations/")
+                    .append(step.skillId()).append(".driver.json` 通过平台 `native-adapter --driver-file` 将最终原生网页桥接到项目根目录 `film.config.json` 与 `src/` 入口，")
+                    .append("使 FengMotion 工作台可直接预览并渲染出片。\n");
+        }
         if (inputs != null && !inputs.entries().isEmpty()) {
             out.append("\n已确认的前置成果已复制进本轮副本 `.fengmotion/step-inputs/`，直接读取它们，不要重做：\n");
             for (var entry : inputs.entries()) out.append("- `").append(entry.copy()).append("` ← 原登记 `").append(entry.original()).append("`\n");
+        }
+        if (inputs != null && !inputs.omitted().isEmpty()) {
+            out.append("\n注：另有 ").append(inputs.omitted().size())
+                    .append(" 份较早步骤的已确认归档因超出本轮副本复制预算未复制到 `.fengmotion/step-inputs/`，它们在项目归档中完好无损，请直接读取当前工作目录里已持久化的工程文件继续。\n");
         }
         return out.toString();
     }
