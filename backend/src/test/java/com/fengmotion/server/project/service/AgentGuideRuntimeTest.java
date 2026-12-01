@@ -185,11 +185,7 @@ class AgentGuideRuntimeTest {
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v21 -->", ProjectDirectoryService.GENERATED_MARKER);
-        assertTrue(guide.contains("## 叙事连贯性与反 PPT 制作红线"));
-        assertTrue(guide.contains("单镜不得超过 12 秒"));
-        assertTrue(guide.contains("禁止「剧本写动作、代码只推拉」"));
-        assertTrue(guide.contains("video_rhythm.py"));
+        assertEquals("<!-- fengmotion:agent-guide:v20 -->", ProjectDirectoryService.GENERATED_MARKER);
         assertTrue(guide.contains("window.fengmotionTimeline"));
         int nativeStart = guide.indexOf("### 原生 HTML / Canvas / DOM / React / GSAP 技能");
         int genericStart = guide.indexOf("### 其他通用 skill", nativeStart);
