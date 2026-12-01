@@ -397,4 +397,43 @@ class RenderCheckTest {
         assertEquals("failed", states.read(root).state());
         assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("v2"), "修过的工作稿保留在项目里");
     }
+
+    @Test
+    @DisplayName("反 PPT：有细节边框但连续 24 秒静止时自动回灌修复一次，复查通过后记录画面动态检查")
+    void staticPptTriggersFollowUpOnce() throws Exception {
+        var calls = new AtomicInteger();
+        var outcome = run(workspace -> {
+            int round = calls.incrementAndGet();
+            List<Integer> frames = List.of(0, 360, 720, 1080);
+            try {
+                Path dir = Files.createDirectories(workspace.resolve(RenderCheck.OUT_DIR));
+                for (int idx = 0; idx < frames.size(); idx++) {
+                    var image = new java.awt.image.BufferedImage(320, 180, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    var g = image.createGraphics();
+                    if (round == 1) {
+                        g.setColor(new java.awt.Color(24, 30, 58));
+                        g.fillRect(0, 0, 320, 180);
+                        g.setColor(java.awt.Color.WHITE);
+                        g.fillRect(80, 45, 160, 90);
+                    } else {
+                        g.setColor(new java.awt.Color((idx * 65) % 240, (idx * 95 + 30) % 240, (idx * 45 + 70) % 240));
+                        g.fillRect(0, 0, 320, 180);
+                        g.setColor(java.awt.Color.YELLOW);
+                        g.fillRect(20 + idx * 60, 30 + idx * 25, 90, 60);
+                    }
+                    g.dispose();
+                    javax.imageio.ImageIO.write(image, "png", dir.resolve(String.format("frame-%05d.png", frames.get(idx))).toFile());
+                }
+                return frames;
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
+        });
+        assertEquals(2, calls.get());
+        assertEquals(2, instructions.size());
+        assertTrue(instructions.get(1).contains("画面疑似静态 PPT"));
+        var motion = outcome.checks().items().stream()
+                .filter(i -> "画面动态与叙事节奏检查".equals(i.label())).findFirst().orElseThrow();
+        assertEquals(RequirementChecks.PASSED, motion.status());
+    }
 }

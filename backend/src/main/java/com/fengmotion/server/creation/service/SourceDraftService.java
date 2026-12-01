@@ -213,8 +213,9 @@ public class SourceDraftService {
             }
             /* RC8：相邻异常样本跨度达到 1 秒时回灌一次；抽样不保证中间每一帧都异常。
                缺帧与低细节留白保留为未确认，不用不完整样本判通过。 */
-            if (renderCheck != null && renderCheck.passed()
-                    && !FrameAudit.allowsBlack(RequirementChecks.sources(workspace.path(), request.intent()))) {
+            var auditSources = RequirementChecks.sources(workspace.path(), request.intent());
+            RequirementChecks.Check blackCheckItem = null;
+            if (renderCheck != null && renderCheck.passed() && !FrameAudit.allowsBlack(auditSources)) {
                 double fps = fpsOf(workspace.path(), metaReader);
                 boolean complete = FrameAudit.complete(audited.get(), renderCheck.frames());
                 var black = complete ? FrameAudit.longestBlack(audited.get(), fps) : null;
@@ -239,9 +240,65 @@ public class SourceDraftService {
                         if (followed) checks = checks.withFollowUp();
                     }
                 }
-                checks = RequirementChecks.append(checks, complete ? FrameAudit.check(black, fixed) : FrameAudit.unavailable());
+                blackCheckItem = complete ? FrameAudit.check(black, fixed) : FrameAudit.unavailable();
+                checks = RequirementChecks.append(checks, blackCheckItem);
                 log.info("出片前画面检查：project={} 抽帧={} 完整={} 疑点={}", projectId, audited.get().size(), complete,
                         black == null ? "无" : black.label());
+            }
+            /* 反 PPT 静态长镜、画面复用度与分镜节奏检查：防止 4 分钟影片只靠十几个二三十秒静态空镜糊弄通过。 */
+            if (renderCheck != null && renderCheck.passed() && !FrameAudit.allowsStatic(auditSources)) {
+                double fps = fpsOf(workspace.path(), metaReader);
+                boolean complete = FrameAudit.complete(audited.get(), renderCheck.frames());
+                var staticSpan = complete ? FrameAudit.longestStatic(audited.get(), fps) : null;
+                var variety = complete ? FrameAudit.visualVariety(audited.get(), fps) : null;
+                var pacing = FrameAudit.auditShotPacing(workspace.path());
+                if (FrameAudit.hasMotionIssue(staticSpan, variety, pacing)) {
+                    log.info("出片前动态/节奏检查发现疑似 PPT，回灌修复：project={} static={} looks={}/{} pacing={}",
+                            projectId,
+                            staticSpan == null ? "无" : staticSpan.label(),
+                            variety == null ? 0 : variety.uniqueLooks(),
+                            variety == null ? 0 : variety.sampleCount(),
+                            pacing == null ? "无" : (pacing.shotCount() + "镜/最长" + pacing.longestShotSeconds() + "s"));
+                    var fix = ask(agent, shotTimeline, workspace.path(),
+                            FrameAudit.motionFollowUpInstruction(staticSpan, variety, pacing) + workspaceNote,
+                            resources, null, projectId, request);
+                    requireRunning();
+                    if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
+                    elapsed += fix.elapsedMs();
+                    audited.set(java.util.List.of());
+                    var again = RenderCheck.run(renderProbe, workspace.path(), measure);
+                    requireRunning();
+                    renderCheck = again.afterFollowUp(renderCheck);
+                    boolean reComplete = again.passed() && FrameAudit.complete(audited.get(), again.frames());
+                    double reFps = fpsOf(workspace.path(), metaReader);
+                    staticSpan = reComplete ? FrameAudit.longestStatic(audited.get(), reFps) : staticSpan;
+                    variety = reComplete ? FrameAudit.visualVariety(audited.get(), reFps) : variety;
+                    pacing = FrameAudit.auditShotPacing(workspace.path());
+                    if (again.passed() && checks != null) {
+                        boolean followed = checks.followUp();
+                        checks = verify(workspace.path(), requirements, metaReader);
+                        if (followed) checks = checks.withFollowUp();
+                        if (blackCheckItem != null) {
+                            var reBlack = reComplete ? FrameAudit.longestBlack(audited.get(), reFps) : null;
+                            checks = RequirementChecks.append(checks, reComplete ? FrameAudit.check(reBlack, false) : FrameAudit.unavailable());
+                        }
+                    }
+                    checks = RequirementChecks.append(checks, FrameAudit.motionCheck(staticSpan, variety, pacing, true));
+                    log.info("出片前动态/节奏复查：project={} 仍有疑点={}", projectId,
+                            FrameAudit.hasMotionIssue(staticSpan, variety, pacing));
+                }
+            } else if (renderCheck == null && !awaitingSkillDecision && !FrameAudit.allowsStatic(auditSources)) {
+                boolean anyChanged = !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))
+                        || (skillFiles != null && SkillWorkspaceFiles.hasChanges(workspace.path(), skillFiles));
+                if (anyChanged) {
+                    var pacing = FrameAudit.auditShotPacing(workspace.path());
+                    if (pacing != null && pacing.tooSlow()) {
+                        log.info("工作稿镜头节奏偏慢（疑似 PPT）：project={} file={} 镜数={} 最长={}s 均镜={}s",
+                                projectId, pacing.sourceFile(), pacing.shotCount(),
+                                pacing.longestShotSeconds(), pacing.avgShotSeconds());
+                        checks = RequirementChecks.append(checks, FrameAudit.motionCheck(null, null, pacing, false));
+                    }
+                }
             }
             /* RC8：要字幕却一帧成片都没截过——「字幕已修好」只是看代码下的结论。 */
             if (checks != null && requirements.items().stream()
@@ -393,7 +450,9 @@ public class SourceDraftService {
                 +"若已配置共享工具，Python与原生页面构建依赖由FENGMOTION_SKILL_PYTHON、FENGMOTION_SKILL_NODE_MODULES传入；Remotion自检仍用项目指引中平台的FENGMOTION_NODE_MODULES，二者用途不同。"
                 +"已找到的配套字体等resource-file/resource-dir只读放入.fengmotion/skill-resources；目录资源须连同CSS引用文件完整复制到本片public需要的位置，不能修改原始包。"
                 +"requirements.when表示选用该条件分支时必须满足；基础检查通过不等于这些分支已验证。若本轮需要该分支，先核对依赖、模型/服务和用户输入，再执行。"
-                +"reviewChecks是待执行的检查清单，文件存在和技术能运行均不代表视觉、内容、听感已经验收。\n";
+                +"reviewChecks是待执行的检查清单，文件存在和技术能运行均不代表视觉、内容、听感已经验收。"
+                +"长片/MV严禁做成静态PPT：常规镜头3–8秒，不得用10–13个二三十秒静态空镜或3–4套固定背景拼凑整首歌；即使缺少逐句歌词时间轴，也须按2–4小节乐句拆出清晰的故事推进与真实人物/道具/景别动作。"
+                +"技能自带的整片节奏/接触表检查脚本（如 video_rhythm.py、contact_sheet.py）在条件具备时必须运行，并在整片多镜覆盖审片后再声称验收，禁止只看3–6张稀疏静帧就放行。\n";
     }
 
     /**

@@ -6,6 +6,16 @@
 
 ## 当前状态
 
+### 2026-12-01 · 根治「PPT 空镜头」成片：反静态长镜/背景复用质检、镜头节奏审计与 `agent-guide:v21`
+
+- 实测复盘根因：对 4:10（250s）实测 MV 按每 5 秒抽 50 帧整片拼图目视排查，并对照 `storyboard.md`、`index.html`、`scenes.js` 及 `FrameAudit` / `ProjectDirectoryService` 确认四项根因：① 整片 250s 仅拆 13 镜，核心单镜停滞 27–37.6 秒；② 仅复用 4 套粗几何静态背景函数，剧本里写的人物动作在代码里被偷换成 `scale 1.00→1.06` 微推拉；③ 后端 `FrameAudit` 只查单帧亮度与边缘覆盖率，对有轮廓线的静态 PPT 完全盲区，导致出片前日志记为「疑点=无」放行；④ `AGENTS.md`（`v20`）对原生技能只要求看首/中/末 3 帧、且通用技能段一刀切禁跑技能自带节奏检查脚本，缺乏叙事连贯性与单镜时长红线。
+- 源码已改：
+  - **`FrameAudit` 升级为反 PPT + 多样性 + 镜头节奏审计**：从既有 64×64 网格聚合 16×16×3 色彩指纹，新增 `longestStatic`（捕获连续 ≥12s 静态/微推拉区间，或 ≥45s 长片静止间隔占比 ≥35%）、`visualVariety`（检测长片反复复用 3–4 套固定构图）、`auditShotPacing`（直接解析原生页面 `SHOTS`/`clips` 与 `storyboard.md`，无需渲染即可检出 ≥20s 超长单镜或均镜 ≥14s）、`allowsStatic`（区分明确静态需求与否定吐槽）及 `motionFollowUpInstruction` / `motionCheck`。
+  - **`SourceDraftService` 自动回灌与草稿节奏预警**：出片前检查新增反 PPT 与节奏复查，命中静态长镜/低多样性/超长镜时自动回灌要求重排并补足动作，同时保留原有黑屏/空镜复查；Live-First 草稿/步骤轮次在检测到超长单镜时即时记入 `checks`；外部技能 `integrationInstruction` 补充反 PPT、按乐句拆分与运行技能自带节奏/接触表脚本要求。
+  - **项目规则升级至 `agent-guide:v21`**（`ProjectDirectoryService`）：新增「叙事连贯性与反 PPT 制作红线」（常规镜头 3–8 秒、非明确要求单镜不超 12 秒、禁止「剧本写动作代码只推拉」、禁止 3–4 套静态背景来回复用、要求相邻镜头因果衔接与角色设定先检后建）；要求原生多镜头技能覆盖核心镜头并运行 `contact_sheet.py`/`video_rhythm.py`，不再让通用技能段误伤原生技能审计脚本。
+- 已通过：后端 8 组定向回归（`FrameAuditN9Test`、`RenderCheckTest`、`AgentGuideRuntimeTest`、`AgentGuideTest`、`SourceDraftServiceTest`、`ProjectDraftCreationTest`、`SkillWorkflowEndToEndPipelinesTest`、`ModuleLayoutTest`）79/79 通过并打包 JAR；用新 `FrameAudit` 对实测 4:10 MV 的 24 帧抽样与 `public/native/music/index.html` 只读实测复验，准确命中 `第 10–32 秒` 静止段（`staticIntervalRatio=0.43`）与 `12` 镜最长 `37.65s`（`tooSlow=true`）。
+- 未验证边界与部署状态：后端全量 `mvn test`、重启桌面端用新规则重新制作完整 4 分钟 MV 实跑、Windows/macOS 均未执行；已通过零删除备份同步更新 Linux 桌面安装后端 JAR（SHA-256 `d78c89d55240204cb8aa215dd0c6982ce3a479d6ca121949a424b6a7d9de4a2c` 一致），用户重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-01 · 打通 Live-First 实时预览与工作台导演分步审看体验
 
 - 实测复盘根因：`Call You Tonight` 全流程实测显示 15:31–15:55（24 分钟）Agent 闷头跑完所有步骤未经视觉审核，紧接着 15:56–16:26（29 分 50 秒）在用户一眼未看前自动离线硬渲 4:10 167 MB MP4；根源在于工作台 `liveEligible` 与 `MonitorVisual` 锁死必须先有 `v1` MP4 才能开实时预览、对话/工作台默认走自动硬渲、以及多步技能工作流（`music-mv` 10 步）与工作台割裂；另发现拖动大视频 Range 断连触发 `ApiExceptionHandler` 刷屏 `ERROR`。
