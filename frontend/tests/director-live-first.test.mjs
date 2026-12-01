@@ -6,11 +6,12 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-let server, directorHook, DirectorStepBar, DirectorStagePanel, MonitorVisual
+let server, directorHook, directorDispatch, DirectorStepBar, DirectorStagePanel, MonitorVisual
 
 before(async () => {
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   directorHook = await server.ssrLoadModule('/src/features/workbench/hooks/stage/useWorkbenchDirectorFlow.ts')
+  directorDispatch = await server.ssrLoadModule('/src/features/workbench/services/directorWorkflowDispatch.ts')
   ;({ DirectorStepBar } = await server.ssrLoadModule('/src/features/workbench/components/director/DirectorStepBar.tsx'))
   ;({ DirectorStagePanel } = await server.ssrLoadModule('/src/features/workbench/components/director/DirectorStagePanel.tsx'))
   ;({ MonitorVisual } = await server.ssrLoadModule('/src/features/workbench/components/stage/MonitorVisual.tsx'))
@@ -98,4 +99,117 @@ test('Live-First：尚无成片 MP4（viewedPreview=null）但实时预览就绪
   assert.match(html, /fw-stage-live/)
   assert.match(html, /工程实时预览/)
   assert.doesNotMatch(html, /等待第一份画面/)
+})
+
+test('dispatchToMultiStepWorkflow 自动激活多步技能并把首轮消息路由到第 1 步', async () => {
+  const calls = []
+  const initialState = {
+    projectId: 'p1', workflowId: 'wf-1', skillId: 'pkg.music', integrationRevision: 6, revision: 1, activeRequestId: null,
+    canRender: false,
+    steps: [step('s0-setup', '准备环境', 'pending', { checkpoint: true }), step('s1-listen', '听懂这首歌', 'pending', { checkpoint: true })],
+  }
+  const result = await directorDispatch.dispatchToMultiStepWorkflow({
+    projectId: 'p1',
+    text: '用这首歌做深夜都市爱情 MV',
+    skillChoice: 'pkg.music',
+    deps: {
+      getWorkflow: async () => { throw new Error('unbound') },
+      getCandidate: async () => ({ skillId: 'pkg.music', skillName: 'music-mv', stepCount: 10, integrationRevision: 6, ready: true }),
+      activate: async (_pid, sid) => { calls.push(['activate', sid]); return initialState },
+      run: async (_pid, input) => { calls.push(['run', input.stepId, input.instruction]); return { ...initialState, revision: 2 } },
+      confirm: async () => initialState,
+    },
+  })
+  assert.equal(result.routed, true)
+  assert.equal(result.activated, true)
+  assert.equal(result.kind, 'started')
+  assert.deepEqual(calls, [['activate', 'pkg.music'], ['run', 's0-setup', '用这首歌做深夜都市爱情 MV']])
+})
+
+test('dispatchToMultiStepWorkflow 在确认点区分「直接拍板继续」与「修改意见重做」，且不劫持局部框选', async () => {
+  const awaitingState = {
+    projectId: 'p1', workflowId: 'wf-1', skillId: 'pkg.music', integrationRevision: 6, revision: 3, activeRequestId: null,
+    canRender: false,
+    steps: [
+      step('s2-style', '定画风', 'awaiting_confirmation', { checkpoint: true }),
+      step('s3-character', '画角色', 'pending', { checkpoint: true }),
+    ],
+  }
+  const confirmedState = {
+    ...awaitingState,
+    revision: 4,
+    steps: [
+      step('s2-style', '定画风', 'completed', { checkpoint: true }),
+      step('s3-character', '画角色', 'pending', { checkpoint: true }),
+    ],
+  }
+
+  // 1. 修改意见 → 重做当前确认点，绝不跳过
+  const redoCalls = []
+  const redo = await directorDispatch.dispatchToMultiStepWorkflow({
+    projectId: 'p1',
+    text: '色调太暗，改成暖金纸艺',
+    deps: {
+      getWorkflow: async () => awaitingState,
+      getCandidate: async () => null,
+      activate: async () => awaitingState,
+      run: async (_pid, input) => { redoCalls.push(input.stepId); return awaitingState },
+      confirm: async () => { redoCalls.push('confirm'); return confirmedState },
+    },
+  })
+  assert.equal(redo.routed, true)
+  assert.equal(redo.kind, 'started')
+  assert.deepEqual(redoCalls, ['s2-style'])
+
+  // 2. 纯确认短句 → 确认当前卡点并自动推进下一步
+  const approveCalls = []
+  const approved = await directorDispatch.dispatchToMultiStepWorkflow({
+    projectId: 'p1',
+    text: '满意，继续',
+    deps: {
+      getWorkflow: async () => awaitingState,
+      getCandidate: async () => null,
+      activate: async () => awaitingState,
+      confirm: async (_pid, input) => { approveCalls.push(['confirm', input.stepId]); return confirmedState },
+      run: async (_pid, input) => { approveCalls.push(['run', input.stepId]); return confirmedState },
+    },
+  })
+  assert.equal(approved.routed, true)
+  assert.equal(approved.kind, 'confirmed_and_started')
+  assert.deepEqual(approveCalls, [['confirm', 's2-style'], ['run', 's3-character']])
+
+  // 3. 带局部目标（框选/时间段）时放行，不劫持局部修改
+  const local = await directorDispatch.dispatchToMultiStepWorkflow({
+    projectId: 'p1',
+    text: '把这里改亮',
+    hasLocalTarget: true,
+    deps: {
+      getWorkflow: async () => awaitingState,
+      getCandidate: async () => null,
+      activate: async () => awaitingState,
+      confirm: async () => confirmedState,
+      run: async () => awaitingState,
+    },
+  })
+  assert.equal(local.routed, false)
+})
+
+test('DirectorStagePanel 在分幕中间态（needs_input）有实时工程时展示「看实时画面」与「继续第 N 步」', () => {
+  const steps = [
+    step('s6-full-film', '做整片', 'needs_input', {
+      message: '第一幕已完成并桥接实时预览，满意后可继续第二幕。',
+      artifacts: [{ path: 'review/try.mp4', sha256: 'v1', sizeBytes: 240000 }],
+    }),
+  ]
+  const state = { projectId: 'p1', workflowId: 'wf1', skillId: 'pkg.music', integrationRevision: 6, revision: 5, activeRequestId: null, steps, canRender: false }
+  const flow = {
+    state, candidate: null, candidateDismissed: false, dismissCandidate: () => {}, loading: false, activating: false, busy: false, error: null, clearError: () => {},
+    selectedStepId: 's6-full-film', selectedStep: steps[0], selectedIndex: 0, selectStep: () => {},
+    stageMode: 'director', setStageMode: () => {}, activate: async () => {}, runStep: async () => true, confirmStep: async () => true, skipStep: async () => true, cancelRunning: async () => {}, refresh: async () => {},
+  }
+  const html = renderToStaticMarkup(createElement(DirectorStagePanel, {
+    projectId: 'p1', flow, hasLiveOrFilm: true, onOpenLive: () => {}, onExportMp4: () => {}, renderBusy: false,
+  }))
+  assert.match(html, /看实时画面/)
+  assert.match(html, /继续第 1 步/)
 })

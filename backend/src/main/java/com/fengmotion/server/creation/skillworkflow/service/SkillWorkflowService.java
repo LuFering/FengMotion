@@ -155,6 +155,35 @@ public class SkillWorkflowService {
         return read(projectId);
     }
 
+    /**
+     * 服务端硬闸门：当项目已启动多步来源技能工作流且尚有未完成步骤时，拒绝绕过步骤引擎直接走整片自由对话生成。
+     * 允许：1) 全部步骤已完成后的自由微调；2) 带明确局部目标（框选/时间段）的局部修改。
+     */
+    public void requireNoIncompleteWorkflowBypass(String projectId, Path root, CreateRequest request) {
+        if (projectId == null || root == null || request == null) return;
+        if (request.skillStepRun()) return;
+        if (request.scope() != null || request.target() != null) return;
+        var binding = ProjectWorkflowBindingService.readStored(root).orElse(null);
+        if (binding == null || binding.integrationRevision() == null) return;
+        ObjectNode ledger;
+        try {
+            ledger = ledgers.read(root);
+        } catch (RuntimeException ignored) {
+            return;
+        }
+        if (ledger == null || !matches(ledger, binding.workflowId(), binding.skillId(), binding.integrationRevision())) return;
+        JsonNode steps = ledger.path("steps");
+        if (!steps.isArray() || steps.size() < 2) return;
+        for (JsonNode step : steps) {
+            if (!Status.COMPLETED.equals(step.path("state").asText())) {
+                String title = step.path("title").asText(step.path("id").asText());
+                throw conflict("skill_workflow_step_required",
+                        "当前项目正在按「" + binding.name() + "」多步工作流推进（当前停在「" + title
+                                + "」），请通过步骤工作流推进或先确认当前步骤，不能跳过工作流直接整片生成");
+            }
+        }
+    }
+
     private ReentrantLock ledgerLock(String projectId) {
         return ledgerLocks.computeIfAbsent(projectId, key -> new ReentrantLock());
     }
@@ -713,7 +742,16 @@ public class SkillWorkflowService {
             } else {
                 step.put("state", Status.NEEDS_INPUT);
                 step.put("message", message!=null&&!message.isBlank()?message+"\n\n"+report.message():report.message());
-                step.remove("artifacts");
+                if (!report.artifacts().isEmpty()) {
+                    ArrayNode interim = step.putArray("artifacts");
+                    for (var artifact : report.artifacts()) {
+                        interim.addObject().put("path", artifact.path()).put("sha256", artifact.sha256()).put("sizeBytes", artifact.sizeBytes());
+                    }
+                    String contentHash = contentHash(root);
+                    if (contentHash != null) step.put("sourceHash", contentHash);
+                } else {
+                    step.remove("artifacts");
+                }
             }
             appendHistory(step, before);
         }
@@ -1020,17 +1058,38 @@ public class SkillWorkflowService {
         if (!next.isEmpty()) out.append("后面的步骤（").append(String.join("、", next)).append("）这一次**不要做**。\n");
         out.append("\n这是「制作并交付本步成果」的一轮，不是只谈方案：本步要求的画面、样帧、短试片、音频/混音、自检截图等，")
                 .append("都要用技能原工具真实做出来并作为成果登记（可以是图片、音频、mp4 等文件）。\n\n")
-                .append("边界：\n")
-                .append("1. 只做这一步；不推进后续步骤、不宣布整条流程完成。\n")
+                .append("边界与优先级：\n")
+                .append("1. **本步骤指令优先级高于项目根目录 `AGENTS.md` 中的单轮/Remotion 通用规则**：`AGENTS.md` 里「同一轮做到出片」的说法不适用于本多步流程；")
+                .append("只做这一步，绝不推进后续步骤，也不要在原生页面技能里白建用不上的 Remotion 模板文件。\n")
                 .append("2. **不要**通过平台接口提交 FengMotion 正式成片版本或替用户出片——正式成片仍由用户在实时工作台显式发起。")
                 .append("本步自己导出的 mp4 / 试片只作为供审核的成果文件，不是正式版本；进入整片搭建/最终步骤时须确保项目 `film.config.json` 与 `src/` 渲染入口桥接完整，便于工作台直接预览与出片。\n")
                 .append("3. 做完后必须写 `.fengmotion/skill-progress.json`：{\"integrationRevision\":").append(revision)
                 .append(",\"stepId\":\"").append(step.path("id").asText())
                 .append("\",\"state\":\"ready\",\"artifacts\":[\"项目相对路径\", ...]}；artifacts 只写这一步真实写出、服务器可读到的文件。\n")
-                .append("4. 仍在做或需要用户回答时写 state \"working\" / \"awaiting_user\"，并在回复里把问题和选项问清楚——服务器会向用户展示你的回复，不会把这种情况当成完成。\n")
+                .append("4. 仍在做（例如长片分幕制作先完成第一幕）或需要用户回答时写 state \"working\" / \"awaiting_user\"，并把已做出的中间成果（如 `song.md`、第一幕试片或样图）写进 artifacts——")
+                .append("服务器会保留这些中间成果在工作台展示给用户，并等待用户回复或点击继续，不会误判为整步完成。\n")
                 .append("5. 若原文条件下的某一步确实不适用于本项目，写 state \"skipped\" 并给出 \"skippedReason\"（引用原文依据），")
                 .append("并把说明写成 `.md` 文件放进 artifacts——没有依据的空答复不算完成。\n")
                 .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n");
+        String stepIdText = step.path("id").asText("").toLowerCase();
+        String outputsJoined = step.path("outputs").toString().toLowerCase();
+        boolean isListenStep = stepIdText.contains("listen") || outputsJoined.contains("lyrics.srt");
+        boolean isFullFilmStep = !stepIdText.contains("revise")
+                && (stepIdText.contains("full-film") || outputsJoined.contains("render.mp4")
+                || outputsJoined.contains("mv-r1.mp4") || outputsJoined.contains("整片"));
+        if (isListenStep) {
+            out.append("\n### 本步特别要求（听歌与歌词时间轴确认）\n")
+                    .append("若用户上传的是人声歌曲但本机转写不可用且尚未提供 `.srt`/歌词文本，切勿擅自按纯音乐跳过：请先完成节拍/结构分析写入 `song.md`，")
+                    .append("将 `song.md` 放进 artifacts 并写 `state: \"awaiting_user\"`，请用户上传 `.srt`/歌词文本或明确确认「按纯音乐不做歌词」后再继续。\n");
+        }
+        if (isFullFilmStep) {
+            out.append("\n### 本步特别要求（长片分幕/分段递进制作）\n")
+                    .append("若全片时长超过 60 秒或包含多幕/十余个以上镜头，**不要在单轮里仓促塞完一整首导致镜头退化成静态空镜**；")
+                    .append("推荐分幕递进：\n")
+                    .append("- 第一轮先打通工作台可实时播放的工程桥接（`film.config.json` 与 `src/native/`），把**第一幕 / 开场与核心转折段（或 15–30 秒高难试片段）**的人物表演、场景层次与转场做扎实，")
+                    .append("把预览文件写入 artifacts 并汇报 `state: \"working\"`（在回复中写明已完成哪一幕、下一轮将做哪一幕），让用户在工作台直接看实时画面或试片并决定继续或修改；\n")
+                    .append("- 随后按用户确认逐幕补齐剩余段落，直到全片叙事与镜头表演完整后再汇报 `state: \"ready\"`。\n");
+        }
         return out.toString();
     }
 

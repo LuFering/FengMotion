@@ -14,6 +14,8 @@ import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import type { UseSendMessageArgs } from '@/features/chat/hooks/reply/useSendMessage'
 import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
+import { dispatchToMultiStepWorkflow } from '@/features/workbench/services/directorWorkflowDispatch'
+import type { AgentReference } from '@/api/studioApi'
 import type { ChatMessageRender } from '@/api/types/chat'
 
 /* sendToServer 里的两个阶段，从原函数原样拆出。
@@ -99,6 +101,73 @@ export async function runCreationRound(
 ): Promise<boolean> {
   // 3. 若用户明确选择修改视频（含带目标快照修改或已确认的整片续改），真实触发后端创作修改任务；若仅为提问，则走普通对话回复
   if (isModifyIntent && activeThread?.projectId) {
+    /* 真正的多步外部视频技能（如 music-mv）：在对话页/首页发送时自动激活并路由到强制分步工作流引擎，
+       不再落入单轮自由对话把 10 步压成一轮跳步盲做。带局部 targetSnapshot 时仍走局部画面修改。 */
+    if (!targetSnapshot) {
+      const skillChoice = getSkillChoice(sessionId)
+      const workflowRefs: AgentReference[] = Array.isArray(creationReferences)
+        ? (creationReferences as unknown as AgentReference[])
+        : []
+      try {
+        const dispatched = await dispatchToMultiStepWorkflow({
+          projectId: activeThread.projectId,
+          text,
+          references: workflowRefs,
+          skillChoice,
+          selection: {
+            harness: selectedHarness?.id ?? harnessId,
+            model: effectiveModel,
+            reasoningEffort: effectiveEffort ?? undefined,
+          },
+          hasLocalTarget: false,
+        })
+        if (dispatched.routed) {
+          idemKeyRef.current = null
+          idemTextRef.current = null
+          if (isSubmissionVisible()) chat.setDraft('')
+          markDraftSent(activeThread.projectId, sessionId, text)
+          clearSentPartsOnly(activeThread.projectId, sessionId, sentSnapshot)
+          if (isSubmissionVisible()) chat.appendMessage(saved)
+          try {
+            const savedAi = await props.threads.sendMessage(sessionId, dispatched.notice, {
+              role: 'assistant',
+              taskId: saved.id,
+              idempotencyKey: `idem-wf-${saved.id}`,
+            })
+            if (isSubmissionVisible()) {
+              chat.appendMessage({
+                id: savedAi.id,
+                role: 'ai',
+                text: dispatched.notice,
+                projectId: activeThread.projectId,
+                sessionId,
+                taskId: saved.id,
+                at: Date.now(),
+              })
+            }
+          } catch {
+            if (isSubmissionVisible()) {
+              chat.appendMessage({
+                id: `m-wf-${saved.id}`,
+                role: 'ai',
+                text: dispatched.notice,
+                projectId: activeThread.projectId,
+                sessionId,
+                taskId: saved.id,
+                at: Date.now(),
+              })
+            }
+          }
+          refreshCreation(activeThread.projectId)
+          return true
+        }
+      } catch (wfErr: unknown) {
+        const msg = wfErr instanceof Error ? wfErr.message : String(wfErr)
+        showSubmissionError(`多步工作流启动失败：${msg}`)
+        return true
+      }
+    }
+
     const correctionText = correctionTextFor(text, targetSnapshot?.rangeSpan)
     const validPreviewImg = previewImageOf(targetSnapshot?.previewImage)
 

@@ -12,6 +12,7 @@ import {
 } from '@/api/skillWorkflow'
 import { getSkillChoice } from '@/features/skills/model/skillChoice'
 import { cancelCreationJob } from '@/features/creation/services/creationClient'
+import { SKILL_WORKFLOW_UPDATED_EVENT } from '@/features/workbench/services/directorWorkflowDispatch'
 
 export type DirectorStageViewMode = 'director' | 'live'
 
@@ -90,6 +91,7 @@ export function useWorkbenchDirectorFlow(input: {
   const [manualMode, setManualMode] = useState<DirectorStageViewMode | null>(null)
 
   const prevRunningRef = useRef(false)
+  const autoActivatedProjectRef = useRef<string | null>(null)
   const onWorktreeChangedRef = useRef(onWorktreeChanged)
   onWorktreeChangedRef.current = onWorktreeChanged
 
@@ -102,6 +104,7 @@ export function useWorkbenchDirectorFlow(input: {
     setManualMode(null)
     setError(null)
     prevRunningRef.current = false
+    autoActivatedProjectRef.current = null
   }, [projectId])
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -124,6 +127,22 @@ export function useWorkbenchDirectorFlow(input: {
       const skillHint = sessionChoice && sessionChoice !== 'auto' && sessionChoice !== 'none' ? sessionChoice : null
       try {
         const cand = await getSkillWorkflowCandidate(projectId, skillHint, { signal })
+        if (signal?.aborted) return
+        if (cand && cand.stepCount >= 2 && cand.ready && autoActivatedProjectRef.current !== projectId) {
+          autoActivatedProjectRef.current = projectId
+          try {
+            const activated = await activateSkillWorkflow(projectId, cand.skillId, { signal })
+            if (!signal?.aborted) {
+              setState(activated)
+              setCandidate(null)
+              setManualStepId(activeDirectorStepId(activated.steps))
+              setManualMode('director')
+              return
+            }
+          } catch {
+            // 自动激活失败（例如项目正忙）时回退展示可点激活条，不丢状态
+          }
+        }
         if (!signal?.aborted) setCandidate(cand && cand.stepCount >= 2 ? cand : null)
       } catch {
         if (!signal?.aborted) setCandidate(null)
@@ -139,6 +158,20 @@ export function useWorkbenchDirectorFlow(input: {
     })
     return () => controller.abort()
   }, [load])
+
+  // 监听对话页 / 工作台左栏分发的步骤更新事件，第一时间切回导演舞台并同步进度
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId?: string }>).detail
+      if (detail?.projectId && detail.projectId !== projectId) return
+      setManualMode('director')
+      setManualStepId(null)
+      void load()
+    }
+    window.addEventListener(SKILL_WORKFLOW_UPDATED_EVENT, onUpdated)
+    return () => window.removeEventListener(SKILL_WORKFLOW_UPDATED_EVENT, onUpdated)
+  }, [projectId, load])
 
   const hasRunning = Boolean(state?.activeRequestId) || Boolean(state?.steps.some((s) => s.status === 'running'))
 

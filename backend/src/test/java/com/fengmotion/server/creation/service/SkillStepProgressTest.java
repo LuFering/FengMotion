@@ -23,4 +23,40 @@ class SkillStepProgressTest {
   assertEquals("working",SkillStepProgress.validate(root,integration).path("state").asText());
   Files.delete(root.resolve("public/sample.txt"));assertThrows(RuntimeException.class,()->SkillStepProgress.validate(root,integration));
  }
+
+ @Test void rejectsJumpingPastUnconfirmedCheckpointStep() throws Exception {
+  var spec = json.readTree("""
+    {"steps":[
+      {"id":"s0-setup","title":"准备环境","checkpoint":true},
+      {"id":"s1-listen","title":"听懂这首歌","checkpoint":true},
+      {"id":"s2-style","title":"定画风","checkpoint":true},
+      {"id":"s7-review","title":"交片前自检","checkpoint":false}
+    ]}""");
+  var integration = new SkillIntegration("skill", 6, "checked", null, spec, List.of(), true, null);
+  Files.createDirectories(root.resolve(".fengmotion/integrations"));
+  Files.createDirectories(root.resolve("mv"));
+  Files.writeString(root.resolve("mv/index.html"), "<html></html>");
+
+  // 没有任何前置完成记录就直跳 s7-review：必须被服务端拦截
+  Files.writeString(root.resolve(".fengmotion/skill-progress.json"),
+    "{\"integrationRevision\":6,\"stepId\":\"s7-review\",\"state\":\"ready\",\"artifacts\":[\"mv/index.html\"]}");
+  var skipped = assertThrows(com.fengmotion.server.common.ApiException.class,
+    () -> SkillStepProgress.validate(root, integration));
+  assertEquals("skill_progress_step_skipped", skipped.getCode());
+  assertTrue(skipped.getMessage().contains("准备环境"));
+
+  // s0-setup 已 ready 后，仍不能跳过 s1-listen / s2-style 直跳 s7-review
+  Files.writeString(root.resolve(".fengmotion/integrations/previous-progress.json"),
+    "{\"integrationRevision\":6,\"stepId\":\"s0-setup\",\"state\":\"ready\",\"artifacts\":[\"mv/index.html\"]}");
+  var skipped2 = assertThrows(com.fengmotion.server.common.ApiException.class,
+    () -> SkillStepProgress.validate(root, integration));
+  assertEquals("skill_progress_step_skipped", skipped2.getCode());
+  assertTrue(skipped2.getMessage().contains("听懂这首歌"));
+
+  // 按顺序推进到 s1-listen（没有跳过任何未确认卡点）：放行
+  Files.writeString(root.resolve(".fengmotion/skill-progress.json"),
+    "{\"integrationRevision\":6,\"stepId\":\"s1-listen\",\"state\":\"awaiting_user\",\"artifacts\":[\"mv/index.html\"]}");
+  var ok = SkillStepProgress.validate(root, integration);
+  assertEquals("s1-listen", ok.path("stepId").asText());
+ }
 }

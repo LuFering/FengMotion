@@ -63,6 +63,10 @@ public class SourceDraftService {
             ResourceContextBuilder.ResourceContext resources, CreateAgentRunner agent, String projectId, boolean shotTimeline,
             Function<Path, RequirementChecks.Meta> metaReader, RenderCheck.Prober renderProbe) {
         var step = stepContext(request);
+        if (step.isEmpty() && skillWorkflow != null) {
+            var wf = skillWorkflow.getIfAvailable();
+            if (wf != null) wf.requireNoIncompleteWorkflowBypass(projectId, root, request);
+        }
         if (workflowBindings != null && request.skill() == null) {
             var bindings = workflowBindings.getIfAvailable();
             if (bindings != null) bindings.requireForCreation(projectId, root);
@@ -386,9 +390,9 @@ public class SourceDraftService {
         String path=".fengmotion/integrations/"+description.skillId()+".json";
         return "\n\n## 技能接入说明\n完整读取 `"+path+"`；它是独立接入记录，不能取代原始SKILL.md。"
                 +"当前修订="+description.revision()+"，状态="+description.status()+"，运行条件已核对="+description.executionReady()+"。尚未检查的项不能自行当成通过。"
-                +"按steps原有顺序、来源文件及用户已授权范围推进；checkpoint步骤须展示真实成果并等待用户选择，已有明确授权则按授权继续。"
+                +"按steps原有顺序、来源文件及用户已授权范围推进；checkpoint步骤须展示真实成果并等待用户选择，严禁跳过未确认的checkpoint直接推进后续步骤（服务端会直接拒绝跳步）。"
                 +"上一轮进度如有在 .fengmotion/integrations/previous-progress.json。本轮必须将实际进度写入 .fengmotion/skill-progress.json：{integrationRevision,stepId,state:'working'|'awaiting_user'|'ready',artifacts:[项目相对文件路径]}。"
-                +"不要为满足流程编造完成记录。正在等待用户时必须返回提问卡，不能直接出整片。辅助技能可继续通过library.mjs按需搜索。"
+                +"不要为满足流程编造完成记录。正在等待用户或分幕制作完成阶段性成果时写awaiting_user或working并列出已产出的中间artifacts，不能直接跳过卡点出整片。辅助技能可继续通过library.mjs按需搜索。"
                 +"网页制作如有driver，使用 `.fengmotion/integrations/"+description.skillId()+".driver.json` 作为native-adapter --driver-file，不再按仓库名字选择接法。"
                 +"若已配置共享工具，Python与原生页面构建依赖由FENGMOTION_SKILL_PYTHON、FENGMOTION_SKILL_NODE_MODULES传入；Remotion自检仍用项目指引中平台的FENGMOTION_NODE_MODULES，二者用途不同。"
                 +"已找到的配套字体等resource-file/resource-dir只读放入.fengmotion/skill-resources；目录资源须连同CSS引用文件完整复制到本片public需要的位置，不能修改原始包。"

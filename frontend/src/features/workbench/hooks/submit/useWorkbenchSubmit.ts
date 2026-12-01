@@ -16,6 +16,8 @@ import type { PendingSubmit } from '@/features/workbench/model/workbenchSession'
 import type { TimeSpan } from '@/features/workbench/model/timeRange'
 import type { ExecutableLocalTargetResult, ScopeInput } from '@/features/workbench/services/workbenchTargetEvaluator'
 import { frameCaptureFor } from '@/features/workbench/model/frameCapture'
+import { getSkillChoice } from '@/features/skills/model/skillChoice'
+import { dispatchToMultiStepWorkflow } from '@/features/workbench/services/directorWorkflowDispatch'
 
 export interface UseWorkbenchSubmitArgs {
   adjustPendingConfirm: boolean
@@ -179,7 +181,51 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
       return submitTimeSpan(evaluation.span, requirement)
     }
 
-    // 4. 只有当明确没有任何局部目标（evaluation.status === 'none' 且已确认整片或常规制作）时，才调用整片修改
+    // 4. 若当前项目处于多步外部技能工作流（或选用了就绪的多步外部视频技能）且尚有未完成步骤，
+    // 整片消息统一路由到强制步骤工作流引擎，避免在工作台左栏绕过确认点直接整片生成。
+    const effectiveSid = boundSessionId || currentSession?.id || null
+    const workflowRefs = references.filter((ref) => ref.kind === 'upload')
+    try {
+      const dispatched = await dispatchToMultiStepWorkflow({
+        projectId,
+        text: prompt,
+        references: workflowRefs,
+        skillChoice: effectiveSid ? getSkillChoice(effectiveSid) : null,
+        selection: submissionEngine,
+        hasLocalTarget: false,
+      })
+      if (dispatched.routed) {
+        if (effectiveSid && threads) {
+          try {
+            const savedUser = await threads.sendMessage(effectiveSid, prompt, { idempotencyKey: crypto.randomUUID() })
+            chat.appendMessage(savedUser)
+            const savedAi = await threads.sendMessage(effectiveSid, dispatched.notice, {
+              role: 'assistant',
+              taskId: savedUser.id,
+              idempotencyKey: `idem-wf-${savedUser.id}`,
+            })
+            chat.appendMessage({
+              id: savedAi.id,
+              role: 'ai',
+              text: dispatched.notice,
+              projectId,
+              sessionId: effectiveSid,
+              taskId: savedUser.id,
+              at: Date.now(),
+            })
+          } catch {
+            // 会话镜像写失败不影响步骤已真实启动
+          }
+        }
+        setNotice(dispatched.notice)
+        return true
+      }
+    } catch (wfErr: unknown) {
+      setRealModifyError(wfErr instanceof Error ? wfErr.message : String(wfErr))
+      return false
+    }
+
+    // 5. 只有当明确没有任何局部目标且不处于未完成多步工作流时，才调用整片修改
     return submitRealModify(prompt)
   }
 

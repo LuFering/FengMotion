@@ -710,6 +710,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
               flow={directorFlow}
               progressFrame={directorProgressFrame}
               progressFrames={directorProgressFrames}
+              hasLiveOrFilm={Boolean(viewedPreview || filmProject?.ready)}
               onOpenLive={() => directorFlow.setStageMode('live')}
               onExportMp4={() => void submitProjectRender()}
               renderBusy={realRenderBusy || realModifyBusy}

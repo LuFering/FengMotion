@@ -217,7 +217,8 @@ public final class SkillStepProgressReport {
             return failed("进度报告写的是其他步骤，这一步不能算完成");
         String state = report.path("state").asText("");
         if ("awaiting_user".equals(state)) {
-            return new Archive(Outcome.AWAITING_USER, "本步正在等待你的回复或确认，请在下方补充后点「继续这一步」。", List.of(), state, null);
+            List<SkillStepArtifact> preview = archiveOptionalArtifacts(report, filesRoot, projectRoot, requestId, stepId);
+            return new Archive(Outcome.AWAITING_USER, "本步正在等待你的回复或确认，请在下方补充后点「继续这一步」。", preview, state, null);
         }
         if ("skipped".equals(state)) {
             String reason = report.path("skippedReason").asText("").strip();
@@ -237,8 +238,16 @@ public final class SkillStepProgressReport {
             if (notes.isEmpty()) return failed("报告说这一步不适用，但没有可读取的说明文件，不能算完成");
             return new Archive(Outcome.COMPLETED, null, List.copyOf(notes), state, reason);
         }
+        if ("working".equals(state)) {
+            List<SkillStepArtifact> interim = archiveOptionalArtifacts(report, filesRoot, projectRoot, requestId, stepId);
+            return new Archive(Outcome.NEEDS_INPUT,
+                    interim.isEmpty()
+                            ? "Agent 报告这一步仍在进行中，还不能算完成"
+                            : "本步已完成当前阶段并保存中间成果，可先审看或切到实时画面预览，满意后继续推进本步剩余部分。",
+                    interim, state, null);
+        }
         if (!"ready".equals(state)) {
-            return failed("working".equals(state) ? "Agent 报告这一步仍在进行中，还不能算完成" : "进度报告的状态无效，这一步不能算完成");
+            return failed("进度报告的状态无效，这一步不能算完成");
         }
         JsonNode claimed = report.path("artifacts");
         if (!claimed.isArray() || claimed.isEmpty() || claimed.size() > MAX_ARTIFACTS)
@@ -279,6 +288,30 @@ public final class SkillStepProgressReport {
             }
         }
         return new Archive(Outcome.COMPLETED, null, List.copyOf(artifacts), state, null);
+    }
+
+    /** 归档 working / awaiting_user 阶段写出的中间成果（如分幕试片、song.md、预览图），方便导演在工作台提前看成果再继续。 */
+    private static List<SkillStepArtifact> archiveOptionalArtifacts(JsonNode report, Path filesRoot, Path projectRoot,
+                                                                    String requestId, String stepId) {
+        JsonNode claimed = report.path("artifacts");
+        if (!claimed.isArray() || claimed.isEmpty()) return List.of();
+        List<SkillStepArtifact> out = new ArrayList<>();
+        long total = 0;
+        int count = 0;
+        for (var item : claimed) {
+            if (count >= MAX_ARTIFACTS || !item.isTextual()) break;
+            String relative = item.asText().strip();
+            SkillStepArtifact source = measure(filesRoot, relative);
+            if (source == null || source.sizeBytes() > MAX_ARTIFACT_BYTES) continue;
+            total += source.sizeBytes();
+            if (total > MAX_STEP_ARTIFACT_BYTES) break;
+            SkillStepArtifact archived = copy(filesRoot, projectRoot, requestId, stepId, relative, source);
+            if (archived != null && !out.contains(archived)) {
+                out.add(archived);
+                count++;
+            }
+        }
+        return List.copyOf(out);
     }
 
     private static boolean looksLikeRelativePath(String value) {

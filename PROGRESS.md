@@ -6,6 +6,21 @@
 
 ## 当前状态
 
+### 2026-12-01 · 彻底走真多步工作流引擎（堵死单轮跳步通道、保留分幕中间成果、统一自动路由）
+
+- 根因与方向纠偏：已回退上一轮硬编码的 `FrameAudit` 像素差/单镜秒数质检（`243bf63`）。对照 4:10 MV 项目实测目录与 `music-mv` 原始技能定义确认，真正把片子做废的原因在于工作流本身：① 对话页与工作台左栏选用多步外部技能后未走 `SkillWorkflowService` 步骤引擎，10 步 + 6 个确认点被压成单轮 24 分钟直跳 `s7-review: ready`（`styles/` 空、`character-sheet.png`/`sketches/`/`storyboard.png`/`review/` 全部缺失）；② `AGENTS.md` 中的「用户确认需求后同一轮做到出片」与「不跑技能自带检查脚本」主动破坏了多步技能流程；③ `SkillStepProgress` 未校验跳步；④ `SkillWorkflowService` 在 `working` / `awaiting_user` 中间态清空了 `artifacts`，导致长片无法分幕预览推进。
+- 源码已改：
+  - **后端强制多步闸门与分幕支持**：
+    - `SkillStepProgress` 新增跨步校验：对照 `previous-progress.json` 严禁跳过任何未确认的 `checkpoint` 步骤（越界直接 `409 skill_progress_step_skipped`）。
+    - `SkillWorkflowService` 新增 `requireNoIncompleteWorkflowBypass` 并接入 `SourceDraftService`：项目已启动多步工作流且仍有未完成步骤时，拒绝绕过步骤引擎直接发起整片自由生成（保留局部框选与全步完成后的自由精修）。
+    - `SkillStepProgressReport` 与 `SkillWorkflowService` 在 `working` / `awaiting_user` 中间态归档并保留已产出成果（如 `song.md`、第一幕试片与实时工程），不再清空 `artifacts`；步骤指令明确优先级高于 `AGENTS.md` 通用单轮规则，为听歌步补充缺歌词必停确认、为长片整片步提供分幕/分段递进制作与实时预览指引。
+    - `ProjectDirectoryService`（`agent-guide:v21`）移除对多步外部技能的「同一轮做到出片」覆盖，明确多步技能逐关拍板且原生多步技能正常执行自身 `render_frames.mjs`/`contact_sheet.py`/`video_rhythm.py` 脚本。
+  - **前端统一自动激活与多步路由**：
+    - 新增 `directorWorkflowDispatch.ts`（`dispatchToMultiStepWorkflow` + `isWorkflowApprovalText`）并接入 `sendToServerSteps.ts`（对话页/首页自动发送）与 `useWorkbenchSubmit.ts`（工作台左栏）：选中可执行的多步外部视频技能后自动激活并按当前步骤推进（确认短句自动确认并进入下一步、修改意见重做当前确认点、不劫持局部框选与已完成流程）。
+    - `useWorkbenchDirectorFlow.ts` 命中就绪多步候选技能时自动激活步骤轨道，并监听 `fm:skill-workflow-updated` 即时切回导演舞台；`DirectorStagePanel.tsx` 在分幕 `needs_input` 中间态有实时画面时直接提供「看实时画面」与「继续第 N 步」。
+- 已通过：后端 9 组定向回归（`SkillStepProgressTest`、`SkillWorkflowServiceTest`、`SkillWorkflowApiIntegrationTest`、`SkillWorkflowEndToEndPipelinesTest`、`ProjectWorkflowBindingServiceTest`、`SourceDraftServiceTest`、`AgentGuideRuntimeTest`、`AgentGuideTest`、`ModuleLayoutTest`）73/73 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 error）、全量单测 557/557（含新增多步自动激活/路由/分幕按钮断言）与 `vite build` 全部通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、重启桌面端用真实多步技能从 `s0` 逐关走完到分幕实时预览、Windows/macOS 均未执行；已通过零删除备份同步更新 Linux 桌面安装（JAR SHA-256 `ff409098e559de9f6dda94b4eb684bdac11719c334c69733cf486c458742c7f7`、`dist` 4055 个文件逐文件哈希一致），用户重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-01 · 打通 Live-First 实时预览与工作台导演分步审看体验
 
 - 实测复盘根因：`Call You Tonight` 全流程实测显示 15:31–15:55（24 分钟）Agent 闷头跑完所有步骤未经视觉审核，紧接着 15:56–16:26（29 分 50 秒）在用户一眼未看前自动离线硬渲 4:10 167 MB MP4；根源在于工作台 `liveEligible` 与 `MonitorVisual` 锁死必须先有 `v1` MP4 才能开实时预览、对话/工作台默认走自动硬渲、以及多步技能工作流（`music-mv` 10 步）与工作台割裂；另发现拖动大视频 Range 断连触发 `ApiExceptionHandler` 刷屏 `ERROR`。

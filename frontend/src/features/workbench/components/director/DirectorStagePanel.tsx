@@ -44,6 +44,7 @@ export function DirectorStagePanel({
   flow,
   progressFrame,
   progressFrames,
+  hasLiveOrFilm = false,
   onOpenLive,
   onExportMp4,
   renderBusy,
@@ -52,6 +53,7 @@ export function DirectorStagePanel({
   flow: WorkbenchDirectorFlow
   progressFrame?: { url: string; caption: string } | null
   progressFrames?: ProgressFrameGalleryItem[]
+  hasLiveOrFilm?: boolean
   onOpenLive: () => void
   onExportMp4: () => void
   renderBusy: boolean
@@ -447,6 +449,11 @@ export function DirectorStagePanel({
                   跳过
                 </button>
               )}
+              {step.status === 'needs_input' && hasLiveOrFilm && (
+                <button type="button" className="wb-director-btn-secondary" onClick={onOpenLive}>
+                  看实时画面
+                </button>
+              )}
               <button
                 type="button"
                 className="wb-director-btn-primary"
@@ -454,7 +461,13 @@ export function DirectorStagePanel({
                 onClick={() => void handleRun()}
                 title={prevBlocked ? '请先完成并确认前面的步骤' : undefined}
               >
-                {flow.busy ? '启动中…' : step.status === 'failed' || step.status === 'cancelled' ? '重新运行' : `运行第 ${stepIndex + 1} 步`}
+                {flow.busy
+                  ? '启动中…'
+                  : step.status === 'failed' || step.status === 'cancelled'
+                    ? '重新运行'
+                    : step.status === 'needs_input'
+                      ? `继续第 ${stepIndex + 1} 步`
+                      : `运行第 ${stepIndex + 1} 步`}
               </button>
             </div>
           </div>

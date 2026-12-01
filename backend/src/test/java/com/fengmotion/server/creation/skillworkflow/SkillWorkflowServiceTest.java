@@ -307,6 +307,23 @@ class SkillWorkflowServiceTest {
         assertTrue(bogus.steps().get(0).artifacts().isEmpty());
     }
 
+    @Test void workingAndAwaitingUserPreserveInterimArtifactsAndBlockWholeProjectBypass() throws Exception {
+        // 分幕制作 / 等待用户补充时，阶段产出的真实文件必须保留给导演预览，同时步骤保持 needs_input 不误判完成
+        agentWithReport("第一幕试片.md", "plan", "working", write("第一幕试片.md", "第一幕已完成"));
+        service.run("p-1", run("plan", "先做第一幕", 1));
+        var interim = awaitStep("plan", "needs_input");
+        assertEquals(1, interim.steps().get(0).artifacts().size(), "working 中间成果必须保留展示");
+        assertTrue(interim.steps().get(0).artifacts().get(0).path().endsWith("/plan/第一幕试片.md"));
+        assertTrue(service.artifact("p-1", "plan", interim.steps().get(0).artifacts().get(0).path()).bytes().length > 0);
+
+        // 工作流尚有未完成步骤时，直接走自由对话整片创建必须被服务端拦截
+        var wholeChatRequest = new com.fengmotion.server.creation.domain.CreateRequest(
+                "直接整片做好", null, null, null, null, "req-bypass", null, null, null, null, null, null, null, "draft", null, null);
+        var blocked = assertThrows(ApiException.class,
+                () -> service.requireNoIncompleteWorkflowBypass("p-1", root, wholeChatRequest));
+        assertEquals("skill_workflow_step_required", blocked.getCode());
+    }
+
     @Test void failedJobIsNeverCompleted() throws Exception {
         failing();
         service.run("p-1", run("plan", "先确认", 1));
