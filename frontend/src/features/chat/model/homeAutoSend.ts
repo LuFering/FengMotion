@@ -118,7 +118,7 @@ export function decideHomeAutoSend(pending: HomeAutoSendPending | null, env: Hom
   if (files.some((a) => a.uploading || !a.fileId)) return { kind: 'wait', filesArrived: true, waitingFor: 'upload' }
   if (files.length > 0 && !env.isServerSession) return { kind: 'stop', reason: '当前对话未保存到项目，附件无法随消息发送' }
   const unsupported = files.find((a) => !isSupportedUploadAttachment(a))
-  if (unsupported) return { kind: 'stop', reason: `附件「${unsupported.name ?? '文件'}」不是支持的格式（PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕、MD/TXT 文档）` }
+  if (unsupported) return { kind: 'stop', reason: `附件「${unsupported.name ?? '文件'}」不是支持的格式（PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT 字幕、MD/TXT 文档）` }
   if (env.busy.settling) return { kind: 'wait', filesArrived: true, waitingFor: 'busy' }
   return { kind: 'send', text: env.draftText }
 }

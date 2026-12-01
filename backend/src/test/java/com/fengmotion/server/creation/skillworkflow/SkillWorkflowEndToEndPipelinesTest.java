@@ -122,6 +122,9 @@ class SkillWorkflowEndToEndPipelinesTest {
         String mdId = UUID.randomUUID().toString();
         Files.writeString(uploadRoot.resolve(mdId + ".md"), "# Release Notes\n- Feature A\n");
 
+        String flacId = UUID.randomUUID().toString();
+        Files.write(uploadRoot.resolve(flacId + ".flac"), "fLaC\0\0\0\0test-flac-data".getBytes(StandardCharsets.ISO_8859_1));
+
         var uploadRefs = new UploadReferences(new UploadService(uploadRoot.toString()), null);
         var builder = new ResourceContextBuilder(null, null, null, null, uploadRefs);
         var refs = JSON.createArrayNode();
@@ -129,6 +132,7 @@ class SkillWorkflowEndToEndPipelinesTest {
         refs.addObject().put("kind", "upload").put("fileId", refId).put("name", "ref-style.png").put("purpose", "reference");
         refs.addObject().put("kind", "upload").put("fileId", srtId).put("name", "lyrics.srt");
         refs.addObject().put("kind", "upload").put("fileId", mdId).put("name", "CHANGELOG.md");
+        refs.addObject().put("kind", "upload").put("fileId", flacId).put("name", "Call You Tonight.flac").put("purpose", "audio");
         var resources = builder.build(refs);
 
         // 构造一个 native-page 接入说明与步骤上下文
@@ -199,6 +203,7 @@ class SkillWorkflowEndToEndPipelinesTest {
 
         // 1. 即使 Agent 没改代码，上传的素材、字幕与参考资料全部落盘保留在项目根！
         assertTrue(Files.isRegularFile(root.resolve("public/uploads/cover.png")), "画面素材必须持久化留在项目");
+        assertTrue(Files.isRegularFile(root.resolve("public/uploads/Call-You-Tonight.flac")), "FLAC 无损音频必须持久化留在项目");
         assertTrue(Files.isRegularFile(root.resolve("public/captions/lyrics.json")), "SRT 字幕必须持久化留在项目");
         assertTrue(Files.isRegularFile(root.resolve("reference-uploads/ref-style.png")), "仅参考文件必须随技能工作区持久化");
         assertTrue(Files.isRegularFile(root.resolve("reference-uploads/CHANGELOG.md")), "Markdown 资料必须持久化");

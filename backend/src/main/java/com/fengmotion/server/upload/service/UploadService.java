@@ -89,7 +89,8 @@ public class UploadService {
      */
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
             "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "rtf",
-            "odt", "ods", "odp", "pdf", "txt", "md", "csv", "srt");
+            "odt", "ods", "odp", "pdf", "txt", "md", "csv", "srt",
+            "mp3", "wav", "m4a", "flac", "ogg", "aac");
 
     /** 落盘根目录；默认 {@code ~/.fengmotion/uploads}，与工作区目录分开。 */
     private final Path root;
@@ -120,9 +121,10 @@ public class UploadService {
         }
 
         String id = UUID.randomUUID().toString();
-        /* SRT 字幕：浏览器报 application/x-subrip、text/plain 或干脆不给 MIME，都按扩展名落成 .srt，
-           否则创作引用认不出它是字幕。只认这一个纯文本扩展名，不会成为写可执行文件的入口。 */
-        String storedName = id + ("srt".equals(extensionOf(file.getOriginalFilename())) ? ".srt" : extensionFor(mimeType));
+        /* 浏览器常对 .srt/.md/.flac/.ogg/.aac 报 text/plain、application/octet-stream 或空 MIME：
+           优先用 MIME 映射；缺失或纯文本误覆盖时按受控白名单补回扩展名，绝不拼接原始文件名。 */
+        String ext = resolvedExtension(mimeType, file.getOriginalFilename());
+        String storedName = id + ext;
         Path target = root.resolve(storedName);
 
         // 目标路径必须仍在 root 之下：storedName 由本方法生成（UUID + 白名单扩展名），
@@ -310,6 +312,23 @@ public class UploadService {
      * @param mimeType 规范化后的 MIME
      * @return 以点开头的扩展名；未知时为空串
      */
+    private static String resolvedExtension(String mimeType, String originalFilename) {
+        String rawExt = extensionOf(originalFilename);
+        if ("srt".equals(rawExt)) return ".srt";
+        if ("md".equals(rawExt)) return ".md";
+        String byMime = extensionFor(mimeType);
+        if (!byMime.isEmpty()) return byMime;
+        return switch (rawExt) {
+            case "flac" -> ".flac";
+            case "ogg" -> ".ogg";
+            case "aac" -> ".aac";
+            case "m4a" -> ".m4a";
+            case "mp3" -> ".mp3";
+            case "wav" -> ".wav";
+            default -> "";
+        };
+    }
+
     private static String extensionFor(String mimeType) {
         return switch (mimeType) {
             case "image/png" -> ".png";
@@ -319,12 +338,16 @@ public class UploadService {
             case "video/mp4" -> ".mp4";
             case "video/quicktime" -> ".mov";
             case "video/webm" -> ".webm";
-            case "audio/mpeg" -> ".mp3";
+            case "audio/mpeg", "audio/mp3", "audio/x-mpeg" -> ".mp3";
             case "audio/wav", "audio/x-wav", "audio/wave" -> ".wav";
             /* m4a：浏览器多报 audio/mp4 或 audio/x-m4a。给出扩展名后创作引用才能按类型白名单识别它。 */
             case "audio/mp4", "audio/x-m4a", "audio/m4a" -> ".m4a";
+            case "audio/flac", "audio/x-flac" -> ".flac";
+            case "audio/ogg", "application/ogg" -> ".ogg";
+            case "audio/aac", "audio/x-aac", "audio/aacp" -> ".aac";
             case "application/pdf" -> ".pdf";
             case "text/plain" -> ".txt";
+            case "text/markdown", "text/x-markdown" -> ".md";
             case "application/msword" -> ".doc";
             case "application/vnd.ms-excel" -> ".xls";
             case "application/vnd.ms-powerpoint" -> ".ppt";

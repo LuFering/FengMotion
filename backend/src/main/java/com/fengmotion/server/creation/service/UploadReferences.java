@@ -66,12 +66,15 @@ public class UploadReferences {
             Map.entry("mp3", new Type("audio", "MP3 音频")),
             Map.entry("wav", new Type("audio", "WAV 音频")),
             Map.entry("m4a", new Type("audio", "M4A 音频")),
+            Map.entry("flac", new Type("audio", "FLAC 无损音频")),
+            Map.entry("ogg", new Type("audio", "OGG 音频")),
+            Map.entry("aac", new Type("audio", "AAC 音频")),
             /* 用户自带字幕：不进画面，解析成 public/captions/ 下的 Caption[] JSON + SRT，不跑转写模型 */
             Map.entry("srt", new Type("subtitle", "SRT 字幕")),
             /* 用户自带文本文档/发布说明：仅作资料放进 reference-uploads/，不进成片 */
             Map.entry("md", new Type("document", "Markdown 文档")),
             Map.entry("txt", new Type("document", "文本文档")));
-    static final String SUPPORTED = "PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕、MD/TXT 文档";
+    static final String SUPPORTED = "PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT 字幕、MD/TXT 文档";
     private static final long MAX_DOCUMENT_BYTES = 4L * 1024 * 1024;
 
     private final UploadService uploads;
@@ -537,6 +540,9 @@ public class UploadReferences {
             case "mov" -> List.of("ftyp", "moov", "mdat", "wide", "free", "skip", "pnot").contains(box);
             case "webm" -> (head[0] & 255) == 0x1A && (head[1] & 255) == 0x45 && (head[2] & 255) == 0xDF && (head[3] & 255) == 0xA3;
             case "mp3" -> ascii(head, 0, 3).equals("ID3") || ((head[0] & 255) == 0xFF && (head[1] & 0xE0) == 0xE0);
+            case "flac" -> ascii(head, 0, 4).equals("fLaC");
+            case "ogg" -> ascii(head, 0, 4).equals("OggS");
+            case "aac" -> ((head[0] & 255) == 0xFF && (head[1] & 0xF6) == 0xF0) || ascii(head, 0, 4).equals("ADIF") || box.equals("ftyp");
             default -> false;
         };
     }

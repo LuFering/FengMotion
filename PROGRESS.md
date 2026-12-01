@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-01 · 补齐 FLAC / OGG / AAC 音频全链路上传支持
+
+- 根因定位：用户上传 30.88 MB 无损 FLAC 音频（`fLaC` 文件头）时，后端 `UploadService.extensionFor` 未映射 `audio/flac` 导致落盘为无后缀文件，同时前端附件白名单与后端 `UploadReferences` 均只支持 MP3/WAV/M4A。
+- 源码已改：
+  - 后端：`UploadService` 扩充白名单与 `resolvedExtension`/`extensionFor`，支持 `.flac`/`.ogg`/`.aac`（含浏览器上报 `application/octet-stream` 时按安全音频扩展名兜底）及 `audio/mp3`、`text/markdown` MIME 映射；`UploadReferences` 新增 `flac`/`ogg`/`aac` 类型登记与魔数校验（`fLaC`、`OggS`、ADTS/ADIF/`ftyp`）；`SkillWorkflowEndToEndPipelinesTest` 补充 FLAC 上传持久落盘断言。
+  - 前端：`sendRequest.ts` 在 `FILM_UPLOAD_MIME`、`SUPPORTED_UPLOAD_EXT` 与 `uploadPurposeOf` 补齐 `flac`/`ogg`/`aac`；`useWorkbenchUploads.ts` 复用 `isSupportedUploadAttachment`；同步更新对话、首页自动发送、工作台与来源技能编辑器的不支持格式提示文案。
+- 已通过：后端定向 5 组测试（`UploadServiceTest`、`UploadReferencesTest`、`SkillWorkflowEndToEndPipelinesTest`、`SourceDraftUploadTest`、`ModuleLayoutTest`）30/30 通过并打包 `fengmotion-server-0.1.3.jar`；前端 `tsc -b`、`oxlint`（0 error）、`vite build`、全量前端单测 549/549 通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、真实重启桌面进程后实传 FLAC 音频及 Windows/macOS 未执行；已通过零删除备份同步更新 Linux 桌面安装（JAR SHA-256 `d0460570360f6e4c5f4b6b315d6986141615fc980368a1761485215080e11ec6`、`dist` 4055 个文件逐文件哈希一致），用户重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-01 · 修复对话页输入框「+」附件未接线与音频/字幕格式兜底
 
 - 根因定位：实测后台日志显示对话页发送消息时 `attachments_json=null` 且无上传请求。排查确认 `ConversationComposerSeat.tsx` 未向 `LeiBoxComposer` 传入 `addMenu`，点击输入框左下「+」触发的是官方 Shadow DOM 假按钮（弹系统文件框但不向包装层回传文件）。

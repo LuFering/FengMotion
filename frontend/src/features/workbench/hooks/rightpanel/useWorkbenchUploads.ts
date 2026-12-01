@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { AgentReference } from '@/api/studioApi'
-import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
+import { isSupportedUploadAttachment } from '@/features/chat/model/sendRequest'
 import { defaultUploadPurpose, UPLOAD_PURPOSE_LABEL, type UploadPurpose } from '@/features/chat/model/uploadPurpose'
 
 /** 上传引用的显示名：文件名 · 用途（切换用途时同步改写） */
@@ -28,9 +28,9 @@ export function useWorkbenchUploads({ references, onAdd, onNotice }: {
     if (!onAdd || files.length === 0) return
     const existing = references.filter((ref) => ref.kind === 'upload').length
     const room = Math.max(0, MAX_UPLOADS - existing - pending)
-    const unsupported = files.filter((f) => !FILM_UPLOAD_MIME.has(f.type))
-    const accepted = files.filter((f) => FILM_UPLOAD_MIME.has(f.type)).slice(0, room)
-    if (unsupported.length) onNotice?.(`「${unsupported.map((f) => f.name).join('」「')}」不能放进成片：只支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频。`)
+    const unsupported = files.filter((f) => !isSupportedUploadAttachment({ mimeType: f.type, name: f.name }))
+    const accepted = files.filter((f) => isSupportedUploadAttachment({ mimeType: f.type, name: f.name })).slice(0, room)
+    if (unsupported.length) onNotice?.(`「${unsupported.map((f) => f.name).join('」「')}」不能放进成片：只支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频。`)
     if (files.length - unsupported.length > accepted.length) onNotice?.(`一次最多带 ${MAX_UPLOADS} 个上传文件，多出的没有添加。`)
     for (const file of accepted) {
       setPending((n) => n + 1)

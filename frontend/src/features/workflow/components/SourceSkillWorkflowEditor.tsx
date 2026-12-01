@@ -228,7 +228,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     if (unsupported.length) {
       setNotice({
         kind: 'warn',
-        text: `「${unsupported.map((f) => f.name).join('」「')}」暂不支持：可上传 PNG/JPG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕或 MD/TXT 文档。`,
+        text: `「${unsupported.map((f) => f.name).join('」「')}」暂不支持：可上传 PNG/JPG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT 字幕或 MD/TXT 文档。`,
       })
     }
     if (files.length - unsupported.length > accepted.length) {

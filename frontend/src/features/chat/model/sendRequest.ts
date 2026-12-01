@@ -10,10 +10,11 @@ export type MessageReferences = NonNullable<NonNullable<Parameters<SessionsState
 export const FILM_UPLOAD_MIME = new Set([
   'image/png', 'image/jpeg', 'image/webp', 'image/gif',
   'video/mp4', 'video/quicktime', 'video/webm',
-  'audio/mpeg', 'audio/mp3', 'audio/x-mpeg', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mp4', 'audio/x-m4a', 'audio/m4a',
+  'audio/mpeg', 'audio/mp3', 'audio/x-mpeg', 'audio/wav', 'audio/x-wav', 'audio/wave',
+  'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/flac', 'audio/x-flac', 'audio/ogg', 'audio/aac', 'audio/x-aac',
 ])
 
-const SUPPORTED_UPLOAD_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'srt', 'md', 'txt'])
+const SUPPORTED_UPLOAD_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'flac', 'ogg', 'aac', 'srt', 'md', 'txt'])
 
 /**
  * 判断上传附件是否属于后端 UploadReferences 接受的类型（含 MIME 校验 + Linux 浏览器空 MIME/字幕扩展名兜底）。
@@ -34,7 +35,7 @@ export function uploadPurposeOf(a: Pick<ComposerAttachment, 'mimeType' | 'purpos
   const name = (a.name ?? '').toLowerCase()
   if (name.endsWith('.srt') || name.endsWith('.md') || name.endsWith('.txt')) return 'information'
   if (a.purpose === 'reference') return 'reference'
-  if ((a.mimeType ?? '').startsWith('audio/') || name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a')) return 'audio'
+  if ((a.mimeType ?? '').startsWith('audio/') || name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a') || name.endsWith('.flac') || name.endsWith('.ogg') || name.endsWith('.aac')) return 'audio'
   return 'visual'
 }
 
