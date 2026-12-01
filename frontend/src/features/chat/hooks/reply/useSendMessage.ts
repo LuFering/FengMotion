@@ -15,7 +15,7 @@ import type { ConversationProps } from '@/features/chat/Conversation'
 import type { ComposerAttachment } from '@/features/chat/model/composerAttachment'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { HarnessDescriptor } from '@/api/harnesses'
-import { FILM_UPLOAD_MIME, readyAttachments, uploadReferencesOf, withProjectTarget } from '@/features/chat/model/sendRequest'
+import { isSupportedUploadAttachment, readyAttachments, uploadReferencesOf, withProjectTarget } from '@/features/chat/model/sendRequest'
 import { sendErrorText } from '@/features/chat/services/sendSupport'
 import { confirmBaseVersion, runCreationRound } from '@/features/chat/services/sendToServerSteps'
 import type { HomeAutoSendSubmitResult } from '@/features/chat/model/homeAutoSend'
@@ -103,8 +103,8 @@ export function useSendMessage(args: UseSendMessageArgs) {
       setSendError('请等待附件上传完成；上传失败的附件请移除后重新添加。')
       return 'rejected'
     }
-    if (fileAttachments.some((a) => !FILM_UPLOAD_MIME.has(a.mimeType ?? ''))) {
-      setSendError('附件只支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频，请移除其他附件。')
+    if (fileAttachments.some((a) => !isSupportedUploadAttachment(a))) {
+      setSendError('附件只支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕与 MD/TXT 文档，请移除其他附件。')
       return 'rejected'
     }
     if (activeIsServer) {

@@ -174,6 +174,28 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
       {/* 技能选择：与首页、工作台同一控件；没有已启用的技能时整行不出现 */}
       <div className="fm-skill-row"><SkillPicker choiceKey={props.activeSessionId} projectId={activeThread?.projectId} disabled={pending || submitting || Boolean(creationRun)} /></div>
       <LeiBoxComposer
+        /* 接管输入框左下「+」按钮：官方 Shadow DOM 里的「+」只弹系统框不回传文件，
+           必须通过 addMenu 接到本页的 fileRef/imageRef → useComposerFiles 真实上传（/api/uploads）。 */
+        addMenu={[
+          {
+            id: 'upload-file',
+            label: attachments.some((a) => a.uploading) ? '正在上传文件…' : '上传音频 / 视频 / 图片 / 字幕',
+            disabled: pending || submitting || Boolean(creationRun) || needsSession || attachments.some((a) => a.uploading),
+            onSelect: () => fileRef.current?.click(),
+          },
+          {
+            id: 'upload-image',
+            label: '上传图片',
+            disabled: pending || submitting || Boolean(creationRun) || needsSession || attachments.some((a) => a.uploading),
+            onSelect: () => imageRef.current?.click(),
+          },
+          ...(attachments.length > 0 ? [{
+            id: 'clear-attachments',
+            label: '清空附件',
+            disabled: pending || submitting || Boolean(creationRun),
+            onSelect: () => setAttachments([]),
+          }] : []),
+        ]}
         /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
         placeholder={needsSession ? '先创建或选择对话，再写下制作需求…' : composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}
         harnesses={composerHarnesses}

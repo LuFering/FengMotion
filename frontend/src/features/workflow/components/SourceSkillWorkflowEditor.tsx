@@ -34,7 +34,7 @@ import { workflowService, type WorkflowDef } from '@/features/workflow/services/
 import { WorkflowProjectApplication } from '@/features/workflow/components/WorkflowProjectApplication'
 import { useSourceSkillWorkflow } from '@/features/workflow/hooks/useSourceSkillWorkflow'
 import { useProjects } from '@/features/project/hooks/useProjects'
-import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
+import { FILM_UPLOAD_MIME, isSupportedUploadAttachment } from '@/features/chat/model/sendRequest'
 import { defaultUploadPurpose, UPLOAD_PURPOSE_LABEL } from '@/features/chat/model/uploadPurpose'
 import {
   briefInstruction,
@@ -84,7 +84,7 @@ function stepFileExtension(name: string): string {
 }
 
 function isSupportedStepFile(file: File): boolean {
-  return FILM_UPLOAD_MIME.has(file.type) || DOC_EXTENSIONS.has(stepFileExtension(file.name))
+  return isSupportedUploadAttachment({ mimeType: file.type, name: file.name })
 }
 
 function purposeTagText(purpose: string | undefined, name: string): string {

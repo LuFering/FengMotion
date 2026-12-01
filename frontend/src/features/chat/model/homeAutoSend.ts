@@ -10,7 +10,7 @@
  * 改工程按用途放进 public/uploads/，只提问一律按「仅参考」放进 reference-uploads/，
  * 两种模式收的类型相同，所以这里不按模式分开判断。
  */
-import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
+import { isSupportedUploadAttachment } from '@/features/chat/model/sendRequest'
 
 /** 一次待自动发送：在消费交接时登记，发送结束（成功或停下）后清掉。 */
 export interface HomeAutoSendPending {
@@ -117,8 +117,8 @@ export function decideHomeAutoSend(pending: HomeAutoSendPending | null, env: Hom
   if (!filesArrivedNow) return { kind: 'wait', filesArrived: false, waitingFor: 'upload' }
   if (files.some((a) => a.uploading || !a.fileId)) return { kind: 'wait', filesArrived: true, waitingFor: 'upload' }
   if (files.length > 0 && !env.isServerSession) return { kind: 'stop', reason: '当前对话未保存到项目，附件无法随消息发送' }
-  const unsupported = files.find((a) => !FILM_UPLOAD_MIME.has(a.mimeType ?? ''))
-  if (unsupported) return { kind: 'stop', reason: `附件「${unsupported.name ?? '文件'}」不是支持的格式（PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频）` }
+  const unsupported = files.find((a) => !isSupportedUploadAttachment(a))
+  if (unsupported) return { kind: 'stop', reason: `附件「${unsupported.name ?? '文件'}」不是支持的格式（PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A 音频、SRT 字幕、MD/TXT 文档）` }
   if (env.busy.settling) return { kind: 'wait', filesArrived: true, waitingFor: 'busy' }
   return { kind: 'send', text: env.draftText }
 }

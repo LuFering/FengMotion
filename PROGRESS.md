@@ -6,6 +6,12 @@
 
 ## 当前状态
 
+### 2026-12-01 · 修复对话页输入框「+」附件未接线与音频/字幕格式兜底
+
+- 根因定位：实测后台日志显示对话页发送消息时 `attachments_json=null` 且无上传请求。排查确认 `ConversationComposerSeat.tsx` 未向 `LeiBoxComposer` 传入 `addMenu`，点击输入框左下「+」触发的是官方 Shadow DOM 假按钮（弹系统文件框但不向包装层回传文件）。
+- 源码已改：`ConversationComposerSeat.tsx` 为 `LeiBoxComposer` 接入 `addMenu`（上传音频/视频/图片/字幕、上传图片、清空附件），直连 `fileRef`/`imageRef` → `useComposerFiles` → `/api/uploads`；`sendRequest.ts` 新增 `isSupportedUploadAttachment` 并在 `useSendMessage.ts`、`homeAutoSend.ts`、`SourceSkillWorkflowEditor.tsx` 统一复用，兼容音频 MIME 别名、`.srt` 字幕与 `.md/.txt` 资料文档。
+- 验证与部署：`tsc -b`、`oxlint`（0 error）、`vite build`、全量前端单测 549/549 已通过；已同步更新 Linux 桌面安装 `dist`（逐文件 SHA-256 一致），未推送远端。
+
 ### 2026-12-01 · 三套外部技能端到端步骤执行能力补齐
 
 - 后端源码已改：
