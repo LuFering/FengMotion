@@ -200,6 +200,8 @@ export async function runCreationRound(
         projectId: activeThread.projectId, intent:text.trim(), references:creationReferences as any,
         previewImage:validPreviewImg, baseVersion:targetSnapshot?.version ?? undefined,
         correction:correctionText, requestId:reqId, sessionId, userMessageId:saved.id,
+        /* Live-First：默认产出可立即在工作台实时预览的工程草稿，满意后再由用户显式导出 MP4，避免盲等 30 分钟离线渲染 */
+        outputMode: 'draft',
         selection:{harness:selectedHarness?.id ?? harnessId,model:effectiveModel,reasoningEffort:effectiveEffort ?? undefined},
         /* 技能选择按会话记（输入框旁的「技能」下拉；首页选的已转到这个会话）。自动不带字段。 */
         ...skillRequestField(getSkillChoice(sessionId)),

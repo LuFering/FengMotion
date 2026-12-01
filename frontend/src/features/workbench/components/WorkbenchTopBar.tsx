@@ -135,9 +135,10 @@ export function WorkbenchTopBar({
   const isHistorical = standing === 'historical'
   const isOlderThanKnown = standing === 'older_than_known'
 
-  // 没有预览时绝不虚构“v1”，显示为“无版本”
+  // 没有成片且无实时工程时绝不虚构“v1”，显示为“无版本”；有实时工程时标明“实时草稿”
   const hasVersion = Boolean(viewedPreview)
-  const currentVersionLabel = versionBadgeLabel(viewedPreview)
+  const hasStage = hasVersion || liveFrame || Boolean(draft?.dirty)
+  const currentVersionLabel = hasVersion ? versionBadgeLabel(viewedPreview) : (liveFrame ? '实时草稿' : '无版本')
   const isGuidesActive = overlayGuides.safeArea || overlayGuides.thirds || overlayGuides.mediaFacts
 
   const naturalWidth = mediaElement ? (mediaElement instanceof HTMLVideoElement ? mediaElement.videoWidth : mediaElement.naturalWidth) : 0
@@ -172,8 +173,8 @@ export function WorkbenchTopBar({
     <header className="wb-topbar" ref={headerRef} data-compact={compact || undefined} data-icon-only={iconOnly || undefined} aria-label="编辑台工具">
       <div className="wb-topbar-row">
         <div className="wb-topbar-group wb-topbar-left">
-          {/* ── 画面工具 ── 有画面才显示；对比时收起（对比视图里只看不指认） */}
-          {hasVersion && !comparison && (
+          {/* ── 画面工具 ── 有成片或实时预览才显示；对比时收起（对比视图里只看不指认） */}
+          {hasStage && !comparison && (
             <div className="wb-topbar-cluster" role="group" aria-label="画面工具">
               <TopBarTools
                 aiModifyTargetCapability={aiModifyTargetCapability}
@@ -192,13 +193,13 @@ export function WorkbenchTopBar({
               />
               {/* 元素列表只属于成片模式；实时模式保留同宽占位，后面的按钮不错位 */}
               <span className="wb-topbar-slot" aria-hidden={live.on || undefined}>
-                {!live.on && <TopBarElements inspector={elementInspector} fps={timelineFps} suppressTooltip={isAnyMenuOpen} />}
+                {!live.on && hasVersion && <TopBarElements inspector={elementInspector} fps={timelineFps} suppressTooltip={isAnyMenuOpen} />}
               </span>
             </div>
           )}
-          {hasVersion && !comparison && <span className="wb-topbar-divider" aria-hidden="true" />}
+          {hasStage && !comparison && <span className="wb-topbar-divider" aria-hidden="true" />}
 
-          {/* ── 版本 ── 空项目也留着（显示「无版本」占位） */}
+          {/* ── 版本 ── 空项目也留着（显示「无版本」或「实时草稿」） */}
           <div className="wb-topbar-cluster" role="group" aria-label="版本">
             <TopBarVersionMenu
               availableVisuals={availableVisuals}
@@ -216,7 +217,7 @@ export function WorkbenchTopBar({
               versionMenuOpen={versionMenuOpen}
               viewedPreview={viewedPreview}
             />
-            {hasVersion && !comparison && (
+            {hasStage && !comparison && (
               <TopBarLiveToggle live={live.on} available={live.available} status={live.status} message={live.message}
                                 onChange={live.onChange} suppressTooltip={isAnyMenuOpen} />
             )}
@@ -237,20 +238,20 @@ export function WorkbenchTopBar({
           </div>
 
           {/* ── 交付 ── */}
-          {hasVersion && <span className="wb-topbar-divider" aria-hidden="true" />}
-          {hasVersion && (
+          {hasStage && <span className="wb-topbar-divider" aria-hidden="true" />}
+          {hasStage && (
             <div className="wb-topbar-cluster" role="group" aria-label="交付">
               {draft?.dirty && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button type="button" className="wb-topbar-render" disabled={draft.busy} onClick={draft.onRender}
-                            aria-label="工作稿有未出片的改动，出片生成新版本">
+                            aria-label={hasVersion ? '工作稿有未出片的改动，出片生成新版本' : '实时预览满意后，导出 MP4 成片'}>
                       <span className="wb-topbar-render-dot" aria-hidden="true" />
-                      {!iconOnly && <span className="wb-topbar-render-note">未出片</span>}
-                      <span className="wb-topbar-render-btn">{draft.busy ? '出片中…' : '出片'}</span>
+                      {!iconOnly && <span className="wb-topbar-render-note">{hasVersion ? '未出片' : '实时预览'}</span>}
+                      <span className="wb-topbar-render-btn">{draft.busy ? '导出中…' : hasVersion ? '出片' : '导出 MP4'}</span>
                     </button>
                   </TooltipTrigger>
-                  {!isAnyMenuOpen && <TooltipContent side="bottom" sideOffset={6}>工作稿有还没出片的改动；出片会生成新版本</TooltipContent>}
+                  {!isAnyMenuOpen && <TooltipContent side="bottom" sideOffset={6}>{hasVersion ? '工作稿有还没出片的改动；出片会生成新版本' : '当前为 0 等待实时预览；确认满意后点击离线渲染导出 MP4'}</TooltipContent>}
                 </Tooltip>
               )}
               {sceneEdit?.allowed && !compact && (

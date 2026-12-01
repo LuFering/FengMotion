@@ -690,15 +690,23 @@ public class ProjectCreationService {
             }
 
             if (draftOnly) {
+                JsonNode conclusion = renderConclusion(CreateOutcome.EDITED, null, null, EDITED_MESSAGE);
+                if (!agentResult.sketches().isEmpty() && conclusion instanceof com.fasterxml.jackson.databind.node.ObjectNode obj) {
+                    obj.put("requestId", requestId);
+                    var list = obj.putArray("sketches");
+                    for (var sketch : agentResult.sketches()) {
+                        list.addObject().put("id", sketch.id()).put("label", sketch.label()).put("description", sketch.description());
+                    }
+                }
                 boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
-                        withSkill(renderConclusion(CreateOutcome.EDITED, null, null, EDITED_MESSAGE), agentResult.skill()));
+                        withSkill(conclusion, agentResult.skill()));
                 creationStates.write(root, creationStates.state(CreateOutcome.EDITED, intent, reply,
                         effectiveRefs, null, null, null, requestId, "edited", saved));
                 if (requestId != null && !requestId.isBlank()) {
                     creationTasks.updateCompleted(requestId, CreateOutcome.EDITED, "edited", reply, null, null, saved);
                 }
                 return new CreateOutcome(CreateOutcome.EDITED, reply, agentResult.elapsedMs(),
-                        null, null, null, resources.resolved(), null, agentResult.stillsUsed(), null, agentResult.skill());
+                        null, null, null, resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill());
             }
 
             /* 出片前检查回灌一次后仍渲染不出来：不再跑注定失败的整片渲染，直接以白话原因结束。

@@ -64,6 +64,9 @@ public class ProjectWorkflowBindingService {
 
     public record Request(String workflowId, String workflowName, String skillId) { }
 
+    /** 项目尚未绑定步骤工作流、但已选用多步外部视频技能时的轻量候选信息（只读）。 */
+    public record CandidateSkill(String skillId, String skillName, int stepCount, long integrationRevision, boolean ready, String reason) { }
+
     /** available 每次读取重新核对；其余字段是绑定时由已保存工作流和 catalog 确认的来源快照。 */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Binding(String workflowId, String workflowName, String skillId, String name, String source,
@@ -81,6 +84,129 @@ public class ProjectWorkflowBindingService {
     public Binding read(String projectId) {
         try (var activity = operations.participate(projectId)) {
             return readStored(requireRoot(projectId)).map(binding -> availability(projectId, binding)).orElse(null);
+        }
+    }
+
+    /**
+     * 只读探测：当项目尚未绑定步骤工作流时，查看是否已选用某外部多步视频技能（优先入参，否则读 .fengmotion/skill-choice.json），
+     * 供工作台决定是否展示「进入导演分步工作流」入口，不写磁盘、不触发制作。
+     */
+    public Optional<CandidateSkill> candidateSkill(String projectId, String requestedSkillId) {
+        try (var activity = operations.participate(projectId)) {
+            Path root = requireRoot(projectId);
+            if (readStored(root).isPresent()) return Optional.empty();
+            String skillId = (requestedSkillId != null && !requestedSkillId.isBlank())
+                    ? requestedSkillId.strip() : readChosenSkillId(root).orElse(null);
+            if (skillId == null || !SkillCatalog.validId(skillId)) return Optional.empty();
+            var skillOpt = catalog.find(skillId);
+            if (skillOpt.isEmpty()) return Optional.empty();
+            var skill = skillOpt.get();
+            if (skill.builtin() || !skill.enabled() || integrations == null) return Optional.empty();
+            try {
+                var desc = integrations.read(skill.id());
+                if (desc == null || !"video".equals(desc.spec().path("purpose").asText())) return Optional.empty();
+                int steps = desc.spec().path("steps").isArray() ? desc.spec().path("steps").size() : 0;
+                if (steps < 2) return Optional.empty();
+                boolean ready = "checked".equals(desc.status()) && desc.executionReady();
+                String reason = ready ? null : "该技能的接入说明尚未通过运行条件检查";
+                return Optional.of(new CandidateSkill(skill.id(), skill.name(), steps, desc.revision(), ready, reason));
+            } catch (RuntimeException ignored) {
+                return Optional.empty();
+            }
+        }
+    }
+
+    /**
+     * 在工作台直接按技能激活多步工作流：若尚未有对应已保存工作流文档则自动落盘一份同源工作流并写入绑定凭据，
+     * 使工作台导演条与左侧「工作流」画布共用同一份真实步骤台账（幂等）。
+     */
+    public Binding activateSkill(String projectId, String requestedSkillId) {
+        operations.acquireIdleConfiguration(projectId);
+        try {
+            requireIdle(projectId);
+            Path root = requireRoot(projectId);
+            String skillId = (requestedSkillId != null && !requestedSkillId.isBlank())
+                    ? requestedSkillId.strip() : readChosenSkillId(root).orElse(null);
+            if (skillId == null || !SkillCatalog.validId(skillId)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "请先选择一个多步视频技能");
+            }
+            var skill = catalog.find(skillId).orElseThrow(() -> unavailable("来源技能已删除或不存在，请重新选择"));
+            requireEnabled(skill);
+            requireSkillFiles(skill);
+            if (integrations == null) throw unavailable("接入说明服务不可用");
+            var currentDesc = integrations.read(skill.id());
+            if (currentDesc == null) throw unavailable("该技能还没有接入说明");
+            var description = integrations.requireExecutable(skill.id(), currentDesc.revision());
+            if (!"video".equals(description.spec().path("purpose").asText())) {
+                throw mismatch("辅助技能请通过检索用于制作，不作为项目唯一的步骤流程");
+            }
+            if (!description.spec().path("steps").isArray() || description.spec().path("steps").isEmpty()) {
+                throw mismatch("该技能接入说明未定义可执行步骤");
+            }
+            Binding previous = readStored(root).orElse(null);
+            if (previous != null && skill.id().equals(previous.skillId())
+                    && Objects.equals(previous.integrationRevision(), description.revision())) {
+                Binding checked = availability(projectId, previous);
+                if (checked.available()) return checked;
+            }
+            // 复用本项目下已有的同源同修订工作流，没有则创建一份真实工作流文档，确保工作流画布与工作台完全同源。
+            String workflowId = null;
+            String workflowName = skill.name() + "工作流";
+            for (var doc : documents.list("workflow", projectId, 200)) {
+                if (doc.deleted()) continue;
+                JsonNode wf = doc.data();
+                if (skill.id().equals(wf.path("sourceSkillId").asText())
+                        && Objects.equals(description.revision(), integrationRevisionOrNull(wf))
+                        && skill.commitSha().equals(wf.path("sourceSkillMeta").path("commitSha").asText())) {
+                    workflowId = doc.id();
+                    String existingName = wf.path("name").asText("").strip();
+                    if (!existingName.isBlank()) workflowName = existingName;
+                    break;
+                }
+            }
+            if (workflowId == null) {
+                workflowId = "wf-skill-" + UUID.randomUUID();
+                var wfNode = json.createObjectNode();
+                wfNode.put("id", workflowId);
+                wfNode.put("name", workflowName);
+                wfNode.put("description", "由工作台按来源技能「" + skill.name() + "」接入步骤自动建立");
+                wfNode.put("projectId", projectId);
+                wfNode.put("sourceSkillId", skill.id());
+                wfNode.put("sourceIntegrationRevision", description.revision());
+                var meta = wfNode.putObject("sourceSkillMeta");
+                meta.put("packageId", skill.packageId());
+                meta.put("source", skill.source());
+                meta.put("commitSha", skill.commitSha());
+                meta.put("skillPath", skill.skillPath());
+                wfNode.put("updatedAt", Instant.now().toString());
+                documents.put("workflow", workflowId, projectId, 0, wfNode, false);
+            }
+            Binding next = new Binding(workflowId, workflowName, skill.id(), skill.name(), skill.source(),
+                    skill.commitSha(), skill.skillPath(), skill.packageId(), Instant.now().toString(),
+                    true, null, description.revision());
+            write(root, next);
+            return next;
+        } finally {
+            operations.release(projectId);
+        }
+    }
+
+    private static Long integrationRevisionOrNull(JsonNode workflow) {
+        JsonNode value = workflow.path("sourceIntegrationRevision");
+        return value.isIntegralNumber() && value.canConvertToLong() && value.asLong() >= 1 ? value.asLong() : null;
+    }
+
+    private static Optional<String> readChosenSkillId(Path root) {
+        Path file = root.resolve(".fengmotion").resolve("skill-choice.json");
+        try {
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(file) || Files.size(file) > 8192) {
+                return Optional.empty();
+            }
+            JsonNode node = JSON.readTree(Files.readString(file));
+            String id = node.path("skillId").asText("").strip();
+            return id.isBlank() ? Optional.empty() : Optional.of(id);
+        } catch (IOException | RuntimeException ignored) {
+            return Optional.empty();
         }
     }
 

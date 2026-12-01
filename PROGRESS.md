@@ -6,6 +6,16 @@
 
 ## 当前状态
 
+### 2026-12-01 · 打通 Live-First 实时预览与工作台导演分步审看体验
+
+- 实测复盘根因：`Call You Tonight` 全流程实测显示 15:31–15:55（24 分钟）Agent 闷头跑完所有步骤未经视觉审核，紧接着 15:56–16:26（29 分 50 秒）在用户一眼未看前自动离线硬渲 4:10 167 MB MP4；根源在于工作台 `liveEligible` 与 `MonitorVisual` 锁死必须先有 `v1` MP4 才能开实时预览、对话/工作台默认走自动硬渲、以及多步技能工作流（`music-mv` 10 步）与工作台割裂；另发现拖动大视频 Range 断连触发 `ApiExceptionHandler` 刷屏 `ERROR`。
+- 源码已改：
+  - **Live-First 实时优先（打破 `v1` MP4 死锁）**：`Workbench.tsx`、`MonitorVisual.tsx` 与 `WorkbenchTopBar.tsx` 解锁无成片态实时工程预览——只要 `filmProject?.ready`（代码写完即就绪），0 等待直接挂载 `LiveStage` 实时播放、拖动、暂停框选局部修改并热刷新；顶栏无成片态显示「实时草稿」并开放画面工具与「导出 MP4」主按钮；工作台实时模式与对话页 `sendToServerSteps.ts` 默认走 `outputMode: 'draft'`，满意后由用户显式点「导出 MP4」再跑离线渲染。
+  - **多步技能融入工作台（导演阶段条 + 主舞台审看拍板）**：后端 `ProjectWorkflowBindingService`、`SkillWorkflowService` 与 `SkillWorkflowController` 新增只读候选探测 `GET /skill-workflow/candidate` 与一键同源激活 `POST /skill-workflow/activate`（与工作流画布共用 `.fengmotion/workflow-binding.json` 与 `LocalStateStore` 工作流文档）；前端新增 `useWorkbenchDirectorFlow.ts`、`DirectorStepBar.tsx`（单行 38px 轨道 + 确认点菱形标 +「步骤审看 | 实时画面」切换）、`DirectorStagePanel.tsx`（全画幅大图/视频/音频/文档审看 + 多图缩略胶片条 + 底部固定「满意，进入下一步 / 不满意，提意见重做 / 附素材运行 / 跳过可选步」拍板栏）及 `workbench-director.css`。
+  - **后端草稿样张与流断连清理**：`SourceDraftService` 与 `ProjectCreationService` 在非步骤 `draftOnly` 模式下同样收集并持久化方向样张 `sketches`；`ApiExceptionHandler` 对 `AsyncRequestNotUsableException` / 客户端 Range 断连降级为 `debug` 不再刷 `ERROR` 栈。
+- 已通过：后端 8 组定向回归（`ProjectWorkflowBindingServiceTest`、`SkillWorkflowServiceTest`、`SkillWorkflowApiIntegrationTest`、`SkillWorkflowEndToEndPipelinesTest`、`AskRoundEndingTest`、`SourceDraftServiceTest`、`CreationProgressFramesTest`、`ModuleLayoutTest`）59/59 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 error）、`vite build`、全量单测 554/554（含新增 `director-live-first.test.mjs`）通过；`impeccable detect --json` 0 条告警；Playwright 隔离样式三主题（`dark`/`light` 含展开修改意见/`tactile`）+ `720px` 窄窗截图 0 `pageerror`、0 横向溢出并已目视核对。
+- 未验证边界与部署状态：后端全量 `mvn test`、重启桌面端后用真实多步技能从 0 走到实时预览并导出 MP4、Windows/macOS 均未执行；已通过零删除备份同步更新 Linux 桌面安装（JAR SHA-256 `44515c10904bf422a1ea3812f7bfcfd189a0e69e6c624add97875035e35a95d5`、`dist` 4055 个文件逐文件哈希一致），用户重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-01 · 制作过程优化：去 20 分钟硬超时、实时过程画廊与外部技能全路径保稿
 
 - 根因定位：实测 `music-mv` 创作日志暴露三处体验与可靠性缺陷：① 后端 `agent-timeout-seconds: 1200`（20 分钟）与前端 `CREATE_TIMEOUT_MS`（25 分钟）会在 Agent 活跃创作与多轮自检中途强切；② `CreationProgressFrames` 硬编码只扫 `qa/passes/<数字>/frame-<数字>.png`，导致外部技能生成的 `character-sheet.png`、`sketches/01.png`～`06.png` 无法显示，工作台右侧干等 20 分钟一片灰；③ `SourceDraftService` 仅在 10 步画布模式启用 `SkillWorkspaceFiles`，普通对话页与超时保稿 `keepDraft()` 均漏写回外部技能工作目录，导致 20 分钟写出的 `mv/` 与样图随临时副本清空。

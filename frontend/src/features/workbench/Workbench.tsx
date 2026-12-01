@@ -64,6 +64,11 @@ import { useWorkflowDecisions } from '@/features/workbench/hooks/review/useWorkf
 import { StepBackDialog } from '@/features/workbench/components/StepBackDialog'
 import { stepBackTarget } from '@/features/workbench/model/stepBackVersion'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
+import { useWorkbenchDirectorFlow } from '@/features/workbench/hooks/stage/useWorkbenchDirectorFlow'
+import { DirectorStepBar } from '@/features/workbench/components/director/DirectorStepBar'
+import { DirectorStagePanel } from '@/features/workbench/components/director/DirectorStagePanel'
+import { useActiveCreation } from '@/features/workbench/hooks/stage/useActiveCreation'
+import { progressFrameCaption } from '@/features/chat/model/creationTurn'
 
 export interface WorkbenchProps {
   chat: ChatState
@@ -318,12 +323,37 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
 
   const { sceneFilmMeta, viewedPreview, viewedStanding, projectName, totalFrames, switchOpen, switchRef, setSwitchOpen, setSelectedVisual, setSelectedStageVisual, selectedArtifact, selectedVisual, monitorProblems } = useVisualSelection({ capturedPreview, catalog, outline, projectId, projectVersion, references, regionStart, sceneVersions, selectedArtifactId, sessionDraft, setNotice, setPreviewDuration, setPreviewFailed, setPreviewLocation, setPreviewReady, setReferences, setRegionMode, setRegionRect, stage, stageLead, workflowsSnapshot })
 
-  /* 实时画面：看当前版本时运行工程源码（见 frontend/live-preview）；历史版本、对比、编辑器模式仍放成片 */
+  /* 实时画面（Live-First）：只要工程源码就绪（即使尚无 v1 MP4）或看当前最新版本，都直接运行工程源码实时预览；
+     历史版本、对比、编辑器模式仍放成片。 */
   const [liveMode, setLiveMode] = useState(true)
-  const liveEligible = viewedPreview?.media === 'video' && (!stageLead || viewedPreview.id === stageLead.id) && !comparison && !editMode
+  const hasLiveDraft = Boolean(filmProject?.ready) && !comparison && !editMode
+  const liveEligible = (hasLiveDraft || (viewedPreview?.media === 'video' && (!stageLead || viewedPreview.id === stageLead.id))) && !comparison && !editMode
   const live = useLivePreview({ projectId, enabled: liveMode && liveEligible })
   /* 实时画面跑起来就算「预览就绪」：引用当前帧、框选这类能力不该因为没挂成片视频而被禁用 */
   const liveFrameReady = liveMode && liveEligible && live.active && !!live.meta
+
+  /* 导演分步工作流：绑定或检测到多步外部技能（如 music-mv 10 步）时直接融入工作台，无需跳页 */
+  const directorFlow = useWorkbenchDirectorFlow({
+    projectId,
+    boundSessionId,
+    hasLiveOrFilm: Boolean(viewedPreview || filmProject?.ready),
+    selection: submissionEngine,
+    onWorktreeChanged: () => {
+      setRunsTick((n) => n + 1)
+      rereadRuns()
+    },
+  })
+  const activeCreation = useActiveCreation(projectId)
+  const directorNow = Date.now()
+  const directorProgressFrame = activeCreation?.frame && activeCreation.frameUrl
+    ? { url: activeCreation.frameUrl, caption: progressFrameCaption(activeCreation.frame, directorNow) }
+    : null
+  const directorProgressFrames = (activeCreation?.frames ?? []).map((item) => ({
+    key: item.key,
+    url: item.url,
+    caption: progressFrameCaption(item.meta, directorNow),
+    shortLabel: item.meta.label?.trim() || `第 ${Math.max(1, item.meta.pass)} 轮`,
+  }))
   const { setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, adjustPendingConfirm, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability, sequenceMovePending } = useTimelineManifest({ backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady: previewReady || liveFrameReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, viewedPreview, viewedStanding })
   /* 新版本可能在播放器已经 ready 后才进入视图；不依赖 onReady 事件的触发顺序。 */
   const { toggleProblem } = useProblemTracking({ capturedPreview, pendingPlayback, pendingReviewLocate, previewMediaRef, previewReady, projectId, range, rangeVisual, references, sessionDraft, setExpandedProblemId, setLoopSpan, setNotice, setPendingPlayback, setPendingReviewLocate, setPreviewDuration, setPreviewLocation, setPreviewReady, setPreviewTime, setReferences, setSequenceMovePending, viewedPreview })
@@ -408,7 +438,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
    * @param span   只看这几秒（「按时间段修改」入口传进来）；不传就是整条片子的意见
    * @returns 是否已成功提交
    */
-  const { submitRealModify, submitTimeSpan } = useRealModify({ draftOnly: liveMode && liveEligible, buildRequest, capturedPreview, chat, constraints, correctionAttempt, currentSceneState, ensureBoundSession, filmProject, focusFeedback, pendingSubmissionRef, previewDuration, previewMediaRef, projectId, projectVersionLead, realModifyBusy, realRenderBusy, refreshCurrentScene, remoteCreationBusy, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setBottomTab, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyBusy, setRealModifyError, setSelectedArtifactId, setSelectedVisual, setSourceCreationBusy, setUnsavedReplies, setUsedResources, sourceOperation, submissionEngine, tasks, threads, updatePendingSubmission, viewedPreview })
+  /* Live-First：实时模式下修改/首次创作一律优先产出可实时预览的工作稿，满意后再手动点「导出 MP4」，不再默认盲渲 30 分钟 */
+  const { submitRealModify, submitTimeSpan } = useRealModify({ draftOnly: liveMode && !comparison && !editMode, buildRequest, capturedPreview, chat, constraints, correctionAttempt, currentSceneState, ensureBoundSession, filmProject, focusFeedback, pendingSubmissionRef, previewDuration, previewMediaRef, projectId, projectVersionLead, realModifyBusy, realRenderBusy, refreshCurrentScene, remoteCreationBusy, rereadRuns, review, sceneVersions, setAgentReply, setAwaitingActive, setBottomTab, setComparison, setCurrentSceneState, setExecutionPhase, setNotice, setPendingPlayback, setRealModifyBusy, setRealModifyError, setSelectedArtifactId, setSelectedVisual, setSourceCreationBusy, setUnsavedReplies, setUsedResources, sourceOperation, submissionEngine, tasks, threads, updatePendingSubmission, viewedPreview })
 
   /**
    * 提交修改：优先真实后端，只有用户显式选择演示才走 Mock。
@@ -614,8 +645,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             currentTime={previewTime}
             /* 运行中状态改到画面外顶边一行（WorkbenchMonitor 的状态行），顶栏不再放任务菜单 */
             /* 与原来画面角上的判定同源：工作稿状态优先，读不到时看本次预览写回过几处 */
-            draft={liveFrameReady
-              ? { dirty: live.worktree?.dirty ?? live.edits > 0, busy: realRenderBusy || realModifyBusy || live.commit.pending, onRender: () => void submitProjectRender() }
+            draft={liveFrameReady || filmProject?.ready
+              ? { dirty: !viewedPreview || (live.worktree?.dirty ?? live.edits > 0), busy: realRenderBusy || realModifyBusy || live.commit.pending, onRender: () => void submitProjectRender() }
               : null}
             capturing={frameCapture.busy}
             onRegionHint={() => {
@@ -632,6 +663,12 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
               label: stepBack.ok ? `回到上一版（v${stepBack.target}）` : '回到上一版',
               onOpen: () => { if (!stepBack.ok) return; sceneVersions.clearFailure(); setStepBackPending({ target: stepBack.target, current: stepBack.current }) },
             }}
+          />
+
+          <DirectorStepBar
+            flow={directorFlow}
+            hasLiveOrFilm={Boolean(viewedPreview || filmProject?.ready)}
+            onOpenWorkflowPage={() => onNavigate('methods')}
           />
 
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
@@ -667,6 +704,16 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
                           onLocate={(id) => selectScene(id)}
                           onReference={() => referenceArtifact(selectedArtifact)}
                           onClose={() => setSelectedArtifactId(null)} />
+          ) : directorFlow.state && directorFlow.stageMode === 'director' ? (
+            <DirectorStagePanel
+              projectId={projectId}
+              flow={directorFlow}
+              progressFrame={directorProgressFrame}
+              progressFrames={directorProgressFrames}
+              onOpenLive={() => directorFlow.setStageMode('live')}
+              onExportMp4={() => void submitProjectRender()}
+              renderBusy={realRenderBusy || realModifyBusy}
+            />
           ) : (
             <WorkbenchMonitor
               onStopTask={cancelTaskAndHold}

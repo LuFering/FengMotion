@@ -86,15 +86,15 @@ export function MonitorVisual({ inspector, live, liveStage, progressFrame, progr
     <div className="fw-mon-visual" data-live-standby={standby || undefined}>
       {/* 属性小窗挂到 body 上；放在画面框外面，React 事件沿组件树冒泡时不会被当成点画面 */}
       {viewedPreview && liveStage !== 'live' && <ElementInspectorPopover inspector={inspector} fps={timelineFps || 30} />}
-      {/* 实时画面：运行工程源码；点选、悬停在预览窗口里处理（见 LiveStage）。始终挂在这一格，切换成片 / 实时时 iframe 不重新加载 */}
-      {live && viewedPreview && (
+      {/* 实时画面（Live-First）：只要工程源码就绪（即使尚无成片 MP4）即运行源码实时播放；切换成片/实时不重载 iframe */}
+      {live && (viewedPreview || liveStage === 'live') && (
         <div className="fw-stage fw-stage-frame fw-stage-live" ref={standby ? undefined : stageRef}
              data-standby={standby || undefined} aria-hidden={standby || undefined} inert={standby}>
           <LiveStage live={live} onAskAi={askAiLive} busy={workbenchBusy} fallbackRatio={liveFallbackRatio}
                      onRender={() => void submitProjectRender()} renderBusy={realRenderBusy || realModifyBusy} />
         </div>
       )}
-      {live && viewedPreview && !standby ? null : selectedVisual && !viewedPreview ? (
+      {live && (viewedPreview || liveStage === 'live') && !standby ? null : selectedVisual && !viewedPreview ? (
         <MonitorMediaPreview key={selectedVisual.id} item={selectedVisual} />
       ) : viewedPreview ? (
         /* 这次制作做出来的那一档画面（测试帧 / 试片 / 粗略整片 / 整片）。

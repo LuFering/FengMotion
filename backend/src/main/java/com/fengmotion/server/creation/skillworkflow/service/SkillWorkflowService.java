@@ -146,6 +146,15 @@ public class SkillWorkflowService {
     /** 已写台账、还没提交成功的作业身份（进程内）。GET 看到 running 但在这里为空 = 进程重启后的孤儿，按中断处理。 */
     private final java.util.concurrent.ConcurrentHashMap<String, Long> reservedNotSubmitted = new java.util.concurrent.ConcurrentHashMap<>();
 
+    public java.util.Optional<ProjectWorkflowBindingService.CandidateSkill> candidate(String projectId, String skillId) {
+        return bindings.candidateSkill(projectId, skillId);
+    }
+
+    public SkillWorkflowState activate(String projectId, String skillId) {
+        bindings.activateSkill(projectId, skillId);
+        return read(projectId);
+    }
+
     private ReentrantLock ledgerLock(String projectId) {
         return ledgerLocks.computeIfAbsent(projectId, key -> new ReentrantLock());
     }

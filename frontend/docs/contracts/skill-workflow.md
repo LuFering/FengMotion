@@ -1,12 +1,16 @@
 # 技能步骤运行（skill-workflow）
 
-> 前端客户端：`src/api/skillWorkflow.ts`；界面：`features/workflow/components/SourceSkillWorkflowEditor.tsx`。
+> 前端客户端：`src/api/skillWorkflow.ts`；界面：`features/workflow/components/SourceSkillWorkflowEditor.tsx`、`features/workbench/components/director/DirectorStepBar.tsx`、`DirectorStagePanel.tsx`。
 > 后端：`backend/.../creation/skillworkflow/api/SkillWorkflowController.java`（`/api/projects/{projectId}/skill-workflow`）。
 > 状态口径：步骤提交完成不代表作品质量通过，确认针对本次产物版本。
 
-## 1. 读取
+## 1. 读取与工作台激活
 
 `GET /api/projects/{projectId}/skill-workflow` → `SkillWorkflowState`（`Cache-Control: no-store`）
+
+工作台候选探测与一键激活：
+- `GET /api/projects/{projectId}/skill-workflow/candidate?skillId=...` → `SkillWorkflowCandidate | null`（纯只读：未绑定步骤工作流时，按入参或 `.fengmotion/skill-choice.json` 检查是否选用了多步外部视频技能，未命中返回 `null`，不写磁盘、不报 409）。
+- `POST /api/projects/{projectId}/skill-workflow/activate`（请求体可选 `{ "skillId": "..." }`）→ `SkillWorkflowState`（幂等：校验技能可执行后复用或落盘同源 `LocalStateStore` 工作流文档并写 `.fengmotion/workflow-binding.json`，使工作台导演阶段条与工作流画布共用同一份真实步骤台账）。
 
 批量列表摘要：`GET /api/skill-workflows/summaries?projectIds=p1,p2,...` → `{ "items": SkillWorkflowSummary[] }`（`Cache-Control: no-store`）。纯只读，供工作流列表卡片展示多个关联项目的真实步骤完成度（`stepsTotal` / `completedCount` / `checkpointCount` / `overallStatus` / `currentStepId` / `steps[]`）及最新登记可预览产物（`latestPreviewArtifact`，前端仍通过受控 `/artifacts` 接口读取）；未绑定来源技能、项目不存在或不可用时静默跳过，不报错、不写磁盘台账。
 

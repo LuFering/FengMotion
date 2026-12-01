@@ -136,12 +136,28 @@ export interface SkillWorkflowSummariesResponse {
   items: SkillWorkflowSummary[]
 }
 
+export interface SkillWorkflowCandidate {
+  skillId: string
+  skillName: string
+  stepCount: number
+  integrationRevision: number
+  ready: boolean
+  reason?: string | null
+}
+
 const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/skill-workflow`
 
 export function createSkillWorkflowResource(http: HttpClient) {
   return {
     get: (projectId: string, options: { signal?: AbortSignal } = {}) =>
       http.get<SkillWorkflowState>(base(projectId), { signal: options.signal }),
+    candidate: (projectId: string, skillId?: string | null, options: { signal?: AbortSignal } = {}) =>
+      http.get<SkillWorkflowCandidate | null>(`${base(projectId)}/candidate`, {
+        query: skillId ? { skillId } : undefined,
+        signal: options.signal,
+      }),
+    activate: (projectId: string, skillId?: string | null, options: { signal?: AbortSignal } = {}) =>
+      http.post<SkillWorkflowState>(`${base(projectId)}/activate`, skillId ? { skillId } : {}, { signal: options.signal }),
     summaries: (projectIds: string[], options: { signal?: AbortSignal } = {}) => {
       const unique = Array.from(new Set(projectIds.map((id) => id.trim()).filter(Boolean)))
       if (!unique.length) return Promise.resolve<SkillWorkflowSummariesResponse>({ items: [] })
@@ -179,6 +195,12 @@ export type SkillWorkflowResource = ReturnType<typeof createSkillWorkflowResourc
 
 export const getSkillWorkflow = (projectId: string, options?: { signal?: AbortSignal }) =>
   createSkillWorkflowResource(studioHttpApi().http).get(projectId, options)
+
+export const getSkillWorkflowCandidate = (projectId: string, skillId?: string | null, options?: { signal?: AbortSignal }) =>
+  createSkillWorkflowResource(studioHttpApi().http).candidate(projectId, skillId, options)
+
+export const activateSkillWorkflow = (projectId: string, skillId?: string | null, options?: { signal?: AbortSignal }) =>
+  createSkillWorkflowResource(studioHttpApi().http).activate(projectId, skillId, options)
 
 export const listSkillWorkflowSummaries = (projectIds: string[], options?: { signal?: AbortSignal }) =>
   createSkillWorkflowResource(studioHttpApi().http).summaries(projectIds, options)

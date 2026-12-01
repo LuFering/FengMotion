@@ -256,7 +256,7 @@ public class SourceDraftService {
             int stillsUsed = StillsBudget.used(workspace.path());
             /* 方向样张在副本的 sketches/ 下：不进指纹、不写回，副本一关就没了。
                所以写回之前先收集到项目 .fengmotion/sketches/<requestId>/。只改工作稿的轮次不做样张。 */
-            var sketches = request.draftOnly() ? java.util.List.<SketchCollector.Sketch>of()
+            var sketches = step.isPresent() ? java.util.List.<SketchCollector.Sketch>of()
                     : SketchCollector.collect(workspace.path(), root, request.requestId());
             var used = SkillBrief.settle(skillPlan, request.skill(), workspace.path(), root).orElse(null);
             skillProgress=SkillStepProgress.validate(workspace.path(),integration);
