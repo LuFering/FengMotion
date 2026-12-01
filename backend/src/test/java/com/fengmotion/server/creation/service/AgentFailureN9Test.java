@@ -45,4 +45,13 @@ class AgentFailureN9Test {
         assertFalse(AgentFailure.keptMessage(untouched.getMessage()));
         assertTrue(AgentFailure.CONTINUE_NOTE.contains("不要从头重写"));
     }
+
+    @Test
+    @DisplayName("未配置硬超时（0 秒）收到外部超时错误时不显示「0 秒」")
+    void zeroTimeoutUsesFriendlyDuration() {
+        var failure = AgentFailure.from(new IOException("upstream timed out"), true, 0);
+        assertEquals(AgentFailure.TIMEOUT, failure.getCode());
+        assertTrue(failure.getMessage().contains("较长时间"), failure.getMessage());
+        assertFalse(failure.getMessage().contains("0 秒"), failure.getMessage());
+    }
 }

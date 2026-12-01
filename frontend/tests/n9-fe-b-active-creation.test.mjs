@@ -118,3 +118,22 @@ test('新任务的帧不替换正在查看的旧版本或主动选择的素材',
     assert.match(renderToStaticMarkup(process), /本轮最新制作画面，还未出片/)
   }
 })
+
+test('外部技能产出多张过程样图时：带可读标签与底部缩略画廊切换条', () => {
+  const f1 = { pass: 0, frame: '05.png', updatedAt: '2026-11-27T01:01:00Z', etag: 'e5', label: '画面样图 05', key: 'sketches__05.png' }
+  const f2 = { pass: 0, frame: 'character-sheet.png', updatedAt: '2026-11-27T01:00:30Z', etag: 'ec', label: '角色设定表', key: 'root__character-sheet.png' }
+  const a = m.activeCreationOf('p1', [job({ progressFrame: f1, progressFrames: [f1, f2] })])
+  assert.equal(a.frames.length, 2)
+  assert.match(a.frames[1].url, /frame=root__character-sheet\.png/)
+  const html = emptyMarkup({
+    realRunning: true,
+    progressFrame: { url: a.frameUrl, caption: '画面样图 05 · 刚刚' },
+    progressFrames: [
+      { key: f1.key, url: a.frames[0].url, caption: '画面样图 05 · 刚刚', shortLabel: '画面样图 05' },
+      { key: f2.key, url: a.frames[1].url, caption: '角色设定表 · 刚刚', shortLabel: '角色设定表' },
+    ],
+  })
+  assert.match(html, /wb-progress-strip/)
+  assert.match(html, /最新 · 画面样图 05/)
+  assert.match(html, /角色设定表/)
+})

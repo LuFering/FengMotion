@@ -58,6 +58,52 @@ public final class SkillWorkspaceFiles {
         }
     }
 
+    /** 判断项目根目录是否已存在由外部技能维护的非源码目录或产物文件。 */
+    public static boolean hasManagedFiles(Path root) {
+        if (root == null || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) return false;
+        Path normRoot = root.toAbsolutePath().normalize();
+        try (var topEntries = Files.list(normRoot)) {
+            for (Path entry : topEntries.toList()) {
+                String name = entry.getFileName().toString();
+                if (shouldManageTopEntry(name, entry)) return true;
+            }
+        } catch (IOException ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    /** 判断工作副本里相对基线是否有新增、修改或删除的外部技能工作文件。 */
+    public static boolean hasChanges(Path workspace, Baseline baseline) {
+        if (workspace == null || baseline == null) return false;
+        Path normWork = workspace.toAbsolutePath().normalize();
+        Map<String, Path> current = new LinkedHashMap<>();
+        long[] totalBytes = { 0L };
+        try (var topEntries = Files.list(normWork)) {
+            for (Path entry : topEntries.sorted().toList()) {
+                if (current.size() >= MAX_FILES) break;
+                String name = entry.getFileName().toString();
+                if (!shouldManageTopEntry(name, entry)) continue;
+                collectWorkspaceFiles(normWork, entry, current, totalBytes);
+            }
+        } catch (IOException failure) {
+            return false;
+        }
+        if (current.size() != baseline.hashes().size()) return true;
+        for (var item : current.entrySet()) {
+            String before = baseline.hashes().get(item.getKey());
+            if (before == null) return true;
+            try {
+                if (!Files.isRegularFile(item.getValue(), LinkOption.NOFOLLOW_LINKS)) continue;
+                if (Files.size(item.getValue()) > MAX_FILE_BYTES) continue;
+                if (!before.equals(sha256(item.getValue()))) return true;
+            } catch (IOException ignored) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * 把项目里由外部技能维护的非源码目录与文件复制到临时工作副本，返回基线哈希表。
      */

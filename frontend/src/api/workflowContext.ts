@@ -124,11 +124,8 @@ export interface WorkflowContextInitResult {
   note: string | null
 }
 
-/* 长任务的超时预算。
-   这两个操作背后是 agent 创作与 Chromium 渲染，不是普通请求；
-   用统一默认值会把「正在正常工作」误判成「请求超时」。
-   数值与后端 fengmotion.remotion.project-timeout-seconds 对齐并留出余量。 */
-const CREATE_TIMEOUT_MS = 25 * 60 * 1000
+/* 长任务不设前端总时长硬上限（0 表示关闭 fetch 超时定时器，由后端正常结束或用户手动取消）。 */
+const CREATE_TIMEOUT_MS = 0
 
 /** 项目工程配置状态。 */
 /**

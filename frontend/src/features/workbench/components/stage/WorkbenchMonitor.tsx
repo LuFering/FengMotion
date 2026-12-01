@@ -137,9 +137,16 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
      主预览空态放最近一次自检帧（N-FE-B）。出片等本地操作没有后端起点，仍用上面的本地计时 */
   const creation = useActiveCreation(projectId)
   const statusStartedAt = creation?.runStartedAt ?? runStartedAt
+  const now = Date.now()
   const progressFrame = creation?.frame && creation.frameUrl
-    ? { url: creation.frameUrl, caption: progressFrameCaption(creation.frame, Date.now()) }
+    ? { url: creation.frameUrl, caption: progressFrameCaption(creation.frame, now) }
     : null
+  const progressFrames = (creation?.frames ?? []).map((item) => ({
+    key: item.key,
+    url: item.url,
+    caption: progressFrameCaption(item.meta, now),
+    shortLabel: item.meta.label?.trim() || `第 ${Math.max(1, item.meta.pass)} 轮`,
+  }))
   /* 画面区与时间线同一个判定：实时没就绪 / 运行出错且有成片 → 放成片，时间线也控制成片（见 model/liveFallback.ts） */
   const liveStage = liveStageMode(live, viewedPreview?.media === 'video' && !!viewedPreview.file)
   const tl = liveStage === 'live' ? live : null
@@ -278,6 +285,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
         live={live}
         liveStage={liveStage}
         progressFrame={progressFrame}
+        progressFrames={progressFrames}
         liveFallbackRatio={sceneFilmMeta?.width && sceneFilmMeta?.height ? sceneFilmMeta.width / sceneFilmMeta.height : null}
         askAiLive={askAiLive}
         workbenchBusy={workbenchBusy}

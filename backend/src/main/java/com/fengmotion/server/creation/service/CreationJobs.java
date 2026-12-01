@@ -88,7 +88,9 @@ public class CreationJobs implements ProjectCreationActivity {
                       String phaseStartedAt,
                       /* RC7（契约 creation：失败原因）：errorCode 区分超时 / 没启动 / 中途出错 / 渲染失败；
                          draftKept=true 表示做到一半的改动已留在工作稿，前端可给「继续」。未失败时都为 null。 */
-                      String errorCode,Boolean draftKept) {}
+                      String errorCode,Boolean draftKept,
+                      /* 运行中本轮已产出的过程画廊（最新在前，最多 12 张）；非运行或无图时为 null。 */
+                      List<CreationProgressFrames.Meta> progressFrames) {}
     public synchronized Job submit(String projectId,CreateRequest request) {
         return submit(projectId, request, false);
     }
@@ -313,11 +315,13 @@ public class CreationJobs implements ProjectCreationActivity {
         Integer ahead=Boolean.TRUE.equals(queued)?queueAhead(id):null;
         var began=live?started.get(id):null;
         var frame=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.meta(id).orElse(null):null;
+        var frames=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.recent(id):List.<CreationProgressFrames.Meta>of();
         return new Job(projectId,id,req.path("sessionId").asText(null),req.path("userMessageId").asText(null),state,task==null?state:task.phase(),doc.data().get("result"),state.equals("interrupted")?SHUTDOWN_INTERRUPTED:doc.data().path("error").asText(null),doc.data().path("createdAt").asText(doc.updatedAt()),
                 queued,ahead,began==null?null:began.toString(),frame,narrationOf(id,doc.data()),
                 live&&task!=null&&!Boolean.TRUE.equals(queued)&&task.updatedAt()!=null?task.updatedAt().toString():null,
                 doc.data().path("errorCode").asText(null),
-                doc.data().path("draftKept").isBoolean()?Boolean.valueOf(doc.data().path("draftKept").booleanValue()):null);
+                doc.data().path("draftKept").isBoolean()?Boolean.valueOf(doc.data().path("draftKept").booleanValue()):null,
+                frames.isEmpty()?null:frames);
     }
     public JsonNode evidence(String projectId,String id){
         get(projectId,id);
@@ -383,9 +387,13 @@ public class CreationJobs implements ProjectCreationActivity {
     }
     /** 最近一帧过程画面（只在任务执行中给出；结束后一律不存在）。 */
     public Optional<CreationProgressFrames.Frame> progressFrame(String projectId, String id) {
+        return progressFrame(projectId, id, null);
+    }
+    /** 指定或最新过程画面（只在任务执行中给出；key 仅限内存白名单标识，不接受路径）。 */
+    public Optional<CreationProgressFrames.Frame> progressFrame(String projectId, String id, String frameKey) {
         get(projectId, id);
         if (!active.containsKey(id)) return Optional.empty();
-        return CreationProgressFrames.latest(id);
+        return CreationProgressFrames.frame(id, frameKey);
     }
     private void releaseActivity(String id) {
         var activity = activities.remove(id);

@@ -111,8 +111,9 @@ fengmotion:
   workflow:
     # workflow-v0.1.1 目录
     dir: ${FENGMOTION_WORKFLOW_DIR:FengMotion-desktop/frontend/workflow-v0.1.1}
-    # agent 改工程单轮超时（秒）。实测含自查 2–15 分钟，留足余量。
-    agent-timeout-seconds: ${FENGMOTION_AGENT_TIMEOUT:1200}
+    # agent 改工程单轮总时长上限（秒）：0 表示不设硬性总时长上限（由用户手动停止或引擎正常结束）；
+    # 需要时仍可通过 FENGMOTION_AGENT_TIMEOUT 显式指定正整数秒数。
+    agent-timeout-seconds: ${FENGMOTION_AGENT_TIMEOUT:0}
 
   harness:
     # 是否接入执行引擎；关闭时 /api/harnesses 与能力声明如实返回不可用。

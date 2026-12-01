@@ -186,7 +186,9 @@ public class DshSdkSession {
                 blocks.add(imageBlock);
             }
         }
-        transport.request("session/prompt", params, timeout);
+        Duration handshakeTimeout = (timeout == null || timeout.isZero() || timeout.isNegative())
+                ? Duration.ofSeconds(60) : timeout;
+        transport.request("session/prompt", params, handshakeTimeout);
         return new DshTurnReader(transport, new DshTurnEvents(sessionId, cwd, breakdownMeter), heartbeatInterval)
                 .read(listener, timeout, foreground, onHandoff);
     }

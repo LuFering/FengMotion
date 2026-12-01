@@ -188,4 +188,23 @@ class SourceDraftServiceTest {
         assertEquals(request.sourceHash(), ProjectSourceFingerprint.compute(root));
         CreationCancellation.requireRunning();
     }
+
+    @Test void timeoutPreservesSkillWorkspaceFilesEvenWhenSourceIsUnchanged() throws Exception {
+        // 项目已存在外部技能工作目录（模拟对话页续做或外部技能工程），即使超时未改 src/，mv/ 与 sketches/ 也必须写回保稿
+        Files.createDirectories(root.resolve("mv"));
+        Files.writeString(root.resolve("mv/base.js"), "export const v = 1;");
+        when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            Path candidate = invocation.getArgument(0);
+            assertEquals("export const v = 1;", Files.readString(candidate.resolve("mv/base.js")));
+            Files.writeString(candidate.resolve("mv/scenes.js"), "export const scenes = 12;");
+            Files.createDirectories(candidate.resolve("sketches"));
+            Files.writeString(candidate.resolve("sketches/01.png"), "png-bytes");
+            throw AgentFailure.from(new java.io.IOException("等待 Agent 完成超时（1200 秒）"), true, 1200);
+        });
+        var failure = assertThrows(ApiException.class, this::run);
+        assertEquals(AgentFailure.TIMEOUT, failure.getCode());
+        assertTrue(AgentFailure.draftKept(failure));
+        assertEquals("export const scenes = 12;", Files.readString(root.resolve("mv/scenes.js")));
+        assertEquals("png-bytes", Files.readString(root.resolve("sketches/01.png")));
+    }
 }

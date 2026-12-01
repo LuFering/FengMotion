@@ -67,14 +67,17 @@ public class CreateAgentRunner {
      */
 
     /**
-     * agent 单次创作超时。
+     * agent 单次创作总时长上限（秒）。
      *
-     * <p>实测 agent 会自己跑 tsc / remotion bundle 自查，单轮 2–15 分钟不等，
-     * 600 秒会把「正常但在自查」的回合误判成超时。默认给到 20 分钟，
-     * 与前端 create 请求的 25 分钟预算留出余量。</p>
+     * <p>0 或负数表示不设总时长硬上限（复杂外部技能与多轮自检不再被 20 分钟硬切，
+     * 仍随时响应用户手动停止）；需要硬上限时可通过 {@code FENGMOTION_AGENT_TIMEOUT} 配置正整数秒数。</p>
      */
-    @Value("${fengmotion.workflow.agent-timeout-seconds:}")
+    @Value("${fengmotion.workflow.agent-timeout-seconds:0}")
     private long timeoutSeconds;
+
+    private Duration agentTimeout() {
+        return timeoutSeconds > 0 ? Duration.ofSeconds(timeoutSeconds) : null;
+    }
 
     /**
      * 让 agent 按需求与纠正修改项目工程。
@@ -437,7 +440,7 @@ public class CreateAgentRunner {
         if (selected != null && selected.nativeEngine()) {
             try {
                 return nativeHarnesses.runCreation(selected, workdir, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
-                        Duration.ofSeconds(timeoutSeconds), ignored -> { });
+                        agentTimeout(), ignored -> { });
             } catch (IOException | IllegalArgumentException failure) {
                 /* RC7：超时 / 中途出错分开报，文案说白话。 */
                 throw AgentFailure.from(failure, true, timeoutSeconds);
@@ -461,7 +464,7 @@ public class CreateAgentRunner {
 
             DshSdkSession.Outcome outcome = driver.prompt(
                     sessionId, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
-                    Duration.ofSeconds(timeoutSeconds));
+                    agentTimeout());
 
             if (outcome.failed()) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed",

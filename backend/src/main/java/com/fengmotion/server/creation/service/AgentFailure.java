@@ -87,6 +87,7 @@ public final class AgentFailure {
     }
 
     static String duration(long seconds) {
+        if (seconds <= 0) return "较长时间";
         return seconds >= 60 ? seconds / 60 + " 分钟" : seconds + " 秒";
     }
 

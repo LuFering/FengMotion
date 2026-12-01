@@ -42,6 +42,8 @@ export interface CreationJobLike {
   startedAt?: string | null
   /** 最近一次自检帧的元信息 */
   progressFrame?: ProgressFrameMeta | null
+  /** 本轮最近产出的过程画面列表（最新在前，最多 12 张）；旧后端没有 */
+  progressFrames?: ProgressFrameMeta[] | null
   /** 这一轮 Agent 的过程叙述（Agent 结束后保留、终态时落盘）；旧后端没有 */
   narration?: string | null
   /** 当前阶段开始的时间（后端时间）；不在执行中为 null，旧后端没有 */
@@ -49,11 +51,15 @@ export interface CreationJobLike {
 }
 
 export interface ProgressFrameMeta {
-  /** 第几轮自检（qa/passes 目录号） */
+  /** 第几轮自检（qa/passes 目录号；外部技能视觉产物为 0） */
   pass: number
   frame: string
   updatedAt: string
   etag: string
+  /** 可读中文标签（如「角色设定表」「画面样图 05」）；Remotion 标准帧为 null */
+  label?: string | null
+  /** 任务内安全帧标识（用于 ?frame=<key> 精确读图） */
+  key?: string | null
 }
 
 /** 单项需求核对：passed 已满足 / missing 未找到 / unverifiable 无法自动核对 */
@@ -256,12 +262,15 @@ export function creationTimerStart(turn: Pick<CreationTurn, 'queued' | 'phase' |
   return turn.runStartedAt
 }
 
-/** 「第 2 轮检查 · 刚刚」：帧时间按相对时间说，不足一分钟说「刚刚」。 */
-export function progressFrameCaption(frame: Pick<ProgressFrameMeta, 'pass' | 'updatedAt'>, now: number): string {
+/** 「角色设定表 · 刚刚」或「第 2 轮检查 · 刚刚」：帧时间按相对时间说，不足一分钟说「刚刚」。 */
+export function progressFrameCaption(frame: Pick<ProgressFrameMeta, 'pass' | 'updatedAt' | 'label'>, now: number): string {
   const at = Date.parse(frame.updatedAt)
   const mins = Number.isFinite(at) ? Math.floor(Math.max(0, now - at) / 60000) : 0
   const when = mins < 1 ? '刚刚' : mins < 60 ? `${mins} 分钟前` : `${Math.floor(mins / 60)} 小时前`
-  return `第 ${Math.max(1, frame.pass)} 轮检查 · ${when}`
+  const title = typeof frame.label === 'string' && frame.label.trim()
+    ? frame.label.trim()
+    : `第 ${Math.max(1, frame.pass)} 轮检查`
+  return `${title} · ${when}`
 }
 
 /** 同一轮在两处界面（对话页 / 工作台左栏）用同一个 key：运行中占位与最终回复是同一条，原地过渡不重挂载。 */

@@ -1,4 +1,12 @@
+import { useState } from 'react'
 import type { StageState } from '@/features/workbench/model/stageVisual'
+
+export interface ProgressFrameGalleryItem {
+  key: string
+  url: string
+  caption: string
+  shortLabel: string
+}
 
 /**
  * 监看画面区的空状态。
@@ -19,12 +27,14 @@ import type { StageState } from '@/features/workbench/model/stageVisual'
  * <p>标题与图标保留 —— 它回答的是「这块区域是什么、现在处于什么状态」，
  * 不是又一个动作入口。</p>
  */
-export function MonitorStageEmpty({ stage, realRunning, progressFrame }: {
+export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressFrames }: {
   stage: StageState
   /** 真实任务在跑（与工作流演示状态分开）：驱动画面与标题 */
   realRunning?: boolean
-  /** 制作中 Agent 最近一次自检截的帧（N-FE-B）：有就铺进画面区，制作时也能看到画面 */
+  /** 制作中 Agent 最近一次自检/过程帧（N-FE-B）：有就铺进画面区，制作时也能看到画面 */
   progressFrame?: { url: string; caption: string } | null
+  /** 制作中本轮产出的过程画廊（最新在前）：超过 1 张时底部提供胶片缩略切换 */
+  progressFrames?: ProgressFrameGalleryItem[]
   /* 以下参数保留在签名里，调用方继续按原形状传参（内容已不再渲染） */
   brief?: string
   correctionCount?: number
@@ -44,7 +54,7 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame }: {
       : stage.lastRunStatus === 'failed' ? '制作遇到了问题'
         : stage.lastRunStatus === 'cancelled' ? '已暂停这次制作'
           : '等待第一份画面'
-  if (running && progressFrame) return <ProgressFrameStage frame={progressFrame} />
+  if (running && progressFrame) return <ProgressFrameStage frame={progressFrame} frames={progressFrames ?? []} />
   return (
     <div className="wb-preflight wb-studio-preflight" aria-live="polite">
       <div className="wb-waiting-stage">
@@ -54,7 +64,7 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame }: {
             {waiting
               ? '在左侧控制台补充要求或提问，AI 将据此继续完善画面。'
               : running
-              ? '画面生成后在这里播放。'
+              ? '画面生成后在这里播放，制作中产出的样图与自检帧也会实时显示。'
               : stage.lastRunStatus === 'failed'
               ? '可在左侧查看失败原因，调整要求后重试。'
               : stage.lastRunStatus === 'cancelled'
@@ -68,16 +78,49 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame }: {
 }
 
 /**
- * 制作中的画面区（N-FE-B）：放 Agent 最近一次自检截的帧，左下角写「第 N 轮检查 · 刚刚」。
- * 帧地址带 etag，共享轮询拿到新帧才换；图片按比例完整放进画面区（竖屏、横屏、方形都不裁）。
- * 这是过程帧，不是成片：说明里写清楚，画面不接受点选。
+ * 制作中的实时画面区：默认跟随最新一帧（角色设定表 / 场景样图 / 自检帧），
+ * 本轮产出多张时底部显示轻量胶片条，可随时点选查看任意已生成样图而不打断制作。
  */
-function ProgressFrameStage({ frame }: { frame: { url: string; caption: string } }) {
+function ProgressFrameStage({ frame, frames }: {
+  frame: { url: string; caption: string }
+  frames: ProgressFrameGalleryItem[]
+}) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const picked = selectedKey ? frames.find((item) => item.key === selectedKey) ?? null : null
+  const active = picked ? { url: picked.url, caption: picked.caption } : frame
+  const hasStrip = frames.length > 1
   return (
     <div className="wb-preflight wb-studio-preflight" aria-live="polite">
-      <div className="wb-waiting-stage wb-progress-stage">
-        <img className="wb-progress-frame" src={frame.url} alt="制作中的画面（自检截帧）" draggable={false} />
-        <span className="wb-progress-caption">正在制作 · {frame.caption}</span>
+      <div className={`wb-waiting-stage wb-progress-stage${hasStrip ? ' has-strip' : ''}`}>
+        <div className="wb-progress-viewport">
+          <img className="wb-progress-frame" src={active.url} alt={`制作中的画面：${active.caption}`} draggable={false} />
+          <span className="wb-progress-caption">
+            {picked ? `过程样图 · ${active.caption}` : `正在制作 · ${active.caption}`}
+          </span>
+        </div>
+        {hasStrip ? (
+          <div className="wb-progress-strip" role="listbox" aria-label="本轮已生成过程画面">
+            {frames.map((item, idx) => {
+              const isSelected = picked ? item.key === picked.key : idx === 0
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className="wb-progress-thumb"
+                  onClick={() => setSelectedKey(idx === 0 ? null : item.key)}
+                  title={item.caption}
+                >
+                  <span className="wb-progress-thumb-img">
+                    <img src={item.url} alt="" draggable={false} />
+                  </span>
+                  <span className="wb-progress-thumb-name">{idx === 0 ? `最新 · ${item.shortLabel}` : item.shortLabel}</span>
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
       </div>
     </div>
   )

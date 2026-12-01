@@ -108,16 +108,18 @@ public class NativeHarnesses {
         validate(s);
         try (Channel ch = open(s.harness(), cwd, s)) {
             registered.accept(ch.process);
-            long until = System.nanoTime() + budget.toNanos();
+            boolean unlimited = budget == null || budget.isZero() || budget.isNegative();
+            long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();
+            long until = unlimited ? Channel.NO_DEADLINE : System.nanoTime() + budget.toNanos();
             ch.heartbeat = listener::onHeartbeat;
             listener.onTurnStarted(1);
             String selectedEffort = effort(s, probe(s.harness()).models());
             String answer;
             if (s.harness().equals("codex")) {
-                ch.codexInit(until);
+                ch.codexInit(initUntil);
                 ObjectNode params = json.createObjectNode().put("cwd", cwd.toString()).put("approvalPolicy", "never").put("sandbox", "workspace-write");
                 if (s.model() != null) params.put("model", s.model());
-                String thread = ch.rpc("thread/start", params, until).path("result").path("thread").path("id").asText();
+                String thread = ch.rpc("thread/start", params, initUntil).path("result").path("thread").path("id").asText();
                 if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
                 ObjectNode turn = json.createObjectNode().put("threadId", thread);
                 if (creationNetwork) {
@@ -159,7 +161,7 @@ public class NativeHarnesses {
                 // 公开阶段说明仍经delta保留在过程记录；最终回复只用协议标明的结论，旧引擎无phase时兼容原行为。
                 answer = String.join("\n\n", (finalTexts.isEmpty() ? texts : finalTexts).values());
             } else {
-                ch.claudeInit(until);
+                ch.claudeInit(initUntil);
                 ObjectNode user = json.createObjectNode().put("type", "user").put("session_id", "");
                 user.putNull("parent_tool_use_id");
                 var content = user.putObject("message").put("role", "user").putArray("content");
@@ -248,6 +250,7 @@ public class NativeHarnesses {
         throw new IOException("找不到 " + bin + "，请先安装或配置可执行文件路径");
     }
     private final class Channel implements AutoCloseable {
+        static final long NO_DEADLINE = Long.MIN_VALUE;
         final DshProcess process;
         final BlockingQueue<JsonNode> frames = new LinkedBlockingQueue<>(2048);
         volatile boolean eof;
@@ -265,7 +268,7 @@ public class NativeHarnesses {
         void send(JsonNode frame) throws IOException { process.writeLine((ObjectNode)frame); }
         JsonNode next(long until) throws IOException {
             try {
-                while (System.nanoTime() < until) {
+                while (until == NO_DEADLINE || System.nanoTime() - until < 0) {
                     JsonNode frame = frames.poll(100, TimeUnit.MILLISECONDS);
                     if (System.nanoTime() - lastHeartbeat > TimeUnit.SECONDS.toNanos(10)) {
                         lastHeartbeat = System.nanoTime(); heartbeat.run();

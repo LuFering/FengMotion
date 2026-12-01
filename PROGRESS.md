@@ -6,6 +6,16 @@
 
 ## 当前状态
 
+### 2026-12-01 · 制作过程优化：去 20 分钟硬超时、实时过程画廊与外部技能全路径保稿
+
+- 根因定位：实测 `music-mv` 创作日志暴露三处体验与可靠性缺陷：① 后端 `agent-timeout-seconds: 1200`（20 分钟）与前端 `CREATE_TIMEOUT_MS`（25 分钟）会在 Agent 活跃创作与多轮自检中途强切；② `CreationProgressFrames` 硬编码只扫 `qa/passes/<数字>/frame-<数字>.png`，导致外部技能生成的 `character-sheet.png`、`sketches/01.png`～`06.png` 无法显示，工作台右侧干等 20 分钟一片灰；③ `SourceDraftService` 仅在 10 步画布模式启用 `SkillWorkspaceFiles`，普通对话页与超时保稿 `keepDraft()` 均漏写回外部技能工作目录，导致 20 分钟写出的 `mv/` 与样图随临时副本清空。
+- 源码已改：
+  - **去掉 20 分钟硬超时**：`application.yml` 默认 `agent-timeout-seconds: 0`（不限单轮总时长，仍支持 `FENGMOTION_AGENT_TIMEOUT` 显式正数配置与随时手动「停止」）；`DshTurnReader`、`DshSdkSession`、`NativeHarnesses`、`CreateAgentRunner` 与 `AgentFailure` 全面支持无总时长上限（保留初始化握手安全超时与线程中断响应）；前端 `workflowContext.ts` 置 `CREATE_TIMEOUT_MS = 0`。
+  - **实时过程画面与样图画廊**：后端 `CreationProgressFrames` 保留原有 `qa/passes/NN/frame-*.png` 规则并扩展白名单扫描 `sketches/`、`mv/`、`previews/`、`renders/`、`covers/`、`out/`、`evidence/` 与根目录角色表/联系表/分镜图/预览图（严防符号链接与越界），新增中文 `label`、安全内存 `key` 与最近 12 张画廊 `recent()`；`CreationJobs.Job` 新增 `progressFrames`，`GET /progress-frame` 新增可选 `?frame=<key>`；前端 `useActiveCreation`、`MonitorStageEmpty`、`WorkbenchMonitor`、`MonitorVisual` 与 `workbench-studio.css` 升级为默认跟随最新样图、多图时底部展示可点选切换的过程胶片条。
+  - **外部技能全路径持久化与超时保稿**：`SkillWorkspaceFiles` 新增 `hasManagedFiles()` / `hasChanges()`；`SourceDraftService` 将外部技能判定提前，在对话页外部技能与已有外部技能工程同样启用 `SkillWorkspaceFiles` 跨轮同步、首轮提问不丢上传音频，并在 `keepDraft()` 同时保留源码、笔记与外部技能目录（即使未改 `src/`）。
+- 已通过：后端 8 组定向回归（`CreationProgressFramesTest`、`SourceDraftServiceTest`、`SourceDraftUploadTest`、`AgentFailureN9Test`、`CreationJobsTest`、`CreationJobsQueueTest`、`SkillWorkflowEndToEndPipelinesTest`、`ModuleLayoutTest`）40/40 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 error）、`vite build`、全量单测 550/550 通过；Playwright 隔离样式核对（`dark`/`light`/`tactile` + `720px` 窄窗及点击切换交互）0 `pageerror`、0 横向溢出并已目视核对。
+- 未验证边界与部署状态：后端全量 `mvn test`、重启桌面端实跑多轮真实大模型创作及 Windows/macOS 未执行；已通过零删除备份同步更新 Linux 桌面安装（JAR SHA-256 `9460f7ee00d614585f751553fb70ff5d044643fb9a9ea7c06149aae89d794664`、`dist` 4055 个文件逐文件哈希一致），用户重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-01 · 补齐 FLAC / OGG / AAC 音频全链路上传支持
 
 - 根因定位：用户上传 30.88 MB 无损 FLAC 音频（`fLaC` 文件头）时，后端 `UploadService.extensionFor` 未映射 `audio/flac` 导致落盘为无后缀文件，同时前端附件白名单与后端 `UploadReferences` 均只支持 MP3/WAV/M4A。

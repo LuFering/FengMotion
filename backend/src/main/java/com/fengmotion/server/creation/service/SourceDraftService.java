@@ -75,23 +75,27 @@ public class SourceDraftService {
             /* 项目笔记（需求确认、调研笔记、决定记录……）带进副本，跑完把改过的写回项目根：
                技能流程靠这些文件跨轮衔接，副本一关就丢等于每轮从头来。 */
             var notes = ProjectNotes.copyIn(root, workspace.path());
-            /* 来源技能步骤工作流：同步外部技能自建工作目录与非源码产物（如 mv/、evidence/、lib/、voice/、
-               renders/、reference-uploads/、lyrics.srt 等），避免副本一关前一步的工程骨架被清空。 */
-            var skillFiles = step.isPresent() ? SkillWorkspaceFiles.copyIn(root, workspace.path()) : null;
+            /* 先解析本轮技能计划（只读项目配置与技能目录，不依赖副本内容），判断是否为外部技能工作区：
+               不仅 10 步步骤工作流，对话页里绑定/指定的外部技能（如 music-mv）以及已有外部技能产物的项目，
+               都必须跨轮同步 mv/、sketches/、character-sheet.png 等非源码工作目录，避免副本关闭或超时把成果清空。 */
+            var plannedSkill = SkillBrief.plan(request.skill(), root, skills);
+            boolean externalSkill = plannedSkill.chosen() != null && !plannedSkill.chosen().builtin();
+            boolean useSkillWorkspace = step.isPresent() || externalSkill || SkillWorkspaceFiles.hasManagedFiles(root);
+            var skillFiles = useSkillWorkspace ? SkillWorkspaceFiles.copyIn(root, workspace.path()) : null;
             /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；先解出接入说明，
                以便判断是否为 native-page 工作流（决定上传素材描述是否注入 Remotion 强指令）。 */
             var skillPlan = SkillBrief.recommend(
-                    SkillBrief.install(SkillBrief.plan(request.skill(), root, skills), workspace.path(), skills),
+                    SkillBrief.install(plannedSkill, workspace.path(), skills),
                     instruction, resources);
             var integration=installIntegration(skillPlan,workspace.path());
             boolean nativePage = integration != null && "native-page".equals(integration.spec().path("execution").asText(""));
 
             /* 上传附件放进这份副本：public/uploads 随改动写回、进入指纹与版本快照；
-               普通对话模式下 Agent 没改代码时调用 markPrepared() 不触发无意义写回；
-               但来源技能步骤工作流中用户首步上传音频/视频后 Agent 往往先提问（awaiting_user）或只写笔记，
-               必须保留上传文件落盘，绝不能因 markPrepared() 随副本一起删掉。 */
+               普通内置对话模式下 Agent 没改代码时调用 markPrepared() 不触发无意义写回；
+               但外部技能工作区（含步骤工作流与对话页外部技能）中用户首轮上传音频/视频后 Agent 往往先提问（awaiting_user）
+               或只写笔记，必须保留上传文件落盘，绝不能因 markPrepared() 随副本一起删掉。 */
             var prepared = UploadReferences.prepare(workspace.path(), resources, nativePage);
-            if (prepared != resources && step.isEmpty()) workspace.markPrepared();
+            if (prepared != resources && !useSkillWorkspace) workspace.markPrepared();
             resources = prepared;
 
             /* 已确认的前置产物在项目 .fengmotion/ 下，不会随源码副本带进来：本轮开始前安全复制进副本的
@@ -125,9 +129,10 @@ public class SourceDraftService {
             if (requirements.keepsDuration()) requirements = requirements.withBaseline(baseline(workspace.path(), metaReader));
             if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
 
-            String workspaceNote = step.isPresent()
+            String workspaceNote = useSkillWorkspace
                     ? "\n本轮在独立工作稿副本中执行。除平台源码目录（src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/JSON）与根目录 .md 笔记外，"
-                    + "本技能在项目根下新建的工作子目录与中间产物（如 mv/、evidence/、fixtures/、lib/、kit/、fonts/、voice/、out/、renders/、covers/、reference-uploads/、lyrics.srt 等）也会跨步骤完整保留。"
+                    + "本技能在项目根下新建的工作子目录与中间产物（如 mv/、sketches/、character-sheet.png、evidence/、fixtures/、lib/、kit/、fonts/、voice/、out/、renders/、covers/、reference-uploads/、lyrics.srt 等）也会跨轮完整保留。"
+                    + "制作过程中每产出一张角色设定图、风格样图或场景自检图（写入 sketches/、character-sheet.png、mv/ 等位置），前端工作台都会实时展示给用户观看。"
                     + "不要操作原项目绝对路径。"
                     : "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
                     + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。";
@@ -269,7 +274,7 @@ public class SourceDraftService {
                     outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck,awaitingSkillDecision);
             } catch (com.fengmotion.server.common.ApiException failure) {
                 if(step.isPresent())throw failure;
-                throw keepDraft(failure, workspace, startHash, root, notes, projectId);
+                throw keepDraft(failure, workspace, startHash, root, notes, skillFiles, projectId);
             }
         }
     }
@@ -392,16 +397,20 @@ public class SourceDraftService {
     }
 
     /**
-     * 超时时把副本里已有的改动写回工作稿（源码与笔记），下一轮可以接着做；没有改动或写回失败时原样返回。
+     * 超时时把副本里已有的改动写回工作稿（源码、笔记与外部技能工作目录），下一轮可以接着做；没有改动或写回失败时原样返回。
      * 只处理超时：其他失败（取消、写回冲突、渲染不了）沿用原来的语义。
      */
     private static com.fengmotion.server.common.ApiException keepDraft(com.fengmotion.server.common.ApiException failure,
-            SourceEditSession workspace, String startHash, Path root, ProjectNotes.Baseline notes, String projectId) {
+            SourceEditSession workspace, String startHash, Path root, ProjectNotes.Baseline notes,
+            SkillWorkspaceFiles.Baseline skillFiles, String projectId) {
         if (!AgentFailure.TIMEOUT.equals(failure.getCode())) return failure;
-        if (startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) return AgentFailure.untouched(failure);
+        boolean sourceChanged = !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()));
+        boolean skillChanged = skillFiles != null && SkillWorkspaceFiles.hasChanges(workspace.path(), skillFiles);
+        if (!sourceChanged && !skillChanged) return AgentFailure.untouched(failure);
         try {
-            workspace.apply(() -> false);
+            if (sourceChanged) workspace.apply(() -> false);
             ProjectNotes.writeBack(workspace.path(), root, notes);
+            if (skillFiles != null) SkillWorkspaceFiles.writeBack(workspace.path(), root, skillFiles);
             log.info("Agent 超时，已把做到一半的改动写回工作稿：project={}", projectId);
             return AgentFailure.kept(failure);
         } catch (RuntimeException writeFailure) {

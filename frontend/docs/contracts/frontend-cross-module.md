@@ -275,13 +275,15 @@
 | `queued` | boolean \| null | 已受理、还没有执行线程（全局 2 并发，跨项目一起排） |
 | `queueAhead` | number \| null | 排在前面、同样还没开跑的任务数；`queued=true` 时给出 |
 | `startedAt` | ISO 时间 \| null | 真正开跑的时间；排队时为 null |
-| `progressFrame` | `{ pass, frame, updatedAt, etag }` \| null | 最近一次自检帧的元信息（`pass` = `qa/passes/NN` 目录号） |
+| `progressFrame` | `{ pass, frame, updatedAt, etag, label?, key? }` \| null | 最近一次过程画面元信息（Remotion 自检帧 `pass` 为 `qa/passes/NN` 目录号、`label=null`；外部技能样图/角色图 `pass=0` 且带中文 `label` 与任务内安全 `key`） |
+| `progressFrames` | `ProgressFrameMeta[]` \| null | 本轮已产出的最近过程画廊（最新在前，最多 12 张）；非运行或无图时为 null |
 
 ### 13.2 `GET /projects/{pid}/creation-jobs/{rid}/progress-frame`
 
-- 返回该任务工作副本 `qa/passes/<数字>/frame-<数字>.png` 中最新的一张（按修改时间，只往前走：最新那张正在重写或被删时不退回更早的一轮），缩放到宽 ≤ 640 的 PNG。
+- 默认返回该任务工作副本中最新的一张过程画面（扫描白名单：`qa/passes/<数字>/frame-<数字>.png`、`sketches/`、`mv/`、`previews/`、`renders/`、`covers/`、`out/`、`evidence/` 及根目录角色表/联系表/分镜图/预览图，按修改时间只往前走），缩放到宽 ≤ 640 的 PNG。
+- 可选查询参数 `frame=<key>` 按任务内存白名单标识读取指定过程图（不接受文件路径或越界字符）。
 - 有帧 200，带 `ETag` / `Last-Modified` / `X-Progress-Pass` / `X-Progress-Frame`，`If-None-Match` 命中 304；在跑但还没有帧 204；任务已结束或不存在 404 `progress_frame_unavailable`。
-- 不接受任何路径参数；不跟随符号链接，真实路径必须在工作副本内；任务结束即丢弃缓存，之后一律 404。
+- 不跟随符号链接，真实路径必须在工作副本内；任务结束即丢弃缓存，之后一律 404。
 
 ### 13.3 前端
 

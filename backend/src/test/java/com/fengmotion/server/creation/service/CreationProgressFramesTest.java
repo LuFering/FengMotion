@@ -16,7 +16,7 @@ class CreationProgressFramesTest {
     @TempDir Path dir;
 
     @AfterEach void cleanup() {
-        for (String id : new String[] {"r-none", "r-new", "r-link", "r-names", "r-end", "r-scale", "r-keep"}) CreationProgressFrames.clear(id);
+        for (String id : new String[] {"r-none", "r-new", "r-link", "r-names", "r-end", "r-scale", "r-keep", "r-skill", "r-skill-link"}) CreationProgressFrames.clear(id);
     }
 
     private static void png(Path file, int width, int height, long modifiedMillis) throws Exception {
@@ -128,5 +128,48 @@ class CreationProgressFramesTest {
         var image = ImageIO.read(new ByteArrayInputStream(CreationProgressFrames.latest("r-scale").orElseThrow().png()));
         assertEquals(640, image.getWidth());
         assertEquals(360, image.getHeight());
+    }
+
+    @Test void discoversExternalSkillVisualsAndGalleryByKey() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws-skill"));
+        long t = Instant.now().toEpochMilli() - 60_000;
+        png(ws.resolve("sketches/old.png"), 64, 36, t); // 登记前已有，不计入本轮
+        CreationProgressFrames.register("r-skill", ws);
+        assertTrue(CreationProgressFrames.latest("r-skill").isEmpty());
+
+        png(ws.resolve("character-sheet.png"), 128, 72, t + 1_000);
+        png(ws.resolve("sketches/01.png"), 128, 72, t + 2_000);
+        png(ws.resolve("mv/preview.png"), 128, 72, t + 3_000);
+
+        var latest = CreationProgressFrames.meta("r-skill").orElseThrow();
+        assertEquals("preview.png", latest.frame());
+        assertEquals("场景画面 · preview", latest.label());
+
+        var recent = CreationProgressFrames.recent("r-skill");
+        assertEquals(3, recent.size());
+        assertEquals("场景画面 · preview", recent.get(0).label());
+        assertEquals("画面样图 01", recent.get(1).label());
+        assertEquals("角色设定表", recent.get(2).label());
+
+        // 按安全 key 可取到任意一张历史过程图，非法路径 key 被拒绝
+        assertTrue(CreationProgressFrames.frame("r-skill", recent.get(2).key()).isPresent());
+        assertTrue(CreationProgressFrames.frame("r-skill", "../character-sheet.png").isEmpty());
+
+        // release 后画廊仍存活直至 clear
+        CreationProgressFrames.release("r-skill");
+        Files.delete(ws.resolve("character-sheet.png"));
+        assertEquals(3, CreationProgressFrames.recent("r-skill").size());
+        assertTrue(CreationProgressFrames.frame("r-skill", recent.get(2).key()).isPresent());
+    }
+
+    @Test void externalSkillSymlinksAreIgnored() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws-slink"));
+        Path outside = dir.resolve("outside-slink");
+        png(outside.resolve("01.png"), 64, 36, Instant.now().toEpochMilli());
+        CreationProgressFrames.register("r-skill-link", ws);
+        Files.createDirectories(ws.resolve("sketches"));
+        Files.createSymbolicLink(ws.resolve("sketches/01.png"), outside.resolve("01.png"));
+        Files.createSymbolicLink(ws.resolve("character-sheet.png"), outside.resolve("01.png"));
+        assertTrue(CreationProgressFrames.latest("r-skill-link").isEmpty());
     }
 }
