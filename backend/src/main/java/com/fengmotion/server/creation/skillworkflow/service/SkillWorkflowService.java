@@ -99,13 +99,19 @@ public class SkillWorkflowService {
         };
     }
 
-    /** POST /skill-workflow/run 的请求体（references 为本轮上传的音频/视频/图片或参考引用，可选）。 */
+    /** POST /skill-workflow/run 的请求体（references 为本轮上传的音频/视频/图片或参考引用，sessionId/userMessageId 用于把步骤执行流与真实 AI 回复绑定回对话）。 */
     public record RunRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId,
                              String instruction, String harness, String model, String reasoningEffort,
-                             JsonNode references) {
+                             JsonNode references, String sessionId, String userMessageId) {
         public RunRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId,
                           String instruction, String harness, String model, String reasoningEffort) {
-            this(requestId, expectedRevision, integrationRevision, stepId, instruction, harness, model, reasoningEffort, null);
+            this(requestId, expectedRevision, integrationRevision, stepId, instruction, harness, model, reasoningEffort, null, null, null);
+        }
+
+        public RunRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId,
+                          String instruction, String harness, String model, String reasoningEffort,
+                          JsonNode references) {
+            this(requestId, expectedRevision, integrationRevision, stepId, instruction, harness, model, reasoningEffort, references, null, null);
         }
     }
 
@@ -514,8 +520,10 @@ public class SkillWorkflowService {
             StepContext context = new StepContext(projectId, requestId, binding.workflowId(), binding.skillId(),
                     integrationRevision, revision + 1, request.stepId(), request.instruction().strip(),
                     step.path("checkpoint").asBoolean(), frozenSteps(ledger), prior, true, priorRecords);
+            String sid = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId().strip();
+            String msgId = request.userMessageId() == null || request.userMessageId().isBlank() ? null : request.userMessageId().strip();
             CreateRequest creation = new CreateRequest(instructionOf(ledger, index, request.instruction().strip(), prior, existingUploads(root)),
-                    request.references(), null, baseVersion, null, requestId, null, null,
+                    request.references(), null, baseVersion, null, requestId, sid, msgId,
                     request.harness(), request.model(), request.reasoningEffort(),
                     stepWorkflow(binding, integrationRevision, revision), null, "draft", sourceHash,
                     null, null, binding.skillId(), stepMetadata(binding, integrationRevision, revision + 1, request.stepId()));

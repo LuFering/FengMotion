@@ -65,6 +65,8 @@ export interface DirectorWorkflowDispatchInput {
   skillChoice?: string | null
   selection?: { harness?: string; model?: string; reasoningEffort?: string }
   hasLocalTarget?: boolean
+  sessionId?: string
+  userMessageId?: string
   deps?: DirectorWorkflowDispatchDeps
 }
 
@@ -77,6 +79,8 @@ export type DirectorWorkflowDispatchResult =
       step: SkillWorkflowStep
       stepIndex: number
       activated: boolean
+      /** 已启动后台任务时的真实 requestId，调用方应直接接入 pollCreationJob 展示流式进度并等真实 AI 回复 */
+      activeRequestId: string | null
       notice: string
     }
 
@@ -143,12 +147,17 @@ export async function dispatchToMultiStepWorkflow(
       step,
       stepIndex: index,
       activated,
-      notice: `当前多步工作流正在执行第 ${index + 1} 步「${title}」，请等待本步完成或先在工作台停止后再继续。`,
+      activeRequestId: state.activeRequestId ?? step.requestId,
+      notice: `当前多步工作流正在执行第 ${index + 1} 步「${title}」，请等待本步完成或先停止后再继续。`,
     }
   }
 
   const refs = input.references && input.references.length > 0 ? input.references : undefined
   const trimmed = input.text.trim()
+  const sessionBind = {
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(input.userMessageId ? { userMessageId: input.userMessageId } : {}),
+  }
 
   if (step.status === 'awaiting_confirmation') {
     if (isWorkflowApprovalText(trimmed) && !refs) {
@@ -160,8 +169,9 @@ export async function dispatchToMultiStepWorkflow(
       })
       const next = pickActionableStep(confirmed.steps)
       if (next && next.step.status === 'pending' && !isOptionalSourceStep(next.step)) {
+        const nextReqId = makeUuid()
         const started = await deps.run(input.projectId, {
-          requestId: makeUuid(),
+          requestId: nextReqId,
           expectedRevision: confirmed.revision,
           integrationRevision: confirmed.integrationRevision,
           stepId: next.step.id,
@@ -169,6 +179,7 @@ export async function dispatchToMultiStepWorkflow(
           harness: input.selection?.harness,
           model: input.selection?.model,
           reasoningEffort: input.selection?.reasoningEffort,
+          ...sessionBind,
         })
         emitSkillWorkflowUpdated(input.projectId)
         const nextTitle = sourceStepTitle(next.step.title)
@@ -179,7 +190,8 @@ export async function dispatchToMultiStepWorkflow(
           step: next.step,
           stepIndex: next.index,
           activated,
-          notice: `已确认第 ${index + 1} 步「${title}」，并进入第 ${next.index + 1} 步「${nextTitle}」开始制作。可在工作台实时审看本步产物并逐关拍板。`,
+          activeRequestId: started.activeRequestId ?? nextReqId,
+          notice: `已确认第 ${index + 1} 步「${title}」，开始执行第 ${next.index + 1} 步「${nextTitle}」。`,
         }
       }
       emitSkillWorkflowUpdated(input.projectId)
@@ -190,13 +202,15 @@ export async function dispatchToMultiStepWorkflow(
         step: next?.step ?? step,
         stepIndex: next?.index ?? index,
         activated,
-        notice: `已确认第 ${index + 1} 步「${title}」。${next ? `下一步是第 ${next.index + 1} 步「${sourceStepTitle(next.step.title)}」，可在工作台点击运行或跳过。` : '所有步骤均已确认完成。'}`,
+        activeRequestId: null,
+        notice: `已确认第 ${index + 1} 步「${title}」。${next ? `下一步是第 ${next.index + 1} 步「${sourceStepTitle(next.step.title)}」，可在工作台运行或跳过。` : '所有步骤均已确认完成。'}`,
       }
     }
 
     // 有具体修改意见或附带新素材：按意见重做当前确认点步骤
+    const redoReqId = makeUuid()
     const rerun = await deps.run(input.projectId, {
-      requestId: makeUuid(),
+      requestId: redoReqId,
       expectedRevision: state.revision,
       integrationRevision: state.integrationRevision,
       stepId: step.id,
@@ -205,6 +219,7 @@ export async function dispatchToMultiStepWorkflow(
       model: input.selection?.model,
       reasoningEffort: input.selection?.reasoningEffort,
       ...(refs ? { references: refs } : {}),
+      ...sessionBind,
     })
     emitSkillWorkflowUpdated(input.projectId)
     return {
@@ -214,12 +229,14 @@ export async function dispatchToMultiStepWorkflow(
       step,
       stepIndex: index,
       activated,
-      notice: `已按你的修改意见重新运行第 ${index + 1} 步「${title}」，完成后仍会停在本步确认点等你拍板，不会跳过后续关卡。`,
+      activeRequestId: rerun.activeRequestId ?? redoReqId,
+      notice: `已按修改意见重新运行第 ${index + 1} 步「${title}」。`,
     }
   }
 
+  const runReqId = makeUuid()
   const started = await deps.run(input.projectId, {
-    requestId: makeUuid(),
+    requestId: runReqId,
     expectedRevision: state.revision,
     integrationRevision: state.integrationRevision,
     stepId: step.id,
@@ -228,6 +245,7 @@ export async function dispatchToMultiStepWorkflow(
     model: input.selection?.model,
     reasoningEffort: input.selection?.reasoningEffort,
     ...(refs ? { references: refs } : {}),
+    ...sessionBind,
   })
   emitSkillWorkflowUpdated(input.projectId)
   return {
@@ -237,6 +255,7 @@ export async function dispatchToMultiStepWorkflow(
     step,
     stepIndex: index,
     activated,
-    notice: `${activated ? '已自动开启多步导演工作流，' : ''}正在执行第 ${index + 1} 步「${title}」（共 ${started.steps.length} 步）。本步完成后会停下来在工作台展示阶段成果，等你拍板后再推进下一步。`,
+    activeRequestId: started.activeRequestId ?? runReqId,
+    notice: `正在执行第 ${index + 1} 步「${title}」（共 ${started.steps.length} 步）。`,
   }
 }

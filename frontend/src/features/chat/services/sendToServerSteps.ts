@@ -1,7 +1,7 @@
 import { messageFingerprint, creationFingerprint } from '@/features/chat/model/sendFingerprint'
 import { markDraftSent, clearSentPartsOnly } from '@/features/chat/hooks/useDraftStore'
 import { studioHttpApi } from '@/api'
-import { submitCreation } from '@/features/creation/services/creationClient'
+import { pollCreationJob, submitCreation } from '@/features/creation/services/creationClient'
 import { resolveReplySaveState, replySaveNotice } from '@/features/chat/model/roundRestoreRules'
 import { recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { invalidateBackfill } from '@/features/chat/services/roundOutcomeBackfill'
@@ -14,8 +14,9 @@ import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import type { UseSendMessageArgs } from '@/features/chat/hooks/reply/useSendMessage'
 import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
-import { dispatchToMultiStepWorkflow } from '@/features/workbench/services/directorWorkflowDispatch'
+import { dispatchToMultiStepWorkflow, emitSkillWorkflowUpdated } from '@/features/workbench/services/directorWorkflowDispatch'
 import type { AgentReference } from '@/api/studioApi'
+import type { FilmCreateResult } from '@/api/workflowContext'
 import type { ChatMessageRender } from '@/api/types/chat'
 
 /* sendToServer 里的两个阶段，从原函数原样拆出。
@@ -101,73 +102,6 @@ export async function runCreationRound(
 ): Promise<boolean> {
   // 3. 若用户明确选择修改视频（含带目标快照修改或已确认的整片续改），真实触发后端创作修改任务；若仅为提问，则走普通对话回复
   if (isModifyIntent && activeThread?.projectId) {
-    /* 真正的多步外部视频技能（如 music-mv）：在对话页/首页发送时自动激活并路由到强制分步工作流引擎，
-       不再落入单轮自由对话把 10 步压成一轮跳步盲做。带局部 targetSnapshot 时仍走局部画面修改。 */
-    if (!targetSnapshot) {
-      const skillChoice = getSkillChoice(sessionId)
-      const workflowRefs: AgentReference[] = Array.isArray(creationReferences)
-        ? (creationReferences as unknown as AgentReference[])
-        : []
-      try {
-        const dispatched = await dispatchToMultiStepWorkflow({
-          projectId: activeThread.projectId,
-          text,
-          references: workflowRefs,
-          skillChoice,
-          selection: {
-            harness: selectedHarness?.id ?? harnessId,
-            model: effectiveModel,
-            reasoningEffort: effectiveEffort ?? undefined,
-          },
-          hasLocalTarget: false,
-        })
-        if (dispatched.routed) {
-          idemKeyRef.current = null
-          idemTextRef.current = null
-          if (isSubmissionVisible()) chat.setDraft('')
-          markDraftSent(activeThread.projectId, sessionId, text)
-          clearSentPartsOnly(activeThread.projectId, sessionId, sentSnapshot)
-          if (isSubmissionVisible()) chat.appendMessage(saved)
-          try {
-            const savedAi = await props.threads.sendMessage(sessionId, dispatched.notice, {
-              role: 'assistant',
-              taskId: saved.id,
-              idempotencyKey: `idem-wf-${saved.id}`,
-            })
-            if (isSubmissionVisible()) {
-              chat.appendMessage({
-                id: savedAi.id,
-                role: 'ai',
-                text: dispatched.notice,
-                projectId: activeThread.projectId,
-                sessionId,
-                taskId: saved.id,
-                at: Date.now(),
-              })
-            }
-          } catch {
-            if (isSubmissionVisible()) {
-              chat.appendMessage({
-                id: `m-wf-${saved.id}`,
-                role: 'ai',
-                text: dispatched.notice,
-                projectId: activeThread.projectId,
-                sessionId,
-                taskId: saved.id,
-                at: Date.now(),
-              })
-            }
-          }
-          refreshCreation(activeThread.projectId)
-          return true
-        }
-      } catch (wfErr: unknown) {
-        const msg = wfErr instanceof Error ? wfErr.message : String(wfErr)
-        showSubmissionError(`多步工作流启动失败：${msg}`)
-        return true
-      }
-    }
-
     const correctionText = correctionTextFor(text, targetSnapshot?.rangeSpan)
     const validPreviewImg = previewImageOf(targetSnapshot?.previewImage)
 
@@ -265,19 +199,96 @@ export async function runCreationRound(
       if (isSubmissionVisible()) chat.appendMessage(saved)
     }
     try {
-      const outcome = await submitCreation({
-        projectId: activeThread.projectId, intent:text.trim(), references:creationReferences as any,
-        previewImage:validPreviewImg, baseVersion:targetSnapshot?.version ?? undefined,
-        correction:correctionText, requestId:reqId, sessionId, userMessageId:saved.id,
-        /* Live-First：默认产出可立即在工作台实时预览的工程草稿，满意后再由用户显式导出 MP4，避免盲等 30 分钟离线渲染 */
-        outputMode: 'draft',
-        selection:{harness:selectedHarness?.id ?? harnessId,model:effectiveModel,reasoningEffort:effectiveEffort ?? undefined},
-        /* 技能选择按会话记（输入框旁的「技能」下拉；首页选的已转到这个会话）。自动不带字段。 */
-        ...skillRequestField(getSkillChoice(sessionId)),
-      }, (job) => onAccepted(job as CreationJobLike))
+      let outcome: FilmCreateResult | null = null
+      let activeReqId = reqId
+      if (!targetSnapshot) {
+        const skillChoice = getSkillChoice(sessionId)
+        const workflowRefs: AgentReference[] = Array.isArray(creationReferences)
+          ? (creationReferences as unknown as AgentReference[])
+          : []
+        const dispatched = await dispatchToMultiStepWorkflow({
+          projectId,
+          text,
+          references: workflowRefs,
+          skillChoice,
+          selection: {
+            harness: selectedHarness?.id ?? harnessId,
+            model: effectiveModel,
+            reasoningEffort: effectiveEffort ?? undefined,
+          },
+          hasLocalTarget: false,
+          sessionId,
+          userMessageId: saved.id,
+        })
+        if (dispatched.routed) {
+          if (dispatched.kind === 'already_running') {
+            showSubmissionError(dispatched.notice)
+            return true
+          }
+          if (!dispatched.activeRequestId) {
+            idemKeyRef.current = null
+            idemTextRef.current = null
+            if (isSubmissionVisible()) chat.setDraft('')
+            markDraftSent(projectId, sessionId, text)
+            clearSentPartsOnly(projectId, sessionId, sentSnapshot)
+            if (isSubmissionVisible()) chat.appendMessage(saved)
+            try {
+              const savedAi = await props.threads.sendMessage(sessionId, dispatched.notice, {
+                role: 'assistant',
+                taskId: saved.id,
+                idempotencyKey: `idem-wf-${saved.id}`,
+              })
+              if (isSubmissionVisible()) {
+                chat.appendMessage({
+                  id: savedAi.id,
+                  role: 'ai',
+                  text: dispatched.notice,
+                  projectId,
+                  sessionId,
+                  taskId: saved.id,
+                  at: Date.now(),
+                })
+              }
+            } catch { /* ignore */ }
+            return true
+          }
+          /* 已真实启动步骤作业：立刻接管真实流式任务（pollCreationJob + creationTurnsStore），
+             不写任何前端硬编码假回复，等后端 Agent 真实流式跑完后把真回复与表单原样渲染到聊天里。 */
+          activeReqId = dispatched.activeRequestId
+          onAccepted({
+            projectId,
+            requestId: activeReqId,
+            sessionId,
+            userMessageId: saved.id,
+            state: 'running',
+            phase: 'analyzing',
+            result: null,
+            error: null,
+            createdAt: new Date().toISOString(),
+          } as CreationJobLike)
+          refreshCreation(projectId)
+          outcome = await pollCreationJob(
+            { projectId, requestId: activeReqId, sessionId, userMessageId: saved.id },
+            (job) => onAccepted(job as CreationJobLike),
+          )
+          emitSkillWorkflowUpdated(projectId)
+        }
+      }
+      if (!outcome) {
+        outcome = await submitCreation({
+          projectId: activeThread.projectId, intent:text.trim(), references:creationReferences as any,
+          previewImage:validPreviewImg, baseVersion:targetSnapshot?.version ?? undefined,
+          correction:correctionText, requestId:reqId, sessionId, userMessageId:saved.id,
+          /* Live-First：默认产出可立即在工作台实时预览的工程草稿，满意后再由用户显式导出 MP4，避免盲等 30 分钟离线渲染 */
+          outputMode: 'draft',
+          selection:{harness:selectedHarness?.id ?? harnessId,model:effectiveModel,reasoningEffort:effectiveEffort ?? undefined},
+          /* 技能选择按会话记（输入框旁的「技能」下拉；首页选的已转到这个会话）。自动不带字段。 */
+          ...skillRequestField(getSkillChoice(sessionId)),
+        }, (job) => onAccepted(job as CreationJobLike))
+      }
       refreshCreation(projectId)
       /* 出片：通知目标胶囊与工作台刷新到新版本（按 requestId 去重，轮询看到的同一次不再重复） */
-      if (outcome.state === 'rendered') announceRendered(projectId, reqId, outcome.version)
+      if (outcome.state === 'rendered') announceRendered(projectId, activeReqId, outcome.version)
       /* 本轮技能与方向样帧（契约 skills.md §4/§5）：后端存进会话消息的结论里也有，
          这里同形挂到当场追加的回复上 —— 不刷新也看得到「本轮按『xxx』技能制作」和样帧卡。 */
       const liveRender: ChatMessageRender | undefined = outcome.skill || outcome.sketches?.length ? {

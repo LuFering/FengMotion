@@ -307,6 +307,17 @@ class SkillWorkflowServiceTest {
         assertTrue(bogus.steps().get(0).artifacts().isEmpty());
     }
 
+    @Test void runRequestPropagatesSessionAndUserMessageIdToCreationJob() throws Exception {
+        agent("需求确认.md", write("需求确认.md", "已确认"));
+        var req = new RunRequest(UUID.randomUUID(), 1L, 3L, "plan", "请先确认细节", null, null, null, null, "sess-chat-1", "msg-user-1");
+        service.run("p-1", req);
+        var settled = awaitStep("plan", "awaiting_confirmation");
+        assertEquals("awaiting_confirmation", settled.steps().get(0).status());
+        var job = jobs.get("p-1", req.requestId().toString());
+        assertEquals("sess-chat-1", job.sessionId());
+        assertEquals("msg-user-1", job.userMessageId());
+    }
+
     @Test void workingAndAwaitingUserPreserveInterimArtifactsAndBlockWholeProjectBypass() throws Exception {
         // 分幕制作 / 等待用户补充时，阶段产出的真实文件必须保留给导演预览，同时步骤保持 needs_input 不误判完成
         agentWithReport("第一幕试片.md", "plan", "working", write("第一幕试片.md", "第一幕已完成"));

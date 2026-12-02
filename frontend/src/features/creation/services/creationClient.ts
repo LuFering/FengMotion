@@ -38,6 +38,49 @@ export const isCreationJob=(v:unknown):v is CreationJob=>typeof v==='object'&&v!
 const EMPTY_JOB_TOLERANCE=5
 const EMPTY_JOB_REPLY='制作已提交，但暂时读不到这次任务的状态，原请求已保留。稍后在项目里重新读取，勿重复制作。'
 
+/**
+ * 轮询已受理的 CreationJob（普通创作与多步工作流步骤共用）：实时回调 onState 驱动聊天/工作台流式进度，
+ * 直至拿到真实 Agent 终态结果（不设 30 分钟前端硬截断）。
+ */
+export async function pollCreationJob(
+  input: { projectId: string; requestId: string; sessionId?: string; userMessageId?: string },
+  onState?: (job: CreationJob) => void,
+  initialJob?: CreationJob,
+): Promise<FilmCreateResult> {
+  let job = initialJob
+  if (!job) {
+    try { job = await readCreationJob(input.projectId, input.requestId) } catch { job = undefined }
+  }
+  let empty = 0
+  for (;;) {
+    if (!isCreationJob(job)) {
+      /* 空体不是失败：按 requestId 再读；连续读不到才如实说「未确认」，不当成 JS 异常抛给界面 */
+      if (++empty > EMPTY_JOB_TOLERANCE) throw new CreationOutcomeUnknown(EMPTY_JOB_REPLY)
+      await wait()
+      try { job = await readCreationJob(input.projectId, input.requestId) } catch { throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。') }
+      continue
+    }
+    empty = 0
+    if (job.projectId !== input.projectId || job.requestId !== input.requestId || input.sessionId && job.sessionId !== input.sessionId || input.userMessageId && job.userMessageId !== input.userMessageId) {
+      throw new Error('制作返回的项目或会话身份不匹配，已停止接收。')
+    }
+    onState?.(job)
+    if (job.state === 'edited' || job.state === 'rendered' || job.state === 'awaiting_info') {
+      if (!job.result) throw new Error('制作结果尚未读取完整，请稍后重新读取原任务。')
+      return job.result
+    }
+    /* R5 F3-6：取消时后端 error 写的是「已写入的工程更改仍保留」，实测取消后源码未变化 —— 不转述这句，如实说「已停止、没出片」，工作稿是否有改动以工作稿状态为准 */
+    if (job.state === 'failed' || job.state === 'interrupted' || job.state === 'cancelled') {
+      const code = job.errorCode ?? (job.state === 'cancelled' ? 'cancelled' : job.state === 'interrupted' ? 'shutdown' : undefined)
+      const reason = job.state === 'cancelled' ? '已停止制作' : (job.error ?? '制作中断，请核对工程后重试')
+      const failure = describeFailure(reason, code, job.draftKept === true)
+      return { state: 'failed', reply: failure.text, agentMs: 0, artifactPath: null, version: null, durationInFrames: 0, width: 0, height: 0, fps: 0, resources: [], requestId: input.requestId, userMessageId: input.userMessageId }
+    }
+    await wait()
+    try { job = await readCreationJob(input.projectId, input.requestId) } catch { throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。') }
+  }
+}
+
 /** Exact request identities survive connection loss. Never silently fall back to legacy POST. */
 export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>void):Promise<FilmCreateResult>{
   if(!input.requestId) return Promise.reject(new Error('制作请求缺少身份，请重新提交。'))
@@ -56,33 +99,7 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
         throw new CreationOutcomeUnknown('制作请求是否送达尚未确认，原请求已保留。恢复连接后接回此轮，勿重复制作。')
       }
     }
-    let empty=0
-    for(let i=0;i<1200;i++){
-      if(!isCreationJob(job)){
-        /* 空体不是失败：按 requestId 再读；连续读不到才如实说「未确认」，不当成 JS 异常抛给界面 */
-        if(++empty>EMPTY_JOB_TOLERANCE)throw new CreationOutcomeUnknown(EMPTY_JOB_REPLY)
-        await wait()
-        try{job=await readCreationJob(input.projectId,input.requestId)}catch{throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。')}
-        continue
-      }
-      empty=0
-      if(job.projectId!==input.projectId||job.requestId!==input.requestId||input.sessionId&&job.sessionId!==input.sessionId||input.userMessageId&&job.userMessageId!==input.userMessageId)throw new Error('制作返回的项目或会话身份不匹配，已停止接收。')
-      onState?.(job)
-      if(job.state==='edited'||job.state==='rendered'||job.state==='awaiting_info'){
-        if(!job.result)throw new Error('制作结果尚未读取完整，请稍后重新读取原任务。')
-        return job.result
-      }
-      /* R5 F3-6：取消时后端 error 写的是「已写入的工程更改仍保留」，实测取消后源码未变化 —— 不转述这句，如实说「已停止、没出片」，工作稿是否有改动以工作稿状态为准 */
-      if(job.state==='failed'||job.state==='interrupted'||job.state==='cancelled') {
-        const code=job.errorCode??(job.state==='cancelled'?'cancelled':job.state==='interrupted'?'shutdown':undefined)
-        const reason=job.state==='cancelled'?'已停止制作':(job.error??'制作中断，请核对工程后重试')
-        const failure=describeFailure(reason,code,job.draftKept===true)
-        return {state:'failed',reply:failure.text,agentMs:0,artifactPath:null,version:null,durationInFrames:0,width:0,height:0,fps:0,resources:[],requestId:input.requestId,userMessageId:input.userMessageId}
-      }
-      await wait();
-      try{job=await readCreationJob(input.projectId,input.requestId)}catch{throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。')}
-    }
-    throw new CreationOutcomeUnknown('制作仍未确认结束，请在项目里重新读取原任务，不要重复提交。')
+    return pollCreationJob(input, onState, job)
   })().finally(()=>inFlight.delete(id))
   inFlight.set(id,{fingerprint,promise});return promise
 }

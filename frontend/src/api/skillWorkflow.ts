@@ -75,6 +75,9 @@ export interface SkillWorkflowRunInput {
   reasoningEffort?: string
   /** 本轮上传或引用的音频 / 视频 / 图片素材 */
   references?: AgentReference[]
+  /** 绑定回对话流，让前端直接展示实时 AI 叙述与真实回复 */
+  sessionId?: string
+  userMessageId?: string
 }
 
 export interface SkillWorkflowConfirmInput {

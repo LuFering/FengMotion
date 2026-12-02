@@ -112,18 +112,24 @@ test('dispatchToMultiStepWorkflow 自动激活多步技能并把首轮消息路�
     projectId: 'p1',
     text: '用这首歌做深夜都市爱情 MV',
     skillChoice: 'pkg.music',
+    sessionId: 'sess-1',
+    userMessageId: 'msg-1',
     deps: {
       getWorkflow: async () => { throw new Error('unbound') },
       getCandidate: async () => ({ skillId: 'pkg.music', skillName: 'music-mv', stepCount: 10, integrationRevision: 6, ready: true }),
       activate: async (_pid, sid) => { calls.push(['activate', sid]); return initialState },
-      run: async (_pid, input) => { calls.push(['run', input.stepId, input.instruction]); return { ...initialState, revision: 2 } },
+      run: async (_pid, input) => {
+        calls.push(['run', input.stepId, input.instruction, input.sessionId, input.userMessageId])
+        return { ...initialState, revision: 2, activeRequestId: input.requestId }
+      },
       confirm: async () => initialState,
     },
   })
   assert.equal(result.routed, true)
   assert.equal(result.activated, true)
   assert.equal(result.kind, 'started')
-  assert.deepEqual(calls, [['activate', 'pkg.music'], ['run', 's0-setup', '用这首歌做深夜都市爱情 MV']])
+  assert.ok(result.activeRequestId)
+  assert.deepEqual(calls, [['activate', 'pkg.music'], ['run', 's0-setup', '用这首歌做深夜都市爱情 MV', 'sess-1', 'msg-1']])
 })
 
 test('dispatchToMultiStepWorkflow 在确认点区分「直接拍板继续」与「修改意见重做」，且不劫持局部框选', async () => {

@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-02 · 修复多步工作流在对话页落入硬编码提示并中断等待的缺陷
+
+- 实测根因：实测截图与 `backend.log` 确认，对话页路由到 `POST /skill-workflow/run` 后后台第 1 步（`s0-setup`）已正常执行，但 `SkillWorkflowService.RunRequest` 未透传 `sessionId`/`userMessageId` 导致作业与聊天气泡失联，且前端 `sendToServerSteps.ts`/`useWorkbenchSubmit.ts` 把本地提示语直接写入对话充当最终 AI 回复并立即返回，未轮询真实任务流与 AI 真实回复。
+- 源码已改：
+  - 后端：`SkillWorkflowService.RunRequest` 新增可选 `sessionId`、`userMessageId` 并传入 `CreateRequest`，将多步步骤作业实时流与真实 AI 回复绑定回当前会话消息。
+  - 前端：`creationClient.ts` 抽出无 30 分钟硬截断的 `pollCreationJob`；`api/skillWorkflow.ts` 与 `directorWorkflowDispatch.ts` 透传 `sessionId`/`userMessageId` 并返回 `activeRequestId`；`sendToServerSteps.ts` 与 `useWorkbenchSubmit.ts` 彻底移除硬编码假回复，启动步骤作业后立即接入 `creationTurnsStore` 实时流与 `pollCreationJob`，等真实 Agent 回复（含提问卡 `<question-form>`）落地后再同步刷新导演舞台。
+- 已通过：后端 4 组定向回归（`SkillWorkflowServiceTest` 含新增透传测试、`SkillWorkflowApiIntegrationTest`、`SkillWorkflowEndToEndPipelinesTest`、`ModuleLayoutTest`）23/23 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 warning / 0 error）、`director-live-first.test.mjs` 7/7 与 `vite build` 全部通过。
+- 未验证边界与部署状态：前端全量 557 项测试、后端全量 `mvn test` 与重启桌面端实测完整聊天流未执行；Linux 桌面安装（JAR + `dist` 4055 个文件）已同步并核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-01 · 彻底走真多步工作流引擎（堵死单轮跳步通道、保留分幕中间成果、统一自动路由）
 
 - 根因与方向纠偏：已回退上一轮硬编码的 `FrameAudit` 像素差/单镜秒数质检（`243bf63`）。对照 4:10 MV 项目实测目录与 `music-mv` 原始技能定义确认，真正把片子做废的原因在于工作流本身：① 对话页与工作台左栏选用多步外部技能后未走 `SkillWorkflowService` 步骤引擎，10 步 + 6 个确认点被压成单轮 24 分钟直跳 `s7-review: ready`（`styles/` 空、`character-sheet.png`/`sketches/`/`storyboard.png`/`review/` 全部缺失）；② `AGENTS.md` 中的「用户确认需求后同一轮做到出片」与「不跑技能自带检查脚本」主动破坏了多步技能流程；③ `SkillStepProgress` 未校验跳步；④ `SkillWorkflowService` 在 `working` / `awaiting_user` 中间态清空了 `artifacts`，导致长片无法分幕预览推进。

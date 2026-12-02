@@ -17,7 +17,11 @@ import type { TimeSpan } from '@/features/workbench/model/timeRange'
 import type { ExecutableLocalTargetResult, ScopeInput } from '@/features/workbench/services/workbenchTargetEvaluator'
 import { frameCaptureFor } from '@/features/workbench/model/frameCapture'
 import { getSkillChoice } from '@/features/skills/model/skillChoice'
-import { dispatchToMultiStepWorkflow } from '@/features/workbench/services/directorWorkflowDispatch'
+import { pollCreationJob } from '@/features/creation/services/creationClient'
+import { refreshCreation, upsertCreationJob } from '@/features/chat/services/creationTurnsStore'
+import type { CreationJobLike } from '@/features/chat/model/creationTurn'
+import { findStoredReply } from '@/features/chat/services/sendSupport'
+import { dispatchToMultiStepWorkflow, emitSkillWorkflowUpdated } from '@/features/workbench/services/directorWorkflowDispatch'
 
 export interface UseWorkbenchSubmitArgs {
   adjustPendingConfirm: boolean
@@ -182,9 +186,10 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
     }
 
     // 4. 若当前项目处于多步外部技能工作流（或选用了就绪的多步外部视频技能）且尚有未完成步骤，
-    // 整片消息统一路由到强制步骤工作流引擎，避免在工作台左栏绕过确认点直接整片生成。
+    // 整片消息统一路由到强制步骤工作流引擎，并挂回真实流式任务（不写前端硬编码假回复）。
     const effectiveSid = boundSessionId || currentSession?.id || null
     const workflowRefs = references.filter((ref) => ref.kind === 'upload')
+    let savedUserMsg: { id: string } | null = null
     try {
       const dispatched = await dispatchToMultiStepWorkflow({
         projectId,
@@ -193,31 +198,70 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
         skillChoice: effectiveSid ? getSkillChoice(effectiveSid) : null,
         selection: submissionEngine,
         hasLocalTarget: false,
+        ...(effectiveSid ? { sessionId: effectiveSid } : {}),
       })
       if (dispatched.routed) {
+        if (dispatched.kind === 'already_running') {
+          setRealModifyError(dispatched.notice)
+          return false
+        }
         if (effectiveSid && threads) {
           try {
             const savedUser = await threads.sendMessage(effectiveSid, prompt, { idempotencyKey: crypto.randomUUID() })
+            savedUserMsg = savedUser
             chat.appendMessage(savedUser)
-            const savedAi = await threads.sendMessage(effectiveSid, dispatched.notice, {
-              role: 'assistant',
-              taskId: savedUser.id,
-              idempotencyKey: `idem-wf-${savedUser.id}`,
-            })
-            chat.appendMessage({
-              id: savedAi.id,
-              role: 'ai',
-              text: dispatched.notice,
-              projectId,
-              sessionId: effectiveSid,
-              taskId: savedUser.id,
-              at: Date.now(),
-            })
           } catch {
-            // 会话镜像写失败不影响步骤已真实启动
+            // 会话消息保存失败不影响步骤运行
           }
         }
-        setNotice(dispatched.notice)
+        if (dispatched.activeRequestId) {
+          const runReqId = dispatched.activeRequestId
+          upsertCreationJob(projectId, {
+            projectId,
+            requestId: runReqId,
+            sessionId: effectiveSid,
+            userMessageId: savedUserMsg?.id ?? null,
+            state: 'running',
+            phase: 'analyzing',
+            result: null,
+            error: null,
+            createdAt: new Date().toISOString(),
+          } as CreationJobLike)
+          refreshCreation(projectId)
+          void pollCreationJob(
+            { projectId, requestId: runReqId, ...(effectiveSid ? { sessionId: effectiveSid } : {}) },
+            (job) => upsertCreationJob(projectId, job as CreationJobLike),
+          ).then(async (outcome) => {
+            refreshCreation(projectId)
+            emitSkillWorkflowUpdated(projectId)
+            if (effectiveSid && threads && savedUserMsg && outcome.reply && outcome.state !== 'failed') {
+              try {
+                const stored = await findStoredReply(effectiveSid, savedUserMsg.id, outcome.reply)
+                const savedAi = stored.kind === 'found'
+                  ? { id: stored.messageId }
+                  : await threads.sendMessage(effectiveSid, outcome.reply, {
+                      role: 'assistant',
+                      taskId: savedUserMsg.id,
+                      idempotencyKey: `idem-reply-${savedUserMsg.id}`,
+                    })
+                chat.appendMessage({
+                  id: savedAi.id,
+                  role: 'ai',
+                  text: stored.kind === 'found' ? stored.text : outcome.reply,
+                  projectId,
+                  sessionId: effectiveSid,
+                  taskId: savedUserMsg.id,
+                  at: Date.now(),
+                })
+              } catch { /* ignore */ }
+            }
+          }).catch(() => {
+            refreshCreation(projectId)
+            emitSkillWorkflowUpdated(projectId)
+          })
+        } else {
+          setNotice(dispatched.notice)
+        }
         return true
       }
     } catch (wfErr: unknown) {
