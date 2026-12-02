@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-02 · 修复发送消息同步工作流时误报「项目仍有制作、出片或预览占用」（409 `project_busy`）
+
+- 实测根因：只读核对 SQLite `local_documents` 确认并无卡死的 `creation-request`/`source-render-request`/`workbench-job`，根因在于 `POST /api/projects/{projectId}/workflow-binding/by-skill`（`ProjectWorkflowBindingService.syncBySkill`）误用了 `operations.acquireIdleConfiguration(projectId)`——该方法只要存在任意 `operations.participate(projectId)` 租约（包括工作台开着实时预览 `LivePreviewService` 或并发 GET 轮询）就会直接抛出 `409 project_busy`。
+- 源码已改：
+  - 后端：`ProjectWorkflowBindingService.syncBySkill` 改为先在只读 `participate` 下做幂等检查（目标绑定与当前一致或已解绑则直接返回、不抢写锁），确实需要写入/删除绑定文件时仅使用 `operations.acquire(projectId)` + `requireIdle(projectId)`，只拦截真正正在运行的创作/出片/工作台任务，不再与实时预览和并发 GET 冲突；`ProjectWorkflowBindingServiceTest` 补充 `participate` 租约下正常绑定/复用/解绑以及真实独占锁冲突仍报 `409 project_busy` 的回归断言。
+  - 前端：`directorWorkflowDispatch.ts` 调用 `syncBySkill` 前先查 `getBinding(projectId)`，目标已一致时直接复用跳过写请求；更新 `tests/director-live-first.test.mjs`。
+- 已通过：后端 4 组定向回归（`ProjectWorkflowBindingServiceTest`、`ProjectWorkflowBindingControllerTest`、`SkillWorkflowServiceTest`、`ModuleLayoutTest`）36/36 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 warning / 0 error）、`tests/director-live-first.test.mjs` 7/7 与 `vite build` 全部通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端后实际发送消息验证均未执行；Linux 桌面安装（JAR SHA-256 `ca33cdbdfd948e29353c3c5cb7064fbd4d5df91a36d3b9204d8edec7a0dca36a`、`dist` 4055 个文件）已零删除备份同步并核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-02 · 清除硬编码并统一「选技能即绑对应工作流，未选技能即绑通用工作流」
 
 - 审计与目标对齐：逐行审核上一版路由后清除了全部残留硬编码（前端正则猜确认短句、前端硬拼指令与假 AI 回复分支、后端 `SkillWorkflowService` 按 `listen`/`full-film`/`mv-r1.mp4` 硬匹配分支），并修复了未选技能时 `'inherit'` 漏判、切回自动/不用技能不解绑以及内置技能未绑定的问题。

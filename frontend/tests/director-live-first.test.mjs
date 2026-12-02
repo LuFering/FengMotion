@@ -136,14 +136,14 @@ test('dispatchToMultiStepWorkflow 选中外部多步技能时自动绑定并原�
 })
 
 test('dispatchToMultiStepWorkflow 未选技能或切回自动/不用技能时解绑技能并绑定通用工作流；内置技能绑定自身工作流；不劫持局部框选', async () => {
-  // 1. 切回 auto / none → 解绑技能并绑定通用工作流
+  // 1. 此前绑过技能、现切回 auto → 解绑旧技能并绑定通用工作流
   const autoCalls = []
   const autoRes = await directorDispatch.dispatchToMultiStepWorkflow({
     projectId: 'p1',
     text: '随便做一条宣传片',
     skillChoice: 'auto',
     deps: {
-      getBinding: async () => null,
+      getBinding: async () => ({ workflowId: 'wf-old', workflowName: '旧工作流', skillId: 'pkg.music', name: 'music-mv', source: 'x', commitSha: 'a', skillPath: 'SKILL.md', packageId: 'pkg', boundAt: '', integrationRevision: 6 }),
       syncBySkill: async (_pid, sid) => { autoCalls.push(['syncBySkill', sid]); return null },
       getWorkflow: async () => { throw new Error('should not query skill workflow') },
       getCandidate: async () => null,

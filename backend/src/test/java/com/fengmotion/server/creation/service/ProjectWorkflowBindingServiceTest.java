@@ -60,8 +60,22 @@ class ProjectWorkflowBindingServiceTest {
         when(packages.findAll()).thenAnswer(call -> List.copyOf(packageData.values()));
         when(packages.findById(anyString())).thenAnswer(call -> Optional.ofNullable(packageData.get(call.getArgument(0))));
         when(documents.find(eq("workflow"), anyString())).thenAnswer(call -> Optional.ofNullable(workflows.get(call.getArgument(1))));
-        when(documents.list(anyString(), anyString(), eq(200))).thenAnswer(call -> inFlight.stream()
-                .filter(doc -> doc.namespace().equals(call.getArgument(0)) && doc.projectId().equals(call.getArgument(1))).toList());
+        when(documents.put(eq("workflow"), anyString(), anyString(), anyLong(), any(), anyBoolean())).thenAnswer(call -> {
+            var doc = new LocalStateStore.Document(
+                    call.getArgument(0), call.getArgument(1), call.getArgument(2),
+                    call.getArgument(3, Long.class) + 1, call.getArgument(4), call.getArgument(5), Instant.now().toString());
+            workflows.put(doc.id(), doc);
+            return doc;
+        });
+        when(documents.list(anyString(), anyString(), eq(200))).thenAnswer(call -> {
+            String ns = call.getArgument(0);
+            String pid = call.getArgument(1);
+            if ("workflow".equals(ns)) {
+                return workflows.values().stream().filter(doc -> pid.equals(doc.projectId())).toList();
+            }
+            return inFlight.stream()
+                    .filter(doc -> doc.namespace().equals(ns) && doc.projectId().equals(pid)).toList();
+        });
         catalog = new SkillCatalog(packages, json, packageRoot.toString());
         bindings = newService();
         a = project("a");
@@ -414,6 +428,25 @@ class ProjectWorkflowBindingServiceTest {
         bindings.syncBySkill(a.id(), first.id());
         assertNull(bindings.syncBySkill(a.id(), "none"));
         assertNull(bindings.read(a.id()));
+
+        // 工作台开着实时预览或并发 GET 轮询（持有 participate 租约）时，syncBySkill 仍可正常绑定/复用/解绑，绝不误报 409
+        try (var livePreviewLease = operations.participate(a.id())) {
+            var underPreview = bindings.syncBySkill(a.id(), first.id());
+            assertNotNull(underPreview);
+            assertEquals(first.id(), underPreview.skillId());
+            var sameAgain = bindings.syncBySkill(a.id(), first.id());
+            assertEquals(underPreview.workflowId(), sameAgain.workflowId());
+            assertNull(bindings.syncBySkill(a.id(), "auto"));
+            assertNull(bindings.syncBySkill(a.id(), "auto"));
+        }
+
+        // 真正存在在途创作/出片独占锁时，需要变更绑定仍必须报 409 project_busy，不能抢锁破坏正在进行的制作
+        operations.acquire(a.id());
+        try {
+            assertCode("project_busy", () -> bindings.syncBySkill(a.id(), first.id()));
+        } finally {
+            operations.release(a.id());
+        }
     }
 
     static void assertCode(String expected, org.junit.jupiter.api.function.Executable action) {

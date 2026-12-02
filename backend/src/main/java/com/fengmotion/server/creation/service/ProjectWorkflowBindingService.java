@@ -196,34 +196,62 @@ public class ProjectWorkflowBindingService {
      * - 选中外部多步视频技能（已通过接入检查）：绑定其同源步骤工作流；
      * - 选中内置技能或其他已启用视频技能：绑定对应同源工作流文档（integrationRevision 为 null）；
      * - 未选技能（null / auto / none）：解绑技能工作流，使项目切回通用工作流。
+     *
+     * <p>与显式管理页的 {@link #put}/{@link #delete} 不同，本方法在用户发送消息时同步调用：
+     * 1) 若目标绑定与当前完全一致，只读核验后直接返回，不触发写锁；
+     * 2) 确实需要切换时仅要求当前无在途创作/出片/工作台作业（{@code operations.acquire} + {@code requireIdle}），
+     *    不因工作台开着实时预览或并发 GET 轮询（{@code participate}）而误报 409。</p>
      */
     public Binding syncBySkill(String projectId, String requestedSkillId) {
         String normalized = requestedSkillId == null ? "" : requestedSkillId.strip();
-        if (normalized.isEmpty() || "auto".equals(normalized) || "none".equals(normalized)) {
-            delete(projectId);
-            return null;
+        boolean clear = normalized.isEmpty() || "auto".equals(normalized) || "none".equals(normalized);
+        if (clear) {
+            try (var activity = operations.participate(projectId)) {
+                if (readStored(requireRoot(projectId)).isEmpty()) return null;
+            }
+            operations.acquire(projectId);
+            try {
+                requireIdle(projectId);
+                Path root = requireRoot(projectId);
+                Files.deleteIfExists(safeFile(root));
+                return null;
+            } catch (IOException failure) {
+                throw persistence(failure);
+            } finally {
+                operations.release(projectId);
+            }
         }
-        operations.acquireIdleConfiguration(projectId);
+        if (!SkillCatalog.validId(normalized)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "所选技能标识无效");
+        }
+        var skill = catalog.find(normalized).orElseThrow(() -> unavailable("来源技能已删除或不存在，请重新选择"));
+        requireEnabled(skill);
+        requireSkillFiles(skill);
+        Long integrationRevision = null;
+        if (!skill.builtin() && integrations != null) {
+            var currentDesc = integrations.read(skill.id());
+            if (currentDesc != null && "checked".equals(currentDesc.status()) && currentDesc.executionReady()) {
+                String purpose = currentDesc.spec().path("purpose").asText("");
+                if (!"video".equals(purpose)) {
+                    throw mismatch("辅助技能请通过检索用于制作，不作为项目唯一的工作流");
+                }
+                integrationRevision = currentDesc.revision();
+            }
+        }
+        // 已绑定到同一技能与修订：只读复用，不抢写锁
+        try (var activity = operations.participate(projectId)) {
+            Path root = requireRoot(projectId);
+            Binding previous = readStored(root).orElse(null);
+            if (previous != null && skill.id().equals(previous.skillId())
+                    && Objects.equals(previous.integrationRevision(), integrationRevision)) {
+                Binding checked = availability(projectId, previous);
+                if (checked.available()) return checked;
+            }
+        }
+        operations.acquire(projectId);
         try {
             requireIdle(projectId);
             Path root = requireRoot(projectId);
-            if (!SkillCatalog.validId(normalized)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "所选技能标识无效");
-            }
-            var skill = catalog.find(normalized).orElseThrow(() -> unavailable("来源技能已删除或不存在，请重新选择"));
-            requireEnabled(skill);
-            requireSkillFiles(skill);
-            Long integrationRevision = null;
-            if (!skill.builtin() && integrations != null) {
-                var currentDesc = integrations.read(skill.id());
-                if (currentDesc != null && "checked".equals(currentDesc.status()) && currentDesc.executionReady()) {
-                    String purpose = currentDesc.spec().path("purpose").asText("");
-                    if (!"video".equals(purpose)) {
-                        throw mismatch("辅助技能请通过检索用于制作，不作为项目唯一的工作流");
-                    }
-                    integrationRevision = currentDesc.revision();
-                }
-            }
             Binding previous = readStored(root).orElse(null);
             if (previous != null && skill.id().equals(previous.skillId())
                     && Objects.equals(previous.integrationRevision(), integrationRevision)) {

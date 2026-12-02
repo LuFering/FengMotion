@@ -137,24 +137,34 @@ export async function dispatchToMultiStepWorkflow(
   const deps = input.deps ?? defaultDeps()
   const rawChoice = input.skillChoice?.trim() || 'inherit'
 
-  // 1. 显式切回「自动 / 不用技能」：解绑技能工作流，绑定通用创作工作流
+  // 1. 显式切回「自动 / 不用技能」：仅在存在旧技能绑定时解绑，并绑定通用创作工作流
   if (rawChoice === 'auto' || rawChoice === 'none') {
-    try {
-      await deps.syncBySkill(input.projectId, null)
-      emitSkillWorkflowUpdated(input.projectId)
-      if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
-    } catch { /* 解绑失败不阻断通用执行 */ }
+    let existing: ProjectWorkflowBinding | null = null
+    try { existing = await deps.getBinding(input.projectId) } catch { existing = null }
+    if (existing) {
+      try {
+        await deps.syncBySkill(input.projectId, null)
+        emitSkillWorkflowUpdated(input.projectId)
+        if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
+      } catch { /* 解绑失败不阻断通用执行 */ }
+    }
     const genericWorkflow = await deps.ensureGenericWorkflow(input.projectId)
     return { routed: false, workflow: genericWorkflow }
   }
 
   let binding: ProjectWorkflowBinding | null = null
 
-  // 2. 显式选中了某个具体技能：同步绑定（支持外部多步技能与内置技能，换技能即改绑）
+  // 2. 显式选中了某个具体技能：若已绑定同一可用技能直接复用，否则同步绑定/切换
   if (rawChoice !== 'inherit') {
-    binding = await deps.syncBySkill(input.projectId, rawChoice)
-    emitSkillWorkflowUpdated(input.projectId)
-    if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
+    let existing: ProjectWorkflowBinding | null = null
+    try { existing = await deps.getBinding(input.projectId) } catch { existing = null }
+    if (existing && existing.skillId === rawChoice && existing.available !== false) {
+      binding = existing
+    } else {
+      binding = await deps.syncBySkill(input.projectId, rawChoice)
+      emitSkillWorkflowUpdated(input.projectId)
+      if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
+    }
   } else {
     // 3. inherit（未改下拉）：先读已有绑定；若未绑定，看项目 .fengmotion/skill-choice.json 是否已有就绪多步技能
     try {
