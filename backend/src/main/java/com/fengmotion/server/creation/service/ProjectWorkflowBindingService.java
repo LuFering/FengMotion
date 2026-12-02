@@ -191,6 +191,86 @@ public class ProjectWorkflowBindingService {
         }
     }
 
+    /**
+     * 按所选技能统一同步项目工作流绑定（幂等）：
+     * - 选中外部多步视频技能（已通过接入检查）：绑定其同源步骤工作流；
+     * - 选中内置技能或其他已启用视频技能：绑定对应同源工作流文档（integrationRevision 为 null）；
+     * - 未选技能（null / auto / none）：解绑技能工作流，使项目切回通用工作流。
+     */
+    public Binding syncBySkill(String projectId, String requestedSkillId) {
+        String normalized = requestedSkillId == null ? "" : requestedSkillId.strip();
+        if (normalized.isEmpty() || "auto".equals(normalized) || "none".equals(normalized)) {
+            delete(projectId);
+            return null;
+        }
+        operations.acquireIdleConfiguration(projectId);
+        try {
+            requireIdle(projectId);
+            Path root = requireRoot(projectId);
+            if (!SkillCatalog.validId(normalized)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "所选技能标识无效");
+            }
+            var skill = catalog.find(normalized).orElseThrow(() -> unavailable("来源技能已删除或不存在，请重新选择"));
+            requireEnabled(skill);
+            requireSkillFiles(skill);
+            Long integrationRevision = null;
+            if (!skill.builtin() && integrations != null) {
+                var currentDesc = integrations.read(skill.id());
+                if (currentDesc != null && "checked".equals(currentDesc.status()) && currentDesc.executionReady()) {
+                    String purpose = currentDesc.spec().path("purpose").asText("");
+                    if (!"video".equals(purpose)) {
+                        throw mismatch("辅助技能请通过检索用于制作，不作为项目唯一的工作流");
+                    }
+                    integrationRevision = currentDesc.revision();
+                }
+            }
+            Binding previous = readStored(root).orElse(null);
+            if (previous != null && skill.id().equals(previous.skillId())
+                    && Objects.equals(previous.integrationRevision(), integrationRevision)) {
+                Binding checked = availability(projectId, previous);
+                if (checked.available()) return checked;
+            }
+            String workflowId = null;
+            String workflowName = skill.name() + "工作流";
+            for (var doc : documents.list("workflow", projectId, 200)) {
+                if (doc.deleted()) continue;
+                JsonNode wf = doc.data();
+                if (skill.id().equals(wf.path("sourceSkillId").asText())
+                        && Objects.equals(integrationRevision, integrationRevisionOrNull(wf))
+                        && skill.commitSha().equals(wf.path("sourceSkillMeta").path("commitSha").asText())) {
+                    workflowId = doc.id();
+                    String existingName = wf.path("name").asText("").strip();
+                    if (!existingName.isBlank()) workflowName = existingName;
+                    break;
+                }
+            }
+            if (workflowId == null) {
+                workflowId = "wf-skill-" + UUID.randomUUID();
+                var wfNode = json.createObjectNode();
+                wfNode.put("id", workflowId);
+                wfNode.put("name", workflowName);
+                wfNode.put("description", "按所选技能「" + skill.name() + "」自动绑定的工作流");
+                wfNode.put("projectId", projectId);
+                wfNode.put("sourceSkillId", skill.id());
+                if (integrationRevision != null) wfNode.put("sourceIntegrationRevision", integrationRevision);
+                var meta = wfNode.putObject("sourceSkillMeta");
+                meta.put("packageId", skill.packageId());
+                meta.put("source", skill.source());
+                meta.put("commitSha", skill.commitSha());
+                meta.put("skillPath", skill.skillPath());
+                wfNode.put("updatedAt", Instant.now().toString());
+                documents.put("workflow", workflowId, projectId, 0, wfNode, false);
+            }
+            Binding next = new Binding(workflowId, workflowName, skill.id(), skill.name(), skill.source(),
+                    skill.commitSha(), skill.skillPath(), skill.packageId(), Instant.now().toString(),
+                    true, null, integrationRevision);
+            write(root, next);
+            return next;
+        } finally {
+            operations.release(projectId);
+        }
+    }
+
     private static Long integrationRevisionOrNull(JsonNode workflow) {
         JsonNode value = workflow.path("sourceIntegrationRevision");
         return value.isIntegralNumber() && value.canConvertToLong() && value.asLong() >= 1 ? value.asLong() : null;

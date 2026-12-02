@@ -123,8 +123,8 @@ export function useWorkbenchDirectorFlow(input: {
       if (signal?.aborted) return
       setState(null)
       prevRunningRef.current = false
-      const sessionChoice = boundSessionId ? getSkillChoice(boundSessionId) : 'auto'
-      const skillHint = sessionChoice && sessionChoice !== 'auto' && sessionChoice !== 'none' ? sessionChoice : null
+      const sessionChoice = boundSessionId ? getSkillChoice(boundSessionId) : 'inherit'
+      const skillHint = sessionChoice && sessionChoice !== 'inherit' && sessionChoice !== 'auto' && sessionChoice !== 'none' ? sessionChoice : null
       try {
         const cand = await getSkillWorkflowCandidate(projectId, skillHint, { signal })
         if (signal?.aborted) return

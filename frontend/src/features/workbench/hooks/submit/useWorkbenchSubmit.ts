@@ -201,8 +201,8 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
         ...(effectiveSid ? { sessionId: effectiveSid } : {}),
       })
       if (dispatched.routed) {
-        if (dispatched.kind === 'already_running') {
-          setRealModifyError(dispatched.notice)
+        if (dispatched.kind === 'already_running' || !dispatched.activeRequestId) {
+          setRealModifyError(dispatched.notice || '当前工作流步骤正在运行中，请等待完成或先停止。')
           return false
         }
         if (effectiveSid && threads) {
@@ -214,54 +214,50 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
             // 会话消息保存失败不影响步骤运行
           }
         }
-        if (dispatched.activeRequestId) {
-          const runReqId = dispatched.activeRequestId
-          upsertCreationJob(projectId, {
-            projectId,
-            requestId: runReqId,
-            sessionId: effectiveSid,
-            userMessageId: savedUserMsg?.id ?? null,
-            state: 'running',
-            phase: 'analyzing',
-            result: null,
-            error: null,
-            createdAt: new Date().toISOString(),
-          } as CreationJobLike)
+        const runReqId = dispatched.activeRequestId
+        upsertCreationJob(projectId, {
+          projectId,
+          requestId: runReqId,
+          sessionId: effectiveSid,
+          userMessageId: savedUserMsg?.id ?? null,
+          state: 'running',
+          phase: 'analyzing',
+          result: null,
+          error: null,
+          createdAt: new Date().toISOString(),
+        } as CreationJobLike)
+        refreshCreation(projectId)
+        void pollCreationJob(
+          { projectId, requestId: runReqId, ...(effectiveSid ? { sessionId: effectiveSid } : {}) },
+          (job) => upsertCreationJob(projectId, job as CreationJobLike),
+        ).then(async (outcome) => {
           refreshCreation(projectId)
-          void pollCreationJob(
-            { projectId, requestId: runReqId, ...(effectiveSid ? { sessionId: effectiveSid } : {}) },
-            (job) => upsertCreationJob(projectId, job as CreationJobLike),
-          ).then(async (outcome) => {
-            refreshCreation(projectId)
-            emitSkillWorkflowUpdated(projectId)
-            if (effectiveSid && threads && savedUserMsg && outcome.reply && outcome.state !== 'failed') {
-              try {
-                const stored = await findStoredReply(effectiveSid, savedUserMsg.id, outcome.reply)
-                const savedAi = stored.kind === 'found'
-                  ? { id: stored.messageId }
-                  : await threads.sendMessage(effectiveSid, outcome.reply, {
-                      role: 'assistant',
-                      taskId: savedUserMsg.id,
-                      idempotencyKey: `idem-reply-${savedUserMsg.id}`,
-                    })
-                chat.appendMessage({
-                  id: savedAi.id,
-                  role: 'ai',
-                  text: stored.kind === 'found' ? stored.text : outcome.reply,
-                  projectId,
-                  sessionId: effectiveSid,
-                  taskId: savedUserMsg.id,
-                  at: Date.now(),
-                })
-              } catch { /* ignore */ }
-            }
-          }).catch(() => {
-            refreshCreation(projectId)
-            emitSkillWorkflowUpdated(projectId)
-          })
-        } else {
-          setNotice(dispatched.notice)
-        }
+          emitSkillWorkflowUpdated(projectId)
+          if (effectiveSid && threads && savedUserMsg && outcome.reply && outcome.state !== 'failed') {
+            try {
+              const stored = await findStoredReply(effectiveSid, savedUserMsg.id, outcome.reply)
+              const savedAi = stored.kind === 'found'
+                ? { id: stored.messageId }
+                : await threads.sendMessage(effectiveSid, outcome.reply, {
+                    role: 'assistant',
+                    taskId: savedUserMsg.id,
+                    idempotencyKey: `idem-reply-${savedUserMsg.id}`,
+                  })
+              chat.appendMessage({
+                id: savedAi.id,
+                role: 'ai',
+                text: stored.kind === 'found' ? stored.text : outcome.reply,
+                projectId,
+                sessionId: effectiveSid,
+                taskId: savedUserMsg.id,
+                at: Date.now(),
+              })
+            } catch { /* ignore */ }
+          }
+        }).catch(() => {
+          refreshCreation(projectId)
+          emitSkillWorkflowUpdated(projectId)
+        })
         return true
       }
     } catch (wfErr: unknown) {

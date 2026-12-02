@@ -201,6 +201,7 @@ export async function runCreationRound(
     try {
       let outcome: FilmCreateResult | null = null
       let activeReqId = reqId
+      let boundWorkflow: { id: string; revision: number; nodeId: string; runId: string } | undefined
       if (!targetSnapshot) {
         const skillChoice = getSkillChoice(sessionId)
         const workflowRefs: AgentReference[] = Array.isArray(creationReferences)
@@ -221,39 +222,12 @@ export async function runCreationRound(
           userMessageId: saved.id,
         })
         if (dispatched.routed) {
-          if (dispatched.kind === 'already_running') {
-            showSubmissionError(dispatched.notice)
-            return true
-          }
-          if (!dispatched.activeRequestId) {
-            idemKeyRef.current = null
-            idemTextRef.current = null
-            if (isSubmissionVisible()) chat.setDraft('')
-            markDraftSent(projectId, sessionId, text)
-            clearSentPartsOnly(projectId, sessionId, sentSnapshot)
-            if (isSubmissionVisible()) chat.appendMessage(saved)
-            try {
-              const savedAi = await props.threads.sendMessage(sessionId, dispatched.notice, {
-                role: 'assistant',
-                taskId: saved.id,
-                idempotencyKey: `idem-wf-${saved.id}`,
-              })
-              if (isSubmissionVisible()) {
-                chat.appendMessage({
-                  id: savedAi.id,
-                  role: 'ai',
-                  text: dispatched.notice,
-                  projectId,
-                  sessionId,
-                  taskId: saved.id,
-                  at: Date.now(),
-                })
-              }
-            } catch { /* ignore */ }
+          if (dispatched.kind === 'already_running' || !dispatched.activeRequestId) {
+            showSubmissionError(dispatched.notice || '当前工作流步骤正在运行中，请等待完成或先停止。')
             return true
           }
           /* 已真实启动步骤作业：立刻接管真实流式任务（pollCreationJob + creationTurnsStore），
-             不写任何前端硬编码假回复，等后端 Agent 真实流式跑完后把真回复与表单原样渲染到聊天里。 */
+             绝不写任何前端硬编码假回复，等后端 Agent 真实流式跑完后把真回复与表单原样渲染到聊天里。 */
           activeReqId = dispatched.activeRequestId
           onAccepted({
             projectId,
@@ -272,6 +246,8 @@ export async function runCreationRound(
             (job) => onAccepted(job as CreationJobLike),
           )
           emitSkillWorkflowUpdated(projectId)
+        } else {
+          boundWorkflow = dispatched.workflow
         }
       }
       if (!outcome) {
@@ -279,6 +255,7 @@ export async function runCreationRound(
           projectId: activeThread.projectId, intent:text.trim(), references:creationReferences as any,
           previewImage:validPreviewImg, baseVersion:targetSnapshot?.version ?? undefined,
           correction:correctionText, requestId:reqId, sessionId, userMessageId:saved.id,
+          ...(boundWorkflow ? { workflow: boundWorkflow } : {}),
           /* Live-First：默认产出可立即在工作台实时预览的工程草稿，满意后再由用户显式导出 MP4，避免盲等 30 分钟离线渲染 */
           outputMode: 'draft',
           selection:{harness:selectedHarness?.id ?? harnessId,model:effectiveModel,reasoningEffort:effectiveEffort ?? undefined},

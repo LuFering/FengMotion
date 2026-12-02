@@ -42,9 +42,15 @@ export function createProjectWorkflowBindingsResource(http: HttpClient) {
       await http.del(path(projectId))
       listeners.forEach((listener) => listener(projectId, null))
     },
+    async syncBySkill(projectId: string, skillId: string | null): Promise<ProjectWorkflowBinding | null> {
+      const binding = await http.post<ProjectWorkflowBinding | null>(`${path(projectId)}/by-skill`, { skillId })
+      listeners.forEach((listener) => listener(projectId, binding ?? null))
+      return binding ?? null
+    },
   }
 }
 
 export const getProjectWorkflowBinding = (projectId: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).get(projectId)
 export const putProjectWorkflowBinding = (projectId: string, input: ProjectWorkflowBindingInput) => createProjectWorkflowBindingsResource(studioHttpApi().http).put(projectId, input)
 export const deleteProjectWorkflowBinding = (projectId: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).remove(projectId)
+export const syncProjectWorkflowBySkill = (projectId: string, skillId: string | null) => createProjectWorkflowBindingsResource(studioHttpApi().http).syncBySkill(projectId, skillId)

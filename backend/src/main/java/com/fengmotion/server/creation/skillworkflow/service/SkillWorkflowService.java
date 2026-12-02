@@ -1079,25 +1079,6 @@ public class SkillWorkflowService {
                 .append("5. 若原文条件下的某一步确实不适用于本项目，写 state \"skipped\" 并给出 \"skippedReason\"（引用原文依据），")
                 .append("并把说明写成 `.md` 文件放进 artifacts——没有依据的空答复不算完成。\n")
                 .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n");
-        String stepIdText = step.path("id").asText("").toLowerCase();
-        String outputsJoined = step.path("outputs").toString().toLowerCase();
-        boolean isListenStep = stepIdText.contains("listen") || outputsJoined.contains("lyrics.srt");
-        boolean isFullFilmStep = !stepIdText.contains("revise")
-                && (stepIdText.contains("full-film") || outputsJoined.contains("render.mp4")
-                || outputsJoined.contains("mv-r1.mp4") || outputsJoined.contains("整片"));
-        if (isListenStep) {
-            out.append("\n### 本步特别要求（听歌与歌词时间轴确认）\n")
-                    .append("若用户上传的是人声歌曲但本机转写不可用且尚未提供 `.srt`/歌词文本，切勿擅自按纯音乐跳过：请先完成节拍/结构分析写入 `song.md`，")
-                    .append("将 `song.md` 放进 artifacts 并写 `state: \"awaiting_user\"`，请用户上传 `.srt`/歌词文本或明确确认「按纯音乐不做歌词」后再继续。\n");
-        }
-        if (isFullFilmStep) {
-            out.append("\n### 本步特别要求（长片分幕/分段递进制作）\n")
-                    .append("若全片时长超过 60 秒或包含多幕/十余个以上镜头，**不要在单轮里仓促塞完一整首导致镜头退化成静态空镜**；")
-                    .append("推荐分幕递进：\n")
-                    .append("- 第一轮先打通工作台可实时播放的工程桥接（`film.config.json` 与 `src/native/`），把**第一幕 / 开场与核心转折段（或 15–30 秒高难试片段）**的人物表演、场景层次与转场做扎实，")
-                    .append("把预览文件写入 artifacts 并汇报 `state: \"working\"`（在回复中写明已完成哪一幕、下一轮将做哪一幕），让用户在工作台直接看实时画面或试片并决定继续或修改；\n")
-                    .append("- 随后按用户确认逐幕补齐剩余段落，直到全片叙事与镜头表演完整后再汇报 `state: \"ready\"`。\n");
-        }
         return out.toString();
     }
 

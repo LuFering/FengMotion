@@ -101,7 +101,7 @@ test('Live-First：尚无成片 MP4（viewedPreview=null）但实时预览就绪
   assert.doesNotMatch(html, /等待第一份画面/)
 })
 
-test('dispatchToMultiStepWorkflow 自动激活多步技能并把首轮消息路由到第 1 步', async () => {
+test('dispatchToMultiStepWorkflow 选中外部多步技能时自动绑定并原样提交用户要求到第 1 步', async () => {
   const calls = []
   const initialState = {
     projectId: 'p1', workflowId: 'wf-1', skillId: 'pkg.music', integrationRevision: 6, revision: 1, activeRequestId: null,
@@ -115,86 +115,94 @@ test('dispatchToMultiStepWorkflow 自动激活多步技能并把首轮消息路�
     sessionId: 'sess-1',
     userMessageId: 'msg-1',
     deps: {
-      getWorkflow: async () => { throw new Error('unbound') },
-      getCandidate: async () => ({ skillId: 'pkg.music', skillName: 'music-mv', stepCount: 10, integrationRevision: 6, ready: true }),
-      activate: async (_pid, sid) => { calls.push(['activate', sid]); return initialState },
+      getBinding: async () => null,
+      syncBySkill: async (_pid, sid) => {
+        calls.push(['syncBySkill', sid])
+        return { workflowId: 'wf-1', workflowName: 'music-mv工作流', skillId: sid, name: 'music-mv', source: 'x', commitSha: 'a', skillPath: 'SKILL.md', packageId: 'pkg', boundAt: '', integrationRevision: 6 }
+      },
+      getWorkflow: async () => initialState,
+      getCandidate: async () => null,
       run: async (_pid, input) => {
         calls.push(['run', input.stepId, input.instruction, input.sessionId, input.userMessageId])
         return { ...initialState, revision: 2, activeRequestId: input.requestId }
       },
-      confirm: async () => initialState,
+      ensureGenericWorkflow: async () => { calls.push(['generic']); return undefined },
     },
   })
   assert.equal(result.routed, true)
-  assert.equal(result.activated, true)
   assert.equal(result.kind, 'started')
   assert.ok(result.activeRequestId)
-  assert.deepEqual(calls, [['activate', 'pkg.music'], ['run', 's0-setup', '用这首歌做深夜都市爱情 MV', 'sess-1', 'msg-1']])
+  assert.deepEqual(calls, [['syncBySkill', 'pkg.music'], ['run', 's0-setup', '用这首歌做深夜都市爱情 MV', 'sess-1', 'msg-1']])
 })
 
-test('dispatchToMultiStepWorkflow 在确认点区分「直接拍板继续」与「修改意见重做」，且不劫持局部框选', async () => {
-  const awaitingState = {
-    projectId: 'p1', workflowId: 'wf-1', skillId: 'pkg.music', integrationRevision: 6, revision: 3, activeRequestId: null,
-    canRender: false,
-    steps: [
-      step('s2-style', '定画风', 'awaiting_confirmation', { checkpoint: true }),
-      step('s3-character', '画角色', 'pending', { checkpoint: true }),
-    ],
-  }
-  const confirmedState = {
-    ...awaitingState,
-    revision: 4,
-    steps: [
-      step('s2-style', '定画风', 'completed', { checkpoint: true }),
-      step('s3-character', '画角色', 'pending', { checkpoint: true }),
-    ],
-  }
-
-  // 1. 修改意见 → 重做当前确认点，绝不跳过
-  const redoCalls = []
-  const redo = await directorDispatch.dispatchToMultiStepWorkflow({
+test('dispatchToMultiStepWorkflow 未选技能或切回自动/不用技能时解绑技能并绑定通用工作流；内置技能绑定自身工作流；不劫持局部框选', async () => {
+  // 1. 切回 auto / none → 解绑技能并绑定通用工作流
+  const autoCalls = []
+  const autoRes = await directorDispatch.dispatchToMultiStepWorkflow({
     projectId: 'p1',
-    text: '色调太暗，改成暖金纸艺',
+    text: '随便做一条宣传片',
+    skillChoice: 'auto',
     deps: {
-      getWorkflow: async () => awaitingState,
+      getBinding: async () => null,
+      syncBySkill: async (_pid, sid) => { autoCalls.push(['syncBySkill', sid]); return null },
+      getWorkflow: async () => { throw new Error('should not query skill workflow') },
       getCandidate: async () => null,
-      activate: async () => awaitingState,
-      run: async (_pid, input) => { redoCalls.push(input.stepId); return awaitingState },
-      confirm: async () => { redoCalls.push('confirm'); return confirmedState },
+      run: async () => { throw new Error('should not run step') },
+      ensureGenericWorkflow: async (pid) => { autoCalls.push(['generic', pid]); return { id: 'wf-gen', revision: 1, nodeId: 'prompt', runId: 'r1' } },
     },
   })
-  assert.equal(redo.routed, true)
-  assert.equal(redo.kind, 'started')
-  assert.deepEqual(redoCalls, ['s2-style'])
+  assert.equal(autoRes.routed, false)
+  assert.equal(autoRes.workflow?.id, 'wf-gen')
+  assert.deepEqual(autoCalls, [['syncBySkill', null], ['generic', 'p1']])
 
-  // 2. 纯确认短句 → 确认当前卡点并自动推进下一步
-  const approveCalls = []
-  const approved = await directorDispatch.dispatchToMultiStepWorkflow({
-    projectId: 'p1',
-    text: '满意，继续',
+  // 2. inherit 且项目未绑定任何技能 → 绑定通用工作流，绝不把 "inherit" 当技能 ID
+  const inheritCalls = []
+  const inheritRes = await directorDispatch.dispatchToMultiStepWorkflow({
+    projectId: 'p2',
+    text: '做个开场片头',
+    skillChoice: 'inherit',
     deps: {
-      getWorkflow: async () => awaitingState,
-      getCandidate: async () => null,
-      activate: async () => awaitingState,
-      confirm: async (_pid, input) => { approveCalls.push(['confirm', input.stepId]); return confirmedState },
-      run: async (_pid, input) => { approveCalls.push(['run', input.stepId]); return confirmedState },
+      getBinding: async () => null,
+      syncBySkill: async (_pid, sid) => { inheritCalls.push(['syncBySkill', sid]); return null },
+      getWorkflow: async () => { throw new Error('none') },
+      getCandidate: async (_pid, sid) => { inheritCalls.push(['candidate', sid]); return null },
+      run: async () => { throw new Error('none') },
+      ensureGenericWorkflow: async (pid) => { inheritCalls.push(['generic', pid]); return { id: 'wf-gen-2', revision: 1, nodeId: 'prompt', runId: 'r2' } },
     },
   })
-  assert.equal(approved.routed, true)
-  assert.equal(approved.kind, 'confirmed_and_started')
-  assert.deepEqual(approveCalls, [['confirm', 's2-style'], ['run', 's3-character']])
+  assert.equal(inheritRes.routed, false)
+  assert.equal(inheritRes.workflow?.id, 'wf-gen-2')
+  assert.deepEqual(inheritCalls, [['candidate', null], ['generic', 'p2']])
 
-  // 3. 带局部目标（框选/时间段）时放行，不劫持局部修改
+  // 3. 选中内置技能（integrationRevision 为 null）→ 绑定内置技能工作流并交由 AI 执行
+  const builtinRes = await directorDispatch.dispatchToMultiStepWorkflow({
+    projectId: 'p3',
+    text: '做一首卡点短片',
+    skillChoice: 'builtin.fm-music-video',
+    deps: {
+      getBinding: async () => null,
+      syncBySkill: async (_pid, sid) => ({ workflowId: 'wf-builtin', workflowName: '音乐短片工作流', skillId: sid, name: '音乐短片', source: 'builtin', commitSha: 'b', skillPath: 'SKILL.md', packageId: 'builtin', boundAt: '', integrationRevision: null }),
+      getWorkflow: async () => { throw new Error('no multi-step ledger') },
+      getCandidate: async () => null,
+      run: async () => { throw new Error('no step run') },
+      ensureGenericWorkflow: async () => undefined,
+    },
+  })
+  assert.equal(builtinRes.routed, false)
+  assert.equal(builtinRes.workflow?.id, 'wf-builtin')
+
+  // 4. 确认点发修改意见 → 原样传用户文字重做当前步，不做正则猜测；局部框选直接放行
   const local = await directorDispatch.dispatchToMultiStepWorkflow({
     projectId: 'p1',
     text: '把这里改亮',
     hasLocalTarget: true,
     deps: {
-      getWorkflow: async () => awaitingState,
+      getBinding: async () => null,
+      syncBySkill: async () => null,
+      getWorkflow: async () => { throw new Error('should skip') },
       getCandidate: async () => null,
-      activate: async () => awaitingState,
-      confirm: async () => confirmedState,
-      run: async () => awaitingState,
+      run: async () => { throw new Error('should skip') },
+      ensureGenericWorkflow: async () => undefined,
     },
   })
   assert.equal(local.routed, false)

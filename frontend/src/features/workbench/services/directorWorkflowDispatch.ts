@@ -1,18 +1,23 @@
 import { studioHttpApi } from '@/api'
 import type { AgentReference } from '@/api/studioApi'
 import {
-  activateSkillWorkflow,
+  getProjectWorkflowBinding,
+  syncProjectWorkflowBySkill,
+  type ProjectWorkflowBinding,
+} from '@/api/projectWorkflowBindings'
+import {
   createSkillWorkflowResource,
   getSkillWorkflow,
   getSkillWorkflowCandidate,
   type SkillWorkflowCandidate,
-  type SkillWorkflowConfirmInput,
   type SkillWorkflowRunInput,
   type SkillWorkflowState,
   type SkillWorkflowStep,
 } from '@/api/skillWorkflow'
-import { isOptionalSourceStep } from '@/features/workflow/model/sourceSkillWorkflow'
+import { refreshProjectSkill } from '@/features/skills/model/skillChoice'
 import { sourceStepTitle } from '@/features/workflow/model/sourceStepPresentation'
+import { workflowService } from '@/features/workflow/services/workflow/store'
+import { flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 
 export const SKILL_WORKFLOW_UPDATED_EVENT = 'fm:skill-workflow-updated'
 
@@ -29,15 +34,11 @@ function makeUuid(): string {
   })
 }
 
-const APPROVAL_PATTERN = /^(?:满意|确认|可以|通过|没问题|不错|很好|好|行|ok|yes|lgtm|继续|下一步|进入下一步|开始下一步|同意|就这个|按这个做|按这个来|确认进入下一步|满意进入下一步|满意继续|确认继续|可以继续)$/i
-const NEGATION_PATTERN = /不满意|不要|别|改|重做|重画|换|调整|太|差|不对|问题|意见|但是|不过|再/
-
-/** 判断用户在确认点发来的短句是否为「直接确认并推进」，而不是修改意见。 */
-export function isWorkflowApprovalText(raw: string): boolean {
-  const cleaned = raw.trim().replace(/[，,。.!！?？\s~～、]+/g, '')
-  if (!cleaned || cleaned.length > 18) return false
-  if (NEGATION_PATTERN.test(cleaned)) return false
-  return APPROVAL_PATTERN.test(cleaned)
+export interface CreationWorkflowRef {
+  id: string
+  revision: number
+  nodeId: string
+  runId: string
 }
 
 function pickActionableStep(steps: SkillWorkflowStep[]): { step: SkillWorkflowStep; index: number } | null {
@@ -50,12 +51,34 @@ function pickActionableStep(steps: SkillWorkflowStep[]): { step: SkillWorkflowSt
   return null
 }
 
+/**
+ * 为未选特定技能的项目绑定「通用创作工作流」（Prompt-First `general`）：
+ * 复用该项目已有的通用工作流，不存在时自动建一份并同步到本机文档库。
+ */
+export async function ensureProjectGenericWorkflow(projectId: string): Promise<CreationWorkflowRef | undefined> {
+  try {
+    const existing = workflowService.listWorkflows().find((w) => w.projectId === projectId && !w.sourceSkillId)
+    const wf = existing ?? workflowService.createFromPath('prompt-first', 'general', '通用创作工作流', { projectId })
+    try { await flushLocalDocuments() } catch { /* 本机同步失败不阻断本次执行 */ }
+    return {
+      id: wf.id,
+      revision: wf.revision ?? 1,
+      nodeId: wf.nodes[0]?.id ?? 'prompt',
+      runId: makeUuid(),
+    }
+  } catch {
+    return undefined
+  }
+}
+
 export interface DirectorWorkflowDispatchDeps {
+  getBinding: (projectId: string) => Promise<ProjectWorkflowBinding | null>
+  syncBySkill: (projectId: string, skillId: string | null) => Promise<ProjectWorkflowBinding | null>
   getWorkflow: (projectId: string) => Promise<SkillWorkflowState>
   getCandidate: (projectId: string, skillId?: string | null) => Promise<SkillWorkflowCandidate | null>
-  activate: (projectId: string, skillId?: string | null) => Promise<SkillWorkflowState>
   run: (projectId: string, input: SkillWorkflowRunInput) => Promise<SkillWorkflowState>
-  confirm: (projectId: string, input: SkillWorkflowConfirmInput) => Promise<SkillWorkflowState>
+  ensureGenericWorkflow: (projectId: string) => Promise<CreationWorkflowRef | undefined>
+  refreshSkill?: (projectId: string) => Promise<void>
 }
 
 export interface DirectorWorkflowDispatchInput {
@@ -71,62 +94,113 @@ export interface DirectorWorkflowDispatchInput {
 }
 
 export type DirectorWorkflowDispatchResult =
-  | { routed: false }
+  | {
+      routed: false
+      /** 已绑定的通用工作流或单步/内置技能工作流上下文，供 submitCreation 透传给后端 AI 执行 */
+      workflow?: CreationWorkflowRef
+    }
   | {
       routed: true
-      kind: 'started' | 'confirmed' | 'confirmed_and_started' | 'already_running'
+      kind: 'started' | 'already_running'
       state: SkillWorkflowState
       step: SkillWorkflowStep
       stepIndex: number
-      activated: boolean
-      /** 已启动后台任务时的真实 requestId，调用方应直接接入 pollCreationJob 展示流式进度并等真实 AI 回复 */
+      /** 已启动后台任务时的真实 requestId，调用方直接接入 pollCreationJob 展示真实流式进度与 AI 回复 */
       activeRequestId: string | null
       notice: string
     }
 
 function defaultDeps(): DirectorWorkflowDispatchDeps {
   return {
+    getBinding: (projectId) => getProjectWorkflowBinding(projectId),
+    syncBySkill: (projectId, skillId) => syncProjectWorkflowBySkill(projectId, skillId),
     getWorkflow: (projectId) => getSkillWorkflow(projectId),
     getCandidate: (projectId, skillId) => getSkillWorkflowCandidate(projectId, skillId),
-    activate: (projectId, skillId) => activateSkillWorkflow(projectId, skillId),
     run: (projectId, input) => createSkillWorkflowResource(studioHttpApi().http).run(projectId, input),
-    confirm: (projectId, input) => createSkillWorkflowResource(studioHttpApi().http).confirm(projectId, input),
+    ensureGenericWorkflow: (projectId) => ensureProjectGenericWorkflow(projectId),
+    refreshSkill: (projectId) => refreshProjectSkill(projectId),
   }
 }
 
 /**
- * 统一多步工作流分发器（对话页 / 首页自动发送 / 工作台左栏共用）：
+ * 统一工作流绑定与分发（零硬编码规则、零正则猜意图、零假 AI 回复）：
  *
- * - 命中已绑定且未完成的多步来源技能工作流，或选用了可执行的多步外部视频技能（如 music-mv）时，
- *   自动激活并把本次消息路由到真实的 SkillWorkflowService 步骤引擎，彻底堵死「单轮自由对话跳过所有确认点直接出整片」的漏洞；
- * - 若有明确局部画面/时间段目标，或工作流全部步骤已确认完成，则返回 `{ routed: false }`，交回正常实时精修链路。
+ * 1. 显式选择「自动 / 不用技能」→ 解绑特定技能工作流，绑定项目通用创作工作流交由 AI 执行；
+ * 2. 显式选择某个技能（外部多步或内置技能）→ 同步绑定该技能对应工作流，有步骤台账则按当前步骤原样把用户原话交由 AI 执行，否则按该技能工作流执行；
+ * 3. 未改下拉（inherit）→ 沿用项目当前绑定（若已选多步技能则按步骤执行；若未选任何技能则绑定通用创作工作流执行）；
+ * 4. 确认卡点只通过工作台显式点击「满意，进入下一步」触发，绝不在前端用正则硬猜用户话或代写 AI 回复。
  */
 export async function dispatchToMultiStepWorkflow(
   input: DirectorWorkflowDispatchInput,
 ): Promise<DirectorWorkflowDispatchResult> {
   if (input.hasLocalTarget) return { routed: false }
   const deps = input.deps ?? defaultDeps()
-  const explicitSkill = input.skillChoice && input.skillChoice !== 'auto' && input.skillChoice !== 'none'
-    ? input.skillChoice
-    : null
+  const rawChoice = input.skillChoice?.trim() || 'inherit'
 
-  let state: SkillWorkflowState | null = null
-  let activated = false
+  // 1. 显式切回「自动 / 不用技能」：解绑技能工作流，绑定通用创作工作流
+  if (rawChoice === 'auto' || rawChoice === 'none') {
+    try {
+      await deps.syncBySkill(input.projectId, null)
+      emitSkillWorkflowUpdated(input.projectId)
+      if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
+    } catch { /* 解绑失败不阻断通用执行 */ }
+    const genericWorkflow = await deps.ensureGenericWorkflow(input.projectId)
+    return { routed: false, workflow: genericWorkflow }
+  }
+
+  let binding: ProjectWorkflowBinding | null = null
+
+  // 2. 显式选中了某个具体技能：同步绑定（支持外部多步技能与内置技能，换技能即改绑）
+  if (rawChoice !== 'inherit') {
+    binding = await deps.syncBySkill(input.projectId, rawChoice)
+    emitSkillWorkflowUpdated(input.projectId)
+    if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
+  } else {
+    // 3. inherit（未改下拉）：先读已有绑定；若未绑定，看项目 .fengmotion/skill-choice.json 是否已有就绪多步技能
+    try {
+      binding = await deps.getBinding(input.projectId)
+    } catch {
+      binding = null
+    }
+    if (!binding) {
+      try {
+        const candidate = await deps.getCandidate(input.projectId, null)
+        if (candidate && candidate.ready && candidate.stepCount >= 2) {
+          binding = await deps.syncBySkill(input.projectId, candidate.skillId)
+          emitSkillWorkflowUpdated(input.projectId)
+          if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
+        }
+      } catch {
+        binding = null
+      }
+    }
+  }
+
+  // 未选中任何技能 → 绑定通用创作工作流，交由 AI 执行
+  if (!binding) {
+    const genericWorkflow = await deps.ensureGenericWorkflow(input.projectId)
+    return { routed: false, workflow: genericWorkflow }
+  }
+
+  // 绑定的是内置技能或无步骤接入说明的技能 → 带该绑定工作流上下文交由 AI 直接流式执行
+  if (binding.integrationRevision == null) {
+    return {
+      routed: false,
+      workflow: {
+        id: binding.workflowId,
+        revision: 1,
+        nodeId: 'skill',
+        runId: makeUuid(),
+      },
+    }
+  }
+
+  // 绑定的是多步外部技能工作流 → 读真实步骤台账，按当前步骤原样把用户原话交给 AI 执行
+  let state: SkillWorkflowState
   try {
     state = await deps.getWorkflow(input.projectId)
   } catch {
-    state = null
-  }
-
-  if (!state) {
-    try {
-      const candidate = await deps.getCandidate(input.projectId, explicitSkill)
-      if (!candidate || !candidate.ready || candidate.stepCount < 2) return { routed: false }
-      state = await deps.activate(input.projectId, candidate.skillId)
-      activated = true
-    } catch {
-      return { routed: false }
-    }
+    return { routed: false }
   }
 
   if (!state.steps.length || state.steps.every((s) => s.status === 'completed')) {
@@ -146,106 +220,25 @@ export async function dispatchToMultiStepWorkflow(
       state,
       step,
       stepIndex: index,
-      activated,
       activeRequestId: state.activeRequestId ?? step.requestId,
-      notice: `当前多步工作流正在执行第 ${index + 1} 步「${title}」，请等待本步完成或先停止后再继续。`,
+      notice: `当前工作流正在执行第 ${index + 1} 步「${title}」，请等待本步完成或先停止后再继续。`,
     }
   }
 
   const refs = input.references && input.references.length > 0 ? input.references : undefined
-  const trimmed = input.text.trim()
-  const sessionBind = {
-    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-    ...(input.userMessageId ? { userMessageId: input.userMessageId } : {}),
-  }
-
-  if (step.status === 'awaiting_confirmation') {
-    if (isWorkflowApprovalText(trimmed) && !refs) {
-      const confirmed = await deps.confirm(input.projectId, {
-        requestId: makeUuid(),
-        expectedRevision: state.revision,
-        integrationRevision: state.integrationRevision,
-        stepId: step.id,
-      })
-      const next = pickActionableStep(confirmed.steps)
-      if (next && next.step.status === 'pending' && !isOptionalSourceStep(next.step)) {
-        const nextReqId = makeUuid()
-        const started = await deps.run(input.projectId, {
-          requestId: nextReqId,
-          expectedRevision: confirmed.revision,
-          integrationRevision: confirmed.integrationRevision,
-          stepId: next.step.id,
-          instruction: '按前一步已确认的成果继续执行本步骤，只完成本步并展示真实阶段产物。',
-          harness: input.selection?.harness,
-          model: input.selection?.model,
-          reasoningEffort: input.selection?.reasoningEffort,
-          ...sessionBind,
-        })
-        emitSkillWorkflowUpdated(input.projectId)
-        const nextTitle = sourceStepTitle(next.step.title)
-        return {
-          routed: true,
-          kind: 'confirmed_and_started',
-          state: started,
-          step: next.step,
-          stepIndex: next.index,
-          activated,
-          activeRequestId: started.activeRequestId ?? nextReqId,
-          notice: `已确认第 ${index + 1} 步「${title}」，开始执行第 ${next.index + 1} 步「${nextTitle}」。`,
-        }
-      }
-      emitSkillWorkflowUpdated(input.projectId)
-      return {
-        routed: true,
-        kind: 'confirmed',
-        state: confirmed,
-        step: next?.step ?? step,
-        stepIndex: next?.index ?? index,
-        activated,
-        activeRequestId: null,
-        notice: `已确认第 ${index + 1} 步「${title}」。${next ? `下一步是第 ${next.index + 1} 步「${sourceStepTitle(next.step.title)}」，可在工作台运行或跳过。` : '所有步骤均已确认完成。'}`,
-      }
-    }
-
-    // 有具体修改意见或附带新素材：按意见重做当前确认点步骤
-    const redoReqId = makeUuid()
-    const rerun = await deps.run(input.projectId, {
-      requestId: redoReqId,
-      expectedRevision: state.revision,
-      integrationRevision: state.integrationRevision,
-      stepId: step.id,
-      instruction: trimmed || '按当前要求重新完善本步骤产物',
-      harness: input.selection?.harness,
-      model: input.selection?.model,
-      reasoningEffort: input.selection?.reasoningEffort,
-      ...(refs ? { references: refs } : {}),
-      ...sessionBind,
-    })
-    emitSkillWorkflowUpdated(input.projectId)
-    return {
-      routed: true,
-      kind: 'started',
-      state: rerun,
-      step,
-      stepIndex: index,
-      activated,
-      activeRequestId: rerun.activeRequestId ?? redoReqId,
-      notice: `已按修改意见重新运行第 ${index + 1} 步「${title}」。`,
-    }
-  }
-
   const runReqId = makeUuid()
   const started = await deps.run(input.projectId, {
     requestId: runReqId,
     expectedRevision: state.revision,
     integrationRevision: state.integrationRevision,
     stepId: step.id,
-    instruction: trimmed || `执行第 ${index + 1} 步：${title}`,
+    instruction: input.text.trim(),
     harness: input.selection?.harness,
     model: input.selection?.model,
     reasoningEffort: input.selection?.reasoningEffort,
     ...(refs ? { references: refs } : {}),
-    ...sessionBind,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(input.userMessageId ? { userMessageId: input.userMessageId } : {}),
   })
   emitSkillWorkflowUpdated(input.projectId)
   return {
@@ -254,8 +247,7 @@ export async function dispatchToMultiStepWorkflow(
     state: started,
     step,
     stepIndex: index,
-    activated,
     activeRequestId: started.activeRequestId ?? runReqId,
-    notice: `正在执行第 ${index + 1} 步「${title}」（共 ${started.steps.length} 步）。`,
+    notice: '',
   }
 }

@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-02 · 清除硬编码并统一「选技能即绑对应工作流，未选技能即绑通用工作流」
+
+- 审计与目标对齐：逐行审核上一版路由后清除了全部残留硬编码（前端正则猜确认短句、前端硬拼指令与假 AI 回复分支、后端 `SkillWorkflowService` 按 `listen`/`full-film`/`mv-r1.mp4` 硬匹配分支），并修复了未选技能时 `'inherit'` 漏判、切回自动/不用技能不解绑以及内置技能未绑定的问题。
+- 源码已改：
+  - 后端：`ProjectWorkflowBindingService` 与 `ProjectWorkflowBindingController` 新增 `POST /api/projects/{projectId}/workflow-binding/by-skill`（`syncBySkill`）——传任意已启用技能 ID（含外部多步技能与内置技能）即幂等绑定对应同源工作流，传 `null`/`auto`/`none` 则解绑技能工作流切回通用工作流；删除 `SkillWorkflowService.instructionOf` 中按步骤名硬匹配的特定分支。
+  - 前端：`api/projectWorkflowBindings.ts` 接入 `syncProjectWorkflowBySkill`；重写 `directorWorkflowDispatch.ts`（删除所有正则与硬拼指令，新增 `ensureProjectGenericWorkflow` 自动为未选技能的项目绑定 Prompt-First `general` 通用创作工作流，显式选技能即同步绑定/切换对应工作流，有步骤台账则原样提交用户原话交由 AI 执行，无步骤台账则带绑定工作流上下文交由 `submitCreation` 执行）；`sendToServerSteps.ts`、`useWorkbenchSubmit.ts` 与 `useWorkbenchDirectorFlow.ts` 清除假回复与 `'inherit'` 漏判。
+- 已通过：后端 6 组定向测试（`ProjectWorkflowBindingServiceTest` 含新增 `syncBySkill` 切换与解绑断言、`ProjectWorkflowBindingControllerTest`、`SkillWorkflowServiceTest`、`SkillWorkflowApiIntegrationTest`、`SkillWorkflowEndToEndPipelinesTest`、`ModuleLayoutTest`）42/42 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 error）、`tests/director-live-first.test.mjs` 7/7 与 `vite build` 全部通过。
+- 未验证边界与部署状态：前端其余历史单测全量复跑、后端全量 `mvn test` 及重启桌面端后实测「选技能↔切回通用工作流」全流程均未执行；Linux 桌面安装（JAR + `dist` 4055 个文件）已同步并核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-02 · 修复多步工作流在对话页落入硬编码提示并中断等待的缺陷
 
 - 实测根因：实测截图与 `backend.log` 确认，对话页路由到 `POST /skill-workflow/run` 后后台第 1 步（`s0-setup`）已正常执行，但 `SkillWorkflowService.RunRequest` 未透传 `sessionId`/`userMessageId` 导致作业与聊天气泡失联，且前端 `sendToServerSteps.ts`/`useWorkbenchSubmit.ts` 把本地提示语直接写入对话充当最终 AI 回复并立即返回，未轮询真实任务流与 AI 真实回复。

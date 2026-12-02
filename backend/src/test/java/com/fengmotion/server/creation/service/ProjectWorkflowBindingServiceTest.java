@@ -396,6 +396,26 @@ class ProjectWorkflowBindingServiceTest {
         assertCode("workflow_binding_unavailable", () -> SkillBrief.plan(null, root(a), catalog));
     }
 
+    @Test
+    void syncBySkillBindsSelectedSkillAndUnbindsOnAutoOrNone() {
+        var bound = bindings.syncBySkill(a.id(), first.id());
+        assertNotNull(bound);
+        assertEquals(first.id(), bound.skillId());
+        assertTrue(bound.available());
+
+        // 切换到第二个技能时自动改绑，不再粘在旧技能工作流上
+        var switched = bindings.syncBySkill(a.id(), second.id());
+        assertNotNull(switched);
+        assertEquals(second.id(), switched.skillId());
+
+        // 切回 auto / none / null 时解绑，让项目使用通用工作流
+        assertNull(bindings.syncBySkill(a.id(), "auto"));
+        assertNull(bindings.read(a.id()));
+        bindings.syncBySkill(a.id(), first.id());
+        assertNull(bindings.syncBySkill(a.id(), "none"));
+        assertNull(bindings.read(a.id()));
+    }
+
     static void assertCode(String expected, org.junit.jupiter.api.function.Executable action) {
         assertEquals(expected, assertThrows(ApiException.class, action).getCode());
     }
