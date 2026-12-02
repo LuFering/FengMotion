@@ -217,7 +217,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const [uploadPending, setUploadPending] = useState(0)
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const uploadBusy = uploadPending > 0
-  const uploadAccept = useMemo(() => [...FILM_UPLOAD_MIME, '.srt', '.md', '.txt'].join(','), [])
+  const uploadAccept = useMemo(() => [...FILM_UPLOAD_MIME, '.srt', '.lrc', '.md', '.txt'].join(','), [])
 
   const addStepFiles = useCallback((files: File[]) => {
     if (!files.length) return
@@ -228,7 +228,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     if (unsupported.length) {
       setNotice({
         kind: 'warn',
-        text: `「${unsupported.map((f) => f.name).join('」「')}」暂不支持：可上传 PNG/JPG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT 字幕或 MD/TXT 文档。`,
+        text: `「${unsupported.map((f) => f.name).join('」「')}」暂不支持：可上传 PNG/JPG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT/LRC 字幕歌词或 MD/TXT 文档。`,
       })
     }
     if (files.length - unsupported.length > accepted.length) {
@@ -875,7 +875,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                         <UiIcon icon={SemIcons.upload} size="xs" />
                         {uploadBusy ? `上传中（${uploadPending}）…` : '上传素材'}
                       </Button>
-                      <span className="ssw-upload-note">音/视/图、.srt 字幕或 .md/.txt 文档；点用途可切换「仅参考」</span>
+                      <span className="ssw-upload-note">音/视/图、.srt/.lrc 字幕歌词或 .md/.txt 文档；点用途可切换「仅参考」</span>
                     </div>
                     {references.length > 0 && (
                       <ul className="ssw-upload-chips" aria-label="已附素材">

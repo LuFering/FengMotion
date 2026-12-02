@@ -225,10 +225,31 @@ export function renderMeta(o: { version?: number | null; durationInFrames?: numb
 /** 运行中头部文案：只认后端真实阶段。 */
 export function creationPhaseLabel(phase: string | null): string {
   if (phase === 'analyzing') return '正在读需求'
+  if (phase === 'working') return '正在执行步骤与命令'
   if (phase === 'editing') return '正在写画面'
   if (phase === 'checking') return '正在截帧检查画面'
   if (phase === 'rendering') return '正在渲染视频'
   return '正在准备制作'
+}
+
+/** 将创作任务的实时活跃活动（正在思考 / 正在调用工具）映射为 LiveRunStatus 可直接渲染的阶段。 */
+export function creationLiveAgentPhase(live: {
+  activeActivity?: string | null
+  activeToolName?: string | null
+  activeToolArgs?: string | null
+} | null | undefined): { phase: string; label?: string; arguments?: string } | null {
+  if (!live) return null
+  if (live.activeActivity === 'tool' && live.activeToolName) {
+    return {
+      phase: 'tool',
+      label: live.activeToolName,
+      ...(live.activeToolArgs ? { arguments: live.activeToolArgs } : {}),
+    }
+  }
+  if (live.activeActivity === 'thinking') {
+    return { phase: 'thinking' }
+  }
+  return null
 }
 
 /** 运行中回合头部：排队时说前面还有几个，否则是真实阶段。 */

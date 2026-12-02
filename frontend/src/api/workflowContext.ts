@@ -13,6 +13,18 @@
 import type { HttpClient } from './http'
 import { renderWorktree } from './sourceRender'
 import type { AgentReference } from './studioApi'
+import type { ChatMessageToolCall } from './types/chat'
+import type { ChatReasoningSegment } from './types/stream'
+
+export interface CreationProgressSnapshot {
+  requestId: string | null
+  text: string
+  toolCalls?: ChatMessageToolCall[]
+  reasoningSegments?: ChatReasoningSegment[]
+  activeActivity?: string | null
+  activeToolName?: string | null
+  activeToolArgs?: string | null
+}
 
 export interface UnsavedReplyItem {
   requestId: string
@@ -321,7 +333,7 @@ export interface WorkflowContextResource {
    * @returns agent 说明与渲染结果
    */
   creation(projectId: string, requestId?: string): Promise<CreationState | null>
-  creationProgress(projectId: string, sessionId: string): Promise<{ requestId: string | null; text: string }>
+  creationProgress(projectId: string, sessionId: string): Promise<CreationProgressSnapshot>
   /**
    * 按「项目 + 会话」列出该会话真实发生过的创作轮次。
    *
@@ -387,7 +399,7 @@ export function createWorkflowContextResource(http: HttpClient): WorkflowContext
     },
 
     creationProgress(projectId, sessionId) {
-      return http.get<{ requestId: string | null; text: string }>(`${base(projectId)}/creation-progress?sessionId=${encodeURIComponent(sessionId)}`)
+      return http.get<CreationProgressSnapshot>(`${base(projectId)}/creation-progress?sessionId=${encodeURIComponent(sessionId)}`)
     },
 
     creationRounds(projectId, sessionId) {

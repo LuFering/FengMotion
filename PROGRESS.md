@@ -6,6 +6,19 @@
 
 ## 当前状态
 
+### 2026-12-02 · 打通 `.lrc` 歌词全链路、修正歌曲 ASR 误判，并恢复创作/工作流实时思考与工具调用渲染
+
+- 目标与背景：解决用户实测 `music-mv` 时遇到的两个体验短板：① 带伴奏歌曲被内置口播 VAD 误判为「基本没有人声（纯音乐）」，模型缺歌词只能画频谱图猜测，且排查系统缺库 `ffmpeg` 耗时；② 创作/多步工作流任务吞掉了思考段与工具调用过程，且所有 `bash` 脚本都卡在「正在读需求」阶段文案。
+- 源码已改：
+  - **轻量 `.lrc` 歌词全链路 + 音频元数据 + `ffmpeg` 注入**：
+    - 后端：`UploadService` 与 `UploadReferences` 放行 `.lrc` 歌词；`CaptionFiles` 新增 `parseLrc`（支持标准 `[mm:ss.xx]`、多时间戳复用、`[offset:]`、同时间戳双语合并、GB18030/UTF-8 解码以及增强逐字 `<mm:ss.xx>`）与 `writeRootLyrics`，在 `nativePage` 技能工作流下自动同步根目录 `lyrics.srt`（含增强逐字 `lyrics-words.json`）；同轮附带 `.srt/.lrc` 时 `ResourceContextBuilder` 跳过冗余音频口播 ASR；`ThumbnailService` 读取音频 `TITLE`/`ARTIST`/`ALBUM` 标签进 `resources-in-use.md`；`SpeechBrief` 修正音频 `no_speech` 文案不再误报「纯音乐」；`DshLauncher` 将桌面附带 `ffmpeg` 目录前置到子进程 `PATH` 并设 `FFMPEG`。
+    - 前端：`sendRequest.ts`、`homeAutoSend.ts`、`useSendMessage.ts`、`useWorkbenchUploads.ts`、`DirectorStagePanel.tsx` 与 `SourceSkillWorkflowEditor.tsx` 全面放行 `.lrc` 上传、选择器与 `information` 用途推导。
+  - **创作/工作流实时思考与工具调用渲染 + 阶段修正**：
+    - 后端：`CreationProgressStore` 扩展 `toolCalls`、`reasoningSegments`、`activeActivity`、`activeToolName`、`activeToolArgs`；`CreateAgentRunner.ProgressListener` 实时转发思考段、工具调用与完成状态，并将一般 `bash` 命令映射为 `working`（`render_frames.mjs --times` / `contact_sheet.py` / `video_rhythm.py` 映射为 `checking`），不再一直停在 `analyzing`。
+    - 前端：`workflowContext.ts`、`creationTurnsStore.ts`、`creationTurn.ts`、`useCreationTurns.ts`、`ConversationThread.tsx`、`RightPanelThread.tsx` 与 `AiMessageBlock.tsx` 将实时 `executedTools`、`thinkingSegments` 与活跃工具阶段接入现有 `TaskList` / `WebSearchTrace` / `LiveRunStatus`，与普通对话保持同一套渲染。
+- 已通过：后端 8 组定向回归（`CaptionFilesTest`、`UploadServiceTest`、`UploadReferencesTest`、`CreationPhaseTest`、`CreateAgentProgressListenerTest`、`SourceDraftUploadTest`、`SkillWorkflowEndToEndPipelinesTest`、`ModuleLayoutTest`）43/43 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 error）、5 组定向单测（`send-request`、`r4-a-creation-turn`、`director-live-first`、`j1-upload-purpose`、`h3-creation-queue-frame`）38/38 与 `vite build` 全部通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测、浏览器真机运行态视觉截图与重启桌面端实跑 `.lrc` + 实时工具过程未执行；Linux 桌面安装（JAR SHA-256 `257ad30cbe8868feacf518d497f775b08625a8af24865afb74691622c1097eb6`、`dist` 4055 文件）已零删除备份同步并核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-02 · 修复发送消息同步工作流时误报「项目仍有制作、出片或预览占用」（409 `project_busy`）
 
 - 实测根因：只读核对 SQLite `local_documents` 确认并无卡死的 `creation-request`/`source-render-request`/`workbench-job`，根因在于 `POST /api/projects/{projectId}/workflow-binding/by-skill`（`ProjectWorkflowBindingService.syncBySkill`）误用了 `operations.acquireIdleConfiguration(projectId)`——该方法只要存在任意 `operations.participate(projectId)` 租约（包括工作台开着实时预览 `LivePreviewService` 或并发 GET 轮询）就会直接抛出 `409 project_busy`。

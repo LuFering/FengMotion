@@ -8,11 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.fengmotion.server.harness.config.HarnessProperties;
-
-import lombok.RequiredArgsConstructor;
 
 /**
  * 启动 {@code dsh} 子进程。
@@ -27,7 +27,6 @@ import lombok.RequiredArgsConstructor;
  * 难以排查的行为差异。</p>
  */
 @Component
-@RequiredArgsConstructor
 public class DshLauncher {
 
     private static final org.slf4j.Logger LOG =
@@ -35,6 +34,19 @@ public class DshLauncher {
 
     private final HarnessProperties properties;
     private final LocalApiUrl apiUrl;
+    private final String configuredFfmpeg;
+
+    public DshLauncher(HarnessProperties properties, LocalApiUrl apiUrl) {
+        this(properties, apiUrl, "");
+    }
+
+    @Autowired
+    public DshLauncher(HarnessProperties properties, LocalApiUrl apiUrl,
+                       @Value("${fengmotion.asset.ffmpeg:}") String configuredFfmpeg) {
+        this.properties = properties;
+        this.apiUrl = apiUrl;
+        this.configuredFfmpeg = configuredFfmpeg == null ? "" : configuredFfmpeg.strip();
+    }
 
     /**
      * 启动一个新的 SDK 子进程。
@@ -82,6 +94,7 @@ public class DshLauncher {
         environment.remove("ELECTRON_RUN_AS_NODE");
         // 项目指引里的接口示例用这个变量拼地址，见 LocalApiUrl
         apiUrl.applyTo(environment);
+        applyBundledFfmpeg(environment);
 
         Path createdOverlay = overlay;
         try {
@@ -131,6 +144,31 @@ public class DshLauncher {
         try {
             Files.deleteIfExists(path);
         } catch (IOException ignored) { }
+    }
+
+    /**
+     * 若后端配置了随桌面端附带的 ffmpeg 可执行文件，将其父目录前置到子进程 PATH 并设置 FFMPEG，
+     * 避免技能脚本优先命中缺动态库的系统 ffmpeg。
+     */
+    private void applyBundledFfmpeg(Map<String, String> environment) {
+        if (configuredFfmpeg.isEmpty()) return;
+        try {
+            Path bin = Path.of(configuredFfmpeg);
+            if (!bin.isAbsolute() || !Files.isRegularFile(bin)) return;
+            Path dir = bin.toAbsolutePath().normalize().getParent();
+            if (dir == null || !Files.isDirectory(dir)) return;
+            environment.putIfAbsent("FFMPEG", bin.toAbsolutePath().normalize().toString());
+            String sep = java.io.File.pathSeparator;
+            String currentPath = environment.getOrDefault("PATH", "");
+            String prefix = dir.toString();
+            if (currentPath.isEmpty()) {
+                environment.put("PATH", prefix);
+            } else if (!currentPath.equals(prefix) && !currentPath.startsWith(prefix + sep)) {
+                environment.put("PATH", prefix + sep + currentPath);
+            }
+        } catch (RuntimeException ignored) {
+            // 配置路径非合法文件系统路径时不影响 dsh 启动
+        }
     }
 
     /**

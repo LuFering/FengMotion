@@ -104,7 +104,7 @@ export function useSendMessage(args: UseSendMessageArgs) {
       return 'rejected'
     }
     if (fileAttachments.some((a) => !isSupportedUploadAttachment(a))) {
-      setSendError('附件只支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT 字幕与 MD/TXT 文档，请移除其他附件。')
+      setSendError('附件只支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT/LRC 字幕歌词与 MD/TXT 文档，请移除其他附件。')
       return 'rejected'
     }
     if (activeIsServer) {

@@ -6,7 +6,7 @@ import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunSt
 import { clearRoundOutcome, type RoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { buildThreadItems } from '@/features/chat/model/threadItems'
-import { outcomeFromStoredRender, shippedInVersion, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
+import { creationLiveAgentPhase, outcomeFromStoredRender, shippedInVersion, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 import { useShippableVersions } from '@/features/chat/hooks/thread/useShippableVersions'
 import { REPLY_STOPPED_NOTE } from '@/features/chat/model/conversationFormat'
 import type { Session } from '@/features/chat/hooks/useSessions'
@@ -49,17 +49,22 @@ export interface ConversationThreadProps {
 export function ConversationThread({ activeIsServer, activeMessagesLoaded, activeThread, agentPhase, entryNote, getRoundOutcome, messages, pending, pendingStartedAt, projectPending, props, replyNote, replySaveRetry, retryLastRound, retryMessages, retrySaveReply, retrySync, send, sessionDraft, setEntryNote, setReplyNote, startCreationFromEmpty, startServerReply, unfinishedReply, userMessages }: ConversationThreadProps) {
   /* 创作任务回合与流式回复同一套条目：运行中占位与最终回复同 key，原地过渡 */
   const creation = useCreationTurns(activeThread?.projectId, props.activeSessionId)
-  const items = buildThreadItems(messages, creation.turnOf, (turn, user): ChatMessage => ({
-    id: `turn-${user.id}`,
-    role: 'ai',
-    /* Agent 结束后进入渲染：实时过程已清空、回复还没出来，用已存下的叙述接着显示，不让对话变空 */
-    text: creation.progressOf(turn) ?? turn.reply ?? (turn.running ? turn.narration : null) ?? '',
-    taskId: user.id,
-    projectId: activeThread?.projectId ?? undefined,
-    sessionId: props.activeSessionId ?? undefined,
-    at: turn.startedAt ?? undefined,
-    streaming: turn.running,
-  }))
+  const items = buildThreadItems(messages, creation.turnOf, (turn, user): ChatMessage => {
+    const live = creation.liveProgressOf(turn)
+    return {
+      id: `turn-${user.id}`,
+      role: 'ai',
+      /* Agent 结束后进入渲染：实时过程已清空、回复还没出来，用已存下的叙述接着显示，不让对话变空 */
+      text: creation.progressOf(turn) ?? turn.reply ?? (turn.running ? turn.narration : null) ?? '',
+      ...(live?.toolCalls?.length ? { executedTools: live.toolCalls } : {}),
+      ...(live?.reasoningSegments?.length ? { thinkingSegments: live.reasoningSegments } : {}),
+      taskId: user.id,
+      projectId: activeThread?.projectId ?? undefined,
+      sessionId: props.activeSessionId ?? undefined,
+      at: turn.startedAt ?? undefined,
+      streaming: turn.running,
+    }
+  })
   /* 只提问不会取代最新已改稿轮次的出片入口；有更新的制作结论才收起旧入口。
      这里按已有结果找最后一次实质制作，不从用户文字猜模式。 */
   const latestProductionKey = [...items].reverse().find(item => item.kind === 'ai'
@@ -153,6 +158,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           shippedIn={shippedInFor(item, creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render))}
           projectId={activeThread?.projectId}
           turn={item.turn}
+          livePhase={creationLiveAgentPhase(creation.liveProgressOf(item.turn))}
           outcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
           noChange={(() => {
             const outcome = getRoundOutcome(item.m.taskId)

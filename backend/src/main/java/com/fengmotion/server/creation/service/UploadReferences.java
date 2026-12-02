@@ -69,12 +69,13 @@ public class UploadReferences {
             Map.entry("flac", new Type("audio", "FLAC 无损音频")),
             Map.entry("ogg", new Type("audio", "OGG 音频")),
             Map.entry("aac", new Type("audio", "AAC 音频")),
-            /* 用户自带字幕：不进画面，解析成 public/captions/ 下的 Caption[] JSON + SRT，不跑转写模型 */
+            /* 用户自带字幕/歌词：不进画面，解析成 public/captions/ 下的 Caption[] JSON + SRT，不跑转写模型 */
             Map.entry("srt", new Type("subtitle", "SRT 字幕")),
+            Map.entry("lrc", new Type("subtitle", "LRC 歌词")),
             /* 用户自带文本文档/发布说明：仅作资料放进 reference-uploads/，不进成片 */
             Map.entry("md", new Type("document", "Markdown 文档")),
             Map.entry("txt", new Type("document", "文本文档")));
-    static final String SUPPORTED = "PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT 字幕、MD/TXT 文档";
+    static final String SUPPORTED = "PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT/LRC 字幕歌词、MD/TXT 文档";
     private static final long MAX_DOCUMENT_BYTES = 4L * 1024 * 1024;
 
     private final UploadService uploads;
@@ -114,19 +115,32 @@ public class UploadReferences {
     /** 已校验、尚未放置的附件。 */
     public record Pending(String fileId, String name, String extension, String kind, String label, String purpose,
                           long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
-                          AudioBeatAnalysis beats, SpeechTranscript speech, SilenceDetector.Result silences) {
+                          AudioBeatAnalysis beats, SpeechTranscript speech, SilenceDetector.Result silences,
+                          Map<String, String> mediaTags, List<CaptionFiles.LrcWordLine> wordLines) {
+        public Pending {
+            mediaTags = mediaTags == null ? Map.of() : Map.copyOf(mediaTags);
+            wordLines = wordLines == null ? List.of() : List.copyOf(wordLines);
+        }
+
         public Pending(String fileId, String name, String extension, String kind, String label, String purpose,
                        long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
                        AudioBeatAnalysis beats) {
             this(fileId, name, extension, kind, label, purpose, sizeBytes, sha256, source, width, height, durationMs,
-                    beats, null, null);
+                    beats, null, null, Map.of(), List.of());
         }
 
         public Pending(String fileId, String name, String extension, String kind, String label, String purpose,
                        long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
                        AudioBeatAnalysis beats, SpeechTranscript speech) {
             this(fileId, name, extension, kind, label, purpose, sizeBytes, sha256, source, width, height, durationMs,
-                    beats, speech, null);
+                    beats, speech, null, Map.of(), List.of());
+        }
+
+        public Pending(String fileId, String name, String extension, String kind, String label, String purpose,
+                       long sizeBytes, String sha256, Path source, Integer width, Integer height, Long durationMs,
+                       AudioBeatAnalysis beats, SpeechTranscript speech, SilenceDetector.Result silences) {
+            this(fileId, name, extension, kind, label, purpose, sizeBytes, sha256, source, width, height, durationMs,
+                    beats, speech, silences, Map.of(), List.of());
         }
 
         boolean inFilm() { return "visual".equals(purpose) || "audio".equals(purpose); }
@@ -143,6 +157,14 @@ public class UploadReferences {
 
     /** 解析一条 {@code kind=upload} 引用；不合法一律 400，不静默跳过。 */
     public Pending resolve(JsonNode ref) {
+        return resolve(ref, false);
+    }
+
+    /**
+     * 解析一条 {@code kind=upload} 引用。
+     * {@code skipAudioSpeech=true} 表示同轮已附带用户字幕/歌词（.srt/.lrc），跳过对音频文件跑冗余口播转写。
+     */
+    public Pending resolve(JsonNode ref, boolean skipAudioSpeech) {
         String fileId = ref.path("fileId").asText("").trim();
         if (fileId.isBlank()) throw invalid("引用了上传文件但没有给出 fileId：无法确定是哪个文件");
         if (!fileId.matches("[0-9a-fA-F-]{36}")) throw invalid("上传文件标识格式不正确");
@@ -177,6 +199,7 @@ public class UploadReferences {
         if ("visual".equals(purpose) && "audio".equals(type.kind())) throw invalid("音频「" + name + "」不能用作画面，请改为音频用途");
         Integer width = null, height = null;
         Long durationMs = null;
+        Map<String, String> mediaTags = Map.of();
         if ("image".equals(type.kind())) {
             int[] dims = imageSize(source);
             if (dims != null) { width = dims[0]; height = dims[1]; }
@@ -185,7 +208,10 @@ public class UploadReferences {
             var info = probes.probe(source);
             if (info != null) {
                 if (width == null && info.width() != null && info.height() != null) { width = info.width(); height = info.height(); }
-                if (!"image".equals(type.kind())) durationMs = info.durationMs();
+                if (!"image".equals(type.kind())) {
+                    durationMs = info.durationMs();
+                    if (info.tags() != null && !info.tags().isEmpty()) mediaTags = info.tags();
+                }
             }
         }
         String sha = sha256Unchecked(source);
@@ -195,32 +221,42 @@ public class UploadReferences {
         boolean wantsBeats = "audio".equals(type.kind()) || ("video".equals(type.kind()) && "visual".equals(purpose));
         if (beatAnalyzer != null && wantsBeats) beats = beatAnalyzer.analyze(source, sha);
         /* 模型也听不到人声：进成片的音频与画面视频（口播）转写出逐字时间，做字幕和按句剪辑用。
-           仅参考 / 仅资料的不转写（不进成片，省 CPU）；转写失败同样只记原因。 */
+           仅参考 / 仅资料的不转写（不进成片，省 CPU）；同轮已提供 .srt/.lrc 字幕的音频也跳过口播转写。 */
         SpeechTranscript speech = null;
-        boolean wantsSpeech = (("audio".equals(type.kind()) && "audio".equals(purpose))
+        boolean wantsSpeech = (("audio".equals(type.kind()) && "audio".equals(purpose) && !skipAudioSpeech)
                 || ("video".equals(type.kind()) && "visual".equals(purpose)));
         if (transcriber != null && wantsSpeech) speech = transcriber.transcribe(source, sha);
         /* 声音本身的静音区间：剪口播停顿时以声音为准（转写的逐字时间把停顿并进了前一个字）。同样失败不阻断。 */
         SilenceDetector.Result silences = null;
         if (silenceDetector != null && wantsSpeech) silences = silenceDetector.detect(source, durationMs);
         return new Pending(fileId.toLowerCase(Locale.ROOT), name, extension, type.kind(), type.label(), purpose,
-                size, sha, source, width, height, durationMs, beats, speech, silences);
+                size, sha, source, width, height, durationMs, beats, speech, silences, mediaTags, List.of());
     }
 
-    /** 用户自带的字幕模型名：资源清单据此说明「时间来自用户字幕文件」。 */
+    /** 用户自带的字幕模型名：资源清单据此说明「时间来自用户字幕/歌词文件」。 */
     static final String USER_SRT_MODEL = "user-srt";
+    static final String USER_LRC_MODEL = "user-lrc";
 
     /**
-     * 用户上传的 .srt：直接解析成 Caption[]（每条字幕一个 Caption，一条即一句），不跑转写模型。
-     * 原文件作资料放进 reference-uploads/（不进成片），解析结果在放置时写进 public/captions/。
+     * 用户上传的 .srt / .lrc：直接解析成 Caption[]（每条字幕一个 Caption，一条即一句），不跑转写模型。
+     * 原文件作资料放进 reference-uploads/（不进成片），解析结果在放置时写进 public/captions/（原生技能同时写根 lyrics.srt）。
      */
     private Pending resolveSubtitle(String fileId, String name, String extension, Type type, long size, Path source) {
         if (size > CaptionFiles.MAX_SRT_BYTES) {
             throw invalid("字幕文件「" + name + "」超过 " + (CaptionFiles.MAX_SRT_BYTES >> 20) + "MB 上限");
         }
         List<SpeechTranscript.Caption> captions;
+        List<CaptionFiles.LrcWordLine> wordLines = List.of();
+        boolean isLrc = "lrc".equalsIgnoreCase(extension);
         try {
-            captions = CaptionFiles.parseSrt(Files.readAllBytes(source));
+            byte[] raw = Files.readAllBytes(source);
+            if (isLrc) {
+                var parsed = CaptionFiles.parseLrc(raw);
+                captions = parsed.captions();
+                wordLines = parsed.wordLines();
+            } else {
+                captions = CaptionFiles.parseSrt(raw);
+            }
         } catch (IOException unreadable) {
             throw invalid("字幕文件「" + name + "」读取失败，请重新上传");
         } catch (IllegalArgumentException malformed) {
@@ -235,10 +271,11 @@ public class UploadReferences {
             text.append(c.text().replace('\n', ' '));
         }
         long end = captions.get(captions.size() - 1).endMs();
-        SpeechTranscript speech = new SpeechTranscript(SpeechTranscriber.VERSION, "ok", null, USER_SRT_MODEL, null,
+        SpeechTranscript speech = new SpeechTranscript(SpeechTranscriber.VERSION, "ok", null,
+                isLrc ? USER_LRC_MODEL : USER_SRT_MODEL, null,
                 end, null, null, null, text.toString(), captions, sentences, null, null);
         return new Pending(fileId.toLowerCase(Locale.ROOT), name, extension, type.kind(), type.label(), "information",
-                size, sha256Unchecked(source), source, null, null, end, null, speech);
+                size, sha256Unchecked(source), source, null, null, end, null, speech, null, Map.of(), wordLines);
     }
 
     /** 用户上传的 .md / .txt 资料文档：校验为纯文本后以 information 放进 reference-uploads/。 */
@@ -282,7 +319,7 @@ public class UploadReferences {
                                                           boolean nativePage) {
         if (resources == null || resources.uploads().isEmpty()) return resources;
         try {
-            return resources.withPlacedUploads(place(workdir, resources.uploads()), nativePage);
+            return resources.withPlacedUploads(place(workdir, resources.uploads(), nativePage), nativePage);
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "upload_place_failed",
                     "上传文件没能放进工程：" + failure.getMessage());
@@ -290,8 +327,13 @@ public class UploadReferences {
     }
 
     static List<Placed> place(Path workdir, List<Pending> pending) throws IOException {
+        return place(workdir, pending, false);
+    }
+
+    static List<Placed> place(Path workdir, List<Pending> pending, boolean nativePage) throws IOException {
         Path base = workdir.toAbsolutePath().normalize();
         Map<String, Placed> placed = new LinkedHashMap<>();
+        boolean rootLyricsWritten = false;
         for (Pending upload : pending) {
             if (placed.containsKey(upload.fileId())) continue;
             Path dir = ensureDirectory(base, upload.inFilm() ? FILM_DIR : REFERENCE_DIR);
@@ -310,8 +352,16 @@ public class UploadReferences {
             }
             writeBeats(base, target, upload);
             writeSilences(base, target, upload);
+            var captions = writeCaptions(base, target, upload);
+            if (nativePage && !rootLyricsWritten && "subtitle".equals(upload.kind()) && captions != null) {
+                try {
+                    rootLyricsWritten = CaptionFiles.writeRootLyrics(base, upload.speech(), upload.wordLines());
+                } catch (IOException | RuntimeException failure) {
+                    log.warn("根目录 lyrics.srt 同步失败：{}", failure.toString());
+                }
+            }
             placed.put(upload.fileId(), new Placed(upload, base.relativize(target).toString().replace('\\', '/'),
-                    writeCaptions(base, target, upload)));
+                    captions));
         }
         return List.copyOf(placed.values());
     }
@@ -431,6 +481,15 @@ public class UploadReferences {
             case "information" -> "仅作为资料阅读，不要出现在画面里";
             default -> "仅参考其风格/构图，不要直接放进成片";
         }).append('\n');
+        if (upload.mediaTags() != null && !upload.mediaTags().isEmpty()) {
+            List<String> tagParts = new ArrayList<>();
+            if (upload.mediaTags().containsKey("title")) tagParts.add("曲名「" + upload.mediaTags().get("title") + "」");
+            if (upload.mediaTags().containsKey("artist")) tagParts.add("艺人「" + upload.mediaTags().get("artist") + "」");
+            if (upload.mediaTags().containsKey("album")) tagParts.add("专辑「" + upload.mediaTags().get("album") + "」");
+            if (!tagParts.isEmpty()) {
+                sb.append("  媒体标签：").append(String.join(" · ", tagParts)).append('\n');
+            }
+        }
         String staticPath = placed.staticPath();
         if (staticPath != null) {
             sb.append("  工程内文件：").append(placed.relativePath()).append("（").append(facts).append("），已放好，不要移动、改名或另存副本\n");
@@ -472,7 +531,13 @@ public class UploadReferences {
         if (placed.captions() != null && placed.captions().jsonPath() != null && placed.captions().jsonPath().startsWith("public/")) {
             if (nativePage) {
                 sb.append("  已解析字幕文件：").append(placed.captions().jsonPath())
-                  .append(placed.captions().srtPath() != null ? " / " + placed.captions().srtPath() : "").append('\n');
+                  .append(placed.captions().srtPath() != null ? " / " + placed.captions().srtPath() : "");
+                if ("subtitle".equals(upload.kind())) {
+                    sb.append("（同时已在项目根目录同步好标准 `lyrics.srt`")
+                      .append(upload.wordLines() != null && !upload.wordLines().isEmpty() ? " 与逐字时间 `lyrics-words.json`" : "")
+                      .append("，原生技能脚本可直接读取，无需再用 Whisper 转写）");
+                }
+                sb.append('\n');
             } else {
                 sb.append("  动效组件包 kit v2：useCaptions('").append(placed.captions().jsonPath().substring("public/".length()))
                   .append("') 读字幕（毫秒，已校验），<TikTokCaptions captions={…} /> 逐字高亮显示，不要自己换算时间\n");

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import { creationSnapshot, watchCreation, watchStreamOutcomes, streamOutcomesVersion, streamOutcomeOf, cancelCreationTurn } from '@/features/chat/services/creationTurnsStore'
+import { creationSnapshot, watchCreation, watchStreamOutcomes, streamOutcomesVersion, streamOutcomeOf, cancelCreationTurn, type CreationProgressLive } from '@/features/chat/services/creationTurnsStore'
 import { creationProgressText, turnsForSession, type CreationTurn, type RenderOutcome } from '@/features/chat/model/creationTurn'
 
 /**
@@ -25,11 +25,15 @@ export function useCreationTurns(projectId: string | null | undefined, sessionId
   const progressOf = (turn: CreationTurn | null): string | null =>
     creationProgressText(turn, progressText)
 
+  /** 运行中回合的完整实时过程（思考段、工具调用明细与当前活跃动作） */
+  const liveProgressOf = (turn: CreationTurn | null): CreationProgressLive | null =>
+    turn?.running && progressText && progressText.requestId === turn.requestId ? progressText : null
+
   const running = useMemo(() => [...turns.values()].find((t) => t.running) ?? null, [turns])
 
   const cancel = useCallback((turn: CreationTurn) => (projectId ? cancelCreationTurn(projectId, turn.requestId) : Promise.resolve()), [projectId])
 
-  return { loaded: snap.loaded, turnOf, outcomeOf, progressOf, running, cancel }
+  return { loaded: snap.loaded, turnOf, outcomeOf, progressOf, liveProgressOf, running, cancel }
 }
 
 export type CreationTurns = ReturnType<typeof useCreationTurns>

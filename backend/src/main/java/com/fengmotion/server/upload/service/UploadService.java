@@ -89,7 +89,7 @@ public class UploadService {
      */
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
             "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "rtf",
-            "odt", "ods", "odp", "pdf", "txt", "md", "csv", "srt",
+            "odt", "ods", "odp", "pdf", "txt", "md", "csv", "srt", "lrc",
             "mp3", "wav", "m4a", "flac", "ogg", "aac");
 
     /** 落盘根目录；默认 {@code ~/.fengmotion/uploads}，与工作区目录分开。 */
@@ -315,6 +315,7 @@ public class UploadService {
     private static String resolvedExtension(String mimeType, String originalFilename) {
         String rawExt = extensionOf(originalFilename);
         if ("srt".equals(rawExt)) return ".srt";
+        if ("lrc".equals(rawExt)) return ".lrc";
         if ("md".equals(rawExt)) return ".md";
         String byMime = extensionFor(mimeType);
         if (!byMime.isEmpty()) return byMime;

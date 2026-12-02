@@ -25,7 +25,7 @@ interface StagedUpload {
 
 function isTextPreviewable(path: string): boolean {
   const lower = path.toLowerCase()
-  return lower.endsWith('.md') || lower.endsWith('.txt') || lower.endsWith('.json') || lower.endsWith('.srt')
+  return lower.endsWith('.md') || lower.endsWith('.txt') || lower.endsWith('.json') || lower.endsWith('.srt') || lower.endsWith('.lrc')
 }
 
 function shortArtifactName(path: string): string {
@@ -422,7 +422,7 @@ export function DirectorStagePanel({
                 type="file"
                 className="sr-only"
                 multiple
-                accept="audio/*,video/*,image/*,.flac,.ogg,.aac,.srt,.md,.txt"
+                accept="audio/*,video/*,image/*,.flac,.ogg,.aac,.srt,.lrc,.md,.txt"
                 onChange={(e) => void handleUploadFiles(e.target.files)}
               />
               <button

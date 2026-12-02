@@ -58,6 +58,14 @@ public class CreateAgentRunner {
     private final com.fengmotion.server.creation.store.CreationTaskStore creationTasks;
     /** 本线程这一轮创作的阶段回写；不属于创作作业（如单测直接调用）时为 null。 */
     private final ThreadLocal<java.util.function.Consumer<String>> phaseSink = new ThreadLocal<>();
+    /** 本线程这一轮创作的思考/工具过程记录器；不属于创作作业时为 null。 */
+    private final ThreadLocal<ActivitySink> activitySink = new ThreadLocal<>();
+
+    interface ActivitySink {
+        void onThinking(String text);
+        void onToolCall(String callId, String name, String arguments);
+        void onToolResult(String callId, boolean isError);
+    }
 
     /**
      * 还没有任何源码时的指纹。
@@ -120,11 +128,13 @@ public class CreateAgentRunner {
                             String projectId, String sessionId, String requestId) {
         progressStore.begin(projectId, sessionId, requestId);
         phaseSink.set(phaseWriter(requestId));
+        activitySink.set(activityWriter(projectId, requestId));
         CreationProgressFrames.register(requestId, projectRoot);
         try {
             return run(projectRoot, intent, resources, previewImage, text -> progressStore.append(projectId, requestId, text));
         } finally {
             CreationProgressFrames.release(requestId);
+            activitySink.remove();
             phaseSink.remove();
             progressStore.finish(projectId, requestId);
         }
@@ -136,11 +146,13 @@ public class CreateAgentRunner {
         selection.set(selected);
         progressStore.begin(projectId, sessionId, requestId);
         phaseSink.set(phaseWriter(requestId));
+        activitySink.set(activityWriter(projectId, requestId));
         CreationProgressFrames.register(requestId, root);
         try {
             return run(root, intent, resources, image, text -> progressStore.append(projectId, requestId, text), true);
         } finally {
             CreationProgressFrames.release(requestId);
+            activitySink.remove();
             phaseSink.remove();
             progressStore.finish(projectId, requestId);
             selection.remove();
@@ -439,7 +451,8 @@ public class CreateAgentRunner {
         var selected = selection.get();
         if (selected != null && selected.nativeEngine()) {
             try {
-                return nativeHarnesses.runCreation(selected, workdir, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
+                return nativeHarnesses.runCreation(selected, workdir, instruction, images,
+                        new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
                         agentTimeout(), ignored -> { });
             } catch (IOException | IllegalArgumentException failure) {
                 /* RC7：超时 / 中途出错分开报，文案说白话。 */
@@ -463,7 +476,8 @@ public class CreateAgentRunner {
             initialized = true;
 
             DshSdkSession.Outcome outcome = driver.prompt(
-                    sessionId, instruction, images, new ProgressListener(onProgress, phaseSink.get()),
+                    sessionId, instruction, images,
+                    new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
                     agentTimeout());
 
             if (outcome.failed()) {
@@ -539,17 +553,19 @@ public class CreateAgentRunner {
 
     /** Agent 还在读需求、查资料，尚未动工程。 */
     static final String PHASE_ANALYZING = "analyzing";
+    /** Agent 正在运行环境检查、分析脚本或通用命令。 */
+    static final String PHASE_WORKING = "working";
     /** Agent 正在写或改工程源码（含执行起步骨架脚本）。 */
     static final String PHASE_EDITING = "editing";
-    /** Agent 正在渲染几帧静图自检。 */
+    /** Agent 正在渲染几帧静图或抽帧自检。 */
     static final String PHASE_CHECKING = "checking";
 
     /**
      * 由一次工具调用推断创作阶段。
      *
-     * <p>只认能确定含义的调用：写文件类工具算「改工程」，执行静图自检命令算「自检」；
-     * 读文件、查资料、其他命令不改变阶段（返回 null）。阶段只用于展示，
-     * 不参与任何判定 —— 是否改了工程仍以源码指纹为准。</p>
+     * <p>写文件类工具算「改工程」，静图/抽帧自检命令算「自检」，其余命令执行算「执行工具/脚本」
+     * （避免技能在跑 check_env / analyze_song / ffmpeg 时一直误显示为「正在读需求」）；
+     * 纯读文件/搜索不改变阶段（返回 null）。阶段只用于展示，不参与任何判定。</p>
      *
      * @param name      工具名（DSH 为 read/write/edit/bash，原生引擎大小写不一）
      * @param arguments 工具参数原文，可为 null
@@ -560,9 +576,12 @@ public class CreateAgentRunner {
         String tool = name.toLowerCase(java.util.Locale.ROOT);
         String args = arguments == null ? "" : arguments;
         if (tool.equals("bash") || tool.equals("shell") || tool.contains("exec") || tool.contains("command")) {
-            if (args.contains("render-project.mjs") && args.contains("--stills")) return PHASE_CHECKING;
+            if ((args.contains("render-project.mjs") && args.contains("--stills"))
+                    || (args.contains("render_frames.mjs") && args.contains("--times"))
+                    || args.contains("contact_sheet.py")
+                    || args.contains("video_rhythm.py")) return PHASE_CHECKING;
             if (args.contains("project-starter.mjs")) return PHASE_EDITING;
-            return null;
+            return PHASE_WORKING;
         }
         if (tool.equals("write") || tool.equals("edit") || tool.equals("filechange") || tool.contains("write_file") || tool.contains("edit_file")
                 || tool.contains("apply_patch") || tool.contains("str_replace") || tool.contains("create_file")
@@ -575,22 +594,47 @@ public class CreateAgentRunner {
         return phase -> creationTasks.updatePhase(requestId, phase);
     }
 
-    /** 只传递 Agent 的公开文字；内部推理与工具参数不作为进度。 */
+    private ActivitySink activityWriter(String projectId, String requestId) {
+        if (projectId == null || projectId.isBlank() || requestId == null || requestId.isBlank() || progressStore == null) {
+            return null;
+        }
+        return new ActivitySink() {
+            @Override public void onThinking(String text) { progressStore.appendThinking(projectId, requestId, text); }
+            @Override public void onToolCall(String callId, String name, String arguments) {
+                progressStore.recordToolCall(projectId, requestId, callId, name, arguments);
+            }
+            @Override public void onToolResult(String callId, boolean isError) {
+                progressStore.completeToolCall(projectId, requestId, callId, isError);
+            }
+        };
+    }
+
+    /** 实时传递 Agent 的公开文字、思考段与工具调用过程，同时按工具更新粗粒度阶段。 */
     static final class ProgressListener implements DshSdkSession.Listener {
         private final java.util.function.Consumer<String> progress;
         private final java.util.function.Consumer<String> phases;
+        private final ActivitySink activities;
         private String phase = PHASE_ANALYZING;
         private boolean streamed;
-        ProgressListener(java.util.function.Consumer<String> progress) { this(progress, null); }
+        private boolean streamedThinking;
+        ProgressListener(java.util.function.Consumer<String> progress) { this(progress, null, null); }
         ProgressListener(java.util.function.Consumer<String> progress, java.util.function.Consumer<String> phases) {
+            this(progress, phases, null);
+        }
+        ProgressListener(java.util.function.Consumer<String> progress, java.util.function.Consumer<String> phases,
+                         ActivitySink activities) {
             this.progress = progress;
             this.phases = phases;
+            this.activities = activities;
         }
 
         @Override public void onTurnStarted(int turn) { }
         @Override public void onStepStarted(int turn, int step) { }
         @Override public void onToolCall(String callId, String name, String arguments) {
             if (streamed) progress.accept("\n");
+            if (activities != null) {
+                try { activities.onToolCall(callId, name, arguments); } catch (RuntimeException ignored) { }
+            }
             String next = phaseForTool(name, arguments);
             if (next != null && !next.equals(phase) && phases != null) {
                 phase = next;
@@ -598,10 +642,23 @@ public class CreateAgentRunner {
                 catch (RuntimeException ignored) { /* 阶段只是展示，写不进去不影响创作 */ }
             }
         }
-        @Override public void onToolResult(String callId, String text, boolean isError) { }
+        @Override public void onToolResult(String callId, String text, boolean isError) {
+            if (activities != null) {
+                try { activities.onToolResult(callId, isError); } catch (RuntimeException ignored) { }
+            }
+        }
         @Override public void onTextDelta(String text) { streamed = true; progress.accept(text); }
-        @Override public void onThinkingDelta(String text) { }
+        @Override public void onThinkingDelta(String text) {
+            if (activities != null && text != null && !text.isEmpty()) {
+                streamedThinking = true;
+                try { activities.onThinking(text); } catch (RuntimeException ignored) { }
+            }
+        }
         @Override public void onAssistantMessage(String text, String reasoning) {
+            if (!streamedThinking && activities != null && reasoning != null && !reasoning.isBlank()) {
+                try { activities.onThinking(reasoning); } catch (RuntimeException ignored) { }
+            }
+            streamedThinking = false;
             if (streamed) progress.accept("\n");
             else if (text != null && !text.isBlank()) progress.accept(text + "\n");
             streamed = false;

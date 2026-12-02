@@ -41,7 +41,12 @@ public final class SpeechBrief {
                           String srtPath, List<SpeechTranscript.Sentence> sentences) { }
 
     static boolean userSrt(SpeechTranscript t) {
-        return t != null && UploadReferences.USER_SRT_MODEL.equals(t.model());
+        return t != null && (UploadReferences.USER_SRT_MODEL.equals(t.model())
+                || UploadReferences.USER_LRC_MODEL.equals(t.model()));
+    }
+
+    static boolean userLrc(SpeechTranscript t) {
+        return t != null && UploadReferences.USER_LRC_MODEL.equals(t.model());
     }
 
     /** 生成接口摘要；没有字幕结果时为 null（字段不出现）。 */
@@ -76,13 +81,20 @@ public final class SpeechBrief {
                 if (!t.hasCaptions()) return "";
                 describeCaptions(t, files, source, lines);
             }
-            case "no_speech" -> lines.add("人声：系统转写后判断" + source
-                    + "里基本没有人声（纯音乐或环境声），没有写字幕文件；不要编造台词、歌词或字幕时间。");
+            case "no_speech" -> {
+                if ("audio".equals(kind)) {
+                    lines.add("人声：本机口播语音检测未在伴奏中检出独立说话段（带伴奏歌曲常被口播 VAD 过滤，不代表这是纯音乐），"
+                            + "未自动生成歌词字幕；不要编造歌词或时间戳，也不要仅凭此断定为纯音乐。需要歌词时间轴时请使用用户上传的 .lrc/.srt 字幕，或向用户确认后获取。");
+                } else {
+                    lines.add("人声：系统转写后判断" + source
+                            + "里基本没有人声（纯音乐或环境声），没有写字幕文件；不要编造台词、歌词或字幕时间。");
+                }
+            }
             case "no_audio" -> {
                 return "";
             }
             default -> lines.add("转写不可用：" + reason(t) + "。本条没有逐字字幕；需要字幕时不要自己编时间戳，"
-                    + "在回复里如实说明字幕没能自动生成（用户可以上传 .srt 字幕文件）。");
+                    + "在回复里如实说明字幕没能自动生成（用户可以上传 .lrc / .srt 字幕歌词文件）。");
         }
         StringBuilder sb = new StringBuilder();
         for (String line : lines) sb.append("  ").append(line).append('\n');
@@ -94,8 +106,9 @@ public final class SpeechBrief {
         int captions = t.captions().size();
         List<SpeechTranscript.Sentence> sentences = t.sentences() == null ? List.of() : t.sentences();
         if (userSrt(t)) {
-            lines.add("字幕（用户上传的 SRT，时间与文字以它为准，不要改动、不要自己编时间戳）：共 " + captions
-                    + " 条，到 " + sec(t.durationMs() == null ? 0 : t.durationMs()) + " 秒；每条只有整句起止，没有逐字时间");
+            String formatLabel = userLrc(t) ? "LRC 歌词" : "SRT";
+            lines.add("字幕（用户上传的 " + formatLabel + "，时间与文字以它为准，不要改动、不要自己编时间戳）：共 " + captions
+                    + " 条，到 " + sec(t.durationMs() == null ? 0 : t.durationMs()) + " 秒");
         } else {
             String ratio = t.speechRatio() == null ? "" : "，语音约占 " + Math.round(t.speechRatio() * 100) + "%";
             lines.add("人声（系统从" + source + "本身转写，逐字时间以此为准，不要自己编时间戳）：共 " + captions + " 字、"

@@ -14,7 +14,7 @@ export const FILM_UPLOAD_MIME = new Set([
   'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/flac', 'audio/x-flac', 'audio/ogg', 'audio/aac', 'audio/x-aac',
 ])
 
-const SUPPORTED_UPLOAD_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'flac', 'ogg', 'aac', 'srt', 'md', 'txt'])
+const SUPPORTED_UPLOAD_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'flac', 'ogg', 'aac', 'srt', 'lrc', 'md', 'txt'])
 
 /**
  * 判断上传附件是否属于后端 UploadReferences 接受的类型（含 MIME 校验 + Linux 浏览器空 MIME/字幕扩展名兜底）。
@@ -26,14 +26,14 @@ export function isSupportedUploadAttachment(a: { mimeType?: string; name?: strin
   const dot = name.lastIndexOf('.')
   const ext = dot >= 0 ? name.slice(dot + 1) : ''
   if (!ext || !SUPPORTED_UPLOAD_EXT.has(ext)) return false
-  // 浏览器或桌面端对 .srt/.md/.txt/.m4a/.mp3 有时报 text/plain、application/x-subrip、application/octet-stream 或空串
+  // 浏览器或桌面端对 .srt/.lrc/.md/.txt/.m4a/.mp3 有时报 text/plain、application/x-subrip、application/octet-stream 或空串
   return mime === '' || mime === 'application/octet-stream' || mime === 'application/x-subrip' || mime.startsWith('text/') || mime.startsWith('audio/') || mime.startsWith('video/') || mime.startsWith('image/')
 }
 
-/** 上传附件的缺省用途：字幕/文档 = information，音频 = audio，图片/视频 = visual；用户改成「仅参考」时尊重选择。 */
+/** 上传附件的缺省用途：字幕/歌词/文档 = information，音频 = audio，图片/视频 = visual；用户改成「仅参考」时尊重选择。 */
 export function uploadPurposeOf(a: Pick<ComposerAttachment, 'mimeType' | 'purpose' | 'name'>): 'visual' | 'reference' | 'audio' | 'information' {
   const name = (a.name ?? '').toLowerCase()
-  if (name.endsWith('.srt') || name.endsWith('.md') || name.endsWith('.txt')) return 'information'
+  if (name.endsWith('.srt') || name.endsWith('.lrc') || name.endsWith('.md') || name.endsWith('.txt')) return 'information'
   if (a.purpose === 'reference') return 'reference'
   if ((a.mimeType ?? '').startsWith('audio/') || name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.m4a') || name.endsWith('.flac') || name.endsWith('.ogg') || name.endsWith('.aac')) return 'audio'
   return 'visual'

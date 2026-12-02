@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class CreationPhaseTest {
 
     @Test
-    @DisplayName("写文件类工具 → editing；静图自检 → checking；读与查不改变阶段")
+    @DisplayName("写文件类工具 → editing；静图/抽帧自检 → checking；一般 bash 命令 → working；读文件不改变阶段")
     void toolsMapToPhases() {
         assertEquals("editing", CreateAgentRunner.phaseForTool("write", "{\"path\":\"src/Scene.tsx\"}"));
         assertEquals("editing", CreateAgentRunner.phaseForTool("edit", null));
@@ -29,8 +29,12 @@ class CreationPhaseTest {
         assertEquals("editing", CreateAgentRunner.phaseForTool("bash", "{\"command\":\"node /x/project-starter.mjs --project .\"}"));
         assertEquals("checking", CreateAgentRunner.phaseForTool("bash",
                 "{\"command\":\"node /x/render-project.mjs --project . --stills 0,75 --out-dir qa/passes/01\"}"));
+        assertEquals("checking", CreateAgentRunner.phaseForTool("bash",
+                "{\"command\":\"node scripts/render_frames.mjs --page mv/index.html --times 0\"}"));
+        assertEquals("checking", CreateAgentRunner.phaseForTool("bash",
+                "{\"command\":\"python3 scripts/contact_sheet.py --images sketches -o storyboard.png\"}"));
+        assertEquals("working", CreateAgentRunner.phaseForTool("bash", "{\"command\":\"python3 scripts/check_env.py\"}"));
         assertNull(CreateAgentRunner.phaseForTool("read", "{\"path\":\"prompt.original.md\"}"));
-        assertNull(CreateAgentRunner.phaseForTool("bash", "{\"command\":\"curl -sG $FENGMOTION_API_URL/retrieval/search\"}"));
         assertNull(CreateAgentRunner.phaseForTool(null, null));
     }
 

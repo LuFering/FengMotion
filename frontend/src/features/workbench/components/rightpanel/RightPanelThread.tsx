@@ -8,7 +8,7 @@ import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessag
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { buildThreadItems } from '@/features/chat/model/threadItems'
-import { creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender, shippedInVersion } from '@/features/chat/model/creationTurn'
+import { creationLiveAgentPhase, creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender, shippedInVersion } from '@/features/chat/model/creationTurn'
 import { RenderCard } from '@/features/chat/components/RenderCard'
 import { Button } from '@/shared/ui/button'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -65,10 +65,15 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
   const { away, toBottom } = useScrollFollow(scrollRef, contentRef, currentSession?.id ?? null, '[data-question-form-interactive="true"]')
   /* 与对话页同一份创作回合与同一套条目编排 */
   const creation = useCreationTurns(projectId, currentSession?.id)
-  const items = buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => ({
-    id: `turn-${user.id}`, role: 'ai', text: creation.progressOf(turn) ?? turn.reply ?? '',
-    taskId: user.id, projectId, sessionId: currentSession?.id, at: turn.startedAt ?? undefined, streaming: turn.running,
-  }))
+  const items = buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => {
+    const live = creation.liveProgressOf(turn)
+    return {
+      id: `turn-${user.id}`, role: 'ai', text: creation.progressOf(turn) ?? turn.reply ?? '',
+      ...(live?.toolCalls?.length ? { executedTools: live.toolCalls } : {}),
+      ...(live?.reasoningSegments?.length ? { thinkingSegments: live.reasoningSegments } : {}),
+      taskId: user.id, projectId, sessionId: currentSession?.id, at: turn.startedAt ?? undefined, streaming: turn.running,
+    }
+  })
   const last = messages[messages.length - 1]
   const replying = last?.role === 'ai' && last.streaming === true
   const running = realModifyBusy || replying || Boolean(creation.running)
@@ -158,6 +163,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
                 projectId={projectId}
                 turn={item.turn}
                 renderOutcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
+                livePhase={creationLiveAgentPhase(creation.liveProgressOf(item.turn))}
                 versionVisuals={versionVisuals}
                 onShowPreview={onShowPreview}
                 onCompareVersions={onCompareVersions}

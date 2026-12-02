@@ -85,6 +85,17 @@ public class ResourceContextBuilder {
         List<ResolvedResource> resolved = new ArrayList<>();
         List<UploadReferences.Pending> uploads = new ArrayList<>();
 
+        boolean hasSubtitleUpload = false;
+        for (JsonNode ref : refsNode) {
+            if ("upload".equals(ref.path("kind").asText(""))) {
+                String n = ref.path("name").asText(ref.path("label").asText("")).toLowerCase(java.util.Locale.ROOT);
+                if (n.endsWith(".srt") || n.endsWith(".lrc")) {
+                    hasSubtitleUpload = true;
+                    break;
+                }
+            }
+        }
+
         for (JsonNode ref : refsNode) {
             String kind = ref.path("kind").asText("");
             switch (kind) {
@@ -138,7 +149,7 @@ public class ResourceContextBuilder {
                     /* 用户随消息上传的文件：这里只校验并读出事实，复制要等 Agent 的工作目录准备好
                        （见 UploadReferences.prepare），否则文件落不进本轮会写回工程的那份副本。 */
                     if (uploadReferences == null) throw UploadReferences.invalid("当前服务未启用上传文件引用");
-                    var upload = uploadReferences.resolve(ref);
+                    var upload = uploadReferences.resolve(ref, hasSubtitleUpload);
                     uploads.add(upload);
                     resolved.add(new ResolvedResource("upload", upload.fileId(), upload.name(), upload.purpose(),
                             null, null, null));

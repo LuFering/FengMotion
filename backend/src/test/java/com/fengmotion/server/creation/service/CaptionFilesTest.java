@@ -110,14 +110,59 @@ class CaptionFilesTest {
         assertTrue(text.contains("public/captions/talk.srt"), text);
         assertTrue(text.contains("0.07–0.40「可能。」"), text);
         assertTrue(text.contains("标点是按停顿推断的"), text);
+        String videoSilent = SpeechBrief.describe(SpeechTranscript.unavailable(SpeechTranscriber.VERSION, "no_speech", null), null, "video");
+        assertTrue(videoSilent.contains("基本没有人声") && videoSilent.contains("没有写字幕文件"), videoSilent);
         String music = SpeechBrief.describe(SpeechTranscript.unavailable(SpeechTranscriber.VERSION, "no_speech", null), null, "audio");
-        assertTrue(music.contains("基本没有人声") && music.contains("没有写字幕文件"), music);
+        assertTrue(music.contains("不代表这是纯音乐") && music.contains(".lrc/.srt"), music);
         String missing = SpeechBrief.describe(SpeechTranscript.unavailable(SpeechTranscriber.VERSION, "capability_unavailable",
                 "转写模型未下载"), null, "video");
         assertTrue(missing.contains("转写不可用：转写模型未下载"), missing);
         var summary = SpeechBrief.summary(asr(), files);
         assertEquals("asr", summary.source());
         assertEquals("public/captions/talk.srt", summary.srtPath());
+    }
+
+    @Test
+    @DisplayName("LRC 解析与 nativePage 同步：支持多时间戳、同时间戳双语合并、增强逐字时间与根目录 lyrics.srt")
+    void parsesLrcAndMirrorsRootLyricsForNativePage() throws Exception {
+        String lrc = """
+                [ti:Call You Tonight]
+                [ar:Whitney Houston]
+                [00:05.50][00:25.00]I wanna call you tonight
+                [00:05.50]今晚我想打给你
+                [00:10.25]<00:10.25>Under <00:10.80>the <00:11.10>neon <00:11.70>lights
+                """;
+        var parsed = CaptionFiles.parseLrc(lrc.getBytes(StandardCharsets.UTF_8));
+        assertEquals(3, parsed.captions().size());
+        assertEquals(5500, parsed.captions().get(0).startMs());
+        assertEquals("I wanna call you tonight\n今晚我想打给你", parsed.captions().get(0).text());
+        assertEquals(10250, parsed.captions().get(1).startMs());
+        assertEquals("Under the neon lights", parsed.captions().get(1).text());
+        assertEquals(25000, parsed.captions().get(2).startMs());
+        assertTrue(parsed.hasWordTimings());
+        assertEquals(4, parsed.wordLines().get(1).chars().size());
+        assertEquals(10.8, parsed.wordLines().get(1).chars().get(1).t0(), 0.001);
+
+        Path uploadRoot = Files.createDirectories(temp.resolve("lrc-uploads"));
+        UploadService uploads = new UploadService(uploadRoot.toString());
+        var stored = uploads.store(new org.springframework.mock.web.MockMultipartFile(
+                "file", "call-you-tonight.lrc", "application/octet-stream", lrc.getBytes(StandardCharsets.UTF_8)));
+        assertTrue(uploads.resolve(stored.id()).getFileName().toString().endsWith(".lrc"));
+
+        var refs = new UploadReferences(uploads, null);
+        ObjectNode node = JSON.createObjectNode().put("kind", "upload").put("fileId", stored.id()).put("name", "call-you-tonight.lrc");
+        var pending = refs.resolve(node);
+        assertEquals("subtitle", pending.kind());
+        assertEquals("information", pending.purpose());
+
+        Path work = Files.createDirectories(temp.resolve("lrc-work"));
+        var placed = UploadReferences.place(work, List.of(pending), true);
+        assertEquals(1, placed.size());
+        assertTrue(Files.isRegularFile(work.resolve("lyrics.srt")));
+        assertTrue(Files.isRegularFile(work.resolve("lyrics-words.json")));
+        assertTrue(Files.readString(work.resolve("lyrics.srt")).contains("I wanna call you tonight"));
+        String desc = UploadReferences.describe(placed.get(0), true);
+        assertTrue(desc.contains("lyrics.srt") && desc.contains("lyrics-words.json"), desc);
     }
 
     @Test

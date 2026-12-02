@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { AgentReference } from '@/api/studioApi'
-import { isSupportedUploadAttachment } from '@/features/chat/model/sendRequest'
-import { defaultUploadPurpose, UPLOAD_PURPOSE_LABEL, type UploadPurpose } from '@/features/chat/model/uploadPurpose'
+import { isSupportedUploadAttachment, uploadPurposeOf } from '@/features/chat/model/sendRequest'
+import { UPLOAD_PURPOSE_LABEL, type UploadPurpose } from '@/features/chat/model/uploadPurpose'
 
 /** 上传引用的显示名：文件名 · 用途（切换用途时同步改写） */
-export const uploadRefLabel = (name: string, purpose: UploadPurpose) => `${name} · ${UPLOAD_PURPOSE_LABEL[purpose]}`
+export const uploadRefLabel = (name: string, purpose: UploadPurpose | 'information') =>
+  `${name} · ${purpose === 'information' ? '字幕/资料' : UPLOAD_PURPOSE_LABEL[purpose]}`
 
 /** 工作台一次最多带的上传文件数（与后端 UploadReferences.MAX_UPLOADS 一致）。 */
 const MAX_UPLOADS = 6
@@ -30,13 +31,13 @@ export function useWorkbenchUploads({ references, onAdd, onNotice }: {
     const room = Math.max(0, MAX_UPLOADS - existing - pending)
     const unsupported = files.filter((f) => !isSupportedUploadAttachment({ mimeType: f.type, name: f.name }))
     const accepted = files.filter((f) => isSupportedUploadAttachment({ mimeType: f.type, name: f.name })).slice(0, room)
-    if (unsupported.length) onNotice?.(`「${unsupported.map((f) => f.name).join('」「')}」不能放进成片：只支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频。`)
+    if (unsupported.length) onNotice?.(`「${unsupported.map((f) => f.name).join('」「')}」暂不支持：支持 PNG/JPEG/WebP/GIF 图片、MP4/MOV/WebM 视频、MP3/WAV/M4A/FLAC/OGG/AAC 音频、SRT/LRC 字幕歌词与 MD/TXT 文档。`)
     if (files.length - unsupported.length > accepted.length) onNotice?.(`一次最多带 ${MAX_UPLOADS} 个上传文件，多出的没有添加。`)
     for (const file of accepted) {
       setPending((n) => n + 1)
       void studioHttpApi().chat.uploadAttachment(file)
         .then((uploaded: { fileId: string; mimeType: string }) => {
-          const purpose = defaultUploadPurpose(uploaded.mimeType)
+          const purpose = uploadPurposeOf({ name: file.name, mimeType: uploaded.mimeType })
           onAdd([{ id: `upload:${uploaded.fileId}`, role: 'context', kind: 'upload', fileId: uploaded.fileId,
             name: file.name, purpose, mimeType: uploaded.mimeType, label: uploadRefLabel(file.name, purpose) }])
         })

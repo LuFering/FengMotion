@@ -1,12 +1,13 @@
 import { listCreationJobs, cancelCreationJob } from '@/features/creation/services/creationClient'
 import { studioHttpApi } from '@/api'
+import type { CreationProgressSnapshot } from '@/api/workflowContext'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/features/chat/model/creationTurn'
 
 /**
  * 创作任务的共享读数：按项目一份，对话页与工作台左栏订阅同一份，不各自轮询。
  *
- * <p>有任务在跑时 2 秒一读（含运行中会话的阶段说明），空闲 8 秒一读 ——
+ * <p>有任务在跑时 2 秒一读（含运行中会话的阶段说明、思考段与工具调用过程），空闲 8 秒一读 ——
  * 别处（工作台提交、另一个窗口）发起的创作也能在对话里出现。没有订阅者就停；
  * 页面隐藏时也停，回到前台立刻补读一次。</p>
  *
@@ -14,10 +15,20 @@ import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/feat
  * 或发送流程拿到了出片结果，都只通知一次，目标胶囊与工作台据此刷新版本。</p>
  */
 
+export interface CreationProgressLive {
+  requestId: string
+  text: string
+  toolCalls: NonNullable<CreationProgressSnapshot['toolCalls']>
+  reasoningSegments: NonNullable<CreationProgressSnapshot['reasoningSegments']>
+  activeActivity: string | null
+  activeToolName: string | null
+  activeToolArgs: string | null
+}
+
 export interface CreationSnapshot {
   jobs: CreationJobLike[]
-  /** 运行中会话的阶段说明（creation-progress），按会话 id */
-  progress: Record<string, { requestId: string; text: string }>
+  /** 运行中会话的实时过程（creation-progress：公开叙述、思考段与工具调用），按会话 id */
+  progress: Record<string, CreationProgressLive>
   loaded: boolean
 }
 
@@ -82,7 +93,20 @@ async function tick(projectId: string): Promise<void> {
       if (!jobs.some((j) => j.sessionId === sid && isRunningState(j.state))) continue
       try {
         const p = await studioHttpApi().workflowContext.creationProgress(projectId, sid)
-        if (p.requestId && p.text.trim()) progress[sid] = { requestId: p.requestId, text: p.text }
+        const toolCalls = Array.isArray(p.toolCalls) ? p.toolCalls : []
+        const reasoningSegments = Array.isArray(p.reasoningSegments) ? p.reasoningSegments : []
+        const hasAny = Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || Boolean(p.activeActivity)
+        if (p.requestId && hasAny) {
+          progress[sid] = {
+            requestId: p.requestId,
+            text: p.text ?? '',
+            toolCalls,
+            reasoningSegments,
+            activeActivity: p.activeActivity ?? null,
+            activeToolName: p.activeToolName ?? null,
+            activeToolArgs: p.activeToolArgs ?? null,
+          }
+        }
       } catch { /* 阶段说明读不到：头部仍按真实阶段显示 */ }
     }
     for (const j of jobs) {

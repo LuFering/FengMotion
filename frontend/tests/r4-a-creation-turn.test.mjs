@@ -76,8 +76,15 @@ test('元信息缺项不补 0；阶段文案只认真实阶段；回合 key 两�
   assert.equal(m.renderMeta({ durationInFrames: 1830, fps: 30 }), '1:01')
   assert.equal(m.renderMeta({}), '')
   assert.equal(m.creationPhaseLabel('rendering'), '正在渲染视频')
+  assert.equal(m.creationPhaseLabel('working'), '正在执行步骤与命令')
   assert.equal(m.creationPhaseLabel('editing'), '正在写画面')
   assert.equal(m.creationPhaseLabel('checking'), '正在截帧检查画面')
   assert.equal(m.creationPhaseLabel(null), '正在准备制作')
   assert.equal(m.turnKey('u1'), 'turn:u1')
+  assert.deepEqual(
+    m.creationLiveAgentPhase({ activeActivity: 'tool', activeToolName: 'bash', activeToolArgs: '{"command":"python3 check_env.py"}' }),
+    { phase: 'tool', label: 'bash', arguments: '{"command":"python3 check_env.py"}' },
+  )
+  assert.deepEqual(m.creationLiveAgentPhase({ activeActivity: 'thinking' }), { phase: 'thinking' })
+  assert.equal(m.creationLiveAgentPhase({ activeActivity: 'text' }), null)
 })

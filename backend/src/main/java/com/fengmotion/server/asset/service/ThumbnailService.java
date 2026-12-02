@@ -52,8 +52,14 @@ public class ThumbnailService {
         this.ffprobe = ffprobe;
     }
 
-    /** 视频/音频的实测元数据。读不到的字段为 null。 */
-    public record MediaInfo(Integer width, Integer height, Long durationMs) {
+    /** 视频/音频的实测元数据。读不到的字段为 null；tags 为容器标签（如 title/artist/album）。 */
+    public record MediaInfo(Integer width, Integer height, Long durationMs, java.util.Map<String, String> tags) {
+        public MediaInfo(Integer width, Integer height, Long durationMs) {
+            this(width, height, durationMs, java.util.Map.of());
+        }
+        public MediaInfo {
+            tags = tags == null ? java.util.Map.of() : java.util.Map.copyOf(tags);
+        }
     }
 
     /**
@@ -72,7 +78,7 @@ public class ThumbnailService {
             // -v error：只要错误输出，别把进度信息混进来
             // -select_streams v:0 取第一个视频流；音频文件没有视频流，退回整段信息
             List<String> command = List.of(ffprobe, "-v", "error", "-select_streams", "v:0",
-                    "-show_entries", "stream=width,height:format=duration",
+                    "-show_entries", "stream=width,height:format=duration:format_tags=title,artist,album",
                     "-of", "default=noprint_wrappers=1", file.toString());
             String output = run(command);
             if (output == null) {
@@ -81,6 +87,7 @@ public class ThumbnailService {
             Integer width = null;
             Integer height = null;
             Long durationMs = null;
+            java.util.Map<String, String> tags = new java.util.LinkedHashMap<>();
             for (String line : output.split("\n")) {
                 String[] pair = line.trim().split("=", 2);
                 if (pair.length != 2) {
@@ -90,13 +97,13 @@ public class ThumbnailService {
                     case "width" -> width = parseInteger(pair[1]);
                     case "height" -> height = parseInteger(pair[1]);
                     case "duration" -> durationMs = parseDurationMs(pair[1]);
-                    default -> { }
+                    default -> collectTag(pair[0], pair[1], tags);
                 }
             }
             if (width == null && height == null && durationMs == null) {
                 return probeAudio(file);
             }
-            return new MediaInfo(width, height, durationMs);
+            return new MediaInfo(width, height, durationMs, tags);
         } catch (IOException | InterruptedException ex) {
             if (ex instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -106,21 +113,29 @@ public class ThumbnailService {
         }
     }
 
-    /** 音频没有视频流，单独取容器时长。 */
+    /** 音频没有视频流，单独取容器时长与常见曲目标签（TITLE/ARTIST/ALBUM）。 */
     private MediaInfo probeAudio(Path file) {
         try {
             List<String> command = List.of(ffprobe, "-v", "error",
-                    "-show_entries", "format=duration",
+                    "-show_entries", "format=duration:format_tags=title,artist,album",
                     "-of", "default=noprint_wrappers=1", file.toString());
             String output = run(command);
             if (output == null) {
                 return null;
             }
+            Long durationMs = null;
+            java.util.Map<String, String> tags = new java.util.LinkedHashMap<>();
             for (String line : output.split("\n")) {
                 String[] pair = line.trim().split("=", 2);
-                if (pair.length == 2 && "duration".equals(pair[0])) {
-                    return new MediaInfo(null, null, parseDurationMs(pair[1]));
+                if (pair.length != 2) continue;
+                if ("duration".equals(pair[0])) {
+                    durationMs = parseDurationMs(pair[1]);
+                } else {
+                    collectTag(pair[0], pair[1], tags);
                 }
+            }
+            if (durationMs != null || !tags.isEmpty()) {
+                return new MediaInfo(null, null, durationMs, tags);
             }
         } catch (IOException | InterruptedException ex) {
             if (ex instanceof InterruptedException) {
@@ -128,6 +143,18 @@ public class ThumbnailService {
             }
         }
         return null;
+    }
+
+    private static void collectTag(String key, String rawValue, java.util.Map<String, String> tags) {
+        if (key == null || rawValue == null) return;
+        String lower = key.toLowerCase(java.util.Locale.ROOT);
+        if (!lower.startsWith("tag:")) return;
+        String name = lower.substring(4);
+        if (!List.of("title", "artist", "album").contains(name)) return;
+        String value = rawValue.replaceAll("[\\r\\n]+", " ").strip();
+        if (!value.isEmpty() && value.length() <= 200) {
+            tags.putIfAbsent(name, value);
+        }
     }
 
     /**

@@ -37,12 +37,31 @@ public final class CaptionFiles {
     static final int MAX_CUES = 5000;
     private static final Pattern TIME_LINE = Pattern.compile(
             "(\\d{1,2}):(\\d{2}):(\\d{2})[,.](\\d{1,3})\\s*-->\\s*(\\d{1,2}):(\\d{2}):(\\d{2})[,.](\\d{1,3})");
+    private static final Pattern LRC_TIME_TAG = Pattern.compile(
+            "\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]");
+    private static final Pattern LRC_OFFSET_TAG = Pattern.compile(
+            "\\[offset\\s*:\\s*([+-]?\\d+)\\s*]", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LRC_WORD_TAG = Pattern.compile(
+            "<(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?>");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private CaptionFiles() { }
 
     /** 写进工程的两个文件（相对工作目录，用 / 分隔）。 */
     public record Written(String jsonPath, String srtPath) { }
+
+    /** 增强 LRC 逐字时间单元（兼容 music-mv scripts/srt2js.py --words 格式）。 */
+    public record LrcChar(String text, double t0) { }
+
+    /** 单句逐字时间表。 */
+    public record LrcWordLine(List<LrcChar> chars) { }
+
+    /** LRC 解析结果：标准 Caption[]（供 public/captions 与 SRT 使用）以及可选的增强逐字时间。 */
+    public record LrcParsed(List<SpeechTranscript.Caption> captions, List<LrcWordLine> wordLines) {
+        public boolean hasWordTimings() {
+            return wordLines != null && !wordLines.isEmpty();
+        }
+    }
 
     /**
      * 解析 SRT。每条字幕一个 Caption（SRT 没有逐字时间，不去插值编造）；去掉 &lt;i&gt; 等标签与 {\an8} 样式码。
@@ -88,6 +107,158 @@ public final class CaptionFiles {
         if (captions.isEmpty()) throw new IllegalArgumentException("没有找到有效的字幕条目");
         captions.sort(Comparator.comparingLong(SpeechTranscript.Caption::startMs));
         return List.copyOf(captions);
+    }
+
+    /**
+     * 解析 LRC 歌词（标准 [mm:ss.xx] 与增强逐字 &lt;mm:ss.xx&gt; 均支持；支持多时间戳复用与同时间戳双语合并）。
+     *
+     * @param bytes 文件内容（优先 UTF-8，非法字节时尝试 GB18030）
+     * @return 按时间排序的字幕与可选逐字时间表
+     * @throws IllegalArgumentException 编码无法识别或没有有效歌词行
+     */
+    public static LrcParsed parseLrc(byte[] bytes) {
+        String text = decodeSubtitleText(bytes);
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
+        String[] lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n");
+        long offsetMs = 0;
+        for (String line : lines) {
+            Matcher om = LRC_OFFSET_TAG.matcher(line);
+            if (om.find()) {
+                try { offsetMs = Long.parseLong(om.group(1)); } catch (NumberFormatException ignored) { }
+            }
+        }
+        record RawLine(long startMs, String text, List<LrcChar> words) { }
+        List<RawLine> raw = new ArrayList<>();
+        boolean anyWords = false;
+        for (String line : lines) {
+            Matcher tm = LRC_TIME_TAG.matcher(line);
+            List<Long> starts = new ArrayList<>();
+            int lastEnd = 0;
+            while (tm.find()) {
+                starts.add(lrcMs(tm.group(1), tm.group(2), tm.group(3), offsetMs));
+                lastEnd = tm.end();
+            }
+            if (starts.isEmpty()) continue;
+            String rest = line.substring(lastEnd).strip();
+            if (rest.isEmpty()) continue;
+            List<LrcChar> words = parseEnhancedLrcWords(rest, offsetMs);
+            if (!words.isEmpty()) anyWords = true;
+            String clean = LRC_WORD_TAG.matcher(rest).replaceAll("").replaceAll("<[^>]{0,40}>", "").strip();
+            if (clean.isEmpty()) continue;
+            for (long st : starts) {
+                raw.add(new RawLine(st, clean, starts.size() == 1 ? words : List.of()));
+                if (raw.size() > MAX_CUES * 2) throw new IllegalArgumentException("歌词条数超过 " + MAX_CUES);
+            }
+        }
+        if (raw.isEmpty()) throw new IllegalArgumentException("没有找到有效的 LRC 歌词时间轴");
+        raw.sort(Comparator.comparingLong(RawLine::startMs));
+        // 合并完全相同时间戳的双语/多行歌词，避免生成 0 时长条目
+        List<RawLine> merged = new ArrayList<>();
+        for (RawLine item : raw) {
+            if (!merged.isEmpty() && merged.get(merged.size() - 1).startMs() == item.startMs()) {
+                RawLine prev = merged.get(merged.size() - 1);
+                String combined = prev.text().equals(item.text()) ? prev.text() : prev.text() + "\n" + item.text();
+                merged.set(merged.size() - 1, new RawLine(prev.startMs(), combined, prev.words().isEmpty() ? item.words() : prev.words()));
+            } else {
+                merged.add(item);
+            }
+        }
+        if (merged.size() > MAX_CUES) throw new IllegalArgumentException("歌词条数超过 " + MAX_CUES);
+        List<SpeechTranscript.Caption> captions = new ArrayList<>(merged.size());
+        List<LrcWordLine> wordLines = anyWords ? new ArrayList<>(merged.size()) : List.of();
+        for (int i = 0; i < merged.size(); i++) {
+            RawLine cur = merged.get(i);
+            long start = cur.startMs();
+            long end;
+            if (i + 1 < merged.size()) {
+                long nextStart = merged.get(i + 1).startMs();
+                long gap = nextStart - start;
+                end = gap > 12_000 ? start + 8_000 : Math.max(start + 200, nextStart);
+            } else {
+                end = start + 5_000;
+            }
+            captions.add(new SpeechTranscript.Caption(cur.text(), start, end, start, 1.0));
+            if (anyWords) {
+                wordLines.add(new LrcWordLine(cur.words()));
+            }
+        }
+        return new LrcParsed(List.copyOf(captions), anyWords ? List.copyOf(wordLines) : List.of());
+    }
+
+    private static String decodeSubtitleText(byte[] bytes) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException notUtf8) {
+            try {
+                return java.nio.charset.Charset.forName("GB18030").newDecoder()
+                        .onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT)
+                        .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+            } catch (Exception unreadable) {
+                throw new IllegalArgumentException("歌词/字幕文件不是有效的 UTF-8 或 GB18030 文本编码");
+            }
+        }
+    }
+
+    private static long lrcMs(String minStr, String secStr, String fracStr, long offsetMs) {
+        long min = Long.parseLong(minStr);
+        long sec = Long.parseLong(secStr);
+        long millis = 0;
+        if (fracStr != null && !fracStr.isEmpty()) {
+            String padded = (fracStr + "00").substring(0, 3);
+            millis = Long.parseLong(padded);
+        }
+        long raw = (min * 60 + sec) * 1000 + millis;
+        return Math.max(0, raw - offsetMs);
+    }
+
+    private static List<LrcChar> parseEnhancedLrcWords(String body, long offsetMs) {
+        Matcher wm = LRC_WORD_TAG.matcher(body);
+        List<int[]> spans = new ArrayList<>();
+        List<Long> times = new ArrayList<>();
+        while (wm.find()) {
+            spans.add(new int[] { wm.start(), wm.end() });
+            times.add(lrcMs(wm.group(1), wm.group(2), wm.group(3), offsetMs));
+        }
+        if (spans.isEmpty()) return List.of();
+        List<LrcChar> chars = new ArrayList<>();
+        for (int i = 0; i < spans.size(); i++) {
+            int start = spans.get(i)[1];
+            int end = i + 1 < spans.size() ? spans.get(i + 1)[0] : body.length();
+            String seg = body.substring(start, end).strip();
+            if (!seg.isEmpty()) {
+                chars.add(new LrcChar(seg, Math.round(times.get(i)) / 1000.0));
+            }
+        }
+        return List.copyOf(chars);
+    }
+
+    /**
+     * 为原生网页技能（如 music-mv）在工作目录根同步写出标准 {@code lyrics.srt}（以及增强 LRC 的 {@code lyrics-words.json}）。
+     * 与 {@code public/captions/*.srt} 保持同源，不覆盖符号链接。
+     */
+    static boolean writeRootLyrics(Path workdir, SpeechTranscript t, List<LrcWordLine> wordLines) throws IOException {
+        if (t == null || !t.hasCaptions()) return false;
+        Path base = workdir.toAbsolutePath().normalize();
+        List<SpeechTranscript.Sentence> sentences = t.sentences() == null ? List.of() : t.sentences();
+        byte[] srtBytes = toSrt(sentences).getBytes(StandardCharsets.UTF_8);
+        if (srtBytes.length == 0) return false;
+        writeFile(base, "lyrics.srt", srtBytes);
+        if (wordLines != null && !wordLines.isEmpty()) {
+            var root = JSON.createObjectNode();
+            var linesArr = root.putArray("lines");
+            for (LrcWordLine wl : wordLines) {
+                var lineObj = linesArr.addObject();
+                var charsArr = lineObj.putArray("chars");
+                for (LrcChar ch : wl.chars()) {
+                    charsArr.addObject().put("text", ch.text()).put("t0", ch.t0());
+                }
+            }
+            writeFile(base, "lyrics-words.json", JSON.writeValueAsBytes(root));
+        }
+        return true;
     }
 
     private static long ms(Matcher m, int group) {

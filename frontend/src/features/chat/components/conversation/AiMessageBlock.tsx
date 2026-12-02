@@ -16,7 +16,7 @@ import { Deliverables } from '@/features/chat/components/Deliverables'
 import { Notice } from '@/features/chat/components/conversation/Notice'
 import { SystemDivider } from '@/features/chat/components/conversation/SystemDivider'
 import { DiagnosticsDivider } from '@/features/chat/components/conversation/DiagnosticsDivider'
-import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
+import { LiveRunStatus, type AgentPhase } from '@/features/chat/components/conversation/LiveRunStatus'
 import { RenderCard } from '@/features/chat/components/RenderCard'
 import { SketchCards } from '@/features/chat/components/SketchCards'
 import { chosenSketchId } from '@/features/chat/model/sketchChoice'
@@ -67,10 +67,12 @@ export interface AiMessageBlockProps {
   avatar?: ReactNode
   /** 运行中过程画面的尺寸：对话页 full，工作台左栏 compact */
   runVariant?: 'full' | 'compact'
+  /** 创作任务实时活跃动作（正在思考 / 正在调用工具）；排队或渲染阶段优先显示后端粗阶段 */
+  livePhase?: AgentPhase | null
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn }: AiMessageBlockProps) {
+export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null }: AiMessageBlockProps) {
   const [stopping, setStopping] = useState(false)
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
@@ -258,8 +260,18 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       {creationRunning && turn ? (
         <>
           <div className="cv3-turn-run" data-queued={turn.queued || undefined}>
-            <LiveRunStatus phase={null} startedAt={creationTimerStart(turn)} hasText={Boolean(m.text)} afterUser={!m.text}
-              label={creationRunLabel(turn)} />
+            {(() => {
+              const showLiveActivity = !turn.queued && turn.phase !== 'rendering' && livePhase !== null
+              return (
+                <LiveRunStatus
+                  phase={showLiveActivity ? livePhase : null}
+                  startedAt={creationTimerStart(turn)}
+                  hasText={Boolean(m.text)}
+                  afterUser={!m.text && !m.executedTools?.length && !m.thinkingSegments?.length}
+                  label={showLiveActivity ? undefined : creationRunLabel(turn)}
+                />
+              )
+            })()}
             {onStopCreation ? (
               <Button size="xs" variant="ghost" disabled={stopping}
                 onClick={() => { setStopping(true); onStopCreation() }}>{stopping ? '正在停止' : turn.queued ? '取消排队' : '停止'}</Button>
