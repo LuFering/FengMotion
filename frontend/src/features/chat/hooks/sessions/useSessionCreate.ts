@@ -78,8 +78,6 @@ export function useSessionCreate({ begin, commitSessions, end, loadedRef, mounte
           : [],
         unsavedFirst,
       }
-      loadedRef.current.add(projectId)
-      setLoadedProjects(new Set(loadedRef.current))
       commitSessions((list) => [s, ...list.filter((x) => x.id !== s.id)])
       setActiveId(s.id)
       if (mountedRef.current) setCreateError(null)

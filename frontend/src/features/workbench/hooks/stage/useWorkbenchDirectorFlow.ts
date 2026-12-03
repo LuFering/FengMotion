@@ -128,21 +128,7 @@ export function useWorkbenchDirectorFlow(input: {
       try {
         const cand = await getSkillWorkflowCandidate(projectId, skillHint, { signal })
         if (signal?.aborted) return
-        if (cand && cand.stepCount >= 2 && cand.ready && autoActivatedProjectRef.current !== projectId) {
-          autoActivatedProjectRef.current = projectId
-          try {
-            const activated = await activateSkillWorkflow(projectId, cand.skillId, { signal })
-            if (!signal?.aborted) {
-              setState(activated)
-              setCandidate(null)
-              setManualStepId(activeDirectorStepId(activated.steps))
-              setManualMode('director')
-              return
-            }
-          } catch {
-            // 自动激活失败（例如项目正忙）时回退展示可点激活条，不丢状态
-          }
-        }
+        // 不再静默自动激活多步工作流劫持主监看舞台，仅展示可选的候选入口供用户主动开启
         if (!signal?.aborted) setCandidate(cand && cand.stepCount >= 2 ? cand : null)
       } catch {
         if (!signal?.aborted) setCandidate(null)
@@ -173,10 +159,12 @@ export function useWorkbenchDirectorFlow(input: {
 
   const hasRunning = Boolean(state?.activeRequestId) || Boolean(state?.steps.some((s) => s.status === 'running'))
 
-  // 仅在有运行中步骤时轮询，空闲零流量
+  // 仅在有运行中步骤且页面可见时轮询，空闲与后台标签零流量
   useEffect(() => {
     if (!hasRunning) return
-    const timer = window.setInterval(() => { void load() }, 2500)
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void load()
+    }, 2500)
     return () => window.clearInterval(timer)
   }, [hasRunning, load])
 
@@ -194,15 +182,13 @@ export function useWorkbenchDirectorFlow(input: {
 
   const selectedStep = selectedIndex >= 0 && state ? state.steps[selectedIndex] : null
 
-  // 智能决定主舞台模式：待拍板/待补充/尚无实时画面时进入导演审看，全步完成且有画面时进入实时预览
+  // 默认优先保持实时监看舞台，仅在用户手动切换导演步骤视图或尚无实时画面时进入导演审看
   const stageMode: DirectorStageViewMode = useMemo(() => {
     if (!state) return 'live'
     if (manualMode) {
       if (manualMode === 'live' && !hasLiveOrFilm && !state.canRender) return 'director'
       return manualMode
     }
-    const needsAttention = state.steps.some((s) => s.status === 'awaiting_confirmation' || s.status === 'needs_input' || s.status === 'running')
-    if (needsAttention) return 'director'
     if (hasLiveOrFilm || state.canRender) return 'live'
     return 'director'
   }, [state, manualMode, hasLiveOrFilm])

@@ -1042,6 +1042,7 @@ export function Conversation(routeProps: ConversationProps) {
             setHarnessId={setHarnessId}
             setModel={setModel}
             setSendError={setSendError}
+            selectedEffort={effectiveEffort ?? undefined}
             setThinking={setThinking}
             stageLeadVersion={stageLeadVersion}
             stopping={stopping}

@@ -21,7 +21,7 @@ import path from 'node:path'
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { startBackend, type BackendHandle } from './backend'
-import { downloadUpdate, initUpdater } from './updater'
+import { downloadUpdate, initUpdater, quitAndInstall } from './updater'
 
 /**
  * 关于模块格式（已实测，勿改回 ESM）：
@@ -36,7 +36,7 @@ import { downloadUpdate, initUpdater } from './updater'
  * 编译成 CJS 后，`import electron from 'electron'` 经 TS 的 __importDefault 变成
  * `{ default: module.exports }`，default 正是完整的 electron API，可用。
  */
-const { app, BrowserWindow, ipcMain, protocol, net, dialog, Menu } = electron
+const { app, BrowserWindow, ipcMain, protocol, net, dialog, Menu, shell } = electron
 
 /**
  * 类型别名：解构出来的 BrowserWindow 是「值」，不能直接当类型用
@@ -109,7 +109,12 @@ let DIST_ROOT = ''
  * 两种情况都落在 dist 根，正是想要的行为。
  */
 function resolveDistFile(requestUrl: URL): string | null {
-  let pathname = decodeURIComponent(requestUrl.pathname)
+  let pathname: string
+  try {
+    pathname = decodeURIComponent(requestUrl.pathname)
+  } catch {
+    return null
+  }
   if (pathname === '/' || pathname === '') pathname = '/index.html'
   const normalized = path.normalize(path.join(DIST_ROOT, pathname))
   const root = path.normalize(DIST_ROOT)
@@ -157,8 +162,16 @@ function createWindow(): BrowserWindowType {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
+  })
+
+  // 禁止渲染层 window.open 弹出未受控的新 Electron 窗口；http/https 外链交由系统浏览器打开
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void shell.openExternal(url)
+    }
+    return { action: 'deny' }
   })
 
   win.once('ready-to-show', () => win.show())
@@ -174,8 +187,16 @@ function createWindow(): BrowserWindowType {
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     console.error(`[load-failed] ${code} ${desc} ${url}`)
   })
+  let rendererReloads = 0
   win.webContents.on('render-process-gone', (_e, details) => {
     console.error(`[renderer-gone] ${details.reason} exitCode=${details.exitCode}`)
+    if ((details.reason === 'crashed' || details.reason === 'oom') && rendererReloads < 2 && !win.isDestroyed()) {
+      rendererReloads += 1
+      console.warn(`[renderer-gone] 自动尝试恢复窗口（第 ${rendererReloads} 次）`)
+      setTimeout(() => {
+        if (!win.isDestroyed()) void win.loadURL(`${SCHEME}://app/index.html`)
+      }, 800)
+    }
   })
 
   // 验收用：设了 FENGMOTION_SCREENSHOT 就截一张图再退出，用于在无人值守环境里确认渲染结果。
@@ -231,7 +252,7 @@ app.setDesktopName('fengmotion.desktop')
 const debugPort = process.env.FENGMOTION_DEBUG_PORT
 if (debugPort && /^\d+$/.test(debugPort)) {
   app.commandLine.appendSwitch('remote-debugging-port', debugPort)
-  app.commandLine.appendSwitch('remote-allow-origins', '*')
+  app.commandLine.appendSwitch('remote-allow-origins', `http://127.0.0.1:${debugPort}`)
   console.log(`[debug] 已开启远程调试端口 ${debugPort}`)
 }
 
@@ -272,7 +293,7 @@ if (!gotLock) {
         : existsSync(path.join(installedRoot, 'backend'))
           ? installedRoot
           : path.resolve(__dirname, '..', '..', '..', 'backend')
-      backendHandle = await startBackend({
+      const backendOptions = {
         resourcesRoot,
         /* 数据目录必须与后端 application.yml 的 fengmotion.data-dir 默认值一致
            （Linux 上都是 ~/.config/FengMotion/data）。两处不一致会出现
@@ -280,10 +301,40 @@ if (!gotLock) {
         dataDir: path.join(app.getPath('userData'), 'data'),
         logFile: path.join(app.getPath('userData'), 'backend.log'),
         packaged: app.isPackaged,
-      }).catch((error: unknown) => {
-        console.error('[backend] 启动失败', error)
-        return null
-      })
+      }
+      let restartTimestamps: number[] = []
+      let restarting = false
+      const launchBackend = async (): Promise<BackendHandle | null> => {
+        const handle = await startBackend({
+          ...backendOptions,
+          onUnexpectedExit: (code, signal) => {
+            if (backendStopping || restarting) return
+            const now = Date.now()
+            restartTimestamps = restartTimestamps.filter((t) => now - t < 60_000)
+            if (restartTimestamps.length >= 3) {
+              console.error(`[backend] 60 秒内异常退出达 3 次，停止自动重启（code=${code} signal=${signal}）`)
+              return
+            }
+            restartTimestamps.push(now)
+            restarting = true
+            const delayMs = restartTimestamps.length * 1500
+            console.warn(`[backend] 意外退出（code=${code} signal=${signal}），${delayMs}ms 后自动重启…`)
+            setTimeout(() => {
+              void launchBackend().then((next) => {
+                if (next) {
+                  backendHandle = next
+                  API_BASE = next.apiBase
+                }
+              }).finally(() => { restarting = false })
+            }, delayMs)
+          },
+        }).catch((error: unknown) => {
+          console.error('[backend] 启动失败', error)
+          return null
+        })
+        return handle
+      }
+      backendHandle = await launchBackend()
       if (backendHandle) API_BASE = backendHandle.apiBase
     }
     // Linux 下 WM_CLASS 由这个字段决定，要和 .desktop 的 StartupWMClass 对上，
@@ -315,8 +366,9 @@ if (!gotLock) {
     // 对应 docs/contracts/asset.md §3.3 的 POST /assets/import 按绝对路径导入。
     /* 用户确认后下载更新。默认不自动下载（见 updater.ts），
        所以必须有这个显式入口，否则更新永远停在「发现新版本」。 */
-    ipcMain.handle('fengmotion:download-update', () => {
-      downloadUpdate()
+    ipcMain.handle('fengmotion:download-update', () => downloadUpdate())
+    ipcMain.handle('fengmotion:quit-and-install', () => {
+      quitAndInstall()
     })
 
     ipcMain.handle('fengmotion:pick-directory', async () => {
@@ -363,3 +415,10 @@ app.on('window-all-closed', () => {
   // macOS 习惯是关窗不退出；Windows/Linux 关窗即退出
   if (process.platform !== 'darwin') app.quit()
 })
+
+// 捕获系统终止信号，确保退出前按进程组清理后端与其衍生子进程
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => {
+    void stopBackendOnce().finally(() => app.quit())
+  })
+}

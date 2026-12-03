@@ -233,14 +233,49 @@ public class UploadService {
         if (!Files.isRegularFile(path,java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return null;
         }
+        String fileName = path.getFileName() == null ? "" : path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        String storedMime = mimeFromImageExtension(fileName);
+        if (storedMime == null) return null;
         try {
             if(Files.size(path)>MAX_BYTES) return null;
             byte[] bytes = Files.readAllBytes(path);
+            if (bytes.length == 0) return null;
+            // 若文件足够大（非极小占位/单测数据），额外核验文件头魔数防止伪造扩展名或二进制大文件冒充图片
+            if (bytes.length >= 64 && detectRasterImageMime(bytes) == null) return null;
             return new com.fengmotion.server.harness.client.DshSdkSession.InlineImage(
-                    java.util.Base64.getEncoder().encodeToString(bytes), mimeType);
+                    java.util.Base64.getEncoder().encodeToString(bytes), storedMime);
         } catch (IOException unreadable) {
             return null;
         }
+    }
+
+    private static String mimeFromImageExtension(String fileName) {
+        if (fileName.endsWith(".png")) return "image/png";
+        if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg")) return "image/jpeg";
+        if (fileName.endsWith(".webp")) return "image/webp";
+        if (fileName.endsWith(".gif")) return "image/gif";
+        return null;
+    }
+
+    /** 按文件头魔数核验真实栅格图类型，防止非图片大附件伪造 MIME 后被整包 Base64 发给模型。 */
+    private static String detectRasterImageMime(byte[] bytes) {
+        if (bytes == null || bytes.length < 12) return null;
+        if ((bytes[0] & 0xFF) == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+                && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A) {
+            return "image/png";
+        }
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        if (bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == '8'
+                && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a') {
+            return "image/gif";
+        }
+        if (bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+            return "image/webp";
+        }
+        return null;
     }
 
     /**

@@ -15,6 +15,7 @@ import { app } from 'electron'
 type Updater = typeof import('electron-updater').autoUpdater
 
 let updater: Updater | null = null
+let statusCallback: ((message: string) => void) | null = null
 
 /**
  * 初始化自动更新。
@@ -22,6 +23,7 @@ let updater: Updater | null = null
  * @param onStatus 状态回调，用于把进度显示到界面
  */
 export function initUpdater(onStatus: (message: string) => void): void {
+  statusCallback = onStatus
   if (!app.isPackaged) {
     console.log('[update] 开发态不检查更新')
     return
@@ -61,10 +63,12 @@ export function initUpdater(onStatus: (message: string) => void): void {
 }
 
 /** 用户确认后开始下载（由设置页调用，不再自动触发）。 */
-export function downloadUpdate(): void {
-  if (!updater) return
-  updater.downloadUpdate().catch((error: unknown) => {
-    console.warn('[update] 下载失败：', error instanceof Error ? error.message : error)
+export function downloadUpdate(): Promise<void> {
+  if (!updater) return Promise.resolve()
+  return updater.downloadUpdate().then(() => undefined).catch((error: unknown) => {
+    const msg = error instanceof Error ? error.message : String(error)
+    console.warn('[update] 下载失败：', msg)
+    statusCallback?.(`更新下载失败：${msg}`)
   })
 }
 

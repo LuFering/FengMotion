@@ -1,5 +1,6 @@
 server:
   address: 127.0.0.1
+  shutdown: graceful
   # 端口可由桌面壳通过 --server.port 覆盖：8080 被占用时壳会换一个空闲端口，
   # 再把它传给前端。硬编码会让「端口冲突」变成「应用打不开」。
   port: ${FENGMOTION_PORT:8080}
@@ -7,6 +8,8 @@ server:
 spring:
   application:
     name: fengmotion-server
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
 
   datasource:
     # 数据目录必须绝对且可写。

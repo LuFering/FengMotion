@@ -53,31 +53,57 @@ public class CreationController {
     @GetMapping(value = "/creation-progress/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter creationProgressStream(
             @PathVariable String projectId, @RequestParam String sessionId) {
-        SseEmitter emitter = new SseEmitter(0L);
+        SseEmitter emitter = new SseEmitter(30L * 60L * 1000L);
         AtomicBoolean closed = new AtomicBoolean(false);
         final AutoCloseable[] subHolder = new AutoCloseable[1];
+        // 有界异步派发队列：慢客户端/网络阻塞不会卡死底层 Agent 事件读取线程
+        var queue = new java.util.concurrent.LinkedBlockingQueue<CreationProgressStore.StreamEvent>(512);
         Runnable cleanup = () -> {
             if (!closed.compareAndSet(false, true)) return;
             AutoCloseable sub = subHolder[0];
             if (sub != null) {
                 try { sub.close(); } catch (Exception ignored) { }
             }
+            queue.clear();
         };
         emitter.onCompletion(cleanup);
-        emitter.onTimeout(() -> { cleanup.run(); emitter.complete(); });
+        emitter.onTimeout(() -> { cleanup.run(); try { emitter.complete(); } catch (RuntimeException ignored) { } });
         emitter.onError(ignored -> cleanup.run());
-        subHolder[0] = creationProgress.subscribe(projectId, sessionId, event -> {
-            if (closed.get()) return;
+        Thread sender = Thread.ofVirtual().name("creation-sse-sender").start(() -> {
             try {
-                synchronized (emitter) {
-                    if (closed.get()) return;
+                while (!closed.get()) {
+                    CreationProgressStore.StreamEvent event = queue.poll(15, java.util.concurrent.TimeUnit.SECONDS);
+                    if (closed.get()) break;
+                    if (event == null) {
+                        emitter.send(SseEmitter.event().comment("heartbeat"));
+                        continue;
+                    }
                     emitter.send(SseEmitter.event().name(event.type()).data(event));
+                    if ("done".equals(event.type())) {
+                        cleanup.run();
+                        try { emitter.complete(); } catch (RuntimeException ignored) { }
+                        break;
+                    }
                 }
             } catch (IOException | IllegalStateException broken) {
                 cleanup.run();
                 try { emitter.complete(); } catch (RuntimeException ignored) { }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                cleanup.run();
             }
         });
+        subHolder[0] = creationProgress.subscribe(projectId, sessionId, event -> {
+            if (closed.get()) return;
+            if (!queue.offer(event)) {
+                // 队列满时优先丢弃旧增量保留终态 done/snapshot，避免背压阻塞 Agent 线程
+                if ("done".equals(event.type()) || "snapshot".equals(event.type())) {
+                    queue.poll();
+                    queue.offer(event);
+                }
+            }
+        });
+        emitter.onCompletion(() -> { cleanup.run(); sender.interrupt(); });
         return emitter;
     }
 

@@ -314,7 +314,8 @@ async function probeOnce(force: boolean, gen: number): Promise<void> {
     /* 清单一到先发布：输入框马上能找到选中引擎和它的图标。模型目录先沿用上一次的
        （首轮为空），逐个引擎拉完再补 —— 不让最慢的那个模型目录拖住整份清单。 */
     publish({ access, listState, harnesses, cachedAt, note: accessNote ?? listNote, modelsByHarness: snapshot.modelsByHarness })
-    if (listState === 'ready') loadedAt = Date.now()
+    // 成功按正常周期缓存；失败/未实现也记录短退避时间戳（15 秒），避免每次切页反复轰炸 /api/harnesses
+    loadedAt = listState === 'ready' ? Date.now() : Date.now() - Math.max(0, FRESH_MS - 15_000)
 
     const modelsByHarness: Record<string, HarnessModel[]> = {}
     await Promise.all(

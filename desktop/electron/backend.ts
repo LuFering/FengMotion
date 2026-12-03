@@ -12,10 +12,29 @@
  * 「端口冲突」直接变成「应用打不开」，而用户完全无法自己解决。</p>
  */
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, closeSync, readdirSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+
+/** 跨平台按进程树/进程组终止后端及其衍生的 Remotion / Node / Chromium / DSH 子进程，杜绝退出残留孤儿。 */
+function killProcessTree(child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
+  const pid = child.pid
+  if (!pid) return
+  if (process.platform === 'win32') {
+    if (signal === 'SIGKILL') {
+      execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => undefined)
+      return
+    }
+    try { child.kill(signal) } catch { /* 进程可能已退出 */ }
+    return
+  }
+  try {
+    process.kill(-pid, signal)
+  } catch {
+    try { child.kill(signal) } catch { /* 进程可能已退出 */ }
+  }
+}
 
 /** 后端进程句柄与它实际监听的地址。 */
 export interface BackendHandle {
@@ -39,6 +58,8 @@ export interface StartOptions {
   logFile?: string
   /** 是否是打包后的应用（决定是否用 Electron 自带 Chromium 作为渲染浏览器） */
   packaged?: boolean
+  /** 后端在运行中意外退出时通知主进程触发自恢复 */
+  onUnexpectedExit?: (code: number | null, signal: NodeJS.Signals | null) => void
 }
 
 /**
@@ -308,6 +329,7 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   }
   {
     const candidates = [
+      path.join(options.resourcesRoot, 'capability-assets'),
       path.join(options.resourcesRoot, '..', 'dist', 'capability-assets'),
       path.join(options.resourcesRoot, '..', '..', '..', 'frontend', 'dist', 'capability-assets'),
     ]
@@ -331,7 +353,8 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     ...ffmpegArgs,
     ...asrArgs,
   ], {
-    // 后端只需要本机回环，不需要继承 shell
+    // POSIX 下以独立进程组启动，退出/强杀时可用 -pid 一并清掉衍生子进程
+    detached: process.platform !== 'win32',
     stdio: ['ignore', logFd ?? 'ignore', logFd ?? 'ignore'],
     windowsHide: true,
     env,
@@ -340,8 +363,12 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   if (logFd !== undefined) closeSync(logFd)
 
   let stopped = false
+  let ready = false
   child.on('exit', (code, signal) => {
-    if (!stopped) console.warn(`[backend] 进程退出 code=${code} signal=${signal}`)
+    if (!stopped) {
+      console.warn(`[backend] 进程退出 code=${code} signal=${signal}`)
+      if (ready) options.onUnexpectedExit?.(code, signal)
+    }
   })
 
   /* 启动窗口给到 180 秒。实测数据：
@@ -354,10 +381,15 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   const startupTimeoutMs = 180_000
   const healthy = await waitForHealthy(apiBase, startupTimeoutMs)
   if (!healthy) {
-    console.error(`[backend] 启动超时（等待 ${startupTimeoutMs / 1000} 秒），终止进程`)
-    child.kill()
+    console.error(`[backend] 启动超时（等待 ${startupTimeoutMs / 1000} 秒），终止进程树`)
+    stopped = true
+    killProcessTree(child, 'SIGTERM')
+    setTimeout(() => {
+      if (child.exitCode === null) killProcessTree(child, 'SIGKILL')
+    }, 3000)
     return null
   }
+  ready = true
   console.log(`[backend] 就绪于 ${apiBase}`)
 
   return {
@@ -368,11 +400,11 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
       if (stopped) return
       stopped = true
       if (child.exitCode !== null) return
-      child.kill('SIGTERM')
-      // 给它 5 秒优雅退出（Spring 会关连接池、刷 SQLite），再强杀
+      killProcessTree(child, 'SIGTERM')
+      // 给它 5 秒优雅退出（Spring 会关连接池、刷 SQLite），再按进程组强杀
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
-          if (child.exitCode === null) child.kill('SIGKILL')
+          if (child.exitCode === null) killProcessTree(child, 'SIGKILL')
           resolve()
         }, 5000)
         child.once('exit', () => { clearTimeout(timer); resolve() })

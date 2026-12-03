@@ -30,8 +30,14 @@ public final class CreationAgentSessionStore {
     static final String RELATIVE_PATH = ".fengmotion/agent-sessions.json";
     private static final int MAX_ENTRIES = 64;
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final java.util.concurrent.ConcurrentHashMap<Path, Object> PROJECT_LOCKS =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private CreationAgentSessionStore() { }
+
+    private static Object lockFor(Path projectRoot) {
+        return PROJECT_LOCKS.computeIfAbsent(projectRoot.toAbsolutePath().normalize(), ignored -> new Object());
+    }
 
     public record Binding(String harness, String cwd, String nativeSessionId, String updatedAt) { }
 
@@ -44,11 +50,13 @@ public final class CreationAgentSessionStore {
             return Optional.empty();
         }
         String normCwd = cwd.toAbsolutePath().normalize().toString();
-        Map<String, Binding> all = readAll(projectRoot);
-        Binding existing = all.get(chatSessionId);
-        if (existing == null || isBlank(existing.nativeSessionId())) return Optional.empty();
-        if (!harness.equals(existing.harness()) || !normCwd.equals(existing.cwd())) return Optional.empty();
-        return Optional.of(existing);
+        synchronized (lockFor(projectRoot)) {
+            Map<String, Binding> all = readAll(projectRoot);
+            Binding existing = all.get(chatSessionId);
+            if (existing == null || isBlank(existing.nativeSessionId())) return Optional.empty();
+            if (!harness.equals(existing.harness()) || !normCwd.equals(existing.cwd())) return Optional.empty();
+            return Optional.of(existing);
+        }
     }
 
     /** 记录或更新该对话绑定的原生会话 ID（原子写回，自动裁剪过旧条目）。 */
@@ -57,18 +65,22 @@ public final class CreationAgentSessionStore {
             return;
         }
         String normCwd = cwd.toAbsolutePath().normalize().toString();
-        Map<String, Binding> all = readAll(projectRoot);
-        all.put(chatSessionId, new Binding(harness, normCwd, nativeSessionId, Instant.now().toString()));
-        trim(all);
-        writeAll(projectRoot, all);
+        synchronized (lockFor(projectRoot)) {
+            Map<String, Binding> all = readAll(projectRoot);
+            all.put(chatSessionId, new Binding(harness, normCwd, nativeSessionId, Instant.now().toString()));
+            trim(all);
+            writeAll(projectRoot, all);
+        }
     }
 
     /** 清除已失效的会话绑定（例如底层 CLI 缓存被清理导致 resume 失败时）。 */
     public static void clear(Path projectRoot, String chatSessionId) {
         if (projectRoot == null || isBlank(chatSessionId)) return;
-        Map<String, Binding> all = readAll(projectRoot);
-        if (all.remove(chatSessionId) != null) {
-            writeAll(projectRoot, all);
+        synchronized (lockFor(projectRoot)) {
+            Map<String, Binding> all = readAll(projectRoot);
+            if (all.remove(chatSessionId) != null) {
+                writeAll(projectRoot, all);
+            }
         }
     }
 

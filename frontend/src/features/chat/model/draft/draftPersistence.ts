@@ -57,9 +57,20 @@ export function persistDraft(key: string, draft: SessionDraft) {
       return
     }
 
+    const safeTargetSnapshot = draft.targetSnapshot
+      ? {
+          ...draft.targetSnapshot,
+          // 防止大体积 base64 预览帧把 localStorage 塞爆（QuotaExceededError）
+          previewImage:
+            typeof draft.targetSnapshot.previewImage === 'string' && draft.targetSnapshot.previewImage.length > 8192
+              ? undefined
+              : draft.targetSnapshot.previewImage,
+        }
+      : draft.targetSnapshot
+
     const serializable = {
       text: draft.text,
-      targetSnapshot: draft.targetSnapshot,
+      targetSnapshot: safeTargetSnapshot,
       intentAction: draft.intentAction,
       continuationScopeMode: draft.continuationScopeMode ?? null,
       pendingSubmission: draft.pendingSubmission,

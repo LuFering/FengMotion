@@ -174,6 +174,16 @@ export function QuestionFormCard({
           {submitLabel ? submitLabel(form) : (form.submitLabel ?? '提交')}
           <UiIcon icon={Send01} size="xs" aria-hidden="true" />
         </button>
+        {interactive && (
+          <button
+            type="button"
+            className="qf-skip"
+            onClick={() => onSubmit(formatAnswersFor(form, {}))}
+            title="跳过此提问卡，由 AI 按推荐方案继续"
+          >
+            跳过并按推荐继续
+          </button>
+        )}
         {/* 提示说清「为什么不能提交」。只在真挡路时出现，不占常驻位置。 */}
         {!interactive ? (
           <span className="qf-hint">{answered ? '已回答' : '这条提问已经过去了'}</span>

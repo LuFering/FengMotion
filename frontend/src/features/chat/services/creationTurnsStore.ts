@@ -198,7 +198,12 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
     source.addEventListener(name, handleEvent as EventListener)
   }
   source.onopen = () => { handle.open = true }
-  source.onerror = () => { handle.open = false }
+  source.onerror = () => {
+    handle.open = false
+    if (source.readyState === EventSource.CLOSED) {
+      closeStream(e, sid)
+    }
+  }
 }
 
 /** 轻量任务列表摘要：只比关键状态字段，不把 200 条完整 result/narration 全量序列化。 */

@@ -62,26 +62,65 @@ public class ChatStreamService {
             + "本轮用户选择了「只提问」：只读调查并回答问题或给出方案，不要修改、创建或删除任何工程文件，也不要渲染或出片。"
             + "需要时可以读取工程文件来回答；本轮若意外修改源码会被基线快照自动还原。这些安排属于内部流程，不要在给用户的回复里提。";
 
+    private final ThreadLocal<String> acquiredSourceProject = new ThreadLocal<>();
+
     private com.fengmotion.server.project.service.SourceEditSession openSourceEdit(String sessionId) {
         var session = sessions.findById(sessionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
         var root = projectRootFor(session);
         if (root == null || !java.nio.file.Files.isDirectory(root)) return null;
-        // 直接在真实项目目录工作 + 拍基线快照作为安全网，与创作链路共享恒定 cwd 与持久原生会话
-        var edit = com.fengmotion.server.project.service.SourceEditSession.openDirect(
-                new com.fengmotion.server.project.service.ProjectSourceSnapshots(), root, null);
-        sourceEdit.set(edit);
-        return edit;
+        String projectId = session.projectId();
+        boolean locked = false;
+        if (projectId != null && !projectId.isBlank()) {
+            if (asking()) {
+                // 只提问/Plan 模式下若已有写任务占用工程，不再拍基线/回滚，避免误伤并发创作工作区
+                if (operations.isBusy(projectId)) return null;
+                try {
+                    operations.acquire(projectId);
+                    locked = true;
+                } catch (ApiException busy) {
+                    return null;
+                }
+            } else {
+                // 改工程模式必须持有项目级写锁，与 CreationJobs / SceneElementEditService 严格互斥
+                operations.acquire(projectId);
+                locked = true;
+            }
+        }
+        try {
+            // 直接在真实项目目录工作 + 拍基线快照作为安全网，与创作链路共享恒定 cwd 与持久原生会话
+            var edit = com.fengmotion.server.project.service.SourceEditSession.openDirect(
+                    new com.fengmotion.server.project.service.ProjectSourceSnapshots(), root, null);
+            sourceEdit.set(edit);
+            if (locked) acquiredSourceProject.set(projectId);
+            return edit;
+        } catch (RuntimeException failure) {
+            if (locked) operations.release(projectId);
+            throw failure;
+        }
+    }
+
+    private void releaseSourceProjectLock() {
+        String projectId = acquiredSourceProject.get();
+        if (projectId != null) {
+            acquiredSourceProject.remove();
+            operations.release(projectId);
+        }
     }
 
     private void applySourceEdit(String sessionId) {
         var edit = sourceEdit.get();
         if (edit == null) return;
-        // 只提问（Plan 模式）：强制按开工前基线快照还原，即使模型违规改写也保证项目零修改
-        if (asking()) {
-            edit.rollbackToBaseline();
-            return;
+        try {
+            // 只提问（Plan 模式）：强制按开工前基线快照还原，即使模型违规改写也保证项目零修改
+            if (asking()) {
+                edit.rollbackToBaseline();
+                return;
+            }
+            edit.apply(() -> wasStopped(sessionId));
+        } finally {
+            // 源码提交或回滚完成后立即释放写锁，允许随后的自动出片（ChatTurnRender）正常获取项目锁
+            releaseSourceProjectLock();
         }
-        edit.apply(() -> wasStopped(sessionId));
     }
 
     private void rollbackSourceEdit() {
@@ -334,6 +373,7 @@ public class ChatStreamService {
             prepareAttachments(attachments);
             doStream(sessionId, writer, userText, attachments, model, reasoningEffort);
         } finally {
+            releaseSourceProjectLock();
             sourceEdit.remove(); uploadNote.remove();
             currentFlush.remove();
         }
@@ -413,7 +453,7 @@ public class ChatStreamService {
                 if (projectRoot != null && nativeSid != null && !nativeSid.isBlank()) {
                     com.fengmotion.server.creation.service.CreationAgentSessionStore.save(projectRoot, sessionId, engine, cwd, nativeSid);
                 }
-                var saved = replyStore.append(sessionId, reply, null, listener.collectedToolCalls(), listener.collectedTodos(), listener.collectedUsage(), listener.collectedDeliverables(), null, null, listener.collectedDiagnostics());
+                var saved = replyStore.append(sessionId, reply, listener.collectedReasoning(), listener.collectedToolCalls(), listener.collectedTodos(), listener.collectedUsage(), listener.collectedDeliverables(), listener.collectedReasoningSegments(), null, listener.collectedDiagnostics());
                 sessions.bindHarnessSession(sessionId, "external:" + engine);
                 listener.emitPhase("done", null, null); sse.writeCompleted(writer, saved);
                 renderAfterTurn(session, renderBefore, text, writer, saved.id());
@@ -428,6 +468,7 @@ public class ChatStreamService {
                 sse.writeError(writer, ex instanceof ApiException api?api.getCode():"agent_error", ex.getMessage() == null ? "引擎执行失败" : ex.getMessage());
             }
         } finally {
+            releaseSourceProjectLock();
             sourceEdit.remove(); uploadNote.remove();
             if (active[0] != null) runningTurns.remove(sessionId, active[0]);
             sse.writeEnd(writer); currentFlush.remove();

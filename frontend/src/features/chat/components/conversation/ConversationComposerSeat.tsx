@@ -45,6 +45,7 @@ export interface ConversationComposerSeatProps {
   setHarnessId: (harness: string) => void
   setModel: (model: string) => void
   setSendError: Dispatch<SetStateAction<string | null>>
+  selectedEffort?: string
   setThinking: (reasoningEffort: string) => void
   stageLeadVersion: number | null
   stopping: boolean
@@ -58,7 +59,7 @@ export interface ConversationComposerSeatProps {
 }
 
 /** 对话页底部的输入区：任务清单抽屉、发送目标胶囊、附件条、输入框与发送失败提示。 */
-export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, engineStatus = null, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay, creationRun = null }: ConversationComposerSeatProps) {
+export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, engineStatus = null, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedEffort, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay, creationRun = null }: ConversationComposerSeatProps) {
   const needsSession = Boolean(props.openProject && !activeThread)
   const canAttach = !(pending || submitting || Boolean(creationRun) || needsSession)
   const [dragging, setDragging] = useState(false)
@@ -225,6 +226,7 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
         harness={selectedHarness?.id}
         onHarnessChange={setHarnessId}
         selectedModel={backendModels.length ? effectiveModel : undefined}
+        selectedEffort={selectedEffort}
         onModelChange={setModel}
         onThinkingChange={setThinking}
         busy={pending || stopping || submitting || projectPending || needsSession || Boolean(creationRun)}

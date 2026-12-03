@@ -121,11 +121,14 @@ class LivePreviewProcess {
                 catch(InterruptedException failure) { interrupted=true; }
             }
             if(interrupted) Thread.currentThread().interrupt();
-            if(process.isAlive() || children.stream().anyMatch(ProcessHandle::isAlive)) {
-                throw unavailable("预览进程尚未完全退出，项目继续保持占用，请检查进程后重试");
+            try {
+                if(process.isAlive() || children.stream().anyMatch(ProcessHandle::isAlive)) {
+                    throw unavailable("预览进程尚未完全退出，项目继续保持占用，请检查进程后重试");
+                }
+            } finally {
+                logSinks.forEach(PreviewLogSink::close);
+                if (logsClosed.compareAndSet(false, true)) afterLogsClosed.run();
             }
-            logSinks.forEach(PreviewLogSink::close);
-            if (logsClosed.compareAndSet(false, true)) afterLogsClosed.run();
         }
     }
 

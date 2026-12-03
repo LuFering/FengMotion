@@ -151,6 +151,10 @@ export function readStoredConfig(storage: Storage | null = defaultStorage()): Ap
   if (mode) patch.mode = mode
   const timeoutMs = typeof record.timeoutMs === 'number' && record.timeoutMs > 0 ? record.timeoutMs : undefined
   if (timeoutMs !== undefined) patch.timeoutMs = timeoutMs
+  const idleMs = typeof record.streamIdleTimeoutMs === 'number' && record.streamIdleTimeoutMs > 0 ? record.streamIdleTimeoutMs : undefined
+  if (idleMs !== undefined) patch.streamIdleTimeoutMs = idleMs
+  const reconnectLimit = typeof record.streamReconnectLimit === 'number' && record.streamReconnectLimit >= 0 ? record.streamReconnectLimit : undefined
+  if (reconnectLimit !== undefined) patch.streamReconnectLimit = reconnectLimit
   const stableMs = typeof record.streamStableMs === 'number' && record.streamStableMs > 0 ? record.streamStableMs : undefined
   if (stableMs !== undefined) patch.streamStableMs = stableMs
   const credentials = normalizeCredentials(record.credentials)

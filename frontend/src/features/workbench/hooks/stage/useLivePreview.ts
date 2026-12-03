@@ -192,6 +192,7 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
 
   useEffect(() => {
     if (!url) return
+    let staleTimer: number | null = null
     const onMessage = (e: MessageEvent) => {
       if (e.source !== iframeRef.current?.contentWindow || !isLiveEvent(e.data)) return
       const ev = e.data
@@ -199,7 +200,8 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
         case 'ready':
           setMeta(ev.composition); setFrame(ev.frame); setReloading(false); setRuntimeError(null); setMissing(null)
           /* 刷新后预览窗口会自己选回原元素；选不回来（元素不在这一帧了）就收起工具条 */
-          window.setTimeout(() => setSelection((prev) => (prev?.stale ? null : prev)), 1500)
+          if (staleTimer !== null) window.clearTimeout(staleTimer)
+          staleTimer = window.setTimeout(() => { staleTimer = null; setSelection((prev) => (prev?.stale ? null : prev)) }, 1500)
           break
         case 'frame': setFrame(ev.frame); break
         case 'playing': setPlaying(ev.playing); if (ev.playing) setSelection(null); break
@@ -248,7 +250,12 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
       }
     }
     window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
+    const pendingCaptures = captures.current
+    return () => {
+      window.removeEventListener('message', onMessage)
+      if (staleTimer !== null) window.clearTimeout(staleTimer)
+      pendingCaptures.clear()
+    }
   }, [url, toPage, boxToPage, worktree.refresh])
 
   const send = useCallback((cmd: LiveCommand extends infer C ? (C extends { fm: 'live' } ? Omit<C, 'fm'> : never) : never) => {

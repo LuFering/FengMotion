@@ -205,7 +205,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
                     key={i}
                     form={seg.form}
                     revealKey={`${m.taskId ?? m.id}:${i}:${seg.form.id}`}
-                    interactive={!formAnswered && !chosenSketch && !pending && isLast && Boolean(send)}
+                    interactive={!formAnswered && !chosenSketch && !pending && !creationRunning && isLast && Boolean(send)}
                     answered={formAnswered || Boolean(chosenSketch)}
                     answerMessage={nextUserText}
                     onSubmit={(msg) => {
@@ -227,7 +227,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
           key={`tool-form-${form.id}-${i}`}
           form={form}
           revealKey={`${m.taskId ?? m.id}:tool:${i}:${form.id}`}
-          interactive={!formAnswered && !chosenSketch && !pending && isLast && Boolean(send)}
+          interactive={!formAnswered && !chosenSketch && !pending && !creationRunning && isLast && Boolean(send)}
           answered={formAnswered || Boolean(chosenSketch)}
           answerMessage={nextUserText}
           onSubmit={(msg) => send?.(msg)}

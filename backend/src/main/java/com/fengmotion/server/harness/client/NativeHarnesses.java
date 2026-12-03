@@ -80,6 +80,8 @@ public class NativeHarnesses {
             if (ch != null) ch.close();
             return;
         }
+        // 空闲态立即丢弃滞后尾帧并清空缓冲，防止上一轮残余事件串入下一轮复用
+        ch.markIdle(true);
         WarmChannel prev = pool.put(key, new WarmChannel(ch));
         if (prev != null && prev.channel != ch) prev.channel.close();
         while (pool.size() > 6) {
@@ -146,7 +148,7 @@ public class NativeHarnesses {
     private Probe result(String id, HarnessDescriptor.Status status, String note, List<ModelEntry> models) {
         return new Probe(new HarnessDescriptor(id, id.equals("codex") ? "Codex" : "Claude Code", "headless", status,
                 null, note, new HarnessCapabilities(HarnessCapabilities.Streaming.TOKEN, HarnessCapabilities.Cancel.PROCESS,
-                false, true, false)), List.copyOf(models), Instant.now());
+                true, true, false)), List.copyOf(models), Instant.now());
     }
     public void validate(Selection s) {
         if (s == null || !supports(s.harness())) throw new IllegalArgumentException("未知引擎");
@@ -274,6 +276,9 @@ public class NativeHarnesses {
         }
         if (ch == null) {
             ch = open(s.harness(), cwd, s, resumeSessionId, creationNetwork, readOnlyPlan);
+        } else {
+            // 重新激活热进程接收新一轮事件并清掉空闲态残帧
+            ch.markIdle(false);
         }
         final Channel activeChannel = ch;
         boolean keepCodexWarm = false;
@@ -361,6 +366,10 @@ public class NativeHarnesses {
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
                     String method = frame.path("method").asText(); JsonNode p = frame.path("params");
                     if (method.equals("item/agentMessage/delta")) listener.onTextDelta(p.path("delta").asText());
+                    if (method.equals("item/reasoning/summaryTextDelta") || method.equals("item/reasoning/textDelta")) {
+                        String delta = p.path("delta").asText("");
+                        if (!delta.isEmpty()) listener.onThinkingDelta(delta);
+                    }
                     if (method.equals("error")) listener.onDiagnostic("retry", p.path("error").path("message").asText("Codex 正在处理连接错误"));
                     if (method.equals("item/started") || method.equals("item/completed")) {
                         JsonNode item = p.path("item"); String type = item.path("type").asText(); String itemId = item.path("id").asText();
@@ -369,8 +378,8 @@ public class NativeHarnesses {
                             if ("final_answer".equals(item.path("phase").asText())) finalTexts.put(itemId, item.path("text").asText());
                         }
                         else if (List.of("commandExecution", "fileChange", "mcpToolCall", "webSearch").contains(type)) {
-                            if (method.equals("item/started")) listener.onToolCall(itemId, type, item.has("command") ? item.path("command").asText() : "");
-                            else listener.onToolResult(itemId, item.path("aggregatedOutput").asText(), "failed".equals(item.path("status").asText()));
+                            if (method.equals("item/started")) listener.onToolCall(itemId, type, extractCodexToolArgs(item));
+                            else listener.onToolResult(itemId, extractCodexToolResult(item), "failed".equals(item.path("status").asText()));
                         }
                     }
                     if (method.equals("turn/completed")) {
@@ -433,7 +442,14 @@ public class NativeHarnesses {
                     if (!sid.isBlank()) activeSessionId = sid;
                     if (type.equals("stream_event")) {
                         JsonNode event = frame.path("event");
-                        if (event.path("type").asText().equals("content_block_delta") && event.path("delta").path("type").asText().equals("text_delta")) listener.onTextDelta(event.path("delta").path("text").asText());
+                        if (event.path("type").asText().equals("content_block_delta")) {
+                            String deltaType = event.path("delta").path("type").asText();
+                            if (deltaType.equals("text_delta")) listener.onTextDelta(event.path("delta").path("text").asText());
+                            else if (deltaType.equals("thinking_delta")) {
+                                String thinking = event.path("delta").path("thinking").asText("");
+                                if (!thinking.isEmpty()) listener.onThinkingDelta(thinking);
+                            }
+                        }
                     }
                     if (type.equals("assistant")) for (JsonNode block : frame.path("message").path("content")) {
                         if (block.path("type").asText().equals("text")) full.append(block.path("text").asText()).append('\n');
@@ -443,7 +459,11 @@ public class NativeHarnesses {
                             listener.onToolCall(block.path("id").asText(), toolName, block.path("input").toString());
                         }
                     }
-                    if (type.equals("user")) for (JsonNode block : frame.path("message").path("content")) if (block.path("type").asText().equals("tool_result")) listener.onToolResult(block.path("tool_use_id").asText(), block.path("content").asText(), block.path("is_error").asBoolean());
+                    if (type.equals("user")) for (JsonNode block : frame.path("message").path("content")) {
+                        if (block.path("type").asText().equals("tool_result")) {
+                            listener.onToolResult(block.path("tool_use_id").asText(), extractClaudeToolResult(block.path("content")), block.path("is_error").asBoolean());
+                        }
+                    }
                     if (type.equals("control_request")) {
                         JsonNode req = frame.path("request");
                         String toolName = req.path("tool_name").asText("");
@@ -572,22 +592,65 @@ public class NativeHarnesses {
             if (!Files.isExecutable(file)) continue;
             // Common ACP packaging installs a wrapper named codex. Use its bundled genuine CLI.
             if (id.equals("codex")) {
-                Path real = file.toRealPath();
-                for (Path parent = real.getParent(); parent != null; parent = parent.getParent()) {
-                    Path nested = parent.resolve("node_modules/@openai/codex/bin/codex.js");
-                    if (Files.isRegularFile(nested)) return List.of("node", nested.toString());
-                    if (parent.equals(home)) break;
+                try {
+                    Path real = file.toRealPath();
+                    for (Path parent = real.getParent(); parent != null; parent = parent.getParent()) {
+                        Path nested = parent.resolve("node_modules/@openai/codex/bin/codex.js");
+                        if (Files.isRegularFile(nested)) return List.of("node", nested.toString());
+                        if (parent.equals(home)) break;
+                    }
+                } catch (IOException brokenLink) {
+                    continue;
                 }
             }
             return List.of(file.toString());
         }
         throw new IOException("找不到 " + bin + "，请先安装或配置可执行文件路径");
     }
+
+    private static String extractCodexToolArgs(JsonNode item) {
+        if (item == null || item.isMissingNode()) return "";
+        if (item.has("command")) return item.path("command").asText("");
+        if (item.has("query")) return item.path("query").asText("");
+        if (item.has("changes")) return item.path("changes").toString();
+        if (item.has("tool")) {
+            String tool = item.path("tool").asText("");
+            JsonNode args = item.path("arguments");
+            return args.isMissingNode() || args.isNull() ? tool : tool + " " + args.toString();
+        }
+        return item.has("path") ? item.path("path").asText("") : "";
+    }
+
+    private static String extractCodexToolResult(JsonNode item) {
+        if (item == null || item.isMissingNode()) return "";
+        if (item.has("aggregatedOutput")) return item.path("aggregatedOutput").asText("");
+        if (item.has("result")) return item.path("result").isTextual() ? item.path("result").asText("") : item.path("result").toString();
+        return item.path("status").asText("");
+    }
+
+    private static String extractClaudeToolResult(JsonNode content) {
+        if (content == null || content.isMissingNode() || content.isNull()) return "";
+        if (content.isTextual()) return content.asText("");
+        if (content.isArray()) {
+            StringBuilder sb = new StringBuilder();
+            for (JsonNode part : content) {
+                String text = part.isTextual() ? part.asText("") : part.path("text").asText("");
+                if (!text.isEmpty()) {
+                    if (!sb.isEmpty()) sb.append('\n');
+                    sb.append(text);
+                }
+            }
+            return sb.toString();
+        }
+        return content.toString();
+    }
+
     private final class Channel implements AutoCloseable {
         static final long NO_DEADLINE = Long.MIN_VALUE;
         final DshProcess process;
         final BlockingQueue<JsonNode> frames = new LinkedBlockingQueue<>(2048);
         volatile boolean eof;
+        volatile boolean idle;
         final Thread reader;
         long seq = 0;
         long lastHeartbeat = System.nanoTime();
@@ -595,9 +658,13 @@ public class NativeHarnesses {
         Channel(Process raw) throws IOException {
             process = new DshProcess(raw, true); process.drainStderr(8, null);
             reader = Thread.ofVirtual().start(() -> {
-                try { String line; while ((line = process.openStdout().readLine()) != null) { try { JsonNode frame = json.readTree(line); if (frame != null) frames.put(frame); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); break; } catch (IOException ignored) { } } }
+                try { String line; while ((line = process.openStdout().readLine()) != null) { if (idle) continue; try { JsonNode frame = json.readTree(line); if (frame != null && !idle) frames.put(frame); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); break; } catch (IOException ignored) { } } }
                 catch (IOException ignored) { } finally { eof = true; }
             });
+        }
+        void markIdle(boolean value) {
+            this.idle = value;
+            this.frames.clear();
         }
         void send(JsonNode frame) throws IOException { process.writeLine((ObjectNode)frame); }
         JsonNode next(long until) throws IOException {

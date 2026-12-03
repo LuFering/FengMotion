@@ -49,6 +49,11 @@ public class ResourceRefService {
         refs.insert(row);
     }
 
+    /** 移除指定引用方的单条引用记录，不影响其他项目/工作流对同一资源的引用保护。 */
+    public void remove(String resourceKind, String resourceId, String refKind, String refId) {
+        refs.deleteByRef(resourceKind, resourceId, refKind, refId);
+    }
+
     /** 资源被删除后清理其引用记录。 */
     public void clear(String resourceKind, String resourceId) {
         refs.deleteByResource(resourceKind, resourceId);

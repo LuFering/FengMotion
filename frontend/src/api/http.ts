@@ -128,13 +128,22 @@ export class HttpClient {
       const xhr = new XMLHttpRequest()
       xhr.open('POST', this.url(path))
       xhr.withCredentials = this.current.credentials === 'include'
+      xhr.timeout = Math.max(this.current.timeoutMs, 10 * 60 * 1000)
       xhr.setRequestHeader('Accept', 'application/json')
+      const token = this.deps.tokenProvider?.()
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+
+      const onAbort = () => xhr.abort()
+      const cleanupSignal = () => {
+        options.signal?.removeEventListener('abort', onAbort)
+      }
 
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && event.total > 0) {
           options.onProgress?.(Math.round((event.loaded / event.total) * 100))
         }
       }
+      xhr.onloadend = cleanupSignal
       xhr.onload = () => {
         // 2xx 之外统一走 ApiError，与 HttpClient.request 的错误形状保持一致
         if (xhr.status >= 200 && xhr.status < 300) {
@@ -159,6 +168,7 @@ export class HttpClient {
         }
       }
       xhr.onerror = () => reject(new ApiError({ code: 'network_error', message: '上传时网络中断' }))
+      xhr.ontimeout = () => reject(new ApiError({ code: 'timeout', message: '上传超时，请重试' }))
       xhr.onabort = () => reject(new ApiError({ code: 'aborted', message: '上传已取消' }))
 
       if (options.signal) {
@@ -166,7 +176,7 @@ export class HttpClient {
           xhr.abort()
           return
         }
-        options.signal.addEventListener('abort', () => xhr.abort(), { once: true })
+        options.signal.addEventListener('abort', onAbort, { once: true })
       }
       xhr.send(form)
     })

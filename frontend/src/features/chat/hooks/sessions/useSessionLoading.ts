@@ -64,7 +64,7 @@ export function useSessionLoading({ begin, commitSessions, end, loadedRef, loadi
                 archived: local.archived,
                 workdir: local.workdir,
                 localNote: local.localNote,
-                updatedAt: local.messages.length > 0 ? local.updatedAt : s.updatedAt,
+                updatedAt: local.messages.length > 0 ? Math.max(local.updatedAt, s.updatedAt) : s.updatedAt,
               }
             : s
         })

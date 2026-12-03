@@ -4,6 +4,11 @@
 
 ## 未发布
 
+- 全仓深度体检集中修复后端、前端与 Electron 桌面端多处 P0/P1 架构与可靠性缺陷：
+  - **后端并发锁、对象池 GC 与数据安全**：聊天改工程接入项目排他写锁防 `openDirect` 并发覆盖；`.fengmotion/source-snapshots/.objects/` 增加孤立对象安全 GC 与有界 LRU；重启后自动收敛 `local_documents` 孤儿运行态消除永久 `409 project_busy`；删参考片改为精确删除单条引用不再清光其他项目素材保护；修复 Windows 只读目录删除失败与 `asInlineImage` MIME 伪装；清理内置 `SKILL.md` 过时保姆限制与 `RenderCheck` 虚假自动重跑文案。
+  - **协议、热池与 SSE 稳定性**：聊天链路对齐 32KiB 提问卡保真；原生引擎补齐思考增量解析、热池空闲清尾帧、数组 `tool_result` 与坏软链容错；`DshRpcTransport` 改异步读线程使超时真实生效；`CreationController` 改非阻塞异步 SSE 派发；开启 `server.shutdown: graceful` 与跨平台 `ExecutionOwner`。
+  - **前端状态与工作台修复**：停用 `useWorkbenchDirectorFlow` 自动激活与默认劫持舞台；补传 `selectedEffort`；`retryLastRound` 改为 `rerun` 杜绝重复入库；修复 `loadMessages(force)` 被吞、停止 `fm-session-extras:` 双写、修复 `useFirstContentFrame` StrictMode 失效与 `WorkbenchMonitor` render 期副作用；提问卡新增「跳过并按推荐继续」。
+  - **桌面端进程守护、安全与打包脚本**：`electron-builder` 补齐 `capabilities` 与外置 `capability-assets`、`deploy-desktop.mjs` 同步全量壳产物；`backend.ts`/`main.ts` 增加独立进程组强杀防孤儿、后端异常退出自动重启、`sandbox: true`、弹窗管控与 `SIGINT`/`SIGTERM` 优雅清理。
 - 六轮深水区对标 T3 Code 完成 4 项前后端性能与稳定性治理：
   - **大媒体对象池硬链接快照与去冗余哈希**：`ProjectSourceSnapshots` 消除 `captureVerified` 3 次冗余全盘 SHA-256，并对 >1MB 媒体文件通过独立只读对象池硬链接复用（绝不与工作区共享 inode），连续多轮百兆媒体快照毫秒级完成且 0 额外拷盘。
   - **SQLite WAL 并发加固与热池尾帧隔离**：启用文件型 SQLite `journal_mode=WAL`、`synchronous=NORMAL` 与每连接 `busy_timeout=10000`；`DshSessionPool.release` 空闲期静默丢弃滞后 stderr 帧防止跨轮串台。

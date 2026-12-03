@@ -189,7 +189,7 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, notic
           setRealModifyError(saved.error ?? '')
           if (!referencesEdited.current && saved.references) setReferences(saved.references)
         }
-        if (running) timer = setTimeout(() => void restore(), 4000)
+        if (running && !document.hidden) timer = setTimeout(() => void restore(), 4000)
         else {
           void sceneVersions.refresh(true)
           void tasks.currentScene(projectId).then((probe) => { if (active && probe.scene) setCurrentSceneState(probe.scene) })
@@ -198,8 +198,15 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, notic
         if (active) setRealModifyError(`读取创作记录失败：${error instanceof Error ? error.message : String(error)}`)
       }
     }
+    const onVisible = () => {
+      if (!document.hidden && active) {
+        if (timer) clearTimeout(timer)
+        void restore()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
     void restore()
-    return () => { active = false; if (timer) clearTimeout(timer) }
+    return () => { active = false; if (timer) clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible) }
     /* 依赖里必须有 boundSessionId：它可能由「自动选出会话」在挂载之后才赋值，
        也可能因用户切换会话而变。漏掉它的话，切换/自动绑定之后不会重新读取，
        于是「切回 A 成功过一次」不能代表所有进入顺序都可靠。 */

@@ -30,17 +30,15 @@ public class LocalStateController {
     @PutMapping("/{namespace}/{id}") public LocalStateStore.Document put(@PathVariable String namespace, @PathVariable String id, @RequestBody Write body) {
         if (!PUBLIC_NAMES.contains(namespace)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"文档类型无效");
         if (body == null) throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "validation_error", "文档请求不能为空");
-        synchronized (store) {
-            var original = store.find(namespace, id);
-            String previousProject = original.map(LocalStateStore.Document::projectId).orElse(null);
-            try (var previousActivity = operations.participate(previousProject);
-                 var nextActivity = operations.participate(body.projectId())) {
-                if (!original.equals(store.find(namespace, id))) throw new com.fengmotion.server.common.ApiException(
-                        org.springframework.http.HttpStatus.CONFLICT, "document_conflict", "文档在取得项目准入前已变化，请重新读取");
-                if (body.projectId() != null && !body.projectId().isBlank()) projects.findById(body.projectId()).orElseThrow(() ->
-                        new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
-                return store.put(namespace, id, body.projectId(), body.expectedRevision(), body.data(), body.deleted());
-            }
+        var original = store.find(namespace, id);
+        String previousProject = original.map(LocalStateStore.Document::projectId).orElse(null);
+        try (var previousActivity = operations.participate(previousProject);
+             var nextActivity = operations.participate(body.projectId())) {
+            if (!original.equals(store.find(namespace, id))) throw new com.fengmotion.server.common.ApiException(
+                    org.springframework.http.HttpStatus.CONFLICT, "document_conflict", "文档在取得项目准入前已变化，请重新读取");
+            if (body.projectId() != null && !body.projectId().isBlank()) projects.findById(body.projectId()).orElseThrow(() ->
+                    new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
+            return store.put(namespace, id, body.projectId(), body.expectedRevision(), body.data(), body.deleted());
         }
     }
 }

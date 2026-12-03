@@ -298,7 +298,14 @@ public class SkillPackageService {
             throw new IllegalStateException("拒绝删除 skill 包目录之外的路径：" + normalized);
         }
         try (Stream<Path> walk = Files.walk(normalized)) {
-            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
+                try {
+                    Files.delete(p);
+                } catch (java.nio.file.AccessDeniedException winReadOnly) {
+                    p.toFile().setWritable(true);
+                    Files.delete(p);
+                }
+            }
         } catch (UncheckedIOException failed) {
             throw failed.getCause();
         }

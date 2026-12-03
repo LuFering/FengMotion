@@ -320,6 +320,8 @@ public class CreationJobs implements ProjectCreationActivity {
                 finish(id,task.status(),recovered,null);return get(projectId,id);
             }
             state="interrupted";
+            try { finish(id, "interrupted", null, SHUTDOWN_INTERRUPTED); }
+            catch (RuntimeException ignored) { }
         }
         boolean live=active.containsKey(id)&&Set.of("accepted","running","cancelling").contains(state);
         Boolean queued=live?waiting(id):null;
@@ -419,6 +421,7 @@ public class CreationJobs implements ProjectCreationActivity {
         closed = true;
         for (var entry : List.copyOf(active.entrySet())) {
             cancellations.add(entry.getKey());
+            com.fengmotion.server.harness.client.ActiveProcessRegistry.cancel(entry.getKey());
             if (!workers.containsKey(entry.getKey())) {
                 try { finish(entry.getKey(), "interrupted", null, SHUTDOWN_INTERRUPTED); }
                 catch (RuntimeException failure) { log.error("制作关闭状态保存失败 request={}", entry.getKey(), failure); }

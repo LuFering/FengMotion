@@ -69,6 +69,10 @@ export async function findOpening(src: string): Promise<OpeningPick | null> {
     video.load()
   }
   cache.set(src, result)
+  if (cache.size > 64) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
   return result
 }
 
@@ -84,7 +88,11 @@ export function useFirstContentFrame(src: string | null | undefined): OpeningPic
     started.current = src
     let alive = true
     void findOpening(src).then((pick) => { if (alive) setFound({ src, pick }) })
-    return () => { alive = false }
+    return () => {
+      alive = false
+      // React 19 StrictMode 会卸载再挂载一次；清理时重置 started 避免二次挂载永远停在 undefined
+      if (started.current === src) started.current = null
+    }
   }, [src])
   return found && found.src === src ? found.pick : undefined
 }

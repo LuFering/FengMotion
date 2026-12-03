@@ -39,6 +39,31 @@ public class LocalStateStore {
             )
             """);
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_local_documents_project_kind ON local_documents(project_id,namespace,updated_at DESC)");
+        recoverOrphanedRunningJobs();
+    }
+
+    /** 服务重启后，将 local_documents 里前次进程遗留的 accepted/queued/running 孤儿作业收敛为 interrupted，防止永久触发 409 project_busy。 */
+    private void recoverOrphanedRunningJobs() {
+        String now = Instant.now().toString();
+        var candidates = jdbc.query(
+                "SELECT namespace, document_id, revision, data FROM local_documents "
+                        + "WHERE deleted = 0 AND namespace IN ('creation-request','source-render-request','workbench-job')",
+                (rs, row) -> new Object[]{rs.getString("namespace"), rs.getString("document_id"), rs.getLong("revision"), rs.getString("data")});
+        for (Object[] item : candidates) {
+            try {
+                JsonNode parsed = mapper.readTree((String) item[3]);
+                if (!(parsed instanceof com.fasterxml.jackson.databind.node.ObjectNode obj)) continue;
+                String state = obj.path("state").asText("");
+                if ("accepted".equals(state) || "queued".equals(state) || "running".equals(state)) {
+                    obj.put("state", "interrupted");
+                    if (!obj.hasNonNull("error") || obj.path("error").asText("").isBlank()) {
+                        obj.put("error", "应用在制作过程中重启，未完成的改动未生效，可以重新发送");
+                    }
+                    jdbc.update("UPDATE local_documents SET revision=revision+1, data=?, updated_at=? WHERE namespace=? AND document_id=? AND revision=?",
+                            obj.toString(), now, item[0], item[1], item[2]);
+                }
+            } catch (Exception ignored) { }
+        }
     }
     public record Document(String namespace, String id, String projectId, long revision, JsonNode data, boolean deleted, String updatedAt) {}
     public record Page(List<Document> items, String nextCursor) { }

@@ -6,9 +6,12 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Optional;
 
-/** Linux 进程身份；无法确定身份时宁可不恢复，也不猜测其他实例是否仍在执行。 */
+/** 跨平台进程身份：Linux 优先取 machine-id/boot_id/ns/uid，macOS/Windows 退化为主机+用户+PID+启动时间，防止重启后任务恢复失效。 */
 record ExecutionOwner(String machine, String boot, String namespace, String uid, long pid, Instant startedAt) {
     static Optional<ExecutionOwner> current() {
+        ProcessHandle process = ProcessHandle.current();
+        Optional<Instant> start = process.info().startInstant();
+        if (start.isEmpty()) return Optional.empty();
         try {
             String machine = Files.readString(Path.of("/etc/machine-id")).trim();
             String boot = Files.readString(Path.of("/proc/sys/kernel/random/boot_id")).trim();
@@ -17,11 +20,19 @@ record ExecutionOwner(String machine, String boot, String namespace, String uid,
                     .filter(line -> line.startsWith("Uid:"))
                     .map(line -> line.substring(4).trim().split("\\s+")[1])
                     .findFirst().orElse("");
-            ProcessHandle process = ProcessHandle.current();
-            Optional<Instant> start = process.info().startInstant();
-            if (machine.isEmpty() || boot.isEmpty() || namespace.isEmpty() || uid.isEmpty() || start.isEmpty()) return Optional.empty();
-            return Optional.of(new ExecutionOwner(machine, boot, namespace, uid, process.pid(), start.get()));
-        } catch (IOException | RuntimeException unavailable) {
+            if (!machine.isEmpty() && !boot.isEmpty() && !namespace.isEmpty() && !uid.isEmpty()) {
+                return Optional.of(new ExecutionOwner(machine, boot, namespace, uid, process.pid(), start.get()));
+            }
+        } catch (IOException | RuntimeException nonLinux) {
+            // 非 Linux 环境回退到跨平台标识
+        }
+        try {
+            String host = java.net.InetAddress.getLocalHost().getHostName();
+            String os = System.getProperty("os.name", "os").replace('|', '_');
+            String user = System.getProperty("user.name", "user").replace('|', '_');
+            String cleanHost = (host == null || host.isBlank() ? "localhost" : host).replace('|', '_');
+            return Optional.of(new ExecutionOwner(cleanHost, os, "host", user, process.pid(), start.get()));
+        } catch (Exception unavailable) {
             return Optional.empty();
         }
     }

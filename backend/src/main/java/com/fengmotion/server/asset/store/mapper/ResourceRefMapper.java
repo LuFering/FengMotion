@@ -62,4 +62,14 @@ public interface ResourceRefMapper {
             """)
     int deleteByResource(@Param("resourceKind") String resourceKind,
             @Param("resourceId") String resourceId);
+
+    @Delete("""
+            DELETE FROM resource_refs
+            WHERE resource_kind = #{resourceKind} AND resource_id = #{resourceId}
+              AND ref_kind = #{refKind} AND ref_id = #{refId}
+            """)
+    int deleteByRef(@Param("resourceKind") String resourceKind,
+            @Param("resourceId") String resourceId,
+            @Param("refKind") String refKind,
+            @Param("refId") String refId);
 }

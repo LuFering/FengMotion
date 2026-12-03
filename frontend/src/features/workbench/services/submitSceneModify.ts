@@ -147,7 +147,8 @@ export async function submitSceneModify(
   setRealModifyError('')
   updatePendingSubmission(null)
 
-  // 真实落盘至前端 chat，带有确定性 ID、taskId 与 target 引用
+  // 替换预写入的本地条目，补齐 taskId，避免同一 userMsgId 重复追加
+  chat.removeMessage(userMsgId)
   chat.appendMessage({
     id: userMsgId,
     role: 'user',

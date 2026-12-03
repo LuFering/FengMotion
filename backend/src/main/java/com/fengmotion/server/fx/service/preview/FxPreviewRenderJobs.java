@@ -395,7 +395,13 @@ public class FxPreviewRenderJobs {
         stopWorker();
         workerState = "starting";
         Worker started = new Worker(runtime.startWorker(store.root().resolve("worker.log")), store.root().resolve("worker.log"));
-        worker = started;
+        synchronized (this) {
+            if (closed) {
+                ProcessOutput.terminate(started.process);
+                return null;
+            }
+            worker = started;
+        }
         long deadline = System.currentTimeMillis() + READY_LIMIT_MS;
         while (System.currentTimeMillis() < deadline) {
             if (job.cancelRequested) return null;

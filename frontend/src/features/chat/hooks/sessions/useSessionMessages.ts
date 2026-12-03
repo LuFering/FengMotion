@@ -29,7 +29,7 @@ export function useSessionMessages({ commitSessions, loadingMessages, messageReq
   const loadMessages = useCallback(async (sessionId: string, options: { force?: boolean } = {}) => {
     const target = sessionsRef.current.find((s) => s.id === sessionId)
     if (!target || target.origin !== 'server') return
-    if (loadingMessages.current.has(sessionId)) return
+    if (loadingMessages.current.has(sessionId) && !options.force) return
     // 已读成功且非强制重试：不重复拉（切回同一条会话不该再打一次接口）
     if (!options.force && target.messagesLoaded) return
 
@@ -86,8 +86,10 @@ export function useSessionMessages({ commitSessions, loadingMessages, messageReq
         s.id === sessionId ? { ...s, messagesError: withPeriod(message) } : s
       )))
     } finally {
-      loadingMessages.current.delete(sessionId)
-      messageRequests.current.delete(sessionId)
+      if (messageRequests.current.get(sessionId) === controller) {
+        loadingMessages.current.delete(sessionId)
+        messageRequests.current.delete(sessionId)
+      }
     }
   }, [commitSessions, loadingMessages, messageRequests, mountedRef, sessionsRef])
 

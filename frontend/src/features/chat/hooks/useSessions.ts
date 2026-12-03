@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatMessage as ContractMessage } from '@/api/contracts'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
-import { readLastActiveId, writeLastActiveId, saveSessionExtra } from '@/features/chat/model/sessionStorage'
+import { readLastActiveId, writeLastActiveId } from '@/features/chat/model/sessionStorage'
 import { type Session } from '@/features/chat/model/sessionMapping'
 import { useSessionMeta } from '@/features/chat/hooks/sessions/useSessionMeta'
 import { useSessionMessages } from '@/features/chat/hooks/sessions/useSessionMessages'
@@ -190,7 +190,6 @@ export function useSessions() {
   const clearRemoveError = useCallback(() => setRemoveError(null), [])
 
   const appendExtraMessage = useCallback((sessionId: string, message: ChatMessage) => {
-    saveSessionExtra(sessionId, message)
     commitSessions((list) => list.map((s) => {
       if (s.id !== sessionId) return s
       if (s.messages.some((m) => m.id === message.id)) return s

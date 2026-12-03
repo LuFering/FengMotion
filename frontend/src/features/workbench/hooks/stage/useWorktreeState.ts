@@ -17,6 +17,7 @@ export function useWorktreeState(projectId: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return
     let active = true
+    let inFlight = false
     let timer: number | null = null
     let last: WorktreeState | null = null
     const busy = () => Boolean(last?.operationBusy) || creationSnapshot(projectId).jobs.some((j) => isRunningState(j.state))
@@ -25,14 +26,18 @@ export function useWorktreeState(projectId: string, enabled: boolean) {
       timer = active ? window.setTimeout(update, busy() ? BUSY_MS : IDLE_MS) : null
     }
     function update() {
-      if (!active) return
+      if (!active || inFlight) return
       /* 隐藏时不读，也不排下一次：回到前台由 visibilitychange / focus 立刻读 */
       if (document.hidden) { timer = null; return }
+      inFlight = true
       void readWorktreeState(projectId).then(state => {
         if (!active || state.projectId !== projectId) return
         last = state
         setSaved({ key: projectId, state })
-      }).catch(() => undefined).finally(schedule)
+      }).catch(() => undefined).finally(() => {
+        inFlight = false
+        schedule()
+      })
     }
     const wake = () => { if (!document.hidden) update() }
     update()

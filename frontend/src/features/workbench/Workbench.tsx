@@ -250,11 +250,13 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   // 页面重新打开、刷新或激活时，向服务端核对未决创作任务的真实执行状态
   useEffect(() => {
     if (!projectId || !boundSessionId) return
+    let alive = true
     const verifyPendingTask = async () => {
       try {
         const stored = pendingSubmissionRef.current
         const queryId = stored?.taskId || stored?.userMessageId
         const creation = await studioHttpApi().workflowContext.creation(projectId, queryId)
+        if (!alive) return
         if (creation && (creation.state === 'edited' || creation.state === 'rendered' || creation.state === 'awaiting_info')) {
           if (creation.reply) {
             setAgentReply(creation.reply)
@@ -274,6 +276,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
       }
     }
     void verifyPendingTask()
+    return () => { alive = false }
   }, [projectId, boundSessionId])
 
   const { progressWorkflow } = useWorkflowDecisions({ projectId, workflowsSnapshot })

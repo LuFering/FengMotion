@@ -95,70 +95,81 @@ public class DshSessionPool {
     }
 
     private static final Consumer<JsonNode> DROP_IDLE_FRAMES = ignored -> { };
+    private final ConcurrentHashMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
+
+    private Object sessionLock(String sessionId) {
+        return sessionLocks.computeIfAbsent(sessionId == null ? "" : sessionId, ignored -> new Object());
+    }
 
     /**
      * 借出或新建一条热会话租约。命中池中存活条目时跳过进程启动与 initialize。
      */
     public Lease borrow(Key key, DshLauncher launcher, ObjectMapper json, Duration initTimeout) throws IOException {
-        Lease cached = idlePool.remove(key);
-        if (cached != null) {
-            if (cached.process().isAlive() && cached.driver().isAlive()) {
-                Lease reusedLease = new Lease(key, cached.process(), cached.driver(), cached.frameSink, true);
-                reusedLease.setFrameHook(null);
-                activeBySession.put(key.sessionId(), reusedLease);
-                log.debug("DSH 热进程池命中：session={} model={}", key.sessionId(), key.model());
-                return reusedLease;
+        synchronized (sessionLock(key.sessionId())) {
+            Lease cached = idlePool.remove(key);
+            if (cached != null) {
+                if (cached.process().isAlive() && cached.driver().isAlive()) {
+                    Lease reusedLease = new Lease(key, cached.process(), cached.driver(), cached.frameSink, true);
+                    reusedLease.setFrameHook(null);
+                    activeBySession.put(key.sessionId(), reusedLease);
+                    log.debug("DSH 热进程池命中：session={} model={}", key.sessionId(), key.model());
+                    return reusedLease;
+                }
+                closeQuietly(cached);
             }
-            closeQuietly(cached);
-        }
-        // 同 sessionId 但参数（model/workdir/effort）变了：关闭旧热条目避免僵尸进程
-        evictSessionIdle(key.sessionId());
+            // 同 sessionId 但参数（model/workdir/effort）变了：关闭旧热条目避免僵尸进程
+            evictSessionIdle(key.sessionId());
 
-        DshProcess process = launcher.startSdk();
-        try {
-            DshSdkSession driver = new DshSdkSession(
-                    process, json, key.provider(), key.model(),
-                    key.reasoningEffort().isEmpty() ? null : key.reasoningEffort());
-            AtomicReference<Consumer<JsonNode>> frameSink = new AtomicReference<>(driver::acceptStreamFrame);
-            process.drainStderr(200, frame -> {
-                Consumer<JsonNode> sink = frameSink.get();
-                if (sink != null) sink.accept(frame);
-            });
-            driver.initialize(key.workdir(), initTimeout == null ? Duration.ofSeconds(20) : initTimeout);
-            Lease fresh = new Lease(key, process, driver, frameSink, false);
-            activeBySession.put(key.sessionId(), fresh);
-            return fresh;
-        } catch (IOException | RuntimeException failure) {
-            closeQuietly(process);
-            throw failure;
+            DshProcess process = launcher.startSdk();
+            try {
+                DshSdkSession driver = new DshSdkSession(
+                        process, json, key.provider(), key.model(),
+                        key.reasoningEffort().isEmpty() ? null : key.reasoningEffort());
+                AtomicReference<Consumer<JsonNode>> frameSink = new AtomicReference<>(driver::acceptStreamFrame);
+                process.drainStderr(200, frame -> {
+                    Consumer<JsonNode> sink = frameSink.get();
+                    if (sink != null) sink.accept(frame);
+                });
+                driver.initialize(key.workdir(), initTimeout == null ? Duration.ofSeconds(20) : initTimeout);
+                Lease fresh = new Lease(key, process, driver, frameSink, false);
+                activeBySession.put(key.sessionId(), fresh);
+                return fresh;
+            } catch (IOException | RuntimeException failure) {
+                closeQuietly(process);
+                throw failure;
+            }
         }
     }
 
     /** 本轮正常结束后归还热进程进池，供下一轮零冷启复用。 */
     public void release(Lease lease) {
         if (lease == null) return;
-        activeBySession.remove(lease.key().sessionId(), lease);
-        if (!lease.process().isAlive() || !lease.driver().isAlive()) {
-            closeQuietly(lease);
-            return;
+        synchronized (sessionLock(lease.key().sessionId())) {
+            activeBySession.remove(lease.key().sessionId(), lease);
+            if (!lease.process().isAlive() || !lease.driver().isAlive()) {
+                closeQuietly(lease);
+                return;
+            }
+            // 空闲态屏蔽上一轮可能滞后冲出 stderr 管道的尾帧，防止串进下一轮输出
+            lease.frameSink.set(DROP_IDLE_FRAMES);
+            lease.active = false;
+            lease.lastUsedMs = System.currentTimeMillis();
+            Lease previous = idlePool.put(lease.key(), lease);
+            if (previous != null && previous != lease) {
+                closeQuietly(previous);
+            }
+            trimIfOverCapacity();
         }
-        // 空闲态屏蔽上一轮可能滞后冲出 stderr 管道的尾帧，防止串进下一轮输出
-        lease.frameSink.set(DROP_IDLE_FRAMES);
-        lease.active = false;
-        lease.lastUsedMs = System.currentTimeMillis();
-        Lease previous = idlePool.put(lease.key(), lease);
-        if (previous != null && previous != lease) {
-            closeQuietly(previous);
-        }
-        trimIfOverCapacity();
     }
 
     /** 本轮失败、超时或强制取消时立即废弃并关闭该进程，绝不把脏连接放回池中。 */
     public void discard(Lease lease) {
         if (lease == null) return;
-        activeBySession.remove(lease.key().sessionId(), lease);
-        idlePool.remove(lease.key(), lease);
-        closeQuietly(lease);
+        synchronized (sessionLock(lease.key().sessionId())) {
+            activeBySession.remove(lease.key().sessionId(), lease);
+            idlePool.remove(lease.key(), lease);
+            closeQuietly(lease);
+        }
     }
 
     /** 尝试通过协议级 session/cancel 通知优雅中断正在运行的会话。 */

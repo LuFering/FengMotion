@@ -40,6 +40,8 @@ export default {
     /* 特效库原始源码（含垫片与贴图）。render-fx-preview.mjs 在打包态找 resources/fx-sources，
        缺了它特效卡片预览视频与导入 TSX 的静帧都出不来。 */
     { from: 'electron/resources/fx-sources', to: 'fx-sources' },
+    /* 能力库原文（供检索与原文阅读）。不放进 extraResources 时打包态丢失 --fengmotion.retrieval.capabilities-dir。 */
+    { from: 'electron/resources/capabilities', to: 'capabilities' },
     // ffmpeg/ffprobe：素材缩略图与音视频元数据。缺了不影响导入，但没有缩略图。
     { from: 'electron/resources/ffmpeg', to: 'ffmpeg' },
     /* 本地离线转写工具（口播逐字字幕）。node_modules 同样被排除，由 afterPack 补拷。
@@ -71,6 +73,13 @@ export default {
       console.log('[afterPack] 已复制转写工具依赖 -> ' + asrTo)
     } else {
       console.warn('[afterPack] 未找到转写工具依赖，口播转写将不可用：' + asrFrom)
+    }
+    // 将前端 dist/capability-assets 复制到 asar 之外的 resources/capability-assets，确保 Java 后端能以普通文件系统读取
+    const capAssetsFrom = path.resolve('..', 'frontend', 'dist', 'capability-assets')
+    const capAssetsTo = path.join(resourcesDir, 'capability-assets')
+    if (existsSync(capAssetsFrom)) {
+      cpSync(capAssetsFrom, capAssetsTo, { recursive: true })
+      console.log('[afterPack] 已复制 capability-assets -> ' + capAssetsTo)
     }
   },
   linux: {

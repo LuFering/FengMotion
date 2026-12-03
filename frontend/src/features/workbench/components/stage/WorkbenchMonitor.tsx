@@ -131,8 +131,9 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
   /* 运行计时：从看到「在跑」那一刻算起（任务本身没有开始时间时的近似），停下就清零 */
   const busyNow = Boolean(liveTask) || realRenderBusy || realModifyBusy || remoteCreationBusy || sourceCreationBusy
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null)
-  const [busyWas, setBusyWas] = useState(false)
-  if (busyNow !== busyWas) { setBusyWas(busyNow); setRunStartedAt(busyNow ? Date.now() : null) }
+  useEffect(() => {
+    setRunStartedAt((prev) => (busyNow ? (prev ?? Date.now()) : null))
+  }, [busyNow])
   /* 创作任务在跑：计时用后端开跑时间（与对话里的计时同源，中途打开工作台也不从 0 算），
      主预览空态放最近一次自检帧（N-FE-B）。出片等本地操作没有后端起点，仍用上面的本地计时 */
   const creation = useActiveCreation(projectId)
@@ -233,7 +234,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
      等这一版成了当前画面再播。实时模式发 seek(0) + play，2.5 秒内没进入播放就提示手动播放；
      成片模式先有声播放，被浏览器拦下（无用户手势）就静音重试并提示开声音，仍被拦则提示点播放键。 */
   const livePlaying = useRef(false)
-  useEffect(() => { livePlaying.current = !!tl?.playing })
+  useEffect(() => { livePlaying.current = !!tl?.playing }, [tl?.playing])
   useEffect(() => onProjectRendered((event) => {
     if (event.projectId === projectId && typeof event.version === 'number') autoplayFor.current = event.version
   }), [projectId])

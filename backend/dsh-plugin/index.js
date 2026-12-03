@@ -64,7 +64,15 @@ export function apply(ctx) {
     const attemptId = frame.attemptId
     if (frame.type === 'start' && typeof attemptId === 'string') {
       const separator = attemptId.lastIndexOf(':')
-      if (separator > 0) attempts.set(attemptId, { sessionId: attemptId.slice(0, separator), attemptId, turn: frame.turn, step: frame.step })
+      if (separator > 0) {
+        attempts.set(attemptId, { sessionId: attemptId.slice(0, separator), attemptId, turn: frame.turn, step: frame.step })
+        // 防止异常中止漏发 end 帧导致热进程长期累积泄露
+        while (attempts.size > 128) {
+          const oldest = attempts.keys().next().value
+          if (oldest === undefined) break
+          attempts.delete(oldest)
+        }
+      }
     }
     const scope = attempts.get(attemptId)
     switch (frame.type) {

@@ -223,11 +223,9 @@ public class SemanticIndex {
             return RetrievalResult.empty(RetrievalResult.Status.INDEX_NOT_READY, query, kinds);
         }
         String pendingFilter=kinds==null||kinds.isEmpty()?"":" AND ref_kind IN ("+String.join(",",kinds.stream().map(k->"?").toList())+")";
-        Integer incomplete=jdbc.queryForObject("SELECT COUNT(*) FROM semantic_index WHERE dim=0"+pendingFilter,Integer.class,kinds==null?new Object[0]:kinds.toArray());
-        if (!embeddings.available() || incomplete != null && incomplete>0) {
-            /* 没有 key 不等于「查不了」：索引表里存着当初写入的原文，
-               这些原文可以按字面匹配。此时如实标成降级，而不是把整个检索判成失败 ——
-               用户至少还能凭字面找到东西，也知道这次不是语义匹配。 */
+        Integer readyCount=jdbc.queryForObject("SELECT COUNT(*) FROM semantic_index WHERE dim>0"+pendingFilter,Integer.class,kinds==null?new Object[0]:kinds.toArray());
+        if (!embeddings.available() || readyCount == null || readyCount == 0) {
+            /* 没有 key 或尚无已向量化条目时才退回字面匹配；单条 dim=0 待补齐不再把整库全部降级。 */
             return literalFallback(query, kinds, limit);
         }
 
@@ -241,8 +239,8 @@ public class SemanticIndex {
         float[] target = queryVector.get(0);
 
         String kindFilter = (kinds == null || kinds.isEmpty())
-                ? ""
-                : " WHERE ref_kind IN (" + String.join(",", kinds.stream().map(k -> "?").toList()) + ")";
+                ? " WHERE dim > 0"
+                : " WHERE dim > 0 AND ref_kind IN (" + String.join(",", kinds.stream().map(k -> "?").toList()) + ")";
         Object[] args = (kinds == null || kinds.isEmpty()) ? new Object[0] : kinds.toArray();
 
         boolean queryHasCjk = hasCjk(query);

@@ -344,9 +344,15 @@ export function useSendMessage(args: UseSendMessageArgs) {
     /* 用户主动重试：清掉失败标记，否则自动路径与手动路径都被挡住 */
     MODULE_FAILED_IDS.delete(lastUser.id)
     servedRef.delete(lastUser.id)
+    // 已落库的服务端用户消息直接 rerun 重跑回复流，避免再次 POST /messages 写入重复用户消息
+    if (activeIsServer && lastUser.id && !lastUser.id.startsWith('unsaved-') && !lastUser.id.startsWith('m-')) {
+      servedRef.add(lastUser.id)
+      startServerReply({ rerun: true })
+      return
+    }
     send(lastUser.text)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, pending])
+  }, [activeIsServer, messages, pending, startServerReply])
 
   /* 输入框换成官方组件后文字由它自己持有，这里接收它交上来的正文 */
   const submit = (text?: string): HomeAutoSendSubmitResult => {

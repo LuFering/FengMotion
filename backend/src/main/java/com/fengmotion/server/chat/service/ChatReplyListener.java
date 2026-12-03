@@ -91,6 +91,11 @@ final class ChatReplyListener implements DshSdkSession.Listener {
         return node.isEmpty() ? null : node;
     }
 
+    String collectedReasoning() {
+        String s = reasoningStreamed.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
     com.fasterxml.jackson.databind.node.ArrayNode collectedReasoningSegments() {
         return publicText == null ? null : timeline.toJson(json);
     }
@@ -177,7 +182,7 @@ final class ChatReplyListener implements DshSdkSession.Listener {
         }
         record.put("name", name == null ? "" : name);
         if (arguments != null && !arguments.isBlank()) {
-            record.put("arguments", ChatSseWriter.truncate(arguments, ChatSseWriter.MAX_ARGUMENT_CHARS));
+            record.put("arguments", ChatSseWriter.formatArguments(name, arguments));
         }
         toolCalls.add(record);
     }

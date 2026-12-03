@@ -214,6 +214,8 @@ function AppContent() {
   // 复刻页（项目指挥中心）通过 postMessage 请求跨页导航
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
+      // 仅接收同源或同窗口内部 iframe 发来的导航请求，防止外部页面跨源触发视图切换
+      if (e.source !== window && e.origin !== window.location.origin && e.origin !== 'null') return
       const d = e.data as { type?: string; id?: string; projectId?: string } | null
       if (!d) return
       if (d.type !== 'fm-nav' || !d.id) return

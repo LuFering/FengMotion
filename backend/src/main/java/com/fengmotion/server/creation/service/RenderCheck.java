@@ -149,8 +149,8 @@ public final class RenderCheck {
      * @return 异常
      */
     public static ApiException failure(Result result) {
-        String message = "这一版的画面代码有错误，渲染不出来；已经自动让 AI 修过一次，还是没修好，所以这一轮没有出片。"
-                + "这一轮的改动保留在工作稿里，可以接着描述问题让 AI 再改，或在工作台查看。"
+        String message = "这一版的画面代码有错误，渲染不出来，所以这一轮没有出片。"
+                + "这一轮的改动保留在工作稿里，可以接着描述问题让 AI 修复，或在工作台查看。"
                 + (result.error() == null ? "" : "（报错：" + result.error() + "）");
         return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, FAILED, message,
                 result.error() == null ? Map.of() : Map.of("error", result.error()));

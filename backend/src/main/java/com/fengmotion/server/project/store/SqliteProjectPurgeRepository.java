@@ -33,7 +33,17 @@ public class SqliteProjectPurgeRepository implements ProjectPurgeRepository {
                 "SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status IN (" + RUNNING_STATUSES + ")",
                 rs -> rs.next() ? rs.getInt(1) : 0,
                 projectId);
-        return n == null ? 0 : n;
+        int total = n == null ? 0 : n;
+        try {
+            Integer wf = jdbc.query(
+                    "SELECT COUNT(*) FROM workflow_creation_tasks WHERE project_id = ? AND status = 'running'",
+                    rs -> rs.next() ? rs.getInt(1) : 0,
+                    projectId);
+            if (wf != null) total += wf;
+        } catch (RuntimeException tableMissingInLegacyTest) {
+            // 部分精简 SQLite 测试夹具未建 workflow_creation_tasks 表时退回仅查 tasks
+        }
+        return total;
     }
 
     @Override

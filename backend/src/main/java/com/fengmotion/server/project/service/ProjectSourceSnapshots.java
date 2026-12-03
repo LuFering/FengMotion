@@ -32,8 +32,14 @@ public class ProjectSourceSnapshots {
     /** 超过 1MB 的大文件（上传音视频/高清图/字体）通过独立只读对象池硬链接复用，避免每轮全字节重拷百兆媒体。 */
     static final long LARGE_MEDIA_THRESHOLD_BYTES = 1_048_576L;
     private record CachedHash(long size, long mtimeMs, String sha256) { }
-    private static final java.util.concurrent.ConcurrentHashMap<Path, CachedHash> LARGE_FILE_HASHES =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int LARGE_HASH_CACHE_MAX = 512;
+    private static final long OBJECT_GC_GRACE_MS = 60_000L;
+    private static final java.util.Map<Path, CachedHash> LARGE_FILE_HASHES = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<Path, CachedHash>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<Path, CachedHash> eldest) {
+                    return size() > LARGE_HASH_CACHE_MAX;
+                }
+            });
 
     private record Captured(String relative, String hash) { }
 
@@ -43,15 +49,17 @@ public class ProjectSourceSnapshots {
 
     public String captureVerified(Path root, String expectedHash) {
         if (!expectedHash.equals(ProjectWorktreeService.fingerprint(root))) throw sourceChanged();
-        Captured captured = captureWithHash(root, root);
+        String relative = capture(root);
         try {
-            // captureWithHash 已对落盘快照计算并校验完整指纹，此处直接比对 + 末次复核工作目录，免去 3 遍冗余全盘 SHA-256
-            if (!expectedHash.equals(captured.hash())
+            // capture 已对落盘快照计算并写入 source.sha256，直接读回比对 + 末次复核工作目录，免去 3 遍冗余全盘 SHA-256
+            String recorded = Files.readString(root.resolve(relative).resolve("source.sha256")).trim();
+            if (!expectedHash.equals(recorded)
                     || !expectedHash.equals(ProjectWorktreeService.fingerprint(root))) throw sourceChanged();
-            return captured.relative();
-        } catch (RuntimeException failure) {
-            discard(root, captured.relative());
-            throw failure;
+            return relative;
+        } catch (IOException | RuntimeException failure) {
+            discard(root, relative);
+            if (failure instanceof RuntimeException runtime) throw runtime;
+            throw sourceChanged();
         }
     }
 
@@ -174,9 +182,47 @@ public class ProjectSourceSnapshots {
                 || ".objects".equals(snapshot.getFileName().toString())) return;
         try {
             deleteTree(snapshot);
+            pruneUnreferencedObjects(root);
         } catch (IOException | UncheckedIOException failure) {
             log.warn("未提交的工程快照清理失败：{}", snapshot, failure);
         }
+    }
+
+    /**
+     * 清理 `.fengmotion/source-snapshots/.objects/` 中不再被任何存活快照引用的孤立大对象。
+     * POSIX 下直接按硬链接数 `unix:nlink <= 1` O(1) 判定，且跳过仍在保护窗口内的临时/新写对象，避免并发竞态。
+     */
+    static void pruneUnreferencedObjects(Path root) {
+        if (root == null) return;
+        Path objectStore = root.resolve(OBJECTS_DIR).toAbsolutePath().normalize();
+        if (!Files.isDirectory(objectStore, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(objectStore)) return;
+        long cutoffMs = System.currentTimeMillis() - OBJECT_GC_GRACE_MS;
+        try (var stream = Files.list(objectStore)) {
+            for (Path obj : stream.toList()) {
+                if (!Files.isRegularFile(obj, LinkOption.NOFOLLOW_LINKS)) continue;
+                String name = obj.getFileName().toString();
+                if (name.startsWith(".tmp-")) {
+                    try {
+                        if (Files.getLastModifiedTime(obj, LinkOption.NOFOLLOW_LINKS).toMillis() < cutoffMs) {
+                            obj.toFile().setWritable(true);
+                            Files.deleteIfExists(obj);
+                        }
+                    } catch (IOException ignored) { }
+                    continue;
+                }
+                try {
+                    if (Files.getLastModifiedTime(obj, LinkOption.NOFOLLOW_LINKS).toMillis() >= cutoffMs) continue;
+                    Object nlinkObj = Files.getAttribute(obj, "unix:nlink", LinkOption.NOFOLLOW_LINKS);
+                    if (nlinkObj instanceof Number n && n.intValue() <= 1) {
+                        obj.toFile().setWritable(true);
+                        Files.deleteIfExists(obj);
+                    }
+                } catch (UnsupportedOperationException nonPosix) {
+                    // 非 POSIX 文件系统（如 Windows）不支持 unix:nlink，跳过以避免误删仍被快照引用的对象
+                    return;
+                } catch (IOException ignored) { }
+            }
+        } catch (IOException ignored) { }
     }
 
     private static void deleteTree(Path root) throws IOException {
@@ -393,7 +439,6 @@ public class ProjectSourceSnapshots {
             while ((n = in.read(buf)) > 0) digest.update(buf, 0, n);
         }
         String hex = java.util.HexFormat.of().formatHex(digest.digest());
-        if (LARGE_FILE_HASHES.size() > 512) LARGE_FILE_HASHES.clear();
         LARGE_FILE_HASHES.put(normSource, new CachedHash(size, mtimeMs, hex));
         return hex;
     }
