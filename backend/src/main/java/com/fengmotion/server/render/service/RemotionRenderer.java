@@ -59,6 +59,32 @@ public class RemotionRenderer {
 
     private final ObjectMapper json;
 
+    /** 启动时清扫超过 2 小时的历史残留渲染临时副本（强杀/超时未能跑完 JS finally 遗留的 /tmp/fengmotion-render-*）。 */
+    @jakarta.annotation.PostConstruct
+    void cleanupStaleRenderTempDirs() {
+        String tmp = System.getProperty("java.io.tmpdir");
+        if (tmp == null || tmp.isBlank()) return;
+        Path tmpDir = Path.of(tmp).toAbsolutePath().normalize();
+        if (!Files.isDirectory(tmpDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+        long cutoffMs = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(2);
+        try (var stream = Files.list(tmpDir)) {
+            for (Path candidate : stream.toList()) {
+                String name = candidate.getFileName().toString();
+                if (!name.startsWith("fengmotion-render-")) continue;
+                if (Files.isSymbolicLink(candidate) || !Files.isDirectory(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
+                try {
+                    if (Files.getLastModifiedTime(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis() >= cutoffMs) continue;
+                    try (var walk = Files.walk(candidate)) {
+                        for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                            try { Files.deleteIfExists(p); }
+                            catch (java.nio.file.AccessDeniedException ro) { p.toFile().setWritable(true); Files.deleteIfExists(p); }
+                        }
+                    }
+                } catch (IOException ignored) { }
+            }
+        } catch (IOException ignored) { }
+    }
+
     /**
      * 渲染结果。
      *

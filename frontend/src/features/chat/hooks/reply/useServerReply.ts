@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type * as React from 'react'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 import { startReplyStream } from '@/features/chat/services/serverReplyStream'
@@ -54,9 +55,15 @@ export function useServerReply({ activeSessionRef, activeThread, backendModels, 
   /* 一轮回复的回调可能在用户切到别的会话之后才到。阶段、用量、上下文、后台任务、提示这些是
      组件级的「本轮」状态，只属于屏幕上那条会话：写之前核对这一轮的会话还在屏幕上，
      否则 A 会话的阶段和用量会出现在 B 会话里。消息本身按 id 写，不受影响。 */
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
   const scoped = (sessionId: string) => {
     const guard = <A extends unknown[]>(fn: (...args: A) => void) => (...args: A) => {
-      if (activeSessionRef.current === sessionId) fn(...args)
+      if (mountedRef.current && activeSessionRef.current === sessionId) fn(...args)
     }
     return {
       setAgentPhase: guard(setAgentPhaseRaw), setBreakdown: guard(setBreakdownRaw), setContextUsed: guard(setContextUsedRaw),

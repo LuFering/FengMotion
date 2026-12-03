@@ -1,5 +1,6 @@
 import { listCreationJobs, cancelCreationJob, notifyCreationJobSignal } from '@/features/creation/services/creationClient'
-import { studioHttpApi } from '@/api'
+import { ApiError, studioHttpApi } from '@/api'
+import { readSseMessages } from '@/api/sse'
 import type { CreationProgressSnapshot, CreationProgressStreamEvent } from '@/api/workflowContext'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/features/chat/model/creationTurn'
@@ -35,8 +36,9 @@ export interface CreationSnapshot {
 const EMPTY: CreationSnapshot = { jobs: [], progress: {}, loaded: false }
 
 interface ProgressStreamHandle {
-  source: EventSource
+  abort: AbortController
   open: boolean
+  lastEventId: string | null
 }
 
 interface Entry {
@@ -67,6 +69,15 @@ export function announceRendered(projectId: string, requestId: string, version?:
 function entryOf(projectId: string): Entry {
   let e = entries.get(projectId)
   if (!e) {
+    // 淘汰无订阅且无活跃流的旧项目缓存，防止长期切换项目无限增长
+    if (entries.size > 32) {
+      for (const [k, existing] of entries) {
+        if (existing.subs.size === 0 && existing.streams.size === 0 && !existing.timer) {
+          entries.delete(k)
+          if (entries.size <= 32) break
+        }
+      }
+    }
     e = { snap: EMPTY, subs: new Set(), sessions: new Map(), streams: new Map(), timer: null, busy: false, again: false, seenRunning: new Set(), local: new Map(), lastJobsSig: '' }
     entries.set(projectId, e)
   }
@@ -157,7 +168,7 @@ function closeStream(e: Entry, sid: string): void {
   const handle = e.streams.get(sid)
   if (!handle) return
   e.streams.delete(sid)
-  try { handle.source.close() } catch { /* 忽略已关闭连接 */ }
+  try { handle.abort.abort() } catch { /* 忽略已中止连接 */ }
 }
 
 function closeAllStreams(e: Entry): void {
@@ -165,45 +176,71 @@ function closeAllStreams(e: Entry): void {
 }
 
 function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
-  if (typeof EventSource === 'undefined' || pageHidden()) return
+  if (typeof fetch === 'undefined' || pageHidden()) return
   if (e.streams.has(sid)) return
-  const baseUrl = studioHttpApi().config.baseUrl
-  const url = `${baseUrl}/projects/${encodeURIComponent(projectId)}/workflow/creation-progress/stream?sessionId=${encodeURIComponent(sid)}`
-  const source = new EventSource(url)
-  const handle: ProgressStreamHandle = { source, open: false }
+  const abort = new AbortController()
+  const handle: ProgressStreamHandle = { abort, open: false, lastEventId: null }
   e.streams.set(sid, handle)
 
-  const handleEvent = (raw: MessageEvent) => {
-    handle.open = true
-    let ev: CreationProgressStreamEvent
-    try { ev = JSON.parse(String(raw.data)) as CreationProgressStreamEvent } catch { return }
-    const prevLive = e.snap.progress[sid]
-    const nextLive = applyProgressStreamEvent(prevLive, ev)
-    if (nextLive !== prevLive) {
-      const nextProgress = { ...e.snap.progress }
-      if (nextLive) nextProgress[sid] = nextLive
-      else delete nextProgress[sid]
-      // SSE 增量事件直接按不可变引用发布，零全量 JSON.stringify
-      publishDirect(e, { ...e.snap, progress: nextProgress })
-    }
-    if (ev.type === 'done') {
-      closeStream(e, sid)
-      // 立刻唤醒在途 pollCreationJob 并刷新终态，不再干等 1.5s/2s 轮询
-      notifyCreationJobSignal(projectId)
-      void tick(projectId)
-    }
-  }
+  const path = `/projects/${encodeURIComponent(projectId)}/workflow/creation-progress/stream?sessionId=${encodeURIComponent(sid)}`
 
-  for (const name of ['snapshot', 'text', 'thinking', 'tool_call', 'tool_result', 'done'] as const) {
-    source.addEventListener(name, handleEvent as EventListener)
-  }
-  source.onopen = () => { handle.open = true }
-  source.onerror = () => {
-    handle.open = false
-    if (source.readyState === EventSource.CLOSED) {
-      closeStream(e, sid)
+  void (async () => {
+    let attempt = 0
+    while (!abort.signal.aborted && e.streams.get(sid) === handle) {
+      try {
+        const api = studioHttpApi()
+        const response = await api.http.openEventStream(path, {
+          signal: abort.signal,
+          lastEventId: handle.lastEventId ?? undefined,
+        })
+        handle.open = true
+        attempt = 0
+        for await (const message of readSseMessages(response, {
+          signal: abort.signal,
+          idleTimeoutMs: api.config.streamIdleTimeoutMs,
+        })) {
+          if (abort.signal.aborted || e.streams.get(sid) !== handle) return
+          if (message.id) handle.lastEventId = message.id
+          if (!message.data.trim()) continue
+          let ev: CreationProgressStreamEvent
+          try { ev = JSON.parse(message.data) as CreationProgressStreamEvent } catch { continue }
+          const prevLive = e.snap.progress[sid]
+          const nextLive = applyProgressStreamEvent(prevLive, ev)
+          if (nextLive !== prevLive) {
+            const nextProgress = { ...e.snap.progress }
+            if (nextLive) nextProgress[sid] = nextLive
+            else delete nextProgress[sid]
+            // SSE 增量事件直接按不可变引用发布，零全量 JSON.stringify
+            publishDirect(e, { ...e.snap, progress: nextProgress })
+          }
+          if (ev.type === 'done') {
+            closeStream(e, sid)
+            // 立刻唤醒在途 pollCreationJob 并刷新终态，不再干等 1.5s/2s 轮询
+            notifyCreationJobSignal(projectId)
+            void tick(projectId)
+            return
+          }
+        }
+        handle.open = false
+      } catch (err) {
+        handle.open = false
+        if (abort.signal.aborted) return
+        if (err instanceof ApiError && (err.httpStatus === 401 || err.httpStatus === 403 || err.httpStatus === 404)) {
+          closeStream(e, sid)
+          return
+        }
+      }
+      attempt += 1
+      if (attempt > 4) {
+        closeStream(e, sid)
+        return
+      }
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, Math.min(1000 * attempt, 4000))
+        abort.signal.addEventListener('abort', () => { clearTimeout(t); resolve() }, { once: true })
+      })
     }
-  }
+  })()
 }
 
 /** 轻量任务列表摘要：只比关键状态字段，不把 200 条完整 result/narration 全量序列化。 */

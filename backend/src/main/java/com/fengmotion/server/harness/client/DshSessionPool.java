@@ -172,15 +172,6 @@ public class DshSessionPool {
         }
     }
 
-    /** 尝试通过协议级 session/cancel 通知优雅中断正在运行的会话。 */
-    public boolean cancelActive(String sessionId) {
-        if (sessionId == null || sessionId.isBlank()) return false;
-        Lease running = activeBySession.get(sessionId);
-        if (running == null || !running.process().isAlive()) return false;
-        running.driver().cancel(sessionId);
-        return true;
-    }
-
     int idleCount() { return idlePool.size(); }
 
     void evictExpired() {

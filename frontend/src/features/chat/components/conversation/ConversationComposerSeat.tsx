@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import { studioHttpApi } from '@/api'
+import { toast } from '@/shared/lib/toast'
+import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
 import { CheckpointDrawer } from '@/features/chat/components/CheckpointDrawer'
 import { TargetSummaryPill } from '@/features/chat/components/TargetSummaryPill'
@@ -201,6 +204,19 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
             if (activeThread?.projectId) {
               props.onOpenWorkbench(props.activeSessionId)
             }
+          }}
+          onRestoreVersion={(targetVersion) => {
+            const pid = activeThread?.projectId
+            if (!pid || isTurnRunning || submitting) return
+            void studioHttpApi().task.restoreSceneVersion(pid, targetVersion)
+              .then((restored) => {
+                notifyProjectRendered(pid, restored.version)
+                setCheckpointRefresh((n) => n + 1)
+                toast(`已将工程恢复至 v${targetVersion}（新版本 v${restored.version}）`)
+              })
+              .catch((err: unknown) => {
+                toast(err instanceof Error ? err.message : `恢复 v${targetVersion} 失败`)
+              })
           }}
         />
       ) : <p className="cv3-compose-note" role="status">{projectPending ? '正在准备当前项目的对话…' : entryCopy.label}</p>}

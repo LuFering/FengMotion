@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-03 · 全仓深度体检第三波：SSE 断点续传统一、共享任务调度与前端订阅/滚动/版本恢复收尾
+
+- 架构收敛目标：完成全仓体检总账的第三波协议与可靠性收口——让创作进度流支持 `Last-Event-ID` 断点回放并统一走前端 `HttpClient` 认证流、消除 `TaskStreamController` 每连接自建线程池的泄漏隐患、补齐残留渲染临时目录清扫，并收尾前端信号清理、滚动封顶、卸载守卫与目标胶囊版本回退。
+- 源码已改：
+  - **后端 SSE 协议对齐与资源清理**：`CreationProgressStore` 为每条运行中创作流引入有界重放环形缓冲（2048 帧）与递增事件序号，`CreationController.creationProgressStream` 接受 `Last-Event-ID` 请求头并在每帧下发 `id: <requestId>:<seq>` 实现断线只补漏帧；`TaskStreamController` 移除每连接独立 `newSingleThreadScheduledExecutor`，改为共享 2 线程守护调度池 + `@PreDestroy` 关闭与单订阅 `ScheduledFuture` 取消；`RemotionRenderer` 新增 `@PostConstruct` 启动清扫超过 2 小时的残留 `/tmp/fengmotion-render-*` 目录；清理无调用死方法 `DshSessionPool.cancelActive`。
+  - **前端统一 SSE 订阅、泄漏清理与版本恢复**：`creationTurnsStore.ts` 移除裸 `new EventSource(url)`，改用 `studioHttpApi().http.openEventStream` + `readSseMessages` 支持 `Last-Event-ID` 断线续传、鉴权/凭据与退避重连，并在无订阅项目超过 32 个时自动淘汰缓存；`chatStream.ts` 与 `taskEvents.ts` 在 `finished` 终态清理外部 `AbortSignal` 监听；`useScrollFollow.ts` 将 `positions` 封顶 64 条并在 `toBottom('smooth')` 期间抑制 `ResizeObserver` 抢滚动；`useServerReply.ts` 补齐 `mountedRef` 卸载守卫；`ConversationComposerSeat.tsx` 接通 `TargetSummaryPill.onRestoreVersion` 到 `task.restoreSceneVersion`。
+- 已通过：后端 4 组回归（`CreationProgressStoreTest`、`TaskStreamControllerTest`、`DshSessionPoolTest`、`SourceCheckpointServiceTest`）7/7 通过并打包 JAR；前端 `tsc -b && vite build`、`oxlint`（6 个修改文件 0 错误）、6 组定向单测 48/48 通过。
+- 未验证边界与部署状态：重启桌面端后的实机端到端验证（创作 SSE 断网重连 `Last-Event-ID` 回放、目标胶囊版本恢复）未执行；Linux 桌面安装（JAR SHA-256 `284f29adbf326eaaeb6c01672692ad4a339a715b699605749b5ce376d0e99530`、`dist` 4055 个文件）已零删除备份同步并核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 全仓深度体检第二波：Turn 级 Checkpoint/Diff/Revert + 运行中消息排队 + 非阻塞本机同步与设置收敛
 
 - 架构收敛目标：补齐与 T3 Code 体验落差最大的四项核心能力——未出片改稿阶段的轮次级真实文件 Diff 与一键回退（Turn Checkpoint）、Agent 运行期间可继续输入并排队追问（Follow-up Queue）、解除 `<LocalDocumentsBoundary>` 全站启动阻塞门禁与单次冲突死锁、以及统一首页/设置引擎状态并收掉后端产物堆内存尖峰与每轮临时调度池。

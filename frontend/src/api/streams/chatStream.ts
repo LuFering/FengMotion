@@ -129,9 +129,10 @@ export function openChatSessionStream(
   // 稳定阈值同样走配置；理由见 types.ts 的 streamStableMs（只看「收到过帧」会被抖动故障骗过）
   const stableMs = http.config.streamStableMs
 
+  const onExternalAbort = () => controller.abort()
   if (options.signal) {
     if (options.signal.aborted) controller.abort()
-    else options.signal.addEventListener('abort', () => controller.abort(), { once: true })
+    else options.signal.addEventListener('abort', onExternalAbort, { once: true })
   }
   const signal = controller.signal
 
@@ -481,7 +482,9 @@ export function openChatSessionStream(
     }
   }
 
-  const finished = run()
+  const finished = run().finally(() => {
+    options.signal?.removeEventListener('abort', onExternalAbort)
+  })
 
   return {
     sessionId,

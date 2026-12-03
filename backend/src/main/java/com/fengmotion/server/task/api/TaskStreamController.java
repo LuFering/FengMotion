@@ -46,7 +46,19 @@ public class TaskStreamController {
     /** 没有事件时多久发一次心跳：要明显小于前端的空闲断线判断（45 秒）。 */
     static final long KEEPALIVE_MS = Duration.ofSeconds(15).toMillis();
 
+    /** 全局共享守护调度池：替代原来「每条 SSE 连接新建一个独立线程池」，杜绝并发订阅线程泄漏。 */
+    private final ScheduledExecutorService sharedPump = Executors.newScheduledThreadPool(2, runnable -> {
+        Thread thread = new Thread(runnable, "task-sse-pump");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private final TaskService tasks;
+
+    @jakarta.annotation.PreDestroy
+    void close() {
+        sharedPump.shutdownNow();
+    }
 
     /**
      * 订阅任务事件。
@@ -63,23 +75,26 @@ public class TaskStreamController {
 
         long from = parseSeq(lastEventId);
         SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
-        ScheduledExecutorService pump = Executors.newSingleThreadScheduledExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "task-sse-" + taskId.substring(0, 8));
-            thread.setDaemon(true);
-            return thread;
-        });
+        var closed = new java.util.concurrent.atomic.AtomicBoolean(false);
+        var taskFuture = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<?>>();
+        Runnable stop = () -> {
+            if (!closed.compareAndSet(false, true)) return;
+            var f = taskFuture.getAndSet(null);
+            if (f != null) f.cancel(false);
+        };
 
-        emitter.onCompletion(() -> pump.shutdownNow());
+        emitter.onCompletion(stop);
         emitter.onTimeout(() -> {
-            emitter.complete();
-            pump.shutdownNow();
+            stop.run();
+            try { emitter.complete(); } catch (RuntimeException ignored) { }
         });
-        emitter.onError(ignored -> pump.shutdownNow());
+        emitter.onError(ignored -> stop.run());
 
         // 用数组持有游标：lambda 里要更新它
         long[] cursor = { from };
         long[] lastSentAt = { System.currentTimeMillis() };
-        pump.scheduleWithFixedDelay(() -> {
+        var future = sharedPump.scheduleWithFixedDelay(() -> {
+            if (closed.get()) return;
             try {
                 List<TaskEvent> batch = tasks.eventsAfter(taskId, cursor[0]);
                 if (batch.isEmpty() && System.currentTimeMillis() - lastSentAt[0] >= KEEPALIVE_MS) {
@@ -99,13 +114,14 @@ public class TaskStreamController {
                 Task task = tasks.get(taskId);
                 if (task.isTerminal() && batch.isEmpty()) {
                     // 终态且已发完：主动收尾，别让前端挂一条永不结束的连接
+                    stop.run();
                     emitter.complete();
-                    pump.shutdownNow();
                 }
-            } catch (IOException closed) {
+            } catch (IOException | IllegalStateException closedErr) {
                 // 客户端断开是正常路径
-                pump.shutdownNow();
+                stop.run();
             } catch (RuntimeException failure) {
+                stop.run();
                 try {
                     emitter.send(SseEmitter.event().name("error").data(
                             "{\"message\":\"" + escape(failure.getMessage()) + "\"}",
@@ -114,9 +130,10 @@ public class TaskStreamController {
                     // 已经断了
                 }
                 emitter.completeWithError(failure);
-                pump.shutdownNow();
             }
         }, 0, POLL_MS, TimeUnit.MILLISECONDS);
+        taskFuture.set(future);
+        if (closed.get()) future.cancel(false);
 
         return emitter;
     }

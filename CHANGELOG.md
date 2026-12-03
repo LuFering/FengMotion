@@ -4,6 +4,10 @@
 
 ## 未发布
 
+- 统一前后端 SSE 断点续传与收尾高优先级稳定性缺陷：
+  - **创作进度流支持 `Last-Event-ID` 断点回放与 `HttpClient` 统一接入**：后端 `CreationProgressStore`/`CreationController` 为创作 SSE 增加有界重放环与帧序号，前端 `creationTurnsStore` 替换裸 `EventSource` 为带 `Last-Event-ID` 与鉴权的 `HttpClient` 事件流，并限制缓存上限。
+  - **消除任务流线程泄漏与渲染临时目录残留**：`TaskStreamController` 改用共享守护调度池替代每连接新建线程池；`RemotionRenderer` 启动时自动清扫超期残留 `/tmp/fengmotion-render-*`。
+  - **前端泄漏清理与版本恢复接线**：清理 `chatStream`/`taskEvents` `abort` 监听、`useScrollFollow` 封顶 64 条且修平滑滚动打架、`useServerReply` 补卸载守卫、对话输入席 `TargetSummaryPill` 接通历史版本一键恢复。
 - 对标 T3 Code 补齐轮次级 Checkpoint/Diff/Revert、运行中排队追问与非阻塞启动：
   - **Turn 级源码检查点（Diff & 一键回退）**：后端新增 `/api/projects/{projectId}/checkpoints`（列表/行级 Diff/带撤销备份的一键回退，每项目保留最近 10 轮真实改动并自动 GC）；前端对话输入席新增 `CheckpointDrawer` 随时审看本轮改动并回退。
   - **运行中追问排队（Follow-up Queue）**：Agent 回复或创作期间可继续输入并排队，本轮结束后自动续发，中途点停止自动暂停队列防误发；修复 `ConversationThread` `noChange` 内联对象击穿 `AiMessageBlock` `React.memo`。

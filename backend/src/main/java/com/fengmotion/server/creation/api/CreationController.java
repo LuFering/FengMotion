@@ -52,7 +52,9 @@ public class CreationController {
      */
     @GetMapping(value = "/creation-progress/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter creationProgressStream(
-            @PathVariable String projectId, @RequestParam String sessionId) {
+            @PathVariable String projectId,
+            @RequestParam String sessionId,
+            @org.springframework.web.bind.annotation.RequestHeader(value = "Last-Event-ID", required = false) String lastEventId) {
         SseEmitter emitter = new SseEmitter(30L * 60L * 1000L);
         AtomicBoolean closed = new AtomicBoolean(false);
         final AutoCloseable[] subHolder = new AutoCloseable[1];
@@ -78,7 +80,9 @@ public class CreationController {
                         emitter.send(SseEmitter.event().comment("heartbeat"));
                         continue;
                     }
-                    emitter.send(SseEmitter.event().name(event.type()).data(event));
+                    var builder = SseEmitter.event().name(event.type()).data(event);
+                    if (event.eventId() != null) builder.id(event.eventId());
+                    emitter.send(builder);
                     if ("done".equals(event.type())) {
                         cleanup.run();
                         try { emitter.complete(); } catch (RuntimeException ignored) { }
@@ -93,7 +97,7 @@ public class CreationController {
                 cleanup.run();
             }
         });
-        subHolder[0] = creationProgress.subscribe(projectId, sessionId, event -> {
+        subHolder[0] = creationProgress.subscribe(projectId, sessionId, lastEventId, event -> {
             if (closed.get()) return;
             if (!queue.offer(event)) {
                 // 队列满时优先丢弃旧增量保留终态 done/snapshot，避免背压阻塞 Agent 线程

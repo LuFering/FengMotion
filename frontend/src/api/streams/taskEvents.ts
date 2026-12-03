@@ -91,9 +91,10 @@ export function openTaskEventStream(
   const stableMs = http.config.streamStableMs
   const historyLimit = http.config.resyncLimit
 
+  const onExternalAbort = () => controller.abort()
   if (options.signal) {
     if (options.signal.aborted) controller.abort()
-    else options.signal.addEventListener('abort', () => controller.abort(), { once: true })
+    else options.signal.addEventListener('abort', onExternalAbort, { once: true })
   }
   const signal = controller.signal
 
@@ -356,7 +357,9 @@ export function openTaskEventStream(
     }
   }
 
-  const finished = run()
+  const finished = run().finally(() => {
+    options.signal?.removeEventListener('abort', onExternalAbort)
+  })
 
   return {
     taskId,

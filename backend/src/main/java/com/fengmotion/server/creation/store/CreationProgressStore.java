@@ -35,15 +35,35 @@ public class CreationProgressStore {
         return projectId + "\u0000" + sessionId;
     }
 
-    /** 订阅某个项目会话的实时创作增量流；若已有运行中任务，订阅时立刻回调一次初始 snapshot。 */
+    /** 订阅某个项目会话的实时创作增量流；支持 Last-Event-ID 断点回放，否则立刻回调一次初始 snapshot。 */
     public AutoCloseable subscribe(String projectId, String sessionId, Consumer<StreamEvent> listener) {
+        return subscribe(projectId, sessionId, null, listener);
+    }
+
+    public AutoCloseable subscribe(String projectId, String sessionId, String lastEventId, Consumer<StreamEvent> listener) {
         if (projectId == null || sessionId == null || listener == null) return () -> { };
         String key = channelKey(projectId, sessionId);
         var list = listeners.computeIfAbsent(key, ignored -> new CopyOnWriteArrayList<>());
         list.add(listener);
-        Snapshot current = get(projectId, sessionId);
-        if (current != null) {
-            try { listener.accept(StreamEvent.snapshot(current)); } catch (RuntimeException ignored) { }
+        Entry entry = active.get(projectId);
+        if (entry != null && sessionId.equals(entry.sessionId)) {
+            List<StreamEvent> replayed = null;
+            Snapshot snap = null;
+            long snapSeq = 0;
+            synchronized (entry) {
+                replayed = tryReplay(entry, lastEventId);
+                if (replayed == null) {
+                    snap = snapshotOf(entry);
+                    snapSeq = entry.lastSeq;
+                }
+            }
+            if (replayed != null) {
+                for (StreamEvent ev : replayed) {
+                    try { listener.accept(ev); } catch (RuntimeException ignored) { }
+                }
+            } else if (snap != null) {
+                try { listener.accept(StreamEvent.snapshot(snap).withSeq(snapSeq)); } catch (RuntimeException ignored) { }
+            }
         }
         return () -> {
             var existing = listeners.get(key);
@@ -54,12 +74,48 @@ public class CreationProgressStore {
         };
     }
 
+    private static List<StreamEvent> tryReplay(Entry entry, String lastEventId) {
+        if (lastEventId == null || lastEventId.isBlank()) return null;
+        int sep = lastEventId.lastIndexOf(':');
+        if (sep <= 0) return null;
+        String reqId = lastEventId.substring(0, sep);
+        if (!entry.requestId.equals(reqId)) return null;
+        long afterSeq;
+        try {
+            afterSeq = Long.parseLong(lastEventId.substring(sep + 1));
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
+        if (afterSeq < entry.minBufferedSeq - 1) return null;
+        List<StreamEvent> out = new ArrayList<>();
+        for (StreamEvent ev : entry.replay) {
+            if (ev.seq() != null && ev.seq() > afterSeq) out.add(ev);
+        }
+        return out;
+    }
+
     private void emit(String projectId, String sessionId, StreamEvent event) {
         if (projectId == null || sessionId == null || event == null) return;
+        StreamEvent sequenced = event;
+        Entry entry = active.get(projectId);
+        if (entry != null && sessionId.equals(entry.sessionId) && entry.requestId.equals(event.requestId())) {
+            synchronized (entry) {
+                long seq = ++entry.lastSeq;
+                sequenced = event.withSeq(seq);
+                if (!"snapshot".equals(event.type())) {
+                    entry.replay.addLast(sequenced);
+                    while (entry.replay.size() > MAX_REPLAY_EVENTS) {
+                        entry.replay.pollFirst();
+                    }
+                    StreamEvent head = entry.replay.peekFirst();
+                    entry.minBufferedSeq = head != null && head.seq() != null ? head.seq() : seq;
+                }
+            }
+        }
         var list = listeners.get(channelKey(projectId, sessionId));
         if (list == null || list.isEmpty()) return;
         for (var listener : list) {
-            try { listener.accept(event); } catch (RuntimeException ignored) { }
+            try { listener.accept(sequenced); } catch (RuntimeException ignored) { }
         }
     }
 
@@ -294,11 +350,16 @@ public class CreationProgressStore {
         }
     }
 
+    private static final int MAX_REPLAY_EVENTS = 2048;
+
     private static final class Entry {
         final String sessionId, requestId;
         final StringBuilder text = new StringBuilder();
         final List<MutableToolCall> toolCalls = new ArrayList<>();
         final List<MutableReasoning> reasoningSegments = new ArrayList<>();
+        final java.util.ArrayDeque<StreamEvent> replay = new java.util.ArrayDeque<>();
+        long lastSeq;
+        long minBufferedSeq = 1;
         MutableReasoning openReasoning;
         int thinkingChars;
         int nextOrder;
@@ -345,25 +406,32 @@ public class CreationProgressStore {
     public record StreamEvent(String type, String requestId, Snapshot snapshot, String delta,
                               Integer textOffset, Integer order, ToolCall toolCall, String callId,
                               Boolean isError, String activeActivity, String activeToolName,
-                              String activeToolArgs) {
+                              String activeToolArgs, Long seq) {
+        public StreamEvent withSeq(long nextSeq) {
+            return new StreamEvent(type, requestId, snapshot, delta, textOffset, order, toolCall, callId,
+                    isError, activeActivity, activeToolName, activeToolArgs, nextSeq);
+        }
+        public String eventId() {
+            return requestId != null && seq != null && seq > 0 ? requestId + ":" + seq : null;
+        }
         static StreamEvent snapshot(Snapshot snap) {
-            return new StreamEvent("snapshot", snap.requestId(), snap, null, null, null, null, null, null, null, null, null);
+            return new StreamEvent("snapshot", snap.requestId(), snap, null, null, null, null, null, null, null, null, null, null);
         }
         static StreamEvent textDelta(String requestId, String delta) {
-            return new StreamEvent("text", requestId, null, delta, null, null, null, null, null, null, null, null);
+            return new StreamEvent("text", requestId, null, delta, null, null, null, null, null, null, null, null, null);
         }
         static StreamEvent thinkingDelta(String requestId, String delta, int textOffset, int order) {
-            return new StreamEvent("thinking", requestId, null, delta, textOffset, order, null, null, null, null, null, null);
+            return new StreamEvent("thinking", requestId, null, delta, textOffset, order, null, null, null, null, null, null, null);
         }
         static StreamEvent toolCall(String requestId, ToolCall call) {
-            return new StreamEvent("tool_call", requestId, null, null, null, null, call, call.callId(), null, "tool", call.name(), call.arguments());
+            return new StreamEvent("tool_call", requestId, null, null, null, null, call, call.callId(), null, "tool", call.name(), call.arguments(), null);
         }
         static StreamEvent toolResult(String requestId, String callId, boolean isError,
                                       String activeActivity, String activeToolName, String activeToolArgs) {
-            return new StreamEvent("tool_result", requestId, null, null, null, null, null, callId, isError, activeActivity, activeToolName, activeToolArgs);
+            return new StreamEvent("tool_result", requestId, null, null, null, null, null, callId, isError, activeActivity, activeToolName, activeToolArgs, null);
         }
         static StreamEvent done(String requestId) {
-            return new StreamEvent("done", requestId, null, null, null, null, null, null, null, null, null, null);
+            return new StreamEvent("done", requestId, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 

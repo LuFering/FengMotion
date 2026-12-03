@@ -7,8 +7,17 @@ const SHOW_DELAY_MS = 150
 const RESTORE_TIMEOUT_MS = 1000
 const READING_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
-/** 每条会话最后的阅读位置（本页内有效，刷新即清空）。follow=true 表示当时贴底跟随 */
+/** 每条会话最后的阅读位置（本页内有效，上限 64 条防长期切会话无界增长）。follow=true 表示当时贴底跟随 */
 const positions = new Map<string, { top: number; follow: boolean }>()
+const MAX_POSITIONS = 64
+function savePosition(k: string, value: { top: number; follow: boolean }) {
+  positions.delete(k)
+  positions.set(k, value)
+  if (positions.size > MAX_POSITIONS) {
+    const oldest = positions.keys().next().value
+    if (oldest !== undefined) positions.delete(oldest)
+  }
+}
 
 /**
  * 对话区跟随最新内容。
@@ -125,14 +134,14 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
       setFollow(false)
       el.scrollTop = top
       lastTopRef.current = el.scrollTop
-      if (keyRef.current) positions.set(keyRef.current, { top: el.scrollTop, follow: false })
+      if (keyRef.current) savePosition(keyRef.current, { top: el.scrollTop, follow: false })
     }
     const mutations = revealSelector && typeof MutationObserver !== 'undefined' ? new MutationObserver(revealNewCard) : null
     mutations?.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-question-form-interactive'] })
     const observer = new ResizeObserver(() => {
       revealNewCard()
       if (restoreRef.current !== null) { tryRestore(); return }
-      if (followRef.current) el.scrollTop = el.scrollHeight
+      if (followRef.current && Date.now() >= smoothUntilRef.current) el.scrollTop = el.scrollHeight
     })
     observer.observe(content)
     // 窗口或输入区高度变化也改变可见底部；仅跟随状态下保持最新，阅读历史不抢滚动。
@@ -169,11 +178,14 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     }, RESTORE_TIMEOUT_MS)
   }, [key, scrollRef, setFollow])
 
+  const smoothUntilRef = useRef(0)
+
   /** 恢复跟随并回到底部；smooth 用于用户点「回到最新」，发送新消息时直接到底 */
   const toBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     restoreRef.current = null
     window.clearTimeout(restoreTimer.current)
     setFollow(true)
+    if (behavior === 'smooth') smoothUntilRef.current = Date.now() + 350
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior })
   }, [scrollRef, setFollow])
