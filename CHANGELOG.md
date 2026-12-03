@@ -4,7 +4,8 @@
 
 ## 未发布
 
-- 对话页输入区上方新增多步技能工作流显式步骤确认条（`WorkflowConfirmBar`）：当某一步处于待确认状态时清晰提示「确认并进入下一步」与「看产物」，点击即调用真实确认接口并推进下一步，直接输入发送则明确作为重做当前步的修改意见（零正则猜测，避免发「继续」误把当前步重跑）。
+- 对标 T3 Code 重构创作多轮会话与技能协作模型：通过项目内恒定路径隔离工作区（`.fengmotion/agent-workspace`）与原生会话绑定（`.fengmotion/agent-sessions.json`），打通 DSH（`session/resume`）、Claude Code（`--resume`）与 Codex（`thread/resume`）三引擎跨轮持久会话续接（续接失败自动回退新会话并补完整上下文）；续轮直发干净的用户原话，不再每轮新起失忆进程并用多层历史外壳模拟记忆。
+- 彻底解除聊天入口的多步硬状态机劫持并移除 `WorkflowConfirmBar` 横条补丁：对话页与工作台左栏选中任意外部多步技能（如 `music-mv`）后只同步绑定工作流，统一走自然持久会话由有记忆的 Agent 按原始 `SKILL.md` 自身停点响应「继续 / 按推荐做 / 改画风 / 你看着办」，同时在自然会话模式下放开后端 `409 skill_workflow_step_required` 与 `skill_progress_step_skipped` 误杀（工作流画布显式单步模式保留不变）。
 - 保护待确认步骤的已出成果：对 `awaiting_confirmation` 步骤重做途中若遇异常或中止，不再抹除上一版已完好落盘的成果，而是记录失败历史并自动回退保留待确认状态与原产物；同时修复续轮对话前置 `## 本会话此前的方向沟通` 导致风格库检索词未能剥离 `## 来源技能步骤运行` 外壳的问题。
 - 修复创作回复落库后 `<question-form>` 交互表单被过程 `textOffset` 劈断漏出原始 JSON 的缺陷：后端持久化创作轨迹时归零 `textOffset`（保留 `order` 顺序），前端 `splitAssistantTurn` 增加 `<question-form>` 不可切分保护（同时修复历史已落盘的断行消息）；强化精读能力库 `demo/` 实现源码与纯代码电影感近景/人物造型规范。
 - 优化视觉风格库检索与代码绘制质量控制：`SemanticIndex` 新增跨语言检索阈值（0.43，同语种保持 0.55），打通中文需求直接召回英文 `capability` 风格库；`library.mjs use` 增加读取时间早于文件修改时间的校验，阻断先写完再事后补读补登；强化双语查库、精读源码、WebGL/Three.js/Shader 高阶代码绘制指引，收紧方向样图打磨预算（2–3 轮）与视觉底线；清理 `DshLauncher` 子进程冲突的 `LD_LIBRARY_PATH` 让 `ffmpeg` 开箱即用。

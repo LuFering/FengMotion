@@ -20,12 +20,25 @@ public final class SourceEditSession implements AutoCloseable {
     private String prepared;
 
     public static SourceEditSession open(ProjectSourceSnapshots snapshots, Path root, String expected) {
+        return openInternal(snapshots, root, expected, false);
+    }
+
+    /**
+     * 使用项目内固定路径工作区打开编辑会话，使底层引擎跨轮拥有稳定 {@code cwd} 以原生续接会话。
+     */
+    public static SourceEditSession openStable(ProjectSourceSnapshots snapshots, Path root, String expected) {
+        return openInternal(snapshots, root, expected, true);
+    }
+
+    private static SourceEditSession openInternal(ProjectSourceSnapshots snapshots, Path root, String expected, boolean stable) {
         SourceWriteGuard.requireRecovered(root);
         String hash = expected == null ? ProjectWorktreeService.fingerprint(root) : expected;
         String baseline = snapshots.captureVerified(root, hash);
         ProjectSourceSnapshots.Workspace workspace = null;
         try {
-            workspace = snapshots.createWorkspace(root, baseline, hash);
+            workspace = stable
+                    ? snapshots.createStableWorkspace(root, baseline, hash)
+                    : snapshots.createWorkspace(root, baseline, hash);
             for (String name : List.of("prompt.original.md", "corrections.md", "AGENTS.md", "skill-guide.md", "decisions.md", "lookdev-brief.md", "film-plan.md", "quality-bar.md")) {
                 Path source = root.resolve(name);
                 if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && Files.size(source) <= 1_048_576) Files.copy(source, workspace.path().resolve(name));

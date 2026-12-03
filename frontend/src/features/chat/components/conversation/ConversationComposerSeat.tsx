@@ -15,7 +15,6 @@ import type { HarnessModel, HarnessDescriptor } from '@/api/harnesses'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
-import { WorkflowConfirmBar } from '@/features/chat/components/conversation/WorkflowConfirmBar'
 
 export interface ConversationComposerSeatProps {
   activeIsServer: boolean
@@ -165,19 +164,6 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           }}
         />
       ) : <p className="cv3-compose-note" role="status">{projectPending ? '正在准备当前项目的对话…' : entryCopy.label}</p>}
-      {activeThread ? (
-        <WorkflowConfirmBar
-          projectId={activeThread.projectId}
-          busy={pending || stopping || submitting || projectPending || Boolean(creationRun)}
-          refreshKey={messages.length}
-          onConfirmAdvance={(instruction) => {
-            setSendError(null)
-            submit(instruction)
-          }}
-          onOpenWorkbench={activeThread.projectId ? () => props.onOpenWorkbench(props.activeSessionId) : undefined}
-          onError={(msg) => setSendError(msg)}
-        />
-      ) : null}
       {/* 继续调整却没选目标：同一套提示条，两个出路并排 —— 去工作台圈定，或确认整片改 */}
       {sessionDraft.draft.continuationScopeMode === 'target_required' && !sessionDraft.draft.targetSnapshot && (
         <div className="cv3-notice cv3-scope-note" data-tone="warn" role="status">

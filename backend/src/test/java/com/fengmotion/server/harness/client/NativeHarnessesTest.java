@@ -115,6 +115,67 @@ for line in sys.stdin:
         assertTrue(Duration.ofNanos(System.nanoTime() - start).toSeconds() < 6, "Probe must actually time out");
     }
 
+    @Test void codexAndClaudeResumeExistingSessionsAndFallbackCleanly() throws Exception {
+        var codex = adapter("codex", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/resume':
+  if p.get('threadId')=='thr-ok':
+   print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-ok'}}}),flush=True)
+  else:
+   print(json.dumps({'id':f['id'],'error':{'code':-32000,'message':'thread not found'}}),flush=True)
+ if m=='thread/start':
+  print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-fresh'}}}),flush=True)
+ if m=='turn/start':
+  txt=p['input'][0]['text']
+  print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'echo:'+txt}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'completed'}}}),flush=True)
+""");
+        var resumed = codex.runCreationSession(new NativeHarnesses.Selection("codex", "a", null), dir,
+                "继续", "完整回退上下文", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, "thr-ok");
+        assertTrue(resumed.resumed());
+        assertEquals("thr-ok", resumed.sessionId());
+        assertEquals("echo:继续", resumed.answer());
+
+        var fallback = codex.runCreationSession(new NativeHarnesses.Selection("codex", "a", null), dir,
+                "继续", "完整回退上下文", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, "thr-missing");
+        assertFalse(fallback.resumed());
+        assertEquals("thr-fresh", fallback.sessionId());
+        assertEquals("echo:完整回退上下文", fallback.answer());
+
+        var claude = adapter("claude", """
+import sys,json
+has_resume='--resume' in sys.argv
+res_id=sys.argv[sys.argv.index('--resume')+1] if has_resume else ''
+for line in sys.stdin:
+ f=json.loads(line)
+ if f.get('type')=='control_request':
+  print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':f['request_id'],'response':{'models':[{'value':'sonnet','resolvedModel':'sonnet','supportedEffortLevels':['medium']}]}}}),flush=True)
+ if f.get('type')=='user':
+  txt=f['message']['content'][0]['text']
+  if has_resume and res_id=='cl-bad':
+   print(json.dumps({'type':'result','is_error':True,'result':'session expired'}),flush=True)
+   break
+  sid=res_id if has_resume else 'cl-new-1'
+  print(json.dumps({'type':'assistant','session_id':sid,'message':{'content':[{'type':'text','text':'cl:'+txt}]}}),flush=True)
+  print(json.dumps({'type':'result','session_id':sid,'is_error':False,'result':'cl:'+txt}),flush=True)
+""");
+        var clResumed = claude.runCreationSession(new NativeHarnesses.Selection("claude", "sonnet", null), dir,
+                "继续", "回退上下文", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, "cl-ok");
+        assertTrue(clResumed.resumed());
+        assertEquals("cl-ok", clResumed.sessionId());
+        assertEquals("cl:继续", clResumed.answer());
+
+        var clFallback = claude.runCreationSession(new NativeHarnesses.Selection("claude", "sonnet", null), dir,
+                "继续", "回退上下文", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, "cl-bad");
+        assertFalse(clFallback.resumed());
+        assertEquals("cl-new-1", clFallback.sessionId());
+        assertEquals("cl:回退上下文", clFallback.answer());
+    }
+
     static class Listener implements DshSdkSession.Listener {
         final StringBuilder text;
         Listener(StringBuilder t) { text=t; }

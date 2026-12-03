@@ -101,13 +101,8 @@ test('Live-First：尚无成片 MP4（viewedPreview=null）但实时预览就绪
   assert.doesNotMatch(html, /等待第一份画面/)
 })
 
-test('dispatchToMultiStepWorkflow 选中外部多步技能时自动绑定并原样提交用户要求到第 1 步', async () => {
+test('dispatchToMultiStepWorkflow 选中外部多步技能时只同步绑定工作流，交由自然持久会话执行而不劫持进硬步骤', async () => {
   const calls = []
-  const initialState = {
-    projectId: 'p1', workflowId: 'wf-1', skillId: 'pkg.music', integrationRevision: 6, revision: 1, activeRequestId: null,
-    canRender: false,
-    steps: [step('s0-setup', '准备环境', 'pending', { checkpoint: true }), step('s1-listen', '听懂这首歌', 'pending', { checkpoint: true })],
-  }
   const result = await directorDispatch.dispatchToMultiStepWorkflow({
     projectId: 'p1',
     text: '用这首歌做深夜都市爱情 MV',
@@ -120,19 +115,16 @@ test('dispatchToMultiStepWorkflow 选中外部多步技能时自动绑定并原�
         calls.push(['syncBySkill', sid])
         return { workflowId: 'wf-1', workflowName: 'music-mv工作流', skillId: sid, name: 'music-mv', source: 'x', commitSha: 'a', skillPath: 'SKILL.md', packageId: 'pkg', boundAt: '', integrationRevision: 6 }
       },
-      getWorkflow: async () => initialState,
+      getWorkflow: async () => { throw new Error('chat entry should not force single-step ledger lock') },
       getCandidate: async () => null,
-      run: async (_pid, input) => {
-        calls.push(['run', input.stepId, input.instruction, input.sessionId, input.userMessageId])
-        return { ...initialState, revision: 2, activeRequestId: input.requestId }
-      },
+      run: async () => { throw new Error('chat entry should not hijack into POST /skill-workflow/run') },
       ensureGenericWorkflow: async () => { calls.push(['generic']); return undefined },
     },
   })
-  assert.equal(result.routed, true)
-  assert.equal(result.kind, 'started')
-  assert.ok(result.activeRequestId)
-  assert.deepEqual(calls, [['syncBySkill', 'pkg.music'], ['run', 's0-setup', '用这首歌做深夜都市爱情 MV', 'sess-1', 'msg-1']])
+  assert.equal(result.routed, false)
+  assert.equal(result.workflow?.id, 'wf-1')
+  assert.equal(result.workflow?.revision, 6)
+  assert.deepEqual(calls, [['syncBySkill', 'pkg.music']])
 })
 
 test('dispatchToMultiStepWorkflow 未选技能或切回自动/不用技能时解绑技能并绑定通用工作流；内置技能绑定自身工作流；不劫持局部框选', async () => {

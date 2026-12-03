@@ -60,6 +60,26 @@ public class CreateAgentRunner {
     private final ThreadLocal<java.util.function.Consumer<String>> phaseSink = new ThreadLocal<>();
     /** 本线程这一轮创作的思考/工具过程记录器；不属于创作作业时为 null。 */
     private final ThreadLocal<ActivitySink> activitySink = new ThreadLocal<>();
+    /** 本线程持久原生会话上下文（由 SourceDraftService 在自然对话创作时注入）；为 null 时沿用无状态单次会话。 */
+    private final ThreadLocal<PersistentSession> persistentSession = new ThreadLocal<>();
+
+    public record PersistentSession(Path projectRoot, String chatSessionId, String resumePrompt) { }
+
+    /**
+     * 在本线程执行期间绑定持久原生会话上下文，使 DSH / Claude Code / Codex 在同一对话内跨轮原生 resume。
+     */
+    public <T> T withPersistentSession(Path projectRoot, String chatSessionId, String resumePrompt,
+                                       java.util.function.Supplier<T> body) {
+        if (projectRoot == null || chatSessionId == null || chatSessionId.isBlank()) {
+            return body.get();
+        }
+        persistentSession.set(new PersistentSession(projectRoot.toAbsolutePath().normalize(), chatSessionId, resumePrompt));
+        try {
+            return body.get();
+        } finally {
+            persistentSession.remove();
+        }
+    }
 
     interface ActivitySink {
         void onThinking(String text);
@@ -186,12 +206,14 @@ public class CreateAgentRunner {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_unreadable", "无法读取当前工程，创作尚未开始");
         }
 
-        String instruction = buildInstruction(intent, resources, references.resolveCandidates(projectRoot, intent),
+        String candidates = references.resolveCandidates(projectRoot, intent);
+        String instruction = buildInstruction(intent, resources, candidates,
                 Files.isRegularFile(projectRoot.resolve("skill-guide.md")),
                 com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot), shotTimeline);
         if (!shotTimeline && firstRound(projectRoot, intent)) instruction = firstRoundNote(intent) + instruction;
+        String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, candidates);
         Instant startedAt = Instant.now();
-        String reply = ask(projectRoot, instruction, images, onProgress);
+        String reply = ask(projectRoot, instruction, resumedInstruction, images, onProgress);
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();
 
         /* 判断 agent 到底动没动工程：没改动就如实说，不要假装完成。
@@ -446,12 +468,51 @@ public class CreateAgentRunner {
         return java.util.List.of(new DshSdkSession.InlineImage(data, png ? "image/png" : "image/jpeg"));
     }
 
-    private String ask(Path workdir, String instruction, java.util.List<DshSdkSession.InlineImage> images,
+    /**
+     * 续接原生持久会话时的精简续轮指令（对标 T3 Code）：
+     * Agent 本身已保留前序完整上下文、技能说明书与已产出文件记忆，不再重复灌入历史套壳与首轮模板。
+     */
+    static String buildResumedInstruction(PersistentSession session, ResourceContextBuilder.ResourceContext resources, String candidates) {
+        if (session == null) return null;
+        String userText = (session.resumePrompt() == null || session.resumePrompt().isBlank())
+                ? "请继续推进。"
+                : session.resumePrompt().strip();
+        StringBuilder out = new StringBuilder(userText);
+        if (resources != null && resources.available()) {
+            out.append("\n\n本轮附带/指定的资源（用途不得更改）：\n").append(resources.description());
+        }
+        if (candidates != null && !candidates.isBlank()) {
+            out.append("\n\n").append(candidates.strip());
+        }
+        return out.toString();
+    }
+
+    private String ask(Path workdir, String fullInstruction, String resumedInstruction,
+                       java.util.List<DshSdkSession.InlineImage> images,
                        java.util.function.Consumer<String> onProgress) {
         var selected = selection.get();
+        var ps = persistentSession.get();
+        String harnessKey = (selected != null && selected.nativeEngine()) ? selected.harness() : "dsh-sdk";
+        var existingBinding = ps == null ? java.util.Optional.<CreationAgentSessionStore.Binding>empty()
+                : CreationAgentSessionStore.find(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir);
+
         if (selected != null && selected.nativeEngine()) {
             try {
-                return nativeHarnesses.runCreation(selected, workdir, instruction, images,
+                if (ps != null) {
+                    String resumeId = existingBinding.map(CreationAgentSessionStore.Binding::nativeSessionId).orElse(null);
+                    String primaryPrompt = (resumeId != null && resumedInstruction != null && !resumedInstruction.isBlank())
+                            ? resumedInstruction : fullInstruction;
+                    var result = nativeHarnesses.runCreationSession(selected, workdir, primaryPrompt, fullInstruction, images,
+                            new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
+                            agentTimeout(), ignored -> { }, resumeId);
+                    if (result.sessionId() != null && !result.sessionId().isBlank()) {
+                        CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, result.sessionId());
+                    }
+                    log.info("原生引擎创作完成：harness={} resumed={} session={}", harnessKey, result.resumed(),
+                            result.sessionId() == null ? "none" : result.sessionId());
+                    return result.answer();
+                }
+                return nativeHarnesses.runCreation(selected, workdir, fullInstruction, images,
                         new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
                         agentTimeout(), ignored -> { });
             } catch (IOException | IllegalArgumentException failure) {
@@ -459,21 +520,60 @@ public class CreateAgentRunner {
                 throw AgentFailure.from(failure, true, timeoutSeconds);
             }
         }
+        if (existingBinding.isPresent() && resumedInstruction != null && !resumedInstruction.isBlank()) {
+            String resumeId = existingBinding.get().nativeSessionId();
+            try {
+                String text = askDsh(workdir, resumeId, true, resumedInstruction, images, onProgress, selected);
+                CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, resumeId);
+                log.info("DSH 创作会话续接成功：chatSession={} nativeSession={}", ps.chatSessionId(), resumeId);
+                return text;
+            } catch (ResumeUnavailableException unavailable) {
+                log.warn("DSH 原生会话续接失败（{}），自动降级开启新会话并附完整上下文：chatSession={}",
+                        unavailable.getMessage(), ps.chatSessionId());
+                CreationAgentSessionStore.clear(ps.projectRoot(), ps.chatSessionId());
+            }
+        }
+        String freshId = ps != null
+                ? "fm-create-" + ps.chatSessionId() + "-" + java.util.UUID.randomUUID().toString().substring(0, 8)
+                : "fm-create-" + java.util.UUID.randomUUID();
+        String text = askDsh(workdir, freshId, false, fullInstruction, images, onProgress, selected);
+        if (ps != null) {
+            CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, freshId);
+        }
+        return text;
+    }
+
+    private static final class ResumeUnavailableException extends RuntimeException {
+        ResumeUnavailableException(String message, Throwable cause) { super(message, cause); }
+    }
+
+    private String askDsh(Path workdir, String sessionId, boolean resume, String instruction,
+                          java.util.List<DshSdkSession.InlineImage> images,
+                          java.util.function.Consumer<String> onProgress,
+                          com.fengmotion.server.harness.client.NativeHarnesses.Selection selected) {
         DshProcess process = null;
         /* RC7：初始化完成之前的失败才叫「没启动」；之后的超时原来也报成「无法启动创作 agent」。 */
         boolean initialized = false;
         try {
             process = launcher.startSdk();
             DshSdkSession driver = new DshSdkSession(
-                    process, json, properties.getProvider(), selected == null || selected.model() == null ? properties.getModel() : selected.model(), selected == null ? null : com.fengmotion.server.harness.client.NativeHarnesses.effort(selected, harnesses.listModels("dsh-sdk")));
+                    process, json, properties.getProvider(),
+                    selected == null || selected.model() == null ? properties.getModel() : selected.model(),
+                    selected == null ? null : com.fengmotion.server.harness.client.NativeHarnesses.effort(selected, harnesses.listModels("dsh-sdk")));
             // stderr 必须排空，否则管道写满会阻塞子进程
             process.drainStderr(200, driver::acceptStreamFrame);
 
-            String sessionId = "fm-create-" + java.util.UUID.randomUUID();
-            /* cwd 指向项目目录：agent 看到的是真实文件，
-               也会自动加载该项目里的 AGENTS.md 指引。 */
+            /* cwd 指向项目工作目录：agent 看到的是真实文件，也会自动加载该项目里的 AGENTS.md 指引。 */
             driver.initialize(workdir.toString(), Duration.ofSeconds(20));
             initialized = true;
+
+            if (resume) {
+                try {
+                    driver.resume(sessionId, Duration.ofSeconds(30));
+                } catch (IOException resumeFailure) {
+                    throw new ResumeUnavailableException(resumeFailure.getMessage(), resumeFailure);
+                }
+            }
 
             DshSdkSession.Outcome outcome = driver.prompt(
                     sessionId, instruction, images,

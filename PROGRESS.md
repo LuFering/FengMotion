@@ -6,6 +6,22 @@
 
 ## 当前状态
 
+### 2026-12-03 · 对标 T3 Code 切回持久原生会话（DSH / Claude / Codex Resume），解除硬状态机劫持聊天并移除确认横条补丁
+
+- 架构纠偏背景：复盘 T3 Code（`/opt/t3code-bin/resources/app.asar`）、`music-mv` 原始 `SKILL.md` 与 FengMotion 创作链路后确认，此前每轮以随机 UUID + 临时 `/tmp` 目录起失忆子进程，再由外部 10 步硬状态机强行劫持聊天消息并叠加独立确认横条，属于对错误前提打补丁。现按 T3 Code 范式回归「持久原生会话 + Agent 自主按 `SKILL.md` 推进 + 单入口自然聊天」。
+- 源码已改：
+  - **后端（恒定工作区 + 三引擎原生 Resume + 解除自由聊天硬闸门）**：
+    - `ProjectSourceSnapshots.createStableWorkspace` & `SourceEditSession.openStable`：为持久会话创作提供项目内固定路径工作区（`.fengmotion/agent-workspace`），既保留原子快照写回与乐观锁保护，又使底层引擎跨轮拥有恒定 `cwd`。
+    - 新增 `CreationAgentSessionStore`（`.fengmotion/agent-sessions.json`），按 `(chatSessionId, harness, cwd)` 持久绑定原生会话 ID（切换引擎/对话自动隔离）。
+    - `NativeHarnesses` 新增 `runCreationSession`：支持 Codex `thread/resume` 与 Claude Code `--resume`（原会话失效时自动优雅回退新会话并启用回退上下文）；`CreateAgentRunner` 接入 `withPersistentSession`，DSH 通过 `driver.resume(nativeSessionId)` 续接原会话，续接成功时仅发送干净的本轮用户原话（`buildResumedInstruction`），不再重复灌入 `DirectionContext` 假历史和首轮模板。
+    - `SourceDraftService` & `SkillStepProgress`：移除自然对话创作对 `requireNoIncompleteWorkflowBypass`（`409 skill_workflow_step_required`）的硬阻断；自然会话模式（`strictStepGate = false`）下不再因未写进度报告或用户授权跳停点而抛 `409 skill_progress_step_skipped`，`integrationInstruction` 改为按原始 `SKILL.md` 自身停点与用户自然协作（工作流画布显式单步模式仍保留严格校验）。
+    - 新增 `CreationAgentSessionStoreTest` 并扩充 `NativeHarnessesTest` 覆盖三引擎持久化、稳定 `cwd`、Codex/Claude resume 与自动回退。
+  - **前端（移除 `WorkflowConfirmBar` 补丁，解除聊天硬劫持）**：
+    - 删除 `WorkflowConfirmBar.tsx`、`workflowConfirmModel.ts`、`workflow-confirm-bar.test.mjs`，清理 `ConversationComposerSeat.tsx` 与 `conversation-composer.css` 的确认条代码与样式。
+    - 重构 `directorWorkflowDispatch.ts`：保留技能与工作流绑定同步及通用工作流兜底，彻底停止在聊天入口劫持多步外部技能消息转发至 `POST /skill-workflow/run`；用户发「继续 / 按推荐做 / 改画风 / 你看着办」一律直达同一个持久原生 Agent 会话。同步更新 `tests/director-live-first.test.mjs`。
+- 已通过：后端 7 组定向回归（`CreationAgentSessionStoreTest`、`NativeHarnessesTest`、`SkillStepProgressTest`、`SourceDraftServiceTest`、`SkillWorkflowServiceTest`、`CreationReferenceServiceTest`、`ModuleLayoutTest`）47/47 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 警告 0 错误）、3 组单测（`director-live-first`、`assistant-turn`、`send-request`）25/25 与 `vite build` 通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实跑多轮原生 `resume` 对话推进 `music-mv` 未执行；Linux 桌面安装（JAR SHA-256 `bcfce6f13025f9acfd3f5b06e4ed05d6c5ed1b57245e09c5731904d6c56d86cf`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 对话页显式步骤确认条、重做失败保留已出成果与续轮检索脱壳
 
 - 实测根因：查 `chat_messages`、`backend.log` 与 `workflow-ledger.json` 定位出 3 个问题：① 步骤处于 `awaiting_confirmation` 时，对话页没有任何「确认并进入下一步」入口，前端 `directorWorkflowDispatch` 只能把用户在输入框发的「继续」当成当前步的重做意见发往 `POST /skill-workflow/run`，导致已完成的第 1 步（`s0-setup`）被反复重跑；② 重做 `awaiting_confirmation` 步骤途中遇 provider 异常（`PI_AI_ERROR`）或中止时，`SkillWorkflowService.recordLocked` 直接把步骤改写为 `failed` 并清空 `artifacts`，抹掉了上一轮已经完成且磁盘完好的成果；③ 续轮对话由 `DirectionContext` 在提示前拼接 `## 本会话此前的方向沟通`，导致 `CreationReferenceService.searchQuery` 没脱掉内层 `## 来源技能步骤运行` 外壳，风格检索词再次被系统模板污染。

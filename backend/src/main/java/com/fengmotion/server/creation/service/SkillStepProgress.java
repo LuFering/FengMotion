@@ -23,17 +23,36 @@ public final class SkillStepProgress {
         catch(IOException failure){throw invalid("无法带入上一轮技能进度");}
     }
     public static JsonNode validate(Path workspace,SkillIntegration integration){
+        return validate(workspace, integration, true);
+    }
+
+    /**
+     * 校验技能进度报告。
+     *
+     * @param strictStepGate {@code true} 为显式单步工作流作业（强制报告与防跳步硬闸门）；
+     *                       {@code false} 为自然持久会话模式（仅作可选进度观测，未写或用户授权跳停点时不阻断本轮成果）。
+     */
+    public static JsonNode validate(Path workspace, SkillIntegration integration, boolean strictStepGate) {
         if(integration==null)return null;
-        JsonNode state=read(workspace);
+        JsonNode state;
+        try {
+            state=read(workspace);
+        } catch (ApiException failure) {
+            if (!strictStepGate) return null;
+            throw failure;
+        }
         if(state==null){
-            if(integration.revision()>0&&"checked".equals(integration.status())){
+            if(strictStepGate && integration.revision()>0&&"checked".equals(integration.status())){
                 var waiting=JSON.createObjectNode().put("integrationRevision",integration.revision()).put("stepId",integration.spec().path("steps").path(0).path("id").asText())
                         .put("state","working").put("missingReport",true);
                 waiting.putArray("artifacts");return waiting;
             }
             return null;
         }
-        if(state.path("integrationRevision").asLong(-1)!=integration.revision())throw invalid("技能进度引用了另一份接入说明");
+        if(state.path("integrationRevision").asLong(-1)!=integration.revision()) {
+            if (!strictStepGate) return null;
+            throw invalid("技能进度引用了另一份接入说明");
+        }
         String id=state.path("stepId").asText(),status=state.path("state").asText();
         JsonNode steps = integration.spec().path("steps");
         int currIndex = -1;
@@ -43,9 +62,13 @@ public final class SkillStepProgress {
                 break;
             }
         }
-        if(currIndex < 0||!java.util.Set.of("working","awaiting_user","ready","skipped").contains(status))throw invalid("技能进度的步骤或状态无效");
-        /* 禁止跳步越过未确认的 checkpoint：多步技能不能在一轮里从 s0 直跳到 s7-review:ready。 */
-        if (steps.size() >= 2) {
+        if(currIndex < 0||!java.util.Set.of("working","awaiting_user","ready","skipped").contains(status)) {
+            if (!strictStepGate) return null;
+            throw invalid("技能进度的步骤或状态无效");
+        }
+        /* 禁止跳步越过未确认的 checkpoint：仅在显式单步工作流作业（strictStepGate）下硬拦截；
+           自然持久会话由有记忆的 Agent 按 SKILL.md 自身停点与用户对话推进（含用户说「你看着办」）。 */
+        if (strictStepGate && steps.size() >= 2) {
             JsonNode previous = readPrevious(workspace, integration.revision());
             int prevIndex = -1;
             boolean prevDone = false;
@@ -71,13 +94,32 @@ public final class SkillStepProgress {
                 }
             }
         }
-        if("skipped".equals(status)&&state.path("skippedReason").asText().isBlank())throw invalid("不适用步骤须提供依据，不能直接跳过");
-        if(!state.path("artifacts").isArray()||state.path("artifacts").size()>40)throw invalid("技能进度缺少产物清单");
+        if("skipped".equals(status)&&state.path("skippedReason").asText().isBlank()) {
+            if (!strictStepGate) return null;
+            throw invalid("不适用步骤须提供依据，不能直接跳过");
+        }
+        if(!state.path("artifacts").isArray()||state.path("artifacts").size()>40) {
+            if (!strictStepGate) return null;
+            throw invalid("技能进度缺少产物清单");
+        }
         for(var artifact:state.path("artifacts")) {
-            if(!artifact.isTextual())throw invalid("技能产物路径无效");
-            Path relative=com.fengmotion.server.skill.service.SkillIntegrationValidator.relative(artifact.asText());Path file=workspace;
-            for(Path part:relative){file=file.resolve(part);if(Files.isSymbolicLink(file))throw invalid("技能产物路径不安全");}
-            if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))throw invalid("技能声称产出的文件不存在："+artifact.asText());
+            if(!artifact.isTextual()) {
+                if (!strictStepGate) return null;
+                throw invalid("技能产物路径无效");
+            }
+            Path relative;
+            try {
+                relative=com.fengmotion.server.skill.service.SkillIntegrationValidator.relative(artifact.asText());
+            } catch (RuntimeException badPath) {
+                if (!strictStepGate) return null;
+                throw badPath;
+            }
+            Path file=workspace;
+            for(Path part:relative){file=file.resolve(part);if(Files.isSymbolicLink(file)) { if (!strictStepGate) return null; throw invalid("技能产物路径不安全"); }}
+            if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) {
+                if (!strictStepGate) return null;
+                throw invalid("技能声称产出的文件不存在："+artifact.asText());
+            }
         }
         return state;
     }

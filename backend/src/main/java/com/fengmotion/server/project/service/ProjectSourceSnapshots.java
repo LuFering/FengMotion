@@ -24,6 +24,7 @@ import com.fengmotion.server.common.ApiException;
 @Slf4j
 public class ProjectSourceSnapshots {
     private static final Path DIRECTORY = Path.of(".fengmotion", "source-snapshots");
+    private static final Path STABLE_WORKSPACE = Path.of(".fengmotion", "agent-workspace");
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String LAYOUT_MARKER = ".source-layout";
     static final int MAX_RECOVERY_BYTES = 1_048_576;
@@ -95,6 +96,54 @@ public class ProjectSourceSnapshots {
         } catch (IOException failure) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_workspace_failed",
                     "无法准备元素编辑工作区：" + failure.getMessage());
+        }
+    }
+
+    /**
+     * 在项目下使用恒定路径（{@code .fengmotion/agent-workspace}）准备隔离工作区。
+     *
+     * <p>底层 Agent CLI（DSH / Claude Code / Codex）按 {@code cwd} 索引持久会话；
+     * 固定工作区路径既保持原子快照写回与冲突保护，又让同一项目的多轮对话稳定复用同一原生会话。</p>
+     */
+    public Workspace createStableWorkspace(Path root, String relative, String versionHash) {
+        Path source = resolve(root, relative, versionHash);
+        Path normRoot = root.toAbsolutePath().normalize();
+        Path meta = normRoot.resolve(".fengmotion");
+        Path workspace = normRoot.resolve(STABLE_WORKSPACE);
+        try {
+            if (Files.isSymbolicLink(meta) || Files.isSymbolicLink(workspace)) {
+                throw new IOException("工作区目录不能是符号链接");
+            }
+            Files.createDirectories(meta);
+            if (Files.exists(workspace, LinkOption.NOFOLLOW_LINKS)) {
+                clearChildren(workspace);
+            } else {
+                Files.createDirectory(workspace);
+            }
+            try {
+                for (String name : ProjectSourceLayout.entries(source)) {
+                    Path entry = source.resolve(name);
+                    if (Files.exists(entry, LinkOption.NOFOLLOW_LINKS)) copy(entry, workspace.resolve(name));
+                }
+                String actual = ProjectSourceFingerprint.compute(workspace);
+                if (!versionHash.equals(actual)) throw new IOException("隔离工作区与版本快照不一致");
+                return new Workspace(workspace, true);
+            } catch (IOException | RuntimeException failure) {
+                new Workspace(workspace, true).close();
+                throw failure;
+            }
+        } catch (IOException failure) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_workspace_failed",
+                    "无法准备持久创作工作区：" + failure.getMessage());
+        }
+    }
+
+    private static void clearChildren(Path dir) throws IOException {
+        if (dir == null || !Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var children = Files.list(dir)) {
+            for (Path child : children.toList()) {
+                deleteTree(child);
+            }
         }
     }
 
@@ -249,14 +298,21 @@ public class ProjectSourceSnapshots {
 
     public static final class Workspace implements AutoCloseable {
         private final Path path;
+        private final boolean keepRootDir;
 
-        private Workspace(Path path) { this.path = path; }
+        private Workspace(Path path) { this(path, false); }
+
+        private Workspace(Path path, boolean keepRootDir) {
+            this.path = path;
+            this.keepRootDir = keepRootDir;
+        }
 
         public Path path() { return path; }
 
         @Override public void close() {
             try {
-                deleteTree(path);
+                if (keepRootDir) clearChildren(path);
+                else deleteTree(path);
             } catch (IOException | UncheckedIOException failure) {
                 log.warn("元素编辑临时工作区清理失败：{}", path, failure);
             }
