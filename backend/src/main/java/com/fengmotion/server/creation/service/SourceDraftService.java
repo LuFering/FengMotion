@@ -69,22 +69,19 @@ public class SourceDraftService {
         }
         boolean usePersistentSession = step.isEmpty() && request.sessionId() != null && !request.sessionId().isBlank();
         try (var workspace = usePersistentSession
-                ? SourceEditSession.openStable(snapshots, root, request.sourceHash())
+                ? SourceEditSession.openDirect(snapshots, root, request.sourceHash())
                 : SourceEditSession.open(snapshots, root, request.sourceHash())) {
-            /* 截帧自检硬上限：写在副本 .fengmotion 下，不进指纹、不写回；修改类任务额度更少。 */
+            boolean direct = workspace.isDirect();
+            /* 截帧自检防死循环上限：直接持久会话放宽为 16 次，不卡死复杂创作；传统单步/副本沿用原配置。 */
             boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
-            StillsBudget.write(workspace.path(), StillsBudget.limit(edit));
+            StillsBudget.write(workspace.path(), direct ? 16 : StillsBudget.limit(edit));
 
-            /* 项目笔记（需求确认、调研笔记、决定记录……）带进副本，跑完把改过的写回项目根：
-               技能流程靠这些文件跨轮衔接，副本一关就丢等于每轮从头来。 */
-            var notes = ProjectNotes.copyIn(root, workspace.path());
-            /* 先解析本轮技能计划（只读项目配置与技能目录，不依赖副本内容），判断是否为外部技能工作区：
-               不仅 10 步步骤工作流，对话页里绑定/指定的外部技能（如 music-mv）以及已有外部技能产物的项目，
-               都必须跨轮同步 mv/、sketches/、character-sheet.png 等非源码工作目录，避免副本关闭或超时把成果清空。 */
+            /* 项目笔记与外部技能工作目录：直接工作模式下原地读写零搬运，仅隔离副本模式才需要拷进拷出。 */
+            var notes = direct ? null : ProjectNotes.copyIn(root, workspace.path());
             var plannedSkill = SkillBrief.plan(request.skill(), root, skills);
             boolean externalSkill = plannedSkill.chosen() != null && !plannedSkill.chosen().builtin();
             boolean useSkillWorkspace = step.isPresent() || externalSkill || SkillWorkspaceFiles.hasManagedFiles(root);
-            var skillFiles = useSkillWorkspace ? SkillWorkspaceFiles.copyIn(root, workspace.path()) : null;
+            var skillFiles = (!direct && useSkillWorkspace) ? SkillWorkspaceFiles.copyIn(root, workspace.path()) : null;
             /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；先解出接入说明，
                以便判断是否为 native-page 工作流（决定上传素材描述是否注入 Remotion 强指令）。 */
             var skillPlan = SkillBrief.recommend(
@@ -132,13 +129,16 @@ public class SourceDraftService {
             if (requirements.keepsDuration()) requirements = requirements.withBaseline(baseline(workspace.path(), metaReader));
             if (!requirements.isEmpty()) RequirementChecks.writeRequirements(workspace.path(), requirements);
 
-            String workspaceNote = useSkillWorkspace
+            String workspaceNote = direct
+                    ? "\n你当前直接在项目根目录工作，所有源码、笔记、音频、歌词及技能工作目录（如 mv/、styles/、sketches/、character-sheet.png 等）的改动都会就地持久保留。"
+                    + (useSkillWorkspace ? "制作过程中产出的角色设定图、风格样图或场景自检图（写入 sketches/、character-sheet.png、mv/ 等位置）会实时呈现在工作台。" : "")
+                    : (useSkillWorkspace
                     ? "\n本轮在独立工作稿副本中执行。除平台源码目录（src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/JSON）与根目录 .md 笔记外，"
                     + "本技能在项目根下新建的工作子目录与中间产物（如 mv/、sketches/、character-sheet.png、evidence/、fixtures/、lib/、kit/、fonts/、voice/、out/、renders/、covers/、reference-uploads/、lyrics.srt 等）也会跨轮完整保留。"
                     + "制作过程中每产出一张角色设定图、风格样图或场景自检图（写入 sketches/、character-sheet.png、mv/ 等位置），前端工作台都会实时展示给用户观看。"
                     + "不要操作原项目绝对路径。"
                     : "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
-                    + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。";
+                    + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。");
             String scopedInstruction = instruction + SkillBrief.instructionBlock(skillPlan)
                     + integrationInstruction(integration, step.isPresent())
                     + stepInstruction(step.orElse(null), stepInputs, nativePage)
@@ -172,82 +172,28 @@ public class SourceDraftService {
             long elapsed = outcome.elapsedMs();
             RequirementChecks.Result checks = null;
             if (!requirements.isEmpty() && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
+                // 只记录客观核对结果，不再背着用户偷偷发起多轮隐藏回灌重跑
                 checks = verify(workspace.path(), requirements, metaReader);
-                if (checks.hasMissing()) {
-                    /* 有「未找到」项：把清单回灌给 Agent 补一轮（只此一次，自检额度沿用本轮剩余）。 */
-                    log.info("需求核对未满足，回灌补齐：project={} 缺={}", projectId, checks.missing());
-                    var followUp = ask(agent, shotTimeline, workspace.path(),
-                            RequirementChecks.followUpInstruction(checks) + workspaceNote, resources, null, projectId, request);
-                    requireRunning();
-                    if (followUp.reply() != null && !followUp.reply().isBlank()) reply = followUp.reply();
-                    elapsed += followUp.elapsedMs();
-                    checks = verify(workspace.path(), requirements, metaReader).withFollowUp();
-                }
                 log.info("需求核对：project={} 通过 {}/{} 缺={} 无法核对={}", projectId, checks.passed(), checks.total(),
                         checks.missing(), checks.unverifiable());
             }
-            /* 出片前的可渲染性检查：Agent 改过工程、这轮要出片才做。在写回之前、同一份副本里检查，
-               回灌修好的代码随这次写回一起进项目。检查不占 Agent 的自检次数（见 RenderCheck）。 */
+            /* 出片前的可渲染性检查：仅做客观检查并记录结果，不再背着用户静默触发隐藏二次/三次重跑。 */
             RenderCheck.Result renderCheck = null;
-            /* RC8：检查目录删除前量好亮度与颜色边界，留给下面的抽样检查。 */
             var audited = new java.util.concurrent.atomic.AtomicReference<java.util.List<FrameAudit.Frame>>(java.util.List.of());
             java.util.function.Consumer<Path> measure = dir -> audited.set(FrameAudit.measureAll(dir));
             if (renderProbe != null && !request.draftOnly()
                     && !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()))) {
                 renderCheck = RenderCheck.run(renderProbe, workspace.path(), measure);
                 requireRunning();
-                if (renderCheck.failed()) {
-                    /* 渲染不了：把精简报错回灌给 Agent 修一次（与需求核对同一做法，只此一次）。 */
-                    log.info("出片前检查未通过，回灌修复：project={} 报错={}", projectId, renderCheck.error());
-                    var fix = ask(agent, shotTimeline, workspace.path(),
-                            RenderCheck.followUpInstruction(renderCheck.error()) + workspaceNote, resources, null, projectId, request);
-                    requireRunning();
-                    if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
-                    elapsed += fix.elapsedMs();
-                    renderCheck = RenderCheck.run(renderProbe, workspace.path(), measure).afterFollowUp(renderCheck);
-                    requireRunning();
-                }
-                log.info("出片前检查：project={} 通过={} 跳过={} 帧={} 耗时={}ms 回灌={}", projectId, renderCheck.passed(),
-                        renderCheck.skipped(), renderCheck.frames(), renderCheck.elapsedMs(), renderCheck.followUp());
+                log.info("出片前检查：project={} 通过={} 跳过={} 帧={} 耗时={}ms", projectId, renderCheck.passed(),
+                        renderCheck.skipped(), renderCheck.frames(), renderCheck.elapsedMs());
             }
-            /* 回灌修过渲染错误：先前读合成规格时同样报错，时长 / 画幅被记成「无法核对」。
-               按修好的代码重新核对一次（只核对，不再回灌），否则通过的片子也会显示「0/2 无法核对」。 */
-            if (checks != null && renderCheck != null && renderCheck.followUp() && renderCheck.passed()) {
-                boolean followed = checks.followUp();
-                checks = verify(workspace.path(), requirements, metaReader);
-                if (followed) checks = checks.withFollowUp();
-                log.info("出片前检查修复后重新核对：project={} 通过 {}/{} 无法核对={}", projectId, checks.passed(), checks.total(),
-                        checks.unverifiable());
-            }
-            /* RC8：相邻异常样本跨度达到 1 秒时回灌一次；抽样不保证中间每一帧都异常。
-               缺帧与低细节留白保留为未确认，不用不完整样本判通过。 */
             if (renderCheck != null && renderCheck.passed()
                     && !FrameAudit.allowsBlack(RequirementChecks.sources(workspace.path(), request.intent()))) {
                 double fps = fpsOf(workspace.path(), metaReader);
                 boolean complete = FrameAudit.complete(audited.get(), renderCheck.frames());
                 var black = complete ? FrameAudit.longestBlack(audited.get(), fps) : null;
-                boolean fixed = false;
-                if (black != null) {
-                    log.info("出片前抽样发现疑似黑屏或空镜，回灌确认：project={} 段={}", projectId, black.label());
-                    var fix = ask(agent, shotTimeline, workspace.path(),
-                            FrameAudit.followUpInstruction(black) + workspaceNote, resources, null, projectId, request);
-                    requireRunning();
-                    if (fix.reply() != null && !fix.reply().isBlank()) reply = fix.reply();
-                    elapsed += fix.elapsedMs();
-                    fixed = true;
-                    audited.set(java.util.List.of());
-                    var again = RenderCheck.run(renderProbe, workspace.path(), measure);
-                    requireRunning();
-                    renderCheck = again.afterFollowUp(renderCheck);
-                    complete = again.passed() && FrameAudit.complete(audited.get(), again.frames());
-                    black = complete ? FrameAudit.longestBlack(audited.get(), fpsOf(workspace.path(), metaReader)) : null;
-                    if (again.passed() && checks != null) {
-                        boolean followed = checks.followUp();
-                        checks = verify(workspace.path(), requirements, metaReader);
-                        if (followed) checks = checks.withFollowUp();
-                    }
-                }
-                checks = RequirementChecks.append(checks, complete ? FrameAudit.check(black, fixed) : FrameAudit.unavailable());
+                checks = RequirementChecks.append(checks, complete ? FrameAudit.check(black, false) : FrameAudit.unavailable());
                 log.info("出片前画面检查：project={} 抽帧={} 完整={} 疑点={}", projectId, audited.get().size(), complete,
                         black == null ? "无" : black.label());
             }
@@ -273,14 +219,23 @@ public class SourceDraftService {
 
             String hash=workspace.apply(()-> { requireRunning();return false; });
             boolean changed=!workspace.beforeHash().equals(hash);
-            /* 源码写回成功（或本轮没改源码）之后再写笔记与技能工作目录：写回冲突时整轮作废，不留半截状态。 */
-            ProjectNotes.writeBack(workspace.path(), root, notes);
-            if (skillFiles != null) SkillWorkspaceFiles.writeBack(workspace.path(), root, skillFiles);
+            /* 源码写回成功（或本轮没改源码）之后再写笔记与技能工作目录；直接工作模式下原地持久，无需搬运。 */
+            if (!direct && notes != null) ProjectNotes.writeBack(workspace.path(), root, notes);
+            if (!direct && skillFiles != null) SkillWorkspaceFiles.writeBack(workspace.path(), root, skillFiles);
             SkillStepProgress.save(root,skillProgress);
             // 来源技能步骤作业：把工作副本路径一并交回（副本 close 后才删），供步骤收尾时归档源快照不收的产物。
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
                     outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck,awaitingSkillDecision);
             } catch (com.fengmotion.server.common.ApiException failure) {
+                if (direct) {
+                    // 直接工作模式下，超时保留现场方便续做；其余取消/失败由 workspace.close() 自动回滚到基线快照
+                    if (AgentFailure.TIMEOUT.equals(failure.getCode())) {
+                        workspace.keepOnClose();
+                        boolean sourceChanged = !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()));
+                        throw sourceChanged ? AgentFailure.kept(failure) : AgentFailure.untouched(failure);
+                    }
+                    throw failure;
+                }
                 if(step.isPresent())throw failure;
                 throw keepDraft(failure, workspace, startHash, root, notes, skillFiles, projectId);
             }

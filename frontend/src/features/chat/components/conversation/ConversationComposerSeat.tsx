@@ -164,22 +164,6 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           }}
         />
       ) : <p className="cv3-compose-note" role="status">{projectPending ? '正在准备当前项目的对话…' : entryCopy.label}</p>}
-      {/* 继续调整却没选目标：同一套提示条，两个出路并排 —— 去工作台圈定，或确认整片改 */}
-      {sessionDraft.draft.continuationScopeMode === 'target_required' && !sessionDraft.draft.targetSnapshot && (
-        <div className="cv3-notice cv3-scope-note" data-tone="warn" role="status">
-          <UiIcon icon={SemIcons.warning} size="sm" className="cv3-notice-icon" />
-          <span className="cv3-notice-text">还没选要改的画面或时间段</span>
-          {activeThread?.projectId && (
-            <button type="button" className="cv3-notice-btn" onClick={() => props.onOpenWorkbench(props.activeSessionId)}>
-              去工作台选
-            </button>
-          )}
-          <button type="button" className="cv3-notice-btn"
-                  onClick={() => { sessionDraft.updateDraft({ continuationScopeMode: 'whole_confirmed' }); setSendError(null) }}>
-            整片修改
-          </button>
-        </div>
-      )}
       {/* 输入框整体使用 LeiBox 官方「Agent 对话输入框」原版实现：
           内部是官方打包产物（自带 React / GSAP / 图标与全部动效），
           不再保留任何自研元素。

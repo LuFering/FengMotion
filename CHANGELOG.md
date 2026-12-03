@@ -4,6 +4,10 @@
 
 ## 未发布
 
+- 全面对标 T3 Code 完成三批架构收敛：
+  - **直接工作 + 统一原生会话**：自然创作与普通聊天「只提问（Plan）」统一直接在真实项目目录运行（配合开工前基线快照安全网，只读违约/失败/取消自动一键还原），彻底打通提问与修改共用的持久原生会话记忆；同时解除前端 `target_required` 对输入框的硬锁拦截。
+  - **大幅减负与去静默套娃**：项目 `AGENTS.md` 瘦身至高信噪比 `v22`（篇幅缩减超 60%）；清理外部技能下的 `FIRST_ROUND_NOTE` 正则强插、`decisions.md` 检索考勤打卡、后端 `RequirementChecks`/`RenderCheck`/`FrameAudit` 静默多轮回灌重跑以及 `library.mjs` 警察式时间戳拦截。
+  - **结构化提问工具与热进程会话池**：原生支持 Claude Code `AskUserQuestion` 与 Codex `requestUserInput` 结构化提问直接渲染为交互卡片（兼容历史 `<question-form>`）；新增 DSH 热进程会话池（含协议级 `session/cancel`）与 Codex 长连接热复用，连续多轮对话零冷启延迟、空闲自动回收。
 - 对标 T3 Code 重构创作多轮会话与技能协作模型：通过项目内恒定路径隔离工作区（`.fengmotion/agent-workspace`）与原生会话绑定（`.fengmotion/agent-sessions.json`），打通 DSH（`session/resume`）、Claude Code（`--resume`）与 Codex（`thread/resume`）三引擎跨轮持久会话续接（续接失败自动回退新会话并补完整上下文）；续轮直发干净的用户原话，不再每轮新起失忆进程并用多层历史外壳模拟记忆。
 - 彻底解除聊天入口的多步硬状态机劫持并移除 `WorkflowConfirmBar` 横条补丁：对话页与工作台左栏选中任意外部多步技能（如 `music-mv`）后只同步绑定工作流，统一走自然持久会话由有记忆的 Agent 按原始 `SKILL.md` 自身停点响应「继续 / 按推荐做 / 改画风 / 你看着办」，同时在自然会话模式下放开后端 `409 skill_workflow_step_required` 与 `skill_progress_step_skipped` 误杀（工作流画布显式单步模式保留不变）。
 - 保护待确认步骤的已出成果：对 `awaiting_confirmation` 步骤重做途中若遇异常或中止，不再抹除上一版已完好落盘的成果，而是记录失败历史并自动回退保留待确认状态与原产物；同时修复续轮对话前置 `## 本会话此前的方向沟通` 导致风格库检索词未能剥离 `## 来源技能步骤运行` 外壳的问题。

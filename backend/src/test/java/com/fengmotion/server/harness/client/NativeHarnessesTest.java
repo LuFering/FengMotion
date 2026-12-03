@@ -174,6 +174,50 @@ for line in sys.stdin:
         assertFalse(clFallback.resumed());
         assertEquals("cl-new-1", clFallback.sessionId());
         assertEquals("cl:回退上下文", clFallback.answer());
+        codex.shutdownPools();
+    }
+
+    @Test void codexReusesWarmChannelAndCapturesStructuredUserQuestions() throws Exception {
+        var codex = adapter("codex", """
+import sys,json
+init_count=0
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize':
+  init_count+=1
+  print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/start':
+  print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-warm'}}}),flush=True)
+ if m=='turn/start':
+  txt=p['input'][0]['text']
+  if txt=='ask':
+   print(json.dumps({'id':99,'method':'item/tool/requestUserInput','params':{'questions':[{'id':'style','label':'选画风','type':'radio','options':['霓虹','水墨']}]}}),flush=True)
+  else:
+   print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'warm:'+str(init_count)+':'+txt}}}),flush=True)
+   print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'completed'}}}),flush=True)
+ if f.get('id')==99 and 'result' in f:
+  print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'completed'}}}),flush=True)
+""");
+        try {
+            var r1 = codex.runCreationSession(new NativeHarnesses.Selection("codex", "a", null), dir,
+                    "round1", null, List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, null);
+            assertEquals("thr-warm", r1.sessionId());
+            assertEquals("warm:1:round1", r1.answer());
+
+            // 第二轮命中热进程池，不再重新 initialize/thread/resume
+            var tools = new ArrayList<String>();
+            var listener = new Listener(new StringBuilder()) {
+                @Override public void onToolCall(String id, String n, String a) { tools.add(n + ":" + a); }
+            };
+            var r2 = codex.runCreationSession(new NativeHarnesses.Selection("codex", "a", null), dir,
+                    "ask", null, List.of(), listener, Duration.ofSeconds(5), p -> {}, "thr-warm");
+            assertTrue(r2.resumed());
+            assertTrue(tools.stream().anyMatch(t -> t.startsWith("AskUserQuestion:") && t.contains("选画风")));
+            assertFalse(r2.answer().isBlank());
+        } finally {
+            codex.shutdownPools();
+        }
     }
 
     static class Listener implements DshSdkSession.Listener {

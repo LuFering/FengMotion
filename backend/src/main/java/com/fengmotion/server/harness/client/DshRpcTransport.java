@@ -31,7 +31,17 @@ final class DshRpcTransport {
         return awaitResponse(id, timeout);
     }
 
+    /** 发送无响应的 JSON-RPC 通知帧（用于 session/cancel 等协议级控制）。 */
+    void notify(String method, JsonNode params) throws IOException {
+        var frame = json.createObjectNode();
+        frame.put("jsonrpc", "2.0");
+        frame.put("method", method);
+        if (params != null) frame.set("params", params);
+        channel.writeLine(frame);
+    }
+
     void acceptStreamFrame(JsonNode frame) { streamFrames.add(frame); }
+    void clearStreamFrames() { streamFrames.clear(); }
     JsonNode pollStreamFrame() { return streamFrames.poll(); }
     boolean isAlive() { return channel.isAlive(); }
 

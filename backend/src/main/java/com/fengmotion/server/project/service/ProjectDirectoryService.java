@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v21 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v22 -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -299,450 +299,78 @@ public class ProjectDirectoryService {
         return GENERATED_MARKER + """
                 # 这个项目怎么创作
 
-                你在一个 FengMotion 项目目录里工作。这个项目按 **workflow-v0.1.1 的 Prompt-first**
-                路径创作：先读用户原文，决定画面，再写 Remotion 代码，渲染出来看片、修改。
+                你在一个 FengMotion 项目目录里工作。采用 Prompt-first 路径：**先想清画面，再写代码，渲染验证后修改**。不要把整部片退化成纯文字「场景 JSON」或字幕卡。
 
-                **不要先把整部片写成一份「场景 JSON」。** 那种做法只能表达文字、颜色和时长，
-                画面里没有可看的东西；去掉字幕就什么都看不懂 —— 这不是这个项目要的片子。
+                ## 创作依据
 
-                ## 创作依据（先读这些）
+                - `prompt.original.md`：用户原始需求（逐字保存，不要改写）。
+                - `corrections.md`：后续纠正（较新的优先）；`decisions.md`：关键决定；`resources-in-use.md`：本轮指定资源的路径、用途与音频节拍/字幕信息（**不要自行更改用途**）。
 
-                - `prompt.original.md`：用户原始需求，**逐字保存，不要改写**。这是创作依据。
-                - `corrections.md`：用户后续纠正，较新的优先。
-                - `decisions.md`：已确认或已推翻的关键决定。
-                - `references/`：用户提供的参考与素材。
-                - `qa/passes/`：每轮渲染与观察记录。
+                ## 对齐方向与提问
 
-                原文与摘要冲突时以原文为准。看不懂需求就先问，不要自己编一个。
-
-                ## 先对齐方向（首轮、需求模糊时先沟通，不要直接开做）
-
-                用户常只说一句「用这首歌做个视频」「给我的耳机做个宣传视频」。直接开做，方向多半不是对方要的，
-                还白等好几分钟。所以**这部片的第一轮**（项目还没有 `src/`，且指令里没有「本会话此前的方向沟通」），
-                先判断需求是否已经定下这五件事：用途/平台与画幅、时长、风格调性、核心信息/文案、素材怎么用。
-
-                - **缺两项及以上关键决定 → 这一轮只沟通，不写工程**：不要跑起步命令，不要改 `src/`、`public/`、
-                  `film.config.json`。先读 `resources-in-use.md`（里面有音乐的节拍/情绪、图片内容、口播内容等分析），
-                  用两三句话说出你对素材和需求的理解，再给一张提问表单，最后加一句：
-                  「也可以直接回复『直接做』，我按推荐方案开始。」
-                - **平台/画幅、时长是必须已知项**：用户原话里没写其中任何一项，就算其他都很清楚，也先问（按技能做时用技能自带的问询题，
-                  题里必须含画幅与时长）。不要默认横屏，也不要自己定时长就开做。
-                - **需求已足够具体**（画幅与时长都写明了，其他决定大部分写明、缺的能按常识补）→ **不要问，直接做**。
-                  用户明确说「直接做」「你决定」「不用问」时也直接做，在 `decisions.md` 写下你定的画幅与时长。
-                - 只在首轮、或用户明显改方向时问；用户答过以后不要再盘问。用户提交了表单、回复「直接做」或选了样张，
-                  **这一轮必须开始制作**，没答的项按你推荐的方案定，并在 `decisions.md` 记下取了哪个方向。
-
-                提问表单写在回复正文里（只能用这个格式，前端会渲染成可点选的卡片）：
+                - 需求明确或用户说「直接做 / 你看着办」时直接制作；当画幅、时长、画风等关键决定缺失且会显著改变成片方向时，先简短沟通再动手。
+                - 需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
 
                 ```
                 <question-form id="direction" title="先定个方向">
                 {"questions":[
-                  {"id":"style","label":"想要哪种感觉？","type":"radio","options":["卡点快剪：跟着鼓点切画面（推荐）","氛围慢镜：大字+缓推，突出情绪","歌词字幕型：逐句歌词跟唱"]},
-                  {"id":"format","label":"发在哪里？","type":"radio","options":["抖音/视频号竖屏 9:16（推荐）","B 站/官网横屏 16:9","小红书 3:4"]},
-                  {"id":"note","label":"还有什么要补充的？（选填）","type":"textarea","placeholder":"比如要出现的文字、品牌色、必须用到的画面"}
+                  {"id":"style","label":"想要哪种感觉？","type":"radio","options":["电影感霓虹夜景（推荐）","手绘水彩绘本"]},
+                  {"id":"format","label":"发在哪里？","type":"radio","options":["抖音/视频号竖屏 9:16（推荐）","横屏 16:9"]},
+                  {"id":"note","label":"还有什么要补充的？（选填）","type":"textarea","placeholder":"比如必须出现的画面或避雷项"}
                 ]}
                 </question-form>
                 ```
 
-                - 2–4 个问题，`type` 只用 radio / checkbox / select / text / textarea；JSON 必须合法。
-                - 选项要具体、贴合这次的素材（写出画面怎么做，而不是「简约 / 大气」这种空词）；
-                  每题把推荐项放第一个并在末尾标「（推荐）」，界面会默认选中它。
-                - 最后一题是开放补充框（textarea，选填）。时长没定时可以问，也可以按素材给推荐（如「按音乐前 30 秒」）。
+                - 可选做 2–3 张方向样张放 `sketches/01/`（用 `%s` 出图并写 `sketches/01/sketches.json`）；没生成 `sketches.json` 时不要在回复里提样张。
 
-                **方向样张（建议做）**：提问的同时，可以做 2–3 张不同方向的静帧，让用户看图选。样张不出视频、
-                不登记版本、不算改工程，只能放在 `sketches/01/` 目录里（不要放进 `src/`、`public/`）：
+                ## 技能与原生页面优先原则
 
-                1. 写 `sketches/01/index.tsx`：`registerRoot` 注册一个 id 为 `Sketches` 的 Composition
-                   （尺寸用推荐画幅，`durationInFrames` 等于样张数，fps 30）；第 N 帧画第 N 个方向的**代表画面**
-                   （用 `useCurrentFrame()` 选方向，画面直接是成品状态，不要做入场动画）。可以用 `@fengmotion/kit`，
-                   用户图片用 `staticFile('uploads/<文件名>')`。
-                2. 在项目目录执行（一次出全部样张，占一次自检次数；样张阶段不要再截别的帧）：
-
-                   ```bash
-                   %s
-                   ```
-
-                   `--stills` 写 `0,1,2`（几张写几个），输出 `sketches/01/frame-00000.png` 这样的文件。打开看一眼，
-                   有明显错位就改一次再出；**整个样张阶段控制在 2 分钟内**，出不来就只发提问表单，不要反复试。
-                3. 写 `sketches/01/sketches.json`，后端据此把样张显示给用户：
-
-                   ```json
-                   [{"id":"beat","label":"卡点快剪","description":"跟着鼓点硬切，黑底大字闪现","file":"frame-00000.png"}]
-                   ```
-
-                   `id` 用小写字母/数字/短横线；`file` 是同目录下的 PNG；`label` 与表单里对应选项的说法一致。
-                   用户点「用这个方向」时会发来 `[sketch — <id>]` 开头的消息。
-
-                回复里只写理解、表单和那一句「直接做」提示；不要描述样张怎么渲染、文件放在哪。
-                **这一轮没有写出 `sketches/01/sketches.json`，回复里就不要提样张、「看图选」「几版画面」**：
-                界面只在真的收到样张时才显示图片卡，说了没有会让用户以为东西丢了。
-
-                ## 按技能做时的约定
-
-                ### 原生 HTML / Canvas / DOM / React / GSAP 技能（专用分支，优先于下方通用适配）
-
-                技能原生交付物是网页、Canvas、DOM、SVG、React 组件或 GSAP 时间轴时，**保留它的原生页面和镜头**，
-                不要把整片强制移植成 Remotion 镜头。先读技能原文和它的 `references/`、`template/`、`scripts/`、
-                音效素材与检查清单；可复用的模板、脚本、音效和验收项按技能与其许可保留、适配路径并执行，不能因为进入
-                FengMotion 就跳过。缺少运行所需依赖时先用现有共享运行时和浏览器工具核对；不能装缺失依赖时如实报告，
-                不要静默改成另一条能力路线，也不要说页面已由用户界面制作。
-
-                - 原生页面与资源放 `public/native/<主题>/`，适配器与制作辅助源码放 `src/native/<主题>/`。两处都进入当前工程
-                  的源码指纹和版本快照。不要改写导入页面；只添加必要的局部 adapter 或桥接入口。
-                  先用平台接入工具生成两棵目录与 `NativeScene.tsx`（在项目目录执行；尖括号替换成真实路径/主题，
-                  `--audio` 换成用户母带；无音轨时去掉该参数并如实说明）：
-
-                  ```bash
-                  %s
-                  ```
-
-                  工具保留原生源码，生成可导入的 `src/native/<主题>/NativeScene.tsx` 和 `adapter.ts`，不改工程入口。
-                  把 `NativeScene` 挂到现有 Composition；原项目只有 React/GSAP 源码、尚未生成浏览器 HTML 时，
-                  先按原技能的构建脚本与现有依赖生成 HTML，缺依赖就明确说明，工具不会假装已构建。
-                  原生构建可给接入工具 `--build-entry build.mjs --build-output dist`：工具在`.cache/native-build/`临时目录
-                  使用共享node_modules完成构建（此目录不进快照），不会污染原产品源码；不要在src/public中创建依赖链接。
-                  新的页面用`--driver-file`读取独立接入说明；旧`--profile`仅作兼容快捷项。后续修改以`src/native/<主题>/source`作为`--source`重建；原adapter、wrapper与音轨会保留。
-                  新的外部源码替换同主题时显式传`--update`；不能重新初始化丢掉上一版。
-                - 用 v2 的 `NativeFilm` 包装原页面：`<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />`。
-                  按原页面明确选择 `renderAt` 或 `seek`，时间单位也须明确。music-mv 的 renderAt、wallstreet 和 guizang 的 seek 均为秒；
-                  平台从帧号计算毫秒再按 `timeUnit="seconds"` 转换。页面侧 adapter 可写在 `src/native/`，用 `adapterScript` 注入。
-                  Promise 完成前要完成 React/Canvas/DOM/GSAP 更新；就绪失败、缺 handler、seek 异常或超时都要报错，不能假成功。
-                - 已知原生来源优先适配原入口：music-mv 使用 `--profile music-mv`，wallstreet 使用 `--profile wallstreet-seek`，
-                  guizang 使用 `--profile guizang`。分别等 sceneReady、ready、__filmReady；其他页面选custom并显式指定handler/time-unit。
-                  保留Canvas/DOM/真实 React 组件和GSAP镜头；内容依据用户题材，不套成示范片。
-                - 原生页面必须从实际播放使用的分段/字幕数据导出 `window.fengmotionTimeline`（对象或异步函数），格式见v2 README。
-                  schemaVersion=1、timeUnit="seconds"、durationSeconds、tracks[{id,name,clips[{id,name,kind,start,duration}]}]。
-                  同轨片段不重叠，时间必须与实际seek逻辑一致；Canvas内部图元不是独立图层，不凭计划或文案猜造可编辑元素。
-                  NativeFilm将其登记进实时与成片轨道；缺少分段时只能显示完整原生画面，不得把“视频能播”当作轨道接入完成。
-                  音轨由根Composition的Audio自动采集；已混成母带的音乐/音效不能虚构为可单独编辑的音频轨。
-                - `NativeFilm` 的 iframe 只开 `allow-scripts`，不允许 `allow-same-origin`；桥接页的 `connect-src` 禁止 API 网络请求，
-                  iframe 自己的 localStorage/sessionStorage 仅为隔离的易失存储。不要扩大 sandbox 权限、不要连接真实 API；
-                  页面所需脚本、字体、图片与媒体作为本地资源，必须用 CDN 时只在 `assetOrigins` 列资源 origin。
-                - 原生技能的原配字体优先：下方通用技能的“不下载字体”规则不适用于此分支。原仓未附带的字体，按源README从官方来源
-                  获取许可允许使用的文件，放入本项目public/native并记录来源和许可。Wallstreet的MiSans、阿里妈妈数黑体、Bebas Neue、
-                  Montserrat须先准备再等字体ready；不要把源kit的字体声明静默改成系统字体。确实取不到时明确报告并保留失败原因。
-                - HTML 自带的音效、`<audio>`、`<video>` 与 WebAudio 会静音。最终音乐/口播统一在 Remotion 根 Composition 上
-                  显式挂 `<Audio src={staticFile('uploads/<母带音轨>')} />`；母带可以是用户音频、原技能配音/合成配乐和音效混音的真实产物，
-                  必须先落盘并核对来源。不得依赖 iframe 内音频，预览与成片才会同一时间轴。
-                - 自检至少真实渲染首帧、中间帧、末帧，核对 bridge readiness、异步 seek、无 handler/seek 异常路径，并确认母带来自
-                  Composition 的显式 `<Audio>`。原生多步技能自带的草图拼图、接触表与节奏核验脚本（如 `render_frames.mjs`、`contact_sheet.py`、`video_rhythm.py`）
-                  按技能原文步骤正常执行，不受下方通用技能 Remotion 截帧限制，也无需为它硬写用不上的 Remotion `lookdev-brief.md` / `film-plan.md`。
-                  不要只跑 jsdom、手工做几张图或将静帧证据称作成片审片。
-
-                ### 其他通用 skill
-
-                原生页面专用分支不适用时，继续按以下通用 skill 适配规则执行。
-
-                指令里有「可用技能」一节时，技能原文在 `.fengmotion/skills/<目录>/`（只读，references/、template/、
-                scripts/ 都在）。标「（内置）」的（`fm-promo-video` / `fm-music-video` / `fm-talking-video`）是 FengMotion 为本环境改写的
-                工作流，已经按下面的约定写好，**逐步照做，不要跳步**（尤其是问询题、样帧选一、出片前自检清单）。
-                指令里写了「本轮推荐使用 X」时优先用它；不用就在 `decisions.md` 写一行理由。
-                用户导入的技能是为通用 AI 工具写的，它的假设和本项目不完全一样，按下面翻译，**其余照技能原文做**：
-
-                - **路径**：技能说的「工具目录」= 它自己的目录；「输出目录 / 工作区 / 项目目录」= 本项目根目录。
-                  它要求写的 .md（需求确认、调研笔记、旁白稿……）直接写在项目根目录，**下一轮还能读到**；
-                  不要另建 `宣传片/`、`outputs/` 之类的子目录，也不要往技能目录里写东西。
-                - **人工卡点**（先问、选方向、确认、试听拍板）→ 用提问表单或方向样张卡展示真实成果，再停下等待。
-                  制作样张、草图和试片所需的工程修改可以保留，但等待确认时不要自动出整片。
-                  用户已经明确授权的步骤沿用决定，不反复提问；未授权时不要代替用户确认。
-                  有独立接入说明时按其skill-progress约定保存当前步骤，否则把进度与决定写进decisions.md。
-                - **风格样帧**：优先保留技能原本的画法与工具，生成PNG后登记到sketches/01/sketches.json，前端以卡片展示。
-                  不要求为了展示卡片重写成Remotion画法；原技能的对照图、角色设定与关键镜头可以作为真实样张。
-                  样张数量与已授权选择照原技能，平台卡片一次最多4张，更多内容分批展示。
-                - **技能自带的template/工程**：保留源实现和依赖关系，在隔离工作副本接入本项目，不能因平台限制擅自简化效果。
-                  Remotion工程接入现有入口；原生网页使用上方驱动分支。不要在用户原产品仓库里安装或修改依赖。
-                  共享运行时缺少必要包时先报告并解决接入条件，不把手写近似版、换字体、删音效当作能力已完整保留。
-                  来源组件、样式和说明可以复制到工程并按需要适配，保留来源与许可证，依赖一并核对。
-                - **技能脚本、字体与声音**：按原文执行已具备条件的分析、配音、混音、检查步骤。缺工具、模型或服务时明确列出缺项。
-                  不能擅自把配音片变成无声字幕片、把指定字体换成系统字体；替代方案影响用户要求时先让用户决定。
-                  原始技能包只读，运行脚本的输出写在工作副本。允许获取的字体和素材保留来源与许可。
-                - **出片**：统一由本项目后端渲染（见下面「出片」），不要自己用 ffmpeg / remotion render 合成最终视频，
-                  也不要按技能写「导出 4K」「生成网页版」—— 后端只认 `film.config.json` 指向的 Composition。
-                  技能的分辨率要求按本项目画幅改写（竖屏 1080×1920、横屏 1920×1080）。技能的「混音」「配乐」步骤
-                  只用用户上传的音频（`public/uploads/`），没有就跳过并说明。
-                - **自检 / 校验**：技能的校验清单照着核对；通用 Remotion 技能看画面只用本项目的截帧命令（受次数上限约束），
-                  不另跑技能自带的抽帧 / 视频检查脚本（原生 HTML/Canvas 多步技能按上方专用分支照原文脚本执行）。
-                - **流程分轮与多步卡点**：
-                  - **多步外部技能（有接入步骤表与确认卡点，如 `music-mv`、`guizang`、`wallstreet-seek`）**：必须严格按步骤工作流逐关推进，
-                    每轮只完成当前步骤并展示真实阶段产物（听歌/歌词、画风样图、角色设定图、分镜、草图拼图、分幕试片），**严禁跳过未确认的卡点一轮做到出片**。
-                  - **单轮内置流程或无分步卡点的通用技能**：每轮先读上一轮写下的文件（需求确认、决定记录）和「本会话此前的方向沟通」继续推进，
-                    用户已明确确认全部方向后可在同一轮完成本轮交付，不要反复问「可以开始吗」。
-                - **调研**：技能要求联网调研产品时，只用用户给的资料（`prompt.original.md`、上传的图片与文档）；
-                  不要编造参数、价格、用户评价。缺事实就放进提问表单问用户。
-
-                %s
-                ## 工程骨架与依赖（动手写代码前先看）
-
-                **依赖由 FengMotion 共享运行时提供**：`remotion`、`react`、`react-dom`、`@remotion/*`
-                在打包时自动解析，项目里只放源码。**不要** `npm install` / `pnpm` / `yarn`，
-                不要创建或链接 `node_modules`，不要为装依赖写 `package.json` —— 那只会浪费时间，
-                而且装进来的版本和后端渲染用的不一致。
-
-                **新项目还没有 `src/` 时，先执行起步命令**（数字按需求改；在项目目录里执行）：
+                - 指令里有可用技能时，完整读取 `.fengmotion/skills/<目录>/SKILL.md` 及同目录 `references/`、`scripts/`、`templates/`，**按技能原文自身的步骤顺序、停点与用户自然对话推进**（用户说「继续/可以」就顺畅进下一步，说「你看着办」则跳过对应停点）。
+                - **原生 HTML / Canvas / WebGL / GSAP 技能**：保留原生页面、镜头与自带脚本（如 `render_frames.mjs`、`contact_sheet.py`、`video_rhythm.py`），不要强制改写为 Remotion。最终接入平台预览与出片时使用：
 
                 ```bash
                 %s
                 ```
 
-                它写入 `film.config.json`、`src/index.tsx`（注册 Composition）、`src/film.ts`（尺寸/帧率/时长）
-                和 `src/Scene.tsx`（演示从动效组件包导入的占位画面）。`src/Scene.tsx` 第一行有占位标记
-                `fengmotion:starter-placeholder`：**写入真实画面后删掉这一行**。标记还在时，后端认为
-                「还没有画面」，不会出片。已有 `src/` 的项目不要再跑起步命令，直接改现有源码。
+                  用 `<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />` 包装，导出 `window.fengmotionTimeline` 供时间轴展示；iframe 保持只开 `allow-scripts`；最终母带音频统一在根 Composition 用 `<Audio src={staticFile('uploads/<音频>')} />` 挂载。
 
-                `film.config.json` 的约定：
-                - `entry`：入口文件，相对项目根，放在 `src/` 下（通常 `src/index.tsx`）。
-                - `compositionId`：与入口里 `registerRoot` 注册的 `<Composition id>` 完全一致。
-                - `width` / `height` / `fps` / `durationInFrames`：与 Composition 一致；改规格时两处一起改。
-                - `kit`：动效组件包版本（新项目为 `"v2"`），起步命令会写好；通常**不要改它**，没有这个字段时按 v1。
-                  只有旧 v1 工程确实要接原生页面 `NativeFilm` 时，先查 v2 README 并明确记录升级决定，再设为 `"v2"`。
+                %s
+                ## 工程结构与组件（Remotion 路径）
 
-                ## 动效组件包（数据、数字、Logo、卡片、转场优先用它）
-
-                共享运行时自带一套写好、验过的动效组件，导入名固定为 `@fengmotion/kit`（不用安装）：
-
-                ```tsx
-                import {CountUp, BarChart, TextReveal, StaggerIn, FeatureCard, LogoReveal, SceneSequence, SafeArea} from '@fengmotion/kit'
-                ```
-
-                | 组件 | 用途与一行示例 |
-                |---|---|
-                | `CountUp` | 数字滚动：整数/小数/百分号/千分位/万·亿，等宽不抖、不裁切。`<CountUp to={1200000} unit="万" suffix="篇" fontSize={160} />` |
-                | `BarChart` | 柱状图：逐根生长、柱顶数字同步滚动、高亮某根、网格/基线。`<BarChart data={[{label:'2020',value:5.4}]} valueFormat={{decimals:1,suffix:'%%'}} highlightIndex={5} />` |
-                | `LineChart` | 折线图：从左到右画出、数据点与数值依次出现。`<LineChart data={data} valueFormat={{suffix:'%%'}} />` |
-                | `TextReveal` | 文字入场：中文默认按字，也可按词/按行；上浮/淡入/模糊/遮罩。`<TextReveal text="你的想法，值得被记住" fontSize={130} />` |
-                | `StaggerIn` | 子元素依次入场（卡片、列表、图标）。`<StaggerIn stagger={10}>{cards}</StaggerIn>` |
-                | `FeatureCard` | 功能卡片：图标位 + 标题 + 描述，配合 StaggerIn。`<FeatureCard icon="⚡" title="秒速记录" description="…" />` |
-                | `LogoReveal` | Logo 入场：图片（public/ 下的相对路径，如 `uploads/logo.png`）和/或文字标，弹出/缩放/遮罩/擦除。`<LogoReveal text="Inkwell" />` |
-                | `SceneSequence` / `sceneTimeline` | 多镜头串联 + 转场（fade / slide-left / wipe-right / zoom…）；`sceneTimeline(scenes, 转场帧数).total` 就是片长。 |
-                | `SafeArea` / `CenterGrid` / `layoutGuide` | 16:9 与 9:16 安全区（内容默认居中）、等宽网格、字号建议值。 |
-
-                - **数据、数字、Logo、功能卡片、多镜头转场这几类画面，先用组件包**：参数都有默认值，改颜色、字号、时机即可。
-                  自己从零写数字滚动和图表最容易出错（数字被裁一半、终值不准），而且要反复截帧修。
-                - 组件包不够用（特殊图形、质感、运镜）时**照常自己写**，也可以和组件混用。
-                - **参数说明在组件源码里**（每个组件一个 `.tsx`，props 类型上逐项有注释和默认值）：用之前先 `cat` 你要用的那个文件看一眼，
-                  比自己重写快得多。源码目录只读；使用时可将需要的组件与依赖复制到本项目，保留来源：
-                  `%s`
-                - 组件内 `useCurrentFrame()` 相对所在 `<Sequence>` 计时，用 `delay` 调起始时机；`BarChart` 的 `highlightAt` 控制高亮开始帧。
-
-                ## 版面（画面饱满，不要缩在一角）
-
-                - **主体占画面主要区域**：标题、图表、卡片组这类主体应占安全区的大部分（宽度通常 60%%–90%%），
-                  整体居中或按明确的构图对齐。**不要把唯一的内容挤在左上角、只占下半屏，或让一半画面空着。**
-                - 安全区：16:9 左右留约 5%%（1920 宽时 ≈96px）、上下约 8%%（≈86px）；9:16 左右约 7%%、上下约 6%%。
-                  直接用 `<SafeArea>` 包住每一镜的主体即可。
-                - 字号建议（1920×1080）：开场大字 110–150px，镜头标题 64–80px，卡片标题 40–48px，正文 26–34px，注释/数据来源 22–26px；
-                  竖屏按短边等比例换算（`layoutGuide(width, height).type`）。
-                - 多元素用 flex / `CenterGrid` 排布，少用写死的 `left/top` 绝对坐标，免得换尺寸后跑位。
-
-                ## 看几帧自检（不出视频、不登记版本）
-
-                **改完工程、结束这一轮之前，至少跑一次这条命令并打开图片看一眼**（哪怕只截一帧）：
-                没截过帧就交付等于没确认片子能渲染出来 —— 曾经有一轮在模块顶层用了下方才声明的组件，
-                一帧没截就结束，出片时直接报错，用户白等几分钟。这一条不因「改动很小」「很有把握」而省略；
-                自检次数用完时才可以不截（照下面说明结束）。
-
-                也用它确认文字落位、颜色、动画起止，渲染指定帧为 PNG（在项目目录里执行）：
+                - 依赖（`remotion` / `react` / `@fengmotion/kit`）由共享运行时提供，**不要**执行 `npm install` 或在项目里建 `node_modules`。
+                - 新建 Remotion 项目尚无 `src/` 时先跑起步命令：
 
                 ```bash
                 %s
                 ```
 
-                - `--stills` 写逗号分隔的帧号，范围 0 到 durationInFrames-1，一次最多 24 帧；
-                  入口与 composition 从 `film.config.json` 读。输出 `frame-00000.png` 这样的文件，打开图片看即可。
-                - `--out-dir` 用 `qa/passes/NN` 这类目录，不能放进 `src/`、`public/`。
-                - 一次通常 10~60 秒。**不要**自己用 esbuild / webpack / Playwright 打包截帧，也不要 mock remotion。
-                - 命令报错（结果 `ok:false`）说明画面渲染不出来：按报错里的文件和行修好，再截一次确认，不要带着报错交付；
-                - 先想清楚要验证什么再挑帧（开头、动画中段、结尾各一帧通常就够），不必大批量抽帧；
-                  多镜头的片子一轮里每镜挑 1–2 帧，一次看全，而不是一镜一轮。
-                - **看成片，不看代码下结论**：「字幕修好了」「这段有 35 个镜头」「高潮有白闪」这类判断，
-                  必须是你在**那一时刻**截出的帧里亲眼看到的。字幕：挑一个有人说话的时刻（按字幕文件里的 startMs 换帧）截帧，
-                  确认字真的显示、对得上；卡点 / 高潮：在那一段中间截帧，确认不是黑屏、内容在画面里；
-                  用户给了音乐或口播：确认根 Composition 挂了 `<Audio>` 且引用的是 `public/uploads` 下那个文件。
-                  只改了代码、没在对应时刻截帧确认的，不要说「已修好」。
-                - 后端出片前也会按秒试渲染整片：连续 1 秒以上几乎全黑（用户没要黑场）会让你补一轮。
-                - 自检是你的工作过程：看完按结果改画面，**不要在给用户的回复里提**看了几帧、怎么看的。
+                  写完真实画面后删掉 `src/Scene.tsx` 首行的 `fengmotion:starter-placeholder`，确保 `film.config.json` 与 `src/index.tsx` 注册的 `compositionId` 和尺寸/帧率一致。
+                - 数据、数字、Logo、卡片、多镜头转场优先复用 `@fengmotion/kit`（`CountUp`、`BarChart`、`LineChart`、`TextReveal`、`StaggerIn`、`FeatureCard`、`LogoReveal`、`SceneSequence`、`SafeArea`、`CenterGrid`），源码只读参考：`%s`。
 
-                **自检次数是硬限制**（一次 = 跑一次上面的命令，目录用 `qa/passes/01`、`02`…递增）：
-                新建一部片每个任务最多 6 次，修改类任务（小改、圈定范围、精确目标）最多 3 次，计数由截帧命令自己记。
-                成功时结果里的 `stillsBudget.remaining` 是剩余次数；用完后命令不再出帧，退出码为 3，
-                并返回「自检次数已用完：请按现有画面完成，并在回复里说明还有哪些已知问题」。
-                - 通常 2–3 次就够：每次只修看得见的明确问题（裁切、错位、重叠、数字不对、版面空），不为细枝末节反复打磨。
-                - 次数用完就**直接结束**：不要换参数、换目录重试，不要删改 `.fengmotion/` 下的文件，也不要自己搭截图工具绕过；
-                  在最终回复「没做到的地方」里用画面语言写清还差什么（如「结尾 Logo 出现得略早，下一轮可以再调」）。
+                ## 截帧自检与质量底线
 
-                **需求清单**：后端会把用户原话里能逐字核对的项（引号里的文字、数值、时长、画幅）
-                列进指令并写进 `qa/requirements.json`，出片前对照工程逐项核对；有缺失会让你补一轮。
-                自检时除了看好不好看，也要对照这份清单：文字逐字写进画面，
-                「从 0 涨到 1/30」这类要求结尾必须停在 1/30，不要多走。
+                - 交付前至少截关键帧亲眼核对，确保无报错、无黑屏、无字幕重叠/裁切：
 
-                ## 后端接口地址
-
-                下面所有接口都用环境变量 `FENGMOTION_API_URL` 拼地址（形如 `http://127.0.0.1:<端口>/api`）。
-                FengMotion 每次启动端口可能不同，**不要自己猜端口，也不要写死 8080** ——
-                那可能是别的进程，请求会卡住或拿到别处的数据。
-                变量为空说明这次不是由 FengMotion 启动的，接口不可用，如实说明，不要换端口重试。
-
-                ## 创作方式（方法，不是必过门槛）
-
-                下面这些是 workflow-v0.1.1 Prompt-first 的推荐做法，**按项目需要采用，不是每个需求都要走完的流程**。
-                用户明确要求的表达形式、风格或结构，优先于这里的建议。
-
-                - **先想清画面再写代码**：这条片的视觉命题、关键画面、光与镜头是什么？
-                  需要时记进 `lookdev-brief.md`。一句话的简单需求，可能几行代码就够了，不必为此写一份完整 brief。
-                - **能算的先算**：构图、字号、安全区、时长、缓动这些能写成规则的就别靠反复渲染试。
-                  `workflow-v0.1.1/prompt-first/templates/visual-encoding.ts` 是骨架，按需复制，不必强行套用。
-                - **渲染用来验证算不出来的东西**：材质、光、合成、文字实际落位。
-                  不必大批量抽帧；想验证什么，就先说清假设再看对应的帧。
-                - **看片后再改**：需要留痕时把这一轮的渲染与观察记进 `qa/passes/NN/`。
-
-                ## 工作流工具（真实路径，可直接执行）
-
-                workflow-v0.1.1 的校验工具装在下面这个绝对路径下（不是项目目录里，用相对路径找不到）：
-
-                ```
+                ```bash
                 %s
                 ```
 
-                常用的几个（用 `node` 执行，参数一般是项目目录）：
+                - 以上流程和校验工具（位于 `%s`，含 `validate-shot-plan.mjs`）是**按需采用的方法，不是必过门槛**，不必为简单需求强写整套 brief；**用户明确要求优先于流程建议**。
 
-                - `prompt-first/tools/validate-shot-plan.mjs` —— 检查镜头计划是否可执行（Prompt-first 的主校验）
-                - `prompt-first/tools/validate-animatic-review.mjs` —— 检查动画预览与审阅记录是否成对
-                - `gates/tools/validate-gates.mjs` —— 各层 gate 的总校验
-                - `intent/tools/validate-intent.mjs`、`execution/tools/validate-execution.mjs` —— 意图与执行层
+                ## 能力检索与三个资源库
 
-                **它们是判断工具，不是必过门槛**：Prompt-first 不要求每部片都逐层填完这些文件。
-                简单需求几步代码就够了，为了「走完流程」去补一堆用不上的文档是浪费时间。
-                但**只要你写了 `film-plan.md` 这类结构化文件，就该跑对应校验**，
-                别把一份自己都没验过的计划当依据。
+                - 环境变量 `FENGMOTION_API_URL` 指向当前本机后端（**不要自己猜端口，也不要写死 8080**）。
+                - 优先通过 `node .fengmotion/tools/library.mjs search --query "视觉感受"` 与 `read --kind capability --id "ID"` 检索组件、动画、风格库与技能源码（或 `curl -sG "$FENGMOTION_API_URL/retrieval/search" --data-urlencode "q=镜头感" --data-urlencode "limit=8"`，中文查询必须用 `--data-urlencode`）。
+                - 三个资源库接口：
+                  - `curl -s "$FENGMOTION_API_URL/assets?limit=20"`（素材库）
+                  - `curl -s "$FENGMOTION_API_URL/reference-videos?limit=20"`（参考片库）
+                  - `curl -s "$FENGMOTION_API_URL/fx-techniques?limit=100"`（特效库）
+                - 音频节拍与 `public/captions/*.json`（`startMs`/`endMs` 为毫秒）以系统测量结果为准，不要编造。
 
-                ## 能力检索（主工作流和辅助能力并存）
+                ## 出片与回复
 
-                三库（素材/参考片/特效）、已部署的组件/动画/风格库，以及已启用导入技能统一可检索。
-                选定主工作流不会禁用辅助库；主流程定步骤，辅助库提供具体做法，不要把两者当成只能二选一。
-                优先使用本轮工作副本工具：
-
-                ```bash
-                node .fengmotion/tools/library.mjs search --query "需要的组件、动画或风格"
-                node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"
-                ```
-
-                read返回完整入口文本、相关文件清单；按path继续取依赖，nextOffset非空时分页读完。
-                真正采用后用use命令关联实际工程文件及原因，搜索/读到候选不等于采用。
-                也可以通过当前本机API搜索：
-
-                ```bash
-                curl -sG "$FENGMOTION_API_URL/retrieval/search" \\
-                  --data-urlencode "q=镜头快速推近背景被拉开的眩晕感" --data-urlencode "limit=8"
-                ```
-
-                - 中文查询必须用 `--data-urlencode` 传：直接拼进网址，后端会拒绝这个请求。
-                - `q` 写你想要的**视觉感受**，不是库里的术语。说「老电影那种颗粒感」比说「film grain」更容易命中。
-                - `kinds` 可选：`technique`（特效）、`capability`（风格/镜头卡/组件）、`skill`（导入技能原文）、`asset`、`reference`。
-                - 返回 `score` 是相似度（0–1，越大越像），`text` 是命中的原文片段，`id` 是资源标识。
-
-                **什么时候查**：定视觉方向（lookdev）、排镜头计划（film-plan）、需要具体动效写法时。
-                一句话的简单需求查一次就够；没有匹配就写一句「已检索，无匹配」再自己设计。
-
-                **检索不可用时**：响应里 `usable` 为 false，或 `status` 是 `INDEX_NOT_READY`、
-                `DEGRADED_LITERAL_*`（退回字面匹配）时，说明这次没有真正做语义比对。
-                字面匹配有结果仍可读原文使用，但必须标为字面检索；服务失败与真正无匹配不能混为一谈。
-                不要反复重试服务故障；需要换一个具体组件或风格查询时可再次调用工具。在decisions.md记下采用或未采用的具体原因。
-                给用户的回复里最多带一句「这次没能参考素材库」，不要展开解释索引。
-
-                ## 三个资源库（素材 / 参考片 / 特效）
-
-                应用里有三个库，它们**不在项目目录里**，要靠下面的接口取：
-
-                ```bash
-                curl -s "$FENGMOTION_API_URL/assets?limit=20"                    # 素材库
-                curl -s "$FENGMOTION_API_URL/reference-videos?limit=20"          # 参考片库
-                curl -s "$FENGMOTION_API_URL/fx-techniques?limit=100"            # 特效库
-                ```
-
-                **什么时候该去查**：用户说「找个合适的素材」「用手法像某某的片」「加个转场特效」
-                这类没点名具体条目的要求时，**先调上面接口看库里有什么**，再决定用哪个；
-                不要凭空编一个素材名或假装用了某条参考片。
-
-                **用户已经点名给资源时**，本轮的项目目录里有一份 `resources-in-use.md`，
-                里面写了每个资源的绝对文件路径、用途（放进画面 / 仅参考 / 音频 / 资料）与
-                参考片的具体时间区间。**按那份文件用，不要自行更改用途**：
-                「仅参考」的不要去改画面，「用作画面」的必须真的出现在成片里。
-
-                用户上传了音频时，那份文件里该条目带有系统从音频本身测得的节拍（BPM、首拍、
-                逐拍秒数、重拍、段落）。你听不到音乐：卡点时以这些数据为准，不要按经验或用户口述去猜 BPM；
-                切点用 `Math.round(beatSec * fps)` 换成帧号。写明「没有检测到稳定节拍」时，不要编造节拍。
-
-                带人声的音频/视频（或用户上传的 `.srt`）在 `public/captions/` 下有系统生成的字幕：
-                `<资产名>.json` 是 `@remotion/captions` 的 Caption[]（逐字时间），`<资产名>.srt` 是句子级 SRT，
-                用 `fetch(staticFile('captions/<资产名>.json'))` 读取；字幕时间以它为准，不要自己编时间戳。
-                **Caption 的 `startMs` / `endMs` 是毫秒**：换帧用 `Math.round(ms / 1000 * fps)`，不要当成秒直接乘 fps
-                （实测这样写字幕会整片看不见）；自检时截一帧有人说话的画面，确认字幕真的显示出来。
-                写明「转写不可用」或「没有人声」时如实告诉用户。素材画面里已经烧录了字幕时，先抽帧看清它的位置，
-                再决定新字幕放哪里（避开或盖住旧字幕），不要两层字幕叠在一起。
-
-                素材与参考片是真实文件，用 `staticFile()` 引用前要先复制进项目的 `public/`
-                （参考片按需抽帧观察，但成片里不得出现它的画面）。
-                特效是「技法说明 + 做法步骤」，照着它写代码，不是一段可直接调用的组件。
-
-                ## 出片（当前能力的真实边界，别当成全能）
-
-                现在后端只有一个渲染接口，它接受的是**场景 props**：
-
-                ```bash
-                curl -s -X POST "$FENGMOTION_API_URL/projects/%s/renders" \\
-                  -H 'Content-Type: application/json' \\
-                  -d @film.json
-                ```
-
-                `film.json` 形如 `{width, height, fps, backgroundColor, color, scenes:[{id, text, subtitle, color, backgroundColor, backgroundImage, durationSeconds, textAnimation, transition}]}`。
-
-                **这条路径的局限要说清**：它只经共享的 `Film` 组件按字段装配画面，
-                能表达背景图、文字动画和转场，但表达不了复杂的运镜、光、材质与合成。
-                拿它做氛围短片会得到一张张「会动的字幕卡」。
-                所以：**它是验证与兜底手段，不是创作方式**。真正的画面要靠你在本目录里
-                写 Remotion 源码。写完把 `film.config.json` 的 `entry` 指到入口，
-                由后端渲染你的工程（你不需要自己调渲染接口）。
-
-                产物落在本项目 `renders/`，用户能在工作台「产物」页看到并播放。
-
-                ## 最终回复（写给创作者，不是开发者）
-
-                读你回复的是做视频的人，他只关心画面。最后一段回复用画面语言写：
-
-                1. **画面里是什么**：背景、主体、文字、颜色、动作与节奏（如「黑底正中一行白色大字，前 1 秒淡入，之后缓慢放大」）。
-                   小修改只说改到的部分即可。
-                2. **这一版改了什么**：按用户这次的要求说结果，如「圆环线条加粗了一些，颜色和节奏没动」。
-                3. **没做到的地方**：只有用户要求的某一项真的没做到、或做法与要求不同，才平实说一句原因；
-                   都做到了就不写这一条，也不要补「暂无」。
-
-                **回复要与工程一致**：回复里的时间点、秒数、数值、文字必须来自工程里的实际常量
-                （合成的 durationInFrames / fps、时间轴或分镜配置、源码里的文字）。写回复前先把这些常量读一遍再写，
-                不要按最初的打算写（例如计划切点在 0/2/4/6 秒，实际代码是 0/1/2/3 秒，就写实际的）；
-                拿不准就不写具体秒数，只描述先后顺序。
-                **只描述成片里真的有的东西**：镜头数、特效、字幕、转场只写你在截帧里确认过的；
-                计划了但没确认的，不写，或放进「没做到的地方」。
-
-                **制作过程中的叙述也说白话**（用户在等的时候会看到）：说「在调字幕出现的时机」「高潮段的画面不见了，在找原因」，
-                不要说 NaN、Object.entries、as const、`<Sequence>`、mixBlendMode、durationInFrames、组件名、报错原文这类工程词。
-
-                **回复里不要出现内部机制**：静态帧 / 抽帧 / 截图检查、源码提交或保存、后端校验、
-                是否出片由谁决定、占位标记、入口文件、Composition、组件名、文件路径、打包 / 编译，
-                以及这份指引本身。这些是你的工作过程，不是创作者要读的结论。例如下面这类话都不要写：
-                「这次只做了静态帧检查」「源码已提交，是否出片由后端校验后决定」
-                「技术方面：入口、镜头名与代码一致，占位标记已清除」。
-
-                - 用户圈定了时间段或画面区域时，用一句画面语言说明改动范围，
-                  如「只改了 1.0–2.1 秒中间方块的动作，其余画面没动」；改动波及了范围外的画面要明说。
-                - 不必声明「没有连续播放审片」或说明自检范围。
-                - 出片与否界面会显示：不要说「已出片」，也不要编造视频路径。
-                - 检索不可用时最多一句「这次没能参考素材库」。
-
-                ## 注意
-
-                - 一次渲染通常 10~60 秒，不要设太短的超时。
-                - 不要伪造渲染结果：没出片就说没出片，不要编一个路径。
-                - 如果只能用上面那条场景 props 路径，就明确告诉用户「这一版是文字卡，画面还没做」，
-                  不要把它描述成完成的创作。
+                - `POST "$FENGMOTION_API_URL/projects/%s/renders"` 仅用于纯场景 props 兜底（只能出「字幕卡」）；真正作品由你在项目目录写完源码与 `film.config.json`，**由后端渲染你的工程**（无需自己调渲染接口）。
+                - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
                 """.formatted(sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 starterCommand(runtime), kitSourceDir(runtime), stillsCommand(runtime),
                 effectiveWorkflowDir(runtime.workflowDir()), projectId);

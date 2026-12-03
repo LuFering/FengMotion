@@ -61,10 +61,10 @@ export function useReviewOpinionLocate({ appendWorkbenchDraftText, capturedPrevi
     setRegionRect(null)
     setPreviewLocation(null)
     capturedPreview.current = null
-    // 关键机制：与共享草稿深度绑定并持久化，标记需重新选择目标；刷新或切页后绝不丢失
+    // 清空过期目标快照，但不再用 target_required 锁死输入框，用户可直接打字或另行框选新目标
     sessionDraft.updateDraft({
       targetSnapshot: null,
-      continuationScopeMode: 'target_required',
+      continuationScopeMode: null,
     })
 
     // 3. 将上一轮要求带回草稿区供参考

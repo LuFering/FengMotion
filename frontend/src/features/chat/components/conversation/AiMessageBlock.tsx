@@ -9,7 +9,13 @@ import { AssistantTurnContent } from '@/features/chat/components/AssistantTurnCo
 import { StreamedText } from '@/features/chat/components/StreamedText'
 import { isSearchTool, WebSearchTrace } from '@/features/chat/components/WebSearchTrace'
 import { toolCallsToTasks, toolCallsRevealed } from '@/features/chat/components/toolDisplay'
-import { splitQuestionForms, stripQuestionForms } from '@/features/chat/model/questionForm'
+import {
+  extractStructuredToolForms,
+  isFormAnswersMessage,
+  isQuestionToolName,
+  splitQuestionForms,
+  stripQuestionForms,
+} from '@/features/chat/model/questionForm'
 import { QuestionFormCard } from '@/features/chat/components/QuestionFormCard'
 import { collectFileChanges } from '@/features/chat/model/fileChangesModel'
 import { FileChanges } from '@/features/chat/components/FileChanges'
@@ -21,7 +27,6 @@ import { LiveRunStatus, type AgentPhase } from '@/features/chat/components/conve
 import { RenderCard } from '@/features/chat/components/RenderCard'
 import { SketchCards } from '@/features/chat/components/SketchCards'
 import { chosenSketchId } from '@/features/chat/model/sketchChoice'
-import { isFormAnswersMessage } from '@/features/chat/model/questionForm'
 import '@/features/chat/styles/components/sketch-cards.css'
 
 /** 「本轮按『xxx』技能制作」里的来由说明。 */
@@ -85,7 +90,9 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
   /* 方向样帧同理：回复读回前从任务结果取，图片地址要用这一轮任务的 requestId */
   const sketchList = m.render?.sketches?.length ? m.render.sketches : (turn?.sketches ?? null)
   const sketchRequestId = m.render?.sketches?.length ? m.render.requestId : (turn?.requestId ?? null)
-  const asksUser = Boolean(sketchList?.length) || /<(question-form|ask-question)\b/i.test(m.text ?? '')
+  /* 结构化工具提问卡片（AskUserQuestion / request_user_input）：独立于正文，永不被 Markdown 分块或偏移劈断 */
+  const structuredToolForms = m.streaming === true ? [] : extractStructuredToolForms(m.executedTools)
+  const asksUser = Boolean(sketchList?.length) || structuredToolForms.length > 0 || /<(question-form|ask-question)\b/i.test(m.text ?? '')
   const creationRunning = turn?.running === true
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
@@ -167,7 +174,7 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
           />
         )}
         renderTools={(calls) => {
-          const tools = calls.filter(call => !isSearchTool(call.name))
+          const tools = calls.filter(call => !isSearchTool(call.name) && !isQuestionToolName(call.name))
           return (
             <AnimatedHeight enabled={m.streaming === true}>
               <WebSearchTrace calls={calls} live={m.streaming === true} revealed={calls.filter(call => isSearchTool(call.name)).length} />
@@ -208,6 +215,19 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
           }}</StreamedText>
         </AnswerBody>}
       />
+
+      {/* 原生结构化提问工具卡片（AskUserQuestion / request_user_input）：独立于 Markdown 正文渲染 */}
+      {structuredToolForms.map((form, i) => (
+        <QuestionFormCard
+          key={`tool-form-${form.id}-${i}`}
+          form={form}
+          revealKey={`${m.taskId ?? m.id}:tool:${i}:${form.id}`}
+          interactive={!formAnswered && !chosenSketch && !pending && isLast && Boolean(send)}
+          answered={formAnswered || Boolean(chosenSketch)}
+          answerMessage={nextUserText}
+          onSubmit={(msg) => send?.(msg)}
+        />
+      ))}
 
       {/* 失败 / 演示标记：必须可见，不能只靠别处说明 */}
       {m.failed ? (

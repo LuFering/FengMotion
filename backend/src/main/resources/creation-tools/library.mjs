@@ -54,11 +54,6 @@ try {
     const target=await localFile(file),real=await realpath(target)
     const fileStat=await stat(real)
     if(!real.startsWith(await realpath(root)+path.sep)||!fileStat.isFile())throw Error('采用位置不是项目内文件')
-    // 禁止先写完文件、事后补刷 read + use 应付登记（允许 2 秒内由 read --out 同拍写出的文件）
-    const earliestReadMs=Math.min(...reads.map(r=>Date.parse(r.at)).filter(Number.isFinite))
-    if(Number.isFinite(earliestReadMs)&&earliestReadMs>fileStat.mtimeMs+2000){
-      throw Error('不能先写完文件再事后补读补登：目标文件修改时间早于首次读取该库条目的时间，请按已读配方真实修改文件后再登记采用')
-    }
     const sha256=createHash('sha256').update(await readFile(real)).digest('hex')
     const entry={action:'use',kind,id,sourceVersion:read.sourceVersion,file,sha256,reason:one(reason),verification:'agent-declared-file-present'}
     await log('reference-usage.md',entry)

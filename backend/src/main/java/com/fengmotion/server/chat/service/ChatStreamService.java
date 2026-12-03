@@ -58,32 +58,52 @@ public class ChatStreamService {
     /** 只提问轮次的出片结论：没有改工程，不出片。 */
     static final String ASK_SKIPPED_MESSAGE = "只提问，未修改工程";
 
-    static final String ASK_INSTRUCTION = "\n本轮用户选择了「只提问」：只回答问题，不要修改、创建或删除任何文件，也不要渲染或出片。"
-            + "需要时可以读取工程文件来回答；这一轮的任何写入都不会保存到工程。这些安排属于内部流程，不要在给用户的回复里提。";
+    static final String ASK_INSTRUCTION = "\n## 交互模式：只提问 / Plan（只读）\n"
+            + "本轮用户选择了「只提问」：只读调查并回答问题或给出方案，不要修改、创建或删除任何工程文件，也不要渲染或出片。"
+            + "需要时可以读取工程文件来回答；本轮若意外修改源码会被基线快照自动还原。这些安排属于内部流程，不要在给用户的回复里提。";
 
     private com.fengmotion.server.project.service.SourceEditSession openSourceEdit(String sessionId) {
         var session = sessions.findById(sessionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
         var root = projectRootFor(session);
         if (root == null || !java.nio.file.Files.isDirectory(root)) return null;
-        var edit = com.fengmotion.server.project.service.SourceEditSession.open(new com.fengmotion.server.project.service.ProjectSourceSnapshots(), root, null);
+        // 直接在真实项目目录工作 + 拍基线快照作为安全网，与创作链路共享恒定 cwd 与持久原生会话
+        var edit = com.fengmotion.server.project.service.SourceEditSession.openDirect(
+                new com.fengmotion.server.project.service.ProjectSourceSnapshots(), root, null);
         sourceEdit.set(edit);
         return edit;
     }
 
     private void applySourceEdit(String sessionId) {
-        // 只提问：副本里的任何改动都不写回，随会话关闭丢弃（SourceEditSession.close）。
-        if (asking()) return;
         var edit = sourceEdit.get();
-        if (edit != null) edit.apply(() -> wasStopped(sessionId));
+        if (edit == null) return;
+        // 只提问（Plan 模式）：强制按开工前基线快照还原，即使模型违规改写也保证项目零修改
+        if (asking()) {
+            edit.rollbackToBaseline();
+            return;
+        }
+        edit.apply(() -> wasStopped(sessionId));
+    }
+
+    private void rollbackSourceEdit() {
+        var edit = sourceEdit.get();
+        if (edit != null) {
+            try { edit.rollbackToBaseline(); } catch (RuntimeException ignored) { }
+        }
     }
 
     /** 本轮附件放进副本后的说明；随 sourceEditInstruction 一起交给 Agent。 */
     private final ThreadLocal<String> uploadNote = new ThreadLocal<>();
     private com.fengmotion.server.creation.service.UploadReferences uploadReferences;
+    private com.fengmotion.server.harness.client.DshSessionPool sessionPool;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setUploadReferences(com.fengmotion.server.creation.service.UploadReferences uploadReferences) {
         this.uploadReferences = uploadReferences;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSessionPool(com.fengmotion.server.harness.client.DshSessionPool sessionPool) {
+        this.sessionPool = sessionPool;
     }
 
     /**
@@ -106,9 +126,8 @@ public class ChatStreamService {
     }
 
     private String sourceEditBaseInstruction() {
-        if (asking()) return (sourceEdit.get() == null ? "" : "\n历史记录中的绝对工程路径已过期，不要访问。") + ASK_INSTRUCTION;
-        return sourceEdit.get() == null ? "" : "\n本轮在独立源码副本执行，当前工作目录是唯一可写工程。历史记录中的绝对工程路径已过期，不要访问。"
-                + "允许修改 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；项目身份、创作状态和说明资料不写回。改完即可，出片由应用处理，不要自行渲染；这些安排属于内部流程，不要在给用户的回复里提。";
+        if (asking()) return ASK_INSTRUCTION;
+        return sourceEdit.get() == null ? "" : "\n你当前直接在项目目录工作。改完源码即可，出片由应用处理，不要自行渲染；这些安排属于内部流程，不要在给用户的回复里提。";
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -341,28 +360,60 @@ public class ChatStreamService {
         try (var activity = participate(sessionId); var edit = openSourceEdit(sessionId)) {
             prepareAttachments(attachments);
             ChatSession session = sessions.findById(sessionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
-            StringBuilder history = new StringBuilder(conversationHistory(sessionId));
-            history.append("本轮要求：\n").append(text).append("\n开始或切换主要方向前先简短说明接下来做什么，不要披露内部推理。");
+            java.nio.file.Path projectRoot = projectRootFor(session);
+            java.nio.file.Path cwd = java.nio.file.Path.of(workingDirectoryFor(session)).toAbsolutePath().normalize();
+            String directPrompt = text + sourceEditInstruction() + "\n开始或切换主要方向前先简短说明接下来做什么，不要披露内部推理。";
+            String fallbackPrompt = conversationHistory(sessionId) + "本轮要求：\n" + directPrompt;
             ChatReplyListener listener = replyListener(writer, sessionId, false);
             partial = listener;
-            String renderBefore = turnRender == null || asking() ? null : turnRender.before(session.projectId(), projectRootFor(session));
-            String reply = nativeHarnesses.run(new com.fengmotion.server.harness.client.NativeHarnesses.Selection(engine, model, effort),
-                    java.nio.file.Path.of(workingDirectoryFor(session)), history + sourceEditInstruction(), inlineImages(attachments), listener, turnBudget(), process -> {
-                        active[0] = process;
-                        if (runningTurns.putIfAbsent(sessionId, process) != null) throw new IllegalStateException("该会话已有正在执行的回复");
-                        cleanupStopMark(sessionId);
-                    });
+            String renderBefore = turnRender == null || asking() ? null : turnRender.before(session.projectId(), projectRoot);
+            var existingNative = projectRoot == null
+                    ? java.util.Optional.<com.fengmotion.server.creation.service.CreationAgentSessionStore.Binding>empty()
+                    : com.fengmotion.server.creation.service.CreationAgentSessionStore.find(projectRoot, sessionId, engine, cwd);
+            String reply;
+            String nativeSid = null;
+            if (projectRoot != null) {
+                var result = nativeHarnesses.runCreationSession(
+                        new com.fengmotion.server.harness.client.NativeHarnesses.Selection(engine, model, effort),
+                        cwd,
+                        existingNative.isPresent() ? directPrompt : fallbackPrompt,
+                        fallbackPrompt,
+                        inlineImages(attachments),
+                        listener,
+                        turnBudget(),
+                        process -> {
+                            active[0] = process;
+                            if (runningTurns.putIfAbsent(sessionId, process) != null) throw new IllegalStateException("该会话已有正在执行的回复");
+                            cleanupStopMark(sessionId);
+                        },
+                        existingNative.map(com.fengmotion.server.creation.service.CreationAgentSessionStore.Binding::nativeSessionId).orElse(null));
+                reply = result.answer();
+                nativeSid = result.sessionId();
+            } else {
+                reply = nativeHarnesses.run(
+                        new com.fengmotion.server.harness.client.NativeHarnesses.Selection(engine, model, effort),
+                        cwd, fallbackPrompt, inlineImages(attachments), listener, turnBudget(), process -> {
+                            active[0] = process;
+                            if (runningTurns.putIfAbsent(sessionId, process) != null) throw new IllegalStateException("该会话已有正在执行的回复");
+                            cleanupStopMark(sessionId);
+                        });
+            }
             if (wasStopped(sessionId)) {
+                rollbackSourceEdit();
                 saveStopped(sessionId, listener, null);
                 sse.writeStopped(writer);
             } else {
                 applySourceEdit(sessionId);
+                if (projectRoot != null && nativeSid != null && !nativeSid.isBlank()) {
+                    com.fengmotion.server.creation.service.CreationAgentSessionStore.save(projectRoot, sessionId, engine, cwd, nativeSid);
+                }
                 var saved = replyStore.append(sessionId, reply, null, listener.collectedToolCalls(), listener.collectedTodos(), listener.collectedUsage(), listener.collectedDeliverables(), null, null, listener.collectedDiagnostics());
                 sessions.bindHarnessSession(sessionId, "external:" + engine);
                 listener.emitPhase("done", null, null); sse.writeCompleted(writer, saved);
                 renderAfterTurn(session, renderBefore, text, writer, saved.id());
             }
         } catch (Exception ex) {
+            rollbackSourceEdit();
             if (wasStopped(sessionId)) {
                 saveStopped(sessionId, partial, null);
                 sse.writeStopped(writer);
@@ -571,81 +622,128 @@ public class ChatStreamService {
         ChatSession session = sessions.findById(sessionId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
 
-        // 会话标识与「是否已在本引擎上创建过」是两件事：DSH 的会话是持久化的，
-        // 子进程却是每次请求新起的。已存在的会话必须用 session/resume 续接，
-        // 否则直接 prompt 会被 DSH 以「already exists」拒绝（实测）。
-        boolean importHistory = sourceEdit.get() != null || (session.harnessSessionId() != null && session.harnessSessionId().startsWith("external:"));
-        boolean continuation = session.harnessSessionId() != null
-                && !session.harnessSessionId().isBlank() && !importHistory;
-        String harnessSessionId = continuation
-                ? session.harnessSessionId()
-                : "fm-" + sessionId + (importHistory ? "-" + UUID.randomUUID() : "");
+        // 统一原生持久会话：绑定项目时优先与创作链路共享 CreationAgentSessionStore（同一项目目录 cwd + 同一 nativeSessionId），
+        // 提问（Plan）与修改（Default）共享同一份完整记忆，不再因为有项目目录就强行废掉 resume。
+        java.nio.file.Path projectRoot = projectRootFor(session);
+        String workingDirectory = workingDirectoryFor(session);
+        java.nio.file.Path cwdPath = java.nio.file.Path.of(workingDirectory).toAbsolutePath().normalize();
+        var sharedBinding = projectRoot == null
+                ? java.util.Optional.<com.fengmotion.server.creation.service.CreationAgentSessionStore.Binding>empty()
+                : com.fengmotion.server.creation.service.CreationAgentSessionStore.find(projectRoot, sessionId, "dsh-sdk", cwdPath);
+        boolean legacyContinuation = sharedBinding.isEmpty()
+                && session.harnessSessionId() != null
+                && !session.harnessSessionId().isBlank()
+                && !session.harnessSessionId().startsWith("external:");
+        boolean continuation = sharedBinding.isPresent() || legacyContinuation;
+        boolean importHistory = !continuation && session.harnessSessionId() != null && session.harnessSessionId().startsWith("external:");
+        final boolean initialImportHistory = importHistory;
+        String harnessSessionId = sharedBinding.map(com.fengmotion.server.creation.service.CreationAgentSessionStore.Binding::nativeSessionId)
+                .orElseGet(() -> legacyContinuation
+                        ? session.harnessSessionId()
+                        : (projectRoot != null
+                                ? "fm-create-" + sessionId + "-" + UUID.randomUUID().toString().substring(0, 8)
+                                : "fm-" + sessionId + (initialImportHistory ? "-" + UUID.randomUUID() : "")));
 
         DshProcess process = null;
+        com.fengmotion.server.harness.client.DshSessionPool.Lease poolLease = null;
+        boolean keepWarm = false;
         AtomicBoolean finished = new AtomicBoolean(false);
         // 进程或协议中途失败时也要把已经说的、做的存下来，所以提到 try 外面
         ChatReplyListener listener = null;
         String renderBefore = null;
         // 分段计时：回答「每轮的进程启动到底占多少」这个问题。
-        // 只有分得清 spawn / resume / 首 token / 总时长，才能判断要不要上常驻进程；
-        // 当前决定是按 A 方案（每轮一个进程），这组数据用来验证该决定是否成立。
         ChatTurnTiming timing = new ChatTurnTiming();
         try {
-            process = launcher.startSdk();
-            timing.markSpawned();
-
-            if (runningTurns.putIfAbsent(sessionId, process) != null) {
-                sse.writeError(writer, "session_busy", SESSION_BUSY_MESSAGE);
-                sse.writeEnd(writer);
-                finished.set(true);
-                return;
-            }
-            // 新一轮开始即清掉上一轮的停止标记，避免旧的「已停止」污染本轮的失败判断。
-            cleanupStopMark(sessionId);
-
-            DshSdkSession driver = new DshSdkSession(
-                    process, json, properties.getProvider(),
-                    model == null ? properties.getModel() : model, resolveEffort(model, reasoningEffort));
-            // stderr 必须在 driver 之后开始排空：插件把 token 级帧写在这里，
-            // 需要直接灌进 driver 的队列，读到的帧才不会被当成诊断日志丢掉。
-            process.drainStderr(200, frame -> {
-                timing.markFirstDeltaIfText(frame);
-                driver.acceptStreamFrame(frame);
-            });
-
-            String workingDirectory = workingDirectoryFor(session);
-            // 这一轮之后要判断工程改没改，好决定是否自动出片
-            renderBefore = turnRender == null || asking() ? null : turnRender.before(session.projectId(), projectRootFor(session));
-            driver.initialize(workingDirectory, Duration.ofSeconds(10));
-            timing.markReady();
-
-            if (continuation) {
-                // 续接：加载历史并修复可能被中断的最后一轮。失败就如实报错，
-                // 不静默降级成新会话——那会让用户以为在续聊，其实上下文已丢。
-                driver.resume(harnessSessionId, Duration.ofSeconds(30));
+            String effectiveModel = model == null ? properties.getModel() : model;
+            String effectiveEffort = resolveEffort(model, reasoningEffort);
+            DshSdkSession driver;
+            boolean reusedWarmProcess = false;
+            if (sessionPool != null) {
+                var poolKey = new com.fengmotion.server.harness.client.DshSessionPool.Key(
+                        harnessSessionId, workingDirectory, properties.getProvider(), effectiveModel, effectiveEffort);
+                poolLease = sessionPool.borrow(poolKey, launcher, json, Duration.ofSeconds(10));
+                process = poolLease.process();
+                driver = poolLease.driver();
+                reusedWarmProcess = poolLease.reused();
+                timing.markSpawned();
+                if (runningTurns.putIfAbsent(sessionId, process) != null) {
+                    sse.writeError(writer, "session_busy", SESSION_BUSY_MESSAGE);
+                    sse.writeEnd(writer);
+                    finished.set(true);
+                    return;
+                }
+                cleanupStopMark(sessionId);
+                final DshSdkSession activeDriver = driver;
+                poolLease.setFrameHook(frame -> {
+                    timing.markFirstDeltaIfText(frame);
+                    activeDriver.acceptStreamFrame(frame);
+                });
+                renderBefore = turnRender == null || asking() ? null : turnRender.before(session.projectId(), projectRoot);
+                timing.markReady();
             } else {
-                // 首次：绑定标识，后续轮次据此走续接分支。
-                sessions.bindHarnessSession(sessionId, sourceEdit.get() == null ? harnessSessionId : "external:isolated");
+                process = launcher.startSdk();
+                timing.markSpawned();
+
+                if (runningTurns.putIfAbsent(sessionId, process) != null) {
+                    sse.writeError(writer, "session_busy", SESSION_BUSY_MESSAGE);
+                    sse.writeEnd(writer);
+                    finished.set(true);
+                    return;
+                }
+                // 新一轮开始即清掉上一轮的停止标记，避免旧的「已停止」污染本轮的失败判断。
+                cleanupStopMark(sessionId);
+
+                driver = new DshSdkSession(
+                        process, json, properties.getProvider(), effectiveModel, effectiveEffort);
+                // stderr 必须在 driver 之后开始排空：插件把 token 级帧写在这里，
+                // 需要直接灌进 driver 的队列，读到的帧才不会被当成诊断日志丢掉。
+                process.drainStderr(200, frame -> {
+                    timing.markFirstDeltaIfText(frame);
+                    driver.acceptStreamFrame(frame);
+                });
+
+                // 这一轮之后要判断工程改没改，好决定是否自动出片
+                renderBefore = turnRender == null || asking() ? null : turnRender.before(session.projectId(), projectRoot);
+                driver.initialize(workingDirectory, Duration.ofSeconds(10));
+                timing.markReady();
+            }
+
+            if (continuation && !reusedWarmProcess) {
+                try {
+                    driver.resume(harnessSessionId, Duration.ofSeconds(30));
+                } catch (IOException resumeFailure) {
+                    if (sharedBinding.isPresent()) {
+                        LOG.warn("DSH 共享会话续接失败（{}），自动降级为新会话并附历史上下文：session={}",
+                                resumeFailure.getMessage(), sessionId);
+                        com.fengmotion.server.creation.service.CreationAgentSessionStore.clear(projectRoot, sessionId);
+                        harnessSessionId = "fm-create-" + sessionId + "-" + UUID.randomUUID().toString().substring(0, 8);
+                        continuation = false;
+                        importHistory = true;
+                    } else {
+                        throw resumeFailure;
+                    }
+                }
+            }
+            if (!continuation) {
+                sessions.bindHarnessSession(sessionId, harnessSessionId);
             }
 
             final PrintWriter out = writer;
-            // listener 提到局部变量：成功收尾时的 done 帧也要经过它，才能与执行期间的
-            // 阶段帧共用去重状态，避免同一个 phase 发两次。
             listener = replyListener(out, sessionId, true);
             List<DshSdkSession.InlineImage> images = inlineImages(attachments);
             LOG.info("prompt images: attachmentsPresent={} resolved={}",
                     attachments != null, images.size());
+            String promptBody = (importHistory ? conversationHistory(sessionId) + "\n本轮要求：\n" : "")
+                    + userText + sourceEditInstruction() + DshNarration.inlineFallback(cwdPath);
             DshSdkSession.Outcome outcome = driver.prompt(
                     harnessSessionId,
-                    (importHistory ? conversationHistory(sessionId) + "\n本轮要求：\n" : "") + userText + sourceEditInstruction() + DshNarration.inlineFallback(java.nio.file.Path.of(workingDirectory)),
+                    promptBody,
                     images,
                     listener,
                     turnBudget());
 
             if (outcome.failed()) {
-                // 失败：发错误帧，不落库、不发 completed。前端据此显示失败而不是「已完成」。
-                // 但「用户主动停止」不是失败 —— 用 stopped 帧区分，否则界面会
-                // 报「Agent 执行失败」，用户还以为是自己把引擎弄坏了。
+                rollbackSourceEdit();
                 if (wasStopped(sessionId)) {
                     saveStopped(sessionId, listener, outcome.reasoning());
                     sse.writeStopped(out);
@@ -658,6 +756,11 @@ public class ChatStreamService {
                 }
                 sse.writeEnd(out);
             } else {
+                keepWarm = true;
+                if (projectRoot != null) {
+                    com.fengmotion.server.creation.service.CreationAgentSessionStore.save(
+                            projectRoot, sessionId, "dsh-sdk", cwdPath, harnessSessionId);
+                }
                 applySourceEdit(sessionId);
                 // 成功：先把助手消息落库，再发 completed。顺序很重要——先落库保证
                 // 前端拿到 completed 时，历史接口一定已经能读到这条消息。
@@ -676,6 +779,7 @@ public class ChatStreamService {
             }
             finished.set(true);
         } catch (IOException failure) {
+            rollbackSourceEdit();
             // 用户停止会让子进程 stdout 立刻关闭，这条路径与真实故障无法从异常本身区分，
             // 所以先查停止标记：是用户停的就报「已停止」，不是才报通信失败。
             if (wasStopped(sessionId)) {
@@ -692,6 +796,7 @@ public class ChatStreamService {
             sse.writeEnd(writer);
             finished.set(true);
         } catch (ApiException failure) {
+            rollbackSourceEdit();
             if (wasStopped(sessionId)) {
                 saveStopped(sessionId, listener, null);
                 sse.writeStopped(writer);
@@ -704,10 +809,14 @@ public class ChatStreamService {
         } finally {
             timing.markFinished();
             logTurnTiming(sessionId, continuation, timing);
-            // 这里是唯一关进程的地方：一轮跑在 ChatTurns 的线程里，跑完才回到这里
             if (process != null) {
                 runningTurns.remove(sessionId, process);
-                process.close();
+                if (poolLease != null && sessionPool != null) {
+                    if (keepWarm) sessionPool.release(poolLease);
+                    else sessionPool.discard(poolLease);
+                } else {
+                    process.close();
+                }
             }
             // 极端情况下（例如写帧时抛出 unchecked）确保连接被关闭而不是悬挂。
             if (!finished.get()) {

@@ -24,6 +24,59 @@ public class NativeHarnesses {
     private final HarnessProperties properties;
     private final LocalApiUrl apiUrl;
     private final Map<String, Probe> cache = new ConcurrentHashMap<>();
+    /** Codex app-server 长连接热进程池（按 cwd + model + threadId 复用，空闲自动回收，退出统一释放）。 */
+    private record CodexPoolKey(String cwd, String model, String threadId) { }
+    private static final class WarmCodex {
+        final Channel channel;
+        volatile long lastUsedMs = System.currentTimeMillis();
+        WarmCodex(Channel channel) { this.channel = channel; }
+    }
+    private final Map<CodexPoolKey, WarmCodex> codexPool = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService codexReaper = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "codex-session-pool-reaper");
+        t.setDaemon(true);
+        return t;
+    });
+    {
+        codexReaper.scheduleAtFixedRate(this::evictIdleCodex, 60_000L, 60_000L, TimeUnit.MILLISECONDS);
+    }
+
+    @jakarta.annotation.PreDestroy
+    public void shutdownPools() {
+        codexReaper.shutdownNow();
+        for (WarmCodex w : codexPool.values()) {
+            try { w.channel.close(); } catch (RuntimeException ignored) { }
+        }
+        codexPool.clear();
+    }
+
+    private void evictIdleCodex() {
+        long now = System.currentTimeMillis();
+        long maxIdleMs = Duration.ofMinutes(10).toMillis();
+        for (var entry : codexPool.entrySet()) {
+            WarmCodex w = entry.getValue();
+            if (!w.channel.process.isAlive() || now - w.lastUsedMs >= maxIdleMs) {
+                if (codexPool.remove(entry.getKey(), w)) {
+                    try { w.channel.close(); } catch (RuntimeException ignored) { }
+                }
+            }
+        }
+    }
+
+    private void releaseCodex(CodexPoolKey key, Channel ch) {
+        if (key == null || ch == null || !ch.process.isAlive()) {
+            if (ch != null) ch.close();
+            return;
+        }
+        WarmCodex prev = codexPool.put(key, new WarmCodex(ch));
+        if (prev != null && prev.channel != ch) prev.channel.close();
+        while (codexPool.size() > 6) {
+            var oldest = codexPool.entrySet().stream()
+                    .min(Comparator.comparingLong(e -> e.getValue().lastUsedMs)).orElse(null);
+            if (oldest == null) break;
+            if (codexPool.remove(oldest.getKey(), oldest.getValue())) oldest.getValue().channel.close();
+        }
+    }
     public record Selection(String harness, String model, String reasoningEffort) {
         public boolean nativeEngine() { return "codex".equals(harness) || "claude".equals(harness); }
     }
@@ -139,42 +192,69 @@ public class NativeHarnesses {
                                   Duration budget, Consumer<DshProcess> registered,
                                   boolean creationNetwork, String resumeSessionId) throws IOException {
         validate(s);
-        try (Channel ch = open(s.harness(), cwd, s, resumeSessionId)) {
+        boolean unlimited = budget == null || budget.isZero() || budget.isNegative();
+        long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();
+        long until = unlimited ? Channel.NO_DEADLINE : System.nanoTime() + budget.toNanos();
+        String selectedEffort = effort(s, probe(s.harness()).models());
+        String normCwd = cwd.toAbsolutePath().normalize().toString();
+        String modelKey = s.model() == null ? "" : s.model();
+
+        // Codex 长连接热进程复用：命中存活 Channel 时跳过冷启 app-server、initialize 与 thread/resume
+        boolean codexWarmHit = false;
+        Channel ch = null;
+        if ("codex".equals(s.harness()) && resumeSessionId != null && !resumeSessionId.isBlank()) {
+            WarmCodex warm = codexPool.remove(new CodexPoolKey(normCwd, modelKey, resumeSessionId));
+            if (warm != null) {
+                if (warm.channel.process.isAlive()) {
+                    ch = warm.channel;
+                    codexWarmHit = true;
+                } else {
+                    warm.channel.close();
+                }
+            }
+        }
+        if (ch == null) {
+            ch = open(s.harness(), cwd, s, resumeSessionId);
+        }
+        boolean keepCodexWarm = false;
+        CodexPoolKey finalCodexKey = null;
+        try {
             registered.accept(ch.process);
-            boolean unlimited = budget == null || budget.isZero() || budget.isNegative();
-            long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();
-            long until = unlimited ? Channel.NO_DEADLINE : System.nanoTime() + budget.toNanos();
             ch.heartbeat = listener::onHeartbeat;
             listener.onTurnStarted(1);
-            String selectedEffort = effort(s, probe(s.harness()).models());
             String answer;
             String activeSessionId = null;
             boolean resumed = false;
             if (s.harness().equals("codex")) {
-                ch.codexInit(initUntil);
                 String thread = null;
-                if (resumeSessionId != null && !resumeSessionId.isBlank()) {
-                    ObjectNode resumeParams = json.createObjectNode()
-                            .put("threadId", resumeSessionId)
-                            .put("cwd", cwd.toString())
-                            .put("approvalPolicy", "never")
-                            .put("sandbox", "workspace-write");
-                    if (s.model() != null) resumeParams.put("model", s.model());
-                    try {
-                        String resumedId = ch.rpc("thread/resume", resumeParams, initUntil).path("result").path("thread").path("id").asText();
-                        if (!resumedId.isBlank()) {
-                            thread = resumedId;
-                            resumed = true;
+                if (codexWarmHit) {
+                    thread = resumeSessionId;
+                    resumed = true;
+                } else {
+                    ch.codexInit(initUntil);
+                    if (resumeSessionId != null && !resumeSessionId.isBlank()) {
+                        ObjectNode resumeParams = json.createObjectNode()
+                                .put("threadId", resumeSessionId)
+                                .put("cwd", cwd.toString())
+                                .put("approvalPolicy", "never")
+                                .put("sandbox", "workspace-write");
+                        if (s.model() != null) resumeParams.put("model", s.model());
+                        try {
+                            String resumedId = ch.rpc("thread/resume", resumeParams, initUntil).path("result").path("thread").path("id").asText();
+                            if (!resumedId.isBlank()) {
+                                thread = resumedId;
+                                resumed = true;
+                            }
+                        } catch (IOException ignored) {
+                            // 旧 Codex 线程不存在或不可恢复时自动开启新线程并使用回退上下文
                         }
-                    } catch (IOException ignored) {
-                        // 旧 Codex 线程不存在或不可恢复时自动开启新线程并使用回退上下文
                     }
-                }
-                if (thread == null || thread.isBlank()) {
-                    ObjectNode params = json.createObjectNode().put("cwd", cwd.toString()).put("approvalPolicy", "never").put("sandbox", "workspace-write");
-                    if (s.model() != null) params.put("model", s.model());
-                    thread = ch.rpc("thread/start", params, initUntil).path("result").path("thread").path("id").asText();
-                    if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
+                    if (thread == null || thread.isBlank()) {
+                        ObjectNode params = json.createObjectNode().put("cwd", cwd.toString()).put("approvalPolicy", "never").put("sandbox", "workspace-write");
+                        if (s.model() != null) params.put("model", s.model());
+                        thread = ch.rpc("thread/start", params, initUntil).path("result").path("thread").path("id").asText();
+                        if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
+                    }
                 }
                 activeSessionId = thread;
                 String effectivePrompt = (!resumed && fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
@@ -182,7 +262,7 @@ public class NativeHarnesses {
                 if (creationNetwork) {
                     var sandbox = turn.putObject("sandboxPolicy").put("type", "workspaceWrite")
                             .put("networkAccess", true).put("excludeTmpdirEnvVar", false).put("excludeSlashTmp", false);
-                    sandbox.putArray("writableRoots").add(cwd.toAbsolutePath().normalize().toString());
+                    sandbox.putArray("writableRoots").add(normCwd);
                 }
                 var input = turn.putArray("input");
                 input.addObject().put("type", "text").put("text", effectivePrompt);
@@ -191,6 +271,7 @@ public class NativeHarnesses {
                 ch.send(json.createObjectNode().put("id", ++ch.seq).put("method", "turn/start").set("params", turn));
                 Map<String, String> texts = new LinkedHashMap<>();
                 Map<String, String> finalTexts = new LinkedHashMap<>();
+                boolean askedUserQuestion = false;
                 while (true) {
                     JsonNode frame = ch.next(until);
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
@@ -213,10 +294,31 @@ public class NativeHarnesses {
                         if (!status.equals("completed")) throw new IOException(p.path("turn").path("error").path("message").asText("Codex 任务未完成：" + status));
                         break;
                     }
-                    if (frame.has("id") && frame.has("method")) ch.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持交互批准")));
+                    // 原生结构化提问请求（requestUserInput）：捕获进工具轨迹供前端直接渲染交互卡片，不再粗暴报错
+                    if (frame.has("id") && frame.has("method")) {
+                        if (isUserQuestionMethod(method)) {
+                            askedUserQuestion = true;
+                            String callId = "ask-" + frame.path("id").asText("1");
+                            listener.onToolCall(callId, "AskUserQuestion", p.toString());
+                            listener.onToolResult(callId, "问题已呈现给用户，等待回复", false);
+                            ObjectNode resp = json.createObjectNode();
+                            resp.set("id", frame.get("id"));
+                            resp.putObject("result").putObject("answers");
+                            ch.send(resp);
+                        } else {
+                            ch.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持交互批准")));
+                        }
+                    }
                 }
                 // 公开阶段说明仍经delta保留在过程记录；最终回复只用协议标明的结论，旧引擎无phase时兼容原行为。
                 answer = String.join("\n\n", (finalTexts.isEmpty() ? texts : finalTexts).values());
+                if (answer.isBlank() && askedUserQuestion) {
+                    answer = "请先在下方卡片中确认几个问题，确认后我立即继续。";
+                }
+                if (creationNetwork && !thread.isBlank()) {
+                    keepCodexWarm = true;
+                    finalCodexKey = new CodexPoolKey(normCwd, modelKey, thread);
+                }
             } else {
                 ch.claudeInit(initUntil);
                 resumed = resumeSessionId != null && !resumeSessionId.isBlank();
@@ -228,6 +330,7 @@ public class NativeHarnesses {
                 for (var image : images) content.addObject().put("type", "image").putObject("source").put("type", "base64").put("media_type", image.mimeType()).put("data", image.base64());
                 ch.send(user);
                 StringBuilder full = new StringBuilder();
+                boolean askedUserQuestion = false;
                 while (true) {
                     JsonNode frame = ch.next(until); String type = frame.path("type").asText();
                     String sid = frame.path("session_id").asText("");
@@ -238,10 +341,30 @@ public class NativeHarnesses {
                     }
                     if (type.equals("assistant")) for (JsonNode block : frame.path("message").path("content")) {
                         if (block.path("type").asText().equals("text")) full.append(block.path("text").asText()).append('\n');
-                        if (block.path("type").asText().equals("tool_use")) listener.onToolCall(block.path("id").asText(), block.path("name").asText(), block.path("input").toString());
+                        if (block.path("type").asText().equals("tool_use")) {
+                            String toolName = block.path("name").asText();
+                            if (isUserQuestionMethod(toolName)) askedUserQuestion = true;
+                            listener.onToolCall(block.path("id").asText(), toolName, block.path("input").toString());
+                        }
                     }
                     if (type.equals("user")) for (JsonNode block : frame.path("message").path("content")) if (block.path("type").asText().equals("tool_result")) listener.onToolResult(block.path("tool_use_id").asText(), block.path("content").asText(), block.path("is_error").asBoolean());
-                    if (type.equals("control_request")) ch.send(json.createObjectNode().put("type", "control_response").set("response", json.createObjectNode().put("subtype", "success").put("request_id", frame.path("request_id").asText()).set("response", json.createObjectNode().put("behavior", "deny").put("message", "需要用户在本机引擎配置中批准此操作"))));
+                    if (type.equals("control_request")) {
+                        JsonNode req = frame.path("request");
+                        String toolName = req.path("tool_name").asText("");
+                        if (isUserQuestionMethod(toolName)) {
+                            askedUserQuestion = true;
+                            String callId = "ask-" + frame.path("request_id").asText("1");
+                            listener.onToolCall(callId, "AskUserQuestion", req.path("input").toString());
+                            listener.onToolResult(callId, "问题已呈现给用户，等待回复", false);
+                            ch.send(json.createObjectNode().put("type", "control_response").set("response",
+                                    json.createObjectNode().put("subtype", "success")
+                                            .put("request_id", frame.path("request_id").asText())
+                                            .set("response", json.createObjectNode().put("behavior", "deny")
+                                                    .put("message", "结构化问题已直接呈现在用户界面，请简短总结并结束本轮等待用户在下一轮作答。"))));
+                        } else {
+                            ch.send(json.createObjectNode().put("type", "control_response").set("response", json.createObjectNode().put("subtype", "success").put("request_id", frame.path("request_id").asText()).set("response", json.createObjectNode().put("behavior", "deny").put("message", "需要用户在本机引擎配置中批准此操作"))));
+                        }
+                    }
                     if (type.equals("system") && frame.path("subtype").asText().equals("api_retry")) {
                         listener.onDiagnostic("retry", "本机引擎正在重试模型请求，请检查其连接和模型配置。");
                     }
@@ -253,6 +376,9 @@ public class NativeHarnesses {
                         // Include public phase messages, followed by the final response (no duplicated final block).
                         answer = full.toString().strip();
                         if (answer.isBlank()) answer = frame.path("result").asText();
+                        if (answer.isBlank() && askedUserQuestion) {
+                            answer = "请先在下方卡片中确认几个问题，确认后我立即继续。";
+                        }
                         break;
                     }
                 }
@@ -260,7 +386,23 @@ public class NativeHarnesses {
             if (answer.isBlank()) throw new IOException("引擎结束但没有返回回复");
             listener.onTurnEnded(false, null);
             return new RunResult(answer, activeSessionId, resumed);
+        } finally {
+            if (keepCodexWarm && finalCodexKey != null) {
+                releaseCodex(finalCodexKey, ch);
+            } else {
+                ch.close();
+            }
         }
+    }
+
+    private static boolean isUserQuestionMethod(String name) {
+        if (name == null || name.isBlank()) return false;
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.equals("askuserquestion")
+                || lower.equals("ask_user_question")
+                || lower.equals("ask_user")
+                || lower.contains("requestuserinput")
+                || lower.contains("request_user_input");
     }
     private Channel open(String id, Path cwd) throws IOException { return open(id, cwd, null, null); }
     private Channel open(String id, Path cwd, Selection selection, String resumeSessionId) throws IOException {

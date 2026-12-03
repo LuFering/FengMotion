@@ -35,8 +35,8 @@ test('只提问永远赢：确认整片、缺项目、本地草稿都不拦提�
   }
 })
 
-test('修改的拦截态保留：缺目标 / 缺项目 / 会话未保存', () => {
-  assert.deepEqual(plan.resolveSendPlan({ targetSnapshot: null, continuationScopeMode: 'target_required' }), { kind: 'blocked', reason: 'missing_target' })
+test('未选局部目标不再硬锁输入框，仅保留缺项目 / 会话未保存拦截态', () => {
+  assert.deepEqual(plan.resolveSendPlan({ targetSnapshot: null, continuationScopeMode: 'target_required' }), { kind: 'modify', scope: 'project', target: null })
   assert.deepEqual(plan.resolveSendPlan({ targetSnapshot: null, hasProject: false }), { kind: 'blocked', reason: 'missing_project' })
   assert.deepEqual(plan.resolveSendPlan({ targetSnapshot: null, isServerSession: false }), { kind: 'blocked', reason: 'unsaved_session' })
 })

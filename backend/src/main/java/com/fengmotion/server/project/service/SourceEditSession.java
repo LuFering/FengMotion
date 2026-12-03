@@ -15,7 +15,10 @@ public final class SourceEditSession implements AutoCloseable {
     private final String expected;
     private final String baseline;
     private final ProjectSourceSnapshots.Workspace workspace;
+    private final boolean direct;
     private boolean applied;
+    /** 直接工作模式下，超时保稿等明确希望保留现场的场景可置为 true，避免 close() 自动回滚基线。 */
+    private boolean keepUnappliedOnClose;
     /** 预置文件放入后的指纹；没有预置时为 null。 */
     private String prepared;
 
@@ -28,6 +31,18 @@ public final class SourceEditSession implements AutoCloseable {
      */
     public static SourceEditSession openStable(ProjectSourceSnapshots snapshots, Path root, String expected) {
         return openInternal(snapshots, root, expected, true);
+    }
+
+    /**
+     * 直接在真实项目目录工作（对齐 T3 Code 模型）：开工前先拍基线快照作为安全网，
+     * 不再每轮全盘搬运临时副本，使三引擎跨轮拥有恒定的真实项目 {@code cwd}，并在取消或只读违约时一键回滚基线。
+     */
+    public static SourceEditSession openDirect(ProjectSourceSnapshots snapshots, Path root, String expected) {
+        SourceWriteGuard.requireRecovered(root);
+        Path normRoot = root.toAbsolutePath().normalize();
+        String hash = expected == null ? ProjectWorktreeService.fingerprint(normRoot) : expected;
+        String baseline = snapshots.captureVerified(normRoot, hash);
+        return new SourceEditSession(snapshots, normRoot, hash, baseline, null, true);
     }
 
     private static SourceEditSession openInternal(ProjectSourceSnapshots snapshots, Path root, String expected, boolean stable) {
@@ -43,7 +58,7 @@ public final class SourceEditSession implements AutoCloseable {
                 Path source = root.resolve(name);
                 if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && Files.size(source) <= 1_048_576) Files.copy(source, workspace.path().resolve(name));
             }
-            return new SourceEditSession(snapshots, root, hash, baseline, workspace);
+            return new SourceEditSession(snapshots, root, hash, baseline, workspace, false);
         } catch (IOException | RuntimeException failure) {
             if (workspace != null) workspace.close();
             snapshots.discard(root, baseline);
@@ -52,15 +67,18 @@ public final class SourceEditSession implements AutoCloseable {
         }
     }
 
-    private SourceEditSession(ProjectSourceSnapshots snapshots, Path root, String expected, String baseline, ProjectSourceSnapshots.Workspace workspace) {
+    private SourceEditSession(ProjectSourceSnapshots snapshots, Path root, String expected, String baseline,
+                              ProjectSourceSnapshots.Workspace workspace, boolean direct) {
         this.snapshots = snapshots;
         this.root = root;
         this.expected = expected;
         this.baseline = baseline;
         this.workspace = workspace;
+        this.direct = direct;
     }
 
-    public Path path() { return workspace.path(); }
+    public Path path() { return direct ? root : workspace.path(); }
+    public boolean isDirect() { return direct; }
     public String beforeHash() { return expected; }
 
     /**
@@ -72,10 +90,37 @@ public final class SourceEditSession implements AutoCloseable {
         prepared = ProjectWorktreeService.fingerprint(path());
     }
 
+    /** 标记关闭时不自动回滚未提交的直接改动（如超时保稿保留半成品）。 */
+    public void keepOnClose() {
+        this.keepUnappliedOnClose = true;
+    }
+
+    /** 将直接工作模式下的源码回滚到开工前基线快照（用于只读提问违约保护或失败/取消回滚）。 */
+    public void rollbackToBaseline() {
+        if (!direct || applied) return;
+        String current = ProjectWorktreeService.fingerprint(root);
+        if (expected.equals(current)) return;
+        try (var guard = SourceWriteGuard.acquire(root);
+             var recovery = snapshots.restore(root, baseline, expected)) {
+            recovery.commitAndDiscardBackup();
+        } catch (IOException failure) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_rollback_failed",
+                    "无法回滚到开工前基线快照：" + failure.getMessage());
+        }
+    }
+
     public String apply(BooleanSupplier cancelled) {
         if (applied) throw new IllegalStateException("候选已应用");
         requireRunning(cancelled);
         String hash = ProjectWorktreeService.fingerprint(path());
+        if (direct) {
+            if (hash.equals(expected) || hash.equals(prepared)) {
+                applied = true;
+                return hash;
+            }
+            applied = true;
+            return hash;
+        }
         if (hash.equals(expected) || hash.equals(prepared)) {
             if (!expected.equals(ProjectWorktreeService.fingerprint(root))) throw new ApiException(HttpStatus.CONFLICT,
                     "source_changed", "执行期间工作稿已变化，未将旧候选当作当前结果");
@@ -107,7 +152,10 @@ public final class SourceEditSession implements AutoCloseable {
     }
 
     @Override public void close() {
-        workspace.close();
+        if (direct && !applied && !keepUnappliedOnClose) {
+            try { rollbackToBaseline(); } catch (RuntimeException ignored) { }
+        }
+        if (workspace != null) workspace.close();
         snapshots.discard(root, baseline);
     }
 }

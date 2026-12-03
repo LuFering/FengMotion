@@ -56,6 +56,13 @@ public class CreateAgentRunner {
     private final ObjectMapper json;
     private final CreationProgressStore progressStore;
     private final com.fengmotion.server.creation.store.CreationTaskStore creationTasks;
+    /** DSH 热进程会话池（可选注入，便于旧单测直接构造 CreateAgentRunner）。 */
+    private com.fengmotion.server.harness.client.DshSessionPool sessionPool;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSessionPool(com.fengmotion.server.harness.client.DshSessionPool sessionPool) {
+        this.sessionPool = sessionPool;
+    }
     /** 本线程这一轮创作的阶段回写；不属于创作作业（如单测直接调用）时为 null。 */
     private final ThreadLocal<java.util.function.Consumer<String>> phaseSink = new ThreadLocal<>();
     /** 本线程这一轮创作的思考/工具过程记录器；不属于创作作业时为 null。 */
@@ -207,10 +214,19 @@ public class CreateAgentRunner {
         }
 
         String candidates = references.resolveCandidates(projectRoot, intent);
+        boolean hasSkillGuide = Files.isRegularFile(projectRoot.resolve("skill-guide.md"))
+                || Files.isDirectory(projectRoot.resolve(".fengmotion/skills"));
         String instruction = buildInstruction(intent, resources, candidates,
-                Files.isRegularFile(projectRoot.resolve("skill-guide.md")),
+                hasSkillGuide,
                 com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot), shotTimeline);
-        if (!shotTimeline && firstRound(projectRoot, intent)) instruction = firstRoundNote(intent) + instruction;
+        // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
+        if (!shotTimeline && !hasSkillGuide && firstRound(projectRoot, intent)) {
+            instruction = """
+                    这是新项目的第一轮：如果用户需求已足够清晰或明确要求直接做，请直接开始制作；
+                    如果画幅、时长或核心风格等关键决定缺失且会显著改变成片方向，先用简短提问或结构化提问卡问清再动手。
+
+                    """ + instruction;
+        }
         String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, candidates);
         Instant startedAt = Instant.now();
         String reply = ask(projectRoot, instruction, resumedInstruction, images, onProgress);
@@ -395,22 +411,12 @@ public class CreateAgentRunner {
                 %s
 
                 请在这个项目目录里工作：
-                1. 先读 prompt.original.md（用户原文，逐字，不要改写）和 corrections.md（后续纠正，较新的优先）。
-                   lookdev-brief.md、film-plan.md 如果已不是模板原样，里面是用户或上一轮定下的视觉构想与导演处理，
-                   按已确认的方向对待；要偏离时在 decisions.md 写明原因。
-                %s%s4. 不要自己调用渲染接口，也不要伪造视频文件 —— 后端会负责渲染。
-                5. 在 decisions.md 里补一段「本轮参考」：
-                   - 检索状态是「检索成功」「索引未就绪」还是「向量服务失败」（以 retrieval-log.md 为准）；
-                   - 用了哪条候选就写它的 ID，并说明用在了画面哪个位置；
-                   - 一条都没用就写「未采用」，并说明为什么（不相关 / 不适合本片）。
-                   没有参考任何条目时也要写清这一点，不要略过。
+                1. 按 prompt.original.md（用户原文）与 corrections.md（较新的纠正优先）推进；已有 lookdev-brief.md / film-plan.md 时沿用已确认方向。
+                %s%s4. 不要自己调用平台渲染接口或伪造视频文件 —— 正式出片由后端完成。
 
-                交付判据（后端会据此检查）：%s
+                交付判据：%s
 
-                做完后给创作者写结论（见 AGENTS.md「最终回复」），用画面语言：画面里是什么、这一版改了什么；
-                只有用户要求的某一项真的没做到才平实说明。上面的交付判据、自检、校验与出片安排都是内部流程，
-                回复里不要提静态帧/抽帧检查、源码提交、后端校验、占位标记、入口/Composition、打包或这些说明本身，
-                也不必声明没有连续播放审片；不要列文件路径，不要贴代码。
+                做完后用画面语言简明回复创作者：做了什么、改了什么；只有真没做到的项才平实说明。不要在回复里提内部校验、占位标记、入口文件名或这些系统说明本身。
                 """.formatted(task, resourceBlock, candidates,
                         narrationInGuide ? "" : "交流方式：\n" + com.fengmotion.server.harness.client.DshNarration.WORK_BLOCKS,
                         hasSkillGuide ? SKILL_GUIDE_STEP : "", delivery, acceptance);
@@ -551,15 +557,57 @@ public class CreateAgentRunner {
                           java.util.List<DshSdkSession.InlineImage> images,
                           java.util.function.Consumer<String> onProgress,
                           com.fengmotion.server.harness.client.NativeHarnesses.Selection selected) {
+        String effectiveModel = selected == null || selected.model() == null ? properties.getModel() : selected.model();
+        String effectiveEffort = selected == null ? null
+                : com.fengmotion.server.harness.client.NativeHarnesses.effort(selected, harnesses.listModels("dsh-sdk"));
+
+        // 优先走热进程会话池：同一会话第 2 轮起零冷启、零 initialize、零重复 session/resume
+        if (sessionPool != null) {
+            var poolKey = new com.fengmotion.server.harness.client.DshSessionPool.Key(
+                    sessionId, workdir.toAbsolutePath().normalize().toString(),
+                    properties.getProvider(), effectiveModel, effectiveEffort);
+            com.fengmotion.server.harness.client.DshSessionPool.Lease lease = null;
+            boolean initialized = false;
+            boolean keepWarm = false;
+            try {
+                lease = sessionPool.borrow(poolKey, launcher, json, Duration.ofSeconds(20));
+                initialized = true;
+                DshSdkSession driver = lease.driver();
+                // 仅在冷借出（新进程）且需要续接历史时调 session/resume；热命中进程已在当前会话上
+                if (resume && !lease.reused()) {
+                    try {
+                        driver.resume(sessionId, Duration.ofSeconds(30));
+                    } catch (IOException resumeFailure) {
+                        throw new ResumeUnavailableException(resumeFailure.getMessage(), resumeFailure);
+                    }
+                }
+                DshSdkSession.Outcome outcome = driver.prompt(
+                        sessionId, instruction, images,
+                        new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
+                        agentTimeout());
+                if (outcome.failed()) {
+                    throw new ApiException(HttpStatus.BAD_GATEWAY, "create_agent_failed",
+                            "创作 agent 执行失败：" + (outcome.failure() == null ? "未知原因" : outcome.failure()));
+                }
+                keepWarm = true;
+                return outcome.text() == null ? "" : outcome.text();
+            } catch (IOException failure) {
+                throw AgentFailure.from(failure, initialized, timeoutSeconds);
+            } finally {
+                if (lease != null) {
+                    if (keepWarm) sessionPool.release(lease);
+                    else sessionPool.discard(lease);
+                }
+            }
+        }
+
         DshProcess process = null;
         /* RC7：初始化完成之前的失败才叫「没启动」；之后的超时原来也报成「无法启动创作 agent」。 */
         boolean initialized = false;
         try {
             process = launcher.startSdk();
             DshSdkSession driver = new DshSdkSession(
-                    process, json, properties.getProvider(),
-                    selected == null || selected.model() == null ? properties.getModel() : selected.model(),
-                    selected == null ? null : com.fengmotion.server.harness.client.NativeHarnesses.effort(selected, harnesses.listModels("dsh-sdk")));
+                    process, json, properties.getProvider(), effectiveModel, effectiveEffort);
             // stderr 必须排空，否则管道写满会阻塞子进程
             process.drainStderr(200, driver::acceptStreamFrame);
 

@@ -53,15 +53,15 @@ class ChatAskModeTest {
         when(messages.append(any())).thenAnswer(call -> call.getArgument(0));
         when(messages.updateRender(anyString(), any())).thenReturn(true);
         engine = mock(NativeHarnesses.class);
-        when(engine.run(any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+        when(engine.runCreationSession(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
             Path directory = call.getArgument(1);
             workspace.set(directory);
             prompt.set(call.getArgument(2));
-            assertNotEquals(root, directory);
-            // 模型不听话，照样改了文件：只读必须由后端保证，不能指望提示
+            assertEquals(root.toAbsolutePath().normalize(), directory);
+            // 模型不听话，照样改了文件：只读由后端基线快照回滚保证，不能指望提示
             Files.writeString(directory.resolve("src/index.tsx"), "const color = 'red';");
-            ((DshSdkSession.Listener) call.getArgument(4)).onTextDelta("三个方块都是蓝色。");
-            return "三个方块都是蓝色。";
+            ((DshSdkSession.Listener) call.getArgument(5)).onTextDelta("三个方块都是蓝色。");
+            return new NativeHarnesses.RunResult("三个方块都是蓝色。", "codex-thr-1", false);
         });
         turnRender = mock(ChatTurnRender.class);
         var transaction = new TransactionTemplate() {
@@ -78,8 +78,9 @@ class ChatAskModeTest {
         service.stream("session", new PrintWriter(output), "现在三个方块分别是什么颜色？", null, "codex", null, null, true, null);
 
         assertEquals("const color = 'blue';", Files.readString(root.resolve("src/index.tsx")));
-        assertEquals(before, ProjectWorktreeService.fingerprint(root), "项目源码指纹不变");
-        assertFalse(Files.exists(workspace.get()), "一次性副本已丢弃");
+        assertEquals(before, ProjectWorktreeService.fingerprint(root), "项目源码指纹不变（基线快照已自动还原）");
+        assertTrue(com.fengmotion.server.creation.service.CreationAgentSessionStore.find(root, "session", "codex", root).isPresent(),
+                "提问轮同样持久保存原生会话 ID，供后续修改轮直接 resume");
         assertTrue(prompt.get().contains("只提问") && prompt.get().contains("不要修改"), prompt.get());
         assertFalse(prompt.get().contains("改完即可"), "只提问不能再带「允许修改」的副本说明");
         verifyNoInteractions(turnRender);

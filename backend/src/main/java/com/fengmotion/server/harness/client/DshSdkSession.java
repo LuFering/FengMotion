@@ -154,6 +154,22 @@ public class DshSdkSession {
         transport.request("session/resume", params, timeout);
     }
 
+    /** 发送协议级取消通知（session/cancel），优先优雅中断而不粗暴强杀热进程。 */
+    public void cancel(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return;
+        try {
+            ObjectNode params = json.createObjectNode();
+            params.put("sessionId", sessionId);
+            transport.notify("session/cancel", params);
+        } catch (IOException ignored) {
+            // 通道已关或不支持时交由上层关闭进程
+        }
+    }
+
+    public boolean isAlive() {
+        return transport.isAlive();
+    }
+
     public Outcome prompt(String sessionId, String text, Listener listener, Duration timeout)
             throws IOException {
         return prompt(sessionId, text, java.util.List.of(), listener, timeout);
@@ -188,6 +204,7 @@ public class DshSdkSession {
         }
         Duration handshakeTimeout = (timeout == null || timeout.isZero() || timeout.isNegative())
                 ? Duration.ofSeconds(60) : timeout;
+        transport.clearStreamFrames();
         transport.request("session/prompt", params, handshakeTimeout);
         return new DshTurnReader(transport, new DshTurnEvents(sessionId, cwd, breakdownMeter), heartbeatInterval)
                 .read(listener, timeout, foreground, onHandoff);

@@ -6,6 +6,23 @@
 
 ## 当前状态
 
+### 2026-12-03 · 全面对标 T3 Code：项目内直接工作 + 统一提问/修改原生会话 + 瘦身指引去重跑 + 结构化提问工具与热进程池
+
+- 架构收敛目标：逐项收口系统排查出的 6 处同源方向偏移——将「临时 `/tmp` 副本搬家」「聊天与创作会话断层」「正则保姆与静默多轮回灌」「超长官僚 `AGENTS.md`」「输入框 `target_required` 硬锁」「纯文本提问与每轮冷启子进程」全部按 T3 Code 范式一次性重构落地。
+- 源码已改：
+  - **阶段一（项目内直接工作 + 统一「提问 / 修改」持久会话 + 解除输入框硬锁）**：
+    - `SourceEditSession.openDirect`：在真实项目根目录直接工作并保留基线快照安全网；未正常提交（只读违约 / 异常 / 取消）时 `close()` 自动回滚基线快照，超时保稿调用 `keepOnClose()` 原地保留现场。
+    - `SourceDraftService` 与 `ChatStreamService`（DSH / Claude Code / Codex）全部统一到真实项目 `cwd` 与同一个 `CreationAgentSessionStore`（`.fengmotion/agent-sessions.json`），彻底修复绑定项目后聊天 `resume` 失效、提问与修改上下文断层的问题；同步更新 `ChatSourceIsolationTest` 与 `ChatAskModeTest`。
+    - 前端 `sendPlan.ts`、`useTimelineManifest.ts`、`useReviewOpinionLocate.ts`、`ConversationComposerSeat.tsx` 解除 `continuationScopeMode: target_required` 对输入框的硬锁（局部选区退回纯上下文标签，不再锁死发送）；同步更新 `tests/r5-f3-send-scope.test.mjs`。
+  - **阶段二（给模型减负，清理正则保姆、静默回灌与考勤式审计）**：
+    - `ProjectDirectoryService` 将项目 `AGENTS.md` 从 ~450 行瘦身至 ~80 行高信噪比核心手册（升至 `v22`），同步更新 `AgentGuideRuntimeTest`。
+    - `CreateAgentRunner` 去掉绑定外部技能时的 `FIRST_ROUND_NOTE` 正则强插与 `decisions.md` 检索考勤打卡；`SourceDraftService` 移除 `RequirementChecks` / `RenderCheck` / `FrameAudit` 背着用户的多轮隐藏回灌重跑，并放宽直接工作模式截帧防死循环上限至 16；`library.mjs` 移除警察式 `mtime` 时间戳补登拦截（同步更新 `library-tool.test.mjs`）。
+  - **阶段三（结构化提问工具协议 + 常驻热进程会话池）**：
+    - 后端 `NativeHarnesses` 捕获 Claude Code `AskUserQuestion` 与 Codex `item/tool/requestUserInput` 原生结构化提问工具并优雅收束本轮；前端 `questionForm.ts`（`isQuestionToolName`、`extractStructuredToolForms`）与 `AiMessageBlock.tsx` 直接把工具调用渲染为一等公民 `<QuestionFormCard>`（向后兼容历史 `<question-form>`，并从普通工具折叠栏隐藏原始 JSON）；新增 `tests/question-form-tool.test.mjs`。
+    - 新增 `DshSessionPool`（按会话/目录/模型复用已初始化热 `DshProcess` + `DshSdkSession`，10 分钟空闲自动回收、LRU 淘汰、异常即毁、`@PreDestroy` 统一关闭）并在 `DshSdkSession`/`DshRpcTransport` 补齐协议级 `session/cancel` 通知，接入 `CreateAgentRunner` 与 `ChatStreamService`；`NativeHarnesses` 同步新增 `codex app-server` 长连接热复用池；新增 `DshSessionPoolTest` 并扩充 `NativeHarnessesTest`。
+- 已通过：`node --test backend/src/test/library-tool.test.mjs` 1/1；后端 13 组定向回归（`DshSessionPoolTest`、`CreationAgentSessionStoreTest`、`NativeHarnessesTest`、`ChatSourceIsolationTest`、`ChatAskModeTest`、`AgentGuideTest`、`AgentGuideRuntimeTest`、`SkillStepProgressTest`、`SourceDraftServiceTest`、`SkillWorkflowServiceTest`、`SkillFlowN9Test`、`RequirementChecksTest`、`ModuleLayoutTest`）98/98 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 error，2 条 `useTimelineManifest.ts` 既有非本次改动警告）、5 组单测（`question-form-tool`、`r5-f3-send-scope`、`director-live-first`、`assistant-turn`、`send-request`）40/40 与 `vite build` 通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实机多轮验证（热进程复用、提问↔修改跨态记忆、原生 `AskUserQuestion` 卡片）均未执行；Linux 桌面安装（JAR SHA-256 `300b6eb9c2a5468f8451016a82509abdbe35795bbad327618921e76d58d9da28`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 对标 T3 Code 切回持久原生会话（DSH / Claude / Codex Resume），解除硬状态机劫持聊天并移除确认横条补丁
 
 - 架构纠偏背景：复盘 T3 Code（`/opt/t3code-bin/resources/app.asar`）、`music-mv` 原始 `SKILL.md` 与 FengMotion 创作链路后确认，此前每轮以随机 UUID + 临时 `/tmp` 目录起失忆子进程，再由外部 10 步硬状态机强行劫持聊天消息并叠加独立确认横条，属于对错误前提打补丁。现按 T3 Code 范式回归「持久原生会话 + Agent 自主按 `SKILL.md` 推进 + 单入口自然聊天」。

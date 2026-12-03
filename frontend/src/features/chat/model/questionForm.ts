@@ -61,6 +61,105 @@ const ATTR_TITLE_RE = /\btitle\s*=\s*"([^"]*)"/
 
 const VALID_TYPES = new Set(['radio', 'checkbox', 'select', 'text', 'textarea'])
 
+const QUESTION_TOOL_NAMES = new Set([
+  'askuserquestion',
+  'ask_user_question',
+  'ask_user',
+  'request_user_input',
+  'requestuserinput',
+  'question_form',
+])
+
+/** 是否属于原生结构化提问工具调用（用于渲染一等公民提问卡片并从普通工具折叠条中隐藏原始 JSON）。 */
+export function isQuestionToolName(name: string | null | undefined): boolean {
+  if (!name) return false
+  const lower = name.trim().toLowerCase()
+  return QUESTION_TOOL_NAMES.has(lower) || lower.includes('requestuserinput') || lower.includes('request_user_input')
+}
+
+/** 从结构化工具调用列表（AskUserQuestion / request_user_input 等）中提取提问卡片，兼容 Claude Code 与 FengMotion 两种字段形态。 */
+export function extractStructuredToolForms(
+  calls: ReadonlyArray<{ id?: string; name?: string; arguments?: string }> | null | undefined,
+): QuestionForm[] {
+  if (!calls || calls.length === 0) return []
+  const out: QuestionForm[] = []
+  const seen = new Set<string>()
+  for (let idx = 0; idx < calls.length; idx++) {
+    const call = calls[idx]
+    if (!isQuestionToolName(call?.name) || !call.arguments) continue
+    let data: unknown
+    try {
+      data = JSON.parse(call.arguments)
+    } catch {
+      continue
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) continue
+    const obj = data as Record<string, unknown>
+    const rawList = Array.isArray(obj.questions) ? obj.questions : []
+    const questions: FormQuestion[] = []
+    for (const raw of rawList) {
+      if (!raw || typeof raw !== 'object') continue
+      const q = raw as Record<string, unknown>
+      const label = (typeof q.label === 'string' && q.label.trim())
+        ? q.label.trim()
+        : (typeof q.question === 'string' && q.question.trim() ? q.question.trim() : '')
+      if (!label) continue
+      const id = typeof q.id === 'string' && q.id.trim()
+        ? q.id.trim()
+        : (typeof q.header === 'string' && q.header.trim() ? q.header.trim() : `q${questions.length}`)
+      const options = normalizeToolOptions(q.options)
+      let type: FormQuestion['type']
+      if (typeof q.type === 'string' && VALID_TYPES.has(q.type)) {
+        type = q.type as FormQuestion['type']
+      } else if (options && options.length > 0) {
+        type = q.multiSelect === true ? 'checkbox' : 'radio'
+      } else {
+        type = 'text'
+      }
+      questions.push({
+        id,
+        label,
+        type,
+        ...(options ? { options } : {}),
+        ...(typeof q.placeholder === 'string' ? { placeholder: q.placeholder } : {}),
+        ...(q.required === true ? { required: true } : {}),
+      })
+    }
+    if (questions.length === 0) continue
+    const formId = (typeof obj.id === 'string' && obj.id.trim()) || call.id || `tool-form-${idx}`
+    if (seen.has(formId)) continue
+    seen.add(formId)
+    const firstHeader = rawList[0] && typeof rawList[0] === 'object'
+      ? (rawList[0] as Record<string, unknown>).header
+      : undefined
+    const title = (typeof obj.title === 'string' && obj.title.trim())
+      || (typeof firstHeader === 'string' && firstHeader.trim() ? firstHeader.trim() : '请确认以下问题')
+    out.push({
+      id: formId,
+      title,
+      questions,
+      ...(typeof obj.submitLabel === 'string' ? { submitLabel: obj.submitLabel } : {}),
+    })
+  }
+  return out
+}
+
+/** 工具选项兼容 `["A"]` 与 Claude Code 的 `[{ label: "A", description: "说明" }]`。 */
+function normalizeToolOptions(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const out: string[] = []
+  for (const o of v) {
+    if (typeof o === 'string' && o.trim()) { out.push(o.trim()); continue }
+    if (o && typeof o === 'object') {
+      const rec = o as Record<string, unknown>
+      const label = typeof rec.label === 'string' ? rec.label.trim() : ''
+      const desc = typeof rec.description === 'string' ? rec.description.trim() : ''
+      if (label) out.push(desc ? `${label}：${desc}` : label)
+    }
+  }
+  return out.length > 0 ? out : undefined
+}
+
 /** 把选项统一成字符串数组：既接受 `["a"]` 也接受 `[{label:"a"}]`。 */
 function normalizeOptions(v: unknown): string[] | undefined {
   if (!Array.isArray(v)) return undefined

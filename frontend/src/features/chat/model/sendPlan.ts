@@ -51,20 +51,17 @@ export function selectedComposeMode(targetSnapshot: TargetSnapshot | null | unde
   return intent === 'query' ? 'ask' : 'modify'
 }
 
-/** 解析这次发送的真实去向（唯一实现）。 */
+/** 解析这次发送的真实去向（唯一实现，对标 T3 Code：默认永远畅通，不因未选局部目标锁死输入框）。 */
 export function resolveSendPlan(input: SendPlanInput): SendPlan {
-  const { targetSnapshot, draftIntent, continuationScopeMode, hasProject = true, hasSession = true, isServerSession = true } = input
+  const { targetSnapshot, draftIntent, hasProject = true, hasSession = true, isServerSession = true } = input
 
   if (selectedComposeMode(targetSnapshot, draftIntent) === 'ask') return { kind: 'ask' }
 
-  if (continuationScopeMode === 'target_required' && !targetSnapshot) {
-    return { kind: 'blocked', reason: 'missing_target' }
-  }
   if (!hasProject) return { kind: 'blocked', reason: 'missing_project' }
   if (!hasSession) return { kind: 'blocked', reason: 'missing_session' }
   if (!isServerSession) return { kind: 'blocked', reason: 'unsaved_session' }
 
-  /* 范围按快照的**真实** scope：快照本身也可能是整片工程（scope: 'project'）。 */
+  /* 范围按快照的**真实** scope：有局部选区就带局部上下文，没有就自然整片推进。 */
   const scope = targetSnapshot && targetSnapshot.scope !== 'project' ? 'target' : 'project'
   return { kind: 'modify', scope, target: targetSnapshot }
 }
