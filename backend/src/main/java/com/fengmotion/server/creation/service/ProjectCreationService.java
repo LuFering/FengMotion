@@ -48,6 +48,8 @@ public class ProjectCreationService {
     private final WorkflowProjectService workflowProject;
     private final SourceTargetService sourceTargets;
     private final SourceDraftService sourceDrafts;
+    private final com.fengmotion.server.creation.store.CreationProgressStore progressStore;
+    private static final ObjectMapper TRACE_JSON = new ObjectMapper();
     /**
      * 本线程这一轮请求里的技能选择（契约 skills.md §3）。创作入口的参数链已经很长，
      * 与引擎选择一样随调用线程带下去，不再给十几个重载各加一个参数。
@@ -146,7 +148,8 @@ public class ProjectCreationService {
             ProjectFilmRenderService filmRenders,
             WorkflowProjectService workflowProject,
             SourceTargetService sourceTargets,
-            SourceDraftService sourceDrafts) {
+            SourceDraftService sourceDrafts,
+            com.fengmotion.server.creation.store.CreationProgressStore progressStore) {
         this.projects = projects;
         this.scenes = scenes;
         this.agent = agent;
@@ -159,6 +162,24 @@ public class ProjectCreationService {
         this.workflowProject = workflowProject;
         this.sourceTargets = sourceTargets;
         this.sourceDrafts = sourceDrafts;
+        this.progressStore = progressStore;
+    }
+
+    public ProjectCreationService(
+            ProjectRepository projects,
+            ProjectSceneRepository scenes,
+            CreateAgentRunner agent,
+            ResourceContextBuilder resourceContexts,
+            CreationStateStore creationStates,
+            CreationTaskStore creationTasks,
+            CreationSessionAccess sessionAccess,
+            ProjectOperationLock operations,
+            ProjectFilmRenderService filmRenders,
+            WorkflowProjectService workflowProject,
+            SourceTargetService sourceTargets,
+            SourceDraftService sourceDrafts) {
+        this(projects, scenes, agent, resourceContexts, creationStates, creationTasks, sessionAccess,
+                operations, filmRenders, workflowProject, sourceTargets, sourceDrafts, null);
     }
 
     public ProjectCreationService(ProjectRepository projects, ProjectSceneRepository scenes, CreateAgentRunner agent,
@@ -541,7 +562,23 @@ public class ProjectCreationService {
             return false;
         }
         try {
-            sessionAccess.saveReply(sessionId, userMessageId, requestId, reply, render);
+            JsonNode toolCalls = null;
+            String reasoning = null;
+            JsonNode reasoningSegments = null;
+            if (progressStore != null && requestId != null && !requestId.isBlank()) {
+                var trace = progressStore.peekFinishedTrace(requestId);
+                if (trace != null) {
+                    if (trace.toolCalls() != null && !trace.toolCalls().isEmpty()) {
+                        toolCalls = TRACE_JSON.valueToTree(trace.toolCalls());
+                    }
+                    reasoning = trace.combinedReasoning();
+                    if (trace.reasoningSegments() != null && !trace.reasoningSegments().isEmpty()) {
+                        reasoningSegments = TRACE_JSON.valueToTree(trace.reasoningSegments());
+                    }
+                }
+            }
+            sessionAccess.saveReply(sessionId, userMessageId, requestId, reply, render,
+                    toolCalls, reasoning, reasoningSegments);
             log.info("已自动将创作助手回复持久化到服务端会话：sessionId={}, taskId={}", sessionId, userMessageId);
             return true;
         } catch (Exception ex) {

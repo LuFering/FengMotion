@@ -15,4 +15,15 @@ public interface CreationSessionAccess {
                            com.fasterxml.jackson.databind.JsonNode render) {
         saveReply(sessionId, userMessageId, requestId, reply);
     }
+
+    /**
+     * 保存助手回复，并同步记录出片结论与本轮思考/工具调用轨迹。
+     */
+    default void saveReply(String sessionId, String userMessageId, String requestId, String reply,
+                           com.fasterxml.jackson.databind.JsonNode render,
+                           com.fasterxml.jackson.databind.JsonNode toolCalls,
+                           String reasoning,
+                           com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
+        saveReply(sessionId, userMessageId, requestId, reply, render);
+    }
 }

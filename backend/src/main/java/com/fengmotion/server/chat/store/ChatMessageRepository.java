@@ -61,4 +61,14 @@ public interface ChatMessageRepository {
      * @return 消息存在并已写入时为 true
      */
     boolean updateRender(String id, com.fasterxml.jackson.databind.JsonNode render);
+
+    /**
+     * 补写创作/工作流助手回复的工具调用与思考段（不改正文）。
+     */
+    default boolean updateProcess(String id,
+                                  com.fasterxml.jackson.databind.JsonNode toolCalls,
+                                  String reasoning,
+                                  com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
+        return false;
+    }
 }

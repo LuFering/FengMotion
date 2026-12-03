@@ -43,11 +43,31 @@ public class CreationSessionBridge implements CreationSessionAccess {
     @Override
     public void saveReply(String sessionId, String userMessageId, String requestId, String reply,
                           com.fasterxml.jackson.databind.JsonNode render) {
+        saveReply(sessionId, userMessageId, requestId, reply, render, null, null, null);
+    }
+
+    @Override
+    public void saveReply(String sessionId, String userMessageId, String requestId, String reply,
+                          com.fasterxml.jackson.databind.JsonNode render,
+                          com.fasterxml.jackson.databind.JsonNode toolCalls,
+                          String reasoning,
+                          com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
         String key = "idem-reply-" + (userMessageId != null && !userMessageId.isBlank() ? userMessageId : requestId);
         var sent = chatMessages.send(sessionId,
                 new CreateChatMessageRequest(reply, null, null, ChatMessage.ROLE_ASSISTANT, userMessageId), key);
-        if (render != null && sent != null && sent.message() != null) {
-            messages.updateRender(sent.message().id(), render);
+        if (sent != null && sent.message() != null) {
+            if (render != null) {
+                messages.updateRender(sent.message().id(), render);
+            }
+            boolean hasProcess = (toolCalls != null && !toolCalls.isEmpty())
+                    || (reasoning != null && !reasoning.isBlank())
+                    || (reasoningSegments != null && !reasoningSegments.isEmpty());
+            if (hasProcess) {
+                messages.updateProcess(sent.message().id(),
+                        toolCalls != null && !toolCalls.isEmpty() ? toolCalls : null,
+                        reasoning != null && !reasoning.isBlank() ? reasoning : null,
+                        reasoningSegments != null && !reasoningSegments.isEmpty() ? reasoningSegments : null);
+            }
         }
     }
 

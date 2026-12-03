@@ -91,6 +91,11 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
         return mapper.updateRender(id, toJson(render)) > 0;
     }
 
+    @Override
+    public boolean updateProcess(String id, JsonNode toolCalls, String reasoning, JsonNode reasoningSegments) {
+        return mapper.updateProcess(id, toJson(toolCalls), blankToNull(reasoning), toJson(reasoningSegments)) > 0;
+    }
+
     /** JSON 树序列化为文本；空树视同没有内容，存 NULL 而不是 "null"。 */
     private String toJson(JsonNode node) {
         if (node == null || node.isNull()) {

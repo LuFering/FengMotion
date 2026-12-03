@@ -1,6 +1,6 @@
 import { listCreationJobs, cancelCreationJob } from '@/features/creation/services/creationClient'
 import { studioHttpApi } from '@/api'
-import type { CreationProgressSnapshot } from '@/api/workflowContext'
+import type { CreationProgressSnapshot, CreationProgressStreamEvent } from '@/api/workflowContext'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/features/chat/model/creationTurn'
 
@@ -34,10 +34,16 @@ export interface CreationSnapshot {
 
 const EMPTY: CreationSnapshot = { jobs: [], progress: {}, loaded: false }
 
+interface ProgressStreamHandle {
+  source: EventSource
+  open: boolean
+}
+
 interface Entry {
   snap: CreationSnapshot
   subs: Set<() => void>
   sessions: Map<string, number>
+  streams: Map<string, ProgressStreamHandle>
   timer: ReturnType<typeof setTimeout> | null
   busy: boolean
   again: boolean
@@ -59,10 +65,129 @@ export function announceRendered(projectId: string, requestId: string, version?:
 function entryOf(projectId: string): Entry {
   let e = entries.get(projectId)
   if (!e) {
-    e = { snap: EMPTY, subs: new Set(), sessions: new Map(), timer: null, busy: false, again: false, seenRunning: new Set(), local: new Map() }
+    e = { snap: EMPTY, subs: new Set(), sessions: new Map(), streams: new Map(), timer: null, busy: false, again: false, seenRunning: new Set(), local: new Map() }
     entries.set(projectId, e)
   }
   return e
+}
+
+function toProgressLive(p: CreationProgressSnapshot | null | undefined): CreationProgressLive | null {
+  if (!p?.requestId) return null
+  const toolCalls = Array.isArray(p.toolCalls) ? p.toolCalls : []
+  const reasoningSegments = Array.isArray(p.reasoningSegments) ? p.reasoningSegments : []
+  const hasAny = Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || Boolean(p.activeActivity)
+  if (!hasAny) return null
+  return {
+    requestId: p.requestId,
+    text: p.text ?? '',
+    toolCalls,
+    reasoningSegments,
+    activeActivity: p.activeActivity ?? null,
+    activeToolName: p.activeToolName ?? null,
+    activeToolArgs: p.activeToolArgs ?? null,
+  }
+}
+
+export function applyProgressStreamEvent(
+  prev: CreationProgressLive | undefined,
+  ev: CreationProgressStreamEvent,
+): CreationProgressLive | null {
+  if (!ev || !ev.type) return prev ?? null
+  if (ev.type === 'snapshot') {
+    return toProgressLive(ev.snapshot)
+  }
+  const reqId = ev.requestId ?? prev?.requestId ?? null
+  if (!reqId) return prev ?? null
+  const base: CreationProgressLive = prev && prev.requestId === reqId
+    ? prev
+    : { requestId: reqId, text: '', toolCalls: [], reasoningSegments: [], activeActivity: null, activeToolName: null, activeToolArgs: null }
+
+  if (ev.type === 'text') {
+    const delta = ev.delta ?? ''
+    if (!delta) return base
+    return { ...base, text: base.text + delta, activeActivity: delta.trim() ? 'text' : base.activeActivity }
+  }
+  if (ev.type === 'thinking') {
+    const delta = ev.delta ?? ''
+    if (!delta) return base
+    const order = ev.order ?? base.reasoningSegments.length
+    const textOffset = ev.textOffset ?? base.text.length
+    const nextSegments = [...base.reasoningSegments]
+    const idx = nextSegments.findIndex((s) => s.order === order)
+    if (idx >= 0) {
+      nextSegments[idx] = { ...nextSegments[idx], text: nextSegments[idx].text + delta }
+    } else {
+      nextSegments.push({ text: delta, textOffset, order })
+    }
+    return { ...base, reasoningSegments: nextSegments, activeActivity: 'thinking' }
+  }
+  if (ev.type === 'tool_call' && ev.toolCall) {
+    const tc = ev.toolCall
+    const exists = tc.callId ? base.toolCalls.some((c) => c.callId === tc.callId) : false
+    const nextTools = exists ? base.toolCalls : [...base.toolCalls, tc]
+    return {
+      ...base,
+      toolCalls: nextTools,
+      activeActivity: 'tool',
+      activeToolName: tc.name,
+      activeToolArgs: tc.arguments ?? null,
+    }
+  }
+  if (ev.type === 'tool_result') {
+    const nextTools = base.toolCalls.map((c) =>
+      (ev.callId && c.callId === ev.callId) ? { ...c, done: true, isError: Boolean(ev.isError) } : c,
+    )
+    return {
+      ...base,
+      toolCalls: nextTools,
+      activeActivity: ev.activeActivity ?? null,
+      activeToolName: ev.activeToolName ?? null,
+      activeToolArgs: ev.activeToolArgs ?? null,
+    }
+  }
+  if (ev.type === 'done') {
+    return { ...base, activeActivity: null, activeToolName: null, activeToolArgs: null }
+  }
+  return base
+}
+
+function closeStream(e: Entry, sid: string): void {
+  const handle = e.streams.get(sid)
+  if (!handle) return
+  e.streams.delete(sid)
+  try { handle.source.close() } catch { /* 忽略已关闭连接 */ }
+}
+
+function closeAllStreams(e: Entry): void {
+  for (const sid of [...e.streams.keys()]) closeStream(e, sid)
+}
+
+function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
+  if (typeof EventSource === 'undefined' || pageHidden()) return
+  if (e.streams.has(sid)) return
+  const baseUrl = studioHttpApi().config.baseUrl
+  const url = `${baseUrl}/projects/${encodeURIComponent(projectId)}/workflow/creation-progress/stream?sessionId=${encodeURIComponent(sid)}`
+  const source = new EventSource(url)
+  const handle: ProgressStreamHandle = { source, open: false }
+  e.streams.set(sid, handle)
+
+  const handleEvent = (raw: MessageEvent) => {
+    handle.open = true
+    let ev: CreationProgressStreamEvent
+    try { ev = JSON.parse(String(raw.data)) as CreationProgressStreamEvent } catch { return }
+    const nextLive = applyProgressStreamEvent(e.snap.progress[sid], ev)
+    const nextProgress = { ...e.snap.progress }
+    if (nextLive) nextProgress[sid] = nextLive
+    else delete nextProgress[sid]
+    publish(e, { ...e.snap, progress: nextProgress })
+    if (ev.type === 'done') closeStream(e, sid)
+  }
+
+  for (const name of ['snapshot', 'text', 'thinking', 'tool_call', 'tool_result', 'done'] as const) {
+    source.addEventListener(name, handleEvent as EventListener)
+  }
+  source.onopen = () => { handle.open = true }
+  source.onerror = () => { handle.open = false }
 }
 
 function publish(e: Entry, next: CreationSnapshot): void {
@@ -89,25 +214,25 @@ async function tick(projectId: string): Promise<void> {
     const listed = await listCreationJobs(projectId)
     const jobs = merged(e, Array.isArray(listed) ? (listed as CreationJobLike[]) : [])
     const progress: CreationSnapshot['progress'] = {}
+    const activeRunningSessions = new Set<string>()
     for (const sid of e.sessions.keys()) {
       if (!jobs.some((j) => j.sessionId === sid && isRunningState(j.state))) continue
+      activeRunningSessions.add(sid)
+      ensureProgressStream(projectId, e, sid)
+      const stream = e.streams.get(sid)
+      /* SSE 正常连通时直接沿用毫秒级推送状态，避免 2 秒轮询覆盖最新 delta；断线时自动回退 HTTP 快照兜底 */
+      if (stream?.open && e.snap.progress[sid]) {
+        progress[sid] = e.snap.progress[sid]
+        continue
+      }
       try {
         const p = await studioHttpApi().workflowContext.creationProgress(projectId, sid)
-        const toolCalls = Array.isArray(p.toolCalls) ? p.toolCalls : []
-        const reasoningSegments = Array.isArray(p.reasoningSegments) ? p.reasoningSegments : []
-        const hasAny = Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || Boolean(p.activeActivity)
-        if (p.requestId && hasAny) {
-          progress[sid] = {
-            requestId: p.requestId,
-            text: p.text ?? '',
-            toolCalls,
-            reasoningSegments,
-            activeActivity: p.activeActivity ?? null,
-            activeToolName: p.activeToolName ?? null,
-            activeToolArgs: p.activeToolArgs ?? null,
-          }
-        }
+        const live = toProgressLive(p)
+        if (live) progress[sid] = live
       } catch { /* 阶段说明读不到：头部仍按真实阶段显示 */ }
+    }
+    for (const sid of [...e.streams.keys()]) {
+      if (!activeRunningSessions.has(sid)) closeStream(e, sid)
     }
     for (const j of jobs) {
       if (isRunningState(j.state)) e.seenRunning.add(j.requestId)
@@ -148,9 +273,10 @@ function installWake(): void {
   wakeInstalled = true
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      /* 已排好的下一次也撤掉；正在进行的那次读完后 schedule 会看到隐藏而停 */
+      /* 已排好的下一次也撤掉，并断开实时 SSE；回到前台再自动恢复 */
       for (const e of entries.values()) {
         if (e.timer) { clearTimeout(e.timer); e.timer = null }
+        closeAllStreams(e)
       }
       return
     }
@@ -172,10 +298,15 @@ export function watchCreation(projectId: string, sessionId: string | null | unde
     e.subs.delete(onChange)
     if (sessionId) {
       const n = (e.sessions.get(sessionId) ?? 1) - 1
-      if (n <= 0) e.sessions.delete(sessionId)
-      else e.sessions.set(sessionId, n)
+      if (n <= 0) {
+        e.sessions.delete(sessionId)
+        closeStream(e, sessionId)
+      } else e.sessions.set(sessionId, n)
     }
-    if (e.subs.size === 0 && e.timer) { clearTimeout(e.timer); e.timer = null }
+    if (e.subs.size === 0) {
+      if (e.timer) { clearTimeout(e.timer); e.timer = null }
+      closeAllStreams(e)
+    }
   }
 }
 

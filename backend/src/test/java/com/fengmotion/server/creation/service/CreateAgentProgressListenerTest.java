@@ -54,4 +54,23 @@ class CreateAgentProgressListenerTest {
         assertNull(after.activeToolName());
         assertEquals("环境检查完成。", after.text());
     }
+
+    @Test void emitsSseEventsAndRetainsFinishedTraceForReplyPersistence() throws Exception {
+        var store = new CreationProgressStore();
+        var events = new java.util.ArrayList<String>();
+        try (var ignored = store.subscribe("proj-2", "sess-2", e -> events.add(e.type()))) {
+            store.begin("proj-2", "sess-2", "req-2");
+            store.appendThinking("proj-2", "req-2", "先检查歌词");
+            store.recordToolCall("proj-2", "req-2", "t1", "bash", "{\"command\":\"python3 srt2js.py\"}");
+            store.completeToolCall("proj-2", "req-2", "t1", false);
+            store.append("proj-2", "req-2", "已完成歌词转换。");
+            store.finish("proj-2", "req-2");
+        }
+        assertEquals(java.util.List.of("snapshot", "thinking", "tool_call", "tool_result", "text", "done"), events);
+        var trace = store.peekFinishedTrace("req-2");
+        assertNotNull(trace);
+        assertEquals("先检查歌词", trace.combinedReasoning());
+        assertEquals(1, trace.toolCalls().size());
+        assertTrue(trace.toolCalls().get(0).done());
+    }
 }

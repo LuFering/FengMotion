@@ -6,6 +6,19 @@
 
 ## 当前状态
 
+### 2026-12-03 · 对标 T3 Code 升级流式思考块、逐行平滑渲染、创作进度 SSE 与过程轨迹落库
+
+- 目标与背景：对比本机 T3 Code 与 FengMotion 流式渲染实现后，定位出 4 个体验差距：① 创作/多步工作流进度走 2 秒 HTTP 轮询导致思考与正文成块跳出；② 思考段硬塞进 `TaskList` 纯文本单行 `StepRow` 一步砸出全部内容；③ 正文 `<p>` 换行不拆行无法逐行淡入、`<question-form>` 误触整篇回退且 600ms 停流切整篇会重建 DOM；④ 创作/工作流完成后思考与工具轨迹未持久化到助手消息。
+- 源码已改：
+  - **后端（SSE 实时流 + 过程轨迹落库）**：
+    - `CreationProgressStore` 新增按 `(projectId, sessionId)` 的 SSE 订阅分发（`snapshot` / `text` / `thinking` / `tool_call` / `tool_result` / `done`）与 `finishedTraces` LRU 缓存；`CreationController` 新增 `GET /api/projects/{projectId}/workflow/creation-progress/stream?sessionId=...`（`SseEmitter`）。
+    - `ChatMessageMapper`、`ChatMessageRepository`、`SqliteChatMessageRepository` 新增 `updateProcess(id, toolCalls, reasoning, reasoningSegments)`；`CreationSessionAccess`、`CreationSessionBridge`、`ProjectCreationService` 在创作回复落库后把本轮思考与工具轨迹写回助手消息。
+  - **前端（T3 风格流式思考块 + 逐行平滑释放 + SSE 接入 + 完成态即刻保留）**：
+    - 新增 `AnimatedHeight.tsx`（`ResizeObserver` + 双 `rAF` 180ms 平滑高度过渡）、`useSmoothStreamText.ts`（28ms 自适应换行/标点对齐释放器，保 UTF-16 代理对完整）、`StreamingReasoningBlock.tsx` 与 `reasoning-block.css`（克制标题扫光、限高自动贴底滚底 `followLive`、顶部渐隐遮罩与可折叠首行摘要，适配 `dark`/`light`/`tactile` 三主题）。
+    - `markdownBlocks.ts` 移除 `<[A-Za-z!?/]` 误触发整篇回退；`MarkdownText.tsx` 与 `markdown.css` 对多行 `<p>` 按 `<br>` 拆为 `.md-line` 并用 `@starting-style` 逐行柔和淡入，流式与静置保持同构切块消除重建闪动；`StreamedText.tsx` 接入 `useSmoothStreamText` + `AnimatedHeight`；`AiMessageBlock.tsx` 切换至 `StreamingReasoningBlock`；`creationTurnsStore.ts` 接入 `EventSource` SSE（异常自动退回轮询）；`roundRestoreRules.ts`、`sendSupport.ts`、`sendToServerSteps.ts` 在创作完成追加回复时直接回填 `executedTools` / `thinking` / `thinkingSegments`。
+- 已通过：后端 6 组定向回归（`CreateAgentProgressListenerTest`、`CreationPhaseTest`、`ChatTurnRenderTest`、`ProjectDraftCreationTest`、`SkillWorkflowServiceTest`、`ModuleLayoutTest`）31/31 通过并打包 JAR；前端 `tsc -b`、`oxlint`（12 文件 0 警告 0 错误）、4 组单测（`markdown-stream`、`s1-coalesced-text`、`r4-a-creation-turn`、新增 `t3-streaming-reasoning`）27/27 与 `vite build` 全部通过；Playwright 真浏览器实测验证 `dark`/`light`/`tactile`（1280×900）与 720px 窄屏 0 控制台报错、0 横向溢出、逐拍增长（`0→62→127→…→490`）、自动贴底与顶部渐隐遮罩，并目视核对全部 4 张截图（首轮目视抓出并当场修复了 `ThinkingIcon` 缺描边规则问题）。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端端到端实跑实时任务未执行；Linux 桌面安装（JAR SHA-256 `a007ec4458939ef67c87da806a4da3028ca3e37697e7b25142ee6e241b47f118`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-02 · 打通 `.lrc` 歌词全链路、修正歌曲 ASR 误判，并恢复创作/工作流实时思考与工具调用渲染
 
 - 目标与背景：解决用户实测 `music-mv` 时遇到的两个体验短板：① 带伴奏歌曲被内置口播 VAD 误判为「基本没有人声（纯音乐）」，模型缺歌词只能画频谱图猜测，且排查系统缺库 `ffmpeg` 耗时；② 创作/多步工作流任务吞掉了思考段与工具调用过程，且所有 `bash` 脚本都卡在「正在读需求」阶段文案。

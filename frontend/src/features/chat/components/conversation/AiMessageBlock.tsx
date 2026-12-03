@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { splitAssistantTurn } from '@/features/chat/model/assistantTurn'
-import { ThinkingIcon } from '@/features/chat/components/ToolIcons'
 import { TaskList, AnswerBody, MarkdownText, AnswerActions, MessageActions } from '@/features/chat/components'
+import { StreamingReasoningBlock } from '@/features/chat/components/StreamingReasoningBlock'
+import { AnimatedHeight } from '@/features/chat/components/AnimatedHeight'
 import { ProcessToggle } from '@/features/chat/components/conversation/ProcessToggle'
 import { processSummary } from '@/features/chat/model/processSummary'
 import { AssistantTurnContent } from '@/features/chat/components/AssistantTurnContent'
@@ -126,26 +127,16 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
           两者混在一张清单里会互相稀释 —— 搜索回答「查了什么来源」，
           任务列表回答「执行了哪几类动作」。 */}
       {(() => {
-        /* 过程日志：思考与工具调用合成一张任务列表 —— 这正是
-           BoardUI 任务列表的用法（一条日志里既有「正在思考」也有
-           「执行了什么」）。搜索类不进来，它有自己的轨迹。 */
         /* 有分段时思考按阶段放回正文之间（见下方 AssistantTurnContent），这里不再整块重复。
-           旧消息没有分段，仍在这里整块显示。 */
+           旧消息没有分段，仍在这里通过 T3 风格 StreamingReasoningBlock 显示。 */
         const staged = splitAssistantTurn(m.text, m.executedTools ?? [], m.thinkingSegments ?? [])
           .some((block) => block.kind === 'reasoning')
-        const tasks = [
-          /* 思考用全文而不是 truncate：推理已经落库，界面却只显示
-             开头 72 字，等于把存下来的内容又丢掉一次。多行排版见
-             task-list.css 的 .tl-step--multiline。 */
-          ...(m.thinking && !staged ? [{ title: '思考', icon: ThinkingIcon, steps: [{ label: m.thinking, multiline: true }] }] : []),
-        ]
-        if (tasks.length === 0 || hideProcess) return null
+        if (!m.thinking || staged || hideProcess) return null
         return (
-          <TaskList
-            tasks={tasks}
-            revealed={m.thinking ? 2 : 0}
-            run={false}
-            working={false}
+          <StreamingReasoningBlock
+            text={m.thinking}
+            live={m.streaming === true}
+            active={m.streaming === true}
           />
         )
       })()}
@@ -167,18 +158,23 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
           见 components/chat/questionForm.ts 的说明）。只在**流式结束后**
           解析：流到一半时 JSON 还没闭合，提前解析会得到半张表。 */}
       <AssistantTurnContent text={m.text} tools={m.executedTools} reasoning={m.thinkingSegments} hideProcess={hideProcess}
-        /* 与整块思考、工具组用同一个 TaskList：同一条回复里的过程块长得一样 */
-        renderReasoning={(text, last) => <TaskList
-          tasks={[{ title: '思考', runningTitle: m.streaming === true && last ? '正在思考' : undefined,
-            icon: ThinkingIcon, steps: [{ label: text, multiline: true }] }]}
-          revealed={2} run={false} working={false} live={m.streaming === true} />}
+        /* T3 风格流式思考块：限高自动滚底 + 多行逐次渐显，不再把整段塞进单个纯文本 StepRow */
+        renderReasoning={(text, last) => (
+          <StreamingReasoningBlock
+            text={text}
+            live={m.streaming === true}
+            active={m.streaming === true && last}
+          />
+        )}
         renderTools={(calls) => {
           const tools = calls.filter(call => !isSearchTool(call.name))
-          return <>
-            <WebSearchTrace calls={calls} live={m.streaming === true} revealed={calls.filter(call => isSearchTool(call.name)).length} />
-            {tools.length > 0 && <TaskList tasks={toolCallsToTasks(tools, m.streaming === true, m.stopped === true, Boolean(m.failed))}
-              revealed={toolCallsRevealed(tools)} run={false} working={false} live={m.streaming === true} />}
-          </>
+          return (
+            <AnimatedHeight enabled={m.streaming === true}>
+              <WebSearchTrace calls={calls} live={m.streaming === true} revealed={calls.filter(call => isSearchTool(call.name)).length} />
+              {tools.length > 0 && <TaskList tasks={toolCallsToTasks(tools, m.streaming === true, m.stopped === true, Boolean(m.failed))}
+                revealed={toolCallsRevealed(tools)} run={false} working={false} live={m.streaming === true} />}
+            </AnimatedHeight>
+          )
         }}
         renderText={(text) => <AnswerBody>
           <StreamedText text={text} live={m.streaming === true}>{(visible, settled) => {

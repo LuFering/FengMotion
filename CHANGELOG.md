@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 对标 T3 Code 全面升级流式思考与逐行输出体验：创作与多步工作流进度从 2 秒轮询升级为毫秒级 SSE（`GET /api/projects/{projectId}/workflow/creation-progress/stream`，断连自动退回轮询）；新增可折叠限高自动滚底的 `StreamingReasoningBlock`（运行中标题克制扫光、超长自动贴底并在顶部淡出、收起展示首行摘要）；升级 `MarkdownText` / `StreamedText` / `AnimatedHeight` 实现多行逐行 `@starting-style` 柔和淡入与自适应 28ms 换行/句末节奏释放，消除停流重建闪动与 `<question-form>` 切块回退；创作/工作流完成时自动持久化思考段与工具调用轨迹，当场与刷新后均可回看。
 - 支持直接上传 `.lrc` 歌词文件（兼容标准逐句、多时间戳复用、同时间戳双语行、GB18030/UTF-8 编码及增强逐字时间），自动转出 `public/captions/*.srt` 并在原生网页技能工作流中同步根目录 `lyrics.srt`（与可选 `lyrics-words.json`）；同轮带歌词时跳过冗余口播转写，补齐音频曲名/艺人/专辑标签，修正口播 VAD 对带伴奏歌曲的「纯音乐」误导提示，并将桌面端自带 `ffmpeg` 目录注入技能执行环境。
 - 创作任务与多步技能工作流全面恢复思考过程与工具调用实时渲染（复用对话页现有 `TaskList` / `WebSearchTrace` / `LiveRunStatus`），并修正脚本与命令执行期间阶段长期误显示「正在读需求」的问题。
 - 修复发送消息自动同步工作流时误报「项目仍有制作、出片或预览占用」（409 `project_busy`）的缺陷：工作台开启实时预览或存在并发轮询时不再误拦截技能工作流同步，同时保留真实在途创作/出片任务的并发保护；前端在绑定已一致时跳过冗余同步请求。

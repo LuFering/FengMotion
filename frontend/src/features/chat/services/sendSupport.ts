@@ -28,7 +28,14 @@ export const findStoredReply = async (
       })
       for (const m of res.items ?? []) {
         if (m.role === 'assistant' && m.taskId === userMessageId) {
-          return { kind: 'found', messageId: m.id, text: m.text ?? fallbackText }
+          return {
+            kind: 'found',
+            messageId: m.id,
+            text: m.text ?? fallbackText,
+            ...(m.toolCalls?.length ? { toolCalls: m.toolCalls } : {}),
+            ...(m.reasoning ? { reasoning: m.reasoning } : {}),
+            ...(m.reasoningSegments?.length ? { reasoningSegments: m.reasoningSegments } : {}),
+          }
         }
       }
       cursor = res.nextCursor ?? undefined

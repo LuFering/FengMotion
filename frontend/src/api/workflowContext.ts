@@ -26,6 +26,21 @@ export interface CreationProgressSnapshot {
   activeToolArgs?: string | null
 }
 
+export interface CreationProgressStreamEvent {
+  type: 'snapshot' | 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'done'
+  requestId: string | null
+  snapshot?: CreationProgressSnapshot | null
+  delta?: string | null
+  textOffset?: number | null
+  order?: number | null
+  toolCall?: ChatMessageToolCall | null
+  callId?: string | null
+  isError?: boolean | null
+  activeActivity?: string | null
+  activeToolName?: string | null
+  activeToolArgs?: string | null
+}
+
 export interface UnsavedReplyItem {
   requestId: string
   sessionId: string

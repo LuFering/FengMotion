@@ -3,9 +3,11 @@ package com.fengmotion.server.creation.store;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 
-/** 本进程内的实时说明、思考段与工具调用过程；仅对发起任务的项目和会话可见。 */
+/** 本进程内的实时说明、思考段与工具调用过程；支持只读快照查询与 SSE 增量推送，仅对发起任务的项目和会话可见。 */
 @Component
 public class CreationProgressStore {
     private static final int MAX_TEXT_CHARS = 12_000;
@@ -14,27 +16,74 @@ public class CreationProgressStore {
     private static final int MAX_TOOL_ARGS_CHARS = 1_000;
 
     private final ConcurrentHashMap<String, Entry> active = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CopyOnWriteArrayList<Consumer<StreamEvent>>> listeners = new ConcurrentHashMap<>();
     static final int FINISHED_LIMIT = 64;
     /** requestId → 已结束那一轮的全文；按插入顺序淘汰最旧的 */
     private final java.util.Map<String, String> finished = java.util.Collections.synchronizedMap(
             new java.util.LinkedHashMap<>(16, 0.75f, false) {
                 @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) { return size() > FINISHED_LIMIT; }
             });
+    /** requestId → 已结束那一轮的思考与工具调用轨迹（用于随助手回复落盘） */
+    private final java.util.Map<String, FinishedTrace> finishedTraces = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(16, 0.75f, false) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, FinishedTrace> eldest) { return size() > FINISHED_LIMIT; }
+            });
+
+    private static String channelKey(String projectId, String sessionId) {
+        return projectId + "\u0000" + sessionId;
+    }
+
+    /** 订阅某个项目会话的实时创作增量流；若已有运行中任务，订阅时立刻回调一次初始 snapshot。 */
+    public AutoCloseable subscribe(String projectId, String sessionId, Consumer<StreamEvent> listener) {
+        if (projectId == null || sessionId == null || listener == null) return () -> { };
+        String key = channelKey(projectId, sessionId);
+        var list = listeners.computeIfAbsent(key, ignored -> new CopyOnWriteArrayList<>());
+        list.add(listener);
+        Snapshot current = get(projectId, sessionId);
+        if (current != null) {
+            try { listener.accept(StreamEvent.snapshot(current)); } catch (RuntimeException ignored) { }
+        }
+        return () -> {
+            var existing = listeners.get(key);
+            if (existing != null) {
+                existing.remove(listener);
+                if (existing.isEmpty()) listeners.remove(key, existing);
+            }
+        };
+    }
+
+    private void emit(String projectId, String sessionId, StreamEvent event) {
+        if (projectId == null || sessionId == null || event == null) return;
+        var list = listeners.get(channelKey(projectId, sessionId));
+        if (list == null || list.isEmpty()) return;
+        for (var listener : list) {
+            try { listener.accept(event); } catch (RuntimeException ignored) { }
+        }
+    }
 
     public void begin(String projectId, String sessionId, String requestId) {
-        if (projectId != null && sessionId != null && requestId != null)
-            active.put(projectId, new Entry(sessionId, requestId));
+        if (projectId != null && sessionId != null && requestId != null) {
+            Entry entry = new Entry(sessionId, requestId);
+            active.put(projectId, entry);
+            emit(projectId, sessionId, StreamEvent.snapshot(new Snapshot(requestId, "")));
+        }
     }
 
     public void append(String projectId, String requestId, String text) {
         Entry entry = active.get(projectId);
         if (entry != null && entry.requestId.equals(requestId) && text != null && !text.isEmpty()) {
+            String appended = null;
             synchronized (entry) {
                 entry.openReasoning = null;
                 if (!text.isBlank()) entry.activeActivity = "text";
                 if (entry.text.length() < MAX_TEXT_CHARS) {
-                    entry.text.append(text, 0, Math.min(text.length(), MAX_TEXT_CHARS - entry.text.length()));
+                    int allow = Math.min(text.length(), MAX_TEXT_CHARS - entry.text.length());
+                    appended = text.substring(0, allow);
+                    entry.text.append(appended);
                 }
+            }
+            if (appended != null && !appended.isEmpty()) {
+                emit(projectId, entry.sessionId, StreamEvent.textDelta(requestId, appended));
             }
         }
     }
@@ -42,6 +91,9 @@ public class CreationProgressStore {
     public void appendThinking(String projectId, String requestId, String text) {
         Entry entry = active.get(projectId);
         if (entry != null && entry.requestId.equals(requestId) && text != null && !text.isEmpty()) {
+            String appended = null;
+            int offset = 0;
+            int order = 0;
             synchronized (entry) {
                 entry.activeActivity = "thinking";
                 if (entry.thinkingChars >= MAX_THINKING_CHARS) return;
@@ -50,8 +102,14 @@ public class CreationProgressStore {
                     entry.openReasoning = new MutableReasoning(entry.text.length(), entry.nextOrder++);
                     entry.reasoningSegments.add(entry.openReasoning);
                 }
-                entry.openReasoning.text.append(text, 0, allow);
+                appended = text.substring(0, allow);
+                entry.openReasoning.text.append(appended);
                 entry.thinkingChars += allow;
+                offset = entry.openReasoning.textOffset;
+                order = entry.openReasoning.order;
+            }
+            if (appended != null && !appended.isEmpty()) {
+                emit(projectId, entry.sessionId, StreamEvent.thinkingDelta(requestId, appended, offset, order));
             }
         }
     }
@@ -59,28 +117,34 @@ public class CreationProgressStore {
     public void recordToolCall(String projectId, String requestId, String callId, String name, String arguments) {
         Entry entry = active.get(projectId);
         if (entry != null && entry.requestId.equals(requestId) && name != null && !name.isBlank()) {
+            ToolCall recorded;
             synchronized (entry) {
                 entry.openReasoning = null;
                 String safeArgs = truncate(arguments, MAX_TOOL_ARGS_CHARS);
                 if (entry.toolCalls.size() >= MAX_TOOL_CALLS) {
                     entry.toolCalls.remove(0);
                 }
-                entry.toolCalls.add(new MutableToolCall(
-                        callId != null && !callId.isBlank() ? callId : ("tool-" + entry.nextOrder),
-                        name.strip(),
-                        safeArgs,
-                        entry.text.length(),
-                        entry.nextOrder++));
+                String resolvedId = callId != null && !callId.isBlank() ? callId : ("tool-" + entry.nextOrder);
+                String cleanName = name.strip();
+                int offset = entry.text.length();
+                int order = entry.nextOrder++;
+                entry.toolCalls.add(new MutableToolCall(resolvedId, cleanName, safeArgs, offset, order));
                 entry.activeActivity = "tool";
-                entry.activeToolName = name.strip();
+                entry.activeToolName = cleanName;
                 entry.activeToolArgs = safeArgs;
+                recorded = new ToolCall(resolvedId, cleanName, safeArgs, offset, order, false, false);
             }
+            emit(projectId, entry.sessionId, StreamEvent.toolCall(requestId, recorded));
         }
     }
 
     public void completeToolCall(String projectId, String requestId, String callId, boolean isError) {
         Entry entry = active.get(projectId);
         if (entry != null && entry.requestId.equals(requestId)) {
+            String resolvedCallId = null;
+            String nextActivity;
+            String nextToolName;
+            String nextToolArgs;
             synchronized (entry) {
                 MutableToolCall target = null;
                 if (callId != null && !callId.isBlank()) {
@@ -102,6 +166,7 @@ public class CreationProgressStore {
                 if (target != null) {
                     target.done = true;
                     target.isError = isError;
+                    resolvedCallId = target.callId;
                 }
                 MutableToolCall stillRunning = null;
                 for (int i = entry.toolCalls.size() - 1; i >= 0; i--) {
@@ -119,23 +184,34 @@ public class CreationProgressStore {
                     entry.activeToolArgs = null;
                     if ("tool".equals(entry.activeActivity)) entry.activeActivity = null;
                 }
+                nextActivity = entry.activeActivity;
+                nextToolName = entry.activeToolName;
+                nextToolArgs = entry.activeToolArgs;
             }
+            emit(projectId, entry.sessionId, StreamEvent.toolResult(
+                    requestId, resolvedCallId, isError, nextActivity, nextToolName, nextToolArgs));
         }
     }
 
     /**
-     * Agent 跑完时调用：实时条目照旧移除，但这一轮的全文按 requestId 另存一份 ——
-     * Agent 结束后还要渲染（「正在渲染视频」），以前这一刻叙述就整段消失，刷新后也找不回来。
-     * 另存的全文由 {@link #takeFinished} 交给任务记录落盘；只留最近 {@value #FINISHED_LIMIT} 轮，防止无界增长。
+     * Agent 跑完时调用：实时条目照旧移除，但这一轮的全文与思考/工具轨迹按 requestId 另存一份 ——
+     * Agent 结束后还要渲染（「正在渲染视频」），且落库助手回复时要保留思考与工具记录。
      */
     public void finish(String projectId, String requestId) {
+        final String[] notifySession = new String[1];
         active.computeIfPresent(projectId, (key, entry) -> {
             if (!entry.requestId.equals(requestId)) return entry;
-            String text;
-            synchronized (entry) { text = entry.text.toString(); }
-            if (!text.isBlank()) finished.put(requestId, text);
+            notifySession[0] = entry.sessionId;
+            Snapshot snap = snapshotOf(entry);
+            if (!snap.text().isBlank()) finished.put(requestId, snap.text());
+            if (!snap.toolCalls().isEmpty() || !snap.reasoningSegments().isEmpty()) {
+                finishedTraces.put(requestId, new FinishedTrace(snap.toolCalls(), snap.reasoningSegments()));
+            }
             return null;
         });
+        if (notifySession[0] != null) {
+            emit(projectId, notifySession[0], StreamEvent.done(requestId));
+        }
     }
 
     /** 已结束那一轮的全文（不移除）；渲染阶段任务还没终结时用它继续显示 */
@@ -148,9 +224,18 @@ public class CreationProgressStore {
         return requestId == null ? null : finished.remove(requestId);
     }
 
+    /** 查看已结束那一轮的思考与工具调用轨迹（供助手回复落盘复用） */
+    public FinishedTrace peekFinishedTrace(String requestId) {
+        return requestId == null ? null : finishedTraces.get(requestId);
+    }
+
     public Snapshot get(String projectId, String sessionId) {
         Entry entry = active.get(projectId);
         if (entry == null || !entry.sessionId.equals(sessionId)) return null;
+        return snapshotOf(entry);
+    }
+
+    private static Snapshot snapshotOf(Entry entry) {
         synchronized (entry) {
             List<ToolCall> calls = new ArrayList<>(entry.toolCalls.size());
             for (MutableToolCall c : entry.toolCalls) {
@@ -212,6 +297,44 @@ public class CreationProgressStore {
                            boolean done, boolean isError) { }
 
     public record ReasoningSegment(String text, int textOffset, int order) { }
+
+    public record FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments) {
+        public String combinedReasoning() {
+            if (reasoningSegments == null || reasoningSegments.isEmpty()) return null;
+            StringBuilder sb = new StringBuilder();
+            for (ReasoningSegment s : reasoningSegments) {
+                if (s.text() == null || s.text().isBlank()) continue;
+                if (!sb.isEmpty()) sb.append("\n\n");
+                sb.append(s.text().strip());
+            }
+            return sb.isEmpty() ? null : sb.toString();
+        }
+    }
+
+    public record StreamEvent(String type, String requestId, Snapshot snapshot, String delta,
+                              Integer textOffset, Integer order, ToolCall toolCall, String callId,
+                              Boolean isError, String activeActivity, String activeToolName,
+                              String activeToolArgs) {
+        static StreamEvent snapshot(Snapshot snap) {
+            return new StreamEvent("snapshot", snap.requestId(), snap, null, null, null, null, null, null, null, null, null);
+        }
+        static StreamEvent textDelta(String requestId, String delta) {
+            return new StreamEvent("text", requestId, null, delta, null, null, null, null, null, null, null, null);
+        }
+        static StreamEvent thinkingDelta(String requestId, String delta, int textOffset, int order) {
+            return new StreamEvent("thinking", requestId, null, delta, textOffset, order, null, null, null, null, null, null);
+        }
+        static StreamEvent toolCall(String requestId, ToolCall call) {
+            return new StreamEvent("tool_call", requestId, null, null, null, null, call, call.callId(), null, "tool", call.name(), call.arguments());
+        }
+        static StreamEvent toolResult(String requestId, String callId, boolean isError,
+                                      String activeActivity, String activeToolName, String activeToolArgs) {
+            return new StreamEvent("tool_result", requestId, null, null, null, null, null, callId, isError, activeActivity, activeToolName, activeToolArgs);
+        }
+        static StreamEvent done(String requestId) {
+            return new StreamEvent("done", requestId, null, null, null, null, null, null, null, null, null, null);
+        }
+    }
 
     public record Snapshot(String requestId, String text, List<ToolCall> toolCalls,
                            List<ReasoningSegment> reasoningSegments, String activeActivity,

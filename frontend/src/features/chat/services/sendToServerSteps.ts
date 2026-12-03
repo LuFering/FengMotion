@@ -309,6 +309,9 @@ export async function runCreationRound(
             /* 带上触发这条回复的用户消息 id：两处界面都按它查轮次结论 */
             taskId: saved.id,
             at: Date.now(),
+            ...(stored.kind === 'found' && stored.toolCalls?.length ? { executedTools: stored.toolCalls } : {}),
+            ...(stored.kind === 'found' && stored.reasoning ? { thinking: stored.reasoning } : {}),
+            ...(stored.kind === 'found' && stored.reasoningSegments?.length ? { thinkingSegments: stored.reasoningSegments } : {}),
             ...(liveRender ? { render: liveRender } : {}),
           })
         } catch (replyErr) {
@@ -330,6 +333,10 @@ export async function runCreationRound(
               sessionId,
               taskId: saved.id,
               at: Date.now(),
+              ...(lookup.toolCalls?.length ? { executedTools: lookup.toolCalls } : {}),
+              ...(lookup.reasoning ? { thinking: lookup.reasoning } : {}),
+              ...(lookup.reasoningSegments?.length ? { thinkingSegments: lookup.reasoningSegments } : {}),
+              ...(liveRender ? { render: liveRender } : {}),
             })
           } else {
             /* 未保存(absent) 或 结果未知(unknown)：都要显示可见状态 + 重试，

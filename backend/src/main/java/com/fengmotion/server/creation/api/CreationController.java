@@ -1,10 +1,14 @@
 package com.fengmotion.server.creation.api;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +44,41 @@ public class CreationController {
             @PathVariable String projectId, @RequestParam String sessionId) {
         var progress = creationProgress.get(projectId, sessionId);
         return progress == null ? new CreationProgressStore.Snapshot(null, "") : progress;
+    }
+
+    /**
+     * 创作与多步技能工作流的实时进度 SSE 流：毫秒级推送思考增量、正文增量与工具调用状态，
+     * 消除 2 秒轮询导致的阶梯跳变；断线时前端仍可退回 GET /creation-progress 兜底。
+     */
+    @GetMapping(value = "/creation-progress/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter creationProgressStream(
+            @PathVariable String projectId, @RequestParam String sessionId) {
+        SseEmitter emitter = new SseEmitter(0L);
+        AtomicBoolean closed = new AtomicBoolean(false);
+        final AutoCloseable[] subHolder = new AutoCloseable[1];
+        Runnable cleanup = () -> {
+            if (!closed.compareAndSet(false, true)) return;
+            AutoCloseable sub = subHolder[0];
+            if (sub != null) {
+                try { sub.close(); } catch (Exception ignored) { }
+            }
+        };
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(() -> { cleanup.run(); emitter.complete(); });
+        emitter.onError(ignored -> cleanup.run());
+        subHolder[0] = creationProgress.subscribe(projectId, sessionId, event -> {
+            if (closed.get()) return;
+            try {
+                synchronized (emitter) {
+                    if (closed.get()) return;
+                    emitter.send(SseEmitter.event().name(event.type()).data(event));
+                }
+            } catch (IOException | IllegalStateException broken) {
+                cleanup.run();
+                try { emitter.complete(); } catch (RuntimeException ignored) { }
+            }
+        });
+        return emitter;
     }
 
     /**

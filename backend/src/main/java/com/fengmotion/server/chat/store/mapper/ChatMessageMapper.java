@@ -99,6 +99,21 @@ public interface ChatMessageMapper {
     int updateRender(@Param("id") String id, @Param("renderJson") String renderJson);
 
     /**
+     * 补写创作/工作流助手回复的思考与工具调用轨迹（不改正文，供刷新后回看过程）。
+     */
+    @Update("""
+            UPDATE chat_messages
+            SET tool_calls_json = #{toolCallsJson},
+                reasoning = #{reasoning},
+                reasoning_segments_json = #{reasoningSegmentsJson}
+            WHERE id = #{id}
+            """)
+    int updateProcess(@Param("id") String id,
+                      @Param("toolCallsJson") String toolCallsJson,
+                      @Param("reasoning") String reasoning,
+                      @Param("reasoningSegmentsJson") String reasoningSegmentsJson);
+
+    /**
      * 查询会话的最大序号。
      *
      * @param sessionId 会话 ID

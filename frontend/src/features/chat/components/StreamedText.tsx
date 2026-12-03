@@ -1,18 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useReducedMotion } from 'motion/react'
-import { useCoalescedText } from '@/features/chat/hooks/reply/useCoalescedText'
+import { useSmoothStreamText } from '@/features/chat/hooks/reply/useSmoothStreamText'
 import { holdBackIncomplete } from '@/features/chat/model/markdownBlocks'
+import { AnimatedHeight } from '@/features/chat/components/AnimatedHeight'
 
-/** 流式结束后再等这么久才换成完整渲染：让最后一块的淡入（600ms）走完，不在半透明时被换掉 */
-const SETTLE_DELAY_MS = 600
+/** 流式结束后等待最后一行淡入（360ms）走完再切完整渲染（提问表单与代码高亮） */
+const SETTLE_DELAY_MS = 380
 
 /**
- * 回复正文的流式外壳：把收到的文字每 50ms 合并一次交给 children（见 useCoalescedText），
- * 并暂扣还没成形的代码块开头与表头（见 holdBackIncomplete）。
- *
- * <p>`settled` 为 true 时 children 走完整渲染（代码上色、提问表单）。历史消息挂载时就是收尾状态。</p>
- *
- * @param live 这条回复是否仍在流式输出
+ * 回复正文的流式外壳：
+ * - 通过 useSmoothStreamText 做自适应逐行/逐句平滑释放，突发大段不再整坨砸出；
+ * - 暂扣还没闭合的行内代码/加粗/空围栏/表头（holdBackIncomplete）；
+ * - 流式期间包裹 AnimatedHeight，高度柔顺推开不跳帧。
  */
 export function StreamedText({ text, live, children }: {
   text: string
@@ -20,7 +19,7 @@ export function StreamedText({ text, live, children }: {
   children: (visible: string, settled: boolean) => ReactNode
 }) {
   const reduce = useReducedMotion() ?? false
-  const coalesced = useCoalescedText(text, live)
+  const paced = useSmoothStreamText(text, live && !reduce, 'text')
   const [settledText, setSettledText] = useState<string | null>(live ? null : text)
   useEffect(() => {
     if (live || settledText === text) return
@@ -28,5 +27,6 @@ export function StreamedText({ text, live, children }: {
     return () => clearTimeout(timer)
   }, [live, text, settledText, reduce])
   const settled = !live && settledText === text
-  return <>{children(live ? holdBackIncomplete(coalesced) : text, settled)}</>
+  const content = children(live ? holdBackIncomplete(paced) : text, settled)
+  return <AnimatedHeight enabled={live && !reduce}>{content}</AnimatedHeight>
 }

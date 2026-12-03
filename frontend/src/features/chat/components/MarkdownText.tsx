@@ -14,7 +14,7 @@
  * 一段代码晚 20ms 上色比先闪一块灰框更不打扰。
  */
 
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { Children, isValidElement, memo, useEffect, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Copy01 } from '@untitledui/icons'
@@ -206,8 +206,37 @@ function escapeAttr(s: string) {
  * 组件表放在模块级、只建两份：react-markdown 把这里的函数当作元素类型，
  * 每次渲染新建函数会让代码块、文件标签整棵重挂（流式时每来一批就重建一次，代码行的淡入从头再放）。
  */
+/**
+ * 多行段落按 `<br>` 拆成独立 `.md-line` 块（单行段落原样返回，零额外包裹）：
+ * 配合 markdown.css `@starting-style`，单换行写出的多行正文与思考内容也能逐行平滑淡入，
+ * 同时在流式与结束后保持完全一致的 DOM 结构，不闪烁、不丢选区。
+ */
+function ParagraphWithLines({ children }: { children?: ReactNode }) {
+  const nodes = Children.toArray(children)
+  const hasBreak = nodes.some((node) => isValidElement(node) && node.type === 'br')
+  if (!hasBreak) return <p>{children}</p>
+  const lines: ReactNode[][] = [[]]
+  for (const node of nodes) {
+    if (isValidElement(node) && node.type === 'br') {
+      lines.push([])
+    } else {
+      lines[lines.length - 1].push(node)
+    }
+  }
+  return (
+    <p>
+      {lines.map((line, i) => (
+        <span key={i} className="md-line">
+          {line.length > 0 ? line : '\u00A0'}
+        </span>
+      ))}
+    </p>
+  )
+}
+
 function markdownComponents(streaming: boolean): Components {
   return {
+    p: ParagraphWithLines,
     /* 链接一律新窗口打开，并且不带 opener —— 回复里的链接不该拿到本窗口的引用 */
     a: ({ href, children }: { href?: string; children?: ReactNode }) => isInternalAssistantLink(href) ? <span>{children}</span> : (
       <a href={href} target="_blank" rel="noreferrer noopener">
@@ -244,8 +273,8 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: s
  *   （markdown.css）。还没闭合的代码块由解析器当作「一直延伸到末尾」，显示为正在变长的代码。
  */
 export function MarkdownText({ text, className, streaming = false }: { text: string; className?: string; streaming?: boolean }) {
-  /* 块的 key 用序号：流式中只有末尾在变，前面的块序号不变 */
-  const blocks = streaming ? (splitMarkdownBlocks(text) ?? [text]) : [text]
+  /* 流式与收尾保持同一套分块结构：前面已写完的块 key 与节点不变，结束时不会整棵 DOM 重建闪烁 */
+  const blocks = splitMarkdownBlocks(text) ?? [text]
   return (
     <div className={`md${className ? ` ${className}` : ''}`} data-streaming={streaming ? '' : undefined}>
       {blocks.map((block, i) => <MarkdownBlock key={i} text={block} streaming={streaming} />)}
