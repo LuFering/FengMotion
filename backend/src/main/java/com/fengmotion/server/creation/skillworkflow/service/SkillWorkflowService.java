@@ -714,9 +714,23 @@ public class SkillWorkflowService {
                 case "cancelled" -> Status.CANCELLED;
                 default -> Status.NEEDS_INPUT;
             };
-            step.put("state", next);
-            step.put("message", Objects.requireNonNullElse(message, "这次作业没有完成，这一步没有完成"));
-            appendHistory(step, before);
+            String failureMsg = Objects.requireNonNullElse(message, "这次作业没有完成，这一步没有完成");
+            ObjectNode priorConfirmed = restorablePriorConfirmation(root, step);
+            if (priorConfirmed != null) {
+                // 重做失败/取消时，若上一版已是待确认且归档产物仍完好，保留上一版成果与待确认态，只把失败记入历史
+                ObjectNode failedAttempt = before.deepCopy();
+                failedAttempt.put("state", next);
+                failedAttempt.put("message", failureMsg);
+                failedAttempt.put("finishedAt", Instant.now().toString());
+                failedAttempt.put("jobState", state);
+                appendHistory(step, failedAttempt);
+                restoreAwaitingConfirmation(step, priorConfirmed,
+                        "重做未完成（" + failureMsg + "）；已保留上一版待确认成果，可直接确认进入下一步或重新提出修改。");
+            } else {
+                step.put("state", next);
+                step.put("message", failureMsg);
+                appendHistory(step, before);
+            }
         } else {
             /* edited 只说明「工程改了」，不等于这一步做完了：还要看 Agent 的进度报告是否属于这一步、是否 ready、产物是否真实。 */
             long integrationRevision = ledger.path("integrationRevision").asLong();
@@ -763,14 +777,41 @@ public class SkillWorkflowService {
             }
             appendHistory(step, before);
         }
-        step.put("finishedAt", Instant.now().toString());
-        step.put("jobState", state);
+        boolean restoredPrior = !settled && Status.AWAITING_CONFIRMATION.equals(step.path("state").asText());
+        if (!restoredPrior) {
+            step.put("finishedAt", Instant.now().toString());
+            step.put("jobState", state);
+        }
         ledger.remove("pendingRequestId");
         ledger.put("revision", ledger.path("revision").asLong() + 1);
         ledger.put("updatedAt", Instant.now().toString());
         settleStale(ledger);
         ledgers.write(root, ledger);
         SkillStepProgressReport.clearStaging(root, requestId);
+    }
+
+    /** 检查重做前最后一条历史是否为「待确认」且归档产物仍完整未变。 */
+    private ObjectNode restorablePriorConfirmation(Path root, ObjectNode step) {
+        JsonNode history = step.path("history");
+        if (!history.isArray() || history.isEmpty()) return null;
+        JsonNode latest = history.get(0);
+        if (!(latest instanceof ObjectNode prior)) return null;
+        if (!Status.AWAITING_CONFIRMATION.equals(prior.path("state").asText())) return null;
+        var priorArtifacts = SkillWorkflowLedger.artifacts(prior.path("artifacts"));
+        if (priorArtifacts.isEmpty()) return null;
+        if (!SkillStepProgressReport.unchanged(root, priorArtifacts)) return null;
+        return prior;
+    }
+
+    private static void restoreAwaitingConfirmation(ObjectNode step, ObjectNode prior, String notice) {
+        step.put("state", Status.AWAITING_CONFIRMATION);
+        step.set("artifacts", prior.path("artifacts").deepCopy());
+        if (prior.path("requestId").isTextual()) step.put("requestId", prior.path("requestId").asText());
+        if (prior.path("sourceHash").isTextual()) step.put("sourceHash", prior.path("sourceHash").asText());
+        if (prior.path("finishedAt").isTextual()) step.put("finishedAt", prior.path("finishedAt").asText());
+        if (prior.path("jobState").isTextual()) step.put("jobState", prior.path("jobState").asText());
+        if (prior.path("skippedReason").isTextual()) step.put("skippedReason", prior.path("skippedReason").asText());
+        step.put("message", notice);
     }
 
     /**

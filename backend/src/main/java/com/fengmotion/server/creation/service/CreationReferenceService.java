@@ -24,6 +24,7 @@ public class CreationReferenceService {
     static final List<String> DEFAULT_KINDS = List.of("capability", "skill", "technique");
     static final int DEFAULT_LIMIT = 9;
     private static final String STEP_RUN_PREFIX = "## 来源技能步骤运行";
+    private static final String DIRECTION_CONTEXT_PREFIX = "## " + DirectionContext.HEADING;
 
     private final SemanticIndex semanticIndex;
 
@@ -124,6 +125,10 @@ public class CreationReferenceService {
         int skills=current.indexOf("\n\n## 可用技能");if(skills>=0)current=current.substring(0,skills);
         int integrations=current.indexOf("\n\n## 技能接入");if(integrations>=0)current=current.substring(0,integrations);
         String prompt="";try{if(Files.isRegularFile(root.resolve("prompt.original.md")))prompt=Files.readString(root.resolve("prompt.original.md"));}catch(IOException ignored){}
+        // 续接提问轮外层可能包着「## 本会话此前的方向沟通」，先剥出「## 用户本轮的回答」正文再继续脱壳
+        if (current.stripLeading().startsWith(DIRECTION_CONTEXT_PREFIX)) {
+            current = extractDirectionCurrentAnswer(current);
+        }
         // 多步来源技能步骤包装了大量系统指引，直接拿去检索会严重污染向量查询（召回无关卡片）；
         // 剥离步骤模板外壳，只提取用户真实创意需求与本步用户要求。
         if (current.stripLeading().startsWith(STEP_RUN_PREFIX)) {
@@ -142,6 +147,18 @@ public class CreationReferenceService {
         // Short follow-up corrections still need the subject and visual context of the original brief.
         if(!current.isBlank()&&current.length()<80&&!prompt.isBlank()&&!current.equals(prompt))query=prompt+"\n"+current;
         return query.length()>4000?query.substring(0,4000):query;
+    }
+
+    private static String extractDirectionCurrentAnswer(String text) {
+        String marker = "## 用户本轮的回答\n\n";
+        int idx = text.indexOf(marker);
+        if (idx < 0) return "";
+        String tail = text.substring(idx + marker.length());
+        for (String suffix : List.of("\n\n用户已经回答了方向", "\n\n把本轮回答和最初需求")) {
+            int cut = tail.indexOf(suffix);
+            if (cut >= 0) tail = tail.substring(0, cut);
+        }
+        return tail.strip();
     }
 
     private static String extractLabeledSection(String text, String label) {

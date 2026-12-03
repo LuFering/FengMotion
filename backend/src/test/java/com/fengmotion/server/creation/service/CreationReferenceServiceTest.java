@@ -139,6 +139,37 @@ class CreationReferenceServiceTest {
     }
 
     @Test
+    void stripsDirectionContextHeaderBeforeStepWrapperOnFollowUpRounds() throws Exception {
+        Files.writeString(root.resolve("prompt.original.md"), "深夜都市爱情 MV，雨夜霓虹纯代码绘制");
+        String followUp = """
+                ## 本会话此前的方向沟通
+
+                下面是这部片在本会话里此前的几轮沟通（最早一条就是用户最初的需求原话）：
+
+                ### 第 1 轮
+                用户：深夜都市爱情 MV
+                你的回复：请选方向
+
+                ## 用户本轮的回答
+
+                ## 来源技能步骤运行（只做这一步）
+
+                工作流技能：`9e1ff446.0e95`（接入修订 6）。
+                当前步骤：**准备环境与工作文件夹**（id `s0-setup`）
+                用户这一步的要求：横屏 1920x1080，雨窗擦开一块露出霓虹
+
+                本流程最初的用户要求：深夜都市爱情 MV，雨夜霓虹纯代码绘制
+
+                把本轮回答和最初需求合起来理解。
+                """;
+        String query = CreationReferenceService.searchQuery(root, followUp);
+        assertFalse(query.contains("本会话此前的方向沟通"));
+        assertFalse(query.contains("来源技能步骤运行"));
+        assertTrue(query.contains("深夜都市爱情 MV，雨夜霓虹纯代码绘制"));
+        assertTrue(query.contains("横屏 1920x1080，雨窗擦开一块露出霓虹"));
+    }
+
+    @Test
     void blankIntentWithoutProjectPromptDoesNotSearchOrCreateLog() {
         var index = mock(SemanticIndex.class);
 

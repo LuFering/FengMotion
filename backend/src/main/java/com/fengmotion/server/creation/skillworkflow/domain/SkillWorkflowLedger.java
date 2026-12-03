@@ -66,17 +66,7 @@ public final class SkillWorkflowLedger {
                 var value = entry.getValue();
                 if (value.isNull()) return;
                 if ("artifacts".equals(key)) {
-                    List<SkillStepArtifact> artifacts = new ArrayList<>();
-                    if (value.isArray()) {
-                        for (var item : value) {
-                            if (item.path("path").isTextual() && item.path("sha256").isTextual()
-                                    && item.path("sizeBytes").isIntegralNumber()) {
-                                artifacts.add(new SkillStepArtifact(item.path("path").asText(),
-                                        item.path("sha256").asText(), item.path("sizeBytes").asLong()));
-                            }
-                        }
-                    }
-                    values.put(key, List.copyOf(artifacts));
+                    values.put(key, artifacts(value));
                 } else if (value.isTextual()) {
                     values.put(key, value.asText());
                 } else if (value.isBoolean()) {
@@ -86,6 +76,21 @@ public final class SkillWorkflowLedger {
                 }
             });
             out.add(new StepRecord(step.path("id").asText(), state, Map.copyOf(values)));
+        }
+        return List.copyOf(out);
+    }
+
+    /** 从单个步骤或历史快照的 {@code artifacts} JSON 节点解析产物清单。 */
+    public static List<SkillStepArtifact> artifacts(com.fasterxml.jackson.databind.JsonNode value) {
+        List<SkillStepArtifact> out = new ArrayList<>();
+        if (value != null && value.isArray()) {
+            for (var item : value) {
+                if (item.path("path").isTextual() && item.path("sha256").isTextual()
+                        && item.path("sizeBytes").isIntegralNumber()) {
+                    out.add(new SkillStepArtifact(item.path("path").asText(),
+                            item.path("sha256").asText(), item.path("sizeBytes").asLong()));
+                }
+            }
         }
         return List.copyOf(out);
     }

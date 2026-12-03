@@ -345,6 +345,25 @@ class SkillWorkflowServiceTest {
         assertTrue(failed.steps().get(0).artifacts().isEmpty());
     }
 
+    @Test void failedRedoPreservesPriorAwaitingConfirmationArtifacts() throws Exception {
+        agent("需求确认.md", write("需求确认.md", "v1"));
+        service.run("p-1", run("plan", "先确认", 1));
+        var waiting = awaitStep("plan", "awaiting_confirmation");
+        var priorArtifactPath = waiting.steps().get(0).artifacts().get(0).path();
+
+        // 在待确认态发起重做但上游失败：必须保留上一版待确认成果与状态，且仍可直接确认进入下一步
+        failing();
+        service.run("p-1", run("plan", "再调一下", waiting.revision()));
+        var restored = awaitStep("plan", "awaiting_confirmation");
+        assertEquals("awaiting_confirmation", restored.steps().get(0).status());
+        assertEquals(1, restored.steps().get(0).artifacts().size());
+        assertEquals(priorArtifactPath, restored.steps().get(0).artifacts().get(0).path());
+        assertTrue(restored.steps().get(0).message().contains("已保留上一版待确认成果"));
+
+        var confirmed = service.confirm("p-1", new ConfirmRequest(UUID.randomUUID(), restored.revision(), 3L, "plan"));
+        assertEquals("completed", confirmed.steps().get(0).status());
+    }
+
     @Test void changedControlledArtifactRejectsConfirmation() throws Exception {
         agent("需求确认.md", write("需求确认.md", "v1"));
         service.run("p-1", run("plan", "先确认", 1));

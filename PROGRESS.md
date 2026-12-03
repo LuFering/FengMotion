@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-03 · 对话页显式步骤确认条、重做失败保留已出成果与续轮检索脱壳
+
+- 实测根因：查 `chat_messages`、`backend.log` 与 `workflow-ledger.json` 定位出 3 个问题：① 步骤处于 `awaiting_confirmation` 时，对话页没有任何「确认并进入下一步」入口，前端 `directorWorkflowDispatch` 只能把用户在输入框发的「继续」当成当前步的重做意见发往 `POST /skill-workflow/run`，导致已完成的第 1 步（`s0-setup`）被反复重跑；② 重做 `awaiting_confirmation` 步骤途中遇 provider 异常（`PI_AI_ERROR`）或中止时，`SkillWorkflowService.recordLocked` 直接把步骤改写为 `failed` 并清空 `artifacts`，抹掉了上一轮已经完成且磁盘完好的成果；③ 续轮对话由 `DirectionContext` 在提示前拼接 `## 本会话此前的方向沟通`，导致 `CreationReferenceService.searchQuery` 没脱掉内层 `## 来源技能步骤运行` 外壳，风格检索词再次被系统模板污染。
+- 源码已改：
+  - **前端（对话页显式步骤确认条，零正则猜测）**：新增 `WorkflowConfirmBar.tsx` 与 `workflowConfirmModel.ts` 并接入 `ConversationComposerSeat.tsx` 及 `conversation-composer.css`——当绑定多步技能工作流存在 `awaiting_confirmation` 步骤时，输入框上方明确显示「第 N/M 步已出成果，待确认」+「看产物」+「确认并进入第 N+1 步」（调用真实 `POST /skill-workflow/confirm` 并自动以明确指令推进下一步），同时提示直接输入发送为按意见重做本步；新增 `tests/workflow-confirm-bar.test.mjs`。
+  - **后端（重做失败不毁前稿 + 续轮检索脱壳）**：`SkillWorkflowLedger` 提取 `artifacts(JsonNode)`；`SkillWorkflowService.recordLocked` 在重做失败/取消时若 `history[0]` 为 `awaiting_confirmation` 且归档产物在磁盘完好，则把本次失败记入 `history` 并恢复 `awaiting_confirmation` 与原产物；`CreationReferenceService.searchQuery` 先剥离 `## 本会话此前的方向沟通` 提取 `## 用户本轮的回答`，再剥离 `## 来源技能步骤运行`；补充 `SkillWorkflowServiceTest` 与 `CreationReferenceServiceTest` 回归断言。
+- 已通过：后端 5 组定向回归（`SkillWorkflowServiceTest`、`CreationReferenceServiceTest`、`WorkflowAuxiliaryRetrievalTest`、`SkillWorkflowApiIntegrationTest`、`ModuleLayoutTest`）28/28 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 警告 0 错误）、3 组单测（`workflow-confirm-bar`、`director-live-first`、`assistant-turn`）17/17 与 `vite build` 通过；Playwright 实测 `.cv3-wf-confirm` 在 `dark` / `light` / `tactile` 与 720px 窄屏 0 报错、0 横向溢出并已目视复核 4 张截图。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实点「确认并进入第 2 步」端到端推进未执行；Linux 桌面安装（JAR SHA-256 `0cd95b0543501c0c79e41ae41b17bbd357460d3d199e5fb1b09575563fb8280e`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 修复创作回复 `<question-form>` 被过程偏移劈断，并强化精读 `demo/` 代码与电影感构图规范
 
 - 实测根因：查 `chat_messages`（消息 `0205eff1`）发现正式回复里的两张 `<question-form>` JSON 本身完全完整，但创作过程记录的 `toolCalls.textOffset`（如 `1229`）针对的是中间叙述全文而非最终正式回复，落盘后前端 `splitAssistantTurn` 在下标 `1229`（`"id":"no|te"`）把表单拦腰劈断导致漏出原始 JSON；同时目测最新三张样图确认氛围显著提升，但因模型未读 `lemo:*/demo/` 实际渲染源码且选了远景站桩几何小人构图，人物与前景仍显简陋。
