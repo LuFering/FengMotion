@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 优化视觉风格库检索与代码绘制质量控制：`SemanticIndex` 新增跨语言检索阈值（0.43，同语种保持 0.55），打通中文需求直接召回英文 `capability` 风格库；`library.mjs use` 增加读取时间早于文件修改时间的校验，阻断先写完再事后补读补登；强化双语查库、精读源码、WebGL/Three.js/Shader 高阶代码绘制指引，收紧方向样图打磨预算（2–3 轮）与视觉底线；清理 `DshLauncher` 子进程冲突的 `LD_LIBRARY_PATH` 让 `ffmpeg` 开箱即用。
 - 修复多步技能工作流检索视觉风格与能力库失效问题：剥离步骤运行包装模板提取用户真实需求做向量检索；单次检索内按 `(kind, id)` 去重并按 `capability` / `skill` / `technique` 分桶保底，`native-page` 原生画布项目自动剔除不兼容的 `@fengmotion/kit` React 卡片；强化出样图与写画面前必须先调用 `library.mjs` 检索并精读风格/动效配方的要求；均衡技能语料索引预算避免后续启用技能被截断。
 - 补齐对话页输入框拖拽与粘贴上传（带三主题拖入遮罩），解除大音频上传期间锁死「+」菜单的限制，支持音频与 `.lrc` 歌词并发挂载，并在附件卡片清晰标出「歌词 / 字幕」且放行桌面端各类 `.lrc` 私有 MIME。
 - 对标 T3 Code 全面升级流式思考与逐行输出体验：创作与多步工作流进度从 2 秒轮询升级为毫秒级 SSE（`GET /api/projects/{projectId}/workflow/creation-progress/stream`，断连自动退回轮询）；新增可折叠限高自动滚底的 `StreamingReasoningBlock`（运行中标题克制扫光、超长自动贴底并在顶部淡出、收起展示首行摘要）；升级 `MarkdownText` / `StreamedText` / `AnimatedHeight` 实现多行逐行 `@starting-style` 柔和淡入与自适应 28ms 换行/句末节奏释放，消除停流重建闪动与 `<question-form>` 切块回退；创作/工作流完成时自动持久化思考段与工具调用轨迹，当场与刷新后均可回看。

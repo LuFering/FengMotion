@@ -48,10 +48,17 @@ try {
     const kind=value('--kind'),id=value('--id'),file=value('--file'),reason=value('--reason')
     if(!kind||!id||!file||!reason)throw Error('采用记录需要 --kind --id --file --reason')
     const prior=await readFile(path.join(root,'retrieval-agent-log.md'),'utf8').catch(()=>'')
-    const read=prior.split('\n').filter(Boolean).map(s=>{try{return JSON.parse(s)}catch{return null}}).findLast(r=>r?.action==='read'&&r.kind===kind&&r.id===id)
+    const reads=prior.split('\n').filter(Boolean).map(s=>{try{return JSON.parse(s)}catch{return null}}).filter(r=>r?.action==='read'&&r.kind===kind&&r.id===id)
+    const read=reads.at(-1)
     if(!read)throw Error('请先读取真实条目，再记录采用')
     const target=await localFile(file),real=await realpath(target)
-    if(!real.startsWith(await realpath(root)+path.sep)||!(await stat(real)).isFile())throw Error('采用位置不是项目内文件')
+    const fileStat=await stat(real)
+    if(!real.startsWith(await realpath(root)+path.sep)||!fileStat.isFile())throw Error('采用位置不是项目内文件')
+    // 禁止先写完文件、事后补刷 read + use 应付登记（允许 2 秒内由 read --out 同拍写出的文件）
+    const earliestReadMs=Math.min(...reads.map(r=>Date.parse(r.at)).filter(Number.isFinite))
+    if(Number.isFinite(earliestReadMs)&&earliestReadMs>fileStat.mtimeMs+2000){
+      throw Error('不能先写完文件再事后补读补登：目标文件修改时间早于首次读取该库条目的时间，请按已读配方真实修改文件后再登记采用')
+    }
     const sha256=createHash('sha256').update(await readFile(real)).digest('hex')
     const entry={action:'use',kind,id,sourceVersion:read.sourceVersion,file,sha256,reason:one(reason),verification:'agent-declared-file-present'}
     await log('reference-usage.md',entry)

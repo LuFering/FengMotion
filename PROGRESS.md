@@ -6,6 +6,17 @@
 
 ## 当前状态
 
+### 2026-12-03 · 打通跨语言风格库召回、阻断先画后补登、收紧样图审美底线与清理 `LD_LIBRARY_PATH`
+
+- 实测根因：复盘 `11:01` 测试的 80 次工具调用、`retrieval-agent-log.md` 与三张样图发现 4 个问题：① `SemanticIndex` 对所有查询一律用 `0.55` 阈值，导致中文需求与 379 段英文 `capability` 风格库在 `text-embedding-v3` 下余弦分落在 `0.43–0.53` 被全部过滤；② 模型先画完 `a-neon`/`c-oneline`，10 分钟后才补跑 `library.mjs read` + `use` 应付登记，且只读文字没读源码；③ `s0-setup` 空转 14 分 43 秒、50+ 轮微调裸 2D Canvas 仍产出悬空保龄球剪影与翻车一笔画；④ `DshLauncher` 子进程继承冲突的 `LD_LIBRARY_PATH` 导致反复用 `env -u LD_LIBRARY_PATH` 绕开 `ffmpeg` 报错。
+- 源码已改：
+  - `SemanticIndex`：新增跨语言阈值 `MIN_CROSS_LINGUAL_SCORE = 0.43`（`minScoreFor` 仅在查询与文档跨语种时启用，同语种严格保持 `0.55`），配合 `selectBalanced` 让英文 `capability` 稳定进入首轮候选。
+  - `library.mjs`：`use` 校验首次 `read` 时间不得晚于目标文件修改时间（允许 2 秒内同拍 `read --out`），阻断「先画完再事后补读补登」。
+  - `CreationReferenceService` & `SkillWorkflowService`：补充双语检索与 `--path` 精读源码要求，开放 WebGL/Three.js/Shader/高精细分层矢量代码绘制，将方向样图打磨预算收紧至每张 2–3 轮并明确视觉底线（禁悬空保龄球剪影、等宽火柴盒楼群、凌乱一笔画）与禁止写入本机绝对路径。
+  - `DshLauncher`：启动子进程前移除冲突的 `LD_LIBRARY_PATH`。
+- 已通过：`node --test backend/src/test/library-tool.test.mjs` 1/1（含事后补登拦截断言）；后端 9 组定向回归（含 `SemanticIndexBalanceTest` 跨语言阈值断言）51/51 与 `mvn package` 通过。
+- 未验证边界与部署状态：后端全量 `mvn test` 与重启桌面端实跑新一轮多步 `music-mv` 端到端出图未执行；Linux 桌面安装 JAR（SHA-256 `25c01737bcb2dc039d325973f6340159087932c05a3986fd8a998e394a49e29a`）已零删除备份同步并核对一致（本次无前端改动），重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 修复多步工作流风格库检索污染、按类保底召回与对话页拖拽/并发上传 `.lrc`
 
 - 实测根因：查 `backend.log`、`semantic_index` 与 `chat_messages` 定位出两处问题：① `CreationReferenceService.searchQuery` 未剥离 `## 来源技能步骤运行` 包装导致检索词被系统模板污染，加上全局 top-6 无分桶、无 `native-page` 过滤且 `ImportedSkillCorpus` 600K 全局预算截断后面技能，导致 379 段视觉风格 `capability` 与动效规范一条未进上下文，模型跳过查库直接手写简陋几何图形；② 对话页输入框缺少 `onDrop`/`onPaste` 监听、大音频上传期间锁死 `+` 入口且 `.lrc` 私有 MIME（如 `application/x-lrc`）未在 `sendRequest.ts` 放行，导致 `.lrc` 歌词未成功挂入附件。

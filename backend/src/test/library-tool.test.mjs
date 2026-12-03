@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
+import {mkdtemp,readFile,rm,utimes,writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import {spawn} from 'node:child_process'
@@ -20,6 +20,15 @@ test('AI can search, read source, copy and record actual use without changing a 
   assert.equal(await readFile(path.join(cwd,'binding.json'),'utf8'),'main-workflow')
   assert.notEqual((await run(cwd,api,['read','--kind','skill','--id','style','--out','../bad'])).code,0)
   assert.notEqual((await run(cwd,api,['use','--kind','skill','--id','never-read','--file','src/ink.ts','--reason','fake'])).code,0)
+  // 禁止先写完文件，10 秒后再事后补刷 read + use
+  const preWritten=path.join(cwd,'src/backfill.ts')
+  await writeFile(preWritten,'export const crude = true;')
+  const tenSecAgo=new Date(Date.now()-10_000)
+  await utimes(preWritten,tenSecAgo,tenSecAgo)
+  assert.equal((await run(cwd,api,['read','--kind','capability','--id','retro-style'])).code,0)
+  const backfillUse=await run(cwd,api,['use','--kind','capability','--id','retro-style','--file','src/backfill.ts','--reason','事后补登'])
+  assert.notEqual(backfillUse.code,0)
+  assert.match(backfillUse.err,/不能先写完文件再事后补读补登/)
   assert.ok(requests.some(r=>r.includes('skill')))
  }finally{await new Promise(r=>server.close(r));await rm(cwd,{recursive:true,force:true})}
 })

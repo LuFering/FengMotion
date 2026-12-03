@@ -191,16 +191,18 @@ public class CreationReferenceService {
         return """
 
                 ## 辅助能力检索（视觉风格、动效与组件库，不替换主工作流）
-                绑定的技能负责主制作流程；平台能力库（300+ 套成熟视觉风格配方 `capability`、动效与设计规范 `skill`、镜头技法 `technique`）必须积极检索借鉴。
-                **硬要求：凡是涉及画风探索、出方向样图（`sketches/`）、角色设定、分镜构图或编写场景代码前，先用下方命令检索与本片题材/情绪匹配的风格与动效配方，并用 `read` 精读至少 1–2 个命中条目的完整原文（色彩比例、光影层次、材质纹理、线条笔触、镜头语法），再把成熟视觉工艺迁移到你的代码实现中——禁止跳过查库直接手写粗糙的基础几何图形。**
+                绑定的技能负责主制作流程；平台能力库（370+ 套成熟视觉风格配方 `capability`、动效与设计规范 `skill`、镜头技法 `technique`）必须真正检索并用进画面。
+                **硬要求（先读源码再动笔，禁止事后补登）**：
+                1. **双语查库 + 精读实现源码**：能力库大量高质感视觉配方（`lemo:*`、`scene:*`、`shotcraft:*`）以英文编写，调用 `search` 时请同时带中英文视觉关键词（如 `"cinematic night rain neon silhouette 深夜都市 雨夜 电影感"`）；命中后不仅读入口 `.md`，返回 `files` 清单里若有参考代码/shader/组件源码，须用 `--path` 精读其核心实现（光影算法、色彩比例、纹理噪点、景深与镜头语法），**严禁先写完画面再事后补跑 `read` + `use`（工具会核对读取时间与文件修改时间并拦截补登）**。
+                2. **代码绘制不等于简陋 2D 几何简笔画**：在纯代码绘制前提下，优先发挥 WebGL / Three.js / Canvas Shader / 体积光与雨滴反光 / 高精细分层 SVG 构图等成熟代码工艺，不必把自己锁死在几十行裸 `fillRect` + 几条贝塞尔线里；`native-page` 原生页面不能直接 `import` React 组件时，应把已读的高质感风格与渲染算法移植落地到 Canvas/WebGL/SVG 中并写明适配方式。
+                3. **视觉底线与打磨预算**：方向样图/探索帧每张最多做 2–3 轮聚焦打磨，严禁低效空转几十轮；审图自检必须守住底线——不得出现双脚悬空的保龄球/柱状剪影、火柴棍腿、等宽火柴盒楼群、纯色圆贴片月亮或看不出意图的凌乱一笔画；若某方向 2 轮内无法达到电影海报级构图与光影层次，立刻换用能力库里更成熟的视觉配方，绝不凑数交差。
                 本轮工具已放在工作副本，可通过命令工具调用（后端地址自动注入）：
-                - 按视觉风格/动效搜索：node .fengmotion/tools/library.mjs search --kinds capability,skill --query "具体的题材、画风、光影或动效关键词"
+                - 按视觉风格/动效搜索：node .fengmotion/tools/library.mjs search --kinds capability,skill --query "中英文题材、画风、光影或动效关键词"
                 - 读原文（先看配方与文件清单）：node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"
                 - 读相关源码/规范：同一命令加 --path "返回清单中的相对文件"；nextOffset 非空时加 --offset 继续读。
                 - 写入新文件：read加 --out "src/新文件.tsx"，只允许完整文本且不覆盖已有文件；依赖和许可证一并核对。
                 - 记录采用：node .fengmotion/tools/library.mjs use --kind capability --id "命中ID" --file "实际使用文件（如 sketches/01/direction.html 或 mv/index.html）" --reason "借鉴了哪些色彩/材质/构图/动效手法、做了哪些适配"
-                kind也支持skill与technique。主流程是原生Canvas（native-page）不能直接import React组件时，仍应重点检索并读取 `capability` 视觉风格配方（如赛璐璐、版画、胶片、纸艺、光影粒子、排版与动效规范），把已读工艺适配重写为 Canvas/SVG 绘制，明确写适配方式，不能声称直接使用原 React 组件。
-                检索/读取事实由工具写入retrieval-agent-log.md；采用记录写reference-usage.md，属于AI声明加文件存在核验，效果仍需审片。
+                kind也支持skill与technique。检索/读取事实由工具写入retrieval-agent-log.md；采用记录写reference-usage.md，属于AI声明加文件存在核验，效果仍需审片。
                 确无匹配或未采用须在decisions.md写具体检索词与未采用原因。不得虚构使用，也不得把“候选已提供”当作“已采用”。
 
                 """;

@@ -1079,9 +1079,10 @@ public class SkillWorkflowService {
                 .append("5. 若原文条件下的某一步确实不适用于本项目，写 state \"skipped\" 并给出 \"skippedReason\"（引用原文依据），")
                 .append("并把说明写成 `.md` 文件放进 artifacts——没有依据的空答复不算完成。\n")
                 .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n")
-                .append("7. **视觉/样图/场景制作必先查库**：本步若涉及方向样图、画风设计、角色设定、分镜构图或编写画面代码，")
-                .append("动手前必须先执行 `node .fengmotion/tools/library.mjs search --kinds capability,skill --query \"<题材与风格关键词>\"` 检索已有风格与动效配方，")
-                .append("并用 `library.mjs read` 精读至少 1–2 个高匹配条目的完整视觉规范后再绘制实现，不要跳过库检索直接手写粗糙几何简笔画。\n");
+                .append("7. **视觉/样图/场景制作必先查库与审美底线**：本步若涉及方向样图、画风设计、角色设定、分镜构图或编写画面代码，")
+                .append("动手前必须先执行 `node .fengmotion/tools/library.mjs search --kinds capability,skill --query \"<中英文题材与风格关键词>\"` 检索已有风格与动效配方，")
+                .append("并用 `library.mjs read`（含 `--path` 读取具体渲染代码/规范）精读至少 1–2 个高匹配条目后再动笔（禁止画完再补刷记录）；")
+                .append("代码绘制可充分利用 WebGL / Three.js / Shader / 高精细分层矢量，方向样图每张最多聚焦打磨 2–3 轮，严禁交付悬空保龄球剪影、等宽火柴盒楼群或看不懂的翻车草图，也不要在 `brief.md` 或回复中写入本机用户目录绝对路径。\n");
         return out.toString();
     }
 

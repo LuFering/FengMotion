@@ -68,4 +68,18 @@ class SemanticIndexBalanceTest {
         assertEquals(25, indexedSkillCount, "即使前序技能很大，第 25 个启用技能仍应获得保底配额并入库");
         assertTrue(docs.stream().anyMatch(d -> "pkg-24.main".equals(d.id())));
     }
+
+    @Test
+    void relaxesThresholdOnlyAcrossLanguagesWhileKeepingSameLanguageGate() {
+        assertEquals(SemanticIndex.MIN_SEMANTIC_SCORE,
+                SemanticIndex.minScoreFor(true, "深夜都市雨夜镜头与多莉变焦"));
+        assertEquals(SemanticIndex.MIN_SEMANTIC_SCORE,
+                SemanticIndex.minScoreFor(false, "Cinematic noir rain neon silhouette"));
+        assertEquals(SemanticIndex.MIN_CROSS_LINGUAL_SCORE,
+                SemanticIndex.minScoreFor(true, "Cinematic noir rain neon silhouette"));
+        assertEquals(SemanticIndex.MIN_CROSS_LINGUAL_SCORE,
+                SemanticIndex.minScoreFor(false, "深夜都市雨夜镜头与多莉变焦"));
+        assertTrue(SemanticIndex.MIN_CROSS_LINGUAL_SCORE < SemanticIndex.MIN_SEMANTIC_SCORE);
+        assertTrue(SemanticIndex.MIN_CROSS_LINGUAL_SCORE >= 0.40);
+    }
 }

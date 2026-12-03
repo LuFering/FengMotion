@@ -47,6 +47,15 @@ public class SemanticIndex {
      * {@code docs/research/reference-multiframe-analysis.md} 的同类记录习惯。</p>
      */
     static final double MIN_SEMANTIC_SCORE = 0.55;
+    /**
+     * 跨语言语义命中的最低相似度（如中文创作需求检索英文 capability 风格库）。
+     *
+     * <p>实测 {@code text-embedding-v3} 下，中文需求与高相关英文风格配方（如
+     * {@code scene:CinematicNoir}、{@code lemo:cel-anime-80s}）余弦分多在 0.43–0.53，
+     * 同语种 0.55 阈值会把英文风格库整批滤掉；仅在查询与文档跨语种时启用此阈值，
+     * 同语种仍严格保持 {@link #MIN_SEMANTIC_SCORE}。</p>
+     */
+    static final double MIN_CROSS_LINGUAL_SCORE = 0.43;
 
     /**
      * 一条待索引文本。
@@ -236,20 +245,20 @@ public class SemanticIndex {
                 : " WHERE ref_kind IN (" + String.join(",", kinds.stream().map(k -> "?").toList()) + ")";
         Object[] args = (kinds == null || kinds.isEmpty()) ? new Object[0] : kinds.toArray();
 
+        boolean queryHasCjk = hasCjk(query);
         List<Hit> hits = new ArrayList<>();
         jdbc.query("SELECT ref_kind, ref_id, chunk_no, text, vector FROM semantic_index" + kindFilter,
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     float[] vector = fromBytes(rs.getBytes("vector"));
+                    String docText = rs.getString("text");
                     double score = cosine(target, vector);
-                    /* 低于阈值的直接丢掉。不设阈值时任何查询都会有「命中」：
-                       实测查「量子纠缠猫咪太空歌剧」，库里的甩镜头、雨滴叠加也能拿到 0.48
-                       并被当成结果返回。用户会以为库里真有相关内容 —— 这比返回空更糟，
-                       因为空至少是诚实的。 */
-                    if (score < MIN_SEMANTIC_SCORE) {
+                    /* 低于阈值的直接丢掉。同语种沿用 0.55 防噪声；跨语种（如中文查英文 capability）
+                       放宽到 0.43，配合按类保底配额让英文视觉风格库稳定进入候选。 */
+                    if (score < minScoreFor(queryHasCjk, docText)) {
                         return;
                     }
                     hits.add(new Hit(rs.getString("ref_kind"), rs.getString("ref_id"),
-                            rs.getInt("chunk_no"), rs.getString("text"), score));
+                            rs.getInt("chunk_no"), docText, score));
                 }, args);
 
         hits.sort(Comparator.comparingDouble(Hit::score).reversed());
@@ -422,6 +431,18 @@ public class SemanticIndex {
     }
 
     /** 是否中日韩文字（含扩展 A 与兼容区）。 */
+    static double minScoreFor(boolean queryHasCjk, String docText) {
+        return queryHasCjk != hasCjk(docText) ? MIN_CROSS_LINGUAL_SCORE : MIN_SEMANTIC_SCORE;
+    }
+
+    static boolean hasCjk(String text) {
+        if (text == null || text.isEmpty()) return false;
+        for (int i = 0; i < text.length(); i++) {
+            if (isCjk(text.charAt(i))) return true;
+        }
+        return false;
+    }
+
     private static boolean isCjk(char c) {
         return (c >= 0x4E00 && c <= 0x9FFF)
                 || (c >= 0x3400 && c <= 0x4DBF)

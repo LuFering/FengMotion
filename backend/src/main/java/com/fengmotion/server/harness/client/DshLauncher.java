@@ -92,6 +92,8 @@ public class DshLauncher {
 
         Map<String, String> environment = builder.environment();
         environment.remove("ELECTRON_RUN_AS_NODE");
+        // 清理 Electron/运行时可能注入的冲突 LD_LIBRARY_PATH，避免技能脚本调用 ffmpeg/python 时报系统动态库缺失
+        environment.remove("LD_LIBRARY_PATH");
         // 项目指引里的接口示例用这个变量拼地址，见 LocalApiUrl
         apiUrl.applyTo(environment);
         applyBundledFfmpeg(environment);
