@@ -21,6 +21,10 @@ import lombok.extern.slf4j.Slf4j;
 public class CreationReferenceService {
     static final String RETRIEVAL_LOG = "retrieval-log.md";
 
+    static final List<String> DEFAULT_KINDS = List.of("capability", "skill", "technique");
+    static final int DEFAULT_LIMIT = 9;
+    private static final String STEP_RUN_PREFIX = "## 来源技能步骤运行";
+
     private final SemanticIndex semanticIndex;
 
     String resolveCandidates(Path projectRoot, String intent) {
@@ -28,13 +32,26 @@ public class CreationReferenceService {
         installTool(projectRoot);
         if (query == null || query.isBlank()) return "";
 
-        List<String> kinds = List.of("technique", "capability", "skill");
+        List<String> kinds = DEFAULT_KINDS;
         RetrievalResult result;
         try {
-            result = semanticIndex.search(query, kinds, 6);
+            result = semanticIndex.search(query, kinds, DEFAULT_LIMIT);
         } catch (RuntimeException failed) {
             log.warn("语义检索异常，本轮不提供候选：{}", failed.getMessage());
             result = RetrievalResult.empty(RetrievalResult.Status.SERVICE_FAILED, query, kinds);
+        }
+        if (isNativePageProject(projectRoot) && !result.hits().isEmpty()) {
+            List<SemanticIndex.Hit> compatible = result.hits().stream()
+                    .filter(hit -> !("technique".equals(hit.kind()) && hit.id() != null && hit.id().startsWith("kit-v2-")))
+                    .toList();
+            if (compatible.size() != result.hits().size()) {
+                RetrievalResult.Status status = compatible.isEmpty()
+                        ? (result.status() == RetrievalResult.Status.DEGRADED_LITERAL_WITH_HITS
+                                ? RetrievalResult.Status.DEGRADED_LITERAL_NO_MATCH
+                                : RetrievalResult.Status.SUCCESS_NO_MATCH)
+                        : result.status();
+                result = new RetrievalResult(status, result.query(), result.kinds(), compatible);
+            }
         }
 
         writeRetrievalLog(projectRoot, result);
@@ -107,10 +124,58 @@ public class CreationReferenceService {
         int skills=current.indexOf("\n\n## 可用技能");if(skills>=0)current=current.substring(0,skills);
         int integrations=current.indexOf("\n\n## 技能接入");if(integrations>=0)current=current.substring(0,integrations);
         String prompt="";try{if(Files.isRegularFile(root.resolve("prompt.original.md")))prompt=Files.readString(root.resolve("prompt.original.md"));}catch(IOException ignored){}
+        // 多步来源技能步骤包装了大量系统指引，直接拿去检索会严重污染向量查询（召回无关卡片）；
+        // 剥离步骤模板外壳，只提取用户真实创意需求与本步用户要求。
+        if (current.stripLeading().startsWith(STEP_RUN_PREFIX)) {
+            String stepUser = extractLabeledSection(current, "用户这一步的要求：");
+            String originalBrief = extractLabeledSection(current, "本流程最初的用户要求：");
+            String baseBrief = !prompt.isBlank() ? prompt.strip() : originalBrief;
+            if (!baseBrief.isBlank() && !stepUser.isBlank() && !baseBrief.equals(stepUser)) {
+                current = baseBrief + "\n" + stepUser;
+            } else if (!baseBrief.isBlank()) {
+                current = baseBrief;
+            } else {
+                current = stepUser;
+            }
+        }
         String query=current.isBlank()?prompt:current;
         // Short follow-up corrections still need the subject and visual context of the original brief.
         if(!current.isBlank()&&current.length()<80&&!prompt.isBlank()&&!current.equals(prompt))query=prompt+"\n"+current;
         return query.length()>4000?query.substring(0,4000):query;
+    }
+
+    private static String extractLabeledSection(String text, String label) {
+        int start = text.indexOf(label);
+        if (start < 0) return "";
+        int contentStart = start + label.length();
+        int end = text.indexOf("\n\n", contentStart);
+        String raw = end >= 0 ? text.substring(contentStart, end) : text.substring(contentStart);
+        // 防止单换行紧跟下一字段标签时串行
+        for (String marker : List.of("\n本流程最初的用户要求：", "\n项目中已有的用户上传素材", "\n前几步", "\n后面的步骤", "\n来源：")) {
+            int cut = raw.indexOf(marker);
+            if (cut >= 0) raw = raw.substring(0, cut);
+        }
+        return raw.strip();
+    }
+
+    static boolean isNativePageProject(Path root) {
+        if (root == null) return false;
+        if (Files.isRegularFile(root.resolve("mv/index.html"))) return true;
+        Path integrationsDir = root.resolve(".fengmotion/integrations");
+        if (!Files.isDirectory(integrationsDir)) return false;
+        try (var stream = Files.list(integrationsDir)) {
+            return stream.filter(p -> p.getFileName().toString().endsWith(".json") && Files.isRegularFile(p))
+                    .anyMatch(p -> {
+                        try {
+                            String raw = Files.readString(p);
+                            return raw.contains("\"native-page\"");
+                        } catch (IOException ignored) {
+                            return false;
+                        }
+                    });
+        } catch (IOException ignored) {
+            return false;
+        }
     }
     private void installTool(Path root) {
         try {
@@ -125,18 +190,18 @@ public class CreationReferenceService {
     static String toolInstructions() {
         return """
 
-                ## 辅助能力检索（不替换主工作流）
-                绑定的技能负责主制作流程；组件、动画手法、视觉风格、声音与分析技能仍可按需要检索组合。
-                不必为了用库而硬套内容，也不能因为已选工作流而忽略辅助库。检索结果只是候选，先读完整说明和源码再决定。
+                ## 辅助能力检索（视觉风格、动效与组件库，不替换主工作流）
+                绑定的技能负责主制作流程；平台能力库（300+ 套成熟视觉风格配方 `capability`、动效与设计规范 `skill`、镜头技法 `technique`）必须积极检索借鉴。
+                **硬要求：凡是涉及画风探索、出方向样图（`sketches/`）、角色设定、分镜构图或编写场景代码前，先用下方命令检索与本片题材/情绪匹配的风格与动效配方，并用 `read` 精读至少 1–2 个命中条目的完整原文（色彩比例、光影层次、材质纹理、线条笔触、镜头语法），再把成熟视觉工艺迁移到你的代码实现中——禁止跳过查库直接手写粗糙的基础几何图形。**
                 本轮工具已放在工作副本，可通过命令工具调用（后端地址自动注入）：
-                - 搜索：node .fengmotion/tools/library.mjs search --query "所需的具体画面、动作或风格"
-                - 读原文：node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"
-                - 读相关源码：同一命令加 --path "返回清单中的相对文件"；nextOffset 非空时加 --offset 继续读。
+                - 按视觉风格/动效搜索：node .fengmotion/tools/library.mjs search --kinds capability,skill --query "具体的题材、画风、光影或动效关键词"
+                - 读原文（先看配方与文件清单）：node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"
+                - 读相关源码/规范：同一命令加 --path "返回清单中的相对文件"；nextOffset 非空时加 --offset 继续读。
                 - 写入新文件：read加 --out "src/新文件.tsx"，只允许完整文本且不覆盖已有文件；依赖和许可证一并核对。
-                - 记录采用：node .fengmotion/tools/library.mjs use --kind capability --id "命中ID" --file "src/实际使用文件.tsx" --reason "用在哪个画面、做了哪些适配"
-                kind也支持skill与technique。主流程选定不代表所有辅助技能都兼容：原生Canvas不能直接引用React组件时可以借鉴已读手法，明确写适配方式，不能声称直接使用原组件。
+                - 记录采用：node .fengmotion/tools/library.mjs use --kind capability --id "命中ID" --file "实际使用文件（如 sketches/01/direction.html 或 mv/index.html）" --reason "借鉴了哪些色彩/材质/构图/动效手法、做了哪些适配"
+                kind也支持skill与technique。主流程是原生Canvas（native-page）不能直接import React组件时，仍应重点检索并读取 `capability` 视觉风格配方（如赛璐璐、版画、胶片、纸艺、光影粒子、排版与动效规范），把已读工艺适配重写为 Canvas/SVG 绘制，明确写适配方式，不能声称直接使用原 React 组件。
                 检索/读取事实由工具写入retrieval-agent-log.md；采用记录写reference-usage.md，属于AI声明加文件存在核验，效果仍需审片。
-                没采用则在decisions.md写具体原因。库不可用/缺文件与无匹配不同；不得虚构使用，也不得把“候选已提供”当作“已采用”。
+                确无匹配或未采用须在decisions.md写具体检索词与未采用原因。不得虚构使用，也不得把“候选已提供”当作“已采用”。
 
                 """;
     }

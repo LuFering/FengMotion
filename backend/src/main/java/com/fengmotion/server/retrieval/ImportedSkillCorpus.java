@@ -51,8 +51,10 @@ public class ImportedSkillCorpus {
     static final int MAX_CHUNKS_PER_SKILL = 40;
     /** 单个技能入索引的字符总量上限。 */
     static final int MAX_CHARS_PER_SKILL = 60_000;
-    /** 全部技能入索引的字符总量上限。 */
-    public static final int MAX_CHARS_TOTAL = 600_000;
+    /** 全部技能入索引的字符总量上限（提升至 1.2M 并按技能数均分保底，防止前几个大包挤光后面技能）。 */
+    public static final int MAX_CHARS_TOTAL = 1_200_000;
+    /** 单个技能最少保底字符配额（确保每个启用技能的 SKILL.md 与核心说明都能入索引）。 */
+    static final int MIN_CHARS_PER_SKILL = 8_000;
     /** 单个技能扫描的文件数上限。 */
     static final int MAX_FILES_PER_SKILL = 600;
 
@@ -107,17 +109,23 @@ public class ImportedSkillCorpus {
      * @return 文档；单个技能失败只跳过该技能
      */
     public List<SemanticIndex.Doc> collect() {
+        List<SkillCatalog.AvailableSkill> enabled = catalog.enabled().stream()
+                .filter(s -> !s.builtin())
+                .toList();
         List<SemanticIndex.Doc> out = new ArrayList<>();
         int budget = MAX_CHARS_TOTAL;
         int skills = 0;
-        for (SkillCatalog.AvailableSkill skill : catalog.enabled()) {
-            if(skill.builtin())continue;
+        for (int i = 0; i < enabled.size(); i++) {
+            SkillCatalog.AvailableSkill skill = enabled.get(i);
             if (budget <= 0) {
                 log.info("技能索引用满全局预算，其余技能本轮不入索引");
                 break;
             }
+            int remaining = enabled.size() - i;
+            // 按剩余技能均分预算，小技能用不完的额度自动滚动给后续技能，保证每个技能至少拿到保底配额
+            int perSkillBudget = Math.min(budget, Math.max(MIN_CHARS_PER_SKILL, Math.min(MAX_CHARS_PER_SKILL, budget / remaining)));
             try {
-                Result result = indexSkill(skill, budget);
+                Result result = indexSkill(skill, perSkillBudget);
                 out.addAll(result.docs());
                 budget -= result.docs().stream().mapToInt(d -> d.text().length()).sum();
                 skills++;

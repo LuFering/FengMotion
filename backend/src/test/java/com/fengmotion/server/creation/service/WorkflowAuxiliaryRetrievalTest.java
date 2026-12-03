@@ -19,7 +19,7 @@ class WorkflowAuxiliaryRetrievalTest {
   String query=CreationReferenceService.searchQuery(root,instruction);
   assertEquals("介绍咖啡因，像杂志一样排版\n标题更清楚一点",query);
   var index=mock(SemanticIndex.class);
-  when(index.search(query,List.of("technique","capability","skill"),6)).thenReturn(new RetrievalResult(RetrievalResult.Status.SUCCESS_WITH_HITS,query,List.of("skill"),List.of(new SemanticIndex.Hit("skill","paper-style",0,"纸张排版风格",.8))));
+  when(index.search(query,CreationReferenceService.DEFAULT_KINDS,CreationReferenceService.DEFAULT_LIMIT)).thenReturn(new RetrievalResult(RetrievalResult.Status.SUCCESS_WITH_HITS,query,List.of("skill"),List.of(new SemanticIndex.Hit("skill","paper-style",0,"纸张排版风格",.8))));
   String block=new CreationReferenceService(index).resolveCandidates(root,instruction);
   assertTrue(block.contains("paper-style"));assertTrue(block.contains("library.mjs read"));assertTrue(block.contains("不替换主工作流"));
   assertTrue(Files.isRegularFile(root.resolve(".fengmotion/tools/library.mjs")));

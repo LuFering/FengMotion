@@ -253,7 +253,7 @@ public class SemanticIndex {
                 }, args);
 
         hits.sort(Comparator.comparingDouble(Hit::score).reversed());
-        List<Hit> top = hits.size() > limit ? hits.subList(0, limit) : hits;
+        List<Hit> top = selectBalanced(hits, kinds, limit);
         return new RetrievalResult(
                 top.isEmpty() ? RetrievalResult.Status.SUCCESS_NO_MATCH : RetrievalResult.Status.SUCCESS_WITH_HITS,
                 query, kinds, List.copyOf(top));
@@ -315,12 +315,68 @@ public class SemanticIndex {
                 }, args);
 
         hits.sort(Comparator.comparingDouble(Hit::score).reversed());
-        List<Hit> top = hits.size() > limit ? hits.subList(0, limit) : hits;
+        List<Hit> top = selectBalanced(hits, kinds, limit);
         return new RetrievalResult(
                 top.isEmpty()
                         ? RetrievalResult.Status.DEGRADED_LITERAL_NO_MATCH
                         : RetrievalResult.Status.DEGRADED_LITERAL_WITH_HITS,
                 query, kinds, List.copyOf(top));
+    }
+
+    /**
+     * 按 {@code (kind, id)} 去重（同一条目只留最高分一段），并在多来源检索时做按类保底配额：
+     * 防止条目数最多的某类（如 957 段 technique）霸占全部名额，把 379 段视觉风格 capability 与 skill 挤出 top-K。
+     */
+    static List<Hit> selectBalanced(List<Hit> sortedHits, List<String> kinds, int limit) {
+        if (sortedHits == null || sortedHits.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+        // 1. 按 (kind, id) 去重，保留分数最高的一段
+        List<Hit> unique = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Hit hit : sortedHits) {
+            String key = hit.kind() + "\u0000" + hit.id();
+            if (seen.add(key)) {
+                unique.add(hit);
+            }
+        }
+        if (kinds == null || kinds.size() <= 1 || unique.size() <= limit) {
+            return unique.size() > limit ? unique.subList(0, limit) : unique;
+        }
+        // 2. 多来源按类轮询保底：每类先保底 minQuota 条，余下名额按全局分数补齐
+        int minQuota = Math.max(1, Math.min(3, limit / kinds.size()));
+        java.util.Map<String, List<Hit>> byKind = new java.util.LinkedHashMap<>();
+        for (String kind : kinds) {
+            byKind.put(kind, new ArrayList<>());
+        }
+        for (Hit hit : unique) {
+            byKind.computeIfAbsent(hit.kind(), k -> new ArrayList<>()).add(hit);
+        }
+        List<Hit> chosen = new ArrayList<>(limit);
+        java.util.Set<String> picked = new java.util.HashSet<>();
+        for (int round = 0; round < minQuota && chosen.size() < limit; round++) {
+            for (var entry : byKind.entrySet()) {
+                if (chosen.size() >= limit) break;
+                List<Hit> bucket = entry.getValue();
+                if (round < bucket.size()) {
+                    Hit hit = bucket.get(round);
+                    String key = hit.kind() + "\u0000" + hit.id();
+                    if (picked.add(key)) {
+                        chosen.add(hit);
+                    }
+                }
+            }
+        }
+        // 3. 剩余名额按全局相关性补足
+        for (Hit hit : unique) {
+            if (chosen.size() >= limit) break;
+            String key = hit.kind() + "\u0000" + hit.id();
+            if (picked.add(key)) {
+                chosen.add(hit);
+            }
+        }
+        chosen.sort(Comparator.comparingDouble(Hit::score).reversed());
+        return chosen;
     }
 
     /**

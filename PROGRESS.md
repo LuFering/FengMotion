@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-03 · 修复多步工作流风格库检索污染、按类保底召回与对话页拖拽/并发上传 `.lrc`
+
+- 实测根因：查 `backend.log`、`semantic_index` 与 `chat_messages` 定位出两处问题：① `CreationReferenceService.searchQuery` 未剥离 `## 来源技能步骤运行` 包装导致检索词被系统模板污染，加上全局 top-6 无分桶、无 `native-page` 过滤且 `ImportedSkillCorpus` 600K 全局预算截断后面技能，导致 379 段视觉风格 `capability` 与动效规范一条未进上下文，模型跳过查库直接手写简陋几何图形；② 对话页输入框缺少 `onDrop`/`onPaste` 监听、大音频上传期间锁死 `+` 入口且 `.lrc` 私有 MIME（如 `application/x-lrc`）未在 `sendRequest.ts` 放行，导致 `.lrc` 歌词未成功挂入附件。
+- 源码已改：
+  - 后端：`SemanticIndex` 新增 `selectBalanced` 按 `(kind, id)` 去重并在多来源检索时做按类保底配额；`CreationReferenceService` 剥离 `## 来源技能步骤运行` 外壳提取用户真实需求、默认查 `["capability","skill","technique"]`（top-9）、在 `native-page` 项目中剔除不兼容的 `@fengmotion/kit` React 卡片并强化出样图/写画面前必先 `library.mjs search/read` 的视觉检索规范；`SkillWorkflowService.instructionOf` 补入通用视觉先查库边界；`ImportedSkillCorpus` 将总预算提至 1.2M 并按启用技能均分保底。
+  - 前端：`ConversationComposerSeat.tsx` 与 `conversation-composer.css` 补齐 `onDragOver`/`onDragLeave`/`onDrop`/`onPaste` 与三主题 `.cv3-dropmask` 遮罩，解除上传中锁死 `+` 入口并明确标注「歌词 / 字幕」附件标签；`sendRequest.ts` 按扩展名放行 `.lrc`/`.srt`/`.md`/`.txt` 全部非可执行 MIME。
+- 已通过：后端 9 组定向回归（含新增 `SemanticIndexBalanceTest` 及 `CreationReferenceServiceTest` 多步脱壳与 `native-page` 过滤断言）50/50 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 警告 0 错误）、2 组单测（`send-request`、`t3-streaming-reasoning`）15/15 与 `vite build` 通过；Playwright 实测 `.cv3-dropmask` 三主题 + 720px 窄屏 0 报错、0 溢出并目视复核。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实跑多步 `music-mv` 风格查库及拖拽 `.lrc` 端到端链路未执行；Linux 桌面安装（JAR SHA-256 `767f5012b550bd3683937582c580a7d36a5b330c37fd064dc9305aef6baf3f9b`、`dist` 4055 文件）已零删除备份同步并核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 对标 T3 Code 升级流式思考块、逐行平滑渲染、创作进度 SSE 与过程轨迹落库
 
 - 目标与背景：对比本机 T3 Code 与 FengMotion 流式渲染实现后，定位出 4 个体验差距：① 创作/多步工作流进度走 2 秒 HTTP 轮询导致思考与正文成块跳出；② 思考段硬塞进 `TaskList` 纯文本单行 `StepRow` 一步砸出全部内容；③ 正文 `<p>` 换行不拆行无法逐行淡入、`<question-form>` 误触整篇回退且 600ms 停流切整篇会重建 DOM；④ 创作/工作流完成后思考与工具轨迹未持久化到助手消息。

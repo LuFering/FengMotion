@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 修复多步技能工作流检索视觉风格与能力库失效问题：剥离步骤运行包装模板提取用户真实需求做向量检索；单次检索内按 `(kind, id)` 去重并按 `capability` / `skill` / `technique` 分桶保底，`native-page` 原生画布项目自动剔除不兼容的 `@fengmotion/kit` React 卡片；强化出样图与写画面前必须先调用 `library.mjs` 检索并精读风格/动效配方的要求；均衡技能语料索引预算避免后续启用技能被截断。
+- 补齐对话页输入框拖拽与粘贴上传（带三主题拖入遮罩），解除大音频上传期间锁死「+」菜单的限制，支持音频与 `.lrc` 歌词并发挂载，并在附件卡片清晰标出「歌词 / 字幕」且放行桌面端各类 `.lrc` 私有 MIME。
 - 对标 T3 Code 全面升级流式思考与逐行输出体验：创作与多步工作流进度从 2 秒轮询升级为毫秒级 SSE（`GET /api/projects/{projectId}/workflow/creation-progress/stream`，断连自动退回轮询）；新增可折叠限高自动滚底的 `StreamingReasoningBlock`（运行中标题克制扫光、超长自动贴底并在顶部淡出、收起展示首行摘要）；升级 `MarkdownText` / `StreamedText` / `AnimatedHeight` 实现多行逐行 `@starting-style` 柔和淡入与自适应 28ms 换行/句末节奏释放，消除停流重建闪动与 `<question-form>` 切块回退；创作/工作流完成时自动持久化思考段与工具调用轨迹，当场与刷新后均可回看。
 - 支持直接上传 `.lrc` 歌词文件（兼容标准逐句、多时间戳复用、同时间戳双语行、GB18030/UTF-8 编码及增强逐字时间），自动转出 `public/captions/*.srt` 并在原生网页技能工作流中同步根目录 `lyrics.srt`（与可选 `lyrics-words.json`）；同轮带歌词时跳过冗余口播转写，补齐音频曲名/艺人/专辑标签，修正口播 VAD 对带伴奏歌曲的「纯音乐」误导提示，并将桌面端自带 `ffmpeg` 目录注入技能执行环境。
 - 创作任务与多步技能工作流全面恢复思考过程与工具调用实时渲染（复用对话页现有 `TaskList` / `WebSearchTrace` / `LiveRunStatus`），并修正脚本与命令执行期间阶段长期误显示「正在读需求」的问题。

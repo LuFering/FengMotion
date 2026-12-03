@@ -26,8 +26,10 @@ export function isSupportedUploadAttachment(a: { mimeType?: string; name?: strin
   const dot = name.lastIndexOf('.')
   const ext = dot >= 0 ? name.slice(dot + 1) : ''
   if (!ext || !SUPPORTED_UPLOAD_EXT.has(ext)) return false
-  // 浏览器或桌面端对 .srt/.lrc/.md/.txt/.m4a/.mp3 有时报 text/plain、application/x-subrip、application/octet-stream 或空串
-  return mime === '' || mime === 'application/octet-stream' || mime === 'application/x-subrip' || mime.startsWith('text/') || mime.startsWith('audio/') || mime.startsWith('video/') || mime.startsWith('image/')
+  // 字幕/歌词/文档在桌面端与各发行版下 MIME 差异极大（如 application/x-lrc、application/x-subrip、text/plain、空串），
+  // 后端 UploadService 按 ALLOWED_EXTENSIONS 放行并受控重命名，这里与后端保持同一口径。
+  if (ext === 'srt' || ext === 'lrc' || ext === 'md' || ext === 'txt') return true
+  return mime === '' || mime === 'application/octet-stream' || mime.startsWith('text/') || mime.startsWith('audio/') || mime.startsWith('video/') || mime.startsWith('image/')
 }
 
 /** 上传附件的缺省用途：字幕/歌词/文档 = information，音频 = audio，图片/视频 = visual；用户改成「仅参考」时尊重选择。 */

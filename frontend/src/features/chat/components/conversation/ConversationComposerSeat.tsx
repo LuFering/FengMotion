@@ -1,4 +1,4 @@
-import type * as React from 'react'
+import { useState, type ChangeEvent, type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
 import { TargetSummaryPill } from '@/features/chat/components/TargetSummaryPill'
 import { ComposerAttachments } from '@/features/chat/components/ComposerAttachments'
@@ -28,38 +28,40 @@ export interface ConversationComposerSeatProps {
   /** 当前引擎不可用的状态（AVAILABILITY_LABEL 用词）；可用或检测中为 null */
   engineStatus?: { state: string; label: string; name: string; note: string | null } | null
   composerHarnesses: { id: string; name: string; iconUrl: string; available: boolean; models: { id: string; name: string; reasoningEfforts: string[] | undefined }[] }[]
-  composerMeterPanel: React.JSX.Element | null
+  composerMeterPanel: JSX.Element | null
   composerPromptTokens: number | null
   effectiveModel: string
-  fileRef: React.RefObject<HTMLInputElement | null>
-  imageRef: React.RefObject<HTMLInputElement | null>
+  fileRef: RefObject<HTMLInputElement | null>
+  imageRef: RefObject<HTMLInputElement | null>
   messages: ChatMessage[]
-  onPickFiles: (e: React.ChangeEvent<HTMLInputElement>) => void
+  onPickFiles: (e: ChangeEvent<HTMLInputElement>) => void
   pending: boolean
   projectPending: boolean
   props: ConversationProps
   selectedHarness: HarnessDescriptor | undefined
   sendError: string | null
   sessionDraft: { draft: SessionDraft; updateDraft: (updater: Partial<SessionDraft> | ((prev: SessionDraft) => Partial<SessionDraft>)) => SessionDraft; flushText: (text: string) => void; clearDraft: () => void; key: string }
-  setAttachments: React.Dispatch<React.SetStateAction<ComposerAttachment[]>>
+  setAttachments: Dispatch<SetStateAction<ComposerAttachment[]>>
   setHarnessId: (harness: string) => void
   setModel: (model: string) => void
-  setSendError: React.Dispatch<React.SetStateAction<string | null>>
+  setSendError: Dispatch<SetStateAction<string | null>>
   setThinking: (reasoningEffort: string) => void
   stageLeadVersion: number | null
   stopping: boolean
-  streamStopRef: React.RefObject<(() => void) | null>
+  streamStopRef: RefObject<(() => void) | null>
   submit: (text?: string) => void
   submitting: boolean
   /** 本会话有创作任务在跑：发送键换成停止，停止接创作任务的取消 */
   creationRun?: { stop: () => void; stopping: boolean } | null
   /** 浮在输入席上缘的内容（「回到最新」圆钮）：跟着输入席的实际高度走，不会压到目标条 */
-  overlay?: React.ReactNode
+  overlay?: ReactNode
 }
 
 /** 对话页底部的输入区：任务清单抽屉、发送目标胶囊、附件条、输入框与发送失败提示。 */
 export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, engineStatus = null, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay, creationRun = null }: ConversationComposerSeatProps) {
   const needsSession = Boolean(props.openProject && !activeThread)
+  const canAttach = !(pending || submitting || Boolean(creationRun) || needsSession)
+  const [dragging, setDragging] = useState(false)
   const entryCopy = describeSendPlan(resolveSendPlan({ targetSnapshot: null, hasProject: Boolean(props.openProject), hasSession: false }))
   return (
     <div className="cv3-seat">
@@ -87,7 +89,39 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
       <div className="cv3-compose">
       {/* 居中盒：宽度约束与正文列 .cv3-col 同源（见 conversation.css 的 --cv-compose-w），
           否则输入框会比正文宽出一截，看上去被「拉长」且左右对不齐。 */}
-      <div className="lbx-compose-box">
+      <div
+        className="lbx-compose-box"
+        data-drag={dragging || undefined}
+        onDragOver={(e) => {
+          if (!canAttach || !e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+          setDragging(false)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragging(false)
+          if (!canAttach) return
+          const files = Array.from(e.dataTransfer.files ?? [])
+          if (!files.length) return
+          addFiles(files)
+        }}
+        onPaste={(e) => {
+          if (!canAttach) return
+          const files = Array.from(e.clipboardData?.files ?? [])
+          if (!files.length) return
+          e.preventDefault()
+          addFiles(files)
+        }}
+      >
+      {dragging && (
+        <div className="cv3-dropmask" aria-hidden="true">
+          松手添加附件（音频 / 歌词 .lrc·.srt / 图片 / 视频 / 文档）
+        </div>
+      )}
       {/* 始终显示：用户在看到输入框时就该知道这句话发出去会走哪条路。
           显示内容由 resolveSendPlan 决定，与真实发送是同一个判定 ——
           不再「有目标才显示」，也不再让组件默认值把普通对话画成修改工程。 */}
@@ -160,6 +194,8 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           error: item.uploadError,
           note: item.note,
           caption: item.purpose && item.purpose !== 'unspecified' && item.purpose in PURPOSE_LABEL ? PURPOSE_LABEL[item.purpose as AssetPurpose]
+            : item.name.toLowerCase().endsWith('.lrc') ? '歌词'
+            : item.name.toLowerCase().endsWith('.srt') ? '字幕'
             : item.kind === 'video' ? '视频' : (item.mimeType ?? '').startsWith('audio/') ? '音频' : undefined,
           /* 真实上传文件（非素材库 / 参考片 / 技法）才有用途切换：缺省 ⇄ 仅参考（J1-5） */
           purpose: !item.assetId && (item.source ?? 'asset') === 'asset' && FILM_UPLOAD_MIME.has(item.mimeType ?? '')
@@ -175,18 +211,19 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
       <div className="fm-skill-row"><SkillPicker choiceKey={props.activeSessionId} projectId={activeThread?.projectId} disabled={pending || submitting || Boolean(creationRun)} /></div>
       <LeiBoxComposer
         /* 接管输入框左下「+」按钮：官方 Shadow DOM 里的「+」只弹系统框不回传文件，
-           必须通过 addMenu 接到本页的 fileRef/imageRef → useComposerFiles 真实上传（/api/uploads）。 */
+           必须通过 addMenu 接到本页的 fileRef/imageRef → useComposerFiles 真实上传（/api/uploads）。
+           允许在大音频上传期间继续点选 .lrc 歌词等并发上传（useComposerFiles 按 uploadId 独立回写）。 */
         addMenu={[
           {
             id: 'upload-file',
-            label: attachments.some((a) => a.uploading) ? '正在上传文件…' : '上传音频 / 视频 / 图片 / 字幕',
-            disabled: pending || submitting || Boolean(creationRun) || needsSession || attachments.some((a) => a.uploading),
+            label: '上传音频 / 歌词(.lrc·.srt) / 视频 / 图片 / 文档',
+            disabled: !canAttach,
             onSelect: () => fileRef.current?.click(),
           },
           {
             id: 'upload-image',
             label: '上传图片',
-            disabled: pending || submitting || Boolean(creationRun) || needsSession || attachments.some((a) => a.uploading),
+            disabled: !canAttach,
             onSelect: () => imageRef.current?.click(),
           },
           ...(attachments.length > 0 ? [{

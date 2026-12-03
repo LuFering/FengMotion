@@ -1078,7 +1078,10 @@ public class SkillWorkflowService {
                 .append("服务器会保留这些中间成果在工作台展示给用户，并等待用户回复或点击继续，不会误判为整步完成。\n")
                 .append("5. 若原文条件下的某一步确实不适用于本项目，写 state \"skipped\" 并给出 \"skippedReason\"（引用原文依据），")
                 .append("并把说明写成 `.md` 文件放进 artifacts——没有依据的空答复不算完成。\n")
-                .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n");
+                .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n")
+                .append("7. **视觉/样图/场景制作必先查库**：本步若涉及方向样图、画风设计、角色设定、分镜构图或编写画面代码，")
+                .append("动手前必须先执行 `node .fengmotion/tools/library.mjs search --kinds capability,skill --query \"<题材与风格关键词>\"` 检索已有风格与动效配方，")
+                .append("并用 `library.mjs read` 精读至少 1–2 个高匹配条目的完整视觉规范后再绘制实现，不要跳过库检索直接手写粗糙几何简笔画。\n");
         return out.toString();
     }
 
