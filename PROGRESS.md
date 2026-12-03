@@ -6,6 +6,17 @@
 
 ## 当前状态
 
+### 2026-12-03 · 三轮深度对标 T3 Code：提问卡不截断 + 零序列化事件流 + 单写者权威消息 ID + 续轮免检索 + 弹性并发池
+
+- 架构收敛目标：修复第三轮对照 T3 Code 定位出的 5 处深层偏差——消除创作链路 1000 字符硬截断劈断 `AskUserQuestion` 交互卡的实锤 Bug、移除前端每 token 全量 `JSON.stringify` 与空闲 8 秒全量轮询、由后端返回权威 `assistantMessageId` 结束前后端双写错位与 `localStorage` 补丁、续轮跳过冗余向量检索并清理遗留正则死代码，以及将 `CreationJobs` 固定 2 线程升级为弹性并发池。
+- 源码已改：
+  - **结构化提问卡完整保真**：`CreationProgressStore` 对 `AskUserQuestion` / `request_user_input` 类提问工具放宽参数上限至 `32_768`（且不追加破坏 JSON 的 `…`），普通工具仍按 `1_000` 字符防爆截断；补充 `CreationProgressStoreTest` 回归验证。
+  - **前端零全量序列化与空闲零轮询**：`creationTurnsStore.ts` 移除 `publish()` 每 token 两次全量 `JSON.stringify`（SSE 增量直接不可变引用发布，列表刷新改用轻量摘要签名）；空闲态停掉 8 秒全量轮询，运行中 SSE 连通时心跳放宽至 3.5 秒；SSE 收到 `done` 立即调用 `notifyCreationJobSignal`（`creationClient.ts`）唤醒 `pollCreationJob` 并拉取终态。
+  - **后端单写者权威消息 ID 与工作台去双写**：`CreationSessionAccess` / `CreationSessionBridge` / `ProjectCreationService` / `CreationJobs` 透传服务端落库后的权威 `assistantMessageId` 到 `FilmCreateResult`（`workflowContext.ts`）；`submitFilmCorrection.ts` 与 `sendToServerSteps.ts` 优先消费后端权威消息与完整轨迹（`executedTools`、`thinking`、`thinkingSegments`），拔掉工作台无条件双写 `role: 'assistant'` 与 `fm_unsaved_replies_` `localStorage` 兜底。
+  - **续轮零冗余检索 + 清理死代码 + 弹性线程池**：`NativeHarnesses.runCreationSessionLazy` 与 `CreateAgentRunner` 将 `references.resolveCandidates` 改为首轮/回退新会话懒加载，命中原生 `resume` 续轮时 0 次冗余检索、0 字候选注入；删除 `CreateAgentRunner` 50 行停用 `FIRST_ROUND_NOTE`/`missingMustKnow` 正则死代码；柔化 `DirectionContext` 禁止提问硬指令；`CreationJobs` 线程池升级为弹性 `4..8`（队列 32、空闲 60s 回收核心线程）。更新 `NativeHarnessesTest` 与 `SkillFlowN9Test`。
+- 已通过：后端 15 组定向回归（`CreationProgressStoreTest`、`SkillFlowN9Test`、`NativeHarnessesTest`、`ActiveProcessRegistryTest`、`DshSessionPoolTest`、`CreationAgentSessionStoreTest`、`ChatAskModeTest`、`ChatSourceIsolationTest`、`SourceDraftServiceTest`、`SkillWorkflowServiceTest`、`ProjectWorkflowBindingServiceTest`、`CreationReferenceServiceTest`、`CreateAgentProgressListenerTest`、`DshLauncherTest`、`ModuleLayoutTest`）86/86 通过并打包 JAR；前端 `tsc -b`、`oxlint`（5 文件 0 警告 0 错误）、6 组单测（`r4-a-creation-turn`、`director-live-first`、`r5-f3-send-scope`、`question-form-tool`、`assistant-turn`、`send-request`）48/48 与 `vite build` 通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实机多轮验证（长 `AskUserQuestion` 提问卡在创作链路完整渲染、多项目并发与空闲零轮询）均未执行；Linux 桌面安装（JAR SHA-256 `bd6f6c4cf8426210b394c8921ee0f9d383bef665db4af53d4b9d3754903fcd74`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 二轮深度对标 T3 Code：Claude Code 权限与热池 + 协议级真取消 + 去重轮询/假工作流/模板壳
 
 - 架构收敛目标：逐项修复第二轮对照 T3 Code 挖出的 5 处深层偏差——打通 Claude Code 创作执行权限与常驻热进程池、把「仅打断 Java 线程」的假停止改为三引擎协议级真中断、清除前端重复轮询与多步劫持死代码、停止为普通消息伪造 1 节点「通用创作工作流」刷盘，并清理前后端多余模板拼接与临时文件频繁建删。

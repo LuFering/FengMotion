@@ -67,21 +67,7 @@ class SkillFlowN9Test {
         String carried = DirectionContext.instruction(List.of(round), "[form answers — direction]", 1, 1);
         assertTrue(carried.contains("已随本轮带上"));
         assertTrue(carried.contains("必须真的用进成片"));
-    }
-
-    // ---------- RC3 ----------
-
-    @Test
-    @DisplayName("RC3：原话没写画幅或时长就点名要求先问；写全了或说「直接做」不点名")
-    void mustKnowItems() {
-        assertEquals(List.of("平台/画幅", "时长"), CreateAgentRunner.missingMustKnow("把这段口播剪一下，加字幕"));
-        assertEquals(List.of("时长"), CreateAgentRunner.missingMustKnow("给我的耳机做个抖音宣传视频"));
-        assertTrue(CreateAgentRunner.missingMustKnow("做一个 9:16、15 秒的产品视频").isEmpty());
-        assertTrue(CreateAgentRunner.firstRoundNote("把这段口播剪一下，加字幕").contains("没有写明「平台/画幅」「时长」"));
-        assertTrue(CreateAgentRunner.firstRoundNote("直接做，你决定").contains("不要提问"));
-        /* 系统拼的技能清单里出现 9:16 不算用户说过。 */
-        String withSkills = "用这首歌做个视频\n\n## 可用技能（…）\n抖音竖屏 9:16 30 秒";
-        assertEquals(List.of("平台/画幅", "时长"), CreateAgentRunner.missingMustKnow(CreateAgentRunner.userWords(withSkills)));
+        assertFalse(carried.contains("这一轮必须开始制作，不要再提问"), "不应以正则强硬禁止多步技能后续正常提问");
     }
 
     // ---------- 推荐 ----------

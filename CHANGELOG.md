@@ -4,6 +4,11 @@
 
 ## 未发布
 
+- 三轮深度对标 T3 Code 完成 5 项深层治理：
+  - **结构化提问卡完整保真**：修复 `CreationProgressStore` 将所有工具参数截断至 1000 字符导致创作链路长 `AskUserQuestion` / `requestUserInput` 交互卡片 JSON 损坏的缺陷（提问类工具放宽至 32KB 原样保真）。
+  - **流式状态零全量序列化与空闲零轮询**：移除 `creationTurnsStore` 每 token 两次全量 `JSON.stringify` 与空闲 8 秒全量列表轮询，SSE `done` 立即唤醒 `pollCreationJob` 拉取终态。
+  - **单写者权威助手消息 ID**：后端 `CreateOutcome` 透传落库后的权威 `assistantMessageId`，工作台与对话页优先读回服务端完整回复与思考/工具轨迹，清除工作台无条件双写 `role: 'assistant'` 与 `fm_unsaved_replies_` `localStorage` 泥潭。
+  - **续轮零冗余检索与弹性并发池**：原生 `resume` 续轮跳过前置外部向量检索与 2000 字检索包注入（仅首轮或回退新会话时懒加载）；清理 `CreateAgentRunner` 遗留正则保姆死代码与 `DirectionContext` 禁止提问硬指令；`CreationJobs` 升级为 `4..8` 弹性线程池。
 - 二轮深度对标 T3 Code 完成 5 项底层治理：
   - **Claude Code 创作权限与常驻热进程池**：创作模式启用 `--permission-mode bypassPermissions` 并允许非提问类工具 `control_request` 执行，同时补齐 `claudePool` 常驻热复用，连续多轮免冷启握手。
   - **三引擎协议级真取消**：新增 `ActiveProcessRegistry`，打通 `CreationJobs.cancel` 与 `ChatStreamService.stop` 到 DSH（`session/cancel`）、Codex（`turn/interrupt`）与 Claude Code（`interrupt`）的真实协议中断及宽限期强停，杜绝「界面停了、子进程仍在空跑」与 Claude 主动取消误触发 `--resume` 回退重跑。

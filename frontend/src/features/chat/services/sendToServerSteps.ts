@@ -255,16 +255,18 @@ export async function runCreationRound(
            不等就说明不是这一轮，宁可不写。 */
       if (outcome.reply && outcome.state !== 'failed') {
         try {
-          /* 后端创作完成时已用同一把键（idem-reply-<用户消息 id>）存过这条回复：先读回它，
-             读不到才补存 —— 不再每轮都多发一次写请求（内容有出入时那次补存还会撞 409）。 */
+          /* 后端创作完成时已原子落库助手回复并返回权威 assistantMessageId：优先读回完整轨迹；
+             若已拿到权威 ID 则直接复用，仅在服务端明确未落库时才兜底补写。 */
           const stored = await findStoredReply(sessionId, saved.id, outcome.reply)
           const savedAi = stored.kind === 'found'
             ? { id: stored.messageId }
-            : await props.threads.sendMessage(sessionId, outcome.reply, {
-              role: 'assistant',
-              taskId: saved.id,
-              idempotencyKey: `idem-reply-${saved.id}`,
-            })
+            : outcome.assistantMessageId
+              ? { id: outcome.assistantMessageId }
+              : await props.threads.sendMessage(sessionId, outcome.reply, {
+                role: 'assistant',
+                taskId: saved.id,
+                idempotencyKey: `idem-reply-${saved.id}`,
+              })
           const replyText = stored.kind === 'found' ? stored.text : outcome.reply
           /* 用服务端返回的真实消息 id 追加，别自造一个本地 id ——
              刷新后同一条会以另一个 id 再出现一次。 */

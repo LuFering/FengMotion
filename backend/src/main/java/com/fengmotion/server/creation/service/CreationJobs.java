@@ -39,7 +39,16 @@ public class CreationJobs implements ProjectCreationActivity {
     private final Map<String, Long> admitted = new ConcurrentHashMap<>();
     private final Map<String, java.time.Instant> started = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong admissions = new java.util.concurrent.atomic.AtomicLong();
-    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(2,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(20),new ThreadPoolExecutor.AbortPolicy());
+    /** 弹性多项目并发池（核心 4 / 峰值 8 / 队列 32，空闲 60s 自动回收），仍由 activeProjects 保证同项目串行写。 */
+    private final ThreadPoolExecutor executor = createExecutor();
+
+    private static ThreadPoolExecutor createExecutor() {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                4, 8, 60, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32),
+                new ThreadPoolExecutor.AbortPolicy());
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
     /* worker 线程在锁外读它判断「是不是后台关闭导致的失败」，必须 volatile */
     private volatile boolean closed;
     /** 后台关闭 / 重启导致这轮中断的统一说法（对话气泡、横幅、任务记录同一句）：如实、白话、给下一步 */
@@ -270,6 +279,8 @@ public class CreationJobs implements ProjectCreationActivity {
         if(!out.sketches().isEmpty()) result.set("sketches",json.valueToTree(out.sketches()));
         /* 本轮实际按哪个技能做（契约 skills.md §4）：前端显示「本轮按『xxx』技能制作」；没用技能不输出。 */
         if(out.skill()!=null) result.set("skill",json.valueToTree(out.skill()));
+        /* 服务端已原子落库的权威助手消息 ID，供前端直接展示并免去重复 POST 补写。 */
+        if(out.assistantMessageId()!=null && !out.assistantMessageId().isBlank()) result.put("assistantMessageId", out.assistantMessageId());
         return result;
     }
     private void finish(String id,String state,JsonNode result,String error){

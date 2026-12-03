@@ -252,6 +252,8 @@ export interface FilmCreateResult {
    * <p>用于把结果挂到「实际发起这次修改的请求」上，而不是靠时间或顺序猜。</p>
    */
   requestId?: string | null
+  /** 后端原子落库后的权威助手消息 ID（供前端直接消费，免去重复 POST 补写） */
+  assistantMessageId?: string | null
   /**
    * 触发本次创作的用户消息 ID（后端回显）。
    *

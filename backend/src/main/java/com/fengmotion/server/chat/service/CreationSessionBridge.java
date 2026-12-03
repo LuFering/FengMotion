@@ -52,6 +52,15 @@ public class CreationSessionBridge implements CreationSessionAccess {
                           com.fasterxml.jackson.databind.JsonNode toolCalls,
                           String reasoning,
                           com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
+        saveReplyReturningId(sessionId, userMessageId, requestId, reply, render, toolCalls, reasoning, reasoningSegments);
+    }
+
+    @Override
+    public String saveReplyReturningId(String sessionId, String userMessageId, String requestId, String reply,
+                                       com.fasterxml.jackson.databind.JsonNode render,
+                                       com.fasterxml.jackson.databind.JsonNode toolCalls,
+                                       String reasoning,
+                                       com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
         String key = "idem-reply-" + (userMessageId != null && !userMessageId.isBlank() ? userMessageId : requestId);
         var sent = chatMessages.send(sessionId,
                 new CreateChatMessageRequest(reply, null, null, ChatMessage.ROLE_ASSISTANT, userMessageId), key);
@@ -68,7 +77,9 @@ public class CreationSessionBridge implements CreationSessionAccess {
                         reasoning != null && !reasoning.isBlank() ? reasoning : null,
                         reasoningSegments != null && !reasoningSegments.isEmpty() ? reasoningSegments : null);
             }
+            return sent.message().id();
         }
+        return null;
     }
 
     private static ApiException bad(String message) {

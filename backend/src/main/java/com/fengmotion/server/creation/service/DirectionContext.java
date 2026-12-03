@@ -87,13 +87,8 @@ public final class DirectionContext {
         }
         String now = intent == null || intent.isBlank() ? "按已有要求继续" : intent;
         out.append("## 用户本轮的回答\n\n").append(now).append("\n\n");
-        if (answered(now)) {
-            out.append("用户已经回答了方向（提交了表单、选了样张或说了「直接做」）：**这一轮必须开始制作，不要再提问**。")
-                    .append("没答到的项按你上一轮推荐的方案定，并在 decisions.md 记下选了哪个方向。\n");
-        } else {
-            out.append("把本轮回答和最初需求合起来理解。方向已经够清楚就开始制作；")
-                    .append("只有用户明显换了方向、或答案自相矛盾时才再问一次，不要重复问已经答过的问题。\n");
-        }
+        out.append("把本轮回答和此前沟通合起来理解：信息已足够就直接推进制作；")
+                .append("若仍有关键分歧或技能自身停点需要确认，简短问清即可，不要重复问已经答过的问题。\n");
         return out.toString();
     }
 

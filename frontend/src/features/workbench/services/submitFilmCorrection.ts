@@ -13,6 +13,7 @@ import { buildCreationScope, scopeDiffers, SCOPE_MISMATCH_NOTE } from './workben
 import type { CreationScope } from '@/api/workflowContext'
 import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
 import { previewReferencesBrief } from '@/features/workbench/model/referenceBrief'
+import { findStoredReply } from '@/features/chat/services/sendSupport'
 
 /** 修改前读到的工程上下文与当前场景（由主流程统一读取一次）。 */
 export interface FilmCorrectionBase {
@@ -202,53 +203,56 @@ export async function submitFilmCorrection(
 
     setAgentReply(result.reply)
     if (result.reply) {
-      // 核心点 1：AI 回复真实持久化写入服务端会话，保证更换浏览器或清缓存后多轮回复不丢失
-      let serverAiId = `m-ai-${userMessageId}`
+      // 单一写作者（对标 T3 Code）：后端创作完成时已原子落库助手回复（含完整思考段与工具调用轨迹），
+      // 前端优先读取服务端权威消息并展示，不再无条件 POST role:'assistant' 抢写或塞 localStorage 补丁。
+      let serverAiId = result.assistantMessageId ?? `m-ai-${userMessageId}`
+      let replyText = result.reply
+      let executedTools: ChatItem['executedTools']
+      let thinking: string | undefined
+      let thinkingSegments: ChatItem['thinkingSegments']
       if (threads) {
         try {
-          const savedAi = await threads.sendMessage(effectiveSid, result.reply, {
-            role: 'assistant',
-            taskId: userMessageId,
-            idempotencyKey: `idem-reply-${userMessageId}`,
-          })
-          serverAiId = savedAi.id
-          setUnsavedReplies(prev => prev.filter(r => r.userMessageId !== userMessageId))
-          try {
-            const raw = localStorage.getItem(`fm_unsaved_replies_${projectId}`)
-            if (raw) {
-              const map = JSON.parse(raw)
-              delete map[userMessageId ?? '']
-              localStorage.setItem(`fm_unsaved_replies_${projectId}`, JSON.stringify(map))
-            }
-          } catch { /* 忽略清理异常 */ }
-        } catch (aiSaveErr) {
-          console.warn('[Workbench] 助手回复写入服务端失败，使用本地与服务端双重兜底:', aiSaveErr)
-          const item = {
-            userMessageId: userMessageId ?? '',
-            reply: result.reply,
-            sessionId: effectiveSid,
-            requestId: currentTaskId ?? '',
+          const stored = await findStoredReply(effectiveSid, userMessageId, result.reply)
+          if (stored.kind === 'found') {
+            serverAiId = stored.messageId
+            replyText = stored.text
+            executedTools = stored.toolCalls
+            thinking = stored.reasoning
+            thinkingSegments = stored.reasoningSegments
+          } else if (result.assistantMessageId) {
+            serverAiId = result.assistantMessageId
+          } else {
+            const savedAi = await threads.sendMessage(effectiveSid, result.reply, {
+              role: 'assistant',
+              taskId: userMessageId,
+              idempotencyKey: `idem-reply-${userMessageId}`,
+            })
+            serverAiId = savedAi.id
           }
-          setUnsavedReplies(prev => [...prev.filter(r => r.userMessageId !== item.userMessageId), item])
-          try {
-            const raw = localStorage.getItem(`fm_unsaved_replies_${projectId}`)
-            const map = raw ? JSON.parse(raw) : {}
-            map[item.userMessageId] = { ...item, timestamp: Date.now() }
-            localStorage.setItem(`fm_unsaved_replies_${projectId}`, JSON.stringify(map))
-          } catch { /* 忽略本地存储写入异常 */ }
+          setUnsavedReplies(prev => prev.filter(r => r.userMessageId !== userMessageId))
+        } catch (aiSaveErr) {
+          console.warn('[Workbench] 读取/兜底保存助手回复失败:', aiSaveErr)
+          if (!result.assistantMessageId) {
+            const item = {
+              userMessageId: userMessageId ?? '',
+              reply: result.reply,
+              sessionId: effectiveSid,
+              requestId: currentTaskId ?? '',
+            }
+            setUnsavedReplies(prev => [...prev.filter(r => r.userMessageId !== item.userMessageId), item])
+          }
         }
       }
       const aiItem: ChatItem = {
         id: serverAiId,
         role: 'ai',
-        text: result.reply,
+        text: replyText,
         projectId,
         sessionId: effectiveSid,
-        /* 带上**触发这条回复的用户消息 id**。
-           不带的话，本地即时显示的消息没有身份，归属判断只能等服务端
-           历史重新读回才成立 —— 那之前提示会缺失（补存失败时更是永远缺）。
-           服务端保存时也是用同一个值作 taskId，两处必须一致。 */
         ...(userMessageId ? { taskId: userMessageId } : {}),
+        ...(executedTools?.length ? { executedTools } : {}),
+        ...(thinking ? { thinking } : {}),
+        ...(thinkingSegments?.length ? { thinkingSegments } : {}),
         at: Date.now(),
       }
       chat.appendMessage(aiItem)

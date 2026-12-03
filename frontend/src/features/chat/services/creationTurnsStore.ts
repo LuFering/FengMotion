@@ -1,4 +1,4 @@
-import { listCreationJobs, cancelCreationJob } from '@/features/creation/services/creationClient'
+import { listCreationJobs, cancelCreationJob, notifyCreationJobSignal } from '@/features/creation/services/creationClient'
 import { studioHttpApi } from '@/api'
 import type { CreationProgressSnapshot, CreationProgressStreamEvent } from '@/api/workflowContext'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
@@ -50,6 +50,8 @@ interface Entry {
   seenRunning: Set<string>
   /** 本页刚提交、列表里还读不到的任务（POST 已回的那份） */
   local: Map<string, CreationJobLike>
+  /** 上次列表快照的轻量摘要签名（避免每帧对 200 条完整任务做 O(N²) JSON.stringify） */
+  lastJobsSig: string
 }
 
 const entries = new Map<string, Entry>()
@@ -65,7 +67,7 @@ export function announceRendered(projectId: string, requestId: string, version?:
 function entryOf(projectId: string): Entry {
   let e = entries.get(projectId)
   if (!e) {
-    e = { snap: EMPTY, subs: new Set(), sessions: new Map(), streams: new Map(), timer: null, busy: false, again: false, seenRunning: new Set(), local: new Map() }
+    e = { snap: EMPTY, subs: new Set(), sessions: new Map(), streams: new Map(), timer: null, busy: false, again: false, seenRunning: new Set(), local: new Map(), lastJobsSig: '' }
     entries.set(projectId, e)
   }
   return e
@@ -175,12 +177,21 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
     handle.open = true
     let ev: CreationProgressStreamEvent
     try { ev = JSON.parse(String(raw.data)) as CreationProgressStreamEvent } catch { return }
-    const nextLive = applyProgressStreamEvent(e.snap.progress[sid], ev)
-    const nextProgress = { ...e.snap.progress }
-    if (nextLive) nextProgress[sid] = nextLive
-    else delete nextProgress[sid]
-    publish(e, { ...e.snap, progress: nextProgress })
-    if (ev.type === 'done') closeStream(e, sid)
+    const prevLive = e.snap.progress[sid]
+    const nextLive = applyProgressStreamEvent(prevLive, ev)
+    if (nextLive !== prevLive) {
+      const nextProgress = { ...e.snap.progress }
+      if (nextLive) nextProgress[sid] = nextLive
+      else delete nextProgress[sid]
+      // SSE 增量事件直接按不可变引用发布，零全量 JSON.stringify
+      publishDirect(e, { ...e.snap, progress: nextProgress })
+    }
+    if (ev.type === 'done') {
+      closeStream(e, sid)
+      // 立刻唤醒在途 pollCreationJob 并刷新终态，不再干等 1.5s/2s 轮询
+      notifyCreationJobSignal(projectId)
+      void tick(projectId)
+    }
   }
 
   for (const name of ['snapshot', 'text', 'thinking', 'tool_call', 'tool_result', 'done'] as const) {
@@ -190,10 +201,34 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
   source.onerror = () => { handle.open = false }
 }
 
-function publish(e: Entry, next: CreationSnapshot): void {
-  if (JSON.stringify(next) === JSON.stringify(e.snap)) return
+/** 轻量任务列表摘要：只比关键状态字段，不把 200 条完整 result/narration 全量序列化。 */
+function jobsSignature(jobs: CreationJobLike[]): string {
+  return jobs
+    .map((j) => `${j.requestId}:${j.state}:${j.phase}:${j.queued ?? ''}:${j.queueAhead ?? ''}:${j.phaseStartedAt ?? ''}:${j.error ?? ''}:${j.result?.state ?? ''}:${j.result?.version ?? ''}:${j.progressFrames?.length ?? 0}:${j.progressFrame?.updatedAt ?? ''}:${j.narration?.length ?? 0}`)
+    .join('|')
+}
+
+function progressSummary(progress: CreationSnapshot['progress']): string {
+  const keys = Object.keys(progress)
+  if (keys.length === 0) return ''
+  return keys.sort().map((k) => {
+    const p = progress[k]
+    return `${k}:${p.requestId}:${p.text.length}:${p.toolCalls.length}:${p.reasoningSegments.length}:${p.activeActivity ?? ''}:${p.activeToolName ?? ''}`
+  }).join('|')
+}
+
+function publishDirect(e: Entry, next: CreationSnapshot): void {
   e.snap = next
   e.subs.forEach((f) => f())
+}
+
+function publish(e: Entry, next: CreationSnapshot): void {
+  const nextJobsSig = jobsSignature(next.jobs)
+  const prevProgSig = progressSummary(e.snap.progress)
+  const nextProgSig = progressSummary(next.progress)
+  if (next.loaded === e.snap.loaded && nextJobsSig === e.lastJobsSig && nextProgSig === prevProgSig) return
+  e.lastJobsSig = nextJobsSig
+  publishDirect(e, next)
 }
 
 function merged(e: Entry, jobs: CreationJobLike[]): CreationJobLike[] {
@@ -259,7 +294,11 @@ function schedule(projectId: string): void {
   /* 页面隐藏时不排下一次：回到前台由 visibilitychange 立刻补读（出片通知靠 seenRunning 补发） */
   if (pageHidden()) return
   const running = e.snap.jobs.some((j) => isRunningState(j.state))
-  e.timer = setTimeout(() => { e.timer = null; void tick(projectId) }, running ? 2000 : 8000)
+  /* 对标 T3 Code：空闲时零后台轮询流量（新订阅/提交/停止/切回前台会自动刷新一次）；
+     运行中若实时 SSE 已连通则放宽列表心跳至 3.5s，未连通时保持 2s 兜底。 */
+  if (!running) return
+  const hasOpenStream = [...e.streams.values()].some((s) => s.open)
+  e.timer = setTimeout(() => { e.timer = null; void tick(projectId) }, hasOpenStream ? 3500 : 2000)
 }
 
 function pageHidden(): boolean {
@@ -326,6 +365,10 @@ export function upsertCreationJob(projectId: string, job: CreationJobLike): void
   if (isRunningState(job.state)) e.seenRunning.add(job.requestId)
   const jobs = [...e.snap.jobs.filter((j) => j.requestId !== job.requestId), job]
   publish(e, { ...e.snap, jobs })
+  if (isRunningState(job.state)) {
+    if (job.sessionId && e.sessions.has(job.sessionId)) ensureProgressStream(projectId, e, job.sessionId)
+    schedule(projectId)
+  }
 }
 
 export async function cancelCreationTurn(projectId: string, requestId: string): Promise<void> {

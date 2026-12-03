@@ -26,4 +26,16 @@ public interface CreationSessionAccess {
                            com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
         saveReply(sessionId, userMessageId, requestId, reply, render);
     }
+
+    /**
+     * 保存助手回复并返回服务端落库后的权威消息 ID（旧实现未覆写时返回 null，仍保持向后兼容）。
+     */
+    default String saveReplyReturningId(String sessionId, String userMessageId, String requestId, String reply,
+                                        com.fasterxml.jackson.databind.JsonNode render,
+                                        com.fasterxml.jackson.databind.JsonNode toolCalls,
+                                        String reasoning,
+                                        com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
+        saveReply(sessionId, userMessageId, requestId, reply, render, toolCalls, reasoning, reasoningSegments);
+        return null;
+    }
 }

@@ -140,6 +140,14 @@ for line in sys.stdin:
         assertEquals("thr-ok", resumed.sessionId());
         assertEquals("echo:继续", resumed.answer());
 
+        var lazyFallbackCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var lazyResumed = codex.runCreationSessionLazy(new NativeHarnesses.Selection("codex", "a", null), dir,
+                "再继续", () -> { lazyFallbackCalls.incrementAndGet(); return "不应触发回退检索"; },
+                List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, "thr-ok", null);
+        assertTrue(lazyResumed.resumed());
+        assertEquals("echo:再继续", lazyResumed.answer());
+        assertEquals(0, lazyFallbackCalls.get(), "原生 resume 成功时不得触发昂贵的回退上下文/检索构造");
+
         var fallback = codex.runCreationSession(new NativeHarnesses.Selection("codex", "a", null), dir,
                 "继续", "完整回退上下文", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, "thr-missing");
         assertFalse(fallback.resumed());

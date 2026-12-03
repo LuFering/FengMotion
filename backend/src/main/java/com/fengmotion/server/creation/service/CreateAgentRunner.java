@@ -219,23 +219,32 @@ public class CreateAgentRunner {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_unreadable", "无法读取当前工程，创作尚未开始");
         }
 
-        String candidates = references.resolveCandidates(projectRoot, intent);
+        // 懒加载首轮/回退完整指令：命中原生持久会话续接（DSH / Codex / Claude resume）时跳过昂贵的外部向量检索，
+        // 仅在首轮或旧会话失效降级新会话时才调用 references.resolveCandidates 并组装首轮指令。
         boolean hasSkillGuide = Files.isRegularFile(projectRoot.resolve("skill-guide.md"))
                 || Files.isDirectory(projectRoot.resolve(".fengmotion/skills"));
-        String instruction = buildInstruction(intent, resources, candidates,
-                hasSkillGuide,
-                com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot), shotTimeline);
-        // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
-        if (!shotTimeline && !hasSkillGuide && firstRound(projectRoot, intent)) {
-            instruction = """
-                    这是新项目的第一轮：如果用户需求已足够清晰或明确要求直接做，请直接开始制作；
-                    如果画幅、时长或核心风格等关键决定缺失且会显著改变成片方向，先用简短提问或结构化提问卡问清再动手。
+        boolean narrationInGuide = com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot);
+        final String[] cachedFull = new String[1];
+        java.util.function.Supplier<String> fullInstructionSupplier = () -> {
+            if (cachedFull[0] == null) {
+                String candidates = references.resolveCandidates(projectRoot, intent);
+                String built = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
+                // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
+                if (!shotTimeline && !hasSkillGuide && firstRound(projectRoot, intent)) {
+                    built = """
+                            这是新项目的第一轮：如果用户需求已足够清晰或明确要求直接做，请直接开始制作；
+                            如果画幅、时长或核心风格等关键决定缺失且会显著改变成片方向，先用简短提问或结构化提问卡问清再动手。
 
-                    """ + instruction;
-        }
-        String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, candidates);
+                            """ + built;
+                }
+                cachedFull[0] = built;
+            }
+            return cachedFull[0];
+        };
+        // 续轮只发干净的用户原话与本轮新增资源，不再把每轮新搜出的 2000 字技法列表硬塞进已有上下文
+        String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, "");
         Instant startedAt = Instant.now();
-        String reply = ask(projectRoot, instruction, resumedInstruction, images, onProgress);
+        String reply = ask(projectRoot, fullInstructionSupplier, resumedInstruction, images, onProgress);
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();
 
         /* 判断 agent 到底动没动工程：没改动就如实说，不要假装完成。
@@ -286,53 +295,6 @@ public class CreateAgentRunner {
     static boolean firstRound(Path projectRoot, String intent) {
         if (Files.isDirectory(projectRoot.resolve("src"))) return false;
         return intent == null || !intent.contains(DirectionContext.HEADING);
-    }
-
-    /** 首轮提醒：只说「先判断」，判断标准与表单格式都在 AGENTS.md，不在这里抄第二份。 */
-    static final String FIRST_ROUND_NOTE = """
-            这是这部片的第一轮。动手前先按 AGENTS.md「先对齐方向」判断需求是否已经足够具体：
-            **平台/画幅、时长是必须已知项**，用户原话没写其中任何一项，这一轮就只沟通（理解 + 提问表单，可附方向样张），不写工程；
-            按技能做时用技能自带的问询题目（题目里必须含画幅与时长）。
-            两项都写明了、其他关键决定（风格、核心信息、素材用法）也大致清楚，才不要问、直接做。
-            用户明确说「直接做」「你决定」「不用问」时跳过提问，按推荐方案做，并在 decisions.md 写下你定的画幅与时长。
-
-            """;
-
-    /** 用户明确授权跳过提问的说法。 */
-    private static final java.util.regex.Pattern SKIP_ASKING =
-            java.util.regex.Pattern.compile("直接做|直接开始|你决定|你来定|你定吧|不用问|别问了|随便做|按推荐");
-    /** 只说平台、没写比例时也算画幅已知：这些平台默认画幅明确。 */
-    private static final java.util.regex.Pattern PLATFORM =
-            java.util.regex.Pattern.compile("抖音|快手|视频号|小红书|tiktok|reels|shorts|b站|bilibili|youtube|油管|朋友圈",
-                    java.util.regex.Pattern.CASE_INSENSITIVE);
-
-    /**
-     * 首轮提醒，带上后端从用户原话里检测出的缺失必问项（RC3）。
-     *
-     * <p>只看用户原话：指令后半段是技能清单、需求清单等系统拼接的说明，里面的「9:16」不代表用户说过。</p>
-     */
-    static String firstRoundNote(String instruction) {
-        String said = userWords(instruction);
-        if (SKIP_ASKING.matcher(said).find()) {
-            return FIRST_ROUND_NOTE + "用户已明确让你直接做：这一轮不要提问，按推荐方案开始制作。\n\n";
-        }
-        List<String> missing = missingMustKnow(said);
-        if (missing.isEmpty()) return FIRST_ROUND_NOTE;
-        return FIRST_ROUND_NOTE + "后端核对用户原话：**没有写明「" + String.join("」「", missing)
-                + "」**。这一轮必须先出提问表单问清（推荐项放第一个），不要默认横屏、不要自己定时长就开做。\n\n";
-    }
-
-    /** 用户原话里缺的必问项：画幅（比例 / 横竖屏 / 平台）与时长。 */
-    static List<String> missingMustKnow(String said) {
-        List<String> missing = new ArrayList<>();
-        String text = said == null ? "" : said;
-        String aspect = RequirementChecks.aspectOf(text);
-        if ((aspect == null || aspect.isEmpty()) && !PLATFORM.matcher(text).find()) missing.add("平台/画幅");
-        String duration = RequirementChecks.durationOf(text);
-        boolean anyDuration = duration != null && !duration.isEmpty()
-                || java.util.regex.Pattern.compile("\\d+(?:\\.\\d+)?\\s*(?:秒|s\\b|分钟|min)|半分钟|一分钟|整首|前奏").matcher(text).find();
-        if (!anyDuration) missing.add("时长");
-        return missing;
     }
 
     /** 指令里属于用户原话的部分：切掉系统拼接的技能清单、需求清单与工作稿说明。 */
@@ -499,7 +461,7 @@ public class CreateAgentRunner {
         return out.toString();
     }
 
-    private String ask(Path workdir, String fullInstruction, String resumedInstruction,
+    private String ask(Path workdir, java.util.function.Supplier<String> fullInstructionSupplier, String resumedInstruction,
                        java.util.List<DshSdkSession.InlineImage> images,
                        java.util.function.Consumer<String> onProgress) {
         var selected = selection.get();
@@ -513,9 +475,9 @@ public class CreateAgentRunner {
                 String reqId = currentRequestId.get();
                 if (ps != null) {
                     String resumeId = existingBinding.map(CreationAgentSessionStore.Binding::nativeSessionId).orElse(null);
-                    String primaryPrompt = (resumeId != null && resumedInstruction != null && !resumedInstruction.isBlank())
-                            ? resumedInstruction : fullInstruction;
-                    var result = nativeHarnesses.runCreationSession(selected, workdir, primaryPrompt, fullInstruction, images,
+                    boolean useResumed = resumeId != null && resumedInstruction != null && !resumedInstruction.isBlank();
+                    String primaryPrompt = useResumed ? resumedInstruction : fullInstructionSupplier.get();
+                    var result = nativeHarnesses.runCreationSessionLazy(selected, workdir, primaryPrompt, fullInstructionSupplier, images,
                             new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
                             agentTimeout(), ignored -> { }, resumeId, reqId);
                     if (result.sessionId() != null && !result.sessionId().isBlank()) {
@@ -525,7 +487,7 @@ public class CreateAgentRunner {
                             result.sessionId() == null ? "none" : result.sessionId());
                     return result.answer();
                 }
-                return nativeHarnesses.runCreationSession(selected, workdir, fullInstruction, null, images,
+                return nativeHarnesses.runCreationSession(selected, workdir, fullInstructionSupplier.get(), null, images,
                         new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
                         agentTimeout(), ignored -> { }, null, reqId).answer();
             } catch (IOException | IllegalArgumentException failure) {
@@ -549,7 +511,7 @@ public class CreateAgentRunner {
         String freshId = ps != null
                 ? "fm-create-" + ps.chatSessionId() + "-" + java.util.UUID.randomUUID().toString().substring(0, 8)
                 : "fm-create-" + java.util.UUID.randomUUID();
-        String text = askDsh(workdir, freshId, false, fullInstruction, images, onProgress, selected);
+        String text = askDsh(workdir, freshId, false, fullInstructionSupplier.get(), images, onProgress, selected);
         if (ps != null) {
             CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, freshId);
         }

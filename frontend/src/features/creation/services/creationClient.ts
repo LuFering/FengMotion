@@ -24,7 +24,29 @@ export interface CreationJob { projectId:string; requestId:string; sessionId:str
   draftKept?:boolean|null }
 const inFlight=new Map<string,{ fingerprint:string; promise:Promise<FilmCreateResult> }>()
 const path=(p:string)=>`/projects/${encodeURIComponent(p)}/creation-jobs`
-const wait=()=>new Promise(resolve=>setTimeout(resolve,1500))
+const signalWaiters = new Map<string, Set<() => void>>()
+/** 供 SSE 进度流在收到 done 事件时立刻唤醒正在等待中的 pollCreationJob，消除 1.5s 轮询尾延迟。 */
+export function notifyCreationJobSignal(projectId: string): void {
+  const waiters = signalWaiters.get(projectId)
+  if (!waiters || waiters.size === 0) return
+  signalWaiters.delete(projectId)
+  waiters.forEach((wake) => wake())
+}
+const wait=(projectId?: string)=>new Promise<void>(resolve=>{
+  const timer = setTimeout(() => {
+    if (projectId) signalWaiters.get(projectId)?.delete(wake)
+    resolve()
+  }, 1500)
+  const wake = () => {
+    clearTimeout(timer)
+    resolve()
+  }
+  if (projectId) {
+    let set = signalWaiters.get(projectId)
+    if (!set) { set = new Set(); signalWaiters.set(projectId, set) }
+    set.add(wake)
+  }
+})
 export const readCreationJob=(projectId:string,id:string)=>studioHttpApi().http.get<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}`)
 export const listCreationJobs=(projectId:string)=>studioHttpApi().http.get<CreationJob[]>(path(projectId))
 export const cancelCreationJob=(projectId:string,id:string)=>studioHttpApi().http.post<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}/cancel`,{})
@@ -56,7 +78,7 @@ export async function pollCreationJob(
     if (!isCreationJob(job)) {
       /* 空体不是失败：按 requestId 再读；连续读不到才如实说「未确认」，不当成 JS 异常抛给界面 */
       if (++empty > EMPTY_JOB_TOLERANCE) throw new CreationOutcomeUnknown(EMPTY_JOB_REPLY)
-      await wait()
+      await wait(input.projectId)
       try { job = await readCreationJob(input.projectId, input.requestId) } catch { throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。') }
       continue
     }
@@ -76,7 +98,7 @@ export async function pollCreationJob(
       const failure = describeFailure(reason, code, job.draftKept === true)
       return { state: 'failed', reply: failure.text, agentMs: 0, artifactPath: null, version: null, durationInFrames: 0, width: 0, height: 0, fps: 0, resources: [], requestId: input.requestId, userMessageId: input.userMessageId }
     }
-    await wait()
+    await wait(input.projectId)
     try { job = await readCreationJob(input.projectId, input.requestId) } catch { throw new CreationOutcomeUnknown('制作仍可能在后台执行，暂时读不到状态。请恢复连接后接回原运行。') }
   }
 }

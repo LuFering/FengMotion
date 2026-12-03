@@ -556,10 +556,17 @@ public class ProjectCreationService {
 
     static final String EDITED_MESSAGE = "工作稿已修改，确认满意后再出片。";
 
+    private record SavedReply(boolean saved, String messageId) { }
+
     private boolean recordAssistantReplyToSession(String sessionId, String userMessageId, String requestId, String reply,
                                                   JsonNode render) {
+        return recordAssistantReply(sessionId, userMessageId, requestId, reply, render).saved();
+    }
+
+    private SavedReply recordAssistantReply(String sessionId, String userMessageId, String requestId, String reply,
+                                            JsonNode render) {
         if (sessionId == null || sessionId.isBlank() || reply == null || reply.isBlank()) {
-            return false;
+            return new SavedReply(false, null);
         }
         try {
             JsonNode toolCalls = null;
@@ -578,13 +585,14 @@ public class ProjectCreationService {
                     }
                 }
             }
-            sessionAccess.saveReply(sessionId, userMessageId, requestId, reply, render,
+            String messageId = sessionAccess.saveReplyReturningId(sessionId, userMessageId, requestId, reply, render,
                     toolCalls, reasoning, reasoningSegments);
-            log.info("已自动将创作助手回复持久化到服务端会话：sessionId={}, taskId={}", sessionId, userMessageId);
-            return true;
+            log.info("已自动将创作助手回复持久化到服务端会话：sessionId={}, taskId={}, messageId={}",
+                    sessionId, userMessageId, messageId);
+            return new SavedReply(true, messageId);
         } catch (Exception ex) {
             log.warn("自动落盘创作助手回复到会话失败（非致命）：{}", ex.getMessage());
-            return false;
+            return new SavedReply(false, null);
         }
     }
 
@@ -717,14 +725,14 @@ public class ProjectCreationService {
             if (endsAsAskRound(agentResult, draftOnly)) {
                 /* 只提问（或只做了方向样张）：样张挂在会话消息的结论上，刷新后照样显示；没有样张不写结论。 */
                 JsonNode asked = withSkill(sketchConclusion(agentResult.sketches(), requestId), agentResult.skill());
-                boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply, asked);
+                var savedReply = recordAssistantReply(sessionId, userMessageId, requestId, reply, asked);
                 creationStates.write(root, creationStates.state(CreateOutcome.AWAITING_INFO,
-                        intent, reply, effectiveRefs, null, null, null, requestId, "awaiting_info", saved));
+                        intent, reply, effectiveRefs, null, null, null, requestId, "awaiting_info", savedReply.saved()));
                 if (requestId != null && !requestId.isBlank()) {
-                    creationTasks.updateCompleted(requestId, CreateOutcome.AWAITING_INFO, "awaiting_info", reply, null, null, saved);
+                    creationTasks.updateCompleted(requestId, CreateOutcome.AWAITING_INFO, "awaiting_info", reply, null, null, savedReply.saved());
                 }
                 return new CreateOutcome(CreateOutcome.AWAITING_INFO, reply, agentResult.elapsedMs(), null, null, null,
-                        resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill());
+                        resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill(), savedReply.messageId());
             }
 
             if (draftOnly) {
@@ -736,15 +744,15 @@ public class ProjectCreationService {
                         list.addObject().put("id", sketch.id()).put("label", sketch.label()).put("description", sketch.description());
                     }
                 }
-                boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
+                var savedReply = recordAssistantReply(sessionId, userMessageId, requestId, reply,
                         withSkill(conclusion, agentResult.skill()));
                 creationStates.write(root, creationStates.state(CreateOutcome.EDITED, intent, reply,
-                        effectiveRefs, null, null, null, requestId, "edited", saved));
+                        effectiveRefs, null, null, null, requestId, "edited", savedReply.saved()));
                 if (requestId != null && !requestId.isBlank()) {
-                    creationTasks.updateCompleted(requestId, CreateOutcome.EDITED, "edited", reply, null, null, saved);
+                    creationTasks.updateCompleted(requestId, CreateOutcome.EDITED, "edited", reply, null, null, savedReply.saved());
                 }
                 return new CreateOutcome(CreateOutcome.EDITED, reply, agentResult.elapsedMs(),
-                        null, null, null, resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill());
+                        null, null, null, resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill(), savedReply.messageId());
             }
 
             /* 出片前检查回灌一次后仍渲染不出来：不再跑注定失败的整片渲染，直接以白话原因结束。
@@ -760,22 +768,22 @@ public class ProjectCreationService {
 
             if (!shotTimeline) filmRenders.validateConfig(root);
             RenderOutcome rendered = renderCreation(projectId, intent, shotTimeline,requestId);
-            boolean saved = recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
+            var savedReply = recordAssistantReply(sessionId, userMessageId, requestId, reply,
                     withSkill(renderConclusion(CreateOutcome.RENDERED, rendered.version(), rendered.artifactPath(),
                             "已出片 v" + rendered.version() + "。"), agentResult.skill()));
             try {
                 creationStates.write(root, creationStates.state(CreateOutcome.RENDERED, intent, reply,
-                        effectiveRefs, rendered.artifactPath(), rendered.version(), null, requestId, "completed", saved));
+                        effectiveRefs, rendered.artifactPath(), rendered.version(), null, requestId, "completed", savedReply.saved()));
             } catch (RuntimeException statusFailure) {
                 log.warn("视频版本已提交，但创作状态保存失败：{}", projectId, statusFailure);
             }
             if (requestId != null && !requestId.isBlank()) {
-                creationTasks.updateCompleted(requestId, CreateOutcome.RENDERED, "completed", reply, rendered.artifactPath(), rendered.version(), saved);
+                creationTasks.updateCompleted(requestId, CreateOutcome.RENDERED, "completed", reply, rendered.artifactPath(), rendered.version(), savedReply.saved());
             }
 
             return new CreateOutcome(CreateOutcome.RENDERED, reply, agentResult.elapsedMs(),
                     rendered.artifactPath(), rendered.version(), rendered.result(), resources.resolved(),
-                    agentResult.checks(), agentResult.stillsUsed(), null, agentResult.skill());
+                    agentResult.checks(), agentResult.stillsUsed(), null, agentResult.skill(), savedReply.messageId());
         } catch (RuntimeException failure) {
             if(!draftOnly) {
                 try {
@@ -834,12 +842,21 @@ public class ProjectCreationService {
                                 Long version, ProjectFilmRenderer.Result render,
                                 java.util.List<ResourceContextBuilder.ResolvedResource> resources,
                                 RequirementChecks.Result checks, int stillsUsed,
-                                java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill) {
+                                java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill,
+                                String assistantMessageId) {
 
         public CreateOutcome {
             sketches = sketches == null ? java.util.List.of() : java.util.List.copyOf(sketches);
         }
 
+        /** 不带服务端助手消息 ID 的旧重载。 */
+        public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
+                             Long version, ProjectFilmRenderer.Result render,
+                             java.util.List<ResourceContextBuilder.ResolvedResource> resources,
+                             RequirementChecks.Result checks, int stillsUsed,
+                             java.util.List<SketchCollector.Sketch> sketches, SkillBrief.Used skill) {
+            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, sketches, skill, null);
+        }
 
         /** 不带技能记录的写法：本轮没有用技能。 */
         public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
@@ -847,7 +864,7 @@ public class ProjectCreationService {
                              java.util.List<ResourceContextBuilder.ResolvedResource> resources,
                              RequirementChecks.Result checks, int stillsUsed,
                              java.util.List<SketchCollector.Sketch> sketches) {
-            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, sketches, null);
+            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, sketches, null, null);
         }
 
         /** 不带方向样张的写法。 */
@@ -855,14 +872,14 @@ public class ProjectCreationService {
                              Long version, ProjectFilmRenderer.Result render,
                              java.util.List<ResourceContextBuilder.ResolvedResource> resources,
                              RequirementChecks.Result checks, int stillsUsed) {
-            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, null, null);
+            this(state, reply, agentMs, artifactPath, version, render, resources, checks, stillsUsed, null, null, null);
         }
 
         /** 不带需求核对的写法（旧调用方）：checks 为 null，自检次数未知记 -1。 */
         public CreateOutcome(String state, String reply, long agentMs, String artifactPath,
                              Long version, ProjectFilmRenderer.Result render,
                              java.util.List<ResourceContextBuilder.ResolvedResource> resources) {
-            this(state, reply, agentMs, artifactPath, version, render, resources, null, -1, null, null);
+            this(state, reply, agentMs, artifactPath, version, render, resources, null, -1, null, null, null);
         }
 
         /** 已出新片。 */

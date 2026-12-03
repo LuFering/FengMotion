@@ -182,8 +182,21 @@ public class NativeHarnesses {
                                         List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
                                         Duration budget, Consumer<DshProcess> registered, String resumeSessionId,
                                         String cancelKey) throws IOException {
+        return runCreationSessionLazy(s, cwd, prompt, () -> fallbackPrompt, images, listener, budget, registered, resumeSessionId, cancelKey);
+    }
+
+    /**
+     * 支持懒加载回退上下文的原生持久会话调用：命中原生 resume 且续接成功时绝不触发昂贵的回退检索/拼装，
+     * 仅在首次建会话或旧会话失效降级新会话时才调用 {@code fallbackPromptSupplier}。
+     */
+    public RunResult runCreationSessionLazy(Selection s, Path cwd, String prompt,
+                                            java.util.function.Supplier<String> fallbackPromptSupplier,
+                                            List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
+                                            Duration budget, Consumer<DshProcess> registered, String resumeSessionId,
+                                            String cancelKey) throws IOException {
         boolean hasResume = resumeSessionId != null && !resumeSessionId.isBlank();
         if (!hasResume) {
+            String fallbackPrompt = fallbackPromptSupplier == null ? null : fallbackPromptSupplier.get();
             String effectivePrompt = (fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
             return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, true, null, cancelKey);
         }
@@ -195,20 +208,21 @@ public class NativeHarnesses {
             } catch (IOException resumeFailure) {
                 // 若是用户主动中断则直接向上抛出，不重启新会话；仅在旧 session 不可用时自动回退新会话
                 if (Thread.currentThread().isInterrupted()) throw resumeFailure;
+                String fallbackPrompt = fallbackPromptSupplier == null ? null : fallbackPromptSupplier.get();
                 String effectivePrompt = (fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
                 return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, true, null, cancelKey);
             }
         }
-        return runDetailed(s, cwd, prompt, fallbackPrompt, images, listener, budget, registered, true, resumeSessionId, cancelKey);
+        return runDetailed(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered, true, resumeSessionId, cancelKey);
     }
 
     private RunResult runDetailed(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
                                   DshSdkSession.Listener listener, Duration budget, Consumer<DshProcess> registered,
                                   boolean creationNetwork, String resumeSessionId) throws IOException {
-        return runDetailed(s, cwd, prompt, null, images, listener, budget, registered, creationNetwork, resumeSessionId, null);
+        return runDetailed(s, cwd, prompt, (java.util.function.Supplier<String>) null, images, listener, budget, registered, creationNetwork, resumeSessionId, null);
     }
 
-    private RunResult runDetailed(Selection s, Path cwd, String prompt, String fallbackPrompt,
+    private RunResult runDetailed(Selection s, Path cwd, String prompt, java.util.function.Supplier<String> fallbackPromptSupplier,
                                   List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
                                   Duration budget, Consumer<DshProcess> registered,
                                   boolean creationNetwork, String resumeSessionId, String cancelKey) throws IOException {
@@ -300,6 +314,7 @@ public class NativeHarnesses {
                     activeChannel.close();
                 });
 
+                String fallbackPrompt = (!resumed && fallbackPromptSupplier != null) ? fallbackPromptSupplier.get() : null;
                 String effectivePrompt = (!resumed && fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
                 ObjectNode turn = json.createObjectNode().put("threadId", thread);
                 if (creationNetwork) {

@@ -45,4 +45,32 @@ class CreationProgressStoreTest {
         assertNull(store.peekFinished("r0"), "最旧的被淘汰");
         assertEquals("第" + (CreationProgressStore.FINISHED_LIMIT + 4) + "轮", store.peekFinished("r" + (CreationProgressStore.FINISHED_LIMIT + 4)));
     }
+
+    @Test void questionToolArgsSurviveBeyondStandardTruncationLimit() {
+        var store = new CreationProgressStore();
+        store.begin("project", "s", "req-q");
+        StringBuilder bigJson = new StringBuilder("{\"questions\":[");
+        for (int i = 0; i < 20; i++) {
+            if (i > 0) bigJson.append(',');
+            bigJson.append("{\"id\":\"q").append(i).append("\",\"label\":\"请选择第").append(i)
+                    .append("项核心风格与节奏配置\",\"type\":\"radio\",\"options\":[\"赛博霓虹高反差夜景风格\",\"极简冷峻留白杂志视觉\",\"胶片颗粒温暖复古纪实感\"]}");
+        }
+        bigJson.append("]}");
+        String questionPayload = bigJson.toString();
+        assertTrue(questionPayload.length() > 1500, "测试构造的提问卡 JSON 应超过 1000 字普通上限");
+
+        String longBash = "x".repeat(1500);
+        store.recordToolCall("project", "req-q", "call-q", "AskUserQuestion", questionPayload);
+        store.recordToolCall("project", "req-q", "call-b", "Bash", longBash);
+
+        var snap = store.get("project", "s");
+        assertNotNull(snap);
+        assertEquals(questionPayload, snap.toolCalls().get(0).arguments(), "结构化提问工具 JSON 不得被 1000 字截断破坏");
+        assertEquals(1001, snap.toolCalls().get(1).arguments().length(), "普通工具参数仍按 1000 字 + 省略号截断");
+
+        store.finish("project", "req-q");
+        var trace = store.peekFinishedTrace("req-q");
+        assertNotNull(trace);
+        assertEquals(questionPayload, trace.forFinalReply().toolCalls().get(0).arguments(), "落盘轨迹中结构化提问 JSON 同样保持完整");
+    }
 }

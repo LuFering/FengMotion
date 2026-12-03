@@ -14,6 +14,8 @@ public class CreationProgressStore {
     private static final int MAX_THINKING_CHARS = 16_000;
     private static final int MAX_TOOL_CALLS = 80;
     private static final int MAX_TOOL_ARGS_CHARS = 1_000;
+    /** 结构化提问工具（AskUserQuestion / requestUserInput）需保留完整 JSON 供前端渲染交互卡片，不得 1000 字硬截断。 */
+    private static final int MAX_QUESTION_TOOL_ARGS_CHARS = 32_768;
 
     private final ConcurrentHashMap<String, Entry> active = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<Consumer<StreamEvent>>> listeners = new ConcurrentHashMap<>();
@@ -120,12 +122,14 @@ public class CreationProgressStore {
             ToolCall recorded;
             synchronized (entry) {
                 entry.openReasoning = null;
-                String safeArgs = truncate(arguments, MAX_TOOL_ARGS_CHARS);
+                String cleanName = name.strip();
+                String safeArgs = isQuestionTool(cleanName)
+                        ? preserveQuestionArgs(arguments, MAX_QUESTION_TOOL_ARGS_CHARS)
+                        : truncate(arguments, MAX_TOOL_ARGS_CHARS);
                 if (entry.toolCalls.size() >= MAX_TOOL_CALLS) {
                     entry.toolCalls.remove(0);
                 }
                 String resolvedId = callId != null && !callId.isBlank() ? callId : ("tool-" + entry.nextOrder);
-                String cleanName = name.strip();
                 int offset = entry.text.length();
                 int order = entry.nextOrder++;
                 entry.toolCalls.add(new MutableToolCall(resolvedId, cleanName, safeArgs, offset, order));
@@ -254,6 +258,23 @@ public class CreationProgressStore {
     private static String truncate(String raw, int limit) {
         if (raw == null) return null;
         return raw.length() <= limit ? raw : raw.substring(0, limit) + "…";
+    }
+
+    private static boolean isQuestionTool(String name) {
+        if (name == null || name.isBlank()) return false;
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.equals("askuserquestion")
+                || lower.endsWith(".askuserquestion")
+                || lower.endsWith("_askuserquestion")
+                || lower.equals("ask_user_question")
+                || lower.equals("request_user_input")
+                || lower.equals("requestuserinput")
+                || lower.endsWith("/requestuserinput");
+    }
+
+    private static String preserveQuestionArgs(String raw, int limit) {
+        if (raw == null) return null;
+        return raw.length() <= limit ? raw : raw.substring(0, limit);
     }
 
     private static final class MutableToolCall {
