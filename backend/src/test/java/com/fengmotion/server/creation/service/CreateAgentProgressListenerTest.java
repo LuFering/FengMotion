@@ -73,4 +73,25 @@ class CreateAgentProgressListenerTest {
         assertEquals(1, trace.toolCalls().size());
         assertTrue(trace.toolCalls().get(0).done());
     }
+
+    @Test void normalizesProcessTraceOffsetsToZeroForFinalReplyPersistence() {
+        var store = new CreationProgressStore();
+        store.begin("proj-3", "sess-3", "req-3");
+        store.append("proj-3", "req-3", "中间叙述文字，长度超过零");
+        store.appendThinking("proj-3", "req-3", "核对画风配方");
+        store.recordToolCall("proj-3", "req-3", "t1", "bash", "{}");
+        store.completeToolCall("proj-3", "req-3", "t1", false);
+        store.finish("proj-3", "req-3");
+
+        var raw = store.peekFinishedTrace("req-3");
+        assertNotNull(raw);
+        assertTrue(raw.toolCalls().get(0).textOffset() > 0);
+        assertTrue(raw.reasoningSegments().get(0).textOffset() > 0);
+
+        var normalized = raw.forFinalReply();
+        assertEquals(0, normalized.toolCalls().get(0).textOffset());
+        assertEquals(0, normalized.reasoningSegments().get(0).textOffset());
+        assertEquals(raw.toolCalls().get(0).order(), normalized.toolCalls().get(0).order());
+        assertEquals(raw.reasoningSegments().get(0).order(), normalized.reasoningSegments().get(0).order());
+    }
 }

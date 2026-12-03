@@ -566,8 +566,9 @@ public class ProjectCreationService {
             String reasoning = null;
             JsonNode reasoningSegments = null;
             if (progressStore != null && requestId != null && !requestId.isBlank()) {
-                var trace = progressStore.peekFinishedTrace(requestId);
-                if (trace != null) {
+                var rawTrace = progressStore.peekFinishedTrace(requestId);
+                if (rawTrace != null) {
+                    var trace = rawTrace.forFinalReply();
                     if (trace.toolCalls() != null && !trace.toolCalls().isEmpty()) {
                         toolCalls = TRACE_JSON.valueToTree(trace.toolCalls());
                     }

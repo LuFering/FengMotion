@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-03 · 修复创作回复 `<question-form>` 被过程偏移劈断，并强化精读 `demo/` 代码与电影感构图规范
+
+- 实测根因：查 `chat_messages`（消息 `0205eff1`）发现正式回复里的两张 `<question-form>` JSON 本身完全完整，但创作过程记录的 `toolCalls.textOffset`（如 `1229`）针对的是中间叙述全文而非最终正式回复，落盘后前端 `splitAssistantTurn` 在下标 `1229`（`"id":"no|te"`）把表单拦腰劈断导致漏出原始 JSON；同时目测最新三张样图确认氛围显著提升，但因模型未读 `lemo:*/demo/` 实际渲染源码且选了远景站桩几何小人构图，人物与前景仍显简陋。
+- 源码已改：
+  - 后端：`CreationProgressStore.FinishedTrace` 新增 `forFinalReply()` 将落库轨迹的 `textOffset` 归零并保留 `order` 时序，`ProjectCreationService.recordAssistantReplyToSession` 改用归零后的轨迹落盘；`CreationReferenceService` 与 `SkillWorkflowService` 强化精读 `demo/` 实现源码/Shader 与电影感中近景/特写/人物解剖比例约束。
+  - 前端：`assistantTurn.ts`（`splitAssistantTurn`）新增 `protectedFormSpans` 与 `clampOutsideForms`，任何切分点落入完整 `<question-form>` / `<ask-question>` 内部时自动吸附到标签前（同时兼容修复已落盘的历史消息）；`assistant-turn.test.mjs` 补充断行回归测试。
+- 已通过：后端 5 组定向回归（含新增 `CreateAgentProgressListenerTest.normalizesProcessTraceOffsetsToZeroForFinalReplyPersistence`）28/28 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 警告 0 错误）、2 组单测（`assistant-turn`、`t3-streaming-reasoning`）13/13 与 `vite build` 全部通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实看历史消息修复及新一轮近景出图未执行；Linux 桌面安装（JAR SHA-256 `586eb089842868f8da2849fab78b428f143de3254b5691810a3f8c68f2f07c1b`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 打通跨语言风格库召回、阻断先画后补登、收紧样图审美底线与清理 `LD_LIBRARY_PATH`
 
 - 实测根因：复盘 `11:01` 测试的 80 次工具调用、`retrieval-agent-log.md` 与三张样图发现 4 个问题：① `SemanticIndex` 对所有查询一律用 `0.55` 阈值，导致中文需求与 379 段英文 `capability` 风格库在 `text-embedding-v3` 下余弦分落在 `0.43–0.53` 被全部过滤；② 模型先画完 `a-neon`/`c-oneline`，10 分钟后才补跑 `library.mjs read` + `use` 应付登记，且只读文字没读源码；③ `s0-setup` 空转 14 分 43 秒、50+ 轮微调裸 2D Canvas 仍产出悬空保龄球剪影与翻车一笔画；④ `DshLauncher` 子进程继承冲突的 `LD_LIBRARY_PATH` 导致反复用 `env -u LD_LIBRARY_PATH` 绕开 `ffmpeg` 报错。

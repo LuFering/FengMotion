@@ -117,3 +117,18 @@ test('old messages without segments or order keep the previous layout', () => {
   assert.ok(!turn.splitAssistantTurn(text, ordered, [{ textOffset: 99, order: 0, text: '想法' }]).some(b => b.kind === 'reasoning'))
   assert.ok(turn.splitAssistantTurn(text, ordered, segments).some(b => b.kind === 'reasoning'))
 })
+
+test('never slices inside a <question-form> block even when legacy offsets land mid-tag', () => {
+  const intro = '环境检查全部通过。\n\n'
+  const form = '<question-form id="finish" title="补充确认">\n{"questions":[{"id":"note","label":"还有什么要补充的？","type":"textarea"}]}\n</question-form>'
+  const outro = '\n\n也可以直接回复「直接做」。'
+  const full = intro + form + outro
+  // 模拟历史错误偏移正好落在 "id":"no|te" 中间
+  const midFormOffset = full.indexOf('"id":"note"') + 8
+  const tools = [{ callId: 't1', name: 'bash', textOffset: midFormOffset, order: 1 }]
+  const segments = [{ textOffset: 0, order: 0, text: '先检查环境' }]
+  const blocks = turn.splitAssistantTurn(full, tools, segments)
+  const textBlocks = blocks.filter(b => b.kind === 'text').map(b => b.text)
+  assert.ok(textBlocks.some(t => t.includes(form)), '整个 <question-form> 必须完整留在同一正文块内，不能被劈成半截 JSON')
+  assert.equal(textBlocks.join(''), full)
+})

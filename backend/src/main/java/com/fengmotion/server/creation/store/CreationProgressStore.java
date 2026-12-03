@@ -309,6 +309,22 @@ public class CreationProgressStore {
             }
             return sb.isEmpty() ? null : sb.toString();
         }
+
+        /**
+         * 供最终正式回复落库使用：创作期间记录的 {@code textOffset} 针对的是「过程叙述全文」，
+         * 而落库到助手消息的 {@code text} 只含最终正式回复（不含中间过程叙述）。
+         * 将全部轨迹的 {@code textOffset} 归零、保留 {@code order}，使所有思考与工具调用按真实先后归拢在正式回复之前，
+         * 绝不会用旧偏移量把最终回复（尤其是其中的 {@code <question-form>}）拦腰切碎。
+         */
+        public FinishedTrace forFinalReply() {
+            List<ToolCall> normalizedTools = toolCalls == null ? List.of() : toolCalls.stream()
+                    .map(c -> new ToolCall(c.callId(), c.name(), c.arguments(), 0, c.order(), c.done(), c.isError()))
+                    .toList();
+            List<ReasoningSegment> normalizedSegments = reasoningSegments == null ? List.of() : reasoningSegments.stream()
+                    .map(s -> new ReasoningSegment(s.text(), 0, s.order()))
+                    .toList();
+            return new FinishedTrace(normalizedTools, normalizedSegments);
+        }
     }
 
     public record StreamEvent(String type, String requestId, Snapshot snapshot, String delta,

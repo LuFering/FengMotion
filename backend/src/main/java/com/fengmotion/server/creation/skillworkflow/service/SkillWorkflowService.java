@@ -1081,8 +1081,8 @@ public class SkillWorkflowService {
                 .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n")
                 .append("7. **视觉/样图/场景制作必先查库与审美底线**：本步若涉及方向样图、画风设计、角色设定、分镜构图或编写画面代码，")
                 .append("动手前必须先执行 `node .fengmotion/tools/library.mjs search --kinds capability,skill --query \"<中英文题材与风格关键词>\"` 检索已有风格与动效配方，")
-                .append("并用 `library.mjs read`（含 `--path` 读取具体渲染代码/规范）精读至少 1–2 个高匹配条目后再动笔（禁止画完再补刷记录）；")
-                .append("代码绘制可充分利用 WebGL / Three.js / Shader / 高精细分层矢量，方向样图每张最多聚焦打磨 2–3 轮，严禁交付悬空保龄球剪影、等宽火柴盒楼群或看不懂的翻车草图，也不要在 `brief.md` 或回复中写入本机用户目录绝对路径。\n");
+                .append("并用 `library.mjs read`（含 `--path` 精读 `demo/` 下的实际渲染源码/Shader，不能只看 `STYLE.md` 文字）精读至少 1–2 个高匹配条目后再动笔（禁止画完再补刷记录）；")
+                .append("代码绘制优先采用电影感中近景/特写/前景景深构图并充分利用 WebGL / Three.js / Shader / 高精细分层矢量，方向样图每张最多聚焦打磨 2–3 轮，严禁交付矩形大衣积木人、火柴棍腿、悬空剪影、等宽火柴盒楼群或翻车草图，也不要在 `brief.md` 或回复中写入本机用户目录绝对路径。\n");
         return out.toString();
     }
 
