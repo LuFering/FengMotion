@@ -296,6 +296,51 @@ for line in sys.stdin:
         }
     }
 
+    @Test void planModeEnforcesReadOnlyPermissionsForClaudeAndCodex() throws Exception {
+        var claude = adapter("claude", """
+import sys,json
+mode=sys.argv[sys.argv.index('--permission-mode')+1]
+for line in sys.stdin:
+ f=json.loads(line)
+ if f.get('type')=='control_request':
+  print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':f['request_id'],'response':{'models':[{'value':'sonnet','resolvedModel':'sonnet','supportedEffortLevels':['medium']}]}}}),flush=True)
+ if f.get('type')=='user':
+  assert mode=='plan', f'expected plan mode, got {mode}'
+  # 模拟模型在 Plan 模式里越权请求 Bash，后端必须回复 deny
+  print(json.dumps({'type':'control_request','request_id':'p-1','request':{'subtype':'can_use_tool','tool_name':'Bash','input':{'command':'rm -rf x'}}}),flush=True)
+  resp=json.loads(sys.stdin.readline())
+  assert resp['response']['response']['behavior']=='deny'
+  print(json.dumps({'type':'assistant','session_id':'cl-plan-1','message':{'content':[{'type':'text','text':'plan-ok'}]}}),flush=True)
+  print(json.dumps({'type':'result','session_id':'cl-plan-1','is_error':False,'result':'plan-ok'}),flush=True)
+""");
+        var codex = adapter("codex", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/start':
+  assert p['sandbox']=='read-only', f"expected read-only, got {p.get('sandbox')}"
+  print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-plan-1'}}}),flush=True)
+ if m=='turn/start':
+  assert p['sandboxPolicy']['type']=='readOnly'
+  assert p['collaborationMode']['mode']=='plan'
+  print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'codex-plan-ok'}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'completed'}}}),flush=True)
+""");
+        try {
+            var clRes = claude.runCreationSessionLazy(new NativeHarnesses.Selection("claude", "sonnet", null), dir,
+                    "只回答问题", null, List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, null, null, true);
+            assertEquals("plan-ok", clRes.answer());
+            var cxRes = codex.runCreationSessionLazy(new NativeHarnesses.Selection("codex", "a", null), dir,
+                    "只回答问题", null, List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, null, null, true);
+            assertEquals("codex-plan-ok", cxRes.answer());
+        } finally {
+            claude.shutdownPools();
+            codex.shutdownPools();
+        }
+    }
+
     static class Listener implements DshSdkSession.Listener {
         final StringBuilder text;
         Listener(StringBuilder t) { text=t; }

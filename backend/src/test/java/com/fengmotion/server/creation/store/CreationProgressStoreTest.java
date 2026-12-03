@@ -73,4 +73,25 @@ class CreationProgressStoreTest {
         assertNotNull(trace);
         assertEquals(questionPayload, trace.forFinalReply().toolCalls().get(0).arguments(), "落盘轨迹中结构化提问 JSON 同样保持完整");
     }
+
+    @Test void sseContinuesStreamingEvenAfterSnapshotBudgetReached() throws Exception {
+        var store = new CreationProgressStore();
+        var deltas = new java.util.ArrayList<String>();
+        var thinkingDeltas = new java.util.ArrayList<String>();
+        try (var ignored = store.subscribe("project", "s", ev -> {
+            if ("text".equals(ev.type()) && ev.delta() != null) deltas.add(ev.delta());
+            if ("thinking".equals(ev.type()) && ev.delta() != null) thinkingDeltas.add(ev.delta());
+        })) {
+            store.begin("project", "s", "req-long");
+            String bigText = "A".repeat(CreationProgressStore.MAX_TEXT_CHARS + 50);
+            String bigThinking = "T".repeat(CreationProgressStore.MAX_THINKING_CHARS + 50);
+            store.append("project", "req-long", bigText);
+            store.append("project", "req-long", "tail-text");
+            store.appendThinking("project", "req-long", bigThinking);
+            store.appendThinking("project", "req-long", "tail-thinking");
+            assertTrue(deltas.contains("tail-text"), "正文快照触顶后仍须继续向 SSE 订阅者推最新 delta");
+            assertTrue(thinkingDeltas.contains("tail-thinking"), "思考快照触顶后仍须继续向 SSE 订阅者推最新 delta");
+            assertEquals(CreationProgressStore.MAX_TEXT_CHARS, store.get("project", "s").text().length());
+        }
+    }
 }

@@ -148,8 +148,8 @@ public class HarnessProperties {
     /** 探测超时（毫秒）；探测结果会缓存，避免每次请求都 spawn 进程。 */
     private long probeTimeoutMs = 5_000;
 
-    /** 探测结果缓存时长（毫秒）。 */
-    private long probeCacheMs = 60_000;
+    /** 探测结果缓存时长（毫秒）；默认 10 分钟，显式点击刷新可立即清空重探。 */
+    private long probeCacheMs = 600_000;
 
     /**
      * 前台等待上限（毫秒）。

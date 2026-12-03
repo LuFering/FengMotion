@@ -53,7 +53,7 @@ class ChatAskModeTest {
         when(messages.append(any())).thenAnswer(call -> call.getArgument(0));
         when(messages.updateRender(anyString(), any())).thenReturn(true);
         engine = mock(NativeHarnesses.class);
-        when(engine.runCreationSession(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+        when(engine.runCreationSessionLazy(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean())).thenAnswer(call -> {
             Path directory = call.getArgument(1);
             workspace.set(directory);
             prompt.set(call.getArgument(2));
@@ -83,6 +83,7 @@ class ChatAskModeTest {
                 "提问轮同样持久保存原生会话 ID，供后续修改轮直接 resume");
         assertTrue(prompt.get().contains("只提问") && prompt.get().contains("不要修改"), prompt.get());
         assertFalse(prompt.get().contains("改完即可"), "只提问不能再带「允许修改」的副本说明");
+        verify(engine).runCreationSessionLazy(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(true));
         verifyNoInteractions(turnRender);
         var captor = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
         verify(messages).updateRender(anyString(), captor.capture());

@@ -17,12 +17,21 @@ export function ProjectsHome({projects,loading,error,onRefresh,onCreate,onOpen,o
   useEffect(()=>{
     let alive=true
     let fetching=false
-    const read=async()=>{if(fetching||document.hidden)return;fetching=true;const results=await Promise.all(projects.map(async p=>{
-      try{const [scene,jobs]=await Promise.all([studioHttpApi().task.currentScene(p.id),listCreationJobs(p.id)]);const job=jobs.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).find(j=>j.state==='running'||j.state==='accepted'||j.state==='cancelling')??jobs[0]??null;return [p.id,{version:scene.initialized?scene.version:null,job,error:'',poster:scene.initialized?`${studioHttpApi().config.baseUrl}/projects/${encodeURIComponent(p.id)}/poster?version=${scene.version}`:undefined}] as const}
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const scheduleNext = (hasRunning: boolean) => {
+      if (timer) { clearTimeout(timer); timer = null }
+      // 对标 T3 Code：全部项目空闲时零后台轮询，仅在至少 1 个项目处于运行态时维持 7 秒刷新
+      if (!alive || !hasRunning || document.hidden) return
+      timer = setTimeout(() => { timer = null; void read() }, 7000)
+    }
+    const read=async()=>{if(fetching||document.hidden)return;fetching=true;let hasRunning=false;try{const results=await Promise.all(projects.map(async p=>{
+      try{const [scene,jobs]=await Promise.all([studioHttpApi().task.currentScene(p.id),listCreationJobs(p.id)]);const job=jobs.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).find(j=>j.state==='running'||j.state==='accepted'||j.state==='cancelling')??jobs[0]??null;if(job && (job.state==='running'||job.state==='accepted'||job.state==='cancelling'))hasRunning=true;return [p.id,{version:scene.initialized?scene.version:null,job,error:'',poster:scene.initialized?`${studioHttpApi().config.baseUrl}/projects/${encodeURIComponent(p.id)}/poster?version=${scene.version}`:undefined}] as const}
       catch(e){return [p.id,{version:null,job:null,error:e instanceof Error?e.message:'状态读取失败'}] as const}
-    }));if(alive)setStates(Object.fromEntries(results));fetching=false}
-    void read(); const timer=setInterval(()=>void read(),7000);const visible=()=>{if(!document.hidden)void read()};document.addEventListener('visibilitychange',visible)
-    return()=>{alive=false;clearInterval(timer);document.removeEventListener('visibilitychange',visible)}
+    }));if(alive)setStates(Object.fromEntries(results))}finally{fetching=false;scheduleNext(hasRunning)}}
+    void read()
+    const visible=()=>{if(!document.hidden)void read(); else if(timer){clearTimeout(timer);timer=null}}
+    document.addEventListener('visibilitychange',visible)
+    return()=>{alive=false;if(timer)clearTimeout(timer);document.removeEventListener('visibilitychange',visible)}
   // IDs control the scope; titles update separately through props.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[ids])

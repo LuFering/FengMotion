@@ -4,6 +4,11 @@
 
 ## 未发布
 
+- 四轮收口对标 T3 Code 完成最后 4 项深层治理：
+  - **Plan（只提问）协议级只读权限**：`ChatStreamService` 提问模式向 Claude Code 传 `--permission-mode plan`（拒绝非提问写/执行工具），向 Codex 传 `sandbox: "read-only"` + `collaborationMode: plan`，热进程池按权限模式严格隔离。
+  - **长任务 SSE 持续推流不假死**：`CreationProgressStore` 内存快照上限提升至 120k 正文 / 160k 思考 / 300 工具调用，且触顶后继续向在线 SSE 订阅者透传最新 delta。
+  - **探测长缓存与限窗懒加载历史**：`NativeHarnesses.probe` 改按引擎细粒度加锁并默认缓存 10 分钟；`ChatStreamService` 命中原生 `resume` 时跳过历史查询，回退历史限定最近 20 条 / 32,000 字窗口。
+  - **项目页空闲零轮询与去本地存储尾清**：`ProjectsHome` 全部项目空闲时停掉 7 秒定时器；`useUnsavedReplies` 彻底移除 `fm_unsaved_replies_` `localStorage` 残留。
 - 三轮深度对标 T3 Code 完成 5 项深层治理：
   - **结构化提问卡完整保真**：修复 `CreationProgressStore` 将所有工具参数截断至 1000 字符导致创作链路长 `AskUserQuestion` / `requestUserInput` 交互卡片 JSON 损坏的缺陷（提问类工具放宽至 32KB 原样保真）。
   - **流式状态零全量序列化与空闲零轮询**：移除 `creationTurnsStore` 每 token 两次全量 `JSON.stringify` 与空闲 8 秒全量列表轮询，SSE `done` 立即唤醒 `pollCreationJob` 拉取终态。

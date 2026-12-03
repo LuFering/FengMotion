@@ -10,9 +10,9 @@ import org.springframework.stereotype.Component;
 /** 本进程内的实时说明、思考段与工具调用过程；支持只读快照查询与 SSE 增量推送，仅对发起任务的项目和会话可见。 */
 @Component
 public class CreationProgressStore {
-    private static final int MAX_TEXT_CHARS = 12_000;
-    private static final int MAX_THINKING_CHARS = 16_000;
-    private static final int MAX_TOOL_CALLS = 80;
+    static final int MAX_TEXT_CHARS = 120_000;
+    static final int MAX_THINKING_CHARS = 160_000;
+    static final int MAX_TOOL_CALLS = 300;
     private static final int MAX_TOOL_ARGS_CHARS = 1_000;
     /** 结构化提问工具（AskUserQuestion / requestUserInput）需保留完整 JSON 供前端渲染交互卡片，不得 1000 字硬截断。 */
     private static final int MAX_QUESTION_TOOL_ARGS_CHARS = 32_768;
@@ -74,45 +74,39 @@ public class CreationProgressStore {
     public void append(String projectId, String requestId, String text) {
         Entry entry = active.get(projectId);
         if (entry != null && entry.requestId.equals(requestId) && text != null && !text.isEmpty()) {
-            String appended = null;
             synchronized (entry) {
                 entry.openReasoning = null;
                 if (!text.isBlank()) entry.activeActivity = "text";
                 if (entry.text.length() < MAX_TEXT_CHARS) {
                     int allow = Math.min(text.length(), MAX_TEXT_CHARS - entry.text.length());
-                    appended = text.substring(0, allow);
-                    entry.text.append(appended);
+                    entry.text.append(text, 0, allow);
                 }
             }
-            if (appended != null && !appended.isEmpty()) {
-                emit(projectId, entry.sessionId, StreamEvent.textDelta(requestId, appended));
-            }
+            // 即使内存快照触顶，仍继续向在线 SSE 订阅者透传最新 delta，绝不让长任务前端假死不动
+            emit(projectId, entry.sessionId, StreamEvent.textDelta(requestId, text));
         }
     }
 
     public void appendThinking(String projectId, String requestId, String text) {
         Entry entry = active.get(projectId);
         if (entry != null && entry.requestId.equals(requestId) && text != null && !text.isEmpty()) {
-            String appended = null;
-            int offset = 0;
-            int order = 0;
+            int offset;
+            int order;
             synchronized (entry) {
                 entry.activeActivity = "thinking";
-                if (entry.thinkingChars >= MAX_THINKING_CHARS) return;
-                int allow = Math.min(text.length(), MAX_THINKING_CHARS - entry.thinkingChars);
                 if (entry.openReasoning == null) {
                     entry.openReasoning = new MutableReasoning(entry.text.length(), entry.nextOrder++);
                     entry.reasoningSegments.add(entry.openReasoning);
                 }
-                appended = text.substring(0, allow);
-                entry.openReasoning.text.append(appended);
-                entry.thinkingChars += allow;
+                if (entry.thinkingChars < MAX_THINKING_CHARS) {
+                    int allow = Math.min(text.length(), MAX_THINKING_CHARS - entry.thinkingChars);
+                    entry.openReasoning.text.append(text, 0, allow);
+                    entry.thinkingChars += allow;
+                }
                 offset = entry.openReasoning.textOffset;
                 order = entry.openReasoning.order;
             }
-            if (appended != null && !appended.isEmpty()) {
-                emit(projectId, entry.sessionId, StreamEvent.thinkingDelta(requestId, appended, offset, order));
-            }
+            emit(projectId, entry.sessionId, StreamEvent.thinkingDelta(requestId, text, offset, order));
         }
     }
 

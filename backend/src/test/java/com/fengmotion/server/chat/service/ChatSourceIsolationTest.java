@@ -37,7 +37,7 @@ class ChatSourceIsolationTest {
         when(messages.append(any())).thenAnswer(call->call.getArgument(0));
         var engine=mock(NativeHarnesses.class);
         var workspace=new AtomicReference<Path>();
-        when(engine.runCreationSession(any(),any(),any(),any(),any(),any(),any(),any(),any(),any())).thenAnswer(call->{
+        when(engine.runCreationSessionLazy(any(),any(),any(),any(),any(),any(),any(),any(),any(),any(),anyBoolean())).thenAnswer(call->{
             Path directory=call.getArgument(1);workspace.set(directory);
             assertEquals(root.toAbsolutePath().normalize(), directory);
             Files.writeString(directory.resolve("src/index.tsx"),"partial candidate");

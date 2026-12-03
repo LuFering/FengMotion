@@ -6,6 +6,17 @@
 
 ## 当前状态
 
+### 2026-12-03 · 四轮收口对标 T3 Code：Plan 协议级只读权限 + 长任务 SSE 不停推 + 引擎探测长缓存/限窗历史 + 项目页空闲零轮询
+
+- 架构收敛目标：完成第四轮收口排查定位出的最后 4 项实质偏差——让「只提问（Plan）」模式在协议层而非仅事后快照上实现真只读、彻底解决长任务触发快照上限后 SSE 静默停推的隐患、消除每分钟同步冷启探测子进程与无上限会话历史扫描，并清掉项目列表页空闲轮询与 `useUnsavedReplies` 本地存储残留。
+- 源码已改：
+  - **Plan（只提问）真实协议只读权限**：`NativeHarnesses.runCreationSessionLazy` 新增 `readOnlyPlan` 参数并纳入 `CodexPoolKey` / `ClaudePoolKey` 严格隔离——`readOnlyPlan=true` 时 Claude Code 走 `--permission-mode plan` 并拒绝非提问类工具 `control_request`，Codex 走 `sandbox: "read-only"` + `sandboxPolicy: readOnly` + `collaborationMode: plan`；`ChatStreamService` 按 `asking()` 透传该标志，形成「事前协议只读 + 事后基线回滚」双保险。
+  - **长任务 SSE 永不静默停推**：`CreationProgressStore` 内存快照上限提升至 `120_000` 正文 / `160_000` 思考 / `300` 工具调用，且即使触顶仍持续向在线 SSE 订阅者透传最新 delta。
+  - **探测细粒度长缓存 + 懒加载限窗历史**：`HarnessProperties.probeCacheMs` 默认延长至 10 分钟（`600_000`），`NativeHarnesses.probe` 改按引擎细粒度加锁避免探测互相阻塞；`ChatStreamService` 接入 `runCreationSessionLazy`（命中原生 `resume` 时 0 次历史扫描），并为 `conversationHistory` 加上最近 20 条 / 单条 4,000 字 / 总计 32,000 字窗口保护。
+  - **前端空闲零轮询与去残留本地存储**：`ProjectsHome.tsx` 仅在至少 1 个项目处于运行态时维持 7 秒刷新，全部空闲时停掉定时器；`useUnsavedReplies.ts` 彻底移除 `fm_unsaved_replies_` `localStorage` 读写，只以服务端为唯一事实源。
+- 已通过：后端 15 组定向回归（含新增 Plan 只读测试与超限 SSE 持续推流测试）88/88 通过并打包 JAR；前端 `tsc -b`、`oxlint`（2 文件 0 警告 0 错误）、6 组单测（`r4-a-creation-turn`、`director-live-first`、`r5-f3-send-scope`、`question-form-tool`、`assistant-turn`、`send-request`）48/48 与 `vite build` 通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实机多轮验证（Claude/Codex Plan 只读实跑、超长创作流、项目页空闲零请求）均未执行；Linux 桌面安装（JAR SHA-256 `0114e9262264677ee905253b8b1269b16e9f3a5a0d4a340c628957ca2936b114`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 三轮深度对标 T3 Code：提问卡不截断 + 零序列化事件流 + 单写者权威消息 ID + 续轮免检索 + 弹性并发池
 
 - 架构收敛目标：修复第三轮对照 T3 Code 定位出的 5 处深层偏差——消除创作链路 1000 字符硬截断劈断 `AskUserQuestion` 交互卡的实锤 Bug、移除前端每 token 全量 `JSON.stringify` 与空闲 8 秒全量轮询、由后端返回权威 `assistantMessageId` 结束前后端双写错位与 `localStorage` 补丁、续轮跳过冗余向量检索并清理遗留正则死代码，以及将 `CreationJobs` 固定 2 线程升级为弹性并发池。

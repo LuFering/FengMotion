@@ -367,7 +367,7 @@ public class ChatStreamService {
             java.nio.file.Path projectRoot = projectRootFor(session);
             java.nio.file.Path cwd = java.nio.file.Path.of(workingDirectoryFor(session)).toAbsolutePath().normalize();
             String directPrompt = text + sourceEditInstruction() + "\n开始或切换主要方向前先简短说明接下来做什么，不要披露内部推理。";
-            String fallbackPrompt = conversationHistory(sessionId) + "本轮要求：\n" + directPrompt;
+            java.util.function.Supplier<String> fallbackPromptSupplier = () -> conversationHistory(sessionId) + "本轮要求：\n" + directPrompt;
             ChatReplyListener listener = replyListener(writer, sessionId, false);
             partial = listener;
             String renderBefore = turnRender == null || asking() ? null : turnRender.before(session.projectId(), projectRoot);
@@ -377,11 +377,11 @@ public class ChatStreamService {
             String reply;
             String nativeSid = null;
             if (projectRoot != null) {
-                var result = nativeHarnesses.runCreationSession(
+                var result = nativeHarnesses.runCreationSessionLazy(
                         new com.fengmotion.server.harness.client.NativeHarnesses.Selection(engine, model, effort),
                         cwd,
-                        existingNative.isPresent() ? directPrompt : fallbackPrompt,
-                        fallbackPrompt,
+                        existingNative.isPresent() ? directPrompt : fallbackPromptSupplier.get(),
+                        fallbackPromptSupplier,
                         inlineImages(attachments),
                         listener,
                         turnBudget(),
@@ -391,13 +391,14 @@ public class ChatStreamService {
                             cleanupStopMark(sessionId);
                         },
                         existingNative.map(com.fengmotion.server.creation.service.CreationAgentSessionStore.Binding::nativeSessionId).orElse(null),
-                        "chat:" + sessionId);
+                        "chat:" + sessionId,
+                        asking());
                 reply = result.answer();
                 nativeSid = result.sessionId();
             } else {
                 reply = nativeHarnesses.run(
                         new com.fengmotion.server.harness.client.NativeHarnesses.Selection(engine, model, effort),
-                        cwd, fallbackPrompt, inlineImages(attachments), listener, turnBudget(), process -> {
+                        cwd, fallbackPromptSupplier.get(), inlineImages(attachments), listener, turnBudget(), process -> {
                             active[0] = process;
                             if (runningTurns.putIfAbsent(sessionId, process) != null) throw new IllegalStateException("该会话已有正在执行的回复");
                             cleanupStopMark(sessionId);
@@ -433,16 +434,36 @@ public class ChatStreamService {
         }
     }
 
+    private static final int HISTORY_MAX_MESSAGES = 20;
+    private static final int HISTORY_MAX_ITEM_CHARS = 4_000;
+    private static final int HISTORY_MAX_TOTAL_CHARS = 32_000;
+
     private String conversationHistory(String sessionId) {
-        StringBuilder history = new StringBuilder(HISTORY_PREFIX + "，仅作上下文；请回答最后的本轮要求。\n");
+        java.util.ArrayDeque<ChatMessage> recent = new java.util.ArrayDeque<>(HISTORY_MAX_MESSAGES);
         long cursor = 0;
         while (true) {
             var page = messages.findAfterSeq(sessionId, cursor, 200);
             if (page.isEmpty()) break;
             for (ChatMessage m : page) {
                 cursor = m.seq();
-                history.append(m.role()).append(": ").append(m.text()).append("\n\n");
+                if (recent.size() == HISTORY_MAX_MESSAGES) recent.removeFirst();
+                recent.addLast(m);
             }
+        }
+        StringBuilder history = new StringBuilder(HISTORY_PREFIX + "，仅作上下文（保留最近窗口）；请回答最后的本轮要求。\n");
+        int used = 0;
+        for (ChatMessage m : recent) {
+            String raw = m.text() == null ? "" : m.text();
+            String clipped = raw.length() > HISTORY_MAX_ITEM_CHARS
+                    ? raw.substring(0, HISTORY_MAX_ITEM_CHARS) + "…（过长已截断）"
+                    : raw;
+            if (used + clipped.length() > HISTORY_MAX_TOTAL_CHARS) {
+                int remain = HISTORY_MAX_TOTAL_CHARS - used;
+                if (remain <= 0) break;
+                clipped = clipped.substring(0, remain) + "…";
+            }
+            history.append(m.role()).append(": ").append(clipped).append("\n\n");
+            used += clipped.length();
         }
         return history.toString();
     }
