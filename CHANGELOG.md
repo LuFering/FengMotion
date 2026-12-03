@@ -4,6 +4,10 @@
 
 ## 未发布
 
+- 对标 T3 Code 补齐轮次级 Checkpoint/Diff/Revert、运行中排队追问与非阻塞启动：
+  - **Turn 级源码检查点（Diff & 一键回退）**：后端新增 `/api/projects/{projectId}/checkpoints`（列表/行级 Diff/带撤销备份的一键回退，每项目保留最近 10 轮真实改动并自动 GC）；前端对话输入席新增 `CheckpointDrawer` 随时审看本轮改动并回退。
+  - **运行中追问排队（Follow-up Queue）**：Agent 回复或创作期间可继续输入并排队，本轮结束后自动续发，中途点停止自动暂停队列防误发；修复 `ConversationThread` `noChange` 内联对象击穿 `AiMessageBlock` `React.memo`。
+  - **非阻塞本机同步与设置收敛**：解除 `<LocalDocumentsBoundary>` 全站启动阻塞门禁并修复 `localDocuments` 单次错误永久死锁；首页引擎/模型选择透传进会话并按需懒加载项目会话；设置页清理后端不读取的假设置项；后端 `SkillWorkflowController` 改为流式输出产物、`renderAfterTurn` 复用共享调度器、`pom.xml` 收窄资源过滤。
 - 全仓深度体检集中修复后端、前端与 Electron 桌面端多处 P0/P1 架构与可靠性缺陷：
   - **后端并发锁、对象池 GC 与数据安全**：聊天改工程接入项目排他写锁防 `openDirect` 并发覆盖；`.fengmotion/source-snapshots/.objects/` 增加孤立对象安全 GC 与有界 LRU；重启后自动收敛 `local_documents` 孤儿运行态消除永久 `409 project_busy`；删参考片改为精确删除单条引用不再清光其他项目素材保护；修复 Windows 只读目录删除失败与 `asInlineImage` MIME 伪装；清理内置 `SKILL.md` 过时保姆限制与 `RenderCheck` 虚假自动重跑文案。
   - **协议、热池与 SSE 稳定性**：聊天链路对齐 32KiB 提问卡保真；原生引擎补齐思考增量解析、热池空闲清尾帧、数组 `tool_result` 与坏软链容错；`DshRpcTransport` 改异步读线程使超时真实生效；`CreationController` 改非阻塞异步 SSE 派发；开启 `server.shutdown: graceful` 与跨平台 `ExecutionOwner`。

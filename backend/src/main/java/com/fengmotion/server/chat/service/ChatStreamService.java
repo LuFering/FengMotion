@@ -108,6 +108,10 @@ public class ChatStreamService {
     }
 
     private void applySourceEdit(String sessionId) {
+        applySourceEdit(sessionId, null);
+    }
+
+    private void applySourceEdit(String sessionId, String prompt) {
         var edit = sourceEdit.get();
         if (edit == null) return;
         try {
@@ -116,7 +120,13 @@ public class ChatStreamService {
                 edit.rollbackToBaseline();
                 return;
             }
-            edit.apply(() -> wasStopped(sessionId));
+            String afterHash = edit.apply(() -> wasStopped(sessionId));
+            if (afterHash != null && !afterHash.equals(edit.beforeHash())) {
+                String cpId = com.fengmotion.server.project.service.SourceCheckpointService.recordCheckpoint(
+                        edit.snapshotStore(), edit.projectRoot(), sessionId, null, prompt,
+                        edit.baselineRelative(), edit.beforeHash(), afterHash);
+                if (cpId != null) edit.retainBaseline();
+            }
         } finally {
             // 源码提交或回滚完成后立即释放写锁，允许随后的自动出片（ChatTurnRender）正常获取项目锁
             releaseSourceProjectLock();
@@ -449,7 +459,7 @@ public class ChatStreamService {
                 saveStopped(sessionId, listener, null);
                 sse.writeStopped(writer);
             } else {
-                applySourceEdit(sessionId);
+                applySourceEdit(sessionId, text);
                 if (projectRoot != null && nativeSid != null && !nativeSid.isBlank()) {
                     com.fengmotion.server.creation.service.CreationAgentSessionStore.save(projectRoot, sessionId, engine, cwd, nativeSid);
                 }
@@ -561,6 +571,13 @@ public class ChatStreamService {
      *
      * @param replyMessageId 这一轮存下的助手消息；没有存消息时为 null（只发帧）
      */
+    private static final java.util.concurrent.ScheduledExecutorService RENDER_HEARTBEAT_POOL =
+            java.util.concurrent.Executors.newScheduledThreadPool(1, task -> {
+                Thread thread = new Thread(task, "chat-render-heartbeat");
+                thread.setDaemon(true);
+                return thread;
+            });
+
     void renderAfterTurn(ChatSession session, String before, String prompt, PrintWriter out, String replyMessageId) {
         if (asking()) {
             // 只提问：不比较指纹、不出片；结论照常先写库再发帧，界面据此显示「没出片」。
@@ -573,37 +590,33 @@ public class ChatStreamService {
         java.nio.file.Path root = projectRootFor(session);
         if (root == null) return;
         Runnable flush = currentFlush.get();
-        var ticker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(task -> {
-            Thread thread = new Thread(task, "chat-render-heartbeat");
-            thread.setDaemon(true);
-            return thread;
-        });
+        var heartbeatTask = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<?>>();
         try {
             var result = turnRender.renderIfChanged(session.projectId(), root, before, prompt, () -> {
                 writeRender(out, "rendering", null, null, "正在渲染这一轮的改动…");
-                ticker.scheduleAtFixedRate(() -> {
+                heartbeatTask.set(RENDER_HEARTBEAT_POOL.scheduleAtFixedRate(() -> {
                     currentFlush.set(flush);
-                    sse.writeFrame(out, "heartbeat", json.createObjectNode().put("type", "heartbeat"));
-                }, renderHeartbeatMillis, renderHeartbeatMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    try {
+                        sse.writeFrame(out, "heartbeat", json.createObjectNode().put("type", "heartbeat"));
+                    } finally {
+                        currentFlush.remove();
+                    }
+                }, renderHeartbeatMillis, renderHeartbeatMillis, java.util.concurrent.TimeUnit.MILLISECONDS));
             });
-            stopTicker(ticker);
+            cancelHeartbeat(heartbeatTask);
             result.ifPresent(r -> {
                 ObjectNode conclusion = renderConclusion(r.state(), r.version(), r.artifactPath(), r.message());
                 persistRender(replyMessageId, conclusion);
                 writeRenderFrame(out, conclusion);
             });
         } finally {
-            stopTicker(ticker);
+            cancelHeartbeat(heartbeatTask);
         }
     }
 
-    private static void stopTicker(java.util.concurrent.ScheduledExecutorService ticker) {
-        ticker.shutdownNow();
-        try {
-            ticker.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        }
+    private static void cancelHeartbeat(java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<?>> ref) {
+        var future = ref.getAndSet(null);
+        if (future != null) future.cancel(false);
     }
 
     long renderHeartbeatMillis = 15_000;

@@ -102,6 +102,21 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
   const shippedInFor = (item: { m: ChatMessage; synthetic: boolean; turn: CreationTurn | null }, outcome: RenderOutcome | null | undefined) => outcome?.kind === 'edited'
     ? shippedInVersion({ outcome, repliedAt: item.synthetic ? null : item.m.at, running: item.turn?.running }, shippable)
     : undefined
+  // 按 taskId 缓存稳定的 noChange 回调对象，防止流式每帧击穿 AiMessageBlock 的 React.memo
+  const noChangeByTaskId = useMemo(() => {
+    const map = new Map<string, { onDismiss: () => void }>()
+    for (const item of items) {
+      if (item.kind !== 'ai' || !item.m.taskId) continue
+      const outcome = getRoundOutcome(item.m.taskId)
+      if (outcome) {
+        map.set(item.m.taskId, {
+          onDismiss: () => clearRoundOutcome(activeThread?.projectId, props.activeSessionId, outcome.userMessageId),
+        })
+      }
+    }
+    return map
+  }, [items, getRoundOutcome, activeThread?.projectId, props.activeSessionId])
+
   return (
     <div className="cv3-col">
       {/* 服务端会话：历史、发送与 Agent 回复都已接上。
@@ -168,10 +183,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           turn={item.turn}
           livePhase={item.turn?.running ? creationLiveAgentPhase(creation.liveProgressOf(item.turn)) : null}
           outcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
-          noChange={(() => {
-            const outcome = getRoundOutcome(item.m.taskId)
-            return outcome ? { onDismiss: () => clearRoundOutcome(activeThread?.projectId, props.activeSessionId, outcome.userMessageId) } : null
-          })()}
+          noChange={item.m.taskId ? (noChangeByTaskId.get(item.m.taskId) ?? null) : null}
           onOpenWorkbench={openWorkbench}
           onStopCreation={item.turn?.running ? () => void creation.cancel(item.turn as CreationTurn) : undefined}
           saveRetry={replySaveRetry && replySaveRetry.localId === item.m.id ? retrySaveReplyStable : null}

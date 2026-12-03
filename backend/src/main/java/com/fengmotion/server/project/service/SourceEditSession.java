@@ -19,6 +19,8 @@ public final class SourceEditSession implements AutoCloseable {
     private boolean applied;
     /** 直接工作模式下，超时保稿等明确希望保留现场的场景可置为 true，避免 close() 自动回滚基线。 */
     private boolean keepUnappliedOnClose;
+    /** 本轮产生真实源码改动且已登记为 Turn Checkpoint 时置为 true，close() 保留基线快照免于立即丢弃。 */
+    private boolean retainBaselineOnClose;
     /** 预置文件放入后的指纹；没有预置时为 null。 */
     private String prepared;
 
@@ -78,8 +80,14 @@ public final class SourceEditSession implements AutoCloseable {
     }
 
     public Path path() { return direct ? root : workspace.path(); }
+    public Path projectRoot() { return root; }
+    public String baselineRelative() { return baseline; }
+    public ProjectSourceSnapshots snapshotStore() { return snapshots; }
     public boolean isDirect() { return direct; }
     public String beforeHash() { return expected; }
+
+    /** 标记关闭时保留开工前基线快照，供 Turn Checkpoint Diff / Revert 使用。 */
+    public void retainBaseline() { this.retainBaselineOnClose = true; }
 
     /**
      * 系统在 Agent 开工前往副本里放了文件（如用户上传的附件）后调用：记下此刻的指纹。
@@ -156,6 +164,8 @@ public final class SourceEditSession implements AutoCloseable {
             try { rollbackToBaseline(); } catch (RuntimeException ignored) { }
         }
         if (workspace != null) workspace.close();
-        snapshots.discard(root, baseline);
+        if (!retainBaselineOnClose) {
+            snapshots.discard(root, baseline);
+        }
     }
 }

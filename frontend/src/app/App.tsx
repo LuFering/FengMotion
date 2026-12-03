@@ -34,6 +34,7 @@ import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
 import { LocalDocumentsBoundary } from '@/shared/local-documents/LocalDocumentsBoundary'
 import { installThemeDebug } from '@/app/themeDebug'
 import { HOME_KEY, moveSkillChoice } from '@/features/skills/model/skillChoice'
+import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 
 /**
  * 应用外壳 —— 结构对应 paba.tv 的 #app：
@@ -113,15 +114,19 @@ function AppContent() {
       只读一次/项目：refresh 内部按项目去重，切换视图不会反复打请求。 */
   const refreshSessionsForProjects = threads.refresh
   const loadedProjectIds = projects.list.map((p) => p.id).join(',')
-  /** 按项目分别触发（逐项 await 会串行；这里并行发起，loading 计数由 hook 汇总） */
+  /** 按需拉取项目会话：首页启动时不并发轰炸全部项目接口，仅在进入业务视图或有当前项目时加载。 */
   useEffect(() => {
     if (projects.loading) return
+    if (view === 'home') {
+      if (openProject) void refreshSessionsForProjects([openProject])
+      return
+    }
     for (const id of loadedProjectIds ? loadedProjectIds.split(',') : []) {
       void refreshSessionsForProjects([id])
     }
     // loadedProjectIds 以字符串作依赖：projects.list 每次渲染是新数组，会让 effect 每帧重跑
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects.loading, loadedProjectIds, refreshSessionsForProjects])
+  }, [projects.loading, loadedProjectIds, refreshSessionsForProjects, view, openProject])
   /** 重试会话读取：对全部项目强制重读（失败的项目、以及新项目都在其中） */
   const retrySessions = () => {
     void threads.refresh(projects.list.map((p) => p.id), { force: true })
@@ -541,7 +546,10 @@ function AppContent() {
                   if (result.error || !result.session) throw new Error(result.error || '对话尚未准备好，请重试。')
                   sessionId = result.session.id
                 }
-                // 首页选的技能交给新会话：对话页自动发出的这一条按它做（契约 skills.md §3）
+                // 首页选的引擎、模型与技能交给新会话：避免用户在首页切了引擎进对话却被静默忽略
+                if (payload.harness?.id) {
+                  setHarnessSelection({ harness: payload.harness.id, model: payload.harness.model })
+                }
                 moveSkillChoice(HOME_KEY, sessionId)
                 // Hand the draft over; Conversation auto-sends it once when the composer is ready.
                 setSessionDraft(projectId, sessionId, { text: payload.draft, intentAction: payload.intent === 'create' ? 'modify' : 'query' })

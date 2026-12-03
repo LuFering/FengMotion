@@ -238,7 +238,7 @@ export function Home(props: {
       ? model
       : (backendModels.find((m) => m.default) ?? backendModels[0]).id
   const readyCount = HARNESSES.filter((h) => harnessStateOf(h.id).state === 'available').length
-  const prefKey = prefsKey(harnessId, model)
+  const prefKey = prefsKey(harnessId, effectiveModel)
   const setPref = (patch: Partial<ModelPrefs>) => {
     setPrefs((all) => {
       const next = { ...all, [prefKey]: { ...all[prefKey], ...patch } }
@@ -292,10 +292,12 @@ export function Home(props: {
     return () => window.clearTimeout(id)
   }, [phase, reduced])
 
-  /* 减弱动效时示例句不轮换：占位固定显示完整的一句，不在输入框里换字 */
+  /* 减弱动效或页面隐藏时示例句不轮换：后台零无效定时器触发 */
   useEffect(() => {
     if (draft || reduced) return
-    const id = window.setInterval(() => setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length), 4800)
+    const id = window.setInterval(() => {
+      if (!document.hidden) setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length)
+    }, 4800)
     return () => window.clearInterval(id)
   }, [draft, reduced])
 

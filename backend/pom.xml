@@ -70,9 +70,20 @@
     <resources>
       <resource>
         <directory>src/main/resources</directory>
-        <!-- 开启过滤：application.yml 里的 @project.version@ 由 Maven 替换成真实版本。
-             没有这一项，构建出来的包里会留下字面量 @project.version@。 -->
+        <!-- 仅对 application*.yml 开启过滤（替换 @project.version@），避免误替换 creation-tools/*.mjs 等脚本里的 ${...} -->
         <filtering>true</filtering>
+        <includes>
+          <include>application*.yml</include>
+          <include>application*.properties</include>
+        </includes>
+      </resource>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>false</filtering>
+        <excludes>
+          <exclude>application*.yml</exclude>
+          <exclude>application*.properties</exclude>
+        </excludes>
       </resource>
       <!-- 内置工作流技能（SKILL.md 等原文）：随 jar 分发，不做过滤 —— 正文里的 ${…} / @…@ 是给 Agent 看的代码示例，
            过滤会把它们替换掉。见 docs/decisions/2026-11-27-内置三类片工作流.md。 -->

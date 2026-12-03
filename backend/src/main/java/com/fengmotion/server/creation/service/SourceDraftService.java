@@ -219,6 +219,12 @@ public class SourceDraftService {
 
             String hash=workspace.apply(()-> { requireRunning();return false; });
             boolean changed=!workspace.beforeHash().equals(hash);
+            if (changed && direct) {
+                String cpId = com.fengmotion.server.project.service.SourceCheckpointService.recordCheckpoint(
+                        snapshots, root, request.sessionId(), request.requestId(), request.intent(),
+                        workspace.baselineRelative(), workspace.beforeHash(), hash);
+                if (cpId != null) workspace.retainBaseline();
+            }
             /* 源码写回成功（或本轮没改源码）之后再写笔记与技能工作目录；直接工作模式下原地持久，无需搬运。 */
             if (!direct && notes != null) ProjectNotes.writeBack(workspace.path(), root, notes);
             if (!direct && skillFiles != null) SkillWorkspaceFiles.writeBack(workspace.path(), root, skillFiles);

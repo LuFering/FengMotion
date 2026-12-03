@@ -6,6 +6,16 @@
 
 ## 当前状态
 
+### 2026-12-03 · 全仓深度体检第二波：Turn 级 Checkpoint/Diff/Revert + 运行中消息排队 + 非阻塞本机同步与设置收敛
+
+- 架构收敛目标：补齐与 T3 Code 体验落差最大的四项核心能力——未出片改稿阶段的轮次级真实文件 Diff 与一键回退（Turn Checkpoint）、Agent 运行期间可继续输入并排队追问（Follow-up Queue）、解除 `<LocalDocumentsBoundary>` 全站启动阻塞门禁与单次冲突死锁、以及统一首页/设置引擎状态并收掉后端产物堆内存尖峰与每轮临时调度池。
+- 源码已改：
+  - **后端 Turn Checkpoint / Diff / Revert 与资源加固**：新增 `SourceCheckpointService` 与 `SourceCheckpointController`（`GET /api/projects/{projectId}/checkpoints`、`GET .../diff`、`POST .../revert`），依托 `ProjectSourceSnapshots` 硬链接大对象池保留最近 10 轮真实改动基线（含 bash/脚本改写）、计算行级 unified diff，并在回退前自动拍一份防误操作撤销检查点；接入 `SourceEditSession.retainBaseline()`、`ChatStreamService` 与 `SourceDraftService`（仅 `direct` 真实会话模式），补充 `SourceCheckpointServiceTest`。同步将 `SkillWorkflowController.artifact` 改为 `FileSystemResource` 流式传输（`SkillWorkflowService.artifactFile`），`ChatStreamService.renderAfterTurn` 改用共享守护调度器，`ModelModifyPlanner` 接入 `ActiveProcessRegistry`，`backend/pom.xml` 将资源过滤收窄至 `application*.yml`/`application*.properties`。
+  - **前端运行中追问排队、Checkpoints 抽屉与 memo 稳定**：新增 `frontend/src/api/checkpoints.ts` 与 `CheckpointDrawer.tsx`（对话输入席上方按需展示最近改动检查点、展开行级 Diff 与二次确认回退）；`ConversationComposerSeat.tsx` 支持运行中继续输入、按回车或点「排队发送」加入待发队列、本轮结束后自动续发（点击停止时自动暂停队列等待确认）；`ConversationThread.tsx` 缓存稳定的 `noChangeByTaskId` 回调对象防止流式每帧击穿 `AiMessageBlock` 的 `React.memo`。
+  - **非阻塞本机同步与首页/设置收敛**：`LocalDocumentsBoundary.tsx` 解除全屏阻塞门禁，后台异步同步并仅在同步中/出错/冲突时展示底部轻状态条；`localDocuments.ts` 后续写入成功自动清除历史瞬态错误，消除单次失败永久死锁；`App.tsx` 接入首页传入的 `payload.harness`（含引擎与模型）并在首页启动期按需懒加载会话；`SettingsAiSection.tsx` 移除后端不读取的假设置项（`服务端点`/假`思考强度`/假`上下文上限`）；`Home.tsx` 修正 `prefKey` 并随页面隐藏停示例句定时器；`sceneEditorService.ts` 移除硬编码 `projectId !== 'token'` 门禁。
+- 已通过：后端 6 组核心回归（`SourceCheckpointServiceTest`、`SourceEditSessionTest`、`ChatSourceIsolationTest`、`SourceDraftServiceTest`、`SkillWorkflowEndToEndPipelinesTest`、`ChatAskModeTest`）29/29 通过并打包 JAR；前端 `tsc -b && vite build`、`oxlint`（11 个修改文件 0 错误）、6 组定向单测 48/48 通过。
+- 未验证边界与部署状态：重启桌面端后的实机端到端交互（多轮真实改动 Diff/回退、运行中排队追问续发与离线启动非阻塞）未执行；Linux 桌面安装（JAR SHA-256 `9d9c80edbd888552b5fc4a44d8aae200d28f71566c1a9ce47836c874b1607a87`、`dist` 4055 个文件）已零删除备份同步并核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 全仓深度体检收敛（后端/前端/桌面端 P0 & P1 集中止血与协议加固）
 
 - 架构收敛目标：完成全仓 18 个后端包、13 个前端 feature 与 Electron 桌面壳的 100% 深度体检，集中修复此前未触及的并发写锁竞态、对象池磁盘泄漏、重启后孤儿任务 `409`、参考片误删引用、跨平台恢复、热池/SSE 协议缺陷、前端工作台自动劫持与重试重复入库、以及桌面端进程树清理/崩溃自恢复/打包漏项。

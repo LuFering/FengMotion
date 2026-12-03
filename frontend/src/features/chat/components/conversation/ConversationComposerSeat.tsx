@@ -1,5 +1,6 @@
-import { useState, type ChangeEvent, type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
+import { CheckpointDrawer } from '@/features/chat/components/CheckpointDrawer'
 import { TargetSummaryPill } from '@/features/chat/components/TargetSummaryPill'
 import { ComposerAttachments } from '@/features/chat/components/ComposerAttachments'
 import { PURPOSE_LABEL, type AssetPurpose } from '@/features/assets/hooks/usePendingAssets'
@@ -63,6 +64,44 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
   const needsSession = Boolean(props.openProject && !activeThread)
   const canAttach = !(pending || submitting || Boolean(creationRun) || needsSession)
   const [dragging, setDragging] = useState(false)
+  const isTurnRunning = pending || Boolean(creationRun)
+  // 运行中追问排队（对齐 T3 Code 排队追问）：当前轮在跑时仍可输入并加入待发队列，本轮结束后自动续发
+  const [queuedPrompts, setQueuedPrompts] = useState<{ id: string; text: string }[]>([])
+  const [queuePausedByStop, setQueuePausedByStop] = useState(false)
+  const [checkpointRefresh, setCheckpointRefresh] = useState(0)
+  const prevRunningRef = useRef(isTurnRunning)
+  const activeSessionKey = props.activeSessionId ?? ''
+
+  // 切换会话时清空当前待发队列，避免串发到别的会话
+  useEffect(() => {
+    setQueuedPrompts([])
+    setQueuePausedByStop(false)
+  }, [activeSessionKey])
+
+  // 本轮从运行中变为结束时，刷新检查点列表并自动续发下一条排队消息
+  useEffect(() => {
+    if (prevRunningRef.current && !isTurnRunning) {
+      setCheckpointRefresh((n) => n + 1)
+    }
+    prevRunningRef.current = isTurnRunning
+  }, [isTurnRunning])
+
+  useEffect(() => {
+    if (isTurnRunning || submitting || stopping || projectPending || needsSession) return
+    if (queuePausedByStop || queuedPrompts.length === 0) return
+    const [next, ...rest] = queuedPrompts
+    setQueuedPrompts(rest)
+    submit(next.text)
+  }, [isTurnRunning, submitting, stopping, projectPending, needsSession, queuePausedByStop, queuedPrompts, submit])
+
+  const enqueuePrompt = (raw: string) => {
+    const clean = raw.trim()
+    if (!clean) return
+    setQueuedPrompts((prev) => [...prev, { id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, text: clean }])
+    sessionDraft.updateDraft({ text: '' })
+    setQueuePausedByStop(false)
+  }
+
   const entryCopy = describeSendPlan(resolveSendPlan({ targetSnapshot: null, hasProject: Boolean(props.openProject), hasSession: false }))
   return (
     <div className="cv3-seat">
@@ -170,6 +209,92 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           不再保留任何自研元素。
           contextUsage 是官方圆圈（以及它自带的「上下文组成」面板）的数据源：
           传进去圆圈才显示真实百分比，而不是恒定的 0%。 */}
+      {activeThread?.projectId && (
+        <CheckpointDrawer
+          projectId={activeThread.projectId}
+          refreshSignal={checkpointRefresh}
+          disabled={isTurnRunning || submitting}
+        />
+      )}
+      {(queuedPrompts.length > 0 || (isTurnRunning && sessionDraft.draft.text.trim().length > 0)) && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            marginBottom: 6,
+            padding: '6px 10px',
+            borderRadius: 10,
+            border: '1px solid var(--border, rgba(255,255,255,0.12))',
+            background: 'rgba(255,255,255,0.04)',
+            fontSize: 12,
+          }}
+        >
+          {isTurnRunning && sessionDraft.draft.text.trim().length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ opacity: 0.75 }}>本轮正在运行，可将当前输入加入待发队列，完成后自动发送</span>
+              <button
+                type="button"
+                onClick={() => enqueuePrompt(sessionDraft.draft.text)}
+                style={{
+                  padding: '2px 9px',
+                  borderRadius: 999,
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: 'rgba(255,255,255,0.1)',
+                  color: 'inherit',
+                  cursor: 'pointer',
+                  fontSize: 11,
+                  flexShrink: 0,
+                }}
+              >
+                排队发送
+              </button>
+            </div>
+          )}
+          {queuedPrompts.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ opacity: 0.75 }}>
+                  待发队列（{queuedPrompts.length}）{queuePausedByStop ? ' · 已因停止而暂停' : ' · 本轮结束后自动发送'}
+                </span>
+                <span style={{ display: 'inline-flex', gap: 6 }}>
+                  {queuePausedByStop && !isTurnRunning && (
+                    <button
+                      type="button"
+                      onClick={() => setQueuePausedByStop(false)}
+                      style={{ padding: '1px 7px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.2)', background: 'none', color: 'inherit', cursor: 'pointer', fontSize: 11 }}
+                    >
+                      继续发送
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => { setQueuedPrompts([]); setQueuePausedByStop(false) }}
+                    style={{ padding: '1px 7px', borderRadius: 6, border: 'none', background: 'none', color: 'inherit', opacity: 0.7, cursor: 'pointer', fontSize: 11 }}
+                  >
+                    清空
+                  </button>
+                </span>
+              </div>
+              {queuedPrompts.map((item, idx) => (
+                <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '3px 6px', borderRadius: 6, background: 'rgba(0,0,0,0.22)' }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {idx + 1}. {item.text}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="移出待发队列"
+                    onClick={() => setQueuedPrompts((prev) => prev.filter((q) => q.id !== item.id))}
+                    style={{ background: 'none', border: 'none', color: 'inherit', opacity: 0.7, cursor: 'pointer', padding: '0 4px' }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <ComposerAttachments
         items={attachments.map((item) => ({
           name: item.name,
@@ -234,7 +359,10 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
            停止结果未回时仍保留停止键：用户可以再点一次重试。 */
         canStop={pending || Boolean(creationRun)}
         stopping={stopping || Boolean(creationRun?.stopping)}
-        onStop={() => { if (creationRun) creationRun.stop(); else streamStopRef.current?.() }}
+        onStop={() => {
+          if (queuedPrompts.length > 0) setQueuePausedByStop(true)
+          if (creationRun) creationRun.stop(); else streamStopRef.current?.()
+        }}
         contextUsage={composerContextUsage}
         contextUsageFallbackTokens={composerPromptTokens ?? undefined}
         contextPanel={composerMeterPanel}
@@ -245,7 +373,13 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
            否则他主动重新输入同一句话会被当成迟来回调而存不进草稿。 */
         onUserInput={() => noteDraftInput(activeThread?.projectId, props.activeSessionId)}
         onSubmit={(payload) => {
-          if (payload.text.trim()) submit(payload.text)
+          const clean = payload.text.trim()
+          if (!clean) return
+          if (isTurnRunning) {
+            enqueuePrompt(clean)
+            return
+          }
+          submit(clean)
         }}
       />
       {/* 引擎不可用：胶囊已写状态词，这里补一句原因和去处（壳层接了 onOpenSettings 才给按钮）。

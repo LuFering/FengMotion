@@ -1,12 +1,10 @@
 import type * as React from 'react'
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/popover'
-import { Icon, Row, Seg } from '@/features/settings/components/SettingsParts'
+import { Icon, Row } from '@/features/settings/components/SettingsParts'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
-import { Input } from '@/shared/ui/input'
-import { REASONING_LABEL, type Reasoning, type ModelPrefs, type Harness } from '@/features/harness/model/harnesses'
-import { CONTEXTS } from '@/features/settings/model/settingsOptions'
+import type { ModelPrefs, Harness } from '@/features/harness/model/harnesses'
 import type { HarnessModel, HarnessDescriptor } from '@/api/harnesses'
 import type { Settings } from '@/features/settings/model/settings-model'
 import type { DshAccess, HarnessListState, HarnessAvailability } from '@/features/harness/hooks/useHarnesses'
@@ -49,7 +47,7 @@ export interface SettingsAiSectionProps {
 }
 
 /** 设置页的 AI 引擎分区：已接入引擎的模型选择与默认引擎、待接入引擎说明、引擎检测与服务端点、默认思考强度和上下文上限。 */
-export function SettingsAiSection({ connectedHarnesses, curPrefs, modelsFor, onChange, pendingHarnesses, pickHarness, pickOpen, probe, set, setPickOpen, setPref, setShowInstall, settings, showInstall, stateOf }: SettingsAiSectionProps) {
+export function SettingsAiSection({ connectedHarnesses, modelsFor, onChange, pendingHarnesses, pickHarness, pickOpen, probe, setPickOpen, setShowInstall, settings, showInstall, stateOf }: SettingsAiSectionProps) {
   const [rechecking, setRechecking] = useState(false)
   /* 重新检测：按钮进入「检测中…」并禁用，结束后轻提示；结果本身就画在引擎区里 */
   const recheck = () => {
@@ -206,31 +204,10 @@ export function SettingsAiSection({ connectedHarnesses, curPrefs, modelsFor, onC
 
       <div className="set-group">
       <h4 className="set-subhead">连接</h4>
-      {/* 原来是一行灰字按钮夹在小标题和输入框之间，看起来像说明文字。
-          改为一行正式设置：标签说明它做什么，右侧是按钮。 */}
       <Row label="本机引擎与模型" hint={checkedLabel}>
         <Button variant="outline" size="sm" disabled={rechecking || listChecking} onClick={recheck}>
           {rechecking || listChecking ? AVAILABILITY_LABEL.checking : '重新检测'}
         </Button>
-      </Row>
-      <Row label="服务端点" hint="尚未验证连通性">
-        <Input aria-label="服务端点" className="set-endpoint" value={settings.harnessEndpoint} spellCheck={false}
-               onChange={(e) => set('harnessEndpoint', e.target.value)}
-               placeholder="http://127.0.0.1:8788/v1" />
-      </Row>
-      </div>
-
-      <div className="set-group">
-      <h4 className="set-subhead">模型偏好</h4>
-      <Row label="思考强度">
-        <Seg ariaLabel="默认思考强度" value={curPrefs.reasoning}
-             options={(Object.keys(REASONING_LABEL) as Reasoning[]).map((r) => ({ value: r, label: REASONING_LABEL[r] }))}
-             onChange={(v) => setPref({ reasoning: v as Reasoning })} />
-      </Row>
-      <Row label="上下文上限">
-        <Seg ariaLabel="默认上下文上限" value={String(curPrefs.context)}
-             options={CONTEXTS.map((c) => ({ value: String(c), label: `${c}K` }))}
-             onChange={(v) => setPref({ context: Number(v) as ModelPrefs['context'] })} />
       </Row>
       </div>
     </section>

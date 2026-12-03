@@ -116,14 +116,18 @@ public class ModelModifyPlanner {
      */
     private String ask(String instruction) {
         DshProcess process = null;
+        AutoCloseable cancelReg = () -> { };
         try {
             process = launcher.startSdk();
+            DshProcess active = process;
             DshSdkSession driver = new DshSdkSession(
                     process, json, properties.getProvider(), properties.getModel());
             // stderr 必须排空，否则管道写满会阻塞子进程；这里不要 token 帧，只丢弃
             process.drainStderr(50, frame -> { });
 
             String sessionId = "fm-modify-" + java.util.UUID.randomUUID();
+            cancelReg = com.fengmotion.server.harness.client.ActiveProcessRegistry.register(
+                    sessionId, () -> driver.cancel(sessionId), active::close);
             driver.initialize(System.getProperty("java.io.tmpdir"), Duration.ofSeconds(10));
 
             DshSdkSession.Outcome outcome = driver.prompt(
@@ -139,6 +143,7 @@ public class ModelModifyPlanner {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "modify_model_failed",
                     "无法启动模型进程：" + failure.getMessage());
         } finally {
+            try { cancelReg.close(); } catch (Exception ignored) { }
             if (process != null) {
                 process.close();
             }

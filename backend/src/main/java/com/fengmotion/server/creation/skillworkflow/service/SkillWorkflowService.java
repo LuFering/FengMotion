@@ -1339,10 +1339,20 @@ public class SkillWorkflowService {
      * 内容 hash 与台账登记一致（被替换过的文件不返回）。</p>
      */
     public ArtifactContent artifact(String projectId, String stepId, String path) {
-        return withLedger(projectId, () -> artifactLocked(projectId, stepId, path));
+        var resolved = artifactFile(projectId, stepId, path);
+        try {
+            return new ArtifactContent(java.nio.file.Files.readAllBytes(resolved.file()), resolved.path());
+        } catch (java.io.IOException failure) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "not_found", "产物不存在");
+        }
     }
 
-    private ArtifactContent artifactLocked(String projectId, String stepId, String path) {
+    /** 以路径形式返回受控产物，供 HTTP 层按流式 FileSystemResource 输出，避免百兆视频整块载入 JVM 堆。 */
+    public ArtifactFile artifactFile(String projectId, String stepId, String path) {
+        return withLedger(projectId, () -> artifactFileLocked(projectId, stepId, path));
+    }
+
+    private ArtifactFile artifactFileLocked(String projectId, String stepId, String path) {
         try (var activity = operations.participate(projectId)) {
             Path root = root(projectId);
             ObjectNode ledger = ledgers.read(root);
@@ -1362,14 +1372,16 @@ public class SkillWorkflowService {
                 file = file.resolve(part);
                 if (java.nio.file.Files.isSymbolicLink(file)) throw conflict("skill_step_artifact_changed", "产物路径不安全");
             }
-            try {
-                return new ArtifactContent(java.nio.file.Files.readAllBytes(file), artifact.path());
-            } catch (java.io.IOException failure) {
+            if (!java.nio.file.Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 throw new ApiException(HttpStatus.NOT_FOUND, "not_found", "产物不存在");
             }
+            return new ArtifactFile(file, artifact.path());
         }
     }
 
     /** 受控产物内容（只读）。 */
     public record ArtifactContent(byte[] bytes, String path) { }
+
+    /** 受控产物文件句柄（用于流式传输）。 */
+    public record ArtifactFile(Path file, String path) { }
 }

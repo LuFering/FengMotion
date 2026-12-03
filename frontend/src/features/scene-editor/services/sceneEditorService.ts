@@ -5,8 +5,9 @@ import { validateDocument, documentFromSource } from '@/features/scene-editor/mo
    能在纯 Node 环境下被测试；这里只是转出，调用方不用改 import 路径。 */
 export { readDocuments, readDocumentsVersion, saveDocument } from './documentStore'
 export async function loadManifest(projectId: string): Promise<EditorManifest> {
-  if (projectId !== 'token') return { projectId, scenes: [], assets: [] }
-  const response = await fetch('./editor-sources/token/manifest.json')
+  if (!projectId) return { projectId, scenes: [], assets: [] }
+  const response = await fetch(`./editor-sources/${encodeURIComponent(projectId)}/manifest.json`)
+  if (response.status === 404) return { projectId, scenes: [], assets: [] }
   if (!response.ok) throw new Error('源工程清单加载失败。')
   return response.json()
 }

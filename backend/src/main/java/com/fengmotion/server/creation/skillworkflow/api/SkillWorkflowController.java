@@ -74,10 +74,10 @@ public class SkillWorkflowController {
 
     /** 读取某一步登记过的受控产物；只开放这一步、且内容与登记 hash 一致的文件。 */
     @GetMapping("/artifacts")
-    public org.springframework.http.ResponseEntity<byte[]> artifact(@PathVariable String projectId,
+    public org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> artifact(@PathVariable String projectId,
             @org.springframework.web.bind.annotation.RequestParam("stepId") String stepId,
             @org.springframework.web.bind.annotation.RequestParam("path") String path) {
-        var content = workflows.artifact(projectId, stepId, path);
+        var content = workflows.artifactFile(projectId, stepId, path);
         String name = content.path().substring(content.path().lastIndexOf('/') + 1).toLowerCase();
         var type = name.endsWith(".png") ? org.springframework.http.MediaType.IMAGE_PNG
                 : name.endsWith(".jpg") || name.endsWith(".jpeg") ? org.springframework.http.MediaType.IMAGE_JPEG
@@ -94,7 +94,7 @@ public class SkillWorkflowController {
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Content-Security-Policy", "sandbox")
                 .header(org.springframework.http.HttpHeaders.ETAG, "\"" + sha(content.path()) + "\"")
-                .body(content.bytes());
+                .body(new org.springframework.core.io.FileSystemResource(content.file()));
     }
 
     private static String sha(String value) {

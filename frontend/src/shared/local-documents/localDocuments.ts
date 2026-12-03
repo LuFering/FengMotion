@@ -106,12 +106,10 @@ async function hydrate() {
 /** Called after a successful cache write. Sequential writes use the latest confirmed revision. */
 export function persistLocalDocument(storageKey: string, value: unknown) {
   if (!status.ready) return
-  if(status.error) {emitLater({error:'本机保存尚有冲突或错误，新增修改仍留在浏览器。请导出副本后重新核对。'});return}
   const bind = binding(storageKey); if (!bind) return
   const snapshot = structuredClone(value)
   emitLater({ pending:status.pending+1 })
   chain = chain.then(async () => {
-    if(status.error)throw new Error(status.error)
     const values = bind.array ? Array.isArray(snapshot) ? snapshot : [] : [snapshot]
     const present=new Set<string>()
     for (const data of values) {
@@ -127,6 +125,8 @@ export function persistLocalDocument(storageKey: string, value: unknown) {
       if (row.namespace===bind.namespace && (bind.projectId===null || row.projectId===bind.projectId) && !row.deleted && baselineMembers.get(storageKey)?.has(row.id) && !present.has(row.id)) await put(row.namespace,row.id,row.projectId,row.data,true)
     }
     baselineMembers.set(storageKey,present)
+    // 后续写入成功时自动清除历史瞬态错误，不再因单次网络抖动永久死锁所有持久化
+    if (status.error) emit({ error: '' })
   }).catch((error) => { emit({error:error instanceof Error?error.message:'本机记录保存失败，浏览器备份仍保留。'}) })
     .finally(() => emit({pending:Math.max(0,status.pending-1)}))
 }

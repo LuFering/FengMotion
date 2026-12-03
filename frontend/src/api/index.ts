@@ -36,6 +36,7 @@ import { createLibraryResource } from './library'
 import { createWorkflowContextResource } from './workflowContext'
 import { createRetrievalResource } from './retrieval'
 import { createSkillPresetsResource } from './skillPresets'
+import { createCheckpointsResource, type CheckpointsResource } from './checkpoints'
 
 export interface StudioApiClient {
   readonly http: HttpClient
@@ -63,6 +64,8 @@ export interface StudioApiClient {
   readonly retrieval: ReturnType<typeof createRetrievalResource>
   /** Skill 包导入、映射审阅与工作流预设（B1–B4） */
   readonly skillPresets: ReturnType<typeof createSkillPresetsResource>
+  /** 轮次级源码检查点（Checkpoint / Diff / Revert） */
+  readonly checkpoints: CheckpointsResource
   /** 改基址/超时等（设置页保存后调用）。返回新配置，供界面显示来源。 */
   patchConfig(patch: ApiConfigPatch): ApiConfig
   /** 七项能力的合并视图（服务端 + 本机），用于显示「能力来自哪里」。 */
@@ -113,6 +116,7 @@ export function createStudioApiClient(options: CreateApiClientOptions = {}): Stu
     workflowContext: createWorkflowContextResource(http),
     retrieval: createRetrievalResource(http),
     skillPresets: createSkillPresetsResource(http),
+    checkpoints: createCheckpointsResource(http),
 
     patchConfig(patch) {
       return http.patchConfig(patch)
