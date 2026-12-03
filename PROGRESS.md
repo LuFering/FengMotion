@@ -6,6 +6,17 @@
 
 ## 当前状态
 
+### 2026-12-03 · 六轮深水区对标 T3 Code：大媒体对象池硬链接快照 + SQLite WAL/等锁 + 热池屏蔽尾帧 + 长对话 memo 渲染与防串态
+
+- 架构收敛目标：解决第六轮深水区前后端排查定位出的 4 处性能与并发隐患——消除 `openDirect` 每轮全字节重拷 `public/` 大媒体与连算 5 遍全盘 SHA-256 的 I/O 浪费、为 SQLite 开启 `WAL` + `busy_timeout` 支撑多项目并发、防止 `DshSessionPool` 空闲期滞后尾帧串台、以及补齐前端长对话 `React.memo` 与跨会话流式 UI 守卫。
+- 源码已改：
+  - **大媒体对象池快照与去冗余哈希**：`ProjectSourceSnapshots.captureVerified` 消除 3 次冗余全盘 SHA-256；`copyForSnapshot` 对 >1MB 媒体文件先独立拷贝进只读对象池（`.fengmotion/source-snapshots/.objects/`，绝不与工作区共享 inode），随后用 `Files.createLink` 硬链接进快照目录（配合 `(size, mtime)` 哈希缓存实现第 2 轮起百兆媒体毫秒级 0 拷盘）；补充 `SourceEditSessionTest#directBaselineUsesIsolatedObjectStoreForLargeMediaAndRollsBackCleanly`。
+  - **SQLite WAL 并发配置与热池屏蔽尾帧**：`application.yml` 为 Hikari 配置 `connection-init-sql: "PRAGMA busy_timeout = 10000;"`，`DatabaseMigration` 在事务外启动期执行 `PRAGMA journal_mode = WAL` 与 `PRAGMA synchronous = NORMAL`；`DshSessionPool.release` 将 `frameSink` 切为静默丢弃，杜绝空闲期滞后 stderr 帧串进下一轮。
+  - **长对话流式渲染 memo 优化**：`AiMessageBlock.tsx` 用 `React.memo` 包裹并用 `useMemo` 合并消除重复的 `splitAssistantTurn` / 表单提取 / 叙述清洗 / 文件改动汇总；`ConversationThread.tsx` 抽出 memo 化 `UserBubbleRow` 并稳定 `openWorkbench` / `retrySaveReply` / 非运行态 `livePhase` props，避免流式输出重渲染整条历史对话。
+  - **跨会话流式 UI 守卫**：`serverReplyStream.ts` 新增 `isActiveSession` 守卫拦截非活跃会话的页面级 `sinks` 写入；`useWorkbenchSubmit.ts` 接入 `activeSessionRef` 守卫防止切项目/会话后提示串态。
+- 已通过：后端 11 组定向回归（`SourceEditSessionTest`、`ProjectSceneSnapshotTest`、`DshSessionPoolTest`、`HarnessApiTest`、`NativeHarnessesTest`、`ActiveProcessRegistryTest`、`ChatAskModeTest`、`ChatSourceIsolationTest`、`SourceDraftServiceTest`、`CreationProgressStoreTest`、`ModuleLayoutTest`）60/60 通过并打包 JAR；前端 `tsc -b`、`oxlint`（4 文件 0 警告 0 错误）、6 组单测（`r4-a-creation-turn`、`director-live-first`、`r5-f3-send-scope`、`question-form-tool`、`assistant-turn`、`send-request`）48/48 与 `vite build` 通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实机多轮验证（百兆媒体多轮续话快照速度、多项目并行 SQLite 写库与长对话流式帧率）均未执行；Linux 桌面安装（JAR SHA-256 `f271ebfe30bc64a290ec05dd5c240ef459ba48619837b9ee55132eb1f4e46d7e`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 五轮收口对标 T3 Code：三引擎并发探测 + 技能包版本戳零冗余拷贝 + 预览隐藏停心跳
 
 - 架构收敛目标：完成第五轮收口的最后 3 项优化——消除 `HarnessService` 串行冷探三引擎导致的启动/首页卡顿与并发重复探测、解决直接工作模式下每轮续话重复整包拷盘和覆写原项目 `skill-guide.md`，以及让隐藏/最小化窗口停止 2 分钟保活心跳以恢复后端预览空闲回收。

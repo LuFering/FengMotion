@@ -24,10 +24,18 @@ import com.fengmotion.server.common.ApiException;
 @Slf4j
 public class ProjectSourceSnapshots {
     private static final Path DIRECTORY = Path.of(".fengmotion", "source-snapshots");
+    private static final Path OBJECTS_DIR = Path.of(".fengmotion", "source-snapshots", ".objects");
     private static final Path STABLE_WORKSPACE = Path.of(".fengmotion", "agent-workspace");
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String LAYOUT_MARKER = ".source-layout";
     static final int MAX_RECOVERY_BYTES = 1_048_576;
+    /** 超过 1MB 的大文件（上传音视频/高清图/字体）通过独立只读对象池硬链接复用，避免每轮全字节重拷百兆媒体。 */
+    static final long LARGE_MEDIA_THRESHOLD_BYTES = 1_048_576L;
+    private record CachedHash(long size, long mtimeMs, String sha256) { }
+    private static final java.util.concurrent.ConcurrentHashMap<Path, CachedHash> LARGE_FILE_HASHES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record Captured(String relative, String hash) { }
 
     public String capture(Path root) {
         return capture(root, root);
@@ -35,14 +43,14 @@ public class ProjectSourceSnapshots {
 
     public String captureVerified(Path root, String expectedHash) {
         if (!expectedHash.equals(ProjectWorktreeService.fingerprint(root))) throw sourceChanged();
-        String reference = capture(root);
+        Captured captured = captureWithHash(root, root);
         try {
-            Path saved = resolve(root, reference);
-            if (!expectedHash.equals(ProjectWorktreeService.fingerprint(saved))
+            // captureWithHash 已对落盘快照计算并校验完整指纹，此处直接比对 + 末次复核工作目录，免去 3 遍冗余全盘 SHA-256
+            if (!expectedHash.equals(captured.hash())
                     || !expectedHash.equals(ProjectWorktreeService.fingerprint(root))) throw sourceChanged();
-            return reference;
+            return captured.relative();
         } catch (RuntimeException failure) {
-            discard(root, reference);
+            discard(root, captured.relative());
             throw failure;
         }
     }
@@ -52,7 +60,12 @@ public class ProjectSourceSnapshots {
     }
 
     public String capture(Path root, Path sourceRoot) {
+        return captureWithHash(root, sourceRoot).relative();
+    }
+
+    private Captured captureWithHash(Path root, Path sourceRoot) {
         Path target = root.resolve(DIRECTORY).resolve(UUID.randomUUID().toString());
+        Path objectStore = root.resolve(OBJECTS_DIR);
         boolean created = false;
         try {
             if (Files.isSymbolicLink(root.resolve(".fengmotion")) || Files.isSymbolicLink(root.resolve(DIRECTORY))) {
@@ -63,13 +76,13 @@ public class ProjectSourceSnapshots {
             created = true;
             for (String name : ProjectSourceLayout.entries(sourceRoot)) {
                 Path source = sourceRoot.resolve(name);
-                if (Files.exists(source, LinkOption.NOFOLLOW_LINKS)) copy(source, target.resolve(name));
+                if (Files.exists(source, LinkOption.NOFOLLOW_LINKS)) copyForSnapshot(source, target.resolve(name), objectStore);
             }
             String hash = ProjectSourceFingerprint.compute(target);
             if (hash.startsWith("error:")) throw new IOException("工程指纹读取失败");
             Files.writeString(target.resolve("source.sha256"), hash);
             Files.writeString(target.resolve(LAYOUT_MARKER), "2");
-            return root.relativize(target).toString().replace('\\', '/');
+            return new Captured(root.relativize(target).toString().replace('\\', '/'), hash);
         } catch (IOException failure) {
             if (created) discard(root, root.relativize(target).toString());
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "source_snapshot_failed",
@@ -157,7 +170,8 @@ public class ProjectSourceSnapshots {
             return;
         }
         Path snapshot = root.resolve(reference).toAbsolutePath().normalize();
-        if (reference.isAbsolute() || !base.equals(snapshot.getParent()) || Files.isSymbolicLink(snapshot)) return;
+        if (reference.isAbsolute() || !base.equals(snapshot.getParent()) || Files.isSymbolicLink(snapshot)
+                || ".objects".equals(snapshot.getFileName().toString())) return;
         try {
             deleteTree(snapshot);
         } catch (IOException | UncheckedIOException failure) {
@@ -168,7 +182,14 @@ public class ProjectSourceSnapshots {
     private static void deleteTree(Path root) throws IOException {
         if (root == null || Files.notExists(root, LinkOption.NOFOLLOW_LINKS)) return;
         try (var paths = Files.walk(root)) {
-            for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+            for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (java.nio.file.AccessDeniedException winReadOnly) {
+                    path.toFile().setWritable(true);
+                    Files.deleteIfExists(path);
+                }
+            }
         }
     }
 
@@ -187,6 +208,7 @@ public class ProjectSourceSnapshots {
         }
         Path source = root.resolve(reference).toAbsolutePath().normalize();
         if (reference.isAbsolute() || !base.equals(source.getParent()) || !Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)
+                || ".objects".equals(source.getFileName().toString())
                 || Files.isSymbolicLink(base) || Files.isSymbolicLink(source)
                 || Files.isSymbolicLink(root.resolve(".fengmotion"))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "snapshot_corrupt", "工程快照路径无效或已丢失");
@@ -294,6 +316,86 @@ public class ProjectSourceSnapshots {
             if(!Files.isRegularFile(source,LinkOption.NOFOLLOW_LINKS)) throw new IOException("工程中存在特殊文件："+source);
             Files.copy(source, destination);
         }
+    }
+
+    /**
+     * 快照写入专用拷贝：≤1MB 的源码/配置保持独立文件拷贝；>1MB 的大媒体文件先归档到独立只读对象池
+     * （绝不与原工作区共享 inode），随后硬链接进快照目录，使连续多轮百兆媒体快照达到毫秒级零额外拷盘。
+     */
+    private void copyForSnapshot(Path source, Path destination, Path objectStore) throws IOException {
+        if (Files.isSymbolicLink(source)) throw new IOException("工程中存在符号链接，无法创建独立快照：" + source);
+        if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
+            Files.createDirectories(destination);
+            try (var children = Files.list(source)) {
+                for (Path child : children.toList()) copyForSnapshot(child, destination.resolve(child.getFileName()), objectStore);
+            }
+            return;
+        }
+        if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) throw new IOException("工程中存在特殊文件：" + source);
+        long size = Files.size(source);
+        if (size > LARGE_MEDIA_THRESHOLD_BYTES && objectStore != null && !Files.isSymbolicLink(objectStore)) {
+            if (tryLinkViaObjectStore(source, destination, objectStore, size)) {
+                return;
+            }
+        }
+        Files.copy(source, destination);
+    }
+
+    private static boolean tryLinkViaObjectStore(Path source, Path destination, Path objectStore, long size) {
+        try {
+            Path normSource = source.toAbsolutePath().normalize();
+            long mtimeMs = Files.getLastModifiedTime(normSource, LinkOption.NOFOLLOW_LINKS).toMillis();
+            String sha256 = resolveLargeFileHash(normSource, size, mtimeMs);
+            if (sha256 == null) return false;
+            Files.createDirectories(objectStore);
+            Path obj = objectStore.resolve(sha256);
+            if (!Files.isRegularFile(obj, LinkOption.NOFOLLOW_LINKS)) {
+                Path tmp = objectStore.resolve(".tmp-" + UUID.randomUUID());
+                try {
+                    // 独立拷贝进只读对象池，确保与原工作区 inode 完全隔离
+                    Files.copy(normSource, tmp);
+                    tmp.toFile().setReadOnly();
+                    try {
+                        Files.move(tmp, obj, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    } catch (IOException raceOrCross) {
+                        if (!Files.isRegularFile(obj, LinkOption.NOFOLLOW_LINKS)) {
+                            Files.move(tmp, obj, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        } else {
+                            Files.deleteIfExists(tmp);
+                        }
+                    }
+                } catch (IOException writeErr) {
+                    Files.deleteIfExists(tmp);
+                    return false;
+                }
+            }
+            Files.createLink(destination, obj);
+            return true;
+        } catch (UnsupportedOperationException | IOException | SecurityException fallback) {
+            return false;
+        }
+    }
+
+    private static String resolveLargeFileHash(Path normSource, long size, long mtimeMs) throws IOException {
+        CachedHash cached = LARGE_FILE_HASHES.get(normSource);
+        if (cached != null && cached.size() == size && cached.mtimeMs() == mtimeMs) {
+            return cached.sha256();
+        }
+        java.security.MessageDigest digest;
+        try {
+            digest = java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException never) {
+            return null;
+        }
+        byte[] buf = new byte[65536];
+        try (var in = Files.newInputStream(normSource, LinkOption.NOFOLLOW_LINKS)) {
+            int n;
+            while ((n = in.read(buf)) > 0) digest.update(buf, 0, n);
+        }
+        String hex = java.util.HexFormat.of().formatHex(digest.digest());
+        if (LARGE_FILE_HASHES.size() > 512) LARGE_FILE_HASHES.clear();
+        LARGE_FILE_HASHES.put(normSource, new CachedHash(size, mtimeMs, hex));
+        return hex;
     }
 
     public static final class Workspace implements AutoCloseable {

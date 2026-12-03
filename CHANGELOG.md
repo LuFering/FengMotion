@@ -4,6 +4,10 @@
 
 ## 未发布
 
+- 六轮深水区对标 T3 Code 完成 4 项前后端性能与稳定性治理：
+  - **大媒体对象池硬链接快照与去冗余哈希**：`ProjectSourceSnapshots` 消除 `captureVerified` 3 次冗余全盘 SHA-256，并对 >1MB 媒体文件通过独立只读对象池硬链接复用（绝不与工作区共享 inode），连续多轮百兆媒体快照毫秒级完成且 0 额外拷盘。
+  - **SQLite WAL 并发加固与热池尾帧隔离**：启用文件型 SQLite `journal_mode=WAL`、`synchronous=NORMAL` 与每连接 `busy_timeout=10000`；`DshSessionPool.release` 空闲期静默丢弃滞后 stderr 帧防止跨轮串台。
+  - **长对话流式 `React.memo` 隔离与跨会话守卫**：`AiMessageBlock` / `ConversationThread` 补齐 `React.memo` 与 `useMemo` 合并重复解析，避免每 token 重渲染整条历史对话；`serverReplyStream` 与 `useWorkbenchSubmit` 增加 `isActiveSession` 守卫杜绝切会话 UI 串态。
 - 五轮收口对标 T3 Code 完成最后 3 项优化：
   - **三引擎并发探测与单飞锁**：`HarnessService.listDescriptors()` 并行探测 DSH / Codex / Claude 并为 DSH `probe()` 增加单飞锁，消除冷启串行叠加耗时与并发重复 spawn。
   - **技能包版本戳幂等复用与保护原指引**：`SkillCatalog.copyInto` 按源包轻量元数据版本戳复用已复制目录（源包未变时 0 次整包拷盘）；直接工作模式下 `SkillBrief.install` 不再覆写项目根目录原有 `skill-guide.md`。

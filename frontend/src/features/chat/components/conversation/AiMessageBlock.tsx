@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import { splitAssistantTurn } from '@/features/chat/model/assistantTurn'
 import { TaskList, AnswerBody, MarkdownText, AnswerActions, MessageActions } from '@/features/chat/components'
 import { StreamingReasoningBlock } from '@/features/chat/components/StreamingReasoningBlock'
@@ -78,7 +78,7 @@ export interface AiMessageBlockProps {
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null }: AiMessageBlockProps) {
+export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null }: AiMessageBlockProps) {
   const [stopping, setStopping] = useState(false)
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
@@ -91,7 +91,10 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
   const sketchList = m.render?.sketches?.length ? m.render.sketches : (turn?.sketches ?? null)
   const sketchRequestId = m.render?.sketches?.length ? m.render.requestId : (turn?.requestId ?? null)
   /* 结构化工具提问卡片（AskUserQuestion / request_user_input）：独立于正文，永不被 Markdown 分块或偏移劈断 */
-  const structuredToolForms = m.streaming === true ? [] : extractStructuredToolForms(m.executedTools)
+  const structuredToolForms = useMemo(
+    () => (m.streaming === true ? [] : extractStructuredToolForms(m.executedTools)),
+    [m.streaming, m.executedTools],
+  )
   const asksUser = Boolean(sketchList?.length) || structuredToolForms.length > 0 || /<(question-form|ask-question)\b/i.test(m.text ?? '')
   const creationRunning = turn?.running === true
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
@@ -99,13 +102,22 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
   const [processManual, setProcessManual] = useState<boolean | null>(null)
   /* 创作回合结束后的「制作过程」（Agent 边做边说的话，后端随终态落盘）：默认收起，刷新后照样能展开 */
   const [narrationOpen, setNarrationOpen] = useState(false)
-  /* 叙述里的提问表单换成一行说明：表单已在正文渲染成卡片，这里露原始 JSON 既重复又难读 */
-  const narrationText = turn && !creationRunning && turn.narration ? stripQuestionForms(turn.narration) : ''
-  /* 叙述结尾往往就是回复本身（正文已显示），去掉这段只留过程；叙述就是回复时不显示「制作过程」 */
-  const narration = narrationText ? narrationWithoutReply(narrationText, stripQuestionForms(m.text ?? '')) : null
-  const process = processSummary(m)
+  const narration = useMemo(() => {
+    const narrationText = turn && !creationRunning && turn.narration ? stripQuestionForms(turn.narration) : ''
+    return narrationText ? narrationWithoutReply(narrationText, stripQuestionForms(m.text ?? '')) : null
+  }, [turn, creationRunning, m.text])
+  const process = useMemo(() => processSummary(m), [m])
   const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed))
   const hideProcess = process !== null && !processOpen
+  const hasStagedReasoning = useMemo(() => {
+    if (!m.thinking) return false
+    return splitAssistantTurn(m.text, m.executedTools ?? [], m.thinkingSegments ?? [])
+      .some((b) => b.kind === 'reasoning')
+  }, [m.thinking, m.text, m.executedTools, m.thinkingSegments])
+  const fileChanges = useMemo(
+    () => (m.streaming ? [] : collectFileChanges(m.executedTools)),
+    [m.streaming, m.executedTools],
+  )
   const block = (
     <div className="cv3-ai-block" data-row-kind="assistant" data-streaming={m.streaming || undefined}
          data-last={isLast || undefined} data-creation={turn ? (creationRunning ? 'running' : 'done') : undefined}>
@@ -133,20 +145,13 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
           · 其余工具 → TaskList（任务列表：一次任务 = 一个工具的多步调用）
           两者混在一张清单里会互相稀释 —— 搜索回答「查了什么来源」，
           任务列表回答「执行了哪几类动作」。 */}
-      {(() => {
-        /* 有分段时思考按阶段放回正文之间（见下方 AssistantTurnContent），这里不再整块重复。
-           旧消息没有分段，仍在这里通过 T3 风格 StreamingReasoningBlock 显示。 */
-        const staged = splitAssistantTurn(m.text, m.executedTools ?? [], m.thinkingSegments ?? [])
-          .some((block) => block.kind === 'reasoning')
-        if (!m.thinking || staged || hideProcess) return null
-        return (
-          <StreamingReasoningBlock
-            text={m.thinking}
-            live={m.streaming === true}
-            active={m.streaming === true}
-          />
-        )
-      })()}
+      {m.thinking && !hasStagedReasoning && !hideProcess ? (
+        <StreamingReasoningBlock
+          text={m.thinking}
+          live={m.streaming === true}
+          active={m.streaming === true}
+        />
+      ) : null}
       {/* 演示适配器的工具摘要：同样用任务列表，保持两处一致 */}
       {!hideProcess && m.toolCalls && m.toolCalls.length > 0 && (
         <TaskList
@@ -261,10 +266,7 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
         </div>
       )}
       {/* 回答之后的收尾，顺序照 dsh：先「改了什么」，再「交付了什么」，最后是操作条。 */}
-      {(() => {
-        const fc = collectFileChanges(m.executedTools)
-        return fc.length > 0 && !m.streaming ? <FileChanges changes={fc} /> : null
-      })()}
+      {fileChanges.length > 0 && !m.streaming ? <FileChanges changes={fileChanges} /> : null}
       {m.deliverables && m.deliverables.length > 0 && (
         <Deliverables
           files={m.deliverables}
@@ -339,4 +341,4 @@ export function AiMessageBlock({ m, isLast, pending, projectId, turn = null, out
       {block}
     </div>
   )
-}
+})

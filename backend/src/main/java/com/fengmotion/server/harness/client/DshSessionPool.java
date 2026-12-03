@@ -94,6 +94,8 @@ public class DshSessionPool {
         this.reaper.scheduleAtFixedRate(this::evictExpired, periodMs, periodMs, TimeUnit.MILLISECONDS);
     }
 
+    private static final Consumer<JsonNode> DROP_IDLE_FRAMES = ignored -> { };
+
     /**
      * 借出或新建一条热会话租约。命中池中存活条目时跳过进程启动与 initialize。
      */
@@ -140,7 +142,8 @@ public class DshSessionPool {
             closeQuietly(lease);
             return;
         }
-        lease.setFrameHook(null);
+        // 空闲态屏蔽上一轮可能滞后冲出 stderr 管道的尾帧，防止串进下一轮输出
+        lease.frameSink.set(DROP_IDLE_FRAMES);
         lease.active = false;
         lease.lastUsedMs = System.currentTimeMillis();
         Lease previous = idlePool.put(lease.key(), lease);

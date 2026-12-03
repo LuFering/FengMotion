@@ -5,7 +5,7 @@ import { startReplyStream } from '@/features/chat/services/serverReplyStream'
 import { MODULE_SERVED_IDS } from '@/features/chat/model/conversationSession'
 import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import { queryReferencesFor } from '@/features/workbench/model/queryReferences'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
@@ -58,6 +58,8 @@ export interface UseWorkbenchSubmitArgs {
  * 另含确认整片修改、任务结束后自动启动排队意见、停止任务时按住队列。
  */
 export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentProjectRef, currentSession, holdQueue, isLiveTask, pendingSubmits, projectId, range, references, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, spanModifyCapability, startNow, submissionEngine, submitRealModify, submitTimeSpan, targetEvaluation, tasks, threads }: UseWorkbenchSubmitArgs) {
+  const activeSessionRef = useRef<string | null>(boundSessionId || currentSession?.id || null)
+  activeSessionRef.current = boundSessionId || currentSession?.id || null
   /**
    * 提交修改：优先真实后端，只有用户显式选择演示才走 Mock。
    *
@@ -117,6 +119,7 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
           threads,
           loadMessages: (sid, options) => threads?.loadMessages(sid, options),
           engine: submissionEngine,
+          isActiveSession: () => activeSessionRef.current === effectiveSid,
           /* 工作台没有对话页那套阶段 / 用量状态：只接中性说明（能力缺口、转后台等） */
           sinks: { setReplyNote: (note) => { if (note) setNotice(note) } },
         })

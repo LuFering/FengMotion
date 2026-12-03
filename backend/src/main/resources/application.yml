@@ -15,6 +15,9 @@ spring:
     # 默认放用户数据目录；壳会通过 --fengmotion.data-dir 指定具体位置。
     url: jdbc:sqlite:${fengmotion.data-dir:.}/fengmotion.db
     driver-class-name: org.sqlite.JDBC
+    hikari:
+      # 每条 SQLite 连接自动设置 10 秒等锁超时，配合 WAL 避免多项目并发写入时瞬爆 SQLITE_BUSY
+      connection-init-sql: "PRAGMA busy_timeout = 10000;"
 
   sql:
     init:

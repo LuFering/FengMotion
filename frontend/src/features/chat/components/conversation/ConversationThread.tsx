@@ -1,3 +1,4 @@
+import { memo, useCallback, useMemo } from 'react'
 import type * as React from 'react'
 import { Button } from '@/shared/ui/button'
 import { studioHttpApi } from '@/api'
@@ -45,6 +46,21 @@ export interface ConversationThreadProps {
   userMessages: ChatMessage[]
 }
 
+/** 独立 memo 化的用户消息行：流式输出期间历史用户消息零重渲染。 */
+const UserBubbleRow = memo(function UserBubbleRow({ m }: { m: ChatMessage }) {
+  const attachments = useMemo(() => m.attachments?.map((a) => {
+    const isImage = a.mimeType?.startsWith('image/') ?? false
+    return {
+      name: a.name,
+      kind: isImage ? 'image' as const : 'file' as const,
+      sizeBytes: a.sizeBytes,
+      /* 历史消息只带 fileId：图片按 id 从后端读回，才能画缩略图而不是文件卡片 */
+      url: isImage && a.fileId ? studioHttpApi().chat.attachmentUrl(a.fileId) : undefined,
+    }
+  }), [m.attachments])
+  return <ChatBubble role="user" text={m.text} at={m.at} attachments={attachments} />
+})
+
 /** 对话页的消息线程：历史读取与同步状态、空会话入口、消息列表、回复中的思考态，以及诊断、上下文占用和用量。 */
 export function ConversationThread({ activeIsServer, activeMessagesLoaded, activeThread, agentPhase, entryNote, getRoundOutcome, messages, pending, pendingStartedAt, projectPending, props, replyNote, replySaveRetry, retryLastRound, retryMessages, retrySaveReply, retrySync, send, sessionDraft, setEntryNote, setReplyNote, startCreationFromEmpty, startServerReply, unfinishedReply, userMessages }: ConversationThreadProps) {
   /* 创作任务回合与流式回复同一套条目：运行中占位与最终回复同 key，原地过渡 */
@@ -69,7 +85,14 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
      这里按已有结果找最后一次实质制作，不从用户文字猜模式。 */
   const latestProductionKey = [...items].reverse().find(item => item.kind === 'ai'
     && (creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)))?.key
-  const openWorkbench = props.openProject !== null ? () => props.onOpenWorkbench(props.activeSessionId) : undefined
+  const onOpenWorkbenchProp = props.onOpenWorkbench
+  const activeSessionIdProp = props.activeSessionId
+  const hasOpenProject = props.openProject !== null
+  const openWorkbench = useMemo(
+    () => (hasOpenProject ? () => onOpenWorkbenchProp(activeSessionIdProp) : undefined),
+    [hasOpenProject, onOpenWorkbenchProp, activeSessionIdProp],
+  )
+  const retrySaveReplyStable = useCallback(() => { void retrySaveReply() }, [retrySaveReply])
   /* 历史修改轮「随后已出片 vN」：与工作台左栏同一判定（shippedInVersion）。线程里有修改轮时才读场景版本；
      又一轮结束（条目数 / 运行态变化）或项目出片时重读。 */
   const hasEditedRound = items.some(item => item.kind === 'ai'
@@ -133,22 +156,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
       )}
 
       {items.map((item, index) => item.kind === 'user' ? (
-        <ChatBubble
-          key={item.key}
-          role="user"
-          text={item.m.text}
-          at={item.m.at}
-          attachments={item.m.attachments?.map((a) => {
-            const isImage = a.mimeType?.startsWith('image/') ?? false
-            return {
-              name: a.name,
-              kind: isImage ? 'image' as const : 'file' as const,
-              sizeBytes: a.sizeBytes,
-              /* 历史消息只带 fileId：图片按 id 从后端读回，才能画缩略图而不是文件卡片 */
-              url: isImage && a.fileId ? studioHttpApi().chat.attachmentUrl(a.fileId) : undefined,
-            }
-          })}
-        />
+        <UserBubbleRow key={item.key} m={item.m} />
       ) : (
         <AiMessageBlock key={item.key}
           m={item.m}
@@ -158,7 +166,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           shippedIn={shippedInFor(item, creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render))}
           projectId={activeThread?.projectId}
           turn={item.turn}
-          livePhase={creationLiveAgentPhase(creation.liveProgressOf(item.turn))}
+          livePhase={item.turn?.running ? creationLiveAgentPhase(creation.liveProgressOf(item.turn)) : null}
           outcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
           noChange={(() => {
             const outcome = getRoundOutcome(item.m.taskId)
@@ -166,7 +174,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
           })()}
           onOpenWorkbench={openWorkbench}
           onStopCreation={item.turn?.running ? () => void creation.cancel(item.turn as CreationTurn) : undefined}
-          saveRetry={replySaveRetry && replySaveRetry.localId === item.m.id ? () => void retrySaveReply() : null}
+          saveRetry={replySaveRetry && replySaveRetry.localId === item.m.id ? retrySaveReplyStable : null}
           retryLastRound={retryLastRound}
           send={send}
           /* 紧跟着的用户消息：提问卡 / 样帧卡据此显示「已回答」「已选」，刷新后照样成立 */

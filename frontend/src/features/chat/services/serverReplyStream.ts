@@ -55,6 +55,8 @@ export interface ReplyStreamInput {
   deliverablesRef?: { current: { path: string; description?: string }[] }
   engine: ChatStreamOptions
   sinks?: ReplySinks
+  /** 活跃会话守卫：返回 false 时仍照常把消息写入按 sessionId 隔离的 chat/manager，但跳过页面级 sinks 防止切会话串态。 */
+  isActiveSession?: () => boolean
 }
 
 export interface ReplyStreamHandle {
@@ -65,19 +67,24 @@ const noop = () => {}
 
 /** 发起一轮回复流并登记到 chatStreamManager（停止、在途判断都走管理器）。 */
 export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
-  const { sessionId, projectId, userMessageId, chat, threads, loadMessages, engine } = input
+  const { sessionId, projectId, userMessageId, chat, threads, loadMessages, engine, isActiveSession } = input
   const s = input.sinks ?? {}
-  const setAgentPhase = s.setAgentPhase ?? noop
-  const setBreakdown = s.setBreakdown ?? noop
-  const setContextUsed = s.setContextUsed ?? noop
-  const setContextWindow = s.setContextWindow ?? noop
-  const setJobs = s.setJobs ?? noop
-  const setPending = s.setPending ?? noop
-  const setPendingStartedAt = s.setPendingStartedAt ?? noop
-  const setReplyNote = s.setReplyNote ?? noop
-  const setToolsTokens = s.setToolsTokens ?? noop
-  const setUnfinishedReply = s.setUnfinishedReply ?? noop
-  const setUsage = s.setUsage ?? noop
+  const guardSink = <A extends unknown[]>(fn?: (...args: A) => void) => {
+    if (!fn) return noop
+    if (!isActiveSession) return fn
+    return (...args: A) => { if (isActiveSession()) fn(...args) }
+  }
+  const setAgentPhase = guardSink(s.setAgentPhase)
+  const setBreakdown = guardSink(s.setBreakdown)
+  const setContextUsed = guardSink(s.setContextUsed)
+  const setContextWindow = guardSink(s.setContextWindow)
+  const setJobs = guardSink(s.setJobs)
+  const setPending = guardSink(s.setPending)
+  const setPendingStartedAt = guardSink(s.setPendingStartedAt)
+  const setReplyNote = guardSink(s.setReplyNote)
+  const setToolsTokens = guardSink(s.setToolsTokens)
+  const setUnfinishedReply = guardSink(s.setUnfinishedReply)
+  const setUsage = guardSink(s.setUsage)
   const deliverablesRef = input.deliverablesRef ?? { current: [] }
   const isServerSession = () => Boolean(threads?.sessions.some((t) => t.id === sessionId && t.origin === 'server'))
 

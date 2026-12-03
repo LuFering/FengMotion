@@ -26,7 +26,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DependsOnDatabaseInitialization
 public class DatabaseMigration {
     public DatabaseMigration(JdbcTemplate jdbc, TransactionTemplate transactions) {
+        // journal_mode=WAL 必须在事务外设置；对标 T3 Code，确保读写并发不互斥、等锁不瞬爆
+        configureSqlitePragmas(jdbc);
         transactions.executeWithoutResult(status -> migrate(jdbc));
+    }
+
+    /** 为文件型 SQLite 开启 WAL 日志与 NORMAL 同步，并为当前连接设置 10s busy_timeout（内存库自动兼容跳过）。 */
+    static void configureSqlitePragmas(JdbcTemplate jdbc) {
+        try {
+            jdbc.execute("PRAGMA busy_timeout = 10000");
+            jdbc.queryForObject("PRAGMA journal_mode = WAL", String.class);
+            jdbc.execute("PRAGMA synchronous = NORMAL");
+        } catch (RuntimeException ignored) {
+            // 非 SQLite 或只读测试环境忽略，不阻断启动
+        }
     }
 
     /**
