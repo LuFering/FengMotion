@@ -53,7 +53,7 @@ class ChatAskModeTest {
         when(messages.append(any())).thenAnswer(call -> call.getArgument(0));
         when(messages.updateRender(anyString(), any())).thenReturn(true);
         engine = mock(NativeHarnesses.class);
-        when(engine.runCreationSession(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+        when(engine.runCreationSession(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
             Path directory = call.getArgument(1);
             workspace.set(directory);
             prompt.set(call.getArgument(2));

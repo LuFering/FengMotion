@@ -340,7 +340,10 @@ public class CreationJobs implements ProjectCreationActivity {
         if(!active.containsKey(id))return job;
         cancellations.add(id);
         var worker=workers.get(id);
-        if(worker!=null)worker.interrupt();
+        if(worker!=null){
+            com.fengmotion.server.harness.client.ActiveProcessRegistry.cancel(id);
+            worker.interrupt();
+        }
         else {
             finish(id,"cancelled",null,"排队制作已取消，尚未修改工程");
             forget(id);

@@ -6,6 +6,17 @@
 
 ## 当前状态
 
+### 2026-12-03 · 二轮深度对标 T3 Code：Claude Code 权限与热池 + 协议级真取消 + 去重轮询/假工作流/模板壳
+
+- 架构收敛目标：逐项修复第二轮对照 T3 Code 挖出的 5 处深层偏差——打通 Claude Code 创作执行权限与常驻热进程池、把「仅打断 Java 线程」的假停止改为三引擎协议级真中断、清除前端重复轮询与多步劫持死代码、停止为普通消息伪造 1 节点「通用创作工作流」刷盘，并清理前后端多余模板拼接与临时文件频繁建删。
+- 源码已改：
+  - **Claude Code 权限与常驻热池**：`NativeHarnesses` 在创作模式（`creationNetwork=true`）切为 `--permission-mode bypassPermissions` 并允许非提问类 `control_request` 工具执行（保留 `updatedInput`），新增 `claudePool` 与 `codexPool` 共享懒回收与 `@PreDestroy` 关闭。
+  - **三引擎协议级真取消**：新增 `ActiveProcessRegistry`，接入 `CreateAgentRunner`、`NativeHarnesses`、`CreationJobs.cancel` 与 `ChatStreamService.stop`；用户点停止后立即下发协议中断（DSH `session/cancel`、Codex `turn/interrupt`、Claude `control_request: interrupt`），宽限期内未收尾则精确关闭子进程并解除管道阻塞；同时通过 `CancelledIOException` 防止 Claude 被主动取消后误触 `--resume` 回退重跑；新增 `ActiveProcessRegistryTest` 并扩充 `NativeHarnessesTest`。
+  - **复用流式插件 overlay**：`DshLauncher` 按规范化插件入口路径缓存复用同一份 `.patch.yml`（`deleteOnExit()` 自动清理），不再每次启停反复新建删除临时文件；更新 `DshLauncherTest`。
+  - **前端清理重复轮询、假通用工作流、死劫持分支与模板前缀**：`submitFilmCorrection.ts` 移除与 `submitCreation` 回调重复的 `phasePollTimer`；`directorWorkflowDispatch.ts` 移除 `ensureProjectGenericWorkflow` + `flushLocalDocuments()` 与死 `routed: true` 类型；`sendToServerSteps.ts` 与 `useWorkbenchSubmit.ts` 删除不可达的 `dispatched.routed` 劫持分支，并去掉 `useWorkbenchSubmit.ts` 对时间段修改的 `修改目标：...` 模板硬拼；`useWorkbenchDirectorFlow.ts` 收到绑定同步事件仅静默刷新，不再强行抢走用户当前舞台模式；更新 `tests/director-live-first.test.mjs`。
+- 已通过：后端 13 组定向回归（`ActiveProcessRegistryTest`、`NativeHarnessesTest`、`DshSessionPoolTest`、`CreationAgentSessionStoreTest`、`ChatAskModeTest`、`ChatSourceIsolationTest`、`SourceDraftServiceTest`、`SkillWorkflowServiceTest`、`ProjectWorkflowBindingServiceTest`、`ModuleLayoutTest`、`AgentGuideTest`、`AgentGuideRuntimeTest`、`DshLauncherTest`）89/89 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 error，6 条 `useWorkbenchDirectorFlow.ts` 既有非本次改动 React Compiler 提示）、5 组单测（`director-live-first`、`r5-f3-send-scope`、`question-form-tool`、`assistant-turn`、`send-request`）40/40 与 `vite build` 通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实机多轮验证（Claude Code 真机脚本执行/热池复用、创作中点停止真停子进程）均未执行；Linux 桌面安装（JAR SHA-256 `3dcc7ed40127b5648d9b73b2526a150f81797a6da95c32d695fe4452c102fe81`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 全面对标 T3 Code：项目内直接工作 + 统一提问/修改原生会话 + 瘦身指引去重跑 + 结构化提问工具与热进程池
 
 - 架构收敛目标：逐项收口系统排查出的 6 处同源方向偏移——将「临时 `/tmp` 副本搬家」「聊天与创作会话断层」「正则保姆与静默多轮回灌」「超长官僚 `AGENTS.md`」「输入框 `target_required` 硬锁」「纯文本提问与每轮冷启子进程」全部按 T3 Code 范式一次性重构落地。

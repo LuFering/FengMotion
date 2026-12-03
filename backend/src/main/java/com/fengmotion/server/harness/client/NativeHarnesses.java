@@ -24,57 +24,68 @@ public class NativeHarnesses {
     private final HarnessProperties properties;
     private final LocalApiUrl apiUrl;
     private final Map<String, Probe> cache = new ConcurrentHashMap<>();
-    /** Codex app-server 长连接热进程池（按 cwd + model + threadId 复用，空闲自动回收，退出统一释放）。 */
+    /** Codex / Claude 长连接热进程池（按 cwd + model + session 复用，空闲自动回收，退出统一释放）。 */
     private record CodexPoolKey(String cwd, String model, String threadId) { }
-    private static final class WarmCodex {
+    private record ClaudePoolKey(String cwd, String model, String effort, String sessionId, boolean creationNetwork) { }
+    private static final class WarmChannel {
         final Channel channel;
         volatile long lastUsedMs = System.currentTimeMillis();
-        WarmCodex(Channel channel) { this.channel = channel; }
+        WarmChannel(Channel channel) { this.channel = channel; }
     }
-    private final Map<CodexPoolKey, WarmCodex> codexPool = new ConcurrentHashMap<>();
-    private final ScheduledExecutorService codexReaper = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "codex-session-pool-reaper");
+    private final Map<CodexPoolKey, WarmChannel> codexPool = new ConcurrentHashMap<>();
+    private final Map<ClaudePoolKey, WarmChannel> claudePool = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService poolReaper = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "native-harness-pool-reaper");
         t.setDaemon(true);
         return t;
     });
     {
-        codexReaper.scheduleAtFixedRate(this::evictIdleCodex, 60_000L, 60_000L, TimeUnit.MILLISECONDS);
+        poolReaper.scheduleAtFixedRate(this::evictIdleChannels, 60_000L, 60_000L, TimeUnit.MILLISECONDS);
     }
 
     @jakarta.annotation.PreDestroy
     public void shutdownPools() {
-        codexReaper.shutdownNow();
-        for (WarmCodex w : codexPool.values()) {
+        poolReaper.shutdownNow();
+        for (WarmChannel w : codexPool.values()) {
             try { w.channel.close(); } catch (RuntimeException ignored) { }
         }
         codexPool.clear();
+        for (WarmChannel w : claudePool.values()) {
+            try { w.channel.close(); } catch (RuntimeException ignored) { }
+        }
+        claudePool.clear();
     }
 
-    private void evictIdleCodex() {
+    private void evictIdleChannels() {
+        evictMap(codexPool);
+        evictMap(claudePool);
+    }
+
+    private <K> void evictMap(Map<K, WarmChannel> pool) {
         long now = System.currentTimeMillis();
         long maxIdleMs = Duration.ofMinutes(10).toMillis();
-        for (var entry : codexPool.entrySet()) {
-            WarmCodex w = entry.getValue();
+        for (var entry : pool.entrySet()) {
+            WarmChannel w = entry.getValue();
             if (!w.channel.process.isAlive() || now - w.lastUsedMs >= maxIdleMs) {
-                if (codexPool.remove(entry.getKey(), w)) {
+                if (pool.remove(entry.getKey(), w)) {
                     try { w.channel.close(); } catch (RuntimeException ignored) { }
                 }
             }
         }
     }
 
-    private void releaseCodex(CodexPoolKey key, Channel ch) {
+    private <K> void releaseChannel(Map<K, WarmChannel> pool, K key, Channel ch) {
         if (key == null || ch == null || !ch.process.isAlive()) {
             if (ch != null) ch.close();
             return;
         }
-        WarmCodex prev = codexPool.put(key, new WarmCodex(ch));
+        WarmChannel prev = pool.put(key, new WarmChannel(ch));
         if (prev != null && prev.channel != ch) prev.channel.close();
-        while (codexPool.size() > 6) {
-            var oldest = codexPool.entrySet().stream()
+        while (pool.size() > 6) {
+            var oldest = pool.entrySet().stream()
                     .min(Comparator.comparingLong(e -> e.getValue().lastUsedMs)).orElse(null);
             if (oldest == null) break;
-            if (codexPool.remove(oldest.getKey(), oldest.getValue())) oldest.getValue().channel.close();
+            if (pool.remove(oldest.getKey(), oldest.getValue())) oldest.getValue().channel.close();
         }
     }
     public record Selection(String harness, String model, String reasoningEffort) {
@@ -157,40 +168,50 @@ public class NativeHarnesses {
         return runDetailed(s, cwd, prompt, images, listener, budget, registered, true, null).answer();
     }
 
-    /**
-     * 带原生会话续接（Codex {@code thread/resume}、Claude Code {@code --resume}）的创作调用。
-     * 若续接指定历史会话失败且未产生输出，自动降级为新会话并重试，调用方可通过 {@code fallbackPrompt} 提供回退上下文。
-     */
     public RunResult runCreationSession(Selection s, Path cwd, String prompt, String fallbackPrompt,
                                         List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
                                         Duration budget, Consumer<DshProcess> registered, String resumeSessionId) throws IOException {
+        return runCreationSession(s, cwd, prompt, fallbackPrompt, images, listener, budget, registered, resumeSessionId, null);
+    }
+
+    /**
+     * 带原生会话续接（Codex {@code thread/resume}、Claude Code {@code --resume}）、三引擎常驻热进程池与
+     * 协议级取消注册（{@code cancelKey}）的创作调用。
+     */
+    public RunResult runCreationSession(Selection s, Path cwd, String prompt, String fallbackPrompt,
+                                        List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
+                                        Duration budget, Consumer<DshProcess> registered, String resumeSessionId,
+                                        String cancelKey) throws IOException {
         boolean hasResume = resumeSessionId != null && !resumeSessionId.isBlank();
         if (!hasResume) {
             String effectivePrompt = (fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
-            return runDetailed(s, cwd, effectivePrompt, images, listener, budget, registered, true, null);
+            return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, true, null, cancelKey);
         }
         if ("claude".equals(s.harness())) {
             try {
-                return runDetailed(s, cwd, prompt, images, listener, budget, registered, true, resumeSessionId);
+                return runDetailed(s, cwd, prompt, null, images, listener, budget, registered, true, resumeSessionId, cancelKey);
+            } catch (CancelledIOException cancelled) {
+                throw cancelled;
             } catch (IOException resumeFailure) {
-                // Claude --resume 目标会话不存在或损坏时自动回退为新会话
+                // 若是用户主动中断则直接向上抛出，不重启新会话；仅在旧 session 不可用时自动回退新会话
+                if (Thread.currentThread().isInterrupted()) throw resumeFailure;
                 String effectivePrompt = (fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
-                return runDetailed(s, cwd, effectivePrompt, images, listener, budget, registered, true, null);
+                return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, true, null, cancelKey);
             }
         }
-        return runDetailed(s, cwd, prompt, fallbackPrompt, images, listener, budget, registered, true, resumeSessionId);
+        return runDetailed(s, cwd, prompt, fallbackPrompt, images, listener, budget, registered, true, resumeSessionId, cancelKey);
     }
 
     private RunResult runDetailed(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
                                   DshSdkSession.Listener listener, Duration budget, Consumer<DshProcess> registered,
                                   boolean creationNetwork, String resumeSessionId) throws IOException {
-        return runDetailed(s, cwd, prompt, null, images, listener, budget, registered, creationNetwork, resumeSessionId);
+        return runDetailed(s, cwd, prompt, null, images, listener, budget, registered, creationNetwork, resumeSessionId, null);
     }
 
     private RunResult runDetailed(Selection s, Path cwd, String prompt, String fallbackPrompt,
                                   List<DshSdkSession.InlineImage> images, DshSdkSession.Listener listener,
                                   Duration budget, Consumer<DshProcess> registered,
-                                  boolean creationNetwork, String resumeSessionId) throws IOException {
+                                  boolean creationNetwork, String resumeSessionId, String cancelKey) throws IOException {
         validate(s);
         boolean unlimited = budget == null || budget.isZero() || budget.isNegative();
         long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();
@@ -198,40 +219,50 @@ public class NativeHarnesses {
         String selectedEffort = effort(s, probe(s.harness()).models());
         String normCwd = cwd.toAbsolutePath().normalize().toString();
         String modelKey = s.model() == null ? "" : s.model();
+        String effortKey = selectedEffort == null ? "" : selectedEffort;
 
-        // Codex 长连接热进程复用：命中存活 Channel 时跳过冷启 app-server、initialize 与 thread/resume
-        boolean codexWarmHit = false;
+        // Codex / Claude 长连接热进程复用：命中存活 Channel 时跳过冷启进程与初始化握手
+        boolean warmHit = false;
         Channel ch = null;
-        if ("codex".equals(s.harness()) && resumeSessionId != null && !resumeSessionId.isBlank()) {
-            WarmCodex warm = codexPool.remove(new CodexPoolKey(normCwd, modelKey, resumeSessionId));
-            if (warm != null) {
-                if (warm.channel.process.isAlive()) {
-                    ch = warm.channel;
-                    codexWarmHit = true;
-                } else {
-                    warm.channel.close();
+        if (resumeSessionId != null && !resumeSessionId.isBlank()) {
+            if ("codex".equals(s.harness())) {
+                WarmChannel warm = codexPool.remove(new CodexPoolKey(normCwd, modelKey, resumeSessionId));
+                if (warm != null) {
+                    if (warm.channel.process.isAlive()) { ch = warm.channel; warmHit = true; }
+                    else warm.channel.close();
+                }
+            } else if ("claude".equals(s.harness())) {
+                WarmChannel warm = claudePool.remove(new ClaudePoolKey(normCwd, modelKey, effortKey, resumeSessionId, creationNetwork));
+                if (warm != null) {
+                    if (warm.channel.process.isAlive()) { ch = warm.channel; warmHit = true; }
+                    else warm.channel.close();
                 }
             }
         }
         if (ch == null) {
-            ch = open(s.harness(), cwd, s, resumeSessionId);
+            ch = open(s.harness(), cwd, s, resumeSessionId, creationNetwork);
         }
+        final Channel activeChannel = ch;
         boolean keepCodexWarm = false;
         CodexPoolKey finalCodexKey = null;
+        boolean keepClaudeWarm = false;
+        ClaudePoolKey finalClaudeKey = null;
+        java.util.concurrent.atomic.AtomicBoolean cancelledByRegistry = new java.util.concurrent.atomic.AtomicBoolean(false);
+        AutoCloseable cancelReg = () -> { };
         try {
-            registered.accept(ch.process);
-            ch.heartbeat = listener::onHeartbeat;
+            registered.accept(activeChannel.process);
+            activeChannel.heartbeat = listener::onHeartbeat;
             listener.onTurnStarted(1);
             String answer;
             String activeSessionId = null;
             boolean resumed = false;
             if (s.harness().equals("codex")) {
                 String thread = null;
-                if (codexWarmHit) {
+                if (warmHit) {
                     thread = resumeSessionId;
                     resumed = true;
                 } else {
-                    ch.codexInit(initUntil);
+                    activeChannel.codexInit(initUntil);
                     if (resumeSessionId != null && !resumeSessionId.isBlank()) {
                         ObjectNode resumeParams = json.createObjectNode()
                                 .put("threadId", resumeSessionId)
@@ -240,7 +271,7 @@ public class NativeHarnesses {
                                 .put("sandbox", "workspace-write");
                         if (s.model() != null) resumeParams.put("model", s.model());
                         try {
-                            String resumedId = ch.rpc("thread/resume", resumeParams, initUntil).path("result").path("thread").path("id").asText();
+                            String resumedId = activeChannel.rpc("thread/resume", resumeParams, initUntil).path("result").path("thread").path("id").asText();
                             if (!resumedId.isBlank()) {
                                 thread = resumedId;
                                 resumed = true;
@@ -252,11 +283,23 @@ public class NativeHarnesses {
                     if (thread == null || thread.isBlank()) {
                         ObjectNode params = json.createObjectNode().put("cwd", cwd.toString()).put("approvalPolicy", "never").put("sandbox", "workspace-write");
                         if (s.model() != null) params.put("model", s.model());
-                        thread = ch.rpc("thread/start", params, initUntil).path("result").path("thread").path("id").asText();
+                        thread = activeChannel.rpc("thread/start", params, initUntil).path("result").path("thread").path("id").asText();
                         if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
                     }
                 }
                 activeSessionId = thread;
+                final String activeThreadId = thread;
+                cancelReg = ActiveProcessRegistry.register(cancelKey, () -> {
+                    cancelledByRegistry.set(true);
+                    try {
+                        ObjectNode params = json.createObjectNode().put("threadId", activeThreadId);
+                        activeChannel.send(json.createObjectNode().put("id", ++activeChannel.seq).put("method", "turn/interrupt").set("params", params));
+                    } catch (IOException ignored) { }
+                }, () -> {
+                    cancelledByRegistry.set(true);
+                    activeChannel.close();
+                });
+
                 String effectivePrompt = (!resumed && fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
                 ObjectNode turn = json.createObjectNode().put("threadId", thread);
                 if (creationNetwork) {
@@ -268,12 +311,12 @@ public class NativeHarnesses {
                 input.addObject().put("type", "text").put("text", effectivePrompt);
                 for (var image : images) input.addObject().put("type", "image").put("url", "data:" + image.mimeType() + ";base64," + image.base64());
                 if (selectedEffort != null) turn.put("effort", selectedEffort);
-                ch.send(json.createObjectNode().put("id", ++ch.seq).put("method", "turn/start").set("params", turn));
+                activeChannel.send(json.createObjectNode().put("id", ++activeChannel.seq).put("method", "turn/start").set("params", turn));
                 Map<String, String> texts = new LinkedHashMap<>();
                 Map<String, String> finalTexts = new LinkedHashMap<>();
                 boolean askedUserQuestion = false;
                 while (true) {
-                    JsonNode frame = ch.next(until);
+                    JsonNode frame = activeChannel.next(until);
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
                     String method = frame.path("method").asText(); JsonNode p = frame.path("params");
                     if (method.equals("item/agentMessage/delta")) listener.onTextDelta(p.path("delta").asText());
@@ -304,9 +347,9 @@ public class NativeHarnesses {
                             ObjectNode resp = json.createObjectNode();
                             resp.set("id", frame.get("id"));
                             resp.putObject("result").putObject("answers");
-                            ch.send(resp);
+                            activeChannel.send(resp);
                         } else {
-                            ch.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持交互批准")));
+                            activeChannel.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持交互批准")));
                         }
                     }
                 }
@@ -320,7 +363,19 @@ public class NativeHarnesses {
                     finalCodexKey = new CodexPoolKey(normCwd, modelKey, thread);
                 }
             } else {
-                ch.claudeInit(initUntil);
+                if (!warmHit) {
+                    activeChannel.claudeInit(initUntil);
+                }
+                cancelReg = ActiveProcessRegistry.register(cancelKey, () -> {
+                    cancelledByRegistry.set(true);
+                    try {
+                        activeChannel.control("interrupt", json.createObjectNode());
+                    } catch (IOException ignored) { }
+                }, () -> {
+                    cancelledByRegistry.set(true);
+                    activeChannel.close();
+                });
+
                 resumed = resumeSessionId != null && !resumeSessionId.isBlank();
                 activeSessionId = resumed ? resumeSessionId : null;
                 ObjectNode user = json.createObjectNode().put("type", "user").put("session_id", resumed ? resumeSessionId : "");
@@ -328,11 +383,11 @@ public class NativeHarnesses {
                 var content = user.putObject("message").put("role", "user").putArray("content");
                 content.addObject().put("type", "text").put("text", prompt);
                 for (var image : images) content.addObject().put("type", "image").putObject("source").put("type", "base64").put("media_type", image.mimeType()).put("data", image.base64());
-                ch.send(user);
+                activeChannel.send(user);
                 StringBuilder full = new StringBuilder();
                 boolean askedUserQuestion = false;
                 while (true) {
-                    JsonNode frame = ch.next(until); String type = frame.path("type").asText();
+                    JsonNode frame = activeChannel.next(until); String type = frame.path("type").asText();
                     String sid = frame.path("session_id").asText("");
                     if (!sid.isBlank()) activeSessionId = sid;
                     if (type.equals("stream_event")) {
@@ -356,13 +411,23 @@ public class NativeHarnesses {
                             String callId = "ask-" + frame.path("request_id").asText("1");
                             listener.onToolCall(callId, "AskUserQuestion", req.path("input").toString());
                             listener.onToolResult(callId, "问题已呈现给用户，等待回复", false);
-                            ch.send(json.createObjectNode().put("type", "control_response").set("response",
+                            activeChannel.send(json.createObjectNode().put("type", "control_response").set("response",
                                     json.createObjectNode().put("subtype", "success")
                                             .put("request_id", frame.path("request_id").asText())
                                             .set("response", json.createObjectNode().put("behavior", "deny")
                                                     .put("message", "结构化问题已直接呈现在用户界面，请简短总结并结束本轮等待用户在下一轮作答。"))));
+                        } else if (creationNetwork) {
+                            // 创作执行态对齐 T3 Code Full Access：放行脚本/工具调用，不再一刀切 deny 捆住 Claude Code
+                            ObjectNode allow = json.createObjectNode().put("behavior", "allow");
+                            if (!req.path("input").isMissingNode() && !req.path("input").isNull()) {
+                                allow.set("updatedInput", req.path("input"));
+                            }
+                            activeChannel.send(json.createObjectNode().put("type", "control_response").set("response",
+                                    json.createObjectNode().put("subtype", "success")
+                                            .put("request_id", frame.path("request_id").asText())
+                                            .set("response", allow)));
                         } else {
-                            ch.send(json.createObjectNode().put("type", "control_response").set("response", json.createObjectNode().put("subtype", "success").put("request_id", frame.path("request_id").asText()).set("response", json.createObjectNode().put("behavior", "deny").put("message", "需要用户在本机引擎配置中批准此操作"))));
+                            activeChannel.send(json.createObjectNode().put("type", "control_response").set("response", json.createObjectNode().put("subtype", "success").put("request_id", frame.path("request_id").asText()).set("response", json.createObjectNode().put("behavior", "deny").put("message", "需要用户在本机引擎配置中批准此操作"))));
                         }
                     }
                     if (type.equals("system") && frame.path("subtype").asText().equals("api_retry")) {
@@ -382,15 +447,27 @@ public class NativeHarnesses {
                         break;
                     }
                 }
+                if (creationNetwork && activeSessionId != null && !activeSessionId.isBlank()) {
+                    keepClaudeWarm = true;
+                    finalClaudeKey = new ClaudePoolKey(normCwd, modelKey, effortKey, activeSessionId, true);
+                }
             }
             if (answer.isBlank()) throw new IOException("引擎结束但没有返回回复");
             listener.onTurnEnded(false, null);
             return new RunResult(answer, activeSessionId, resumed);
+        } catch (IOException failure) {
+            if (cancelledByRegistry.get()) {
+                throw new CancelledIOException(failure.getMessage() == null ? "任务已取消" : failure.getMessage(), failure);
+            }
+            throw failure;
         } finally {
+            try { cancelReg.close(); } catch (Exception ignored) { }
             if (keepCodexWarm && finalCodexKey != null) {
-                releaseCodex(finalCodexKey, ch);
+                releaseChannel(codexPool, finalCodexKey, activeChannel);
+            } else if (keepClaudeWarm && finalClaudeKey != null) {
+                releaseChannel(claudePool, finalClaudeKey, activeChannel);
             } else {
-                ch.close();
+                activeChannel.close();
             }
         }
     }
@@ -404,11 +481,11 @@ public class NativeHarnesses {
                 || lower.contains("requestuserinput")
                 || lower.contains("request_user_input");
     }
-    private Channel open(String id, Path cwd) throws IOException { return open(id, cwd, null, null); }
-    private Channel open(String id, Path cwd, Selection selection, String resumeSessionId) throws IOException {
+    private Channel open(String id, Path cwd) throws IOException { return open(id, cwd, null, null, false); }
+    private Channel open(String id, Path cwd, Selection selection, String resumeSessionId, boolean creationNetwork) throws IOException {
         List<String> command = new ArrayList<>(command(id));
         if (id.equals("codex")) command.add("app-server");
-        else Collections.addAll(command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", "acceptEdits");
+        else Collections.addAll(command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", creationNetwork ? "bypassPermissions" : "acceptEdits");
         if (id.equals("claude")) {
             if (resumeSessionId != null && !resumeSessionId.isBlank()) {
                 Collections.addAll(command, "--resume", resumeSessionId);
@@ -504,5 +581,9 @@ public class NativeHarnesses {
             while (true) { JsonNode f = next(until); if (f.path("type").asText().equals("control_response")) { if (!f.path("response").path("subtype").asText().equals("success")) throw new IOException("Claude Code 初始化失败"); return f.path("response").path("response"); } }
         }
         @Override public void close() { process.close(); reader.interrupt(); }
+    }
+
+    private static final class CancelledIOException extends IOException {
+        CancelledIOException(String message, Throwable cause) { super(message, cause); }
     }
 }

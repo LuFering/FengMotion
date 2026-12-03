@@ -69,6 +69,8 @@ public class CreateAgentRunner {
     private final ThreadLocal<ActivitySink> activitySink = new ThreadLocal<>();
     /** 本线程持久原生会话上下文（由 SourceDraftService 在自然对话创作时注入）；为 null 时沿用无状态单次会话。 */
     private final ThreadLocal<PersistentSession> persistentSession = new ThreadLocal<>();
+    /** 本线程正在执行的创作 requestId，用于把底层引擎进程登记进 ActiveProcessRegistry 支持真中断。 */
+    private final ThreadLocal<String> currentRequestId = new ThreadLocal<>();
 
     public record PersistentSession(Path projectRoot, String chatSessionId, String resumePrompt) { }
 
@@ -156,11 +158,13 @@ public class CreateAgentRunner {
         progressStore.begin(projectId, sessionId, requestId);
         phaseSink.set(phaseWriter(requestId));
         activitySink.set(activityWriter(projectId, requestId));
+        currentRequestId.set(requestId);
         CreationProgressFrames.register(requestId, projectRoot);
         try {
             return run(projectRoot, intent, resources, previewImage, text -> progressStore.append(projectId, requestId, text));
         } finally {
             CreationProgressFrames.release(requestId);
+            currentRequestId.remove();
             activitySink.remove();
             phaseSink.remove();
             progressStore.finish(projectId, requestId);
@@ -174,11 +178,13 @@ public class CreateAgentRunner {
         progressStore.begin(projectId, sessionId, requestId);
         phaseSink.set(phaseWriter(requestId));
         activitySink.set(activityWriter(projectId, requestId));
+        currentRequestId.set(requestId);
         CreationProgressFrames.register(requestId, root);
         try {
             return run(root, intent, resources, image, text -> progressStore.append(projectId, requestId, text), true);
         } finally {
             CreationProgressFrames.release(requestId);
+            currentRequestId.remove();
             activitySink.remove();
             phaseSink.remove();
             progressStore.finish(projectId, requestId);
@@ -504,13 +510,14 @@ public class CreateAgentRunner {
 
         if (selected != null && selected.nativeEngine()) {
             try {
+                String reqId = currentRequestId.get();
                 if (ps != null) {
                     String resumeId = existingBinding.map(CreationAgentSessionStore.Binding::nativeSessionId).orElse(null);
                     String primaryPrompt = (resumeId != null && resumedInstruction != null && !resumedInstruction.isBlank())
                             ? resumedInstruction : fullInstruction;
                     var result = nativeHarnesses.runCreationSession(selected, workdir, primaryPrompt, fullInstruction, images,
                             new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
-                            agentTimeout(), ignored -> { }, resumeId);
+                            agentTimeout(), ignored -> { }, resumeId, reqId);
                     if (result.sessionId() != null && !result.sessionId().isBlank()) {
                         CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, result.sessionId());
                     }
@@ -518,9 +525,9 @@ public class CreateAgentRunner {
                             result.sessionId() == null ? "none" : result.sessionId());
                     return result.answer();
                 }
-                return nativeHarnesses.runCreation(selected, workdir, fullInstruction, images,
+                return nativeHarnesses.runCreationSession(selected, workdir, fullInstruction, null, images,
                         new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
-                        agentTimeout(), ignored -> { });
+                        agentTimeout(), ignored -> { }, null, reqId).answer();
             } catch (IOException | IllegalArgumentException failure) {
                 /* RC7：超时 / 中途出错分开报，文案说白话。 */
                 throw AgentFailure.from(failure, true, timeoutSeconds);
@@ -562,17 +569,22 @@ public class CreateAgentRunner {
                 : com.fengmotion.server.harness.client.NativeHarnesses.effort(selected, harnesses.listModels("dsh-sdk"));
 
         // 优先走热进程会话池：同一会话第 2 轮起零冷启、零 initialize、零重复 session/resume
+        String reqId = currentRequestId.get();
         if (sessionPool != null) {
             var poolKey = new com.fengmotion.server.harness.client.DshSessionPool.Key(
                     sessionId, workdir.toAbsolutePath().normalize().toString(),
                     properties.getProvider(), effectiveModel, effectiveEffort);
             com.fengmotion.server.harness.client.DshSessionPool.Lease lease = null;
+            AutoCloseable cancelReg = () -> { };
             boolean initialized = false;
             boolean keepWarm = false;
             try {
                 lease = sessionPool.borrow(poolKey, launcher, json, Duration.ofSeconds(20));
                 initialized = true;
-                DshSdkSession driver = lease.driver();
+                final DshSdkSession driver = lease.driver();
+                final var activeLease = lease;
+                cancelReg = com.fengmotion.server.harness.client.ActiveProcessRegistry.register(
+                        reqId, () -> driver.cancel(sessionId), () -> sessionPool.discard(activeLease));
                 // 仅在冷借出（新进程）且需要续接历史时调 session/resume；热命中进程已在当前会话上
                 if (resume && !lease.reused()) {
                     try {
@@ -594,6 +606,7 @@ public class CreateAgentRunner {
             } catch (IOException failure) {
                 throw AgentFailure.from(failure, initialized, timeoutSeconds);
             } finally {
+                try { cancelReg.close(); } catch (Exception ignored) { }
                 if (lease != null) {
                     if (keepWarm) sessionPool.release(lease);
                     else sessionPool.discard(lease);
@@ -602,12 +615,16 @@ public class CreateAgentRunner {
         }
 
         DshProcess process = null;
+        AutoCloseable cancelReg = () -> { };
         /* RC7：初始化完成之前的失败才叫「没启动」；之后的超时原来也报成「无法启动创作 agent」。 */
         boolean initialized = false;
         try {
             process = launcher.startSdk();
-            DshSdkSession driver = new DshSdkSession(
+            final DshProcess activeProcess = process;
+            final DshSdkSession driver = new DshSdkSession(
                     process, json, properties.getProvider(), effectiveModel, effectiveEffort);
+            cancelReg = com.fengmotion.server.harness.client.ActiveProcessRegistry.register(
+                    reqId, () -> driver.cancel(sessionId), activeProcess::close);
             // stderr 必须排空，否则管道写满会阻塞子进程
             process.drainStderr(200, driver::acceptStreamFrame);
 
@@ -636,6 +653,7 @@ public class CreateAgentRunner {
         } catch (IOException failure) {
             throw AgentFailure.from(failure, initialized, timeoutSeconds);
         } finally {
+            try { cancelReg.close(); } catch (Exception ignored) { }
             if (process != null) {
                 process.close();
             }

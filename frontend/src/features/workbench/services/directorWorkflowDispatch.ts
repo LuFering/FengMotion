@@ -1,4 +1,3 @@
-import { studioHttpApi } from '@/api'
 import type { AgentReference } from '@/api/studioApi'
 import {
   getProjectWorkflowBinding,
@@ -6,17 +5,10 @@ import {
   type ProjectWorkflowBinding,
 } from '@/api/projectWorkflowBindings'
 import {
-  createSkillWorkflowResource,
-  getSkillWorkflow,
   getSkillWorkflowCandidate,
   type SkillWorkflowCandidate,
-  type SkillWorkflowRunInput,
-  type SkillWorkflowState,
-  type SkillWorkflowStep,
 } from '@/api/skillWorkflow'
 import { refreshProjectSkill } from '@/features/skills/model/skillChoice'
-import { workflowService } from '@/features/workflow/services/workflow/store'
-import { flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 
 export const SKILL_WORKFLOW_UPDATED_EVENT = 'fm:skill-workflow-updated'
 
@@ -40,33 +32,10 @@ export interface CreationWorkflowRef {
   runId: string
 }
 
-/**
- * 为未选特定技能的项目绑定「通用创作工作流」（Prompt-First `general`）：
- * 复用该项目已有的通用工作流，不存在时自动建一份并同步到本机文档库。
- */
-export async function ensureProjectGenericWorkflow(projectId: string): Promise<CreationWorkflowRef | undefined> {
-  try {
-    const existing = workflowService.listWorkflows().find((w) => w.projectId === projectId && !w.sourceSkillId)
-    const wf = existing ?? workflowService.createFromPath('prompt-first', 'general', '通用创作工作流', { projectId })
-    try { await flushLocalDocuments() } catch { /* 本机同步失败不阻断本次执行 */ }
-    return {
-      id: wf.id,
-      revision: wf.revision ?? 1,
-      nodeId: wf.nodes[0]?.id ?? 'prompt',
-      runId: makeUuid(),
-    }
-  } catch {
-    return undefined
-  }
-}
-
 export interface DirectorWorkflowDispatchDeps {
   getBinding: (projectId: string) => Promise<ProjectWorkflowBinding | null>
   syncBySkill: (projectId: string, skillId: string | null) => Promise<ProjectWorkflowBinding | null>
-  getWorkflow: (projectId: string) => Promise<SkillWorkflowState>
   getCandidate: (projectId: string, skillId?: string | null) => Promise<SkillWorkflowCandidate | null>
-  run: (projectId: string, input: SkillWorkflowRunInput) => Promise<SkillWorkflowState>
-  ensureGenericWorkflow: (projectId: string) => Promise<CreationWorkflowRef | undefined>
   refreshSkill?: (projectId: string) => Promise<void>
 }
 
@@ -82,43 +51,27 @@ export interface DirectorWorkflowDispatchInput {
   deps?: DirectorWorkflowDispatchDeps
 }
 
-export type DirectorWorkflowDispatchResult =
-  | {
-      routed: false
-      /** 已绑定的通用工作流或单步/内置技能工作流上下文，供 submitCreation 透传给后端 AI 执行 */
-      workflow?: CreationWorkflowRef
-    }
-  | {
-      routed: true
-      kind: 'started' | 'already_running'
-      state: SkillWorkflowState
-      step: SkillWorkflowStep
-      stepIndex: number
-      /** 已启动后台任务时的真实 requestId，调用方直接接入 pollCreationJob 展示真实流式进度与 AI 回复 */
-      activeRequestId: string | null
-      notice: string
-    }
+export interface DirectorWorkflowDispatchResult {
+  routed: false
+  /** 仅在项目确实绑定了技能工作流时携带引用，未选技能时不再构造假「通用创作工作流」文档 */
+  workflow?: CreationWorkflowRef
+}
 
 function defaultDeps(): DirectorWorkflowDispatchDeps {
   return {
     getBinding: (projectId) => getProjectWorkflowBinding(projectId),
     syncBySkill: (projectId, skillId) => syncProjectWorkflowBySkill(projectId, skillId),
-    getWorkflow: (projectId) => getSkillWorkflow(projectId),
     getCandidate: (projectId, skillId) => getSkillWorkflowCandidate(projectId, skillId),
-    run: (projectId, input) => createSkillWorkflowResource(studioHttpApi().http).run(projectId, input),
-    ensureGenericWorkflow: (projectId) => ensureProjectGenericWorkflow(projectId),
     refreshSkill: (projectId) => refreshProjectSkill(projectId),
   }
 }
 
 /**
- * 统一工作流绑定与会话协同（对标 T3 Code：自然持久会话 + Agent 自主驱动 Skill，不劫持聊天）：
+ * 同步项目技能工作流绑定（对标 T3 Code：自然持久会话 + Agent 自主驱动 Skill，不劫持聊天、不造假工作流文档）：
  *
- * 1. 显式选择「自动 / 不用技能」→ 解绑特定技能工作流，绑定项目通用创作工作流交由持久 Agent 会话执行；
- * 2. 显式选择某个技能（外部多步或内置技能）→ 同步绑定该技能对应工作流，随后统一走自然会话创作流（submitCreation），
- *    由原生 resume 的持久 Agent 按 SKILL.md 自身步骤与停点自主响应用户原话（「继续 / 按推荐做 / 改画风 / 你看着办」）；
- * 3. 未改下拉（inherit）→ 沿用项目当前绑定（未绑定任何技能则绑定通用创作工作流）；
- * 4. 不再在聊天入口用外部硬状态机强行拦截转发至单步 POST /skill-workflow/run（工作流画布与导演审看面板的显式单步操作仍各自独立保留）。
+ * 1. 显式选择「自动 / 不用技能」→ 仅在存在旧技能绑定时解绑，直接返回 `{ routed: false }`；
+ * 2. 显式选择某个技能 → 同步绑定该技能工作流并透传引用，由持久 Agent 会话自主响应；
+ * 3. 未改下拉（inherit）→ 沿用项目已有绑定（或候选多步技能）；无技能绑定时直接放行，不再自动建假文档并整库 flush。
  */
 export async function dispatchToMultiStepWorkflow(
   input: DirectorWorkflowDispatchInput,
@@ -127,7 +80,7 @@ export async function dispatchToMultiStepWorkflow(
   const deps = input.deps ?? defaultDeps()
   const rawChoice = input.skillChoice?.trim() || 'inherit'
 
-  // 1. 显式切回「自动 / 不用技能」：仅在存在旧技能绑定时解绑，并绑定通用创作工作流
+  // 1. 显式切回「自动 / 不用技能」：仅在存在旧技能绑定时解绑
   if (rawChoice === 'auto' || rawChoice === 'none') {
     let existing: ProjectWorkflowBinding | null = null
     try { existing = await deps.getBinding(input.projectId) } catch { existing = null }
@@ -138,8 +91,7 @@ export async function dispatchToMultiStepWorkflow(
         if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
       } catch { /* 解绑失败不阻断通用执行 */ }
     }
-    const genericWorkflow = await deps.ensureGenericWorkflow(input.projectId)
-    return { routed: false, workflow: genericWorkflow }
+    return { routed: false }
   }
 
   let binding: ProjectWorkflowBinding | null = null
@@ -176,14 +128,11 @@ export async function dispatchToMultiStepWorkflow(
     }
   }
 
-  // 未选中任何技能 → 绑定通用创作工作流，交由持久 Agent 会话执行
+  // 未选中任何技能 → 直接交由持久 Agent 会话执行，不再伪造 1 节点「通用创作工作流」并刷盘
   if (!binding) {
-    const genericWorkflow = await deps.ensureGenericWorkflow(input.projectId)
-    return { routed: false, workflow: genericWorkflow }
+    return { routed: false }
   }
 
-  // 无论内置技能还是外部多步技能，聊天入口统一走自然持久会话（submitCreation），
-  // 附带当前绑定工作流标识供追踪，绝不再用硬状态机劫持聊天消息。
   return {
     routed: false,
     workflow: {

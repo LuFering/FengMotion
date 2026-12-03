@@ -220,6 +220,74 @@ for line in sys.stdin:
         }
     }
 
+    @Test void claudeCreationUsesBypassPermissionsAllowsToolsReusesWarmProcessAndInterrupts() throws Exception {
+        var claude = adapter("claude", """
+import sys,json,time
+assert '--permission-mode' in sys.argv
+mode=sys.argv[sys.argv.index('--permission-mode')+1]
+turn=0
+for line in sys.stdin:
+ f=json.loads(line)
+ if f.get('type')=='control_request':
+  sub=f.get('request',{}).get('subtype')
+  if sub=='initialize':
+   print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':f['request_id'],'response':{'models':[{'value':'sonnet','resolvedModel':'sonnet','supportedEffortLevels':['medium']}]}}}),flush=True)
+  elif sub=='interrupt':
+   print(json.dumps({'type':'result','session_id':'cl-warm-1','is_error':True,'result':'interrupted'}),flush=True)
+ if f.get('type')=='user':
+  assert mode=='bypassPermissions', f'unexpected creation mode: {mode}'
+  turn+=1
+  txt=f['message']['content'][0]['text']
+  if txt=='round1':
+   # 发起工具权限请求，验证创作模式回复 allow 且附带 updatedInput
+   print(json.dumps({'type':'control_request','request_id':'perm-1','request':{'subtype':'can_use_tool','tool_name':'Bash','input':{'command':'echo hi'}}}),flush=True)
+   resp=json.loads(sys.stdin.readline())
+   assert resp['type']=='control_response'
+   body=resp['response']['response']
+   assert body['behavior']=='allow'
+   assert body['updatedInput']['command']=='echo hi'
+   print(json.dumps({'type':'assistant','session_id':'cl-warm-1','message':{'content':[{'type':'text','text':'ok:'+str(turn)}]}}),flush=True)
+   print(json.dumps({'type':'result','session_id':'cl-warm-1','is_error':False,'result':'ok:'+str(turn)}),flush=True)
+  elif txt=='round2':
+   print(json.dumps({'type':'assistant','session_id':'cl-warm-1','message':{'content':[{'type':'text','text':'warm:'+str(turn)}]}}),flush=True)
+   print(json.dumps({'type':'result','session_id':'cl-warm-1','is_error':False,'result':'warm:'+str(turn)}),flush=True)
+  elif txt=='hang':
+   # 等待 interrupt control_request
+   pass
+""");
+        try {
+            var r1 = claude.runCreationSession(new NativeHarnesses.Selection("claude", "sonnet", null), dir,
+                    "round1", null, List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, null, "req-cl-1");
+            assertEquals("cl-warm-1", r1.sessionId());
+            assertEquals("ok:1", r1.answer());
+
+            // 第二轮命中 Claude 热进程池（同一子进程内 turn 递增为 2，不再重新 spawn）
+            var r2 = claude.runCreationSession(new NativeHarnesses.Selection("claude", "sonnet", null), dir,
+                    "round2", null, List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, "cl-warm-1", "req-cl-2");
+            assertTrue(r2.resumed());
+            assertEquals("warm:2", r2.answer());
+
+            // 第三轮测试 ActiveProcessRegistry 发送 Claude 协议级 interrupt 立刻打断
+            var exec = java.util.concurrent.Executors.newSingleThreadExecutor();
+            try {
+                var future = exec.submit(() -> claude.runCreationSession(
+                        new NativeHarnesses.Selection("claude", "sonnet", null), dir,
+                        "hang", null, List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(10), p -> {}, "cl-warm-1", "req-cl-hang"));
+                long deadline = System.currentTimeMillis() + 3000;
+                while (!ActiveProcessRegistry.isRegistered("req-cl-hang") && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(20);
+                }
+                assertTrue(ActiveProcessRegistry.cancel("req-cl-hang", 300L));
+                var ex = assertThrows(java.util.concurrent.ExecutionException.class, () -> future.get(3, java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(ex.getCause() instanceof java.io.IOException);
+            } finally {
+                exec.shutdownNow();
+            }
+        } finally {
+            claude.shutdownPools();
+        }
+    }
+
     static class Listener implements DshSdkSession.Listener {
         final StringBuilder text;
         Listener(StringBuilder t) { text=t; }

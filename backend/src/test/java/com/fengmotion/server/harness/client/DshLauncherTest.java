@@ -44,13 +44,14 @@ class DshLauncherTest {
     }
 
     @Test
-    void startSdkDeletesTemporaryPluginOverlayWhenProcessCloses() throws Exception {
+    void startSdkReusesCachedPluginOverlayAcrossProcesses() throws Exception {
         Path pluginDir = temp.resolve("plugin");
         Files.createDirectories(pluginDir);
         Files.writeString(pluginDir.resolve("index.js"), "export default {};\n");
-        Path argsFile = temp.resolve("args.txt");
+        Path argsFile1 = temp.resolve("args1.txt");
+        Path argsFile2 = temp.resolve("args2.txt");
         Path bin = temp.resolve("sdk-dsh.sh");
-        Files.writeString(bin, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"" + argsFile + "\"\nsleep 30\n");
+        Files.writeString(bin, "#!/bin/sh\nif [ ! -f \"" + argsFile1 + "\" ]; then printf '%s\\n' \"$@\" > \"" + argsFile1 + "\"; else printf '%s\\n' \"$@\" > \"" + argsFile2 + "\"; fi\nsleep 30\n");
         bin.toFile().setExecutable(true);
 
         HarnessProperties props = new HarnessProperties();
@@ -59,18 +60,27 @@ class DshLauncherTest {
         props.setWorkingDirectory(temp.toString());
         DshLauncher launcher = new DshLauncher(props, new LocalApiUrl());
 
-        Path overlay;
-        DshProcess process = launcher.startSdk();
+        Path overlay1;
+        Path overlay2;
+        DshProcess process1 = launcher.startSdk();
         try {
-            for (int i = 0; i < 40 && !Files.exists(argsFile); i++) Thread.sleep(25);
-            List<String> args = Files.readAllLines(argsFile);
-            overlay = Path.of(args.getLast());
-            assertTrue(Files.isRegularFile(overlay));
-            process.close();
-            assertFalse(Files.exists(overlay));
+            for (int i = 0; i < 40 && !Files.exists(argsFile1); i++) Thread.sleep(25);
+            List<String> args1 = Files.readAllLines(argsFile1);
+            overlay1 = Path.of(args1.getLast());
+            assertTrue(Files.isRegularFile(overlay1));
         } finally {
-            process.close();
+            process1.close();
         }
-        assertFalse(Files.exists(overlay));
+        assertTrue(Files.isRegularFile(overlay1), "共享 overlay 应在进程关闭后保留供复用");
+
+        DshProcess process2 = launcher.startSdk();
+        try {
+            for (int i = 0; i < 40 && !Files.exists(argsFile2); i++) Thread.sleep(25);
+            List<String> args2 = Files.readAllLines(argsFile2);
+            overlay2 = Path.of(args2.getLast());
+            assertEquals(overlay1, overlay2, "同插件路径应复用同一份缓存 overlay，不再每次建删临时文件");
+        } finally {
+            process2.close();
+        }
     }
 }

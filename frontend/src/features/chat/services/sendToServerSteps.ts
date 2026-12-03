@@ -1,7 +1,7 @@
 import { messageFingerprint, creationFingerprint } from '@/features/chat/model/sendFingerprint'
 import { markDraftSent, clearSentPartsOnly } from '@/features/chat/hooks/useDraftStore'
 import { studioHttpApi } from '@/api'
-import { pollCreationJob, submitCreation } from '@/features/creation/services/creationClient'
+import { submitCreation } from '@/features/creation/services/creationClient'
 import { resolveReplySaveState, replySaveNotice } from '@/features/chat/model/roundRestoreRules'
 import { recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { invalidateBackfill } from '@/features/chat/services/roundOutcomeBackfill'
@@ -14,9 +14,8 @@ import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import type { UseSendMessageArgs } from '@/features/chat/hooks/reply/useSendMessage'
 import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
-import { dispatchToMultiStepWorkflow, emitSkillWorkflowUpdated } from '@/features/workbench/services/directorWorkflowDispatch'
+import { dispatchToMultiStepWorkflow } from '@/features/workbench/services/directorWorkflowDispatch'
 import type { AgentReference } from '@/api/studioApi'
-import type { FilmCreateResult } from '@/api/workflowContext'
 import type { ChatMessageRender } from '@/api/types/chat'
 
 /* sendToServer 里的两个阶段，从原函数原样拆出。
@@ -199,8 +198,6 @@ export async function runCreationRound(
       if (isSubmissionVisible()) chat.appendMessage(saved)
     }
     try {
-      let outcome: FilmCreateResult | null = null
-      let activeReqId = reqId
       let boundWorkflow: { id: string; revision: number; nodeId: string; runId: string } | undefined
       if (!targetSnapshot) {
         const skillChoice = getSkillChoice(sessionId)
@@ -221,51 +218,22 @@ export async function runCreationRound(
           sessionId,
           userMessageId: saved.id,
         })
-        if (dispatched.routed) {
-          if (dispatched.kind === 'already_running' || !dispatched.activeRequestId) {
-            showSubmissionError(dispatched.notice || '当前工作流步骤正在运行中，请等待完成或先停止。')
-            return true
-          }
-          /* 已真实启动步骤作业：立刻接管真实流式任务（pollCreationJob + creationTurnsStore），
-             绝不写任何前端硬编码假回复，等后端 Agent 真实流式跑完后把真回复与表单原样渲染到聊天里。 */
-          activeReqId = dispatched.activeRequestId
-          onAccepted({
-            projectId,
-            requestId: activeReqId,
-            sessionId,
-            userMessageId: saved.id,
-            state: 'running',
-            phase: 'analyzing',
-            result: null,
-            error: null,
-            createdAt: new Date().toISOString(),
-          } as CreationJobLike)
-          refreshCreation(projectId)
-          outcome = await pollCreationJob(
-            { projectId, requestId: activeReqId, sessionId, userMessageId: saved.id },
-            (job) => onAccepted(job as CreationJobLike),
-          )
-          emitSkillWorkflowUpdated(projectId)
-        } else {
-          boundWorkflow = dispatched.workflow
-        }
+        boundWorkflow = dispatched.workflow
       }
-      if (!outcome) {
-        outcome = await submitCreation({
-          projectId: activeThread.projectId, intent:text.trim(), references:creationReferences as any,
-          previewImage:validPreviewImg, baseVersion:targetSnapshot?.version ?? undefined,
-          correction:correctionText, requestId:reqId, sessionId, userMessageId:saved.id,
-          ...(boundWorkflow ? { workflow: boundWorkflow } : {}),
-          /* Live-First：默认产出可立即在工作台实时预览的工程草稿，满意后再由用户显式导出 MP4，避免盲等 30 分钟离线渲染 */
-          outputMode: 'draft',
-          selection:{harness:selectedHarness?.id ?? harnessId,model:effectiveModel,reasoningEffort:effectiveEffort ?? undefined},
-          /* 技能选择按会话记（输入框旁的「技能」下拉；首页选的已转到这个会话）。自动不带字段。 */
-          ...skillRequestField(getSkillChoice(sessionId)),
-        }, (job) => onAccepted(job as CreationJobLike))
-      }
+      const outcome = await submitCreation({
+        projectId: activeThread.projectId, intent:text.trim(), references:creationReferences as any,
+        previewImage:validPreviewImg, baseVersion:targetSnapshot?.version ?? undefined,
+        correction:correctionText, requestId:reqId, sessionId, userMessageId:saved.id,
+        ...(boundWorkflow ? { workflow: boundWorkflow } : {}),
+        /* Live-First：默认产出可立即在工作台实时预览的工程草稿，满意后再由用户显式导出 MP4，避免盲等 30 分钟离线渲染 */
+        outputMode: 'draft',
+        selection:{harness:selectedHarness?.id ?? harnessId,model:effectiveModel,reasoningEffort:effectiveEffort ?? undefined},
+        /* 技能选择按会话记（输入框旁的「技能」下拉；首页选的已转到这个会话）。自动不带字段。 */
+        ...skillRequestField(getSkillChoice(sessionId)),
+      }, (job) => onAccepted(job as CreationJobLike))
       refreshCreation(projectId)
       /* 出片：通知目标胶囊与工作台刷新到新版本（按 requestId 去重，轮询看到的同一次不再重复） */
-      if (outcome.state === 'rendered') announceRendered(projectId, activeReqId, outcome.version)
+      if (outcome.state === 'rendered') announceRendered(projectId, reqId, outcome.version)
       /* 本轮技能与方向样帧（契约 skills.md §4/§5）：后端存进会话消息的结论里也有，
          这里同形挂到当场追加的回复上 —— 不刷新也看得到「本轮按『xxx』技能制作」和样帧卡。 */
       const liveRender: ChatMessageRender | undefined = outcome.skill || outcome.sketches?.length ? {

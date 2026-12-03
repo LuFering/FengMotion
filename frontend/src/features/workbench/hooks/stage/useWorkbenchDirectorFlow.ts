@@ -159,14 +159,12 @@ export function useWorkbenchDirectorFlow(input: {
     return () => controller.abort()
   }, [load])
 
-  // 监听对话页 / 工作台左栏分发的步骤更新事件，第一时间切回导演舞台并同步进度
+  // 监听对话页 / 工作台左栏分发的技能绑定更新事件，静默刷新状态，不再强行抢走用户当前舞台模式
   useEffect(() => {
     if (typeof window === 'undefined') return
     const onUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ projectId?: string }>).detail
       if (detail?.projectId && detail.projectId !== projectId) return
-      setManualMode('director')
-      setManualStepId(null)
       void load()
     }
     window.addEventListener(SKILL_WORKFLOW_UPDATED_EVENT, onUpdated)

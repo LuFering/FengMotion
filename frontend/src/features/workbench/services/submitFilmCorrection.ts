@@ -166,18 +166,6 @@ export async function submitFilmCorrection(
       createdAt: Date.now(),
     })
     setExecutionPhase('analyzing')
-    const phasePollTimer = window.setInterval(async () => {
-      try {
-        if (currentTaskId) {
-          const st = await studioHttpApi().workflowContext.creation(projectId, currentTaskId)
-          if (st && st.phase) {
-            setExecutionPhase(st.phase)
-          }
-        }
-      } catch {
-        // 忽略轮询网络抖动
-      }
-    }, 2000)
     let result
     try {
       result = await submitCreation({
@@ -194,7 +182,6 @@ export async function submitFilmCorrection(
         ...skillRequestField(getSkillChoice(effectiveSid)),
       }, (job)=>setExecutionPhase(job.phase))
     } finally {
-      window.clearInterval(phasePollTimer)
       setExecutionPhase('')
     }
     if (targetedCorrection) {

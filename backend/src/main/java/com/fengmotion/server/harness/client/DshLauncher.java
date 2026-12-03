@@ -75,7 +75,7 @@ public class DshLauncher {
                 plugin != null && java.nio.file.Files.isRegularFile(plugin.resolve("index.js")));
         Path overlay = null;
         if (plugin != null) {
-            overlay = writePluginOverlay(plugin);
+            overlay = resolvePluginOverlay(plugin);
             if (overlay != null) {
                 command.add("--patch");
                 command.add(overlay.toString());
@@ -98,47 +98,52 @@ public class DshLauncher {
         apiUrl.applyTo(environment);
         applyBundledFfmpeg(environment);
 
-        Path createdOverlay = overlay;
+        Process process = builder.start();
         try {
-            Process process = builder.start();
-            try {
-                return new DshProcess(process, false, () -> deleteQuietly(createdOverlay));
-            } catch (IOException | RuntimeException failure) {
-                com.fengmotion.server.common.ProcessOutput.terminate(process);
-                throw failure;
-            }
+            return new DshProcess(process, false);
         } catch (IOException | RuntimeException failure) {
-            deleteQuietly(createdOverlay);
+            com.fengmotion.server.common.ProcessOutput.terminate(process);
             throw failure;
         }
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<Path, Path> PLUGIN_OVERLAYS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /**
-     * 生成一个临时 patch 文件，把流式插件插入组合。
-     *
-     * <p>每次启动都重建：内容只有两行，重建成本远低于维护「文件是否过期」的判断。
-     * 写失败时返回 null 并继续启动——流式是增强能力，缺了它仍应能正常对话。</p>
+     * 解析并缓存一份可复用的流式插件 patch 文件（按规范化插件入口路径去重），
+     * 避免每次启动 DSH 都新建并删除临时文件；JVM 退出时由 {@code deleteOnExit()} 自动清理。
      *
      * @param pluginDir 插件目录（含 index.js）
-     * @return 临时 patch 路径；失败时 null
+     * @return 可复用的 patch 路径；失败时 null
      */
-    private Path writePluginOverlay(Path pluginDir) {
-        Path entry = pluginDir.resolve("index.js");
+    private Path resolvePluginOverlay(Path pluginDir) {
+        Path entry = pluginDir.resolve("index.js").toAbsolutePath().normalize();
         if (!java.nio.file.Files.isRegularFile(entry)) {
             return null;
         }
-        try {
-            Path overlay = java.nio.file.Files.createTempFile("fengmotion-stream-", ".patch.yml");
-            String content = """
-                    - insert:
-                        - id: fengmotion-stream
-                          name: "%s"
-                    """.formatted(entry.toAbsolutePath());
-            java.nio.file.Files.writeString(overlay, content, java.nio.charset.StandardCharsets.UTF_8);
-            return overlay;
-        } catch (IOException failure) {
-            return null;
+        Path cached = PLUGIN_OVERLAYS.get(entry);
+        if (cached != null && java.nio.file.Files.isRegularFile(cached)) {
+            return cached;
         }
+        return PLUGIN_OVERLAYS.compute(entry, (key, existing) -> {
+            if (existing != null && java.nio.file.Files.isRegularFile(existing)) {
+                return existing;
+            }
+            try {
+                Path overlay = java.nio.file.Files.createTempFile("fengmotion-stream-", ".patch.yml");
+                overlay.toFile().deleteOnExit();
+                String content = """
+                        - insert:
+                            - id: fengmotion-stream
+                              name: "%s"
+                        """.formatted(key);
+                java.nio.file.Files.writeString(overlay, content, java.nio.charset.StandardCharsets.UTF_8);
+                return overlay;
+            } catch (IOException failure) {
+                return null;
+            }
+        });
     }
 
     private static void deleteQuietly(Path path) {

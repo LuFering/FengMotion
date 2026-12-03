@@ -4,6 +4,10 @@
 
 ## 未发布
 
+- 二轮深度对标 T3 Code 完成 5 项底层治理：
+  - **Claude Code 创作权限与常驻热进程池**：创作模式启用 `--permission-mode bypassPermissions` 并允许非提问类工具 `control_request` 执行，同时补齐 `claudePool` 常驻热复用，连续多轮免冷启握手。
+  - **三引擎协议级真取消**：新增 `ActiveProcessRegistry`，打通 `CreationJobs.cancel` 与 `ChatStreamService.stop` 到 DSH（`session/cancel`）、Codex（`turn/interrupt`）与 Claude Code（`interrupt`）的真实协议中断及宽限期强停，杜绝「界面停了、子进程仍在空跑」与 Claude 主动取消误触发 `--resume` 回退重跑。
+  - **清理冗余轮询、假通用工作流与死劫持分支**：移除 `submitFilmCorrection` 重复定时器、`directorWorkflowDispatch` 每次发消息伪造「通用创作工作流」文档并整库 flush、`sendToServerSteps`/`useWorkbenchSubmit` 不可达的 `routed` 劫持分支与 `修改目标：` 模板前缀、`useWorkbenchDirectorFlow` 强制抢焦点，以及 `DshLauncher` 每次启动反复建删临时 overlay 文件。
 - 全面对标 T3 Code 完成三批架构收敛：
   - **直接工作 + 统一原生会话**：自然创作与普通聊天「只提问（Plan）」统一直接在真实项目目录运行（配合开工前基线快照安全网，只读违约/失败/取消自动一键还原），彻底打通提问与修改共用的持久原生会话记忆；同时解除前端 `target_required` 对输入框的硬锁拦截。
   - **大幅减负与去静默套娃**：项目 `AGENTS.md` 瘦身至高信噪比 `v22`（篇幅缩减超 60%）；清理外部技能下的 `FIRST_ROUND_NOTE` 正则强插、`decisions.md` 检索考勤打卡、后端 `RequirementChecks`/`RenderCheck`/`FrameAudit` 静默多轮回灌重跑以及 `library.mjs` 警察式时间戳拦截。

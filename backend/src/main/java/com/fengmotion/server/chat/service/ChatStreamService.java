@@ -273,7 +273,11 @@ public class ChatStreamService {
         }
         stoppedTurns.put(sessionId, System.currentTimeMillis());
         LOG.info("stop requested: session={} alive={}", sessionId, process.isAlive());
-        process.close();
+        // 优先走协议级优雅中断（DSH session/cancel、Codex turn/interrupt、Claude interrupt），
+        // 宽限 350ms 未收尾再由 ActiveProcessRegistry 强关进程；未登记的旧路径直接关闭进程。
+        if (!com.fengmotion.server.harness.client.ActiveProcessRegistry.cancel("chat:" + sessionId, 350L)) {
+            process.close();
+        }
         awaitTurnEnd(sessionId, process);
         return true;
     }
@@ -386,7 +390,8 @@ public class ChatStreamService {
                             if (runningTurns.putIfAbsent(sessionId, process) != null) throw new IllegalStateException("该会话已有正在执行的回复");
                             cleanupStopMark(sessionId);
                         },
-                        existingNative.map(com.fengmotion.server.creation.service.CreationAgentSessionStore.Binding::nativeSessionId).orElse(null));
+                        existingNative.map(com.fengmotion.server.creation.service.CreationAgentSessionStore.Binding::nativeSessionId).orElse(null),
+                        "chat:" + sessionId);
                 reply = result.answer();
                 nativeSid = result.sessionId();
             } else {
@@ -735,12 +740,29 @@ public class ChatStreamService {
                     attachments != null, images.size());
             String promptBody = (importHistory ? conversationHistory(sessionId) + "\n本轮要求：\n" : "")
                     + userText + sourceEditInstruction() + DshNarration.inlineFallback(cwdPath);
-            DshSdkSession.Outcome outcome = driver.prompt(
-                    harnessSessionId,
-                    promptBody,
-                    images,
-                    listener,
-                    turnBudget());
+            final DshSdkSession activeDriver = driver;
+            final String activeSid = harnessSessionId;
+            final DshProcess activeProc = process;
+            final com.fengmotion.server.harness.client.DshSessionPool.Lease activeLease = poolLease;
+            DshSdkSession.Outcome outcome;
+            try (var cancelReg = com.fengmotion.server.harness.client.ActiveProcessRegistry.register(
+                    "chat:" + sessionId,
+                    () -> activeDriver.cancel(activeSid),
+                    () -> {
+                        if (activeLease != null && sessionPool != null) sessionPool.discard(activeLease);
+                        else activeProc.close();
+                    })) {
+                outcome = driver.prompt(
+                        harnessSessionId,
+                        promptBody,
+                        images,
+                        listener,
+                        turnBudget());
+            } catch (Exception cancelCloseIgnored) {
+                if (cancelCloseIgnored instanceof IOException io) throw io;
+                if (cancelCloseIgnored instanceof RuntimeException re) throw re;
+                throw new IOException(cancelCloseIgnored.getMessage(), cancelCloseIgnored);
+            }
 
             if (outcome.failed()) {
                 rollbackSourceEdit();

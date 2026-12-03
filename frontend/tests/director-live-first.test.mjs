@@ -115,10 +115,7 @@ test('dispatchToMultiStepWorkflow 选中外部多步技能时只同步绑定工�
         calls.push(['syncBySkill', sid])
         return { workflowId: 'wf-1', workflowName: 'music-mv工作流', skillId: sid, name: 'music-mv', source: 'x', commitSha: 'a', skillPath: 'SKILL.md', packageId: 'pkg', boundAt: '', integrationRevision: 6 }
       },
-      getWorkflow: async () => { throw new Error('chat entry should not force single-step ledger lock') },
       getCandidate: async () => null,
-      run: async () => { throw new Error('chat entry should not hijack into POST /skill-workflow/run') },
-      ensureGenericWorkflow: async () => { calls.push(['generic']); return undefined },
     },
   })
   assert.equal(result.routed, false)
@@ -127,8 +124,8 @@ test('dispatchToMultiStepWorkflow 选中外部多步技能时只同步绑定工�
   assert.deepEqual(calls, [['syncBySkill', 'pkg.music']])
 })
 
-test('dispatchToMultiStepWorkflow 未选技能或切回自动/不用技能时解绑技能并绑定通用工作流；内置技能绑定自身工作流；不劫持局部框选', async () => {
-  // 1. 此前绑过技能、现切回 auto → 解绑旧技能并绑定通用工作流
+test('dispatchToMultiStepWorkflow 未选技能或切回自动/不用技能时只解绑且不伪造通用工作流；内置技能绑定自身工作流；不劫持局部框选', async () => {
+  // 1. 此前绑过技能、现切回 auto → 仅解绑旧技能，不再造假通用工作流文档
   const autoCalls = []
   const autoRes = await directorDispatch.dispatchToMultiStepWorkflow({
     projectId: 'p1',
@@ -137,17 +134,14 @@ test('dispatchToMultiStepWorkflow 未选技能或切回自动/不用技能时解
     deps: {
       getBinding: async () => ({ workflowId: 'wf-old', workflowName: '旧工作流', skillId: 'pkg.music', name: 'music-mv', source: 'x', commitSha: 'a', skillPath: 'SKILL.md', packageId: 'pkg', boundAt: '', integrationRevision: 6 }),
       syncBySkill: async (_pid, sid) => { autoCalls.push(['syncBySkill', sid]); return null },
-      getWorkflow: async () => { throw new Error('should not query skill workflow') },
       getCandidate: async () => null,
-      run: async () => { throw new Error('should not run step') },
-      ensureGenericWorkflow: async (pid) => { autoCalls.push(['generic', pid]); return { id: 'wf-gen', revision: 1, nodeId: 'prompt', runId: 'r1' } },
     },
   })
   assert.equal(autoRes.routed, false)
-  assert.equal(autoRes.workflow?.id, 'wf-gen')
-  assert.deepEqual(autoCalls, [['syncBySkill', null], ['generic', 'p1']])
+  assert.equal(autoRes.workflow, undefined)
+  assert.deepEqual(autoCalls, [['syncBySkill', null]])
 
-  // 2. inherit 且项目未绑定任何技能 → 绑定通用工作流，绝不把 "inherit" 当技能 ID
+  // 2. inherit 且项目未绑定任何技能 → 直接返回 { routed: false }，绝不把 "inherit" 当技能 ID，也不造假通用工作流
   const inheritCalls = []
   const inheritRes = await directorDispatch.dispatchToMultiStepWorkflow({
     projectId: 'p2',
@@ -156,15 +150,12 @@ test('dispatchToMultiStepWorkflow 未选技能或切回自动/不用技能时解
     deps: {
       getBinding: async () => null,
       syncBySkill: async (_pid, sid) => { inheritCalls.push(['syncBySkill', sid]); return null },
-      getWorkflow: async () => { throw new Error('none') },
       getCandidate: async (_pid, sid) => { inheritCalls.push(['candidate', sid]); return null },
-      run: async () => { throw new Error('none') },
-      ensureGenericWorkflow: async (pid) => { inheritCalls.push(['generic', pid]); return { id: 'wf-gen-2', revision: 1, nodeId: 'prompt', runId: 'r2' } },
     },
   })
   assert.equal(inheritRes.routed, false)
-  assert.equal(inheritRes.workflow?.id, 'wf-gen-2')
-  assert.deepEqual(inheritCalls, [['candidate', null], ['generic', 'p2']])
+  assert.equal(inheritRes.workflow, undefined)
+  assert.deepEqual(inheritCalls, [['candidate', null]])
 
   // 3. 选中内置技能（integrationRevision 为 null）→ 绑定内置技能工作流并交由 AI 执行
   const builtinRes = await directorDispatch.dispatchToMultiStepWorkflow({
@@ -174,30 +165,25 @@ test('dispatchToMultiStepWorkflow 未选技能或切回自动/不用技能时解
     deps: {
       getBinding: async () => null,
       syncBySkill: async (_pid, sid) => ({ workflowId: 'wf-builtin', workflowName: '音乐短片工作流', skillId: sid, name: '音乐短片', source: 'builtin', commitSha: 'b', skillPath: 'SKILL.md', packageId: 'builtin', boundAt: '', integrationRevision: null }),
-      getWorkflow: async () => { throw new Error('no multi-step ledger') },
       getCandidate: async () => null,
-      run: async () => { throw new Error('no step run') },
-      ensureGenericWorkflow: async () => undefined,
     },
   })
   assert.equal(builtinRes.routed, false)
   assert.equal(builtinRes.workflow?.id, 'wf-builtin')
 
-  // 4. 确认点发修改意见 → 原样传用户文字重做当前步，不做正则猜测；局部框选直接放行
+  // 4. 局部框选直接放行
   const local = await directorDispatch.dispatchToMultiStepWorkflow({
     projectId: 'p1',
     text: '把这里改亮',
     hasLocalTarget: true,
     deps: {
-      getBinding: async () => null,
-      syncBySkill: async () => null,
-      getWorkflow: async () => { throw new Error('should skip') },
-      getCandidate: async () => null,
-      run: async () => { throw new Error('should skip') },
-      ensureGenericWorkflow: async () => undefined,
+      getBinding: async () => { throw new Error('should skip') },
+      syncBySkill: async () => { throw new Error('should skip') },
+      getCandidate: async () => { throw new Error('should skip') },
     },
   })
   assert.equal(local.routed, false)
+  assert.equal(local.workflow, undefined)
 })
 
 test('DirectorStagePanel 在分幕中间态（needs_input）有实时工程时展示「看实时画面」与「继续第 N 步」', () => {
