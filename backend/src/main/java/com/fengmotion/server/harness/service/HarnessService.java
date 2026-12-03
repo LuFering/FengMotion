@@ -38,6 +38,19 @@ public class HarnessService {
 
     /** 上次探测结果。 */
     private volatile Probe cached;
+    /** DSH 探测单飞锁，避免首页并发请求同时重复 spawn dsh 子进程。 */
+    private final Object dshProbeLock = new Object();
+    /** 三引擎并行探测守护线程池，冷启/缓存过期时耗时由 t1+t2+t3 降为 max(t1,t2,t3)。 */
+    private final java.util.concurrent.ExecutorService probeExecutor = java.util.concurrent.Executors.newFixedThreadPool(3, r -> {
+        Thread t = new Thread(r, "fm-harness-probe");
+        t.setDaemon(true);
+        return t;
+    });
+
+    @jakarta.annotation.PreDestroy
+    void shutdownProbeExecutor() {
+        probeExecutor.shutdownNow();
+    }
 
     /**
      * 引擎探测结果。
@@ -79,18 +92,27 @@ public class HarnessService {
                 .isAfter(Instant.now())) {
             return current;
         }
-        Probe fresh = doProbe();
-        cached = fresh;
-        return fresh;
+        synchronized (dshProbeLock) {
+            Probe recheck = cached;
+            if (recheck != null && recheck.cachedAt()
+                    .plus(Duration.ofMillis(properties.getProbeCacheMs()))
+                    .isAfter(Instant.now())) {
+                return recheck;
+            }
+            Probe fresh = doProbe();
+            cached = fresh;
+            return fresh;
+        }
     }
 
     /**
-     * 获取全部引擎描述。
-     *
-     * @return 只有一个元素的列表（当前只接 DSH）
+     * 获取全部引擎描述（三引擎并发探测，避免串行冷探叠满超时）。
      */
     public List<HarnessDescriptor> listDescriptors() {
-        return List.of(probe().descriptor(), nativeHarnesses.probe("codex").descriptor(), nativeHarnesses.probe("claude").descriptor());
+        var dshFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> probe().descriptor(), probeExecutor);
+        var codexFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> nativeHarnesses.probe("codex").descriptor(), probeExecutor);
+        var claudeFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> nativeHarnesses.probe("claude").descriptor(), probeExecutor);
+        return List.of(dshFuture.join(), codexFuture.join(), claudeFuture.join());
     }
 
     /**

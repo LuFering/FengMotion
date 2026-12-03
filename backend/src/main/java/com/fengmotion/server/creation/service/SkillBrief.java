@@ -176,7 +176,15 @@ public final class SkillBrief {
      * @return 实际可读的技能
      */
     public static Plan install(Plan plan, Path workspace, SkillCatalog catalog) {
-        if (plan.workflowBinding() != null) replaceLegacyGuide(workspace, plan);
+        return install(plan, workspace, catalog, false);
+    }
+
+    /**
+     * 把清单里的技能原文复制进工作目录。{@code directWorkspace=true} 时工作在真实项目根目录，
+     * 绝不覆写项目根目录原有的 {@code skill-guide.md}（仅隔离副本模式才临时替换）。
+     */
+    public static Plan install(Plan plan, Path workspace, SkillCatalog catalog, boolean directWorkspace) {
+        if (!directWorkspace && plan.workflowBinding() != null) replaceLegacyGuide(workspace, plan);
         if (plan.listed().isEmpty() || catalog == null) return plan;
         boolean mandatory = plan.chosen() != null;
         List<SkillCatalog.AvailableSkill> ok = new ArrayList<>();

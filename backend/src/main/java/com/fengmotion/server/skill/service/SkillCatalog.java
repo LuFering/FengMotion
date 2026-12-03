@@ -225,8 +225,67 @@ public class SkillCatalog {
         Path slugDir = skillsRoot.resolve(skill.slug()).normalize();
         if (!slugDir.startsWith(skillsRoot)) return Optional.empty();
         Files.createDirectories(skillsRoot);
+        // 直接工作模式下技能包按版本戳幂等复用，内容未变时跳过整包删拷（对标 T3 Code 零冗余拷贝）
+        String stamp = packageStamp(pkg, skill, pkgRoot);
+        Path targetEntry = slugDir.resolve(skill.skillPath()).normalize();
+        if (isStampFresh(skillsRoot, skill.slug(), stamp)
+                && Files.isDirectory(slugDir, LinkOption.NOFOLLOW_LINKS)
+                && targetEntry.startsWith(slugDir)
+                && Files.isRegularFile(targetEntry, LinkOption.NOFOLLOW_LINKS)
+                && Files.isReadable(targetEntry)) {
+            return Optional.of(PROJECT_DIR.resolve(skill.slug()));
+        }
         copyWholePackage(pkgRoot, slugDir);
+        writeStampQuietly(skillsRoot, skill.slug(), stamp);
         return Optional.of(PROJECT_DIR.resolve(skill.slug()));
+    }
+
+    private static final String STAMPS_DIR = ".stamps";
+
+    /** 对源包做轻量元数据摘要（文件数、总字节、最新 mtime，0 文件读取/拷贝），任一文件增删改或出现符号链接即自动失效重拷。 */
+    private static String packageStamp(SkillPackage pkg, AvailableSkill skill, Path pkgRoot) {
+        long count = 0L;
+        long totalBytes = 0L;
+        long maxMtime = 0L;
+        try (var walk = Files.walk(pkgRoot)) {
+            for (Path file : (Iterable<Path>) walk::iterator) {
+                Path rel = pkgRoot.relativize(file);
+                if (rel.toString().isEmpty()) continue;
+                boolean skipDir = false;
+                for (Path part : rel) if (SKIP_DIRS.contains(part.toString())) { skipDir = true; break; }
+                if (skipDir) continue;
+                if (Files.isSymbolicLink(file)) return "dirty-symlink-" + System.nanoTime();
+                count++;
+                if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    totalBytes += Files.size(file);
+                }
+                long mt = Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toMillis();
+                if (mt > maxMtime) maxMtime = mt;
+            }
+        } catch (IOException ignored) {
+            return "dirty-io-" + System.nanoTime();
+        }
+        return pkg.id() + "|" + pkg.commitSha() + "|" + skill.skillPath() + "|" + count + "|" + totalBytes + "|" + maxMtime;
+    }
+
+    private static boolean isStampFresh(Path skillsRoot, String slug, String expected) {
+        Path stampFile = skillsRoot.resolve(STAMPS_DIR).resolve(slug + ".stamp");
+        if (!Files.isRegularFile(stampFile, LinkOption.NOFOLLOW_LINKS)) return false;
+        try {
+            return expected.equals(Files.readString(stampFile, StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    private static void writeStampQuietly(Path skillsRoot, String slug, String value) {
+        try {
+            Path dir = skillsRoot.resolve(STAMPS_DIR);
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve(slug + ".stamp"), value, StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+            // 版本戳写失败不影响本次技能可读性，下次退回正常复制
+        }
     }
 
     /* ── 内部 ─────────────────────────────────────────────────────── */

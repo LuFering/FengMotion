@@ -4,6 +4,10 @@
 
 ## 未发布
 
+- 五轮收口对标 T3 Code 完成最后 3 项优化：
+  - **三引擎并发探测与单飞锁**：`HarnessService.listDescriptors()` 并行探测 DSH / Codex / Claude 并为 DSH `probe()` 增加单飞锁，消除冷启串行叠加耗时与并发重复 spawn。
+  - **技能包版本戳幂等复用与保护原指引**：`SkillCatalog.copyInto` 按源包轻量元数据版本戳复用已复制目录（源包未变时 0 次整包拷盘）；直接工作模式下 `SkillBrief.install` 不再覆写项目根目录原有 `skill-guide.md`。
+  - **实时预览隐藏停心跳**：`useLivePreview.ts` 在窗口隐藏/最小化时停止 2 分钟保活心跳，恢复后端预览进程 10 分钟空闲回收，切回前台自动恢复。
 - 四轮收口对标 T3 Code 完成最后 4 项深层治理：
   - **Plan（只提问）协议级只读权限**：`ChatStreamService` 提问模式向 Claude Code 传 `--permission-mode plan`（拒绝非提问写/执行工具），向 Codex 传 `sandbox: "read-only"` + `collaborationMode: plan`，热进程池按权限模式严格隔离。
   - **长任务 SSE 持续推流不假死**：`CreationProgressStore` 内存快照上限提升至 120k 正文 / 160k 思考 / 300 工具调用，且触顶后继续向在线 SSE 订阅者透传最新 delta。

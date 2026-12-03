@@ -6,6 +6,16 @@
 
 ## 当前状态
 
+### 2026-12-03 · 五轮收口对标 T3 Code：三引擎并发探测 + 技能包版本戳零冗余拷贝 + 预览隐藏停心跳
+
+- 架构收敛目标：完成第五轮收口的最后 3 项优化——消除 `HarnessService` 串行冷探三引擎导致的启动/首页卡顿与并发重复探测、解决直接工作模式下每轮续话重复整包拷盘和覆写原项目 `skill-guide.md`，以及让隐藏/最小化窗口停止 2 分钟保活心跳以恢复后端预览空闲回收。
+- 源码已改：
+  - **三引擎并发探测与单飞锁**：`HarnessService.listDescriptors()` 改为 3 路 `CompletableFuture.supplyAsync` 并发探测 DSH / Codex / Claude（守护线程池 + `@PreDestroy` 释放），并为 `HarnessService.probe()` 加单飞锁防止首页并发请求雪崩重复 spawn `dsh`。
+  - **技能包版本戳幂等复用与保护原 `skill-guide.md`**：`SkillCatalog.copyInto` 对源包生成轻量元数据版本戳（`.fengmotion/skills/.stamps/<slug>.stamp`，含包 ID、commit、文件数、总字节数与最新 `mtime`），源包未变时直接复用已有目录 0 次拷盘、任一文件变更或异常自动失效重拷；`SkillBrief.install` 区分 `directWorkspace`（`SourceDraftService` 透传 `direct`），直接工作模式下不再覆写项目根目录已有 `skill-guide.md`。补充 `SkillCatalogCopyIntoTest` 幂等复用断言。
+  - **实时预览隐藏停心跳**：`useLivePreview.ts` 在 `document.hidden` 时跳过 2 分钟保活心跳，监听 `visibilitychange` 切回前台立即恢复连接。
+- 已通过：后端 10 组定向回归（`HarnessApiTest`、`SkillCatalogCopyIntoTest`、`ProjectWorkflowBindingServiceTest`、`SourceDraftServiceTest`、`SkillWorkflowServiceTest`、`NativeHarnessesTest`、`ActiveProcessRegistryTest`、`DshSessionPoolTest`、`CreationProgressStoreTest`、`ModuleLayoutTest`）73/73 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 error，1 条 `useLivePreview.ts` 既有非本次改动 `exhaustive-deps` 提示）、6 组单测（`r4-a-creation-turn`、`director-live-first`、`r5-f3-send-scope`、`question-form-tool`、`assistant-turn`、`send-request`）48/48 与 `vite build` 通过。
+- 未验证边界与部署状态：后端全量 `mvn test`、前端全量历史单测与重启桌面端实机多轮验证（三引擎并发首探耗时、续轮 0 拷贝与最小化窗口空闲回收预览进程）均未执行；Linux 桌面安装（JAR SHA-256 `7625f3480894df8eb55fcfb4b6c79b0e0820b627a6a62ebb49bed86ce594e980`、`dist` 4055 个文件）已零删除备份同步并全量核对 SHA-256，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 四轮收口对标 T3 Code：Plan 协议级只读权限 + 长任务 SSE 不停推 + 引擎探测长缓存/限窗历史 + 项目页空闲零轮询
 
 - 架构收敛目标：完成第四轮收口排查定位出的最后 4 项实质偏差——让「只提问（Plan）」模式在协议层而非仅事后快照上实现真只读、彻底解决长任务触发快照上限后 SSE 静默停推的隐患、消除每分钟同步冷启探测子进程与无上限会话历史扫描，并清掉项目列表页空闲轮询与 `useUnsavedReplies` 本地存储残留。

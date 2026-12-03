@@ -118,6 +118,14 @@ class SkillCatalogCopyIntoTest {
         assertEquals(slugRoot, copyRoot, "返回的副本根就是 .fengmotion/skills/<slug>");
         // 冻结语义：技能入口是 副本根.resolve(skill.skillPath())，与返回路径是同一个整包。
         assertTrue(Files.isRegularFile(copyRoot.resolve(imported().skillPath())));
+
+        // 幂等复用验证：源包未变化时再次 copyInto 直接命中版本戳，不重写目录（保持原 inode / mtime）
+        var entryFile = copyRoot.resolve(imported().skillPath());
+        var firstMtime = Files.getLastModifiedTime(entryFile);
+        Thread.sleep(20);
+        Path second = catalog.copyInto(workspace, imported()).orElseThrow();
+        assertEquals(relative, second);
+        assertEquals(firstMtime, Files.getLastModifiedTime(entryFile), "未变更技能包应复用已有副本，避免每轮重复整包拷盘");
         assertTrue(Files.readString(copyRoot.resolve(imported().skillPath())).contains("../shared/tokens.css"));
         assertTrue(Files.isReadable(copyRoot.resolve("shared/tokens.css")), "../shared 同级目录可读");
         assertTrue(Files.isRegularFile(copyRoot.resolve("skills/other/SKILL.md")), "子目录技能也保留");

@@ -85,7 +85,7 @@ public class SourceDraftService {
             /* 技能原文整目录只读放进副本 .fengmotion/skills/（不进指纹、不写回）；先解出接入说明，
                以便判断是否为 native-page 工作流（决定上传素材描述是否注入 Remotion 强指令）。 */
             var skillPlan = SkillBrief.recommend(
-                    SkillBrief.install(plannedSkill, workspace.path(), skills),
+                    SkillBrief.install(plannedSkill, workspace.path(), skills, direct),
                     instruction, resources);
             var integration=installIntegration(skillPlan,workspace.path());
             boolean nativePage = integration != null && "native-page".equals(integration.spec().path("execution").asText(""));

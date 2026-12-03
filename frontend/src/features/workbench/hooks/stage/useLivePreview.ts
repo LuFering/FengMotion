@@ -128,8 +128,20 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
       setConn({ key: connKey, url: null, message })
     })
     void start()
-    const timer = window.setInterval(() => { void start() }, HEARTBEAT_MS)
-    return () => { alive = false; window.clearInterval(timer) }
+    // 窗口隐藏/最小化时停止 2 分钟保活心跳，让后端 10 分钟空闲回收生效；切回前台立即恢复连接
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      void start()
+    }, HEARTBEAT_MS)
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden) void start()
+    }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [connKey, devUrl])
 
   const current = conn && conn.key === connKey ? conn : null
