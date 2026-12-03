@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
 import type * as React from 'react'
 import { Button } from '@/shared/ui/button'
 import { studioHttpApi } from '@/api'
@@ -65,15 +65,27 @@ const UserBubbleRow = memo(function UserBubbleRow({ m }: { m: ChatMessage }) {
 export function ConversationThread({ activeIsServer, activeMessagesLoaded, activeThread, agentPhase, entryNote, getRoundOutcome, messages, pending, pendingStartedAt, projectPending, props, replyNote, replySaveRetry, retryLastRound, retryMessages, retrySaveReply, retrySync, send, sessionDraft, setEntryNote, setReplyNote, startCreationFromEmpty, startServerReply, unfinishedReply, userMessages }: ConversationThreadProps) {
   /* 创作任务回合与流式回复同一套条目：运行中占位与最终回复同 key，原地过渡 */
   const creation = useCreationTurns(activeThread?.projectId, props.activeSessionId)
+  const prevRunningReqRef = useRef<string | null>(null)
+  const reloadSessionMessages = props.threads.loadMessages
+  useEffect(() => {
+    const curReq = creation.running?.requestId ?? null
+    const prevReq = prevRunningReqRef.current
+    prevRunningReqRef.current = curReq
+    // 创作任务从运行态进入终态（包含用户点击停止）：立即强拉服务端消息，确保已落盘的停止/完成过程无缝接管
+    if (prevReq && prevReq !== curReq && activeIsServer && props.activeSessionId) {
+      void reloadSessionMessages(props.activeSessionId, { force: true })
+    }
+  }, [creation.running?.requestId, activeIsServer, props.activeSessionId, reloadSessionMessages])
   const items = buildThreadItems(messages, creation.turnOf, (turn, user): ChatMessage => {
     const live = creation.liveProgressOf(turn)
     return {
       id: `turn-${user.id}`,
       role: 'ai',
-      /* Agent 结束后进入渲染：实时过程已清空、回复还没出来，用已存下的叙述接着显示，不让对话变空 */
-      text: creation.progressOf(turn) ?? turn.reply ?? (turn.running ? turn.narration : null) ?? '',
+      /* 运行中、渲染期或刚停止（会话消息尚未拉回前）都保留已产出的过程叙述，绝不让对话变空 */
+      text: creation.progressOf(turn) ?? turn.reply ?? turn.narration ?? '',
       ...(live?.toolCalls?.length ? { executedTools: live.toolCalls } : {}),
       ...(live?.reasoningSegments?.length ? { thinkingSegments: live.reasoningSegments } : {}),
+      ...(turn.cancelled ? { stopped: true } : {}),
       taskId: user.id,
       projectId: activeThread?.projectId ?? undefined,
       sessionId: props.activeSessionId ?? undefined,

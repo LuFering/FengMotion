@@ -565,6 +565,11 @@ public class ProjectCreationService {
 
     private SavedReply recordAssistantReply(String sessionId, String userMessageId, String requestId, String reply,
                                             JsonNode render) {
+        return recordAssistantReply(sessionId, userMessageId, requestId, reply, render, false);
+    }
+
+    private SavedReply recordAssistantReply(String sessionId, String userMessageId, String requestId, String reply,
+                                            JsonNode render, boolean preserveOffsets) {
         if (sessionId == null || sessionId.isBlank() || reply == null || reply.isBlank()) {
             return new SavedReply(false, null);
         }
@@ -575,7 +580,7 @@ public class ProjectCreationService {
             if (progressStore != null && requestId != null && !requestId.isBlank()) {
                 var rawTrace = progressStore.peekFinishedTrace(requestId);
                 if (rawTrace != null) {
-                    var trace = rawTrace.forFinalReply();
+                    var trace = preserveOffsets ? rawTrace.forInterruptedTurn(reply.length()) : rawTrace.forFinalReply();
                     if (trace.toolCalls() != null && !trace.toolCalls().isEmpty()) {
                         toolCalls = TRACE_JSON.valueToTree(trace.toolCalls());
                     }
@@ -801,16 +806,39 @@ public class ProjectCreationService {
                 }
             }
             if(com.fengmotion.server.project.service.SceneCommitVerifier.uncertain(failure)) throw failure;
-            // Agent 已写完回复、之后出片失败：回复照样存进会话并标明「这一轮没出片」，历史里这一轮才有据可查。
-            // reply 为 null 说明 Agent 本身没完成，不存（错误信息不当作助手回复）。
-            if(!draftOnly && reply!=null) {
-                boolean cancelled = failure instanceof ApiException api && "creation_cancelled".equals(api.getCode());
-                String note = cancelled ? "制作已取消，这一轮没有出片。"
-                        : "出片失败：" + (failure.getMessage() == null ? "渲染没有完成" : failure.getMessage());
+            boolean cancelled = (failure instanceof ApiException api && "creation_cancelled".equals(api.getCode()))
+                    || CreationCancellation.isCancelled()
+                    || Thread.currentThread().isInterrupted();
+            // 无论草稿还是整片：只要已产出正式回复、过程叙述或思考/工具轨迹，取消或中途失败时都把已发生过程原子落盘，
+            // 对标 T3 Code：点击「停止」后此前所有思考、工具调用与阶段说明完整保留，不从会话里蒸发。
+            String partialNarration = (progressStore != null && requestId != null && !requestId.isBlank())
+                    ? progressStore.peekFinished(requestId) : null;
+            var partialTrace = (progressStore != null && requestId != null && !requestId.isBlank())
+                    ? progressStore.peekFinishedTrace(requestId) : null;
+            boolean hasTrace = partialTrace != null
+                    && ((partialTrace.toolCalls() != null && !partialTrace.toolCalls().isEmpty())
+                        || (partialTrace.reasoningSegments() != null && !partialTrace.reasoningSegments().isEmpty()));
+            boolean hasPartialText = partialNarration != null && !partialNarration.isBlank();
+            boolean hasFinalReply = reply != null && !reply.isBlank();
+            if (hasFinalReply || (cancelled && (hasPartialText || hasTrace)) || (!cancelled && (hasPartialText || hasTrace))) {
+                String persistedReply = hasFinalReply
+                        ? reply
+                        : hasPartialText
+                            ? partialNarration
+                            : (cancelled ? "已停止本轮制作。" : "本轮制作中途中断。");
+                boolean preserveOffsets = !hasFinalReply;
+                String state = cancelled ? "cancelled" : "failed";
+                String note = cancelled
+                        ? "制作已停止，此前产生的过程记录与已写入的工程更改均已保留。"
+                        : (!draftOnly && hasFinalReply
+                            ? "出片失败：" + (failure.getMessage() == null ? "渲染没有完成" : failure.getMessage())
+                            : "制作中途失败：" + (failure.getMessage() == null ? "执行未完成" : failure.getMessage()));
                 try {
-                    if(recordAssistantReplyToSession(sessionId, userMessageId, requestId, reply,
-                            renderConclusion("failed", null, null, note))) markSessionSaved(requestId);
-                } catch(RuntimeException saveFailure) {
+                    if (recordAssistantReply(sessionId, userMessageId, requestId, persistedReply,
+                            renderConclusion(state, null, null, note), preserveOffsets).saved()) {
+                        markSessionSaved(requestId);
+                    }
+                } catch (RuntimeException saveFailure) {
                     failure.addSuppressed(saveFailure);
                 }
             }

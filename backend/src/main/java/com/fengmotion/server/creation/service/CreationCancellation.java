@@ -15,9 +15,13 @@ final class CreationCancellation {
         return new Scope(previous);
     }
 
-    static void requireRunning() {
+    static boolean isCancelled() {
         var cancellation = CURRENT.get();
-        if (Thread.currentThread().isInterrupted() || (cancellation != null && cancellation.getAsBoolean())) {
+        return Thread.currentThread().isInterrupted() || (cancellation != null && cancellation.getAsBoolean());
+    }
+
+    static void requireRunning() {
+        if (isCancelled()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "creation_cancelled", "创作已中断，候选未应用");
         }
     }

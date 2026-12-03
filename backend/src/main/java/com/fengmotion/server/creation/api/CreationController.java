@@ -58,6 +58,7 @@ public class CreationController {
         SseEmitter emitter = new SseEmitter(30L * 60L * 1000L);
         AtomicBoolean closed = new AtomicBoolean(false);
         final AutoCloseable[] subHolder = new AutoCloseable[1];
+        final Thread[] senderHolder = new Thread[1];
         // 有界异步派发队列：慢客户端/网络阻塞不会卡死底层 Agent 事件读取线程
         var queue = new java.util.concurrent.LinkedBlockingQueue<CreationProgressStore.StreamEvent>(512);
         Runnable cleanup = () -> {
@@ -67,12 +68,28 @@ public class CreationController {
                 try { sub.close(); } catch (Exception ignored) { }
             }
             queue.clear();
+            Thread worker = senderHolder[0];
+            if (worker != null && worker != Thread.currentThread()) {
+                worker.interrupt();
+            }
         };
         emitter.onCompletion(cleanup);
         emitter.onTimeout(() -> { cleanup.run(); try { emitter.complete(); } catch (RuntimeException ignored) { } });
         emitter.onError(ignored -> cleanup.run());
-        Thread sender = Thread.ofVirtual().name("creation-sse-sender").start(() -> {
+        subHolder[0] = creationProgress.subscribe(projectId, sessionId, lastEventId, event -> {
+            if (closed.get()) return;
+            if (!queue.offer(event)) {
+                // 队列满时优先丢弃旧增量保留终态 done/snapshot，避免背压阻塞 Agent 线程
+                if ("done".equals(event.type()) || "snapshot".equals(event.type())) {
+                    queue.poll();
+                    queue.offer(event);
+                }
+            }
+        });
+        senderHolder[0] = Thread.ofVirtual().name("creation-sse-sender").start(() -> {
             try {
+                // 让控制器线程先返回 SseEmitter 并完成 Servlet startAsync()，避免初始化竞态触发 Cannot start async: [ERROR]
+                Thread.sleep(15);
                 while (!closed.get()) {
                     CreationProgressStore.StreamEvent event = queue.poll(15, java.util.concurrent.TimeUnit.SECONDS);
                     if (closed.get()) break;
@@ -91,23 +108,14 @@ public class CreationController {
                 }
             } catch (IOException | IllegalStateException broken) {
                 cleanup.run();
-                try { emitter.complete(); } catch (RuntimeException ignored) { }
+                if (broken instanceof IOException) {
+                    try { emitter.complete(); } catch (RuntimeException ignored) { }
+                }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 cleanup.run();
             }
         });
-        subHolder[0] = creationProgress.subscribe(projectId, sessionId, lastEventId, event -> {
-            if (closed.get()) return;
-            if (!queue.offer(event)) {
-                // 队列满时优先丢弃旧增量保留终态 done/snapshot，避免背压阻塞 Agent 线程
-                if ("done".equals(event.type()) || "snapshot".equals(event.type())) {
-                    queue.poll();
-                    queue.offer(event);
-                }
-            }
-        });
-        emitter.onCompletion(() -> { cleanup.run(); sender.interrupt(); });
         return emitter;
     }
 

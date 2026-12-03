@@ -4,6 +4,11 @@
 
 ## 未发布
 
+- 修复实机 MV 制作测试暴露的 5 项流程、取消与工作台实时反馈问题：
+  - **解除后端对选定技能停点与画风的干扰**：命中外部技能流程（如 `music-mv`）时 `CreateAgentRunner` 不再强塞 Remotion `src/index.tsx` 交付判据，`CreationReferenceService` 将能力库检索与写实人物构图硬指令降级为按需辅助工具说明。
+  - **停止制作完整保留历史过程（对标 T3 Code）**：取消或中途失败时后端原子持久化已产出的过程叙述、思考段与工具调用轨迹（`render.state = "cancelled"`）；前端将 `cancelling` 纳入运行态、默认展开已停止轮次的思考与工具记录，并在结束瞬间自动回拉服务端消息避免过程蒸发。
+  - **工作台制作过程实时可见**：后端 `CreationProgressFrames` 扩展扫描 `styles/`、`review/`、`frames/` 与 `qa/char/` 等视觉自检目录；前端工作台监看区接入会话实时 SSE 进度流，无图阶段实时展示当前动作、步数、耗时与最新叙述，出图后即时铺满并附过程画廊。
+  - **修复创作 SSE 启动异步竞态**：`CreationController.creationProgressStream` 修复返回前抢先推流导致的 `Cannot start async: [ERROR]` 竞态与重复 `onCompletion` 覆盖，`ApiExceptionHandler` 对 `text/event-stream` 异常安全静默处理。
 - 统一前后端 SSE 断点续传与收尾高优先级稳定性缺陷：
   - **创作进度流支持 `Last-Event-ID` 断点回放与 `HttpClient` 统一接入**：后端 `CreationProgressStore`/`CreationController` 为创作 SSE 增加有界重放环与帧序号，前端 `creationTurnsStore` 替换裸 `EventSource` 为带 `Last-Event-ID` 与鉴权的 `HttpClient` 事件流，并限制缓存上限。
   - **消除任务流线程泄漏与渲染临时目录残留**：`TaskStreamController` 改用共享守护调度池替代每连接新建线程池；`RemotionRenderer` 启动时自动清扫超期残留 `/tmp/fengmotion-render-*`。

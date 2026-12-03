@@ -6,6 +6,17 @@
 
 ## 当前状态
 
+### 2026-12-03 · 实机 MV 测试 5 项缺陷集中修复（技能停点去冲突、SSE 竞态、停止保留过程与工作台实时动态）
+
+- 架构收敛目标：解决实机 `music-mv` 创作测试暴露的 5 项体验与架构断层——消除后端通用 Remotion 交付判据与强制能力库/写实构图指令对外部技能停点与画风的干扰、修复 `CreationController` SSE 启动异步竞态、对标 T3 Code 在用户点击「停止」后原子落盘并完整保留已发生的思考/工具/正文过程、并让制作期间右侧工作台实时展示 Agent 活动与 `styles/`、`qa/char/` 等过程画面。
+- 源码已改：
+  - **外部技能主流程保护与能力库去强制化**：`CreateAgentRunner.buildInstruction` 检测到本轮处于外部技能流程（`## 可用技能` / `## 技能接入说明`）时，不再强塞 Remotion `src/index.tsx` / `film.config.json` 交付判据，改为严格遵循所选技能步骤与停点规则；`CreationReferenceService.toolInstructions()` 移除「必须先双语查库精读 `demo/` 源码」与写实人物/雨窗手部构图硬命令，改为按需辅助检索说明。补充 `CreateInstructionSkillGuideTest` 断言。
+  - **SSE 异步启动竞态修复**：`CreationController.creationProgressStream` 移除重复的 `onCompletion` 覆盖、先订阅入队再延后启动虚拟发送线程以避免抢在 Servlet `startAsync()` 前发帧触发 `Cannot start async: [ERROR]`；`ApiExceptionHandler.unexpected` 对 `text/event-stream` 与 `Cannot start async` / `AsyncContext` 异常安全静默返回，避免级联 `HttpMessageNotWritableException`。
+  - **停止后完整保留制作过程（前后端打通）**：`CreationCancellation` 新增 `isCancelled()`，`CreationProgressStore.FinishedTrace` 新增保留原始交错偏移的 `forInterruptedTurn(int)`；`ProjectCreationService` 在取消或中途失败时（涵盖 `draftOnly` 与完整出片模式）将已产出的过程叙述、思考段与工具调用轨迹原子持久化为 `render.state = "cancelled"` / `"failed"` 的助手消息；前端 `creationTurn.ts` 将 `'cancelling'` 纳入运行态并新增 `cancelled` 标记、`sessionMapping.ts` 识别 `render.state === 'cancelled'` 为 `stopped: true`、`creationTurnsStore.ts` 缓存最近停止的实时过程防闪烁、`AiMessageBlock.tsx` 对 `stopped` 轮次默认保持过程展开、`ConversationThread.tsx` 与 `RightPanelThread.tsx` 保留 `turn.narration` 并在任务转终态时自动强制刷新服务端会话消息。
+  - **工作台制作期间实时动态与过程画廊**：后端 `CreationProgressFrames` 扩展扫描 `styles/`、`review/`、`frames/` 及 `qa/{char,style,styles,dev,review,preview}/` 子目录（保留 `qa/passes/<N>/frame-<N>.png` 既有规则并更新 `CreationProgressFramesTest`）；前端 `useActiveCreation.ts` 自动订阅运行中会话的毫秒级 SSE 进度流并暴露 `liveActivity`，`WorkbenchMonitor.tsx` / `MonitorVisual.tsx` / `MonitorStageEmpty.tsx` / `workbench-studio.css` 在尚无样图时实时展示当前动作、步数、计时与最新阶段叙述，出图后自动切入过程画廊并在角标持续反映实时进度。
+- 已通过：后端 7 组定向回归（`ModuleLayoutTest`、`CreateInstructionSkillGuideTest`、`CreationProgressFramesTest`、`CreationProgressStoreTest`、`ProjectCreationServiceTest`、`CreationSessionBridgeTest`、`SourceDraftServiceTest`）37/37 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 错误）、`vite build`、7 组定向单测（含 `h3-creation-queue-frame`、`r4-a-creation-turn`、`director-live-first`、`r5-f3-send-scope`、`question-form-tool`、`assistant-turn`、`send-request`）56/56 通过。
+- 未验证边界与部署状态：未运行后端全量 `mvn test`，未执行桌面端重启后的真实 MV 联调与页面视觉截图核对；Linux 桌面安装（后端 JAR SHA-256 `c6e25ffc79813a8ccefdbaac8f31948ecc75efcee8f8aaaff7fdce830d7d8769`、前端 `dist` 与壳代码）已完成原子替换同步，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-03 · 全仓深度体检第三波：SSE 断点续传统一、共享任务调度与前端订阅/滚动/版本恢复收尾
 
 - 架构收敛目标：完成全仓体检总账的第三波协议与可靠性收口——让创作进度流支持 `Last-Event-ID` 断点回放并统一走前端 `HttpClient` 认证流、消除 `TaskStreamController` 每连接自建线程池的泄漏隐患、补齐残留渲染临时目录清扫，并收尾前端信号清理、滚动封顶、卸载守卫与目标胶囊版本回退。

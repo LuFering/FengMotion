@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { StageState } from '@/features/workbench/model/stageVisual'
+import type { ActiveCreationLiveActivity } from '@/features/workbench/hooks/stage/useActiveCreation'
+import { creationPhaseLabel } from '@/features/chat/model/creationTurn'
 
 export interface ProgressFrameGalleryItem {
   key: string
@@ -8,26 +10,42 @@ export interface ProgressFrameGalleryItem {
   shortLabel: string
 }
 
+function formatLiveAction(activity: ActiveCreationLiveActivity | null | undefined): string {
+  if (!activity) return '正在准备制作'
+  if (activity.activeActivity === 'tool' && activity.activeToolName) {
+    const name = activity.activeToolName
+    if (name === 'read_image') return '正在审看生成的画面'
+    if (name === 'write' || name === 'edit') return '正在编写工程源码'
+    if (name === 'read') return '正在读取技能与工程文件'
+    if (name === 'bash') return '正在运行分析或出图命令'
+    if (name === 'web_search' || name === 'web_fetch') return '正在检索参考资料'
+    return `正在调用 ${name}`
+  }
+  if (activity.activeActivity === 'thinking') return '正在规划构图与步骤'
+  if (activity.activeActivity === 'text') return '正在整理阶段进展'
+  return creationPhaseLabel(activity.phase)
+}
+
+function formatToolHint(args: string | null | undefined): string | null {
+  if (!args || !args.trim()) return null
+  const oneLine = args.replace(/\s+/g, ' ').trim()
+  return oneLine.length > 96 ? `${oneLine.slice(0, 96)}…` : oneLine
+}
+
+function formatElapsed(startedAt: number | null | undefined, nowMs: number): string | null {
+  if (!startedAt || startedAt <= 0) return null
+  const secs = Math.max(0, Math.floor((nowMs - startedAt) / 1000))
+  const mm = Math.floor(secs / 60)
+  const ss = String(secs % 60).padStart(2, '0')
+  return `${mm}:${ss}`
+}
+
 /**
- * 监看画面区的空状态。
- *
- * <p>保留原来的画幅边界与外层结构（没有画面时仍是一块有边界的空场），
- * 只把「红框圈出的那几块」内容去掉：</p>
- * <ul>
- *   <li>左上角「尚未开始制作」状态角标</li>
- *   <li>标题下方那句引导说明</li>
- *   <li>「打开场景编辑器 / 制作记录 / 开始制作」按钮排</li>
- *   <li>底部整块「创作简报」（含「查看要求」与「Agent 已连接」行）</li>
- * </ul>
- *
- * <p>为什么不删这些：写要求与发起制作在左侧对话栏已有完整路径，
- * 这里再给一份入口，用户反而不知道该点哪个；一份空简报也只重复了
- * 「还没有制作要求」这句已经说过的话。</p>
- *
- * <p>标题与图标保留 —— 它回答的是「这块区域是什么、现在处于什么状态」，
- * 不是又一个动作入口。</p>
+ * 监看画面区的空状态与制作中实时状态。
+ * 制作中有过程画面时铺满展示并附胶片切换条；尚未出图时实时显示 Agent 的当前动作、步数、耗时与最新阶段说明，
+ * 避免制作期间右侧工作台完全静止。
  */
-export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressFrames }: {
+export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressFrames, liveActivity, runStartedAt }: {
   stage: StageState
   /** 真实任务在跑（与工作流演示状态分开）：驱动画面与标题 */
   realRunning?: boolean
@@ -35,6 +53,10 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
   progressFrame?: { url: string; caption: string } | null
   /** 制作中本轮产出的过程画廊（最新在前）：超过 1 张时底部提供胶片缩略切换 */
   progressFrames?: ProgressFrameGalleryItem[]
+  /** 制作中的实时 SSE 活动摘要 */
+  liveActivity?: ActiveCreationLiveActivity | null
+  /** 制作开跑时间（毫秒） */
+  runStartedAt?: number | null
   /* 以下参数保留在签名里，调用方继续按原形状传参（内容已不再渲染） */
   brief?: string
   correctionCount?: number
@@ -46,31 +68,64 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
   renderTargetLabel?: string
 }) {
   const running = Boolean(realRunning) || stage.lastRunStatus === 'running'
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  useEffect(() => {
+    if (!running || !runStartedAt) return
+    setNowMs(Date.now())
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [running, runStartedAt])
+
+  const actionText = formatLiveAction(liveActivity)
+  const elapsed = formatElapsed(runStartedAt, nowMs)
+  const stepParts: string[] = []
+  if (liveActivity && liveActivity.toolCount > 0) stepParts.push(`已执行 ${liveActivity.toolCount} 步操作`)
+  if (liveActivity && liveActivity.reasoningCount > 0) stepParts.push(`${liveActivity.reasoningCount} 段思考`)
+  if (elapsed) stepParts.push(`已运行 ${elapsed}`)
+  const toolHint = liveActivity?.activeActivity === 'tool' ? formatToolHint(liveActivity.activeToolArgs) : null
+
+  if (running && progressFrame) {
+    const liveBadge = [actionText, liveActivity?.toolCount ? `${liveActivity.toolCount} 步` : null, elapsed].filter(Boolean).join(' · ')
+    return <ProgressFrameStage frame={progressFrame} frames={progressFrames ?? []} liveBadge={liveBadge || null} />
+  }
+
   /* 真实任务在跑时用「正在制作」，演示执行时说明是演示 —— 两句话不能混成一句。 */
-  const runningTitle = realRunning ? '正在制作第一份画面' : '正在制作第一份画面（演示）'
+  const runningTitle = realRunning ? actionText : '正在制作第一份画面（演示）'
   const waiting = !running && stage.lastRunStatus === 'awaiting_info'
   const title = running ? runningTitle
     : waiting ? '等待你补充制作要求'
       : stage.lastRunStatus === 'failed' ? '制作遇到了问题'
         : stage.lastRunStatus === 'cancelled' ? '已暂停这次制作'
           : '等待第一份画面'
-  if (running && progressFrame) return <ProgressFrameStage frame={progressFrame} frames={progressFrames ?? []} />
   return (
     <div className="wb-preflight wb-studio-preflight" aria-live="polite">
       <div className="wb-waiting-stage">
+        {running && realRunning ? (
+          <div className="wb-waiting-state">
+            <span className="is-running wb-live-dot" aria-hidden="true" />
+            <span>实时同步中{stepParts.length > 0 ? ` · ${stepParts.join(' · ')}` : ''}</span>
+          </div>
+        ) : null}
         <div className="wb-waiting-content flex flex-col items-center justify-center">
           <h2 className="text-base font-medium text-[var(--tx2)]">{title}</h2>
-          <p className="text-xs text-[var(--tx3)] mt-2 leading-relaxed">
-            {waiting
-              ? '在左侧控制台补充要求或提问，AI 将据此继续完善画面。'
-              : running
-              ? '画面生成后在这里播放，制作中产出的样图与自检帧也会实时显示。'
-              : stage.lastRunStatus === 'failed'
-              ? '可在左侧查看失败原因，调整要求后重试。'
-              : stage.lastRunStatus === 'cancelled'
-              ? '可在左侧查看制作记录，再决定如何继续。'
-              : '在左侧提出制作要求。'}
-          </p>
+          {running && realRunning && liveActivity?.latestNarration ? (
+            <p className="wb-live-narration">{liveActivity.latestNarration}</p>
+          ) : (
+            <p className="text-xs text-[var(--tx3)] mt-2 leading-relaxed">
+              {waiting
+                ? '在左侧控制台补充要求或提问，AI 将据此继续完善画面。'
+                : running
+                ? '画面生成后在这里播放，制作中产出的样图与自检帧也会实时显示。'
+                : stage.lastRunStatus === 'failed'
+                ? '可在左侧查看失败原因，调整要求后重试。'
+                : stage.lastRunStatus === 'cancelled'
+                ? '可在左侧查看已保留的制作过程，再决定如何继续。'
+                : '在左侧提出制作要求。'}
+            </p>
+          )}
+          {running && realRunning && toolHint ? (
+            <code className="wb-live-tool-hint" title={toolHint}>{liveActivity?.activeToolName}: {toolHint}</code>
+          ) : null}
         </div>
       </div>
     </div>
@@ -78,12 +133,13 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
 }
 
 /**
- * 制作中的实时画面区：默认跟随最新一帧（角色设定表 / 场景样图 / 自检帧），
+ * 制作中的实时画面区：默认跟随最新一帧（风格样图 / 角色自检 / 场景样图 / 自检帧），
  * 本轮产出多张时底部显示轻量胶片条，可随时点选查看任意已生成样图而不打断制作。
  */
-function ProgressFrameStage({ frame, frames }: {
+function ProgressFrameStage({ frame, frames, liveBadge }: {
   frame: { url: string; caption: string }
   frames: ProgressFrameGalleryItem[]
+  liveBadge?: string | null
 }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const picked = selectedKey ? frames.find((item) => item.key === selectedKey) ?? null : null
@@ -95,7 +151,9 @@ function ProgressFrameStage({ frame, frames }: {
         <div className="wb-progress-viewport">
           <img className="wb-progress-frame" src={active.url} alt={`制作中的画面：${active.caption}`} draggable={false} />
           <span className="wb-progress-caption">
+            <span className="wb-live-dot" aria-hidden="true" />
             {picked ? `过程样图 · ${active.caption}` : `正在制作 · ${active.caption}`}
+            {liveBadge ? ` · ${liveBadge}` : ''}
           </span>
         </div>
         {hasStrip ? (

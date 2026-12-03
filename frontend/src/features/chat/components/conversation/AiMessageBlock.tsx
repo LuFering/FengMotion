@@ -107,7 +107,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
     return narrationText ? narrationWithoutReply(narrationText, stripQuestionForms(m.text ?? '')) : null
   }, [turn, creationRunning, m.text])
   const process = useMemo(() => processSummary(m), [m])
-  const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed))
+  const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed) || Boolean(m.stopped))
   const hideProcess = process !== null && !processOpen
   const hasStagedReasoning = useMemo(() => {
     if (!m.thinking) return false

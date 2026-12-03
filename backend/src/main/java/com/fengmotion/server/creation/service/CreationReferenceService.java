@@ -207,20 +207,14 @@ public class CreationReferenceService {
     static String toolInstructions() {
         return """
 
-                ## 辅助能力检索（视觉风格、动效与组件库，不替换主工作流）
-                绑定的技能负责主制作流程；平台能力库（370+ 套成熟视觉风格配方 `capability`、动效与设计规范 `skill`、镜头技法 `technique`）必须真正检索并用进画面。
-                **硬要求（先读源码再动笔，禁止事后补登）**：
-                1. **双语查库 + 精读 `demo/` 实现源码**：能力库大量高质感视觉配方（`lemo:*`、`scene:*`、`shotcraft:*`）以英文编写，调用 `search` 时请同时带中英文视觉关键词（如 `"cinematic night rain neon silhouette 深夜都市 雨夜 电影感"`）；命中后**不能只读 `STYLE.md` 文字简介**，须查看返回的 `files` 清单并用 `--path` 精读 `demo/` 下的实际渲染源码/shader/滤镜实现（光影算法、色彩比例、纹理噪点、景深与镜头语法），**严禁先写完画面再事后补跑 `read` + `use`（工具会核对读取时间与文件修改时间并拦截补登）**。
-                2. **代码绘制不等于简陋 2D 积木人**：在纯代码绘制前提下，优先发挥 WebGL / Three.js / Canvas Shader / 体积光与雨滴反光 / 高精细分层 SVG 构图等成熟代码工艺，不要轻易放弃库里的 WebGL/Shader 退回几十行 `fillRect`；**构图上优先用电影感中近景、特写、前景景深遮挡与大光比剪影（如雨滴玻璃前的手与手机冷光、伞沿下的侧脸轮廓、湿地面倒影中的脚步），避开纯代码最容易显简陋的「远景全景双人站桩」**；画人物必须具备真实头颈肩倾角、飘动发丝、大衣折角与手臂自然弯曲，严禁矩形大衣块 + 直线火柴腿 + 正圆头。
-                3. **视觉底线与打磨预算**：方向样图/探索帧每张最多做 2–3 轮聚焦打磨，严禁低效空转几十轮；审图自检必须守住底线——不得出现双脚悬空的保龄球/柱状剪影、火柴棍腿、等宽火柴盒楼群、纯色圆贴片月亮或看不出意图的凌乱一笔画；若某方向 2 轮内无法达到电影海报级构图与光影层次，立刻换用能力库里更成熟的视觉配方，绝不凑数交差。
-                本轮工具已放在工作副本，可通过命令工具调用（后端地址自动注入）：
-                - 按视觉风格/动效搜索：node .fengmotion/tools/library.mjs search --kinds capability,skill --query "中英文题材、画风、光影或动效关键词"
-                - 读原文（先看配方与文件清单）：node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"
-                - 读相关源码/规范：同一命令加 --path "返回清单中的相对文件"；nextOffset 非空时加 --offset 继续读。
-                - 写入新文件：read加 --out "src/新文件.tsx"，只允许完整文本且不覆盖已有文件；依赖和许可证一并核对。
-                - 记录采用：node .fengmotion/tools/library.mjs use --kind capability --id "命中ID" --file "实际使用文件（如 sketches/01/direction.html 或 mv/index.html）" --reason "借鉴了哪些色彩/材质/构图/动效手法、做了哪些适配"
-                kind也支持skill与technique。检索/读取事实由工具写入retrieval-agent-log.md；采用记录写reference-usage.md，属于AI声明加文件存在核验，效果仍需审片。
-                确无匹配或未采用须在decisions.md写具体检索词与未采用原因。不得虚构使用，也不得把“候选已提供”当作“已采用”。
+                ## 可选辅助能力库（按需使用，不替代主工作流）
+                主制作流程、画风选择与停点节奏一律以本轮选定技能（`SKILL.md`）和用户要求为准。
+                当你确实需要参考视觉风格配方（`capability`）、动效规范（`skill`）或镜头技法（`technique`）时，可按需使用工作目录里的检索工具；如果当前轮次只需分析素材、确认需求或选定技能本身已给出明确画法与范例，无需为查库而查库，也不要在单张样图上低效空转：
+                - 按关键词搜索：`node .fengmotion/tools/library.mjs search --kinds capability,skill --query "中英文视觉、光影或动效关键词"`
+                - 读取条目与实现文件：`node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"`（可用 `--path "清单中的相对文件"` 精读源码，支持 `--offset` 分页）
+                - 写入新文件：`read` 加 `--out "src/新文件.tsx"`（只允许完整文本且不覆盖已有文件）
+                - 实际采用时记录：`node .fengmotion/tools/library.mjs use --kind capability --id "命中ID" --file "实际使用文件" --reason "借鉴点与适配说明"`
+                `kind` 支持 `capability`、`skill` 与 `technique`。如实际采用请如实记录，未采用无需强行补登，不得虚构使用。
 
                 """;
     }

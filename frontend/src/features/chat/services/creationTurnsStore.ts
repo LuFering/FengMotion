@@ -58,6 +58,22 @@ interface Entry {
 
 const entries = new Map<string, Entry>()
 const announced = new Set<string>()
+/** 最近已结束/刚停止任务的实时过程快照缓存（上限 16 条）：防止停止瞬间在 loadMessages 返回前过程闪烁蒸发。 */
+const lastLiveByRequest = new Map<string, CreationProgressLive>()
+
+function rememberLiveProgress(live: CreationProgressLive | null | undefined): void {
+  if (!live?.requestId) return
+  if (lastLiveByRequest.size >= 16 && !lastLiveByRequest.has(live.requestId)) {
+    const oldest = lastLiveByRequest.keys().next().value
+    if (oldest) lastLiveByRequest.delete(oldest)
+  }
+  lastLiveByRequest.set(live.requestId, live)
+}
+
+export function lastLiveProgressOf(requestId: string | null | undefined): CreationProgressLive | null {
+  if (!requestId) return null
+  return lastLiveByRequest.get(requestId) ?? null
+}
 
 export function announceRendered(projectId: string, requestId: string, version?: number | null): void {
   const k = `${projectId}:${requestId}`
@@ -207,6 +223,7 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
           const prevLive = e.snap.progress[sid]
           const nextLive = applyProgressStreamEvent(prevLive, ev)
           if (nextLive !== prevLive) {
+            if (nextLive) rememberLiveProgress(nextLive)
             const nextProgress = { ...e.snap.progress }
             if (nextLive) nextProgress[sid] = nextLive
             else delete nextProgress[sid]
@@ -305,7 +322,10 @@ async function tick(projectId: string): Promise<void> {
       try {
         const p = await studioHttpApi().workflowContext.creationProgress(projectId, sid)
         const live = toProgressLive(p)
-        if (live) progress[sid] = live
+        if (live) {
+          rememberLiveProgress(live)
+          progress[sid] = live
+        }
       } catch { /* 阶段说明读不到：头部仍按真实阶段显示 */ }
     }
     for (const sid of [...e.streams.keys()]) {

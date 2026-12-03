@@ -352,6 +352,8 @@ public class CreateAgentRunner {
                 """.formatted(resources.description())
                 : "";
 
+        boolean externalSkillFlow = intent != null
+                && (intent.contains("## 可用技能") || intent.contains("## 技能接入说明"));
         String delivery = shotTimeline ? """
                 2. 这次采用镜头装配试点。这个交付契约优先于 AGENTS.md 或技能中自建入口的旧要求。
                    每个镜头组件放在 src/shots/<sourceId>.tsx，命名导出 Shot，不注册 Composition。
@@ -362,14 +364,23 @@ public class CreateAgentRunner {
                    镜头按数组顺序硬切，后端计算起点和总时长并生成入口。id 是唯一实例名，sourceId 对应组件文件，均用小写字母开头及小写数字、下划线或短横线。
                    如有可用旁白，将它独立放在 public/voiceover.wav（也支持 mp3、m4a），让画面节奏对齐旁白；无旁白需求时省略 voiceover。不要伪造配音，如缺少必要素材则先问。
                    不要写 entry、compositionId 或自建总装入口。
+                """ : externalSkillFlow ? """
+                2. 严格遵循本轮所选技能（SKILL.md）的步骤顺序、原生页面/脚本与停点规则推进：
+                   - 当所处步骤要求先了解素材/音频并向用户确认细节、画风、角色或分镜时，完成本步真实产出后**立刻停下来向用户提问或展示成果**，不要擅自跳过停点提前深挖后续步骤，也不要强行套用 Remotion 入口或额外查库拖慢首轮确认。
+                   - 原生 HTML / Canvas / WebGL 技能保持其原生页面与脚本，只在进入最终成片桥接阶段时再按 AGENTS.md 接入 `film.config.json` 与 `src/`。
                 """ : """
                 2. 修改 src/ 里的 Remotion 源码，让画面符合要求。可以新增或调整组件。
                 3. 确保 src/index.tsx 里 registerRoot 注册了一个 Composition，
                    并在 film.config.json 写清 entry 与 compositionId（两个名字必须与实际一致）。
                 """;
         String acceptance = shotTimeline ? "合法的镜头清单、每个命名导出的 Shot 能通过装配与渲染。"
+                : externalSkillFlow ? "按所选技能当前步骤完成真实产出，并在技能要求或用户要求的停点清晰停下等待确认；进入最终成片阶段时再确保预览与出片入口可用。"
                 : "src/index.tsx 存在且能通过打包；film.config.json 的 entry 指向真实文件，compositionId 与代码里的 id 一致；"
                         + "源码里不再有起步骨架的占位标记 fengmotion:starter-placeholder。";
+
+        String stepOne = externalSkillFlow
+                ? "1. 按 prompt.original.md（用户原文）、corrections.md（较新的纠正优先）以及所选技能的 SKILL.md 推进；不要被旧通用工作稿模板带偏当前技能的停点与画风。"
+                : "1. 按 prompt.original.md（用户原文）与 corrections.md（较新的纠正优先）推进；已有 lookdev-brief.md / film-plan.md 时沿用已确认方向。";
 
         return """
                 这一轮要做的事：%s
@@ -379,7 +390,7 @@ public class CreateAgentRunner {
                 %s
 
                 请在这个项目目录里工作：
-                1. 按 prompt.original.md（用户原文）与 corrections.md（较新的纠正优先）推进；已有 lookdev-brief.md / film-plan.md 时沿用已确认方向。
+                %s
                 %s%s4. 不要自己调用平台渲染接口或伪造视频文件 —— 正式出片由后端完成。
 
                 交付判据：%s
@@ -387,7 +398,7 @@ public class CreateAgentRunner {
                 做完后用画面语言简明回复创作者：做了什么、改了什么；只有真没做到的项才平实说明。不要在回复里提内部校验、占位标记、入口文件名或这些系统说明本身。
                 """.formatted(task, resourceBlock, candidates,
                         narrationInGuide ? "" : "交流方式：\n" + com.fengmotion.server.harness.client.DshNarration.WORK_BLOCKS,
-                        hasSkillGuide ? SKILL_GUIDE_STEP : "", delivery, acceptance);
+                        stepOne, hasSkillGuide ? SKILL_GUIDE_STEP : "", delivery, acceptance);
     }
 
     /**

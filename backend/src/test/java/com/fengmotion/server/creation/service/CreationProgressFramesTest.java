@@ -140,26 +140,30 @@ class CreationProgressFramesTest {
         png(ws.resolve("character-sheet.png"), 128, 72, t + 1_000);
         png(ws.resolve("sketches/01.png"), 128, 72, t + 2_000);
         png(ws.resolve("mv/preview.png"), 128, 72, t + 3_000);
+        png(ws.resolve("styles/a-rain-glass.png"), 128, 72, t + 4_000);
+        png(ws.resolve("qa/char/profile.png"), 128, 72, t + 5_000);
 
         var latest = CreationProgressFrames.meta("r-skill").orElseThrow();
-        assertEquals("preview.png", latest.frame());
-        assertEquals("场景画面 · preview", latest.label());
+        assertEquals("profile.png", latest.frame());
+        assertEquals("角色自检 · profile", latest.label());
 
         var recent = CreationProgressFrames.recent("r-skill");
-        assertEquals(3, recent.size());
-        assertEquals("场景画面 · preview", recent.get(0).label());
-        assertEquals("画面样图 01", recent.get(1).label());
-        assertEquals("角色设定表", recent.get(2).label());
+        assertEquals(5, recent.size());
+        assertEquals("角色自检 · profile", recent.get(0).label());
+        assertEquals("风格样图 · a-rain-glass", recent.get(1).label());
+        assertEquals("场景画面 · preview", recent.get(2).label());
+        assertEquals("画面样图 01", recent.get(3).label());
+        assertEquals("角色设定表", recent.get(4).label());
 
         // 按安全 key 可取到任意一张历史过程图，非法路径 key 被拒绝
-        assertTrue(CreationProgressFrames.frame("r-skill", recent.get(2).key()).isPresent());
+        assertTrue(CreationProgressFrames.frame("r-skill", recent.get(4).key()).isPresent());
         assertTrue(CreationProgressFrames.frame("r-skill", "../character-sheet.png").isEmpty());
 
         // release 后画廊仍存活直至 clear
         CreationProgressFrames.release("r-skill");
         Files.delete(ws.resolve("character-sheet.png"));
-        assertEquals(3, CreationProgressFrames.recent("r-skill").size());
-        assertTrue(CreationProgressFrames.frame("r-skill", recent.get(2).key()).isPresent());
+        assertEquals(5, CreationProgressFrames.recent("r-skill").size());
+        assertTrue(CreationProgressFrames.frame("r-skill", recent.get(4).key()).isPresent());
     }
 
     @Test void externalSkillSymlinksAreIgnored() throws Exception {

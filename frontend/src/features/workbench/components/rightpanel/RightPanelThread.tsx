@@ -65,12 +65,22 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
   const { away, toBottom } = useScrollFollow(scrollRef, contentRef, currentSession?.id ?? null, '[data-question-form-interactive="true"]')
   /* 与对话页同一份创作回合与同一套条目编排 */
   const creation = useCreationTurns(projectId, currentSession?.id)
+  const prevRunningReqRef = useRef<string | null>(null)
+  useEffect(() => {
+    const curReq = creation.running?.requestId ?? null
+    const prevReq = prevRunningReqRef.current
+    prevRunningReqRef.current = curReq
+    if (prevReq && prevReq !== curReq && currentSession?.origin === 'server' && currentSession.id) {
+      onRetryMessages?.(currentSession.id)
+    }
+  }, [creation.running?.requestId, currentSession?.origin, currentSession?.id, onRetryMessages])
   const items = buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => {
     const live = creation.liveProgressOf(turn)
     return {
-      id: `turn-${user.id}`, role: 'ai', text: creation.progressOf(turn) ?? turn.reply ?? '',
+      id: `turn-${user.id}`, role: 'ai', text: creation.progressOf(turn) ?? turn.reply ?? turn.narration ?? '',
       ...(live?.toolCalls?.length ? { executedTools: live.toolCalls } : {}),
       ...(live?.reasoningSegments?.length ? { thinkingSegments: live.reasoningSegments } : {}),
+      ...(turn.cancelled ? { stopped: true } : {}),
       taskId: user.id, projectId, sessionId: currentSession?.id, at: turn.startedAt ?? undefined, streaming: turn.running,
     }
   })

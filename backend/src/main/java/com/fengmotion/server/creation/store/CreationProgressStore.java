@@ -401,6 +401,23 @@ public class CreationProgressStore {
                     .toList();
             return new FinishedTrace(normalizedTools, normalizedSegments);
         }
+
+        /**
+         * 供用户主动停止或中途中断的轮次落库使用：正文即已产出的过程叙述全文，
+         * 保留原始 {@code textOffset}（截断到正文长度内）与 {@code order}，使思考、工具与过程说明维持实时流中的交错顺序。
+         */
+        public FinishedTrace forInterruptedTurn(int maxTextLength) {
+            int limit = Math.max(0, maxTextLength);
+            List<ToolCall> normalizedTools = toolCalls == null ? List.of() : toolCalls.stream()
+                    .map(c -> new ToolCall(c.callId(), c.name(), c.arguments(),
+                            Math.min(Math.max(0, c.textOffset()), limit), c.order(), c.done(), c.isError()))
+                    .toList();
+            List<ReasoningSegment> normalizedSegments = reasoningSegments == null ? List.of() : reasoningSegments.stream()
+                    .map(s -> new ReasoningSegment(s.text(),
+                            Math.min(Math.max(0, s.textOffset()), limit), s.order()))
+                    .toList();
+            return new FinishedTrace(normalizedTools, normalizedSegments);
+        }
     }
 
     public record StreamEvent(String type, String requestId, Snapshot snapshot, String delta,

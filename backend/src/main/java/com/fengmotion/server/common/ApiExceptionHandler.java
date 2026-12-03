@@ -76,14 +76,27 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String,Object>> unexpected(Exception ex) {
-        if (isClientAbort(ex)) {
-            log.debug("客户端主动中断连接：{}", ex.getMessage());
+    public ResponseEntity<Map<String,Object>> unexpected(Exception ex, jakarta.servlet.http.HttpServletResponse response) {
+        if (isClientAbort(ex) || isSseAsyncError(ex, response)) {
+            log.debug("客户端中断连接或 SSE 异步状态已失效：{}", ex.getMessage());
             return null;
         }
         String id=newRequestId();
         log.error("未预期后端错误 requestId={}",id,ex);
         return error(HttpStatus.INTERNAL_SERVER_ERROR,"internal_error","服务内部错误，请按请求标识核对日志",id);
+    }
+
+    private static boolean isSseAsyncError(Throwable error, jakarta.servlet.http.HttpServletResponse response) {
+        String contentType = response == null ? null : response.getContentType();
+        boolean isSse = contentType != null && contentType.contains("text/event-stream");
+        for (Throwable cur = error; cur != null; cur = cur.getCause()) {
+            String msg = cur.getMessage();
+            if (cur instanceof IllegalStateException && msg != null
+                    && (msg.contains("Cannot start async") || msg.contains("AsyncContext"))) {
+                return true;
+            }
+        }
+        return isSse;
     }
 
     private static boolean isClientAbort(Throwable error) {

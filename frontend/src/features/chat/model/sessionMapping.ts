@@ -98,8 +98,8 @@ export function toViewMessage(m: ContractMessage, sessionId?: string): ChatMessa
     ...(m.usage ? { usage: m.usage } : {}),
     // 产物同样随消息读回：不读回来，completed 之后重读历史会把卡片冲掉。
     ...(m.deliverables && m.deliverables.length > 0 ? { deliverables: m.deliverables } : {}),
-    // 停止的回复读回来仍标「已停止」，不当成正常完成
-    ...(m.status === 'stopped' ? { stopped: true } : {}),
+    // 停止的回复读回来仍标「已停止」，不当成正常完成（兼容流式 stopped 与创作取消 cancelled）
+    ...(m.status === 'stopped' || m.render?.state === 'cancelled' ? { stopped: true } : {}),
     // 诊断同样随消息读回：不读回来，重开会话后每条回复下面的压缩、截断、重试提示就没了。
     // 只认已知的几种，后端以后加了新种类也不会画出没有文案的空行。
     ...diagnosticsOf(m),

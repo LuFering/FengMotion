@@ -114,10 +114,12 @@ export interface CreationTurn {
   skill: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' } | null
   /** 本轮方向样帧（任务结果里的 sketches）；同上，回复读回前靠它；没有为 null */
   sketches: { id: string; label: string; description?: string }[] | null
+  /** 用户主动停止了这一轮 */
+  cancelled?: boolean
   outcome: RenderOutcome | null
 }
 
-const RUNNING = new Set(['accepted', 'running', 'queued'])
+const RUNNING = new Set(['accepted', 'running', 'queued', 'cancelling'])
 const FAILED = new Set(['failed', 'interrupted', 'cancelled'])
 
 export function isRunningState(state: string): boolean {
@@ -169,6 +171,7 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
     narration: typeof job.narration === 'string' && job.narration.trim() ? job.narration : null,
     skill: job.result?.skill && typeof job.result.skill.name === 'string' ? job.result.skill : null,
     sketches: Array.isArray(job.result?.sketches) && job.result.sketches.length > 0 ? job.result.sketches : null,
+    cancelled: job.state === 'cancelled',
     outcome,
   }
 }
@@ -186,9 +189,10 @@ export function turnsForSession(jobs: CreationJobLike[], sessionId: string | nul
   return out
 }
 
-/** Agent退出后平台仍在检查/渲染，同一请求已保存的公开叙述继续显示。 */
+/** 运行中、渲染期或刚停止时，同一请求已保存的公开叙述继续显示，不让过程消失。 */
 export function creationProgressText(turn: CreationTurn | null, live?: { requestId: string; text: string }): string | null {
-  if (!turn?.running) return null
+  if (!turn) return null
+  if (!turn.running && !turn.cancelled) return null
   if (live?.requestId === turn.requestId && live.text.trim()) return live.text
   return turn.narration?.trim() ? turn.narration : null
 }

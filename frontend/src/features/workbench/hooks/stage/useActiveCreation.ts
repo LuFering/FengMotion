@@ -1,6 +1,6 @@
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { studioHttpApi } from '@/api'
-import { creationSnapshot, watchCreation } from '@/features/chat/services/creationTurnsStore'
+import { creationSnapshot, watchCreation, type CreationProgressLive } from '@/features/chat/services/creationTurnsStore'
 import { isRunningState, type CreationJobLike, type ProgressFrameMeta } from '@/features/chat/model/creationTurn'
 
 export interface ActiveCreationFrameItem {
@@ -9,9 +9,21 @@ export interface ActiveCreationFrameItem {
   meta: ProgressFrameMeta
 }
 
-/** 工作台眼里的「这一轮正在做的创作任务」：计时起点与过程画面都取后端给的值。 */
+/** 工作台实时动态：直接消费后端 SSE 推送的思考、工具与最新阶段叙述，消除无图期间工作台完全静止的问题。 */
+export interface ActiveCreationLiveActivity {
+  phase: string | null
+  activeActivity: string | null
+  activeToolName: string | null
+  activeToolArgs: string | null
+  toolCount: number
+  reasoningCount: number
+  latestNarration: string | null
+}
+
+/** 工作台眼里的「这一轮正在做的创作任务」：计时起点、实时动态与过程画面都取后端给的值。 */
 export interface ActiveCreation {
   requestId: string
+  sessionId: string | null
   /** 排队中：已受理、还没开跑（计时不走） */
   queued: boolean
   /** 真正开跑的时间（毫秒，后端 startedAt）；旧后端没有时退回创建时间；排队时 null */
@@ -22,20 +34,27 @@ export interface ActiveCreation {
   frameUrl: string | null
   /** 本轮已产出的过程画廊（最新在前，最多 12 张） */
   frames: ActiveCreationFrameItem[]
+  /** 实时过程动态（思考 / 工具调用 / 最新叙述）；排队中或尚无信号时仍带基础阶段 */
+  liveActivity: ActiveCreationLiveActivity | null
 }
 
 /**
  * 当前工程正在运行的创作任务（N-FE-B）。
  *
- * <p>复用对话页同一份共享轮询（creationTurnsStore：运行中 2 秒、空闲 8 秒），不另起请求。
- * 工作台顶边「运行中 m:ss」原来从「看到在跑」那一刻用本地时钟算起，中途打开工作台会从 0 开始，
- * 和对话里的计时对不上；这里给出后端开跑时间。主预览空态也用这里的过程画面，制作中就能看到实时出图。</p>
+ * <p>复用对话页同一份共享轮询与 SSE 推送（creationTurnsStore），不另起重复请求。
+ * 当检测到本工程存在运行中的会话任务时，自动订阅该会话的毫秒级 SSE 进度流，
+ * 让工作台在产出第一张样图之前与之后都能实时反映当前步骤、工具与叙述。</p>
  */
 export function useActiveCreation(projectId: string | null | undefined): ActiveCreation | null {
   const subscribe = useCallback((cb: () => void) => (projectId ? watchCreation(projectId, null, cb) : () => {}), [projectId])
   const snap = useSyncExternalStore(subscribe, () => creationSnapshot(projectId))
-  if (!projectId) return null
-  return activeCreationOf(projectId, snap.jobs)
+  const active = projectId ? activeCreationOf(projectId, snap.jobs, snap.progress) : null
+  const runningSessionId = active?.sessionId ?? null
+  useEffect(() => {
+    if (!projectId || !runningSessionId) return
+    return watchCreation(projectId, runningSessionId, () => {})
+  }, [projectId, runningSessionId])
+  return active
 }
 
 function progressFrameUrl(projectId: string, requestId: string, frame: ProgressFrameMeta): string {
@@ -46,8 +65,20 @@ function progressFrameUrl(projectId: string, requestId: string, frame: ProgressF
   return `${base}?${params.toString()}`
 }
 
+function latestLineOf(raw: string | null | undefined): string | null {
+  if (!raw || !raw.trim()) return null
+  const cleaned = raw.replace(/<question-form[\s\S]*?<\/question-form>/gi, '').trim()
+  if (!cleaned) return null
+  const lines = cleaned.split(/\n+/).map((s) => s.trim()).filter(Boolean)
+  return lines.length > 0 ? lines[lines.length - 1] : null
+}
+
 /** 纯函数，便于测试：取最近创建的一个运行中任务。 */
-export function activeCreationOf(projectId: string, jobs: CreationJobLike[]): ActiveCreation | null {
+export function activeCreationOf(
+  projectId: string,
+  jobs: CreationJobLike[],
+  progressBySession?: Record<string, CreationProgressLive>,
+): ActiveCreation | null {
   const running = jobs
     .filter((j) => isRunningState(j.state))
     .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))[0]
@@ -69,5 +100,16 @@ export function activeCreationOf(projectId: string, jobs: CreationJobLike[]): Ac
       url: progressFrameUrl(projectId, running.requestId, item),
       meta: item,
     }))
-  return { requestId: running.requestId, queued, runStartedAt, frame, frameUrl, frames }
+  const sid = running.sessionId ?? null
+  const live = sid && progressBySession?.[sid]?.requestId === running.requestId ? progressBySession[sid] : null
+  const liveActivity: ActiveCreationLiveActivity | null = queued ? null : {
+    phase: running.phase ?? null,
+    activeActivity: live?.activeActivity ?? null,
+    activeToolName: live?.activeToolName ?? null,
+    activeToolArgs: live?.activeToolArgs ?? null,
+    toolCount: live?.toolCalls.length ?? 0,
+    reasoningCount: live?.reasoningSegments.length ?? 0,
+    latestNarration: latestLineOf(live?.text) ?? latestLineOf(running.narration),
+  }
+  return { requestId: running.requestId, sessionId: sid, queued, runStartedAt, frame, frameUrl, frames, liveActivity }
 }

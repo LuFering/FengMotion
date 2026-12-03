@@ -55,11 +55,21 @@ public final class CreationProgressFrames {
     private static final Pattern SAFE_KEY = Pattern.compile("[A-Za-z0-9._-]{1,180}");
     private static final Set<String> IGNORED_SUBDIRS = Set.of("node_modules", "dist", "build", "__pycache__", "venv");
     private static final Map<String, String> FLAT_VISUAL_DIRS = Map.of(
+            "styles", "风格样图",
+            "review", "审片联系表",
+            "frames", "渲染帧",
             "previews", "画面预览",
             "renders", "试渲染帧",
             "covers", "封面样图",
             "out", "阶段产出",
             "evidence", "证据截图");
+    private static final Map<String, String> QA_VISUAL_SUBDIRS = Map.of(
+            "char", "角色自检",
+            "style", "画风自检",
+            "styles", "画风自检",
+            "dev", "开发自检",
+            "review", "审片自检",
+            "preview", "预览自检");
     private static final byte[] PNG_MAGIC = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
     private static final Map<String, Watch> WATCHES = new ConcurrentHashMap<>();
     private static final Map<String, Retained> RETAINED = new ConcurrentHashMap<>();
@@ -248,6 +258,7 @@ public final class CreationProgressFrames {
     private static List<Source> scan(Path root) throws IOException {
         List<Source> out = new ArrayList<>();
         scanQaPasses(root, out);
+        scanQaVisualSubdirs(root, out);
         scanSketches(root, out);
         scanMvDir(root, out);
         for (var entry : FLAT_VISUAL_DIRS.entrySet()) {
@@ -255,6 +266,29 @@ public final class CreationProgressFrames {
         }
         scanRootVisualFiles(root, out);
         return out;
+    }
+
+    /** 外部技能在 qa/ 下的命名字检子目录（如 qa/char/*.png、qa/style/*.png），与 Remotion qa/passes 互不干扰。 */
+    private static void scanQaVisualSubdirs(Path root, List<Source> out) throws IOException {
+        Path qa = root.resolve("qa");
+        if (!isSafeDir(root, qa)) return;
+        for (var entry : QA_VISUAL_SUBDIRS.entrySet()) {
+            Path sub = qa.resolve(entry.getKey());
+            if (!isSafeDir(root, sub)) continue;
+            try (var files = Files.newDirectoryStream(sub)) {
+                for (Path file : files) {
+                    String fn = file.getFileName().toString();
+                    if (!IMAGE_NAME.matcher(fn).matches()) continue;
+                    BasicFileAttributes attributes = safeImageAttributes(file);
+                    if (attributes == null) continue;
+                    String key = safeKey("qa__" + entry.getKey() + "__" + fn);
+                    if (key != null) {
+                        out.add(new Source(file, 0, fn, entry.getValue() + " · " + stem(fn), key,
+                                attributes.lastModifiedTime().toMillis(), attributes.size()));
+                    }
+                }
+            } catch (DirectoryIteratorException ignored) { }
+        }
     }
 
     /** Remotion 自检帧：严格只认 qa/passes/<数字>/frame-<数字>.png。 */
