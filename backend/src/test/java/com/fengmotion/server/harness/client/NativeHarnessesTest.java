@@ -49,30 +49,93 @@ for line in sys.stdin:
             List.of(new DshSdkSession.InlineImage("abcd", "image/png")), new Listener(progress), Duration.ofSeconds(5), process -> {});
         assertEquals("ok", reply); assertEquals("ok", progress.toString());
     }
-    @Test void creationAllowsRenderNetworkingWithoutFullFilesystemAccess() throws Exception {
+    @Test void creationUsesFullAccessSandboxNegotiatesExperimentalApiHandlesImageViewAndApprovals() throws Exception {
         var harness = adapter("codex", """
 import sys,json,os
 for line in sys.stdin:
  f=json.loads(line);m=f.get('method');p=f.get('params',{})
- if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
- if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='initialize':
+  assert p.get('capabilities',{}).get('experimentalApi') is True
+  print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True,'supportedReasoningEfforts':[{'reasoningEffort':'high'}]}],'nextCursor':None}}),flush=True)
  if m=='thread/start':
-  assert p['sandbox']=='workspace-write' and p['approvalPolicy']=='never'
+  assert p['sandbox']=='danger-full-access' and p['approvalPolicy']=='never'
   print(json.dumps({'id':f['id'],'result':{'thread':{'id':'creation'}}}),flush=True)
  if m=='turn/start':
+  assert p['model']=='a' and p['effort']=='high' and p['summary']=='auto'
   policy=p['sandboxPolicy']
-  assert policy['type']=='workspaceWrite' and policy['networkAccess'] is True
-  assert policy['writableRoots']==[os.getcwd()]
-  assert policy['excludeTmpdirEnvVar'] is False and policy['excludeSlashTmp'] is False
+  assert policy['type']=='dangerFullAccess'
+  print(json.dumps({'id':f['id'],'result':{'turn':{'id':'turn-1'}}}),flush=True)
+  print(json.dumps({'method':'item/started','params':{'item':{'type':'imageView','id':'img1','path':'styles/diorama.png'}}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'item':{'type':'imageView','id':'img1','path':'styles/diorama.png','status':'completed'}}}),flush=True)
+  print(json.dumps({'id':77,'method':'item/commandExecution/requestApproval','params':{'command':'node render.mjs'}}),flush=True)
+  resp=json.loads(sys.stdin.readline())
+  assert resp['id']==77 and resp['result']['decision']=='acceptForSession'
   print(json.dumps({'method':'item/agentMessage/delta','params':{'delta':'正在处理画面。'}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'progress','phase':'commentary','text':'正在处理画面。'}}}),flush=True)
   print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'render ready'}}}),flush=True)
   print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'completed'}}}),flush=True)
 """);
         var progress = new StringBuilder();
-        assertEquals("render ready", harness.runCreation(new NativeHarnesses.Selection("codex", "a", null), dir,
-                "make a film", List.of(), new Listener(progress), Duration.ofSeconds(5), process -> {}));
-        assertEquals("正在处理画面。", progress.toString(), "阶段说明仍保留在过程流，最终回复不再重放全文");
+        var tools = new ArrayList<String>();
+        var listener = new Listener(progress) {
+            @Override public void onToolCall(String id, String n, String a) { tools.add(n + ":" + a); }
+        };
+        try {
+            assertEquals("render ready", harness.runCreation(new NativeHarnesses.Selection("codex", "a", "high"), dir,
+                    "make a film", List.of(), listener, Duration.ofSeconds(5), process -> {}));
+            assertEquals("正在处理画面。", progress.toString(), "阶段说明仍保留在过程流，最终回复不再重放全文");
+            assertTrue(tools.contains("imageView:styles/diorama.png"), "Codex imageView 审图事件应透传到工具流");
+        } finally {
+            harness.shutdownPools();
+        }
+    }
+
+    @Test void codexTracksTurnIdForInterruptAndInjectsBundledFfmpeg() throws Exception {
+        Path fakeFfmpegDir = Files.createDirectories(dir.resolve("bundled-ffmpeg"));
+        Path fakeFfmpeg = fakeFfmpegDir.resolve("ffmpeg");
+        Files.writeString(fakeFfmpeg, "#!/bin/sh\nexit 0\n");
+        assertTrue(fakeFfmpeg.toFile().setExecutable(true));
+        Path exe = dir.resolve("codex-int");
+        Files.writeString(exe, "#!/usr/bin/env python3\n" + """
+import sys,json,os
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/start':
+  assert os.environ.get('FFMPEG','').endswith('bundled-ffmpeg/ffmpeg')
+  assert 'LD_LIBRARY_PATH' not in os.environ
+  print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-int'}}}),flush=True)
+ if m=='turn/start':
+  print(json.dumps({'id':f['id'],'result':{'turn':{'id':'turn-xyz'}}}),flush=True)
+  print(json.dumps({'method':'turn/started','params':{'turn':{'id':'turn-xyz'}}}),flush=True)
+ if m=='turn/interrupt':
+  assert p.get('threadId')=='thr-int' and p.get('turnId')=='turn-xyz', f'bad interrupt params: {p}'
+  print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'interrupted','error':{'message':'interrupted-with-turnId'}}}}),flush=True)
+""");
+        assertTrue(exe.toFile().setExecutable(true));
+        HarnessProperties hp = new HarnessProperties();
+        hp.setCodexBin(exe.toString());
+        var codex = new NativeHarnesses(new ObjectMapper(), hp, new LocalApiUrl(), fakeFfmpeg.toString());
+        var exec = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var future = exec.submit(() -> codex.runCreationSession(
+                    new NativeHarnesses.Selection("codex", "a", null), dir,
+                    "long task", null, List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(10), p -> {}, null, "req-cx-int"));
+            long deadline = System.currentTimeMillis() + 3000;
+            while (!ActiveProcessRegistry.isRegistered("req-cx-int") && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+            }
+            Thread.sleep(120);
+            assertTrue(ActiveProcessRegistry.cancel("req-cx-int", 500L));
+            var ex = assertThrows(java.util.concurrent.ExecutionException.class, () -> future.get(3, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(ex.getCause() instanceof java.io.IOException);
+            assertTrue(ex.getCause().getMessage().contains("interrupted-with-turnId"), "turn/interrupt 必须携带 turnId 并由 Codex 协议中断");
+        } finally {
+            exec.shutdownNow();
+            codex.shutdownPools();
+        }
     }
     @Test void claudeUsesItsOwnCatalogAndSelectedModel() throws Exception {
         var harness = adapter("claude", """

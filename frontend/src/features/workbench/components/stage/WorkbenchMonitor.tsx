@@ -543,13 +543,15 @@ function formatMonitorCreationStatus(activity: ActiveCreationLiveActivity | null
   if (!activity) return '正在执行制作'
   let action = creationPhaseLabel(activity.phase)
   if (activity.activeActivity === 'tool' && activity.activeToolName) {
-    const n = activity.activeToolName
-    if (n === 'read_image') action = '正在审看生成的画面'
-    else if (n === 'write' || n === 'edit') action = '正在编写工程源码'
+    const n = activity.activeToolName.toLowerCase()
+    if (n === 'read_image' || n === 'imageview' || n === 'view_image') action = '正在审看生成的画面'
+    else if (n === 'write' || n === 'edit' || n === 'filechange' || n === 'apply_patch') action = '正在编写工程源码'
     else if (n === 'read') action = '正在读取技能与工程文件'
-    else if (n === 'bash') action = '正在运行分析或出图命令'
-    else if (n === 'web_search' || n === 'web_fetch') action = '正在检索参考资料'
-    else action = `正在调用 ${n}`
+    else if (n === 'bash' || n === 'commandexecution' || n === 'shell') action = '正在运行分析或出图命令'
+    else if (n === 'web_search' || n === 'web_fetch' || n === 'websearch') action = '正在检索参考资料'
+    else if (n === 'plan') action = '正在制定执行计划'
+    else if (n === 'imagegeneration') action = '正在生成视觉参考'
+    else action = `正在调用 ${activity.activeToolName}`
   } else if (activity.activeActivity === 'thinking') {
     action = '正在规划构图与步骤'
   } else if (activity.activeActivity === 'text') {

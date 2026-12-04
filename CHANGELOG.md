@@ -4,6 +4,10 @@
 
 ## 未发布
 
+- Codex 引擎适配全面对标 T3 Code 与 `codex-cli 0.156.1` 协议：
+  - **全权限创作沙箱与环境对齐**：创作执行态切换 `danger-full-access` / `dangerFullAccess` 以支持无头 Chromium/Puppeteer 出图（Plan 模式仍严守 `read-only`）；子进程清理 `LD_LIBRARY_PATH` 并注入随桌面端附带的 `ffmpeg` 路径。
+  - **协议协商、`turnId` 真中断与交互/审批兜底**：`initialize` 协商 `capabilities.experimentalApi = true`，`turn/start` 补齐 `model`/`effort`/`summary: "auto"` 且热池按 `effort` 隔离；追踪 `turnId` 修复 `turn/interrupt` 缺必填字段导致中断失效的问题；补齐审批自动放行/拒绝与 `requestUserInput` 结构化停点回复。
+  - **Codex 审图与工具事件全链路映射**：支持 `imageView`、`plan`、`dynamicToolCall`、`collabAgentToolCall`、`imageGeneration` 与 `thread/compacted`，后端阶段与前端工作台实时状态行均显示对应中文动作。
 - 外部技能多步工作流全链路加固（面向高阶模型长流程制作）：
   - **解除自然对话「禁渲」冲突并补齐 `native-adapter` 桥接与人物造型纠偏**：`SourceDraftService` / `CreateAgentRunner` 放行外部技能自带出图、试片与自检脚本，明确原生网页整片完成后须通过 `native-adapter.mjs --driver-file` 桥接到 `film.config.json` 与 `src/` 供工作台实时预览与「导出 MP4」；补齐共享依赖（`puppeteer-core` / `p5.brush`）透明说明，并将构图提示调整为遵循画风原生风格化人物比例。
   - **直接工作模式取消保稿且支持一键回退**：点击「停止」时不再回滚擦除 `styles/`/`src/` 已产出成果，改为保留现场并自动记录 `SourceCheckpointService` 检查点，消除半回滚撕裂并与提示文案一致。

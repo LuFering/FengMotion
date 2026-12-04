@@ -13,13 +13,15 @@ export interface ProgressFrameGalleryItem {
 function formatLiveAction(activity: ActiveCreationLiveActivity | null | undefined): string {
   if (!activity) return '正在准备制作'
   if (activity.activeActivity === 'tool' && activity.activeToolName) {
-    const name = activity.activeToolName
-    if (name === 'read_image') return '正在审看生成的画面'
-    if (name === 'write' || name === 'edit') return '正在编写工程源码'
+    const name = activity.activeToolName.toLowerCase()
+    if (name === 'read_image' || name === 'imageview' || name === 'view_image') return '正在审看生成的画面'
+    if (name === 'write' || name === 'edit' || name === 'filechange' || name === 'apply_patch') return '正在编写工程源码'
     if (name === 'read') return '正在读取技能与工程文件'
-    if (name === 'bash') return '正在运行分析或出图命令'
-    if (name === 'web_search' || name === 'web_fetch') return '正在检索参考资料'
-    return `正在调用 ${name}`
+    if (name === 'bash' || name === 'commandexecution' || name === 'shell') return '正在运行分析或出图命令'
+    if (name === 'web_search' || name === 'web_fetch' || name === 'websearch') return '正在检索参考资料'
+    if (name === 'plan') return '正在制定执行计划'
+    if (name === 'imagegeneration') return '正在生成视觉参考'
+    return `正在调用 ${activity.activeToolName}`
   }
   if (activity.activeActivity === 'thinking') return '正在规划构图与步骤'
   if (activity.activeActivity === 'text') return '正在整理阶段进展'

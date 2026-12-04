@@ -6,6 +6,16 @@
 
 ## 当前状态
 
+### 2026-12-04 · Codex 引擎适配全面对标 T3 Code（全权限沙箱、内置 ffmpeg、`turnId` 协议中断与事件全解析）
+
+- 架构收敛目标：逐项补齐对照 T3 Code 与 `codex-cli 0.156.1` 协议 Schema 查出的 5 个 Codex 硬伤与交互缺口，使 Codex（含 `gpt-6-luna` / `gpt-5.6-luna` 等高阶模型）具备完整执行 `music-mv` 等重度多步创作工作流的能力。
+- 源码已改：
+  - **全权限沙箱、环境对齐与能力协商**：`NativeHarnesses` 在创作执行态（`creationNetwork=true`）将 Codex 切为 `sandbox: "danger-full-access"` + `sandboxPolicy: { type: "dangerFullAccess" }`（解除 Linux 沙箱对无头 Chromium/Puppeteer/Playwright 启动的拦阻；Plan 模式仍严守 `read-only`）；`open()` 对齐 `DshLauncher` 清理冲突 `LD_LIBRARY_PATH` 并前置内置 `ffmpeg` 到 `PATH` + 设置 `FFMPEG`；`codexInit` 协商 `capabilities.experimentalApi = true`；`turn/start` 补齐 `model`、`effort` 与 `summary: "auto"`，且 `CodexPoolKey` 纳入 `effort` 与 `creationNetwork` 隔离。
+  - **带 `turnId` 的真实协议级中断与审批/提问兜底**：从 `turn/start` 响应与 `turn/started` 通知捕获 `turnId`，点击停止时 `turn/interrupt` 完整携带 `threadId` + `turnId`；补齐 `item/commandExecution/requestApproval`、`item/fileChange/requestApproval` 等审批响应（创作态放行、Plan 态拒绝）；`item/tool/requestUserInput` 回复结构化等待说明避免模型忽略停点继续瞎猜。
+  - **完整工具/审图事件与前后端中文状态映射**：`NativeHarnesses` 扩展监听 `imageView`、`dynamicToolCall`、`collabAgentToolCall`、`plan`、`imageGeneration` 与 `thread/compacted` / `item/reasoning/summaryPartAdded`；`CreateAgentRunner.phaseForTool` 接入 `imageView` → `checking`；前端 `WorkbenchMonitor.tsx` 与 `MonitorStageEmpty.tsx` 为 `commandExecution`、`fileChange`、`imageView`、`webSearch`、`plan` 等 Codex 原生工具名补齐中文实时动作文案。
+- 已通过：后端 6 组定向回归（`NativeHarnessesTest` 含新增 2 项 Codex 全权限/中断/`ffmpeg` 断言、`HarnessApiTest`、`CreateInstructionSkillGuideTest`、`CreationPhaseTest`、`ModuleLayoutTest`、`ActiveProcessRegistryTest`）25/25 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 错误）、`vite build`、7 组定向单测 57/57 通过。
+- 未验证边界与部署状态：未运行后端全量 `mvn test`、前端全量单测与重启桌面端后用 Codex 真实跑完 `music-mv` 整片的端到端联调；Linux 桌面安装（后端 JAR SHA-256 `3d53e24bb1f391cd74366d37115d2949340a6e2757b560acadd6f63d8d12ce42`、前端 `dist`）已同步，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-04 · 外部技能全链路流程加固（解除禁渲冲突与桥接闭环、取消保稿留检查点、数千帧扫描封顶与自然对话台账同步）
 
 - 架构收敛目标：集中清理全链路审计暴露的 6 处 P0/P1/P2 流程缺陷——解除自然对话草稿轮对外部技能自带出图/试片/自检脚本的误禁并补齐 `native-adapter` 最终桥接指引、修复用户点停止时直接工作模式暗中回滚 `styles/`/`src/` 导致与提示文案矛盾的问题、防止第 5/6 步 `frames/` 数千帧渲染拖爆磁盘 I/O、纠正构图提示避免诱导画超大写实侧脸、将自然对话 `skill-progress.json` 同步到工作流台账供流程图与步骤审看展示，以及过滤 `styles/compare.png` 拼图干扰选风格卡片。

@@ -727,6 +727,7 @@ public class CreateAgentRunner {
             if (args.contains("project-starter.mjs")) return PHASE_EDITING;
             return PHASE_WORKING;
         }
+        if (tool.equals("imageview") || tool.equals("read_image") || tool.equals("view_image")) return PHASE_CHECKING;
         if (tool.equals("write") || tool.equals("edit") || tool.equals("filechange") || tool.contains("write_file") || tool.contains("edit_file")
                 || tool.contains("apply_patch") || tool.contains("str_replace") || tool.contains("create_file")
                 || tool.equals("multiedit")) return PHASE_EDITING;

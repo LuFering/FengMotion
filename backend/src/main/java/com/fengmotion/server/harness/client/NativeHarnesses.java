@@ -7,8 +7,9 @@ import com.fengmotion.server.harness.config.HarnessProperties;
 import com.fengmotion.server.harness.domain.HarnessCapabilities;
 import com.fengmotion.server.harness.domain.HarnessDescriptor;
 import com.fengmotion.server.harness.service.HarnessService.ModelEntry;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import lombok.RequiredArgsConstructor;
 import java.io.*;
 import java.nio.file.*;
 import java.time.*;
@@ -18,16 +19,29 @@ import java.util.function.Consumer;
 
 /** Local CLI discovery and protocol adapters. No credentials leave the CLI process. */
 @Component
-@RequiredArgsConstructor
 public class NativeHarnesses {
     private final ObjectMapper json;
     private final HarnessProperties properties;
     private final LocalApiUrl apiUrl;
+    private final String configuredFfmpeg;
     private final Map<String, Probe> cache = new ConcurrentHashMap<>();
     private final Map<String, Object> probeLocks = new ConcurrentHashMap<>();
-    /** Codex / Claude 长连接热进程池（按 cwd + model + session + 权限模式严格隔离复用，空闲自动回收，退出统一释放）。 */
-    private record CodexPoolKey(String cwd, String model, String threadId, boolean readOnlyPlan) { }
+    /** Codex / Claude 长连接热进程池（按 cwd + model + effort + session + 权限模式严格隔离复用，空闲自动回收，退出统一释放）。 */
+    private record CodexPoolKey(String cwd, String model, String effort, String threadId, boolean creationNetwork, boolean readOnlyPlan) { }
     private record ClaudePoolKey(String cwd, String model, String effort, String sessionId, boolean creationNetwork, boolean readOnlyPlan) { }
+
+    public NativeHarnesses(ObjectMapper json, HarnessProperties properties, LocalApiUrl apiUrl) {
+        this(json, properties, apiUrl, "");
+    }
+
+    @Autowired
+    public NativeHarnesses(ObjectMapper json, HarnessProperties properties, LocalApiUrl apiUrl,
+                           @Value("${fengmotion.asset.ffmpeg:}") String configuredFfmpeg) {
+        this.json = json;
+        this.properties = properties;
+        this.apiUrl = apiUrl;
+        this.configuredFfmpeg = configuredFfmpeg == null ? "" : configuredFfmpeg.strip();
+    }
     private static final class WarmChannel {
         final Channel channel;
         volatile long lastUsedMs = System.currentTimeMillis();
@@ -261,7 +275,7 @@ public class NativeHarnesses {
         Channel ch = null;
         if (resumeSessionId != null && !resumeSessionId.isBlank()) {
             if ("codex".equals(s.harness())) {
-                WarmChannel warm = codexPool.remove(new CodexPoolKey(normCwd, modelKey, resumeSessionId, readOnlyPlan));
+                WarmChannel warm = codexPool.remove(new CodexPoolKey(normCwd, modelKey, effortKey, resumeSessionId, creationNetwork, readOnlyPlan));
                 if (warm != null) {
                     if (warm.channel.process.isAlive()) { ch = warm.channel; warmHit = true; }
                     else warm.channel.close();
@@ -301,7 +315,9 @@ public class NativeHarnesses {
                     resumed = true;
                 } else {
                     activeChannel.codexInit(initUntil);
-                    String codexSandbox = readOnlyPlan ? "read-only" : "workspace-write";
+                    // 对标 T3 Code：创作执行态使用 danger-full-access 以允许无头 Chromium / Puppeteer / ffmpeg 正常启动，
+                    // 只提问（Plan）严格使用 read-only，普通对话沿用 workspace-write。
+                    String codexSandbox = readOnlyPlan ? "read-only" : (creationNetwork ? "danger-full-access" : "workspace-write");
                     if (resumeSessionId != null && !resumeSessionId.isBlank()) {
                         ObjectNode resumeParams = json.createObjectNode()
                                 .put("threadId", resumeSessionId)
@@ -328,10 +344,13 @@ public class NativeHarnesses {
                 }
                 activeSessionId = thread;
                 final String activeThreadId = thread;
+                final java.util.concurrent.atomic.AtomicReference<String> activeTurnId = new java.util.concurrent.atomic.AtomicReference<>();
                 cancelReg = ActiveProcessRegistry.register(cancelKey, () -> {
                     cancelledByRegistry.set(true);
                     try {
                         ObjectNode params = json.createObjectNode().put("threadId", activeThreadId);
+                        String tid = activeTurnId.get();
+                        if (tid != null && !tid.isBlank()) params.put("turnId", tid);
                         activeChannel.send(json.createObjectNode().put("id", ++activeChannel.seq).put("method", "turn/interrupt").set("params", params));
                     } catch (IOException ignored) { }
                 }, () -> {
@@ -342,6 +361,8 @@ public class NativeHarnesses {
                 String fallbackPrompt = (!resumed && fallbackPromptSupplier != null) ? fallbackPromptSupplier.get() : null;
                 String effectivePrompt = (!resumed && fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
                 ObjectNode turn = json.createObjectNode().put("threadId", thread);
+                if (s.model() != null) turn.put("model", s.model());
+                turn.put("summary", "auto");
                 if (readOnlyPlan) {
                     turn.putObject("sandboxPolicy").put("type", "readOnly");
                     ObjectNode collab = turn.putObject("collaborationMode").put("mode", "plan");
@@ -349,35 +370,51 @@ public class NativeHarnesses {
                     if (s.model() != null) settings.put("model", s.model());
                     if (selectedEffort != null) settings.put("reasoning_effort", selectedEffort);
                 } else if (creationNetwork) {
-                    var sandbox = turn.putObject("sandboxPolicy").put("type", "workspaceWrite")
-                            .put("networkAccess", true).put("excludeTmpdirEnvVar", false).put("excludeSlashTmp", false);
-                    sandbox.putArray("writableRoots").add(normCwd);
+                    turn.putObject("sandboxPolicy").put("type", "dangerFullAccess");
                 }
                 var input = turn.putArray("input");
                 input.addObject().put("type", "text").put("text", effectivePrompt);
                 for (var image : images) input.addObject().put("type", "image").put("url", "data:" + image.mimeType() + ";base64," + image.base64());
                 if (selectedEffort != null) turn.put("effort", selectedEffort);
-                activeChannel.send(json.createObjectNode().put("id", ++activeChannel.seq).put("method", "turn/start").set("params", turn));
+                long turnStartReqId = ++activeChannel.seq;
+                activeChannel.send(json.createObjectNode().put("id", turnStartReqId).put("method", "turn/start").set("params", turn));
                 Map<String, String> texts = new LinkedHashMap<>();
                 Map<String, String> finalTexts = new LinkedHashMap<>();
                 boolean askedUserQuestion = false;
+                boolean sawReasoningText = false;
                 while (true) {
                     JsonNode frame = activeChannel.next(until);
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
+                    if (frame.path("id").asLong(-1) == turnStartReqId && frame.has("result")) {
+                        String startedTurnId = frame.path("result").path("turn").path("id").asText("");
+                        if (!startedTurnId.isBlank()) activeTurnId.compareAndSet(null, startedTurnId);
+                        continue;
+                    }
                     String method = frame.path("method").asText(); JsonNode p = frame.path("params");
+                    if (method.equals("turn/started")) {
+                        String startedTurnId = p.path("turn").path("id").asText("");
+                        if (!startedTurnId.isBlank()) activeTurnId.set(startedTurnId);
+                    }
                     if (method.equals("item/agentMessage/delta")) listener.onTextDelta(p.path("delta").asText());
+                    if (method.equals("item/reasoning/summaryPartAdded") && sawReasoningText) {
+                        listener.onThinkingDelta("\n\n");
+                    }
                     if (method.equals("item/reasoning/summaryTextDelta") || method.equals("item/reasoning/textDelta")) {
                         String delta = p.path("delta").asText("");
-                        if (!delta.isEmpty()) listener.onThinkingDelta(delta);
+                        if (!delta.isEmpty()) {
+                            sawReasoningText = true;
+                            listener.onThinkingDelta(delta);
+                        }
                     }
                     if (method.equals("error")) listener.onDiagnostic("retry", p.path("error").path("message").asText("Codex 正在处理连接错误"));
+                    if (method.equals("thread/compacted")) listener.onDiagnostic("compacted", "上下文已自动压缩整理，继续当前任务。");
                     if (method.equals("item/started") || method.equals("item/completed")) {
                         JsonNode item = p.path("item"); String type = item.path("type").asText(); String itemId = item.path("id").asText();
                         if (type.equals("agentMessage") && method.equals("item/completed")) {
                             texts.put(itemId, item.path("text").asText());
                             if ("final_answer".equals(item.path("phase").asText())) finalTexts.put(itemId, item.path("text").asText());
                         }
-                        else if (List.of("commandExecution", "fileChange", "mcpToolCall", "webSearch").contains(type)) {
+                        else if (CODEX_TOOL_ITEMS.contains(type)) {
                             if (method.equals("item/started")) listener.onToolCall(itemId, type, extractCodexToolArgs(item));
                             else listener.onToolResult(itemId, extractCodexToolResult(item), "failed".equals(item.path("status").asText()));
                         }
@@ -387,7 +424,7 @@ public class NativeHarnesses {
                         if (!status.equals("completed")) throw new IOException(p.path("turn").path("error").path("message").asText("Codex 任务未完成：" + status));
                         break;
                     }
-                    // 原生结构化提问请求（requestUserInput）：捕获进工具轨迹供前端直接渲染交互卡片，不再粗暴报错
+                    // 原生服务端请求处理：结构化提问（requestUserInput）与审批请求（requestApproval）
                     if (frame.has("id") && frame.has("method")) {
                         if (isUserQuestionMethod(method)) {
                             askedUserQuestion = true;
@@ -396,10 +433,29 @@ public class NativeHarnesses {
                             listener.onToolResult(callId, "问题已呈现给用户，等待回复", false);
                             ObjectNode resp = json.createObjectNode();
                             resp.set("id", frame.get("id"));
-                            resp.putObject("result").putObject("answers");
+                            ObjectNode answers = resp.putObject("result").putObject("answers");
+                            if (p.path("questions").isArray()) {
+                                for (JsonNode q : p.path("questions")) {
+                                    String qid = q.path("id").asText("");
+                                    if (!qid.isBlank()) {
+                                        answers.putObject(qid).putArray("answers")
+                                                .add("问题已呈现在用户界面，请简短总结并立即结束本轮，等待用户在下一轮回答。");
+                                    }
+                                }
+                            }
+                            activeChannel.send(resp);
+                        } else if (isCodexApprovalMethod(method)) {
+                            ObjectNode resp = json.createObjectNode();
+                            resp.set("id", frame.get("id"));
+                            String decision = readOnlyPlan
+                                    ? "decline"
+                                    : (creationNetwork
+                                        ? (method.startsWith("item/") ? "acceptForSession" : "accept")
+                                        : "decline");
+                            resp.putObject("result").put("decision", decision);
                             activeChannel.send(resp);
                         } else {
-                            activeChannel.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持交互批准")));
+                            activeChannel.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持该交互请求：" + method)));
                         }
                     }
                 }
@@ -410,7 +466,7 @@ public class NativeHarnesses {
                 }
                 if ((creationNetwork || readOnlyPlan) && !thread.isBlank()) {
                     keepCodexWarm = true;
-                    finalCodexKey = new CodexPoolKey(normCwd, modelKey, thread, readOnlyPlan);
+                    finalCodexKey = new CodexPoolKey(normCwd, modelKey, effortKey, thread, creationNetwork, readOnlyPlan);
                 }
             } else {
                 if (!warmHit) {
@@ -566,9 +622,32 @@ public class NativeHarnesses {
             }
         }
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile());
-        builder.environment().remove("ELECTRON_RUN_AS_NODE");
-        apiUrl.applyTo(builder.environment());
+        Map<String, String> environment = builder.environment();
+        environment.remove("ELECTRON_RUN_AS_NODE");
+        // 与 DshLauncher 对齐：清理 Electron 可能注入的冲突 LD_LIBRARY_PATH 并前置随桌面端附带的 ffmpeg
+        environment.remove("LD_LIBRARY_PATH");
+        applyBundledFfmpeg(environment);
+        apiUrl.applyTo(environment);
         return new Channel(builder.start());
+    }
+
+    private void applyBundledFfmpeg(Map<String, String> environment) {
+        if (configuredFfmpeg.isEmpty()) return;
+        try {
+            Path bin = Path.of(configuredFfmpeg);
+            if (!bin.isAbsolute() || !Files.isRegularFile(bin)) return;
+            Path dir = bin.toAbsolutePath().normalize().getParent();
+            if (dir == null || !Files.isDirectory(dir)) return;
+            environment.putIfAbsent("FFMPEG", bin.toAbsolutePath().normalize().toString());
+            String sep = File.pathSeparator;
+            String currentPath = environment.getOrDefault("PATH", "");
+            String prefix = dir.toString();
+            if (currentPath.isEmpty()) {
+                environment.put("PATH", prefix);
+            } else if (!currentPath.equals(prefix) && !currentPath.startsWith(prefix + sep)) {
+                environment.put("PATH", prefix + sep + currentPath);
+            }
+        } catch (RuntimeException ignored) { }
     }
     List<String> command(String id) throws IOException {
         String configured = id.equals("codex") ? properties.getCodexBin() : properties.getClaudeBin();
@@ -608,6 +687,18 @@ public class NativeHarnesses {
         throw new IOException("找不到 " + bin + "，请先安装或配置可执行文件路径");
     }
 
+    private static final Set<String> CODEX_TOOL_ITEMS = Set.of(
+            "commandExecution", "fileChange", "mcpToolCall", "webSearch",
+            "imageView", "dynamicToolCall", "collabAgentToolCall", "plan", "imageGeneration");
+
+    private static boolean isCodexApprovalMethod(String method) {
+        if (method == null || method.isBlank()) return false;
+        return method.equals("item/commandExecution/requestApproval")
+                || method.equals("item/fileChange/requestApproval")
+                || method.equals("execCommandApproval")
+                || method.equals("applyPatchApproval");
+    }
+
     private static String extractCodexToolArgs(JsonNode item) {
         if (item == null || item.isMissingNode()) return "";
         if (item.has("command")) return item.path("command").asText("");
@@ -618,13 +709,29 @@ public class NativeHarnesses {
             JsonNode args = item.path("arguments");
             return args.isMissingNode() || args.isNull() ? tool : tool + " " + args.toString();
         }
-        return item.has("path") ? item.path("path").asText("") : "";
+        if (item.has("path")) return item.path("path").asText("");
+        if (item.has("imagePath")) return item.path("imagePath").asText("");
+        if (item.has("prompt")) return item.path("prompt").asText("");
+        if (item.has("text")) return item.path("text").asText("");
+        return "";
     }
 
     private static String extractCodexToolResult(JsonNode item) {
         if (item == null || item.isMissingNode()) return "";
         if (item.has("aggregatedOutput")) return item.path("aggregatedOutput").asText("");
         if (item.has("result")) return item.path("result").isTextual() ? item.path("result").asText("") : item.path("result").toString();
+        if ("imageView".equals(item.path("type").asText())) {
+            String path = item.path("path").asText(item.path("imagePath").asText(""));
+            return path.isBlank() ? "已审看图片" : "已审看图片：" + path;
+        }
+        if ("fileChange".equals(item.path("type").asText()) && item.path("changes").isArray()) {
+            List<String> paths = new ArrayList<>();
+            for (JsonNode c : item.path("changes")) {
+                String p = c.path("path").asText("");
+                if (!p.isBlank()) paths.add(p);
+            }
+            if (!paths.isEmpty()) return "已更新 " + String.join(", ", paths);
+        }
         return item.path("status").asText("");
     }
 
@@ -685,7 +792,10 @@ public class NativeHarnesses {
             while (true) { JsonNode f = next(until); if (f.path("id").asLong(-1) == id) { if (f.has("error")) throw new IOException(f.path("error").path("message").asText()); return f; } }
         }
         void codexInit(long until) throws IOException {
-            rpc("initialize", json.createObjectNode().set("clientInfo", json.createObjectNode().put("name", "fengmotion").put("version", "0.1.2")), until);
+            ObjectNode params = json.createObjectNode();
+            params.putObject("clientInfo").put("name", "fengmotion").put("version", "0.1.3");
+            params.putObject("capabilities").put("experimentalApi", true);
+            rpc("initialize", params, until);
             send(json.createObjectNode().put("method", "initialized"));
         }
         void control(String subtype, ObjectNode data) throws IOException {
