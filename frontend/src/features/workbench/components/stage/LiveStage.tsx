@@ -39,43 +39,44 @@ export function LiveStage({ live, onAskAi, busy, renderBusy, fallbackRatio }: {
   const progress = total > 1 ? live.frame / (total - 1) : 0
 
   return (
-    <div className="fw-live" style={{ '--live-ratio': ratio } as React.CSSProperties}>
-      {live.url && (
-        <iframe ref={live.bindFrame} src={live.url} className="fw-live-frame" title="工程实时预览"
-                /* 不同来源 + sandbox：工程代码拿不到应用页面和桌面接口 */
-                sandbox="allow-scripts allow-same-origin" allow="autoplay; fullscreen" />
-      )}
+    <div className="fw-live-shell" style={{ '--live-ratio': ratio } as React.CSSProperties}>
+      <div className="fw-live">
+        {live.url && (
+          <iframe ref={live.bindFrame} src={live.url} className="fw-live-frame" title="工程实时预览"
+                  /* 不同来源 + sandbox：工程代码拿不到应用页面和桌面接口 */
+                  sandbox="allow-scripts allow-same-origin" allow="autoplay; fullscreen" />
+        )}
 
-      {(!live.meta || live.reloading) && !live.missing && (
-        <div className="fw-live-veil" data-soft={live.reloading || undefined} role="status">
-          <UiIcon icon={SemIcons.loading} size="sm" className="fw-live-spin" />
-          {live.reloading ? '源码已更新' : '正在运行工程源码…'}
-        </div>
-      )}
-      {live.missing && <div className="fw-live-veil" role="alert">找不到要预览的画面；工程里只有 {live.missing.join('、') || '（无）'}</div>}
+        {(!live.meta || live.reloading) && !live.missing && (
+          <div className="fw-live-veil" data-soft={live.reloading || undefined} role="status">
+            <UiIcon icon={SemIcons.loading} size="sm" className="fw-live-spin" />
+            {live.reloading ? '源码已更新' : '正在运行工程源码…'}
+          </div>
+        )}
+        {live.missing && <div className="fw-live-veil" role="alert">找不到要预览的画面；工程里只有 {live.missing.join('、') || '（无）'}</div>}
 
-      {/* 「工作稿 · 有未出片的改动 [出片]」已挪到顶栏交付组（R5-F2），不再压在画面角上。
-          撤销上一处手改仍留在画面上：只在这次预览写回过、可撤销时出现 */}
-      {live.edits > 0 && (
-        <Tooltip delayDuration={350}>
-          <TooltipTrigger asChild>
-            <button type="button" className="fw-live-undo" aria-label="撤销上一处修改" disabled={live.commit.pending || renderBusy} onClick={live.undo}>
-              <UiIcon icon={FlipBackward} size="xs" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={6}>撤销上一处修改（⌘Z）</TooltipContent>
-        </Tooltip>
-      )}
+        {/* 撤销上一处手改：仅在本次预览写回过、可撤销时出现 */}
+        {live.edits > 0 && (
+          <Tooltip delayDuration={350}>
+            <TooltipTrigger asChild>
+              <button type="button" className="fw-live-undo" aria-label="撤销上一处修改" disabled={live.commit.pending || renderBusy} onClick={live.undo}>
+                <UiIcon icon={FlipBackward} size="xs" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" sideOffset={6}>撤销上一处修改（⌘Z）</TooltipContent>
+          </Tooltip>
+        )}
 
-      {/* 只留读数（打磨方案 §5 第 2 条）：播放、逐帧、定位都在时间线顶栏，这里是一根进度细线 + 右下角读数，不接收点击 */}
+        <LiveEditBar live={live} drawer={drawer} setDrawer={setDrawer} onAskAi={onAskAi} busy={busy} />
+      </div>
+
+      {/* 极细底边进度条与时间码放在画面正下方，绝不压盖画面右下角任何内容 */}
       {live.meta && (
-        <div className="fw-live-readout" aria-hidden="true">
+        <div className="fw-live-footer" aria-hidden="true">
           <span className="fw-live-line"><i style={{ width: `${progress * 100}%` }} /></span>
           <span className="fw-live-time num">{formatTenths(live.frame / (live.fps || 30))}<em> / {formatTenths(total / (live.fps || 30))}</em></span>
         </div>
       )}
-
-      <LiveEditBar live={live} drawer={drawer} setDrawer={setDrawer} onAskAi={onAskAi} busy={busy} />
     </div>
   )
 }

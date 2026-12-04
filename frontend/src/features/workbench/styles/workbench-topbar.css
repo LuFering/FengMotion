@@ -556,23 +556,44 @@ html[data-theme="tactile"] #pane-flow .wb-live-toggle button[aria-checked="true"
   box-shadow: 0 2px 0 var(--line2);
 }
 
-/* ═══ R5-F2 顶栏三组：画面工具 ｜ 版本 ｜ 交付 …… 页面切换 ═══ */
+/* ═══ 影棚风单行顶栏：左（画布工具 ｜ 版本/模式）…… 右（唯一主按钮 + 更多 ｜ 视图切换） ═══ */
 .wb-topbar-cluster {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   flex: none;
 }
-/* 组间竖线比组内间距宽，三组一眼分得开 */
-.wb-topbar-left > .wb-topbar-divider { margin: 0 8px; height: 16px; }
-/* 页面切换与工具组拉开距离（左侧组 flex:1 已把它推到最右，这里再留一道间隙） */
-.wb-topbar-right { padding-left: 16px; }
-/* 成片模式的元素列表固定占位：实时模式这个位置空着，后面的按钮不左右跳 */
-.wb-topbar-slot { display: inline-flex; width: 40px; justify-content: center; flex: none; }
-.wb-topbar-slot:empty { visibility: hidden; }
-/* 空项目「无版本」不折行 */
-.wb-topbar-version-pill { white-space: nowrap; min-width: max-content; flex: none; }
+.wb-topbar-left > .wb-topbar-divider,
+.wb-topbar-right > .wb-topbar-divider { margin: 0 8px; height: 14px; }
+.wb-topbar-right { gap: 4px; padding-left: 12px; }
+.wb-topbar-version-pill { white-space: nowrap; min-width: max-content; flex: none; border-radius: 7px; }
 .wb-topbar-version-pill[data-empty] { font-weight: 500; color: var(--tx2); }
+.wb-topbar-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tx) 5%, transparent);
+  color: var(--tx2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wb-topbar-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--acc, #3b8cf8);
+  flex: none;
+}
+.wb-topbar-empty-tag {
+  font-size: 12px;
+  color: var(--tx3);
+  padding: 0 6px;
+  white-space: nowrap;
+}
 .wb-topbar-comparison-desc {
   font-size: 12px;
   font-weight: 600;
@@ -582,37 +603,33 @@ html[data-theme="tactile"] #pane-flow .wb-live-toggle button[aria-checked="true"
   font-variant-numeric: tabular-nums;
 }
 
-/* 交付组主按钮：● 未出片 [出片]（从画面角上挪来） */
-.wb-topbar-render {
+/* 交付主操作：单一干净主钮，取消双层套壳胶囊 */
+.wb-topbar-primary-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 5px;
   height: 28px;
-  padding: 0 3px 0 9px;
-  border: 1px solid color-mix(in srgb, var(--mark, #f5b83d) 35%, var(--line));
-  border-radius: var(--r-ctl, 10px);
-  background: color-mix(in srgb, var(--mark, #f5b83d) 8%, transparent);
-  color: var(--tx);
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--acc, #2f6fe4);
+  color: var(--acc-ink, #fff);
   font: inherit;
   font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  margin-right: 4px;
+  transition: filter 140ms var(--eo, ease-out), transform 140ms var(--eo, ease-out);
 }
-.wb-topbar-render:disabled { opacity: 0.55; cursor: progress; }
-.wb-topbar-render:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-.wb-topbar-render-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--mark, #f5b83d); flex: none; }
-.wb-topbar-render-note { color: var(--tx2); }
-.wb-topbar-render-btn {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 10px;
-  border-radius: calc(var(--r-ctl, 10px) - 3px);
-  background: var(--acc);
-  color: var(--acc-ink, #fff);
-  font-weight: 600;
+.wb-topbar-primary-btn:hover:not(:disabled) { filter: brightness(1.07); }
+.wb-topbar-primary-btn:active:not(:disabled) { transform: scale(0.98); }
+.wb-topbar-primary-btn:disabled { opacity: 0.55; cursor: progress; }
+.wb-topbar-primary-btn:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+html[data-theme="tactile"] #pane-flow .wb-topbar-primary-btn {
+  border: 1.5px solid var(--line2);
+  box-shadow: 0 2px 0 var(--line2);
 }
-.wb-topbar-render:hover:not(:disabled) .wb-topbar-render-btn { filter: brightness(1.08); }
 /* 1100–1279 与更窄：文字按钮只留图标（见 WorkbenchTopBar 的 ICON_ONLY_BELOW） */
-.wb-topbar[data-icon-only] .wb-topbar-left > .wb-topbar-divider { margin: 0 4px; }
+.wb-topbar[data-icon-only] .wb-topbar-left > .wb-topbar-divider,
+.wb-topbar[data-icon-only] .wb-topbar-right > .wb-topbar-divider { margin: 0 4px; }

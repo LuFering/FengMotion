@@ -35,14 +35,15 @@ export interface TopBarToolsProps {
 export function TopBarTools({ aiModifyTargetCapability, guidesMenuOpen, isAnyMenuOpen, isGuidesActive, onReferenceFrame, capturing, onRegionHint, onToggleOverlayGuide, onToggleImmersive, overlayGuides, immersive, previewReady, setGuidesMenuOpen }: TopBarToolsProps) {
   const targetBlocked = Boolean(aiModifyTargetCapability && !aiModifyTargetCapability.allowed)
   const targetReason = targetBlocked ? aiModifyTargetCapability?.reason || '当前画面不能作为修改目标' : '画面还在加载'
+  const canTarget = previewReady && !targetBlocked && !capturing
   return (
     <div className="wb-topbar-tools">
       <TopBarIconButton
         icon={<MediaIcon name="comment" size={18} />}
         label={capturing ? '正在截取当前帧' : '引用当前帧'}
-        text={capturing ? '取帧中…' : '引用帧'}
+        text={capturing ? '取帧中…' : canTarget ? '引用帧' : undefined}
         tooltip={capturing ? '正在截取当前帧…' : '引用当前帧：截下播放头这一帧，作为本轮修改目标'}
-        disabled={!previewReady || targetBlocked || capturing}
+        disabled={!canTarget}
         disabledReason={capturing ? '正在截取当前帧…' : targetReason}
         onClick={onReferenceFrame}
         suppressTooltip={isAnyMenuOpen}
@@ -50,9 +51,9 @@ export function TopBarTools({ aiModifyTargetCapability, guidesMenuOpen, isAnyMen
       <TopBarIconButton
         icon={<UiIcon icon={GridDotsBlank} size="md" />}
         label="框选区域"
-        text="框选"
+        text={canTarget ? '框选' : undefined}
         tooltip="框选区域：在画面上拖出一块，作为本轮修改目标"
-        disabled={!previewReady || targetBlocked || capturing}
+        disabled={!canTarget}
         disabledReason={targetReason}
         onClick={onRegionHint}
         suppressTooltip={isAnyMenuOpen}

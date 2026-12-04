@@ -266,7 +266,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
       .catch(() => setNotice(`v${want} 已出片；浏览器没有允许自动播放，点播放键查看。`))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
-  /* 画面外顶边一行：运行中 / 失败 / 等待补充（R5-F2）。本轮说了什么只在左栏对话里 */
+  /* 画面外顶边一行仅用于运行中（带停止按钮）或出片失败（可关闭）；正常等待用户回复对话不再拉黄色告警条霸屏 */
   const runningLabel = liveTask ? `${liveTask.state} · ${liveTask.label}`
     : realRenderBusy ? '正在出片'
     : realModifyBusy || remoteCreationBusy || sourceCreationBusy ? '正在修改工程'
@@ -275,9 +275,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
     ? { kind: 'running', label: runningLabel, startedAt: statusStartedAt, onStop: liveTask && onStopTask ? () => onStopTask(liveTask.taskId) : null }
     : filmRenderError
       ? { kind: 'failed', label: '出片失败', detail: filmRenderError.slice(0, 300), onDismiss: () => setFilmRenderError('') }
-      : awaitingActive
-        ? { kind: 'awaiting', label: 'AI 需要你补充信息，这一轮还没有改画面', onAnswer: focusFeedback }
-        : null
+      : null
   return (
     <div className="fw-monitor" ref={monitorRef}>
       <MonitorStatusLine status={monitorStatus} />

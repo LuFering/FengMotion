@@ -101,15 +101,19 @@ export interface WorkbenchTopBarProps {
   sceneEdit?: { allowed: boolean; reason?: string; onOpen: () => void }
   /** 回到上一版（与版本面板同一套恢复）。`allowed=false` 时禁用并显示 `reason`。 */
   stepBack?: { allowed: boolean; reason?: string; label: string; onOpen: () => void }
+  /** 多步技能工作流入口：从常驻横幅收敛进「更多」菜单，按需查看不占画面高度 */
+  workflowMenu?: {
+    hasSteps: boolean
+    inStepReview: boolean
+    onToggleStepReview?: () => void
+    onOpenWorkflowPage: () => void
+  }
 }
 
 /**
- * 工作台右侧编辑台的顶栏，三组用竖线分开（R5-F2）：
- *   画面工具（引用当前帧、框选、辅助线、全屏；成片模式多一个元素列表，固定占位）
- *   ｜ 版本（版本▾、实时|成片、对比）
- *   ｜ 交付（● 未出片 [出片]、导出、更多）
- *   ………… 最右：页面切换（对话页）
- * 不可用的工具不显示；空项目只留版本占位。
+ * 工作台单行影棚顶栏（44px）：
+ *   左：画布工具 ｜ 版本与模式（无成片时只显示安静的「实时草稿」态，有成片后显示版本下拉 + 实时|成片）
+ *   右：唯一主操作（导出 MP4 / 出片）+ 更多 ··· ｜ 页面切换（对话 | 工作台）
  */
 export function WorkbenchTopBar({
   viewedPreview, deliverableLead, projectVersionNumber, projectVersionAuthoritative, projectVersionVisual,
@@ -117,7 +121,7 @@ export function WorkbenchTopBar({
   onReferenceFrame, capturing = false, onRegionHint, onSaveFrame, overlayGuides, onToggleOverlayGuide, immersive, onToggleImmersive,
   onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, exportTarget = null, viewSwitchElement,
   aiModifyTargetCapability, draft, projectName, projectDuration, timelineFps, mediaElement, currentTime,
-  onResetLayout, onOpenBrief, sceneEdit, stepBack,
+  onResetLayout, onOpenBrief, sceneEdit, stepBack, workflowMenu,
 }: WorkbenchTopBarProps) {
   // 菜单展开状态：展开时自动抑制 Tooltip，避免菜单与悬浮提示重叠
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
@@ -172,8 +176,8 @@ export function WorkbenchTopBar({
   return (
     <header className="wb-topbar" ref={headerRef} data-compact={compact || undefined} data-icon-only={iconOnly || undefined} aria-label="编辑台工具">
       <div className="wb-topbar-row">
+        {/* 左侧：画布工具 ｜ 版本与模式（同一信息只说一次，杜绝“实时”三连重复） */}
         <div className="wb-topbar-group wb-topbar-left">
-          {/* ── 画面工具 ── 有成片或实时预览才显示；对比时收起（对比视图里只看不指认） */}
           {hasStage && !comparison && (
             <div className="wb-topbar-cluster" role="group" aria-label="画面工具">
               <TopBarTools
@@ -191,35 +195,44 @@ export function WorkbenchTopBar({
                 previewReady={previewReady}
                 setGuidesMenuOpen={setGuidesMenuOpen}
               />
-              {/* 元素列表只属于成片模式；实时模式保留同宽占位，后面的按钮不错位 */}
-              <span className="wb-topbar-slot" aria-hidden={live.on || undefined}>
-                {!live.on && hasVersion && <TopBarElements inspector={elementInspector} fps={timelineFps} suppressTooltip={isAnyMenuOpen} />}
-              </span>
+              {!live.on && hasVersion && (
+                <TopBarElements inspector={elementInspector} fps={timelineFps} suppressTooltip={isAnyMenuOpen} />
+              )}
             </div>
           )}
           {hasStage && !comparison && <span className="wb-topbar-divider" aria-hidden="true" />}
 
-          {/* ── 版本 ── 空项目也留着（显示「无版本」或「实时草稿」） */}
           <div className="wb-topbar-cluster" role="group" aria-label="版本">
-            <TopBarVersionMenu
-              availableVisuals={availableVisuals}
-              currentVersionLabel={currentVersionLabel}
-              deliverableLead={deliverableLead}
-              hasVersion={hasVersion}
-              isHistorical={isHistorical}
-              isOlderThanKnown={isOlderThanKnown}
-              onOpenVersionHistory={onOpenVersionHistory}
-              onSelectVisual={onSelectVisual}
-              projectVersionAuthoritative={projectVersionAuthoritative}
-              projectVersionNumber={projectVersionNumber}
-              projectVersionVisual={projectVersionVisual}
-              setVersionMenuOpen={setVersionMenuOpen}
-              versionMenuOpen={versionMenuOpen}
-              viewedPreview={viewedPreview}
-            />
-            {hasStage && !comparison && (
-              <TopBarLiveToggle live={live.on} available={live.available} status={live.status} message={live.message}
-                                onChange={live.onChange} suppressTooltip={isAnyMenuOpen} />
+            {hasVersion ? (
+              <>
+                <TopBarVersionMenu
+                  availableVisuals={availableVisuals}
+                  currentVersionLabel={currentVersionLabel}
+                  deliverableLead={deliverableLead}
+                  hasVersion={hasVersion}
+                  isHistorical={isHistorical}
+                  isOlderThanKnown={isOlderThanKnown}
+                  onOpenVersionHistory={onOpenVersionHistory}
+                  onSelectVisual={onSelectVisual}
+                  projectVersionAuthoritative={projectVersionAuthoritative}
+                  projectVersionNumber={projectVersionNumber}
+                  projectVersionVisual={projectVersionVisual}
+                  setVersionMenuOpen={setVersionMenuOpen}
+                  versionMenuOpen={versionMenuOpen}
+                  viewedPreview={viewedPreview}
+                />
+                {!comparison && (
+                  <TopBarLiveToggle live={live.on} available={live.available} status={live.status} message={live.message}
+                                    onChange={live.onChange} suppressTooltip={isAnyMenuOpen} />
+                )}
+              </>
+            ) : liveFrame ? (
+              <span className="wb-topbar-live-badge" title="正在实时运行工程源码；满意后点击右侧「导出 MP4」生成成片">
+                <i className="wb-topbar-live-dot" aria-hidden="true" />
+                实时草稿
+              </span>
+            ) : (
+              <span className="wb-topbar-empty-tag">尚未出片</span>
             )}
             {comparison && (
               <span className="wb-topbar-comparison-desc">{versionBadgeLabel(comparison[0])} ↔ {versionBadgeLabel(comparison[1])}</span>
@@ -236,24 +249,12 @@ export function WorkbenchTopBar({
               />
             )}
           </div>
+        </div>
 
-          {/* ── 交付 ── */}
-          {hasStage && <span className="wb-topbar-divider" aria-hidden="true" />}
+        {/* 右侧：唯一主操作 + 更多 ··· ｜ 页面切换 */}
+        <div className="wb-topbar-group wb-topbar-right">
           {hasStage && (
             <div className="wb-topbar-cluster" role="group" aria-label="交付">
-              {draft?.dirty && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button type="button" className="wb-topbar-render" disabled={draft.busy} onClick={draft.onRender}
-                            aria-label={hasVersion ? '工作稿有未出片的改动，出片生成新版本' : '实时预览满意后，导出 MP4 成片'}>
-                      <span className="wb-topbar-render-dot" aria-hidden="true" />
-                      {!iconOnly && <span className="wb-topbar-render-note">{hasVersion ? '未出片' : '实时预览'}</span>}
-                      <span className="wb-topbar-render-btn">{draft.busy ? '导出中…' : hasVersion ? '出片' : '导出 MP4'}</span>
-                    </button>
-                  </TooltipTrigger>
-                  {!isAnyMenuOpen && <TooltipContent side="bottom" sideOffset={6}>{hasVersion ? '工作稿有还没出片的改动；出片会生成新版本' : '当前为 0 等待实时预览；确认满意后点击离线渲染导出 MP4'}</TooltipContent>}
-                </Tooltip>
-              )}
               {sceneEdit?.allowed && !compact && (
                 <TopBarIconButton
                   icon={<UiIcon icon={Edit05} size="md" />}
@@ -263,14 +264,33 @@ export function WorkbenchTopBar({
                   suppressTooltip={isAnyMenuOpen}
                 />
               )}
-              {!compact && (
+              {draft?.dirty ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="wb-topbar-primary-btn"
+                      disabled={draft.busy}
+                      onClick={draft.onRender}
+                      aria-label={hasVersion ? '工作稿有未出片的改动，出片生成新版本' : '实时预览满意后，导出 MP4 成片'}
+                    >
+                      <UiIcon icon={SemIcons.download} size="xs" />
+                      <span>{draft.busy ? '导出中…' : hasVersion ? '重新出片' : '导出 MP4'}</span>
+                    </button>
+                  </TooltipTrigger>
+                  {!isAnyMenuOpen && (
+                    <TooltipContent side="bottom" sideOffset={6}>
+                      {hasVersion ? '工作稿有未出片改动，点击渲染新版本' : '当前为实时预览，满意后点击离线渲染导出 MP4'}
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+              ) : null}
+              {canExport && !compact && (
                 <TopBarIconButton
                   icon={<UiIcon icon={SemIcons.download} size="md" />}
                   label={exportLabel}
-                  text={iconOnly ? undefined : exportVersion ? `导出 v${exportVersion.revision}` : '导出'}
+                  text={iconOnly ? undefined : exportVersion ? `下载 v${exportVersion.revision}` : '下载'}
                   tooltip={exportTip}
-                  disabled={!canExport}
-                  disabledReason={EXPORT_DISABLED}
                   onClick={onExport}
                   suppressTooltip={isAnyMenuOpen}
                 />
@@ -301,6 +321,12 @@ export function WorkbenchTopBar({
                       <DropdownMenuSeparator />
                     </>
                   )}
+                  {!compact && !canExport && (
+                    <DropdownMenuItem className="wb-topbar-menu-item" disabled onClick={onExport}>
+                      <span>下载成片文件</span>
+                      <small className="wb-topbar-menu-why">{EXPORT_DISABLED}</small>
+                    </DropdownMenuItem>
+                  )}
                   {sceneEdit && (compact || !sceneEdit.allowed) && (
                     <DropdownMenuItem className="wb-topbar-menu-item" disabled={!sceneEdit.allowed} onClick={sceneEdit.onOpen}>
                       <span>在场景编辑器中编辑</span>
@@ -312,6 +338,19 @@ export function WorkbenchTopBar({
                       <span>保存当前帧 (PNG)</span>
                       {saveFrame.disabled && <small className="wb-topbar-menu-why">{saveFrame.short}</small>}
                     </DropdownMenuItem>
+                  )}
+                  {workflowMenu && (
+                    <>
+                      <DropdownMenuSeparator />
+                      {workflowMenu.hasSteps && workflowMenu.onToggleStepReview && (
+                        <DropdownMenuItem className="wb-topbar-menu-item" onClick={workflowMenu.onToggleStepReview}>
+                          <span>{workflowMenu.inStepReview ? '切回实时画面' : '打开步骤审看面板'}</span>
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem className="wb-topbar-menu-item" onClick={workflowMenu.onOpenWorkflowPage}>
+                        <span>查看工作流流程图</span>
+                      </DropdownMenuItem>
+                    </>
                   )}
                   <DropdownMenuSeparator />
                   <DropdownMenuSub>
@@ -355,10 +394,7 @@ export function WorkbenchTopBar({
               </DropdownMenu>
             </div>
           )}
-        </div>
-
-        {/* 页面切换：与工具组拉开距离，单独在最右 */}
-        <div className="wb-topbar-group wb-topbar-right">
+          {hasStage && <span className="wb-topbar-divider" aria-hidden="true" />}
           <div className="wb-topbar-switch-slot">{viewSwitchElement}</div>
         </div>
       </div>

@@ -65,7 +65,6 @@ import { StepBackDialog } from '@/features/workbench/components/StepBackDialog'
 import { stepBackTarget } from '@/features/workbench/model/stepBackVersion'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { useWorkbenchDirectorFlow } from '@/features/workbench/hooks/stage/useWorkbenchDirectorFlow'
-import { DirectorStepBar } from '@/features/workbench/components/director/DirectorStepBar'
 import { DirectorStagePanel } from '@/features/workbench/components/director/DirectorStagePanel'
 import { useActiveCreation } from '@/features/workbench/hooks/stage/useActiveCreation'
 import { progressFrameCaption } from '@/features/chat/model/creationTurn'
@@ -666,12 +665,14 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
               label: stepBack.ok ? `回到上一版（v${stepBack.target}）` : '回到上一版',
               onOpen: () => { if (!stepBack.ok) return; sceneVersions.clearFailure(); setStepBackPending({ target: stepBack.target, current: stepBack.current }) },
             }}
-          />
-
-          <DirectorStepBar
-            flow={directorFlow}
-            hasLiveOrFilm={Boolean(viewedPreview || filmProject?.ready)}
-            onOpenWorkflowPage={() => onNavigate('methods')}
+            workflowMenu={{
+              hasSteps: Boolean(directorFlow.state),
+              inStepReview: Boolean(directorFlow.state && directorFlow.stageMode === 'director'),
+              onToggleStepReview: directorFlow.state
+                ? () => directorFlow.setStageMode(directorFlow.stageMode === 'director' ? 'live' : 'director')
+                : undefined,
+              onOpenWorkflowPage: () => onNavigate('methods'),
+            }}
           />
 
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">

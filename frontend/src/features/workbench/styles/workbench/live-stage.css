@@ -3,14 +3,26 @@
 
    尺寸和成片播放器同一套算法：舞台是尺寸容器，画面按比例塞满（宽 = min(容器宽, 容器高 × 比例)）。
    ═══════════════════════════════════════════════════════════════ */
+/* 外壳：画面在上、极细时间码底条在下，画布内部零浮标遮挡 */
+.fw-live-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(100cqw, calc((100cqh - 26px) * var(--live-ratio, 1.7778)));
+  max-width: 100%;
+  flex: none;
+}
 .fw-live {
   position: relative;
-  width: min(100cqw, calc(100cqh * var(--live-ratio, 1.7778)));
+  width: 100%;
   aspect-ratio: var(--live-ratio, 1.7778);
   flex: none;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--stage-bg, #101216);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tx, #fff) 9%, transparent);
 }
 .fw-live-frame {
   /* 与预览页（color-scheme: normal）一致：两边不一致时 Chrome 会给 iframe 画不透明白底，画面边缘露出白线 */
@@ -42,18 +54,42 @@
 .fw-live-spin { animation: fw-live-spin 1s linear infinite; }
 @keyframes fw-live-spin { to { transform: rotate(360deg); } }
 
-/* 只留读数（打磨方案 §5 第 2 条）：底边 2px 进度细线 + 右下角深色玻璃读数，不接收点击。
-   播放 / 逐帧 / 拖动定位在时间线顶栏。 */
-.fw-live-readout { position: absolute; right: 0; bottom: 0; left: 0; z-index: 3; pointer-events: none; }
-.fw-live-line { display: block; height: 2px; background: oklch(1 0 0 / .18); }
-.fw-live-line > i { display: block; height: 100%; background: #fff; }
-.fw-live-readout .fw-live-time {
-  position: absolute; right: 8px; bottom: 8px;
-  padding: 2px 8px; border-radius: 99px;
-  background: rgb(12 14 18 / .62); color: #fff;
-  font-size: 11px; font-variant-numeric: tabular-nums;
+/* 画面正下方极细底条：进度细线 + 等宽时间码，完全在画面之外，不遮挡任何像素 */
+.fw-live-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 18px;
+  padding: 0 2px;
+  pointer-events: none;
+  user-select: none;
 }
-.fw-live-readout .fw-live-time em { font-style: normal; color: oklch(1 0 0 / .6); }
+.fw-live-line {
+  flex: 1 1 auto;
+  display: block;
+  height: 2px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--tx, #fff) 14%, transparent);
+  overflow: hidden;
+}
+.fw-live-line > i {
+  display: block;
+  height: 100%;
+  background: var(--acc, #3b8cf8);
+  border-radius: 99px;
+}
+.fw-live-footer .fw-live-time {
+  flex: none;
+  color: var(--tx2);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.fw-live-footer .fw-live-time em {
+  font-style: normal;
+  color: var(--tx3);
+}
 
 /* 工作稿改动胶囊：右上角，黑底 45% 胶囊（规范 §8.3 角标），等宽数字 */
 .fw-live-edits {

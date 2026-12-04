@@ -25,22 +25,15 @@
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 6px; color: var(--tx2); }
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button:hover { background: var(--hole); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-/* 整个画面列（监看顶栏 + 画面 + 秒数行 + 缩略条 + 交付信息）是这一页唯一的「纸片」：
-   白色纸面 + 大圆角 + 柔和投影，四边留白浮在背景上。
-   纸片的边界要落在这一列的容器上，而不是只落在视频那一块 ——
-   否则只有画面变白，顶栏和底部信息还是背景色，读起来像三段拼起来的区域。
-   形状对齐参考里那张输入卡片：白色纸面、20px 圆角、四周都有空气。 */
+/* 极简影棚画布列：去重套框与刺眼大白边距，顶栏单行 44px + 沉静哑光监看舞台 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas {
-  background: var(--surf);
+  background: var(--stage-bg);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 6px 24px rgb(20 22 40 / .06);
-  /* 卡片向上覆盖原顶栏占用的高度，和左侧项目栏从同一高度开始。 */
+  box-shadow: none;
   margin: -72px 6px 6px;
 }
-/* 卡片内部各条横带不再各自铺色（原本是 --panel / --panel2 / --hole 三种底色），
-   白色纸面成为唯一一层底，条与条之间靠留白和字号分层。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-toolbar,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-rail,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-thumbs,
@@ -51,22 +44,18 @@
   border-top: 0;
   border-bottom: 0;
 }
-/* 画面框本身不再是卡片：它退成白纸面里的一个区域，靠留白界定，不再叠第二层底与投影。 */
+/* 监看舞台直接承托在沉静哑光底面上，紧凑克制呼吸边距，不再白卡套黑画 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
-  background: transparent;
+  background: var(--stage-bg);
   border-radius: 0;
   box-shadow: none;
   margin: 0;
-  padding: 8px 12px;
+  padding: 10px 14px 8px;
   overflow: hidden;
 }
-/* 视频保留自己的黑底，圆角比外卡小一档 —— 外 20px、内嵌画面 14px，
-   两个圆角同尺寸时看起来像两张等大的卡片贴在一起。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual .fw-stage,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual video,
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual img { border-radius: 14px; }
-/* 舞台自己有 --stage-bg 灰底，会盖住白纸面 —— 退回透明，
-   让白色卡片成为承托画面的一层。 */
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual img { border-radius: 8px; }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage {
   container-type: size;
   align-items: center;
