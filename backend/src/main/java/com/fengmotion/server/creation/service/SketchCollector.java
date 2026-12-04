@@ -46,6 +46,23 @@ public final class SketchCollector {
     private static final byte[] PNG = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    private static final java.util.Map<String, String> STYLE_LABELS = java.util.Map.ofEntries(
+            java.util.Map.entry("diorama", "纸艺立体书"),
+            java.util.Map.entry("risograph", "Risograph 孔版印刷"),
+            java.util.Map.entry("pixel", "像素游戏风"),
+            java.util.Map.entry("collage", "纸艺拼贴绘本"),
+            java.util.Map.entry("crayon", "蜡笔 / 水彩绘本"),
+            java.util.Map.entry("ink-wash", "中国水墨"),
+            java.util.Map.entry("shadow-puppet", "皮影戏"),
+            java.util.Map.entry("ukiyoe", "浮世绘"),
+            java.util.Map.entry("rubber-hose", "1930s 橡皮管卡通"),
+            java.util.Map.entry("one-line", "一笔画"),
+            java.util.Map.entry("character-sheet", "角色设定图"),
+            java.util.Map.entry("character_sheet", "角色设定图"),
+            java.util.Map.entry("storyboard", "分镜草图"),
+            java.util.Map.entry("contact-sheet", "分镜联系表")
+    );
+
     private SketchCollector() { }
 
     /**
@@ -59,16 +76,30 @@ public final class SketchCollector {
 
     /**
      * 从工作副本收集样张并存进项目。取编号最大的 {@code sketches/NN/}（同一轮改过再出，以最后一版为准）。
-     *
-     * @param workspace   Agent 的工作副本
-     * @param projectRoot 项目根
-     * @param requestId   本轮创作任务 ID；为空时不收集（没有地方挂）
-     * @return 收集到的样张；没有或全部不合格时为空列表
      */
     public static List<Sketch> collect(Path workspace, Path projectRoot, String requestId) {
+        return collect(workspace, projectRoot, requestId, 0L);
+    }
+
+    /**
+     * 从工作副本收集样张并存进项目：
+     * <ol>
+     *   <li>优先读取 {@code sketches/NN/sketches.json} 显式清单；</li>
+     *   <li>若无显式清单，再收集本轮新写入的原生技能视觉样图（{@code styles/*.png}、根目录 {@code character-sheet.png} /
+     *       {@code storyboard.png}、扁平 {@code sketches/*.png}），按 {@code turnStartedAtMillis} 过滤旧轮次遗留文件。</li>
+     * </ol>
+     */
+    public static List<Sketch> collect(Path workspace, Path projectRoot, String requestId, long turnStartedAtMillis) {
         if (requestId == null || !REQUEST.matcher(requestId).matches()) return List.of();
         Path pass = latestPass(workspace.resolve("sketches"));
-        if (pass == null) return List.of();
+        if (pass != null) {
+            List<Sketch> fromManifest = collectManifest(pass, projectRoot, requestId);
+            if (!fromManifest.isEmpty()) return fromManifest;
+        }
+        return collectNativeSkillVisuals(workspace, projectRoot, requestId, turnStartedAtMillis);
+    }
+
+    private static List<Sketch> collectManifest(Path pass, Path projectRoot, String requestId) {
         JsonNode manifest;
         try {
             Path file = pass.resolve("sketches.json");
@@ -91,26 +122,102 @@ public final class SketchCollector {
             if (id == null || !ID.matcher(id).matches() || !seen.add(id)) continue;
             if (fileName == null || !FILE.matcher(fileName).matches() || label == null || label.isBlank()) continue;
             Path image = pass.resolve(fileName);
-            try {
-                if (!Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(image)) continue;
-                long size = Files.size(image);
-                if (size < PNG.length || size > MAX_BYTES) continue;
-                byte[] bytes = Files.readAllBytes(image);
-                if (!Arrays.equals(Arrays.copyOf(bytes, PNG.length), PNG)) continue;
-                Files.createDirectories(target);
-                Path temp = target.resolve(id + ".png.tmp");
-                Files.write(temp, bytes);
-                Files.move(temp, target.resolve(id + ".png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException | RuntimeException failure) {
-                log.info("样张 {} 存不进项目，跳过：{}", id, failure.getMessage());
-                continue;
-            }
+            if (!copyVerifiedPng(image, target, id)) continue;
             String description = text(item, "description", 120);
             out.add(new Sketch(id, label.strip(), description == null ? "" : description.strip()));
         }
         if (!out.isEmpty()) log.info("收集方向样张 {} 张：request={}", out.size(), requestId);
         return List.copyOf(out);
+    }
+
+    private record VisualCandidate(Path file, String prefix, long mtime) { }
+
+    /** 收集原生多步技能（如 music-mv）本轮产出的 styles/*.png、character-sheet.png、storyboard.png 与扁平 sketches/*.png。 */
+    private static List<Sketch> collectNativeSkillVisuals(Path workspace, Path projectRoot, String requestId, long turnStartedAtMillis) {
+        List<VisualCandidate> candidates = new ArrayList<>();
+        long cutoff = turnStartedAtMillis > 0 ? turnStartedAtMillis - 1_500L : 0L;
+
+        // 1. styles/*.png（画风对比样图）
+        addDirPngs(workspace.resolve("styles"), "画风样图", cutoff, candidates);
+        // 2. 根目录标准确认图（角色设定图 / 分镜草图）
+        for (String rootName : List.of("character-sheet.png", "character_sheet.png", "storyboard.png", "contact-sheet.png")) {
+            addSinglePng(workspace.resolve(rootName), "", cutoff, candidates);
+        }
+        // 3. 扁平 sketches/*.png（无 sketches.json 时兜底）
+        if (candidates.isEmpty()) {
+            addDirPngs(workspace.resolve("sketches"), "草图", cutoff, candidates);
+        }
+        if (candidates.isEmpty()) return List.of();
+
+        // 按修改时间与文件名排序，保证多张样图顺序稳定
+        candidates.sort(java.util.Comparator.comparingLong(VisualCandidate::mtime)
+                .thenComparing(c -> c.file().getFileName().toString()));
+
+        Path target = projectRoot.resolve(STORE).resolve(requestId);
+        List<Sketch> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (VisualCandidate c : candidates) {
+            if (out.size() >= MAX_SKETCHES) break;
+            String fn = c.file().getFileName().toString();
+            String stem = fn.substring(0, fn.length() - 4);
+            String slug = toSafeId(stem);
+            if (slug == null || !seen.add(slug)) continue;
+            if (!copyVerifiedPng(c.file(), target, slug)) continue;
+            String known = STYLE_LABELS.get(stem.toLowerCase(java.util.Locale.ROOT));
+            String label = known != null ? known : stem;
+            String desc = c.prefix().isEmpty() ? fn : (c.prefix() + " · " + fn);
+            out.add(new Sketch(slug, label, desc));
+        }
+        if (!out.isEmpty()) log.info("收集技能视觉样图 {} 张：request={}", out.size(), requestId);
+        return List.copyOf(out);
+    }
+
+    private static void addDirPngs(Path dir, String prefix, long cutoff, List<VisualCandidate> out) {
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(dir)) return;
+        try (var stream = Files.newDirectoryStream(dir)) {
+            for (Path entry : stream) {
+                addSinglePng(entry, prefix, cutoff, out);
+            }
+        } catch (IOException ignored) { }
+    }
+
+    private static void addSinglePng(Path file, String prefix, long cutoff, List<VisualCandidate> out) {
+        if (file == null || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(file)) return;
+        String fn = file.getFileName().toString();
+        if (!FILE.matcher(fn).matches()) return;
+        try {
+            long mtime = Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toMillis();
+            if (cutoff > 0 && mtime < cutoff) return;
+            out.add(new VisualCandidate(file, prefix, mtime));
+        } catch (IOException ignored) { }
+    }
+
+    private static boolean copyVerifiedPng(Path image, Path target, String id) {
+        try {
+            if (!Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(image)) return false;
+            long size = Files.size(image);
+            if (size < PNG.length || size > MAX_BYTES) return false;
+            byte[] bytes = Files.readAllBytes(image);
+            if (!Arrays.equals(Arrays.copyOf(bytes, PNG.length), PNG)) return false;
+            Files.createDirectories(target);
+            Path temp = target.resolve(id + ".png.tmp");
+            Files.write(temp, bytes);
+            Files.move(temp, target.resolve(id + ".png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            return true;
+        } catch (IOException | RuntimeException failure) {
+            log.info("样张 {} 存不进项目，跳过：{}", id, failure.getMessage());
+            return false;
+        }
+    }
+
+    private static String toSafeId(String stem) {
+        if (stem == null || stem.isBlank()) return null;
+        String clean = stem.toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+|-+$", "");
+        if (clean.length() > 40) clean = clean.substring(0, 40).replaceAll("-+$", "");
+        return !clean.isEmpty() && ID.matcher(clean).matches() ? clean : null;
     }
 
     /**

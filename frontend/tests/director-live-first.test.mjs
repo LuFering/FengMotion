@@ -101,6 +101,37 @@ test('Live-First：尚无成片 MP4（viewedPreview=null）但实时预览就绪
   assert.doesNotMatch(html, /等待第一份画面/)
 })
 
+test('Live-First 制作中产出新过程图时：默认自动切到过程画廊，点切回实时预览后降为右下角浮窗', () => {
+  const live = {
+    active: true, status: 'ready', url: 'http://127.0.0.1:4179/', message: '',
+    meta: { width: 1920, height: 1080, fps: 30, durationInFrames: 300 },
+    frame: 0, fps: 30, time: 0, duration: 10, playing: false, reloading: false,
+    buildError: null, runtimeError: null, missing: null, selection: null, edits: 0,
+    commit: { pending: false, error: null }, bindFrame: () => {}, undo: () => {},
+  }
+  const baseProps = {
+    inspector: { handlers: {} }, live, liveStage: 'live',
+    creationRunning: true,
+    progressFrame: { url: '/api/projects/p1/creation-turns/req1/progress-frame?v=1', caption: '刚刚 · styles/paper-cut.png' },
+    progressFrames: [{ key: 'k1', url: '/api/projects/p1/creation-turns/req1/progress-frame?v=1', caption: '刚刚 · styles/paper-cut.png', shortLabel: 'styles/paper-cut.png' }],
+    stage: { visuals: [], hasRun: false, requestOnly: false, lastRunStatus: 'none' },
+    review: { brief: { original: '' }, corrections: [] }, usedResources: [],
+    backendCapability: { status: 'supported' }, viewedPreview: null,
+    askAiLive: async () => true, workbenchBusy: false, submitProjectRender: async () => {},
+    onPreferLiveWhileMaking: () => {},
+  }
+
+  const galleryHtml = renderToStaticMarkup(MonitorVisual({ ...baseProps, preferLiveWhileMaking: false }))
+  assert.match(galleryHtml, /data-live-standby="true"/)
+  assert.match(galleryHtml, /wb-making-stage-wrap/)
+  assert.match(galleryHtml, /切回实时预览/)
+
+  const backToLiveHtml = renderToStaticMarkup(MonitorVisual({ ...baseProps, preferLiveWhileMaking: true }))
+  assert.doesNotMatch(backToLiveHtml, /data-live-standby="true"/)
+  assert.match(backToLiveHtml, /wb-making-preview/)
+  assert.match(backToLiveHtml, /全屏查看/)
+})
+
 test('dispatchToMultiStepWorkflow 选中外部多步技能时只同步绑定工作流，交由自然持久会话执行而不劫持进硬步骤', async () => {
   const calls = []
   const result = await directorDispatch.dispatchToMultiStepWorkflow({

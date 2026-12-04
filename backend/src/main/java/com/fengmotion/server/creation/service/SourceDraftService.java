@@ -154,6 +154,7 @@ public class SourceDraftService {
             /* RC7：Agent 超时时副本里已有的改动不能随副本一起丢（实测 20 分钟改动全回滚）。
                这一层 try 只为在副本关闭前把改动写回工作稿，见 keepDraft；正文缩进保持原样。 */
             final var effectiveResources = resources;
+            long turnStartedAtMillis = System.currentTimeMillis();
             try {
             var outcome = usePersistentSession
                     ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt,
@@ -211,7 +212,7 @@ public class SourceDraftService {
             /* 方向样张在副本的 sketches/ 下：不进指纹、不写回，副本一关就没了。
                所以写回之前先收集到项目 .fengmotion/sketches/<requestId>/。只改工作稿的轮次不做样张。 */
             var sketches = step.isPresent() ? java.util.List.<SketchCollector.Sketch>of()
-                    : SketchCollector.collect(workspace.path(), root, request.requestId());
+                    : SketchCollector.collect(workspace.path(), root, request.requestId(), turnStartedAtMillis);
             var used = SkillBrief.settle(skillPlan, request.skill(), workspace.path(), root).orElse(null);
             skillProgress=SkillStepProgress.validate(workspace.path(),integration,step.isPresent());
             step.ifPresent(context -> requireStepReport(workspace.path(), context));

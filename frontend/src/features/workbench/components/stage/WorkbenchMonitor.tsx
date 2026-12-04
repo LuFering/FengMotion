@@ -1,8 +1,9 @@
 import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useFirstContentFrame } from '@/features/workbench/hooks/stage/useFirstContentFrame'
-import { useActiveCreation } from '@/features/workbench/hooks/stage/useActiveCreation'
-import { progressFrameCaption } from '@/features/chat/model/creationTurn'
+import { useActiveCreation, type ActiveCreationLiveActivity } from '@/features/workbench/hooks/stage/useActiveCreation'
+import { cancelCreationTurn } from '@/features/chat/services/creationTurnsStore'
+import { creationPhaseLabel, progressFrameCaption } from '@/features/chat/model/creationTurn'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { rewindOnPlay } from '@/features/workbench/model/openingFrame'
 import type { LiveAiSubmit } from '@/api/sourceRender'
@@ -128,20 +129,23 @@ export interface WorkbenchMonitorProps {
  */
 export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, clearTimeRange, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewSource, previewTime, projectTask, range, realModifyBusy, realRenderBusy, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectSideTab, selectTimeRange, selectedVisual, sequenceManifest, sequenceMovePending, setAgentReply, setBottomTab, setFilmRenderError, setFocusChatKey, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setSequenceMovePending, setTargetReference, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview }: WorkbenchMonitorProps) {
   const { height: timelineHeight, containerRef: monitorRef, handle: splitHandle } = useTimelineSplit(projectId)
+  /* 创作任务在跑：计时与实时活动用后端共享流（无论从对话页还是工作台发起都能同步），
+     主预览空态与实时画面上方都实时反映当前制作进度。 */
+  const creation = useActiveCreation(projectId)
   /* 运行计时：从看到「在跑」那一刻算起（任务本身没有开始时间时的近似），停下就清零 */
-  const busyNow = Boolean(liveTask) || realRenderBusy || realModifyBusy || remoteCreationBusy || sourceCreationBusy
+  const busyNow = Boolean(liveTask) || Boolean(creation) || realRenderBusy || realModifyBusy || remoteCreationBusy || sourceCreationBusy
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null)
   useEffect(() => {
     setRunStartedAt((prev) => (busyNow ? (prev ?? Date.now()) : null))
   }, [busyNow])
-  /* 创作任务在跑：计时用后端开跑时间（与对话里的计时同源，中途打开工作台也不从 0 算），
-     主预览空态放最近一次自检帧（N-FE-B）。出片等本地操作没有后端起点，仍用上面的本地计时 */
-  const creation = useActiveCreation(projectId)
   const statusStartedAt = creation?.runStartedAt ?? runStartedAt
   const now = Date.now()
   const progressFrame = creation?.frame && creation.frameUrl
     ? { url: creation.frameUrl, caption: progressFrameCaption(creation.frame, now) }
     : null
+  const [preferLiveReqId, setPreferLiveReqId] = useState<string | null>(null)
+  const activeMakingKey = creation?.requestId ?? (progressFrame ? 'progress' : null)
+  const preferLiveWhileMaking = Boolean(activeMakingKey && preferLiveReqId === activeMakingKey)
   const progressFrames = (creation?.frames ?? []).map((item) => ({
     key: item.key,
     url: item.url,
@@ -266,13 +270,23 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
       .catch(() => setNotice(`v${want} 已出片；浏览器没有允许自动播放，点播放键查看。`))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
-  /* 画面外顶边一行仅用于运行中（带停止按钮）或出片失败（可关闭）；正常等待用户回复对话不再拉黄色告警条霸屏 */
+  /* 画面外顶边一行仅用于运行中（带停止按钮）或出片失败（可关闭）；并入跨页共享的 useActiveCreation，
+     确保从对话页发起制作后工作台顶边也能实时跳动当前步骤与最新叙述，不再死停在旧预览画面上。 */
+  const creationStatusText = creation
+    ? (creation.queued ? '排队等待开始' : formatMonitorCreationStatus(creation.liveActivity))
+    : null
   const runningLabel = liveTask ? `${liveTask.state} · ${liveTask.label}`
+    : creationStatusText ? creationStatusText
     : realRenderBusy ? '正在出片'
     : realModifyBusy || remoteCreationBusy || sourceCreationBusy ? '正在修改工程'
     : null
+  const stopRunning = liveTask && onStopTask
+    ? () => onStopTask(liveTask.taskId)
+    : creation
+      ? () => void cancelCreationTurn(projectId, creation.requestId)
+      : null
   const monitorStatus: MonitorStatus | null = runningLabel
-    ? { kind: 'running', label: runningLabel, startedAt: statusStartedAt, onStop: liveTask && onStopTask ? () => onStopTask(liveTask.taskId) : null }
+    ? { kind: 'running', label: runningLabel, startedAt: statusStartedAt, onStop: stopRunning }
     : filmRenderError
       ? { kind: 'failed', label: '出片失败', detail: filmRenderError.slice(0, 300), onDismiss: () => setFilmRenderError('') }
       : null
@@ -286,6 +300,9 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
         progressFrame={progressFrame}
         progressFrames={progressFrames}
         liveActivity={creation?.liveActivity ?? null}
+        creationRunning={Boolean(creation)}
+        preferLiveWhileMaking={preferLiveWhileMaking}
+        onPreferLiveWhileMaking={(prefer) => setPreferLiveReqId(prefer ? activeMakingKey : null)}
         runStartedAt={statusStartedAt}
         liveFallbackRatio={sceneFilmMeta?.width && sceneFilmMeta?.height ? sceneFilmMeta.width / sceneFilmMeta.height : null}
         askAiLive={askAiLive}
@@ -520,4 +537,31 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
 
     </div>
   )
+}
+
+function formatMonitorCreationStatus(activity: ActiveCreationLiveActivity | null | undefined): string {
+  if (!activity) return '正在执行制作'
+  let action = creationPhaseLabel(activity.phase)
+  if (activity.activeActivity === 'tool' && activity.activeToolName) {
+    const n = activity.activeToolName
+    if (n === 'read_image') action = '正在审看生成的画面'
+    else if (n === 'write' || n === 'edit') action = '正在编写工程源码'
+    else if (n === 'read') action = '正在读取技能与工程文件'
+    else if (n === 'bash') action = '正在运行分析或出图命令'
+    else if (n === 'web_search' || n === 'web_fetch') action = '正在检索参考资料'
+    else action = `正在调用 ${n}`
+  } else if (activity.activeActivity === 'thinking') {
+    action = '正在规划构图与步骤'
+  } else if (activity.activeActivity === 'text') {
+    action = '正在整理阶段进展'
+  }
+  const parts = [action]
+  if (activity.toolCount > 0) parts.push(`已执行 ${activity.toolCount} 步`)
+  if (activity.latestNarration) {
+    const snippet = activity.latestNarration.length > 48
+      ? `${activity.latestNarration.slice(0, 48)}…`
+      : activity.latestNarration
+    parts.push(snippet)
+  }
+  return parts.join(' · ')
 }

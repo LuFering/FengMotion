@@ -228,6 +228,34 @@ class SkillBriefTest {
         assertTrue(SketchCollector.read(project, "req-1", "A").isEmpty());
     }
 
+    @Test
+    @DisplayName("原生技能本轮新生成的 styles/*.png 自动收集为可点选样张，旧轮次遗留图不重复收集")
+    void collectsFreshNativeSkillStylePngsAndIgnoresStaleOnes() throws Exception {
+        byte[] pngHeader = new byte[] {(byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0};
+        Path stylesDir = Files.createDirectories(workspace.resolve("styles"));
+        Path stale = stylesDir.resolve("old.png");
+        Files.write(stale, pngHeader);
+        long now = System.currentTimeMillis();
+        Files.setLastModifiedTime(stale, java.nio.file.attribute.FileTime.fromMillis(now - 60_000));
+
+        long turnStart = now;
+        Path diorama = stylesDir.resolve("diorama.png");
+        Path pixel = stylesDir.resolve("pixel.png");
+        Files.write(diorama, pngHeader);
+        Files.write(pixel, pngHeader);
+        Files.setLastModifiedTime(diorama, java.nio.file.attribute.FileTime.fromMillis(turnStart + 1_000));
+        Files.setLastModifiedTime(pixel, java.nio.file.attribute.FileTime.fromMillis(turnStart + 2_000));
+
+        var sketches = SketchCollector.collect(workspace, project, "req-mv-2", turnStart);
+        assertEquals(2, sketches.size());
+        assertEquals("diorama", sketches.get(0).id());
+        assertEquals("纸艺立体书", sketches.get(0).label());
+        assertEquals("pixel", sketches.get(1).id());
+        assertEquals("像素游戏风", sketches.get(1).label());
+        assertTrue(SketchCollector.read(project, "req-mv-2", "diorama").isPresent());
+        assertTrue(SketchCollector.read(project, "req-mv-2", "old").isEmpty());
+    }
+
     /** 内存版登记表：列表接口与 SQLite 实现一致，不带报告。 */
     static final class MemoryRepository implements SkillPackageRepository {
         final List<SkillPackage> packages = new ArrayList<>();

@@ -6,6 +6,16 @@
 
 ## 当前状态
 
+### 2026-12-04 · 外部技能样图直入对话与工作台实时切换（原生视觉采集、范例完整精读与实时预览自动让位）
+
+- 架构收敛目标：解决实机 `music-mv` 第 2 步风格样图测试暴露的三处问题——模型画出原生 `styles/*.png` 却因未走固定 `.fengmotion/sketches/` 目录而无法在对话中直接看图选风格、外部技能执行时跳过 `examples/<style>/scene.html` 完整绘制代码导致画面被 1/5 缩水简化，以及工作台停留在旧实时草稿（如听歌看板）时未在制作期间更新状态条并切换出本轮最新过程图。
+- 源码已改：
+  - **后端自动采集原生技能视觉产物为审看样图**：`SketchCollector` 新增 `collect(workspace, projectRoot, requestId, turnStartedAtMillis)` 回退扫描本轮新生成或修改的 `styles/*.png`、根目录 `character-sheet.png` / `storyboard.png` / `contact-sheet.png` 与 `sketches/*.png`（按本轮启动时间过滤旧文件），原子复制到 `.fengmotion/sketches/<requestId>/` 供前端 `SketchCards` 居中大图审看与选择；`SourceDraftService` 记录每轮起始时间戳透传采集；新增 `SkillBriefTest#collectsFreshNativeSkillStylePngsAndIgnoresStaleOnes`。
+  - **外部技能范例完整精读提醒**：`CreateAgentRunner.buildInstruction` 在外部技能流程中补充提醒——遇到自带 `examples/` 或 `docs/` 视觉范例源码（如 `examples/<style>/scene.html`）时，画该风格前应完整读完其分层、光照、材质与构图实现，而非只读前几十行再退化为简化草图。
+  - **工作台制作期间状态同步与过程画廊自动前景切换**：`WorkbenchMonitor.tsx` 将跨页共享的 `useActiveCreation` 接入 `busyNow`、顶部 `MonitorStatusLine`（实时展示当前动作/步数/最新叙述并支持一键「停止」调用 `cancelCreationTurn`）并托管按 `requestId` 自动复位的 `preferLiveWhileMaking` 状态；`MonitorVisual.tsx` 与 `workbench-studio.css` 在旧实时预览（`liveStage === 'live'`）运行中且本轮已产出新过程图时自动前景展示过程画廊（保留 `LiveStage` `standby` 不重载 iframe），并提供右上「切回实时预览」与右下角浮窗「全屏查看」双向一键切换；新增 `tests/director-live-first.test.mjs` 回归用例。
+- 已通过：后端 5 组定向回归（`ModuleLayoutTest`、`SkillBriefTest`、`CreateInstructionSkillGuideTest`、`SourceDraftServiceTest`、`AskRoundEndingTest`）34/34 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 错误）、`vite build`、7 组定向单测 57/57 通过。
+- 未验证边界与部署状态：未运行后端全量 `mvn test` 与前端全量单测，未执行桌面端重启后的真实 `music-mv` 联调与实景截图核对；Linux 桌面安装（后端 JAR SHA-256 `a8742ae6e2bfe1b558965215c006983d0b62e13a36dabb720b741a47498f7dee`、前端 `dist`）已同步，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-04 · 工作台极简影棚风重构（移除常驻步骤横幅与等待补充黄条、单行对称顶栏与无遮挡舞台）
 
 - 架构收敛目标：解决工作台上半部分三层横条堆叠、顶栏「实时 / 导出」重复、双层套壳胶囊、舞台白卡套黑画以及悬浮时间码压盖画面内容的问题，按用户确认方向重构为极简专业影棚风单行顶栏与沉静无遮挡监看舞台。
