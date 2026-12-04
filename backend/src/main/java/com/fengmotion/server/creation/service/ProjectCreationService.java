@@ -112,6 +112,13 @@ public class ProjectCreationService {
         return new Carried(out, added);
     }
 
+    static boolean shouldCarryPreviousUploads(String previousState) {
+        return CreateOutcome.AWAITING_INFO.equals(previousState)
+                || "failed".equals(previousState)
+                || "cancelled".equals(previousState)
+                || "interrupted".equals(previousState);
+    }
+
     static int countUploads(JsonNode refs) {
         if (refs == null || !refs.isArray()) return 0;
         int n = 0;
@@ -671,12 +678,14 @@ public class ProjectCreationService {
            上一轮（只提问、没写回工程）的上传附件就被整体丢掉 —— 音乐片静音的直接原因。
            续接 awaiting_info 时把上一轮的 upload 引用并进本轮（同一文件不重复），走同一条 prepare 复制进副本。 */
         boolean continuing = previous != null && sameSession && CreateOutcome.AWAITING_INFO.equals(previous.state());
+        boolean carryPrevious = previous != null && sameSession && shouldCarryPreviousUploads(previous.state());
         int carriedUploads = 0;
-        if (continuing) {
+        if (carryPrevious) {
             var carried = carryUploads(effectiveRefs, previous.references());
             carriedUploads = carried.added();
             effectiveRefs = carried.references();
-            if (carriedUploads > 0) log.info("续接提问轮：带上上一轮附件 {} 个：project={}", carriedUploads, projectId);
+            if (carriedUploads > 0) log.info("续接{}轮：带上上一轮附件 {} 个：project={}",
+                    continuing ? "提问" : "失败/中断重试", carriedUploads, projectId);
         }
         var resources = resourceContexts.build(effectiveRefs);
         int uploadsThisRound = countUploads(effectiveRefs);

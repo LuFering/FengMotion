@@ -391,6 +391,48 @@ public class NativeHarnesses {
                         continue;
                     }
                     String method = frame.path("method").asText(); JsonNode p = frame.path("params");
+                    String eventThreadId = p.path("threadId").asText("");
+                    boolean foreignThread = !eventThreadId.isBlank() && !eventThreadId.equals(activeThreadId);
+                    // 原生服务端请求处理（含子代理线程的审批请求，避免子代理卡死在等待响应上）
+                    if (frame.has("id") && frame.has("method")) {
+                        if (isUserQuestionMethod(method)) {
+                            if (!foreignThread) {
+                                askedUserQuestion = true;
+                                String callId = "ask-" + frame.path("id").asText("1");
+                                listener.onToolCall(callId, "AskUserQuestion", p.toString());
+                                listener.onToolResult(callId, "问题已呈现给用户，等待回复", false);
+                            }
+                            ObjectNode resp = json.createObjectNode();
+                            resp.set("id", frame.get("id"));
+                            ObjectNode answers = resp.putObject("result").putObject("answers");
+                            if (p.path("questions").isArray()) {
+                                for (JsonNode q : p.path("questions")) {
+                                    String qid = q.path("id").asText("");
+                                    if (!qid.isBlank()) {
+                                        answers.putObject(qid).putArray("answers")
+                                                .add("问题已呈现在用户界面，请简短总结并立即结束本轮，等待用户在下一轮回答。");
+                                    }
+                                }
+                            }
+                            activeChannel.send(resp);
+                        } else if (isCodexApprovalMethod(method)) {
+                            ObjectNode resp = json.createObjectNode();
+                            resp.set("id", frame.get("id"));
+                            String decision = readOnlyPlan
+                                    ? "decline"
+                                    : (creationNetwork
+                                        ? (method.startsWith("item/") ? "acceptForSession" : "accept")
+                                        : "decline");
+                            resp.putObject("result").put("decision", decision);
+                            activeChannel.send(resp);
+                        } else {
+                            activeChannel.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持该交互请求：" + method)));
+                        }
+                        continue;
+                    }
+                    // 严格隔离 Codex 内置子代理（subagent）的独立子线程通知：
+                    // 子代理的思考、文本、工具与 turn/completed 绝不能混入主对话流或提前截断主轮次。
+                    if (foreignThread) continue;
                     if (method.equals("turn/started")) {
                         String startedTurnId = p.path("turn").path("id").asText("");
                         if (!startedTurnId.isBlank()) activeTurnId.set(startedTurnId);
@@ -420,43 +462,15 @@ public class NativeHarnesses {
                         }
                     }
                     if (method.equals("turn/completed")) {
+                        String completedTurnId = p.path("turn").path("id").asText("");
+                        String currentTurnId = activeTurnId.get();
+                        if (currentTurnId != null && !currentTurnId.isBlank()
+                                && !completedTurnId.isBlank() && !completedTurnId.equals(currentTurnId)) {
+                            continue;
+                        }
                         String status = p.path("turn").path("status").asText();
                         if (!status.equals("completed")) throw new IOException(p.path("turn").path("error").path("message").asText("Codex 任务未完成：" + status));
                         break;
-                    }
-                    // 原生服务端请求处理：结构化提问（requestUserInput）与审批请求（requestApproval）
-                    if (frame.has("id") && frame.has("method")) {
-                        if (isUserQuestionMethod(method)) {
-                            askedUserQuestion = true;
-                            String callId = "ask-" + frame.path("id").asText("1");
-                            listener.onToolCall(callId, "AskUserQuestion", p.toString());
-                            listener.onToolResult(callId, "问题已呈现给用户，等待回复", false);
-                            ObjectNode resp = json.createObjectNode();
-                            resp.set("id", frame.get("id"));
-                            ObjectNode answers = resp.putObject("result").putObject("answers");
-                            if (p.path("questions").isArray()) {
-                                for (JsonNode q : p.path("questions")) {
-                                    String qid = q.path("id").asText("");
-                                    if (!qid.isBlank()) {
-                                        answers.putObject(qid).putArray("answers")
-                                                .add("问题已呈现在用户界面，请简短总结并立即结束本轮，等待用户在下一轮回答。");
-                                    }
-                                }
-                            }
-                            activeChannel.send(resp);
-                        } else if (isCodexApprovalMethod(method)) {
-                            ObjectNode resp = json.createObjectNode();
-                            resp.set("id", frame.get("id"));
-                            String decision = readOnlyPlan
-                                    ? "decline"
-                                    : (creationNetwork
-                                        ? (method.startsWith("item/") ? "acceptForSession" : "accept")
-                                        : "decline");
-                            resp.putObject("result").put("decision", decision);
-                            activeChannel.send(resp);
-                        } else {
-                            activeChannel.send(json.createObjectNode().<ObjectNode>set("id", frame.get("id")).set("error", json.createObjectNode().put("code", -32601).put("message", "此入口尚不支持该交互请求：" + method)));
-                        }
                     }
                 }
                 // 公开阶段说明仍经delta保留在过程记录；最终回复只用协议标明的结论，旧引擎无phase时兼容原行为。

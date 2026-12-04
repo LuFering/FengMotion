@@ -6,6 +6,15 @@
 
 ## 当前状态
 
+### 2026-12-04 · 修复 Codex 子代理事件劫持主轮次与失败重试丢上传附件
+
+- 架构收敛目标：修复 Codex 高阶模型实测暴露的两个后端 Bug——阻止内置子代理（subagent）的独立子线程 `turn/completed` 与文本/思考通知混入并提前截断主轮次，同时保证同会话首轮失败/取消/中断后点击「重试」时自动续带上一轮上传的音视频与歌词附件。
+- 源码已改：
+  - **Codex 主线程 `threadId`/`turnId` 严格隔离**：`NativeHarnesses` 优先处理 `ServerRequest`（确保子代理审批请求仍正常放行防死锁），对所有非主 `activeThreadId` 的通知（`item/*`、`turn/*`、`reasoning/*` 等）严格过滤，并在 `turn/completed` 叠加 `turnId` 核对；补充 `NativeHarnessesTest#codexFiltersSubagentThreadNotificationsAndTurnCompletedWithoutDeadlockingSubagentApprovals`。
+  - **失败/中断重试自动续带上传附件**：`ProjectCreationService` 新增 `shouldCarryPreviousUploads(previousState)`，将 `failed` / `cancelled` / `interrupted` 纳入同会话 `carryUploads` 续带范围，避免首轮因配额/网络报错回滚后直接重试时丢失音频与 `resources-in-use.md`；补充 `SkillFlowN9Test` 断言。
+- 已通过：后端 5 组定向回归（`NativeHarnessesTest` 11/11、`SkillFlowN9Test` 7/7、`AskRoundEndingTest` 4/4、`ModuleLayoutTest` 2/2、`ActiveProcessRegistryTest` 2/2）26/26 通过并打包 JAR。
+- 未验证边界与部署状态：未运行后端全量 `mvn test` 与重启桌面端后 Codex 多子代理并发真机实测；Linux 桌面安装后端 JAR（SHA-256 `96a8545d99e4e4130e690e36da85fcfd253aa6e98e32335ef37337ed2681b99b`）已原子同步并核对一致，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-04 · Codex 引擎适配全面对标 T3 Code（全权限沙箱、内置 ffmpeg、`turnId` 协议中断与事件全解析）
 
 - 架构收敛目标：逐项补齐对照 T3 Code 与 `codex-cli 0.156.1` 协议 Schema 查出的 5 个 Codex 硬伤与交互缺口，使 Codex（含 `gpt-6-luna` / `gpt-5.6-luna` 等高阶模型）具备完整执行 `music-mv` 等重度多步创作工作流的能力。

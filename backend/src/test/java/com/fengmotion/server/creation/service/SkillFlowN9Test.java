@@ -41,6 +41,11 @@ class SkillFlowN9Test {
         assertEquals(2, carried.references().size());
         assertEquals(1, ProjectCreationService.countUploads(carried.references()));
         assertEquals("f1", carried.references().get(1).path("fileId").asText());
+        assertTrue(ProjectCreationService.shouldCarryPreviousUploads("awaiting_info"));
+        assertTrue(ProjectCreationService.shouldCarryPreviousUploads("failed"));
+        assertTrue(ProjectCreationService.shouldCarryPreviousUploads("cancelled"));
+        assertTrue(ProjectCreationService.shouldCarryPreviousUploads("interrupted"));
+        assertFalse(ProjectCreationService.shouldCarryPreviousUploads("rendered"));
     }
 
     @Test

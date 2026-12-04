@@ -137,6 +137,48 @@ for line in sys.stdin:
             codex.shutdownPools();
         }
     }
+
+    @Test void codexFiltersSubagentThreadNotificationsAndTurnCompletedWithoutDeadlockingSubagentApprovals() throws Exception {
+        var codex = adapter("codex", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/start':
+  print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-main'}}}),flush=True)
+ if m=='turn/start':
+  print(json.dumps({'id':f['id'],'result':{'turn':{'id':'turn-main'}}}),flush=True)
+  print(json.dumps({'method':'turn/started','params':{'threadId':'thr-main','turn':{'id':'turn-main'}}}),flush=True)
+  # 子代理在独立子线程上发思考、命令审批、文本与 turn/completed
+  print(json.dumps({'method':'item/reasoning/summaryTextDelta','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','delta':'subagent-thinking'}}),flush=True)
+  print(json.dumps({'id':88,'method':'item/commandExecution/requestApproval','params':{'threadId':'thr-sub-1','command':'ls'}}),flush=True)
+  resp=json.loads(sys.stdin.readline())
+  assert resp['id']==88 and resp['result']['decision']=='acceptForSession'
+  print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','delta':'已将这个结果告知父代理'}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'threadId':'thr-sub-1','turnId':'turn-sub-1','item':{'type':'agentMessage','id':'sub-msg','phase':'final_answer','text':'已将这个结果告知父代理'}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'threadId':'thr-sub-1','turn':{'id':'turn-sub-1','status':'completed'}}}),flush=True)
+  # 主代理随后完成真正回复
+  print(json.dumps({'method':'item/reasoning/summaryTextDelta','params':{'threadId':'thr-main','turnId':'turn-main','delta':'main-thinking'}}),flush=True)
+  print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':'thr-main','turnId':'turn-main','delta':'主代理最终回复'}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'threadId':'thr-main','turnId':'turn-main','item':{'type':'agentMessage','id':'main-msg','phase':'final_answer','text':'主代理最终回复'}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'threadId':'thr-main','turn':{'id':'turn-main','status':'completed'}}}),flush=True)
+""");
+        var text = new StringBuilder();
+        var thinking = new StringBuilder();
+        var listener = new Listener(text) {
+            @Override public void onThinkingDelta(String t) { thinking.append(t); }
+        };
+        try {
+            var res = codex.runCreationSession(new NativeHarnesses.Selection("codex", "a", null), dir,
+                    "start", null, List.of(), listener, Duration.ofSeconds(5), p -> {}, null);
+            assertEquals("主代理最终回复", res.answer());
+            assertFalse(text.toString().contains("父代理"), "子代理文本不得混入主对话流");
+            assertEquals("main-thinking", thinking.toString(), "子代理思考不得混入主思考流");
+        } finally {
+            codex.shutdownPools();
+        }
+    }
     @Test void claudeUsesItsOwnCatalogAndSelectedModel() throws Exception {
         var harness = adapter("claude", """
 import sys,json

@@ -4,6 +4,9 @@
 
 ## 未发布
 
+- 修复 Codex 子代理事件截断主轮次与失败重试丢上传附件：
+  - **Codex 主线程 `threadId`/`turnId` 隔离**：`NativeHarnesses` 过滤非主线程的子代理通知（同时放行子代理审批请求防死锁）并核对 `turn/completed` 的 `turnId`，杜绝子代理提前结束主轮次或混入「已告知父代理」文本。
+  - **失败/取消/中断重试续带上传附件**：`ProjectCreationService` 在同会话紧接 `failed` / `cancelled` / `interrupted` 重试时自动续带上一轮上传的音视频与歌词文件，不再丢失 `public/uploads/` 与 `resources-in-use.md`。
 - Codex 引擎适配全面对标 T3 Code 与 `codex-cli 0.156.1` 协议：
   - **全权限创作沙箱与环境对齐**：创作执行态切换 `danger-full-access` / `dangerFullAccess` 以支持无头 Chromium/Puppeteer 出图（Plan 模式仍严守 `read-only`）；子进程清理 `LD_LIBRARY_PATH` 并注入随桌面端附带的 `ffmpeg` 路径。
   - **协议协商、`turnId` 真中断与交互/审批兜底**：`initialize` 协商 `capabilities.experimentalApi = true`，`turn/start` 补齐 `model`/`effort`/`summary: "auto"` 且热池按 `effort` 隔离；追踪 `turnId` 修复 `turn/interrupt` 缺必填字段导致中断失效的问题；补齐审批自动放行/拒绝与 `requestUserInput` 结构化停点回复。
