@@ -679,6 +679,98 @@ public class SkillWorkflowService {
      * 一次步骤作业的终态。只认本服务预登记的请求（台账里登记着同一个 requestId）；
      * failed/cancelled/interrupted 如实记录，绝不标 completed。
      */
+    /**
+     * 自然对话模式下，将 Agent 写入 `.fengmotion/skill-progress.json` 的阶段进度同步到步骤台账，
+     * 使工作台「步骤审看面板 / 工作流流程图」实时反映对话已推进到的真实步骤与产物，不再始终显示 0/N。
+     */
+    public void syncNaturalProgress(String projectId, Path projectRoot, String requestId, JsonNode skillProgress, String message) {
+        if (projectId == null || projectRoot == null || skillProgress == null || !skillProgress.isObject()) return;
+        String stepId = skillProgress.path("stepId").asText("").strip();
+        String progressState = skillProgress.path("state").asText("").strip();
+        long reportedRev = skillProgress.path("integrationRevision").asLong(-1);
+        if (stepId.isEmpty() || progressState.isEmpty()) return;
+        withLedger(projectId, () -> {
+            var stored = ProjectWorkflowBindingService.readStored(projectRoot).orElse(null);
+            if (stored == null || stored.integrationRevision() == null || stored.skillId() == null) return null;
+            if (reportedRev > 0 && reportedRev != stored.integrationRevision()) return null;
+            ObjectNode ledger = ledgers.read(projectRoot);
+            if (ledger == null || !matches(ledger, stored.workflowId(), stored.skillId(), stored.integrationRevision())) {
+                SkillIntegration description;
+                try {
+                    description = requireIntegration(stored.skillId(), stored.integrationRevision());
+                } catch (RuntimeException unavailable) {
+                    return null;
+                }
+                if (ledger != null) {
+                    if (ledger.hasNonNull("pendingRequestId")) return null;
+                    ledgers.archive(projectRoot, ledger);
+                }
+                long nextRev = ledger == null ? 1L : ledger.path("revision").asLong(1L) + 1L;
+                ledger = plan(stored.workflowId(), stored.skillId(), description.revision(), description.spec());
+                ledger.put("revision", nextRev);
+                renameProject(projectId, ledger);
+            }
+            if (ledger.hasNonNull("pendingRequestId")) return null;
+            int targetIdx = indexOf(ledger, stepId);
+            if (targetIdx < 0) return null;
+
+            String now = Instant.now().toString();
+            String safeReqId = (requestId == null || requestId.isBlank()) ? "natural-" + System.currentTimeMillis() : requestId.strip();
+            // 自然对话推进到后续步骤时，把此前仍停留在 pending/awaiting_confirmation/needs_input 的前置步骤记为已完成
+            for (int i = 0; i < targetIdx; i++) {
+                ObjectNode prev = (ObjectNode) ledger.path("steps").get(i);
+                String prevState = prev.path("state").asText(Status.PENDING);
+                if (!Status.COMPLETED.equals(prevState)) {
+                    prev.put("state", Status.COMPLETED);
+                    prev.put("confirmedAt", now);
+                    prev.put("confirmedVia", "natural-chat");
+                }
+            }
+
+            ObjectNode step = (ObjectNode) ledger.path("steps").get(targetIdx);
+            boolean checkpoint = step.path("checkpoint").asBoolean();
+            String mappedState = switch (progressState) {
+                case "ready" -> checkpoint ? Status.AWAITING_CONFIRMATION : Status.COMPLETED;
+                case "skipped" -> Status.COMPLETED;
+                case "awaiting_user" -> checkpoint ? Status.AWAITING_CONFIRMATION : Status.NEEDS_INPUT;
+                case "working" -> Status.NEEDS_INPUT;
+                default -> null;
+            };
+            if (mappedState == null) return null;
+
+            ObjectNode before = step.deepCopy();
+            step.put("state", mappedState);
+            step.put("requestId", safeReqId);
+            step.put("finishedAt", now);
+            step.put("jobState", "awaiting_user".equals(progressState) ? "awaiting_info" : "edited");
+            if (Status.COMPLETED.equals(mappedState)) {
+                step.put("confirmedAt", now);
+                step.put("confirmedVia", "skipped".equals(progressState) ? "skipped" : "natural-chat");
+            }
+            if (message != null && !message.isBlank()) {
+                step.put("message", message.length() > 1200 ? message.substring(0, 1200) + "…" : message);
+            }
+            // 将本步产物归档到受控目录（与硬步骤同源），后续步骤修改 song.md 等文件不会误触发 refreshArtifacts 失效
+            var archived = SkillStepProgressReport.archiveOptionalArtifacts(skillProgress, projectRoot, projectRoot, safeReqId, stepId);
+            if (!archived.isEmpty()) {
+                ArrayNode artifacts = step.putArray("artifacts");
+                for (var artifact : archived) {
+                    artifacts.addObject()
+                            .put("path", artifact.path())
+                            .put("sha256", artifact.sha256())
+                            .put("sizeBytes", artifact.sizeBytes());
+                }
+                String contentHash = contentHash(projectRoot);
+                if (contentHash != null) step.put("sourceHash", contentHash);
+            }
+            appendHistory(step, before);
+            ledger.put("revision", ledger.path("revision").asLong(1L) + 1L);
+            ledger.put("updatedAt", now);
+            ledgers.write(projectRoot, ledger);
+            return null;
+        });
+    }
+
     public void recordJobOutcome(String projectId, String requestId, String state, String message) {
         // 作业收尾时本线程仍持有该作业的项目活动租约，这里不再重复参与（重复参与会被判成项目忙）。
         if (projectId == null || requestId == null) return;

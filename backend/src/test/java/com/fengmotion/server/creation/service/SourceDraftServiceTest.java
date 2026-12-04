@@ -207,4 +207,37 @@ class SourceDraftServiceTest {
         assertEquals("export const scenes = 12;", Files.readString(root.resolve("mv/scenes.js")));
         assertEquals("png-bytes", Files.readString(root.resolve("sketches/01.png")));
     }
+
+    @Test void directModeCancellationKeepsPartialEditsAndRecordsRevertibleCheckpoint() throws Exception {
+        var directReq = new CreateRequest("重画样图", null, null, 1L, null, "req-cancel-direct", "sess-1", "msg-1",
+                null, null, null, null, null, "draft", ProjectSourceFingerprint.compute(root), null);
+        when(agent.withPersistentSession(any(), any(), any(), any())).thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(3)).get());
+        when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            Path dir = invocation.getArgument(0);
+            assertEquals(root.toAbsolutePath().normalize(), dir);
+            Files.createDirectories(dir.resolve("styles"));
+            Files.writeString(dir.resolve("styles/diorama.html"), "<html>ok</html>");
+            throw new ApiException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "creation_cancelled", "制作已取消");
+        });
+        assertEquals("creation_cancelled", assertThrows(ApiException.class, () ->
+                service.run(root, directReq, "重画样图", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project")).getCode());
+        // 直接模式下取消不再回滚擦掉已完成部分，且留下可一键回退的检查点
+        assertTrue(Files.isRegularFile(root.resolve("styles/diorama.html")));
+        Path manifest = root.resolve(".fengmotion/source-snapshots/checkpoints.json");
+        assertTrue(Files.isRegularFile(manifest));
+        assertTrue(Files.readString(manifest).contains("[已停止]"));
+    }
+
+    @Test void externalSkillDraftAdaptsBlanketNoRenderBanAndAddsNativeAdapterBridge() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var spec = json.readTree("{\"execution\":\"native-page\"}");
+        var integration = new com.fengmotion.server.skill.domain.SkillIntegration(
+                "pkg.music", 6L, "checked", null, spec, java.util.List.of(), true, "2026-12-04T00:00:00Z");
+        String raw = "进入整片阶段" + ProjectCreationService.DRAFT_WORKFLOW_NOTE;
+        String adapted = SourceDraftService.adaptExternalSkillDraftInstruction(raw, true, false, true, true, integration);
+        assertFalse(adapted.contains("不要执行渲染、出片或登记版本"));
+        assertTrue(adapted.contains("render_frames.mjs"));
+        assertTrue(adapted.contains("native-adapter.mjs --driver-file"));
+        assertTrue(adapted.contains(".fengmotion/integrations/pkg.music.driver.json"));
+    }
 }

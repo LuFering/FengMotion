@@ -4,6 +4,11 @@
 
 ## 未发布
 
+- 外部技能多步工作流全链路加固（面向高阶模型长流程制作）：
+  - **解除自然对话「禁渲」冲突并补齐 `native-adapter` 桥接与人物造型纠偏**：`SourceDraftService` / `CreateAgentRunner` 放行外部技能自带出图、试片与自检脚本，明确原生网页整片完成后须通过 `native-adapter.mjs --driver-file` 桥接到 `film.config.json` 与 `src/` 供工作台实时预览与「导出 MP4」；补齐共享依赖（`puppeteer-core` / `p5.brush`）透明说明，并将构图提示调整为遵循画风原生风格化人物比例。
+  - **直接工作模式取消保稿且支持一键回退**：点击「停止」时不再回滚擦除 `styles/`/`src/` 已产出成果，改为保留现场并自动记录 `SourceCheckpointService` 检查点，消除半回滚撕裂并与提示文案一致。
+  - **数千帧渲染扫描封顶与单次快照**：`CreationProgressFrames` 对 `frames/` 等大目录按自然数字倒序最多只 stat 尾部最新 32 帧，并由 `CreationJobs` 改为单次 `snapshot()` 避免每轮询重复扫盘。
+  - **自然对话步骤进度自动同步至工作流台账与流程图**：`SkillWorkflowService.syncNaturalProgress` 根据 `.fengmotion/skill-progress.json` 自动更新步骤台账并归档产物，前端 `sendToServerSteps` 轮次结束后派发 `fm:skill-workflow-updated` 实时刷新工作台步骤审看面板；`SketchCollector` 在存在独立单张风格图时自动过滤 `compare.png` 等拼图。
 - 补齐外部技能样图直入对话审看、范例完整精读与工作台实时切换：
   - **原生技能视觉样图自动采集**：后端 `SketchCollector` / `SourceDraftService` 自动采集本轮新产出的 `styles/*.png`、`character-sheet.png`、`storyboard.png`、`contact-sheet.png` 与 `sketches/*.png` 到 `.fengmotion/sketches/<requestId>/`，在对话中直接渲染为可放大审看的风格/设定卡片。
   - **外部技能范例源码完整精读**：`CreateAgentRunner` 在外部技能流程中提醒完整阅读所选风格的 `examples/` / `docs/` 渲染与材质源码，避免只扫前几十行而把成片画质降级为简化版。

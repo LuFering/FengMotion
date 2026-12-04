@@ -241,10 +241,13 @@ class SkillBriefTest {
         long turnStart = now;
         Path diorama = stylesDir.resolve("diorama.png");
         Path pixel = stylesDir.resolve("pixel.png");
+        Path compare = stylesDir.resolve("compare.png");
         Files.write(diorama, pngHeader);
         Files.write(pixel, pngHeader);
+        Files.write(compare, pngHeader);
         Files.setLastModifiedTime(diorama, java.nio.file.attribute.FileTime.fromMillis(turnStart + 1_000));
         Files.setLastModifiedTime(pixel, java.nio.file.attribute.FileTime.fromMillis(turnStart + 2_000));
+        Files.setLastModifiedTime(compare, java.nio.file.attribute.FileTime.fromMillis(turnStart + 3_000));
 
         var sketches = SketchCollector.collect(workspace, project, "req-mv-2", turnStart);
         assertEquals(2, sketches.size());
@@ -253,6 +256,7 @@ class SkillBriefTest {
         assertEquals("pixel", sketches.get(1).id());
         assertEquals("像素游戏风", sketches.get(1).label());
         assertTrue(SketchCollector.read(project, "req-mv-2", "diorama").isPresent());
+        assertTrue(SketchCollector.read(project, "req-mv-2", "compare").isEmpty(), "已有独立单张风格图时过滤 compare.png 拼图");
         assertTrue(SketchCollector.read(project, "req-mv-2", "old").isEmpty());
     }
 

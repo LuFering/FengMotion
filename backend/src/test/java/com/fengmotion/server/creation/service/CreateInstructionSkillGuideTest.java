@@ -56,6 +56,9 @@ class CreateInstructionSkillGuideTest {
         String built = CreateAgentRunner.buildInstruction(skillIntent, NONE, "", true, true, false);
         assertTrue(built.contains("严格遵循本轮所选技能（SKILL.md）的步骤顺序"));
         assertTrue(built.contains("立刻停下来向用户提问或展示成果"));
+        assertTrue(built.contains("切忌强行把人物放大成超大写实侧脸近景"));
+        assertTrue(built.contains("native-adapter --driver-file"));
+        assertTrue(built.contains("技能自身的出图、试片与自检脚本照常可用"));
         assertFalse(built.contains("确保 src/index.tsx 里 registerRoot 注册了一个 Composition"));
         assertFalse(built.contains("源码里不再有起步骨架的占位标记 fengmotion:starter-placeholder"));
     }

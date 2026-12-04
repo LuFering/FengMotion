@@ -139,7 +139,8 @@ public class SourceDraftService {
                     + "不要操作原项目绝对路径。"
                     : "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
                     + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。");
-            String scopedInstruction = instruction + SkillBrief.instructionBlock(skillPlan)
+            String effectiveInstruction = adaptExternalSkillDraftInstruction(instruction, externalSkill, step.isPresent(), request.draftOnly(), nativePage, integration);
+            String scopedInstruction = effectiveInstruction + SkillBrief.instructionBlock(skillPlan)
                     + integrationInstruction(integration, step.isPresent())
                     + stepInstruction(step.orElse(null), stepInputs, nativePage)
                     + RequirementChecks.instructionBlock(requirements) + workspaceNote;
@@ -230,16 +231,42 @@ public class SourceDraftService {
             if (!direct && notes != null) ProjectNotes.writeBack(workspace.path(), root, notes);
             if (!direct && skillFiles != null) SkillWorkspaceFiles.writeBack(workspace.path(), root, skillFiles);
             SkillStepProgress.save(root,skillProgress);
+            if (!step.isPresent() && skillProgress != null && skillWorkflow != null) {
+                var wf = skillWorkflow.getIfAvailable();
+                if (wf != null) {
+                    try {
+                        wf.syncNaturalProgress(projectId, root, request.requestId(), skillProgress, reply);
+                    } catch (RuntimeException syncFailure) {
+                        log.warn("自然对话步骤进度同步到工作流台账失败（不影响本轮结果）：project={} err={}", projectId, syncFailure.getMessage());
+                    }
+                }
+            }
             // 来源技能步骤作业：把工作副本路径一并交回（副本 close 后才删），供步骤收尾时归档源快照不收的产物。
             return new CreateAgentRunner.AgentOutcome(reply, elapsed, outcome.hasEntry(),
                     outcome.hasConfig(), changed, workspace.beforeHash(), hash, checks, stillsUsed, sketches, used, renderCheck,awaitingSkillDecision);
             } catch (com.fengmotion.server.common.ApiException failure) {
                 if (direct) {
-                    // 直接工作模式下，超时保留现场方便续做；其余取消/失败由 workspace.close() 自动回滚到基线快照
-                    if (AgentFailure.TIMEOUT.equals(failure.getCode())) {
+                    // 直接工作模式下，超时或用户主动停止均保留现场（与「已写入的工程更改均已保留」文案一致，避免撕裂 styles/ 与 mv/），
+                    // 同时若源码确有变更则记录 Turn Checkpoint，用户可随时在检查点抽屉一键回退；其余非取消异常仍由 close() 自动回滚基线。
+                    boolean cancelled = "creation_cancelled".equals(failure.getCode()) || CreationCancellation.isCancelled();
+                    if (AgentFailure.TIMEOUT.equals(failure.getCode()) || cancelled) {
                         workspace.keepOnClose();
-                        boolean sourceChanged = !startHash.equals(ProjectWorktreeService.fingerprint(workspace.path()));
-                        throw sourceChanged ? AgentFailure.kept(failure) : AgentFailure.untouched(failure);
+                        String afterHash = ProjectWorktreeService.fingerprint(workspace.path());
+                        boolean sourceChanged = !workspace.beforeHash().equals(afterHash);
+                        if (sourceChanged) {
+                            try {
+                                String cpId = com.fengmotion.server.project.service.SourceCheckpointService.recordCheckpoint(
+                                        snapshots, root, request.sessionId(), request.requestId(),
+                                        cancelled ? "[已停止] " + (request.intent() == null ? "" : request.intent()) : request.intent(),
+                                        workspace.baselineRelative(), workspace.beforeHash(), afterHash);
+                                if (cpId != null) workspace.retainBaseline();
+                            } catch (RuntimeException cpFailure) {
+                                log.warn("中断保稿记录检查点失败（不影响现场保留）：project={} err={}", projectId, cpFailure.getMessage());
+                            }
+                        }
+                        if (AgentFailure.TIMEOUT.equals(failure.getCode())) {
+                            throw sourceChanged ? AgentFailure.kept(failure) : AgentFailure.untouched(failure);
+                        }
                     }
                     throw failure;
                 }
@@ -363,16 +390,31 @@ public class SourceDraftService {
                   + "上一轮进度如有在 .fengmotion/integrations/previous-progress.json。本轮必须将实际进度写入 .fengmotion/skill-progress.json：{integrationRevision,stepId,state:'working'|'awaiting_user'|'ready',artifacts:[项目相对文件路径]}。"
                   + "不要为满足流程编造完成记录。正在等待用户或分幕制作完成阶段性成果时写awaiting_user或working并列出已产出的中间artifacts，不能直接跳过卡点出整片。"
                 : "请按原始 SKILL.md 自身的步骤顺序、停点规则和用户自然对话意图自主推进：需要用户拍板时展示真实成果并说清推荐方案，用户回「继续/可以/按推荐做」就自然进入下一步，用户说「你看着办」则按 SKILL.md 跳过对应停点。"
-                  + "切勿把已完成步骤从头重跑，直接复用工作目录里已有产物继续。可选在每阶段把最新进度写进 .fengmotion/skill-progress.json（{integrationRevision,stepId,state:'working'|'awaiting_user'|'ready',artifacts:[...]}）供界面展示。";
+                  + "切勿把已完成步骤从头重跑，直接复用工作目录里已有产物继续。每完成一个阶段或停点时，请把最新进度写进 `.fengmotion/skill-progress.json`（{integrationRevision:" + description.revision() + ",stepId,state:'working'|'awaiting_user'|'ready',artifacts:[项目相对路径]}），工作台流程图与步骤审看会据此自动同步。";
         return "\n\n## 技能接入说明\n完整读取 `"+path+"`；它是独立接入记录，不能取代原始SKILL.md。"
                 +"当前修订="+description.revision()+"，状态="+description.status()+"，运行条件已核对="+description.executionReady()+"。尚未检查的项不能自行当成通过。"
                 + progressGuidance
                 +"辅助技能可继续通过library.mjs按需搜索。"
                 +"网页制作如有driver，使用 `.fengmotion/integrations/"+description.skillId()+".driver.json` 作为native-adapter --driver-file，不再按仓库名字选择接法。"
-                +"若已配置共享工具，Python与原生页面构建依赖由FENGMOTION_SKILL_PYTHON、FENGMOTION_SKILL_NODE_MODULES传入；Remotion自检仍用项目指引中平台的FENGMOTION_NODE_MODULES，二者用途不同。"
+                +"若已配置共享工具，Python与原生页面构建依赖（含 puppeteer-core 等）已预装并由 `FENGMOTION_SKILL_PYTHON`、`FENGMOTION_SKILL_NODE_MODULES`（已加入 `NODE_PATH`）传入，无需反复排查依赖路径或自行安装；若画风示范依赖 `p5.brush` 等页面模板库，请先按原模板实跑验证，切勿未经测试就退化为平涂加噪点替代。Remotion自检仍用项目指引中平台的 `FENGMOTION_NODE_MODULES`，二者用途不同。"
                 +"已找到的配套字体等resource-file/resource-dir只读放入.fengmotion/skill-resources；目录资源须连同CSS引用文件完整复制到本片public需要的位置，不能修改原始包。"
                 +"requirements.when表示选用该条件分支时必须满足；基础检查通过不等于这些分支已验证。若本轮需要该分支，先核对依赖、模型/服务和用户输入，再执行。"
                 +"reviewChecks是待执行的检查清单，文件存在和技术能运行均不代表视觉、内容、听感已经验收。\n";
+    }
+
+    static String adaptExternalSkillDraftInstruction(String instruction, boolean externalSkill, boolean strictStepRun,
+            boolean draftOnly, boolean nativePage, com.fengmotion.server.skill.domain.SkillIntegration integration) {
+        if (!externalSkill || strictStepRun || !draftOnly || instruction == null) return instruction;
+        String base = instruction.replace(ProjectCreationService.DRAFT_WORKFLOW_NOTE, "");
+        StringBuilder out = new StringBuilder(base)
+                .append("\n\n本轮按外部技能自然推进：允许使用技能自带的出图、试片、音画分析与自检脚本（如 render_frames.mjs、contact_sheet.py、video_rhythm.py、finalize_audio.py 等）交付真实阶段成果，")
+                .append("但不要直接调用 FengMotion 平台渲染接口或登记正式成片版本。");
+        if (nativePage && integration != null) {
+            out.append("当原生网页进入整片可预览或最终交付阶段（例如 `mv/index.html` 整片完成后），请按 AGENTS.md 使用 `.fengmotion/integrations/")
+                    .append(integration.skillId())
+                    .append(".driver.json` 运行 `native-adapter.mjs --driver-file` 将最终原生页面桥接到项目根目录 `film.config.json` 与 `src/`，确保用户可在工作台实时预览并一键「导出 MP4」。");
+        }
+        return out.toString();
     }
 
     /** 构造自然持久会话续接时的干净本轮用户指令（保留局部修改范围，不带历史套壳与多层系统模板）。 */

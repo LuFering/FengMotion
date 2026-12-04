@@ -291,8 +291,8 @@ public final class SkillStepProgressReport {
     }
 
     /** 归档 working / awaiting_user 阶段写出的中间成果（如分幕试片、song.md、预览图），方便导演在工作台提前看成果再继续。 */
-    private static List<SkillStepArtifact> archiveOptionalArtifacts(JsonNode report, Path filesRoot, Path projectRoot,
-                                                                    String requestId, String stepId) {
+    static List<SkillStepArtifact> archiveOptionalArtifacts(JsonNode report, Path filesRoot, Path projectRoot,
+                                                            String requestId, String stepId) {
         JsonNode claimed = report.path("artifacts");
         if (!claimed.isArray() || claimed.isEmpty()) return List.of();
         List<SkillStepArtifact> out = new ArrayList<>();

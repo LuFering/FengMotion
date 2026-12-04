@@ -14,7 +14,7 @@ import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import type { UseSendMessageArgs } from '@/features/chat/hooks/reply/useSendMessage'
 import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
-import { dispatchToMultiStepWorkflow } from '@/features/workbench/services/directorWorkflowDispatch'
+import { dispatchToMultiStepWorkflow, emitSkillWorkflowUpdated } from '@/features/workbench/services/directorWorkflowDispatch'
 import type { AgentReference } from '@/api/studioApi'
 import type { ChatMessageRender } from '@/api/types/chat'
 
@@ -232,6 +232,7 @@ export async function runCreationRound(
         ...skillRequestField(getSkillChoice(sessionId)),
       }, (job) => onAccepted(job as CreationJobLike))
       refreshCreation(projectId)
+      if (outcome.skill || boundWorkflow) emitSkillWorkflowUpdated(projectId)
       /* 出片：通知目标胶囊与工作台刷新到新版本（按 requestId 去重，轮询看到的同一次不再重复） */
       if (outcome.state === 'rendered') announceRendered(projectId, reqId, outcome.version)
       /* 本轮技能与方向样帧（契约 skills.md §4/§5）：后端存进会话消息的结论里也有，

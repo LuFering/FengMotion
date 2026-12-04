@@ -403,6 +403,28 @@ class SkillWorkflowServiceTest {
         assertFalse(Files.exists(root.resolve(".fengmotion/skill-workflow.json")), "GET 不该写业务记录");
     }
 
+    @Test
+    @org.junit.jupiter.api.DisplayName("自然对话同步 skill-progress.json 到台账：自动建台账、标记前置步骤完成并归档产物供流程图展示")
+    void syncNaturalProgressUpdatesLedgerAndArchivesArtifactsWithoutBreakingLaterEdits() throws Exception {
+        Files.writeString(root.resolve("调研.md"), "第 2 步调研笔记");
+        var progress = json.createObjectNode()
+                .put("integrationRevision", 3L)
+                .put("stepId", "research")
+                .put("state", "ready");
+        progress.putArray("artifacts").add("调研.md");
+
+        service.syncNaturalProgress("p-1", root, "req-natural-2", progress, "调研完成");
+
+        // 即使后续轮次修改了项目根目录的 调研.md，归档在受控目录里的产物仍保持完好不失效
+        Files.writeString(root.resolve("调研.md"), "第 3 步追加了新内容");
+
+        var state = service.read("p-1");
+        assertEquals("completed", state.steps().get(0).status(), "前置步骤自动标为 completed");
+        assertEquals("completed", state.steps().get(1).status(), "非 checkpoint 的 ready 步骤标为 completed");
+        assertEquals(1, state.steps().get(1).artifacts().size());
+        assertEquals("pending", state.steps().get(2).status());
+    }
+
     // ------------------------------------------------------------------ 模拟 Agent（真实副本生命周期）
 
     private Object runAgent(Object provided) throws Exception {

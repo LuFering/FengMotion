@@ -47,6 +47,8 @@ public final class CreationProgressFrames {
     static final int MAX_WIDTH = 640;
     /** 单轮最多保留的最近过程画廊张数。 */
     static final int MAX_GALLERY = 12;
+    /** 单目录单次扫描最多 stat 的候选图数：避免整片渲染期间 frames/ 下 7,500+ 张 PNG 被全量 stat 拖垮磁盘 I/O。 */
+    static final int MAX_FLAT_DIR_STAT = 32;
     private static final long MAX_SOURCE_BYTES = 32L * 1024 * 1024;
     private static final Duration RETAIN = Duration.ofHours(2);
     private static final Pattern PASS = Pattern.compile("\\d{1,4}");
@@ -149,9 +151,27 @@ public final class CreationProgressFrames {
         RETAINED.remove(requestId);
     }
 
+    /** 单次扫描得到的过程画面快照（最新帧 + 最近画廊），避免同一次轮询重复扫盘。 */
+    public record Snapshot(Meta latest, List<Meta> recent) {
+        public static final Snapshot EMPTY = new Snapshot(null, List.of());
+    }
+
     /** 最近一帧的元信息；没有帧为空。 */
     public static Optional<Meta> meta(String requestId) {
         return latest(requestId).map(Frame::meta);
+    }
+
+    /** 单次读取最新帧与最近画廊，供 CreationJobs 轮询单次扫盘复用。 */
+    public static Snapshot snapshot(String requestId) {
+        if (blank(requestId)) return Snapshot.EMPTY;
+        Watch watch = WATCHES.get(requestId);
+        if (watch != null) {
+            Frame last = read(watch);
+            return new Snapshot(last == null ? null : last.meta(), watch.orderedMetas);
+        }
+        Retained retained = RETAINED.get(requestId);
+        if (retained == null) return Snapshot.EMPTY;
+        return new Snapshot(retained.latest() == null ? null : retained.latest().meta(), retained.metas());
     }
 
     /** 本轮最近产出的过程画面列表（最新在前，最多 {@link #MAX_GALLERY} 张）。 */
@@ -393,19 +413,59 @@ public final class CreationProgressFrames {
     private static void scanFlatVisualDir(Path root, String dirName, String prefix, List<Source> out) throws IOException {
         Path dir = root.resolve(dirName);
         if (!isSafeDir(root, dir)) return;
+        List<Path> matched = new ArrayList<>();
         try (var entries = Files.newDirectoryStream(dir)) {
             for (Path entry : entries) {
                 String name = entry.getFileName().toString();
-                if (!IMAGE_NAME.matcher(name).matches()) continue;
-                BasicFileAttributes attributes = safeImageAttributes(entry);
-                if (attributes == null) continue;
-                String key = safeKey(dirName + "__" + name);
-                if (key != null) {
-                    out.add(new Source(entry, 0, name, prefix + " · " + stem(name), key,
-                            attributes.lastModifiedTime().toMillis(), attributes.size()));
-                }
+                if (IMAGE_NAME.matcher(name).matches()) matched.add(entry);
             }
         } catch (DirectoryIteratorException ignored) { }
+        if (matched.size() > MAX_FLAT_DIR_STAT) {
+            // 数千帧渲染目录（如 frames/000001.png..007500.png）按自然数字倒序只 stat 尾部最新的一批，避免全量 stat
+            matched.sort((a, b) -> compareNaturalDesc(a.getFileName().toString(), b.getFileName().toString()));
+            matched = matched.subList(0, MAX_FLAT_DIR_STAT);
+        }
+        for (Path entry : matched) {
+            String name = entry.getFileName().toString();
+            BasicFileAttributes attributes = safeImageAttributes(entry);
+            if (attributes == null) continue;
+            String key = safeKey(dirName + "__" + name);
+            if (key != null) {
+                out.add(new Source(entry, 0, name, prefix + " · " + stem(name), key,
+                        attributes.lastModifiedTime().toMillis(), attributes.size()));
+            }
+        }
+    }
+
+    /** 自然数字倒序比较文件名：007500.png / frame-1000.png 排在 frame-999.png 之前，纯内存比较零磁盘 stat。 */
+    static int compareNaturalDesc(String a, String b) {
+        return compareNaturalAsc(b, a);
+    }
+
+    private static int compareNaturalAsc(String a, String b) {
+        int ia = 0, ib = 0, la = a.length(), lb = b.length();
+        while (ia < la && ib < lb) {
+            char ca = a.charAt(ia), cb = b.charAt(ib);
+            if (Character.isDigit(ca) && Character.isDigit(cb)) {
+                int sa = ia, sb = ib;
+                while (ia < la && Character.isDigit(a.charAt(ia))) ia++;
+                while (ib < lb && Character.isDigit(b.charAt(ib))) ib++;
+                int za = sa, zb = sb;
+                while (za < ia && a.charAt(za) == '0') za++;
+                while (zb < ib && b.charAt(zb) == '0') zb++;
+                int lenDiff = Integer.compare(ia - za, ib - zb);
+                if (lenDiff != 0) return lenDiff;
+                for (int k = 0; k < ia - za; k++) {
+                    int digitDiff = Character.compare(a.charAt(za + k), b.charAt(zb + k));
+                    if (digitDiff != 0) return digitDiff;
+                }
+            } else {
+                if (ca != cb) return Character.compare(ca, cb);
+                ia++;
+                ib++;
+            }
+        }
+        return Integer.compare(la - ia, lb - ib);
     }
 
     /** 根目录白名单视觉图档（角色设定表、联系表、分镜图、定调图、样图预览）。 */

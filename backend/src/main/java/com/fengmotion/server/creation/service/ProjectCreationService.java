@@ -555,6 +555,7 @@ public class ProjectCreationService {
     }
 
     static final String EDITED_MESSAGE = "工作稿已修改，确认满意后再出片。";
+    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮仅修改工作稿。不要执行渲染、出片或登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。";
 
     private record SavedReply(boolean saved, String messageId) { }
 
@@ -708,7 +709,7 @@ public class ProjectCreationService {
                    禁止的只是「通过平台提交正式成片版本」，正式成片仍由用户在工作台显式发起。 */
                 ? "\n\n本轮只交付这一步的成果：可以用技能原工具生成样帧、短试片、音频/混音、自检截图，并把它们作为本步成果登记；"
                     + "但不要通过平台接口提交 FengMotion 正式成片版本或替用户出片，也不要推进后续步骤。"
-                : "\n\n本轮仅修改工作稿。不要执行渲染、出片或登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。");
+                : DRAFT_WORKFLOW_NOTE);
         creationStates.write(root, creationStates.state("running", intent, null, effectiveRefs, null, null, null, requestId, "analyzing"));
         if (requestId != null && !requestId.isBlank()) {
             creationTasks.updatePhase(requestId, "analyzing");

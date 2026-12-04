@@ -137,8 +137,13 @@ public final class SketchCollector {
         List<VisualCandidate> candidates = new ArrayList<>();
         long cutoff = turnStartedAtMillis > 0 ? turnStartedAtMillis - 1_500L : 0L;
 
-        // 1. styles/*.png（画风对比样图）
-        addDirPngs(workspace.resolve("styles"), "画风样图", cutoff, candidates);
+        // 1. styles/*.png（画风对比样图；若已有独立单张风格图，自动过滤 compare/grid 等拼图合集）
+        List<VisualCandidate> styleCandidates = new ArrayList<>();
+        addDirPngs(workspace.resolve("styles"), "画风样图", cutoff, styleCandidates);
+        List<VisualCandidate> singleStyles = styleCandidates.stream()
+                .filter(c -> !isCompositeComparisonName(c.file().getFileName().toString()))
+                .toList();
+        candidates.addAll(singleStyles.isEmpty() ? styleCandidates : singleStyles);
         // 2. 根目录标准确认图（角色设定图 / 分镜草图）
         for (String rootName : List.of("character-sheet.png", "character_sheet.png", "storyboard.png", "contact-sheet.png")) {
             addSinglePng(workspace.resolve(rootName), "", cutoff, candidates);
@@ -209,6 +214,17 @@ public final class SketchCollector {
             log.info("样张 {} 存不进项目，跳过：{}", id, failure.getMessage());
             return false;
         }
+    }
+
+    private static boolean isCompositeComparisonName(String fileName) {
+        if (fileName == null) return false;
+        String lower = fileName.toLowerCase(java.util.Locale.ROOT);
+        String stem = lower.endsWith(".png") ? lower.substring(0, lower.length() - 4) : lower;
+        return stem.equals("compare") || stem.equals("comparison") || stem.equals("grid")
+                || stem.equals("montage") || stem.equals("overview") || stem.equals("all")
+                || stem.equals("all-styles") || stem.equals("contact-sheet") || stem.equals("contact_sheet")
+                || stem.startsWith("compare-") || stem.startsWith("compare_")
+                || stem.endsWith("-compare") || stem.endsWith("_compare");
     }
 
     private static String toSafeId(String stem) {

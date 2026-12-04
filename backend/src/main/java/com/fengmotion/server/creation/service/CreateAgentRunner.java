@@ -367,8 +367,8 @@ public class CreateAgentRunner {
                 """ : externalSkillFlow ? """
                 2. 严格遵循本轮所选技能（SKILL.md）的步骤顺序、原生页面/脚本与停点规则推进：
                    - 当所处步骤要求先了解素材/音频并向用户确认细节、画风、角色或分镜时，完成本步真实产出后**立刻停下来向用户提问或展示成果**，不要擅自跳过停点提前深挖后续步骤，也不要强行套用 Remotion 入口或额外查库拖慢首轮确认。
-                   - 若所选技能自带画风范例源码（如 `examples/<风格>/scene.html`）或视觉参照图（如 `docs/`），在动手绘制该画风前**完整读完对应范例的绘制、光影、纹理与构图实现**，切忌只扫文件开头几十行就凭空大幅简化；保持同等级别的构图张力（优先中近景与层次光影，避免空旷全景站桩简笔人）与代码工艺密度。
-                   - 原生 HTML / Canvas / WebGL 技能保持其原生页面与脚本，只在进入最终成片桥接阶段时再按 AGENTS.md 接入 `film.config.json` 与 `src/`。
+                   - 若所选技能自带画风范例源码（如 `examples/<风格>/scene.html`）或视觉参照图（如 `docs/`），在动手绘制该画风前**完整读完对应范例的绘制、光影、纹理与构图实现**，切忌只扫文件开头几十行就凭空大幅简化；保持同等级别的代码工艺密度与画面层次，构图和人物比例遵循目标风格示范本身的画法（如中远景剪影、圆润简笔五官或完整风格化轮廓），切忌强行把人物放大成超大写实侧脸近景并用几何曲线硬抠鼻唇五官。
+                   - 原生 HTML / Canvas / WebGL 技能保持其原生页面与自带脚本（出图、试片、自检脚本照常可用）；当整片进入可预览或最终交付阶段时，按 AGENTS.md 使用 `native-adapter --driver-file` 将最终原生页面桥接到根目录 `film.config.json` 与 `src/`，确保工作台实时预览与「导出 MP4」可直接运行。
                 """ : """
                 2. 修改 src/ 里的 Remotion 源码，让画面符合要求。可以新增或调整组件。
                 3. 确保 src/index.tsx 里 registerRoot 注册了一个 Composition，
@@ -383,6 +383,10 @@ public class CreateAgentRunner {
                 ? "1. 按 prompt.original.md（用户原文）、corrections.md（较新的纠正优先）以及所选技能的 SKILL.md 推进；不要被旧通用工作稿模板带偏当前技能的停点与画风。"
                 : "1. 按 prompt.original.md（用户原文）与 corrections.md（较新的纠正优先）推进；已有 lookdev-brief.md / film-plan.md 时沿用已确认方向。";
 
+        String stepFour = externalSkillFlow
+                ? "4. 不要自己调用平台渲染接口或伪造假视频文件（技能自身的出图、试片与自检脚本照常可用）。"
+                : "4. 不要自己调用平台渲染接口或伪造视频文件 —— 正式出片由后端完成。";
+
         return """
                 这一轮要做的事：%s
                 %s
@@ -392,14 +396,14 @@ public class CreateAgentRunner {
 
                 请在这个项目目录里工作：
                 %s
-                %s%s4. 不要自己调用平台渲染接口或伪造视频文件 —— 正式出片由后端完成。
+                %s%s%s
 
                 交付判据：%s
 
                 做完后用画面语言简明回复创作者：做了什么、改了什么；只有真没做到的项才平实说明。不要在回复里提内部校验、占位标记、入口文件名或这些系统说明本身。
                 """.formatted(task, resourceBlock, candidates,
                         narrationInGuide ? "" : "交流方式：\n" + com.fengmotion.server.harness.client.DshNarration.WORK_BLOCKS,
-                        stepOne, hasSkillGuide ? SKILL_GUIDE_STEP : "", delivery, acceptance);
+                        stepOne, hasSkillGuide ? SKILL_GUIDE_STEP : "", delivery, stepFour, acceptance);
     }
 
     /**

@@ -6,6 +6,18 @@
 
 ## 当前状态
 
+### 2026-12-04 · 外部技能全链路流程加固（解除禁渲冲突与桥接闭环、取消保稿留检查点、数千帧扫描封顶与自然对话台账同步）
+
+- 架构收敛目标：集中清理全链路审计暴露的 6 处 P0/P1/P2 流程缺陷——解除自然对话草稿轮对外部技能自带出图/试片/自检脚本的误禁并补齐 `native-adapter` 最终桥接指引、修复用户点停止时直接工作模式暗中回滚 `styles/`/`src/` 导致与提示文案矛盾的问题、防止第 5/6 步 `frames/` 数千帧渲染拖爆磁盘 I/O、纠正构图提示避免诱导画超大写实侧脸、将自然对话 `skill-progress.json` 同步到工作流台账供流程图与步骤审看展示，以及过滤 `styles/compare.png` 拼图干扰选风格卡片。
+- 源码已改：
+  - **外部技能指令与 `native-adapter` 桥接闭环**：`ProjectCreationService` 抽出 `DRAFT_WORKFLOW_NOTE`；`SourceDraftService.adaptExternalSkillDraftInstruction` 在外部技能自然对话草稿轮自动替换为允许技能自带脚本（`render_frames.mjs`、`contact_sheet.py`、`video_rhythm.py`、`finalize_audio.py`）并明确 `native-page` 整片完成后必须通过 `native-adapter.mjs --driver-file` 桥接到 `film.config.json` 与 `src/`；`integrationInstruction` 明确预装共享依赖（`FENGMOTION_SKILL_NODE_MODULES` / `NODE_PATH` / `FENGMOTION_SKILL_PYTHON`）并提醒先按原模板实跑 `p5.brush` 等库；`CreateAgentRunner` 调整构图指引为遵循目标画风示范的风格化/绘本化人物比例（禁止强拉写实侧脸近景）并对齐第 4 条脚本说明。
+  - **直接工作模式取消保稿 + 可一键回退检查点**：`SourceDraftService` 在直接工作模式遇 `creation_cancelled`（用户点击停止）或超时时均调用 `workspace.keepOnClose()` 保留已完成更改（消除 `styles/` 被回滚而 `mv/`/`song.md` 残留的撕裂，与「已写入的工程更改均已保留」文案一致），同时若源码有变则自动写入 `SourceCheckpointService` 检查点，支持随时在对话检查点抽屉一键回退。
+  - **大帧目录扫描封顶 + 单次轮询快照**：`CreationProgressFrames` 新增 `MAX_FLAT_DIR_STAT = 32` 与自然数字倒序比较（`compareNaturalDesc`），应对 `frames/` 下 7,500+ 张 PNG 只 stat 尾部最新 32 帧；新增 `snapshot(requestId)`，由 `CreationJobs.getActive` 单次调用替代原本 `meta()` + `recent()` 两次扫盘。
+  - **自然对话步骤进度同步到工作流台账 + 前端实时刷新**：`SkillStepProgressReport.archiveOptionalArtifacts` 开放包内调用；`SkillWorkflowService` 新增 `syncNaturalProgress` 在自然对话每轮落盘 `.fengmotion/skill-progress.json` 后自动初始化/更新步骤台账、标前置步骤完成并归档产物到受控目录（后续改写 `song.md` 不触发旧产物失效）；`SourceDraftService` 完成写回后触发同步；前端 `sendToServerSteps.ts` 在含技能/工作流的轮次结束后触发 `emitSkillWorkflowUpdated(projectId)` 刷新工作台步骤审看与流程图。
+  - **过滤拼图对比图**：`SketchCollector` 在 `styles/` 已有独立单张风格图时自动过滤 `compare.png` / `grid.png` / `montage.png` 等合图。
+- 已通过：后端 9 组定向回归（`ModuleLayoutTest`、`CreateInstructionSkillGuideTest`、`SourceDraftServiceTest`、`CreationProgressFramesTest`、`SkillBriefTest`、`SkillWorkflowServiceTest`、`ProjectCreationServiceTest`、`SourceEditSessionTest`、`SourceCheckpointServiceTest`）72/72 通过并打包 JAR；前端 `tsc -b`、`oxlint`（0 错误）、`vite build`、7 组定向单测 57/57 通过。
+- 未验证边界与部署状态：未运行后端全量 `mvn test`、前端全量单测与重启桌面端后用高阶模型从第 1 步跑到第 6 步导出 MP4 的真机全流程验收；Linux 桌面安装（后端 JAR SHA-256 `c7c5a4bc6229726f5e90feff4c11705a255d4e7c2cbd32431273c61ddd1eee84`、前端 `dist`）已同步，重启桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-04 · 外部技能样图直入对话与工作台实时切换（原生视觉采集、范例完整精读与实时预览自动让位）
 
 - 架构收敛目标：解决实机 `music-mv` 第 2 步风格样图测试暴露的三处问题——模型画出原生 `styles/*.png` 却因未走固定 `.fengmotion/sketches/` 目录而无法在对话中直接看图选风格、外部技能执行时跳过 `examples/<style>/scene.html` 完整绘制代码导致画面被 1/5 缩水简化，以及工作台停留在旧实时草稿（如听歌看板）时未在制作期间更新状态条并切换出本轮最新过程图。

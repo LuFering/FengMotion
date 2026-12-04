@@ -176,4 +176,32 @@ class CreationProgressFramesTest {
         Files.createSymbolicLink(ws.resolve("character-sheet.png"), outside.resolve("01.png"));
         assertTrue(CreationProgressFrames.latest("r-skill-link").isEmpty());
     }
+
+    @Test void hugeFramesDirectoryCapsStatAndStillFindsNewestTailFrameInSingleSnapshot() throws Exception {
+        Path ws = Files.createDirectories(dir.resolve("ws-frames"));
+        CreationProgressFrames.register("r-frames-cap", ws);
+        long base = Instant.now().toEpochMilli() - 10_000;
+        Path framesDir = Files.createDirectories(ws.resolve("frames"));
+        byte[] tinyPng;
+        {
+            var baos = new java.io.ByteArrayOutputStream();
+            ImageIO.write(new BufferedImage(16, 9, BufferedImage.TYPE_INT_RGB), "png", baos);
+            tinyPng = baos.toByteArray();
+        }
+        // 写入 80 张编号帧（超过 MAX_FLAT_DIR_STAT=32），验证自然数字倒序能准确命中尾部最新帧 000080.png
+        for (int i = 1; i <= 80; i++) {
+            Path f = framesDir.resolve(String.format("%06d.png", i));
+            Files.write(f, tinyPng);
+            Files.setLastModifiedTime(f, FileTime.fromMillis(base + i * 10L));
+        }
+        try {
+            var snap = CreationProgressFrames.snapshot("r-frames-cap");
+            assertNotNull(snap.latest());
+            assertEquals("000080.png", snap.latest().frame());
+            assertEquals(CreationProgressFrames.MAX_GALLERY, snap.recent().size());
+            assertEquals("000080.png", snap.recent().get(0).frame());
+        } finally {
+            CreationProgressFrames.clear("r-frames-cap");
+        }
+    }
 }

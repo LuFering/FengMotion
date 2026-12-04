@@ -327,8 +327,9 @@ public class CreationJobs implements ProjectCreationActivity {
         Boolean queued=live?waiting(id):null;
         Integer ahead=Boolean.TRUE.equals(queued)?queueAhead(id):null;
         var began=live?started.get(id):null;
-        var frame=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.meta(id).orElse(null):null;
-        var frames=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.recent(id):List.<CreationProgressFrames.Meta>of();
+        var frameSnapshot=live&&!Boolean.TRUE.equals(queued)?CreationProgressFrames.snapshot(id):CreationProgressFrames.Snapshot.EMPTY;
+        var frame=frameSnapshot.latest();
+        var frames=frameSnapshot.recent();
         return new Job(projectId,id,req.path("sessionId").asText(null),req.path("userMessageId").asText(null),state,task==null?state:task.phase(),doc.data().get("result"),state.equals("interrupted")?SHUTDOWN_INTERRUPTED:doc.data().path("error").asText(null),doc.data().path("createdAt").asText(doc.updatedAt()),
                 queued,ahead,began==null?null:began.toString(),frame,narrationOf(id,doc.data()),
                 live&&task!=null&&!Boolean.TRUE.equals(queued)&&task.updatedAt()!=null?task.updatedAt().toString():null,
