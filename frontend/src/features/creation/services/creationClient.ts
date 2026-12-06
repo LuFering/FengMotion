@@ -9,7 +9,7 @@ export interface CreationInput {
   intent: string; references?: AgentReference[]; previewImage?: string; baseVersion?: number; correction?: string
   workflow?:{id:string;revision:number;nodeId:string;runId:string}
   selection?: { harness: string; model?: string; reasoningEffort?: string }
-  outputMode?: 'draft' | 'render'
+  outputMode?: 'draft' | 'render' | 'ask'
   sourceHash?: string
   target?: SourceTarget
   /** 结构化修改范围（契约 §12.2）；整片修改不带 */
@@ -50,6 +50,8 @@ const wait=(projectId?: string)=>new Promise<void>(resolve=>{
 export const readCreationJob=(projectId:string,id:string)=>studioHttpApi().http.get<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}`)
 export const listCreationJobs=(projectId:string)=>studioHttpApi().http.get<CreationJob[]>(path(projectId))
 export const cancelCreationJob=(projectId:string,id:string)=>studioHttpApi().http.post<CreationJob>(`${path(projectId)}/${encodeURIComponent(id)}/cancel`,{})
+/** 运行中插话（对齐 T3 Code steer）：delivered=false 表示本轮不在执行，调用方改为排队发送。 */
+export const steerCreationJob=(projectId:string,id:string,text:string)=>studioHttpApi().http.post<{delivered:boolean}>(`${path(projectId)}/${encodeURIComponent(id)}/steer`,{text})
 /** 停止后的如实文案（不承诺「已写入的更改仍保留」） */
 export const CANCELLED_REPLY='已停止制作，本轮没有出片；工作稿是否有改动请以顶栏的工作稿状态为准。'
 export class CreationOutcomeUnknown extends Error { readonly outcomeUnknown=true }

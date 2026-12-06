@@ -16,19 +16,34 @@ export const findStoredReply = async (
   sid: string,
   userMessageId: string,
   fallbackText: string,
+  preferredMessageId?: string | null,
 ): Promise<ReplyLookup> => {
   try {
     /* 跟游标翻页：只读第一页会在长会话里漏掉刚存的那条，
-       从而把「其实存好了」误判成「没存」。 */
+       从而把「其实存好了」误判成「没存」。
+       同一条用户消息重试后可能有多条助手回复（旧失败 + 新成功）：
+       优先精确命中 preferredMessageId，否则取最后一条匹配项。 */
     let cursor: string | undefined
+    let latestMatch: Extract<ReplyLookup, { kind: 'found' }> | null = null
     for (let page = 0; page < 20; page += 1) {
       const res = await studioHttpApi().chat.listMessages(sid, {
         limit: 80,
         ...(cursor ? { cursor } : {}),
       })
       for (const m of res.items ?? []) {
-        if (m.role === 'assistant' && m.taskId === userMessageId) {
+        if (m.role !== 'assistant') continue
+        if (preferredMessageId && m.id === preferredMessageId) {
           return {
+            kind: 'found',
+            messageId: m.id,
+            text: m.text ?? fallbackText,
+            ...(m.toolCalls?.length ? { toolCalls: m.toolCalls } : {}),
+            ...(m.reasoning ? { reasoning: m.reasoning } : {}),
+            ...(m.reasoningSegments?.length ? { reasoningSegments: m.reasoningSegments } : {}),
+          }
+        }
+        if (m.taskId === userMessageId) {
+          latestMatch = {
             kind: 'found',
             messageId: m.id,
             text: m.text ?? fallbackText,
@@ -39,8 +54,9 @@ export const findStoredReply = async (
         }
       }
       cursor = res.nextCursor ?? undefined
-      if (!cursor) return { kind: 'absent' }
+      if (!cursor) return latestMatch ?? { kind: 'absent' }
     }
+    if (latestMatch) return latestMatch
     /* 翻到上限还没到末页：**没有查完**，不能断言不存在 */
     return { kind: 'unknown', reason: '会话消息过多，未能查完' }
   } catch (err) {

@@ -16,6 +16,11 @@ import type { AgentReference } from './studioApi'
 import type { ChatMessageToolCall } from './types/chat'
 import type { ChatReasoningSegment } from './types/stream'
 
+export interface CreationProgressDiagnostic {
+  kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted'
+  detail?: string
+}
+
 export interface CreationProgressSnapshot {
   requestId: string | null
   text: string
@@ -24,10 +29,13 @@ export interface CreationProgressSnapshot {
   activeActivity?: string | null
   activeToolName?: string | null
   activeToolArgs?: string | null
+  diagnostics?: { kind: string; detail?: string | null }[]
+  activeDiagnosticKind?: string | null
+  activeDiagnosticDetail?: string | null
 }
 
 export interface CreationProgressStreamEvent {
-  type: 'snapshot' | 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'done'
+  type: 'snapshot' | 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'diagnostic' | 'done'
   requestId: string | null
   snapshot?: CreationProgressSnapshot | null
   delta?: string | null
@@ -39,6 +47,8 @@ export interface CreationProgressStreamEvent {
   activeActivity?: string | null
   activeToolName?: string | null
   activeToolArgs?: string | null
+  diagnosticKind?: string | null
+  diagnosticDetail?: string | null
 }
 
 export interface UnsavedReplyItem {

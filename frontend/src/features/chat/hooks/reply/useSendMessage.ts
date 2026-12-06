@@ -17,7 +17,7 @@ import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import type { HarnessDescriptor } from '@/api/harnesses'
 import { isSupportedUploadAttachment, readyAttachments, uploadReferencesOf, withProjectTarget } from '@/features/chat/model/sendRequest'
 import { sendErrorText } from '@/features/chat/services/sendSupport'
-import { confirmBaseVersion, runCreationRound } from '@/features/chat/services/sendToServerSteps'
+import { confirmBaseVersion, retryCreationRound, runCreationRound } from '@/features/chat/services/sendToServerSteps'
 import type { HomeAutoSendSubmitResult } from '@/features/chat/model/homeAutoSend'
 
 export interface UseSendMessageArgs {
@@ -340,19 +340,24 @@ export function useSendMessage(args: UseSendMessageArgs) {
    */
   const retryLastRound = useCallback(() => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')
-    if (!lastUser || pending) return
+    if (!lastUser || pending || submissionInFlight.current) return
     /* 用户主动重试：清掉失败标记，否则自动路径与手动路径都被挡住 */
     MODULE_FAILED_IDS.delete(lastUser.id)
     servedRef.delete(lastUser.id)
-    // 已落库的服务端用户消息直接 rerun 重跑回复流，避免再次 POST /messages 写入重复用户消息
+    // 绑定项目的服务端会话：统一走单轨 Turn 引擎（复用已落库用户消息 + 新 requestId），绝不再掉进普通对话流。
     if (activeIsServer && lastUser.id && !lastUser.id.startsWith('unsaved-') && !lastUser.id.startsWith('m-')) {
+      if (activeThread?.projectId) {
+        servedRef.add(lastUser.id)
+        void retryCreationRound(args, lastUser)
+        return
+      }
       servedRef.add(lastUser.id)
       startServerReply({ rerun: true })
       return
     }
     send(lastUser.text)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIsServer, messages, pending, startServerReply])
+  }, [activeIsServer, activeThread?.projectId, messages, pending, startServerReply])
 
   /* 输入框换成官方组件后文字由它自己持有，这里接收它交上来的正文 */
   const submit = (text?: string): HomeAutoSendSubmitResult => {

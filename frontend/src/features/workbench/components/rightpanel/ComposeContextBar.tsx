@@ -61,16 +61,6 @@ export function ComposeContextBar({ onClearRange, onResetScope, onRestoreVersion
         onResetScope={onResetScope}
         onRestoreVersion={onRestoreVersion}
         onViewLead={onViewLead}
-        onIntentChange={(intent) => {
-          /* 意图必须独立落盘：没有显式目标时 targetSnapshot 是 null，
-             只写进去等于什么都没存，用户点了「关于此提问」发出去仍会改工程。 */
-          sessionDraft.updateDraft({
-            intentAction: intent,
-            ...(sessionDraft.draft.targetSnapshot
-              ? { targetSnapshot: { ...sessionDraft.draft.targetSnapshot, intentAction: intent } }
-              : {}),
-          })
-        }}
         onRemoveTarget={() => {
           sessionDraft.updateDraft({ targetSnapshot: null })
           onClearRange?.()

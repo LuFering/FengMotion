@@ -71,8 +71,20 @@ public class CreateAgentRunner {
     private final ThreadLocal<PersistentSession> persistentSession = new ThreadLocal<>();
     /** 本线程正在执行的创作 requestId，用于把底层引擎进程登记进 ActiveProcessRegistry 支持真中断。 */
     private final ThreadLocal<String> currentRequestId = new ThreadLocal<>();
+    /** 本线程是否为只提问 / Plan（只读）模式：透传给原生引擎 readOnlyPlan，跳过 prompt.original.md 强校验与写盘。 */
+    private final ThreadLocal<Boolean> readOnlyTurn = new ThreadLocal<>();
 
     public record PersistentSession(Path projectRoot, String chatSessionId, String resumePrompt) { }
+
+    /** 在本线程执行期间启用或关闭只读 Plan 模式（对标 T3 Code interactionMode=plan）。 */
+    public <T> T withReadOnly(boolean readOnly, java.util.function.Supplier<T> body) {
+        readOnlyTurn.set(readOnly);
+        try {
+            return body.get();
+        } finally {
+            readOnlyTurn.remove();
+        }
+    }
 
     /**
      * 在本线程执行期间绑定持久原生会话上下文，使 DSH / Claude Code / Codex 在同一对话内跨轮原生 resume。
@@ -94,6 +106,7 @@ public class CreateAgentRunner {
         void onThinking(String text);
         void onToolCall(String callId, String name, String arguments);
         void onToolResult(String callId, boolean isError);
+        default void onDiagnostic(String kind, String detail) { }
     }
 
     /**
@@ -200,18 +213,22 @@ public class CreateAgentRunner {
     private AgentOutcome run(Path projectRoot, String intent, ResourceContextBuilder.ResourceContext resources, String previewImage,
                              java.util.function.Consumer<String> onProgress, boolean shotTimeline) {
         var images = previewImages(previewImage);
+        boolean readOnly = Boolean.TRUE.equals(readOnlyTurn.get());
         if (!Files.isDirectory(projectRoot)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "项目目录不存在");
         }
-        if (!Files.isRegularFile(projectRoot.resolve("prompt.original.md"))) {
+        if (!readOnly && !Files.isRegularFile(projectRoot.resolve("prompt.original.md"))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "workflow_not_initialized",
                     "项目还没有 prompt.original.md：请先写下原始创作需求。");
         }
 
+        /* 对比上一轮 resources-in-use.md，判断本轮资源清单是否未变（供原生持久会话续轮去重，不再每轮重倒 7KB 节拍/歌词）。 */
+        boolean resourcesUnchanged = isResourceBriefUnchanged(projectRoot, resources);
+
         /* 资源清单同时写进项目目录：agent 在会话里能读到，
            下一个人接手（或换个会话再来）也还能看到用户当初指定了什么。
-           只塞进这一轮的 prompt，等于这些信息随会话消失。 */
-        writeResourceBrief(projectRoot, resources);
+           只塞进这一轮的 prompt，等于这些信息随会话消失。只提问模式不落盘写入项目目录。 */
+        if (!readOnly) writeResourceBrief(projectRoot, resources);
 
         /* 动手之前先留一份源码指纹，用来判断这一轮到底有没有改到画面。 */
         String beforeHash = ProjectSourceFingerprint.compute(projectRoot);
@@ -221,28 +238,43 @@ public class CreateAgentRunner {
 
         // 懒加载首轮/回退完整指令：命中原生持久会话续接（DSH / Codex / Claude resume）时跳过昂贵的外部向量检索，
         // 仅在首轮或旧会话失效降级新会话时才调用 references.resolveCandidates 并组装首轮指令。
-        boolean hasSkillGuide = Files.isRegularFile(projectRoot.resolve("skill-guide.md"))
-                || Files.isDirectory(projectRoot.resolve(".fengmotion/skills"));
+        // 仅在项目根真正存在 skill-guide.md 时才拼 SKILL_GUIDE_STEP，避免把 .fengmotion/skills/ 误判成旧指引引入矛盾约束。
+        boolean hasSkillGuide = Files.isRegularFile(projectRoot.resolve("skill-guide.md"));
+        boolean externalSkillFlow = isExternalSkillFlow(intent);
         boolean narrationInGuide = com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot);
         final String[] cachedFull = new String[1];
         java.util.function.Supplier<String> fullInstructionSupplier = () -> {
             if (cachedFull[0] == null) {
-                String candidates = references.resolveCandidates(projectRoot, intent);
-                String built = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
-                // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
-                if (!shotTimeline && !hasSkillGuide && firstRound(projectRoot, intent)) {
-                    built = """
-                            这是新项目的第一轮：如果用户需求已足够清晰或明确要求直接做，请直接开始制作；
-                            如果画幅、时长或核心风格等关键决定缺失且会显著改变成片方向，先用简短提问或结构化提问卡问清再动手。
+                if (readOnly) {
+                    String resourceBlock = resources != null && resources.available()
+                            ? "\n\n用户本轮指定的参考资源：\n" + resources.description()
+                            : "";
+                    cachedFull[0] = (intent == null || intent.isBlank() ? "请回答用户的问题。" : intent) + resourceBlock;
+                } else {
+                    // 命中显式外部技能工作流（如 music-mv）时跳过外围语义检索，避免把无关 Remotion/软件宣传片风格塞进提示词串味。
+                    String candidates;
+                    if (externalSkillFlow) {
+                        references.ensureTool(projectRoot);
+                        candidates = "";
+                    } else {
+                        candidates = references.resolveCandidates(projectRoot, intent);
+                    }
+                    String built = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
+                    // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
+                    if (!shotTimeline && !hasSkillGuide && !externalSkillFlow && firstRound(projectRoot, intent)) {
+                        built = """
+                                这是新项目的第一轮：如果用户需求已足够清晰或明确要求直接做，请直接开始制作；
+                                如果画幅、时长或核心风格等关键决定缺失且会显著改变成片方向，先用简短提问或结构化提问卡问清再动手。
 
-                            """ + built;
+                                """ + built;
+                    }
+                    cachedFull[0] = built;
                 }
-                cachedFull[0] = built;
             }
             return cachedFull[0];
         };
-        // 续轮只发干净的用户原话与本轮新增资源，不再把每轮新搜出的 2000 字技法列表硬塞进已有上下文
-        String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, "");
+        // 续轮只发干净的用户原话与本轮新增/变更资源，未变化的续带资源只给一行索引，不再每轮重倒数千字
+        String resumedInstruction = buildResumedInstruction(persistentSession.get(), resources, "", resourcesUnchanged);
         Instant startedAt = Instant.now();
         String reply = ask(projectRoot, fullInstructionSupplier, resumedInstruction, images, onProgress);
         long elapsedMs = Duration.between(startedAt, Instant.now()).toMillis();
@@ -352,8 +384,7 @@ public class CreateAgentRunner {
                 """.formatted(resources.description())
                 : "";
 
-        boolean externalSkillFlow = intent != null
-                && (intent.contains("## 可用技能") || intent.contains("## 技能接入说明"));
+        boolean externalSkillFlow = isExternalSkillFlow(intent);
         String delivery = shotTimeline ? """
                 2. 这次采用镜头装配试点。这个交付契约优先于 AGENTS.md 或技能中自建入口的旧要求。
                    每个镜头组件放在 src/shots/<sourceId>.tsx，命名导出 Shot，不注册 Composition。
@@ -365,22 +396,21 @@ public class CreateAgentRunner {
                    如有可用旁白，将它独立放在 public/voiceover.wav（也支持 mp3、m4a），让画面节奏对齐旁白；无旁白需求时省略 voiceover。不要伪造配音，如缺少必要素材则先问。
                    不要写 entry、compositionId 或自建总装入口。
                 """ : externalSkillFlow ? """
-                2. 严格遵循本轮所选技能（SKILL.md）的步骤顺序、原生页面/脚本与停点规则推进：
-                   - 当所处步骤要求先了解素材/音频并向用户确认细节、画风、角色或分镜时，完成本步真实产出后**立刻停下来向用户提问或展示成果**，不要擅自跳过停点提前深挖后续步骤，也不要强行套用 Remotion 入口或额外查库拖慢首轮确认。
-                   - 若所选技能自带画风范例源码（如 `examples/<风格>/scene.html`）或视觉参照图（如 `docs/`），在动手绘制该画风前**完整读完对应范例的绘制、光影、纹理与构图实现**，切忌只扫文件开头几十行就凭空大幅简化；保持同等级别的代码工艺密度与画面层次，构图和人物比例遵循目标风格示范本身的画法（如中远景剪影、圆润简笔五官或完整风格化轮廓），切忌强行把人物放大成超大写实侧脸近景并用几何曲线硬抠鼻唇五官。
-                   - 原生 HTML / Canvas / WebGL 技能保持其原生页面与自带脚本（出图、试片、自检脚本照常可用）；当整片进入可预览或最终交付阶段时，按 AGENTS.md 使用 `native-adapter --driver-file` 将最终原生页面桥接到根目录 `film.config.json` 与 `src/`，确保工作台实时预览与「导出 MP4」可直接运行。
+                2. 技能要停下等用户确认的地方（素材、画风、角色、分镜等），完成本步真实产出后就停下展示成果或提问，不要越过停点提前做后续步骤。
+                   技能自带画风范例源码（如 `examples/<风格>/scene.html`）时，动手画这种画风前完整读完对应范例，保持同等的代码工艺与画面层次。
+                   技能自己的出图、试片、成片与自检脚本照常使用；技能渲染并配好音的成片就是交付物，用户可在工作台直接登记为版本。
                 """ : """
                 2. 修改 src/ 里的 Remotion 源码，让画面符合要求。可以新增或调整组件。
                 3. 确保 src/index.tsx 里 registerRoot 注册了一个 Composition，
                    并在 film.config.json 写清 entry 与 compositionId（两个名字必须与实际一致）。
                 """;
         String acceptance = shotTimeline ? "合法的镜头清单、每个命名导出的 Shot 能通过装配与渲染。"
-                : externalSkillFlow ? "按所选技能当前步骤完成真实产出，并在技能要求或用户要求的停点清晰停下等待确认；进入最终成片阶段时再确保预览与出片入口可用。"
+                : externalSkillFlow ? "按所选技能当前步骤完成真实产出，并在技能要求或用户要求的停点清晰停下等待确认。"
                 : "src/index.tsx 存在且能通过打包；film.config.json 的 entry 指向真实文件，compositionId 与代码里的 id 一致；"
                         + "源码里不再有起步骨架的占位标记 fengmotion:starter-placeholder。";
 
         String stepOne = externalSkillFlow
-                ? "1. 按 prompt.original.md（用户原文）、corrections.md（较新的纠正优先）以及所选技能的 SKILL.md 推进；不要被旧通用工作稿模板带偏当前技能的停点与画风。"
+                ? "1. 用户原文在 prompt.original.md，之后的纠正在 corrections.md（较新的优先）。"
                 : "1. 按 prompt.original.md（用户原文）与 corrections.md（较新的纠正优先）推进；已有 lookdev-brief.md / film-plan.md 时沿用已确认方向。";
 
         String stepFour = externalSkillFlow
@@ -403,7 +433,31 @@ public class CreateAgentRunner {
                 做完后用画面语言简明回复创作者：做了什么、改了什么；只有真没做到的项才平实说明。不要在回复里提内部校验、占位标记、入口文件名或这些系统说明本身。
                 """.formatted(task, resourceBlock, candidates,
                         narrationInGuide ? "" : "交流方式：\n" + com.fengmotion.server.harness.client.DshNarration.WORK_BLOCKS,
-                        stepOne, hasSkillGuide ? SKILL_GUIDE_STEP : "", delivery, stepFour, acceptance);
+                        stepOne, hasSkillGuide && !externalSkillFlow ? SKILL_GUIDE_STEP : "", delivery, stepFour, acceptance);
+    }
+
+    static boolean isExternalSkillFlow(String intent) {
+        return intent != null && (intent.contains("## 可用技能") || intent.contains("## 技能接入说明"));
+    }
+
+    private static String resourceBriefContent(ResourceContextBuilder.ResourceContext resources) {
+        return """
+                # 本次使用的资源
+
+                用户在这一轮创作里明确指定的资源与用途。改动工程时必须遵守这些用途。
+
+                """ + resources.description() + "\n";
+    }
+
+    static boolean isResourceBriefUnchanged(Path projectRoot, ResourceContextBuilder.ResourceContext resources) {
+        if (projectRoot == null || resources == null || !resources.available()) return false;
+        Path file = projectRoot.resolve("resources-in-use.md");
+        if (!Files.isRegularFile(file)) return false;
+        try {
+            return Files.readString(file).equals(resourceBriefContent(resources));
+        } catch (IOException ignored) {
+            return false;
+        }
     }
 
     /**
@@ -421,12 +475,7 @@ public class CreateAgentRunner {
                 Files.deleteIfExists(file);
                 return;
             }
-            Files.writeString(file, """
-                    # 本次使用的资源
-
-                    用户在这一轮创作里明确指定的资源与用途。改动工程时必须遵守这些用途。
-
-                    """ + resources.description() + "\n");
+            Files.writeString(file, resourceBriefContent(resources));
         } catch (IOException failed) {
             log.warn("写入资源清单失败：{}", failed.getMessage());
         }
@@ -463,13 +512,22 @@ public class CreateAgentRunner {
      * Agent 本身已保留前序完整上下文、技能说明书与已产出文件记忆，不再重复灌入历史套壳与首轮模板。
      */
     static String buildResumedInstruction(PersistentSession session, ResourceContextBuilder.ResourceContext resources, String candidates) {
+        return buildResumedInstruction(session, resources, candidates, false);
+    }
+
+    static String buildResumedInstruction(PersistentSession session, ResourceContextBuilder.ResourceContext resources,
+                                          String candidates, boolean resourcesUnchanged) {
         if (session == null) return null;
         String userText = (session.resumePrompt() == null || session.resumePrompt().isBlank())
                 ? "请继续推进。"
                 : session.resumePrompt().strip();
         StringBuilder out = new StringBuilder(userText);
         if (resources != null && resources.available()) {
-            out.append("\n\n本轮附带/指定的资源（用途不得更改）：\n").append(resources.description());
+            if (resourcesUnchanged) {
+                out.append("\n\n（本轮沿用上一轮已指定的资源，路径与用途见项目根目录 `resources-in-use.md`，未作变更。）");
+            } else {
+                out.append("\n\n本轮附带/指定的资源（用途不得更改）：\n").append(resources.description());
+            }
         }
         if (candidates != null && !candidates.isBlank()) {
             out.append("\n\n").append(candidates.strip());
@@ -489,23 +547,27 @@ public class CreateAgentRunner {
         if (selected != null && selected.nativeEngine()) {
             try {
                 String reqId = currentRequestId.get();
+                boolean readOnly = Boolean.TRUE.equals(readOnlyTurn.get());
                 if (ps != null) {
                     String resumeId = existingBinding.map(CreationAgentSessionStore.Binding::nativeSessionId).orElse(null);
                     boolean useResumed = resumeId != null && resumedInstruction != null && !resumedInstruction.isBlank();
                     String primaryPrompt = useResumed ? resumedInstruction : fullInstructionSupplier.get();
+                    var listener = new ProgressListener(onProgress, phaseSink.get(), activitySink.get());
+                    /* 拿到会话 ID 立即保存绑定，不等本轮成功：首轮失败或被停止后，下一轮仍续接同一段上下文，
+                       不会重新收到一整份首轮大包装（对齐 T3 Code 线程一建立就持久化）。 */
+                    listener.onSessionId(id -> CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, id));
                     var result = nativeHarnesses.runCreationSessionLazy(selected, workdir, primaryPrompt, fullInstructionSupplier, images,
-                            new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
-                            agentTimeout(), ignored -> { }, resumeId, reqId);
+                            listener, agentTimeout(), ignored -> { }, resumeId, reqId, readOnly);
                     if (result.sessionId() != null && !result.sessionId().isBlank()) {
                         CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, result.sessionId());
                     }
-                    log.info("原生引擎创作完成：harness={} resumed={} session={}", harnessKey, result.resumed(),
+                    log.info("原生引擎创作完成：harness={} resumed={} readOnly={} session={}", harnessKey, result.resumed(), readOnly,
                             result.sessionId() == null ? "none" : result.sessionId());
                     return result.answer();
                 }
-                return nativeHarnesses.runCreationSession(selected, workdir, fullInstructionSupplier.get(), null, images,
+                return nativeHarnesses.runCreationSessionLazy(selected, workdir, fullInstructionSupplier.get(), fullInstructionSupplier, images,
                         new ProgressListener(onProgress, phaseSink.get(), activitySink.get()),
-                        agentTimeout(), ignored -> { }, null, reqId).answer();
+                        agentTimeout(), ignored -> { }, null, reqId, readOnly).answer();
             } catch (IOException | IllegalArgumentException failure) {
                 /* RC7：超时 / 中途出错分开报，文案说白话。 */
                 throw AgentFailure.from(failure, true, timeoutSeconds);
@@ -751,6 +813,9 @@ public class CreateAgentRunner {
             @Override public void onToolResult(String callId, boolean isError) {
                 progressStore.completeToolCall(projectId, requestId, callId, isError);
             }
+            @Override public void onDiagnostic(String kind, String detail) {
+                progressStore.recordDiagnostic(projectId, requestId, kind, detail);
+            }
         };
     }
 
@@ -771,6 +836,13 @@ public class CreateAgentRunner {
             this.progress = progress;
             this.phases = phases;
             this.activities = activities;
+        }
+
+        private java.util.function.Consumer<String> sessionSink;
+        void onSessionId(java.util.function.Consumer<String> sink) { this.sessionSink = sink; }
+        @Override public void onNativeSession(String sessionId) {
+            if (sessionSink == null || sessionId == null || sessionId.isBlank()) return;
+            try { sessionSink.accept(sessionId); } catch (RuntimeException ignored) { /* 绑定写不进去不影响本轮 */ }
         }
 
         @Override public void onTurnStarted(int turn) { }
@@ -807,6 +879,11 @@ public class CreateAgentRunner {
             if (streamed) progress.accept("\n");
             else if (text != null && !text.isBlank()) progress.accept(text + "\n");
             streamed = false;
+        }
+        @Override public void onDiagnostic(String kind, String detail) {
+            if (activities != null) {
+                try { activities.onDiagnostic(kind, detail); } catch (RuntimeException ignored) { }
+            }
         }
         @Override public void onTurnEnded(boolean failed, String reason) { }
         @Override public void onIdle() { }

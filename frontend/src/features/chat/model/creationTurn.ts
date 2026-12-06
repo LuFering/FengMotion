@@ -236,11 +236,13 @@ export function creationPhaseLabel(phase: string | null): string {
   return '正在准备制作'
 }
 
-/** 将创作任务的实时活跃活动（正在思考 / 正在调用工具）映射为 LiveRunStatus 可直接渲染的阶段。 */
+/** 将创作任务的实时活跃活动（正在思考 / 正在调用工具 / 连接重试等诊断）映射为 LiveRunStatus 可直接渲染的阶段。 */
 export function creationLiveAgentPhase(live: {
   activeActivity?: string | null
   activeToolName?: string | null
   activeToolArgs?: string | null
+  activeDiagnosticKind?: string | null
+  activeDiagnosticDetail?: string | null
 } | null | undefined): { phase: string; label?: string; arguments?: string } | null {
   if (!live) return null
   if (live.activeActivity === 'tool' && live.activeToolName) {
@@ -248,6 +250,21 @@ export function creationLiveAgentPhase(live: {
       phase: 'tool',
       label: live.activeToolName,
       ...(live.activeToolArgs ? { arguments: live.activeToolArgs } : {}),
+    }
+  }
+  if (live.activeActivity === 'diagnostic') {
+    const fallback = live.activeDiagnosticKind === 'compaction'
+      ? '正在自动压缩整理上下文'
+      : live.activeDiagnosticKind === 'interrupted'
+        ? '引擎报告连接异常'
+        : live.activeDiagnosticKind === 'session_reset'
+          ? '引擎会话已失效，本轮重新开始会话'
+          : live.activeDiagnosticKind === 'effort'
+            ? '推理强度已按模型支持的档位调整'
+            : '模型连接波动，正在自动重试'
+    return {
+      phase: 'diagnostic',
+      label: live.activeDiagnosticDetail?.trim() || fallback,
     }
   }
   if (live.activeActivity === 'thinking') {

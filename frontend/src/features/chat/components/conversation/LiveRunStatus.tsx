@@ -30,13 +30,18 @@ export function LiveRunStatus({ phase, startedAt, hasText, afterUser, label: ove
   }, [startedAt])
 
   const detail = phase?.arguments ? shortArgs(phase.arguments) : ''
+  const diagLabel = phase?.phase === 'diagnostic' && phase.label
+    ? (phase.label.length > 64 ? `${phase.label.slice(0, 64)}…` : phase.label)
+    : null
   const label = override ?? (phase?.phase === 'tool'
     ? phase.isError
       ? `工具失败：${phase.label ?? '工具调用'}`
       : `正在调用 ${phase.label ?? '工具'}${detail ? ` · ${detail.length > 40 ? `${detail.slice(0, 40)}…` : detail}` : ''}`
-    : phase?.phase === 'thinking'
-      ? '正在思考'
-      : hasText ? '正在生成回复' : '正在处理')
+    : phase?.phase === 'diagnostic'
+      ? diagLabel ?? '模型连接波动，正在自动重试'
+      : phase?.phase === 'thinking'
+        ? '正在思考'
+        : hasText ? '正在生成回复' : '正在处理')
 
   return (
     <div className="cv3-live-status">

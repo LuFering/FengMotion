@@ -52,7 +52,10 @@ public final class CreationAgentSessionStore {
         String normCwd = cwd.toAbsolutePath().normalize().toString();
         synchronized (lockFor(projectRoot)) {
             Map<String, Binding> all = readAll(projectRoot);
-            Binding existing = all.get(chatSessionId);
+            /* 按引擎分开存：Codex → Claude → Codex 来回切换时，各自的原生会话都还在，切回来接着用原来的上下文。
+               旧格式（键只有 chatSessionId）仍兼容读取。 */
+            Binding existing = all.get(key(chatSessionId, harness));
+            if (existing == null) existing = all.get(chatSessionId);
             if (existing == null || isBlank(existing.nativeSessionId())) return Optional.empty();
             if (!harness.equals(existing.harness()) || !normCwd.equals(existing.cwd())) return Optional.empty();
             return Optional.of(existing);
@@ -67,7 +70,9 @@ public final class CreationAgentSessionStore {
         String normCwd = cwd.toAbsolutePath().normalize().toString();
         synchronized (lockFor(projectRoot)) {
             Map<String, Binding> all = readAll(projectRoot);
-            all.put(chatSessionId, new Binding(harness, normCwd, nativeSessionId, Instant.now().toString()));
+            Binding legacy = all.get(chatSessionId);
+            if (legacy != null && harness.equals(legacy.harness())) all.remove(chatSessionId);
+            all.put(key(chatSessionId, harness), new Binding(harness, normCwd, nativeSessionId, Instant.now().toString()));
             trim(all);
             writeAll(projectRoot, all);
         }
@@ -78,10 +83,18 @@ public final class CreationAgentSessionStore {
         if (projectRoot == null || isBlank(chatSessionId)) return;
         synchronized (lockFor(projectRoot)) {
             Map<String, Binding> all = readAll(projectRoot);
-            if (all.remove(chatSessionId) != null) {
+            boolean removed = all.remove(chatSessionId) != null;
+            removed |= all.keySet().removeIf(k -> k.startsWith(chatSessionId + KEY_SEPARATOR));
+            if (removed) {
                 writeAll(projectRoot, all);
             }
         }
+    }
+
+    private static final String KEY_SEPARATOR = "::";
+
+    static String key(String chatSessionId, String harness) {
+        return chatSessionId + KEY_SEPARATOR + harness;
     }
 
     private static Map<String, Binding> readAll(Path projectRoot) {

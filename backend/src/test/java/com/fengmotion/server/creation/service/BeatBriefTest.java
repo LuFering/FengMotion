@@ -90,4 +90,34 @@ class BeatBriefTest {
         var resolved = new ResourceContextBuilder.ResolvedResource("asset", "a", "b", "visual", null, null, null);
         assertFalse(new ObjectMapper().writeValueAsString(resolved).contains("beats"));
     }
+
+    @Test
+    @DisplayName("原生网页技能模式不注入 Remotion useVideoConfig().fps 写法")
+    void nativePageOmitsRemotionUsage() {
+        String nativeText = BeatBrief.describe(ok(16, 500, "high"), true, true);
+        assertTrue(nativeText.contains("按页面当前时间 t（秒）"), nativeText);
+        assertFalse(nativeText.contains("useVideoConfig"), nativeText);
+    }
+
+    @Test
+    void nativePageBriefSkipsRemotionFrameMath() {
+        String text = BeatBrief.describe(ok(24, 500, "high"), true, true);
+        assertFalse(text.contains("帧换算"));
+        assertFalse(text.contains("useVideoConfig"));
+        assertTrue(text.contains("拍点"));
+    }
+
+    @Test
+    void nativeSkillUploadOnlyPointsAtOptionalBeatFileInsteadOfDictatingBeats() {
+        var pending = new UploadReferences.Pending("00000000-0000-0000-0000-000000000001", "song.flac", "flac", "audio", "FLAC 无损音频",
+                "audio", 1024, "sha", java.nio.file.Path.of("song.flac"), null, null, 250_000L, ok(24, 500, "high"));
+        var placed = new UploadReferences.Placed(pending, "public/uploads/song.flac");
+        String nativeDesc = UploadReferences.describe(placed, true);
+        assertFalse(nativeDesc.contains("以此为准"), "原生技能自带分析工具，平台节拍不能要求「以此为准」：" + nativeDesc);
+        assertFalse(nativeDesc.contains("拍点（秒）"), "不在提示词里贴拍点列表：" + nativeDesc);
+        assertTrue(nativeDesc.contains("可选参考"), nativeDesc);
+        assertTrue(nativeDesc.contains("public/uploads/song.flac"), nativeDesc);
+        String remotionDesc = UploadReferences.describe(placed, false);
+        assertTrue(remotionDesc.contains("拍点"), "Remotion 路径没有自带分析工具，仍提供节拍：" + remotionDesc);
+    }
 }

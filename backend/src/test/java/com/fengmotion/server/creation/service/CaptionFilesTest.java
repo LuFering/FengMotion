@@ -163,6 +163,11 @@ class CaptionFilesTest {
         assertTrue(Files.readString(work.resolve("lyrics.srt")).contains("I wanna call you tonight"));
         String desc = UploadReferences.describe(placed.get(0), true);
         assertTrue(desc.contains("lyrics.srt") && desc.contains("lyrics-words.json"), desc);
+        assertFalse(desc.contains("useVideoConfig"), "原生网页技能不应注入 Remotion useVideoConfig().fps：" + desc);
+        assertFalse(desc.contains("@remotion/captions"), "原生网页技能不应注入 @remotion/captions：" + desc);
+        assertFalse(desc.contains("staticFile("), "原生网页技能不应注入 staticFile()：" + desc);
+        assertFalse(desc.contains("句子（秒）"), "原生技能只交代歌词文件在哪，不在提示词里贴歌词全文：" + desc);
+        assertTrue(desc.contains("以它为准"), "用户自己给的歌词时间轴仍以用户为准：" + desc);
     }
 
     @Test

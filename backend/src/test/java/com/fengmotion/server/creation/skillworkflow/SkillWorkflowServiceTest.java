@@ -423,6 +423,9 @@ class SkillWorkflowServiceTest {
         assertEquals("completed", state.steps().get(1).status(), "非 checkpoint 的 ready 步骤标为 completed");
         assertEquals(1, state.steps().get(1).artifacts().size());
         assertEquals("pending", state.steps().get(2).status());
+        var ledger = json.readTree(Files.readString(root.resolve(".fengmotion/skill-workflow.json")));
+        assertEquals("skipped", ledger.path("steps").get(0).path("confirmedVia").asText(),
+                "没有产出过任何东西的前置步骤记为跳过，而不是谎报为自然对话已确认");
     }
 
     // ------------------------------------------------------------------ 模拟 Agent（真实副本生命周期）

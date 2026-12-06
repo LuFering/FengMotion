@@ -44,6 +44,17 @@
 - 创建成功后同时生成 `kind=render` 任务；前端订阅任务事件即可。
 - 取消是请求，不保证停止；已写出的部分产物保留并标注。
 
+### 1.3 技能自出成片登记（已实现，2026-12-06）
+
+原生网页技能（如 music-mv）用自己的渲染与配音脚本交付的成片，可由用户直接登记为项目版本，不经平台重渲。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/projects/{projectId}/skill-films` | 列出项目根及一层子目录里的视频（mp4 / mov / m4v / webm），新的在前，最多 12 个；跳过 `renders/`、`frames/`、`draft/`、`public/`、`src/`、`node_modules/` 与隐藏目录。元素：`{path, sizeBytes, modifiedAt}` |
+| POST | `/api/projects/{projectId}/skill-films` | 请求体 `{path, baseVersion}`。核对 `baseVersion` 等于当前场景版本，ffprobe 读出宽高 / 帧率 / 时长后把文件复制到 `renders/skill-<时间>-<uuid>.<ext>` 并提交新版本（`film.origin = "skill-film"`、`film.skillFilmSource` 记原路径、`film.output` 记规格）。响应 `{version, artifactPath, sourcePath, width, height, fps, durationSeconds}` |
+
+错误：路径越界、绝对路径、非视频扩展名或指向 `renders/` → 400 `validation_error`；文件不存在 → 404 `not_found`；`baseVersion` 不一致或提交期间版本变化 → 409 `scene_version_conflict`；ffprobe 读不出规格 → 422 `skill_film_unreadable`。只由用户在界面发起，Agent 不调用。
+
 ## 2. 交付状态
 
 `GET /projects/{projectId}/delivery` → `DeliveryState`

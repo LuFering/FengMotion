@@ -62,7 +62,7 @@ const UserBubbleRow = memo(function UserBubbleRow({ m }: { m: ChatMessage }) {
 })
 
 /** 对话页的消息线程：历史读取与同步状态、空会话入口、消息列表、回复中的思考态，以及诊断、上下文占用和用量。 */
-export function ConversationThread({ activeIsServer, activeMessagesLoaded, activeThread, agentPhase, entryNote, getRoundOutcome, messages, pending, pendingStartedAt, projectPending, props, replyNote, replySaveRetry, retryLastRound, retryMessages, retrySaveReply, retrySync, send, sessionDraft, setEntryNote, setReplyNote, startCreationFromEmpty, startServerReply, unfinishedReply, userMessages }: ConversationThreadProps) {
+export function ConversationThread({ activeIsServer, activeMessagesLoaded, activeThread, agentPhase, entryNote, getRoundOutcome, messages, pending, pendingStartedAt, projectPending, props, replyNote, replySaveRetry, retryLastRound, retryMessages, retrySaveReply, retrySync, send, sessionDraft, setEntryNote, setReplyNote, startCreationFromEmpty, unfinishedReply, userMessages }: ConversationThreadProps) {
   /* 创作任务回合与流式回复同一套条目：运行中占位与最终回复同 key，原地过渡 */
   const creation = useCreationTurns(activeThread?.projectId, props.activeSessionId)
   const prevRunningReqRef = useRef<string | null>(null)
@@ -85,6 +85,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
       text: creation.progressOf(turn) ?? turn.reply ?? turn.narration ?? '',
       ...(live?.toolCalls?.length ? { executedTools: live.toolCalls } : {}),
       ...(live?.reasoningSegments?.length ? { thinkingSegments: live.reasoningSegments } : {}),
+      ...(live?.diagnostics?.length ? { diagnostics: live.diagnostics } : {}),
       ...(turn.cancelled ? { stopped: true } : {}),
       taskId: user.id,
       projectId: activeThread?.projectId ?? undefined,
@@ -247,7 +248,7 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
       )}
       {replyNote && replyNote !== REPLY_STOPPED_NOTE && (
         <Notice role="note"
-          action={unfinishedReply && !pending ? { label: '重新执行', onClick: () => { setReplyNote(null); startServerReply({ rerun: true }) } } : undefined}>
+          action={unfinishedReply && !pending ? { label: '重新执行', onClick: () => { setReplyNote(null); retryLastRound() } } : undefined}>
           {replyNote}
         </Notice>
       )}

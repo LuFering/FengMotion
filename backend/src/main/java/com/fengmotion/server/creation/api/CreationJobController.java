@@ -16,6 +16,11 @@ public class CreationJobController {
     @GetMapping("/{id}/resources") public com.fasterxml.jackson.databind.JsonNode resources(@PathVariable String projectId,@PathVariable String id){return jobs.evidence(projectId,id);}
     @GetMapping public List<CreationJobs.Job> list(@PathVariable String projectId){return jobs.list(projectId);}
     @PostMapping("/{id}/cancel") public CreationJobs.Job cancel(@PathVariable String projectId,@PathVariable String id){return jobs.cancel(projectId,id);}
+    /** 运行中插话：delivered=false 表示本轮不在执行（排队中或已结束），前端改为排队发送。 */
+    @PostMapping("/{id}/steer") public java.util.Map<String,Object> steer(@PathVariable String projectId,@PathVariable String id,@RequestBody SteerRequest body){
+        return java.util.Map.of("delivered", jobs.steer(projectId, id, body == null ? null : body.text()));
+    }
+    public record SteerRequest(String text) { }
     /**
      * 运行中任务过程画面（PNG，宽不超过 640）。默认返回最新一帧，传 {@code frame} 时按任务内安全 key 返回对应过程图。
      * 有帧 200（ETag / Last-Modified，If-None-Match 命中 304）；在跑但还没帧 204；任务已结束 404。

@@ -15,6 +15,7 @@ export interface ActiveCreationLiveActivity {
   activeActivity: string | null
   activeToolName: string | null
   activeToolArgs: string | null
+  activeDiagnosticDetail?: string | null
   toolCount: number
   reasoningCount: number
   latestNarration: string | null
@@ -107,6 +108,7 @@ export function activeCreationOf(
     activeActivity: live?.activeActivity ?? null,
     activeToolName: live?.activeToolName ?? null,
     activeToolArgs: live?.activeToolArgs ?? null,
+    activeDiagnosticDetail: live?.activeDiagnosticDetail ?? null,
     toolCount: live?.toolCalls.length ?? 0,
     reasoningCount: live?.reasoningSegments.length ?? 0,
     latestNarration: latestLineOf(live?.text) ?? latestLineOf(running.narration),

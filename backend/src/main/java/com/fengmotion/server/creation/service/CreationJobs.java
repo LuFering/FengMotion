@@ -183,7 +183,7 @@ public class CreationJobs implements ProjectCreationActivity {
             java.util.function.Supplier<ProjectCreationService.CreateOutcome> create = () -> request.filmFormat()==null
                     ? render.createThenRender(projectId,request.intent(),request.references(),request.previewImage(),request.baseVersion(),request.correction(),request.requestId(),request.sessionId(),request.userMessageId(),request.engineSelection())
                     : render.createShotFilm(projectId,request);
-            var out=request.draftOnly() ? render.createDraft(projectId,request)
+            var out=(request.draftOnly() || request.askOnly()) ? render.createDraft(projectId,request)
                     : request.skill()==null ? create.get() : render.withRequestedSkill(request.skill(), create);
             completed=out;
             ObjectNode result=result(out,request);
@@ -402,6 +402,24 @@ public class CreationJobs implements ProjectCreationActivity {
         if (project == null || project.rootPath() == null || project.rootPath().isBlank()) return Optional.empty();
         return SketchCollector.read(java.nio.file.Path.of(project.rootPath()).toAbsolutePath().normalize(), id, sketchId);
     }
+    /**
+     * 运行中插话：把用户的一句话直接插进正在执行的引擎回合（对齐 T3 Code steerTurn）。
+     *
+     * @return true 已送达引擎；false 本轮不在执行中（排队中 / 已结束），调用方应改为排队发送
+     */
+    public boolean steer(String projectId, String id, String text) {
+        get(projectId, id);
+        if (text == null || text.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "插话内容不能为空");
+        if (text.length() > 4000) throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "插话内容过长");
+        if (!active.containsKey(id) || !workers.containsKey(id) || cancellations.contains(id)) return false;
+        try {
+            return com.fengmotion.server.harness.client.ActiveSteering.steer(id, text);
+        } catch (java.io.IOException refused) {
+            log.info("运行中插话未送达：request={} reason={}", id, refused.getMessage());
+            return false;
+        }
+    }
+
     /** 最近一帧过程画面（只在任务执行中给出；结束后一律不存在）。 */
     public Optional<CreationProgressFrames.Frame> progressFrame(String projectId, String id) {
         return progressFrame(projectId, id, null);

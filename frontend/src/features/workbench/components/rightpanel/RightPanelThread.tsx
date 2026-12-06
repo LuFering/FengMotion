@@ -80,6 +80,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
       id: `turn-${user.id}`, role: 'ai', text: creation.progressOf(turn) ?? turn.reply ?? turn.narration ?? '',
       ...(live?.toolCalls?.length ? { executedTools: live.toolCalls } : {}),
       ...(live?.reasoningSegments?.length ? { thinkingSegments: live.reasoningSegments } : {}),
+      ...(live?.diagnostics?.length ? { diagnostics: live.diagnostics } : {}),
       ...(turn.cancelled ? { stopped: true } : {}),
       taskId: user.id, projectId, sessionId: currentSession?.id, at: turn.startedAt ?? undefined, streaming: turn.running,
     }

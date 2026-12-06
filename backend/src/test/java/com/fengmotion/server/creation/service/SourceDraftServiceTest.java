@@ -236,8 +236,56 @@ class SourceDraftServiceTest {
         String raw = "进入整片阶段" + ProjectCreationService.DRAFT_WORKFLOW_NOTE;
         String adapted = SourceDraftService.adaptExternalSkillDraftInstruction(raw, true, false, true, true, integration);
         assertFalse(adapted.contains("不要执行渲染、出片或登记版本"));
-        assertTrue(adapted.contains("render_frames.mjs"));
-        assertTrue(adapted.contains("native-adapter.mjs --driver-file"));
-        assertTrue(adapted.contains(".fengmotion/integrations/pkg.music.driver.json"));
+        assertTrue(adapted.contains("技能自带的出图、试片、音画分析与自检脚本照常使用"));
+        assertFalse(adapted.contains("driver.json"), "驱动桥接只在技能接入说明里写一次，不在草稿说明里重复");
+
+        String natural = SourceDraftService.integrationInstruction(integration, false);
+        assertFalse(natural.contains("完整读取 `.fengmotion/integrations/"), "自然对话模式不应强令模型通读 25KB 接入记录 JSON");
+        assertFalse(natural.contains("reviewChecks"), "自然对话模式不应塞入重复的审阅官僚条款");
+        assertTrue(natural.contains(".fengmotion/skill-progress.json"));
+        assertTrue(natural.contains("FENGMOTION_SKILL_NODE_MODULES"));
+        assertTrue(natural.contains(".fengmotion/integrations/pkg.music.driver.json"));
+    }
+
+    @Test void askOnlyRunsWithReadOnlyFlagAndRollsBackAccidentalEdits() throws Exception {
+        var askReq = new CreateRequest("这版节奏怎么样？", null, null, null, null, "req-ask-1", "sess-ask-1", "msg-ask-1",
+                null, null, null, null, null, "ask", null, null);
+        assertTrue(askReq.askOnly());
+        assertDoesNotThrow(askReq::validateOutputMode);
+
+        when(agent.withReadOnly(eq(true), any())).thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(1)).get());
+        when(agent.withPersistentSession(any(), eq("sess-ask-1"), anyString(), any()))
+                .thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(3)).get());
+        when(agent.run(any(), anyString(), any(), any(), eq("project"), eq("sess-ask-1"), eq("req-ask-1"), any())).thenAnswer(inv -> {
+            Path dir = inv.getArgument(0);
+            String prompt = inv.getArgument(1);
+            assertTrue(prompt.contains("只提问 / Plan（只读）"));
+            // 即使模型意外改写了工程文件，askOnly 结束后也必须回滚到基线快照
+            Files.writeString(dir.resolve("src/index.tsx"), "export const Main = () => <div>Accidental</div>");
+            return new CreateAgentRunner.AgentOutcome("整体节奏偏缓，建议提速。", 5L, true, true, true, "h0", "h1");
+        });
+
+        var result = service.run(root, askReq, "这版节奏怎么样？", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project");
+        verify(agent).withReadOnly(eq(true), any());
+        assertFalse(result.changed());
+        assertEquals("整体节奏偏缓，建议提速。", result.reply());
+        assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("Original"));
+    }
+
+    @Test void naturalChatContinuesWhenWorkflowBindingCheckFailsAndTellsTheModel() throws Exception {
+        var bindings = mock(ProjectWorkflowBindingService.class);
+        doThrow(new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.CONFLICT,
+                "integration_source_changed", "原始技能文件已变化")).when(bindings).requireForCreation(eq("project"), any());
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<ProjectWorkflowBindingService> provider = mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(bindings);
+        service.setWorkflowBindings(provider);
+        var seen = new AtomicReference<String>();
+        when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+            seen.set(call.getArgument(1));
+            return outcome();
+        });
+        assertDoesNotThrow(this::run, "自然对话不应因绑定核对失败整轮 409");
+        assertTrue(seen.get().contains("原始技能文件已变化"), "核对结果应作为一行提示交给模型");
     }
 }

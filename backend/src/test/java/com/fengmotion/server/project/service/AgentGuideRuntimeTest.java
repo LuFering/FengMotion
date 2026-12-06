@@ -149,7 +149,7 @@ class AgentGuideRuntimeTest {
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v22 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertEquals("<!-- fengmotion:agent-guide:v23 -->", ProjectDirectoryService.GENERATED_MARKER);
         assertTrue(guide.contains("按技能原文自身的步骤顺序、停点与用户自然对话推进"));
         assertTrue(guide.contains("video_rhythm.py"));
         assertTrue(guide.contains("window.fengmotionTimeline"));
@@ -169,5 +169,48 @@ class AgentGuideRuntimeTest {
         assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-v16"));
         assertTrue(Files.readString(dir.resolve("AGENTS.md")).contains("NativeFilm"));
         assertEquals(ProjectDirectoryService.GuideUpgrade.CURRENT, service.upgradeAgentGuide(dir, "p-v16"));
+    }
+
+    @Test
+    @DisplayName("v23：原生网页技能项目切到精简指引，不再注入 Remotion 起步/组件库/截帧自检/资源库与霓虹推荐")
+    void nativeSkillProjectGetsSlimGuideWithoutRemotionNoise() throws Exception {
+        configureRuntime();
+        Path dir = tempDir.resolve("p-native-slim");
+        Files.createDirectories(dir.resolve(".fengmotion/integrations"));
+        Files.writeString(dir.resolve(".fengmotion/integrations/pkg.music.json"), "{\"spec\":{\"execution\":\"native-page\"}}");
+        assertTrue(ProjectDirectoryService.isNativeSkillProject(dir));
+        assertEquals(ProjectDirectoryService.GuideUpgrade.WRITTEN, service.upgradeAgentGuide(dir, "p-native-slim"));
+        String guide = Files.readString(dir.resolve("AGENTS.md"));
+        assertTrue(guide.startsWith(ProjectDirectoryService.GENERATED_MARKER + ProjectDirectoryService.NATIVE_PROFILE_MARKER));
+        assertTrue(guide.contains("SKILL.md"));
+        assertTrue(guide.contains("--driver-file .fengmotion/integrations/<技能>.driver.json"));
+        assertTrue(guide.contains("NativeFilm"));
+        assertTrue(guide.contains("由后端渲染你的工程"));
+        assertTrue(guide.contains(com.fengmotion.server.harness.client.DshNarration.GUIDE_HEADING));
+        for (String noise : new String[]{"project-starter.mjs", "@fengmotion/kit`（", "render-project.mjs", "sketches/01",
+                "$FENGMOTION_API_URL/assets", "/renders\"", "validate-shot-plan.mjs", "霓虹"}) {
+            assertFalse(guide.contains(noise), "原生技能指引不应包含：" + noise);
+        }
+        assertTrue(guide.length() < 3500, "原生技能指引应保持精简，实际=" + guide.length());
+        assertEquals(ProjectDirectoryService.GuideUpgrade.CURRENT, service.upgradeAgentGuide(dir, "p-native-slim"));
+    }
+
+    @Test
+    @DisplayName("原生精简指引一旦写入就保持，不被启动期升级改回通用版；显式指定原生时从通用版切过来")
+    void nativeProfileIsStickyAndCanBeForced() throws Exception {
+        Path dir = tempDir.resolve("p-force");
+        service.create(dir);
+        assertFalse(Files.readString(dir.resolve("AGENTS.md")).contains(ProjectDirectoryService.NATIVE_PROFILE_MARKER));
+        assertEquals(ProjectDirectoryService.GuideUpgrade.UPDATED, service.upgradeAgentGuide(dir, "p-force", true));
+        assertTrue(Files.readString(dir.resolve("AGENTS.md")).contains(ProjectDirectoryService.NATIVE_PROFILE_MARKER));
+        assertEquals(ProjectDirectoryService.GuideUpgrade.CURRENT, service.upgradeAgentGuide(dir, "p-force"));
+    }
+
+    @Test
+    @DisplayName("通用指引的提问示例不再替用户预设霓虹画风")
+    void questionExampleNoLongerPresetsNeon() throws Exception {
+        String guide = guide("p-q");
+        assertTrue(guide.contains("<question-form"));
+        assertFalse(guide.contains("霓虹"));
     }
 }

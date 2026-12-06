@@ -92,6 +92,8 @@ export function creationFingerprint(input: {
   correction?: string | null
   /** 技能选择（契约 skills.md §3）；自动不带 */
   skill?: string
+  /** 输出模式：draft / render / ask；仅在 ask 时写入指纹，避免破坏旧草稿指纹兼容。 */
+  outputMode?: 'draft' | 'render' | 'ask'
 }): string {
   /* 图片可能是很长的 data URL：对**完整内容**算摘要，
      既不撑爆存储，也不会像「长度+首尾片段」那样让中间不同的两张图撞在一起。 */
@@ -102,6 +104,7 @@ export function creationFingerprint(input: {
     ...(input.selection ? { selection: input.selection } : {}),
     /* 不带技能时不写这个键：旧草稿里记下的指纹照样对得上 */
     ...(input.skill ? { skill: input.skill } : {}),
+    ...(input.outputMode === 'ask' ? { outputMode: 'ask' } : {}),
     intent: input.intent,
     references: input.references ?? null,
     previewImage: imgTag,

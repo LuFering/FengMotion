@@ -24,6 +24,7 @@ import { getSessionDraft, setSessionDraft } from '@/features/chat/hooks/useDraft
 import { applyListUpdate, resolveAttachmentBox, sameAttachmentOwner, type AttachmentBox } from '@/features/chat/model/draft/draftSync'
 import { isEquivalentAttachments } from '@/features/chat/model/draft/draftEquivalence'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
+import { steerCreationJob } from '@/features/creation/services/creationClient'
 import { useRoundOutcomes } from '@/features/chat/model/roundOutcomes'
 import { backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
 import { messagesForSession, mergeServerMessages, streamingElsewhere } from '@/features/chat/model/conversationRound'
@@ -349,6 +350,22 @@ export function Conversation(routeProps: ConversationProps) {
   const [creationStopping, setCreationStopping] = useState<string | null>(null)
   const runningCreation = creationTurns.running
   const creationRun = runningCreation ? {
+    /* 运行中插话：先把这句话作为用户消息存进会话（历史里看得到），再直接送进正在执行的引擎回合；
+       没送达（本轮已结束或还在排队）时返回 false，由输入区改为排队发送。 */
+    steer: async (text: string): Promise<boolean> => {
+      const projectId = activeThread?.projectId
+      const sessionId = props.activeSessionId
+      if (!projectId || !sessionId) return false
+      const result = await steerCreationJob(projectId, runningCreation.requestId, text)
+      if (!result.delivered) return false
+      try {
+        const saved = await props.threads.sendMessage(sessionId, text, { idempotencyKey: `steer-${runningCreation.requestId}-${Date.now()}` })
+        chat.appendMessage(saved)
+      } catch {
+        /* 引擎已收到；会话历史写失败只影响回看，不影响本轮 */
+      }
+      return true
+    },
     stopping: creationStopping === runningCreation.requestId,
     stop: () => {
       setCreationStopping(runningCreation.requestId)
@@ -635,11 +652,13 @@ export function Conversation(routeProps: ConversationProps) {
     if (!activeIsServer) return
     if (!props.activeSessionId) return
     if (lastUserId === null) return
+    /* 绑定项目的会话统一由单轨 Turn 引擎（CreationJobs + creationTurnsStore + /creation-progress/stream）接管，
+       不再通过普通对话流 /stream?attach=true 抢占或重连，彻底消除双轨竞态。 */
+    if (activeThread?.projectId) return
     /* 最后一轮已经有 AI 回复：这轮结束了，不用再起流 */
     const at = messages.findIndex((m) => m.id === lastUserId)
     if (at >= 0 && messages.slice(at + 1).some((m) => m.role === 'ai')) return
     const lastUserMsg = at >= 0 ? messages[at] : null
-    /* 明确区分工作台创作任务与普通对话：只有携带任务 taskId 或明确标记为创作修改（action === 'workflow_modify'）的消息才由工作台处理，普通带目标引用的对话正常恢复起流 */
     const isCreationTask = Boolean(
       lastUserMsg?.taskId ||
       lastUserMsg?.references?.some((r) => (r as unknown as { action?: string }).action === 'workflow_modify')

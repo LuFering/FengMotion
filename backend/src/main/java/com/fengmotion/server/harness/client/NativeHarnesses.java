@@ -2,11 +2,13 @@ package com.fengmotion.server.harness.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.harness.config.HarnessProperties;
 import com.fengmotion.server.harness.domain.HarnessCapabilities;
 import com.fengmotion.server.harness.domain.HarnessDescriptor;
 import com.fengmotion.server.harness.service.HarnessService.ModelEntry;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -18,6 +20,7 @@ import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 /** Local CLI discovery and protocol adapters. No credentials leave the CLI process. */
+@Slf4j
 @Component
 public class NativeHarnesses {
     private final ObjectMapper json;
@@ -154,6 +157,13 @@ public class NativeHarnesses {
             } catch (Exception ex) {
                 value = result(id, HarnessDescriptor.Status.UNAVAILABLE, "无法载入本机引擎：" + ex.getMessage(), List.of());
             }
+            /* 一次探测失败（机器忙、5 秒内没起来）不应挡住之后 60 秒所有轮次：沿用上一次成功的模型目录，
+               真正不可用会在实际请求时报出来。 */
+            if (value.descriptor().status() != HarnessDescriptor.Status.AVAILABLE && old != null
+                    && old.descriptor().status() == HarnessDescriptor.Status.AVAILABLE) {
+                log.warn("本机引擎探测失败，沿用上一次成功结果：harness={} reason={}", id, value.descriptor().note());
+                value = new Probe(old.descriptor(), old.models(), Instant.now());
+            }
             cache.put(id, value);
             return value;
         }
@@ -241,14 +251,50 @@ public class NativeHarnesses {
             } catch (CancelledIOException cancelled) {
                 throw cancelled;
             } catch (IOException resumeFailure) {
-                // 若是用户主动中断则直接向上抛出，不重启新会话；仅在旧 session 不可用时自动回退新会话
+                // 对齐 T3 Code：只有「续接的会话本身不可用」才降级新会话；轮内失败（上游报错、进程退出、空回复）如实报错，
+                // 不再带着首轮完整包装把整轮重做一遍（会丢掉此前确认的画风/角色上下文，且工作量翻倍）。
                 if (Thread.currentThread().isInterrupted()) throw resumeFailure;
+                if (!isClaudeResumeUnavailable(resumeFailure.getMessage())) throw resumeFailure;
+                log.warn("Claude Code 会话续接不可用，降级开启新会话：session={} reason={}", resumeSessionId, resumeFailure.getMessage());
+                listener.onDiagnostic("session_reset", "上一段对话的引擎会话已失效，本轮重新开始会话并附上项目上下文。");
                 String fallbackPrompt = fallbackPromptSupplier == null ? null : fallbackPromptSupplier.get();
                 String effectivePrompt = (fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
                 return runDetailed(s, cwd, effectivePrompt, null, images, listener, budget, registered, creationNetwork, readOnlyPlan, null, cancelKey);
             }
         }
         return runDetailed(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered, creationNetwork, readOnlyPlan, resumeSessionId, cancelKey);
+    }
+
+    /**
+     * 续接 Codex 线程，按 T3 Code 的分类处理失败：已归档先 {@code thread/unarchive} 再续接；正在关闭（上一轮刚被中断）
+     * 等待最多 10 秒后重试；被其他客户端占用直接报错（不偷偷开新线程）；线程确实不存在时返回 null，由调用方降级新线程并在界面提示。
+     */
+    private String resumeCodexThread(Channel ch, String threadId, ObjectNode params, long until,
+                                     DshSdkSession.Listener listener) throws IOException {
+        long closingDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        boolean unarchived = false;
+        while (true) {
+            try {
+                return ch.rpc("thread/resume", params, until).path("result").path("thread").path("id").asText();
+            } catch (IOException failure) {
+                CodexResumeError kind = classifyCodexResumeError(failure.getMessage());
+                if (kind == CodexResumeError.ARCHIVED && !unarchived) {
+                    unarchived = true;
+                    ch.rpc("thread/unarchive", json.createObjectNode().put("threadId", threadId), until);
+                    continue;
+                }
+                if (kind == CodexResumeError.CLOSING && System.nanoTime() - closingDeadline < 0) {
+                    try { Thread.sleep(500); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new IOException("操作中断", ex); }
+                    continue;
+                }
+                if (kind == CodexResumeError.ACTIVE_WRITER) {
+                    throw new IOException("这段对话的 Codex 会话正被其他客户端占用，请先关闭那个客户端再发送", failure);
+                }
+                log.warn("Codex 线程续接失败，降级开启新线程：thread={} kind={} reason={}", threadId, kind, failure.getMessage());
+                listener.onDiagnostic("session_reset", "上一段对话的引擎会话已失效，本轮重新开始会话并附上项目上下文。");
+                return null;
+            }
+        }
     }
 
     private RunResult runDetailed(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
@@ -266,6 +312,9 @@ public class NativeHarnesses {
         long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();
         long until = unlimited ? Channel.NO_DEADLINE : System.nanoTime() + budget.toNanos();
         String selectedEffort = effort(s, probe(s.harness()).models());
+        if (s.reasoningEffort() != null && selectedEffort != null && !s.reasoningEffort().equals(selectedEffort)) {
+            listener.onDiagnostic("effort", "所选模型不支持「" + s.reasoningEffort() + "」推理强度，本轮按「" + selectedEffort + "」运行。");
+        }
         String normCwd = cwd.toAbsolutePath().normalize().toString();
         String modelKey = s.model() == null ? "" : s.model();
         String effortKey = selectedEffort == null ? "" : selectedEffort;
@@ -301,6 +350,7 @@ public class NativeHarnesses {
         ClaudePoolKey finalClaudeKey = null;
         java.util.concurrent.atomic.AtomicBoolean cancelledByRegistry = new java.util.concurrent.atomic.AtomicBoolean(false);
         AutoCloseable cancelReg = () -> { };
+        AutoCloseable steerReg = () -> { };
         try {
             registered.accept(activeChannel.process);
             activeChannel.heartbeat = listener::onHeartbeat;
@@ -325,14 +375,11 @@ public class NativeHarnesses {
                                 .put("approvalPolicy", "never")
                                 .put("sandbox", codexSandbox);
                         if (s.model() != null) resumeParams.put("model", s.model());
-                        try {
-                            String resumedId = activeChannel.rpc("thread/resume", resumeParams, initUntil).path("result").path("thread").path("id").asText();
-                            if (!resumedId.isBlank()) {
-                                thread = resumedId;
-                                resumed = true;
-                            }
-                        } catch (IOException ignored) {
-                            // 旧 Codex 线程不存在或不可恢复时自动开启新线程并使用回退上下文
+                        resumeParams.put("excludeTurns", true);
+                        String resumedId = resumeCodexThread(activeChannel, resumeSessionId, resumeParams, initUntil, listener);
+                        if (resumedId != null && !resumedId.isBlank()) {
+                            thread = resumedId;
+                            resumed = true;
                         }
                     }
                     if (thread == null || thread.isBlank()) {
@@ -343,6 +390,7 @@ public class NativeHarnesses {
                     }
                 }
                 activeSessionId = thread;
+                listener.onNativeSession(thread);
                 final String activeThreadId = thread;
                 final java.util.concurrent.atomic.AtomicReference<String> activeTurnId = new java.util.concurrent.atomic.AtomicReference<>();
                 cancelReg = ActiveProcessRegistry.register(cancelKey, () -> {
@@ -351,11 +399,19 @@ public class NativeHarnesses {
                         ObjectNode params = json.createObjectNode().put("threadId", activeThreadId);
                         String tid = activeTurnId.get();
                         if (tid != null && !tid.isBlank()) params.put("turnId", tid);
-                        activeChannel.send(json.createObjectNode().put("id", ++activeChannel.seq).put("method", "turn/interrupt").set("params", params));
+                        activeChannel.send(json.createObjectNode().put("id", activeChannel.seq.incrementAndGet()).put("method", "turn/interrupt").set("params", params));
                     } catch (IOException ignored) { }
                 }, () -> {
                     cancelledByRegistry.set(true);
                     activeChannel.close();
+                });
+                // 对齐 T3 Code CodexAdapterV2.steerTurn：turn/steer 以当前回合 id 作前提，回合已切换时由协议拒绝
+                if (!readOnlyPlan) steerReg = ActiveSteering.register(cancelKey, text -> {
+                    String tid = activeTurnId.get();
+                    if (tid == null || tid.isBlank()) throw new IOException("本轮还没开始执行，请稍后再插话");
+                    ObjectNode params = json.createObjectNode().put("threadId", activeThreadId).put("expectedTurnId", tid);
+                    params.putArray("input").addObject().put("type", "text").put("text", text);
+                    activeChannel.send(json.createObjectNode().put("id", activeChannel.seq.incrementAndGet()).put("method", "turn/steer").set("params", params));
                 });
 
                 String fallbackPrompt = (!resumed && fallbackPromptSupplier != null) ? fallbackPromptSupplier.get() : null;
@@ -365,24 +421,36 @@ public class NativeHarnesses {
                 turn.put("summary", "auto");
                 if (readOnlyPlan) {
                     turn.putObject("sandboxPolicy").put("type", "readOnly");
-                    ObjectNode collab = turn.putObject("collaborationMode").put("mode", "plan");
-                    ObjectNode settings = collab.putObject("settings");
-                    if (s.model() != null) settings.put("model", s.model());
-                    if (selectedEffort != null) settings.put("reasoning_effort", selectedEffort);
                 } else if (creationNetwork) {
                     turn.putObject("sandboxPolicy").put("type", "dangerFullAccess");
                 }
+                // 对齐 T3 Code buildCodexTurnStartParams：每轮显式下发协作模式（Schema：优先级高于 model / effort）。
+                // collaborationMode.settings.model 为必填，未选模型时不下发，沿用线程默认。
+                if (s.model() != null) turn.set("collaborationMode", collaborationMode(readOnlyPlan, s.model(), selectedEffort));
                 var input = turn.putArray("input");
                 input.addObject().put("type", "text").put("text", effectivePrompt);
                 for (var image : images) input.addObject().put("type", "image").put("url", "data:" + image.mimeType() + ";base64," + image.base64());
                 if (selectedEffort != null) turn.put("effort", selectedEffort);
-                long turnStartReqId = ++activeChannel.seq;
+                long turnStartReqId = activeChannel.seq.incrementAndGet();
                 activeChannel.send(json.createObjectNode().put("id", turnStartReqId).put("method", "turn/start").set("params", turn));
                 Map<String, String> texts = new LinkedHashMap<>();
                 Map<String, String> finalTexts = new LinkedHashMap<>();
                 boolean askedUserQuestion = false;
                 boolean sawReasoningText = false;
+                long retryStartedAt = 0L;
+                String lastErrorCode = "";
+                int capacityAttempts = 0;
                 while (true) {
+                    if (retryStartedAt != 0L && System.nanoTime() - retryStartedAt > TimeUnit.MILLISECONDS.toNanos(PROVIDER_RETRY_BUDGET_MS)) {
+                        // 对齐 T3 Code failStalledProviderRetry：重试预算耗尽，协议中断本轮并如实报错
+                        try {
+                            ObjectNode ip = json.createObjectNode().put("threadId", activeThreadId);
+                            String tid = activeTurnId.get();
+                            if (tid != null && !tid.isBlank()) ip.put("turnId", tid);
+                            activeChannel.send(json.createObjectNode().put("id", activeChannel.seq.incrementAndGet()).put("method", "turn/interrupt").set("params", ip));
+                        } catch (IOException ignored) { }
+                        throw new ProviderRetryStalledException("上游连接持续中断超过 " + (PROVIDER_RETRY_BUDGET_MS / 60_000) + " 分钟仍未恢复，本轮已停止；已写入的文件保留，可稍后继续。");
+                    }
                     JsonNode frame = activeChannel.next(until);
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
                     if (frame.path("id").asLong(-1) == turnStartReqId && frame.has("result")) {
@@ -437,6 +505,10 @@ public class NativeHarnesses {
                         String startedTurnId = p.path("turn").path("id").asText("");
                         if (!startedTurnId.isBlank()) activeTurnId.set(startedTurnId);
                     }
+                    // 任何真实进展（新条目开始 / 文本增量）都说明上游已恢复，清掉重试计时（对齐 T3 completeProviderRetry）
+                    if (retryStartedAt != 0L && (method.equals("item/started") || method.equals("item/agentMessage/delta"))) {
+                        retryStartedAt = 0L;
+                    }
                     if (method.equals("item/agentMessage/delta")) listener.onTextDelta(p.path("delta").asText());
                     if (method.equals("item/reasoning/summaryPartAdded") && sawReasoningText) {
                         listener.onThinkingDelta("\n\n");
@@ -448,11 +520,36 @@ public class NativeHarnesses {
                             listener.onThinkingDelta(delta);
                         }
                     }
-                    if (method.equals("error")) listener.onDiagnostic("retry", p.path("error").path("message").asText("Codex 正在处理连接错误"));
-                    if (method.equals("thread/compacted")) listener.onDiagnostic("compacted", "上下文已自动压缩整理，继续当前任务。");
+                    if (method.equals("error")) {
+                        boolean willRetry = !p.has("willRetry") || p.path("willRetry").asBoolean(true);
+                        String details = p.path("error").path("additionalDetails").asText("").strip();
+                        String baseMsg = p.path("error").path("message").asText("").strip();
+                        String msg = !details.isEmpty() ? details : (!baseMsg.isEmpty() ? baseMsg : p.path("message").asText("Codex 正在处理连接错误"));
+                        lastErrorCode = codexErrorCode(p.path("error").path("codexErrorInfo"));
+                        if (willRetry) {
+                            if (retryStartedAt == 0L) retryStartedAt = System.nanoTime();
+                            log.warn("Codex 运行期断流重试（willRetry=true）：thread={} message={}", thread, msg);
+                            listener.onDiagnostic("retry", msg);
+                        } else {
+                            log.warn("Codex 运行期错误（willRetry=false）：thread={} message={}", thread, msg);
+                            listener.onDiagnostic("interrupted", msg);
+                        }
+                    }
+                    if (method.equals("thread/compacted")) {
+                        log.info("Codex 上下文自动压缩完成（旧通知）：thread={}", thread);
+                        listener.onDiagnostic("compaction", "上下文已自动压缩整理，继续当前任务。");
+                    }
                     if (method.equals("item/started") || method.equals("item/completed")) {
                         JsonNode item = p.path("item"); String type = item.path("type").asText(); String itemId = item.path("id").asText();
-                        if (type.equals("agentMessage") && method.equals("item/completed")) {
+                        if (type.equals("contextCompaction")) {
+                            if (method.equals("item/started")) {
+                                log.info("Codex 开始自动压缩上下文：thread={}", thread);
+                                listener.onDiagnostic("compaction", "正在自动压缩整理上下文…");
+                            } else {
+                                log.info("Codex 上下文自动压缩完成：thread={}", thread);
+                                listener.onDiagnostic("compaction", "上下文已自动压缩整理，继续当前任务。");
+                            }
+                        } else if (type.equals("agentMessage") && method.equals("item/completed")) {
                             texts.put(itemId, item.path("text").asText());
                             if ("final_answer".equals(item.path("phase").asText())) finalTexts.put(itemId, item.path("text").asText());
                         }
@@ -469,7 +566,31 @@ public class NativeHarnesses {
                             continue;
                         }
                         String status = p.path("turn").path("status").asText();
-                        if (!status.equals("completed")) throw new IOException(p.path("turn").path("error").path("message").asText("Codex 任务未完成：" + status));
+                        if (!status.equals("completed")) {
+                            JsonNode turnError = p.path("turn").path("error");
+                            String code = codexErrorCode(turnError.path("codexErrorInfo"));
+                            if (code.isEmpty()) code = lastErrorCode;
+                            String message = turnError.path("message").asText("Codex 任务未完成：" + status);
+                            // 对齐 T3 Code retryCapacityFailure：上游容量不足时整轮退避重试（2s 起，指数翻倍，封顶 30s，最多 5 次）
+                            if ("failed".equals(status) && "serverOverloaded".equals(code) && !cancelledByRegistry.get()
+                                    && capacityAttempts < CODEX_CAPACITY_MAX_RETRIES) {
+                                capacityAttempts++;
+                                long delayMs = Math.min(2_000L * (1L << (capacityAttempts - 1)), 30_000L);
+                                listener.onDiagnostic("retry", "上游容量不足，" + (delayMs / 1000) + " 秒后自动重试（第 " + capacityAttempts + "/" + CODEX_CAPACITY_MAX_RETRIES + " 次）");
+                                try { Thread.sleep(delayMs); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new IOException("操作中断", ex); }
+                                activeTurnId.set(null);
+                                retryStartedAt = 0L;
+                                texts.clear();
+                                finalTexts.clear();
+                                ObjectNode retryTurn = turn.deepCopy();
+                                ArrayNode retryInput = retryTurn.putArray("input");
+                                retryInput.addObject().put("type", "text").put("text", "继续完成上一条请求（上游容量不足导致中断，已经写入的文件保留，接着做即可）。");
+                                turnStartReqId = activeChannel.seq.incrementAndGet();
+                                activeChannel.send(json.createObjectNode().put("id", turnStartReqId).put("method", "turn/start").set("params", retryTurn));
+                                continue;
+                            }
+                            throw new IOException(message);
+                        }
                         break;
                     }
                 }
@@ -495,6 +616,13 @@ public class NativeHarnesses {
                     cancelledByRegistry.set(true);
                     activeChannel.close();
                 });
+                // 对齐 T3 Code ClaudeAdapterV2.steerTurn：往运行中的进程写一条 priority=next 的用户消息
+                if (!readOnlyPlan) steerReg = ActiveSteering.register(cancelKey, text -> {
+                    ObjectNode steerMsg = json.createObjectNode().put("type", "user").put("priority", "next");
+                    steerMsg.putNull("parent_tool_use_id");
+                    steerMsg.putObject("message").put("role", "user").putArray("content").addObject().put("type", "text").put("text", text);
+                    activeChannel.send(steerMsg);
+                });
 
                 resumed = resumeSessionId != null && !resumeSessionId.isBlank();
                 activeSessionId = resumed ? resumeSessionId : null;
@@ -505,11 +633,21 @@ public class NativeHarnesses {
                 for (var image : images) content.addObject().put("type", "image").putObject("source").put("type", "base64").put("media_type", image.mimeType()).put("data", image.base64());
                 activeChannel.send(user);
                 StringBuilder full = new StringBuilder();
+                String lastAssistantText = "";
                 boolean askedUserQuestion = false;
+                long claudeRetryStartedAt = 0L;
                 while (true) {
+                    if (claudeRetryStartedAt != 0L && System.nanoTime() - claudeRetryStartedAt > TimeUnit.MILLISECONDS.toNanos(PROVIDER_RETRY_BUDGET_MS)) {
+                        try { activeChannel.control("interrupt", json.createObjectNode()); } catch (IOException ignored) { }
+                        throw new ProviderRetryStalledException("上游连接持续中断超过 " + (PROVIDER_RETRY_BUDGET_MS / 60_000) + " 分钟仍未恢复，本轮已停止；已写入的文件保留，可稍后继续。");
+                    }
                     JsonNode frame = activeChannel.next(until); String type = frame.path("type").asText();
+                    if (claudeRetryStartedAt != 0L && (type.equals("assistant") || type.equals("stream_event"))) claudeRetryStartedAt = 0L;
                     String sid = frame.path("session_id").asText("");
-                    if (!sid.isBlank()) activeSessionId = sid;
+                    if (!sid.isBlank() && !sid.equals(activeSessionId)) {
+                        activeSessionId = sid;
+                        listener.onNativeSession(sid);
+                    }
                     if (type.equals("stream_event")) {
                         JsonNode event = frame.path("event");
                         if (event.path("type").asText().equals("content_block_delta")) {
@@ -522,7 +660,10 @@ public class NativeHarnesses {
                         }
                     }
                     if (type.equals("assistant")) for (JsonNode block : frame.path("message").path("content")) {
-                        if (block.path("type").asText().equals("text")) full.append(block.path("text").asText()).append('\n');
+                        if (block.path("type").asText().equals("text")) {
+                            full.append(block.path("text").asText()).append('\n');
+                            if (!block.path("text").asText().isBlank()) lastAssistantText = block.path("text").asText();
+                        }
                         if (block.path("type").asText().equals("tool_use")) {
                             String toolName = block.path("name").asText();
                             if (isUserQuestionMethod(toolName)) askedUserQuestion = true;
@@ -569,6 +710,7 @@ public class NativeHarnesses {
                         }
                     }
                     if (type.equals("system") && frame.path("subtype").asText().equals("api_retry")) {
+                        if (claudeRetryStartedAt == 0L) claudeRetryStartedAt = System.nanoTime();
                         listener.onDiagnostic("retry", "本机引擎正在重试模型请求，请检查其连接和模型配置。");
                     }
                     if (type.equals("result")) {
@@ -576,9 +718,11 @@ public class NativeHarnesses {
                             listener.onDiagnostic("permissions", "部分操作被本机引擎权限拒绝，请核对回复与工程结果。");
                         }
                         if (frame.path("is_error").asBoolean()) throw new IOException(frame.path("result").asText(frame.path("errors").toString()));
-                        // Include public phase messages, followed by the final response (no duplicated final block).
-                        answer = full.toString().strip();
-                        if (answer.isBlank()) answer = frame.path("result").asText();
+                        // 与 Codex 口径一致（只取 phase=final_answer）：最终回复只用 result（即最后一条助手消息），
+                        // 过程中的阶段说明已经通过 text_delta 实时进入过程记录，不再把一两个小时的全部文字拼成一条超长回复。
+                        answer = frame.path("result").asText("").strip();
+                        if (answer.isBlank()) answer = lastAssistantText.strip();
+                        if (answer.isBlank()) answer = full.toString().strip();
                         if (answer.isBlank() && askedUserQuestion) {
                             answer = "请先在下方卡片中确认几个问题，确认后我立即继续。";
                         }
@@ -599,6 +743,7 @@ public class NativeHarnesses {
             }
             throw failure;
         } finally {
+            try { steerReg.close(); } catch (Exception ignored) { }
             try { cancelReg.close(); } catch (Exception ignored) { }
             if (keepCodexWarm && finalCodexKey != null) {
                 releaseChannel(codexPool, finalCodexKey, activeChannel);
@@ -619,11 +764,71 @@ public class NativeHarnesses {
                 || lower.contains("requestuserinput")
                 || lower.contains("request_user_input");
     }
+    /**
+     * Codex app-server 启动参数。对齐 T3 Code（CodexManagedRuntime）：关闭 Codex 自带的主动多代理委派，
+     * 否则它会注入「Proactive multi-agent delegation」开发者消息，按完整历史 + 同档推理强度 fork 子代理，
+     * 一张样图就成倍放大耗时与上下文（实测一轮 4 个子代理）。
+     */
+    /**
+     * 对齐 T3 Code（PROVIDER_RETRY_BUDGET_MS）：上游连续断流重试超过这个时长仍没恢复，就中断本轮并如实报错，
+     * 不再让界面无限停在「进行中」（实测一轮 28 分钟纯在断流重试）。
+     */
+    static final long PROVIDER_RETRY_BUDGET_MS = 600_000L;
+    /** 对齐 T3 Code（CODEX_CAPACITY_MAX_RETRIES）：上游容量不足（serverOverloaded）时整轮自动退避重试的次数上限。 */
+    static final int CODEX_CAPACITY_MAX_RETRIES = 5;
+
+    /** 续接旧会话本身失败（会话不存在 / 已失效 / 被占用）：只有这种情况才允许降级开新会话。 */
+    static final class ResumeUnavailableException extends IOException {
+        ResumeUnavailableException(String message, Throwable cause) { super(message, cause); }
+    }
+
+    /** 上游断流重试超过预算仍未恢复。 */
+    static final class ProviderRetryStalledException extends IOException {
+        ProviderRetryStalledException(String message) { super(message); }
+    }
+
+    /** Codex 回合因容量不足失败，可以整轮退避重试。 */
+    static final class CapacityFailureException extends IOException {
+        CapacityFailureException(String message) { super(message); }
+    }
+
+    /** Codex 续接失败的错误分类（对齐 T3 Code resumeNativeThread / isCodexActiveWriterError / isCodexThreadNotFoundError）。 */
+    enum CodexResumeError { ARCHIVED, CLOSING, ACTIVE_WRITER, NOT_FOUND, OTHER }
+
+    static CodexResumeError classifyCodexResumeError(String message) {
+        String m = message == null ? "" : message;
+        if (m.matches("(?is).*\\bsession \\S+ is archived\\b.*") || m.toLowerCase(Locale.ROOT).contains("codex unarchive")) return CodexResumeError.ARCHIVED;
+        if (m.matches("(?is).*\\bthread \\S+ is closing\\b.*")) return CodexResumeError.CLOSING;
+        if (m.contains("already has an active writer")) return CodexResumeError.ACTIVE_WRITER;
+        if (m.startsWith("thread not found") || m.toLowerCase(Locale.ROOT).contains("no rollout found")
+                || m.toLowerCase(Locale.ROOT).contains("not found")) return CodexResumeError.NOT_FOUND;
+        return CodexResumeError.OTHER;
+    }
+
+    /** Claude Code {@code --resume} 指向的会话已不可用（而不是轮内失败）。 */
+    static boolean isClaudeResumeUnavailable(String message) {
+        String m = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return m.contains("no conversation found") || m.contains("session not found")
+                || m.contains("could not find session") || m.contains("invalid session") || m.contains("not a valid session");
+    }
+
+    /** 每轮显式下发的协作模式：Plan 轮为 plan，制作轮为 default，避免 Plan 轮之后线程沿用 plan 模式只规划不动手。 */
+    ObjectNode collaborationMode(boolean readOnlyPlan, String model, String effort) {
+        ObjectNode collab = json.createObjectNode().put("mode", readOnlyPlan ? "plan" : "default");
+        ObjectNode settings = collab.putObject("settings");
+        if (model != null) settings.put("model", model);
+        if (effort != null) settings.put("reasoning_effort", effort);
+        return collab;
+    }
+
+    static final List<String> CODEX_APP_SERVER_ARGS = List.of("app-server",
+            "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false");
+
     private Channel open(String id, Path cwd) throws IOException { return open(id, cwd, null, null, false, false); }
     private Channel open(String id, Path cwd, Selection selection, String resumeSessionId, boolean creationNetwork, boolean readOnlyPlan) throws IOException {
         List<String> command = new ArrayList<>(command(id));
         String claudePermissionMode = readOnlyPlan ? "plan" : (creationNetwork ? "bypassPermissions" : "acceptEdits");
-        if (id.equals("codex")) command.add("app-server");
+        if (id.equals("codex")) command.addAll(CODEX_APP_SERVER_ARGS);
         else Collections.addAll(command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", claudePermissionMode);
         if (id.equals("claude")) {
             if (resumeSessionId != null && !resumeSessionId.isBlank()) {
@@ -730,6 +935,14 @@ public class NativeHarnesses {
         return "";
     }
 
+    /** 取 Codex {@code CodexErrorInfo} 的错误码：字符串枚举直接返回，对象形式（如 httpConnectionFailed）返回其键名。 */
+    static String codexErrorCode(JsonNode info) {
+        if (info == null || info.isMissingNode() || info.isNull()) return "";
+        if (info.isTextual()) return info.asText("");
+        if (info.isObject() && info.fieldNames().hasNext()) return info.fieldNames().next();
+        return "";
+    }
+
     private static String extractCodexToolResult(JsonNode item) {
         if (item == null || item.isMissingNode()) return "";
         if (item.has("aggregatedOutput")) return item.path("aggregatedOutput").asText("");
@@ -773,7 +986,8 @@ public class NativeHarnesses {
         volatile boolean eof;
         volatile boolean idle;
         final Thread reader;
-        long seq = 0;
+        /** 请求序号：回合循环、取消与运行中插话可能来自不同线程，必须原子递增。 */
+        final java.util.concurrent.atomic.AtomicLong seq = new java.util.concurrent.atomic.AtomicLong();
         long lastHeartbeat = System.nanoTime();
         Runnable heartbeat = () -> { };
         Channel(Process raw) throws IOException {
@@ -796,13 +1010,18 @@ public class NativeHarnesses {
                         lastHeartbeat = System.nanoTime(); heartbeat.run();
                     }
                     if (frame != null) return frame;
-                    if (eof) throw new IOException("引擎进程已退出，请检查登录、模型与权限配置");
+                    if (eof) {
+                        // 带上 stderr 末尾几行：Claude Code 找不到 --resume 会话时只在 stderr 报「No conversation found」后退出，
+                        // 续接降级判定依赖这段原因
+                        String tail = String.join(" | ", process.diagnosticTail()).strip();
+                        throw new IOException("引擎进程已退出，请检查登录、模型与权限配置" + (tail.isEmpty() ? "" : "（" + tail + "）"));
+                    }
                 }
                 throw new IOException("引擎响应超时");
             } catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new IOException("操作中断", ex); }
         }
         JsonNode rpc(String method, JsonNode params, long until) throws IOException {
-            long id = ++seq; send(json.createObjectNode().put("id", id).put("method", method).set("params", params));
+            long id = seq.incrementAndGet(); send(json.createObjectNode().put("id", id).put("method", method).set("params", params));
             while (true) { JsonNode f = next(until); if (f.path("id").asLong(-1) == id) { if (f.has("error")) throw new IOException(f.path("error").path("message").asText()); return f; } }
         }
         void codexInit(long until) throws IOException {
@@ -814,7 +1033,7 @@ public class NativeHarnesses {
         }
         void control(String subtype, ObjectNode data) throws IOException {
             data.put("subtype", subtype);
-            send(json.createObjectNode().put("type", "control_request").put("request_id", Long.toString(++seq)).set("request", data));
+            send(json.createObjectNode().put("type", "control_request").put("request_id", Long.toString(seq.incrementAndGet())).set("request", data));
         }
         JsonNode claudeInit(long until) throws IOException {
             control("initialize", json.createObjectNode());

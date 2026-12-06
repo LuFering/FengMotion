@@ -108,7 +108,10 @@ public final class StepWriteGuard {
     }
     public static void verify(Path root,Map<String,String> before,List<String> allowed){
         Map<String,String> after=capture(root);Set<String> files=new TreeSet<>(before.keySet());files.addAll(after.keySet());
+        /* 根目录 .md 笔记（decisions.md、song.md 的补记等）是 agent 记录决定的正常方式，不算越界：
+           真实 music-mv 运行里 s2-style 就写了 decisions.md，按白名单会把整步成果拒掉。 */
         var rejected=files.stream().filter(p->!Objects.equals(before.get(p),after.get(p)))
+                .filter(p->!(p.endsWith(".md")&&!p.contains("/")))
                 .filter(p->!allowed.stream().anyMatch(a->a.equals("*")||a.endsWith("/")&&p.startsWith(a)||p.equals(a))).limit(8).toList();
         if(!rejected.isEmpty())throw new ApiException(HttpStatus.CONFLICT,"skill_step_scope_violation","本步修改了范围之外的文件，原工程未改："+String.join("、",rejected));
     }

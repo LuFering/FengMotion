@@ -22,4 +22,12 @@ class StepWriteGuardTest {
   assertThrows(ApiException.class,()->StepWriteGuard.verify(root,before,List.of("public/audio-other/")));
   StepWriteGuard.verify(root,before,List.of("public/audio/"));
  }
+ @Test void rootMarkdownNotesAreNeverOutOfScope()throws Exception{
+  Files.createDirectories(root.resolve("styles"));
+  var before=StepWriteGuard.capture(root);
+  Files.writeString(root.resolve("decisions.md"),"选定纸艺立体书");Files.writeString(root.resolve("styles/diorama.html"),"x");
+  StepWriteGuard.verify(root,before,List.of("song.md","style.md","styles/","public/samples/"));
+  Files.createDirectories(root.resolve("src"));Files.writeString(root.resolve("src/x.md"),"nested md still checked");
+  assertThrows(ApiException.class,()->StepWriteGuard.verify(root,before,List.of("styles/")));
+ }
 }

@@ -6,6 +6,61 @@
 
 ## 当前状态
 
+### 2026-12-06 · 平台不再替技能分析素材、运行中插话、技能成片直接登记与 P2 减法
+
+- 架构收敛目标：继续按 T3 Code「底座极薄、agent 做出的文件就是成果」收敛——后端不再替原生技能分析音频并要求「以平台为准」，补齐运行中插话（steer），技能自己渲染配音的成片可直接登记为版本（`native-adapter` 桥接改为可选），并对原生技能项目去掉 Remotion 检查与通用导演模板。
+- 源码已改：
+  - **P0 不再替技能分析音频**：`UploadReferences.describe` 在 `nativePage` 时只交代事实（文件路径、用户歌词时间轴文件），不再贴拍点 / 重拍 / 歌词全文，后端节拍降为「可选参考文件」并去掉「卡点以此为准」（实测该句让模型用后端 5 段响度粗分覆盖了 `analyze_song.py` 按音色和和声分出的十几段结构）。用户已附歌词时仍跳过音频转写（既有逻辑）。
+  - **P1 运行中插话**：新增 `harness/client/ActiveSteering` 登记表；`NativeHarnesses` 在制作回合登记插话入口——Codex 发 `turn/steer`（`expectedTurnId` 为当前回合）、Claude Code 写入 `priority: "next"` 的用户消息；`DshProcess.writeLine` 加锁、请求序号改 `AtomicLong`。`CreationJobs.steer` + `POST /creation-jobs/{id}/steer`（`{delivered}`）。前端 `creationClient.steerCreationJob`、`Conversation` 的 `creationRun.steer`（送达后写入会话历史）与 `ConversationComposerSeat`「立即插话」按钮（未送达自动退回排队）。
+  - **P1 技能成片直接登记**：新增 `creation/service/SkillFilmImport` 与 `GET/POST /api/projects/{id}/skill-films`——列出项目里技能交付的视频，用户确认后 ffprobe 读规格、复制到 `renders/skill-*` 并提交版本（`film.origin = "skill-film"`）。前端 `useSkillFilms` 与工作台顶栏「更多」菜单「登记技能成片为版本」。提示词（`CreateAgentRunner`、`SourceDraftService` 接入说明 / 末步、`SkillWorkflowService`、原生版 AGENTS.md）把 `native-adapter --driver-file` 改为仅实时预览时可选；交付判据不再要求「确保预览与出片入口可用」。
+  - **P2 减法**：原生技能轮次不再跑 Remotion `RenderCheck` 与需求核对；`WorkflowToolRunner.removeUntouchedGenericDrafts` 删掉与模板一字不差的 `lookdev-brief.md` / `film-plan.md` / `quality-bar.md`（写过的保留）；首轮指令合并重复的「按 SKILL.md」表述；移除上轮在原生 AGENTS.md 加的「看缩小预览图」规避性说明。
+- 中转站断流只读排查（未改代码）：`~/Downloads/FM-platform/tools/fm_delta_proxy.py` 在已发出 200 + `Transfer-Encoding: chunked` 后，读上游异常会在 `except` 里再调用 `_send_json(502)`，把一整个 HTTP 响应写进分块流，Go 端报 `invalid byte in chunk length`（已查验）；`resp.read(8192)` 会把小 SSE 事件攒批（已查验）。底层掉线时间与本机另一进程的 TLS 断开同秒，疑为本机出口 / TUN 代理（推断）。修复需改该脚本并重启 `newapi-delta.service`，由用户决定。
+- 已通过：后端全量 `mvn test`（新测试库）1311 项中 13 项失败，与此前在干净 HEAD 复现的既有失败逐条一致（`RenderCheckTest` 10、`CreationJobsTest`、`CreationJobsQueueTest`、`DshTurnReaderTest#respectsHardDeadline`），本轮新增与改动的用例全部通过；前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、`r4-a-creation-turn` / `t3-streaming-reasoning` / `send-to-server` 25/25 通过。
+- 未验证边界与部署状态：插话按钮与「登记技能成片」菜单未做浏览器截图核对（需要运行中回合 / 已有技能成片的真实状态，未在真实数据上构造）；未做真实 Codex / Claude 下的插话实测；仅源码已改，桌面安装未同步、未公开发布。
+
+### 2026-12-06 · 对照 T3 Code 深度审计后的引擎续接、兜底与步骤数据安全修复
+
+- 架构收敛目标：按「一轮创作从进门到出片」全链路对照 T3 Code（`CodexAdapterV2` / `CodexManagedRuntime`）审计后，修掉三类不在提示词里、却直接影响画质与成果的问题：原生会话静默「失忆」、出错或卡住时的兜底不对、步骤面板模式吞产出。
+- 源码已改：
+  - **P0 会话续接与记忆保护**：`NativeHarnesses` 中 Claude 续接只在「会话不存在」时降级新会话，轮内失败如实报错（不再带首轮完整包装把整轮重做）；Codex `thread/resume` 按 T3 分类处理——已归档先 `thread/unarchive`、正在关闭等待最多 10 秒重试、被占用报错、确实不存在才降级并在界面提示 `session_reset`，并带 `excludeTurns`；每轮显式下发 `collaborationMode`（制作轮 `default`、Plan 轮 `plan`），避免 Plan 轮后线程停在 plan 模式；引擎退出报错附带 stderr 尾部。`ActiveProcessRegistry` 取消宽限 1.2 秒 → 10 秒（对齐 T3 `CODEX_STOP_CONFIRM_TIMEOUT_MS`）。`CreationAgentSessionStore` 按「对话 + 引擎」分存绑定（兼容旧格式）；`CreateAgentRunner` 经 `Listener.onNativeSession` 在拿到会话 ID 时立即保存绑定，首轮失败/停止后下一轮仍续接。`SourceDraftService` 直接工作模式下任何失败都保留现场并记检查点（不再回滚一半导致文件、记忆与进度三方不一致）。
+  - **P1 兜底与关卡**：Codex / Claude 上游重试超过 10 分钟（`PROVIDER_RETRY_BUDGET_MS`）协议中断并如实报错；Codex `serverOverloaded` 整轮退避重试最多 5 次（2s 起翻倍封顶 30s）；`AgentFailure` 把重试耗尽归为中途出错而非超时。自然对话下 `requireForCreation` / `requireExecutable` / 接入资源写入失败降级为给模型的一行提示，步骤面板仍为硬关卡。
+  - **P2 步骤面板数据安全**：`SkillWorkspaceFiles` 清单被 4000 文件 / 2GB 上限截断时不再做删除同步（修复会误删项目根 `mv/index.html` 的问题），`frames/`、`draft/` 等逐帧中间目录不参与跨步同步；步骤轮次超时同样 `keepDraft` 保稿；`StepWriteGuard` 根目录 `.md` 笔记不算越界。
+  - **P3**：自然对话收拢前置步骤时无产物的记为 `skipped`；`corrections.md` 不再记录表单答案与「继续 / 可以 / 按推荐做」类推进话术；推理强度被降档时诊断提示；Claude 最终回复只取最后一条助手消息（与 Codex `final_answer` 口径一致）；引擎探测失败沿用上一次成功结果；续轮检测到技能或接入修订变化时补发一次技能块（`SkillSessionMarker`）。前端 `creationTurn.ts` 补 `session_reset` / `effort` 诊断兜底文案。
+- 已通过：后端 26 组定向回归 181/181 通过（含新增 `SkillWorkspaceFilesTest`、`CorrectionFilterTest`、`SkillSessionMarkerTest` 及 `NativeHarnessesTest` 续接分类 / 容量重试 / Claude 最终回复用例）；前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、`r4-a-creation-turn` 与 `t3-streaming-reasoning` 13/13 通过；后端全量 `mvn test`（新测试库）1307 项中 13 项失败，与上轮在干净 HEAD worktree 复现的既有失败逐条一致（`RenderCheckTest` 10、`CreationJobsTest`、`CreationJobsQueueTest`、`DshTurnReaderTest#respectsHardDeadline`），无新增失败。
+- 未验证边界与部署状态：未做真实 Codex / Claude 长跑下的续接降级、重试预算与容量重试实测。Linux 桌面安装已同步：后端 JAR 已原子替换（SHA-256 `25b84d023325a7248c05fb5bd6ce052d48434324c782c25670bdc7146503a6ad`，与构建产物一致），前端 `dist` 与壳代码已通过 `deploy-desktop.mjs` 同步并逐文件核对一致；桌面应用运行中未强杀，退出并重开后生效。未推送远端、未公开发布。
+
+### 2026-12-06 · 原生网页技能约束二次减法：精简 AGENTS.md、关闭 Codex 主动多代理、修复工具安装回归
+
+- 架构收敛目标：以 `music-mv` 实机会话（Codex rollout）为案例复核上一轮减法，继续清掉仍在与技能抢画法、拖慢长流程的平台注入，同时修复上一轮引入的 `library.mjs` 安装回归；画面质量交还技能自带的范例与流程，平台只保留事实性说明。
+- 源码已改：
+  - **`library.mjs` 安装回归**：上一轮外部技能流程跳过 `resolveCandidates` 时连带跳过了 `.fengmotion/tools/library.mjs` 安装；`CreationReferenceService` 新增 `ensureTool`，`CreateAgentRunner` 在跳过召回时仍安装工具。
+  - **原生网页技能项目 AGENTS.md 精简版（`agent-guide:v23` + `agent-guide-profile:native`）**：`ProjectDirectoryService` 按项目类型生成指引，原生技能项目不再注入 Remotion 起步、`@fengmotion/kit` 组件表、`render-project.mjs` 截帧自检与方向样张、三个资源库 curl 与 `/renders` 兜底接口，接入命令改用 `--driver-file`；`SourceDraftService` 识别到 `native-page` 接入后当轮即切换，精简标记写入后启动期升级保持不变；通用与原生两版提问示例都不再以「电影感霓虹夜景」作为推荐项。`CreationReferenceService.isNativePageProject` 复用同一判定。
+  - **关闭 Codex 主动多代理委派（对齐 T3 Code `CodexManagedRuntime`）**：`NativeHarnesses` 启动 `codex app-server` 时追加 `-c features.multi_agent=false -c features.multi_agent_v2=false`，不再注入「Proactive multi-agent delegation」并按完整历史与同档推理强度 fork 子代理。
+  - **删除后端抢技能职责的约束**：`SkillWorkflowService` 严格分步指令移除第 7 条（强制先查库、偏好 WebGL/Three.js/中近景、样图轮数上限与禁画清单）；`CreateAgentRunner` 在显式外部技能流程下不再拼入旧 `skill-guide.md` 的方法与禁令；草稿说明、`SkillBrief` 不再重复 `driver.json` / `native-adapter` 桥接（只在技能接入说明写一次）；`BeatBrief` 原生页面不再输出 `@30fps` 帧换算行。
+  - 修正 `WorkflowAuxiliaryRetrievalTest` 旧文案断言（「不替换」→「不替代」）。
+- 推理强度来源已查验：本轮 `ultra` 为用户在界面选择并被持久化，前端无默认值，未改动。
+- 已通过：后端 18 组定向回归（`ModuleLayoutTest`、`AgentGuideRuntimeTest`、`AgentGuideTest`、`ProjectDirectoryCollisionTest`、`CreateInstructionSkillGuideTest`、`SourceDraftServiceTest`、`SkillBriefTest`、`CreationAgentSessionStoreTest`、`BeatBriefTest`、`UploadReferencesTest`、`NativeHarnessesTest`、`WorkflowAuxiliaryRetrievalTest`、`CreationReferenceServiceTest`、`SkillFlowN9Test`、`CaptionFilesTest`、`CreationPhaseTest`、`CreationProgressStoreTest`、`SkillWorkflow*Test`）156/156 通过。后端全量 `mvn test`：1295 项中 13 项失败，与干净 HEAD worktree 上同 5 个测试类的结果一致，属既有问题、不在本轮范围（`RenderCheckTest` 10 项、`CreationJobsTest`、`CreationJobsQueueTest`、`DshTurnReaderTest#respectsHardDeadline`）；另有 `ProjectDataRepositoryTest` 1 项因共享测试库 `target/fengmotion-test.db` 残留数据超出分页上限失败，换新测试库后 12/12 通过。原生版 AGENTS.md 实测 2284 字符（原通用版注入 5519 字符）。
+- 未验证边界与部署状态：未做真实 Codex 重跑 `music-mv` 的画面对比。Linux 桌面安装已同步：后端 JAR 已原子替换（SHA-256 `c1173fcdc1a582a89e3ac73864794378a4f02147190f45152e6b2e718ba1a4ba`，与构建产物一致），前端 `dist`（含此前几轮未部署的诊断状态展示）与壳代码已通过 `deploy-desktop.mjs` 同步并逐文件核对一致；桌面应用运行中未强杀，退出并重开后生效。未推送远端、未公开发布。
+
+### 2026-12-06 · 对标 T3 Code 外部原生技能提示词大减法与 Codex v2 诊断协议透传
+
+- 架构收敛目标：对照本机 T3 Code（`CodexAdapterV2`）源码审计实机 `music-mv` 轮次上下文，彻底移除分流工作流职责、导致画面串味与人物退化为远景简笔小人的 5 处后端冗余/冲突注入，同时补齐创作链路中 Codex v2 重试、终态异常与上下文压缩的实时前端可见性。
+- 源码已改：
+  - **外部技能提示词大减法（把职责交还 `SKILL.md` 与用户）**：`CreateAgentRunner` 在命中外部技能流程（`isExternalSkillFlow`）时跳过外围语义检索 `references.resolveCandidates`（消除 `lemo:dark-keynote` 等无关软件宣传片风格串味）、修复 `hasSkillGuide` 将 `.fengmotion/skills/` 误判为存在 `skill-guide.md` 进而注入矛盾禁令的 Bug、删除反向诱导画“中远景剪影简笔小人”的构图硬约束，并为原生持久会话续轮新增 `isResourceBriefUnchanged` 去重（资源未变时仅附 `resources-in-use.md` 一行索引，不再每轮重倒 7 KB 节拍/歌词）；`SourceDraftService.integrationInstruction` 自然对话模式移除强令通读 25 KB `integrations/*.json` 的冗余包装；`SkillBrief.instructionBlock` 移除与原生技能目录冲突的 `src/native/` / `public/native/` 硬路径规定；`BeatBrief`、`SpeechBrief` 与 `UploadReferences` 按 `nativePage` 隔离，剥离 Remotion 专属 `useVideoConfig().fps` / `@remotion/captions` / `staticFile()`。
+  - **后端严格对齐 Codex v2 协议与 SSE 诊断透传**：`NativeHarnesses` 按 `ErrorNotification.willRetry` 分流（`willRetry=true` 优先取 `additionalDetails` 透传 `retry`，`willRetry=false` 记为 `interrupted` 不误报重试），并在 `item/started` / `item/completed` 监听 `contextCompaction`（同时兼容旧 `thread/compacted`），同步记录后端日志；`CreationProgressStore` 新增 `recordDiagnostic`、`Diagnostic` 记录、`StreamEvent.diagnostic` 与 `Snapshot` 诊断字段；`CreateAgentRunner.ActivitySink` 与 `ProgressListener` 补齐 `onDiagnostic` 转发。
+  - **前端实时重试/压缩/异常展示**：`workflowContext.ts`、`creationTurnsStore.ts`、`creationTurn.ts`、`LiveRunStatus.tsx`、`ConversationThread.tsx`、`RightPanelThread.tsx`、`useActiveCreation.ts`、`WorkbenchMonitor.tsx` 与 `MonitorStageEmpty.tsx` 消费 `diagnostic` 事件，在对话状态行、诊断分隔条与工作台监看状态行实时显示连接重试、异常与上下文压缩提示。
+- 已通过：后端 13 组定向回归（`ModuleLayoutTest`、`NativeHarnessesTest`、`CreationProgressStoreTest`、`CreationPhaseTest`、`BeatBriefTest`、`CaptionFilesTest`、`UploadReferencesTest`、`CreateInstructionSkillGuideTest`、`CreationAgentSessionStoreTest`、`SourceDraftServiceTest`、`SkillBriefTest`、`SkillFlowN9Test`、`ProjectWorkflowBindingServiceTest`）106/106 通过；前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build` 与 4 组定向单测（`t3-streaming-reasoning`、`r4-a-creation-turn`、`t3-single-track-submit`、`r4-a-thread-items`）21/21 通过。
+- 未验证边界与部署状态：未运行后端全量 `mvn test`（另记录既有范围外测试 `WorkflowAuxiliaryRetrievalTest` 存在旧文案断言漂移）、前端全量单测、真实浏览器截图复验与桌面端打包同步（未触碰正在运行的桌面进程）；当前状态为**仅源码已改并完成定向测试，桌面端安装尚未同步、未公开发布**。
+
+### 2026-12-04 · 项目会话统一为单轨 Turn 引擎（对标 T3 Code，消除创作链路与普通对话链路割裂）
+
+- 架构收敛目标：彻底消除项目会话内「创作链路（`CreationJobs` / `ProjectCreationService`）」与「普通对话链路（`ChatStreamService`）」双轨并存导致的状态撕裂（包括「用同样的要求重试」掉进普通对话流导致 `creation-state.json` / `workflow_creation_tasks` 停在旧失败态反复弹窗、`skill-workflow.json` 未同步以及样帧未进创作交付轨）；决策沉淀见 [ADR](docs/decisions/2026-12-04-项目会话单轨Turn引擎.md)。
+- 源码已改：
+  - **后端单轨 `ask` 模式与重试幂等修复**：`CreateRequest` 新增 `outputMode = "ask"`（`askOnly()`）及校验；`CreationJobs`、`ProjectCreationService`、`SourceDraftService` 与 `CreateAgentRunner` 支持在同一持久会话与进度流中执行只读 Plan 轮次（透传 `readOnlyPlan = true`、跳过 `corrections.md` 与渲染、结束强制基线回滚、刷新 `creation-state.json` / `workflow_creation_tasks` 覆盖旧失败态）；`CreationSessionBridge` 对 `failed`/`cancelled` 局部保存使用 `idem-reply-attempt-<requestId>` 并在历史库冲突时回退 `idem-reply-req-<requestId>`，避免旧失败记录阻塞重试落盘；补充 `SourceDraftServiceTest` 与 `CreationSessionBridgeTest` 单测。
+  - **前端全轮次单轨收编与多尝试渲染**：`creationClient.ts`、`sendFingerprint.ts`、`sendToServerSteps.ts`、`useSendMessage.ts` 与工作台 `useWorkbenchSubmit.ts` 将项目会话的修改（`draft`）、只提问（`ask`）及失败重试（`retryCreationRound`，复用已落库用户消息 + 新 `requestId`）统一接入 `creation-jobs`，移除项目会话的普通对话流分流与 `attach` 竞态（仅无项目裸聊保留回退）；`TargetSummaryPill.tsx`、`ConversationComposerSeat.tsx`、`ComposeContextBar.tsx` 与 `columns.css` 移除「修改工程 | 只提问」双轨切换栏并在默认整片无选区态隐藏整条胶囊（仅在局部时间段/框选、历史版本过期或拦截态按需显示）；`threadItems.ts` 与 `sendSupport.ts` 支持同轮失败后重试时保留旧记录并在下方挂载新运行条目及读取最新回复；`Workbench.tsx` 为 `creation.state === 'failed'` 补齐跨会话与已被更新回复覆盖的过期报错守卫；更新 `send-to-server.test.mjs`、`r4-a-thread-items.test.mjs` 与 `r4-a2-workbench-unify.test.mjs`。
+- 已通过：后端 8 组定向回归（`ModuleLayoutTest`、`CreationSessionBridgeTest`、`SourceDraftServiceTest`、`ProjectDraftCreationTest`、`CreationRenderConclusionTest`、`AskRoundEndingTest`、`CreationJobsScopeTest`、`SkillFlowN9Test`）39/39 通过；前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build` 与 8 组定向单测（`r4-a2-workbench-unify`、`r5-f3-send-scope`、`send-to-server`、`r4-a-thread-items`、`r4-a-creation-turn`、`n9-fe-a-failure`、`l2-skill-choice`、`director-live-first`）74/74 通过。
+- 未验证边界与部署状态：未运行后端全量 `mvn test`（`CreationJobsTest#queuedCreationProtectsProjectAndCancellationReleasesAdmission` 存在既有 4 线程核心池预期竞态，未在本次范围修改）、前端全量单测中 4 条既有无关用例及重启桌面端后的真机联调；Linux 桌面安装（后端 JAR SHA-256 `9d89818ccc7f8fd54c835ecfeb79296e425892ee64c7b4a4f1e34c0c8dd8ff82`、前端 `dist` 与壳代码）已同步并核对一致，退出并重开桌面应用后生效；未推送远端、未公开发布。
+
 ### 2026-12-04 · 修复 Codex 子代理事件劫持主轮次与失败重试丢上传附件
 
 - 架构收敛目标：修复 Codex 高阶模型实测暴露的两个后端 Bug——阻止内置子代理（subagent）的独立子线程 `turn/completed` 与文本/思考通知混入并提前截断主轮次，同时保证同会话首轮失败/取消/中断后点击「重试」时自动续带上一轮上传的音视频与歌词附件。

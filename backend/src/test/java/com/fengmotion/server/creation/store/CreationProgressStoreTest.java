@@ -94,4 +94,32 @@ class CreationProgressStoreTest {
             assertEquals(CreationProgressStore.MAX_TEXT_CHARS, store.get("project", "s").text().length());
         }
     }
+
+    @Test
+    void diagnosticEventsStreamAndUpdateActivity() throws Exception {
+        CreationProgressStore store = new CreationProgressStore();
+        store.begin("project", "s", "req-diag");
+        var received = new java.util.ArrayList<CreationProgressStore.StreamEvent>();
+        try (var ignored = store.subscribe("project", "s", received::add)) {
+            store.recordDiagnostic("project", "req-diag", "retry", "stream disconnected (1/5)");
+            store.recordDiagnostic("project", "req-diag", "retry", "falling back to HTTP");
+            store.recordDiagnostic("project", "req-diag", "compacted", "上下文已自动压缩");
+
+            var snap = store.get("project", "s");
+            assertEquals("diagnostic", snap.activeActivity());
+            assertEquals("compaction", snap.activeDiagnosticKind());
+            assertEquals("上下文已自动压缩", snap.activeDiagnosticDetail());
+            assertEquals(2, snap.diagnostics().size());
+            assertEquals("retry", snap.diagnostics().get(0).kind());
+            assertEquals("falling back to HTTP", snap.diagnostics().get(0).detail());
+            assertEquals("compaction", snap.diagnostics().get(1).kind());
+            assertTrue(received.stream().anyMatch(e -> "diagnostic".equals(e.type()) && "falling back to HTTP".equals(e.diagnosticDetail())));
+
+            store.appendThinking("project", "req-diag", "继续思考");
+            var after = store.get("project", "s");
+            assertEquals("thinking", after.activeActivity());
+            assertEquals(null, after.activeDiagnosticDetail());
+            assertEquals(2, after.diagnostics().size(), "已有诊断记录应继续保留供用户查看");
+        }
+    }
 }

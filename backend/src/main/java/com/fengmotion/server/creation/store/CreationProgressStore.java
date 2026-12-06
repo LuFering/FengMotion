@@ -132,7 +132,11 @@ public class CreationProgressStore {
         if (entry != null && entry.requestId.equals(requestId) && text != null && !text.isEmpty()) {
             synchronized (entry) {
                 entry.openReasoning = null;
-                if (!text.isBlank()) entry.activeActivity = "text";
+                if (!text.isBlank()) {
+                    entry.activeActivity = "text";
+                    entry.activeDiagnosticKind = null;
+                    entry.activeDiagnosticDetail = null;
+                }
                 if (entry.text.length() < MAX_TEXT_CHARS) {
                     int allow = Math.min(text.length(), MAX_TEXT_CHARS - entry.text.length());
                     entry.text.append(text, 0, allow);
@@ -150,6 +154,8 @@ public class CreationProgressStore {
             int order;
             synchronized (entry) {
                 entry.activeActivity = "thinking";
+                entry.activeDiagnosticKind = null;
+                entry.activeDiagnosticDetail = null;
                 if (entry.openReasoning == null) {
                     entry.openReasoning = new MutableReasoning(entry.text.length(), entry.nextOrder++);
                     entry.reasoningSegments.add(entry.openReasoning);
@@ -172,6 +178,8 @@ public class CreationProgressStore {
             ToolCall recorded;
             synchronized (entry) {
                 entry.openReasoning = null;
+                entry.activeDiagnosticKind = null;
+                entry.activeDiagnosticDetail = null;
                 String cleanName = name.strip();
                 String safeArgs = isQuestionTool(cleanName)
                         ? preserveQuestionArgs(arguments, MAX_QUESTION_TOOL_ARGS_CHARS)
@@ -190,6 +198,29 @@ public class CreationProgressStore {
             }
             emit(projectId, entry.sessionId, StreamEvent.toolCall(requestId, recorded));
         }
+    }
+
+    /** 记录运行期诊断（如上游断流重试、回退 HTTP、上下文自动压缩），实时推送到前端避免长任务假死感。 */
+    public void recordDiagnostic(String projectId, String requestId, String kind, String detail) {
+        Entry entry = active.get(projectId);
+        if (entry == null || !entry.requestId.equals(requestId)) return;
+        String cleanKind = normalizeDiagnosticKind(kind);
+        String cleanDetail = detail == null || detail.isBlank() ? null : truncate(detail.strip(), 300);
+        synchronized (entry) {
+            entry.diagnostics.removeIf(d -> cleanKind.equals(d.kind()));
+            entry.diagnostics.add(new Diagnostic(cleanKind, cleanDetail));
+            entry.activeActivity = "diagnostic";
+            entry.activeDiagnosticKind = cleanKind;
+            entry.activeDiagnosticDetail = cleanDetail;
+        }
+        emit(projectId, entry.sessionId, StreamEvent.diagnostic(requestId, cleanKind, cleanDetail));
+    }
+
+    private static String normalizeDiagnosticKind(String kind) {
+        if (kind == null || kind.isBlank()) return "retry";
+        String k = kind.strip().toLowerCase(java.util.Locale.ROOT);
+        if ("compacted".equals(k)) return "compaction";
+        return k;
     }
 
     public void completeToolCall(String projectId, String requestId, String callId, boolean isError) {
@@ -301,7 +332,8 @@ public class CreationProgressStore {
                 if (!body.isBlank()) segments.add(new ReasoningSegment(body, r.textOffset, r.order));
             }
             return new Snapshot(entry.requestId, entry.text.toString(), List.copyOf(calls), List.copyOf(segments),
-                    entry.activeActivity, entry.activeToolName, entry.activeToolArgs);
+                    entry.activeActivity, entry.activeToolName, entry.activeToolArgs,
+                    List.copyOf(entry.diagnostics), entry.activeDiagnosticKind, entry.activeDiagnosticDetail);
         }
     }
 
@@ -357,6 +389,7 @@ public class CreationProgressStore {
         final StringBuilder text = new StringBuilder();
         final List<MutableToolCall> toolCalls = new ArrayList<>();
         final List<MutableReasoning> reasoningSegments = new ArrayList<>();
+        final List<Diagnostic> diagnostics = new ArrayList<>();
         final java.util.ArrayDeque<StreamEvent> replay = new java.util.ArrayDeque<>();
         long lastSeq;
         long minBufferedSeq = 1;
@@ -366,6 +399,8 @@ public class CreationProgressStore {
         String activeActivity;
         String activeToolName;
         String activeToolArgs;
+        String activeDiagnosticKind;
+        String activeDiagnosticDetail;
         Entry(String sessionId, String requestId) { this.sessionId = sessionId; this.requestId = requestId; }
     }
 
@@ -373,6 +408,8 @@ public class CreationProgressStore {
                            boolean done, boolean isError) { }
 
     public record ReasoningSegment(String text, int textOffset, int order) { }
+
+    public record Diagnostic(String kind, String detail) { }
 
     public record FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments) {
         public String combinedReasoning() {
@@ -423,40 +460,52 @@ public class CreationProgressStore {
     public record StreamEvent(String type, String requestId, Snapshot snapshot, String delta,
                               Integer textOffset, Integer order, ToolCall toolCall, String callId,
                               Boolean isError, String activeActivity, String activeToolName,
-                              String activeToolArgs, Long seq) {
+                              String activeToolArgs, Long seq,
+                              String diagnosticKind, String diagnosticDetail) {
         public StreamEvent withSeq(long nextSeq) {
             return new StreamEvent(type, requestId, snapshot, delta, textOffset, order, toolCall, callId,
-                    isError, activeActivity, activeToolName, activeToolArgs, nextSeq);
+                    isError, activeActivity, activeToolName, activeToolArgs, nextSeq, diagnosticKind, diagnosticDetail);
         }
         public String eventId() {
             return requestId != null && seq != null && seq > 0 ? requestId + ":" + seq : null;
         }
         static StreamEvent snapshot(Snapshot snap) {
-            return new StreamEvent("snapshot", snap.requestId(), snap, null, null, null, null, null, null, null, null, null, null);
+            return new StreamEvent("snapshot", snap.requestId(), snap, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         static StreamEvent textDelta(String requestId, String delta) {
-            return new StreamEvent("text", requestId, null, delta, null, null, null, null, null, null, null, null, null);
+            return new StreamEvent("text", requestId, null, delta, null, null, null, null, null, null, null, null, null, null, null);
         }
         static StreamEvent thinkingDelta(String requestId, String delta, int textOffset, int order) {
-            return new StreamEvent("thinking", requestId, null, delta, textOffset, order, null, null, null, null, null, null, null);
+            return new StreamEvent("thinking", requestId, null, delta, textOffset, order, null, null, null, null, null, null, null, null, null);
         }
         static StreamEvent toolCall(String requestId, ToolCall call) {
-            return new StreamEvent("tool_call", requestId, null, null, null, null, call, call.callId(), null, "tool", call.name(), call.arguments(), null);
+            return new StreamEvent("tool_call", requestId, null, null, null, null, call, call.callId(), null, "tool", call.name(), call.arguments(), null, null, null);
         }
         static StreamEvent toolResult(String requestId, String callId, boolean isError,
                                       String activeActivity, String activeToolName, String activeToolArgs) {
-            return new StreamEvent("tool_result", requestId, null, null, null, null, null, callId, isError, activeActivity, activeToolName, activeToolArgs, null);
+            return new StreamEvent("tool_result", requestId, null, null, null, null, null, callId, isError, activeActivity, activeToolName, activeToolArgs, null, null, null);
+        }
+        static StreamEvent diagnostic(String requestId, String kind, String detail) {
+            return new StreamEvent("diagnostic", requestId, null, null, null, null, null, null, null, "diagnostic", null, null, null, kind, detail);
         }
         static StreamEvent done(String requestId) {
-            return new StreamEvent("done", requestId, null, null, null, null, null, null, null, null, null, null, null);
+            return new StreamEvent("done", requestId, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 
     public record Snapshot(String requestId, String text, List<ToolCall> toolCalls,
                            List<ReasoningSegment> reasoningSegments, String activeActivity,
-                           String activeToolName, String activeToolArgs) {
+                           String activeToolName, String activeToolArgs,
+                           List<Diagnostic> diagnostics, String activeDiagnosticKind,
+                           String activeDiagnosticDetail) {
         public Snapshot(String requestId, String text) {
-            this(requestId, text, List.of(), List.of(), null, null, null);
+            this(requestId, text, List.of(), List.of(), null, null, null, List.of(), null, null);
+        }
+        public Snapshot(String requestId, String text, List<ToolCall> toolCalls,
+                        List<ReasoningSegment> reasoningSegments, String activeActivity,
+                        String activeToolName, String activeToolArgs) {
+            this(requestId, text, toolCalls, reasoningSegments, activeActivity, activeToolName, activeToolArgs,
+                    List.of(), null, null);
         }
     }
 }

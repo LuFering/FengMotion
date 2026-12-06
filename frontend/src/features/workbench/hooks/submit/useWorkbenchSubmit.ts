@@ -1,7 +1,9 @@
 import type * as React from 'react'
 import type { SourceTargetContext } from '@/api/sourceRender'
 import { messageModeFor, resolveSendPlanFromDraft } from '@/features/chat/model/sendPlan'
-import { startReplyStream } from '@/features/chat/services/serverReplyStream'
+import { submitCreation } from '@/features/creation/services/creationClient'
+import { refreshCreation, upsertCreationJob } from '@/features/chat/services/creationTurnsStore'
+import type { CreationJobLike } from '@/features/chat/model/creationTurn'
 import { MODULE_SERVED_IDS } from '@/features/chat/model/conversationSession'
 import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import { queryReferencesFor } from '@/features/workbench/model/queryReferences'
@@ -84,11 +86,7 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
       return submitRealModify(prompt, undefined, undefined, sourceTarget)
     }
 
-    /* 只提问（用户显式选择）：作为会话消息发送并带 mode:'ask'（契约 §12.1，后端强制只读），
-       启动真实 AI 回复，绝不触发视频修改。
-       回复流与对话页是同一份实现（startReplyStream）：流式过程、出片结论 → 成片卡、停止、完成后重读历史都一致。
-       工作台特有的只有引用：选中的资源 / 目标一律作为上下文带上（见 queryReferencesFor）。
-       发出后不另发「已就……发起提问」的提示：消息本身已出现在对话里，同一信息只在一处。 */
+    /* 历史草稿中若仍残留 query 意图，同样收编到统一 CreationJobs 单轨（outputMode='ask'），绝不再走旧普通对话流。 */
     if (plan.kind === 'ask') {
       const effectiveSid = boundSessionId || currentSession?.id || null
       if (!effectiveSid) {
@@ -109,20 +107,30 @@ export function useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapabil
         } else {
           savedMsgId = chat.addUserMessage(prompt, undefined, projectId, effectiveSid)
         }
-        /* 与对话页同口径登记「这条已起过流」：切到对话页时它的自动续流不会再为同一条起第二条流 */
         MODULE_SERVED_IDS.add(savedMsgId)
-        startReplyStream({
-          sessionId: effectiveSid,
+        const requestId = crypto.randomUUID()
+        void submitCreation({
           projectId,
+          intent: prompt.trim(),
+          references: queryReferences,
+          requestId,
+          sessionId: effectiveSid,
           userMessageId: savedMsgId,
-          chat,
-          threads,
-          loadMessages: (sid, options) => threads?.loadMessages(sid, options),
-          engine: submissionEngine,
-          isActiveSession: () => activeSessionRef.current === effectiveSid,
-          /* 工作台没有对话页那套阶段 / 用量状态：只接中性说明（能力缺口、转后台等） */
-          sinks: { setReplyNote: (note) => { if (note) setNotice(note) } },
-        })
+          outputMode: 'ask',
+          selection: submissionEngine,
+        }, (job) => upsertCreationJob(projectId, job as CreationJobLike))
+          .then((outcome) => {
+            refreshCreation(projectId)
+            if (activeSessionRef.current === effectiveSid && threads) {
+              void threads.loadMessages(effectiveSid, { force: true })
+            }
+            if (outcome.state === 'failed' && outcome.reply) {
+              setRealModifyError(outcome.reply)
+            }
+          })
+          .catch((err: unknown) => {
+            setRealModifyError(err instanceof Error ? err.message : '提问执行失败')
+          })
         return true
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)

@@ -175,7 +175,16 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v22 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v23 -->";
+
+    /**
+     * 原生网页技能项目的指引标记（紧跟在版本标记之后）。
+     *
+     * <p>原生技能（如 music-mv）有自己完整的制作流程、范例与脚本；Remotion 起步、组件库、截帧自检、
+     * 资源库接口这些平台通用写法对它只是噪声，还会和技能自身的画法抢注意力。带这个标记的项目只拿精简版指引，
+     * 且一旦切换就保持，避免启动期升级又改回通用版。</p>
+     */
+    static final String NATIVE_PROFILE_MARKER = "<!-- fengmotion:agent-guide-profile:native -->";
 
     /**
      * 识别任意版本的框架标记。
@@ -187,7 +196,7 @@ public class ProjectDirectoryService {
             java.util.regex.Pattern.compile("<!--\\s*fengmotion:agent-guide:v\\d+\\s*-->");
 
     private void writeAgentGuide(Path projectDir) {
-        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectIdOf(projectDir), runtime()));
+        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectIdOf(projectDir), runtime(), false));
     }
 
     /**
@@ -263,6 +272,17 @@ public class ProjectDirectoryService {
                 + " --project . --source <原生页面目录> --name <主题> --html index.html --profile <music-mv|wallstreet-seek|guizang> --audio uploads/master.wav";
     }
 
+    /** 原生技能项目用的接入命令：优先用技能接入说明给出的驱动文件，而不是按仓库名选 profile。 */
+    static String nativeDriverAdapterCommand(GuideRuntime runtime) {
+        if (blank(runtime.remotionDir())) {
+            return "（未配置渲染运行时目录，原生接入工具本轮不可用：先核对运行时，不要伪造成片）";
+        }
+        String modules = blank(runtime.nodeModules()) ? ""
+                : "FENGMOTION_NODE_MODULES=" + shellQuote(Path.of(runtime.nodeModules()).toAbsolutePath().normalize().toString()) + " ";
+        return modules + node(runtime) + " " + script(runtime, "kit/v2/native-adapter.mjs")
+                + " --project . --source <原生页面目录> --name <主题> --html index.html --driver-file .fengmotion/integrations/<技能>.driver.json --audio uploads/<音频>";
+    }
+
     /** 渲染几帧静图自检的命令。 */
     static String stillsCommand(GuideRuntime runtime) {
         if (blank(runtime.remotionDir())) {
@@ -295,7 +315,73 @@ public class ProjectDirectoryService {
      * @param runtime   要填入的运行时路径
      * @return 指引全文
      */
-    private static String agentGuide(String projectId, GuideRuntime runtime) {
+    private static String agentGuide(String projectId, GuideRuntime runtime, boolean nativeSkill) {
+        return nativeSkill ? nativeSkillGuide(runtime) : remotionGuide(projectId, runtime);
+    }
+
+    /** 统一的方向提问示例：不替用户预设画风，推荐项交给内容本身。 */
+    private static final String QUESTION_FORM_EXAMPLE = """
+            ```
+            <question-form id="direction" title="先定个方向">
+            {"questions":[
+              {"id":"style","label":"想要哪种感觉？","type":"radio","options":["按内容由你来挑（推荐）","我有想要的风格（写在下面）"]},
+              {"id":"format","label":"发在哪里？","type":"radio","options":["横屏 16:9（推荐）","抖音/视频号竖屏 9:16"]},
+              {"id":"note","label":"还有什么要补充的？（选填）","type":"textarea","placeholder":"比如必须出现的画面或避雷项"}
+            ]}
+            </question-form>
+            ```
+            """;
+
+    /**
+     * 原生网页技能项目的精简指引：只写平台事实（创作依据、提问方式、交流方式、最终桥接与回复口径），
+     * 画风、构图、步骤与自检全部交给技能自己的 SKILL.md、范例与脚本。
+     */
+    private static String nativeSkillGuide(GuideRuntime runtime) {
+        return GENERATED_MARKER + NATIVE_PROFILE_MARKER + """
+                # 这个项目怎么创作
+
+                这是一个用原生网页技能（HTML / Canvas / WebGL / GSAP）制作的 FengMotion 项目。**制作方法、画风、范例与自检以所选技能为准**，本文件只交代平台事实。
+
+                ## 创作依据
+
+                - `prompt.original.md`：用户原始需求（逐字保存，不要改写）。
+                - `corrections.md`：后续纠正（较新的优先）；`decisions.md`：关键决定；`resources-in-use.md`：本轮指定资源的路径、用途与音频节拍/字幕信息（**不要自行更改用途**）。
+
+                ## 技能优先
+
+                - 完整读取 `.fengmotion/skills/<目录>/SKILL.md`，再按它的指引读同目录的范例、参考与脚本；按技能原文的步骤顺序、停点与用户自然对话推进（用户说「继续/可以」就进下一步，说「你看着办」则按技能跳过对应停点）。
+                - 技能写的「工具目录」是它自己的目录，「输出目录 / 工作区」是本项目根目录；笔记与产物直接落在项目根目录，下一轮还能读到。
+
+                ## 提问方式
+
+                需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
+
+                %s
+                %s
+                ## 运行环境
+
+                - Python 与原生页面依赖（含 puppeteer-core）已通过 `FENGMOTION_SKILL_PYTHON`、`FENGMOTION_SKILL_NODE_MODULES`（已加入 `NODE_PATH`）预装，不要执行 `npm install` 或在项目里建 `node_modules`。
+
+                ## 成片与工作台预览
+
+                - 技能按自己的流程渲染、配好音交付的成片（例如 `mv-r1.mp4`）就是成果；用户可在工作台把它直接登记为版本，平台不会再重渲一遍。
+                - 可选：想让工作台实时预览、拖动时间轴看整片网页时，再把原生页面接进平台（技能接入说明里给出本技能的驱动文件）：
+
+                ```bash
+                %s
+                ```
+
+                  它生成 `src/native/<主题>/NativeScene.tsx`（`<NativeFilm src="native/<主题>/index.html" ... />` 包装，HTML 内音频静音、母带用 `<Audio src={staticFile('uploads/<音频>')} />` 挂在根 Composition）；再写 `src/index.tsx` 注册渲染它的 Composition，并让 `film.config.json` 的 `entry` / `compositionId` 与之一致。页面导出 `window.fengmotionTimeline` 时工作台会展示时间轴；iframe 只开 `allow-scripts`。
+
+                ## 出片与回复
+
+                - 正式出片由用户在工作台发起、**由后端渲染你的工程**；不要自己调用平台渲染接口或登记版本（技能自带的出图、试片与自检脚本照常可用）。
+                - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
+                """.formatted(QUESTION_FORM_EXAMPLE, com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                nativeDriverAdapterCommand(runtime));
+    }
+
+    private static String remotionGuide(String projectId, GuideRuntime runtime) {
         return GENERATED_MARKER + """
                 # 这个项目怎么创作
 
@@ -311,16 +397,7 @@ public class ProjectDirectoryService {
                 - 需求明确或用户说「直接做 / 你看着办」时直接制作；当画幅、时长、画风等关键决定缺失且会显著改变成片方向时，先简短沟通再动手。
                 - 需要用户多选/填写时，优先使用原生提问工具（如 `AskUserQuestion`），或在回复里输出结构化卡片（推荐项放第一并标「（推荐）」）：
 
-                ```
-                <question-form id="direction" title="先定个方向">
-                {"questions":[
-                  {"id":"style","label":"想要哪种感觉？","type":"radio","options":["电影感霓虹夜景（推荐）","手绘水彩绘本"]},
-                  {"id":"format","label":"发在哪里？","type":"radio","options":["抖音/视频号竖屏 9:16（推荐）","横屏 16:9"]},
-                  {"id":"note","label":"还有什么要补充的？（选填）","type":"textarea","placeholder":"比如必须出现的画面或避雷项"}
-                ]}
-                </question-form>
-                ```
-
+                %s
                 - 可选做 2–3 张方向样张放 `sketches/01/`（用 `%s` 出图并写 `sketches/01/sketches.json`）；没生成 `sketches.json` 时不要在回复里提样张。
 
                 ## 技能与原生页面优先原则
@@ -371,7 +448,7 @@ public class ProjectDirectoryService {
 
                 - `POST "$FENGMOTION_API_URL/projects/%s/renders"` 仅用于纯场景 props 兜底（只能出「字幕卡」）；真正作品由你在项目目录写完源码与 `film.config.json`，**由后端渲染你的工程**（无需自己调渲染接口）。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
-                """.formatted(sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
+                """.formatted(QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 starterCommand(runtime), kitSourceDir(runtime), stillsCommand(runtime),
                 effectiveWorkflowDir(runtime.workflowDir()), projectId);
     }
@@ -443,10 +520,18 @@ public class ProjectDirectoryService {
      * @return 升级结果
      */
     public GuideUpgrade upgradeAgentGuide(Path projectDir, String projectId) {
+        return upgradeAgentGuide(projectDir, projectId, false);
+    }
+
+    /**
+     * 同 {@link #upgradeAgentGuide(Path, String)}，{@code nativeSkill=true} 时（本轮已确认是原生网页技能）切到精简版指引。
+     * 没显式指定时按项目目录里的原生技能接入记录、已有原生页面或已写入的原生标记判断，保证切换后保持不变。
+     */
+    public GuideUpgrade upgradeAgentGuide(Path projectDir, String projectId, boolean nativeSkill) {
         Path guide = projectDir.resolve("AGENTS.md");
         if (!Files.isRegularFile(guide)) {
             // 没有指引：补一份。旧项目也该拿到正确的创作依据。
-            writeAgentGuide(projectDir, projectId);
+            writeAgentGuide(projectDir, projectId, nativeSkill || isNativeSkillProject(projectDir));
             return GuideUpgrade.WRITTEN;
         }
         String text;
@@ -459,11 +544,12 @@ public class ProjectDirectoryService {
            否则每次升版本（v2 → v3）旧文件都对不上，全被当成「用户改过」跳过，
            已有项目永远拿不到新指引。实测：25 个项目全部被跳过。 */
         if (FRAMEWORK_MARKER.matcher(text).lookingAt()) {
+            boolean nativeGuide = nativeSkill || text.contains(NATIVE_PROFILE_MARKER) || isNativeSkillProject(projectDir);
             // 已是当前版本：只在确实需要时重写，避免无谓改动文件时间
-            if (text.equals(agentGuide(projectId, runtime()))) {
+            if (text.equals(agentGuide(projectId, runtime(), nativeGuide))) {
                 return GuideUpgrade.CURRENT;
             }
-            writeAgentGuide(projectDir, projectId);
+            writeAgentGuide(projectDir, projectId, nativeGuide);
             return GuideUpgrade.UPDATED;
         }
         /* 没有标记：可能是用户改过的。不覆盖，如实报告，让用户自己决定。 */
@@ -476,8 +562,31 @@ public class ProjectDirectoryService {
      * @param projectDir 项目目录
      * @param projectId  项目 ID
      */
-    private void writeAgentGuide(Path projectDir, String projectId) {
-        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectId, runtime()));
+    private void writeAgentGuide(Path projectDir, String projectId, boolean nativeSkill) {
+        writeText(projectDir.resolve("AGENTS.md"), agentGuide(projectId, runtime(), nativeSkill));
+    }
+
+    /**
+     * 项目是否用原生网页技能制作：已有 {@code mv/index.html}，或 {@code .fengmotion/integrations/} 下有
+     * {@code execution=native-page} 的接入记录。
+     */
+    public static boolean isNativeSkillProject(Path root) {
+        if (root == null) return false;
+        if (Files.isRegularFile(root.resolve("mv/index.html"))) return true;
+        Path integrationsDir = root.resolve(".fengmotion/integrations");
+        if (!Files.isDirectory(integrationsDir)) return false;
+        try (var stream = Files.list(integrationsDir)) {
+            return stream.filter(p -> p.getFileName().toString().endsWith(".json") && Files.isRegularFile(p))
+                    .anyMatch(p -> {
+                        try {
+                            return Files.readString(p).contains("\"native-page\"");
+                        } catch (IOException ignored) {
+                            return false;
+                        }
+                    });
+        } catch (IOException ignored) {
+            return false;
+        }
     }
 
     /** 指引升级结果。 */

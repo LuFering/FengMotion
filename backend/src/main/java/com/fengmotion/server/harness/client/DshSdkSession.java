@@ -40,6 +40,12 @@ public class DshSdkSession {
 
         default boolean collectAfterHandoff() { return false; }
 
+        /**
+         * 原生引擎刚拿到（或确认续接到）会话 ID 时回调，早于本轮结束。
+         * 调用方据此立即保存会话绑定：即使本轮随后失败或被停止，下一轮也能续接同一段上下文。
+         */
+        default void onNativeSession(String sessionId) { }
+
         default void onSessionTitle(String title) {
             // 默认忽略
         }

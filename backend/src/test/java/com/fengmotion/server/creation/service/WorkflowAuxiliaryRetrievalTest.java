@@ -21,8 +21,14 @@ class WorkflowAuxiliaryRetrievalTest {
   var index=mock(SemanticIndex.class);
   when(index.search(query,CreationReferenceService.DEFAULT_KINDS,CreationReferenceService.DEFAULT_LIMIT)).thenReturn(new RetrievalResult(RetrievalResult.Status.SUCCESS_WITH_HITS,query,List.of("skill"),List.of(new SemanticIndex.Hit("skill","paper-style",0,"纸张排版风格",.8))));
   String block=new CreationReferenceService(index).resolveCandidates(root,instruction);
-  assertTrue(block.contains("paper-style"));assertTrue(block.contains("library.mjs read"));assertTrue(block.contains("不替换主工作流"));
+  assertTrue(block.contains("paper-style"));assertTrue(block.contains("library.mjs read"));assertTrue(block.contains("不替代主工作流"));
   assertTrue(Files.isRegularFile(root.resolve(".fengmotion/tools/library.mjs")));
   assertTrue(SkillBrief.instructionBlock(plan).contains("不是辅助能力白名单"));
+ }
+ @Test void externalSkillFlowStillInstallsLibraryToolWithoutRetrieval(){
+  var index=mock(SemanticIndex.class);
+  new CreationReferenceService(index).ensureTool(root);
+  assertTrue(Files.isRegularFile(root.resolve(".fengmotion/tools/library.mjs")));
+  verifyNoInteractions(index);
  }
 }

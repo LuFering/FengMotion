@@ -137,12 +137,25 @@ test('applyProgressStreamEvent 按 SSE 增量事件拼接思考段、工具调�
   assert.equal(state?.toolCalls[0].isError, false)
 
   state = store.applyProgressStreamEvent(state, {
+    type: 'diagnostic',
+    requestId: 'req-1',
+    diagnosticKind: 'retry',
+    diagnosticDetail: 'stream disconnected - retrying (1/5)',
+  })
+  assert.equal(state?.activeActivity, 'diagnostic')
+  assert.equal(state?.activeDiagnosticKind, 'retry')
+  assert.equal(state?.activeDiagnosticDetail, 'stream disconnected - retrying (1/5)')
+  assert.equal(state?.diagnostics?.length, 1)
+
+  state = store.applyProgressStreamEvent(state, {
     type: 'text',
     requestId: 'req-1',
     delta: '已确认歌曲信息。',
   })
   assert.equal(state?.text, '已确认歌曲信息。')
   assert.equal(state?.activeActivity, 'text')
+  assert.equal(state?.activeDiagnosticDetail, null)
+  assert.equal(state?.diagnostics?.length, 1)
 
   state = store.applyProgressStreamEvent(state, { type: 'done', requestId: 'req-1' })
   assert.equal(state?.activeActivity, null)

@@ -23,6 +23,10 @@ function formatLiveAction(activity: ActiveCreationLiveActivity | null | undefine
     if (name === 'imagegeneration') return '正在生成视觉参考'
     return `正在调用 ${activity.activeToolName}`
   }
+  if (activity.activeActivity === 'diagnostic') {
+    const d = activity.activeDiagnosticDetail?.trim()
+    return d ? (d.length > 48 ? `${d.slice(0, 48)}…` : d) : '模型连接波动，正在自动重试'
+  }
   if (activity.activeActivity === 'thinking') return '正在规划构图与步骤'
   if (activity.activeActivity === 'text') return '正在整理阶段进展'
   return creationPhaseLabel(activity.phase)

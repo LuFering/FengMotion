@@ -387,20 +387,23 @@ public class ProjectCreationService {
     private CreateOutcome createThenRender(String projectId, String intent, JsonNode references, String previewImage, Long expectedVersion,
             String correction, String requestId, String sessionId, String userMessageId,
             com.fengmotion.server.harness.client.NativeHarnesses.Selection selection, boolean shotTimeline, CreateRequest draftRequest) {
-        boolean draftOnly = draftRequest != null;
+        boolean askOnly = draftRequest != null && draftRequest.askOnly();
+        boolean draftOnly = draftRequest != null && draftRequest.draftOnly();
+        boolean nonRenderMode = draftOnly || askOnly;
         if (selection != null) agent.validateSelection(selection);
         operations.acquire(projectId);
         try {
             if (requestId != null && !requestId.isBlank()) {
                 String requestHash = computeFingerprint(projectId, intent, references, previewImage, expectedVersion, correction);
                 if (shotTimeline) requestHash += "|film=" + ShotTimeline.FORMAT;
-                if (draftOnly) requestHash += "|output=draft";
+                if (askOnly) requestHash += "|output=ask";
+                else if (draftOnly) requestHash += "|output=draft";
                 if (draftOnly) requestHash += "|source=" + draftRequest.sourceHash() + "|target=" + draftRequest.target();
                 if (draftOnly && draftRequest.scope() != null) requestHash += "|scope=" + draftRequest.scope();
                 /* 来源技能步骤：步骤身份 / 接入修订 / 台账修订都进幂等指纹，同一 requestId 不能复用到别的步骤。 */
                 if (draftRequest != null && draftRequest.skillStepRun()) requestHash += "|skillStep=" + draftRequest.skillStep();
                 if (selection != null) requestHash += "|engine=" + selection.harness() + "|model=" + selection.model() + "|effort=" + selection.reasoningEffort();
-                String skillChoice = draftOnly && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get();
+                String skillChoice = nonRenderMode && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get();
                 if (skillChoice != null) requestHash += "|skill=" + skillChoice;
                 var existingTask = creationTasks.findByRequestId(requestId);
                 if (existingTask.isPresent()) {
@@ -409,7 +412,7 @@ public class ProjectCreationService {
                         throw new ApiException(HttpStatus.CONFLICT, "task_idempotency_conflict",
                                 "请求 ID 已用于不同创作任务");
                     }
-                    if(!draftOnly) {
+                    if(!nonRenderMode) {
                         var recovered=recoverRenderResult(projectId,requestId);
                         if(recovered.isPresent()) return recovered.get();
                     }
@@ -468,9 +471,9 @@ public class ProjectCreationService {
                 }
                 if (previewImage != null) CreateAgentRunner.previewImages(previewImage);
                 if (draftOnly) validateDraftRequest(projectId, draftRequest);
-                /* RC5：corrections.md 只记用户原话；时间段前缀、目标 JSON 是界面拼的，不是用户说的。 */
-                String saidCorrection = UserWords.said(correction);
-                if (saidCorrection != null && !saidCorrection.isBlank()) workflowProject.recordCorrection(projectId, saidCorrection, requestId);
+                /* RC5：corrections.md 只记用户原话；时间段前缀、目标 JSON 是界面拼的，不是用户说的。只提问轮次不写纠正。 */
+                String saidCorrection = askOnly ? null : UserWords.said(correction);
+                if (isRealCorrection(saidCorrection)) workflowProject.recordCorrection(projectId, saidCorrection, requestId);
                 return createUnlocked(projectId, intent, references, previewImage, requestId, sessionId, userMessageId, selection, shotTimeline, draftRequest);
             } catch (RuntimeException failure) {
                 if (requestId != null && !requestId.isBlank() && !com.fengmotion.server.project.service.SceneCommitVerifier.uncertain(failure)) {
@@ -566,6 +569,24 @@ public class ProjectCreationService {
 
     private record SavedReply(boolean saved, String messageId) { }
 
+    /** 「继续」「可以」「按推荐做」这类推进话术：不是纠正，记进去会被模型按「较新纠正优先」误读。 */
+    private static final java.util.regex.Pattern ACKNOWLEDGEMENT = java.util.regex.Pattern.compile(
+            "^(?:好的?|好呀|行|可以|没问题|ok|okay|继续|接着做|继续做|下一步|开始|开始吧|执行|就这样|确认|同意|都行|"
+            + "按推荐(?:的|方案)?(?:做|来)?|就按推荐|你看着办|你定|你来定|直接做)[。！!.~～\\s]*$",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 只把真正的纠正记进 corrections.md：结构化表单答案（如方向卡片）是对提问的回答，已在对话与 decisions 里；
+     * 单纯的推进话术也不是纠正。其余（「背景太暗」「女主换短发」）照常追加。
+     */
+    static boolean isRealCorrection(String said) {
+        if (said == null) return false;
+        String text = said.strip();
+        if (text.isEmpty()) return false;
+        if (text.startsWith("[form answers")) return false;
+        return !ACKNOWLEDGEMENT.matcher(text).matches();
+    }
+
     private boolean recordAssistantReplyToSession(String sessionId, String userMessageId, String requestId, String reply,
                                                   JsonNode render) {
         return recordAssistantReply(sessionId, userMessageId, requestId, reply, render).saved();
@@ -653,7 +674,9 @@ public class ProjectCreationService {
     private CreateOutcome createUnlocked(String projectId, String intent, JsonNode references, String previewImage, String requestId,
             String sessionId, String userMessageId, com.fengmotion.server.harness.client.NativeHarnesses.Selection selection,
             boolean shotTimeline, CreateRequest draftRequest) {
-        boolean draftOnly = draftRequest != null;
+        boolean askOnly = draftRequest != null && draftRequest.askOnly();
+        boolean draftOnly = draftRequest != null && draftRequest.draftOnly();
+        boolean nonRenderMode = draftOnly || askOnly;
         Project project = projects.findById(projectId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
         String rootPath = project.rootPath();
@@ -677,8 +700,8 @@ public class ProjectCreationService {
         /* RC1（第九轮 N-SK-FLOW）：回答提问卡的这一轮，前端会带上「整片工程修改」目标引用，references 不为空，
            上一轮（只提问、没写回工程）的上传附件就被整体丢掉 —— 音乐片静音的直接原因。
            续接 awaiting_info 时把上一轮的 upload 引用并进本轮（同一文件不重复），走同一条 prepare 复制进副本。 */
-        boolean continuing = previous != null && sameSession && CreateOutcome.AWAITING_INFO.equals(previous.state());
-        boolean carryPrevious = previous != null && sameSession && shouldCarryPreviousUploads(previous.state());
+        boolean continuing = !askOnly && previous != null && sameSession && CreateOutcome.AWAITING_INFO.equals(previous.state());
+        boolean carryPrevious = !askOnly && previous != null && sameSession && shouldCarryPreviousUploads(previous.state());
         int carriedUploads = 0;
         if (carryPrevious) {
             var carried = carryUploads(effectiveRefs, previous.references());
@@ -692,7 +715,7 @@ public class ProjectCreationService {
         /* RC5：系统拼的定位文字改写成白话（改动范围 / 被指的画面时间），不给 Agent 看裸 id 与「时长 Z 秒」。 */
         String instruction = UserWords.forAgent(intent);
         /* RC7：上一轮超时、改动留在了工作稿里：这一轮（多半是用户说「继续」）接着做，不要从头来。 */
-        if (previousTask != null && sameSession && "failed".equals(previousTask.status())
+        if (!askOnly && previousTask != null && sameSession && "failed".equals(previousTask.status())
                 && AgentFailure.keptMessage(previousTask.errorMessage())) {
             instruction = AgentFailure.CONTINUE_NOTE + (instruction == null ? "按已有要求继续" : instruction);
         }
@@ -725,17 +748,28 @@ public class ProjectCreationService {
         }
         String reply = null;
         try {
-            var sourceRequest = (draftOnly ? draftRequest : new CreateRequest(intent, references, previewImage,
+            var sourceRequest = (nonRenderMode ? draftRequest : new CreateRequest(intent, references, previewImage,
                     null, null, requestId, sessionId, userMessageId, selection == null ? null : selection.harness(),
                     selection == null ? null : selection.model(), selection == null ? null : selection.reasoningEffort()))
-                    .withSkill(draftOnly && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get())
+                    .withSkill(nonRenderMode && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get())
                     /* 步骤元数据全程保留在请求上（草稿作业按它校验「只做这一步」）。 */
                     .withSkillStep(draftOnly ? draftRequest.skillStep() : null);
             var agentResult = draftOnly && draftRequest.target() != null
                     ? sourceTargets.run(root, draftRequest, instruction, resources, agent, projectId)
                     : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
-                            draftOnly ? null : filmRenders::readMeta, draftOnly ? null : filmRenders::probeRenderable);
+                            nonRenderMode ? null : filmRenders::readMeta, nonRenderMode ? null : filmRenders::probeRenderable);
             reply = agentResult.reply();
+            if (askOnly) {
+                JsonNode skipped = renderConclusion("skipped", null, null, "只提问，未修改工程");
+                var savedReply = recordAssistantReply(sessionId, userMessageId, requestId, reply, skipped);
+                creationStates.write(root, creationStates.state(CreateOutcome.AWAITING_INFO,
+                        intent, reply, effectiveRefs, null, null, null, requestId, "awaiting_info", savedReply.saved()));
+                if (requestId != null && !requestId.isBlank()) {
+                    creationTasks.updateCompleted(requestId, CreateOutcome.AWAITING_INFO, "awaiting_info", reply, null, null, savedReply.saved());
+                }
+                return new CreateOutcome(CreateOutcome.AWAITING_INFO, reply, agentResult.elapsedMs(), null, null, null,
+                        resources.resolved(), null, 0, List.of(), agentResult.skill(), savedReply.messageId());
+            }
             // 新项目尚无入口也能正常追问；先判断是否改动，再校验可渲染性。
             if (endsAsAskRound(agentResult, draftOnly)) {
                 /* 只提问（或只做了方向样张）：样张挂在会话消息的结论上，刷新后照样显示；没有样张不写结论。 */
@@ -800,7 +834,7 @@ public class ProjectCreationService {
                     rendered.artifactPath(), rendered.version(), rendered.result(), resources.resolved(),
                     agentResult.checks(), agentResult.stillsUsed(), null, agentResult.skill(), savedReply.messageId());
         } catch (RuntimeException failure) {
-            if(!draftOnly) {
+            if(!nonRenderMode) {
                 try {
                     var recovered=recoverRenderResult(projectId,requestId);
                     if(recovered.isPresent()) {
@@ -840,7 +874,7 @@ public class ProjectCreationService {
                 String state = cancelled ? "cancelled" : "failed";
                 String note = cancelled
                         ? "制作已停止，此前产生的过程记录与已写入的工程更改均已保留。"
-                        : (!draftOnly && hasFinalReply
+                        : (!nonRenderMode && hasFinalReply
                             ? "出片失败：" + (failure.getMessage() == null ? "渲染没有完成" : failure.getMessage())
                             : "制作中途失败：" + (failure.getMessage() == null ? "执行未完成" : failure.getMessage()));
                 try {

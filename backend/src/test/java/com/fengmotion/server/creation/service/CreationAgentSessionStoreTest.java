@@ -72,6 +72,31 @@ class CreationAgentSessionStoreTest {
         assertEquals("继续，按推荐方案推进第 2 步", prompt);
         assertFalse(prompt.contains(DirectionContext.HEADING));
         assertFalse(prompt.contains("这是这部片的第一轮"));
+
+        var bigResources = new ResourceContextBuilder.ResourceContext(true, "拍点列表 408 拍……歌词全文 49 句……", List.of());
+        String unchangedPrompt = CreateAgentRunner.buildResumedInstruction(ps, bigResources, "", true);
+        assertTrue(unchangedPrompt.contains("resources-in-use.md"));
+        assertFalse(unchangedPrompt.contains("拍点列表 408 拍"), "未变化的续带资源不应在续轮重复倾倒全文");
+
+        String changedPrompt = CreateAgentRunner.buildResumedInstruction(ps, bigResources, "", false);
+        assertTrue(changedPrompt.contains("拍点列表 408 拍"), "新增或变更的资源仍应完整告知本轮");
+    }
+
+    @Test
+    void detectsUnchangedResourceBriefAcrossResumedTurns(@TempDir Path root) throws Exception {
+        var resources = new ResourceContextBuilder.ResourceContext(true, "- song.flac\n- lyrics.lrc", List.of());
+        assertFalse(CreateAgentRunner.isResourceBriefUnchanged(root, resources));
+        Files.writeString(root.resolve("resources-in-use.md"), """
+                # 本次使用的资源
+
+                用户在这一轮创作里明确指定的资源与用途。改动工程时必须遵守这些用途。
+
+                - song.flac
+                - lyrics.lrc
+                """);
+        assertTrue(CreateAgentRunner.isResourceBriefUnchanged(root, resources));
+        var updated = new ResourceContextBuilder.ResourceContext(true, "- song.flac\n- cover.png", List.of());
+        assertFalse(CreateAgentRunner.isResourceBriefUnchanged(root, updated));
     }
 
     @Test
@@ -99,5 +124,17 @@ class CreationAgentSessionStoreTest {
         var validated = SkillStepProgress.validate(workspace, integration, false);
         assertNotNull(validated);
         assertEquals("s2-style", validated.path("stepId").asText());
+    }
+
+    @Test
+    void bindingsAreKeptPerHarnessSoSwitchingEnginesBackRestoresContext(@TempDir Path root) {
+        Path cwd = root.toAbsolutePath().normalize();
+        CreationAgentSessionStore.save(root, "chat-x", "codex", cwd, "thr-codex");
+        CreationAgentSessionStore.save(root, "chat-x", "claude", cwd, "cl-1");
+        assertEquals("thr-codex", CreationAgentSessionStore.find(root, "chat-x", "codex", cwd).orElseThrow().nativeSessionId());
+        assertEquals("cl-1", CreationAgentSessionStore.find(root, "chat-x", "claude", cwd).orElseThrow().nativeSessionId());
+        CreationAgentSessionStore.clear(root, "chat-x");
+        assertTrue(CreationAgentSessionStore.find(root, "chat-x", "codex", cwd).isEmpty());
+        assertTrue(CreationAgentSessionStore.find(root, "chat-x", "claude", cwd).isEmpty());
     }
 }

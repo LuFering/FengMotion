@@ -73,13 +73,21 @@ public final class SpeechBrief {
      * @return 缩进两格的若干行；不需要描述时为空串
      */
     static String describe(SpeechTranscript t, CaptionFiles.Written files, String kind) {
+        return describe(t, files, kind, false);
+    }
+
+    /**
+     * 描述一条附件里的人声 / 字幕。
+     * {@code nativePage=true} 时用于原生 HTML/Canvas 技能，不注入 Remotion 的 {@code @remotion/captions} 与 {@code useVideoConfig()} 指令。
+     */
+    static String describe(SpeechTranscript t, CaptionFiles.Written files, String kind, boolean nativePage) {
         if (t == null) return "";
         List<String> lines = new ArrayList<>();
         String source = "audio".equals(kind) ? "这段音频" : "这个视频的音轨";
         switch (t.status() == null ? "" : t.status()) {
             case "ok" -> {
                 if (!t.hasCaptions()) return "";
-                describeCaptions(t, files, source, lines);
+                describeCaptions(t, files, source, lines, nativePage);
             }
             case "no_speech" -> {
                 if ("audio".equals(kind)) {
@@ -102,7 +110,7 @@ public final class SpeechBrief {
     }
 
     private static void describeCaptions(SpeechTranscript t, CaptionFiles.Written files, String source,
-                                         List<String> lines) {
+                                         List<String> lines, boolean nativePage) {
         int captions = t.captions().size();
         List<SpeechTranscript.Sentence> sentences = t.sentences() == null ? List.of() : t.sentences();
         if (userSrt(t)) {
@@ -118,14 +126,19 @@ public final class SpeechBrief {
         String text = truncate(t.text());
         if (text != null && !text.isEmpty()) lines.add("全文：" + text);
         if (files != null) {
-            String json = staticPath(files.jsonPath());
-            String srt = staticPath(files.srtPath());
-            lines.add("字幕文件（已放好，不要移动或改写）：" + files.jsonPath() + " 是 @remotion/captions 的 Caption[]"
-                    + "（{text,startMs,endMs,timestampMs,confidence}），可直接交给 createTikTokStyleCaptions()；"
-                    + files.srtPath() + " 是句子级 SRT（只认 SRT 的 skill / 工具用它，可用 @remotion/captions 的 parseSrt 读）");
-            lines.add("读取：public/ 不在打包图里，不能 import；用 staticFile 取：const r = await fetch(staticFile('" + json
-                    + "')); const captions = await r.json();（放在 useEffect 里，配合 delayRender / continueRender，"
-                    + "渲染与实时预览都可用）；SRT 同理 staticFile('" + srt + "')");
+            if (nativePage) {
+                lines.add("字幕文件（已放好，不要移动或改写）：" + files.srtPath() + "（句子级 SRT）与 "
+                        + files.jsonPath() + "（毫秒时间轴 JSON），按当前原生技能脚本直接读取。");
+            } else {
+                String json = staticPath(files.jsonPath());
+                String srt = staticPath(files.srtPath());
+                lines.add("字幕文件（已放好，不要移动或改写）：" + files.jsonPath() + " 是 @remotion/captions 的 Caption[]"
+                        + "（{text,startMs,endMs,timestampMs,confidence}），可直接交给 createTikTokStyleCaptions()；"
+                        + files.srtPath() + " 是句子级 SRT（只认 SRT 的 skill / 工具用它，可用 @remotion/captions 的 parseSrt 读）");
+                lines.add("读取：public/ 不在打包图里，不能 import；用 staticFile 取：const r = await fetch(staticFile('" + json
+                        + "')); const captions = await r.json();（放在 useEffect 里，配合 delayRender / continueRender，"
+                        + "渲染与实时预览都可用）；SRT 同理 staticFile('" + srt + "')");
+            }
         }
         StringBuilder listed = new StringBuilder("句子（秒）：");
         int shown = Math.min(MAX_LISTED_SENTENCES, sentences.size());
@@ -136,8 +149,12 @@ public final class SpeechBrief {
         }
         if (sentences.size() > shown) listed.append(" …（共 ").append(sentences.size()).append(" 句，其余见字幕文件）");
         lines.add(listed.toString());
-        lines.add("用法：时间换帧号用 Math.round(ms / 1000 * fps)（fps 取 useVideoConfig().fps）；"
-                + "推镜头、关键词卡、切换放在句子边界；剪掉句间停顿时要同步平移后面所有字幕时间");
+        if (nativePage) {
+            lines.add("用法：推镜头、关键词卡与切换对齐到上述句子边界秒数；剪掉句间停顿时同步平移后续字幕时间。");
+        } else {
+            lines.add("用法：时间换帧号用 Math.round(ms / 1000 * fps)（fps 取 useVideoConfig().fps）；"
+                    + "推镜头、关键词卡、切换放在句子边界；剪掉句间停顿时要同步平移后面所有字幕时间");
+        }
     }
 
     private static String staticPath(String relative) {

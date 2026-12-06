@@ -61,9 +61,28 @@ public class CreationSessionBridge implements CreationSessionAccess {
                                        com.fasterxml.jackson.databind.JsonNode toolCalls,
                                        String reasoning,
                                        com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
-        String key = "idem-reply-" + (userMessageId != null && !userMessageId.isBlank() ? userMessageId : requestId);
-        var sent = chatMessages.send(sessionId,
-                new CreateChatMessageRequest(reply, null, null, ChatMessage.ROLE_ASSISTANT, userMessageId), key);
+        boolean failedAttempt = render != null
+                && ("failed".equals(render.path("state").asText()) || "cancelled".equals(render.path("state").asText()));
+        String primaryKey = (failedAttempt && requestId != null && !requestId.isBlank())
+                ? "idem-reply-attempt-" + requestId
+                : "idem-reply-" + (userMessageId != null && !userMessageId.isBlank() ? userMessageId : requestId);
+        var req = new CreateChatMessageRequest(reply, null, null, ChatMessage.ROLE_ASSISTANT, userMessageId);
+        ChatMessageService.Sent sent;
+        try {
+            sent = chatMessages.send(sessionId, req, primaryKey);
+        } catch (ApiException conflict) {
+            // 历史库中旧失败轮次若已占用 idem-reply-{userMessageId}，重试新请求按 requestId 独立落盘，不丢回复。
+            if ("idempotency_conflict".equals(conflict.getCode()) && requestId != null && !requestId.isBlank()) {
+                String fallbackKey = "idem-reply-req-" + requestId;
+                if (!fallbackKey.equals(primaryKey)) {
+                    sent = chatMessages.send(sessionId, req, fallbackKey);
+                } else {
+                    throw conflict;
+                }
+            } else {
+                throw conflict;
+            }
+        }
         if (sent != null && sent.message() != null) {
             if (render != null) {
                 messages.updateRender(sent.message().id(), render);

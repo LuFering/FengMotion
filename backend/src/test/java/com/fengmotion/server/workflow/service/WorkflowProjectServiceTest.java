@@ -237,6 +237,20 @@ class WorkflowProjectServiceTest {
         assertTrue(Files.isRegularFile(root.resolve("prompt-first/tools/init-project.mjs")));
     }
 
+    @Test
+    @DisplayName("原生技能项目：删掉从没写过的通用导演模板，动过的保留")
+    void removesOnlyUntouchedGenericDrafts(@org.junit.jupiter.api.io.TempDir Path project) throws Exception {
+        var runner = new WorkflowToolRunner();
+        Path templates = runner.resolveWorkflowRoot().resolve("prompt-first/templates");
+        Files.copy(templates.resolve("lookdev-brief.md"), project.resolve("lookdev-brief.md"));
+        Files.copy(templates.resolve("quality-bar.md"), project.resolve("quality-bar.md"));
+        Files.writeString(project.resolve("film-plan.md"), "agent 已经写过的导演处理");
+        var removed = runner.removeUntouchedGenericDrafts(project);
+        assertEquals(java.util.List.of("lookdev-brief.md", "quality-bar.md"), removed);
+        assertFalse(Files.exists(project.resolve("lookdev-brief.md")));
+        assertTrue(Files.isRegularFile(project.resolve("film-plan.md")), "写过的工作稿必须保留");
+    }
+
     private static int occurrences(String text, String needle) {
         int count = 0;
         for (int at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length())) count++;

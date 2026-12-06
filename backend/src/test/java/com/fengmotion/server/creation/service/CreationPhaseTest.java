@@ -65,4 +65,20 @@ class CreationPhaseTest {
         listener.onToolCall("1", "write", "{}");
         assertEquals("开始\n", text.toString());
     }
+
+    @Test
+    @DisplayName("监听器将底层重试/压缩诊断转发给 ActivitySink，且异常不影响主流程")
+    void listenerForwardsDiagnostics() {
+        List<String> diags = new ArrayList<>();
+        var sink = new CreateAgentRunner.ActivitySink() {
+            @Override public void onThinking(String text) { }
+            @Override public void onToolCall(String callId, String name, String arguments) { }
+            @Override public void onToolResult(String callId, boolean isError) { }
+            @Override public void onDiagnostic(String kind, String detail) { diags.add(kind + ":" + detail); }
+        };
+        var listener = new CreateAgentRunner.ProgressListener(text -> { }, null, sink);
+        listener.onDiagnostic("retry", "stream disconnected");
+        listener.onDiagnostic("compaction", "已压缩");
+        assertEquals(List.of("retry:stream disconnected", "compaction:已压缩"), diags);
+    }
 }

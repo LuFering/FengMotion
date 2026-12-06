@@ -116,18 +116,50 @@ const creationPosts = () => studio.called('http.post')
 const modifyDraft = (over = {}) => ({ intentAction: 'modify', ...over })
 const target = (version) => ({ version, versionSeries: 'scene', versionConfirmed: true, scope: 'selection', label: '第 2 段', intentAction: 'modify' })
 
-/* ── 普通提问 ───────────────────────────────────────────────── */
+/* ── 统一单轨：只提问（outputMode='ask'）与无项目回退 ───────────── */
 
-test('普通提问：消息落库后起回复流，不发起创作', async () => {
+test('项目会话只提问：统一走 creation-jobs（outputMode=ask），不再分流到普通回复流', async () => {
   const { args } = makeArgs({ draft: { intentAction: 'query' } })
   await sendAndWait(args, '这一版节奏怎么样？')
   assert.equal(userWrites(args).length, 1)
-  assert.equal(creationPosts().length, 0)
-  assert.equal(args.startServerReply.calls.length, 1)
-  assert.ok(args.servedRef.has('u-1'), '起流前先登记，避免重复起流')
-  assert.equal(args.chat.appendMessage.calls[0][0].id, 'u-1')
+  assert.equal(creationPosts().length, 1)
+  assert.equal(creationPosts()[0][2].outputMode, 'ask')
+  assert.equal(args.startServerReply.calls.length, 0)
   assert.equal(args.idemKeyRef.current, null, '发送结束清掉幂等键')
   assert.equal(args.setSendError.value, null)
+})
+
+test('无项目归属会话只提问：仍回退普通回复流', async () => {
+  const { args, sid } = makeArgs({
+    draft: { intentAction: 'query' },
+    activeThread: { id: 'unbound-s', projectId: null, origin: 'server', messages: [] },
+  })
+  args.activeThread.id = sid
+  await sendAndWait(args, '普通聊个问题')
+  assert.equal(userWrites(args).length, 1)
+  assert.equal(creationPosts().length, 0)
+  assert.equal(args.startServerReply.calls.length, 1)
+})
+
+test('项目会话失败后重试：复用已落库用户消息，走同一条 creation-jobs 引擎并换新 requestId', async () => {
+  const { args } = makeArgs({
+    messages: [
+      {
+        id: 'u-prev',
+        role: 'user',
+        text: '按雨夜霓虹做画风样图',
+        references: [{ id: 'ref-target-p1', role: 'target', kind: 'project', projectId: 'p1', label: '整片工程修改', action: 'workflow_modify' }],
+      },
+      { id: 'ai-fail', role: 'ai', text: '半截', taskId: 'u-prev' },
+    ],
+  })
+  mount(args).retryLastRound()
+  await args.setSubmitting.done
+  assert.equal(userWrites(args).length, 0, '重试不得重复写入用户消息')
+  assert.equal(creationPosts().length, 1, '重试必须走统一 creation-jobs 引擎')
+  assert.equal(creationPosts()[0][2].userMessageId, 'u-prev')
+  assert.equal(creationPosts()[0][2].outputMode, 'draft')
+  assert.equal(args.startServerReply.calls.length, 0, '重试不得掉进普通对话流')
 })
 
 /* ── 基准版本核对（confirmBaseVersion） ─────────────────────── */

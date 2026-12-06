@@ -78,14 +78,49 @@ for line in sys.stdin:
 """);
         var progress = new StringBuilder();
         var tools = new ArrayList<String>();
+        var diagnostics = new ArrayList<String>();
         var listener = new Listener(progress) {
             @Override public void onToolCall(String id, String n, String a) { tools.add(n + ":" + a); }
+            @Override public void onDiagnostic(String kind, String detail) { diagnostics.add(kind + ":" + detail); }
         };
         try {
             assertEquals("render ready", harness.runCreation(new NativeHarnesses.Selection("codex", "a", "high"), dir,
                     "make a film", List.of(), listener, Duration.ofSeconds(5), process -> {}));
             assertEquals("正在处理画面。", progress.toString(), "阶段说明仍保留在过程流，最终回复不再重放全文");
             assertTrue(tools.contains("imageView:styles/diorama.png"), "Codex imageView 审图事件应透传到工具流");
+        } finally {
+            harness.shutdownPools();
+        }
+    }
+
+    @Test void codexForwardsWillRetryTerminalErrorAndContextCompaction() throws Exception {
+        var harness = adapter("codex", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method')
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/start': print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-diag'}}}),flush=True)
+ if m=='turn/start':
+  print(json.dumps({'id':f['id'],'result':{'turn':{'id':'turn-diag'}}}),flush=True)
+  print(json.dumps({'method':'error','params':{'threadId':'thr-diag','turnId':'turn-diag','willRetry':True,'error':{'message':'upstream lost','additionalDetails':'stream disconnected (1/5)'}}}),flush=True)
+  print(json.dumps({'method':'error','params':{'threadId':'thr-diag','turnId':'turn-diag','willRetry':False,'error':{'message':'quota exceeded'}}}),flush=True)
+  print(json.dumps({'method':'item/started','params':{'threadId':'thr-diag','item':{'type':'contextCompaction','id':'cmp-1'}}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'threadId':'thr-diag','item':{'type':'contextCompaction','id':'cmp-1'}}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'threadId':'thr-diag','item':{'type':'agentMessage','id':'m1','phase':'final_answer','text':'ok'}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'threadId':'thr-diag','turn':{'id':'turn-diag','status':'completed'}}}),flush=True)
+""");
+        var diags = new ArrayList<String>();
+        var listener = new Listener(new StringBuilder()) {
+            @Override public void onDiagnostic(String kind, String detail) { diags.add(kind + ":" + detail); }
+        };
+        try {
+            assertEquals("ok", harness.runCreation(new NativeHarnesses.Selection("codex", "a", "high"), dir,
+                    "test", List.of(), listener, Duration.ofSeconds(5), process -> {}));
+            assertTrue(diags.contains("retry:stream disconnected (1/5)"), "willRetry=true 应优先取 additionalDetails 并透传为 retry：" + diags);
+            assertTrue(diags.contains("interrupted:quota exceeded"), "willRetry=false 不应误报为 retry，而应记为 interrupted：" + diags);
+            assertTrue(diags.stream().anyMatch(d -> d.equals("compaction:正在自动压缩整理上下文…")), "item/started contextCompaction 应透传：" + diags);
+            assertTrue(diags.stream().anyMatch(d -> d.equals("compaction:上下文已自动压缩整理，继续当前任务。")), "item/completed contextCompaction 应透传：" + diags);
         } finally {
             harness.shutdownPools();
         }
@@ -270,7 +305,10 @@ for line in sys.stdin:
  if f.get('type')=='user':
   txt=f['message']['content'][0]['text']
   if has_resume and res_id=='cl-bad':
-   print(json.dumps({'type':'result','is_error':True,'result':'session expired'}),flush=True)
+   print(json.dumps({'type':'result','is_error':True,'result':'No conversation found with session ID: cl-bad'}),flush=True)
+   break
+  if has_resume and res_id=='cl-midturn':
+   print(json.dumps({'type':'result','is_error':True,'result':'API Error: 529 overloaded after 80 minutes'}),flush=True)
    break
   sid=res_id if has_resume else 'cl-new-1'
   print(json.dumps({'type':'assistant','session_id':sid,'message':{'content':[{'type':'text','text':'cl:'+txt}]}}),flush=True)
@@ -287,6 +325,12 @@ for line in sys.stdin:
         assertFalse(clFallback.resumed());
         assertEquals("cl-new-1", clFallback.sessionId());
         assertEquals("cl:回退上下文", clFallback.answer());
+
+        // 轮内失败（不是会话不存在）：如实报错，绝不带着首轮完整包装开新会话把整轮重做一遍
+        var midTurn = assertThrows(java.io.IOException.class, () -> claude.runCreationSession(
+                new NativeHarnesses.Selection("claude", "sonnet", null), dir, "继续", "回退上下文", List.of(),
+                new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}, "cl-midturn"));
+        assertTrue(midTurn.getMessage().contains("529"));
         codex.shutdownPools();
     }
 
@@ -458,5 +502,178 @@ for line in sys.stdin:
         public void onAssistantMessage(String t,String r) { }
         public void onTurnEnded(boolean f,String r) { }
         public void onIdle() { }
+    }
+
+    @Test
+    void codexAppServerDisablesProactiveMultiAgentLikeT3Code() {
+        assertEquals("app-server", NativeHarnesses.CODEX_APP_SERVER_ARGS.getFirst());
+        assertTrue(NativeHarnesses.CODEX_APP_SERVER_ARGS.contains("features.multi_agent=false"));
+        assertTrue(NativeHarnesses.CODEX_APP_SERVER_ARGS.contains("features.multi_agent_v2=false"));
+    }
+
+    @Test void codexResumeHandlesArchivedClosingAndActiveWriterLikeT3Code() throws Exception {
+        Path state = dir.resolve("closing-count");
+        var codex = adapter("codex", """
+import sys,json,os
+state=%s
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/unarchive': open(state+'.unarchived','w').write('1'); print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='thread/resume':
+  t=p.get('threadId'); assert p.get('excludeTurns') is True
+  if t=='thr-archived' and not os.path.exists(state+'.unarchived'):
+   print(json.dumps({'id':f['id'],'error':{'code':-32600,'message':'session thr-archived is archived; run codex unarchive'}}),flush=True)
+  elif t=='thr-closing':
+   n=int(open(state).read()) if os.path.exists(state) else 0
+   open(state,'w').write(str(n+1))
+   if n<2: print(json.dumps({'id':f['id'],'error':{'code':-32600,'message':'thread thr-closing is closing'}}),flush=True)
+   else: print(json.dumps({'id':f['id'],'result':{'thread':{'id':t}}}),flush=True)
+  elif t=='thr-busy':
+   print(json.dumps({'id':f['id'],'error':{'code':-32600,'message':'thread thr-busy already has an active writer'}}),flush=True)
+  else:
+   print(json.dumps({'id':f['id'],'result':{'thread':{'id':t}}}),flush=True)
+ if m=='thread/start': print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-fresh'}}}),flush=True)
+ if m=='turn/start':
+  cm=p.get('collaborationMode',{})
+  print(json.dumps({'method':'item/completed','params':{'item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'mode:'+cm.get('mode','none')}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'turn':{'status':'completed'}}}),flush=True)
+""".formatted("'" + state.toString().replace("'", "") + "'"));
+        var sel = new NativeHarnesses.Selection("codex", "a", null);
+        var archived = codex.runCreationSession(sel, dir, "继续", "全量", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(10), p -> {}, "thr-archived");
+        assertTrue(archived.resumed(), "已归档线程应先 unarchive 再续接，而不是开新线程");
+        assertEquals("thr-archived", archived.sessionId());
+        assertEquals("mode:default", archived.answer(), "制作轮必须显式下发 collaborationMode=default");
+
+        var closing = codex.runCreationSession(sel, dir, "继续", "全量", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(15), p -> {}, "thr-closing");
+        assertTrue(closing.resumed(), "线程正在关闭时应等待重试，而不是丢掉整段会话");
+
+        var busy = assertThrows(java.io.IOException.class, () -> codex.runCreationSession(sel, dir, "继续", "全量", List.of(),
+                new Listener(new StringBuilder()), Duration.ofSeconds(10), p -> {}, "thr-busy"));
+        assertTrue(busy.getMessage().contains("其他客户端占用"));
+        codex.shutdownPools();
+    }
+
+    @Test void codexRetriesServerOverloadedTurnWithBackoff() throws Exception {
+        Path state = dir.resolve("overload-count");
+        var codex = adapter("codex", """
+import sys,json,os
+state=%s
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/start': print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr'}}}),flush=True)
+ if m=='turn/start':
+  n=int(open(state).read()) if os.path.exists(state) else 0
+  open(state,'w').write(str(n+1))
+  if n==0:
+   print(json.dumps({'method':'turn/completed','params':{'threadId':'thr','turn':{'id':'t1','status':'failed','error':{'message':'overloaded','codexErrorInfo':'serverOverloaded'}}}}),flush=True)
+  else:
+   print(json.dumps({'method':'item/completed','params':{'threadId':'thr','item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'done'}}}),flush=True)
+   print(json.dumps({'method':'turn/completed','params':{'threadId':'thr','turn':{'id':'t2','status':'completed'}}}),flush=True)
+""".formatted("'" + state.toString().replace("'", "") + "'"));
+        List<String> diags = new ArrayList<>();
+        var listener = new Listener(new StringBuilder()) {
+            @Override public void onDiagnostic(String kind, String detail) { diags.add(kind + ":" + detail); }
+        };
+        var result = codex.runCreationSession(new NativeHarnesses.Selection("codex", "a", null), dir, "做", "做", List.of(),
+                listener, Duration.ofSeconds(15), p -> {}, null);
+        assertEquals("done", result.answer());
+        assertEquals("2", Files.readString(state));
+        assertTrue(diags.stream().anyMatch(d -> d.startsWith("retry:上游容量不足")));
+        codex.shutdownPools();
+    }
+
+    @Test void codexResumeErrorClassificationMatchesT3() {
+        assertEquals(NativeHarnesses.CodexResumeError.ARCHIVED, NativeHarnesses.classifyCodexResumeError("session abc is archived"));
+        assertEquals(NativeHarnesses.CodexResumeError.CLOSING, NativeHarnesses.classifyCodexResumeError("thread abc is closing"));
+        assertEquals(NativeHarnesses.CodexResumeError.ACTIVE_WRITER, NativeHarnesses.classifyCodexResumeError("thread abc already has an active writer"));
+        assertEquals(NativeHarnesses.CodexResumeError.NOT_FOUND, NativeHarnesses.classifyCodexResumeError("thread not found: abc"));
+        assertTrue(NativeHarnesses.isClaudeResumeUnavailable("No conversation found with session ID: x"));
+        assertFalse(NativeHarnesses.isClaudeResumeUnavailable("API Error: 529 overloaded"));
+        assertEquals(600_000L, NativeHarnesses.PROVIDER_RETRY_BUDGET_MS);
+        assertEquals(10_000L, ActiveProcessRegistry.DEFAULT_GRACE_MS);
+    }
+
+    @Test void claudeFinalAnswerIsOnlyTheLastMessageAndEffortDowngradeIsReported() throws Exception {
+        var claude = adapter("claude", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line)
+ if f.get('type')=='control_request':
+  print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':f['request_id'],'response':{'models':[{'value':'sonnet','resolvedModel':'sonnet','supportedEffortLevels':['low','high']}]}}}),flush=True)
+ if f.get('type')=='user':
+  print(json.dumps({'type':'assistant','session_id':'s1','message':{'content':[{'type':'text','text':'先读技能说明'}]}}),flush=True)
+  print(json.dumps({'type':'assistant','session_id':'s1','message':{'content':[{'type':'text','text':'样图做好了'}]}}),flush=True)
+  print(json.dumps({'type':'result','session_id':'s1','is_error':False,'result':'样图做好了'}),flush=True)
+""");
+        List<String> diags = new ArrayList<>();
+        var listener = new Listener(new StringBuilder()) {
+            @Override public void onDiagnostic(String kind, String detail) { diags.add(kind + ":" + detail); }
+        };
+        var res = claude.runCreationSession(new NativeHarnesses.Selection("claude", "sonnet", "max"), dir, "做", "做", List.of(),
+                listener, Duration.ofSeconds(5), p -> {}, null);
+        assertEquals("样图做好了", res.answer(), "最终回复只取最后一条助手消息，阶段说明不再拼进去");
+        assertTrue(diags.stream().anyMatch(d -> d.startsWith("effort:") && d.contains("high")), "推理强度被降档时要告诉用户");
+        claude.shutdownPools();
+    }
+
+    @Test void runningTurnAcceptsSteeringForCodexAndClaudeLikeT3Code() throws Exception {
+        var codex = adapter("codex", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/start': print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr'}}}),flush=True)
+ if m=='turn/start': print(json.dumps({'method':'turn/started','params':{'threadId':'thr','turn':{'id':'turn-1'}}}),flush=True)
+ if m=='turn/steer':
+  assert p['expectedTurnId']=='turn-1' and p['threadId']=='thr'
+  txt=p['input'][0]['text']
+  print(json.dumps({'id':f['id'],'result':{'turnId':'turn-1'}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'threadId':'thr','item':{'type':'agentMessage','id':'m','phase':'final_answer','text':'steered:'+txt}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'threadId':'thr','turn':{'id':'turn-1','status':'completed'}}}),flush=True)
+""");
+        var codexResult = runAndSteer(codex, new NativeHarnesses.Selection("codex", "a", null), "steer-codex", "别磨样图了，先给我看");
+        assertEquals("steered:别磨样图了，先给我看", codexResult.answer());
+        assertFalse(ActiveSteering.isRegistered("steer-codex"), "回合结束后注销插话入口");
+        codex.shutdownPools();
+
+        var claude = adapter("claude", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line)
+ if f.get('type')=='control_request' and f['request'].get('subtype')=='initialize':
+  print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':f['request_id'],'response':{'models':[{'value':'sonnet','resolvedModel':'sonnet','supportedEffortLevels':['medium']}]}}}),flush=True)
+ if f.get('type')=='user' and f.get('priority')=='next':
+  txt=f['message']['content'][0]['text']
+  print(json.dumps({'type':'assistant','session_id':'s1','message':{'content':[{'type':'text','text':'steered:'+txt}]}}),flush=True)
+  print(json.dumps({'type':'result','session_id':'s1','is_error':False,'result':'steered:'+txt}),flush=True)
+""");
+        var claudeResult = runAndSteer(claude, new NativeHarnesses.Selection("claude", "sonnet", null), "steer-claude", "改成竖屏");
+        assertEquals("steered:改成竖屏", claudeResult.answer());
+        claude.shutdownPools();
+        assertFalse(ActiveSteering.steer("steer-none", "没有运行中的回合"));
+    }
+
+    private NativeHarnesses.RunResult runAndSteer(NativeHarnesses harness, NativeHarnesses.Selection sel, String requestId, String text) throws Exception {
+        var future = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return harness.runCreationSession(sel, dir, "开始做", "开始做", List.of(), new Listener(new StringBuilder()),
+                        Duration.ofSeconds(15), p -> {}, null, requestId);
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
+        });
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        boolean delivered = false;
+        while (!delivered && System.nanoTime() < deadline) {
+            try { delivered = ActiveSteering.steer(requestId, text); } catch (java.io.IOException notYet) { delivered = false; }
+            if (!delivered) Thread.sleep(50);
+        }
+        assertTrue(delivered, "运行中的回合应能收到插话");
+        return future.get(15, java.util.concurrent.TimeUnit.SECONDS);
     }
 }

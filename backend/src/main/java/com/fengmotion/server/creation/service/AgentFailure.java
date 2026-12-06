@@ -48,6 +48,10 @@ public final class AgentFailure {
     public static ApiException from(Exception failure, boolean started, long timeoutSeconds) {
         String raw = failure == null || failure.getMessage() == null ? "" : failure.getMessage();
         String lower = raw.toLowerCase(Locale.ROOT);
+        /* 上游重试预算耗尽：不是「做太久」的超时，而是连接一直没恢复；如实说明，按普通中途出错处理（工作稿照常保留）。 */
+        if (raw.contains("上游连接持续中断")) {
+            return new ApiException(HttpStatus.BAD_GATEWAY, FAILED, raw, Map.of("reason", "provider_retry_stalled"));
+        }
         if (raw.contains("超时") || lower.contains("timeout") || lower.contains("timed out")) {
             return new ApiException(HttpStatus.GATEWAY_TIMEOUT, TIMEOUT,
                     "这一轮制作做了 " + duration(timeoutSeconds) + "还没做完，已经停下。", Map.of("reason", "timeout"));

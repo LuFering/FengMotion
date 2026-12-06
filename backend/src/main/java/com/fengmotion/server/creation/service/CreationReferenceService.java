@@ -176,24 +176,13 @@ public class CreationReferenceService {
     }
 
     static boolean isNativePageProject(Path root) {
-        if (root == null) return false;
-        if (Files.isRegularFile(root.resolve("mv/index.html"))) return true;
-        Path integrationsDir = root.resolve(".fengmotion/integrations");
-        if (!Files.isDirectory(integrationsDir)) return false;
-        try (var stream = Files.list(integrationsDir)) {
-            return stream.filter(p -> p.getFileName().toString().endsWith(".json") && Files.isRegularFile(p))
-                    .anyMatch(p -> {
-                        try {
-                            String raw = Files.readString(p);
-                            return raw.contains("\"native-page\"");
-                        } catch (IOException ignored) {
-                            return false;
-                        }
-                    });
-        } catch (IOException ignored) {
-            return false;
-        }
+        return com.fengmotion.server.project.service.ProjectDirectoryService.isNativeSkillProject(root);
     }
+    /** 只安装 `.fengmotion/tools/library.mjs`，不做检索：外部技能流程跳过召回时，技能说明里仍可按需调用该工具。 */
+    void ensureTool(Path root) {
+        installTool(root);
+    }
+
     private void installTool(Path root) {
         try {
             Path dir=root.resolve(".fengmotion/tools");

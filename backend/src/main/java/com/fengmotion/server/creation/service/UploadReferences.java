@@ -511,7 +511,14 @@ public class UploadReferences {
             sb.append("  只读文件：").append(placed.relativePath()).append("（").append(facts)
               .append("）。它作为参考/资料保存，不直接进入成片画面；可由技能脚本直接读取分析\n");
         }
-        String beats = BeatBrief.describe(upload.beats(), "audio".equals(upload.kind()));
+        if (nativePage) {
+            /* 原生网页技能（如 music-mv）自带听歌 / 分析脚本（analyze_song.py 等），平台不替它分析，也不要求「以平台为准」：
+               只交代事实——文件在哪、歌词时间轴在哪；后端测的节拍只作为可选参考文件留在磁盘上（对齐 T3 Code 不做预处理）。
+               实测：写「卡点以此为准」会让模型用后端的 5 段响度粗分覆盖技能自己按音色和和声分出的十几段结构。 */
+            describeNativeFacts(sb, placed);
+            return sb.toString().stripTrailing();
+        }
+        String beats = BeatBrief.describe(upload.beats(), "audio".equals(upload.kind()), nativePage);
         if (!beats.isEmpty()) {
             sb.append(beats).append('\n');
             if (staticPath != null && upload.inFilm() && upload.beats().beatsAvailable()) {
@@ -525,7 +532,7 @@ public class UploadReferences {
                 sb.append('\n');
             }
         }
-        String speech = SpeechBrief.describe(upload.speech(), placed.captions(), upload.kind());
+        String speech = SpeechBrief.describe(upload.speech(), placed.captions(), upload.kind(), nativePage);
         if (!speech.isEmpty()) sb.append(speech).append('\n');
         String stem = stemOf(Path.of(placed.relativePath()).getFileName().toString());
         if (placed.captions() != null && placed.captions().jsonPath() != null && placed.captions().jsonPath().startsWith("public/")) {
@@ -553,6 +560,28 @@ public class UploadReferences {
             sb.append('\n');
         }
         return sb.toString().stripTrailing();
+    }
+
+    /** 原生技能的上传说明：只有平台事实，不替技能做分析、不贴拍点与歌词全文。 */
+    private static void describeNativeFacts(StringBuilder sb, Placed placed) {
+        Pending upload = placed.upload();
+        String stem = stemOf(Path.of(placed.relativePath()).getFileName().toString());
+        if ("subtitle".equals(upload.kind()) && upload.speech() != null && upload.speech().hasCaptions()) {
+            int count = upload.speech().captions().size();
+            String kind = USER_LRC_MODEL.equals(upload.speech().model()) ? "LRC" : "SRT";
+            sb.append("  用户提供的歌词时间轴（").append(kind).append("，").append(count).append(" 句，时间与文字以它为准，不要改动、不要另行转写）；")
+              .append("已同步为项目根目录 `lyrics.srt`");
+            if (!upload.wordLines().isEmpty()) sb.append(" 与逐字时间 `lyrics-words.json`");
+            sb.append("\n");
+            return;
+        }
+        if (upload.speech() != null && upload.speech().hasCaptions() && placed.captions() != null && placed.captions().srtPath() != null) {
+            sb.append("  平台转写出的人声字幕（仅供参考，可能有误）：").append(placed.captions().srtPath()).append('\n');
+        }
+        if (upload.beats() != null && upload.beats().beatsAvailable() && upload.inFilm()) {
+            sb.append("  平台另测了一份节拍数据，仅作可选参考：").append(BeatFiles.relativePath(stem))
+              .append("（毫秒；技能自带分析工具时以技能的分析为准）\n");
+        }
     }
 
     static ResourceContextBuilder.ResolvedResource resolved(Placed placed) {

@@ -3,7 +3,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Link04, Target01 } from '@untitledui/icons'
 import '@/features/chat/styles/components/target-pill.css'
 import type { TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
-import { resolveSendPlan, describeSendPlan, selectedComposeMode } from '@/features/chat/model/sendPlan'
+import { resolveSendPlan, describeSendPlan } from '@/features/chat/model/sendPlan'
 import { formatMediaTime, formatTenths } from '@/shared/lib/time'
 
 export interface TargetSummaryPillProps {
@@ -88,7 +88,6 @@ export function TargetSummaryPill({
   onRemoveTarget,
   onClearRange,
   onResetScope,
-  onIntentChange,
   draftIntent,
   continuationScopeMode,
   hasProject = true,
@@ -125,10 +124,6 @@ export function TargetSummaryPill({
     isServerSession,
   })
   const planCopy = describeSendPlan(plan)
-  /* 按钮高亮反映**用户的选择**，与发送判定同一个函数（selectedComposeMode）：
-     只有两态 —— 修改工程（缺省，高亮）/ 只提问（显式选择）。
-     blocked 状态下用户选的仍是修改，只是缺条件发不出去，所以仍高亮「修改工程」。 */
-  const selectedIntent: 'modify' | 'query' = selectedComposeMode(targetSnapshot, draftIntent) === 'ask' ? 'query' : 'modify'
 
   // 综合从 targetSnapshot 或独立 props 获取有效数据
   const effectiveVersion = targetSnapshot?.version ?? (version !== undefined && version !== null ? Number(version) : null)
@@ -246,6 +241,13 @@ export function TargetSummaryPill({
       : `移除目标（移除后${afterRemoveCopy.label}）`
   const isCustomized = Boolean(effectiveRange || hasBbox || effectiveScope !== 'project' || isHistorical)
 
+  /* 单轨统一模型（对标 T3 Code）：不再展示「修改工程 | 只提问」双轨切换栏，
+     也没有「整片 · 尚无版本」这类默认常驻噪音胶囊——仅在用户明确圈定了时间段/画面区域、
+     命中历史版本过期提醒、或处于拦截态（缺项目/未保存会话）时才按需显示紧凑目标胶囊。 */
+  if (!isCustomized && plan.kind !== 'blocked') {
+    return null
+  }
+
   const handleRemoveClick = (e: React.MouseEvent) => {
     e.stopPropagation()
     // 带有明确选区或为过期历史目标时，点击移除触发明确提示：将转为全片/全局修改
@@ -264,23 +266,17 @@ export function TargetSummaryPill({
     }
   }
 
-  const intentOptions: { value: 'modify' | 'query'; label: string; title: string }[] = [
-    { value: 'modify', label: '修改工程', title: '发送时会真实修改视频工程' },
-    { value: 'query', label: '只提问', title: '只在对话里回答，不修改视频工程' },
-  ]
   const toneOf = planCopy.tone
-  const rangeText = plan.kind !== 'modify'
-    ? (effectiveRange || hasBbox ? '仅作为提问参考，不修改工程' : '不修改工程')
-    : effectiveRange
-      ? `${fmtClock(effectiveRange.start)} – ${fmtClock(effectiveRange.end)}`
-      : effectiveScope === 'project'
-        ? '整片工程'
-        : '当前画面'
+  const rangeText = effectiveRange
+    ? `${fmtClock(effectiveRange.start)} – ${fmtClock(effectiveRange.end)}`
+    : effectiveScope === 'project'
+      ? '整片工程'
+      : '当前画面'
 
   return (
     <div className={`wb-target-pill-wrap tp${layoutMode === 'normal' ? ' tp--normal' : ''}`} ref={wrapRef}>
-      <div className="tp-bar" role="group" aria-label="这条消息怎么发">
-        {/* 目标胶囊：写清这次发送的去向；点开看基准版本与范围 */}
+      <div className="tp-bar" role="group" aria-label="当前引用目标">
+        {/* 局部目标 / 历史版本提醒胶囊：点开查看基准版本与范围 */}
         <div className="wb-target-pill tp-target" data-historical={isHistorical || undefined}>
           <button
             type="button"
@@ -297,7 +293,7 @@ export function TargetSummaryPill({
           {isCustomized && (
             confirmRemoveGlobal ? (
               <span className="tp-confirm" role="group" aria-label="确认移除目标">
-                <span>{afterRemove.kind === 'modify' ? '转为整片？' : '移除目标？'}</span>
+                <span>转为整片？</span>
                 <button type="button" className="tp-confirm-yes" onClick={handleRemoveClick}>确认</button>
                 <button type="button" className="tp-confirm-no" onClick={(e) => { e.stopPropagation(); setConfirmRemoveGlobal(false) }}>取消</button>
               </span>
@@ -308,35 +304,6 @@ export function TargetSummaryPill({
             )
           )}
         </div>
-
-        {/* 意图切换：同一件事的两个互斥选项，用 radiogroup 语义 ——
-            看不到颜色的人也要能知道这句话发出去会不会改工程。总有一个高亮（缺省修改工程）。 */}
-        {onIntentChange && (
-          <div role="radiogroup" aria-label="这条消息的作用" className="tp-seg" data-value={selectedIntent ?? undefined}>
-            {intentOptions.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={selectedIntent === o.value}
-                tabIndex={selectedIntent === o.value ? 0 : -1}
-                className="tp-seg-item"
-                data-intent={o.value}
-                title={o.title}
-                onClick={() => onIntentChange(o.value)}
-                onKeyDown={(event) => {
-                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                  event.preventDefault()
-                  const next = event.key === 'Home' ? 'modify' : event.key === 'End' ? 'query' : selectedIntent === 'modify' ? 'query' : 'modify'
-                  onIntentChange(next)
-                  event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-intent="${next}"]`)?.focus()
-                }}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {expanded && (

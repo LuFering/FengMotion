@@ -57,7 +57,7 @@ export interface ConversationComposerSeatProps {
   submit: (text?: string) => void
   submitting: boolean
   /** 本会话有创作任务在跑：发送键换成停止，停止接创作任务的取消 */
-  creationRun?: { stop: () => void; stopping: boolean } | null
+  creationRun?: { stop: () => void; stopping: boolean; steer?: (text: string) => Promise<boolean> } | null
   /** 浮在输入席上缘的内容（「回到最新」圆钮）：跟着输入席的实际高度走，不会压到目标条 */
   overlay?: ReactNode
 }
@@ -96,6 +96,23 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
     setQueuedPrompts(rest)
     submit(next.text)
   }, [isTurnRunning, submitting, stopping, projectPending, needsSession, queuePausedByStop, queuedPrompts, submit])
+
+  const [steering, setSteering] = useState(false)
+  /* 立即插话（对齐 T3 Code steer）：直接送进正在执行的回合；没送达就退回排队，不丢这句话 */
+  const steerPrompt = async (raw: string) => {
+    const clean = raw.trim()
+    if (!clean || !creationRun?.steer || steering) return
+    setSteering(true)
+    try {
+      const delivered = await creationRun.steer(clean)
+      if (delivered) sessionDraft.updateDraft({ text: '' })
+      else enqueuePrompt(clean)
+    } catch {
+      enqueuePrompt(clean)
+    } finally {
+      setSteering(false)
+    }
+  }
 
   const enqueuePrompt = (raw: string) => {
     const clean = raw.trim()
@@ -165,9 +182,7 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           松手添加附件（音频 / 歌词 .lrc·.srt / 图片 / 视频 / 文档）
         </div>
       )}
-      {/* 始终显示：用户在看到输入框时就该知道这句话发出去会走哪条路。
-          显示内容由 resolveSendPlan 决定，与真实发送是同一个判定 ——
-          不再「有目标才显示」，也不再让组件默认值把普通对话画成修改工程。 */}
+      {/* 仅在选中局部目标、历史版本过期或拦截态时按需展示目标胶囊（不再常驻「整片 · 尚无版本 | 修改工程 | 只提问」双轨条）。 */}
       {activeThread ? (
         <TargetSummaryPill
           layoutMode="normal"
@@ -189,16 +204,6 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           /* 工程版本读不到时传 null + unconfirmed，让胶囊降级措辞 */
           stageLeadVersion={stageLeadVersion}
           versionUnconfirmed={stageLeadVersion === null}
-          onIntentChange={(intent) => {
-            /* 与工作台同一套写入：意图既进目标快照，也独立存一份，
-               免得某天这里的目标被清空后意图跟着丢失。 */
-            sessionDraft.updateDraft({
-              intentAction: intent,
-              ...(sessionDraft.draft.targetSnapshot
-                ? { targetSnapshot: { ...sessionDraft.draft.targetSnapshot, intentAction: intent } }
-                : {}),
-            })
-          }}
           onRemoveTarget={() => sessionDraft.updateDraft({ targetSnapshot: null })}
           onViewLead={() => {
             if (activeThread?.projectId) {
@@ -248,7 +253,28 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
         >
           {isTurnRunning && sessionDraft.draft.text.trim().length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ opacity: 0.75 }}>本轮正在运行，可将当前输入加入待发队列，完成后自动发送</span>
+              <span style={{ opacity: 0.75 }}>本轮正在运行：可立即插话让 AI 马上看到，或排队到本轮结束后发送</span>
+              {creationRun?.steer && (
+                <button
+                  type="button"
+                  disabled={steering}
+                  onClick={() => { void steerPrompt(sessionDraft.draft.text) }}
+                  style={{
+                    padding: '2px 9px',
+                    borderRadius: 999,
+                    border: '1px solid rgba(255,255,255,0.28)',
+                    background: 'rgba(255,255,255,0.16)',
+                    color: 'inherit',
+                    cursor: steering ? 'default' : 'pointer',
+                    opacity: steering ? 0.6 : 1,
+                    fontSize: 11,
+                    flexShrink: 0,
+                    marginLeft: 'auto',
+                  }}
+                >
+                  {steering ? '插话中…' : '立即插话'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => enqueuePrompt(sessionDraft.draft.text)}

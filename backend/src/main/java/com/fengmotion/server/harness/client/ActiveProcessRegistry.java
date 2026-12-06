@@ -19,7 +19,11 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 public final class ActiveProcessRegistry {
-    private static final long DEFAULT_GRACE_MS = 1_200L;
+    /**
+     * 协议级中断后等待引擎自行收尾的时长（对齐 T3 Code CODEX_STOP_CONFIRM_TIMEOUT_MS = 10s）。
+     * 太短会在 Codex 还没把线程落盘时就强杀，下一轮续接撞上「thread is closing」而丢掉整段会话。
+     */
+    static final long DEFAULT_GRACE_MS = 10_000L;
 
     private static final class Entry {
         final Runnable gracefulCancel;

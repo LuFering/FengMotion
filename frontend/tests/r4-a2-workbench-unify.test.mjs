@@ -50,12 +50,16 @@ test('历史消息 render：rendered / edited / failed 读入，skipped 与缺�
   assert.equal(turn.renderMeta({ version: 2 }), 'v2')
 })
 
-test('工作台提问分支复用对话页回复流，不再自写一套', () => {
+test('工作台提问分支收编进统一 creation-jobs 单轨，且前端不再渲染双轨「修改工程 | 只提问」切换栏', () => {
   const wb = src('features/workbench/hooks/submit/useWorkbenchSubmit.ts')
-  assert.match(wb, /startReplyStream\(/)
+  assert.match(wb, /submitCreation\(/)
+  assert.doesNotMatch(wb, /startReplyStream\(/)
   assert.doesNotMatch(wb, /chat\.stream\(/)
   assert.doesNotMatch(wb, /已就「/)
-  assert.match(src('features/chat/hooks/reply/useServerReply.ts'), /startReplyStream\(/)
+  const pill = src('features/chat/components/TargetSummaryPill.tsx')
+  assert.doesNotMatch(pill, /tp-seg/)
+  assert.doesNotMatch(pill, /label:\s*'修改工程'/)
+  assert.match(pill, /if\s*\(!isCustomized && plan\.kind !== 'blocked'\)\s*\{\s*return null/)
 })
 
 test('输入框：程序化写入不算用户输入，重建以外部草稿为准；线程中间不再常驻用量条', () => {

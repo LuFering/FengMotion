@@ -86,5 +86,9 @@ test('元信息缺项不补 0；阶段文案只认真实阶段；回合 key 两�
     { phase: 'tool', label: 'bash', arguments: '{"command":"python3 check_env.py"}' },
   )
   assert.deepEqual(m.creationLiveAgentPhase({ activeActivity: 'thinking' }), { phase: 'thinking' })
+  assert.deepEqual(
+    m.creationLiveAgentPhase({ activeActivity: 'diagnostic', activeDiagnosticKind: 'retry', activeDiagnosticDetail: 'falling back to HTTP' }),
+    { phase: 'diagnostic', label: 'falling back to HTTP' },
+  )
   assert.equal(m.creationLiveAgentPhase({ activeActivity: 'text' }), null)
 })

@@ -287,11 +287,8 @@ public final class SkillBrief {
         }
         out.append("\n以上是本轮主流程选择，不是辅助能力白名单。组件、动画、风格与分析技能仍可通过 `.fengmotion/tools/library.mjs` 检索、读取和组合；")
                 .append("借鉴辅助技能不改变主流程绑定，不必为每个辅助技能重新创建项目工作流。\n")
-                .append("技能原文在 `.fengmotion/skills/` 下，只读，导入包保留原有目录结构和共享依赖。原生 HTML/Canvas/GSAP 技能按 AGENTS.md 的原生影片分支保留页面、模板与工具，")
-                .append("制作源码放 `src/native/`，运行页面放 `public/native/`；其他组件按现有工程结构放进 `src/`。")
-                .append("技能写的「工具目录」就是它自己的目录，「输出目录 / 工作区」就是本项目根目录（不要另建 `宣传片/` 这类子目录，")
-                .append("它要求写的需求确认、调研笔记等 .md 直接写在项目根目录，下一轮还能读到）。")
-                .append("技能的假设与本项目不一致时，按 AGENTS.md「按技能做时的约定」翻译。\n");
+                .append("技能原文在 `.fengmotion/skills/` 下，只读。原生 HTML/Canvas/GSAP 技能保留其原生目录结构、页面模板与自带脚本；")
+                .append("技能写的「工具目录」就是它自己的目录，「输出目录 / 工作区」就是本项目根目录（不要另建子目录，笔记与产物直接落在项目根目录以便续轮读取）。\n");
         return out.toString();
     }
 

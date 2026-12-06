@@ -75,6 +75,29 @@ class CreationSessionBridgeTest {
         verify(messages, times(1)).updateRender(anyString(), any());
     }
 
+    @Test void failedAttemptUsesPerRequestIdempotencyKeyAndRetryConflictFallsBackToRequestKey() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var failedRender = mapper.readTree("{\"state\":\"failed\",\"message\":\"403\"}");
+        Instant now = Instant.parse("2026-12-04T08:03:44Z");
+        var failedMsg = new ChatMessage("reply-fail", "session", 2, ChatMessage.ROLE_ASSISTANT, "半截文本", null, null, null, null, now);
+        when(replies.send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-attempt-req1")))
+                .thenReturn(new ChatMessageService.Sent(failedMsg, null));
+
+        String failId = bridge.saveReplyReturningId("session", "message", "req1", "半截文本", failedRender, null, null, null);
+        assertEquals("reply-fail", failId);
+        verify(replies).send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-attempt-req1"));
+
+        var okMsg = new ChatMessage("reply-ok", "session", 3, ChatMessage.ROLE_ASSISTANT, "完整回复", null, null, null, null, now);
+        when(replies.send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-message")))
+                .thenThrow(new ApiException(org.springframework.http.HttpStatus.CONFLICT, "idempotency_conflict", "幂等键已用于不同请求"));
+        when(replies.send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-req-req2")))
+                .thenReturn(new ChatMessageService.Sent(okMsg, null));
+
+        String okId = bridge.saveReplyReturningId("session", "message", "req2", "完整回复", null, null, null, null);
+        assertEquals("reply-ok", okId);
+        verify(replies).send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-req-req2"));
+    }
+
     private void seed(String project, String messageSession, String role) {
         Instant now = Instant.parse("2026-11-19T00:00:00Z");
         when(sessions.findById("session")).thenReturn(Optional.of(new ChatSession("session", project, "会话", now, now)));

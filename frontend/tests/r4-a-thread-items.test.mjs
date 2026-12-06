@@ -55,3 +55,20 @@ test('只提问的创作轮（无回复无结论）不合成空条目', () => {
   const idle = { ...running, running: false, phase: null }
   assert.deepEqual(keys(m.buildThreadItems([u('u1')], () => idle, synth)), ['user:u1'])
 })
+
+test('失败后重试同一条用户消息：旧失败回复保留为历史（turn=null），新运行条目追加在下方', () => {
+  const retryRunning = { ...running, requestId: 'r2' }
+  const items = m.buildThreadItems([u('u1'), a('fail-1', 'u1', '半截输出')], (id) => (id === 'u1' ? retryRunning : null), synth)
+  assert.deepEqual(keys(items), ['user:u1', 'ai:turn:u1', 'ai:turn:u1:run:r2*'])
+  assert.equal(items[1].turn, null)
+  assert.equal(items[2].turn.requestId, 'r2')
+  assert.equal(items[2].m.streaming, true)
+})
+
+test('重试成功后同轮存在旧失败与新成功两条回复：最新回合仅挂在最后一条回复上', () => {
+  const retryDone = { ...done, requestId: 'r2' }
+  const items = m.buildThreadItems([u('u1'), a('fail-1', 'u1', '半截输出'), a('ok-2', 'u1', '做好了')], (id) => (id === 'u1' ? retryDone : null), synth)
+  assert.deepEqual(keys(items), ['user:u1', 'ai:turn:u1', 'ai:ok-2'])
+  assert.equal(items[1].turn, null)
+  assert.equal(items[2].turn.requestId, 'r2')
+})

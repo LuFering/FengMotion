@@ -716,14 +716,16 @@ public class SkillWorkflowService {
 
             String now = Instant.now().toString();
             String safeReqId = (requestId == null || requestId.isBlank()) ? "natural-" + System.currentTimeMillis() : requestId.strip();
-            // 自然对话推进到后续步骤时，把此前仍停留在 pending/awaiting_confirmation/needs_input 的前置步骤记为已完成
+            // 自然对话推进到后续步骤时收拢前置步骤：有过产物的记为已完成（natural-chat），从没产出过的记为跳过，
+            // 不把没做过的步骤（例如没给参考视频时的「照参考学风格」）谎报成已确认完成。
             for (int i = 0; i < targetIdx; i++) {
                 ObjectNode prev = (ObjectNode) ledger.path("steps").get(i);
                 String prevState = prev.path("state").asText(Status.PENDING);
                 if (!Status.COMPLETED.equals(prevState)) {
+                    boolean produced = prev.path("artifacts").isArray() && !prev.path("artifacts").isEmpty();
                     prev.put("state", Status.COMPLETED);
                     prev.put("confirmedAt", now);
-                    prev.put("confirmedVia", "natural-chat");
+                    prev.put("confirmedVia", produced ? "natural-chat" : "skipped");
                 }
             }
 
@@ -1203,7 +1205,7 @@ public class SkillWorkflowService {
                 .append("1. **本步骤指令优先级高于项目根目录 `AGENTS.md` 中的单轮/Remotion 通用规则**：`AGENTS.md` 里「同一轮做到出片」的说法不适用于本多步流程；")
                 .append("只做这一步，绝不推进后续步骤，也不要在原生页面技能里白建用不上的 Remotion 模板文件。\n")
                 .append("2. **不要**通过平台接口提交 FengMotion 正式成片版本或替用户出片——正式成片仍由用户在实时工作台显式发起。")
-                .append("本步自己导出的 mp4 / 试片只作为供审核的成果文件，不是正式版本；进入整片搭建/最终步骤时须确保项目 `film.config.json` 与 `src/` 渲染入口桥接完整，便于工作台直接预览与出片。\n")
+                .append("本步自己导出的 mp4 / 试片作为成果文件登记；技能最终配好音的成片由用户在工作台决定是否直接登记为版本。\n")
                 .append("3. 做完后必须写 `.fengmotion/skill-progress.json`：{\"integrationRevision\":").append(revision)
                 .append(",\"stepId\":\"").append(step.path("id").asText())
                 .append("\",\"state\":\"ready\",\"artifacts\":[\"项目相对路径\", ...]}；artifacts 只写这一步真实写出、服务器可读到的文件。\n")
@@ -1211,11 +1213,7 @@ public class SkillWorkflowService {
                 .append("服务器会保留这些中间成果在工作台展示给用户，并等待用户回复或点击继续，不会误判为整步完成。\n")
                 .append("5. 若原文条件下的某一步确实不适用于本项目，写 state \"skipped\" 并给出 \"skippedReason\"（引用原文依据），")
                 .append("并把说明写成 `.md` 文件放进 artifacts——没有依据的空答复不算完成。\n")
-                .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n")
-                .append("7. **视觉/样图/场景制作必先查库与审美底线**：本步若涉及方向样图、画风设计、角色设定、分镜构图或编写画面代码，")
-                .append("动手前必须先执行 `node .fengmotion/tools/library.mjs search --kinds capability,skill --query \"<中英文题材与风格关键词>\"` 检索已有风格与动效配方，")
-                .append("并用 `library.mjs read`（含 `--path` 精读 `demo/` 下的实际渲染源码/Shader，不能只看 `STYLE.md` 文字）精读至少 1–2 个高匹配条目后再动笔（禁止画完再补刷记录）；")
-                .append("代码绘制优先采用电影感中近景/特写/前景景深构图并充分利用 WebGL / Three.js / Shader / 高精细分层矢量，方向样图每张最多聚焦打磨 2–3 轮，严禁交付矩形大衣积木人、火柴棍腿、悬空剪影、等宽火柴盒楼群或翻车草图，也不要在 `brief.md` 或回复中写入本机用户目录绝对路径。\n");
+                .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n");
         return out.toString();
     }
 
@@ -1338,7 +1336,7 @@ public class SkillWorkflowService {
                 Path projectRoot = root(projectId);
                 if (!java.nio.file.Files.isRegularFile(projectRoot.resolve(com.fengmotion.server.project.service.ProjectFilmConfig.FILE_NAME))) {
                     canRender = false;
-                    renderReadyReason = "所有步骤已完成，但项目尚未生成可渲染的 film.config.json 工程配置；请先补齐平台渲染桥接再出片";
+                    renderReadyReason = "所有步骤已完成；技能自己交付的成片可在工作台「更多」里直接登记为版本（需要平台重新出片时才要 film.config.json）";
                 } else if (lastSourceHash != null && !lastSourceHash.equals(contentHash(projectRoot))) {
                     canRender = false;
                     renderReadyReason = "最后一步完成后工作稿发生过改动，请重跑或确认受影响步骤后再出片";

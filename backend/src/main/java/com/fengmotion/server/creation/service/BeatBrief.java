@@ -61,10 +61,18 @@ public final class BeatBrief {
      * @return 缩进两格的若干行，末尾无换行；无内容时为空串
      */
     static String describe(AudioBeatAnalysis analysis, boolean audioPurpose) {
+        return describe(analysis, audioPurpose, false);
+    }
+
+    /**
+     * 描述一条音频的节拍。
+     * {@code nativePage=true} 时用于原生 HTML/Canvas 技能，不注入 Remotion 的 {@code useVideoConfig().fps} 写法。
+     */
+    static String describe(AudioBeatAnalysis analysis, boolean audioPurpose, boolean nativePage) {
         if (analysis == null) return "";
         List<String> lines = new ArrayList<>();
         switch (analysis.status() == null ? "" : analysis.status()) {
-            case "ok" -> describeBeats(analysis, lines, audioPurpose);
+            case "ok" -> describeBeats(analysis, lines, audioPurpose, nativePage);
             case "no_beat" -> {
                 if (!audioPurpose) return "";
                 lines.add("节拍：系统分析这段音频后没有检测到稳定节拍（" + reason(analysis) + "）。"
@@ -85,7 +93,7 @@ public final class BeatBrief {
         return sb.toString().stripTrailing();
     }
 
-    private static void describeBeats(AudioBeatAnalysis a, List<String> lines, boolean audioPurpose) {
+    private static void describeBeats(AudioBeatAnalysis a, List<String> lines, boolean audioPurpose, boolean nativePage) {
         List<Long> beats = a.beatsMs();
         double interval = a.beatIntervalMs() == null ? 60000.0 / a.bpm() : a.beatIntervalMs();
         String source = audioPurpose ? "这段音频" : "这个视频的音轨";
@@ -122,16 +130,21 @@ public final class BeatBrief {
         }
         double framesPerBeat = interval * EXAMPLE_FPS / 1000;
         long rounded = Math.round(framesPerBeat);
-        lines.add("帧换算：每拍 " + (Math.abs(framesPerBeat - rounded) < 0.05 ? rounded + " 帧"
+        if (!nativePage) lines.add("帧换算：每拍 " + (Math.abs(framesPerBeat - rounded) < 0.05 ? rounded + " 帧"
                 : "约 " + String.format(Locale.ROOT, "%.1f", framesPerBeat) + " 帧（不是整数，逐拍取整）")
                 + " @" + EXAMPLE_FPS + "fps；工程 fps 不同时按实际 fps 换算");
         addSegments(a, lines);
         if ("low".equals(a.confidence())) {
             lines.add("注意：节拍置信度低，拍点可能不准；只把最重要的切换对齐到重拍，其余不要强行卡点。");
         }
-        lines.add("用法：切换、出字、重音动作放在拍点所在帧上，重要切换放在重拍上；"
-                + "把上面的秒数写成常量数组，用 Math.round(beatSec * fps) 换成帧号（fps 取 useVideoConfig().fps），"
-                + "不要用固定帧数累加，避免漂移。");
+        if (nativePage) {
+            lines.add("用法：切换、出字、重音动作对齐到上述秒数拍点，重要切换放在重拍上；"
+                    + "按页面当前时间 t（秒）或逐拍数组直接定位，不要用固定步长累加，避免漂移。");
+        } else {
+            lines.add("用法：切换、出字、重音动作放在拍点所在帧上，重要切换放在重拍上；"
+                    + "把上面的秒数写成常量数组，用 Math.round(beatSec * fps) 换成帧号（fps 取 useVideoConfig().fps），"
+                    + "不要用固定帧数累加，避免漂移。");
+        }
     }
 
     private static void addSegments(AudioBeatAnalysis a, List<String> lines) {

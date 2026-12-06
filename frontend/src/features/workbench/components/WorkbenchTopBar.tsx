@@ -89,6 +89,8 @@ export interface WorkbenchTopBarProps {
    * null = 不知道（成片模式读不到工作稿），不显示。
    */
   draft?: { dirty: boolean; busy: boolean; onRender: () => void } | null
+  /** 原生技能自己交付的成片（如 mv-r1.mp4）：可直接登记为版本，不经平台重渲 */
+  skillFilms?: { items: { path: string }[]; busy: boolean; onRegister: (path: string) => void } | null
 
   projectName: string
   projectDuration: number
@@ -119,7 +121,7 @@ export function WorkbenchTopBar({
   viewedPreview, deliverableLead, projectVersionNumber, projectVersionAuthoritative, projectVersionVisual,
   availableVisuals, previewReady, liveFrame = false, comparison, comparablePair, elementInspector, live,
   onReferenceFrame, capturing = false, onRegionHint, onSaveFrame, overlayGuides, onToggleOverlayGuide, immersive, onToggleImmersive,
-  onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, exportTarget = null, viewSwitchElement,
+  onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, exportTarget = null, viewSwitchElement, skillFilms = null,
   aiModifyTargetCapability, draft, projectName, projectDuration, timelineFps, mediaElement, currentTime,
   onResetLayout, onOpenBrief, sceneEdit, stepBack, workflowMenu,
 }: WorkbenchTopBarProps) {
@@ -326,6 +328,18 @@ export function WorkbenchTopBar({
                       <span>下载成片文件</span>
                       <small className="wb-topbar-menu-why">{EXPORT_DISABLED}</small>
                     </DropdownMenuItem>
+                  )}
+                  {skillFilms && skillFilms.items.length > 0 && (
+                    <>
+                      {skillFilms.items.slice(0, 3).map((item) => (
+                        <DropdownMenuItem key={item.path} className="wb-topbar-menu-item" disabled={skillFilms.busy}
+                                          onClick={() => skillFilms.onRegister(item.path)}>
+                          <span>登记技能成片为版本</span>
+                          <small className="wb-topbar-menu-why">{item.path}</small>
+                        </DropdownMenuItem>
+                      ))}
+                      <DropdownMenuSeparator />
+                    </>
                   )}
                   {sceneEdit && (compact || !sceneEdit.allowed) && (
                     <DropdownMenuItem className="wb-topbar-menu-item" disabled={!sceneEdit.allowed} onClick={sceneEdit.onOpen}>

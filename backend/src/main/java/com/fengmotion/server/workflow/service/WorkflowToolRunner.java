@@ -225,6 +225,36 @@ public class WorkflowToolRunner {
         return root;
     }
 
+    /** Remotion 导演工作稿：对原生网页技能项目无用（技能有自己的 song.md / storyboard.md 等笔记）。 */
+    static final List<String> GENERIC_DRAFTS = List.of("lookdev-brief.md", "film-plan.md", "quality-bar.md");
+
+    /**
+     * 删掉项目里仍与模板一字不差的通用导演工作稿（原生网页技能项目用）。
+     *
+     * <p>只删「从没被写过」的模板副本：用户或 agent 动过的文件一律保留。找不到模板目录时什么都不做。</p>
+     *
+     * @return 删掉的文件名
+     */
+    public List<String> removeUntouchedGenericDrafts(Path projectDir) {
+        Path root = resolveWorkflowRoot();
+        if (root == null || projectDir == null) return List.of();
+        Path templates = root.resolve("prompt-first").resolve("templates");
+        List<String> removed = new ArrayList<>();
+        for (String name : GENERIC_DRAFTS) {
+            Path draft = projectDir.resolve(name);
+            Path template = templates.resolve(name);
+            try {
+                if (!Files.isRegularFile(draft, java.nio.file.LinkOption.NOFOLLOW_LINKS) || !Files.isRegularFile(template)) continue;
+                if (Files.mismatch(draft, template) != -1L) continue;
+                Files.delete(draft);
+                removed.add(name);
+            } catch (IOException ignored) {
+                // 删不掉只是多留一个没人读的模板，不影响创作
+            }
+        }
+        return List.copyOf(removed);
+    }
+
     /**
      * 静默删除临时文件。
      *

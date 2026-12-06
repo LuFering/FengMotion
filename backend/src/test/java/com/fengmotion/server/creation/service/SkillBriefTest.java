@@ -84,6 +84,7 @@ class SkillBriefTest {
         assertTrue(block.contains(SkillBrief.USED_FILE));
         /* 第九轮 N-FE-A：提问轮也要回报，否则首轮看不到「本轮按哪个技能」 */
         assertTrue(block.contains("这一轮只提问、出样帧、不改工程也要写"));
+        assertFalse(block.contains("制作源码放 `src/native/`，运行页面放 `public/native/`"), "不应以硬路径规范与原生技能自带目录冲突");
     }
 
     @Test

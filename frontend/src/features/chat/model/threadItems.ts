@@ -28,28 +28,55 @@ export function buildThreadItems<M extends ThreadMessageLike>(
 ): ThreadItem<M>[] {
   const items: ThreadItem<M>[] = []
   let currentUser: M | null = null
-  let answered = false
+  let roundAiIndices: number[] = []
   const closeRound = () => {
-    if (!currentUser || answered) return
+    if (!currentUser) return
     const turn = turnOf(currentUser.id)
-    if (turn && (turn.running || turn.reply || turn.outcome)) {
-      items.push({ kind: 'ai', key: turnKey(currentUser.id), m: synth(turn, currentUser), userMessageId: currentUser.id, turn, synthetic: true })
+    if (roundAiIndices.length === 0) {
+      if (turn && (turn.running || turn.reply || turn.outcome)) {
+        items.push({ kind: 'ai', key: turnKey(currentUser.id), m: synth(turn, currentUser), userMessageId: currentUser.id, turn, synthetic: true })
+      }
+      return
+    }
+    if (turn?.running) {
+      /* 重试同一条用户消息且此前已有失败/停止记录：保留历史记录不动（turn=null），在末尾追加新的运行中条目。 */
+      for (const idx of roundAiIndices) {
+        const entry = items[idx]
+        if (entry?.kind === 'ai') entry.turn = null
+      }
+      items.push({
+        kind: 'ai',
+        key: `${turnKey(currentUser.id)}:run:${turn.requestId}`,
+        m: synth(turn, currentUser),
+        userMessageId: currentUser.id,
+        turn,
+        synthetic: true,
+      })
+      return
+    }
+    /* 同一轮有多条历史回复（例如旧失败 + 新成功）：只把最新回合状态挂到最后一条回复上，旧记录保持自身落库状态。 */
+    if (roundAiIndices.length > 1) {
+      for (let i = 0; i < roundAiIndices.length - 1; i += 1) {
+        const entry = items[roundAiIndices[i]]
+        if (entry?.kind === 'ai') entry.turn = null
+      }
     }
   }
   for (const m of messages) {
     if (m.role === 'user') {
       closeRound()
       currentUser = m
-      answered = false
+      roundAiIndices = []
       items.push({ kind: 'user', key: m.id, m })
       continue
     }
-    /* 一轮的第一条 AI 回复占用这一轮的 key；同一轮若还有更多回复（补存、旧数据），按自己的 id */
+    /* 一轮的第一条 AI 回复占用这一轮的 key；同一轮若还有更多回复（重试、补存、旧数据），按自己的 id */
     const owner = currentUser && (!m.taskId || m.taskId === currentUser.id) ? currentUser.id : (m.taskId ?? null)
-    const first = Boolean(currentUser && owner === currentUser.id && !answered)
+    const first = Boolean(currentUser && owner === currentUser.id && roundAiIndices.length === 0)
     const turn = owner ? turnOf(owner) : null
+    const pushedIndex = items.length
     items.push({ kind: 'ai', key: first && owner ? turnKey(owner) : m.id, m, userMessageId: owner, turn, synthetic: false })
-    if (first) answered = true
+    if (currentUser && owner === currentUser.id) roundAiIndices.push(pushedIndex)
   }
   closeRound()
   return items

@@ -1,3 +1,4 @@
+import { useSkillFilms } from '@/features/workbench/hooks/stage/useSkillFilms'
 import '@/features/workbench/styles/workbench-page-chrome.css'
 import { useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
@@ -265,9 +266,17 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
           }
           updatePendingSubmission(null)
         } else if (creation && creation.state === 'failed') {
-          const errorMsg = creation.error || creation.reply || '上次创作任务执行失败'
-          setRealModifyError(errorMsg)
-          setNotice(`上次创作未成功：${errorMsg}`)
+          const wrongSession = Boolean(!stored && creation.sessionId && creation.sessionId !== boundSessionId)
+          const failedAt = Date.parse(creation.updatedAt || '') || 0
+          const supersededByNewerReply = Boolean(
+            !stored && failedAt > 0
+            && currentSession?.messages?.some((m) => m.role === 'ai' && (m.at ?? 0) > failedAt && m.render?.state !== 'failed')
+          )
+          if (!wrongSession && !supersededByNewerReply) {
+            const errorMsg = creation.error || creation.reply || '上次创作任务执行失败'
+            setRealModifyError(errorMsg)
+            setNotice(`上次创作未成功：${errorMsg}`)
+          }
           updatePendingSubmission(null)
         }
       } catch {
@@ -422,6 +431,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   useEffect(() => onProjectRendered((event) => {
     if (event.projectId === projectId && typeof event.version === 'number') followLatest.current()
   }), [projectId])
+  const skillFilms = useSkillFilms(projectId, runsTick)
   const { refreshCurrentScene } = useReviewOpinionLocate({ appendWorkbenchDraftText, capturedPreview, clearTimeRange, focusFeedback, previewMediaRef, previewReady, projectId, range, sceneVersions, sessionDraft, setComparison, setCurrentSceneState, setEditMode, setNotice, setPendingReviewLocate, setPreviewLocation, setPreviewTime, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, showPreview, stage, tasks, viewedPreview })
 
   /**
@@ -647,6 +657,15 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             currentTime={previewTime}
             /* 运行中状态改到画面外顶边一行（WorkbenchMonitor 的状态行），顶栏不再放任务菜单 */
             /* 与原来画面角上的判定同源：工作稿状态优先，读不到时看本次预览写回过几处 */
+            skillFilms={skillFilms.candidates.length > 0 ? {
+              items: skillFilms.candidates,
+              busy: skillFilms.busy,
+              onRegister: (path) => {
+                void skillFilms.register(path, currentSceneState?.version ?? 0)
+                  .then((result) => { setNotice(`已把 ${path} 登记为 v${result.version}`); void sceneVersions.refresh(true); void refreshCurrentScene(`已把 ${path} 登记为 v${result.version}`) })
+                  .catch((error: unknown) => setNotice(`没能登记成片：${error instanceof Error ? error.message : String(error)}`))
+              },
+            } : null}
             draft={liveFrameReady || filmProject?.ready
               ? { dirty: !viewedPreview || (live.worktree?.dirty ?? live.edits > 0), busy: realRenderBusy || realModifyBusy || live.commit.pending, onRender: () => void submitProjectRender() }
               : null}

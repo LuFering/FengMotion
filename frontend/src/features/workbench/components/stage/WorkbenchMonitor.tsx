@@ -552,6 +552,9 @@ function formatMonitorCreationStatus(activity: ActiveCreationLiveActivity | null
     else if (n === 'plan') action = '正在制定执行计划'
     else if (n === 'imagegeneration') action = '正在生成视觉参考'
     else action = `正在调用 ${activity.activeToolName}`
+  } else if (activity.activeActivity === 'diagnostic') {
+    const d = activity.activeDiagnosticDetail?.trim()
+    action = d ? (d.length > 48 ? `${d.slice(0, 48)}…` : d) : '模型连接波动，正在自动重试'
   } else if (activity.activeActivity === 'thinking') {
     action = '正在规划构图与步骤'
   } else if (activity.activeActivity === 'text') {

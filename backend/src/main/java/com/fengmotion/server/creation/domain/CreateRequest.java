@@ -79,6 +79,9 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
 
     public boolean draftOnly() { return "draft".equals(outputMode); }
 
+    /** 只提问 / Plan 模式（只读，不修改工程、不渲染、不写 corrections.md）。 */
+    public boolean askOnly() { return "ask".equals(outputMode); }
+
     /** 是否是一次来源技能步骤作业（只改稿、不渲染、不推进下一步）。 */
     public boolean skillStepRun() { return skillStep != null && !skillStep.isNull(); }
 
@@ -93,9 +96,13 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
             throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
                     "validation_error", "skill 只能是 auto、none 或技能 id");
         }
-        if (outputMode != null && !"draft".equals(outputMode) && !"render".equals(outputMode)) {
+        if (outputMode != null && !"draft".equals(outputMode) && !"render".equals(outputMode) && !"ask".equals(outputMode)) {
             throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
-                    "validation_error", "outputMode 只能是 draft 或 render");
+                    "validation_error", "outputMode 只能是 draft、render 或 ask");
+        }
+        if (askOnly() && (filmFormat != null || skillStepRun())) {
+            throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "validation_error", "只提问模式不支持镜头装配或技能步骤运行");
         }
         if (draftOnly() && filmFormat != null) {
             throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,

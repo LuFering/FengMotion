@@ -111,7 +111,7 @@ public final class DshProcess {
      * @param frame 已构造好的 JSON 帧
      * @throws IOException 写入失败时抛出
      */
-    public void writeLine(ObjectNode frame) throws IOException {
+    public synchronized void writeLine(ObjectNode frame) throws IOException {
         stdin.write(frame.toString());
         stdin.write("\n");
         stdin.flush();

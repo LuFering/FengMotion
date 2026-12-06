@@ -46,6 +46,12 @@ public final class SkillWorkspaceFiles {
 
     private static final Set<String> IGNORED_DIRS = Set.of(
             "node_modules", "dist", "build", "__pycache__", "venv", "target");
+    /**
+     * 逐帧渲染的中间产物目录（如 music-mv 的 {@code render_frames --out frames}，整首约 7500 张）：
+     * 整首 1080p 帧远超 2GB / 4000 个文件的同步上限，本来就无法完整跨步同步；硬塞只会挤占名额，把 {@code mv/}、{@code render.mp4}
+     * 等真正的产物挤出同步清单。只影响步骤面板的隔离副本模式；自然对话直接在项目根工作，帧目录照常保留、断点续渲不受影响。
+     */
+    private static final Set<String> FRAME_DIRS = Set.of("frames", "draft", "_frames", "frame_cache", "tmp_frames");
     private static final Set<String> PLATFORM_STATE_FILES = Set.of(
             "project.json", "creation-state.json", "recovery.json", "render-plan.json", "package-lock.json");
 
@@ -84,7 +90,7 @@ public final class SkillWorkspaceFiles {
                 if (current.size() >= MAX_FILES) break;
                 String name = entry.getFileName().toString();
                 if (!shouldManageTopEntry(name, entry)) continue;
-                collectWorkspaceFiles(normWork, entry, current, totalBytes);
+                collectWorkspaceFiles(normWork, entry, current, totalBytes, new boolean[1]);
             }
         } catch (IOException failure) {
             return false;
@@ -136,16 +142,20 @@ public final class SkillWorkspaceFiles {
         Path normRoot = root.toAbsolutePath().normalize();
         Map<String, Path> current = new LinkedHashMap<>();
         long[] totalBytes = { 0L };
+        boolean[] truncated = { false };
         try (var topEntries = Files.list(normWork)) {
             for (Path entry : topEntries.sorted().toList()) {
-                if (current.size() >= MAX_FILES) break;
+                if (current.size() >= MAX_FILES) { truncated[0] = true; break; }
                 String name = entry.getFileName().toString();
                 if (!shouldManageTopEntry(name, entry)) continue;
-                collectWorkspaceFiles(normWork, entry, current, totalBytes);
+                collectWorkspaceFiles(normWork, entry, current, totalBytes, truncated);
             }
         } catch (IOException failure) {
             log.warn("扫描工作副本里的技能工作目录失败：{}", failure.getMessage());
             return 0;
+        }
+        if (truncated[0]) {
+            log.warn("技能工作目录超过同步上限（{} 个文件 / {} 字节），本轮只写回已收集的改动，不做删除同步", MAX_FILES, MAX_TOTAL_BYTES);
         }
 
         int changed = 0;
@@ -182,7 +192,8 @@ public final class SkillWorkspaceFiles {
             }
         }
 
-        for (var prev : baseline.hashes().entrySet()) {
+        /* 清单被上限截断时，「不在清单里」不代表 agent 删了它 —— 绝不能据此删项目根的文件（会误删 mv/index.html）。 */
+        for (var prev : truncated[0] ? java.util.List.<Map.Entry<String, String>>of() : baseline.hashes().entrySet()) {
             String rel = prev.getKey();
             if (current.containsKey(rel)) continue;
             try {
@@ -206,7 +217,7 @@ public final class SkillWorkspaceFiles {
         if (Files.isSymbolicLink(entry)) return false;
         if (PLATFORM_STATE_FILES.contains(name)) return false;
         if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
-            if (IGNORED_DIRS.contains(name)) return false;
+            if (IGNORED_DIRS.contains(name) || FRAME_DIRS.contains(name)) return false;
             return !ProjectSourceLayout.contains(Path.of(name));
         }
         if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) return false;
@@ -229,7 +240,7 @@ public final class SkillWorkspaceFiles {
                 String childName = child.getFileName().toString();
                 if (childName.startsWith(".") || Files.isSymbolicLink(child)) continue;
                 if (Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
-                    if (IGNORED_DIRS.contains(childName)) continue;
+                    if (IGNORED_DIRS.contains(childName) || FRAME_DIRS.contains(childName)) continue;
                     copyEntryIn(root, workspace, child, hashes, totalBytes);
                 } else if (Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS)) {
                     copySingleIn(root, workspace, child, hashes, totalBytes);
@@ -253,11 +264,12 @@ public final class SkillWorkspaceFiles {
     }
 
     private static void collectWorkspaceFiles(Path workspace, Path entry,
-                                              Map<String, Path> out, long[] totalBytes) throws IOException {
+                                              Map<String, Path> out, long[] totalBytes, boolean[] truncated) throws IOException {
         if (Files.isSymbolicLink(entry)) return;
         if (Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
             long size = Files.size(entry);
-            if (size > MAX_FILE_BYTES || totalBytes[0] + size > MAX_TOTAL_BYTES) return;
+            if (size > MAX_FILE_BYTES) return;
+            if (totalBytes[0] + size > MAX_TOTAL_BYTES) { truncated[0] = true; return; }
             String rel = workspace.relativize(entry).toString().replace('\\', '/');
             out.put(rel, entry);
             totalBytes[0] += size;
@@ -266,14 +278,14 @@ public final class SkillWorkspaceFiles {
         if (!Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) return;
         try (var stream = Files.list(entry)) {
             for (Path child : stream.sorted(Comparator.naturalOrder()).toList()) {
-                if (out.size() >= MAX_FILES) break;
+                if (out.size() >= MAX_FILES) { truncated[0] = true; break; }
                 String childName = child.getFileName().toString();
                 if (childName.startsWith(".") || Files.isSymbolicLink(child)) continue;
                 if (Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
-                    if (IGNORED_DIRS.contains(childName)) continue;
-                    collectWorkspaceFiles(workspace, child, out, totalBytes);
+                    if (IGNORED_DIRS.contains(childName) || FRAME_DIRS.contains(childName)) continue;
+                    collectWorkspaceFiles(workspace, child, out, totalBytes, truncated);
                 } else if (Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS)) {
-                    collectWorkspaceFiles(workspace, child, out, totalBytes);
+                    collectWorkspaceFiles(workspace, child, out, totalBytes, truncated);
                 }
             }
         }

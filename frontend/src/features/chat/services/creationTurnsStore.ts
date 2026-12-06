@@ -1,7 +1,7 @@
 import { listCreationJobs, cancelCreationJob, notifyCreationJobSignal } from '@/features/creation/services/creationClient'
 import { ApiError, studioHttpApi } from '@/api'
 import { readSseMessages } from '@/api/sse'
-import type { CreationProgressSnapshot, CreationProgressStreamEvent } from '@/api/workflowContext'
+import type { CreationProgressDiagnostic, CreationProgressSnapshot, CreationProgressStreamEvent } from '@/api/workflowContext'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { isRunningState, type CreationJobLike, type RenderOutcome } from '@/features/chat/model/creationTurn'
 
@@ -24,6 +24,9 @@ export interface CreationProgressLive {
   activeActivity: string | null
   activeToolName: string | null
   activeToolArgs: string | null
+  diagnostics?: CreationProgressDiagnostic[]
+  activeDiagnosticKind?: string | null
+  activeDiagnosticDetail?: string | null
 }
 
 export interface CreationSnapshot {
@@ -100,11 +103,32 @@ function entryOf(projectId: string): Entry {
   return e
 }
 
+function normalizeDiagnosticKind(kind: string | null | undefined): CreationProgressDiagnostic['kind'] {
+  if (kind === 'compaction' || kind === 'compacted') return 'compaction'
+  if (kind === 'max-tokens' || kind === 'interrupted') return kind
+  return 'retry'
+}
+
+function normalizeDiagnostics(raw: CreationProgressSnapshot['diagnostics']): CreationProgressDiagnostic[] {
+  if (!Array.isArray(raw) || raw.length === 0) return []
+  const out: CreationProgressDiagnostic[] = []
+  for (const item of raw) {
+    if (!item) continue
+    const kind = normalizeDiagnosticKind(item.kind)
+    const detail = item.detail && item.detail.trim() ? item.detail.trim() : undefined
+    const rest = out.filter((d) => d.kind !== kind)
+    out.length = 0
+    out.push(...rest, detail ? { kind, detail } : { kind })
+  }
+  return out
+}
+
 function toProgressLive(p: CreationProgressSnapshot | null | undefined): CreationProgressLive | null {
   if (!p?.requestId) return null
   const toolCalls = Array.isArray(p.toolCalls) ? p.toolCalls : []
   const reasoningSegments = Array.isArray(p.reasoningSegments) ? p.reasoningSegments : []
-  const hasAny = Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || Boolean(p.activeActivity)
+  const diagnostics = normalizeDiagnostics(p.diagnostics)
+  const hasAny = Boolean(p.text?.trim()) || toolCalls.length > 0 || reasoningSegments.length > 0 || diagnostics.length > 0 || Boolean(p.activeActivity)
   if (!hasAny) return null
   return {
     requestId: p.requestId,
@@ -114,6 +138,9 @@ function toProgressLive(p: CreationProgressSnapshot | null | undefined): Creatio
     activeActivity: p.activeActivity ?? null,
     activeToolName: p.activeToolName ?? null,
     activeToolArgs: p.activeToolArgs ?? null,
+    ...(diagnostics.length ? { diagnostics } : {}),
+    activeDiagnosticKind: p.activeDiagnosticKind ?? null,
+    activeDiagnosticDetail: p.activeDiagnosticDetail ?? null,
   }
 }
 
@@ -134,7 +161,12 @@ export function applyProgressStreamEvent(
   if (ev.type === 'text') {
     const delta = ev.delta ?? ''
     if (!delta) return base
-    return { ...base, text: base.text + delta, activeActivity: delta.trim() ? 'text' : base.activeActivity }
+    return {
+      ...base,
+      text: base.text + delta,
+      activeActivity: delta.trim() ? 'text' : base.activeActivity,
+      ...(delta.trim() ? { activeDiagnosticKind: null, activeDiagnosticDetail: null } : {}),
+    }
   }
   if (ev.type === 'thinking') {
     const delta = ev.delta ?? ''
@@ -148,7 +180,7 @@ export function applyProgressStreamEvent(
     } else {
       nextSegments.push({ text: delta, textOffset, order })
     }
-    return { ...base, reasoningSegments: nextSegments, activeActivity: 'thinking' }
+    return { ...base, reasoningSegments: nextSegments, activeActivity: 'thinking', activeDiagnosticKind: null, activeDiagnosticDetail: null }
   }
   if (ev.type === 'tool_call' && ev.toolCall) {
     const tc = ev.toolCall
@@ -160,6 +192,8 @@ export function applyProgressStreamEvent(
       activeActivity: 'tool',
       activeToolName: tc.name,
       activeToolArgs: tc.arguments ?? null,
+      activeDiagnosticKind: null,
+      activeDiagnosticDetail: null,
     }
   }
   if (ev.type === 'tool_result') {
@@ -174,8 +208,21 @@ export function applyProgressStreamEvent(
       activeToolArgs: ev.activeToolArgs ?? null,
     }
   }
+  if (ev.type === 'diagnostic') {
+    const kind = normalizeDiagnosticKind(ev.diagnosticKind)
+    const detail = ev.diagnosticDetail && ev.diagnosticDetail.trim() ? ev.diagnosticDetail.trim() : undefined
+    const rest = (base.diagnostics ?? []).filter((d) => d.kind !== kind)
+    const nextDiagnostics: CreationProgressDiagnostic[] = [...rest, detail ? { kind, detail } : { kind }]
+    return {
+      ...base,
+      diagnostics: nextDiagnostics,
+      activeActivity: 'diagnostic',
+      activeDiagnosticKind: kind,
+      activeDiagnosticDetail: detail ?? null,
+    }
+  }
   if (ev.type === 'done') {
-    return { ...base, activeActivity: null, activeToolName: null, activeToolArgs: null }
+    return { ...base, activeActivity: null, activeToolName: null, activeToolArgs: null, activeDiagnosticKind: null, activeDiagnosticDetail: null }
   }
   return base
 }
@@ -272,7 +319,7 @@ function progressSummary(progress: CreationSnapshot['progress']): string {
   if (keys.length === 0) return ''
   return keys.sort().map((k) => {
     const p = progress[k]
-    return `${k}:${p.requestId}:${p.text.length}:${p.toolCalls.length}:${p.reasoningSegments.length}:${p.activeActivity ?? ''}:${p.activeToolName ?? ''}`
+    return `${k}:${p.requestId}:${p.text.length}:${p.toolCalls.length}:${p.reasoningSegments.length}:${p.activeActivity ?? ''}:${p.activeToolName ?? ''}:${p.diagnostics?.length ?? 0}:${p.activeDiagnosticDetail ?? ''}`
   }).join('|')
 }
 

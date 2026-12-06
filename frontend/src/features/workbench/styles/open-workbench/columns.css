@@ -125,6 +125,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 /* 发送目标独立一行；引用与技能收进同一个输入表面。 */
 #pane-flow .wb-a2.wb-studio .fw-compose { flex: none; padding: 10px 16px 14px; border-top: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context { margin: 0 0 8px; padding: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context:has(.wb-compose-target:empty) { display: none; margin: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-target { min-width: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .wb-target-pill-wrap { margin: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-bar { width: 100%; gap: 6px; }
