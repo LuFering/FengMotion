@@ -333,6 +333,7 @@ public class UploadReferences {
     static List<Placed> place(Path workdir, List<Pending> pending, boolean nativePage) throws IOException {
         Path base = workdir.toAbsolutePath().normalize();
         Map<String, Placed> placed = new LinkedHashMap<>();
+        Map<String, Placed> byTargetKey = new LinkedHashMap<>();
         boolean rootLyricsWritten = false;
         for (Pending upload : pending) {
             if (placed.containsKey(upload.fileId())) continue;
@@ -340,6 +341,13 @@ public class UploadReferences {
             String name = chooseName(dir, upload);
             Path target = dir.resolve(name).normalize();
             if (!target.getParent().equals(dir) || !target.startsWith(base)) throw new IOException("目标路径越界");
+            String relativePath = base.relativize(target).toString().replace('\\', '/');
+            String targetKey = relativePath + "\0" + upload.purpose();
+            Placed existing = byTargetKey.get(targetKey);
+            if (existing != null) {
+                placed.put(upload.fileId(), new Placed(upload, relativePath, existing.captions()));
+                continue;
+            }
             if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 Path temporary = Files.createTempFile(dir, ".upload-", ".tmp");
                 try {
@@ -360,8 +368,9 @@ public class UploadReferences {
                     log.warn("根目录 lyrics.srt 同步失败：{}", failure.toString());
                 }
             }
-            placed.put(upload.fileId(), new Placed(upload, base.relativize(target).toString().replace('\\', '/'),
-                    captions));
+            Placed entry = new Placed(upload, relativePath, captions);
+            byTargetKey.put(targetKey, entry);
+            placed.put(upload.fileId(), entry);
         }
         return List.copyOf(placed.values());
     }
@@ -532,7 +541,7 @@ public class UploadReferences {
                 sb.append('\n');
             }
         }
-        String speech = SpeechBrief.describe(upload.speech(), placed.captions(), upload.kind(), nativePage);
+        String speech = SpeechBrief.describe(upload.speech(), placed.captions(), upload.kind(), nativePage, !upload.inFilm());
         if (!speech.isEmpty()) sb.append(speech).append('\n');
         String stem = stemOf(Path.of(placed.relativePath()).getFileName().toString());
         if (placed.captions() != null && placed.captions().jsonPath() != null && placed.captions().jsonPath().startsWith("public/")) {
@@ -545,9 +554,12 @@ public class UploadReferences {
                       .append("，原生技能脚本可直接读取，无需再用 Whisper 转写）");
                 }
                 sb.append('\n');
-            } else {
+            } else if (upload.inFilm()) {
                 sb.append("  动效组件包 kit v2：useCaptions('").append(placed.captions().jsonPath().substring("public/".length()))
                   .append("') 读字幕（毫秒，已校验），<TikTokCaptions captions={…} /> 逐字高亮显示，不要自己换算时间\n");
+            } else {
+                sb.append("  已解析字幕文件：").append(placed.captions().jsonPath())
+                  .append(placed.captions().srtPath() != null ? " / " + placed.captions().srtPath() : "").append('\n');
             }
         }
         if (staticPath != null && upload.inFilm() && upload.silences() != null && upload.silences().ok()) {

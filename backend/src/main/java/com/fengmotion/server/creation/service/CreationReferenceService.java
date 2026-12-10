@@ -22,18 +22,30 @@ public class CreationReferenceService {
     static final String RETRIEVAL_LOG = "retrieval-log.md";
 
     static final List<String> DEFAULT_KINDS = List.of("capability", "skill", "technique");
+    /** 用户本轮选了「不用技能」：外围检索不召回技能，免得模型又按检索到的技能流程去做。 */
+    static final List<String> NO_SKILL_KINDS = List.of("capability", "technique");
     static final int DEFAULT_LIMIT = 9;
+    /** 叙事/电影/MV 意图特征：通用流未要求数据/卡片/宣传片时，过滤 SaaS 宣传片卡片（shotcraft:*）噪声。 */
+    private static final java.util.regex.Pattern NARRATIVE_OR_MV_QUERY = java.util.regex.Pattern.compile(
+            "(?i)(?:\\bmv\\b|电影感|叙事|故事|音乐视频|副歌|歌词|歌曲|短片|动画|光影|氛围|雨夜|人物|情感|镜头语言)");
+    private static final java.util.regex.Pattern PROMO_OR_DATA_QUERY = java.util.regex.Pattern.compile(
+            "(?i)(?<!不像\\s?)(?<!不要\\s?)(?<!别做成\\s?)(?<!不是\\s?)(?<!非\\s?)(?:宣传片|产品介绍|saas|数据可视化|图表|看板|仪表板|柱状图|折线图|logo|品牌开场|卡片|ui\\s*演示|ppt)");
     private static final String STEP_RUN_PREFIX = "## 来源技能步骤运行";
     private static final String DIRECTION_CONTEXT_PREFIX = "## " + DirectionContext.HEADING;
 
     private final SemanticIndex semanticIndex;
 
     String resolveCandidates(Path projectRoot, String intent) {
+        return resolveCandidates(projectRoot, intent, false);
+    }
+
+    String resolveCandidates(Path projectRoot, String intent, boolean skillsOff) {
         String query = searchQuery(projectRoot,intent);
         installTool(projectRoot);
         if (query == null || query.isBlank()) return "";
 
-        List<String> kinds = DEFAULT_KINDS;
+        List<String> kinds = skillsOff ? NO_SKILL_KINDS : DEFAULT_KINDS;
+        java.util.function.Supplier<String> toolInstructions = () -> skillsOff ? noSkillToolInstructions() : toolInstructions();
         RetrievalResult result;
         try {
             result = semanticIndex.search(query, kinds, DEFAULT_LIMIT);
@@ -42,17 +54,10 @@ public class CreationReferenceService {
             result = RetrievalResult.empty(RetrievalResult.Status.SERVICE_FAILED, query, kinds);
         }
         if (isNativePageProject(projectRoot) && !result.hits().isEmpty()) {
-            List<SemanticIndex.Hit> compatible = result.hits().stream()
-                    .filter(hit -> !("technique".equals(hit.kind()) && hit.id() != null && hit.id().startsWith("kit-v2-")))
-                    .toList();
-            if (compatible.size() != result.hits().size()) {
-                RetrievalResult.Status status = compatible.isEmpty()
-                        ? (result.status() == RetrievalResult.Status.DEGRADED_LITERAL_WITH_HITS
-                                ? RetrievalResult.Status.DEGRADED_LITERAL_NO_MATCH
-                                : RetrievalResult.Status.SUCCESS_NO_MATCH)
-                        : result.status();
-                result = new RetrievalResult(status, result.query(), result.kinds(), compatible);
-            }
+            result = filterHits(result, hit -> !("technique".equals(hit.kind()) && hit.id() != null && hit.id().startsWith("kit-v2-")));
+        }
+        if (skillsOff && isNarrativeWithoutPromo(query) && !result.hits().isEmpty()) {
+            result = filterHits(result, hit -> !("capability".equals(hit.kind()) && hit.id() != null && hit.id().startsWith("shotcraft:")));
         }
 
         writeRetrievalLog(projectRoot, result);
@@ -62,26 +67,26 @@ public class CreationReferenceService {
 
         switch (result.status()) {
             case SERVICE_FAILED -> {
-                return toolInstructions()+"""
+                return toolInstructions.get()+"""
                         （本轮语义检索不可用：向量服务调用失败。**这不等于「库里没有相关内容」**。
                         你可以自行设计画面，但不要声称查过库、也不要编造库里没有的技法名；
                         如需确认某条技法是否存在，直接去技法库目录查。）
                         """;
             }
             case INDEX_NOT_READY -> {
-                return toolInstructions()+"""
+                return toolInstructions.get()+"""
                         （本轮语义检索不可用：索引尚未建立。**这不等于「库里没有相关内容」**。
                         可以自行设计画面，但不要声称查过库、也不要编造库里没有的技法名。）
                         """;
             }
             case SUCCESS_NO_MATCH -> {
-                return toolInstructions()+"""
+                return toolInstructions.get()+"""
                         （本轮已检索技法库与能力库，确实没有相近条目。可以自行设计，
                         但不要凭空引用库里不存在的技法名。）
                         """;
             }
             case DEGRADED_LITERAL_NO_MATCH -> {
-                return toolInstructions()+"""
+                return toolInstructions.get()+"""
                         （本轮语义检索不可用，改用索引原文做字面匹配，也没有结果。
                         **这不等于「库里没有相关内容」** —— 字面匹配不懂同义词，
                         「眩晕感」搜不到「多莉变焦」属于正常。可以自行设计画面，
@@ -117,13 +122,16 @@ public class CreationReferenceService {
                     .append(String.format("%.2f", hit.score())).append("）：")
                     .append(abbreviate(hit.text(), 160)).append('\n');
         }
-        return toolInstructions()+candidates;
+        return toolInstructions.get()+candidates;
     }
 
     static String searchQuery(Path root,String intent) {
         String current=intent==null?"":intent;
-        int skills=current.indexOf("\n\n## 可用技能");if(skills>=0)current=current.substring(0,skills);
-        int integrations=current.indexOf("\n\n## 技能接入");if(integrations>=0)current=current.substring(0,integrations);
+        for (String marker : List.of("\n\n## 可用技能", "\n\n## 技能接入", "\n\n必须满足的具体项", "\n\n本轮仅修改工作稿",
+                "\n你当前直接在项目根目录工作", "\n本轮在独立工作稿副本中执行")) {
+            int cut = current.indexOf(marker);
+            if (cut >= 0) current = current.substring(0, cut);
+        }
         String prompt="";try{if(Files.isRegularFile(root.resolve("prompt.original.md")))prompt=Files.readString(root.resolve("prompt.original.md"));}catch(IOException ignored){}
         // 续接提问轮外层可能包着「## 本会话此前的方向沟通」，先剥出「## 用户本轮的回答」正文再继续脱壳
         if (current.stripLeading().startsWith(DIRECTION_CONTEXT_PREFIX)) {
@@ -178,6 +186,21 @@ public class CreationReferenceService {
     static boolean isNativePageProject(Path root) {
         return com.fengmotion.server.project.service.ProjectDirectoryService.isNativeSkillProject(root);
     }
+
+    static boolean isNarrativeWithoutPromo(String query) {
+        return query != null && NARRATIVE_OR_MV_QUERY.matcher(query).find() && !PROMO_OR_DATA_QUERY.matcher(query).find();
+    }
+
+    private static RetrievalResult filterHits(RetrievalResult result, java.util.function.Predicate<SemanticIndex.Hit> keep) {
+        List<SemanticIndex.Hit> compatible = result.hits().stream().filter(keep).toList();
+        if (compatible.size() == result.hits().size()) return result;
+        RetrievalResult.Status status = compatible.isEmpty()
+                ? (result.status() == RetrievalResult.Status.DEGRADED_LITERAL_WITH_HITS
+                        ? RetrievalResult.Status.DEGRADED_LITERAL_NO_MATCH
+                        : RetrievalResult.Status.SUCCESS_NO_MATCH)
+                : result.status();
+        return new RetrievalResult(status, result.query(), result.kinds(), compatible);
+    }
     /** 只安装 `.fengmotion/tools/library.mjs`，不做检索：外部技能流程跳过召回时，技能说明里仍可按需调用该工具。 */
     void ensureTool(Path root) {
         installTool(root);
@@ -206,6 +229,17 @@ public class CreationReferenceService {
                 `kind` 支持 `capability`、`skill` 与 `technique`。如实际采用请如实记录，未采用无需强行补登，不得虚构使用。
 
                 """;
+    }
+
+    /** 本轮不用技能时的工具说明：只搜风格配方与镜头技法，不读技能流程。按原文替换，改 {@link #toolInstructions()} 措辞时同步这里（有测试兜底）。 */
+    static String noSkillToolInstructions() {
+        return toolInstructions()
+                .replace("主制作流程、画风选择与停点节奏一律以本轮选定技能（`SKILL.md`）和用户要求为准。",
+                        "主制作流程以 AGENTS.md 与用户要求为准。")
+                .replace("、动效规范（`skill`）", "")
+                .replace("--kinds capability,skill", "--kinds capability,technique")
+                .replace("`kind` 支持 `capability`、`skill` 与 `technique`。",
+                        "用户本轮选了「不用技能」：只检索 `capability` 与 `technique`，不要读取或套用 `skill` 的制作流程。");
     }
 
     private void writeRetrievalLog(Path projectRoot, RetrievalResult result) {

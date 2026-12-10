@@ -44,15 +44,16 @@ test('项目此前选了「不用」：显示「沿用：不用技能」', () =>
   assert.equal(model.options[0].label, '沿用：不用技能')
 })
 
-test('明确没有沿用才显示自动；失效来源保留不可用身份', () => {
+test('明确没有沿用时默认显示「不用技能」；失效来源保留不可用身份', () => {
   for (const kept of [null, { skillId: null, name: null }]) {
     const model = choice.skillPickerModel('inherit', skills, kept)
-    assert.equal(model.value, 'auto')
+    assert.equal(model.value, 'none')
     assert.ok(!labels(model).some((l) => l.startsWith('沿用')))
   }
   const missing = choice.skillPickerModel('inherit', skills, { skillId: 'gone.9', name: '已删', available: false })
   assert.equal(missing.value, 'inherit')
-  assert.match(missing.options[0].label, /不可用/)
+  /* 失效身份不靠标签前缀，由选择器旁的「技能不可用」标记表达（SkillPicker 读 kept.available） */
+  assert.equal(missing.options[0].label, '已删')
   assert.equal(choice.skillPickerModel('gone.9', skills, { skillId: 'b.2', name: '口播' }).value, 'gone.9')
 })
 

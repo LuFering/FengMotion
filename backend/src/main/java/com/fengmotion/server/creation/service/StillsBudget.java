@@ -21,8 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public final class StillsBudget {
     public static final Path FILE = Path.of(".fengmotion", "stills-budget.json");
-    public static final int DEFAULT_LIMIT = 6;
-    public static final int DEFAULT_EDIT_LIMIT = 3;
+    public static final int DEFAULT_LIMIT = 12;
+    public static final int DEFAULT_EDIT_LIMIT = 6;
 
     private StillsBudget() { }
 

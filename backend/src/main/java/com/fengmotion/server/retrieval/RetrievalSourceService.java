@@ -73,6 +73,9 @@ public class RetrievalSourceService {
     private static final String LEGACY_SHOTCRAFT = "shotcraft:";
     private static final String LEGACY_SCENE = "scene:";
     private static final String LEMO_DIR = "lemo-opuscar/styles";
+    private static final Map<String, String> LEMO_GUIDES = Map.of(
+            "guide-director", "DIRECTOR.md",
+            "guide-technique", "TECHNIQUE.md");
     private static final String SHOTCRAFT_DIR = "video-shotcraft/references/shots";
     private static final String SCENES_DIR = "remotion-scenes/src/scenes";
 
@@ -180,9 +183,47 @@ public class RetrievalSourceService {
         if (target == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "source_not_found", "没有这个能力条目：" + id);
         }
-        List<FileItem> files = listFiles(target.library());
+        List<FileItem> files = listCapabilityFiles(id, target);
         return content(target.library(), "capability", id, target.version(), target.entry(), files, requested,
                 offset);
+    }
+
+    /**
+     * 列出能力条目相关的文件清单：对 lemo 风格只聚焦当前风格目录（含 demo 引擎源码）、
+     * 根目录导演/动画工艺文档与共享 core/ 模块，避免被其余数十套无关风格的文件淹没。
+     */
+    private static List<FileItem> listCapabilityFiles(String id, LegacyTarget target) {
+        List<FileItem> all = listFiles(target.library());
+        if (!id.startsWith(LEGACY_LEMO)) return all;
+        String entry = target.entry();
+        String stylePrefix = null;
+        if (entry.startsWith("styles/")) {
+            int nextSlash = entry.indexOf('/', "styles/".length());
+            if (nextSlash > 0) stylePrefix = entry.substring(0, nextSlash + 1);
+        }
+        final String prefix = stylePrefix;
+        List<FileItem> focused = new ArrayList<>();
+        for (FileItem item : all) {
+            String p = item.path();
+            boolean inThisStyle = prefix != null && p.startsWith(prefix);
+            boolean isRootGuide = !p.contains("/") && p.endsWith(".md");
+            boolean inCore = p.startsWith("core/");
+            if (inThisStyle || isRootGuide || inCore) {
+                focused.add(item);
+            }
+        }
+        focused.sort(Comparator
+                .comparingInt((FileItem item) -> lemoFilePriority(item.path(), entry, prefix))
+                .thenComparing(FileItem::path));
+        return focused;
+    }
+
+    private static int lemoFilePriority(String path, String entry, String stylePrefix) {
+        if (path.equals(entry)) return 0;
+        if (stylePrefix != null && path.startsWith(stylePrefix)) return 1;
+        if (path.equals("DIRECTOR.md") || path.equals("TECHNIQUE.md")) return 2;
+        if (!path.contains("/")) return 3;
+        return 4;
     }
 
     /**
@@ -209,6 +250,13 @@ public class RetrievalSourceService {
         if (id.startsWith(LEGACY_LEMO)) {
             String slug = id.substring(LEGACY_LEMO.length());
             requireSafeSegment(slug, id);
+            Path library = root.resolve("lemo-opuscar");
+            String guideFile = LEMO_GUIDES.get(slug);
+            if (guideFile != null) {
+                Path file = library.resolve(guideFile);
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return null;
+                return new LegacyTarget(library, guideFile, "guide");
+            }
             Path styles = root.resolve(LEMO_DIR);
             List<Path> hits = new ArrayList<>();
             try (Stream<Path> walk = walkIfDir(styles, 4)) {
@@ -224,7 +272,6 @@ public class RetrievalSourceService {
             if (hits.isEmpty()) return null;
             if (hits.size() > 1) throw conflict(id, "lemo 风格", hits);
             Path dir = hits.get(0);
-            Path library=root.resolve("lemo-opuscar");
             return new LegacyTarget(library, library.relativize(dir).resolve("STYLE.md").toString().replace('\\', '/'),
                     styleVersion(dir));
         }

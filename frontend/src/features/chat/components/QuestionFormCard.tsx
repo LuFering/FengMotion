@@ -77,13 +77,15 @@ export function QuestionFormCard({
     return typeof v === 'string' && v.trim().length > 0
   }).length
 
+  /* 已回答：整张表单压成一行「✓ 你的选择」+ 答案标签（对照 T3 Code 已决卡片收起）；问题原文放在悬停提示里 */
   if (answered) return (
-    <div className="qf" role="group" aria-label={`${form.title}（已回答）`}>
-      <div className="qf-head"><span className="qf-title">{form.title}</span><span className="qf-progress">已回答</span></div>
-      <div className="qf-body">
-        {saved ? <dl className="qf-saved-answers">{saved.map((item, index) => <div key={index}><dt>{item.label}</dt><dd>{item.skipped ? '未填写' : item.value}</dd></div>)}</dl>
-          : <p className="qf-hint">已在后续消息中确认方向</p>}
-      </div>
+    <div className="qf-answered" role="group" aria-label={`${form.title}（已回答）`}>
+      <span className="qf-answered-head">已选</span>
+      {saved
+        ? saved.filter((item) => !item.skipped).map((item, index) => (
+          <span key={index} className="qf-answered-chip" title={`${item.label}：${item.value}`}>{item.value.replace(/（推荐）$/, '')}</span>
+        ))
+        : <span className="qf-answered-note">已在后续消息中确认方向</span>}
     </div>
   )
 

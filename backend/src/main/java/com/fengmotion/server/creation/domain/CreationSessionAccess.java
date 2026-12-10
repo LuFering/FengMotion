@@ -38,4 +38,21 @@ public interface CreationSessionAccess {
         saveReply(sessionId, userMessageId, requestId, reply, render, toolCalls, reasoning, reasoningSegments);
         return null;
     }
+
+    /**
+     * 保存助手回复并补写本轮上下文/token 用量，返回落库后的消息 ID。
+     */
+    default String saveReplyReturningId(String sessionId, String userMessageId, String requestId, String reply,
+                                        com.fasterxml.jackson.databind.JsonNode render,
+                                        com.fasterxml.jackson.databind.JsonNode toolCalls,
+                                        String reasoning,
+                                        com.fasterxml.jackson.databind.JsonNode reasoningSegments,
+                                        com.fasterxml.jackson.databind.JsonNode usage) {
+        return saveReplyReturningId(sessionId, userMessageId, requestId, reply, render, toolCalls, reasoning, reasoningSegments);
+    }
+
+    /**
+     * 更新会话最后一条助手消息的上下文用量（手动压缩上下文后回写新水位）。
+     */
+    default void updateLatestAssistantUsage(String sessionId, com.fasterxml.jackson.databind.JsonNode usage) { }
 }

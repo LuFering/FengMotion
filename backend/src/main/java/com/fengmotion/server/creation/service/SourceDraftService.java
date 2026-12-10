@@ -101,9 +101,9 @@ public class SourceDraftService {
                 ? SourceEditSession.openDirect(snapshots, root, request.sourceHash())
                 : SourceEditSession.open(snapshots, root, request.sourceHash())) {
             boolean direct = workspace.isDirect();
-            /* 截帧自检防死循环上限：直接持久会话放宽为 16 次，不卡死复杂创作；传统单步/副本沿用原配置。 */
+            /* 截帧自检防死循环上限：直接持久会话放宽为 24 次以支撑 1–4 分钟长片分幕自检；隔离副本沿用默认配置（12/6）。 */
             boolean edit = request.draftOnly() || request.scope() != null || request.target() != null;
-            StillsBudget.write(workspace.path(), direct ? 16 : StillsBudget.limit(edit));
+            StillsBudget.write(workspace.path(), direct ? 24 : StillsBudget.limit(edit));
 
             /* 项目笔记与外部技能工作目录：直接工作模式下原地读写零搬运，仅隔离副本模式才需要拷进拷出。 */
             var notes = direct ? null : ProjectNotes.copyIn(root, workspace.path());
@@ -179,20 +179,27 @@ public class SourceDraftService {
                     + "不要操作原项目绝对路径。"
                     : "\n本轮在独立工作稿副本中执行。允许写入 src/、public/、components/、scenes/、styles/、assets/ 及根目录源码/样式/JSON配置；"
                     + "根目录的 .md 笔记（如 decisions.md、需求确认.md）会保留到下一轮；其他工程资料作为上下文读取，不会写回。不要操作原项目绝对路径。");
+            if (!request.draftOnly() && !request.askOnly() && !nativePage && step.isEmpty()) {
+                workspaceNote += "\n本轮为平台出片模式：完成源码与 `--stills` 截帧自检后直接回复交稿即可，平台会在你结束后自动执行完整 MP4 渲染与版本登记；不要自己运行不带 `--stills` 的 `render-project.mjs` 渲染整片 MP4。";
+            }
             String effectiveInstruction = adaptExternalSkillDraftInstruction(instruction, externalSkill, step.isPresent(), request.draftOnly(), nativePage, integration);
             String scopedInstruction = effectiveInstruction + SkillBrief.instructionBlock(skillPlan)
                     + integrationInstruction(integration, step.isPresent())
                     + stepInstruction(step.orElse(null), stepInputs, nativePage)
                     + RequirementChecks.instructionBlock(requirements) + workspaceNote
                     + (environmentNotes.isEmpty() ? "" : "\n\n" + String.join("\n", environmentNotes));
-            String resumeTurnPrompt = usePersistentSession ? buildResumeTurnPrompt(request, instruction) : null;
+            String resumeTurnPrompt = usePersistentSession ? buildResumeTurnPrompt(request, instruction, externalSkill) : null;
             if (resumeTurnPrompt != null && !environmentNotes.isEmpty()) resumeTurnPrompt += "\n\n" + String.join("\n", environmentNotes);
-            /* 续轮只发用户原话；会话中途换了技能（或接入修订变了）时，原生会话里还是旧技能的说明 —— 这一轮补发一次新技能块。 */
+            /* 续轮只发用户原话；会话中途换了技能（或停用旧技能切回通用流）时，原生会话里还是旧技能的说明 —— 这一轮补发一次明确变更。 */
             String skillSignature = skillSignature(skillPlan, integration);
-            if (resumeTurnPrompt != null && usePersistentSession
-                    && !skillSignature.equals(SkillSessionMarker.read(root, request.sessionId()))) {
+            String previousSignature = usePersistentSession ? SkillSessionMarker.read(root, request.sessionId()) : null;
+            if (resumeTurnPrompt != null && usePersistentSession && !skillSignature.equals(previousSignature)) {
                 String skillBlock = SkillBrief.instructionBlock(skillPlan) + integrationInstruction(integration, false);
-                if (!skillBlock.isBlank()) resumeTurnPrompt += "\n\n## 本轮起改用的技能（与此前不同，以这里为准）" + skillBlock;
+                if (!skillBlock.isBlank()) {
+                    resumeTurnPrompt += "\n\n## 本轮起改用的技能（与此前不同，以这里为准）" + skillBlock;
+                } else if (previousSignature != null && !previousSignature.isBlank() && skillPlan.mode() == SkillBrief.Mode.NONE) {
+                    resumeTurnPrompt += "\n\n## 本轮起已停用此前技能，切回通用工作流\n不再沿用旧技能的步骤与模板，按 AGENTS.md 与用户当前要求自由推进。";
+                }
             }
             if (usePersistentSession) SkillSessionMarker.write(root, request.sessionId(), skillSignature);
             String startHash = ProjectWorktreeService.fingerprint(workspace.path());
@@ -207,10 +214,11 @@ public class SourceDraftService {
             final var effectiveResources = resources;
             long turnStartedAtMillis = System.currentTimeMillis();
             try {
+            boolean skillsOff = skillPlan.mode() == SkillBrief.Mode.NONE;
             var outcome = usePersistentSession
                     ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt,
-                            () -> ask(agent, shotTimeline, workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request))
-                    : ask(agent, shotTimeline, workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request);
+                            () -> ask(agent, shotTimeline, workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff))
+                    : ask(agent, shotTimeline, workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff);
             requireRunning();
             if(stepBaseline!=null)StepWriteGuard.verify(workspace.path(),stepBaseline,allowedWrites);
             var skillProgress=SkillStepProgress.validate(workspace.path(),integration,step.isPresent());
@@ -503,6 +511,11 @@ public class SourceDraftService {
 
     /** 构造自然持久会话续接时的干净本轮用户指令（保留局部修改范围，不带历史套壳与多层系统模板）。 */
     static String buildResumeTurnPrompt(CreateRequest request, String fullInstruction) {
+        return buildResumeTurnPrompt(request, fullInstruction, false);
+    }
+
+    /** 构造续轮指令；启用外部技能时不再每轮重复追加草稿禁令，由技能自身 SKILL.md 决定试片与渲染节奏。 */
+    static String buildResumeTurnPrompt(CreateRequest request, String fullInstruction, boolean externalSkill) {
         String raw = request == null ? null : UserWords.forAgent(UserWords.withoutLoopback(request.intent()));
         StringBuilder out = new StringBuilder((raw == null || raw.isBlank()) ? "按已有进展继续推进。" : raw.strip());
         if (request != null && request.scope() != null && fullInstruction != null) {
@@ -516,8 +529,8 @@ public class SourceDraftService {
         }
         if (request != null && request.askOnly()) {
             out.append(ASK_INSTRUCTION);
-        } else if (request != null && request.draftOnly()) {
-            out.append("\n\n（注：本轮仅在工作稿里推进与保存产物，不通过平台接口提交正式成片版本。）");
+        } else if (request != null && request.draftOnly() && !externalSkill) {
+            out.append("\n\n（注：本轮仅在工作稿里推进与保存产物，不通过平台接口提交正式成片版本；截关键帧自检照常做。）");
         }
         return out.toString();
     }
@@ -537,8 +550,8 @@ public class SourceDraftService {
             try {
                 var outcome = agent.withReadOnly(true, () -> usePersistentSession
                         ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt,
-                                () -> ask(agent, false, workspace.path(), askInstruction, resources, request.previewImage(), projectId, request))
-                        : ask(agent, false, workspace.path(), askInstruction, resources, request.previewImage(), projectId, request));
+                                () -> ask(agent, false, workspace.path(), askInstruction, resources, request.previewImage(), projectId, request, false))
+                        : ask(agent, false, workspace.path(), askInstruction, resources, request.previewImage(), projectId, request, false));
                 requireRunning();
                 return new CreateAgentRunner.AgentOutcome(
                         outcome.reply(), outcome.elapsedMs(), outcome.hasEntry(), outcome.hasConfig(),
@@ -579,10 +592,16 @@ public class SourceDraftService {
     }
 
     private static CreateAgentRunner.AgentOutcome ask(CreateAgentRunner agent, boolean shotTimeline, Path workspace, String instruction,
-            ResourceContextBuilder.ResourceContext resources, String image, String projectId, CreateRequest request) {
-        return shotTimeline
-                ? agent.runShotFilm(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection())
-                : agent.run(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection());
+            ResourceContextBuilder.ResourceContext resources, String image, String projectId, CreateRequest request,
+            boolean skillsOff) {
+        agent.markSkillsOff(skillsOff);
+        try {
+            return shotTimeline
+                    ? agent.runShotFilm(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection())
+                    : agent.run(workspace, instruction, resources, image, projectId, request.sessionId(), request.requestId(), request.engineSelection());
+        } finally {
+            agent.markSkillsOff(false);
+        }
     }
 
     /** 近黑检查换算秒数用的帧率；读不到按 30。 */

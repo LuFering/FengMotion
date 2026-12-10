@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 
 /** 画面外顶边一行的状态：运行中 / 失败 / 等待补充（R5-F2，取代压在画面上的浮条与「本轮说明」） */
 export type MonitorStatus =
-  | { kind: 'running'; label: string; startedAt?: number | null; onStop?: (() => void) | null }
+  | { kind: 'running'; label: string; startedAt?: number | null; onStop?: (() => void) | null; steps?: number | null }
   | { kind: 'failed'; label: string; detail?: string; onDismiss?: () => void }
   | { kind: 'awaiting'; label: string; onAnswer?: () => void }
 
@@ -40,8 +40,9 @@ export function MonitorStatusLine({ status }: { status: MonitorStatus | null }) 
       {!collapsed && (
         <>
           <span className="fw-mon-status-kind">{kindText}</span>
-          {elapsed !== null && <span className="fw-mon-status-time num">{formatClock(Math.floor(elapsed))}</span>}
           <span className="fw-mon-status-text">{status.label}</span>
+          {status.kind === 'running' && status.steps ? <span className="fw-mon-status-meta num">{status.steps} 个动作</span> : null}
+          {elapsed !== null && <span className="fw-mon-status-meta fw-mon-status-time num">{formatClock(Math.floor(elapsed))}</span>}
           {status.kind === 'failed' && status.detail && <span className="fw-mon-status-detail">{status.detail}</span>}
           <span className="fw-mon-status-actions">
             {status.kind === 'running' && status.onStop && (

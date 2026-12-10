@@ -1,10 +1,26 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {renderConcurrency} from '../../remotion/render-shared.mjs'
+import {renderConcurrency, renderGl, stillScale} from '../../remotion/render-shared.mjs'
 test('desktop rendering uses one page by default and accepts explicit bounded concurrency',()=>{
  assert.equal(renderConcurrency(''),1)
  for(const n of ['1','2','4'])assert.equal(renderConcurrency(n),Number(n))
 })
 test('invalid concurrency never silently re-enables CPU-sized parallel rendering',()=>{
  for(const value of ['0','-1','1.5','NaN','Infinity','5','50%'])assert.throws(()=>renderConcurrency(value),/render_concurrency_invalid/)
+})
+test('renderGl auto-selects hardware angle when GPU is present and honors overrides',()=>{
+ assert.equal(renderGl('', 'linux', true), 'angle')
+ assert.equal(renderGl('', 'linux', false), undefined)
+ assert.equal(renderGl('', 'win32', false), 'angle')
+ assert.equal(renderGl('', 'darwin', false), 'angle')
+ assert.equal(renderGl('vulkan', 'linux', false), 'vulkan')
+ assert.equal(renderGl('default', 'linux', true), undefined)
+ assert.equal(renderGl('none', 'win32', true), undefined)
+ assert.throws(()=>renderGl('metal', 'darwin', true), /render_gl_invalid/)
+})
+test('stillScale downscales high-res stills to fit 960px longest edge and keeps small fixtures at 1',()=>{
+ assert.equal(stillScale({width: 640, height: 360}), 1)
+ assert.equal(stillScale({width: 1920, height: 1080}), 0.5)
+ assert.equal(stillScale({width: 1080, height: 1920}), 0.5)
+ assert.equal(stillScale({width: 1920, height: 1080}, 0), 1)
 })

@@ -11,7 +11,7 @@
  */
 
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
+import { accessSync, constants as fsConstants, createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import os from 'node:os'
@@ -788,7 +788,9 @@ export async function renderProject(options) {
      找不到就下载 90MB —— 用户首次渲染会平白等一次大文件下载。 */
   const browserChoice = await resolveBrowser({ nodeModules: options.nodeModules, browser: options.browser || null })
   const browserExecutable = browserChoice.path
-  process.stderr.write(`stage browser ${browserChoice.source}\n`)
+  const gl = renderGl()
+  const chromiumOptions = gl ? { gl } : undefined
+  process.stderr.write(`stage browser ${browserChoice.source} gl=${gl ?? 'default'}\n`)
 
   /* 渲染服务端口由系统分配：Remotion 默认从 3000 起找空闲端口，多个渲染（两个创作任务 + 自检截帧）
      同时启动时会互相抢到同一端口，校验时拿到别人的页面而失败。先向系统要一个空闲端口再固定使用。 */
@@ -801,6 +803,7 @@ export async function renderProject(options) {
     id: options.compositionId,
     inputProps: options.props,
     browserExecutable,
+    ...(chromiumOptions ? { chromiumOptions } : {}),
     port,
   })
 
@@ -811,6 +814,7 @@ export async function renderProject(options) {
     serveUrl,
     inputProps: options.props,
     browserExecutable,
+    ...(chromiumOptions ? { chromiumOptions } : {}),
     port,
     onArtifact: collector.onArtifact,
   }
@@ -829,9 +833,21 @@ export async function renderProject(options) {
     }
     await mkdir(options.outDir, { recursive: true })
     stills = []
+    const baseScale = stillScale(composition)
     for (const frame of frames) {
       const file = path.join(options.outDir, `frame-${String(frame).padStart(5, '0')}.png`)
-      await renderStill({ ...shared, frame, imageFormat: 'png', output: file })
+      await renderStill({
+        ...shared,
+        frame,
+        imageFormat: 'png',
+        ...(baseScale < 1 ? { scale: baseScale } : {}),
+        output: file,
+      })
+      const info = await stat(file)
+      if (baseScale < 1 && info.size > 900_000) {
+        const fallbackScale = Number((baseScale * 0.75).toFixed(4))
+        await renderStill({ ...shared, frame, imageFormat: 'png', scale: fallbackScale, output: file })
+      }
       process.stderr.write(`still ${frame} ${file}\n`)
       stills.push({ frame, file })
     }
@@ -890,4 +906,60 @@ export function renderConcurrency(value = process.env.FENGMOTION_RENDER_CONCURRE
     throw new Error('render_concurrency_invalid: 渲染并发必须是 1–4 的整数')
   }
   return parsed
+}
+
+const VALID_GL = new Set(['angle', 'vulkan', 'egl', 'angle-egl', 'swiftshader', 'swangle'])
+
+function defaultLinuxDriAvailable() {
+  try {
+    accessSync('/dev/dri/renderD128', fsConstants.R_OK | fsConstants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 渲染器 OpenGL/WebGL 后端选择（环境变量 FENGMOTION_RENDER_GL 可覆盖）。
+ *
+ * 实测 3D PBR + 后处理场景：默认不传 gl 在无头 Chrome 下易回落软件渲染（30 帧 51.3s），
+ * 有本机硬件 GPU 时切 angle 仅 4.9s（10.4 倍提速且不增加额外内存）。无 GPU 容器安全回退默认。
+ */
+export function renderGl(
+  value = process.env.FENGMOTION_RENDER_GL,
+  platform = process.platform,
+  linuxDriAvailable = defaultLinuxDriAvailable,
+) {
+  if (value !== undefined && value !== '') {
+    const normalized = String(value).trim().toLowerCase()
+    if (normalized === 'default' || normalized === 'none') return undefined
+    if (!VALID_GL.has(normalized)) {
+      throw new Error(`render_gl_invalid: 不支持的渲染 GL 后端 ${value}`)
+    }
+    return normalized
+  }
+  if (platform === 'win32' || platform === 'darwin') return 'angle'
+  if (platform === 'linux') {
+    const ok = typeof linuxDriAvailable === 'function' ? linuxDriAvailable() : Boolean(linuxDriAvailable)
+    return ok ? 'angle' : undefined
+  }
+  return undefined
+}
+
+export function resolveStillsMaxEdge(value = process.env.FENGMOTION_STILLS_MAX_EDGE) {
+  if (value === undefined || value === '') return 960
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed < 0) return 960
+  return parsed
+}
+
+/**
+ * 自检静图缩放倍率：默认将长边缩放到不超过 960px（如 1920×1080 → 0.5 / 960×540），
+ * 保持合法 `frame-xxxxx.png` 命名同时确保单张 PNG 体积远低于模型 1 MB 看图硬上限。
+ */
+export function stillScale(composition, maxEdge = resolveStillsMaxEdge()) {
+  if (!maxEdge) return 1
+  const longest = Math.max(Number(composition?.width) || 0, Number(composition?.height) || 0)
+  if (!longest || longest <= maxEdge) return 1
+  return Number((maxEdge / longest).toFixed(4))
 }

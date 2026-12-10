@@ -102,22 +102,63 @@ public final class SkillStepProgress {
             if (!strictStepGate) return null;
             throw invalid("技能进度缺少产物清单");
         }
+        if (!strictStepGate && state instanceof com.fasterxml.jackson.databind.node.ObjectNode obj) {
+            /* 自然对话模式下，技能步骤 outputs 常写目录（如 sketches/），模型常原样填进 artifacts：
+               目录项自动展开为其中直接文件（按名排序、总计仍受 40 项上限约束），单个缺失项仅跳过，绝不因此作废整份进度导致工作台失步。 */
+            com.fasterxml.jackson.databind.node.ArrayNode sanitized = JSON.createArrayNode();
+            java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+            for (var artifact : state.path("artifacts")) {
+                if (sanitized.size() >= 40) break;
+                if (!artifact.isTextual()) continue;
+                String raw = artifact.asText().strip();
+                if (raw.endsWith("/")) raw = raw.replaceAll("/+$", "");
+                if (raw.isEmpty()) continue;
+                Path relative;
+                try {
+                    relative = com.fengmotion.server.skill.service.SkillIntegrationValidator.relative(raw);
+                } catch (RuntimeException badPath) {
+                    continue;
+                }
+                Path file = workspace;
+                boolean symlink = false;
+                for (Path part : relative) {
+                    file = file.resolve(part);
+                    if (Files.isSymbolicLink(file)) { symlink = true; break; }
+                }
+                if (symlink) continue;
+                if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    String norm = relative.toString().replace('\\', '/');
+                    if (seen.add(norm)) sanitized.add(norm);
+                } else if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)) {
+                    try (var children = Files.list(file)) {
+                        for (Path child : children.sorted().toList()) {
+                            if (sanitized.size() >= 40) break;
+                            if (!Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(child)) continue;
+                            String name = child.getFileName().toString();
+                            if (name.startsWith(".")) continue;
+                            String norm = relative.resolve(name).toString().replace('\\', '/');
+                            if (seen.add(norm)) sanitized.add(norm);
+                        }
+                    } catch (IOException ignored) { }
+                }
+            }
+            com.fasterxml.jackson.databind.node.ObjectNode copy = obj.deepCopy();
+            copy.set("artifacts", sanitized);
+            return copy;
+        }
         for(var artifact:state.path("artifacts")) {
             if(!artifact.isTextual()) {
-                if (!strictStepGate) return null;
                 throw invalid("技能产物路径无效");
             }
             Path relative;
             try {
                 relative=com.fengmotion.server.skill.service.SkillIntegrationValidator.relative(artifact.asText());
             } catch (RuntimeException badPath) {
-                if (!strictStepGate) return null;
                 throw badPath;
             }
             Path file=workspace;
-            for(Path part:relative){file=file.resolve(part);if(Files.isSymbolicLink(file)) { if (!strictStepGate) return null; throw invalid("技能产物路径不安全"); }}
+            for(Path part:relative){file=file.resolve(part);if(Files.isSymbolicLink(file)) { throw invalid("技能产物路径不安全"); }}
             if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) {
-                if (!strictStepGate) return null;
                 throw invalid("技能声称产出的文件不存在："+artifact.asText());
             }
         }

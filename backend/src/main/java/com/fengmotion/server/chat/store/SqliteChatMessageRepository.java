@@ -92,6 +92,11 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
     }
 
     @Override
+    public boolean updateUsage(String id, JsonNode usage) {
+        return mapper.updateUsage(id, toJson(usage)) > 0;
+    }
+
+    @Override
     public boolean updateProcess(String id, JsonNode toolCalls, String reasoning, JsonNode reasoningSegments) {
         return mapper.updateProcess(id, toJson(toolCalls), blankToNull(reasoning), toJson(reasoningSegments)) > 0;
     }

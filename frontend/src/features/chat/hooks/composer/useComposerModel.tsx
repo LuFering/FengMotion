@@ -19,10 +19,14 @@ export interface UseComposerModelArgs {
   setPrefs: React.Dispatch<React.SetStateAction<Record<string, ModelPrefs>>>
   thinking: string | null
   toolsTokens: number | null
+  onCompact?: () => void
+  compacting?: boolean
+  canCompact?: boolean
+  sessionUsage?: { hasSession: boolean; promptTokens?: number | null; cacheReadTokens?: number | null; contextWindow?: number | null } | null
 }
 
 /** 对话输入区的引擎与模型派生值：可选引擎和模型清单、实际生效的模型，以及上下文占用的快照、分档与是否显示。 */
-export function useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens }: UseComposerModelArgs) {
+export function useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens, onCompact, compacting = false, canCompact = false, sessionUsage = null }: UseComposerModelArgs) {
   /* ── 输入区派生值 ── */
   const harness = HARNESSES.find((h) => h.id === harnessId) ?? HARNESSES[0]
   const prefKey = prefsKey(harnessId, model)
@@ -116,22 +120,18 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
    * 流式状态只在刚发完这一轮时存在，单独用会让圆圈一刷新就归零。
    */
   const lastUsageMsg = [...messages].reverse().find((m) => m.role === 'ai' && m.usage)?.usage
-  const composerPromptTokens = lastUsageMsg?.promptTokens ?? contextUsed ?? null
+  /* 优先级：本轮/压缩刚拿到的实时水位 > 后端回查原生线程最新水位 > 消息落库水位 */
+  const composerPromptTokens = contextUsed ?? sessionUsage?.promptTokens ?? lastUsageMsg?.promptTokens ?? null
   const composerWindow =
-    lastUsageMsg?.contextWindow ?? contextWindow ?? modelContextWindow ?? 0
+    contextWindow ?? sessionUsage?.contextWindow ?? lastUsageMsg?.contextWindow ?? modelContextWindow ?? 0
   const composerBreakdown = lastUsageMsg?.breakdown ?? breakdown ?? null
+  const cacheReadTokens = sessionUsage?.cacheReadTokens ?? lastUsageMsg?.cacheReadTokens ?? 0
+  const hasConversationContext = messages.some((m) => m.role === 'ai') || Boolean(sessionUsage?.hasSession)
   /*
-   * 上下文构成分档 —— 消息区那张卡片（.cv3-ctxmeter）的数据源。
-   *
-   * 原先它挂在输入框圆环上：圆环点开才看得到；现在圆环撤掉，
-   * 卡片直接贴在每轮回复末尾，和 token 用量同一档辅助信息。
-   *
-   * 原版语义：k 是千 token，窗口也是千 token，一个点 = 1K。
-   * resultsTokens（bash 回显等工具输出）并进 Tools —— 两者都是工具开销，
-   * 且组件的 React key 与配色都要求 id 唯一。
-   *
-   * 没有真实数据（一次对话都没开始）时不渲染：画一个 0% 的空卡
-   * 比不画更容易让人以为读数坏了。
+   * 上下文构成分档：
+   * - DSH 给了 5 档 breakdown 时原样展示 5 档；
+   * - Codex / Claude 原生引擎只报实测 promptTokens（及可选 cacheReadTokens）时，按实测值拆成「缓存上下文 / 当前输入」；
+   * - 即使模型未提供 contextWindow（例如自定义代理模型返回 null），也照常展示实测 token 数与压缩按钮，不隐藏圆环。
    */
   const messageMeterKinds: Kind[] = composerBreakdown
     ? [
@@ -141,19 +141,19 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
         { id: 'chat', name: '对话', k: composerBreakdown.chatTokens / 1000 },
         { id: 'mem', name: '记忆', k: composerBreakdown.memoryTokens / 1000 },
       ]
-    : []
+    : composerPromptTokens !== null && composerPromptTokens > 0
+      ? (cacheReadTokens > 0 && cacheReadTokens < composerPromptTokens
+          ? [
+              { id: 'files', name: '缓存上下文', k: cacheReadTokens / 1000 },
+              { id: 'chat', name: '当前输入', k: (composerPromptTokens - cacheReadTokens) / 1000 },
+            ]
+          : [{ id: 'chat', name: '当前上下文', k: composerPromptTokens / 1000 }])
+      : []
 
-  /* ⚠️ 必须等到**真的有实测 token 数**才给快照。
-     只看窗口大小是不够的：窗口来自模型目录，任何状态下都有值，
-     于是「一次对话都没开始」也会传出一个 projected_request_tokens: 0 的快照，
-     官方圆圈据此画出 1%、并弹出「预计下一次请求 8k / 1M」的空面板 ——
-     那正是用户看到的空状态 bug。没有数据就什么都不传，官方自己不渲染。 */
   const composerContextUsage: ContextUsageSnapshot | null =
     composerWindow > 0 && composerPromptTokens !== null && composerPromptTokens > 0
       ? {
           context_window: composerWindow,
-          /* 官方自己会排序、算「其他/未归类」，渲染成列表，
-             所以我们只按它的 kind/source/name/tokens 约定给原始分档。 */
           blocks: composerBreakdown
             ? [
                 { kind: 'system', source: 'prompt', name: '系统提示', tokens: composerBreakdown.systemTokens },
@@ -167,13 +167,24 @@ export function useComposerModel({ breakdown, contextUsed, contextWindow, harnes
         }
       : null
 
-  /* 圆环点开的内容：Bencho 的 ContextMeter（点阵 + 分段条）。 */
+  /* 圆环点开的内容：只要有实测 token 或会话已有历史 AI 回复，就提供进度条与真实压缩按钮。 */
+  const hasRealTokens = messageMeterKinds.length > 0 && composerPromptTokens !== null && composerPromptTokens > 0
+  const effectiveWindowK = composerWindow > 0
+    ? Math.round(composerWindow / 1000)
+    : hasRealTokens
+      ? Math.max(1, Math.ceil(composerPromptTokens / 1000))
+      : 100
   const composerMeterPanel =
-    messageMeterKinds.length > 0 && composerWindow > 0 ? (
+    hasRealTokens || (hasConversationContext && Boolean(onCompact)) ? (
       <ContextMeter
-        kinds={messageMeterKinds}
-        windowK={Math.round(composerWindow / 1000)}
+        kinds={hasRealTokens ? messageMeterKinds : []}
+        windowK={effectiveWindowK}
+        windowKnown={composerWindow > 0}
+        hasData={hasRealTokens}
         style="Bar"
+        onCompact={onCompact}
+        compacting={compacting}
+        canCompact={canCompact}
       />
     ) : null
 

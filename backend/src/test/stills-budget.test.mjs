@@ -40,9 +40,11 @@ test('budget file written by backend is enforced and counted per call', async ()
 test('missing budget file in a creation project rebuilds from qa/passes and cannot be reset by deleting it', async () => {
   const root = await tempProject()
   try {
-    for (const n of ['01', '02', '03', '04', '05', '06']) await mkdir(path.join(root, 'qa', 'passes', n), { recursive: true })
+    for (let i = 1; i <= DEFAULT_STILLS_LIMIT; i += 1) {
+      await mkdir(path.join(root, 'qa', 'passes', String(i).padStart(2, '0')), { recursive: true })
+    }
     const result = await consumeStillsBudget(root, {})
-    assert.equal(result.ok, false, `默认上限 ${DEFAULT_STILLS_LIMIT}，已有 6 轮目录即用完`)
+    assert.equal(result.ok, false, `默认上限 ${DEFAULT_STILLS_LIMIT}，已有 ${DEFAULT_STILLS_LIMIT} 轮目录即用完`)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 

@@ -31,6 +31,10 @@ export interface MonitorVisualProps {
   onPreferLiveWhileMaking?: (prefer: boolean) => void
   /** 制作开始时间（毫秒），用于在工作台实时计时 */
   runStartedAt?: number | null
+  /** 上一轮停在样图确认点：画面区直接放大 */
+  awaitingSketch?: import('@/features/workbench/hooks/stage/useAwaitingSketch').AwaitingSketch | null
+  onChooseSketch?: (sketch: import('@/features/workbench/hooks/stage/useAwaitingSketch').AwaitingSketch) => void
+  onOtherDirection?: () => void
   /** 实时预览在工程 meta 到达前的画幅（宽 / 高，取当前这一版成片；N-FE-B） */
   liveFallbackRatio?: number | null
   askAiLive: WorkbenchMonitorProps['askAiLive']
@@ -85,7 +89,7 @@ export interface MonitorVisualProps {
  * 监看器的画面区：播放选中的素材或当前查看的预览（含框选区域与辅助线），没有画面时显示开始制作的引导；
  * 下方附带本次使用的资源、本轮说明、渲染失败和后端能力不足等提示。
  */
-export function MonitorVisual({ inspector, live, liveStage, progressFrame, progressFrames, liveActivity, creationRunning, preferLiveWhileMaking, onPreferLiveWhileMaking, runStartedAt, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview }: MonitorVisualProps) {
+export function MonitorVisual({ inspector, live, liveStage, progressFrame, progressFrames, liveActivity, creationRunning, preferLiveWhileMaking, onPreferLiveWhileMaking, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview }: MonitorVisualProps) {
   /* 待命：实时画面没就绪或运行出错，前台放这一版成片；实时画面留在原位透明加载，就绪 / 修好后自动切回（见 model/liveFallback.ts） */
   const standby = liveStage === 'standby'
   const issue = liveIssue(live, liveStage)
@@ -147,7 +151,7 @@ export function MonitorVisual({ inspector, live, liveStage, progressFrame, progr
               切回实时预览
             </button>
           ) : null}
-          <MonitorStageEmpty stage={awaitingActive && !stageLive && !realRunning ? { ...stage, lastRunStatus: 'awaiting_info' } : stage} realRunning={realRunning} progressFrame={progressFrame} progressFrames={progressFrames} liveActivity={liveActivity} runStartedAt={runStartedAt} brief={review.brief.original} correctionCount={review.corrections.length}
+          <MonitorStageEmpty awaitingSketch={awaitingSketch} onChooseSketch={onChooseSketch} onOtherDirection={onOtherDirection} stage={awaitingActive && !stageLive && !realRunning ? { ...stage, lastRunStatus: 'awaiting_info' } : stage} realRunning={realRunning} progressFrame={progressFrame} progressFrames={progressFrames} liveActivity={liveActivity} runStartedAt={runStartedAt} brief={review.brief.original} correctionCount={review.corrections.length}
                              onDiscuss={() => openReview('brief')} onEdit={openEdit}
                              onRealRender={() => void (filmProject?.ready ? submitProjectRender() : awaitingActive ? focusFeedback() : submitRealModify(review.brief.original || chat.draft))} realRenderBusy={realRenderBusy || realModifyBusy || remoteCreationBusy}
                              renderTargetLabel={filmProject?.ready ? '渲染项目工程' : awaitingActive ? '补充制作要求' : '开始制作'}

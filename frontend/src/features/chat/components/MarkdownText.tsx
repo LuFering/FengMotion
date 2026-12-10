@@ -14,7 +14,8 @@
  * 一段代码晚 20ms 上色比先闪一块灰框更不打扰。
  */
 
-import { Children, isValidElement, memo, useEffect, useState, type ReactNode } from 'react'
+import { Children, createContext, isValidElement, memo, useContext, useEffect, useState, type ReactNode } from 'react'
+import { studioHttpApi } from '@/api'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { Copy01 } from '@untitledui/icons'
@@ -234,9 +235,54 @@ function ParagraphWithLines({ children }: { children?: ReactNode }) {
   )
 }
 
+const MarkdownProjectContext = createContext<string | null>(null)
+
+const RELATIVE_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif)$/i
+
+/**
+ * 解析 Markdown 图片地址：
+ * - http(s)/data:image/blob URL 原样放行；
+ * - 项目内相对图片路径（如 `storyboard-preview.jpg`、`sketches/01.png`）在有 projectId 时重写到受控预览端点；
+ * - 拒绝目录穿越（`..`）、隐藏目录（`.fengmotion`）或非图片后缀。
+ */
+export function resolveMarkdownImageSrc(src: string | undefined, projectId?: string | null): string | null {
+  if (!src) return null
+  const trimmed = src.trim()
+  if (!trimmed) return null
+  if (/^(?:https?:\/\/|data:image\/|blob:)/i.test(trimmed)) return trimmed
+  if (!projectId) return null
+  const clean = trimmed.replace(/^\.\//, '')
+  if (!clean || clean.startsWith('/') || clean.includes('\\') || clean.includes('..') || clean.includes('://')) return null
+  if (clean.startsWith('.') || clean.startsWith('node_modules/')) return null
+  if (!RELATIVE_IMAGE_EXT.test(clean)) return null
+  return studioHttpApi().http.url(`/projects/${encodeURIComponent(projectId)}/preview-image`, { path: clean })
+}
+
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const projectId = useContext(MarkdownProjectContext)
+  const [failed, setFailed] = useState(false)
+  const resolved = resolveMarkdownImageSrc(src, projectId)
+  if (!resolved || failed) {
+    return <span className="md-img-broken">{alt || src || '图片暂不可用'}</span>
+  }
+  return (
+    <span className="md-img-wrap">
+      <img
+        className="md-inline-img"
+        src={resolved}
+        alt={alt ?? ''}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+      />
+    </span>
+  )
+}
+
 function markdownComponents(streaming: boolean): Components {
   return {
     p: ParagraphWithLines,
+    img: MarkdownImage,
     /* 链接一律新窗口打开，并且不带 opener —— 回复里的链接不该拿到本窗口的引用 */
     a: ({ href, children }: { href?: string; children?: ReactNode }) => isInternalAssistantLink(href) ? <span>{children}</span> : (
       <a href={href} target="_blank" rel="noreferrer noopener">
@@ -272,13 +318,20 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: s
  *   代码块先不上色（见 CodeBlock）；根节点带 `data-streaming`，新插入的段落、列表、代码块等淡入一次
  *   （markdown.css）。还没闭合的代码块由解析器当作「一直延伸到末尾」，显示为正在变长的代码。
  */
-export function MarkdownText({ text, className, streaming = false }: { text: string; className?: string; streaming?: boolean }) {
+export function MarkdownText({ text, className, streaming = false, projectId = null }: {
+  text: string
+  className?: string
+  streaming?: boolean
+  projectId?: string | null
+}) {
   /* 流式与收尾保持同一套分块结构：前面已写完的块 key 与节点不变，结束时不会整棵 DOM 重建闪烁 */
   const blocks = splitMarkdownBlocks(text) ?? [text]
   return (
-    <div className={`md${className ? ` ${className}` : ''}`} data-streaming={streaming ? '' : undefined}>
-      {blocks.map((block, i) => <MarkdownBlock key={i} text={block} streaming={streaming} />)}
-    </div>
+    <MarkdownProjectContext.Provider value={projectId}>
+      <div className={`md${className ? ` ${className}` : ''}`} data-streaming={streaming ? '' : undefined}>
+        {blocks.map((block, i) => <MarkdownBlock key={i} text={block} streaming={streaming} />)}
+      </div>
+    </MarkdownProjectContext.Provider>
   )
 }
 

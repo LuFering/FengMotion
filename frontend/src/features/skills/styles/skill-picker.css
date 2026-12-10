@@ -29,3 +29,12 @@
   .fm-skill-picker-wrap > [role='status'] { max-width: 120px; }
   .fm-skill-picker-wrap > .fm-skill-picker .fm-menubtn-value { max-width: 92px; }
 }
+
+.fm-skill-warn {
+  flex: none;
+  color: var(--warn, #f5b83d);
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: help;
+}
+.fm-skill-warn::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }

@@ -9,11 +9,16 @@ import '@/features/chat/styles/components/reasoning-block.css'
 
 const FOLLOW_THRESHOLD_PX = 8
 
+/** 拆开 Codex 连续推送两段 **摘要** 时粘连在一起的 `****`，恢复为两段独立加粗标题。 */
+export function normalizeReasoningMarkdown(text: string): string {
+  return text.replace(/([^\n*])\*\*\*\*([^\n*])/g, '$1**\n\n**$2')
+}
+
 /** 取思考首行干净摘要（收起时挂在标题右侧，不占多余高度）。 */
 function firstLinePreview(text: string): string {
-  const line = text
+  const line = normalizeReasoningMarkdown(text)
     .split('\n')
-    .map((s) => s.replace(/^[#>*\-\s`]+/, '').trim())
+    .map((s) => s.replace(/^[#>*\-\s`]+/, '').replace(/\*+$/, '').trim())
     .find(Boolean)
   if (!line) return ''
   return line.length > 72 ? `${line.slice(0, 72)}…` : line
@@ -44,7 +49,8 @@ export function StreamingReasoningBlock({
   const [manualOpen, setManualOpen] = useState<boolean | null>(null)
   const open = manualOpen ?? (defaultOpen ?? true)
 
-  const visible = useSmoothStreamText(text, streaming && !reduce, 'reasoning')
+  const normalized = normalizeReasoningMarkdown(text)
+  const visible = useSmoothStreamText(normalized, streaming && !reduce, 'reasoning')
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottomRef = useRef(true)

@@ -79,6 +79,10 @@ class SemanticIndexBalanceTest {
                 SemanticIndex.minScoreFor(true, "Cinematic noir rain neon silhouette"));
         assertEquals(SemanticIndex.MIN_CROSS_LINGUAL_SCORE,
                 SemanticIndex.minScoreFor(false, "深夜都市雨夜镜头与多莉变焦"));
+        assertEquals(SemanticIndex.MIN_CROSS_LINGUAL_SCORE,
+                SemanticIndex.minScoreFor(true,
+                        "80 年代赛璐璐动画 80s Cel Anime Two-tone cel shading with emissive bloom, wet asphalt reflections, and multiplane parallax camera motion."),
+                "仅带简短中文前缀、正文仍以英文为主的能力文档与中文查询应走跨语种阈值");
         assertTrue(SemanticIndex.MIN_CROSS_LINGUAL_SCORE < SemanticIndex.MIN_SEMANTIC_SCORE);
         assertTrue(SemanticIndex.MIN_CROSS_LINGUAL_SCORE >= 0.40);
     }

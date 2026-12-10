@@ -382,21 +382,29 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
   /* RC10：修改轮只改工作稿、不自动出片（首轮会自动出片），用户常不知道还要去点出片。
      最后一轮是「已改工作稿」且工作稿确有未出片改动时，就地给出片按钮（与顶栏「出片」同一入口）。 */
   const draftCta = renderOutcome?.kind === 'edited' && !block.turn?.running && draftRender?.dirty ? (
-    <section className="rc rc-compact wb-draft-cta" data-kind="edited" aria-label="本轮结果">
-      <span className="rc-meta">已改工作稿，还没出片</span>
-      <Button size="xs" variant="secondary" disabled={draftRender.busy} onClick={draftRender.onRender}>
-        {draftRender.busy ? '出片中…' : '出片生成新版本'}
-      </Button>
+    <section className="rc rc-inline wb-draft-cta" data-kind="edited" aria-label="本轮结果">
+      <div className="rc-foot">
+        <span className="rc-meta">
+          <i className="fm-dot" data-s="idle" aria-hidden="true" />
+          <span>已改工作稿，还没出片</span>
+        </span>
+        <Button size="xs" variant="secondary" disabled={draftRender.busy} onClick={draftRender.onRender}>
+          {draftRender.busy ? '出片中…' : '出片生成新版本'}
+        </Button>
+      </div>
     </section>
   ) : null
   const shippedCard = shippedIn ? (
-    <section className="rc rc-compact" data-kind="edited-shipped" aria-label="本轮结果">
-      <span className="rc-meta">已改工作稿，随后已出片 v{shippedIn.revision}</span>
-      {onShowPreview ? (
-        <span className="rc-actions">
-          <Button size="xs" variant="ghost" onClick={() => onShowPreview(shippedIn)}>在右侧播放</Button>
+    <section className="rc rc-inline" data-kind="edited-shipped" aria-label="本轮结果">
+      <div className="rc-foot">
+        <span className="rc-meta">
+          <i className="fm-dot" data-s="done" aria-hidden="true" />
+          <span>已改工作稿，随后已出片 v{shippedIn.revision}</span>
         </span>
-      ) : null}
+        {onShowPreview ? (
+          <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={() => onShowPreview(shippedIn)}>在右侧播放</Button>
+        ) : null}
+      </div>
     </section>
   ) : null
   const tail = shippedCard ?? draftCta ?? card
@@ -404,9 +412,10 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
     <Button size="xs" variant="ghost" className="wb-fold-toggle" aria-expanded={expanded}
       onClick={() => setExpanded((v) => !v)}>{expanded ? '收起全文' : '展开全文'}</Button>
   ) : null
+  const aiMsg = renderOutcome?.kind === 'failed' && block.m.stopped ? { ...block.m, stopped: false } : block.m
   return (
     <div className="wb-fold" ref={wrapRef}>
-      <AiMessageBlock {...block} outcome={null} runVariant="compact" extra={toggle || tail ? <>{toggle}{tail}</> : undefined}
+      <AiMessageBlock {...block} m={aiMsg} outcome={null} runVariant="compact" extra={toggle || tail ? <>{toggle}{tail}</> : undefined}
         avatar={<EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />} />
     </div>
   )

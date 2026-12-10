@@ -98,8 +98,20 @@ public class BuiltinSkills {
         for (var file : new TreeMap<>(entry.files()).entrySet()) {
             Path out = dest.resolve(file.getKey()).normalize();
             if (!out.startsWith(dest)) continue;
+            if (Files.isSymbolicLink(out)) throw new IOException("内置技能目标路径不能是符号链接：" + out.getFileName());
             Files.createDirectories(out.getParent());
-            Files.write(out, file.getValue());
+            byte[] content = file.getValue();
+            /* 直接工作模式下同一内置技能会被连续多轮沿用：首轮设了只读，后续内容未变直接复用，变化时先恢复可写再覆写。 */
+            if (Files.isRegularFile(out, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                if (java.util.Arrays.equals(Files.readAllBytes(out), content)) {
+                    n++;
+                    continue;
+                }
+                if (!out.toFile().setWritable(true)) {
+                    Files.deleteIfExists(out);
+                }
+            }
+            Files.write(out, content);
             out.toFile().setReadOnly();
             n++;
         }

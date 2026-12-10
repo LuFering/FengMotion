@@ -62,6 +62,32 @@ public final class CreationAgentSessionStore {
         }
     }
 
+    /**
+     * 查找该对话在项目根下可用的原生会话绑定（供手动压缩上下文使用）：
+     * 优先匹配用户当前选中的引擎，未命中时取该会话最近更新的一条绑定。
+     */
+    public static Optional<Binding> findLatest(Path projectRoot, String chatSessionId, String preferredHarness) {
+        if (projectRoot == null || isBlank(chatSessionId)) return Optional.empty();
+        synchronized (lockFor(projectRoot)) {
+            Map<String, Binding> all = readAll(projectRoot);
+            if (!isBlank(preferredHarness)) {
+                Binding direct = all.get(key(chatSessionId, preferredHarness));
+                if (direct != null && !isBlank(direct.nativeSessionId())) return Optional.of(direct);
+            }
+            Binding legacy = all.get(chatSessionId);
+            if (legacy != null && !isBlank(legacy.nativeSessionId())
+                    && (isBlank(preferredHarness) || preferredHarness.equals(legacy.harness()))) {
+                return Optional.of(legacy);
+            }
+            String prefix = chatSessionId + KEY_SEPARATOR;
+            return all.entrySet().stream()
+                    .filter(e -> e.getKey().equals(chatSessionId) || e.getKey().startsWith(prefix))
+                    .map(Map.Entry::getValue)
+                    .filter(b -> b != null && !isBlank(b.nativeSessionId()))
+                    .max(Comparator.comparing(b -> b.updatedAt() == null ? "" : b.updatedAt()));
+        }
+    }
+
     /** 记录或更新该对话绑定的原生会话 ID（原子写回，自动裁剪过旧条目）。 */
     public static void save(Path projectRoot, String chatSessionId, String harness, Path cwd, String nativeSessionId) {
         if (projectRoot == null || isBlank(chatSessionId) || isBlank(harness) || cwd == null || isBlank(nativeSessionId)) {

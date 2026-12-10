@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RunningDivider, ThinkingIndicator } from '@/features/chat/components'
 import { shortArgs } from '@/features/chat/components/toolDisplay'
+import { describeCall } from '@/features/chat/components/WorkLog'
 
 export interface AgentPhase { phase: string; label?: string; callId?: string; arguments?: string; isError?: boolean }
 
@@ -33,10 +34,13 @@ export function LiveRunStatus({ phase, startedAt, hasText, afterUser, label: ove
   const diagLabel = phase?.phase === 'diagnostic' && phase.label
     ? (phase.label.length > 64 ? `${phase.label.slice(0, 64)}…` : phase.label)
     : null
+  const toolLine = phase?.phase === 'tool' && phase.label
+    ? describeCall({ name: phase.label, arguments: phase.arguments }, true)
+    : null
   const label = override ?? (phase?.phase === 'tool'
     ? phase.isError
       ? `工具失败：${phase.label ?? '工具调用'}`
-      : `正在调用 ${phase.label ?? '工具'}${detail ? ` · ${detail.length > 40 ? `${detail.slice(0, 40)}…` : detail}` : ''}`
+      : toolLine ? `${toolLine.verb}${toolLine.object ? ` ${toolLine.object.length > 44 ? `${toolLine.object.slice(0, 44)}…` : toolLine.object}` : ''}` : `正在调用 ${phase.label ?? '工具'}${detail ? ` · ${detail}` : ''}`
     : phase?.phase === 'diagnostic'
       ? diagLabel ?? '模型连接波动，正在自动重试'
       : phase?.phase === 'thinking'

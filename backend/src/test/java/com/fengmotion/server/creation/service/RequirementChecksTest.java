@@ -52,6 +52,13 @@ class RequirementChecksTest {
     }
 
     @Test
+    void styleOrOptionQuotedPhrasesAreNotExtractedAsOnScreenText() {
+        var r = RequirementChecks.extract(List.of(
+                "横屏 16:9，画风选「复古都市动画，线条明确、色块与颗粒感」，氛围走“雨夜忧郁”，标题「夜雨来电」"));
+        assertEquals(List.of("画幅 16:9", "「夜雨来电」"), labels(r));
+    }
+
+    @Test
     void formPriceQuestionDoesNotCreateExclusionInCorrectionHistory(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("prompt.original.md"), "给耳机做个宣传视频");
         Files.writeString(root.resolve("corrections.md"), """
@@ -240,6 +247,21 @@ class RequirementChecksTest {
         assertTrue(followUp.contains("「第 1 天」"));
         assertFalse(followUp.contains("时长 10 秒"), "已满足项不回灌");
         assertEquals("", RequirementChecks.instructionBlock(new RequirementChecks.Requirements(List.of())));
+
+        var aspectAudioOnly = RequirementChecks.extract(List.of("16:9 横屏，30 秒，不要字幕"), true);
+        String slimBlock = RequirementChecks.instructionBlock(aspectAudioOnly);
+        assertTrue(slimBlock.contains("16:9"));
+        assertTrue(slimBlock.contains("成片要有声音"));
+        assertTrue(slimBlock.contains("durationInFrames / fps / width / height"));
+        assertFalse(slimBlock.contains("引号里的文字与数值"), "无文字/数值项时不应附带文字硬规则");
+        assertFalse(slimBlock.contains("进度条"), "无数值项时不应附带比例进度条说明");
+    }
+
+    @Test
+    void narrativeAndMoodQuotedDescriptionsAreNotExtractedAsOnScreenText() {
+        var r = RequirementChecks.extract(List.of(
+                "纯画面讲一段「雨夜在城市街头分别后赶回家，在副歌高潮拨通电话、情绪被暖光照亮」的连贯故事，表现「孤独夜行后迎来黎明」的氛围；标题「30天早起挑战」，配文「今晚见」"));
+        assertEquals(List.of("「30天早起挑战」", "「今晚见」"), labels(r));
     }
 
     @Test
@@ -253,9 +275,21 @@ class RequirementChecksTest {
     }
 
     @Test
+    void clipTimeRangesAreNotExtractedAsOnScreenClockNumbers() {
+        var r = RequirementChecks.extract(List.of(
+                "用这首歌的副歌高潮（01:14 到 01:29，做 15 秒 16:9 横屏）做一段有电影感的叙事 MV，截取 0:42–1:12 备用，从 02:05 起播"));
+        assertTrue(labels(r).stream().noneMatch(l -> l.equals("1:14") || l.equals("1:29") || l.equals("0:42") || l.equals("1:12") || l.equals("2:05")),
+                "音频/视频截取时间段不应被抽成必须上屏的画面数值：" + labels(r));
+
+        var explicit = RequirementChecks.extract(List.of("开头屏幕显示 06:30，闹钟 07:00 响起"));
+        assertTrue(labels(explicit).contains("6:30"), "显式要求上屏的时刻应保留：" + labels(explicit));
+        assertTrue(labels(explicit).contains("7:00"), "显式闹钟时刻应保留：" + labels(explicit));
+    }
+
+    @Test
     void stillsBudgetWritesLimitAndReadsUsage(@TempDir Path root) throws Exception {
-        assertEquals(6, StillsBudget.limit(false));
-        assertEquals(3, StillsBudget.limit(true));
+        assertEquals(12, StillsBudget.limit(false));
+        assertEquals(6, StillsBudget.limit(true));
         assertEquals(-1, StillsBudget.used(root));
         StillsBudget.write(root, 3);
         String json = Files.readString(root.resolve(StillsBudget.FILE));

@@ -84,6 +84,8 @@ export interface ChatMessageRender {
   sketches?: { id: string; label: string; description?: string }[]
   /** 产生这条结论的创作任务；样帧图片接口要用 */
   requestId?: string
+  /** 这一轮 Agent 的真实用时（毫秒）；旧消息或拿不到时不出现，界面就只显示动作数 */
+  elapsedMs?: number
 }
 
 export interface ChatMessageDiagnostic {

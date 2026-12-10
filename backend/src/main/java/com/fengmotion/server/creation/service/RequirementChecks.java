@@ -72,6 +72,16 @@ public final class RequirementChecks {
     private static final Set<String> RATIOS = Set.of("16:9", "9:16", "1:1", "4:3", "3:4", "4:5", "5:4", "21:9", "2:1", "1:2", "3:2", "2:3");
 
     private static final Pattern QUOTED = Pattern.compile("「([^「」\\n]{1,80})」|“([^“”\\n]{1,80})”|『([^『』\\n]{1,80})』");
+    /** 引号前紧贴画风/风格/模式/选项引导词时，引号内是创作选项而非必须印上屏幕的文案。 */
+    private static final Pattern STYLE_OR_OPTION_LEAD = Pattern.compile(
+            "(?:画风|风格|质感|色调|配色|情绪|氛围|基调|镜头|运镜|模式|节奏|选项|方案|方向|技能|模板)"
+                    + "(?:选|选择|用|走|偏|按|为|是|改(?:成|为)|换(?:成|为))?[：:\\s]*$");
+    /** 引号前后紧贴故事/剧情/意象/氛围描述语境时，引号内是叙事概括而非必须印上屏幕的字。 */
+    private static final Pattern NARRATIVE_OR_MOOD_LEAD = Pattern.compile(
+            "(?:讲|讲述|表现|展现|描绘|表达|围绕|呈现|演绎|刻画)(?:一(?:段|个|场|幕|种))?[：:\\s]*$"
+                    + "|(?:故事|剧情|情节|主题|意象|意境|叙事|氛围|感觉|气质)(?:是|为|围绕|讲|表现|像)?[：:\\s]*$");
+    private static final Pattern NARRATIVE_OR_MOOD_TRAIL = Pattern.compile(
+            "^\\s*的(?:连贯|完整|简短|浪漫|温柔|电影感|动画|复古|都市|雨夜)?(?:故事|剧情|情节|叙事|意象|意境|主题|氛围|感觉|画面|质感|风格|画风|效果|节奏|体验|情绪)");
     private static final Pattern HTML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
     private static final Pattern URL = Pattern.compile("https?://\\S+");
     private static final String SECONDS = "(?:秒钟?|s(?![a-zA-Z]))";
@@ -83,6 +93,13 @@ public final class RequirementChecks {
     private static final Pattern PERCENT = Pattern.compile("(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*[%％]");
     private static final Pattern FRACTION = Pattern.compile("(?<![\\d/.])(\\d{1,4})\\s*/\\s*(\\d{1,4})(?![\\d/.])");
     private static final Pattern CLOCK = Pattern.compile("(?<![\\d:.])(\\d{1,2})[:：](\\d{2})(?![\\d:：.])");
+    /** 音视频截取区间（如「01:14 到 01:29」「0:42–1:12」）或播控起止提示，不是必须印在画面里的时钟数值。 */
+    private static final Pattern CLOCK_RANGE_AFTER = Pattern.compile("^\\s*(?:到|至|~|～|—|–|-)\\s*\\d{1,2}[:：]\\d{2}");
+    private static final Pattern CLOCK_RANGE_BEFORE = Pattern.compile("\\d{1,2}[:：]\\d{2}\\s*(?:到|至|~|～|—|–|-)\\s*$");
+    private static final Pattern CLOCK_CLIP_BEFORE = Pattern.compile(
+            "(?:从|截取|裁剪|片段|副歌|高潮|主歌|前奏|间奏|尾奏|音频|歌曲|原曲|配乐|起播|定位到?|第|约|卡点|位置|处)[：:\\s（(]*$");
+    private static final Pattern CLOCK_DISPLAY_BEFORE = Pattern.compile(
+            "(?:显示|写着|写上|标明|屏幕|时钟|表盘|闹钟|倒计时|上屏|打出|露出)[：:\\s「“]*$");
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern LINE_COMMENT = Pattern.compile("(?m)(^|[\\s;{}()])//[^\\n]*");
 
@@ -269,6 +286,11 @@ public final class RequirementChecks {
             while (quoted.find()) {
                 String value = firstGroup(quoted).trim();
                 if (normalize(value).isEmpty()) continue;
+                String before = text.substring(Math.max(0, quoted.start() - 16), quoted.start());
+                String after = text.substring(quoted.end(), Math.min(text.length(), quoted.end() + 20));
+                if (STYLE_OR_OPTION_LEAD.matcher(before).find()
+                        || NARRATIVE_OR_MOOD_LEAD.matcher(before).find()
+                        || NARRATIVE_OR_MOOD_TRAIL.matcher(after).find()) continue;
                 put(found, new Item(TEXT, "「" + value + "」", value, current));
             }
             String bare = QUOTED.matcher(text).replaceAll(" ");
@@ -317,8 +339,18 @@ public final class RequirementChecks {
             int minute = Integer.parseInt(clock.group(2));
             String value = hour + ":" + clock.group(2);
             if (hour > 23 || minute > 59 || RATIOS.contains(value)) continue;
+            if (isClipTimestamp(text, clock.start(), clock.end())) continue;
             put(found, new Item(NUMBER, value, value, current));
         }
+    }
+
+    /** 区分「音频/视频截取起止点」与「需要印在画面上的时刻数值」：区间或音视频切段语境跳过，除非显式要求显示。 */
+    private static boolean isClipTimestamp(String text, int start, int end) {
+        String before = text.substring(Math.max(0, start - 20), start);
+        if (CLOCK_DISPLAY_BEFORE.matcher(before).find()) return false;
+        String after = text.substring(end, Math.min(text.length(), end + 16));
+        if (CLOCK_RANGE_AFTER.matcher(after).find() || CLOCK_RANGE_BEFORE.matcher(before).find()) return true;
+        return CLOCK_CLIP_BEFORE.matcher(before).find();
     }
 
     private static void put(Map<String, Item> found, Item item) {
@@ -656,14 +688,30 @@ public final class RequirementChecks {
     public static String instructionBlock(Requirements requirements) {
         if (requirements.isEmpty()) return "";
         StringBuilder text = new StringBuilder("\n\n必须满足的具体项（从用户原话逐字提取，后端出片前会对照工程逐项核对；清单也在 qa/requirements.json）：\n");
+        boolean hasText = false;
+        boolean hasNumber = false;
+        boolean hasSpec = false;
         for (Item item : requirements.items()) {
             text.append("- ").append(describe(item)).append('\n');
+            if (TEXT.equals(item.kind())) {
+                hasText = true;
+            } else if (NUMBER.equals(item.kind())) {
+                hasNumber = true;
+            } else if (DURATION.equals(item.kind()) || DURATION_KEPT.equals(item.kind()) || ASPECT.equals(item.kind())) {
+                hasSpec = true;
+            }
         }
-        text.append("引号里的文字与数值要逐字出现在画面文字里（写进 src/ 源码，不要改写、换同义句或拆成图片）；")
-                .append("时长与画幅以合成的 durationInFrames / fps / width / height 为准。\n")
-                .append("「从 A 涨到 B」这类要求，结尾状态必须停在 B，不要多走。\n")
-                .append("分数、百分比、进度（如 1/30、40%）要让画面上的长度、格数或角度与数值成比例：1/30 的进度条只填满三十分之一，")
-                .append("不能写着 1/30 却画满整条。后端只能核对文字，比例要你在自检帧里亲眼确认。\n");
+        if (hasText || hasNumber) {
+            text.append("引号里的文字与数值要逐字出现在画面文字里（写进 src/ 源码，不要改写、换同义句或拆成图片）");
+            text.append(hasSpec ? "；时长与画幅以合成的 durationInFrames / fps / width / height 为准。\n" : "。\n");
+        } else if (hasSpec) {
+            text.append("时长与画幅以合成的 durationInFrames / fps / width / height 为准。\n");
+        }
+        if (hasNumber) {
+            text.append("「从 A 涨到 B」这类要求，结尾状态必须停在 B，不要多走。\n")
+                    .append("分数、百分比、进度（如 1/30、40%）要让画面上的长度、格数或角度与数值成比例：1/30 的进度条只填满三十分之一，")
+                    .append("不能写着 1/30 却画满整条。后端只能核对文字，比例要你在自检帧里亲眼确认。\n");
+        }
         return text.toString();
     }
 

@@ -56,6 +56,14 @@ public class SemanticIndex {
      * 同语种仍严格保持 {@link #MIN_SEMANTIC_SCORE}。</p>
      */
     static final double MIN_CROSS_LINGUAL_SCORE = 0.43;
+    /**
+     * 字面降级命中的最低词块占比。
+     *
+     * <p>长需求切出 15–20 个词块时，无关文档偶然碰上 1 个泛词（如「视频」「画面」）
+     * 只有 0.05–0.08 分却会被当成「字面命中」放进候选。设 0.15 下限并在长查询
+     * （词块 ≥ 4）时要求至少命中 2 个词块，既保留短词精确命中，又滤掉偶发噪声。</p>
+     */
+    static final double MIN_LITERAL_SCORE = 0.15;
 
     /**
      * 一条待索引文本。
@@ -310,13 +318,16 @@ public class SemanticIndex {
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     String text = rs.getString("text");
                     int matched = countMatchedTerms(text, terms);
-                    if (matched == 0) {
+                    if (matched == 0 || (terms.size() >= 4 && matched < 2)) {
                         return;
                     }
                     /* 分数 = 命中词块占比。语义相似度在 0–1 之间连续分布，
                        字面占比也是 0–1，形状接近但含义不同；
                        调用方靠 status 区分，不靠分数。 */
                     double score = (double) matched / terms.size();
+                    if (score < MIN_LITERAL_SCORE) {
+                        return;
+                    }
                     hits.add(new Hit(rs.getString("ref_kind"), rs.getString("ref_id"),
                             rs.getInt("chunk_no"), text, score));
                 }, args);
@@ -428,9 +439,28 @@ public class SemanticIndex {
         return terms;
     }
 
-    /** 是否中日韩文字（含扩展 A 与兼容区）。 */
+    /**
+     * 按语种主成分决定相似度门槛：文档正文以英文为主（如带简短中文标题/摘要的 {@code lemo:*}
+     * 与 {@code scene:*}，汉字占比极低）时，与中文查询仍属跨语种向量空间，应采用
+     * {@link #MIN_CROSS_LINGUAL_SCORE}，避免被 0.55 同语种门槛整批误杀。
+     */
     static double minScoreFor(boolean queryHasCjk, String docText) {
-        return queryHasCjk != hasCjk(docText) ? MIN_CROSS_LINGUAL_SCORE : MIN_SEMANTIC_SCORE;
+        return queryHasCjk != isCjkDominant(docText) ? MIN_CROSS_LINGUAL_SCORE : MIN_SEMANTIC_SCORE;
+    }
+
+    static boolean isCjkDominant(String text) {
+        if (text == null || text.isEmpty()) return false;
+        int cjk = 0;
+        int latin = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (isCjk(c)) {
+                cjk++;
+            } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+                latin++;
+            }
+        }
+        return cjk > 0 && cjk * 5 >= (cjk + latin);
     }
 
     static boolean hasCjk(String text) {

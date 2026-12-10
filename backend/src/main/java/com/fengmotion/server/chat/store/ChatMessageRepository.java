@@ -63,6 +63,13 @@ public interface ChatMessageRepository {
     boolean updateRender(String id, com.fasterxml.jackson.databind.JsonNode render);
 
     /**
+     * 补写助手回复的 token 与上下文窗口用量（只改 usage 一列，正文不动）。
+     */
+    default boolean updateUsage(String id, com.fasterxml.jackson.databind.JsonNode usage) {
+        return false;
+    }
+
+    /**
      * 补写创作/工作流助手回复的工具调用与思考段（不改正文）。
      */
     default boolean updateProcess(String id,

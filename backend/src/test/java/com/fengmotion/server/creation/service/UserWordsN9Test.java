@@ -136,4 +136,14 @@ class UserWordsN9Test {
         assertTrue(agent.contains("用户指着第 4.20 秒 这一帧"), agent);
         assertTrue(agent.contains("不是用户原话"), agent);
     }
+
+    @Test
+    @DisplayName("普通整片对话不拼「要改的范围：整片」与样板提醒，直接传回用户原话")
+    void wholeProjectTargetReturnsPlainUserWords() {
+        String whole = "开始制作\n\n"
+                + UserWords.LOCATIONS + "\n[\n  {\n    \"id\": \"project\",\n    \"role\": \"target\",\n    \"kind\": \"project\"\n  }\n]\n\n"
+                + "若无法定位目标、缺少实际画面或不能满足保留条件，请说明并询问，不要悄悄扩大修改范围。";
+        assertEquals("开始制作", UserWords.said(whole));
+        assertEquals("开始制作", UserWords.forAgent(whole));
+    }
 }

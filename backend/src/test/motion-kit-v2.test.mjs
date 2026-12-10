@@ -182,11 +182,12 @@ test('geometry: 横屏人物裁 9:16 时焦点居中、不露边', () => {
 })
 
 test('kit v2 只依赖渲染运行时里有的包', () => {
-  const allowed = new Set(['react', 'remotion', '@remotion/captions', '@remotion/media-utils'])
+  const allowed = new Set(['react', 'remotion', '@remotion/captions', '@remotion/media-utils', 'three'])
   for (const file of readdirSync(kit).filter((f) => /\.tsx?$/.test(f))) {
     const src = readFileSync(path.join(kit, file), 'utf8')
     for (const [, spec] of src.matchAll(/from\s+'([^'.][^']*)'/g)) {
-      assert.ok(allowed.has(spec), `${file} 导入了运行时没有的包 ${spec}`)
+      const ok = allowed.has(spec) || spec.startsWith('three/examples/jsm/')
+      assert.ok(ok, `${file} 导入了运行时没有的包 ${spec}`)
     }
   }
 })
@@ -291,4 +292,56 @@ test('geometry: calloutElbowY 标注压到产品框才抬高拐点，不重叠/�
   const high = { x0: 296, y0: 250, x1: 784, y1: 900 }
   const yh = G.calloutElbowY(845, text, 690, 540, high, 24, 200)
   assert.equal(yh - (845 - 760), 200)
+})
+
+test('film-post: 双画布光学后处理预设与覆盖解析正确且不篡改原预设', async () => {
+  const FP = await load('film-post.ts')
+  assert.ok(FP.FILM_POST_PRESETS.cinema.bloom > 0)
+  assert.ok(FP.FILM_POST_PRESETS.anime80s.scan > 0)
+  assert.equal(FP.FILM_POST_PRESETS.cinema.scan, 0)
+  const custom = FP.resolveFilmPostOptions('anime80s', { bloom: 1.15, tint: [1, 0.9, 0.85] })
+  assert.equal(custom.bloom, 1.15)
+  assert.deepEqual(custom.tint, [1, 0.9, 0.85])
+  assert.notEqual(FP.FILM_POST_PRESETS.anime80s.bloom, 1.15)
+  custom.shadowTint[0] = 0.99
+  assert.notEqual(FP.FILM_POST_PRESETS.anime80s.shadowTint[0], 0.99)
+})
+
+test('cinema3d-presets: 3D 电影预设解析、覆盖隔离与确定性 mulberry32 正确', async () => {
+  const C3 = await load('cinema3d-presets.ts')
+  assert.ok(C3.CINEMA3D_PRESETS.noirRain.bloomThreshold >= 0.8)
+  assert.equal(C3.CINEMA3D_PRESETS.cleanCinema.letterbox, 0)
+  const merged = C3.resolveCinema3DOptions('noirRain', { exposure: 1.25, shadowTint: [0.8, 0.9, 1.1] })
+  assert.equal(merged.exposure, 1.25)
+  assert.notEqual(C3.CINEMA3D_PRESETS.noirRain.exposure, 1.25)
+  merged.shadowTint[0] = 0.5
+  assert.notEqual(C3.CINEMA3D_PRESETS.noirRain.shadowTint[0], 0.5)
+  const r1 = C3.mulberry32(42)
+  const r2 = C3.mulberry32(42)
+  assert.deepEqual([r1(), r1(), r1()], [r2(), r2(), r2()])
+})
+
+test('cel80: 色指定派生隔离、夜景防粉红皮肤与飘带/肢体数学点集正确', async () => {
+  const Core = await load('cel80-core.ts')
+  const Head = await load('cel80-head.ts')
+  const nightDefault = Core.createCelPalette('night')
+  assert.equal(nightDefault.skin.f, '#e9c9c4')
+
+  const originalScarf = Core.CEL80_BASE_PALETTE.scarf.f
+  const custom = Core.createCelPalette('dawn', {
+    scarf: { f: '#f5b041', s: '#b9770e', h: '#fdebd0', l: '#5d3a04' },
+  })
+  assert.notEqual(custom.scarf.f, originalScarf)
+  assert.equal(Core.CEL80_BASE_PALETTE.scarf.f, originalScarf)
+
+  const a = Core.celRng(9)
+  const b = Core.celRng(9)
+  assert.deepEqual([a(), a(), a()], [b(), b(), b()])
+
+  const spine = Core.celFlutter(0, 0, Math.PI, 200, 10, 12, 1, 0.5)
+  const ribbon = Core.celRibbon(spine, (u) => (1 - u) * 30 + 2)
+  assert.equal(spine.length, 10)
+  assert.equal(ribbon.length, 20)
+  assert.equal(Core.celLimb([0, 0], [100, 0], 24, 16).length, 10)
+  assert.ok(Head.CEL80_EXPR.determined && Head.CEL80_EXPR.closed)
 })

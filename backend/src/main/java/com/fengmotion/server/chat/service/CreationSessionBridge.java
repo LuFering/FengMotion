@@ -61,6 +61,16 @@ public class CreationSessionBridge implements CreationSessionAccess {
                                        com.fasterxml.jackson.databind.JsonNode toolCalls,
                                        String reasoning,
                                        com.fasterxml.jackson.databind.JsonNode reasoningSegments) {
+        return saveReplyReturningId(sessionId, userMessageId, requestId, reply, render, toolCalls, reasoning, reasoningSegments, null);
+    }
+
+    @Override
+    public String saveReplyReturningId(String sessionId, String userMessageId, String requestId, String reply,
+                                       com.fasterxml.jackson.databind.JsonNode render,
+                                       com.fasterxml.jackson.databind.JsonNode toolCalls,
+                                       String reasoning,
+                                       com.fasterxml.jackson.databind.JsonNode reasoningSegments,
+                                       com.fasterxml.jackson.databind.JsonNode usage) {
         boolean failedAttempt = render != null
                 && ("failed".equals(render.path("state").asText()) || "cancelled".equals(render.path("state").asText()));
         String primaryKey = (failedAttempt && requestId != null && !requestId.isBlank())
@@ -96,9 +106,25 @@ public class CreationSessionBridge implements CreationSessionAccess {
                         reasoning != null && !reasoning.isBlank() ? reasoning : null,
                         reasoningSegments != null && !reasoningSegments.isEmpty() ? reasoningSegments : null);
             }
+            if (usage != null && !usage.isEmpty()) {
+                messages.updateUsage(sent.message().id(), usage);
+            }
             return sent.message().id();
         }
         return null;
+    }
+
+    @Override
+    public void updateLatestAssistantUsage(String sessionId, com.fasterxml.jackson.databind.JsonNode usage) {
+        if (sessionId == null || sessionId.isBlank() || usage == null || usage.isEmpty()) return;
+        var list = messages.findAfterSeq(sessionId, 0, 200);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            var m = list.get(i);
+            if (ChatMessage.ROLE_ASSISTANT.equals(m.role())) {
+                messages.updateUsage(m.id(), usage);
+                return;
+            }
+        }
     }
 
     private static ApiException bad(String message) {

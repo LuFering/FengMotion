@@ -172,7 +172,7 @@
   - 输入框：`LeiBoxComposer` 因 `canStop` 翻转重建时，受控模式下以 `draft` 为准，不再读 textarea 残留。工作台以 `onUserInput` 作为「用户在输入」的唯一依据，程序化写入不再让守卫失效。
   - 工作台线程删除消息流中间的 `wb-ctxmeter` 用量条，用量只出现在 AI 回合操作条（与对话页一致）。`useThreadMessages` 只返回 `messages`。
   - 会话标题：`sessionMapping` 新增 `isWrappedPromptTitle`、`usableServerTitle`（`useSessionMeta` 改为转出），列表与详情同步遇到包装语标题时按「未命名对话」显示。
-  - 消息 `render` 字段：契约类型 `ChatMessageRender`（`state: rendered|edited|failed|skipped`、`version?`、`artifactPath?`、`message?`）由 `toViewMessage` 读入，`skipped` 不带。两处线程在实时结论缺失时用 `creationTurn.outcomeFromStoredRender` 兜底挂成片卡。
+  - 消息 `render` 字段：契约类型 `ChatMessageRender`（`state: rendered|edited|failed|skipped`、`version?`、`artifactPath?`、`message?`、`elapsedMs?` 本轮耗时毫秒）由 `toViewMessage` 读入，`skipped` 不带。两处线程在实时结论缺失时用 `creationTurn.outcomeFromStoredRender` 兜底挂成片卡。
   - 成片卡视频：加载元数据后跳到 40% 处作封面，首次播放从 0 开始，仍使用原生 `<video controls>`。
 
 ## 12. 第五轮（2026-11-26）工作台功能打通与重排：冻结接口

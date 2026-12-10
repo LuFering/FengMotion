@@ -144,7 +144,10 @@ public final class UserWords {
         if (intent == null) return null;
         Parts parts = split(intent);
         boolean keep = keepsDuration(parts.said());
-        if (parts.notes().isEmpty() && !keep) return intent;
+        if (parts.notes().isEmpty() && !keep) {
+            return (intent.contains(LOCATIONS) || intent.contains(TAIL)) && !parts.said().isBlank()
+                    ? parts.said() : intent;
+        }
         StringBuilder out = new StringBuilder(parts.said().isBlank() ? "按已有要求修改" : parts.said());
         out.append("\n\n## 本轮说明（系统按用户在界面上的选择写的，不是用户原话）\n");
         for (String note : parts.notes()) out.append("- ").append(note).append('\n');
@@ -177,7 +180,8 @@ public final class UserWords {
                         + (ref.hasNonNull("bbox") ? "，并框出了画面里的一块区域" : "")
                         + "——这是被指的画面时间，不是目标时长");
             } else if ("project".equals(ref.path("kind").asText())) {
-                out.add((target ? "要改的范围" : "参考范围") + "：整片");
+                /* 整片本就是默认对话范围；只有显式作为参考上下文时才说明，不再给每轮普通对话塞「要改的范围：整片」样板段。 */
+                if (!target) out.add("参考范围：整片");
             } else {
                 String label = ref.path("label").asText("");
                 String name = !label.isBlank() ? label : !where.isEmpty() ? where : ref.path("kind").asText("画面");

@@ -233,9 +233,7 @@ export function WorkbenchTopBar({
                 <i className="wb-topbar-live-dot" aria-hidden="true" />
                 实时草稿
               </span>
-            ) : (
-              <span className="wb-topbar-empty-tag">尚未出片</span>
-            )}
+            ) : null}
             {comparison && (
               <span className="wb-topbar-comparison-desc">{versionBadgeLabel(comparison[0])} ↔ {versionBadgeLabel(comparison[1])}</span>
             )}

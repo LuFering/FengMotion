@@ -429,16 +429,26 @@ public class ResourceContextBuilder {
             return withPlacedUploads(placed, false);
         }
 
-        /** 同上；{@code nativePage=true} 时不注入 Remotion 强指令。 */
+        /** 同上；{@code nativePage=true} 时不注入 Remotion 强指令，并对同路径同用途的重复上传去重。 */
         public ResourceContext withPlacedUploads(List<UploadReferences.Placed> placed, boolean nativePage) {
             List<String> parts = new ArrayList<>();
             if (description != null && !description.isBlank()) parts.add(description);
-            for (var item : placed) parts.add(UploadReferences.describe(item, nativePage));
+            java.util.Set<String> seenPlaced = new java.util.LinkedHashSet<>();
+            for (var item : placed) {
+                String key = item.relativePath() + "\0" + item.upload().purpose();
+                if (seenPlaced.add(key)) parts.add(UploadReferences.describe(item, nativePage));
+            }
             List<ResolvedResource> merged = new ArrayList<>();
+            java.util.Set<String> seenResolved = new java.util.LinkedHashSet<>();
             for (var item : resolved) {
                 var match = "upload".equals(item.kind()) ? placed.stream()
                         .filter(p -> p.upload().fileId().equals(item.id())).findFirst().orElse(null) : null;
-                merged.add(match == null ? item : UploadReferences.resolved(match));
+                var resolvedItem = match == null ? item : UploadReferences.resolved(match);
+                if ("upload".equals(resolvedItem.kind()) && resolvedItem.path() != null) {
+                    String key = resolvedItem.path() + "\0" + resolvedItem.usage();
+                    if (!seenResolved.add(key)) continue;
+                }
+                merged.add(resolvedItem);
             }
             return new ResourceContext(true, String.join("\n", parts), merged, List.of());
         }

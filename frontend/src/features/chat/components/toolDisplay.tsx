@@ -113,7 +113,7 @@ export function toolChips(rawArgs: string): TaskStepChip[] {
   }
   /* 命令里出现的文件：只认常见扩展名的词，去掉引号与结尾标点；纯参数、URL、通配符不算 */
   if (paths.length === 0) {
-    const text = parsed ? String(parsed.command ?? '') : args
+    const text = stripShellWrapper(parsed ? String(parsed.command ?? parsed.cmd ?? '') : args)
     for (const raw of text.split(/[\s|;&<>()]+/)) {
       const word = raw.replace(/^["'`]+|["'`,:]+$/g, '')
       if (!word || word.startsWith('-') || /^[a-z]+:\/\//i.test(word) || /[*?{}$]/.test(word)) continue
@@ -172,6 +172,14 @@ export function stripWorktreePrefix(text: string): string {
   return text.replace(WORKTREE_PREFIX, '')
 }
 
+/** 剥掉 Codex / shell 工具最外层包裹的 `bash -lc '...'` / `zsh -lc "..."` / `sh -c '...'`，只留真正执行的命令。 */
+export function stripShellWrapper(cmd: string): string {
+  const s = cmd.replace(/\s+/g, ' ').trim()
+  const wrapped = s.match(/^(?:\/[^\s]*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+(['"])([\s\S]*)\1$/)
+  if (wrapped) return wrapped[2].trim()
+  return s.replace(/^(?:\/[^\s]*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+/, '').trim()
+}
+
 export function shortArgs(rawArgs: string): string {
   const args = stripWorktreePrefix(rawArgs)
   let parsed: Record<string, unknown> | null = null
@@ -183,7 +191,7 @@ export function shortArgs(rawArgs: string): string {
   }
 
   if (!parsed) {
-    const oneLine = args.replace(/\s+/g, ' ').trim()
+    const oneLine = stripShellWrapper(args)
     return oneLine.length > 72 ? `${oneLine.slice(0, 72)}…` : oneLine
   }
 
@@ -212,10 +220,13 @@ export function shortArgs(rawArgs: string): string {
   }
 
   /* 优先级按「哪个字段最能说明这一步在干什么」排 */
-  const KEYS = ['description', 'command', 'query', 'pattern', 'file_path', 'path', 'url', 'prompt']
+  const KEYS = ['description', 'command', 'cmd', 'query', 'pattern', 'file_path', 'path', 'url', 'prompt']
   for (const k of KEYS) {
     const v = parsed[k]
-    if (typeof v === 'string' && v.trim()) return truncate(v.trim())
+    if (typeof v === 'string' && v.trim()) {
+      const cleaned = (k === 'command' || k === 'cmd') ? stripShellWrapper(v) : v.trim()
+      return truncate(cleaned)
+    }
   }
 
   /* 兜底：取前两个**标量**字段，拼成「键：值」。

@@ -83,7 +83,7 @@
 #pane-flow .wb-a2.wb-studio .wb-progress-stage { flex: 1 1 0; min-height: 0; padding: 0; align-items: stretch; justify-content: flex-start; overflow: hidden; background: var(--stage-bg); }
 #pane-flow .wb-a2.wb-studio .wb-progress-viewport { position: relative; flex: 1 1 0; min-height: 0; width: 100%; overflow: hidden; }
 #pane-flow .wb-a2.wb-studio .wb-progress-frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; pointer-events: none; }
-#pane-flow .wb-a2.wb-studio .wb-progress-caption { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); padding: 3px 9px; border-radius: 99px; background: var(--panel); color: var(--tx2); font-size: 11px; line-height: 18px; border: 1px solid var(--line); }
+#pane-flow .wb-a2.wb-studio .wb-progress-caption { position: absolute; left: 12px; bottom: 12px; max-width: calc(100% - 24px); padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, .55); color: #e8e9ee; font-size: 11px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pane-flow .wb-a2.wb-studio .wb-progress-strip { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 10px; background: var(--panel2); border-top: 1px solid var(--line); overflow-x: auto; }
 #pane-flow .wb-a2.wb-studio .wb-progress-thumb { flex: none; width: 96px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 5px; }
 #pane-flow .wb-a2.wb-studio .wb-progress-thumb-img { display: block; width: 96px; height: 54px; border-radius: 4px; overflow: hidden; background: var(--stage-bg); border: 1px solid var(--line); opacity: .78; transition: opacity .15s, border-color .15s; }
@@ -200,3 +200,43 @@
 #pane-flow .wb-a2.wb-studio .wb-making-preview-expand:hover { background: var(--hover); }
 #pane-flow .wb-a2.wb-studio .wb-making-preview-image { width: min(420px, 65vw); height: min(360px, 48vh); padding: 0 8px 8px; }
 #pane-flow .wb-a2.wb-studio .wb-making-preview-image img { width: 100%; height: 100%; object-fit: contain; background: var(--stage-bg); }
+
+/* ── 停点：等你确认的样图铺满画面区（不再写「等待你补充制作要求」）── */
+.wb-awaiting-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 4px 0 0;
+}
+.wb-awaiting-head { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 32px; font-size: 13px; line-height: 20px; }
+.wb-awaiting-pill {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn, #f5b83d) 14%, transparent);
+  color: var(--warn, #f5b83d);
+  font-size: 11px;
+  line-height: 18px;
+}
+.wb-awaiting-title { flex: none; color: var(--tx, var(--fg)); font-weight: 600; }
+.wb-awaiting-desc { min-width: 0; overflow: hidden; color: var(--tx3, var(--dim)); text-overflow: ellipsis; white-space: nowrap; }
+.wb-awaiting-actions { flex: none; display: flex; gap: 6px; margin-left: auto; }
+/* 画面区按图片本身的比例居中，圆角和细边落在图片上，不画一整块黑底letterbox */
+.wb-awaiting-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wb-awaiting-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 0 0 .5px var(--line), 0 12px 32px -18px rgb(0 0 0 / .55);
+}

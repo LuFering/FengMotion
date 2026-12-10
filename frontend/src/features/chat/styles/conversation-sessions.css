@@ -114,6 +114,10 @@
   line-height: 18px;
 }
 .cv3-compose-note svg { flex: none; margin-top: 1px; }
+/* 引擎未接入是状态说明，不是发送失败：弱色一行，图标用警示色，原因超长时省略（悬停看全文） */
+.cv3-compose-note[data-engine-status] { align-items: center; color: var(--tx3); }
+.cv3-compose-note[data-engine-status] svg { margin-top: 0; color: var(--warn, #f5b83d); }
+.cv3-compose-note[data-engine-status] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .cv3-compose-note > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cv3-compose-note-x {
   display: grid;

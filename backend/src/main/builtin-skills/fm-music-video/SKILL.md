@@ -7,7 +7,7 @@ description: FengMotion 内置。用一首歌 / 一段音乐做卡点视频、MV
 
 > 派生自 [BuzyOwl/song-video-director](https://github.com/BuzyOwl/song-video-director) 的 music 模式与 craft/timing
 > （MIT，commit ba4cb59），按 FengMotion 环境改写：节拍改用后端分析结果，去掉 song_facts.py / film_gate.py /
-> 人声分离 / three.js / AI 视频片段 / 独立评审子代理等本环境做不到的步骤。原许可见 `LICENSE-song-video-director.txt`。
+> 人声分离 / AI 视频片段 / 独立评审子代理等本环境做不到的步骤；支持 `@fengmotion/kit` v2 与预装 `three` 真 3D 电影摄影管线。原许可见 `LICENSE-song-video-director.txt`。
 
 最高目标：**画面跟着音乐呼吸**——安静处安静，高潮处炸开；切点看起来正好落在拍上。
 
@@ -16,8 +16,8 @@ description: FengMotion 内置。用一首歌 / 一段音乐做卡点视频、MV
 | 能用 | 不能用（不要尝试，也不要找替代安装） |
 |---|---|
 | 用户上传的音频（`public/uploads/`），后端写好的节拍文件 `public/analysis/<资产名>.beats.json`（完整拍点、重拍、段落，毫秒），以及 `resources-in-use.md` 里的**节拍条目**摘要 | Python（song_facts.py / film_gate.py / doctor.py 都不存在）、librosa、人声分离 |
-| `@fengmotion/kit` v2 节拍工具与可视化组件（film.config.json `"kit": "v2"`） | three.js / p5 / `@remotion/three`、AI 视频片段、生图 |
-| Canvas2D / SVG / CSS 自己画的几何、粒子、光效 | Whisper 逐词对齐（有人声的歌只做关键词或不放歌词） |
+| `@fengmotion/kit` v2 节拍工具、可视化组件、80s 赛璐璐 2D 动画引擎（`<FilmPostCanvas preset="anime80s">` 与 `cel80` 系列 `createStreetPlate` / `createSkylinePlate` / `drawHead80` / `celDraw`，见 kit 目录 `CEL80.md`）与 3D 电影光学管线（`createCinema3DEngine`、`createCinema3DPost`、`createRainyGlassMaterial`、`createBokehTexture`，见 kit 目录 `CINEMA3D.md`），及预装 `three`（含 `three/examples/jsm/postprocessing/*`、`Reflector`、`RoomEnvironment`） | p5 / `@remotion/three`、AI 视频片段、生图 |
+| Canvas2D / SVG / CSS 几何与粒子，或 Three.js 真 3D PBR 空间摄影 + 强因果道具蒙太奇 | Whisper 逐词对齐（有人声的歌可用上传 `.srt`/`.lrc` 或关键词） |
 | 提问卡、方向样张、本项目截帧命令 | 自己用 ffmpeg 混音 / mux、上传 YouTube、写 `~/.video-director/` |
 
 - **你听不到音乐**。节奏、段落、高潮只看节拍文件（或 `resources-in-use.md` 的节拍条目），不按经验或用户口述猜 BPM。
@@ -68,6 +68,7 @@ if (!beats) return null
   回落段收。不要全片一个强度。用 `energyAt(beats, ms)` / `useBeat(beats).energy` 驱动强度，而不是写死。
 - **钩子**：前 1.5 秒要有一个抓眼的画面，标题（如有）落在第一个重拍上。
 - **重复要成长**：第二次副歌沿用第一次的母题，但换镜头、换揭示方式，不原样重放。长于30秒时，镜头表至少包含可辨认的景别或构图变化（如近景轮廓、纵深隧道、偏心阵列）；不能把一个居中物体持续旋转90秒当成有段落的MV。
+- **电影感真 3D 叙事长片模式**：当曲风偏实拍电影/氛围故事 MV 且片长 ≥ 30 秒时，按 `CINEMA3D.md` 采用「片场复用」结构（建 2–4 个常驻 3D 主片场 `src/worlds/` + 3–5 个贯穿道具 `src/props/`，用 `src/shots/` 调度机位与灯光），先做 2–3 张英雄帧（Lookdev）锁定质感，再按幕（主歌/副歌/桥段/尾声）逐幕抽帧核查暗部曝光、景别跨度与文字裁切。
 - **先保主体再加装饰**：优先使用 `Wireframe` 等已验证组件；用户说“主体不见”时先截图确认完整轮廓出现，别用白点、光晕或满屏实心色块替代。连续两轮同一形态失败时改用已验证的组件，不复制错误画法。
 - **静止必须有意**：长停顿时也保留一点呼吸（颗粒、光晕、缓慢漂移），完全冻结的画面看起来像 bug。
 
@@ -81,7 +82,7 @@ if (!beats) return null
 | 随拍脉冲 | `useBeat(beats)` → `pulse`、`section`、`energy`；`BeatPulse` | 缩放/亮度随 `pulse` 衰减，强度乘 `energy` |
 | 高潮 | `DropFlash at={高潮帧}` | `at` = `msToFrame(sections(beats).find(s => s.role === 'drop').startMs, fps)`；没有 `drop` 段就用能量最高的段 |
 | 可视化 | `AudioSpectrum` / `AudioWaveform` / `EnergyRing` | `src="uploads/<文件名>"`（public/ 相对路径，组件内部解析），与 `<Audio>` 是同一个文件 |
-| 几何背景 | `NeonGrid` / `Wireframe` / `ParticleBurst` / `Shockwave` | Canvas2D/SVG，不需要 three.js |
+| 几何/动画/3D | `NeonGrid` / `Wireframe` / `ParticleBurst` / `Shockwave`、80s 赛璐璐 2D 动画引擎（`<FilmPostCanvas preset="anime80s">` + `cel80`，直接 `import` 使用不重写缩水版，详见 `CEL80.md`）或真 3D 电影摄影（`createCinema3DEngine` / `createCinema3DPost`，详见 `CINEMA3D.md`） | 按曲风选用，优先复用 kit 引擎 |
 | 毫秒↔帧 | `msToFrame` / `frameToMs` | 所有时间都过这两个函数，不要混用秒和毫秒 |
 | 安全区 | `SafeArea` | 竖屏有文字时包住文字 |
 

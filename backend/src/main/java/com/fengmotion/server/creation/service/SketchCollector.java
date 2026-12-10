@@ -36,15 +36,18 @@ public final class SketchCollector {
     public static final Path STORE = Path.of(".fengmotion", "sketches");
     /** 一轮最多展示几张：方向多了反而选不出来。 */
     static final int MAX_SKETCHES = 4;
-    /** 单张上限：1080p 的 PNG 通常 1–3MB。 */
-    static final long MAX_BYTES = 8L * 1024 * 1024;
+    /** 单张上限：高分辨率多格分镜总览图（如 26 格 storyboard.png）常见 8–16 MB，放宽到 24 MB。 */
+    static final long MAX_BYTES = 24L * 1024 * 1024;
 
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,39}");
-    private static final Pattern FILE = Pattern.compile("[A-Za-z0-9._-]{1,80}\\.png");
+    private static final Pattern FILE = Pattern.compile("[A-Za-z0-9._-]{1,80}\\.(?:png|jpe?g|webp)", Pattern.CASE_INSENSITIVE);
     private static final Pattern PASS = Pattern.compile("\\d{1,3}");
     private static final Pattern REQUEST = Pattern.compile("[A-Za-z0-9._-]{1,120}");
     private static final byte[] PNG = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** 受控读回的图片载荷及真实 MIME。 */
+    public record ImageData(byte[] bytes, String mediaType) { }
 
     private static final java.util.Map<String, String> STYLE_LABELS = java.util.Map.ofEntries(
             java.util.Map.entry("diorama", "纸艺立体书"),
@@ -59,7 +62,9 @@ public final class SketchCollector {
             java.util.Map.entry("one-line", "一笔画"),
             java.util.Map.entry("character-sheet", "角色设定图"),
             java.util.Map.entry("character_sheet", "角色设定图"),
+            java.util.Map.entry("character-sheet-preview", "角色设定图"),
             java.util.Map.entry("storyboard", "分镜草图"),
+            java.util.Map.entry("storyboard-preview", "分镜草图总览"),
             java.util.Map.entry("contact-sheet", "分镜联系表")
     );
 
@@ -122,7 +127,7 @@ public final class SketchCollector {
             if (id == null || !ID.matcher(id).matches() || !seen.add(id)) continue;
             if (fileName == null || !FILE.matcher(fileName).matches() || label == null || label.isBlank()) continue;
             Path image = pass.resolve(fileName);
-            if (!copyVerifiedPng(image, target, id)) continue;
+            if (!copyVerifiedImage(image, target, id)) continue;
             String description = text(item, "description", 120);
             out.add(new Sketch(id, label.strip(), description == null ? "" : description.strip()));
         }
@@ -132,61 +137,79 @@ public final class SketchCollector {
 
     private record VisualCandidate(Path file, String prefix, long mtime) { }
 
-    /** 收集原生多步技能（如 music-mv）本轮产出的 styles/*.png、character-sheet.png、storyboard.png 与扁平 sketches/*.png。 */
+    /** 收集原生多步技能（如 music-mv）本轮产出的 styles/*.png|jpg|webp、根目录确认图与扁平 sketches/*。 */
     private static List<Sketch> collectNativeSkillVisuals(Path workspace, Path projectRoot, String requestId, long turnStartedAtMillis) {
-        List<VisualCandidate> candidates = new ArrayList<>();
+        List<VisualCandidate> primary = new ArrayList<>();
         long cutoff = turnStartedAtMillis > 0 ? turnStartedAtMillis - 1_500L : 0L;
 
-        // 1. styles/*.png（画风对比样图；若已有独立单张风格图，自动过滤 compare/grid 等拼图合集）
+        // 1. styles/*（画风对比样图；若已有独立单张风格图，自动过滤 compare/grid 等拼图合集）
         List<VisualCandidate> styleCandidates = new ArrayList<>();
-        addDirPngs(workspace.resolve("styles"), "画风样图", cutoff, styleCandidates);
+        addDirImages(workspace.resolve("styles"), "画风样图", cutoff, styleCandidates);
         List<VisualCandidate> singleStyles = styleCandidates.stream()
                 .filter(c -> !isCompositeComparisonName(c.file().getFileName().toString()))
                 .toList();
-        candidates.addAll(singleStyles.isEmpty() ? styleCandidates : singleStyles);
-        // 2. 根目录标准确认图（角色设定图 / 分镜草图）
-        for (String rootName : List.of("character-sheet.png", "character_sheet.png", "storyboard.png", "contact-sheet.png")) {
-            addSinglePng(workspace.resolve(rootName), "", cutoff, candidates);
-        }
-        // 3. 扁平 sketches/*.png（无 sketches.json 时兜底）
-        if (candidates.isEmpty()) {
-            addDirPngs(workspace.resolve("sketches"), "草图", cutoff, candidates);
-        }
-        if (candidates.isEmpty()) return List.of();
-
-        // 按修改时间与文件名排序，保证多张样图顺序稳定
-        candidates.sort(java.util.Comparator.comparingLong(VisualCandidate::mtime)
-                .thenComparing(c -> c.file().getFileName().toString()));
+        primary.addAll(singleStyles.isEmpty() ? styleCandidates : singleStyles);
+        // 2. 根目录标准确认图（每组优先主图，缺或未命中时退到同组 preview.jpg，避免同一张图重复出现）
+        addFirstMatchingRootImage(workspace, cutoff, primary,
+                List.of("character-sheet.png", "character_sheet.png", "character-sheet-preview.jpg", "character-sheet.jpg"));
+        addFirstMatchingRootImage(workspace, cutoff, primary,
+                List.of("storyboard.png", "storyboard-preview.jpg", "storyboard.jpg"));
+        addFirstMatchingRootImage(workspace, cutoff, primary,
+                List.of("contact-sheet.png", "contact-sheet.jpg"));
 
         Path target = projectRoot.resolve(STORE).resolve(requestId);
-        List<Sketch> out = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        for (VisualCandidate c : candidates) {
-            if (out.size() >= MAX_SKETCHES) break;
-            String fn = c.file().getFileName().toString();
-            String stem = fn.substring(0, fn.length() - 4);
-            String slug = toSafeId(stem);
-            if (slug == null || !seen.add(slug)) continue;
-            if (!copyVerifiedPng(c.file(), target, slug)) continue;
-            String known = STYLE_LABELS.get(stem.toLowerCase(java.util.Locale.ROOT));
-            String label = known != null ? known : stem;
-            String desc = c.prefix().isEmpty() ? fn : (c.prefix() + " · " + fn);
-            out.add(new Sketch(slug, label, desc));
+        List<Sketch> out = copyCandidates(primary, target);
+
+        // 3. 兜底：若风格图/总览图均不存在或因超限/损坏未成功复制，再回退到扁平 sketches/*.{png,jpg,webp}
+        if (out.isEmpty()) {
+            List<VisualCandidate> fallback = new ArrayList<>();
+            addDirImages(workspace.resolve("sketches"), "草图", cutoff, fallback);
+            out = copyCandidates(fallback, target);
         }
         if (!out.isEmpty()) log.info("收集技能视觉样图 {} 张：request={}", out.size(), requestId);
         return List.copyOf(out);
     }
 
-    private static void addDirPngs(Path dir, String prefix, long cutoff, List<VisualCandidate> out) {
+    private static void addFirstMatchingRootImage(Path workspace, long cutoff, List<VisualCandidate> out, List<String> names) {
+        int before = out.size();
+        for (String name : names) {
+            addSingleImage(workspace.resolve(name), "", cutoff, out);
+            if (out.size() > before) return;
+        }
+    }
+
+    private static List<Sketch> copyCandidates(List<VisualCandidate> candidates, Path target) {
+        if (candidates.isEmpty()) return List.of();
+        // 按修改时间与文件名排序，保证多张样图顺序稳定
+        candidates.sort(java.util.Comparator.comparingLong(VisualCandidate::mtime)
+                .thenComparing(c -> c.file().getFileName().toString()));
+        List<Sketch> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (VisualCandidate c : candidates) {
+            if (out.size() >= MAX_SKETCHES) break;
+            String fn = c.file().getFileName().toString();
+            String stem = stripImageExtension(fn);
+            String slug = toSafeId(stem);
+            if (slug == null || !seen.add(slug)) continue;
+            if (!copyVerifiedImage(c.file(), target, slug)) continue;
+            String known = STYLE_LABELS.get(stem.toLowerCase(java.util.Locale.ROOT));
+            String label = known != null ? known : stem;
+            String desc = c.prefix().isEmpty() ? fn : (c.prefix() + " · " + fn);
+            out.add(new Sketch(slug, label, desc));
+        }
+        return out;
+    }
+
+    private static void addDirImages(Path dir, String prefix, long cutoff, List<VisualCandidate> out) {
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(dir)) return;
         try (var stream = Files.newDirectoryStream(dir)) {
             for (Path entry : stream) {
-                addSinglePng(entry, prefix, cutoff, out);
+                addSingleImage(entry, prefix, cutoff, out);
             }
         } catch (IOException ignored) { }
     }
 
-    private static void addSinglePng(Path file, String prefix, long cutoff, List<VisualCandidate> out) {
+    private static void addSingleImage(Path file, String prefix, long cutoff, List<VisualCandidate> out) {
         if (file == null || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(file)) return;
         String fn = file.getFileName().toString();
         if (!FILE.matcher(fn).matches()) return;
@@ -197,17 +220,18 @@ public final class SketchCollector {
         } catch (IOException ignored) { }
     }
 
-    private static boolean copyVerifiedPng(Path image, Path target, String id) {
+    private static boolean copyVerifiedImage(Path image, Path target, String id) {
         try {
             if (!Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(image)) return false;
             long size = Files.size(image);
-            if (size < PNG.length || size > MAX_BYTES) return false;
+            if (size < 12 || size > MAX_BYTES) return false;
             byte[] bytes = Files.readAllBytes(image);
-            if (!Arrays.equals(Arrays.copyOf(bytes, PNG.length), PNG)) return false;
+            String ext = detectImageExt(bytes);
+            if (ext == null) return false;
             Files.createDirectories(target);
-            Path temp = target.resolve(id + ".png.tmp");
+            Path temp = target.resolve(id + ext + ".tmp");
             Files.write(temp, bytes);
-            Files.move(temp, target.resolve(id + ".png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            Files.move(temp, target.resolve(id + ext), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             return true;
         } catch (IOException | RuntimeException failure) {
@@ -216,15 +240,39 @@ public final class SketchCollector {
         }
     }
 
+    private static String detectImageExt(byte[] bytes) {
+        if (bytes.length >= PNG.length && Arrays.equals(Arrays.copyOf(bytes, PNG.length), PNG)) return ".png";
+        if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) return ".jpg";
+        if (bytes.length >= 12
+                && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') return ".webp";
+        return null;
+    }
+
+    private static String detectPreviewMediaType(byte[] bytes) {
+        String ext = detectImageExt(bytes);
+        if (".png".equals(ext)) return "image/png";
+        if (".jpg".equals(ext)) return "image/jpeg";
+        if (".webp".equals(ext)) return "image/webp";
+        if (bytes.length >= 6 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == '8'
+                && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a') return "image/gif";
+        return null;
+    }
+
+    private static String stripImageExtension(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        return dot > 0 ? fileName.substring(0, dot) : fileName;
+    }
+
     private static boolean isCompositeComparisonName(String fileName) {
         if (fileName == null) return false;
-        String lower = fileName.toLowerCase(java.util.Locale.ROOT);
-        String stem = lower.endsWith(".png") ? lower.substring(0, lower.length() - 4) : lower;
+        String stem = stripImageExtension(fileName).toLowerCase(java.util.Locale.ROOT);
         return stem.equals("compare") || stem.equals("comparison") || stem.equals("grid")
                 || stem.equals("montage") || stem.equals("overview") || stem.equals("all")
                 || stem.equals("all-styles") || stem.equals("contact-sheet") || stem.equals("contact_sheet")
                 || stem.startsWith("compare-") || stem.startsWith("compare_")
-                || stem.endsWith("-compare") || stem.endsWith("_compare");
+                || stem.endsWith("-compare") || stem.endsWith("_compare")
+                || stem.endsWith("-preview");
     }
 
     private static String toSafeId(String stem) {
@@ -237,23 +285,80 @@ public final class SketchCollector {
     }
 
     /**
-     * 读一张已收集的样张。
-     *
-     * @param projectRoot 项目根
-     * @param requestId   任务 ID
-     * @param id          样张 id
-     * @return PNG 字节；格式不合法或不存在时为空
+     * 读一张已收集的样张（兼容历史仅返回字节的调用方）。
      */
     public static Optional<byte[]> read(Path projectRoot, String requestId, String id) {
+        return readImage(projectRoot, requestId, id).map(ImageData::bytes);
+    }
+
+    /**
+     * 读一张已收集的样张及其真实 MIME（支持 PNG / JPEG / WebP）。
+     */
+    public static Optional<ImageData> readImage(Path projectRoot, String requestId, String id) {
         if (requestId == null || id == null || !REQUEST.matcher(requestId).matches() || !ID.matcher(id).matches()) {
             return Optional.empty();
         }
-        Path file = projectRoot.resolve(STORE).resolve(requestId).resolve(id + ".png").normalize();
-        if (!file.startsWith(projectRoot.resolve(STORE).normalize())) return Optional.empty();
+        Path base = projectRoot.resolve(STORE).normalize();
+        Path dir = base.resolve(requestId);
+        for (String ext : List.of(".png", ".jpg", ".webp")) {
+            Path file = dir.resolve(id + ext).normalize();
+            if (!file.startsWith(base)) continue;
+            try {
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(file)) continue;
+                byte[] bytes = Files.readAllBytes(file);
+                String mime = detectPreviewMediaType(bytes);
+                if (mime != null) return Optional.of(new ImageData(bytes, mime));
+            } catch (IOException ignored) { }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 受控只读：按项目相对路径读取对话 Markdown 中引用的项目图片（如 {@code storyboard-preview.jpg}、{@code sketches/01.png}）。
+     *
+     * <p>严禁路径穿越、符号链接、读取隐藏目录（{@code .fengmotion}/{@code .git}）或非图片文件，且校验文件魔数与大小上限。</p>
+     */
+    public static Optional<ImageData> readProjectPreviewImage(Path projectRoot, String relativePath) {
+        if (projectRoot == null || relativePath == null || relativePath.isBlank()
+                || relativePath.length() > 300 || relativePath.contains("\\") || relativePath.indexOf('\0') >= 0) {
+            return Optional.empty();
+        }
+        String trimmed = relativePath.strip();
+        if (trimmed.startsWith("./")) trimmed = trimmed.substring(2);
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        if (!(lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".webp") || lower.endsWith(".gif"))) {
+            return Optional.empty();
+        }
+        Path rel;
         try {
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
-            return Optional.of(Files.readAllBytes(file));
-        } catch (IOException failure) {
+            rel = Path.of(trimmed);
+        } catch (RuntimeException invalid) {
+            return Optional.empty();
+        }
+        if (rel.isAbsolute() || rel.getNameCount() == 0 || !rel.normalize().equals(rel)) return Optional.empty();
+        String first = rel.getName(0).toString();
+        if (first.startsWith(".") || "node_modules".equals(first)) return Optional.empty();
+        for (Path part : rel) {
+            String s = part.toString();
+            if (".".equals(s) || "..".equals(s)) return Optional.empty();
+        }
+        Path root = projectRoot.toAbsolutePath().normalize();
+        Path file = root;
+        for (Path part : rel) {
+            file = file.resolve(part);
+            if (Files.isSymbolicLink(file)) return Optional.empty();
+        }
+        try {
+            if (!file.startsWith(root) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
+            if (!file.toRealPath().startsWith(root.toRealPath())) return Optional.empty();
+            long size = Files.size(file);
+            if (size < 6 || size > MAX_BYTES) return Optional.empty();
+            byte[] bytes = Files.readAllBytes(file);
+            String mime = detectPreviewMediaType(bytes);
+            if (mime == null) return Optional.empty();
+            return Optional.of(new ImageData(bytes, mime));
+        } catch (IOException | RuntimeException failure) {
             return Optional.empty();
         }
     }

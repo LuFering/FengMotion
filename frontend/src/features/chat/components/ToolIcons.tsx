@@ -21,12 +21,22 @@ export function ToolIcon({ name, className }: { name: string; className?: string
   } as const
 
   /* 终端 / 命令 */
-  if (n.includes('bash') || n.includes('shell') || n.includes('pwsh') || n.includes('terminal')) {
+  if (n.includes('bash') || n.includes('shell') || n.includes('pwsh') || n.includes('terminal') || n === 'commandexecution' || n === 'exec_command') {
     return (
       <svg {...common}>
         <rect x="2" y="3.5" width="14" height="11" rx="2" />
         <path d="M5.2 7.4 L7.4 9.4 L5.2 11.4" />
         <path d="M9.4 11.4 H12.6" />
+      </svg>
+    )
+  }
+  /* 看图 / 视觉检查 */
+  if (n === 'read_image' || n === 'imageview' || n === 'view_image' || n === 'imagegeneration') {
+    return (
+      <svg {...common}>
+        <rect x="2.5" y="3.5" width="13" height="11" rx="2" />
+        <circle cx="6.5" cy="7.2" r="1.1" />
+        <path d="M3.5 13 L7.6 9.2 L10.2 11.6 L12.2 9.8 L14.5 12.2" />
       </svg>
     )
   }
@@ -40,7 +50,7 @@ export function ToolIcon({ name, className }: { name: string; className?: string
     )
   }
   /* 写 / 编辑文件 */
-  if (n === 'write' || n.includes('write') || n.includes('edit') || n.includes('str_replace')) {
+  if (n === 'write' || n.includes('write') || n.includes('edit') || n.includes('str_replace') || n === 'filechange' || n === 'apply_patch') {
     return (
       <svg {...common}>
         <path d="M3 15 L3.6 11.8 L11.8 3.6 L14.4 6.2 L6.2 14.4 Z" />

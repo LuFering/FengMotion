@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type * as React from 'react'
 import { Button } from '@/shared/ui/button'
 import { studioHttpApi } from '@/api'
@@ -17,6 +17,8 @@ import type { SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
 import { Notice } from '@/features/chat/components/conversation/Notice'
 import { SystemDivider } from '@/features/chat/components/conversation/SystemDivider'
+import { CheckpointDrawer } from '@/features/chat/components/CheckpointDrawer'
+import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 
 export interface ConversationThreadProps {
   activeIsServer: boolean
@@ -106,6 +108,13 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
     [hasOpenProject, onOpenWorkbenchProp, activeSessionIdProp],
   )
   const retrySaveReplyStable = useCallback(() => { void retrySaveReply() }, [retrySaveReply])
+  /* 改动与回退一行挂在线程末尾：一轮结束、项目出了新版本时重读检查点 */
+  const [checkpointTick, setCheckpointTick] = useState(0)
+  const runningNow = Boolean(creation.running) || pending
+  useEffect(() => { if (!runningNow) setCheckpointTick((n) => n + 1) }, [runningNow])
+  useEffect(() => onProjectRendered((event) => {
+    if (event.projectId === activeThread?.projectId) setCheckpointTick((n) => n + 1)
+  }), [activeThread?.projectId])
   /* 历史修改轮「随后已出片 vN」：与工作台左栏同一判定（shippedInVersion）。线程里有修改轮时才读场景版本；
      又一轮结束（条目数 / 运行态变化）或项目出片时重读。 */
   const hasEditedRound = items.some(item => item.kind === 'ai'
@@ -207,6 +216,10 @@ export function ConversationThread({ activeIsServer, activeMessagesLoaded, activ
         />
       ))}
 
+      {/* 这一轮改了哪些文件、能否回退：放在线程末尾（一轮结束后的收尾信息），不再挤在输入框上方；运行中不显示 */}
+      {activeThread?.projectId && !runningNow && items.length > 0 ? (
+        <CheckpointDrawer projectId={activeThread.projectId} refreshSignal={checkpointTick} disabled={runningNow} />
+      ) : null}
       {/* 运行中的状态行：整轮在跑就常驻在最底部，正文出来后也不撤（见 LiveRunStatus） */}
       {pending && (
         <LiveRunStatus

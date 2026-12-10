@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 export const BUDGET_FILE = path.join('.fengmotion', 'stills-budget.json')
-export const DEFAULT_STILLS_LIMIT = 6
+export const DEFAULT_STILLS_LIMIT = 12
 export const BUDGET_EXHAUSTED = 'stills_budget_exhausted'
 export const BUDGET_EXIT_CODE = 3
 

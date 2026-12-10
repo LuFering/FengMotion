@@ -49,7 +49,7 @@ test('DirectorStepBar 在未绑定但命中多步候选技能时渲染开启入�
   assert.match(html, /开启分步审看/)
 })
 
-test('DirectorStepBar 与 DirectorStagePanel 在待拍板节点呈现审看大图与拍板按钮', () => {
+test('DirectorStepBar 与 DirectorStagePanel 在待拍板节点呈现审看大图、仅展示可视缩略图并合并为极简单行拍板栏', () => {
   const steps = [
     step('s1', '听歌定调', 'completed'),
     step('s2', '角色设定', 'awaiting_confirmation', {
@@ -57,6 +57,10 @@ test('DirectorStepBar 与 DirectorStagePanel 在待拍板节点呈现审看大�
       artifacts: [
         { path: 'character-sheet.png', sha256: 'a1', sizeBytes: 120000 },
         { path: 'sketches/01.png', sha256: 'a2', sizeBytes: 98000 },
+        { path: 'mv/kit.js', sha256: 'a3', sizeBytes: 4200 },
+        { path: 'styles/diorama.html', sha256: 'a4', sizeBytes: 3100 },
+        { path: 'song-analysis.json', sha256: 'a5', sizeBytes: 8600 },
+        { path: 'decisions.md', sha256: 'a6', sizeBytes: 1400 },
       ],
     }),
   ]
@@ -75,9 +79,40 @@ test('DirectorStepBar 与 DirectorStagePanel 在待拍板节点呈现审看大�
     projectId: 'p1', flow, onOpenLive: () => {}, onExportMp4: () => {}, renderBusy: false,
   }))
   assert.match(stageHtml, /character-sheet\.png/)
+  assert.match(stageHtml, /sketches\/01\.png/)
   assert.match(stageHtml, /满意，进入下一步/)
-  assert.match(stageHtml, /不满意，提意见重做/)
+  assert.match(stageHtml, /提意见重做/)
   assert.match(stageHtml, /wb-director-strip/)
+  // 有可视样图时绝不再把内部 js/html/json/md 渲染成「文档」灰框或多余说明文案
+  assert.doesNotMatch(stageHtml, /wb-director-thumb-file">文档/)
+  assert.doesNotMatch(stageHtml, /kit\.js|diorama\.html|song-analysis\.json|decisions\.md/)
+  assert.doesNotMatch(stageHtml, /请审看上方成果/)
+})
+
+test('DirectorStagePanel 在无可视样图的文稿步骤只用紧凑标签展示可读文档，过滤内部 json/js', () => {
+  const steps = [
+    step('s1', '听歌定调', 'awaiting_confirmation', {
+      artifacts: [
+        { path: 'song.md', sha256: 'd1', sizeBytes: 1200 },
+        { path: 'decisions.md', sha256: 'd2', sizeBytes: 900 },
+        { path: 'song-analysis.json', sha256: 'd3', sizeBytes: 8600 },
+        { path: 'mv/kit.js', sha256: 'd4', sizeBytes: 4200 },
+      ],
+    }),
+  ]
+  const state = { projectId: 'p1', workflowId: 'wf1', skillId: 'pkg.music', integrationRevision: 6, revision: 1, activeRequestId: null, steps, canRender: false }
+  const flow = {
+    state, candidate: null, candidateDismissed: false, dismissCandidate: () => {}, loading: false, activating: false, busy: false, error: null, clearError: () => {},
+    selectedStepId: 's1', selectedStep: steps[0], selectedIndex: 0, selectStep: () => {},
+    stageMode: 'director', setStageMode: () => {}, activate: async () => {}, runStep: async () => true, confirmStep: async () => true, skipStep: async () => true, cancelRunning: async () => {}, refresh: async () => {},
+  }
+  const html = renderToStaticMarkup(createElement(DirectorStagePanel, {
+    projectId: 'p1', flow, onOpenLive: () => {}, onExportMp4: () => {}, renderBusy: false,
+  }))
+  assert.match(html, /wb-director-doc-tabs/)
+  assert.match(html, /song\.md/)
+  assert.match(html, /decisions\.md/)
+  assert.doesNotMatch(html, /song-analysis\.json|kit\.js|wb-director-strip/)
 })
 
 test('Live-First：尚无成片 MP4（viewedPreview=null）但实时预览就绪时，MonitorVisual 直接挂载 LiveStage', () => {
@@ -235,4 +270,37 @@ test('DirectorStagePanel 在分幕中间态（needs_input）有实时工程时�
   }))
   assert.match(html, /看实时画面/)
   assert.match(html, /继续第 1 步/)
+})
+
+test('实时草稿模式（尚无成片 viewedPreview=null）：LiveStage 提供可点击播放键与进度滑块，WorkbenchMonitor 直接挂载时间线', async () => {
+  const { readFileSync } = await import('node:fs')
+  const liveStageMod = await server.ssrLoadModule('/src/features/workbench/components/stage/LiveStage.tsx')
+  const html = renderToStaticMarkup(createElement(liveStageMod.LiveStage, {
+    live: {
+      url: 'http://127.0.0.1:37073/',
+      bindFrame: () => {},
+      meta: { id: 'NightPaper', width: 1920, height: 1080, fps: 30, durationInFrames: 7502 },
+      frame: 0,
+      fps: 30,
+      playing: false,
+      reloading: false,
+      missing: null,
+      edits: 0,
+      selection: null,
+      commit: { pending: false, error: null },
+      toggle: () => {},
+      play: () => {},
+      pause: () => {},
+      seekFrame: () => {},
+      undo: () => {},
+    },
+    onAskAi: async () => false,
+    busy: false,
+    renderBusy: false,
+  }))
+  assert.match(html, /aria-label="播放"/)
+  assert.match(html, /role="slider"/)
+  assert.match(html, /aria-label="播放进度"/)
+  const monitorSrc = readFileSync(new URL('../src/features/workbench/components/stage/WorkbenchMonitor.tsx', import.meta.url), 'utf8')
+  assert.match(monitorSrc, /viewedPreview\?\.media === 'video' \|\| Boolean\(tl\?\.meta\)/)
 })

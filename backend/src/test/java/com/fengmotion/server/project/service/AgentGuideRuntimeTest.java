@@ -139,17 +139,29 @@ class AgentGuideRuntimeTest {
         for (String component : new String[] {"CountUp", "BarChart", "LineChart", "TextReveal", "StaggerIn", "FeatureCard", "LogoReveal", "SceneSequence", "SafeArea"}) {
             assertTrue(guide.contains("`" + component), "应列出 " + component);
         }
-        assertTrue(guide.contains("优先复用 `@fengmotion/kit`"));
+        assertTrue(guide.contains("`@fengmotion/kit`"));
         assertTrue(guide.contains("`resources-in-use.md`"));
         assertFalse(guide.contains("%%"), "不应残留未格式化的 %%");
     }
 
     @Test
-    @DisplayName("v22：原生技能保留页面、脚本与自然对话推进，通过 NativeFilm 接入")
+    @DisplayName("v32：通用薄底座中立列出工具入口与 cel80/CINEMA3D，并禁止出片模式下重复自渲整片")
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v23 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertEquals("<!-- fengmotion:agent-guide:v32 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertTrue(guide.contains("`three` / `simplex-noise` / `roughjs`"));
+        assertTrue(guide.contains("preserveDrawingBuffer: true"));
+        assertTrue(guide.contains("英雄帧（Lookdev"));
+        assertTrue(guide.contains("lemo:*"));
+        assertTrue(guide.contains("FilmPostCanvas"));
+        assertTrue(guide.contains("CEL80.md"));
+        assertTrue(guide.contains("createCinema3DEngine"));
+        assertTrue(guide.contains("createCinema3DPost"));
+        assertTrue(guide.contains("CINEMA3D.md"));
+        assertTrue(guide.contains("不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4"));
+        assertFalse(guide.contains("worlds/"), "3D 片场方法论应归属 fm-cinema-3d 技能与 CINEMA3D.md，不应塞在通用 AGENTS.md");
+        assertTrue(guide.contains("0.2s–0.4s 动作条"));
         assertTrue(guide.contains("按技能原文自身的步骤顺序、停点与用户自然对话推进"));
         assertTrue(guide.contains("video_rhythm.py"));
         assertTrue(guide.contains("window.fengmotionTimeline"));
@@ -185,7 +197,8 @@ class AgentGuideRuntimeTest {
         assertTrue(guide.contains("SKILL.md"));
         assertTrue(guide.contains("--driver-file .fengmotion/integrations/<技能>.driver.json"));
         assertTrue(guide.contains("NativeFilm"));
-        assertTrue(guide.contains("由后端渲染你的工程"));
+        assertFalse(guide.contains("由后端渲染你的工程"), "原生技能指引不应与技能自渲染成片条款冲突");
+        assertTrue(guide.contains("照常按 `SKILL.md` 执行"));
         assertTrue(guide.contains(com.fengmotion.server.harness.client.DshNarration.GUIDE_HEADING));
         for (String noise : new String[]{"project-starter.mjs", "@fengmotion/kit`（", "render-project.mjs", "sketches/01",
                 "$FENGMOTION_API_URL/assets", "/renders\"", "validate-shot-plan.mjs", "霓虹"}) {

@@ -437,24 +437,44 @@ export function LeiBoxComposer({
     textarea.focus({ preventScroll: true })
   }, [focusRequestKey, textareaReady, busy])
 
-  /* 上下文数据后到（一轮跑完才有），所以单独一个 effect 推给官方组件。
-     官方 update() 内部会整包合并并重渲染，圆圈与它自己的分档面板一起刷新。 */
+  /* 上下文数据后到（一轮跑完或回查线程日志才有），所以单独一个 effect 推给官方组件。
+     只要有 contextPanel（哪怕模型未上报 contextWindow 或老会话尚无读数），就给官方组件一个占位快照以锚定 32×32 槽位。 */
   useEffect(() => {
+    const tokens = contextUsageFallbackTokens ?? 0
+    const anchorUsage: ContextUsageSnapshot | null = contextUsage
+      ?? (contextPanel
+        ? { context_window: Math.max(tokens, 1000), blocks: [], projected_request_tokens: tokens }
+        : null)
     instanceRef.current?.update?.({
-      contextUsage: contextUsage ?? null,
-      contextUsageFallbackTokens: contextUsageFallbackTokens ?? 0,
+      contextUsage: anchorUsage,
+      contextUsageFallbackTokens: tokens,
     })
-  }, [contextUsage, contextUsageFallbackTokens])
+  }, [contextUsage, contextUsageFallbackTokens, contextPanel])
 
   /* ── 悬停开合：官方 PreviewCard 的 delay 120 / closeDelay 150 ──────
      不是点击切换。点击在官方那里被 trigger-press 显式取消了。 */
   const { openCtx, closeCtx } = useContextPopover({ ctxClosing, ctxOpen, hoverTimer, popRef, ringRef, setCtxClosing, setCtxOpen })
 
-  /* 圆环的进度比例；没有数据就不画圆钮（与官方「无数据不显示」一致） */
+  /* 圆环的进度比例与展示文案：
+     1) 有窗口上限 + 实测 token → 精确百分比（如 42）与真实弧长；
+     2) 无窗口上限 + 实测 token（如自定义代理模型）→ 紧凑 token 简写（如 325K），不伪造百分比；
+     3) 老会话尚无读数 → 显示「—」，点开仍可直接压缩。 */
+  const tokens = contextUsageFallbackTokens ?? 0
   const ratio =
-    contextUsage && contextUsage.context_window > 0
-      ? Math.min(1, (contextUsageFallbackTokens ?? 0) / contextUsage.context_window)
+    contextUsage && contextUsage.context_window > 0 && tokens > 0
+      ? Math.min(1, tokens / contextUsage.context_window)
       : null
+  const ringText = ratio !== null
+    ? String(Math.round(ratio * 100))
+    : tokens > 0
+      ? (tokens >= 1_000_000 ? `${(tokens / 1_000_000).toFixed(1)}M` : tokens >= 1000 ? `${Math.round(tokens / 1000)}K` : String(tokens))
+      : '—'
+  const ringArcRatio = ratio !== null ? ratio : (tokens > 0 ? 0.35 : 0)
+  const ringAriaLabel = ratio !== null
+    ? `上下文占用 ${Math.round(ratio * 100)}%`
+    : tokens > 0
+      ? `已用上下文 ${ringText}`
+      : '查看上下文与压缩'
 
   return (
     /* 圆钮必须放在 .lbx-host **内部** —— 那个容器是 position:relative，
@@ -462,36 +482,36 @@ export function LeiBoxComposer({
        （实测偏了 182px，正好压在模型胶囊上）。 */
     <div ref={hostRef} className="lbx-host" data-ready={undefined}
       style={{ '--lbx-engine-color': HARNESSES.find((h) => h.id === (harness === 'dsh-sdk' ? 'deepseek' : harness))?.color ?? 'var(--fg)' } as CSSProperties}>
-      {/* 自己画的上下文圆钮：盖在官方圆钮被隐藏的那个位置上。
-          官方那枚点开是「预计下一次请求 N%」的小卡，换成本组件的点阵面板。 */}
-      {ratio !== null && contextPanel ? (
+      {/* 自己画的上下文圆钮：盖在官方圆钮被隐藏的那个位置上。 */}
+      {contextPanel ? (
         <div className="lbx-ctxwrap" onMouseEnter={openCtx} onMouseLeave={closeCtx}>
           <button
             ref={ringRef}
             type="button"
             className="lbx-ctxring"
-            aria-label={`上下文占用 ${Math.round(ratio * 100)}%`}
-            title="上下文占用"
-            /* 悬停即开（由外层 onMouseEnter 负责），点击不切换 ——
-               官方的 PreviewCard 也是 hover 触发，并显式取消 trigger-press。 */
+            aria-label={ringAriaLabel}
+            title="查看上下文占用与压缩"
             onFocus={openCtx}
+            onClick={() => { if (ctxOpen) closeCtx(); else openCtx() }}
           >
             <svg viewBox="0 0 32 32" aria-hidden="true">
               <circle cx="16" cy="16" r="13" fill="none" strokeWidth="4" className="lbx-ctxring-trail" />
-              <circle
-                cx="16"
-                cy="16"
-                r="13"
-                fill="none"
-                strokeWidth="4"
-                strokeLinecap="round"
-                className="lbx-ctxring-path"
-                strokeDasharray={`${2 * Math.PI * 13}`}
-                strokeDashoffset={`${2 * Math.PI * 13 * (1 - ratio)}`}
-                transform="rotate(-90 16 16)"
-              />
+              {ringArcRatio > 0 ? (
+                <circle
+                  cx="16"
+                  cy="16"
+                  r="13"
+                  fill="none"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  className="lbx-ctxring-path"
+                  strokeDasharray={`${2 * Math.PI * 13}`}
+                  strokeDashoffset={`${2 * Math.PI * 13 * (1 - ringArcRatio)}`}
+                  transform="rotate(-90 16 16)"
+                />
+              ) : null}
             </svg>
-            <span className="lbx-ctx-value" aria-hidden="true">{Math.round(ratio * 100)}</span>
+            <span className="lbx-ctx-value" data-compact={ringText.length >= 3 || undefined} aria-hidden="true">{ringText}</span>
           </button>
           {(ctxOpen || ctxClosing) && (
             <div

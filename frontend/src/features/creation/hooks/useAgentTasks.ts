@@ -130,7 +130,7 @@ export function useAgentTasks() {
       prompt: record.task.title,
       scope: 'project',
       sceneIds: [],
-      constraints: { preserveCamera: true, preserveCaptions: true, limitToSelection: false, reuseExistingComponents: true },
+      constraints: { preserveCamera: false, preserveCaptions: false, limitToSelection: false, reuseExistingComponents: false },
       attachments: [],
     })
   }, [records, start])

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { StageState } from '@/features/workbench/model/stageVisual'
 import type { ActiveCreationLiveActivity } from '@/features/workbench/hooks/stage/useActiveCreation'
 import { creationPhaseLabel } from '@/features/chat/model/creationTurn'
+import { Button } from '@/shared/ui/button'
+import type { AwaitingSketch } from '@/features/workbench/hooks/stage/useAwaitingSketch'
 
 export interface ProgressFrameGalleryItem {
   key: string
@@ -11,7 +13,7 @@ export interface ProgressFrameGalleryItem {
 }
 
 function formatLiveAction(activity: ActiveCreationLiveActivity | null | undefined): string {
-  if (!activity) return '正在准备制作'
+  if (!activity) return '正在制作第一份画面'
   if (activity.activeActivity === 'tool' && activity.activeToolName) {
     const name = activity.activeToolName.toLowerCase()
     if (name === 'read_image' || name === 'imageview' || name === 'view_image') return '正在审看生成的画面'
@@ -51,7 +53,7 @@ function formatElapsed(startedAt: number | null | undefined, nowMs: number): str
  * 制作中有过程画面时铺满展示并附胶片切换条；尚未出图时实时显示 Agent 的当前动作、步数、耗时与最新阶段说明，
  * 避免制作期间右侧工作台完全静止。
  */
-export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressFrames, liveActivity, runStartedAt }: {
+export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressFrames, liveActivity, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection }: {
   stage: StageState
   /** 真实任务在跑（与工作流演示状态分开）：驱动画面与标题 */
   realRunning?: boolean
@@ -63,6 +65,12 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
   liveActivity?: ActiveCreationLiveActivity | null
   /** 制作开跑时间（毫秒） */
   runStartedAt?: number | null
+  /** 上一轮停在「等你确认」的样图：画面区直接放大它，不再写「等待你补充制作要求」 */
+  awaitingSketch?: AwaitingSketch | null
+  /** 「用这个方向」：与对话里样帧卡同一条消息 */
+  onChooseSketch?: (sketch: AwaitingSketch) => void
+  /** 「换一个方向」：把输入框聚焦，让用户说想怎么改 */
+  onOtherDirection?: () => void
   /* 以下参数保留在签名里，调用方继续按原形状传参（内容已不再渲染） */
   brief?: string
   correctionCount?: number
@@ -91,8 +99,30 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
   const toolHint = liveActivity?.activeActivity === 'tool' ? formatToolHint(liveActivity.activeToolArgs) : null
 
   if (running && progressFrame) {
-    const liveBadge = [actionText, liveActivity?.toolCount ? `${liveActivity.toolCount} 步` : null, elapsed].filter(Boolean).join(' · ')
-    return <ProgressFrameStage frame={progressFrame} frames={progressFrames ?? []} liveBadge={liveBadge || null} />
+    /* 动作、步数、耗时都在画面上方的状态行里，画面角标只说这是哪一张图 */
+    return <ProgressFrameStage frame={progressFrame} frames={progressFrames ?? []} liveBadge={null} />
+  }
+
+  if (!running && awaitingSketch) {
+    return (
+      <div className="wb-preflight wb-studio-preflight" aria-live="polite">
+        <div className="wb-awaiting-stage">
+          {/* 决定行在上：状态、方向名、两个动作同一行；画面本身不再压按钮，也不铺黑底 */}
+          <div className="wb-awaiting-head">
+            <span className="wb-awaiting-pill">待你确认</span>
+            <span className="wb-awaiting-title">{awaitingSketch.label}</span>
+            {awaitingSketch.description ? <span className="wb-awaiting-desc">{awaitingSketch.description}</span> : null}
+            <span className="wb-awaiting-actions">
+              {onOtherDirection ? <Button size="sm" variant="ghost" onClick={onOtherDirection}>换一个方向</Button> : null}
+              {onChooseSketch ? <Button size="sm" onClick={() => onChooseSketch(awaitingSketch)}>用这个方向</Button> : null}
+            </span>
+          </div>
+          <div className="wb-awaiting-frame">
+            <img src={awaitingSketch.url} alt={`等待确认的样图：${awaitingSketch.label}`} draggable={false} />
+          </div>
+        </div>
+      </div>
+    )
   }
 
   /* 真实任务在跑时用「正在制作」，演示执行时说明是演示 —— 两句话不能混成一句。 */
@@ -119,7 +149,7 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
           ) : (
             <p className="text-xs text-[var(--tx3)] mt-2 leading-relaxed">
               {waiting
-                ? '在左侧控制台补充要求或提问，AI 将据此继续完善画面。'
+                ? '在左侧回复 AI 的问题或说说想怎么改，画面会在这里出现。'
                 : running
                 ? '画面生成后在这里播放，制作中产出的样图与自检帧也会实时显示。'
                 : stage.lastRunStatus === 'failed'
@@ -158,7 +188,7 @@ function ProgressFrameStage({ frame, frames, liveBadge }: {
           <img className="wb-progress-frame" src={active.url} alt={`制作中的画面：${active.caption}`} draggable={false} />
           <span className="wb-progress-caption">
             <span className="wb-live-dot" aria-hidden="true" />
-            {picked ? `过程样图 · ${active.caption}` : `正在制作 · ${active.caption}`}
+            {picked ? active.caption : `最新 · ${active.caption}`}
             {liveBadge ? ` · ${liveBadge}` : ''}
           </span>
         </div>

@@ -17,7 +17,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { File01, ThumbsDown, ThumbsUp, VolumeMax, VolumeMin } from '@untitledui/icons'
+import { File01, FileCode01, MusicNote01, ThumbsDown, ThumbsUp, VideoRecorder, VolumeMax, VolumeMin } from '@untitledui/icons'
 import { motion, useReducedMotion } from 'motion/react'
 import { MarkdownText } from './MarkdownText'
 import { parseFormAnswers, shortQuestionLabel } from '@/features/chat/model/questionForm'
@@ -83,8 +83,17 @@ interface AttachmentViewModel {
   sizeBytes?: number
 }
 
+/** 附件类型：只按扩展名分，用来选图标；分不出就当普通文件。 */
+function attachmentKind(name: string): { id: string; icon: typeof File01 } {
+  const ext = name.toLowerCase().split('.').pop() ?? ''
+  if (['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg'].includes(ext)) return { id: 'audio', icon: MusicNote01 }
+  if (['lrc', 'srt', 'vtt', 'ass'].includes(ext)) return { id: 'lyrics', icon: FileCode01 }
+  if (['mp4', 'mov', 'webm', 'm4v'].includes(ext)) return { id: 'video', icon: VideoRecorder }
+  return { id: 'file', icon: File01 }
+}
+
 /**
- * 单个附件：图片有地址时画预览，否则画文件卡片。
+ * 单个附件：图片有地址时画预览，否则画文件小标签。
  *
  * 图片加载失败（历史附件已被清理、后端返回 404）时退回文件卡片，
  * 不留一个破图标 —— 文件名和大小仍然是有用的信息。
@@ -97,15 +106,13 @@ function AttachmentView({ attachment: a }: { attachment: AttachmentViewModel }) 
     )
   }
   const size = fmtBytes(a.sizeBytes)
+  const kind = attachmentKind(a.name)
+  /* 小标签而不是 240px 大卡：类型图标 + 文件名 + 大小，一眼看出哪个是歌、哪个是歌词 */
   return (
-    <span className="cm-file">
-      <span className="cm-file-icon" aria-hidden>
-        <UiIcon icon={File01} size="lg" />
-      </span>
-      <span className="cm-file-content">
-        <span className="cm-file-name">{a.name}</span>
-        {size ? <span className="cm-file-meta">{size}</span> : null}
-      </span>
+    <span className="cm-file" title={size ? `${a.name} · ${size}` : a.name} data-kind={kind.id}>
+      <UiIcon icon={kind.icon} size="sm" className="cm-file-icon" aria-hidden />
+      <span className="cm-file-name">{a.name}</span>
+      {size ? <span className="cm-file-meta">{size}</span> : null}
     </span>
   )
 }
@@ -123,17 +130,8 @@ function UserBubble({ text }: { text: string }) {
   const answers = useMemo(() => parseFormAnswers(text), [text])
   if (answers) {
     return (
-      <div className="cm-user cm-user-answers">
-        <div className="cm-answers-head">已回答</div>
-        <ul className="cm-answers">
-          {answers.map((a, i) => (
-            <li key={i} className={a.skipped ? 'cm-answers-row is-skipped' : 'cm-answers-row'}>
-              <span className="cm-answers-q">{shortQuestionLabel(a.label)}</span>
-              <span className="cm-answers-arrow" aria-hidden="true">→</span>
-              <span className="cm-answers-v">{a.skipped ? '跳过' : a.value}</span>
-            </li>
-          ))}
-        </ul>
+      <div className="cm-user cm-user-answers" title={answers.map((a) => `${shortQuestionLabel(a.label)}：${a.skipped ? '跳过' : a.value}`).join('\n')}>
+        {answers.filter((a) => !a.skipped).map((a) => a.value.replace(/（推荐）$/, '')).join(' · ')}
       </div>
     )
   }

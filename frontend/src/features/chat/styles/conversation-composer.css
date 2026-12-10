@@ -55,3 +55,24 @@
   font-weight: 500;
   pointer-events: none;
 }
+
+/* ── 运行中排队 / 插话（输入框上方一行）──────────────────── */
+.cv3-queue { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; font-size: 12px; line-height: 18px; color: var(--dim); }
+.cv3-queue-line { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+.cv3-queue-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv3-queue-actions { margin-inline-start: auto; display: inline-flex; gap: 4px; flex: none; }
+.cv3-queue-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.cv3-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.cv3-queue-index { flex: none; width: 14px; color: var(--ph, var(--dim)); font-variant-numeric: tabular-nums; }
+.cv3-queue-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--fg) 85%, transparent); }
+.cv3-queue-meta { flex: none; color: var(--ph, var(--dim)); font-size: 11px; }
+.cv3-queue-x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 5px; background: none; color: var(--dim); cursor: pointer; }
+.cv3-queue-x:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }

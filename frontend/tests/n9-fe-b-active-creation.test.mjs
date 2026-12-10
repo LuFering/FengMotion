@@ -58,7 +58,8 @@ test('工作流尚无运行记录，真实任务的自检帧仍显示在主画�
   const html = emptyMarkup({ realRunning: true, progressFrame })
   assert.match(html, /class="wb-progress-frame"/)
   assert.match(html, /src="\/current-progress.jpg"/)
-  assert.match(html, /正在制作 · 第 2 轮检查/)
+  /* 动作与计时在画面上方状态行，角标只说这是哪一张图 */
+  assert.match(html, /最新 · 第 2 轮检查/)
   assert.doesNotMatch(html, /等待第一份画面|（演示）/)
 })
 

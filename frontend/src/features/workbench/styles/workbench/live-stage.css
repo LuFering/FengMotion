@@ -10,7 +10,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: min(100cqw, calc((100cqh - 26px) * var(--live-ratio, 1.7778)));
+  width: min(100cqw, calc((100cqh - 34px) * var(--live-ratio, 1.7778)));
   max-width: 100%;
   flex: none;
 }
@@ -54,24 +54,46 @@
 .fw-live-spin { animation: fw-live-spin 1s linear infinite; }
 @keyframes fw-live-spin { to { transform: rotate(360deg); } }
 
-/* 画面正下方极细底条：进度细线 + 等宽时间码，完全在画面之外，不遮挡任何像素 */
+/* 画面正下方播放控制底条：播放键 + 可点击/拖拽进度条 + 等宽时间码，完全在画面之外，不遮挡任何像素 */
 .fw-live-footer {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  height: 18px;
+  height: 24px;
   padding: 0 2px;
-  pointer-events: none;
   user-select: none;
+}
+.fw-live-play {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--tx, var(--fg));
+}
+.fw-live-scrub {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  cursor: pointer;
+  touch-action: none;
+}
+.fw-live-scrub:focus-visible {
+  outline: 2px solid var(--acc, #3b8cf8);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .fw-live-line {
   flex: 1 1 auto;
   display: block;
-  height: 2px;
+  height: 3px;
   border-radius: 99px;
-  background: color-mix(in srgb, var(--tx, #fff) 14%, transparent);
+  background: color-mix(in srgb, var(--tx, #fff) 16%, transparent);
   overflow: hidden;
+  transition: height 120ms ease;
+}
+.fw-live-scrub:hover .fw-live-line {
+  height: 5px;
 }
 .fw-live-line > i {
   display: block;
@@ -202,15 +224,17 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-height: 30px;
-  padding: 3px 12px;
-  border-bottom: 1px solid var(--line);
+  padding: 3px 14px;
+  border-bottom: .5px solid var(--line);
   font-size: 12px;
   color: var(--tx2);
-  background: color-mix(in srgb, var(--acc) 6%, var(--panel));
+  background: transparent;
   min-width: 0;
 }
+.fw-mon-status-meta { flex: none; color: var(--tx3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fw-mon-status-meta::before { content: "·"; margin-inline-end: 10px; opacity: .6; }
 .fw-mon-status[data-tone="error"] { background: color-mix(in srgb, var(--err, #e5484d) 10%, var(--panel)); }
 .fw-mon-status[data-tone="warn"] { background: color-mix(in srgb, var(--warn, #e0a64b) 10%, var(--panel)); }
 .fw-mon-status[data-collapsed] { min-height: 22px; padding: 0 12px; background: transparent; }
@@ -219,7 +243,8 @@
   border: 0; background: none; color: inherit; padding: 2px; cursor: pointer; font: inherit;
 }
 .fw-mon-status-fold:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
-.fw-mon-status-kind { font-weight: 600; color: var(--tx); white-space: nowrap; }
+.fw-mon-status-kind { font-weight: 500; color: var(--tx); white-space: nowrap; }
+.fw-mon-status[data-tone="running"] .fw-mon-status-kind { color: var(--acc-tx, var(--acc)); }
 .fw-mon-status-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fw-mon-status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .fw-mon-status-detail { color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }

@@ -1,7 +1,7 @@
 /* 工作台控制台（左栏）：页头会话入口、记录页签、创作要求抽屉、长回复折叠。
    只写本组件的规则；页签按钮沿用 open-workbench/topbar-tabs.css 的 .wb-console-tab。 */
 
-/* ── 页头一行：项目名 ▾ · 会话 ▾ · ↗完整对话 ── */
+/* ── 页头一行：项目名 ▾ · 多会话切换 ▾ ── */
 #pane-flow .wb-a2.wb-studio .wb-projectbar .wb-crumb { gap: 6px; }
 #pane-flow .wb-a2.wb-studio .wb-projectbar .wb-project-context { min-width: 0; flex: 0 1 auto; }
 #pane-flow .wb-a2.wb-studio .wb-projectbar .wb-project-switch { min-width: 0; max-width: 100%; }
@@ -11,7 +11,6 @@
 #pane-flow .wb-a2.wb-studio .wb-console-head .wb-console-session-select {
   min-width: 0; max-width: 150px; height: 28px; font-size: 12px;
 }
-#pane-flow .wb-a2.wb-studio .wb-console-head .wb-console-full { flex: none; gap: 4px; font-size: 12px; color: var(--tx2); }
 
 /* ── 记录页签 ── */
 #pane-flow .wb-a2.wb-studio .wb-rec { display: flex; flex-direction: column; min-height: 0; height: 100%; padding: 6px 12px 16px; overflow-y: auto; }
@@ -44,8 +43,17 @@
 
 /* ── 长回复折叠（工作台左栏）：只夹最后一段正文，进行中不夹 ── */
 #pane-flow .wb-a2 .wb-fold { display: contents; }
-#pane-flow .wb-a2 .wb-fold .ai-answer-body[data-wb-fold] { max-height: var(--wb-fold-h, 176px); overflow: hidden; }
-#pane-flow .wb-a2 .wb-fold-toggle { align-self: flex-start; }
+#pane-flow .wb-a2 .wb-fold .ai-answer-body[data-wb-fold] {
+  max-height: var(--wb-fold-h, 176px); overflow: hidden;
+  /* 夹断处渐隐，不在半行字上硬切 */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+}
+/* 「展开全文」是一行弱色文字链接，紧贴渐隐处，不做成一颗加粗按钮 */
+#pane-flow .wb-a2 .wb-fold-toggle {
+  align-self: flex-start; height: 22px; margin: -2px 0 0 -6px; padding: 0 6px;
+  color: var(--acc-tx, var(--acc)); font-size: 12px; font-weight: 500;
+}
 
 /* 上翻后有文字的返回入口，位置随可见消息区底边移动。 */
 #pane-flow .wb-a2.wb-studio .wb-to-bottom {

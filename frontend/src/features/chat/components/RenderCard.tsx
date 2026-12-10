@@ -83,26 +83,34 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
        确知没出过才说「还没出片」；版本没读到等无从判断时只说改了工作稿，不下结论 */
     const editedText = shippedIn ? `已改工作稿，随后已出片 v${shippedIn.revision}` : shippedIn === null ? '已改工作稿，还没出片' : '已改工作稿'
     return (
-      <section className="rc" data-kind="edited" data-shipped={shippedIn ? 'true' : undefined} data-variant={variant} aria-label="本轮结果">
+      <section className="rc rc-inline" data-kind="edited" data-shipped={shippedIn ? 'true' : undefined} data-variant={variant} aria-label="本轮结果">
         <div className="rc-foot">
-          <span className="rc-meta">{editedText}</span>
-          {onOpenWorkbench ? <Button size="xs" variant="ghost" onClick={onOpenWorkbench}>在工作台查看</Button> : null}
+          <span className="rc-meta">
+            <i className="fm-dot" data-s={shippedIn ? 'done' : 'idle'} aria-hidden="true" />
+            <span>{editedText}</span>
+          </span>
+          {onOpenWorkbench ? <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={onOpenWorkbench}>在工作台查看</Button> : null}
         </div>
       </section>
     )
   }
-  /* 按真实原因说：超时 / 渲染失败 / 启动失败 / 后台重启 / 自己停的，原文只放在悬停提示里 */
+  /* 按真实原因说：超时 / 渲染失败 / 启动失败 / 后台重启 / 自己停的，原文只放在悬停提示里。
+     对照 T3 Code：文本态一律用安静的单行内联状态（无大底框），用户主动停止为中性灰字而非报错红。 */
   const failure = describeFailure(outcome.reason, outcome.errorCode, outcome.draftKept)
+  const isStopped = failure.kind === 'stopped'
   return (
     <div className="rc-stack">
-    <section className="rc" data-kind="failed" data-failure={failure.kind} data-variant={variant} aria-label="本轮结果" role="status">
-      <div className="rc-foot">
-        <span className="rc-meta" title={failure.raw && failure.raw !== failure.text ? failure.raw : undefined}>这一轮没有出片：{failure.text}</span>
-        {onRetry ? <Button size="xs" variant="ghost" onClick={onRetry}>{failure.retryLabel}</Button> : null}
-      </div>
-    </section>
-    {projectId && outcome.draftKept && allowRenderDraft ?
-      <DraftDelivery key={projectId} projectId={projectId} onOpenWorkbench={onOpenWorkbench} variant={variant} kept /> : null}
+      <section className="rc rc-inline" data-kind="failed" data-failure={failure.kind} data-variant={variant} aria-label="本轮结果" role="status">
+        <div className="rc-foot">
+          <span className="rc-meta" title={failure.raw && failure.raw !== failure.text ? failure.raw : undefined}>
+            <i className="fm-dot" data-s={isStopped ? 'idle' : 'failed'} aria-hidden="true" />
+            <span>{failure.text}</span>
+          </span>
+          {onRetry ? <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={onRetry}>{failure.retryLabel}</Button> : null}
+        </div>
+      </section>
+      {projectId && outcome.draftKept && allowRenderDraft ?
+        <DraftDelivery key={projectId} projectId={projectId} onOpenWorkbench={onOpenWorkbench} variant={variant} kept /> : null}
     </div>
   )
 }
@@ -184,13 +192,18 @@ function DraftDelivery({ projectId, onOpenWorkbench, kept = false, variant = 'fu
   if (result) return <RenderCard projectId={projectId} outcome={{ kind: 'rendered', ...result }} onOpenWorkbench={onOpenWorkbench} variant={variant} />
   const clean = source?.status === 'clean' && source.artifactPath
   const reconnect = hasPendingSourceRender(projectId)
-  return <section className="rc" data-kind="edited" data-variant={variant} aria-label="当前工作稿出片">
+  return <section className="rc rc-inline" data-kind="edited" data-variant={variant} aria-label="当前工作稿出片">
     <div className="rc-foot">
-      <span className="rc-meta" role="status">{busy ? '正在出片，完成后可播放和导出' : !source ? error ? '工作稿状态暂未确认' : '正在核对工作稿状态' : clean ? `当前工作稿已出片 v${source.version}` : kept ? '工作稿已保留，可尝试出片' : '工作稿有改动，尚未出片'}</span>
-      {!source && error ? <Button size="sm" variant="outline" onClick={() => setReadAttempt(n => n + 1)}>重新读取</Button>
-        : !clean ? <Button size="sm" disabled={busy || (!source && !reconnect) || Boolean(source?.operationBusy && !reconnect)} onClick={() => void render()}>{busy ? '出片中…' : reconnect ? '接回出片任务' : !source ? '正在读取…' : error ? '重试出片' : kept ? '从保留稿出片' : '出片生成新版本'}</Button> : null}
-      {clean ? <DownloadVideo projectId={projectId} outcome={{ kind: 'rendered', version: source.version, artifactPath: source.artifactPath! }} /> : null}
-      {onOpenWorkbench ? <Button size="xs" variant="ghost" onClick={onOpenWorkbench}>在工作台查看</Button> : null}
+      <span className="rc-meta" role="status">
+        <i className="fm-dot" data-s={busy ? 'running' : clean ? 'done' : 'idle'} aria-hidden="true" />
+        <span>{busy ? '正在出片，完成后可播放和导出' : !source ? error ? '工作稿状态暂未确认' : '正在核对工作稿状态' : clean ? `当前工作稿已出片 v${source.version}` : kept ? '工作稿已保留，可尝试出片' : '工作稿有改动，尚未出片'}</span>
+      </span>
+      <span className="rc-inline-actions">
+        {!source && error ? <Button size="xs" variant="outline" onClick={() => setReadAttempt(n => n + 1)}>重新读取</Button>
+          : !clean ? <Button size="xs" variant="secondary" disabled={busy || (!source && !reconnect) || Boolean(source?.operationBusy && !reconnect)} onClick={() => void render()}>{busy ? '出片中…' : reconnect ? '接回出片任务' : !source ? '正在读取…' : error ? '重试出片' : kept ? '从保留稿出片' : '出片生成新版本'}</Button> : null}
+        {clean ? <DownloadVideo projectId={projectId} outcome={{ kind: 'rendered', version: source.version, artifactPath: source.artifactPath! }} /> : null}
+        {onOpenWorkbench ? <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={onOpenWorkbench}>在工作台查看</Button> : null}
+      </span>
     </div>
     {error ? <p className="rc-delivery-error" role="alert">{error}</p> : null}
   </section>

@@ -50,9 +50,12 @@ public class CreationJobController {
     @GetMapping("/{id}/sketches/{sketchId}")
     public org.springframework.http.ResponseEntity<byte[]> sketch(@PathVariable String projectId,@PathVariable String id,
             @PathVariable String sketchId,jakarta.servlet.http.HttpServletResponse response){
-        var png=jobs.sketchImage(projectId,id,sketchId).orElseThrow(()->new com.fengmotion.server.common.ApiException(
+        var img=jobs.sketchImageData(projectId,id,sketchId).orElseThrow(()->new com.fengmotion.server.common.ApiException(
                 HttpStatus.NOT_FOUND,"sketch_not_found","没有这张样张"));
         response.setHeader("Cache-Control","private, max-age=86400");
-        return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.IMAGE_PNG).body(png);
+        response.setHeader("X-Content-Type-Options","nosniff");
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(img.mediaType()))
+                .body(img.bytes());
     }
 }

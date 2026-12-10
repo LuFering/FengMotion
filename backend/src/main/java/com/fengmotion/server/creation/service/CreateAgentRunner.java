@@ -73,6 +73,8 @@ public class CreateAgentRunner {
     private final ThreadLocal<String> currentRequestId = new ThreadLocal<>();
     /** 本线程是否为只提问 / Plan（只读）模式：透传给原生引擎 readOnlyPlan，跳过 prompt.original.md 强校验与写盘。 */
     private final ThreadLocal<Boolean> readOnlyTurn = new ThreadLocal<>();
+    /** 本线程这一轮用户是否选了「不用技能」：外围检索不再召回技能，免得把技能流程从检索里拉回来。 */
+    private final ThreadLocal<Boolean> skillsOffTurn = new ThreadLocal<>();
 
     public record PersistentSession(Path projectRoot, String chatSessionId, String resumePrompt) { }
 
@@ -84,6 +86,12 @@ public class CreateAgentRunner {
         } finally {
             readOnlyTurn.remove();
         }
+    }
+
+    /** 标记本线程这一轮是否不用技能（{@link SkillBrief.Mode#NONE}）；调用方在本轮结束后传 false 清掉。 */
+    public void markSkillsOff(boolean skillsOff) {
+        if (skillsOff) skillsOffTurn.set(true);
+        else skillsOffTurn.remove();
     }
 
     /**
@@ -107,6 +115,8 @@ public class CreateAgentRunner {
         void onToolCall(String callId, String name, String arguments);
         void onToolResult(String callId, boolean isError);
         default void onDiagnostic(String kind, String detail) { }
+        default void onUsage(DshSdkSession.Listener.TokenUsage usage) { }
+        default void onContextWindow(long contextWindow) { }
     }
 
     /**
@@ -238,8 +248,8 @@ public class CreateAgentRunner {
 
         // 懒加载首轮/回退完整指令：命中原生持久会话续接（DSH / Codex / Claude resume）时跳过昂贵的外部向量检索，
         // 仅在首轮或旧会话失效降级新会话时才调用 references.resolveCandidates 并组装首轮指令。
-        // 仅在项目根真正存在 skill-guide.md 时才拼 SKILL_GUIDE_STEP，避免把 .fengmotion/skills/ 误判成旧指引引入矛盾约束。
-        boolean hasSkillGuide = Files.isRegularFile(projectRoot.resolve("skill-guide.md"));
+        // 仅在启用技能且项目根真正存在 skill-guide.md 时才拼 SKILL_GUIDE_STEP；用户选「不用技能」时忽略旧残留，避免引入矛盾约束。
+        boolean hasSkillGuide = !Boolean.TRUE.equals(skillsOffTurn.get()) && Files.isRegularFile(projectRoot.resolve("skill-guide.md"));
         boolean externalSkillFlow = isExternalSkillFlow(intent);
         boolean narrationInGuide = com.fengmotion.server.harness.client.DshNarration.inGuide(projectRoot);
         final String[] cachedFull = new String[1];
@@ -257,7 +267,7 @@ public class CreateAgentRunner {
                         references.ensureTool(projectRoot);
                         candidates = "";
                     } else {
-                        candidates = references.resolveCandidates(projectRoot, intent);
+                        candidates = references.resolveCandidates(projectRoot, intent, Boolean.TRUE.equals(skillsOffTurn.get()));
                     }
                     String built = buildInstruction(intent, resources, candidates, hasSkillGuide, narrationInGuide, shotTimeline);
                     // 仅在无外部技能的通用新项目首轮附带克制的对齐提示，不再用正则硬命令压过外部技能自身的流程
@@ -411,7 +421,7 @@ public class CreateAgentRunner {
 
         String stepOne = externalSkillFlow
                 ? "1. 用户原文在 prompt.original.md，之后的纠正在 corrections.md（较新的优先）。"
-                : "1. 按 prompt.original.md（用户原文）与 corrections.md（较新的纠正优先）推进；已有 lookdev-brief.md / film-plan.md 时沿用已确认方向。";
+                : "1. 按 prompt.original.md（用户原文）与 corrections.md（较新的纠正优先）推进；仅当项目里已有用户确认过的规划笔记（如 decisions.md）时沿用。";
 
         String stepFour = externalSkillFlow
                 ? "4. 不要自己调用平台渲染接口或伪造假视频文件（技能自身的出图、试片与自检脚本照常可用）。"
@@ -816,6 +826,15 @@ public class CreateAgentRunner {
             @Override public void onDiagnostic(String kind, String detail) {
                 progressStore.recordDiagnostic(projectId, requestId, kind, detail);
             }
+            @Override public void onUsage(DshSdkSession.Listener.TokenUsage usage) {
+                if (usage != null) {
+                    progressStore.recordUsage(projectId, requestId, usage.inputTokens(), usage.outputTokens(),
+                            usage.cacheReadTokens(), usage.cacheWriteTokens(), usage.totalTokens());
+                }
+            }
+            @Override public void onContextWindow(long contextWindow) {
+                progressStore.recordContextWindow(projectId, requestId, contextWindow);
+            }
         };
     }
 
@@ -883,6 +902,16 @@ public class CreateAgentRunner {
         @Override public void onDiagnostic(String kind, String detail) {
             if (activities != null) {
                 try { activities.onDiagnostic(kind, detail); } catch (RuntimeException ignored) { }
+            }
+        }
+        @Override public void onUsage(DshSdkSession.Listener.TokenUsage usage) {
+            if (activities != null && usage != null) {
+                try { activities.onUsage(usage); } catch (RuntimeException ignored) { }
+            }
+        }
+        @Override public void onContextWindow(long contextWindow) {
+            if (activities != null && contextWindow > 0) {
+                try { activities.onContextWindow(contextWindow); } catch (RuntimeException ignored) { }
             }
         }
         @Override public void onTurnEnded(boolean failed, String reason) { }

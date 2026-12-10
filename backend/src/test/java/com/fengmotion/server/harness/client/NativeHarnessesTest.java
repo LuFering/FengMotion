@@ -676,4 +676,104 @@ for line in sys.stdin:
         assertTrue(delivered, "运行中的回合应能收到插话");
         return future.get(15, java.util.concurrent.TimeUnit.SECONDS);
     }
+
+    @Test
+    void codexAndClaudeTokenUsageHelpersEmitPromptAndContextWindowWithoutDoubleCountingCache() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        long[] codexWindow = {-1L};
+        DshSdkSession.Listener.TokenUsage[] codexUsage = {null};
+        var codexListener = new Listener(new StringBuilder()) {
+            @Override public void onContextWindow(long cw) { codexWindow[0] = cw; }
+            @Override public void onUsage(DshSdkSession.Listener.TokenUsage u) { codexUsage[0] = u; }
+        };
+        NativeHarnesses.emitCodexTokenUsage(json.readTree("""
+                {"modelContextWindow":272000,"last":{"inputTokens":120000,"cachedInputTokens":90000,"outputTokens":2000,"totalTokens":122000}}
+                """), codexListener);
+        assertEquals(272_000L, codexWindow[0]);
+        assertNotNull(codexUsage[0]);
+        // Codex inputTokens 已包含 cachedInputTokens：拆成 30000 + 90000，避免 prompt 重复计入
+        assertEquals(30_000L, codexUsage[0].inputTokens());
+        assertEquals(90_000L, codexUsage[0].cacheReadTokens());
+
+        long[] claudeWindow = {-1L};
+        DshSdkSession.Listener.TokenUsage[] claudeUsage = {null};
+        var claudeListener = new Listener(new StringBuilder()) {
+            @Override public void onContextWindow(long cw) { claudeWindow[0] = cw; }
+            @Override public void onUsage(DshSdkSession.Listener.TokenUsage u) { claudeUsage[0] = u; }
+        };
+        NativeHarnesses.emitClaudeUsage(json.readTree("""
+                {"input_tokens":8000,"cache_read_input_tokens":42000,"cache_creation_input_tokens":1000,"output_tokens":900}
+                """), claudeListener);
+        NativeHarnesses.emitClaudeModelContextWindow(json.readTree("""
+                {"claude-opus-4-6":{"contextWindow":200000}}
+                """), claudeListener);
+        assertEquals(200_000L, claudeWindow[0]);
+        assertNotNull(claudeUsage[0]);
+        assertEquals(8_000L, claudeUsage[0].inputTokens());
+        assertEquals(42_000L, claudeUsage[0].cacheReadTokens());
+
+        // 验证压缩后 Codex 上报 inputTokens=0, totalTokens=22930 时能正确承接新水位（对齐 T3 Code）
+        codexUsage[0] = null;
+        NativeHarnesses.emitCodexTokenUsage(json.readTree("""
+                {"modelContextWindow":null,"last":{"inputTokens":0,"cachedInputTokens":0,"outputTokens":0,"totalTokens":22930}}
+                """), codexListener);
+        assertNotNull(codexUsage[0]);
+        assertEquals(22_930L, codexUsage[0].inputTokens());
+        assertEquals(0L, codexUsage[0].cacheReadTokens());
+
+        // 验证只读回查 Codex rollout JSONL 的 token_count（兼容 model_context_window=null 及压缩后 total_tokens）
+        Path sessionsDir = dir.resolve("codex-sessions/2026/12/06");
+        Files.createDirectories(sessionsDir);
+        Files.writeString(sessionsDir.resolve("rollout-2026-12-06T16-09-44-01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92.jsonl"), """
+                {"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":120000,"cached_input_tokens":80000},"model_context_window":null}}}
+                {"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":325213,"cached_input_tokens":220821},"model_context_window":null}}}
+                """);
+        var rolled = NativeHarnesses.readCodexSessionUsage(dir.resolve("codex-sessions"), "01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92").orElseThrow();
+        assertEquals(325_213L, rolled.promptTokens());
+        assertEquals(220_821L, rolled.cacheReadTokens());
+        assertEquals(-1L, rolled.contextWindow());
+
+        Files.writeString(sessionsDir.resolve("rollout-2026-12-06T16-09-44-01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92.jsonl"), """
+                {"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":325213,"cached_input_tokens":220821,"total_tokens":326000},"model_context_window":null}}}
+                {"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0,"total_tokens":22930},"model_context_window":null}}}
+                """);
+        var afterCompact = NativeHarnesses.readCodexSessionUsage(dir.resolve("codex-sessions"), "01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92").orElseThrow();
+        assertEquals(22_930L, afterCompact.promptTokens());
+        assertEquals(0L, afterCompact.cacheReadTokens());
+    }
+
+    @Test
+    void codexCompactWaitsForPostCompactionUsageAndTurnCompleted() throws Exception {
+        var codex = adapter("codex", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line);m=f.get('method');p=f.get('params',{})
+ if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='thread/resume': print(json.dumps({'id':f['id'],'result':{'thread':{'id':p['threadId']}}}),flush=True)
+ if m=='thread/compact/start':
+  print(json.dumps({'id':f['id'],'result':{}}),flush=True)
+  print(json.dumps({'method':'turn/started','params':{'threadId':p['threadId'],'turn':{'id':'cmp-1'}}}),flush=True)
+  print(json.dumps({'method':'item/started','params':{'threadId':p['threadId'],'item':{'type':'contextCompaction','id':'cc-1'}}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'threadId':p['threadId'],'item':{'type':'contextCompaction','id':'cc-1'}}}),flush=True)
+  print(json.dumps({'method':'thread/tokenUsage/updated','params':{'threadId':p['threadId'],'tokenUsage':{'modelContextWindow':272000,'last':{'inputTokens':0,'cachedInputTokens':0,'outputTokens':0,'totalTokens':22930}}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'threadId':p['threadId'],'turn':{'id':'cmp-1','status':'completed'}}}),flush=True)
+ if m=='turn/start':
+  print(json.dumps({'id':f['id'],'result':{'turn':{'id':'t-after'}}}),flush=True)
+  print(json.dumps({'method':'item/completed','params':{'threadId':p['threadId'],'item':{'type':'agentMessage','id':'m1','phase':'final_answer','text':'压缩后续接正常'}}}),flush=True)
+  print(json.dumps({'method':'turn/completed','params':{'threadId':p['threadId'],'turn':{'id':'t-after','status':'completed'}}}),flush=True)
+""");
+        try {
+            var res = codex.compactSession(new NativeHarnesses.Selection("codex", "a", null), dir, "thr-cmp-1", Duration.ofSeconds(10));
+            assertTrue(res.compacted());
+            assertEquals(22_930L, res.promptTokens(), "应等待压缩完成后的 thread/tokenUsage/updated 并读取 totalTokens");
+            assertEquals(272_000L, res.contextWindow());
+            // 复用的暖连接不得残留 turn/completed 尾帧，下一轮对话应正常完成
+            var next = codex.runCreationSession(new NativeHarnesses.Selection("codex", "a", null), dir,
+                    "继续", "继续", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(10), p -> {}, "thr-cmp-1");
+            assertEquals("压缩后续接正常", next.answer());
+        } finally {
+            codex.shutdownPools();
+        }
+    }
 }

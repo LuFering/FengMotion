@@ -243,4 +243,36 @@ class UploadReferencesTest {
         assertFalse(plain.description().contains("BPM"), plain.description());
         assertFalse(Files.exists(plainWork.resolve("public/analysis")), "没有节拍分析时不该写节拍文件");
     }
+
+    @Test
+    @DisplayName("作为资料上传的字幕/歌词文件不向提示词注入 Remotion TikTokCaptions 上屏指令")
+    void informationSubtitleDoesNotInjectRemotionCaptions() throws Exception {
+        byte[] srt = "1\n00:00:01,000 --> 00:00:03,000\n第一句歌词\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String id = stored("srt", srt);
+        var context = builder.build(refs(ref(id, "lyrics.srt", "information")));
+        Path work = Files.createDirectories(temp.resolve("work-sub-info"));
+        var placed = UploadReferences.prepare(work, context, false);
+        assertFalse(placed.description().contains("TikTokCaptions"), placed.description());
+        assertFalse(placed.description().contains("useCaptions("), placed.description());
+        assertFalse(placed.description().contains("@remotion/captions"), placed.description());
+        assertFalse(placed.description().contains("createTikTokStyleCaptions"), placed.description());
+        assertTrue(placed.description().contains("已解析字幕文件"), placed.description());
+    }
+
+    @Test
+    @DisplayName("不同 fileId 但同内容同用途的重复上传在资源上下文中只保留一份描述与记录")
+    void duplicateContentUploadsAreDeduplicatedInContext() throws Exception {
+        byte[] srt = "1\n00:00:01,000 --> 00:00:03,000\n重复测试歌词\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String id1 = stored("srt", srt);
+        String id2 = stored("srt", srt);
+        var context = builder.build(refs(
+                ref(id1, "song.srt", "information"),
+                ref(id2, "song.srt", "information")));
+        Path work = Files.createDirectories(temp.resolve("work-dup"));
+        var placed = UploadReferences.prepare(work, context, true);
+        int first = placed.description().indexOf("用户上传的「song.srt」");
+        int last = placed.description().lastIndexOf("用户上传的「song.srt」");
+        assertTrue(first >= 0 && first == last, "同内容同用途的上传不应重复描述两次：\n" + placed.description());
+        assertEquals(1, placed.resolved().size(), "resolved 列表也应按目标路径+用途去重");
+    }
 }

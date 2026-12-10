@@ -6,6 +6,271 @@
 
 ## 当前状态
 
+### 2026-12-10 · 封装 `@fengmotion/kit` v2 可复用 80s 赛璐璐引擎 `cel80`、修复引号故事误抽/重复预渲与 `--stills` 缩放，完成两阶段英雄帧门禁实测（`v32`）
+
+- 根因与目标：针对首轮 30 秒 2D 盲评暴露出的「引擎未模块化只能从零重写缩水版」「讲一段『…』的连贯故事被误抽成必现上屏文案」「`outputMode=render` 下 Agent 自己先渲一遍 MP4 与平台重复耗时」，以及后续 `gpt-6-astra` 报错 `rejects images larger than 1048576 bytes` 问题，本轮完成引擎模块化封装、`--stills` 自动缩放与两阶段英雄帧对照实测。
+- 源码已改（后端 + `kit/v2` + `remotion/render-shared` + `fm-music-video`）：
+  - `@fengmotion/kit` v2 新增可 `import` 模块（源自 LemoLab `lemo-opuscar`，MIT）：`cel80-core.ts`（`celDraw` / `celPath` / `celRibbon` / `celFlutter` / `celLimb` / 5 套时间带 `createCelPalette` 含夜景防粉红独立肤色）、`cel80-bg.ts`（喷枪双画布背景板 `createStreetPlate` / `createSkylinePlate` / `smearPlate` / `createReflectPlate` / `createTallFarPlate` / `createTallNearPlate`，支持 `showSignText: false` 纯发光几何灯管框，含 `celRain` / `celSplashes` / `celFlare` / `celTrail` / `stampCelMask` 发光掩码）、`cel80-head.ts`（`drawHead80` 三视角 8 表情头部与胸像模型，默认关闭护目镜与耳麦）、`CEL80.md`，并统一自 `index.ts` 导出；`motion-kit-v2.test.mjs` 新增 `cel80` 单测。
+  - `backend/remotion/render-shared.mjs`：新增 `resolveStillsMaxEdge`（默认 `960`）与 `stillScale` 缩放，并在 `--stills` 单帧仍超过 `900 KB` 时按 `0.75×` 兜底重缩放，确保高细节帧稳定低于 `1 MB` 单图限制；`render-concurrency.test.mjs` 新增 `stillScale` 单测。
+  - `creation/service/RequirementChecks`：新增 `NARRATIVE_OR_MOOD_LEAD` 与 `NARRATIVE_OR_MOOD_TRAIL`，过滤「讲一段『…』的连贯故事」「表现『…』的氛围」类描述引号误抽，`RequirementChecksTest` 补充用例。
+  - `project/service/ProjectDirectoryService`（升至 `v32`）& `creation/service/SourceDraftService` & `builtin-skills/fm-music-video/SKILL.md`：在通用/音乐技能入口列入 `cel80` / `CEL80.md`，并明确平台出片模式下完成 `--stills` 自检即可交稿，不得运行不带 `--stills` 的 `render-project.mjs` 重复自渲完整 MP4；`AgentGuideRuntimeTest` 与 `AgentGuideTest` 保持全部兼容通过。
+- 已通过与实测结论：
+  - `motion-kit-v2` / `stills-budget` / `render-concurrency` Node 单测 32/32 已通过；
+  - 隔离 8 组 Maven 定向回归（`ModuleLayoutTest` / `RequirementChecksTest` / `AgentGuideRuntimeTest` / `AgentGuideTest` / `BuiltinSkillsTest` / `SourceDraftServiceTest` / `SemanticIndexTextOnlyTest` / `CreationReferenceServiceTest`）79/79 已通过，`mvn -B -DskipTests package` 已通过；
+  - **两阶段英雄帧门禁对照实测（Phase A，`fm-music-video` + `welcomefm/chatflowsai:gpt-6-astra`，隔离 18080 端到端）**：
+    - 初稿（935s，4 张 `--stills`）+ 第 1 轮精修（412s，2 张 `--stills`）+ 第 2 轮精修（1140s，5 张 `--stills`）均正常完成且 `0` 次图片超限报错；相比首轮扁平矢量（`重做`），封装 `cel80` 后人物五官与夜景湿路质感显著靠近标杆；
+    - 但 3 轮独立盲评（`video-taste-reviewer`）均判定为 **`需改`**（R3 仅高架穿帮消除 `PASS`；仍残余 `cel80-bg.ts` `drawAbstractNeonBars` 画出的 `- _ -` 灯箱图案与背景景深分离不足、脱离固定骑行衣后的圆拱肩/直筒颈/外挂围巾/断裂鼻影、破晓帧太阳在右而 `light=[-1,-0.8]` 造成光位反向，且主副歌完全复用同一 3/4 胸像木偶）。按计划门禁规则止损，未进入 Phase B 30 秒全片渲染；验证结论指向「纯代码手绘多镜原创动画人物触及结构/成本天花板」。
+- 部署状态与未验证边界：新 JAR（SHA-256 `3189db21688592ed9c6c8634f7cc10792ffd4dffd93e9e48843875cfb2455998`）、`kit/v2` 与 `render-shared.mjs`（SHA-256 `9911f603e8954a4566ea6a2ca3ce9e7bf7d53ec80caed6de0ccd611649e11475`）已原子同步至本机桌面安装；隔离 18080 后端已清理（`PORT 18080 CLEAN`）；Phase B 完整出片未执行；未提交、未发布。
+
+### 2026-12-10 · 字面检索降级最低分阈值、无文字/数值项精简需求清单与 `view_image` 卡死根因对照定位
+
+- 根因与目标：针对两处遗留小修（降级字面检索允许 `0.05` 单泛词噪声进入候选；需求清单只有画幅/音频时仍附带引号文字与进度条比例样板），以及 `v5` 65 秒长片在 `view_image` 后卡死的未确认根因，本轮同步完成修复与干净会话对照实验。
+- 源码已改（仅后端）：
+  - `retrieval/SemanticIndex`：在 `literalFallback` 增加 `MIN_LITERAL_SCORE = 0.15` 下限，且长查询（词块 ≥ 4）要求至少命中 2 个不同词块，滤除单泛词低分噪声并保留短词精确匹配。
+  - `creation/service/RequirementChecks`：`instructionBlock` 改为按实际条目类型动态拼接说明——仅当清单含 `TEXT`/`NUMBER` 时才附带引号文字规则，仅含 `NUMBER` 时才附带涨跌区间与进度条比例说明。
+  - 测试：`SemanticIndexTextOnlyTest` 新增 `literalFallbackFiltersLowScoreSingleTermNoise`，`RequirementChecksTest` 新增仅含画幅/音频/时长/无字幕时的精简指令断言。
+- 已通过与对照实验结论：
+  - 隔离 5 组定向 Maven 回归（`ModuleLayoutTest` / `SemanticIndexTextOnlyTest` / `SemanticIndexBalanceTest` / `CreationReferenceServiceTest` / `RequirementChecksTest`）36/36 通过，`mvn -B -DskipTests package` 成功；
+  - 干净会话 `view_image` 对照实验证伪了「1.9 MB PNG 太大」与「514k 上下文溢出」猜测，确认 `v5` 断流根因为本机 Magpie `settings.json` 的 `modelImages`/`modelSameAs` 仍留旧键名 `welcomefm/chatflowsai:gpt-6.2-astra`。经用户确认备份并补齐新键名后，复测 `gpt-6-astra` `view_image` 在 **22 秒内原生直通完成**（零 `Qwen3.8-Flash` 回退），故未改动 `render-shared.mjs`；
+  - 第 1 步 30 秒 2D 动画叙事 MV 平台端到端实测（固定 `fm-music-video` + `welcomefm/chatflowsai:gpt-6-astra`，隔离 18080 实开 DashScope 向量索引，9 秒就绪 `SUCCESS_WITH_HITS` 首位命中 `lemo:cel-anime-80s` 0.728）：
+    - **基础设施闭环与改稿流：已通过**——全程平台渲染出片（`state=rendered`，`version=1`，总耗时 1,023s，零手动补渲；`1920×1080@30fps`，900 帧，30.06s，25.9 MB / 6.89 Mbps，AAC 48kHz 双声道）；模型完成 3 轮无中断截帧自检（`qa/passes/01`–`03`，4 次 `view_image` 全通，两次实际改码）；
+    - **视觉质量独立盲评：未通过（结论：重做）**——独立盲评子代理（`video-taste-reviewer`，仅给成片、15 帧均匀联系图、两段 0.3s 动作条与原始需求）实测指出：纯代码 158 行 Canvas 2D 矢量拼贴未能达到 80 年代赛璐璐手绘动画质感（`u04` `FIND_EDGES=2.27`，暗部 `<15` 为 `0%`），且存在半身浮空截断、伞柄穿头、背影前襟纽扣、橡皮直棍手臂、室内下雨、电话线穿听筒、镜像房间电话悬空、结尾窗中套窗、副歌 9.4 秒近乎静止（男主段 5fps 帧差仅 `0.55–0.60`）与暖光情绪弧线倒挂 5 类硬伤；
+    - 另暴露两处小工程边角：`RequirementChecks` 仍会把「讲一段『…』的故事」误抽为 `TEXT` 必现项；`outputMode=render` 下 Agent 结束前自行渲染了一次 `output/*.mp4` 导致与平台出片重复耗时 ~110s。
+- 未验证边界与部署状态：新 JAR（SHA-256 `da97b72e0867fb52bed4ad985ac64544924a8630d316a90402b5eb7d9c70d083`）已原子同步至本机 Linux 桌面安装；隔离 18080 后端已关闭清理（`PORT 18080 CLEAN`）；因第 1 步盲评未过，按计划暂缓第 2 步重跑与第 3 步长片，待决定 2D 素材/路线方向；未提交、未发布。
+
+### 2026-12-09 · 拆分独立内置技能 `fm-cinema-3d`、通用 `AGENTS.md` 去偏置（v31）、真实向量检索与 65 秒三片场长片实测
+
+- 根因与目标：针对 v30 仍将 `Cinema3D` 排在通用 `AGENTS.md` 首位、前次 18080 实测落在 `DEGRADED_LITERAL` 未走真实向量检索，以及尚未在 60s+ 多幕长片上实测片场复用与渲染耗时三处缺口，本轮逐项补齐并压测验证。
+- 源码已改（仅后端内置技能 + 指引）：
+  - 新增 `backend/src/main/builtin-skills/fm-cinema-3d/{SKILL.md,LICENSE-fengmotion-cinema3d.txt}`：将 3D 电影叙事工作流（片场复用 `worlds/` + `props/` + `shots/`、英雄帧定调、暗景微距曝光与文字裁切自检）沉淀为独立第 4 套内置技能。
+  - `project/service/ProjectDirectoryService`：`GENERATED_MARKER` 升至 `v31`，通用 `AGENTS.md` 移除具体 3D 风格与片场结构偏置，仅保留一行中立工具与能力库索引。
+  - 测试：`BuiltinSkillsTest` 与 `AgentGuideRuntimeTest` 同步升级为 4 套内置技能与 `v31` 中立性断言。
+- 已通过：
+  - 隔离 7 组定向 Maven 回归（`ModuleLayoutTest` / `BuiltinSkillsTest` / `AgentGuideRuntimeTest` / `AgentGuideTest` / `WorkflowAuxiliaryRetrievalTest` / `SkillFlowN9Test` / `RecommenderN9Test`）48/48 通过，`mvn -B -DskipTests package` 成功；
+  - 真实 DashScope 向量语义检索实证（等待 18080 索引就绪后运行 `skill="none"` 65 秒长片创作）：`retrieval-log.md` 实录 `status=SUCCESS_WITH_HITS`，带「完全不像 PPT」的叙事 MV 查询仅召回 `capability:lemo:guide-director`（0.594）与 `capability:lemo:guide-technique`（0.567），**0 条 `shotcraft:*` SaaS 卡片噪声**；`/api/skills` 确认返回 4 套内置技能含 `fm-cinema-3d`；
+  - 65 秒（`00:50–01:55`，1,950 帧）多幕多场景长片压测：`gpt-6-astra` 在去偏置 `v31` 下自主建出 3 个独立可复用片场（`worlds/{Street,Car,Room,common}.ts`）+ 贯穿道具（`props/Phone.ts`）+ 18 镜头拍点剪辑（`shots/edit.ts`，27.9 KB）；使用已部署 `render-project.mjs`（`gl=angle`）完成完整 1,950 帧 1080p@30fps 实渲，总耗时仅 **141 秒（~13.8 fps，88 MB / 11.34 Mbps）**，抽 9 帧跨幕复核确认 3 幕切换与贯穿道具连贯。同时如实暴露一处长片自检踩坑：Pass 1 生成的 1.9 MB 未压缩 `contact.png` 在 `chatflowsai` 上游 websocket 触发 10 分钟断流阻断了 Pass 2 自动修稿（导致 `Room.ts` 左侧缺墙初稿瑕疵保留至成片），后续联系图宜强制压成小体积 JPEG。
+- 未验证边界与部署状态：新 JAR（SHA-256 `e895c23eb3e4f6b5bbe1340bcc05962661450fb60410752f0cb8bca8dc9cd718`）已原子同步至本机 Linux 桌面安装；临时 18080 后端已关闭清理（`PORT 18080 CLEAN`）；尚未在 Windows / macOS 验证 `gl=angle`；未提交、未发布。
+
+### 2026-12-09 · 通用工作流与后端全链路「薄底座清创」、3D 硬件 GL 加速（14.5×）与指引 v30
+
+- 根因与目标：三轮真 3D 实测（含 `welcomefm/chatflowsai:gpt-6-astra` 12/12 积木全命中实测：1920×1080@30fps，15.06s，18.0 MB / 9.56 Mbps，5/5 校验通过）与全链路源码盘查暴露 5 类隐性约束与瓶颈：① `RequirementChecks` 把“01:14 到 01:29”等音视频截取时间段误抽成必现上屏数值；② 通用流（`skill="none"`）首轮强灌 9 条 `shotcraft:*` SaaS 宣传片卡片噪声；③ `usage: information` 资料字幕矛盾注入 `@remotion/captions`、`skill="none"` 仍读旧 `skill-guide.md` 且技能切回通用流缺停用声明；④ 通用模板（690 行）与 `AGENTS.md` v29 过重且夹带风格偏置；⑤ `render-shared.mjs` 未传 `chromiumOptions.gl` 回落 CPU 软渲（15s 3D 耗时 ~10 分钟），且 `StillsBudget` 偏紧不利长片分幕自检。
+- 源码已改（后端 + `remotion/` + `kit/v2` + `workflow-v0.1.1` 模板）：
+  - **后端隐性约束清理**：`RequirementChecks` 排除音视频时间区间与截取语境下的时钟误抽（保留显式上屏时刻）；`CreationReferenceService` 在 `skill="none"` 的叙事/MV 检索中过滤 `shotcraft:*` SaaS 卡片噪声；`UploadReferences` + `SpeechBrief` 对资料型字幕（`!upload.inFilm()`）不再注入 `@remotion/captions` / `createTikTokStyleCaptions`；`CreateAgentRunner` 在不用技能时忽略旧 `skill-guide.md`；`SourceDraftService` 在原生会话从技能切回 `none` 时发送停用旧技能声明。
+  - **薄底座瘦身与长片章法**：`ProjectDirectoryService` 升级通用指引至 `v30`（按题材自由选路，移除单风格细节过载）；`workflow-v0.1.1/prompt-first/templates/{lookdev-brief.md,film-plan.md,quality-bar.md}` 由 690 行精简为 36 行无冲突轻量可选草稿；`CINEMA3D.md` 与 `fm-music-video/SKILL.md` 补充长片「片场复用（`worlds/` + `props/` + `shots/`）+ 英雄帧定调 + 暗景微距补光」规范。
+  - **3D 积木修复与 14.5× 硬件渲染加速**：`cinema3d.ts`（`createRainyGlassMaterial`）柔化雨珠高光并增加随机尺寸与密度疏朗度；`cinema3d-materials.ts`（`createRetroDisplay`）增加文本宽度自适应缩放防末字裁切；`render-shared.mjs` 新增跨平台 `renderGl()`（自动检测本机 GPU / Linux `/dev/dri/renderD128` 启用 `gl: 'angle'`，支持 `FENGMOTION_RENDER_GL` 显式覆盖与无 GPU 回退）；`StillsBudget` 放宽至默认 12 / 修改 6 / 直接会话 24 轮。
+  - **测试补齐**：更新并扩充 `RequirementChecksTest`、`WorkflowAuxiliaryRetrievalTest`、`UploadReferencesTest`、`AgentGuideRuntimeTest`、`render-concurrency.test.mjs`、`stills-budget.test.mjs`。
+- 已通过：
+  - 后端 Node 单测（`motion-kit-v2` / `render-concurrency` / `stills-budget`）30/30 通过；
+  - 隔离 10 组定向 Maven 回归（`ModuleLayoutTest` / `RequirementChecksTest` / `WorkflowAuxiliaryRetrievalTest` / `CreationReferenceServiceTest` / `UploadReferencesTest` / `AgentGuideRuntimeTest` / `AgentGuideTest` / `BuiltinSkillsTest` / `WorkflowProjectServiceTest` / `SourceDraftServiceTest`）111/111 通过，`mvn -B -DskipTests package` 成功；
+  - 真实 GPU 渲染基准与完整 450 帧实渲复验：30 帧测速 `default c=1` 51.3s → `angle c=1` 4.9s（10.4×） / `angle c=2` 3.8s（13.4×）；使用已部署 `render-project.mjs`（自动 `gl=angle`）重渲完整 450 帧 1080p 3D 成片（含打包编码）总耗时由 ~583s 降至 **40s（14.5× 提速）**；
+  - 隔离 18080 改造后完整端到端实测（`v30` + `welcomefm/chatflowsai:gpt-6-astra` / `high` / `skill: "none"`）：总耗时由改造前 2,521s 降至 **922s（15.4 分钟，2.7×）**，最终 450 帧 1080p 3D 渲染仅 **~46s**，出片 1920×1080@30fps、15.06s、**20.0 MB / 10.59 Mbps**（5 轮看图自检、3/3 校验全过且零假上屏数字 `1:14`/`1:29`），模型自主落地 `src/worlds/` + `src/props/` + `src/shots/` 片场复用与室内转盘电话接起纯画面叙事；同时顺手修补了实测中发现的「`不像 PPT` 否定词误匹配 + `searchQuery` 剥离需求清单」2 行边角（15/15 回归通过）。
+- 未验证边界与部署状态：新 JAR（SHA-256 `e2ba2ea3fca8fdb1d874c99d2263a2253d6e3f81a44386260c29df84e0642f90`）、`remotion/{render-shared.mjs,stills-budget.mjs}`、`kit/v2/{cinema3d.ts,cinema3d-materials.ts,CINEMA3D.md}` 与精简模板已原子同步至本机 Linux 桌面安装；临时 18080 后端已清理（`PORT 18080 CLEAN`）；尚未在 Windows / macOS 实机验证 `angle` 渲染，也尚未跑 60s+ 多幕完整长片实测；未提交、未发布。
+
+### 2026-12-09 · `@fengmotion/kit` v2 新增 8 个 PBR 电影原语 `cinema3d-materials`、升级通用指引 v29 与二轮实测对比
+
+- 根因与目标：第一轮真 3D 实测（`v28`）虽已跑通 `cinema3d` 光学管线，但模型因不愿手写数百行 PBR 程序化纹理与水面反射，将 6 镜压成 233 行低模单场景（6 个 2 行空壳 `ShotXX.ts`）。本轮保持 v0.5 薄底座原则，将高频 PBR 材质与电影道具封装为一行可调用原语，并在指引中明确禁止 2 行空壳转发与单机位低模偷懒。
+- 源码已改（后端 + `kit/v2`）：
+  - `backend/remotion/kit/v2/{cinema3d-materials.ts,index.ts}`：新增 8 个可复用 3D PBR 原语：`createWetAsphaltFloor`（`Reflector` 水洼镜面反射 + 粗糙度/凹凸/alpha 贴图）、`createBrushedMetalMaterial`、`createCityFacadeMaterial`、`createNeonSignBox`、`createRainSystem`、`createPaperNoteMesh`、`createLitCurtainWindow`、`createRetroDisplay`。
+  - `backend/remotion/kit/v2/CINEMA3D.md`：补全 8 个 PBR 原语速查表、反低模/反 2 行空壳镜头标准及 ≥3 种景别（含 10–30cm 微距特写）工艺要点。
+  - `backend/src/main/java/com/fengmotion/server/project/service/ProjectDirectoryService.java`：`GENERATED_MARKER` 升至 `v29`，引导直接调用上述 PBR 原语并禁止多镜空壳转发共用单平面低模。
+  - 测试：`AgentGuideRuntimeTest` 同步升级 `v29` 与 `createWetAsphaltFloor` 断言。
+- 已通过：
+  - `node --test src/test/motion-kit-v2.test.mjs` 22/22 通过；
+  - 隔离副本 4 组定向 Maven 测试（`ModuleLayoutTest` / `AgentGuideRuntimeTest` / `AgentGuideTest` / `BuiltinSkillsTest`）32/32 通过，`mvn -B -DskipTests package` 打包成功；
+  - 隔离 18080 第二轮同提示词端到端实测（`codex` / `gpt-6-luna` / `effort: high` / `skill: "none"` / `outputMode: "render"`）：正式出片 1920×1080@30fps、15.06s、3.9 MB（6 次截帧自检，5/5 项校验通过）。源码量由 233 行提升至 436 行（+87%），消除 2 行空壳文件，产出 5 个独立 3D 世界（38–64 行/镜）并按实测节拍切镜，自主调用 `createCinema3DEngine`、`createWetAsphaltFloor`（湿街真实倒影）与 `createBrushedMetalMaterial`（拉丝金属电话+300 段螺旋线）；目视抽帧同时暴露剩余短板：模型仅调用 8 个新原语中的前 2 个并漏接 `createCinema3DPost`（导致缺少电影 Bloom/晕染），便条/对楼窗/手机屏等仍手写简陋几何体且单镜陈设偏瘦。
+- 未验证边界与部署状态：新 JAR（SHA-256 `95f16e865b9f6f072d84dd58b64df737d75a9c3ee386414dba900d91f8579aa9`）与 `kit/v2/{cinema3d-presets.ts,cinema3d.ts,cinema3d-materials.ts,CINEMA3D.md,index.ts}` 已原子同步至本机 Linux 桌面安装；临时 18080 后端已关闭清理（端口释放已核验）；未提交、未发布。
+
+### 2026-12-09 · `@fengmotion/kit` v2 新增真 3D 电影摄影光学管线 `cinema3d`、解禁 `fm-music-video` `three.js` 与通用指引 v28
+
+- 根因与目标：实测证明纯 2D Canvas/SVG 叙事容易落入简笔画/PPT 上限，而 Three.js 真 3D PBR 空间 + 强因果道具蒙太奇 + 35mm 光学后处理可稳定产出电影质感（独立 15 秒 6 镜标杆实测通过）；但 `@fengmotion/kit` v2 此前只有 2D `FilmPostCanvas`，`fm-music-video` 内置技能仍禁止 `three.js`，且通用指引缺少 3D 电影摄影与道具蒙太奇入口。
+- 源码已改（后端 + `kit/v2`）：
+  - `backend/remotion/kit/v2/{cinema3d-presets.ts,cinema3d.ts,CINEMA3D.md,index.ts}`：新增 `createCinema3DEngine`（自动 `preserveDrawingBuffer: true` + `RoomEnvironment` PBR 环境反射）、`createCinema3DPost`（HalfFloat 4×MSAA + 高阈值 `UnrealBloomPass` + 17 点平滑水平拉丝/35mm Halation/ACES Filmic/Split-Toning/颗粒/2.39:1 宽银幕遮幅，`noirRain`/`goldenFilm`/`cleanCinema` 三套预设）、`createBokehTexture`、`createRainyGlassMaterial`、`mulberry32` 及精炼工艺参考 `CINEMA3D.md`。
+  - `backend/src/main/builtin-skills/fm-music-video/SKILL.md`：解除过时的 `three.js` 禁令，支持在音乐叙事 MV 中直接调用 `three` 与 `cinema3d` 管线。
+  - `backend/src/main/java/com/fengmotion/server/project/service/ProjectDirectoryService.java`：`GENERATED_MARKER` 升至 `v28`，通用指引纳入真 3D 电影空间与强因果微观道具蒙太奇入口。
+  - 测试：`motion-kit-v2.test.mjs` 允许运行时已预装的 `three` 与 `three/examples/jsm/*` 并新增 `cinema3d-presets` 用例；`AgentGuideRuntimeTest` 补齐 `v28` 断言。
+- 已通过：
+  - `node --test src/test/motion-kit-v2.test.mjs` 22/22 通过；
+  - 隔离副本 4 组定向 Maven 测试（`ModuleLayoutTest` / `AgentGuideRuntimeTest` / `AgentGuideTest` / `BuiltinSkillsTest`）32/32 通过，`mvn -B -DskipTests package` 打包成功；
+  - 隔离 18080 真实端到端对话实测（`codex` / `gpt-6-luna` / `effort: high` / `skill: "none"` / `outputMode: "render"`）：FengMotion 自主调用 `createCinema3DEngine` 与 `createCinema3DPost(..., 'noirRain')`，拆出 6 镜（`Shot01.ts`–`Shot06.ts`），完成 11 次自主截帧自检并由后端正式出片（1920×1080@30fps，15.06s，H.264 + AAC 48kHz 立体声，16.0 MB，5/5 需求核对通过）；抽帧目视核对同时发现自制结果仍偏低模几何与同机位微移（缺 PBR 表面纹理与微距特写景别跳跃），记为下阶段重点。
+- 未验证边界与部署状态：新 JAR（SHA-256 `95ad5fd2f4f96c50ca91cf8fb0065e1fcbc064d9ccc3f9f3bd5c415fd993d131`）与 `kit/v2/{cinema3d-presets.ts,cinema3d.ts,CINEMA3D.md,index.ts}` 已原子同步至本机 Linux 桌面安装；临时 18080 后端已关闭清理；未提交、未发布。
+
+### 2026-12-08 · `@fengmotion/kit` v2 新增双画布 WebGL2 光学后处理 `FilmPostCanvas`、修复引号画风误抽与通用指引 v27
+
+- 根因与目标：`v5` 通用流实测虽已接通 `lemo-opuscar`，但画质仍偏平偏僵，核对代码发现 3 处结构性短板：① 缺少可即插即用的 `scene + emissive` 双画布 WebGL2 辉光/胶片晕染后处理；② 单轮 85 行硬撑 14 镜且全片共用 33 行正面人偶；③ `RequirementChecks` 会把用户自然语言里紧跟“画风选/风格用”后的 `「...」` 误抽成必现上屏文案。
+- 源码已改（后端 + `kit/v2`）：
+  - `backend/remotion/kit/v2/{film-post.ts,FilmPostCanvas.tsx,index.ts}`：新增双画布 WebGL2 光学后处理引擎与 Remotion 组件 `<FilmPostCanvas preset="cinema|anime80s|noir|clean" />`（4 级降采样高斯辉光、暖橙胶片晕染 halation、色度渗色/扫描线、暗部色偏、确定性颗粒与 `preserveDrawingBuffer: true`，并带 Canvas 2D 降级回退）。
+  - `creation/service/RequirementChecks`：新增 `STYLE_OR_OPTION_LEAD` 上下文过滤，跳过紧跟画风/风格/模式/选项引导词后的引号内容，避免选项文案被误判为必现屏幕文字。
+  - `project/service/ProjectDirectoryService`：`GENERATED_MARKER` 升至 `v27`，通用 `AGENTS.md` 引导纯代码叙事片使用 `<FilmPostCanvas>`、预渲染背景板、按幕拆文件写足美术密度及特写/过肩/道具构图。
+  - 测试：`motion-kit-v2.test.mjs` 新增 `film-post` 预设与覆盖用例；`RequirementChecksTest` 与 `AgentGuideRuntimeTest` 补齐断言。
+- 已通过：
+  - `node --test src/test/motion-kit-v2.test.mjs` 21/21 通过；
+  - 隔离副本 4 组定向 Maven 测试（`AgentGuideRuntimeTest` / `AgentGuideTest` / `RequirementChecksTest` / `ModuleLayoutTest`）51/51 通过，`mvn -B -DskipTests package` 打包成功；
+  - 真实 `render-project.mjs` 端到端实渲验收：基于新 `<FilmPostCanvas preset="anime80s" />` 双画布 WebGL2 后处理 + `celLayer` 发光遮罩 + 预渲染喷枪背景板与 5 镜特写/过肩/道具精绘，完成 20 秒 1920×1080@30fps（H.264 + AAC 48kHz 立体声，29 MB）《Call You Tonight》标杆样片（`v6`），2 轮抽帧看图修稿与最终 MP4 12 帧总览核验均通过。
+- 未验证边界与部署状态：新 JAR（SHA-256 `a5eda686a94dcfa46ca8726502db8002170b8b13736223c1b09d73037aeacb3a`）与 `kit/v2/{film-post.ts,FilmPostCanvas.tsx,index.ts}` 已原子同步至本机 Linux 桌面安装；尚未再走一轮端到端 LLM 通用流对话触发 `<FilmPostCanvas>`；未提交、未发布。
+
+### 2026-12-08 · 打通纯代码电影能力库检索（lemo-opuscar 元数据/工艺文档）与通用流反 PPT 指引 v26
+
+- 根因与目标：实测通用工作流（`skill: "none"`）复测与样片仍流于静态幻灯片，核对源码发现 `RetrievalCorpus.styleMeta()` 读取的字段名（`name`/`nameZh`/`description`/`tags`）与本机 52 套 `lemo-opuscar/styles/*/style.json` 实际字段（`cn`/`en`/`category_cn`/`category_en`/`line_cn`/`line`/`film`/`uses`）全部不匹配，导致 52 套纯代码电影风格中文元数据全部落空；同时 `DIRECTOR.md` / `TECHNIQUE.md` 未入库、`lemo:*` 清单被 52 套风格上千文件淹没，且通用 `AGENTS.md` 未说明无技能时也可走纯代码电影引擎与短间隔动作条自检。
+- 源码已改（仅后端）：
+  - `retrieval/RetrievalCorpus`：修复 `styleMeta()` 兼容 `cn`/`en`/`category_cn`/`category_en`/`line_cn`/`line`/`film`/`uses` 与旧字段；新增 `indexLemoGuides()` 将 `lemo-opuscar/DIRECTOR.md`（`lemo:guide-director`）与 `TECHNIQUE.md`（`lemo:guide-technique`）纳入能力库索引。
+  - `retrieval/RetrievalSourceService`：支持直接读取 `lemo:guide-director` 与 `lemo:guide-technique`；读取 `lemo:<slug>` 时将清单聚焦并按序排列（当前风格 `STYLE.md` → 当前风格 `demo/` 引擎源码 → `DIRECTOR.md` / `TECHNIQUE.md` → `core/`），过滤其余无关风格目录噪声。
+  - `retrieval/SemanticIndex`：将 `minScoreFor` 的文档语种判定由「含任一汉字即同语种」改为按汉字占比主成分 `isCjkDominant`（`>= 20%`），修复带中文前缀的英文主体能力文档（`lemo:*` 2.1%–6.4% 汉字、`scene:*` 约 1.6% 汉字）被 0.55 同语种门槛误杀的问题。
+  - `project/service/ProjectDirectoryService`：`GENERATED_MARKER` 升至 `v26`；通用 `AGENTS.md` 补充无外部技能时可检索精读 `lemo:*` 引擎源码与导演/动画工艺并用 Canvas / `NativeFilm` 落实多层视差、连续角色动作与介质内转场，自检补充 0.2s–0.4s 连续动作条核对。
+  - 测试：新增 `RetrievalCorpusLemoIndexingTest`，扩充 `RetrievalSourceServiceTest`、`SemanticIndexBalanceTest` 与 `AgentGuideRuntimeTest`。
+- 已通过：
+  - 隔离副本 9 组定向 Maven 测试（`ModuleLayoutTest` / `RetrievalCorpusLemoIndexingTest` / `RetrievalSourceServiceTest` / `RetrievalSourceControllerTest` / `RetrievalStatusTest` / `SemanticIndexBalanceTest` / `AgentGuideRuntimeTest` / `AgentGuideTest` / `WorkflowAuxiliaryRetrievalTest`）共 63/63 通过；`mvn -B -DskipTests package` 打包成功。
+  - 隔离 18080 后端线上实测：语义检索首轮自动召回 `lemo:guide-director`（0.538）与 `lemo:guide-technique`（0.510），风格检索首两条命中 `lemo:cel-anime-80s`（0.623）与 `lemo:impasto`（0.548）；通用工作流（`skill: "none"`）同曲目《Call You Tonight》60 秒端到端实测（`v5`）中，模型自主精读 `DIRECTOR.md` / `TECHNIQUE.md` / `cel-anime-80s/demo/` 并移植 `cel.ts` / `head.ts` 搭出模块化 Canvas 赛璐璐工程，执行 4 轮抽帧与连续动作条 `view_image` 自检（7 次）修正手臂与车窗裁切，后端完成 1920×1080@30fps、60.05s（H.264 + AAC 立体声，31.7 MB）成片渲染。
+- 未验证边界与部署状态：新 JAR（SHA-256 `8588952db18d92e93f6bb3b36c2b0f5047f6708fd62b0d20f13f3ac115742aef`）已原子同步至本机 Linux 桌面安装；实测中另发现 `RequirementChecks` 会把用户回答中 `「」` 引号内的画风选项误抽成必现屏幕文字（记为后续独立修复项）；未提交、未发布。
+
+### 2026-12-08 · Remotion 共享运行时补齐图形渲染三方库 & 通用长片轻 Lookdev 节奏
+
+- 根因与目标：通用工作流（`skill: "none"`）复测 v2 虽然跑通了完整 4 分 10 秒 Remotion 工程与 16 次 `view_image` 自检，但运行时仅预装 UI/宣传片依赖，模型被迫纯手写原始 SVG 路径导致画风偏平；且单轮一口气铺完 27 镜耗时约 40 分钟、单帧光影打磨余力不足。
+- 源码已改（前端依赖 + 桌面打包 + 后端指引）：
+  - **运行时补库**：`frontend/package.json` 新增 `three@0.187.0`、`simplex-noise@4.0.3`、`roughjs@4.6.6`（及开发态 `@types/three`）；`desktop/scripts/prepare-backend-resources.mjs`（`NATIVE_RUNTIME_PACKAGES`）与 `prepare-backend-resources.test.mjs` 同步锁定三包版本。
+  - **薄底座指引升级（`v25`）**：`ProjectDirectoryService.remotionGuide` 列出预装图形库并说明可自由组合 Canvas 2D / `three` WebGL 着色器（提醒开 `preserveDrawingBuffer: true`）/ `roughjs` / `simplex-noise` / SVG，同时为长片/高视觉要求项目加入「方向确认后可先精做 1–2 张英雄帧 Lookdev，满意再铺全片」的轻量节奏；`AgentGuideRuntimeTest` 补齐断言。
+- 已通过：
+  - `desktop/scripts/prepare-backend-resources.test.mjs` 4/4 通过；
+  - 真实 `render-project.mjs --stills` 冒烟渲染（`three` WebGL 着色器暖光 + `roughjs` 手绘排线 + `simplex-noise` 雨丝）已通过并看图确认无黑屏；
+  - 后端 5 组定向 Maven 测试（`AgentGuideRuntimeTest` / `AgentGuideTest` / `SourceDraftServiceTest` / `WorkflowAuxiliaryRetrievalTest` / `ModuleLayoutTest`）49/49 通过，`mvn -B -DskipTests package` 打包成功。
+- 未验证边界与部署状态：新 JAR（SHA-256 `ac15fed93e376a0e8fdbe1089b608e0c2fce8a25db77b69b21c954087d1348c4`）与 `three@0.187.0` / `simplex-noise@4.0.3` / `roughjs@4.6.6` 已同步至本机 Linux 桌面安装；即将开展同曲目英雄帧 Lookdev 实测；未提交、未发布。
+
+### 2026-12-07 · 通用工作稿允许截帧自检，「不用技能」不再从检索召回技能
+
+- 根因（实测通用工作流测试项目）：通用草稿轮提示「不要执行渲染、出片或登记版本」，模型把截关键帧自检也当成渲染，全程 `view_image` 0 次、盲画出断颈、橡胶臂、窗棂劈脸等穿帮；用户选「不用技能」后，首轮外围检索范围仍含 `skill`，首条命中 `music-mv`，模型据此读取并沿用其流程与模板，且无 `## 可用技能` 分隔符时草稿/工作目录提示词后缀也会渗入向量查询。
+- 源码已改（仅后端）：
+  - `ProjectCreationService.DRAFT_WORKFLOW_NOTE`：改为只禁出片与登记版本，明确「截关键帧自检不算出片」，照常按 AGENTS.md 截帧命令自检；续轮注释同步（`SourceDraftService.buildResumeTurnPrompt`）。外部技能草稿轮的替换口径不变。
+  - `CreationReferenceService.resolveCandidates(root, intent, skillsOff)` & `searchQuery`：本轮技能模式为 `NONE` 时检索范围改为 `capability`、`technique`，工具说明同步去掉 `skill`；`searchQuery` 同步剥离草稿/工作目录后缀避免污染语义查询；其余模式不变。`SourceDraftService` 经 `CreateAgentRunner.markSkillsOff` 传入本轮模式。
+  - 测试：`SourceDraftServiceTest`（新增草稿说明用例、外部技能替换断言改为按常量）、`WorkflowAuxiliaryRetrievalTest`（新增不用技能检索范围与草稿/工作目录后缀剥离用例）。
+- 已通过：隔离副本定向 Maven `ModuleLayoutTest` / `SourceDraftServiceTest` / `ProjectDraftCreationTest` / `ProjectDraftScopeTest` / `CreationReferenceServiceTest` / `WorkflowAuxiliaryRetrievalTest` 共 31/31 通过；`mvn -B -DskipTests package` 打包成功。
+- 未验证边界与部署状态：后端 JAR（SHA-256 `f201cb3643bb56a96a76e3e4baeca7bd325a5086b752f113430cc23bf33a9ece`）已原子同步至本机 Linux 桌面安装（无运行中后端进程，字节码已核对 `NO_SKILL_KINDS=true` 与 `不要出片、不要登记版本=true`）；另本机 Codex 配置通过 `~/.codex/custom-gpt6-models.json` + `~/.codex/config.toml`（`model_catalog_json`）锁定原生 GPT-6 模板并经 `codex app-server` 实跑核验通过（`bi_gpt6=true`、`Do not waste tokens=false`、`ultra`、`875900`）。尚未重跑完整端到端 MV 制作复测；未提交、未发布。
+
+### 2026-12-07 · 新项目默认「不用技能」并修复内置技能二轮只读覆写失败
+
+- 根因与目标：用户未在技能选择器里主动选技能时，前后端原本默认进入「自动」模式，导致新项目自动挂载内置 `fm-music-video`；且直接工作模式下 `BuiltinSkills.copyTo` 首轮把内置 `SKILL.md` 设为 `0444` 只读后，第 2 轮沿用同一内置技能时再次 `Files.write` 抛出 `AccessDeniedException`，界面报「本轮选定的来源技能未能完整复制到工作副本」。
+- 源码已改（后端 + 前端）：
+  - **默认不用技能**：`SkillBrief.plan` 在 `requested == null` 且项目无绑定、无沿用选择时直接返回 `Mode.NONE`（仅显式传 `"auto"` 或具体技能 ID 才启用技能）；前端 `skillChoice.ts`（`skillPickerModel`）无沿用时默认选中 `'none'`（显示「不用技能」），「自动」与各技能选项仍保留供手动切换。
+  - **修复内置技能只读覆写**：`BuiltinSkills.copyTo` 在目标文件已存在且字节内容一致时直接幂等跳过，内容更新时先恢复可写再覆写回只读，并拒绝符号链接目标。
+  - 更新并补充测试：`BuiltinSkillsTest`（二轮重复沿用与升级覆写回归）、`SkillBriefTest`、`f1-skill-kept.test.mjs`。
+- 已通过：
+  - 后端：8 组定向 Maven 测试（`BuiltinSkillsTest` / `SkillCatalogCopyIntoTest` / `SkillFlowN9Test` / `RecommenderN9Test` / `ProjectWorkflowBindingServiceTest` / `SourceDraftServiceTest` / `ModuleLayoutTest` / `SkillBriefTest` 10 项核心用例）共 62/62 通过，`mvn -B -DskipTests package` 成功。
+  - 前端：`npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、4 组定向单测（`f1-skill-kept` / `n9-skill-picker-groups` / `project-workflow-binding` / `director-live-first`）共 26/26 通过。
+- 未验证边界与部署状态：后端 JAR（SHA-256 `fc24de850a4260df878f7741edbe8e7393df31f4281b8017fe0eb422a22862b1`）已原子同步、前端 `dist` 已通过 `deploy-desktop.mjs --dist` 同步至本机 Linux 桌面安装（`rsync -ainc` 0 差异）；运行中桌面实例未强杀，退出重开后生效；未推送远端、未公开发布。
+
+### 2026-12-06 · 恢复过程区 `TaskList` 任务树模式并修复漏图标 / `bash -lc` / `****` 粘连
+
+- 目标：恢复对话过程区原有的 `TaskList` 树状展示（主干弯钩连接线、相邻工具分组、文件类型小胶囊），同时修复 Codex 工具名落入兜底空心圆点、命令残留 `bash -lc` 外壳，以及思考摘要 `****` 粘连成星号的问题。
+- 源码已改（仅前端）：
+  - `AiMessageBlock.tsx`：过程区工具渲染从 `WorkLog` 切回 `<TaskList tasks={toolCallsToTasks(...)} revealed={toolCallsRevealed(...)} />`。
+  - `toolDisplay.tsx`：新增 `stripShellWrapper`，在 `shortArgs` 与 `toolChips` 中剥离 `bash/zsh/sh -lc` 外壳并兼容 `cmd` 字段，确保树状子行文案干净且文件胶囊提取准确。
+  - `ToolIcons.tsx`：补齐 `commandExecution` / `exec_command`（终端图标）、`fileChange` / `apply_patch`（编辑图标）及 `read_image` / `view_image` / `imageGeneration`（图片图标），不再退回空心圆点。
+  - `StreamingReasoningBlock.tsx`：新增 `normalizeReasoningMarkdown`，把连续两段加粗摘要粘连的 `****` 自动拆成两段独立加粗标题。
+  - 扩充 `tests/t3-streaming-reasoning.test.mjs` 回归用例（覆盖 `TaskList` 树状连接线、文件胶囊、`bash -lc` 剥离、图标命中与 `****` 换行）。
+- 已通过：前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、7 组定向单测（`t3-streaming-reasoning` / `tool-display` / `r5-f1-console` / `stopped-reply` / `assistant-turn` / `n9-fe-a-failure` / `r4-a-thread-items`）共 49/49 通过；Playwright 浅色/深色双主题截图核对主干弯钩连接线（4 处）、文件胶囊（8 枚）、终端/编辑图标与思考双行加粗正常，0 横向溢出。
+- 未验证边界与部署状态：前端 `dist` 已通过 `deploy-desktop.mjs --dist` 同步至本机 Linux 桌面安装（`rsync -ainc` 0 差异，运行中桌面实例未强杀，退出重开后生效）；未推送远端、未公开发布。
+
+### 2026-12-06 · 清除 4 项多余平台约束与提示词干扰（纯减法，释放外部原生技能工作流）
+
+- 根因与目标：复盘完整 `music-mv` 实测会话发现，制片偏航并退化为静态图切换并非缺少规则，而是平台侧叠加了多处多余且自相矛盾的默认约束——前端默认勾选「保留已有运镜 / 保留已有字幕 / 优先复用已有组件」并对普通整片对话强拼「不要悄悄扩大修改范围」样板；后端每次续轮都追加草稿禁令且原生 `AGENTS.md` 仍残余「由后端渲染你的工程」矛盾句；`SkillRecommender` 给内置技能 `+100` 权重把用户导入的 `music-mv` 顶掉并用 `decisions.md` 写理由施压；资料用途歌词误注入 `<TikTokCaptions />`，且跨轮重传导致同一批资料被重复注入两遍。本次只做纯减法，不新增任何提示词约束。
+- 源码已改（前端 + 后端）：
+  - **1. 清除前端默认锁死约束与整片样板话术**：`Workbench.tsx` 与 `useAgentTasks.ts` 的 `constraints` 默认全部改为 `false`；`creationResources.ts`（`creationIntent`）忽略默认的整片目标并在无局部定位、无保留要求时直接返回用户原话；`UserWords.java` 对整片默认目标同样原样返回用户原话，不再包装「要改的范围：整片 / 不要悄悄扩大修改范围」。
+  - **2. 去掉外部技能续轮草稿禁令与手册矛盾条款**：`SourceDraftService.buildResumeTurnPrompt` 对外部技能（`externalSkill=true`）不再每轮追加「本轮仅在工作稿里推进与保存产物」禁令；`ProjectDirectoryService.java` 将 `GENERATED_MARKER` 升至 `v24`（已有原生项目重开自动升级），并在原生技能版 `AGENTS.md` 中删除「正式出片由用户在工作台发起、由后端渲染你的工程」矛盾句，统一为技能自身脚本照常按 `SKILL.md` 执行。
+  - **3. 解除内置技能强制覆盖与资料字幕误注入**：`SkillRecommender.pick` 改为用户导入的外部技能优先于同类别内置默认技能；`SkillBrief.instructionBlock` 将强硬推荐与「必须在 `decisions.md` 写一行理由」改为中性参考建议；`UploadReferences.describe` 仅对真正入画（`upload.inFilm()`）的字幕输出 `useCaptions` / `<TikTokCaptions />`，`information` 资料歌词只说明已解析字幕路径。
+  - **4. 合并同内容同用途的重复上传资料**：`UploadReferences.place` 与 `ResourceContextBuilder.ResourceContext.withPlacedUploads` 按目标相对路径与用途去重，跨轮重传同一份音频/歌词不再在提示词与 `resources-in-use.md` 中重复描述两遍。
+  - 更新并补充后端回归断言：`UserWordsN9Test`、`SourceDraftServiceTest`、`SkillFlowN9Test`、`UploadReferencesTest`、`AgentGuideRuntimeTest`。
+- 已通过：
+  - 后端：定向 Maven 测试 10 个测试类（`UserWordsN9Test` / `SourceDraftServiceTest` / `SkillFlowN9Test` / `RecommenderN9Test` / `SkillBriefTest` / `UploadReferencesTest` / `CaptionFilesTest` / `AgentGuideRuntimeTest` / `AgentGuideTest` / `ModuleLayoutTest`）与本次改动相关 97/97 通过（仅 `SkillBriefTest.collectsFreshNativeSkillStylePngsAndIgnoresStaleOnes` 属 HEAD 既有用例偏差，未修改其实现），`mvn -DskipTests package` 打包成功。
+  - 前端：`npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、6 组定向单测（`s2-correction-record` / `director-live-first` / `r4-a2-workbench-unify` / `t3-streaming-reasoning` / `r4-a-creation-turn` / `r4-a-thread-items`）共 42/42 通过，直验 `creationIntent` 整片对话原样输出通过。
+- 未验证边界与部署状态：后端 JAR（SHA-256 `7db5ddc4645216563f1d8445a14ef3a191cbfe9957823a1e5c555940d96dac2b`）已原子替换、前端 `dist` 已通过 `deploy-desktop.mjs --dist` 同步至本机 Linux 桌面安装（`rsync -ainc` 0 差异）；运行中桌面实例未强杀，退出重开后生效；尚未在重启后新开真实 `music-mv` 会话做端到端复测；未推送远端、未公开发布。
+
+### 2026-12-06 · 修复工作台「实时草稿」无播放入口与时间线缺失（Live-First 完整可播可拖）
+
+- 根因与目标：尚无成片 MP4（`viewedPreview=null`）的实时草稿模式下，`WorkbenchMonitor.tsx` 把 `<WorkbenchTimeline>` 错锁在 `viewedPreview?.media === 'video'` 条件内导致时间线与播放键完全不挂载；同时 `LiveStage.tsx` 底部的 `.fw-live-footer` 是只读装饰线（`pointer-events: none`），且空格键快捷键仅绑定了 `<video>`，导致用户看到画面却无法点击播放或拖动进度。
+- 源码已改（仅前端）：
+  - `WorkbenchMonitor.tsx`：`<WorkbenchTimeline>` 挂载条件放宽为 `viewedPreview?.media === 'video' || Boolean(tl?.meta)`，并补充实时模式下的空格键（`Space`）播放/暂停快捷键；`WorkbenchTimeline.tsx` 在 `videoUrl` 为空时不挂载空 `<Filmstrip>`。
+  - `LiveStage.tsx` & `live-stage.css`：将画面正下方 `.fw-live-footer` 升级为完整播放控制条（`播放/暂停` 按钮 + 可点击/指针拖拽与键盘方向键微调的进度滑块 + 等宽时间码），保持在画布之外不遮挡画面像素。
+  - 扩充 `tests/director-live-first.test.mjs` 回归用例。
+- 已通过：前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、3 组定向单测（`director-live-first` / `live-preview` / `r5-f1-console`）共 22/22 通过。
+- 已查验：Playwright 1440×900 连接本机真实后端与当前运行中的实时预览进程端到端实测——确认播放键与时间线同步挂载（含 `场景 · 2 轨 · 26 个` 与 `音频` 轨），实测点击播放键时间码从 `0:00.0` 推进到 `0:01.7`（按键同步切换为「暂停」），实测点击进度条跳至 `0:27.5` 并渲染出雨夜打伞街景；浅色 / 深色双主题截图目视核对通过，0 横向溢出。
+- 未验证边界与部署状态：前端 `dist` 已通过 `deploy-desktop.mjs --dist` 同步至本机 Linux 桌面安装并经 `rsync -ainc` 确认 0 差异（运行中桌面实例未强杀，退出重开后生效）；未推送远端、未公开发布。
+
+### 2026-12-06 · 修复 NativeFilm 轨道元数据不符导致实时预览黑屏，以及技能停点有改动却误报「未改动工程」
+
+- 根因与目标：实测 `music-mv` 实时预览只显示深蓝底色（`<canvas>` 未绘制），定位为 `ProjectDirectoryService` 生成的 `AGENTS.md` 只要求导出 `window.fengmotionTimeline` 却未给出字段结构，导致 AI 导出 `{ duration, tracks: [{ name, clips: [{ id, start, end, label }] }] }` 后被 `parseNativeTimeline` 严格抛错，而 `NativeFilm.tsx` 在 `ready` 回调里直接 `fail(error); return` 阻断了 `setReady(true)` 与首次 `renderAt` 绘制；另排查出技能停点（`awaiting_user`）已真实修改可预览工程时仍按 `awaiting_info` 结案导致左栏误报「本轮没有改动工程」。
+- 源码已改（后端与 `@fengmotion/kit` v2）：
+  - **轨道元数据兼容与优雅降级**：`backend/remotion/kit/v2/native-timeline.ts` 保留 `parseNativeTimeline` 严格校验，新增 `resolveNativeTimeline` 自动兼容常见简写（`duration` / 缺 `track.id` / `clip.end` 与 `label` / 缺 `kind`），若仍不合法则返回告警并降级 `null`（使用默认「原生画面」轨道）；`NativeFilm.tsx` 改用 `resolveNativeTimeline`，只打印 `console.warn` 而不再中断画面渲染。
+  - **补齐 `AGENTS.md` 规范**：`ProjectDirectoryService.java` 在原生技能版与 Remotion 版指引中补全 `window.fengmotionTimeline` 简明结构规范。
+  - **修复技能停点误报未改工程**：`ProjectCreationService.java` 在 `awaitingSkillDecision && changed && hasEntry` 时不进自动渲染、按 `edited` 结案，避免前端误报「本轮没有改动工程」。
+- 已通过：后端 Node 套件 `native-timeline.test.mjs`（含简写兼容与降级回归）、`native-film.test.mjs`、`native-driver.test.mjs` 共 13/13 通过；Java 回归 `ModuleLayoutTest` / `AgentGuideRuntimeTest` / `AskRoundEndingTest` / `SkillStepProgressTest` 共 23/23 通过且 `mvn -DskipTests package` 成功；用当前真实项目 `plan.js` 的 26 个镜头实测 `resolveNativeTimeline` 0 告警解析出 2 条轨道（7 + 19 片段）。
+- 未验证边界与部署状态：Linux 本机桌面安装已原子同步——后端 JAR（SHA-256 `017955525a6b7ca987c2dac0f1f74fc2c1328c78416c03d58eacd96814ea9b0b`）与 `resources/remotion/kit/v2/{native-timeline.ts,NativeFilm.tsx}` 均已核对 SHA-256 一致；运行中桌面实例未强杀，退出重开后生效（重开现有项目即可直接预览画面，无需重跑制作）。未推送远端、未公开发布。
+
+### 2026-12-06 · 清除对话流停止/失败/已改工作稿大卡片，改为 T3 Code 风格单行内联状态
+
+- 优化目标：清除对话流中「已停止 + 红色大框『这一轮没有出片：你停止了这一轮』」以及同类「已改工作稿，还没出片」的 640px 空旷大卡片，对照 T3 Code 将非视频文本态收敛为与底部「本轮改动」同档的单行轻内联状态。
+- 源码已改（仅前端）：
+  - **非视频状态去大框**：`RenderCard.tsx` 与 `render-card.css` 仅对带视频播放器的成片卡（`data-kind="rendered"`）保留卡片表面；`edited`（含 `DraftDelivery`）、`stopped` 与 `failed` 统一改为 `.rc.rc-inline`（无底色、无边框、无 `flex: 1 0 100%` 双行留白），左侧状态点 + 简短文案紧跟行内轻量操作按钮。
+  - **停止态去红去重**：去掉 `RenderCard` 失败态冗余前缀「这一轮没有出片：」；用户主动停止（`data-failure="stopped"`）由报错红改为中性灰字「你停止了这一轮」+ 行内「重新做这一轮」；`AiMessageBlock.tsx` 与 `RightPanelThread.tsx` 在已有停止/失败行时不再上方重复叠一枚 `已停止` 灰底胶囊，独立 `.cm-stopped`（`chat-message.css`）也同步改为单行内联灰字；工作台左栏 `draftCta` / `shippedCard` 同步改用 `.rc-inline`。
+  - 扩充 `tests/n9-fe-a-failure.test.mjs` 断言覆盖内联形态与去重逻辑。
+- 已通过：前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、10 组定向单测（`n9-fe-a-failure` / `q-delivery-form` / `r5-f1-console` / `n9-fe-a-checks` / `j2-requirement-checks` / `director-live-first` / `r4-a2-workbench-unify` / `t3-streaming-reasoning` / `r4-a-creation-turn` / `r4-a-thread-items`）共 69/69 通过。
+- 已查验：Playwright 无头 Chromium 加载最新 `frontend/dist` 在 1440×900 浅色 / 深色双主题截图目视核对（覆盖 `edited`、`failed`、`stopped` 三态与 `CheckpointDrawer`），确认三类状态均为 24–26px 单行透明无边框内联条、0 重复 `已停止` 胶囊、0 横向溢出。
+- 未验证边界与部署状态：前端 `dist` 已通过 `deploy-desktop.mjs --dist` 同步至本机 Linux 桌面安装并经 `rsync -ainc` 确认 0 差异（运行中桌面实例未强杀，退出重开后生效）；未在重启后的真机桌面端实测；未推送远端、未公开发布。
+
+### 2026-12-06 · 修复手动压缩 15s 误超时、压缩后水位不刷新与模块环依赖（对照 T3 Code）
+
+- 根因与目标：实测压缩 325K 上下文时 Codex 后台耗时 54 秒并在 `19:10:02` 实际压缩到 22,930 tokens，但前端 `compactSession` 沿用全局 15 秒默认超时提前中断报失败；同时 Codex 压缩后写入的 `token_count` 帧为 `input_tokens=0, total_tokens=22930`，后端原逻辑忽略 `total_tokens` 且在 `item/completed(contextCompaction)` 即提前 `break`，导致漏收压缩后水位并残留未消费尾帧。对照 T3 Code `CodexAdapterV2`（以 `last.totalTokens` 承接上下文占用并完整走完压缩回合生命周期）修复。
+- 源码已改（后端 + 前端）：
+  - **后端水位解析与压缩生命周期**：`NativeHarnesses.emitCodexTokenUsage` 与 `readCodexSessionUsage` 在 `inputTokens <= 0 && cached == 0 && totalTokens > 0` 时用 `totalTokens` 承接压缩后新水位；`compactSession`（Codex 路径）不再在 `thread/compacted` / `item/completed(contextCompaction)` 提前跳出，改为等齐 `thread/tokenUsage/updated` 与 `turn/completed`（仅在完整消费 `turn/completed` 时放回暖连接池，失败时透传错误，缺少实时水位时兜底回查 `readCodexSessionUsage`）；`SessionCompactController` 落库新水位时同步清零 `cacheReadTokens`。
+  - **模块无环修复**：将 `ProjectPreviewImageController` 从 `project.api` 迁至 `creation.api`（HTTP 路径 `/api/projects/{projectId}/preview-image` 不变），消除 `project -> creation` 模块环依赖。
+  - **前端压缩超时与即时刷新**：`creationClient.ts` 的 `compactSession` 显式传 `{ timeoutMs: 210_000 }`（略大于后端 3 分钟预算）；`Conversation.tsx` 与 `RightPanel.tsx` 压缩成功后同步更新 `sessionUsage`（清零旧缓存读数）并在提示语显示压缩后约 `NK` 水位。
+- 已通过：后端 `ModuleLayoutTest`（2/2）、`NativeHarnessesTest`（20/20，含压缩后 `total_tokens` 与完整回合暖池复用回归）、`CreationProgressStoreTest`（7/7）共 29/29 通过且 `mvn -DskipTests package` 成功；前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、5 组定向单测 36/36 通过（全量 `node --test tests/*.test.mjs` 568/571，3 项为 `real-modify` / `source-skill-workflow` 既有 HEAD 失败）。
+- 未验证边界与部署状态：Linux 本机桌面安装已同步——后端 JAR 已原子替换（SHA-256 `31c211b164189b2ffe99660ffcdadd8f6c89f6937f789117fda18d7ff40abe02`，与 `backend/target/fengmotion-server-0.1.3.jar` 一致），前端 `dist` 与壳代码已通过 `deploy-desktop.mjs` 同步并经 `rsync -ainc` 确认 0 差异；运行中桌面实例未强杀，退出重开后生效。重启后的真机桌面点击「压缩」端到端复测待用户重启验证；未推送远端、未公开发布。
+
+### 2026-12-06 · 补回上下文占用显示与原生会话手动压缩（对话页 + 工作台）
+
+- 目标：让统一 `creation-jobs` 下的 Codex / Claude 项目会话完整采集并落库真实上下文占用，并在对话页与工作台输入框同步恢复上下文占用环、分档面板与真实手动压缩按钮。
+- 源码已改（后端 + 前端）：
+  - **后端用量采集与落库**：`NativeHarnesses` 监听 Codex v2 `thread/tokenUsage/updated`（拆出非缓存输入防止重复计入 `cachedInputTokens`，同时上报 `modelContextWindow`）与 Claude Code `assistant.message.usage` / `result.modelUsage.contextWindow`；经 `CreateAgentRunner` → `CreationProgressStore`（`FinishedTrace.usage`）→ `ProjectCreationService` → `CreationSessionBridge` / `ChatMessageMapper.updateUsage` 持久化到 `chat_messages.usage_json`。
+  - **后端真压缩与历史水位回查接口**：`NativeHarnesses.compactSession` 实现 Codex `thread/compact/start` 与 Claude `/compact`（复用热池通道并回读压缩后新水位），新增 `NativeHarnesses.readCodexSessionUsage` 只读回查本机 `~/.codex/sessions` 线程日志最新 `token_count`；`SessionCompactController` 提供 `GET /api/projects/{projectId}/chat-sessions/{sessionId}/context-usage` 与 `POST .../compact`。
+  - **前端上下文圆环与压缩入口**：`useComposerModel.tsx` 与 `RightPanel.tsx` 调用 `fetchSessionContextUsage` 回查历史水位，并兼容无 `contextWindow` 的自定义代理模型（圆环直接显示实测 `325K`、卡片显示 `325.2K 已用上下文` 不伪造分母）以及尚无读数的老会话（显示 `—` 并保留「压缩」按钮）；`LeiBoxComposer.tsx` 为有面板态提供锚定槽位并支持点击圆环开合；`ContextMeter.tsx` 恢复 `.ctx-act` 真实「压缩」按钮，对话页与工作台 `+` 菜单均同步提供「压缩上下文」。
+- 已通过：后端 `CreationProgressStoreTest`、`NativeHarnessesTest`（含 `readCodexSessionUsage` 回归）、`CreationAgentSessionStoreTest` 共 32/32 通过；前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、5 组定向单测 36/36 通过。
+- 已查验：Playwright 1440×900 浅色 / 深色双主题截图目视核对（模拟老消息 `usage=null`、代理模型 `contextWindow=null`、`/context-usage` 返回 `325,213` tokens），确认圆环正常显示并展开 `325.2K 已用上下文` 分档条与「压缩」按钮，0 横向溢出。
+- 未验证边界与部署状态：Linux 本机桌面安装已同步——后端 JAR 已原子替换（SHA-256 `197c89c802a5b24c44fe18596d15a03fb9a7d553cfa41a8935b54b47965c40c9`，与 `backend/target/fengmotion-server-0.1.3.jar` 一致），前端 `dist` 与壳代码已通过 `deploy-desktop.mjs` 同步并经 `rsync -ainc` 确认 0 差异；运行中桌面实例未强杀，退出重开后生效。未在真实 Codex / Claude 引擎在线环境下实测一次手动 `thread/compact/start` 或 `/compact` 端到端调用；未推送远端、未公开发布。
+
+### 2026-12-06 · 修复大图分镜总览丢失、目录产物致进度报废与对话内嵌项目图裂图
+
+- 根因与目标：实测 `s5-sketches` 产出的 `storyboard.png`（8.08 MB）超出 `SketchCollector` 旧 8 MB 上限且占位阻断了 26 张 `sketches/*.png` 兜底；`.fengmotion/skill-progress.json` 包含 `"sketches/"` 目录项被 `SkillStepProgress` 整份判 `null` 导致工作台未推进 `s5-sketches`；回复中的 `![...](storyboard-preview.jpg)` 未重写到项目图片接口导致对话裂图。
+- 源码已改（后端 + 前端）：
+  - **后端样图采集**：`SketchCollector` 单张上限 8 MB → 24 MB、支持 PNG / JPEG / WebP（校验魔数并按真实 MIME 输出，兼容 `storyboard-preview.jpg` / `character-sheet-preview.jpg`），并把 `sketches/*` 兜底改为 `out.isEmpty()` 时触发；`CreationJobs` / `CreationJobController` 按真实 MIME + `X-Content-Type-Options: nosniff` 返回。
+  - **后端自然对话进度容错**：`SkillStepProgress.validate` 在非严格步骤门禁（自然对话模式）下，将 `artifacts` 中的目录项（如 `"sketches/"`）展开为直接文件（总计上限 40 项）并跳过单个缺失项，不再整份报废 `skill-progress.json`。
+  - **受控项目预览图与前端 Markdown 渲染**：新增 `ProjectPreviewImageController`（`GET /api/projects/{projectId}/preview-image?path=...`，仅允许项目内非隐藏目录位图并校验魔数）；前端 `MarkdownText.tsx` / `AiMessageBlock.tsx` / `markdown.css` 将回复中的安全相对图片路径自动解析到该接口并渲染 `.md-inline-img`。
+- 已通过：后端 `SketchCollectorTest`（新增）、`SkillStepProgressTest`、`SkillWorkflowServiceTest`、`CreationRenderConclusionTest` 27/27 通过；前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、5 组定向单测 36/36 通过；`node scripts/verify-docs-sync.mjs --working-tree` 通过。
+- 已查验：Playwright 1440×900 截图核对对话正文内 `![整首分镜草图总览](storyboard-preview.jpg)` 经 `/preview-image` 正常渲染，0 横向溢出。
+- 未验证边界与部署状态：Linux 本机桌面安装已同步——后端 JAR 已原子替换（SHA-256 `1d3f06a0e736ab143f5d645e569b27911fff0ea9ef7fc2d8369d0942a33278a8`，与 `backend/target/fengmotion-server-0.1.3.jar` 一致），前端 `dist` 与壳代码已通过 `deploy-desktop.mjs` 同步并经 `rsync -ainc` 确认 0 差异；运行中桌面实例未强杀，退出重开后生效。未在重启后的真实桌面窗口里实测新跑一轮 `s5-sketches`；未推送远端、未公开发布。
+
+### 2026-12-06 · 工作台四处冗余元素清理与导演审看底栏单行化
+
+- 优化目标：清理工作台顶栏、输入框底部与主舞台下方的冗余控件和占位框，让画面区与拍板动作更聚焦。
+- 源码已改（仅前端）：
+  - **顶栏减法**：`WorkbenchProjectBar.tsx` 移除与右上角 `[对话 | 工作台]` 重复的 `↗ 完整对话` 按钮，仅在项目存在多条会话时显示会话切换；`WorkbenchTopBar.tsx` 在既无成片版本也无实时预览时移除静态 `尚未出片` 标签。
+  - **输入区减法**：`RightPanel.tsx` 移除输入框下方重复提示状态的 `.fw-compose-note` 灰字行（`任务进行中，结束后可修改目标与引用。` / `回复生成中，结束后可继续编辑。` / `排队记录`）。
+  - **导演审看底栏单行化**：`DirectorStagePanel.tsx` 与 `workbench-director.css` 在步骤已有样图/视频时只展示可视缩略图，不再把内部 `.js`/`.html`/`.json`/`.md` 渲染成一排 `文档` 灰框（无图步骤仅用紧凑标签展示可读 `.md`/`.txt`/音频并过滤内部代码与 JSON）；合并缩略图与拍板按钮进单行 55px 底栏，移除画布左下悬浮胶囊（改为底栏静默文件名）与全部套话提示语；同步清理 `console.css` / `workbench-topbar.css` 死样式并补充 `tests/director-live-first.test.mjs` 回归用例。
+- 已通过：前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`、`director-live-first` / `r4-a2-workbench-unify` / `t3-streaming-reasoning` / `r4-a-creation-turn` / `r4-a-thread-items` 共 36/36 通过。
+- 已查验：Playwright 无头 Chromium 加载最新 `frontend/dist`（mock 7 产物含 2 张样图 + 5 份内部文件）在 1440×900 浅色 / 深色双主题截图目视核对，确认 4 处冗余元素全部移除、底栏高度 55px、0 横向溢出。
+- 未验证边界与部署状态：未在重启后的真机桌面端与真实多会话项目实测；Linux 本机桌面安装已同步——后端 JAR 已原子替换（SHA-256 `cbad5f4d8c8e7dae06832a928be10a64569dcd3ee97f33b05a5466ca9e0a78cf`，与 `backend/target/fengmotion-server-0.1.3.jar` 一致），前端 `dist` 与壳代码（`backend.cjs`/`main.cjs`/`preload.cjs`/`updater.cjs`）已通过 `deploy-desktop.mjs` 同步并经 `rsync -ainc` 确认 0 差异；运行中桌面实例未强杀，退出重开后生效；未推送远端、未公开发布，Windows / macOS 未验证。
+
+### 2026-12-06 · 对话页与工作台按「一次视频制作全过程」改版（对照 T3 Code）
+
+- 设计目标：以 music-mv 实测会话为样例，让对话页和工作台在「提需求 → 选方向 → 制作中 → 停点确认」全过程中，画面优先、过程收成一行、信息只出现一次。
+- 源码已改（前端为主，后端一处）：
+  - **过程折叠成一行**：`ProcessToggle` 改为「用时 N 分 · M 个动作 · 技能」一行，展开看完整过程；后端 `ProjectCreationService` 把本轮耗时写入助手消息 `render.elapsedMs`（契约同步）。
+  - **工作过程一动作一行**：新增 `WorkLog`（替换任务树），「读了 / 写了 / 运行了 + 对象」，技能包路径去掉 `.fengmotion/skills/` 前缀、命令去解释器与长路径；正在执行的那行文字扫光；底部状态行在过程里已有当前动作时只写「正在制作 + 计时」，不重复同一条命令。
+  - **已答内容收起**：表单答完收成「✓ 已选 + 选项」一行；用户的表单回复气泡只写选项；附件改为小文件条。
+  - **样图卡**：单张方向图铺满宽度，下方一行「方向名 · 说明 ·『用这个方向』」；工作台左栏不再放缩略图，只留一行引用。
+  - **工作台停点**：等待确认的样图直接铺在画面区，上方一行「待你确认 · 方向名 · 换一个方向 / 用这个方向」；运行中画面上方状态行显示动作、动作数和计时，画面角标只写「最新 · 图名」；左栏不再重复过程缩略图；长回复折叠处渐隐、「展开全文」改为弱色文字链接。
+  - **收尾与输入区**：「本轮改动 N 个文件 +a −d · 查看改动与回退」移到线程末尾一行；运行中排队面板改为一行提示 +「立即插话 / 排队发送」；引擎未接入提示改为弱色一行（配置键只留在悬停全文）；技能不可用改为选择器旁的「技能不可用」标记。
+- 已通过：前端 `npx tsc -b`、`npm run lint`（0 错误）、`npm run build`；`node --test tests/*.test.mjs` 570 项中 3 项失败（`real-modify` 2 项、`source-skill-workflow` 1 项），已在干净 HEAD worktree 复现为既有失败；本轮相关断言已随文案更新。后端 `CreationRenderConclusionTest` 等 6 组定向通过；`RenderCheckTest` 10 项失败在 `2e5c1f6` 即已存在（既有）。
+- 已查验：隔离环境（数据库与项目副本，后端 :8091、前端 :5174，写接口与 SSE 全部拦截，运行态为模拟任务）下截图核对对话页 / 工作台的完成态、停点态、运行中、运行中输入排队，覆盖深色 / 浅色 / 触感三主题与 1100×760 窄窗。
+- 未验证边界与部署状态：未在真实 Codex / Claude 长跑中目视核对；仅源码已改，桌面安装未同步、未公开发布。
+
 ### 2026-12-06 · 平台不再替技能分析素材、运行中插话、技能成片直接登记与 P2 减法
 
 - 架构收敛目标：继续按 T3 Code「底座极薄、agent 做出的文件就是成果」收敛——后端不再替原生技能分析音频并要求「以平台为准」，补齐运行中插话（steer），技能自己渲染配音的成片可直接登记为版本（`native-adapter` 桥接改为可选），并对原生技能项目去掉 Remotion 检查与通用导演模板。

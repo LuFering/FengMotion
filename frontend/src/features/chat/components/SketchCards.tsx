@@ -32,12 +32,16 @@ export function SketchCards({ projectId, requestId, sketches, interactive, chose
   const [ratio, setRatio] = useState<number | null>(null)
   const [broken, setBroken] = useState<Record<string, boolean>>({})
   if (!projectId || !requestId || sketches.length === 0) return null
+  const single = sketches.length === 1
   return (
-    <section className="sk-cards" aria-label="方向样帧" data-chosen={chosenId ? '' : undefined}>
-      <div className="sk-head">
-        <span className="t-head">方向样帧</span>
-        <span className="t-meta">{chosenId ? '已选方向' : '点一张，按它的方向开始做'}</span>
-      </div>
+    <section className="sk-cards" aria-label="方向样帧" data-chosen={chosenId ? '' : undefined} data-single={single || undefined}>
+      {/* 多张时才需要一行说明怎么选；只有一张就是「这一张行不行」，图下面的按钮本身就说清了 */}
+      {!single && (
+        <div className="sk-head">
+          <span className="t-head">方向样帧</span>
+          <span className="t-meta">{chosenId ? '已选方向' : `${sketches.length} 个方向，选一个继续`}</span>
+        </div>
+      )}
       <div className="sk-grid" style={ratio ? { '--sk-ar': String(ratio) } as CSSProperties : undefined}>
         {sketches.map((s, i) => {
           const chosen = chosenId === s.id
@@ -59,15 +63,15 @@ export function SketchCards({ projectId, requestId, sketches, interactive, chose
               <figcaption className="sk-cap">
                 <span className="sk-label t-body">{s.label}</span>
                 {s.description ? <span className="t-meta sk-desc">{s.description}</span> : null}
+                {chosen ? (
+                  <span className="sk-chosen t-meta">✓ 已选这个方向</span>
+                ) : (
+                  <Button size="xs" variant={single ? 'default' : 'outline'} className="sk-pick" disabled={!interactive || Boolean(chosenId)}
+                          onClick={() => onChoose?.(sketchChoiceMessage(s.id, s.label))}>
+                    用这个方向
+                  </Button>
+                )}
               </figcaption>
-              {chosen ? (
-                <span className="sk-chosen t-meta">已选</span>
-              ) : (
-                <Button size="xs" variant="outline" className="sk-pick" disabled={!interactive || Boolean(chosenId)}
-                        onClick={() => onChoose?.(sketchChoiceMessage(s.id, s.label))}>
-                  用这个方向
-                </Button>
-              )}
             </figure>
           )
         })}

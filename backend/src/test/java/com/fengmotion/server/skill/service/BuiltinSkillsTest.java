@@ -31,7 +31,7 @@ class BuiltinSkillsTest {
     void scansClasspath() {
         var builtins = new BuiltinSkills();
         var dirs = builtins.entries().stream().map(BuiltinSkills.Entry::dir).toList();
-        assertEquals(List.of("fm-music-video", "fm-promo-video", "fm-talking-video"), dirs);
+        assertEquals(List.of("fm-cinema-3d", "fm-music-video", "fm-promo-video", "fm-talking-video"), dirs);
         for (var entry : builtins.entries()) {
             assertTrue(entry.name().endsWith("工作流"), entry.name());
             assertTrue(entry.description().startsWith("FengMotion 内置"), entry.description());
@@ -60,11 +60,11 @@ class BuiltinSkillsTest {
         var catalog = new SkillCatalog(repo, new ObjectMapper(), packages.toString(), new BuiltinSkills());
 
         var all = catalog.list();
-        assertEquals(4, all.size());
-        assertTrue(all.subList(0, 3).stream().allMatch(SkillCatalog.AvailableSkill::builtin));
+        assertEquals(5, all.size());
+        assertTrue(all.subList(0, 4).stream().allMatch(SkillCatalog.AvailableSkill::builtin));
         assertTrue(all.stream().allMatch(SkillCatalog.AvailableSkill::enabled));
         assertTrue(all.stream().allMatch(s -> SkillCatalog.validId(s.id())));
-        var imported = all.get(3);
+        var imported = all.get(4);
         assertFalse(imported.builtin());
         assertEquals("fm-music-video-2", imported.slug(), "导入的同名技能不占内置目录名");
 
@@ -74,10 +74,21 @@ class BuiltinSkillsTest {
         Path skillMd = workspace.resolve(copied).resolve("SKILL.md");
         assertTrue(Files.readString(skillMd).contains("音乐短片工作流"));
         assertFalse(Files.isWritable(skillMd));
+        /* 直接工作模式第 2 轮重复沿用同一内置技能：目标文件已只读时幂等成功，不抛 AccessDeniedException */
+        var copiedAgain = catalog.copyInto(workspace, music).orElseThrow();
+        assertEquals(copied, copiedAgain);
+        assertTrue(Files.readString(skillMd).contains("音乐短片工作流"));
+        /* 内置技能内容更新时也能安全覆盖已有只读文件 */
+        var updated = new BuiltinSkills(List.of(new BuiltinSkills.Entry(
+                "fm-music-video", "音乐短片工作流", "更新版",
+                Map.of("SKILL.md", "updated-v2".getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
+        assertEquals(1, updated.copyTo("fm-music-video", workspace.resolve(copied)));
+        assertEquals("updated-v2", Files.readString(skillMd));
+        assertFalse(Files.isWritable(skillMd));
 
         catalog.setEnabled(music.id(), false);
         assertFalse(catalog.find(music.id()).orElseThrow().enabled());
-        assertEquals(3, catalog.enabled().size());
+        assertEquals(4, catalog.enabled().size());
     }
 
     static final class Memory implements SkillPackageRepository {

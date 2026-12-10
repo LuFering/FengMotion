@@ -162,13 +162,13 @@ public final class SkillRecommender {
         return out.toString();
     }
 
-    /** 这一类里的技能：内置优先，再看名称/描述命中的关键词数。 */
+    /** 这一类里的技能：用户安装的外部技能优先于内置默认技能，再看名称/描述命中的关键词数。 */
     static Optional<SkillCatalog.AvailableSkill> pick(Kind kind, List<SkillCatalog.AvailableSkill> listed) {
         SkillCatalog.AvailableSkill best = null;
-        int bestScore = 0;
+        int bestScore = -1;
         for (var skill : listed) {
             if (classify(skill) != kind) continue;
-            int v = (skill.builtin() ? 100 : 0) + hits(kind, skill.name() + " " + skill.description());
+            int v = (skill.builtin() ? 0 : 100) + hits(kind, skill.name() + " " + skill.description());
             if (v > bestScore) { best = skill; bestScore = v; }
         }
         return Optional.ofNullable(best);

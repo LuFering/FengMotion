@@ -99,6 +99,12 @@ public interface ChatMessageMapper {
     int updateRender(@Param("id") String id, @Param("renderJson") String renderJson);
 
     /**
+     * 补写助手回复的 token / 上下文窗口用量（不改正文，供上下文占用环刷新后持续显示）。
+     */
+    @Update("UPDATE chat_messages SET usage_json = #{usageJson} WHERE id = #{id}")
+    int updateUsage(@Param("id") String id, @Param("usageJson") String usageJson);
+
+    /**
      * 补写创作/工作流助手回复的思考与工具调用轨迹（不改正文，供刷新后回看过程）。
      */
     @Update("""

@@ -43,7 +43,8 @@ export function SkillPicker({ choiceKey, projectId, disabled }: { choiceKey: str
                   options={displayModel.options}
                   onChange={setChoice} />
       {kept?.readError && <span className="text-xs text-destructive" role="status">项目技能状态读取失败，本轮不会自动猜选<Button variant="ghost" size="xs" disabled={disabled} onClick={() => projectId && void refreshProjectSkill(projectId)}>重试</Button></span>}
-      {kept?.available === false && !kept.loading && !kept.readError && <span className="text-xs text-destructive" role="status">{kept.unavailableReason || '项目沿用技能不可用'}</span>}
+      {/* 不可用原因往往是一长句：控件里只留短状态，完整原因放悬停提示，不让输入区上方多出两行红字 */}
+      {kept?.available === false && !kept.loading && !kept.readError && <span className="fm-skill-warn" role="status" title={kept.unavailableReason || '项目沿用技能不可用'}>技能不可用</span>}
       {choiceError && <span className="text-xs text-destructive" role="status">{choiceError}</span>}
     </span>
   )

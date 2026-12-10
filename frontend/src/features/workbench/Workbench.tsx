@@ -172,7 +172,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   const resumeFrameRef = useRef(INITIAL_FRAME)
   const [scope, setScope] = useState<'project'|'scene'|'selection'>('project')
   const [constraints, setConstraints] = useState<ModificationConstraints>({
-    preserveCamera: true, preserveCaptions: true, limitToSelection: false, reuseExistingComponents: true,
+    preserveCamera: false, preserveCaptions: false, limitToSelection: false, reuseExistingComponents: false,
     preserveOutsideSelection: false,
   })
   /* 控制台（对话列）开合：窄屏（≤900px）下是浮在画面上的抽屉，默认收起；宽屏默认打开。

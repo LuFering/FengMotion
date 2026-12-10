@@ -154,9 +154,10 @@ public final class SkillBrief {
             var forced = enabled.stream().filter(s -> s.id().equals(requested)).findFirst();
             if (forced.isPresent()) return new Plan(Mode.FORCED, forced.get(), List.of(forced.get())).withBinding(binding, false);
             if (binding != null) throw new ApiException(HttpStatus.CONFLICT, "skill_unavailable", "本轮指定的技能已停用或不存在，请重新选择");
-            log.info("指定的技能 {} 已停用或不存在，本轮按自动处理", requested);
+            log.info("指定的技能 {} 已停用或不存在，本轮按不用技能处理", requested);
+            return Plan.none();
         }
-        /* 只有「不带字段」才沿用：用户在输入框显式选了「自动」，就是要重新按需求匹配（第九轮 F1）。 */
+        /* 未显式选择时：已有项目选择则沿用；新项目无沿用记录时默认「不用技能」，仅在显式选「自动」时进入自动匹配。 */
         if (requested == null) {
             Choice previous = readChoice(projectRoot).orElse(null);
             if (previous != null && CreateRequest.SKILL_NONE.equals(previous.skillId())) return Plan.none();
@@ -164,6 +165,7 @@ public final class SkillBrief {
                 var kept = enabled.stream().filter(s -> s.id().equals(previous.skillId())).findFirst();
                 if (kept.isPresent()) return new Plan(Mode.KEPT, kept.get(), List.of(kept.get()));
             }
+            return Plan.none();
         }
         if (enabled.isEmpty()) return Plan.none().withBinding(binding, false);
         return new Plan(Mode.AUTO, null, enabled.size() > MAX_LISTED ? enabled.subList(0, MAX_LISTED) : enabled)
@@ -274,10 +276,10 @@ public final class SkillBrief {
         }
         if (plan.mode() == Mode.AUTO && plan.recommendation() != null) {
             var rec = plan.recommendation();
-            out.append("**本轮推荐使用「").append(cell(rec.skill().name())).append("」**（").append(cell(rec.reason()))
-                    .append("）：入口 `").append(entry(rec.skill())).append("`。照它的流程做，并在 `").append(USED_FILE)
-                    .append("` 写 `").append(rec.skill().slug()).append("`。")
-                    .append("你可以改用别的技能或不用技能，但必须在 `decisions.md` 写一行理由（为什么推荐的不合适）。\n\n");
+            out.append("参考建议：本次需求与「").append(cell(rec.skill().name())).append("」（").append(cell(rec.reason()))
+                    .append("，入口 `").append(entry(rec.skill())).append("`）相近；如果合适请按其 `SKILL.md` 执行并在 `")
+                    .append(USED_FILE).append("` 写 `").append(rec.skill().slug())
+                    .append("`，也可根据实际情况选用表中其他技能或不用技能。\n\n");
         }
         out.append("| 技能 | 一句话描述 | 入口 |\n|---|---|---|\n");
         for (var skill : plan.listed()) {

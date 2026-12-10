@@ -588,12 +588,6 @@ html[data-theme="tactile"] #pane-flow .wb-live-toggle button[aria-checked="true"
   background: var(--acc, #3b8cf8);
   flex: none;
 }
-.wb-topbar-empty-tag {
-  font-size: 12px;
-  color: var(--tx3);
-  padding: 0 6px;
-  white-space: nowrap;
-}
 .wb-topbar-comparison-desc {
   font-size: 12px;
   font-weight: 600;

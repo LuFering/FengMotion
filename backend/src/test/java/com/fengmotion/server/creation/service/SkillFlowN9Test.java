@@ -94,7 +94,10 @@ class SkillFlowN9Test {
         assertEquals("fm-talking-video", t.orElseThrow().skill().slug());
 
         var p = SkillRecommender.recommend("给我的耳机做个宣传视频", new SkillRecommender.Signals(false, false, false, true), listed);
-        assertEquals("fm-promo-video", p.orElseThrow().skill().slug(), "内置优先于导入的同类技能");
+        assertEquals("promo-video-maker", p.orElseThrow().skill().slug(), "用户导入的同类技能优先于内置默认技能");
+        var pBuiltinOnly = SkillRecommender.recommend("给我的耳机做个宣传视频", new SkillRecommender.Signals(false, false, false, true),
+                List.of(promo, music, talking));
+        assertEquals("fm-promo-video", pBuiltinOnly.orElseThrow().skill().slug(), "无导入同类技能时回落内置技能");
 
         assertTrue(SkillRecommender.recommend("做个视频", SkillRecommender.Signals.NONE, listed).isEmpty(), "信号不足不推荐");
         assertEquals(imported, SkillRecommender.recommend("产品宣传片", SkillRecommender.Signals.NONE, List.of(imported)).orElseThrow().skill());
@@ -107,8 +110,8 @@ class SkillFlowN9Test {
         var plan = new SkillBrief.Plan(SkillBrief.Mode.AUTO, null, List.of(music))
                 .withRecommendation(new SkillRecommender.Recommendation(music, SkillRecommender.Kind.MUSIC, "音乐短片类：上传了音频"));
         String block = SkillBrief.instructionBlock(plan);
-        assertTrue(block.contains("本轮推荐使用「音乐短片工作流」"));
-        assertTrue(block.contains("decisions.md"));
+        assertTrue(block.contains("参考建议：本次需求与「音乐短片工作流」"));
+        assertFalse(block.contains("decisions.md"), "不再强制要求改选技能时在 decisions.md 写理由");
         assertTrue(block.contains("音乐短片工作流（内置）"));
         java.nio.file.Files.writeString(dir.resolve(SkillBrief.USED_FILE), "fm-music-video\n");
         var used = SkillBrief.settle(plan, null, dir, dir).orElseThrow();

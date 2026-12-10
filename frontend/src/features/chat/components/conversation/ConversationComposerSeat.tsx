@@ -1,9 +1,9 @@
+import { Button } from '@/shared/ui/button'
 import { useEffect, useRef, useState, type ChangeEvent, type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { studioHttpApi } from '@/api'
 import { toast } from '@/shared/lib/toast'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
-import { CheckpointDrawer } from '@/features/chat/components/CheckpointDrawer'
 import { TargetSummaryPill } from '@/features/chat/components/TargetSummaryPill'
 import { ComposerAttachments } from '@/features/chat/components/ComposerAttachments'
 import { PURPOSE_LABEL, type AssetPurpose } from '@/features/assets/hooks/usePendingAssets'
@@ -58,12 +58,16 @@ export interface ConversationComposerSeatProps {
   submitting: boolean
   /** 本会话有创作任务在跑：发送键换成停止，停止接创作任务的取消 */
   creationRun?: { stop: () => void; stopping: boolean; steer?: (text: string) => Promise<boolean> } | null
+  /** 手动压缩上下文入口 */
+  onCompact?: () => void
+  compacting?: boolean
+  canCompact?: boolean
   /** 浮在输入席上缘的内容（「回到最新」圆钮）：跟着输入席的实际高度走，不会压到目标条 */
   overlay?: ReactNode
 }
 
 /** 对话页底部的输入区：任务清单抽屉、发送目标胶囊、附件条、输入框与发送失败提示。 */
-export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, engineStatus = null, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedEffort, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay, creationRun = null }: ConversationComposerSeatProps) {
+export function ConversationComposerSeat({ activeIsServer, activeThread, addFiles, attachments, backendModels, composerContextUsage, composerHarnesses, engineStatus = null, harnessLoading, composerMeterPanel, composerPromptTokens, effectiveModel, fileRef, imageRef, messages, onPickFiles, pending, projectPending, props, selectedEffort, selectedHarness, sendError, sessionDraft, setAttachments, setHarnessId, setModel, setSendError, setThinking, stageLeadVersion, stopping, streamStopRef, submit, submitting, overlay, creationRun = null, onCompact, compacting = false, canCompact = false }: ConversationComposerSeatProps) {
   const needsSession = Boolean(props.openProject && !activeThread)
   const canAttach = !(pending || submitting || Boolean(creationRun) || needsSession)
   const [dragging, setDragging] = useState(false)
@@ -71,7 +75,6 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
   // 运行中追问排队（对齐 T3 Code 排队追问）：当前轮在跑时仍可输入并加入待发队列，本轮结束后自动续发
   const [queuedPrompts, setQueuedPrompts] = useState<{ id: string; text: string }[]>([])
   const [queuePausedByStop, setQueuePausedByStop] = useState(false)
-  const [checkpointRefresh, setCheckpointRefresh] = useState(0)
   const prevRunningRef = useRef(isTurnRunning)
   const activeSessionKey = props.activeSessionId ?? ''
 
@@ -83,9 +86,6 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
 
   // 本轮从运行中变为结束时，刷新检查点列表并自动续发下一条排队消息
   useEffect(() => {
-    if (prevRunningRef.current && !isTurnRunning) {
-      setCheckpointRefresh((n) => n + 1)
-    }
     prevRunningRef.current = isTurnRunning
   }, [isTurnRunning])
 
@@ -216,7 +216,6 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
             void studioHttpApi().task.restoreSceneVersion(pid, targetVersion)
               .then((restored) => {
                 notifyProjectRendered(pid, restored.version)
-                setCheckpointRefresh((n) => n + 1)
                 toast(`已将工程恢复至 v${targetVersion}（新版本 v${restored.version}）`)
               })
               .catch((err: unknown) => {
@@ -230,110 +229,36 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
           不再保留任何自研元素。
           contextUsage 是官方圆圈（以及它自带的「上下文组成」面板）的数据源：
           传进去圆圈才显示真实百分比，而不是恒定的 0%。 */}
-      {activeThread?.projectId && (
-        <CheckpointDrawer
-          projectId={activeThread.projectId}
-          refreshSignal={checkpointRefresh}
-          disabled={isTurnRunning || submitting}
-        />
-      )}
+      {/* 运行中：输入框上方一行说明去向（插话 / 排队），不再是一块带边框的大面板；排队条目逐条列出，可移除 */}
       {(queuedPrompts.length > 0 || (isTurnRunning && sessionDraft.draft.text.trim().length > 0)) && (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-            marginBottom: 6,
-            padding: '6px 10px',
-            borderRadius: 10,
-            border: '1px solid var(--border, rgba(255,255,255,0.12))',
-            background: 'rgba(255,255,255,0.04)',
-            fontSize: 12,
-          }}
-        >
+        <div className="cv3-queue" role="status">
           {isTurnRunning && sessionDraft.draft.text.trim().length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ opacity: 0.75 }}>本轮正在运行：可立即插话让 AI 马上看到，或排队到本轮结束后发送</span>
-              {creationRun?.steer && (
-                <button
-                  type="button"
-                  disabled={steering}
-                  onClick={() => { void steerPrompt(sessionDraft.draft.text) }}
-                  style={{
-                    padding: '2px 9px',
-                    borderRadius: 999,
-                    border: '1px solid rgba(255,255,255,0.28)',
-                    background: 'rgba(255,255,255,0.16)',
-                    color: 'inherit',
-                    cursor: steering ? 'default' : 'pointer',
-                    opacity: steering ? 0.6 : 1,
-                    fontSize: 11,
-                    flexShrink: 0,
-                    marginLeft: 'auto',
-                  }}
-                >
-                  {steering ? '插话中…' : '立即插话'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => enqueuePrompt(sessionDraft.draft.text)}
-                style={{
-                  padding: '2px 9px',
-                  borderRadius: 999,
-                  border: '1px solid rgba(255,255,255,0.2)',
-                  background: 'rgba(255,255,255,0.1)',
-                  color: 'inherit',
-                  cursor: 'pointer',
-                  fontSize: 11,
-                  flexShrink: 0,
-                }}
-              >
-                排队发送
-              </button>
+            <div className="cv3-queue-line">
+              <span className="cv3-queue-hint">AI 正在制作：这句话可以立即插进当前这一轮，或等它结束后再发</span>
+              <span className="cv3-queue-actions">
+                {creationRun?.steer && (
+                  <Button size="xs" variant="secondary" disabled={steering} onClick={() => { void steerPrompt(sessionDraft.draft.text) }}>
+                    {steering ? '插话中…' : '立即插话'}
+                  </Button>
+                )}
+                <Button size="xs" variant="ghost" onClick={() => enqueuePrompt(sessionDraft.draft.text)}>排队发送</Button>
+              </span>
             </div>
           )}
           {queuedPrompts.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ opacity: 0.75 }}>
-                  待发队列（{queuedPrompts.length}）{queuePausedByStop ? ' · 已因停止而暂停' : ' · 本轮结束后自动发送'}
-                </span>
-                <span style={{ display: 'inline-flex', gap: 6 }}>
-                  {queuePausedByStop && !isTurnRunning && (
-                    <button
-                      type="button"
-                      onClick={() => setQueuePausedByStop(false)}
-                      style={{ padding: '1px 7px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.2)', background: 'none', color: 'inherit', cursor: 'pointer', fontSize: 11 }}
-                    >
-                      继续发送
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => { setQueuedPrompts([]); setQueuePausedByStop(false) }}
-                    style={{ padding: '1px 7px', borderRadius: 6, border: 'none', background: 'none', color: 'inherit', opacity: 0.7, cursor: 'pointer', fontSize: 11 }}
-                  >
-                    清空
-                  </button>
-                </span>
-              </div>
+            <ul className="cv3-queue-list">
               {queuedPrompts.map((item, idx) => (
-                <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '3px 6px', borderRadius: 6, background: 'rgba(0,0,0,0.22)' }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {idx + 1}. {item.text}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="移出待发队列"
-                    onClick={() => setQueuedPrompts((prev) => prev.filter((q) => q.id !== item.id))}
-                    style={{ background: 'none', border: 'none', color: 'inherit', opacity: 0.7, cursor: 'pointer', padding: '0 4px' }}
-                  >
-                    ×
+                <li key={item.id} className="cv3-queue-item">
+                  <span className="cv3-queue-index num">{idx + 1}</span>
+                  <span className="cv3-queue-text" title={item.text}>{item.text}</span>
+                  <span className="cv3-queue-meta">{queuePausedByStop ? '已暂停' : '本轮结束后发送'}</span>
+                  <button type="button" className="cv3-queue-x" aria-label="移除这条排队消息"
+                          onClick={() => setQueuedPrompts((prev) => prev.filter((q) => q.id !== item.id))}>
+                    <UiIcon icon={SemIcons.close} size="xs" />
                   </button>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       )}
@@ -384,6 +309,12 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
             disabled: pending || submitting || Boolean(creationRun),
             onSelect: () => setAttachments([]),
           }] : []),
+          ...(onCompact ? [{
+            id: 'compact-context',
+            label: compacting ? '正在压缩上下文…' : '压缩上下文',
+            disabled: !canCompact || compacting,
+            onSelect: onCompact,
+          }] : []),
         ]}
         /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
         placeholder={needsSession ? '先创建或选择对话，再写下制作需求…' : composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}
@@ -429,7 +360,8 @@ export function ConversationComposerSeat({ activeIsServer, activeThread, addFile
       {engineStatus && !sendError ? (
         <p className="cv3-compose-note" data-engine-status="" role="status">
           <UiIcon icon={SemIcons.warning} size="sm" />
-          <span>{engineStatus.name} {engineStatus.label}{engineStatus.note ? `：${engineStatus.note.replace(/[。.]$/, '')}` : ''}，暂时收不到回复</span>
+          {/* 原因里的配置键（如 xxx.enabled=false）对用户没有意义，只留在悬停全文里 */}
+          <span title={engineStatus.note ?? undefined}>{engineStatus.name} {engineStatus.label}{engineStatus.note ? `：${engineStatus.note.replace(/[（(][\w.-]+=[^）)]*[）)]/g, '').replace(/[。.]$/, '')}` : ''}，暂时收不到回复</span>
           {props.onOpenSettings ? (
             <button type="button" className="cv3-notice-btn" onClick={props.onOpenSettings}>去设置</button>
           ) : null}

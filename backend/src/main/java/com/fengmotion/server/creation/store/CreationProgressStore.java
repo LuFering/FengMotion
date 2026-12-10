@@ -278,9 +278,36 @@ public class CreationProgressStore {
         }
     }
 
+    /** 记录本轮最新 token 用量（每次请求覆盖 promptTokens，累加输入输出，供落库与上下文占用环显示）。 */
+    public void recordUsage(String projectId, String requestId, long inputTokens, long outputTokens,
+                            long cacheReadTokens, long cacheWriteTokens, long totalTokens) {
+        if (projectId == null || requestId == null) return;
+        Entry entry = active.get(projectId);
+        if (entry == null || !entry.requestId.equals(requestId)) return;
+        synchronized (entry) {
+            if (inputTokens >= 0) entry.sumInput = entry.sumInput < 0 ? inputTokens : entry.sumInput + inputTokens;
+            if (outputTokens >= 0) entry.sumOutput = entry.sumOutput < 0 ? outputTokens : entry.sumOutput + outputTokens;
+            if (cacheReadTokens >= 0) entry.sumCacheRead = entry.sumCacheRead < 0 ? cacheReadTokens : entry.sumCacheRead + cacheReadTokens;
+            if (cacheWriteTokens >= 0) entry.sumCacheWrite = entry.sumCacheWrite < 0 ? cacheWriteTokens : entry.sumCacheWrite + cacheWriteTokens;
+            if (totalTokens >= 0) entry.sumTotal = entry.sumTotal < 0 ? totalTokens : entry.sumTotal + totalTokens;
+            long prompt = Math.max(0L, inputTokens) + Math.max(0L, cacheReadTokens) + Math.max(0L, cacheWriteTokens);
+            if (prompt > 0) entry.lastPromptTokens = prompt;
+        }
+    }
+
+    /** 记录本轮当前模型的上下文窗口上限（分母）。 */
+    public void recordContextWindow(String projectId, String requestId, long contextWindow) {
+        if (projectId == null || requestId == null || contextWindow <= 0) return;
+        Entry entry = active.get(projectId);
+        if (entry == null || !entry.requestId.equals(requestId)) return;
+        synchronized (entry) {
+            entry.contextWindow = contextWindow;
+        }
+    }
+
     /**
      * Agent 跑完时调用：实时条目照旧移除，但这一轮的全文与思考/工具轨迹按 requestId 另存一份 ——
-     * Agent 结束后还要渲染（「正在渲染视频」），且落库助手回复时要保留思考与工具记录。
+     * Agent 结束后还要渲染（「正在渲染视频」），且落库助手回复时要保留思考、工具记录与上下文用量。
      */
     public void finish(String projectId, String requestId) {
         final String[] notifySession = new String[1];
@@ -288,14 +315,25 @@ public class CreationProgressStore {
             if (!entry.requestId.equals(requestId)) return entry;
             notifySession[0] = entry.sessionId;
             Snapshot snap = snapshotOf(entry);
+            Usage usage = usageOf(entry);
             if (!snap.text().isBlank()) finished.put(requestId, snap.text());
-            if (!snap.toolCalls().isEmpty() || !snap.reasoningSegments().isEmpty()) {
-                finishedTraces.put(requestId, new FinishedTrace(snap.toolCalls(), snap.reasoningSegments()));
+            if (!snap.toolCalls().isEmpty() || !snap.reasoningSegments().isEmpty() || usage != null) {
+                finishedTraces.put(requestId, new FinishedTrace(snap.toolCalls(), snap.reasoningSegments(), usage));
             }
             return null;
         });
         if (notifySession[0] != null) {
             emit(projectId, notifySession[0], StreamEvent.done(requestId));
+        }
+    }
+
+    private static Usage usageOf(Entry entry) {
+        synchronized (entry) {
+            if (entry.lastPromptTokens <= 0 && entry.sumInput < 0 && entry.sumOutput < 0 && entry.contextWindow <= 0) {
+                return null;
+            }
+            return new Usage(entry.lastPromptTokens, entry.contextWindow, entry.sumInput, entry.sumOutput,
+                    entry.sumCacheRead, entry.sumCacheWrite, entry.sumTotal);
         }
     }
 
@@ -401,6 +439,13 @@ public class CreationProgressStore {
         String activeToolArgs;
         String activeDiagnosticKind;
         String activeDiagnosticDetail;
+        long lastPromptTokens = -1;
+        long contextWindow = -1;
+        long sumInput = -1;
+        long sumOutput = -1;
+        long sumCacheRead = -1;
+        long sumCacheWrite = -1;
+        long sumTotal = -1;
         Entry(String sessionId, String requestId) { this.sessionId = sessionId; this.requestId = requestId; }
     }
 
@@ -411,7 +456,26 @@ public class CreationProgressStore {
 
     public record Diagnostic(String kind, String detail) { }
 
-    public record FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments) {
+    public record Usage(long promptTokens, long contextWindow, long inputTokens, long outputTokens,
+                        long cacheReadTokens, long cacheWriteTokens, long totalTokens) {
+        public com.fasterxml.jackson.databind.node.ObjectNode toJsonNode() {
+            var node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+            if (promptTokens > 0) node.put("promptTokens", promptTokens);
+            if (contextWindow > 0) node.put("contextWindow", contextWindow);
+            if (inputTokens >= 0) node.put("inputTokens", inputTokens);
+            if (outputTokens >= 0) node.put("outputTokens", outputTokens);
+            if (cacheReadTokens >= 0) node.put("cacheReadTokens", cacheReadTokens);
+            if (cacheWriteTokens >= 0) node.put("cacheWriteTokens", cacheWriteTokens);
+            if (totalTokens >= 0) node.put("totalTokens", totalTokens);
+            return node;
+        }
+    }
+
+    public record FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments, Usage usage) {
+        public FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments) {
+            this(toolCalls, reasoningSegments, null);
+        }
+
         public String combinedReasoning() {
             if (reasoningSegments == null || reasoningSegments.isEmpty()) return null;
             StringBuilder sb = new StringBuilder();
@@ -436,7 +500,7 @@ public class CreationProgressStore {
             List<ReasoningSegment> normalizedSegments = reasoningSegments == null ? List.of() : reasoningSegments.stream()
                     .map(s -> new ReasoningSegment(s.text(), 0, s.order()))
                     .toList();
-            return new FinishedTrace(normalizedTools, normalizedSegments);
+            return new FinishedTrace(normalizedTools, normalizedSegments, usage);
         }
 
         /**
@@ -453,7 +517,7 @@ public class CreationProgressStore {
                     .map(s -> new ReasoningSegment(s.text(),
                             Math.min(Math.max(0, s.textOffset()), limit), s.order()))
                     .toList();
-            return new FinishedTrace(normalizedTools, normalizedSegments);
+            return new FinishedTrace(normalizedTools, normalizedSegments, usage);
         }
     }
 

@@ -48,6 +48,10 @@ test('成片卡失败态用白话原因与对应重试按钮；jobToTurn 结论�
   assert.match(card, /describeFailure\(outcome\.reason, outcome\.errorCode, outcome\.draftKept\)/)
   assert.match(card, /\{failure\.retryLabel\}/)
   assert.match(card, /data-failure=\{failure\.kind\}/)
+  assert.match(card, /className="rc rc-inline" data-kind="failed"/)
+  assert.doesNotMatch(card, /这一轮没有出片：/)
+  const aiBlock = src('features/chat/components/conversation/AiMessageBlock.tsx')
+  assert.match(aiBlock, /outcome\?\.kind !== 'failed'/, '已有停止/失败内联行时不再上方重复叠一枚已停止标记')
   const job = { requestId: 'r', sessionId: 's', userMessageId: 'u', phase: 'failed', state: 'failed', error: '渲染超时', createdAt: '2026-11-27T00:00:00Z' }
   /* 旧后端没有 errorCode / draftKept：结论形状不变，界面退回按原文判定 */
   assert.deepEqual(turn.jobToTurn(job).outcome, { kind: 'failed', reason: '渲染超时' })

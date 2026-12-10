@@ -565,9 +565,14 @@ public class ProjectCreationService {
     }
 
     static final String EDITED_MESSAGE = "工作稿已修改，确认满意后再出片。";
-    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮仅修改工作稿。不要执行渲染、出片或登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。";
+    /* 只禁出片与登记版本；截几张关键帧亲眼看画面是自检，不算出片（实测一律禁渲染时模型全程盲画，断颈、穿模都没发现）。 */
+    static final String DRAFT_WORKFLOW_NOTE = "\n\n本轮仅修改工作稿。不要出片、不要登记版本；保存源码后说明改动，用户将通过实时预览审阅并显式出片。"
+            + "截关键帧自检不算出片：照常用 AGENTS.md 给的截帧命令截几张关键帧，亲眼看过画面、修掉穿帮再交付。";
 
     private record SavedReply(boolean saved, String messageId) { }
+
+    /** 本线程当前这一轮 Agent 的用时（毫秒），供写回复结论时带上；每轮开始前清空。 */
+    private static final ThreadLocal<Long> TURN_ELAPSED = new ThreadLocal<>();
 
     /** 「继续」「可以」「按推荐做」这类推进话术：不是纠正，记进去会被模型按「较新纠正优先」误读。 */
     private static final java.util.regex.Pattern ACKNOWLEDGEMENT = java.util.regex.Pattern.compile(
@@ -602,10 +607,16 @@ public class ProjectCreationService {
         if (sessionId == null || sessionId.isBlank() || reply == null || reply.isBlank()) {
             return new SavedReply(false, null);
         }
+        /* 这一轮真实用时（Agent 开始到结束）：对话里过程折成一行「用时 N 分」时用；拿不到就不写，前端只显示动作数。 */
+        Long elapsed = TURN_ELAPSED.get();
+        if (elapsed != null && elapsed > 0 && render instanceof com.fasterxml.jackson.databind.node.ObjectNode obj && !obj.has("elapsedMs")) {
+            obj.put("elapsedMs", elapsed);
+        }
         try {
             JsonNode toolCalls = null;
             String reasoning = null;
             JsonNode reasoningSegments = null;
+            JsonNode usage = null;
             if (progressStore != null && requestId != null && !requestId.isBlank()) {
                 var rawTrace = progressStore.peekFinishedTrace(requestId);
                 if (rawTrace != null) {
@@ -617,10 +628,14 @@ public class ProjectCreationService {
                     if (trace.reasoningSegments() != null && !trace.reasoningSegments().isEmpty()) {
                         reasoningSegments = TRACE_JSON.valueToTree(trace.reasoningSegments());
                     }
+                    if (trace.usage() != null) {
+                        var u = trace.usage().toJsonNode();
+                        if (!u.isEmpty()) usage = u;
+                    }
                 }
             }
             String messageId = sessionAccess.saveReplyReturningId(sessionId, userMessageId, requestId, reply, render,
-                    toolCalls, reasoning, reasoningSegments);
+                    toolCalls, reasoning, reasoningSegments, usage);
             log.info("已自动将创作助手回复持久化到服务端会话：sessionId={}, taskId={}, messageId={}",
                     sessionId, userMessageId, messageId);
             return new SavedReply(true, messageId);
@@ -747,6 +762,7 @@ public class ProjectCreationService {
             creationTasks.updatePhase(requestId, "analyzing");
         }
         String reply = null;
+        TURN_ELAPSED.remove();
         try {
             var sourceRequest = (nonRenderMode ? draftRequest : new CreateRequest(intent, references, previewImage,
                     null, null, requestId, sessionId, userMessageId, selection == null ? null : selection.harness(),
@@ -759,6 +775,7 @@ public class ProjectCreationService {
                     : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
                             nonRenderMode ? null : filmRenders::readMeta, nonRenderMode ? null : filmRenders::probeRenderable);
             reply = agentResult.reply();
+            TURN_ELAPSED.set(agentResult.elapsedMs());
             if (askOnly) {
                 JsonNode skipped = renderConclusion("skipped", null, null, "只提问，未修改工程");
                 var savedReply = recordAssistantReply(sessionId, userMessageId, requestId, reply, skipped);
@@ -771,7 +788,11 @@ public class ProjectCreationService {
                         resources.resolved(), null, 0, List.of(), agentResult.skill(), savedReply.messageId());
             }
             // 新项目尚无入口也能正常追问；先判断是否改动，再校验可渲染性。
-            if (endsAsAskRound(agentResult, draftOnly)) {
+            // 若技能停点（awaiting_user）且本轮已真实改动了可预览工作稿（changed && hasEntry），
+            // 则不进自动渲染，但按 EDITED 结案，避免前端误报「本轮没有改动工程」。
+            boolean editedAwaitingDecision = agentResult.awaitingSkillDecision()
+                    && agentResult.changed() && agentResult.hasEntry();
+            if (endsAsAskRound(agentResult, draftOnly) && !editedAwaitingDecision) {
                 /* 只提问（或只做了方向样张）：样张挂在会话消息的结论上，刷新后照样显示；没有样张不写结论。 */
                 JsonNode asked = withSkill(sketchConclusion(agentResult.sketches(), requestId), agentResult.skill());
                 var savedReply = recordAssistantReply(sessionId, userMessageId, requestId, reply, asked);
@@ -784,7 +805,7 @@ public class ProjectCreationService {
                         resources.resolved(), null, agentResult.stillsUsed(), agentResult.sketches(), agentResult.skill(), savedReply.messageId());
             }
 
-            if (draftOnly) {
+            if (draftOnly || editedAwaitingDecision) {
                 JsonNode conclusion = renderConclusion(CreateOutcome.EDITED, null, null, EDITED_MESSAGE);
                 if (!agentResult.sketches().isEmpty() && conclusion instanceof com.fasterxml.jackson.databind.node.ObjectNode obj) {
                     obj.put("requestId", requestId);

@@ -59,4 +59,27 @@ class SkillStepProgressTest {
   var ok = SkillStepProgress.validate(root, integration);
   assertEquals("s1-listen", ok.path("stepId").asText());
  }
+
+ @Test void naturalModeExpandsDirectoryArtifactsAndSkipsMissingWithoutDroppingProgress() throws Exception {
+  var spec = json.readTree("{\"steps\":[{\"id\":\"s5-sketches\",\"title\":\"先出草图\",\"checkpoint\":true}]}");
+  var integration = new SkillIntegration("skill", 6, "checked", null, spec, List.of(), true, null);
+  Files.createDirectories(root.resolve(".fengmotion"));
+  Files.createDirectories(root.resolve("sketches"));
+  Files.writeString(root.resolve("storyboard.png"), "png");
+  Files.writeString(root.resolve("sketches/01.png"), "p1");
+  Files.writeString(root.resolve("sketches/02.png"), "p2");
+  Files.writeString(root.resolve(".fengmotion/skill-progress.json"),
+    "{\"integrationRevision\":6,\"stepId\":\"s5-sketches\",\"state\":\"awaiting_user\",\"artifacts\":[\"storyboard.png\",\"sketches/\",\"missing.json\"]}");
+
+  var validated = SkillStepProgress.validate(root, integration, false);
+  assertNotNull(validated);
+  assertEquals("s5-sketches", validated.path("stepId").asText());
+  assertEquals("awaiting_user", validated.path("state").asText());
+  var artifacts = new java.util.ArrayList<String>();
+  validated.path("artifacts").forEach(n -> artifacts.add(n.asText()));
+  assertTrue(artifacts.contains("storyboard.png"));
+  assertTrue(artifacts.contains("sketches/01.png"));
+  assertTrue(artifacts.contains("sketches/02.png"));
+  assertFalse(artifacts.contains("missing.json"));
+ }
 }

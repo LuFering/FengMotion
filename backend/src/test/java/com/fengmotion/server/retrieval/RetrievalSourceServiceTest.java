@@ -232,6 +232,39 @@ class RetrievalSourceServiceTest {
     }
 
     @Test
+    @DisplayName("lemo 风格清单聚焦当前风格 demo 与导演/动画工艺文档，且支持直接读取 guide-director / guide-technique")
+    void focusesLemoManifestAndReadsRootCraftGuides() throws IOException {
+        write(capabilities, "lemo-opuscar/DIRECTOR.md", "# Director Craft\n多平面视差运镜与介质内转场。\n");
+        write(capabilities, "lemo-opuscar/TECHNIQUE.md", "# Technique Craft\n2.5D 关节骨骼与 0.2s 动作条自检。\n");
+        write(capabilities, "lemo-opuscar/core/camera.js", "export const cam = () => {};\n");
+        write(capabilities, "lemo-opuscar/styles/cel-anime-80s/STYLE.md", "# 80s Cel Anime\n雨夜赛璐璐。\n");
+        write(capabilities, "lemo-opuscar/styles/cel-anime-80s/style.json", "{\"num\":\"27\"}");
+        write(capabilities, "lemo-opuscar/styles/cel-anime-80s/demo/cel.js", "export function drawCel() {}\n");
+        write(capabilities, "lemo-opuscar/styles/unrelated-style/STYLE.md", "# Other\n");
+        write(capabilities, "lemo-opuscar/styles/unrelated-style/demo/other.js", "export const x = 1;\n");
+
+        RetrievalSourceService.SourceView style = service.read("capability", "lemo:cel-anime-80s", null, 0);
+        List<String> paths = style.files().stream().map(RetrievalSourceService.FileItem::path).toList();
+        assertEquals("styles/cel-anime-80s/STYLE.md", paths.get(0));
+        assertTrue(paths.contains("styles/cel-anime-80s/demo/cel.js"));
+        assertTrue(paths.contains("DIRECTOR.md"));
+        assertTrue(paths.contains("TECHNIQUE.md"));
+        assertTrue(paths.contains("core/camera.js"));
+        assertFalse(paths.contains("styles/unrelated-style/demo/other.js"), "清单不应被其他无关风格文件淹没");
+        assertTrue(paths.indexOf("styles/cel-anime-80s/demo/cel.js") < paths.indexOf("DIRECTOR.md"));
+        assertTrue(paths.indexOf("DIRECTOR.md") < paths.indexOf("core/camera.js"));
+
+        RetrievalSourceService.SourceView director = service.read("capability", "lemo:guide-director", null, 0);
+        assertEquals("DIRECTOR.md", director.entryPath());
+        assertTrue(director.content().contains("多平面视差运镜"));
+        assertFalse(director.files().stream().anyMatch(f -> f.path().startsWith("styles/")));
+
+        RetrievalSourceService.SourceView technique = service.read("capability", "lemo:guide-technique", null, 0);
+        assertEquals("TECHNIQUE.md", technique.entryPath());
+        assertTrue(technique.content().contains("2.5D 关节骨骼"));
+    }
+
+    @Test
     @DisplayName("legacy shotcraft：:stem → 同名 md；scene：:component → 同名 tsx")
     void mapsLegacyShotcraftAndScene() throws IOException {
         write(capabilities, "video-shotcraft/references/shots/camera/dolly-zoom.md", "---\ntitle: 多莉变焦\n---\n");

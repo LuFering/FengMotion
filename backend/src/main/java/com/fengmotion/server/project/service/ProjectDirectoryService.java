@@ -175,7 +175,7 @@ public class ProjectDirectoryService {
      * 只升级带标记的文件：用户改过的指引属于他的创作资产，
      * 框架无权覆盖 —— 那会把他写下的项目约定悄悄冲掉。</p>
      */
-    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v23 -->";
+    static final String GENERATED_MARKER = "<!-- fengmotion:agent-guide:v32 -->";
 
     /**
      * 原生网页技能项目的指引标记（紧跟在版本标记之后）。
@@ -371,11 +371,11 @@ public class ProjectDirectoryService {
                 %s
                 ```
 
-                  它生成 `src/native/<主题>/NativeScene.tsx`（`<NativeFilm src="native/<主题>/index.html" ... />` 包装，HTML 内音频静音、母带用 `<Audio src={staticFile('uploads/<音频>')} />` 挂在根 Composition）；再写 `src/index.tsx` 注册渲染它的 Composition，并让 `film.config.json` 的 `entry` / `compositionId` 与之一致。页面导出 `window.fengmotionTimeline` 时工作台会展示时间轴；iframe 只开 `allow-scripts`。
+                  它生成 `src/native/<主题>/NativeScene.tsx`（`<NativeFilm src="native/<主题>/index.html" ... />` 包装，HTML 内音频静音、母带用 `<Audio src={staticFile('uploads/<音频>')} />` 挂在根 Composition）；再写 `src/index.tsx` 注册渲染它的 Composition，并让 `film.config.json` 的 `entry` / `compositionId` 与之一致。可选导出 `window.fengmotionTimeline` 供工作台展示分段轨道（省略则用默认整片轨），标准结构为 `{ schemaVersion: 1, timeUnit: 'seconds', durationSeconds: <总秒数>, tracks: [{ id, name, clips: [{ id, name, kind: 'shape'|'text'|'audio'|'image'|'video', start, duration }] }] }`；iframe 只开 `allow-scripts`。
 
                 ## 出片与回复
 
-                - 正式出片由用户在工作台发起、**由后端渲染你的工程**；不要自己调用平台渲染接口或登记版本（技能自带的出图、试片与自检脚本照常可用）。
+                - 不要自己调用平台渲染接口或登记版本；技能自身的出图、试片、渲染成片与自检脚本照常按 `SKILL.md` 执行。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
                 """.formatted(QUESTION_FORM_EXAMPLE, com.fengmotion.server.harness.client.DshNarration.guideSection(),
                 nativeDriverAdapterCommand(runtime));
@@ -399,6 +399,7 @@ public class ProjectDirectoryService {
 
                 %s
                 - 可选做 2–3 张方向样张放 `sketches/01/`（用 `%s` 出图并写 `sketches/01/sketches.json`）；没生成 `sketches.json` 时不要在回复里提样张。
+                - 长片或高视觉要求的叙事片，方向确认后可先精做 1–2 张代表整片水准的英雄帧（Lookdev，写进 `sketches/01/` 并用 `view_image` 反复打磨光影、质感与画风），等用户看图满意后再沿同一视觉底座铺开全片，避免单轮一口气盲铺整片。
 
                 ## 技能与原生页面优先原则
 
@@ -409,12 +410,13 @@ public class ProjectDirectoryService {
                 %s
                 ```
 
-                  用 `<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />` 包装，导出 `window.fengmotionTimeline` 供时间轴展示；iframe 保持只开 `allow-scripts`；最终母带音频统一在根 Composition 用 `<Audio src={staticFile('uploads/<音频>')} />` 挂载。
+                  用 `<NativeFilm src="native/<主题>/index.html" timeUnit="seconds" />` 包装；可选导出 `window.fengmotionTimeline`（结构 `{ schemaVersion: 1, timeUnit: 'seconds', durationSeconds: <总秒数>, tracks: [{ id, name, clips: [{ id, name, kind: 'shape'|'text'|'audio'|'image'|'video', start, duration }] }] }`）供时间轴展示；iframe 保持只开 `allow-scripts`；最终母带音频统一在根 Composition 用 `<Audio src={staticFile('uploads/<音频>')} />` 挂载。
 
                 %s
                 ## 工程结构与组件（Remotion 路径）
 
-                - 依赖（`remotion` / `react` / `@fengmotion/kit`）由共享运行时提供，**不要**执行 `npm install` 或在项目里建 `node_modules`。
+                - 依赖（`remotion` / `react` / `@fengmotion/kit` / `three` / `simplex-noise` / `roughjs` / `gsap`）由共享运行时提供，**不要**执行 `npm install` 或在项目里建 `node_modules`。需要光影泛光、湿街倒影、景深粒子或手绘笔触时，可直接用 `<canvas>`（Canvas 2D / `three` WebGL 着色器，初始化 `WebGLRenderer` 时开启 `preserveDrawingBuffer: true`）、`roughjs`、`simplex-noise` 与 SVG 组合绘制，不必局限于纯 SVG。
+                - **组件与视觉工具按需选用**：`@fengmotion/kit` 提供数据/排版/转场组件（`CountUp`、`BarChart`、`LineChart`、`TextReveal`、`StaggerIn`、`FeatureCard`、`LogoReveal`、`SceneSequence`、`SafeArea`、`CenterGrid`）、2D 光学后处理（`<FilmPostCanvas>`）、80s 赛璐璐动画引擎（`cel80`，工艺详见 kit 目录 `CEL80.md`）与真 3D 电影原语（`createCinema3DEngine`、`createCinema3DPost`，工艺详见 kit 目录 `CINEMA3D.md`），源码只读参考：`%s`；需要风格配方或镜头技法时可通过 `library.mjs` 按需检索 `lemo:*` 等能力库。
                 - 新建 Remotion 项目尚无 `src/` 时先跑起步命令：
 
                 ```bash
@@ -422,11 +424,10 @@ public class ProjectDirectoryService {
                 ```
 
                   写完真实画面后删掉 `src/Scene.tsx` 首行的 `fengmotion:starter-placeholder`，确保 `film.config.json` 与 `src/index.tsx` 注册的 `compositionId` 和尺寸/帧率一致。
-                - 数据、数字、Logo、卡片、多镜头转场优先复用 `@fengmotion/kit`（`CountUp`、`BarChart`、`LineChart`、`TextReveal`、`StaggerIn`、`FeatureCard`、`LogoReveal`、`SceneSequence`、`SafeArea`、`CenterGrid`），源码只读参考：`%s`。
 
                 ## 截帧自检与质量底线
 
-                - 交付前至少截关键帧亲眼核对，确保无报错、无黑屏、无字幕重叠/裁切：
+                - 交付前至少截关键帧亲眼核对，确保无报错、无黑屏、无字幕重叠/裁切；叙事与角色镜头还应抽查核心动作段的短间隔连续帧（如 0.2s–0.4s 动作条），确认角色动作、视差位移与镜头衔接真实在演而非静态幻灯片：
 
                 ```bash
                 %s
@@ -446,10 +447,10 @@ public class ProjectDirectoryService {
 
                 ## 出片与回复
 
-                - `POST "$FENGMOTION_API_URL/projects/%s/renders"` 仅用于纯场景 props 兜底（只能出「字幕卡」）；真正作品由你在项目目录写完源码与 `film.config.json`，**由后端渲染你的工程**（无需自己调渲染接口）。
+                - `POST "$FENGMOTION_API_URL/projects/%s/renders"` 仅用于纯场景 props 兜底（只能出「字幕卡」）；真正作品由你在项目目录写完源码、`film.config.json` 并完成 `--stills` 截帧自检后结束本轮，**由后端渲染你的工程**（无需自己调渲染接口，也不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4，否则会与平台正式出片重复耗时）。
                 - 最终回复面向创作者，用简洁画面语言说明做了什么、改了什么，不暴露内部脚本/校验/文件路径等工程细节。
                 """.formatted(QUESTION_FORM_EXAMPLE, sketchesCommand(runtime), nativeAdapterCommand(runtime), com.fengmotion.server.harness.client.DshNarration.guideSection(),
-                starterCommand(runtime), kitSourceDir(runtime), stillsCommand(runtime),
+                kitSourceDir(runtime), starterCommand(runtime), stillsCommand(runtime),
                 effectiveWorkflowDir(runtime.workflowDir()), projectId);
     }
 

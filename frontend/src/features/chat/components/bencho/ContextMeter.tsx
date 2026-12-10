@@ -119,15 +119,26 @@ export function ContextMeter({
   style = "Bar",
   /* the five hues, or strengths of the ink */
   colour = "Colour",
+  /* 真实手动压缩入口（接入后端 /compact 接口后展示） */
+  onCompact,
+  compacting = false,
+  canCompact = true,
+  /* 模型窗口上限是否已知（自定义代理模型常返回 null，为 false 时不伪造分母） */
+  windowKnown = true,
+  /* 是否已有实测 token 数据（老会话尚未记录 usage 时为 false，显示「—」并仍保留压缩按钮） */
+  hasData = true,
 }: {
   kinds: Kind[];
   windowK?: number;
   chatCompactK?: number;
   style?: MeterStyle;
   colour?: "Colour" | "Mono";
+  onCompact?: () => void;
+  compacting?: boolean;
+  canCompact?: boolean;
+  windowKnown?: boolean;
+  hasData?: boolean;
 }) {
-  /* 原版的「Compact」只是本地演示动画，并不会真的压缩对话；
-     本产品没有接压缩接口，按钮已去掉，压缩态恒为关（保留算式，接上接口时再打开） */
   const compact = false;
   const [hot, setHot] = useState<string | null>(null);
 
@@ -172,13 +183,38 @@ export function ContextMeter({
     >
       <div className="ctx-head">
         <span className="ctx-title">上下文</span>
+        {onCompact ? (
+          <button
+            type="button"
+            className="ctx-act"
+            disabled={compacting || !canCompact}
+            onClick={onCompact}
+            title="压缩早期对话历史，释放上下文空间"
+          >
+            {compacting ? "压缩中…" : "压缩"}
+          </button>
+        ) : null}
       </div>
       <div className="ctx-figure" aria-live="polite">
         <span className="ctx-num">
-          <span className="ctx-sr">{fmt(target)}</span>
-          <Roll text={fmt(target)} up={rollUp} />
+          {hasData ? (
+            <>
+              <span className="ctx-sr">{fmt(target)}</span>
+              <Roll text={fmt(target)} up={rollUp} />
+            </>
+          ) : (
+            <span>—</span>
+          )}
         </span>
-        <span className="ctx-of">{hotKind >= 0 ? kinds[hotKind].name : `/ ${windowK}K`}</span>
+        <span className="ctx-of">
+          {!hasData
+            ? "等待本轮记录水位"
+            : hotKind >= 0
+              ? kinds[hotKind].name
+              : windowKnown
+                ? `/ ${windowK}K`
+                : "已用上下文"}
+        </span>
       </div>
       {style === "Bar" ? (
         /* the bar: one segment per kind, as wide as its share, and the

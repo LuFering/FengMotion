@@ -393,14 +393,21 @@ public class CreationJobs implements ProjectCreationActivity {
         return ahead;
     }
     /**
-     * 这一轮的一张方向样张（PNG）。先校验任务属于该项目，再按「任务 + 样张 id」读，不接受路径。
-     * 任务结束后照样可读（样张存在项目 .fengmotion/sketches 下，不随工作副本删除）。
+     * 这一轮的一张方向样张（兼容旧调用方）。
      */
     public Optional<byte[]> sketchImage(String projectId, String id, String sketchId) {
+        return sketchImageData(projectId, id, sketchId).map(SketchCollector.ImageData::bytes);
+    }
+
+    /**
+     * 这一轮的一张方向样张及真实 MIME（PNG / JPEG / WebP）。先校验任务属于该项目，再按「任务 + 样张 id」读，不接受路径。
+     * 任务结束后照样可读（样张存在项目 .fengmotion/sketches 下，不随工作副本删除）。
+     */
+    public Optional<SketchCollector.ImageData> sketchImageData(String projectId, String id, String sketchId) {
         get(projectId, id);
         var project = projects.findById(projectId).orElse(null);
         if (project == null || project.rootPath() == null || project.rootPath().isBlank()) return Optional.empty();
-        return SketchCollector.read(java.nio.file.Path.of(project.rootPath()).toAbsolutePath().normalize(), id, sketchId);
+        return SketchCollector.readImage(java.nio.file.Path.of(project.rootPath()).toAbsolutePath().normalize(), id, sketchId);
     }
     /**
      * 运行中插话：把用户的一句话直接插进正在执行的引擎回合（对齐 T3 Code steerTurn）。

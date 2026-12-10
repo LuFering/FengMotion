@@ -7,7 +7,8 @@ import { createRemotionRuntimePackage } from './prepare-backend-resources.mjs'
 
 // 原生 React/GSAP 构建入口、产品组件和 CSS 的直接依赖；不靠开发机父目录偶然解析。
 const NATIVE_BUILD_IMPORTS = [
-  'esbuild', 'react', 'react-dom', 'gsap', '@tailwindcss/node', '@tailwindcss/oxide',
+  'esbuild', 'react', 'react-dom', 'gsap', 'three', 'simplex-noise', 'roughjs',
+  '@tailwindcss/node', '@tailwindcss/oxide',
   '@untitledui/icons', 'class-variance-authority', 'cn', 'media-icons', 'radix-ui',
   'tailwindcss', 'tw-animate-css', 'shadcn', '@fontsource-variable/geist',
 ]

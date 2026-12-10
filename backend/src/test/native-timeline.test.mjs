@@ -5,7 +5,7 @@ import {mkdtemp, mkdir, readFile, writeFile} from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
-import {parseNativeTimeline, nativeTimelineRows} from '../../remotion/kit/v2/native-timeline.ts'
+import {parseNativeTimeline, resolveNativeTimeline, nativeTimelineRows} from '../../remotion/kit/v2/native-timeline.ts'
 import {resolveNodeModules} from '../../remotion/render-shared.mjs'
 
 const metadata = {schemaVersion: 1, timeUnit: 'seconds', durationSeconds: 2, tracks: [
@@ -37,6 +37,33 @@ test('missing metadata creates a full native picture; invalid or mismatched meta
   bad.tracks[0].clips[1].start = .75
   bad.tracks[0].clips[1].id = 'one'
   assert.throws(() => parseNativeTimeline(bad, 2, 12), /元数据无效/)
+})
+
+test('resolveNativeTimeline normalizes common shorthand and falls back cleanly on invalid metadata', () => {
+  const shorthand = {
+    duration: 250.066667,
+    tracks: [
+      {name: '已制作：原开场与街角连续表演', clips: [
+        {id: 'S01', start: 0, end: 18.6, label: 'S01'},
+        {id: 'S02', start: 18.6, end: 28.45, label: 'S02'},
+      ]},
+      {name: '后续构图', clips: [
+        {id: 'S08', start: 74.0, end: 250.066667, label: 'S08'},
+      ]},
+    ],
+  }
+  const ok = resolveNativeTimeline(shorthand, 7502 / 30, 30)
+  assert.equal(ok.warning, null)
+  assert.ok(ok.timeline)
+  assert.equal(ok.timeline.tracks.length, 2)
+  assert.equal(ok.timeline.tracks[0].id, 'track-1')
+  assert.equal(ok.timeline.tracks[0].clips[0].name, 'S01')
+  assert.equal(ok.timeline.tracks[0].clips[0].kind, 'shape')
+  assert.ok(Math.abs(ok.timeline.tracks[0].clips[0].duration - 18.6) < 0.0001)
+
+  const invalid = resolveNativeTimeline({timeUnit: 'milliseconds', tracks: []}, 2, 12)
+  assert.equal(invalid.timeline, null)
+  assert.match(invalid.warning ?? '', /元数据无效/)
 })
 
 /**

@@ -38,6 +38,8 @@ import { FILM_FPS } from '@/demo/timeline'
 import { useMediaPlaying } from '@/features/workbench/hooks/stage/useMediaPlaying'
 import { nativeTimelineForWorktree } from '@/features/workbench/model/nativeTimelineIdentity'
 import { useProjectTracks } from '@/features/workbench/hooks/projectTracks'
+import { useAwaitingSketch } from '@/features/workbench/hooks/stage/useAwaitingSketch'
+import { sketchChoiceMessage } from '@/features/chat/model/sketchChoice'
 
 /* 没有任何轨道来源时的空集合：共享引用，避免每次渲染都给时间线一个新数组。 */
 const NO_TRACKS: ReturnType<typeof useProjectTracks>['tracks'] = []
@@ -128,6 +130,8 @@ export interface WorkbenchMonitorProps {
  * 以及提示、进行中任务和问题列表。
  */
 export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, clearTimeRange, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewSource, previewTime, projectTask, range, realModifyBusy, realRenderBusy, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectSideTab, selectTimeRange, selectedVisual, sequenceManifest, sequenceMovePending, setAgentReply, setBottomTab, setFilmRenderError, setFocusChatKey, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setSequenceMovePending, setTargetReference, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview }: WorkbenchMonitorProps) {
+  /* 上一轮停在样图确认点：画面区直接放大这张图（只看本项目最新一轮；对话里选过就消失） */
+  const awaitingSketch = useAwaitingSketch(projectId, null, chat.messages)
   const { height: timelineHeight, containerRef: monitorRef, handle: splitHandle } = useTimelineSplit(projectId)
   /* 创作任务在跑：计时与实时活动用后端共享流（无论从对话页还是工作台发起都能同步），
      主预览空态与实时画面上方都实时反映当前制作进度。 */
@@ -226,7 +230,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
     return () => media.removeEventListener('play', onPlay)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewMediaRef, tl?.meta, viewKey])
-  /* 实时：时间线播放键走这里（实时画面的播放只经它和外壳，外壳不回报「按下播放」这一动作） */
+  /* 实时：时间线播放键与空格键走这里（实时画面的播放只经它和外壳，外壳不回报「按下播放」这一动作） */
   const toggleLive = () => {
     if (!tl) return
     const at = autoAt.current
@@ -234,6 +238,22 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
     if (!tl.playing && at?.key === viewKey && rewindOnPlay(tl.time, at.t)) { tl.seekFrame(0); tl.play(); return }
     tl.toggle()
   }
+  const toggleLiveRef = useRef(toggleLive)
+  useEffect(() => { toggleLiveRef.current = toggleLive })
+  /* 空格键切换实时草稿播放：焦点在输入框/按钮/滑块里时不抢（与成片模式 useElementInspector 同规则） */
+  useEffect(() => {
+    if (!tl?.meta) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+      const editing = e.composedPath().some((node) => node instanceof HTMLElement
+        && (node.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(node.tagName) || node.getAttribute('role') === 'slider'))
+      if (editing) return
+      e.preventDefault()
+      toggleLiveRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tl?.meta])
   /* 出片后新版本从 0 自动播放（R6-G1）：顶栏「出片」、对话里的出片都会广播 project-rendered；
      等这一版成了当前画面再播。实时模式发 seek(0) + play，2.5 秒内没进入播放就提示手动播放；
      成片模式先有声播放，被浏览器拦下（无用户手势）就静音重试并提示开声音，仍被拦则提示点播放键。 */
@@ -286,7 +306,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
       ? () => void cancelCreationTurn(projectId, creation.requestId)
       : null
   const monitorStatus: MonitorStatus | null = runningLabel
-    ? { kind: 'running', label: runningLabel, startedAt: statusStartedAt, onStop: stopRunning }
+    ? { kind: 'running', label: runningLabel, startedAt: statusStartedAt, onStop: stopRunning, steps: creation?.liveActivity?.toolCount ?? null }
     : filmRenderError
       ? { kind: 'failed', label: '出片失败', detail: filmRenderError.slice(0, 300), onDismiss: () => setFilmRenderError('') }
       : null
@@ -301,6 +321,9 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
         progressFrames={progressFrames}
         liveActivity={creation?.liveActivity ?? null}
         creationRunning={Boolean(creation)}
+        awaitingSketch={awaitingSketch}
+        onChooseSketch={(sketch) => { void submit(sketchChoiceMessage(sketch.id, sketch.label)) }}
+        onOtherDirection={focusFeedback}
         preferLiveWhileMaking={preferLiveWhileMaking}
         onPreferLiveWhileMaking={(prefer) => setPreferLiveReqId(prefer ? activeMakingKey : null)}
         runStartedAt={statusStartedAt}
@@ -352,7 +375,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
         usedResources={usedResources}
         viewedPreview={viewedPreview}
       />
-      {viewedPreview?.media === 'video' && <>
+      {(viewedPreview?.media === 'video' || Boolean(tl?.meta)) && <>
       {/* 画面与时间线的分隔条：上下拖动分高度，双击回到自动 */}
       <div className="fw-tl-split" role="separator" aria-orientation="horizontal" aria-label="调整时间线高度" tabIndex={0}
            data-sized={timelineHeight !== null || undefined} {...splitHandle} />
@@ -376,7 +399,7 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
             }}
         filmMediaRef={tl?.meta ? undefined : previewMediaRef}
         filmPlaying={!tl?.meta && filmPlaying}
-        key={viewedPreview.id} videoUrl={viewedPreview.file}
+        key={viewedPreview?.id ?? 'live'} videoUrl={viewedPreview?.file ?? ''}
         duration={tl?.meta ? tl.duration : previewDuration} currentTime={tl ? tl.time : previewTime} span={range.span}
         fps={tl?.meta ? tl.fps : timelineFps}
         /* 实时模式的轨道来自运行中的片段登记（和出片时采集的是同一套），一定属于当前源码 */
@@ -476,8 +499,9 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
         onPendingAccept={() => {
           if (!sequenceMovePending) return
           const request = sequenceMovePending
+          const maxDur = tl?.meta ? tl.duration : previewDuration
           const span = 'item' in request
-            ? { start: request.item.start, end: Math.min(previewDuration, request.item.start + request.item.duration) }
+            ? { start: request.item.start, end: Math.min(maxDur, request.item.start + request.item.duration) }
             : null
           void (span && span.end > span.start ? submitRealModify(request.brief, span) : submit(request.brief))
             .then((ok) => { if (ok) setSequenceMovePending((current) => current === request ? null : current) })
@@ -540,33 +564,24 @@ export function WorkbenchMonitor({ onStopTask, projectId, inspector, live, askAi
 }
 
 function formatMonitorCreationStatus(activity: ActiveCreationLiveActivity | null | undefined): string {
-  if (!activity) return '正在执行制作'
-  let action = creationPhaseLabel(activity.phase)
+  /* 一行只说「现在在做什么」；步数和耗时由状态行另列，叙述原文在左栏对话里，不往这一行里塞 */
+  if (!activity) return '正在制作'
   if (activity.activeActivity === 'tool' && activity.activeToolName) {
     const n = activity.activeToolName.toLowerCase()
-    if (n === 'read_image' || n === 'imageview' || n === 'view_image') action = '正在审看生成的画面'
-    else if (n === 'write' || n === 'edit' || n === 'filechange' || n === 'apply_patch') action = '正在编写工程源码'
-    else if (n === 'read') action = '正在读取技能与工程文件'
-    else if (n === 'bash' || n === 'commandexecution' || n === 'shell') action = '正在运行分析或出图命令'
-    else if (n === 'web_search' || n === 'web_fetch' || n === 'websearch') action = '正在检索参考资料'
-    else if (n === 'plan') action = '正在制定执行计划'
-    else if (n === 'imagegeneration') action = '正在生成视觉参考'
-    else action = `正在调用 ${activity.activeToolName}`
-  } else if (activity.activeActivity === 'diagnostic') {
+    if (n === 'read_image' || n === 'imageview' || n === 'view_image') return '正在审看画面'
+    if (n === 'write' || n === 'edit' || n === 'filechange' || n === 'apply_patch') return '正在写画面代码'
+    if (n === 'read') return '正在读技能与工程文件'
+    if (n === 'bash' || n === 'commandexecution' || n === 'shell') return '正在运行出图或分析命令'
+    if (n === 'web_search' || n === 'web_fetch' || n === 'websearch') return '正在查参考资料'
+    if (n === 'plan') return '正在整理计划'
+    if (n === 'imagegeneration') return '正在生成参考图'
+    return `正在调用 ${activity.activeToolName}`
+  }
+  if (activity.activeActivity === 'diagnostic') {
     const d = activity.activeDiagnosticDetail?.trim()
-    action = d ? (d.length > 48 ? `${d.slice(0, 48)}…` : d) : '模型连接波动，正在自动重试'
-  } else if (activity.activeActivity === 'thinking') {
-    action = '正在规划构图与步骤'
-  } else if (activity.activeActivity === 'text') {
-    action = '正在整理阶段进展'
+    return d ? (d.length > 48 ? `${d.slice(0, 48)}…` : d) : '连接波动，正在自动重试'
   }
-  const parts = [action]
-  if (activity.toolCount > 0) parts.push(`已执行 ${activity.toolCount} 步`)
-  if (activity.latestNarration) {
-    const snippet = activity.latestNarration.length > 48
-      ? `${activity.latestNarration.slice(0, 48)}…`
-      : activity.latestNarration
-    parts.push(snippet)
-  }
-  return parts.join(' · ')
+  if (activity.activeActivity === 'thinking') return '正在思考'
+  if (activity.activeActivity === 'text') return '正在说明进展'
+  return creationPhaseLabel(activity.phase)
 }

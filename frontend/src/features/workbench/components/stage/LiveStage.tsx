@@ -1,7 +1,10 @@
 import { formatTenths } from '@/shared/lib/time'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import type * as React from 'react'
 import type { LiveAiSubmit } from '@/api/sourceRender'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { MediaIcon } from '@/shared/icons/MediaIcon'
+import { Button } from '@/shared/ui/button'
 import { FlipBackward } from '@untitledui/icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
@@ -36,7 +39,17 @@ export function LiveStage({ live, onAskAi, busy, renderBusy, fallbackRatio }: {
 
   /* 编译失败 / 运行出错不在画面上盖卡片：统一由画面下方的提示条报（MonitorVisual · model/liveFallback.ts） */
   const total = live.meta ? live.meta.durationInFrames : 0
-  const progress = total > 1 ? live.frame / (total - 1) : 0
+  const progress = total > 1 ? Math.max(0, Math.min(1, live.frame / (total - 1))) : 0
+  const barRef = useRef<HTMLDivElement | null>(null)
+  const scrubbingRef = useRef(false)
+  const seekAtClientX = (clientX: number) => {
+    const el = barRef.current
+    if (!el || total <= 1) return
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+    live.seekFrame(Math.round(ratio * (total - 1)))
+  }
 
   return (
     <div className="fw-live-shell" style={{ '--live-ratio': ratio } as React.CSSProperties}>
@@ -70,10 +83,59 @@ export function LiveStage({ live, onAskAi, busy, renderBusy, fallbackRatio }: {
         <LiveEditBar live={live} drawer={drawer} setDrawer={setDrawer} onAskAi={onAskAi} busy={busy} />
       </div>
 
-      {/* 极细底边进度条与时间码放在画面正下方，绝不压盖画面右下角任何内容 */}
+      {/* 极细底边播放控制条放在画面正下方：支持播放/暂停与拖拽进度，绝不压盖画面像素 */}
       {live.meta && (
-        <div className="fw-live-footer" aria-hidden="true">
-          <span className="fw-live-line"><i style={{ width: `${progress * 100}%` }} /></span>
+        <div className="fw-live-footer" role="group" aria-label="实时预览播放控制">
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            className="fw-live-play"
+            aria-label={live.playing ? '暂停' : '播放'}
+            title={live.playing ? '暂停（空格）' : '播放（空格）'}
+            onClick={live.toggle}
+          >
+            <MediaIcon name={live.playing ? 'pause' : 'play'} size={13} />
+          </Button>
+          <div
+            ref={barRef}
+            className="fw-live-scrub"
+            role="slider"
+            tabIndex={0}
+            aria-label="播放进度"
+            aria-valuemin={0}
+            aria-valuemax={Math.max(0, total - 1)}
+            aria-valuenow={live.frame}
+            aria-valuetext={`${formatTenths(live.frame / (live.fps || 30))} / ${formatTenths(total / (live.fps || 30))}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              e.currentTarget.setPointerCapture(e.pointerId)
+              scrubbingRef.current = true
+              if (live.playing) live.pause()
+              seekAtClientX(e.clientX)
+            }}
+            onPointerMove={(e) => {
+              if (!scrubbingRef.current) return
+              seekAtClientX(e.clientX)
+            }}
+            onPointerUp={(e) => {
+              if (!scrubbingRef.current) return
+              scrubbingRef.current = false
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+            }}
+            onPointerCancel={() => { scrubbingRef.current = false }}
+            onKeyDown={(e) => {
+              if (total <= 1) return
+              const step = e.shiftKey ? Math.max(1, Math.round(live.fps || 30)) : 1
+              if (e.key === 'ArrowLeft') { e.preventDefault(); live.pause(); live.seekFrame(Math.max(0, live.frame - step)) }
+              else if (e.key === 'ArrowRight') { e.preventDefault(); live.pause(); live.seekFrame(Math.min(total - 1, live.frame + step)) }
+              else if (e.key === 'Home') { e.preventDefault(); live.pause(); live.seekFrame(0) }
+              else if (e.key === 'End') { e.preventDefault(); live.pause(); live.seekFrame(total - 1) }
+              else if (e.code === 'Space') { e.preventDefault(); live.toggle() }
+            }}
+          >
+            <span className="fw-live-line"><i style={{ width: `${progress * 100}%` }} /></span>
+          </div>
           <span className="fw-live-time num">{formatTenths(live.frame / (live.fps || 30))}<em> / {formatTenths(total / (live.fps || 30))}</em></span>
         </div>
       )}

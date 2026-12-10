@@ -127,3 +127,45 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
   })().finally(()=>inFlight.delete(id))
   inFlight.set(id,{fingerprint,promise});return promise
 }
+
+export interface CompactSessionResult {
+  compacted: boolean
+  harness: string
+  message: string
+  promptTokens?: number | null
+  contextWindow?: number | null
+}
+
+export interface SessionContextUsageResult {
+  hasSession: boolean
+  harness?: string | null
+  promptTokens?: number | null
+  cacheReadTokens?: number | null
+  contextWindow?: number | null
+}
+
+/** 只读回查当前项目会话绑定的原生引擎上下文水位（兼容历史会话及无 contextWindow 代理模型）。 */
+export function fetchSessionContextUsage(
+  projectId: string,
+  sessionId: string,
+  harness?: string,
+): Promise<SessionContextUsageResult> {
+  return studioHttpApi().http.get<SessionContextUsageResult>(
+    `/projects/${encodeURIComponent(projectId)}/chat-sessions/${encodeURIComponent(sessionId)}/context-usage`,
+    { query: harness ? { harness } : undefined },
+  )
+}
+
+/** 手动压缩当前项目会话的底层引擎上下文（Codex thread/compact/start 或 Claude /compact）。
+ *  压缩 300K+ 上下文通常需要 40~90 秒，显式给 210 秒超时（略高于后端 3 分钟预算），避免被默认 15 秒超时提前掐断。 */
+export function compactSession(
+  projectId: string,
+  sessionId: string,
+  options?: { harness?: string; model?: string; reasoningEffort?: string },
+): Promise<CompactSessionResult> {
+  return studioHttpApi().http.post<CompactSessionResult>(
+    `/projects/${encodeURIComponent(projectId)}/chat-sessions/${encodeURIComponent(sessionId)}/compact`,
+    options ?? {},
+    { timeoutMs: 210_000 },
+  )
+}

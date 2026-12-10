@@ -53,6 +53,90 @@ export type {NativeFilmProps} from './NativeFilm'
 export {buildNativePageDocument} from './native-page-bridge'
 export type {NativePageHandler, NativePageTimeUnit, NativePageBridgeOptions} from './native-page-bridge'
 
+/* 双画布 WebGL2 光学后处理（scene + emissive 4 级高斯辉光 / 胶片晕染 / 80s OVA 质感）。 */
+export {FilmPostCanvas} from './FilmPostCanvas'
+export type {FilmPostCanvasProps, FilmPostFrameInfo} from './FilmPostCanvas'
+export {createFilmPost, resolveFilmPostOptions, FILM_POST_PRESETS} from './film-post'
+export type {FilmPostEngine, FilmPostOptions, FilmPostPreset} from './film-post'
+
+/* 80s 赛璐璐动画引擎（LemoLab cel-anime-80s 可复用内核：平涂硬阴影、喷枪双画布背景板、透过光与 80s 头部模型）。 */
+export {
+  CEL80_W,
+  CEL80_H,
+  CEL80_TAU,
+  CEL80_LWK,
+  celCanvas,
+  celPath,
+  celPoly,
+  celDraw,
+  celLine,
+  celRibbon,
+  celFlutter,
+  celLimb,
+  celHex,
+  celMix,
+  celRgba,
+  celRng,
+  celHash,
+  celAirbrush,
+  celVgrad,
+  CEL80_BASE_PALETTE,
+  CEL80_LIGHTS,
+  createCelPalette,
+  CEL80_PALETTES,
+} from './cel80-core'
+export type {CelPoint, CelStyle, CelColorSwatch, CelPalette, CelTimeOfDay} from './cel80-core'
+export {
+  CEL80_NEON,
+  celNeonText,
+  celNeonRect,
+  createStreetPlate,
+  createSkylinePlate,
+  smearPlate,
+  createReflectPlate,
+  drawLoopPlate,
+  createTallFarPlate,
+  createTallNearPlate,
+  celRain,
+  celSplashes,
+  celSpeedLines,
+  celFlare,
+  celLamp,
+  celTrail,
+  stampCelMask,
+} from './cel80-bg'
+export type {CelPlate, StreetPlateOptions} from './cel80-bg'
+export {CEL80_EXPR, drawHead80} from './cel80-head'
+export type {CelHeadView, CelExprName, CelExprSpec, Head80Options} from './cel80-head'
+
+/* 真 3D 电影摄影引擎与 35mm 光学后处理（Three.js PBR 环境反射 + 高阈值 Bloom + 平滑水平拉丝/Halation/ACES）。 */
+export {CINEMA3D_PRESETS, resolveCinema3DOptions, mulberry32} from './cinema3d-presets'
+export type {Cinema3DPreset, Cinema3DPostOptions} from './cinema3d-presets'
+export {createCinema3DEngine, createCinema3DPost, createBokehTexture, createRainyGlassMaterial} from './cinema3d'
+export type {Cinema3DEngine, Cinema3DPostPipeline} from './cinema3d'
+export {
+  createWetAsphaltFloor,
+  createBrushedMetalMaterial,
+  createCityFacadeMaterial,
+  createNeonSignBox,
+  createRainSystem,
+  createPaperNoteMesh,
+  createLitCurtainWindow,
+  createRetroDisplay,
+} from './cinema3d-materials'
+export type {
+  WetAsphaltFloorOptions,
+  WetAsphaltFloor,
+  BrushedMetalOptions,
+  CityFacadeOptions,
+  NeonSignBoxOptions,
+  RainSystemOptions,
+  RainSystem,
+  PaperNoteOptions,
+  LitCurtainWindow,
+  RetroDisplay,
+} from './cinema3d-materials'
+
 /* 口播 */
 export {TikTokCaptions} from './TikTokCaptions'
 export type {TikTokCaptionsProps, CaptionPosition} from './TikTokCaptions'

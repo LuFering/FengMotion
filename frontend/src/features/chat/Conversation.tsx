@@ -24,7 +24,8 @@ import { getSessionDraft, setSessionDraft } from '@/features/chat/hooks/useDraft
 import { applyListUpdate, resolveAttachmentBox, sameAttachmentOwner, type AttachmentBox } from '@/features/chat/model/draft/draftSync'
 import { isEquivalentAttachments } from '@/features/chat/model/draft/draftEquivalence'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
-import { steerCreationJob } from '@/features/creation/services/creationClient'
+import { compactSession, fetchSessionContextUsage, steerCreationJob, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
+import { toast } from '@/shared/lib/toast'
 import { useRoundOutcomes } from '@/features/chat/model/roundOutcomes'
 import { backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
 import { messagesForSession, mergeServerMessages, streamingElsewhere } from '@/features/chat/model/conversationRound'
@@ -728,8 +729,69 @@ export function Conversation(routeProps: ConversationProps) {
     toBottom()
   }, [pending, toBottom])
 
-  /* ── 输入区派生值 ── */
-  const { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, requestModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens })
+  /* ── 输入区派生值与手动压缩 ── */
+  const [compacting, setCompacting] = useState(false)
+  const [sessionUsage, setSessionUsage] = useState<(SessionContextUsageResult & { sessionId: string }) | null>(null)
+  const compactMetaRef = useRef<{ harness?: string; model?: string; effort?: string }>({})
+  const activeSessionUsage = sessionUsage && sessionUsage.sessionId === props.activeSessionId ? sessionUsage : null
+
+  useEffect(() => {
+    const pid = activeThread?.projectId
+    const sid = props.activeSessionId
+    if (!pid || !sid || !activeIsServer) return
+    let alive = true
+    void fetchSessionContextUsage(pid, sid, harnessId)
+      .then((res) => { if (alive) setSessionUsage({ ...res, sessionId: sid }) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [activeThread?.projectId, props.activeSessionId, activeIsServer, harnessId, messages.length, compacting])
+
+  const canCompact = Boolean(activeThread?.projectId && props.activeSessionId && activeIsServer && (messages.some((m) => m.role === 'ai') || activeSessionUsage?.hasSession) && !pending && !submitting && !creationRun && !compacting)
+  const handleCompact = useCallback(() => {
+    const pid = activeThread?.projectId
+    const sid = props.activeSessionId
+    if (!pid || !sid || compacting) return
+    setCompacting(true)
+    const meta = compactMetaRef.current
+    void compactSession(pid, sid, { harness: meta.harness, model: meta.model, reasoningEffort: meta.effort })
+      .then((res) => {
+        if (res.promptTokens && res.promptTokens > 0) setContextUsed(res.promptTokens)
+        if (res.contextWindow && res.contextWindow > 0) setContextWindow(res.contextWindow)
+        if ((res.promptTokens && res.promptTokens > 0) || (res.contextWindow && res.contextWindow > 0)) {
+          setSessionUsage((prev) => ({
+            sessionId: sid,
+            hasSession: true,
+            harness: res.harness ?? prev?.harness ?? null,
+            promptTokens: res.promptTokens && res.promptTokens > 0 ? res.promptTokens : (prev?.promptTokens ?? null),
+            cacheReadTokens: res.promptTokens && res.promptTokens > 0 ? 0 : (prev?.cacheReadTokens ?? null),
+            contextWindow: res.contextWindow && res.contextWindow > 0 ? res.contextWindow : (prev?.contextWindow ?? null),
+          }))
+        }
+        const suffix = res.promptTokens && res.promptTokens > 0
+          ? `（当前约 ${Math.max(1, Math.round(res.promptTokens / 1000))}K）`
+          : ''
+        toast(`${res.message || '上下文已压缩整理'}${suffix}`)
+      })
+      .catch((err: unknown) => {
+        toast(err instanceof Error ? err.message : '压缩上下文失败')
+      })
+      .finally(() => { setCompacting(false) })
+  }, [activeThread?.projectId, props.activeSessionId, compacting, setContextUsed, setContextWindow])
+
+  const { engineStatus, engineChecking, harnessLoading, backendModels, effectiveEffort, effectiveModel, requestModel, selectedHarness, composerHarnesses, composerContextUsage, composerPromptTokens, composerMeterPanel } = useComposerModel({
+    breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens,
+    onCompact: activeThread?.projectId ? handleCompact : undefined,
+    compacting,
+    canCompact,
+    sessionUsage: activeSessionUsage,
+  })
+  useEffect(() => {
+    compactMetaRef.current = {
+      harness: selectedHarness?.id,
+      model: requestModel,
+      effort: effectiveEffort ?? undefined,
+    }
+  }, [selectedHarness?.id, requestModel, effectiveEffort])
 
   /**
    * 服务端会话的回复流（SSE）。
@@ -1066,6 +1128,9 @@ export function Conversation(routeProps: ConversationProps) {
             stageLeadVersion={stageLeadVersion}
             stopping={stopping}
             creationRun={creationRun}
+            onCompact={activeThread?.projectId ? handleCompact : undefined}
+            compacting={compacting}
+            canCompact={canCompact}
             streamStopRef={streamStopRef}
             submit={submitAndFollow}
             submitting={submitting}

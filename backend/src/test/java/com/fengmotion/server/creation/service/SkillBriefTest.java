@@ -73,9 +73,10 @@ class SkillBriefTest {
     }
 
     @Test
-    @DisplayName("自动：清单进指令（名称、描述、SKILL.md 路径），并要求匹配时写 skill-used.txt")
+    @DisplayName("默认不用技能；显式选「自动」时清单进指令并要求匹配时写 skill-used.txt")
     void autoPlanListsSkillsInInstruction() {
-        var plan = SkillBrief.plan(null, project, catalog);
+        assertEquals(SkillBrief.Mode.NONE, SkillBrief.plan(null, project, catalog).mode(), "新项目未选技能时默认不用技能");
+        var plan = SkillBrief.plan("auto", project, catalog);
         assertEquals(SkillBrief.Mode.AUTO, plan.mode());
         String block = SkillBrief.instructionBlock(plan);
         assertTrue(block.contains("promo-video-maker"));
@@ -102,9 +103,9 @@ class SkillBriefTest {
     @Test
     @DisplayName("自动选中后沿用：Agent 写了 skill-used.txt，下一轮没改选择时按 kept 继续")
     void autoChoiceIsKeptNextRound() throws Exception {
-        var plan = SkillBrief.install(SkillBrief.plan(null, project, catalog), workspace, catalog);
+        var plan = SkillBrief.install(SkillBrief.plan("auto", project, catalog), workspace, catalog);
         Files.writeString(workspace.resolve(SkillBrief.USED_FILE), "promo-video-maker\n");
-        var used = SkillBrief.settle(plan, null, workspace, project).orElseThrow();
+        var used = SkillBrief.settle(plan, "auto", workspace, project).orElseThrow();
         assertEquals("auto", used.mode());
         var next = SkillBrief.plan(null, project, catalog);
         assertEquals(SkillBrief.Mode.KEPT, next.mode());
@@ -112,15 +113,15 @@ class SkillBriefTest {
     }
 
     @Test
-    @DisplayName("自动但 Agent 没选技能：不记沿用，结论里也没有技能")
+    @DisplayName("自动但 Agent 没选技能：不记沿用，结论里也没有技能，下轮回到默认不用技能")
     void autoWithoutChoiceUsesNothing() {
-        var plan = SkillBrief.install(SkillBrief.plan(null, project, catalog), workspace, catalog);
-        assertTrue(SkillBrief.settle(plan, null, workspace, project).isEmpty());
-        assertEquals(SkillBrief.Mode.AUTO, SkillBrief.plan(null, project, catalog).mode());
+        var plan = SkillBrief.install(SkillBrief.plan("auto", project, catalog), workspace, catalog);
+        assertTrue(SkillBrief.settle(plan, "auto", workspace, project).isEmpty());
+        assertEquals(SkillBrief.Mode.NONE, SkillBrief.plan(null, project, catalog).mode());
     }
 
     @Test
-    @DisplayName("第九轮 F1：显式选「自动」重新匹配、不沿用；Agent 没选技能时清掉沿用记录")
+    @DisplayName("第九轮 F1：显式选「自动」重新匹配、不沿用；Agent 没选技能时清掉沿用记录并回到默认不用")
     void explicitAutoDoesNotKeepPreviousSkill() {
         String id = catalog.list().get(0).id();
         SkillBrief.writeChoice(project, id, "promo-video-maker");
@@ -129,7 +130,7 @@ class SkillBriefTest {
         assertEquals(SkillBrief.Mode.AUTO, plan.mode());
         assertTrue(SkillBrief.settle(plan, "auto", workspace, project).isEmpty());
         assertTrue(SkillBrief.kept(project, catalog).isEmpty(), "沿用记录已清");
-        assertEquals(SkillBrief.Mode.AUTO, SkillBrief.plan(null, project, catalog).mode());
+        assertEquals(SkillBrief.Mode.NONE, SkillBrief.plan(null, project, catalog).mode());
     }
 
     @Test
@@ -180,7 +181,7 @@ class SkillBriefTest {
         Files.createDirectories(workspace.resolve("src"));
         Files.writeString(workspace.resolve("src").resolve("Film.tsx"), "export const Film = () => null;\n");
         String before = ProjectSourceFingerprint.compute(workspace);
-        var plan = SkillBrief.install(SkillBrief.plan(null, project, catalog), workspace, catalog);
+        var plan = SkillBrief.install(SkillBrief.plan("auto", project, catalog), workspace, catalog);
         // 冻结语义：导入技能的副本根是整包副本，入口 = 副本根.resolve(skillPath)。
         Path dir = workspace.resolve(".fengmotion/skills/promo-video-maker");
         assertEquals(1, plan.listed().size());
@@ -196,7 +197,7 @@ class SkillBriefTest {
     @Test
     @DisplayName("原文已不在磁盘上：本轮不列出该技能，而不是列出一个读不到的路径")
     void missingFilesAreNotListed() throws Exception {
-        var plan = SkillBrief.plan(null, project, catalog);
+        var plan = SkillBrief.plan("auto", project, catalog);
         repository.packages.clear();
         assertEquals(SkillBrief.Mode.NONE, SkillBrief.install(plan, workspace, catalog).mode());
     }

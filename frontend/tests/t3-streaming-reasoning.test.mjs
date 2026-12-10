@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 
-let server, smooth, store, mb, Markdown, ReasoningBlock, h, render
+let server, smooth, store, mb, Markdown, ReasoningBlock, normalizeReasoningMarkdown, WorkLog, TaskList, toolDisplay, h, render
 
 before(async () => {
   server = await createServer({
@@ -16,7 +16,12 @@ before(async () => {
   store = await server.ssrLoadModule('/src/features/chat/services/creationTurnsStore.ts')
   mb = await server.ssrLoadModule('/src/features/chat/model/markdownBlocks.ts')
   Markdown = (await server.ssrLoadModule('/src/features/chat/components/MarkdownText.tsx')).MarkdownText
-  ReasoningBlock = (await server.ssrLoadModule('/src/features/chat/components/StreamingReasoningBlock.tsx')).StreamingReasoningBlock
+  const reasoningMod = await server.ssrLoadModule('/src/features/chat/components/StreamingReasoningBlock.tsx')
+  ReasoningBlock = reasoningMod.StreamingReasoningBlock
+  normalizeReasoningMarkdown = reasoningMod.normalizeReasoningMarkdown
+  WorkLog = (await server.ssrLoadModule('/src/features/chat/components/WorkLog.tsx')).WorkLog
+  TaskList = (await server.ssrLoadModule('/src/features/chat/components/TaskList.tsx')).TaskList
+  toolDisplay = await server.ssrLoadModule('/src/features/chat/components/toolDisplay.tsx')
   h = (await import('react')).createElement
   render = (await import('react-dom/server')).renderToStaticMarkup
 })
@@ -171,6 +176,15 @@ test('MarkdownText 保留单行零包裹、多行拆 .md-line，且 question-for
 
   const singleLineHtml = render(h(Markdown, { text: '单行段落不包额外节点', streaming: true }))
   assert.doesNotMatch(singleLineHtml, /md-line/)
+
+  // 项目内相对路径图片自动重写到受控预览端点，并拒绝目录穿越
+  const imgHtml = render(h(Markdown, {
+    text: '![整首分镜草图总览](storyboard-preview.jpg)\n\n![越界](../secret.png)',
+    projectId: 'proj-1',
+  }))
+  assert.match(imgHtml, /\/projects\/proj-1\/preview-image\?path=storyboard-preview\.jpg/)
+  assert.match(imgHtml, /class="md-inline-img"/)
+  assert.doesNotMatch(imgHtml, /secret\.png/)
 })
 
 test('StreamingReasoningBlock 区分运行中扫光展开与历史折叠摘要', () => {
@@ -206,4 +220,87 @@ test('StreamingReasoningBlock 区分运行中扫光展开与历史折叠摘要',
   assert.match(collapsedHtml, /思考过程/)
   assert.match(collapsedHtml, /rb-preview/)
   assert.doesNotMatch(collapsedHtml, /rb-viewport/)
+
+  // 连续两段加粗摘要粘连的 `****` 自动拆成两段独立加粗，不再裸露星号
+  const merged = '**Checking audio metadata****Checking audio environment**'
+  assert.equal(
+    normalizeReasoningMarkdown(merged),
+    '**Checking audio metadata**\n\n**Checking audio environment**',
+  )
+  const fixedHtml = render(h(ReasoningBlock, {
+    text: merged,
+    live: false,
+    active: false,
+    defaultOpen: true,
+  }))
+  assert.doesNotMatch(fixedHtml, /\*\*\*\*/)
+})
+
+test('WorkLog 与思考过程对齐折叠引导线结构，补齐 commandExecution 终端图标并剥离 bash -lc 外壳', () => {
+  const calls = [
+    {
+      callId: 'c1',
+      name: 'commandExecution',
+      arguments: JSON.stringify({ command: "bash -lc 'pwd; ls -la; cat SKILL.md'" }),
+      done: true,
+    },
+    {
+      callId: 'c2',
+      name: 'fileChange',
+      arguments: JSON.stringify({ path: '.fengmotion/skills/music-mv/SKILL.md' }),
+      done: false,
+    },
+  ]
+
+  const liveHtml = render(h(WorkLog, { calls, running: true }))
+  assert.match(liveHtml, /class="wl-root"/)
+  assert.match(liveHtml, /wl-head/)
+  assert.match(liveHtml, /wl-title--live/)
+  assert.match(liveHtml, /正在执行/)
+  assert.match(liveHtml, /wl-body-wrap/)
+  assert.match(liveHtml, /pwd; ls -la; cat SKILL\.md/)
+  assert.doesNotMatch(liveHtml, /bash -lc/)
+  // commandExecution 与 fileChange 均命中专用图标，不再退回兜底空心圆点 r="3.2"
+  assert.doesNotMatch(liveHtml, /r="3\.2"/)
+
+  const collapsedHtml = render(h(WorkLog, {
+    calls: [calls[0]],
+    running: false,
+    defaultOpen: false,
+  }))
+  assert.match(collapsedHtml, /执行过程/)
+  assert.match(collapsedHtml, /wl-preview/)
+  assert.doesNotMatch(collapsedHtml, /wl-body-wrap/)
+})
+
+test('TaskList 树状模式：保留主干弯钩连接线与文件胶囊，剥离 bash -lc 并命中专用图标', () => {
+  const calls = [
+    {
+      callId: 't1',
+      name: 'commandExecution',
+      arguments: JSON.stringify({ command: "bash -lc 'pwd; ls -la; cat SKILL.md'" }),
+      done: true,
+    },
+    {
+      callId: 't2',
+      name: 'commandExecution',
+      arguments: JSON.stringify({ cmd: 'bash -lc "cat prompt.original.md decisions.md"' }),
+      done: false,
+    },
+  ]
+  const tasks = toolDisplay.toolCallsToTasks(calls, true)
+  const treeHtml = render(h(TaskList, {
+    tasks,
+    revealed: toolDisplay.toolCallsRevealed(calls),
+    run: false,
+    working: false,
+    live: false,
+  }))
+  assert.match(treeHtml, /class="tl-root"/)
+  assert.match(treeHtml, /tl-connector/)
+  assert.match(treeHtml, /M0\.5 0 V8 Q0\.5 14 6\.5 14 H11\.5/)
+  assert.match(treeHtml, /pwd; ls -la; cat SKILL\.md/)
+  assert.match(treeHtml, /SKILL\.md/)
+  assert.doesNotMatch(treeHtml, /bash -lc/)
+  assert.doesNotMatch(treeHtml, /r="3\.2"/)
 })

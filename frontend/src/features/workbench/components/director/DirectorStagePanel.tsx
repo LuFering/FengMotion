@@ -6,7 +6,6 @@ import { isSupportedUploadAttachment, uploadPurposeOf } from '@/features/chat/mo
 import {
   artifactPreviewKind,
   defaultNextInstruction,
-  formatBytes,
   isOptionalSourceStep,
 } from '@/features/workflow/model/sourceSkillWorkflow'
 import { sourceOutputLabel, sourceStepTitle } from '@/features/workflow/model/sourceStepPresentation'
@@ -21,6 +20,18 @@ interface StagedUpload {
   fileId: string
   mimeType?: string
   purpose: 'audio' | 'visual' | 'information' | 'reference'
+}
+
+const INTERNAL_CODE_EXTS = new Set([
+  '.json', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
+  '.html', '.htm', '.css', '.scss', '.sh', '.py', '.java',
+  '.yml', '.yaml', '.toml', '.lock',
+])
+
+function isInternalCodeArtifact(path: string): boolean {
+  const lower = path.toLowerCase()
+  const dot = lower.lastIndexOf('.')
+  return dot >= 0 && INTERNAL_CODE_EXTS.has(lower.slice(dot))
 }
 
 function isTextPreviewable(path: string): boolean {
@@ -87,20 +98,38 @@ export function DirectorStagePanel({
       if (k === 'image') return 0
       if (k === 'video') return 1
       if (k === 'audio') return 2
-      if (isTextPreviewable(a.path)) return 3
-      return 4
+      if (isTextPreviewable(a.path) && !isInternalCodeArtifact(a.path)) return 3
+      if (isTextPreviewable(a.path)) return 4
+      return 5
     }
     return [...artifacts].sort((a, b) => score(a) - score(b))
   }, [artifacts])
 
+  // 舞台只面向创作者展示可视成果（样图/视频）；无可视成果时再回退到可读文稿/音频，绝不把内部 js/html/json 摊成一堆“文档”灰框
+  const visualArtifacts = useMemo(
+    () => prioritizedArtifacts.filter((a) => {
+      const k = artifactPreviewKind(a.path)
+      return k === 'image' || k === 'video'
+    }),
+    [prioritizedArtifacts],
+  )
+  const displayArtifacts = useMemo(() => {
+    if (visualArtifacts.length > 0) return visualArtifacts
+    const readable = prioritizedArtifacts.filter((a) => {
+      const k = artifactPreviewKind(a.path)
+      return k === 'audio' || (isTextPreviewable(a.path) && !isInternalCodeArtifact(a.path))
+    })
+    return readable.length > 0 ? readable : prioritizedArtifacts
+  }, [visualArtifacts, prioritizedArtifacts])
+
   const activeArtifact = useMemo(() => {
-    if (!prioritizedArtifacts.length) return null
+    if (!displayArtifacts.length) return null
     if (selectedArtifactPath) {
-      const hit = prioritizedArtifacts.find((a) => a.path === selectedArtifactPath)
+      const hit = displayArtifacts.find((a) => a.path === selectedArtifactPath)
       if (hit) return hit
     }
-    return prioritizedArtifacts[0]
-  }, [prioritizedArtifacts, selectedArtifactPath])
+    return displayArtifacts[0]
+  }, [displayArtifacts, selectedArtifactPath])
 
   // 当选中文本/Markdown 产物时安全读取只读原文预览
   useEffect(() => {
@@ -185,6 +214,92 @@ export function DirectorStagePanel({
   const activeKind = activeArtifact ? artifactPreviewKind(activeArtifact.path) : null
   const activeUrl = activeArtifact ? skillWorkflowArtifactUrl(projectId, step.id, activeArtifact.path) : null
 
+  // 紧凑缩略图 / 文档切换器：内联放进底部单行拍板栏左侧，不再额外占一整行高
+  const renderSwitcher = () => {
+    if (isRunning && liveFrames.length > 1) {
+      return (
+        <div className="wb-director-strip" role="listbox" aria-label="本步实时生成画面">
+          {liveFrames.map((f, idx) => {
+            const selected = pickedLive ? f.key === pickedLive.key : idx === 0
+            return (
+              <button
+                key={f.key}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                aria-label={idx === 0 ? `最新 · ${f.shortLabel}` : f.shortLabel}
+                title={idx === 0 ? `最新 · ${f.shortLabel}` : f.shortLabel}
+                className="wb-director-thumb"
+                onClick={() => setSelectedLiveKey(idx === 0 ? null : f.key)}
+              >
+                <span className="wb-director-thumb-img"><img src={f.url} alt="" draggable={false} /></span>
+              </button>
+            )
+          })}
+        </div>
+      )
+    }
+    if (!isRunning && visualArtifacts.length > 1) {
+      return (
+        <div className="wb-director-strip" role="listbox" aria-label="本步产出画面">
+          {visualArtifacts.map((art) => {
+            const kind = artifactPreviewKind(art.path)
+            const selected = activeArtifact?.path === art.path
+            const url = skillWorkflowArtifactUrl(projectId, step.id, art.path)
+            return (
+              <button
+                key={art.path}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                aria-label={shortArtifactName(art.path)}
+                title={art.path}
+                className="wb-director-thumb"
+                onClick={() => setSelectedArtifactPath(art.path)}
+              >
+                <span className="wb-director-thumb-img">
+                  {kind === 'image' ? (
+                    <img src={url} alt="" draggable={false} />
+                  ) : (
+                    <span className="wb-director-thumb-file">视频</span>
+                  )}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )
+    }
+    if (!isRunning && visualArtifacts.length === 0 && displayArtifacts.length > 1) {
+      return (
+        <div className="wb-director-doc-tabs" role="tablist" aria-label="本步可读产物">
+          {displayArtifacts.map((art) => {
+            const selected = activeArtifact?.path === art.path
+            return (
+              <button
+                key={art.path}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                title={art.path}
+                className="wb-director-doc-tab"
+                onClick={() => setSelectedArtifactPath(art.path)}
+              >
+                {shortArtifactName(art.path)}
+              </button>
+            )
+          })}
+        </div>
+      )
+    }
+    return null
+  }
+
+  const switcher = renderSwitcher()
+  const activeVisualCaption = !isRunning && activeArtifact && (activeKind === 'image' || activeKind === 'video')
+    ? shortArtifactName(activeArtifact.path)
+    : null
+
   return (
     <div className="wb-director-stage" aria-live="polite">
       {/* ── 主视觉审看区（无嵌套卡片、全画幅焦点） ── */}
@@ -194,7 +309,7 @@ export function DirectorStagePanel({
             <div className="wb-director-media-wrap">
               <img className="wb-director-media-img" src={activeLive.url} alt={activeLive.caption} draggable={false} />
               <span className="wb-director-media-badge">
-                {pickedLive ? `过程样图 · ${activeLive.caption}` : `正在制作 · ${activeLive.caption}`}
+                {pickedLive ? activeLive.caption : `制作中 · ${activeLive.caption}`}
               </span>
             </div>
           ) : (
@@ -209,14 +324,10 @@ export function DirectorStagePanel({
         ) : activeArtifact && activeKind === 'image' && activeUrl ? (
           <div className="wb-director-media-wrap">
             <img className="wb-director-media-img" src={activeUrl} alt={activeArtifact.path} draggable={false} />
-            <span className="wb-director-media-badge">
-              {shortArtifactName(activeArtifact.path)} · {formatBytes(activeArtifact.sizeBytes)}
-            </span>
           </div>
         ) : activeArtifact && activeKind === 'video' && activeUrl ? (
           <div className="wb-director-media-wrap">
             <video className="wb-director-media-video" src={activeUrl} controls playsInline />
-            <span className="wb-director-media-badge">{shortArtifactName(activeArtifact.path)}</span>
           </div>
         ) : activeArtifact && activeKind === 'audio' && activeUrl ? (
           <div className="wb-director-doc">
@@ -228,7 +339,6 @@ export function DirectorStagePanel({
           <div className="wb-director-doc">
             <div className="wb-director-doc-head">
               <h2>{shortArtifactName(textPreview.path)}</h2>
-              <span className="wb-director-doc-meta num">{formatBytes(activeArtifact?.sizeBytes ?? 0)}</span>
             </div>
             <pre className="wb-director-doc-body">{textPreview.body}</pre>
           </div>
@@ -236,7 +346,7 @@ export function DirectorStagePanel({
           <div className="wb-director-doc">
             <div className="wb-director-doc-head">
               <h2>第 {stepIndex + 1} 步 · {title}</h2>
-              <span className="wb-director-doc-meta">{step.status === 'failed' ? '执行失败' : step.status === 'needs_input' ? '需要你补充' : '本步说明'}</span>
+              <span className="wb-director-doc-meta">{step.status === 'failed' ? '执行失败' : step.status === 'needs_input' ? '需要补充' : '本步说明'}</span>
             </div>
             <pre className="wb-director-doc-body">{step.message}</pre>
           </div>
@@ -246,8 +356,8 @@ export function DirectorStagePanel({
               <h2>第 {stepIndex + 1} 步：{title}</h2>
               <p className="wb-director-empty-desc">
                 {step.checkpoint
-                  ? '本步是视觉/方向确认点：运行完会停在这里把成果铺开给你审看，你满意拍板后才会推进下一步，不会直接盲渲整片。'
-                  : '运行本步产出阶段文件后，继续推进下一步。'}
+                  ? '完成后会在这里停下，等你确认画面再继续下一步。'
+                  : '运行本步产出阶段成果后继续推进。'}
               </p>
               {step.outputs.length > 0 && (
                 <div className="wb-director-outputs">
@@ -261,59 +371,7 @@ export function DirectorStagePanel({
         )}
       </div>
 
-      {/* ── 多图 / 多产物切换胶片条（运行中用过程画廊，静止时用本步登记产物） ── */}
-      {isRunning && liveFrames.length > 1 && (
-        <div className="wb-director-strip" role="listbox" aria-label="本步实时生成画面">
-          {liveFrames.map((f, idx) => {
-            const selected = pickedLive ? f.key === pickedLive.key : idx === 0
-            return (
-              <button
-                key={f.key}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                className="wb-director-thumb"
-                onClick={() => setSelectedLiveKey(idx === 0 ? null : f.key)}
-              >
-                <span className="wb-director-thumb-img"><img src={f.url} alt="" draggable={false} /></span>
-                <span className="wb-director-thumb-name">{idx === 0 ? `最新 · ${f.shortLabel}` : f.shortLabel}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-
-      {!isRunning && prioritizedArtifacts.length > 1 && (
-        <div className="wb-director-strip" role="listbox" aria-label="本步产出列表">
-          {prioritizedArtifacts.map((art) => {
-            const kind = artifactPreviewKind(art.path)
-            const selected = activeArtifact?.path === art.path
-            const url = skillWorkflowArtifactUrl(projectId, step.id, art.path)
-            return (
-              <button
-                key={art.path}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                className="wb-director-thumb"
-                onClick={() => setSelectedArtifactPath(art.path)}
-                title={art.path}
-              >
-                <span className="wb-director-thumb-img">
-                  {kind === 'image' ? (
-                    <img src={url} alt="" draggable={false} />
-                  ) : (
-                    <span className="wb-director-thumb-file">{kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '文档'}</span>
-                  )}
-                </span>
-                <span className="wb-director-thumb-name">{shortArtifactName(art.path)}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-
-      {/* ── 底部固定导演拍板栏 ── */}
+      {/* ── 底部极简单行拍板栏（左侧可视缩略图切换，右侧直接动作；无冗余套话） ── */}
       <div className="wb-director-dock">
         {(flow.error || localError) && (
           <div className="wb-director-error" role="alert">
@@ -337,10 +395,12 @@ export function DirectorStagePanel({
 
         {isRunning ? (
           <div className="wb-director-dock-row">
-            <span className="wb-director-dock-note">第 {stepIndex + 1} 步运行中，不设 20 分钟硬超时；随时可手动停止。</span>
-            <button type="button" className="wb-director-btn-secondary" disabled={flow.busy} onClick={() => void flow.cancelRunning()}>
-              停止本步
-            </button>
+            {switcher}
+            <div className="wb-director-dock-btns">
+              <button type="button" className="wb-director-btn-secondary" disabled={flow.busy} onClick={() => void flow.cancelRunning()}>
+                停止本步
+              </button>
+            </div>
           </div>
         ) : step.status === 'awaiting_confirmation' ? (
           <div className="wb-director-dock-stack">
@@ -352,7 +412,7 @@ export function DirectorStagePanel({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && note.trim()) void handleRun() }}
-                  placeholder="直接说哪里不满意（例如：人物不要大头娃娃，改剪影插画风、拉长身材比例）…"
+                  placeholder="说明哪里需要调整（例如：换冷色调、拉远人物构图）…"
                   autoFocus
                 />
                 <button type="button" className="wb-director-btn-primary" disabled={flow.busy || !note.trim()} onClick={() => void handleRun()}>
@@ -361,12 +421,17 @@ export function DirectorStagePanel({
               </div>
             )}
             <div className="wb-director-dock-row">
-              <span className="wb-director-dock-note">
-                {step.checkpoint ? '请审看上方成果：满意后才会继续下一步。' : '本步已产出成果，确认后推进下一步。'}
-              </span>
+              <div className="wb-director-dock-left">
+                {switcher}
+                {activeVisualCaption && (
+                  <span className="wb-director-dock-caption" title={activeArtifact?.path}>
+                    {activeVisualCaption}
+                  </span>
+                )}
+              </div>
               <div className="wb-director-dock-btns">
                 <button type="button" className="wb-director-btn-secondary" disabled={flow.busy} onClick={() => setCritiqueOpen((v) => !v)}>
-                  {critiqueOpen ? '取消修改' : '不满意，提意见重做'}
+                  {critiqueOpen ? '取消' : '提意见重做'}
                 </button>
                 <button type="button" className="wb-director-btn-primary" disabled={flow.busy} onClick={() => void flow.confirmStep(step.id)}>
                   {flow.busy ? '确认中…' : '满意，进入下一步'}
@@ -375,31 +440,9 @@ export function DirectorStagePanel({
             </div>
           </div>
         ) : step.status === 'completed' ? (
-          <div className="wb-director-dock-row">
-            <span className="wb-director-dock-note">
-              {step.skippedReason
-                ? `已跳过：${step.skippedReason}`
-                : allCompleted && state.canRender
-                  ? '全部步骤已确认完成，可直接进入实时画面播放或导出 MP4。'
-                  : '本步已确认通过。'}
-            </span>
-            <div className="wb-director-dock-btns">
-              <button type="button" className="wb-director-btn-secondary" disabled={flow.busy || anyRunning} onClick={() => setCritiqueOpen((v) => !v)}>
-                重做这一步
-              </button>
-              {allCompleted && state.canRender && (
-                <>
-                  <button type="button" className="wb-director-btn-secondary" onClick={onOpenLive}>
-                    看实时画面
-                  </button>
-                  <button type="button" className="wb-director-btn-primary" disabled={renderBusy} onClick={onExportMp4}>
-                    {renderBusy ? '正在导出…' : '导出 MP4'}
-                  </button>
-                </>
-              )}
-            </div>
+          <div className="wb-director-dock-stack">
             {critiqueOpen && (
-              <div className="wb-director-input-row wb-director-input-full">
+              <div className="wb-director-input-row">
                 <input
                   type="text"
                   className="wb-director-input"
@@ -407,15 +450,44 @@ export function DirectorStagePanel({
                   onChange={(e) => setNote(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleRun() }}
                   placeholder="说明这一步要改成什么样子…"
+                  autoFocus
                 />
                 <button type="button" className="wb-director-btn-primary" disabled={flow.busy || anyRunning} onClick={() => void handleRun()}>
                   重新运行
                 </button>
               </div>
             )}
+            <div className="wb-director-dock-row">
+              <div className="wb-director-dock-left">
+                {switcher}
+                {step.skippedReason
+                  ? <span className="wb-director-dock-note">已跳过：{step.skippedReason}</span>
+                  : activeVisualCaption && (
+                    <span className="wb-director-dock-caption" title={activeArtifact?.path}>
+                      {activeVisualCaption}
+                    </span>
+                  )}
+              </div>
+              <div className="wb-director-dock-btns">
+                <button type="button" className="wb-director-btn-secondary" disabled={flow.busy || anyRunning} onClick={() => setCritiqueOpen((v) => !v)}>
+                  {critiqueOpen ? '取消' : '重做这一步'}
+                </button>
+                {allCompleted && state.canRender && (
+                  <>
+                    <button type="button" className="wb-director-btn-secondary" onClick={onOpenLive}>
+                      看实时画面
+                    </button>
+                    <button type="button" className="wb-director-btn-primary" disabled={renderBusy} onClick={onExportMp4}>
+                      {renderBusy ? '正在导出…' : '导出 MP4'}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         ) : (
           <div className="wb-director-dock-stack">
+            {switcher}
             <div className="wb-director-input-row">
               <input
                 ref={fileInputRef}
@@ -441,8 +513,8 @@ export function DirectorStagePanel({
                 onChange={(e) => setNote(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !prevBlocked && !anyRunning) void handleRun() }}
                 placeholder={step.status === 'needs_input'
-                  ? '回答 AI 的问题或补充要求后继续本步…'
-                  : `输入第 ${stepIndex + 1} 步要求（可留空直接按步骤要求运行）…`}
+                  ? '补充要求后继续本步…'
+                  : `输入第 ${stepIndex + 1} 步要求（可留空直接运行）…`}
               />
               {optional && !prevBlocked && (
                 <button type="button" className="wb-director-btn-secondary" disabled={flow.busy || anyRunning} onClick={() => void flow.skipStep(step.id)}>

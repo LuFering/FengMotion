@@ -81,13 +81,22 @@ public final class SpeechBrief {
      * {@code nativePage=true} 时用于原生 HTML/Canvas 技能，不注入 Remotion 的 {@code @remotion/captions} 与 {@code useVideoConfig()} 指令。
      */
     static String describe(SpeechTranscript t, CaptionFiles.Written files, String kind, boolean nativePage) {
+        return describe(t, files, kind, nativePage, false);
+    }
+
+    /**
+     * 描述一条附件里的人声 / 字幕。
+     * {@code nativePage=true} 时用于原生 HTML/Canvas 技能；{@code infoOnly=true} 时仅作为资料阅读，
+     * 均不注入 Remotion 的 {@code @remotion/captions} 上屏字幕指令。
+     */
+    static String describe(SpeechTranscript t, CaptionFiles.Written files, String kind, boolean nativePage, boolean infoOnly) {
         if (t == null) return "";
         List<String> lines = new ArrayList<>();
         String source = "audio".equals(kind) ? "这段音频" : "这个视频的音轨";
         switch (t.status() == null ? "" : t.status()) {
             case "ok" -> {
                 if (!t.hasCaptions()) return "";
-                describeCaptions(t, files, source, lines, nativePage);
+                describeCaptions(t, files, source, lines, nativePage, infoOnly);
             }
             case "no_speech" -> {
                 if ("audio".equals(kind)) {
@@ -110,7 +119,7 @@ public final class SpeechBrief {
     }
 
     private static void describeCaptions(SpeechTranscript t, CaptionFiles.Written files, String source,
-                                         List<String> lines, boolean nativePage) {
+                                         List<String> lines, boolean nativePage, boolean infoOnly) {
         int captions = t.captions().size();
         List<SpeechTranscript.Sentence> sentences = t.sentences() == null ? List.of() : t.sentences();
         if (userSrt(t)) {
@@ -126,7 +135,10 @@ public final class SpeechBrief {
         String text = truncate(t.text());
         if (text != null && !text.isEmpty()) lines.add("全文：" + text);
         if (files != null) {
-            if (nativePage) {
+            if (infoOnly) {
+                lines.add("参考字幕文件（仅作内容与时间参考，不要作为上屏字幕渲染）：" + files.srtPath()
+                        + (files.jsonPath() != null ? " / " + files.jsonPath() : "") + "。");
+            } else if (nativePage) {
                 lines.add("字幕文件（已放好，不要移动或改写）：" + files.srtPath() + "（句子级 SRT）与 "
                         + files.jsonPath() + "（毫秒时间轴 JSON），按当前原生技能脚本直接读取。");
             } else {
@@ -149,7 +161,9 @@ public final class SpeechBrief {
         }
         if (sentences.size() > shown) listed.append(" …（共 ").append(sentences.size()).append(" 句，其余见字幕文件）");
         lines.add(listed.toString());
-        if (nativePage) {
+        if (infoOnly) {
+            lines.add("用法：仅作歌词/情节与段落时间参考，不要把这些文字铺成上屏字幕。");
+        } else if (nativePage) {
             lines.add("用法：推镜头、关键词卡与切换对齐到上述句子边界秒数；剪掉句间停顿时同步平移后续字幕时间。");
         } else {
             lines.add("用法：时间换帧号用 Math.round(ms / 1000 * fps)（fps 取 useVideoConfig().fps）；"

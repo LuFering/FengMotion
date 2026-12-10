@@ -113,6 +113,10 @@ public class NativeHarnesses {
     }
     /** 携带原生会话标识与是否成功续接结果的执行返回值，供跨轮持久会话复用。 */
     public record RunResult(String answer, String sessionId, boolean resumed) { }
+    /** 手动压缩上下文的结果：携带引擎返回的新上下文水位（如可用）。 */
+    public record CompactResult(boolean compacted, String harness, String message, long promptTokens, long contextWindow) { }
+    /** 从本地原生会话文件回读到的最近上下文水位（字段未知时为 -1）。 */
+    public record SessionUsage(long promptTokens, long cacheReadTokens, long contextWindow) { }
     public record Probe(HarnessDescriptor descriptor, List<ModelEntry> models, Instant at) { }
     public static boolean supports(String id) { return "codex".equals(id) || "claude".equals(id); }
     public Probe probe(String id) {
@@ -539,6 +543,9 @@ public class NativeHarnesses {
                         log.info("Codex 上下文自动压缩完成（旧通知）：thread={}", thread);
                         listener.onDiagnostic("compaction", "上下文已自动压缩整理，继续当前任务。");
                     }
+                    if (method.equals("thread/tokenUsage/updated")) {
+                        emitCodexTokenUsage(p.path("tokenUsage"), listener);
+                    }
                     if (method.equals("item/started") || method.equals("item/completed")) {
                         JsonNode item = p.path("item"); String type = item.path("type").asText(); String itemId = item.path("id").asText();
                         if (type.equals("contextCompaction")) {
@@ -659,15 +666,18 @@ public class NativeHarnesses {
                             }
                         }
                     }
-                    if (type.equals("assistant")) for (JsonNode block : frame.path("message").path("content")) {
-                        if (block.path("type").asText().equals("text")) {
-                            full.append(block.path("text").asText()).append('\n');
-                            if (!block.path("text").asText().isBlank()) lastAssistantText = block.path("text").asText();
-                        }
-                        if (block.path("type").asText().equals("tool_use")) {
-                            String toolName = block.path("name").asText();
-                            if (isUserQuestionMethod(toolName)) askedUserQuestion = true;
-                            listener.onToolCall(block.path("id").asText(), toolName, block.path("input").toString());
+                    if (type.equals("assistant")) {
+                        emitClaudeUsage(frame.path("message").path("usage"), listener);
+                        for (JsonNode block : frame.path("message").path("content")) {
+                            if (block.path("type").asText().equals("text")) {
+                                full.append(block.path("text").asText()).append('\n');
+                                if (!block.path("text").asText().isBlank()) lastAssistantText = block.path("text").asText();
+                            }
+                            if (block.path("type").asText().equals("tool_use")) {
+                                String toolName = block.path("name").asText();
+                                if (isUserQuestionMethod(toolName)) askedUserQuestion = true;
+                                listener.onToolCall(block.path("id").asText(), toolName, block.path("input").toString());
+                            }
                         }
                     }
                     if (type.equals("user")) for (JsonNode block : frame.path("message").path("content")) {
@@ -714,6 +724,7 @@ public class NativeHarnesses {
                         listener.onDiagnostic("retry", "本机引擎正在重试模型请求，请检查其连接和模型配置。");
                     }
                     if (type.equals("result")) {
+                        emitClaudeModelContextWindow(frame.path("modelUsage"), listener);
                         if (!frame.path("permission_denials").isMissingNode() && !frame.path("permission_denials").isEmpty()) {
                             listener.onDiagnostic("permissions", "部分操作被本机引擎权限拒绝，请核对回复与工程结果。");
                         }
@@ -909,6 +920,327 @@ public class NativeHarnesses {
     private static final Set<String> CODEX_TOOL_ITEMS = Set.of(
             "commandExecution", "fileChange", "mcpToolCall", "webSearch",
             "imageView", "dynamicToolCall", "collabAgentToolCall", "plan", "imageGeneration");
+
+    /** 将 Codex v2 {@code thread/tokenUsage/updated} 通知上报为标准 {@code onContextWindow} + {@code onUsage}。 */
+    static void emitCodexTokenUsage(JsonNode tokenUsage, DshSdkSession.Listener listener) {
+        if (tokenUsage == null || !tokenUsage.isObject() || listener == null) return;
+        long cw = tokenUsage.path("modelContextWindow").asLong(-1L);
+        if (cw > 0) listener.onContextWindow(cw);
+        JsonNode breakdown = tokenUsage.path("last");
+        if (!breakdown.isObject() || breakdown.isEmpty()) breakdown = tokenUsage.path("total");
+        if (!breakdown.isObject() || breakdown.isEmpty()) return;
+        long rawInput = breakdown.path("inputTokens").asLong(-1L);
+        long cached = Math.max(0L, breakdown.path("cachedInputTokens").asLong(0L));
+        long cacheWrite = Math.max(0L, breakdown.path("cacheWriteInputTokens").asLong(0L));
+        long output = breakdown.path("outputTokens").asLong(-1L);
+        long total = breakdown.path("totalTokens").asLong(-1L);
+        // 对齐 T3 Code codexProviderTurnTokenUsage：
+        // - 正常回合 Codex 的 inputTokens 已含 cachedInputTokens，拆成未命中部分以免下游 prompt = input + cacheRead 重复计入；
+        // - 上下文压缩后 Codex 上报 inputTokens=0、cachedInputTokens=0、totalTokens=<压缩后新上下文长度>，用 totalTokens 承接新水位。
+        long nonCachedInput;
+        if (rawInput > 0) {
+            nonCachedInput = rawInput >= cached ? rawInput - cached : rawInput;
+        } else if (cached == 0 && cacheWrite == 0 && total > 0) {
+            nonCachedInput = total;
+        } else {
+            nonCachedInput = rawInput >= 0 ? rawInput : -1L;
+        }
+        if (nonCachedInput >= 0 || cached > 0 || cacheWrite > 0 || output >= 0) {
+            listener.onUsage(new DshSdkSession.Listener.TokenUsage(nonCachedInput, output, cached, cacheWrite, total));
+        }
+    }
+
+    /** 将 Claude Code {@code assistant.message.usage} 上报为标准 {@code onUsage}。 */
+    static void emitClaudeUsage(JsonNode usage, DshSdkSession.Listener listener) {
+        if (usage == null || !usage.isObject() || listener == null) return;
+        long input = usage.path("input_tokens").asLong(-1L);
+        long cached = Math.max(0L, usage.path("cache_read_input_tokens").asLong(0L));
+        long cacheWrite = Math.max(0L, usage.path("cache_creation_input_tokens").asLong(0L));
+        long output = usage.path("output_tokens").asLong(-1L);
+        if (input < 0 && cached == 0 && cacheWrite == 0 && output < 0) return;
+        long total = (input >= 0 && output >= 0) ? (input + cached + cacheWrite + output) : -1L;
+        listener.onUsage(new DshSdkSession.Listener.TokenUsage(input, output, cached, cacheWrite, total));
+    }
+
+    /** 从 Claude Code {@code result.modelUsage} 读取当前模型上下文窗口大小。 */
+    static void emitClaudeModelContextWindow(JsonNode modelUsage, DshSdkSession.Listener listener) {
+        if (modelUsage == null || !modelUsage.isObject() || listener == null) return;
+        var fields = modelUsage.fields();
+        while (fields.hasNext()) {
+            long cw = fields.next().getValue().path("contextWindow").asLong(-1L);
+            if (cw > 0) {
+                listener.onContextWindow(cw);
+                return;
+            }
+        }
+    }
+
+    /**
+     * 只读回查本机 Codex 持久线程落盘日志（{@code ~/.codex/sessions/**\/*<threadId>.jsonl}）中的最后一条 {@code token_count}，
+     * 供打开历史会话时立即显示真实上下文水位（不启动任何进程，不改文件）。
+     */
+    public Optional<SessionUsage> readCodexSessionUsage(String threadId) {
+        return readCodexSessionUsage(Path.of(System.getProperty("user.home"), ".codex", "sessions"), threadId);
+    }
+
+    static Optional<SessionUsage> readCodexSessionUsage(Path sessionsRoot, String threadId) {
+        if (sessionsRoot == null || threadId == null || !threadId.matches("[A-Za-z0-9_-]{8,128}")) {
+            return Optional.empty();
+        }
+        if (!Files.isDirectory(sessionsRoot, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
+        Path rollout = null;
+        try (var walk = Files.walk(sessionsRoot, 5)) {
+            rollout = walk
+                    .filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                    .filter(p -> {
+                        String fn = p.getFileName().toString();
+                        return fn.endsWith(".jsonl") && fn.contains(threadId);
+                    })
+                    .max(Comparator.comparingLong(p -> {
+                        try { return Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS).toMillis(); }
+                        catch (IOException e) { return 0L; }
+                    }))
+                    .orElse(null);
+        } catch (IOException | RuntimeException ignored) {
+            return Optional.empty();
+        }
+        if (rollout == null) return Optional.empty();
+        ObjectMapper mapper = new ObjectMapper();
+        long prompt = -1L;
+        long cached = -1L;
+        long window = -1L;
+        try (var reader = Files.newBufferedReader(rollout)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (!line.contains("\"token_count\"")) continue;
+                try {
+                    JsonNode root = mapper.readTree(line);
+                    JsonNode payload = root.path("payload");
+                    if (!"token_count".equals(payload.path("type").asText())) continue;
+                    JsonNode info = payload.path("info");
+                    if (!info.isObject()) continue;
+                    JsonNode last = info.path("last_token_usage");
+                    if (last.isObject()) {
+                        long inp = last.path("input_tokens").asLong(-1L);
+                        long cache = last.path("cached_input_tokens").asLong(-1L);
+                        long total = last.path("total_tokens").asLong(-1L);
+                        if (inp > 0) {
+                            prompt = inp;
+                            cached = Math.max(0L, cache);
+                        } else if (total > 0) {
+                            // 对齐 T3 Code：压缩后 Codex 写入 input_tokens=0、total_tokens=<新上下文长度>
+                            prompt = total;
+                            cached = 0L;
+                        }
+                    }
+                    long cw = info.path("model_context_window").asLong(-1L);
+                    if (cw > 0) window = cw;
+                } catch (RuntimeException ignoredLine) { }
+            }
+        } catch (IOException ignored) {
+            return Optional.empty();
+        }
+        return (prompt > 0 || window > 0) ? Optional.of(new SessionUsage(prompt, cached, window)) : Optional.empty();
+    }
+
+    /**
+     * 手动压缩原生持久会话上下文：
+     * - Codex：发送协议方法 {@code thread/compact/start}，等待 {@code contextCompaction} / {@code thread/compacted} 完成；
+     * - Claude Code：向恢复的持久会话发送原生 {@code /compact} 指令并等待完成。
+     */
+    public CompactResult compactSession(Selection s, Path cwd, String nativeSessionId, Duration timeout) throws IOException {
+        if (s == null || !supports(s.harness())) {
+            throw new IOException("当前引擎暂不支持手动压缩上下文");
+        }
+        if (nativeSessionId == null || nativeSessionId.isBlank()) {
+            throw new IOException("当前对话还没有可压缩的引擎会话上下文");
+        }
+        long effectiveMs = timeout == null || timeout.isZero() || timeout.isNegative() ? 180_000L : timeout.toMillis();
+        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(effectiveMs);
+        long initUntil = Math.min(until, System.nanoTime() + TimeUnit.SECONDS.toNanos(45));
+        String normCwd = cwd.toAbsolutePath().normalize().toString();
+        String modelKey = s.model() == null ? "" : s.model();
+        String effortKey = s.reasoningEffort() == null ? "" : s.reasoningEffort();
+
+        if ("codex".equals(s.harness())) {
+            Channel ch = null;
+            CodexPoolKey matchedKey = null;
+            for (var key : new ArrayList<>(codexPool.keySet())) {
+                if (nativeSessionId.equals(key.threadId()) && normCwd.equals(key.cwd())) {
+                    WarmChannel warm = codexPool.remove(key);
+                    if (warm != null && warm.channel.process.isAlive()) {
+                        ch = warm.channel;
+                        matchedKey = key;
+                        break;
+                    } else if (warm != null) {
+                        warm.channel.close();
+                    }
+                }
+            }
+            boolean warmHit = ch != null;
+            if (ch == null) {
+                ch = open("codex", cwd, s, nativeSessionId, true, false);
+                matchedKey = new CodexPoolKey(normCwd, modelKey, effortKey, nativeSessionId, true, false);
+            } else {
+                ch.markIdle(false);
+            }
+            boolean keepWarm = false;
+            try {
+                if (!warmHit) {
+                    ch.codexInit(initUntil);
+                    ObjectNode resumeParams = json.createObjectNode()
+                            .put("threadId", nativeSessionId)
+                            .put("cwd", cwd.toString())
+                            .put("approvalPolicy", "never")
+                            .put("sandbox", "danger-full-access")
+                            .put("excludeTurns", true);
+                    if (s.model() != null) resumeParams.put("model", s.model());
+                    String resumedId = resumeCodexThread(ch, nativeSessionId, resumeParams, initUntil, new NoopListener());
+                    if (resumedId == null || resumedId.isBlank()) {
+                        throw new IOException("底层 Codex 会话已过期，无法压缩上下文");
+                    }
+                }
+                long reqId = ch.seq.incrementAndGet();
+                ch.send(json.createObjectNode().put("id", reqId).put("method", "thread/compact/start")
+                        .set("params", json.createObjectNode().put("threadId", nativeSessionId)));
+                long[] latest = {-1L, -1L};
+                var usageCapture = new NoopListener() {
+                    @Override public void onUsage(DshSdkSession.Listener.TokenUsage u) {
+                        long prompt = Math.max(0L, u.inputTokens()) + Math.max(0L, u.cacheReadTokens()) + Math.max(0L, u.cacheWriteTokens());
+                        if (prompt > 0) latest[0] = prompt;
+                    }
+                    @Override public void onContextWindow(long cw) { if (cw > 0) latest[1] = cw; }
+                };
+                boolean acked = false;
+                boolean sawCompacted = false;
+                boolean sawTurnStarted = false;
+                boolean turnCompleted = false;
+                while (true) {
+                    long frameDeadline = sawCompacted
+                            ? Math.min(until, System.nanoTime() + TimeUnit.SECONDS.toNanos(5))
+                            : until;
+                    JsonNode frame;
+                    try {
+                        frame = ch.next(frameDeadline);
+                    } catch (IOException timeoutOrEof) {
+                        if (sawCompacted) {
+                            break;
+                        }
+                        throw timeoutOrEof;
+                    }
+                    if (frame.has("error")) {
+                        throw new IOException(frame.path("error").path("message").asText("Codex 压缩上下文失败"));
+                    }
+                    if (frame.path("id").asLong(-1L) == reqId && frame.has("result")) {
+                        acked = true;
+                        continue;
+                    }
+                    String method = frame.path("method").asText("");
+                    JsonNode p = frame.path("params");
+                    String eventThreadId = p.path("threadId").asText("");
+                    if (!eventThreadId.isBlank() && !eventThreadId.equals(nativeSessionId)) {
+                        continue;
+                    }
+                    if (method.equals("turn/started")) {
+                        sawTurnStarted = true;
+                    } else if (method.equals("thread/tokenUsage/updated")) {
+                        emitCodexTokenUsage(p.path("tokenUsage"), usageCapture);
+                    } else if (method.equals("thread/compacted")) {
+                        sawCompacted = true;
+                    } else if (method.equals("item/completed") && "contextCompaction".equals(p.path("item").path("type").asText())) {
+                        sawCompacted = true;
+                    } else if (method.equals("turn/completed") && (acked || sawCompacted || sawTurnStarted)) {
+                        String status = p.path("turn").path("status").asText("");
+                        if ("failed".equalsIgnoreCase(status)) {
+                            String errMsg = p.path("turn").path("error").path("message").asText("Codex 压缩上下文失败");
+                            throw new IOException(errMsg);
+                        }
+                        turnCompleted = true;
+                        break;
+                    }
+                }
+                // 完整消费到 turn/completed 才放回暖连接池，避免残留尾帧污染下一轮对话
+                keepWarm = turnCompleted;
+                if (latest[0] <= 0 || latest[1] <= 0) {
+                    var rolled = readCodexSessionUsage(nativeSessionId);
+                    if (rolled.isPresent()) {
+                        if (latest[0] <= 0 && rolled.get().promptTokens() > 0) latest[0] = rolled.get().promptTokens();
+                        if (latest[1] <= 0 && rolled.get().contextWindow() > 0) latest[1] = rolled.get().contextWindow();
+                    }
+                }
+                return new CompactResult(true, "codex", "上下文已压缩整理，后续对话将继续保持精简记忆。", latest[0], latest[1]);
+            } finally {
+                if (keepWarm && matchedKey != null) releaseChannel(codexPool, matchedKey, ch);
+                else ch.close();
+            }
+        }
+
+        // Claude Code：复用或恢复会话并发送原生 /compact 命令
+        Channel ch = null;
+        ClaudePoolKey matchedKey = null;
+        for (var key : new ArrayList<>(claudePool.keySet())) {
+            if (nativeSessionId.equals(key.sessionId()) && normCwd.equals(key.cwd())) {
+                WarmChannel warm = claudePool.remove(key);
+                if (warm != null && warm.channel.process.isAlive()) {
+                    ch = warm.channel;
+                    matchedKey = key;
+                    break;
+                } else if (warm != null) {
+                    warm.channel.close();
+                }
+            }
+        }
+        if (ch == null) {
+            ch = open("claude", cwd, s, nativeSessionId, true, false);
+            matchedKey = new ClaudePoolKey(normCwd, modelKey, effortKey, nativeSessionId, true, false);
+        } else {
+            ch.markIdle(false);
+        }
+        boolean keepWarm = false;
+        try {
+            ObjectNode user = json.createObjectNode().put("type", "user").put("session_id", nativeSessionId);
+            user.putNull("parent_tool_use_id");
+            user.putObject("message").put("role", "user").putArray("content").addObject().put("type", "text").put("text", "/compact");
+            ch.send(user);
+            long[] latest = {-1L, -1L};
+            var usageCapture = new NoopListener() {
+                @Override public void onUsage(DshSdkSession.Listener.TokenUsage u) {
+                    long prompt = Math.max(0L, u.inputTokens()) + Math.max(0L, u.cacheReadTokens()) + Math.max(0L, u.cacheWriteTokens());
+                    if (prompt > 0) latest[0] = prompt;
+                }
+                @Override public void onContextWindow(long cw) { if (cw > 0) latest[1] = cw; }
+            };
+            while (true) {
+                JsonNode frame = ch.next(until);
+                String type = frame.path("type").asText("");
+                if (type.equals("assistant")) emitClaudeUsage(frame.path("message").path("usage"), usageCapture);
+                if (type.equals("result")) {
+                    emitClaudeModelContextWindow(frame.path("modelUsage"), usageCapture);
+                    if (frame.path("is_error").asBoolean()) {
+                        throw new IOException(frame.path("result").asText("Claude 压缩上下文失败"));
+                    }
+                    break;
+                }
+            }
+            keepWarm = true;
+            return new CompactResult(true, "claude", "上下文已压缩整理，后续对话将继续保持精简记忆。", latest[0], latest[1]);
+        } finally {
+            if (keepWarm && matchedKey != null) releaseChannel(claudePool, matchedKey, ch);
+            else ch.close();
+        }
+    }
+
+    private static class NoopListener implements DshSdkSession.Listener {
+        @Override public void onTurnStarted(int turn) { }
+        @Override public void onStepStarted(int turn, int step) { }
+        @Override public void onToolCall(String callId, String name, String arguments) { }
+        @Override public void onToolResult(String callId, String text, boolean isError) { }
+        @Override public void onTextDelta(String text) { }
+        @Override public void onThinkingDelta(String text) { }
+        @Override public void onAssistantMessage(String text, String reasoning) { }
+        @Override public void onTurnEnded(boolean failed, String reason) { }
+        @Override public void onIdle() { }
+    }
 
     private static boolean isCodexApprovalMethod(String method) {
         if (method == null || method.isBlank()) return false;

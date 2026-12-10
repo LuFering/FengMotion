@@ -100,15 +100,14 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
   const [processManual, setProcessManual] = useState<boolean | null>(null)
-  /* 创作回合结束后的「制作过程」（Agent 边做边说的话，后端随终态落盘）：默认收起，刷新后照样能展开 */
-  const [narrationOpen, setNarrationOpen] = useState(false)
+  /* 创作回合结束后的「制作过程」（Agent 边做边说的话，后端随终态落盘）：随过程折叠行一起展开 */
   const narration = useMemo(() => {
     const narrationText = turn && !creationRunning && turn.narration ? stripQuestionForms(turn.narration) : ''
     return narrationText ? narrationWithoutReply(narrationText, stripQuestionForms(m.text ?? '')) : null
   }, [turn, creationRunning, m.text])
   const process = useMemo(() => processSummary(m), [m])
   const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed) || Boolean(m.stopped))
-  const hideProcess = process !== null && !processOpen
+  const hideProcess = (process !== null || narration !== null) && !processOpen
   const hasStagedReasoning = useMemo(() => {
     if (!m.thinking) return false
     return splitAssistantTurn(m.text, m.executedTools ?? [], m.thinkingSegments ?? [])
@@ -121,18 +120,25 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
   const block = (
     <div className="cv3-ai-block" data-row-kind="assistant" data-streaming={m.streaming || undefined}
          data-last={isLast || undefined} data-creation={turn ? (creationRunning ? 'running' : 'done') : undefined}>
-      {process && m.streaming !== true && (
-        <ProcessToggle summary={process} open={processOpen} onToggle={() => setProcessManual(!processOpen)}
-          state={m.failed ? 'failed' : m.stopped ? 'stopped' : 'done'} />
+      {(process || narration) && m.streaming !== true && !creationRunning && (
+        <ProcessToggle summary={process ?? { thoughts: 0, tools: 0, failed: 0 }} open={processOpen}
+          onToggle={() => setProcessManual(!processOpen)}
+          state={m.failed ? 'failed' : m.stopped ? 'stopped' : 'done'}
+          elapsedMs={m.render?.elapsedMs ?? null}
+          skillName={usedSkill?.name ?? null} />
       )}
+      {/* 制作叙述（Agent 边做边说的话）归入过程：展开过程时一起看，不再在回复末尾单独挂「查看制作过程」 */}
+      {narration && processOpen && !creationRunning ? (
+        <div className="cv3-narration-body"><MarkdownText text={narration} projectId={projectId} /></div>
+      ) : null}
       {/* 「本轮未改动工程」按**轮次**显示：用这条回复的 taskId
           （= 触发它的用户消息 id）查共享 store。
           与工作台侧栏读同一份数据，取不到就不显示。 */}
       {noChange && !asksUser ? (
         <SystemDivider onDismiss={noChange.onDismiss}>本轮没有改动工程，也没有生成新版本</SystemDivider>
       ) : null}
-      {/* 本轮按哪个技能做（契约 skills.md §4）：没用技能不出现 */}
-      {usedSkill ? (
+      {/* 本轮按哪个技能做（契约 skills.md §4）：并进过程折叠行；没有过程可折叠时才单独一行 */}
+      {usedSkill && !process && !narration && !creationRunning ? (
         <p className="cv3-skill-used">本轮按『<b>{usedSkill.name}</b>』技能制作<span>· {SKILL_MODE_LABEL[usedSkill.mode] ?? '技能'}</span></p>
       ) : null}
       {/* ══ 过程区（turn-process）═══════════════════════════
@@ -191,15 +197,15 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
         renderText={(text) => <AnswerBody>
           <StreamedText text={text} live={m.streaming === true}>{(visible, settled) => {
             /* 流式中按块渲染已收到的文字；结束且最后一块淡入走完后才走完整渲染（含提问表单）。 */
-            if (!settled) return <MarkdownText text={visible} streaming />
+            if (!settled) return <MarkdownText text={visible} streaming projectId={projectId} />
             const segs = splitQuestionForms(text)
             /* 没有表单就走原路径，不为「可能有」付额外渲染成本 */
             if (segs.length === 1 && segs[0].kind === 'text') {
-              return <MarkdownText text={segs[0].text} />
+              return <MarkdownText text={segs[0].text} projectId={projectId} />
             }
             return segs.map((seg, i) =>
               seg.kind === 'text'
-                ? (seg.text.trim() ? <MarkdownText key={i} text={seg.text} /> : null)
+                ? (seg.text.trim() ? <MarkdownText key={i} text={seg.text} projectId={projectId} /> : null)
                 : (
                   <QuestionFormCard
                     key={i}
@@ -241,9 +247,12 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
           这条回复没有完成{m.failed.length <= 40 ? `：${m.failed}` : ''}
         </Notice>
       ) : null}
-      {/* 用户中途停止：已输出的内容留在原处，下面挂一个小标记，不当成失败 */}
-      {m.stopped && !m.streaming && !m.failed ? (
-        <p className="cm-stopped cm-stopped-turn">已停止</p>
+      {/* 用户中途停止：已有 outcome（停止/失败行）时不再在上方重复叠一枚「已停止」标记 */}
+      {m.stopped && !m.streaming && !m.failed && outcome?.kind !== 'failed' ? (
+        <p className="cm-stopped cm-stopped-turn">
+          <i className="fm-dot" data-s="idle" aria-hidden="true" />
+          <span>你停止了这一轮</span>
+        </p>
       ) : null}
       {m.demo && !m.streaming && !m.failed ? (
         <Notice role="note">演示回复，未连接 Agent</Notice>
@@ -277,41 +286,41 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
           排队时不计时（开跑才开始算），按钮是「取消排队」；下面挂过程画面与说明。 */}
       {creationRunning && turn ? (
         <>
+          {/* 过程画面在前、状态计时在后（对照 T3 的底部「Working for 1m 3s」）：停止键在输入框里，这里不再放第二个 */}
+          {/* 工作台左栏不再放过程缩略图：同一张帧已铺在右侧画面区 */}
+          <CreationRunPanel projectId={projectId} turn={turn} variant={runVariant} showFrame={runVariant !== 'compact'} />
           <div className="cv3-turn-run" data-queued={turn.queued || undefined}>
             {(() => {
-              const showLiveActivity = !turn.queued && turn.phase !== 'rendering' && livePhase !== null
+              /* 工作过程里已有正在执行的那一行（扫光）时，底部只说阶段 + 计时，不再把同一条命令写第二遍（对照 T3 的「Working for …」） */
+              const actionShownAbove = (m.executedTools?.length ?? 0) > 0 && livePhase?.phase === 'tool' && !livePhase.isError
+              const showLiveActivity = !turn.queued && turn.phase !== 'rendering' && livePhase !== null && !actionShownAbove
               return (
                 <LiveRunStatus
                   phase={showLiveActivity ? livePhase : null}
                   startedAt={creationTimerStart(turn)}
                   hasText={Boolean(m.text)}
                   afterUser={!m.text && !m.executedTools?.length && !m.thinkingSegments?.length}
-                  label={showLiveActivity ? undefined : creationRunLabel(turn)}
+                  label={showLiveActivity ? undefined : actionShownAbove && !turn.queued && turn.phase !== 'rendering' ? '正在制作' : creationRunLabel(turn)}
                 />
               )
             })()}
-            {onStopCreation ? (
+            {onStopCreation && turn.queued ? (
               <Button size="xs" variant="ghost" disabled={stopping}
-                onClick={() => { setStopping(true); onStopCreation() }}>{stopping ? '正在停止' : turn.queued ? '取消排队' : '停止'}</Button>
+                onClick={() => { setStopping(true); onStopCreation() }}>{stopping ? '正在取消' : '取消排队'}</Button>
             ) : null}
           </div>
-          <CreationRunPanel projectId={projectId} turn={turn} variant={runVariant} />
         </>
       ) : null}
-      {narration ? (
-        <div className="cv3-narration" data-open={narrationOpen || undefined}>
-          <Button size="xs" variant="ghost" aria-expanded={narrationOpen} onClick={() => setNarrationOpen((v) => !v)}>
-            {narrationOpen ? '收起制作过程' : '查看制作过程'}
-          </Button>
-          {narrationOpen ? <div className="cv3-narration-body"><MarkdownText text={narration} /></div> : null}
-        </div>
-      ) : null}
+
       {/* 成片卡：这一轮出片 / 只改工作稿 / 没出片，挂在回合底部 */}
       {/* 方向样帧（只提问的轮次才有）：点一张 = 回复「用这个方向」 */}
       {sketchList?.length && !creationRunning ? (
-        <SketchCards projectId={projectId} requestId={sketchRequestId} sketches={sketchList}
-                     interactive={!pending && isLast && Boolean(send) && !formAnswered}
-                     chosenId={chosenSketch} onChoose={(msg) => send?.(msg)} />
+        runVariant === 'compact'
+          /* 工作台左栏：大图已在右侧画面区，这里只留一行引用，不重复放一张挤在窄栏里的小图 */
+          ? <p className="cv3-sketch-ref">{chosenSketch ? '✓ 已选样图' : '样图在右侧画面'} · {sketchList.map((s) => s.label).join('、')}</p>
+          : <SketchCards projectId={projectId} requestId={sketchRequestId} sketches={sketchList}
+                         interactive={!pending && isLast && Boolean(send) && !formAnswered}
+                         chosenId={chosenSketch} onChoose={(msg) => send?.(msg)} />
       ) : null}
       {/* 失败卡给「重新出片」：只在最后一轮、没有任务在跑时给，避免对旧轮次重发或和在跑的一轮并发 */}
       {outcome && !creationRunning ? <RenderCard projectId={projectId} outcome={outcome} onOpenWorkbench={onOpenWorkbench}

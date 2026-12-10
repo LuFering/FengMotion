@@ -206,7 +206,7 @@ public class RetrievalCorpus {
      *
      * @return 文档
      */
-    private List<SemanticIndex.Doc> fromCapabilities() {
+    List<SemanticIndex.Doc> fromCapabilities() {
         List<SemanticIndex.Doc> docs = new ArrayList<>();
         if (capabilitiesDir == null || capabilitiesDir.isBlank()) {
             /* 空配置不能静默跳过：索引里可能还留着上一次的条目，
@@ -222,6 +222,7 @@ public class RetrievalCorpus {
             return docs;
         }
         try {
+            indexLemoGuides(root.resolve("lemo-opuscar"), docs);
             indexStyleDir(root.resolve("lemo-opuscar/styles"), docs);
             indexShotCards(root.resolve("video-shotcraft/references/shots"), docs);
             indexScenes(root.resolve("remotion-scenes/src/scenes"), docs);
@@ -230,6 +231,27 @@ public class RetrievalCorpus {
         }
         log.info("capabilities 索引条目：{} 段（目录 {}）", docs.size(), root);
         return docs;
+    }
+
+    /**
+     * lemo-opuscar 根目录的导演与动画工艺指南（DIRECTOR.md / TECHNIQUE.md）。
+     *
+     * <p>它们承载纯代码短片不流于静态 PPT 的核心方法（多平面视差、介质内转场、
+     * 2.5D 角色骨骼插值、0.2s 动作连贯条自检），单独入库便于通用创作检索与精读。</p>
+     */
+    private void indexLemoGuides(Path lemoRoot, List<SemanticIndex.Doc> docs) {
+        if (!Files.isDirectory(lemoRoot)) return;
+        addLemoGuide(lemoRoot.resolve("DIRECTOR.md"), "lemo:guide-director",
+                "纯代码电影导演与运镜工艺 反PPT 多平面视差镜头 介质内转场 拍一拍二节奏 叙事分镜", docs);
+        addLemoGuide(lemoRoot.resolve("TECHNIQUE.md"), "lemo:guide-technique",
+                "纯代码动画工艺与2.5D角色骨骼 分层渲染 发光倒影 WebGL后处理 连续关键帧插值 动作条自检", docs);
+    }
+
+    private void addLemoGuide(Path file, String id, String zhSummary, List<SemanticIndex.Doc> docs) {
+        if (!Files.isRegularFile(file) || Files.isSymbolicLink(file)) return;
+        String body = excerpt(file, 1200);
+        if (body.isBlank()) return;
+        docs.add(new SemanticIndex.Doc(KIND_CAPABILITY, id, 0, (zhSummary + " " + body).strip()));
     }
 
     /**
@@ -264,23 +286,26 @@ public class RetrievalCorpus {
     /**
      * 读 {@code style.json} 里对检索有用的字段。
      *
-     * <p>字段名不假设固定：不同风格的文件结构可能演进，这里只挑几个常见的
-     * 名字（name / title / category / tags / description），取不到就跳过，
-     * 绝不因为一个字段缺失让整个风格索引失败。</p>
+     * <p>兼容 lemo-opuscar 实际字段（cn / en / category_cn / category_en / line_cn / line / film / uses）
+     * 与旧字段名（name / title / nameZh / nameEn / category / description / tags），取不到就跳过，
+     * 绝不因为字段演进让整个风格索引失败。</p>
      */
     private String styleMeta(Path styleJson) {
         if (!Files.isRegularFile(styleJson)) return "";
         try {
             JsonNode node = json.readTree(Files.readString(styleJson, StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
-            for (String field : List.of("name", "title", "nameZh", "nameEn", "category", "description")) {
+            for (String field : List.of("cn", "en", "category_cn", "category_en", "line_cn", "line", "film",
+                    "name", "title", "nameZh", "nameEn", "category", "description")) {
                 String value = node.path(field).asText("");
                 if (!value.isBlank()) sb.append(value).append(' ');
             }
-            JsonNode tags = node.path("tags");
-            if (tags.isArray()) {
-                for (JsonNode tag : tags) {
-                    if (!tag.asText("").isBlank()) sb.append(tag.asText()).append(' ');
+            for (String arrayField : List.of("uses", "tags")) {
+                JsonNode items = node.path(arrayField);
+                if (items.isArray()) {
+                    for (JsonNode item : items) {
+                        if (!item.asText("").isBlank()) sb.append(item.asText()).append(' ');
+                    }
                 }
             }
             return sb.toString().strip();

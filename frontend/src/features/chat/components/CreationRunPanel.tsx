@@ -14,18 +14,20 @@ import '@/features/chat/styles/components/render-card.css'
  *
  * <p>{@code variant="compact"}（工作台左栏）：小缩略图与说明同一行。</p>
  */
-export function CreationRunPanel({ projectId, turn, variant = 'full' }: {
+export function CreationRunPanel({ projectId, turn, variant = 'full', showFrame = true }: {
   projectId: string | null | undefined
   turn: CreationTurn
   variant?: 'full' | 'compact'
+  showFrame?: boolean
 }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15000)
     return () => window.clearInterval(timer)
   }, [])
-  const hint = creationRunHint(turn, now)
-  const frame = turn.frame
+  /* 长时间制作的那句提示只在排队和渲染阶段说：其余时候底部状态行已有计时，再写一句「做得比较久」是重复 */
+  const hint = turn.queued || turn.phase === 'rendering' ? creationRunHint(turn, now) : null
+  const frame = showFrame ? turn.frame : null
   if (!frame && !hint) return null
   return (
     <div className="rc-run" data-variant={variant}>

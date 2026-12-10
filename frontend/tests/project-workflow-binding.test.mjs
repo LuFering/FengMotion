@@ -110,7 +110,9 @@ test('unavailable selected skill stays visible and is not silently replaced by a
 
   const inherited = skillChoice.skillPickerModel('inherit', [skill], { skillId: skill.id, name: skill.name, available: false, unavailableReason: '技能已停用' })
   assert.equal(inherited.value, 'inherit')
-  assert.match(inherited.options[0].label, /沿用不可用/)
+  /* 不可用由选择器旁的「技能不可用」标记表达，标签只写技能名；原因留在悬停提示里 */
+  assert.equal(inherited.options[0].label, skill.name)
+  assert.equal(inherited.options[0].title, '技能已停用')
 })
 
 test('legacy workflow descriptions may be absent without crashing the library', () => {

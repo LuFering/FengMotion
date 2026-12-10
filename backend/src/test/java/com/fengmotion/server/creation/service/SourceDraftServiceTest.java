@@ -228,6 +228,14 @@ class SourceDraftServiceTest {
         assertTrue(Files.readString(manifest).contains("[已停止]"));
     }
 
+    @Test void genericDraftNoteForbidsFilmButKeepsStillSelfCheck() {
+        String note = ProjectCreationService.DRAFT_WORKFLOW_NOTE;
+        assertTrue(note.startsWith("\n\n本轮仅修改工作稿"), "userWords / 续轮范围截断依赖这个前缀");
+        assertTrue(note.contains("不要出片、不要登记版本"));
+        assertTrue(note.contains("截关键帧自检不算出片"));
+        assertFalse(note.contains("不要执行渲染"), "一律禁渲染会让模型连截帧看画面都不做");
+    }
+
     @Test void externalSkillDraftAdaptsBlanketNoRenderBanAndAddsNativeAdapterBridge() throws Exception {
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var spec = json.readTree("{\"execution\":\"native-page\"}");
@@ -235,7 +243,8 @@ class SourceDraftServiceTest {
                 "pkg.music", 6L, "checked", null, spec, java.util.List.of(), true, "2026-12-04T00:00:00Z");
         String raw = "进入整片阶段" + ProjectCreationService.DRAFT_WORKFLOW_NOTE;
         String adapted = SourceDraftService.adaptExternalSkillDraftInstruction(raw, true, false, true, true, integration);
-        assertFalse(adapted.contains("不要执行渲染、出片或登记版本"));
+        assertFalse(adapted.contains(ProjectCreationService.DRAFT_WORKFLOW_NOTE.strip()));
+        assertFalse(adapted.contains("截关键帧自检不算出片"), "外部技能按技能自己的自检脚本，不叠通用截帧口径");
         assertTrue(adapted.contains("技能自带的出图、试片、音画分析与自检脚本照常使用"));
         assertFalse(adapted.contains("driver.json"), "驱动桥接只在技能接入说明里写一次，不在草稿说明里重复");
 
@@ -245,6 +254,13 @@ class SourceDraftServiceTest {
         assertTrue(natural.contains(".fengmotion/skill-progress.json"));
         assertTrue(natural.contains("FENGMOTION_SKILL_NODE_MODULES"));
         assertTrue(natural.contains(".fengmotion/integrations/pkg.music.driver.json"));
+
+        var draftReq = new CreateRequest("开始制作", null, null, 1L, null, "req-resume-1", "sess-1", "msg-2",
+                null, null, null, null, null, "draft", null, null);
+        assertEquals("开始制作", SourceDraftService.buildResumeTurnPrompt(draftReq, raw, true),
+                "外部技能续轮不应每轮追加平台草稿禁令");
+        assertTrue(SourceDraftService.buildResumeTurnPrompt(draftReq, raw, false).contains("本轮仅在工作稿里推进与保存产物"),
+                "常规非外部技能草稿轮保留草稿提醒");
     }
 
     @Test void askOnlyRunsWithReadOnlyFlagAndRollsBackAccidentalEdits() throws Exception {

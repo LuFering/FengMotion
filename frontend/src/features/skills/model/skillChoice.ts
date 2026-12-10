@@ -129,9 +129,9 @@ export function skillPickerModel(choice: SkillChoice, skills: AvailableSkill[], 
   const uncertainChoice = !choiceAvailable && choice !== 'inherit' && skillsReadError
   const keptSkill = kept?.skillId && kept.skillId !== 'none' ? skills.find((s) => s.id === kept.skillId) ?? null : null
   const keptLabel = kept?.readError ? '项目技能状态读取失败' : kept?.loading ? '正在读取项目技能…'
-    : kept?.available === false ? `沿用不可用：${kept.name || keptSkill?.name || '项目技能'}`
+    : kept?.available === false ? `${kept.name || keptSkill?.name || '项目技能'}`
       : keptSkill ? `沿用：${keptSkill.name}`
-        : kept?.skillId && kept.skillId !== 'none' ? `沿用不可用：${kept.name || '已停用技能'}`
+        : kept?.skillId && kept.skillId !== 'none' ? `${kept.name || '已停用技能'}`
           : kept?.skillId === 'none' ? '沿用：不用技能' : null
   const keptTitle = kept?.readError || kept?.unavailableReason || (kept?.boundWorkflowId ? '本项目已绑定工作流' : undefined)
   /* 内置制作技能在前、导入的技能在后，各成一组；旧后端没有 builtin 字段时都算导入，不分组（与原样一致）。 */
@@ -150,7 +150,7 @@ export function skillPickerModel(choice: SkillChoice, skills: AvailableSkill[], 
     })),
     { value: 'none', label: '不用技能', title: '这一轮不使用制作技能' },
   ]
-  const fallback = keptLabel ? 'inherit' : 'auto'
+  const fallback = keptLabel ? 'inherit' : 'none'
   return { value: choice === 'inherit' ? fallback : choice, options }
 }
 

@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { ArrowUpRight, File01, Folder, MessageSquare01 } from '@untitledui/icons'
+import { File01, Folder, MessageSquare01 } from '@untitledui/icons'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { sessionDisplayTitle, sessionOptionLabel, sessionOptionText, sessionTimeFull } from '@/features/chat/model/sessionDisplay'
 import type { Session } from '@/features/chat/hooks/useSessions'
@@ -33,7 +33,7 @@ export interface WorkbenchProjectBarProps {
 }
 
 /** 工作台顶部的项目栏：当前项目胶囊及切换项目菜单，编辑态下附带预览操作。 */
-export function WorkbenchProjectBar({ catalog, editMode, onBack, onSwitchProject, panelOpen = true, onTogglePanel, previewActions, project, setSwitchOpen, split, switchOpen, switchRef, sessions = [], currentSessionId, onSelectSession, onOpenConversation, onOpenBrief }: WorkbenchProjectBarProps) {
+export function WorkbenchProjectBar({ catalog, editMode, onBack, onSwitchProject, panelOpen = true, onTogglePanel, previewActions, project, setSwitchOpen, split, switchOpen, switchRef, sessions = [], currentSessionId, onSelectSession, onOpenBrief }: WorkbenchProjectBarProps) {
   const activeSession = sessions.find((s) => s.id === currentSessionId) ?? sessions[0]
   const showHead = panelOpen && !editMode
   return (
@@ -88,29 +88,20 @@ export function WorkbenchProjectBar({ catalog, editMode, onBack, onSwitchProject
             </div>
           )}
         </div>
-        {/* 控制台页头与项目名同一行：会话 ▾（多于一条才可切换）与「↗完整对话」。
-            原先控制台里的「控制台」大字与「当前对话 …（N 分钟前）」一行已删除。 */}
-        {showHead && (sessions.length > 1 || onOpenConversation) ? (
+        {/* 控制台页头仅在项目存在多条会话时显示会话切换，不再重复摆放「↗完整对话」（右上角视图切换与左侧栏已有入口）。 */}
+        {showHead && sessions.length > 1 && activeSession ? (
           <div className="wb-console-head">
-            {sessions.length > 1 && activeSession ? (
-              <MenuSelect
-                className="wb-console-session-select"
-                label=""
-                quiet
-                ariaLabel="切换会话"
-                align="end"
-                value={activeSession.id}
-                onChange={(v) => onSelectSession?.(v)}
-                title={`${sessionDisplayTitle(activeSession)} · ${sessionTimeFull(activeSession.updatedAt)}`}
-                options={sessions.map((x) => ({ value: x.id, label: sessionOptionText(x), title: sessionOptionLabel(x, project.name) }))}
-              />
-            ) : null}
-            {onOpenConversation ? (
-              <Button type="button" variant="ghost" size="xs" className="wb-console-full"
-                      title="在对话页打开完整对话" onClick={onOpenConversation}>
-                <UiIcon icon={ArrowUpRight} className="size-3.5" />完整对话
-              </Button>
-            ) : null}
+            <MenuSelect
+              className="wb-console-session-select"
+              label=""
+              quiet
+              ariaLabel="切换会话"
+              align="end"
+              value={activeSession.id}
+              onChange={(v) => onSelectSession?.(v)}
+              title={`${sessionDisplayTitle(activeSession)} · ${sessionTimeFull(activeSession.updatedAt)}`}
+              options={sessions.map((x) => ({ value: x.id, label: sessionOptionText(x), title: sessionOptionLabel(x, project.name) }))}
+            />
           </div>
         ) : null}
         {/* 不再挂「/ 场景版本 vN」面包屑：正在看的版本由画面列顶栏的版本菜单负责，

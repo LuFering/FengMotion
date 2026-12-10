@@ -122,4 +122,22 @@ class CreationProgressStoreTest {
             assertEquals(2, after.diagnostics().size(), "已有诊断记录应继续保留供用户查看");
         }
     }
+
+    @Test
+    void usageAndContextWindowPersistIntoFinishedTrace() {
+        CreationProgressStore store = new CreationProgressStore();
+        store.begin("project", "s", "req-usage");
+        store.recordContextWindow("project", "req-usage", 272_000L);
+        store.recordUsage("project", "req-usage", 12_000L, 1_500L, 88_000L, 0L, 101_500L);
+        store.finish("project", "req-usage");
+
+        var trace = store.peekFinishedTrace("req-usage");
+        assertTrue(trace != null && trace.usage() != null);
+        assertEquals(100_000L, trace.usage().promptTokens());
+        assertEquals(272_000L, trace.usage().contextWindow());
+        assertEquals(88_000L, trace.usage().cacheReadTokens());
+        var node = trace.usage().toJsonNode();
+        assertEquals(100_000L, node.path("promptTokens").asLong());
+        assertEquals(272_000L, node.path("contextWindow").asLong());
+    }
 }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Button } from '@/shared/ui/button'
+import '@/features/chat/styles/components/checkpoint-drawer.css'
 import { studioHttpApi } from '@/api'
 import type { CheckpointDiffResponse, CheckpointRecord } from '@/api/checkpoints'
 
@@ -97,167 +99,64 @@ export function CheckpointDrawer({ projectId, refreshSignal, disabled = false }:
   const latestDeleted = latest.files.reduce((sum, f) => sum + f.deletedLines, 0)
 
   return (
-    <div style={{ marginBottom: 6, fontSize: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <button
-          type="button"
-          onClick={() => { setOpen((v) => !v); setFeedback(null) }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '3px 9px',
-            borderRadius: 999,
-            border: '1px solid var(--border, rgba(255,255,255,0.12))',
-            background: open ? 'rgba(255,255,255,0.08)' : 'transparent',
-            color: 'var(--text-secondary, #b8b8c2)',
-            cursor: 'pointer',
-            fontSize: 12,
-          }}
-        >
-          <span>改动检查点（{items.length}）</span>
-          <span style={{ color: '#4ade80' }}>+{latestAdded}</span>
-          <span style={{ color: '#f87171' }}>-{latestDeleted}</span>
-          <span>{open ? '收起' : '查看 Diff / 回退'}</span>
+    <div className="ckp">
+      <div className="ckp-line">
+        <span className="ckp-sum">本轮改动 {latest.files.length} 个文件</span>
+        <span className="ckp-add">+{latestAdded}</span>
+        <span className="ckp-del">−{latestDeleted}</span>
+        <button type="button" className="ckp-link" aria-expanded={open} onClick={() => { setOpen((v) => !v); setFeedback(null) }}>
+          {open ? '收起' : items.length > 1 ? `查看改动与回退（${items.length} 轮）` : '查看改动与回退'}
         </button>
-        {feedback && <span style={{ color: 'var(--text-secondary, #a1a1aa)' }}>{feedback}</span>}
+        {feedback && <span className="ckp-feedback" role="status">{feedback}</span>}
       </div>
 
       {open && (
-        <div
-          style={{
-            marginTop: 6,
-            padding: 10,
-            borderRadius: 10,
-            border: '1px solid var(--border, rgba(255,255,255,0.12))',
-            background: 'var(--surface, rgba(24,24,28,0.92))',
-            maxHeight: 320,
-            overflowY: 'auto',
-          }}
-        >
+        <div className="ckp-panel">
           {items.map((cp) => {
             const added = cp.files.reduce((s, f) => s + f.addedLines, 0)
             const deleted = cp.files.reduce((s, f) => s + f.deletedLines, 0)
             const active = selectedId === cp.id
             const confirming = confirmId === cp.id
             return (
-              <div
-                key={cp.id}
-                style={{
-                  padding: '6px 8px',
-                  borderRadius: 8,
-                  marginBottom: 4,
-                  background: active ? 'rgba(255,255,255,0.06)' : 'transparent',
-                  border: '1px solid rgba(255,255,255,0.06)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <button
-                    type="button"
-                    onClick={() => void loadDiff(cp.id)}
-                    style={{
-                      flex: 1,
-                      textAlign: 'left',
-                      background: 'none',
-                      border: 'none',
-                      color: 'inherit',
-                      cursor: 'pointer',
-                      padding: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      minWidth: 0,
-                    }}
-                  >
-                    <span style={{ opacity: 0.6, flexShrink: 0 }}>{formatTime(cp.createdAt)}</span>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {cp.prompt || `改动 ${cp.files.length} 个文件`}
-                    </span>
-                    <span style={{ opacity: 0.7, flexShrink: 0 }}>{cp.files.length} 文件</span>
-                    <span style={{ color: '#4ade80', flexShrink: 0 }}>+{added}</span>
-                    <span style={{ color: '#f87171', flexShrink: 0 }}>-{deleted}</span>
+              <div key={cp.id} className="ckp-row" data-active={active || undefined}>
+                <div className="ckp-row-head">
+                  <button type="button" className="ckp-row-main" aria-expanded={active} onClick={() => void loadDiff(cp.id)}>
+                    <span className="ckp-time">{formatTime(cp.createdAt)}</span>
+                    <span className="ckp-prompt">{cp.prompt || `改动 ${cp.files.length} 个文件`}</span>
+                    <span className="ckp-count">{cp.files.length} 文件</span>
+                    <span className="ckp-add">+{added}</span>
+                    <span className="ckp-del">−{deleted}</span>
                   </button>
                   {confirming ? (
-                    <span style={{ display: 'inline-flex', gap: 4, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        disabled={disabled || reverting}
-                        onClick={() => void doRevert(cp.id)}
-                        style={{ padding: '2px 8px', borderRadius: 6, border: 'none', background: '#ef4444', color: '#fff', cursor: 'pointer', fontSize: 11 }}
-                      >
+                    <span className="ckp-confirm">
+                      <Button size="xs" variant="destructive" disabled={disabled || reverting} onClick={() => void doRevert(cp.id)}>
                         {reverting ? '回退中…' : '确认回退'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmId(null)}
-                        style={{ padding: '2px 6px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)', background: 'none', color: 'inherit', cursor: 'pointer', fontSize: 11 }}
-                      >
-                        取消
-                      </button>
+                      </Button>
+                      <Button size="xs" variant="ghost" onClick={() => setConfirmId(null)}>取消</Button>
                     </span>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={disabled || reverting}
-                      onClick={() => setConfirmId(cp.id)}
-                      style={{
-                        padding: '2px 8px',
-                        borderRadius: 6,
-                        border: '1px solid rgba(255,255,255,0.16)',
-                        background: 'none',
-                        color: 'inherit',
-                        cursor: disabled ? 'not-allowed' : 'pointer',
-                        opacity: disabled ? 0.45 : 0.9,
-                        fontSize: 11,
-                        flexShrink: 0,
-                      }}
-                    >
-                      回退到此轮前
-                    </button>
+                    <Button size="xs" variant="ghost" disabled={disabled || reverting} onClick={() => setConfirmId(cp.id)}>回退到这一轮之前</Button>
                   )}
                 </div>
 
                 {active && (
-                  <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div className="ckp-diff">
                     {diffLoading ? (
-                      <div style={{ opacity: 0.6 }}>正在读取文件改动…</div>
+                      <div className="ckp-dim">正在读取文件改动…</div>
                     ) : diff && diff.files.length > 0 ? (
                       diff.files.map((f) => (
-                        <div key={f.path} style={{ marginBottom: 8 }}>
-                          <div style={{ fontFamily: 'monospace', fontSize: 11, marginBottom: 3, display: 'flex', gap: 8 }}>
-                            <span>{f.path}</span>
-                            <span style={{ opacity: 0.6 }}>{f.status}</span>
-                            {!f.binary && <span style={{ color: '#4ade80' }}>+{f.addedLines}</span>}
-                            {!f.binary && <span style={{ color: '#f87171' }}>-{f.deletedLines}</span>}
-                            {f.binary && <span style={{ opacity: 0.6 }}>二进制 / 大文件</span>}
+                        <div key={f.path} className="ckp-file">
+                          <div className="ckp-file-head">
+                            <span className="ckp-path">{f.path}</span>
+                            <span className="ckp-dim">{f.status}</span>
+                            {!f.binary && <span className="ckp-add">+{f.addedLines}</span>}
+                            {!f.binary && <span className="ckp-del">−{f.deletedLines}</span>}
+                            {f.binary && <span className="ckp-dim">二进制 / 大文件</span>}
                           </div>
                           {f.patch && (
-                            <pre
-                              style={{
-                                margin: 0,
-                                padding: 6,
-                                borderRadius: 6,
-                                background: 'rgba(0,0,0,0.35)',
-                                fontFamily: 'monospace',
-                                fontSize: 11,
-                                overflowX: 'auto',
-                                maxHeight: 160,
-                                lineHeight: 1.45,
-                              }}
-                            >
+                            <pre className="ckp-patch">
                               {f.patch.split('\n').map((line, i) => (
-                                <div
-                                  key={i}
-                                  style={{
-                                    color: line.startsWith('+')
-                                      ? '#86efac'
-                                      : line.startsWith('-')
-                                        ? '#fca5a5'
-                                        : line.startsWith('@@')
-                                          ? '#93c5fd'
-                                          : 'inherit',
-                                  }}
-                                >
+                                <div key={i} data-line={line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : undefined}>
                                   {line}
                                 </div>
                               ))}
@@ -266,7 +165,7 @@ export function CheckpointDrawer({ projectId, refreshSignal, disabled = false }:
                         </div>
                       ))
                     ) : (
-                      <div style={{ opacity: 0.6 }}>当前工作区与该检查点无差异</div>
+                      <div className="ckp-dim">当前工作区与该检查点无差异</div>
                     )}
                   </div>
                 )}

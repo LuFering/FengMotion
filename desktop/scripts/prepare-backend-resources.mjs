@@ -63,7 +63,8 @@ const PREVIEW_RUNTIME_PACKAGES = ['esbuild', '@babel/core', '@babel/parser', 're
    组件 imports 与 CSS imports（shadcn 只用 tailwind.css、Geist 为本地字体）。
    不复制产品/技能源码进 kit；包版本从 frontend/node_modules 取，避免安装态与开发态漂移。 */
 const NATIVE_RUNTIME_PACKAGES = [
-  'gsap', '@tailwindcss/node', '@tailwindcss/oxide', 'tailwindcss',
+  'gsap', 'three', 'simplex-noise', 'roughjs',
+  '@tailwindcss/node', '@tailwindcss/oxide', 'tailwindcss',
   '@untitledui/icons', 'class-variance-authority', 'cn', 'media-icons', 'radix-ui',
   'tw-animate-css', 'shadcn', '@fontsource-variable/geist',
 ]

@@ -3,7 +3,7 @@ import {AbsoluteFill, Internals, cancelRender, continueRender, delayRender, stat
 import {useFilmFrame} from './film'
 import {buildNativePageDocument, nativeStaticUrl, type NativePageHandler, type NativePageTimeUnit} from './native-page-bridge'
 import {resolveNativeDriver, type NativePageDriver} from './native-driver-contract'
-import {nativeTimelineRows, parseNativeTimeline, type NativeTimeline} from './native-timeline'
+import {nativeTimelineRows, resolveNativeTimeline, type NativeTimeline} from './native-timeline'
 
 const PROTOCOL = '__fengmotionNativeFilm'
 const EMPTY_ASSET_ORIGINS: string[] = []
@@ -217,8 +217,11 @@ export function NativeFilm({
       if (!data || data[PROTOCOL] !== 1 || data.channel !== channel) return
       if (data.type === 'ready') {
         if (!startupFinished.current) {
-          try {setTimeline(parseNativeTimeline(data.timeline, durationInFrames / fps, fps))}
-          catch (error) {fail(error); return}
+          const resolved = resolveNativeTimeline(data.timeline, durationInFrames / fps, fps)
+          if (resolved.warning) {
+            console.warn(`[NativeFilm] 忽略无效的 fengmotionTimeline，已降级为默认画面轨道：${resolved.warning}`)
+          }
+          setTimeline(resolved.timeline)
           setReady(true)
           if (readyTimer.current !== null) window.clearTimeout(readyTimer.current)
           readyTimer.current = null

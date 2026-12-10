@@ -1,8 +1,10 @@
-import { useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
+import { compactSession, fetchSessionContextUsage, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
 import { RightPanelThread } from '@/features/workbench/components/rightpanel/RightPanelThread'
-import { LeiBoxComposer } from '@/features/chat/components/LeiBoxComposer'
+import { LeiBoxComposer, type ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
+import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { ComposeContextBar } from '@/features/workbench/components/rightpanel/ComposeContextBar'
@@ -146,6 +148,115 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   const { messages } = useThreadMessages({ chat, currentSession, projectId })
   const { busy: uploadBusy, pending: uploadPending, inputRef: uploadInputRef, openPicker: openUploadPicker, addFiles: addUploadFiles, available: uploadsAvailable } = useWorkbenchUploads({ references, onAdd: onAddReferences, onNotice })
 
+  /* ── 工作台上下文占用显示 + 手动压缩（与对话页同源，含原生线程历史水位回查） ── */
+  const [compacting, setCompacting] = useState(false)
+  const [compactedUsage, setCompactedUsage] = useState<{ sessionId: string; promptTokens: number | null; contextWindow: number | null } | null>(null)
+  const [sessionUsage, setSessionUsage] = useState<(SessionContextUsageResult & { sessionId: string }) | null>(null)
+  useEffect(() => {
+    setCompactedUsage(null)
+  }, [currentSession?.id])
+
+  useEffect(() => {
+    const sid = currentSession?.id
+    if (!projectId || !sid) return
+    let alive = true
+    void fetchSessionContextUsage(projectId, sid, selectedHarness?.id)
+      .then((res) => { if (alive) setSessionUsage({ ...res, sessionId: sid }) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [projectId, currentSession?.id, selectedHarness?.id, messages.length, compacting])
+
+  const activeSessionUsage = sessionUsage && sessionUsage.sessionId === currentSession?.id ? sessionUsage : null
+  const canCompact = Boolean(
+    projectId && currentSession?.id && (messages.some((m) => m.role === 'ai') || activeSessionUsage?.hasSession)
+    && !engineeringBusy && !replyStreamActive && !stopping && !compacting,
+  )
+  const handleCompact = useCallback(() => {
+    const sid = currentSession?.id
+    if (!projectId || !sid || compacting) return
+    setCompacting(true)
+    const requestModel = backendModels.some((m) => m.id === effectiveModel) ? effectiveModel : undefined
+    void compactSession(projectId, sid, {
+      harness: selectedHarness?.id,
+      model: requestModel,
+      reasoningEffort: workbenchEffort ?? undefined,
+    })
+      .then((res) => {
+        if ((res.promptTokens && res.promptTokens > 0) || (res.contextWindow && res.contextWindow > 0)) {
+          setCompactedUsage({
+            sessionId: sid,
+            promptTokens: res.promptTokens ?? null,
+            contextWindow: res.contextWindow ?? null,
+          })
+          setSessionUsage((prev) => ({
+            sessionId: sid,
+            hasSession: true,
+            harness: res.harness ?? prev?.harness ?? null,
+            promptTokens: res.promptTokens && res.promptTokens > 0 ? res.promptTokens : (prev?.promptTokens ?? null),
+            cacheReadTokens: res.promptTokens && res.promptTokens > 0 ? 0 : (prev?.cacheReadTokens ?? null),
+            contextWindow: res.contextWindow && res.contextWindow > 0 ? res.contextWindow : (prev?.contextWindow ?? null),
+          }))
+        }
+        const suffix = res.promptTokens && res.promptTokens > 0
+          ? `（当前约 ${Math.max(1, Math.round(res.promptTokens / 1000))}K）`
+          : ''
+        onNotice?.(`${res.message || '上下文已压缩整理'}${suffix}`)
+      })
+      .catch((err: unknown) => {
+        onNotice?.(err instanceof Error ? err.message : '压缩上下文失败')
+      })
+      .finally(() => { setCompacting(false) })
+  }, [projectId, currentSession?.id, compacting, backendModels, effectiveModel, selectedHarness?.id, workbenchEffort, onNotice])
+
+  const { wbContextUsage, wbPromptTokens, wbMeterPanel } = useMemo(() => {
+    const lastUsage = [...messages].reverse().find((m) => m.role === 'ai' && m.usage)?.usage
+    const modelWindow = backendModels.find((m) => m.id === effectiveModel)?.contextWindow ?? 0
+    const override = compactedUsage && compactedUsage.sessionId === currentSession?.id ? compactedUsage : null
+    const promptTokens = override?.promptTokens ?? activeSessionUsage?.promptTokens ?? lastUsage?.promptTokens ?? null
+    const windowSize = override?.contextWindow ?? activeSessionUsage?.contextWindow ?? lastUsage?.contextWindow ?? modelWindow
+    const breakdown = lastUsage?.breakdown ?? null
+    const cacheRead = activeSessionUsage?.cacheReadTokens ?? lastUsage?.cacheReadTokens ?? 0
+    const hasConversationContext = messages.some((m) => m.role === 'ai') || Boolean(activeSessionUsage?.hasSession)
+    const kinds: Kind[] = breakdown
+      ? [
+          { id: 'sys', name: '系统', k: breakdown.systemTokens / 1000 },
+          { id: 'tools', name: '工具', k: breakdown.resultsTokens / 1000 },
+          { id: 'files', name: '文件', k: breakdown.filesTokens / 1000 },
+          { id: 'chat', name: '对话', k: breakdown.chatTokens / 1000 },
+          { id: 'mem', name: '记忆', k: breakdown.memoryTokens / 1000 },
+        ]
+      : promptTokens !== null && promptTokens > 0
+        ? (cacheRead > 0 && cacheRead < promptTokens
+            ? [
+                { id: 'files', name: '缓存上下文', k: cacheRead / 1000 },
+                { id: 'chat', name: '当前输入', k: (promptTokens - cacheRead) / 1000 },
+              ]
+            : [{ id: 'chat', name: '当前上下文', k: promptTokens / 1000 }])
+        : []
+    const usage: ContextUsageSnapshot | null = windowSize > 0 && promptTokens !== null && promptTokens > 0
+      ? { context_window: windowSize, blocks: [], projected_request_tokens: promptTokens }
+      : null
+    const hasRealTokens = kinds.length > 0 && promptTokens !== null && promptTokens > 0
+    const effectiveWindowK = windowSize > 0
+      ? Math.round(windowSize / 1000)
+      : hasRealTokens
+        ? Math.max(1, Math.ceil(promptTokens / 1000))
+        : 100
+    const panel = hasRealTokens || (hasConversationContext && Boolean(projectId && currentSession?.id)) ? (
+      <ContextMeter
+        kinds={hasRealTokens ? kinds : []}
+        windowK={effectiveWindowK}
+        windowKnown={windowSize > 0}
+        hasData={hasRealTokens}
+        style="Bar"
+        onCompact={projectId && currentSession?.id ? handleCompact : undefined}
+        compacting={compacting}
+        canCompact={canCompact}
+      />
+    ) : null
+    return { wbContextUsage: usage, wbPromptTokens: promptTokens ?? undefined, wbMeterPanel: panel }
+  }, [messages, backendModels, effectiveModel, compactedUsage, activeSessionUsage, currentSession?.id, projectId, handleCompact, compacting, canCompact])
+
   return (
     <aside className="fw-panel" aria-label="AI 对话">
       {/* 标题与页签栏已上移到底座（ConsoleChrome）：三个面板共用同一条页签，
@@ -253,6 +364,12 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                 { id: 'pick', label: '引用资源（素材 / 参考片 / 特效）', onSelect: onOpenResourcePicker },
                 ...(uploadsAvailable ? [{ id: 'upload', label: uploadBusy ? `正在上传 ${uploadPending} 个文件…` : '上传图片 / 视频 / 音频', disabled: uploadBusy, onSelect: openUploadPicker }] : []),
                 { id: 'clear', label: '清空引用', disabled: !references.some((r) => r.role !== 'target'), onSelect: onClearReferences },
+                ...(projectId && currentSession?.id ? [{
+                  id: 'compact',
+                  label: compacting ? '正在压缩上下文…' : '压缩上下文',
+                  disabled: !canCompact || compacting,
+                  onSelect: handleCompact,
+                }] : []),
               ]}
               /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
               placeholder={composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}
@@ -265,7 +382,10 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               onThinkingChange={setWorkbenchEffort}
               selectedEffort={workbenchEffort}
               modelTrigger="square"
-              showContextRing={false}
+              showContextRing
+              contextUsage={wbContextUsage}
+              contextUsageFallbackTokens={wbPromptTokens}
+              contextPanel={wbMeterPanel}
               busy={engineeringBusy || replyStreamActive || stopping}
               /* 只有会话回复流在跑时才给停止键：工程任务停不了，给了就是骗点击。
                  官方只看 busy 画停止键，所以能否停止要单独告诉包装层（canStop）。
@@ -328,8 +448,6 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             {realModifyError ? (
               <ComposeErrorBar adjustPendingConfirm={adjustPendingConfirm} canConfirmWholeProject={canConfirmWholeProject} onClearRealModifyError={onClearRealModifyError} onConfirmWholeProject={onConfirmWholeProject} realModifyError={realModifyError} />
             ) : null}
-            {(engineeringBusy || replyStreamActive || stopping) && <div className="fw-compose-note" role="status">{engineeringBusy ? '任务进行中，结束后可修改目标与引用。' : '回复生成中，结束后可继续编辑。'}</div>}
-            {activeLive && <div className="fw-compose-note">排队记录</div>}
           </div>
         </>
       ) : sideTab === 'task' ? (

@@ -681,14 +681,16 @@ export function WorkbenchTimeline({
               onPointerEnter={(e) => hoverAt(e.clientX)}
               onPointerLeave={() => hoverAt(null)}
             >
-              <div className="wb-tl-film-window">
-                <div
-                  className="wb-tl-film-position"
-                  style={{ width: `${(limit / (width || 1)) * 100}%`, left: `${(-viewStart / (width || 1)) * 100}%` }}
-                >
-                  <Filmstrip key={videoUrl} src={videoUrl} duration={limit} />
+              {videoUrl ? (
+                <div className="wb-tl-film-window">
+                  <div
+                    className="wb-tl-film-position"
+                    style={{ width: `${(limit / (width || 1)) * 100}%`, left: `${(-viewStart / (width || 1)) * 100}%` }}
+                  >
+                    <Filmstrip key={videoUrl} src={videoUrl} duration={limit} />
+                  </div>
                 </div>
-              </div>
+              ) : null}
               {/* 选中元素出现的时间段：淡色底 + 两侧细线，元素名贴在左上 */}
               {marker && marker.end > viewStart && marker.start < viewEnd && (
                 <div className="wb-tl-marker" aria-label={`${marker.label} 出现的时间段`}

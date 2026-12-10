@@ -51,6 +51,75 @@ export function parseNativeTimeline(value: unknown, durationSeconds: number, fps
   return {schemaVersion: 1, timeUnit: 'seconds', durationSeconds: raw.durationSeconds, tracks}
 }
 
+/**
+ * 实时预览 / 运行期安全解析：
+ * 1) 优先按严格契约解析；
+ * 2) 兼容原生页面常见简写（如 duration / track 缺 id / clip 用 end 与 label、缺 kind），归一化后再经严格校验；
+ * 3) 若仍无效，返回 warning 并降级为 null（使用默认「原生画面」轨道），绝不阻断画面渲染。
+ */
+export function resolveNativeTimeline(value: unknown, durationSeconds: number, fps: number): {
+  timeline: NativeTimeline | null
+  warning: string | null
+} {
+  if (value === null || value === undefined) return {timeline: null, warning: null}
+  try {
+    return {timeline: parseNativeTimeline(value, durationSeconds, fps), warning: null}
+  } catch (strictError) {
+    const normalized = normalizeLooseNativeTimeline(value, durationSeconds, fps)
+    if (normalized) {
+      try {
+        return {timeline: parseNativeTimeline(normalized, durationSeconds, fps), warning: null}
+      } catch {
+        // 归一化后仍不满足范围/单调性等约束，降级回默认单轨
+      }
+    }
+    const message = strictError instanceof Error ? strictError.message : String(strictError)
+    return {timeline: null, warning: message}
+  }
+}
+
+function normalizeLooseNativeTimeline(value: unknown, durationSeconds: number, fps: number): NativeTimeline | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  if (raw.timeUnit !== undefined && raw.timeUnit !== 'seconds') return null
+  if (!Array.isArray(raw.tracks) || !raw.tracks.length || raw.tracks.length > 60) return null
+  const rawDuration = typeof raw.durationSeconds === 'number'
+    ? raw.durationSeconds
+    : (typeof raw.duration === 'number' ? raw.duration : durationSeconds)
+  if (!Number.isFinite(rawDuration) || Math.abs(rawDuration - durationSeconds) > Math.max(1 / fps + 0.01, 0.25)) {
+    return null
+  }
+  const tracks: NativeTimeline['tracks'] = []
+  for (let ti = 0; ti < raw.tracks.length; ti++) {
+    const t = raw.tracks[ti]
+    if (!t || typeof t !== 'object') return null
+    const tr = t as Record<string, unknown>
+    if (!Array.isArray(tr.clips) || !tr.clips.length) return null
+    const trackId = text(tr.id, 100) ? tr.id : `track-${ti + 1}`
+    const trackName = text(tr.name, 60) ? tr.name : (text(tr.label, 60) ? tr.label : `轨道 ${ti + 1}`)
+    const clips: NativeTimelineClip[] = []
+    for (let ci = 0; ci < tr.clips.length; ci++) {
+      const c = tr.clips[ci]
+      if (!c || typeof c !== 'object') return null
+      const cr = c as Record<string, unknown>
+      const clipId = text(cr.id, 100) ? cr.id : `${trackId}-clip-${ci + 1}`
+      const clipName = text(cr.name, 80) ? cr.name : (text(cr.label, 80) ? cr.label : clipId)
+      const clipKind = (typeof cr.kind === 'string' && kinds.has(cr.kind) ? cr.kind : 'shape') as NativeTimelineClip['kind']
+      const start = typeof cr.start === 'number' ? cr.start : NaN
+      let dur = typeof cr.duration === 'number'
+        ? cr.duration
+        : (typeof cr.end === 'number' && Number.isFinite(start) ? cr.end - start : NaN)
+      if (!Number.isFinite(start) || !Number.isFinite(dur) || dur <= 0) return null
+      if (start + dur > durationSeconds && start + dur <= durationSeconds + Math.max(1 / fps + 0.01, 0.25)) {
+        dur = Math.max(0.001, durationSeconds - start)
+      }
+      clips.push({id: clipId, name: clipName, kind: clipKind, start, duration: dur})
+    }
+    tracks.push({id: trackId, name: trackName, clips})
+  }
+  return {schemaVersion: 1, timeUnit: 'seconds', durationSeconds, tracks}
+}
+
 export function nativeTimelineRows(timeline: NativeTimeline | null, scope: string, frames: number, fps: number) {
   const tracks = timeline?.tracks ?? [{id: 'native-picture', name: '原生画面', clips: [
     {id: 'full-film', name: '原生画面（未提供分段）', kind: 'shape' as const, start: 0, duration: frames / fps},
