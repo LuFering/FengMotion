@@ -88,7 +88,7 @@ test('控制台页签只剩 对话 / 版本 / 记录；要求是抽屉，旧面�
 test('成片卡：工作台用 compact 一行条，对话页仍是大卡（同一组件，variant 区分）', () => {
   const card = src('features/chat/components/RenderCard.tsx')
   assert.match(card, /variant\?: 'full' \| 'compact'/)
-  assert.match(card, /在右侧播放/)
+  assert.match(card, />播放此版<\/Button>/)
   assert.match(card, /对比上一版/)
   const thread = src('features/workbench/components/rightpanel/RightPanelThread.tsx')
   assert.match(thread, /variant="compact"/)

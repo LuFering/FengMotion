@@ -24,10 +24,11 @@ export interface UsePlayerNavigationArgs {
   setSegmentId: React.Dispatch<React.SetStateAction<string>>
   videoRef: React.RefObject<HTMLVideoElement | null>
   videos: ServerVideo[]
+  disabled?: boolean
 }
 
 /** 参考片库的片段播放与切换：选片、选片段、前后步进、播放暂停同步与键盘操作。 */
-export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setBrowseOpen, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos }: UsePlayerNavigationArgs) {
+export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setBrowseOpen, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos, disabled }: UsePlayerNavigationArgs) {
   const selectSegment = (id: string, seek = true) => {
     const seg = segmentByIdMap.get(id)
     if (!seg) return
@@ -69,14 +70,14 @@ export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, fi
     const syncPlayback = () => {
       const el = videoRef.current
       if (!el) return
-      if (playing && !browseOpen && !document.hidden && hasVideo) {
+      if (!disabled && playing && !browseOpen && !document.hidden && hasVideo) {
         void el.play().catch((error: unknown) => { if (!(error instanceof DOMException && error.name === 'AbortError')) setPlaying(false) })
       } else el.pause()
     }
     syncPlayback()
     document.addEventListener('visibilitychange', syncPlayback)
     return () => document.removeEventListener('visibilitychange', syncPlayback)
-  }, [playing, browseOpen, hasVideo, film?.id])
+  }, [disabled, playing, browseOpen, hasVideo, film?.id])
 
   /** 只改本地播放位置（不写服务端），先暂停；范围夹在 0 ~ 视频时长 */
   const seekLocal = (sec: number) => {
@@ -89,6 +90,7 @@ export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, fi
 
   /* 键盘：空格播放/暂停、←/→ 切片段、, / . 精细定位、[ / ] 片段起止、Esc 关覆层（输入框内不劫持）。 */
   useEffect(() => {
+    if (disabled) return
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       /* 下拉菜单打开时方向键与 Esc 归菜单，不切片段、不顺手关掉片库 */

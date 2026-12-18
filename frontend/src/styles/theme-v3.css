@@ -19,6 +19,7 @@
 .fx-wf,
 .fx-cmp,
 .rfc,
+.rf-page,
 #pane-flow {
   --panel: #16171d;
   --panel2: #101116;
@@ -50,21 +51,24 @@ html[data-theme='light'] .fx-modal,
 html[data-theme='light'] .fx-wf,
 html[data-theme='light'] .fx-cmp,
 html[data-theme='light'] .rfc,
+html[data-theme='light'] .rf-page,
 html[data-theme='light'] #pane-flow {
-  --panel: #fcfcfd;
-  --panel2: #eef0f4;
-  --raised: #ffffff;
-  --line: rgba(25, 25, 50, .06);
-  --line2: #cdcdd6;
-  --tx: #191a20;
-  --tx2: #5b5e66;
-  --tx3: #696d78;
-  --acc: #2F6FE4;
-  --acc-ink: #ffffff;
-  --acc-tx: #1E5BBF;
-  --sel: rgba(47, 111, 228, .10);
-  --hover: rgba(25, 25, 50, .035);
-  --shadow-mid: 0 12px 30px rgba(30, 30, 60, .12);
+  --panel: #FFFFFF;
+  --panel2: #F6F5F2;
+  --raised: #FFFFFF;
+  --line: #E7E5DF;
+  --line2: #D7D5CE;
+  --tx: #17171B;
+  --tx2: #45454E;
+  --tx3: #6B6B75;
+  --acc: #3A36F2;
+  --acc-ink: #FFFFFF;
+  --acc-tx: #2B27C4;
+  --sel: #ECEBFE;
+  --hover: rgba(23, 23, 27, .05);
+  --ok: #1F8A4C;
+  --warn: #B26B00;
+  --shadow-mid: 0 12px 30px rgba(23, 23, 27, .10);
 }
 
 html[data-theme='tactile'] .mya,
@@ -74,6 +78,7 @@ html[data-theme='tactile'] .fx-modal,
 html[data-theme='tactile'] .fx-wf,
 html[data-theme='tactile'] .fx-cmp,
 html[data-theme='tactile'] .rfc,
+html[data-theme='tactile'] .rf-page,
 html[data-theme='tactile'] #pane-flow {
   --panel: #eae6da;
   --panel2: #ddd8c9;

@@ -9,8 +9,9 @@
   --tl-background: var(--tx3);
   --tl-media: color-mix(in srgb, var(--acc) 50%, #b06ad9);
   --tl-audio: var(--ok);
-  --wb-tl-lane-h: 24px;
-  --wb-tl-scene-h: 32px;
+  --wb-tl-label-h: 16px;
+  --wb-tl-lane-h: 17px;
+  --wb-tl-scene-h: 19px;
 }
 
 /* Tactile 的强调色是黄：图形改用独立的青色，不和场景、文字混 */
@@ -27,53 +28,43 @@ html[data-theme="tactile"] #pane-flow .wb-tl {
 .wb-tl-group[data-cat='media'] { --c: var(--tl-media); }
 .wb-tl-group[data-cat='audio'] { --c: var(--tl-audio); }
 
-/* ── 行：抽屉头 + 各条轨 ── */
-.wb-tl-group-head,
-.wb-tl-lane-row {
-  height: var(--wb-tl-lane-h);
-  background: var(--panel);
+/* ── 行：类别标签 + 各条轨（标签在轨上方） ── */
+.wb-tl-group-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: var(--wb-tl-label-h);
+  padding: 0 4px 0 0;
+  overflow: hidden;
 }
 
-.wb-tl-group[data-cat='scene'] .wb-tl-group-head[data-single],
-.wb-tl-group[data-cat='scene'] .wb-tl-lane-row {
+.wb-tl-group-lane,
+.wb-tl-lane-row .wb-tl-lane {
+  height: var(--wb-tl-lane-h);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.wb-tl-group[data-cat='scene'] .wb-tl-group-lane,
+.wb-tl-group[data-cat='scene'] .wb-tl-lane-row .wb-tl-lane {
   height: var(--wb-tl-scene-h);
 }
 
-.wb-tl-group-head .wb-tl-lane,
-.wb-tl-lane-row .wb-tl-lane {
-  height: 100%;
-  background: var(--panel2);
+.wb-tl-lane-label {
+  display: flex;
+  align-items: center;
+  height: 14px;
+  padding: 0 12px;
 }
 
-/* 展开的多轨抽屉：头行只是标题，轨道槽留空并略暗，和下面的轨分开 */
-.wb-tl-group-head:not([data-single]) .wb-tl-lane {
-  background: color-mix(in srgb, var(--panel) 60%, var(--panel2));
-}
-
-.wb-tl-lane-row + .wb-tl-lane-row .wb-tl-lane {
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--line) 55%, transparent);
-}
-
-.wb-tl-group .wb-tl-gutter {
-  gap: 6px;
-  padding: 0 8px 0 8px;
-  border-right: 0;
-}
-
-/* 轨道名栏与轨道区之间不画通长竖线，靠底色深浅分开 */
-.wb-tl-ruler-meta,
-.wb-tl-film-meta {
-  border-right: 0;
-}
-
-.wb-tl-group[data-active] > .wb-tl-group-head .wb-tl-gutter {
+.wb-tl-group[data-active] > .wb-tl-group-label {
   box-shadow: inset 2px 0 0 var(--c);
 }
 
 .wb-tl-group .wb-tl-track-type-icon {
   flex-basis: 14px;
   width: 14px;
-  color: var(--c);
+  color: var(--tx3);
 }
 
 /* 类别标题：规范 §6 的 10.5px 大写小标题 */
@@ -81,9 +72,9 @@ html[data-theme="tactile"] #pane-flow .wb-tl {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: var(--tx);
-  font-size: 10.5px;
-  font-weight: 600;
+  color: var(--tx2);
+  font-size: 11px;
+  font-weight: 500;
   /* 不转大写：轨道名是中文类别 + 片段名，转大写只会把 Backdrop / score.wav 变成 BACKDROP / SCORE.WAV */
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -91,15 +82,10 @@ html[data-theme="tactile"] #pane-flow .wb-tl {
 
 .wb-tl-group-count {
   flex: 0 0 auto;
-  margin-left: auto;
   color: var(--tx3);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.wb-tl[data-gutter='tight'] .wb-tl-group-count {
-  display: none;
 }
 
 .wb-tl-group-hits {
@@ -152,46 +138,63 @@ html[data-theme="tactile"] #pane-flow .wb-tl {
   min-width: 0;
   overflow: hidden;
   padding-left: 22px;
-  color: var(--tx3);
+  color: var(--tx2);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* ── 收起的抽屉：疏密条 ── */
+/* ── 收起的抽屉：按真实起止画出的基线段 ── */
 .wb-tl-density {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  padding: 0 1px;
   cursor: pointer;
 }
 
 .wb-tl-density span {
-  flex: 1 1 0;
-  height: 9px;
-  border-radius: 1.5px;
-  background: var(--c);
+  position: absolute;
+  bottom: 0;
+  min-width: 2px;
+  height: 1px;
+  background: var(--line2);
   transition: height 120ms var(--eo, ease);
 }
 
-.wb-tl-density span[data-empty] {
-  height: 3px;
-  background: color-mix(in srgb, var(--tx) 7%, transparent);
+.wb-tl-density span::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 8px;
+  background: var(--tx3);
 }
 
-.wb-tl-density:hover span:not([data-empty]) {
-  height: 13px;
+.wb-tl-density small {
+  position: absolute;
+  bottom: 1px;
+  left: 5px;
+  right: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--tx2);
+}
+
+.wb-tl-density:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+
+.wb-tl-density:hover span {
+  height: 3px;
 }
 
 .wb-tl-density[aria-disabled='true'] {
   cursor: default;
 }
 
-/* ── 片段：代表色铺满块面（规范 §8.5），不画左色条、不画边框 ──
-   块与块之间只靠 3px 缝分开；同心圆角：轨道 24px、上下各留 3px → 块圆角 5px（场景 32px 轨 → 6px）。 */
+/* ── 片段：基线 + 起点刻度，代表色只落在基线与刻度上；选中是浅色底（规范 §8.5） ──
+   相邻片段之间留 3px 缝；轨道 22px、场景轨 28px。 */
 .wb-tl {
   --clip-fill: 30%;
   --clip-fill-hover: 40%;
@@ -202,29 +205,44 @@ html[data-theme="light"] #pane-flow .wb-tl {
   --clip-fill-hover: 28%;
 }
 
+/* 深色：30% 的代表色压在深轨道上和轨道底融成一片，提一档才看得出片段边界；纸感墨线（§8.5）不动 */
+html[data-theme="dark"] #pane-flow .wb-tl {
+  --clip-fill: 38%;
+  --clip-fill-hover: 48%;
+}
+
 .wb-tl-group .wb-tl-clip {
-  top: 3px;
-  height: calc(100% - 6px);
+  top: 0;
+  height: 100%;
   min-width: 3px;
   gap: 5px;
-  padding: 0 7px;
+  padding: 0 6px 0 7px;
   border: 0;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--c) var(--clip-fill), var(--panel2));
+  border-bottom: 1px solid var(--line2);
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
-  color: var(--tx);
+  color: var(--tx2);
   font-size: 11px;
   transition: background-color 150ms var(--eo, ease), opacity 160ms var(--eo, ease), box-shadow 150ms var(--eo, ease), transform 150ms var(--eo, ease);
 }
 
+.wb-tl-group .wb-tl-clip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 8px;
+  background: var(--tx3);
+}
+
 .wb-tl-group[data-cat='scene'] .wb-tl-clip {
-  border-radius: 6px;
-  padding-left: 6px;
+  padding-left: 7px;
 }
 
 .wb-tl-group .wb-tl-clip:hover:not(:disabled) {
-  border: 0;
-  background: color-mix(in srgb, var(--c) var(--clip-fill-hover), var(--panel2));
+  background: color-mix(in srgb, var(--c) 12%, transparent);
 }
 
 .wb-tl-group .wb-tl-clip:active:not(:disabled) {
@@ -233,9 +251,16 @@ html[data-theme="light"] #pane-flow .wb-tl {
 
 /* 太窄：只剩一块实色 */
 .wb-tl-group .wb-tl-clip[data-tiny] {
+  top: 5px;
+  height: calc(100% - 10px);
   padding: 0;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--c) 62%, var(--panel2));
+  border-bottom: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--c) 62%, transparent);
+}
+
+.wb-tl-group .wb-tl-clip[data-tiny]::before {
+  display: none;
 }
 
 .wb-tl-group .wb-tl-clip-name {
@@ -276,11 +301,16 @@ html[data-theme="light"] #pane-flow .wb-tl {
   line-height: 1;
 }
 
-/* 选中：强调色描边 + 一圈 1px 外环（规范 §8.5）；块面没有边框，描边用内阴影画 */
+/* 选中：浅色底 + 强调色基线 */
 .wb-tl-group .wb-tl-clip[data-picked] {
   z-index: 3;
-  background: color-mix(in srgb, var(--acc) 26%, var(--panel2));
-  box-shadow: inset 0 0 0 1px var(--acc), 0 0 0 1px color-mix(in srgb, var(--acc) 45%, transparent);
+  border-bottom-color: var(--acc);
+  background: color-mix(in srgb, var(--acc) 16%, transparent);
+  box-shadow: none;
+}
+
+.wb-tl-group .wb-tl-clip[data-picked]::before {
+  background: var(--acc);
 }
 
 .wb-tl-group .wb-tl-clip[data-picked] .wb-tl-clip-tag {
@@ -289,7 +319,7 @@ html[data-theme="light"] #pane-flow .wb-tl {
 
 /* 同一元素在别处出现的片段：淡淡提一下 */
 .wb-tl-group .wb-tl-clip[data-related] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 50%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--acc) 55%, transparent);
 }
 
 /* 搜索：命中的亮、其余淡 */
@@ -325,48 +355,30 @@ html[data-theme="light"] #pane-flow .wb-tl {
   box-shadow: 0 0 0 1.5px var(--panel2);
 }
 
-/* Tactile：片段是一枚枚墨边小键，选中整块变信号黄（规范 §10） */
+/* Tactile：片段基线用墨线，选中整条变信号黄（规范 §10） */
 html[data-theme="tactile"] #pane-flow .wb-tl-group .wb-tl-clip:not([data-tiny]) {
-  border: 1.5px solid var(--line2);
-  background: color-mix(in srgb, var(--c) 26%, var(--raised));
-  box-shadow: 1.5px 1.5px 0 var(--line2);
+  border-bottom-color: var(--line2);
 }
 
-html[data-theme="tactile"] #pane-flow .wb-tl-group .wb-tl-clip:not([data-tiny]):hover:not(:disabled) {
-  border: 1.5px solid var(--line2);
-  background: color-mix(in srgb, var(--c) 36%, var(--raised));
-}
-
-html[data-theme="tactile"] #pane-flow .wb-tl-group .wb-tl-clip:active:not(:disabled) {
-  transform: translate(1px, 1px);
-  box-shadow: 0.5px 0.5px 0 var(--line2);
-}
-
-/* 触感米底片段上，序号按片段色混出来只有 2.4:1，改用二级字 */
-html[data-theme="tactile"] #pane-flow .wb-tl-group .wb-tl-clip:not([data-picked]) .wb-tl-clip-tag { color: var(--tx2); }
 html[data-theme="tactile"] #pane-flow .wb-tl-group .wb-tl-clip[data-picked] {
   background: var(--acc);
   color: var(--acc-ink);
-  box-shadow: 1.5px 1.5px 0 var(--line2);
+}
+
+html[data-theme="tactile"] #pane-flow .wb-tl-group .wb-tl-clip[data-picked] .wb-tl-clip-tag {
+  color: var(--acc-ink);
 }
 
 html[data-theme="tactile"] #pane-flow .wb-tl-group .wb-tl-clip[data-focus] {
-  box-shadow: 1.5px 1.5px 0 var(--line2), 0 0 0 2px var(--mark);
+  box-shadow: 0 0 0 2px var(--mark);
 }
 
 /* ── 播放头：2.5px 强调色 + 顶部三角 + 微光；Tactile 用 3px 墨线、不发光 ── */
 .wb-tl-playhead {
-  width: 2.5px;
+  width: 2px;
   border-radius: 1px;
   background: var(--acc);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--acc) 55%, transparent);
-}
-
-.wb-tl-playhead-cap {
-  width: 11px;
-  height: 9px;
-  background: var(--acc);
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--acc) 50%, transparent));
+  box-shadow: none;
 }
 
 html[data-theme="tactile"] #pane-flow .wb-tl-playhead {
@@ -521,10 +533,10 @@ html[data-theme="tactile"] #pane-flow .wb-tl-playhead-cap {
   flex: none;
   align-items: center;
   gap: 5px;
-  width: 28px;
+  width: 150px;
   height: 26px;
   padding: 0 7px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: var(--r-ctl, 8px);
   background: transparent;
   color: var(--tx2);
@@ -748,40 +760,93 @@ html[data-theme="tactile"] #pane-flow .wb-tl-search[data-active] {
   overflow: hidden;
 }
 
+.wb-tl-head-center:has(.wb-tl-focus-pill[data-signal='range']) {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
 .wb-tl-focus-pill {
   min-width: 0;
   max-width: 100%;
 }
 
-@container (max-width: 760px) {
-  .wb-tl-zoom-slider { display: none; }
-  /* 窄时让出位置的是「已选/选区」标签和片段名，选区时间始终保留（R5-F2） */
-  .wb-tl-title,
-  .wb-tl-focus-pill .wb-tl-focus-label { display: none; }
-  .wb-tl-head:has(.wb-tl-search:focus-within, .wb-tl-search[data-active]) .wb-tl-head-center { visibility: hidden; }
+@container (max-width: 930px) {
+  .wb-tl-head[data-context] .wb-tl-more { display: grid; }
+  .wb-tl-head[data-context] .wb-tl-range-markers,
+  .wb-tl-head[data-context] .wb-tl-zoom,
+  .wb-tl-head[data-context] .wb-tl-head-status { display: none; }
+}
+
+@container (max-width: 650px) {
+  .wb-tl-head .wb-tl-more { display: grid; }
+  .wb-tl-head .wb-tl-zoom,
+  .wb-tl-head .wb-tl-range-markers { display: none; }
+  .wb-tl-head[data-context] .wb-tl-version { display: none; }
+  .wb-tl-head[data-context] .wb-tl-search:not(:focus-within, [data-active]) { width: 28px; border-color: transparent; }
+  .wb-tl-head[data-context]:has(.wb-tl-search:focus-within, .wb-tl-search[data-active]) .wb-tl-head-center { display: none; }
+}
+
+@container (max-width: 700px) {
+  .wb-tl-head-status,
+  .wb-tl-head-note { display: none; }
 }
 
 @container (max-width: 620px) {
-  .wb-tl-frame-step [aria-label$='切点'] { display: none; }
+  .wb-tl-readout .wb-tl-sep,
+  .wb-tl-readout .wb-tl-total { display: none; }
 }
+
+@container (max-width: 500px) {
+  .wb-tl-focus-pill .wb-tl-focus-label { display: none; }
+}
+
+.wb-tl-more-pop {
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  background: var(--raised);
+  box-shadow: var(--shadow-mid);
+  color: var(--tx);
+  font-family: var(--sans);
+  font-size: 12px;
+  animation: wb-tl-pop-in 180ms var(--eo, ease) both;
+}
+
+.wb-tl-more-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.wb-tl-more-label {
+  color: var(--tx3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wb-tl-more-pop .wb-tl-zoom-slider { width: 96px; }
 
 @media (prefers-reduced-motion: reduce) {
   .wb-tl-tip,
+  .wb-tl-more-pop,
   .wb-tl-span-pop { animation: none; }
 }
 
-/* ── 画面与时间线之间的分隔条（useTimelineSplit）──
-   没拖过：时间线按内容排、最多占监看区 46%，不被画面挤扁；拖过：用拖出来的高度。 */
 .fw-tl-slot {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-height: 46%;
+  max-height: max(112px, 100cqh - 248px);
 }
 
-.fw-tl-slot[data-sized] {
-  max-height: none;
+.fw-tl-slot:not([data-sized]) {
+  height: max(150px, 100cqh - 48px - 56.25cqw);
 }
 
 /* 时间线根节点可聚焦（承载 I / O 等快捷键）：鼠标点进来不画焦点环，键盘 Tab 进来才画，内描边不溢出容器 */

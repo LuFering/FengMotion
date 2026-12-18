@@ -11,6 +11,8 @@ const NODE = { width: FRAME.w, height: 50, colGap: 18, rowGap: 10 }
 /* 节点太多（分阶段工作流 22 个）时只画小方格和连线，不放字 */
 const COMPACT = { width: 18, height: 12, colGap: 9, rowGap: 5 }
 const COMPACT_ABOVE = 8
+/* 目录行流程条（variant="strip"）：一律小方格不放字，比 COMPACT 大一号，在 50px 高的缩略框里按约 1:1 画清 */
+const STRIP = { width: 22, height: 14, colGap: 10, rowGap: 6 }
 
 export interface PreviewStepStatus {
   id: string
@@ -193,14 +195,45 @@ function SkillStepsMiniMap({ nodes, stepStatuses }: {
   )
 }
 
+/* 目录行流程条：方格按节点类别着色（--cat-*，见 workflow.css），检查点画成菱形 */
+function StripGraph({ items, pos, paths, colOf, width, height }: {
+  items: WfNodeInstance[]
+  pos: Record<string, { x: number; y: number }>
+  paths: { id: string; col: number; d: string }[]
+  colOf: (id: string) => number
+  width: number
+  height: number
+}) {
+  const pad = 2, w = STRIP.width, h = STRIP.height
+  return (
+    <svg className="wf-graph-preview" data-strip
+         viewBox={`${-pad} ${-pad} ${width + pad * 2} ${height + pad * 2}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true"
+         style={{ '--nw': width + pad * 2 } as React.CSSProperties}>
+      {paths.map((p) => <g key={p.id}><path className="wf-sb-edge" d={p.d} /><path className="wf-sb-trace" pathLength={1} style={{ '--col': p.col } as React.CSSProperties} d={p.d} /></g>)}
+      {items.map((node) => {
+        const { x, y } = pos[node.id]
+        return (
+          <g key={node.id} className="wf-sb" data-cat={nodeCategory(node.type)} transform={`translate(${x},${y})`} style={{ '--col': colOf(node.id) } as React.CSSProperties}>
+            {node.type === 'gate'
+              ? <path className="wf-sb-gate" d={`M${w / 2} 0.5L${w / 2 + h / 2 - 0.5} ${h / 2}L${w / 2} ${h - 0.5}L${w / 2 - h / 2 + 0.5} ${h / 2}Z`} />
+              : <rect className="wf-sb-cell" x="0.5" y="0.5" width={w - 1} height={h - 1} rx="3" />}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
 /**
  * 工作流结构缩略图：不挂 React Flow、不读保存的坐标，按连线关系重新分层排，
  * 所以同一种结构不管用户在画布上怎么摆，卡片上看起来都一样整齐。
  */
-export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, edges, stepStatuses }: {
+export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, edges, stepStatuses, variant }: {
   nodes: WfNodeInstance[]
   edges: WfEdgeInstance[]
   stepStatuses?: PreviewStepStatus[]
+  /* strip：目录行流程条；不传时与原来完全一致（新建页预设卡片在用） */
+  variant?: 'strip'
 }) {
   if (nodes.length && nodes.every((node) => node.type === 'skill-step')) {
     return <SkillStepsMiniMap nodes={nodes} stepStatuses={stepStatuses} />
@@ -209,10 +242,24 @@ export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, 
   if (!items.length) {
     return <div className="wf-graph-empty"><svg viewBox="0 0 56 36" aria-hidden="true"><rect x="0.5" y="0.5" width="55" height="35" rx="4" /><path d="M24 18h8m-4-4v8" /></svg><span>空白画布</span></div>
   }
+  const strip = variant === 'strip'
   const lanes = laneLayout(nodes, items)
   if (lanes) {
     const ids = new Set(items.map((n) => n.id))
     const links = edges.filter((e) => ids.has(e.source) && ids.has(e.target) && lanes.rowOf(e.source) === lanes.rowOf(e.target))
+    if (strip) {
+      /* 目录条是横长格子：阶段改为从左到右一列一个，同阶段的节点往下叠 */
+      const pos: Record<string, { x: number; y: number }> = {}
+      for (const n of items) pos[n.id] = { x: lanes.rowOf(n.id) * (STRIP.width + STRIP.colGap), y: lanes.cols[n.id] * (STRIP.height + STRIP.rowGap) }
+      const stages = Math.max(...items.map((n) => lanes.rowOf(n.id))) + 1
+      const depth = Math.max(...items.map((n) => lanes.cols[n.id])) + 1
+      const paths = links.map((edge) => {
+        const a = pos[edge.source], b = pos[edge.target]
+        return { id: edge.id, col: lanes.rowOf(edge.source), d: `M${a.x + STRIP.width / 2},${a.y + STRIP.height + 1} L${b.x + STRIP.width / 2},${b.y - 1}` }
+      })
+      return <StripGraph items={items} pos={pos} paths={paths} colOf={(id) => lanes.rowOf(id)}
+        width={stages * STRIP.width + (stages - 1) * STRIP.colGap} height={depth * STRIP.height + (depth - 1) * STRIP.rowGap} />
+    }
     const pad = 2, midY = COMPACT.height / 2
     return (
       <svg className="wf-graph-preview" data-compact data-lanes
@@ -236,6 +283,20 @@ export const WorkflowGraphPreview = memo(function WorkflowGraphPreview({ nodes, 
         })}
       </svg>
     )
+  }
+  if (strip) {
+    const ids = new Set(items.map((n) => n.id))
+    const links = edges.filter((e) => ids.has(e.source) && ids.has(e.target))
+    const layout = layeredLayout(items, links, STRIP)
+    const colOf = (id: string) => Math.round(layout.positions[id].x / (STRIP.width + STRIP.colGap))
+    const midY = STRIP.height / 2
+    const paths = links.map((edge) => {
+      const a = layout.positions[edge.source], b = layout.positions[edge.target]
+      const x1 = a.x + STRIP.width, y1 = a.y + midY, x2 = b.x, y2 = b.y + midY
+      const c = Math.max(4, (x2 - x1) / 2)
+      return { id: edge.id, col: colOf(edge.source), d: `M${x1 + 1.5},${y1} C${x1 + c},${y1} ${x2 - c},${y2} ${x2 - 1.5},${y2}` }
+    })
+    return <StripGraph items={items} pos={layout.positions} paths={paths} colOf={colOf} width={layout.width} height={layout.height} />
   }
   const compact = items.length > COMPACT_ABOVE
   const size = compact ? COMPACT : NODE

@@ -54,6 +54,7 @@ type View = ViewId
 
 /** 窄于 lg（1024px）自动收起侧栏 */
 const NARROW_NAV_QUERY = '(max-width: 1023px)'
+const WORKBENCH_NAV_QUERY = '(max-width: 1199px)'
 
 export default function App() {
   return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent /></NavigationGuardProvider></LocalDocumentsBoundary>
@@ -71,6 +72,10 @@ function AppContent() {
     const start = resolveStartView(initialQuery.get('view'), Boolean(initialQuery.get('project')), (v) => v in VIEW_META, loadSettings().startView)
     if (start.unknown) console.warn(`[FengMotion] 地址里的 view=${start.unknown} 不认识，已打开${start.view === 'production' ? '工作台' : '默认页面'}`)
     return start.view as View
+  })
+  const [lastLibraryView, setLastLibraryView] = useState<'assets' | 'reference' | 'knowledge'>(() => {
+    const raw = initialQuery.get('view')
+    return raw === 'reference' || raw === 'knowledge' ? raw : 'assets'
   })
   /**
    * 制作工作台是**两级**的：
@@ -279,23 +284,20 @@ function AppContent() {
   const go = (v: string) => {
     /* 窄窗下侧栏是临时唤出的：选完去处就收回，不让它一直占着 68px */
     if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-    if (v !== view || v === 'conversation') navigation.request(() => {if(v==='conversation')setProjectHome(false);setView(v as View)})
+    if (v === 'assets' || v === 'reference' || v === 'knowledge') setLastLibraryView(v)
+    if (v !== view || v === 'conversation') navigation.request(() => {
+      if (v === 'conversation') setProjectHome(true)
+      setView(v as View)
+    })
   }
-  /* 侧栏现在是「隐藏 / 显示」，不再做 68 ↔ 216 的展开切换：
-     作者要求 logo 当开关 —— 工具型界面要的是"把导航让出来给画布"，
-     半展开的图标轨既不省空间也没多给信息。
-     hm-nav-hidden 由 CSS 把 --hm-sidebar 归零、侧栏移出视口，主区自然占满。
-     状态记在 localStorage，刷新后保持用户的选择。 */
+  const compactNavQuery = view === 'production' ? WORKBENCH_NAV_QUERY : NARROW_NAV_QUERY
   const toggleNav = () => {
     const hidden = document.body.classList.toggle('hm-nav-hidden')
-    /* 窄窗下的收放是临时的：不写进偏好，窗口拉宽后回到用户在宽屏下的选择 */
-    if (window.matchMedia(NARROW_NAV_QUERY).matches) return
+    if (window.matchMedia(compactNavQuery).matches) return
     try { localStorage.setItem('fengmotion:nav-hidden', hidden ? '1' : '0') } catch { /* 隐私模式下忽略 */ }
   }
-  /* 窄窗（< lg，1024px）自动收起侧栏，不硬挤：内容区让出 68px，左上角把手随时可唤回。
-     宽屏时恢复用户保存的选择。工作台全屏期间（出片面板收起）由工作台自己管导航显隐，这里不插手。 */
   useEffect(() => {
-    const mq = window.matchMedia(NARROW_NAV_QUERY)
+    const mq = window.matchMedia(compactNavQuery)
     const apply = () => {
       if (document.body.classList.contains('wb-fullscreen-active')) return
       if (mq.matches) { document.body.classList.add('hm-nav-hidden'); return }
@@ -306,7 +308,7 @@ function AppContent() {
     apply()
     mq.addEventListener('change', apply)
     return () => mq.removeEventListener('change', apply)
-  }, [])
+  }, [compactNavQuery])
   /** 切主题：短暂加上 theme-switching，期间全局禁用过渡，各区块同一帧换色（样式见 styles/theme-v3.css） */
   const changeTheme = (theme: Settings['theme']) => {
     document.documentElement.classList.add('theme-switching')
@@ -504,12 +506,33 @@ function AppContent() {
   return (
     <TooltipProvider delayDuration={300}>
       <AppShell view={view as ViewId} onNavigate={go}
+                onOpenLibrary={() => go(lastLibraryView)}
                 wallpaper={activeWallpaper}
                 onOpenSettings={openSettings}
                 returnToCreation={returnToCreation}
                 onDeliverPending={deliverPending}
                 deliveryTargetLabel={deliveryTargetLabel}
-                onToggleNav={toggleNav}>
+                onToggleNav={toggleNav}
+                projects={projects.list}
+                openProject={openProject}
+                onOpenProject={(id) => navigation.request(() => {
+                  if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+                  setOpenProject(id)
+                  threads.setActiveId(sessionForProject(id))
+                  setProjectHome(false)
+                  setView('production')
+                })}
+                onNewProject={() => navigation.request(() => {
+                  if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+                  void projects.createBlank().then((p) => {
+                    setOpenProject(p.id)
+                    threads.setActiveId(null)
+                    setProjectHome(false)
+                    setView('conversation')
+                  }).catch((e) => {
+                    toast(e instanceof Error ? e.message : '新建项目失败')
+                  })
+                })}>
 
         {/* 更新提示条。只在桌面壳报告状态时出现，用户点掉后不再显示。
             没有它的话，「发现新版本」只存在于日志里 —— 用户永远看不到。 */}
@@ -563,18 +586,41 @@ function AppContent() {
           </div>
         )}
 
-        {/* 项目对话视图 —— 与工作台共用 useChat 会话；
-            左栏是「我的项目」（原项目列表页的那份数据），所以这里也是项目入口 */}
-        {view === 'conversation' && (
+        {/* 我的创作：点击侧栏进入时默认展示横向项目列表（对齐 v0.2.0 原型），选项目或点「直接进入对话」切到对话流 */}
+        {view === 'conversation' && projectHome && (
+          <div id="pane-conversation" className="hm-main">
+            <div className="hm-content" data-view="projects">
+              <ProjectsHome
+                projects={projects.list}
+                loading={projects.loading}
+                error={projects.error}
+                onRefresh={() => void projects.refresh()}
+                onChat={() => setProjectHome(false)}
+                onCreate={async () => {
+                  const p = await projects.createBlank()
+                  const result = await threads.create({ projectId: p.id })
+                  if (!result.session || result.error) throw new Error(result.error ?? '会话创建失败')
+                  setSessionDraft(p.id, result.session.id, { intentAction: 'modify' })
+                  setOpenProject(p.id)
+                  setProjectHome(false)
+                }}
+                onOpen={(id, mode) => {
+                  setOpenProject(id)
+                  threads.setActiveId(sessionForProject(id))
+                  setProjectHome(false)
+                  setView(mode)
+                }}
+              />
+            </div>
+          </div>
+        )}
+        {view === 'conversation' && !projectHome && (
           <div id="pane-conversation">
             <Conversation chat={chat}
                           onOpenSettings={openSettings}
-                          overviewOpen={projectHome}
+                          overviewOpen={false}
                           onOverviewChange={setProjectHome}
-                          projectOverview={projectHome ? <ProjectsHome embedded projects={projects.list} loading={projects.loading} error={projects.error} onRefresh={()=>void projects.refresh()}
-                            onChat={()=>setProjectHome(false)}
-                            onCreate={async()=>{const p=await projects.createBlank();const result=await threads.create({projectId:p.id});if(!result.session||result.error)throw new Error(result.error??'会话创建失败');setSessionDraft(p.id,result.session.id,{intentAction:'modify'});setOpenProject(p.id);setProjectHome(false)}}
-                            onOpen={(id,mode)=>{setOpenProject(id);threads.setActiveId(sessionForProject(id));setProjectHome(false);setView(mode)}}/> : null}
+                          projectOverview={null}
                           homeTransfer={homeTransfer}
                           onHomeTransferConsumed={() => setHomeTransfer(null)}
                           threads={threads}
@@ -688,13 +734,25 @@ function AppContent() {
               {/* key 跟随当前项目：换项目时分类重新停在新项目上 */}
               {isSub && view === 'assets' && (
                 <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
-                        projects={projects.list.map((p) => ({ id: p.id, name: p.name }))} />
+                        projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
+                        onSwitchLibrary={(id) => go(id)}
+                        onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                        backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
               )}
               {isSub && current && view === 'render' && (
                 <RenderDelivery project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
-              {view === 'knowledge' && <FxLibrary projects={projects} />}
-              {view === 'reference' && <RefLibrary />}
+              {view === 'knowledge' && (
+                <FxLibrary projects={projects}
+                           onSwitchLibrary={(id) => go(id)}
+                           onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                           backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+              )}
+              {view === 'reference' && (
+                <RefLibrary onSwitchLibrary={(id) => go(id)}
+                            onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                            backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+              )}
               {view === 'methods' && <Workflow onOpenProject={(id) => {
                 setOpenProject(id)
                 threads.setActiveId(sessionForProject(id))

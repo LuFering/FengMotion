@@ -67,7 +67,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: 'dark',
+  theme: 'light',
   startView: 'home',
   reduceMotion: false,
   harness: 'deepseek',

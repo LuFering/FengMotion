@@ -31,7 +31,11 @@ export interface MenuSelectProps {
   onChange: (value: string) => void
   /** 「不限」对应的值：选中它时按钮不高亮、不显示值 */
   allValue?: string
+  /** 即使处于 allValue 时也保留显示当前值文本 */
+  alwaysShowValue?: boolean
   icon?: React.ReactNode
+  /** 只显示图标（隐藏当前值文字与右侧箭头），如素材页的排序图标按钮；当前值放进 aria-label/title */
+  iconOnly?: boolean
   /** 无边框的弱化样式（排序） */
   quiet?: boolean
   /** 表单字段样式：占满一行、左对齐值、右侧箭头（检查器、导入审阅里的字段） */
@@ -50,10 +54,10 @@ export interface MenuSelectProps {
  * 全站单选下拉（替换原生 <select>）。由特效库原 FxMenuSelect 提出（已删除），样式见 styles/menu-select.css。
  * 用共享 DropdownMenu（radix）：Esc 关闭、方向键选择、焦点归还都由组件负责，弹出样式跟随主题。
  */
-export function MenuSelect({ label, value, options, onChange, allValue, icon, quiet, field, placeholder, title, ariaLabel, align = 'start', disabled, className }: MenuSelectProps) {
+export function MenuSelect({ label, value, options, onChange, allValue, alwaysShowValue, icon, iconOnly, quiet, field, placeholder, title, ariaLabel, align = 'start', disabled, className }: MenuSelectProps) {
   const selected = options.find((o) => o.value === value)
   const active = allValue !== undefined && value !== allValue
-  const showValue = allValue === undefined || active
+  const showValue = alwaysShowValue || allValue === undefined || active
   const cls = ['fm-menubtn', quiet && 'is-quiet', field && 'is-field', className].filter(Boolean).join(' ')
   return (
     <DropdownMenu>
@@ -66,13 +70,13 @@ export function MenuSelect({ label, value, options, onChange, allValue, icon, qu
           aria-label={`${ariaLabel}：${selected?.label ?? placeholder ?? ''}`}
         >
           {icon}
-          {label && <span className="fm-menubtn-label">{label}</span>}
-          {showValue && (selected || placeholder) && (
+          {!iconOnly && label && <span className="fm-menubtn-label">{label}</span>}
+          {!iconOnly && showValue && (selected || placeholder) && (
             <span className="fm-menubtn-value" data-sep={label ? '' : undefined} data-placeholder={selected ? undefined : ''}>
               {selected?.label ?? placeholder}
             </span>
           )}
-          <UiIcon icon={SemIcons.collapse} size="xs" className="fm-menubtn-chev" aria-hidden="true" />
+          {!iconOnly && <UiIcon icon={SemIcons.collapse} size="xs" className="fm-menubtn-chev" aria-hidden="true" />}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className={field ? 'fm-menu fm-menu-field w-auto' : 'fm-menu w-auto min-w-44'}>

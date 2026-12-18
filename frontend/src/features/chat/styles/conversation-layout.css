@@ -21,8 +21,8 @@
    ═══════════════════════════════════════════════════════════════ */
 
 #pane-conversation {
-  /* ── 表面 ── */
-  --cv-page: var(--bg);
+  /* ── 表面（与圆角主画布 .hm-sheet-viewport 同底）── */
+  --cv-page: var(--surf);
   /* 深色下阅读区是纯黑，卡片、气泡、浮起层各亮一档才分得出层次 */
   --cv-inset: color-mix(in srgb, var(--hole) 92%, var(--bg));
   /* 两项比例须加满 100%：原 88% + 5% 只到 93%，color-mix 会把缺的 7% 变成透明，输入框底色发虚 */
@@ -79,18 +79,19 @@
 }
 
 html[data-theme="light"] #pane-conversation {
-  /* 浅色：阅读区是导航轨那层浅灰，卡片和气泡往白里走，输入框是纯白卡 */
-  --cv-inset: color-mix(in srgb, var(--surf) 55%, var(--bg));
-  --cv-raised: #ffffff;
-  --cv-bubble: color-mix(in srgb, var(--surf) 82%, var(--bg));
-  --line: rgba(25, 25, 50, .07);
-  --cv-line: rgba(25, 25, 50, .09);
-  --cv-line-strong: rgba(25, 25, 50, .16);
-  --hover: rgba(38, 49, 72, .05);
-  --cv-select: color-mix(in srgb, var(--acc) 10%, transparent);
-  --cv-shadow: 0 8px 28px rgba(30, 30, 60, .08), 0 1px 2px rgba(30, 30, 60, .05);
-  --cv-shadow-focus: 0 10px 32px rgba(30, 30, 60, .11), 0 0 0 .5px color-mix(in srgb, var(--acc) 40%, transparent);
-  --cv-shadow-menu: 0 12px 32px rgba(30, 30, 60, .14), 0 1px 3px rgba(30, 30, 60, .06);
+  /* 浅色：暖白纸面（--surf），内嵌卡片使用暖灰 --panel2，输入框纯白浮起 */
+  --cv-page: #FFFFFF;
+  --cv-inset: #F6F5F2;
+  --cv-raised: #FFFFFF;
+  --cv-bubble: #EFECE6;
+  --line: #E7E5DF;
+  --cv-line: #E7E5DF;
+  --cv-line-strong: #D7D5CE;
+  --hover: rgba(23, 23, 27, .05);
+  --cv-select: #ECEBFE;
+  --cv-shadow: 0 8px 26px rgba(23, 23, 27, .07), 0 1px 2px rgba(23, 23, 27, .04);
+  --cv-shadow-focus: 0 10px 30px rgba(23, 23, 27, .10), 0 0 0 .5px color-mix(in srgb, var(--acc) 45%, transparent);
+  --cv-shadow-menu: 0 12px 32px rgba(23, 23, 27, .12), 0 1px 3px rgba(23, 23, 27, .06);
 }
 
 html[data-theme="tactile"] #pane-conversation {
@@ -111,11 +112,10 @@ html[data-theme="tactile"] #pane-conversation {
 }
 
 #pane-conversation {
-  /* 全局没有 html/body/#root 高度链：pane 必须自撑一屏（同 #pane-home） */
-  height: 100dvh;
+  /* 在 .hm-sheet-viewport 内占满父容器高度 */
+  height: 100%;
   min-height: 0;
-  /* 导航轨是 fixed，不占文档流，各 pane 自己让出 68px */
-  margin-left: var(--hm-sidebar, 68px);
+  margin-left: 0;
 }
 
 /* 整页：左栏 + 阅读区，从上到下贴边，没有外边距、没有浮起的卡片 */

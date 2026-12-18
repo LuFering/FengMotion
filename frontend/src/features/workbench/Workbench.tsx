@@ -1,4 +1,5 @@
 import { useSkillFilms } from '@/features/workbench/hooks/stage/useSkillFilms'
+import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import '@/features/workbench/styles/workbench-page-chrome.css'
 import { useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
@@ -91,8 +92,8 @@ export interface WorkbenchProps {
   onSelectSession?: (id: string) => void
 }
 
-/** 宽于 1100px 时控制台与画面并排；窄于它控制台改为浮在画面上的抽屉，默认收起（R5-F2：原 900px，1024 宽时画面被挤到约 440×250）。 */
-const WIDE_PANEL_QUERY = '(min-width: 1100px)'
+/** 宽于 960px 时控制台在右侧与画面并排；不宽于它时改为右侧抽屉，默认收起。 */
+const WIDE_PANEL_QUERY = '(min-width: 961px)'
 
 export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack, onSwitchProject, sessionId: propSessionId, threads, onSelectSession }: WorkbenchProps) {
   const [workflowsSnapshot] = useState(() => workflowService.listWorkflows())
@@ -341,7 +342,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
   const liveEligible = (hasLiveDraft || (viewedPreview?.media === 'video' && (!stageLead || viewedPreview.id === stageLead.id))) && !comparison && !editMode
   const live = useLivePreview({ projectId, enabled: liveMode && liveEligible })
   /* 实时画面跑起来就算「预览就绪」：引用当前帧、框选这类能力不该因为没挂成片视频而被禁用 */
-  const liveFrameReady = liveMode && liveEligible && live.active && !!live.meta
+  const liveFrameReady = liveMode && liveEligible && live.active && !!live.meta &&
+    liveStageMode(live, viewedPreview?.media === 'video' && !!viewedPreview.file) === 'live'
 
   /* 导演分步工作流：绑定或检测到多步外部技能（如 music-mv 10 步）时直接融入工作台，无需跳页 */
   const directorFlow = useWorkbenchDirectorFlow({
@@ -482,32 +484,29 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
     { loading: sceneVersions.loading, loadError: sceneVersions.loadError, restoring: sceneVersions.restoring, busy: workbenchBusy })
   const [stepBackPending, setStepBackPending] = useState<{ target: number; current: number } | null>(null)
 
+  const projectBar = (
+    <WorkbenchProjectBar
+      catalog={catalog}
+      editMode={editMode}
+      panelOpen={panelOpen}
+      onTogglePanel={() => setPanelOpen((v) => !v)}
+      onBack={onBack}
+      onSwitchProject={onSwitchProject}
+      previewActions={previewActions}
+      project={project}
+      setSwitchOpen={setSwitchOpen}
+      switchOpen={switchOpen}
+      switchRef={switchRef}
+      onOpenBrief={() => openReview('brief')}
+    />
+  )
+
   return (
     <div className="wb-a2 wb-studio flex h-full min-h-0 flex-col" data-editor={editMode} data-mode="dark">
 
       {/* ═══ 基岛：顶栏。只有用户显式进入沉浸全屏才隐藏；控制台收起（含窄窗自动收起）时仍在，
            窄窗下它右侧的「控制台」按钮就是找回对话抽屉的入口。 ═════════ */}
-      {!immersive && (
-        <WorkbenchProjectBar
-          catalog={catalog}
-          editMode={editMode}
-          panelOpen={panelOpen}
-          onTogglePanel={() => setPanelOpen((v) => !v)}
-          onBack={onBack}
-          onSwitchProject={onSwitchProject}
-          previewActions={previewActions}
-          project={project}
-          setSwitchOpen={setSwitchOpen}
-          split={split}
-          switchOpen={switchOpen}
-          switchRef={switchRef}
-          sessions={projectSessions}
-          currentSessionId={currentSession?.id}
-          onSelectSession={(sid) => { setBoundSessionId(sid); onSelectSession?.(sid) }}
-          onOpenConversation={() => { setPanelOpen(true); onNavigate('conversation') }}
-          onOpenBrief={() => openReview('brief')}
-        />
-      )}
+      {!immersive && editMode && projectBar}
 
       {/* ═══ 三栏（paba .fw 网格）══════════════════════════════ */}
       <div ref={split.containerRef} className="fw relative open-workbench-layout" data-panel={panelOpen ? 'open' : 'closed'} data-editor={editMode} data-resizing={split.dragging || undefined}
@@ -609,6 +608,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
         {/* 中栏：全局固定顶栏 + 下方内容区（监看器 / 创作要求 / 任务详情） */}
         <main className="fw-canvas flex flex-col min-h-0 overflow-hidden">
           <WorkbenchTopBar
+            projectSlot={immersive ? undefined : projectBar}
             viewedPreview={viewedPreview}
             projectVersionNumber={projectVersionNumber}
             projectVersionAuthoritative={projectVersion.authoritative}
@@ -740,6 +740,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             />
           ) : (
             <WorkbenchMonitor
+              immersive={immersive}
+              onToggleImmersive={toggleImmersive}
               onStopTask={cancelTaskAndHold}
               projectId={projectId}
               inspector={inspector}

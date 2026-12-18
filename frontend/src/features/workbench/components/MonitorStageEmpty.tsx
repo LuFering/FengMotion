@@ -51,7 +51,7 @@ function formatElapsed(startedAt: number | null | undefined, nowMs: number): str
 /**
  * 监看画面区的空状态与制作中实时状态。
  * 制作中有过程画面时铺满展示并附胶片切换条；尚未出图时实时显示 Agent 的当前动作、步数、耗时与最新阶段说明，
- * 避免制作期间右侧工作台完全静止。
+ * 避免制作期间画面区完全静止。
  */
 export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressFrames, liveActivity, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection }: {
   stage: StageState
@@ -149,14 +149,14 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
           ) : (
             <p className="text-xs text-[var(--tx3)] mt-2 leading-relaxed">
               {waiting
-                ? '在左侧回复 AI 的问题或说说想怎么改，画面会在这里出现。'
+                ? '在对话中回答 AI 的问题，或说说想怎么改。'
                 : running
                 ? '画面生成后在这里播放，制作中产出的样图与自检帧也会实时显示。'
                 : stage.lastRunStatus === 'failed'
-                ? '可在左侧查看失败原因，调整要求后重试。'
+                ? '在对话中查看失败原因，调整要求后重试。'
                 : stage.lastRunStatus === 'cancelled'
-                ? '可在左侧查看已保留的制作过程，再决定如何继续。'
-                : '在左侧提出制作要求。'}
+                ? '在对话中查看已保留的制作过程，再决定如何继续。'
+                : '在对话中提出制作要求。'}
             </p>
           )}
           {running && realRunning && toolHint ? (

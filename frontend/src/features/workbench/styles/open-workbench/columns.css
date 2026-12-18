@@ -2,7 +2,7 @@
 #pane-flow .wb-a2.wb-studio .open-workbench-layout,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'] {
   display: grid;
-  grid-template-columns: minmax(0, var(--open-chat-width, 460px)) 4px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 4px minmax(0, var(--open-chat-width, 368px));
   /* .fw 原本是三张卡片并排：gap 8 + padding 8。
      两列工作区里这两条会把对话列顶出内缩、底部留白，还让分隔条悬空。 */
   gap: 0;
@@ -65,7 +65,6 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   /* 整块工作区是一条连续背景，两列不该再有各自的内边距与间隙 */
   gap: 0; padding: 0;
 }
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas { border-left: 0; }
 /* 对话列不投影：它是背景上的一块，不是浮起的卡片。
    原样式给 .fw-canvas 挂了 --shadow-hero、给 .fw-panel 挂了 --shadow-mid，
    这两层阴影会从左列边缘渗出来，在导航栏和对话区之间形成一道假的分界线。 */
@@ -160,10 +159,26 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 }
 #pane-flow .wb-a2.wb-studio .wb-reference-trigger:hover,
 #pane-flow .wb-a2.wb-studio .wb-reference-trigger[data-state='open'] { color: var(--tx); background: var(--hover); }
-#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker {
-  margin-left: auto; min-width: 0; max-width: 100%; flex: 0 1 auto; height: 28px;
-  padding: 0 5px; border: 0; background: transparent; color: var(--tx2); box-shadow: none; font-size: 11px;
+#pane-flow .wb-a2.wb-studio .wb-compose-box { position: relative; container-type: inline-size; }
+#pane-flow .wb-a2.wb-studio .wb-compose-tools:has(> .fm-skill-picker-wrap:only-child:not(:has([role='status']))) { padding: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker-wrap:not(:has([role='status'])) {
+  position: absolute; left: 46px; bottom: 9px; z-index: 2; display: inline-flex; align-items: center; max-width: clamp(28px, 100cqw - 264px, 132px);
 }
+#pane-flow .wb-a2.wb-studio .wb-compose-box > .lbx-host { --lbx-model-limit: clamp(100px, 100cqw - 180px, 180px); }
+#pane-flow .wb-a2.wb-studio .wb-compose-box:has(.fm-skill-picker) > .lbx-host { --lbx-model-limit: clamp(100px, 100cqw - 180px, 122px); }
+#pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn { background: transparent; color: var(--tx2); }
+#pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn:hover { background: var(--hover); }
+#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker {
+  min-width: 0; max-width: 100%; flex: 0 1 auto; height: 28px;
+  padding: 0 6px; border: 0; background: transparent; color: var(--tx2); box-shadow: none; font-size: 11px;
+}
+#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker:hover { color: var(--tx); background: var(--hover); }
+@container (max-width: 326px) {
+  #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker-wrap { max-width: 36px; }
+  #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-value,
+  #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { display: none; }
+}
+#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { display: none; }
 #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-label,
 #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { flex: none; }
@@ -198,10 +213,14 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 .wb-reference-popover .fw-ref-chip button { min-height: 28px; }
 .wb-reference-popover .fw-ref-chips:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 
-/* R5-F2 窄窗：1100–1279 控制台并排但限宽 360，画面不被压缩；<1100 改覆盖抽屉（见 topbar-tabs.css） */
-@media (min-width: 1100px) and (max-width: 1279px) {
-  #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'],
-  #pane-flow .wb-a2.wb-studio .wb-projectbar[data-panel='open']:not([data-editor='true']) {
-    grid-template-columns: minmax(0, min(var(--open-chat-width, 360px), 360px)) 4px minmax(0, 1fr);
+@media (min-width: 961px) {
+  #pane-flow .wb-a2.wb-studio:not([data-editor='true']) { padding: 0; }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) > .fw-canvas { grid-column: 1; grid-row: 1; margin: 0; }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) > .open-workbench-resize { grid-column: 2; grid-row: 1; z-index: 10; }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) > .open-workbench-resize::before {
+    content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); pointer-events: none;
+  }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) > .open-workbench-conversation {
+    grid-column: 3; grid-row: 1; margin-top: 0; padding-top: 0; background: var(--panel);
   }
 }

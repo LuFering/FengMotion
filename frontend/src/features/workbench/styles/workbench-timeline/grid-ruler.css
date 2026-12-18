@@ -1,4 +1,4 @@
-/* ── 2. 主工作区布局网格（左固定轨道头列 + 右侧时间画布） ── */
+/* ── 2. 主工作区：标尺与缩略帧带固定在顶部，轨道区纵向滚动 ── */
 .wb-tl-workspace {
   position: relative;
   min-height: 0;
@@ -11,57 +11,43 @@
   opacity: 0.5;
 }
 
-.wb-tl-grid {
-  display: grid;
-  grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
+.wb-tl-scroller {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--tx3) 50%, transparent) transparent;
 }
 
-/* 左右分栏拖拽线 */
-.wb-tl-gutter-resize {
-  position: absolute;
+.wb-tl-scroller::-webkit-scrollbar {
+  width: 5px;
+}
+
+.wb-tl-scroller::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tx3) 50%, transparent);
+}
+
+.wb-tl-sticky-head {
+  position: sticky;
   top: 0;
-  bottom: 0;
-  z-index: 12;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
-  background: transparent;
+  z-index: 9;
+  background: var(--stage-bg);
 }
 
-.wb-tl-gutter-resize::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 2px;
-  background: var(--acc);
-  opacity: 0;
-  transition: opacity 120ms ease;
+.wb-tl-rows {
+  position: relative;
 }
 
-.wb-tl-gutter-resize:hover::after,
-.wb-tl-gutter-resize:focus-visible::after {
-  opacity: 0.8;
-}
-
-/* ── 3. 标尺行（高 28px）：左侧“内容 参考 ⓘ”，右侧主次刻度标尺 ── */
+/* ── 3. 标尺行（高 28px）：通栏主次刻度标尺 ── */
 .wb-tl-ruler-row {
   flex: none;
   height: var(--wb-tl-ruler-h);
   border-bottom: 1px solid var(--line);
   background: var(--stage-bg);
-}
-
-.wb-tl-ruler-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 12px;
-  border-right: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--tx2);
-  font-size: 11px;
 }
 
 .wb-tl-meta-title {
@@ -95,6 +81,7 @@
 
 .wb-tl-ruler {
   position: relative;
+  height: 100%;
   min-width: 0;
   overflow: hidden;
   background: var(--stage-bg);
@@ -107,10 +94,9 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  padding-left: 5px;
-  padding-top: 3px;
-  color: var(--tx2);
-  font-size: 10.5px;
+  padding-top: 16px;
+  color: var(--tx3);
+  font-size: 11px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -119,7 +105,7 @@
 
 /* 标尺零点主刻度：离左边界留出清晰空间 */
 .wb-tl-tick[data-first] {
-  padding-left: 8px;
+  padding-left: 0;
 }
 
 .wb-tl-tick::after {
@@ -128,14 +114,14 @@
   left: 0;
   bottom: 0;
   width: 1px;
-  height: 8px;
-  background: color-mix(in srgb, var(--tx) 26%, transparent);
+  height: 3px;
+  background: color-mix(in srgb, var(--tx) 34%, transparent);
 }
 
 .wb-tl-tick[data-last] {
   transform: translateX(-100%);
   padding-left: 0;
-  padding-right: 4px;
+  padding-right: 0;
 }
 
 .wb-tl-tick[data-last]::after {
@@ -148,28 +134,47 @@
   position: absolute;
   bottom: 0;
   width: 1px;
-  height: 4px;
+  height: 2px;
   background: color-mix(in srgb, var(--tx) 11%, transparent);
   pointer-events: none;
 }
 
 .wb-tl-tick-minor[data-mid] {
-  height: 6px;
+  height: 3px;
   background: color-mix(in srgb, var(--tx) 18%, transparent);
 }
 
-/* 播放头顶部实心倒三角微型标记 */
 .wb-tl-playhead-cap {
   position: absolute;
   bottom: 0;
   z-index: 8;
-  width: 9px;
-  height: 8px;
+  width: 2px;
+  height: 16px;
   transform: translateX(-50%);
   background: var(--acc);
-  clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%);
   pointer-events: none;
 }
+
+.wb-tl-head-time {
+  position: absolute;
+  top: 0;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  transform: translateX(-50%);
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.wb-tl-head-time span { font-weight: 450; margin-right: 5px; padding-right: 5px; border-right: 1px solid currentColor; }
 
 /* 贯穿全部轨道的内容区 1px 品牌蓝竖线 */
 .wb-tl-playhead {

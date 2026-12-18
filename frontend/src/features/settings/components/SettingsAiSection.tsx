@@ -126,6 +126,8 @@ export function SettingsAiSection({ connectedHarnesses, modelsFor, onChange, pen
                     </PopoverTrigger>
                     <PopoverContent className="set-pick" align="start" sideOffset={6}>
                       <div className="set-pick-head">模型</div>
+                      {/* 已保存模型不在清单：菜单打开会盖住卡片下的原因行，菜单里也要说一句 */}
+                      {stale && <p className="set-pick-note">已保存的 {settings.model} 不在列表中，请重新选择</p>}
                       <div className="set-pick-list" role="listbox" aria-label={`${h.name} 的模型`}>
                         {modelsFor(h.id).models.map((m) => {
                           const cur = on && settings.model === m.id

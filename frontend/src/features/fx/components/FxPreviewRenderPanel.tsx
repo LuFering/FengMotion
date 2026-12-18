@@ -27,6 +27,9 @@ export function FxPreviewRenderPanel({ previews, scopeRefs, scopeLabel }: {
   const missing = s ? Math.max(0, s.total - (s.items.filter((i) => i.state === 'ready').length)) : null
   const progress = batch && batch.total > 0 ? Math.round(((batch.done + batch.failed) / batch.total) * 100) : 0
 
+  /* 后台渲染未接入时不摆一颗点了没用的按钮（原型工具行没有它，只有「未接入执行适配器」说明） */
+  if (!s || !s.available) return null
+
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setConfirmClear(false) }}>
       <PopoverTrigger asChild>

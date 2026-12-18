@@ -6,16 +6,20 @@ export interface RefActionsProps {
   panelOpen: boolean
   setBrowseOpen: React.Dispatch<React.SetStateAction<boolean>>
   setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
+  onBackToList?: () => void
 }
 
 /**
- * 顶部只放片级动作：导入视频（主）· 片库 · 分析面板开关。
- * 原先「片库」「搜索与筛选」打开同一个覆层，合并成一个；
- * 收藏是片段级动作，移进分析面板；「选择片段」移进片库覆层头部。
+ * 顶部放片单返回 + 片级动作：返回片单 · 导入视频（主）· 片库 · 分析面板开关。
  */
-export function RefActions({ fileInputRef, panelOpen, setBrowseOpen, setPanelOpen }: RefActionsProps) {
+export function RefActions({ fileInputRef, panelOpen, setBrowseOpen, setPanelOpen, onBackToList }: RefActionsProps) {
   return (
     <div className="rfc-actions">
+      {onBackToList && (
+        <button type="button" className="rfc-gbtn" onClick={onBackToList} title="返回参考片列表">
+          <Icon name="chevron-left" /> 返回片单
+        </button>
+      )}
       <button type="button" className="rfc-gbtn rfc-gbtn-primary" onClick={() => fileInputRef.current?.click()}>
         <Icon name="upload" /> 导入视频
       </button>

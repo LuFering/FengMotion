@@ -1,0 +1,374 @@
+import { useMemo, useState } from 'react'
+import type * as React from 'react'
+import type { ViewId } from '@/shared/navigation/views'
+import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
+import { SearchField } from '@/shared/components/SearchField'
+import { MenuSelect } from '@/shared/components/MenuSelect'
+import type { LocalSegment, ServerVideo } from '@/features/reference/services/referenceApiService'
+import type { StoredLibrary } from '@/features/reference/model/refLibraryStore'
+import type { BrowseTab } from '@/features/reference/model/refBrowse'
+import type { ReferenceStatus } from '@/features/reference/model/referenceLibrary'
+import { Icon } from '@/features/reference/components/RefIcon'
+import '@/features/reference/styles/reference/list-view.css'
+
+const STATUS_LABEL: Record<ReferenceStatus, string> = {
+  analyzed: '已分析',
+  partial: '部分分析',
+  pending: '待分析',
+}
+
+/** 片段静帧：与后端演示数据约定一致，public/reference/shots/{segmentId}.webp。 */
+function segStill(segmentId: string): string {
+  return `./reference/shots/${segmentId}.webp`
+}
+
+/** 时长文本（原型 fmtDur）：秒级写「3 秒」，分钟级写「2 分 00 秒」。 */
+function fmtDurText(sec: number): string {
+  const whole = Math.max(0, Math.round(sec))
+  const m = Math.floor(whole / 60)
+  const r = whole % 60
+  return m > 0 ? `${m} 分 ${String(r).padStart(2, '0')} 秒` : `${r} 秒`
+}
+
+/** 时钟（原型 fmtClock）：整秒「0:10」，时间轴范围「0:00–0:05」。 */
+function fmtClock(sec: number): string {
+  const s = Math.max(0, sec)
+  const m = Math.floor(s / 60)
+  const r = Math.round(s - m * 60)
+  return `${m}:${String(r).padStart(2, '0')}`
+}
+
+/** 片段叠层在条带里的纵向排布（原型 segmentPlacement）：时间重叠的片段分到不同行。 */
+function segmentPlacement(segments: LocalSegment[]): Array<React.CSSProperties> {
+  const ends: number[] = []
+  const rows = segments.map((seg) => {
+    const free = ends.findIndex((end) => end <= seg.start)
+    const row = free === -1 ? ends.length : free
+    ends[row] = seg.end
+    return row
+  })
+  return rows.map((row) => {
+    if (ends.length === 1) return {}
+    const height = 100 / ends.length
+    return { top: `${row * height}%`, height: `${height}%`, bottom: 'auto', borderLeft: 0 }
+  })
+}
+
+export interface RefFilmListViewProps {
+  videos: ServerVideo[]
+  segments: LocalSegment[]
+  stored: StoredLibrary
+  query: string
+  setQuery: (q: string) => void
+  tab: BrowseTab
+  setTab: (t: BrowseTab) => void
+  fileInputRef: React.RefObject<HTMLInputElement | null>
+  onPickFiles: React.ChangeEventHandler<HTMLInputElement>
+  importing: { name: string; total: number; done: number } | null
+  onOpenFilm: (filmId: string) => void
+  onOpenSegment: (filmId: string, segmentId: string) => void
+  onSwitchLibrary?: (id: ViewId) => void
+  onBack?: () => void
+  backLabel?: string
+}
+
+/**
+ * 参考片库默认片单视图（对齐原型 reference-1440.png，源码 ui-proposals/fengmotion-opus-library-2026-12-15/src/reference.js）：
+ * 每部参考片一行——左侧封面，右侧标题 / 时长·来源·段数 / 描述 / 胶片条（8 帧或片段静帧 + 按时间比例摆放的片段层）/ 标签。
+ * 工具栏：参考片计数 · 搜索 · 范围分段（全部 / 收藏 / 最近浏览）· 分析状态与运镜筛选 · 能力说明 · 导入参考片。
+ */
+export function RefFilmListView({
+  videos,
+  segments,
+  stored,
+  query,
+  setQuery,
+  tab,
+  setTab,
+  fileInputRef,
+  onPickFiles,
+  importing,
+  onOpenFilm,
+  onOpenSegment,
+  onSwitchLibrary,
+  onBack,
+  backLabel,
+}: RefFilmListViewProps) {
+  const [status, setStatus] = useState<'all' | ReferenceStatus>('all')
+  const [move, setMove] = useState('all')
+  const q = query.trim().toLowerCase()
+  const favSet = useMemo(() => new Set(stored.favorites ?? []), [stored.favorites])
+  const recentOrder = useMemo(() => new Map((stored.recent ?? []).map((id, i) => [id, i])), [stored.recent])
+
+  const segsByVideo = useMemo(() => {
+    const map = new Map<string, LocalSegment[]>()
+    for (const s of segments) {
+      const arr = map.get(s.videoId)
+      if (arr) arr.push(s)
+      else map.set(s.videoId, [s])
+    }
+    for (const arr of map.values()) arr.sort((a, b) => a.start - b.start || a.index - b.index)
+    return map
+  }, [segments])
+
+  /* 运镜选项：只列出已分析片段里实际出现过的值（与原型一致） */
+  const moves = useMemo(() => {
+    const set = new Set<string>()
+    for (const s of segments) {
+      const m = s.analysis.cameraMove
+      if (s.status !== 'pending' && m && !m.pending && m.value) set.add(m.value)
+    }
+    return [...set]
+  }, [segments])
+
+  const segOk = (s: LocalSegment): boolean => {
+    if (tab === 'favorites' && !favSet.has(s.id)) return false
+    if (tab === 'recent' && !recentOrder.has(s.id)) return false
+    if (status !== 'all' && s.status !== status) return false
+    if (move !== 'all') {
+      const cm = s.analysis.cameraMove
+      if (!cm || cm.pending || cm.value !== move) return false
+    }
+    if (q) {
+      const v = videos.find((x) => x.id === s.videoId)
+      const hay = [v?.title ?? '', ...(v?.tags ?? []), ...(s.tags ?? []), s.observation, s.suggestion].join(' ').toLowerCase()
+      if (!hay.includes(q)) return false
+    }
+    return true
+  }
+
+  const plain = tab === 'all' && status === 'all' && move === 'all' && !q
+  const films = videos
+    .map((v) => ({ v, hits: (segsByVideo.get(v.id) ?? []).filter(segOk) }))
+    .filter(({ v, hits }) =>
+      plain
+      || hits.length > 0
+      || (tab === 'all' && status === 'all' && move === 'all' && !(segsByVideo.get(v.id) ?? []).length
+        && [v.title, ...(v.tags ?? [])].join(' ').toLowerCase().includes(q)),
+    )
+  const hitCount = films.reduce((n, f) => n + f.hits.length, 0)
+  const clearAll = () => { setQuery(''); setTab('all'); setStatus('all'); setMove('all') }
+
+  const statusOptions = [
+    { value: 'all', label: '分析状态' },
+    { value: 'analyzed', label: STATUS_LABEL.analyzed },
+    { value: 'partial', label: STATUS_LABEL.partial },
+    { value: 'pending', label: STATUS_LABEL.pending },
+  ]
+  const moveOptions = [{ value: 'all', label: '运镜' }, ...moves.map((m) => ({ value: m, label: m }))]
+
+  return (
+    <div className="rf-page rf-listpage">
+      <LibraryHeaderTabs active="reference" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
+      <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={onPickFiles} />
+
+      <div className="rf-tools">
+        <span className="rf-scope">
+          <b>参考片</b>
+          <span className="num">{videos.length} 部 · {plain ? segments.length : hitCount} 段</span>
+        </span>
+
+        <div className="rf-search">
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder="搜索片名、标签、观察"
+            ariaLabel="搜索参考片"
+            onClear={() => setQuery('')}
+          />
+        </div>
+
+        <div className="rf-tabs" role="group" aria-label="范围">
+          {([
+            { id: 'all', label: '全部' },
+            { id: 'favorites', label: '收藏', count: favSet.size },
+            { id: 'recent', label: '最近浏览', count: recentOrder.size },
+          ] as const).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="rf-tab"
+              aria-pressed={tab === item.id}
+              onClick={() => setTab(item.id)}
+            >
+              {item.label}
+              {'count' in item && <em className="num">{item.count}</em>}
+            </button>
+          ))}
+        </div>
+
+        <MenuSelect
+          className="rf-sel"
+          label=""
+          quiet
+          align="start"
+          ariaLabel="分析状态"
+          value={status}
+          onChange={(v) => setStatus(v as 'all' | ReferenceStatus)}
+          options={statusOptions}
+        />
+        {moves.length > 0 && (
+          <MenuSelect
+            className="rf-sel"
+            label=""
+            quiet
+            align="start"
+            ariaLabel="运镜"
+            value={move}
+            onChange={setMove}
+            options={moveOptions}
+          />
+        )}
+        {!plain && (
+          <button type="button" className="rf-clear" onClick={clearAll}>清除筛选</button>
+        )}
+
+        <div className="rf-tools-right">
+          {importing && (
+            <span className="rf-importing num" role="status">
+              导入 {importing.done}/{importing.total} · {importing.name}
+            </span>
+          )}
+          <span className="rf-cap" title="服务端能力 referenceAnalysis = unavailable">
+            <span className="dot" aria-hidden="true" />
+            参考片解析未接入
+          </span>
+          <button
+            type="button"
+            className="rf-import-btn"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Icon name="upload" />
+            <span>导入参考片</span>
+          </button>
+        </div>
+      </div>
+
+      <main className="rf-scroll">
+        {films.length === 0 ? (
+          <div className="rf-empty-filter">
+            <p>没有符合条件的片段</p>
+            <button type="button" className="rf-clear" onClick={clearAll}>清除筛选</button>
+          </div>
+        ) : (
+          <div className="rf-films">
+            {films.map(({ v, hits }) => {
+              const filmSegs = segsByVideo.get(v.id) ?? []
+              const [stKey, stLabel] = filmStatus(filmSegs)
+              const hitSet = plain ? null : new Set(hits.map((s) => s.id))
+              const duration = v.durationMs / 1000 || 1
+              const frames = v.frames ?? []
+              const poster = v.thumbnailUrl || (filmSegs[0] ? segStill(filmSegs[0].id) : null)
+              const placements = segmentPlacement(filmSegs)
+              return (
+                <article key={v.id} className="rf-film" data-vid={v.id}>
+                  <button
+                    type="button"
+                    className="rf-poster"
+                    aria-label={`打开「${v.title}」`}
+                    onClick={() => onOpenFilm(v.id)}
+                  >
+                    {poster ? (
+                      <img src={poster} alt="" loading="lazy" />
+                    ) : (
+                      <span className="rf-poster-ph"><b>视频</b></span>
+                    )}
+                    <span className="rf-dur num">{fmtClock(duration)}</span>
+                    {!v.fileUrl && <span className="rf-still-tag">{poster ? '只有静帧' : '暂无预览'}</span>}
+                  </button>
+
+                  <div className="rf-b">
+                    <div className="rf-h">
+                      <h3 title={v.title}>{v.title}</h3>
+                      <span className="rf-meta num">{fmtDurText(duration)} · {v.source} · {filmSegs.length} 段</span>
+                      <span className="rf-state">
+                        <span className="dot" data-s={stKey === 'analyzed' ? 'done' : stKey === 'partial' ? 'waiting' : undefined} aria-hidden="true" />
+                        {stLabel}
+                      </span>
+                    </div>
+
+                    {v.description && <p className="rf-d">{v.description}</p>}
+
+                    <div className={`rf-strip${frames.length ? '' : ' stills'}`} role="group" aria-label={`「${v.title}」的片段`}>
+                      {frames.length > 0 ? (
+                        <div className="rf-frames">
+                          {frames.map((src) => (
+                            <img key={src} src={src} alt="" loading="lazy" draggable={false} />
+                          ))}
+                        </div>
+                      ) : filmSegs.length > 0 ? (
+                        <div className="rf-frames stills">
+                          {filmSegs.map((seg) => (
+                            <img
+                              key={seg.id}
+                              src={segStill(seg.id)}
+                              alt=""
+                              loading="lazy"
+                              style={{ left: `${(seg.start / duration) * 100}%`, width: `${((seg.end - seg.start) / duration) * 100}%` }}
+                              draggable={false}
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {filmSegs.map((seg, index) => {
+                        const no = String(index + 1).padStart(2, '0')
+                        const off = Boolean(hitSet && !hitSet.has(seg.id))
+                        const label = `片段 ${no} · ${fmtClock(seg.start)}–${fmtClock(seg.end)}`
+                        const fav = favSet.has(seg.id)
+                        return (
+                          <button
+                            key={seg.id}
+                            type="button"
+                            className={`rf-seg${off ? ' off' : ''}`}
+                            style={{
+                              left: `${(seg.start / duration) * 100}%`,
+                              width: `${((seg.end - seg.start) / duration) * 100}%`,
+                              ...placements[index],
+                            }}
+                            aria-label={label}
+                            title={`${label}${v.fileUrl ? ' · 悬停播放这一段' : ''}`}
+                            onClick={() => onOpenSegment(v.id, seg.id)}
+                          >
+                            <span className="lab num">
+                              <b>{no}</b>
+                              <span>{fmtClock(seg.start)}–{fmtClock(seg.end)}</span>
+                            </span>
+                            {seg.status !== 'analyzed' && (
+                              <span className="st" data-st={seg.status}>{STATUS_LABEL[seg.status]}</span>
+                            )}
+                            {fav && <span className="fv"><Icon name="star-fill" className="ui-icon" /></span>}
+                          </button>
+                        )
+                      })}
+
+                      {filmSegs.length === 0 && (
+                        <button type="button" className="rf-none" onClick={() => onOpenFilm(v.id)}>
+                          打开参考片
+                        </button>
+                      )}
+                    </div>
+
+                    {(v.tags?.length ?? 0) > 0 && (
+                      <p className="rf-tags">
+                        {v.tags.map((t) => <span key={t}>{t}</span>)}
+                      </p>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}
+
+/** 影片级状态（原型 filmStatus）：所有片段已分析 = 已分析，全部待分析 = 待分析，其余 = 部分分析。 */
+function filmStatus(segs: LocalSegment[]): [ReferenceStatus | 'empty', string] {
+  if (segs.length === 0) return ['empty', '还没有片段']
+  if (segs.every((s) => s.status === 'analyzed')) return ['analyzed', STATUS_LABEL.analyzed]
+  if (segs.every((s) => s.status === 'pending')) return ['pending', STATUS_LABEL.pending]
+  return ['partial', STATUS_LABEL.partial]
+}

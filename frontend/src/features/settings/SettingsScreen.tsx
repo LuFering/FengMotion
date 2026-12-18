@@ -3,13 +3,13 @@ import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelectio
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { CpuChip01, Database01, Film01, HelpCircle, Palette, PuzzlePiece01, Sliders01, Star01 } from '@untitledui/icons'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import '@/features/settings/styles/settings-refined.css'
 import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
 import { assetStats } from '@/features/assets/services/assetApiService'
 import { resetLibrary } from '@/features/assets/services/assetService'
 import { type Settings, type ThemeId, type WallpaperId, FEEDBACK, applyBackup, readBackup } from '@/features/settings/model/settings-model'
 import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
-import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import pkg from '../../../package.json'
@@ -44,18 +44,22 @@ type SectionId =
   | 'general' | 'appearance' | 'ai' | 'creation'
   | 'plugins' | 'lab' | 'data' | 'about'
 
-/* pending：分区状态词，导航里归到同名小标签下弱化显示（settings-ui 契约 §2）。
+type SectionGroup = '本机偏好' | 'AI 与创作' | '维护' | '规划中'
+
+const SECTION_GROUPS: SectionGroup[] = ['本机偏好', 'AI 与创作', '维护', '规划中']
+
+/* pending：分区状态词，导航里标为「暂未生效」或「规划中」（settings-ui 契约 §2）。
    口径：功能还没做 =「规划中」；偏好已保存但没有地方用到 =「暂未生效」。 */
 /* keywords：分区里真实存在的设置项名称。用户搜的是「主题」「备份」，不是分类名 */
-const SECTIONS: Array<{ id: SectionId; label: string; icon: string; pending?: '暂未生效' | '规划中'; keywords: string }> = [
-  { id: 'general', label: '通用', icon: 'compass', keywords: '启动 启动页 首页 快捷键 按键' },
-  { id: 'appearance', label: '外观', icon: 'sun', keywords: '主题 深色 浅色 纸感 壁纸 背景 遮罩 动效 减弱动效 动画' },
-  { id: 'ai', label: 'AI 与模型', icon: 'boxes', keywords: '引擎 模型 deepseek claude codex 默认引擎 重新检测 端点 思考强度 上下文' },
-  { id: 'creation', label: '创作与预览', icon: 'clapperboard', pending: '暂未生效', keywords: '画幅 帧率 分辨率 循环 时间显示 渲染提醒' },
-  { id: 'plugins', label: '插件', icon: 'ungroup', pending: '规划中', keywords: '插件 扩展' },
-  { id: 'lab', label: '实验室', icon: 'sparkles', pending: '规划中', keywords: '实验 分析' },
-  { id: 'data', label: '数据与存储', icon: 'cylinder', keywords: '存储 占用 素材 备份 导出 导入 清除 清空 索引 恢复默认 重置' },
-  { id: 'about', label: '关于与反馈', icon: 'circle-help', keywords: '版本 反馈 邮箱 邮件 github issue 仓库' },
+const SECTIONS: Array<{ id: SectionId; group: SectionGroup; label: string; icon: string; pending?: '暂未生效' | '规划中'; keywords: string }> = [
+  { id: 'general', group: '本机偏好', label: '通用', icon: 'compass', keywords: '启动 启动页 首页 快捷键 按键' },
+  { id: 'appearance', group: '本机偏好', label: '外观', icon: 'sun', keywords: '主题 深色 浅色 纸感 壁纸 背景 遮罩 动效 减弱动效 动画' },
+  { id: 'ai', group: 'AI 与创作', label: 'AI 与模型', icon: 'boxes', keywords: '引擎 模型 deepseek claude codex 默认引擎 重新检测 端点 思考强度 上下文' },
+  { id: 'creation', group: 'AI 与创作', label: '创作与预览', icon: 'clapperboard', pending: '暂未生效', keywords: '画幅 帧率 分辨率 循环 时间显示 渲染提醒' },
+  { id: 'data', group: '维护', label: '数据与存储', icon: 'cylinder', keywords: '存储 占用 素材 备份 导出 导入 清除 清空 索引 恢复默认 重置' },
+  { id: 'about', group: '维护', label: '关于与反馈', icon: 'circle-help', keywords: '版本 反馈 邮箱 邮件 github issue 仓库' },
+  { id: 'plugins', group: '规划中', label: '插件', icon: 'ungroup', pending: '规划中', keywords: '插件 扩展' },
+  { id: 'lab', group: '规划中', label: '实验室', icon: 'sparkles', pending: '规划中', keywords: '实验 分析' },
 ]
 
 /**
@@ -254,6 +258,25 @@ export function SettingsScreen({
     }
   }
 
+  useEffect(() => {
+    if (!open) return
+    const raf = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('.set-fullscreen .set-nav-item[data-on]')?.focus()
+    })
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return
+      onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open, onClose])
+
+  if (!open) return null
+
   const q = query.trim().toLocaleLowerCase()
   const filteredSections = SECTIONS.filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
   // 搜索不仅过滤目录，也显示匹配的内容，避免搜「主题」右侧还停在快捷键。
@@ -261,63 +284,67 @@ export function SettingsScreen({
   const activeSection = SECTIONS.find((s) => s.id === visibleSection)
   const navIcons = { general: Sliders01, appearance: Palette, ai: CpuChip01, creation: Film01, plugins: PuzzlePiece01, lab: Star01, data: Database01, about: HelpCircle }
 
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="set-dlg set-refined" showCloseButton aria-describedby={undefined}
-                     onOpenAutoFocus={(e) => {
-                       /* 不让焦点抢到「查找设置分类」：落在当前分区的导航项上 */
-                       e.preventDefault()
-                       document.querySelector<HTMLElement>('.set-refined .set-nav-item[data-on]')?.focus()
-                     }}>
-        <div className="set-dlg-head">
-          <UiIcon icon={SemIcons.settings} size="md" /><DialogTitle className="set-dlg-title">设置</DialogTitle>
-          <span className="set-current-section">{activeSection?.label ?? '搜索'}</span>
-          <span className="set-local-label">仅当前设备</span>
-        </div>
-        {persistenceError && <div className="set-save-error" role="alert">
-          <span>更改仅在本次使用中生效，尚未保存到本机。</span>
-          {onRetrySave && <Button variant="outline" size="sm" onClick={onRetrySave}>重试保存</Button>}
-        </div>}
+  return createPortal(
+    <div className="set-dlg set-fullscreen set-refined" role="dialog" aria-modal="true" aria-label="设置">
+      <header className="set-dlg-head">
+        <button type="button" className="set-back-btn" onClick={onClose}>
+          <UiIcon icon={SemIcons.back} size="xs" />
+          <span>返回</span>
+        </button>
+        <span className="set-head-sep" aria-hidden="true" />
+        <UiIcon icon={SemIcons.settings} size="sm" />
+        <h1 className="set-dlg-title">设置</h1>
+        <span className="set-local-label">仅当前设备</span>
+      </header>
+      {persistenceError && <div className="set-save-error" role="alert">
+        <span>更改仅在本次使用中生效，尚未保存到本机。</span>
+        {onRetrySave && <Button variant="outline" size="sm" onClick={onRetrySave}>重试保存</Button>}
+      </div>}
 
-        <div className="set-dlg-body">
-          <nav className="set-nav" aria-label="设置分区">
-            <div className="set-nav-search"><UiIcon icon={SemIcons.search} size="sm" /><input aria-label="查找设置分类" placeholder="查找设置分类" value={query} onChange={(e) => { setQuery(e.target.value); setNotice(''); setConfirmWipe(false) }} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } if (e.key === 'Enter' && filteredSections[0]) { setSection(filteredSections[0].id); setQuery('') } }}/></div>
-            {(() => {
-              const item = (s: (typeof SECTIONS)[number]) => {
-                const NavIcon = navIcons[s.id]
-                return <Button variant="ghost" key={s.id} type="button" className="set-nav-item"
-                        data-on={visibleSection === s.id || undefined}
-                        data-pending={s.pending || undefined}
-                        aria-current={visibleSection === s.id ? 'true' : undefined}
-                        aria-label={s.pending ? `${s.label}（${s.pending}）` : undefined}
-                        onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}
-                        onKeyDown={(event) => {
-                          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-                          event.preventDefault()
-                          const items = Array.from(event.currentTarget.closest('nav')?.querySelectorAll<HTMLButtonElement>('.set-nav-item') ?? [])
-                          const index = items.indexOf(event.currentTarget)
-                          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-                          items[next]?.focus()
-                          items[next]?.click()
-                        }}>
-                  <NavIcon size={16} />
-                  <span className="set-nav-txt">
-                    <b>{s.label}</b>
-                  </span>
-                </Button>
-              }
-              const ready = filteredSections.filter((s) => !s.pending)
-              const groups = (['暂未生效', '规划中'] as const).map((tag) => ({ tag, list: filteredSections.filter((s) => s.pending === tag) }))
-              return <>
-                {ready.map(item)}
-                {/* 小标签只是视觉分组：读屏从按钮自己的 aria-label（如「插件（规划中）」）读到状态，标签本身隐藏 */}
-                {groups.flatMap(({ tag, list }) => list.length > 0 ? [<p key={`label-${tag}`} className="set-nav-label" aria-hidden="true">{tag}</p>, ...list.map(item)] : [])}
-              </>
-            })()}
-          </nav>
+      <div className="set-dlg-body">
+        <nav className="set-nav" aria-label="设置分区">
+          <div className="set-nav-search"><UiIcon icon={SemIcons.search} size="sm" /><input aria-label="查找设置分类" placeholder="查找设置分类" value={query} onChange={(e) => { setQuery(e.target.value); setNotice(''); setConfirmWipe(false) }} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } if (e.key === 'Enter' && filteredSections[0]) { setSection(filteredSections[0].id); setQuery('') } }}/></div>
+          {(() => {
+            const item = (s: (typeof SECTIONS)[number]) => {
+              const NavIcon = navIcons[s.id]
+              return <Button variant="ghost" key={s.id} type="button" className="set-nav-item"
+                      data-on={visibleSection === s.id || undefined}
+                      data-pending={s.pending || undefined}
+                      aria-current={visibleSection === s.id ? 'true' : undefined}
+                      aria-label={s.pending ? `${s.label}（${s.pending}）` : undefined}
+                      onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}
+                      onKeyDown={(event) => {
+                        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+                        event.preventDefault()
+                        const items = Array.from(event.currentTarget.closest('nav')?.querySelectorAll<HTMLButtonElement>('.set-nav-item') ?? [])
+                        const index = items.indexOf(event.currentTarget)
+                        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+                        items[next]?.focus()
+                        items[next]?.click()
+                      }}>
+                <NavIcon size={16} />
+                <span className="set-nav-txt">
+                  <b>{s.label}</b>
+                </span>
+              </Button>
+            }
+            return SECTION_GROUPS.flatMap((group) => {
+              const list = filteredSections.filter((s) => s.group === group)
+              return list.length > 0
+                ? [<p key={`label-${group}`} className="set-nav-label" aria-hidden="true">{group}</p>, ...list.map(item)]
+                : []
+            })
+          })()}
+        </nav>
 
-          {/* 分区标题已移除：用 aria-label 保留给读屏软件的分区名 */}
-          <div className="set-panel" key={visibleSection ?? 'empty'} role="region" aria-label={activeSection?.label ?? '搜索结果'}>
+        <div className="set-panel" key={visibleSection ?? 'empty'} role="region" aria-label={activeSection?.label ?? '搜索结果'}>
+          <div className="set-panel-inner">
+            {activeSection && (
+              <header className="set-sec-heading">
+                <h2>{activeSection.label}</h2>
+                {activeSection.pending && <span className="set-sec-badge">{activeSection.pending}</span>}
+              </header>
+            )}
             {notice && visibleSection !== 'data' && visibleSection !== 'about' && <p className="set-notice" role={/失败/.test(notice) ? 'alert' : 'status'} data-bad={/失败/.test(notice) || undefined}>{notice}</p>}
             {!visibleSection && <EmptyState icon="search" title="没有匹配的设置" body="试试「主题」「模型」或「备份」。"
               action={{ label: '清除搜索', onClick: () => { setQuery(''); document.querySelector<HTMLInputElement>('.set-nav-search input')?.focus() } }} />}
@@ -338,8 +365,9 @@ export function SettingsScreen({
                   <div className="set-keys">
                     {SHORTCUTS.map((k) => (
                       <div className="set-key" key={`${k.area}-${k.name}`}>
-                        {/* 左：名称 + 作用范围两行；右：按键。范围原先夹在名称和按键之间，像一段无关灰字 */}
-                        <span className="set-key-name">{k.name}<em>{k.area}</em></span>
+                        {/* 三列：名称 / 作用范围 / 按键。键位列定宽靠右，多键组合右缘对齐；窄窗回落两行 */}
+                        <span className="set-key-name">{k.name}</span>
+                        <span className="set-key-area">{k.area}</span>
                         <span className="set-key-keys">{k.keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>
                       </div>
                     ))}
@@ -452,13 +480,14 @@ export function SettingsScreen({
                   </a>
                 </Row>
                 </div>
-                {notice && <p className="set-notice" role={/失败/.test(notice) ? "alert" : "status"} data-bad={/失败/.test(notice) || undefined}>{notice}</p>}
+            {notice && <p className="set-notice" role={/失败/.test(notice) ? "alert" : "status"} data-bad={/失败/.test(notice) || undefined}>{notice}</p>}
               </section>
             )}
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>,
+    document.body,
   )
 }
 

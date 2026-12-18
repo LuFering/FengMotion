@@ -1,0 +1,143 @@
+/* ── 资源库三页共享顶栏（我的素材 / 参考片库 / 特效库）─────────── */
+.lib-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 56px;
+  padding: 0 16px 0 20px;
+  background: transparent;
+}
+
+.lib-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 22px;
+  height: 56px;
+}
+
+/* 选择器带 .lib-top 前缀（0,2,0）：特效页 .fxlib button { font: inherit }（0,1,1）
+   会把页签与返回按钮重置成 13px/400，切换三页时字级跳变。 */
+.lib-top .lib-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 1px;
+  border: 0;
+  background: none;
+  color: var(--tx3);
+  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.lib-top .lib-tab:hover {
+  color: var(--tx2);
+}
+
+.lib-top .lib-tab[data-on] {
+  color: var(--tx);
+}
+
+.lib-top .lib-tab[data-on]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--acc);
+}
+
+.lib-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.lib-top .lib-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--tx2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.lib-top .lib-back-btn:hover {
+  background: var(--hover);
+  border-color: var(--line2, var(--line));
+  color: var(--tx);
+}
+
+/* 顶栏「待发送」入口（对齐原型 .compact-outbox）：打开与侧栏底部同一个待发送抽屉 */
+.lib-top .lib-pending-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--tx2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s, color 0.14s;
+}
+
+.lib-top .lib-pending-btn:hover {
+  background: var(--hover);
+  color: var(--tx);
+}
+
+.lib-top .lib-pending-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.lib-top .lib-pending-btn em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme='tactile'] .lib-top .lib-back-btn {
+  border-color: var(--line2);
+}
+
+/* 抵消特效页 .fxlib button:active { transform: scale(.97) }，页签点按不缩放 */
+.lib-top .lib-tab:active,
+.lib-top .lib-back-btn:active {
+  transform: none;
+}
+
+@media (max-width: 720px) {
+  .lib-top {
+    padding: 0 14px;
+  }
+  .lib-tabs {
+    gap: 14px;
+  }
+  .lib-top .lib-tab {
+    font-size: 15px;
+  }
+}

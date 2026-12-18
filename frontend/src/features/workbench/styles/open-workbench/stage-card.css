@@ -27,12 +27,12 @@
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 /* 极简影棚画布列：去重套框与刺眼大白边距，顶栏单行 44px + 沉静哑光监看舞台 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas {
-  background: var(--stage-bg);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  background: var(--panel);
+  border: 0;
+  border-radius: 0;
   overflow: hidden;
   box-shadow: none;
-  margin: -72px 6px 6px;
+  margin: 0;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-toolbar,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-rail,
@@ -45,17 +45,28 @@
   border-bottom: 0;
 }
 /* 监看舞台直接承托在沉静哑光底面上，紧凑克制呼吸边距，不再白卡套黑画 */
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-monitor { container-type: size; padding: 0 12px 12px; }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
-  background: var(--stage-bg);
-  border-radius: 0;
+  background: #0b0b0d;
+  border-radius: 10px;
   box-shadow: none;
   margin: 0;
-  padding: 10px 14px 8px;
+  padding: 0;
   overflow: hidden;
+}
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual:has(+ .fw-transport) { border-radius: 0; }
+#pane-flow .wb-a2.wb-studio .fw-mon-visual > div.fw-mon-notice {
+  --tx3: #c9c9d1;
+  --warn: #ffce89;
+  --acc-tx: #b4b2ff;
+  --acc: #b4b2ff;
+  padding: 5px 12px 9px;
+  background: #0f0f12;
+  line-height: 18px;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual .fw-stage,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual video,
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual img { border-radius: 8px; }
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual img { border-radius: 0; }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage {
   container-type: size;
   align-items: center;
@@ -68,8 +79,8 @@
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-videojs-skin {
   width: min(100cqw, calc(100cqh * var(--wb-video-ratio, 1.7778)));
   height: auto; aspect-ratio: var(--wb-video-ratio, 1.7778);
-  flex: none; min-height: 0; overflow: hidden; border-radius: 10px;
-  background: #101216;
+  flex: none; min-height: 0; overflow: hidden; border-radius: 0;
+  background: #0b0b0d;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-videojs-skin:fullscreen {
   width: 100vw; height: 100vh; aspect-ratio: auto; border-radius: 0;

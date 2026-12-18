@@ -36,7 +36,7 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
             <span className="set-theme-preview" data-theme={t.id} aria-hidden="true"><i className="set-preview-bar"/><i className="set-preview-nav"/><i className="set-preview-stage"/><i className="set-preview-side"/></span>
             <span className="set-rowtxt">
               <b>{t.label}</b>
-              {t.desc && <small>{t.desc}</small>}
+              {t.id === DEFAULT_SETTINGS.theme && <small>默认</small>}
             </span>
             {settings.theme === t.id && <UiIcon icon={SemIcons.check} size="sm" className="set-ck" />}
           </Button>

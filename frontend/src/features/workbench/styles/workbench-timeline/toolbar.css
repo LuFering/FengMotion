@@ -9,10 +9,10 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 .wb-tl {
-  --wb-tl-gutter: 144px;
-  --wb-tl-head-h: 44px;
-  --wb-tl-ruler-h: 28px;
-  --wb-tl-film-h: 28px;
+  --wb-tl-head-h: 40px;
+  --wb-tl-ruler-h: 31px;
+  --stage-bg: var(--panel);
+  --wb-tl-film-h: 40px;
   --wb-tl-row-h: 44px;
 
   flex: 0 1 auto;
@@ -25,8 +25,7 @@
   flex-direction: column;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--line);
-  background: var(--panel2);
+  background: var(--panel);
   color: var(--tx2);
   font-family: var(--sans);
   font-size: 11px;
@@ -41,23 +40,23 @@
   justify-content: space-between;
   flex: none;
   height: var(--wb-tl-head-h);
-  padding: 0 14px;
+  padding: 0 4px;
   background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  gap: 12px;
+  gap: 8px;
 }
 
 .wb-tl-head-left {
   display: flex;
   align-items: center;
-  gap: 14px; /* 时间读数、逐帧、选区组间 14px 呼吸间距，不加多余卡片框 */
-  flex: none;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .wb-tl-head-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   flex: none;
 }
 
@@ -77,6 +76,27 @@
   white-space: nowrap;
 }
 
+.wb-tl-version {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: var(--panel2);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-tl-range-markers .wb-tl-icon {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.wb-tl-zoom .wb-tl-fit { width: 36px; font-size: 11px; }
+.wb-tl-zoom .wb-tl-fit:disabled { opacity: .8; }
+
 /* 时码读数：现有无衬线字体，等宽数字，去除明显输入框底色与厚边框 */
 .wb-tl-readout {
   display: inline-flex;
@@ -87,12 +107,16 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 4.5rem;
+  overflow: hidden;
 }
 
 .wb-tl-time-current {
   color: var(--tx);
   font-size: 13px;
   font-weight: 600;
+  flex: none;
 }
 
 .wb-tl-sep {
@@ -101,6 +125,9 @@
 }
 
 .wb-tl-total {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--tx3);
   font-size: 11px;
   font-weight: 400;
@@ -153,9 +180,14 @@ html[data-theme="tactile"] #pane-flow .wb-tl-icon:active:not(:disabled) {
 }
 
 .wb-tl-icon:disabled {
-  opacity: 0.32;
+  opacity: 0.38;
   cursor: not-allowed;
   pointer-events: none;
+}
+
+/* 与顶栏同口径：浅色 / 纸感下可用图标用正文色，禁用 .38；深色只把禁用从 .32 提到 .38，免得几乎看不见 */
+html:is([data-theme="light"], [data-theme="tactile"]) #pane-flow .wb-tl-icon:not(:disabled):not([data-active]) {
+  color: var(--tx);
 }
 
 .wb-tl-frame-step,
@@ -353,3 +385,42 @@ html[data-theme="tactile"] #pane-flow .wb-tl-action-btn.primary:active:not(:disa
 /* R5-F2：选区胶囊里的元素数：图标 + 数字，说明放悬停；时间始终保留不截断 */
 .wb-tl-span-count { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; }
 .wb-tl-focus-pill .wb-tl-focus-range { white-space: nowrap; flex: none; }
+
+.wb-tl-focus-pill[data-signal='range'] {
+  gap: 7px;
+  padding-left: 9px;
+  border-color: color-mix(in srgb, var(--acc) 40%, var(--line));
+}
+
+.wb-tl-focus-pill[data-signal='range']::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--acc);
+}
+
+.wb-tl-focus-pill[data-signal='range'] .wb-tl-focus-label {
+  color: var(--tx2);
+  opacity: 1;
+}
+
+.wb-tl-focus-pill[data-signal='range'] .wb-tl-focus-range {
+  color: var(--acc-tx);
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 1;
+}
+
+.wb-tl-focus-clear {
+  margin-inline-start: 2px;
+  background: color-mix(in srgb, var(--tx) 7%, transparent);
+}
+
+.wb-tl-focus-clear:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad);
+}
+
+.wb-tl-more { display: none; }

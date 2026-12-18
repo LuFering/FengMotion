@@ -103,10 +103,9 @@ export function useEditorEffects({ edges, flow, initial, initialFramed, markDirt
     if (!nodesInitialized || initialFramed.current) return
     initialFramed.current = true
     const shown = flow.getNodes().filter((n) => n.type !== 'lane' && (!initial || initial.path !== 'structured' || n.parentId === 'lane-0'))
-    /* 首次打开：尽量按 100% 显示，太宽才缩小，最低 75%（再小端口字就读不清了；放不下的部分拖一下就能看到） */
     /* 适应完成前画布内容是隐藏的（workflow-editor.css `data-framed`），打开时不再先闪一帧 100% */
     /* 按安全区取景：底部工具条下面不放节点 */
-    void fitCanvas(flow, wrapRef.current, { nodes: shown.map((n) => ({ id: n.id })), minZoom: initial?.path === 'structured' ? 0.2 : 0.75 })
+    void fitCanvas(flow, wrapRef.current, { nodes: shown.map((node) => ({ id: node.id })) })
       .finally(() => wrapRef.current?.setAttribute('data-framed', ''))
   }, [nodesInitialized, flow, initial])
 

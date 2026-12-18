@@ -35,11 +35,14 @@ export function SkillPicker({ choiceKey, projectId, disabled }: { choiceKey: str
   const displayModel = choiceError
     ? { ...model, value: '__choice_read_error__', options: [{ value: '__choice_read_error__', label: '选择未恢复', disabled: true }, ...model.options] }
     : model
+  const neutralValue = displayModel.value === 'inherit' && kept?.skillId === 'none' ? 'inherit' : 'none'
   return (
     <span className="fm-skill-picker-wrap">
-      <MenuSelect quiet label="技能" className="fm-skill-picker" ariaLabel="本轮技能"
+      <MenuSelect quiet label="" alwaysShowValue
+                  icon={<svg className="fm-skill-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" /><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" /></svg>}
+                  className="fm-skill-picker" ariaLabel="本轮技能"
                   title={kept?.readError || kept?.unavailableReason || choiceError || '沿用：继续按本项目已选用的技能做；自动：按需求选择内置制作技能或导入的技能'}
-                  disabled={disabled} value={displayModel.value} allValue="auto"
+                  disabled={disabled} value={displayModel.value} allValue={neutralValue}
                   options={displayModel.options}
                   onChange={setChoice} />
       {kept?.readError && <span className="text-xs text-destructive" role="status">项目技能状态读取失败，本轮不会自动猜选<Button variant="ghost" size="xs" disabled={disabled} onClick={() => projectId && void refreshProjectSkill(projectId)}>重试</Button></span>}

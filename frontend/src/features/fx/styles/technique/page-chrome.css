@@ -37,7 +37,7 @@
 /* 内容页构图：页头负责身份与主要动作，内容工具归到浏览区域。 */
 .fxlib .fx-cmd { min-height:82px; padding:22px 16px 18px; gap:18px; border-bottom:0; }
 .fxlib .fx-heading-group { flex:1; min-width:0; }
-.fxlib .fx-cmd-title { font-size:25px; font-weight:550; line-height:1.3; letter-spacing:-.035em; }
+.fxlib .fx-cmd-title { font-size:22px; font-weight:600; line-height:1.3; letter-spacing:-.025em; }
 .fxlib .fx-meta { position:relative; z-index:35; min-height:50px; padding:0 16px 14px; gap:14px; border-bottom:1px solid var(--line); overflow:visible; flex-wrap:wrap; }
 .fxlib .fx-meta-scope { order:0; gap:20px; align-self:center; }
 .fxlib .fx-meta-scope button { border-radius:0; padding:9px 0; background:transparent; border-bottom:2px solid transparent; color:var(--tx3); font-size:12px; }

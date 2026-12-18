@@ -71,11 +71,11 @@ test('top-bar render broadcasts project-rendered; monitor autoplays in live and 
   assert.match(wb, /setSelectedStageVisual\(null\)/)
 })
 
-test('film mode waits for loadeddata before positioning; ruler status dot carries text', () => {
+test('film mode waits for loadeddata before positioning; timeline status dot carries text', () => {
   const monitor = read('src/features/workbench/components/stage/WorkbenchMonitor.tsx')
   assert.match(monitor, /addEventListener\('loadeddata', seekFilm, \{ once: true \}\)/)
-  const ruler = read('src/features/workbench/components/timeline/TimelineRuler.tsx')
-  assert.match(ruler, /轨道未核对/)
+  const head = read('src/features/workbench/components/timeline/TimelineHead.tsx')
+  assert.match(head, /trackCount > 0 && !tracksVerified[\s\S]*?role="status"[\s\S]*?wb-tl-ref-dot[\s\S]*?轨道未核对/)
 })
 
 test('legacy canvas branches and review opinion writes are gone', () => {

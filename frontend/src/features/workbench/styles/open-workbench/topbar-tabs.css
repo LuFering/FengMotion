@@ -1,30 +1,40 @@
-/* ── 顶栏：项目标识胶囊 ────────────────────────────────────────
-   原来顶栏左边是四样东西并排：返回按钮、一个方形图标按钮、白色图标方块、项目名。
-   四块等重的控件挤在一起，眼睛要先数一遍才知道哪个是「我在哪个项目」。
-   现在只留一颗胶囊：图标、项目名、展开箭头同属一个控件，点它切换项目。 */
+/* ── 顶栏：我的创作 / 项目名 ────────────────────────────────────
+   面包屑只有两处可点：「我的创作」回到列表，项目名（衬线大字）点开切换项目。
+   没有图标方块和胶囊底色，项目名是这一行的主角。 */
 /* 胶囊尺寸的唯一定义处：原先 workbench-a2/frame.css、workbench/bench-pass1.css、
    workbench-studio.css 与本文件后段各写了一份高度 / 内边距 / 字号，互相覆盖，
    改一处常常不生效。现在全部收在这里，其他文件不再定义 .wb-project-switch。 */
 #pane-flow .wb-a2.wb-studio .wb-project-switch {
   display: inline-flex; align-items: center;
-  height: 34px; max-width: 230px;
-  padding: 0 10px 0 4px;
-  gap: 9px;
-  border: 1px solid transparent;
-  border-radius: 999px;
+  height: 32px; max-width: 280px;
+  padding: 0 6px;
+  gap: 6px;
+  border: 0;
+  border-radius: 7px;
   background: transparent;
   color: var(--tx);
-  font: inherit; font-size: 13px; font-weight: 650;
+  font: inherit;
   cursor: pointer;
-  transition: background-color 160ms var(--eo), border-color 160ms var(--eo);
+  transition: background-color 160ms var(--eo);
 }
 #pane-flow .wb-a2.wb-studio .wb-project-switch:hover,
-#pane-flow .wb-a2.wb-studio .wb-project-switch[aria-expanded='true'] { background: var(--hole); border-color: var(--line); }
+#pane-flow .wb-a2.wb-studio .wb-project-switch[aria-expanded='true'] { background: var(--hover); }
 
 #pane-flow .wb-a2.wb-studio .wb-project-switch .wb-project-name {
-  max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 14px; font-weight: 600; letter-spacing: -.01em;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: "Noto Serif CJK SC", "思源宋体", var(--font-serif);
+  font-size: 19px; font-weight: 600; line-height: 1.2; letter-spacing: .04em;
 }
+#pane-flow .wb-a2.wb-studio .wb-crumb-root {
+  height: 26px; padding: 0 6px; flex: none;
+  border: 0; border-radius: 6px; background: transparent;
+  color: var(--tx3); font: inherit; font-size: 12px; white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms var(--eo), color 160ms var(--eo);
+}
+#pane-flow .wb-a2.wb-studio .wb-crumb-root:hover { background: var(--hover); color: var(--tx); }
+#pane-flow .wb-a2.wb-studio .wb-crumb-root:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+#pane-flow .wb-a2.wb-studio .wb-crumb-sep { flex: none; color: var(--line2); font-size: 12px; }
 #pane-flow .wb-a2.wb-studio .wb-project-switch .wb-caret {
   width: 13px; height: 13px; flex: 0 0 auto;
   color: var(--tx3); transition: transform 160ms var(--eo);
@@ -82,7 +92,7 @@
 }
 #pane-flow .wb-a2.wb-studio .wb-switch-menu .wb-menu-project b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pane-flow .wb-a2.wb-studio .wb-switch-menu .wb-menu-project small { flex: 0 0 auto; }
-@media (max-width: 1099px) {
+@media (max-width: 960px) {
   #pane-flow .wb-a2.wb-studio .open-workbench-layout,
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'],
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] { grid-template-columns: minmax(0, 1fr); }
@@ -90,14 +100,14 @@
   /* 窄屏时这一列是浮在画面上的抽屉，必须有自己的底 ——
      否则对话文字会直接叠在视频上，两边的字互相干扰。 */
   #pane-flow .wb-a2.wb-studio .open-workbench-conversation {
-    position: absolute; inset: 44px auto 0 0; z-index: 25; width: min(400px, 92%);
-    background: var(--panel); border-right: 1px solid var(--line);
+    position: absolute; inset: 53px 0 0 auto; z-index: 25; width: min(400px, 92%);
+    background: var(--panel); border-left: 1px solid var(--line);
   }
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] .open-workbench-conversation {
     display: none !important;
     width: 0 !important;
   }
-  #pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel { box-shadow: 8px 0 24px rgb(0 0 0 / .14); }
+  #pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel { box-shadow: -8px 0 24px rgb(0 0 0 / .14); }
   /* 窄屏：画面列铺满全宽，不能再向上覆盖项目栏那一行（宽屏时项目栏只占对话列宽度，
      画面列靠 -72px 与它并排；窄屏没有对话列，上顶就会压住版本胶囊与「实时 | 成片」）。
      项目栏单独一行：左侧项目胶囊，右侧控制台开合入口。 */
@@ -141,11 +151,11 @@
   height: 30px; min-width: 32px; flex: 0 0 auto;
   padding: 0 9px; border: 1px solid transparent; border-radius: 6px;
   font: inherit; font-size: 12px; font-weight: 550; white-space: nowrap;
-  background: transparent; color: var(--tx3);
+  background: transparent; color: var(--tx2);
   cursor: pointer;
   transition: background-color 140ms var(--eo), color 140ms var(--eo), border-color 140ms var(--eo);
 }
-#pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: var(--hole); color: var(--tx2); }
+#pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: var(--hole); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .wb-console-tab:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 /* 三个短页签在窄栏也保留文字，避免版本与记录只能靠猜图标区分。 */
 #pane-flow .wb-a2.wb-studio .wb-console-tab-text { line-height: 1; }
@@ -158,6 +168,7 @@
   background: var(--sel, var(--hole));
   border-color: var(--line);
   color: var(--acc-fg, var(--acc));
+  font-weight: 600;
 }
 #pane-flow .wb-a2.wb-studio .wb-console-more {
   display: grid; place-items: center;
@@ -173,3 +184,17 @@
   display: flex; width: 100%; align-items: center; gap: 10px; text-align: start;
 }
 #pane-flow .wb-a2.wb-studio .wb-switch-menu .wb-menu-check { flex: none; color: var(--acc-fg, var(--acc)); }
+
+#pane-flow .wb-a2.wb-studio .wb-topbar .wb-topbar-project .wb-projectbar {
+  position: relative; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 6px;
+  flex: 0 1 auto; height: auto; min-height: 0; padding: 0; border: 0; background: transparent;
+  pointer-events: auto; animation: none;
+}
+#pane-flow .wb-a2.wb-studio .wb-topbar .wb-topbar-project .wb-projectbar .wb-crumb {
+  transform: none; min-width: 0; padding: 0 0 0 max(0px, calc(var(--hm-edge-inset, 0px) - 25px));
+}
+@media (min-width: 961px) {
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) .wb-console-tabs {
+    box-sizing: border-box; height: 52px; padding: 0 12px 0 16px; gap: 8px;
+  }
+}

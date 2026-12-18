@@ -166,3 +166,17 @@
 .rfc .rfc-rate button[data-on] { background: rgb(255 255 255 / .16); color: #fff; }
 .rfc .rfc-rate button:disabled { opacity: .4; cursor: default; }
 .rfc .rfc-rate button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+/* ═══ 可读性收口（v0.2.0 资源库打磨）═══
+   深色玻璃上 --tx3 .46 再叠字段提示的 opacity .75，实际只剩约 .35，字段键与「模型」徽标难读；
+   倍速按钮禁用态 .4 在暗底上几乎消失。只提亮弱文字档位，不改玻璃底色与结构。 */
+.rfc .rfc-panel { --tx2: rgb(238 240 244 / .74); --tx3: rgb(238 240 244 / .58); }
+.rfc .rfc-panel .rfc-field-hint { opacity: 1; }
+/* page-chrome.css 由页面入口另行引入，开发态注入顺序晚于本文件，同权重时会把字号压回 10.5px；
+   .rfc.rfc 提一级，眉标与片段时间码落到 11px 元信息下限 */
+.rfc.rfc .rfc-eyebrow { font-size: 11px; color: rgb(255 255 255 / .7); }
+.rfc.rfc .rfc-panel-tc { font-size: 11px; color: var(--tx2); font-variant-numeric: tabular-nums; }
+.rfc .rfc-rate button { color: rgb(255 255 255 / .78); }
+.rfc .rfc-rate button:disabled { opacity: .5; }
+.rfc .rfc-dock .rfc-tbtn:disabled { opacity: .5; }
+.rfc .rfc-time { font-variant-numeric: tabular-nums; }

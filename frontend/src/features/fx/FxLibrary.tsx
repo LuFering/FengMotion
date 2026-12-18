@@ -8,7 +8,7 @@ import { listTechniques } from '@/features/fx/services/fxApiService'
 import { STAGE_LABEL, type ProjectSummary } from '@/features/project/model/projects'
 import { usePendingAssets } from '@/features/assets/hooks/usePendingAssets'
 import { usePickMode } from '@/shared/pick-mode/usePickMode'
-import { PickBar, PickButton } from '@/shared/pick-mode/PickModeUI'
+import { PickBar } from '@/shared/pick-mode/PickModeUI'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { CapabilityImportDialog } from '@/features/fx/components/CapabilityImportDialog'
 import { FxDetailDialog } from '@/features/fx/components/FxDetailDialog'
@@ -31,13 +31,18 @@ import { useFxFavorites } from '@/features/fx/hooks/useFxFavorites'
 import { useFxCatalogLoad } from '@/features/fx/hooks/useFxCatalogLoad'
 import { useFxPending } from '@/features/fx/hooks/useFxPending'
 import { useOriginalPosters } from '@/features/fx/hooks/useOriginalPosters'
+import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
+import type { ViewId } from '@/shared/navigation/views'
 
 export interface FxLibraryProps {
   /** 「用于工作流」的目标项目：来自 GET /projects（App 的 useProjects），不读演示常量 PROJECTS（契约 §7） */
   projects?: { list: ProjectSummary[]; loading: boolean; error: string | null }
+  onSwitchLibrary?: (id: ViewId) => void
+  onBack?: () => void
+  backLabel?: string
 }
 
-export function FxLibrary({ projects }: FxLibraryProps = {}) {
+export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLibraryProps = {}) {
   const [query, setQuery] = useState('')
   /* 顶层类型：组件特效 / 镜头 / 创作风格。三者用法不同；默认「全部」，一进来能看到三类各有多少 */
   const [kind, setKind] = useState<FxKind | 'all'>('all')
@@ -125,7 +130,7 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   useSemanticSearch({ query, setSemanticNote, setSemanticOrder })
 
   /** 只应用搜索：分类/范围的计数不受其它分面影响，避免数字塌陷 */
-  const { current, searched, kindSearched, counts, kindCounts, activeCount, sources, visible, sorted, uniformExec } = useFxFilteredList({ kind, cat, exec, impl, inputKind, lib, maxComplexity, previewKind, query, scope, selectedId, semanticOrder, sort, sourceFilter, techniques })
+  const { current, kindSearched, counts, kindCounts, activeCount, sources, visible, sorted, uniformExec } = useFxFilteredList({ kind, cat, exec, impl, inputKind, lib, maxComplexity, previewKind, query, scope, selectedId, semanticOrder, sort, sourceFilter, techniques })
   /* 「只渲染当前筛选」的范围：当前结果里有原始源码（能离线渲染）的条目 */
   const previewScope = useMemo(() => sorted
     .filter((t) => t.sourceProject && t.sourcePath && originalSceneLoader(t.sourceProject, t.sourcePath))
@@ -197,16 +202,15 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
   const showKinds = kindTabs.length > 2 || kind !== 'all'
 
   return (
-    <div className="fxlib">
+    <div className="fxlib fxlib-v2">
+      <LibraryHeaderTabs active="knowledge" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
       <CapabilityImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={() => {
         void listTechniques().then((list) => { setTechniques(list); setCatalogError(null) })
           .catch(() => setCatalogError('刷新技法库失败'))
       }} />
       <section className="fx-panel" aria-label="特效库" inert={drawerOpen || workflowFor ? true : undefined}>
-        {/* 页头一行：标题 + 类型分段控件 + 右侧动作。类型页签原先单独占一行，
-            和下面的范围行、分区条叠成三层导航，窄窗口里吃掉快一半高度 */}
+        {/* 页头一行：类型分段控件 + 右侧动作 */}
         <div className="fx-cmd">
-          <div className="fx-heading-group"><h1 className="fx-cmd-title">特效库</h1></div>
         {/* 类型页签：组件特效 / 镜头 / 创作风格是三种用法不同的东西，先分开再谈分类。
             计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
         {showKinds && <nav className="fx-kinds" aria-label="类型">
@@ -215,29 +219,10 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
                       aria-pressed={kind === k.id} data-on={kind === k.id ? '' : undefined}
                       onClick={() => { setKind(k.id); setCat('all') }}>
                 {k.label}
-                <em className="num">{k.id === 'all' ? searched.length : kindCounts.get(k.id) ?? 0}</em>
+                {k.id !== 'all' && <em className="num">{kindCounts.get(k.id) ?? 0}</em>}
               </button>
             ))}
         </nav>}
-          <div className="fx-cmd-actions">
-            {/* 进入后原位换成「完成选择」：按钮不消失，右侧「导入来源」不跟着左移 */}
-            {pick.active
-              ? <button type="button" className="pk-btn pk-btn" data-on="" onClick={pick.exit} title="退出选择（Esc）">
-                  <svg className="pk-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                  退出选择
-                </button>
-              : <PickButton onClick={() => { setCompareOpen(false); pick.enter() }} label="特效" />}
-            {/* 入口：粘贴 GitHub 仓库地址，识别其中的技能后导入。 */}
-            <button type="button" className="fx-toolbtn" onClick={() => setImportOpen(true)}>
-              <UiIcon icon={SemIcons.plus} size="sm" aria-hidden="true" />导入来源
-            </button>
-            <span className="fx-cmd-divider" aria-hidden="true" />
-            {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
-            <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
-          </div>
-        </div>
-
-        {/* 去 AI 味：整行图例删除——组件不再解释自己；能力与复杂度直接写进卡片元信息行 */}
         <FxMetaBar
           SCOPES={SCOPES}
           activeCount={activeCount}
@@ -272,6 +257,24 @@ export function FxLibrary({ projects }: FxLibraryProps = {}) {
           visible={visible}
           showAllCount={!showKinds}
         />
+          <div className="fx-cmd-actions">
+            {/* 进入后原位换成「完成选择」：按钮不消失，右侧「导入来源」不跟着左移 */}
+            {pick.active
+              ? <button type="button" className="pk-btn pk-btn" data-on="" onClick={pick.exit} title="退出选择（Esc）">
+                  <svg className="pk-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  退出选择
+                </button>
+              : <button type="button" className="pk-btn pk-btn" title="选 2–4 项并排对比" onClick={() => { setCompareOpen(false); pick.enter() }}>对比</button>}
+            {/* 入口：粘贴 GitHub 仓库地址，识别其中的技能后导入。 */}
+            <button type="button" className="fx-toolbtn fx-import-btn" onClick={() => setImportOpen(true)}>
+              <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#github" /></svg>导入来源
+            </button>
+            {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
+            <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
+          </div>
+        </div>
+
+        {/* 去 AI 味：整行图例删除——组件不再解释自己；能力与复杂度直接写进卡片元信息行 */}
 
         <FxContent
           activeCount={activeCount}

@@ -6,7 +6,7 @@
  *
  * <p>这里全是纯函数：分组、疏密条、切点、搜索、选区里的元素，都能单独测。</p>
  */
-import type { SequenceEntry, SequenceTrack, TrackCategory } from '@/features/workbench/model/sequenceManifest'
+import { sequenceClipKey, type SequenceEntry, type SequenceTrack, type TrackCategory } from './sequenceManifest.ts'
 
 export const CATEGORY_ORDER: TrackCategory[] = ['scene', 'text', 'shape', 'background', 'media', 'audio']
 
@@ -43,7 +43,8 @@ export interface TrackGroup {
 }
 
 /** 片段对应的「元素」：同一元素的多段共用源码位置 */
-export const elementOf = (clip: SequenceEntry) => clip.src ?? clip.id
+export const elementOf = (track: SequenceTrack, clip: SequenceEntry) =>
+  clip.src?.trim() ? `src:${clip.src}` : `clip:${sequenceClipKey(track.id, clip.id)}`
 
 export function groupTracks(tracks: SequenceTrack[]): TrackGroup[] {
   const by = new Map<TrackCategory, SequenceTrack[]>()
@@ -54,13 +55,35 @@ export function groupTracks(tracks: SequenceTrack[]): TrackGroup[] {
   return CATEGORY_ORDER.filter((c) => by.has(c)).map((category) => {
     const list = by.get(category)!
     const elements = new Set<string>()
-    for (const t of list) for (const clip of t.clips) elements.add(elementOf(clip))
+    for (const track of list) for (const clip of track.clips) elements.add(elementOf(track, clip))
     return { category, label: CATEGORY_LABEL[category], tracks: list, count: elements.size }
   })
 }
 
 /** 默认展开：场景层总是展开；超过 2 条轨的类别收起，少的直接摊开 */
 export const defaultCollapsed = (group: TrackGroup) => group.category !== 'scene' && group.tracks.length > 2
+
+export function primarySequence(tracks: SequenceTrack[], duration: number): SequenceTrack | null {
+  if (!Number.isFinite(duration) || duration <= 0) return null
+  const candidates = tracks.filter((track) => {
+    if (categoryOf(track) !== 'scene' || !track.clips.length) return false
+    let end = 0
+    for (const clip of track.clips) {
+      if (!(clip.duration > 0) || Math.abs(clip.start - end) > 0.001) return false
+      end = clip.start + clip.duration
+    }
+    return Math.abs(end - duration) <= 0.001
+  })
+  if (candidates.length === 1) return candidates[0]
+  const explicit = candidates.filter((track) => /主序列|main[ _-]?sequence/i.test(track.name))
+  return explicit.length === 1 ? explicit[0] : null
+}
+
+export function sceneIndexAt(sequence: SequenceTrack | null, seconds: number) {
+  if (!sequence) return -1
+  return sequence.clips.findIndex((clip, index) => seconds >= clip.start &&
+    (seconds < clip.start + clip.duration || (index === sequence.clips.length - 1 && seconds <= clip.start + clip.duration + 0.001)))
+}
 
 /** 疏密条：把视野切成若干格，数每格里同时出现的片段数 */
 export function densityBins(group: TrackGroup, viewStart: number, viewEnd: number, bins: number): number[] {
@@ -143,7 +166,7 @@ export function searchClips(tracks: SequenceTrack[], query: string): ClipRef[] {
   return out.sort((a, b) => a.clip.start - b.clip.start || a.clip.duration - b.clip.duration)
 }
 
-export interface SpanElement {
+export interface SpanElement extends ClipRef {
   key: string
   name: string
   category: TrackCategory
@@ -161,10 +184,14 @@ export function elementsInSpan(tracks: SequenceTrack[], span: { start: number; e
     for (const clip of track.clips) {
       const end = clip.start + clip.duration
       if (end <= span.start + 1e-6 || clip.start >= span.end - 1e-6) continue
-      const key = `${category}:${elementOf(clip)}`
+      const key = `${category}:${elementOf(track, clip)}`
       const prev = by.get(key)
-      if (prev) { prev.start = Math.min(prev.start, clip.start); prev.end = Math.max(prev.end, end); continue }
-      by.set(key, { key, name: clip.name, category, src: clip.src, text: clip.text, start: clip.start, end })
+      const mergedEnd = prev ? Math.max(prev.end, end) : end
+      if (prev && prev.start <= clip.start) {
+        prev.end = mergedEnd
+        continue
+      }
+      by.set(key, { key, track, clip, name: clip.name, category, src: clip.src, text: clip.text, start: clip.start, end: mergedEnd })
     }
   }
   return [...by.values()].sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category) || a.start - b.start)

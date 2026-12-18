@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Clock, List, MessageSquare01 } from '@untitledui/icons'
 import type { UntIcon } from '@/shared/icons/UiIcon'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
@@ -21,11 +22,12 @@ export function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
 }
 
 /** 控制台页签栏：三个常驻入口，任何子视图（含编辑态）下都在。 */
-export function ConsoleChrome({ sideTab, onChange, editing = false }: {
+export function ConsoleChrome({ sideTab, onChange, editing = false, trailing }: {
   sideTab: SideTab
   onChange: (v: SideTab) => void
   /** 正在编辑场景：左栏下方是编辑器的属性栏，不高亮任何页签，点任一页签即退出编辑并切过去 */
   editing?: boolean
+  trailing?: ReactNode
 }) {
   const current = consoleTabOf(sideTab)
   return (
@@ -50,7 +52,6 @@ export function ConsoleChrome({ sideTab, onChange, editing = false }: {
                           onChange(CONSOLE_TABS[next].id)
                           event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
                         }}>
-                  <t.icon size={15} aria-hidden="true" />
                   <span className="wb-console-tab-text">{t.label}</span>
                 </Button>
               </TooltipTrigger>
@@ -59,6 +60,7 @@ export function ConsoleChrome({ sideTab, onChange, editing = false }: {
           )
         })}
       </div>
+      {trailing}
     </div>
   )
 }

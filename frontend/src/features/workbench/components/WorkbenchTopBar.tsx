@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Edit05 } from '@untitledui/icons'
-/* 通用图标（下载、信息）用 lucide；media-icons 只留给截帧、引用帧、对比这类媒体语义（第三轮统一）。 */
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { MediaIcon } from '@/shared/icons/MediaIcon'
@@ -19,9 +18,9 @@ import { TopBarVersionMenu } from '@/features/workbench/components/topbar/TopBar
 
 /** 顶栏宽度低于这个值就进入紧凑模式（对比、导出收进「更多」） */
 const COMPACT_BELOW = 600
-/** 低于这个宽度文字按钮只留图标（窗口 1100–1279，控制台 360） */
-const ICON_ONLY_BELOW = 820
+const ICON_ONLY_BELOW = 690
 const EXPORT_DISABLED = '这次制作还没有产出整片，没有可导出的文件'
+const COMPARE_DISABLED = '只有一个版本，没有可对比的版本'
 /** 快捷键表：只列真的接上了的 */
 const SHORTCUTS: [string[], string][] = [
   [['空格'], '播放 / 暂停'],
@@ -92,6 +91,7 @@ export interface WorkbenchTopBarProps {
   /** 原生技能自己交付的成片（如 mv-r1.mp4）：可直接登记为版本，不经平台重渲 */
   skillFilms?: { items: { path: string }[]; busy: boolean; onRegister: (path: string) => void } | null
 
+  projectSlot?: React.ReactNode
   projectName: string
   projectDuration: number
   timelineFps: number
@@ -112,10 +112,16 @@ export interface WorkbenchTopBarProps {
   }
 }
 
+interface HeadNote {
+  tone: 'busy' | 'dirty' | 'quiet'
+  text: string
+}
+
 /**
- * 工作台单行影棚顶栏（44px）：
- *   左：画布工具 ｜ 版本与模式（无成片时只显示安静的「实时草稿」态，有成片后显示版本下拉 + 实时|成片）
- *   右：唯一主操作（导出 MP4 / 出片）+ 更多 ··· ｜ 页面切换（对话 | 工作台）
+ * 工作台页头（52px）与黑色画面顶栏：
+ *   页头左：我的创作 / 项目名 ｜ 成片 vN ▾ ｜ 实时·成片 ｜ 真实状态说明
+ *   页头右：对话 ｜ 更多 ··· ｜ 对比 ｜ 下载 vN（主钮）
+ *   画面顶栏：引用画面 · 框选 · 截帧 ｜ 来源说明 ｜ 实测画幅与帧率 ｜ 辅助线 · 全屏 · 元素
  */
 export function WorkbenchTopBar({
   viewedPreview, deliverableLead, projectVersionNumber, projectVersionAuthoritative, projectVersionVisual,
@@ -123,15 +129,13 @@ export function WorkbenchTopBar({
   onReferenceFrame, capturing = false, onRegionHint, onSaveFrame, overlayGuides, onToggleOverlayGuide, immersive, onToggleImmersive,
   onStartCompare, onCloseCompare, onSelectVisual, onOpenVersionHistory, canExport, onExport, exportTarget = null, viewSwitchElement, skillFilms = null,
   aiModifyTargetCapability, draft, projectName, projectDuration, timelineFps, mediaElement, currentTime,
-  onResetLayout, onOpenBrief, sceneEdit, stepBack, workflowMenu,
+  onResetLayout, onOpenBrief, sceneEdit, stepBack, workflowMenu, projectSlot,
 }: WorkbenchTopBarProps) {
-  // 菜单展开状态：展开时自动抑制 Tooltip，避免菜单与悬浮提示重叠
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
   const [guidesMenuOpen, setGuidesMenuOpen] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const isAnyMenuOpen = versionMenuOpen || guidesMenuOpen || moreMenuOpen
 
-  /* 「历史」只在同一条版本序列内、且工程版本权威时才成立（见 versionIdentity） */
   const versionInfo: ProjectVersionInfo = {
     version: typeof projectVersionNumber === 'number' ? projectVersionNumber : null,
     source: projectVersionAuthoritative ? 'backend' : (typeof projectVersionNumber === 'number' ? 'visuals' : 'unknown'),
@@ -141,16 +145,33 @@ export function WorkbenchTopBar({
   const isHistorical = standing === 'historical'
   const isOlderThanKnown = standing === 'older_than_known'
 
-  // 没有成片且无实时工程时绝不虚构“v1”，显示为“无版本”；有实时工程时标明“实时草稿”
   const hasVersion = Boolean(viewedPreview)
   const hasStage = hasVersion || liveFrame || Boolean(draft?.dirty)
-  const currentVersionLabel = hasVersion ? versionBadgeLabel(viewedPreview) : (liveFrame ? '实时草稿' : '无版本')
+  const currentVersionLabel = viewedPreview
+    ? (viewedPreview.origin === 'scene' ? `成片 v${viewedPreview.revision}` : versionBadgeLabel(viewedPreview))
+    : (liveFrame ? '实时草稿' : '无版本')
   const isGuidesActive = overlayGuides.safeArea || overlayGuides.thirds || overlayGuides.mediaFacts
 
   const naturalWidth = mediaElement ? (mediaElement instanceof HTMLVideoElement ? mediaElement.videoWidth : mediaElement.naturalWidth) : 0
   const naturalHeight = mediaElement ? (mediaElement instanceof HTMLVideoElement ? mediaElement.videoHeight : mediaElement.naturalHeight) : 0
+  const spec = [
+    naturalWidth > 0 && naturalHeight > 0 ? `${naturalWidth} × ${naturalHeight}` : '',
+    timelineFps > 0 ? `${timelineFps} fps` : '',
+  ].filter(Boolean).join(' · ')
 
-  /* 顶栏宽度：窄到放不下文字就只留图标；再窄就把对比、导出收进「更多」 */
+  const sourceLive = liveFrame
+  const filmFallback = live.on && live.available && !sourceLive && viewedPreview?.media === 'video'
+  const sourceNote = !hasStage ? null
+    : sourceLive ? '实时画面 · 运行工程源码'
+      : filmFallback ? `${currentVersionLabel} · ${live.status === 'starting' ? '实时预览启动中' : '正在播放成片'}`
+        : viewedPreview ? `${currentVersionLabel} · ${viewedPreview.origin === 'scene' ? '已渲染成片' : viewedPreview.tierLabel}` : null
+
+  const headNote: HeadNote | null = draft?.busy ? { tone: 'busy', text: '正在出片…' }
+    : draft?.dirty ? { tone: 'dirty', text: '工作稿有未出片改动' }
+      : isHistorical ? { tone: 'quiet', text: '历史版本 · 仅供审阅与对比' }
+        : draft && standing === 'current' && viewedPreview ? { tone: 'quiet', text: `工作稿与 v${viewedPreview.revision} 一致` }
+          : null
+
   const headerRef = useRef<HTMLElement>(null)
   const [width, setWidth] = useState(1200)
   useEffect(() => {
@@ -168,43 +189,20 @@ export function WorkbenchTopBar({
     ? (exportVersion.id === deliverableLead?.id ? `导出最新整片 v${exportVersion.revision}` : `导出正在看的 v${exportVersion.revision}`)
     : '导出最新版本'
   const exportLabel = exportVersion ? `导出 v${exportVersion.revision}` : '导出最新版本'
-  /* 实时画面是网页实时渲染的，存不了视频帧原图；存帧只对成片可用 */
+  const showDownload = hasVersion || canExport
   const saveFrame = liveFrame
-    ? { disabled: true, short: '切到成片后可用' }
-    : { disabled: !previewReady, short: '画面还在加载' }
+    ? { disabled: true, reason: '实时画面是网页实时渲染的，切到成片后才能截帧' }
+    : { disabled: !previewReady, reason: '画面还在加载' }
   const sceneEditReason = sceneEdit?.reason || '当前画面不支持直接编辑'
-  const compareTip = comparison ? '退出对比 (Esc)' : comparablePair ? `对比 ${versionBadgeLabel(comparablePair[0])} 与 ${versionBadgeLabel(comparablePair[1])}` : '对比版本'
+  const compareTip = comparison ? '退出对比 (Esc)' : comparablePair ? `对比 ${versionBadgeLabel(comparablePair[0])} 与 ${versionBadgeLabel(comparablePair[1])}` : COMPARE_DISABLED
 
   return (
     <header className="wb-topbar" ref={headerRef} data-compact={compact || undefined} data-icon-only={iconOnly || undefined} aria-label="编辑台工具">
       <div className="wb-topbar-row">
-        {/* 左侧：画布工具 ｜ 版本与模式（同一信息只说一次，杜绝“实时”三连重复） */}
         <div className="wb-topbar-group wb-topbar-left">
-          {hasStage && !comparison && (
-            <div className="wb-topbar-cluster" role="group" aria-label="画面工具">
-              <TopBarTools
-                aiModifyTargetCapability={aiModifyTargetCapability}
-                guidesMenuOpen={guidesMenuOpen}
-                isAnyMenuOpen={isAnyMenuOpen}
-                isGuidesActive={isGuidesActive}
-                onReferenceFrame={onReferenceFrame}
-                capturing={capturing}
-                onRegionHint={onRegionHint}
-                onToggleOverlayGuide={onToggleOverlayGuide}
-                onToggleImmersive={onToggleImmersive}
-                overlayGuides={overlayGuides}
-                immersive={immersive}
-                previewReady={previewReady}
-                setGuidesMenuOpen={setGuidesMenuOpen}
-              />
-              {!live.on && hasVersion && (
-                <TopBarElements inspector={elementInspector} fps={timelineFps} suppressTooltip={isAnyMenuOpen} />
-              )}
-            </div>
-          )}
-          {hasStage && !comparison && <span className="wb-topbar-divider" aria-hidden="true" />}
+          {projectSlot && <div className="wb-topbar-project">{projectSlot}</div>}
 
-          <div className="wb-topbar-cluster" role="group" aria-label="版本">
+          <div className="wb-topbar-cluster wb-topbar-identity" role="group" aria-label="版本">
             {hasVersion ? (
               <>
                 <TopBarVersionMenu
@@ -237,64 +235,19 @@ export function WorkbenchTopBar({
             {comparison && (
               <span className="wb-topbar-comparison-desc">{versionBadgeLabel(comparison[0])} ↔ {versionBadgeLabel(comparison[1])}</span>
             )}
-            {hasVersion && !compact && (comparison || comparablePair) && (
-              <TopBarIconButton
-                icon={<MediaIcon name="compare" size={18} />}
-                label={comparison ? '退出对比' : '对比版本'}
-                tooltip={compareTip}
-                active={Boolean(comparison)}
-                onClick={comparison ? onCloseCompare : onStartCompare}
-                suppressTooltip={isAnyMenuOpen}
-                text={iconOnly ? undefined : comparison ? '退出对比' : '对比'}
-              />
+            {headNote && !comparison && (
+              <span className="wb-topbar-note" data-tone={headNote.tone} title={headNote.text}>
+                <i aria-hidden="true" />
+                <span>{headNote.text}</span>
+              </span>
             )}
           </div>
         </div>
 
-        {/* 右侧：唯一主操作 + 更多 ··· ｜ 页面切换 */}
         <div className="wb-topbar-group wb-topbar-right">
+          {(!hasStage || compact || immersive) && <div className="wb-topbar-switch-slot">{viewSwitchElement}</div>}
           {hasStage && (
             <div className="wb-topbar-cluster" role="group" aria-label="交付">
-              {sceneEdit?.allowed && !compact && (
-                <TopBarIconButton
-                  icon={<UiIcon icon={Edit05} size="md" />}
-                  label="在场景编辑器中编辑"
-                  tooltip="在场景编辑器中编辑"
-                  onClick={sceneEdit.onOpen}
-                  suppressTooltip={isAnyMenuOpen}
-                />
-              )}
-              {draft?.dirty ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      className="wb-topbar-primary-btn"
-                      disabled={draft.busy}
-                      onClick={draft.onRender}
-                      aria-label={hasVersion ? '工作稿有未出片的改动，出片生成新版本' : '实时预览满意后，导出 MP4 成片'}
-                    >
-                      <UiIcon icon={SemIcons.download} size="xs" />
-                      <span>{draft.busy ? '导出中…' : hasVersion ? '重新出片' : '导出 MP4'}</span>
-                    </button>
-                  </TooltipTrigger>
-                  {!isAnyMenuOpen && (
-                    <TooltipContent side="bottom" sideOffset={6}>
-                      {hasVersion ? '工作稿有未出片改动，点击渲染新版本' : '当前为实时预览，满意后点击离线渲染导出 MP4'}
-                    </TooltipContent>
-                  )}
-                </Tooltip>
-              ) : null}
-              {canExport && !compact && (
-                <TopBarIconButton
-                  icon={<UiIcon icon={SemIcons.download} size="md" />}
-                  label={exportLabel}
-                  text={iconOnly ? undefined : exportVersion ? `下载 v${exportVersion.revision}` : '下载'}
-                  tooltip={exportTip}
-                  onClick={onExport}
-                  suppressTooltip={isAnyMenuOpen}
-                />
-              )}
               <DropdownMenu open={moreMenuOpen} onOpenChange={setMoreMenuOpen}>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -321,7 +274,7 @@ export function WorkbenchTopBar({
                       <DropdownMenuSeparator />
                     </>
                   )}
-                  {!compact && !canExport && (
+                  {!compact && !canExport && !hasVersion && (
                     <DropdownMenuItem className="wb-topbar-menu-item" disabled onClick={onExport}>
                       <span>下载成片文件</span>
                       <small className="wb-topbar-menu-why">{EXPORT_DISABLED}</small>
@@ -343,12 +296,6 @@ export function WorkbenchTopBar({
                     <DropdownMenuItem className="wb-topbar-menu-item" disabled={!sceneEdit.allowed} onClick={sceneEdit.onOpen}>
                       <span>在场景编辑器中编辑</span>
                       {!sceneEdit.allowed && <small className="wb-topbar-menu-why">{sceneEditReason}</small>}
-                    </DropdownMenuItem>
-                  )}
-                  {!comparison && (
-                    <DropdownMenuItem className="wb-topbar-menu-item" disabled={saveFrame.disabled} onClick={onSaveFrame}>
-                      <span>保存当前帧 (PNG)</span>
-                      {saveFrame.disabled && <small className="wb-topbar-menu-why">{saveFrame.short}</small>}
                     </DropdownMenuItem>
                   )}
                   {workflowMenu && (
@@ -392,7 +339,6 @@ export function WorkbenchTopBar({
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
                   {stepBack && (
-                    /* 推迟一拍再开确认框：菜单关闭时会把焦点还给触发按钮，同拍打开的弹窗会被立即关掉 */
                     <DropdownMenuItem className="wb-topbar-menu-item" disabled={!stepBack.allowed} onClick={() => window.setTimeout(stepBack.onOpen, 0)}>
                       <span>{stepBack.label}</span>
                       {!stepBack.allowed && stepBack.reason && <small className="wb-topbar-menu-why">{stepBack.reason}</small>}
@@ -404,12 +350,96 @@ export function WorkbenchTopBar({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              {sceneEdit?.allowed && !compact && (
+                <TopBarIconButton
+                  icon={<UiIcon icon={Edit05} size="md" />}
+                  label="在场景编辑器中编辑"
+                  tooltip="在场景编辑器中编辑"
+                  onClick={sceneEdit.onOpen}
+                  suppressTooltip={isAnyMenuOpen}
+                />
+              )}
+              {draft?.dirty ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="wb-topbar-primary-btn"
+                      data-tone={canExport ? 'line' : undefined}
+                      disabled={draft.busy}
+                      onClick={draft.onRender}
+                      aria-label={hasVersion ? '工作稿有未出片的改动，出片生成新版本' : '实时预览满意后，导出 MP4 成片'}
+                    >
+                      <UiIcon icon={SemIcons.download} size="xs" />
+                      <span>{draft.busy ? '导出中…' : hasVersion ? '重新出片' : '导出 MP4'}</span>
+                    </button>
+                  </TooltipTrigger>
+                  {!isAnyMenuOpen && (
+                    <TooltipContent side="bottom" sideOffset={6}>
+                      {hasVersion ? '工作稿有未出片改动，点击渲染新版本' : '当前为实时预览，满意后点击离线渲染导出 MP4'}
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+              ) : null}
+              {hasVersion && !compact && (
+                <TopBarIconButton
+                  icon={<MediaIcon name="compare" size={18} />}
+                  label={comparison ? '退出对比' : '对比版本'}
+                  tooltip={compareTip}
+                  active={Boolean(comparison)}
+                  disabled={!comparison && !comparablePair}
+                  disabledReason={COMPARE_DISABLED}
+                  onClick={comparison ? onCloseCompare : onStartCompare}
+                  suppressTooltip={isAnyMenuOpen}
+                  text={iconOnly ? undefined : comparison ? '退出对比' : '对比'}
+                />
+              )}
+              {showDownload && !compact && (
+                <TopBarIconButton
+                  className="wb-topbar-dl"
+                  icon={<UiIcon icon={SemIcons.download} size="md" />}
+                  label={exportLabel}
+                  text={exportVersion ? `下载 v${exportVersion.revision}` : '下载'}
+                  tooltip={exportTip}
+                  disabled={!canExport}
+                  disabledReason={EXPORT_DISABLED}
+                  onClick={onExport}
+                  suppressTooltip={isAnyMenuOpen}
+                />
+              )}
             </div>
           )}
-          {hasStage && <span className="wb-topbar-divider" aria-hidden="true" />}
-          <div className="wb-topbar-switch-slot">{viewSwitchElement}</div>
         </div>
       </div>
+      {hasStage && !comparison && (
+        <div className="wb-topbar-stage-tools" role="group" aria-label="画面工具">
+          <TopBarTools
+            aiModifyTargetCapability={aiModifyTargetCapability}
+            guidesMenuOpen={guidesMenuOpen}
+            isAnyMenuOpen={isAnyMenuOpen}
+            isGuidesActive={isGuidesActive}
+            onReferenceFrame={onReferenceFrame}
+            capturing={capturing}
+            onRegionHint={onRegionHint}
+            onSaveFrame={onSaveFrame}
+            saveFrame={saveFrame}
+            onToggleOverlayGuide={onToggleOverlayGuide}
+            onToggleImmersive={onToggleImmersive}
+            hasTransport={viewedPreview?.media === 'video' || liveFrame}
+            overlayGuides={overlayGuides}
+            immersive={immersive}
+            previewReady={previewReady}
+            setGuidesMenuOpen={setGuidesMenuOpen}
+            sourceNote={sourceNote}
+            sourceLive={sourceLive}
+            spec={spec}
+          >
+            {!live.on && hasVersion && (
+              <TopBarElements inspector={elementInspector} fps={timelineFps} suppressTooltip={isAnyMenuOpen} />
+            )}
+          </TopBarTools>
+        </div>
+      )}
     </header>
   )
 }

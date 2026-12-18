@@ -7,11 +7,17 @@ import { CATEGORY_LABEL, type SpanElement } from '@/features/workbench/model/tim
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 
 export const tickLabel = (seconds: number, step: number) => {
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  if (step >= 1) return `${m}:${String(Math.round(s)).padStart(2, '0')}`
-  const digits = step < 0.2 ? 2 : 1
-  return `${m}:${s.toFixed(digits).padStart(digits + 3, '0')}`
+  const digits = step < 0.2 || !Number.isInteger(seconds * 10) ? 2 : step < 1 || !Number.isInteger(seconds) ? 1 : 0
+  const value = Number(seconds.toFixed(digits))
+  if (value < 60) return `${value}s`
+  return `${Math.floor(value / 60)}:${(value % 60).toFixed(digits).padStart(digits ? digits + 3 : 2, '0')}`
+}
+
+export function playbackClock(seconds: number) {
+  const ticks = Math.round(Math.max(0, seconds) * 100)
+  const minutes = String(Math.floor(ticks / 6000)).padStart(2, '0')
+  const remainder = String(Math.floor(ticks / 100) % 60).padStart(2, '0')
+  return `${minutes}:${remainder}.${String(ticks % 100).padStart(2, '0')}`
 }
 
 export const KIND_ICON = { text: Type01, image: Image01, video: Film01, audio: MusicNote01, shape: Square } as const

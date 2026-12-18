@@ -51,9 +51,9 @@ html[data-theme="tactile"] .hf-brandstart { color: #7A5B00; }
   padding-left: 0;
   text-align: center;
 }
-html[data-theme="light"] .hf-brandname { color: #191a20; }
+html[data-theme="light"] .hf-brandname { color: #17171B; }
 html[data-theme="tactile"] .hf-brandname { color: #22231f; }
-html[data-theme="light"] .hf-brandsep { color: #9a9ca4; }
+html[data-theme="light"] .hf-brandsep { color: #B4B4BB; }
 html[data-theme="tactile"] .hf-brandsep { color: #8a8676; }
 
 /* 首页品牌行放大 */
@@ -74,10 +74,10 @@ html[data-theme="tactile"] .hf-brandsep { color: #8a8676; }
   .hf-brandstart { font-size: 14px; }
 }
 
-/* 品牌行再放大一档 */
+/* 品牌行再放大一档并收紧与输入框的纵向单元间距 */
 .hf-brandline {
   gap: 14px;
-  margin-bottom: 38px;
+  margin-bottom: 26px;
 }
 .hf-brandline img {
   width: 40px;

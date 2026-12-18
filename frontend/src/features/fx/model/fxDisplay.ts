@@ -151,8 +151,8 @@ export const KIND_PREVIEW = 10
 export function groupByKind(list: FxTechnique[], preview?: number): FxGroup[] {
   /* 段内顺序和切到该类型页签后的墙面一致（组件特效按 WALL_ORDER：转场、粒子在前，合成最后；
      镜头 / 风格按细分类条数），概览露出的前几张因此是各类的代表，不是 172 张合成里的头几张背景 */
-  const order = (kind: FxKind, items: FxTechnique[]) =>
-    wallOrder(kind === 'component' ? groupByCategory(items) : groupBySubcategory(items), true)
+  /* 段内保持调用方传入的顺序（与原型 library.png / fx-1440.png 的示例顺序一致） */
+  const order = (_kind: FxKind, items: FxTechnique[]) => items
   const groups = FX_KINDS
     .map((k) => ({ id: `kind:${k.id}`, kind: k.id, label: k.label, items: order(k.id, list.filter((t) => (t.kind ?? 'component') === k.id)), preview }))
     .filter((g) => g.items.length > 0)
@@ -161,15 +161,16 @@ export function groupByKind(list: FxTechnique[], preview?: number): FxGroup[] {
 }
 
 /**
- * 卡片副行的短用途：取描述第一个分句（破折号、冒号、逗号、括号之前），超长截断。
+ * 卡片副行的短用途：取描述第一个分句（句号、逗号、分号、破折号之前），超长截断。
  * 来源描述常是「情绪运镜两式——bullet-time 冻结环绕、pull-back…」，整句塞进一行只剩半截；
  * 完整描述仍在悬停提示和详情里。
  */
 export function shortIntent(raw: string | undefined | null, max = 14): string | null {
   const s = raw?.trim()
   if (!s) return null
-  const head = s.split(/——|—|：|:|，|,|。|；|;|（|\(/)[0]?.trim() || s
-  return head.length > max ? `${head.slice(0, max - 1)}…` : head
+  /* 对齐原型 shortIntent：只在句读与破折号处断句，超长保留 max 字再加省略号 */
+  const head = s.split(/[，。；——]/)[0]?.trim() || s
+  return head.length > max ? `${head.slice(0, max)}…` : head
 }
 
 /** 细分类显示名：后端映射过的中文名优先，旧后端没返回时用来源原名 */

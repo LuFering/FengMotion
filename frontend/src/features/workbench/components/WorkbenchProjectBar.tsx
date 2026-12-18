@@ -1,9 +1,6 @@
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { File01, Folder, MessageSquare01 } from '@untitledui/icons'
-import { MenuSelect } from '@/shared/components/MenuSelect'
-import { sessionDisplayTitle, sessionOptionLabel, sessionOptionText, sessionTimeFull } from '@/features/chat/model/sessionDisplay'
-import type { Session } from '@/features/chat/hooks/useSessions'
 import '@/features/workbench/components/console/console.css'
 import { Button } from '@/shared/ui/button'
 import { ProjectTile } from '@/shared/components/ProjectTile'
@@ -20,37 +17,27 @@ export interface WorkbenchProjectBarProps {
   previewActions: React.JSX.Element
   project: ProjectSummary
   setSwitchOpen: React.Dispatch<React.SetStateAction<boolean>>
-  split: { containerRef: React.RefObject<HTMLDivElement | null>; width: number; bounds: { min: number; max: number }; dragging: boolean; feedback: { offset: number; bend: number; stretch: number }; onPointerDown: (event: React.PointerEvent<HTMLElement>) => void; onPointerMove: (event: React.PointerEvent<HTMLElement>) => void; onPointerUp: (event: React.PointerEvent<HTMLElement>) => void; onPointerCancel: () => void; onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void; onDoubleClick: () => void; reset: () => void }
   switchOpen: boolean
   switchRef: React.RefObject<HTMLDivElement | null>
-  /** 控制台页头：本项目的会话（切换）与「↗完整对话」，和项目名同一行 */
-  sessions?: Session[]
-  currentSessionId?: string | null
-  onSelectSession?: (id: string) => void
-  onOpenConversation?: () => void
   /** 项目菜单里的「创作要求」：打开覆盖在左栏上的抽屉 */
   onOpenBrief?: () => void
 }
 
 /** 工作台顶部的项目栏：当前项目胶囊及切换项目菜单，编辑态下附带预览操作。 */
-export function WorkbenchProjectBar({ catalog, editMode, onBack, onSwitchProject, panelOpen = true, onTogglePanel, previewActions, project, setSwitchOpen, split, switchOpen, switchRef, sessions = [], currentSessionId, onSelectSession, onOpenBrief }: WorkbenchProjectBarProps) {
-  const activeSession = sessions.find((s) => s.id === currentSessionId) ?? sessions[0]
-  const showHead = panelOpen && !editMode
+export function WorkbenchProjectBar({ catalog, editMode, onBack, onSwitchProject, panelOpen = true, onTogglePanel, previewActions, project, setSwitchOpen, switchOpen, switchRef, onOpenBrief }: WorkbenchProjectBarProps) {
   return (
-    <div className="wb-projectbar" data-panel={panelOpen ? 'open' : 'closed'} data-editor={editMode} style={{ '--open-chat-width': `${split.width}px` } as React.CSSProperties}>
+    <div className="wb-projectbar" data-panel={panelOpen ? 'open' : 'closed'} data-editor={editMode}>
       {/* 左上角不再放「返回我的创作」和「项目内容与进度」两个孤立方按钮：
           返回有左侧导航「我的创作」常驻，抽屉入口收进了项目标识胶囊的菜单 ——
           顶栏左侧只留一处「我在哪个项目」，视线不用先在一排按钮里找位置。 */}
       <div className="wb-crumb">
+        <button className="wb-crumb-root" type="button" title="回到我的创作" onClick={onBack}>我的创作</button>
+        <span className="wb-crumb-sep" aria-hidden="true">/</span>
         <div className="wb-project-context" ref={switchRef} data-open={switchOpen ? '' : undefined}>
-          {/* 项目标识做成一颗胶囊：图标、项目名、展开箭头同属一个控件。
-              原先图标是一个独立的白色方块、项目名又是一个透明按钮，
-              三块并排看起来像三个不相干的按钮，而不是「当前项目」这一件事。 */}
           <button className="wb-project-switch" type="button"
                   aria-expanded={switchOpen} aria-haspopup="menu"
-                  title={`当前项目：${project.name}`}
+                  title={`当前项目：${project.name}，点击切换项目`}
                   onClick={() => setSwitchOpen((v) => !v)}>
-            <ProjectTile name={project.name} />
             <span className="wb-project-name">{project.name}</span>
             <UiIcon icon={SemIcons.collapse} className="wb-caret" />
           </button>
@@ -88,22 +75,6 @@ export function WorkbenchProjectBar({ catalog, editMode, onBack, onSwitchProject
             </div>
           )}
         </div>
-        {/* 控制台页头仅在项目存在多条会话时显示会话切换，不再重复摆放「↗完整对话」（右上角视图切换与左侧栏已有入口）。 */}
-        {showHead && sessions.length > 1 && activeSession ? (
-          <div className="wb-console-head">
-            <MenuSelect
-              className="wb-console-session-select"
-              label=""
-              quiet
-              ariaLabel="切换会话"
-              align="end"
-              value={activeSession.id}
-              onChange={(v) => onSelectSession?.(v)}
-              title={`${sessionDisplayTitle(activeSession)} · ${sessionTimeFull(activeSession.updatedAt)}`}
-              options={sessions.map((x) => ({ value: x.id, label: sessionOptionText(x), title: sessionOptionLabel(x, project.name) }))}
-            />
-          </div>
-        ) : null}
         {/* 不再挂「/ 场景版本 vN」面包屑：正在看的版本由画面列顶栏的版本菜单负责，
             这里再写一遍是重复信息，也让顶栏读起来像一条固定的路径。 */}
       </div>

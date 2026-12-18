@@ -82,28 +82,35 @@
 .cv3-turn-run { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cv3-turn-run > .cv3-live-status { flex: 1 1 auto; min-width: 0; margin: 0; }
 
-/* 紧凑条（工作台左栏）：一行 —— 缩略图 · v3 · 0:05 · 在右侧播放 · 对比上一版。播放交给右侧监视器。 */
 .rc.rc-compact {
+  position: relative;
+  width: 100%;
   flex-direction: row;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 4px 6px 4px 4px;
+  gap: 6px;
+  min-height: 36px;
+  padding: 3px 3px 3px 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
   font-size: 12px;
   line-height: 18px;
   color: var(--tx2);
 }
 .rc-thumb {
   flex: none;
-  width: 64px;
-  height: 36px;
-  border-radius: 6px;
+  width: clamp(40px, 18%, 56px);
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
   background: #000;
   object-fit: cover;
   pointer-events: none;
 }
-.rc-compact .rc-meta { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rc-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.rc-compact .rc-meta { display: block; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.rc-compact .rc-actions { position: absolute; right: 0; flex-wrap: nowrap; gap: 2px; background: var(--panel); opacity: 0; transition: opacity 150ms ease; pointer-events: none; }
+.rc-compact .rc-actions > button { padding-inline: 4px; font-size: 12px; }
+.rc-compact .rc-play { color: var(--acc-tx, var(--acc)); }
 
 /* 运行中回合的过程区：Agent 最近一次自检的画面 + 一行说明；与成片卡同一档细线，不加阴影与渐变底。 */
 .rc-run { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 420px; }
@@ -154,7 +161,7 @@
   color: var(--tx3);
   font-variant-numeric: tabular-nums;
 }
-/* 工作台左栏：小缩略图与说明同一行 */
+/* 工作台对话：小缩略图与说明同一行 */
 .rc-run[data-variant="compact"] .rc-run-frame { flex-direction: row; align-items: center; gap: 8px; }
 .rc-run-image[data-compact] { flex: none; width: 96px; border-radius: 6px; }
 
@@ -189,6 +196,19 @@
 .cv3 .rc[data-kind='rendered']:not(.rc-compact) { max-width: 640px; background: var(--hole); border: 1px solid var(--line); }
 .cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-foot { padding: 10px 12px; gap: 10px; color: var(--fg); font-size: 13px; line-height: 1.5; }
 .cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-meta { font-weight: 500; }
-.cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-foot > button:last-child { margin-left: auto; }
+.cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-foot > .rc-actions { margin-left: auto; }
 .cv3 .rc[data-kind='rendered']:not(.rc-compact) .rc-download > button { min-height: 30px; padding: 0 12px; background: var(--acc-d, var(--acc)); color: var(--on-accent); }
 .cv3 .rc > .rc-checks { padding: 6px 14px 10px; }
+
+.rc-compact .rc-title { font-size: 12.5px; font-weight: 600; color: var(--tx); }
+.rc-compact .rc-length { margin-left: 8px; color: var(--tx3); }
+.rc-latest { flex: none; padding-right: 4px; font-size: 11.5px; font-weight: 600; color: var(--acc-tx, var(--acc)); white-space: nowrap; }
+.rc-compact:hover .rc-actions,
+.rc-compact:focus-within .rc-actions { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .rc.rc-compact { flex-wrap: wrap; }
+  .rc-compact .rc-actions { position: static; opacity: 1; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rc-compact .rc-actions { transition: none; }
+}

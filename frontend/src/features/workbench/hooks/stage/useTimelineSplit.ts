@@ -8,9 +8,6 @@ const MIN_STAGE = 200
 
 /**
  * 画面和时间线之间的分隔条：上下拖动分配高度，按项目记住。
- *
- * <p>没拖过（height = null）时时间线按内容高度排，最多占一半不到（样式里 max-height 46%），
- * 轨道少的片子不会平白占掉画面；拖过就用拖出来的高度。双击分隔条回到自动。</p>
  */
 export function useTimelineSplit(projectId: string) {
   const key = projectId ? `fm-tl-height:${projectId}` : null
@@ -32,9 +29,16 @@ export function useTimelineSplit(projectId: string) {
     } catch { /* 存不下就只在这次有效 */ }
   }, [key])
 
+  const reservedHeight = () => {
+    const node = containerRef.current
+    if (!node) return 0
+    const transport = node.querySelector<HTMLElement>('.fw-transport')?.getBoundingClientRect().height ?? 0
+    const padding = Number.parseFloat(getComputedStyle(node).paddingBottom) || 0
+    return transport + padding
+  }
   const clampHeight = (h: number) => {
     const total = containerRef.current?.getBoundingClientRect().height ?? 0
-    const max = Math.max(MIN_TIMELINE, total - MIN_STAGE)
+    const max = Math.max(MIN_TIMELINE, total - MIN_STAGE - reservedHeight())
     return Math.round(Math.min(max, Math.max(MIN_TIMELINE, h)))
   }
   /** 当前时间线的实际高度（自动模式下量出来） */

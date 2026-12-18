@@ -19,17 +19,16 @@ import '@/features/chat/styles/components/render-card.css'
  * <p>三种结论各说各的事实：出片 → 能播的视频 + 版本/时长/尺寸 + 去工作台；
  * 只改工作稿 → 说清随后出过哪一版、还是确实还没出片（判定不了就不下结论）；失败 → 明说没出片与原因。不画进度条、不编造版本号。</p>
  *
- * <p>{@code variant="compact"}（工作台左栏）：出片只占一行 —— 小缩略图 +「v3 · 0:05」+「在右侧播放」
- * （+ 有上一版时「对比上一版」），播放交给右侧监视器，不在对话里再放一套播放器。
+ * <p>{@code variant="compact"}（工作台对话）：出片只占一行，播放交给监视器，不在对话里再放一套播放器。
  * 对话页用默认的 {@code full}。</p>
  */
-export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'full', onPlay, onCompare, onRetry, allowRenderDraft = false, shippedIn }: {
+export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'full', onPlay, onCompare, onRetry, allowRenderDraft = false, shippedIn, latest = false }: {
   projectId: string | null | undefined
   outcome: RenderOutcome
   /** 有项目工作台可去时传入 */
   onOpenWorkbench?: () => void
   variant?: 'full' | 'compact'
-  /** compact：让右侧监视器播放这一版 */
+  /** compact：让监视器播放这一版 */
   onPlay?: () => void
   /** compact：与上一版对比；没有上一版时不传 */
   onCompare?: () => void
@@ -39,17 +38,25 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
   allowRenderDraft?: boolean
   /** 这一轮之后紧接着出的那一版（shippedInVersion 的结果）：有 = 随后已出片 vN；null = 确知之后没出过片；不传 = 无从判断，不说「还没出片」 */
   shippedIn?: { revision: number } | null
+  /** compact：这一版就是当前最新版本 */
+  latest?: boolean
 }) {
   if (outcome.kind === 'rendered') {
     const src = projectId ? studioHttpApi().artifacts.contentUrl(projectId, outcome.artifactPath) : ''
     if (variant === 'compact') {
-      const meta = renderMeta({ version: outcome.version, durationInFrames: outcome.durationInFrames, fps: outcome.fps })
+      const meta = renderMeta(outcome)
+      const length = outcome.fps && outcome.fps > 0 && outcome.durationInFrames
+        ? `${(outcome.durationInFrames / outcome.fps).toFixed(1)} 秒` : null
       const strip = (
         <section className="rc rc-compact" data-kind="rendered" aria-label="本轮成片">
           {src ? <PosterVideo src={src} thumb /> : null}
-          <span className="rc-meta">{meta || '已出片'}</span>
+          <span className="rc-meta" title={meta}>
+            <b className="rc-title">{typeof outcome.version === 'number' ? `成片 v${outcome.version}` : '已出片'}</b>
+            {length ? <span className="rc-length">{length}</span> : null}
+          </span>
+          {latest ? <span className="rc-latest">最新</span> : null}
           <span className="rc-actions">
-            {onPlay ? <Button size="xs" variant="ghost" onClick={onPlay}>在右侧播放</Button> : null}
+            {onPlay ? <Button size="xs" variant="ghost" className="rc-play" onClick={onPlay}>播放此版</Button> : null}
             {onCompare ? <Button size="xs" variant="ghost" onClick={onCompare}>对比上一版</Button> : null}
           </span>
         </section>
@@ -68,8 +75,10 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
         {src ? <PosterVideo src={src} /> : null}
         <div className="rc-foot">
           <span className="rc-meta">{meta || '已出片'}</span>
-          {projectId ? <DownloadVideo projectId={projectId} outcome={outcome} /> : null}
-          {onOpenWorkbench ? <Button size="xs" variant="ghost" onClick={onOpenWorkbench}>在工作台打开</Button> : null}
+          <span className="rc-actions">
+            {onOpenWorkbench ? <Button size="xs" variant="ghost" onClick={onOpenWorkbench}>在工作台打开</Button> : null}
+            {projectId ? <DownloadVideo projectId={projectId} outcome={outcome} /> : null}
+          </span>
         </div>
         {outcome.checks ? <ChecksLine checks={outcome.checks} /> : null}
       </section>
@@ -79,7 +88,7 @@ export function RenderCard({ projectId, outcome, onOpenWorkbench, variant = 'ful
     if (projectId && allowRenderDraft) {
       return <DraftDelivery key={projectId} projectId={projectId} onOpenWorkbench={onOpenWorkbench} variant={variant} />
     }
-    /* 历史修改轮与工作台左栏同一判定（shippedInVersion）：之后出过片只说「随后已出片 vN」，不担保那一版含这一轮的全部改动；
+    /* 历史修改轮与工作台对话同一判定（shippedInVersion）：之后出过片只说「随后已出片 vN」，不担保那一版含这一轮的全部改动；
        确知没出过才说「还没出片」；版本没读到等无从判断时只说改了工作稿，不下结论 */
     const editedText = shippedIn ? `已改工作稿，随后已出片 v${shippedIn.revision}` : shippedIn === null ? '已改工作稿，还没出片' : '已改工作稿'
     return (

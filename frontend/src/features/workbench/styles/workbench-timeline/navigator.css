@@ -3,7 +3,7 @@
   position: relative;
   flex: none;
   height: 14px;
-  margin: 0 10px 0 calc(var(--wb-tl-gutter) + 10px);
+  margin: 0 12px;
   background: transparent;
   cursor: pointer;
   touch-action: none;
@@ -68,16 +68,9 @@
   .wb-tl-head-left {
     gap: 8px;
   }
-  .wb-tl-focus-label {
-    display: none;
-  }
 }
 
 @container (max-width: 620px) {
-  .wb-tl {
-    --wb-tl-gutter: 118px;
-  }
-  .wb-tl-title,
   .wb-tl-fps-label,
   .wb-tl-focus-name {
     display: none;
@@ -85,9 +78,6 @@
 }
 
 @container (max-width: 460px) {
-  .wb-tl {
-    --wb-tl-gutter: 96px;
-  }
   .wb-tl-track-code {
     display: none;
   }

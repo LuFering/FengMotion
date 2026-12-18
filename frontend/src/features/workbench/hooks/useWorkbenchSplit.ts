@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { elasticPanelFeedback } from '@/shared/vendor/leibox/elastic-panel-resize/ElasticPanelResizeEngine.js'
 
-const STORAGE_KEY = 'fengmotion:workbench:chat-width'
-const MIN_CHAT = 345
+const STORAGE_KEY = 'fengmotion:workbench:chat-width:v2'
+const DEFAULT_CHAT = 368
+const MIN_CHAT = 315
 const MIN_CANVAS = 400
 const HANDLE = 4
+
+function defaultWidth(total: number) {
+  return Math.min(DEFAULT_CHAT, Math.max(MIN_CHAT, Math.round(total * 0.25 + 68)))
+}
 
 /** 管理工作台对话和画面的分栏；宽度保留在本机，窗口变窄时按可用空间收敛。 */
 export function useWorkbenchSplit() {
@@ -12,7 +17,7 @@ export function useWorkbenchSplit() {
   const preferredRef = useRef<number | null>(null)
   const drag = useRef<{ pointer: number; startX: number; startWidth: number; lastX: number; lastTime: number } | null>(null)
   const [feedback, setFeedback] = useState({ offset: 0, bend: 0, stretch: 0 })
-  const [width, setWidth] = useState(460)
+  const [width, setWidth] = useState(DEFAULT_CHAT)
   const [bounds, setBounds] = useState({ min: MIN_CHAT, max: 720 })
   const [dragging, setDragging] = useState(false)
 
@@ -36,7 +41,7 @@ export function useWorkbenchSplit() {
     const update = () => {
       const next = limits()
       setBounds({ min: next.min, max: next.max })
-      setWidth(clamp(preferredRef.current ?? 460))
+      setWidth(clamp(preferredRef.current ?? defaultWidth(next.total)))
     }
     update()
     const node = containerRef.current
@@ -61,7 +66,7 @@ export function useWorkbenchSplit() {
   const onPointerMove = useCallback((event: PointerEvent<HTMLElement>) => {
     const state = drag.current
     if (state && state.pointer === event.pointerId) {
-      const raw = state.startWidth + event.clientX - state.startX
+      const raw = state.startWidth - (event.clientX - state.startX)
       const bounded = clamp(raw)
       const now = performance.now()
       const speed = (event.clientX - state.lastX) / Math.max((now - state.lastTime) / 1000, .008)
@@ -70,7 +75,7 @@ export function useWorkbenchSplit() {
       setWidth(bounded)
       setFeedback(window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? { offset: 0, bend: 0, stretch: 0 }
-        : elasticPanelFeedback(raw, bounded, speed))
+        : elasticPanelFeedback(-raw, -bounded, speed))
     }
   }, [clamp])
   const onPointerUp = useCallback((event: PointerEvent<HTMLElement>) => {
@@ -79,7 +84,7 @@ export function useWorkbenchSplit() {
     drag.current = null
     setDragging(false)
     setFeedback({ offset: 0, bend: 0, stretch: 0 })
-    persist(clamp(state.startWidth + event.clientX - state.startX))
+    persist(clamp(state.startWidth - (event.clientX - state.startX)))
   }, [clamp, persist])
   const onPointerCancel = useCallback(() => {
     if (drag.current) setWidth(clamp(drag.current.startWidth))
@@ -87,23 +92,27 @@ export function useWorkbenchSplit() {
     setDragging(false)
     setFeedback({ offset: 0, bend: 0, stretch: 0 })
   }, [clamp])
+  const reset = useCallback(() => {
+    preferredRef.current = null
+    setWidth(clamp(defaultWidth(limits().total)))
+    try { localStorage.removeItem(STORAGE_KEY) } catch { return }
+  }, [clamp, limits])
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     let next: number
-    if (event.key === 'ArrowLeft') next = width - 16
-    else if (event.key === 'ArrowRight') next = width + 16
+    if (event.key === 'ArrowLeft') next = width + 16
+    else if (event.key === 'ArrowRight') next = width - 16
     else if (event.key === 'Home') next = bounds.min
     else if (event.key === 'End') next = bounds.max
-    else if (event.key === 'Escape') next = drag.current?.startWidth ?? 460
+    else if (event.key === 'Escape') {
+      event.preventDefault()
+      if (drag.current) onPointerCancel()
+      else reset()
+      return
+    }
     else return
     event.preventDefault()
-    if (event.key === 'Escape' && drag.current) {
-      drag.current = null
-      setDragging(false)
-      setFeedback({ offset: 0, bend: 0, stretch: 0 })
-    }
     persist(clamp(next))
-  }, [bounds, clamp, persist, width])
-  const onDoubleClick = useCallback(() => persist(clamp(460)), [clamp, persist])
+  }, [bounds, clamp, onPointerCancel, persist, reset, width])
 
-  return { containerRef, width, bounds, dragging, feedback, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick, reset: onDoubleClick }
+  return { containerRef, width, bounds, dragging, feedback, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick: reset, reset }
 }

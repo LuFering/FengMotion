@@ -21,6 +21,62 @@ import type { AgentTask, TaskEvent, TaskRequest } from '@/api/studioApi'
 import type { Session } from '@/features/chat/model/sessionMapping'
 import type { ChatMessage as ThreadMessage } from '@/features/chat/hooks/useChat'
 
+type ThreadRef = NonNullable<ThreadMessage['references']>[number]
+type FrameFields = { kind?: string; label?: string; timeSeconds?: number; endTimeSeconds?: number; timecode?: string; source?: { revision?: number } }
+type FrameChip = { time?: string; version?: number; title: string }
+
+function frameChipOf(ref: unknown): FrameChip | null {
+  const r = ref as FrameFields | null
+  if (!r) return null
+  const title = `引用：${r.label ?? ''}`
+  if (r.kind === 'preview') {
+    const start = typeof r.timeSeconds === 'number' ? r.timeSeconds.toFixed(2) : undefined
+    const time = start && typeof r.endTimeSeconds === 'number' ? `${start}–${r.endTimeSeconds.toFixed(2)}` : start
+    const version = typeof r.source?.revision === 'number' ? r.source.revision : undefined
+    return time !== undefined || version !== undefined ? { time, version, title } : null
+  }
+  if (typeof r.timecode === 'string' && r.timecode) return { time: r.timecode, title }
+  return null
+}
+
+function FrameChips({ chips }: { chips: FrameChip[] }) {
+  return (
+    <>
+      {chips.map((chip, i) => (
+        <span key={`${chip.time ?? ''}-${chip.version ?? ''}-${i}`} className="wb-ref-chip" title={chip.title}>
+          {chip.time !== undefined ? <b>{chip.time}</b> : null}
+          {chip.version !== undefined ? <i>v{chip.version}</i> : null}
+        </span>
+      ))}
+    </>
+  )
+}
+
+function clockOf(at: number): string {
+  return new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+function UserMessage({ m }: { m: ThreadMessage }) {
+  const chips: FrameChip[] = []
+  const seen = new Set<string>()
+  const plain: ThreadRef[] = []
+  for (const ref of m.references ?? []) {
+    const chip = frameChipOf(ref)
+    if (!chip) { plain.push(ref); continue }
+    const key = ref.id || `${chip.time ?? ''}|${chip.version ?? ''}|${chip.title}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    chips.push(chip)
+  }
+  return (
+    <div className="wb-user-turn">
+      <ChatMessage role="user" text={stripEchoedRange(m.text, m.references)} at={m.at}
+        bubbleLead={chips.length ? <FrameChips chips={chips} /> : undefined}
+        referenceSummary={plain.length ? plain.map((r) => r.label || r.kind) : undefined} />
+    </div>
+  )
+}
+
 export interface RightPanelThreadProps {
   activeDone: boolean
   activeLive: boolean
@@ -46,7 +102,7 @@ export interface RightPanelThreadProps {
   realModifyBusy: boolean
   records: TaskRecord[]
   unsavedReplies: { userMessageId: string; reply: string; sessionId: string; requestId?: string }[]
-  /** 场景版本画面：紧凑成片条「在右侧播放 / 对比上一版」按版本号找它 */
+  /** 场景版本画面：紧凑成片条「播放此版 / 对比上一版」按版本号找它 */
   versionVisuals?: StageVisual[]
   onShowPreview?: (visual: StageVisual) => void
   onCompareVersions?: (before: StageVisual, after: StageVisual) => void
@@ -146,8 +202,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
               <Fragment key={item.key}>
                 {/* 用户气泡与对话页同一个组件；引用资源走它自带的引用摘要，不另画一排标签 */}
                 {/* 旧消息正文末尾可能拼过与引用标签同一段范围，显示时去重（R5 F4-3） */}
-                <ChatMessage role="user" text={stripEchoedRange(item.m.text, item.m.references)} at={item.m.at}
-                  referenceSummary={item.m.references?.length ? item.m.references.map((r) => r.label || r.kind) : undefined} />
+                <UserMessage m={item.m} />
                 <RequestSnapshot request={records.find((r) => r.task.id === item.m.taskId)?.request}/>
                 {pending.filter((p) => p.messageId === item.m.id).map((p) => (
                   p.status === 'waiting' ? (
@@ -330,8 +385,8 @@ const FOLD_PX = 220
 const FOLD_MIN_OVERFLOW = 264
 
 /**
- * 工作台左栏里的一轮 AI 回复：与对话页同一个 AiMessageBlock，另加两处工作台专属表现 ——
- * 成片结论用紧凑一行条（播放交给右侧监视器），以及完成后的长回复默认折叠（进行中不折）。
+ * 工作台对话里的一轮 AI 回复：与对话页同一个 AiMessageBlock，另加两处工作台专属表现 ——
+ * 成片结论用紧凑一行条（播放交给监视器），以及完成后的长回复默认折叠（进行中不折）。
  * 两者都经 AiMessageBlock 的 extra 槽挂进来；左侧头像是跟随鼠标的眼睛机器人（EyeTracker，作者要求保留）。
  */
 function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, draftRender = null, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra'> & {
@@ -367,7 +422,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
   const previous = current
     ? versionVisuals.filter((v) => v.revision < current.revision).sort((a, b) => b.revision - a.revision)[0] ?? null
     : null
-  /* 修改轮只改工作稿；之后从左栏 / 顶栏出片走独立的出片任务，不会回写这一轮的结论，落库的 render 永远停在 edited。
+  /* 修改轮只改工作稿；之后从对话 / 顶栏出片走独立的出片任务，不会回写这一轮的结论，落库的 render 永远停在 edited。
      与对话页同一判定（shippedInVersion）：这一轮之后紧接着的那一版是正常出片，才说「随后已出片 vN」，不担保它含这一轮的全部改动；
      确知之后没出过片才说「还没出片」；紧接着的是回退版本（关联边界，不跳过）、版本没读到或时间不明时不下结论，只说改了工作稿。
      场景版本要另行读回后才并进画面区，空列表分不清「真没有」和「还没读到」，按没读到处理：宁可少说，也不误报「还没出片」。 */
@@ -375,6 +430,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
     versionVisuals.length > 0 ? versionVisuals : null)
   const card = renderOutcome && !block.turn?.running ? (
     <RenderCard projectId={block.projectId} outcome={renderOutcome} variant="compact" shippedIn={shippedIn}
+      latest={current ? versionVisuals.every((v) => v.revision <= current.revision) : false}
       allowRenderDraft={block.isLast && !block.pending && (!draftRender || renderOutcome.kind === 'failed')}
       onPlay={current && onShowPreview ? () => onShowPreview(current) : undefined}
       onCompare={current && previous && onCompareVersions ? () => onCompareVersions(previous, current) : undefined} />
@@ -402,7 +458,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
           <span>已改工作稿，随后已出片 v{shippedIn.revision}</span>
         </span>
         {onShowPreview ? (
-          <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={() => onShowPreview(shippedIn)}>在右侧播放</Button>
+          <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={() => onShowPreview(shippedIn)}>播放此版</Button>
         ) : null}
       </div>
     </section>
@@ -416,7 +472,13 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
   return (
     <div className="wb-fold" ref={wrapRef}>
       <AiMessageBlock {...block} m={aiMsg} outcome={null} runVariant="compact" extra={toggle || tail ? <>{toggle}{tail}</> : undefined}
-        avatar={<EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />} />
+        avatar={<>
+          <EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />
+          <span className="wb-ai-who">
+            <b>FengMotion</b>
+            {block.m.at ? <time dateTime={new Date(block.m.at).toISOString()}>{clockOf(block.m.at)}</time> : null}
+          </span>
+        </>} />
     </div>
   )
 }

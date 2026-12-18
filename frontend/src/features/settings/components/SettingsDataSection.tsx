@@ -86,15 +86,16 @@ export function SettingsDataSection({ backupInputRef, confirmWipe, notice, onCha
       <Row label="清空浏览器中的旧素材索引"
            hint="仅清除旧版存在浏览器里的素材数据，不删除素材库里的文件。">
         {!confirmWipe
-          ? <Button variant="destructive" size="sm" onClick={() => setConfirmWipe(true)}>清空…</Button>
+          ? <Button variant="outline" size="sm" onClick={() => setConfirmWipe(true)}>清空…</Button>
           : <Button variant="outline" size="sm" onClick={() => setConfirmWipe(false)}>取消</Button>}
       </Row>
+      {/* 与「恢复默认」同一种页内确认块：入口按钮一律 outline，只有最终确认用 destructive */}
       {confirmWipe && (
-        <div className="set-hint" role="alertdialog" aria-label="确认清空本地素材">
-          <p style={{ margin: '0 0 6px', color: 'var(--bad)' }}>
+        <div className="set-hint set-confirm" role="alertdialog" aria-label="确认清空本地素材">
+          <p>
             这一步会删除浏览器里的旧素材数据，<b>不影响素材库</b>：
           </p>
-          <ul style={{ margin: '0 0 8px', paddingLeft: 18, lineHeight: 1.7 }}>
+          <ul>
             <li>浏览器 IndexedDB 里旧版存的素材文件会被删除，<b>不可撤销</b>；</li>
             <li>素材库（应用管理的目录）里的文件<b>不会</b>被删除，素材页仍然可用；</li>
             <li>如果还有旧素材没迁移，删掉后就再也迁移不过来了。</li>

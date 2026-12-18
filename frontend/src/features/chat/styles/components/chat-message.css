@@ -270,7 +270,6 @@
   line-height: 18px;
 }
 .cm-file-icon { flex: none; color: var(--dim); }
-.cm-file[data-kind="audio"] .cm-file-icon { color: var(--acc); }
 .cm-file-name {
   min-width: 0;
   overflow: hidden;
@@ -288,14 +287,6 @@
   border-radius: var(--fm-radius-card, 12px);
   border: 0.5px solid var(--line);
   object-fit: cover;
-}
-
-/* 引用摘要（.sVmmmW_referenceSummary）：13px/18px、三级色 */
-.cm-refs {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ph);
-  text-align: end;
 }
 
 /* 用户消息操作（.dsh MessageIconActions）：28px 高、右下角 */

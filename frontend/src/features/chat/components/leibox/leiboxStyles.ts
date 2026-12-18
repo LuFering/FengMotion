@@ -284,6 +284,20 @@ export const PILL_CSS = `
   color:color-mix(in srgb,#d08a2c 85%,var(--theme-fg,#1f2937));
 }
 .original-composer-container[data-engine-status] .fm-model-name + span { display:none !important; }
+.original-composer-container[data-workbench] .fm-model-trigger:not(.fm-model-square) {
+  min-width:0 !important;
+  max-width:var(--lbx-model-limit, 122px) !important;
+  padding-inline:5px !important;
+  gap:4px !important;
+  border-color:transparent !important;
+  border-radius:6px !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+.original-composer-container[data-workbench] .fm-model-trigger:not(.fm-model-square):hover { background:var(--theme-hover) !important; }
+.original-composer-container[data-workbench] .fm-model-trigger::after { display:none !important; }
+.original-composer-container[data-workbench] .fm-model-name { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.original-composer-container[data-workbench] .fm-model-name + span { display:none !important; }
 @media (prefers-reduced-motion: reduce) {
   .original-composer-container[data-harness-loading] .fm-model-trigger,
   .original-composer-container[data-harness-loading] .fm-model-square { animation:none; }

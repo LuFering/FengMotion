@@ -1,4 +1,7 @@
 import '@/features/reference/styles/reference/page-chrome.css'
+import { EmptyState } from '@/shared/components/fm/EmptyState'
+import { ErrorState } from '@/shared/components/fm/ErrorState'
+import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { useEffect, useRef, useState } from 'react'
 import { type LocalSegment, type ServerVideo } from '@/features/reference/services/referenceApiService'
 import { usePendingAssets } from '@/features/assets/hooks/usePendingAssets'
@@ -27,8 +30,17 @@ import { RefFilmHeader } from '@/features/reference/components/RefFilmHeader'
 import { RefEmptyLibrary } from '@/features/reference/components/RefEmptyLibrary'
 import { RefCatalogError } from '@/features/reference/components/RefCatalogError'
 import { RefCatalogLoading } from '@/features/reference/components/RefCatalogLoading'
+import { RefFilmListView } from '@/features/reference/components/RefFilmListView'
+import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
+import type { ViewId } from '@/shared/navigation/views'
 
-export function RefLibrary() {
+export interface RefLibraryProps {
+  onSwitchLibrary?: (id: ViewId) => void
+  onBack?: () => void
+  backLabel?: string
+}
+
+export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryProps = {}) {
   const pick = usePickMode()
   const pendingStore = usePendingAssets()
   const { addRef } = pendingStore
@@ -56,6 +68,7 @@ export function RefLibrary() {
 
   const [filmId, setFilmId] = useState('')
   const [segmentId, setSegmentId] = useState('')
+  const [viewMode, setViewMode] = useState<'list' | 'cinema'>('list')
   const [pos, setPos] = useState(0)
   const [playing, setPlaying] = useState(true)
   /* 慢放与循环当前片段：研究参考片的两个基本动作（打磨方案 §9） */
@@ -122,7 +135,7 @@ export function RefLibrary() {
     toastTimer.current = window.setTimeout(() => setToast(''), 2600)
   }
 
-  const { playableFilms, advanceFilm, stepSegment, selectFilm, selectSegment } = usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setBrowseOpen, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos })
+  const { playableFilms, advanceFilm, stepSegment, selectFilm, selectSegment } = usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, filmSegments, hasVideo, mediaError, playing, segmentByIdMap, segmentIndex, segments, setBrowseOpen, setCollMenuOpen, setFilmId, setPlaying, setPos, setSegmentId, videoRef, videos, disabled: viewMode !== 'cinema' })
 
   /**
    * 收藏 / 取消收藏。
@@ -154,12 +167,23 @@ export function RefLibrary() {
 
   /* 加载中与「没有片段」必须分开：数据还在路上时显示「空的」，
      会让用户以为库丢了。 */
+  const renderListShell = (node: React.ReactNode) => (
+    <div className="rf-page">
+      <LibraryHeaderTabs active="reference" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
+      <div className="rf-state-shell">{node}</div>
+    </div>
+  )
+
   if (catalogLoading) {
-    return <RefCatalogLoading />
+    return viewMode === 'list'
+      ? renderListShell(<LoadingState variant="list" label="正在读取参考片库" />)
+      : <RefCatalogLoading />
   }
 
   if (catalogError) {
-    return <RefCatalogError catalogError={catalogError} onRetry={reloadCatalog} />
+    return viewMode === 'list'
+      ? renderListShell(<ErrorState title="参考片库读取失败" body={catalogError} onRetry={reloadCatalog} />)
+      : <RefCatalogError catalogError={catalogError} onRetry={reloadCatalog} />
   }
 
   /* 空库（一条视频都没有）才显示引导页。
@@ -168,7 +192,45 @@ export function RefLibrary() {
      —— 首次使用直接卡死。
      `segment` 可以为 undefined，主界面对它做了可选访问。 */
   if (!film) {
-    return <RefEmptyLibrary fileInputRef={fileInputRef} onPickFiles={onPickFiles} />
+    return viewMode === 'list'
+      ? renderListShell(<>
+          <EmptyState
+            icon="film"
+            title={importing ? '正在导入参考片' : '导入第一部参考片'}
+            body={importing ? importing.name : '支持 MP4、MOV 和 WebM。导入后可在拉片时手动标记片段。'}
+            action={importing ? undefined : { label: '选择视频', onClick: () => fileInputRef.current?.click() }}
+          />
+          <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={onPickFiles} />
+        </>)
+      : <RefEmptyLibrary fileInputRef={fileInputRef} onPickFiles={onPickFiles} />
+  }
+
+  if (viewMode === 'list') {
+    return (
+      <RefFilmListView
+        videos={videos}
+        segments={segments}
+        stored={stored}
+        query={query}
+        setQuery={setQuery}
+        tab={tab}
+        setTab={setTab}
+        fileInputRef={fileInputRef}
+        onPickFiles={onPickFiles}
+        importing={importing}
+        onOpenFilm={(id) => {
+          selectFilm(id)
+          setViewMode('cinema')
+        }}
+        onOpenSegment={(_vid, segId) => {
+          selectSegment(segId)
+          setViewMode('cinema')
+        }}
+        onSwitchLibrary={onSwitchLibrary}
+        onBack={onBack}
+        backLabel={backLabel}
+      />
+    )
   }
 
   const isFav = hasSegment && stored.favorites.includes(current.id)
@@ -256,6 +318,10 @@ export function RefLibrary() {
           panelOpen={panelOpen}
           setBrowseOpen={setBrowseOpen}
           setPanelOpen={setPanelOpen}
+          onBackToList={() => {
+            setPlaying(false)
+            setViewMode('list')
+          }}
         />
 
         {/* 上一/下一片段移到底部播放条：画面两侧的大圆钮在分析面板打开时会被盖住 */}

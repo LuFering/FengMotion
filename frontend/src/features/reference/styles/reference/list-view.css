@@ -1,0 +1,455 @@
+/* 参考片库 · 片单列表视图（对齐原型 reference-1440.png / ui-proposals/fengmotion-opus-library-2026-12-15/src/{reference.js,library.css}） */
+/* 页面外壳：列表视图与素材 / 特效页一样铺满工作区。影院（.rfc）的豁免在 shell-themes.css，
+   这里只补列表与加载 / 错误 / 空库外壳（renderListShell 同为 .rf-page）。 */
+.hm-main:has(.rf-page) { padding: 0 !important; height: 100%; min-height: 0; overflow: hidden; }
+.hm-content[data-view="reference"]:has(> .rf-page) { max-width: none; margin: 0; height: 100%; min-height: 0; }
+
+.rf-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--surf);
+  color: var(--tx);
+  font-size: 13px;
+}
+.rf-listpage { position: relative; }
+
+/* ── 工具行（原型 .tb）：44px 高、无分隔线；左看什么，右怎么看 / 动作 ── */
+.rf-tools {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 44px;
+  padding: 0 16px 8px 20px;
+}
+
+.rf-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 2px;
+  font-size: 13px;
+  white-space: nowrap;
+  flex: none;
+}
+.rf-scope b { font-weight: 600; color: var(--tx); }
+.rf-scope .num { font-size: 12px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+
+.rf-search { flex: 0 1 230px; width: 230px; min-width: 160px; }
+.rf-search .fm-searchfield {
+  height: 28px; border-radius: 7px;
+  border-color: transparent; background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.rf-search .fm-searchfield:hover { border-color: transparent; }
+.rf-search .fm-searchfield:focus-within { border-color: transparent; background: var(--raised); box-shadow: inset 0 0 0 1px var(--acc), 0 0 0 3px var(--sel); }
+
+/* 范围分段（原型 .seg）：灰底分段，当前项白底加描边 */
+.rf-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 30px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--panel2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  flex: none;
+}
+.rf-tab {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tx2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s, color .14s;
+}
+.rf-tab em {
+  font-style: normal;
+  margin-left: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--tx3);
+  font-variant-numeric: tabular-nums;
+}
+.rf-tab:hover { color: var(--tx); }
+.rf-tab[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--tx);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line2), 0 1px 2px rgb(23 23 27 / .06);
+}
+.rf-tab[aria-pressed="true"] em { font-weight: 500; }
+
+/* 分析状态 / 运镜下拉（MenuSelect quiet，对齐原型 .btn.sm：26px 高、12px 字、无边框） */
+.rf-page .fm-menubtn.rf-sel {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tx2);
+}
+.rf-page .fm-menubtn.rf-sel:hover { background: var(--hover); color: var(--tx); }
+.rf-page .fm-menubtn.rf-sel .fm-menubtn-value { color: inherit; font-weight: inherit; }
+.rf-page .fm-menubtn.rf-sel .fm-menubtn-chev { opacity: .7; }
+
+.rf-clear {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--acc-tx, var(--acc));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rf-clear:hover { background: var(--sel); }
+
+.rf-tools-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.rf-importing { font-size: 11.5px; color: var(--tx3); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+
+/* 能力说明（原型 .cap）：未接入解析时的灰字 + 圆点 */
+.rf-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--tx3);
+  white-space: nowrap;
+}
+.rf-cap .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tx3) 55%, transparent);
+  flex: none;
+}
+
+/* 导入参考片（原型 .btn.sm.line）：透明底 + 细描边 */
+.rf-import-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--tx2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s, color .14s;
+}
+.rf-import-btn:hover { background: var(--hover); color: var(--tx); }
+.rf-import-btn .ui-icon { width: 14px; height: 14px; }
+
+/* ── 片单滚动区（原型 .scroll） ── */
+.rf-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px 24px 20px;
+}
+
+.rf-films { display: flex; flex-direction: column; }
+.rf-film {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 20px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rf-film:first-child { padding-top: 4px; }
+
+.rf-poster {
+  position: relative;
+  width: 248px;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #1B1B20;
+  align-self: start;
+  cursor: pointer;
+}
+.rf-poster img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: filter .2s ease;
+}
+.rf-poster:hover img { filter: brightness(1.05); }
+.rf-poster-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 12px;
+}
+.rf-dur {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 3;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(18 18 22 / .62);
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.rf-still-tag {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  z-index: 3;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / .9);
+  color: var(--tx3);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.rf-b { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rf-h { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.rf-h h3 {
+  margin: 0;
+  min-width: 0;
+  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--tx);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-meta { flex-shrink: 0; font-size: 11.5px; color: var(--tx3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rf-state {
+  flex-shrink: 0;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--tx2);
+  white-space: nowrap;
+}
+.rf-state .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--tx3); flex: none; }
+.rf-state .dot[data-s="done"] { background: var(--ok); }
+.rf-state .dot[data-s="waiting"] { background: var(--warn); }
+
+.rf-d {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--tx2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 胶片条：8 帧（或片段静帧）作底，片段层按时间比例铺在上面 */
+.rf-strip {
+  position: relative;
+  height: 62px;
+  margin-top: 4px;
+  border-radius: 7px;
+  background: #1B1B20;
+  overflow: hidden;
+}
+.rf-strip.stills { background: var(--panel2); }
+.rf-frames { position: absolute; inset: 0; display: flex; opacity: .92; }
+.rf-frames img {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-right: 1px solid rgb(0 0 0 / .35);
+}
+.rf-frames.stills { display: block; }
+.rf-frames.stills img { position: absolute; top: 0; height: 100%; object-fit: cover; border-right: 0; }
+
+.rf-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .55);
+  background: rgb(18 18 22 / .18);
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color .12s;
+}
+.rf-seg + .rf-seg { border-left: 2px solid #fff; }
+.rf-seg:hover,
+.rf-seg:focus-visible {
+  background: rgb(58 54 242 / .18);
+  box-shadow: inset 0 0 0 2px var(--acc);
+  outline: none;
+}
+.rf-seg.off { background: rgb(242 241 237 / .72); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .4); }
+.rf-seg.off .lab { color: var(--tx3); background: rgb(255 255 255 / .7); }
+
+.rf-seg .lab {
+  position: absolute;
+  left: 6px;
+  bottom: 5px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(18 18 22 / .62);
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rf-seg .lab b { font-weight: 600; }
+.rf-seg .st {
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / .92);
+  color: var(--tx2);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.rf-seg .st[data-st="partial"]::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--warn);
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+.rf-seg .st[data-st="pending"]::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--tx3);
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+.rf-seg .fv {
+  position: absolute;
+  left: 6px;
+  top: 5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  background: rgb(18 18 22 / .5);
+  color: #FFD66B;
+}
+.rf-seg .fv .ui-icon { width: 12px; height: 12px; }
+
+.rf-none {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: var(--panel2);
+  color: var(--tx3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.rf-none:hover { background: var(--hover); color: var(--tx); }
+
+.rf-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--tx3);
+}
+.rf-tags span::before { content: '#'; color: var(--tx3); opacity: .55; margin-right: 1px; }
+
+.rf-empty-filter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 80px 24px;
+  color: var(--tx3);
+  font-size: 13px;
+}
+.rf-empty-filter p { margin: 0; }
+
+.rf-state-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow-y: auto;
+}
+.rf-state-shell > .fm-state { margin: auto; max-width: 100%; overflow-wrap: anywhere; }
+.rf-state-shell > .fm-state-loading { width: 100%; padding: 24px; }
+
+/* 原型在 1200 以下把封面收窄到 200px、隐藏能力说明（library.css 的 1199 / 1040 断点） */
+@media (max-width: 1199px) {
+  .rf-film { grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
+  .rf-poster { width: 200px; }
+  .rf-search { flex-basis: 208px; width: 208px; }
+  .rf-cap { display: none; }
+}
+
+@media (max-width: 780px) {
+  .rf-film { grid-template-columns: 1fr; gap: 12px; }
+  .rf-poster { width: 100%; }
+  .rf-tools { padding: 0 14px 8px; }
+  .rf-scroll { padding: 6px 14px 24px; }
+}

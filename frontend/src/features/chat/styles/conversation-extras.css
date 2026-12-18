@@ -75,18 +75,14 @@ html[data-theme="tactile"] .cv3-del-dlg {
   opacity: .7;
 }
 
-/* 「回到最新」圆钮 —— 对齐 dsh 的 .dM7RPG_toBottom：
-   34px 圆钮、浮在输入区上方、有投影，翻离底部时才出现。
-   挂在粘性输入席里，按输入席自身定位：底边落在输入席上缘以下 12px（渐隐区里），
-   离目标条还有 12px —— 输入区变高变矮它都跟着走，不再写死离页底多少像素。 */
 .cv3-to-bottom {
   position: absolute;
-  bottom: calc(100% - 12px);
+  top: 5px;
   left: 50%;
   z-index: 8;
   display: flex;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   align-items: center;
   justify-content: center;
   padding: 0;
@@ -105,6 +101,10 @@ html[data-theme="tactile"] .cv3-del-dlg {
 .cv3-to-bottom:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--acc);
+}
+.cv3-seat:has(> .cv3-to-bottom) {
+  padding-top: 40px;
+  background: var(--cv-page);
 }
 
 /* ── 输入框内的模型选择器：静态、无旋转光带 ────────────────────
@@ -214,3 +214,5 @@ html[data-theme="tactile"] .cv3-compose > .lbx-compose-box {
 }
 .cv3-start-empty p { margin: 0 0 20px; color: var(--dim); font-size: 13px; line-height: 20px; }
 .cv3-start-empty > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+/* 主次两个入口都要有看得见的键盘焦点：shadcn 默认的半透明 ring 在纸面上几乎看不出 */
+.cv3-start-empty > div > button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }

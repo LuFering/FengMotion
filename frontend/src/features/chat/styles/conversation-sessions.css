@@ -102,17 +102,19 @@
 .cv3-scope-note .cv3-notice-icon { margin-top: 0; }
 .cv3-scope-note .cv3-notice-btn + .cv3-notice-btn { margin-left: 0; }
 
-/* 发送失败：紧贴输入框下沿的一行小字，不另起一块卡片 —— 改一下或重发即可 */
+/* 输入框旁的一行小字，不另起一块卡片。默认是中性状态（如「请先创建或选择对话」这类入口门禁），
+   只有发送失败（data-error）才用错误色 —— 改一下或重发即可 */
 .cv3-compose-note {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   margin: 8px 0 0;
   padding: 0 14px;
-  color: var(--bad);
+  color: var(--tx3);
   font-size: 12px;
   line-height: 18px;
 }
+.cv3-compose-note[data-error] { color: var(--bad); }
 .cv3-compose-note svg { flex: none; margin-top: 1px; }
 /* 引擎未接入是状态说明，不是发送失败：弱色一行，图标用警示色，原因超长时省略（悬停看全文） */
 .cv3-compose-note[data-engine-status] { align-items: center; color: var(--tx3); }

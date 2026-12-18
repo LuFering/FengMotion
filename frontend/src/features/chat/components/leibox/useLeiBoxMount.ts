@@ -143,6 +143,7 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         /* 保留类名里与排版相关的部分（font-sans / text-text-base），
            去掉深色舞台专用的布局类 */
         composer.classList.add('font-sans', 'text-text-base')
+        composer.toggleAttribute('data-workbench', Boolean(host?.closest('.wb-compose-box')))
         /* 引擎清单探测中：flatten 一拿到 composer 就挂骨架标记，赶在 restore() 让宿主可见之前，
            否则按钮会先露出约 200ms 的占位 ✦（2026-11-24 慢路径实测）。之后的变化由 LeiBoxComposer 的 effect 同步。 */
         composer.toggleAttribute('data-harness-loading', Boolean(hzRef.current.harnessLoading))

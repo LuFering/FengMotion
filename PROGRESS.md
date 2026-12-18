@@ -1,10 +1,82 @@
 # 项目进度
 
-最后核对：**2026-11-28** · 源码版本：**0.1.3**。
+最后核对：**2026-12-19** · 源码版本：**0.2.0**。
 
 本页是跨前端、后端与桌面端的进度入口。记录本地开发与验收事实；未提交的工作区改动、已安装的桌面资源、GitHub 发布包是三个不同状态。路线图见 [ROADMAP.md](ROADMAP.md)，架构细节见 [后端架构](backend/ARCHITECTURE.md) 与 [前端架构](frontend/ARCHITECTURE.md)。
 
 ## 当前状态
+
+### 2026-12-19 · 资源库「参考片库」「特效库」按原型逐项对齐（源码与前端构建）
+
+- 「参考片库」对齐原型 `ui-proposals/fengmotion-opus-library-2026-12-15/reference-1440.png`（源码 `src/reference.js`、`library.css`）：
+  - 默认片单视图重写为每部参考片一行——左侧 248px 16:9 封面（右下时长、无视频时「只有静帧 / 暂无预览」），右侧宋体 16px 标题 +「时长 · 来源 · 段数」+ 状态圆点（已分析 / 部分分析 / 待分析）+ 一行描述 + 62px 胶片条（8 帧抽帧或按片段静帧，片段层按时间比例摆放、重叠分栏，显示 `01 0:00–0:05` 标签、未分析状态签与收藏星）+ 标签行（`#` 前缀）。
+  - 工具行：`参考片 N 部 · M 段`、搜索 230×28（白底 + line2 描边）、范围分段（全部 / 收藏 / 最近浏览）、分析状态与运镜下拉（quiet 26px）、清除筛选、右侧「参考片解析未接入」灰字圆点与 26px 描边「导入参考片」。
+  - `referenceApiService.ServerVideo` 新增可选 `frames`（片单胶片条抽帧图）；`RefFilmListView.tsx` 与 `styles/reference/list-view.css` 重写（类名 `rf-films` / `rf-film` 避开影院 dock 的 `rfc-*` 样式）。
+- 「特效库」对齐原型 `fx-1440.png`（源码 `src/fx.js`、`library.css`）：
+  - 工具行单行：类型分段（全部 / 组件特效 16 / 镜头 16 / 创作风格 14，「全部」不带计数）+ 范围分段（全部 / 收藏 / 最近使用）+ 搜索 230×28（无 `/` 键帽）+ 筛选（漏斗图标）+「未接入执行适配器」灰字圆点 + 按分类排序 + 对比 + 26px 描边「导入来源」；去掉多出的范围行与筛选/排序图标差异。
+  - 分区标题：宋体 15px/600 + 数量（11px 浅灰）+ 右侧蓝色「查看全部…」带右箭头；段间距 22px，5 列网格 gap 12×10。
+  - 卡片：画面 16:9 圆角 8px；标题 12.5px/500，副行 11px（标题不按分类去前缀：磁场 → ParticleMagneticField、圆形擦除 → TransitionCircleWipe、文本输入 → Text Typewriter；短用途改用原型断句与 14 字截断，如「全景一拍急推到目标特写（6f…」）；收藏星移到画面左上 24×24，实心星 #FFD66B；`groupByKind` 保持传入顺序；未接入执行适配器时不显示「生成预览」按钮（`FxPreviewRenderPanel` 直接返回空）。
+  - 涉及 `FxLibrary.tsx`、`FxMetaBar.tsx`、`FxContent.tsx`、`FxPreviewRenderPanel.tsx`、`model/fxDisplay.ts`、`styles/technique/library-layout.css`、`public/assets/paba-icons.svg`（补 `filter` 漏斗）。
+- 截图夹具同步：参考片示例 11 部 / 21 段 / 偏好（收藏 2、最近 2），特效示例 46 项（收藏 2、最近 2、抽帧与预览图指向原型资源）。已用原型 `library.html?view=fx|reference` 的同视口尺寸作 DOM/样式对照（工具行、分区标题、卡片标题与副行、收藏星位置、搜索框底色等）。
+- 已通过 `npx tsc -b`、`npm run lint`（有警告，无新增）、`npm run build`；`node --test tests/*.test.mjs` 共 586 项，583 项已通过，失败 3 项与改动前一致（`real-modify.test.mjs` 两项、`source-skill-workflow.test.mjs` 一项）。已查验三主题 × 1440×900 / 1024×768 的 13 屏离线截图（78 张，0 失败、0 阻断请求、0 缺图）。
+- 1024px 宽度下应用保留左侧栏（原型在该宽度隐藏侧栏），工具行自动换行属正常响应式；未执行真实后端数据的截图核对；桌面安装包未更新，未发布。
+
+### 2026-12-18 · 资源库「我的素材」按整合原型逐项对齐（源码与前端构建）
+
+- 「我的素材」对齐整合原型（`ui-proposals/fengmotion-integrated-2026-12-15/shots/library.png`，资源库视觉来自 `fengmotion-opus-library-2026-12-15/src/{assets.js,library.css,data.js}`）：
+  - 卡片：缩略图无边框铺满（圆角 7px），按素材比例整行铺满（目标行高 154/139/126，行间距 9、卡间距 10）；图上显示状态签（左上）、视频时长（右下，带小数时如 `0:02.4`）、实心收藏星（右上）、演示角标；卡下名字 12.5px/500，规格行统一为「格式 · 尺寸 · 大小」（窄卡 <205px 只留「格式 · 大小」），右侧「引用 N」；演示不再写进规格行。
+  - 音频与文档：改为 50px 文件行，与图片行同一排版流；就绪音频显示圆形播放钮，失败音频显示音波图标与错误签；规格依次为规格 · 时长 · 示例 · 引用 N。
+  - 日期分组：今天 / 昨天 / 7 天内「M月D日 · 星期X」/ 同月「M月D日」/「更早」，与原型 `dayLabel` 一致。
+  - 工具行与顶栏：范围（无框文字按钮）、搜索（230×28）、类型分段（灰底白块）、图标式排序、视图分段、选择（circle-check）、导入（upload）均为 26–30px；顶栏宋体 18px 页签、去掉顶栏与工具行下的分隔线；右侧新增「待发送」入口（与侧栏底部共用 `PendingDrawerContext` 打开同一抽屉）；`formatBytes` 对齐原型（MB 恒一位小数，如 `18.4 MB`）。
+- 涉及 `frontend/src/features/assets/components/{AssetCanvas.tsx,AssetsToolbar.tsx}`、`model/assetDisplay.ts`、`services/assetApiService.ts`（`formatBytes`）、`shared/components/MenuSelect.tsx`（`iconOnly`）、`features/library/{LibraryHeaderTabs.tsx,library-tabs.css}`、`features/assets/hooks/usePendingDrawer.ts`（新增）、`app/AppShell.tsx`、`public/assets/paba-icons.svg`（补 `sort` / `send-box` / `star-fill`）、`styles/myassets/library-polish.css`。此前 `mya-v2` 仅迁移了顶栏、工具条与日期分组，卡片样式仍沿用旧版，并非被其他分支覆盖（已核对全部分支、git 不可达对象、构建产物与工作树快照）；审图截图夹具的资源示例数据同步为原型 30 项（含状态签、收藏、字体、引用与时间分布）。
+- 已通过 `npx tsc -b`、`npm run lint`（有警告，无新增）、`npm run build`；`node --test tests/*.test.mjs` 共 586 项，583 项已通过，失败 3 项与改动前一致（`real-modify.test.mjs` 两项、`source-skill-workflow.test.mjs` 一项）。已查验三主题 × 1440×900 / 1024×900 的「我的素材」等 13 屏截图（离线夹具，78 张，0 失败、0 阻断请求）；交互冒烟 6 项通过（顶栏待发送打开抽屉、排序菜单与切换、选择模式、点开详情、文件行文案）。
+- 未执行真实后端数据的截图核对；桌面安装包未更新，未发布。
+
+### 2026-12-18 · 工作台按第四轮 C 稿重排，项目、对话与搜索精修（源码与前端构建）
+
+- 工作台改为导航、中央播放器与通栏时间线、右侧对话。项目与交付操作在页头，逐帧、跳切、整片循环、静音及全屏随播放器。已核对且连续覆盖片长的主序列直接显示在缩略片带上。轨道不明时保留整片浏览，不推断镜头或可修改范围。详见[工作台决策](docs/decisions/2026-12-18-工作台C稿与真实轨道.md)。
+- 「我的创作」区分工程版本、制作状态和缺失数据，保留项目整行打开与进入对话的不同操作。对话中的帧引用与正文同行，成片信息在右栏内完整显示。技能、上下文和模型入口在窄栏下分配独立空间。设计依据见[四款应用研究](frontend/docs/design/四款桌面应用与创作体验-2026-12-18.md)。
+
+- 源码已改：新增 `app/QuickSearch.tsx`、`app/quickSearchModel.ts`、`app/ProjectThumb.tsx`，调整 `app/AppShell.tsx` 与 `app/styles/nav-tree.css`。Ctrl K 使用单一扁平序列与单一当前项：方向键跨项目与页面分组并循环，鼠标移动与键盘共用同一高亮，回车打开当前项而不是第一项；输入法合成中的回车与 Esc 不触发，Esc 关闭后焦点回到打开前的位置；空查询先列最近 4 个项目并保证页面入口在首屏内；弹窗高度固定，无结果、重开和 390px 窄窗可用；补充 combobox/listbox 语义、结果数播报和底部键位说明。检索范围文案改为「项目与页面」，不承诺搜索素材文件或工作流实例。
+- 侧栏最近创作改为 ul/li 内的真实按钮，显示真实封面（缺失或加载失败时统一回退为图标，不配图）、项目名、状态文字、时间，当前项带左侧标记；不再把合成文件数显示为版本数。时间统一为刚刚、N 分钟前、N 小时前、昨天、M/D，跨年带年份。
+- 已通过：`node --test tests/quick-search-model.test.mjs` 7/7；对改动文件单独运行 `oxlint` 退出码 0。
+- 已查验：隔离 vite（5191）加全部接口本地 stub 的 Playwright 无头 Chromium，亮色 1440×900 的空查询、「城市」、无结果、末行与侧栏，390×800 窄窗，暗色各截图并读图核对；键盘跨组与循环、悬停与键盘一致、输入法回车、合成中 Esc、Esc 回焦点、窄窗不溢出等断言通过。未读取真实后端或用户数据。
+- 已通过 `npx tsc -b`、`npm run lint`（有警告）与 `npm run build`（有大包提示）。全量 `node --test tests/*.test.mjs` 共 586 项，583 项已通过。失败与改动前 573/576 的三项相同，涉及 `real-modify.test.mjs` 两项场景修改和 `source-skill-workflow.test.mjs` 一项文件扩展名断言。
+- 已通过隔离 Chromium 的 39 项工作台检查。分栏与播放 9 项、主片带与时间线 14 项、版本及对比 6 项、连续切版 10 项。切版检查逐次比对四段取帧颜色。另核对 315px / 368px 输入区的长模型名和技能按钮命中位置。已查验三主题和不同窗口的关键截图，示例界面使用本地样片和模拟接口。
+- 已查验无轨道清单时的播放器提示，已通过「重新检测」与清除选区保留草稿的操作检查。另有一次 1160×740 完整对话的多行填充立即回读得到旧文本，独立复测连续三次已通过，原因未确认。
+- 未执行真实后端生成、文件导出、实体输入法及读屏验证。桌面安装仍为上一轮资源，未发布。
+
+### 2026-12-17 · v0.2.0 界面精修已同步至本机 Linux 桌面版
+
+- 已通过安装资源校验。上轮生产构建的 1,349 个文件与安装目录逐一匹配，原版另有完整备份。保留 386 个旧版按需加载资源，供更新时仍打开的窗口使用。桌面壳、随包后端及 v0.1.3 入口未更换。
+- 已通过隔离配置下的 Electron 启动与 12 个界面状态检查，已查验首页、工作流、三库、设置和三主题截图。风格封面 51/51 解码成功。详见[桌面更新与回滚说明](desktop/README.md)。
+- 已打开的窗口需保存工作后完全退出并重新启动。未执行真实模型生成、导出或其他平台验收，未公开发布。
+
+### 2026-12-16 · v0.2.0 集成后的界面精修（仅源码与前端构建）
+
+- 保留首页输入与动画分区、232/56px 导航、工作台分栏、工作流画布布局、三库浏览模式和全屏设置。调整项目行、导航反馈、对话状态、预览与时间线对比度、工作流结构缩略图、资源库页签及设置行。首次打开工作流按安全区取景，项目读取失败时不再显示首次创作引导。
+- 已通过 `frontend/` 下 `npx tsc -b`、`npm run lint` 和 `npm run build`。Lint 有警告，生产构建有大分块提示。全量 `node --test tests/*.test.mjs` 为 573/576，改动前为 571/574。增加的两项工作流缩略图测试已通过，三项失败与基线相同，详见 [前端开发进度](frontend/docs/dev/开发进度.md)。
+- 已通过 Chromium 生产构建回归，5 组视口与主题各 38 个检查点。已查验关键截图和几何数据，三库页签对齐，测试流程在两档窄窗均完整入画。使用隔离的接口数据和本地测试视频，未执行真实生成、后端联调和 Electron 安装验收。
+- 未替换本机桌面资源，未公开发布。下方安装记录对应精修前的集成版本。
+
+### 2026-12-16 · `v0.2.0` 独立版本隔离、两阶段生产前端视觉升级与桌面默认入口切换（外壳 / 232px 侧栏 / 三主题 / 首页 / 我的创作 / 工作台 / 工作流 / 资源库 / 设置）
+
+- 根因与目标：为在不破坏 `v0.1.3` 原工作区与原有版本安装的前提下交付新版界面，创建独立分支与隔离 worktree `feat/ui-v0.2.0`（版本升至 `0.2.0`），分两阶段完成 React 19 生产前端全站页面（第一阶段：外壳 / 首页 / 我的创作 / 工作台；第二阶段：工作流 / 资源库 / 设置弹窗）的真实迁移，并将本机桌面默认启动入口 `fengmotion` 切换至 `v0.2.0`（原 `v0.1.3` 保留于 `fengmotion-v0.1.3`）。
+- 源码已改（仅当前 `feat/ui-v0.2.0` 工作树，原工作区零改动）：
+  - **版本与桌面运行时隔离**：`frontend/package.json`、`desktop/package.json` 升至 `0.2.0`；`desktop/electron/main.ts` 支持 `FENGMOTION_APP_NAME` / `FENGMOTION_DESKTOP_NAME` 隔离单实例锁与 `userData`，默认启动背景色对齐 `#F2F1ED`。
+  - **第一阶段（三主题色板、232px 侧栏与核心三页）**：`frontend/index.html`、`features/settings/model/settings-model.ts`、`styles/{brand,theme-v3}.css`、`shared/navigation/views.ts`、`shared/icons/UiIcon.tsx`、`app/{App,AppShell,SidebarNav}.tsx`、`app/styles/{nav-tree,library-drawer}.css`、`features/assets/styles/pending-assets/footer-tools.css`、`features/home/styles/home-film/{hero,themes,brand-line}.css`、`features/project/styles/projects-home.css`、`features/chat/styles/conversation-layout.css`、`features/workbench/styles/workbench-a2/{tokens,themes}.css`。
+  - **第二阶段结构与交互全面集成（我的创作 / 工作流 / 资源库 / 全页设置）**：
+    - **我的创作**：`app/App.tsx` 与 `features/project/{ProjectsHome.tsx,styles/projects-home.css}` 将侧栏「我的创作」路由至全幅横向项目列表（`全部 / 草稿 / 时间线` 筛选、搜索、状态与编辑直达）；
+    - **工作流与画布编辑器**：`features/workflow/{Workflow.tsx,WorkflowEditor.tsx,components/editor/EditorCanvas.tsx}` 与对应样式将卡片网格改为 5 列横向状态行（`.wf-rows` / `.wf-row`）；编辑器默认收起左栏以 `+ 添加` 浮层胶囊展开浮动构建抽屉，并去掉底栏重复的「添加节点」；
+    - **资源库统一顶栏与三页重构**：新增共享 `features/library/{LibraryHeaderTabs.tsx,library-tabs.css}` 并在 `AppShell.tsx` 去掉阻断抽屉直达三页；`Assets` 将分类栏收进工具栏「范围」下拉浮层，改用按日期分组的无边框媒体画廊与独立横向音频条；`RefLibrary` / `RefFilmListView` / `RefActions` / `usePlayerNavigation` 默认提供浅色片单列表，点击影片或片段进入影院拉片态并提供「返回片单」；`FxLibrary` 接入统一顶栏、5 列海报墙并隐藏常规封面的 `仅封面` 角标；
+    - **全屏沉浸式设置页**：`features/settings/{SettingsScreen.tsx,styles/settings-refined.css,styles/settings/model-popover.css}` 通过 `createPortal(..., document.body)` 渲染全屏双栏设置页（48px 顶栏 `< 返回 | 设置 | 仅当前设备`、228px 四分组左栏导航、740px 居中内容区及模型浮层 `z-index: 210` 抬升）；
+    - **可收缩 56px 竖行图标导航栏**：`app/{AppShell.tsx,SidebarNav.tsx,styles/nav-tree.css}` 与 `features/assets/styles/pending-assets/footer-tools.css` 将抽屉收缩钮从整栏隐藏改为收缩成 56px 图标导航栏（仅 `wb-fullscreen-active` 工作台全屏时完全隐藏），顶部保留品牌图标并在悬停/聚焦靠近时切换为展开抽屉按钮，中部保留居中搜索与导航图标，最底部放置「待发送」图标（其上保留设置入口），并通过 Playwright 浅/深双主题收缩、悬停切换与复原校验。
+    - **首页输入框（HomeComposer）UI 与交互深度打磨**：升级 `features/home/hooks/useHomeMorphMenu.ts`（基于 LeiBox `MORPH`/`springEase` 的纯 GPU 合成零重排弹簧展开 + 150ms 退出收口保留挂载 + 视口上下边界自动翻转 `data-side`）；优化 `shared/components/MenuSelect.tsx`（新增 `alwaysShowValue`）与 `features/skills/{components/SkillPicker.tsx,styles/skill-picker.css}`（中性默认态 `[✦ 不用技能 ∨]` 不再误触发 `data-on`）；更新 `features/home/components/HomeComposer.tsx`（`Tab` 一键采纳示例、4 枚空态灵感胶囊、富媒体双行附件卡片、引擎横向双栏滑轨防重叠与 `+` 彩色徽标，保留内联发送门禁）及 `features/home/styles/home-film/{themes.css,brand-line.css,composer.css,engine-picker.css,tactile-workdir.css,composer-attach.css}`（Dark/Light/Tactile 三主题材质分层、聚焦微光倒角、工具栏幽灵→胶囊→实心发送 3 级层级）。
+- 已通过与实测状态：
+  - **已通过**：全部源码与样式收口后 `frontend/` 下 `npx tsc -b`、`npm run lint`、`npm run build` 退出码均为 0（改动文件零新增 Lint 警告）；8 组定向单测（`nav-owner` / `theme-contract` / `ux-settings-persistence` / `entry-navigation` / `workflow-editor` / `fx-display` / `skill-presets` / `r3-s45-labels`）75/75 全部通过；本次深度打磨收口后复测 `npx tsc -b`、`npm run lint`、`npm run build` 退出码 0，5 组定向单测（`f1-skill-kept` / `l2-skill-choice` / `j1-upload-purpose` / `j1-home-send-gate` / `theme-contract`）26/26 全部通过；`node scripts/verify-docs-sync.mjs --working-tree` 通过（此前全量 `node --test tests/*.test.mjs` 实测 571/574，3 项为基线 `HEAD` 既有失败，与本改动无关）。
+  - **已查验**：基于生产构建 `vite preview` 运行 11 场景 Playwright 无头 Chromium（1440×900）审校与 Dark / Light / Tactile 三主题 `HomeComposer` 多态实测（含空态、`Tab` 示例采纳、灵感胶囊填充、图片+视频双行附件卡片、`+` 菜单与引擎/模型双栏抽屉展开；工具栏 5 控件均对齐 `32px` 高度、`overflow=0`、`pageErrors=[]`）并逐张目视核验；同步 `dist/` 至 `~/.local/opt/fengmotion-desktop-v0.2.0/app/dist/` 后，通过隔离 `FENGMOTION_APP_NAME` + `xvfb-run` + `--ozone-platform=x11` 实机启动 Electron 并以 `FENGMOTION_SCREENSHOT` 核验首帧渲染正常；原 `v0.1.3` 安装目录与原仓库 `git status` 均未受影响。
+  - **未验证边界**：交互式鼠标拖拽建连、音频/视频文件上传与 Windows/macOS 跨平台打包未在桌面端手工点测。
+- 部署状态：**本机已安装并于默认桌面入口启用 `v0.2.0`（`~/.local/bin/fengmotion` / `fengmotion.desktop` 及 `~/.local/bin/fengmotion-v0.2.0` → `~/.local/opt/fengmotion-desktop-v0.2.0`，前后端配置隔离至 `~/.config/FengMotion-v0.2.0`）**，原 `v0.1.3` 保留于 `~/.local/bin/fengmotion-v0.1.3` 及备份 `~/.local/opt/fengmotion-desktop/app/dist.bak-v0.1.3-20261216`；未发布公开安装包。
 
 ### 2026-12-10 · 封装 `@fengmotion/kit` v2 可复用 80s 赛璐璐引擎 `cel80`、修复引号故事误抽/重复预渲与 `--stills` 缩放，完成两阶段英雄帧门禁实测（`v32`）
 

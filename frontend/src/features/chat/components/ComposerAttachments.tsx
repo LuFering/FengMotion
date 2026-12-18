@@ -20,7 +20,7 @@
 
 import { SpringDisclosure } from './SpringDisclosure'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { File01 } from '@untitledui/icons'
+import { FileKindIcon } from './FileKindIcon'
 import '@/features/chat/styles/components/composer-attachments.css'
 import { useState } from 'react'
 import { UploadPurposeSelect } from './UploadPurposeSelect'
@@ -150,7 +150,7 @@ export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProp
                   <FileIcon name={item.name} />
                 </span>
                 <span className="cat-file-text">
-                  <span className="cat-file-name">{stem(item.name)}</span>
+                  <span className="cat-file-name">{item.name}</span>
                   {item.purpose && !item.error && !uploading ? (
                     <UploadPurposeSelect name={item.name} mimeType={item.purpose.mimeType}
                                          purpose={item.purpose.value} onChange={item.purpose.onChange} />
@@ -205,11 +205,8 @@ export function ComposerAttachments({ items, onRemove }: ComposerAttachmentsProp
   )
 }
 
-/** 文件类型图标：文本类与普通文件区分（对齐原版 file-lines / file）。 */
 function FileIcon({ name }: { name: string }) {
-  return /\.(txt|md|markdown|csv|json|ya?ml|log)$/i.test(name)
-    ? <UiIcon icon={File01} size="md" />
-    : <UiIcon icon={File01} size="md" />
+  return <FileKindIcon name={name} size="md" />
 }
 
 export default ComposerAttachments

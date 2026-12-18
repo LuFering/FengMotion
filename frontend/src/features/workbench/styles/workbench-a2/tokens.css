@@ -9,14 +9,14 @@
 
 #pane-flow {
   /* ── A2 深黑主题令牌（§3 / §5 / §7）────────────────────── */
-  --bg: #000000;
-  --bg-glow: #000000;
+  --bg: #16171d;
+  --bg-glow: #16171d;
   /* 与 theme-v3.css 同值，但必须留在这里：workbench.css 引入的 bench-pass1.css
      晚于 theme-v3.css 加载，也在 #pane-flow 上定义 --line / --acc / --ok / --warn，
      靠本文件更晚加载把它压回 V3 值。删掉会让工作台深色描边、强调色、状态色变样 */
-  --line: rgba(255, 255, 255, .06);
+  --line: rgba(255, 255, 255, .07);
   --acc: #3B8CF8;
-  --stage-bg: #0a0b0e;
+  --stage-bg: #101116;
   --ph: #8AB4FF;
   --thumb: #edeef3;
 

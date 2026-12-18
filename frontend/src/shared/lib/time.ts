@@ -14,6 +14,21 @@ export function formatClock(seconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}${t === 0 ? '' : `.${t}`}`
 }
 
+export function formatRecentTime(iso: string, now = Date.now()): string {
+  const timestamp = Date.parse(iso)
+  if (!Number.isFinite(timestamp)) return ''
+  const minutes = Math.floor((now - timestamp) / 60000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} 小时前`
+  const date = new Date(timestamp)
+  const today = new Date(now)
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  if (timestamp >= yesterday.getTime()) return '昨天'
+  const monthDay = `${date.getMonth() + 1}/${date.getDate()}`
+  return date.getFullYear() === today.getFullYear() ? monthDay : `${date.getFullYear()}/${monthDay}`
+}
+
 /**
  * 起止范围：两端精度一致。任一端有小数时两端都写一位小数
  * （`0:03.4 – 0:08.0`，而不是 `0:03.4 – 0:08`），读起来才是同一把尺子。

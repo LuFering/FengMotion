@@ -2,7 +2,6 @@ import type * as React from 'react'
 import { SearchField } from '@/shared/components/SearchField'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { CATEGORY_IDS, categoryLabel, EXEC_IDS, execLabel, IMPL_IDS, implLabel, INPUT_IDS, inputLabel, COMPLEXITY_STEPS } from '@/features/fx/model/fxFilters'
-import { SwitchVertical01 } from '@untitledui/icons'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import type { Scope, SortKey } from '@/features/fx/model/fxLibraryStore'
 import type { FxCategory, FxTechnique, FxExecType, FxImpl, FxInputKind } from '@/features/fx/model/fxTechniques'
@@ -85,6 +84,22 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
           </button>
         ))}
       </nav>
+      <div className="fx-cmd-search">
+        <SearchField
+          inputRef={searchRef}
+          value={query}
+          onChange={setQuery}
+          placeholder="搜索名称、用途、风格"
+          ariaLabel="搜索技法"
+        />
+        {/* 检索降级时必须明说：不标注的话，用户会把字面匹配当成语义命中，
+            据此判断「库里只有这些」。这是库内最容易误导人的一处。 */}
+        {query.trim() && semanticNote?.degraded && (
+          <p className="fx-search-note" role="status">
+            语义检索未接入，以下按关键词字面匹配
+          </p>
+        )}
+      </div>
       {showFilters && <div className="fx-filterwrap">
         <button
           type="button"
@@ -93,7 +108,7 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
           data-on={filtersOpen || techCount > 0 ? '' : undefined}
           onClick={() => setFiltersOpen((v) => !v)}
         >
-          <UiIcon icon={SemIcons.sliders} size="sm" />
+          <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#filter" /></svg>
           筛选
           {techCount > 0 && <b className="fx-badge num">{techCount}</b>}
           <UiIcon icon={SemIcons.collapse} size="xs" className={filtersOpen ? 'fx-chev is-open' : 'fx-chev'} />
@@ -232,29 +247,13 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
       <span className="fx-spacer" />
       {(query.trim() || activeCount > 0) && <span className="fx-result-summary" role="status">找到 {visible.length} 项技法</span>}
 
-      <div className="fx-cmd-search">
-        <SearchField
-          inputRef={searchRef}
-          value={query}
-          onChange={setQuery}
-          placeholder="搜索技法名称或用途"
-          shortcutHint="/"
-          ariaLabel="搜索技法"
-        />
-        {/* 检索降级时必须明说：不标注的话，用户会把字面匹配当成语义命中，
-            据此判断「库里只有这些」。这是库内最容易误导人的一处。 */}
-        {query.trim() && semanticNote?.degraded && (
-          <p className="fx-search-note" role="status">
-            语义检索未接入，以下按关键词字面匹配
-          </p>
-        )}
-      </div>
+      <span className="fx-cap" title="本机可执行状态只认服务端 executionStatus = available"><span className="dot" aria-hidden="true" />未接入执行适配器</span>
       <MenuSelect
         label=""
         quiet
         align="end"
         ariaLabel="排序方式"
-        icon={<UiIcon icon={SwitchVertical01} size="xs" aria-hidden="true" />}
+        icon={<svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#sort" /></svg>}
         value={sort}
         options={sortOptions}
         onChange={(v) => setSort(v as SortKey)}

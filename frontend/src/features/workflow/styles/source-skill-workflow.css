@@ -13,7 +13,7 @@
   font-family: var(--font-sans);
 }
 .ssw *, .ssw *::before, .ssw *::after { box-sizing: border-box; }
-.wfl:has(> .ssw) { height: 100dvh; }
+.wfl:has(> .ssw) { height: 100%; }
 .ssw [hidden] { display: none !important; }
 
 /* 顶栏：完全对齐通用编辑器 .wfe-cmd */

@@ -79,6 +79,29 @@ test('structured preview resolves parent geometry without modifying lane nodes',
   assert.doesNotMatch(markup, /NaN|undefined/)
   assert.equal(JSON.stringify(g), before)
 })
+test('catalog previews include each visible node without mutating either workflow template', async () => {
+  const { createElement } = await import('react')
+  for (const template of [templates.promptFirstGraph('general'), templates.structuredGraph()]) {
+    const snapshot = structuredClone(template)
+    const markup = renderToStaticMarkup(createElement(Preview, { ...template, variant: 'strip' }))
+    const visibleNodes = template.nodes.filter((item) => item.type !== 'lane' && !item.hidden)
+    assert.equal((markup.match(/class="wf-sb"/g) ?? []).length, visibleNodes.length)
+    assert.equal((markup.match(/class="wf-sb-gate"/g) ?? []).length, visibleNodes.filter((item) => item.type === 'gate').length)
+    assert.doesNotMatch(markup, /NaN|undefined|Infinity/)
+    assert.deepEqual(template, snapshot)
+  }
+})
+test('catalog previews omit hidden branches and do not invent empty graph nodes', async () => {
+  const { createElement } = await import('react')
+  const nodes = [node('root', 'prompt'), node('visible', 'create'), { ...node('hidden', 'create'), hidden: true }]
+  const edges = [edge('live', 'root', 'visible'), edge('hidden', 'root', 'hidden')]
+  const markup = renderToStaticMarkup(createElement(Preview, { nodes, edges, variant: 'strip' }))
+  assert.equal((markup.match(/class="wf-sb-edge"/g) ?? []).length, 1)
+  assert.equal((markup.match(/class="wf-sb"/g) ?? []).length, 2)
+  const empty = renderToStaticMarkup(createElement(Preview, { nodes: [], edges: [], variant: 'strip' }))
+  assert.match(empty, /wf-graph-empty/)
+  assert.doesNotMatch(empty, /wf-sb-cell/)
+})
 test('layout is deterministic across repeated Strict Mode invocations and respects measured height', () => {
   const nodes = [{ id: 'a', height: 380 }, { id: 'b', height: 100 }, { id: 'c', height: 220 }]
   const before = JSON.stringify(nodes)

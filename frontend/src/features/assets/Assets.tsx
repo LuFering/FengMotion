@@ -10,7 +10,8 @@ import { AssetCanvas } from '@/features/assets/components/AssetCanvas'
 import { AssetsToolbar } from '@/features/assets/components/AssetsToolbar'
 import './styles/myassets/library.css'
 import './styles/myassets/library-polish.css'
-import { AssetsHeader } from '@/features/assets/components/AssetsHeader'
+import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
+import type { ViewId } from '@/shared/navigation/views'
 import { type NodeId, type ProjectOption, type TreeEntry, nodeLabel } from '@/features/assets/model/assetTree'
 import { useAssetActions } from '@/features/assets/hooks/useAssetActions'
 import { useAssetImport } from '@/features/assets/hooks/useAssetImport'
@@ -29,9 +30,18 @@ const NO_PROJECTS: ProjectOption[] = []
  * @param projects         项目列表（来自项目接口），用于「项目」分组与移至项目
  * @param currentProjectId 从项目里打开时的当前项目；默认就停在这个项目的分类上
  */
-export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
+export function Assets({
+  projects = NO_PROJECTS,
+  currentProjectId = null,
+  onSwitchLibrary,
+  onBack,
+  backLabel,
+}: {
   projects?: ProjectOption[]
   currentProjectId?: string | null
+  onSwitchLibrary?: (id: ViewId) => void
+  onBack?: () => void
+  backLabel?: string
 } = {}) {
   const [assets, setAssets] = useState<MyAsset[]>([])
   const [folders, setFolders] = useState<FolderRow[]>([])
@@ -45,7 +55,8 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
   const [node, setNode] = useState<NodeId>(() => (currentProjectId ? `proj:${currentProjectId}` : 'all'))
   const [typeFilter, setTypeFilter] = useState<MediaType | 'all'>('all')
   const [pop, setPop] = useState<'type' | 'sort' | null>(null)
-  const [orgOpen, setOrgOpen] = useState(() => window.innerWidth > 1100)
+  /* 对齐原型 shots/library.png：分类收进顶栏范围下拉弹层，默认不常驻占左栏宽度 */
+  const [orgOpen, setOrgOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [sortKey, setSortKey] = useState<SortKey>('recent')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
@@ -171,22 +182,6 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
   const scopeHint = importProjectId ? (importProjectId === currentProjectId ? '当前项目素材' : '项目素材') : '全局素材库'
   const countsState = loading ? 'loading' : loadError ? assets.length ? 'stale' : 'unknown' : 'ready'
 
-  const renderNav = (t: TreeEntry) => (
-    <button
-      key={t.id}
-      type="button"
-      className="mya-org-row"
-      data-on={node === t.id || undefined}
-      aria-pressed={node === t.id}
-      onClick={() => setNode(t.id)}
-    >
-      <Icon name={t.icon} />
-      <span className="mya-org-label">{t.label}</span>
-      {t.badge && <i className="mya-org-badge">{t.badge}</i>}
-      <em>{countsState === 'loading' || countsState === 'unknown' ? '—' : t.count}</em>
-    </button>
-  )
-
   const allVisibleSelected =
     visible.length > 0 && visible.every((a) => selected.has(a.id))
   const selectedIds = [...selected]
@@ -200,37 +195,81 @@ export function Assets({ projects = NO_PROJECTS, currentProjectId = null }: {
   }
 
   return (
-    <div className="mya mya-library" data-selecting={pickMode || selected.size > 0 || undefined}>
-      <AssetsHeader inputRef={inputRef} search={search} setSearch={setSearch} importing={importing} importTarget={importTarget} />
+    <div className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
+      <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
       <input ref={inputRef} type="file" multiple hidden disabled={importing} onChange={onPick} />
 
       <div className="mya-body">
-        {orgOpen && (
-          <AssetsOrgPanel
-            coreNodes={coreNodes}
-            countsState={countsState}
-            counts={counts}
-            createNewFolder={createNewFolder}
-            folders={folders}
-            node={node}
-            projectNodes={projectNodes}
-            removeExistingFolder={removeExistingFolder}
-            renameExistingFolder={renameExistingFolder}
-            renderNav={renderNav}
-            setNode={setNode}
-            setOrgOpen={setOrgOpen}
-            smartNodes={smartNodes}
-            sourceNodes={sourceNodes}
-            tagList={tagList}
-          />
-        )}
-
         <div className="mya-main">
-          <AssetsToolbar activeLabel={activeLabel} scopeHint={scopeHint} visibleCount={visible.length} typeCounts={typeCounts}
-            typeFilter={typeFilter} setTypeFilter={setTypeFilter} sortKey={sortKey} setSortKey={setSortKey}
-            viewMode={viewMode} setViewMode={setViewMode} orgOpen={orgOpen} toggleOrg={() => setOrgOpen(true)}
-            pickMode={pickMode} togglePick={pickMode ? exitPick : enterPick}
-            hasFilter={node !== 'all' || typeFilter !== 'all' || !!search.trim()} clearFilter={clearFilter} countsState={countsState} searching={!!search.trim()} />
+          <AssetsToolbar
+            activeLabel={activeLabel}
+            scopeHint={scopeHint}
+            totalCount={counts.all}
+            visibleCount={visible.length}
+            typeCounts={typeCounts}
+            typeFilter={typeFilter}
+            setTypeFilter={setTypeFilter}
+            sortKey={sortKey}
+            setSortKey={setSortKey}
+            viewMode={viewMode}
+            setViewMode={setViewMode}
+            orgOpen={orgOpen}
+            toggleOrg={() => setOrgOpen((v) => !v)}
+            pickMode={pickMode}
+            togglePick={pickMode ? exitPick : enterPick}
+            hasFilter={node !== 'all' || typeFilter !== 'all' || !!search.trim()}
+            clearFilter={clearFilter}
+            countsState={countsState}
+            searching={!!search.trim()}
+            search={search}
+            setSearch={setSearch}
+            importing={importing}
+            importTarget={importTarget}
+            onTriggerImport={() => inputRef.current?.click()}
+            orgSlot={
+              orgOpen ? (
+                <>
+                  <div className="mya-org-backdrop" onClick={() => setOrgOpen(false)} />
+                  <div className="mya-org-popover">
+                    <AssetsOrgPanel
+                      coreNodes={coreNodes}
+                      countsState={countsState}
+                      counts={counts}
+                      createNewFolder={createNewFolder}
+                      folders={folders}
+                      node={node}
+                      projectNodes={projectNodes}
+                      removeExistingFolder={removeExistingFolder}
+                      renameExistingFolder={renameExistingFolder}
+                      renderNav={(t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className="mya-org-row"
+                          data-on={node === t.id || undefined}
+                          aria-pressed={node === t.id}
+                          onClick={() => {
+                            setNode(t.id)
+                            setOrgOpen(false)
+                          }}
+                        >
+                          <Icon name={t.icon} />
+                          <span className="mya-org-label">{t.label}</span>
+                          {t.badge && <i className="mya-org-badge">{t.badge}</i>}
+                          <em>{countsState === 'loading' || countsState === 'unknown' ? '—' : t.count}</em>
+                        </button>
+                      )}
+                      setNode={setNode}
+                      setOrgOpen={setOrgOpen}
+                      smartNodes={smartNodes}
+                      sourceNodes={sourceNodes}
+                      tagList={tagList}
+                    />
+                  </div>
+                </>
+              ) : null
+            }
+          />
           {importState && <AssetImportStatus state={importState} importing={importing} folders={folders} projects={projects} onRetry={retryImport} onDismiss={dismissImport} />}
           {(pop || dockPop) && (
             <div

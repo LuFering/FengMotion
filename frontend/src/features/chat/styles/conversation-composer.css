@@ -58,8 +58,8 @@
 
 /* ── 运行中排队 / 插话（输入框上方一行）──────────────────── */
 .cv3-queue { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; font-size: 12px; line-height: 18px; color: var(--dim); }
-.cv3-queue-line { display: flex; align-items: center; gap: 10px; min-height: 24px; }
-.cv3-queue-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv3-queue-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 24px; }
+.cv3-queue-hint { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .cv3-queue-actions { margin-inline-start: auto; display: inline-flex; gap: 4px; flex: none; }
 .cv3-queue-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .cv3-queue-item {

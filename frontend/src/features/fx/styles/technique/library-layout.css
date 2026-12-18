@@ -34,7 +34,7 @@
 .fxlib .fx-content > .fx-secnav {
   position: sticky; top: 0; z-index: 8;
   margin: 0 -16px 16px; padding: 9px 12px;
-  background: var(--panel2);
+  background: var(--surf);
   border-bottom: 1px solid var(--line);
 }
 /* 有分区导航时段标题不再吸顶（导航已经告诉你在哪一段），只做段落分隔。
@@ -234,3 +234,138 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
 @media (prefers-reduced-motion: reduce) {
   .fxlib .fx-grid .fxc[data-pickmode][data-picked] .pk-check { animation: none; }
 }
+
+/* ── v0.2.0 资源库统一顶栏与 5 列海报墙（对齐原型 fx-1440.png） ── */
+.fxlib.fxlib-v2 {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 0;
+}
+.fxlib.fxlib-v2 .fx-panel {
+  flex: 1 1 auto;
+  padding: 0 8px;
+}
+.fxlib.fxlib-v2 .fx-cmd {
+  min-height: 44px;
+  padding: 10px 16px 6px;
+}
+.fxlib.fxlib-v2 .fx-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr));
+  gap: 20px 16px;
+}
+.fxlib.fxlib-v2 .fx-grid .fxc .fxc-preview-label[data-still] {
+  display: none;
+}
+/* 「导入来源」是本页主操作：与素材「导入」、参考片「导入参考片」同规格的品牌色实心按钮；
+   选择特效 / 生成预览保持次级文字按钮。0,5,0 压过 .fxlib .fx-cmd .fx-toolbtn 的透明底 */
+.fxlib.fxlib-v2 .fx-cmd .fx-toolbtn.fx-import-btn {
+  height: 32px; min-height: 32px; padding: 0 12px; gap: 6px; margin-left: 4px;
+  border-radius: 8px; background: var(--acc);
+  color: var(--acc-ink, var(--on-accent, #fff));
+  font-size: 13px; font-weight: 550;
+  transition: filter .14s;
+}
+.fxlib.fxlib-v2 .fx-cmd .fx-toolbtn.fx-import-btn:hover { background: var(--acc); color: var(--acc-ink, var(--on-accent, #fff)); filter: brightness(1.06); }
+.fxlib.fxlib-v2 .fx-cmd .fx-toolbtn.fx-import-btn .ui-icon { width: 14px; height: 14px; }
+/* 无封面占位：去掉 drawer-body.css 的斜线纹理（装饰性），保留浅底与「暂无预览 / 原因」文字，不画假封面 */
+.fxlib.fxlib-v2 .fx-grid .fxc-media-empty { background-image: none; }
+/* 搜索框与素材、参考片同宽；850px 以下仍按 page-chrome.css 占满一行 */
+@media (min-width: 851px) {
+  .fxlib.fxlib-v2 .fx-cmd-search { flex: 0 1 240px; max-width: 240px; }
+}
+
+
+/* ═══ 对齐资源库整合原型（fx-1440.png）：单行工具行 + 分段控件 + 26px 动作 ═══ */
+.fxlib.fxlib-v2 .fx-panel { padding: 0; }
+.fxlib.fxlib-v2 .fx-cmd {
+  flex-wrap: wrap; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 16px 8px 20px; border-bottom: 0;
+}
+.fxlib.fxlib-v2 .fx-cmd .fx-meta { display: contents; }
+.fxlib.fxlib-v2 .fx-cmd .fx-kinds,
+.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope {
+  order: 0; display: inline-flex; align-items: center; gap: 0;
+  height: 30px; padding: 2px; margin: 0; border-radius: 8px; width: auto;
+  background: var(--panel2); box-shadow: inset 0 0 0 1px var(--line);
+  overflow: visible;
+}
+.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind,
+.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button {
+  display: inline-flex; align-items: center; gap: 0; height: 26px; padding: 0 10px;
+  border-radius: 6px; border-bottom: 0; background: transparent; color: var(--tx2);
+  font-size: 12.5px; font-weight: 400; white-space: nowrap;
+}
+.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind em,
+.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button em { font-style: normal; margin-left: 4px; font-size: 11.5px; font-weight: 500; color: var(--tx3); }
+.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind:hover,
+.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button:hover { background: transparent; color: var(--tx); }
+.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind[data-on],
+.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button[data-on] {
+  background: var(--raised); color: var(--tx); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line2), 0 1px 2px rgb(23 23 27 / .06);
+}
+.fxlib.fxlib-v2 .fx-cmd .fx-cmd-search { order: 0; flex: 0 1 230px; width: 230px; min-width: 150px; max-width: 230px; margin: 0; }
+.fxlib.fxlib-v2 .fx-cmd .fx-cmd-search .fm-searchfield {
+  height: 28px; min-height: 28px; border-radius: 7px;
+  border-color: transparent; background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.fxlib.fxlib-v2 .fx-cmd .fx-cmd-search .fm-searchfield:focus-within { border-color: transparent; background: var(--raised); box-shadow: inset 0 0 0 1px var(--acc), 0 0 0 3px var(--sel); }
+.fxlib.fxlib-v2 .fx-cmd .fx-filterwrap { order: 0; }
+.fxlib.fxlib-v2 .fx-cmd .fx-meta .fx-toolbtn { height: 26px; min-height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: var(--tx2); font-size: 12px; font-weight: 500; gap: 6px; }
+.fxlib.fxlib-v2 .fx-cmd .fx-meta .fx-toolbtn:hover { background: var(--hover); color: var(--tx); }
+.fxlib.fxlib-v2 .fx-cmd .fx-meta .fx-toolbtn .ui-icon { width: 14px; height: 14px; }
+.fxlib.fxlib-v2 .fx-cmd .fx-meta .fx-chev { display: none; }
+.fxlib.fxlib-v2 .fx-cmd .fx-activechip { order: 0; }
+.fxlib.fxlib-v2 .fx-cmd .fx-spacer { order: 0; flex: 1 1 auto; }
+.fxlib.fxlib-v2 .fx-cmd .fx-result-summary { order: 0; }
+.fxlib.fxlib-v2 .fx-cmd .fx-cap { order: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--tx3); white-space: nowrap; }
+.fxlib.fxlib-v2 .fx-cmd .fx-cap .dot { width: 6px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--tx3) 55%, transparent); flex: none; }
+.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet { order: 0; height: 26px; padding: 0 9px; font-size: 12px; font-weight: 500; color: var(--tx2); gap: 6px; }
+.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet:hover { background: var(--hover); color: var(--tx); }
+.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet .fm-menubtn-value { color: inherit; font-weight: inherit; }
+.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet .fm-menubtn-chev { display: none; }
+.fxlib.fxlib-v2 .fx-cmd .fm-menubtn.is-quiet .ui-icon { width: 14px; height: 14px; }
+.fxlib.fxlib-v2 .fx-cmd .fx-cmd-actions { margin-left: 0; gap: 4px; }
+.fxlib.fxlib-v2 .fx-cmd .pk-btn.pk-btn { height: 26px; padding: 0 9px; gap: 6px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--tx2); }
+.fxlib.fxlib-v2 .fx-cmd .pk-btn.pk-btn:hover { background: var(--hover); color: var(--tx); }
+.fxlib.fxlib-v2 .fx-cmd .pk-btn.pk-btn[data-on] { background: var(--sel); color: var(--acc-tx); }
+.fxlib.fxlib-v2 .fx-cmd .fx-toolbtn.fx-import-btn {
+  height: 26px; min-height: 26px; padding: 0 9px; gap: 6px; margin-left: 0;
+  border-radius: 7px; background: transparent; box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--tx2); font-size: 12px; font-weight: 500;
+}
+.fxlib.fxlib-v2 .fx-cmd .fx-toolbtn.fx-import-btn:hover { background: var(--hover); color: var(--tx); filter: none; }
+.fxlib.fxlib-v2 .fx-cmd .fx-toolbtn.fx-import-btn .ui-icon { width: 14px; height: 14px; }
+
+/* 内容区：内边距与分区标题对齐原型（0 16 24 20；段标题宋体 15px + 数量 + 右侧蓝色「查看全部」） */
+.fxlib.fxlib-v2 .fx-content { padding: 2px 16px 24px 20px; }
+.fxlib.fxlib-v2 .fx-content:not([data-secnav]) .fx-group + .fx-group { margin-top: 22px; padding-top: 0; border-top: 0; }
+.fxlib.fxlib-v2 .fx-content:not([data-secnav]) .fx-group-head {
+  padding: 0 0 10px; align-items: baseline; gap: 8px;
+  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
+  font-size: 15px; font-weight: 600; letter-spacing: .02em; color: var(--tx);
+}
+.fxlib.fxlib-v2 .fx-content:not([data-secnav]) .fx-group-head em { font-family: var(--font-sans, inherit); font-size: 11px; font-weight: 400; color: color-mix(in srgb, var(--tx3) 55%, transparent); }
+.fxlib.fxlib-v2 .fx-group-head .fx-group-more {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 6px; border-radius: 7px;
+  font-family: var(--font-sans, inherit); font-size: 12px; font-weight: 400; color: var(--acc-tx);
+}
+.fxlib.fxlib-v2 .fx-group-head .fx-group-more:hover { background: transparent; color: var(--acc); }
+.fxlib.fxlib-v2 .fx-group-head .fx-group-more .ui-icon { width: 12px; height: 12px; flex: none; }
+.fxlib.fxlib-v2 .fx-grid { gap: 12px 10px; }
+/* 卡片：画面 16:9 圆角 8；副行贴画面（padding 6px 2px 0）；标题 12.5/500，副行 11px（原型 fxc-*） */
+.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-media { border-radius: 8px; }
+.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-body.fxc-body { padding: 6px 2px 0; gap: 0; min-height: 0; }
+.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-title { font-size: 12.5px; font-weight: 500; line-height: 1.5; letter-spacing: 0; }
+.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-intent,
+.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-orig { font-size: 11px; line-height: 1.5; margin-top: 0; }
+/* 收藏星：原型在画面左上 24×24，实心星为暖黄 #FFD66B；未收藏时只在悬停 / 聚焦显示 */
+.fxlib.fxlib-v2 .fx-grid .fxc .fxc-fav {
+  top: 6px; left: 6px; right: auto; width: 24px; height: 24px;
+  border-radius: 6px; background: rgb(18 18 22 / .4); color: #fff;
+}
+.fxlib.fxlib-v2 .fx-grid .fxc .fxc-fav[data-on] { color: #FFD66B; }
+.fxlib.fxlib-v2 .fx-grid .fxc .fxc-fav svg { width: 13px; height: 13px; }

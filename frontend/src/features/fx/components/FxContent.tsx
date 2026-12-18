@@ -10,7 +10,7 @@ import { Button } from '@/shared/ui/button'
 import { PickCheck } from '@/shared/pick-mode/PickModeUI'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Star01 } from '@untitledui/icons'
-import { categoryLabel, execLabel } from '@/features/fx/model/fxFilters'
+import { categoryLabel } from '@/features/fx/model/fxFilters'
 import { cardTitle, sectionLayout, shortIntent, sourceCategory, subcategoryOf } from '@/features/fx/model/fxDisplay'
 import { FX_KINDS, type FxKind } from '@/features/fx/model/fxTechniques'
 import { resolvePoster } from '@/features/fx/components/fxPoster'
@@ -62,7 +62,7 @@ export interface FxContentProps {
 }
 
 /** 技法库的主内容区：读取中/失败/空状态，以及技法卡片网格（悬停预览、收藏、加入待发送、拖拽与多选）。 */
-export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCatalog, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, onShowKind, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, uniformExec, visible, wallIds, workflowFor }: FxContentProps) {
+export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCatalog, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, onShowKind, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, visible, wallIds, workflowFor }: FxContentProps) {
   /* 悬停停留计时：停满 120ms 才把未生成的预览排进渲染队列，鼠标扫过一排卡片时不会每张都排 */
   const dwell = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (dwell.current) clearTimeout(dwell.current) }, [])
@@ -137,7 +137,8 @@ export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCa
                     {g.label}<em>{g.items.length}</em>
                     {overview && g.kind && onShowKind && (
                       <Button type="button" variant="ghost" size="xs" className="fx-group-more" onClick={() => onShowKind(g.kind!)}>
-                        查看全部 {g.label}
+                        查看全部{g.label}
+                        <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#chevron-right" /></svg>
                       </Button>
                     )}
                   </h2>}
@@ -186,7 +187,8 @@ export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCa
             const renderedSrc = previewFileUrl(previewItem?.file)
             const subCategory = sourceCategory(t)
             const intent = t.intent?.trim()
-            const heading = cardTitle(t, Boolean(groups))
+            /* 与原型 fxTitle 一致：卡片标题不按分类去前缀（原型在全部 / 分类页签都保留原名） */
+            const heading = cardTitle(t, false)
             return (
               <article
                 key={t.id}
@@ -303,12 +305,6 @@ export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCa
                   {heading.original
                     ? <span className="fxc-orig" title="中文名来自前端对照表，原名以来源为准">{heading.original}</span>
                     : intent && <p className="fxc-intent" title={intent}>{shortIntent(intent)}</p>}
-                  {(!uniformExec || t.inputLabels.length > 0) && (
-                    <div className="fxc-meta">
-                      {!uniformExec && <span>{execLabel(t.execType)}</span>}
-                      {t.inputLabels.length > 0 && <span className="fxc-inputs">{t.inputLabels.join(' / ')}</span>}
-                    </div>
-                  )}
                 </div>
               </article>
             )

@@ -32,6 +32,8 @@ export interface ServerVideo {
   segmentCount: number
   createdAt: string
   demo: boolean
+  /** 片单胶片条的抽帧图（可选）：有则显示 8 帧条带；没有时退回片段静帧。 */
+  frames?: string[]
 }
 
 /** 服务端单维分析值。 */

@@ -47,6 +47,10 @@ type BrowserWindowType = InstanceType<typeof BrowserWindow>
 /** 自定义协议名。用 fengmotion:// 而不占用 app://，避免与 Chromium 保留名冲突。 */
 const SCHEME = 'fengmotion'
 
+/** 支持通过环境变量隔离多版本桌面端（如 v0.2.0 独立 userData 与单实例锁）。 */
+const APP_NAME = process.env.FENGMOTION_APP_NAME || 'FengMotion'
+const DESKTOP_NAME = process.env.FENGMOTION_DESKTOP_NAME || 'fengmotion.desktop'
+
 /**
  * 后端基址。
  *
@@ -150,8 +154,8 @@ function createWindow(): BrowserWindowType {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    backgroundColor: '#26262b', // 与 html[data-theme=dark] 的 --bg 一致，避免白闪
-    title: 'FengMotion · 创作空间',
+    backgroundColor: '#F2F1ED', // 与新版默认暖纸浅色主题的 --bg 一致，避免启动黑闪
+    title: `${APP_NAME} · 创作空间`,
     ...(icon ? { icon } : {}),
     // 双保险：即使有应用菜单，也让它默认隐藏（按 Alt 才出现）
     autoHideMenuBar: true,
@@ -229,7 +233,7 @@ function createWindow(): BrowserWindowType {
  * 结果是本应用和其他所有 Electron 应用共享同一份 localStorage，
  * 主题/设置会被串味（已实际观察到：设置被外部值覆盖成浅色）。
  */
-app.setName('FengMotion')
+app.setName(APP_NAME)
 
 /**
  * Linux 上窗口与 .desktop 的关联靠这个，不是靠 BrowserWindow 的 icon。
@@ -244,7 +248,7 @@ app.setName('FengMotion')
  *
  * 注意：app_id 取的是去掉 .desktop 后缀的部分，即 "fengmotion"。
  */
-app.setDesktopName('fengmotion.desktop')
+app.setDesktopName(DESKTOP_NAME)
 
 /* 验收用调试端口：Electron 会把未知命令行参数当成应用参数（实测报 bad option），
    所以走环境变量而不是 argv。默认关闭，只在内测/自动化时设

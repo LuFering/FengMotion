@@ -90,11 +90,9 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
   const [dirty, setDirty] = useState(false)
   const [runNotice, setRunNotice] = useState('')
   const [leftTab, setLeftTab] = useState<'stages' | 'nodes' | 'pending'>(initial?.path === 'structured' ? 'stages' : 'nodes')
-  /* 节点库：空画布要靠它起步，照常打开；已有节点的流程默认收起，按你上次手动的开关来（打磨方案 §5 第 3 条）。
-     窄窗自动收起不算手动，不记。 */
+  /* 节点库默认收起（对齐原型 editor-1440.png：默认居中看清画布，点左上「+ 添加」展开左侧节点浮层） */
   const [panelOpen, setPanelOpen] = useState(() => {
     if (window.innerWidth < 760) return false
-    if (!initial?.nodes.length) return true
     try { return localStorage.getItem(PANEL_OPEN_KEY) === '1' } catch { return false }
   })
   const setPanelOpenByUser = (next: boolean | ((prev: boolean) => boolean)) => {

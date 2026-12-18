@@ -69,6 +69,7 @@ export function SidebarNav({
               aria-label={inLibrary
                 ? `资源库：当前在${LIBRARY_VIEWS.find((v) => v.id === current)?.label ?? ''}；${LIBRARY_VIEWS.map((v) => v.label).join('、')}`
                 : `资源库：${LIBRARY_VIEWS.map((v) => v.label).join('、')}`}
+              title="资源库"
               onClick={onOpenLibrary}
             >
               <NavGlyph name={node.icon} />
@@ -108,6 +109,7 @@ export function SidebarNav({
             href={`#${node.id}`}
             className="nav-leaf"
             aria-current={owner === node.id ? 'page' : undefined}
+            title={node.label}
             onClick={(e) => { e.preventDefault(); onNavigate(node.id as ViewId) }}
           >
             <NavGlyph name={node.icon} />
@@ -119,33 +121,50 @@ export function SidebarNav({
   )
 }
 
-/** 侧栏底部：待发送 + 设置入口（paba 的 .hm-sidebar-bottom）*/
+/** 侧栏底部：返回创作（可选）+ 单行（待发送 + 设置 + 头像） */
 export function SidebarFooter({
   onOpenSettings, pendingSlot, returnToCreation,
 }: {
   onOpenSettings: () => void
-  /** 「待发送」入口：放在底部工具区最上面 ——
-   *  它是常驻功能入口，和设置一样属于"随时要用"的一类，
-   *  不该混在页面导航（首页/工作流/素材库…）里。 */
   pendingSlot?: ReactNode
   returnToCreation?: { label: string; onReturn: () => void }
 }) {
   return (
     <div className="hm-sidebar-bottom">
-      {returnToCreation && <Tooltip>
-        <TooltipTrigger asChild>
-          <Button variant="ghost" className="nav-parent nav-return" onClick={returnToCreation.onReturn}
-            aria-label={`返回创作：${returnToCreation.label}`}>
-            <UiIcon icon={ArrowLeft} size="lg" /><span className="hm-nav-text">返回创作</span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="right" sideOffset={12}>返回 {returnToCreation.label}</TooltipContent>
-      </Tooltip>}
-      {pendingSlot}
-      <button type="button" className="nav-parent" onClick={onOpenSettings}>
-        <NavGlyph name="settings" />
-        <span className="hm-nav-text">设置</span>
-      </button>
+      {returnToCreation && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" className="nav-parent nav-return" onClick={returnToCreation.onReturn}
+              aria-label={`返回创作：${returnToCreation.label}`}>
+              <UiIcon icon={ArrowLeft} size="sm" /><span className="hm-nav-text">返回创作</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="right" sideOffset={12}>返回 {returnToCreation.label}</TooltipContent>
+        </Tooltip>
+      )}
+      <div className="hm-rail-foot-row">
+        {pendingSlot}
+        <Button
+          variant="ghost"
+          type="button"
+          className="hm-rail-gear"
+          aria-label="设置"
+          title="设置"
+          onClick={onOpenSettings}
+        >
+          <NavGlyph name="settings" />
+        </Button>
+        <Button
+          variant="ghost"
+          type="button"
+          className="hm-rail-avatar"
+          aria-label="应用设置与版本信息（v0.2.0）"
+          title="FengMotion v0.2.0"
+          onClick={onOpenSettings}
+        >
+          L
+        </Button>
+      </div>
     </div>
   )
 }

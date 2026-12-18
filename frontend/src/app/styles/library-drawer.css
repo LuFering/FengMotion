@@ -16,10 +16,18 @@
   flex-direction: column;
   padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surf);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--fg) 14%, transparent), 0 2px 6px color-mix(in srgb, var(--fg) 7%, transparent);
+  box-shadow: 0 0 0 1px var(--line), 0 12px 36px rgba(23, 23, 27, 0.14);
   animation: libd-pop .16s cubic-bezier(.22, 1, .36, 1) both;
+}
+html[data-theme="dark"] .libd {
+  border-color: var(--line2);
+  box-shadow: 0 0 0 1px var(--line2), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="tactile"] .libd {
+  border: 1.5px solid var(--line2);
+  box-shadow: 4px 4px 0 #22231f;
 }
 @keyframes libd-pop {
   from { opacity: 0; transform: translateX(-4px) scale(.98); }
@@ -107,27 +115,23 @@
 html[data-theme="tactile"] .libd-item-cur { color: var(--acc-tx); }
 
 /* ═══ 侧栏里的「资源库」与「社区」 ═══════════════════════════════ */
-/* 库入口：当前在任一库内时高亮；收起态只显示图标 */
+/* 库入口：当前在任一库内时高亮 */
 .nav-library { position: relative; }
 
-/* 收起态下，把当前库名字收起来（68px 放不下） */
-.nav-library-cur { display: none; }
-body.hm-nav-expanded .nav-library-cur {
+.nav-library-cur {
   display: block;
   margin-left: auto;
-  padding: 0 6px;
-  font-size: 10.5px;
+  padding: 0 4px;
+  font-size: 11px;
   font-weight: 500;
-  color: var(--acc-fg, var(--acc));
-  opacity: .85;
+  color: var(--acc-tx, var(--acc));
+  opacity: .9;
   white-space: nowrap;
 }
 
 /* 占位项：降一档透明度，悬停不提亮，明确"还不能用" */
 .nav-placeholder { position: relative; cursor: default; }
-/* 选择器要压过 nav-tree.css 收起态的 `body.studio-shell:not(.hm-nav-expanded) .nav-leaf .hm-nav-text { opacity: 1 }`
-   （同权重，本文件加载更晚）；导航图标实际是 svg.ico，不是 .ui-icon。原来这条一直没生效。 */
-body.studio-shell .nav-leaf.nav-placeholder :is(.ico, .ui-icon, .hm-nav-text) { opacity: .55; }
+body.studio-shell .nav-leaf.nav-placeholder :is(.ico, .ui-icon, .hm-nav-text) { opacity: .5; }
 .nav-soon-tag {
   position: absolute;
   right: 8px;
@@ -135,8 +139,6 @@ body.studio-shell .nav-leaf.nav-placeholder :is(.ico, .ui-icon, .hm-nav-text) { 
   transform: translateY(-50%);
   font-size: 10.5px;
   color: var(--dim);
-  opacity: .8;
+  opacity: .75;
   pointer-events: none;
 }
-/* 收起态图标轨放不下角标：只留灰显图标，状态由 title / aria-label「（规划中）」给出 */
-body:not(.hm-nav-expanded) .nav-soon-tag { display: none; }

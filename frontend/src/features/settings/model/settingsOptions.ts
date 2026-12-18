@@ -1,10 +1,10 @@
 import { type ThemeId, type WallpaperId, type WallpaperScope } from '@/features/settings/model/settings-model'
 
 /** 主题样片的三条色带 = 各主题的 bg / surf / acc（设计常量，与 brand.css 一致） */
-export const THEMES: Array<{ id: ThemeId; label: string; desc: string }> = [
-  { id: 'dark', label: '深色', desc: '默认' },
-  { id: 'light', label: '浅色', desc: '' },
-  { id: 'tactile', label: '纸感', desc: '' },
+export const THEMES: Array<{ id: ThemeId; label: string }> = [
+  { id: 'dark', label: '深色' },
+  { id: 'light', label: '浅色' },
+  { id: 'tactile', label: '纸感' },
 ]
 
 /** 壁纸候选：id 与 wallpaper.css 的 data-wall 一一对应 */

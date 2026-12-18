@@ -60,7 +60,7 @@ export interface AiMessageBlockProps {
   /** 回复没存进会话时的补存入口 */
   saveRetry?: (() => void) | null
   retryLastRound?: () => void
-  /** 提问表单的作答出口；不传时表单只读（工作台左栏） */
+  /** 提问表单的作答出口；不传时表单只读（工作台对话） */
   send?: (text: string) => void
   /**
    * 紧跟在这条回复后面的用户消息原文；没有为 null。
@@ -71,7 +71,7 @@ export interface AiMessageBlockProps {
   extra?: ReactNode
   /** 回复左侧的头像（工作台用 EyeTracker；对话页不传） */
   avatar?: ReactNode
-  /** 运行中过程画面的尺寸：对话页 full，工作台左栏 compact */
+  /** 运行中过程画面的尺寸：对话页 full，工作台对话 compact */
   runVariant?: 'full' | 'compact'
   /** 创作任务实时活跃动作（正在思考 / 正在调用工具）；排队或渲染阶段优先显示后端粗阶段 */
   livePhase?: AgentPhase | null
@@ -287,7 +287,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
       {creationRunning && turn ? (
         <>
           {/* 过程画面在前、状态计时在后（对照 T3 的底部「Working for 1m 3s」）：停止键在输入框里，这里不再放第二个 */}
-          {/* 工作台左栏不再放过程缩略图：同一张帧已铺在右侧画面区 */}
+          {/* 工作台对话不再放过程缩略图：同一张帧已铺在画面区 */}
           <CreationRunPanel projectId={projectId} turn={turn} variant={runVariant} showFrame={runVariant !== 'compact'} />
           <div className="cv3-turn-run" data-queued={turn.queued || undefined}>
             {(() => {
@@ -316,8 +316,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
       {/* 方向样帧（只提问的轮次才有）：点一张 = 回复「用这个方向」 */}
       {sketchList?.length && !creationRunning ? (
         runVariant === 'compact'
-          /* 工作台左栏：大图已在右侧画面区，这里只留一行引用，不重复放一张挤在窄栏里的小图 */
-          ? <p className="cv3-sketch-ref">{chosenSketch ? '✓ 已选样图' : '样图在右侧画面'} · {sketchList.map((s) => s.label).join('、')}</p>
+          ? <p className="cv3-sketch-ref">{chosenSketch ? '✓ 已选样图' : '在画面区查看样图'} · {sketchList.map((s) => s.label).join('、')}</p>
           : <SketchCards projectId={projectId} requestId={sketchRequestId} sketches={sketchList}
                          interactive={!pending && isLast && Boolean(send) && !formAnswered}
                          chosenId={chosenSketch} onChoose={(msg) => send?.(msg)} />

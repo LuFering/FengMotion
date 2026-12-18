@@ -236,7 +236,10 @@ function WorkflowHome(props: {
   return (
     <section className="wf-library" aria-label="工作流首页">
       <header className="wf-library-header">
-        <h1>工作流</h1>
+        <div className="wf-library-title">
+          <h1>工作流</h1>
+          <span className="wf-library-count num">{props.workflows.length} 条</span>
+        </div>
         <div className="wf-library-actions">
           <button className="wf-secondary" type="button" onClick={props.onOpenPresets}><UiIcon icon={Download01} size="sm" />从 GitHub 导入</button>
           <button className="wf-primary" type="button" onClick={props.onCreate}><UiIcon icon={SemIcons.plus} size="sm" />新建工作流</button>
@@ -245,10 +248,10 @@ function WorkflowHome(props: {
       <div className="wf-library-tools">
         <div className="wf-view-tabs" aria-label="工作流分类">
           <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部 <span>{props.workflows.length}</span></button>
-          {skillCount > 0 && <button type="button" aria-pressed={filter === 'skill'} onClick={() => setFilter('skill')}>技能流程 <span>{skillCount}</span></button>}
+          {skillCount > 0 && <button type="button" aria-pressed={filter === 'skill'} onClick={() => setFilter('skill')}>技能步骤 <span>{skillCount}</span></button>}
           <button type="button" aria-pressed={filter === 'used'} onClick={() => setFilter('used')}>最近使用</button>
         </div>
-        <div className="wf-library-search"><SearchField value={query} onChange={setQuery} onClear={() => setQuery('')} placeholder="搜索工作流" ariaLabel="搜索工作流" /></div>
+        <div className="wf-library-search"><SearchField value={query} onChange={setQuery} onClear={() => setQuery('')} placeholder="搜索名称、需求、项目" ariaLabel="搜索工作流" /></div>
         <MenuSelect className="wf-sort" label="" quiet align="end" ariaLabel="排序" value={sort} onChange={setSort}
           options={[{ value: 'updated', label: '最近编辑' }, { value: 'name', label: '名称排序' }]} />
       </div>
@@ -262,7 +265,7 @@ function WorkflowHome(props: {
               : <EmptyState icon="workflow" title="创建你的第一条工作流" action={{ label: '新建工作流', onClick: props.onCreate }} secondary={{ label: '从 GitHub 导入', onClick: props.onOpenPresets }} />}
         </div>
       ) : (
-        <div className="wf-library-grid">
+        <ul className="wf-rows">
           {filtered.map((w) => {
             const last = recentById.get(w.id)
             const isSkillSteps = w.sourceGraphMode === 'steps-v1'
@@ -280,10 +283,15 @@ function WorkflowHome(props: {
             const skillBadge = liveSummary ? summaryBadge(liveSummary) : null
             const runState = skillBadge
               ? skillBadge.s
-              : last ? (last.status === 'completed' ? 'done' : last.status === 'failed' ? 'failed' : last.status === 'running' ? 'running' : last.status === 'awaiting_info' ? 'waiting' : 'idle') : null
+              : last ? (last.status === 'completed' ? 'done' : last.status === 'failed' ? 'failed' : last.status === 'running' ? 'running' : last.status === 'awaiting_info' ? 'waiting' : 'idle') : 'idle'
             const runLabel = skillBadge
               ? skillBadge.text
-              : last ? `${last.demo ? '演示 · ' : ''}${RUN_STATUS_TXT[last.status] ?? last.status}` : null
+              : last ? `${last.demo ? '演示 · ' : ''}${RUN_STATUS_TXT[last.status] ?? last.status}` : '还没运行'
+            const stateSub = isSkillSteps && liveSummary
+              ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步${checkpointCount > 0 ? ` · ${checkpointCount} 确认点` : ''}`
+              : last
+                ? (w.projectId ? '查看运行记录' : '演示记录')
+                : '未关联也可演示'
 
             const projectLabel = w.projectId ? workflowProjectLabel(w.projectId, projects.list, projects.loading, Boolean(projects.error)) : '未关联项目'
             const livePreview = liveSummary?.latestPreviewArtifact
@@ -293,62 +301,70 @@ function WorkflowHome(props: {
                 }
               : null
             const poster = livePreview ?? posterById.get(w.id) ?? null
-            const kind = isSkillSteps ? '技能流程' : w.path === 'structured' ? '分阶段' : '自由创作'
+            const kind = isSkillSteps
+              ? `技能步骤${w.sourceSkillId ? ` · ${w.sourceSkillId}` : ''}`
+              : w.path === 'structured'
+                ? '分阶段评估'
+                : w.skillPresetMeta?.sourceRepo
+                  ? `自由创作 · ${w.skillPresetMeta.sourceRepo}`
+                  : '自由创作'
             const stamp = stampOf(w)
             const sameMinute = (minuteCount.get(`${displayWorkflowName(w.name)}|${fmtTime(stamp)}`) ?? 0) > 1
             const progressRatio = liveSummary && liveSummary.stepsTotal > 0 ? liveSummary.completedCount / liveSummary.stepsTotal : 0
-            const metaTooltip = [kind, `${count} ${isSkillSteps ? '步' : '个节点'}`, `v${w.revision}`, ...(w.skillPresetMeta ? [`来自 GitHub：${w.skillPresetMeta.sourceRepo}`] : [])].join(' · ')
+            const briefText = brief || (isSkillSteps && checkpointCount > 0 ? `共 ${count} 步，含 ${checkpointCount} 个确认点` : count > 0 ? '还没有填写创作需求' : '还没有节点，打开后从节点库添加')
 
             return (
-              <article className="wf-library-card" key={w.id} data-poster={poster ? '' : undefined} data-kind={isSkillSteps ? 'skill' : w.path}>
-                <div className="wf-card-stage" aria-hidden="true">
-                  {poster && (
-                    poster.kind === 'image'
-                      ? <img className="wf-card-poster" src={poster.url} alt="" loading="lazy" />
-                      : <video className="wf-card-poster" src={`${poster.url}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} />
-                  )}
-                  <div className="wf-card-graph">
-                    <WorkflowGraphPreview nodes={w.nodes} edges={w.edges} stepStatuses={liveSummary?.steps} />
-                  </div>
+              <li className="wf-row" key={w.id} data-kind={isSkillSteps ? 'skill' : w.path}>
+                <button type="button" className="wf-row-hit" onClick={() => props.onOpen(w.id)} aria-label={`打开工作流：${displayWorkflowName(w.name)}`} />
+
+                <div className="wf-row-main">
+                  <span className="wf-row-kicker" data-skill={isSkillSteps || undefined}>{kind}<span className="wf-row-kicker-proj"> · {projectLabel}</span></span>
+                  <h3 className="wf-row-name" title={w.name}>{displayWorkflowName(w.name)}</h3>
+                  <p className="wf-row-brief" data-empty={!brief || undefined} title={briefText}>{briefText}</p>
                 </div>
-                <button type="button" className="wf-card-hit" onClick={() => props.onOpen(w.id)} aria-label={`打开工作流：${displayWorkflowName(w.name)}`} />
-                {runLabel && runState && (
-                  <span className="wf-card-run" data-s={runState}><i className="fm-dot" data-s={runState} />{runLabel}</span>
-                )}
-                <div className="wf-card-actions" data-confirming={deleting === w.id || undefined}>
-                  <button type="button" title="复制工作流" aria-label={`复制 ${w.name}`} onClick={() => { try { workflowService.duplicateWorkflow(w.id); props.onChanged(); setNotice(''); toast('已复制工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '复制失败，请重试。') } }}><UiIcon icon={SemIcons.copy} size="sm" /></button>
-                  <button type="button" title="删除工作流" aria-label={`删除 ${w.name}`} onClick={() => setDeleting(deleting === w.id ? null : w.id)}><UiIcon icon={SemIcons.trash} size="sm" /></button>
-                </div>
-                <div className="wf-card-body">
-                  <div className="wf-card-titlerow">
-                    <h3 className="wf-card-name" title={w.name}>{displayWorkflowName(w.name)}</h3>
-                    <span className="wf-card-kind" data-skill={isSkillSteps || undefined}>{kind}</span>
+
+                <div className="wf-row-strip" aria-hidden="true">
+                  <div className="wf-row-thumb" data-poster={poster ? '' : undefined} data-empty={(!poster && !w.nodes.length) || undefined}>
+                    {poster ? (
+                      poster.kind === 'image'
+                        ? <img className="wf-row-poster" src={poster.url} alt="" loading="lazy" />
+                        : <video className="wf-row-poster" src={`${poster.url}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} />
+                    ) : w.nodes.length > 0 ? (
+                      <WorkflowGraphPreview nodes={w.nodes} edges={w.edges} stepStatuses={liveSummary?.steps} variant="strip" />
+                    ) : (
+                      <span className="wf-row-blank">空白画布</span>
+                    )}
                   </div>
-                  <p className="wf-card-brief" data-empty={!brief || undefined} title={brief || undefined}>
-                    {brief || (isSkillSteps && checkpointCount > 0 ? `共 ${count} 步，含 ${checkpointCount} 个确认点` : w.projectId ? '按当前画布结构执行' : '未填写说明 · 可直接打开编辑或演示')}
-                  </p>
                   {isSkillSteps && (
-                    <div className="wf-card-progress" aria-label={liveSummary ? `已完成 ${liveSummary.completedCount} / ${liveSummary.stepsTotal} 步` : `${count} 个步骤`}>
-                      <span className="wf-card-progress-bar" aria-hidden="true">
+                    <span className="wf-row-progress">
+                      <span className="wf-card-progress-bar">
                         <i style={{ width: `${Math.round(progressRatio * 100)}%` }} data-done={progressRatio === 1 || undefined} />
                       </span>
-                      <span className="num">
-                        {liveSummary ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步` : `${count} 步`}
-                        {checkpointCount > 0 ? ` · ${checkpointCount} 确认点` : ''}
-                      </span>
-                    </div>
+                      <span className="num">{liveSummary ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步` : `${count} 步`}</span>
+                    </span>
                   )}
-                  <div className="wf-card-foot">
-                    <span className="wf-card-project" data-linked={!!w.projectId || undefined} title={projectLabel}>
-                      <UiIcon icon={SemIcons.folder} size="xs" /><span>{projectLabel}</span>
-                    </span>
-                    <span className="wf-card-meta-right" title={metaTooltip}>
-                      <span className="num">{isSkillSteps ? `v${w.revision}` : `v${w.revision} · ${count} 节点`}</span>
-                      <span className="wf-card-sep" aria-hidden="true">·</span>
-                      <time dateTime={stamp} title={`${last ? '运行于' : '编辑于'} ${new Date(stamp).toLocaleString('zh-CN')}`}>{fmtTime(stamp, sameMinute)}</time>
-                    </span>
-                  </div>
                 </div>
+
+                <div className="wf-row-state" data-s={runState}>
+                  <span><i className="fm-dot" data-s={runState} />{runLabel}</span>
+                  <small>{stateSub}</small>
+                </div>
+
+                <div className="wf-row-ctx">
+                  <span className="wf-row-proj" data-linked={!!w.projectId || undefined} title={projectLabel}>
+                    <UiIcon icon={SemIcons.folder} size="xs" /><span>{projectLabel}</span>
+                  </span>
+                  <small className="num">
+                    v{w.revision} · {count} {isSkillSteps ? '步' : '节点'} · {fmtTime(stamp, sameMinute)}
+                  </small>
+                </div>
+
+                <div className="wf-row-acts" data-confirming={deleting === w.id || undefined}>
+                  <button type="button" className="wf-row-open" onClick={() => props.onOpen(w.id)}>打开编辑</button>
+                  <button type="button" className="wf-row-ico" title="复制工作流" aria-label={`复制 ${w.name}`} onClick={() => { try { workflowService.duplicateWorkflow(w.id); props.onChanged(); setNotice(''); toast('已复制工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '复制失败，请重试。') } }}><UiIcon icon={SemIcons.copy} size="sm" /></button>
+                  <button type="button" className="wf-row-ico" title="删除工作流" aria-label={`删除 ${w.name}`} onClick={() => setDeleting(deleting === w.id ? null : w.id)}><UiIcon icon={SemIcons.trash} size="sm" /></button>
+                </div>
+
                 {deleting === w.id && (
                   <div className="wf-delete-confirm">
                     <p>删除「{displayWorkflowName(w.name)}」？此操作不可撤销。</p>
@@ -358,10 +374,10 @@ function WorkflowHome(props: {
                     </div>
                   </div>
                 )}
-              </article>
+              </li>
             )
           })}
-        </div>
+        </ul>
       )}
     </section>
   )

@@ -1,7 +1,7 @@
 import type * as React from 'react'
 import { defForNode, pfDefaultParams, GATE_DEFS, STRUCTURED_STAGES } from '@/features/workflow/model/workflowTemplates'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Menu01, ReverseLeft, ReverseRight, Grid01, ChevronLeft, Minus, Maximize01, Dataflow04 } from '@untitledui/icons'
+import { ReverseLeft, ReverseRight, Grid01, ChevronLeft, Minus, Maximize01, Dataflow04 } from '@untitledui/icons'
 import { canvasLayout } from '@/features/workflow/model/graphLayout'
 import { ReactFlow, Background, BackgroundVariant, type Edge, type ReactFlowInstance, type Node } from '@xyflow/react'
 import { nodeTypes, ConnectMenuView } from '@/features/workflow/components/WorkflowNodes'
@@ -85,12 +85,21 @@ export function EditorCanvas({ activeStage, addNode, compact, linking, connectCa
           if (window.innerWidth < 1000) setPanelOpen(false)
         } catch { setRunNotice('无法添加该节点，请从节点库重试。') }
       }}>
-      {!panelOpen && <button type="button" className="wfe-panel-reopen" onClick={() => setPanelOpen(true)} title="展开侧栏" aria-label="展开工作流侧栏"><UiIcon icon={Menu01} size="md" /></button>}
+      {!panelOpen && (
+        <button
+          type="button"
+          className="wfe-panel-reopen"
+          onClick={() => { setPanelOpen(true); setLeftTab(isStructured ? 'stages' : 'nodes') }}
+          title="添加节点或资源（/）"
+          aria-label="添加节点"
+        >
+          <UiIcon icon={SemIcons.plus} size="sm" />
+          <span>添加</span>
+        </button>
+      )}
       {isStructured && activeStage !== null && <div className="wfe-stage-context"><span>阶段 {String(activeStage + 1).padStart(2, '0')} / 08</span><h2>{STRUCTURED_STAGES[activeStage].label}</h2><p>{STRUCTURED_STAGES[activeStage].question}</p><div><button type="button" aria-label="上个阶段" disabled={activeStage === 0} onClick={() => focusStage(activeStage - 1)}><UiIcon icon={ChevronLeft} size="sm" /></button><button type="button" aria-label="下个阶段" disabled={activeStage === 7} onClick={() => focusStage(activeStage + 1)}><UiIcon icon={SemIcons.expand} size="sm" /></button></div></div>}
-      {/* 画布工具集中在底部一条：添加 · 撤销重做 · 整理 · 缩放 · 适应。快捷键表在顶栏「更多」里，不常驻提示。 */}
+      {/* 画布工具集中在底部一条（对齐原型 editor-1440.png）：撤销重做 · 整理 · 缩放 · 适应 */}
       <div className="wfe-dock" role="toolbar" aria-label="画布工具">
-        <button type="button" className="wfe-dock-add" onClick={() => { setPanelOpen(true); setLeftTab('nodes') }}><UiIcon icon={SemIcons.plus} size="sm" />添加节点</button>
-        <i />
         <button type="button" onClick={undo} disabled={!undoStack.current.length} title="撤销（Ctrl+Z）" aria-label="撤销"><UiIcon icon={ReverseLeft} size="sm" /></button>
         <button type="button" onClick={redo} disabled={!redoStack.current.length} title="重做（Ctrl+Shift+Z）" aria-label="重做"><UiIcon icon={ReverseRight} size="sm" /></button>
         <button type="button" onClick={tidy} title="自动整理节点位置" aria-label="整理"><UiIcon icon={Grid01} size="sm" /></button>

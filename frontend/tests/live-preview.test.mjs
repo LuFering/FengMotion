@@ -61,6 +61,22 @@ test('live tracks follow the render-time rules: scene layers by depth, media by 
 
 const clip = (id, start, duration, extra = {}) => ({ id, name: id, kind: 'shape', start, duration, ...extra })
 
+test('a primary sequence must continuously cover the actual film and have an unambiguous identity', () => {
+  const main = { id: 'seq', name: '场景 · 主序列', clips: [clip('first', 0, 4), clip('next', 4, 5.2)] }
+  const overlay = { id: 'overlay', name: '场景 · 叠化', clips: [clip('transition', 0, 0.8)] }
+  assert.equal(groups.primarySequence([overlay, main], 9.2), main)
+  assert.equal(groups.primarySequence([main], 9), null)
+  assert.equal(groups.primarySequence([overlay], 9.2), null)
+  assert.equal(groups.primarySequence([{ ...main, name: '字幕' }], 9.2), null)
+  assert.equal(groups.primarySequence([{ ...main, clips: [clip('first', 0, 5), clip('next', 4, 5.2)] }], 9.2), null)
+  assert.equal(groups.primarySequence([{ ...main, name: '场景一' }, { ...main, name: '场景二' }], 9.2), null)
+  assert.equal(groups.sceneIndexAt(main, 0), 0)
+  assert.equal(groups.sceneIndexAt(main, 4), 1)
+  assert.equal(groups.sceneIndexAt(main, 9.2), 1)
+  assert.equal(groups.sceneIndexAt(null, 0), -1)
+  assert.deepEqual(groups.cutPoints([main], 9.2), [0, 4, 9.2])
+})
+
 test('native authored ranges keep separate track identities and subtitle semantics', () => {
   const tracks = live.liveTracks([
     {id: 'native-shot', parent: null, name: '打开项目', type: 'sequence', from: 0, duration: 90,
@@ -93,6 +109,39 @@ test('tracks group into category drawers; busy categories start collapsed, scene
   /* 这一刻同时有几个：取最晚出现的；没有就取最近的 */
   assert.equal(groups.prominentClipAt(g[1], 2.5).clip.id, 'a2')
   assert.equal(groups.prominentClipAt(g[1], 1.6).clip.id, 'a2')
+})
+
+test('track-local IDs and identical names keep all 15 clips distinct in drawers and span picks', () => {
+  const tracks = [0, 2, 4].map((offset) => ({
+    id: `row:${offset}`, name: '图形',
+    clips: Array.from({ length: 5 }, (_, index) => clip(`item:${offset + index}`, index, 1, { name: '圆形' })),
+  }))
+  assert.equal(groups.groupTracks(tracks)[0].count, 15)
+  const all = groups.elementsInSpan(tracks, { start: 0, end: 5 })
+  assert.equal(all.length, 15)
+  assert.equal(new Set(all.map((element) => element.key)).size, 15)
+  const picks = groups.elementsInSpan(tracks, { start: 2, end: 3 })
+  assert.equal(picks.length, tracks.length)
+  for (const [index, track] of tracks.entries()) {
+    assert.equal(picks[index].track, track)
+    assert.equal(picks[index].clip, track.clips[2])
+  }
+})
+
+test('shared sources merge within a category and pick the earliest overlapping occurrence', () => {
+  const src = 'src/A.tsx:1:1'
+  const tracks = [
+    { id: 'later', name: '文字', clips: [clip('later', 4, 2, { src })] },
+    { id: 'earlier', name: '文字', clips: [clip('earlier', 1, 2, { src })] },
+    { id: 'other', name: '背景', clips: [clip('other', 1, 2, { src })] },
+  ]
+  assert.deepEqual(groups.groupTracks(tracks).map((group) => group.count), [1, 1])
+  const elements = groups.elementsInSpan(tracks, { start: 2, end: 5 })
+  assert.deepEqual(elements.map(({ name, start, end }) => [name, start, end]), [['earlier', 1, 6], ['other', 1, 3]])
+  assert.equal(elements[0].track, tracks[1])
+  assert.equal(elements[0].clip, tracks[1].clips[0])
+  const [later] = groups.elementsInSpan(tracks, { start: 3, end: 5 })
+  assert.equal(later.clip, tracks[0].clips[0])
 })
 
 test('cut points, snapping, search and the elements inside a time span', () => {

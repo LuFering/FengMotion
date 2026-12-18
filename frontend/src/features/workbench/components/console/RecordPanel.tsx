@@ -7,7 +7,7 @@ import '@/features/workbench/components/console/console.css'
 /**
  * 控制台「记录」页签：合并原「执行记录」与「修改审阅」。
  * 每条是一次创作任务或出片任务（后端真实列表），出了版本的挂上该版本的审阅状态；
- * 有版本的可以让右侧监视器直接播放那一版。
+ * 有版本的可以让监视器直接播放那一版。
  */
 export function RecordPanel({ projectId, onShowVersion }: {
   projectId: string
@@ -34,7 +34,7 @@ export function RecordPanel({ projectId, onShowVersion }: {
                 {it.review ? <span>{it.review}</span> : null}
                 <time dateTime={it.at}>{recordTime(it.at)}</time>
                 {it.version !== null && onShowVersion ? (
-                  <Button size="xs" variant="ghost" className="wb-rec-play" onClick={() => onShowVersion(it.version as number)}>在右侧播放</Button>
+                  <Button size="xs" variant="ghost" className="wb-rec-play" onClick={() => onShowVersion(it.version as number)}>播放此版</Button>
                 ) : null}
               </div>
               {it.detail ? <p className="wb-rec-detail">{it.detail}</p> : null}

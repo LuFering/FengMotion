@@ -1,45 +1,51 @@
-/* ── A2 Light：同一套骨架，只换 token（设置 → 界面风格）──────── */
+/* ── A2 Light：群青纸本基线（对齐 v0.2.0 图 1 工作台）──────── */
 html[data-theme="light"] #pane-flow {
-  --bg: #e0e2e9;
-  --bg-glow: #eef0f5;
-  --stage-bg: #eaedf2;
-  --ph: #2F6FE4;
-  --thumb: #191a20;
-  --ok: #2e7d32;
-  --mark: #b7791f;
-  --warn: #b7791f;
-  --bad: #b4433e;
-  --shadow-base: 0 3px 10px rgba(30, 30, 60, .08);
-  --shadow-hero: 0 26px 60px rgba(30, 30, 60, .20), 0 4px 14px rgba(30, 30, 60, .10);
-  --shadow-sel: 0 8px 20px rgba(30, 30, 60, .14);
-  --shadow-frame: 0 18px 42px rgba(30, 30, 60, .18);
-  --shadow-float: 0 32px 80px rgba(30, 30, 60, .28);
-  --shadow-control: 0 1px 4px rgba(30, 30, 60, .10);
+  --bg: #FFFFFF;
+  --bg-glow: #FFFFFF;
+  --stage-bg: #F6F5F2;
+  --panel: #FFFFFF;
+  --panel2: #F6F5F2;
+  --raised: #FFFFFF;
+  --line: #E7E5DF;
+  --line2: #D7D5CE;
+  --tx: #17171B;
+  --tx2: #45454E;
+  --tx3: #6B6B75;
+  --acc: #3A36F2;
+  --acc-ink: #FFFFFF;
+  --acc-tx: #2B27C4;
+  --ph: #3A36F2;
+  --thumb: #17171B;
+  --ok: #1F8A4C;
+  --mark: #B26B00;
+  --warn: #B26B00;
+  --bad: #C23A22;
+  --shadow-base: 0 2px 8px rgba(23, 23, 27, .06);
+  --shadow-hero: 0 20px 52px rgba(23, 23, 27, .14), 0 4px 12px rgba(23, 23, 27, .08);
+  --shadow-sel: 0 6px 16px rgba(23, 23, 27, .10);
+  --shadow-frame: 0 14px 36px rgba(23, 23, 27, .14);
+  --shadow-float: 0 28px 72px rgba(23, 23, 27, .22);
+  --shadow-control: 0 1px 4px rgba(23, 23, 27, .08);
   --on-media: #ffffff;
   --media-scrim: rgba(5, 5, 8, .45);
   --media-text-shadow: 0 1px 8px rgba(0, 0, 0, .45);
 
-  /* 浅色主题：底是 #e0e2e9 的灰面，岛面是 #fcfcfd 的近白。
-     前两版都用「白色叠加」做玻璃 —— 只能让卡面比岛面更白，卡就浮成一张纸片。
-     作者给的参照卡（产物页那张）是 #EDEFF4，比岛面深一档，也就是 --panel2。
-     所以这里改成「灰面叠加」：卡面取 --panel2 那一档，比岛面沉、比页底亮，
-     正好夹在中间，左栏所有卡片都落到同一个灰。 */
-  --glass-fill: rgba(238, 240, 245, .94);
-  --glass-fill-2: rgba(228, 231, 238, .90);
+  --glass-fill: rgba(246, 245, 242, .94);
+  --glass-fill-2: rgba(239, 236, 230, .90);
   --glass-lit: rgba(255, 255, 255, .86);
-  --glass-edge: rgba(25, 25, 50, .12);
-  --glass-shadow: 0 3px 10px rgba(30, 30, 60, .07);
+  --glass-edge: #E7E5DF;
+  --glass-shadow: 0 2px 8px rgba(23, 23, 27, .06);
 
-  /* 浅色主题：--acc 已经够深，白字直接可读 */
   --tag-bg: var(--acc);
   --tag-fg: #ffffff;
 }
 
 /* ── A2 Tactile：奶油纸面 + 硬阴影 + 墨线（与深/浅同骨架）──── */
 html[data-theme="tactile"] #pane-flow {
-  --bg: #e6e1d5;
-  --bg-glow: linear-gradient(160deg, #efece3, #dcd8cc);
-  --stage-bg: #b9bfa4;
+  --bg: #eae6da;
+  --bg-glow: #eae6da;
+  /* 舞台底原为灰绿 #b9bfa4，与奶油纸面冲突；改为比 --bg 深一档的暖纸色，深色画面四周不至于发亮。标尺行同用此值 */
+  --stage-bg: #d8d2c2;
   --ph: #22231f;
   --thumb: #22231f;
   --mark: #8a5a00;

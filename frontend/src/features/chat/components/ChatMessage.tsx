@@ -17,9 +17,10 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { File01, FileCode01, MusicNote01, ThumbsDown, ThumbsUp, VideoRecorder, VolumeMax, VolumeMin } from '@untitledui/icons'
+import { ThumbsDown, ThumbsUp, VolumeMax, VolumeMin } from '@untitledui/icons'
 import { motion, useReducedMotion } from 'motion/react'
 import { MarkdownText } from './MarkdownText'
+import { FileKindIcon } from './FileKindIcon'
 import { parseFormAnswers, shortQuestionLabel } from '@/features/chat/model/questionForm'
 import { sketchChoiceDisplay } from '@/features/chat/model/sketchChoice'
 import { useCoalescedText } from '@/features/chat/hooks/reply/useCoalescedText'
@@ -66,6 +67,7 @@ export interface ChatMessageProps {
   /** AI 消息头像槽（工作台用 EyeTracker，对话界面不传） */
   avatar?: ReactNode
   content?: ReactNode
+  bubbleLead?: ReactNode
 }
 
 /** 字节数 → "1.2 KB"。不显示时返回空串，调用方据此决定要不要渲染第二行 */
@@ -83,15 +85,6 @@ interface AttachmentViewModel {
   sizeBytes?: number
 }
 
-/** 附件类型：只按扩展名分，用来选图标；分不出就当普通文件。 */
-function attachmentKind(name: string): { id: string; icon: typeof File01 } {
-  const ext = name.toLowerCase().split('.').pop() ?? ''
-  if (['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg'].includes(ext)) return { id: 'audio', icon: MusicNote01 }
-  if (['lrc', 'srt', 'vtt', 'ass'].includes(ext)) return { id: 'lyrics', icon: FileCode01 }
-  if (['mp4', 'mov', 'webm', 'm4v'].includes(ext)) return { id: 'video', icon: VideoRecorder }
-  return { id: 'file', icon: File01 }
-}
-
 /**
  * 单个附件：图片有地址时画预览，否则画文件小标签。
  *
@@ -106,13 +99,22 @@ function AttachmentView({ attachment: a }: { attachment: AttachmentViewModel }) 
     )
   }
   const size = fmtBytes(a.sizeBytes)
-  const kind = attachmentKind(a.name)
   /* 小标签而不是 240px 大卡：类型图标 + 文件名 + 大小，一眼看出哪个是歌、哪个是歌词 */
   return (
-    <span className="cm-file" title={size ? `${a.name} · ${size}` : a.name} data-kind={kind.id}>
-      <UiIcon icon={kind.icon} size="sm" className="cm-file-icon" aria-hidden />
+    <span className="cm-file" title={size ? `${a.name} · ${size}` : a.name}>
+      <FileKindIcon name={a.name} size="sm" className="cm-file-icon" />
       <span className="cm-file-name">{a.name}</span>
       {size ? <span className="cm-file-meta">{size}</span> : null}
+    </span>
+  )
+}
+
+function ReferenceChip({ label }: { label: string }) {
+  return (
+    <span className="cm-file cm-ref" title={`引用：${label}`}>
+      <FileKindIcon name={label} size="sm" className="cm-file-icon" />
+      <span className="sr-only">引用：</span>
+      <span className="cm-file-name">{label}</span>
     </span>
   )
 }
@@ -126,16 +128,17 @@ function AttachmentView({ attachment: a }: { attachment: AttachmentViewModel }) 
  * 后端靠机器头认「已给方向」，所以原文不能改；只在气泡里换成人话：
  * 答案显示成「已回答」+「节奏 → 再紧一点」列表，样帧选择去掉机器头。解析不了就照原文显示。</p>
  */
-function UserBubble({ text }: { text: string }) {
+function UserBubble({ text, lead }: { text: string; lead?: ReactNode }) {
   const answers = useMemo(() => parseFormAnswers(text), [text])
   if (answers) {
     return (
       <div className="cm-user cm-user-answers" title={answers.map((a) => `${shortQuestionLabel(a.label)}：${a.skipped ? '跳过' : a.value}`).join('\n')}>
+        {lead}
         {answers.filter((a) => !a.skipped).map((a) => a.value.replace(/（推荐）$/, '')).join(' · ')}
       </div>
     )
   }
-  return <div className="cm-user">{sketchChoiceDisplay(text) ?? text}</div>
+  return <div className="cm-user">{lead}{text ? (sketchChoiceDisplay(text) ?? text) : null}</div>
 }
 
 function formatAgo(at: number): string {
@@ -327,28 +330,29 @@ export function ChatMessage({
   below,
   avatar,
   content,
+  bubbleLead,
 }: ChatMessageProps) {
   const reduce = useReducedMotion() ?? false
-  if (!text && !attachments?.length && content == null) return null
+  const refs = referenceSummary?.filter((label) => !attachments?.some((a) => a.name === label)) ?? []
+  if (!text && !attachments?.length && !refs.length && content == null && bubbleLead == null) return null
 
   if (role === 'user') {
     return (
       <div className="cm cm-user-wrap" data-row-kind="user">
         {/* 附件在气泡之上（dsh 的 userStack 是 gap 8px 的纵向栈）：
             图片走预览，其余走 240×64 文件卡片 */}
-        {attachments?.length ? (
+        {attachments?.length || refs.length ? (
           <div className="cm-attachments">
-            {attachments.map((a, i) => (
+            {attachments?.map((a, i) => (
               <AttachmentView key={`${a.name}-${i}`} attachment={a} />
+            ))}
+            {refs.map((label, i) => (
+              <ReferenceChip key={`${label}-${i}`} label={label} />
             ))}
           </div>
         ) : null}
 
-        {referenceSummary?.length ? (
-          <div className="cm-refs">引用：{referenceSummary.join('、')}</div>
-        ) : null}
-
-        {text ? <UserBubble text={text} /> : null}
+        {text || bubbleLead != null ? <UserBubble text={text} lead={bubbleLead} /> : null}
         {/* 用户消息也带时间：与回复一样只在悬停或聚焦时出现，完整时间放在 title 里 */}
         {(onEditResend && !streaming) || at ? (
           <div className="cm-user-actions">

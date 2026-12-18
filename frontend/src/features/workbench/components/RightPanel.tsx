@@ -381,7 +381,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               onModelChange={setModel}
               onThinkingChange={setWorkbenchEffort}
               selectedEffort={workbenchEffort}
-              modelTrigger="square"
+              modelTrigger="pill"
               showContextRing
               contextUsage={wbContextUsage}
               contextUsageFallbackTokens={wbPromptTokens}

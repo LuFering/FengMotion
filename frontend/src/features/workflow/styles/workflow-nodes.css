@@ -2,7 +2,7 @@
    工作流节点卡片（WorkflowNodes.tsx · FmNodeView）
    结构：头部（图标 · 标题 / 执行方式 · 状态）→ 画面窗口 → 端口行。没有色条、没有分隔线，
    三段靠留白和窗口本身的明暗分开。
-   宽 240；圆角同心（卡 12 · 窗口 7 · 图标 6）；字阶 12.5/600 标题 · 11 端口与说明 · 10.5 小字。
+   宽 240；圆角同心（卡 12 · 窗口 7 · 图标 6）；字阶 13/600 标题 · 11 端口、执行方式与状态 · 10.5 小字（行高不变，节点尺寸不受字号影响）。
    图标与窗口记号统一用强调色；只有运行中 / 失败这类真实状态才改边框颜色。
    ═══════════════════════════════════════════════════════════════ */
 
@@ -19,6 +19,9 @@
   font-family: var(--font-sans);
   transition: border-color 150ms var(--eo), box-shadow 150ms var(--eo);
 }
+
+html[data-theme='light'] .wfe .wfn { border-color: var(--line); background: var(--surf); box-shadow: 0 1px 2px rgba(23, 23, 27, 0.04), 0 4px 12px rgba(23, 23, 27, 0.05); }
+html[data-theme='light'] .wfe .wfn:hover { border-color: var(--line2); }
 
 html[data-theme='dark'] .wfe .wfn,
 html:not([data-theme]) .wfe .wfn {
@@ -68,7 +71,7 @@ html:not([data-theme]) .wfe .wfn {
 .wfe .wfn-heading b {
   overflow: hidden;
   color: var(--tx);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 17px;
   text-overflow: ellipsis;
@@ -79,7 +82,7 @@ html:not([data-theme]) .wfe .wfn {
 .wfn-exec {
   overflow: hidden;
   color: color-mix(in srgb, var(--tx3) 55%, var(--tx2));
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -96,7 +99,7 @@ html:not([data-theme]) .wfe .wfn {
   gap: 5px;
   margin-top: 2px;
   color: var(--tx3);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 14px;
   white-space: nowrap;
 }
@@ -161,6 +164,8 @@ html:not([data-theme]) .wfe .wfn {
 .wfe .react-flow__handle.wfn-handle.connectingfrom { scale: 1.3; }
 .wfe .react-flow__handle.wfn-handle.connectingto.valid { scale: 1.45; box-shadow: 0 0 0 4px color-mix(in srgb, var(--port) 30%, transparent); }
 .wfe .react-flow__handle::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; }
+/* 浅色主题节点底是 --surf：端口描边跟着节点底走，圆点才像压在卡片边线上 */
+html[data-theme='light'] .wfe .react-flow__handle.wfn-handle { border-color: var(--surf); }
 
 /* ── 画面窗口：节点产出物的样子。稿纸是浅一档的纸面，监看屏永远是一块深色屏幕 ── */
 .wfe .wfn-window {
@@ -177,7 +182,6 @@ html:not([data-theme]) .wfe .wfn {
   gap: 8px;
   padding: 9px 10px 10px;
   background: var(--panel2);
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .wfe .wfn-paper > p {
@@ -206,7 +210,7 @@ html:not([data-theme]) .wfe .wfn {
   place-items: center;
   min-height: 56px;
   padding: 10px;
-  border: 1px dashed color-mix(in srgb, var(--tx) 18%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--tx) 12%, transparent);
   color: var(--tx3);
   font-size: 11px;
   line-height: 16px;
@@ -328,7 +332,6 @@ html:not([data-theme]) .wfe .wfn {
 html[data-theme='tactile'] .wfe .wfn { border: 1.5px solid var(--line2); background: var(--raised); box-shadow: var(--shadow-base); }
 html[data-theme='tactile'] .wfe .wfn[data-selected] { box-shadow: 0 0 0 3px var(--acc), var(--shadow-mid); }
 html[data-theme='tactile'] .wfe .react-flow__handle.wfn-handle { border-color: var(--raised); box-shadow: 0 0 0 1.5px var(--line2); }
-html[data-theme='tactile'] .wfe .wfn-paper { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--line2) 35%, transparent); }
 html[data-theme='tactile'] .wfe .wfn-screen { --screen: #22231f; }
 
 /* ── 操作反馈：新加的节点轻轻放大出现，新接的线从起点画到终点。都只播一次 ──

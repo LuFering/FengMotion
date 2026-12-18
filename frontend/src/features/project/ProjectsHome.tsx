@@ -1,48 +1,327 @@
 import { useEffect, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MessageSquare01 } from '@untitledui/icons'
-import type { ProjectSummary } from './model/projects'
+import { STAGE_LABEL, type ProjectSummary } from './model/projects'
+import { formatRecentTime } from '@/shared/lib/time'
 import { studioHttpApi } from '@/api'
 import { listCreationJobs, type CreationJob } from '@/features/creation/services/creationClient'
+import type { ProjectSceneState } from '@/api/taskClient'
 import { Button } from '@/shared/ui/button'
 import './styles/projects-home.css'
 
-type Snapshot={version:number|null;job:CreationJob|null;error:string;poster?:string;requestError?:string}
-const status=(s:Snapshot|undefined)=>s?.job?.state==='running'||s?.job?.state==='accepted'||s?.job?.state==='cancelling'?'正在制作':s?.job?.state==='failed'||s?.job?.state==='interrupted'?'需要处理':s?.version?'可继续创作':'尚未制作'
-export function ProjectsHome({projects,loading,error,onRefresh,onCreate,onOpen,onChat,embedded=false}:{projects:ProjectSummary[];loading:boolean;error:string|null;onRefresh:()=>void;onCreate:()=>Promise<unknown>;onOpen:(id:string,mode:'conversation'|'production')=>void;onChat:()=>void;embedded?:boolean}){
-  const [q,setQ]=useState(''),[creating,setCreating]=useState(false),[failure,setFailure]=useState('')
-  const [failedCovers,setFailedCovers]=useState<Set<string>>(new Set())
-  const [states,setStates]=useState<Record<string,Snapshot>>({})
-  const ids=projects.map(p=>p.id).join(',')
-  useEffect(()=>{
-    let alive=true
-    let fetching=false
+type Snapshot = {
+  version: number | null
+  job: CreationJob | null
+  error: string
+  poster?: string
+  size?: { width: number; height: number }
+}
+type ProjectFilter = 'all' | 'draft' | 'rendered'
+type StatusTone = 'unknown' | 'idle' | 'running' | 'done' | 'failed'
+
+const isActiveJob = (job: CreationJob | null | undefined) =>
+  job?.state === 'running' || job?.state === 'accepted' || job?.state === 'cancelling'
+
+const isFailedJob = (job: CreationJob | null | undefined) => job?.state === 'failed' || job?.state === 'interrupted'
+
+function describeStatus(p: ProjectSummary, s: Snapshot | undefined): { tone: StatusTone; label: string } {
+  if (!s) return { tone: 'unknown', label: '读取中…' }
+  if (s.error) return { tone: 'unknown', label: '状态未确认' }
+  if (isActiveJob(s.job)) return { tone: 'running', label: '正在制作' }
+  if (isFailedJob(s.job)) return { tone: 'failed', label: '需要处理' }
+  const stage = STAGE_LABEL[p.stage]
+  if (!stage) return { tone: 'unknown', label: '状态未确认' }
+  return { tone: p.stage === 'done' ? 'done' : p.stage === 'rendering' ? 'running' : 'idle', label: stage }
+}
+
+function sceneSize(scene: ProjectSceneState) {
+  const film = scene.initialized ? scene.film : null
+  if (!film) return undefined
+  const box = 'output' in film ? film.output : film
+  return box.width > 0 && box.height > 0 ? { width: box.width, height: box.height } : undefined
+}
+
+function formatProjectDateTitle(iso: string) {
+  const at = Date.parse(iso)
+  return Number.isNaN(at) ? undefined : new Date(at).toLocaleString('zh-CN', { hour12: false })
+}
+
+export function ProjectsHome({
+  projects,
+  loading,
+  error,
+  onRefresh,
+  onCreate,
+  onOpen,
+  onChat,
+  embedded = false,
+}: {
+  projects: ProjectSummary[]
+  loading: boolean
+  error: string | null
+  onRefresh: () => void
+  onCreate: () => Promise<unknown>
+  onOpen: (id: string, mode: 'conversation' | 'production') => void
+  onChat: () => void
+  embedded?: boolean
+}) {
+  const [q, setQ] = useState('')
+  const [filter, setFilter] = useState<ProjectFilter>('all')
+  const [creating, setCreating] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set())
+  const [states, setStates] = useState<Record<string, Snapshot>>({})
+  const ids = projects.map((p) => p.id).join(',')
+
+  useEffect(() => {
+    let alive = true
+    let fetching = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const scheduleNext = (hasRunning: boolean) => {
       if (timer) { clearTimeout(timer); timer = null }
-      // 对标 T3 Code：全部项目空闲时零后台轮询，仅在至少 1 个项目处于运行态时维持 7 秒刷新
       if (!alive || !hasRunning || document.hidden) return
       timer = setTimeout(() => { timer = null; void read() }, 7000)
     }
-    const read=async()=>{if(fetching||document.hidden)return;fetching=true;let hasRunning=false;try{const results=await Promise.all(projects.map(async p=>{
-      try{const [scene,jobs]=await Promise.all([studioHttpApi().task.currentScene(p.id),listCreationJobs(p.id)]);const job=jobs.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).find(j=>j.state==='running'||j.state==='accepted'||j.state==='cancelling')??jobs[0]??null;if(job && (job.state==='running'||job.state==='accepted'||job.state==='cancelling'))hasRunning=true;return [p.id,{version:scene.initialized?scene.version:null,job,error:'',poster:scene.initialized?`${studioHttpApi().config.baseUrl}/projects/${encodeURIComponent(p.id)}/poster?version=${scene.version}`:undefined}] as const}
-      catch(e){return [p.id,{version:null,job:null,error:e instanceof Error?e.message:'状态读取失败'}] as const}
-    }));if(alive)setStates(Object.fromEntries(results))}finally{fetching=false;scheduleNext(hasRunning)}}
+    const read = async () => {
+      if (fetching || document.hidden) return
+      fetching = true
+      let hasRunning = false
+      try {
+        const results = await Promise.all(
+          projects.map(async (p) => {
+            try {
+              const [scene, jobs] = await Promise.all([studioHttpApi().task.currentScene(p.id), listCreationJobs(p.id)])
+              const job =
+                jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).find((j) => j.state === 'running' || j.state === 'accepted' || j.state === 'cancelling') ??
+                jobs[0] ??
+                null
+              if (job && (job.state === 'running' || job.state === 'accepted' || job.state === 'cancelling')) hasRunning = true
+              return [
+                p.id,
+                {
+                  version: scene.initialized ? scene.version : null,
+                  job,
+                  error: '',
+                  size: sceneSize(scene),
+                  poster: scene.initialized ? `${studioHttpApi().config.baseUrl}/projects/${encodeURIComponent(p.id)}/poster?version=${scene.version}` : undefined,
+                },
+              ] as const
+            } catch (e) {
+              return [p.id, { version: null, job: null, error: e instanceof Error ? e.message : '状态读取失败' }] as const
+            }
+          }),
+        )
+        if (alive) setStates(Object.fromEntries(results))
+      } finally {
+        fetching = false
+        scheduleNext(hasRunning)
+      }
+    }
     void read()
-    const visible=()=>{if(!document.hidden)void read(); else if(timer){clearTimeout(timer);timer=null}}
-    document.addEventListener('visibilitychange',visible)
-    return()=>{alive=false;if(timer)clearTimeout(timer);document.removeEventListener('visibilitychange',visible)}
-  // IDs control the scope; titles update separately through props.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[ids])
-  const filtered=projects.filter(p=>`${p.name} ${p.tagline}`.toLowerCase().includes(q.toLowerCase()))
-  return <section className={`ph-page${embedded?' ph-page-embedded':''}`} aria-label="我的创作项目">
-    <header><div><h1>{embedded?'全部项目':'我的创作'}</h1></div><div><Button variant="outline" onClick={onChat}><UiIcon icon={MessageSquare01} size="sm" />{embedded?'返回对话':'直接进入对话'}</Button><Button disabled={creating} onClick={()=>{setCreating(true);setFailure('');void onCreate().catch(e=>setFailure(e instanceof Error?e.message:'创建失败')).finally(()=>setCreating(false))}}><UiIcon icon={SemIcons.folder} size="sm" />{creating?'正在创建…':'新建项目'}</Button></div></header>
-    <div className="ph-tools"><label><UiIcon icon={SemIcons.search} size="sm" /><input value={q} onChange={e=>setQ(e.target.value)} aria-label="搜索项目" placeholder="搜索项目"/></label><button type="button" onClick={onRefresh} aria-label="刷新项目"><UiIcon icon={SemIcons.refresh} size="md" /></button><span>{projects.length} 个项目</span></div>
-    {(error||failure)&&<p role="alert">{error||failure}<button type="button" onClick={onRefresh}>重试读取</button></p>}
-    {loading&&!projects.length?<div className="ph-grid" role="status" aria-label="正在读取项目">{/* 骨架沿用真实卡片的网格与尺寸，加载完不跳 */}{Array.from({length:6},(_,i)=><div key={i} className="ph-card ph-card-skel" aria-hidden="true"><span className="fm-skeleton-media ph-skel-cover"/><div className="ph-copy"><span className="fm-skeleton-line fm-skeleton-line-wide"/><span className="fm-skeleton-line"/></div></div>)}</div>:!filtered.length?<div className="ph-empty"><UiIcon icon={SemIcons.film} size="xl" /><h2>{q?'没有找到这个项目':'从你的第一个作品开始'}</h2>{q && <p>换个名称试试。</p>}</div>:<div className="ph-grid">{filtered.map(p=>{
-      const s=states[p.id]
-      return <article key={p.id} className="ph-card"><button className="ph-cover" type="button" onClick={()=>onOpen(p.id,s?.version?'production':'conversation')} aria-label={`打开项目：${p.name}`}>{(p.cover||s?.poster)&&!failedCovers.has(`${p.id}:${s?.version}`)?<img src={p.cover||s?.poster} alt="" loading="lazy" onError={()=>setFailedCovers(prev=>new Set([...prev,`${p.id}:${s?.version}`]))}/>:<UiIcon icon={SemIcons.film} size="xl" />}<span>{s?.error?'状态未确认':!s?'读取状态…':status(s)}</span></button><div className="ph-copy"><h2 title={p.name}>{p.name}</h2><p title={s?.job?.error??p.tagline}>{s?.job?.state==='failed'||s?.job?.state==='interrupted'?s.job.error||'上次制作未完成':p.tagline|| (s?.version?`当前工程 v${s.version}`:'写下需求，开始制作')}</p><div><time dateTime={p.updatedAt}>{new Date(p.updatedAt).toLocaleDateString('zh-CN')}</time><button type="button" onClick={()=>onOpen(p.id,s?.version?'production':'conversation')}>继续创作<UiIcon icon={SemIcons.forward} size="sm" /></button>{s?.version&&<button type="button" aria-label={`预览 ${p.name}`} onClick={()=>onOpen(p.id,'production')}><UiIcon icon={SemIcons.play} size="sm" /></button>}</div></div></article>
-    })}</div>}
-  </section>
+    const visible = () => {
+      if (!document.hidden) void read()
+      else if (timer) { clearTimeout(timer); timer = null }
+    }
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      alive = false
+      if (timer) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', visible)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids])
+
+  const renderedCount = projects.filter((p) => Boolean(states[p.id]?.version) || p.stage === 'done').length
+  const draftCount = Math.max(0, projects.length - renderedCount)
+  const readError = error === null ? null : error.trim() || '暂时读不到项目，请稍后重试。'
+  const countsKnown = projects.length > 0 || (!loading && !readError)
+
+  const filtered = projects.filter((p) => {
+    const matchText = `${p.name} ${p.tagline}`.toLowerCase().includes(q.toLowerCase())
+    if (!matchText) return false
+    const hasRender = Boolean(states[p.id]?.version) || p.stage === 'done'
+    if (filter === 'rendered') return hasRender
+    if (filter === 'draft') return !hasRender
+    return true
+  })
+
+  return (
+    <section className={`pj-page${embedded ? ' pj-page-embedded' : ''}`} aria-label="我的创作项目">
+      <header className="pj-header">
+        <div className="pj-header-title">
+          <h1>{embedded ? '全部项目' : '我的创作'}</h1>
+          {countsKnown && <span className="pj-count num">{projects.length} 个项目</span>}
+        </div>
+        <div className="pj-header-actions">
+          <Button variant="outline" size="sm" onClick={onChat}>
+            <UiIcon icon={MessageSquare01} size="sm" />
+            {embedded ? '返回对话' : '直接进入对话'}
+          </Button>
+          <Button
+            size="sm"
+            disabled={creating}
+            onClick={() => {
+              setCreating(true)
+              setFailure('')
+              void onCreate()
+                .catch((e) => setFailure(e instanceof Error ? e.message : '创建失败'))
+                .finally(() => setCreating(false))
+            }}
+          >
+            <UiIcon icon={SemIcons.plus} size="sm" />
+            {creating ? '正在创建…' : '新建项目'}
+          </Button>
+        </div>
+      </header>
+
+      <div className="pj-tools">
+        <div className="pj-filter" role="group" aria-label="按制作阶段筛选">
+          <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+            全部 {countsKnown && <span className="num">{projects.length}</span>}
+          </button>
+          <button type="button" aria-pressed={filter === 'draft'} onClick={() => setFilter('draft')}>
+            草稿 {countsKnown && <span className="num">{draftCount}</span>}
+          </button>
+          <button type="button" aria-pressed={filter === 'rendered'} onClick={() => setFilter('rendered')}>
+            时间线 {countsKnown && <span className="num">{renderedCount}</span>}
+          </button>
+        </div>
+        <div className="pj-tools-right">
+          <label className="pj-search">
+            <UiIcon icon={SemIcons.search} size="sm" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜索项目" placeholder="搜索项目或简介" />
+          </label>
+          <button type="button" className="pj-refresh" onClick={onRefresh} aria-label="刷新项目" title="刷新项目">
+            <UiIcon icon={SemIcons.refresh} size="sm" />
+          </button>
+        </div>
+      </div>
+
+      {(readError || failure) && (
+        <p className="pj-alert" role="alert">
+          {readError || failure}
+          {readError && <Button type="button" variant="ghost" size="sm" onClick={onRefresh}>重试读取</Button>}
+        </p>
+      )}
+
+      {loading && !projects.length ? (
+        <ul className="pj-rows" role="status" aria-label="正在读取项目">
+          {Array.from({ length: 5 }, (_, i) => (
+            <li key={i} className="pj-entry pj-entry-skel" aria-hidden="true">
+              <div className="pj-open">
+                <span className="fm-skeleton-media pj-thumb" />
+                <div className="pj-copy">
+                  <span className="fm-skeleton-line fm-skeleton-line-wide" />
+                  <span className="fm-skeleton-line" />
+                </div>
+                <div className="pj-status">
+                  <span className="fm-skeleton-line" />
+                </div>
+                <span className="fm-skeleton-line" />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : !countsKnown ? null : !filtered.length ? (
+        <div className="pj-empty">
+          <UiIcon icon={SemIcons.film} size="xl" />
+          <h2>{q || filter !== 'all' ? '没有匹配的项目' : '从你的第一个作品开始'}</h2>
+          {(q || filter !== 'all') && <p>换个关键词，或切回「全部」查看。</p>}
+        </div>
+      ) : (
+        <ul className="pj-rows">
+          {filtered.map((p) => {
+            const s = states[p.id]
+            const coverKey = `${p.id}:${s?.version}`
+            const coverSrc = !failedCovers.has(coverKey) ? p.cover || s?.poster : undefined
+            const hasVersion = Boolean(s?.version)
+            const status = describeStatus(p, s)
+            const isFailed = status.tone === 'failed'
+            const subtitle = isFailed ? s?.job?.error || '上次制作未完成' : p.tagline
+            const facts = [
+              s?.version ? `工程 v${s.version}` : '',
+              p.duration > 0 ? `${p.duration.toFixed(1)} 秒` : '',
+              s?.size ? `${s.size.width}×${s.size.height}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            const updated = formatRecentTime(p.updatedAt)
+
+            return (
+              <li key={p.id} className={`pj-entry${isFailed ? ' is-failed' : ''}`}>
+                <button
+                  type="button"
+                  className="pj-open"
+                  onClick={() => onOpen(p.id, hasVersion ? 'production' : 'conversation')}
+                  aria-label={`打开项目：${p.name}（${hasVersion ? '进入工作台' : '进入对话'}）`}
+                >
+                  <span className="pj-thumb">
+                    {coverSrc ? (
+                      <img
+                        src={coverSrc}
+                        alt=""
+                        loading="lazy"
+                        onError={() => setFailedCovers((prev) => new Set([...prev, coverKey]))}
+                      />
+                    ) : (
+                      <span className="pj-plain">
+                        <UiIcon icon={SemIcons.film} size="md" />
+                      </span>
+                    )}
+                  </span>
+
+                  <span className="pj-copy">
+                    <strong title={p.name}>{p.name}</strong>
+                    {subtitle && (
+                      <span className={isFailed ? 'is-failure' : undefined} title={subtitle}>
+                        {subtitle}
+                      </span>
+                    )}
+                  </span>
+
+                  <span className="pj-status" data-tone={status.tone}>
+                    <span>
+                      <i
+                        className={`fm-dot${status.tone === 'unknown' ? ' is-unknown' : ''}`}
+                        data-s={status.tone === 'unknown' ? 'idle' : status.tone}
+                        aria-hidden="true"
+                      />
+                      {status.label}
+                    </span>
+                    {facts && (
+                      <small className="num" title={facts}>
+                        {facts}
+                      </small>
+                    )}
+                  </span>
+
+                  {updated ? (
+                    <time className="pj-updated num" dateTime={p.updatedAt} title={formatProjectDateTitle(p.updatedAt)}>
+                      {updated}
+                    </time>
+                  ) : (
+                    <span className="pj-updated" aria-hidden="true" />
+                  )}
+                </button>
+
+                {hasVersion ? (
+                  <button
+                    type="button"
+                    className="pj-edit"
+                    aria-label={`进入 ${p.name} 对话`}
+                    title="打开对话"
+                    onClick={() => onOpen(p.id, 'conversation')}
+                  >
+                    <UiIcon icon={MessageSquare01} size="sm" />
+                  </button>
+                ) : (
+                  <span className="pj-edit-slot" aria-hidden="true" />
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
 }

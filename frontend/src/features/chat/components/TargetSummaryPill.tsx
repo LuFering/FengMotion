@@ -4,7 +4,7 @@ import { Link04, Target01 } from '@untitledui/icons'
 import '@/features/chat/styles/components/target-pill.css'
 import type { TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
 import { resolveSendPlan, describeSendPlan } from '@/features/chat/model/sendPlan'
-import { formatMediaTime, formatTenths } from '@/shared/lib/time'
+import { formatDuration, formatMediaTime, formatTenthsRange } from '@/shared/lib/time'
 
 export interface TargetSummaryPillProps {
   /** 目标版本号 */
@@ -64,11 +64,6 @@ export interface TargetSummaryPillProps {
   showReferenceCount?: boolean
 }
 
-/** 工作台统一读数 m:ss.s（R5 F4-2，与时间线 / 对比同一把尺子）；精确毫秒见 {@link fmtPrecise}，放悬停 */
-function fmtClock(seconds: number | undefined): string {
-  if (seconds === undefined || isNaN(seconds)) return '0:00.0'
-  return formatTenths(seconds)
-}
 function fmtPrecise(seconds: number | undefined): string {
   if (seconds === undefined || isNaN(seconds)) return '00:00.000'
   return formatMediaTime(seconds)
@@ -148,6 +143,7 @@ export function TargetSummaryPill({
     ? (targetSnapshot.versionConfirmed === true)
     : !versionUnconfirmed
   const effectiveRange = targetSnapshot?.rangeSpan ?? rangeSpan
+  const rangeLabel = effectiveRange ? formatTenthsRange(effectiveRange.start, effectiveRange.end) : null
   const effectiveScope = targetSnapshot?.scope ?? scope
   const hasBbox = Boolean(targetSnapshot?.bbox)
   const hasVersion = effectiveVersion !== null && effectiveVersion !== undefined
@@ -190,7 +186,7 @@ export function TargetSummaryPill({
   if (plan.kind === 'blocked') {
     parts.push(planCopy.label)
   } else if (effectiveRange) {
-    parts.push(`${fmtClock(effectiveRange.start)}–${fmtClock(effectiveRange.end)}`)
+    parts.push(rangeLabel ?? '')
   } else if (effectiveScope === 'project') {
     parts.push(
       hasVersion
@@ -212,6 +208,10 @@ export function TargetSummaryPill({
   const extraRefs = (targetSnapshot?.references ?? references).filter((r) => r.role === 'context')
   if (showReferenceCount && extraRefs.length > 0) {
     parts.push(`${extraRefs.length}个素材`)
+  }
+
+  if (plan.kind === 'ask' && effectiveRange) {
+    parts.push('只提问')
   }
 
   if (parts.length === 0) parts.push(planCopy.label)
@@ -266,9 +266,13 @@ export function TargetSummaryPill({
     }
   }
 
+  const rangeAt = rangeLabel ? summary.indexOf(rangeLabel) : -1
+  const summaryLead = rangeAt >= 0 ? summary.slice(0, rangeAt) : summary
+  const summaryTail = rangeAt >= 0 && rangeLabel ? summary.slice(rangeAt + rangeLabel.length) : ''
   const toneOf = planCopy.tone
-  const rangeText = effectiveRange
-    ? `${fmtClock(effectiveRange.start)} – ${fmtClock(effectiveRange.end)}`
+  const rangeRowLabel = plan.kind === 'modify' ? '带入范围' : plan.kind === 'ask' ? '仅查看范围' : '引用范围'
+  const rangeText = effectiveRange && rangeLabel
+    ? `${rangeLabel} · ${formatDuration(effectiveRange.end - effectiveRange.start)}`
     : effectiveScope === 'project'
       ? '整片工程'
       : '当前画面'
@@ -277,7 +281,7 @@ export function TargetSummaryPill({
     <div className={`wb-target-pill-wrap tp${layoutMode === 'normal' ? ' tp--normal' : ''}`} ref={wrapRef}>
       <div className="tp-bar" role="group" aria-label="当前引用目标">
         {/* 局部目标 / 历史版本提醒胶囊：点开查看基准版本与范围 */}
-        <div className="wb-target-pill tp-target" data-historical={isHistorical || undefined}>
+        <div className="wb-target-pill tp-target" data-historical={isHistorical || undefined} data-signal={rangeAt >= 0 && plan.kind !== 'blocked' ? 'range' : undefined} data-mode={plan.kind}>
           <button
             type="button"
             className="tp-target-main"
@@ -286,7 +290,11 @@ export function TargetSummaryPill({
             onClick={() => setExpanded((v) => !v)}
           >
             <UiIcon icon={isHistorical ? SemIcons.warning : Target01} size="xs" className="tp-target-icon" />
-            <span className="tp-target-text" title={effectiveRange ? `${summary}（${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}）` : summary}>{summary}</span>
+            <span className="tp-target-text" title={effectiveRange ? `${summary}（${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}）` : summary}>
+              {summaryLead && <span className="tp-target-lead">{summaryLead}</span>}
+              {rangeAt >= 0 && <span className="tp-target-range">{rangeLabel}</span>}
+              {summaryTail && <span className="tp-target-lead">{summaryTail}</span>}
+            </span>
             <UiIcon icon={SemIcons.collapse} size="xs" className={`tp-caret${expanded ? ' is-open' : ''}`} />
           </button>
 
@@ -346,7 +354,7 @@ export function TargetSummaryPill({
               </div>
             )}
             <div className="tp-row">
-              <dt>{plan.kind === 'modify' ? '修改范围' : '引用范围'}</dt>
+              <dt>{rangeRowLabel}</dt>
               <dd className="num">{rangeText}</dd>
             </div>
             {hasBbox && (

@@ -50,7 +50,7 @@ export function HoverFrame({ src, time, ratio, fps, note }: { src: string; time:
     <div
       className="wb-tl-hover-frame"
       aria-hidden="true"
-      style={{ left: `calc(var(--wb-tl-gutter) + (100% - var(--wb-tl-gutter)) * ${ratio})` }}
+      style={{ left: `${ratio * 100}%` }}
       data-edge={ratio < 0.12 ? 'start' : ratio > 0.88 ? 'end' : undefined}
     >
       <div className="wb-tl-hover-shot" data-empty={!drawn || undefined}>

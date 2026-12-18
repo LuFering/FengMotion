@@ -81,7 +81,8 @@ test('一轮结束时清掉「接上旧的一轮」标记；消息里的发送�
   assert.match(s, /if \(result === 'started'\) toBottom\(\)/)
   assert.match(s, /submit=\{submitAndFollow\}/, '输入框发送（含修改轮）发出后也回到底部')
   const bubble = src('features/chat/components/ChatMessage.tsx')
-  assert.match(bubble, /<UserBubble text=\{text\} \/>/)
+  assert.match(bubble, /<UserBubble text=\{text\} lead=\{bubbleLead\} \/>/)
+  assert.match(bubble, /\{lead\}\{text \? \(sketchChoiceDisplay\(text\) \?\? text\)/)
 })
 
 test('Agent结束但平台仍检查或渲染时，两处线程继续显示同请求叙述，不混用别轮过程', async () => {

@@ -1,11 +1,18 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { SidebarNav, SidebarFooter } from '@/app/SidebarNav'
 import { PendingAssetsButton, PendingAssetsDrawer } from '@/features/assets/components/PendingAssets'
+import { PendingDrawerContext } from '@/features/assets/hooks/usePendingDrawer'
 import { LibraryDrawer } from '@/app/LibraryDrawer'
 import { deliverToComposer, usePendingAssets, type DeliverableAsset, type PendingFxCard, type PendingRefCard } from '@/features/assets/hooks/usePendingAssets'
 import { toast as emitToast } from '@/shared/lib/toast'
 import { AppToast } from '@/app/AppToast'
-import type { ViewId } from '@/shared/navigation/views'
+import { LIBRARY_VIEWS, NAV, navOwnerOf, type ViewId } from '@/shared/navigation/views'
+import type { ProjectSummary } from '@/features/project/model/projects'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
+import { QuickSearch } from '@/app/QuickSearch'
+import { ProjectThumb } from '@/app/ProjectThumb'
+import { formatProjectMeta, formatRecentTime, sortRecent, type QuickPage } from '@/app/quickSearchModel'
 
 /**
  * 应用外壳 —— 侧栏 + 内容区。
@@ -68,11 +75,14 @@ function takeRefCards(ids: string[]): PendingRefCard[] {
 }
 
 export function AppShell({
-  view, onNavigate, wallpaper, onOpenSettings, onToggleNav,
-  onDeliverPending, returnToCreation, deliveryTargetLabel, children,
+  view, onNavigate, onOpenLibrary, wallpaper, onOpenSettings, onToggleNav,
+  onDeliverPending, returnToCreation, deliveryTargetLabel,
+  projects = [], openProject = null, onOpenProject, onNewProject,
+  children,
 }: {
   view: ViewId
   onNavigate: (id: ViewId) => void
+  onOpenLibrary?: () => void
   /** 壳层背景壁纸（设置 → 外观）；undefined = 不挂壁纸层 */
   wallpaper?: { id: string; src: string | null; dim: number } | null
   onOpenSettings: () => void
@@ -82,27 +92,62 @@ export function AppShell({
   /** 把待发送素材放进某个对话的输入框。返回 false = 当前没有可用的对话，
    *  此时清单原样保留（绝不假装发送成功、也不清空）。 */
   onDeliverPending?: (list: DeliverableAsset[]) => boolean
+  projects?: ProjectSummary[]
+  openProject?: string | null
+  onOpenProject?: (id: string) => void
+  onNewProject?: () => void
   children: ReactNode
 }) {
   const pending = usePendingAssets()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [libOpen, setLibOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
 
-  /* 侧栏收起（手动、窄窗自动、工作台全屏）时设为 inert：
-     移出视口的按钮不该还能被 Tab 到。焦点原本在侧栏里时交给左上角把手。
-     收起状态由多处切换 body.hm-nav-hidden，这里统一跟着类名走。 */
+  const recentProjects = useMemo(() => sortRecent(projects).slice(0, 12), [projects])
+
+  const quickPages = useMemo<QuickPage[]>(() => {
+    const owner = navOwnerOf(view)
+    return [
+      ...NAV.filter((n) => !n.library && !n.placeholder && n.id).map((n) => ({
+        id: `view:${n.id}`,
+        label: n.label,
+        hint: '主页面',
+        current: owner === n.id,
+        run: () => onNavigate(n.id as ViewId),
+      })),
+      ...LIBRARY_VIEWS.map((v) => ({
+        id: `lib:${v.id}`,
+        label: v.label,
+        hint: v.hint ?? '资源库',
+        current: view === v.id,
+        run: () => onNavigate(v.id),
+      })),
+      { id: 'action:settings', label: '设置', hint: '主题 / 引擎 / 渲染偏好', run: onOpenSettings },
+    ]
+  }, [view, onNavigate, onOpenSettings])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSearchOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  /* 仅工作台全屏（wb-fullscreen-active）完全隐藏侧栏时设为 inert；
+     普通收缩态（hm-nav-hidden）保留 56px 图标导航栏供直接点击与聚焦。 */
   useEffect(() => {
     const aside = document.getElementById('hm-sidebar')
     if (!aside) return
     const sync = () => {
-      const hidden = document.body.classList.contains('hm-nav-hidden')
-      if (hidden && aside.contains(document.activeElement)) {
-        /* 工作台全屏时把手也不显示：对不可见元素 focus 无效，退回主区 */
-        const handle = document.querySelector<HTMLElement>('.hm-sidebar-restore')
-        if (handle && handle.offsetParent !== null) handle.focus()
-        else (document.activeElement as HTMLElement | null)?.blur()
+      const fullscreenHidden = document.body.classList.contains('wb-fullscreen-active')
+      if (fullscreenHidden && aside.contains(document.activeElement)) {
+        (document.activeElement as HTMLElement | null)?.blur()
       }
-      aside.inert = hidden
+      aside.inert = fullscreenHidden
     }
     sync()
     const mo = new MutationObserver(sync)
@@ -110,7 +155,10 @@ export function AppShell({
     return () => mo.disconnect()
   }, [])
 
+  const openPendingDrawer = useCallback(() => setDrawerOpen(true), [])
+
   return (
+    <PendingDrawerContext.Provider value={openPendingDrawer}>
     <div id="app">
       {/* 壁纸层：贴在 z-index 0，壳层内容（含监看器画面）都在它之上，
           所以「播放器画面不受壁纸影响」是结构上成立的，不靠额外规则去修。
@@ -125,23 +173,99 @@ export function AppShell({
       )}
       <aside className="hm-sidebar" id="hm-sidebar" aria-label="主导航">
         <div className="hm-sidebar-head">
-          {/* logo 现在就是「隐藏导航栏」的开关：点一下整条侧栏让出空间。
-              图标与字标仍整体是一个 <a>，但点它不再跳转 —— 跳转和收起
-              是两种意图，混在一个元素上容易误触。 */}
-          <button type="button" className="hm-brand hm-brand-toggle"
-                  aria-label="隐藏导航栏" title="隐藏导航栏"
-                  onClick={onToggleNav}>
-            <span className="hm-brand-mark">
-              <img src="./assets/brand/fengmotion-mark.png" alt="" width={26} height={26} />
-            </span>
-            <span className="hm-brand-word app-brand-logo">
-              <img src="./assets/brand/fengmotion-word.png" alt="FengMotion" style={{ height: 14, width: 'auto' }} />
-            </span>
-            <svg className="ui-icon hm-brand-hide" aria-hidden="true"><use href="./assets/paba-icons.svg#panel-left-close" /></svg>
-          </button>
+          <Button
+            variant="ghost"
+            type="button"
+            className="hm-brand-home"
+            aria-label="回到首页"
+            onClick={() => onNavigate('home')}
+          >
+            <img src="./assets/brand/fengmotion-mark.png" alt="" width={18} height={18} />
+            <span>FengMotion</span>
+          </Button>
+          <span className="hm-rail-spacer" aria-hidden="true" />
+          <Button
+            variant="ghost"
+            type="button"
+            className="hm-rail-toggle"
+            aria-label="收起导航栏"
+            title="收起导航栏"
+            onClick={onToggleNav}
+          >
+            <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#panel-left-close" /></svg>
+          </Button>
+          <Button
+            variant="ghost"
+            type="button"
+            className="hm-rail-brand-expand"
+            aria-label="展开导航栏"
+            title="展开导航栏"
+            onClick={onToggleNav}
+          >
+            <img className="hm-rail-brand-logo" src="./assets/brand/fengmotion-mark.png" alt="" width={20} height={20} />
+            <svg className="hm-rail-brand-drawer ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#panel-left-open" /></svg>
+          </Button>
         </div>
 
-        <SidebarNav current={view} onNavigate={onNavigate} onOpenLibrary={() => setLibOpen((open) => !open)} libraryOpen={libOpen} />
+        <Button
+          variant="ghost"
+          type="button"
+          className="hm-rail-search"
+          aria-label="搜索项目与页面（Ctrl K）"
+          title="搜索项目与页面 (Ctrl K)"
+          onClick={() => setSearchOpen(true)}
+        >
+          <UiIcon icon={SemIcons.search} size="sm" />
+          <span>搜索项目与页面</span>
+          <kbd>Ctrl K</kbd>
+        </Button>
+
+        <SidebarNav current={view} onNavigate={onNavigate} onOpenLibrary={onOpenLibrary ?? (() => setLibOpen((open) => !open))} libraryOpen={libOpen} />
+
+        <div className="hm-rail-recent-head">
+          <span>最近创作</span>
+          {onNewProject && (
+            <Button
+              variant="ghost"
+              type="button"
+              className="hm-rail-new-btn"
+              aria-label="新建创作"
+              title="新建创作"
+              onClick={onNewProject}
+            >
+              <UiIcon icon={SemIcons.edit} size="sm" />
+            </Button>
+          )}
+        </div>
+
+        <ul className="hm-rail-recent-list" aria-label="最近创作项目">
+          {recentProjects.length === 0 ? (
+            <li className="hm-rail-recent-empty">还没有创作项目</li>
+          ) : (
+            recentProjects.map((project) => {
+              const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
+              return (
+                <li key={project.id}>
+                  <button
+                    type="button"
+                    className="hm-rail-recent-item"
+                    aria-current={isSelected ? 'page' : undefined}
+                    title={project.name}
+                    onClick={() => onOpenProject?.(project.id)}
+                  >
+                    <ProjectThumb project={project} className="hm-rail-thumb" />
+                    <span className="hm-rail-recent-copy">
+                      <strong>{project.name}</strong>
+                      <span className="hm-rail-recent-meta">{formatProjectMeta(project)}</span>
+                    </span>
+                    <small>{formatRecentTime(project.updatedAt)}</small>
+                    {isSelected && <span className="sr-only">（当前项目）</span>}
+                  </button>
+                </li>
+              )
+            })
+          )}
+        </ul>
 
         <SidebarFooter onOpenSettings={onOpenSettings}
                       returnToCreation={returnToCreation}
@@ -169,7 +293,9 @@ export function AppShell({
                       } />
       </aside>
 
-      {children}
+      <div className="hm-sheet-viewport">
+        {children}
+      </div>
 
       {/* 侧栏隐藏后的恢复入口：贴在左上角，随内容一起淡入。
           没有它就只能刷新页面才能找回导航。 */}
@@ -178,12 +304,23 @@ export function AppShell({
         <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#panel-left-open" /></svg>
       </button>
 
-      <LibraryDrawer
-        open={libOpen}
-        current={view}
-        onClose={() => setLibOpen(false)}
-        onPick={(id) => { setLibOpen(false); onNavigate(id) }}
+      <QuickSearch
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        projects={projects}
+        openProject={openProject}
+        pages={quickPages}
+        onOpenProject={onOpenProject}
       />
+
+      {!onOpenLibrary && (
+        <LibraryDrawer
+          open={libOpen}
+          current={view}
+          onClose={() => setLibOpen(false)}
+          onPick={(id) => { setLibOpen(false); onNavigate(id) }}
+        />
+      )}
 
       <PendingAssetsDrawer
         open={drawerOpen}
@@ -198,5 +335,6 @@ export function AppShell({
 
       <AppToast />
     </div>
+    </PendingDrawerContext.Provider>
   )
 }

@@ -6,11 +6,6 @@
   background: var(--stage-bg);
 }
 
-.wb-tl-film-meta {
-  border-right: 1px solid var(--line);
-  background: var(--panel);
-}
-
 .wb-tl-ruler-film .wb-tl-lane,
 .wb-tl-track {
   height: var(--wb-tl-film-h);
@@ -26,6 +21,39 @@
   cursor: crosshair;
   touch-action: none;
 }
+
+.wb-tl-track .wb-tl-scene {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 5px;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 0 5px;
+  border: 0;
+  border-right: 2px solid var(--panel);
+  border-radius: 2px;
+  background: linear-gradient(transparent 20%, rgb(0 0 0 / .64));
+  color: white;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: crosshair;
+}
+
+.wb-tl-scene span { margin-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wb-tl-scene small { font-size: 10.5px; opacity: .9; }
+.wb-tl-track .wb-tl-scene:hover { color: white; background: linear-gradient(transparent 30%, rgb(0 0 0 / .76)); }
+.wb-tl-track .wb-tl-scene[aria-pressed='true'],
+.wb-tl-track .wb-tl-scene:focus-visible { box-shadow: inset 0 0 0 2px var(--acc); outline: none; }
+.wb-tl-track .wb-tl-scene[data-match],
+.wb-tl-track .wb-tl-scene[data-changed] { border-bottom: 2px solid var(--mark); }
+.wb-tl-track .wb-tl-scene[data-dim] { background-color: rgb(0 0 0 / .55); }
 
 .wb-tl-film-window {
   position: absolute;
@@ -57,25 +85,6 @@
 }
 
 /* ── 5. 轨道列表（行高 44px） ── */
-.wb-tl-rows {
-  position: relative;
-  min-height: 0;
-  overflow-y: auto;
-  flex: 1 1 auto;
-  overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--tx3) 50%, transparent) transparent;
-}
-
-.wb-tl-rows::-webkit-scrollbar {
-  width: 5px;
-}
-
-.wb-tl-rows::-webkit-scrollbar-thumb {
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--tx3) 50%, transparent);
-}
-
 .wb-tl-row-track {
   height: var(--wb-tl-row-h);
   background: var(--panel);
@@ -85,24 +94,6 @@
 
 .wb-tl-row-track[data-active] {
   background: color-mix(in srgb, var(--acc) 1.5%, var(--panel));
-}
-
-/* 轨道头：折叠箭头 → 类型图标 → 轨道名称 → 次要代号 */
-.wb-tl-gutter {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  padding: 0 10px 0 12px;
-  border-right: 1px solid var(--line);
-  background: var(--panel);
-  overflow: hidden;
-}
-
-.wb-tl-row-track[data-active] .wb-tl-gutter {
-  background: color-mix(in srgb, var(--acc) 2.5%, var(--panel));
-  box-shadow: inset 2px 0 0 var(--acc);
 }
 
 /* 折叠箭头：展开朝下、折叠朝右 */

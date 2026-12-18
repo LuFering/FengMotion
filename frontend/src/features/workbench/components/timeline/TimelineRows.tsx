@@ -3,13 +3,14 @@ import type * as React from 'react'
 import { createPortal } from 'react-dom'
 import { CATEGORY_ICON, KIND_ICON, clipLabel, clipTime, displayClip } from '@/features/workbench/components/timeline/timelineDisplay'
 import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } from '@/features/workbench/model/sequenceManifest'
-import { densityBins, type TrackGroup } from '@/features/workbench/model/timelineGroups'
+import type { TrackGroup } from '@/features/workbench/model/timelineGroups'
 import { shortSrc } from '@/features/workbench/model/liveEdit'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { WorkbenchTimelineSpan } from '@/features/workbench/components/WorkbenchTimeline'
 
 export interface TimelineRowsProps {
   groups: TrackGroup[]
+  mainTrack: SequenceTrack | null
   isCollapsed: (group: TrackGroup) => boolean
   onToggleGroup: (group: TrackGroup) => void
   fps: number | undefined
@@ -29,6 +30,7 @@ export interface TimelineRowsProps {
   changed: ReadonlySet<string> | undefined
   onJumpChange: (group: TrackGroup) => void
   playhead: React.JSX.Element | null
+  header: React.ReactNode
   span: WorkbenchTimelineSpan | null
   spanEnd: number
   spanStart: number
@@ -40,7 +42,6 @@ export interface TimelineRowsProps {
 
 /** 比视野窄这么多的片段只画色块，不放字 */
 const TINY_PCT = 2.4
-const DENSITY_BINS = 72
 /** 相邻片段之间留的缝（规范 §8.5：3px） */
 const CLIP_GAP = 3
 /** 悬停多久出提示（规范 §7：350ms） */
@@ -50,11 +51,11 @@ type Tip = { clip: SequenceEntry; track: SequenceTrack; rect: DOMRect }
 
 /**
  * 时间线的轨道列表：按类别（场景 / 文字 / 图形 / 背景 / 图片与视频 / 音频）收成抽屉。
- * 抽屉收起时只留一条疏密条，看得出这一类东西在哪些时间扎堆，点一下就跳过去选中那一刻最显眼的一个；
+ * 抽屉收起时只留一组按真实起止画出的基线，看得出这一类东西在哪些时间出现，点一下就跳过去选中那一刻最显眼的一个；
  * 展开后每条轨一行，同时出现的元素分在不同的轨上。只有一条轨的类别直接摊开，不多占一行。
  */
 export function TimelineRows(props: TimelineRowsProps) {
-  const { groups, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart } = props
+  const { groups, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, header, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart } = props
   const [tip, setTip] = useState<Tip | null>(null)
   const tipTimer = useRef(0)
   useEffect(() => () => window.clearTimeout(tipTimer.current), [])
@@ -112,42 +113,42 @@ export function TimelineRows(props: TimelineRowsProps) {
   }
 
   return (
-    <div className="wb-tl-rows" tabIndex={0} role="region" aria-label="轨道列表" onScroll={hideTip}>
-      {/* 贯穿全轨的时间选区高亮底带 */}
-      {span && spanEnd > spanStart && (
-        <span
-          className="wb-tl-span-layer"
-          style={{
-            left: `calc(var(--wb-tl-gutter) + (100% - var(--wb-tl-gutter)) * ${pct(spanStart) / 100})`,
-            width: `calc((100% - var(--wb-tl-gutter)) * ${(pct(spanEnd) - pct(spanStart)) / 100})`,
-          }}
-          aria-hidden="true"
-        />
-      )}
+    <div className="wb-tl-scroller" tabIndex={0} role="region" aria-label="轨道列表" onScroll={hideTip}>
+      <div className="wb-tl-sticky-head">{header}</div>
+      <div className="wb-tl-rows">
+        {/* 贯穿全轨的时间选区高亮底带 */}
+        {span && spanEnd > spanStart && (
+          <span
+            className="wb-tl-span-layer"
+            style={{ left: `${pct(spanStart)}%`, width: `${pct(spanEnd) - pct(spanStart)}%` }}
+            aria-hidden="true"
+          />
+        )}
+        {playhead}
 
-      {groups.length === 0 && !unavailable && (
-        <div className="wb-tl-empty" role="status">
-          {trackStatus || '当前版本暂无可识别的轨道'}，仍可选择时间范围
-        </div>
-      )}
+        {groups.length === 0 && !props.mainTrack && !unavailable && (
+          <div className="wb-tl-empty" role="status">
+            {trackStatus || '当前版本暂无可识别的轨道'}，仍可选择时间范围
+          </div>
+        )}
 
-      {groups.map((group) => {
-        const collapsed = isCollapsed(group)
-        const single = group.tracks.length === 1
-        const Icon = CATEGORY_ICON[group.category]
-        const changedSrcs = new Set<string>()
-        let hits = 0
-        let active = false
-        for (const t of group.tracks) for (const c of t.clips) {
-          if (c.src && changed?.has(c.src)) changedSrcs.add(c.src)
-          if (matches?.has(clipKey(t.id, c.id))) hits++
-          if (clipKey(t.id, c.id) === pickedId) active = true
-        }
-        const countText = single ? `${group.count} 个` : `${group.tracks.length} 轨 · ${group.count} 个`
-        return (
-          <div className="wb-tl-group" key={group.category} data-cat={group.category} data-collapsed={collapsed && !single || undefined} data-active={active || undefined}>
-            <div className="wb-tl-grid wb-tl-row wb-tl-group-head" data-single={single || undefined}>
-              <div className="wb-tl-gutter" title={`${group.label} · ${countText}`}>
+        {groups.map((group) => {
+          const collapsed = isCollapsed(group)
+          const single = group.tracks.length === 1
+          const Icon = CATEGORY_ICON[group.category]
+          const changedSrcs = new Set<string>()
+          let hits = 0
+          let active = false
+          for (const t of group.tracks) for (const c of t.clips) {
+            if (c.src && changed?.has(c.src)) changedSrcs.add(c.src)
+            if (matches?.has(clipKey(t.id, c.id))) hits++
+            if (clipKey(t.id, c.id) === pickedId) active = true
+          }
+          const countText = single ? `${group.count} 个` : `${group.tracks.length} 轨 · ${group.count} 个`
+          const secondaryScene = group.category === 'scene' && props.mainTrack && single
+          return (
+            <div className="wb-tl-group" key={group.category} data-cat={group.category} data-collapsed={collapsed && !single || undefined} data-active={active || undefined}>
+              <div className="wb-tl-group-label" data-single={single || undefined} title={secondaryScene ? group.tracks[0].name : `${group.label} · ${countText}`}>
                 {single ? <span className="wb-tl-track-fold" aria-hidden="true" /> : (
                   <button
                     type="button"
@@ -162,12 +163,13 @@ export function TimelineRows(props: TimelineRowsProps) {
                 <span className="wb-tl-track-type-icon" aria-hidden="true"><Icon size={13} /></span>
                 {/* 轨道只写「场景 · 名称」；个数放悬停 */}
                 <span className="wb-tl-group-name">{(() => {
+                  if (secondaryScene) return group.tracks[0].name.replace(/^场景\s*·\s*/, '')
                   if (!(single && group.tracks[0].clips.length === 1)) return group.label
                   /* 单片段轨写「类别 · 名称」；名称换成人话后与类别重复（背景 · 背景）就只写类别 */
                   const shownName = displayClip(group.tracks[0].clips[0]).name
                   return shownName === group.label ? group.label : `${group.label} · ${shownName}`
                 })()}</span>
-                {!single && <span className="wb-tl-group-count">{countText}</span>}
+                {!single && <span className="wb-tl-group-count">{group.tracks.length} 轨</span>}
                 {matches && hits > 0 && <span className="wb-tl-group-hits" title={`${hits} 处符合`}>{hits}</span>}
                 {changedSrcs.size > 0 && (
                   <button type="button" className="wb-tl-change-badge" title={`有 ${changedSrcs.size} 处改动，点一下跳到下一处`}
@@ -176,36 +178,35 @@ export function TimelineRows(props: TimelineRowsProps) {
                   </button>
                 )}
               </div>
-              <div className="wb-tl-lane">
-                {single ? group.tracks[0].clips.map((clip, i) => clipNode(group.tracks[0], clip, group.category === 'scene' ? i + 1 : undefined))
-                  : collapsed ? <Density group={group} viewStart={viewStart} viewEnd={viewEnd} disabled={unavailable} onPick={(t) => onGroupPick(group, t)} /> : null}
-                {playhead}
-              </div>
+              {(single || collapsed) && (
+                <div className="wb-tl-lane wb-tl-group-lane">
+                  {single ? group.tracks[0].clips.map((clip, i) => clipNode(group.tracks[0], clip, !secondaryScene && group.category === 'scene' ? i + 1 : undefined))
+                    : <Density group={group} viewStart={viewStart} viewEnd={viewEnd} disabled={unavailable} onPick={(t) => onGroupPick(group, t)} />}
+                </div>
+              )}
+              {!single && !collapsed && group.tracks.map((track) => (
+                <div className="wb-tl-lane-row" key={track.id}>
+                  <div className="wb-tl-lane-label" title={`${track.name} · ${track.clips.length} 段`}>
+                    <span className="wb-tl-lane-name">{track.name}</span>
+                  </div>
+                  <div className="wb-tl-lane">
+                    {track.clips.map((clip, i) => clipNode(track, clip, group.category === 'scene' ? i + 1 : undefined))}
+                  </div>
+                </div>
+              ))}
             </div>
-            {!single && !collapsed && group.tracks.map((track) => (
-              <div className="wb-tl-grid wb-tl-row wb-tl-lane-row" key={track.id}>
-                <div className="wb-tl-gutter" title={`${track.name} · ${track.clips.length} 段`}>
-                  <span className="wb-tl-lane-name">{track.name}</span>
-                </div>
-                <div className="wb-tl-lane">
-                  {track.clips.map((clip, i) => clipNode(track, clip, group.category === 'scene' ? i + 1 : undefined))}
-                  {playhead}
-                </div>
-              </div>
-            ))}
-          </div>
-        )
-      })}
+          )
+        })}
+      </div>
 
       {tip && <ClipTip tip={tip} fps={fps} changed={!!tip.clip.src && !!changed?.has(tip.clip.src)} />}
     </div>
   )
 }
 
-/** 收起的抽屉：一条疏密条，越密的地方越深 */
+/** 收起的抽屉：按片段真实起止画出的基线段 */
 function Density({ group, viewStart, viewEnd, disabled, onPick }: { group: TrackGroup; viewStart: number; viewEnd: number; disabled: boolean; onPick: (seconds: number) => void }) {
-  const bins = densityBins(group, viewStart, viewEnd, DENSITY_BINS)
-  const max = Math.max(1, ...bins)
+  const range = viewEnd - viewStart
   return (
     <div
       className="wb-tl-density"
@@ -213,16 +214,28 @@ function Density({ group, viewStart, viewEnd, disabled, onPick }: { group: Track
       tabIndex={disabled ? -1 : 0}
       aria-label={`${group.label}的分布，点一下跳到那里并选中`}
       aria-disabled={disabled}
+      onKeyDown={(event) => {
+        if (disabled || (event.key !== 'Enter' && event.key !== ' ')) return
+        event.preventDefault()
+        const first = group.tracks.flatMap((track) => track.clips).filter((clip) => clip.start < viewEnd && clip.start + clip.duration > viewStart)
+          .reduce((earliest, clip) => Math.min(earliest, Math.max(clip.start, viewStart)), viewEnd)
+        if (first < viewEnd) onPick(first)
+      }}
       onClick={(e) => {
         if (disabled) return
         const rect = e.currentTarget.getBoundingClientRect()
         if (!rect.width) return
-        onPick(viewStart + ((e.clientX - rect.left) / rect.width) * (viewEnd - viewStart))
+        onPick(viewStart + ((e.clientX - rect.left) / rect.width) * range)
       }}
     >
-      {bins.map((n, i) => (
-        <span key={i} data-empty={n === 0 || undefined} style={{ opacity: n ? 0.28 + 0.72 * (n / max) : undefined }} />
-      ))}
+      {range > 0 && group.tracks.flatMap((track) => track.clips.map((clip) => {
+        const left = Math.max(clip.start, viewStart)
+        const right = Math.min(clip.start + clip.duration, viewEnd)
+        if (right <= left) return null
+        return <span key={clipKey(track.id, clip.id)} style={{ left: `${((left - viewStart) / range) * 100}%`, width: `${((right - left) / range) * 100}%` }}>
+          {group.category === 'text' && track === group.tracks[0] && <small>{clip.text || displayClip(clip).name}</small>}
+        </span>
+      }))}
     </div>
   )
 }

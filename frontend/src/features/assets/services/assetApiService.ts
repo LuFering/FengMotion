@@ -382,14 +382,10 @@ export async function getThumbURL(id: string): Promise<string | null> {
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return '—'
   if (n < 1024) return `${n} B`
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let value = n / 1024
-  let unitIndex = 0
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024
-    unitIndex += 1
-  }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unitIndex]}`
+  // 对齐原型 fmtBytes：KB 10 以下保留一位小数；MB 始终一位小数（18.4 MB / 32.5 MB）；GB 两位
+  if (n < 1048576) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`
+  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`
+  return `${(n / 1073741824).toFixed(2)} GB`
 }
 
 export function formatDur(sec?: number): string {

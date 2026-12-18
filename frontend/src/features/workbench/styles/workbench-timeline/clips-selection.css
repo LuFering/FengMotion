@@ -94,8 +94,8 @@
   inset: 0;
   z-index: 4;
   pointer-events: none;
-  background: var(--sel);
-  border-inline: 1px solid color-mix(in srgb, var(--acc) 60%, transparent);
+  background: color-mix(in srgb, var(--acc) 9%, transparent);
+  border-inline: 1.5px solid color-mix(in srgb, var(--acc) 72%, transparent);
 }
 
 .wb-tl-range {
@@ -103,20 +103,26 @@
   top: 0;
   bottom: 0;
   z-index: 2;
-  background: rgba(59, 140, 248, 0.22);
-  box-shadow: inset 0 -1.5px 0 var(--acc);
+  background: transparent;
+  box-shadow:
+    0 0 0 100vmax color-mix(in srgb, var(--stage-bg) 60%, transparent),
+    inset 0 2px 0 var(--acc),
+    inset 0 -2px 0 var(--acc);
   pointer-events: none;
 }
 
 .wb-tl-range[data-looping] {
-  background: rgba(59, 140, 248, 0.32);
+  box-shadow:
+    0 0 0 100vmax color-mix(in srgb, var(--stage-bg) 60%, transparent),
+    inset 0 3px 0 var(--acc),
+    inset 0 -3px 0 var(--acc);
 }
 
 .wb-tl-handle {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 12px;
+  width: 14px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -126,11 +132,11 @@
 }
 
 .wb-tl-handle[data-edge='start'] {
-  left: -6px;
+  left: -7px;
 }
 
 .wb-tl-handle[data-edge='end'] {
-  right: -6px;
+  right: -7px;
 }
 
 .wb-tl-handle::before {
@@ -139,7 +145,35 @@
   top: 0;
   bottom: 0;
   left: 4px;
-  width: 3px;
-  border-radius: 1.5px;
+  width: 6px;
+  border-radius: 3px;
   background: var(--acc);
+  transition: filter 120ms ease;
+}
+
+.wb-tl-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 6.5px;
+  width: 1px;
+  height: 12px;
+  transform: translateY(-50%);
+  background: var(--acc-ink);
+  box-shadow: 2px 0 0 var(--acc-ink);
+  opacity: 0.85;
+}
+
+.wb-tl-handle:hover::before {
+  filter: brightness(1.15);
+}
+
+.wb-tl-handle:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+.wb-tl-handle:disabled {
+  cursor: default;
 }

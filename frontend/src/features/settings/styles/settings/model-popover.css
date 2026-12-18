@@ -7,8 +7,8 @@
    当前项浅强调底 + 右侧打勾。参考 magpie 的 .pop。
    ═══════════════════════════════════════════════════════════════ */
 .set-pick {
-  /* !important 不必要，但选择器要压过工具类：这里用 .set-pick 单类，
-     而工具类也多是单类 —— 靠加载顺序（本文件在 tailwind 之后 import）取胜 */
+  /* 抬高 z-index，避免被全屏设置页（z-index: 70）压住（Radix 会抄此值到 wrapper）。 */
+  z-index: 210;
   width: 224px;
   padding: 6px;
   border: 1px solid var(--line);

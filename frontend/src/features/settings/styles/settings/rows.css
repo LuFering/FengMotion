@@ -43,14 +43,14 @@
   overflow: hidden;
 }
 .set-swatch i { flex: 1; }
-.set-swatch[data-theme="dark"] i:nth-child(1) { background: #000000; }
-.set-swatch[data-theme="dark"] i:nth-child(2) { background: #0d0d0f; }
+.set-swatch[data-theme="dark"] i:nth-child(1) { background: #0a0b0e; }
+.set-swatch[data-theme="dark"] i:nth-child(2) { background: #16171d; }
 .set-swatch[data-theme="dark"] i:nth-child(3) { background: #3B8CF8; }
-.set-swatch[data-theme="light"] i:nth-child(1) { background: #e0e2e9; }
-.set-swatch[data-theme="light"] i:nth-child(2) { background: #fcfcfd; }
-.set-swatch[data-theme="light"] i:nth-child(3) { background: #2F6FE4; }
+.set-swatch[data-theme="light"] i:nth-child(1) { background: #F2F1ED; }
+.set-swatch[data-theme="light"] i:nth-child(2) { background: #FFFFFF; }
+.set-swatch[data-theme="light"] i:nth-child(3) { background: #3A36F2; }
 .set-swatch[data-theme="tactile"] i:nth-child(1) { background: #e6e1d5; }
-.set-swatch[data-theme="tactile"] i:nth-child(2) { background: #eae6da; }
+.set-swatch[data-theme="tactile"] i:nth-child(2) { background: #f4f1e8; }
 .set-swatch[data-theme="tactile"] i:nth-child(3) { background: #f7c948; }
 
 /* 引擎行 */
