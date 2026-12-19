@@ -10,6 +10,44 @@
   --brand-blue:   #3B8CF8;
   --brand-sky:    #5AA9F8;
   --brand-deep:   #2E6FD9;
+
+  /* 第四轮：纸面层级阴影（纸面/浮层卡通用；浅色为默认，深色与触感在下方各主题覆盖） */
+  --fm-shadow-card: 0 4px 16px rgba(23, 23, 27, .06), 0 1px 2px rgba(23, 23, 27, .03);
+  /* 2026-12-19 v2: 选中态两档派生 (MailX color-mix) + 非颜色通道靠字重/指示条 */
+  --fm-pick: color-mix(in oklab, var(--acc) 8%, transparent);
+  --fm-selection: color-mix(in oklab, var(--acc) 18%, transparent);
+  --fm-divider: color-mix(in oklab, var(--fg) 7%, transparent);
+
+  --fm-shadow-page: 0 10px 30px rgba(23, 23, 27, .09), 0 1px 3px rgba(23, 23, 27, .04);
+}
+
+/* 2026-12-19 批次 1：主题协调的选中态与输入光标，复用既有 --fm-selection / --acc-fg token */
+::selection {
+  background: var(--fm-selection);
+  color: var(--fg);
+}
+
+input,
+textarea {
+  caret-color: var(--acc-fg, var(--acc));
+}
+
+/* v4：实心状态图标光学居中（借鉴 T3 Code）+ 通用轻按压反馈（借鉴 MuseDesk） */
+.ico-status {
+  transform: translateY(-0.5px);
+}
+
+.wf-press {
+  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.wf-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-press { transition: none; }
+  .wf-press:active:not(:disabled) { transform: none; }
 }
 
 html[data-theme=dark] {
@@ -42,6 +80,10 @@ html[data-theme=dark] {
   /* 选中/浅底 */
   --soft:   rgba(59, 140, 248, .16);
   --hm-hover: rgba(255, 255, 255, .045);
+
+  /* 2026-12-19 第四轮新增：纸面层级阴影，与 --surf/--line 配对用，不引入新色相 */
+  --fm-shadow-card: 0 4px 16px rgba(0, 0, 0, .35), 0 1px 2px rgba(0, 0, 0, .25);
+  --fm-shadow-page: 0 12px 32px rgba(0, 0, 0, .45);
 }
 
 html[data-theme=dark] body.studio-shell.studio-shell,
@@ -80,6 +122,10 @@ html[data-theme=dark] body.studio-shell.studio-shell:is(.homeon, .toolson) {
   --ht-green:  #3FBF8F;
   --ht-gold:   #E0A64B;
   --ht-red:    #F0708C;
+
+  /* 2026-12-19 第四轮新增：纸面层级阴影 */
+  --fm-shadow-card: 0 4px 16px rgba(0, 0, 0, .35), 0 1px 2px rgba(0, 0, 0, .25);
+  --fm-shadow-page: 0 12px 32px rgba(0, 0, 0, .45);
 }
 
 /* 品牌锁定：标记 24px 高，字标高 15px（大写字母高），
@@ -165,6 +211,10 @@ html[data-theme="tactile"] {
   --ok: #2e7d32;
   --warn: #8a5a00;
   --bad: #a33d32;
+
+  /* 2026-12-19 第四轮新增：纸面层级硬边阴影，用 var(--line2, var(--line)) 兜底（触感主题在 studio-shell 作用域未定义 --line2） */
+  --fm-shadow-card: 2px 2px 0 var(--line2, var(--line));
+  --fm-shadow-page: 4px 4px 0 var(--line2, var(--line));
 }
 
 /* ── v0.2.0 浅色暖纸（群青纸本基线）─────────────────────── */
@@ -200,6 +250,10 @@ html[data-theme="light"] body.studio-shell.studio-shell {
   --ht-pressed: inset 0 1px 3px rgba(23, 23, 27, .08), 0 1px 0 #fff;
   --hm-hover: rgba(23, 23, 27, .05);
   --hm-panel: #F6F5F2;
+
+  /* 2026-12-19 第四轮新增：纸面层级阴影 */
+  --fm-shadow-card: 0 4px 16px rgba(23, 23, 27, .06), 0 1px 2px rgba(23, 23, 27, .03);
+  --fm-shadow-page: 0 10px 30px rgba(23, 23, 27, .09), 0 1px 3px rgba(23, 23, 27, .04);
 }
 html[data-theme="tactile"] body.studio-shell.studio-shell {
   --bg: #e6e1d5;
@@ -231,5 +285,9 @@ html[data-theme="tactile"] body.studio-shell.studio-shell {
   --ht-pressed: 2px 2px 0 #22231f inset;
   --hm-hover: rgba(34, 35, 31, .06);
   --hm-panel: #ddd8c9;
+
+  /* 2026-12-19 第四轮新增：纸面层级硬边阴影，用 var(--line2, var(--line)) 兜底 */
+  --fm-shadow-card: 2px 2px 0 var(--line2, var(--line));
+  --fm-shadow-page: 4px 4px 0 var(--line2, var(--line));
 }
 

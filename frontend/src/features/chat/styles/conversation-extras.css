@@ -81,11 +81,13 @@ html[data-theme="tactile"] .cv3-del-dlg {
   left: 50%;
   z-index: 8;
   display: flex;
-  width: 30px;
+  width: auto;
+  min-width: 30px;
   height: 30px;
   align-items: center;
   justify-content: center;
-  padding: 0;
+  gap: 4px;
+  padding: 0 12px;
   border: .5px solid var(--cv-line);
   border-radius: 999px;
   background: var(--cv-elev);
@@ -94,6 +96,11 @@ html[data-theme="tactile"] .cv3-del-dlg {
   cursor: pointer;
   transform: translateX(-50%);
   transition: background-color 120ms ease;
+}
+.cv3-to-bottom-label {
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
 }
 .cv3-to-bottom:hover {
   background: color-mix(in srgb, var(--cv-raised) 94%, var(--fg));

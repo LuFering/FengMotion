@@ -1094,7 +1094,8 @@ export function Conversation(routeProps: ConversationProps) {
               /* 「回到最新」：翻离底部时才出现（dsh 的 34px 圆钮），挂在输入席上缘 */
               <button type="button" className="cv3-to-bottom" aria-label="回到最新" title="回到最新"
                       onClick={backToBottom}>
-                <UiIcon icon={SemIcons.collapse} size="md" />
+                <UiIcon icon={SemIcons.collapse} size="sm" />
+                <span className="cv3-to-bottom-label">回到最新</span>
               </button>
             ) : null}
             activeIsServer={activeIsServer}

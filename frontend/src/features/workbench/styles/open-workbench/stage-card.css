@@ -48,26 +48,44 @@
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-monitor { container-type: size; padding: 0 12px 12px; }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
   background: #0b0b0d;
-  border-radius: 10px;
-  box-shadow: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--fm-shadow-card);
   margin: 0;
   padding: 0;
   overflow: hidden;
 }
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual:has(+ .fw-transport) { border-radius: 0; }
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual:has(+ .fw-transport) {
+  border-radius: 12px 12px 0 0;
+  border-bottom: 0;
+}
+html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
+  border: 1.5px solid var(--line2, #22231f);
+  box-shadow: 2px 2px 0 var(--line2, #22231f);
+}
 #pane-flow .wb-a2.wb-studio .fw-mon-visual > div.fw-mon-notice {
+  padding: 5px 12px 9px;
+  background: var(--panel2);
+  color: var(--tx2);
+  line-height: 18px;
+}
+html[data-theme='dark'] #pane-flow .wb-a2.wb-studio .fw-mon-visual > div.fw-mon-notice {
   --tx3: #c9c9d1;
   --warn: #ffce89;
   --acc-tx: #b4b2ff;
   --acc: #b4b2ff;
-  padding: 5px 12px 9px;
   background: #0f0f12;
-  line-height: 18px;
+  color: var(--tx2, #c9c9d1);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .fw-mon-visual > div.fw-mon-notice {
+  background: var(--surf);
+  color: var(--tx2);
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual .fw-stage,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual video,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual img { border-radius: 0; }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage {
+  position: relative;
   container-type: size;
   align-items: center;
   justify-content: center;
@@ -75,6 +93,25 @@
   border: 0;
   padding: 0;
   box-shadow: none;
+}
+/* MotionHarness 风格光学取景四角标：12px 边长、1px 细线，极克制，不遮挡画面内容 */
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, .26), rgba(255, 255, 255, .26)),
+    linear-gradient(rgba(255, 255, 255, .26), rgba(255, 255, 255, .26)),
+    linear-gradient(rgba(255, 255, 255, .26), rgba(255, 255, 255, .26)),
+    linear-gradient(rgba(255, 255, 255, .26), rgba(255, 255, 255, .26)),
+    linear-gradient(rgba(255, 255, 255, .26), rgba(255, 255, 255, .26)),
+    linear-gradient(rgba(255, 255, 255, .26), rgba(255, 255, 255, .26)),
+    linear-gradient(rgba(255, 255, 255, .26), rgba(255, 255, 255, .26)),
+    linear-gradient(rgba(255, 255, 255, .26), rgba(255, 255, 255, .26));
+  background-repeat: no-repeat;
+  background-position: top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right;
+  background-size: 12px 1px, 1px 12px, 12px 1px, 1px 12px, 12px 1px, 1px 12px, 12px 1px, 1px 12px;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-videojs-skin {
   width: min(100cqw, calc(100cqh * var(--wb-video-ratio, 1.7778)));

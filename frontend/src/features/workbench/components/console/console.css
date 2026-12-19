@@ -72,6 +72,12 @@
   background: transparent; border: 0; color: var(--tx); font-weight: 600;
 }
 
+/* 右栏消息滚动区：T3 Code 风格上下双向 20px 渐隐遮罩，顶部与输入席上方都收得克制 */
+#pane-flow .wb-a2 .open-workbench-thread {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+}
+
 #pane-flow .wb-a2 .wb-thread-col > .wb-user-turn { margin-top: 16px; }
 #pane-flow .wb-a2 .wb-thread-col > .wb-user-turn:first-child { margin-top: 0; }
 #pane-flow .wb-a2 .wb-thread-col .wb-user-turn {
@@ -79,15 +85,16 @@
 }
 #pane-flow .wb-a2 .wb-thread-col .wb-user-turn > .cm-user-wrap { margin-top: 0; width: 100%; }
 #pane-flow .wb-a2 .wb-thread-col .cm-user {
-  max-width: 88%; padding: 9px 12px 10px; border-radius: 12px 12px 4px 12px;
+  max-width: 88%; padding: 9px 12px 10px; border-radius: 16px 16px 4px 16px;
   background: var(--sunk, color-mix(in srgb, var(--tx) 6%, var(--panel)));
+  border: 1px solid color-mix(in srgb, var(--tx) 8%, transparent);
   box-shadow: none; font-size: 13px; line-height: 1.65;
 }
 #pane-flow .wb-a2 .wb-thread-col .cm-user .wb-ref-chip {
-  display: inline-flex; align-items: center; gap: 5px; height: 20px; margin: 0 6px 0 0; padding: 0 7px;
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; margin: 0 6px 0 0; padding: 0 8px;
   vertical-align: middle; position: relative; top: -1px; white-space: nowrap;
-  border-radius: 5px; background: var(--panel); color: var(--tx2);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-tx) 45%, transparent);
+  border-radius: 999px; background: var(--panel); color: var(--tx2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-tx) 50%, transparent);
   font-size: 11.5px; line-height: 1; font-variant-numeric: tabular-nums;
 }
 #pane-flow .wb-a2 .wb-thread-col .cm-user .wb-ref-chip b { font-weight: 600; color: var(--acc-tx); }
@@ -109,12 +116,21 @@
 #pane-flow .wb-a2 .wb-thread-col .wb-ai-who b { font-weight: 600; color: var(--tx); }
 #pane-flow .wb-a2 .wb-thread-col .wb-ai-who time { font-variant-numeric: tabular-nums; }
 
+/* 线程内成片卡（.rc.rc-compact 定义在 render-card.css，这里只做右栏场景的克制收口，不碰源文件） */
+#pane-flow .wb-a2 .wb-thread-col .rc.rc-compact {
+  border: 1px solid color-mix(in srgb, var(--tx) 10%, transparent);
+  border-radius: 10px;
+  padding: 3px 8px 3px 4px;
+  transition: border-color 150ms var(--eo, ease), transform 150ms var(--eo, ease), box-shadow 150ms var(--eo, ease);
+}
+#pane-flow .wb-a2 .wb-thread-col .rc.rc-compact:hover {
+  border-color: color-mix(in srgb, var(--acc) 35%, transparent);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-control);
+}
+#pane-flow .wb-a2 .wb-thread-col .rc-compact .rc-title,
+#pane-flow .wb-a2 .wb-thread-col .rc-compact .rc-length {
+  font-variant-numeric: tabular-nums;
+}
+
 #pane-flow .wb-a2.wb-studio .fw-panel .fw-compose { padding: 6px 14px 12px; }
-#pane-flow .wb-a2.wb-studio .fw-panel .wb-compose-box {
-  border-color: var(--line2);
-  box-shadow: 0 1px 3px rgba(23, 23, 27, .04), 0 2px 8px rgba(23, 23, 27, .04);
-}
-#pane-flow .wb-a2.wb-studio .fw-panel .wb-compose-box:focus-within {
-  border-color: var(--line2);
-  box-shadow: 0 0 0 1px var(--line2), 0 2px 10px rgba(23, 23, 27, .07);
-}

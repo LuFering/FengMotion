@@ -300,14 +300,21 @@ html[data-theme="tactile"] .cv3-new-chat {
   color: var(--tx3);
   cursor: pointer;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 100ms var(--cv-ease), background-color 100ms var(--cv-ease), color 100ms var(--cv-ease);
 }
+/* 键盘常显用 :has(:focus-visible)，不用 :focus-within：重命名输入框的程序性 .focus() 不会触发 :focus-visible，
+   不会误把「⋯」显出来；真正键盘 Tab 到行或行内按钮时才显示。 */
 .cv3-group-row:hover .cv3-row-more,
 .cv3-group-row:hover .cv3-row-new,
 .cv3-session:hover .cv3-row-more,
 .cv3-row-more[aria-expanded="true"],
 .cv3-row-more:focus-visible,
-.cv3-row-new:focus-visible { opacity: 1; }
+.cv3-row-new:focus-visible,
+.cv3-session:focus-visible .cv3-row-more,
+.cv3-session:has(:focus-visible) .cv3-row-more,
+.cv3-group-row:has(:focus-visible) .cv3-row-more,
+.cv3-group-row:has(:focus-visible) .cv3-row-new { opacity: 1; pointer-events: auto; }
 .cv3-row-more:hover,
 .cv3-row-new:hover {
   background: var(--hover);

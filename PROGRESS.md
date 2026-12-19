@@ -6,6 +6,56 @@
 
 ## 当前状态
 
+### 2026-12-19 · 可见设计升级第五批（v4 五支柱）：MuseDesk / MailX / T3 Code / MotionHarness Studio 深度重塑（源码与前端构建）
+
+- 基于四款参考应用的源码与视觉语言（MuseDesk 1.6.6 Studio Dock 与视觉节奏、MailX 0.9.4 计数徽标与续写条、T3 Code 实心状态图标与 20px 滚动淡隐、MotionHarness Studio 四角取景框与五边形播放头），经 Opus 5.5 架构评审后分四个无重叠批次（4A–4D）并在首轮视觉自检中修复侧栏主建钮样式优先级与工作流纵图裁切后收口：
+  - **支柱 1 · 外壳、实心状态图标、Studio Dock 与全局快捷键**（`shared/icons/UiIcon.tsx`、`shared/navigation/shortcuts.ts`、`app/{App,AppShell,SidebarNav}.tsx`、`app/styles/nav-tree.css`、`styles/brand.css`、`features/settings/SettingsScreen.tsx`）：新增 5 枚 T3 Code 风格 `fillRule="evenodd"` 实心状态 SVG 接入全站 `STATUS_ICON` 并自动视觉微调（`.ico-status`）；抽离单源 `APP_SHORTCUTS` 共享于设置页与全局 `?` 快捷键速查弹层（`role="dialog"`，支持 `Ctrl/Cmd+B` 折叠侧栏、`Ctrl/Cmd+,` 打开设置、`?` 速查，均带输入法合成守卫）；侧栏「我的创作」增加右对齐项目总数徽标（`.hm-nav-count`）、导航图标双描边权重（`1.65 → 2.0`）、最近创作悬停就地显示「进入对话」快捷钮，底栏升级为 MuseDesk Studio Dock（`+ 新建创作` 主 CTA + `浅|深|纸` 一键三段主题切换胶囊 + `待发送/?/设置/头像` 紧凑行，兼容 56px 收缩轨）。
+  - **支柱 2 · 「我的创作」画廊工作区重塑**（`features/project/ProjectsHome.tsx`、`styles/projects-home.css`）：默认升级为 16:9 创作画廊卡片网格并支持「画廊 / 列表」双视图持久化切换（`fm-projects-view-v1`），补齐 `MenuSelect` 排序（最近更新 / 名称排序）与页头内联统计（`N 个项目 · M 部已出片`）；有封面卡片叠加 `vN` 版本与时长角标，无封面采用 MotionHarness 四角取景框空态石板，悬停浮现「进入工作台 / 对话」双动作条（保持 `.pj-entry`/`.pj-status` 语义与无嵌套按钮结构）。
+  - **支柱 3 · 工作台 C 稿三主题播控条、取景框与精密时间线**（`features/workbench/styles/open-workbench/{monitor-controls.css,stage-card.css}`、`styles/workbench-timeline/{grid-ruler.css,clips-selection.css}`、`components/console/console.css`）：移除 `.fw-transport` / `.fw-mon-notice` 的硬编码纯黑底，改为浅/深/纸三主题原生播控条并与监看器四边统一边框衔接，舞台四角加入 12×12 轻取景框角标；时间线播放头升级为 MotionHarness 五边形指示帽与纵贯光束，强化选中片段边线反馈；右栏对话流增加 T3 Code 20px 顶部淡隐遮罩并精修气泡、时间码芯片与成片版本卡。严格保持 `.wb-console-tab[data-active]`（无下划线）、`EyeTracker.tsx`、首页书法动画与资源库三页排版未改动。
+  - **支柱 4 · 工作流双视图、首页「继续创作」续写条与设置微调**（`features/workflow/Workflow.tsx`、`styles/workflow-library.css`、`features/home/Home.tsx`、`styles/home-film/composer.css`、`features/settings/styles/settings-refined.css`）：工作流目录启用点阵画布双视图（卡片/列表，持久化 `fm-workflow-view-v1`，默认卡片），主热区保留 `.wf-card-hit wf-row-hit` 兼容并约束垂直流程图上下留白防裁切；首页在 `.hf-hero` 之下新增紧凑底部「继续创作」条（展示最近 3 个项目中文阶段与相对时间，点击直达工作台，窄/矮屏自动让位）；设置页补齐侧栏图标双描边权重与非激活主题卡 `-1px` 悬停微抬（纸感主题保持零位移）。
+- 验证结果：`npx tsc -b`、`npm run lint`（0 error，仅既有警告）、`npm run build`、Impeccable 静态规则核查与 `verify-docs-sync.mjs --working-tree` 均**已通过**；`node --test --test-concurrency=4 tests/*.test.mjs` 590 项中 587 项**已通过**（3 项失败与改动前基线一致：`real-modify.test.mjs` ×2、`source-skill-workflow.test.mjs` ×1，无新增回归）。
+- 视觉查验：**已查验** `rev31` 全站三主题离线截图（首页、我的创作、工作流、设置等 72 张 0 错误；`assets` 6 张因离线夹具未挂入 `proposal-assets` 超时跳过，资源库三页未改动）与 `wb-rev31` 工作台 C 稿三主题两宽度截图（24 张 0 错误/0 观察项），均已目视核对三主题侧栏「+ 新建创作」主钮、主题切换胶囊、画廊/工作流卡片、三主题工作台播控条与五边形播放头。
+- 未验证边界：真实后端接口数据、56px 收缩轨实机交互、全局 `?` 快捷键弹层动态开启与桌面安装包同步均**未执行**；当前仅源码与前端构建产物更新，未发布。
+
+### 2026-12-19 · 可见设计升级第四批：四款参考多维度落地（白纸分组设置卡、外壳/侧栏收口、纸感对比度修复、工作流目录与工作台 C 稿精修）（源码与前端构建）
+
+- 结合 MuseDesk、MailX、T3 Code 与 MotionHarness Studio 四款参考应用的纸面层级、凹槽→纸面聚焦与状态图标语义，经顾问复核纠偏后分两批落地：
+  - **外壳、侧栏与全站令牌**（`styles/brand.css`、`app/AppShell.tsx`、`app/styles/nav-tree.css`、`shared/icons/UiIcon.tsx`）：补齐三主题纸面层级阴影与派生令牌（`--fm-shadow-card/page`、`--fm-pick`、`--fm-selection`、`--fm-divider`）以及 `::selection` / `caret-color`；`UiIcon.tsx` 导出全站唯一 `STATUS_ICON` 映射表；修复 `tactile` 纸感主题侧栏当前导航图标改用 `var(--acc-fg, var(--acc))` 的对比度问题；移除 `.hm-nav::before` 冗余眉题；将 `.hm-rail-recent-item:hover` 收敛为轻底色 wash（保留 `[aria-current="page"]` 原有 2px 强调条与纸感描边）；`AppShell` 最近创作在 `project.stage === 'rendering'` 时展示紧凑旋转 `STATUS_ICON.running` 状态图标。
+  - **我的创作**（`features/project/ProjectsHome.tsx`、`styles/projects-home.css`）：修复 `tactile` 纸感主题 `.pj-header-accent` 对比度 bug（改用 `var(--acc-fg, var(--acc))`）；复用共享 `STATUS_ICON`；收口凹槽分段筛选/搜索、列表凹槽容器与行间内缩发丝分隔线（悬停隐去相邻线）、虚线空封面占位框与三主题可读语义状态胶囊。
+  - **全屏设置页**（`features/settings/SettingsScreen.tsx`、`styles/settings-refined.css`）：`SHORTCUTS` 补齐真实存在的全局快捷键 `Ctrl K`（打开快速搜索）；仅在 `.set-fullscreen.set-refined` 作用域内将分区主标题升级为编辑衬线体（22px/600，去掉僵硬底横线），并将 `.set-group` 升级为三主题适配的白纸分组卡（浅/深 12px 圆角 + `--fm-shadow-card`，纸感 1.5px 硬边 + 14px 圆角；卡内 `.set-row` 内缩发丝线与悬停底色；主题/壁纸/AI 引擎卡悬停细腻反馈且保护纸感选中态硬影；800px/560px 窄窗响应式覆写）。
+  - **工作流目录**（`features/workflow/Workflow.tsx`、`styles/workflow-library.css`）：标题对齐编辑衬线体（26px/600）；筛选分段与搜索框对齐凹槽→纸面语言（保留纸感激活态硬边）；状态列由 6px `.fm-dot` 升级为复用共享 `STATUS_ICON` 的语义状态胶囊（含窄列溢出保护）；修复 `.wf-row-ico` 隐藏态透明可误触问题（常态 `pointer-events: none`，悬停/`:focus-within`/`:has(:focus-visible)`/`[data-confirming]`/`@media (hover: none)` 恢复）；精修 `.wf-row-thumb` 边框与悬停反馈。
+  - **工作台 C 稿右栏输入席与时间线**（`features/workbench/styles/open-workbench/{columns.css,monitor-controls.css}`、`components/console/console.css`、`components/stage/MonitorTransport.tsx`、`styles/workbench-timeline/{toolbar.css,groups.css}`）：统一右栏 `.wb-compose-box` 雕塑感纸面卡（14px 圆角 + `--fm-shadow-card` + 聚焦强调环与纸感硬边聚焦态），移除 `console.css` 冲突覆写；`.fw-transport-play` 补 `data-playing` 播放中光环、按压缩放与 `(空格)` 提示；时间线 `I`/`O` 选区按钮升级为等宽键帽样式；`搜片段` 升级为凹槽→纸面聚焦。严格保持 `.wb-console-tab[data-active]`（无下划线）、`EyeTracker.tsx`、首页书法动画与资源库三页排版未改动。
+- 验证结果：`npx tsc -b`、`npm run lint`（0 error，仅既有警告）、`npm run build`、Impeccable 静态检测（0 违规）与 `verify-docs-sync.mjs --working-tree` 均**已通过**；`node --test --test-concurrency=4 tests/*.test.mjs` 590 项中 587 项**已通过**（失败 3 项与改动前基线一致：`real-modify.test.mjs` ×2、`source-skill-workflow.test.mjs` ×1，无新增回归）。
+- 视觉查验：**已查验** `rev29` 离线截图（三主题×两宽度：首页、我的创作、工作流目录、全屏设置、参考片库/特效库防回归，72 张 0 错误）、`settings-rev29` 全屏设置全分区三主题截图（24 张 0 失败/0 溢出）与 `wb-rev29` 工作台 C 稿三主题截图（12 张 0 错误/0 观察项）；`rev29` 中 `assets` 6 张因离线夹具 `proposal-assets` 未挂入 `dist` 而超时跳过（资源库三页未改动）。
+- 未验证边界：真实后端数据、交互动效（播放中光环/旋转加载/悬停过渡）与桌面安装包更新均**未执行**；当前仅源码与前端构建产物更新，未发布。
+
+### 2026-12-19 · 可见设计升级第三批：我的创作空态可执行、侧栏行操作悬停安全、「回到最新」带文字胶囊（源码与前端构建）
+
+- `ProjectsHome.tsx` + `styles/projects-home.css`：`.pj-empty` 空态给出下一步可执行动作——有搜索/筛选时提供「清空筛选」（清空 q 与 filter 回到「全部」）；无项目时提供主按钮「新建项目」（把 header 的创建逻辑抽为 `createProject` 两处复用，保留 `creating` 禁用与「正在创建…」文案）；`.pj-empty h2` 加与 `.pj-header h1` 相同的衬线字体栈；新增 `.pj-empty-actions` 横向居中排列。
+- `conversation-sidebar.css`：`.cv3-row-more` / `.cv3-row-new` 默认隐藏（opacity 0）时补 `pointer-events: none`，在悬停、`aria-expanded="true"`、`:focus-visible` 与 `:has(:focus-visible)` 命中时恢复 `opacity: 1; pointer-events: auto`——隐藏按钮不再可被误点、键盘 Tab 到行或行内按钮时操作钮常显；用 `:has(:focus-visible)` 而非 `:focus-within`，避免重命名输入框的程序性聚焦误显操作钮。
+- `Conversation.tsx` + `conversation-extras.css`：翻离底部时的「回到最新」由 30px 圆钮改为带文字胶囊（chevron `size="sm"` + 「回到最新」12px，`width:auto; min-width:30px; padding:0 12px; gap:4px; border-radius:999px`），仍居中于输入席上缘（30px 高 + top 5px，小于 `.cv3-seat:has(> .cv3-to-bottom)` 的 40px 上留白）。
+- 已通过 `npx tsc -b`、`npm run lint`（0 error）、`npm run build`；`node --test tests/*.test.mjs` 590 项，587 通过，失败 3 项与改动前一致（`real-modify.test.mjs` ×2、`source-skill-workflow.test.mjs` ×1，无新增失败）；仓库根 `verify-docs-sync.mjs --working-tree` 通过。
+- 离线夹具三主题×两宽度截图 78 张，0 失败/0 错误/0 阻断/0 缺图（`rev28`）；该夹具不含对话页与空态屏，因此「回到最新」胶囊与我的创作空态的可视核对未执行（代码路径已查验）。
+
+### 2026-12-19 · 可见设计升级第二批：QuickSearch 命中高亮、按压反馈与动效 token、创作标题衬线化、状态图标三重编码（源码与前端构建）
+
+- `quickSearchModel.ts` 新增纯函数 `highlightSegments(text, query)`：按空白拆 token、大小写不敏感匹配，重叠/相邻命中区间合并后返回 `{ text, matched }[]` 供渲染层包 `<mark>`；不改变 `buildQuickResult` 原有匹配与排序行为。`QuickSearch.tsx` 仅在有查询时，对项目名称/阶段 meta 与页面 label/hint 的命中字符包 `<mark className="hm-kcmd-mark">`，`nav-tree.css` 新增该样式（`color-mix(in srgb, var(--acc) 24%, transparent)`，复用现有 `--acc`）；新增 `tests/quick-search-model.test.mjs` 4 条高亮单测（大小写、子串合并、相邻/重叠区间、空查询）。离线截图已目视核对：查询「城市」时三条结果的「城市」二字均带淡蓝色圆角背景，低干扰且辨识度足够。
+- `button.tsx`：保留现有 `active:not-aria-[haspopup]:translate-y-px`，新增同守卫的 `scale-[0.97]` 按压缩放，过渡改用 `duration-[var(--fm-motion-fast)]`/`ease-[var(--fm-motion-ease)]`（`--fm-motion-*` 不再是零引用变量，构建产物已核实）。Tailwind v4 的 `translate`/`scale` 已拆成独立 CSS 属性而非共享 `transform`，故 reduced-motion 复位写成同名属性的恒等值 `motion-reduce:active:not-aria-[haspopup]:translate-y-0`/`scale-100`，而非 `transform-none`（后者在 v4 下压不住）；已在构建产物里按字节偏移核实：两条复位规则被整体包进同一个 `@media (prefers-reduced-motion:reduce)` 块，该块出现在无条件按压规则之后，级联顺序上确实生效，不是死代码。
+- 「我的创作」标题（`ProjectsHome.tsx` + `styles/projects-home.css` 的 `.pj-header h1`）从无衬线改为衬线，字体栈复用资源库三处已有写法 `'思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif)`，字距从 `-0.025em` 改为 `0.02em`（参照最接近字号的现有衬线用例）；「我的**创作**」的「创作」用 `<em className="pj-header-accent">` 配 `var(--acc)` 与 `font-style: normal`（不伪斜体，写法对齐现有 `.hm-kcmd-tag`）；嵌入模式「全部项目」同样换衬线，字号/行高/布局未动。共享空态标题 `.fm-state-title`（`fm-components.css`）只加同一字体栈，16px/600 与间距不变。离线截图已目视核对浅色与深色主题：衬线标题在两个主题下都笔画清晰、没有发虚发软，暗色背景下白色衬线对比度足够。
+- `ProjectsHome.tsx` 的 `.pj-status` 状态列：把纯圆点 `fm-dot` 换成 12px 状态图标（`UiIcon` + `@untitledui/icons`，新增 `CheckCircle`/`Clock`/`HelpCircle` 收入 `UiIcon.tsx` 集中图标表并补进 `SemIcons`：done→`CheckCircle`、failed→既有 `error: AlertCircle`、running→既有 `loading: Loading01`、idle→`Clock`、unknown→`HelpCircle`）；颜色改用 `UiIcon` 的 `tone` 机制（`ok`/`acc`/`bad`/`dim`），与原 `fm-dot[data-s]` 的配色语义等价；running 态复用项目已有的 `.ico-spin`（自带 `@media (prefers-reduced-motion: reduce)` 降速，不是新发明的旋转动效）。`projects-home.css` 删除本页已死的 `.pj-status .fm-dot*` 规则，未改其他文件里 `fm-dot` 的全局语义。离线截图已目视核对：四种状态图标大小对齐、与文字同行不挤压右侧计数，`CheckCircle`/`AlertCircle`/`Clock` 形状清晰；`Loading01` 静态形状像典型加载圈，但实际旋转效果无法通过静态截图确认。
+- 已通过 `npx tsc -b`、`npm run lint`（0 error，警告均为本轮未改动文件的既有警告）、`npm run build`；`node --test tests/*.test.mjs` 590 项，587 通过，失败 3 项与改动前一致（`real-modify.test.mjs` ×2、`source-skill-workflow.test.mjs` ×1，无新增失败）；仓库根 `verify-docs-sync.mjs --working-tree` 通过。离线夹具三主题×两宽度截图 78 张，0 失败/0 错误/0 阻断/0 缺图（`rev27`），已读图核对「我的创作」浅色/深色两主题与带查询词的 QuickSearch 截图。
+- 未执行：`Loading01` 的实际旋转观感需在真实浏览器中交互确认，静态截图无法验证；触感主题下的衬线标题与 1024x768 窄宽截图未逐张目视（仅核对了 light/dark 1440x900）。
+
+### 2026-12-19 · 工作台画面选区键盘微调、拖动防误触，聚焦环与归档/置顶可撤销（源码与前端构建）
+
+- 新增动效 token `--fm-motion-fast/medium/slow` 与 `--fm-motion-ease`（`styles/tokens.css`，复用现有 `--fm-ease` 曲线，不新增曲线）；`shared/ui` 13 个组件（badge/button/checkbox/input/radio-group/scroll-area/select/sidebar/slider/switch/tabs/textarea/toggle）的 `focus-visible:ring-*` 统一改为全站既有的 `outline` 聚焦环机制（`var(--focus-ring, var(--acc))`；sidebar 原写成保留 `--sidebar-ring`，但主题里没有该 token、class 根本不生成，已改用同一个 `var(--focus-ring, var(--acc))`；badge 按 variant 保留三色环），并补上 `focus-visible:outline-solid`（Tailwind v4 的 `outline-none`/`outline-hidden` 会把 `--tw-outline-style` 写成 `none`，压过同优先级的 `outline-2`，不补就看不见聚焦环），新增 `@media (forced-colors: active)` 兜底。
+- `StageTimeRange.tsx`（画面内拖选时间段，目前未在任何页面挂载渲染）：选区把手补齐键盘可达性（`tabIndex`、`role="separator"`、`aria-orientation`、`aria-valuemin/max/now`、`aria-valuetext`，←/→ 1 帧、Shift+←/→ 1 秒，复用 `edgeSpan` 越界约束）；主拖选与把手拖拽新增「按住 ≥200ms 或移动 ≥3px 才进入拖动」的防误触阈值，未过阈值松手仍按原语义落一次选区（不丢单击行为）；新增可选 `pauseIfPlaying` 回调，在真正进入拖动时调用（尚无调用方传入，留作后续接线）。
+- `WorkbenchTimeline.tsx` 轨道拖拽新增播放暂停：真正进入拖动（位移 ≥3px）那一刻若 `playback.playing` 为真则调用 `playback.toggle()` 暂停；原有 3px 位移阈值与单击跳转语义不变（`playback` prop 此前声明未使用，已补入解构，本轮在 `WorkbenchMonitor.tsx` 的 `<WorkbenchTimeline>` 上补了 `playback={transportPlayback}` 实际接线，此前确实没有调用方传入）。
+- 已 grep 核实工作台代码树内不存在预览质量/分辨率/帧率设置入口（仅 `fps` 用于逐帧换算），本轮不新建此类设置。
+- 会话列表「置顶/取消置顶」「归档/取消归档」（`SessionGroupBody.tsx`，均为仅本页视图偏好、不触达后端）新增撤销 toast（`shared/lib/toast.ts` 现有 action 机制），6 秒内可一键撤销。
+- 已通过 `npx tsc -b`、`npm run lint`（0 error，警告位置与改动前一致）、`npm run build`；`node --test tests/*.test.mjs` 586 项，583 通过，失败 3 项与改动前一致（`real-modify.test.mjs` ×2、`source-skill-workflow.test.mjs` ×1）。
+- 未执行：三主题 × 两宽度的离线截图核对（本轮改动多为交互态/键盘态，默认静态截图不显影响，且 `StageTimeRange` 尚未接入任何页面），未做视觉回归；未接线 `pauseIfPlaying` 的真实调用方；桌面安装包未更新，未发布。
+
 ### 2026-12-19 · 资源库「参考片库」「特效库」按原型逐项对齐（源码与前端构建）
 
 - 「参考片库」对齐原型 `ui-proposals/fengmotion-opus-library-2026-12-15/reference-1440.png`（源码 `src/reference.js`、`library.css`）：

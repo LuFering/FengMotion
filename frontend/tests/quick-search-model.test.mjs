@@ -80,3 +80,25 @@ test('formatRecentTime：刚刚 / N 分钟前 / N 小时前 / 昨天 / M/D / 旧
   assert.equal(m.formatRecentTime(at(2026, 11, 18, 12, 30, 0), now), '刚刚')
   assert.equal(m.formatRecentTime('not-a-date', now), '')
 })
+
+test('highlightSegments：空查询或无命中时返回整段未命中文本', () => {
+  const none = m.highlightSegments('城市观察 · 夜班', '')
+  assert.deepEqual(none, [{ text: '城市观察 · 夜班', matched: false }])
+  const miss = m.highlightSegments('城市观察 · 夜班', 'zzzz')
+  assert.deepEqual(miss, [{ text: '城市观察 · 夜班', matched: false }])
+})
+
+test('highlightSegments：单 token 大小写不敏感命中', () => {
+  const segs = m.highlightSegments('Coastal Trip', 'coastal')
+  assert.deepEqual(segs, [{ text: 'Coastal', matched: true }, { text: ' Trip', matched: false }])
+})
+
+test('highlightSegments：多 token 命中且其中一个是另一个的子串时按区间合并', () => {
+  const segs = m.highlightSegments('城市观察 · 夜班', '城市 城')
+  assert.deepEqual(segs, [{ text: '城市', matched: true }, { text: '观察 · 夜班', matched: false }])
+})
+
+test('highlightSegments：相邻或重叠的命中区间合并为一段', () => {
+  const segs = m.highlightSegments('城市观察', '城市 市观')
+  assert.deepEqual(segs, [{ text: '城市观', matched: true }, { text: '察', matched: false }])
+})

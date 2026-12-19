@@ -77,27 +77,35 @@
   position: relative; flex: none;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
   height: 48px; padding: 0 8px 0 10px;
-  border-radius: 0 0 10px 10px;
-  background: #0f0f12; color: #c9c9d1;
+  border-radius: 0 0 11px 11px;
+  background: var(--surf); color: var(--tx2);
+  border: 1px solid var(--line);
 }
 #pane-flow .wb-a2 .fw-transport-scrub {
   position: absolute; left: 0; right: 0; top: -5px; height: 12px; cursor: pointer; touch-action: none;
 }
 #pane-flow .wb-a2 .fw-transport-scrub::before {
-  content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 2px; background: rgb(255 255 255 / .12);
+  content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 2px;
+  background: color-mix(in srgb, var(--tx) 12%, transparent);
+  transition: top 140ms var(--eo, ease), height 140ms var(--eo, ease);
 }
 #pane-flow .wb-a2 .fw-transport-scrub i {
-  position: absolute; left: 0; top: 5px; height: 2px; background: #8d8aff;
+  position: absolute; left: 0; top: 5px; height: 2px; background: var(--acc);
+  transition: top 140ms var(--eo, ease), height 140ms var(--eo, ease);
 }
-#pane-flow .wb-a2 .fw-transport-scrub:focus-visible { outline: 2px solid #8d8aff; outline-offset: 0; }
+#pane-flow .wb-a2 .fw-transport-scrub:hover::before,
+#pane-flow .wb-a2 .fw-transport-scrub:hover i { top: 4px; height: 4px; }
+#pane-flow .wb-a2 .fw-transport-scrub:focus-visible { outline: 2px solid var(--acc); outline-offset: 0; }
 #pane-flow .wb-a2 .fw-transport[data-disabled] .fw-transport-scrub { cursor: default; }
 #pane-flow .wb-a2 .fw-transport-readout { display: flex; align-items: center; gap: 8px; min-width: 0; }
 #pane-flow .wb-a2 .fw-transport-readout b {
-  display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 4px;
-  background: #3a36f2; color: #fff; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px;
+  background: var(--soft); color: var(--acc-fg, var(--acc));
+  border: 1px solid color-mix(in srgb, var(--acc) 24%, transparent);
+  font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
-#pane-flow .wb-a2 .fw-transport-readout span { color: #8a8a96; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#pane-flow .wb-a2 .fw-transport-readout em { font-style: normal; font-size: 11px; font-weight: 500; border-right: 1px solid rgb(255 255 255 / .55); margin-right: 5px; padding-right: 5px; line-height: 1; }
+#pane-flow .wb-a2 .fw-transport-readout span { color: var(--tx3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#pane-flow .wb-a2 .fw-transport-readout em { font-style: normal; font-size: 11px; font-weight: 500; border-right: 1px solid var(--line); margin-right: 5px; padding-right: 5px; line-height: 1; }
 @container (max-width: 590px) {
   #pane-flow .wb-a2 .fw-transport-readout span { display: none; }
 }
@@ -105,17 +113,45 @@
   #pane-flow .wb-a2 .fw-transport-readout em { display: none; }
 }
 #pane-flow .wb-a2 .fw-transport-ctrls { display: flex; align-items: center; gap: 2px; }
-#pane-flow .wb-a2 .fw-transport-side { display: flex; align-items: center; justify-content: flex-end; gap: 2px; color: #9696a2; }
+#pane-flow .wb-a2 .fw-transport-side { display: flex; align-items: center; justify-content: flex-end; gap: 2px; color: var(--tx3); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-btn {
-  width: 28px; height: 28px; border-radius: 7px; color: #c9c9d1; background: transparent;
+  width: 28px; height: 28px; border-radius: 7px; color: var(--tx2); background: transparent;
 }
-#pane-flow .wb-a2 .fw-transport .fw-transport-btn:hover:not(:disabled) { background: #25252b; color: #fff; }
-#pane-flow .wb-a2 .fw-transport .fw-transport-btn[aria-pressed='true'] { color: #8d8aff; }
+#pane-flow .wb-a2 .fw-transport .fw-transport-btn:hover:not(:disabled) { background: var(--hm-hover, var(--hover)); color: var(--tx); }
+#pane-flow .wb-a2 .fw-transport .fw-transport-btn[aria-pressed='true'] { color: var(--acc-fg, var(--acc)); background: var(--soft); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-btn:disabled { opacity: .4; }
 #pane-flow .wb-a2 .fw-transport .fw-transport-play {
-  width: 32px; height: 32px; margin: 0 4px; border-radius: 50%; background: #fff; color: #0f0f12;
+  width: 32px; height: 32px; margin: 0 4px; border-radius: 50%;
+  background: var(--fg); color: var(--surf);
+  transition: background-color 140ms var(--eo, ease), box-shadow 140ms var(--eo, ease), transform 120ms var(--eo, ease);
 }
-#pane-flow .wb-a2 .fw-transport .fw-transport-play:hover:not(:disabled) { background: #e8e8ee; color: #0f0f12; }
+#pane-flow .wb-a2 .fw-transport .fw-transport-play:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 88%, var(--surf)); color: var(--surf); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-play:disabled { opacity: .4; }
+#pane-flow .wb-a2 .fw-transport .fw-transport-play:active:not(:disabled) { transform: scale(.94); }
+#pane-flow .wb-a2 .fw-transport .fw-transport-play[data-playing] { background: var(--acc); color: #fff; box-shadow: 0 0 0 3px var(--soft); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-btn:focus-visible,
-#pane-flow .wb-a2 .fw-transport .fw-transport-play:focus-visible { outline: 2px solid #8d8aff; outline-offset: 1px; }
+#pane-flow .wb-a2 .fw-transport .fw-transport-play:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+/* ── Dark 深色中性：播控条换深炭底，播放钮反转为浅底深字 ── */
+html[data-theme='dark'] #pane-flow .wb-a2 .fw-transport {
+  background: var(--panel2, #15161b); color: var(--tx2); border-top: 1px solid var(--line);
+}
+html[data-theme='dark'] #pane-flow .wb-a2 .fw-transport-scrub::before { background: rgb(255 255 255 / .14); }
+html[data-theme='dark'] #pane-flow .wb-a2 .fw-transport .fw-transport-play { background: #f5f5f7; color: #0f0f12; }
+html[data-theme='dark'] #pane-flow .wb-a2 .fw-transport .fw-transport-play:hover:not(:disabled) { background: #e8e8ee; color: #0f0f12; }
+html[data-theme='dark'] #pane-flow .wb-a2 .fw-transport .fw-transport-play[data-playing] {
+  background: var(--acc); color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 35%, transparent);
+}
+
+/* ── Tactile 纸感触感：播控条跟纸面走，播放钮用炭黑实心圆 ── */
+html[data-theme='tactile'] #pane-flow .wb-a2 .fw-transport {
+  background: var(--surf); color: var(--tx); border: 1.5px solid var(--line2, #22231f);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .fw-transport-readout b {
+  background: var(--soft); color: var(--fg); border: 1px solid var(--line2, #22231f);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .fw-transport .fw-transport-play { background: #22231f; color: #f4f1e8; }
+html[data-theme='tactile'] #pane-flow .wb-a2 .fw-transport .fw-transport-play:hover:not(:disabled) { background: #2c2d27; color: #f4f1e8; }
+html[data-theme='tactile'] #pane-flow .wb-a2 .fw-transport .fw-transport-play[data-playing] {
+  background: var(--acc); color: var(--acc-ink); box-shadow: 0 0 0 1.5px #22231f;
+}

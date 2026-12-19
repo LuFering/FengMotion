@@ -406,6 +406,7 @@
 .fm-state-title {
   margin-top: var(--fm-space-4);
   color: var(--fg);
+  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
   font-size: var(--fm-text-card);
   line-height: var(--fm-leading-card);
   font-weight: 600;

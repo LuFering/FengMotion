@@ -18,8 +18,17 @@
   overflow: hidden !important;
   clip-path: inset(0 round var(--r-card));
   text-align: left;
+  transition: transform .18s var(--eo), box-shadow .18s var(--eo), border-color .18s var(--eo);
 }
-.fxc:hover { border-color: var(--line2); }
+.fxc:hover {
+  transform: translateY(-2px);
+  border-color: var(--line2);
+  box-shadow: var(--fm-shadow-card);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fxc { transition: none; }
+  .fxc:hover { transform: none; }
+}
 
 .fxc-media {
   position: relative;

@@ -136,8 +136,9 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .wb-keep-summary { opacity: .55; pointer-events: none; }
 
 #pane-flow .wb-a2.wb-studio .wb-compose-box {
-  border: 1px solid var(--line2); border-radius: 12px; background: var(--surf);
-  transition: border-color 150ms ease;
+  border: 1px solid var(--line2, var(--line)); border-radius: 14px; background: var(--surf);
+  box-shadow: var(--fm-shadow-card);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
   --lbx-surface: transparent;
   --lbx-surface-border: 0 solid transparent;
   --lbx-surface-shadow: none;
@@ -148,7 +149,14 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   --lbx-toolbar-gap: 6px;
   --lbx-placeholder: var(--tx2);
 }
-#pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within { border-color: var(--acc); }
+#pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within {
+  border-color: color-mix(in srgb, var(--acc) 70%, var(--line2, var(--line)));
+  box-shadow: 0 0 0 3px var(--soft), var(--fm-shadow-card);
+}
+html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within {
+  border-color: var(--line2, #22231f);
+  box-shadow: 2px 2px 0 var(--line2, #22231f);
+}
 #pane-flow .wb-a2.wb-studio .wb-compose-tools {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 0;
 }

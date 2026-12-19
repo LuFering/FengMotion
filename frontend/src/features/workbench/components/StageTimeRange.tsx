@@ -7,6 +7,10 @@ import {
   clampSpan, formatTimecode, parseSpan, spanLengthLabel, type TimeSpan,
 } from '@/features/workbench/model/timeRange'
 
+/** 按住多久、挤动多少像素才算真正开始拖动（而不是一次点击/误触）。 */
+const DRAG_HOLD_MS = 200
+const DRAG_MOVE_PX = 3
+
 /**
  * 画面内的「按时间段修改」。
  *
@@ -42,7 +46,7 @@ export function useStageTimeRange(duration: number) {
  * 用 absolute 而不是 fixed：画面会随窗口宽度与左栏拖拽而变，
  * fixed 定位一旦滚动或改宽就对不上。</p>
  */
-export function StageRangeOverlay({ duration, span, currentTime, onChange, onDone, onCancel }: {
+export function StageRangeOverlay({ duration, span, currentTime, onChange, onDone, onCancel, fps, pauseIfPlaying }: {
   duration: number
   span: TimeSpan | null
   /** 播放头位置（秒），画一条参考线方便判断「我正看的那一帧在哪」 */
@@ -51,10 +55,16 @@ export function StageRangeOverlay({ duration, span, currentTime, onChange, onDon
   /** 拖完/调完，通知上层把气泡定位到这个区间 */
   onDone: (span: TimeSpan) => void
   onCancel: () => void
+  /** 工程帧率；没有就退到 0.1 秒一步，不假装按帧精确（和 WorkbenchTimeline 键盘微调同一套退让规则） */
+  fps?: number
+  /** 真正越过阈值、开始拖动的那一刻调一次：用来在编辑选区前暂停正在播放的画面 */
+  pauseIfPlaying?: () => void
 }) {
   const layerRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{ anchor: number } | null>(null)
   const handleRef = useRef<{ edge: 'start' | 'end' } | null>(null)
+  /* 按下先不算拖动：等真的过了阈值再落进 dragRef，这期间的状态单独存这里。 */
+  const pendingRef = useRef<{ pointerId: number; startX: number; anchor: number; timer: ReturnType<typeof window.setTimeout> } | null>(null)
   const [dragging, setDragging] = useState(false)
   const limit = duration > 0 ? duration : 0
 
@@ -68,6 +78,18 @@ export function StageRangeOverlay({ duration, span, currentTime, onChange, onDon
     return Math.round(ratio * limit * 1000) / 1000
   }
 
+  /* 真正越过阈值才算开始拖动：之前只是「按住了，还不确定是误触还是要拖」。 */
+  const promoteDrag = (pointerId: number, anchor: number) => {
+    const pending = pendingRef.current
+    if (!pending || pending.pointerId !== pointerId) return
+    window.clearTimeout(pending.timer)
+    pendingRef.current = null
+    pauseIfPlaying?.()
+    dragRef.current = { anchor }
+    setDragging(true)
+    onChange({ start: anchor, end: anchor })
+  }
+
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (limit <= 0) return
     /* 按在把手上时交给把手处理：否则调左边界会变成「重新拖一个新选区」，
@@ -79,9 +101,10 @@ export function StageRangeOverlay({ duration, span, currentTime, onChange, onDon
        现在把手只在自己被按下时才捕获（那是另一个用户意图，不冲突）。 */
     e.currentTarget.setPointerCapture(e.pointerId)
     const at = secondsAt(e.clientX)
-    dragRef.current = { anchor: at }
-    setDragging(true)
-    onChange({ start: at, end: at })
+    const pointerId = e.pointerId
+    /* 按住 ≥200ms 或移动 ≥3px 才真正开始选区：单纯点一下画面不该冒出一段看不见的零长度选区。 */
+    const timer = window.setTimeout(() => promoteDrag(pointerId, at), DRAG_HOLD_MS)
+    pendingRef.current = { pointerId, startX: e.clientX, anchor: at, timer }
   }
 
   /** 按「锚点 + 当前指针」算选区。拖动与松开都走这一条，避免两处算出不同结果。 */
@@ -94,12 +117,28 @@ export function StageRangeOverlay({ duration, span, currentTime, onChange, onDon
   }
 
   const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pending = pendingRef.current
+    if (pending && pending.pointerId === e.pointerId) {
+      if (Math.abs(e.clientX - pending.startX) < DRAG_MOVE_PX) return
+      promoteDrag(e.pointerId, pending.anchor)
+    }
     const anchor = dragRef.current?.anchor
     if (anchor === undefined) return
     onChange(spanFrom(anchor, secondsAt(e.clientX)))
   }
 
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pending = pendingRef.current
+    if (pending && pending.pointerId === e.pointerId) {
+      /* 没到阈值就松手：仍按原语义落一次选区，不丢失单击行为。 */
+      window.clearTimeout(pending.timer)
+      pendingRef.current = null
+      try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* 指针已释放 */ }
+      const final = spanFrom(pending.anchor, secondsAt(e.clientX))
+      onChange(final)
+      onDone(final)
+      return
+    }
     const anchor = dragRef.current?.anchor
     if (anchor === undefined) return
     dragRef.current = null
@@ -132,8 +171,21 @@ export function StageRangeOverlay({ duration, span, currentTime, onChange, onDon
     if (!span) return
     e.stopPropagation()
     e.preventDefault()
-    handleRef.current = { edge }
+    const startX = e.clientX
+    let promoted = false
+    const promote = () => {
+      if (promoted) return
+      promoted = true
+      pauseIfPlaying?.()
+      handleRef.current = { edge }
+    }
+    /* 同主选区一样：按住 ≥200ms 或移动 ≥3px 才真正开始调把手，避免手滑误调已选好的区间。 */
+    const timer = window.setTimeout(promote, DRAG_HOLD_MS)
     const move = (event: PointerEvent) => {
+      if (!promoted) {
+        if (Math.abs(event.clientX - startX) < DRAG_MOVE_PX) return
+        promote()
+      }
       const next = edgeSpan(edge, secondsAt(event.clientX))
       if (next) onChange(next)
     }
@@ -141,13 +193,31 @@ export function StageRangeOverlay({ duration, span, currentTime, onChange, onDon
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
+      window.clearTimeout(timer)
       handleRef.current = null
+      /* 不论是否越过阈值，松手都按原语义落一次把手调整，不丢失单击行为。 */
       const next = edgeSpan(edge, secondsAt(event.clientX))
       if (next && next.end > next.start) onDone(next)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)
+  }
+
+  /** 把手键盘微调：←/→ 1 帧，Shift+←/→ 1 秒；复用 edgeSpan 的越界/最小长度约束。 */
+  const handleKeyAdjust = (e: React.KeyboardEvent<HTMLSpanElement>, edge: 'start' | 'end') => {
+    if (!span) return
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    e.stopPropagation()
+    /* 没有工程帧率就退到 0.1 秒一步，不假装按帧精确（和 WorkbenchTimeline 的 keyHandle 同一套退让规则）。 */
+    const frame = fps ? 1 / fps : 0.1
+    const step = e.shiftKey ? 1 : frame
+    const value = span[edge] + (e.key === 'ArrowLeft' ? -step : step)
+    const next = edgeSpan(edge, value)
+    if (!next) return
+    onChange(next)
+    onDone(next)
   }
 
   /* Esc 退出选段：选了又被别处吸引时，直接按掉最省事。 */
@@ -163,7 +233,10 @@ export function StageRangeOverlay({ duration, span, currentTime, onChange, onDon
   return (
     <div ref={layerRef} className="wb-sel-layer" data-dragging={dragging || undefined}
          onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}
-         onPointerCancel={() => { dragRef.current = null; handleRef.current = null; setDragging(false) }}>
+         onPointerCancel={() => {
+           if (pendingRef.current) { window.clearTimeout(pendingRef.current.timer); pendingRef.current = null }
+           dragRef.current = null; handleRef.current = null; setDragging(false)
+         }}>
       {/* 播放头参考线：让人看得出「我现在看到的是第几秒」，
           选区边界才有参照，而不是对着纯色画面猜位置。 */}
       {limit > 0 && (
@@ -171,10 +244,18 @@ export function StageRangeOverlay({ duration, span, currentTime, onChange, onDon
       )}
       {hasSpan && span && (
         <div className="wb-sel-range" style={{ left: `${pct(span.start) * 100}%`, width: `${(pct(span.end) - pct(span.start)) * 100}%` }}>
-          <span className="wb-sel-handle" data-handle="start" role="separator" aria-label="选区开始"
-                onPointerDown={(e) => beginHandle(e, 'start')} />
-          <span className="wb-sel-handle" data-handle="end" role="separator" aria-label="选区结束"
-                onPointerDown={(e) => beginHandle(e, 'end')} />
+          <span className="wb-sel-handle" data-handle="start" role="separator" tabIndex={0}
+                aria-orientation="vertical" aria-label="选区开始"
+                aria-valuemin={0} aria-valuemax={Math.max(0, span.end - 0.1)} aria-valuenow={span.start}
+                aria-valuetext={formatTimecode(span.start, true)}
+                onPointerDown={(e) => beginHandle(e, 'start')}
+                onKeyDown={(e) => handleKeyAdjust(e, 'start')} />
+          <span className="wb-sel-handle" data-handle="end" role="separator" tabIndex={0}
+                aria-orientation="vertical" aria-label="选区结束"
+                aria-valuemin={span.start + 0.1} aria-valuemax={limit} aria-valuenow={span.end}
+                aria-valuetext={formatTimecode(span.end, true)}
+                onPointerDown={(e) => beginHandle(e, 'end')}
+                onKeyDown={(e) => handleKeyAdjust(e, 'end')} />
         </div>
       )}
       {!hasSpan && !dragging && (

@@ -8,6 +8,7 @@ import type { ProjectSummary } from '@/features/project/model/projects'
 import type { ConversationProps } from '@/features/chat/Conversation'
 import { flipMenuUp } from '@/features/chat/components/conversation/flipMenuUp'
 import { InlineRenameInput } from '@/features/chat/components/conversation/InlineRenameInput'
+import { toast } from '@/shared/lib/toast'
 
 export interface SessionGroupBodyProps {
   dragId: string | null
@@ -132,12 +133,26 @@ export function SessionGroupBody({ dragId, editText, editing, flat, g, isUng, pr
                   </button>
                 )}
                 <button type="button" role="menuitem"
-                        onClick={() => { props.threads.setPinned(t.id, !t.pinned); setRowMenu(null) }}>
+                        onClick={() => {
+                          const next = !t.pinned
+                          props.threads.setPinned(t.id, next)
+                          setRowMenu(null)
+                          /* 仅本页视图偏好，真实可逆：撤销就是再调一次同一个 setter。 */
+                          toast(next ? `已置顶「${t.title}」` : `已取消置顶「${t.title}」`,
+                                { action: { label: '撤销', run: () => props.threads.setPinned(t.id, !next) } })
+                        }}>
                   <UiIcon icon={Pin01} size="sm" />
                   <span>{t.pinned ? '取消置顶' : '置顶会话'}</span>
                 </button>
                 <button type="button" role="menuitem"
-                        onClick={() => { props.threads.setArchived(t.id, !t.archived); setRowMenu(null) }}>
+                        onClick={() => {
+                          const next = !t.archived
+                          props.threads.setArchived(t.id, next)
+                          setRowMenu(null)
+                          /* 仅本页视图偏好，真实可逆：撤销就是再调一次同一个 setter。 */
+                          toast(next ? `已归档「${t.title}」` : `已取消归档「${t.title}」`,
+                                { action: { label: '撤销', run: () => props.threads.setArchived(t.id, !next) } })
+                        }}>
                   <UiIcon icon={Archive} size="sm" />
                   <span>{t.archived ? '取消归档' : '归档会话'}</span>
                 </button>

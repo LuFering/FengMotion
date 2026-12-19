@@ -503,6 +503,15 @@ function AppContent() {
   const SUB_VIEWS = ['assets', 'render']
   const isSub = SUB_VIEWS.includes(view as string)
 
+  /** 打开项目到制作工作台（production）—— 首页「打开项目」与侧栏「我的创作」点击共用，避免两处各抄一份。 */
+  const openProjectInWorkbench = (id: string) => navigation.request(() => {
+    if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+    setOpenProject(id)
+    threads.setActiveId(sessionForProject(id))
+    setProjectHome(false)
+    setView('production')
+  })
+
   return (
     <TooltipProvider delayDuration={300}>
       <AppShell view={view as ViewId} onNavigate={go}
@@ -513,14 +522,17 @@ function AppContent() {
                 onDeliverPending={deliverPending}
                 deliveryTargetLabel={deliveryTargetLabel}
                 onToggleNav={toggleNav}
+                theme={settings.theme}
+                onThemeChange={changeTheme}
                 projects={projects.list}
                 openProject={openProject}
-                onOpenProject={(id) => navigation.request(() => {
+                onOpenProject={openProjectInWorkbench}
+                onOpenProjectChat={(id) => navigation.request(() => {
                   if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
                   setOpenProject(id)
                   threads.setActiveId(sessionForProject(id))
                   setProjectHome(false)
-                  setView('production')
+                  setView('conversation')
                 })}
                 onNewProject={() => navigation.request(() => {
                   if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
@@ -547,6 +559,7 @@ function AppContent() {
         {view === 'home' && (
           <div id="pane-home">
             <Home projects={projects.list}
+                  onOpenProject={openProjectInWorkbench}
                   onStart={async (payload: StartPayload) => {
               if (homeStarting.current) return
               homeStarting.current = true

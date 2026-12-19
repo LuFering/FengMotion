@@ -5,9 +5,22 @@ import { Button } from '@/shared/ui/button'
 import { ProjectThumb } from './ProjectThumb'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import {
-  buildQuickResult, formatProjectMeta, formatRecentTime, isImeEnter, moveIndex,
+  buildQuickResult, formatProjectMeta, formatRecentTime, highlightSegments, isImeEnter, moveIndex,
   type QuickEntry, type QuickPage,
 } from '@/app/quickSearchModel'
+
+function HighlightText({ text, query }: { text: string; query: string }) {
+  const segments = highlightSegments(text, query)
+  return (
+    <>
+      {segments.map((segment, index) => (
+        segment.matched
+          ? <mark key={index} className="hm-kcmd-mark">{segment.text}</mark>
+          : <span key={index}>{segment.text}</span>
+      ))}
+    </>
+  )
+}
 
 interface QuickSearchProps {
   open: boolean
@@ -131,8 +144,8 @@ function QuickSearchPanel({ projects, openProject, pages, composingRef, onRun }:
         <div key={entry.key} {...rowProps} data-current={isCurrent || undefined}>
           <ProjectThumb project={project} className="hm-kcmd-thumb" />
           <span className="hm-kcmd-copy">
-            <strong title={project.name}>{project.name}</strong>
-            <small>{formatProjectMeta(project)}</small>
+            <strong title={project.name}>{hasQuery ? <HighlightText text={project.name} query={query} /> : project.name}</strong>
+            <small>{hasQuery ? <HighlightText text={formatProjectMeta(project)} query={query} /> : formatProjectMeta(project)}</small>
           </span>
           {isCurrent && <em className="hm-kcmd-tag">当前</em>}
           <time className="hm-kcmd-time" dateTime={project.updatedAt}>{formatRecentTime(project.updatedAt)}</time>
@@ -147,8 +160,8 @@ function QuickSearchPanel({ projects, openProject, pages, composingRef, onRun }:
           <UiIcon icon={SemIcons.forward} size="sm" tone="dim" />
         </span>
         <span className="hm-kcmd-copy">
-          <strong title={page.label}>{page.label}</strong>
-          <small>{page.hint}</small>
+          <strong title={page.label}>{hasQuery ? <HighlightText text={page.label} query={query} /> : page.label}</strong>
+          <small>{hasQuery ? <HighlightText text={page.hint} query={query} /> : page.hint}</small>
         </span>
         {page.current && <em className="hm-kcmd-tag">当前</em>}
       </div>
