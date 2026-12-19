@@ -1,6 +1,6 @@
 # Frontend Agent 约定
 
-本目录承载 React 19 / TypeScript / Vite 前端。动手前先读仓库根 [AGENTS.md](../AGENTS.md)；界面与交互任务必读 [设计原则与已确认界面](docs/design/前端设计原则与已确认界面.md) 与 [前端开发 AI 工作规范](docs/design/前端开发AI工作规范.md)，开发协作见 [前端开发者协作规范](docs/dev/前端开发者协作规范.md)。
+本目录承载 React 19 / TypeScript / Vite 前端。动手前先读仓库根 [AGENTS.md](../AGENTS.md)；界面与交互任务必读 [统一设计系统](docs/design/design-system.md)、[设计原则与已确认界面](docs/design/前端设计原则与已确认界面.md) 与 [前端开发 AI 工作规范](docs/design/前端开发AI工作规范.md)，开发协作见 [前端开发者协作规范](docs/dev/前端开发者协作规范.md)。
 
 > 作者无前端工程经验，前端高度依赖 AI 生成：**减少自由度 = 提高成功率**。
 
@@ -8,9 +8,9 @@
 
 1. **内容模型只看工作流，不看演示视频**：`public/media/token-full-legacy.mp4` 及 `src/demo/*` 全部是占位演示数据；工作台/工作流显示一律以 `workflow-v0.1.1/`、`src/features/workflow/model/workflowTemplates.ts`、`workflowService.ts` 与真实工作流产物（`contentOutline.ts`）为准，没有结构就只显示「整片」，不编造分镜或缩略图。
 2. **分层边界**：通用层（`app/`、`shared/`、`api/`、`features/assets`）禁止引入范式层（「镜」「Shot」）概念与类型；导航声明只写视图清单；依赖方向为 `features/` → `api/` / `shared/`，禁止反向依赖。
-3. **样式单一来源**：页面层颜色与主题变量以 `src/styles/theme-v3.css` 与 `src/index.css` 为准，不新建平行样式体系或跨页补丁文件；`--brand` 是独立品牌色，不覆盖 shadcn 的 `--accent`（悬停底色）。
-4. **复用现成组件**：通用控件统一使用 `src/shared/ui/`（shadcn/ui）和共享组件（`MenuSelect`、`MediaTransport`、`EmptyState` 等），禁止手写裸 `<button>` / `<select>` / 通用弹层；状态呈现唯一来源为 `src/shared/lib/status.ts`，圆点旁必须带文字。
-5. **排版与视觉**：正文 13px、元数据 11px、最小字号下限 10.5px；数字使用 `tabular-nums`（不再强制全站等宽字体）；不做无意义渐变、大圆角、装饰阴影或统计数字大卡；窄窗（`< lg`）收起侧栏，不硬挤三栏。
+3. **样式单一来源**：颜色、主题与数值 token 以 `src/styles/brand.css`、`src/styles/tokens.css`、`src/styles/theme-v3.css` 与 `src/index.css` 为准，`light / dark / tactile` 三主题须同步赋值（触感主题文字/图标强调色走 `var(--acc-fg, var(--acc))`）；不新建平行样式体系或跨页补丁文件，`--brand` 不覆盖 shadcn 的 `--accent`（悬停底色）。
+4. **复用现成组件**：通用控件统一使用 `src/shared/ui/`（shadcn/ui）和共享组件（`MenuSelect`、`MediaTransport`、`EmptyState` 等），禁止手写裸 `<button>` / `<select>` / 通用弹层；状态唯一来源为 `src/shared/lib/status.ts` + `src/shared/icons/UiIcon.tsx`（实心 `STATUS_ICON`），禁止仅靠颜色表达状态；快捷键唯一来源为 `src/shared/navigation/shortcuts.ts`（`APP_SHORTCUTS`）。
+5. **排版与视觉**：正文 13px、元数据 11px、最小字号下限 10.5px；数字使用 `tabular-nums`；编辑衬线体、纸面层级阴影与三主题播控条按 [统一设计系统](docs/design/design-system.md) 边界使用；不做无意义渐变、发光、大面积装饰或统计数字大卡；窄窗（`< lg` / `≤ 960px`）收起侧栏或切右侧抽屉，不硬挤多栏。
 6. **交互真实性**：真实能力与演示数据必须显式区分，不伪造 Agent 推理、渲染或版本对比；一次聚焦一个明确视图/主题，不顺带重绘其他已确认界面；`public/replica/` 仅修过渡问题，不新增功能。
 
 ## 2. 验证要求（改完界面必须看截图）
