@@ -58,20 +58,14 @@ test('已发出且出现用户消息：完成，不受 sendError 影响', () => 
   assert.deepEqual(m.decideHomeAutoSend(pending({ fired: true }), env({ userMessageCount: 1, sendError: 'x' })), { kind: 'done' })
 })
 
-test('结构：Conversation 只在原因未显示于输入框时才写 entryNote，且核对 submit 返回值', () => {
-  const c = src('features/chat/Conversation.tsx')
-  assert.match(c, /afterHomeAutoSubmit\(submit\(decision\.text\)\)/)
-  assert.match(c, /if \(!halted\.shownInComposer\) setEntryNote/)
-  assert.match(c, /decision\.kind === 'stop' && !decision\.shownInComposer\) setEntryNote/)
+test('结构：首页交接收敛到工作台 RightPanel，通过 HOME_AUTO_SEND_GATE 保证只发一次', () => {
+  const rp = src('features/workbench/components/RightPanel.tsx')
+  assert.match(rp, /HOME_AUTO_SEND_GATE\.claim\(sessionId\)/)
+  assert.doesNotMatch(src('app/App.tsx'), /features\/chat\/Conversation/)
 })
 
-test('结构：send / submit 每个出口都返回提交结果', () => {
-  const s = src('features/chat/hooks/reply/useSendMessage.ts')
-  const body = s.slice(s.indexOf('const send = (text: string): HomeAutoSendSubmitResult'), s.indexOf('const sendToServer = async'))
-  assert.ok(body.length > 0, '找不到 send 定义')
-  /* 不允许出现裸 return（会让调用方拿到 undefined，被当成「没发」以外的状态） */
-  assert.equal(/\breturn\s*\n/.test(body), false)
-  assert.match(s, /const submit = \(text\?: string\): HomeAutoSendSubmitResult =>[\s\S]*?return result/)
+test('结构：独立对话页与 sendToServerSteps 已随收敛工作台移除', () => {
+  assert.doesNotMatch(src('app/App.tsx'), /features\/chat\/Conversation/)
 })
 
 test('结构：LeiBox 卸载清理 flush 用挂载时记下的 textarea，不读可能已置空的 ref', () => {
@@ -84,6 +78,5 @@ test('结构：LeiBox 卸载清理 flush 用挂载时记下的 textarea，不读
 
 test('结构：补进依赖的函数引用稳定（避免 effect / callback 每次渲染重跑）', () => {
   assert.match(src('features/chat/hooks/useChat.ts'), /const stopAiMessage = useCallback\([\s\S]*?\}, \[\]\)/)
-  assert.match(src('features/chat/Conversation.tsx'), /const showProjectError = useCallback\([^\n]*\[\]\)/)
-  assert.match(src('features/chat/hooks/reply/useReplyStreamState.ts'), /loadMessages, stopAiMessage, setReplyNote\]\)/)
+  assert.doesNotMatch(src('app/App.tsx'), /ViewSwitch|features\/chat\/Conversation/)
 })

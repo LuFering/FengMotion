@@ -85,7 +85,7 @@ test('控制台页签只剩 对话 / 版本 / 记录；要求是抽屉，旧面�
   assert.match(records, /prompt\.original\.md/)
 })
 
-test('成片卡：工作台用 compact 一行条，对话页仍是大卡（同一组件，variant 区分）', () => {
+test('成片卡：工作台用 compact 一行条；独立对话页已移除', () => {
   const card = src('features/chat/components/RenderCard.tsx')
   assert.match(card, /variant\?: 'full' \| 'compact'/)
   assert.match(card, />播放此版<\/Button>/)
@@ -93,5 +93,5 @@ test('成片卡：工作台用 compact 一行条，对话页仍是大卡（同�
   const thread = src('features/workbench/components/rightpanel/RightPanelThread.tsx')
   assert.match(thread, /variant="compact"/)
   assert.match(thread, /outcome=\{null\}/, '工作台不再挂共享组件里的大卡')
-  assert.doesNotMatch(src('features/chat/components/conversation/ConversationThread.tsx'), /variant="compact"/)
+  assert.equal(existsSync(new URL('../src/features/chat/components/conversation/ConversationThread.tsx', import.meta.url)), false)
 })

@@ -1,8 +1,6 @@
 import type * as React from 'react'
 import { ConsoleChrome } from '@/features/workbench/components/ConsoleChrome'
 import { MenuSelect } from '@/shared/components/MenuSelect'
-import { Button } from '@/shared/ui/button'
-import { ArrowUpRight } from '@untitledui/icons'
 import { sessionDisplayTitle, sessionOptionLabel, sessionOptionText, sessionTimeFull } from '@/features/chat/model/sessionDisplay'
 import { SceneVersionPanel } from '@/features/workbench/components/SceneVersionPanel'
 import { BriefDrawer } from '@/features/workbench/components/console/BriefDrawer'
@@ -51,6 +49,8 @@ export interface WorkbenchConsoleProps {
   focusChatKey: number
   focusFeedback: ReturnType<typeof useTargetReferences>['focusFeedback']
   getRoundOutcome: ReturnType<typeof useProjectRender>['getRoundOutcome']
+  homeTransfer?: WorkbenchProps['homeTransfer']
+  onHomeTransferConsumed?: WorkbenchProps['onHomeTransferConsumed']
   handleConfirmWholeProject: ReturnType<typeof useWorkbenchSubmit>['handleConfirmWholeProject']
   handleRetrySaveAllReplies: ReturnType<typeof useUnsavedReplies>['handleRetrySaveAllReplies']
   handleRetrySaveReply: ReturnType<typeof useUnsavedReplies>['handleRetrySaveReply']
@@ -120,7 +120,7 @@ export interface WorkbenchConsoleProps {
  * 工作台左栏（控制台）：页签「对话 / 版本 / 记录」切换内容，「创作要求」是覆盖在左栏上的抽屉；
  * 场景编辑态下只保留页签，内容区不再渲染（出口是编辑器的「返回工作台」或任一页签）。
  */
-export function WorkbenchConsole({ draftRender = null, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onNavigate, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectSessions, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, range, realModifyBusy, realModifyError, realRenderBusy, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setBoundSessionId, setConstraints, setEditMode, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedArtifactId, setSelectedVisual, setSideTab, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, taskReturnTab, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
+export function WorkbenchConsole({ draftRender = null, adjustPendingConfirm, boundSessionId, cancelQueued, cancelTaskAndHold, chat, clearReferences, constraints, currentProjectRef, currentSceneState, currentSession, defaultTarget, editMode, effectiveTarget, executionPhase, filmProject, focusChatKey, focusFeedback, getRoundOutcome, homeTransfer = null, onHomeTransferConsumed, handleConfirmWholeProject, handleRetrySaveAllReplies, handleRetrySaveReply, locateReference, onNavigate, onSelectSession, openReview, openTaskRecords, pendingSubmits, projectId, projectName, projectSessions, projectRecords, projectTask, projectVersion, projectVersionNumber, projectWorkflows, range, realModifyBusy, realModifyError, realRenderBusy, references, remoteCreationBusy, removeReference, review, runQuickAction, sceneVersions, scope, scopeShort, selectSideTab, sessionDraft, setComparison, setComparisonAt, setBoundSessionId, setConstraints, setEditMode, setLoopSpan, setNotice, setRealModifyError, setReferences, setResourcePickerOpen, setScope, setSelectedArtifactId, setSelectedVisual, setSideTab, setTargetReference, setTrayOpen, setWorkbenchDraftText, showPreview, sideTab, sourceCreationBusy, stage, stageLead, startQueued, submit, targetEvaluation, taskReturnTab, threads, toggleReferenceRole, unsavedReplies, viewedPreview }: WorkbenchConsoleProps) {
   const activeSession = projectSessions.find((s) => s.id === currentSession?.id) ?? projectSessions[0]
   return (
     <div className="open-workbench-conversation">
@@ -131,9 +131,9 @@ export function WorkbenchConsole({ draftRender = null, adjustPendingConfirm, bou
         sideTab={sideTab}
         editing={editMode}
         onChange={(next) => { if (editMode) setEditMode(false); selectSideTab(next) }}
-        trailing={!editMode && (
+        trailing={!editMode && projectSessions.length > 1 && activeSession ? (
           <div className="wb-console-head">
-            {projectSessions.length > 1 && activeSession && <MenuSelect
+            <MenuSelect
               className="wb-console-session-select"
               label=""
               quiet
@@ -143,12 +143,9 @@ export function WorkbenchConsole({ draftRender = null, adjustPendingConfirm, bou
               onChange={(v) => { setBoundSessionId(v); onSelectSession?.(v) }}
               title={`${sessionDisplayTitle(activeSession)} · ${sessionTimeFull(activeSession.updatedAt)}`}
               options={projectSessions.map((x) => ({ value: x.id, label: sessionOptionText(x), title: sessionOptionLabel(x, projectName) }))}
-            />}
-            <Button size="icon-sm" variant="ghost" aria-label="打开完整对话" title="打开完整对话" onClick={() => onNavigate('conversation')}>
-              <ArrowUpRight size={16} />
-            </Button>
+            />
           </div>
-        )}
+        ) : undefined}
       />
       {/* 创作要求：项目菜单打开（sideTab 'brief' / 旧 'settings'），抽屉覆盖在左栏上，下面仍是对话 */}
       <BriefDrawer projectId={projectId} review={review}
@@ -182,6 +179,8 @@ export function WorkbenchConsole({ draftRender = null, adjustPendingConfirm, bou
                    onConfirmWholeProject={handleConfirmWholeProject}
                    getRoundOutcome={getRoundOutcome}
                    onClearRoundOutcome={(userMessageId) => clearRoundOutcome(projectId, boundSessionId, userMessageId)}
+                   homeTransfer={homeTransfer}
+                   onHomeTransferConsumed={onHomeTransferConsumed}
                    currentSession={currentSession}
                    /* 工程任务（改工程/渲染/工作流/远程）不能用会话流停止，
                       单独传下去，让输入框只在「确实能停」时显示停止键。 */

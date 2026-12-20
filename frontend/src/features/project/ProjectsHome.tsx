@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react'
-import { UiIcon, SemIcons, STATUS_ICON } from '@/shared/icons/UiIcon'
-import { Grid01, List, MessageSquare01 } from '@untitledui/icons'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { STAGE_LABEL, type ProjectSummary } from './model/projects'
 import { formatRecentTime } from '@/shared/lib/time'
 import { studioHttpApi } from '@/api'
 import { listCreationJobs, type CreationJob } from '@/features/creation/services/creationClient'
 import type { ProjectSceneState } from '@/api/taskClient'
 import { Button } from '@/shared/ui/button'
-import { MenuSelect } from '@/shared/components/MenuSelect'
 import './styles/projects-home.css'
 
 type Snapshot = {
@@ -19,10 +17,6 @@ type Snapshot = {
 }
 type ProjectFilter = 'all' | 'draft' | 'rendered'
 type StatusTone = 'unknown' | 'idle' | 'running' | 'done' | 'failed'
-type ViewMode = 'grid' | 'list'
-type SortBy = 'updated' | 'name'
-
-const VIEW_MODE_KEY = 'fm-projects-view-v1'
 
 const isActiveJob = (job: CreationJob | null | undefined) =>
   job?.state === 'running' || job?.state === 'accepted' || job?.state === 'cancelling'
@@ -51,35 +45,6 @@ function formatProjectDateTitle(iso: string) {
   return Number.isNaN(at) ? undefined : new Date(at).toLocaleString('zh-CN', { hour12: false })
 }
 
-function loadViewMode(embedded: boolean): ViewMode {
-  try {
-    const saved = localStorage.getItem(VIEW_MODE_KEY)
-    if (saved === 'grid' || saved === 'list') return saved
-  } catch {
-    // 存储不可用（隐私模式等）时静默回退默认值
-  }
-  return embedded ? 'list' : 'grid'
-}
-
-/** 网格卡片与列表行共用的项目派生数据，避免两套视图各算一遍、互相漂移。 */
-function buildCardView(p: ProjectSummary, s: Snapshot | undefined, failedCovers: Set<string>) {
-  const coverKey = `${p.id}:${s?.version}`
-  const coverSrc = !failedCovers.has(coverKey) ? p.cover || s?.poster : undefined
-  const hasVersion = Boolean(s?.version)
-  const status = describeStatus(p, s)
-  const isFailed = status.tone === 'failed'
-  const subtitle = isFailed ? s?.job?.error || '上次制作未完成' : p.tagline
-  const facts = [
-    s?.version ? `工程 v${s.version}` : '',
-    p.duration > 0 ? `${p.duration.toFixed(1)} 秒` : '',
-    s?.size ? `${s.size.width}×${s.size.height}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ')
-  const updated = formatRecentTime(p.updatedAt)
-  return { coverKey, coverSrc, hasVersion, status, isFailed, subtitle, facts, updated, version: s?.version ?? null }
-}
-
 export function ProjectsHome({
   projects,
   loading,
@@ -87,7 +52,6 @@ export function ProjectsHome({
   onRefresh,
   onCreate,
   onOpen,
-  onChat,
   embedded = false,
 }: {
   projects: ProjectSummary[]
@@ -95,28 +59,16 @@ export function ProjectsHome({
   error: string | null
   onRefresh: () => void
   onCreate: () => Promise<unknown>
-  onOpen: (id: string, mode: 'conversation' | 'production') => void
-  onChat: () => void
+  onOpen: (id: string) => void
   embedded?: boolean
 }) {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<ProjectFilter>('all')
-  const [sortBy, setSortBy] = useState<SortBy>('updated')
-  const [viewMode, setViewModeState] = useState<ViewMode>(() => loadViewMode(embedded))
   const [creating, setCreating] = useState(false)
   const [failure, setFailure] = useState('')
   const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set())
   const [states, setStates] = useState<Record<string, Snapshot>>({})
   const ids = projects.map((p) => p.id).join(',')
-
-  const setViewMode = (mode: ViewMode) => {
-    setViewModeState(mode)
-    try {
-      localStorage.setItem(VIEW_MODE_KEY, mode)
-    } catch {
-      // 存储不可用时仅保留当次会话内的切换
-    }
-  }
 
   useEffect(() => {
     let alive = true
@@ -180,40 +132,35 @@ export function ProjectsHome({
   const draftCount = Math.max(0, projects.length - renderedCount)
   const readError = error === null ? null : error.trim() || '暂时读不到项目，请稍后重试。'
   const countsKnown = projects.length > 0 || (!loading && !readError)
-  const countsText = renderedCount > 0 ? `${projects.length} 个项目 · ${renderedCount} 部已出片` : `${projects.length} 个项目`
 
-  const sorted = projects
-    .filter((p) => {
-      const matchText = `${p.name} ${p.tagline}`.toLowerCase().includes(q.toLowerCase())
-      if (!matchText) return false
-      const hasRender = Boolean(states[p.id]?.version) || p.stage === 'done'
-      if (filter === 'rendered') return hasRender
-      if (filter === 'draft') return !hasRender
-      return true
-    })
-    .sort((a, b) => (sortBy === 'name' ? a.name.localeCompare(b.name, 'zh-CN') : b.updatedAt.localeCompare(a.updatedAt)))
-
-  const createProject = () => {
-    setCreating(true)
-    setFailure('')
-    void onCreate()
-      .catch((e) => setFailure(e instanceof Error ? e.message : '创建失败'))
-      .finally(() => setCreating(false))
-  }
+  const filtered = projects.filter((p) => {
+    const matchText = `${p.name} ${p.tagline}`.toLowerCase().includes(q.toLowerCase())
+    if (!matchText) return false
+    const hasRender = Boolean(states[p.id]?.version) || p.stage === 'done'
+    if (filter === 'rendered') return hasRender
+    if (filter === 'draft') return !hasRender
+    return true
+  })
 
   return (
     <section className={`pj-page${embedded ? ' pj-page-embedded' : ''}`} aria-label="我的创作项目">
       <header className="pj-header">
         <div className="pj-header-title">
-          <h1>{embedded ? '全部项目' : <>我的<em className="pj-header-accent">创作</em></>}</h1>
-          {countsKnown && <span className="pj-count num">{countsText}</span>}
+          <h1>{embedded ? '全部项目' : '我的创作'}</h1>
+          {countsKnown && <span className="pj-count num">{projects.length} 个项目</span>}
         </div>
         <div className="pj-header-actions">
-          <Button variant="outline" size="sm" onClick={onChat}>
-            <UiIcon icon={MessageSquare01} size="sm" />
-            {embedded ? '返回对话' : '直接进入对话'}
-          </Button>
-          <Button size="sm" disabled={creating} onClick={createProject}>
+          <Button
+            size="sm"
+            disabled={creating}
+            onClick={() => {
+              setCreating(true)
+              setFailure('')
+              void onCreate()
+                .catch((e) => setFailure(e instanceof Error ? e.message : '创建失败'))
+                .finally(() => setCreating(false))
+            }}
+          >
             <UiIcon icon={SemIcons.plus} size="sm" />
             {creating ? '正在创建…' : '新建项目'}
           </Button>
@@ -237,26 +184,6 @@ export function ProjectsHome({
             <UiIcon icon={SemIcons.search} size="sm" />
             <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜索项目" placeholder="搜索项目或简介" />
           </label>
-          <MenuSelect
-            label=""
-            value={sortBy}
-            onChange={(v) => setSortBy(v === 'name' ? 'name' : 'updated')}
-            options={[
-              { value: 'updated', label: '最近更新' },
-              { value: 'name', label: '名称排序' },
-            ]}
-            ariaLabel="排序方式"
-            quiet
-            alwaysShowValue
-          />
-          <div className="pj-view-toggle" role="group" aria-label="切换视图">
-            <button type="button" aria-pressed={viewMode === 'grid'} title="画廊视图" aria-label="画廊视图" onClick={() => setViewMode('grid')}>
-              <UiIcon icon={Grid01} size="sm" />
-            </button>
-            <button type="button" aria-pressed={viewMode === 'list'} title="列表视图" aria-label="列表视图" onClick={() => setViewMode('list')}>
-              <UiIcon icon={List} size="sm" />
-            </button>
-          </div>
           <button type="button" className="pj-refresh" onClick={onRefresh} aria-label="刷新项目" title="刷新项目">
             <UiIcon icon={SemIcons.refresh} size="sm" />
           </button>
@@ -271,161 +198,56 @@ export function ProjectsHome({
       )}
 
       {loading && !projects.length ? (
-        viewMode === 'grid' ? (
-          <ul className="pj-grid" role="status" aria-label="正在读取项目">
-            {Array.from({ length: 8 }, (_, i) => (
-              <li key={i} className="pj-entry pj-card pj-card-skel" aria-hidden="true">
-                <div className="pj-card-stage">
-                  <span className="fm-skeleton-media" />
-                </div>
-                <div className="pj-card-body">
+        <ul className="pj-rows" role="status" aria-label="正在读取项目">
+          {Array.from({ length: 5 }, (_, i) => (
+            <li key={i} className="pj-entry pj-entry-skel" aria-hidden="true">
+              <div className="pj-open">
+                <span className="fm-skeleton-media pj-thumb" />
+                <div className="pj-copy">
                   <span className="fm-skeleton-line fm-skeleton-line-wide" />
                   <span className="fm-skeleton-line" />
                 </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <ul className="pj-rows" role="status" aria-label="正在读取项目">
-            {Array.from({ length: 5 }, (_, i) => (
-              <li key={i} className="pj-entry pj-entry-skel" aria-hidden="true">
-                <div className="pj-open">
-                  <span className="fm-skeleton-media pj-thumb" />
-                  <div className="pj-copy">
-                    <span className="fm-skeleton-line fm-skeleton-line-wide" />
-                    <span className="fm-skeleton-line" />
-                  </div>
-                  <div className="pj-status">
-                    <span className="fm-skeleton-line" />
-                  </div>
+                <div className="pj-status">
                   <span className="fm-skeleton-line" />
                 </div>
-              </li>
-            ))}
-          </ul>
-        )
-      ) : !countsKnown ? null : !sorted.length ? (
+                <span className="fm-skeleton-line" />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : !countsKnown ? null : !filtered.length ? (
         <div className="pj-empty">
           <UiIcon icon={SemIcons.film} size="xl" />
           <h2>{q || filter !== 'all' ? '没有匹配的项目' : '从你的第一个作品开始'}</h2>
           {(q || filter !== 'all') && <p>换个关键词，或切回「全部」查看。</p>}
-          <div className="pj-empty-actions">
-            {(q || filter !== 'all') && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setQ('')
-                  setFilter('all')
-                }}
-              >
-                清空筛选
-              </Button>
-            )}
-            {!projects.length && (
-              <Button size="sm" disabled={creating} onClick={createProject}>
-                <UiIcon icon={SemIcons.plus} size="sm" />
-                {creating ? '正在创建…' : '新建项目'}
-              </Button>
-            )}
-          </div>
         </div>
-      ) : viewMode === 'grid' ? (
-        <ul className="pj-grid">
-          {sorted.map((p) => {
-            const { coverKey, coverSrc, hasVersion, status, isFailed, subtitle, updated, version } = buildCardView(p, states[p.id], failedCovers)
-            return (
-              <li key={p.id} className={`pj-entry pj-card${isFailed ? ' is-failed' : ''}`}>
-                <button
-                  type="button"
-                  className="pj-card-hit"
-                  onClick={() => onOpen(p.id, hasVersion ? 'production' : 'conversation')}
-                  aria-label={`打开项目：${p.name}（${hasVersion ? '进入工作台' : '进入对话'}）`}
-                />
-                <div className="pj-card-stage">
-                  {coverSrc ? (
-                    <img
-                      src={coverSrc}
-                      alt=""
-                      loading="lazy"
-                      onError={() => setFailedCovers((prev) => new Set([...prev, coverKey]))}
-                    />
-                  ) : (
-                    <span className="pj-card-slate" aria-hidden="true">
-                      <span className="pj-card-slate-corner tl" />
-                      <span className="pj-card-slate-corner tr" />
-                      <span className="pj-card-slate-corner bl" />
-                      <span className="pj-card-slate-corner br" />
-                      <UiIcon icon={SemIcons.film} size="lg" className="pj-card-slate-icon" />
-                      <span className="pj-card-slate-stage">{STAGE_LABEL[p.stage] ?? '草稿'}</span>
-                    </span>
-                  )}
-                  {version ? <span className="pj-card-badge pj-card-badge-version num">v{version}</span> : null}
-                  {p.duration > 0 ? (
-                    <span className="pj-card-badge pj-card-badge-duration num">{p.duration.toFixed(1)}s</span>
-                  ) : null}
-                  <div className="pj-card-hover-bar">
-                    <button
-                      type="button"
-                      className="pj-card-cta"
-                      onClick={() => onOpen(p.id, hasVersion ? 'production' : 'conversation')}
-                    >
-                      {hasVersion ? '进入工作台' : '打开项目'}
-                    </button>
-                    <button
-                      type="button"
-                      className="pj-card-chat"
-                      title="打开对话"
-                      aria-label={`进入 ${p.name} 对话`}
-                      onClick={() => onOpen(p.id, 'conversation')}
-                    >
-                      <UiIcon icon={MessageSquare01} size="sm" />
-                    </button>
-                  </div>
-                </div>
-                <div className="pj-card-body">
-                  <strong className="pj-card-title" title={p.name}>{p.name}</strong>
-                  <span className={`pj-card-desc${isFailed ? ' is-failure' : ''}`} title={subtitle || undefined}>
-                    {subtitle}
-                  </span>
-                  <div className="pj-card-foot">
-                    <span className="pj-status" data-tone={status.tone}>
-                      <span>
-                        <UiIcon
-                          icon={STATUS_ICON[status.tone].icon}
-                          size="xs"
-                          tone={STATUS_ICON[status.tone].tone}
-                          className={STATUS_ICON[status.tone].spin ? 'ico-spin' : undefined}
-                        />
-                        {status.label}
-                      </span>
-                    </span>
-                    {updated ? (
-                      <time className="pj-time num" dateTime={p.updatedAt} title={formatProjectDateTitle(p.updatedAt)}>
-                        {updated}
-                      </time>
-                    ) : (
-                      <span className="pj-time" aria-hidden="true" />
-                    )}
-                  </div>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
       ) : (
         <ul className="pj-rows">
-          {sorted.map((p) => {
-            const { coverKey, coverSrc, hasVersion, status, isFailed, subtitle, facts, updated } = buildCardView(p, states[p.id], failedCovers)
+          {filtered.map((p) => {
+            const s = states[p.id]
+            const coverKey = `${p.id}:${s?.version}`
+            const coverSrc = !failedCovers.has(coverKey) ? p.cover || s?.poster : undefined
+            const status = describeStatus(p, s)
+            const isFailed = status.tone === 'failed'
+            const subtitle = isFailed ? s?.job?.error || '上次制作未完成' : p.tagline
+            const facts = [
+              s?.version ? `工程 v${s.version}` : '',
+              p.duration > 0 ? `${p.duration.toFixed(1)} 秒` : '',
+              s?.size ? `${s.size.width}×${s.size.height}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            const updated = formatRecentTime(p.updatedAt)
+
             return (
               <li key={p.id} className={`pj-entry${isFailed ? ' is-failed' : ''}`}>
                 <button
                   type="button"
                   className="pj-open"
-                  onClick={() => onOpen(p.id, hasVersion ? 'production' : 'conversation')}
-                  aria-label={`打开项目：${p.name}（${hasVersion ? '进入工作台' : '进入对话'}）`}
+                  onClick={() => onOpen(p.id)}
+                  aria-label={`打开项目：${p.name}（进入工作台）`}
                 >
-                  <span className={`pj-thumb${coverSrc ? '' : ' pj-thumb-empty'}`}>
+                  <span className="pj-thumb">
                     {coverSrc ? (
                       <img
                         src={coverSrc}
@@ -451,11 +273,10 @@ export function ProjectsHome({
 
                   <span className="pj-status" data-tone={status.tone}>
                     <span>
-                      <UiIcon
-                        icon={STATUS_ICON[status.tone].icon}
-                        size="xs"
-                        tone={STATUS_ICON[status.tone].tone}
-                        className={STATUS_ICON[status.tone].spin ? 'ico-spin' : undefined}
+                      <i
+                        className={`fm-dot${status.tone === 'unknown' ? ' is-unknown' : ''}`}
+                        data-s={status.tone === 'unknown' ? 'idle' : status.tone}
+                        aria-hidden="true"
                       />
                       {status.label}
                     </span>
@@ -474,20 +295,6 @@ export function ProjectsHome({
                     <span className="pj-updated" aria-hidden="true" />
                   )}
                 </button>
-
-                {hasVersion ? (
-                  <button
-                    type="button"
-                    className="pj-edit"
-                    aria-label={`进入 ${p.name} 对话`}
-                    title="打开对话"
-                    onClick={() => onOpen(p.id, 'conversation')}
-                  >
-                    <UiIcon icon={MessageSquare01} size="sm" />
-                  </button>
-                ) : (
-                  <span className="pj-edit-slot" aria-hidden="true" />
-                )}
               </li>
             )
           })}

@@ -1,7 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════
-   我的创作（v0.2.0 结构对齐原型 projects.png，双视图扩展）：
-   顶栏（标题 + 实数概览 + 对话/新建）→ 工具栏（全部/草稿/时间线 + 搜索 + 排序 + 网格/列表切换）
-   → 画廊网格卡片（默认）或横向列表行。
+   我的创作（v0.2.0 结构对齐原型 projects.png）：
+   顶栏（标题 + 数量 + 对话/新建）→ 工具栏（全部/草稿/时间线 + 搜索）→ 横向列表行。
    ═══════════════════════════════════════════════════════════════ */
 .pj-page {
   width: 100%;
@@ -20,7 +19,6 @@
 .pj-header,
 .pj-tools,
 .pj-rows,
-.pj-grid,
 .pj-alert {
   width: min(100%, 1240px);
   margin-inline: auto;
@@ -43,16 +41,10 @@
 
 .pj-header h1 {
   margin: 0;
-  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: 0.015em;
+  letter-spacing: -0.025em;
   color: var(--fg);
-}
-
-.pj-header-accent {
-  color: var(--acc-fg, var(--acc));
-  font-style: normal;
 }
 
 .pj-count {
@@ -67,7 +59,7 @@
   flex: none;
 }
 
-/* ── 工具栏：左分段过滤，右搜索 + 排序 + 视图切换 + 刷新 ─────────── */
+/* ── 工具栏：左分段过滤，右搜索 + 刷新 ─────────────────────── */
 .pj-tools {
   display: flex;
   align-items: center;
@@ -83,7 +75,7 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--hole);
   border: 1px solid var(--line);
 }
@@ -92,17 +84,17 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 24px;
   padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--dim);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.14s, color 0.14s, border-color 0.14s, box-shadow 0.14s;
+  transition: background-color 0.14s, color 0.14s;
 }
 
 .pj-filter button:hover {
@@ -110,11 +102,10 @@
 }
 
 .pj-filter button[aria-pressed='true'] {
-  background: var(--surf);
+  background: var(--raised);
   color: var(--fg);
   font-weight: 600;
-  border-color: var(--line);
-  box-shadow: var(--fm-shadow-card);
+  box-shadow: 0 1px 2px rgba(23, 23, 27, 0.08);
 }
 
 .pj-filter button span {
@@ -130,7 +121,6 @@ html[data-theme='tactile'] .pj-filter {
 html[data-theme='tactile'] .pj-filter button[aria-pressed='true'] {
   background: var(--acc);
   color: var(--acc-ink);
-  border-color: var(--line2);
   box-shadow: 1.5px 1.5px 0 var(--line2);
 }
 
@@ -141,7 +131,7 @@ html[data-theme='tactile'] .pj-filter button[aria-pressed='true'] span {
 .pj-tools-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pj-search {
@@ -151,15 +141,11 @@ html[data-theme='tactile'] .pj-filter button[aria-pressed='true'] span {
   width: clamp(200px, 22vw, 276px);
   height: 32px;
   padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 9px;
+  border: 1px solid var(--line2, var(--line));
+  border-radius: 7px;
   background: var(--hole);
   color: var(--ph);
-  transition: border-color 0.14s, background-color 0.14s, box-shadow 0.14s;
-}
-
-.pj-search:hover:not(:focus-within) {
-  background: color-mix(in srgb, var(--fg) 4%, var(--hole));
+  transition: border-color 0.14s, background-color 0.14s;
 }
 
 .pj-search:focus-within {
@@ -182,75 +168,20 @@ html[data-theme='tactile'] .pj-filter button[aria-pressed='true'] span {
   color: var(--ph);
 }
 
-/* 网格/列表分段切换 —— 与 .pj-filter 同一凹槽分段范式，三主题复用同一套规则 */
-.pj-view-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--hole);
-  border: 1px solid var(--line);
-  flex: none;
-}
-
-.pj-view-toggle button {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--dim);
-  cursor: pointer;
-  transition: background-color 0.14s, color 0.14s, border-color 0.14s, box-shadow 0.14s;
-}
-
-.pj-view-toggle button:hover {
-  color: var(--fg);
-}
-
-.pj-view-toggle button[aria-pressed='true'] {
-  background: var(--surf);
-  color: var(--fg);
-  border-color: var(--line);
-  box-shadow: var(--fm-shadow-card);
-}
-
-html[data-theme='tactile'] .pj-view-toggle {
-  border-color: var(--line2);
-}
-
-html[data-theme='tactile'] .pj-view-toggle button[aria-pressed='true'] {
-  background: var(--acc);
-  color: var(--acc-ink);
-  border-color: var(--line2);
-  box-shadow: 1.5px 1.5px 0 var(--line2);
-}
-
-.pj-view-toggle button:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--acc));
-  outline-offset: 1px;
-}
-
 .pj-refresh {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: var(--hole);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
   color: var(--dim);
   cursor: pointer;
-  transition: background-color 0.14s, border-color 0.14s, box-shadow 0.14s, color 0.14s;
 }
 
 .pj-refresh:hover {
-  background: var(--surf);
-  border-color: var(--line);
-  box-shadow: var(--fm-shadow-card);
+  background: var(--hole);
   color: var(--fg);
 }
 
@@ -272,21 +203,15 @@ html[data-theme='tactile'] .pj-view-toggle button[aria-pressed='true'] {
   text-decoration: underline;
 }
 
-/* ── 横向项目列表行（第四轮：凹槽容器 + 纸面卡片行）────────── */
+/* ── 横向项目列表行 ────────────────────────────────────────── */
 .pj-rows {
   list-style: none;
-  margin: 12px auto 28px;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--hole);
+  margin: 0;
+  padding: 6px 0 28px;
 }
 
 /* 全局 project.css 也定义了 .pj-entry（边框 + 纸底 + 投影 + 悬停上浮的入口卡），
-   这里用 .pj-page 作用域整体复位，再按第四轮叠加「纸面卡片行」的悬停层。 */
+   这里用 .pj-page 作用域整体复位，否则列表行会渲染成一叠带影卡片。 */
 .pj-page .pj-entry,
 .pj-page .pj-entry:hover:not(:disabled) {
   position: relative;
@@ -296,34 +221,30 @@ html[data-theme='tactile'] .pj-view-toggle button[aria-pressed='true'] {
   gap: 8px;
   min-height: 78px;
   padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 12px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   box-shadow: none;
   transform: none;
   color: var(--fg);
   font: inherit;
   cursor: default;
-  transition: background-color 0.14s, border-color 0.14s, box-shadow 0.14s, transform 0.14s;
+  transition: background-color 0.14s;
 }
 
 .pj-page .pj-entry + .pj-entry::before {
   content: '';
   position: absolute;
-  top: -4px;
-  inset-inline: 14px;
+  top: 0;
+  inset-inline: 8px;
   height: 1px;
-  background: var(--fm-divider, var(--line));
-  pointer-events: none;
+  background: var(--line);
   transition: opacity 0.14s;
 }
 
 .pj-page .pj-entry:hover:not(:disabled),
 .pj-page .pj-entry:focus-within {
-  background: var(--surf);
-  border-color: var(--line);
-  box-shadow: var(--fm-shadow-card);
-  transform: translateY(-1px);
+  background: var(--hm-hover, var(--hole));
 }
 
 .pj-page .pj-entry:hover::before,
@@ -352,18 +273,10 @@ html[data-theme='tactile'] .pj-view-toggle button[aria-pressed='true'] {
   place-items: center;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: 10px;
+  border-radius: 7px;
   overflow: hidden;
-  background: var(--surf);
+  background: var(--hole);
   border: 1px solid var(--line);
-  box-shadow: 0 1px 2px rgba(23, 23, 27, 0.06);
-}
-
-.pj-thumb-empty {
-  background: color-mix(in srgb, var(--surf) 72%, var(--hole));
-  border-style: dashed;
-  box-shadow: none;
-  color: var(--ph);
 }
 
 .pj-thumb img {
@@ -413,11 +326,9 @@ html[data-theme='tactile'] .pj-view-toggle button[aria-pressed='true'] {
   -webkit-line-clamp: 2;
   white-space: normal;
   overflow-wrap: anywhere;
-  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: 0.01em;
+  line-height: 1.45;
   color: var(--fg);
 }
 
@@ -436,45 +347,43 @@ html[data-theme='tactile'] .pj-view-toggle button[aria-pressed='true'] {
   color: var(--bad);
 }
 
-/* 第四轮：状态从「图标+文字」升级为强调色淡底胶囊（浅底深字 + 图标仍保留） */
 .pj-status > span {
   display: inline-flex;
   align-items: center;
-  justify-self: start;
-  gap: 6px;
-  height: 22px;
-  padding: 0 9px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  gap: 7px;
+  font-size: 12px;
   color: var(--dim);
-  font-size: 11.5px;
-  font-weight: 550;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.pj-status[data-tone='done'] > span {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
 }
 
 .pj-status[data-tone='running'] > span {
-  color: var(--acc-tx, var(--acc-fg, var(--acc)));
-  background: color-mix(in srgb, var(--acc) 13%, transparent);
-  font-weight: 600;
+  color: var(--acc-tx, var(--acc));
+  font-weight: 550;
 }
 
 .pj-status[data-tone='failed'] > span {
   color: var(--bad);
-  background: color-mix(in srgb, var(--bad) 12%, transparent);
   font-weight: 600;
 }
 
 .pj-status[data-tone='unknown'] > span {
   color: var(--ph);
+}
+
+.pj-status .fm-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ph);
+}
+
+.pj-status .fm-dot[data-s='done'] { background: var(--ok); }
+.pj-status .fm-dot[data-s='running'] { background: var(--acc); }
+.pj-status .fm-dot[data-s='failed'] { background: var(--bad); }
+
+.pj-status .fm-dot.is-unknown {
   background: transparent;
-  border-color: var(--line);
+  box-shadow: inset 0 0 0 1.5px var(--ph);
 }
 
 .pj-page .pj-entry.is-failed .pj-thumb {
@@ -489,7 +398,7 @@ html[data-theme='tactile'] .pj-view-toggle button[aria-pressed='true'] {
 }
 
 .pj-status small {
-  padding-left: 0;
+  padding-left: 13px;
   font-size: 11px;
   color: var(--ph);
   font-variant-numeric: tabular-nums;
@@ -532,331 +441,7 @@ html[data-theme='tactile'] .pj-view-toggle button[aria-pressed='true'] {
   outline-offset: 1px;
 }
 
-/* ── 画廊网格视图：MuseDesk 风格卡片，MotionHarness 取景空封面 ──────── */
-.pj-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
-  gap: 18px;
-  padding: 14px 0 32px;
-  list-style: none;
-  margin: 12px auto 28px;
-}
-
-/* 提高选择器具体度以压过上面 .pj-page .pj-entry 的通用复位规则 */
-.pj-page .pj-entry.pj-card,
-.pj-page .pj-entry.pj-card:hover:not(:disabled) {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  grid-template-columns: unset;
-  align-items: stretch;
-  gap: 0;
-  min-height: 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surf);
-  box-shadow: var(--fm-shadow-card);
-  overflow: hidden;
-  transform: none;
-  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.16s ease, box-shadow 0.18s ease;
-}
-
-.pj-page .pj-entry.pj-card::before {
-  content: none;
-}
-
-.pj-page .pj-entry.pj-card:hover,
-.pj-page .pj-entry.pj-card:focus-within {
-  background: var(--surf);
-  transform: translateY(-2px);
-  border-color: var(--line2, var(--line));
-  box-shadow: var(--fm-shadow-page);
-}
-
-.pj-page .pj-entry.pj-card.is-failed {
-  border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
-}
-
-html[data-theme='tactile'] .pj-page .pj-entry.pj-card {
-  border: 1.5px solid var(--line2, #22231f);
-  border-radius: 14px;
-  box-shadow: 2px 2px 0 var(--line2, #22231f);
-}
-
-html[data-theme='tactile'] .pj-page .pj-entry.pj-card:hover,
-html[data-theme='tactile'] .pj-page .pj-entry.pj-card:focus-within {
-  transform: translate(-1px, -1px);
-  box-shadow: 3px 3px 0 var(--line2, #22231f);
-}
-
-.pj-card-hit {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.pj-card-hit:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--acc));
-  outline-offset: -2px;
-  border-radius: 14px;
-}
-
-.pj-card-stage {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  background: var(--surf);
-  flex: none;
-}
-
-.pj-card-stage img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-/* 悬停时在封面底部叠一层暗角，保证快捷操作条的文字可读；仅在真实封面上出现 */
-.pj-card-stage:has(img)::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0) 55%);
-  opacity: 0;
-  transition: opacity 0.18s ease;
-  pointer-events: none;
-}
-
-.pj-card:is(:hover, :focus-within) .pj-card-stage:has(img)::after {
-  opacity: 1;
-}
-
-/* 无封面取景板：四角极细光学取景角标 + 中央胶片图标 + 阶段微标 */
-.pj-card-slate {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  height: 100%;
-  background: color-mix(in srgb, var(--surf) 72%, var(--hole));
-}
-
-.pj-card-slate-corner {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  border: 1px solid color-mix(in srgb, var(--fg) 22%, transparent);
-}
-
-.pj-card-slate-corner.tl { top: 10px; left: 10px; border-width: 1px 0 0 1px; }
-.pj-card-slate-corner.tr { top: 10px; right: 10px; border-width: 1px 1px 0 0; }
-.pj-card-slate-corner.bl { bottom: 10px; left: 10px; border-width: 0 0 1px 1px; }
-.pj-card-slate-corner.br { bottom: 10px; right: 10px; border-width: 0 1px 1px 0; }
-
-html[data-theme='tactile'] .pj-card-slate-corner {
-  border-color: color-mix(in srgb, var(--fg) 35%, transparent);
-}
-
-.pj-card-slate-icon {
-  color: var(--ph);
-  opacity: 0.6;
-}
-
-.pj-card-slate-stage {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ph);
-  letter-spacing: 0.02em;
-}
-
-/* 封面微标：版本号（左上）与时长（右下），悬停快捷条出现时时长微标让位 */
-.pj-card-badge {
-  position: absolute;
-  padding: 2px 6px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(2px);
-  transition: opacity 0.16s ease;
-}
-
-.pj-card-badge-version {
-  top: 8px;
-  left: 8px;
-}
-
-.pj-card-badge-duration {
-  bottom: 8px;
-  right: 8px;
-}
-
-.pj-card:is(:hover, :focus-within) .pj-card-badge-duration {
-  opacity: 0;
-}
-
-/* 悬停/聚焦浮现的快捷双入口：主胶囊「进入工作台/打开项目」+ 次图标钮「对话」 */
-.pj-card-hover-bar {
-  position: absolute;
-  inset-inline: 8px;
-  bottom: 8px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  opacity: 0;
-  transform: translateY(4px);
-  pointer-events: none;
-  transition: opacity 0.16s ease, transform 0.16s ease;
-}
-
-.pj-card:is(:hover, :focus-within) .pj-card-hover-bar {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-
-.pj-card-cta {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--acc);
-  color: var(--acc-ink);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.pj-card-cta:hover {
-  background: color-mix(in srgb, var(--acc) 88%, #000 6%);
-}
-
-.pj-card-cta:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--acc));
-  outline-offset: 2px;
-}
-
-.pj-card-chat {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-  backdrop-filter: blur(3px);
-  cursor: pointer;
-}
-
-.pj-card-chat:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
-.pj-card-chat:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-
-/* 卡片下半信息区 */
-.pj-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 11px 12px 12px;
-  flex: 1;
-  min-width: 0;
-}
-
-.pj-card-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: 0.01em;
-  color: var(--fg);
-}
-
-.pj-card-desc {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  min-height: 2.9em;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--dim);
-}
-
-.pj-card-desc.is-failure {
-  color: var(--bad);
-}
-
-.pj-card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 8px;
-}
-
-.pj-card-foot .pj-status {
-  min-width: 0;
-}
-
-.pj-time {
-  flex: none;
-  font-size: 11px;
-  color: var(--ph);
-  font-variant-numeric: tabular-nums;
-}
-
-/* 画廊骨架屏 */
-.pj-card-skel {
-  pointer-events: none;
-}
-
-.pj-card-skel .pj-card-stage .fm-skeleton-media {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.pj-card-skel .pj-card-body {
-  gap: 6px;
-}
-
-/* ── 同名空态 / 骨架复位（全局 project.css 也定义了 .pj-empty，作用域内复位）── */
+/* 同名 .pj-empty 也在全局 project.css 中（横排 + 11.5px），作用域内复位 */
 .pj-page .pj-empty {
   min-height: 320px;
   display: flex;
@@ -873,7 +458,6 @@ html[data-theme='tactile'] .pj-card-slate-corner {
 
 .pj-empty h2 {
   margin: 4px 0 0;
-  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
   font-size: 17px;
   font-weight: 600;
   color: var(--fg);
@@ -883,15 +467,6 @@ html[data-theme='tactile'] .pj-card-slate-corner {
   margin: 0;
   font-size: 12.5px;
   color: var(--ph);
-}
-
-.pj-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 4px;
 }
 
 .pj-entry-skel {
@@ -907,19 +482,8 @@ html[data-theme='tactile'] .pj-card-slate-corner {
 @media (prefers-reduced-motion: reduce) {
   .pj-page .pj-entry,
   .pj-page .pj-entry + .pj-entry::before,
-  .pj-page .pj-entry.pj-card,
-  .pj-card-stage:has(img)::after,
-  .pj-card-hover-bar,
-  .pj-card-badge-duration,
   .pj-edit {
     transition: none;
-  }
-}
-
-@media (max-width: 1024px) {
-  .pj-grid {
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-    gap: 14px;
   }
 }
 
@@ -939,19 +503,5 @@ html[data-theme='tactile'] .pj-card-slate-corner {
   }
   .pj-updated {
     display: none;
-  }
-}
-
-@media (max-width: 768px) {
-  .pj-grid {
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: 12px;
-    padding: 10px 0 24px;
-  }
-  .pj-card-body {
-    padding: 9px 10px 10px;
-  }
-  .pj-card-title {
-    font-size: 14px;
   }
 }

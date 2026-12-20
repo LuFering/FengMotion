@@ -38,53 +38,6 @@ function matchesAll(haystack: string, tokens: string[]): boolean {
   return tokens.every((t) => text.includes(t))
 }
 
-export interface HighlightSegment {
-  text: string
-  matched: boolean
-}
-
-function matchRanges(haystack: string, tokens: string[]): Array<[number, number]> {
-  const lower = haystack.toLowerCase()
-  const ranges: Array<[number, number]> = []
-  for (const token of tokens) {
-    if (!token) continue
-    let from = 0
-    while (true) {
-      const idx = lower.indexOf(token, from)
-      if (idx === -1) break
-      ranges.push([idx, idx + token.length])
-      from = idx + 1
-    }
-  }
-  if (ranges.length === 0) return ranges
-  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1])
-  const merged: Array<[number, number]> = [ranges[0]]
-  for (let i = 1; i < ranges.length; i += 1) {
-    const last = merged[merged.length - 1]
-    const [start, end] = ranges[i]
-    if (start <= last[1]) last[1] = Math.max(last[1], end)
-    else merged.push([start, end])
-  }
-  return merged
-}
-
-/** 按空白拆 query 为 token，对 text 做大小写不敏感匹配并合并相邻/重叠命中区间，供渲染层包 <mark> 使用；不改变 buildQuickResult 的匹配与排序行为。 */
-export function highlightSegments(text: string, query: string): HighlightSegment[] {
-  const tokens = queryTokens(query)
-  if (tokens.length === 0) return [{ text, matched: false }]
-  const ranges = matchRanges(text, tokens)
-  if (ranges.length === 0) return [{ text, matched: false }]
-  const segments: HighlightSegment[] = []
-  let cursor = 0
-  for (const [start, end] of ranges) {
-    if (start > cursor) segments.push({ text: text.slice(cursor, start), matched: false })
-    segments.push({ text: text.slice(start, end), matched: true })
-    cursor = end
-  }
-  if (cursor < text.length) segments.push({ text: text.slice(cursor), matched: false })
-  return segments
-}
-
 export function buildQuickResult(projects: ProjectSummary[], pages: QuickPage[], query: string): QuickResult {
   const tokens = queryTokens(query)
   const sorted = sortRecent(projects)

@@ -7,8 +7,8 @@ import '@/features/workflow/styles/workflow-page-chrome.css'
  * 数据经 workflowService 与 skillWorkflow.summaries。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { UiIcon, SemIcons, STATUS_ICON, type StatusIconKey } from '@/shared/icons/UiIcon'
-import { Download01, Grid01, List } from '@untitledui/icons'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Download01 } from '@untitledui/icons'
 import { RUN_STATUS_TXT } from './model/editorNodes'
 import { SearchField } from '@/shared/components/SearchField'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
@@ -164,16 +164,6 @@ function WorkflowHome(props: {
   const [deleting, setDeleting] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [summaries, setSummaries] = useState<Record<string, SkillWorkflowSummary>>({})
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
-    try {
-      return localStorage.getItem('fm-workflow-view-v1') === 'list' ? 'list' : 'grid'
-    } catch {
-      return 'grid'
-    }
-  })
-  useEffect(() => {
-    try { localStorage.setItem('fm-workflow-view-v1', viewMode) } catch { /* 存储不可用时静默降级 */ }
-  }, [viewMode])
 
   /* 批量只读同步来源技能工作流的真实步骤进度（不自动 run，接口不可用时静默降级） */
   const skillProjectKey = useMemo(() => {
@@ -262,10 +252,6 @@ function WorkflowHome(props: {
           <button type="button" aria-pressed={filter === 'used'} onClick={() => setFilter('used')}>最近使用</button>
         </div>
         <div className="wf-library-search"><SearchField value={query} onChange={setQuery} onClear={() => setQuery('')} placeholder="搜索名称、需求、项目" ariaLabel="搜索工作流" /></div>
-        <div className="wf-view-switch" role="group" aria-label="视图切换">
-          <button type="button" aria-pressed={viewMode === 'grid'} title="卡片视图" aria-label="卡片视图" onClick={() => setViewMode('grid')}><UiIcon icon={Grid01} size="sm" /></button>
-          <button type="button" aria-pressed={viewMode === 'list'} title="列表视图" aria-label="列表视图" onClick={() => setViewMode('list')}><UiIcon icon={List} size="sm" /></button>
-        </div>
         <MenuSelect className="wf-sort" label="" quiet align="end" ariaLabel="排序" value={sort} onChange={setSort}
           options={[{ value: 'updated', label: '最近编辑' }, { value: 'name', label: '名称排序' }]} />
       </div>
@@ -279,7 +265,7 @@ function WorkflowHome(props: {
               : <EmptyState icon="workflow" title="创建你的第一条工作流" action={{ label: '新建工作流', onClick: props.onCreate }} secondary={{ label: '从 GitHub 导入', onClick: props.onOpenPresets }} />}
         </div>
       ) : (
-        <ul className={viewMode === 'grid' ? 'wf-library-grid' : 'wf-rows'}>
+        <ul className="wf-rows">
           {filtered.map((w) => {
             const last = recentById.get(w.id)
             const isSkillSteps = w.sourceGraphMode === 'steps-v1'
@@ -326,72 +312,6 @@ function WorkflowHome(props: {
             const sameMinute = (minuteCount.get(`${displayWorkflowName(w.name)}|${fmtTime(stamp)}`) ?? 0) > 1
             const progressRatio = liveSummary && liveSummary.stepsTotal > 0 ? liveSummary.completedCount / liveSummary.stepsTotal : 0
             const briefText = brief || (isSkillSteps && checkpointCount > 0 ? `共 ${count} 步，含 ${checkpointCount} 个确认点` : count > 0 ? '还没有填写创作需求' : '还没有节点，打开后从节点库添加')
-            const statusIcon = STATUS_ICON[runState as StatusIconKey] ?? STATUS_ICON.idle
-
-            if (viewMode === 'grid') {
-              return (
-                <li className="wf-library-card" key={w.id} data-kind={isSkillSteps ? 'skill' : w.path} data-poster={poster ? '' : undefined}>
-                  <button type="button" className="wf-card-hit wf-row-hit" onClick={() => props.onOpen(w.id)} aria-label={`打开工作流：${displayWorkflowName(w.name)}`} />
-
-                  <div className="wf-card-stage">
-                    {poster && (
-                      poster.kind === 'image'
-                        ? <img className="wf-card-poster" src={poster.url} alt="" loading="lazy" />
-                        : <video className="wf-card-poster" src={`${poster.url}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} />
-                    )}
-                    <div className="wf-card-graph">
-                      {w.nodes.length > 0 ? (
-                        <WorkflowGraphPreview nodes={w.nodes} edges={w.edges} stepStatuses={liveSummary?.steps} />
-                      ) : (
-                        <span className="wf-graph-empty">
-                          <svg viewBox="0 0 56 36" fill="none"><rect x="1" y="1" width="54" height="34" rx="6" /><path d="M20 18h16M28 10v16" /></svg>
-                          空白画布
-                        </span>
-                      )}
-                    </div>
-                    <span className="wf-card-run" data-s={runState}>
-                      <UiIcon icon={statusIcon.icon} size="xs" tone={statusIcon.tone} className={statusIcon.spin ? 'ico-spin' : undefined} />{runLabel}
-                    </span>
-                    <div className="wf-card-actions" data-confirming={deleting === w.id || undefined}>
-                      <button type="button" title="复制工作流" aria-label={`复制 ${w.name}`} onClick={() => { try { workflowService.duplicateWorkflow(w.id); props.onChanged(); setNotice(''); toast('已复制工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '复制失败，请重试。') } }}><UiIcon icon={SemIcons.copy} size="sm" /></button>
-                      <button type="button" title="删除工作流" aria-label={`删除 ${w.name}`} onClick={() => setDeleting(deleting === w.id ? null : w.id)}><UiIcon icon={SemIcons.trash} size="sm" /></button>
-                    </div>
-                  </div>
-
-                  <div className="wf-card-body">
-                    <div className="wf-card-titlerow">
-                      <h3 className="wf-card-name" title={w.name}>{displayWorkflowName(w.name)}</h3>
-                      <span className="wf-card-kind" data-skill={isSkillSteps || undefined}>{kind}</span>
-                    </div>
-                    <p className="wf-card-brief" data-empty={!brief || undefined} title={briefText}>{briefText}</p>
-                    {isSkillSteps && (
-                      <div className="wf-card-progress">
-                        <span className="wf-card-progress-bar">
-                          <i style={{ width: `${Math.round(progressRatio * 100)}%` }} data-done={progressRatio === 1 || undefined} />
-                        </span>
-                        <span className="num">{liveSummary ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步` : `${count} 步`}</span>
-                      </div>
-                    )}
-                    <div className="wf-card-foot">
-                      <span className="wf-card-project" data-linked={!!w.projectId || undefined} title={projectLabel}>
-                        <UiIcon icon={SemIcons.folder} size="xs" /><span>{projectLabel}</span>
-                      </span>
-                      <span className="wf-card-meta-right num">v{w.revision} <span className="wf-card-sep">·</span> {count} {isSkillSteps ? '步' : '节点'} <span className="wf-card-sep">·</span> {fmtTime(stamp, sameMinute)}</span>
-                    </div>
-                  </div>
-
-                  {deleting === w.id && (
-                    <div className="wf-delete-confirm">
-                      <p>删除「{displayWorkflowName(w.name)}」？此操作不可撤销。</p>
-                      <div>
-                        <button type="button" className="wf-secondary" onClick={() => setDeleting(null)}>取消</button>
-                        <button type="button" className="wf-danger" onClick={() => { try { workflowService.deleteWorkflow(w.id); props.onChanged(); setDeleting(null); setNotice(''); toast('已删除工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '删除失败，请重试。') } }}>确认删除</button>
-                      </div>
-                    </div>
-                  )}
-                </li>
-              )
-            }
 
             return (
               <li className="wf-row" key={w.id} data-kind={isSkillSteps ? 'skill' : w.path}>
@@ -426,7 +346,7 @@ function WorkflowHome(props: {
                 </div>
 
                 <div className="wf-row-state" data-s={runState}>
-                  <span><UiIcon icon={statusIcon.icon} size="xs" tone={statusIcon.tone} className={statusIcon.spin ? 'ico-spin' : undefined} />{runLabel}</span>
+                  <span><i className="fm-dot" data-s={runState} />{runLabel}</span>
                   <small>{stateSub}</small>
                 </div>
 

@@ -445,7 +445,6 @@ export function WorkbenchMonitor({ immersive, onToggleImmersive, onStopTask, pro
         tracksVerified={verified}
         trackStatus={tl?.meta ? undefined : trackClipCapability && !trackClipCapability.allowed ? trackClipCapability.reason : (manifestStatus === 'loading' ? '正在读取轨道信息' : manifestStatus === 'missing' ? '当前项目没有轨道清单' : manifestStatus === 'invalid' ? '轨道清单格式无效' : manifestStatus === 'error' ? '轨道信息读取失败' : !sequenceManifest?.sourceHash || !sceneFilmMeta?.sourceHash ? '缺少版本校验信息，无法确认轨道归属' : '轨道清单与当前版本不匹配')}
         looping={loopSpan}
-        playback={transportPlayback}
         note={tl?.meta ? (tl.layersPending ? '采集元素…' : '实时') : undefined}
         /* 实时模式：点元素轨上的片段，跳到它出现处并在画面里选中它；画面里选中元素时，轨道上高亮它那一段 */
         onClipPick={tl ? (clip, _track, atSeconds) => {

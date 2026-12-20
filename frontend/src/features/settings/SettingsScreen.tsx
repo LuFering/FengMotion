@@ -17,7 +17,6 @@ import { Row, Seg } from '@/features/settings/components/SettingsParts'
 import { SettingsDataSection } from '@/features/settings/components/SettingsDataSection'
 import { SettingsAiSection } from '@/features/settings/components/SettingsAiSection'
 import { SettingsAppearanceSection } from '@/features/settings/components/SettingsAppearanceSection'
-import { APP_SHORTCUTS as SHORTCUTS } from '@/shared/navigation/shortcuts'
 
 const APP_VERSION = pkg.version
 
@@ -71,6 +70,17 @@ const SECTIONS: Array<{ id: SectionId; group: SectionGroup; label: string; icon:
  *   · 预览/详情：Esc 关闭覆层（各视图统一）
  * 自定义快捷键尚未实现，这里如实标注「暂不可改」。
  */
+const SHORTCUTS: Array<{ area: string; name: string; keys: string[] }> = [
+  { area: '工作台 · 时间线聚焦时', name: '逐帧查看', keys: ['←', '→'] },
+  { area: '工作台 · 时间线聚焦时', name: '设置选区起点 / 终点', keys: ['I', 'O'] },
+  { area: '工作台 · 时间线聚焦时', name: '上一个 / 下一个切点', keys: ['[', ']'] },
+  { area: '参考片库', name: '播放 / 暂停当前片段', keys: ['Space'] },
+  { area: '参考片库', name: '上一个 / 下一个片段', keys: ['←', '→'] },
+  { area: '我的素材', name: '在卡片间移动焦点', keys: ['←', '↑', '→', '↓'] },
+  { area: '我的素材', name: '打开当前卡片的详情', keys: ['Enter'] },
+  { area: '全局', name: '关闭覆层 / 弹窗 / 选择模式', keys: ['Esc'] },
+]
+
 export function SettingsScreen({
   open, onClose, settings, onChange, onThemeChange, persistenceError = false, onRetrySave,
 }: {

@@ -28,6 +28,63 @@ import { useThreadMessages } from '@/features/workbench/hooks/rightpanel/useThre
 import { useReplyStop } from '@/features/workbench/hooks/rightpanel/useReplyStop'
 import { useComposerEngine } from '@/features/workbench/hooks/rightpanel/useComposerEngine'
 import { useWorkbenchUploads } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
+import { HOME_AUTO_SEND_GATE } from '@/features/chat/model/homeAutoSend'
+import type { DraftAttachment } from '@/features/chat/model/draft/draftTypes'
+import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
+
+/** 把资源库投递到草稿的附件转换成工作台结构化引用。 */
+function draftAttachmentToReference(item: DraftAttachment): AgentReference | null {
+  if (item.source === 'ref' && item.refVideoId) {
+    const seg = `ref:${item.refVideoId}:${item.refStart ?? 0}-${item.refEnd ?? 0}`
+    return {
+      id: seg,
+      role: 'context',
+      kind: 'reference',
+      segmentId: seg,
+      videoId: item.refVideoId,
+      startMs: item.refStart !== undefined ? Math.round(item.refStart * 1000) : undefined,
+      endMs: item.refEnd !== undefined ? Math.round(item.refEnd * 1000) : undefined,
+      wants: item.refWants,
+      label: item.name,
+    }
+  }
+  if (item.source === 'fx' && item.fxId) {
+    const id = `fx:${item.fxId}${item.fxVersion ? `@${item.fxVersion}` : ''}`
+    return {
+      id,
+      role: 'context',
+      kind: 'technique',
+      techniqueId: item.fxId,
+      version: item.fxVersion,
+      intent: 'apply',
+      label: item.name,
+    }
+  }
+  if ((item.source === 'asset' || !item.source) && item.assetId) {
+    return {
+      id: `asset:${item.assetId}`,
+      role: 'context',
+      kind: 'asset',
+      assetId: item.assetId,
+      purpose: item.purpose as 'unspecified' | 'visual' | 'reference' | 'audio' | 'information' | undefined,
+      note: item.note,
+      label: item.name,
+    }
+  }
+  if (item.fileId) {
+    return {
+      id: `upload:${item.fileId}`,
+      role: 'context',
+      kind: 'upload',
+      fileId: item.fileId,
+      name: item.name,
+      purpose: item.purpose as 'visual' | 'reference' | 'audio' | 'information' | undefined,
+      mimeType: item.mimeType,
+      label: item.name,
+    }
+  }
+  return null
+}
 
 /* ── 右栏：对话 / 修改设置 ──────────────────────────────────── */
 /* 注：scopeShort 曾是输入框占位文案的一部分，官方输入框的占位文案由它自己给，
@@ -53,6 +110,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   adjustPendingConfirm, canConfirmWholeProject, onConfirmWholeProject,
   executionPhase = '', unsavedReplies = [], onRetrySaveReply, onRetrySaveAllReplies,
   getRoundOutcome, onClearRoundOutcome,
+  homeTransfer = null, onHomeTransferConsumed,
   currentSession,
   engineeringBusy = false,
   onNotice,
@@ -96,6 +154,9 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     /** 用户关闭某轮结论 */
     onClearRoundOutcome?: (userMessageId: string) => void
     onClearAwaitingInfo?: () => void
+    /** 首页「开始」带过来的草稿与附件 */
+    homeTransfer?: WorkbenchHomeTransfer | null
+    onHomeTransferConsumed?: () => void
     currentSession?: Session | null
     /** 工程侧是否正在跑真实任务（改工程 / 渲染 / 工作流）。这类任务不能用会话流停止。 */
     engineeringBusy?: boolean
@@ -146,7 +207,69 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
    */
   const { replyStreamActive, stopping, setStopping } = useReplyStop({ chat, currentSession, engineeringBusy, onNotice })
   const { messages } = useThreadMessages({ chat, currentSession, projectId })
-  const { busy: uploadBusy, pending: uploadPending, inputRef: uploadInputRef, openPicker: openUploadPicker, addFiles: addUploadFiles, available: uploadsAvailable } = useWorkbenchUploads({ references, onAdd: onAddReferences, onNotice })
+  const { busy: uploadBusy, pending: uploadPending, inputRef: uploadInputRef, openPicker: openUploadPicker, addFiles: addUploadFiles, addItems: addUploadItems, available: uploadsAvailable } = useWorkbenchUploads({ references, onAdd: onAddReferences, onNotice })
+
+  /* ── 首页「开始」交接：写入草稿、上传附件，就绪后自动发送一次（与原对话页同一闸门） ── */
+  const consumedTransferRef = useRef<string | null>(null)
+  const [pendingHomeAutoSend, setPendingHomeAutoSend] = useState<{ sessionId: string; text: string; expectedIds: string[] } | null>(null)
+  useEffect(() => {
+    if (!homeTransfer || homeTransfer.projectId !== projectId) return
+    if (currentSession?.id !== homeTransfer.sessionId) return
+    if (consumedTransferRef.current === homeTransfer.sessionId) return
+    consumedTransferRef.current = homeTransfer.sessionId
+    const transfer = homeTransfer
+    sessionDraft.updateDraft({ text: transfer.draft, intentAction: transfer.intent === 'create' ? 'modify' : 'query' })
+    onHomeTransferConsumed?.()
+    const text = transfer.draft.trim()
+    if (transfer.files.length > 0) {
+      void addUploadItems(transfer.files.map((item) => ({ file: item.file, purpose: item.purpose }))).then(({ failed, ids }) => {
+        if (failed > 0 || !text) return
+        setPendingHomeAutoSend({ sessionId: transfer.sessionId, text, expectedIds: ids })
+      })
+    } else if (text) {
+      setPendingHomeAutoSend({ sessionId: transfer.sessionId, text, expectedIds: [] })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeTransfer, projectId, currentSession?.id])
+
+  useEffect(() => {
+    if (!pendingHomeAutoSend) return
+    if (currentSession?.id !== pendingHomeAutoSend.sessionId) return
+    if (uploadBusy || engineeringBusy || replyStreamActive || stopping) return
+    if (!pendingHomeAutoSend.expectedIds.every((id) => references.some((ref) => ref.id === id))) return
+    const { sessionId, text } = pendingHomeAutoSend
+    setPendingHomeAutoSend(null)
+    if (!HOME_AUTO_SEND_GATE.claim(sessionId)) return
+    chat.setDraft('')
+    const keptTarget = sessionDraft.draft.targetSnapshot
+    sessionDraft.clearDraft()
+    if (keptTarget) sessionDraft.updateDraft({ targetSnapshot: keptTarget })
+    typedSinceSubmit.current = false
+    lastSubmitted.current = text
+    void onSubmit(text).then((ok) => {
+      if (!ok && !typedSinceSubmit.current) sessionDraft.updateDraft({ text })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingHomeAutoSend, currentSession?.id, uploadBusy, engineeringBusy, replyStreamActive, stopping, references])
+
+  /* ── 资源库（素材/参考片/特效）投递到草稿的附件同步进工作台引用条 ── */
+  const syncedAttachmentKeysRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!onAddReferences) return
+    const sid = currentSession?.id ?? projectId
+    const items = sessionDraft.draft.attachments ?? []
+    if (items.length === 0) return
+    const toAdd: AgentReference[] = []
+    for (const item of items) {
+      const ref = draftAttachmentToReference(item)
+      if (!ref) continue
+      const key = `${sid}:${ref.id}`
+      if (syncedAttachmentKeysRef.current.has(key)) continue
+      syncedAttachmentKeysRef.current.add(key)
+      if (!references.some((existing) => existing.id === ref.id)) toAdd.push(ref)
+    }
+    if (toAdd.length > 0) onAddReferences(toAdd)
+  }, [sessionDraft.draft.attachments, currentSession?.id, projectId, references, onAddReferences])
 
   /* ── 工作台上下文占用显示 + 手动压缩（与对话页同源，含原生线程历史水位回查） ── */
   const [compacting, setCompacting] = useState(false)

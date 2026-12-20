@@ -2,7 +2,6 @@ import type * as React from 'react'
 import { quickActions, type SideTab } from '@/features/workbench/model/workbenchConsole'
 import type { ModificationConstraints } from '@/api/studioApi'
 import { versionBadgeLabel, versionItemLabel } from '@/features/workbench/model/versionIdentity'
-import { ViewSwitch } from '@/shared/components/ViewSwitch'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -66,12 +65,12 @@ export interface UseWorkbenchExportArgs {
   deliverableLead: StageVisual | null
   exporting: boolean
   focusFeedback: () => void
-  onNavigate: WorkbenchProps['onNavigate']
+  onNavigate?: WorkbenchProps['onNavigate']
   openReview: (tab: SideTab) => void
   setConstraints: React.Dispatch<React.SetStateAction<ModificationConstraints>>
   setExporting: React.Dispatch<React.SetStateAction<boolean>>
   setNotice: React.Dispatch<React.SetStateAction<string>>
-  setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
+  setPanelOpen?: React.Dispatch<React.SetStateAction<boolean>>
   setWorkbenchDraftText: (text: string) => void
   stageDeliverable: boolean
   viewedPreview: StageVisual | null
@@ -80,7 +79,7 @@ export interface UseWorkbenchExportArgs {
 }
 
 /** 工作台顶栏的导出与快捷操作：确认取得到最新整片后再发起下载并如实提示结果，处理快捷操作，并提供导出按钮与视图切换。 */
-export function useWorkbenchExport({ constraints, deliverableLead, exporting, focusFeedback, onNavigate, openReview, setConstraints, setExporting, setNotice, setPanelOpen, setWorkbenchDraftText, stageDeliverable, viewedPreview, projectName = null }: UseWorkbenchExportArgs) {
+export function useWorkbenchExport({ constraints, deliverableLead, exporting, focusFeedback, openReview, setConstraints, setExporting, setNotice, setWorkbenchDraftText, stageDeliverable, viewedPreview, projectName = null }: UseWorkbenchExportArgs) {
   const runQuickAction = (action: (typeof quickActions)[number]) => {
     if (action.compare) {
       /* 只从当前项目真实存在的预览选择比较来源。 */
@@ -137,17 +136,6 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
       setExporting(false)
     }
   }
-  const workbenchViewSwitch = (
-    <ViewSwitch
-      current="workbench"
-      onSwitch={(target) => {
-        if (target === 'conversation') {
-          setPanelOpen(true)
-          onNavigate('conversation')
-        }
-      }}
-    />
-  )
   const previewExport = (
       <div className="wb-top-actions">
         <Tooltip>
@@ -165,6 +153,6 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
         </Tooltip>
       </div>
   )
-  const previewActions = <div className="wb-preview-actions">{previewExport}{workbenchViewSwitch}</div>
-  return { previewActions, runQuickAction, exportDeliverable, exportTarget, workbenchViewSwitch }
+  const previewActions = <div className="wb-preview-actions">{previewExport}</div>
+  return { previewActions, runQuickAction, exportDeliverable, exportTarget }
 }

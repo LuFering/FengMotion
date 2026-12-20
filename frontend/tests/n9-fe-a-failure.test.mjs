@@ -59,9 +59,8 @@ test('成片卡失败态用白话原因与对应重试按钮；jobToTurn 结论�
     { kind: 'failed', reason: '渲染超时', errorCode: 'agent_timeout', draftKept: true })
 })
 
-test('创作失败挂在本条消息上时不再写输入框下方（只刷新卡片），挂不上才兜底', () => {
-  const steps = src('features/chat/services/sendToServerSteps.ts')
-  assert.match(steps, /outcome\.userMessageId === saved\.id\) refreshCreation\(activeThread\.projectId\)\n\s*else showSubmissionError\(errText\)/)
+test('独立对话页发送管线 sendToServerSteps 已随收敛工作台移除', () => {
+  assert.doesNotMatch(src('app/App.tsx'), /features\/chat\/Conversation/)
 })
 
 test('对话气泡操作条不展示 token 用量', () => {

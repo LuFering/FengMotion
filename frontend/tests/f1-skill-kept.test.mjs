@@ -57,8 +57,7 @@ test('明确没有沿用时默认显示「不用技能」；失效来源保留�
   assert.equal(choice.skillPickerModel('gone.9', skills, { skillId: 'b.2', name: '口播' }).value, 'gone.9')
 })
 
-test('三处输入框一致：首页选已有项目也读取项目默认', () => {
-  assert.match(src('features/chat/components/conversation/ConversationComposerSeat.tsx'), /<SkillPicker choiceKey=\{props\.activeSessionId\} projectId=\{activeThread\?\.projectId\}/)
+test('首页与工作台两处输入框一致：首页选已有项目也读取项目默认', () => {
   assert.match(src('features/workbench/components/RightPanel.tsx'), /<SkillPicker choiceKey=\{currentSession\?\.id\} projectId=\{projectId\}/)
   assert.match(src('features/home/components/HomeComposer.tsx'), /<SkillPicker choiceKey=\{HOME_KEY\} projectId=\{projectId\}/)
   const picker = src('features/skills/components/SkillPicker.tsx')

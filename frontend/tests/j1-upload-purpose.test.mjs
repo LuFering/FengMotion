@@ -45,11 +45,12 @@ test('发送口径：purpose=reference 的上传随请求带 reference，其余�
   assert.deepEqual(refs.map((r) => r.purpose), ['reference', 'audio', 'visual'])
 })
 
-test('结构：三处输入框都接了 UploadPurposeSelect，首页交接带上用途', () => {
+test('结构：首页与工作台输入框都接了 UploadPurposeSelect，首页交接带上用途', () => {
   assert.match(src('features/home/components/HomeComposer.tsx'), /<UploadPurposeSelect/)
   assert.match(src('features/chat/components/ComposerAttachments.tsx'), /<UploadPurposeSelect/)
   assert.match(src('features/workbench/components/rightpanel/ReferenceChips.tsx'), /<UploadPurposeSelect/)
-  assert.match(src('features/chat/Conversation.tsx'), /addFiles\(\[item\.file\], item\.kind, undefined, item\.purpose\)/)
+  assert.match(src('features/workbench/components/RightPanel.tsx'), /addUploadItems\(transfer\.files\.map\(\(item\) => \(\{ file: item\.file, purpose: item\.purpose \}\)\)\)/)
+  assert.match(src('features/workbench/hooks/rightpanel/useWorkbenchUploads.ts'), /const purpose = item\.purpose \?\? uploadPurposeOf/)
   assert.match(src('features/home/Home.tsx'), /\(\{ file, kind, purpose \}\)/)
   assert.match(src('features/workbench/components/console/WorkbenchConsole.tsx'), /onUpdateReference=/)
 })

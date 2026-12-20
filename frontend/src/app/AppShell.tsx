@@ -8,12 +8,11 @@ import { toast as emitToast } from '@/shared/lib/toast'
 import { AppToast } from '@/app/AppToast'
 import { LIBRARY_VIEWS, NAV, navOwnerOf, type ViewId } from '@/shared/navigation/views'
 import type { ProjectSummary } from '@/features/project/model/projects'
-import { UiIcon, SemIcons, STATUS_ICON } from '@/shared/icons/UiIcon'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { QuickSearch } from '@/app/QuickSearch'
 import { ProjectThumb } from '@/app/ProjectThumb'
 import { formatProjectMeta, formatRecentTime, sortRecent, type QuickPage } from '@/app/quickSearchModel'
-import { APP_SHORTCUTS } from '@/shared/navigation/shortcuts'
 
 /**
  * 应用外壳 —— 侧栏 + 内容区。
@@ -79,7 +78,6 @@ export function AppShell({
   view, onNavigate, onOpenLibrary, wallpaper, onOpenSettings, onToggleNav,
   onDeliverPending, returnToCreation, deliveryTargetLabel,
   projects = [], openProject = null, onOpenProject, onNewProject,
-  theme, onThemeChange, onOpenProjectChat,
   children,
 }: {
   view: ViewId
@@ -98,18 +96,12 @@ export function AppShell({
   openProject?: string | null
   onOpenProject?: (id: string) => void
   onNewProject?: () => void
-  /** 当前主题；与 onThemeChange 成对传入时渲染侧栏底部的三段切换胶囊 */
-  theme?: 'light' | 'dark' | 'tactile'
-  onThemeChange?: (theme: 'light' | 'dark' | 'tactile') => void
-  /** 最近创作行悬停快捷操作：直接进入该项目的对话；不传则不渲染该按钮 */
-  onOpenProjectChat?: (id: string) => void
   children: ReactNode
 }) {
   const pending = usePendingAssets()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [libOpen, setLibOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   const recentProjects = useMemo(() => sortRecent(projects).slice(0, 12), [projects])
 
@@ -136,44 +128,14 @@ export function AppShell({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return
-      const mod = e.ctrlKey || e.metaKey
-      if (mod && !e.altKey && !e.shiftKey) {
-        const lower = e.key.toLowerCase()
-        if (lower === 'k') {
-          e.preventDefault()
-          setShortcutsOpen(false)
-          setSearchOpen((prev) => !prev)
-          return
-        }
-        if (lower === 'b') {
-          e.preventDefault()
-          onToggleNav()
-          return
-        }
-        if (e.key === ',') {
-          e.preventDefault()
-          setShortcutsOpen(false)
-          onOpenSettings()
-          return
-        }
-      }
-      if (e.key === 'Escape' && shortcutsOpen) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        setShortcutsOpen(false)
-        return
-      }
-      if (!mod && !e.altKey && e.key === '?') {
-        const target = e.target as HTMLElement | null
-        if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
-        if (!shortcutsOpen && document.querySelector('[role="dialog"]')) return
-        e.preventDefault()
-        setShortcutsOpen((prev) => !prev)
+        setSearchOpen((prev) => !prev)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onToggleNav, onOpenSettings, shortcutsOpen])
+  }, [])
 
   /* 仅工作台全屏（wb-fullscreen-active）完全隐藏侧栏时设为 inert；
      普通收缩态（hm-nav-hidden）保留 56px 图标导航栏供直接点击与聚焦。 */
@@ -227,7 +189,7 @@ export function AppShell({
             type="button"
             className="hm-rail-toggle"
             aria-label="收起导航栏"
-            title="收起导航栏 (Ctrl B)"
+            title="收起导航栏"
             onClick={onToggleNav}
           >
             <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#panel-left-close" /></svg>
@@ -237,7 +199,7 @@ export function AppShell({
             type="button"
             className="hm-rail-brand-expand"
             aria-label="展开导航栏"
-            title="展开导航栏 (Ctrl B)"
+            title="展开导航栏"
             onClick={onToggleNav}
           >
             <img className="hm-rail-brand-logo" src="./assets/brand/fengmotion-mark.png" alt="" width={20} height={20} />
@@ -258,13 +220,7 @@ export function AppShell({
           <kbd>Ctrl K</kbd>
         </Button>
 
-        <SidebarNav
-          current={view}
-          onNavigate={onNavigate}
-          onOpenLibrary={onOpenLibrary ?? (() => setLibOpen((open) => !open))}
-          libraryOpen={libOpen}
-          projectCount={projects.length}
-        />
+        <SidebarNav current={view} onNavigate={onNavigate} onOpenLibrary={onOpenLibrary ?? (() => setLibOpen((open) => !open))} libraryOpen={libOpen} />
 
         <div className="hm-rail-recent-head">
           <span>最近创作</span>
@@ -289,7 +245,7 @@ export function AppShell({
             recentProjects.map((project) => {
               const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
               return (
-                <li key={project.id} className="hm-rail-recent-row">
+                <li key={project.id}>
                   <button
                     type="button"
                     className="hm-rail-recent-item"
@@ -300,38 +256,11 @@ export function AppShell({
                     <ProjectThumb project={project} className="hm-rail-thumb" />
                     <span className="hm-rail-recent-copy">
                       <strong>{project.name}</strong>
-                      <span
-                        className="hm-rail-recent-meta"
-                        data-running={project.stage === 'rendering' ? 'true' : undefined}
-                      >
-                        {project.stage === 'rendering' && (
-                          <UiIcon
-                            icon={STATUS_ICON.running.icon}
-                            size="xs"
-                            tone={STATUS_ICON.running.tone}
-                            className="ico-spin"
-                          />
-                        )}
-                        {formatProjectMeta(project)}
-                      </span>
+                      <span className="hm-rail-recent-meta">{formatProjectMeta(project)}</span>
                     </span>
                     <small>{formatRecentTime(project.updatedAt)}</small>
                     {isSelected && <span className="sr-only">（当前项目）</span>}
                   </button>
-                  {onOpenProjectChat && (
-                    <button
-                      type="button"
-                      className="hm-rail-recent-act"
-                      aria-label={`进入 ${project.name} 对话`}
-                      title="进入项目对话"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onOpenProjectChat(project.id)
-                      }}
-                    >
-                      <UiIcon icon={SemIcons.creation} size="xs" />
-                    </button>
-                  )}
                 </li>
               )
             })
@@ -339,10 +268,6 @@ export function AppShell({
         </ul>
 
         <SidebarFooter onOpenSettings={onOpenSettings}
-                      onOpenShortcuts={() => setShortcutsOpen(true)}
-                      onNewProject={onNewProject}
-                      theme={theme}
-                      onThemeChange={onThemeChange}
                       returnToCreation={returnToCreation}
                       pendingSlot={
                         <PendingAssetsButton
@@ -407,45 +332,6 @@ export function AppShell({
           if (!ok && !onDeliverPending) emitToast('请先在「我的创作」打开项目，再添加资源。待发送清单已保留。')
           return ok
         }} />
-
-      {shortcutsOpen && (
-        <div
-          className="hm-shortcuts-backdrop"
-          role="presentation"
-          onClick={() => setShortcutsOpen(false)}
-        >
-          <div
-            className="hm-shortcuts-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label="快捷键速查"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header className="hm-shortcuts-head">
-              <h2>快捷键速查</h2>
-              <button
-                type="button"
-                className="hm-shortcuts-close"
-                aria-label="关闭快捷键速查"
-                onClick={() => setShortcutsOpen(false)}
-              >
-                <UiIcon icon={SemIcons.close} size="sm" />
-              </button>
-            </header>
-            <ul className="hm-shortcuts-list">
-              {APP_SHORTCUTS.map((item) => (
-                <li key={`${item.area}:${item.name}`} className="hm-shortcuts-row">
-                  <span className="hm-shortcuts-name">{item.name}</span>
-                  <span className="hm-shortcuts-area">{item.area}</span>
-                  <span className="hm-shortcuts-keys">
-                    {item.keys.map((k) => <kbd key={k}>{k}</kbd>)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      )}
 
       <AppToast />
     </div>

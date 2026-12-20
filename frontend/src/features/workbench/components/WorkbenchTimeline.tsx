@@ -169,7 +169,7 @@ export function WorkbenchTimeline({
   filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks: tracksProp = NO_TRACKS, span, disabled, looping, maxZoom,
   onSeek, onSpanChange, onSpanCommit, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, onClipReference, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, mainTrack = null, versionLabel,
-  persistKey, changed, onClearChanges, onSpanAsk, askBusy, previewNote, playback,
+  persistKey, changed, onClearChanges, onSpanAsk, askBusy, previewNote,
 }: WorkbenchTimelineProps) {
   const track = useRef<HTMLDivElement>(null)
   const workspace = useRef<HTMLDivElement>(null)
@@ -283,11 +283,7 @@ export function WorkbenchTimeline({
     hoverAt(e.clientX)
     const d = drag.current
     if (!d || d.pointerId !== e.pointerId) return
-    if (!d.moved && Math.abs(e.clientX - d.x) >= 3) {
-      d.moved = true
-      /* 真正进入拖动（而不只是按下未动）才暂停：避免点一下轨道就把正在播放的画面打断。 */
-      if (playback?.playing) playback.toggle()
-    }
+    if (Math.abs(e.clientX - d.x) >= 3) d.moved = true
     if (d.moved) onSpanChange(nextSpan(d, snapAt(e.clientX, e.shiftKey)))
   }
 

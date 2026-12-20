@@ -71,6 +71,14 @@ import { DirectorStagePanel } from '@/features/workbench/components/director/Dir
 import { useActiveCreation } from '@/features/workbench/hooks/stage/useActiveCreation'
 import { progressFrameCaption } from '@/features/chat/model/creationTurn'
 
+export interface WorkbenchHomeTransfer {
+  projectId: string
+  sessionId: string
+  draft: string
+  files: { file: File; kind: 'file' | 'image' | 'video'; purpose?: 'reference' }[]
+  intent: 'create' | 'chat'
+}
+
 export interface WorkbenchProps {
   chat: ChatState
   /** 任务记录（含执行过程）—— 由 App 注入：总览页的「任务活动」读的是同一份 */
@@ -90,12 +98,15 @@ export interface WorkbenchProps {
   threads?: SessionsState
   /** 切换或新建当前会话时的通知回调 */
   onSelectSession?: (id: string) => void
+  /** 首页「开始」带过来的草稿与附件，进入对应项目工作台后自动发送一次 */
+  homeTransfer?: WorkbenchHomeTransfer | null
+  onHomeTransferConsumed?: () => void
 }
 
 /** 宽于 960px 时控制台在右侧与画面并排；不宽于它时改为右侧抽屉，默认收起。 */
 const WIDE_PANEL_QUERY = '(min-width: 961px)'
 
-export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack, onSwitchProject, sessionId: propSessionId, threads, onSelectSession }: WorkbenchProps) {
+export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack, onSwitchProject, sessionId: propSessionId, threads, onSelectSession, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
   const [workflowsSnapshot] = useState(() => workflowService.listWorkflows())
   const [runsTick, setRunsTick] = useState(0)
 
@@ -462,7 +473,15 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
    * 现在默认打真实接口；演示入口保留为独立按钮，标注清楚。</p>
    */
   const { cancelTaskAndHold, handleConfirmWholeProject, submit } = useWorkbenchSubmit({ adjustPendingConfirm, aiModifyTargetCapability, boundSessionId, capturedPreview, chat, currentProjectRef, currentSession, holdQueue, isLiveTask, pendingSubmits, projectId, range, references, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, spanModifyCapability, startNow, submissionEngine, submitRealModify, submitTimeSpan, targetEvaluation, tasks, threads })
-  const { previewActions, runQuickAction, exportDeliverable, exportTarget, workbenchViewSwitch } = useWorkbenchExport({ projectName: project.name, constraints, deliverableLead, exporting, focusFeedback, onNavigate, openReview, setConstraints, setExporting, setNotice, setPanelOpen, setWorkbenchDraftText, stageDeliverable, viewedPreview })
+  const { previewActions, runQuickAction, exportDeliverable, exportTarget } = useWorkbenchExport({ projectName: project.name, constraints, deliverableLead, exporting, focusFeedback, openReview, setConstraints, setExporting, setNotice, setWorkbenchDraftText, stageDeliverable, viewedPreview })
+
+  /* 首页「开始」交接给当前项目工作台时，确保右栏展开且停在对话页签 */
+  useEffect(() => {
+    if (!homeTransfer || homeTransfer.projectId !== projectId) return
+    setPanelOpen(true)
+    selectSideTab('chat')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeTransfer, projectId])
 
   /* 画面元素编辑：暂停时点选 / 框选画面，鼠标右侧弹出属性小窗 ——
      声明过的文字可以自己改（版本化写回），任何位置都可以交给 AI。 */
@@ -531,6 +550,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             focusChatKey={focusChatKey}
             focusFeedback={focusFeedback}
             getRoundOutcome={getRoundOutcome}
+            homeTransfer={homeTransfer}
+            onHomeTransferConsumed={onHomeTransferConsumed}
             handleConfirmWholeProject={handleConfirmWholeProject}
             handleRetrySaveAllReplies={handleRetrySaveAllReplies}
             handleRetrySaveReply={handleRetrySaveReply}
@@ -649,7 +670,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
             canExport={Boolean(stageDeliverable)}
             onExport={() => void exportDeliverable()}
             exportTarget={exportTarget}
-            viewSwitchElement={workbenchViewSwitch}
             projectName={project.name}
             projectDuration={previewDuration || ACTIVE_DURATION}
             timelineFps={timelineFps || FILM_FPS}

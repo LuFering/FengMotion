@@ -98,6 +98,6 @@ export const VIEW_META: Record<ViewId, { title: string; hint: string }> = {
   knowledge:  { title: '特效库', hint: '特效/场景设计/转场/动画的实现方法，供工作流检索调用' },
   reference:  { title: '参考片库', hint: '参考视频的画面段、机位运动、节奏与风格知识' },
   methods:    { title: '工作流', hint: '制作方案：步骤、节点、提示词与检查要求' },
-  conversation: { title: '我的创作', hint: '项目与对话：先聊清楚，再开始制作' },
+  conversation: { title: '我的创作', hint: '项目列表：选择或新建项目进入工作台' },
   community:  { title: '社区', hint: '分享与交流（规划中）' },
 }

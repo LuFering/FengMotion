@@ -8,8 +8,6 @@ import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model
 import { HomeComposer } from '@/features/home/components/HomeComposer'
 import { homeSendGate, queuedSendOutcome } from '@/features/home/model/homeSendGate'
 import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
-import { STAGE_LABEL, type ProjectStage } from '@/features/project/model/projects'
-import { formatRecentTime } from '@/shared/lib/time'
 import { toast } from '@/shared/lib/toast'
 
 /**
@@ -154,20 +152,10 @@ export interface StartPayload {
   harness: { id: string; name: string; model: string }
 }
 
-/** 续写条卡片的副标题：中文阶段 + 相对更新时间（与侧栏/项目页同口径） */
-function resumeMeta(p: { stage?: string; updatedAt?: string }): string {
-  const stage = p.stage ? STAGE_LABEL[p.stage as ProjectStage] : undefined
-  const time = p.updatedAt ? formatRecentTime(p.updatedAt) : ''
-  if (stage && time) return `${stage} · ${time}`
-  return stage || time
-}
-
 export function Home(props: {
   onStart?: (payload: StartPayload) => Promise<void>
-  /** 真实项目列表 —— 工作目录下拉的目录来自它，路径与项目一一对应；首页底部续写条复用同一份数据取最近 3 个 */
-  projects?: { id: string; name: string; path: string; stage?: string; updatedAt?: string; cover?: string }[]
-  /** 点击续写条中的项目卡片时触发 */
-  onOpenProject?: (id: string) => void
+  /** 真实项目列表 —— 工作目录下拉的目录来自它，路径与项目一一对应 */
+  projects?: { id: string; name: string; path: string }[]
 }) {
   const [ready, setReady] = useState(false)
   /* 草稿往返：离开首页再回来，输入、附件与所选项目还在（见 homeDraft）；发送成功才清空 */
@@ -198,14 +186,6 @@ export function Home(props: {
     const seen = new Set(base.map((d) => d.path))
     return [...base, ...extraDirs.filter((d) => !seen.has(d.path))]
   }, [props.projects, extraDirs])
-  /** 首页底部续写条：带 updatedAt 时按最近更新降序取前 3；调用方没传 updatedAt 则退化为保持传入顺序取前 3，不报错 */
-  const recentProjects = useMemo(() => {
-    const list = props.projects ?? []
-    const ordered = list.some((p) => typeof p.updatedAt === 'string')
-      ? [...list].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
-      : list
-    return ordered.slice(0, 3)
-  }, [props.projects])
   /* 首页初始化一律「未选择工作目录」：不继承上次的选择。
      这样「不选目录直接发送 → 会话落进未分组」这条路径才成立；
      目录列表本身仍持久化（用户不必每次重新录入）。
@@ -550,20 +530,6 @@ export function Home(props: {
           </div>
         </div>
       </section>
-
-      {recentProjects.length > 0 && props.onOpenProject && (
-        <aside className="hf-resume-bar" aria-label="继续最近创作">
-          <span className="hf-resume-label">继续创作</span>
-          <div className="hf-resume-list">
-            {recentProjects.map((p) => (
-              <button type="button" key={p.id} className="hf-resume-card" title={p.name} onClick={() => props.onOpenProject?.(p.id)}>
-                <span className="hf-resume-name">{p.name}</span>
-                {resumeMeta(p) && <span className="hf-resume-meta">{resumeMeta(p)}</span>}
-              </button>
-            ))}
-          </div>
-        </aside>
-      )}
     </div>
   )
 }

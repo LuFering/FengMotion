@@ -330,8 +330,6 @@ html[data-theme='tactile'] .set-dlg.set-fullscreen.set-refined {
 }
 .set-fullscreen.set-refined .set-nav-label:first-of-type { margin-top: 2px; }
 .set-fullscreen.set-refined .set-nav-item { min-height: 36px; padding: 6px 10px; }
-.set-fullscreen.set-refined .set-nav-item > svg { stroke-width: 1.65; }
-.set-fullscreen.set-refined .set-nav-item[data-on] > svg { stroke-width: 2; }
 
 .set-fullscreen.set-refined .set-panel {
   flex: 1 1 auto;
@@ -348,17 +346,16 @@ html[data-theme='tactile'] .set-dlg.set-fullscreen.set-refined {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 18px;
-  padding-bottom: 0;
-  border-bottom: 0;
+  margin: 0 0 22px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 .set-fullscreen .set-sec-heading h2 {
   margin: 0;
-  font-family: '思源宋体', 'Noto Serif CJK SC', 'Songti SC', var(--font-serif);
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1.3;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: -.015em;
   color: var(--fg);
 }
 .set-fullscreen .set-sec-badge {
@@ -388,45 +385,10 @@ html[data-theme='tactile'] .set-dlg.set-fullscreen.set-refined {
 .set-fullscreen .set-sec { max-width: none; }
 
 /* 分组之间用留白分隔，组内各行之间才画发丝线 */
-.set-fullscreen.set-refined .set-sec > * + * { margin-top: 20px; padding-top: 0; border-top: 0; }
-.set-fullscreen.set-refined .set-group > * + * { margin-top: 0; padding-top: 0; border-top: 0; }
-.set-fullscreen.set-refined .set-subhead { margin: 0 0 10px; font-size: 13px; line-height: 20px; font-weight: 600; letter-spacing: 0; color: var(--fg); }
+.set-fullscreen.set-refined .set-sec > * + * { margin-top: 28px; padding-top: 0; border-top: 0; }
+.set-fullscreen.set-refined .set-group > * + * { margin-top: 0; padding-top: 0; }
+.set-fullscreen.set-refined .set-subhead { margin: 0 0 6px; font-size: 13px; line-height: 20px; font-weight: 600; letter-spacing: 0; color: var(--fg); }
 .set-fullscreen.set-refined .set-subhead small { font-size: 11px; color: var(--dim); }
-
-/* 白纸分组卡：浅色/深色同形态，纸感主题用更硬的描边 */
-.set-fullscreen.set-refined .set-group {
-  padding: 16px 20px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surf);
-  box-shadow: var(--fm-shadow-card);
-}
-html[data-theme='dark'] .set-fullscreen.set-refined .set-group {
-  background: var(--surf);
-  border-color: var(--line);
-  box-shadow: var(--fm-shadow-card);
-}
-html[data-theme='tactile'] .set-fullscreen.set-refined .set-group {
-  border: 1.5px solid var(--line2, #22231f);
-  border-radius: 14px;
-  background: var(--surf);
-  box-shadow: var(--fm-shadow-card);
-}
-.set-fullscreen.set-refined .set-group > .set-subhead + * { border-top: 0; }
-
-/* 卡片内行：内缩发丝线分隔 + 悬停底色，悬停时隐去相邻分隔线 */
-.set-fullscreen.set-refined .set-group > .set-row {
-  margin: 0 -10px;
-  padding: 10px 10px;
-  border-radius: 8px;
-  transition: background-color .12s;
-}
-.set-fullscreen.set-refined .set-group > .set-row + .set-row {
-  background: linear-gradient(var(--fm-divider, var(--line)), var(--fm-divider, var(--line))) 10px 0 / calc(100% - 20px) 1px no-repeat;
-  border-top: 0;
-}
-.set-fullscreen.set-refined .set-group > .set-row:hover { background: var(--hm-hover, color-mix(in srgb, var(--fg) 4%, transparent)); }
-.set-fullscreen.set-refined .set-group > .set-row:hover + .set-row { background-image: none; }
 
 /* 设置行：13px/500 行名 + 11px 说明，说明放宽到 420px 不再被折成两行 */
 .set-fullscreen.set-refined .set-row { min-height: 48px; padding: 8px 0; gap: 24px; }
@@ -519,28 +481,6 @@ html[data-theme='tactile'] .set-pick { border-color: rgb(34 35 31 / .28); }
   color: var(--on-accent);
 }
 
-/* 主题卡 / 壁纸卡 / AI 引擎卡：柔和过渡，悬停描边略加深、轻微提升卡片感 */
-.set-fullscreen.set-refined .set-theme-grid .set-rowbtn,
-.set-fullscreen.set-refined .set-wall,
-.set-fullscreen.set-refined .set-hcard {
-  transition: border-color .14s, box-shadow .14s, background-color .14s, transform .14s;
-}
-.set-fullscreen.set-refined .set-theme-grid .set-rowbtn:not([data-on]):hover,
-.set-fullscreen.set-refined .set-wall:hover,
-.set-fullscreen.set-refined .set-hcard:hover {
-  border-color: var(--line2, var(--line));
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--fg) 8%, transparent);
-}
-.set-fullscreen.set-refined .set-theme-grid .set-rowbtn:not([data-on]):hover {
-  transform: translateY(-1px);
-}
-html[data-theme='tactile'] .set-fullscreen.set-refined .set-theme-grid .set-rowbtn:not([data-on]):hover,
-html[data-theme='tactile'] .set-fullscreen.set-refined .set-wall:hover,
-html[data-theme='tactile'] .set-fullscreen.set-refined .set-hcard:hover {
-  box-shadow: none;
-  transform: none;
-}
-
 /* 导航：13px 项名、11px 分组标签用 --dim；规划中弱化但不低于可读下限 */
 .set-fullscreen.set-refined .set-nav-txt b { font-size: 13px; line-height: 20px; }
 .set-fullscreen.set-refined .set-nav-label { margin: 16px 10px 4px; font-size: 11px; letter-spacing: .02em; color: var(--dim); }
@@ -560,7 +500,6 @@ html[data-theme='tactile'] .set-fullscreen.set-refined .set-nav-item[data-pendin
 .set-fullscreen.set-refined .set-nav-item:not([data-on]):focus-visible { box-shadow: none; }
 
 @media (max-width: 800px) {
-  .set-fullscreen.set-refined .set-group { padding: 14px 16px; }
   .set-fullscreen.set-refined .set-key {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: 'name keys' 'area keys';
@@ -571,8 +510,4 @@ html[data-theme='tactile'] .set-fullscreen.set-refined .set-nav-item[data-pendin
   .set-fullscreen.set-refined .set-key-name { grid-area: name; }
   .set-fullscreen.set-refined .set-key-area { grid-area: area; }
   .set-fullscreen.set-refined .set-key-keys { grid-area: keys; }
-}
-@media (max-width: 560px) {
-  .set-fullscreen.set-refined .set-group { padding: 12px 14px; border-radius: 10px; }
-  .set-fullscreen.set-refined .set-group > .set-row { margin: 0 -6px; padding: 8px 6px; }
 }

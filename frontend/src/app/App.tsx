@@ -16,7 +16,7 @@ import { getSessionDraft, setSessionDraft } from '@/features/chat/hooks/useDraft
 import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
 import { mergePendingDelivery } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
-import { Workbench } from '@/features/workbench/Workbench'
+import { Workbench, type WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
 import { Assets } from '@/features/assets/Assets'
 import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
@@ -27,7 +27,6 @@ import { FxLibrary } from '@/features/fx/FxLibrary'
 import { RefLibrary } from '@/features/reference/RefLibrary'
 import { Workflow } from '@/features/workflow/Workflow'
 import { ProjectsHome } from '@/features/project/ProjectsHome'
-import { Conversation } from '@/features/chat/Conversation'
 import { TooltipProvider } from '@/shared/ui/tooltip'
 import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProvider'
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
@@ -62,16 +61,16 @@ export default function App() {
 
 function AppContent() {
   const navigation = useNavigationGuard()
-  const [projectHome,setProjectHome]=useState(false)
   /** 开发调试入口：?view=production&project=token 直接进工作台；普通访问不变。 */
   /* 只在首次渲染读一次：之后会清掉地址栏里的调试参数，深链逻辑仍要用到首次的值 */
   const [initialQuery] = useState(() => new URLSearchParams(window.location.search))
   /** 启动视图：?view= 参数（认 workbench 等别名）> 设置里的「默认进入视图」> 首页。
-      无效值带 project 时进该项目工作台，不再静默回首页（N-FE-B） */
+      独立对话页已移除：带 project 的 conversation/chat 深链一律直达该项目工作台；不带 project 时显示项目列表。 */
   const [view, setView] = useState<View>(() => {
-    const start = resolveStartView(initialQuery.get('view'), Boolean(initialQuery.get('project')), (v) => v in VIEW_META, loadSettings().startView)
+    const hasProject = Boolean(initialQuery.get('project'))
+    const start = resolveStartView(initialQuery.get('view'), hasProject, (v) => v in VIEW_META, loadSettings().startView)
     if (start.unknown) console.warn(`[FengMotion] 地址里的 view=${start.unknown} 不认识，已打开${start.view === 'production' ? '工作台' : '默认页面'}`)
-    return start.view as View
+    return (start.view === 'conversation' && hasProject ? 'production' : start.view) as View
   })
   const [lastLibraryView, setLastLibraryView] = useState<'assets' | 'reference' | 'knowledge'>(() => {
     const raw = initialQuery.get('view')
@@ -132,20 +131,13 @@ function AppContent() {
     // loadedProjectIds 以字符串作依赖：projects.list 每次渲染是新数组，会让 effect 每帧重跑
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects.loading, loadedProjectIds, refreshSessionsForProjects, view, openProject])
-  /** 重试会话读取：对全部项目强制重读（失败的项目、以及新项目都在其中） */
-  const retrySessions = () => {
-    void threads.refresh(projects.list.map((p) => p.id), { force: true })
-  }
-  /* 切换项目 / 回到对话视图时，强制重读当前项目的会话。
-     会话列表是服务端的快照：在工作台或别处新建的会话，不重读就永远不出现
-     （原先 refresh 按项目去重，读过一次之后再也不拉，新会话等于不可见）。 */
-  const conversationVisible = view === 'conversation'
+  /* 进入工作台或切换项目时强制重读当前项目的会话列表。 */
+  const productionVisible = view === 'production'
   useEffect(() => {
-    if (!conversationVisible || !openProject) return
+    if (!productionVisible || !openProject) return
     void threads.reload(openProject)
-    // 只在「进入对话视图」或「换项目」时重读；threads.reload 是稳定引用
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationVisible, openProject])
+  }, [productionVisible, openProject])
   /* 「返回项目目录」：项目列表页已移除，回「我的创作」（对话视图）。
      保留当前选中项目，便于从对话视图一键回工作台。 */
   /** 工作台与对话区共享的当前项目激活会话：
@@ -214,11 +206,9 @@ function AppContent() {
     if (openProject && owner === openProject) rememberWorkbenchSession(openProject, sessionId)
   }, [openProject, threads])
 
-  /* 「返回项目目录」：项目列表页已移除，回「我的创作」（对话视图）。
-     精准切回工作台当前绑定的同一会话，保留当前选中项目。 */
+  /* 「返回项目列表」：回到「我的创作」（ProjectsHome），保留当前选中项目。 */
   const openList = useCallback(() => {
     if (activeWorkbenchSessionId) threads.setActiveId(activeWorkbenchSessionId)
-    setProjectHome(false)
     setView('conversation')
   }, [activeWorkbenchSessionId, threads.setActiveId])
   // 复刻页（项目指挥中心）通过 postMessage 请求跨页导航
@@ -233,14 +223,14 @@ function AppContent() {
         if (d.id === '__list') { openList(); return }
         if (d.id === '__home') { setView('home'); return }
         if (d.projectId) setOpenProject(d.projectId)
-        if (d.id === 'conversation') setProjectHome(false)
-        setView(d.id as Parameters<typeof setView>[0])
+        const nextView = (d.id === 'conversation' || d.id === 'chat') && d.projectId ? 'production' : d.id
+        setView(nextView as Parameters<typeof setView>[0])
       })
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
   }, [navigation, openList])
-  const [homeTransfer, setHomeTransfer] = useState<{ sessionId: string; draft: string; files: { file: File; kind: 'file' | 'image' | 'video'; purpose?: 'reference' }[]; intent: 'create' | 'chat' } | null>(null)
+  const [homeTransfer, setHomeTransfer] = useState<WorkbenchHomeTransfer | null>(null)
   const homeStarting = useRef(false)
   const homePreparedProject = useRef<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -285,8 +275,7 @@ function AppContent() {
     /* 窄窗下侧栏是临时唤出的：选完去处就收回，不让它一直占着 68px */
     if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
     if (v === 'assets' || v === 'reference' || v === 'knowledge') setLastLibraryView(v)
-    if (v !== view || v === 'conversation') navigation.request(() => {
-      if (v === 'conversation') setProjectHome(true)
+    if (v !== view) navigation.request(() => {
       setView(v as View)
     })
   }
@@ -350,8 +339,8 @@ function AppContent() {
       if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
       setOpenProject(returnLocation.project)
       if (returnLocation.session) threads.setActiveId(returnLocation.session)
-      setProjectHome(false)
-      setView(returnLocation.view as View)
+      const nextView = returnLocation.view === 'conversation' && returnLocation.project ? 'production' : returnLocation.view
+      setView(nextView as View)
     }),
   } : undefined
   const deliveryTarget = resourceView && returnLocation?.project && returnLocation.session
@@ -363,14 +352,14 @@ function AppContent() {
     ? deliveryProjectName : [deliveryProjectName, deliverySessionName].filter(Boolean).join(' / ')) : undefined
   const focusDeliveredDraft = useRef(false)
   useEffect(() => {
-    if (view !== 'conversation' || !focusDeliveredDraft.current) return
+    if (view !== 'production' || !focusDeliveredDraft.current) return
     const startedAt = performance.now()
     let frame = 0
     const focus = () => {
       // 输入组件异步挂在 Shadow DOM；等待真实 textarea 就绪再交还焦点。
-      const surface = document.querySelector<HTMLElement>('.cv3-compose [data-motion-surface]')
+      const surface = document.querySelector<HTMLElement>('.fw-compose [data-motion-surface]')
       const input = surface?.shadowRoot?.querySelector<HTMLTextAreaElement>('textarea')
-        ?? document.querySelector<HTMLTextAreaElement>('.cv3-compose textarea')
+        ?? document.querySelector<HTMLTextAreaElement>('.fw-compose textarea')
       if (input && !input.disabled && !document.querySelector('[aria-modal="true"]')) {
         input.focus()
         focusDeliveredDraft.current = false
@@ -383,11 +372,11 @@ function AppContent() {
   const deliverPending = (items: DeliverableAsset[]): boolean => {
     if (!deliveryTarget) {
       const delivered = deliverToComposer(items)
-      if (!delivered) toast('请先在「我的创作」打开可编辑的对话，再添加资源。待发送清单已保留。')
+      if (!delivered) toast('请先在「我的创作」打开一个项目，再添加资源。待发送清单已保留。')
       return delivered
     }
     if (navigation.hasUnsaved()) {
-      toast('请先保存或放弃当前更改，再添加到对话。待发送清单已保留。')
+      toast('请先保存或放弃当前更改，再添加到工作台。待发送清单已保留。')
       return false
     }
     const existing = getSessionDraft(deliveryTarget.project, deliveryTarget.session)
@@ -397,8 +386,7 @@ function AppContent() {
     focusDeliveredDraft.current = true
     setOpenProject(deliveryTarget.project)
     threads.setActiveId(deliveryTarget.session)
-    setProjectHome(false)
-    setView('conversation')
+    setView('production')
     toast(merged.added ? `已添加 ${merged.added} 项到输入框，尚未发送` : '所选资源已在输入框中，尚未发送')
     return true
   }
@@ -421,7 +409,8 @@ function AppContent() {
     const onPop = () => {
       const read = readAppLocation(window.location.search)
       const rawView = read?.view ?? loadSettings().startView
-      const target = locationFor({ view: rawView in VIEW_META ? rawView : 'home', project: read?.project ?? null, session: read?.session ?? null })
+      const normalizedView = (rawView === 'conversation' || rawView === 'chat') && read?.project ? 'production' : rawView
+      const target = locationFor({ view: normalizedView in VIEW_META ? normalizedView : 'home', project: read?.project ?? null, session: read?.session ?? null })
       const here = lastLocation.current
       if (navigation.hasUnsaved() && here) window.history.pushState(window.history.state, '', urlFor(here))
       navigation.request(() => {
@@ -429,7 +418,6 @@ function AppContent() {
         window.history.replaceState(window.history.state, '', urlFor(target))
         if (target.project) setOpenProject(target.project)
         if (target.session) setActiveSession(target.session)
-        if (target.view === 'conversation') setProjectHome(false)
         setView(target.view as View)
       })
     }
@@ -503,15 +491,6 @@ function AppContent() {
   const SUB_VIEWS = ['assets', 'render']
   const isSub = SUB_VIEWS.includes(view as string)
 
-  /** 打开项目到制作工作台（production）—— 首页「打开项目」与侧栏「我的创作」点击共用，避免两处各抄一份。 */
-  const openProjectInWorkbench = (id: string) => navigation.request(() => {
-    if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-    setOpenProject(id)
-    threads.setActiveId(sessionForProject(id))
-    setProjectHome(false)
-    setView('production')
-  })
-
   return (
     <TooltipProvider delayDuration={300}>
       <AppShell view={view as ViewId} onNavigate={go}
@@ -522,26 +501,26 @@ function AppContent() {
                 onDeliverPending={deliverPending}
                 deliveryTargetLabel={deliveryTargetLabel}
                 onToggleNav={toggleNav}
-                theme={settings.theme}
-                onThemeChange={changeTheme}
                 projects={projects.list}
                 openProject={openProject}
-                onOpenProject={openProjectInWorkbench}
-                onOpenProjectChat={(id) => navigation.request(() => {
+                onOpenProject={(id) => navigation.request(() => {
                   if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
                   setOpenProject(id)
                   threads.setActiveId(sessionForProject(id))
-                  setProjectHome(false)
-                  setView('conversation')
+                  setView('production')
                 })}
                 onNewProject={() => navigation.request(() => {
                   if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-                  void projects.createBlank().then((p) => {
+                  void (async () => {
+                    const p = await projects.createBlank()
+                    const result = await threads.create({ projectId: p.id })
+                    if (!result.session || result.error) throw new Error(result.error ?? '会话创建失败')
+                    setSessionDraft(p.id, result.session.id, { intentAction: 'modify' })
                     setOpenProject(p.id)
-                    threads.setActiveId(null)
-                    setProjectHome(false)
-                    setView('conversation')
-                  }).catch((e) => {
+                    threads.setActiveId(result.session.id)
+                    rememberWorkbenchSession(p.id, result.session.id)
+                    setView('production')
+                  })().catch((e) => {
                     toast(e instanceof Error ? e.message : '新建项目失败')
                   })
                 })}>
@@ -555,11 +534,10 @@ function AppContent() {
           </div>
         )}
 
-        {/* 首页「开始」即发送：先建真实项目/会话并交接草稿与附件，对话页就绪后自动发送一次。 */}
+        {/* 首页「开始」即发送：先建真实项目/会话并交接草稿与附件，统一进入工作台并在就绪后自动发送一次。 */}
         {view === 'home' && (
           <div id="pane-home">
             <Home projects={projects.list}
-                  onOpenProject={openProjectInWorkbench}
                   onStart={async (payload: StartPayload) => {
               if (homeStarting.current) return
               homeStarting.current = true
@@ -567,12 +545,12 @@ function AppContent() {
                 const project = payload.workdir ? projects.list.find((p) => p.path === payload.workdir!.path) : null
                 let projectId: string | null = project?.id ?? null
                 let sessionId: string
-                if (payload.intent === 'create') {
+                if (payload.intent === 'create' || !projectId) {
                   const prepared = await prepareCreationEntry({
                     projectId: projectId ?? homePreparedProject.current, title: payload.draft,
                   }, {
                     createProject: () => projects.createBlank(payload.draft.trim().split('\n')[0]?.slice(0, 32) || undefined),
-                    createSession: threads.create,
+                    createSession: (args) => threads.create({ ...args, firstText: payload.draft, workdir: payload.workdir }),
                     onProjectReady: (id) => { if (!projectId) homePreparedProject.current = id },
                   })
                   projectId = prepared.projectId
@@ -582,25 +560,26 @@ function AppContent() {
                   if (result.error || !result.session) throw new Error(result.error || '对话尚未准备好，请重试。')
                   sessionId = result.session.id
                 }
-                // 首页选的引擎、模型与技能交给新会话：避免用户在首页切了引擎进对话却被静默忽略
+                // 首页选的引擎、模型与技能交给新会话：避免用户在首页切了引擎进工作台却被静默忽略
                 if (payload.harness?.id) {
                   setHarnessSelection({ harness: payload.harness.id, model: payload.harness.model })
                 }
                 moveSkillChoice(HOME_KEY, sessionId)
-                // Hand the draft over; Conversation auto-sends it once when the composer is ready.
+                // Hand the draft over; Workbench RightPanel auto-sends it once when ready.
                 setSessionDraft(projectId, sessionId, { text: payload.draft, intentAction: payload.intent === 'create' ? 'modify' : 'query' })
-                setHomeTransfer({ sessionId, draft: payload.draft, files: payload.attachments, intent: payload.intent })
+                setHomeTransfer({ projectId, sessionId, draft: payload.draft, files: payload.attachments, intent: payload.intent })
                 setOpenProject(projectId)
-                setProjectHome(false)
-                setView('conversation')
+                threads.setActiveId(sessionId)
+                rememberWorkbenchSession(projectId, sessionId)
+                setView('production')
                 homePreparedProject.current = null
               } finally { homeStarting.current = false }
             }} />
           </div>
         )}
 
-        {/* 我的创作：点击侧栏进入时默认展示横向项目列表（对齐 v0.2.0 原型），选项目或点「直接进入对话」切到对话流 */}
-        {view === 'conversation' && projectHome && (
+        {/* 我的创作：仅保留横向项目列表，点击项目或新建一律进入工作台。 */}
+        {view === 'conversation' && (
           <div id="pane-conversation" className="hm-main">
             <div className="hm-content" data-view="projects">
               <ProjectsHome
@@ -608,82 +587,23 @@ function AppContent() {
                 loading={projects.loading}
                 error={projects.error}
                 onRefresh={() => void projects.refresh()}
-                onChat={() => setProjectHome(false)}
                 onCreate={async () => {
                   const p = await projects.createBlank()
                   const result = await threads.create({ projectId: p.id })
                   if (!result.session || result.error) throw new Error(result.error ?? '会话创建失败')
                   setSessionDraft(p.id, result.session.id, { intentAction: 'modify' })
                   setOpenProject(p.id)
-                  setProjectHome(false)
+                  threads.setActiveId(result.session.id)
+                  rememberWorkbenchSession(p.id, result.session.id)
+                  setView('production')
                 }}
-                onOpen={(id, mode) => {
+                onOpen={(id) => {
                   setOpenProject(id)
                   threads.setActiveId(sessionForProject(id))
-                  setProjectHome(false)
-                  setView(mode)
+                  setView('production')
                 }}
               />
             </div>
-          </div>
-        )}
-        {view === 'conversation' && !projectHome && (
-          <div id="pane-conversation">
-            <Conversation chat={chat}
-                          onOpenSettings={openSettings}
-                          overviewOpen={false}
-                          onOverviewChange={setProjectHome}
-                          projectOverview={null}
-                          homeTransfer={homeTransfer}
-                          onHomeTransferConsumed={() => setHomeTransfer(null)}
-                          threads={threads}
-                          activeSessionId={threads.activeId}
-                          projects={projects.list}
-                          projectsLoading={projects.loading}
-                          projectsError={projects.error}
-                          onRefreshProjects={() => void projects.refresh()}
-                          sessionsError={threads.error}
-                          onRetrySessions={retrySessions}
-                          onCreateProject={(input) => projects.create(input)}
-                          openProject={openProject}
-                          onSelectProject={(id) => { setOpenProject(id); threads.setActiveId(id ? sessionForProject(id) : null) }}
-                          /* 左栏直建（dsh workspace.create）：不弹表单，建完在行内改名 */
-                          onNewProject={async () => {
-                            const p = await projects.createBlank()
-                            setOpenProject(p.id)
-                            threads.setActiveId(null)
-                            return p
-                          }}
-                          onRenameProject={(id, name) => projects.rename(id, name)}
-                          /* 归档：移出列表，文件留着。
-                             删除当前打开的项目时要一起清掉 openProject：
-                             否则工作台还停在一个已经不在列表里的项目上，
-                             界面看着正常，点任何操作都会报「项目不存在」。 */
-                          onArchiveProject={async (id) => {
-                            await projects.archive(id)
-                            if (openProject === id) setOpenProject(null)
-                          }}
-                          onDeleteProject={async (id) => {
-                            await projects.purge(id)
-                            if (openProject === id) setOpenProject(null)
-                          }}
-                          onOpenWorkbench={(sid) => {
-                            /* 进工作台跟着「正在看的那条会话」走：顶栏、正文都按会话所属项目显示，
-                               只展开别的项目分组（openProject 变了）不应把工作台带去那个项目。
-                               没传会话时按当前项目的规则取。 */
-                            const owner = sid ? threads.sessions.find((x) => x.id === sid)?.projectId ?? null : null
-                            if (sid && owner) {
-                              threads.setActiveId(sid)
-                              rememberWorkbenchSession(owner, sid)
-                              if (owner !== openProject) setOpenProject(owner)
-                              setView('production')
-                              return
-                            }
-                            /* 刚建好、还没进会话列表的会话：归属未知，按当前项目进，只激活不写记忆 */
-                            if (sid) threads.setActiveId(sid)
-                            else if (activeWorkbenchSessionId) handleSelectWorkbenchSession(activeWorkbenchSessionId)
-                            if (openProject) setView('production')
-                          }} />
           </div>
         )}
 
@@ -698,11 +618,12 @@ function AppContent() {
                        threads={threads}
                        sessionId={activeWorkbenchSessionId}
                        onSelectSession={handleSelectWorkbenchSession}
+                       homeTransfer={homeTransfer}
+                       onHomeTransferConsumed={() => setHomeTransfer(null)}
                        onNavigate={(next) => {
                          if (next === 'conversation' && activeWorkbenchSessionId) {
                            threads.setActiveId(activeWorkbenchSessionId)
                          }
-                         setProjectHome(false)
                          setView(next)
                        }}
                        projectId={openProject!}
@@ -769,12 +690,10 @@ function AppContent() {
               {view === 'methods' && <Workflow onOpenProject={(id) => {
                 setOpenProject(id)
                 threads.setActiveId(sessionForProject(id))
-                setProjectHome(false)
-                setView('conversation')
+                setView('production')
               }} onOpenWorkbench={(id) => {
                 setOpenProject(id)
                 threads.setActiveId(sessionForProject(id))
-                setProjectHome(false)
                 setView('production')
               }} />}
             </div>

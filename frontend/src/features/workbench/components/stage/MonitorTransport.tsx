@@ -78,8 +78,8 @@ export function MonitorTransport({ immersive, onToggleImmersive, repeat, onToggl
                 aria-label="上一帧" title="上一帧" onClick={() => onSeek(clamp(currentTime - frame))}>
           <UiIcon icon={ChevronLeft} size="sm" />
         </Button>
-        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-play" disabled={off} data-playing={playing || undefined}
-                aria-label={playing ? '暂停' : '播放'} title={playing ? '暂停 (空格)' : '播放 (空格)'} onClick={onToggle}>
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-play" disabled={off}
+                aria-label={playing ? '暂停' : '播放'} title={playing ? '暂停' : '播放'} onClick={onToggle}>
           <MediaIcon name={playing ? 'pause' : 'play'} size={16} />
         </Button>
         <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || frame === 0}

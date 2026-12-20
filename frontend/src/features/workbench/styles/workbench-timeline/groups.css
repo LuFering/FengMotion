@@ -536,30 +536,28 @@ html[data-theme="tactile"] #pane-flow .wb-tl-playhead-cap {
   width: 150px;
   height: 26px;
   padding: 0 7px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: var(--r-ctl, 8px);
-  background: var(--hole);
+  background: transparent;
   color: var(--tx2);
   cursor: pointer;
-  transition: width 180ms var(--eo, ease), border-color 120ms var(--eo, ease), background-color 120ms var(--eo, ease), box-shadow 120ms var(--eo, ease);
+  transition: width 180ms var(--eo, ease), border-color 120ms var(--eo, ease), background-color 120ms var(--eo, ease);
 }
 
-.wb-tl-search:hover:not(:focus-within) {
-  background: color-mix(in srgb, var(--tx) 6%, var(--hole));
+.wb-tl-search:hover {
+  background: color-mix(in srgb, var(--tx) 8%, transparent);
 }
 
 .wb-tl-search:focus-within,
 .wb-tl-search[data-active] {
   width: 168px;
-  background: var(--surf);
-  border-color: color-mix(in srgb, var(--acc) 65%, var(--line));
-  box-shadow: 0 0 0 2px var(--soft);
+  border-color: color-mix(in srgb, var(--acc) 60%, var(--line));
+  background: var(--panel2);
   cursor: text;
 }
 
 html[data-theme="tactile"] #pane-flow .wb-tl-search:focus-within,
 html[data-theme="tactile"] #pane-flow .wb-tl-search[data-active] {
-  box-shadow: none;
   border-color: var(--line2);
 }
 

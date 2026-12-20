@@ -81,7 +81,7 @@ export interface WorkbenchTopBarProps {
   /** 这次导出的是哪一版（正在看的整片优先，否则最新整片） */
   exportTarget?: StageVisual | null
   /** 页面切换（对话页）：放在顶栏最右、与工具组拉开距离 */
-  viewSwitchElement: React.ReactNode
+  viewSwitchElement?: React.ReactNode
   aiModifyTargetCapability?: CapabilityResult
   /**
    * 工作稿状态：有未出片改动时交付组出现「● 未出片 [出片]」主按钮（从画面角上挪来）。
@@ -245,7 +245,7 @@ export function WorkbenchTopBar({
         </div>
 
         <div className="wb-topbar-group wb-topbar-right">
-          {(!hasStage || compact || immersive) && <div className="wb-topbar-switch-slot">{viewSwitchElement}</div>}
+          {viewSwitchElement && (!hasStage || compact || immersive) && <div className="wb-topbar-switch-slot">{viewSwitchElement}</div>}
           {hasStage && (
             <div className="wb-topbar-cluster" role="group" aria-label="交付">
               <DropdownMenu open={moreMenuOpen} onOpenChange={setMoreMenuOpen}>

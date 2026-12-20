@@ -63,12 +63,10 @@ test('创作指纹：换技能是另一份请求；不带技能时与旧指纹�
   assert.notEqual(fp.creationFingerprint({ ...base, skill: 'pkg.a' }), fp.creationFingerprint({ ...base, skill: 'none' }))
 })
 
-test('三处输入框都挂同一个技能选择控件，请求体带 skill', () => {
+test('首页与工作台输入框都挂同一个技能选择控件，请求体带 skill', () => {
   assert.match(src('features/home/components/HomeComposer.tsx'), /<SkillPicker choiceKey=\{HOME_KEY\}/)
-  assert.match(src('features/chat/components/conversation/ConversationComposerSeat.tsx'), /<SkillPicker choiceKey=\{props\.activeSessionId\}/)
   assert.match(src('features/workbench/components/RightPanel.tsx'), /<SkillPicker choiceKey=\{currentSession\?\.id\}/)
   assert.match(src('features/creation/services/creationClient.ts'), /input\.skill \? \{skill:input\.skill\}/)
-  assert.match(src('features/chat/services/sendToServerSteps.ts'), /skillRequestField\(getSkillChoice\(sessionId\)\)/)
   assert.match(src('features/workbench/services/submitFilmCorrection.ts'), /skillRequestField\(getSkillChoice\(effectiveSid\)\)/)
   assert.match(src('app/App.tsx'), /moveSkillChoice\(HOME_KEY, sessionId\)/)
 })
@@ -78,7 +76,6 @@ test('回复：本轮技能标注、样帧卡、提问轮次不挂「本轮没�
   assert.match(block, /本轮按『/)
   assert.match(block, /<SketchCards /)
   assert.match(block, /noChange && !asksUser/)
-  assert.match(src('features/chat/components/conversation/ConversationThread.tsx'), /nextUserText=/)
   /* 样帧图片只按任务 + 样帧 id 读，不拼任何文件路径 */
   assert.match(src('features/chat/components/SketchCards.tsx'), /creation-jobs\/\$\{encodeURIComponent\(requestId\)\}\/sketches\/\$\{encodeURIComponent\(id\)\}/)
 })

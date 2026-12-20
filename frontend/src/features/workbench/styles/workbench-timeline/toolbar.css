@@ -88,30 +88,10 @@
 .wb-tl-range-markers .wb-tl-icon {
   width: 24px;
   height: 24px;
-  border: 1px solid var(--line2, var(--line));
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--surf);
-  box-shadow: 0 1px 0 var(--line2, var(--line));
-  font-family: var(--font-mono, var(--sans));
   font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.wb-tl-range-markers .wb-tl-icon:hover:not(:disabled) {
-  background: var(--raised, var(--surf));
-  border-color: color-mix(in srgb, var(--acc) 50%, var(--line2, var(--line)));
-  color: var(--tx);
-}
-
-.wb-tl-range-markers .wb-tl-icon:active:not(:disabled) {
-  box-shadow: none;
-  transform: translateY(1px);
-}
-
-html[data-theme="tactile"] #pane-flow .wb-tl-range-markers .wb-tl-icon {
-  border-color: var(--line2, #22231f);
-  box-shadow: 1px 1px 0 var(--line2, #22231f);
+  font-weight: 550;
 }
 
 .wb-tl-zoom .wb-tl-fit { width: 36px; font-size: 11px; }

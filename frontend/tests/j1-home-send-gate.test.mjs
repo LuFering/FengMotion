@@ -42,6 +42,7 @@ test('结构：首页 notReady 不再把检测中算作未接入；发送键检�
 test('J1-6：创作请求只带后端目录里确有的模型（目录未装载时不带，避免 deepseek-chat 被拒）', () => {
   const model = src('features/chat/hooks/composer/useComposerModel.tsx')
   assert.match(model, /const requestModel = backendModels\.some\(\(m\) => m\.id === effectiveModel\) \? effectiveModel : undefined/)
-  const conv = src('features/chat/Conversation.tsx')
-  assert.match(conv, /useSendMessage\(\{[^}]*effectiveModel: requestModel/)
+  const rp = src('features/workbench/components/RightPanel.tsx')
+  assert.match(rp, /const requestModel = backendModels\.some\(\(m\) => m\.id === effectiveModel\) \? effectiveModel : undefined/)
+  assert.doesNotMatch(src('app/App.tsx'), /features\/chat\/Conversation/)
 })

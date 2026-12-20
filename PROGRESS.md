@@ -1,12 +1,29 @@
 # 项目进度
 
-最后核对：**2026-12-19** · 源码版本：**0.2.0**。
+最后核对：**2026-12-20** · 源码版本：**0.2.1**（基于 `cced2f3b` 界面基线，保留参考片库与特效库并收敛至工作台）。
 
 本页是跨前端、后端与桌面端的进度入口。记录本地开发与验收事实；未提交的工作区改动、已安装的桌面资源、GitHub 发布包是三个不同状态。路线图见 [ROADMAP.md](ROADMAP.md)，架构细节见 [后端架构](backend/ARCHITECTURE.md) 与 [前端架构](frontend/ARCHITECTURE.md)。
 
 ## 当前状态
 
-### 2026-12-19 · 可见设计升级第五批（v4 五支柱）：MuseDesk / MailX / T3 Code / MotionHarness Studio 深度重塑（源码与前端构建）
+### 2026-12-20 · 移除独立对话页与 ViewSwitch，统一收敛至工作台（参考片库与特效库保持 v0.2 实现）
+
+- 按用户要求保持 `frontend/src/features/reference/**` 与 `frontend/src/features/fx/**` 不变（相对 `cced2f3b` 零改动），彻底删除独立对话页与双页切换（`Conversation.tsx`、`ViewSwitch.tsx`、`view-switch.css` 及仅服务于独立对话页的 12 个组件/hook/service 文件，并移除 `index.css` 对应导入）。
+- 统一所有入口收敛至工作台（`view === 'production'`）：
+  - **项目列表与侧栏**（`ProjectsHome.tsx`、`App.tsx`、`views.ts`）：移除顶部「直接进入对话 / 返回对话」与行尾对话按钮；`view === 'conversation'` 固定渲染横向项目列表，点击项目、侧栏新建、列表新建与工作流打开项目均直入工作台；带 `project` 的 `?view=conversation` / `?view=chat`（启动、`popstate`、`postMessage`、`returnToCreation`）自动重定向至对应项目工作台。
+  - **首页发起与资源库投递**（`App.tsx`、`Workbench.tsx`、`WorkbenchConsole.tsx`、`RightPanel.tsx`、`useWorkbenchUploads.ts`）：首页 `onStart` 无论 `create`/`chat` 均确保有真实项目并交接草稿与附件给工作台，`RightPanel` 通过 `HOME_AUTO_SEND_GATE` 在就绪后自动发送一次（`addItems` 返回 `{ ok, failed, ids }` 确保附件全部上传成功）；资源库投递统一跳回工作台并聚焦 `.fw-compose` 输入框，同时通过 `draftAttachmentToReference` 将 `sessionDraft.draft.attachments` 去重同步进工作台引用条。
+  - **工作台顶栏与控制台**（`WorkbenchTopBar.tsx`、`WorkbenchConsole.tsx`、`useWorkbenchExport.tsx`）：移除 `workbenchViewSwitch`、`viewSwitchElement` 与「打开完整对话」按钮。
+- 文档同步：已更新 `frontend/docs/design/{navigation-map,design-system,前端设计原则与已确认界面}.md`、`CHANGELOG.md` 与 `frontend/docs/dev/开发进度.md`。
+- 验证结果：`npx tsc -b` 零错误、`npm run lint`（0 errors，190 既有 warnings）、`npm run build`（5.85s）已通过；受影响的 8 个源码断言测试全部更新（58/58 通过）并删除专测已移除文件的 `r10-conversation-ui.browser.mjs` 与 `send-to-server.test.mjs`；全量前端单元测试 `node --test --test-concurrency=4 tests/*.test.mjs` 共 **574** 项，**571** 项通过、**3** 项为既有基线失败（`real-modify.test.mjs` ×2、`source-skill-workflow.test.mjs` ×1，0 新增回归）。
+- 视觉与路由查验：已在 `1440×900` 暖纸浅色下通过只读反代（拦截全部非 GET/HEAD 请求）重新采集并逐张目视核验 10 张真实预览图（首页、我的创作、制作工作台 C 稿、工作流目录、工作流编辑器、我的素材、参考片库、特效库、设置通用、设置外观）；自动断言确认项目列表无对话入口、点击项目直达工作台、工作台无 `打开完整对话`/`ViewSwitch`、旧 `?view=conversation&project=...` 深链自动重定向至工作台。
+- 未验证边界：已按 `v0.2.1` 升级版本号并推送至 `origin/feat/ui-v0.2.1`（**未打 tag、未触发 GitHub Release、未同步桌面安装包**）；首页自动发送与资源库投递的真实后端写接口未实跑（预览采集采用只读代理）。
+
+### 2026-12-20 · 前端界面回退至 `cced2f3b` 基线（撤销 `6baaf30b` v4 五支柱改动）
+
+- 按用户对照第四轮原型的回退要求，将 `frontend/src` 与 `frontend/tests/quick-search-model.test.mjs` 精确恢复至 `cced2f3b`（2026-12-19 01:48，保留资源库三页对齐、工作台 C 稿、横向项目/工作流列表、简洁侧栏底栏与深色播控条），删除仅由 `6baaf30b` 新增的 `frontend/src/shared/navigation/shortcuts.ts`。
+- 同步回调 `frontend/AGENTS.md` 与 `frontend/docs/design/` 现行规范（保留 28 份过时文档清理后的清爽结构），本地待用户检视各界面预览截图后再决定是否提交推送。
+
+### 2026-12-19 · 可见设计升级第五批（v4 五支柱，**已于 2026-12-20 回退至 `cced2f3b`**）
 
 - 基于四款参考应用的源码与视觉语言（MuseDesk 1.6.6 Studio Dock 与视觉节奏、MailX 0.9.4 计数徽标与续写条、T3 Code 实心状态图标与 20px 滚动淡隐、MotionHarness Studio 四角取景框与五边形播放头），经 Opus 5.5 架构评审后分四个无重叠批次（4A–4D）并在首轮视觉自检中修复侧栏主建钮样式优先级与工作流纵图裁切后收口：
   - **支柱 1 · 外壳、实心状态图标、Studio Dock 与全局快捷键**（`shared/icons/UiIcon.tsx`、`shared/navigation/shortcuts.ts`、`app/{App,AppShell,SidebarNav}.tsx`、`app/styles/nav-tree.css`、`styles/brand.css`、`features/settings/SettingsScreen.tsx`）：新增 5 枚 T3 Code 风格 `fillRule="evenodd"` 实心状态 SVG 接入全站 `STATUS_ICON` 并自动视觉微调（`.ico-status`）；抽离单源 `APP_SHORTCUTS` 共享于设置页与全局 `?` 快捷键速查弹层（`role="dialog"`，支持 `Ctrl/Cmd+B` 折叠侧栏、`Ctrl/Cmd+,` 打开设置、`?` 速查，均带输入法合成守卫）；侧栏「我的创作」增加右对齐项目总数徽标（`.hm-nav-count`）、导航图标双描边权重（`1.65 → 2.0`）、最近创作悬停就地显示「进入对话」快捷钮，底栏升级为 MuseDesk Studio Dock（`+ 新建创作` 主 CTA + `浅|深|纸` 一键三段主题切换胶囊 + `待发送/?/设置/头像` 紧凑行，兼容 56px 收缩轨）。

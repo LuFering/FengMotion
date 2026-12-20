@@ -96,7 +96,6 @@
   bottom: 0;
   padding-top: 16px;
   color: var(--tx3);
-  font-family: var(--font-mono, var(--sans));
   font-size: 11px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -136,23 +135,22 @@
   bottom: 0;
   width: 1px;
   height: 2px;
-  background: color-mix(in srgb, var(--tx) 4%, transparent);
+  background: color-mix(in srgb, var(--tx) 11%, transparent);
   pointer-events: none;
 }
 
 .wb-tl-tick-minor[data-mid] {
   height: 3px;
-  background: color-mix(in srgb, var(--tx) 8%, transparent);
+  background: color-mix(in srgb, var(--tx) 18%, transparent);
 }
 
 .wb-tl-playhead-cap {
   position: absolute;
   bottom: 0;
   z-index: 8;
-  width: 11px;
-  height: 12px;
+  width: 2px;
+  height: 16px;
   transform: translateX(-50%);
-  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
   background: var(--acc);
   pointer-events: none;
 }
@@ -187,7 +185,7 @@
   width: 1px;
   transform: translateX(-50%);
   background: var(--acc);
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 0 8px color-mix(in srgb, var(--acc) 55%, transparent);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
 

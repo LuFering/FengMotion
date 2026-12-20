@@ -21,7 +21,6 @@
  *   2. 尺寸只用 ICON_SIZE 五档，不再写 size={13} 这类任意值；
  *   3. 颜色走 currentColor，父级 hover/active 自动跟随。
  */
-import type { SVGProps } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
@@ -29,30 +28,24 @@ import {
   ArrowRight,
   Camera01,
   Check,
-  CheckCircle,
   ChevronDown,
   ChevronRight,
-  Clock,
   Copy01,
   Dataflow02,
   DotsHorizontal,
   Download01,
   Edit05,
   Eye,
-  File02,
   Film01,
   Folder,
-  HelpCircle,
   Home02,
   Image01,
   InfoCircle,
   Loading01,
   MessageCircle01,
-  Moon01,
   SearchLg,
   Settings01,
   Sliders01,
-  Sun,
   Terminal,
   Trash01,
   Play,
@@ -133,13 +126,10 @@ export function UiIcon({
   fill?: string
   className?: string
 }) {
-  /* 状态图标（STATUS_ICON 里那五个实心镂空 + loading）自动带 .ico-status，
-     调用方不用在每个用了 STATUS_ICON 的页面里记得补这个类。 */
-  const isStatusGlyph = STATUS_GLYPHS.has(Glyph)
   return (
     <Glyph
       size={ICON_SIZE[size]}
-      className={[SIZE_CLASS[size], tone ? TONE_CLASS[tone] : '', isStatusGlyph ? 'ico-status' : '', className].filter(Boolean).join(' ')}
+      className={[SIZE_CLASS[size], tone ? TONE_CLASS[tone] : '', className].filter(Boolean).join(' ')}
       aria-hidden={label ? undefined : true}
       aria-label={label}
       focusable="false"
@@ -192,9 +182,6 @@ export const SemIcons = {
   error: AlertCircle,
   info: InfoCircle,
   loading: Loading01,
-  done: CheckCircle,
-  idle: Clock,
-  unknown: HelpCircle,
 
   /* 内容类型 */
   film: Film01,
@@ -203,73 +190,6 @@ export const SemIcons = {
   scissors: Scissors01,
   folder: Folder,
   eye: Eye,
-
-  /* 主题（侧栏 Dock 三段切换用） */
-  themeLight: Sun,
-  themeDark: Moon01,
-  themeTactile: File02,
 } as const
 
 export type SemIconName = keyof typeof SemIcons
-
-/**
- * 实心状态图标 —— 12–14px 下比线性图标表意更清楚的一组。
- * 统一用单条 <path fillRule="evenodd"> 在实心圆/三角上镂空内部符号：
- * 不叠第二种填色，不依赖任何背景色，浅/深/纸感三主题下都通透清晰。
- */
-function makeFilledIcon(d: string): UntIcon {
-  const Glyph = ({ size = 16, ...rest }: SVGProps<SVGSVGElement> & { size?: number }) => (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="currentColor"
-      xmlns="http://www.w3.org/2000/svg"
-      {...rest}
-    >
-      <path fillRule="evenodd" clipRule="evenodd" d={d} />
-    </svg>
-  )
-  return Glyph as unknown as UntIcon
-}
-
-/** 实心圆 + 镂空对勾 —— done */
-export const CircleCheckFilled = makeFilledIcon(
-  'M8 1a7 7 0 100 14A7 7 0 008 1zM4.2 8.6L6.6 11L11.8 5.6L10.6 4.4L6.6 8.6L5.4 7.4Z',
-)
-/** 实心圆 + 镂空感叹号 —— failed */
-export const CircleAlertFilled = makeFilledIcon(
-  'M8 1a7 7 0 100 14A7 7 0 008 1zM7.25 4H8.75L8.4 9.5H7.6ZM7.3 11H8.7V12.4H7.3Z',
-)
-/** 实心圆角三角 + 镂空感叹号 —— waiting */
-export const AlertTriangleFilled = makeFilledIcon(
-  'M8.582 2.848L13.918 12.452Q14.5 13.5 13.3 13.5L2.7 13.5Q1.5 13.5 2.082 12.452L7.418 2.848Q8 1.8 8.582 2.848ZM7.4 5.5H8.6L8.3 10H7.7ZM7.4 11.6H8.6V12.8H7.4Z',
-)
-/** 实心圆 + 镂空指针 —— idle */
-export const ClockFilled = makeFilledIcon(
-  'M8 1a7 7 0 100 14A7 7 0 008 1zM7.6 3.5H8.4V7.6H11V8.4H7.6Z',
-)
-/** 实心圆 + 镂空问号 —— unknown */
-export const HelpCircleFilled = makeFilledIcon(
-  'M8 1a7 7 0 100 14A7 7 0 008 1zM6.6 5.3C6.6 3.9 7.6 3.3 8.3 3.3C9.3 3.3 10.1 4 10.1 5C10.1 6.4 8.4 6.6 8.4 8.3H7.3C7.3 6 9 5.9 9 5C9 4.5 8.6 4.2 8.2 4.2C7.7 4.2 7.4 4.5 7.4 5.3ZM7.3 9.8H8.4V10.9H7.3Z',
-)
-
-/** UiIcon 据此自动给状态图标补 `.ico-status`（见 brand.css 的基线微调），调用方不用记得逐处加 className。 */
-const STATUS_GLYPHS = new Set<UntIcon>([
-  CircleCheckFilled, CircleAlertFilled, AlertTriangleFilled, ClockFilled, HelpCircleFilled, SemIcons.loading,
-])
-
-/**
- * 状态图标与色调的统一映射 —— 全站状态图标的唯一来源，
- * 禁止各页面复制或自行发明与 ProjectStage 不符的字段。
- */
-export type StatusIconKey = 'unknown' | 'idle' | 'running' | 'waiting' | 'done' | 'failed'
-
-export const STATUS_ICON: Record<StatusIconKey, { icon: UntIcon; tone: IconTone; spin?: boolean }> = {
-  unknown: { icon: HelpCircleFilled, tone: 'dim' },
-  idle: { icon: ClockFilled, tone: 'dim' },
-  running: { icon: SemIcons.loading, tone: 'acc', spin: true },
-  waiting: { icon: AlertTriangleFilled, tone: 'warn' },
-  done: { icon: CircleCheckFilled, tone: 'ok' },
-  failed: { icon: CircleAlertFilled, tone: 'bad' },
-}

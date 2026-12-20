@@ -74,12 +74,8 @@ test('渲染阶段计时从后端 phaseStartedAt 起算；排队不计时；长�
   assert.ok(hint && !/10–20/.test(hint), '不再写死 10–20 分钟')
 })
 
-test('一轮结束时清掉「接上旧的一轮」标记；消息里的发送入口发出后回到底部', () => {
-  const s = src('features/chat/Conversation.tsx')
-  assert.match(s, /if \(!pending\) \{ resumeRoundRef\.current = false; return \}/)
-  assert.match(s, /send=\{sendAndFollow\}/)
-  assert.match(s, /if \(result === 'started'\) toBottom\(\)/)
-  assert.match(s, /submit=\{submitAndFollow\}/, '输入框发送（含修改轮）发出后也回到底部')
+test('独立对话页已移除；消息气泡仍将样帧选择与提问卡答案显示成人话', () => {
+  assert.doesNotMatch(src('app/App.tsx'), /features\/chat\/Conversation/)
   const bubble = src('features/chat/components/ChatMessage.tsx')
   assert.match(bubble, /<UserBubble text=\{text\} lead=\{bubbleLead\} \/>/)
   assert.match(bubble, /\{lead\}\{text \? \(sketchChoiceDisplay\(text\) \?\? text\)/)
