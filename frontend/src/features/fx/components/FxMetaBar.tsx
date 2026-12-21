@@ -108,7 +108,7 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
           data-on={filtersOpen || techCount > 0 ? '' : undefined}
           onClick={() => setFiltersOpen((v) => !v)}
         >
-          <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#filter" /></svg>
+          <UiIcon icon={SemIcons.filter} size="sm" className="ui-icon" />
           筛选
           {techCount > 0 && <b className="fx-badge num">{techCount}</b>}
           <UiIcon icon={SemIcons.collapse} size="xs" className={filtersOpen ? 'fx-chev is-open' : 'fx-chev'} />
@@ -253,7 +253,7 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
         quiet
         align="end"
         ariaLabel="排序方式"
-        icon={<svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#sort" /></svg>}
+        icon={<UiIcon icon={SemIcons.sort} size="sm" className="ui-icon" />}
         value={sort}
         options={sortOptions}
         onChange={(v) => setSort(v as SortKey)}

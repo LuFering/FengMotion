@@ -695,7 +695,8 @@
 .ssw-inputs em {
   flex: none;
   font-style: normal;
-  font-size: 10px;
+  font-size: var(--fm-text-mini, 10.5px);
+  line-height: var(--fm-leading-mini, 14px);
   color: var(--tx3);
 }
 .ssw-inputs em[data-required] { color: var(--warn); font-weight: 550; }
@@ -769,7 +770,8 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--acc) 12%, transparent);
   color: var(--acc-tx);
-  font-size: 10px;
+  font-size: var(--fm-text-mini, 10.5px);
+  line-height: var(--fm-leading-mini, 14px);
   font-weight: 550;
   line-height: 1.4;
   cursor: pointer;
@@ -863,7 +865,7 @@
 .ssw-directory-item { width: 100%; justify-content: flex-start; min-height: 32px; height: auto; padding: 6px 8px; gap: 8px; font-size: 12px; white-space: normal; text-align: left; }
 .ssw-directory-item > span:first-child { color: var(--tx3); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
 .ssw-directory-item > span:nth-child(2) { flex: 1; min-width: 0; }
-.ssw-dir-cp { font-style: normal; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--panel2); color: var(--tx3); flex: none; }
+.ssw-dir-cp { font-style: normal; font-size: var(--fm-text-mini, 10.5px); line-height: var(--fm-leading-mini, 14px); padding: 1px 5px; border-radius: 4px; background: var(--panel2); color: var(--tx3); flex: none; }
 .ssw-directory-item[aria-current] { background: var(--sel); color: var(--acc-tx); }
 
 /* Tactile 主题精细适配 */

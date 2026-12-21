@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { CheckSquare, Clock, Square, SwitchHorizontal01 } from '@untitledui/icons'
+import { Button } from '@/shared/ui/button'
+import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
 import type { ProjectSceneState } from '@/api/taskClient'
 import type { SceneVersionsHook } from '@/features/workbench/hooks/useSceneVersions'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -122,36 +122,28 @@ export function SceneVersionPanel({
     if (compareSelection.length !== 2 || !onCompare) return
     const v1 = items.find((i) => i.version === compareSelection[0])
     const v2 = items.find((i) => i.version === compareSelection[1])
-    if (v1 && v2) {
+    if (v1?.artifactPath && v2?.artifactPath) {
       onCompare(versionVisual(projectId, v1), versionVisual(projectId, v2))
     }
   }
 
   return (
-    <div className="fw-scroll flex flex-col h-full bg-transparent p-3" ref={scrollRef}>
-      {/* 顶部标题栏 */}
-      <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
-        <div className="flex items-center gap-1.5">
-          <span className="font-medium text-sm text-[var(--tx)]">创作版本</span>
-          <span className="text-xs text-[var(--tx3)]">({items.length})</span>
-        </div>
+    <div className="fw-scroll wb-version-history" ref={scrollRef} role="tabpanel" aria-label="版本">
+      {items.length > 0 && <div className="wb-history-heading">
+        <span>{items.length} 个版本</span>
+        {compareSelection.length === 1 && <span role="status">再选一版进行对比</span>}
         {compareSelection.length === 2 && onCompare && (
-          <button
-            type="button"
-            className="text-xs px-2.5 py-1 rounded bg-[var(--acc)] text-[var(--acc-ink)] hover:brightness-110 font-medium flex items-center gap-1"
-            onClick={handleStartCompare}
-          >
-            <UiIcon icon={SwitchHorizontal01} size="xs" />
-            <span>对比 (v{compareSelection[0]} ↔ v{compareSelection[1]})</span>
-          </button>
+          <Button size="sm" type="button" onClick={handleStartCompare}>
+            <UiIcon icon={SemIcons.swap} size="xs" />对比 v{compareSelection[0]} 与 v{compareSelection[1]}
+          </Button>
         )}
-      </div>
+      </div>}
 
       {failure && <FailureNotice failure={failure} onDismiss={clearFailure} />}
 
       {lastRestored && (
         <div className="p-2.5 rounded-lg bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] border border-[color-mix(in_srgb,var(--ok)_25%,transparent)] text-xs text-[var(--ok)] flex items-center gap-2 mt-2" role="status">
-          <UiIcon icon={SemIcons.check} size="sm" className="shrink-0" />
+          <UiIcon icon={STATUS_ICONS.done} size="sm" className="shrink-0" />
           <span>已基于 v{lastRestored.fromVersion} 恢复，生成新版本 v{lastRestored.version}。</span>
         </div>
       )}
@@ -177,20 +169,26 @@ export function SceneVersionPanel({
           ))}
         </div>
       )}
-      {loading && items.length > 0 && <p role="status" className="text-xs text-[var(--tx3)] py-2 text-center">正在刷新版本历史…</p>}
+      {loading && items.length > 0 && (
+        <p role="status" className="flex items-center justify-center gap-1.5 text-xs text-[var(--tx3)] py-2">
+          <UiIcon icon={STATUS_ICONS.running} size="xs" />
+          正在刷新版本历史…
+        </p>
+      )}
       {loadError && !loading && (
-        <p className="text-xs text-[var(--bad)] py-3 text-center">读取失败：{loadError}</p>
+        <p role="alert" className="flex items-center justify-center gap-1.5 text-xs text-[var(--bad)] py-3">
+          <UiIcon icon={STATUS_ICONS.failed} size="xs" className="shrink-0" />
+          读取失败：{loadError}
+        </p>
       )}
 
       {!loading && !loadError && items.length === 0 && (
-        <div className="py-12 text-center text-xs text-[var(--tx3)] flex flex-col items-center justify-center">
-          <UiIcon icon={Clock} size="xl" className="mb-2 opacity-30 text-[var(--tx)]" />
-          <p className="text-[var(--tx2)] text-[13px]">暂无历史版本</p>
-          <p className="mt-1 text-xs text-[var(--tx3)]">向 AI 发起修改后，每次迭代产出都将保存在此。</p>
+        <div className="wb-history-empty">
+          <strong>暂无历史版本</strong>
+          <p>第一版成片生成后，可以在这里回看视频、对比不同版本。</p>
         </div>
       )}
 
-      {/* 创作记录列表：采用极简设计，点击整行播放，选中仅用单一浅蓝背景 */}
       <div className="flex flex-col gap-1 mt-2">
         {items.map((item) => {
           const isCurrent = item.version === currentVersion
@@ -204,42 +202,22 @@ export function SceneVersionPanel({
           const title = cleanCreativeTitle(item.editSummary, item.prompt, item.version)
 
           return (
-            <div
-              key={item.version}
-              role="button"
-              tabIndex={0}
-              onClick={() => onView?.(versionVisual(projectId, item))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  onView?.(versionVisual(projectId, item))
-                }
-              }}
-              className={`w-full p-2.5 rounded-lg text-left transition-colors flex flex-col gap-1.5 cursor-pointer group border ${
-                isViewing
-                  ? 'bg-[var(--sel)] border-[color-mix(in_srgb,var(--acc)_40%,transparent)]'
-                  : isSelectedForCompare
-                  ? 'bg-[var(--hover)] border-[var(--line2)]'
-                  : 'bg-transparent border-transparent hover:bg-[var(--hover)] text-[var(--tx2)] hover:text-[var(--tx)]'
-              }`}
-            >
-              {/* 第一行：创作标题（保留用户原话，正文保持正常可读色，避免全行蓝字压迫） */}
-              <div className="flex items-start justify-between gap-2">
-                <div
-                  className="text-[13px] font-medium leading-snug line-clamp-2 flex-1 text-left text-[var(--tx)]"
-                  title={item.prompt || item.editSummary || title}
-                >
-                  {title}
-                </div>
-
-                {/* 右侧轻量图标按钮（悬浮或选中时显示，平时不抢占宽度） */}
-                <div
-                  className={`flex items-center gap-1 shrink-0 transition-opacity ${
-                    isSelectedForCompare ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-                  }`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {onCompare && (
+            <div key={item.version} className="wb-version-row" data-viewing={isViewing || undefined} data-selected={isSelectedForCompare || undefined}>
+              <div className="wb-version-line">
+                <Button type="button" variant="ghost" className="wb-version-preview" disabled={!item.artifactPath || !onView}
+                        aria-current={isViewing || undefined} title={item.artifactPath ? title : '此版本没有可播放的成片'}
+                        onClick={() => onView?.(versionVisual(projectId, item))}>
+                  <span className="wb-version-index">v{item.version}</span>
+                  <span className="wb-version-description">
+                    <strong>{title}</strong>
+                    <span><time dateTime={item.createdAt}>{when(item.createdAt)}</time>
+                      {isCurrent ? ' · 当前版本' : isViewing ? ' · 正在查看' : ''}
+                      {item.source === 'restore' && item.fromVersion && ` · 恢复自 v${item.fromVersion}`}
+                    </span>
+                  </span>
+                </Button>
+                <div className="wb-version-actions">
+                  {onCompare && item.artifactPath && items.length > 1 && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
@@ -251,9 +229,10 @@ export function SceneVersionPanel({
                             e.stopPropagation()
                             toggleCompare(item.version)
                           }}
+                          aria-pressed={isSelectedForCompare}
                           aria-label={isSelectedForCompare ? '取消对比' : '勾选对比'}
                         >
-                          {isSelectedForCompare ? <UiIcon icon={CheckSquare} size="xs" /> : <UiIcon icon={Square} size="xs" />}
+                          <UiIcon icon={isSelectedForCompare ? SemIcons.checkSquare : SemIcons.square} size="xs" />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="top">
@@ -274,7 +253,7 @@ export function SceneVersionPanel({
                           }}
                           aria-label="与当前版本对比"
                         >
-                          <UiIcon icon={SwitchHorizontal01} size="xs" />
+                          <UiIcon icon={SemIcons.swap} size="xs" />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="top">
@@ -326,23 +305,6 @@ export function SceneVersionPanel({
                 </div>
               </div>
 
-              {/* 第二行：版本号 + 时间 · 状态标签（适度提高次要文字对比度） */}
-              <div className="flex items-center gap-2 text-xs text-[var(--tx2)]">
-                <span className={`font-semibold text-[11px] px-1.5 py-0.5 rounded ${
-                  isViewing ? 'bg-[var(--sel)] text-[var(--acc-tx)] font-bold' : 'bg-[var(--hole)] text-[var(--tx2)]'
-                }`}>
-                  v{item.version}
-                </span>
-                <span className="text-[11.5px] text-[var(--tx2)]">
-                  {when(item.createdAt)}
-                  {' · '}
-                  <span className={isViewing ? 'text-[var(--acc-tx)] font-medium' : 'text-[var(--tx3)]'}>
-                    {isCurrent ? '当前版本' : isViewing ? '正在查看' : '历史版本'}
-                  </span>
-                  {item.source === 'restore' && item.fromVersion && ` (自 v${item.fromVersion} 恢复)`}
-                </span>
-              </div>
-
               {/* 恢复确认浮层 */}
               {isConfirming && (
                 <div
@@ -366,7 +328,7 @@ export function SceneVersionPanel({
                     </button>
                     <button
                       type="button"
-                      className="px-3 py-1 rounded bg-[var(--acc)] text-[var(--acc-ink)] font-medium text-xs hover:brightness-110 transition-colors"
+                      className="px-3 py-1 rounded bg-[var(--acc)] text-[var(--acc-ink)] font-medium text-xs hover:brightness-110 transition-colors inline-flex items-center gap-1.5"
                       disabled={restoring !== null}
                       onClick={async () => {
                         const ok = await restore(item.version, currentVersion || undefined)
@@ -374,6 +336,7 @@ export function SceneVersionPanel({
                         if (ok && onClose) onClose()
                       }}
                     >
+                      {restoring === item.version && <UiIcon icon={STATUS_ICONS.running} size="xs" />}
                       {restoring === item.version ? '恢复中…' : '确认恢复'}
                     </button>
                   </div>
@@ -391,8 +354,13 @@ function FailureNotice({ failure, onDismiss }: { failure: { reason?: string; mes
   const msg = typeof failure === 'string' ? failure : failure.message
   return (
     <div className="p-2.5 rounded-lg bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] border border-[color-mix(in_srgb,var(--bad)_25%,transparent)] text-xs text-[var(--bad)] flex items-center justify-between gap-2 mt-2" role="alert">
-      <span>{msg}</span>
-      <button type="button" onClick={onDismiss} className="text-[var(--bad)] opacity-70 hover:opacity-100">×</button>
+      <span className="flex items-center gap-1.5 min-w-0">
+        <UiIcon icon={STATUS_ICONS.failed} size="xs" className="shrink-0" />
+        <span>{msg}</span>
+      </span>
+      <button type="button" onClick={onDismiss} aria-label="关闭" className="shrink-0 p-0.5 rounded inline-flex items-center justify-center opacity-70 hover:opacity-100">
+        <UiIcon icon={SemIcons.close} size="xs" />
+      </button>
     </div>
   )
 }

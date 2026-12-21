@@ -10,10 +10,102 @@ import { recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { invalidateBackfill } from '@/features/chat/services/roundOutcomeBackfill'
 import type { UseRealModifyArgs, RealModifyInput } from '@/features/workbench/hooks/submit/useRealModify'
 import { buildCreationScope, scopeDiffers, SCOPE_MISMATCH_NOTE } from './workbenchTargetEvaluator'
-import type { CreationScope } from '@/api/workflowContext'
+import { withCorrectionClientRequestId, type CreationScope } from '@/api/workflowContext'
 import { getSkillChoice, skillRequestField } from '@/features/skills/model/skillChoice'
 import { previewReferencesBrief } from '@/features/workbench/model/referenceBrief'
 import { findStoredReply } from '@/features/chat/services/sendSupport'
+import { consumeSessionUploads, filterReferencesForSession } from '@/features/workbench/hooks/review/useReviewContext'
+
+const FULL_CORRECTION_STORAGE_PREFIX = 'fm-full-correction-recorded:'
+const recordedFullCorrections = new Map<string, Set<string>>()
+const inFlightFullCorrections = new Map<string, Promise<void>>()
+
+/** 为同一次全片修改尝试派生稳定的 clientRequestId（重试复用同一 idempotencyKey，新轮次生成新值）。 */
+export function fullFilmCorrectionClientRequestId(idempotencyKey: string): string {
+  return `corr:${idempotencyKey}`
+}
+
+function readRecordedCorrectionSet(projectId: string): Set<string> {
+  const mem = recordedFullCorrections.get(projectId)
+  try {
+    const raw = sessionStorage.getItem(`${FULL_CORRECTION_STORAGE_PREFIX}${projectId}`)
+    if (!raw) return mem ? new Set(mem) : new Set()
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) {
+      const merged = new Set<string>(parsed.filter((item): item is string => typeof item === 'string'))
+      if (mem) mem.forEach((id) => merged.add(id))
+      return merged
+    }
+  } catch { /* 存储不可用时退回内存 */ }
+  return mem ? new Set(mem) : new Set()
+}
+
+export function hasRecordedFullFilmCorrection(projectId: string, clientRequestId: string): boolean {
+  return readRecordedCorrectionSet(projectId).has(clientRequestId)
+}
+
+function markFullFilmCorrectionRecorded(projectId: string, clientRequestId: string): void {
+  const next = readRecordedCorrectionSet(projectId)
+  next.add(clientRequestId)
+  const trimmed = [...next].slice(-50)
+  recordedFullCorrections.set(projectId, new Set(trimmed))
+  try {
+    sessionStorage.setItem(`${FULL_CORRECTION_STORAGE_PREFIX}${projectId}`, JSON.stringify(trimmed))
+  } catch { /* 内存已记录，本页内仍可去重 */ }
+}
+
+/**
+ * 客户端去重的全片修改意见落盘（#14）：
+ * - 同一发送尝试（同一 clientRequestId）已落盘后再次重试：直接跳过，避免重复追加 corrections.md 与 review；
+ * - 同一发送尝试在途或上次响应丢失后重试：复用同一 clientRequestId 发往后端（body + Idempotency-Key + X-Client-Request-Id）；
+ * - 显式发起的新轮次（哪怕意见文案完全一致）：生成新的 clientRequestId，正常写入。
+ */
+export async function recordFullFilmCorrectionOnce(args: {
+  projectId: string
+  correctionText: string
+  clientRequestId: string
+  recordRemote: () => Promise<unknown>
+  recordLocal: () => void
+}): Promise<{ skipped: boolean; clientRequestId: string }> {
+  const { projectId, clientRequestId, recordRemote, recordLocal } = args
+  if (hasRecordedFullFilmCorrection(projectId, clientRequestId)) {
+    return { skipped: true, clientRequestId }
+  }
+  const flightKey = `${projectId}::${clientRequestId}`
+  const existingFlight = inFlightFullCorrections.get(flightKey)
+  if (existingFlight) {
+    await existingFlight
+    return { skipped: true, clientRequestId }
+  }
+  const task = (async () => {
+    await withCorrectionClientRequestId(clientRequestId, recordRemote)
+    markFullFilmCorrectionRecorded(projectId, clientRequestId)
+    recordLocal()
+  })()
+  inFlightFullCorrections.set(flightKey, task)
+  try {
+    await task
+    return { skipped: false, clientRequestId }
+  } finally {
+    if (inFlightFullCorrections.get(flightKey) === task) {
+      inFlightFullCorrections.delete(flightKey)
+    }
+  }
+}
+
+/** 仅供回归测试清理全片修改去重状态。 */
+export function clearFullFilmCorrectionStateForTest(projectId?: string): void {
+  if (projectId) {
+    recordedFullCorrections.delete(projectId)
+    for (const key of [...inFlightFullCorrections.keys()]) {
+      if (key.startsWith(`${projectId}::`)) inFlightFullCorrections.delete(key)
+    }
+    try { sessionStorage.removeItem(`${FULL_CORRECTION_STORAGE_PREFIX}${projectId}`) } catch {}
+    return
+  }
+  recordedFullCorrections.clear()
+  inFlightFullCorrections.clear()
+}
 
 /** 修改前读到的工程上下文与当前场景（由主流程统一读取一次）。 */
 export interface FilmCorrectionBase {
@@ -63,8 +155,11 @@ export async function submitFilmCorrection(
     const userPromptText = prompt
 
     /* 提前构建请求引用，确保服务端持久化明确的创作目标引用与 workflow_modify 类型标记，
-       彻底防止切回对话区时被误判为未回复的普通聊天而自动二次起流 */
+       彻底防止切回对话区时被误判为未回复的普通聊天而自动二次起流；
+       #05：按 (projectId, effectiveSid) 二次过滤上传引用，确保其他会话的未发送附件永不混入。 */
     const request = buildRequest(prompt, 'modify', constraints)
+    const scopedRequestReferences = filterReferencesForSession(request.references ?? [], projectId, effectiveSid)
+    const sentUploadIds = scopedRequestReferences.filter((ref) => ref.kind === 'upload').map((ref) => ref.id)
     const targetRef: NonNullable<ContractMessage['references']>[number] = {
       id: `ref-target-${projectId}`,
       role: 'target',
@@ -74,13 +169,14 @@ export async function submitFilmCorrection(
       label: span ? `时间段修改（${formatTenthsRange(span.start, span.end)}）` : '工作台创作修改',
       action: 'workflow_modify',
     }
-    const creationReferences: NonNullable<ContractMessage['references']> = [targetRef,...libraryReferences(request.references ?? [])] as NonNullable<ContractMessage['references']>
+    const creationReferences: NonNullable<ContractMessage['references']> = [targetRef,...libraryReferences(scopedRequestReferences)] as NonNullable<ContractMessage['references']>
 
     // 核心点 1 & 2：真实持久化写入服务端会话，解耦幂等键与任务状态，重试时复用已落库消息
-    const promptKey = JSON.stringify([effectiveSid,projectId,userPromptText,request.references,request.constraints,previewImage,baseline.scene?.version,submissionEngine,draftOnly,draftBaseline,target?.target])
+    const promptKey = JSON.stringify([effectiveSid,projectId,userPromptText,scopedRequestReferences,request.constraints,previewImage,baseline.scene?.version,submissionEngine,draftOnly,draftBaseline,target?.target])
     const isRetrySamePrompt = pendingSubmissionRef.current?.promptKey === promptKey
     let userMessageId = isRetrySamePrompt && pendingSubmissionRef.current?.userMessageId ? pendingSubmissionRef.current.userMessageId : null
     const idempotencyKey = isRetrySamePrompt && pendingSubmissionRef.current?.idempotencyKey ? pendingSubmissionRef.current.idempotencyKey : crypto.randomUUID()
+    const correctionClientRequestId = fullFilmCorrectionClientRequestId(idempotencyKey)
 
     if (!userMessageId) {
       const nextPending = {
@@ -123,15 +219,27 @@ export async function submitFilmCorrection(
 
     /* 先落盘再让 agent 改：意见写进 corrections.md 是持久依据，
        agent 下一轮（甚至换个会话）都能读到。只发对话不落盘，
-       刷新一次就没了，而用户以为已经提了。 */
+       刷新一次就没了，而用户以为已经提了。
+       #14：全片修改按每次发送尝试生成稳定 clientRequestId 并在客户端去重，
+       同一尝试失败/响应丢失后的重试不重复追加，而显式新轮次仍正常写入。 */
     if (context.initialized && !targetedCorrection) {
-      await studioHttpApi().workflowContext.recordCorrection(projectId, correctionText)
-      review.addCorrection(correctionText)
+      await recordFullFilmCorrectionOnce({
+        projectId,
+        correctionText,
+        clientRequestId: correctionClientRequestId,
+        recordRemote: () => studioHttpApi().workflowContext.recordCorrection(projectId, correctionText),
+        recordLocal: () => review.addCorrection(correctionText),
+      })
     } else if (!context.initialized) {
       await studioHttpApi().workflowContext.init(projectId, review.brief.original || prompt)
       if (!targetedCorrection && review.brief.original && review.brief.original !== prompt) {
-        await studioHttpApi().workflowContext.recordCorrection(projectId, correctionText)
-        review.addCorrection(correctionText)
+        await recordFullFilmCorrectionOnce({
+          projectId,
+          correctionText,
+          clientRequestId: correctionClientRequestId,
+          recordRemote: () => studioHttpApi().workflowContext.recordCorrection(projectId, correctionText),
+          recordLocal: () => review.addCorrection(correctionText),
+        })
       }
     }
     setNotice(targetedCorrection ? '正在提交修改请求，正在核对目标版本…' : '修改意见已记入。Agent 正在按它改工程…')
@@ -143,7 +251,7 @@ export async function submitFilmCorrection(
     /* N-FE-B（RC4/RC5）：画面引用（选帧 / 选段）不再原样 JSON 化进意图 —— 实时画面引用 id 带帧号
        （preview:scene:2:live:20067），Agent 曾把它读成目标时长。改成白话「用户指着第 N 秒这一帧」，
        并写明「不是目标时长」；精确毫秒在结构化 scope 里。其余定位引用照旧。 */
-    const allRefs = request.references ?? []
+    const allRefs = scopedRequestReferences
     const referenceBrief = previewReferencesBrief(allRefs)
     const baseIntent = [
       creationIntent(prompt, allRefs.filter((ref) => ref.kind !== 'preview'), constraints, review.keepNotes),
@@ -152,7 +260,7 @@ export async function submitFilmCorrection(
     const intent = !span && previewImage
       ? `${baseIntent}\n\n随本次请求附带的是用户选择时的完整画面；如目标包含 bbox，请按归一化坐标定位该区域，无法识别时先询问。`
       : baseIntent
-    const attemptKey = JSON.stringify([projectId, baseline.scene?.version, intent, capturedPreview.current?.id, request.references, constraints, submissionEngine,draftBaseline,target?.target])
+    const attemptKey = JSON.stringify([projectId, baseline.scene?.version, intent, capturedPreview.current?.id, scopedRequestReferences, constraints, submissionEngine,draftBaseline,target?.target])
     if (targetedCorrection && correctionAttempt.current?.key !== attemptKey) {
       correctionAttempt.current = { key: attemptKey, id: crypto.randomUUID() }
       try { sessionStorage.setItem(`fm-correction-attempt:${projectId}`, JSON.stringify(correctionAttempt.current)) } catch { /* 保留本页的重试标识 */ }
@@ -170,7 +278,7 @@ export async function submitFilmCorrection(
     let result
     try {
       result = await submitCreation({
-        projectId, intent, references:libraryReferences(request.references ?? []), previewImage,
+        projectId, intent, references:libraryReferences(scopedRequestReferences), previewImage,
         baseVersion:draftBaseline?.baseVersion ?? (targetedCorrection ? baseline.scene?.version : undefined),
         correction:targetedCorrection ? correctionText : undefined,
         requestId:currentTaskId!, sessionId:effectiveSid, userMessageId,
@@ -263,6 +371,7 @@ export async function submitFilmCorrection(
     const scopeNote = scopeDiffers(scope, result.scope) ? `；${SCOPE_MISMATCH_NOTE}，请核对改动` : ''
 
     if (result.state === 'edited') {
+      if (sentUploadIds.length > 0) consumeSessionUploads(projectId, effectiveSid, sentUploadIds)
       setAwaitingActive(false)
       setRealModifyError('')
       setNotice(`工作稿已修改，实时画面将自动更新；满意后点击出片${scopeNote}。`)
@@ -277,6 +386,7 @@ export async function submitFilmCorrection(
        渲出来的还是上一版画面，用户会误以为改动生效了。
        界面上给出「等待补充信息」，并把 agent 的问题留在对话里，同时如实记入审阅记录。 */
     if (result.state === 'awaiting_info') {
+      if (sentUploadIds.length > 0) consumeSessionUploads(projectId, effectiveSid, sentUploadIds)
       /* 按**轮次**记进共享 store：项目 + 会话 + 用户消息 id。
          拿不到 userMessageId 时不写（不猜），界面上就不显示。 */
       const recorded = recordRoundOutcome(projectId, effectiveSid, {
@@ -294,6 +404,7 @@ export async function submitFilmCorrection(
       return true
     }
 
+    if (sentUploadIds.length > 0) consumeSessionUploads(projectId, effectiveSid, sentUploadIds)
     setAwaitingActive(false)
     if (span && result.version !== null) setPendingPlayback({ version: result.version, start: span.start })
     setSelectedVisual(null); setSelectedArtifactId(null); setComparison(null)

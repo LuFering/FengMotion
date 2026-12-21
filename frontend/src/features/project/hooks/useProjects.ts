@@ -9,6 +9,25 @@ export interface NewProjectInput {
   targetDuration: number
 }
 
+/**
+ * 「新建项目」的同步互斥锁。
+ *
+ * <p>按钮 `disabled={creating}` 要等到下一次渲染才生效；两次点击落在同一次渲染里时
+ * （双击、触控板连点、侧栏与列表两个入口同时按），React state 挡不住第二个请求，
+ * 服务端就会多出一个空项目。锁必须在 `onClick` 的同步阶段就占用，所以用普通变量而不是 state。</p>
+ */
+export class CreationGate {
+  private busy = false
+  /** 同步占用；已在创建中则返回 false，调用方直接放弃这次点击。 */
+  tryAcquire(): boolean {
+    if (this.busy) return false
+    this.busy = true
+    return true
+  }
+  release(): void { this.busy = false }
+  get held(): boolean { return this.busy }
+}
+
 /** 将 API 项目数据转换为现有页面使用的字段和单位。 */
 function toProject(p: ApiProject): ProjectSummary {
   return {
@@ -21,35 +40,104 @@ function toProject(p: ApiProject): ProjectSummary {
   }
 }
 
-/** 项目元数据来自后端；工作台内容仍需单独接入。 */
-export function useProjects() {
-  const [list, setList] = useState<ProjectSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+/**
+ * 列表合并：服务端新结果在前，本地刚建、服务端还没返回的项目保留在末尾。
+ *
+ * <p>纯函数，便于回归测试直接验证「旧刷新结算不吞掉本地新建项目」。</p>
+ */
+export function mergeRefreshedProjects(server: ProjectSummary[], keepLocal: ProjectSummary[]): ProjectSummary[] {
+  if (keepLocal.length === 0) return server
+  const present = new Set(server.map((p) => p.id))
+  return [...server, ...keepLocal.filter((p) => !present.has(p.id))]
+}
 
-  const refresh = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+/** 列表状态的变化；`subscribe` 在每次变化后收到新状态。 */
+export interface ProjectsState { list: ProjectSummary[]; loading: boolean; error: string | null }
+
+/**
+ * 项目列表的竞态安全核心（不依赖 React，便于回归测试）。
+ *
+ * <p>两条规则：
+ * <ul>
+ *   <li>`refreshGen` 单调递增：只有最后一次发起的刷新有权写列表 / 错误 / loading。
+ *       慢的旧请求晚到时直接丢弃 —— 否则它会用过期结果覆盖新结果。</li>
+ *   <li>本地新建项目（`rememberCreated`）在服务端某次成功刷新承认它之前一直保留，
+ *       所以任何刷新结算都不会把刚建的项目从列表里抹掉。</li>
+ * </ul></p>
+ */
+export class ProjectListStore {
+  private state: ProjectsState = { list: [], loading: true, error: null }
+  private listeners = new Set<(s: ProjectsState) => void>()
+  private refreshGen = 0
+  private localCreated = new Map<string, ProjectSummary>()
+  private readonly deps: { list: (cursor?: string) => Promise<{ items: ApiProject[]; nextCursor?: string | null }> }
+
+  constructor(deps: { list: (cursor?: string) => Promise<{ items: ApiProject[]; nextCursor?: string | null }> }) {
+    this.deps = deps
+  }
+
+  getState = (): ProjectsState => this.state
+  subscribe = (fn: (s: ProjectsState) => void): (() => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
+  private commit(patch: Partial<ProjectsState>) {
+    this.state = { ...this.state, ...patch }
+    for (const fn of this.listeners) fn(this.state)
+  }
+
+  /** 发起一次刷新；返回的 Promise 在这次刷新结算（或因过期被丢弃）后完成。 */
+  refresh = async (): Promise<void> => {
+    this.refreshGen += 1
+    const gen = this.refreshGen
+    this.commit({ loading: true, error: null })
     try {
       const items: ApiProject[] = []
       const seen = new Set<string>()
       let cursor: string | undefined
       do {
-        const page = await studioHttpApi().projects.list({ limit: 200, cursor })
-        items.push(...page.items)
+        const page = await this.deps.list(cursor)
         if (page.nextCursor && seen.has(page.nextCursor)) throw new Error('项目分页游标重复')
+        items.push(...page.items)
         if (page.nextCursor) seen.add(page.nextCursor)
         cursor = page.nextCursor ?? undefined
       } while (cursor)
-      setList(items.map(toProject))
+      // 过期响应：用户在等待期间又点了一次刷新，这次结果不再作数。
+      if (gen !== this.refreshGen) return
+      const serverList = items.map(toProject)
+      const kept = [...this.localCreated.values()].filter((p) => !serverList.some((s) => s.id === p.id))
+      for (const p of kept) this.localCreated.set(p.id, p)
+      for (const s of serverList) this.localCreated.delete(s.id)
+      this.commit({ list: mergeRefreshedProjects(serverList, kept), loading: false })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '无法加载项目')
-    } finally {
-      setLoading(false)
+      // 过期的失败同样作废：不能让旧请求的错误盖掉新请求的成功。
+      if (gen !== this.refreshGen) return
+      this.commit({ error: cause instanceof Error ? cause.message : '无法加载项目', loading: false })
     }
-  }, [])
+  }
 
-  useEffect(() => { void refresh() }, [refresh])
+  /** 本地新建 / 更新单个项目：置顶并入列，且标记为「服务端尚未承认」。 */
+  rememberCreated = (result: ProjectSummary) => {
+    this.localCreated.set(result.id, result)
+    this.commit({ list: [result, ...this.state.list.filter((p) => p.id !== result.id)] })
+  }
+  replace = (result: ProjectSummary) => {
+    this.commit({ list: this.state.list.map((p) => (p.id === result.id ? result : p)) })
+  }
+  remove = (id: string) => {
+    this.localCreated.delete(id)
+    this.commit({ list: this.state.list.filter((p) => p.id !== id) })
+  }
+}
+
+/** 项目元数据来自后端；工作台内容仍需单独接入。 */
+export function useProjects() {
+  // 惰性初始化：每个组件实例一个 store，不在渲染期读写 ref。
+  const [store] = useState(() => new ProjectListStore({ list: (cursor) => studioHttpApi().projects.list({ limit: 200, cursor }) }))
+  const [state, setState] = useState<ProjectsState>(store.getState())
+  useEffect(() => store.subscribe(setState), [store])
+
+  useEffect(() => { void store.refresh() }, [store])
+
+  const { list, loading, error } = state
+  const refresh = useCallback(() => store.refresh(), [store])
 
   const create = useCallback(async (input: NewProjectInput) => {
     const project = await studioHttpApi().projects.create({
@@ -57,9 +145,9 @@ export function useProjects() {
       targetDurationMs: input.targetDuration * 1000,
     })
     const result = toProject(project)
-    setList((current) => [result, ...current.filter((p) => p.id !== result.id)])
+    store.rememberCreated(result)
     return result
-  }, [])
+  }, [store])
 
   /**
    * 左栏「新建项目」：建一个空项目，建完在行内改名。
@@ -68,15 +156,19 @@ export function useProjects() {
    * 于是第二次新建必然撞上第一次的目录，报「项目目录已存在」。
    * 后端现在也会自动避让重名，但名字本身唯一更好 ——
    * 用户看到的行内名不会出现两个一模一样的「未命名项目」。
+   *
+   * <p>`onCreated` 在项目落库后、返回前立即回调：调用方（App）据此记住 projectId，
+   * 后续建会话失败时重试复用同一个项目，而不是再建一个。</p>
    */
-  const createBlank = useCallback(async (name?: string) => {
+  const createBlank = useCallback(async (name?: string, onCreated?: (id: string) => void) => {
     const project = await studioHttpApi().projects.create({
       name: name?.trim() || `未命名项目-${Date.now()}`,
     })
     const result = toProject(project)
-    setList((current) => [result, ...current.filter((p) => p.id !== result.id)])
+    store.rememberCreated(result)
+    onCreated?.(result.id)
     return result
-  }, [])
+  }, [store])
 
   const rename = useCallback(async (id: string, name: string) => {
     const trimmed = name.trim()
@@ -84,8 +176,8 @@ export function useProjects() {
     const current = await studioHttpApi().projects.get(id)
     if (current.name === trimmed) return
     const updated = await studioHttpApi().projects.update(id, { name: trimmed }, current.etag)
-    setList((items) => items.map((p) => p.id === id ? toProject(updated) : p))
-  }, [])
+    store.replace(toProject(updated))
+  }, [store])
 
   /**
    * 归档项目：移出列表，目录与成片仍留在磁盘上。
@@ -95,8 +187,8 @@ export function useProjects() {
    */
   const archive = useCallback(async (id: string) => {
     await studioHttpApi().projects.remove(id)
-    setList((items) => items.filter((p) => p.id !== id))
-  }, [])
+    store.remove(id)
+  }, [store])
 
   /**
    * 物理删除项目：项目目录与从属数据真的被删掉，不可撤销。
@@ -107,10 +199,57 @@ export function useProjects() {
    */
   const purge = useCallback(async (id: string) => {
     await studioHttpApi().projects.purge(id)
-    setList((items) => items.filter((p) => p.id !== id))
-  }, [])
+    store.remove(id)
+  }, [store])
 
   return { list, loading, error, refresh, create, createBlank, rename, archive, purge }
+}
+
+/** 侧栏 / 列表「新建项目」共用的会话创建结果。 */
+export interface CreationFlowResult { projectId: string; sessionId: string }
+
+/**
+ * 「新建项目 → 建会话」的可重试编排（纯函数，不依赖 React）。
+ *
+ * <p>规则：
+ * <ul>
+ *   <li>项目建成功、会话失败时，`pendingProjectId` 必须被记住并抛出 —— 下次调用复用它，
+ *       不再建第二个项目（#12）。</li>
+ *   <li>`isStale()` 返回 true 表示用户在等待期间已切走（去了别的视图 / 别的项目），
+ *       这时不再做导航，但项目与会话照常建好，留在列表里（#24）。</li>
+ * </ul></p>
+ */
+export async function runCreationFlow(args: {
+  pendingProjectId: string | null
+  setPendingProjectId: (id: string | null) => void
+  createProject: (onCreated: (id: string) => void) => Promise<{ id: string }>
+  createSession: (projectId: string) => Promise<{ session?: { id: string } | null; error?: string | null }>
+  /** 创建期间用户是否已经切走；true = 放弃导航。 */
+  isStale: () => boolean
+  /** 仅在未过期时执行（进入工作台）。 */
+  navigate: (result: CreationFlowResult) => void
+}): Promise<{ result: CreationFlowResult; navigated: boolean }> {
+  const { pendingProjectId, setPendingProjectId, createProject, createSession, isStale, navigate } = args
+  let projectId = pendingProjectId
+  if (!projectId) {
+    const p = await createProject((id) => { setPendingProjectId(id) })
+    projectId = p.id
+  }
+  let sessionId: string
+  try {
+    const result = await createSession(projectId)
+    if (!result.session || result.error) throw new Error(result.error ?? '会话创建失败')
+    sessionId = result.session.id
+  } catch (e) {
+    // 项目已建好，留在 pending 供下次重试；不要再建一个。
+    setPendingProjectId(projectId)
+    throw e
+  }
+  setPendingProjectId(null)
+  const result = { projectId, sessionId }
+  const navigated = !isStale()
+  if (navigated) navigate(result)
+  return { result, navigated }
 }
 
 /** 目录名：中文也能用（去掉文件系统不认的字符，空格变 -） */

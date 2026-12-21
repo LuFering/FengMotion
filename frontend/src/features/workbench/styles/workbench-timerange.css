@@ -41,7 +41,7 @@
 /* 选段模式开着时图标持续点亮：否则用户不知道画面为什么突然响应拖动。 */
 .wb-tr-trigger[data-active] {
   background: color-mix(in srgb, var(--acc) 16%, transparent);
-  color: var(--acc, #3b8cf8);
+  color: var(--acc-fg, var(--acc));
 }
 
 .wb-tr-trigger:disabled {
@@ -49,8 +49,10 @@
   cursor: not-allowed;
 }
 
-.wb-tr-trigger:focus-visible {
-  outline: 2px solid var(--acc, #3b8cf8);
+/* 同时覆盖工作台对所有按钮设置的焦点环。 */
+.wb-tr-trigger:focus-visible,
+#pane-flow .wb-a2.wb-studio .wb-tr-trigger:focus-visible {
+  outline: 2px solid var(--acc-fg, var(--acc));
   outline-offset: 2px;
 }
 

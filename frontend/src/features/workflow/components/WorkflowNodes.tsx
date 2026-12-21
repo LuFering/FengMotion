@@ -1,7 +1,6 @@
 import { memo, useState } from 'react'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { CheckCircle, File01, Film01, Image01, Flag01, Package, Scan, Star01 } from '@untitledui/icons'
 import { Handle, Position } from '@xyflow/react'
 import { ARTIFACT_KIND_MAP, WF_PORT_COLORS, defForNode, type WfPortType } from '@/features/workflow/model/workflowTemplates'
 import { BUILTIN_ASSETS } from '@/features/assets/model/myAssets'
@@ -46,8 +45,8 @@ export function Ports({ node }: { node: { type: string; params: Record<string, u
 }
 
 export function NodeMark({ type }: { type: string }) {
-  const Icon = type === 'prompt' || type === 'artifact' ? File01 : type === 'refs' ? Image01 : type === 'create' ? Film01 : type === 'review' ? Scan : type === 'capability' ? Package : type === 'delivery' ? CheckCircle : type === 'gate' ? Flag01 : Star01
-  return <span className="wfn-mark" data-kind={type} data-cat={nodeCategory(type)}><Icon size={14} /></span>
+  const icon = type === 'prompt' || type === 'artifact' ? SemIcons.file : type === 'refs' ? SemIcons.image : type === 'create' ? SemIcons.film : type === 'review' ? SemIcons.scan : type === 'capability' ? SemIcons.package : type === 'delivery' ? SemIcons.success : type === 'gate' ? SemIcons.flag : SemIcons.star
+  return <span className="wfn-mark" data-kind={type} data-cat={nodeCategory(type)}><UiIcon icon={icon} size="sm" /></span>
 }
 
 const STATE_TEXT: Partial<Record<FmNodeData['status'], string>> = {

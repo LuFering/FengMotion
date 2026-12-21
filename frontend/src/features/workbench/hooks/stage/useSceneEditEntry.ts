@@ -5,7 +5,7 @@ import { resolveDirectEditTarget, documentContentFingerprint, evaluateDirectEdit
 import { readDocuments } from '@/features/scene-editor/services/sceneEditorService'
 import { readEditorRenders } from '@/features/scene-editor/services/sceneRender'
 import { FILM_FPS } from '@/demo/timeline'
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/useTimelineManifest'
 import { useVisualSelection } from '@/features/workbench/hooks/stage/useVisualSelection'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
@@ -34,9 +34,6 @@ export interface UseSceneEditEntryArgs {
   setSelectedArtifactId: React.Dispatch<React.SetStateAction<string | null>>
   setSelectedId: React.Dispatch<React.SetStateAction<string>>
   setSideTab: React.Dispatch<React.SetStateAction<SideTab>>
-  setSwitchOpen: ReturnType<typeof useVisualSelection>['setSwitchOpen']
-  switchOpen: ReturnType<typeof useVisualSelection>['switchOpen']
-  switchRef: ReturnType<typeof useVisualSelection>['switchRef']
   totalFrames: ReturnType<typeof useVisualSelection>['totalFrames']
   viewedPreview: ReturnType<typeof useVisualSelection>['viewedPreview']
 }
@@ -45,7 +42,7 @@ export interface UseSceneEditEntryArgs {
  * 场景选择与直接编辑的进出：选中场景时跳到有画面的代表帧，进入编辑前重新核对画面对应的场景文档，
  * 退出后让文档与画面的一致性重新判定。另管项目切换菜单的点外与 Esc 收起。
  */
-export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSideTab, setSwitchOpen, switchOpen, switchRef, totalFrames, viewedPreview }: UseSceneEditEntryArgs) {
+export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSideTab, totalFrames, viewedPreview }: UseSceneEditEntryArgs) {
   /* 进入编辑前控制台是否打开：编辑态需要控制台承载编辑页签，返回时按它还原。
      否则窄窗（控制台是浮在画面上的抽屉，默认收起）从编辑器回来后抽屉会一直盖住画面。 */
   const panelBeforeEdit = useRef<boolean | null>(null)
@@ -129,18 +126,5 @@ export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, p
     const clip = [...ACTIVE_SCENES].reverse().find((item) => next / FILM_FPS >= item.start)
     if (clip) setSelectedId(clip.id)
   }
-  useEffect(() => {
-    if (!switchOpen) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (!switchRef.current?.contains(event.target as Node)) setSwitchOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setSwitchOpen(false) }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [switchOpen])
   return { openEdit, closeEdit, selectScene }
 }

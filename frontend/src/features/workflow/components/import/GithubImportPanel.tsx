@@ -14,6 +14,15 @@ import { listSkills, type AvailableSkill } from '@/api/skills'
 type View = { kind: 'import' } | { kind: 'package'; id: string } | { kind: 'preset'; id: string }
 
 /**
+ * 关闭面板会不会丢工作（#18）：生成预设草稿进行中，或停在「审阅预设草稿」步骤（草稿可能已改未保存）。
+ * 纯函数，便于单测；不读 DOM、不碰网络。active 预设已启用，审阅它不会丢东西，不算风险。
+ */
+export function importLeaveRisk(view: View, generating: boolean, presetDraft: boolean): boolean {
+  if (generating) return true
+  return view.kind === 'preset' && presetDraft
+}
+
+/**
  * 从 GitHub 导入：地址 → 清点 → 生成 → 审阅 → 启用，五步在一个面板里走完。
  * 左栏是已导入的 Skill 包，各自生成的预设挂在包下面；启用后可以直接用它新建工作流。
  */
@@ -35,7 +44,19 @@ export function GithubImportPanel(props: {
   const [presetListError, setPresetListError] = useState('')
   const [notice, setNotice] = useState('')
   const [deleting, setDeleting] = useState<string | null>(null)
+  /** 关闭前确认：有正在进行的导入 / 生成，或停在未保存的预设草稿审阅时，不静默关掉丢工作 */
+  const [confirmClose, setConfirmClose] = useState(false)
+  /** 子步骤上报的「进行中」：地址步的下载清点、审阅步的保存 / 启用 / 归档 */
+  const [addressBusy, setAddressBusy] = useState(false)
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const [reviewDirty, setReviewDirty] = useState(false)
   const dialog = useRef<HTMLDivElement>(null)
+  /* 子步骤状态回调：引用稳定，避免子组件每次父渲染都重跑上报 effect */
+  const onReviewState = useCallback((next: { dirty: boolean; busy: boolean }) => {
+    setReviewDirty(next.dirty)
+    setReviewBusy(next.busy)
+  }, [])
+  const onAddressBusy = useCallback((busy: boolean) => setAddressBusy(busy), [])
 
   const refresh = useCallback(async () => {
     try {
@@ -113,18 +134,35 @@ export function GithubImportPanel(props: {
     onCancelled: () => setNotice('已取消生成'),
   })
 
-  /* Esc 关闭；焦点留在面板里 */
+  /* Esc 关闭；焦点留在面板里。有关闭风险时先内联确认，不直接关。 */
+  const leaveRisk = importLeaveRisk(
+    view,
+    Boolean(generation.generating) || addressBusy || reviewBusy,
+    view.kind === 'preset' && presetOf?.status === 'draft' && reviewDirty,
+  )
+  const requestClose = useCallback(() => {
+    if (leaveRisk) { setConfirmClose(true); return }
+    onClose()
+  }, [leaveRisk, onClose])
   useEffect(() => {
     if (!open) return
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose() }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      /* 输入法组合中（中文 / 日文候选）的 Esc 是在取消候选，不是关面板 */
+      if (e.isComposing || e.keyCode === 229) return
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return
+      requestClose()
+    }
     window.addEventListener('keydown', onKey)
     dialog.current?.focus()
     return () => {
       window.removeEventListener('keydown', onKey)
       if (origin?.isConnected) origin.focus()
     }
-  }, [open, onClose])
+  }, [open, requestClose])
+  /* 风险解除（生成结束 / 草稿保存或启用）后确认条自动失效：渲染时派生，不在 effect 里 setState */
+  const showConfirmClose = confirmClose && leaveRisk
 
   const step: ImportStep = useMemo(() => {
     if (view.kind === 'import') return 0
@@ -159,8 +197,17 @@ export function GithubImportPanel(props: {
   )
 
   return (
-    <div className="gi-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="gi-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose() }}>
       <div className="gi-dialog" role="dialog" aria-modal="true" aria-labelledby="gi-title" tabIndex={-1} ref={dialog}>
+        {showConfirmClose && (
+          <div className="gi-alert" data-tone="warn" role="alertdialog" aria-label="关闭确认">
+            <p>导入或配置尚未完成，确认放弃并关闭？</p>
+            <div className="gi-rail-confirm">
+              <button type="button" className="wf-secondary sm" onClick={() => { setConfirmClose(false); onClose() }}>确认关闭</button>
+              <button type="button" className="wf-primary sm" onClick={() => { setConfirmClose(false); dialog.current?.focus() }}>继续编辑</button>
+            </div>
+          </div>
+        )}
         <header className="gi-top">
           <h2 id="gi-title">从 GitHub 导入</h2>
           <ol className="gi-stepper" aria-label="导入进度">
@@ -178,7 +225,7 @@ export function GithubImportPanel(props: {
               )
             })}
           </ol>
-          <button type="button" className="wf-icon" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></button>
+          <button type="button" className="wf-icon" aria-label="关闭" onClick={requestClose}><UiIcon icon={SemIcons.close} size="md" /></button>
         </header>
 
         <div className="gi-body">
@@ -245,7 +292,7 @@ export function GithubImportPanel(props: {
                 <button type="button" className="wf-secondary sm" onClick={() => void refresh()}>重试读取预设</button>
               </div>}
               {view.kind === 'import' && (
-                <ImportAddressStep onImported={(res) => {
+                <ImportAddressStep onBusyChange={onAddressBusy} onImported={(res) => {
                   setDetails((prev) => ({ ...prev, [res.skillPackage.id]: res.skillPackage }))
                   setView({ kind: 'package', id: res.skillPackage.id })
                   /* 导入即可用（契约 skills.md §1）：包里的每个 SKILL.md 立刻进技能清单，不必先生成视频类型 */
@@ -298,6 +345,7 @@ export function GithubImportPanel(props: {
                         setNotice('预设已归档')
                         onPresetsChanged?.()
                       }}
+                      onStateChange={onReviewState}
                       onUse={onUsePreset}
                     />
                   </>

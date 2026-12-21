@@ -1,5 +1,5 @@
 import type { CreationScope } from '@/api/workflowContext'
-import type { AgentReference } from '@/api/studioApi'
+import type { AgentReference, PreviewSource } from '@/api/studioApi'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { TimeSpan } from '@/features/workbench/model/timeRange'
 import type { TargetSnapshot } from '@/features/chat/model/draft/draftTypes'
@@ -12,6 +12,160 @@ export type ExecutableLocalTargetResult =
   | { status: 'unsupported_target'; target: AgentReference; reason: string }
   | { status: 'none' }
 
+/** 持久化在草稿目标快照里的片段身份（#08：跨刷新还原 clip: 引用并核验轨道/片段/版本指纹）。 */
+export interface SavedClipIdentity {
+  clipId: string
+  trackId: string
+  clipLabel: string
+  trackName?: string
+  clipName?: string
+  visualId: string
+  version: number | null
+  sourceHash: string | null
+}
+
+export interface ClipManifestLike {
+  sourceHash?: string | null
+  tracks?: Array<{
+    id: string
+    name?: string
+    clips: Array<{ id: string; name?: string; start: number; duration: number }>
+  }>
+}
+
+/** 生成与现有时间线评估器完全一致的 clip: 目标引用 ID。 */
+export function buildClipTargetId(visualId: string, trackId: string, clipId: string): string {
+  return `clip:${JSON.stringify([visualId, trackId, clipId])}`
+}
+
+/** 判断草稿目标快照是否代表一个局部修改目标（区别于显式整片修改或无快照）。 */
+export function isLocalTargetSnapshot(snapshot: TargetSnapshot | null | undefined): boolean {
+  if (!snapshot) return false
+  if (snapshot.scope !== 'project') return true
+  if (snapshot.rangeSpan || snapshot.bbox) return true
+  return Boolean(snapshot.references?.some((r) => r.role === 'target' && r.kind !== 'project'))
+}
+
+/** 从目标快照里读取已持久化的片段身份（优先读显式 clipIdentity，兼容解析 clip: 引用 ID）。 */
+export function extractSavedClipIdentity(snapshot: TargetSnapshot | null | undefined): SavedClipIdentity | null {
+  if (!snapshot?.references?.length) return null
+  const targetRef = snapshot.references.find((r) => r.role === 'target' && r.kind !== 'project')
+  if (!targetRef) return null
+  const meta = targetRef.clipIdentity as Partial<SavedClipIdentity> | undefined
+  if (meta && typeof meta.clipId === 'string' && typeof meta.trackId === 'string' && meta.clipId && meta.trackId) {
+    const visualId = typeof meta.visualId === 'string' && meta.visualId
+      ? meta.visualId
+      : (typeof targetRef.source?.visualId === 'string' ? targetRef.source.visualId : '')
+    if (!visualId) return null
+    return {
+      clipId: meta.clipId,
+      trackId: meta.trackId,
+      clipLabel: typeof meta.clipLabel === 'string' && meta.clipLabel ? meta.clipLabel : (targetRef.label || snapshot.label || meta.clipName || meta.clipId),
+      ...(typeof meta.trackName === 'string' ? { trackName: meta.trackName } : {}),
+      ...(typeof meta.clipName === 'string' ? { clipName: meta.clipName } : {}),
+      visualId,
+      version: typeof meta.version === 'number' ? meta.version : (snapshot.version ?? null),
+      sourceHash: typeof meta.sourceHash === 'string' && meta.sourceHash ? meta.sourceHash : null,
+    }
+  }
+  if (typeof targetRef.id === 'string' && targetRef.id.startsWith('clip:')) {
+    try {
+      const parsed = JSON.parse(targetRef.id.slice('clip:'.length))
+      if (Array.isArray(parsed) && parsed.length === 3 && parsed.every((item) => typeof item === 'string' && item.length > 0)) {
+        const [visualId, trackId, clipId] = parsed as [string, string, string]
+        return {
+          clipId,
+          trackId,
+          clipLabel: targetRef.label || snapshot.label || clipId,
+          visualId,
+          version: snapshot.version ?? null,
+          sourceHash: null,
+        }
+      }
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+/** 根据草稿快照重建带 clip: 身份的 AgentReference，避免刷新后退化为普通 preview: 时间段。 */
+export function reconstructClipTargetReference(
+  snapshot: TargetSnapshot | null | undefined,
+  fallbackSource?: PreviewSource,
+): AgentReference | null {
+  const clip = extractSavedClipIdentity(snapshot)
+  if (!clip || !snapshot) return null
+  const savedRef = snapshot.references?.find((r) => r.role === 'target' && r.kind !== 'project')
+  const source = (savedRef?.source as PreviewSource | undefined) ?? fallbackSource
+  if (!source) return null
+  const start = typeof savedRef?.timeSeconds === 'number' ? savedRef.timeSeconds : snapshot.rangeSpan?.start
+  const end = typeof savedRef?.endTimeSeconds === 'number' ? savedRef.endTimeSeconds : snapshot.rangeSpan?.end
+  if (typeof start !== 'number' || typeof end !== 'number' || end <= start) return null
+  return {
+    id: buildClipTargetId(clip.visualId, clip.trackId, clip.clipId),
+    role: 'target',
+    kind: 'preview',
+    source,
+    timeSeconds: start,
+    endTimeSeconds: end,
+    label: clip.clipLabel,
+  }
+}
+
+/** 核验片段身份在当前预览版本、源码指纹与时间线清单中是否仍然有效。 */
+export function validateClipTargetInManifest(args: {
+  clip: SavedClipIdentity
+  viewedPreview: StageVisual | null
+  previewDuration: number
+  timelineManifest: ClipManifestLike | null | undefined
+  rangeSpan?: TimeSpan | null
+  currentSourceHash?: string | null
+}): { ok: true; span: TimeSpan } | { ok: false; reason: string } {
+  const { clip, viewedPreview, previewDuration, timelineManifest, rangeSpan, currentSourceHash } = args
+  if (!viewedPreview || viewedPreview.id !== clip.visualId) {
+    return { ok: false, reason: '选区所属的视频已改变或不可用，请重新在当前视频中选择片段。' }
+  }
+  if (clip.version !== null && viewedPreview.revision !== undefined && viewedPreview.revision !== clip.version) {
+    return { ok: false, reason: `所引用片段所属版本（v${clip.version}）已变化，请重新选择片段。` }
+  }
+  const activeHash = currentSourceHash ?? timelineManifest?.sourceHash ?? null
+  if (clip.sourceHash && activeHash && clip.sourceHash !== activeHash) {
+    return { ok: false, reason: '所引用片段对应的工程版本指纹已变化，请重新选择片段。' }
+  }
+  if (!timelineManifest?.tracks?.length) {
+    return { ok: false, reason: '所引用片段的轨道清单不可用，请重新选择片段。' }
+  }
+  const track = timelineManifest.tracks.find((item) => item.id === clip.trackId)
+  const foundClip = track?.clips.find((item) => item.id === clip.clipId)
+  if (!track || !foundClip) {
+    return { ok: false, reason: '所引用片段的轨道信息已变化或不可用，请重新选择片段。' }
+  }
+  const effectiveEnd = previewDuration > 0
+    ? Math.min(previewDuration, foundClip.start + foundClip.duration)
+    : foundClip.start + foundClip.duration
+  if (rangeSpan && (
+    Math.abs(foundClip.start - rangeSpan.start) >= 0.001 ||
+    Math.abs(effectiveEnd - rangeSpan.end) >= 0.001
+  )) {
+    return { ok: false, reason: '所引用片段的轨道信息已变化或不可用，请重新选择片段。' }
+  }
+  return { ok: true, span: { start: foundClip.start, end: effectiveEnd } }
+}
+
+function parseClipId(id: string): { visualId: string; trackId: string; clipId: string } | null {
+  if (!id.startsWith('clip:')) return null
+  try {
+    const parsed = JSON.parse(id.slice('clip:'.length))
+    if (Array.isArray(parsed) && parsed.length === 3 && parsed.every((item) => typeof item === 'string' && item.length > 0)) {
+      return { visualId: parsed[0], trackId: parsed[1], clipId: parsed[2] }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
 /**
  * 严格按提交能力和有效性判断目标：
  * 绝不凭 kind !== 'project' 盲目放行，杜绝把不可执行的目标滑入无范围的整片修改。
@@ -22,10 +176,41 @@ export function evaluateExecutableLocalTarget(
   capturedPreviewCurrent: { id: string; image: string } | null,
   previewDuration: number,
   timelineManifest: any,
-  persisted?: { projectId: string; snapshot: TargetSnapshot | null }
+  persisted?: { projectId: string; snapshot: TargetSnapshot | null; sourceHash?: string | null }
 ): ExecutableLocalTargetResult {
   const target = references.find((ref) => ref.role === 'target' && ref.kind !== 'project')
-  if (!target) return { status: 'none' }
+  const snapshot = persisted?.snapshot ?? null
+  const hasLocalSnap = isLocalTargetSnapshot(snapshot)
+
+  if (!target) {
+    if (hasLocalSnap && snapshot) {
+      const snapTarget = snapshot.references?.find((r) => r.role === 'target' && r.kind !== 'project') as AgentReference | undefined
+      const fallbackTarget: AgentReference = snapTarget ?? {
+        id: `missing-target:${persisted?.projectId ?? 'project'}`,
+        role: 'target',
+        kind: 'project',
+        projectId: persisted?.projectId ?? '',
+        label: snapshot.label || '局部修改目标',
+      }
+      return {
+        status: 'unsupported_target',
+        target: fallbackTarget,
+        reason: '当前局部修改目标的引用已缺失或未恢复，请重新在画面或时间线中选择目标；若需修改整片，请先切换为整片修改。',
+      }
+    }
+    return { status: 'none' }
+  }
+
+  if (hasLocalSnap && snapshot) {
+    const snapTarget = snapshot.references?.find((r) => r.role === 'target' && r.kind !== 'project')
+    if (snapTarget && snapTarget.id !== target.id) {
+      return {
+        status: 'unsupported_target',
+        target,
+        reason: '当前局部修改目标与草稿快照不一致，请重新选择目标后再提交。',
+      }
+    }
+  }
 
   // 1. 检查是否为画面单帧/框选区域修改
   if (target.kind === 'preview' && target.endTimeSeconds === undefined && (target.timeSeconds !== undefined || target.bbox || target.id.endsWith(':image:'))) {
@@ -40,19 +225,35 @@ export function evaluateExecutableLocalTarget(
     return { status: 'valid_frame', target, image: capturedPreviewCurrent.image }
   }
 
-  // 2. 检查是否为时间选区修改
+  // 2. 检查是否为时间选区或轨道片段修改
   if (target.kind === 'preview' && typeof target.timeSeconds === 'number' && typeof target.endTimeSeconds === 'number' && target.endTimeSeconds > target.timeSeconds) {
     if (!viewedPreview || target.source?.visualId !== viewedPreview.id) {
       return { status: 'unsupported_target', target, reason: '选区所属的视频已改变或不可用，请重新在当前视频中选择时间范围。' }
     }
-    if (target.id.startsWith('clip:')) {
-      const clipStillMatches = timelineManifest?.tracks?.some((track: any) => track.clips.some((clip: any) =>
-        target.id === `clip:${JSON.stringify([viewedPreview.id, track.id, clip.id])}` &&
-        Math.abs(clip.start - target.timeSeconds!) < 0.001 &&
-        Math.abs(Math.min(previewDuration, clip.start + clip.duration) - target.endTimeSeconds!) < 0.001,
-      ))
-      if (!clipStillMatches) {
-        return { status: 'unsupported_target', target, reason: '所引用片段的轨道信息已变化或不可用，请重新选择片段。' }
+    const savedClip = extractSavedClipIdentity(snapshot)
+    if (savedClip || target.id.startsWith('clip:')) {
+      const parsed = parseClipId(target.id)
+      const clipIdentity: SavedClipIdentity | null = savedClip ?? (parsed ? {
+        clipId: parsed.clipId,
+        trackId: parsed.trackId,
+        clipLabel: target.label,
+        visualId: parsed.visualId,
+        version: target.source?.revision ?? null,
+        sourceHash: null,
+      } : null)
+      if (!clipIdentity || target.id !== buildClipTargetId(clipIdentity.visualId, clipIdentity.trackId, clipIdentity.clipId)) {
+        return { status: 'unsupported_target', target, reason: '所引用片段的轨道身份不一致，请重新选择片段。' }
+      }
+      const checked = validateClipTargetInManifest({
+        clip: clipIdentity,
+        viewedPreview,
+        previewDuration,
+        timelineManifest,
+        rangeSpan: { start: target.timeSeconds, end: target.endTimeSeconds },
+        currentSourceHash: persisted?.sourceHash ?? timelineManifest?.sourceHash ?? null,
+      })
+      if (!checked.ok) {
+        return { status: 'unsupported_target', target, reason: checked.reason }
       }
     }
     return { status: 'valid_span', target, span: { start: target.timeSeconds, end: target.endTimeSeconds } }

@@ -1,9 +1,47 @@
-/* ── 4. 真实缩略帧带（高 28px，去亮色帧缝，去左侧独立标签） ── */
+/* ── 4. 真实缩略片带：左轨头（场景/主序列 或 画面/缩略片带） + 右侧圆角真实片带 ── */
 .wb-tl-ruler-film {
+  display: grid;
+  grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
+  align-items: stretch;
   flex: none;
-  height: var(--wb-tl-film-h);
-  border-bottom: 1px solid var(--line);
-  background: var(--stage-bg);
+  padding: 3px 0;
+  background: var(--wb-tl-surface);
+}
+
+.wb-tl-film-gutter {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 10px 0 4px;
+}
+
+.wb-tl-film-gutter-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.wb-tl-film-gutter-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.wb-tl-film-gutter-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 19px;
+  color: var(--tx3);
+  font-size: 10.5px;
+  line-height: 14px;
 }
 
 .wb-tl-ruler-film .wb-tl-lane,
@@ -11,15 +49,34 @@
   height: var(--wb-tl-film-h);
 }
 
+/* 轨头和画面共用两行空间，右侧只引用当前镜头。 */
+.wb-tl[data-sequence] .wb-tl-film-gutter {
+  flex-direction: row; align-items: center; justify-content: space-between; gap: 3px; padding: 0 10px 0 4px;
+}
+.wb-shot-name { min-width: 0; display: grid; gap: 2px; }
+.wb-shot-name .wb-tl-film-gutter-row { color: var(--tx2); }
+.wb-shot-name .wb-tl-film-gutter-sub { font-size: 11px; font-variant-numeric: tabular-nums; }
+.wb-tl-film-gutter .wb-use-shot {
+  flex: none; width: 25px; height: 25px; padding: 0; color: var(--tx3);
+}
+.wb-tl-film-gutter .wb-use-shot:hover { color: var(--acc-tx); background: var(--sel); }
+
+/* 缩略帧轨道：仅视频帧本身保留深色衬底，使用 inset 描边确保 0%–100% 坐标与标尺零误差对齐 */
 .wb-tl-track {
   position: relative;
   width: 100%;
   overflow: hidden;
   border: 0;
-  border-radius: 0;
-  background: var(--stage-bg);
+  border-radius: var(--fm-radius-ctl, 6px);
+  background: var(--wb-tl-film-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tx) 12%, transparent);
   cursor: crosshair;
   touch-action: none;
+}
+
+.wb-tl-track[data-has-scenes] {
+  background: var(--wb-tl-surface);
+  box-shadow: none;
 }
 
 .wb-tl-track .wb-tl-scene {
@@ -28,39 +85,75 @@
   bottom: 0;
   display: flex;
   align-items: flex-end;
-  justify-content: flex-start;
+  justify-content: space-between;
   gap: 5px;
   height: 100%;
   min-width: 0;
   overflow: hidden;
-  padding: 0 0 5px;
+  padding: 6px 7px 5px 0;
   border: 0;
-  border-right: 2px solid var(--panel);
-  border-radius: 2px;
-  background: linear-gradient(transparent 20%, rgb(0 0 0 / .64));
-  color: white;
+  border-right: 2px solid var(--wb-tl-surface);
+  border-radius: var(--fm-radius-ctl, 6px);
+  background: linear-gradient(to bottom, rgb(0 0 0 / .65), transparent 54%, rgb(0 0 0 / .54));
+  color: var(--on-media, #ffffff);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 16px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 15px;
   cursor: crosshair;
 }
 
-.wb-tl-scene span { margin-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wb-tl-scene small { font-size: 10.5px; opacity: .9; }
-.wb-tl-track .wb-tl-scene:hover { color: white; background: linear-gradient(transparent 30%, rgb(0 0 0 / .76)); }
+.wb-tl-scene span {
+  align-self: flex-start;
+  margin-left: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.wb-tl-scene b { font-weight: 550; opacity: .8; margin-right: 3px; }
+.wb-tl-scene[data-narrow] small { display: none; }
+.wb-tl-track .wb-tl-scene[aria-current] {
+  box-shadow: inset 0 0 0 2px var(--acc);
+}
+.wb-tl-track .wb-tl-scene[aria-current] b {
+  color: var(--on-media); opacity: 1; font-weight: 700;
+}
+.wb-tl-scene small {
+  flex: none;
+  font-size: 10.5px;
+  opacity: 0.88;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.wb-tl-track .wb-tl-scene:hover {
+  color: var(--on-media, #ffffff);
+  background-color: rgb(0 0 0 / .16);
+}
+
 .wb-tl-track .wb-tl-scene[aria-pressed='true'],
-.wb-tl-track .wb-tl-scene:focus-visible { box-shadow: inset 0 0 0 2px var(--acc); outline: none; }
+.wb-tl-track .wb-tl-scene:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--acc), inset 0 -4px var(--acc);
+  outline: none;
+}
+
 .wb-tl-track .wb-tl-scene[data-match],
-.wb-tl-track .wb-tl-scene[data-changed] { border-bottom: 2px solid var(--mark); }
-.wb-tl-track .wb-tl-scene[data-dim] { background-color: rgb(0 0 0 / .55); }
+.wb-tl-track .wb-tl-scene[data-changed] {
+  box-shadow: inset 0 -2px 0 var(--mark);
+}
+
+.wb-tl-track .wb-tl-scene[data-dim] {
+  background-color: rgba(0, 0, 0, 0.55);
+}
 
 .wb-tl-film-window {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  border-radius: var(--fm-radius-ctl, 6px);
   pointer-events: none;
-  opacity: 0.88;
 }
 
 .wb-tl-film-position {
@@ -84,19 +177,7 @@
   border-right: none;
 }
 
-/* ── 5. 轨道列表（行高 44px） ── */
-.wb-tl-row-track {
-  height: var(--wb-tl-row-h);
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  transition: background-color 100ms ease;
-}
-
-.wb-tl-row-track[data-active] {
-  background: color-mix(in srgb, var(--acc) 1.5%, var(--panel));
-}
-
-/* 折叠箭头：展开朝下、折叠朝右 */
+/* ── 5. 轨道通用控件（折叠箭头、图标、槽基础样式） ── */
 .wb-tl-track-fold {
   display: grid;
   place-items: center;
@@ -105,15 +186,16 @@
   height: 16px;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: 4px;
   background: transparent;
   color: var(--tx3);
   cursor: pointer;
-  transition: color 120ms ease;
+  transition: color 120ms ease, background-color 120ms ease;
 }
 
 .wb-tl-track-fold:hover {
   color: var(--tx);
+  background: var(--hover);
 }
 
 .wb-tl-fold-arrow {
@@ -125,29 +207,15 @@
   transform: rotate(90deg);
 }
 
-/* 类型图标（去掉方盒底座，直接呈现语义图标） */
 .wb-tl-track-type-icon {
   display: grid;
   place-items: center;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  color: var(--tx2);
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  color: var(--tx3);
 }
 
-.wb-tl-row-track[data-visual='text'] .wb-tl-track-type-icon {
-  color: color-mix(in srgb, var(--mark) 80%, var(--tx2));
-}
-
-.wb-tl-row-track[data-visual='video'] .wb-tl-track-type-icon {
-  color: color-mix(in srgb, var(--acc) 80%, var(--tx2));
-}
-
-.wb-tl-row-track[data-visual='background'] .wb-tl-track-type-icon {
-  color: var(--tx2);
-}
-
-/* 轨道名称：12px、中等字重、主要识别信息，统一基线 */
 .wb-tl-track-name {
   flex: 0 1 auto;
   min-width: 0;
@@ -155,14 +223,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--tx);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1;
   display: inline-flex;
   align-items: center;
 }
 
-/* 次要代号（如 V1、V2、T1）：10px、低对比度、无徽章边框与底色 */
 .wb-tl-track-code {
   flex: 0 0 auto;
   color: var(--tx3);
@@ -175,36 +242,128 @@
   align-items: center;
 }
 
-/* 单片段时不显示；多片段紧凑数字 */
-.wb-tl-track-count {
-  margin-left: auto;
-  flex: 0 0 auto;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--tx3);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 折叠态 */
-.wb-tl-row-track[data-collapsed],
-.wb-tl-row-track[data-collapsed] .wb-tl-lane {
-  height: 24px;
-}
-
-.wb-tl-row-track[data-collapsed] .wb-tl-track-name,
-.wb-tl-row-track[data-collapsed] .wb-tl-track-code {
-  display: none;
-}
-
-/* 右侧轨道槽 */
 .wb-tl-lane {
   position: relative;
   min-width: 0;
 }
 
-.wb-tl-row-track .wb-tl-lane {
-  height: var(--wb-tl-row-h);
-  background: var(--panel2);
+/* 观片时按实际时长铺满整列。展开轨道才给轨头留槽位，标尺、指针和拖选共用同一坐标。 */
+.wb-tl[data-reel] {
+  --wb-tl-gutter: 0px;
+  --wb-tl-film-h: clamp(78px, min(14cqi, 13cqh), 136px);
+  --wb-tl-head-h: 45px;
 }
+.wb-tl[data-reel] :is(.wb-tl-rows, .wb-tl-film-gutter, .wb-tl-ruler-gutter) { display: none; }
+.wb-tl[data-reel] :is(.wb-tl-ruler, .wb-tl-ruler-film > .wb-tl-lane) { grid-column: 2; }
+.wb-tl[data-reel] .wb-tl-ruler-film { padding: 5px 0 3px; }
+.wb-tl[data-reel] .wb-tl-scene {
+  align-items: flex-end; padding: 8px 10px 9px 2px; border-radius: 9px;
+  border-right: 4px solid var(--panel);
+  background: linear-gradient(transparent 32%, rgb(0 0 0 / .82));
+}
+.wb-tl[data-reel] .wb-tl-scene span { align-self: flex-end; font-weight: 550; font-size: 13px; }
+.wb-tl[data-reel] .wb-tl-scene b {
+  position: absolute; top: 9px; left: 10px; font: 550 12px/1 var(--font-mono);
+  padding: 4px 6px; background: rgb(0 0 0 / .56); border-radius: 5px; opacity: 1;
+}
+.wb-tl[data-reel] .wb-tl-scene[aria-current] b { background: var(--acc); color: var(--acc-ink); text-shadow: none; }
+.wb-tl[data-reel] .wb-tl-scene:hover { background-color: rgb(255 255 255 / .08); }
+.wb-tl[data-reel] .wb-tl-scene small { font-size: 11px; font-weight: 450; }
+.wb-tl .wb-tl-head :is(.wb-tl-layers,.wb-use-shot) {
+  color: var(--tx2); padding-inline: 6px; gap: 6px; font-size: 12px; font-weight: 450;
+}
+.wb-tl .wb-tl-head .wb-tl-layers { margin-inline-start: 4px; }
+.wb-tl .wb-tl-head .wb-tl-layers[aria-expanded=true] { color: var(--acc-tx); }
+.wb-tl .wb-tl-head :is(.wb-tl-layers,.wb-use-shot):hover { color: var(--tx); background: var(--hover); }
+.wb-tl .wb-tl-head .wb-tl-search:not(:focus-within, [data-active]) input { flex: none; width: 0; opacity: 0; }
+.wb-tl-head[data-context] :is(.wb-tl-layers, .wb-use-shot),
+.wb-tl-head:has(.wb-tl-search:is(:focus-within,[data-active])) .wb-use-shot { display: none; }
+@container (max-width: 600px) {
+  .wb-tl-head :is(.wb-tl-layers, .wb-use-shot) span { display: none; }
+  .wb-tl-head:has(.wb-tl-search:is(:focus-within,[data-active])) .wb-tl-layers { display: none; }
+}
+@container (max-width: 470px) {
+  .wb-tl-head .wb-use-shot { display: none; }
+  .wb-tl-head .wb-tl-views { gap: 1px; }
+}
+@container (height < 511px) {
+  .fw-tl-slot .wb-tl[data-reel] { --wb-tl-film-h: 60px; --wb-tl-head-h: 36px; }
+}
+
+/* 分镜和时间线使用同一片源与播放头，切换时保留标尺缩放、选区与搜索。 */
+.wb-tl[data-board] > :is(.wb-tl-workspace, .wb-tl-head, .wb-tl-pan) { display: none; }
+.wb-tl-views { display: flex; gap: 12px; flex: none; }
+.wb-tl-views button {
+  position: relative; gap: 5px; padding-inline: 2px; height: 32px;
+  font-size: 13px; font-weight: 500; color: var(--tx3);
+}
+.wb-tl-views button[aria-pressed=true] { color: var(--tx); font-weight: 650; background: transparent; }
+.wb-tl-views button[aria-pressed=true]::after {
+  content: ''; position: absolute; inset: auto 2px 0; height: 2px; border-radius: 2px; background: var(--acc);
+}
+.wb-tl-views button[aria-pressed=false]:hover { color: var(--tx); }
+@container (max-width: 730px) {
+  .wb-tl-head[data-context] .wb-tl-views button { padding-inline: 6px; }
+  .wb-tl-head[data-context] .wb-tl-views button span { display: none; }
+}
+@container (max-width: 485px) {
+  .wb-tl-head .wb-tl-views button { padding-inline: 6px; }
+  .wb-tl-head .wb-tl-views button span { display: none; }
+}
+.wb-board { min-height: 0; overflow: auto; overscroll-behavior: contain; color: var(--tx); }
+.wb-board-head, .wb-board-pages, .wb-board-caption { display: flex; align-items: center; gap: 8px; }
+.wb-board-head { height: 40px; position: sticky; top: 0; z-index: 2; background: var(--panel); }
+.wb-board-head > span, .wb-board-pages { color: var(--tx3); }
+.wb-board-pages { margin-left: auto; font-variant-numeric: tabular-nums; }
+.wb-board-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; padding: 4px 3px 8px; }
+.wb-board-cell { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.wb-board-grid .wb-board-image {
+  position: relative; overflow: hidden; aspect-ratio: 16/9; height: auto; width: 100%; padding: 0;
+  border: 0; border-radius: 8px; color: var(--on-media); background: var(--wb-tl-film-bg);
+}
+.wb-board-image canvas { width: 100%; height: 100%; object-fit: contain; }
+.wb-board-image:hover { outline: 2px solid var(--line2); outline-offset: 1px; }
+.wb-board-cell[data-current] .wb-board-image { outline: 2px solid var(--acc); outline-offset: 1px; }
+.wb-board-image .wb-board-number, .wb-board-image .wb-board-length {
+  position: absolute; padding: 1px 5px; line-height: 16px; font-size: 11px; font-variant-numeric: tabular-nums;
+  background: rgb(0 0 0 / .6); border-radius: 4px;
+}
+.wb-board-number { left: 7px; top: 7px; }
+.wb-board-cell[data-current] .wb-board-number { background: var(--acc); color: var(--on-accent); }
+.wb-board-length { right: 7px; bottom: 7px; }
+.wb-board-missing { display: none; }
+.wb-board-grid[data-failed] .wb-board-missing { display: block; position: absolute; }
+.wb-board-caption { justify-content: space-between; gap: 3px; }
+.wb-board-caption > span { min-width: 0; display: grid; }
+.wb-board-caption b { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-board-caption small { color: var(--tx3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.wb-board-caption button { font-size: 11px; gap: 4px; padding-inline: 6px; color: var(--tx2); background: var(--panel2); }
+.wb-board-caption button:hover { color: var(--acc-tx); background: var(--sel); }
+@container (max-width: 620px) { .wb-board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 730px) {
+  .wb-tl-head[data-context] .wb-tl-head-status { display: none; }
+}
+@container (max-width: 510px) {
+  .wb-tl-track .wb-tl-scene span { margin-left: 4px; }
+  .wb-tl-track .wb-tl-scene[data-narrow] { padding-right: 2px; }
+  .wb-tl-track .wb-tl-scene[data-narrow] b { display: none; }
+}
+
+/* 无主序列时，原话和区间用列表呈现，避免暗示存在可编辑的镜头。 */
+.wb-tl-comments {
+  position: relative; z-index: 7; display: grid; grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
+  align-items: baseline; border-bottom: 1px solid var(--line); background: var(--panel); padding-block: 3px;
+}
+.wb-tl-comments > span { display: flex; gap: 6px; align-items: center; padding-left: 4px; font-size: 11.5px; }
+.wb-tl-comments .wb-tl-comment, .wb-board-notes button {
+  width: 100%; justify-content: flex-start; padding-inline: 5px; gap: 7px; color: var(--tx2);
+  font-size: 12px; font-weight: 450; text-align: left;
+}
+.wb-tl-comment b { font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 550; color: var(--acc-fg, var(--acc)); }
+.wb-tl-comment span, .wb-board-notes button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-tl-comment svg { margin-left: auto; }
+.wb-board-notes { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); padding-block: 4px; }
+.wb-board-notes button { height: 30px; padding-inline: 5px; gap: 9px; }
+.wb-board-notes button > :first-child, .wb-board-notes b { color: var(--acc-fg, var(--acc)); }
+.wb-board-notes b { font-size: 11.5px; font-variant-numeric: tabular-nums; font-weight: 550; }
+.wb-board-notes button svg:last-child { margin-left: auto; }

@@ -34,7 +34,7 @@ export interface ComposeContextBarProps {
 }
 
 /** 输入框上方只展示发送目标与意图；引用管理在输入框内的工具行。 */
-export function ComposeContextBar({ onClearRange, onResetScope, onRestoreVersion, onViewLead, preview, projectId, projectVersion, projectVersionNumber, references, sessionDraft, locked = false }: ComposeContextBarProps) {
+export function ComposeContextBar({ onLocateReference, onClearRange, onResetScope, onRestoreVersion, onViewLead, preview, projectId, projectVersion, projectVersionNumber, references, sessionDraft, locked = false }: ComposeContextBarProps) {
   return (
     <div className="wb-compose-context" data-locked={locked || undefined}>
       {/* 仅锁定目标操作，引用列表继续保留滚轮、键盘滚动和读屏访问。 */}
@@ -61,6 +61,10 @@ export function ComposeContextBar({ onClearRange, onResetScope, onRestoreVersion
         onResetScope={onResetScope}
         onRestoreVersion={onRestoreVersion}
         onViewLead={onViewLead}
+        onLocateFrame={references.some((ref) => ref.role === 'target' && ref.kind === 'preview') ? (id) => {
+          const target = references.find((ref) => ref.id === id && ref.kind === 'preview')
+          if (target) onLocateReference(target)
+        } : undefined}
         onRemoveTarget={() => {
           sessionDraft.updateDraft({ targetSnapshot: null })
           onClearRange?.()

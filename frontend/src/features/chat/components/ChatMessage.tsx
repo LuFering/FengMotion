@@ -17,7 +17,6 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { ThumbsDown, ThumbsUp, VolumeMax, VolumeMin } from '@untitledui/icons'
 import { motion, useReducedMotion } from 'motion/react'
 import { MarkdownText } from './MarkdownText'
 import { FileKindIcon } from './FileKindIcon'
@@ -272,7 +271,7 @@ export function MessageActions({
           </ActionButton>
 
           <ActionButton label={speaking ? '停止朗读' : '朗读这条回复'} onClick={toggleSpeech}>
-            {speaking ? <UiIcon icon={VolumeMin} size="sm" /> : <UiIcon icon={VolumeMax} size="sm" />}
+            {speaking ? <UiIcon icon={SemIcons.volumeLow} size="sm" /> : <UiIcon icon={SemIcons.volume} size="sm" />}
           </ActionButton>
         </>
       ) : null}
@@ -285,13 +284,13 @@ export function MessageActions({
             label={voted === 'up' ? '已标记为好' : '这条回复有用'}
             onClick={() => { setVoted('up'); onFeedback('up') }}
           >
-            <UiIcon icon={ThumbsUp} size="sm" className={voted === 'up' ? 'cm-voted' : undefined} />
+            <UiIcon icon={SemIcons.thumbsUp} size="sm" className={voted === 'up' ? 'cm-voted' : undefined} />
           </ActionButton>
           <ActionButton
             label={voted === 'down' ? '已标记为差' : '这条回复没用'}
             onClick={() => { setVoted('down'); onFeedback('down') }}
           >
-            <UiIcon icon={ThumbsDown} size="sm" className={voted === 'down' ? 'cm-voted' : undefined} />
+            <UiIcon icon={SemIcons.thumbsDown} size="sm" className={voted === 'down' ? 'cm-voted' : undefined} />
           </ActionButton>
         </>
       ) : null}

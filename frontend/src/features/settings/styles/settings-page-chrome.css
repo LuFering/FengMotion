@@ -1,4 +1,88 @@
-/* 设置：页头、工具条与字阶收口。
-   原在 src/styles/interface-polish.css（跨页补丁），2026-11-24 按页拆回，只搬家、不改值。
-   由页面入口组件第一个导入，保持原来的层叠顺序（先于本页其它样式）。 */
-.set-refined .set-section-heading p { line-height:1.7; }
+/* 设置：页头、工具条、分区标题与全屏画布铬层收口。
+   由页面入口组件第一个导入，配合 settings-refined.css 承载 Warm Folio 纸本卡片结构。 */
+.set-refined .set-section-heading p { line-height: 1.7; }
+
+.set-fullscreen.set-refined .set-dlg-head {
+  height: 50px;
+  min-height: 50px;
+  padding: 0 20px;
+  gap: 10px;
+  background: var(--surf);
+  border-bottom: 1px solid var(--fm-divider, var(--line));
+}
+
+.set-fullscreen .set-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line2, var(--line));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease),
+              border-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease);
+}
+.set-fullscreen .set-back-btn:hover {
+  background: var(--hm-hover, color-mix(in srgb, var(--fg) 6%, transparent));
+}
+
+.set-fullscreen .set-head-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--fm-divider, var(--line));
+  margin: 0 2px;
+}
+
+.set-fullscreen .set-sec-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--fm-divider, var(--line));
+}
+.set-fullscreen .set-sec-heading-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.set-fullscreen .set-sec-heading-ic {
+  flex: none;
+  color: var(--acc-fg, var(--acc));
+}
+html[data-theme='dark'] .set-fullscreen .set-sec-heading-ic {
+  color: var(--acc-tx, var(--acc));
+}
+.set-fullscreen .set-sec-heading h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -.015em;
+  color: var(--fg);
+}
+.set-fullscreen .set-sec-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--fm-divider, var(--line));
+  border-radius: 999px;
+  background: var(--surf);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dim);
+}
+html[data-theme='tactile'] .set-fullscreen .set-sec-badge {
+  background: var(--soft);
+  border-color: color-mix(in srgb, var(--acc) 22%, transparent);
+  color: var(--acc-tx, var(--acc-fg));
+}

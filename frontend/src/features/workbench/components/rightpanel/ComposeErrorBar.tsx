@@ -22,7 +22,7 @@ export function ComposeErrorBar({ adjustPendingConfirm, canConfirmWholeProject, 
           确认整片修改
         </button>
       )}
-      <button type="button" onClick={onClearRealModifyError} title="关闭"><UiIcon icon={SemIcons.close} className="size-3" /></button>
+      <button type="button" onClick={onClearRealModifyError} title="关闭" aria-label="关闭"><UiIcon icon={SemIcons.close} size="xs" /></button>
     </div>
   )
 }

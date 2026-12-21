@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { useRef, useEffect, useState, useCallback } from 'react'
-import type { FilmProjectState } from '@/api/workflowContext'
+import type { CreationState, FilmProjectState } from '@/api/workflowContext'
 import { useRoundOutcomes, recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import type { OverlayGuidesState } from '@/features/workbench/components/WorkbenchTopBar'
 import { studioHttpApi } from '@/api'
@@ -13,10 +13,28 @@ import type { WorkbenchProps } from '@/features/workbench/Workbench'
 import type { ProjectSceneState } from '@/api/taskClient'
 import type { AgentReference } from '@/api/studioApi'
 
+/**
+ * 判断异步恢复读回的 `saved.references` 是否允许写回当前工作台引用列表（#07）。
+ * 必须同时满足：属于当前激活会话、用户尚未本地编辑/选择目标、草稿中无局部目标快照，且服务端引用非空。
+ */
+export function shouldRestoreSavedReferences(args: {
+  saved: Pick<CreationState, 'sessionId' | 'references'> | null | undefined
+  boundSessionId: string | null | undefined
+  referencesEdited: boolean
+  hasLocalTargetSnapshot?: boolean
+}): boolean {
+  const { saved, boundSessionId, referencesEdited, hasLocalTargetSnapshot = false } = args
+  if (referencesEdited || hasLocalTargetSnapshot) return false
+  if (!boundSessionId || !saved?.sessionId || saved.sessionId !== boundSessionId) return false
+  return Array.isArray(saved.references) && saved.references.length > 0
+}
+
 export interface UseProjectRenderArgs {
   boundSessionId: string | null
   chat: WorkbenchProps['chat']
   editorExportTick: number
+  /** 当前草稿是否持有局部目标快照（用于防止异步恢复冲掉用户刚选的局部目标） */
+  hasLocalTargetSnapshotRef?: React.RefObject<boolean>
   notice: string
   /** 用户显式进入的沉浸全屏；控制台收起（含窄窗自动收起）不算全屏 */
   immersive: boolean
@@ -43,7 +61,7 @@ export interface UseProjectRenderArgs {
  * 工作台的工程状态与真实渲染：读取 Remotion 工程与创作记录，恢复并回填各轮结论，渲染工程并在出新版本后刷新画面。
  * 另管全屏时隐藏主导航、提示条自动消失、辅助覆盖层与资源库引用面板的开合。
  */
-export function useProjectRender({ boundSessionId, chat, editorExportTick, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads }: UseProjectRenderArgs) {
+export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads }: UseProjectRenderArgs) {
   /* 沉浸全屏（仅用户显式进入）时隐藏主导航并挂 wb-fullscreen-active；
      退出或工作台卸载时清理，并恢复进入前的 hm-nav-hidden 状态（契约 §3.6）。 */
   const prevNavHiddenRef = useRef<boolean | null>(null)
@@ -185,9 +203,19 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, notic
               void threads.loadMessages(boundSessionId, { force: true })
             }
           }
-          setAwaitingActive(saved.state === 'awaiting_info')
-          setRealModifyError(saved.error ?? '')
-          if (!referencesEdited.current && saved.references) setReferences(saved.references)
+          const belongsToActiveSession = !saved.sessionId || !boundSessionId || saved.sessionId === boundSessionId
+          if (belongsToActiveSession) {
+            setAwaitingActive(saved.state === 'awaiting_info')
+            setRealModifyError(saved.error ?? '')
+          }
+          if (shouldRestoreSavedReferences({
+            saved,
+            boundSessionId,
+            referencesEdited: referencesEdited.current,
+            hasLocalTargetSnapshot: hasLocalTargetSnapshotRef?.current ?? false,
+          })) {
+            setReferences(saved.references!)
+          }
         }
         if (running && !document.hidden) timer = setTimeout(() => void restore(), 4000)
         else {

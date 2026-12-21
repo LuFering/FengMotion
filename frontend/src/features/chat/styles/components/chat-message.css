@@ -152,7 +152,7 @@
   margin: 0;
   font-size: 11px;
   line-height: 16px;
-  color: var(--ph);
+  color: var(--hint, var(--tx3, var(--ph)));
 }
 
 .cm-failed {
@@ -213,24 +213,24 @@
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--ph);
+  color: var(--hint, var(--ph));
   cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease;
 }
 .cm-action:hover {
   background: var(--hole);
-  color: var(--dim);
+  color: var(--fg);
 }
 .cm-action:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--acc);
+  box-shadow: 0 0 0 2px var(--focus-ring, var(--acc));
 }
 
 .cm-time {
   margin-inline-start: 4px;
   font-size: 11px;
   line-height: 16px;
-  color: var(--ph);
+  color: var(--hint, var(--tx3, var(--ph)));
   white-space: nowrap;
 }
 

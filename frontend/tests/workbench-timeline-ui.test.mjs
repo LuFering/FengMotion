@@ -1,0 +1,144 @@
+/**
+ * 工作台时间线专项回归测试：
+ * - 对数缩放滑块与锚点保位计算
+ * - 缩略帧分档采样数量
+ * - 随三套主题（light / tactile / dark）自适应，不再锁死深黑
+ * - 左轨头 + 右轨道槽双栏对齐（标尺 / 片带 / 播放头覆层 / 悬停预览 / 平移条）
+ */
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+
+let server
+let display
+
+before(async () => {
+  server = await createServer({
+    root,
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent',
+  })
+  display = await server.ssrLoadModule('/src/features/workbench/components/timeline/timelineDisplay.ts')
+})
+
+after(async () => {
+  await server?.close()
+})
+
+test('zoomToSlider / sliderToZoom：对数行程在低倍率区平滑展开且可逆', () => {
+  assert.equal(display.zoomToSlider(1, 100), 0)
+  assert.equal(display.zoomToSlider(100, 100), 1)
+  assert.ok(Math.abs(display.zoomToSlider(10, 100) - 0.5) < 1e-9)
+
+  assert.equal(display.sliderToZoom(0, 100), 1)
+  assert.ok(Math.abs(display.sliderToZoom(0.5, 100) - 10) < 1e-9)
+  assert.equal(display.sliderToZoom(1, 100), 100)
+
+  // 低倍率（如 2×）在 maxZoom=64 时应占 1/6 行程，而不是线性下的 1.6%
+  assert.ok(Math.abs(display.zoomToSlider(2, 64) - 1 / 6) < 1e-9)
+
+  // 边界与异常输入
+  assert.equal(display.zoomToSlider(5, 1), 0)
+  assert.equal(display.sliderToZoom(0.5, 1), 1)
+  assert.equal(display.zoomToSlider(Number.NaN, 10), 0)
+  assert.equal(display.sliderToZoom(Number.NaN, 10), 1)
+})
+
+test('anchoredViewStart：缩放时保持锚点（播放头或光标）在屏幕相对位置不变', () => {
+  // 30s 视频，在 6s 处位于视野 20% 处，放大到 10s 视野后 6s 仍落在 20%（即 viewStart = 4s）
+  assert.equal(display.anchoredViewStart(10, 30, { time: 6, ratio: 0.2 }), 4)
+  // 靠近起点被夹到 0
+  assert.equal(display.anchoredViewStart(10, 30, { time: 1, ratio: 0.5 }), 0)
+  // 靠近终点被夹到 limit - nextWidth
+  assert.equal(display.anchoredViewStart(10, 30, { time: 29, ratio: 0.5 }), 20)
+  assert.equal(display.anchoredViewStart(0, 30, { time: 5, ratio: 0.5 }), 0)
+})
+
+test('filmstripSampleCount：按槽宽分档偶数量化，避免像素微变反复重绘', () => {
+  assert.equal(display.filmstripSampleCount(0), 10)
+  assert.equal(display.filmstripSampleCount(320), 6)
+  assert.equal(display.filmstripSampleCount(720), 8)
+  assert.equal(display.filmstripSampleCount(900), 10)
+  assert.equal(display.filmstripSampleCount(2000), 16)
+})
+
+test('样式主题契约：浅色与纸本时间线不再强制深黑，去除旧触感硬阴影', () => {
+  const toolbar = read('src/features/workbench/styles/workbench-timeline/toolbar.css')
+  const groups = read('src/features/workbench/styles/workbench-timeline/groups.css')
+
+  assert.doesNotMatch(toolbar, /\.fw-monitor\s+\.fw-tl-slot[\s\S]*?color-scheme:\s*dark/)
+  assert.doesNotMatch(toolbar, /--panel:\s*var\(--fw-deck\)/)
+  assert.doesNotMatch(toolbar, /--stage-bg:\s*var\(--fw-ink\)/)
+  assert.doesNotMatch(toolbar, /box-shadow:\s*0\s+2px\s+0\s+var\(--line2\)/)
+  assert.doesNotMatch(groups, /选中整条变信号黄/)
+})
+
+test('双栏对齐契约：标尺、片带、轨道覆层、悬停预览与平移条共享 --wb-tl-gutter', () => {
+  const rulerCss = read('src/features/workbench/styles/workbench-timeline/grid-ruler.css')
+  const filmCss = read('src/features/workbench/styles/workbench-timeline/filmstrip-tracks.css')
+  const groupsCss = read('src/features/workbench/styles/workbench-timeline/groups.css')
+  const navCss = read('src/features/workbench/styles/workbench-timeline/navigator.css')
+  const hoverTsx = read('src/features/workbench/components/timeline/HoverFrame.tsx')
+  const rulerTsx = read('src/features/workbench/components/timeline/TimelineRuler.tsx')
+
+  assert.match(rulerCss, /\.wb-tl-ruler-row[\s\S]*?grid-template-columns:\s*var\(--wb-tl-gutter\)\s+minmax\(0,\s*1fr\)/)
+  assert.match(rulerCss, /\.wb-tl-rows-overlay[\s\S]*?left:\s*var\(--wb-tl-gutter\)/)
+  assert.match(filmCss, /\.wb-tl-ruler-film[\s\S]*?grid-template-columns:\s*var\(--wb-tl-gutter\)\s+minmax\(0,\s*1fr\)/)
+  assert.match(groupsCss, /\.wb-tl-group-head-row,\s*\n\.wb-tl-lane-row[\s\S]*?grid-template-columns:\s*var\(--wb-tl-gutter\)\s+minmax\(0,\s*1fr\)/)
+  assert.match(navCss, /\.wb-tl-pan[\s\S]*?margin:\s*4px\s+0\s+0\s+var\(--wb-tl-gutter\)/)
+  assert.match(hoverTsx, /--wb-tl-gutter/)
+  assert.match(rulerTsx, /onDoubleClick=[\s\S]*?onResetZoom/)
+  assert.match(rulerTsx, /wb-tl-ruler-span/)
+})
+
+test('对话标记只取同项目同场景版本的引用和最近已结束回复的有效区间', async () => {
+  const { reviewCues } = await server.ssrLoadModule('/src/features/workbench/model/reviewCues.ts')
+  const ref = (timeSeconds, source = {}) => ({ kind: 'preview', timeSeconds, source: { origin: 'scene', projectId: 'p', revision: 2, ...source } })
+  const messages = [
+    { id: 'u1', role: 'user', text: '第一条', references: [ref(1), ref(2, { revision: 1 }), ref(3, { projectId: 'q' }), ref(5, { origin: 'editor' }), ref(20)] },
+    { id: 'a1', role: 'ai', text: '00:06–00:07' },
+    { id: 'u2', role: 'user', text: '第二条' },
+    { id: 'a2', role: 'ai', text: '讨论 00:04–00:08' },
+  ]
+  const cues = () => reviewCues(messages, 'p', 2, 10).map(c => [c.time, c.round, c.messageId])
+  assert.deepEqual(cues(), [[1, 1, 'u1'], [4, 2, 'u2'], [8, 2, 'u2']])
+  messages[2].references = [ref(3, { revision: 1 })]
+  assert.deepEqual(cues(), [[1, 1, 'u1']])
+  messages[2].references = []
+  messages[3].streaming = true
+  assert.deepEqual(cues(), [[1, 1, 'u1']])
+  assert.deepEqual(reviewCues(messages, 'p', 2, 0), [])
+})
+
+test('独立意见行按真实区间裁剪，不为播放头移动锚点，重叠显示最新回合', async () => {
+  const { visibleCues } = await server.ssrLoadModule('/src/features/workbench/model/reviewCues.ts')
+  const cues = [{ time: 2, end: 4.5, round: 2 }, { time: 4.5, boundary: true, round: 2 }, { time: 3, round: 1 }]
+  const view = (width, pct) => visibleCues(cues, width, pct).map(c => [c.time, c.left, c.width])
+  assert.deepEqual(view(520, t => t * 10), [[2, 104, 130]])
+  assert.deepEqual(view(120, t => (t - 3) * 50), [[2, 0, 90]])
+  assert.deepEqual(view(200, t => (t - 4.5) * 50), [])
+  assert.deepEqual(view(20, t => t * 10), [])
+  assert.equal(visibleCues([{time: 10, round: 1}], 400, t => t * 10)[0].left, 376)
+})
+
+test('分镜意见按区间相交归属，跨镜头可回看，边界、越界区间不产生额外回复', async () => {
+  const { reviewCues, commentsInView, pageComments } = await server.ssrLoadModule('/src/features/workbench/model/reviewCues.ts')
+  const source = { origin: 'scene', projectId: 'p', revision: 1 }
+  const references = [[1, 4], [5, 12], [7, 6], [8, undefined]].map(([timeSeconds, endTimeSeconds]) => ({ kind: 'preview', source, timeSeconds, endTimeSeconds }))
+  const cues = reviewCues([{ id: 'q', role: 'user', text: '镜头切换', references }], 'p', 1, 10)
+  assert.deepEqual(cues.map(c => c.time), [1, 4, 8])
+  assert.deepEqual(commentsInView(cues, 0, 2).map(c => c.time), [1])
+  assert.deepEqual(commentsInView(cues, 2, 4).map(c => c.time), [1])
+  assert.deepEqual(commentsInView(cues, 4, 8), [])
+  const clips = [0, 2, 4, 6].map(start => ({ start, duration: 2 }))
+  assert.deepEqual(pageComments(cues, clips, 0).map(note => note.label), ['01–02'])
+  assert.deepEqual(pageComments(cues, clips.slice(1), 1).map(note => [note.label, note.time]), [['02', 2]])
+  assert.deepEqual(pageComments(cues, [], 4), [])
+  assert.deepEqual(commentsInView(cues, 8, 10).map(c => c.time), [8])
+})

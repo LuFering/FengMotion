@@ -2,8 +2,6 @@
 #pane-flow .wb-a2.wb-studio {
   --r-panel: var(--fm-radius-panel);
   --gap: 12px;
-  /* 提高小字与次要文字可读性，避免过度淡化 */
-  --tx3: color-mix(in srgb, var(--tx2) 88%, var(--tx));
   padding: 12px 16px 10px 12px;
   gap: 14px;
 }

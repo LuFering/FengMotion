@@ -11,6 +11,55 @@ import {
 
 /** 心跳间隔：后端 10 分钟没收到就回收预览进程（契约 live-preview.md） */
 const HEARTBEAT_MS = 120_000
+/** 已建立实时连接后，连续心跳失败达到此阈值才断开并清空 iframe（单次瞬时抖动保活） */
+export const HEARTBEAT_FAILURE_THRESHOLD = 2
+
+export interface LivePreviewConn {
+  key: string
+  url: string | null
+  message: string
+}
+
+/**
+ * 计算心跳/启动失败后的下一连接状态：
+ * - 若当前项目尚未有存活 url（首次启动）→ 立即进入失败态；
+ * - 若已有存活 url，且非 `not_found`，且连续失败次数未达阈值 → 保留当前 url，不撕毁正在运行的 iframe。
+ */
+export function nextConnAfterHeartbeatFailure(args: {
+  prev: LivePreviewConn | null
+  connKey: string
+  consecutiveFailures: number
+  isNotFound: boolean
+  message: string
+  devUrl?: string | null
+}): LivePreviewConn {
+  const { prev, connKey, consecutiveFailures, isNotFound, message, devUrl } = args
+  if (devUrl) {
+    return prev?.key === connKey && prev.url === devUrl ? prev : { key: connKey, url: devUrl, message: '' }
+  }
+  const alreadyLive = Boolean(prev && prev.key === connKey && prev.url)
+  if (alreadyLive && !isNotFound && consecutiveFailures < HEARTBEAT_FAILURE_THRESHOLD) {
+    return prev!
+  }
+  return { key: connKey, url: null, message }
+}
+
+/**
+ * 卸载或切换实时预览连接时，结算并清空所有挂起的截帧 Promise，避免调用方永远挂死。
+ */
+export function settlePendingCaptures(
+  pending: Map<string, (r: LiveCaptureResult) => void>,
+  frame = 0,
+  message = '实时预览已关闭',
+): number {
+  if (pending.size === 0) return 0
+  const callbacks = [...pending.values()]
+  pending.clear()
+  for (const done of callbacks) {
+    done({ ok: false, message, frame })
+  }
+  return callbacks.length
+}
 
 /** box：选中框在工作台页面里的位置（像素），工具条贴着它摆 */
 export type LiveSelection =
@@ -111,21 +160,36 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
 
   /* ── 连接：按项目记账，换项目时旧结果自然作废 ── */
   const connKey = enabled && projectId ? projectId : null
-  const [conn, setConn] = useState<{ key: string; url: string | null; message: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [conn, setConn] = useState<LivePreviewConn | null>(null)
+  /** 截帧请求：requestId → 回话（预览窗口回 capture-result；旧外壳不认识这条命令，等到超时） */
+  const captures = useRef(new Map<string, (r: LiveCaptureResult) => void>())
   useEffect(() => {
     if (!connKey) return
     let alive = true
+    let consecutiveFailures = 0
+    const pendingCaptures = captures.current
     const start = () => studioHttpApi().task.startLivePreview(connKey).then((result) => {
       if (!alive) return
-      if (result.url) setConn((prev) => (prev?.key === connKey && prev.url === result.url ? prev : { key: connKey, url: result.url, message: '' }))
-      else setConn({ key: connKey, url: null, message: '实时预览没有启动' })
+      if (result.url) {
+        consecutiveFailures = 0
+        setConn((prev) => (prev?.key === connKey && prev.url === result.url ? prev : { key: connKey, url: result.url, message: '' }))
+      } else {
+        consecutiveFailures += 1
+        setConn((prev) => nextConnAfterHeartbeatFailure({
+          prev, connKey, consecutiveFailures, isNotFound: false, message: '实时预览没有启动', devUrl,
+        }))
+      }
     }).catch((error: unknown) => {
       if (!alive) return
-      if (devUrl) { setConn((prev) => (prev?.key === connKey && prev.url === devUrl ? prev : { key: connKey, url: devUrl, message: '' })); return }
-      const message = error instanceof ApiError && error.code === 'not_found'
+      consecutiveFailures += 1
+      const isNotFound = error instanceof ApiError && error.code === 'not_found'
+      const message = isNotFound
         ? '后端还不支持实时预览'
         : error instanceof Error && error.message ? error.message : '实时预览启动失败'
-      setConn({ key: connKey, url: null, message })
+      setConn((prev) => nextConnAfterHeartbeatFailure({
+        prev, connKey, consecutiveFailures, isNotFound, message, devUrl,
+      }))
     })
     void start()
     // 窗口隐藏/最小化时停止 2 分钟保活心跳，让后端 10 分钟空闲回收生效；切回前台立即恢复连接
@@ -141,8 +205,9 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
       alive = false
       window.clearInterval(timer)
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+      settlePendingCaptures(pendingCaptures)
     }
-  }, [connKey, devUrl])
+  }, [connKey, devUrl, attempt])
 
   const current = conn && conn.key === connKey ? conn : null
   const status: 'off' | 'starting' | 'ready' | 'unavailable' = !connKey ? 'off' : !current ? 'starting' : current.url ? 'ready' : 'unavailable'
@@ -174,9 +239,6 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
     setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setLayerState({ items: [], changed: new Set(), seeded: false }); setLayersPending(true); setBuildError(null)
     setRuntimeError(null); setReloading(false); setSelection(null); setMissing(null); setEdits(0); setCommit({ pending: false, error: null })
   }
-
-  /** 截帧请求：requestId → 回话（预览窗口回 capture-result；旧外壳不认识这条命令，等到超时） */
-  const captures = useRef(new Map<string, (r: LiveCaptureResult) => void>())
 
   const origin = useMemo(() => { try { return url ? new URL(url).origin : null } catch { return null } }, [url])
 
@@ -254,7 +316,7 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
     return () => {
       window.removeEventListener('message', onMessage)
       if (staleTimer !== null) window.clearTimeout(staleTimer)
-      pendingCaptures.clear()
+      settlePendingCaptures(pendingCaptures)
     }
   }, [url, toPage, boxToPage, worktree.refresh])
 
@@ -270,6 +332,7 @@ export function useLivePreview({ projectId, enabled }: { projectId: string; enab
   const tracks = useMemo(() => liveTracks(sequences, fps, layers), [sequences, fps, layers])
 
   return {
+    reconnect: () => { setConn(null); setAttempt((value) => value + 1) },
     projectId, status, url, message: current?.message ?? '', active: status === 'ready',
     bindFrame, meta, frame,
     /** 实时画面（iframe）在页面上的位置：工具条不出这个框 */

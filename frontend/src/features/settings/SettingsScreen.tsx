@@ -1,7 +1,6 @@
 import '@/features/settings/styles/settings-page-chrome.css'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { CpuChip01, Database01, Film01, HelpCircle, Palette, PuzzlePiece01, Sliders01, Star01 } from '@untitledui/icons'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import '@/features/settings/styles/settings-refined.css'
@@ -65,12 +64,14 @@ const SECTIONS: Array<{ id: SectionId; group: SectionGroup; label: string; icon:
 /**
  * 快捷键表 —— 必须与真实操作一致（规划 §3），不是一张说明表。
  * 每一条都能在对应界面里按键复现：
+ *   · 全局：Ctrl+K 打开快速搜索（AppShell / QuickSearch）、Esc 关闭覆层
  *   · 参考片库：空格播放/暂停、←/→ 切片段（RefLibrary 的 keydown）
  *   · 我的素材：←/→/↑/↓ 在卡片间移动焦点（Assets 的 keydown）
- *   · 预览/详情：Esc 关闭覆层（各视图统一）
- * 自定义快捷键尚未实现，这里如实标注「暂不可改」。
+ * 自定义快捷键暂不可改，这里如实标注。
  */
 const SHORTCUTS: Array<{ area: string; name: string; keys: string[] }> = [
+  { area: '全局', name: '打开快速搜索', keys: ['Ctrl', 'K'] },
+  { area: '全局', name: '关闭覆层 / 弹窗 / 选择模式', keys: ['Esc'] },
   { area: '工作台 · 时间线聚焦时', name: '逐帧查看', keys: ['←', '→'] },
   { area: '工作台 · 时间线聚焦时', name: '设置选区起点 / 终点', keys: ['I', 'O'] },
   { area: '工作台 · 时间线聚焦时', name: '上一个 / 下一个切点', keys: ['[', ']'] },
@@ -78,7 +79,6 @@ const SHORTCUTS: Array<{ area: string; name: string; keys: string[] }> = [
   { area: '参考片库', name: '上一个 / 下一个片段', keys: ['←', '→'] },
   { area: '我的素材', name: '在卡片间移动焦点', keys: ['←', '↑', '→', '↓'] },
   { area: '我的素材', name: '打开当前卡片的详情', keys: ['Enter'] },
-  { area: '全局', name: '关闭覆层 / 弹窗 / 选择模式', keys: ['Esc'] },
 ]
 
 export function SettingsScreen({
@@ -258,13 +258,47 @@ export function SettingsScreen({
     }
   }
 
+  /* 全屏弹窗的焦点管理：
+     · 打开前记下 document.activeElement，关闭时归还（否则焦点掉回 body，读屏从页面顶部重新开始）
+     · 打开期间把 #root 设为 inert（旧内核回落 aria-hidden），背景不再可点、可聚焦、可被读屏读到
+     · Tab / Shift+Tab 困在容器内（role="dialog" aria-modal="true" 只是声明，真正拦住要靠这里）
+     · Esc 关闭：输入法组合中（isComposing / keyCode 229）不关；Radix 弹层（下拉 / 选择器）开着时交给它先关 */
+  const dialogRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
+    const root = document.getElementById('root')
+    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    /* inert 是运行时属性：Chromium 109+ / Firefox 112+ 支持，旧内核写上去静默无效，所以再加 aria-hidden 兜底 */
+    if (root) {
+      root.inert = true
+      root.setAttribute('aria-hidden', 'true')
+    }
     const raf = window.requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>('.set-fullscreen .set-nav-item[data-on]')?.focus()
+      dialogRef.current?.querySelector<HTMLElement>('.set-nav-item[data-on]')?.focus()
     })
+    const focusableIn = (root: HTMLElement) =>
+      Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement)
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        const container = dialogRef.current
+        if (!container) return
+        const items = focusableIn(container)
+        if (items.length === 0) { e.preventDefault(); return }
+        const first = items[0], last = items[items.length - 1]
+        const active = document.activeElement as HTMLElement | null
+        /* 焦点不在容器里（刚打开 / 被弹层还回来）：按方向送回首 / 尾元素 */
+        if (!active || !container.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return }
+        if (e.shiftKey && active === first) { e.preventDefault(); last.focus() }
+        else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+        return
+      }
       if (e.key !== 'Escape') return
+      /* 中文 / 日文等输入法组合中的 Esc 是取消候选，不是关弹窗 */
+      if (e.isComposing || e.keyCode === 229) return
       if (document.querySelector('[data-radix-popper-content-wrapper]')) return
       onClose()
     }
@@ -272,6 +306,12 @@ export function SettingsScreen({
     return () => {
       window.cancelAnimationFrame(raf)
       window.removeEventListener('keydown', onKeyDown)
+      if (root) {
+        root.inert = false
+        root.removeAttribute('aria-hidden')
+      }
+      /* 焦点归还给打开前的元素；它已被卸载就退回 body，不要抛错 */
+      if (origin?.isConnected) origin.focus()
     }
   }, [open, onClose])
 
@@ -282,10 +322,10 @@ export function SettingsScreen({
   // 搜索不仅过滤目录，也显示匹配的内容，避免搜「主题」右侧还停在快捷键。
   const visibleSection = filteredSections.some((item) => item.id === section) ? section : filteredSections[0]?.id
   const activeSection = SECTIONS.find((s) => s.id === visibleSection)
-  const navIcons = { general: Sliders01, appearance: Palette, ai: CpuChip01, creation: Film01, plugins: PuzzlePiece01, lab: Star01, data: Database01, about: HelpCircle }
+  const navIcons = { general: SemIcons.sliders, appearance: SemIcons.palette, ai: SemIcons.cpu, creation: SemIcons.creations, plugins: SemIcons.puzzle, lab: SemIcons.sparkles, data: SemIcons.database, about: SemIcons.help }
 
   return createPortal(
-    <div className="set-dlg set-fullscreen set-refined" role="dialog" aria-modal="true" aria-label="设置">
+    <div ref={dialogRef} className="set-dlg set-fullscreen set-refined" role="dialog" aria-modal="true" aria-label="设置">
       <header className="set-dlg-head">
         <button type="button" className="set-back-btn" onClick={onClose}>
           <UiIcon icon={SemIcons.back} size="xs" />
@@ -322,7 +362,7 @@ export function SettingsScreen({
                         items[next]?.focus()
                         items[next]?.click()
                       }}>
-                <NavIcon size={16} />
+                <UiIcon icon={NavIcon} size="md" active={visibleSection === s.id} />
                 <span className="set-nav-txt">
                   <b>{s.label}</b>
                 </span>
@@ -341,7 +381,10 @@ export function SettingsScreen({
           <div className="set-panel-inner">
             {activeSection && (
               <header className="set-sec-heading">
-                <h2>{activeSection.label}</h2>
+                <span className="set-sec-heading-main">
+                  <UiIcon icon={navIcons[activeSection.id]} size="md" active className="set-sec-heading-ic" />
+                  <h2>{activeSection.label}</h2>
+                </span>
                 {activeSection.pending && <span className="set-sec-badge">{activeSection.pending}</span>}
               </header>
             )}
@@ -419,11 +462,11 @@ export function SettingsScreen({
             )}
 
             {visibleSection === 'plugins' && (
-              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={PuzzlePiece01} size="xl" /><h3>插件功能规划中</h3><p>还没有插件机制，这里暂无可安装或启停的内容。</p></div></section>
+              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={SemIcons.puzzle} size="xl" /><h3>插件功能规划中</h3><p>还没有插件机制，这里暂无可安装或启停的内容。</p></div></section>
             )}
 
             {visibleSection === 'lab' && (
-              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={Star01} size="xl" /><h3>实验室功能规划中</h3><p>实验开关只在对应功能真正可用时出现，不提供无效开关。</p></div></section>
+              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={SemIcons.sparkles} size="xl" /><h3>实验室功能规划中</h3><p>实验开关只在对应功能真正可用时出现，不提供无效开关。</p></div></section>
             )}
 
             {/* ── 数据与存储 ────────────────────────────────── */}

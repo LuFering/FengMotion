@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import type * as React from 'react'
 import { quickActions, type SideTab } from '@/features/workbench/model/workbenchConsole'
 import type { ModificationConstraints } from '@/api/studioApi'
@@ -17,10 +18,13 @@ export function exportFileName(projectName: string | null | undefined, revision:
   return `${safe}-v${revision}.${ext}`
 }
 
-/** 下载落到哪里：浏览器进默认下载文件夹；桌面壳没有接管下载时 Electron 会弹保存窗口。 */
+/**
+ * 下载落到哪里：浏览器进默认下载文件夹；桌面壳没有接管下载时 Electron 会弹保存窗口。
+ * 两种环境都不会回报用户最后是「保存」还是「取消」，所以只说默认去向，不说「已保存」。
+ */
 export function exportWhereNote(): string {
   const desktop = typeof window !== 'undefined' && window.fengmotion?.isDesktop === true
-  return desktop ? '在弹出的保存窗口里选择位置即可' : '保存在浏览器的下载文件夹（通常是「下载」）'
+  return desktop ? '在弹出的保存窗口里选择位置即可' : '默认进入浏览器的下载文件夹（通常是「下载」）'
 }
 
 /**
@@ -53,7 +57,9 @@ export async function downloadDeliverable(target: Pick<StageVisual, 'file' | 'na
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
     const size = `${(blob.size / 1024 / 1024).toFixed(1)} MB`
-    return { ok: true, message: fileName ? `已导出「${fileName}」（${label} · ${size}），${exportWhereNote()}` : `已获取 ${label} 的整片（${size}），已发起下载` }
+    /* 只说「已发起下载」：浏览器与 Electron 都不会回报用户在保存窗口里点了保存还是取消。 */
+    const what = fileName ? `「${fileName}」` : ` ${label} 的整片`
+    return { ok: true, message: `已发起下载${what}（${label} · ${size}），${exportWhereNote()}` }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return { ok: false, message: `导出失败：无法读取 ${label} 的整片（${message.slice(0, 80)}）。` }
@@ -80,6 +86,10 @@ export interface UseWorkbenchExportArgs {
 
 /** 工作台顶栏的导出与快捷操作：确认取得到最新整片后再发起下载并如实提示结果，处理快捷操作，并提供导出按钮与视图切换。 */
 export function useWorkbenchExport({ constraints, deliverableLead, exporting, focusFeedback, openReview, setConstraints, setExporting, setNotice, setWorkbenchDraftText, stageDeliverable, viewedPreview, projectName = null }: UseWorkbenchExportArgs) {
+  /* #25 导出互斥锁：exporting 是 state，按钮要等下一次渲染才会禁用；
+     连点两下时第二次点击可能赶在渲染之前到达，只靠 disabled 挡不住重复下载。
+     这里用同步的 ref 在发起 fetch 之前上锁，finally 里解锁。 */
+  const inFlightRef = useRef(false)
   const runQuickAction = (action: (typeof quickActions)[number]) => {
     if (action.compare) {
       /* 只从当前项目真实存在的预览选择比较来源。 */
@@ -113,6 +123,8 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
   const viewedFinal = viewedPreview && viewedPreview.tier === 'final' && !viewedPreview.stale && viewedPreview.media === 'video' && viewedPreview.file ? viewedPreview : null
   const exportTarget = viewedFinal ?? deliverableLead
   const exportDeliverable = async () => {
+    /* 已有一次导出在途：直接忽略这次点击，不再发起第二次下载 */
+    if (inFlightRef.current) return
     const target = exportTarget
     if (!target) {
       setNotice('这次制作还没有产出整片，没有可导出的文件。')
@@ -122,6 +134,7 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
       setNotice(`v${target.revision} 的整片没有可下载的地址，无法导出。`)
       return
     }
+    inFlightRef.current = true
     setExporting(true)
     try {
       /* 取字节、校验、发起下载统一走 downloadDeliverable（与「发布与验收」同一套行为与文案）。 */
@@ -133,6 +146,7 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
         : ''
       setNotice(`${result.message}${viewing}`)
     } finally {
+      inFlightRef.current = false
       setExporting(false)
     }
   }

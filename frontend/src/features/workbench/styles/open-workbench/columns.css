@@ -76,10 +76,10 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation { background: transparent; }
 #pane-flow .wb-a2.wb-studio .open-workbench-resize {
   cursor: col-resize; touch-action: none; position: relative; z-index: 8;
-  width: 32px; margin-left: -14px; border: 0; outline: none;
+  width: 12px; margin-left: -4px; border: 0; outline: none;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-resize-handle {
-  position: absolute; width: 80px; height: 160px; left: -24px; top: 50%;
+  position: absolute; width: 80px; height: 160px; left: -34px; top: 50%;
   transform: translateY(-50%); overflow: visible; pointer-events: none; opacity: 0;
   transition: opacity 160ms ease;
 }
@@ -101,7 +101,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .fw-panel .fw-panel-hd { padding: 0 16px 4px; border-bottom: 0; }
 #pane-flow .wb-a2.wb-studio .open-workbench-thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
 #pane-flow .wb-a2.wb-studio .open-workbench-thread:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
-#pane-flow .wb-a2.wb-studio .open-workbench-messages { display: flex; flex-direction: column; gap: 16px; padding: 16px 16px 20px; }
+#pane-flow .wb-a2.wb-studio .open-workbench-messages { display: flex; flex-direction: column; gap: 16px; padding: 8px 20px 22px; }
 #pane-flow .wb-a2.wb-studio .open-workbench-empty { padding: 20px 0 8px; }
 #pane-flow .wb-a2.wb-studio .open-workbench-empty b { color: var(--tx); font-size: 14px; font-weight: 600; }
 #pane-flow .wb-a2.wb-studio .open-workbench-empty p { color: var(--tx2); font-size: 12px; line-height: 1.6; margin: 8px 0 0; }
@@ -121,14 +121,40 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   opacity: 0 !important;
 }
 
-/* 发送目标独立一行；引用与技能收进同一个输入表面。 */
+/* 历史版本的修改基准必须完整可读，操作独立成行。 */
+.fw-compose .wb-history-notice {
+  margin-bottom: 8px; padding: 9px 10px 6px; border-radius: 9px;
+  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+  color: var(--tx); font-size: 12px; line-height: 1.6;
+}
+.wb-history-context { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.wb-history-context svg { align-self: flex-start; margin-top: 3px; flex: none; color: var(--warn); }
+.wb-history-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-top: 4px; }
+.wb-history-actions:empty { display: none; }
+.wb-history-actions button { color: var(--tx2); font-size: 12px; }
+.wb-history-actions button:last-child { color: var(--acc-fg, var(--acc)); }
+.wb-history-actions button:hover { background: var(--hover); }
+
+/* 发送目标放在输入框内首行；引用与技能收进同一个输入表面。 */
 #pane-flow .wb-a2.wb-studio .fw-compose { flex: none; padding: 10px 16px 14px; border-top: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-context { margin: 0 0 8px; padding: 0; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context { margin: 10px 11px 0; padding: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context:has(.wb-compose-target:empty) { display: none; margin: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-target { min-width: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .wb-target-pill-wrap { margin: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-bar { width: 100%; gap: 6px; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-target { min-width: 0; flex: 0 1 auto; max-width: 100%; }
+#pane-flow .wb-a2.wb-studio .wb-compose-context .tp-target:not([data-historical]) {
+  background: var(--sel); border-color: transparent; border-radius: 7px; height: 30px; color: var(--acc-tx);
+}
+#pane-flow .wb-a2.wb-studio .wb-compose-context .tp-frame-preview { width: 38px; height: 22px; border-radius: 4px; }
+#pane-flow .wb-a2.wb-studio .wb-frame-shortcut {
+  display: flex; gap: 7px; margin: 9px 10px 0; padding: 3px 7px 3px 4px; height: 29px;
+  border-radius: 7px; font-size: 11.5px; color: var(--tx2); background: var(--panel2);
+}
+#pane-flow .wb-a2.wb-studio .wb-frame-shortcut canvas { width: 40px; height: 23px; border-radius: 4px; }
+#pane-flow .wb-a2.wb-studio .wb-frame-shortcut span { font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+#pane-flow .wb-a2.wb-studio .wb-frame-shortcut .wb-current-time { font-size: 12px; color: var(--acc-tx); font-weight: 600; }
+#pane-flow .wb-a2.wb-studio .wb-frame-shortcut:hover { color: var(--acc-tx); background: var(--sel); }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-target-text { max-width: 100%; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-seg { flex: none; margin-left: auto; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-seg-item { padding-inline: 9px; }
@@ -136,19 +162,23 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .wb-keep-summary { opacity: .55; pointer-events: none; }
 
 #pane-flow .wb-a2.wb-studio .wb-compose-box {
-  border: 1px solid var(--line2); border-radius: 12px; background: var(--surf);
-  transition: border-color 150ms ease;
+  border: 1px solid var(--line2); border-radius: var(--fm-radius-panel); background: var(--surf);
+  box-shadow: var(--fm-shadow-card);
+  transition: border-color var(--fm-dur-micro) var(--fm-ease), box-shadow var(--fm-dur-micro) var(--fm-ease);
   --lbx-surface: transparent;
   --lbx-surface-border: 0 solid transparent;
   --lbx-surface-shadow: none;
   --lbx-surface-shadow-focus: none;
   --lbx-composer-radius: 0px;
-  --lbx-empty-height: 40px;
+  --lbx-empty-height: clamp(36px, 4.7vh, 52px);
   --lbx-input-max-height: min(180px, 25vh);
   --lbx-toolbar-gap: 6px;
-  --lbx-placeholder: var(--tx2);
+  --lbx-placeholder: var(--tx3);
 }
-#pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within { border-color: var(--acc); }
+#pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within {
+  border-color: var(--focus-ring, var(--acc));
+  box-shadow: var(--fm-shadow-card);
+}
 #pane-flow .wb-a2.wb-studio .wb-compose-tools {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 0;
 }
@@ -166,7 +196,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 }
 #pane-flow .wb-a2.wb-studio .wb-compose-box > .lbx-host { --lbx-model-limit: clamp(100px, 100cqw - 180px, 180px); }
 #pane-flow .wb-a2.wb-studio .wb-compose-box:has(.fm-skill-picker) > .lbx-host { --lbx-model-limit: clamp(100px, 100cqw - 180px, 122px); }
-#pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn { background: transparent; color: var(--tx2); }
+#pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn { background: transparent; color: var(--tx2); border: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn:hover { background: var(--hover); }
 #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker {
   min-width: 0; max-width: 100%; flex: 0 1 auto; height: 28px;

@@ -1,17 +1,32 @@
 /* ═══════════════════════════════════════════════════════════════
-   v0.2.0 应用外壳与 232px 左侧导航栏（对齐原型图 1）
+   桌面外壳与可调宽导航栏
    ─────────────────────────────────────────────────────────────
    结构：
-     <aside #hm-sidebar>   固定 232px 导航栏（品牌栏 / Ctrl K 搜索 / 5 导航 / 最近创作 / 单行底栏）
+     <aside #hm-sidebar>   可折叠导航栏（品牌栏 / Ctrl K 搜索 / 5 导航 / 最近创作 / 单行底栏）
      <div .hm-sheet-viewport> 右侧圆角白底主画布（内部覆写 --hm-sidebar: 0px 避免子页二次缩进）
    ═══════════════════════════════════════════════════════════════ */
 
 body.studio-shell {
-  --hm-rail-w: 232px;
-  --hm-sidebar: 232px;
+  --hm-rail-w: var(--hm-expanded-width, 240px);
+  --hm-sidebar: var(--hm-rail-w);
   --hm-edge-inset: 0px;
+  --hm-well: rgba(23, 23, 27, .048);
+  --hm-well-hover: rgba(23, 23, 27, .078);
+  --hm-active-bg: rgba(23, 23, 27, .068);
   overflow: hidden;
   background: var(--bg);
+}
+
+html[data-theme="dark"] body.studio-shell {
+  --hm-well: rgba(255, 255, 255, .052);
+  --hm-well-hover: rgba(255, 255, 255, .085);
+  --hm-active-bg: rgba(255, 255, 255, .088);
+}
+
+html[data-theme="tactile"] body.studio-shell {
+  --hm-well: #E5DEC9;
+  --hm-well-hover: #DDD4BC;
+  --hm-active-bg: var(--surf);
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) {
@@ -30,7 +45,7 @@ body.studio-shell.wb-fullscreen-active {
 body.studio-shell #hm-sidebar.hm-sidebar {
   position: fixed;
   inset: 0 auto 0 0;
-  width: 232px;
+  width: var(--hm-rail-w);
   height: 100dvh;
   padding: 12px 10px 10px;
   border-right: 0;
@@ -52,14 +67,14 @@ body.studio-shell.wb-fullscreen-active #hm-sidebar.hm-sidebar {
   opacity: 0;
 }
 
-/* ── 顶部品牌 + 收起按钮 ─────────────────────────────────────── */
+/* ── 顶部品牌 + 收起按钮（对齐 MailX / T3 Code 紧凑 32px 顶栏）── */
 body.studio-shell .hm-sidebar-head {
   display: flex;
   align-items: center;
   gap: 6px;
   height: 32px;
-  padding: 0 2px 0 6px;
-  margin-bottom: 0;
+  padding: 0 2px 0 4px;
+  margin-bottom: 8px;
   flex: none;
 }
 
@@ -70,12 +85,12 @@ body.studio-shell .hm-brand-home {
   min-width: 0;
   height: 28px;
   padding: 0 6px 0 2px;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--fg);
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
-  letter-spacing: -.01em;
+  letter-spacing: -.015em;
 }
 
 body.studio-shell .hm-brand-home:hover {
@@ -84,8 +99,8 @@ body.studio-shell .hm-brand-home:hover {
 }
 
 body.studio-shell .hm-brand-home img {
-  width: 18px;
-  height: 18px;
+  width: 21px;
+  height: 21px;
   flex: none;
   object-fit: contain;
 }
@@ -102,7 +117,7 @@ body.studio-shell .hm-rail-toggle {
   height: 28px;
   padding: 0;
   border-radius: 7px;
-  color: var(--dim);
+  color: var(--ph);
   flex: none;
 }
 
@@ -112,35 +127,44 @@ body.studio-shell .hm-rail-toggle:hover {
 }
 
 body.studio-shell .hm-rail-toggle .ui-icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 body.studio-shell .hm-rail-brand-expand {
   display: none;
 }
 
-/* ── 搜索行（Ctrl K）────────────────────────────────────────── */
+/* ── 顶部合并动作行：轻量凹槽搜索 + 克制新建创作钮（T3 Code × MailX）── */
+body.studio-shell .hm-rail-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  flex: none;
+}
+
 body.studio-shell .hm-rail-search {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  height: 30px;
-  margin: 10px 0 6px;
-  padding: 0 8px;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px 0 9px;
   border: 0;
-  border-radius: 7px;
-  background: transparent;
+  border-radius: 8px;
+  background: var(--hm-well);
   color: var(--ph);
   font-size: 12.5px;
   font-weight: 450;
-  flex: none;
+  transition: background-color .14s ease, color .14s ease;
 }
 
 body.studio-shell .hm-rail-search:hover {
-  background: var(--hm-hover);
+  background: var(--hm-well-hover);
   color: var(--fg);
 }
 
@@ -153,19 +177,50 @@ body.studio-shell .hm-rail-search > span {
 }
 
 body.studio-shell .hm-rail-search kbd {
-  font: 500 11px/1 var(--font-sans);
+  font: 500 10.5px/1 var(--font-sans);
   color: var(--ph);
-  border: 1px solid var(--line2, var(--line));
-  border-radius: 4px;
-  padding: 2px 4px;
-  background: transparent;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--surf) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+  white-space: nowrap;
 }
 
-/* ── 平铺主导航（5 项）──────────────────────────────────────── */
+body.studio-shell .hm-rail-new-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--hm-well);
+  color: var(--fg);
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, transform .12s ease;
+}
+
+body.studio-shell .hm-rail-new-btn:hover:not(:disabled) {
+  background: var(--hm-well-hover);
+  color: var(--acc-fg, var(--acc));
+}
+
+body.studio-shell .hm-rail-new-btn:active:not(:disabled) {
+  transform: scale(.94);
+}
+
+body.studio-shell .hm-rail-new-btn .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* ── 平铺主导航（紧致 32px 行高，告别硬框白盒套盒）────────────── */
 body.studio-shell .hm-nav {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   margin-top: 0;
   flex: none;
 }
@@ -178,15 +233,15 @@ body.studio-shell .hm-nav .nav-leaf {
   justify-content: flex-start;
   gap: 9px;
   width: 100%;
-  height: 30px;
-  min-height: 30px;
+  height: 32px;
+  min-height: 32px;
   margin: 0;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--dim) !important;
-  font-size: 12.5px !important;
+  font-size: 13px !important;
   font-weight: 450;
   line-height: 1.3;
   white-space: nowrap;
@@ -208,39 +263,110 @@ body.studio-shell .hm-nav .nav-leaf .ui-icon {
   height: 15px;
   flex: 0 0 15px;
   color: var(--ph);
+  transition: color .14s ease;
+}
+
+body.studio-shell .hm-nav .nav-leaf:hover:not(.nav-placeholder) :is(.ico, .ui-icon) {
+  color: var(--fg);
 }
 
 body.studio-shell .hm-nav .nav-leaf .hm-nav-text {
   display: inline;
+  flex: 1;
+  min-width: 0;
   max-width: none;
   opacity: 1;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* 当前页：克制的底色块（强于 hover 的 --hm-hover），不再只靠字重；
-   当前项上再悬停略加深，保证「当前」与「悬停」可区分。 */
+body.studio-shell .hm-nav .hm-nav-badge {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ph);
+  font-variant-numeric: tabular-nums;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+
+/* 占位项（社区）大幅降噪：保持极低视觉权重，悬停才浮现「规划中」 */
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder {
+  height: 28px;
+  min-height: 28px;
+  margin-top: 2px;
+  color: color-mix(in srgb, var(--ph) 75%, transparent) !important;
+  font-size: 12px !important;
+}
+
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder .hm-nav-text {
+  font-size: 12px;
+}
+
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder :is(.ico, .ui-icon) {
+  width: 14px;
+  height: 14px;
+  flex-basis: 14px;
+  opacity: .65;
+}
+
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder .nav-soon-tag {
+  font-size: 10.5px;
+  color: var(--ph);
+  opacity: 0;
+  transition: opacity .14s ease;
+}
+
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder:hover .nav-soon-tag,
+body.studio-shell .hm-nav .nav-leaf.nav-placeholder:focus-visible .nav-soon-tag {
+  opacity: .85;
+}
+
+/* 当前页：三主题独立克制高亮，告别 1px 硬描边白盒套盒 */
 body.studio-shell .hm-nav .nav-leaf[aria-current="page"],
 body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] {
-  background: color-mix(in srgb, var(--fg) 7%, transparent) !important;
+  background: var(--hm-active-bg) !important;
+  box-shadow: none;
   color: var(--fg) !important;
-  font-weight: 550 !important;
+  font-weight: 600 !important;
+}
+
+body.studio-shell .hm-nav .nav-leaf[aria-current="page"]::before,
+body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--acc-fg, var(--acc));
+  display: block;
+}
+
+html[data-theme="tactile"] body.studio-shell .hm-nav .nav-leaf[aria-current="page"],
+html[data-theme="tactile"] body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] {
+  background: var(--surf) !important;
+  box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(35, 37, 29, .05);
 }
 
 body.studio-shell .hm-nav .nav-leaf[aria-current="page"]:hover,
 body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"]:hover {
-  background: color-mix(in srgb, var(--fg) 9.5%, transparent) !important;
-}
-
-body.studio-shell .hm-nav .nav-leaf[aria-current="page"]::before {
-  display: none;
+  background: var(--hm-active-bg) !important;
 }
 
 body.studio-shell .hm-nav .nav-leaf[aria-current="page"] :is(.ico, .ui-icon),
 body.studio-shell .hm-nav > button.nav-leaf[aria-current="page"] :is(.ico, .ui-icon) {
-  color: var(--fg) !important;
+  color: var(--acc-fg, var(--acc)) !important;
+}
+
+body.studio-shell .hm-nav .nav-leaf[aria-current="page"] .hm-nav-badge {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
 }
 
 body.studio-shell .hm-sidebar button.nav-leaf:focus:not(:focus-visible):not(:hover) {
@@ -252,19 +378,47 @@ body.studio-shell .hm-sidebar .nav-leaf.nav-library[aria-expanded="true"] {
   color: var(--fg) !important;
 }
 
-/* ── 最近创作列表 ───────────────────────────────────────────── */
+/* ── 最近创作列表（T3 Code 精密分组头 + 双行项目行）────────────── */
 .hm-rail-recent-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 18px 8px 6px;
+  margin: 12px 4px 5px;
+  padding: 11px 0 0 4px;
+  border-top: 1px solid var(--fm-divider, var(--line));
   color: var(--ph);
   font-size: 11px;
+  font-weight: 550;
+  letter-spacing: .02em;
   line-height: 1;
   flex: none;
 }
 
-body.studio-shell .hm-rail-new-btn {
+.hm-rail-recent-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hm-rail-recent-count {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ph);
+  opacity: .85;
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-rail-recent-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+body.studio-shell .hm-rail-recent-add,
+body.studio-shell .hm-rail-recent-all {
+  display: inline-grid;
+  place-items: center;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -272,7 +426,8 @@ body.studio-shell .hm-rail-new-btn {
   color: var(--ph);
 }
 
-body.studio-shell .hm-rail-new-btn:hover {
+body.studio-shell .hm-rail-recent-add:hover,
+body.studio-shell .hm-rail-recent-all:hover {
   background: var(--hm-hover);
   color: var(--fg);
 }
@@ -295,7 +450,7 @@ body.studio-shell .hm-rail-new-btn:hover {
 }
 
 .hm-rail-recent-empty {
-  margin: 4px 8px;
+  margin: 6px 8px;
   font-size: 11.5px;
   color: var(--ph);
 }
@@ -303,13 +458,13 @@ body.studio-shell .hm-rail-new-btn:hover {
 .hm-rail-recent-item {
   position: relative;
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
-  column-gap: 8px;
+  column-gap: 9px;
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   color: var(--fg);
   text-align: left;
@@ -327,12 +482,18 @@ body.studio-shell .hm-rail-new-btn:hover {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: 7px;
   overflow: hidden;
   flex: none;
   color: var(--ph);
-  background: color-mix(in srgb, var(--fg) 5%, transparent);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--hm-well);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.hm-thumb-mono {
+  font: 600 12px/1 var(--font-sans);
+  letter-spacing: -.01em;
+  user-select: none;
 }
 
 .hm-rail-thumb img,
@@ -352,24 +513,32 @@ body.studio-shell .hm-rail-new-btn:hover {
 .hm-rail-recent-copy {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hm-rail-recent-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
   min-width: 0;
 }
 
 .hm-rail-recent-item strong {
+  flex: 1;
   min-width: 0;
   font-size: 12.5px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .hm-rail-recent-item small {
-  align-self: start;
-  padding-top: 2px;
-  font-size: 11px;
+  flex: none;
+  font-size: 10.5px;
   line-height: 1.3;
   color: var(--ph);
   white-space: nowrap;
@@ -377,33 +546,50 @@ body.studio-shell .hm-rail-new-btn:hover {
 }
 
 .hm-rail-recent-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
   font-size: 11px;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--ph);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.hm-rail-stage-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  flex: none;
+  background: color-mix(in srgb, var(--ph) 70%, transparent);
+}
+
+.hm-rail-stage-dot[data-stage="done"] { background: var(--ok, #147d5c); }
+.hm-rail-stage-dot[data-stage="rendering"] {
+  background: var(--acc);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 22%, transparent);
+}
+.hm-rail-stage-dot[data-stage="editing"] { background: var(--warn, #c87a19); }
+
 .hm-rail-recent-item[aria-current="page"]::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--fg);
+  top: 8px;
+  bottom: 8px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--acc-fg, var(--acc));
 }
 
 .hm-rail-recent-item[aria-current="page"] {
-  background: var(--surf);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--hm-active-bg);
 }
 
 .hm-rail-recent-item[aria-current="page"]:hover {
-  background: color-mix(in srgb, var(--fg) 4%, var(--surf));
+  background: var(--hm-active-bg);
 }
 
 .hm-rail-recent-item[aria-current="page"] strong {
@@ -411,19 +597,49 @@ body.studio-shell .hm-rail-new-btn:hover {
 }
 
 html[data-theme="tactile"] .hm-rail-recent-item[aria-current="page"] {
-  box-shadow: inset 0 0 0 1.5px var(--fg);
+  background: var(--surf);
+  box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(35, 37, 29, .05);
 }
+
+/* 在工作台用片名、状态和时间找项目，封面留给创作目录。 */
+/* 进入项目后只突出当前片名。折叠时新建与导航仍保留在图标栏。 */
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-rail-actions .hm-rail-new-btn { display: none; }
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-rail-search:not(:hover) { background: transparent; }
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-nav .nav-leaf[aria-current="page"]:not(:hover) {
+  background: transparent !important; box-shadow: none;
+}
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-nav .nav-leaf[aria-current="page"]::before,
+.hm-sidebar[data-workbench] .hm-nav-badge { display: none; }
+body.studio-shell:not(.hm-nav-hidden) .hm-sidebar[data-workbench] .hm-nav .nav-leaf[aria-current="page"] .ui-icon {
+  color: var(--fg) !important;
+}
+.hm-sidebar[data-workbench] .hm-rail-recent-head {
+  border: 0; margin: 10px 5px 4px; padding: 0 0 0 5px; font-size: 12px; font-weight: 500;
+}
+.hm-sidebar[data-workbench] .hm-rail-recent-list { padding-inline: 1px; }
+.hm-sidebar[data-workbench] .hm-rail-recent-item {
+  grid-template-columns: minmax(0, 1fr); padding: 9px 10px; border-radius: 10px;
+}
+.hm-sidebar[data-workbench] .hm-rail-recent-copy { gap: 6px; }
+.hm-sidebar[data-workbench] .hm-rail-recent-item strong { font-size: 13px; font-weight: 520; }
+.hm-sidebar[data-workbench] .hm-rail-recent-item small,
+.hm-sidebar[data-workbench] .hm-rail-recent-meta { font-size: 11px; color: var(--ph); font-variant-numeric: tabular-nums; }
+.hm-sidebar[data-workbench] .hm-rail-recent-item[aria-current="page"] {
+  background: var(--surf); box-shadow: var(--fm-shadow-card), inset 0 0 0 1px var(--line);
+}
+.hm-sidebar[data-workbench] .hm-rail-recent-item[aria-current="page"] strong { font-weight: 650; }
+.hm-sidebar[data-workbench] .hm-rail-recent-item[aria-current="page"]::before { display: none; }
 
 /* 列表纵向滚动会裁掉外扩焦点环，改为内收 */
 body.studio-shell .hm-sidebar .hm-rail-recent-item:focus-visible {
   outline-offset: -2px;
 }
 
-/* ── 单行横向底栏 ───────────────────────────────────────────── */
+/* ── 底部 Studio Dock（MuseDesk 三主题切换胶囊 + 待发送 + 设置）── */
 body.studio-shell .hm-sidebar-bottom {
   margin-top: auto;
   padding-top: 8px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--fm-divider, var(--line));
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -435,30 +651,112 @@ body.studio-shell .hm-sidebar-bottom .nav-return {
   padding: 0 8px;
   border-radius: 7px;
   justify-content: flex-start;
+  gap: 6px;
   font-size: 12px;
+  color: var(--dim);
+}
+body.studio-shell .hm-sidebar-bottom .nav-return:hover {
+  color: var(--fg);
+  background: var(--hm-hover);
+}
+body.studio-shell .hm-sidebar-bottom .nav-return .hm-nav-text {
+  display: inline;
+  max-width: none;
+  opacity: 1;
 }
 
 .hm-rail-foot-row {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   width: 100%;
+}
+
+.hm-rail-dock-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.hm-theme-seg {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--hm-well);
+}
+
+body.studio-shell .hm-theme-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, box-shadow .14s ease;
+}
+
+body.studio-shell .hm-theme-seg-btn:hover:not([data-active]) {
+  color: var(--fg);
+}
+
+body.studio-shell .hm-theme-seg-btn[data-active] {
+  background: var(--surf);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08), inset 0 0 0 1px color-mix(in srgb, var(--fg) 6%, transparent);
+}
+
+html[data-theme="dark"] body.studio-shell .hm-theme-seg-btn[data-active] {
+  background: rgba(255, 255, 255, .11);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+}
+
+html[data-theme="tactile"] body.studio-shell .hm-theme-seg-btn[data-active] {
+  background: var(--surf);
+  color: var(--acc-fg, var(--acc));
+  box-shadow: 0 1px 2px rgba(35, 37, 29, .07), inset 0 0 0 1px var(--line);
+}
+
+.hm-theme-seg-btn .ico {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+body.studio-shell .hm-rail-theme-cycle {
+  display: none;
 }
 
 body.studio-shell .hm-rail-gear {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border-radius: 7px;
-  color: var(--ph);
+  border-radius: 8px;
+  background: var(--hm-well);
+  color: var(--dim);
   flex: none;
+  transition: background-color .14s ease, color .14s ease;
 }
 
 body.studio-shell .hm-rail-gear:hover {
-  background: var(--hm-hover);
+  background: var(--hm-well-hover);
   color: var(--fg);
 }
 
@@ -468,38 +766,34 @@ body.studio-shell .hm-rail-gear .ico {
   height: 15px;
 }
 
-body.studio-shell .hm-rail-avatar {
-  margin-left: auto;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border-radius: 50%;
-  background: #2C2C33;
-  color: #FFFFFF;
-  font: 600 11px/24px var(--font-sans);
-  flex: none;
+/* 分隔条只在导航占据独立列时可交互（对齐 MailX nav-rail.tsx 极细无感把手）。 */
+.hm-divider {
+  position: fixed;
+  z-index: 36;
+  inset: 8px auto 8px calc(var(--hm-rail-w) - 6px);
+  width: 8px;
+  touch-action: none;
+  cursor: col-resize;
 }
-
-body.studio-shell .hm-rail-avatar:hover {
-  background: #17171B;
-  color: #FFFFFF;
+.hm-divider::after {
+  content: '';
+  position: absolute;
+  inset: 6px 3px;
+  border-radius: 2px;
+  transition: background-color .14s ease;
 }
-
-html[data-theme="dark"] body.studio-shell .hm-rail-avatar {
-  background: #23242d;
-  color: var(--fg);
-  box-shadow: inset 0 0 0 1px var(--line2, var(--line));
+.hm-divider:is(:hover, :focus-visible, :active)::after {
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
 }
-
-html[data-theme="tactile"] body.studio-shell .hm-rail-avatar {
-  background: #22231f;
-  color: #f4f1e8;
-}
+body.hm-resizing #hm-sidebar.hm-sidebar, body.hm-resizing .hm-sheet-viewport { transition: none; }
+body.hm-resizing { cursor: col-resize; user-select: none; }
+body.wb-fullscreen-active .hm-divider { display: none; }
+@media (max-width: 1023px) { .hm-divider { display: none; } }
 
 /* ── 右侧圆角主画布视口（.hm-sheet-viewport）───────────────── */
 .hm-sheet-viewport {
   position: fixed;
-  inset: 8px 8px 8px var(--hm-rail-w, 232px);
+  inset: 8px 8px 8px var(--hm-rail-w, 248px);
   min-width: 0;
   min-height: 0;
   border-radius: 14px;
@@ -522,7 +816,7 @@ body.studio-shell.wb-fullscreen-active .hm-sheet-viewport {
 }
 
 html[data-theme="tactile"] .hm-sheet-viewport {
-  box-shadow: 0 0 0 1.5px #22231f;
+  box-shadow: 0 0 0 1px var(--line), var(--fm-shadow-card);
 }
 
 .hm-sheet-viewport > #pane-home,
@@ -908,13 +1202,26 @@ body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-brand-expand
   transform: scale(1);
 }
 
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-actions {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 8px;
+}
+
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-search {
-  width: 36px;
-  height: 36px;
-  margin: 10px 0 6px;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border: none;
+  background: transparent;
   padding: 0;
   justify-content: center;
-  border-radius: 9px;
+  border-radius: 8px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-search:hover {
+  background: var(--hm-hover);
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-search > span,
@@ -923,44 +1230,82 @@ body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-search kbd {
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-search .ui-icon {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-new-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim);
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-new-btn:hover:not(:disabled) {
+  background: var(--hm-hover);
+  color: var(--fg);
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav {
   width: 100%;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
   padding: 0;
   justify-content: center;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf :is(.ico, .ui-icon) {
-  width: 17px;
-  height: 17px;
-  flex-basis: 17px;
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
 }
 
-body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf :is(.hm-nav-text, .nav-library-cur, .nav-soon-tag) {
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf :is(.hm-nav-text, .hm-nav-badge, .nav-library-cur, .nav-soon-tag) {
   display: none;
 }
 
-/* 收起态当前项与展开态同一底色块（沿用上方 [aria-current] 规则），去掉白卡投影 */
+/* 收缩态当前项参照 MailX railChosen：实心圆角高对比块，一眼定位当前视图 */
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf[aria-current="page"],
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav > button.nav-leaf[aria-current="page"] {
+  background: #1C1D22 !important;
+  color: #FFFFFF !important;
   box-shadow: none;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf[aria-current="page"]::before,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav > button.nav-leaf[aria-current="page"]::before {
+  display: none;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf[aria-current="page"] :is(.ico, .ui-icon),
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav > button.nav-leaf[aria-current="page"] :is(.ico, .ui-icon) {
+  color: #FFFFFF !important;
+}
+
+html[data-theme="dark"] body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf[aria-current="page"],
+html[data-theme="dark"] body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav > button.nav-leaf[aria-current="page"] {
+  background: rgba(255, 255, 255, .14) !important;
+  color: #FFFFFF !important;
 }
 
 html[data-theme="tactile"] body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf[aria-current="page"],
 html[data-theme="tactile"] body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav > button.nav-leaf[aria-current="page"] {
-  box-shadow: inset 0 0 0 1.5px var(--fg);
+  background: #2F5D46 !important;
+  color: #FAF6EC !important;
+  box-shadow: none;
+}
+
+html[data-theme="tactile"] body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav .nav-leaf[aria-current="page"] :is(.ico, .ui-icon),
+html[data-theme="tactile"] body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-nav > button.nav-leaf[aria-current="page"] :is(.ico, .ui-icon) {
+  color: #FAF6EC !important;
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) :is(.hm-rail-recent-head, .hm-rail-recent-list) {
@@ -974,37 +1319,60 @@ body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom {
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom .nav-return {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   justify-content: center;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-sidebar-bottom .nav-return .hm-nav-text {
   display: none;
 }
 
-body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-foot-row {
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-foot-row,
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-dock-row {
   flex-direction: column;
   align-items: center;
   gap: 4px;
 }
 
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-theme-seg {
+  display: none;
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-theme-cycle {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim);
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-theme-cycle:hover {
+  background: var(--hm-hover);
+  color: var(--fg);
+}
+
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-gear {
-  order: 1;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim);
+}
+
+body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-gear:hover {
+  background: var(--hm-hover);
+  color: var(--fg);
 }
 
 body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-gear :is(.ui-icon, .ico) {
-  width: 17px;
-  height: 17px;
-}
-
-body.studio-shell.hm-nav-hidden:not(.wb-fullscreen-active) .hm-rail-avatar {
-  display: none;
+  width: 16px;
+  height: 16px;
 }
 
 @media (prefers-reduced-motion: reduce) {

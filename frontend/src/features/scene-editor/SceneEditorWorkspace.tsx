@@ -362,6 +362,51 @@ export function SceneEditorWorkspace({
         setTimeout(() => { closing.current = false; navigation.request(onClose) }, 0)
       })
   }
+  /* JSON 就地编辑的草稿还没应用时也算未保存：它没进 document，上面的 dirty 看不见它。
+     打开面板时草稿 = JSON.stringify(document)，所以「草稿与当前文档序列化后不同」= 用户改了但没应用。 */
+  const jsonPending =
+    jsonOpen && Boolean(document) && (() => {
+      try {
+        return JSON.stringify(JSON.parse(jsonDraft)) !== JSON.stringify(document)
+      } catch {
+        /* 草稿暂时解析失败（打到一半）：只要和原文不同就算有未应用改动 */
+        return jsonDraft !== JSON.stringify(document, null, 2)
+      }
+    })()
+  const leaveDirty = dirty || jsonPending
+  /* 关闭 / 刷新窗口（含 Electron 关窗）前的离开拦截：dirty 时浏览器弹原生确认，不让未写入本机的修改静默丢失。
+     beforeunload 只在 dirty 期间注册，干净状态下关窗不多问一句。 */
+  useEffect(() => {
+    if (!leaveDirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      /* Chromium 需要 returnValue 才弹确认；Firefox 读取 e.returnValue */
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [leaveDirty])
+  const [confirmLeave, setConfirmLeave] = useState(false)
+  /* 点击「返回工作台」：有未保存修改时先在编辑器里内联确认，不静默丢弃。
+     走共享守卫（navigation.request）会弹全局「保存更改？」；这里再给一条就地提示，
+     说明 JSON 草稿这类守卫看不见的改动，两者都不让用户意外丢东西。 */
+  const requestLeave = () => {
+    if (leaveDirty && !confirmLeave) {
+      setConfirmLeave(true)
+      return
+    }
+    setConfirmLeave(false)
+    requestClose()
+  }
+  const confirmLeaveBar = confirmLeave && (
+    <div className="se-notice" role="alertdialog" aria-label="离开确认">
+      <span>当前有未保存的场景修改，确定离开吗？</span>
+      <button type="button" className="se-primary" onClick={() => { setConfirmLeave(false); requestClose() }}>
+        保存并离开
+      </button>
+      <button type="button" onClick={() => setConfirmLeave(false)}>继续编辑</button>
+    </div>
+  )
   const saveState: 'saved' | 'pending' | 'unsaved' | 'local-failed' | 'sync-failed' | 'idle' = saveFailed
     ? 'local-failed'
     : docStatus.error
@@ -464,7 +509,7 @@ export function SceneEditorWorkspace({
               locals={locals}
               nativeDocs={nativeDocs}
               onClose={onClose}
-              onRequestClose={requestClose}
+              onRequestClose={requestLeave}
               persist={persist}
               playing={playing}
               projectId={projectId}
@@ -478,6 +523,7 @@ export function SceneEditorWorkspace({
               trackDrag={trackDrag}
             />
           </div>
+          {confirmLeaveBar}
           {message && (
             <div className="se-notice" role="status">
               <span>{message}</span>

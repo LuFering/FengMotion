@@ -8,7 +8,7 @@
 }
 
 .wb-tl-workspace[data-disabled] {
-  opacity: 0.5;
+  opacity: 0.52;
 }
 
 .wb-tl-scroller {
@@ -18,36 +18,63 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--tx3) 50%, transparent) transparent;
-}
-
-.wb-tl-scroller::-webkit-scrollbar {
-  width: 5px;
-}
-
-.wb-tl-scroller::-webkit-scrollbar-thumb {
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--tx3) 50%, transparent);
 }
 
 .wb-tl-sticky-head {
   position: sticky;
   top: 0;
   z-index: 9;
-  background: var(--stage-bg);
+  background: var(--wb-tl-surface);
 }
 
 .wb-tl-rows {
   position: relative;
+  padding-top: 2px;
 }
 
-/* ── 3. 标尺行（高 28px）：通栏主次刻度标尺 ── */
+/* 选区与播放头覆盖层：严格对齐右侧轨道槽，不穿透左侧轨头 */
+.wb-tl-rows-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--wb-tl-gutter);
+  right: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+/* ── 3. 标尺行：左轨头标识 + 右侧主次刻度标尺 ── */
 .wb-tl-ruler-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
+  align-items: stretch;
   flex: none;
   height: var(--wb-tl-ruler-h);
-  border-bottom: 1px solid var(--line);
-  background: var(--stage-bg);
+  border-bottom: none;
+  background: var(--wb-tl-surface);
+}
+
+.wb-tl-ruler-gutter {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0 10px 6px 2px;
+}
+
+.wb-tl-ruler-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 3px;
+  color: var(--tx3);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
 }
 
 .wb-tl-meta-title {
@@ -75,7 +102,7 @@
   color: var(--tx3);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.8;
+  opacity: 0.85;
   line-height: 1;
 }
 
@@ -84,28 +111,39 @@
   height: 100%;
   min-width: 0;
   overflow: hidden;
-  background: var(--stage-bg);
+  background: var(--wb-tl-surface);
   cursor: pointer;
   touch-action: none;
 }
 
-/* 主刻度：长刻度线 8px + 顶部时码文字 */
+/* 选区在标尺底边的清晰高亮条 */
+.wb-tl-ruler-span {
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  z-index: 3;
+  background: var(--acc);
+  border-radius: 2px 2px 0 0;
+  pointer-events: none;
+}
+
+/* 主刻度：清晰时码文字 + 底部长刻度线 */
 .wb-tl-tick {
   position: absolute;
   top: 0;
   bottom: 0;
-  padding-top: 16px;
+  display: flex; align-items: flex-end; padding-bottom: 8px;
   color: var(--tx3);
-  font-size: 11px;
+  font-size: 10.5px;
+  font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
 }
 
-/* 标尺零点主刻度：离左边界留出清晰空间 */
 .wb-tl-tick[data-first] {
-  padding-left: 0;
+  padding-left: 2px;
 }
 
 .wb-tl-tick::after {
@@ -114,14 +152,14 @@
   left: 0;
   bottom: 0;
   width: 1px;
-  height: 3px;
-  background: color-mix(in srgb, var(--tx) 34%, transparent);
+  height: 5px;
+  background: color-mix(in srgb, var(--tx3) 65%, transparent);
 }
 
 .wb-tl-tick[data-last] {
   transform: translateX(-100%);
   padding-left: 0;
-  padding-right: 0;
+  padding-right: 2px;
 }
 
 .wb-tl-tick[data-last]::after {
@@ -129,67 +167,99 @@
   right: 0;
 }
 
-/* 次刻度：短线 4px（中点 6px） */
+/* 次刻度：轻细短线 */
 .wb-tl-tick-minor {
   position: absolute;
   bottom: 0;
   width: 1px;
-  height: 2px;
-  background: color-mix(in srgb, var(--tx) 11%, transparent);
+  height: 3px;
+  background: var(--line2);
   pointer-events: none;
 }
 
 .wb-tl-tick-minor[data-mid] {
-  height: 3px;
-  background: color-mix(in srgb, var(--tx) 18%, transparent);
+  height: 4.5px;
+  background: color-mix(in srgb, var(--tx3) 45%, transparent);
+}
+
+/* 悬停垂线引导：淡淡一缕参考线 */
+.wb-tl-hover-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 5;
+  width: 1px;
+  background: color-mix(in srgb, var(--tx2) 38%, transparent);
+  pointer-events: none;
 }
 
 .wb-tl-playhead-cap {
   position: absolute;
   bottom: 0;
   z-index: 8;
-  width: 2px;
-  height: 16px;
+  width: 10px;
+  height: 8px;
   transform: translateX(-50%);
   background: var(--acc);
+  clip-path: polygon(0 0, 100% 0, 100% 40%, 50% 100%, 0 40%);
   pointer-events: none;
 }
 
-.wb-tl-head-time {
-  position: absolute;
-  top: 0;
-  z-index: 8;
-  display: inline-flex;
-  align-items: center;
-  height: 16px;
-  padding: 0 5px;
-  transform: translateX(-50%);
-  background: var(--acc);
-  color: var(--acc-ink);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  border-radius: 4px;
-  pointer-events: none;
+/* 以真实时间跨度承载原话，不占用标尺的滑动与键盘区域。 */
+.wb-tl-ruler-row[data-notes] { height: calc(var(--wb-tl-ruler-h) + 21px); }
+.wb-tl-discussion {
+  position: absolute; z-index: 4; left: var(--wb-tl-gutter); right: 0; top: 1px;
+  height: 20px; pointer-events: none;
+}
+.wb-tl-discussion button {
+  position: absolute; height: 20px; min-width: 0; gap: 4px; padding: 0 5px;
+  font-size: 11px; font-weight: 500; line-height: 1;
+  color: var(--acc-tx); background: var(--sel); border-radius: 5px;
+  pointer-events: auto;
+}
+.wb-tl-discussion button span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wb-tl-discussion button:is(:hover,:focus-visible) { color: var(--acc-ink); background: var(--acc); }
+.wb-tl-reply-guide {
+  position: absolute; inset-block: 0; z-index: 4; pointer-events: none;
+  opacity: 0; border-inline: 1px solid var(--acc);
+  background: color-mix(in srgb, var(--acc) 13%, transparent);
+}
+.wb-a2:has(.wb-message-range:is(:hover,:focus-within)) .wb-tl-reply-guide,
+.wb-tl:has(.wb-tl-discussion [data-reply]:is(:hover,:focus-visible)) .wb-tl-reply-guide { opacity: 1; }
+.wb-a2:has(.wb-message-range:is(:hover,:focus-within)) .wb-tl-discussion [data-reply] {
+  background: var(--acc); color: var(--acc-ink);
 }
 
-.wb-tl-head-time span { font-weight: 450; margin-right: 5px; padding-right: 5px; border-right: 1px solid currentColor; }
-
-/* 贯穿全部轨道的内容区 1px 品牌蓝竖线 */
-.wb-tl-playhead {
+/* 贯穿全部轨道的 1.5px 高清晰竖线，三主题均使用各自主题强调色 */
+#pane-flow .wb-a2 .wb-tl .wb-tl-playhead {
   position: absolute;
   z-index: 6;
   top: 0;
   bottom: 0;
-  width: 1px;
+  width: 1.5px;
   transform: translateX(-50%);
   background: var(--acc);
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.4);
+  border-radius: 1px;
+  box-shadow: none;
   pointer-events: none;
 }
 
-/* 轨道区标题旁的状态说明（实时模式「正在采集元素轨」）：次要文字，不抢轨道 */
+#pane-flow .wb-a2 .wb-tl .wb-tl-playhead-cap {
+  background: var(--acc);
+  filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #pane-flow .wb-a2 .wb-tl .wb-tl-playhead,
+  #pane-flow .wb-a2 .wb-tl .wb-tl-playhead-cap {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* 轨道区标题旁的状态说明 */
 .wb-tl-note {
   overflow: hidden;
   color: var(--tx3);
@@ -198,8 +268,6 @@
   white-space: nowrap;
 }
 
-/* R5-F2：「内容 / 参考ⓘ / fps」标签层删掉；轨道未确认对应当前版本时给「● 轨道未核对」，细节放悬停。
-   R6-G1：圆点旁补文字（状态不只靠颜色），焦点环挂在整体上 */
 .wb-tl-ref-flag {
   display: inline-flex;
   align-items: center;
@@ -208,7 +276,12 @@
   border-radius: 4px;
   cursor: help;
 }
-.wb-tl-ref-flag:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+.wb-tl-ref-flag:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: 2px;
+}
+
 .wb-tl-ref-dot {
   display: inline-block;
   flex: none;

@@ -1,5 +1,4 @@
-import { UiIcon } from '@/shared/icons/UiIcon'
-import { Square } from '@untitledui/icons'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { type ReactNode } from 'react'
 import { useHarnesses, availabilityOf } from '@/features/harness/hooks/useHarnesses'
 import { type TaskRecord } from '@/features/creation/hooks/useAgentTasks'
@@ -37,7 +36,7 @@ export function BottomTray({ workflowLog, records, activeId, onCancel }:
                     <span className="fw-count">{TASK_STATUS_LABEL[r.task.status] ?? r.task.status}</span>
                     {activeId === r.task.id && ['queued', 'running', 'building'].includes(r.task.status) && (
                       <button className="iconbtn" type="button" title="停止" aria-label="停止这个任务" onClick={() => onCancel(r.task.id)}>
-                        <UiIcon icon={Square} className="size-3" />
+                        <UiIcon icon={SemIcons.stop} size="xs" />
                       </button>
                     )}
                   </div>

@@ -80,23 +80,23 @@ html[data-theme='tactile'] .fx-cmp,
 html[data-theme='tactile'] .rfc,
 html[data-theme='tactile'] .rf-page,
 html[data-theme='tactile'] #pane-flow {
-  --panel: #eae6da;
-  --panel2: #ddd8c9;
-  --raised: #f4f1e8;
-  --line: rgba(34, 35, 31, .16);
-  --line2: #22231f;
-  --tx: #22231f;
-  --tx2: #55534a;
-  --tx3: #605c50;
-  --acc: #f7c948;
-  --acc-ink: #22231f;
-  --acc-tx: #7a5b00;
-  --sel: rgba(247, 201, 72, .40);
-  --hover: rgba(34, 35, 31, .05);
-  --ok: #2e7d32;
-  --warn: #8a5a00;
-  --r-panel: 20px;
-  --shadow-mid: 5px 5px 0 #22231f;
+  --panel: #FAF6EC;
+  --panel2: #E6DFCE;
+  --raised: #FFFDF8;
+  --line: rgba(31, 30, 26, .13);
+  --line2: rgba(31, 30, 26, .24);
+  --tx: #1F1E1A;
+  --tx2: #57544A;
+  --tx3: #757063;
+  --acc: #2F5D46;
+  --acc-ink: #FFFFFF;
+  --acc-tx: #254B38;
+  --sel: rgba(47, 93, 70, .12);
+  --hover: rgba(31, 30, 26, .05);
+  --ok: #2B7A4B;
+  --warn: #B85A1A;
+  --r-panel: 16px;
+  --shadow-mid: 0 12px 30px rgba(31, 30, 26, .10);
 }
 
 /* 切主题时同一帧全部换色（App.tsx changeTheme 加 / 去 .theme-switching）。

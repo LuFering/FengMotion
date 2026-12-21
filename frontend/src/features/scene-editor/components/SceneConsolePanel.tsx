@@ -1,10 +1,10 @@
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Save01, FlipBackward, FlipForward, Code01, Type01, ImagePlus, Film01, MusicNote01, Square, Image01 } from '@untitledui/icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { SceneDocument, LayerKind, EditorLayer, ElementPatch, EditorManifest, HtmlElementInfo } from '@/features/scene-editor/model/types'
 import { SceneInspector } from '@/features/scene-editor/components/SceneInspector'
 import { exportProject, download } from '@/features/scene-editor/services/sceneEditorService'
+import { parseSceneJsonDraft } from '@/features/scene-editor/services/documentStore'
 
 export interface SceneConsolePanelProps {
   abort: React.RefObject<AbortController | null>
@@ -73,7 +73,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                         onClick={() => persist(current.current)}
                         disabled={busy}
                       >
-                        <UiIcon icon={Save01} size="sm" />
+                        <UiIcon icon={SemIcons.save} size="sm" />
                       </button>
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -90,7 +90,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                               setJsonOpen((v) => !v)
                             }}
                           >
-                            <UiIcon icon={Code01} size="xs" />
+                            <UiIcon icon={SemIcons.code} size="xs" />
                             编辑 JSON
                           </button>
                         </TooltipTrigger>
@@ -120,18 +120,15 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                             type="button"
                             className="se-primary"
                             onClick={() => {
-                              try {
-                                const parsed = JSON.parse(jsonDraft) as SceneDocument
-                                if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.layers)) {
-                                  setJsonError('需要是一个包含 layers 数组的场景对象。')
-                                  return
-                                }
-                                change(() => ({ ...parsed, updatedAt: new Date().toISOString() }))
-                                setJsonOpen(false)
-                                setJsonError('')
-                              } catch (err) {
-                                setJsonError(`JSON 解析失败：${String(err instanceof Error ? err.message : err)}`)
+                              const currentDoc = current.current ?? document
+                              const result = parseSceneJsonDraft(jsonDraft, currentDoc)
+                              if (!result.ok) {
+                                setJsonError(result.error)
+                                return
                               }
+                              change(() => ({ ...result.document, updatedAt: new Date().toISOString() }))
+                              setJsonOpen(false)
+                              setJsonError('')
                             }}
                           >
                             应用
@@ -152,7 +149,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                                 disabled={!historySizes.undo || busy}
                                 onClick={() => historyMove(true)}
                               >
-                                <UiIcon icon={FlipBackward} size="sm" />
+                                <UiIcon icon={SemIcons.undo} size="sm" />
                                 撤销
                               </button>
                             </span>
@@ -169,7 +166,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                                 disabled={!historySizes.redo || busy}
                                 onClick={() => historyMove(false)}
                               >
-                                <UiIcon icon={FlipForward} size="sm" />
+                                <UiIcon icon={SemIcons.redo} size="sm" />
                                 重做
                               </button>
                             </span>
@@ -181,15 +178,15 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                         <div className="se-add-tools">
                           {(
                             [
-                              ['text', '文字', Type01],
-                              ['image', '图片', ImagePlus],
-                              ['video', '视频', Film01],
-                              ['audio', '声音', MusicNote01],
-                              ['shape', '形状', Square],
+                              ['text', '文字', SemIcons.text],
+                              ['image', '图片', SemIcons.imagePlus],
+                              ['video', '视频', SemIcons.film],
+                              ['audio', '声音', SemIcons.audio],
+                              ['shape', '形状', SemIcons.square],
                             ] as const
-                          ).map(([kind, label, Icon]) => (
+                          ).map(([kind, label, icon]) => (
                             <button type="button" key={kind} disabled={busy} onClick={() => add(kind)}>
-                              <Icon size={13} />
+                              <UiIcon icon={icon} size="sm" />
                               {label}
                             </button>
                           ))}
@@ -284,7 +281,7 @@ export function SceneConsolePanel({ abort, add, busy, change, changeLayer, chang
                             disabled={busy}
                             onClick={() => void exportMedia('still')}
                           >
-                            <UiIcon icon={Image01} size="xs" />
+                            <UiIcon icon={SemIcons.image} size="xs" />
                             导出当前帧
                           </button>
                           <button

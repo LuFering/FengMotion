@@ -1,6 +1,5 @@
 import type * as React from 'react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem } from '@/shared/ui/dropdown-menu'
-import { MediaIcon } from '@/shared/icons/MediaIcon'
 import { versionItemLabel, versionSeriesOf } from '@/features/workbench/model/versionIdentity'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -47,7 +46,7 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVe
           <span className="wb-topbar-version-name">
             {currentVersionLabel}
           </span>
-          <MediaIcon name="chevronDown" size={12} />
+          <UiIcon icon={SemIcons.chevronDown} size="xs" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="wb-topbar-menu">

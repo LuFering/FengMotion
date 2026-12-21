@@ -1,14 +1,13 @@
 import '@/styles/card-details.css'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/features/chat/hooks/useChat'
 import { initDesktopApiBase } from '@/api'
 import { useSessions } from '@/features/chat/hooks/useSessions'
-import { useProjects } from '@/features/project/hooks/useProjects'
+import { CreationGate, runCreationFlow, useProjects } from '@/features/project/hooks/useProjects'
 import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
 import { buildAppSearch, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
 import { AppShell } from '@/app/AppShell'
-import { SettingsScreen } from '@/features/settings/SettingsScreen'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
 import { Home, type StartPayload } from '@/features/home/Home'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
@@ -17,15 +16,11 @@ import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hook
 import { mergePendingDelivery } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
 import { Workbench, type WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
-import { Assets } from '@/features/assets/Assets'
 import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { RenderDelivery } from '@/features/creation/RenderDelivery'
-import { FxLibrary } from '@/features/fx/FxLibrary'
-import { RefLibrary } from '@/features/reference/RefLibrary'
-import { Workflow } from '@/features/workflow/Workflow'
 import { ProjectsHome } from '@/features/project/ProjectsHome'
 import { TooltipProvider } from '@/shared/ui/tooltip'
 import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProvider'
@@ -39,7 +34,7 @@ import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelectio
  * 应用外壳 —— 结构对应 paba.tv 的 #app：
  *
  *   #app
- *   ├── <aside id="hm-sidebar">     68px 图标轨（悬停出展开按钮 → 216px）
+ *   ├── <aside id="hm-sidebar">     56px 图标轨与可调宽导航
  *   ├── <div id="pane-home">        首页
  *   ├── <div id="pane-flow">        工作台
  *   └── <main id="pane-*">          其余视图
@@ -54,6 +49,23 @@ type View = ViewId
 /** 窄于 lg（1024px）自动收起侧栏 */
 const NARROW_NAV_QUERY = '(max-width: 1023px)'
 const WORKBENCH_NAV_QUERY = '(max-width: 1199px)'
+
+const SettingsScreen = lazy(() => import('@/features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })))
+const Assets = lazy(() => import('@/features/assets/Assets').then((m) => ({ default: m.Assets })))
+const FxLibrary = lazy(() => import('@/features/fx/FxLibrary').then((m) => ({ default: m.FxLibrary })))
+const RefLibrary = lazy(() => import('@/features/reference/RefLibrary').then((m) => ({ default: m.RefLibrary })))
+const Workflow = lazy(() => import('@/features/workflow/Workflow').then((m) => ({ default: m.Workflow })))
+
+/**
+ * 校验跨页导航 postMessage 发送源：
+ * 仅允许当前窗口自身（isSelfSource）或严格同源（且非 `'null'` 沙箱源）发送 `fm-nav`，
+ * 拒绝 `'null'` 源与一切跨源页面。
+ */
+export function isTrustedNavMessage(origin: string, windowOrigin: string, isSelfSource: boolean): boolean {
+  if (isSelfSource) return true
+  if (!origin || origin === 'null' || !windowOrigin || windowOrigin === 'null') return false
+  return origin === windowOrigin
+}
 
 export default function App() {
   return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent /></NavigationGuardProvider></LocalDocumentsBoundary>
@@ -87,6 +99,13 @@ function AppContent() {
   /** 新建项目对话卡（演示：只在内存里建，不落盘） */
   const tasks = useAgentTasks()
   const projects = useProjects()
+  /**
+   * 侧栏 / 列表「新建项目」的同步互斥锁（#12）：双击或两个入口同帧触发时只建一个项目 + 一个会话。
+   * 用普通变量而不是 state，因为 `disabled` 要到下一次渲染才生效，挡不住同帧的第二下点击。
+   * 会话建失败时 `creationPendingProject` 记住已建好的项目，重试直接复用，不再多建。
+   */
+  const creationGate = useRef(new CreationGate()).current
+  const creationPendingProject = useRef<string | null>(null)
   const threads = useSessions()
   /* 调试入口：?session=<id> 直达某条会话（配合 ?view=conversation&project=）。
      会话列表加载完成后才认这个 id，否则会被「默认选第一条」的逻辑覆盖掉。 */
@@ -214,8 +233,8 @@ function AppContent() {
   // 复刻页（项目指挥中心）通过 postMessage 请求跨页导航
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      // 仅接收同源或同窗口内部 iframe 发来的导航请求，防止外部页面跨源触发视图切换
-      if (e.source !== window && e.origin !== window.location.origin && e.origin !== 'null') return
+      // 仅接收当前窗口自身或严格同源（排除 'null' 沙箱源）发来的导航请求，防止外部/沙箱页面触发视图切换
+      if (!isTrustedNavMessage(e.origin, window.location.origin, e.source === window)) return
       const d = e.data as { type?: string; id?: string; projectId?: string } | null
       if (!d) return
       if (d.type !== 'fm-nav' || !d.id) return
@@ -234,10 +253,12 @@ function AppContent() {
   const homeStarting = useRef(false)
   const homePreparedProject = useRef<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsMounted, setSettingsMounted] = useState(false)
   /* 设置弹窗不是由 DialogTrigger 打开的，关闭后焦点会掉到 body：记下打开前的焦点，关闭时还回去 */
   const settingsReturnFocus = useRef<HTMLElement | null>(null)
   const openSettings = () => {
     settingsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setSettingsMounted(true)
     setSettingsOpen(true)
   }
   const closeSettings = () => {
@@ -272,18 +293,63 @@ function AppContent() {
   /** 切视图**不清**项目上下文：项目管理组的子视图（素材/交付）都挂在
       当前项目上；要回列表就走 openList()（项目条上的「全部项目」或总览的返回）。 */
   const go = (v: string) => {
-    /* 窄窗下侧栏是临时唤出的：选完去处就收回，不让它一直占着 68px */
+    /* 窄窗下侧栏是临时唤出的：选完去处就收回，不让它一直遮挡内容 */
     if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
     if (v === 'assets' || v === 'reference' || v === 'knowledge') setLastLibraryView(v)
     if (v !== view) navigation.request(() => {
       setView(v as View)
     })
   }
-  const compactNavQuery = view === 'production' ? WORKBENCH_NAV_QUERY : NARROW_NAV_QUERY
+  const openCreation = (id: string) => navigation.request(() => {
+    if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+    setOpenProject(id)
+    threads.setActiveId(sessionForProject(id))
+    setView('production')
+  })
+  const inWorkbench = view === 'production'
+  const compactNavQuery = inWorkbench ? WORKBENCH_NAV_QUERY : NARROW_NAV_QUERY
+  const navPreference = inWorkbench ? 'fengmotion:workbench-nav-hidden' : 'fengmotion:nav-hidden'
+  /** 导航守卫用：创建期间的异步回调读到的 view / openProject 可能是旧渲染的快照，以 ref 为准。 */
+  const locationRef = useRef({ view, openProject })
+  locationRef.current = { view, openProject }
+  /**
+   * 侧栏「新建创作」与项目列表「新建项目」共用的创建流程（#12 / #24）：
+   * 同步锁保证至多一个在途创建；项目建好但会话失败时保留 projectId 供重试；
+   * 用户在等待期间切走则只建不导航。
+   */
+  const startBlankCreation = async (): Promise<unknown> => {
+    if (!creationGate.tryAcquire()) return undefined
+    const origin = { ...locationRef.current }
+    try {
+      const { result } = await runCreationFlow({
+        pendingProjectId: creationPendingProject.current,
+        setPendingProjectId: (id) => { creationPendingProject.current = id },
+        createProject: (onCreated) => projects.createBlank(undefined, onCreated),
+        createSession: (projectId) => threads.create({ projectId }),
+        isStale: () => {
+          const now = locationRef.current
+          return now.view !== origin.view || now.openProject !== origin.openProject
+        },
+        navigate: ({ projectId, sessionId }) => {
+          setSessionDraft(projectId, sessionId, { intentAction: 'modify' })
+          setOpenProject(projectId)
+          threads.setActiveId(sessionId)
+          rememberWorkbenchSession(projectId, sessionId)
+          setView('production')
+        },
+      })
+      return result
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '新建项目失败')
+      return null
+    } finally {
+      creationGate.release()
+    }
+  }
   const toggleNav = () => {
     const hidden = document.body.classList.toggle('hm-nav-hidden')
     if (window.matchMedia(compactNavQuery).matches) return
-    try { localStorage.setItem('fengmotion:nav-hidden', hidden ? '1' : '0') } catch { /* 隐私模式下忽略 */ }
+    try { localStorage.setItem(navPreference, hidden ? '1' : '0') } catch { /* 隐私模式下忽略 */ }
   }
   useEffect(() => {
     const mq = window.matchMedia(compactNavQuery)
@@ -291,13 +357,16 @@ function AppContent() {
       if (document.body.classList.contains('wb-fullscreen-active')) return
       if (mq.matches) { document.body.classList.add('hm-nav-hidden'); return }
       let saved = false
-      try { saved = localStorage.getItem('fengmotion:nav-hidden') === '1' } catch { /* 忽略 */ }
+      try {
+        const value = localStorage.getItem(navPreference)
+        if (value !== null) saved = value === '1'
+      } catch { /* 保留当前视图的默认宽度 */ }
       document.body.classList.toggle('hm-nav-hidden', saved)
     }
     apply()
     mq.addEventListener('change', apply)
     return () => mq.removeEventListener('change', apply)
-  }, [compactNavQuery])
+  }, [compactNavQuery, inWorkbench, navPreference])
   /** 切主题：短暂加上 theme-switching，期间全局禁用过渡，各区块同一帧换色（样式见 styles/theme-v3.css） */
   const changeTheme = (theme: Settings['theme']) => {
     document.documentElement.classList.add('theme-switching')
@@ -496,6 +565,8 @@ function AppContent() {
       <AppShell view={view as ViewId} onNavigate={go}
                 onOpenLibrary={() => go(lastLibraryView)}
                 wallpaper={activeWallpaper}
+                theme={settings.theme}
+                onChangeTheme={changeTheme}
                 onOpenSettings={openSettings}
                 returnToCreation={returnToCreation}
                 onDeliverPending={deliverPending}
@@ -503,26 +574,10 @@ function AppContent() {
                 onToggleNav={toggleNav}
                 projects={projects.list}
                 openProject={openProject}
-                onOpenProject={(id) => navigation.request(() => {
-                  if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-                  setOpenProject(id)
-                  threads.setActiveId(sessionForProject(id))
-                  setView('production')
-                })}
+                onOpenProject={openCreation}
                 onNewProject={() => navigation.request(() => {
                   if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-                  void (async () => {
-                    const p = await projects.createBlank()
-                    const result = await threads.create({ projectId: p.id })
-                    if (!result.session || result.error) throw new Error(result.error ?? '会话创建失败')
-                    setSessionDraft(p.id, result.session.id, { intentAction: 'modify' })
-                    setOpenProject(p.id)
-                    threads.setActiveId(result.session.id)
-                    rememberWorkbenchSession(p.id, result.session.id)
-                    setView('production')
-                  })().catch((e) => {
-                    toast(e instanceof Error ? e.message : '新建项目失败')
-                  })
+                  void startBlankCreation()
                 })}>
 
         {/* 更新提示条。只在桌面壳报告状态时出现，用户点掉后不再显示。
@@ -578,7 +633,7 @@ function AppContent() {
           </div>
         )}
 
-        {/* 我的创作：仅保留横向项目列表，点击项目或新建一律进入工作台。 */}
+        {/* 我的创作：画廊和列表共用项目入口，点击项目或新建一律进入工作台。 */}
         {view === 'conversation' && (
           <div id="pane-conversation" className="hm-main">
             <div className="hm-content" data-view="projects">
@@ -587,20 +642,16 @@ function AppContent() {
                 loading={projects.loading}
                 error={projects.error}
                 onRefresh={() => void projects.refresh()}
-                onCreate={async () => {
-                  const p = await projects.createBlank()
-                  const result = await threads.create({ projectId: p.id })
-                  if (!result.session || result.error) throw new Error(result.error ?? '会话创建失败')
-                  setSessionDraft(p.id, result.session.id, { intentAction: 'modify' })
-                  setOpenProject(p.id)
-                  threads.setActiveId(result.session.id)
-                  rememberWorkbenchSession(p.id, result.session.id)
-                  setView('production')
+                onCreate={startBlankCreation}
+                onOpen={openCreation}
+                onRename={projects.rename}
+                onArchive={async (id) => {
+                  await projects.archive(id)
+                  if (openProject === id) setOpenProject(null)
                 }}
-                onOpen={(id) => {
-                  setOpenProject(id)
-                  threads.setActiveId(sessionForProject(id))
-                  setView('production')
+                onPurge={async (id) => {
+                  await projects.purge(id)
+                  if (openProject === id) setOpenProject(null)
                 }}
               />
             </div>
@@ -667,44 +718,58 @@ function AppContent() {
                   也可作为不带项目过滤的全局入口 */}
               {/* key 跟随当前项目：换项目时分类重新停在新项目上 */}
               {isSub && view === 'assets' && (
-                <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
-                        projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
-                        onSwitchLibrary={(id) => go(id)}
-                        onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                        backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载素材库" />}>
+                  <Assets key={current?.id ?? 'all'} currentProjectId={current?.id ?? null}
+                          projects={projects.list.map((p) => ({ id: p.id, name: p.name }))}
+                          onSwitchLibrary={(id) => go(id)}
+                          onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                          backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                </Suspense>
               )}
               {isSub && current && view === 'render' && (
                 <RenderDelivery project={current} tasks={tasks} onOpenWorkbench={() => go('production')} />
               )}
               {view === 'knowledge' && (
-                <FxLibrary projects={projects}
-                           onSwitchLibrary={(id) => go(id)}
-                           onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                           backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载特效库" />}>
+                  <FxLibrary projects={projects}
+                             onSwitchLibrary={(id) => go(id)}
+                             onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                             backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                </Suspense>
               )}
               {view === 'reference' && (
-                <RefLibrary onSwitchLibrary={(id) => go(id)}
-                            onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
-                            backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                <Suspense fallback={<LoadingState rows={6} variant="grid" label="正在加载参考片库" />}>
+                  <RefLibrary onSwitchLibrary={(id) => go(id)}
+                              onBack={() => (returnToCreation ? returnToCreation.onReturn() : go('home'))}
+                              backLabel={returnToCreation ? `返回「${returnToCreation.label}」` : '返回首页'} />
+                </Suspense>
               )}
-              {view === 'methods' && <Workflow onOpenProject={(id) => {
-                setOpenProject(id)
-                threads.setActiveId(sessionForProject(id))
-                setView('production')
-              }} onOpenWorkbench={(id) => {
-                setOpenProject(id)
-                threads.setActiveId(sessionForProject(id))
-                setView('production')
-              }} />}
+              {view === 'methods' && (
+                <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作流" />}>
+                  <Workflow onOpenProject={(id) => {
+                    setOpenProject(id)
+                    threads.setActiveId(sessionForProject(id))
+                    setView('production')
+                  }} onOpenWorkbench={(id) => {
+                    setOpenProject(id)
+                    threads.setActiveId(sessionForProject(id))
+                    setView('production')
+                  }} />
+                </Suspense>
+              )}
             </div>
           </div>
         )}
-        {/* 设置：居中弹窗（Esc / 遮罩 / X 关闭），即改即生效存本机 */}
-        <SettingsScreen open={settingsOpen} onClose={closeSettings}
-                        settings={settings} onChange={setSettings}
-                        persistenceError={!settingsPersisted}
-                        onRetrySave={() => setSettingsPersisted(saveSettings(settings))}
-                        onThemeChange={changeTheme} />
+        {/* 设置：居中弹窗（Esc / 遮罩 / X 关闭），首次打开时按需加载 */}
+        {settingsMounted && (
+          <Suspense fallback={null}>
+            <SettingsScreen open={settingsOpen} onClose={closeSettings}
+                            settings={settings} onChange={setSettings}
+                            persistenceError={!settingsPersisted}
+                            onRetrySave={() => setSettingsPersisted(saveSettings(settings))}
+                            onThemeChange={changeTheme} />
+          </Suspense>
+        )}
 
 
         {/* 新建项目不再走弹窗：左栏「新建项目」直接建出来并就地改名

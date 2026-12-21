@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { XClose } from '@untitledui/icons'
 import { Button } from '@/shared/ui/button'
-import { UiIcon } from '@/shared/icons/UiIcon'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { onToast, toastDuration, type ToastMessage } from '@/shared/lib/toast'
 
 /** 全局操作反馈：长提示可读，悬停和键盘操作时不会自动消失。 */
@@ -25,7 +24,7 @@ export function AppToast() {
     {message.action && <Button variant="ghost" size="sm" className="fm-toast-action"
       onClick={() => { const action = message.action; dismiss(); action?.run() }}>{message.action.label}</Button>}
     <Button variant="ghost" size="icon-sm" className="fm-toast-close" aria-label="关闭提示" onClick={dismiss}>
-      <UiIcon icon={XClose} size="sm" />
+      <UiIcon icon={SemIcons.close} size="sm" />
     </Button>
   </div>
 }

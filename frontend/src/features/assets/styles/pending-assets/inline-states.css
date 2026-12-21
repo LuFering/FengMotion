@@ -40,12 +40,12 @@
 .mya-use-btn { color: var(--acc-fg, var(--acc)) !important; }
 .mya-use-btn[data-added] { color: var(--ok, #2e7d32) !important; }
 
-/* 触感主题：纸片语法（墨线 + 硬偏移），与工作台卡片一致 */
-html[data-theme="tactile"] .fmp { border: 2px solid #22231f; box-shadow: 4px 4px 0 #22231f; }
+/* Warm Folio 触感主题：与全站统一的暖麻纸面柔影 */
+html[data-theme="tactile"] .fmp { border: 1px solid var(--line2); box-shadow: var(--fm-shadow-float); }
 html[data-theme="tactile"] .fmp-item,
-html[data-theme="tactile"] .fmp-x { border-color: #22231f; box-shadow: 2px 2px 0 #22231f; }
-html[data-theme="tactile"] .fmp-send { border-color: #22231f; box-shadow: 2px 2px 0 #22231f; }
-html[data-theme="tactile"] .hm-pending[data-over] { border-color: #22231f; background: rgba(34, 35, 31, .08); }
+html[data-theme="tactile"] .fmp-x { border-color: var(--line); box-shadow: var(--fm-shadow-card); }
+html[data-theme="tactile"] .fmp-send { border-color: transparent; box-shadow: 0 1px 3px rgba(31, 30, 26, .12); }
+html[data-theme="tactile"] .hm-pending[data-over] { border-color: var(--acc); background: var(--soft); }
 
 
 /* ── 拖影：鼠标边那一小块缩略图 ─────────────────────────────────

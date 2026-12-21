@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon";
 import "@/features/chat/styles/web-search-trace.css";
 
 /* ══ Web search trace ═══════════════════════════════════════
@@ -103,14 +104,9 @@ function stepsOf(calls: SearchCall[], sources?: Record<string, SearchSource[]>):
     });
 }
 
-/** 放大镜：与头像同一套 18 单位画法 */
+/** 放大镜：与头像同一套画法，统一走 UiIcon */
 function LensIcon() {
-  return (
-    <svg viewBox="0 0 18 18" aria-hidden="true">
-      <circle cx="7.6" cy="7.6" r="5.4" />
-      <path d="M11.6 11.6 L15.4 15.4" />
-    </svg>
-  );
+  return <UiIcon icon={SemIcons.search} size="sm" />;
 }
 
 /**
@@ -179,7 +175,7 @@ function SourcesRow({ sources, reduce }: { sources: SearchSource[]; reduce: bool
         </span>
         {rest > 0 && shown === 0 && <span className="wst-more">+{rest}</span>}
         <span className="wst-caret" data-open={open || undefined} aria-hidden="true">
-          <svg viewBox="0 0 16 16"><path d="M4.5 6.5 L8 10 L11.5 6.5" /></svg>
+          <UiIcon icon={SemIcons.chevronRight} size="sm" />
         </span>
       </button>
 
@@ -298,7 +294,7 @@ export function WebSearchTrace({
           {/* 复用来源行那个 wst-caret：同一个箭头形状、同一条缓动，
               不另外引一个图标组件（两处箭头长得不一样会被看出来） */}
           <span className="wst-caret" data-open={!collapsed || undefined} aria-hidden="true">
-            <svg viewBox="0 0 16 16"><path d="M4.5 6.5 L8 10 L11.5 6.5" /></svg>
+            <UiIcon icon={SemIcons.chevronRight} size="sm" />
           </span>
         </button>
       )}

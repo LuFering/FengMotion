@@ -46,12 +46,12 @@
 .set-swatch[data-theme="dark"] i:nth-child(1) { background: #0a0b0e; }
 .set-swatch[data-theme="dark"] i:nth-child(2) { background: #16171d; }
 .set-swatch[data-theme="dark"] i:nth-child(3) { background: #3B8CF8; }
-.set-swatch[data-theme="light"] i:nth-child(1) { background: #F2F1ED; }
+.set-swatch[data-theme="light"] i:nth-child(1) { background: #F3F2EE; }
 .set-swatch[data-theme="light"] i:nth-child(2) { background: #FFFFFF; }
 .set-swatch[data-theme="light"] i:nth-child(3) { background: #3A36F2; }
-.set-swatch[data-theme="tactile"] i:nth-child(1) { background: #e6e1d5; }
-.set-swatch[data-theme="tactile"] i:nth-child(2) { background: #f4f1e8; }
-.set-swatch[data-theme="tactile"] i:nth-child(3) { background: #f7c948; }
+.set-swatch[data-theme="tactile"] i:nth-child(1) { background: #EFE8D8; }
+.set-swatch[data-theme="tactile"] i:nth-child(2) { background: #FAF6EC; }
+.set-swatch[data-theme="tactile"] i:nth-child(3) { background: #2F5D46; }
 
 /* 引擎行 */
 .set-hmark {
@@ -162,6 +162,6 @@ html[data-motion="reduce"] *::after {
 .set-wall-prev { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent); }
 .set-wall[data-on] .set-wall-prev { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 30%, transparent); }
 
-/* 「关于」里的外链：触感主题的强调黄做文字读不清，用 --acc-tx */
+/* 「关于」里的外链：走 --acc-fg / --acc-tx 保证三主题高对比度 */
 .set-link { color: var(--acc-fg, var(--acc)); }
 html[data-theme="tactile"] .set-link { color: var(--acc-tx); }

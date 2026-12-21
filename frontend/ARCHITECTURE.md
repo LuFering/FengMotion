@@ -8,7 +8,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 前端为 React + TypeScript + Vite 单页应用（`src/`）：
 
-- 导航：首页 `Home`、我的创作 `Conversation`、工作流 `Workflow`、社区占位、资源库入口。
+- 导航：首页 `Home`、我的创作 `ProjectsHome`（沿用 `conversation` 路由）、工作流 `Workflow`、社区占位、资源库入口。
 - 资源库：我的素材 `Assets`、参考片库 `RefLibrary`、特效库 `FxLibrary`。
 - 项目内：制作工作台 `Workbench`、交付页 `RenderDelivery`，以及按需加载的场景编辑器。
 - 工作流目录与编辑画布、真实交付信息均为 React 页面。`public/replica/` 中的 QC 示例仍作为明确标注、默认折叠的演示存在。
@@ -57,9 +57,11 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 - Agent 管线：`workflow-v0.1.1/README.md` 起读
 - 给 AI 的工作约定：`CLAUDE.md`
 
-### 工作台布局与时间线（2026-12-18）
+### 工作台布局与时间线（2026-12-21）
 
-`features/workbench/Workbench.tsx` 组合中央画面及右侧控制台，`hooks/useWorkbenchSplit.ts` 管理自适应宽度与手动偏好。`components/stage/WorkbenchMonitor.tsx` 决定当前视频和可用轨道，`MonitorTransport.tsx` 负责播放控制，`components/WorkbenchTimeline.tsx` 负责标尺、片带、轨道与选区。两者用 `model/timelineGroups.ts` 的同一主序列判定和片段边界。`components/console/WorkbenchConsole.tsx` 负责对话、版本、记录与完整对话入口。
+`features/workbench/Workbench.tsx` 组合中央画面及右侧控制台，`hooks/useWorkbenchSplit.ts` 管理自适应宽度与手动偏好。`components/stage/WorkbenchMonitor.tsx` 决定当前视频和可用轨道，`MonitorTransport.tsx` 负责播放控制，`components/WorkbenchTimeline.tsx` 负责标尺、片带、轨道与选区。两者用 `model/timelineGroups.ts` 的同一主序列判定和片段边界。`components/console/WorkbenchConsole.tsx` 负责对话、版本、记录和窄窗抽屉。`components/Filmstrip.tsx` 为主序列、`components/timeline/Storyboard.tsx` 和 `components/rightpanel/MessageFilmstrip.tsx` 共用的顺序抽帧组件。工作台在顶层合并当前会话消息，`model/reviewCues.ts` 过滤带版本的引用，计算标尺标签避让和本页分镜覆盖的意见。页头目录和标尺使用同一消息标识定位原话。消息预览通过 `features/chat/model/timecodeTokens.ts` 提取可定位区间。`rightpanel/FrameShortcut.tsx` 从监看器视频更新当前帧小图，实际引用仍经 `useFrameCapture` 写入目标快照。`model/timeRange.ts` 解析播控输入，`model/draftReferences.ts` 在草稿附件和工作台引用之间统一标识，删除参考素材时保留目标快照。
+
+新工程由 `components/MonitorStageEmpty.tsx` 提供构图预览。`model/briefFormat.ts` 负责将用户确认的画幅写成草稿首行并保留已有正文。预览选择由当前项目和会话隔离，工作台只通过既有草稿接口写入文本。
 
 ### 工作台本地审阅（2026-10-29）
 

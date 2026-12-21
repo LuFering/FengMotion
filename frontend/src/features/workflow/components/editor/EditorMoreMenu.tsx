@@ -1,5 +1,4 @@
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { File01, Folder, Keyboard01 } from '@untitledui/icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 
 /** 画布快捷键：只列编辑器里真的接了的键 */
@@ -34,17 +33,17 @@ export function EditorMoreMenu(props: {
       <DropdownMenuContent align="end" className="wfe-menu">
         {showDrafts && (
           <DropdownMenuItem className="wfe-menu-item" onClick={onOpenDrafts}>
-            <UiIcon icon={File01} size="sm" />工作稿
+            <UiIcon icon={SemIcons.file} size="sm" />工作稿
             {draftsNeedMigration && <em className="wfe-menu-badge">待迁移</em>}
           </DropdownMenuItem>
         )}
         <DropdownMenuItem className="wfe-menu-item" disabled={!projectLinked} onClick={onOpenWorkbench}>
-          <UiIcon icon={Folder} size="sm" />进入项目工作台
+          <UiIcon icon={SemIcons.folder} size="sm" />进入项目工作台
           {!projectLinked && <span className="wfe-menu-why">先关联项目</span>}
         </DropdownMenuItem>
         <DropdownMenuSeparator className="wfe-menu-sep" />
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger className="wfe-menu-item"><UiIcon icon={Keyboard01} size="sm" />快捷键</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger className="wfe-menu-item"><UiIcon icon={SemIcons.keyboard} size="sm" />快捷键</DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="wfe-menu wfe-menu-keys">
             <table>
               <tbody>

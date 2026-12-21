@@ -6,13 +6,24 @@
  *
  * 用法：
  *   API_BASE=http://127.0.0.1:18099/api node scripts/shot-harness-popup.mjs
+ *
+ * 可选环境变量：
+ *   OUT                      截图输出路径（默认 os.tmpdir()/fm-popup.png）
+ *   FENGMOTION_ELECTRON      Electron 可执行文件路径
+ *   FENGMOTION_DESKTOP_MAIN  桌面主进程入口路径（默认 ../desktop/dist/main.cjs）
+ *   PLAYWRIGHT_CORE_PATH     playwright-core 模块路径（默认从节点依赖解析 playwright-core）
  */
-import { _electron as electron } from '/home/lufering/.dsh/dsh-browser/node_modules/.pnpm/node_modules/playwright-core/index.mjs'
+import os from 'node:os'
+import path from 'node:path'
+
+const playwrightSpecifier = process.env.PLAYWRIGHT_CORE_PATH ?? 'playwright-core'
+const { _electron: electron } = await import(playwrightSpecifier)
 
 const API_BASE = process.env.API_BASE ?? 'http://127.0.0.1:18099/api'
-const OUT = process.env.OUT ?? '/tmp/fm-popup.png'
-const ELECTRON = '/home/lufering/.local/opt/fengmotion-desktop/electron/electron'
-const MAIN = '/home/lufering/.local/opt/fengmotion-desktop/app/main.cjs'
+const OUT = process.env.OUT ?? path.join(os.tmpdir(), 'fm-popup.png')
+const DEFAULT_INSTALL_DIR = path.join(os.homedir(), '.local', 'opt', 'fengmotion-desktop')
+const ELECTRON = process.env.FENGMOTION_ELECTRON ?? path.join(DEFAULT_INSTALL_DIR, 'electron', 'electron')
+const MAIN = process.env.FENGMOTION_DESKTOP_MAIN ?? path.resolve(import.meta.dirname, '..', '..', 'desktop', 'dist', 'main.cjs')
 
 // Electron 不能用 chromium.launch（那是给普通浏览器用的），
 // 必须走 _electron.launchApplication —— 它会自己解析 Electron 入口。

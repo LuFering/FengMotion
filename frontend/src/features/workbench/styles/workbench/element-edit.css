@@ -150,12 +150,12 @@ html[data-theme="light"] .el-inspector {
   box-shadow: 0 16px 40px rgb(30 30 60 / .16), 0 1px 3px rgb(30 30 60 / .08);
 }
 html[data-theme="tactile"] .el-inspector {
-  --ei-surf: color-mix(in srgb, var(--surf) 60%, #fff);
-  --ei-field: color-mix(in srgb, var(--surf) 85%, #fff);
-  --ei-line-strong: #22231f;
+  --ei-surf: var(--surf);
+  --ei-field: color-mix(in srgb, var(--surf) 92%, #fff);
+  --ei-line-strong: var(--line2);
   border-width: 1px;
-  border-radius: 16px;
-  box-shadow: 3px 3px 0 #22231f;
+  border-radius: 14px;
+  box-shadow: var(--fm-shadow-float);
 }
 
 .el-insp-head {

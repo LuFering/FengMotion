@@ -10,7 +10,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { File01, Film01, Image01, MagicWand02, MusicNote01, Package, Send01, ShoppingBag01, Type01 } from '@untitledui/icons'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { toast as emitToast } from '@/shared/lib/toast'
 import { MEDIA_LABEL, type MyAsset } from '@/features/assets/model/myAssets'
@@ -74,7 +73,7 @@ export function toDeliverable(r: Resolved): DeliverableAsset {
   }
 }
 
-const MEDIA_ICON = { image: Image01, video: Film01, audio: MusicNote01, font: Type01, doc: File01 }
+const MEDIA_ICON = { image: SemIcons.image, video: SemIcons.film, audio: SemIcons.audio, font: SemIcons.text, doc: SemIcons.file }
 const PURPOSES: AssetPurpose[] = ['unspecified', 'visual', 'reference', 'audio', 'information']
 
 /** 抽屉里一条素材需要的展示信息：从素材服务按 ID 重新解析，
@@ -99,6 +98,21 @@ function fmtRange(startSec: number, endSec: number): string {
     return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
   }
   return `${f(startSec)} – ${f(endSec)}`
+}
+
+/** 最近一次触发待发送抽屉的按钮；关闭时若仍在 DOM 中则把焦点还回去。 */
+let lastPendingTrigger: HTMLElement | null = null
+function rememberPendingTrigger(element: HTMLElement | null) {
+  if (element) { lastPendingTrigger = element; return }
+  if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) lastPendingTrigger = document.activeElement
+}
+
+/** 抽屉关闭时归还焦点：目标已断开或位于 inert 区域时不抢焦点。 */
+export function restorePendingFocus(target: HTMLElement | null): boolean {
+  if (!target || !target.isConnected) return false
+  if (typeof target.closest === 'function' && target.closest('[inert]')) return false
+  target.focus()
+  return true
 }
 
 export function PendingAssetsButton({
@@ -158,7 +172,7 @@ export function PendingAssetsButton({
       data-empty={items.length === 0 || undefined}
       aria-label={items.length > 0 ? `待发送，${items.length} 个素材` : '待发送，暂无素材'}
       title="待发送素材"
-      onClick={onOpen}
+      onClick={() => { rememberPendingTrigger(ref.current); onOpen() }}
       onDragEnter={(e) => {
         if (!isAssetDrag(e.dataTransfer)) return
         e.preventDefault()
@@ -197,7 +211,7 @@ export function PendingAssetsButton({
         <i /><i /><i />
       </span>
       <span className="hm-pending-ico">
-        <UiIcon icon={ShoppingBag01} size="lg" className="ui-icon" aria-hidden="true" />
+        <UiIcon icon={SemIcons.bag} size="lg" className="ui-icon" aria-hidden="true" />
       </span>
       <span className="hm-nav-text">待发送</span>
       {items.length > 0 && <span className="hm-pending-badge" aria-hidden="true">{items.length}</span>}
@@ -237,11 +251,17 @@ export function PendingAssetsDrawer({
   const assetIds = items.filter(item => !item.kind || item.kind === 'asset').map(item => item.assetId).join('|')
   const returnFocus = useRef<HTMLElement | null>(null)
   const delivered = useRef(false)
+  const wasOpen = useRef(false)
 
+  /* 在 Radix 把焦点移进弹层之前记下触发按钮；effect 里再读 activeElement 已经晚了 */
+  if (open && !wasOpen.current && typeof document !== 'undefined') {
+    const active = document.activeElement
+    returnFocus.current = active instanceof HTMLElement && !active.closest('.fmp') ? active : lastPendingTrigger
+  }
+  wasOpen.current = open
   useEffect(() => {
     if (!open) return
     delivered.current = false
-    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
   }, [open])
   useEffect(() => {
     if (!open) return
@@ -312,9 +332,10 @@ export function PendingAssetsDrawer({
       <DialogContent className="fmp" showCloseButton={false} aria-label="待发送素材" aria-describedby={undefined}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          if (delivered.current) return
           const target = returnFocus.current
-          if (target?.isConnected && !target.closest('[inert]')) target.focus()
+          returnFocus.current = null
+          if (delivered.current) return
+          restorePendingFocus(target)
         }}>
         <header className="fmp-head">
           <div>
@@ -329,7 +350,7 @@ export function PendingAssetsDrawer({
           : loadError ? <ErrorState title="暂时读不到待发送素材" body="清单已保留，恢复连接后重新读取。" onRetry={() => setLoadAttempt(n => n + 1)} />
           : resolved.length === 0 ? (
           <div className="fmp-empty">
-            <UiIcon icon={Package} size="xl" />
+            <UiIcon icon={SemIcons.package} size="xl" />
             <b>还没有待发送的素材</b>
             <p>在素材、参考片或特效卡片上点 ＋，或拖到左侧「待发送」。</p>
           </div>
@@ -349,9 +370,9 @@ export function PendingAssetsDrawer({
                       技法、片段没封面不是出错（原先一律三角，读起来像失败） */}
                   {r.thumb ? <img src={r.thumb} alt="" draggable={false} />
                     : r.asset
-                      ? (() => { const I = MEDIA_ICON[r.asset.mediaType]; return <I size={16} /> })()
-                      : r.kind === 'fx' ? <MagicWand02 size={16} />
-                      : r.kind === 'ref' ? <Film01 size={16} />
+                      ? <UiIcon icon={MEDIA_ICON[r.asset.mediaType]} size="md" />
+                      : r.kind === 'fx' ? <UiIcon icon={SemIcons.fx} size="md" />
+                      : r.kind === 'ref' ? <UiIcon icon={SemIcons.film} size="md" />
                       : <UiIcon icon={SemIcons.warning} size="md" />}
                 </span>
 
@@ -453,7 +474,7 @@ export function PendingAssetsDrawer({
                     setSending(false)
                     if (ok) onClose()
                   }}>
-            <UiIcon icon={Send01} size="sm" /> 添加到对话
+            <UiIcon icon={SemIcons.send} size="sm" /> 添加到对话
           </Button>
         </footer>}
       </DialogContent>

@@ -22,7 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/shared/ui/tooltip"
-import { Menu01 } from "@untitledui/icons"
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
@@ -270,7 +270,7 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      <Menu01 size={16} />
+      <UiIcon icon={SemIcons.menu} size="md" />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   )

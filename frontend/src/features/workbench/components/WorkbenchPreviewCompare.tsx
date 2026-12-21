@@ -1,7 +1,6 @@
 import { Button } from '@/shared/ui/button'
 import { useEffect, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Maximize01, SwitchHorizontal01 } from '@untitledui/icons'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import { containedMediaRect, formatMediaTime } from '@/features/workbench/model/previewGeometry'
 import { formatTenths } from '@/shared/lib/time'
@@ -276,10 +275,10 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
         {alignLabel && <small className="wb-compare-align">{alignLabel}</small>}
 
         <button type="button" className="wb-compare-swap" onClick={swap} title="交换两侧位置">
-          <UiIcon icon={SwitchHorizontal01} size="sm" />交换
+          <UiIcon icon={SemIcons.compare} size="sm" />交换
         </button>
         <button type="button" className="wb-compare-focus" onClick={onFocus}>
-          <UiIcon icon={Maximize01} size="sm" />{focused ? '展开审阅' : '专注画面'}
+          <UiIcon icon={SemIcons.maximize} size="sm" />{focused ? '展开审阅' : '专注画面'}
         </button>
         {/* 退出只留一个入口：顶栏「退出对比」（或 Esc），这里不再另放关闭钮 */}
       </header>
@@ -344,7 +343,6 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
                     media={visual.media === 'video' ? videos : stills}
                     index={index}
                     bbox={bbox}
-                    tickSeconds={currentVisualTime}
                     isBaseline={isBaseline}
                   />
                 )}
@@ -423,11 +421,10 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
   )
 }
 
-function CompareRegionBox({ media, index, bbox: { x, y, w, h }, tickSeconds, isBaseline }: {
+function CompareRegionBox({ media, index, bbox: { x, y, w, h }, isBaseline }: {
   media: React.RefObject<(HTMLVideoElement | HTMLImageElement | null)[]>
   index: number
   bbox: { x: number; y: number; w: number; h: number }
-  tickSeconds: number
   isBaseline: boolean
 }) {
   const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
@@ -441,24 +438,40 @@ function CompareRegionBox({ media, index, bbox: { x, y, w, h }, tickSeconds, isB
       const visible = containedMediaRect(element.getBoundingClientRect(), naturalWidth, naturalHeight)
       if (!visible) return
       const box = host.getBoundingClientRect()
-      setRect({
+      const next = {
         left: visible.left - box.left + visible.width * x,
         top: visible.top - box.top + visible.height * y,
         width: visible.width * w,
         height: visible.height * h,
-      })
+      }
+      setRect((prev) =>
+        prev &&
+        prev.left === next.left &&
+        prev.top === next.top &&
+        prev.width === next.width &&
+        prev.height === next.height
+          ? prev
+          : next,
+      )
     }
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    observer?.observe(element)
+    observer?.observe(host)
     element.addEventListener('loadedmetadata', measure)
+    element.addEventListener('loadeddata', measure)
+    element.addEventListener('resize', measure)
     element.addEventListener('load', measure)
+    window.addEventListener('resize', measure)
     measure()
     return () => {
-      observer.disconnect()
+      observer?.disconnect()
       element.removeEventListener('loadedmetadata', measure)
+      element.removeEventListener('loadeddata', measure)
+      element.removeEventListener('resize', measure)
       element.removeEventListener('load', measure)
+      window.removeEventListener('resize', measure)
     }
-  }, [media, index, x, y, w, h, tickSeconds])
+  }, [media, index, x, y, w, h])
 
   if (!rect) return null
 

@@ -1,72 +1,32 @@
-/* ── 6. 片段（内容条质感：降低边框对比、增加背景明度；选中浅蓝底＋1px蓝边） ── */
+/* ── 6. 片段基础结构（色彩与精细态在 groups.css 中统一收口） ── */
 .wb-tl-clip {
   position: absolute;
-  top: 7px;
-  height: 30px;
+  top: 2px;
+  bottom: 2px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   overflow: hidden;
-  padding: 0 8px;
-  border-radius: 4px;
-  font-size: 12px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
-  transition: background-color 100ms ease, border-color 100ms ease;
-  min-width: 8px;
-
-  /* 统一浅中性底：增加背景明度，边框融入背景，呈现内容实体感 */
-  background: color-mix(in srgb, var(--tx) 10%, var(--panel2));
-  border: 1px solid color-mix(in srgb, var(--tx) 7%, transparent);
-  border-left: 2.5px solid color-mix(in srgb, var(--tx) 25%, var(--line));
+  min-width: 4px;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  background: var(--wb-tl-well);
+  border: 1px solid var(--line);
   color: var(--tx);
-}
-
-/* 语义轻微类型色线 */
-.wb-tl-row-track[data-visual='video'] .wb-tl-clip,
-.wb-tl-clip[data-kind='video'] {
-  border-left-color: var(--acc);
-}
-
-.wb-tl-row-track[data-visual='text'] .wb-tl-clip,
-.wb-tl-clip[data-kind='text'] {
-  border-left-color: color-mix(in srgb, var(--mark) 80%, var(--tx));
-}
-
-.wb-tl-row-track[data-visual='background'] .wb-tl-clip,
-.wb-tl-clip[data-kind='background'] {
-  border-left-color: color-mix(in srgb, var(--tx) 28%, var(--line));
-}
-
-/* 悬停微加深，不叠加任何多余阴影 */
-.wb-tl-clip:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--tx) 14%, var(--panel2));
-  border-color: color-mix(in srgb, var(--tx) 14%, transparent);
-}
-
-/* 选中态：减轻视觉重量，浅蓝底 ＋ 1px 清晰蓝边，保留深色文字，去除外侧发光 */
-.wb-tl-clip[data-picked] {
-  background: color-mix(in srgb, var(--acc) 14%, var(--panel2));
-  border: 1px solid var(--acc);
-  border-left: 1px solid var(--acc);
-  box-shadow: none;
-  color: var(--tx);
-  z-index: 3;
-}
-
-.wb-tl-clip[data-picked]:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 1px;
 }
 
 .wb-tl-clip-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   color: var(--tx2);
 }
 
@@ -79,33 +39,35 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   color: inherit;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.005em;
   line-height: 1;
   display: inline-flex;
   align-items: center;
 }
 
-/* ── 7. 选区指示 ── */
+/* ── 7. 选区指示（轨道全高底带 + 缩略片带压暗窗 + 左右拖动手柄） ── */
 .wb-tl-span-layer {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
   z-index: 4;
   pointer-events: none;
   background: color-mix(in srgb, var(--acc) 9%, transparent);
-  border-inline: 1.5px solid color-mix(in srgb, var(--acc) 72%, transparent);
+  border-inline: 1.5px solid color-mix(in srgb, var(--acc) 70%, transparent);
 }
 
+/* 缩略片带选区外用中性暗幕（压视频帧不发灰发白），选区内保留原画面 + 主题强调框 */
 .wb-tl-range {
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 2;
+  z-index: 3;
   background: transparent;
   box-shadow:
-    0 0 0 100vmax color-mix(in srgb, var(--stage-bg) 60%, transparent),
+    0 0 0 100vmax rgba(10, 12, 18, 0.48),
     inset 0 2px 0 var(--acc),
     inset 0 -2px 0 var(--acc);
   pointer-events: none;
@@ -113,7 +75,7 @@
 
 .wb-tl-range[data-looping] {
   box-shadow:
-    0 0 0 100vmax color-mix(in srgb, var(--stage-bg) 60%, transparent),
+    0 0 0 100vmax rgba(10, 12, 18, 0.52),
     inset 0 3px 0 var(--acc),
     inset 0 -3px 0 var(--acc);
 }
@@ -144,32 +106,33 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 4px;
-  width: 6px;
+  left: 3.5px;
+  width: 7px;
   border-radius: 3px;
   background: var(--acc);
-  transition: filter 120ms ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: filter 120ms ease, transform 120ms ease;
 }
 
 .wb-tl-handle::after {
   content: '';
   position: absolute;
   top: 50%;
-  left: 6.5px;
+  left: 6px;
   width: 1px;
   height: 12px;
   transform: translateY(-50%);
   background: var(--acc-ink);
   box-shadow: 2px 0 0 var(--acc-ink);
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .wb-tl-handle:hover::before {
-  filter: brightness(1.15);
+  filter: brightness(1.12);
 }
 
 .wb-tl-handle:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring, var(--acc));
   outline-offset: 0;
   border-radius: 4px;
 }

@@ -50,6 +50,10 @@ export function startDemoRun(
     onCreateResult?: (result: FilmCreateResult) => void
   },
 ): DemoRunHandle {
+  /* 防双击重复启动：同一工作流运行尚未结束时直接复用现有 handle（含异步预检期间），
+     否则会重复发起预检并写出多条运行记录。 */
+  const existing = activeWorkflowRuns.get(wf.id)
+  if (existing) return existing
   if (callbacks.projectId && wf.path !== 'structured') return startProjectGraph(wf,callbacks)
   const runId = uid('run')
   const taskId = uid('task')
@@ -340,7 +344,11 @@ export function startDemoRun(
   })()
 
   // 后端创作请求尚无取消接口；离开页面不能被记录成「已经停止后端」。
-  return { runId, done, cancel: () => { if (!realCreationStarted) cancelled = true } }
+  const handle: DemoRunHandle = { runId, done, cancel: () => { if (!realCreationStarted) cancelled = true } }
+  activeWorkflowRuns.set(wf.id, handle)
+  const release = () => { if (activeWorkflowRuns.get(wf.id) === handle) activeWorkflowRuns.delete(wf.id) }
+  void done.then(release, release)
+  return handle
 }
 
 export function newUuid(): string {
@@ -368,8 +376,17 @@ export function reworkSignatureOf(wf: WorkflowDef): string | null {
 
 export const activeGraphRuns=new Map<string,DemoRunHandle>()
 
+/** 每个工作流当前唯一活跃运行的 handle：供取消与防重复启动使用。 */
+const activeWorkflowRuns=new Map<string,DemoRunHandle>()
+
+export function activeWorkflowRun(workflowId:string):DemoRunHandle|undefined {
+  return activeWorkflowRuns.get(workflowId)
+}
+
 export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof startDemoRun>[1],resume?:WorkflowRun):DemoRunHandle {
   if(resume&&activeGraphRuns.has(resume.id))return activeGraphRuns.get(resume.id)!
+  const existing=activeWorkflowRuns.get(wf.id)
+  if(existing)return existing
   const runId=resume?.id??uid('run'),at=resume?.startedAt??new Date().toISOString()
   const fixed=structuredClone(wf)
   if(callbacks.prompt){const n=fixed.nodes.find(n=>n.type==='prompt');if(n)n.params.text=callbacks.prompt}
@@ -431,9 +448,10 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
       }
       if(result.error){const e:TaskEvent={id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:result.error,at:new Date().toISOString()};run.events.push(e);callbacks.onEvent(e)}
     }catch(error){run.status='failed';run.task.status='failed';const e:TaskEvent={id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:error instanceof Error?error.message:'运行失败',at:new Date().toISOString()};run.events.push(e);callbacks.onEvent(e)}
-    run.finishedAt=run.status==='running'?null:new Date().toISOString();activeGraphRuns.delete(runId);try{await save()}catch(e){callbacks.onEvent({id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:e instanceof Error?e.message:'运行记录保存未完成',at:new Date().toISOString()})}return run
+    run.finishedAt=run.status==='running'?null:new Date().toISOString();activeGraphRuns.delete(runId);if(activeWorkflowRuns.get(wf.id)?.runId===runId)activeWorkflowRuns.delete(wf.id);try{await save()}catch(e){callbacks.onEvent({id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:e instanceof Error?e.message:'运行记录保存未完成',at:new Date().toISOString()})}return run
   })()
   const handle={runId,done,cancel:()=>{cancelled=true;if(activeRequest)void cancelCreationJob(callbacks.projectId!,activeRequest).catch(e=>{cancelled=false;callbacks.onEvent({id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:e instanceof Error?e.message:'取消未送达，任务仍可能执行',at:new Date().toISOString()})})}}
   activeGraphRuns.set(runId,handle)
+  activeWorkflowRuns.set(wf.id,handle)
   return handle
 }

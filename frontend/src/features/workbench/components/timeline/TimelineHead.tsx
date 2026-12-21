@@ -1,21 +1,39 @@
+import { Button } from '@/shared/ui/button'
 import type * as React from 'react'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
-import { MediaIcon } from '@/shared/icons/MediaIcon'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Minus, Repeat01, SkipBack, SkipForward } from '@untitledui/icons'
 import type { SequenceEntry, SequenceTrack } from '@/features/workbench/model/sequenceManifest'
 import type { SpanElement } from '@/features/workbench/model/timelineGroups'
 import { formatMediaTime, formatTenthsRange } from '@/shared/lib/time'
 import { SpanElements } from '@/features/workbench/components/timeline/SpanElements'
+import { sliderToZoom, zoomToSlider } from '@/features/workbench/components/timeline/timelineDisplay'
 import type { WorkbenchTimelineSpan } from '@/features/workbench/components/WorkbenchTimeline'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 
 /** 播放与静音由监看区的播放器负责，时间线顶栏不再绘制；类型保留给调用方。 */
 export interface TimelinePlayback { playing: boolean; toggle: () => void; muted?: boolean; toggleMuted?: () => void }
 
+/** 两个视图始终以相同顺序出现，切换时保留缩放、选区和播放位置。 */
+export function TimelineViews({ board, onSwitch }: { board: boolean; onSwitch: () => void }) {
+  return (
+    <div role="group" className="wb-tl-views" aria-label="轨道视图">
+      <Button type="button" variant="ghost" size="xs" className="wb-tracks-open" aria-pressed={!board}
+        aria-label={board ? '返回时间线' : '时间线'} onClick={board ? onSwitch : undefined}>
+        <UiIcon icon={SemIcons.film} size="xs" /><span>时间线</span>
+      </Button>
+      <Button type="button" variant="ghost" size="xs" className="wb-board-open" aria-pressed={board}
+        aria-label={board ? '分镜' : '浏览分镜'} onClick={board ? undefined : onSwitch}>
+        <UiIcon icon={SemIcons.gridView} size="xs" /><span>分镜</span>
+      </Button>
+    </div>
+  )
+}
+
 export interface TimelineHeadProps {
-  versionLabel?: string
+  layerSwitch?: React.ReactNode
+  shotAction?: React.ReactNode
+  onShowBoard?: () => void
   currentTime: number
   frameFps: number | undefined
   limit: number
@@ -56,13 +74,13 @@ export interface TimelineHeadProps {
 }
 
 /** 时间线的顶栏：标题与轨道状态、逐帧与选区起止标记，中间显示已选片段或选区（可引用给 AI、循环、清除），右侧是缩放控制。 */
-export function TimelineHead({ versionLabel, currentTime, frameFps, limit, looping, markBoundary, maxZoom, onClear, onClipReference, onToggleLoop, opsDisabledReason, picked, pickedTrack, setPickedId, setStart, setZoom, setZoomTo, span, stepFrame, trackClipCapability, tracksVerified, unavailable, zoom, search, searchInput, cut, spanElements, onSpanPick, onSpanAsk, askBusy, changes, trackCount, trackSummary, note }: TimelineHeadProps) {
+export function TimelineHead({ layerSwitch, shotAction, onShowBoard, currentTime, frameFps, limit, looping, markBoundary, maxZoom, onClear, onClipReference, onToggleLoop, opsDisabledReason, picked, pickedTrack, setPickedId, setStart, setZoom, setZoomTo, span, stepFrame, trackClipCapability, tracksVerified, unavailable, zoom, search, searchInput, cut, spanElements, onSpanPick, onSpanAsk, askBusy, changes, trackCount, trackSummary, note }: TimelineHeadProps) {
   const frameStep = (
     <div className="wb-tl-frame-step" role="group" aria-label="逐帧定位">
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className="wb-tl-icon" aria-label="上一帧" disabled={unavailable || !frameFps || currentTime <= 0} onClick={() => stepFrame(-1)}>
-            <MediaIcon name="chevronLeft" size={16} />
+            <UiIcon icon={SemIcons.chevronLeft} size="md" />
           </button>
         </TooltipTrigger>
         <TooltipContent>{unavailable ? opsDisabledReason : frameFps ? '上一帧' : '帧率未知'}</TooltipContent>
@@ -70,7 +88,7 @@ export function TimelineHead({ versionLabel, currentTime, frameFps, limit, loopi
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className="wb-tl-icon" aria-label="下一帧" disabled={unavailable || !frameFps || currentTime >= limit} onClick={() => stepFrame(1)}>
-            <MediaIcon name="chevronRight" size={16} />
+            <UiIcon icon={SemIcons.chevronRight} size="md" />
           </button>
         </TooltipTrigger>
         <TooltipContent>{unavailable ? opsDisabledReason : frameFps ? '下一帧' : '帧率未知'}</TooltipContent>
@@ -78,7 +96,7 @@ export function TimelineHead({ versionLabel, currentTime, frameFps, limit, loopi
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className="wb-tl-icon" aria-label="上一个切点" disabled={unavailable || cut.prev === null} onClick={() => cut.go(-1)}>
-            <UiIcon icon={SkipBack} size="sm" />
+            <UiIcon icon={SemIcons.skipBack} size="sm" />
           </button>
         </TooltipTrigger>
         <TooltipContent>{unavailable ? opsDisabledReason : <>上一个切点 <kbd>[</kbd></>}</TooltipContent>
@@ -86,7 +104,7 @@ export function TimelineHead({ versionLabel, currentTime, frameFps, limit, loopi
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className="wb-tl-icon" aria-label="下一个切点" disabled={unavailable || cut.next === null} onClick={() => cut.go(1)}>
-            <UiIcon icon={SkipForward} size="sm" />
+            <UiIcon icon={SemIcons.skipForward} size="sm" />
           </button>
         </TooltipTrigger>
         <TooltipContent>{unavailable ? opsDisabledReason : <>下一个切点 <kbd>]</kbd></>}</TooltipContent>
@@ -115,43 +133,55 @@ export function TimelineHead({ versionLabel, currentTime, frameFps, limit, loopi
     </div>
   )
 
+  const sliderValue = zoomToSlider(zoom, maxZoom)
+  const zoomLabel = zoom > 1.02 ? `${zoom >= 10 ? Math.round(zoom) : zoom.toFixed(1)}×` : '1×'
+
   const zoomControls = (
     <div className="wb-tl-zoom" role="group" aria-label="缩放">
       <Tooltip>
         <TooltipTrigger asChild>
-          <button type="button" className="wb-tl-icon" aria-label="缩小时间线" disabled={unavailable || zoom <= 1.001} onClick={() => setZoomTo(zoom / 1.8)}>
-            <UiIcon icon={Minus} size="sm" />
+          <button type="button" className="wb-tl-icon" aria-label="缩小时间线" disabled={unavailable || zoom <= 1.001} onClick={() => setZoomTo(zoom / 1.5)}>
+            <UiIcon icon={SemIcons.minus} size="sm" />
           </button>
         </TooltipTrigger>
-        <TooltipContent>{unavailable ? opsDisabledReason : '缩小'}</TooltipContent>
+        <TooltipContent>{unavailable ? opsDisabledReason : <>缩小 <kbd>-</kbd></>}</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="wb-tl-icon wb-tl-fit"
+            data-zoomed={zoom > 1.001 || undefined}
+            aria-label="适应整片"
+            disabled={unavailable || zoom <= 1.001}
+            onClick={() => { setStart(0); setZoom(1) }}
+          >
+            {zoomLabel}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{unavailable ? opsDisabledReason : <>适应整片（当前 {zoomLabel}）<kbd>0</kbd></>}</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" className="wb-tl-icon" aria-label="放大时间线" disabled={unavailable || zoom >= maxZoom - 0.001} onClick={() => setZoomTo(zoom * 1.5)}>
+            <UiIcon icon={SemIcons.plus} size="sm" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{unavailable ? opsDisabledReason : <>放大 <kbd>+</kbd></>}</TooltipContent>
       </Tooltip>
       <input
         type="range"
         className="wb-tl-zoom-slider"
         aria-label="缩放比例"
-        min={1}
-        max={Math.max(1, maxZoom)}
-        step="any"
-        value={zoom}
+        aria-valuetext={zoomLabel}
+        min={0}
+        max={1}
+        step={0.005}
+        value={sliderValue}
+        style={{ '--zoom-pct': `${sliderValue * 100}%` } as React.CSSProperties}
         disabled={unavailable || maxZoom <= 1}
-        onChange={(e) => setZoomTo(Number(e.target.value))}
+        onChange={(e) => setZoomTo(sliderToZoom(Number(e.target.value), maxZoom))}
       />
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button type="button" className="wb-tl-icon" aria-label="放大时间线" disabled={unavailable || zoom >= maxZoom - 0.001} onClick={() => setZoomTo(zoom * 1.8)}>
-            <UiIcon icon={SemIcons.plus} size="sm" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent>{unavailable ? opsDisabledReason : '放大'}</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button type="button" className="wb-tl-icon wb-tl-fit" aria-label="适应整片" disabled={unavailable || zoom <= 1.001} onClick={() => { setStart(0); setZoom(1) }}>
-            整片
-          </button>
-        </TooltipTrigger>
-        <TooltipContent>{unavailable ? opsDisabledReason : '适应整片 (重置缩放)'}</TooltipContent>
-      </Tooltip>
     </div>
   )
 
@@ -191,8 +221,8 @@ export function TimelineHead({ versionLabel, currentTime, frameFps, limit, loopi
   return (
     <div className="wb-tl-head" data-context={picked || span || changes?.count ? true : undefined}>
       <div className="wb-tl-head-left">
-        <span className="wb-tl-title">时间线</span>
-        {versionLabel && <span className="wb-tl-version">{versionLabel}</span>}
+        {onShowBoard ? <TimelineViews board={false} onSwitch={onShowBoard} /> : <span className="wb-tl-title">时间线</span>}
+        {layerSwitch}
         {trackCount > 0 && !tracksVerified && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -258,7 +288,7 @@ export function TimelineHead({ versionLabel, currentTime, frameFps, limit, loopi
                   disabled={unavailable}
                   onClick={onToggleLoop}
                 >
-                  <UiIcon icon={Repeat01} size="sm" />
+                  <UiIcon icon={SemIcons.repeat} size="sm" />
                 </button>
               </TooltipTrigger>
               <TooltipContent>{looping ? '停止循环播放' : '循环播放选区'}</TooltipContent>
@@ -291,8 +321,9 @@ export function TimelineHead({ versionLabel, currentTime, frameFps, limit, loopi
 
       {/* 右侧：缩放控制器 */}
       <div className="wb-tl-head-right">
+        {shotAction}
         {/* 找元素：命中的高亮、其余变淡，回车跳到下一个 */}
-        <label className="wb-tl-search" data-active={search.query ? true : undefined}>
+        <label title="搜片段（/）" className="wb-tl-search" data-active={search.query ? true : undefined}>
           <UiIcon icon={SemIcons.search} size="xs" />
           <input
             ref={searchInput}
@@ -308,7 +339,6 @@ export function TimelineHead({ versionLabel, currentTime, frameFps, limit, loopi
           />
           {search.query && <span className="wb-tl-search-count" aria-live="polite">{search.count ? `${search.index + 1}/${search.count}` : '0'}</span>}
         </label>
-        {rangeMarkers}
         {zoomControls}
         {moreMenu}
       </div>

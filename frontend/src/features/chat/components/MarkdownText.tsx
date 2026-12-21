@@ -14,17 +14,17 @@
  * 一段代码晚 20ms 上色比先闪一块灰框更不打扰。
  */
 
-import { Children, createContext, isValidElement, memo, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Children, cloneElement, createContext, Fragment, isValidElement, memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import { studioHttpApi } from '@/api'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
-import { Copy01 } from '@untitledui/icons'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { splitMarkdownBlocks } from '@/features/chat/model/markdownBlocks'
 import { isInternalAssistantLink } from '@/features/chat/model/assistantLink'
+import { splitTimecodeSegments } from '@/features/chat/model/timecodeTokens'
 import '@/features/chat/styles/components/markdown.css'
 
 /* remark-breaks 是必需的：Markdown 规范里单个换行不算换行，必须空一行才是新段落。
@@ -109,7 +109,7 @@ function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; 
             title={copied ? '已复制' : '复制代码'}
             onClick={() => { void navigator.clipboard.writeText(code).then(() => setCopied(true), () => undefined) }}
           >
-            <UiIcon icon={copied ? SemIcons.check : Copy01} size="xs" />
+            <UiIcon icon={copied ? SemIcons.check : SemIcons.copy} size="xs" />
           </Button>
         ) : null}
       </div>
@@ -212,10 +212,53 @@ function escapeAttr(s: string) {
  * 配合 markdown.css `@starting-style`，单换行写出的多行正文与思考内容也能逐行平滑淡入，
  * 同时在流式与结束后保持完全一致的 DOM 结构，不闪烁、不丢选区。
  */
+export const MarkdownTimecodeContext = createContext<((seconds: number) => void) | null>(null)
+
+function decorateTimecodeString(text: string, onSeekTime: (seconds: number) => void, keyPrefix: string): ReactNode {
+  const segments = splitTimecodeSegments(text)
+  if (segments.length === 0 || (segments.length === 1 && segments[0].kind === 'text')) return text
+  return (
+    <Fragment key={keyPrefix}>
+      {segments.map((seg, idx) =>
+        seg.kind === 'text' ? (
+          seg.text
+        ) : (
+          <button
+            key={`${keyPrefix}-${idx}`}
+            type="button"
+            className="md-timecode num"
+            onClick={() => onSeekTime(seg.startSeconds)}
+            title={`跳转到 ${seg.text}`}
+            aria-label={`跳转到时间点 ${seg.text}`}
+          >
+            {seg.text}
+          </button>
+        ),
+      )}
+    </Fragment>
+  )
+}
+
+function decorateTimecodes(children: ReactNode, onSeekTime: (seconds: number) => void, prefix = 'tc'): ReactNode {
+  return Children.map(children, (child, idx) => {
+    if (typeof child === 'string') {
+      return decorateTimecodeString(child, onSeekTime, `${prefix}-${idx}`)
+    }
+    if (
+      isValidElement<{ children?: ReactNode }>(child) &&
+      (child.type === 'strong' || child.type === 'em' || child.type === 'del')
+    ) {
+      return cloneElement(child, undefined, decorateTimecodes(child.props.children, onSeekTime, `${prefix}-${idx}`))
+    }
+    return child
+  })
+}
+
 function ParagraphWithLines({ children }: { children?: ReactNode }) {
+  const onSeekTime = useContext(MarkdownTimecodeContext)
   const nodes = Children.toArray(children)
   const hasBreak = nodes.some((node) => isValidElement(node) && node.type === 'br')
-  if (!hasBreak) return <p>{children}</p>
+  if (!hasBreak) return <p>{onSeekTime ? decorateTimecodes(children, onSeekTime, 'p') : children}</p>
   const lines: ReactNode[][] = [[]]
   for (const node of nodes) {
     if (isValidElement(node) && node.type === 'br') {
@@ -228,11 +271,16 @@ function ParagraphWithLines({ children }: { children?: ReactNode }) {
     <p>
       {lines.map((line, i) => (
         <span key={i} className="md-line">
-          {line.length > 0 ? line : '\u00A0'}
+          {line.length > 0 ? (onSeekTime ? decorateTimecodes(line, onSeekTime, `pl-${i}`) : line) : '\u00A0'}
         </span>
       ))}
     </p>
   )
+}
+
+function ListItemWithTimecodes({ children }: { children?: ReactNode }) {
+  const onSeekTime = useContext(MarkdownTimecodeContext)
+  return <li>{onSeekTime ? decorateTimecodes(children, onSeekTime, 'li') : children}</li>
 }
 
 const MarkdownProjectContext = createContext<string | null>(null)
@@ -282,6 +330,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 function markdownComponents(streaming: boolean): Components {
   return {
     p: ParagraphWithLines,
+    li: ListItemWithTimecodes,
     img: MarkdownImage,
     /* 链接一律新窗口打开，并且不带 opener —— 回复里的链接不该拿到本窗口的引用 */
     a: ({ href, children }: { href?: string; children?: ReactNode }) => isInternalAssistantLink(href) ? <span>{children}</span> : (
@@ -318,19 +367,22 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: s
  *   代码块先不上色（见 CodeBlock）；根节点带 `data-streaming`，新插入的段落、列表、代码块等淡入一次
  *   （markdown.css）。还没闭合的代码块由解析器当作「一直延伸到末尾」，显示为正在变长的代码。
  */
-export function MarkdownText({ text, className, streaming = false, projectId = null }: {
+export function MarkdownText({ text, className, streaming = false, projectId = null, onSeekTime }: {
   text: string
   className?: string
   streaming?: boolean
   projectId?: string | null
+  onSeekTime?: (seconds: number) => void
 }) {
   /* 流式与收尾保持同一套分块结构：前面已写完的块 key 与节点不变，结束时不会整棵 DOM 重建闪烁 */
   const blocks = splitMarkdownBlocks(text) ?? [text]
   return (
     <MarkdownProjectContext.Provider value={projectId}>
-      <div className={`md${className ? ` ${className}` : ''}`} data-streaming={streaming ? '' : undefined}>
-        {blocks.map((block, i) => <MarkdownBlock key={i} text={block} streaming={streaming} />)}
-      </div>
+      <MarkdownTimecodeContext.Provider value={onSeekTime ?? null}>
+        <div className={`md${className ? ` ${className}` : ''}`} data-streaming={streaming ? '' : undefined}>
+          {blocks.map((block, i) => <MarkdownBlock key={i} text={block} streaming={streaming} />)}
+        </div>
+      </MarkdownTimecodeContext.Provider>
     </MarkdownProjectContext.Provider>
   )
 }

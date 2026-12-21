@@ -20,7 +20,10 @@ export function RecordPanel({ projectId, onShowVersion }: {
       {!loaded && !error ? (
         <ChatSkeleton rows={3} />
       ) : items.length === 0 ? (
-        error ? null : <p className="wb-rec-empty">还没有执行记录</p>
+        error ? null : <div className="wb-history-empty">
+          <strong>还没有执行记录</strong>
+          <p>开始制作后，可以在这里查看任务进度、结果和对应的成片。</p>
+        </div>
       ) : (
         <ol className="wb-rec-list">
           {items.map((it) => (

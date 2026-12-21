@@ -103,12 +103,12 @@
   transition: transform .2s cubic-bezier(.34,1.56,.64,1);
 }
 
-.hf-modewrap { position: relative; }
+.hf-modewrap { position: relative; flex: 0 0 auto; }
 .hf-modechip {
-  display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
+  display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 8px;
   border: 1px solid transparent; border-radius: 999px;
   background: transparent;
-  color: var(--hf-tx2); font: 500 12.5px var(--hf-sans); cursor: pointer;
+  color: var(--hf-tx2); font: 500 12.5px var(--hf-sans); white-space: nowrap; cursor: pointer;
   transition: background-color .16s ease, border-color .16s ease, color .16s ease;
 }
 .hf-modechip:hover:not(:disabled) {
@@ -124,10 +124,10 @@
 .hf-modewrap[data-open] .hf-chev { transform: rotate(180deg); }
 
 /* 技能选择器：默认无框幽灵态（[✦ 不用技能 ∨]），仅选中技能或自动时克制点亮 */
-.hf-composer .hf-toolbar .fm-skill-picker-wrap { margin-left: 0; }
+.hf-composer .hf-toolbar .fm-skill-picker-wrap { margin-left: 0; flex: 0 0 auto; }
 .hf-composer .hf-toolbar .fm-skill-picker.fm-menubtn {
   height: 32px;
-  padding: 0 9px;
+  padding: 0 8px;
   gap: 5px;
   border-radius: 999px;
   border: 1px solid transparent;

@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
-    "@phosphor-icons/react": "^2.1.10",
+    "@hugeicons/core-free-icons": "^4.5.0",
+    "@hugeicons/react": "^1.1.11",
     "@remotion/captions": "4.0.519",
     "@remotion/google-fonts": "^4.0.519",
     "@remotion/media": "^4.0.519",
@@ -19,7 +20,6 @@
     "@remotion/player": "^4.0.519",
     "@remotion/web-renderer": "4.0.519",
     "@tailwindcss/vite": "^4.3.3",
-    "@untitledui/icons": "^0.0.23",
     "@videojs/react": "^10.3.0",
     "@xyflow/react": "^12.12.0",
     "class-variance-authority": "^0.7.1",

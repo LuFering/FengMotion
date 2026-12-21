@@ -40,41 +40,34 @@ html[data-theme="light"] #pane-flow {
   --tag-fg: #ffffff;
 }
 
-/* ── A2 Tactile：奶油纸面 + 硬阴影 + 墨线（与深/浅同骨架）──── */
+/* ── A2 Tactile：Warm Folio 暖麻纸本 + 森林绿强调 + 柔纸微影 ──── */
 html[data-theme="tactile"] #pane-flow {
-  --bg: #eae6da;
-  --bg-glow: #eae6da;
-  /* 舞台底原为灰绿 #b9bfa4，与奶油纸面冲突；改为比 --bg 深一档的暖纸色，深色画面四周不至于发亮。标尺行同用此值 */
-  --stage-bg: #d8d2c2;
-  --ph: #22231f;
-  --thumb: #22231f;
-  --mark: #8a5a00;
-  --bad: #a33d32;
+  --bg: #EFE8D8;
+  --bg-glow: #EFE8D8;
+  --stage-bg: #E6DFCE;
+  --ph: #2F5D46;
+  --thumb: #2F5D46;
+  --mark: #B85A1A;
+  --bad: #B63A2E;
   --on-media: #ffffff;
-  --media-scrim: rgba(34, 35, 31, .45);
+  --media-scrim: rgba(31, 30, 26, .45);
   --media-text-shadow: 0 1px 6px rgba(0, 0, 0, .35);
-  /* 触感主题是奶油纸面：卡片不用玻璃，改用「纸片」的语法 ——
-     奶白渐变填充 + 一条墨线收边 + 硬偏移阴影（--shadow-base 同款 2px 2px 0）。
-     之前这里把阴影设成 none、只给半透明白，结果卡面既不像玻璃也不像纸，
-     和奶油底糊成一片。 */
-  --glass-fill: rgba(255, 255, 255, .72);
-  --glass-fill-2: rgba(255, 255, 255, .34);
-  --glass-lit: rgba(255, 255, 255, .90);
-  --glass-edge: #22231f;
-  --glass-shadow: 2px 2px 0 #22231f;
-  --glass-blur: 0px;
+  --glass-fill: rgba(250, 246, 236, .88);
+  --glass-fill-2: rgba(250, 246, 236, .52);
+  --glass-lit: rgba(255, 253, 248, .96);
+  --glass-edge: rgba(31, 30, 26, .16);
+  --glass-shadow: var(--fm-shadow-card, 0 1px 3px rgba(31, 30, 26, .06), 0 6px 20px rgba(31, 30, 26, .05));
+  --glass-blur: 10px;
 
-  /* 触感主题底是奶油黄，蓝色标签会打架：改用墨色底 + 纸白字，
-     保留"标签"这个形态，颜色跟随主题身份。 */
-  --tag-bg: #22231f;
-  --tag-fg: #f4f1e8;
+  --tag-bg: #1F1E1A;
+  --tag-fg: #FAF6EC;
 
-  --shadow-base: 2px 2px 0 #22231f;
-  --shadow-hero: 5px 5px 0 #22231f, 0 0 0 2px #22231f;
-  --shadow-sel: 3px 3px 0 #22231f;
-  --shadow-frame: 3px 3px 0 #22231f;
-  --shadow-float: 8px 8px 0 #22231f;
-  --shadow-control: 2px 2px 0 #22231f;
+  --shadow-base: var(--fm-shadow-card, 0 1px 3px rgba(31, 30, 26, .06), 0 6px 20px rgba(31, 30, 26, .05));
+  --shadow-hero: var(--fm-shadow-float, 0 12px 32px rgba(31, 30, 26, .12), 0 0 0 1px rgba(31, 30, 26, .10));
+  --shadow-sel: 0 0 0 1px var(--acc), var(--fm-shadow-card, 0 2px 8px rgba(31, 30, 26, .08));
+  --shadow-frame: var(--fm-shadow-card, 0 2px 10px rgba(31, 30, 26, .08));
+  --shadow-float: var(--fm-shadow-float, 0 12px 32px rgba(31, 30, 26, .12), 0 0 0 1px rgba(31, 30, 26, .10));
+  --shadow-control: 0 1px 2px rgba(31, 30, 26, .08);
 }
 
 /* 主题切换不再单独淡入：全局在 styles/theme-v3.css 里禁用过渡，与其它区块同一帧换色。 */

@@ -36,27 +36,99 @@ function bumpDocumentsVersion(projectId: string) {
   }
 }
 
+export type SceneJsonValidationResult =
+  | { ok: true; document: SceneDocument }
+  | { ok: false; error: string }
+
+/**
+ * 校验场景文档的基本结构与身份标识，防止编辑 JSON 或写入时篡改
+ * schemaVersion / id / projectId 导致本地过滤丢弃并触发服务端删除 PUT。
+ */
+export function validateSceneDocumentIdentity(
+  input: unknown,
+  expected?: Pick<SceneDocument, 'id' | 'projectId'>,
+): SceneJsonValidationResult {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: '需要是一个包含 layers 数组的场景对象。' }
+  }
+  const candidate = input as Record<string, unknown>
+  if (!Array.isArray(candidate.layers)) {
+    return { ok: false, error: '需要是一个包含 layers 数组的场景对象。' }
+  }
+  if (candidate.schemaVersion !== 1) {
+    return {
+      ok: false,
+      error: `不支持的场景格式版本：schemaVersion 必须为 1（当前为 ${String(candidate.schemaVersion)}）。`,
+    }
+  }
+  if (typeof candidate.id !== 'string' || !candidate.id.trim()) {
+    return { ok: false, error: '场景 JSON 缺少有效的场景 ID（id）。' }
+  }
+  if (expected && candidate.id !== expected.id) {
+    return {
+      ok: false,
+      error: `不允许修改场景 ID（应为 ${expected.id}，当前为 ${candidate.id}）。`,
+    }
+  }
+  if (typeof candidate.projectId !== 'string' || !candidate.projectId.trim()) {
+    return { ok: false, error: '场景 JSON 缺少有效的项目 ID（projectId）。' }
+  }
+  if (expected && candidate.projectId !== expected.projectId) {
+    return {
+      ok: false,
+      error: `不允许修改所属项目 ID（应为 ${expected.projectId}，当前为 ${candidate.projectId}）。`,
+    }
+  }
+  return { ok: true, document: candidate as unknown as SceneDocument }
+}
+
+/** 解析并校验场景 JSON 文本，供 JSON 直改面板与测试共用。 */
+export function parseSceneJsonDraft(
+  jsonDraft: string,
+  currentDoc: Pick<SceneDocument, 'id' | 'projectId'>,
+): SceneJsonValidationResult {
+  try {
+    const parsed: unknown = JSON.parse(jsonDraft)
+    return validateSceneDocumentIdentity(parsed, currentDoc)
+  } catch (err) {
+    return {
+      ok: false,
+      error: `JSON 解析失败：${String(err instanceof Error ? err.message : err)}`,
+    }
+  }
+}
+
 export function readDocuments(projectId: string): SceneDocument[] {
   try {
     const docs = JSON.parse(localStorage.getItem(key(projectId)) ?? '[]')
     return Array.isArray(docs)
-      ? docs.filter((d) => d?.schemaVersion === 1 && d.projectId === projectId && Array.isArray(d.layers))
+      ? docs.filter(
+          (d) =>
+            d?.schemaVersion === 1 &&
+            typeof d.id === 'string' &&
+            d.id.trim().length > 0 &&
+            d.projectId === projectId &&
+            Array.isArray(d.layers),
+        )
       : []
   } catch {
     return []
   }
 }
 
-export function saveDocument(doc: SceneDocument) {
-  const docs = readDocuments(doc.projectId)
-  localStorage.setItem(
-    key(doc.projectId),
-    JSON.stringify([structuredClone(doc), ...docs.filter((d) => d.id !== doc.id)]),
-  )
-  localStorage.setItem(`fengmotion:editor-last:${doc.projectId}`, doc.id)
+export function saveDocument(doc: SceneDocument, expected?: Pick<SceneDocument, 'id' | 'projectId'>) {
+  const checked = validateSceneDocumentIdentity(doc, expected)
+  if (!checked.ok) {
+    throw new Error(checked.error)
+  }
+  const validDoc = checked.document
+  const docs = readDocuments(validDoc.projectId)
+  const nextDocs = [structuredClone(validDoc), ...docs.filter((d) => d.id !== validDoc.id)]
+  localStorage.setItem(key(validDoc.projectId), JSON.stringify(nextDocs))
+  localStorage.setItem(`fengmotion:editor-last:${validDoc.projectId}`, validDoc.id)
   /* 内容可能变了：让工作台那份「文档与画面是否一致」的缓存作废。 */
-  persistLocalDocument(key(doc.projectId), readDocuments(doc.projectId))
-  bumpDocumentsVersion(doc.projectId)
+  persistLocalDocument(key(validDoc.projectId), nextDocs)
+  bumpDocumentsVersion(validDoc.projectId)
 }
 
 /** 编辑器导出的试片记录：把画面反查回「渲染时用的那份文档」。 */

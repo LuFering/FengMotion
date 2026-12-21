@@ -57,13 +57,13 @@ html[data-theme='tactile'] .fx-wf,
 html[data-theme='tactile'] .fx-cmp {
   --fx-bg: var(--surf);
   --fx-bg-glow: none;
-  --stage-bg: #b9bfa4;
-  --scrim: rgba(34, 35, 31, 0.22);
-  --shadow-base: 2px 2px 0 #22231f;
-  --shadow-hero: 5px 5px 0 #22231f, 0 0 0 2px #22231f;
-  --shadow-raised: 3px 3px 0 #22231f;
-  --shadow-overlay: 8px 8px 0 #22231f;
-  --shadow-ctl: 2px 2px 0 #22231f;
+  --stage-bg: #E6DFCE;
+  --scrim: rgba(31, 30, 26, 0.24);
+  --shadow-base: var(--fm-shadow-card, 0 1px 3px rgba(31, 30, 26, 0.06), 0 6px 20px rgba(31, 30, 26, 0.05));
+  --shadow-hero: var(--fm-shadow-float, 0 12px 32px rgba(31, 30, 26, 0.12), 0 0 0 1px rgba(31, 30, 26, 0.10));
+  --shadow-raised: var(--fm-shadow-card, 0 2px 10px rgba(31, 30, 26, 0.08));
+  --shadow-overlay: var(--fm-shadow-float, 0 14px 36px rgba(31, 30, 26, 0.16), 0 0 0 1px rgba(31, 30, 26, 0.10));
+  --shadow-ctl: 0 1px 2px rgba(31, 30, 26, 0.08);
 }
 
 /* 页面占满 hm-main；壳层标题栏已在 App 里对 knowledge 视图关闭 */

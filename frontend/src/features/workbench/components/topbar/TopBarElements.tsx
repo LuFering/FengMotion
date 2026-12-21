@@ -1,5 +1,4 @@
-import { LayersTwo01, Type01 } from '@untitledui/icons'
-import { UiIcon } from '@/shared/icons/UiIcon'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
@@ -22,7 +21,7 @@ export function TopBarElements({ inspector, fps, suppressTooltip }: { inspector:
           <DropdownMenuTrigger asChild>
             <button type="button" className="wb-topbar-icon-btn wb-topbar-elements-btn" aria-label={label}
                     disabled={!inspector.enabled || metaState === 'idle'}>
-              <UiIcon icon={LayersTwo01} size="sm" />
+              <UiIcon icon={SemIcons.layers} size="sm" />
               {declared && count > 0 && <span className="wb-topbar-count num">{count}</span>}
             </button>
           </DropdownMenuTrigger>
@@ -39,7 +38,7 @@ export function TopBarElements({ inspector, fps, suppressTooltip }: { inspector:
         ) : elements.map((el) => (
           <DropdownMenuItem key={el.id} className="wb-elements-item" disabled={!el.placement}
                             onSelect={() => inspector.pickFromList(el)}>
-            <UiIcon icon={Type01} size="xs" className="wb-elements-icon" />
+            <UiIcon icon={SemIcons.text} size="xs" className="wb-elements-icon" />
             <span className="wb-elements-text">
               <span className="wb-elements-name">{el.label}</span>
               <span className="wb-elements-sub">{el.properties.text || '（空）'}</span>

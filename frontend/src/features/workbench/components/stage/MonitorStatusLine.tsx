@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
+import type { StatusIconKey } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { formatClock } from '@/shared/lib/time'
 import { useEffect } from 'react'
@@ -9,6 +10,13 @@ export type MonitorStatus =
   | { kind: 'running'; label: string; startedAt?: number | null; onStop?: (() => void) | null; steps?: number | null }
   | { kind: 'failed'; label: string; detail?: string; onDismiss?: () => void }
   | { kind: 'awaiting'; label: string; onAnswer?: () => void }
+
+/** 状态行三种情形对应的状态微标（与 status.ts 五态键同一套：running / failed / waiting） */
+export const MONITOR_STATUS_ICON: Record<MonitorStatus['kind'], StatusIconKey> = {
+  running: 'running',
+  failed: 'failed',
+  awaiting: 'waiting',
+}
 
 /**
  * 画面上方一行：说清楚现在在做什么、能不能停；可收起成一个小圆点，不挤画面。
@@ -28,22 +36,32 @@ export function MonitorStatusLine({ status }: { status: MonitorStatus | null }) 
   const tone = status.kind === 'failed' ? 'error' : status.kind === 'awaiting' ? 'warn' : 'running'
   const kindText = status.kind === 'running' ? '运行中' : status.kind === 'failed' ? '失败' : '等待补充'
   return (
-    <div className="fw-mon-status" data-tone={tone} data-collapsed={collapsed || undefined}
-         role={status.kind === 'failed' ? 'alert' : 'status'} title={status.kind === 'failed' ? status.detail : undefined}>
+    /* 读屏只在状态变化时播报一次：live region 放在「状态文字」这一小块上，
+       1 Hz 跳动的计时器放在 live region 之外并 aria-hidden，否则读屏每秒把整行重念一遍 */
+    <div className="fw-mon-status" data-tone={tone} data-collapsed={collapsed || undefined} title={status.kind === 'failed' ? status.detail : undefined}>
       <button type="button" className="fw-mon-status-fold" aria-expanded={!collapsed}
               aria-label={collapsed ? `展开状态：${kindText}` : '收起状态行'} onClick={() => setCollapsed((v) => !v)}>
-        {status.kind === 'running'
-          ? <UiIcon icon={SemIcons.loading} size="xs" className="fw-mon-status-spin" />
-          : <UiIcon icon={status.kind === 'failed' ? SemIcons.error : SemIcons.warning} size="xs" />}
+        {/* 统一状态微标：running 图标自带 ico-spin 内环旋转，不额外叠加外层旋转 */}
+        <UiIcon icon={STATUS_ICONS[MONITOR_STATUS_ICON[status.kind]]} size="xs" />
         {collapsed && <span className="fw-mon-status-kind">{kindText}</span>}
       </button>
       {!collapsed && (
         <>
-          <span className="fw-mon-status-kind">{kindText}</span>
-          <span className="fw-mon-status-text">{status.label}</span>
+          {/* live region 只包「状态文字」（不包 1 Hz 计时器）：读屏在状态变化时播报一次，不会每秒重念整行。
+              这一层自己是一个 flex 行，等价于原先几个 span 直接排在外层；不写进 CSS 文件，避免与其他人的样式改动冲突 */}
+          <span className="fw-mon-status-live" role={status.kind === 'failed' ? 'alert' : 'status'} aria-live={status.kind === 'failed' ? 'assertive' : 'polite'}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 auto', minWidth: 0 }}>
+            <span className="fw-mon-status-kind">{kindText}</span>
+            <span className="fw-mon-status-text">{status.label}</span>
+            {status.kind === 'failed' && status.detail && <span className="fw-mon-status-detail">{status.detail}</span>}
+          </span>
           {status.kind === 'running' && status.steps ? <span className="fw-mon-status-meta num">{status.steps} 个动作</span> : null}
-          {elapsed !== null && <span className="fw-mon-status-meta fw-mon-status-time num">{formatClock(Math.floor(elapsed))}</span>}
-          {status.kind === 'failed' && status.detail && <span className="fw-mon-status-detail">{status.detail}</span>}
+          {/* 计时器每秒变一次，但不是一条新消息：对读屏隐藏，想听时长时读 title */}
+          {elapsed !== null && (
+            <span className="fw-mon-status-meta fw-mon-status-time num" aria-hidden="true" data-testid="monitor-status-elapsed">
+              {formatClock(Math.floor(elapsed))}
+            </span>
+          )}
           <span className="fw-mon-status-actions">
             {status.kind === 'running' && status.onStop && (
               <Button type="button" size="xs" variant="secondary" onClick={status.onStop}>停止</Button>

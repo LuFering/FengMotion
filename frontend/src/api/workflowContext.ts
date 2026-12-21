@@ -287,6 +287,27 @@ export interface FilmRenderResult {
   renderMs: number
 }
 
+/** 提交修改意见的可选参数：传入稳定的 per-attempt clientRequestId 供服务端幂等去重。 */
+export interface RecordCorrectionOptions {
+  clientRequestId?: string
+}
+
+let activeCorrectionClientRequestId: string | undefined
+
+/**
+ * 在同步调用 `recordCorrection` 期间附着本次尝试的 `clientRequestId`，
+ * 让真实 HTTP 客户端在请求体与请求头中携带同一幂等标识，同时保持双参调用签名兼容。
+ */
+export function withCorrectionClientRequestId<T>(clientRequestId: string, fn: () => T): T {
+  const previous = activeCorrectionClientRequestId
+  activeCorrectionClientRequestId = clientRequestId
+  try {
+    return fn()
+  } finally {
+    activeCorrectionClientRequestId = previous
+  }
+}
+
 export interface WorkflowContextResource {
   /**
    * 读取上下文状态。
@@ -345,9 +366,10 @@ export interface WorkflowContextResource {
    *
    * @param projectId 项目 ID
    * @param text 修改意见原话
+   * @param options 可选客户端请求标识（重试同一次尝试时复用）
    * @returns 记录后的上下文状态
    */
-  recordCorrection(projectId: string, text: string): Promise<WorkflowContextState>
+  recordCorrection(projectId: string, text: string, options?: RecordCorrectionOptions): Promise<WorkflowContextState>
 
   /**
    * 让 agent 改工程并渲染出新版本（一步完成）。
@@ -416,8 +438,15 @@ export function createWorkflowContextResource(http: HttpClient): WorkflowContext
       return renderWorktree(http, projectId, prompt ?? '')
     },
 
-    recordCorrection(projectId, text) {
-      return http.post<WorkflowContextState>(`${base(projectId)}/corrections`, { text })
+    recordCorrection(projectId, text, options) {
+      const clientRequestId = options?.clientRequestId ?? activeCorrectionClientRequestId
+      return http.post<WorkflowContextState>(
+        `${base(projectId)}/corrections`,
+        clientRequestId ? { text, clientRequestId } : { text },
+        clientRequestId
+          ? { idempotencyKey: clientRequestId, headers: { 'X-Client-Request-Id': clientRequestId } }
+          : {},
+      )
     },
 
     creation(projectId, requestId) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon";
 import "@/features/chat/styles/search.css";
 
 /* ══ Search ═══════════════════════════════════════════════
@@ -497,10 +498,7 @@ export function Search({
             state — it thickens a hair while you type — and an
             icon you cannot address is an icon that can only
             be swapped for another one. */}
-        <svg className="sek-lens" viewBox="0 0 18 18" aria-hidden="true">
-          <circle cx="7.6" cy="7.6" r="5.4" />
-          <path d="M11.6 11.6 L15.4 15.4" />
-        </svg>
+        <UiIcon icon={SemIcons.search} size="sm" className="sek-lens" />
 
         <input
           ref={field}

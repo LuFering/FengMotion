@@ -161,7 +161,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
    *
    * 只提交变化的那几项；失败时提示并回读服务端值，避免界面显示一个没存上的结果。
    */
-  const { removeSegment, saveSegmentEdits } = useSegmentEditing({ current, film, hasSegment, segments, setEndDraft, setObservationDraft, setSegmentId, setSegments, setStartDraft, setSuggestionDraft, showToast })
+  const { removeSegment, saveSegmentEdits, markDirty } = useSegmentEditing({ current, film, hasSegment, segments, setEndDraft, setObservationDraft, setSegmentId, setSegments, setStartDraft, setSuggestionDraft, showToast })
 
   const { browseList } = useBrowseList({ collId, filters, query, segmentByIdMap, segments, sortKey, stored, tab, videoOrder, videos })
 
@@ -355,6 +355,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
             observationDraft={observationDraft}
             removeSegment={removeSegment}
             saveSegmentEdits={saveSegmentEdits}
+            markDirty={markDirty}
             segment={segment}
             setEndDraft={setEndDraft}
             setObservationDraft={setObservationDraft}
@@ -368,7 +369,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
 
         <RefDock
           advanceFilm={advanceFilm}
-          onResize={(start, end) => saveSegmentEdits({ startSec: start, endSec: end })}
+          onResize={(start, end) => saveSegmentEdits({ startSec: start, endSec: end }, { segmentId: current.id })}
           rate={rate}
           setRate={changeRate}
           loopSeg={loopSeg}

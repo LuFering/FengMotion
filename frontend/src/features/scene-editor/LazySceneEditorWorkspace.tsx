@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ComponentProps } from 'react'
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { editorLoadReason } from './model/loadError'
 import type { SceneEditorWorkspace as Eager } from './SceneEditorWorkspace'
 
@@ -15,9 +16,7 @@ export function LazySceneEditorWorkspace(props: ComponentProps<typeof Eager>) {
       fallback={(error, reset) => (
         <section className="se-workspace" aria-label="场景编辑器没能加载">
           <div className="fm-state fm-state-error" role="alert">
-            <svg className="ui-icon fm-state-icon" aria-hidden="true">
-              <use href="./assets/paba-icons.svg#circle-alert" />
-            </svg>
+            <UiIcon icon={SemIcons.error} size="xl" tone="bad" />
             <b className="fm-state-title">场景编辑器没能加载</b>
             <p className="fm-state-body">{editorLoadReason(error)}</p>
             <div className="fm-state-actions">

@@ -56,14 +56,14 @@ export interface NavNode {
  * 字号已经压到 9px；改成点开抽屉，宽度不受导航栏限制，还能放描述。
  */
 export const LIBRARY_VIEWS: NavLeaf[] = [
-  { id: 'assets',     label: '我的素材', icon: 'image',            hint: '自己的图片 / 视频 / 音频' },
-  { id: 'reference',  label: '参考片库', icon: 'film',             hint: '参考片段、运镜与节奏' },
-  { id: 'knowledge',  label: '特效库',   icon: 'panels-top-left',  hint: '特效 / 转场 / 动画做法' },
+  { id: 'assets',     label: '我的素材', icon: 'image',     hint: '自己的图片 / 视频 / 音频' },
+  { id: 'reference',  label: '参考片库', icon: 'reference', hint: '参考片段、运镜与节奏' },
+  { id: 'knowledge',  label: '特效库',   icon: 'fx',        hint: '特效 / 转场 / 动画做法' },
 ]
 
 export const NAV: NavNode[] = [
   { id: 'home',         label: '首页',     icon: 'house' },
-  { id: 'conversation', label: '我的创作', icon: 'film' },
+  { id: 'conversation', label: '我的创作', icon: 'creations' },
   { id: 'methods',      label: '工作流',   icon: 'workflow' },
   /* 库入口：点击打开抽屉，不直接跳转 */
   { id: '__library',    label: '资源库',   icon: 'library', library: true },

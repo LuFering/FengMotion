@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { useWorkbenchSplit } from '@/features/workbench/hooks/useWorkbenchSplit'
-import { PROJECTS } from '@/features/project/model/projects'
+import type { ProjectSummary } from '@/features/project/model/projects'
 import { useState, useEffect, useMemo } from 'react'
 import { workflowService } from '@/features/workflow/services/workflowService'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
@@ -19,17 +19,44 @@ export interface UseBoundSessionArgs {
 }
 
 /**
+ * 按真实 `projectId` 解析当前项目：只在传入的真实项目目录中查找；
+ * 找不到时构造绑定到真实 `projectId` 的诚实占位对象，绝不静默回退到演示种子项目 `PROJECTS[0]`。
+ */
+export function resolveBoundProject(
+  projects: ProjectSummary[] | undefined,
+  projectId: string,
+): { catalog: ProjectSummary[]; project: ProjectSummary } {
+  const catalog = projects ?? []
+  const matched = catalog.find((p) => p.id === projectId)
+  if (matched) return { catalog, project: matched }
+  return {
+    catalog,
+    project: {
+      id: projectId,
+      name: '未命名项目',
+      tagline: '',
+      stage: 'draft',
+      duration: 0,
+      doneClips: 0,
+      totalClips: 0,
+      segments: 0,
+      compositions: 0,
+      cover: '',
+      path: '',
+      updatedAt: '',
+    },
+  }
+}
+
+/**
  * 工作台的项目与会话绑定：解析当前项目及其工作流，选定或自动选出本项目会话并拉取消息；
  * 发送前确保有服务端会话（没有就新建），并把在途提交记进 sessionStorage。
  */
 export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmissionRef, projectId, projects, propSessionId, setBoundSessionId, tasks, threads }: UseBoundSessionArgs) {
   const split = useWorkbenchSplit()
   const projectBinding = useProjectWorkflowBinding(projectId)
-  /** 打开的哪个项目 —— 从一级目录传下来的 id 解析。
-      ⚠️ 必须用传入的目录：对话视图里新建的项目只存在于内存态，
-        拿静态 PROJECTS 查不到会静默落回第一个种子项目（顶栏名字对不上）。 */
-  const catalog = projects?.length ? projects : PROJECTS
-  const project = catalog.find((p) => p.id === projectId) ?? catalog[0]
+  /** 打开的哪个项目 —— 从一级目录传下来的真实列表解析，绝不静默回退到演示种子。 */
+  const { catalog, project } = useMemo(() => resolveBoundProject(projects, projectId), [projects, projectId])
   /* 项目明确绑定优先；读取未完成时不另建工作流，以免刷新或保存旧定义改变当前制作依据。 */
   const [workflowTick, setWorkflowTick] = useState(0)
   const workflow = useMemo(() => {

@@ -7,12 +7,29 @@ export interface HomeMorphMenuState {
   side: 'bottom' | 'top'
 }
 
-function isReducedMotion(): boolean {
+export interface ReducedMotionEnv {
+  matchMedia?: (query: string) => { matches: boolean }
+  motionAttr?: string | null
+}
+
+/**
+ * 统一减弱动效判定：同时尊重系统 `prefers-reduced-motion: reduce` 与应用内
+ * `html[data-motion="reduce"]` 设置，供 JS 弹簧/形变动效与单测复用。
+ */
+export function prefersReducedMotion(env?: ReducedMotionEnv): boolean {
+  if (env) {
+    if (env.motionAttr === 'reduce') return true
+    if (env.matchMedia) return env.matchMedia('(prefers-reduced-motion: reduce)').matches
+    return false
+  }
   if (typeof window === 'undefined') return true
-  return (
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+  const osReduced =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const appReduced =
+    typeof document !== 'undefined' &&
     document.documentElement.dataset.motion === 'reduce'
-  )
+  return osReduced || appReduced
 }
 
 /**
@@ -33,7 +50,7 @@ export function useHomeMorphMenu(
 
   if (open !== prevOpen) {
     setPrevOpen(open)
-    if (!open && !isReducedMotion()) {
+    if (!open && !prefersReducedMotion()) {
       setClosing(true)
     } else {
       setClosing(false)
@@ -60,7 +77,7 @@ export function useHomeMorphMenu(
     menuEl.dataset.side = nextSide
     const syncTimer = window.requestAnimationFrame(() => setSide(nextSide))
 
-    if (isReducedMotion()) {
+    if (prefersReducedMotion()) {
       menuEl.getAnimations().forEach((a) => a.cancel())
       return () => window.cancelAnimationFrame(syncTimer)
     }
@@ -106,7 +123,7 @@ export function useHomeMorphMenu(
   useEffect(() => {
     if (!closing || open) return
     const menuEl = menuRef.current
-    if (!menuEl || isReducedMotion()) {
+    if (!menuEl || prefersReducedMotion()) {
       const id = window.requestAnimationFrame(() => setClosing(false))
       return () => window.cancelAnimationFrame(id)
     }

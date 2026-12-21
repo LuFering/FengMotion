@@ -223,6 +223,60 @@ export function markDraftSent(projectId?: string | null, sessionId?: string | nu
   justSent.set(k, { text: normalizeForCompare(text), round: versionsOf(k).text })
 }
 
+/**
+ * 判断草稿文本自给定基线（写入时刻的文本与版本号）之后是否已被用户编辑。
+ * 用于首页慢上传自动发送防覆盖（#09）：用户一旦改过输入，自动发送必须让位。
+ */
+export function hasDraftTextChangedSince(
+  projectId: string | null | undefined,
+  sessionId: string | null | undefined,
+  baseline: { text: string; textVersion: number },
+): boolean {
+  const key = draftKey(projectId, sessionId)
+  const current = getSessionDraft(projectId, sessionId)
+  const currentVersion = versionsOf(key).text
+  return currentVersion !== baseline.textVersion || current.text !== baseline.text
+}
+
+/**
+ * 首页交接自动发送前的受保护清草稿：仅当文本自交接基线以来未被用户改写时才清稿，
+ * 返回 true 表示允许继续发送；返回 false 表示用户已写入新内容，草稿原样保留且取消自动发送。
+ */
+export function clearDraftForAutoSendIfUnedited(
+  projectId: string | null | undefined,
+  sessionId: string | null | undefined,
+  baseline: { text: string; textVersion: number },
+  options: { keepTargetSnapshot?: boolean } = {},
+): boolean {
+  if (hasDraftTextChangedSince(projectId, sessionId, baseline)) return false
+  const current = getSessionDraft(projectId, sessionId)
+  const keptTarget = options.keepTargetSnapshot ? current.targetSnapshot : null
+  clearSessionDraft(projectId, sessionId)
+  if (keptTarget) {
+    setSessionDraft(projectId, sessionId, { targetSnapshot: keptTarget })
+  }
+  markDraftSent(projectId, sessionId, baseline.text)
+  return true
+}
+
+/**
+ * 发送失败时受保护回填原文：仅当清空后用户尚未输入新内容（文本版本未推进且当前仍为空）才回填，
+ * 避免失败的提示 A 覆盖用户新输入的文本 B。
+ */
+export function restoreDraftTextIfUnedited(
+  projectId: string | null | undefined,
+  sessionId: string | null | undefined,
+  text: string,
+  expectedTextVersion: number,
+): boolean {
+  const key = draftKey(projectId, sessionId)
+  const current = getSessionDraft(projectId, sessionId)
+  if (versionsOf(key).text !== expectedTextVersion) return false
+  if (current.text.length > 0) return false
+  setSessionDraft(projectId, sessionId, { text })
+  return true
+}
+
 /** 立即强刷文字内容（切页、切会话、发送前的即时同步，不依赖防抖） */
 export function flushSessionDraftText(
   projectId: string | null | undefined,
@@ -245,6 +299,7 @@ export function flushSessionDraftText(
   }
   if (current.text === text) return
 
+  bumpFields(key, ['text'])
   const next: SessionDraft = {
     ...current,
     text,

@@ -1,3 +1,6 @@
+import { canStartBrief } from '../model/briefFormat'
+import { FrameShortcut, type FrameAction } from '@/features/workbench/components/rightpanel/FrameShortcut'
+import { type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 import { compactSession, fetchSessionContextUsage, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
@@ -24,66 +27,60 @@ import type { ViewId } from '@/shared/navigation/views'
 import type { Session } from '@/features/chat/hooks/useSessions'
 import { type TimeSpan } from '@/features/workbench/model/timeRange'
 import { type SideTab, quickActions } from '@/features/workbench/model/workbenchConsole'
-import { useThreadMessages } from '@/features/workbench/hooks/rightpanel/useThreadMessages'
 import { useReplyStop } from '@/features/workbench/hooks/rightpanel/useReplyStop'
 import { useComposerEngine } from '@/features/workbench/hooks/rightpanel/useComposerEngine'
 import { useWorkbenchUploads } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
 import { HOME_AUTO_SEND_GATE } from '@/features/chat/model/homeAutoSend'
-import type { DraftAttachment } from '@/features/chat/model/draft/draftTypes'
+import {
+  clearDraftForAutoSendIfUnedited,
+  currentFieldVersions,
+  hasDraftTextChangedSince,
+  noteDraftInput,
+  restoreDraftTextIfUnedited,
+} from '@/features/chat/model/draft/draftStore'
+import type { UploadReferenceScope } from '@/features/workbench/hooks/review/useReviewContext'
+import { draftAttachmentToReference } from '@/features/workbench/model/draftReferences'
 import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
 
-/** 把资源库投递到草稿的附件转换成工作台结构化引用。 */
-function draftAttachmentToReference(item: DraftAttachment): AgentReference | null {
-  if (item.source === 'ref' && item.refVideoId) {
-    const seg = `ref:${item.refVideoId}:${item.refStart ?? 0}-${item.refEnd ?? 0}`
-    return {
-      id: seg,
-      role: 'context',
-      kind: 'reference',
-      segmentId: seg,
-      videoId: item.refVideoId,
-      startMs: item.refStart !== undefined ? Math.round(item.refStart * 1000) : undefined,
-      endMs: item.refEnd !== undefined ? Math.round(item.refEnd * 1000) : undefined,
-      wants: item.refWants,
-      label: item.name,
-    }
+export interface PendingWorkbenchHomeAutoSend {
+  sessionId: string
+  text: string
+  baselineText: string
+  baselineTextVersion: number
+  expectedIds: string[]
+}
+
+/**
+ * 判定工作台首页交接自动发送的当下动作（#09）：
+ * 若用户在慢上传期间改写了输入框内容（cancelled 或草稿文本/版本偏离基线），
+ * 返回 'cancel'，绝不用旧提示 A 覆盖或清空用户的新文本 B。
+ */
+export function decideWorkbenchHomeAutoSend(args: {
+  pending: PendingWorkbenchHomeAutoSend | null
+  projectId: string
+  activeSessionId: string | null
+  cancelled: boolean
+  uploadBusy: boolean
+  engineeringBusy: boolean
+  replyStreamActive: boolean
+  stopping: boolean
+  references: AgentReference[]
+}): 'idle' | 'wait' | 'cancel' | 'send' {
+  const { pending, projectId, activeSessionId, cancelled, uploadBusy, engineeringBusy, replyStreamActive, stopping, references } = args
+  if (!pending) return 'idle'
+  if (activeSessionId !== pending.sessionId) return 'wait'
+  if (
+    cancelled ||
+    hasDraftTextChangedSince(projectId, pending.sessionId, {
+      text: pending.baselineText,
+      textVersion: pending.baselineTextVersion,
+    })
+  ) {
+    return 'cancel'
   }
-  if (item.source === 'fx' && item.fxId) {
-    const id = `fx:${item.fxId}${item.fxVersion ? `@${item.fxVersion}` : ''}`
-    return {
-      id,
-      role: 'context',
-      kind: 'technique',
-      techniqueId: item.fxId,
-      version: item.fxVersion,
-      intent: 'apply',
-      label: item.name,
-    }
-  }
-  if ((item.source === 'asset' || !item.source) && item.assetId) {
-    return {
-      id: `asset:${item.assetId}`,
-      role: 'context',
-      kind: 'asset',
-      assetId: item.assetId,
-      purpose: item.purpose as 'unspecified' | 'visual' | 'reference' | 'audio' | 'information' | undefined,
-      note: item.note,
-      label: item.name,
-    }
-  }
-  if (item.fileId) {
-    return {
-      id: `upload:${item.fileId}`,
-      role: 'context',
-      kind: 'upload',
-      fileId: item.fileId,
-      name: item.name,
-      purpose: item.purpose as 'visual' | 'reference' | 'audio' | 'information' | undefined,
-      mimeType: item.mimeType,
-      label: item.name,
-    }
-  }
-  return null
+  if (uploadBusy || engineeringBusy || replyStreamActive || stopping) return 'wait'
+  if (!pending.expectedIds.every((id) => references.some((ref) => ref.id === id))) return 'wait'
+  return 'send'
 }
 
 /* ── 右栏：对话 / 修改设置 ──────────────────────────────────── */
@@ -115,7 +112,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   engineeringBusy = false,
   onNotice,
   onRetryMessages, isSessionLoading,
-  rangeSpan, onCompareVersions, onShowPreview, versionVisuals = [], draftRender = null, onClearRange, onResetScope,
+  messages, onStartBrief, rangeSpan, onCompareVersions, onShowPreview, onSeekTime, versionVisuals = [], currentFilm, frameAction, draftRender = null, onClearRange, onResetScope,
   onRestoreVersion, onViewLead, sessionDraft }:
   { projectId: string; target: AgentReference; preview: StageVisual | null; stageLead?: StageVisual | null; projectVersionNumber?: number | null; projectVersionAuthoritative?: boolean; projectVersion?: ProjectVersionInfo; chat: ChatState; sideTab: SideTab; setSideTab: (v: SideTab) => void; focusChatKey: number
     scope: 'project'|'scene'|'selection'
@@ -132,10 +129,10 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     references: AgentReference[]; onRemoveReference: (id: string) => void
     onLocateReference: (ref: AgentReference) => void; onToggleReferenceRole: (id: string) => void
     onClearReferences: () => void; onScopeChange: (next: 'project'|'scene'|'selection') => void
-    /** 加入上传文件引用（kind=upload）；不传时「+」里不出现上传入口 */
-    onAddReferences?: (refs: AgentReference[]) => void
+    /** 加入上传文件引用（kind=upload，可带发起时的会话作用域）；不传时「+」里不出现上传入口 */
+    onAddReferences?: (refs: AgentReference[], scope?: UploadReferenceScope) => void
     /** 原地替换一条引用（上传文件改用途 · J1-5）；不传时引用条不显示用途切换 */
-    onUpdateReference?: (ref: AgentReference) => void
+    onUpdateReference?: (ref: AgentReference, scope?: UploadReferenceScope) => void
     onOpenResourcePicker: () => void
     onOpenReview: (tab: any) => void; keepNotes: string; onResumeRequest: (request: TaskRequest) => void
     realModifyBusy: boolean
@@ -167,8 +164,13 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     rangeSpan?: TimeSpan | null
     onCompareVersions?: (before: StageVisual, after: StageVisual) => void
     onShowPreview?: (visual: StageVisual) => void
+    onSeekTime?: (seconds: number) => void
     /** 场景版本画面：对话里紧凑成片条「在右侧播放 / 对比上一版」用 */
     versionVisuals?: StageVisual[]
+    onStartBrief: (text: string) => void
+    messages: import('@/features/chat/hooks/useChat').ChatMessage[]
+    currentFilm?: CurrentFilm
+    frameAction?: FrameAction
     draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
     onClearRange?: () => void
     onResetScope?: () => void
@@ -206,12 +208,31 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
    * 用户点了却什么都没停 —— 按钮在说谎。现在只在「确实能停」时给停止键。</p>
    */
   const { replyStreamActive, stopping, setStopping } = useReplyStop({ chat, currentSession, engineeringBusy, onNotice })
-  const { messages } = useThreadMessages({ chat, currentSession, projectId })
-  const { busy: uploadBusy, pending: uploadPending, inputRef: uploadInputRef, openPicker: openUploadPicker, addFiles: addUploadFiles, addItems: addUploadItems, available: uploadsAvailable } = useWorkbenchUploads({ references, onAdd: onAddReferences, onNotice })
+  const starting = !preview && !draftRender && !activeLive && !engineeringBusy && messages.length === 0 && !isSessionLoading
+  const composeMode = selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
+  const { busy: uploadBusy, pending: uploadPending, inputRef: uploadInputRef, openPicker: openUploadPicker, addFiles: addUploadFiles, addItems: addUploadItems, available: uploadsAvailable } = useWorkbenchUploads({
+    projectId,
+    sessionId: currentSession?.id ?? null,
+    references,
+    onAdd: onAddReferences,
+    onNotice,
+  })
+  const handleUpdateReference = useMemo(
+    () => onUpdateReference ? (ref: AgentReference) => onUpdateReference(ref, { projectId, sessionId: currentSession?.id ?? null }) : undefined,
+    [onUpdateReference, projectId, currentSession?.id],
+  )
 
-  /* ── 首页「开始」交接：写入草稿、上传附件，就绪后自动发送一次（与原对话页同一闸门） ── */
+  /* ── 首页「开始」交接：写入草稿、上传附件，就绪后自动发送一次（与原对话页同一闸门）
+     #09：慢上传期间若用户在工作台输入框编辑了新文本 B，立即取消自动发送，
+     绝不让提示 A 的完成或失败覆盖/清空文本 B；上传失败时保留完整文本可重试。 ── */
   const consumedTransferRef = useRef<string | null>(null)
-  const [pendingHomeAutoSend, setPendingHomeAutoSend] = useState<{ sessionId: string; text: string; expectedIds: string[] } | null>(null)
+  const activeHomeTransferRef = useRef<{
+    sessionId: string
+    baselineText: string
+    baselineTextVersion: number
+    cancelled: boolean
+  } | null>(null)
+  const [pendingHomeAutoSend, setPendingHomeAutoSend] = useState<PendingWorkbenchHomeAutoSend | null>(null)
   useEffect(() => {
     if (!homeTransfer || homeTransfer.projectId !== projectId) return
     if (currentSession?.id !== homeTransfer.sessionId) return
@@ -219,56 +240,110 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     consumedTransferRef.current = homeTransfer.sessionId
     const transfer = homeTransfer
     sessionDraft.updateDraft({ text: transfer.draft, intentAction: transfer.intent === 'create' ? 'modify' : 'query' })
+    const baselineText = transfer.draft
+    const baselineTextVersion = currentFieldVersions(projectId, transfer.sessionId).text
+    activeHomeTransferRef.current = {
+      sessionId: transfer.sessionId,
+      baselineText,
+      baselineTextVersion,
+      cancelled: false,
+    }
     onHomeTransferConsumed?.()
     const text = transfer.draft.trim()
     if (transfer.files.length > 0) {
       void addUploadItems(transfer.files.map((item) => ({ file: item.file, purpose: item.purpose }))).then(({ failed, ids }) => {
-        if (failed > 0 || !text) return
-        setPendingHomeAutoSend({ sessionId: transfer.sessionId, text, expectedIds: ids })
+        const active = activeHomeTransferRef.current
+        const edited = !active
+          || active.sessionId !== transfer.sessionId
+          || active.cancelled
+          || hasDraftTextChangedSince(projectId, transfer.sessionId, { text: baselineText, textVersion: baselineTextVersion })
+        if (edited) {
+          if (active?.sessionId === transfer.sessionId) activeHomeTransferRef.current = null
+          setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
+          return
+        }
+        if (failed > 0 || !text) {
+          if (active?.sessionId === transfer.sessionId) activeHomeTransferRef.current = null
+          setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
+          return
+        }
+        setPendingHomeAutoSend({
+          sessionId: transfer.sessionId,
+          text,
+          baselineText,
+          baselineTextVersion,
+          expectedIds: ids,
+        })
       })
     } else if (text) {
-      setPendingHomeAutoSend({ sessionId: transfer.sessionId, text, expectedIds: [] })
+      setPendingHomeAutoSend({
+        sessionId: transfer.sessionId,
+        text,
+        baselineText,
+        baselineTextVersion,
+        expectedIds: [],
+      })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeTransfer, projectId, currentSession?.id])
 
   useEffect(() => {
-    if (!pendingHomeAutoSend) return
-    if (currentSession?.id !== pendingHomeAutoSend.sessionId) return
-    if (uploadBusy || engineeringBusy || replyStreamActive || stopping) return
-    if (!pendingHomeAutoSend.expectedIds.every((id) => references.some((ref) => ref.id === id))) return
-    const { sessionId, text } = pendingHomeAutoSend
+    const decision = decideWorkbenchHomeAutoSend({
+      pending: pendingHomeAutoSend,
+      projectId,
+      activeSessionId: currentSession?.id ?? null,
+      cancelled: Boolean(activeHomeTransferRef.current?.cancelled),
+      uploadBusy,
+      engineeringBusy,
+      replyStreamActive,
+      stopping,
+      references,
+    })
+    if (decision === 'idle' || decision === 'wait') return
+    if (decision === 'cancel') {
+      setPendingHomeAutoSend(null)
+      if (activeHomeTransferRef.current?.sessionId === pendingHomeAutoSend?.sessionId) {
+        activeHomeTransferRef.current = null
+      }
+      return
+    }
+    const { sessionId, text, baselineText, baselineTextVersion } = pendingHomeAutoSend!
     setPendingHomeAutoSend(null)
+    if (activeHomeTransferRef.current?.sessionId === sessionId) {
+      activeHomeTransferRef.current = null
+    }
     if (!HOME_AUTO_SEND_GATE.claim(sessionId)) return
+    const cleared = clearDraftForAutoSendIfUnedited(
+      projectId,
+      sessionId,
+      { text: baselineText, textVersion: baselineTextVersion },
+      { keepTargetSnapshot: true },
+    )
+    if (!cleared) return
     chat.setDraft('')
-    const keptTarget = sessionDraft.draft.targetSnapshot
-    sessionDraft.clearDraft()
-    if (keptTarget) sessionDraft.updateDraft({ targetSnapshot: keptTarget })
+    const clearedTextVersion = currentFieldVersions(projectId, sessionId).text
     typedSinceSubmit.current = false
     lastSubmitted.current = text
     void onSubmit(text).then((ok) => {
-      if (!ok && !typedSinceSubmit.current) sessionDraft.updateDraft({ text })
+      if (!ok && !typedSinceSubmit.current) {
+        restoreDraftTextIfUnedited(projectId, sessionId, text, clearedTextVersion)
+      }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingHomeAutoSend, currentSession?.id, uploadBusy, engineeringBusy, replyStreamActive, stopping, references])
+  }, [pendingHomeAutoSend, projectId, currentSession?.id, uploadBusy, engineeringBusy, replyStreamActive, stopping, references, sessionDraft.draft.text])
 
   /* ── 资源库（素材/参考片/特效）投递到草稿的附件同步进工作台引用条 ── */
-  const syncedAttachmentKeysRef = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (!onAddReferences) return
-    const sid = currentSession?.id ?? projectId
     const items = sessionDraft.draft.attachments ?? []
     if (items.length === 0) return
     const toAdd: AgentReference[] = []
     for (const item of items) {
       const ref = draftAttachmentToReference(item)
       if (!ref) continue
-      const key = `${sid}:${ref.id}`
-      if (syncedAttachmentKeysRef.current.has(key)) continue
-      syncedAttachmentKeysRef.current.add(key)
-      if (!references.some((existing) => existing.id === ref.id)) toAdd.push(ref)
+      if (!references.some((existing) => existing.id === ref.id) && !toAdd.some((existing) => existing.id === ref.id)) toAdd.push(ref)
     }
-    if (toAdd.length > 0) onAddReferences(toAdd)
+    if (toAdd.length > 0) onAddReferences(toAdd, { projectId, sessionId: currentSession?.id ?? null })
   }, [sessionDraft.draft.attachments, currentSession?.id, projectId, references, onAddReferences])
 
   /* ── 工作台上下文占用显示 + 手动压缩（与对话页同源，含原生线程历史水位回查） ── */
@@ -339,7 +414,6 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     const windowSize = override?.contextWindow ?? activeSessionUsage?.contextWindow ?? lastUsage?.contextWindow ?? modelWindow
     const breakdown = lastUsage?.breakdown ?? null
     const cacheRead = activeSessionUsage?.cacheReadTokens ?? lastUsage?.cacheReadTokens ?? 0
-    const hasConversationContext = messages.some((m) => m.role === 'ai') || Boolean(activeSessionUsage?.hasSession)
     const kinds: Kind[] = breakdown
       ? [
           { id: 'sys', name: '系统', k: breakdown.systemTokens / 1000 },
@@ -365,9 +439,9 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
       : hasRealTokens
         ? Math.max(1, Math.ceil(promptTokens / 1000))
         : 100
-    const panel = hasRealTokens || (hasConversationContext && Boolean(projectId && currentSession?.id)) ? (
+    const panel = hasRealTokens ? (
       <ContextMeter
-        kinds={hasRealTokens ? kinds : []}
+        kinds={kinds}
         windowK={effectiveWindowK}
         windowKnown={windowSize > 0}
         hasData={hasRealTokens}
@@ -389,6 +463,10 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
       ) : sideTab === 'chat' ? (
         <>
           <RightPanelThread
+            starting={starting}
+            onStartBrief={canStartBrief(sessionDraft.draft.text) && !engineeringBusy && !replyStreamActive && !stopping ? onStartBrief : undefined}
+            onPickResource={onOpenResourcePicker}
+            currentFilm={currentFilm}
             activeDone={activeDone}
             activeLive={activeLive}
             activeRecord={activeRecord}
@@ -416,6 +494,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             versionVisuals={versionVisuals}
             draftRender={draftRender}
             onShowPreview={onShowPreview}
+            onSeekTime={onSeekTime}
             onCompareVersions={onCompareVersions}
           />
 
@@ -434,27 +513,6 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               && preview.revision < projectVersionNumber && (
               <HistoryVersionNotice onRestoreVersion={onRestoreVersion} onViewLead={onViewLead} preview={preview} projectVersionAuthoritative={projectVersionAuthoritative} projectVersionNumber={projectVersionNumber} />
             )}
-            <ComposeContextBar
-              onClearRange={onClearRange}
-              onClearReferences={onClearReferences}
-              onLocateReference={onLocateReference}
-              onOpenResourcePicker={onOpenResourcePicker}
-              onRemoveReference={onRemoveReference}
-              onResetScope={onResetScope}
-              onRestoreVersion={onRestoreVersion}
-              onToggleReferenceRole={onToggleReferenceRole}
-              onUpdateReference={onUpdateReference}
-              onViewLead={onViewLead}
-              preview={preview}
-              projectId={projectId}
-              projectVersion={projectVersion}
-              projectVersionNumber={projectVersionNumber}
-              rangeSpan={rangeSpan}
-              references={references}
-              scope={scope}
-              sessionDraft={sessionDraft}
-              locked={engineeringBusy || replyStreamActive || stopping}
-            />
             {keepNotes && <button type="button" className="wb-keep-summary" onClick={() => onOpenReview('brief')} title={keepNotes}>始终保留：{keepNotes}</button>}
             {adjustPendingConfirm && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 my-1.5 rounded-lg bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] border border-[color-mix(in_srgb,var(--warn)_25%,transparent)] text-xs text-[var(--warn)]">
@@ -474,10 +532,34 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                      onChange={(e) => { addUploadFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             )}
             <div className="wb-compose-box">
+            <ComposeContextBar
+              onClearRange={onClearRange}
+              onClearReferences={onClearReferences}
+              onLocateReference={onLocateReference}
+              onOpenResourcePicker={onOpenResourcePicker}
+              onRemoveReference={onRemoveReference}
+              onResetScope={onResetScope}
+              onRestoreVersion={onRestoreVersion}
+              onToggleReferenceRole={onToggleReferenceRole}
+              onUpdateReference={handleUpdateReference}
+              onViewLead={onViewLead}
+              preview={preview}
+              projectId={projectId}
+              projectVersion={projectVersion}
+              projectVersionNumber={projectVersionNumber}
+              rangeSpan={rangeSpan}
+              references={references}
+              scope={scope}
+              sessionDraft={sessionDraft}
+              locked={engineeringBusy || replyStreamActive || stopping}
+            />
+            {frameAction && !sessionDraft.draft.targetSnapshot && !engineeringBusy && !replyStreamActive && !stopping && (
+              <FrameShortcut {...frameAction} />
+            )}
             <div className="wb-compose-tools">
               <ReferenceChips references={references} locked={engineeringBusy || replyStreamActive || stopping}
                 onRemoveReference={onRemoveReference} onLocateReference={onLocateReference}
-                onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={onUpdateReference} />
+                onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={handleUpdateReference} />
               <SkillPicker choiceKey={currentSession?.id} projectId={projectId} disabled={engineeringBusy || replyStreamActive || stopping} />
             </div>
             <LeiBoxComposer
@@ -486,7 +568,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               addMenu={[
                 { id: 'pick', label: '引用资源（素材 / 参考片 / 特效）', onSelect: onOpenResourcePicker },
                 ...(uploadsAvailable ? [{ id: 'upload', label: uploadBusy ? `正在上传 ${uploadPending} 个文件…` : '上传图片 / 视频 / 音频', disabled: uploadBusy, onSelect: openUploadPicker }] : []),
-                { id: 'clear', label: '清空引用', disabled: !references.some((r) => r.role !== 'target'), onSelect: onClearReferences },
+                { id: 'clear', label: '清空参考素材', disabled: engineeringBusy || replyStreamActive || stopping || !references.some((r) => r.role !== 'target'), onSelect: onClearReferences },
                 ...(projectId && currentSession?.id ? [{
                   id: 'compact',
                   label: compacting ? '正在压缩上下文…' : '压缩上下文',
@@ -495,7 +577,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                 }] : []),
               ]}
               /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
-              placeholder={composerPlaceholderFor(selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction))}
+              placeholder={starting && composeMode === 'modify' ? '想做一支什么样的视频？' : composerPlaceholderFor(composeMode)}
               harnesses={composerHarnesses}
               harnessLoading={harnessLoading}
               harness={selectedHarness?.id}
@@ -505,7 +587,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               onThinkingChange={setWorkbenchEffort}
               selectedEffort={workbenchEffort}
               modelTrigger="pill"
-              showContextRing
+              showContextRing={Boolean(wbContextUsage || (typeof wbPromptTokens === 'number' && wbPromptTokens > 0))}
               contextUsage={wbContextUsage}
               contextUsageFallbackTokens={wbPromptTokens}
               contextPanel={wbMeterPanel}
@@ -537,10 +619,26 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               }}
               draft={sessionDraft.draft.text}
               /* 「用户在输入」只认真实键入/粘贴：清空、回填、重建这些程序化写入也会派发 input 事件，
-                 原先在 onDraftChange 里置真，于是一次程序化写回就把下面的守卫作废，原话被写回草稿（实测间歇复现）。 */
-              onUserInput={() => { typedSinceSubmit.current = true }}
+                 原先在 onDraftChange 里置真，于是一次程序化写回就把下面的守卫作废，原话被写回草稿（实测间歇复现）。
+                 #09：用户一旦键入，立即推进草稿文本版本并取消尚未触发的首页自动发送。 */
+              onUserInput={() => {
+                typedSinceSubmit.current = true
+                noteDraftInput(projectId, currentSession?.id ?? null)
+                if (activeHomeTransferRef.current && activeHomeTransferRef.current.sessionId === currentSession?.id) {
+                  activeHomeTransferRef.current.cancelled = true
+                  setPendingHomeAutoSend(null)
+                }
+              }}
               onDraftChange={(text) => {
                 if (isLateEcho(text)) return
+                if (
+                  activeHomeTransferRef.current &&
+                  activeHomeTransferRef.current.sessionId === currentSession?.id &&
+                  text !== activeHomeTransferRef.current.baselineText
+                ) {
+                  activeHomeTransferRef.current.cancelled = true
+                  setPendingHomeAutoSend(null)
+                }
                 sessionDraft.updateDraft({ text })
               }}
               onFlush={(text) => {
@@ -553,6 +651,11 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                 if (!v) return
                 /* 上传还没完成就发，文件不会进这次修改：拦住并说明，原话留在输入框 */
                 if (uploadBusy) { onNotice?.('附件还在上传，请等上传完成后再发送。'); return }
+                /* 用户主动手动发送时取消未触发的首页自动发送 */
+                if (activeHomeTransferRef.current) {
+                  activeHomeTransferRef.current.cancelled = true
+                  setPendingHomeAutoSend(null)
+                }
                 /* 发出即清空（与对话页一致）：这一轮可能要跑几分钟，原话一直留在输入框里会被当成没发出去。
                    没发出去时放回原话，用户改一个字就能重发；用户已经开始输入新内容则不覆盖。 */
                 chat.setDraft('')
@@ -560,10 +663,13 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                 const keptTarget = sessionDraft.draft.targetSnapshot
                 sessionDraft.clearDraft()
                 if (keptTarget) sessionDraft.updateDraft({ targetSnapshot: keptTarget })
+                const clearedTextVersion = currentFieldVersions(projectId, currentSession?.id ?? null).text
                 typedSinceSubmit.current = false
                 lastSubmitted.current = v
                 void onSubmit(v).then((ok) => {
-                  if (!ok && !typedSinceSubmit.current) sessionDraft.updateDraft({ text: v })
+                  if (!ok && !typedSinceSubmit.current) {
+                    restoreDraftTextIfUnedited(projectId, currentSession?.id ?? null, v, clearedTextVersion)
+                  }
                 })
               }}
             />

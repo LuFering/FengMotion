@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon";
 import "./bencho-blocks.css";
 
 /* ══ Checklist ════════════════════════════════════════════
@@ -918,9 +919,7 @@ export function ChecklistDrawer({
         onClick={() => { setTouched(true); setOpen((v) => !v) }}
       >
         {/* 三角与项目里其它折叠标题一致：收起时朝右，展开时朝下 */}
-        <svg className="chk-drawer-caret" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="M4.5 3 L8 6 L4.5 9" />
-        </svg>
+        <UiIcon icon={SemIcons.chevronRight} size="xs" className="chk-drawer-caret" />
         <span className="chk-drawer-title">
           {allDone ? "任务已完成" : "任务清单"}
         </span>

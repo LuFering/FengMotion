@@ -1,6 +1,6 @@
 import { Button } from '@/shared/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
-import { Attachment01, ChevronDown, XClose } from '@untitledui/icons'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { AgentReference } from '@/api/studioApi'
 import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
 import { uploadRefLabel } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
@@ -28,9 +28,9 @@ export function ReferenceChips(props: ReferenceChipsProps) {
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="wb-reference-trigger" aria-label={`查看 ${shown.length} 项引用${hasAudio ? '，含音频' : ''}`}>
-          <Attachment01 size={14} aria-hidden="true" />
+          <UiIcon icon={SemIcons.attach} size="sm" />
           <span>{shown.length} 项引用</span>
-          <ChevronDown size={12} aria-hidden="true" />
+          <UiIcon icon={SemIcons.chevronDown} size="xs" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="wb-reference-popover" side="top" align="start" collisionPadding={12} aria-label="本轮引用">
@@ -65,7 +65,7 @@ export function ReferenceChipList({ references, onRemoveReference, onLocateRefer
                                  purpose={ref.purpose} disabled={locked}
                                  onChange={(p) => onUpdateReference({ ...ref, purpose: p, label: uploadRefLabel(ref.name ?? ref.fileId, p) })} />
           )}
-          <Button variant="ghost" size="icon-xs" type="button" aria-label={`移除引用：${ref.label}`} title="移除引用" disabled={locked} onClick={() => onRemoveReference(ref.id)}><XClose size={14} aria-hidden="true" /></Button>
+          <Button variant="ghost" size="icon-xs" type="button" aria-label={`移除引用：${ref.label}`} title="移除引用" disabled={locked} onClick={() => onRemoveReference(ref.id)}><UiIcon icon={SemIcons.close} size="sm" /></Button>
         </span>
       ))}
     </div>

@@ -8,7 +8,22 @@ import {
 const BUSY_POLL_MS = 1500
 const IDLE_POLL_MS = 15000
 
-const isBusy = (s: FxPreviewSnapshot | null | undefined) => Boolean(s && (s.current || s.queued > 0 || s.batch.active))
+export const isFxPreviewBusy = (s: Partial<FxPreviewSnapshot> | null | undefined): boolean =>
+  Boolean(s && (s.current || (s.queued ?? 0) > 0 || s.batch?.active))
+
+export function normalizeFxPreviewItems(snapshot: Partial<FxPreviewSnapshot> | null | undefined): FxPreviewItem[] {
+  return Array.isArray(snapshot?.items) ? snapshot.items : []
+}
+
+export function reconcileOptimisticPreviews(
+  prev: Record<string, FxPreviewItem>,
+  nextItems: FxPreviewItem[],
+  requested: ReadonlySet<string>,
+): Record<string, FxPreviewItem> {
+  const keys = new Set(nextItems.map((item) => previewKey(item.project, item.path)))
+  const kept = Object.fromEntries(Object.entries(prev).filter(([key]) => !keys.has(key) && requested.has(key)))
+  return Object.keys(kept).length === Object.keys(prev).length ? prev : kept
+}
 
 /**
  * 预览视频的渲染状态：轮询后端快照，按 project|path 查每张卡片的状态。
@@ -32,15 +47,17 @@ export function useFxPreviews() {
     try {
       const next = await fetchPreviewSnapshot(abort.signal)
       if (abort.signal.aborted) return null
-      setSnapshot(next)
-      setError(next.available ? null : next.unavailableReason || '预览渲染未接入')
+      if (!next || typeof next !== 'object') {
+        setError('读取预览状态失败')
+        return null
+      }
+      const safeItems = normalizeFxPreviewItems(next)
+      const normalized: FxPreviewSnapshot = { ...next, items: safeItems }
+      setSnapshot(normalized)
+      setError(normalized.available ? null : normalized.unavailableReason || '预览渲染未接入')
       /* 后端已经有了这条的状态（或已完成），本地的乐观标记就不再需要 */
-      setOptimistic((prev) => {
-        const keys = new Set(next.items.map((item) => previewKey(item.project, item.path)))
-        const kept = Object.fromEntries(Object.entries(prev).filter(([key]) => !keys.has(key) && requested.current.has(key)))
-        return Object.keys(kept).length === Object.keys(prev).length ? prev : kept
-      })
-      return next
+      setOptimistic((prev) => reconcileOptimisticPreviews(prev, safeItems, requested.current))
+      return normalized
     } catch (failure) {
       if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : '读取预览状态失败')
       return null
@@ -54,7 +71,7 @@ export function useFxPreviews() {
       if (stopped) return
       const next = document.hidden ? null : await refresh()
       if (stopped) return
-      timer = setTimeout(tick, isBusy(next) ? BUSY_POLL_MS : IDLE_POLL_MS)
+      timer = setTimeout(tick, isFxPreviewBusy(next) ? BUSY_POLL_MS : IDLE_POLL_MS)
     }
     const restart = (delay: number) => { clearTimeout(timer); timer = setTimeout(tick, delay) }
     kick.current = () => restart(0)
@@ -72,7 +89,7 @@ export function useFxPreviews() {
 
   const items = useMemo(() => {
     const map = new Map<string, FxPreviewItem>()
-    for (const item of snapshot?.items ?? []) map.set(previewKey(item.project, item.path), item)
+    for (const item of normalizeFxPreviewItems(snapshot)) map.set(previewKey(item.project, item.path), item)
     for (const [key, item] of Object.entries(optimistic)) if (!map.has(key)) map.set(key, item)
     return map
   }, [snapshot, optimistic])

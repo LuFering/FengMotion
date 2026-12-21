@@ -1,5 +1,4 @@
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { ChevronLeft, Square } from '@untitledui/icons'
 import { type TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { AgentTask, ModificationConstraints, TaskRequest } from '@/api/studioApi'
 import { TASK_STATUS_LABEL } from '@/shared/lib/status'
@@ -20,7 +19,7 @@ export function TaskPanel({ activeTask, records, cancelTask, scope, constraints,
     <div className="fw-scroll">
       <div className="flex flex-col gap-3 p-3.5">
         <button className="wb-btn-ghost wb-insp-back" type="button" onClick={onBack}>
-          <UiIcon icon={ChevronLeft} className="size-3" />返回
+          <UiIcon icon={SemIcons.chevronLeft} size="xs" />返回
         </button>
         <div className="fw-scene-hd">当前任务</div>
         {activeTask ? (
@@ -37,7 +36,7 @@ export function TaskPanel({ activeTask, records, cancelTask, scope, constraints,
             ))}
             {(activeTask.status === 'queued' || activeTask.status === 'running' || activeTask.status === 'building') && (
               <button className="mini mt-2 h-6 px-2 text-[10.5px]" type="button" onClick={() => cancelTask(activeTask.id)}>
-                <UiIcon icon={Square} className="size-2.5" />停止任务
+                <UiIcon icon={SemIcons.stop} size="xs" />停止任务
               </button>
             )}
           </div>

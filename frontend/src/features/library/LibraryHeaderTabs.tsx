@@ -53,7 +53,7 @@ export function LibraryHeaderTabs({
             aria-label={pendingItems.length > 0 ? `待发送，${pendingItems.length} 个素材` : '待发送'}
             title="查看待发送，也可以把资源拖到这里"
           >
-            <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#send-box" /></svg>
+            <UiIcon icon={SemIcons.pendingBox} size="sm" className="ui-icon" />
             <span>待发送</span>
             {pendingItems.length > 0 && <em className="num">{pendingItems.length}</em>}
           </button>

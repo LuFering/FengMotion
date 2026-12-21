@@ -6,9 +6,8 @@
  * 阶段泳道 + 产物节点 + Gate 检查点。Gate 的确认只能由用户在检查器里对
  * 具体产物版本做出；演示运行永不代确认。
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Clock, SlashCircle01 } from '@untitledui/icons'
 import { ReactFlowProvider, useReactFlow, useNodesInitialized, type Edge } from '@xyflow/react'
 import { type FmNode, RUN_STATUS_TXT } from '@/features/workflow/model/editorNodes'
 import '@xyflow/react/dist/style.css'
@@ -16,6 +15,7 @@ import '@/features/workflow/styles/skill-presets.css'
 import { type WorkflowLegacyDrafts } from '@/features/workflow/model/workflowTemplates'
 
 import { workflowService, type WorkflowDef, type WorkflowRun, type WfArtifact } from '@/features/workflow/services/workflowService'
+import { workflowEditSignature } from '@/features/workflow/services/workflowProjectBinding'
 import type { TaskEvent } from '@/api/studioApi'
 import { WorkflowProjectApplication } from '@/features/workflow/components/WorkflowProjectApplication'
 import { WorkflowSkillConnection } from '@/features/workflow/components/WorkflowSkillConnection'
@@ -70,6 +70,39 @@ function mapNodes(wf: WorkflowDef | null): FmNode[] {
     style: n.type === 'lane' ? { width: n.width ?? 1020, height: n.height ?? 148 } : undefined,
     data: { defType: n.type, params: n.params, status: 'idle' as const },
   })) as FmNode[]
+}
+
+/** 方向键微移选中的节点（与 React Flow 原生键盘步进一致：5px，Shift 20px）。 */
+export function nudgeSelectedNodes(nodes: FmNode[], key: string, shift = false): FmNode[] {
+  const step = shift ? 20 : 5
+  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
+  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
+  if (!dx && !dy) return nodes
+  let changed = false
+  const next = nodes.map((n) => {
+    if (!n.selected) return n
+    changed = true
+    return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+  })
+  return changed ? next : nodes
+}
+
+/** 折叠 / 展开一条泳道，并同步子节点显隐与泳道高度（纯函数，便于撤销与测试）。 */
+export function toggleLaneInNodes(nodes: FmNode[], laneId: string): FmNode[] {
+  const lane = nodes.find((n) => n.id === laneId)
+  if (!lane) return nodes
+  const collapsed = !lane.data.params.collapsed
+  return nodes.map((n) => {
+    if (n.id === laneId) {
+      return {
+        ...n,
+        data: { ...n.data, params: { ...n.data.params, collapsed } },
+        style: { ...n.style, height: collapsed ? 44 : 300 },
+      }
+    }
+    if (n.parentId === laneId) return { ...n, hidden: collapsed }
+    return n
+  })
 }
 
 export interface EditorInnerProps { workflowId: string; onBack: () => void; onOpenProject?: (projectId: string) => void; onOpenWorkbench?: (projectId: string) => void }
@@ -194,6 +227,30 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
   }, [inspecting, flow])
 
   const { redo, undo, markDirty, snapshot, fxIntents, refIds, refConsumed, undoStack, redoStack } = useEditorHistory({ edges, legacyDrafts, mapNodes, name, nodes, setDirty, setEdges, setHistoryVersion, setName, setNodes, setWorkflow, workflow })
+  const latestSnapshotRef = useRef(snapshot)
+  latestSnapshotRef.current = snapshot
+  /* 泳道折叠 / 展开：useEditorEffects 只按 nodes.length 注入一次回调，会捕获旧 markDirty 快照；
+     这里用 ref 调用最新闭包并在改图前记录撤销点，保证 Ctrl+Z 能还原折叠状态（#20/#21）。 */
+  const toggleLaneRef = useRef<(laneId: string) => void>(() => {})
+  toggleLaneRef.current = (laneId: string) => {
+    markDirty()
+    setNodes((prev) => toggleLaneInNodes(prev, laneId))
+  }
+  const laneHandlersRef = useRef(new Map<string, () => void>())
+  const laneHandler = useCallback((laneId: string) => {
+    let handler = laneHandlersRef.current.get(laneId)
+    if (!handler) {
+      handler = () => toggleLaneRef.current(laneId)
+      laneHandlersRef.current.set(laneId, handler)
+    }
+    return handler
+  }, [])
+  /* 撤销 / 重做会重建节点对象（mapNodes 不保留 data.onToggleLane），这里补齐并始终使用最新处理函数 */
+  useEffect(() => {
+    const needsHandler = nodes.some((n) => n.type === 'lane' && n.data.onToggleLane !== laneHandler(n.id))
+    if (!needsHandler) return
+    setNodes((prev) => prev.map((n) => (n.type === 'lane' ? { ...n, data: { ...n.data, onToggleLane: laneHandler(n.id) } } : n)))
+  }, [nodes, laneHandler, setNodes])
   /* 画布快捷键（列表见 EditorMoreMenu）：输入框里打字时不拦截 */
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -201,7 +258,16 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
       if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
-      if (mod && key === 'z') {
+      const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+      if (arrow) {
+        if (!nodes.some((n) => n.selected)) return
+        event.preventDefault()
+        event.stopPropagation()
+        /* 组合键不移动节点，但同样拦截 React Flow 的原生方向键处理，避免绕过撤销记录 */
+        if (mod || event.altKey) return
+        markDirty()
+        setNodes((prev) => nudgeSelectedNodes(prev, event.key, event.shiftKey))
+      } else if (mod && key === 'z') {
         event.preventDefault()
         if (event.shiftKey) redo(); else undo()
       } else if (mod && key === 'd') {
@@ -224,9 +290,10 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
         setEdges((prev) => prev.some((e) => e.selected) ? prev.map((e) => ({ ...e, selected: false })) : prev)
       }
     }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
-  }, [undo, redo, nodes, markDirty, flow])
+    /* 捕获阶段先记撤销点并接管方向键，避免 React Flow 内建方向键移动绕过 undo */
+    window.addEventListener('keydown', handleKey, true)
+    return () => window.removeEventListener('keydown', handleKey, true)
+  }, [undo, redo, nodes, markDirty, flow, setNodes])
   void historyVersion
 
   /* Gate 评估与泳道摘要注入节点数据（Gate 口径与首页一致，来自服务层 evaluateGate） */
@@ -234,7 +301,7 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
 
   const { addNode, updateParams, onConnect, onConnectStart, onConnectEnd, isValidConnection, connectMenu, connectCandidates, pickConnectCandidate, setConnectMenu, linking } = useGraphEditing({ edges, flow, focusRequest, markDirty, nodes, setActiveStage, setEdges, setNodes, workflow, wrapRef })
 
-  const { doSave, doRun, doRunNode, clearLegacyDraftKey } = useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setIntegrityWarn, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow })
+  const { doSave, doRun, doRunNode, clearLegacyDraftKey, runStarting, cancelRun } = useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setIntegrityWarn, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow })
 
   /* 待处理资源 */
   const { runMatches, resumeSavedRun, awaitingDelivery, deliverSavedRun, goReview, addFxIntent, addRefSegment, latestRenderInfo, downloading, downloadArtifact } = useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, running, setActiveRunLabel, setDrawerOpen, setDrawerTab, setLastRun, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId })
@@ -271,6 +338,27 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
   const targetForRefs = isStructured
     ? nodes.some((n) => n.data.defType === 'artifact' && String(n.data.params.kind) === 'reference-log')
     : nodes.some((n) => n.data.defType === 'refs')
+  const onProjectWorkflowSaved = (saved: WorkflowDef, applied?: WorkflowDef) => {
+    const current = latestSnapshotRef.current()
+    /* 应用期间用户已改出更新版本 B（未保存编辑）：只同步存储返回的版本信息，不覆盖 B、不清 dirty。 */
+    if (applied && current && current.id === applied.id && workflowEditSignature(current) !== workflowEditSignature(applied)) {
+      setWorkflow((prev) => prev ? {
+        ...prev,
+        projectId: saved.projectId,
+        revision: saved.revision,
+        updatedAt: saved.updatedAt,
+        sourceSkillId: saved.sourceSkillId,
+        sourceSkillMeta: saved.sourceSkillMeta,
+        sourceIntegrationRevision: saved.sourceIntegrationRevision,
+        sourceGraphMode: saved.sourceGraphMode,
+        sourceStepPositions: saved.sourceStepPositions,
+      } : saved)
+      return
+    }
+    setWorkflow(saved)
+    setLegacyDrafts(saved.legacyDrafts)
+    setDirty(false)
+  }
 
   return (
     <section className="wfe" aria-label="工作流编辑器" data-structured={workflow.path === 'structured' || undefined} data-stage-focused={isStructured && activeStage !== null || undefined} data-panel-open={panelOpen || undefined} data-inspecting={!!(selectedNode || selectedEdge) || undefined}>
@@ -304,7 +392,7 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
         {!running && lastRun?.definition && lastRun.projectId && lastRun.status === 'running' && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : undefined} onClick={()=>resumeSavedRun()}>接回上次运行</button>}
         {!running && lastRun?.definition && lastRun.projectId && lastRun.status === 'failed' && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : undefined} onClick={()=>resumeSavedRun(true)}>重试失败节点</button>}
         {!running && lastRun?.definition && lastRun.projectId && awaitingDelivery && <button type="button" className="wfe-btn" disabled={dirty} title={dirty ? '先保存工作流' : '读取最新审片结论，审片通过最新渲染时输出成片；不重新渲染'} onClick={deliverSavedRun}>按最新审片交付</button>}
-        <button type="button" className="wfe-iconbtn" aria-label="运行记录" title="运行记录" data-active={drawerOpen && drawerTab === 'history' || undefined} onClick={() => { setDrawerOpen(true); setDrawerTab('history') }}><UiIcon icon={Clock} size="md" /></button>
+        <button type="button" className="wfe-iconbtn" aria-label="运行记录" title="运行记录" data-active={drawerOpen && drawerTab === 'history' || undefined} onClick={() => { setDrawerOpen(true); setDrawerTab('history') }}><UiIcon icon={SemIcons.clock} size="md" /></button>
         <EditorMoreMenu
           showDrafts={!isStructured}
           draftsNeedMigration={!isStructured && hasLegacyDrafts({ legacyDrafts })}
@@ -313,18 +401,18 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
           onOpenWorkbench={goReview}
         />
         <i className="wfe-cmd-sep" aria-hidden="true" />
-        <button type="button" className="wfe-btn wfe-save" data-dirty={dirty || undefined} title="保存（Ctrl+S）" onClick={doSave} disabled={!dirty || running}>保存</button>
+        <button type="button" className="wfe-btn wfe-save" data-dirty={dirty || undefined} title="保存（Ctrl+S）" onClick={doSave} disabled={!dirty || running || runStarting}>保存</button>
         {running ? (
-          <button type="button" className="wfe-btn wfe-run is-running" onClick={() => runHandle.current?.cancel()} title="请求停止这次运行">
+          <button type="button" className="wfe-btn wfe-run is-running" onClick={cancelRun} title="请求停止这次运行">
             <UiIcon icon={SemIcons.loading} size="sm" className="wfe-spin" />运行中<span className="wfe-run-sep" />
-            <UiIcon icon={SlashCircle01} size="sm" />取消
+            <UiIcon icon={SemIcons.cancel} size="sm" />取消
           </button>
         ) : (
           /* 执行方式与运行合成一组：左边说这次运行会做什么，右边是动作 */
           <span className="wfe-run-group">
             <span className="wfe-run-hint" data-real={runCap.real || undefined} title={runCap.detail}>{runCap.real ? <><i aria-hidden="true" />{runCap.label}</> : runCap.label}</span>
-            <button type="button" className="wfe-btn is-primary wfe-run" onClick={doRun} disabled={bindingBlocked} title={bindingHint}>
-              <UiIcon icon={SemIcons.play} size="sm" />{isStructured ? '评估' : '运行'}
+            <button type="button" className="wfe-btn is-primary wfe-run" onClick={doRun} disabled={bindingBlocked || runStarting} title={runStarting ? '正在检查关联项目…' : bindingHint}>
+              <UiIcon icon={SemIcons.play} size="sm" />{runStarting ? '正在检查…' : isStructured ? '评估' : '运行'}
             </button>
           </span>
         )}
@@ -332,7 +420,7 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
 
       <div className="wfe-project-config" hidden={!showProjectBar}>
         <WorkflowProjectApplication key={workflow.id} workflow={workflow} snapshot={snapshot} disabled={running} dirty={dirty}
-          onSaved={(saved) => { setWorkflow(saved); setLegacyDrafts(saved.legacyDrafts); setDirty(false) }} onOpenProject={onOpenProject} />
+          onSaved={onProjectWorkflowSaved} onOpenProject={onOpenProject} />
       </div>
       <WorkflowSkillConnection workflow={workflow}/>
 

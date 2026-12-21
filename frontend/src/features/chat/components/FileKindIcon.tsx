@@ -1,18 +1,17 @@
-import { Brackets, File02, FileCode02, Film01, Folder, Image01, MusicNote01, FileCheck02 } from '@untitledui/icons'
-import { UiIcon } from '@/shared/icons/UiIcon'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import '@/features/chat/styles/components/file-kind.css'
 
 import { fileKindOf } from '@/features/chat/model/fileKind'
 
 const KIND_ICON = {
-  code: FileCode02,
-  data: Brackets,
-  doc: FileCheck02,
-  image: Image01,
-  video: Film01,
-  audio: MusicNote01,
-  folder: Folder,
-  file: File02,
+  code: SemIcons.fileCode,
+  data: SemIcons.code,
+  doc: SemIcons.fileVerified,
+  image: SemIcons.image,
+  video: SemIcons.film,
+  audio: SemIcons.audio,
+  folder: SemIcons.folder,
+  file: SemIcons.fileText,
 } as const
 
 /**

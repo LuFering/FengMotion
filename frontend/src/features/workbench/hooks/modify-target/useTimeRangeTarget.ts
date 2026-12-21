@@ -10,16 +10,111 @@ import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 import type { SideTab } from '@/features/workbench/model/workbenchConsole'
-import { targetStillApplies } from '@/features/workbench/services/workbenchTargetEvaluator'
+import {
+  buildClipTargetId,
+  extractSavedClipIdentity,
+  reconstructClipTargetReference,
+  targetStillApplies,
+  validateClipTargetInManifest,
+  type ClipManifestLike,
+} from '@/features/workbench/services/workbenchTargetEvaluator'
+
+/** 从时间线选定轨道片段时附带的片段身份（#08）。 */
+export interface ClipTargetSelection {
+  clipId: string
+  trackId: string
+  trackName?: string
+  clipName?: string
+  label?: string
+  sourceHash?: string | null
+}
+
+export type DraftTargetRestorePlan =
+  | { kind: 'noop' }
+  | { kind: 'restore'; reference: AgentReference | null; rangeSpan: TimeSpan | null }
+  | { kind: 'invalidate'; reason: string }
+
+/**
+ * 纯函数：根据草稿快照、当前预览画面与轨道清单，决定草稿恢复时是原样还原（含 clip: 身份），
+ * 等待清单加载，还是作废过期/已变更目标（#08）。
+ */
+export function planDraftTargetRestore(args: {
+  snapshot: import('@/features/chat/model/draft/draftTypes').TargetSnapshot | null | undefined
+  projectId: string
+  viewedPreview: StageVisual | null
+  previewSource: (visual: StageVisual) => PreviewSource
+  previewDuration: number
+  timelineManifest?: ClipManifestLike | null
+  manifestStatus?: 'loading' | 'missing' | 'invalid' | 'ready' | 'error'
+  sourceHash?: string | null
+}): DraftTargetRestorePlan {
+  const { snapshot, projectId, viewedPreview, previewSource, previewDuration, timelineManifest, manifestStatus, sourceHash } = args
+  if (!snapshot || !viewedPreview) return { kind: 'noop' }
+  const pinnedRef = snapshot.references?.find((r) => r.role === 'target' && r.kind === 'preview') as { source?: { projectId?: string; visualId?: string } } | undefined
+  if (!pinnedRef && snapshot.scope === 'project') return { kind: 'noop' }
+  const applies = targetStillApplies(
+    { projectId: pinnedRef?.source?.projectId, visualId: pinnedRef?.source?.visualId, version: snapshot.version },
+    { projectId, visualId: viewedPreview.id, version: viewedPreview.revision ?? null },
+  )
+  if (!applies) {
+    return {
+      kind: 'invalidate',
+      reason: `上次选的目标（${snapshot.label ?? '画面目标'}）不属于当前画面${viewedPreview.revision ? ` v${viewedPreview.revision}` : ''}，已作废；如需局部修改请重新选择。`,
+    }
+  }
+  const savedClip = extractSavedClipIdentity(snapshot)
+  if (savedClip) {
+    const reconstructed = reconstructClipTargetReference(snapshot, previewSource(viewedPreview))
+    if (!reconstructed) {
+      return { kind: 'invalidate', reason: '上次选的片段目标信息不完整，已作废；请重新在时间线中选择片段。' }
+    }
+    if (manifestStatus && manifestStatus !== 'loading') {
+      const checked = validateClipTargetInManifest({
+        clip: savedClip,
+        viewedPreview,
+        previewDuration,
+        timelineManifest,
+        rangeSpan: snapshot.rangeSpan ?? (
+          reconstructed.kind === 'preview' && typeof reconstructed.timeSeconds === 'number' && typeof reconstructed.endTimeSeconds === 'number'
+            ? { start: reconstructed.timeSeconds, end: reconstructed.endTimeSeconds }
+            : null
+        ),
+        currentSourceHash: sourceHash ?? timelineManifest?.sourceHash ?? null,
+      })
+      if (!checked.ok) {
+        return { kind: 'invalidate', reason: checked.reason }
+      }
+    }
+    return {
+      kind: 'restore',
+      reference: reconstructed,
+      rangeSpan: snapshot.rangeSpan ?? null,
+    }
+  }
+  const ref = snapshot.references?.find((r) => r.role === 'target' && r.kind === 'preview') as AgentReference | undefined
+  return {
+    kind: 'restore',
+    reference: ref ?? null,
+    rangeSpan: snapshot.rangeSpan ?? null,
+  }
+}
 
 export interface UseTimeRangeTargetArgs {
   previewMediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>
   previewTime: number
+  previewDuration?: number
   project: ProjectSummary
   projectId: WorkbenchProps['projectId']
   projectVersion: ProjectVersionInfo
   range: ReturnType<typeof useStageTimeRange>
   references: AgentReference[]
+  /** 用户本地修改/选定目标标记（#07：选时间段或切目标时置真，防止异步恢复冲掉局部目标） */
+  referencesEdited?: React.RefObject<boolean>
+  /** 目标切换/清空时推进单调代际，作废在途截帧（#06） */
+  onTargetEpochBump?: () => void
+  timelineManifest?: ClipManifestLike | null
+  manifestStatus?: 'loading' | 'missing' | 'invalid' | 'ready' | 'error'
+  sourceHash?: string | null
   sessionDraft: ReturnType<typeof useSessionDraft>
   setConstraints: React.Dispatch<React.SetStateAction<ModificationConstraints>>
   setEditMode: React.Dispatch<React.SetStateAction<boolean>>
@@ -41,7 +136,7 @@ export interface UseTimeRangeTargetArgs {
  * 修改目标与时间段选择：给出默认目标（当前画面或整片）与作用域；圈选时间段时跳到起点、截取画面并固化进草稿，
  * 可清除，重进时从草稿恢复。另含把内容单元设为修改范围、打开任务记录。
  */
-export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, project, projectId, projectVersion, range, references, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview }: UseTimeRangeTargetArgs) {
+export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, previewDuration = 0, project, projectId, projectVersion, range, references, referencesEdited, onTargetEpochBump, timelineManifest, manifestStatus, sourceHash, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview }: UseTimeRangeTargetArgs) {
   const currentProjectRef = useMemo<AgentReference>(() => ({
     id: `project:${projectId}`, role: 'target', kind: 'project', projectId,
     label: `整片 · ${project.name}`,
@@ -71,10 +166,15 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
     : effectiveTarget.kind === 'artifact' ? effectiveTarget.label : effectiveTarget.kind === 'preview' ? effectiveTarget.label : '当前画面'
 
   const setTargetReference = (ref: AgentReference) => {
+    if (referencesEdited) referencesEdited.current = true
+    onTargetEpochBump?.()
     if (ref.kind !== 'preview' || ref.endTimeSeconds === undefined) { range.reset(); setLoopSpan(false) }
     setConstraints((old) => ({ ...old, limitToSelection: ref.kind !== 'project' }))
     setScope(ref.kind === 'project' || ref.kind === 'artifact' ? 'project' : ref.kind === 'preview' ? 'selection' : 'scene')
     setReferences((old) => [ref, ...old.filter((item) => item.role !== 'target')])
+    if (ref.kind === 'project') {
+      sessionDraft.updateDraft({ targetSnapshot: null })
+    }
   }
   const activeSeekRef = useRef<{
     token: number
@@ -84,7 +184,7 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
     span: TimeSpan
   } | null>(null)
 
-  const selectTimeRange = (span: TimeSpan) => {
+  const selectTimeRange = (span: TimeSpan, clip?: ClipTargetSelection) => {
     /* R5 F3-2：原先没有可用预览时静默返回，界面上的选区与实际提交的目标就此分叉。
        时间段目标本身不依赖截帧（截帧只是附图，稍后异步补上），但必须知道是**哪条视频**的时间段；
        连视频身份都没有时明确报错并撤掉选区，不留一个不会被提交的选区。 */
@@ -93,6 +193,7 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
       setNotice('当前没有可用的视频画面，时间段无法作为修改目标；请等画面加载后重新拖选。')
       return
     }
+    if (referencesEdited) referencesEdited.current = true
     const media = previewMediaRef.current
 
     // 辅助函数：从当前已渲染的视频/图片节点提取合规 JPEG 图像
@@ -117,13 +218,35 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
 
     range.setSpan(span)
     setRegionMode(false)
-    const targetLabel = `${viewedPreview.tierLabel} · ${formatTenthsRange(span.start, span.end)}`
+    const targetVersion = viewedPreview.revision ?? stageLead?.revision ?? null
+    const targetLabel = clip?.label
+      ?? (clip
+        ? `${viewedPreview.tierLabel} · ${clip.trackName ?? clip.trackId} · ${clip.clipName ?? clip.clipId} · ${formatTenthsRange(span.start, span.end)}`
+        : `${viewedPreview.tierLabel} · ${formatTenthsRange(span.start, span.end)}`)
+    const targetId = clip
+      ? buildClipTargetId(viewedPreview.id, clip.trackId, clip.clipId)
+      : `preview:${viewedPreview.id}:${span.start}:${span.end}`
     const targetRef: AgentReference = {
-      id: `preview:${viewedPreview.id}:${span.start}:${span.end}`,
+      id: targetId,
       role: 'target', kind: 'preview', source: previewSource(viewedPreview),
       timeSeconds: span.start, endTimeSeconds: span.end,
       label: targetLabel,
     }
+    const persistedTargetRef = clip
+      ? {
+          ...targetRef,
+          clipIdentity: {
+            clipId: clip.clipId,
+            trackId: clip.trackId,
+            clipLabel: targetLabel,
+            ...(clip.trackName ? { trackName: clip.trackName } : {}),
+            ...(clip.clipName ? { clipName: clip.clipName } : {}),
+            visualId: viewedPreview.id,
+            version: targetVersion,
+            sourceHash: clip.sourceHash ?? sourceHash ?? timelineManifest?.sourceHash ?? null,
+          },
+        }
+      : targetRef
     setTargetReference(targetRef)
 
     // 清理并作废之前的未决 seek 回调
@@ -186,7 +309,7 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
     // 固化目标快照：基准版本锁定为当前选定时的版本，不随后续预览切换自动偷换
     sessionDraft.updateDraft({
       targetSnapshot: {
-        version: viewedPreview.revision ?? stageLead?.revision ?? null,
+        version: targetVersion,
         /* 来源与「是否已确认」必须与版本号一起固化：
            之后用户切换预览，也不能用新预览的来源去解释这个旧数字。 */
         versionSeries: viewedPreview ? versionSeriesOf(viewedPreview) : null,
@@ -196,7 +319,7 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
         bbox: null,
         label: targetLabel,
         previewImage: initialJpeg,
-        references: [targetRef, ...references.filter((r) => r.role !== 'target')],
+        references: [persistedTargetRef, ...references.filter((r) => r.role !== 'target')],
         pinned: true,
         /* 意图继承顺序：旧快照的意图 → 用户刚在无目标状态下选的草稿级意图 → 默认修改。
            少了中间这一层，「先选『关于此提问』再圈时间段/框选画面」会被改回修改，
@@ -209,6 +332,8 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
   }
 
   const clearTimeRange = () => {
+    if (referencesEdited) referencesEdited.current = true
+    onTargetEpochBump?.()
     if (activeSeekRef.current?.cleanup) {
       activeSeekRef.current.cleanup()
       activeSeekRef.current = null
@@ -221,25 +346,29 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
     })
   }
 
-  /* R5 F3-3：旧选区不复活。草稿里的画面目标（时间段 / 框选 / 帧 / 元素）只在**同一项目、同一视频、同一版本**下恢复；
-     从草稿恢复（换会话 / 重进工作台）或切版本后对不上，就作废并提示，胶囊随之回到「vN 整片」。
-     画面还没加载出来时先不判（等 viewedPreview 就绪再核对），整片目标不涉及画面身份，不作废。 */
+  /* R5 F3-3 + #08：旧选区不复活，片段目标跨刷新保留 clip: 身份并核验轨道/片段/指纹存在性。
+     草稿里的画面目标（时间段 / 片段 / 框选 / 帧 / 元素）只在**同一项目、同一视频、同一版本**下恢复；
+     从草稿恢复（换会话 / 重进工作台）或切版本/轨道变化后对不上，就作废并提示，胶囊随之回到「vN 整片」。 */
   useEffect(() => {
-    const snap = sessionDraft.draft.targetSnapshot
-    if (!snap || !viewedPreview) return
-    const pinnedRef = snap.references?.find((r) => r.role === 'target' && r.kind === 'preview') as { source?: { projectId?: string; visualId?: string } } | undefined
-    if (!pinnedRef && snap.scope === 'project') return
-    const applies = targetStillApplies(
-      { projectId: pinnedRef?.source?.projectId, visualId: pinnedRef?.source?.visualId, version: snap.version },
-      { projectId, visualId: viewedPreview.id, version: viewedPreview.revision ?? null },
-    )
-    if (applies) {
-      if (snap.rangeSpan && !range.active) range.setSpan(snap.rangeSpan)
-      /* 从草稿恢复时把这条目标放回引用列表，提交评估器才认得出它（快照与引用同一条） */
-      const ref = snap.references?.find((r) => r.role === 'target' && r.kind === 'preview') as AgentReference | undefined
+    const plan = planDraftTargetRestore({
+      snapshot: sessionDraft.draft.targetSnapshot,
+      projectId,
+      viewedPreview,
+      previewSource,
+      previewDuration,
+      timelineManifest,
+      manifestStatus,
+      sourceHash,
+    })
+    if (plan.kind === 'noop') return
+    if (plan.kind === 'restore') {
+      if (plan.rangeSpan && !range.active) range.setSpan(plan.rangeSpan)
+      /* 从草稿恢复时把这条目标放回引用列表（含重建的 clip: 引用），提交评估器才认得出它 */
+      const ref = plan.reference
       if (ref) setReferences((old) => (old.some((r) => r.id === ref.id) ? old : [ref, ...old.filter((r) => r.role !== 'target')]))
       return
     }
+    onTargetEpochBump?.()
     if (activeSeekRef.current?.cleanup) { activeSeekRef.current.cleanup(); activeSeekRef.current = null }
     range.reset()
     setLoopSpan(false)
@@ -247,9 +376,9 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
     setScope('project')
     setConstraints((old) => ({ ...old, limitToSelection: false }))
     sessionDraft.updateDraft({ targetSnapshot: null })
-    setNotice(`上次选的目标（${snap.label ?? '画面目标'}）不属于当前画面${viewedPreview.revision ? ` v${viewedPreview.revision}` : ''}，已作废；如需局部修改请重新选择。`)
+    setNotice(plan.reason)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionDraft.key, viewedPreview?.id, viewedPreview?.revision, projectId])
+  }, [sessionDraft.key, viewedPreview?.id, viewedPreview?.revision, projectId, timelineManifest, manifestStatus, sourceHash, previewDuration])
   const openTaskRecords = () => {
     setTaskReturnTab(sideTab)
     setEditMode(false)

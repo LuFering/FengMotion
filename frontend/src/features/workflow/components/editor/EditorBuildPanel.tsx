@@ -1,6 +1,5 @@
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { ChevronLeftDouble, Grid01, DotsGrid, Folder } from '@untitledui/icons'
 import { NodeMark } from '@/features/workflow/components/WorkflowNodes'
 import { NODE_COPY, type FmNode } from '@/features/workflow/model/editorNodes'
 import { STRUCTURED_STAGES, GATE_DEFS, PF_NODE_DEFS, pfDefaultParams, ARTIFACT_KINDS } from '@/features/workflow/model/workflowTemplates'
@@ -50,11 +49,11 @@ export function EditorBuildPanel({ activeStage, addFxIntent, addNode, addRefSegm
             {(fxIntents.length + refIds.length) > 0 && <em className="num">{fxIntents.length + refIds.length}</em>}
           </button>
         </div>
-        <button type="button" aria-label="收起侧栏" title="收起侧栏" onClick={() => setPanelOpen(false)}><UiIcon icon={ChevronLeftDouble} size="md" /></button>
+        <button type="button" aria-label="收起侧栏" title="收起侧栏" onClick={() => setPanelOpen(false)}><UiIcon icon={SemIcons.chevronsLeft} size="md" /></button>
       </div>
       {leftTab === 'stages' ? (
         <div className="wfe-stage-nav">
-          <div className="wfe-outline-label">制作阶段 <span>8</span></div><button type="button" className="wfe-stage-overview" data-on={activeStage === null || undefined} onClick={() => focusStage(null)}><UiIcon icon={Grid01} size="sm" /> 全流程概览</button>
+          <div className="wfe-outline-label">制作阶段 <span>8</span></div><button type="button" className="wfe-stage-overview" data-on={activeStage === null || undefined} onClick={() => focusStage(null)}><UiIcon icon={SemIcons.grid} size="sm" /> 全流程概览</button>
           {STRUCTURED_STAGES.map((stage) => {
             const lane = nodes.find((n) => n.type === 'lane' && Number(n.data.params.stage) === stage.index)
             const children = nodes.filter((n) => n.parentId === lane?.id && n.data.defType === 'artifact')
@@ -83,7 +82,7 @@ export function EditorBuildPanel({ activeStage, addFxIntent, addNode, addRefSegm
                     <button key={d.type} type="button" className="wfe-nodeitem" draggable onDragStart={(e) => { e.dataTransfer.setData('application/fengmotion-node', JSON.stringify({ type: d.type, params: pfDefaultParams(d.type) })); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addNode(d.type, pfDefaultParams(d.type))} title="拖到画布，或点击添加">
                       <NodeMark type={d.type}/>
                       <span className="wfe-nodeitem-copy"><b>{NODE_COPY[d.type]?.title ?? d.label}{count > 0 && <em title={`画布上已有 ${count} 个`}>{count}</em>}</b><small>{NODE_COPY[d.type]?.description ?? d.description}</small></span>
-                      <UiIcon icon={DotsGrid} size="sm" className="wfe-nodeitem-grip" />
+                      <UiIcon icon={SemIcons.dragHandle} size="sm" className="wfe-nodeitem-grip" />
                     </button>
                   )
                 })}
@@ -131,7 +130,7 @@ export function EditorBuildPanel({ activeStage, addFxIntent, addNode, addRefSegm
         </div>
       ) : (
         <div className="wfe-pending">
-          <div className="wfe-resource-links">{([['knowledge', '特效库'], ['reference', '参考片库']] as const).map(([id, label]) => <button type="button" className="wfe-btn sm" key={id} onClick={() => window.postMessage({ type: 'fm-nav', id }, '*')}><UiIcon icon={Folder} size="sm" />{label}</button>)}</div>
+          <div className="wfe-resource-links">{([['knowledge', '特效库'], ['reference', '参考片库']] as const).map(([id, label]) => <button type="button" className="wfe-btn sm" key={id} onClick={() => window.postMessage({ type: 'fm-nav', id }, '*')}><UiIcon icon={SemIcons.folder} size="sm" />{label}</button>)}</div>
           <h3>技法意向 <em className="num">{fxIntents.length}</em></h3>
           {fxIntents.length === 0 && <p className="wfe-hint">暂无。在特效库点「用于工作流」后，意向会出现在这里。</p>}
           {fxIntents.map((it, i) => {

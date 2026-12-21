@@ -1,10 +1,16 @@
 import { Button } from '@/shared/ui/button'
+import { UiIcon, resolveSpriteIcon } from '@/shared/icons/UiIcon'
 
+/** 历史雪碧图名 → 统一 UiIcon（SettingsAi / SettingsAppearance 共用） */
 export function Icon({ name, className = 'ui-icon' }: { name: string; className?: string }) {
+  const resolved = resolveSpriteIcon(name)
   return (
-    <svg className={className} aria-hidden="true">
-      <use href={`./assets/paba-icons.svg#${name}`} />
-    </svg>
+    <UiIcon
+      icon={resolved.icon}
+      size="sm"
+      fill={resolved.filled ? 'currentColor' : undefined}
+      className={className}
+    />
   )
 }
 

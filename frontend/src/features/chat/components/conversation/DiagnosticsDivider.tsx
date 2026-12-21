@@ -1,5 +1,4 @@
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Minimize01, SlashCircle01 } from '@untitledui/icons'
 import { DIAGNOSTIC_LABEL } from '@/features/chat/model/conversationFormat'
 import { SystemDivider } from '@/features/chat/components/conversation/SystemDivider'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
@@ -20,9 +19,9 @@ export function DiagnosticsDivider({ diagnostics }: { diagnostics: ChatMessage['
         {diagnostics.map((d, i) => (
           <span key={`${d.kind}-${i}`} data-kind={d.kind}>
             {d.kind === 'max-tokens' ? <UiIcon icon={SemIcons.warning} size="xs" />
-              : d.kind === 'compaction' ? <UiIcon icon={Minimize01} size="xs" />
+              : d.kind === 'compaction' ? <UiIcon icon={SemIcons.minimize} size="xs" />
               : d.kind === 'retry' ? <UiIcon icon={SemIcons.refresh} size="xs" />
-              : <UiIcon icon={SlashCircle01} size="xs" />}
+              : <UiIcon icon={SemIcons.cancel} size="xs" />}
             {d.detail ?? DIAGNOSTIC_LABEL[d.kind]}
           </span>
         ))}

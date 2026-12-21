@@ -15,7 +15,6 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { ArrowUp, Square } from '@untitledui/icons'
 import { useSpringPress } from './useSpringPress'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
 import '@/features/chat/styles/components/chat-composer.css'
@@ -215,7 +214,7 @@ export function ChatComposer({
             <div className="cc-send-wrap">
               {busy && onStop ? (
                 <button type="button" className="cc-stop" aria-label="停止生成" title="停止生成" onClick={onStop}>
-                  <UiIcon icon={Square} size="sm" />
+                  <UiIcon icon={SemIcons.stop} size="sm" />
                 </button>
               ) : (
                 <button
@@ -230,7 +229,7 @@ export function ChatComposer({
                     if (canSend) onSubmit()
                   }}
                 >
-                  <UiIcon icon={ArrowUp} size="md" />
+                  <UiIcon icon={SemIcons.arrowUp} size="md" />
                 </button>
               )}
             </div>

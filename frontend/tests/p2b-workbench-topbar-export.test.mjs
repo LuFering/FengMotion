@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
+
+/* 2B-1：顶栏版本去重、导出互斥（#25）与诚实下载文案、STATUS_ICONS 接线 */
+const root = fileURLToPath(new URL('..', import.meta.url))
+let server, m, React, renderToString, tasks, review, monitor
+before(async () => {
+  server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
+  m = await server.ssrLoadModule('/src/features/workbench/hooks/stage/useWorkbenchExport.tsx')
+  tasks = await server.ssrLoadModule('/src/features/workbench/components/topbar/TopBarTasksMenu.tsx')
+  review = await server.ssrLoadModule('/src/features/workbench/components/WorkbenchReview.tsx')
+  monitor = await server.ssrLoadModule('/src/features/workbench/components/stage/MonitorStatusLine.tsx')
+  React = await import('react')
+  ;({ renderToString } = await import('react-dom/server'))
+})
+after(async () => { await server?.close() })
+
+const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
+const topbarPath = 'features/workbench/components/WorkbenchTopBar.tsx'
+
+/* ── exportFileName ─────────────────────────────────────────── */
+
+test('导出文件名：项目名-v版本号.扩展名，非法字符剔除，空名退回 FengMotion', () => {
+  assert.equal(m.exportFileName('耳机宣传', 3, '/api/projects/p/renders/project-1795-e3db.mp4'), '耳机宣传-v3.mp4')
+  assert.equal(m.exportFileName('a/b:c*?"<>|  d', 1), 'abc d-v1.mp4')
+  assert.equal(m.exportFileName('   ', 2), 'FengMotion-v2.mp4')
+  assert.equal(m.exportFileName(null, 2), 'FengMotion-v2.mp4')
+  assert.equal(m.exportFileName('片', 4, '/x/out.webm?v=1'), '片-v4.webm')
+  assert.equal(m.exportFileName('片', 4, '/x/out'), '片-v4.mp4')
+})
+
+/* ── downloadDeliverable ─────────────────────────────────────── */
+
+const VISUAL = { id: 'v2', file: '/renders/v2.mp4', name: 'v2.mp4', revision: 2 }
+const withFetch = async (response, run) => {
+  const real = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = () => { calls += 1; return Promise.resolve(response()) }
+  try { return await run(() => calls) } finally { globalThis.fetch = real }
+}
+
+test('没有可下载地址：如实说无法导出，不发起请求', async () => {
+  const out = await withFetch(() => { throw new Error('不应请求') }, async () => m.downloadDeliverable({ ...VISUAL, file: '' }))
+  assert.equal(out.ok, false)
+  assert.match(out.message, /没有可下载的地址/)
+})
+
+test('HTTP 错误：报出状态码', async () => {
+  const out = await withFetch(() => new Response(null, { status: 404 }), async (calls) => {
+    const r = await m.downloadDeliverable(VISUAL)
+    assert.equal(calls(), 1)
+    return r
+  })
+  assert.equal(out.ok, false)
+  assert.match(out.message, /导出失败：v2 的整片无法读取（HTTP 404）/)
+})
+
+test('返回的不是视频：拒绝下载', async () => {
+  const out = await withFetch(() => new Response('<html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }), () => m.downloadDeliverable(VISUAL))
+  assert.equal(out.ok, false)
+  assert.match(out.message, /返回的不是视频（text[/]html/)
+})
+
+test('空文件：拒绝下载', async () => {
+  const out = await withFetch(() => new Response('', { headers: { 'content-type': 'video/mp4' } }), () => m.downloadDeliverable(VISUAL))
+  assert.equal(out.ok, false)
+  assert.match(out.message, /是空文件/)
+})
+
+test('取字节过程抛错：转成一句可读的失败说明', async () => {
+  const out = await withFetch(() => Promise.reject(new Error('connection reset')), () => m.downloadDeliverable(VISUAL))
+  assert.equal(out.ok, false)
+  assert.match(out.message, /导出失败：无法读取 v2 的整片（connection reset）/)
+})
+
+/* 浏览器侧的最小桩：只记录「发起了下载」，不真的落盘 */
+const withBrowserStubs = async (run) => {
+  const g = globalThis
+  const hadCreate = typeof URL.createObjectURL === 'function'
+  const realCreate = URL.createObjectURL, realRevoke = URL.revokeObjectURL, realTimeout = g.setTimeout
+  const seen = { clicks: 0, downloads: [], revoked: [], timers: [] }
+  g.document = {
+    createElement: () => ({ click() { seen.clicks += 1 }, remove() {} }),
+    body: { append() {} },
+  }
+  URL.createObjectURL = (blob) => { seen.blobs = blob.size; return 'blob:mock' }
+  URL.revokeObjectURL = (url) => { seen.revoked.push(url) }
+  g.setTimeout = (fn, ms) => { seen.timers.push({ fn, ms }); return 0 }
+  try { return await run(seen) } finally {
+    delete g.document
+    if (hadCreate) { URL.createObjectURL = realCreate; URL.revokeObjectURL = realRevoke } else { delete URL.createObjectURL; delete URL.revokeObjectURL }
+    g.setTimeout = realTimeout
+  }
+}
+
+test('成功：只说「已发起下载」，带文件名、版本与大小，不声称已保存', async () => {
+  const blob = new Blob([new Uint8Array(5 * 1024 * 1024)], { type: 'video/mp4' })
+  const out = await withFetch(() => new Response(blob, { headers: { 'content-type': 'video/mp4' } }), () =>
+    withBrowserStubs(async (seen) => {
+      const r = await m.downloadDeliverable(VISUAL, '耳机宣传-v2.mp4')
+      assert.equal(seen.clicks, 1)
+      assert.deepEqual(seen.timers.map((t) => t.ms), [10_000])
+      return r
+    }))
+  assert.equal(out.ok, true)
+  assert.match(out.message, /^已发起下载「耳机宣传-v2\.mp4」（v2 · 5\.0 MB），默认进入浏览器的下载文件夹/)
+  assert.doesNotMatch(out.message, /已导出|已保存|已获取/)
+})
+
+test('成功但没给文件名：同样只说「已发起下载」', async () => {
+  const out = await withFetch(() => new Response(new Blob([new Uint8Array(1024)], { type: 'video/mp4' })), () =>
+    withBrowserStubs(() => m.downloadDeliverable(VISUAL)))
+  assert.equal(out.ok, true)
+  assert.match(out.message, /^已发起下载 v2 的整片（v2 · 0\.0 MB），/)
+})
+
+/* ── 导出互斥（#25）──────────────────────────────────────────── */
+
+function mountHook() {
+  let hook
+  const notices = [], exporting = []
+  function Probe() {
+    hook = m.useWorkbenchExport({
+      constraints: {}, deliverableLead: VISUAL, exporting: false, focusFeedback() {}, openReview() {},
+      setConstraints() {}, setExporting: (v) => exporting.push(v),
+      setNotice: (v) => notices.push(v), setWorkbenchDraftText() {},
+      stageDeliverable: true, viewedPreview: VISUAL, projectName: '测试片',
+    })
+    return null
+  }
+  renderToString(React.createElement(Probe))
+  return { hook, notices, exporting }
+}
+
+test('连点两下：第一次还在取字节时，第二次不会重复发起下载', async () => {
+  let calls = 0, release
+  const real = globalThis.fetch
+  globalThis.fetch = () => { calls += 1; return new Promise((resolve) => { release = () => resolve(new Response(null, { status: 503 })) }) }
+  try {
+    const { hook, exporting } = mountHook()
+    const first = hook.exportDeliverable()
+    const second = hook.exportDeliverable()
+    assert.equal(calls, 1, '第二次点击不得再发请求')
+    assert.deepEqual(exporting, [true])
+    release()
+    await Promise.all([first, second])
+    assert.equal(calls, 1)
+    assert.deepEqual(exporting, [true, false], '结束后必须解锁')
+    /* 解锁之后可以再次导出 */
+    globalThis.fetch = () => { calls += 1; return Promise.resolve(new Response(null, { status: 503 })) }
+    await hook.exportDeliverable()
+    assert.equal(calls, 2)
+  } finally { globalThis.fetch = real }
+})
+
+test('取字节失败后也解锁，下一次导出照常发起', async () => {
+  const real = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = () => { calls += 1; return calls === 1 ? Promise.reject(new Error('boom')) : Promise.resolve(new Response(null, { status: 500 })) }
+  try {
+    const { hook, notices } = mountHook()
+    await hook.exportDeliverable()
+    assert.match(notices[0], /导出失败：无法读取/)
+    await hook.exportDeliverable()
+    assert.equal(calls, 2)
+  } finally { globalThis.fetch = real }
+})
+
+test('没有整片可导出：提示且不进入导出中', async () => {
+  let hook
+  function Probe() {
+    hook = m.useWorkbenchExport({
+      constraints: {}, deliverableLead: null, exporting: false, focusFeedback() {}, openReview() {},
+      setConstraints() {}, setExporting: () => { throw new Error('不应置为导出中') },
+      setNotice: () => {}, setWorkbenchDraftText() {}, stageDeliverable: false, viewedPreview: null, projectName: 'p',
+    })
+    return null
+  }
+  renderToString(React.createElement(Probe))
+  await hook.exportDeliverable()
+})
+
+/* ── 源码契约：顶栏去重、出片措辞、导出中禁用 ───────────────── */
+
+test('顶栏来源说明不再重复版本号，只给增量信息', () => {
+  const topbar = src(topbarPath)
+  assert.doesNotMatch(topbar, /\$\{currentVersionLabel\} · /)
+  assert.match(topbar, /sourceLive \? '实时画面 · 运行工程源码'/)
+  assert.match(topbar, /'实时预览启动中' : '正在播放成片'/)
+  assert.match(topbar, /'已渲染成片' : viewedPreview\.tierLabel/)
+})
+
+test('渲染进度统一用「出片」：出片中用「…」，导出中才用「导出中…」', () => {
+  const topbar = src(topbarPath)
+  assert.match(topbar, /draft\.busy \? '出片中…' : hasVersion \? '重新出片' : '导出 MP4'/)
+  assert.doesNotMatch(topbar, /draft\.busy \? '导出中…'/)
+  assert.match(topbar, /text: '正在出片…'/)
+})
+
+test('exporting 为可选属性（默认 false）：为 true 时下载按钮显示「导出中…」并禁用', () => {
+  const topbar = src(topbarPath)
+  assert.match(topbar, /exporting\?: boolean/)
+  assert.match(topbar, /exporting = false/)
+  assert.match(topbar, /text=\{exporting \? '导出中…' : /)
+  assert.match(topbar, /disabled=\{exporting \|\| !canExport\}/)
+})
+
+/* ── STATUS_ICONS 接线与无障碍契约 ────────────────────────────── */
+
+test('状态微标表与状态文字成对：运行 / 失败 / 等待分别对应 running / failed / waiting', () => {
+  assert.deepEqual(monitor.MONITOR_STATUS_ICON, { running: 'running', failed: 'failed', awaiting: 'waiting' })
+  assert.equal(tasks.taskStateIcon(null, true), 'idle')
+  assert.equal(tasks.taskStateIcon({ state: '执行中' }, true), 'running')
+  assert.equal(tasks.taskStateIcon({ state: '已完成' }, false), 'done')
+  assert.equal(tasks.taskStateIcon({ state: '执行中', error: '超时' }, true), 'failed')
+  assert.deepEqual(
+    ['running', 'building', 'queued', 'awaiting_info', 'failed', 'completed', 'cancelled', 'mystery'].map(review.workflowRunStatusKey),
+    ['running', 'running', 'waiting', 'waiting', 'failed', 'done', 'idle', 'idle'],
+  )
+})
+
+test('四个状态组件都改用 STATUS_ICONS，并保留 role 与无障碍名称', () => {
+  const monitorSrc = src('features/workbench/components/stage/MonitorStatusLine.tsx')
+  const tasksSrc = src('features/workbench/components/topbar/TopBarTasksMenu.tsx')
+  const versionsSrc = src('features/workbench/components/SceneVersionPanel.tsx')
+  const reviewSrc = src('features/workbench/components/WorkbenchReview.tsx')
+  for (const text of [monitorSrc, tasksSrc, versionsSrc, reviewSrc]) assert.match(text, /STATUS_ICONS[.[]/, '四个状态组件都要接入 STATUS_ICONS')
+  assert.match(monitorSrc, /role=\{status\.kind === 'failed' \? 'alert' : 'status'\}/)
+  assert.doesNotMatch(monitorSrc, /SemIcons\.loading/)
+  assert.match(tasksSrc, /aria-label="查看渲染任务与生成进度"/)
+  assert.match(tasksSrc, /正在执行/)
+  assert.match(versionsSrc, /role="status"/)
+  assert.match(versionsSrc, /role="alert"/)
+  assert.match(reviewSrc, /TASK_STATUS_LABEL\[run\.status\]/)
+})
+
+test('顶栏既有的无障碍名称与紧凑阈值保持不变', () => {
+  const topbar = src(topbarPath)
+  const tools = src('features/workbench/components/topbar/TopBarTools.tsx')
+  for (const label of ['编辑台工具', '更多工作台操作', '画面工具']) assert.ok(topbar.includes(`aria-label="${label}"`) || tools.includes(`aria-label="${label}"`), label)
+  for (const text of ["'引用当前帧'", '"框选区域"', '"保存当前帧 (PNG)"']) assert.ok(tools.includes(text), text)
+  assert.match(topbar, /const COMPACT_BELOW = 600/)
+  assert.match(topbar, /const ICON_ONLY_BELOW = 690/)
+})
+
+test('触感主题菜单不再用粗黑硬阴影；画幅帧率用等宽数字', () => {
+  const css = src('features/workbench/styles/workbench-topbar.css')
+  const tactile = css.slice(css.indexOf('html[data-theme="tactile"] {'), css.indexOf('.wb-topbar {'))
+  assert.match(tactile, /--portal-menu-shadow: var\(--fm-shadow-float/)
+  assert.doesNotMatch(css, /\d+px \d+px 0 #22231f/)
+  assert.match(css, /\.wb-topbar-stage-spec \{[^}]*font-family: var\(--font-mono/)
+  assert.match(css, /\.wb-topbar-stage-spec \{[^}]*font-variant-numeric: tabular-nums/)
+  assert.match(css, /border-left: 1px solid var\(--fm-divider, var\(--line\)\)/)
+})

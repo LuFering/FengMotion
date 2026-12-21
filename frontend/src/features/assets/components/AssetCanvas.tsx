@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type * as React from 'react'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
@@ -179,6 +179,270 @@ function layoutMediaRows(items: MyAsset[], width: number, target: number, gap: n
   return rows
 }
 
+interface AssetCardActions {
+  addToPending: (ids: string[]) => number
+  dragIdsFor: (id: string) => string[]
+  openDetail: (a: MyAsset) => void
+  setHoveredVideo: React.Dispatch<React.SetStateAction<string | null>>
+  toggleFav: (a: MyAsset) => void
+  toggleSelect: (id: string) => void
+}
+
+const AssetFileRow = memo(function AssetFileRow({
+  asset: a,
+  isDetail,
+  isSelected,
+  inPending,
+  pickMode,
+  actions,
+}: {
+  asset: MyAsset
+  isDetail: boolean
+  isSelected: boolean
+  inPending: boolean
+  pickMode: boolean
+  actions: AssetCardActions
+}) {
+  const flag = assetFlag(a)
+  const blocked = assetUseBlock(a)
+  const isFav = a.tags.includes('★')
+  const spec = [
+    assetCardSpec(a),
+    a.duration != null ? formatDurClock(a.duration) : null,
+    a.demo ? '示例' : null,
+    a.refs.length ? `引用 ${a.refs.length}` : null,
+  ].filter(Boolean).join(' · ')
+  return (
+    <div
+      className="mya-file-row"
+      data-on={isDetail || undefined}
+      data-picked={isSelected || undefined}
+      data-pending={inPending || undefined}
+      data-pickmode={pickMode || undefined}
+      role="group"
+      aria-label={`${a.name}${isSelected ? '，已选择' : ''}`}
+      tabIndex={0}
+      title={fullMeta(a)}
+      draggable={!blocked}
+      onDragStart={(e) => {
+        setAssetDragData(e.dataTransfer, actions.dragIdsFor(a.id))
+      }}
+      onDragEnd={clearDragGhost}
+      onClick={() => (pickMode ? actions.toggleSelect(a.id) : actions.openDetail(a))}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          if (pickMode) actions.toggleSelect(a.id)
+          else actions.openDetail(a)
+        }
+      }}
+    >
+      {a.mediaType === 'audio' && a.processingStatus !== 'failed' && !pickMode ? (
+        <span className="mya-file-play" aria-hidden="true">
+          <Icon name="play" />
+        </span>
+      ) : (
+        <span className="mya-file-icon" aria-hidden="true">
+          <Icon name={MEDIA_ICON[a.mediaType]} />
+        </span>
+      )}
+      <span className="mya-file-copy">
+        <b>{a.name}</b>
+        <small className="num">{spec}</small>
+      </span>
+      {flag && (
+        <span className="mya-flag" data-tone={flag.tone} title={flag.label}>
+          <i aria-hidden="true" />
+          {flag.label}
+        </span>
+      )}
+      <button
+        type="button"
+        className="mya-file-fav"
+        data-on={isFav || undefined}
+        aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
+        title={isFav ? '取消收藏' : '收藏'}
+        onClick={(e) => {
+          e.stopPropagation()
+          actions.toggleFav(a)
+        }}
+      >
+        <Icon name={isFav ? 'star-fill' : 'star'} />
+      </button>
+    </div>
+  )
+})
+
+const AssetMediaCard = memo(function AssetMediaCard({
+  asset: a,
+  thumb,
+  isDetail,
+  isSelected,
+  inPending,
+  videoActive,
+  pickMode,
+  width,
+  rowHeight,
+  actions,
+}: {
+  asset: MyAsset
+  thumb?: string
+  isDetail: boolean
+  isSelected: boolean
+  inPending: boolean
+  videoActive: boolean
+  pickMode: boolean
+  width?: number
+  rowHeight?: number
+  actions: AssetCardActions
+}) {
+  const flag = assetFlag(a)
+  const blocked = assetUseBlock(a)
+  const isFav = a.tags.includes('★')
+  const style: CSSProperties | undefined =
+    width != null && rowHeight != null
+      ? { width: `${width}px`, flex: '0 0 auto', ['--mya-row-h' as string]: `${rowHeight}px` }
+      : undefined
+  return (
+    <div
+      className="mya-card"
+      style={style}
+      data-media={a.mediaType}
+      data-alpha={mayHaveAlpha(a) || undefined}
+      onMouseEnter={() => {
+        if (a.mediaType === 'video') actions.setHoveredVideo(a.id)
+      }}
+      onMouseLeave={() => actions.setHoveredVideo((id) => (id === a.id ? null : id))}
+      onFocus={() => {
+        if (a.mediaType === 'video') actions.setHoveredVideo(a.id)
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
+          actions.setHoveredVideo((id) => (id === a.id ? null : id))
+        }
+      }}
+      data-on={isDetail || undefined}
+      data-picked={isSelected || undefined}
+      data-pending={inPending || undefined}
+      role="group"
+      aria-label={`${a.name}${isSelected ? '，已选择' : ''}`}
+      tabIndex={0}
+      title={fullMeta(a)}
+      draggable={!blocked}
+      onDragStart={(e) => {
+        const ids = actions.dragIdsFor(a.id)
+        setAssetDragData(e.dataTransfer, ids)
+        const ghostEl = setDragGhost({
+          thumb,
+          label: a.name,
+          count: ids.length,
+        })
+        e.dataTransfer.setDragImage(ghostEl, 28, 28)
+      }}
+      onDragEnd={clearDragGhost}
+      data-pickmode={pickMode || undefined}
+      onClick={() => (pickMode ? actions.toggleSelect(a.id) : actions.openDetail(a))}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          if (pickMode) actions.toggleSelect(a.id)
+          else actions.openDetail(a)
+        }
+      }}
+    >
+      <div className="mya-thumb">
+        {a.mediaType === 'video' ? (
+          <AssetVideoThumb
+            assetId={a.id}
+            poster={thumb}
+            active={videoActive}
+          />
+        ) : a.mediaType === 'font' ? (
+          <AssetFontCardSurface asset={a} />
+        ) : thumb ? (
+          <AssetImageThumb key={thumb} src={thumb} />
+        ) : a.mediaType === 'doc' ? (
+          <AssetTypedCardSurface asset={a} />
+        ) : (
+          <span className="mya-thumb-ph">
+            <Icon name={MEDIA_ICON[a.mediaType]} />
+          </span>
+        )}
+
+        <label
+          className="mya-check"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={() => actions.toggleSelect(a.id)}
+            aria-label={`选择 ${a.name}`}
+          />
+        </label>
+        <button
+          type="button"
+          className="mya-star"
+          data-on={isFav || undefined}
+          aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
+          title={isFav ? '取消收藏' : '收藏'}
+          onClick={(e) => {
+            e.stopPropagation()
+            actions.toggleFav(a)
+          }}
+        >
+          <Icon name={isFav ? 'star-fill' : 'star'} />
+        </button>
+        <button
+          type="button"
+          className="mya-pending-btn"
+          data-added={inPending || undefined}
+          aria-label={inPending ? `${a.name} 已在待发送` : `把 ${a.name} 加入待发送`}
+          title={blocked || (inPending ? '已在待发送' : '加入待发送')}
+          disabled={!!blocked || inPending}
+          onClick={(e) => {
+            e.stopPropagation()
+            actions.addToPending([a.id])
+          }}
+        >
+          {inPending ? <Icon name="square-check" /> : <Icon name="plus" />}
+        </button>
+        {flag && (
+          <span className="mya-flag mya-flag-onmedia" data-tone={flag.tone} title={flag.label}>
+            <i aria-hidden="true" />
+            {flag.label}
+          </span>
+        )}
+        {a.demo && <span className="mya-demo">演示</span>}
+        {a.mediaType === 'video' && a.duration != null && (
+          <span className="mya-dur num">{formatDurClock(a.duration)}</span>
+        )}
+      </div>
+      {/* 原型「图在框内、字在图外」：无边框圆角画面 + 下方两行干净信息 */}
+      <div className="mya-card-body">
+        <div className="mya-card-name">{a.name}</div>
+        <div className="mya-card-meta">
+          <span className="mya-card-spec">
+            {width != null && width < 205 ? assetCardSpecNarrow(a) : assetCardSpec(a)}
+          </span>
+          {a.refs.length > 0 && (
+            <span
+              className="mya-refs-badge"
+              title={`被引用 ${a.refs.length} 处：${a.refs.map((r) => r.label).join('、')}`}
+              aria-label={`被引用 ${a.refs.length} 处`}
+            >
+              引用 {a.refs.length}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+})
+
 export function AssetCanvas({
   addToPending,
   assets,
@@ -224,225 +488,49 @@ export function AssetCanvas({
     return () => ro.disconnect()
   }, [node, typeFilter, sortKey, viewMode, visible.length])
 
-  const renderFileRow = (a: MyAsset) => {
-    const flag = assetFlag(a)
-    const inPending = pending.has(a.id)
-    const blocked = assetUseBlock(a)
-    const isFav = a.tags.includes('★')
-    const spec = [
-      assetCardSpec(a),
-      a.duration != null ? formatDurClock(a.duration) : null,
-      a.demo ? '示例' : null,
-      a.refs.length ? `引用 ${a.refs.length}` : null,
-    ].filter(Boolean).join(' · ')
-    return (
-      <div
-        key={a.id}
-        className="mya-file-row"
-        data-on={detailId === a.id || undefined}
-        data-picked={selected.has(a.id) || undefined}
-        data-pending={inPending || undefined}
-        data-pickmode={pickMode || undefined}
-        role="group"
-        aria-label={`${a.name}${selected.has(a.id) ? '，已选择' : ''}`}
-        tabIndex={0}
-        title={fullMeta(a)}
-        draggable={!blocked}
-        onDragStart={(e) => {
-          const ids = selected.has(a.id) && selected.size > 1 ? [...selected] : [a.id]
-          setAssetDragData(e.dataTransfer, ids)
-        }}
-        onDragEnd={clearDragGhost}
-        onClick={() => (pickMode ? toggleSelect(a.id) : openDetail(a))}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            if (pickMode) toggleSelect(a.id)
-            else openDetail(a)
-          }
-        }}
-      >
-        {a.mediaType === 'audio' && a.processingStatus !== 'failed' && !pickMode ? (
-          <span className="mya-file-play" aria-hidden="true">
-            <Icon name="play" />
-          </span>
-        ) : (
-          <span className="mya-file-icon" aria-hidden="true">
-            <Icon name={MEDIA_ICON[a.mediaType]} />
-          </span>
-        )}
-        <span className="mya-file-copy">
-          <b>{a.name}</b>
-          <small className="num">{spec}</small>
-        </span>
-        {flag && (
-          <span className="mya-flag" data-tone={flag.tone} title={flag.label}>
-            <i aria-hidden="true" />
-            {flag.label}
-          </span>
-        )}
-        <button
-          type="button"
-          className="mya-file-fav"
-          data-on={isFav || undefined}
-          aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
-          title={isFav ? '取消收藏' : '收藏'}
-          onClick={(e) => {
-            e.stopPropagation()
-            toggleFav(a)
-          }}
-        >
-          <Icon name={isFav ? 'star-fill' : 'star'} />
-        </button>
-      </div>
-    )
-  }
+  const latestRef = useRef({ addToPending, openDetail, selected, setHoveredVideo, toggleFav, toggleSelect })
+  useLayoutEffect(() => {
+    latestRef.current = { addToPending, openDetail, selected, setHoveredVideo, toggleFav, toggleSelect }
+  })
+  const cardActions = useMemo<AssetCardActions>(() => ({
+    addToPending: (ids) => latestRef.current.addToPending(ids),
+    dragIdsFor: (id) => {
+      const sel = latestRef.current.selected
+      return sel.has(id) && sel.size > 1 ? [...sel] : [id]
+    },
+    openDetail: (a) => latestRef.current.openDetail(a),
+    setHoveredVideo: (updater) => latestRef.current.setHoveredVideo(updater),
+    toggleFav: (a) => latestRef.current.toggleFav(a),
+    toggleSelect: (id) => latestRef.current.toggleSelect(id),
+  }), [])
 
-  const renderMediaCard = (a: MyAsset, style?: CSSProperties, width?: number) => {
-    const flag = assetFlag(a)
-    const inPending = pending.has(a.id)
-    const blocked = assetUseBlock(a)
-    const isFav = a.tags.includes('★')
-    return (
-      <div
-        key={a.id}
-        className="mya-card"
-        style={style}
-        data-media={a.mediaType}
-        data-alpha={mayHaveAlpha(a) || undefined}
-        onMouseEnter={() => {
-          if (a.mediaType === 'video') setHoveredVideo(a.id)
-        }}
-        onMouseLeave={() => setHoveredVideo((id) => (id === a.id ? null : id))}
-        onFocus={() => {
-          if (a.mediaType === 'video') setHoveredVideo(a.id)
-        }}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) {
-            setHoveredVideo((id) => (id === a.id ? null : id))
-          }
-        }}
-        data-on={detailId === a.id || undefined}
-        data-picked={selected.has(a.id) || undefined}
-        data-pending={inPending || undefined}
-        role="group"
-        aria-label={`${a.name}${selected.has(a.id) ? '，已选择' : ''}`}
-        tabIndex={0}
-        title={fullMeta(a)}
-        draggable={!blocked}
-        onDragStart={(e) => {
-          const ids = selected.has(a.id) && selected.size > 1 ? [...selected] : [a.id]
-          setAssetDragData(e.dataTransfer, ids)
-          const ghostEl = setDragGhost({
-            thumb: thumbs[a.id],
-            label: a.name,
-            count: ids.length,
-          })
-          e.dataTransfer.setDragImage(ghostEl, 28, 28)
-        }}
-        onDragEnd={clearDragGhost}
-        data-pickmode={pickMode || undefined}
-        onClick={() => (pickMode ? toggleSelect(a.id) : openDetail(a))}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            if (pickMode) toggleSelect(a.id)
-            else openDetail(a)
-          }
-        }}
-      >
-        <div className="mya-thumb">
-          {a.mediaType === 'video' ? (
-            <AssetVideoThumb
-              assetId={a.id}
-              poster={thumbs[a.id]}
-              active={hoveredVideo === a.id && !pickMode && !detailId}
-            />
-          ) : a.mediaType === 'font' ? (
-            <AssetFontCardSurface asset={a} />
-          ) : thumbs[a.id] ? (
-            <AssetImageThumb key={thumbs[a.id]} src={thumbs[a.id]} />
-          ) : a.mediaType === 'doc' ? (
-            <AssetTypedCardSurface asset={a} />
-          ) : (
-            <span className="mya-thumb-ph">
-              <Icon name={MEDIA_ICON[a.mediaType]} />
-            </span>
-          )}
+  const renderFileRow = (a: MyAsset) => (
+    <AssetFileRow
+      key={a.id}
+      asset={a}
+      isDetail={detailId === a.id}
+      isSelected={selected.has(a.id)}
+      inPending={pending.has(a.id)}
+      pickMode={pickMode}
+      actions={cardActions}
+    />
+  )
 
-          <label
-            className="mya-check"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <input
-              type="checkbox"
-              checked={selected.has(a.id)}
-              onChange={() => toggleSelect(a.id)}
-              aria-label={`选择 ${a.name}`}
-            />
-          </label>
-          <button
-            type="button"
-            className="mya-star"
-            data-on={isFav || undefined}
-            aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
-            title={isFav ? '取消收藏' : '收藏'}
-            onClick={(e) => {
-              e.stopPropagation()
-              toggleFav(a)
-            }}
-          >
-            <Icon name={isFav ? 'star-fill' : 'star'} />
-          </button>
-          <button
-            type="button"
-            className="mya-pending-btn"
-            data-added={inPending || undefined}
-            aria-label={inPending ? `${a.name} 已在待发送` : `把 ${a.name} 加入待发送`}
-            title={blocked || (inPending ? '已在待发送' : '加入待发送')}
-            disabled={!!blocked || inPending}
-            onClick={(e) => {
-              e.stopPropagation()
-              addToPending([a.id])
-            }}
-          >
-            {inPending ? <Icon name="square-check" /> : <Icon name="plus" />}
-          </button>
-          {flag && (
-            <span className="mya-flag mya-flag-onmedia" data-tone={flag.tone} title={flag.label}>
-              <i aria-hidden="true" />
-              {flag.label}
-            </span>
-          )}
-          {a.demo && <span className="mya-demo">演示</span>}
-          {a.mediaType === 'video' && a.duration != null && (
-            <span className="mya-dur num">{formatDurClock(a.duration)}</span>
-          )}
-        </div>
-        {/* 原型「图在框内、字在图外」：无边框圆角画面 + 下方两行干净信息 */}
-        <div className="mya-card-body">
-          <div className="mya-card-name">{a.name}</div>
-          <div className="mya-card-meta">
-            <span className="mya-card-spec">
-              {width != null && width < 205 ? assetCardSpecNarrow(a) : assetCardSpec(a)}
-            </span>
-            {a.refs.length > 0 && (
-              <span
-                className="mya-refs-badge"
-                title={`被引用 ${a.refs.length} 处：${a.refs.map((r) => r.label).join('、')}`}
-                aria-label={`被引用 ${a.refs.length} 处`}
-              >
-                引用 {a.refs.length}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const renderMediaCard = (a: MyAsset, width?: number, rowHeight?: number) => (
+    <AssetMediaCard
+      key={a.id}
+      asset={a}
+      thumb={thumbs[a.id]}
+      isDetail={detailId === a.id}
+      isSelected={selected.has(a.id)}
+      inPending={pending.has(a.id)}
+      videoActive={hoveredVideo === a.id && !pickMode && !detailId}
+      pickMode={pickMode}
+      width={width}
+      rowHeight={rowHeight}
+      actions={cardActions}
+    />
+  )
 
   return (
     <main className="mya-canvas">
@@ -528,7 +616,7 @@ export function AssetCanvas({
                             ? row.items.map((a) => renderFileRow(a))
                             : row.items.map((a) => {
                                 const w = Math.floor(rowRatio(a) * row.h * 64) / 64
-                                return renderMediaCard(a, { width: `${w}px`, flex: '0 0 auto', ['--mya-row-h' as string]: `${row.h}px` }, w)
+                                return renderMediaCard(a, w, row.h)
                               })}
                         </div>
                       ))}

@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUp, RefreshCw01, Scan, Stars02, Target04, Type01 } from '@untitledui/icons'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
 import type { ElementInspector, InspectorTarget } from '@/features/workbench/hooks/stage/useElementInspector'
@@ -62,7 +61,7 @@ function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspect
     : target.kind === 'region' ? target.rect : null
 
   const title = target.kind === 'element' ? target.element.label : target.kind === 'region' ? '框选区域' : '画面这一处'
-  const icon = target.kind === 'element' ? Type01 : target.kind === 'region' ? Scan : Target04
+  const icon = target.kind === 'element' ? SemIcons.text : target.kind === 'region' ? SemIcons.scan : SemIcons.target
   const changed = target.kind === 'element' && text !== original
   const canEdit = target.kind === 'element' && !inspector.editBlocked
   const sendAi = () => { if (ask.trim()) inspector.sendToAi(ask) }
@@ -133,7 +132,7 @@ function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspect
             <span>{inspector.failure.text}</span>
             {inspector.failure.reload && (
               <button type="button" className="el-mini-btn" onClick={inspector.reload}>
-                <UiIcon icon={RefreshCw01} size="xs" />重新读取
+                <UiIcon icon={SemIcons.refresh} size="xs" />重新读取
               </button>
             )}
           </p>
@@ -157,7 +156,7 @@ function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspect
 
       {/* 交给 AI：一句话说怎么改，元素区域和当前画面一起挂上 */}
       <div className="el-insp-ai">
-        <span className="el-insp-ai-k"><UiIcon icon={Stars02} size="xs" />交给 AI</span>
+        <span className="el-insp-ai-k"><UiIcon icon={SemIcons.aiSpark} size="xs" />交给 AI</span>
         <div className="el-ask">
           <textarea className="el-ask-input" value={ask} rows={1} placeholder="告诉 AI 怎么改…"
                     disabled={inspector.aiSending || inspector.saving}
@@ -169,7 +168,7 @@ function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspect
                   disabled={!ask.trim() || inspector.aiSending || inspector.saving} onClick={sendAi}>
             {inspector.aiSending
               ? <UiIcon icon={SemIcons.loading} size="xs" className="el-spin" />
-              : <UiIcon icon={ArrowUp} size="xs" />}
+              : <UiIcon icon={SemIcons.arrowUp} size="xs" />}
           </button>
         </div>
       </div>

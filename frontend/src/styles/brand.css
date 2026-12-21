@@ -9,10 +9,53 @@
 :root {
   --brand-blue:   #3B8CF8;
   --brand-sky:    #5AA9F8;
+  /* 照片上的白色题注与底部遮罩在三套主题内保持一致。 */
+  --fm-caption-shade: rgb(5 9 18 / 84%);
+  --fm-caption-ink: #fff;
+  --fm-monitor: #0f0f12;
+  --fm-playhead: var(--brand-sky);
   --brand-deep:   #2E6FD9;
 }
 
+/* 6 组低饱和影棚色标（参照 T3 Code 项目徽标 + MuseDesk 平面色板，三主题校色） */
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: #E4ECFA; color: #2D5BB8; box-shadow: inset 0 0 0 1px rgba(45, 91, 184, .14); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: #E1F0E7; color: #266A4A; box-shadow: inset 0 0 0 1px rgba(38, 106, 74, .14); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: #F5E8D8; color: #9E5918; box-shadow: inset 0 0 0 1px rgba(158, 89, 24, .15); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="3"] { background: #EBE7F7; color: #5C46A6; box-shadow: inset 0 0 0 1px rgba(92, 70, 166, .14); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: #F4E4E2; color: #A2413C; box-shadow: inset 0 0 0 1px rgba(162, 65, 60, .14); }
+:is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: #E1EFEF; color: #23686C; box-shadow: inset 0 0 0 1px rgba(35, 104, 108, .14); }
+
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: rgba(59, 140, 248, .18); color: #8AB4FF; box-shadow: inset 0 0 0 1px rgba(138, 180, 255, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: rgba(63, 191, 143, .16); color: #7ADAB5; box-shadow: inset 0 0 0 1px rgba(122, 218, 181, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: rgba(224, 166, 75, .16); color: #EFC27B; box-shadow: inset 0 0 0 1px rgba(239, 194, 123, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="3"] { background: rgba(154, 134, 247, .17); color: #C2B6FF; box-shadow: inset 0 0 0 1px rgba(194, 182, 255, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: rgba(240, 112, 140, .16); color: #F79EB2; box-shadow: inset 0 0 0 1px rgba(247, 158, 178, .18); }
+html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: rgba(74, 194, 198, .16); color: #84DCDE; box-shadow: inset 0 0 0 1px rgba(132, 220, 222, .18); }
+
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: #DCE5EE; color: #27407E; box-shadow: inset 0 0 0 1px rgba(39, 64, 126, .16); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: #D7E3D2; color: #2F5D46; box-shadow: inset 0 0 0 1px rgba(47, 93, 70, .18); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: #EFE0C8; color: #9C5318; box-shadow: inset 0 0 0 1px rgba(156, 83, 24, .18); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="3"] { background: #E4DFEA; color: #54417A; box-shadow: inset 0 0 0 1px rgba(84, 65, 122, .16); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: #EEDBD6; color: #9A3E36; box-shadow: inset 0 0 0 1px rgba(154, 62, 54, .16); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: #D8E6E4; color: #2B5E60; box-shadow: inset 0 0 0 1px rgba(43, 94, 96, .16); }
+
+/* 项目没有预览时使用文字标识，避免混入样片。 */
+.fm-project-initial {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  background: var(--surf);
+  box-shadow: var(--fm-shadow-card);
+  font: 550 23px/1 var(--font-sans);
+}
+
+html[data-theme=tactile] { --fm-playhead: #6bbf91; }
 html[data-theme=dark] {
+  --fm-playhead: #7c86ff;
   /* ⚠️ paba 的 :root 声明了 `color-scheme: light` —— 深色界面下浏览器仍按
      浅色绘制**系统滚动条**（那道白色的竖条就是这么来的），表单控件也一样。
      深色主题必须把 color-scheme 改回来。 */
@@ -38,6 +81,11 @@ html[data-theme=dark] {
   --warn:   #f5b83d;
   --bad:    #F0708C;
   --on-accent: #FFFFFF;
+
+  /* ── 阴影与表面层级（统一供三主题复用）─────────────────── */
+  --fm-shadow-card: 0 1px 3px rgba(0, 0, 0, .28), 0 8px 24px rgba(0, 0, 0, .22);
+  --fm-shadow-float: 0 12px 34px rgba(0, 0, 0, .42), 0 0 0 1px rgba(255, 255, 255, .07);
+  --fm-divider: rgba(255, 255, 255, .06);
 
   /* 选中/浅底 */
   --soft:   rgba(59, 140, 248, .16);
@@ -140,39 +188,39 @@ html[data-theme=dark] { color-scheme: dark }
   display: none !important;
 }
 
-/* ── A2 触感主题：全局 paba 变量（设置弹窗/外壳）────────────── */
+/* ── Warm Folio 触感纸本（参考 MuseDesk 暖麻纸本，告别荧光黄与漫画粗黑框）── */
 html[data-theme="tactile"] {
   color-scheme: light;
-  --bg: #e6e1d5;
-  --surf: #eae6da;
-  --hole: #ddd8c9;
-  --line: rgba(34, 35, 31, .18);
-  --fg: #22231f;
-  --dim: #55534a;
-  --ph: #7a7666;
-  --hint: #6f6b5f;
-  --acc: #f7c948;
-  --acc-d: #d9a92b;
-  /* 强调黄做文字在米底上只有 1.1:1；文字用这一档（与 theme-v3 页面层 --acc-tx 同值） */
-  --acc-tx: #7a5b00;
-  /* 焦点环：强调黄在米底上对比不足 3:1，改用墨线（与工作台 tactile 顶栏 focus 同值） */
-  --focus-ring: #22231f;
-  /* 强调色当文字 / 图标用时读 var(--acc-fg, var(--acc))。只有触感定义它：
-     黄色 --acc 是填充色，在米底上做字不可读；深色 / 浅色不定义，回落到原 --acc，外观不变。 */
-  --acc-fg: #7a5b00;
-  --on-accent: #22231f;
-  --soft: rgba(247, 201, 72, .40);
-  --ok: #2e7d32;
-  --warn: #8a5a00;
-  --bad: #a33d32;
+  --bg: #EFE8D8;
+  --surf: #FAF6EC;
+  --hole: #E6DFCE;
+  --line: rgba(31, 30, 26, .13);
+  --line2: rgba(31, 30, 26, .24);
+  --fg: #1F1E1A;
+  --dim: #57544A;
+  --ph: #757063;
+  --hint: #757063;
+  --acc: #2F5D46;
+  --acc-d: #254B38;
+  --acc-tx: #254B38;
+  --focus-ring: #2F5D46;
+  --acc-fg: #2F5D46;
+  --on-accent: #FFFFFF;
+  --soft: rgba(47, 93, 70, .12);
+  --ok: #2B7A4B;
+  --warn: #B85A1A;
+  --bad: #B63A2E;
+  --fm-shadow-card: 0 1px 3px rgba(31, 30, 26, .06), 0 6px 20px rgba(31, 30, 26, .05);
+  --fm-shadow-float: 0 12px 32px rgba(31, 30, 26, .12), 0 0 0 1px rgba(31, 30, 26, .10);
+  --fm-divider: rgba(31, 30, 26, .10);
 }
 
-/* ── v0.2.0 浅色暖纸（群青纸本基线）─────────────────────── */
+/* ── v0.2.1 暖纸浅色（影棚蓝纸本基线）─────────────────────── */
 html[data-theme="light"],
 html[data-theme="light"] body.studio-shell.studio-shell {
-  --bg: #F2F1ED;
+  --bg: #F3F2EE;
   --surf: #FFFFFF;
-  --hole: #F6F5F2;
+  --hole: #F7F6F3;
   --line: #E7E5DF;
   --line2: #D7D5CE;
   --fg: #17171B;
@@ -187,49 +235,55 @@ html[data-theme="light"] body.studio-shell.studio-shell {
   --ok: #1F8A4C;
   --warn: #B26B00;
   --bad: #C23A22;
+  --fm-shadow-card: 0 1px 3px rgba(23, 23, 27, .05), 0 6px 20px rgba(23, 23, 27, .04);
+  --fm-shadow-float: 0 12px 30px rgba(23, 23, 27, .10), 0 0 0 1px rgba(23, 23, 27, .06);
+  --fm-divider: rgba(23, 23, 27, .07);
   --ht-edge: #E7E5DF;
   --ht-rim: #FFFFFF;
   --ht-ink: #3A36F2;
   --ht-paper: #FFFFFF;
-  --ht-paper-back: #F6F5F2;
+  --ht-paper-back: #F7F6F3;
   --ht-grid: rgba(23, 23, 27, .05);
-  --ht-sidebar: #F2F1ED;
+  --ht-sidebar: #F3F2EE;
   --ht-tag: #FFFFFF;
   --ht-tag-fg: #17171B;
   --ht-raised: 0 2px 8px rgba(23, 23, 27, .06), inset 0 1px 0 #fff;
   --ht-pressed: inset 0 1px 3px rgba(23, 23, 27, .08), 0 1px 0 #fff;
   --hm-hover: rgba(23, 23, 27, .05);
-  --hm-panel: #F6F5F2;
+  --hm-panel: #F7F6F3;
 }
 html[data-theme="tactile"] body.studio-shell.studio-shell {
-  --bg: #e6e1d5;
-  --surf: #eae6da;
-  --hole: #ddd8c9;
-  --line: rgba(34, 35, 31, .18);
-  --fg: #22231f;
-  --dim: #55534a;
-  --ph: #7a7666;
-  --hint: #6f6b5f;
-  --acc: #f7c948;
-  --acc-d: #d9a92b;
-  /* 强调黄做文字在米底上只有 1.1:1；文字用这一档（与 theme-v3 页面层 --acc-tx 同值） */
-  --acc-tx: #7a5b00;
-  /* 焦点环：强调黄在米底上对比不足 3:1，改用墨线（与工作台 tactile 顶栏 focus 同值） */
-  --focus-ring: #22231f;
-  --on-accent: #22231f;
-  --soft: rgba(247, 201, 72, .40);
-  --ht-edge: #22231f;
-  --ht-rim: #f4f1e8;
-  --ht-ink: #22231f;
-  --ht-paper: #efece3;
-  --ht-paper-back: #dcd8cc;
-  --ht-grid: rgba(34, 35, 31, .12);
-  --ht-sidebar: #e6e1d5;
-  --ht-tag: #efece3;
-  --ht-tag-fg: #22231f;
-  --ht-raised: 2px 2px 0 #22231f;
-  --ht-pressed: 2px 2px 0 #22231f inset;
-  --hm-hover: rgba(34, 35, 31, .06);
-  --hm-panel: #ddd8c9;
+  --bg: #EFE8D8;
+  --surf: #FAF6EC;
+  --hole: #E6DFCE;
+  --line: rgba(31, 30, 26, .13);
+  --line2: rgba(31, 30, 26, .24);
+  --fg: #1F1E1A;
+  --dim: #57544A;
+  --ph: #757063;
+  --hint: #757063;
+  --acc: #2F5D46;
+  --acc-d: #254B38;
+  --acc-tx: #254B38;
+  --acc-fg: #2F5D46;
+  --focus-ring: #2F5D46;
+  --on-accent: #FFFFFF;
+  --soft: rgba(47, 93, 70, .12);
+  --ok: #2B7A4B;
+  --warn: #B85A1A;
+  --bad: #B63A2E;
+  --ht-edge: rgba(31, 30, 26, .16);
+  --ht-rim: rgba(255, 255, 255, .72);
+  --ht-ink: #2F5D46;
+  --ht-paper: #FAF6EC;
+  --ht-paper-back: #E6DFCE;
+  --ht-grid: rgba(31, 30, 26, .06);
+  --ht-sidebar: #EFE8D8;
+  --ht-tag: #FFFDF8;
+  --ht-tag-fg: #1F1E1A;
+  --ht-raised: 0 2px 8px rgba(31, 30, 26, .06), inset 0 1px 0 rgba(255, 255, 255, .72);
+  --ht-pressed: inset 0 1px 3px rgba(31, 30, 26, .09), 0 1px 0 rgba(255, 255, 255, .55);
+  --hm-hover: rgba(31, 30, 26, .05);
+  --hm-panel: #E6DFCE;
 }
 

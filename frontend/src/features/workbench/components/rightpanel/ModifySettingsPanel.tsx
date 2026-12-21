@@ -1,6 +1,5 @@
 import type * as React from 'react'
-import { UiIcon } from '@/shared/icons/UiIcon'
-import { ChevronLeft, ArrowUpRight } from '@untitledui/icons'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { SegmentedControl } from '@/shared/ui/segmented-control'
 import { CONSTRAINT_LABELS, quickActions, type SideTab } from '@/features/workbench/model/workbenchConsole'
 import { REAL_MODIFY_SUPPORTED_CONSTRAINTS } from '@/features/workbench/model/modifyConstraints'
@@ -29,7 +28,7 @@ export function ModifySettingsPanel({ constraints, onNavigate, onOpenReview, onQ
       <div className="flex flex-col gap-3 p-3.5">
         <div className="flex items-center gap-2">
           <button className="wb-btn-ghost wb-insp-back" type="button" onClick={() => setSideTab('chat')}>
-            <UiIcon icon={ChevronLeft} className="size-3" />返回对话
+            <UiIcon icon={SemIcons.chevronLeft} size="xs" />返回对话
           </button>
           <span className="fw-panel-title">修改设置</span>
         </div>
@@ -43,7 +42,7 @@ export function ModifySettingsPanel({ constraints, onNavigate, onOpenReview, onQ
                           ]} />
 
         <div className="wb-sep" />
-        <button type="button" className="wb-desk-secondary" onClick={() => onOpenReview('brief')}>编辑特别保留要求 <UiIcon icon={ArrowUpRight} size="xs" /></button><div className="fw-scene-hd">保留条件</div>
+        <button type="button" className="wb-desk-secondary" onClick={() => onOpenReview('brief')}>编辑特别保留要求 <UiIcon icon={SemIcons.external} size="xs" /></button><div className="fw-scene-hd">保留条件</div>
         {CONSTRAINT_LABELS.map(([key, label]) => {
           /* 真实修改暂不执行这些约束：禁用而不是让人勾上然后静默忽略。
              勾了却不生效，用户会以为改动受到了保护。 */
@@ -68,7 +67,7 @@ export function ModifySettingsPanel({ constraints, onNavigate, onOpenReview, onQ
           {quickActions.filter((a) => !['compare', 'camera', 'captions'].includes(a.id)).map((a) => (
             <button key={a.id} type="button" onClick={() => onQuickAction(a)}
                     className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-md border border-line bg-hole p-1 text-center text-[10px] text-dim transition-colors hover:border-acc/60 hover:text-fg">
-              <a.icon className="size-3.5" />{a.label}
+              <UiIcon icon={a.icon} size="sm" />{a.label}
             </button>
           ))}
         </div>
@@ -79,7 +78,7 @@ export function ModifySettingsPanel({ constraints, onNavigate, onOpenReview, onQ
           {preview ? `${preview.tierLabel} · ${preview.name} · ${preview.origin === 'editor' ? '编辑版本' : '工作流'} v${preview.revision}` : '当前项目还没有生成可查看的预览。'}
         </div>
         <button className="mini h-7 justify-start text-[11px]" type="button" onClick={() => onNavigate('render')}>
-          <UiIcon icon={ArrowUpRight} className="size-3" />打开渲染与交付
+          <UiIcon icon={SemIcons.external} size="xs" />打开渲染与交付
         </button>
       </div>
     </div>

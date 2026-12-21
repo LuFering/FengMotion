@@ -64,7 +64,7 @@ test('工作台提问分支收编进统一 creation-jobs 单轨，且前端不�
 
 test('输入框：程序化写入不算用户输入，重建以外部草稿为准；线程中间不再常驻用量条', () => {
   const rp = src('features/workbench/components/RightPanel.tsx')
-  assert.match(rp, /onUserInput=\{\(\) => \{ typedSinceSubmit\.current = true \}\}/)
+  assert.match(rp, /onUserInput=\{\(\) => \{\s*typedSinceSubmit\.current = true/)
   assert.doesNotMatch(rp, /onDraftChange=\{\(text\) => \{ typedSinceSubmit\.current = true/)
   assert.match(src('features/chat/components/LeiBoxComposer.tsx'), /draftRef\.current !== undefined \? draftRef\.current/)
   assert.doesNotMatch(src('features/workbench/components/rightpanel/RightPanelThread.tsx'), /wb-ctxmeter/)

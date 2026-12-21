@@ -1,3 +1,4 @@
+import { removeDraftReferences } from '@/features/workbench/model/draftReferences'
 import type * as React from 'react'
 import type { SideTab } from '@/features/workbench/model/workbenchConsole'
 import type { AgentReference, PreviewSource } from '@/api/studioApi'
@@ -79,20 +80,20 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
     const nextReferences = references.filter((item) => item.id !== id)
     setReferences(nextReferences)
     const hasRemainingTarget = nextReferences.some((item) => item.role === 'target')
-    if (!hasRemainingTarget) {
+    if (isTarget && !hasRemainingTarget) {
       capturedPreview.current = null
       setPreviewLocation(null)
-      sessionDraft.updateDraft({ targetSnapshot: null })
     }
+    sessionDraft.updateDraft((draft) => ({
+      ...removeDraftReferences(draft, new Set([id])),
+      ...(isTarget && !hasRemainingTarget ? { targetSnapshot: null } : {}),
+    }))
   }
   const clearReferences = () => {
     referencesEdited.current = true
-    range.reset()
-    setLoopSpan(false)
-    capturedPreview.current = null
-    setPreviewLocation(null)
-    setReferences([])
-    sessionDraft.updateDraft({ targetSnapshot: null })
+    const ids = new Set(references.filter((item) => item.role !== 'target').map((item) => item.id))
+    setReferences((items) => items.filter((item) => !ids.has(item.id) || item.role === 'target'))
+    sessionDraft.updateDraft((draft) => removeDraftReferences(draft, ids))
   }
   const locateReference = (ref: AgentReference) => {
     if (ref.kind === 'preview') {

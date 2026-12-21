@@ -1,18 +1,18 @@
-import type { ReactNode } from 'react'
-import { Clock, List, MessageSquare01 } from '@untitledui/icons'
-import type { UntIcon } from '@/shared/icons/UiIcon'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel } from '@/shared/ui/dropdown-menu'
+import type { ChatMessage } from '@/features/chat/hooks/useChat'
+import { useRef, type ReactNode } from 'react'
+import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { type SideTab } from '@/features/workbench/model/workbenchConsole'
 
 /* 控制台三个页签：对话 / 版本 / 记录。
-   「记录」合并了原「执行记录」与「修改审阅」（沿用 sideTab 的 'task' 取值，'review' 也归到这里）；
-   「创作要求」改为项目菜单里打开的抽屉，不再是页签。
-   项目名、会话切换与「↗完整对话」在上方项目栏同一行（WorkbenchProjectBar）。 */
-export const CONSOLE_TABS: { id: 'chat' | 'versions' | 'task'; label: string; icon: UntIcon }[] = [
-  { id: 'chat', label: '对话', icon: MessageSquare01 },
-  { id: 'versions', label: '版本', icon: Clock },
-  { id: 'task', label: '记录', icon: List },
+   「记录」合并了原「执行记录」与「修改审阅」（沿用 sideTab 的 'task' 取值，'review' 也归到这里）。
+   会话切换在 trailing，回合菜单只导航当前会话。 */
+export const CONSOLE_TABS: { id: 'chat' | 'versions' | 'task'; label: string; icon: IconSource }[] = [
+  { id: 'chat', label: '对话', icon: SemIcons.chat },
+  { id: 'versions', label: '版本', icon: SemIcons.clock },
+  { id: 'task', label: '记录', icon: SemIcons.listView },
 ]
 
 export function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
@@ -22,7 +22,9 @@ export function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
 }
 
 /** 控制台页签栏：三个常驻入口，任何子视图（含编辑态）下都在。 */
-export function ConsoleChrome({ sideTab, onChange, editing = false, trailing }: {
+export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editing = false, trailing }: {
+  rounds: ChatMessage[]
+  onRevealRound: (id: string) => void
   sideTab: SideTab
   onChange: (v: SideTab) => void
   /** 正在编辑场景：左栏下方是编辑器的属性栏，不高亮任何页签，点任一页签即退出编辑并切过去 */
@@ -30,8 +32,37 @@ export function ConsoleChrome({ sideTab, onChange, editing = false, trailing }: 
   trailing?: ReactNode
 }) {
   const current = consoleTabOf(sideTab)
+  const selectedRound = useRef<string | null>(null)
   return (
     <div className="fw-ing-hd fw-panel-hd wb-console-tabs">
+      <div className="wb-console-heading">
+        <strong>{CONSOLE_TABS.find(tab => tab.id === current)?.label}</strong>
+        {!editing && current === 'chat' && rounds.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="xs" aria-label={`跳转对话，共 ${rounds.length} 轮`}>
+                共 {rounds.length} 轮 <UiIcon icon={SemIcons.collapse} size="xs" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="wb-round-menu" onCloseAutoFocus={event => {
+              // 选择回合后把焦点交给原话。按 Escape 退出时保留菜单默认归焦。
+              const id = selectedRound.current
+              if (id == null) return
+              selectedRound.current = null
+              event.preventDefault()
+              onRevealRound(id)
+            }}>
+              <DropdownMenuLabel>跳转到对话</DropdownMenuLabel>
+              {rounds.map((round, index) => (
+                <DropdownMenuItem key={round.id} onSelect={() => { selectedRound.current = round.id }}>
+                  <span>第 {index + 1} 轮</span>
+                  <span className="truncate">{round.text || '附件'}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
       <div className="wb-console-tablist" role="tablist" aria-label="控制台视图">
         {CONSOLE_TABS.map((t) => {
           const active = !editing && current === t.id
@@ -52,6 +83,7 @@ export function ConsoleChrome({ sideTab, onChange, editing = false, trailing }: 
                           onChange(CONSOLE_TABS[next].id)
                           event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
                         }}>
+                  <UiIcon icon={t.icon} size="sm" active={active} />
                   <span className="wb-console-tab-text">{t.label}</span>
                 </Button>
               </TooltipTrigger>

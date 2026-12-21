@@ -35,7 +35,7 @@
   position: sticky; top: 0; z-index: 8;
   margin: 0 -16px 16px; padding: 9px 12px;
   background: var(--surf);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--fm-divider, var(--line));
 }
 /* 有分区导航时段标题不再吸顶（导航已经告诉你在哪一段），只做段落分隔。
    层级：段标题 14/600 正文色 > 小组标题 12/500 次要色，两者不能长得一样 */
@@ -43,7 +43,7 @@
   position: static; margin: 0; padding: 0 2px 12px;
   background: none; font-size: 14px; font-weight: 600; color: var(--tx);
 }
-.fxlib .fx-content[data-secnav] .fx-group + .fx-group { margin-top: 36px; padding-top: 22px; border-top: 1px solid var(--line); }
+.fxlib .fx-content[data-secnav] .fx-group + .fx-group { margin-top: 36px; padding-top: 22px; border-top: 1px solid var(--fm-divider, var(--line)); }
 /* 第一段的标题紧贴在分区导航下面，导航里已高亮同一个名字和数字，不再写第二遍 */
 .fxlib .fx-content[data-secnav] .fx-group:first-child > .fx-group-head { display: none; }
 .fxlib .fx-content[data-secnav] .fx-sub-head { font-size: 12px; font-weight: 500; color: var(--tx3); margin-bottom: 8px; }
@@ -56,7 +56,7 @@
 .fxlib .fx-group-head .fx-group-more { margin-left: auto; height: 24px; padding: 0 8px; font-size: 12px; font-weight: 500; color: var(--tx2); }
 .fxlib .fx-group-head .fx-group-more:hover { color: var(--tx); }
 /* 「全部」视图没有分区导航，第一段的标题要显示（上面那条隐藏规则只在有导航时生效） */
-.fxlib .fx-content:not([data-secnav]) .fx-group + .fx-group { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); }
+.fxlib .fx-content:not([data-secnav]) .fx-group + .fx-group { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--fm-divider, var(--line)); }
 .fxlib .fx-content:not([data-secnav]) .fx-group-head { position: static; margin: 0; padding: 0 2px 12px; background: none; font-size: 14px; font-weight: 600; color: var(--tx); }
 .fxlib .fx-group-head em { font-style: normal; font-size: 12px; font-weight: 400; color: var(--tx3); font-variant-numeric: tabular-nums; }
 
@@ -97,9 +97,11 @@
 html[data-theme='light'] .fxlib .fx-grid .fxc.fxc-poster .fxc-media::before,
 html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster .fxc-media::before { background: none; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .07); }
 .fxlib .fx-grid .fxc.fxc-poster:hover { transform: translateY(-2px); }
-.fxlib .fx-grid .fxc.fxc-poster:hover .fxc-media { box-shadow: 0 10px 26px -6px rgb(0 0 0 / .55), 0 2px 6px rgb(0 0 0 / .25); }
-html[data-theme='light'] .fxlib .fx-grid .fxc.fxc-poster:hover .fxc-media,
-html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster:hover .fxc-media { box-shadow: 0 10px 24px -8px rgb(20 22 28 / .28), 0 2px 6px rgb(20 22 28 / .1); }
+.fxlib .fx-grid .fxc.fxc-poster:hover .fxc-media { box-shadow: var(--fm-shadow-card); }
+html[data-theme='tactile'] .fxlib {
+  --stage-bg: #E6DFCE;
+  --scrim: rgba(31, 30, 26, .22);
+}
 /* 键盘焦点、多选选中：画面内侧 2px 强调色描边，画在内描边层上。
    不用外侧 outline：合成横排是横向滚动容器，外描边会被它的边缘裁掉 */
 .fxlib .fx-grid .fxc.fxc-poster:has(.fxc-hit:focus-visible) .fxc-media::before,
@@ -179,7 +181,7 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster:hover .fxc-media { bo
 .fxlib .pk-bar .pk-bar-ok {
   height: 32px; padding: 0 16px; gap: 6px;
   border: 0; border-radius: 999px;
-  background: var(--acc); color: #fff; font-weight: 600;
+  background: var(--acc); color: var(--on-accent, #fff); font-weight: 600;
 }
 .fxlib .pk-bar .pk-bar-ok:hover:not(:disabled) { filter: brightness(1.1); }
 .fxlib .pk-bar .pk-bar-ok:disabled { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--tx3); opacity: 1; }
@@ -225,7 +227,7 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
 .fxlib .fx-grid .fxc .fxc-add[data-added] {
   display: inline-flex; align-items: center; gap: 3px;
   width: auto; padding: 0 8px 0 6px;
-  color: #fff; background: color-mix(in srgb, var(--acc) 82%, rgb(10 11 14));
+  color: var(--on-accent, #fff); background: color-mix(in srgb, var(--acc) 82%, rgb(10 11 14));
   border-color: transparent;
 }
 .fxlib .fx-grid .fxc .fxc-add[data-added]:hover { background: color-mix(in srgb, var(--acc) 92%, rgb(10 11 14)); }
@@ -353,7 +355,7 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
   height: 24px; padding: 0 6px; border-radius: 7px;
   font-family: var(--font-sans, inherit); font-size: 12px; font-weight: 400; color: var(--acc-tx);
 }
-.fxlib.fxlib-v2 .fx-group-head .fx-group-more:hover { background: transparent; color: var(--acc); }
+.fxlib.fxlib-v2 .fx-group-head .fx-group-more:hover { background: transparent; color: var(--acc-fg, var(--acc)); }
 .fxlib.fxlib-v2 .fx-group-head .fx-group-more .ui-icon { width: 12px; height: 12px; flex: none; }
 .fxlib.fxlib-v2 .fx-grid { gap: 12px 10px; }
 /* 卡片：画面 16:9 圆角 8；副行贴画面（padding 6px 2px 0）；标题 12.5/500，副行 11px（原型 fxc-*） */

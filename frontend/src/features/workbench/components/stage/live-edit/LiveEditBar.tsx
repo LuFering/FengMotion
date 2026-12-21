@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { LiveAiSubmit } from '@/api/sourceRender'
 import { resolveSourceTarget } from '@/features/workbench/services/worktreeClient'
-import { ArrowUp, ChevronDown, Code02, Copy01, DotsHorizontal, FlipBackward, LayersTwo01, Stars02, Type01, XClose } from '@untitledui/icons'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
@@ -113,9 +112,9 @@ function Bar({ live, drawer, setDrawer, onAskAi, busy }: Parameters<typeof LiveE
         {el && (
           <Tip text="选择层级">
             <button type="button" className="lve-btn lve-name" aria-pressed={drawer === 'layers'} onClick={() => toggle('layers')}>
-              <UiIcon icon={LayersTwo01} size="xs" />
+              <UiIcon icon={SemIcons.layers} size="xs" />
               <span>{name}</span>
-              <UiIcon icon={ChevronDown} size="xs" className="lve-caret" />
+              <UiIcon icon={SemIcons.chevronDown} size="xs" className="lve-caret" />
             </button>
           </Tip>
         )}
@@ -123,7 +122,7 @@ function Bar({ live, drawer, setDrawer, onAskAi, busy }: Parameters<typeof LiveE
         {textT && (
           <Tip text={`文字 · ${textT.label}`}>
             <button type="button" className="lve-btn" aria-label="编辑文字" aria-pressed={drawer === 'text'} onClick={() => toggle('text')}>
-              <UiIcon icon={Type01} size="xs" />
+              <UiIcon icon={SemIcons.text} size="xs" />
             </button>
           </Tip>
         )}
@@ -146,35 +145,35 @@ function Bar({ live, drawer, setDrawer, onAskAi, busy }: Parameters<typeof LiveE
         {el && <i className="lve-sep" aria-hidden="true" />}
         <Tip text="交给 AI">
           <button type="button" className="lve-btn lve-ai" aria-label="交给 AI" aria-pressed={drawer === 'ai'} onClick={() => toggle('ai')}>
-            <UiIcon icon={Stars02} size="xs" />
+            <UiIcon icon={SemIcons.aiSpark} size="xs" />
           </button>
         </Tip>
         {el && (
           <Tip text="详情">
             <button type="button" className="lve-btn" aria-label="详情" aria-pressed={drawer === 'more'} onClick={() => toggle('more')}>
-              <UiIcon icon={DotsHorizontal} size="xs" />
+              <UiIcon icon={SemIcons.more} size="xs" />
             </button>
           </Tip>
         )}
         {live.edits > 0 && (
           <Tip text="撤销上一处修改（⌘Z）">
             <button type="button" className="lve-btn" aria-label="撤销" disabled={stale} onClick={live.undo}>
-              <UiIcon icon={FlipBackward} size="xs" />
+              <UiIcon icon={SemIcons.undo} size="xs" />
             </button>
           </Tip>
         )}
         <Tip text="取消选中（Esc）">
           <button type="button" className="lve-btn lve-x" aria-label="取消选中" onClick={live.clearSelection}>
-            <UiIcon icon={XClose} size="xs" />
+            <UiIcon icon={SemIcons.close} size="xs" />
           </button>
         </Tip>
-        {stale && <UiIcon icon={SemIcons.loading} size="xs" className="lve-spin" aria-label="正在写回源码" />}
+        {stale && <UiIcon icon={SemIcons.loading} size="xs" className="lve-spin" label="正在写回源码" />}
       </div>
 
       {live.commit.error && (
         <div className="lve-msg" role="alert">
           <span>{live.commit.error.message}</span>
-          <button type="button" onClick={live.dismissCommitError} aria-label="知道了"><UiIcon icon={XClose} size="xs" /></button>
+          <button type="button" onClick={live.dismissCommitError} aria-label="知道了"><UiIcon icon={SemIcons.close} size="xs" /></button>
         </div>
       )}
 
@@ -402,7 +401,7 @@ function AiDrawer({ live, onAskAi, busy }: { live: LivePreview; onAskAi: LiveAiS
                   onChange={(e) => setAsk(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
         <button type="button" aria-label="交给 AI" disabled={!ask.trim() || sending || busy} onClick={() => void send()}>
-          {sending ? <UiIcon icon={SemIcons.loading} size="xs" className="lve-spin" /> : <UiIcon icon={ArrowUp} size="xs" />}
+          {sending ? <UiIcon icon={SemIcons.loading} size="xs" className="lve-spin" /> : <UiIcon icon={SemIcons.arrowUp} size="xs" />}
         </button>
       </div>
       <p className="lve-hint">源码位置和所在片段会一起交过去；{busy ? '有任务正在进行，稍后再发' : '回车发送，Shift+回车换行'}</p>
@@ -415,7 +414,7 @@ function MoreSection({ title, value, children, open, onToggle }: { id: string; t
   return (
     <div className="lve-sec" data-open={open || undefined}>
       <button type="button" className="lve-sec-head" aria-expanded={open} onClick={onToggle}>
-        <span>{title}</span><span className="lve-sec-v">{value}</span><UiIcon icon={ChevronDown} size="xs" className="lve-caret" />
+        <span>{title}</span><span className="lve-sec-v">{value}</span><UiIcon icon={SemIcons.chevronDown} size="xs" className="lve-caret" />
       </button>
       {open && <div className="lve-sec-body">{children}</div>}
     </div>
@@ -457,12 +456,12 @@ function MoreDrawer({ live }: { live: LivePreview }) {
       </MoreSection>
       <MoreSection id="src" open={open === 'src'} onToggle={() => toggle('src')} title="源码" value={<span className="num">{shortSrc(src)}</span>}>
         <dl className="lve-dl">
-          <div><dt>位置</dt><dd><button type="button" className="lve-link num" onClick={copy}>{src}<UiIcon icon={copied ? SemIcons.check : Copy01} size="xs" /></button></dd></div>
+          <div><dt>位置</dt><dd><button type="button" className="lve-link num" onClick={copy}>{src}<UiIcon icon={copied ? SemIcons.check : SemIcons.copy} size="xs" /></button></dd></div>
           {textT && textT.src !== src && <div><dt>文字</dt><dd className="num">{textT.label} · {shortSrc(textT.src)}</dd></div>}
           <div><dt>标签</dt><dd className="num">&lt;{el.tag}&gt;</dd></div>
         </dl>
       </MoreSection>
-      <MoreSection id="css" open={open === 'css'} onToggle={() => toggle('css')} title="计算样式" value={<UiIcon icon={Code02} size="xs" />}>
+      <MoreSection id="css" open={open === 'css'} onToggle={() => toggle('css')} title="计算样式" value={<UiIcon icon={SemIcons.code} size="xs" />}>
         <dl className="lve-dl">
           <div><dt>字体</dt><dd>{el.style.fontFamily.split(',')[0].replace(/"/g, '')}</dd></div>
           <div><dt>字号</dt><dd className="num">{el.style.fontSize} · {el.style.fontWeight}</dd></div>

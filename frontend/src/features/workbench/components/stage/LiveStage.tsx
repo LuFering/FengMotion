@@ -3,9 +3,7 @@ import { useRef, useState } from 'react'
 import type * as React from 'react'
 import type { LiveAiSubmit } from '@/api/sourceRender'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { MediaIcon } from '@/shared/icons/MediaIcon'
 import { Button } from '@/shared/ui/button'
-import { FlipBackward } from '@untitledui/icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { LivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
 import { LiveEditBar, type DrawerId } from '@/features/workbench/components/stage/live-edit/LiveEditBar'
@@ -73,7 +71,7 @@ export function LiveStage({ live, onAskAi, busy, renderBusy, fallbackRatio }: {
           <Tooltip delayDuration={350}>
             <TooltipTrigger asChild>
               <button type="button" className="fw-live-undo" aria-label="撤销上一处修改" disabled={live.commit.pending || renderBusy} onClick={live.undo}>
-                <UiIcon icon={FlipBackward} size="xs" />
+                <UiIcon icon={SemIcons.undo} size="xs" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={6}>撤销上一处修改（⌘Z）</TooltipContent>
@@ -95,7 +93,7 @@ export function LiveStage({ live, onAskAi, busy, renderBusy, fallbackRatio }: {
             title={live.playing ? '暂停（空格）' : '播放（空格）'}
             onClick={live.toggle}
           >
-            <MediaIcon name={live.playing ? 'pause' : 'play'} size={13} />
+            <UiIcon icon={live.playing ? SemIcons.pause : SemIcons.play} size="sm" />
           </Button>
           <div
             ref={barRef}

@@ -49,7 +49,6 @@ import { documentsStatus, flushLocalDocuments, subscribeDocuments } from '@/shar
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { SlashCircle01, Minus, Maximize01, File01, Grid01, ChevronLeft, ChevronRight, Download01 } from '@untitledui/icons'
 import { SourceStepCard } from './SourceStepCard'
 import { sourceStepTitle, sourceOutputLabel } from '../model/sourceStepPresentation'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
@@ -76,7 +75,7 @@ export interface SourceSkillWorkflowEditorProps {
 
 const nodeTypes = { 'skill-step': SourceStepCard }
 const MAX_STEP_UPLOADS = 6
-const DOC_EXTENSIONS = new Set(['srt', 'md', 'txt'])
+const DOC_EXTENSIONS = new Set(['srt', 'lrc', 'md', 'txt'])
 
 function stepFileExtension(name: string): string {
   const dot = name.lastIndexOf('.')
@@ -87,13 +86,24 @@ function isSupportedStepFile(file: File): boolean {
   return isSupportedUploadAttachment({ mimeType: file.type, name: file.name })
 }
 
-function purposeTagText(purpose: string | undefined, name: string): string {
+export function purposeTagText(purpose: string | undefined, name: string): string {
   const ext = stepFileExtension(name)
   if (ext === 'srt') return '字幕'
+  if (ext === 'lrc') return '歌词'
   if (purpose === 'information' || ext === 'md' || ext === 'txt') return '资料'
   if (purpose === 'reference') return UPLOAD_PURPOSE_LABEL.reference
   if (purpose === 'audio') return UPLOAD_PURPOSE_LABEL.audio
   return UPLOAD_PURPOSE_LABEL.visual
+}
+
+export type StepSaveState = 'pending' | 'saved' | 'error'
+
+/** 技能步骤画布的保存状态文案：只有确实落盘才显示已保存；失败必须明确说明并可重试（#19）。 */
+export function stepSaveStatus(pending: boolean, error: string): { state: StepSaveState; text: string } {
+  const detail = error.trim()
+  if (pending) return { state: 'pending', text: '保存中…' }
+  if (detail) return { state: 'error', text: `保存失败：${detail}` }
+  return { state: 'saved', text: '已保存' }
 }
 
 function ArtifactPreview({ projectId, stepId, artifact }: {
@@ -141,7 +151,7 @@ function ArtifactPreview({ projectId, stepId, artifact }: {
           <span>{formatBytes(artifact.sizeBytes)}{kind === 'file' ? ' · 需下载查看' : kind === 'text' && failed ? ' · 文本不可读' : ''}</span>
         </div>
         <Button variant="ghost" size="xs" className="ssw-artifact-dl" disabled={downloadState === 'busy'} onClick={() => void download()}>
-          <UiIcon icon={Download01} size="xs" />
+          <UiIcon icon={SemIcons.download} size="xs" />
           {downloadState === 'busy' ? '下载中…' : downloadState === 'error' ? '重试' : '下载'}
         </Button>
       </div>
@@ -169,6 +179,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const [sourceTick, setSourceTick] = useState(0)
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ kind: 'warn' | 'error'; text: string } | null>(null)
+  const [saveBusy, setSaveBusy] = useState(false)
+  const [saveFailure, setSaveFailure] = useState('')
+  const retrySaveRef = useRef<(() => Promise<void>) | null>(null)
   const positionsRef = useRef<Record<string, { x: number; y: number }>>({})
   const flow = useReactFlow()
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -393,45 +406,72 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const allCompleted = steps.length > 0 && view.completedCount === steps.length
   const renderBlockedReason = allCompleted && !view.canRender && view.runningStepId === null ? view.renderReadyReason : null
 
+  /* 保存动作统一走这里：保存中 / 已保存 / 保存失败（含原因与重试），不静默吞掉错误 */
+  const runSave = async (action: () => Promise<void>, retry?: () => Promise<void>): Promise<boolean> => {
+    setSaveBusy(true)
+    setSaveFailure('')
+    try {
+      await action()
+      retrySaveRef.current = null
+      return true
+    } catch (cause) {
+      const detail = cause instanceof Error && cause.message.trim() ? cause.message.trim() : '本机保存失败，请稍后重试。'
+      setSaveFailure(detail)
+      retrySaveRef.current = retry ?? null
+      return false
+    } finally {
+      setSaveBusy(false)
+    }
+  }
+
+  const saveRename = async (nextName: string) => {
+    const latest = workflowService.getWorkflow(workflowId)
+    if (!latest) throw new Error('工作流不存在或已被删除')
+    await flushLocalDocuments()
+    const saved = workflowService.saveWorkflow(workflowId, {
+      name: nextName,
+      nodes: latest.nodes,
+      edges: latest.edges,
+      sourceStepPositions: positionsRef.current,
+    })
+    await flushLocalDocuments()
+    if (!saved) throw new Error('工作流不存在或已被删除')
+    setWorkflow((prev) => (prev ? { ...prev, name: saved.name, revision: saved.revision, updatedAt: saved.updatedAt } : saved))
+  }
+
   /* 行内重命名工作流：只更新名称，不改步骤与状态 */
+  const attemptRename = async (nextName: string): Promise<void> => {
+    const ok = await runSave(() => saveRename(nextName), () => attemptRename(nextName))
+    if (!ok) {
+      setNotice({ kind: 'error', text: '名称保存失败，请稍后重试。' })
+      setNameDraft(workflow?.name ?? '')
+    }
+  }
+
   const commitRename = async () => {
     const trimmed = nameDraft.trim()
     if (!workflow) return
     if (!trimmed || trimmed === workflow.name) { setNameDraft(workflow.name); return }
-    const latest = workflowService.getWorkflow(workflowId)
-    if (!latest) return
-    try {
-      await flushLocalDocuments()
-      const saved = workflowService.saveWorkflow(workflowId, {
-        name: trimmed,
-        nodes: latest.nodes,
-        edges: latest.edges,
-        sourceStepPositions: positionsRef.current,
-      })
-      await flushLocalDocuments()
-      if (saved) setWorkflow((prev) => (prev ? { ...prev, name: saved.name, revision: saved.revision, updatedAt: saved.updatedAt } : saved))
-    } catch {
-      setNotice({ kind: 'error', text: '名称保存失败，请稍后重试。' })
-      setNameDraft(workflow.name)
-    }
+    await attemptRename(trimmed)
   }
 
   /* 6. 拖动结束：只记位置、保存（带原节点与边、先等本机写入落定），不触发制作、不改业务状态 */
   const saveLayout = async (next: Record<string, { x: number; y: number }>) => {
     const latest = workflowService.getWorkflow(workflowId)
-    if (!latest) return
-    try {
-      await flushLocalDocuments()
-      const saved = workflowService.saveWorkflow(workflowId, {
-        nodes: latest.nodes,
-        edges: latest.edges,
-        sourceStepPositions: next,
-      })
-      await flushLocalDocuments()
-      if (saved) setWorkflow((prev) => (prev ? { ...prev, revision: saved.revision, updatedAt: saved.updatedAt, sourceStepPositions: saved.sourceStepPositions } : saved))
-    } catch {
-      setNotice({ kind: 'error', text: '位置没有保存下来，刷新后会回到上次保存的位置。' })
-    }
+    if (!latest) throw new Error('工作流不存在或已被删除')
+    await flushLocalDocuments()
+    const saved = workflowService.saveWorkflow(workflowId, {
+      nodes: latest.nodes,
+      edges: latest.edges,
+      sourceStepPositions: next,
+    })
+    await flushLocalDocuments()
+    if (!saved) throw new Error('工作流不存在或已被删除')
+    setWorkflow((prev) => (prev ? { ...prev, revision: saved.revision, updatedAt: saved.updatedAt, sourceStepPositions: saved.sourceStepPositions } : saved))
+  }
+  const attemptLayout = async (next: Record<string, { x: number; y: number }>): Promise<void> => {
+    const ok = await runSave(() => saveLayout(next), () => attemptLayout(next))
+    if (!ok) setNotice({ kind: 'error', text: '位置没有保存下来，刷新后会回到上次保存的位置。' })
   }
   const onNodeDragStop = (_event: unknown, _node: Node, all: Node[]) => {
     const next = { ...positionsRef.current }
@@ -440,18 +480,34 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
       next[node.id.slice('skill-step:'.length)] = { x: Math.round(node.position.x), y: Math.round(node.position.y) }
     }
     positionsRef.current = next
-    void saveLayout(next)
+    void attemptLayout(next)
   }
   const tidy = () => {
     const arranged = layoutSourceSteps(view.steps, undefined, columns)
     const next = Object.fromEntries(arranged.map((node) => [node.id.slice('skill-step:'.length), node.position]))
     positionsRef.current = next
     setNodes((previous) => previous.map((node) => ({ ...node, position: next[node.id.slice('skill-step:'.length)] ?? node.position })))
-    void saveLayout(next)
+    void attemptLayout(next)
     requestAnimationFrame(() => fitAll())
   }
 
-  const dirty = !!savingState.pending
+  const retrySave = () => {
+    const retry = retrySaveRef.current
+    if (retry) { void retry(); return }
+    setSaveBusy(true)
+    void flushLocalDocuments()
+      .then(() => { setSaveFailure(''); retrySaveRef.current = null })
+      .catch((cause) => {
+        const detail = cause instanceof Error && cause.message.trim() ? cause.message.trim() : '本机记录尚未同步'
+        setSaveFailure(detail)
+      })
+      .finally(() => setSaveBusy(false))
+  }
+
+  const saving = saveBusy || savingState.pending > 0
+  const saveError = saveFailure || savingState.error
+  const saveFeedback = stepSaveStatus(saving, saveError)
+  const dirty = saving || !!saveError
   const binding = projectBinding.binding
   const projectMatches = !!projectId && !!workflow?.sourceSkillId && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
   const bindingHealthy = !!projectId && projectMatches && !projectBinding.error && binding?.available !== false
@@ -538,10 +594,13 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
               size={Math.max(4, Math.min(28, nameDraft.length + 1))}
             />
           </span>
-          <span className="wfe-savestate" data-state={dirty ? 'pending' : 'saved'}>
+          <span className="wfe-savestate" data-state={saveFeedback.state} title={saveFeedback.state === 'error' ? saveFeedback.text : undefined}>
             <span className="wfe-revision">v{workflow.revision}</span>
             <i aria-hidden="true" />
-            {dirty ? '正在保存…' : '已保存'}
+            {saveFeedback.text}
+            {saveFeedback.state === 'error' && (
+              <Button size="xs" variant="ghost" type="button" onClick={retrySave} disabled={saveBusy}>重试</Button>
+            )}
           </span>
           {view.runningStepId && (
             <span className="ssw-running-pill" data-s="running">
@@ -576,7 +635,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
         )}
         {view.runningStepId && (
           <Button size="sm" variant="outline" disabled={busy?.kind === 'cancel'} onClick={() => void api.cancelRunning()}>
-            <UiIcon icon={SlashCircle01} size="sm" />停止
+            <UiIcon icon={SemIcons.cancel} size="sm" />停止
           </Button>
         )}
         {view.canRender && view.runningStepId === null && projectId && onOpenWorkbench && (
@@ -685,13 +744,13 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
               </Popover>
               <i aria-hidden="true" />
               <Button variant="ghost" size="sm" onClick={focusCurrent} title="定位当前待处理步骤"><UiIcon icon={SemIcons.workflow} size="sm" />当前步骤</Button>
-              <Button variant="ghost" size="icon-sm" onClick={tidy} aria-label="整理布局" title="按原顺序整理位置"><UiIcon icon={Grid01} size="sm" /></Button>
+              <Button variant="ghost" size="icon-sm" onClick={tidy} aria-label="整理布局" title="按原顺序整理位置"><UiIcon icon={SemIcons.grid} size="sm" /></Button>
               <i aria-hidden="true" />
-              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomOut({ duration: 120 })} aria-label="缩小"><UiIcon icon={Minus} size="sm" /></Button>
+              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomOut({ duration: 120 })} aria-label="缩小"><UiIcon icon={SemIcons.minus} size="sm" /></Button>
               <Button variant="ghost" size="sm" onClick={() => void flow.zoomTo(1, { duration: 120 })} title="恢复100%缩放" className="ssw-zoom">{Math.round(zoom * 100)}%</Button>
               <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomIn({ duration: 120 })} aria-label="放大"><UiIcon icon={SemIcons.plus} size="sm" /></Button>
               <i aria-hidden="true" />
-              <Button variant="ghost" size="icon-sm" onClick={fitAll} aria-label="适配" title="查看全部步骤"><UiIcon icon={Maximize01} size="sm" /></Button>
+              <Button variant="ghost" size="icon-sm" onClick={fitAll} aria-label="适配" title="查看全部步骤"><UiIcon icon={SemIcons.maximize} size="sm" /></Button>
             </div>
           )}
         </div>
@@ -705,10 +764,10 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                   <span className="ssw-panel-num">第 {selected.index + 1} / {view.steps.length} 步</span>
                   <div className="ssw-panel-nav">
                     <Button variant="ghost" size="icon-sm" disabled={!stepPrev} aria-label="上一步" title={stepPrev ? `上一步：${sourceStepTitle(stepPrev.title)}` : '已是第一步'} onClick={() => stepPrev && onSelect(stepPrev.id)}>
-                      <UiIcon icon={ChevronLeft} size="sm" />
+                      <UiIcon icon={SemIcons.chevronLeft} size="sm" />
                     </Button>
                     <Button variant="ghost" size="icon-sm" disabled={!stepNext} aria-label="下一步" title={stepNext ? `下一步：${sourceStepTitle(stepNext.title)}` : '已是最后一步'} onClick={() => stepNext && onSelect(stepNext.id)}>
-                      <UiIcon icon={ChevronRight} size="sm" />
+                      <UiIcon icon={SemIcons.chevronRight} size="sm" />
                     </Button>
                     <i aria-hidden="true" />
                     <Button variant="ghost" size="icon-sm" aria-label="关闭步骤详情" onClick={() => setPanelOpen(false)}>
@@ -771,7 +830,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                     </ul>
                   ) : !selected.skippedReason ? (
                     <div className="ssw-result-empty">
-                      <UiIcon icon={File01} size="sm" />
+                      <UiIcon icon={SemIcons.file} size="sm" />
                       <div>
                         <b>{selected.status === 'completed' ? '这一步没有登记文件成果' : selected.status === 'running' ? '正在准备这一步的成果…' : '还没有产出文件'}</b>
                         <p>{selected.status === 'running' ? '运行期间可以继续浏览其它步骤。' : '本步完成后，样图、视频或文档会归档并展示在这里。'}</p>

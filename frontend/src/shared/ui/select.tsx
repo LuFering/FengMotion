@@ -1,7 +1,7 @@
 import * as React from "react"
 import { cn } from "cn"
 import { Select as SelectPrimitive } from "radix-ui"
-import { ChevronDown, Check, ChevronUp } from "@untitledui/icons"
+import { UiIcon, SemIcons } from "@/shared/icons/UiIcon"
 
 function Select({
   ...props
@@ -48,7 +48,7 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDown className="pointer-events-none size-4 text-muted-foreground" />
+        <UiIcon icon={SemIcons.chevronDown} className="pointer-events-none text-muted-foreground" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
@@ -116,7 +116,7 @@ function SelectItem({
     >
       <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <Check className="pointer-events-none" />
+          <UiIcon icon={SemIcons.check} className="pointer-events-none" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -150,8 +150,7 @@ function SelectScrollUpButton({
       )}
       {...props}
     >
-      <ChevronUp
-      />
+      <UiIcon icon={SemIcons.chevronUp} />
     </SelectPrimitive.ScrollUpButton>
   )
 }
@@ -169,8 +168,7 @@ function SelectScrollDownButton({
       )}
       {...props}
     >
-      <ChevronDown
-      />
+      <UiIcon icon={SemIcons.chevronDown} />
     </SelectPrimitive.ScrollDownButton>
   )
 }

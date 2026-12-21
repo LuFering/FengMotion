@@ -36,7 +36,7 @@ test('both film and live reference the playhead frame and attach image + structu
   const cap = read('src/features/workbench/hooks/stage/useFrameCapture.ts')
   assert.match(cap, /live\.capture\(live\.frame\)/)
   assert.match(cap, /media\.currentTime/)
-  assert.match(cap, /capturedPreview\.current = \{ id, image: c\.image, capture: c \}/)
+  assert.match(cap, /capturedPreview\.current = \{ id, image: c\.image, capture: c\b/)
   assert.match(cap, /previewImage: c\.image/)
   assert.match(cap, /capture: meta/)
   const wb = read('src/features/workbench/Workbench.tsx')

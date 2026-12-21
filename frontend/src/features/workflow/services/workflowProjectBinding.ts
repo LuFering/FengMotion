@@ -18,12 +18,45 @@ export class WorkflowProjectApplyError extends Error {
   }
 }
 
+/** 应用在途期间工作流被编辑或保存了更新版本：拒绝写回旧版本。 */
+export const WORKFLOW_APPLY_STALE_MESSAGE = '工作流在应用期间已有更新，未应用旧版本，以免覆盖新修改。请重新应用当前版本。'
+const STALE_ROLLBACK_MESSAGE = '工作流在应用期间已有更新，未回滚本机关联，以免覆盖新修改。请核对后重试。'
+
+/**
+ * 工作流可编辑内容的指纹。
+ *
+ * <p>版本号 / updatedAt 只覆盖已保存的修订；用户在应用在途期间的未保存编辑要靠内容指纹发现。
+ * 这里不包含 projectId / revision / updatedAt / source 字段：应用成功本身会更新这些字段，
+ * 而回滚判断需要区分“用户改了内容”与“应用自己改了关联”。</p>
+ */
+export function workflowEditSignature(workflow: WorkflowDef): string {
+  const drafts = workflow.legacyDrafts
+  const normalizedDrafts = drafts && (drafts.lookdev?.trim() || drafts.filmplan?.trim()) ? drafts : null
+  return JSON.stringify([
+    workflow.id,
+    workflow.name,
+    workflow.description,
+    workflow.nodes,
+    workflow.edges,
+    normalizedDrafts,
+    workflow.sourceStepPositions ?? null,
+  ])
+}
+
+export interface ApplyWorkflowToProjectOptions {
+  /**
+   * 读取编辑器中的最新工作流快照（含未保存修改）；用于发现应用期间的新编辑。
+   * 不提供时按调用开始时的 snapshot 为准。
+   */
+  currentSnapshot?: () => WorkflowDef | null
+}
+
 function sameBinding(a: ProjectWorkflowBinding | null, b: ProjectWorkflowBinding | null): boolean {
   if (a === null || b === null) return a === b
   return a.workflowId === b.workflowId && a.workflowName === b.workflowName && a.skillId === b.skillId && a.integrationRevision === b.integrationRevision
 }
 
-async function restoreLocalAssociation(snapshot: WorkflowDef, onSaved: (saved: WorkflowDef) => void): Promise<void> {
+async function restoreLocalAssociation(snapshot: WorkflowDef, onSaved: (saved: WorkflowDef, applied?: WorkflowDef) => void): Promise<void> {
   const restored = workflowService.saveWorkflow(snapshot.id, {
     name: snapshot.name, description: snapshot.description, projectId: snapshot.projectId,
     nodes: snapshot.nodes, edges: snapshot.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
@@ -32,7 +65,7 @@ async function restoreLocalAssociation(snapshot: WorkflowDef, onSaved: (saved: W
     sourceGraphMode: snapshot.sourceGraphMode ?? null,
   })
   if (!restored) throw new Error('本机工作流关联未能恢复。')
-  onSaved(restored)
+  onSaved(restored, snapshot)
   await flushLocalDocuments()
 }
 
@@ -47,9 +80,31 @@ export async function assertWorkflowProjectBinding(workflow: WorkflowDef, projec
 }
 
 /** 保存到本机并同步后再绑定；选择项目、普通保存与运行都不会调用此入口。 */
-export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: string, onSaved: (saved: WorkflowDef) => void): Promise<{ workflow: WorkflowDef; binding: ProjectWorkflowBinding | null }> {
+export async function applyWorkflowToProject(
+  snapshot: WorkflowDef,
+  projectId: string,
+  onSaved: (saved: WorkflowDef, applied?: WorkflowDef) => void,
+  options: ApplyWorkflowToProjectOptions = {},
+): Promise<{ workflow: WorkflowDef; binding: ProjectWorkflowBinding | null }> {
   if (documentsStatus().error) throw new Error('本机记录存在保存冲突，请先处理后再应用到项目。')
   if (!projectId) throw new Error('请先选择项目。')
+  /* 在任何异步技能查询 / 项目绑定前捕获修订、更新时间与编辑指纹。 */
+  const baseRevision = snapshot.revision
+  const baseUpdatedAt = snapshot.updatedAt
+  const baseEditSignature = workflowEditSignature(snapshot)
+  const readCurrentSnapshot = options.currentSnapshot ?? (() => snapshot)
+  const storedAtStart = workflowService.getWorkflow(snapshot.id)
+  const storedVersionChanged = (stored: WorkflowDef | null) =>
+    !stored || stored.revision !== baseRevision || stored.updatedAt !== baseUpdatedAt
+  const editorChanged = () => {
+    const current = readCurrentSnapshot()
+    return !current || current.id !== snapshot.id || workflowEditSignature(current) !== baseEditSignature
+  }
+  const assertApplyStillCurrent = () => {
+    if (storedAtStart && storedVersionChanged(workflowService.getWorkflow(snapshot.id))) throw new Error(WORKFLOW_APPLY_STALE_MESSAGE)
+    if (editorChanged()) throw new Error(WORKFLOW_APPLY_STALE_MESSAGE)
+  }
+  assertApplyStillCurrent()
   let sourceSkillId = snapshot.sourceSkillId
   let sourceSkillMeta = snapshot.sourceSkillMeta
   let sourceIntegrationRevision = snapshot.sourceIntegrationRevision
@@ -77,16 +132,30 @@ export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: s
     }
   }
   const previousBinding = sourceSkillId ? await workflowService.getProjectBinding(projectId) : null
+  /* 异步查询结束后、写本机前再核对一次：期间已有 B 保存或编辑就作废这次应用。 */
+  assertApplyStillCurrent()
   const saved = workflowService.saveWorkflow(snapshot.id, {
     name: snapshot.name, description: snapshot.description, projectId,
     nodes: sourceGraph.nodes, edges: sourceGraph.edges, legacyDrafts: snapshot.legacyDrafts ?? null,
     sourceSkillId, sourceSkillMeta, sourceIntegrationRevision, sourceGraphMode,
   })
   if (!saved) throw new Error('工作流已不存在，未应用到项目。')
-  onSaved(saved)
+  onSaved(saved, snapshot)
+  const savedRevision = saved.revision
+  const savedUpdatedAt = saved.updatedAt
+  const canRollback = () => {
+    const stored = workflowService.getWorkflow(snapshot.id)
+    if (!stored || stored.revision !== savedRevision || stored.updatedAt !== savedUpdatedAt) return false
+    return !editorChanged()
+  }
+  const assertRollbackSafe = (context: string) => {
+    if (canRollback()) return
+    throw new WorkflowProjectApplyError('not-applied', `${context}；${STALE_ROLLBACK_MESSAGE}`)
+  }
   try {
     await flushLocalDocuments()
   } catch (error) {
+    assertRollbackSafe(`本机保存失败：${error instanceof Error ? error.message : '请重试'}`)
     try { await restoreLocalAssociation(snapshot, onSaved) }
     catch { throw new WorkflowProjectApplyError('not-applied', `本机保存失败；工作流关联未能恢复：${error instanceof Error ? error.message : '请重试'}`) }
     throw new WorkflowProjectApplyError('not-applied', `本机保存失败，未应用到项目：${error instanceof Error ? error.message : '请重试'}`)
@@ -108,6 +177,7 @@ export async function applyWorkflowToProject(snapshot: WorkflowDef, projectId: s
       if (isTarget) {
         binding = current
       } else if (sameBinding(current, previousBinding)) {
+        assertRollbackSafe(`项目绑定失败${putError instanceof Error ? `：${putError.message}` : ''}`)
         try { await restoreLocalAssociation(snapshot, onSaved) }
         catch { throw new WorkflowProjectApplyError('not-applied', '项目绑定没有变更；本机工作流关联恢复失败，请刷新后核对。') }
         throw new WorkflowProjectApplyError('not-applied', `项目绑定失败，未应用到项目：${putError instanceof Error ? putError.message : '请重试'}`)

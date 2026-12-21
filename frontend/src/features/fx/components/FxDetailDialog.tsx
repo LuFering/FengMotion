@@ -1,7 +1,6 @@
 import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { DialogContent } from '@/shared/ui/dialog'
-import { ChevronLeft, ChevronRight, Dataflow04, Star01 } from '@untitledui/icons'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { FX_EXEC_TYPES, type FxTechnique } from '@/features/fx/model/fxTechniques'
 import type { FxLibState } from '@/features/fx/model/fxLibraryStore'
@@ -184,18 +183,18 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
                     <div className="fx-modal-nav" role="group" aria-label="切换技法">
                       <button type="button" className="fx-modal-navbtn" disabled={!prev} onClick={() => prev && openDrawer(prev.id)}
                               aria-label={prev ? `上一条：${prev.name}` : '已是第一条'} title="上一条（←）">
-                        <UiIcon icon={ChevronLeft} size="sm" aria-hidden="true" />
+                        <UiIcon icon={SemIcons.chevronLeft} size="sm" aria-hidden="true" />
                       </button>
                       <span className="fx-modal-count" aria-live="polite">{idx + 1} / {wall.length}</span>
                       <button type="button" className="fx-modal-navbtn" disabled={!next} onClick={() => next && openDrawer(next.id)}
                               aria-label={next ? `下一条：${next.name}` : '已是最后一条'} title="下一条（→）">
-                        <UiIcon icon={ChevronRight} size="sm" aria-hidden="true" />
+                        <UiIcon icon={SemIcons.chevronRight} size="sm" aria-hidden="true" />
                       </button>
                     </div>
                   )}
                   <button type="button" className="fxd-iconbtn" aria-pressed={fav} onClick={() => toggleFavorite(current.id)}
                           aria-label={fav ? '取消收藏' : '收藏'} title={fav ? '已收藏，点击取消' : '收藏'}>
-                    <UiIcon icon={Star01} size="sm" fill={fav ? 'currentColor' : 'none'} aria-hidden="true" />
+                    <UiIcon icon={SemIcons.star} size="sm" fill={fav ? 'currentColor' : 'none'} aria-hidden="true" />
                   </button>
                   {closeButton}
                 </div>
@@ -319,7 +318,7 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
                 {copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制配方'}
               </button>
               <button type="button" className="fx-btn" onClick={() => setWorkflowFor(current)}>
-                <UiIcon icon={Dataflow04} size="sm" aria-hidden="true" />
+                <UiIcon icon={SemIcons.workflow} size="sm" aria-hidden="true" />
                 用于工作流
               </button>
             </footer>

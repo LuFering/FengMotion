@@ -286,7 +286,7 @@ function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, re
     '/errors/bad400': () =>
       nestedError(res, 400, 'validation_error', '修改区域超出画面', { details: { field: 'references[0].bbox' }, requestId: 'req_400' }),
     '/errors/boom500': () =>
-      nestedError(res, 500, 'internal_error', 'java.lang.NullPointerException at /home/lufering/secret/AgentService.java:42', {
+      nestedError(res, 500, 'internal_error', 'java.lang.NullPointerException at /srv/app/internal/AgentService.java:42', {
         requestId: 'req_500',
       }),
     '/errors/notjson': () => {
@@ -1075,11 +1075,11 @@ async function groupErrors(): Promise<void> {
   const leakMsg = userMessageForError(
     new ApiError({
       code: 'internal_error',
-      message: 'java.lang.NullPointerException at /home/lufering/secret/AgentService.java:42',
+      message: 'java.lang.NullPointerException at /srv/app/internal/AgentService.java:42',
       requestId: 'req_500',
     }),
   )
-  check('internal_error 不把堆栈/内部路径抛给用户', !leakMsg.includes('/home') && !leakMsg.includes('.java') && !leakMsg.includes('Exception'), leakMsg)
+  check('internal_error 不把堆栈/内部路径抛给用户', !leakMsg.includes('/srv/app') && !leakMsg.includes('.java') && !leakMsg.includes('Exception'), leakMsg)
   check('internal_error 带请求 ID 便于报障', leakMsg.includes('req_500'), leakMsg)
   eq('ApiError.network 文案', ApiError.network(new Error('x')).message, '连不上本地服务，请确认后端已启动且地址正确。')
   const disconnectMsg = userMessageForError(new ApiError({ code: 'stream_disconnected', message: '' }))

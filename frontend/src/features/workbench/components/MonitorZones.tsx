@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { UiIcon } from '@/shared/icons/UiIcon'
-import { File01 } from '@untitledui/icons'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { getFileURL, getThumbURL } from '@/features/assets/services/assetApiService'
 import { MEDIA_LABEL, type MediaType } from '@/features/assets/model/myAssets'
 import type { AgentReference } from '@/api/studioApi'
@@ -144,7 +143,7 @@ export function MonitorMediaPreview({ item }:
   return (
     <div className="fw-mon-preview">
       {failed || (url === null && item.mediaType !== 'image' && !item.filePath && !item.assetId) ? (
-        <div className="wb-reference-error"><UiIcon icon={File01} size="xl" /><span>素材暂时无法预览</span><button type="button" onClick={() => { setFailed(false); setRetry((value) => value + 1) }}>重新加载</button></div>
+        <div className="wb-reference-error"><UiIcon icon={SemIcons.file} size="xl" /><span>素材暂时无法预览</span><button type="button" onClick={() => { setFailed(false); setRetry((value) => value + 1) }}>重新加载</button></div>
       ) : url === null ? (
         <div className="fw-mon-empty-sub">正在取文件…</div>
       ) : item.mediaType === 'video' ? (

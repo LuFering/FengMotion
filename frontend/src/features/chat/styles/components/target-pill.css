@@ -52,6 +52,7 @@
   cursor: pointer;
 }
 .tp-target-main:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.tp-frame-preview { flex: none; width: 30px; height: 18px; border-radius: 3px; object-fit: cover; }
 .tp-target-icon { flex: none; color: var(--ok); }
 .tp-target[data-historical] .tp-target-icon { color: var(--warn); }
 .tp-target-text {

@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Link04, Target01 } from '@untitledui/icons'
 import '@/features/chat/styles/components/target-pill.css'
 import type { TargetSnapshot } from '@/features/chat/hooks/useDraftStore'
 import { resolveSendPlan, describeSendPlan } from '@/features/chat/model/sendPlan'
-import { formatDuration, formatMediaTime, formatTenthsRange } from '@/shared/lib/time'
+import { formatDuration, formatMediaTime, formatTenths, formatTenthsRange } from '@/shared/lib/time'
 
 export interface TargetSummaryPillProps {
   /** 目标版本号 */
@@ -39,6 +39,7 @@ export interface TargetSummaryPillProps {
   /** 关联素材引用 */
   references?: Array<{ id: string; role: string; label?: string; [key: string]: any }>
   /** 切到最新工程画面核对重新选择 */
+  onLocateFrame?: (id: string) => void
   onViewLead?: () => void
   /** 恢复工程至此历史版本 */
   onRestoreVersion?: (version: number) => void
@@ -79,6 +80,7 @@ export function TargetSummaryPill({
   rangeSpan,
   references = [],
   onViewLead,
+  onLocateFrame,
   onRestoreVersion,
   onRemoveTarget,
   onClearRange,
@@ -95,18 +97,24 @@ export function TargetSummaryPill({
   const wrapRef = useRef<HTMLDivElement>(null)
   /* 详情是浮层：点到外面或按 Esc 就收起，不会一直挡在输入框上 */
   useEffect(() => {
-    if (!expanded) return
+    if (!expanded && !confirmRemoveGlobal) return
     const onDown = (e: PointerEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setExpanded(false)
+      if (!wrapRef.current?.contains(e.target as Node)) { setExpanded(false); setConfirmRemoveGlobal(false) }
     }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setExpanded(false) }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return
+      e.preventDefault()
+      if (confirmRemoveGlobal) setConfirmRemoveGlobal(false)
+      else setExpanded(false)
+      wrapRef.current?.querySelector<HTMLButtonElement>('.tp-target-main')?.focus()
+    }
     document.addEventListener('pointerdown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('pointerdown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [expanded])
+  }, [expanded, confirmRemoveGlobal])
 
   /* 意图与去向一律来自共享判定（{@link resolveSendPlan}），本组件不再自己算。
      历史 bug：组件与发送各写一套判定，显示与实际发送分叉。
@@ -146,6 +154,11 @@ export function TargetSummaryPill({
   const rangeLabel = effectiveRange ? formatTenthsRange(effectiveRange.start, effectiveRange.end) : null
   const effectiveScope = targetSnapshot?.scope ?? scope
   const hasBbox = Boolean(targetSnapshot?.bbox)
+  const frame = !effectiveRange && effectiveScope !== 'project'
+    ? targetSnapshot?.references?.find((ref) => ref.role === 'target' && ref.kind === 'preview' && Number.isFinite(ref.timeSeconds))
+    : undefined
+  const frameTime = frame ? formatTenths(frame.timeSeconds) : null
+  const thumbnail = frame && targetSnapshot?.previewImage?.startsWith('data:image/') ? targetSnapshot.previewImage : null
   const hasVersion = effectiveVersion !== null && effectiveVersion !== undefined
   /* 历史判断必须同时满足：
      1. 目标版本属于**场景序列**（跨序列不能比大小）；
@@ -198,7 +211,7 @@ export function TargetSummaryPill({
         : '整片 · 尚无版本',
     )
   } else {
-    parts.push('当前画面')
+    parts.push(frameTime ?? '当前画面')
   }
 
   if (hasBbox) {
@@ -275,7 +288,7 @@ export function TargetSummaryPill({
     ? `${rangeLabel} · ${formatDuration(effectiveRange.end - effectiveRange.start)}`
     : effectiveScope === 'project'
       ? '整片工程'
-      : '当前画面'
+      : frameTime ?? '当前画面'
 
   return (
     <div className={`wb-target-pill-wrap tp${layoutMode === 'normal' ? ' tp--normal' : ''}`} ref={wrapRef}>
@@ -289,7 +302,8 @@ export function TargetSummaryPill({
             aria-haspopup="dialog"
             onClick={() => setExpanded((v) => !v)}
           >
-            <UiIcon icon={isHistorical ? SemIcons.warning : Target01} size="xs" className="tp-target-icon" />
+            {thumbnail && !isHistorical ? <img className="tp-frame-preview" src={thumbnail} alt="" />
+              : <UiIcon icon={isHistorical ? SemIcons.warning : SemIcons.target} size="xs" className="tp-target-icon" />}
             <span className="tp-target-text" title={effectiveRange ? `${summary}（${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}）` : summary}>
               {summaryLead && <span className="tp-target-lead">{summaryLead}</span>}
               {rangeAt >= 0 && <span className="tp-target-range">{rangeLabel}</span>}
@@ -334,7 +348,7 @@ export function TargetSummaryPill({
               <div className="tp-warn-actions">
                 {onViewLead && (
                   <button type="button" className="tp-btn tp-btn--primary" onClick={() => { onViewLead(); setExpanded(false) }}>
-                    <UiIcon icon={Link04} size="xs" /> 查看最新版画面
+                    <UiIcon icon={SemIcons.link} size="xs" /> 查看最新版画面
                   </button>
                 )}
                 {onRestoreVersion && effectiveVersion !== null && (
@@ -355,7 +369,11 @@ export function TargetSummaryPill({
             )}
             <div className="tp-row">
               <dt>{rangeRowLabel}</dt>
-              <dd className="num">{rangeText}</dd>
+              <dd className="num">{frame && onLocateFrame
+                ? <Button type="button" size="sm" variant="ghost" className="tp-link" onClick={() => { onLocateFrame(frame.id); setExpanded(false) }}>
+                    定位到 {rangeText}
+                  </Button>
+                : rangeText}</dd>
             </div>
             {hasBbox && (
               <div className="tp-row">

@@ -19,13 +19,64 @@ export interface LiveCaptureSource {
   capture: (atFrame?: number) => Promise<LiveCaptureResult>
 }
 
+/** 截帧请求的上下文令牌：绑定项目、会话、预览画面、模式与单调递增的 targetEpoch（#06）。 */
+export interface FrameCaptureToken {
+  projectId: string
+  sessionId: string | null
+  visualId: string
+  mode: 'live' | 'film'
+  targetEpoch: number
+}
+
+/** 仅当项目、会话、画面、模式与 targetEpoch 全部一致时，异步截帧结果才允许写回当前工作台状态。 */
+export function isFrameCaptureTokenCurrent(
+  started: FrameCaptureToken | null,
+  current: FrameCaptureToken | null,
+): boolean {
+  if (!started || !current) return false
+  return (
+    started.projectId === current.projectId &&
+    started.sessionId === current.sessionId &&
+    started.visualId === current.visualId &&
+    started.mode === current.mode &&
+    started.targetEpoch === current.targetEpoch
+  )
+}
+
+/**
+ * 纯函数封装的单调上下文守卫执行器：在异步截帧结算时核对会话与 targetEpoch，
+ * 若期间发生切会话、切目标或清空目标，则直接丢弃过期结果，绝不覆盖新会话/新目标。
+ */
+export async function runGuardedFrameCapture<T>(args: {
+  readToken: () => FrameCaptureToken | null
+  capture: () => Promise<T | null>
+  onApply: (result: T, token: FrameCaptureToken) => void
+  onStale?: (started: FrameCaptureToken, current: FrameCaptureToken | null) => void
+}): Promise<T | null> {
+  const started = args.readToken()
+  if (!started) return null
+  const result = await args.capture()
+  if (!result) return null
+  const current = args.readToken()
+  if (!isFrameCaptureTokenCurrent(started, current)) {
+    args.onStale?.(started, current)
+    return null
+  }
+  args.onApply(result, started)
+  return result
+}
+
 export interface UseFrameCaptureArgs {
   viewedPreview: StageVisual | null
   previewMediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>
   /** 正在显示实时画面时给；成片模式为 null */
   live: LiveCaptureSource | null
+  /** 当前绑定的会话 ID（#06：防跨会话串写） */
+  sessionId?: string | null
+  /** 单调递增的目标代际（切会话 / 切目标 / 清空目标均递增，#06） */
+  targetEpochRef?: React.RefObject<number>
   aiModifyTargetCapability: CapabilityResult
-  capturedPreview: React.RefObject<{ id: string; image: string; capture?: FrameCapture } | null>
+  capturedPreview: React.RefObject<{ id: string; image: string; capture?: FrameCapture; sessionId?: string | null; targetEpoch?: number } | null>
   setTargetReference: (ref: AgentReference) => void
   sessionDraft: { draft: SessionDraft; updateDraft: (patch: Partial<SessionDraft>) => unknown }
   references: AgentReference[]
@@ -78,56 +129,104 @@ async function captureFilm(media: HTMLVideoElement | HTMLImageElement): Promise<
  * <p>截不到图就不挂目标、如实提示：带一个没有图的帧目标，发送层只会把它拦下或退化成整片修改。</p>
  */
 export function useFrameCapture(args: UseFrameCaptureArgs) {
-  const { viewedPreview, previewMediaRef, live, aiModifyTargetCapability, capturedPreview, setTargetReference, sessionDraft, references, previewSource, projectVersion, stageLead, setPreviewLocation, setNotice, focusFeedback } = args
+  const { viewedPreview, previewMediaRef, live, sessionId = null, targetEpochRef, aiModifyTargetCapability, capturedPreview, setTargetReference, sessionDraft, references, previewSource, projectVersion, stageLead, setPreviewLocation, setNotice, focusFeedback } = args
   const [busy, setBusy] = useState(false)
-  const captureContext = viewedPreview ? `${previewSource(viewedPreview).projectId}:${viewedPreview.id}:${live ? 'live' : 'film'}` : null
-  const latestContext = useRef(captureContext)
-  latestContext.current = captureContext
+  const captureSeqRef = useRef(0)
+  const inFlightTokenRef = useRef<FrameCaptureToken | null>(null)
+  const latestBaseRef = useRef<{ projectId: string; sessionId: string | null; visualId: string; mode: 'live' | 'film' } | null>(null)
+  latestBaseRef.current = viewedPreview
+    ? {
+        projectId: previewSource(viewedPreview).projectId,
+        sessionId: sessionId ?? null,
+        visualId: viewedPreview.id,
+        mode: live ? 'live' : 'film',
+      }
+    : null
+
+  const readCurrentToken = useCallback((): FrameCaptureToken | null => {
+    const base = latestBaseRef.current
+    if (!base) return null
+    return {
+      ...base,
+      targetEpoch: targetEpochRef?.current ?? 0,
+    }
+  }, [targetEpochRef])
 
   const capture = useCallback(async (rect?: NormRectLike | null): Promise<FrameCapture | null> => {
     if (!viewedPreview) return null
     if (!aiModifyTargetCapability.allowed) { setNotice(aiModifyTargetCapability.reason || '当前画面无法作为修改目标'); return null }
-    if (busy) return null
+    const startedToken = readCurrentToken()
+    if (!startedToken) return null
+    /* 仅拦截「同一上下文内」重复点按；若旧截帧属于已切走的会话或旧 targetEpoch，放行新截帧并让旧结果自动作废 */
+    if (busy && isFrameCaptureTokenCurrent(inFlightTokenRef.current, startedToken)) return null
+    const seq = ++captureSeqRef.current
+    inFlightTokenRef.current = startedToken
     setBusy(true)
     try {
-      let result: FrameCapture
-      if (live) {
-        live.pause()
-        const r = await live.capture(live.frame)
-        if (!r.ok) { setNotice(`没截到实时画面：${r.message}`); return null }
-        result = buildFrameCapture({ source: 'live', seconds: r.frame / (live.fps || 30), frameWidth: r.width, frameHeight: r.height, image: r.image, rect })
-      } else {
-        const media = previewMediaRef.current
-        if (!media) { setNotice('预览尚未加载，暂时无法引用当前位置。'); return null }
-        let shot: Awaited<ReturnType<typeof captureFilm>>
-        try { shot = await captureFilm(media) } catch (error) {
-          setNotice(`无法提取当前画面：${error instanceof Error ? error.message : String(error)}`)
-          return null
-        }
-        result = buildFrameCapture({ source: 'film', seconds: shot.seconds, frameWidth: shot.width, frameHeight: shot.height, image: shot.image, rect })
-      }
-      if (latestContext.current !== captureContext) {
-        setNotice('取帧时画面已切换，请在当前画面重新引用。')
-        return null
-      }
-      attach(result)
-      return result
+      return await runGuardedFrameCapture<FrameCapture>({
+        readToken: readCurrentToken,
+        capture: async () => {
+          if (live) {
+            live.pause()
+            const r = await live.capture(live.frame)
+            if (!r.ok) {
+              if (isFrameCaptureTokenCurrent(startedToken, readCurrentToken())) {
+                setNotice(`没截到实时画面：${r.message}`)
+              }
+              return null
+            }
+            return buildFrameCapture({ source: 'live', seconds: r.frame / (live.fps || 30), frameWidth: r.width, frameHeight: r.height, image: r.image, rect })
+          }
+          const media = previewMediaRef.current
+          if (!media) {
+            if (isFrameCaptureTokenCurrent(startedToken, readCurrentToken())) {
+              setNotice('预览尚未加载，暂时无法引用当前位置。')
+            }
+            return null
+          }
+          let shot: Awaited<ReturnType<typeof captureFilm>>
+          try {
+            shot = await captureFilm(media)
+          } catch (error) {
+            if (isFrameCaptureTokenCurrent(startedToken, readCurrentToken())) {
+              setNotice(`无法提取当前画面：${error instanceof Error ? error.message : String(error)}`)
+            }
+            return null
+          }
+          return buildFrameCapture({ source: 'film', seconds: shot.seconds, frameWidth: shot.width, frameHeight: shot.height, image: shot.image, rect })
+        },
+        onApply: (result, token) => {
+          if (seq !== captureSeqRef.current) return
+          attach(result, token)
+        },
+        onStale: (started, current) => {
+          /* 仅在同一会话、未换目标但画面本身切换时提示；切会话或用户已重选/清空目标时静默丢弃，不打扰新上下文 */
+          if (current && current.sessionId === started.sessionId && current.targetEpoch === started.targetEpoch && current.visualId !== started.visualId) {
+            setNotice('取帧时画面已切换，请在当前画面重新引用。')
+          }
+        },
+      })
     } catch (error) {
-      setNotice(`没有取得画面：${error instanceof Error ? error.message : String(error)}`)
+      if (isFrameCaptureTokenCurrent(startedToken, readCurrentToken())) {
+        setNotice(`没有取得画面：${error instanceof Error ? error.message : String(error)}`)
+      }
       return null
     } finally {
-      setBusy(false)
+      if (seq === captureSeqRef.current) {
+        inFlightTokenRef.current = null
+        setBusy(false)
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewedPreview, aiModifyTargetCapability, busy, live, previewMediaRef, references, sessionDraft.draft, captureContext])
+  }, [viewedPreview, aiModifyTargetCapability, busy, live, previewMediaRef, references, sessionDraft.draft, readCurrentToken])
 
   /** 挂成本轮修改目标：id 同时写进 capturedPreview，发送层的评估器按 id 认图 */
-  const attach = (c: FrameCapture) => {
+  const attach = (c: FrameCapture, token: FrameCaptureToken) => {
     if (!viewedPreview) return
     const seconds = c.atMs / 1000
     const bbox = c.region ? toNormRegion(c.region, c.frameWidth, c.frameHeight) : undefined
     const id = `preview:${viewedPreview.id}:${c.source}:${c.atMs}:${c.region ? `${c.region.x},${c.region.y},${c.region.width},${c.region.height}` : ''}`
-    capturedPreview.current = { id, image: c.image, capture: c }
+    capturedPreview.current = { id, image: c.image, capture: c, sessionId: token.sessionId, targetEpoch: token.targetEpoch }
     rememberFrameCapture(id, c)
     setPreviewLocation({ visualId: viewedPreview.id, timeSeconds: seconds, bbox })
     /* 名称用版本号（v3），不用原始文件名 */

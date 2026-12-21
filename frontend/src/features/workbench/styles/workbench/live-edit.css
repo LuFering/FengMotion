@@ -437,10 +437,10 @@
 }
 #pane-flow .lve-link:hover { color: var(--acc-tx); }
 
-/* 触感主题：浮层用硬阴影（§5 / §10） */
+/* 触感主题：Warm Folio 柔纸浮层阴影 */
 html[data-theme="tactile"] #pane-flow .lve-bar,
 html[data-theme="tactile"] #pane-flow .lve-drawer,
-html[data-theme="tactile"] #pane-flow .lve-msg { border: 2px solid #22231f; box-shadow: 5px 5px 0 rgba(34, 35, 31, .85); backdrop-filter: none; }
+html[data-theme="tactile"] #pane-flow .lve-msg { border: 1px solid var(--line2); box-shadow: var(--fm-shadow-float); backdrop-filter: none; }
 
 @media (prefers-reduced-motion: reduce) {
   #pane-flow .lve,

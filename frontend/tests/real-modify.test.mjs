@@ -43,7 +43,7 @@ function makeArgs(over = {}) {
   const args = {
     buildRequest: (prompt, kind, constraints) => ({ kind, prompt, scope: 'project', sceneIds: [], references: [], constraints }),
     capturedPreview: { current: null },
-    chat: { appendMessage: spy() },
+    chat: { appendMessage: spy(), removeMessage: spy() },
     constraints: { preserveCamera: false, preserveCaptions: false, limitToSelection: false, reuseExistingComponents: false },
     correctionAttempt: { current: null },
     currentSceneState: null,

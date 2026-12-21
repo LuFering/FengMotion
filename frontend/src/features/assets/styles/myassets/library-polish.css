@@ -9,6 +9,11 @@
   --check-a: #5d6067;
   --check-b: #666970;
 }
+/* Warm Folio 触感：覆盖 library.css 旧版荧光黄主操作色，统一走主题森林绿强调与高对比白字 */
+html[data-theme='tactile'] .mya.mya-library {
+  --action-fill: var(--acc);
+  --action-hover: var(--acc-d, var(--acc));
+}
 /* 浅色主题换浅中灰（打磨方案 §3.8）：深灰格在浅页面上像一块补丁；再浅白色图形又看不见，取中间 */
 html[data-theme='light'] .mya.mya-library { --check-a: #b9bcc5; --check-b: #c4c7cf; }
 /* 浅色主题：卡片内侧高光换成深色一圈，浅底上才有边 */
@@ -32,7 +37,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   align-items: center;
   gap: 10px 16px;
   padding: 14px 20px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--fm-divider, var(--line));
 }
 .mya-library .mya-browser-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
 .mya-library .mya-browser-title h2 {
@@ -246,7 +251,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
   display: flex; flex-direction: column; min-width: 196px; padding: 5px;
   border: 1px solid var(--line2); border-radius: 10px;
-  background: var(--raised); box-shadow: var(--shadow-mid);
+  background: var(--raised); box-shadow: var(--fm-shadow-float);
 }
 .mya-library .mya-menu button {
   display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px;
@@ -258,7 +263,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library .mya-menu button:disabled { color: var(--tx3); opacity: 1; }
 .mya-library .mya-menu .ui-icon { width: 15px; height: 15px; color: var(--tx2); }
 .mya-library .mya-menu button:disabled .ui-icon { color: var(--tx3); }
-.mya-library .mya-menu-sep { height: 1px; margin: 5px 6px; background: var(--line); }
+.mya-library .mya-menu-sep { height: 1px; margin: 5px 6px; background: var(--fm-divider, var(--line)); }
 .mya-library .mya-menu .mya-menu-danger,
 .mya-library .mya-menu .mya-menu-danger .ui-icon { color: var(--danger); }
 
@@ -329,7 +334,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   width: 248px; max-height: min(460px, 68dvh);
   display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid var(--line2); border-radius: 12px;
-  background: var(--raised); box-shadow: var(--shadow-mid);
+  background: var(--raised); box-shadow: var(--fm-shadow-float);
 }
 .mya-library.mya-v2 .mya-org-popover .mya-org {
   width: 100%; max-height: inherit; border-right: 0; background: transparent;
@@ -487,7 +492,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 }
 .mya-library.mya-v2 .mya-card:hover .mya-thumb {
   transform: translateY(-2px);
-  box-shadow: var(--shadow-mid);
+  box-shadow: var(--fm-shadow-card);
 }
 .mya-library.mya-v2 .mya-card[data-on] .mya-thumb,
 .mya-library.mya-v2 .mya-card[data-picked] .mya-thumb {

@@ -3,6 +3,7 @@ import { MenuSelect } from '@/shared/components/MenuSelect'
 import { Button } from '@/shared/ui/button'
 import { HOME_KEY, homeSkillChoiceKey, refreshProjectSkill, refreshSkills, setActiveHomeChoiceKey, skillPickerModel, useEnabledSkills, useProjectSkillChoice, useSkillChoice, useSkillsLoadError } from '@/features/skills/model/skillChoice'
 import '@/features/skills/styles/skill-picker.css'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 
 /**
  * 输入框旁的技能选择：「沿用：xxx」（项目已选用的技能，默认）/「自动」/ 指定某个技能 / 不用技能。
@@ -39,7 +40,7 @@ export function SkillPicker({ choiceKey, projectId, disabled }: { choiceKey: str
   return (
     <span className="fm-skill-picker-wrap">
       <MenuSelect quiet label="" alwaysShowValue
-                  icon={<svg className="fm-skill-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" /><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" /></svg>}
+                  icon={<UiIcon className="fm-skill-ic" icon={SemIcons.aiSpark} size="sm" />}
                   className="fm-skill-picker" ariaLabel="本轮技能"
                   title={kept?.readError || kept?.unavailableReason || choiceError || '沿用：继续按本项目已选用的技能做；自动：按需求选择内置制作技能或导入的技能'}
                   disabled={disabled} value={displayModel.value} allValue={neutralValue}

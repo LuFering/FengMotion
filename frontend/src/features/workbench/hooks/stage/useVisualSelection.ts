@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useState, useRef, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { WORKBENCH_ARTIFACTS } from '@/features/workbench/model/workbenchArtifacts'
 import { ACTIVE_DURATION, FILM_FPS } from '@/demo/timeline'
 import type { MonitorProblem, MonitorVisualItem } from '@/features/workbench/components/MonitorZones'
@@ -40,11 +40,9 @@ export interface UseVisualSelectionArgs {
 
 /**
  * 监看区正在看的画面：按项目维护画面选择，换画面时撤下旧画面的框选与时间引用；
- * 派生版本状态、渲染元信息与监看区问题清单，另管项目切换菜单的开合。
+ * 派生版本状态、渲染元信息与监看区问题清单。
  */
 export function useVisualSelection({ capturedPreview, catalog, outline, projectId, projectVersion, references, regionStart, sceneVersions, selectedArtifactId, sessionDraft, setNotice, setPreviewDuration, setPreviewFailed, setPreviewLocation, setPreviewReady, setReferences, setRegionMode, setRegionRect, stage, stageLead, workflowsSnapshot }: UseVisualSelectionArgs) {
-  const [switchOpen, setSwitchOpen] = useState(false)
-  const switchRef = useRef<HTMLDivElement | null>(null)
   const selectedArtifact = useMemo(() => WORKBENCH_ARTIFACTS.find((a) => a.id === selectedArtifactId) ?? null, [selectedArtifactId])
   const totalFrames = Math.round(ACTIVE_DURATION * FILM_FPS)
 
@@ -168,5 +166,5 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
     const height = dim(output?.height)
     return { fps, sourceHash, width, height }
   }, [sceneVersions.versions, viewedPreview?.origin, viewedPreview?.revision])
-  return { sceneFilmMeta, viewedPreview, viewedStanding, projectName, totalFrames, switchOpen, switchRef, setSwitchOpen, setSelectedVisual, setSelectedStageVisual, selectedArtifact, selectedVisual, monitorProblems }
+  return { sceneFilmMeta, viewedPreview, viewedStanding, projectName, totalFrames, setSelectedVisual, setSelectedStageVisual, selectedArtifact, selectedVisual, monitorProblems }
 }

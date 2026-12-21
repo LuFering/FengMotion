@@ -16,6 +16,41 @@ export interface UseRefCatalogLoadArgs {
   setVideos: React.Dispatch<React.SetStateAction<ServerVideo[]>>
 }
 
+export type RefCollectionItem = { id: string; name: string; note: string; segmentIds: string[] }
+
+export function normalizeRefCatalogPayload(
+  vs: unknown,
+  segs: unknown,
+  prefs: { favorites?: unknown; recent?: unknown } | null | undefined,
+  colls: unknown,
+): {
+  videos: ServerVideo[]
+  segments: LocalSegment[]
+  collections: RefCollectionItem[]
+  stored: StoredLibrary
+} {
+  const safeVs = Array.isArray(vs) ? (vs as ServerVideo[]) : []
+  const safeSegs = Array.isArray(segs) ? (segs as LocalSegment[]) : []
+  const safeColls: RefCollectionItem[] = Array.isArray(colls)
+    ? (colls as Array<{ id: string; name: string; note: string; segmentIds?: unknown }>).map((c) => ({
+        ...c,
+        segmentIds: Array.isArray(c?.segmentIds) ? [...c.segmentIds] : [],
+      }))
+    : []
+  const safeFavs = Array.isArray(prefs?.favorites) ? (prefs.favorites as string[]) : []
+  const safeRecent = Array.isArray(prefs?.recent) ? (prefs.recent as string[]) : []
+  return {
+    videos: safeVs,
+    segments: safeSegs,
+    collections: safeColls,
+    stored: {
+      favorites: safeFavs,
+      recent: safeRecent,
+      memberships: Object.fromEntries(safeColls.map((c) => [c.id, [...c.segmentIds]])),
+    },
+  }
+}
+
 /** 进入参考片库时从服务端载入目录数据并设定默认选中项，同时维护加载中与读取失败状态。 */
 export function useRefCatalogLoad({ setCatalogError, setCatalogLoading, setCollId, setCollections, setFilmId, setSegmentId, setSegments, setStored, setVideos }: UseRefCatalogLoadArgs) {
   const [attempt, setAttempt] = useState(0)
@@ -35,25 +70,23 @@ export function useRefCatalogLoad({ setCatalogError, setCatalogLoading, setCollI
           listCollections(),
         ])
         if (!alive) return
-        setVideos(vs)
-        setSegments(segs)
-        setCollections(colls)
-        setStored({
-          favorites: prefs.favorites,
-          recent: prefs.recent,
-          memberships: Object.fromEntries(colls.map((c) => [c.id, [...c.segmentIds]])),
-        })
+        const { videos: safeVs, segments: safeSegs, collections: safeColls, stored } = normalizeRefCatalogPayload(vs, segs, prefs, colls)
+        setVideos(safeVs)
+        setSegments(safeSegs)
+        setCollections(safeColls)
+        setStored(stored)
         // 默认选中第一条视频与它的第一个片段
-        const firstVideo = vs[0]
+        const firstVideo = safeVs[0]
         if (firstVideo) {
           setFilmId(firstVideo.id)
-          const firstSeg = segs.find((sg) => sg.videoId === firstVideo.id)
+          const firstSeg = safeSegs.find((sg) => sg.videoId === firstVideo.id)
           if (firstSeg) setSegmentId(firstSeg.id)
         }
-        if (colls[0]) setCollId(colls[0].id)
+        if (safeColls[0]) setCollId(safeColls[0].id)
         setCatalogError(null)
       } catch (error) {
         if (!alive) return
+        // 重试/刷新失败时保留已加载的目录数据，仅上报错误，不清空旧列表
         setCatalogError(error instanceof Error && error.message ? error.message : '读取参考片库失败')
       } finally {
         if (alive) setCatalogLoading(false)

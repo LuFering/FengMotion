@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { briefFormats, type BriefFormat } from '../model/briefFormat'
 import type { StageState } from '@/features/workbench/model/stageVisual'
 import type { ActiveCreationLiveActivity } from '@/features/workbench/hooks/stage/useActiveCreation'
 import { creationPhaseLabel } from '@/features/chat/model/creationTurn'
 import { Button } from '@/shared/ui/button'
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import type { AwaitingSketch } from '@/features/workbench/hooks/stage/useAwaitingSketch'
 
 export interface ProgressFrameGalleryItem {
@@ -53,7 +55,9 @@ function formatElapsed(startedAt: number | null | undefined, nowMs: number): str
  * 制作中有过程画面时铺满展示并附胶片切换条；尚未出图时实时显示 Agent 的当前动作、步数、耗时与最新阶段说明，
  * 避免制作期间画面区完全静止。
  */
-export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressFrames, liveActivity, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection }: {
+export function MonitorStageEmpty({ framing, projectName, stage, realRunning, progressFrame, progressFrames, liveActivity, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection }: {
+  framing?: FramingOptions
+  projectName: string
   stage: StageState
   /** 真实任务在跑（与工作流演示状态分开）：驱动画面与标题 */
   realRunning?: boolean
@@ -132,10 +136,12 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
     : waiting ? '等待你补充制作要求'
       : stage.lastRunStatus === 'failed' ? '制作遇到了问题'
         : stage.lastRunStatus === 'cancelled' ? '已暂停这次制作'
-          : '等待第一份画面'
+          : projectName
+  const starting = !running && !waiting && stage.lastRunStatus !== 'failed' && stage.lastRunStatus !== 'cancelled'
+  if (starting && framing) return <FramingPreview key={framing.key} framing={framing} projectName={projectName} onWrite={onOtherDirection} />
   return (
     <div className="wb-preflight wb-studio-preflight" aria-live="polite">
-      <div className="wb-waiting-stage">
+      <div className="wb-waiting-stage" data-starting={starting || undefined}>
         {running && realRunning ? (
           <div className="wb-waiting-state">
             <span className="is-running wb-live-dot" aria-hidden="true" />
@@ -143,6 +149,10 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
           </div>
         ) : null}
         <div className="wb-waiting-content flex flex-col items-center justify-center">
+          {starting && <div className="wb-first-frame" aria-hidden="true">
+            <UiIcon icon={SemIcons.film} size="md" />等待首版画面
+          </div>}
+          {!starting && !running && <span className="wb-waiting-symbol" aria-hidden="true"><UiIcon icon={SemIcons.film} size="xl" /></span>}
           <h2 className="text-base font-medium text-[var(--tx2)]">{title}</h2>
           {running && realRunning && liveActivity?.latestNarration ? (
             <p className="wb-live-narration">{liveActivity.latestNarration}</p>
@@ -156,8 +166,13 @@ export function MonitorStageEmpty({ stage, realRunning, progressFrame, progressF
                 ? '在对话中查看失败原因，调整要求后重试。'
                 : stage.lastRunStatus === 'cancelled'
                 ? '在对话中查看已保留的制作过程，再决定如何继续。'
-                : '在对话中提出制作要求。'}
+                : '写下制作要求，生成后就能在这里预览和剪辑。'}
             </p>
+          )}
+          {!running && onOtherDirection && (
+            <Button className="wb-start-brief" size="sm" onClick={onOtherDirection}>
+              <UiIcon icon={SemIcons.edit} size="sm" />{waiting ? '补充制作要求' : '填写制作要求'}
+            </Button>
           )}
           {running && realRunning && toolHint ? (
             <code className="wb-live-tool-hint" title={toolHint}>{liveActivity?.activeToolName}: {toolHint}</code>
@@ -215,6 +230,56 @@ function ProgressFrameStage({ frame, frames, liveBadge }: {
             })}
           </div>
         ) : null}
+      </div>
+    </div>
+  )
+}
+
+
+export interface FramingOptions {
+  key: string
+  selected?: BriefFormat
+  onApply: (format: BriefFormat) => void
+}
+
+/** 新项目构图参考。仅显式加入草稿时写入画幅，切换预览不改变项目。 */
+function FramingPreview({ framing, projectName, onWrite }: { framing: FramingOptions; projectName: string; onWrite?: () => void }) {
+  const [format, setFormat] = useState<BriefFormat>(framing.selected ?? briefFormats[0])
+  const [guides, setGuides] = useState(true)
+  const applied = framing.selected === format
+  const ratio = format.width / format.height
+  return (
+    <div className="wb-framing">
+      <div className="wb-framing-header">
+        <span><UiIcon icon={SemIcons.film} size="sm" />画幅预览</span>
+        <Button type="button" variant="ghost" size="xs" aria-pressed={guides} onClick={() => setGuides(!guides)}>
+          <UiIcon icon={SemIcons.grid} size="sm" />构图线
+        </Button>
+      </div>
+      <div className="wb-framing-space">
+        <div className="wb-framing-paper" data-guides={guides || undefined}
+          style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}>
+          <h2 title={projectName}>{projectName}</h2>
+          <span>{format.ratio}</span>
+        </div>
+      </div>
+      <div className="wb-framing-tools">
+        <div className="wb-framing-formats" role="group" aria-label="预览画幅">
+          {briefFormats.map(option => (
+            <Button type="button" key={option.ratio} size="sm" variant="ghost" aria-pressed={format === option}
+              onClick={() => setFormat(option)}>
+              <i aria-hidden="true" style={{ aspectRatio: option.width / option.height }} />
+              {option.label} <span>{option.ratio}</span>
+            </Button>
+          ))}
+        </div>
+        <Button type="button" className="wb-apply-format" variant="ghost" size="sm" onClick={() => framing.onApply(format)} disabled={applied}>
+          <UiIcon icon={applied ? SemIcons.check : SemIcons.plus} size="sm" />
+          {applied ? '已加入草稿' : framing.selected ? '更新草稿画幅' : '将画幅加入草稿'}
+        </Button>
+        {onWrite && <Button type="button" variant="ghost" size="sm" className="wb-write-brief" onClick={onWrite}>
+          <UiIcon icon={SemIcons.edit} size="sm" />填写制作要求
+        </Button>}
       </div>
     </div>
   )

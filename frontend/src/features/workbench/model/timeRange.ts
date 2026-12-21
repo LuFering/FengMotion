@@ -87,6 +87,16 @@ function timecodeToSeconds(token: string): number | null {
   return Number.isFinite(seconds) ? seconds : null
 }
 
+/** 播控定位接受秒、分:秒和时:分:秒。只允许末段带小数，避免把输错的秒数进位。 */
+export function parsePlaybackTime(text: string, duration: number): number | null {
+  const token = text.trim().replaceAll('：', ':')
+  if (!Number.isFinite(duration) || duration <= 0 || !/^(?:\d+:)?(?:[0-5]?\d:)?[0-9]+(?:\.\d+)?$/.test(token)) return null
+  const parts = token.split(':')
+  if (parts.length > 1 && Number(parts.at(-1)) >= 60) return null
+  const time = timecodeToSeconds(token)
+  return time !== null && time <= duration ? time : null
+}
+
 /**
  * 从用户输入里解析时间段。
  *

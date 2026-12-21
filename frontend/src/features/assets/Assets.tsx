@@ -13,7 +13,7 @@ import './styles/myassets/library-polish.css'
 import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
 import type { ViewId } from '@/shared/navigation/views'
 import { type NodeId, type ProjectOption, type TreeEntry, nodeLabel } from '@/features/assets/model/assetTree'
-import { useAssetActions } from '@/features/assets/hooks/useAssetActions'
+import { summarizeBatchSelection, useAssetActions } from '@/features/assets/hooks/useAssetActions'
 import { useAssetImport } from '@/features/assets/hooks/useAssetImport'
 import { useAssetMigration } from '@/features/assets/hooks/useAssetMigration'
 import { useAssetCollections } from '@/features/assets/hooks/useAssetCollections'
@@ -186,6 +186,9 @@ export function Assets({
     visible.length > 0 && visible.every((a) => selected.has(a.id))
   const selectedIds = [...selected]
   const selectedRefAssets = assets.filter((a) => selected.has(a.id) && a.refs.length > 0)
+  /* 批量删除前先算清楚：选择集里有几项被当前文件夹 / 筛选 / 搜索藏住了（#22） */
+  const batch = summarizeBatchSelection(selected, new Set(visible.map((a) => a.id)))
+  const batchHidden = batch.hiddenCount > 0
 
   const closeDock = () => {
     setDockPop(null)
@@ -513,6 +516,12 @@ export function Assets({
                 </button>
                 {dockPop === 'delete' && (
                   <div className="mya-dock-pop mya-dock-del-pop" role="alert">
+                    {/* #22：有选择项被当前筛选藏住时必须说出来，并提供只删可见项的安全出口 */}
+                    {batchHidden && (
+                      <p className="mya-dock-del-hidden" data-warn="true">
+                        已选 {batch.total} 项（其中 {batch.hiddenCount} 项因当前筛选未显示）。
+                      </p>
+                    )}
                     {selectedRefAssets.length > 0 ? (
                       <p>
                         其中 {selectedRefAssets.length} 项仍被引用（如「{selectedRefAssets[0].name}」），服务端会保留被引用项，仅删除未引用项。
@@ -524,6 +533,17 @@ export function Assets({
                       <button type="button" onClick={() => setDockPop(null)}>
                         取消
                       </button>
+                      {batchHidden && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDockPop(null)
+                            doDelete(batch.visibleSelected, true)
+                          }}
+                        >
+                          仅删除可见的 {batch.visibleCount} 项
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="mya-danger-fill"
@@ -532,7 +552,7 @@ export function Assets({
                           doDelete(selectedIds, true)
                         }}
                       >
-                        确认删除
+                        {batchHidden ? `确认删除全部 ${batch.total} 项` : '确认删除'}
                       </button>
                     </div>
                   </div>

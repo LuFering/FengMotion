@@ -232,6 +232,37 @@ export async function updateAsset(id: string, patch: Partial<MyAsset>): Promise<
   return updated ? toMyAsset(updated) : null
 }
 
+/** 收藏标记在 tags 里的字面量（与视图层 `MyAsset.tags` 约定一致）。 */
+export const FAVORITE_TAG = '★'
+
+/**
+ * 在一组标签上做收藏的增量变化（纯函数）：只增删 `★`，其余标签原样保留。
+ *
+ * <p>导出供回归测试：无论传入什么，输出与输入的差异必须只有「多一个 ★」或「少一个 ★」。</p>
+ */
+export function applyFavoriteDelta(tags: readonly string[], favorited: boolean): string[] {
+  const others = tags.filter((t) => t !== FAVORITE_TAG)
+  return favorited ? [...others, FAVORITE_TAG] : others
+}
+
+/**
+ * 切换收藏（#11）：**先读新鲜记录，再在其 tags 上做增量**，然后带它的 etag 提交。
+ *
+ * <p>不能拿本地快照的 `tags` 整体覆盖：另一个窗口刚加的标签会被这次 PUT 抹掉。
+ * 服务端 `tags` 字段是整体替换语义，所以「增量」只能在客户端算 —— 基于刚 GET 到的最新值
+ * 只增 / 删一个 `★`，再带上它的 etag；若在这中间又有人改了，etag 不匹配会被拒绝，而不是静默覆盖。</p>
+ *
+ * @param prefer 显式指定目标状态；不传则按服务端当前值取反。
+ */
+export async function toggleAssetFavorite(id: string, prefer?: boolean): Promise<MyAsset | null> {
+  const api = studioHttpApi().assets
+  const fresh = await api.get(id)
+  const favorited = prefer ?? !fresh.tags.includes(FAVORITE_TAG)
+  const tags = applyFavoriteDelta(fresh.tags, favorited)
+  const updated = await api.update(id, { tags } as AssetUpdateRequest, fresh.etag)
+  return updated ? toMyAsset(updated) : null
+}
+
 /** 批量移动文件夹或增删标签：优先调服务端 `/assets/batch-update`，返回更新成功的素材与失败原因。 */
 export async function batchUpdateAssets(
   ids: string[],

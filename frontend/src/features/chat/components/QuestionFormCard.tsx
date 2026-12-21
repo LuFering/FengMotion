@@ -17,8 +17,7 @@
  * 看不出「单选还是多选」。整行 + 选择框把这三件事一起解决。
  */
 import { useMemo, useState } from 'react'
-import { UiIcon } from '@/shared/icons/UiIcon'
-import { Send01 } from '@untitledui/icons'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { formatFormAnswers as formatAnswersFor, parseFormAnswers, type QuestionForm } from '@/features/chat/model/questionForm'
 import '@/features/chat/styles/components/question-form.css'
 
@@ -174,7 +173,7 @@ export function QuestionFormCard({
           title={missing.length > 0 ? `还差 ${missing.length} 项必填` : undefined}
         >
           {submitLabel ? submitLabel(form) : (form.submitLabel ?? '提交')}
-          <UiIcon icon={Send01} size="xs" aria-hidden="true" />
+          <UiIcon icon={SemIcons.send} size="xs" />
         </button>
         {interactive && (
           <button

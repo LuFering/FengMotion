@@ -1,6 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import type { HtmlElementInfo, SceneDocument } from '@/features/scene-editor/model/types'
 import { resolveDocument } from '@/features/scene-editor/services/sceneEditorService'
+
+/**
+ * 校验源场景文件路径是否为安全的相对路径：
+ * 拒绝空串、首尾空白、控制字符、前导 `/`、反斜杠 `\`、路径穿越 `..` 及任意 URL scheme（如 `http:`/`https:`/`javascript:`/`data:`）。
+ */
+export function isSafeRelativeSceneFile(file: string | undefined | null): boolean {
+  if (typeof file !== 'string') return false
+  const trimmed = file.trim()
+  if (!trimmed || trimmed !== file) return false
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return false
+  if (trimmed.startsWith('/') || trimmed.includes('\\') || trimmed.includes('..')) return false
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return false
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(trimmed)
+  } catch {
+    return false
+  }
+  if (decoded.startsWith('/') || decoded.includes('\\') || decoded.includes('..')) return false
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(decoded)) return false
+  return true
+}
+
 export function HtmlScenePreview({
   document,
   time,
@@ -20,6 +43,8 @@ export function HtmlScenePreview({
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [resolved, setResolved] = useState(document)
+  const sourceFile = document.source?.file
+  const safeSource = isSafeRelativeSceneFile(sourceFile)
   useEffect(() => {
     let active = true
     void resolveDocument(document)
@@ -40,7 +65,11 @@ export function HtmlScenePreview({
   }, [])
   useEffect(() => {
     const receive = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow || event.data?.channel !== 'feng-editor') return
+      if (
+        event.origin !== window.location.origin ||
+        event.source !== frame.current?.contentWindow ||
+        event.data?.channel !== 'feng-editor'
+      ) return
       if (event.data.type === 'ready') {
         onElements(event.data.elements)
         setReady(true)
@@ -61,22 +90,23 @@ export function HtmlScenePreview({
         patches: resolved.patches,
         selected,
       },
-      location.origin,
+      window.location.origin,
     )
   }, [document, time, selected, ready, resolved])
   const scale = Math.min(size.width / document.width, size.height / document.height) || 0
+  const displayError = error || (!safeSource ? '源场景路径无效，已阻止加载。' : '')
   return (
     <div className="se-html-host" ref={host}>
-      {error ? (
+      {displayError ? (
         <div className="se-message" role="alert">
-          {error}
+          {displayError}
         </div>
       ) : (
         <>
           <iframe
             ref={frame}
             title={`源场景：${document.name}`}
-            src={`./${document.source!.file}`}
+            src={`./${sourceFile}`}
             sandbox="allow-scripts allow-same-origin"
             style={{
               width: document.width,

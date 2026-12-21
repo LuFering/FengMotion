@@ -301,7 +301,7 @@ test('可选步骤识别、skippedReason 与 renderReadyReason 透传', () => {
   assert.match(view.renderReadyReason ?? '', /film\.config\.json/)
 
   const editor = src('features/workflow/components/SourceSkillWorkflowEditor.tsx')
-  assert.match(editor, /'\.srt',\s*'\.md',\s*'\.txt'/, '步骤上传支持 SRT 字幕与 MD/TXT 资料')
+  assert.match(editor, /'\.srt',\s*'\.lrc',\s*'\.md',\s*'\.txt'/, '步骤上传支持 SRT/LRC 字幕歌词与 MD/TXT 资料')
   assert.match(editor, /toggleReferencePurpose/, '支持在素材胶囊上切换「用作素材 / 仅作参考」')
 })
 

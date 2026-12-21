@@ -1,11 +1,12 @@
+import { MessageFilmstrip, type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
 import { Fragment, useEffect, useRef, useState, type ComponentProps } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { MessageSquare01, Square } from '@untitledui/icons'
+import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
 import { stripEchoedRange } from '@/features/chat/model/userBubbleText'
+import { parseTimecodeSeconds } from '@/features/chat/model/timecodeTokens'
 import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
 import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
-import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { buildThreadItems } from '@/features/chat/model/threadItems'
 import { creationLiveAgentPhase, creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender, shippedInVersion } from '@/features/chat/model/creationTurn'
@@ -23,31 +24,60 @@ import type { ChatMessage as ThreadMessage } from '@/features/chat/hooks/useChat
 
 type ThreadRef = NonNullable<ThreadMessage['references']>[number]
 type FrameFields = { kind?: string; label?: string; timeSeconds?: number; endTimeSeconds?: number; timecode?: string; source?: { revision?: number } }
-type FrameChip = { time?: string; version?: number; title: string }
+type FrameChip = { time?: string; startSeconds?: number; version?: number; title: string }
 
 function frameChipOf(ref: unknown): FrameChip | null {
   const r = ref as FrameFields | null
   if (!r) return null
   const title = `引用：${r.label ?? ''}`
   if (r.kind === 'preview') {
-    const start = typeof r.timeSeconds === 'number' ? r.timeSeconds.toFixed(2) : undefined
+    const startSeconds = typeof r.timeSeconds === 'number' && Number.isFinite(r.timeSeconds) ? r.timeSeconds : undefined
+    const start = startSeconds !== undefined ? startSeconds.toFixed(2) : undefined
     const time = start && typeof r.endTimeSeconds === 'number' ? `${start}–${r.endTimeSeconds.toFixed(2)}` : start
     const version = typeof r.source?.revision === 'number' ? r.source.revision : undefined
-    return time !== undefined || version !== undefined ? { time, version, title } : null
+    return time !== undefined || version !== undefined ? { time, startSeconds, version, title } : null
   }
-  if (typeof r.timecode === 'string' && r.timecode) return { time: r.timecode, title }
+  if (typeof r.timecode === 'string' && r.timecode) {
+    const startRaw = r.timecode.split(/[–—~～−-]/)[0] ?? ''
+    const parsed = parseTimecodeSeconds(startRaw)
+    return { time: r.timecode, startSeconds: parsed ?? undefined, title }
+  }
   return null
 }
 
-function FrameChips({ chips }: { chips: FrameChip[] }) {
+function FrameChips({ chips, onSeekTime }: { chips: FrameChip[]; onSeekTime?: (seconds: number) => void }) {
   return (
     <>
-      {chips.map((chip, i) => (
-        <span key={`${chip.time ?? ''}-${chip.version ?? ''}-${i}`} className="wb-ref-chip" title={chip.title}>
-          {chip.time !== undefined ? <b>{chip.time}</b> : null}
-          {chip.version !== undefined ? <i>v{chip.version}</i> : null}
-        </span>
-      ))}
+      {chips.map((chip, i) => {
+        const key = `${chip.time ?? ''}-${chip.version ?? ''}-${i}`
+        const content = (
+          <>
+            {chip.time !== undefined ? <b>{chip.time}</b> : null}
+            {chip.version !== undefined ? <i>v{chip.version}</i> : null}
+          </>
+        )
+        if (chip.startSeconds !== undefined && onSeekTime) {
+          const targetSeconds = chip.startSeconds
+          const label = chip.time ?? `${targetSeconds.toFixed(2)}s`
+          return (
+            <button
+              key={key}
+              type="button"
+              className="wb-ref-chip is-seekable"
+              title={`${chip.title}（点击跳转到 ${label}）`}
+              aria-label={`跳转到引用时间点 ${label}`}
+              onClick={() => onSeekTime(targetSeconds)}
+            >
+              {content}
+            </button>
+          )
+        }
+        return (
+          <span key={key} className="wb-ref-chip" title={chip.title}>
+            {content}
+          </span>
+        )
+      })}
     </>
   )
 }
@@ -56,7 +86,7 @@ function clockOf(at: number): string {
   return new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-function UserMessage({ m }: { m: ThreadMessage }) {
+function UserMessage({ m, onSeekTime }: { m: ThreadMessage; onSeekTime?: (seconds: number) => void }) {
   const chips: FrameChip[] = []
   const seen = new Set<string>()
   const plain: ThreadRef[] = []
@@ -69,15 +99,18 @@ function UserMessage({ m }: { m: ThreadMessage }) {
     chips.push(chip)
   }
   return (
-    <div className="wb-user-turn">
+    <div className="wb-user-turn" data-round-id={m.id} tabIndex={-1}>
       <ChatMessage role="user" text={stripEchoedRange(m.text, m.references)} at={m.at}
-        bubbleLead={chips.length ? <FrameChips chips={chips} /> : undefined}
+        bubbleLead={chips.length ? <FrameChips chips={chips} onSeekTime={onSeekTime} /> : undefined}
         referenceSummary={plain.length ? plain.map((r) => r.label || r.kind) : undefined} />
     </div>
   )
 }
 
 export interface RightPanelThreadProps {
+  onStartBrief?: (text: string) => void
+  starting?: boolean
+  onPickResource?: () => void
   activeDone: boolean
   activeLive: boolean
   activeRecord: TaskRecord | null
@@ -106,7 +139,10 @@ export interface RightPanelThreadProps {
   versionVisuals?: StageVisual[]
   onShowPreview?: (visual: StageVisual) => void
   onCompareVersions?: (before: StageVisual, after: StageVisual) => void
+  /** 点击回复中的时间码胶囊或用户引用筹码时跳转到监看播放头 */
+  onSeekTime?: (seconds: number) => void
   /** 工作稿有未出片改动时的出片入口（与顶栏同一份）：只挂在最后一轮 */
+  currentFilm?: CurrentFilm
   draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
 }
 
@@ -114,7 +150,7 @@ export interface RightPanelThreadProps {
  * 工作台右栏的消息线程：历史加载中/失败/空会话三种状态，用户与 AI 消息及排队请求，
  * 以及本轮结论、执行进度、回复补存和任务结果等随消息流出现的提示。
  */
-export function RightPanelThread({ activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, versionVisuals = [], onShowPreview, onCompareVersions, draftRender = null }: RightPanelThreadProps) {
+export function RightPanelThread({ onStartBrief, starting, onPickResource, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null }: RightPanelThreadProps) {
   /* 跟随最新内容与「回到最新」：规则与对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -181,28 +217,40 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
             </Button>
           </div>
         ) : messages.length === 0 ? (
-          /* 真实空会话引导 */
-          <div className="wb-chat-empty flex flex-col items-center justify-center text-center py-12 px-4 select-none">
-            <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[var(--hole)] text-[var(--tx3)] mb-3">
-              <UiIcon icon={MessageSquare01} size="md" />
-            </div>
-            <div className="text-sm font-medium text-[var(--tx)] mb-1">
-              {currentSession ? '当前对话暂无消息' : '本工程暂无对话记录'}
-            </div>
-            <div className="text-xs text-[var(--tx2)] max-w-[220px] mx-auto leading-relaxed">
-              {currentSession
-                ? '写下修改意见或问题。'
-                : '发送第一条要求后会为本工程开启对话。'}
-            </div>
+          <div className="wb-chat-empty">
+            <strong>{starting ? (onStartBrief ? '从哪里开始？' : '继续完善草稿') : '从画面开始讨论'}</strong>
+            <p>{starting ? (onStartBrief ? '直接写下想法，或选一种方式起稿。' : '可以补充参考素材，确认内容后再发送。') : '可以直接提问，或引用画面、选中时间段，说明想调整的地方。'}</p>
+            {starting && onStartBrief && (
+              <div className="wb-brief-options">
+                <Button variant="ghost" onClick={() => onStartBrief('我想制作一支短片。\n主题：\n时长：\n视觉风格：\n希望观众记住：')}>
+                  <UiIcon icon={SemIcons.film} size="md" />
+                  <span>从创意出发<small>写下主题、时长和视觉风格</small></span>
+                  <UiIcon icon={SemIcons.chevronRight} size="sm" />
+                </Button>
+                <Button variant="ghost" onClick={() => onStartBrief('请先把下面的文案整理成分镜，标出每个镜头的画面、旁白和时长，等我确认后再制作。\n\n文案：')}>
+                  <UiIcon icon={SemIcons.text} size="md" />
+                  <span>从文案拆分镜<small>先规划镜头、旁白和节奏</small></span>
+                  <UiIcon icon={SemIcons.chevronRight} size="sm" />
+                </Button>
+              </div>
+            )}
+            {onPickResource && <Button type="button" variant="outline" size="sm" onClick={onPickResource}>
+              <UiIcon icon={SemIcons.folder} size="sm" />从资源库引用
+            </Button>}
           </div>
         ) : (
           <div className="cv3-col wb-thread-col">
+          {messages[0]?.at ? (
+            <time className="wb-thread-date" dateTime={new Date(messages[0].at).toISOString()}>
+              {new Date(messages[0].at).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} {clockOf(messages[0].at)}
+            </time>
+          ) : null}
           {items.map((item, index) => item.kind === 'user'
             ? (
               <Fragment key={item.key}>
                 {/* 用户气泡与对话页同一个组件；引用资源走它自带的引用摘要，不另画一排标签 */}
                 {/* 旧消息正文末尾可能拼过与引用标签同一段范围，显示时去重（R5 F4-3） */}
-                <UserMessage m={item.m} />
+                <UserMessage m={item.m} onSeekTime={onSeekTime} />
                 <RequestSnapshot request={records.find((r) => r.task.id === item.m.taskId)?.request}/>
                 {pending.filter((p) => p.messageId === item.m.id).map((p) => (
                   p.status === 'waiting' ? (
@@ -233,6 +281,8 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
                 versionVisuals={versionVisuals}
                 onShowPreview={onShowPreview}
                 onCompareVersions={onCompareVersions}
+                onSeekTime={onSeekTime}
+                currentFilm={currentFilm}
                 draftRender={index === items.length - 1 ? draftRender : null}
                 noChange={(() => {
                   const outcome = getRoundOutcome?.(item.m.taskId)
@@ -327,7 +377,7 @@ export function RightPanelThread({ activeDone, activeLive, activeRecord, activeT
             <div className="flex gap-1.5">
               <button className="wb-btn-ghost" type="button" onClick={onOpenTask}>查看执行</button>
               <button className="wb-btn-ghost" type="button" onClick={() => cancelTask(activeTask.id)}>
-                <UiIcon icon={Square} className="size-3" />停止
+                <UiIcon icon={SemIcons.stop} size="xs" />停止
               </button>
             </div>
           </div>
@@ -389,11 +439,12 @@ const FOLD_MIN_OVERFLOW = 264
  * 成片结论用紧凑一行条（播放交给监视器），以及完成后的长回复默认折叠（进行中不折）。
  * 两者都经 AiMessageBlock 的 extra 槽挂进来；左侧头像是跟随鼠标的眼睛机器人（EyeTracker，作者要求保留）。
  */
-function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, draftRender = null, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra'> & {
+function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, currentFilm, draftRender = null, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra'> & {
   renderOutcome: RenderOutcome | null
   versionVisuals: StageVisual[]
   onShowPreview?: (visual: StageVisual) => void
   onCompareVersions?: (before: StageVisual, after: StageVisual) => void
+  currentFilm?: CurrentFilm
   draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -463,7 +514,9 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
       </div>
     </section>
   ) : null
-  const tail = shippedCard ?? draftCta ?? card
+  const strip = block.isLast && !live && !block.pending && !block.m.failed && !block.m.stopped && !renderOutcome && currentFilm && block.onSeekTime
+    ? <MessageFilmstrip {...currentFilm} key={currentFilm.src} text={block.m.text} onSeek={block.onSeekTime} /> : null
+  const tail = shippedCard ?? draftCta ?? card ?? strip
   const toggle = collapsible && (overflow || expanded) ? (
     <Button size="xs" variant="ghost" className="wb-fold-toggle" aria-expanded={expanded}
       onClick={() => setExpanded((v) => !v)}>{expanded ? '收起全文' : '展开全文'}</Button>

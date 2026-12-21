@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Star01 } from '@untitledui/icons'
 import {
   Dialog,
   DialogContent,
@@ -136,27 +135,29 @@ export function ResourcePicker({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      {/* 200% 缩放 / 矮视口：弹窗整体是弹性列，高度封顶在视口内；列表区 min-h-0 flex-1 自己滚动，
+          用途 / 说明输入框与底部操作不会被挤出屏幕。列表同时保留 max-h，正常缩放下不无限拉高 */}
+      <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle className="t-head">从资源库引用</DialogTitle>
         </DialogHeader>
 
-        {error && <p role="alert" className="t-meta text-danger">{error}</p>}
+        {error && <p role="alert" className="t-meta text-danger shrink-0">{error}</p>}
         {/* 列表空着时由各列表自己画行骨架；这行提示只在「已有内容、正在刷新」时出现 */}
         {(loading || segmentsLoading) && (kind === 'asset' ? assets.length > 0 : kind === 'technique' ? techniques.length > 0 : videos.length > 0 && !(segmentsLoading && segments.length === 0)) && (
-          <p role="status" className="t-meta text-muted-foreground">正在读取资源…</p>
+          <p role="status" className="t-meta text-muted-foreground shrink-0">正在读取资源…</p>
         )}
 
-        <Tabs value={kind} onValueChange={(v) => { setKind(v as typeof kind); setActiveVideo('') }}>
-          <TabsList>
-            <TabsTrigger value="asset"><UiIcon icon={SemIcons.image} className="size-3.5" /> 素材</TabsTrigger>
-            <TabsTrigger value="reference"><UiIcon icon={SemIcons.film} className="size-3.5" /> 参考片</TabsTrigger>
-            <TabsTrigger value="technique"><UiIcon icon={Star01} className="size-3.5" /> 特效</TabsTrigger>
+        <Tabs value={kind} onValueChange={(v) => { setKind(v as typeof kind); setActiveVideo('') }} className="min-h-0 flex-1 flex flex-col">
+          <TabsList className="shrink-0">
+            <TabsTrigger value="asset"><UiIcon icon={SemIcons.image} size="sm" /> 素材</TabsTrigger>
+            <TabsTrigger value="reference"><UiIcon icon={SemIcons.film} size="sm" /> 参考片</TabsTrigger>
+            <TabsTrigger value="technique"><UiIcon icon={SemIcons.star} size="sm" /> 特效</TabsTrigger>
           </TabsList>
 
           {/* 素材：先选用途，再选素材 */}
-          <TabsContent value="asset" className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5">
+          <TabsContent value="asset" className="flex flex-col gap-3 min-h-0 flex-1">
+            <div className="flex flex-col gap-1.5 shrink-0">
               <span className="t-meta">用途</span>
               <ToggleGroup type="single" value={purpose} onValueChange={(v) => v && setPurpose(v as typeof purpose)} className="flex-wrap">
                 {ASSET_PURPOSES.map((p) => (
@@ -167,8 +168,8 @@ export function ResourcePicker({
                 ))}
               </ToggleGroup>
             </div>
-            <Input placeholder="补充说明（可选）" value={note} onChange={(e) => setNote(e.target.value)} />
-            <ScrollArea className="h-64">
+            <Input className="shrink-0" placeholder="补充说明（可选）" value={note} onChange={(e) => setNote(e.target.value)} />
+            <ScrollArea className="min-h-0 flex-1 max-h-64">
               <div className="flex flex-col gap-1 pr-3">
                 {loading && assets.length === 0 && <PickerRowsSkeleton rows={4} label="正在读取素材" />}
                 {!loading && !error && assets.length === 0 && <p className="t-meta text-muted-foreground">素材库还没有内容</p>}
@@ -198,8 +199,8 @@ export function ResourcePicker({
           </TabsContent>
 
           {/* 参考片：先选片，再选段 */}
-          <TabsContent value="reference" className="flex flex-col gap-3">
-            <ScrollArea className="h-40">
+          <TabsContent value="reference" className="flex flex-col gap-3 min-h-0 flex-1 overflow-y-auto">
+            <ScrollArea className="min-h-0 flex-1 max-h-40">
               <div className="flex flex-col gap-1 pr-3">
                 {loading && videos.length === 0 && <PickerRowsSkeleton rows={3} lines={1} label="正在读取参考片" />}
                 {!loading && !error && videos.length === 0 && <p className="t-meta text-muted-foreground">参考片库还没有内容</p>}
@@ -215,8 +216,8 @@ export function ResourcePicker({
 
             {activeVideo && (
               <>
-                <span className="t-meta">要看哪一段</span>
-                <ScrollArea className="h-40">
+                <span className="t-meta shrink-0">要看哪一段</span>
+                <ScrollArea className="min-h-0 flex-1 max-h-40">
                   <div className="flex flex-col gap-1 pr-3">
                     {segmentsLoading && segments.length === 0 && <PickerRowsSkeleton rows={3} label="正在读取片段" />}
                     {!segmentsLoading && !error && segments.length === 0 && (
@@ -251,19 +252,19 @@ export function ResourcePicker({
               </>
             )}
 
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 shrink-0">
               <span className="t-meta">借鉴什么</span>
               <Input placeholder="例如：运镜节奏、转场方式" value={wants} onChange={(e) => setWants(e.target.value)} />
             </div>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 shrink-0">
               <span className="t-meta">要避开什么</span>
               <Input placeholder="例如：不要使用原片画面" value={avoid} onChange={(e) => setAvoid(e.target.value)} />
             </div>
           </TabsContent>
 
           {/* 特效：照着做 or 只作参考 */}
-          <TabsContent value="technique" className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5">
+          <TabsContent value="technique" className="flex flex-col gap-3 min-h-0 flex-1">
+            <div className="flex flex-col gap-1.5 shrink-0">
               <span className="t-meta">用法</span>
               <ToggleGroup type="single" value={fxIntent} onValueChange={(v) => v && setFxIntent(v as typeof fxIntent)}>
                 <ToggleGroupItem value="reference" className="h-auto flex-col items-start gap-0 px-3 py-1.5">
@@ -276,7 +277,7 @@ export function ResourcePicker({
                 </ToggleGroupItem>
               </ToggleGroup>
             </div>
-            <ScrollArea className="h-64">
+            <ScrollArea className="min-h-0 flex-1 max-h-64">
               <div className="flex flex-col gap-1 pr-3">
                 {loading && techniques.length === 0 && <PickerRowsSkeleton rows={4} label="正在读取特效" />}
                 {!loading && !error && techniques.length === 0 && <p className="t-meta text-muted-foreground">特效库还没有内容</p>}

@@ -60,22 +60,22 @@ html[data-theme='light'] .wfl {
 html[data-theme='tactile'] .wfl {
   --wf-bg: var(--surf);
   --wf-bg-glow: none;
-  --canvas: #eae6da;
-  --grid-dot: rgba(34, 35, 31, 0.22);
-  --ok: #2e7d32;
-  --warn: #8a5a00;
-  --bad: #a33d32;
-  --shadow-control: 2px 2px 0 #22231f;
-  --acc-d: #e3b32c;
+  --canvas: #EFE8D8;
+  --grid-dot: rgba(31, 30, 26, 0.16);
+  --ok: #2B7A4B;
+  --warn: #B85A1A;
+  --bad: #B63A2E;
+  --shadow-control: 0 1px 2px rgba(31, 30, 26, 0.08);
+  --acc-d: #254B38;
   --cat-input: #2c5fb8;
   --cat-make: #6b3fa8;
-  --cat-review: #a56a00;
-  --cat-deliver: #2e7d32;
+  --cat-review: #B85A1A;
+  --cat-deliver: #2B7A4B;
   --cat-doc: #6f6b5d;
-  --cat-gate: #a56a00;
-  --scrim: rgba(34, 35, 31, 0.22);
-  --shadow-base: 2px 2px 0 #22231f;
-  --shadow-mid: 5px 5px 0 #22231f;
+  --cat-gate: #B85A1A;
+  --scrim: rgba(31, 30, 26, 0.22);
+  --shadow-base: var(--fm-shadow-card, 0 1px 3px rgba(31, 30, 26, 0.06), 0 6px 20px rgba(31, 30, 26, 0.05));
+  --shadow-mid: var(--fm-shadow-float, 0 12px 32px rgba(31, 30, 26, 0.12), 0 0 0 1px rgba(31, 30, 26, 0.10));
 }
 
 .hm-main:has(.wfl) { height: 100%; min-height: 0; overflow: hidden; margin: 0 0 0 var(--hm-sidebar, 0px) !important; padding: 0 !important; }

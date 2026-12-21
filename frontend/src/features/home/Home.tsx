@@ -206,7 +206,19 @@ export function Home(props: {
     setMenu(null)
   }
   const [attachments, setAttachments] = useState<Attachment[]>(restoredDraft.attachments)
+  const attachmentsRef = useRef(attachments)
+  useEffect(() => { attachmentsRef.current = attachments }, [attachments])
   useEffect(() => { writeHomeDraft({ text: draft, attachments, workdirPath }) }, [draft, attachments, workdirPath])
+  useEffect(() => () => {
+    const retained = new Set(
+      readHomeDraft<Attachment>().attachments
+        .map((a) => a.previewUrl)
+        .filter((u): u is string => Boolean(u)),
+    )
+    for (const att of attachmentsRef.current) {
+      if (att.previewUrl && !retained.has(att.previewUrl)) URL.revokeObjectURL(att.previewUrl)
+    }
+  }, [])
   const engineSelection = useHarnessSelection()
   const harnessId = engineSelection.harness
   const setHarnessId = (harness: string) => setHarnessSelection({ harness, model: undefined, reasoningEffort: undefined })
@@ -391,8 +403,12 @@ export function Home(props: {
         workdir: currentWorkdir,
         harness: { id: harness.id, name: harness.name, model: effectiveModel },
       })
-      /* 已交给对话页（失败时由对话页保留草稿与附件）：首页这份到此清空 */
-      clearHomeDraft() } catch (error) {
+      /* 已交给对话页（失败时由对话页保留草稿与附件）：首页这份到此清空并释放本地预览 URL */
+      clearHomeDraft()
+      for (const att of attachments) {
+        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
+      }
+      setAttachments([]) } catch (error) {
         setStartError(error instanceof Error ? error.message : '准备失败，请重试。输入内容仍保留。')
       } finally { startingRef.current = false; setStarting(false) }
       return

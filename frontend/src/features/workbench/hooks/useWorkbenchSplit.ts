@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 import { elasticPanelFeedback } from '@/shared/vendor/leibox/elastic-panel-resize/ElasticPanelResizeEngine.js'
 
 const STORAGE_KEY = 'fengmotion:workbench:chat-width:v2'
-const DEFAULT_CHAT = 368
+const DEFAULT_CHAT = 408
 const MIN_CHAT = 315
 const MIN_CANVAS = 400
 const HANDLE = 4
 
 function defaultWidth(total: number) {
-  return Math.min(DEFAULT_CHAT, Math.max(MIN_CHAT, Math.round(total * 0.25 + 68)))
+  return Math.min(DEFAULT_CHAT, Math.max(MIN_CHAT, Math.round(total * 0.25 + 99)))
 }
 
 /** 管理工作台对话和画面的分栏；宽度保留在本机，窗口变窄时按可用空间收敛。 */

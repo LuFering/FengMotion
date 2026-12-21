@@ -2,7 +2,6 @@ import '@/features/fx/styles/technique/page-chrome.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStylePreviews, stylePreviewUrl } from '@/features/fx/hooks/useStylePreviews'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Clock, Star01 } from '@untitledui/icons'
 import { FX_KINDS, type FxCategory, type FxExecType, type FxImpl, type FxInputKind, type FxKind, type FxTechnique } from '@/features/fx/model/fxTechniques'
 import { listTechniques } from '@/features/fx/services/fxApiService'
 import { STAGE_LABEL, type ProjectSummary } from '@/features/project/model/projects'
@@ -191,8 +190,8 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const ALL_SCOPES: Array<{ id: Scope; label: string; count: number; icon: React.ReactNode }> = [
     { id: 'all', label: '全部', count: kindSearched.length, icon: null },
     { id: 'featured', label: '精选', count: counts.featured, icon: null },
-    { id: 'favorites', label: '收藏', count: counts.favorites, icon: <UiIcon icon={Star01} size="xs" aria-hidden="true" /> },
-    { id: 'recent', label: '最近使用', count: counts.recent, icon: <UiIcon icon={Clock} size="xs" aria-hidden="true" /> },
+    { id: 'favorites', label: '收藏', count: counts.favorites, icon: <UiIcon icon={SemIcons.star} size="xs" aria-hidden="true" /> },
+    { id: 'recent', label: '最近使用', count: counts.recent, icon: <UiIcon icon={SemIcons.clock} size="xs" aria-hidden="true" /> },
   ]
   /* 「精选」为 0 时只会通向空页，未选中就不显示；收藏/最近有空态引导，保留。 */
   const SCOPES = ALL_SCOPES.filter((s) => s.id !== 'featured' || s.count > 0 || scope === 'featured')
@@ -261,13 +260,13 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
             {/* 进入后原位换成「完成选择」：按钮不消失，右侧「导入来源」不跟着左移 */}
             {pick.active
               ? <button type="button" className="pk-btn pk-btn" data-on="" onClick={pick.exit} title="退出选择（Esc）">
-                  <svg className="pk-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  <UiIcon icon={SemIcons.close} size="sm" className="pk-ico" />
                   退出选择
                 </button>
               : <button type="button" className="pk-btn pk-btn" title="选 2–4 项并排对比" onClick={() => { setCompareOpen(false); pick.enter() }}>对比</button>}
             {/* 入口：粘贴 GitHub 仓库地址，识别其中的技能后导入。 */}
             <button type="button" className="fx-toolbtn fx-import-btn" onClick={() => setImportOpen(true)}>
-              <svg className="ui-icon" aria-hidden="true"><use href="./assets/paba-icons.svg#github" /></svg>导入来源
+              <UiIcon icon={SemIcons.github} size="sm" className="ui-icon" />导入来源
             </button>
             {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
             <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />

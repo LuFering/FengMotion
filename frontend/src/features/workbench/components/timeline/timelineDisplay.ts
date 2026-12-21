@@ -1,10 +1,48 @@
-import { Film01, Image01, TextInput, LayersThree01, MusicNote01, Square, Type01, Clapperboard } from '@untitledui/icons'
-import { type SequenceTrack, type TrackCategory } from '@/features/workbench/model/sequenceManifest'
+import { SemIcons, type IconSource } from '@/shared/icons/UiIcon'
+import type { SequenceKind, SequenceTrack, TrackCategory } from '@/features/workbench/model/sequenceManifest'
 import { formatTimecode } from '@/features/workbench/model/timeRange'
 import { toTimecode } from '@/features/workbench/model/liveEdit'
 import { CATEGORY_LABEL, type SpanElement } from '@/features/workbench/model/timelineGroups'
 
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
+
+/** 右开区间取末帧，结束点在两帧之间时也不退到前一帧。 */
+export function lastFrameOfRange(start: number, end: number, fps?: number) {
+  const at = fps && Number.isFinite(fps) && fps > 0 ? (Math.ceil(end * fps - 1e-7) - 1) / fps : end - 0.001
+  return Math.max(start, at)
+}
+
+/** 对数缩放滑块换算：低倍率区间（1×–4×）占足手感行程，高倍率也能顺滑拉到单帧精度。 */
+export function zoomToSlider(zoom: number, maxZoom: number): number {
+  if (!(maxZoom > 1) || !Number.isFinite(maxZoom) || !Number.isFinite(zoom)) return 0
+  const safe = clamp(zoom, 1, maxZoom)
+  return clamp(Math.log(safe) / Math.log(maxZoom), 0, 1)
+}
+
+export function sliderToZoom(value: number, maxZoom: number): number {
+  if (!(maxZoom > 1) || !Number.isFinite(maxZoom) || !Number.isFinite(value)) return 1
+  const t = clamp(value, 0, 1)
+  return clamp(Math.pow(maxZoom, t), 1, maxZoom)
+}
+
+/** 保持锚点（光标或可见播放头）在屏幕上的相对位置，避免缩放时画面左右跳动。 */
+export function anchoredViewStart(
+  nextWidth: number,
+  limit: number,
+  anchor: { time: number; ratio: number },
+): number {
+  if (!(limit > 0) || !(nextWidth > 0)) return 0
+  const at = clamp(anchor.ratio, 0, 1)
+  return clamp(anchor.time - nextWidth * at, 0, Math.max(0, limit - nextWidth))
+}
+
+/** 按轨道槽宽度分档决定缩略帧数量，兼顾 16:9 比例观感与避免微小缩放反复重绘。 */
+export function filmstripSampleCount(laneWidth: number): number {
+  if (!(laneWidth > 0) || !Number.isFinite(laneWidth)) return 10
+  const ideal = Math.round(laneWidth / 88)
+  const even = Math.round(ideal / 2) * 2
+  return clamp(even, 6, 16)
+}
 
 export const tickLabel = (seconds: number, step: number) => {
   const digits = step < 0.2 || !Number.isInteger(seconds * 10) ? 2 : step < 1 || !Number.isInteger(seconds) ? 1 : 0
@@ -20,15 +58,17 @@ export function playbackClock(seconds: number) {
   return `${minutes}:${remainder}.${String(ticks % 100).padStart(2, '0')}`
 }
 
-export const KIND_ICON = { text: Type01, image: Image01, video: Film01, audio: MusicNote01, shape: Square } as const
+export const KIND_ICON = {
+  text: SemIcons.text,
+  image: SemIcons.image,
+  video: SemIcons.film,
+  audio: SemIcons.audio,
+  shape: SemIcons.square,
+} as const satisfies Record<SequenceKind, IconSource>
 
 export const TRACK_ICON = {
-  text: TextInput,
-  video: Film01,
-  background: LayersThree01,
-  image: Image01,
-  audio: MusicNote01,
-  shape: Square,
+  ...KIND_ICON,
+  background: SemIcons.layers,
 } as const
 
 export type TrackVisualKind = keyof typeof TRACK_ICON
@@ -43,13 +83,13 @@ export const trackVisualKind = (track: SequenceTrack): TrackVisualKind => {
   return kind && kind in TRACK_ICON ? kind : 'background'
 }
 
-export const CATEGORY_ICON: Record<TrackCategory, typeof Film01> = {
-  scene: Clapperboard,
-  text: Type01,
-  shape: Square,
-  background: LayersThree01,
-  media: Image01,
-  audio: MusicNote01,
+export const CATEGORY_ICON: Record<TrackCategory, IconSource> = {
+  scene: SemIcons.creations,
+  text: SemIcons.text,
+  shape: SemIcons.square,
+  background: SemIcons.layers,
+  media: SemIcons.image,
+  audio: SemIcons.audio,
 }
 
 /** 时间线上的时间：知道帧率就按 MM:SS:FF（规范 §6），不知道就退回到毫秒 */

@@ -1,7 +1,6 @@
 import type * as React from 'react'
 import { defForNode, pfDefaultParams, GATE_DEFS, STRUCTURED_STAGES } from '@/features/workflow/model/workflowTemplates'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { ReverseLeft, ReverseRight, Grid01, ChevronLeft, Minus, Maximize01, Dataflow04 } from '@untitledui/icons'
 import { canvasLayout } from '@/features/workflow/model/graphLayout'
 import { ReactFlow, Background, BackgroundVariant, type Edge, type ReactFlowInstance, type Node } from '@xyflow/react'
 import { nodeTypes, ConnectMenuView } from '@/features/workflow/components/WorkflowNodes'
@@ -97,19 +96,19 @@ export function EditorCanvas({ activeStage, addNode, compact, linking, connectCa
           <span>添加</span>
         </button>
       )}
-      {isStructured && activeStage !== null && <div className="wfe-stage-context"><span>阶段 {String(activeStage + 1).padStart(2, '0')} / 08</span><h2>{STRUCTURED_STAGES[activeStage].label}</h2><p>{STRUCTURED_STAGES[activeStage].question}</p><div><button type="button" aria-label="上个阶段" disabled={activeStage === 0} onClick={() => focusStage(activeStage - 1)}><UiIcon icon={ChevronLeft} size="sm" /></button><button type="button" aria-label="下个阶段" disabled={activeStage === 7} onClick={() => focusStage(activeStage + 1)}><UiIcon icon={SemIcons.expand} size="sm" /></button></div></div>}
+      {isStructured && activeStage !== null && <div className="wfe-stage-context"><span>阶段 {String(activeStage + 1).padStart(2, '0')} / 08</span><h2>{STRUCTURED_STAGES[activeStage].label}</h2><p>{STRUCTURED_STAGES[activeStage].question}</p><div><button type="button" aria-label="上个阶段" disabled={activeStage === 0} onClick={() => focusStage(activeStage - 1)}><UiIcon icon={SemIcons.chevronLeft} size="sm" /></button><button type="button" aria-label="下个阶段" disabled={activeStage === 7} onClick={() => focusStage(activeStage + 1)}><UiIcon icon={SemIcons.expand} size="sm" /></button></div></div>}
       {/* 画布工具集中在底部一条（对齐原型 editor-1440.png）：撤销重做 · 整理 · 缩放 · 适应 */}
       <div className="wfe-dock" role="toolbar" aria-label="画布工具">
-        <button type="button" onClick={undo} disabled={!undoStack.current.length} title="撤销（Ctrl+Z）" aria-label="撤销"><UiIcon icon={ReverseLeft} size="sm" /></button>
-        <button type="button" onClick={redo} disabled={!redoStack.current.length} title="重做（Ctrl+Shift+Z）" aria-label="重做"><UiIcon icon={ReverseRight} size="sm" /></button>
-        <button type="button" onClick={tidy} title="自动整理节点位置" aria-label="整理"><UiIcon icon={Grid01} size="sm" /></button>
+        <button type="button" onClick={undo} disabled={!undoStack.current.length} title="撤销（Ctrl+Z）" aria-label="撤销"><UiIcon icon={SemIcons.undo} size="sm" /></button>
+        <button type="button" onClick={redo} disabled={!redoStack.current.length} title="重做（Ctrl+Shift+Z）" aria-label="重做"><UiIcon icon={SemIcons.redo} size="sm" /></button>
+        <button type="button" onClick={tidy} title="自动整理节点位置" aria-label="整理"><UiIcon icon={SemIcons.grid} size="sm" /></button>
         <i />
-        <button type="button" onClick={() => { void flow.zoomOut({ duration: 150 }) }} aria-label="缩小" title="缩小"><UiIcon icon={Minus} size="sm" /></button>
+        <button type="button" onClick={() => { void flow.zoomOut({ duration: 150 }) }} aria-label="缩小" title="缩小"><UiIcon icon={SemIcons.minus} size="sm" /></button>
         <button type="button" className="wfe-dock-zoom" onClick={() => { void flow.zoomTo(1, { duration: 150 }) }} title="恢复 100%">{Math.round(zoom * 100)}%</button>
         <button type="button" onClick={() => { void flow.zoomIn({ duration: 150 }) }} aria-label="放大" title="放大"><UiIcon icon={SemIcons.plus} size="sm" /></button>
-        <button type="button" onClick={() => { void fitCanvas(flow, wrapRef.current, { duration: 200 }) }} title="适应画布（F）" aria-label="适应画布"><UiIcon icon={Maximize01} size="sm" /></button>
+        <button type="button" onClick={() => { void fitCanvas(flow, wrapRef.current, { duration: 200 }) }} title="适应画布（F）" aria-label="适应画布"><UiIcon icon={SemIcons.maximize} size="sm" /></button>
       </div>
-      {nodes.length === 0 && <div className="wfe-empty-canvas"><UiIcon icon={Dataflow04} size="xl" /><h2>从第一个节点开始</h2><p>从左侧节点库拖进来，再把输出连到下一个节点的输入。</p><button type="button" className="wfe-btn" onClick={() => { setPanelOpen(true); setLeftTab('nodes') }}><UiIcon icon={SemIcons.plus} size="sm" />添加节点</button></div>}
+      {nodes.length === 0 && <div className="wfe-empty-canvas"><UiIcon icon={SemIcons.workflow} size="xl" /><h2>从第一个节点开始</h2><p>从左侧节点库拖进来，再把输出连到下一个节点的输入。</p><button type="button" className="wfe-btn" onClick={() => { setPanelOpen(true); setLeftTab('nodes') }}><UiIcon icon={SemIcons.plus} size="sm" />添加节点</button></div>}
       <ReactFlow
         nodes={displayedNodes}
         edges={visibleEdges}

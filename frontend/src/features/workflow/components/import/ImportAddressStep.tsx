@@ -1,12 +1,15 @@
 import { useEffect, useState, useRef } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { ShieldTick } from '@untitledui/icons'
 import { studioHttpApi } from '@/api'
 import { extractPresetValidationErrors, type ImportSkillPackageResponse } from '@/api/skillPresets'
 import { formatElapsed, parseRepository } from './importDisplay'
 
 /** 第 1 步：填 GitHub 地址。只在本地校验格式（导入预检接口未实现，见契约 §3.3） */
-export function ImportAddressStep({ onImported }: { onImported: (res: ImportSkillPackageResponse) => void }) {
+export function ImportAddressStep({ onImported, onBusyChange }: {
+  onImported: (res: ImportSkillPackageResponse) => void
+  /** 下载 / 清点进行中通知父面板：父面板据此拦截「关闭」，避免静默丢掉正在进行的导入（#18） */
+  onBusyChange?: (busy: boolean) => void
+}) {
   const [repo, setRepo] = useState('')
   const [ref, setRef] = useState('')
   const [path, setPath] = useState('')
@@ -22,6 +25,7 @@ export function ImportAddressStep({ onImported }: { onImported: (res: ImportSkil
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
   }, [importing])
+  useEffect(() => { onBusyChange?.(importing !== null) }, [importing, onBusyChange])
 
   const parsed = parseRepository(repo)
   const invalid = repo.trim() !== '' && !parsed
@@ -100,7 +104,7 @@ export function ImportAddressStep({ onImported }: { onImported: (res: ImportSkil
         <button type="submit" className="wf-primary" disabled={!parsed || busy}>
           {busy ? <><UiIcon icon={SemIcons.loading} size="sm" className="gi-spin" />正在下载并清点 · {formatElapsed(now - (importing ?? now))}</> : '导入'}
         </button>
-        <span className="gi-safety"><UiIcon icon={ShieldTick} size="sm" />不运行包里的任何脚本，文件只读保存</span>
+        <span className="gi-safety"><UiIcon icon={SemIcons.shield} size="sm" />不运行包里的任何脚本，文件只读保存</span>
       </div>
     </form>
   )

@@ -1,6 +1,7 @@
 /* 执行引擎切换：低噪胶囊（Tier 2）+ 横向双栏滑轨弹层 + 实心焦点发送钮（Tier 3） */
 .hf-harness {
   display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 11px;
+  max-width: 100%; min-width: 0;
   border: 1px solid color-mix(in srgb, var(--hf-tx) 8%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--hf-tx) 4.5%, transparent);
@@ -13,7 +14,7 @@
   background: color-mix(in srgb, var(--brand, var(--hf-acc)) 8%, var(--hf-panel-solid));
   color: var(--hf-tx);
 }
-.hf-harness-seg { display: flex; align-items: center; gap: 6px; color: var(--hf-tx); font: 500 12px var(--hf-sans); white-space: nowrap; }
+.hf-harness-seg { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--hf-tx); font: 500 12px var(--hf-sans); white-space: nowrap; }
 .hf-harness-seg i {
   width: 6px; height: 6px; border-radius: 50%; background: #3fb96f;
   box-shadow: 0 0 0 2.5px rgba(63, 185, 111, .16);
@@ -42,10 +43,10 @@
 .hf-harness[data-off] .hf-harness-mark { background-color: #b97f2a; opacity: .82; }
 .hf-harness-off { color: #b97f2a; font-weight: 550; }
 .hf-harness-checking { color: var(--hf-tx2); font-weight: 500; }
-.hf-harness-model { font: 500 12px var(--hf-sans); color: var(--hf-tx); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-.hf-harness .hf-chev { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; opacity: .55; transition: transform .16s ease; }
+.hf-harness-model { font: 500 12px var(--hf-sans); color: var(--hf-tx); white-space: nowrap; min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.hf-harness .hf-chev { width: 12px; height: 12px; flex: 0 0 12px; fill: none; stroke: currentColor; stroke-width: 2; opacity: .55; transition: transform .16s ease; }
 .hf-harness[aria-expanded="true"] .hf-chev { transform: rotate(180deg); opacity: .9; }
-.hf-harnesswrap { position: relative; }
+.hf-harnesswrap { position: relative; min-width: 0; flex: 0 1 auto; }
 
 .hf-harness-pop {
   position: absolute; right: 0; top: calc(100% + 9px); bottom: auto;

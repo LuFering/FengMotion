@@ -1,4 +1,5 @@
 import { Button } from '@/shared/ui/button'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 
 /**
  * 错误状态 —— 三库共用（01 期 Issue ④）。
@@ -17,9 +18,7 @@ export function ErrorState({
 }) {
   return (
     <div className="fm-state fm-state-error" role="alert">
-      <svg className="ui-icon fm-state-icon" aria-hidden="true">
-        <use href="./assets/paba-icons.svg#circle-alert" />
-      </svg>
+      <UiIcon icon={SemIcons.error} size="xl" tone="bad" className="ui-icon fm-state-icon" />
       <b className="fm-state-title">{title}</b>
       {body ? <p className="fm-state-body">{body}</p> : null}
       {onRetry ? (

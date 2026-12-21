@@ -75,10 +75,12 @@ export interface AiMessageBlockProps {
   runVariant?: 'full' | 'compact'
   /** 创作任务实时活跃动作（正在思考 / 正在调用工具）；排队或渲染阶段优先显示后端粗阶段 */
   livePhase?: AgentPhase | null
+  /** 点击回复中的时间码胶囊时跳转到监看播放头 */
+  onSeekTime?: (seconds: number) => void
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null }: AiMessageBlockProps) {
+export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null, onSeekTime }: AiMessageBlockProps) {
   const [stopping, setStopping] = useState(false)
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
@@ -129,7 +131,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
       )}
       {/* 制作叙述（Agent 边做边说的话）归入过程：展开过程时一起看，不再在回复末尾单独挂「查看制作过程」 */}
       {narration && processOpen && !creationRunning ? (
-        <div className="cv3-narration-body"><MarkdownText text={narration} projectId={projectId} /></div>
+        <div className="cv3-narration-body"><MarkdownText text={narration} projectId={projectId} onSeekTime={onSeekTime} /></div>
       ) : null}
       {/* 「本轮未改动工程」按**轮次**显示：用这条回复的 taskId
           （= 触发它的用户消息 id）查共享 store。
@@ -197,15 +199,15 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
         renderText={(text) => <AnswerBody>
           <StreamedText text={text} live={m.streaming === true}>{(visible, settled) => {
             /* 流式中按块渲染已收到的文字；结束且最后一块淡入走完后才走完整渲染（含提问表单）。 */
-            if (!settled) return <MarkdownText text={visible} streaming projectId={projectId} />
+            if (!settled) return <MarkdownText text={visible} streaming projectId={projectId} onSeekTime={onSeekTime} />
             const segs = splitQuestionForms(text)
             /* 没有表单就走原路径，不为「可能有」付额外渲染成本 */
             if (segs.length === 1 && segs[0].kind === 'text') {
-              return <MarkdownText text={segs[0].text} projectId={projectId} />
+              return <MarkdownText text={segs[0].text} projectId={projectId} onSeekTime={onSeekTime} />
             }
             return segs.map((seg, i) =>
               seg.kind === 'text'
-                ? (seg.text.trim() ? <MarkdownText key={i} text={seg.text} projectId={projectId} /> : null)
+                ? (seg.text.trim() ? <MarkdownText key={i} text={seg.text} projectId={projectId} onSeekTime={onSeekTime} /> : null)
                 : (
                   <QuestionFormCard
                     key={i}

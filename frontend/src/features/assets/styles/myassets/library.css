@@ -190,11 +190,11 @@ html[data-theme="tactile"] .mya-library .mya-card { border-color: var(--line2); 
 .mya-library .mya-audio audio { width: 100%; min-width: 0; }
 @media (hover: none) { .mya-library .mya-card .mya-pending-btn { opacity: 1; } }
 
-/* 主操作按钮统一跟随主题主色（浅色群青 / 暗色海蓝 / 触感信号黄） */
+/* 主操作按钮统一跟随主题主色（浅色群青 / 暗色海蓝 / Warm Folio 触感森林绿） */
 .mya.mya-library { --action-fill: var(--acc); --action-hover: var(--acc-d, var(--acc)); }
-.mya-library .mya-primary, .mya-library .mya-use-primary, .mya-library .mya-pickbar .mya-primary { background: var(--action-fill); color: var(--acc-ink); }
+.mya-library .mya-primary, .mya-library .mya-use-primary, .mya-library .mya-pickbar .mya-primary { background: var(--action-fill); color: var(--on-accent, var(--acc-ink, #fff)); }
 .mya-library .mya-primary:hover:not(:disabled), .mya-library .mya-use-primary:hover:not(:disabled), .mya-library .mya-pickbar .mya-primary:hover:not(:disabled) { background: var(--action-hover); filter: brightness(1.04); }
-html[data-theme="tactile"] .mya-library { --action-fill: #f7c948; --action-hover: #e8b731; }
+html[data-theme="tactile"] .mya-library { --action-fill: var(--acc); --action-hover: var(--acc-d, #254B38); }
 /* 透明图片使用中性明暗格，白色与黑色图形都能辨认，不改动原图。 */
 .mya-library .mya-card[data-media="image"] .mya-thumb,
 .mya-library .mya-row-thumb[data-media="image"],

@@ -22,7 +22,17 @@ export function HoverFrame({ src, time, ratio, fps, note }: { src: string; time:
     v.onloadeddata = () => setReady(true)
     v.onseeked = () => {
       const c = canvas.current
-      try { c?.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height); setDrawn(true) } catch { /* 跨域等原因画不了就只显示时间 */ }
+      if (!c || !v.videoWidth || !v.videoHeight) return
+      const ctx = c.getContext('2d')
+      if (!ctx) return
+      const scale = Math.min(c.width / v.videoWidth, c.height / v.videoHeight)
+      const width = v.videoWidth * scale
+      const height = v.videoHeight * scale
+      try {
+        ctx.clearRect(0, 0, c.width, c.height)
+        ctx.drawImage(v, (c.width - width) / 2, (c.height - height) / 2, width, height)
+        setDrawn(true)
+      } catch { setDrawn(false) }
     }
     video.current = v
     return () => {
@@ -50,8 +60,8 @@ export function HoverFrame({ src, time, ratio, fps, note }: { src: string; time:
     <div
       className="wb-tl-hover-frame"
       aria-hidden="true"
-      style={{ left: `${ratio * 100}%` }}
-      data-edge={ratio < 0.12 ? 'start' : ratio > 0.88 ? 'end' : undefined}
+      style={{ left: `calc(var(--wb-tl-gutter, 0px) + (100% - var(--wb-tl-gutter, 0px)) * ${ratio})` }}
+      data-edge={ratio < 0.14 ? 'start' : ratio > 0.86 ? 'end' : undefined}
     >
       <div className="wb-tl-hover-shot" data-empty={!drawn || undefined}>
         <canvas ref={canvas} width={192} height={108} />

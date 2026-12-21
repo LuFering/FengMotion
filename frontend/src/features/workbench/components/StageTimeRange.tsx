@@ -1,6 +1,4 @@
-import { MediaIcon } from '@/shared/icons/MediaIcon'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { CornerDownLeft } from '@untitledui/icons'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import {
@@ -225,7 +223,13 @@ export function StageRangeBubble({ span, duration, baseVersion, baseFile, busy, 
   }
 
   return (
-    <div className="wb-sel-bubble" role="dialog" aria-label="这几秒要改成什么">
+    <div
+      className="wb-sel-bubble"
+      role="dialog"
+      aria-label="这几秒要改成什么"
+      /* 200% 缩放 / 矮视口下气泡不超出视口，内容可滚动（#30 缩放回流） */
+      style={{ maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto' }}
+    >
       <header className="wb-sel-bubble-head">
         <UiIcon icon={SemIcons.scissors} size="xs" />
         <b>{formatTimecode(span.start, true)} – {formatTimecode(span.end, true)}</b>
@@ -262,7 +266,7 @@ export function StageRangeBubble({ span, duration, baseVersion, baseFile, busy, 
         <Tooltip>
           <TooltipTrigger asChild>
             <button type="button" className="wb-sel-submit" disabled={busy || !requirement.trim()} onClick={send}>
-              修改这段 <UiIcon icon={CornerDownLeft} size="xs" />
+              修改这段 <UiIcon icon={SemIcons.returnKey} size="xs" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="top" sideOffset={6}>
@@ -321,7 +325,7 @@ export function StageVersionSwitch({ versions, currentId, onPick }: {
       <TooltipTrigger asChild>
         <button type="button" className="wb-tr-trigger" aria-label="切换修改前后的版本"
                 onClick={() => { if (next) onPick(next.id) }}>
-          <MediaIcon name="replay" size={18} />
+          <UiIcon icon={SemIcons.replay} size="lg" />
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={6}>

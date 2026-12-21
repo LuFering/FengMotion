@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
-import { ArrowUp, LayersTwo01 } from '@untitledui/icons'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { CATEGORY_ICON, clipLabel, clipTime, spanPrompt } from '@/features/workbench/components/timeline/timelineDisplay'
 import type { SpanElement } from '@/features/workbench/model/timelineGroups'
@@ -39,7 +38,7 @@ export function SpanElements({ span, elements, fps, onPick, onAsk, busy }: {
       <PopoverPrimitive.Trigger asChild>
         {/* 「N 个元素」改为图标 + 数字，文字放悬停（R5-F2）：窄窗下胶囊里只留时间也不截断 */}
         <button type="button" className="wb-tl-action-btn wb-tl-span-count" aria-label={`选区里有 ${elements.length} 个元素`} title={`选区里有 ${elements.length} 个元素，点开查看`}>
-          <UiIcon icon={LayersTwo01} size="xs" />
+          <UiIcon icon={SemIcons.layers} size="xs" />
           <span className="num">{elements.length}</span>
         </button>
       </PopoverPrimitive.Trigger>
@@ -52,12 +51,11 @@ export function SpanElements({ span, elements, fps, onPick, onAsk, busy }: {
           <ul className="wb-tl-span-list">
             {elements.length === 0 && <li className="wb-tl-span-none">这段时间里没有识别到元素</li>}
             {elements.map((e) => {
-              const Icon = CATEGORY_ICON[e.category]
               const { lead, sub } = clipLabel(e)
               return (
                 <li key={e.key}>
                   <button type="button" data-cat={e.category} onClick={() => { onPick(e); setOpen(false) }}>
-                    <Icon size={12} />
+                    <UiIcon icon={CATEGORY_ICON[e.category]} size="xs" />
                     <span className="wb-tl-span-name">{lead}{sub ? <small>{sub}</small> : null}</span>
                     <span className="wb-tl-span-at">{e.src ? shortSrc(e.src) : clipTime(e.start, fps)}</span>
                   </button>
@@ -74,7 +72,7 @@ export function SpanElements({ span, elements, fps, onPick, onAsk, busy }: {
                           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() }
                         }} />
               <button type="button" aria-label="交给 AI" disabled={!ask.trim() || sending || busy} onClick={() => void send()}>
-                {sending ? <UiIcon icon={SemIcons.loading} size="xs" className="wb-tl-spin" /> : <UiIcon icon={ArrowUp} size="xs" />}
+                {sending ? <UiIcon icon={SemIcons.loading} size="xs" className="wb-tl-spin" /> : <UiIcon icon={SemIcons.arrowUp} size="xs" />}
               </button>
             </div>
           )}

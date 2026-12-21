@@ -7,8 +7,7 @@ import '@/features/workflow/styles/workflow-page-chrome.css'
  * 数据经 workflowService 与 skillWorkflow.summaries。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { Download01 } from '@untitledui/icons'
+import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
 import { RUN_STATUS_TXT } from './model/editorNodes'
 import { SearchField } from '@/shared/components/SearchField'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
@@ -43,6 +42,27 @@ type Page = { kind: 'home' } | { kind: 'create' } | { kind: 'editor'; id: string
 
 function displayWorkflowName(name: string): string {
   return name.trim() || '未命名工作流'
+}
+
+/**
+ * 删除工作流的确认文案：绑定项目或来源技能步骤流程时，必须明确说明删除后会解除哪些关联，
+ * 而不是只给一句通用删除提示（#23）。
+ */
+export function workflowDeleteWarning(
+  workflow: Pick<WorkflowDef, 'name' | 'projectId' | 'sourceSkillId' | 'sourceGraphMode'>,
+  projectLabel: string,
+): string {
+  const name = displayWorkflowName(workflow.name)
+  const isSkill = workflow.sourceGraphMode === 'steps-v1' || !!workflow.sourceSkillId
+  if (workflow.projectId) {
+    const project = projectLabel.trim() || workflow.projectId
+    const impact = isSkill
+      ? `该工作流已关联项目「${project}」并绑定来源技能步骤流程，删除后将解除项目关联与技能工作流绑定。`
+      : `该工作流已关联项目「${project}」，删除后将解除项目关联。`
+    return `删除「${name}」？${impact}此操作不可撤销。`
+  }
+  if (isSkill) return `删除「${name}」？该工作流绑定了来源技能步骤流程，删除后将解除技能工作流绑定。此操作不可撤销。`
+  return `删除「${name}」？此操作不可撤销。`
 }
 
 function fmtTime(iso: string, withSeconds = false): string {
@@ -241,7 +261,7 @@ function WorkflowHome(props: {
           <span className="wf-library-count num">{props.workflows.length} 条</span>
         </div>
         <div className="wf-library-actions">
-          <button className="wf-secondary" type="button" onClick={props.onOpenPresets}><UiIcon icon={Download01} size="sm" />从 GitHub 导入</button>
+          <button className="wf-secondary" type="button" onClick={props.onOpenPresets}><UiIcon icon={SemIcons.download} size="sm" />从 GitHub 导入</button>
           <button className="wf-primary" type="button" onClick={props.onCreate}><UiIcon icon={SemIcons.plus} size="sm" />新建工作流</button>
         </div>
       </header>
@@ -281,7 +301,7 @@ function WorkflowHome(props: {
             const brief = workflowBrief(w)
 
             const skillBadge = liveSummary ? summaryBadge(liveSummary) : null
-            const runState = skillBadge
+            const stateKey = skillBadge
               ? skillBadge.s
               : last ? (last.status === 'completed' ? 'done' : last.status === 'failed' ? 'failed' : last.status === 'running' ? 'running' : last.status === 'awaiting_info' ? 'waiting' : 'idle') : 'idle'
             const runLabel = skillBadge
@@ -345,8 +365,8 @@ function WorkflowHome(props: {
                   )}
                 </div>
 
-                <div className="wf-row-state" data-s={runState}>
-                  <span><i className="fm-dot" data-s={runState} />{runLabel}</span>
+                <div className="wf-row-state" data-s={stateKey}>
+                  <span><UiIcon icon={STATUS_ICONS[stateKey]} size="xs" className={stateKey === 'running' ? 'ico-spin' : undefined} />{runLabel}</span>
                   <small>{stateSub}</small>
                 </div>
 
@@ -367,7 +387,7 @@ function WorkflowHome(props: {
 
                 {deleting === w.id && (
                   <div className="wf-delete-confirm">
-                    <p>删除「{displayWorkflowName(w.name)}」？此操作不可撤销。</p>
+                    <p>{workflowDeleteWarning(w, projectLabel)}</p>
                     <div>
                       <button type="button" className="wf-secondary" onClick={() => setDeleting(null)}>取消</button>
                       <button type="button" className="wf-danger" onClick={() => { try { workflowService.deleteWorkflow(w.id); props.onChanged(); setDeleting(null); setNotice(''); toast('已删除工作流') } catch (e) { setNotice(e instanceof Error ? e.message : '删除失败，请重试。') } }}>确认删除</button>
@@ -427,7 +447,7 @@ function CreatePage(props: { presetsTick: number; onBack: () => void; onOpenPres
       <div className="wf-preset-heading">
         <h2>从预设开始</h2>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <button type="button" className="wf-secondary" onClick={props.onOpenPresets}><UiIcon icon={Download01} size="sm" />从 GitHub 导入</button>
+          <button type="button" className="wf-secondary" onClick={props.onOpenPresets}><UiIcon icon={SemIcons.download} size="sm" />从 GitHub 导入</button>
           <div className="wf-view-tabs" aria-label="预设类型"><button type="button" aria-pressed={path === 'prompt-first'} onClick={() => setPath('prompt-first')}>自由创作</button><button type="button" aria-pressed={path === 'structured'} onClick={() => setPath('structured')}>分阶段评估</button></div>
         </div>
       </div>

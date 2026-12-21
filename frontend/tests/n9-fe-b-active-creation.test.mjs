@@ -16,6 +16,36 @@ before(async () => {
 })
 after(async () => { await server?.close() })
 
+test('回复区间可展开首尾帧，紧凑态只取一帧，无权限时仍能定位', async () => {
+  const { MessageFilmstrip } = await server.ssrLoadModule('/src/features/workbench/components/rightpanel/MessageFilmstrip.tsx')
+  const render = props => renderToStaticMarkup(createElement(MessageFilmstrip, {
+    src: '/film.mp4', label: 'v2', duration: 10, fps: 30, text: '看 00:02.0–00:04.5',
+    onSeek() {}, ...props,
+  }))
+  const compact = render({ onReference() {} })
+  assert.equal(compact.match(/<canvas/g)?.length, 1)
+  assert.match(compact, /定位到当前成片 v2/)
+  assert.match(compact, /展开片段/)
+  assert.match(compact, /静音回看片段/)
+  assert.match(compact, /引用选段/)
+  assert.doesNotMatch(compact, /<video/)
+  const readOnly = render({})
+  assert.match(readOnly, /定位到当前成片 v2/)
+  assert.match(readOnly, /静音回看片段/)
+  assert.doesNotMatch(readOnly, /引用选段/)
+  for (const text of ['只看 00:02', '00:02–00:11', '00:04–00:04', '[示例](https://example.com/00:02–00:04)', '`00:02–00:04`']) {
+    assert.equal(render({ text }), '')
+  }
+})
+
+test('右开区间末帧取下一个切点前的最后一帧，帧率未知时保留在区间内', async () => {
+  const { lastFrameOfRange } = await server.ssrLoadModule('/src/features/workbench/components/timeline/timelineDisplay.ts')
+  assert.equal(lastFrameOfRange(2, 4.5, 30), 134 / 30)
+  assert.equal(lastFrameOfRange(2, 4.51, 30), 4.5)
+  assert.equal(lastFrameOfRange(4.501, 4.51, 30), 4.501)
+  assert.equal(lastFrameOfRange(2, 4.5), 4.499)
+})
+
 const frame = { pass: 2, frame: 'f.jpg', updatedAt: '2026-11-27T01:00:30Z', etag: 'e1' }
 const job = (over) => ({ requestId: 'r1', userMessageId: 'u1', state: 'running', createdAt: '2026-11-27T01:00:00Z', startedAt: '2026-11-27T01:00:05Z', progressFrame: frame, result: null, error: null, ...over })
 
@@ -53,6 +83,14 @@ test('旧后端没有 startedAt：退回创建时间；缺 etag 的帧不用', (
 const stage = (lastRunStatus = 'none') => ({ visuals: [], hasRun: false, requestOnly: false, lastRunStatus })
 const progressFrame = { url: '/current-progress.jpg', caption: '第 2 轮检查 · 刚刚' }
 const emptyMarkup = (props) => renderToStaticMarkup(createElement(MonitorStageEmpty, { stage: stage(), ...props }))
+
+test('空项目可填写要求，等待补充时切换文案，制作中或无操作时隐藏入口', () => {
+  const actions = { onOtherDirection: () => {} }
+  assert.match(emptyMarkup(actions), /填写制作要求/)
+  assert.ok(emptyMarkup({ ...actions, stage: stage('awaiting_info') }).includes('补充制作要求</button>'))
+  assert.doesNotMatch(emptyMarkup({ ...actions, realRunning: true }), /wb-start-brief/)
+  assert.doesNotMatch(emptyMarkup({}), /wb-start-brief/)
+})
 
 test('工作流尚无运行记录，真实任务的自检帧仍显示在主画面', () => {
   const html = emptyMarkup({ realRunning: true, progressFrame })
@@ -137,4 +175,28 @@ test('外部技能产出多张过程样图时：带可读标签与底部缩略�
   assert.match(html, /wb-progress-strip/)
   assert.match(html, /最新 · 画面样图 05/)
   assert.match(html, /角色设定表/)
+})
+
+test('画幅预览只出现在空工程，准备中、等待补充和失败时保留任务的操作', () => {
+  const options = { projectName: '新工程', framing: { key: 'p', onApply() {} } }
+  const html = emptyMarkup(options)
+  assert.match(html, /画幅预览/)
+  assert.match(html, /将画幅加入草稿/)
+  for (const status of ['running', 'awaiting_info', 'cancelled', 'failed']) {
+    assert.doesNotMatch(emptyMarkup({ ...options, stage: stage(status) }), /画幅预览/)
+  }
+})
+
+test('选画幅后仍可用起稿模板。更换比例保留原文，不把正文中的比例识别为模板', async () => {
+  const { briefFormats, addBriefFormat, canStartBrief, formatInDraft } = await server.ssrLoadModule('/src/features/workbench/model/briefFormat.ts')
+  const [wide, tall, square] = briefFormats
+  const draft = addBriefFormat('', tall)
+  assert.equal(formatInDraft(draft), tall)
+  assert.equal(canStartBrief(draft), true)
+  const script = '雨夜街道\n车灯慢慢变远，保留 16:9 的原始素材。'
+  const narrow = addBriefFormat(script, tall)
+  assert.equal(canStartBrief(narrow), false)
+  assert.equal(addBriefFormat(narrow, wide), '画幅：横屏 16:9\n' + script)
+  assert.equal(addBriefFormat(addBriefFormat(narrow, square), square), '画幅：方形 1:1\n' + script)
+  assert.equal(formatInDraft(script), undefined)
 })

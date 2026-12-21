@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { WorkflowProjectPicker } from './WorkflowProjectPicker'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
@@ -10,7 +10,7 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
   snapshot: () => WorkflowDef | null
   disabled: boolean
   dirty: boolean
-  onSaved: (workflow: WorkflowDef) => void
+  onSaved: (workflow: WorkflowDef, applied?: WorkflowDef) => void
   onOpenProject?: (projectId: string) => void
 }) {
   const [projectId, setProjectId] = useState(workflow.projectId)
@@ -18,6 +18,11 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
   const [error, setError] = useState('')
   const [errorOutcome, setErrorOutcome] = useState<WorkflowProjectApplyOutcome | null>(null)
   const [appliedProject, setAppliedProject] = useState<string | null>(null)
+  /* 应用是异步的：保留最新的 snapshot / onSaved，预检与绑定期间用户新编辑/保存的 B 由服务层对照基线拒绝或跳过回滚。 */
+  const snapshotRef = useRef(snapshot)
+  snapshotRef.current = snapshot
+  const onSavedRef = useRef(onSaved)
+  onSavedRef.current = onSaved
   const { binding, loading, error: readError, refresh } = useProjectWorkflowBinding(projectId)
   const isSkillWorkflow = !!(workflow.sourceSkillId || workflow.skillPresetId)
   const matches = isSkillWorkflow && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
@@ -32,7 +37,9 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
     setErrorOutcome(null)
     setAppliedProject(null)
     try {
-      await applyWorkflowToProject(next, projectId, onSaved)
+      await applyWorkflowToProject(next, projectId, (saved) => onSavedRef.current(saved, next), {
+        currentSnapshot: () => snapshotRef.current(),
+      })
       await refresh()
       setAppliedProject(projectId)
     } catch (failure) {

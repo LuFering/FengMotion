@@ -1,10 +1,104 @@
 # 项目进度
 
-最后核对：**2026-12-20** · 源码版本：**0.2.1**（基于 `cced2f3b` 界面基线，保留参考片库与特效库并收敛至工作台）。
+最后核对：**2026-12-21** · 源码版本：**0.2.1**（基于 `cced2f3b` 界面基线，保留参考片库与特效库并收敛至工作台）。
 
 本页是跨前端、后端与桌面端的进度入口。记录本地开发与验收事实；未提交的工作区改动、已安装的桌面资源、GitHub 发布包是三个不同状态。路线图见 [ROADMAP.md](ROADMAP.md)，架构细节见 [后端架构](backend/ARCHITECTURE.md) 与 [前端架构](frontend/ARCHITECTURE.md)。
 
 ## 当前状态
+
+### 2026-12-21 · 创作工作台的镜头、意见与草稿
+
+- 源码已改。单工作台保留最近项目、中央监看与右侧对话。宽度达到 1200 像素时默认显示最近项目，保留手动折叠偏好。960 像素及以下右栏改为抽屉，打开时隔离画面列和项目标题，关闭后恢复键盘焦点。
+- 监看器显示来源、切点和可编辑的时间码。已核对的多镜头成片可按名称跳转，主序列显示当前镜头、位置和引用入口。分镜每页最多四镜，按真实中点取帧，保留原始比例。时间线与分镜共享播放位置，返回时保留缩放和选区。无可靠结构时不推断镜头。
+- 时间尺按项目、版本和会话过滤预览引用，最新普通回复的有效区间可定位或引用。回合目录和时间尺共用原话定位。分镜按覆盖范围合并显示意见，单轨回退可从片带下方回看意见。查看历史版本时不将正文区间配到旧成片。移除明确目标需确认，删除素材不清除目标。
+- 空项目可以预览三种画幅和三分线，确认后以可编辑文字加入草稿，切换画幅保留正文。提供创意和文案两种起稿方式。未改变渲染参数，未自动发送。
+- 已查验 Chromium 加载生产构建，使用模拟接口及仓库示例视频，覆盖浅色、深色、纸本、480 至 1440 像素窗口、长标题、多会话、分镜翻页、镜头与区间引用、时间输入、双向定位、单轨回退、选区缩放、草稿恢复、窄窗键盘操作、历史版与版本对比、画幅和素材入口。
+- 已通过前端 732 项测试、类型检查、oxlint（235 条警告）和生产构建。构建仍提示 minimax.svg 运行时解析及大分块。未执行真实后端制作、实时工程预览、实际版本恢复、导出与桌面安装。视觉效果待用户确认，未部署、未发布。
+
+### 2026-12-21 · 我的创作顶部与无封面项目
+
+- 源码已改。桌面端标题、版本筛选、搜索、排序、刷新、视图和新建共用一行，滚动时保留操作。窄窗分两行。无图项目和空目录用带场记板的片夹，保留原项目色和真实封面优先级。
+- 已查验。Chromium 加载生产构建，在模拟接口和示例封面下对照浅色、深色、纸本，检查无图、混排、空目录、加载、错误、长标题和多项目滚动。1280×800 的首排封面上沿由 176 px 调整到 99 px。
+- 已通过。360 至 1280 像素的 11 档窗口检查、搜索快捷键、输入法组合事件保护、筛选菜单、排序、刷新、视图切换、封面失败回退、工作台返回及模拟项目管理。前端 `npx tsc -b`、`npm run lint`（238 条警告）、`npm run build`、`node --test --test-concurrency=4 tests/*.test.mjs`（717/717）已通过。构建仍有 `minimax.svg` 运行时解析和超过 500 kB 的分块提示。
+- 未执行本机输入法、真实项目写入及桌面打包安装。浏览器验证使用隔离模拟数据，本轮仅更新源码与前端构建产物，未部署、未发布。
+
+### 2026-12-21 · 我的创作项目目录（初版，顶部与无图样式见上文）
+
+- 源码已改。目录与工作台各有一个明确任务。目录用于浏览和管理项目，打开或新建项目直达原工作台。移除目录的监看屏、右侧概览与悬停选中联动，在同一画布显示画廊或列表。无封面时沿用侧栏的项目首字与色标。
+- 已查验。用 Chromium 加载前端生产构建，使用模拟接口和仓库示例图，在 400 至 1440 像素窗口核对三主题、加载、空目录、失败、无匹配、无封面、长标题及多项目滚动。已通过搜索简介、筛选、排序、刷新、坏图回退、视图与滚动恢复、键盘打开及返回、新建防重、重命名、归档和彻底删除的模拟操作检查。
+- 已通过。前端 `npx tsc -b`、`npm run lint`（238 条警告）、`npm run build` 和 `node --test --test-concurrency=4 tests/*.test.mjs`（717/717）。构建仍提示部分分块超过 500 kB，`minimax.svg` 引用留至运行时解析。
+- 未执行真实项目写入、渲染和桌面安装测试。本轮使用隔离数据，避免修改本地项目。仅源码与前端构建产物更新，未部署、未发布。
+
+### 2026-12-21 · 「我的创作」双浮岛方案（历史，已替换）
+
+- 严格对齐 FengMotion 工作台设计语言与 `theme-v3.css` 三主题色板，对 `ProjectsHome.tsx`、`projects-home.css` 与 `p2c-projects-home.test.mjs` 做整体重构，确保从「我的创作」进入工作台视觉 100% 连贯一致：
+  - **同源双浮岛与三主题色板**：外层沿用暖灰/深炭/暖麻画布，内部分隔出 `8px` 缝的「左主圆角岛 + 右辅 332px 圆角岛」；浅色采用纯白岛 `#FFFFFF` + 品牌靛蓝 `#3A36F2` / `#ECEBFE` + 深黑监看屏 `#111216`，深色 `#16171D` + `#3B8CF8`，纸本 `#FAF6EC` + 森林绿 `#2F5D46`（零漫画硬偏移阴影）；窄窗（`≤ 900px`）与 `embedded` 模式自动收敛为单岛。
+  - **左主岛（面包屑顶栏 + 深黑圆角监看屏 + 下方片目带）**：顶栏 52px 面包屑（`我的创作 / <片名>` + 阶段芯片 + `重命名` + 品牌靛蓝 `进入工作台` 主钮）；中间深黑圆角 16:9 监看屏自带顶部规格遥测、12px 光学四角标与底部品牌主色编号胶囊（`01 | 构思`）；下方单行紧凑工具栏（筛选 + 凹槽搜索 + 排序 + 画廊/列表切换 + 刷新）配 3 列 16:9 片目卡，悬停或键盘聚焦实时联动上方监看与右栏，单击直进工作台。
+  - **右辅岛（片目概览与快启底座）**：顶部 `片目概览 第 N / M 部` 与快捷新建钮；中部采用工作台同源的柔灰摘要气泡卡 + 细框靛蓝编号芯片、4 行真实规格台账（阶段 / 工程版本 / 画面规格 / 时长）、直达工作台卡与 `重命名 / 归档 / 删除` 操作条；底部锚定与工作台同源的快启新建底座（复用 `CreationGate` 互斥锁）。
+  - **无障碍与真实闭环**：保留单一原生 `<button class="pj-open">` 与同级 `⋯` 菜单（严格零嵌套 `<button>`）、`STATUS_ICONS` 状态微标、`rename` / `archive` / `purge` 真实后端操作与弹窗确认、筛选/排序/滚动往返记忆。
+- **已查验**：在 T3 内置实时预览浏览器（`1280×800`）逐张目视核验浅色 / 深色 / 纸本双浮岛画廊与浅色列表视图 4 张实机截图，工具栏单行不折行、3 张片目卡齐排无裁切、三主题与工作台高度一致。
+- **已通过**：`npx tsc -b`（0 errors）、`npm run lint`（oxlint 0 errors，仅既有警告）、`npm run build`（构建成功）、`node --test --test-concurrency=4 tests/*.test.mjs` **717/717 全部通过（0 失败）**、根目录 `node scripts/verify-docs-sync.mjs --working-tree` 与 `git diff --check`。
+- **未验证边界**：当前隔离预览库中的 3 个项目均为无封面草稿，带真实封面图（`coverUrl`）的监看画面填充、4 个以上项目滚动与 `≤ 900px` 窄窗折叠仅通过源码与 SSR 单测验证，未在实机浏览器逐一点测；未重新打包安装桌面端、未公开发布。
+- **部署状态**：仅源码与前端构建产物更新（工作区未提交），本机预览服务已实时生效，桌面安装包未更新、未发布。
+
+### 2026-12-21 · 左侧导航栏针对性重构（融合 MailX × MuseDesk × T3 Code × MotionHarness 源码工艺）
+
+- 对照四大参考项目源码（MailX `nav-rail.tsx` / `mail-rail.tsx` / `mail-sidebar.tsx` / `ui/sidebar.tsx`、MuseDesk `Sidebar.tsx` / `musedesk-DESIGN.md`、T3 Code `Sidebar.tsx`、MotionHarness `packages/studio`）重构左侧导航栏（`AppShell.tsx`、`SidebarNav.tsx`、`ProjectThumb.tsx`、`NavigationDivider.tsx`、`App.tsx`、`nav-tree.css`、`footer-tools.css`）：
+  - **顶部动作行合并去噪**：移除抢焦点的 36px 纯蓝满宽 `+ 新建创作` 横条，改为 T3 Code × MailX 式单行合并动作区（柔和凹槽 `搜索… Ctrl K` + 右侧 `32×32` `SemIcons.edit` 新建创作钮，保留防连点锁），并接入全局 `Ctrl/Cmd+B` 折叠快捷键。
+  - **主导航紧致化与去盒套盒**：行高收紧至 `32px`，当前项取消 1px 硬描边白盒，改为三主题独立克制高亮（浅色暖墨底 + 2.5px 左侧指示条 / 深色精密灰亮 / 纸感 Warm Folio 暖纸微卡）；「我的创作」新增 `tabular-nums` 项目数徽标；「社区」占位项降噪且仅悬停显露「规划中」。
+  - **最近创作升级**：分组眉题新增计数与快捷 `+ / >` 按钮；`ProjectThumb` 无封面时由重复灰方块改为确定性 6 组低饱和影棚色调的 `28×28` 首字/双字母微标（三主题独立校色）；条目改为 T3 Code 双行排版（标题 + 右对齐等宽相对时间 / 语义状态点 + 阶段文案）。
+  - **底部 Studio Dock 与 56px 收缩轨**：移除重复的黑圆头像按钮，重塑为 MuseDesk 式分层底栏（全宽「待发送」条保留拖拽涟漪 + 「浅 / 深 / 纸」三段式主题一键切换胶囊 + 设置钮）；修正 `app-slim.css` 对底栏按钮字号的特异性覆盖；56px 收缩态对齐 MailX 图标轨居中韵律（`34×34` 图标钮 + 实心当前项高亮 + 循环切主题钮）。
+- 新增回归测试：`frontend/tests/sidebar-rail-redesign.test.mjs`。
+- **已查验**：在 T3 内置实时预览浏览器（`1280×800`）逐张目视核验浅色 / 深色 / 纸感展开态与 56px 收缩图标轨 4 态截图，无重叠、无裁切、三主题对比度均衡。
+- **已通过**：`npx tsc -b`（0 errors）、`npm run lint`（oxlint 0 errors，仅既有警告）、`npm run build`（构建成功）、`node --test --test-concurrency=4 tests/*.test.mjs` **716/716 全部通过（0 失败，含新增 `sidebar-rail-redesign.test.mjs` 2 项）**、根目录 `node scripts/verify-docs-sync.mjs --working-tree` 与 `git diff --check`。
+- **未验证边界**：未手工实测移动端 `< 760px` 窄屏抽屉滑入与素材跨区拖拽到「待发送」的实时动画；未重新打包安装桌面端、未公开发布。
+- **部署状态**：仅源码与前端构建产物更新（工作区未提交），本机服务与桌面安装包未更新，未发布。
+
+### 2026-12-21 · 首页主区回退至原版双栏设计（保留现行左侧导航栏）
+
+- 按用户要求将首页右侧主内容区（`frontend/src/features/home/`）回退至 `4f00fc5c`（`HEAD`）原版双栏结构：左列「品牌行 + 输入作曲框 + 4 枚创作灵感胶囊 + 快捷键提示」，右列三轮书法标题动效与 10s 演示视频自动翻转轮转，右上角「欢迎关注作者 + GitHub」入口；移除未提交新增的 `HomeShelf.tsx` 与 `inspiration.css`，同步清理 `App.tsx` 中多余的 `<Home>` 属性传递。
+- 兼容与稳定性保留：保留 `useHomeMorphMenu.ts` 统一 `prefersReducedMotion` 导出、保留 `Home.tsx` 发送成功与卸载时的 `URL.revokeObjectURL` 释放逻辑（不破坏草稿往返），并在 `composer.css` / `engine-picker.css` 补充底栏 flex 收缩保护，避免展开 248px 左侧导航栏时在 `1280×800` 下出现「新建项目 / 不用技能 / 模型胶囊」挤压重叠；同步更新 `frontend/tests/p5-perf-motion-cleanup.test.mjs` 的首屏轮转断言。
+- **已查验**：在 T3 内置实时预览浏览器（`http://localhost:5173/?view=home`，`1280×800` 浅色主题，连接独立隔离后端 `127.0.0.1:8080`）目视核对首页文案态与 10s 演示片段轮转态截图，底栏 5 枚控件无重叠、左右双栏完整居中。
+- **已通过**：`npx tsc -b`（0 errors）、`npm run lint`（oxlint 0 errors，仅既有警告）、`npm run build`（主入口包 `1,483.92 kB`）、`node --test --test-concurrency=4 tests/*.test.mjs` **714/714 全部通过（0 失败）**、根目录 `node scripts/verify-docs-sync.mjs --working-tree` 与 `git diff --check`。
+- **未验证边界**：本次实机预览仅核对了浅色主题 `1280×800` 的文案态与演示视频轮转态，暗色/触感主题及窄窗断点未逐一再截图；未重新打包安装桌面端、未公开发布。
+- **部署状态**：仅源码与前端构建产物更新（工作区未提交），本机服务与桌面安装包未更新，未发布。
+
+### 2026-12-21 · 修复时间线分隔高度在小窗口下挤占画面区（响应式夹逼失效）
+
+- 问题：`useTimelineSplit.ts` 把从 `localStorage` 读出的「偏好高度」（大屏上拖出来保存的值）直接当应用高度返回给 `WorkbenchMonitor.tsx`（内联 `style={{height: timelineHeight}}`），夹逼函数 `clampHeight` 过去只在拖拽/键盘调整那一刻才被调用，初始读档与容器尺寸变化（换小窗口、侧栏展开挤压等）都不会重新夹逼；CSS 侧 `.fw-tl-slot { max-height: max(112px, 100cqh - 248px); }` 虽基于已声明 `container-type: size` 的 `.fw-monitor` 真实高度计算，但 `248px` 是和 JS `MIN_STAGE`/实测播放条高度脱节的静态魔数，不是可靠的最终防线，叠加之下大屏保存的高度带到小窗口会把画面监看区挤到小于 `MIN_STAGE`（200px）。
+- 修复（`frontend/src/features/workbench/hooks/stage/useTimelineSplit.ts`）：拆分「持久化偏好高度 `preferredHeight`」与「实际应用的有效高度 `height`」；新增 `useLayoutEffect` + `ResizeObserver` 监听容器，挂载与每次尺寸变化都用当前容器真实尺寸对 `preferredHeight` 重新跑一遍夹逼并写回 `height`（偏好值本身不变，回到大屏自动还原原高度）；夹逼算法抽成可独立单测的纯函数 `clampTimelineHeight(h, totalHeight, reserved)` 并导出 `MIN_TIMELINE`/`MIN_STAGE` 常量。CSS 侧 `248px` 兜底保持不动，现在只是非必要的第二道防线。
+- 新增回归测试：`frontend/tests/timeline-split-resize-guard.test.mjs`（纯函数数值用例验证大屏高度在小容器下被正确夹到刚好留出 `MIN_STAGE`、容器够大时原样放行；结构断言确认改为 `ResizeObserver` 持续夹逼而非只在交互时夹逼一次）。
+- **已通过**：`npx tsc -b`（0 errors）、`npm run lint`（oxlint 0 errors，仅既有历史警告）、`npm run build`（构建成功，主入口包 ~1,484.40 kB，与既有基线一致）、`node --test --test-concurrency=4 tests/*.test.mjs` **714/714 全部通过**（较 Stage 1–5 的 711 基线新增 3 项，均为本次新增的 `timeline-split-resize-guard.test.mjs`，0 失败、0 新增回归）、根目录 `node scripts/verify-docs-sync.mjs --working-tree`（通过，源码 189 项 / 同步文档 4 项）与 `git diff --check`（通过，无空白/冲突标记问题）。
+- **未验证边界**：未在真实浏览器里拖动分隔条实测不同窗口尺寸下的视觉效果（仅验证了数值夹逼逻辑与结构断言），未重新打包安装桌面端、未公开发布。
+- **部署状态**：仅源码与前端构建产物更新（工作区未提交），本机服务与桌面安装包未更新，未发布。
+
+### 2026-12-20 · 前端优化全方案清单落地（Stage 1–5：P0 数据安全、全站视觉升级 2A–2D、P1 边界/离开守卫/无障碍与 P2 性能拆分）（源码与前端构建）
+
+- 基于会话 `[前端优化清单的遗漏与 AI 指令歧义](t3-thread://v2/0fa73305-2575-49cd-895f-3ac4e86fd080/82706574-0fda-42be-85e2-411f39d43462)` 梳理的 50 项、15 层全清单方案，按 MailX × MuseDesk Warm Folio × MotionHarness Studio × T3 Code 参照体系，组织多路异构子代理（AGY `gemini-4-neon`、OpenCode `glm-5.4`、DeepSeek `deepseek-v4.1-flash-1214` + 常驻 Claude Opus 5.5 设计核验）分 5 阶段全部实施完毕：
+  - **Stage 1 · P0 数据安全、并发隔离与全绿测试基线**：
+    - 本地文档与场景 JSON 安全（`localDocuments.ts`、`LocalDocumentsBoundary.tsx`、`local-documents.css`、`documentStore.ts`、`SceneConsolePanel.tsx`，新增 `tests/p1-local-documents-safety.test.mjs`）：#01 场景 JSON 强校验 `schemaVersion`/`id`/`projectId`/`layers`；#02 按窗口会话隔离 409 冲突基线并保留可恢复副本；#04 未就绪写入排队回放并移除根 `<Fragment key={state.epoch}>` 整树重挂；#16 按 `namespace:id` 粒度追踪写错；同步加回 `/local-documents` 非数组容错与原始 JS 异常文案脱敏，浮条移至右下角不遮挡页签。
+    - 工作台会话隔离与上下文守卫（`features/workbench/**`、`draftStore.ts`、`workflowContext.ts`，新增 `tests/p1-workbench-context-race.test.mjs`）：#05 `(projectId, sessionId)` 上传隔离；#06 截帧绑定 `sessionId + targetEpoch`；#07 阻断静默降级整片修改；#08 跨刷新持久化片段目标；#09 首页自动发送尊重用户键入；#14 整片修正 `clientRequestId` 幂等。
+    - 项目/参考片/素材/工作流并发与历史基线修复（新增 `tests/p1-projects-ref-assets-race.test.mjs`、`tests/p1-workflow-concurrency.test.mjs`）：#12/#24 `CreationGate` 与 `refreshGen`；#10 片段编辑 `(segmentId, field, editSeq)` 隔离；#11 素材收藏远端 delta 合并；#13 `RunStartGate` 与 #15 应用版本守卫；彻底清零 `4f00fc5c` 原有 3 项历史失败基线单测。
+  - **Stage 2A–2D · 全站核心视觉与交互精修（全三主题实机逐张核验）**：
+    - **2A 视觉底座**：`tactile` 重塑为 MuseDesk Warm Folio 暖麻纸本（`#EFE8D8 / #FAF6EC / #2F5D46` 森林绿 7.8:1 对比度），清除全仓荧光黄 `#f7c948` 与漫画粗黑硬影；三主题统一 `--fm-shadow-card` / `--fm-shadow-float` / `--fm-divider`；修复展开侧栏「← 返回创作」漏字、首页占位符与工作流 3 处过小字号。
+    - **2B 工作台英雄页**（新增 `tests/p2b-workbench-topbar-export.test.mjs`、`tests/p2b-timecode-pills.test.mjs`）：`成片 v2` 重复 3 处收敛至顶栏单源，统一「出片中…」文案，补齐 `#25` 导出互斥锁与诚实下载文案；暗幕播控条去除突兀实心蓝框改深色玻璃等宽读数 + 播放光环，舞台补克制 12px×1px 光学四角取景标，时间线升级五边形盾形播放头与底缘留白；右栏 AI 回复接入**可点击时间码胶囊**直跳监看器/时间线，隐藏无读数 `(-)` 空上下文圆环，修复 `.wb-a2` `--ph` 冲突致 `.cm-time` 误染强调色问题，收敛消息操作条并全工作台接入 `STATUS_ICONS`。
+    - **2C 首页与「我的创作」**（新增 `tests/p2c-projects-home.test.mjs`）：修复首页 `Home.tsx` 内联样式覆盖触感书法变蓝缺陷，三主题按 `data-cycle` 独立配色并清理附件芯片硬编码蓝；「我的创作」升级为 16:9 影棚画廊（默认）+ 148px 大缩略图列表双视图 + `MenuSelect` 排序 + 四角取景空态石板 + `STATUS_ICONS` + 可执行空态 + 工作台往返筛选/滚动位置记忆（`fm-projects-state-v1`）。
+    - **2D 设置页、工作流与资源库**：全屏设置页升级为 MuseDesk Warm Folio 纸面分组卡片，补齐 `Ctrl K` 全局快捷键并校准三主题预览样片；工作流目录接入 `STATUS_ICONS` 并修复 `.wf-row-ico` 透明态误点（`pointer-events: none`）；资源库三页统一 Warm Folio 柔纸投影与发丝线。
+  - **Stage 3 · P1 异常边界、刷新保旧与沙箱安全**（新增 `tests/p3-boundary-stale-sandbox.test.mjs`）：`useFxPreviews` / `useRefCatalogLoad` 非数组与缺失字段归一化；`useHarnesses` / `useFxPreviews` / `useRefCatalogLoad` 后台重拉失败保旧缓存；移除 `useBoundSession` 对 `PROJECTS[0]` 种子的静默回落；`useLivePreview` 单次心跳瞬断不断链且退出时结算全部挂起截帧；收紧 `App.tsx` `postMessage`（拒绝 `origin === 'null'`）与 `HtmlScenePreview.tsx` 相对路径及 `event.origin` 校验。
+  - **Stage 4 · P1 离开守卫、危险确认、无障碍与 200% 缩放**（新增 `tests/p4-guards-a11y-zoom.test.mjs`）：`#03` 场景编辑器与 `#18` GitHub 导入离开确认守卫；`#22` 素材批量删除披露被筛选隐藏的已选项并提供「仅删除可见项」安全出口；`SettingsScreen` 补齐 `aria-modal`、Tab 焦点陷阱、Esc 归还焦点与 `#root inert`；`MonitorStatusLine` / `LiveRunStatus` 将 1Hz 计时器移出 `role="status"`；`DialogContent` / `ResourcePicker` / `StageTimeRange` 补齐 `100dvh` 防裁切；`SearchField` 补齐 `#28` IME 组合守卫。
+  - **Stage 5 · P2 编辑器精修、性能拆分与工程清创**（新增 `tests/p5-perf-motion-cleanup.test.mjs`、`tests/p5-editor-guards.test.mjs`）：`#23` 绑定项目/技能工作流删除影响披露、`#19` 技能步骤保存反馈与 `.lrc` 歌词支持、`#20/#21` 方向键微移与泳道折叠接入撤销栈、`#29/#30` 时间线禁用键盘守卫与帧率感知缩放、`PendingAssets` 关闭归还焦点；`CompareRegionBox` 双目标 `ResizeObserver`、`AssetCanvas`/`FxContent` 卡片 `React.memo`、统一 `html[data-motion="reduce"]` + OS 减弱动效、首页 `ObjectURL` 及时释放、Markdown 图片 CLS 预留；`App.tsx` 5 个二级视图 `React.lazy` 按需拆分使**主入口包由 `2,618.84 kB` 降至 `1,476.67 kB`（-43.6%）**；删除死文件 `AssetsHeader.tsx` 并清除脚本个人绝对路径。
+- **已通过**：`npx tsc -b` 零错误、`npm run lint`（0 errors）、`npm run build` 构建成功、`node --test --test-concurrency=4 tests/*.test.mjs` **711/711 全部通过（0 失败）**、`git diff --check` 与根目录 `node scripts/verify-docs-sync.mjs --working-tree` 已通过。
+- **已查验**：Playwright 无头 Chromium 采集并逐张目视核验 Stage 2A（5 张）、Stage 2B（三主题 + 1024/960 断点 5 张，含可点击时间码跳转 `3.5s` 实测）、Stage 2C（三主题首页与我的创作画廊/列表 7 张）与 Stage 2D（工作流/素材库/设置页 7 张）共 24 张实机截图（全部 `errors: []`）。
+- **未验证边界**：未连接真实后端 AI/渲染接口做端到端实跑；200% 浏览器缩放与 `beforeunload` 在 Electron 关窗路径下未手工点测；未打包安装桌面端、未公开发布。
+
+### 2026-12-20 · 全站图标体系重构：「影棚圆角几何 / Cinema Squircle」（源码与前端构建）
+
+- 基于 `feat/ui-v0.2.1`（`4f00fc5c`），以 **MailX**（`@hugeicons/core-free-icons` 圆角几何 + 光学线宽控制）为第一参照，融合 **MotionHarness Studio**（光学取景与播控）、**T3 Code**（精密状态微标与工具轨迹图标）与 **MuseDesk**（克制暖纸协同），建立 FengMotion 原创统一图标体系，并经 4 路异构子代理（OpenCode GLM-5.4、DeepSeek Flash、Claude Opus 5.5、Codex Astra）并行完成全站零重叠迁移：
+  - **统一底座与原创影棚定制图标**（`shared/icons/{studioGlyphs,UiIcon,NavGlyph,MediaIcon}.tsx`、`styles/icons.css`、`shared/navigation/views.ts`）：安装 `@hugeicons/core-free-icons` + `@hugeicons/react` 并卸载未用 `@phosphor-icons/react` 与旧 `@untitledui/icons`；自绘 19 枚 24×24 影棚/AI/状态图标（场记板「我的创作」取代旧聊天气泡、胶片接触印相「参考片库」、光学三棱镜「特效库」、三节点汇流「工作流」、叠层「资源库」、投递托盘「待发送」、四角取景「引用画面/框选/辅助线/版本对比」、四芒星「AI 导演」、光学居中「播放/暂停/停止」及 5 枚 T3 风格状态微标）；落地 5 档逆向光学线宽（`xs 1.95 → xl 1.5`，激活态 `+0.25`）与激活态 14% 柔和双色内填（`--fm-ico-tint`），严格保持单根 `<svg>` 契约以兼容 shadcn/Radix，修复按钮×图标双层禁用透明度叠乘问题。
+  - **全站清零 4 套割裂图标源与现网缺陷**：全站 17 处 `paba-icons.svg` 雪碧图、64 个文件 / 92 个 `@untitledui/icons` 直引、14 处 32×32 `MediaIcon` 粗块及 `HomeComposer` 17 处 / `ToolIcons` 9 处 / `WebSearchTrace` / `PickModeUI` / `SkillPicker` 等手绘内联 UI SVG 全部统一至 `UiIcon + SemIcons`，删除废弃 `public/assets/paba-icons.svg`；同步修复现网 2 处缺失雪碧图空白图标（`FxContent.tsx` `alert-triangle`、`RefActions.tsx` `chevron-left`）、工作台暗幕工具栏 hover 特异性与触感深色监看区焦点环 1.21∶1 对比度缺陷、特效库触感悬停前景色。保留书法动画、工作流拓扑图、进度环与 `EyeTracker` 等画布/动效图形未动。
+- **已通过**：`npx tsc -b` 零错误、`npm run lint`（0 errors）、`npm run build` 构建成功；根目录 `node scripts/verify-docs-sync.mjs --working-tree` 与 `git diff --check` 已通过；全量单元测试 `node --test --test-concurrency=4 tests/*.test.mjs` 571/574 通过（3 项失败与 `4f00fc5c` 基线完全一致：`real-modify.test.mjs` ×2、`source-skill-workflow.test.mjs` ×1，0 新增回归；图标/工作台/工作流/聊天/标签专项单测全绿）。
+- **已查验**：使用 Playwright 无头 Chromium 渲染并高分辨率逐张目视核验三主题图标规范标本页（`specimen-{light,dark,tactile}.png`，并据此即时修复 `FmAiSparkIcon` 激活态底框细节）及首页、我的创作、工作台（深/浅/触感）、工作流、我的素材、参考片库、特效库、设置页实机截图（`/tmp/fm-ui/icons-v21-shots/`，全屏 `pabaUses: 0`）。
+- **未验证边界**：未连接真实后端 AI/渲染接口做端到端实跑，未重新打包安装桌面端、未公开发布。
 
 ### 2026-12-20 · 移除独立对话页与 ViewSwitch，统一收敛至工作台（参考片库与特效库保持 v0.2 实现）
 

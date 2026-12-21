@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MenuSelect } from '@/shared/components/MenuSelect'
-import { Archive } from '@untitledui/icons'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
 import {
@@ -38,8 +37,10 @@ export function PresetReview(props: {
   onUpdated: (next: WorkflowPreset, event?: 'activated') => void
   onArchived: (id: string) => void
   onUse: (preset: WorkflowPreset) => void
+  /** 草稿是否已改未保存、是否有保存在途：父面板据此拦截「关闭」，避免静默丢掉审阅中的修改（#18） */
+  onStateChange?: (state: { dirty: boolean; busy: boolean }) => void
 }) {
-  const { preset, onUpdated, onArchived, onUse } = props
+  const { preset, onUpdated, onArchived, onUse, onStateChange } = props
   const [draft, setDraft] = useState<SkillPresetMapping>(() => normalizePresetMapping(preset.mapping))
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState<'save' | 'activate' | 'archive' | null>(null)
@@ -48,6 +49,7 @@ export function PresetReview(props: {
   const [confirmArchive, setConfirmArchive] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   /* 换预设时由父组件按 preset.id 重新挂载（key），草稿、问题、提示都从头开始，不在 effect 里重置 */
+  useEffect(() => { onStateChange?.({ dirty, busy: busy !== null }) }, [dirty, busy, onStateChange])
 
   const readOnly = preset.status !== 'draft'
   const bySection = useMemo(() => {
@@ -161,7 +163,7 @@ export function PresetReview(props: {
                 <button type="button" className="wf-secondary sm" onClick={() => setConfirmArchive(false)}>取消</button>
                 <button type="button" className="wf-danger sm" disabled={!!busy} onClick={() => void archive()}>归档</button>
               </span>
-            : <button type="button" className="wf-icon" title="归档预设" aria-label="归档预设" onClick={() => setConfirmArchive(true)}><UiIcon icon={Archive} size="md" /></button>)}
+            : <button type="button" className="wf-icon" title="归档预设" aria-label="归档预设" onClick={() => setConfirmArchive(true)}><UiIcon icon={SemIcons.archive} size="md" /></button>)}
         </div>
       </header>
 

@@ -1,7 +1,6 @@
 import { memo } from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
-import { File01, Film01, Image01, Headphones01, Check } from '@untitledui/icons'
-import { UiIcon } from '@/shared/icons/UiIcon'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { skillWorkflowArtifactUrl } from '@/api/skillWorkflow'
 import { artifactViewKind } from '../model/sourceSkillArtifacts'
 import { stepViewStatus, type SourceStepView } from '../model/sourceSkillWorkflow'
@@ -22,7 +21,7 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
   const { view, selected, current, projectId, reverse, ports, onSelect } = data as SourceCardData
   const state = stepViewStatus(view.status)
   const kind = sourceStepOutputKind(view)
-  const Icon = { document: File01, image: Image01, video: Film01, audio: Headphones01 }[kind]
+  const Icon = { document: SemIcons.file, image: SemIcons.image, video: SemIcons.film, audio: SemIcons.headphones }[kind]
   const image = view.artifacts.find((a) => artifactViewKind(a.path) === 'image')
   const video = view.artifacts.find((a) => artifactViewKind(a.path) === 'video')
   const audio = view.artifacts.find((a) => artifactViewKind(a.path) === 'audio')
@@ -62,7 +61,7 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
     >
       <div className="ssw-card-heading">
         <span className="ssw-step-badge" data-s={state.s} data-current={isStartable || undefined}>
-          {state.s === 'done' ? <UiIcon icon={Check} size="xs" /> : String(view.index + 1).padStart(2, '0')}
+          {state.s === 'done' ? <UiIcon icon={SemIcons.check} size="xs" /> : String(view.index + 1).padStart(2, '0')}
         </span>
         <span className="ssw-card-titles">
           <b className="ssw-card-title" title={view.title}>{sourceStepTitle(view.title)}</b>
