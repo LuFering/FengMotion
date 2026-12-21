@@ -93,7 +93,13 @@
   background: var(--hf-panel2); color: var(--hf-tx2); font: 12px var(--hf-sans);
   white-space: nowrap; box-shadow: 0 12px 28px rgba(0, 0, 0, .2); z-index: 60;
 }
-html[data-theme="tactile"] .hf-chip { border: 1.5px solid var(--hf-line2); background: var(--hf-raised); }
+html[data-theme="tactile"] .hf-chip { border: 1.5px solid var(--hf-line2); background: var(--hf-raised); box-shadow: 1.5px 1.5px 0 var(--hf-line2); }
+html[data-theme="tactile"] .hf-mi-badge[data-kind],
+html[data-theme="tactile"] .hf-chip-media[data-kind] {
+  background: color-mix(in srgb, var(--hf-tx) 8%, transparent);
+  color: var(--hf-tx);
+  box-shadow: inset 0 0 0 1px rgba(34, 35, 31, .28);
+}
 html[data-theme="tactile"] .hf-toast { border: 2px solid var(--hf-line2); box-shadow: 3px 3px 0 var(--hf-line2); }
 
 /* 未接入引擎：虚线边框 + 琥珀提示 */
@@ -103,4 +109,4 @@ html[data-theme="tactile"] .hf-toast { border: 2px solid var(--hf-line2); box-sh
   color: #d08a2c; font: 10px var(--hf-sans); letter-spacing: .02em; white-space: nowrap;
 }
 .hf-sample-hint[data-off] { color: #d08a2c; opacity: 1; }
-html[data-theme="tactile"] .hf-harness-warn { border-color: #8a5a00; color: #7a5b00; }
+html[data-theme="tactile"] .hf-harness-warn { border-color: rgba(154, 100, 36, .45); color: #8A5B20; }

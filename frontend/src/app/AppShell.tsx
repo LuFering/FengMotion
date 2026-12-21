@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavigationDivider } from './NavigationDivider'
 import { SidebarNav, SidebarFooter } from '@/app/SidebarNav'
+import { AppTitleBar, type ShellAgentStatus } from '@/app/AppTitleBar'
 import { PendingAssetsButton, PendingAssetsDrawer } from '@/features/assets/components/PendingAssets'
 import { PendingDrawerContext } from '@/features/assets/hooks/usePendingDrawer'
 import { LibraryDrawer } from '@/app/LibraryDrawer'
@@ -17,28 +18,19 @@ import { ProjectThumb } from '@/app/ProjectThumb'
 import { formatProjectMeta, formatRecentTime, sortRecent, type QuickPage } from '@/app/quickSearchModel'
 import type { Settings } from '@/features/settings/model/settings-model'
 
-/**
- * 应用外壳 —— 侧栏 + 内容区。
- *
- * 结构对应 paba.tv 的 #app：
- *   #app
- *   ├── <aside class="hm-sidebar">   56px 图标轨与可调宽导航
- *   └── 内容区（各 pane 由 App 按当前视图渲染）
- *
- * 为什么单独抽出来：
- *   01 期要保证「六个导航页共用一致壳」。壳的 DOM 一旦散在 App 里，
- *   每加一个视图就会再抄一遍侧栏。这里收成唯一一份。
- *
- * ⚠️ 顶部标签栏（paba 的 .tabbar）已删除 —— 它与侧栏是同一份导航，
- *    且运行时 `display: none`（死代码）。导航只有侧栏一处。
- * ⚠️ 本组件只管壳，不判断当前显示哪个 pane：视图分发仍留在 App，
- *    因为「目录 / 项目 / 工作台」共用同一个 ViewId，判断逻辑属于路由不属于壳。
- */
 /** 参考片段拖拽时的参数包暂存键（与 RefLibrary 共用） */
 const REF_STASH_KEY = 'fm-ref-card-stash-v1'
 const FX_STASH_KEY = 'fm-fx-card-stash-v1'
 
-/** 取出特效卡参数包（与参考片段同一套取回逻辑） */
+const DEFAULT_AGENT_STATUS: ShellAgentStatus = {
+  state: 'idle',
+  runningCount: 0,
+  headline: 'Agent 空闲',
+  projectName: null,
+  startedAt: null,
+  items: [],
+}
+
 function takeFxCards(ids: string[]): PendingFxCard[] {
   try {
     const raw = sessionStorage.getItem(FX_STASH_KEY)
@@ -55,12 +47,6 @@ function takeFxCards(ids: string[]): PendingFxCard[] {
   }
 }
 
-/**
- * 从暂存表里取出这些 ID 对应的参考参数包。
- * 为什么不在 DataTransfer 里直接传：它只能携带字符串，参数包（含六项分析+说明）
- * 塞进去既容易超限也难维护；只传 ID、落点再取回更稳。
- * 取到后从表里删掉，避免长期堆积。
- */
 function takeRefCards(ids: string[]): PendingRefCard[] {
   try {
     const raw = sessionStorage.getItem(REF_STASH_KEY)
@@ -77,14 +63,8 @@ function takeRefCards(ids: string[]): PendingRefCard[] {
   }
 }
 
-/**
- * 侧栏「新建创作」：同步互斥（#12）。
- *
- * <p>`disabled` 要到下一次渲染才生效，双击 / 连点时第二下仍会打出第二个创建请求。
- * 这里用普通变量在 `onClick` 的同步阶段就占用锁，第二下直接忽略；
- * 在途期间按钮置灰并显示忙碌态，给用户明确反馈。</p>
- */
-function RailNewProjectButton({ onNewProject, compact = false }: { onNewProject: () => void; compact?: boolean }) {
+/** 侧栏顶部「新建创作」动作行（同步互斥锁防双击重发） */
+function SidebarComposeButton({ onNewProject, compact = false }: { onNewProject: () => void; compact?: boolean }) {
   const gate = useRef({ busy: false }).current
   const [busy, setBusy] = useState(false)
   const trigger = () => {
@@ -93,20 +73,44 @@ function RailNewProjectButton({ onNewProject, compact = false }: { onNewProject:
     setBusy(true)
     try { onNewProject() } finally { window.setTimeout(() => { gate.busy = false; setBusy(false) }, 800) }
   }
+
+  if (compact) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            type="button"
+            className="hm-rail-recent-add"
+            aria-label="新建创作"
+            title="新建创作"
+            aria-busy={busy || undefined}
+            disabled={busy}
+            onClick={trigger}
+          >
+            <UiIcon icon={SemIcons.plus} size="xs" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="right" sideOffset={8}>新建创作</TooltipContent>
+      </Tooltip>
+    )
+  }
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
           type="button"
-          className={compact ? 'hm-rail-recent-add' : 'hm-rail-new-btn'}
+          className="hm-rail-compose"
           aria-label="新建创作"
           title="新建创作"
           aria-busy={busy || undefined}
           disabled={busy}
           onClick={trigger}
         >
-          <UiIcon icon={compact ? SemIcons.plus : SemIcons.edit} size={compact ? 'xs' : 'md'} />
+          <UiIcon icon={SemIcons.edit} size="md" strokeWidth={1.5} />
+          <span className="hm-nav-text">新建创作</span>
         </Button>
       </TooltipTrigger>
       <TooltipContent side="right" sideOffset={8}>新建创作</TooltipContent>
@@ -114,16 +118,33 @@ function RailNewProjectButton({ onNewProject, compact = false }: { onNewProject:
   )
 }
 
+function fadeMaskStyle(fade: { top: boolean; bottom: boolean }): React.CSSProperties | undefined {
+  if (!fade.top && !fade.bottom) return undefined
+  const top = fade.top ? 'transparent 0, #000 18px' : '#000 0'
+  const bottom = fade.bottom ? '#000 calc(100% - 18px), transparent 100%' : '#000 100%'
+  const mask = `linear-gradient(to bottom, ${top}, ${bottom})`
+  return { WebkitMaskImage: mask, maskImage: mask }
+}
+
+/**
+ * MailX 风格 L 型一体画布外壳：
+ *   #app.fm-shell-root
+ *   ├── <AppTitleBar>                 全宽 40px 顶栏（品牌/折叠 | 中上侧 Agent 实时状态中枢 | 搜索/主题）
+ *   └── <div.fm-shell-body>
+ *       ├── <aside#hm-sidebar>        无缝纯黑左侧导航栏（支持 48px 图标轨折合）
+ *       ├── <NavigationDivider>       8px 无感拖拽分隔槽
+ *       └── <div.hm-sheet-viewport>   中右下 16px 圆角浮岛主内容框
+ */
 export function AppShell({
-  view, onNavigate, onOpenLibrary, wallpaper, theme = 'light', onChangeTheme, onOpenSettings, onToggleNav,
+  view, onNavigate, onOpenLibrary, wallpaper, theme = 'dark', onChangeTheme, onOpenSettings, onToggleNav,
   onDeliverPending, returnToCreation, deliveryTargetLabel,
   projects = [], openProject = null, onOpenProject, onNewProject,
+  agentStatus = DEFAULT_AGENT_STATUS,
   children,
 }: {
   view: ViewId
   onNavigate: (id: ViewId) => void
   onOpenLibrary?: () => void
-  /** 壳层背景壁纸（设置 → 外观）；undefined = 不挂壁纸层 */
   wallpaper?: { id: string; src: string | null; dim: number } | null
   theme?: Settings['theme']
   onChangeTheme?: (next: Settings['theme']) => void
@@ -131,19 +152,43 @@ export function AppShell({
   onToggleNav: () => void
   returnToCreation?: { label: string; onReturn: () => void }
   deliveryTargetLabel?: string
-  /** 把待发送素材放进某个对话的输入框。返回 false = 当前没有可用的对话，
-   *  此时清单原样保留（绝不假装发送成功、也不清空）。 */
   onDeliverPending?: (list: DeliverableAsset[]) => boolean
   projects?: ProjectSummary[]
   openProject?: string | null
   onOpenProject?: (id: string) => void
   onNewProject?: () => void
+  agentStatus?: ShellAgentStatus
   children: ReactNode
 }) {
   const pending = usePendingAssets()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [libOpen, setLibOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [navCollapsed, setNavCollapsed] = useState(() => (
+    typeof document !== 'undefined' && document.body.classList.contains('hm-nav-hidden')
+  ))
+
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const [scrollFade, setScrollFade] = useState({ top: false, bottom: false })
+
+  const updateScrollFade = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const top = el.scrollTop > 2
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2
+    setScrollFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }))
+  }, [])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    updateScrollFade()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(updateScrollFade)
+    ro.observe(el)
+    for (const child of el.children) ro.observe(child)
+    return () => ro.disconnect()
+  }, [updateScrollFade, projects.length])
 
   const recentProjects = useMemo(() => sortRecent(projects).slice(0, 12), [projects])
 
@@ -185,12 +230,11 @@ export function AppShell({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onToggleNav])
 
-  /* 仅工作台全屏（wb-fullscreen-active）完全隐藏侧栏时设为 inert；
-     普通收缩态（hm-nav-hidden）保留 56px 图标导航栏供直接点击与聚焦。 */
   useEffect(() => {
-    const aside = document.getElementById('hm-sidebar')
-    if (!aside) return
     const sync = () => {
+      setNavCollapsed(document.body.classList.contains('hm-nav-hidden'))
+      const aside = document.getElementById('hm-sidebar')
+      if (!aside) return
       const fullscreenHidden = document.body.classList.contains('wb-fullscreen-active')
       if (fullscreenHidden && aside.contains(document.activeElement)) {
         (document.activeElement as HTMLElement | null)?.blur()
@@ -207,197 +251,215 @@ export function AppShell({
 
   return (
     <PendingDrawerContext.Provider value={openPendingDrawer}>
-    <div id="app">
-      {/* 壁纸层：贴在 z-index 0，壳层内容（含监看器画面）都在它之上，
-          所以「播放器画面不受壁纸影响」是结构上成立的，不靠额外规则去修。
-          只在当前视图命中显示范围时才挂载 —— 不命中就把这一层整个拿掉。 */}
-      {wallpaper && (
-        <div className="fm-wall" aria-hidden="true"
-             data-wall={wallpaper.id}
-             style={{
-               '--wall-dim': String(wallpaper.dim / 100),
-               ...(wallpaper.src ? { backgroundImage: `url(${wallpaper.src})` } : null),
-             } as React.CSSProperties} />
-      )}
-      <aside className="hm-sidebar" data-workbench={view === 'production' || undefined} id="hm-sidebar" aria-label="主导航">
-        <div className="hm-sidebar-head">
-          <Button
-            variant="ghost"
-            type="button"
-            className="hm-brand-home"
-            aria-label="回到首页"
-            onClick={() => onNavigate('home')}
-          >
-            <img src="./assets/brand/fengmotion-mark.png" alt="" width={18} height={18} />
-            <span>FengMotion</span>
-          </Button>
-          <span className="hm-rail-spacer" aria-hidden="true" />
-          <Button
-            variant="ghost"
-            type="button"
-            className="hm-rail-toggle"
-            aria-label="收起导航栏"
-            title="收起导航栏"
-            onClick={onToggleNav}
-          >
-            <UiIcon icon={SemIcons.panelLeftClose} size="md" />
-          </Button>
-          <Button
-            variant="ghost"
-            type="button"
-            className="hm-rail-brand-expand"
-            aria-label="展开导航栏"
-            title="展开导航栏"
-            onClick={onToggleNav}
-          >
-            <img className="hm-rail-brand-logo" src="./assets/brand/fengmotion-mark.png" alt="" width={20} height={20} />
-            <UiIcon icon={SemIcons.panelLeftOpen} size="md" className="hm-rail-brand-drawer" />
-          </Button>
-        </div>
+      <div id="app" className="fm-shell-root">
+        {wallpaper && (
+          <div className="fm-wall" aria-hidden="true"
+               data-wall={wallpaper.id}
+               style={{
+                 '--wall-dim': String(wallpaper.dim / 100),
+                 ...(wallpaper.src ? { backgroundImage: `url(${wallpaper.src})` } : null),
+               } as React.CSSProperties} />
+        )}
 
-        <div className="hm-rail-actions">
-          <Button
-            variant="ghost"
-            type="button"
-            className="hm-rail-search"
-            aria-label="搜索项目与页面（Ctrl K）"
-            title="搜索项目与页面 (Ctrl K)"
-            onClick={() => setSearchOpen(true)}
-          >
-            <UiIcon icon={SemIcons.search} size="sm" />
-            <span>{view === 'production' ? '搜索项目与页面' : '搜索…'}</span>
-            <kbd>Ctrl K</kbd>
-          </Button>
-          {onNewProject && <RailNewProjectButton onNewProject={onNewProject} />}
-        </div>
-
-        <SidebarNav
-          current={view}
-          onNavigate={onNavigate}
-          onOpenLibrary={onOpenLibrary ?? (() => setLibOpen((open) => !open))}
-          libraryOpen={libOpen}
-          projectCount={projects.length}
-        />
-
-        <div className="hm-rail-recent-head">
-          <span className="hm-rail-recent-title">
-            最近创作
-            {view !== 'production' && projects.length > 0 && <em className="hm-rail-recent-count">{projects.length}</em>}
-          </span>
-          <span className="hm-rail-recent-tools">
-            {onNewProject && <RailNewProjectButton onNewProject={onNewProject} compact />}
-            <Button variant="ghost" size="icon-sm" className="hm-rail-recent-all" title="全部项目" aria-label="查看全部项目" onClick={() => onNavigate('conversation')}>
-              <UiIcon icon={SemIcons.chevronRight} size="xs" />
-            </Button>
-          </span>
-        </div>
-
-        <ul className="hm-rail-recent-list" aria-label="最近创作项目">
-          {recentProjects.length === 0 ? (
-            <li className="hm-rail-recent-empty">还没有创作项目</li>
-          ) : (
-            recentProjects.map((project) => {
-              const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
-              return (
-                <li key={project.id}>
-                  <button
-                    type="button"
-                    className="hm-rail-recent-item"
-                    aria-current={isSelected ? 'page' : undefined}
-                    title={project.name}
-                    onClick={() => onOpenProject?.(project.id)}
-                  >
-                    {view !== 'production' && <ProjectThumb project={project} className="hm-rail-thumb" />}
-                    <span className="hm-rail-recent-copy">
-                      <span className="hm-rail-recent-top">
-                        <strong>{project.name}</strong>
-                        <small>{formatRecentTime(project.updatedAt)}</small>
-                      </span>
-                      <span className="hm-rail-recent-meta">
-                        <i className="hm-rail-stage-dot" data-stage={project.stage} aria-hidden="true" />
-                        <span>{formatProjectMeta(project)}</span>
-                      </span>
-                    </span>
-                    {isSelected && <span className="sr-only">（当前项目）</span>}
-                  </button>
-                </li>
-              )
-            })
-          )}
-        </ul>
-
-        <SidebarFooter
-          onOpenSettings={onOpenSettings}
-          returnToCreation={returnToCreation}
+        <AppTitleBar
+          navCollapsed={navCollapsed}
+          onToggleNav={onToggleNav}
+          onNavigateHome={() => onNavigate('home')}
+          onOpenSearch={() => setSearchOpen(true)}
           theme={theme}
           onChangeTheme={onChangeTheme}
-          pendingSlot={
-                        <PendingAssetsButton
-                          onOpen={() => setDrawerOpen(true)}
-                          onAdd={(ids) => {
-                            /* 拖进来的是两样东西：素材 ID、参考片段 ID。
-                               两者都存在同一个「待发送」里，但入列逻辑不同 ——
-                               素材要去素材库查，参考的参数随条目自带。
-                               所以先按暂存表把参考片段认出来，剩下的当素材。 */
-                            const refCards = takeRefCards(ids)
-                            const fxCards = takeFxCards(ids)
-                            const special = new Set([
-                              ...refCards.map((c) => c.segmentId),
-                              ...fxCards.map((c) => c.fxId),
-                            ])
-                            const assetIds = ids.filter((id) => !special.has(id))
-                            const nRef = refCards.length > 0 ? pending.addRef(refCards) : 0
-                            const nFx = fxCards.length > 0 ? pending.addFx(fxCards) : 0
-                            const nAsset = assetIds.length > 0 ? pending.add(assetIds) : 0
-                            return nRef + nFx + nAsset
-                          }}
-                          toast={emitToast} />
-                      } />
-      </aside>
-      <NavigationDivider workbench={view === 'production'} onToggle={onToggleNav} />
-
-      <div className="hm-sheet-viewport">
-        {children}
-      </div>
-
-      {/* 侧栏隐藏后的恢复入口：贴在左上角，随内容一起淡入。
-          没有它就只能刷新页面才能找回导航。 */}
-      <button type="button" className="hm-sidebar-restore" aria-label="显示导航栏" title="显示导航栏"
-              onClick={onToggleNav}>
-        <UiIcon icon={SemIcons.panelLeftOpen} size="md" />
-      </button>
-
-      <QuickSearch
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        projects={projects}
-        openProject={openProject}
-        pages={quickPages}
-        onOpenProject={onOpenProject}
-      />
-
-      {!onOpenLibrary && (
-        <LibraryDrawer
-          open={libOpen}
-          current={view}
-          onClose={() => setLibOpen(false)}
-          onPick={(id) => { setLibOpen(false); onNavigate(id) }}
+          agentStatus={agentStatus}
+          onJumpToProject={onOpenProject}
         />
-      )}
 
-      <PendingAssetsDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        targetLabel={deliveryTargetLabel}
-        onSend={(list) => {
-          /* 优先用外部注入的投递器（工作台对话），否则落到全局注册的当前输入框 */
-          const ok = onDeliverPending ? onDeliverPending(list) : deliverToComposer(list)
-          if (!ok && !onDeliverPending) emitToast('请先在「我的创作」打开项目，再添加资源。待发送清单已保留。')
-          return ok
-        }} />
+        <div className="fm-shell-body">
+          <aside className="hm-sidebar" data-workbench={view === 'production' || undefined} id="hm-sidebar" aria-label="主导航">
+            <div className="hm-sidebar-brand-row">
+              <Button
+                variant="ghost"
+                type="button"
+                className="hm-sidebar-brand"
+                aria-label="FengMotion 首页"
+                onClick={() => onNavigate('home')}
+              >
+                <img src="./assets/brand/fengmotion-mark.png" alt="" width={18} height={18} />
+                <span className="hm-nav-text">FengMotion</span>
+              </Button>
 
-      <AppToast />
-    </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    className="hm-rail-toggle"
+                    aria-label="收起导航栏"
+                    aria-expanded={!navCollapsed}
+                    onClick={onToggleNav}
+                  >
+                    <UiIcon icon={SemIcons.panelLeftClose} size="md" strokeWidth={1.5} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>收起导航栏 (Ctrl+B)</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    className="hm-rail-brand-expand"
+                    aria-label="展开导航栏"
+                    aria-expanded={!navCollapsed}
+                    onClick={onToggleNav}
+                  >
+                    <img className="hm-rail-brand-logo" src="./assets/brand/fengmotion-mark.png" alt="" width={18} height={18} />
+                    <UiIcon icon={SemIcons.panelLeftOpen} size="md" strokeWidth={1.5} className="hm-rail-brand-drawer" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>展开导航栏 (Ctrl+B)</TooltipContent>
+              </Tooltip>
+            </div>
+
+            {onNewProject && (
+              <div className="hm-sidebar-top">
+                <SidebarComposeButton onNewProject={onNewProject} />
+              </div>
+            )}
+
+            <div
+              className="hm-sidebar-scroll"
+              ref={scrollRef}
+              onScroll={updateScrollFade}
+              style={fadeMaskStyle(scrollFade)}
+            >
+              <SidebarNav
+                current={view}
+                onNavigate={onNavigate}
+                onOpenLibrary={onOpenLibrary ?? (() => setLibOpen((open) => !open))}
+                libraryOpen={libOpen}
+                projectCount={projects.length}
+              />
+
+              <div className="hm-rail-recent-group">
+                <div className="hm-rail-recent-head">
+                  <span className="hm-rail-recent-title">
+                    最近创作
+                    {projects.length > 0 && <em className="hm-rail-recent-count">{projects.length}</em>}
+                  </span>
+                  <span className="hm-rail-recent-tools">
+                    {onNewProject && <SidebarComposeButton onNewProject={onNewProject} compact />}
+                    <Button variant="ghost" size="icon-sm" className="hm-rail-recent-all" title="全部项目" aria-label="查看全部项目" onClick={() => onNavigate('conversation')}>
+                      <UiIcon icon={SemIcons.chevronRight} size="xs" />
+                    </Button>
+                  </span>
+                </div>
+
+                <ul className="hm-rail-recent-list" aria-label="最近创作项目">
+                  {recentProjects.length === 0 ? (
+                    <li className="hm-rail-recent-empty">还没有创作项目</li>
+                  ) : (
+                    recentProjects.map((project) => {
+                      const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
+                      return (
+                        <li key={project.id}>
+                          <button
+                            type="button"
+                            className="hm-rail-recent-item"
+                            aria-current={isSelected ? 'page' : undefined}
+                            title={project.name}
+                            onClick={() => onOpenProject?.(project.id)}
+                          >
+                            <ProjectThumb project={project} className="hm-rail-thumb" />
+                            <span className="hm-rail-recent-copy">
+                              <span className="hm-rail-recent-top">
+                                <strong>{project.name}</strong>
+                                <small>{formatRecentTime(project.updatedAt)}</small>
+                              </span>
+                              <span className="hm-rail-recent-meta">
+                                <i className="hm-rail-stage-dot" data-stage={project.stage} aria-hidden="true" />
+                                <span>{formatProjectMeta(project)}</span>
+                              </span>
+                            </span>
+                            {isSelected && <span className="sr-only">（当前项目）</span>}
+                          </button>
+                        </li>
+                      )
+                    })
+                  )}
+                </ul>
+              </div>
+            </div>
+
+            <SidebarFooter
+              onOpenSettings={onOpenSettings}
+              returnToCreation={returnToCreation}
+              theme={theme}
+              onChangeTheme={onChangeTheme}
+              pendingSlot={
+                <PendingAssetsButton
+                  onOpen={() => setDrawerOpen(true)}
+                  onAdd={(ids) => {
+                    const refCards = takeRefCards(ids)
+                    const fxCards = takeFxCards(ids)
+                    const special = new Set([
+                      ...refCards.map((c) => c.segmentId),
+                      ...fxCards.map((c) => c.fxId),
+                    ])
+                    const assetIds = ids.filter((id) => !special.has(id))
+                    const nRef = refCards.length > 0 ? pending.addRef(refCards) : 0
+                    const nFx = fxCards.length > 0 ? pending.addFx(fxCards) : 0
+                    const nAsset = assetIds.length > 0 ? pending.add(assetIds) : 0
+                    return nRef + nFx + nAsset
+                  }}
+                  toast={emitToast}
+                />
+              }
+            />
+          </aside>
+
+          <NavigationDivider workbench={view === 'production'} onToggle={onToggleNav} />
+
+          <div className="hm-sheet-viewport" data-slot="island">
+            {children}
+          </div>
+        </div>
+
+        <button type="button" className="hm-sidebar-restore" aria-label="显示导航栏" title="显示导航栏"
+                onClick={onToggleNav}>
+          <UiIcon icon={SemIcons.panelLeftOpen} size="md" />
+        </button>
+
+        <QuickSearch
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          projects={projects}
+          openProject={openProject}
+          pages={quickPages}
+          onOpenProject={onOpenProject}
+        />
+
+        {!onOpenLibrary && (
+          <LibraryDrawer
+            open={libOpen}
+            current={view}
+            onClose={() => setLibOpen(false)}
+            onPick={(id) => { setLibOpen(false); onNavigate(id) }}
+          />
+        )}
+
+        <PendingAssetsDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          targetLabel={deliveryTargetLabel}
+          onSend={(list) => {
+            const ok = onDeliverPending ? onDeliverPending(list) : deliverToComposer(list)
+            if (!ok && !onDeliverPending) emitToast('请先在「我的创作」打开项目，再添加资源。待发送清单已保留。')
+            return ok
+          }}
+        />
+
+        <AppToast />
+      </div>
     </PendingDrawerContext.Provider>
   )
 }

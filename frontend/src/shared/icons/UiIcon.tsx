@@ -5,7 +5,7 @@
  *   1. 基础底座：采用 MailX 同款 @hugeicons/core-free-icons 圆角几何线条，
  *      搭配 5 档尺寸逆向光学线宽补偿（12px 1.95 → 24px 1.5），小尺寸清晰锐利、大尺寸轻盈克制；
  *   2. 品牌定制：核心影棚/AI/状态语义使用 src/shared/icons/studioGlyphs.tsx 自绘 24×24 图标，
- *      内置 .ico-tint 激活态 14% 柔和双色内填，形成 FengMotion 独有的影视创作工具识别度；
+ *      通过 .ico-tint 在激活时以 15% 当前色填充轮廓；
  *   3. 工程硬契约：
  *      · 图标只从本文件取（SemIcons / STATUS_ICONS / resolveSpriteIcon），禁止业务文件直引图标库；
  *      · 严格保持单根 <svg> 输出（不套多余 <span>），完整兼容 shadcn [&_svg] / [&>svg] 与 Radix asChild；
@@ -41,6 +41,7 @@ import {
   CheckListIcon,
   CheckmarkCircle02Icon,
   CheckmarkSquare02Icon,
+  ClapperboardIcon,
   Clock01Icon,
   CodeIcon,
   ComputerIcon,
@@ -56,11 +57,14 @@ import {
   File02Icon,
   FileVerifiedIcon,
   Film01Icon,
+  Film02Icon,
   FilterHorizontalIcon,
   Flag01Icon,
   FloppyDiskIcon,
+  FlowConnectionIcon,
   Folder01Icon,
   FolderAddIcon,
+  FolderLibraryIcon,
   FolderOpenIcon,
   FullScreenIcon,
   GitBranchIcon,
@@ -74,6 +78,7 @@ import {
   Home01Icon,
   Image01Icon,
   ImageAdd01Icon,
+  InboxUploadIcon,
   InformationCircleIcon,
   KeyboardIcon,
   Layers01Icon,
@@ -134,14 +139,10 @@ import {
 import {
   FmAiSparkIcon,
   FmCompareSplitIcon,
-  FmCreationsIcon,
   FmFrameRefIcon,
   FmFxIcon,
-  FmLibraryIcon,
   FmPauseSolidIcon,
-  FmPendingBoxIcon,
   FmPlaySolidIcon,
-  FmReferenceIcon,
   FmRegionPickIcon,
   FmStatusDoneIcon,
   FmStatusFailedIcon,
@@ -150,7 +151,6 @@ import {
   FmStatusWaitingIcon,
   FmStopSolidIcon,
   FmThirdsGuidesIcon,
-  FmWorkflowIcon,
   type StudioGlyph,
 } from './studioGlyphs'
 
@@ -163,27 +163,27 @@ export type IconSource =
 /** 向下兼容别名（旧调用点可能按 UntIcon 注解类型） */
 export type UntIcon = IconSource
 
-/** 尺寸五档 —— 全站统一尺度（lg 收紧至 18px，贴近 MailX 侧栏光学比例） */
+/** 尺寸五档 —— 全站统一尺度，侧栏导航以 16px 为基准。 */
 export const ICON_SIZE = {
   /** 12px 行内微标（状态点旁、徽标内、折叠指示） */
   xs: 12,
   /** 14px 按钮内、行内操作、胶囊内图标 */
   sm: 14,
-  /** 16px 工具栏、面板头、表单控件 */
+  /** 16px 侧栏导航、工具栏、面板头、表单控件 */
   md: 16,
-  /** 18px 侧栏一级导航项 */
+  /** 18px 强调型图标 */
   lg: 18,
   /** 24px 空状态、引导位 */
   xl: 24,
 } as const
 
-/** 逆向光学线宽阶梯 —— 小尺寸稍厚防发虚，大尺寸更轻盈 */
+/** 逆向光学线宽阶梯 —— 对齐 MailX 16px 纤细锐利质感，暗底与反白胶囊下皆通透利落 */
 export const ICON_STROKE: Record<IconSize, number> = {
-  xs: 1.95,
-  sm: 1.85,
-  md: 1.75,
-  lg: 1.65,
-  xl: 1.5,
+  xs: 1.75,
+  sm: 1.65,
+  md: 1.55,
+  lg: 1.5,
+  xl: 1.45,
 }
 
 export type IconSize = keyof typeof ICON_SIZE
@@ -241,7 +241,8 @@ export function UiIcon({
   className = '',
 }: UiIconProps) {
   const px = ICON_SIZE[size]
-  const resolvedStroke = strokeWidth ?? (active ? Math.min(2.2, ICON_STROKE[size] + 0.25) : ICON_STROKE[size])
+  const activeStroke = size === 'md' ? 1.7 : Math.min(1.95, ICON_STROKE[size] + 0.15)
+  const resolvedStroke = strokeWidth ?? (active ? activeStroke : ICON_STROKE[size])
   const classes = [
     SIZE_CLASS[size],
     tone ? TONE_CLASS[tone] : '',
@@ -253,7 +254,7 @@ export function UiIcon({
     .join(' ')
 
   const a11yProps = label
-    ? ({ role: 'img' as const, 'aria-label': label })
+    ? ({ role: 'img' as const, 'aria-label': label, 'aria-hidden': false as const })
     : ({ 'aria-hidden': true as const })
 
   const extraProps = {
@@ -308,16 +309,16 @@ export type StatusIconKey = keyof typeof STATUS_ICONS
  * 核心影棚领域图标采用 FengMotion 自绘 studioGlyphs，通用 UI 图标采用 MailX 同源 Hugeicons。
  */
 export const SemIcons = {
-  /* ── 导航与外壳 ── */
+  /* ── 导航与外壳（100% 同源 Hugeicons 统一光学网格与笔触张力）── */
   home: Home01Icon,
-  creations: FmCreationsIcon,
+  creations: ClapperboardIcon,
   /** 兼容旧 key，语义已升级为场记板「我的创作」 */
-  creation: FmCreationsIcon,
-  workflow: FmWorkflowIcon,
-  library: FmLibraryIcon,
-  reference: FmReferenceIcon,
+  creation: ClapperboardIcon,
+  workflow: FlowConnectionIcon,
+  library: FolderLibraryIcon,
+  reference: Film02Icon,
   fx: FmFxIcon,
-  pendingBox: FmPendingBoxIcon,
+  pendingBox: InboxUploadIcon,
   community: UserMultiple02Icon,
   more: MoreHorizontalIcon,
   moreVertical: MoreVerticalIcon,
@@ -542,6 +543,7 @@ export {
   FmCreationsIcon,
   FmFrameRefIcon,
   FmFxIcon,
+  FmHomeIcon,
   FmLibraryIcon,
   FmPauseSolidIcon,
   FmPendingBoxIcon,
@@ -556,4 +558,4 @@ export {
   FmStopSolidIcon,
   FmThirdsGuidesIcon,
   FmWorkflowIcon,
-}
+} from './studioGlyphs'

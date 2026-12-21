@@ -120,7 +120,7 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
 
           /* ── 主题模式 2：触感/纸感模式（tactile） ── */
           [data-theme="tactile"] [data-message-composer-surface] {
-            background: var(--lbx-surface, #ddd8c9) !important;
+            background: var(--lbx-surface, #faf8f1) !important;
             color: #22231f !important;
             border: var(--lbx-surface-border, 1px solid rgba(34, 35, 31, 0.18)) !important;
             box-shadow: var(--lbx-surface-shadow, 0 2px 8px rgba(34, 35, 31, 0.08)) !important;
@@ -170,7 +170,7 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
           }
           [data-theme="tactile"] .morph-menu-content {
-            background: #eae6da !important;
+            background: #faf8f1 !important;
             color: #22231f !important;
             border: 1px solid rgba(34, 35, 31, 0.18) !important;
             box-shadow: 0 8px 24px rgba(34, 35, 31, 0.15) !important;

@@ -17,6 +17,48 @@
   --brand-deep:   #2E6FD9;
 }
 
+/* ── MailX 级外壳语义 token：画布 / Island / 导航高亮（三主题同步定义）──
+   专供外壳层（nav-tree.css 的 .fm-shell-root / .hm-sheet-viewport / 导航
+   激活态）使用，刻意独立于 --bg/--surf/--fg 等页面级 token，避免和
+   workflow.css / workbench-a2/tokens.css 里的反向别名形成循环变量。
+   每个 token 写两遍声明是有意的 fallback：oklch 不支持时浏览器保留前一条 hex。 */
+html[data-theme="dark"] {
+  --fm-canvas: #060606;
+  --fm-canvas: oklch(0.115 0 0);
+  --fm-island: #121214;
+  --fm-island: oklch(0.145 0 0);
+  --fm-island-ring: rgba(255, 255, 255, .10);
+  --fm-rail-hover: #1c1c1e;
+  --fm-rail-hover: oklch(0.22 0 0);
+  --fm-nav-active-bg: #e5e5e5;
+  --fm-nav-active-bg: oklch(0.922 0 0);
+  --fm-nav-active-fg: #171717;
+  --fm-nav-active-fg: oklch(0.205 0 0);
+  --fm-titlebar-h: 40px;
+}
+html[data-theme="light"] {
+  --fm-canvas: #efefef;
+  --fm-canvas: oklch(0.95 0 0);
+  --fm-island: #ffffff;
+  --fm-island-ring: rgba(0, 0, 0, .08);
+  --fm-rail-hover: #e4e4e6;
+  --fm-rail-hover: oklch(0.905 0 0);
+  --fm-nav-active-bg: #18181b;
+  --fm-nav-active-bg: oklch(0.205 0 0);
+  --fm-nav-active-fg: #fafafa;
+  --fm-nav-active-fg: oklch(0.985 0 0);
+  --fm-titlebar-h: 40px;
+}
+html[data-theme="tactile"] {
+  --fm-canvas: #ddd6c5;
+  --fm-island: #f3efe4;
+  --fm-island-ring: #22231f;
+  --fm-rail-hover: #d1c9b5;
+  --fm-nav-active-bg: #f7c948;
+  --fm-nav-active-fg: #22231f;
+  --fm-titlebar-h: 40px;
+}
+
 /* 6 组低饱和影棚色标（参照 T3 Code 项目徽标 + MuseDesk 平面色板，三主题校色） */
 :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: #E4ECFA; color: #2D5BB8; box-shadow: inset 0 0 0 1px rgba(45, 91, 184, .14); }
 :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: #E1F0E7; color: #266A4A; box-shadow: inset 0 0 0 1px rgba(38, 106, 74, .14); }
@@ -32,12 +74,12 @@ html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[da
 html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: rgba(240, 112, 140, .16); color: #F79EB2; box-shadow: inset 0 0 0 1px rgba(247, 158, 178, .18); }
 html[data-theme="dark"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: rgba(74, 194, 198, .16); color: #84DCDE; box-shadow: inset 0 0 0 1px rgba(132, 220, 222, .18); }
 
-html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: #DCE5EE; color: #27407E; box-shadow: inset 0 0 0 1px rgba(39, 64, 126, .16); }
-html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: #D7E3D2; color: #2F5D46; box-shadow: inset 0 0 0 1px rgba(47, 93, 70, .18); }
-html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: #EFE0C8; color: #9C5318; box-shadow: inset 0 0 0 1px rgba(156, 83, 24, .18); }
-html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="3"] { background: #E4DFEA; color: #54417A; box-shadow: inset 0 0 0 1px rgba(84, 65, 122, .16); }
-html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: #EEDBD6; color: #9A3E36; box-shadow: inset 0 0 0 1px rgba(154, 62, 54, .16); }
-html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: #D8E6E4; color: #2B5E60; box-shadow: inset 0 0 0 1px rgba(43, 94, 96, .16); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="0"] { background: #e8e2d3; color: #22231f; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .34); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="1"] { background: #e5decb; color: #3d382c; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .32); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="2"] { background: #f2e4c2; color: #664c00; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .32); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="3"] { background: #e3dcd0; color: #36332c; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .32); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="4"] { background: #ece1d1; color: #5c4632; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .32); }
+html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)[data-tone="5"] { background: #dfd8cb; color: #2c2b27; box-shadow: inset 0 0 0 1.5px rgba(34, 35, 31, .34); }
 
 /* 项目没有预览时使用文字标识，避免混入样片。 */
 .fm-project-initial {
@@ -53,7 +95,7 @@ html[data-theme="tactile"] :is(.hm-rail-thumb, .hm-kcmd-thumb, .fm-project-tone)
   font: 550 23px/1 var(--font-sans);
 }
 
-html[data-theme=tactile] { --fm-playhead: #6bbf91; }
+html[data-theme=tactile] { --fm-playhead: #22231f; }
 html[data-theme=dark] {
   --fm-playhead: #7c86ff;
   /* ⚠️ paba 的 :root 声明了 `color-scheme: light` —— 深色界面下浏览器仍按
@@ -61,16 +103,16 @@ html[data-theme=dark] {
      深色主题必须把 color-scheme 改回来。 */
   color-scheme: dark;
 
-  /* ── 表面：深色中性面（与 v0.2.0 原型对齐）────────────── */
-  --bg:     #0a0b0e;
-  --surf:   #16171d;
-  --hole:   #101116;
-  --line:   rgba(255, 255, 255, .07);
-  --line2:  #34353f;
-  --fg:     #edeef3;
-  --dim:    #a4a7b1;
-  --ph:     #898d9a;
-  --hint:   #898d9a;
+  /* ── 表面：MailX 级纯中性炭黑（零色偏，告别蓝灰）────────── */
+  --bg:     #060606;
+  --surf:   #121214;
+  --hole:   #1a1a1d;
+  --line:   rgba(255, 255, 255, .09);
+  --line2:  rgba(255, 255, 255, .16);
+  --fg:     #f4f4f6;
+  --dim:    #a1a1aa;
+  --ph:     #787882;
+  --hint:   #787882;
   --grid:   #121214;   /* 舞台点阵底 */
 
   /* ── 强调色：品牌蓝 ───────────────────────────────────── */
@@ -94,15 +136,15 @@ html[data-theme=dark] {
 
 html[data-theme=dark] body.studio-shell.studio-shell,
 html[data-theme=dark] body.studio-shell.studio-shell:is(.homeon, .toolson) {
-  --bg:     #0a0b0e;
-  --surf:   #16171d;
-  --hole:   #101116;
-  --line:   rgba(255, 255, 255, .07);
-  --line2:  #34353f;
-  --fg:     #edeef3;
-  --dim:    #a4a7b1;
-  --ph:     #898d9a;
-  --hint:   #898d9a;
+  --bg:     #060606;
+  --surf:   #121214;
+  --hole:   #1a1a1d;
+  --line:   rgba(255, 255, 255, .09);
+  --line2:  rgba(255, 255, 255, .16);
+  --fg:     #f4f4f6;
+  --dim:    #a1a1aa;
+  --ph:     #787882;
+  --hint:   #787882;
   --soft:   rgba(59, 140, 248, .16);
   --hm-hover: rgba(255, 255, 255, .045);
 
@@ -111,15 +153,15 @@ html[data-theme=dark] body.studio-shell.studio-shell:is(.homeon, .toolson) {
   --acc-tx: #8AB4FF;
   --on-accent: #FFFFFF;
 
-  --ht-paper:      #16171d;
-  --ht-paper-back: #101116;
-  --ht-edge:       #34353f;
+  --ht-paper:      #121214;
+  --ht-paper-back: #0c0c0e;
+  --ht-edge:       rgba(255, 255, 255, .12);
   --ht-rim:        #ffffff0f;
   --ht-ink:        #3B8CF8;   /* 墨 = 品牌蓝 */
-  --ht-grid:       #ffffff06;
-  --ht-sidebar:    #0a0b0e;
-  --ht-tag:        #16161Aef;
-  --ht-tag-fg:     #edeef3;
+  --ht-grid:       #ffffff05;
+  --ht-sidebar:    #060606;
+  --ht-tag:        #161618ef;
+  --ht-tag-fg:     #f4f4f6;
   --ht-raised:     0 2px 8px #0000002e, inset 0 1px 0 #ffffff0d;
   --ht-pressed:    inset 0 2px 4px #00000040, 0 1px 0 #ffffff0a;
 
@@ -188,102 +230,108 @@ html[data-theme=dark] { color-scheme: dark }
   display: none !important;
 }
 
-/* ── Warm Folio 触感纸本（参考 MuseDesk 暖麻纸本，告别荧光黄与漫画粗黑框）── */
+/* ── v0.2.0 纸感主题（暖麻外壳 #ddd6c5 × 奶油内页 #f3efe4 × 浓墨硬影 × 暖金高亮，零绿色）── */
 html[data-theme="tactile"] {
   color-scheme: light;
-  --bg: #EFE8D8;
-  --surf: #FAF6EC;
-  --hole: #E6DFCE;
-  --line: rgba(31, 30, 26, .13);
-  --line2: rgba(31, 30, 26, .24);
-  --fg: #1F1E1A;
-  --dim: #57544A;
-  --ph: #757063;
-  --hint: #757063;
-  --acc: #2F5D46;
-  --acc-d: #254B38;
-  --acc-tx: #254B38;
-  --focus-ring: #2F5D46;
-  --acc-fg: #2F5D46;
-  --on-accent: #FFFFFF;
-  --soft: rgba(47, 93, 70, .12);
-  --ok: #2B7A4B;
-  --warn: #B85A1A;
-  --bad: #B63A2E;
-  --fm-shadow-card: 0 1px 3px rgba(31, 30, 26, .06), 0 6px 20px rgba(31, 30, 26, .05);
-  --fm-shadow-float: 0 12px 32px rgba(31, 30, 26, .12), 0 0 0 1px rgba(31, 30, 26, .10);
-  --fm-divider: rgba(31, 30, 26, .10);
+  --bg: #ddd6c5;
+  --surf: #f3efe4;
+  --hole: #e7e1d2;
+  --line: rgba(34, 35, 31, .18);
+  --line2: #22231f;
+  --fg: #22231f;
+  --dim: #55534a;
+  --ph: #7a7666;
+  --hint: #6f6b5f;
+  --acc: #f7c948;
+  --acc-d: #d9a92b;
+  --acc-tx: #7a5b00;
+  --focus-ring: #22231f;
+  --acc-fg: #7a5b00;
+  --on-accent: #22231f;
+  --soft: rgba(247, 201, 72, .40);
+  --ok: #2e7d32;
+  --warn: #8a5a00;
+  --bad: #a33d32;
+  --fm-shadow-card: 2px 2px 0 #22231f;
+  --fm-shadow-page: 4px 4px 0 #22231f;
+  --fm-shadow-float: 5px 5px 0 #22231f;
+  --fm-divider: rgba(34, 35, 31, .18);
 }
 
-/* ── v0.2.1 暖纸浅色（影棚蓝纸本基线）─────────────────────── */
+/* ── 极简明室 · 浅色主题（对齐 MailX 纯中性浅灰画布 + 纯白浮岛 + 深墨强调）── */
 html[data-theme="light"],
 html[data-theme="light"] body.studio-shell.studio-shell {
-  --bg: #F3F2EE;
+  --bg: #EFEFEF;
   --surf: #FFFFFF;
-  --hole: #F7F6F3;
-  --line: #E7E5DF;
-  --line2: #D7D5CE;
-  --fg: #17171B;
-  --dim: #45454E;
-  --ph: #6B6B75;
-  --hint: #6B6B75;
-  --acc: #3A36F2;
-  --acc-d: #2D29DB;
-  --acc-tx: #2B27C4;
-  --on-accent: #FFFFFF;
-  --soft: #ECEBFE;
+  --hole: #F4F4F5;
+  --line: rgba(0, 0, 0, .08);
+  --line2: rgba(0, 0, 0, .15);
+  --fg: #141416;
+  --dim: #52525B;
+  --ph: #71717A;
+  --hint: #71717A;
+  --acc: #18181B;
+  --acc-d: #27272A;
+  --acc-tx: #18181B;
+  --acc-fg: #18181B;
+  --focus-ring: #18181B;
+  --on-accent: #FAFAFA;
+  --soft: rgba(24, 24, 27, .07);
   --ok: #1F8A4C;
   --warn: #B26B00;
   --bad: #C23A22;
-  --fm-shadow-card: 0 1px 3px rgba(23, 23, 27, .05), 0 6px 20px rgba(23, 23, 27, .04);
-  --fm-shadow-float: 0 12px 30px rgba(23, 23, 27, .10), 0 0 0 1px rgba(23, 23, 27, .06);
-  --fm-divider: rgba(23, 23, 27, .07);
-  --ht-edge: #E7E5DF;
+  --fm-shadow-card: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 18px rgba(0, 0, 0, .035);
+  --fm-shadow-float: 0 12px 30px rgba(0, 0, 0, .10), 0 0 0 1px rgba(0, 0, 0, .07);
+  --fm-divider: rgba(0, 0, 0, .07);
+  --ht-edge: rgba(0, 0, 0, .09);
   --ht-rim: #FFFFFF;
-  --ht-ink: #3A36F2;
+  --ht-ink: #18181B;
   --ht-paper: #FFFFFF;
-  --ht-paper-back: #F7F6F3;
-  --ht-grid: rgba(23, 23, 27, .05);
-  --ht-sidebar: #F3F2EE;
+  --ht-paper-back: #F4F4F5;
+  --ht-grid: rgba(0, 0, 0, .045);
+  --ht-sidebar: #EFEFEF;
   --ht-tag: #FFFFFF;
-  --ht-tag-fg: #17171B;
-  --ht-raised: 0 2px 8px rgba(23, 23, 27, .06), inset 0 1px 0 #fff;
-  --ht-pressed: inset 0 1px 3px rgba(23, 23, 27, .08), 0 1px 0 #fff;
-  --hm-hover: rgba(23, 23, 27, .05);
-  --hm-panel: #F7F6F3;
+  --ht-tag-fg: #141416;
+  --ht-raised: 0 2px 8px rgba(0, 0, 0, .05), inset 0 1px 0 #fff;
+  --ht-pressed: inset 0 1px 3px rgba(0, 0, 0, .07), 0 1px 0 #fff;
+  --hm-hover: rgba(0, 0, 0, .045);
+  --hm-panel: #F4F4F5;
 }
 html[data-theme="tactile"] body.studio-shell.studio-shell {
-  --bg: #EFE8D8;
-  --surf: #FAF6EC;
-  --hole: #E6DFCE;
-  --line: rgba(31, 30, 26, .13);
-  --line2: rgba(31, 30, 26, .24);
-  --fg: #1F1E1A;
-  --dim: #57544A;
-  --ph: #757063;
-  --hint: #757063;
-  --acc: #2F5D46;
-  --acc-d: #254B38;
-  --acc-tx: #254B38;
-  --acc-fg: #2F5D46;
-  --focus-ring: #2F5D46;
-  --on-accent: #FFFFFF;
-  --soft: rgba(47, 93, 70, .12);
-  --ok: #2B7A4B;
-  --warn: #B85A1A;
-  --bad: #B63A2E;
-  --ht-edge: rgba(31, 30, 26, .16);
-  --ht-rim: rgba(255, 255, 255, .72);
-  --ht-ink: #2F5D46;
-  --ht-paper: #FAF6EC;
-  --ht-paper-back: #E6DFCE;
-  --ht-grid: rgba(31, 30, 26, .06);
-  --ht-sidebar: #EFE8D8;
-  --ht-tag: #FFFDF8;
-  --ht-tag-fg: #1F1E1A;
-  --ht-raised: 0 2px 8px rgba(31, 30, 26, .06), inset 0 1px 0 rgba(255, 255, 255, .72);
-  --ht-pressed: inset 0 1px 3px rgba(31, 30, 26, .09), 0 1px 0 rgba(255, 255, 255, .55);
-  --hm-hover: rgba(31, 30, 26, .05);
-  --hm-panel: #E6DFCE;
+  --bg: #ddd6c5;
+  --surf: #f3efe4;
+  --hole: #e7e1d2;
+  --line: rgba(34, 35, 31, .18);
+  --line2: #22231f;
+  --fg: #22231f;
+  --dim: #55534a;
+  --ph: #7a7666;
+  --hint: #6f6b5f;
+  --acc: #f7c948;
+  --acc-d: #d9a92b;
+  --acc-tx: #7a5b00;
+  --acc-fg: #7a5b00;
+  --focus-ring: #22231f;
+  --on-accent: #22231f;
+  --soft: rgba(247, 201, 72, .40);
+  --ok: #2e7d32;
+  --warn: #8a5a00;
+  --bad: #a33d32;
+  --ht-edge: #22231f;
+  --ht-rim: #faf8f1;
+  --ht-ink: #22231f;
+  --ht-paper: #f3efe4;
+  --ht-paper-back: #d6cebc;
+  --ht-grid: rgba(34, 35, 31, .12);
+  --ht-sidebar: #ddd6c5;
+  --ht-tag: #faf8f1;
+  --ht-tag-fg: #22231f;
+  --ht-raised: 2px 2px 0 #22231f;
+  --ht-pressed: 2px 2px 0 #22231f inset;
+  --hm-hover: rgba(34, 35, 31, .06);
+  --hm-panel: #e7e1d2;
+  --fm-shadow-card: 2px 2px 0 #22231f;
+  --fm-shadow-page: 4px 4px 0 #22231f;
+  --fm-shadow-float: 5px 5px 0 #22231f;
 }
 

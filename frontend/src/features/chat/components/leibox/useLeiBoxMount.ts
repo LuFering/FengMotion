@@ -174,7 +174,7 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
           const vars = theme === 'dark'
             ? { bg: '#121316', elevated: '#16171b', fg: '#ededed', secondary: '#9a9a9a', border: 'rgba(255,255,255,0.08)', hover: 'rgba(255,255,255,0.06)' }
             : theme === 'tactile'
-              ? { bg: '#eae6da', elevated: '#ddd8c9', fg: '#22231f', secondary: '#55534a', border: 'rgba(34,35,31,0.18)', hover: '#ded9cd' }
+              ? { bg: '#f3efe4', elevated: '#faf8f1', fg: '#22231f', secondary: '#55534a', border: 'rgba(34,35,31,0.18)', hover: '#e7e1d2' }
               : { bg: '#ffffff', elevated: '#ffffff', fg: '#1f2937', secondary: '#667085', border: '#e5e7eb', hover: '#f1f3f6' }
           for (const [name, value] of Object.entries({
             '--theme-bg': vars.bg,

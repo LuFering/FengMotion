@@ -8,6 +8,7 @@ import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
 import { buildAppSearch, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
 import { AppShell } from '@/app/AppShell'
+import type { ShellAgentActivity, ShellAgentStatus } from '@/app/AppTitleBar'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
 import { Home, type StartPayload } from '@/features/home/Home'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
@@ -560,6 +561,60 @@ function AppContent() {
   const SUB_VIEWS = ['assets', 'render']
   const isSub = SUB_VIEWS.includes(view as string)
 
+  const shellAgentStatus = useMemo<ShellAgentStatus>(() => {
+    const projectNameById = new Map(projects.list.map((p) => [p.id, p.name]))
+    const items: ShellAgentActivity[] = []
+
+    for (const msg of chat.messages) {
+      if (msg.role !== 'ai' || !msg.streaming) continue
+      const runningTool = [...(msg.executedTools ?? [])].reverse().find((tool) => !tool.done)
+      const stageText = runningTool
+        ? `正在调用 ${runningTool.name}`
+        : msg.thinking && !msg.text
+          ? '正在思考创作方案'
+          : '正在生成回复'
+      const pid = msg.projectId ?? openProject ?? null
+      items.push({
+        id: `msg:${msg.id}`,
+        status: 'running',
+        projectId: pid,
+        projectName: (pid && projectNameById.get(pid)) || current?.name || '当前创作',
+        stageText,
+        startedAt: msg.at,
+        mock: msg.demo,
+      })
+    }
+
+    for (const record of tasks.records) {
+      const st = record.task.status
+      const running = st === 'queued' || st === 'running' || st === 'building' || st === 'awaiting_info'
+      const failed = st === 'failed'
+      if (!running && !failed && items.length >= 4) continue
+      const lastEvent = record.events.at(-1)
+      items.push({
+        id: `task:${record.task.id}`,
+        status: running ? 'running' : failed ? 'failed' : 'completed',
+        projectId: openProject ?? null,
+        projectName: current?.name || record.task.title || '创作任务',
+        stageText: lastEvent?.message || record.task.title || (running ? '任务执行中' : failed ? '任务执行失败' : '已完成'),
+        startedAt: Date.parse(record.task.createdAt) || undefined,
+        mock: record.task.mock,
+      })
+    }
+
+    const runningItems = items.filter((item) => item.status === 'running')
+    const failedItems = items.filter((item) => item.status === 'failed')
+    const primary = runningItems[0] ?? failedItems[0] ?? null
+    return {
+      state: runningItems.length > 0 ? 'running' : failedItems.length > 0 ? 'failed' : 'idle',
+      runningCount: runningItems.length,
+      headline: primary ? primary.stageText : 'Agent 空闲',
+      projectName: primary ? primary.projectName : null,
+      startedAt: primary?.status === 'running' ? (primary.startedAt ?? null) : null,
+      items: items.slice(0, 6),
+    }
+  }, [chat.messages, tasks.records, projects.list, openProject, current?.name])
+
   return (
     <TooltipProvider delayDuration={300}>
       <AppShell view={view as ViewId} onNavigate={go}
@@ -575,6 +630,7 @@ function AppContent() {
                 projects={projects.list}
                 openProject={openProject}
                 onOpenProject={openCreation}
+                agentStatus={shellAgentStatus}
                 onNewProject={() => navigation.request(() => {
                   if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
                   void startBlankCreation()

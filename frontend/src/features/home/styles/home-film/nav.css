@@ -65,22 +65,35 @@ html[data-theme="light"] .hf-soc-sep { background: rgba(25, 25, 50, .14); }
 html[data-theme="light"] .hf-gh { color: #6b6e78; }
 html[data-theme="light"] .hf-gh:hover { color: #191a20; }
 
-/* tactile：文案用墨色，与方框按钮同一质感 */
+/* tactile：文案用墨色，与方框按钮同一质感（v0.2.0 墨线描边 + 实底按压感） */
 html[data-theme="tactile"] .hf-soc-note { color: #55534a; }
 html[data-theme="tactile"] .hf-soc-note em { color: #22231f; }
 html[data-theme="tactile"] .hf-social:hover .hf-soc-note { color: #22231f; }
 
-/* tactile：墨线描边 + 实底按压感 */
 html[data-theme="tactile"] .hf-soc {
-  color: #22231f; border: 1.5px solid rgba(34, 35, 31, .5); border-radius: 8px;
-  background: var(--hf-raised);
+  color: #22231f;
+  border: 1.5px solid #22231f;
+  border-radius: 7px;
+  background: #faf8f1;
 }
 html[data-theme="tactile"] .hf-soc:hover {
-  color: #22231f; background: var(--hf-acc); box-shadow: 2px 2px 0 rgba(34, 35, 31, .8);
+  color: #22231f;
+  background: #f7c948;
+  box-shadow: 2px 2px 0 #22231f;
 }
 html[data-theme="tactile"] .hf-soc-sep { background: rgba(34, 35, 31, .4); }
 html[data-theme="tactile"] .hf-gh {
-  color: #22231f; height: 30px; padding: 0 9px; border: 1.5px solid rgba(34, 35, 31, .5);
-  border-radius: 8px; background: var(--hf-raised); font-weight: 600;
+  color: #22231f;
+  height: 30px;
+  padding: 0 10px;
+  border: 1.5px solid #22231f;
+  border-radius: 7px;
+  background: #faf8f1;
+  font-weight: 550;
+  box-shadow: 0 2px 0 #22231f;
 }
-html[data-theme="tactile"] .hf-gh:hover { background: var(--hf-acc); box-shadow: 2px 2px 0 rgba(34, 35, 31, .8); }
+html[data-theme="tactile"] .hf-gh:hover {
+  color: #22231f;
+  background: #f7c948;
+  box-shadow: 2px 2px 0 #22231f;
+}

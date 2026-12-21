@@ -35,6 +35,7 @@
 }
 .hf-entry-status,.hf-entry-error { margin:10px 0 0; font-size:12px; line-height:1.6; color:var(--hf-tx2); }
 .hf-entry-error { color:var(--bad,#ba3b4b); }
+html[data-theme="light"] .hf-brandstart { color: #52525B; }
 html[data-theme="tactile"] .hf-brandstart { color: #7A5B00; }
 @media (max-width: 1400px) {
   .hf-left-module { width: min(600px, 92%); }

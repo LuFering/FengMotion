@@ -211,7 +211,7 @@ export function PendingAssetsButton({
         <i /><i /><i />
       </span>
       <span className="hm-pending-ico">
-        <UiIcon icon={SemIcons.bag} size="lg" className="ui-icon" aria-hidden="true" />
+        <UiIcon icon={SemIcons.pendingBox} size="md" strokeWidth={1.5} className="ui-icon" aria-hidden="true" />
       </span>
       <span className="hm-nav-text">待发送</span>
       {items.length > 0 && <span className="hm-pending-badge" aria-hidden="true">{items.length}</span>}

@@ -21,14 +21,14 @@
 .rfc,
 .rf-page,
 #pane-flow {
-  --panel: #16171d;
-  --panel2: #101116;
-  --raised: #23242d;
-  --line: rgba(255, 255, 255, .06);
-  --line2: #34353f;
-  --tx: #edeef3;
-  --tx2: #a4a7b1;
-  --tx3: #898d9a;
+  --panel: #121214;
+  --panel2: #0c0c0e;
+  --raised: #1c1c20;
+  --line: rgba(255, 255, 255, .08);
+  --line2: #2e2e34;
+  --tx: #f4f4f6;
+  --tx2: #a1a1aa;
+  --tx3: #7c7c86;
   --acc: #3B8CF8;
   --acc-ink: #ffffff;
   --acc-tx: #8AB4FF;
@@ -54,21 +54,21 @@ html[data-theme='light'] .rfc,
 html[data-theme='light'] .rf-page,
 html[data-theme='light'] #pane-flow {
   --panel: #FFFFFF;
-  --panel2: #F6F5F2;
+  --panel2: #F4F4F5;
   --raised: #FFFFFF;
-  --line: #E7E5DF;
-  --line2: #D7D5CE;
-  --tx: #17171B;
-  --tx2: #45454E;
-  --tx3: #6B6B75;
-  --acc: #3A36F2;
-  --acc-ink: #FFFFFF;
-  --acc-tx: #2B27C4;
-  --sel: #ECEBFE;
-  --hover: rgba(23, 23, 27, .05);
+  --line: rgba(0, 0, 0, .08);
+  --line2: rgba(0, 0, 0, .15);
+  --tx: #141416;
+  --tx2: #52525B;
+  --tx3: #71717A;
+  --acc: #18181B;
+  --acc-ink: #FAFAFA;
+  --acc-tx: #18181B;
+  --sel: rgba(24, 24, 27, .07);
+  --hover: rgba(0, 0, 0, .045);
   --ok: #1F8A4C;
   --warn: #B26B00;
-  --shadow-mid: 0 12px 30px rgba(23, 23, 27, .10);
+  --shadow-mid: 0 12px 30px rgba(0, 0, 0, .10);
 }
 
 html[data-theme='tactile'] .mya,
@@ -80,23 +80,23 @@ html[data-theme='tactile'] .fx-cmp,
 html[data-theme='tactile'] .rfc,
 html[data-theme='tactile'] .rf-page,
 html[data-theme='tactile'] #pane-flow {
-  --panel: #FAF6EC;
-  --panel2: #E6DFCE;
-  --raised: #FFFDF8;
-  --line: rgba(31, 30, 26, .13);
-  --line2: rgba(31, 30, 26, .24);
-  --tx: #1F1E1A;
-  --tx2: #57544A;
-  --tx3: #757063;
-  --acc: #2F5D46;
-  --acc-ink: #FFFFFF;
-  --acc-tx: #254B38;
-  --sel: rgba(47, 93, 70, .12);
-  --hover: rgba(31, 30, 26, .05);
-  --ok: #2B7A4B;
-  --warn: #B85A1A;
-  --r-panel: 16px;
-  --shadow-mid: 0 12px 30px rgba(31, 30, 26, .10);
+  --panel: #f3efe4;
+  --panel2: #e7e1d2;
+  --raised: #faf8f1;
+  --line: rgba(34, 35, 31, .16);
+  --line2: #22231f;
+  --tx: #22231f;
+  --tx2: #55534a;
+  --tx3: #605c50;
+  --acc: #f7c948;
+  --acc-ink: #22231f;
+  --acc-tx: #7a5b00;
+  --sel: rgba(247, 201, 72, .40);
+  --hover: rgba(34, 35, 31, .05);
+  --ok: #2e7d32;
+  --warn: #8a5a00;
+  --r-panel: 20px;
+  --shadow-mid: 5px 5px 0 #22231f;
 }
 
 /* 切主题时同一帧全部换色（App.tsx changeTheme 加 / 去 .theme-switching）。

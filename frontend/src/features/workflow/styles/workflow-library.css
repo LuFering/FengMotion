@@ -322,20 +322,20 @@ html[data-theme] .wfl.wfl .wf-view-tabs button[aria-pressed='true'] {
   font-weight:600;
 }
 
-/* Warm Folio 触感纸本：柔纸微投影 + 发丝线，清除漫画硬阴影与荧光黄强调 */
+/* 素笺松烟纸感主题：柔纸微投影 + 暖炭发丝线，零绿色零荧光黄 */
 html[data-theme='tactile'] .wfl.wfl {
-  --acc-d:#254B38;
+  --acc-d:#3C362E;
   --shadow-base:var(--fm-shadow-card);
   --shadow-mid:var(--fm-shadow-float);
-  --shadow-control:0 1px 3px rgba(31, 30, 26, .10);
+  --shadow-control:0 1px 3px rgba(38, 33, 27, .08);
 }
 html[data-theme='tactile'] .wfl .wf-library-card { border:1px solid var(--line2); box-shadow:var(--fm-shadow-card); background:var(--panel); }
 html[data-theme='tactile'] .wfl .wf-library-card:hover { border-color:var(--line2); box-shadow:var(--fm-shadow-float); }
 html[data-theme='tactile'] .wfl .wf-card-stage { border-bottom:1px solid var(--fm-divider, var(--line)); }
 html[data-theme='tactile'] .wfl .wf-preset,
-html[data-theme='tactile'] .wfl .wf-blank-start { border:1px solid var(--line2); box-shadow:var(--fm-shadow-card); }
+html[data-theme='tactile'] .wfl .wf-blank-start { border:1.5px solid var(--line2); background:var(--raised); box-shadow:var(--shadow-base); }
 html[data-theme='tactile'] .wfl .wf-preset:hover:not(:disabled),
-html[data-theme='tactile'] .wfl .wf-blank-start:hover:not(:disabled) { border-color:var(--line2); box-shadow:var(--fm-shadow-float); }
+html[data-theme='tactile'] .wfl .wf-blank-start:hover:not(:disabled) { border-color:var(--line2); box-shadow:var(--shadow-mid); transform:translate(-1px,-1px); }
 html[data-theme='tactile'] .wf-sb-frame,
 html[data-theme='tactile'] .wf-sb-screen,
 html[data-theme='tactile'] .wf-sb-done,
@@ -344,25 +344,38 @@ html[data-theme='tactile'] .wf-sb-step-box { stroke:var(--line2); }
 html[data-theme='tactile'] .wf-sb-step[data-cp] .wf-sb-step-box { fill:color-mix(in srgb, var(--acc) 26%, var(--raised)); stroke:var(--line2); }
 html[data-theme='tactile'] .wf-sb-step-cp { fill:var(--acc); stroke:var(--line2); stroke-width:1.15; }
 html[data-theme='tactile'] .wf-card-kind[data-skill] { background:color-mix(in srgb, var(--acc) 45%, var(--panel2)); color:var(--tx); }
-html[data-theme='tactile'] .wf-card-run, html[data-theme='tactile'] .wf-card-actions { background:var(--raised); box-shadow:0 0 0 1px var(--line2); backdrop-filter:none; }
-html[data-theme='tactile'] .wfl.wfl .wf-view-tabs { border-color:var(--line2); }
+html[data-theme='tactile'] .wf-card-run, html[data-theme='tactile'] .wf-card-actions { background:var(--raised); box-shadow:0 0 0 1.5px var(--line2); backdrop-filter:none; }
+html[data-theme='tactile'] .wfl.wfl .wf-view-tabs { border:1.5px solid var(--line2); background:var(--panel2); }
 html[data-theme='tactile'] .wfl.wfl .wf-view-tabs button[aria-pressed='true'] {
+  background:var(--acc);
+  color:var(--acc-ink);
+  box-shadow:inset 0 0 0 1.5px var(--line2), 0 1.5px 0 var(--line2);
+}
+html[data-theme='tactile'] .wfl .wf-row-thumb {
+  border:1.5px solid var(--line2);
   background:var(--raised);
-  color:var(--tx);
-  box-shadow:0 0 0 1px var(--line2), 0 1px 3px rgba(31, 30, 26, .10);
+  box-shadow:2px 2px 0 var(--line2);
 }
-/* 目录 / 新建页页头动作：暖纸柔影取代 0 2px 0 墨线硬投影 */
+html[data-theme='tactile'] .wfl .wf-row:hover,
+html[data-theme='tactile'] .wfl .wf-row:focus-within {
+  background:var(--raised);
+  box-shadow:inset 0 0 0 1.5px var(--line2), 2px 2px 0 var(--line2);
+}
+html[data-theme='tactile'] .wfl .wf-library-search .fm-searchfield {
+  border:1.5px solid var(--line2);
+  background:var(--raised);
+}
+/* 目录 / 新建页页头动作：完整承袭 v0.2.0 墨线描边 + 0 2px 0 键帽压感 */
 html[data-theme='tactile'] .wfl.wfl :is(.wf-library, .wf-new) :is(.wf-primary, .wf-secondary, .wf-danger) {
-  border-width:1px;
-  box-shadow:0 1px 3px rgba(31, 30, 26, .10);
+  border:1.5px solid var(--line2);
+  box-shadow:0 2px 0 var(--line2);
 }
-html[data-theme='tactile'] .wfl.wfl :is(.wf-library, .wf-new) :is(.wf-primary, .wf-secondary, .wf-danger):hover:not(:disabled) {
-  border-color:var(--line2);
-  box-shadow:0 1px 3px rgba(31, 30, 26, .12);
+html[data-theme='tactile'] .wfl.wfl :is(.wf-library, .wf-new) .wf-secondary {
+  background:var(--raised);
 }
 html[data-theme='tactile'] .wfl.wfl :is(.wf-library, .wf-new) :is(.wf-primary, .wf-secondary, .wf-danger):active:not(:disabled) {
-  transform:translateY(1px);
-  box-shadow:none;
+  transform:translateY(1.5px);
+  box-shadow:0 0.5px 0 var(--line2);
 }
 
 /* 响应式 */

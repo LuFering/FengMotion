@@ -8,8 +8,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import type { Settings } from '@/features/settings/model/settings-model'
 
 /**
- * 侧栏导航 —— 参照 MailX（紧凑 32px 导航行 + 计数微标）与 T3 Code（克制无盒套盒激活态）。
- * 收缩态（56px 图标轨）仅展示光学居中的 32×32 图标钮并附右侧 Tooltip。
+ * 侧栏导航 —— 参照 MailX 深色导航栏：
+ * - 紧凑 32px 行高、8px 圆角、13px 清晰字号与 16px 线性图标
+ * - 当前项采用高对比实心反白胶囊（Dark 亮白底深墨字 / Light 深墨底白字 / Tactile 深森绿底暖白字）
+ * - 行尾纯等宽数字徽标（无多余灰胶囊底）
+ * - 收缩态（48px 图标轨）展示光学居中的 32×32 图标钮并附右侧 Tooltip
  */
 
 export function SidebarNav({
@@ -17,15 +20,11 @@ export function SidebarNav({
 }: {
   current: ViewId
   onNavigate: (id: ViewId) => void
-  /** 打开「资源库」浮层（三个库的入口） */
   onOpenLibrary: () => void
-  /** 「资源库」浮层当前是否展开（读屏用） */
   libraryOpen?: boolean
-  /** 项目总数：在「我的创作」行尾展示轻量计数微标（MailX SidebarMenuBadge 风格） */
   projectCount?: number
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(DEFAULT_EXPANDED))
-  /* 工作台 / 发布与验收归「我的创作」，三个库归「资源库」 */
   const owner = navOwnerOf(current)
 
   const toggle = (label: string) =>
@@ -52,12 +51,11 @@ export function SidebarNav({
           )
         }
 
-        /* 库入口：不是跳转，点开抽屉选具体哪个库。
-           三个库当前所在的页面就在这一项上高亮。 */
         if (node.library) {
           const inLibrary = owner === '__library'
           return (
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               key={node.label}
               type="button"
               className="nav-leaf nav-library"
@@ -72,7 +70,6 @@ export function SidebarNav({
             >
               <NavGlyph name={node.icon} active={inLibrary} />
               <span className="hm-nav-text">{node.label}</span>
-              {/* 展开导航时补充当前库的名字 */}
               {inLibrary && (
                 <span className="nav-library-cur">
                   {LIBRARY_VIEWS.find((v) => v.id === current)?.label}
@@ -82,7 +79,6 @@ export function SidebarNav({
           )
         }
 
-        /* 占位项：还没开发。渲染成极轻次级项，点开提示不跳转，不抢主导航焦点。 */
         if (node.placeholder) {
           return (
             <button
@@ -101,18 +97,19 @@ export function SidebarNav({
           )
         }
 
+        const isActive = owner === node.id
         const showCount = node.id === 'conversation' && projectCount > 0
         return (
           <a
             key={node.id}
             href={`#${node.id}`}
             className="nav-leaf"
-            aria-current={owner === node.id ? 'page' : undefined}
+            aria-current={isActive ? 'page' : undefined}
             aria-label={showCount ? `${node.label}（${projectCount} 个项目）` : node.label}
             title={node.label}
             onClick={(e) => { e.preventDefault(); onNavigate(node.id as ViewId) }}
           >
-            <NavGlyph name={node.icon} active={owner === node.id} />
+            <NavGlyph name={node.icon} active={isActive} />
             <span className="hm-nav-text">{node.label}</span>
             {showCount && <span className="hm-nav-badge" aria-hidden="true">{projectCount}</span>}
           </a>
@@ -122,51 +119,36 @@ export function SidebarNav({
   )
 }
 
-const THEME_OPTIONS: readonly {
-  id: Settings['theme']
-  short: string
-  label: string
-  icon: typeof SemIcons.sun
-}[] = [
-  { id: 'light', short: '浅', label: '浅色主题', icon: SemIcons.sun },
-  { id: 'dark', short: '深', label: '深色主题', icon: SemIcons.moon },
-  { id: 'tactile', short: '纸', label: '纸感主题', icon: SemIcons.fileText },
-]
-
-function nextThemeOf(current: Settings['theme']): Settings['theme'] {
-  if (current === 'light') return 'dark'
-  if (current === 'dark') return 'tactile'
-  return 'light'
-}
-
 /**
- * 侧栏底部 Studio Dock（参照 MuseDesk Sidebar.tsx 底栏分段胶囊 + MailX 极简工具底栏）：
- * - 可选「返回创作」快捷条
- * - 待发送素材条（保留原拖放接近涟漪与角标）
- * - 三主题一键切换胶囊（浅 / 深 / 纸）+ 设置按钮
+ * 侧栏底部极简固定区（对齐 MailX SidebarFooter 两行节奏：待发送 + 设置）。
+ * 主题切换已上移至顶栏右端，侧栏底部保持绝对干净。
  */
 export function SidebarFooter({
-  onOpenSettings, pendingSlot, returnToCreation, theme = 'light', onChangeTheme,
+  onOpenSettings, pendingSlot, returnToCreation,
 }: {
   onOpenSettings: () => void
   pendingSlot?: ReactNode
   returnToCreation?: { label: string; onReturn: () => void }
+  /** 保留向后兼容的可选参数，主题切换由顶栏统一承载 */
   theme?: Settings['theme']
   onChangeTheme?: (next: Settings['theme']) => void
 }) {
-  const activeMeta = THEME_OPTIONS.find((item) => item.id === theme) ?? THEME_OPTIONS[0]
-
   return (
     <div className="hm-sidebar-bottom">
       {returnToCreation && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" className="nav-parent nav-return" onClick={returnToCreation.onReturn}
-              aria-label={`返回创作：${returnToCreation.label}`}>
-              <UiIcon icon={SemIcons.back} size="sm" /><span className="hm-nav-text">返回创作</span>
+            <Button
+              variant="ghost"
+              className="hm-rail-footer-btn nav-return"
+              onClick={returnToCreation.onReturn}
+              aria-label={`返回创作：${returnToCreation.label}`}
+            >
+              <UiIcon icon={SemIcons.back} size="md" />
+              <span className="hm-nav-text">返回创作</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="right" sideOffset={12}>返回 {returnToCreation.label}</TooltipContent>
+          <TooltipContent side="right" sideOffset={10}>返回 {returnToCreation.label}</TooltipContent>
         </Tooltip>
       )}
 
@@ -176,65 +158,22 @@ export function SidebarFooter({
         </div>
       )}
 
-      <div className="hm-rail-dock-row">
-        {onChangeTheme && (
-          <>
-            <div className="hm-theme-seg" role="group" aria-label="切换界面主题">
-              {THEME_OPTIONS.map((item) => {
-                const active = theme === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="hm-theme-seg-btn"
-                    data-active={active || undefined}
-                    aria-pressed={active}
-                    aria-label={item.label}
-                    title={item.label}
-                    onClick={() => onChangeTheme(item.id)}
-                  >
-                    <UiIcon icon={item.icon} size="xs" />
-                    <span>{item.short}</span>
-                  </button>
-                )
-              })}
-            </div>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  className="hm-rail-theme-cycle"
-                  aria-label={`当前${activeMeta.label}，点击切换主题`}
-                  title={`切换主题（当前：${activeMeta.label}）`}
-                  onClick={() => onChangeTheme(nextThemeOf(theme))}
-                >
-                  <UiIcon icon={activeMeta.icon} size="md" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="right" sideOffset={10}>
-                切换主题（当前：{activeMeta.label}）
-              </TooltipContent>
-            </Tooltip>
-          </>
-        )}
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              type="button"
-              className="hm-rail-gear"
-              aria-label="应用设置"
-              title="应用设置"
-              onClick={onOpenSettings}
-            >
-              <NavGlyph name="settings" active={false} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="right" sideOffset={10}>应用设置</TooltipContent>
-        </Tooltip>
-      </div>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            type="button"
+            className="hm-rail-footer-btn hm-rail-settings-btn"
+            aria-label="设置"
+            title="设置"
+            onClick={onOpenSettings}
+          >
+            <NavGlyph name="settings" active={false} />
+            <span className="hm-nav-text">设置</span>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="right" sideOffset={10}>设置</TooltipContent>
+      </Tooltip>
     </div>
   )
 }
@@ -253,7 +192,8 @@ function NavGroup({
 
   return (
     <div className="nav-group" data-open={open ? 'true' : 'false'}>
-      <Button variant="ghost"
+      <Button
+        variant="ghost"
         type="button"
         className="nav-parent"
         aria-expanded={open}

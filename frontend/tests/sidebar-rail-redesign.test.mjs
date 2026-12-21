@@ -1,7 +1,8 @@
 /**
- * 左侧导航栏针对性重构回归：
+ * MailX 风格 L 型一体外壳与左侧导航回归：
  * - ProjectThumb：确定性 6 组低饱和影棚色调 + 中英文首字提取（无封面一眼区分项目）
- * - AppShell / SidebarNav：搜索+新建合并动作行、Ctrl/Cmd+B 折叠热键、Studio Dock 三主题切换胶囊、去重黑圆头像
+ * - AppShell / AppTitleBar / SidebarNav：40px 全宽顶栏（含中上侧 Agent 状态条与主题切换）、
+ *   Ctrl/Cmd+B 折叠热键、侧栏顶部新建创作、反白高对比激活态、底部极简两行、16px 圆角 Island 主内容框
  */
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
@@ -37,16 +38,29 @@ test('ProjectThumb：提取中英文首字并确定性映射到 6 组色标', ()
   assert.ok(toneA >= 0 && toneA < 6)
 })
 
-test('AppShell & SidebarNav：合并顶部动作行、支持 Ctrl/Cmd+B、集成三主题 Studio Dock 且无重复头像钮', () => {
+test('AppShell & AppTitleBar & SidebarNav：L 型一体外壳、顶栏中上侧 Agent 状态条与 MailX 导航样式', () => {
   const shell = readRel('src/app/AppShell.tsx')
+  const titlebar = readRel('src/app/AppTitleBar.tsx')
   const nav = readRel('src/app/SidebarNav.tsx')
   const css = readRel('src/app/styles/nav-tree.css')
+  const brand = readRel('src/styles/brand.css')
 
-  assert.match(shell, /className="hm-rail-actions"/)
+  assert.match(shell, /className="fm-shell-root"/)
+  assert.match(shell, /className="fm-shell-body"/)
+  assert.match(shell, /className="hm-sheet-viewport"\s+data-slot="island"/)
+  assert.match(shell, /className="hm-sidebar-brand-row"/)
+  assert.match(shell, /className="hm-rail-toggle"/)
+  assert.match(shell, /className="hm-rail-brand-expand"/)
+  assert.match(shell, /className="hm-rail-compose"/)
   assert.match(shell, /key === 'b'[\s\S]*onToggleNav\(\)/)
-  assert.match(shell, /className="hm-rail-stage-dot"/)
-  assert.match(nav, /className="hm-theme-seg"/)
-  assert.match(nav, /className="hm-rail-theme-cycle"/)
+  assert.match(titlebar, /className="fm-titlebar"/)
+  assert.match(titlebar, /className="fm-traffic-lights"/)
+  assert.match(titlebar, /className="fm-agent-bar-shell"/)
+  assert.match(titlebar, /className="fm-tb-theme-menu"/)
+  assert.match(nav, /className="hm-rail-footer-btn hm-rail-settings-btn"/)
   assert.doesNotMatch(nav, /hm-rail-avatar/)
-  assert.match(css, /body\.studio-shell \.hm-theme-seg-btn\s*\{[\s\S]*font-size:\s*11\.5px;/)
+  assert.match(brand, /--fm-canvas:/)
+  assert.match(brand, /--fm-island:/)
+  assert.match(brand, /--fm-nav-active-bg:/)
+  assert.match(css, /\.hm-sheet-viewport\s*\{[\s\S]*border-radius:\s*16px;/)
 })

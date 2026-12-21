@@ -87,9 +87,9 @@ html[data-theme='light'] .rfc {
   --seg-fill: rgba(58, 54, 242, 0.45);
 }
 
-/* ── 触感主题：纸色 + 硬阴影 + 黄强调（与素材库触感根同值） ── */
+/* ── 触感主题：纸色 + 硬阴影 + 黄强调（舞台底改暖纸 #d8d2c2，去绿） ── */
 html[data-theme='tactile'] .rfc {
-  --stage-bg: #b9bfa4;
+  --stage-bg: #d8d2c2;
   --shadow-float: 8px 8px 0 #22231f;
   --panel-glass: rgba(244, 241, 232, 0.97);
   --panel-line: #22231f;

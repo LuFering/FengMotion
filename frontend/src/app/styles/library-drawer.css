@@ -27,6 +27,7 @@ html[data-theme="dark"] .libd {
 }
 html[data-theme="tactile"] .libd {
   border: 1.5px solid var(--line2);
+  background: #faf8f1;
   box-shadow: 4px 4px 0 #22231f;
 }
 @keyframes libd-pop {

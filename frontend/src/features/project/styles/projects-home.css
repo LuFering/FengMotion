@@ -380,3 +380,62 @@ html[data-theme='dark'] .pj-folder { --glass: color-mix(in srgb, currentColor 75
   .pj-page .pj-open :is(.pj-slate, .pj-glass),
   .pj-page .pj-open .pj-slate::before, .pj-page .pj-search { transition: none; }
 }
+
+/* ── v0.2.0 纸感目录：奶油厚纸卡 + 墨线描边 + 纸雕偏移影 + 键帽按压 ── */
+html[data-theme="tactile"] .pj-page .pj-create-btn {
+  border: 1.5px solid #22231f;
+  background: #f7c948;
+  color: #22231f;
+  font-weight: 600;
+  box-shadow: 0 2px 0 #22231f;
+}
+html[data-theme="tactile"] .pj-page .pj-create-btn:hover {
+  background: #f5bf2d;
+}
+html[data-theme="tactile"] .pj-page .pj-create-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #22231f;
+}
+html[data-theme="tactile"] .pj-location .pj-filter,
+html[data-theme="tactile"] .pj-search,
+html[data-theme="tactile"] .pj-view {
+  border: 1.5px solid #22231f;
+  background: #faf8f1;
+}
+html[data-theme="tactile"] .pj-location .pj-filter {
+  box-shadow: 0 2px 0 #22231f;
+}
+html[data-theme="tactile"] .pj-search kbd {
+  border-color: rgba(34, 35, 31, .45);
+  background: #ebe6d9;
+  color: #22231f;
+}
+html[data-theme="tactile"] .pj-view {
+  background: #e7e1d2;
+}
+html[data-theme="tactile"] .pj-view [aria-pressed=true] {
+  background: #f7c948;
+  color: #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f, 1.5px 1.5px 0 #22231f;
+}
+html[data-theme="tactile"] .pj-thumb {
+  border: 1.5px solid #22231f;
+  border-radius: 14px;
+  box-shadow: 2px 2px 0 #22231f;
+  transition: transform .14s ease, box-shadow .14s ease;
+}
+html[data-theme="tactile"] .pj-thumb::after {
+  box-shadow: none;
+}
+html[data-theme="tactile"] .pj-page .pj-thumb[data-tone] {
+  box-shadow: 2px 2px 0 #22231f;
+}
+html[data-theme="tactile"] .pj-open:hover .pj-thumb,
+html[data-theme="tactile"] .pj-open:focus-visible .pj-thumb {
+  transform: translate(-1px, -1px);
+  box-shadow: 3.5px 3.5px 0 #22231f;
+}
+html[data-theme="tactile"] .pj-duration {
+  background: #22231f;
+  color: #faf8f1;
+}
