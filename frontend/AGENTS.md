@@ -1,6 +1,6 @@
 # Frontend Agent 约定
 
-本目录承载 React 19 / TypeScript / Vite 前端。动手前先读仓库根 [AGENTS.md](../AGENTS.md)；界面与交互任务必读 [统一设计系统](docs/design/design-system.md)、[设计原则与已确认界面](docs/design/前端设计原则与已确认界面.md) 与 [前端开发 AI 工作规范](docs/design/前端开发AI工作规范.md)，开发协作见 [前端开发者协作规范](docs/dev/前端开发者协作规范.md)。
+本目录承载 React 19 / TypeScript / Vite 前端。动手前先读仓库根 [AGENTS.md](../AGENTS.md)，开发协作见 [前端开发者协作规范](docs/dev/前端开发者协作规范.md)。视觉与样式以当前源码（`src/styles/{brand,tokens,theme-v3}.css`、`src/index.css`）及用户当次明确指令为准，不维护独立设计文档。
 
 > 作者无前端工程经验，前端高度依赖 AI 生成：**减少自由度 = 提高成功率**。
 
@@ -10,7 +10,7 @@
 2. **分层边界**：通用层（`app/`、`shared/`、`api/`、`features/assets`）禁止引入范式层（「镜」「Shot」）概念与类型；导航声明只写视图清单；依赖方向为 `features/` → `api/` / `shared/`，禁止反向依赖。
 3. **样式单一来源**：颜色、主题与数值 token 以 `src/styles/brand.css`、`src/styles/tokens.css`、`src/styles/theme-v3.css` 与 `src/index.css` 为准，`light / dark / tactile` 三主题须同步赋值（触感主题文字/图标强调色走 `var(--acc-fg, var(--acc))`）；不新建平行样式体系或跨页补丁文件，`--brand` 不覆盖 shadcn 的 `--accent`（悬停底色）。
 4. **复用现成组件**：通用控件统一使用 `src/shared/ui/`（shadcn/ui）和共享组件（`MenuSelect`、`MediaTransport`、`EmptyState` 等），禁止手写裸 `<button>` / `<select>` / 通用弹层；状态唯一来源为 `src/shared/lib/status.ts`（圆点/标签 + 文字），禁止仅靠颜色表达状态。
-5. **排版与视觉**：正文 13px、元数据 11px、最小字号下限 10.5px；数字使用 `tabular-nums`；按 [统一设计系统](docs/design/design-system.md)（v0.2.0 `cced2f3b` 基线）执行；不做无意义渐变、发光、大面积装饰或统计数字大卡；窄窗（`< lg` / `≤ 960px`）收起侧栏或切右侧抽屉，不硬挤多栏。
+5. **排版与视觉**：正文 13px、元数据 11px、最小字号下限 10.5px；数字使用 `tabular-nums`；不做无意义渐变、发光、大面积装饰或统计数字大卡；窄窗（`< lg` / `≤ 960px`）收起侧栏或切右侧抽屉，不硬挤多栏。
 6. **交互真实性**：真实能力与演示数据必须显式区分，不伪造 Agent 推理、渲染或版本对比；一次聚焦一个明确视图/主题，不顺带重绘其他已确认界面；`public/replica/` 仅修过渡问题，不新增功能。
 
 ## 2. 验证要求（改完界面必须看截图）
@@ -34,5 +34,4 @@ node --test tests/*.test.mjs
 
 - 实质功能 / 界面打磨 / 修复 → 更新 [../PROGRESS.md](../PROGRESS.md) 与 [docs/dev/开发进度.md](docs/dev/开发进度.md)，用户可见变更记入 [../CHANGELOG.md](../CHANGELOG.md) `## 未发布`；涉及路线图项更新 [../ROADMAP.md](../ROADMAP.md)。
 - 消费或变更后端接口 / 字段 → 核对并同步 [docs/contracts/](docs/contracts/README.md) 对应契约。
-- 新增设计系统规则、已确认界面或打磨方案 → 更新 `docs/design/` 对应文档。
 - 调整 `src/` 目录或模块边界 → 同步 [ARCHITECTURE.md](ARCHITECTURE.md)。

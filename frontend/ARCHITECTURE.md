@@ -21,8 +21,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 |---|---|
 | `src/` | 前端应用，按业务模块组织（对照后端按领域分包），见下方「src 目录」 |
 | `public/` | 随构建发布的静态资源。`public/replica/` 为 iframe 过渡页，禁止继续在其中堆新功能 |
-| `docs/` | 文档站（GitHub Pages，`index.html` 为站点首页）与设计规格。`docs/design/` 设计规格（统一设计系统、设计原则与已确认界面、AI 工作规范、知识库规格、导航图）；`docs/dev/` 开发文档（规范、进度、日志、协议、决策记录）；`docs/assets/`、`docs/media/` 站点素材 |
-| `design/` | 设计稿与参考素材（截图、logo 等），不是代码，不进构建 |
+| `docs/` | `docs/contracts/` 前后端接口契约、`docs/dev/` 开发文档（规范、进度、日志、协议、决策记录） |
 | `workflow-v0.1.1/` | 当前 Agent 创作管线、工具和模板 |
 | `.claude/` | 维护者的本地 Agent 配置，协作者勿改 |
 | `.github/` | PR / Issue 模板 |
@@ -47,12 +46,12 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 ## 核心链路与边界
 
 - **数据唯一入口**：视图不直接拼数据，一律经 `src/api/`（含 `studioApi`）；真实接口不可用时明确失败与恢复出口，不能自动改用演示；演示适配器使用处须显式标注。细则见 [前后端协议](docs/dev/前后端协议.md)。
-- **范式层与通用层**：当前视频范式（场景/镜头等概念）是实现层，不是产品地基；通用层（项目、任务、产物、检查）不得反向依赖范式概念。既有约定以根目录 `AGENTS.md` 与 `docs/页面职责合同.md`、`docs/design/design-system.md` 为准。
+- **范式层与通用层**：当前视频范式（场景/镜头等概念）是实现层，不是产品地基；通用层（项目、任务、产物、检查）不得反向依赖范式概念。既有约定以根目录 `AGENTS.md` 与 `frontend/AGENTS.md` 为准。
 - **样式边界**：颜色/字体/间距/圆角只准引用 token；每页私有一套大 CSS 是已知待治理问题，迁移路线见开发进度 04 期。
 
 ## 事实来源速查
 
-- 产品/设计规格：`docs/design/`、`docs/页面职责合同.md`
+- 接口契约：[docs/contracts/](docs/contracts/README.md)
 - 开发流程与规范：[docs/dev/](docs/dev/README.md)
 - Agent 管线：`workflow-v0.1.1/README.md` 起读
 - 给 AI 的工作约定：`CLAUDE.md`
@@ -72,7 +71,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 `src/features/scene-editor/` 负责本机场景文档、属性面板、双引擎预览与导出，替换旧 `EditableShot` 标题覆盖层。`SceneDocument` 的图层描述通过同一个 `SceneComposition` 驱动 Remotion Player 与浏览器渲染器；素材复用 assetService 的 IndexedDB。HTML 引擎仅执行 `public/editor-sources/` 中已绑定、带原始 SHA-256 的源快照，元素修改作为独立覆盖记录，保留原 GSAP 时间轴。
 
-`render.ts` 把真正生成的文件存入素材库，独立记录本机导出版本，再以 `origin: editor` 提供工作台预览；不制造工作流执行记录。HTML 支持工程包导出，尚不支持本机视频编码；这不是完整 Remotion Studio，也不导入任意 TSX 项目。详细验证及能力边界见 [场景编辑器验收记录](docs/ui-review/source-editor/README.md)。
+`render.ts` 把真正生成的文件存入素材库，独立记录本机导出版本，再以 `origin: editor` 提供工作台预览；不制造工作流执行记录。HTML 支持工程包导出，尚不支持本机视频编码；这不是完整 Remotion Studio，也不导入任意 TSX 项目。
 
 ## 2026-11-26 结构变化
 

@@ -67,7 +67,6 @@ const PLANNING_DOC_RULES = [
   { scopes: ["backend", "frontend", "desktop"], match: (f) => /^docs\/decisions\/.+\.md$/.test(f) },
   { scopes: ["frontend"], match: (f) => /^frontend\/docs\/dev\/开发进度\.md$/.test(f) },
   { scopes: ["frontend", "backend"], match: (f) => /^frontend\/docs\/contracts\/.+\.md$/.test(f) },
-  { scopes: ["frontend"], match: (f) => /^frontend\/docs\/design\/.+\.md$/.test(f) },
   { scopes: ["frontend"], match: (f) => /^frontend\/docs\/dev\/决策记录\/.+\.md$/.test(f) },
   { scopes: ["frontend"], match: (f) => /^frontend\/ARCHITECTURE\.md$/.test(f) },
   { scopes: ["backend"], match: (f) => /^backend\/docs\/当前实现状态\.md$/.test(f) },
