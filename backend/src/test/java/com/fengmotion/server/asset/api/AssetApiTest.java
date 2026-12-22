@@ -89,9 +89,32 @@ class AssetApiTest {
                     processing_status, review_status, availability, license_status, storage_path,
                     created_at, updated_at, etag)
                 SELECT 'large-' || i, 'clip', 'video', 'video/mp4', 1048576, 'imported',
-                    'ready', 'none', 'disabled', 'unknown', 'video/' || i, '2026', '2026', 'e' FROM seq
+                    'ready', 'none', 'disabled', 'unknown', 'video/' || i, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'e' FROM seq
                 """);
         assertStorage(20001, 20001, 20001L * 1048576);
+        mvc.perform(post("/api/assets/batch-get").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"ids":["large-20001","removed","large-1","large-20001"]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].id").value("large-20001"))
+                .andExpect(jsonPath("$.items[0].availability").value("disabled"))
+                .andExpect(jsonPath("$.items[1].id").value("large-1"));
+    }
+
+    @Test
+    void batchGetRejectsMissingEmptyAndOversizedIds() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (var ids : java.util.List.of(java.util.List.of(), java.util.List.of(" "),
+                java.util.Arrays.asList("a", null), java.util.Collections.nCopies(201, "a"))) {
+            mvc.perform(post("/api/assets/batch-get").contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsBytes(java.util.Map.of("ids", ids))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("validation_error"));
+        }
+        mvc.perform(post("/api/assets/batch-get").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

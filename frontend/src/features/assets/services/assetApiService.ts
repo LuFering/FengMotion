@@ -11,7 +11,7 @@
  * 与旧 `assetService.ts`（IndexedDB）的关系：两者接口形状刻意保持一致（`listAssets` 等），
  * 迁移完成前可以并存；迁移后 IndexedDB 只读保留，不再写入。
  */
-import { studioHttpApi } from '@/api'
+import { ApiError, isApiError, studioHttpApi } from '@/api'
 import type { Asset as ServerAsset, AssetUpdateRequest } from '@/api/contracts'
 import type {
   AssetRefKind,
@@ -169,6 +169,40 @@ export function assetContentUrl(assetId: string): string {
 /** 素材内容地址缺失时的回退（内置种子素材可能只有外链）。 */
 export function assetThumbUrl(assetId: string): string {
   return studioHttpApi().assets.thumbnailUrl(assetId)
+}
+
+/** 只解析清单中的素材。只有缺少批量端点的旧服务才逐条查，网络错误不能伪装成已删除。 */
+export async function pendingLibraryAssets(ids: string[], signal: AbortSignal): Promise<MyAsset[]> {
+  const unique = [...new Set(ids)]
+  if (!unique.length) return []
+  signal.throwIfAborted()
+  const api = studioHttpApi().assets
+  let records: ServerAsset[]
+  try {
+    records = await api.batchGet(unique, { signal })
+  } catch (error) {
+    if (!isApiError(error) || (error.httpStatus !== 404 && error.httpStatus !== 405)) throw error
+    records = []
+    for (const id of unique) {
+      signal.throwIfAborted()
+      try {
+        const record = await api.get(id, { signal })
+        if (record?.id !== id) throw ApiError.malformed(200)
+        records.push(record)
+      } catch (failure) {
+        if (!isApiError(failure) || failure.httpStatus !== 404) throw failure
+      }
+    }
+  }
+  const expected = new Set(unique)
+  return records.map(record => {
+    if (!record || !expected.delete(record.id) || !record.name
+      || !['pending', 'processing', 'ready', 'failed'].includes(record.processingStatus)
+      || !['enabled', 'disabled', 'deprecated'].includes(record.availability)) {
+      throw ApiError.malformed(200)
+    }
+    return toMyAsset(record)
+  })
 }
 
 /** 列出全部素材（分页取完，附带引用关系）。 */

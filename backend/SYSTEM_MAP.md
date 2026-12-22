@@ -213,7 +213,7 @@ sequenceDiagram
 | `/projects/{projectId}/tasks`、`/tasks/{taskId}` | POST / GET 项目任务；GET 任务；POST `/cancel`；GET `/events`、`/events/snapshot` | [task/api](src/main/java/com/fengmotion/server/task/api) |
 | `/projects/{projectId}/renders` | POST 同步场景渲染 | [RenderController](src/main/java/com/fengmotion/server/render/api/RenderController.java) |
 | `/projects/{projectId}/artifacts` | GET / POST；GET `/content?path=...` | [ArtifactController](src/main/java/com/fengmotion/server/artifact/api/ArtifactController.java) |
-| `/assets` | GET / POST；GET `/facets`；POST `/import`、`/batch-delete`；GET / PATCH / DELETE `/{assetId}`；GET `/{assetId}/content`、`/thumbnail` | [AssetController](src/main/java/com/fengmotion/server/asset/api/AssetController.java) |
+| `/assets` | GET / POST；GET `/facets`；POST `/import`、`/batch-get`、`/batch-delete`；GET / PATCH / DELETE `/{assetId}`；GET `/{assetId}/content`、`/thumbnail` | [AssetController](src/main/java/com/fengmotion/server/asset/api/AssetController.java) |
 | `/asset-folders` | GET / POST；PATCH / DELETE `/{folderId}` | [AssetFolderController](src/main/java/com/fengmotion/server/asset/api/AssetFolderController.java) |
 | `/assets/uploads` | POST；GET / DELETE `/{uploadId}`；PUT `/{uploadId}/chunks/{index}`；POST `/{uploadId}/complete` | [AssetUploadController](src/main/java/com/fengmotion/server/asset/api/AssetUploadController.java) |
 | `/reference-videos` | GET / POST；GET / PATCH / DELETE `/{videoId}`；GET / POST `/{videoId}/segments`；POST `/{videoId}/analyze`（未实现） | [ReferenceVideoController](src/main/java/com/fengmotion/server/reference/api/ReferenceVideoController.java) |

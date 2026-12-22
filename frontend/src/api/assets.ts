@@ -524,8 +524,16 @@ export function createAssetsResource(http: HttpClient) {
     },
 
     /** `GET /assets/{assetId}`：详情含 `refs`（asset.md §3.4）。 */
-    get(assetId: string): Promise<Asset> {
-      return http.get<Asset>(assetPath(assetId))
+    get(assetId: string, options: { signal?: AbortSignal } = {}): Promise<Asset> {
+      return http.get<Asset>(assetPath(assetId), { signal: options.signal })
+    },
+
+    /** 按请求顺序查询，已删除项不返回。清单不需要加载引用关系。 */
+    async batchGet(ids: string[], options: { signal?: AbortSignal } = {}): Promise<Asset[]> {
+      if (ids.length === 0) return []
+      const response = await http.post<{ items: Asset[] }>('/assets/batch-get', { ids }, { signal: options.signal })
+      if (!Array.isArray(response?.items)) throw ApiError.malformed(200)
+      return response.items
     },
 
     /**

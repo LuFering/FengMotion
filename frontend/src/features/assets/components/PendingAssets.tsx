@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import { MEDIA_LABEL, type MyAsset } from '@/features/assets/model/myAssets'
-import { formatBytes, formatDur, assetThumbUrl, listAssets } from '@/features/assets/services/assetApiService'
+import { formatBytes, formatDur, assetThumbUrl, pendingLibraryAssets } from '@/features/assets/services/assetApiService'
 import {
   PURPOSE_HINT, PURPOSE_LABEL, isAssetDrag, readAssetDragData,
   usePendingAssets, type AssetPurpose, type PendingAsset,
@@ -289,13 +289,15 @@ export function PendingAssetsDrawer({
     setUndo({ text, entries })
     window.requestAnimationFrame(() => undoButton.current?.focus({ preventScroll: true }))
   }
-  const [assets, setAssets] = useState<MyAsset[]>([])
+  // 只复用本次打开已核对过的 ID（含服务确认缺失的条目），避免移除和撤销时闪回骨架屏。
+  const [library, setLibrary] = useState<{ ids: Set<string>; assets: MyAsset[] } | null>(null)
   const [selection, setSelection] = useState<Set<string> | null>(null)
   const [sending, setSending] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [loadAttempt, setLoadAttempt] = useState(0)
-  const hasLibraryItems = items.some(item => !item.kind || item.kind === 'asset')
+  const [failedKey, setFailedKey] = useState<string | null>(null)
+  const ids = items.filter(item => !item.kind || item.kind === 'asset').map(item => item.assetId)
+  const libraryKey = ids.length && !ids.every(id => library?.ids.has(id)) ? JSON.stringify(ids.sort()) : null
+  const loadError = libraryKey !== null && failedKey === libraryKey
+  const loading = libraryKey !== null && !loadError
   const returnFocus = useRef<HTMLElement | null>(null)
   const delivered = useRef(false)
   const wasOpen = useRef(false)
@@ -313,25 +315,25 @@ export function PendingAssetsDrawer({
     setUndo(null)
   }, [open])
   useEffect(() => {
-    if (!open) return
-    let alive = true
-    setLoading(true)
-    setLoadError('')
-    void (async () => {
-      try {
-        const list = hasLibraryItems ? await listAssets() : []
-        if (!alive) return
-        setAssets(list)
-        setLoading(false)
-      } catch (error) {
-        if (alive) { setLoadError(error instanceof Error && error.message ? error.message : '暂时无法读取素材'); setLoading(false) }
-      }
-    })()
-    return () => { alive = false }
-  }, [open, hasLibraryItems, loadAttempt])
+    if (!open) {
+      setLibrary(null)
+      setFailedKey(null)
+      return
+    }
+    if (!libraryKey || loadError) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const requested: string[] = JSON.parse(libraryKey)
+    void pendingLibraryAssets(requested, signal).then(assets => {
+      if (!signal.aborted) setLibrary({ ids: new Set(requested), assets })
+    }).catch(() => {
+      if (!signal.aborted) setFailedKey(libraryKey)
+    })
+    return () => controller.abort()
+  }, [open, libraryKey, loadError])
 
   const resolved = useMemo<Resolved[]>(() => {
-    const byId = new Map(assets.map((a) => [a.id, a]))
+    const byId = new Map(library?.assets.map((a) => [a.id, a]))
     return items.map((p) => {
       /* 参考片段不在素材库里，不能按"素材缺失"处理 ——
          它的缩略图、标题、参数都随条目自带。 */
@@ -345,7 +347,7 @@ export function PendingAssetsDrawer({
       return { ...p, asset, thumb: asset?.thumbnailPath ? assetThumbUrl(p.assetId) : null,
         missing: !asset, blocked: asset ? assetUseBlock(asset) : null }
     })
-  }, [items, assets])
+  }, [items, library])
 
   const { available, chosen, fitting, overLimit } = useMemo(() => pendingBatch(resolved, selection, capacity), [resolved, selection, capacity])
   const unavailable = resolved.length - available.length
@@ -406,7 +408,7 @@ export function PendingAssetsDrawer({
           body="更改仅保留在当前页面。" action={{ label: '重试保存', onClick: retrySave }} />}
 
         {loading && items.length > 0 ? <LoadingState variant="list-row" rows={3} label="正在读取待发送素材" />
-          : loadError ? <ErrorState title="暂时读不到待发送素材" body="清单已保留，恢复连接后重新读取。" onRetry={() => setLoadAttempt(n => n + 1)} />
+          : loadError ? <ErrorState title="暂时读不到待发送素材" body="清单已保留，恢复连接后重新读取。" onRetry={() => setFailedKey(null)} />
           : resolved.length === 0 ? (
           <div className="fmp-empty">
             <UiIcon icon={SemIcons.package} size="xl" />

@@ -221,6 +221,17 @@ public class AssetController {
         return ResponseEntity.noContent().build();
     }
 
+    /** 只读查询。保留停用、处理中等状态，便于清单区分不可用与已删除。 */
+    @PostMapping("/batch-get")
+    public BatchGetResponse batchGet(@RequestBody BatchGetRequest request) {
+        var ids = request.ids();
+        if (ids == null || ids.isEmpty() || ids.size() > 200
+                || ids.stream().anyMatch(id -> id == null || id.isBlank())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "请提供 1 到 200 个非空素材 ID");
+        }
+        return new BatchGetResponse(assets.lookup(ids).stream().map(asset -> responses.of(asset, false)).toList());
+    }
+
     /** 批量删除：返回 207 与逐项结果。 */
     @PostMapping("/batch-delete")
     public ResponseEntity<BatchDeleteResponse> batchDelete(@RequestBody BatchDeleteRequest request) {
@@ -357,6 +368,13 @@ public class AssetController {
             /* 归属项目 → 条数，只含有素材的项目；未归属单独计数。 */
             java.util.Map<String, Integer> projects,
             int unassigned) {
+    }
+
+    /** 按 ID 批量读取，不附带引用。 */
+    public record BatchGetRequest(List<String> ids) {
+    }
+
+    public record BatchGetResponse(List<AssetResponse> items) {
     }
 
     /** 批量删除请求。 */

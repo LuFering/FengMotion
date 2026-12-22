@@ -41,6 +41,14 @@ public interface AssetMapper {
     @Select("SELECT * FROM assets WHERE id = #{id}")
     AssetRow findById(@Param("id") String id);
 
+    @Select("""
+            <script>
+            SELECT * FROM assets WHERE id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<AssetRow> findByIds(@Param("ids") List<String> ids);
+
     /** 同一内容哈希是否已入库；用于去重，不合并用户记录（名称/标签/授权各自独立）。 */
     @Select("SELECT * FROM assets WHERE content_hash = #{contentHash} LIMIT 1")
     AssetRow findByHash(@Param("contentHash") String contentHash);

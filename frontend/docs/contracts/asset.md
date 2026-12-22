@@ -129,11 +129,13 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/assets/{assetId}` | 详情（含 refs） |
+| POST | `/assets/batch-get` | 只读查询，发送 `{ ids: string[] }`，返回 `{ items: Asset[] }`，不展开 refs |
 | PATCH | `/assets/{assetId}` | 改名/标签/文件夹/授权/审核/可用性，带 `If-Match` |
 | POST | `/assets/batch-update` | `{ ids: [], folderId?: string \| null, addTags?: string[], removeTags?: string[], projectId?: string \| null }`；部分失败返回 `207` + 逐项结果 |
 | DELETE | `/assets/{assetId}` | 删除；被引用返回 `409` + 引用方 |
 | POST | `/assets/batch-delete` | `{ ids: [] }`；部分失败返回 `207` + 逐项结果 |
 
+- 批量读取按原始数组校验 1 至 200 个非空 ID，空白值和 null 均返回 `400 validation_error`。按首次出现顺序去重，缺失项略过，全部缺失返回 `200` 和空 items。处理中、失败、停用及弃用记录照常返回，调用方按各自状态决定能否使用。
 - 删除前检查引用：任一 `refs` 非空 → `409 conflict`，`details.refs` 列出项目/工作流/场景/参考片。
 - 批量更新（`POST /assets/batch-update`）：
   - `folderId`：省略表示不改文件夹；`""`（空串）表示移回根目录；非空字符串表示移入目标文件夹（目标文件夹不存在时 `404 not_found`）。

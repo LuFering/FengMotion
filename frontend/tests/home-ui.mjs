@@ -158,6 +158,42 @@ try {
   await page.locator('.hf-chip-del').first().click()
   assert.equal(await page.locator('.hf-chip').count(), 5)
   await capture('attachments')
+
+  // 服务没有返回标准错误文案时也必须能重试，不能卡在骨架屏或误报已删除。
+  let batchRequests = 0
+  let listRequests = 0
+  await page.route('**/api/assets**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/assets') listRequests++
+    if (path !== '/api/assets/batch-get') return route.fallback()
+    assert.equal(request.method(), 'POST')
+    assert.deepEqual(request.postDataJSON().ids.sort(), ['gone', 'late'])
+    if (++batchRequests === 1) return route.fulfill({ status: 503, json: {} })
+    return route.fulfill({ json: { items: [{
+      id: 'late', name: '末页资料', mediaType: 'doc', sizeBytes: 1024,
+      processingStatus: 'ready', availability: 'enabled',
+    }] } })
+  })
+  await page.evaluate(() => {
+    localStorage.setItem('fm-pending-assets-v1', JSON.stringify(['late', 'gone'].map((assetId, addedAt) =>
+      ({ kind: 'asset', assetId, purpose: 'unspecified', addedAt }))))
+  })
+  await page.reload()
+  await page.locator('.hm-pending').first().click()
+  const drawer = page.locator('.fmp')
+  await drawer.getByText('暂时读不到待发送素材').waitFor()
+  assert.equal(await drawer.locator('.fmp-item').count(), 0)
+  await capture('pending-retry')
+  await drawer.getByRole('button', { name: '重试' }).click()
+  await drawer.getByText('末页资料').waitFor()
+  assert.equal(await drawer.locator('.fmp-check:disabled').count(), 1)
+  await drawer.locator('.fmp-note').fill('保留备注')
+  await drawer.locator('.fmp-rm').first().click()
+  await drawer.locator('.fmp-undo button').click()
+  assert.equal(await drawer.locator('.fmp-note').inputValue(), '保留备注')
+  assert.equal(batchRequests, 2)
+  assert.equal(listRequests, 0)
   assert.deepEqual(errors, [])
   console.log('首页浏览器回归通过')
 } finally {
