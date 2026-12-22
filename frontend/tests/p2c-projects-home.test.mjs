@@ -207,6 +207,7 @@ test('默认时光汇总模式：渲染光场热力图、24h 片场生物钟、�
   assert.match(html, /aria-label="创作时间汇总"/)
   assert.match(html, /aria-label="近 16 周创作热力光场"/)
   assert.match(html, /aria-label="24 小时片场生物钟"/)
+  assert.equal((html.match(/class="pj-cell"[^>]*tabindex="0"/gi) ?? []).length, 1)
   assert.match(html, /aria-label="手头作品"/)
   assert.match(html, /aria-label="近期定格接触印相"/)
   assert.match(html, /aria-label="近期创作脉络"/)

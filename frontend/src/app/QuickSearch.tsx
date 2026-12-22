@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { NavGlyph } from '@/shared/icons/NavGlyph'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
 import { ProjectThumb } from './ProjectThumb'
@@ -142,13 +143,13 @@ function QuickSearchPanel({ projects, openProject, pages, composingRef, onRun }:
 
     const page = entry.page
     return (
-      <div key={entry.key} {...rowProps} data-current={page.current || undefined}>
+      <div key={entry.key} {...rowProps} data-page="true" data-current={page.current || undefined}>
         <span className="hm-kcmd-thumb is-page" aria-hidden="true">
-          <UiIcon icon={SemIcons.forward} size="sm" tone="dim" />
+          <NavGlyph name={page.icon ?? 'ellipsis'} active={selected} />
         </span>
         <span className="hm-kcmd-copy">
           <strong title={page.label}>{page.label}</strong>
-          <small>{page.hint}</small>
+          {page.hint !== '主页面' && <small>{page.hint}</small>}
         </span>
         {page.current && <em className="hm-kcmd-tag">当前</em>}
       </div>
@@ -193,7 +194,7 @@ function QuickSearchPanel({ projects, openProject, pages, composingRef, onRun }:
             清空
           </Button>
         )}
-        <kbd aria-hidden="true">Esc</kbd>
+        {flat.length > 0 && <span className="hm-kcmd-position" aria-hidden="true">{current + 1} / {flat.length}</span>}
       </div>
 
       <div className="hm-kcmd-body" ref={bodyRef}>
@@ -219,7 +220,7 @@ function QuickSearchPanel({ projects, openProject, pages, composingRef, onRun }:
 
       <div className="hm-kcmd-foot" aria-hidden="true">
         <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
-        <span><kbd>↵</kbd>打开</span>
+        <span><kbd>Enter</kbd>打开</span>
         <span><kbd>Esc</kbd>关闭</span>
       </div>
 

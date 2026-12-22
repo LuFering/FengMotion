@@ -8,7 +8,6 @@ import { SearchField } from '@/shared/components/SearchField'
 interface Props {
   activeLabel: string
   scopeHint?: string
-  totalCount: number
   visibleCount: number
   typeCounts: Record<MediaType | 'all', number>
   typeFilter: MediaType | 'all'
@@ -24,12 +23,8 @@ interface Props {
   hasFilter: boolean
   clearFilter: () => void
   countsState: 'loading' | 'unknown' | 'stale' | 'ready'
-  searching?: boolean
   search: string
   setSearch: (value: string) => void
-  importing: boolean
-  importTarget?: string
-  onTriggerImport: () => void
   orgSlot?: React.ReactNode
 }
 
@@ -81,7 +76,7 @@ export function AssetsToolbar(p: Props) {
       )}
 
       {p.hasFilter && (
-        <button type="button" className="mya-reset" onClick={p.clearFilter}>
+        <button type="button" className="mya-reset" aria-label="清除筛选" onClick={p.clearFilter}>
           清除
         </button>
       )}
@@ -125,16 +120,6 @@ export function AssetsToolbar(p: Props) {
         >
           <Icon name={p.pickMode ? 'x' : 'circle-check'} />
           <span>{p.pickMode ? '完成' : '选择'}</span>
-        </button>
-        <button
-          type="button"
-          className="mya-primary mya-v2-import"
-          disabled={p.importing}
-          title={p.importTarget ? `导入到 ${p.importTarget}` : undefined}
-          onClick={p.onTriggerImport}
-        >
-          <Icon name="upload" />
-          <span>{p.importing ? '导入中…' : '导入'}</span>
         </button>
       </div>
     </div>

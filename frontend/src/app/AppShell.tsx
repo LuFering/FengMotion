@@ -136,7 +136,7 @@ function fadeMaskStyle(fade: { top: boolean; bottom: boolean }): React.CSSProper
 export function AppShell({
   view, onNavigate, onOpenLibrary, wallpaper, theme = 'dark', onChangeTheme, onOpenSettings, onToggleNav,
   onDeliverPending, returnToCreation, deliveryTargetLabel,
-  projects = [], openProject = null, onOpenProject, onNewProject,
+  projects = [], projectStatus = 'ready', onRetryProjects, openProject = null, onOpenProject, onNewProject,
   agentStatus = DEFAULT_AGENT_STATUS,
   children,
 }: {
@@ -152,6 +152,8 @@ export function AppShell({
   deliveryTargetLabel?: string
   onDeliverPending?: (list: DeliverableAsset[]) => boolean
   projects?: ProjectSummary[]
+  projectStatus?: 'loading' | 'failed' | 'ready'
+  onRetryProjects?: () => void
   openProject?: string | null
   onOpenProject?: (id: string) => void
   onNewProject?: () => void
@@ -195,19 +197,19 @@ export function AppShell({
     return [
       ...NAV.filter((n) => !n.library && !n.placeholder && n.id).map((n) => ({
         id: `view:${n.id}`,
-        label: n.label,
+        label: n.label, icon: n.icon,
         hint: '主页面',
         current: owner === n.id,
         run: () => onNavigate(n.id as ViewId),
       })),
       ...LIBRARY_VIEWS.map((v) => ({
         id: `lib:${v.id}`,
-        label: v.label,
+        label: v.label, icon: v.icon,
         hint: v.hint ?? '资源库',
         current: view === v.id,
         run: () => onNavigate(v.id),
       })),
-      { id: 'action:settings', label: '设置', hint: '主题 / 引擎 / 渲染偏好', run: onOpenSettings },
+      { id: 'action:settings', label: '设置', icon: 'settings', hint: '主题 / 引擎 / 渲染偏好', run: onOpenSettings },
     ]
   }, [view, onNavigate, onOpenSettings])
 
@@ -335,7 +337,7 @@ export function AppShell({
                 <div className="hm-rail-recent-head">
                   <span className="hm-rail-recent-title">
                     最近创作
-                    {projects.length > 0 && <em className="hm-rail-recent-count">{projects.length}</em>}
+                    {recentProjects.length > 0 && <em className="hm-rail-recent-count">{recentProjects.length}</em>}
                   </span>
                   <span className="hm-rail-recent-tools">
                     {onNewProject && <SidebarComposeButton onNewProject={onNewProject} compact />}
@@ -347,7 +349,14 @@ export function AppShell({
 
                 <ul className="hm-rail-recent-list" aria-label="最近创作项目">
                   {recentProjects.length === 0 ? (
-                    <li className="hm-rail-recent-empty">还没有创作项目</li>
+                    <li className="hm-rail-recent-empty">
+                      <span role="status">{projectStatus === 'loading' ? '正在读取项目…' : projectStatus === 'failed' ? '暂时读不到项目' : '还没有创作项目'}</span>
+                      {projectStatus === 'failed' && onRetryProjects && (
+                        <Button variant="ghost" size="xs" aria-label="重新读取最近创作" onClick={onRetryProjects}>
+                          <UiIcon icon={SemIcons.refresh} size="xs" />重试
+                        </Button>
+                      )}
+                    </li>
                   ) : (
                     recentProjects.map((project) => {
                       const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
@@ -363,11 +372,11 @@ export function AppShell({
                             <span className="hm-rail-recent-copy">
                               <span className="hm-rail-recent-top">
                                 <strong>{project.name}</strong>
-                                <small>{formatRecentTime(project.updatedAt)}</small>
                               </span>
                               <span className="hm-rail-recent-meta">
                                 <i className="hm-rail-stage-dot" data-stage={project.stage} aria-hidden="true" />
                                 <span>{formatProjectMeta(project)}</span>
+                                <small>{formatRecentTime(project.updatedAt)}</small>
                               </span>
                             </span>
                             {isSelected && <span className="sr-only">（当前项目）</span>}

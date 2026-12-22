@@ -293,21 +293,14 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya.mya-library.mya-v2 { padding: 0; gap: 0; }
 /* 主区不再单独描边成面板：顶栏、工具行、画布直接落在页面底色上，与另两页同一层级 */
 .mya-library.mya-v2 .mya-main { border: 0; border-radius: 0; background: transparent; }
-/* 主操作对齐原型 .btn.pri.sm：26px 高 / 12px 字 / 7px 圆角（工具行与顶部筛选同高 28px 内的一档） */
-.mya-library.mya-v2 .mya-primary.mya-v2-import {
-  height: 26px; min-height: 26px; padding: 0 10px; gap: 6px;
-  border-radius: 7px; font-size: 12px; font-weight: 500;
-  color: var(--acc-ink, var(--on-accent, #fff));
-}
-.mya-library.mya-v2 .mya-primary.mya-v2-import .ui-icon { width: 14px; height: 14px; }
-.mya-library.mya-v2 .mya-primary.mya-v2-import:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .mya-library.mya-v2 .mya-body { flex: 1 1 auto; min-height: 0; }
 
-/* 工具行（原型 .tb）：44px 高、无分隔线，左「看什么」右「怎么看 / 动作」，与画布共用 20/16px 内边距 */
+/* 范围和筛选贴左，视图操作贴右。窄窗里不挤压搜索输入区。 */
 .mya-library.mya-v2 .mya-v2-tools {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  min-height: 44px; padding: 0 16px 8px 20px;
+  padding: 0 var(--lib-inset) 14px; border-bottom: 1px solid var(--line);
 }
+.mya-library.mya-v2 .mya-scope-btn span { max-width: min(200px, 30vw); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mya-library.mya-v2 .mya-scope-wrap { position: relative; flex: 0 0 auto; }
 .mya-library.mya-v2 .mya-scope-btn {
   display: inline-flex; align-items: center; gap: 6px;
@@ -340,17 +333,17 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   width: 100%; max-height: inherit; border-right: 0; background: transparent;
 }
 
-.mya-library.mya-v2 .mya-v2-search { flex: 0 1 230px; width: 230px; min-width: 160px; }
-.mya-library.mya-v2 .mya-v2-search .fm-searchfield { height: 28px; border-radius: 7px; }
+.mya-library.mya-v2 .mya-v2-search { flex: 0 1 240px; min-width: 140px; }
+.mya-library.mya-v2 .mya-v2-search .fm-searchfield { height: 30px; border-radius: 9px; }
 /* 类型筛选（原型 .seg.types）：灰底分段，当前项白底加描边 */
 .mya-library.mya-v2 .mya-types {
-  flex: 0 1 auto; display: inline-flex; align-items: center; gap: 0;
+  flex: 0 1 auto; max-width: 100%; display: inline-flex; align-items: center; gap: 0;
   height: 30px; padding: 2px; border-radius: 8px;
-  background: var(--panel2); box-shadow: inset 0 0 0 1px var(--line);
-  overflow: visible;
+  background: var(--lib-well); box-shadow: inset 0 0 0 1px var(--line);
+  overflow-x: auto; scrollbar-width: none;
 }
 .mya-library.mya-v2 .mya-types button {
-  height: 26px; min-height: 26px; padding: 0 10px; gap: 0;
+  height: 26px; flex: none; white-space: nowrap; min-height: 26px; padding: 0 10px; gap: 0;
   border-radius: 6px; background: transparent; color: var(--tx2);
   font-size: 12.5px; font-weight: 400; box-shadow: none;
 }
@@ -358,23 +351,23 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-types button span { margin-left: 4px; font-size: 11.5px; font-weight: 500; color: var(--tx3); }
 .mya-library.mya-v2 .mya-types button[aria-pressed="true"] {
   background: var(--raised); color: var(--tx); font-weight: 600;
-  box-shadow: 0 0 0 1px var(--line2), 0 1px 2px rgb(23 23 27 / .06);
+  box-shadow: var(--lib-pressed);
 }
 .mya-library.mya-v2 .mya-types button[aria-pressed="true"] span { font-weight: 500; }
 
-/* 排序（图标按钮）/ 视图分段 / 选择 / 导入：原型 26px 高 */
+/* 排序 / 视图分段 / 选择 */
 .mya-library.mya-v2 .mya-sort { height: 26px; padding: 0 9px; }
 .mya-library.mya-v2 .mya-sort .ui-icon { width: 14px; height: 14px; color: var(--tx2); }
 .mya-library.mya-v2 .mya-seg {
   height: 30px; padding: 2px; gap: 0;
   border: 0; border-radius: 8px;
-  background: var(--panel2); box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--lib-well); box-shadow: inset 0 0 0 1px var(--line);
 }
 .mya-library.mya-v2 .mya-seg button { width: 30px; height: 26px; padding: 0; justify-content: center; border-radius: 6px; }
 .mya-library.mya-v2 .mya-seg button.on,
 .mya-library.mya-v2 .mya-seg button[aria-pressed="true"] {
   background: var(--raised); color: var(--tx);
-  box-shadow: 0 0 0 1px var(--line2), 0 1px 2px rgb(23 23 27 / .06);
+  box-shadow: var(--lib-pressed);
 }
 .mya-library.mya-v2 .mya-seg .ui-icon { width: 15px; height: 15px; }
 .mya-library.mya-v2 .mya-pickbtn {
@@ -386,33 +379,21 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-pickbtn:hover { background: var(--hover); color: var(--tx); border-color: transparent; }
 .mya-library.mya-v2 .mya-pickbtn[data-on] { background: var(--sel); color: var(--acc-tx); }
 .mya-library.mya-v2 .mya-pickbtn .ui-icon { width: 14px; height: 14px; }
-.mya-library.mya-v2 .mya-import-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 32px; padding: 0 12px;
-  border: 0; border-radius: 8px;
-  background: var(--acc); color: var(--on-accent, #fff);
-  font: inherit; font-size: 12.5px; font-weight: 550; cursor: pointer;
-  transition: filter .14s;
-}
-.mya-library.mya-v2 .mya-import-btn:hover:not(:disabled) { filter: brightness(1.06); }
-.mya-library.mya-v2 .mya-import-btn:disabled { opacity: .55; cursor: wait; }
-.mya-library.mya-v2 .mya-import-btn .ui-icon { width: 14px; height: 14px; }
-
 .mya-library.mya-v2 .mya-canvas { padding: 0; }
 /* 滚动区（原型 .scroll）：左右 20/16px，底部留白 24px；日期之间 23px、标题到首行 10px */
-.mya-library.mya-v2 .mya-scroll { padding: 0 16px 24px 20px; }
+.mya-library.mya-v2 .mya-scroll { padding: 0 var(--lib-inset) 24px; }
 .mya-library.mya-v2[data-selecting] .mya-scroll { padding-bottom: 140px; }
 .mya-library.mya-v2 .mya-day-group + .mya-day-group { margin-top: 0; }
 .mya-library.mya-v2 .mya-day-head {
   display: flex; align-items: baseline; gap: 8px;
   margin: 0 0 10px; padding-top: 23px;
 }
-.mya-library.mya-v2 .mya-day-group:first-child .mya-day-head { padding-top: 2px; }
+.mya-library.mya-v2 .mya-day-group:first-child .mya-day-head { padding-top: 14px; }
 .mya-library.mya-v2 .mya-day-head h3 {
-  margin: 0; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--tx2);
+  margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--tx);
 }
 .mya-library.mya-v2 .mya-day-head em {
-  font-style: normal; font-size: 11px; font-weight: 400; color: var(--tx3);
+  font: 500 11px/18px var(--font-mono); color: var(--tx2); padding: 0 6px; border-radius: 6px; background: var(--panel2);
 }
 
 /* 无边框圆角图 + 下方两行文字 */
@@ -421,7 +402,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   gap: 18px 16px;
 }
 /* 整行铺满（原型 shots/library.png）：每行按素材比例铺满宽度，行高由 JS 写入 --mya-row-h */
-.mya-library.mya-v2 .mya-jrows { display: flex; flex-direction: column; gap: 9px; }
+.mya-library.mya-v2 .mya-jrows { display: flex; flex-direction: column; gap: 16px; }
 .mya-library.mya-v2 .mya-jrow { display: flex; align-items: flex-start; gap: 10px; }
 .mya-library.mya-v2 .mya-jrow .mya-card { min-width: 0; }
 .mya-library.mya-v2 .mya-jrow .mya-card .mya-thumb { aspect-ratio: auto; height: var(--mya-row-h, 154px); }
@@ -486,7 +467,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 }
 .mya-library.mya-v2 .mya-card .mya-thumb {
   position: relative; inset: auto; width: 100%; aspect-ratio: 16 / 10;
-  border-radius: 7px; overflow: hidden;
+  border-radius: 11px; overflow: hidden;
   border: 0; background: var(--stage-bg);
   transition: transform .18s ease-out, box-shadow .18s ease-out;
 }
@@ -537,11 +518,11 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-card .mya-dur {
   position: absolute; right: 6px; bottom: 6px; z-index: 2;
   padding: 1px 5px; border-radius: 4px;
-  background: rgb(18 18 22 / .62); color: #fff;
+  background: rgb(18 18 22 / .75); color: #fff; font-family: var(--font-mono);
   font-size: 10.5px; line-height: 16px; font-variant-numeric: tabular-nums;
 }
 .mya-library.mya-v2 .mya-card .mya-card-body {
-  position: static; padding: 5px 2px 2px; gap: 0;
+  position: static; padding: 7px 2px 0; gap: 1px;
   background: none; color: var(--tx); pointer-events: auto;
 }
 .mya-library.mya-v2 .mya-card .mya-flag {
@@ -549,7 +530,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   color: var(--tx2); backdrop-filter: none;
 }
 .mya-library.mya-v2 .mya-card .mya-card-name {
-  color: var(--tx); font-size: 12.5px; font-weight: 500; line-height: 1.5; text-shadow: none;
+  color: var(--tx); font-size: 13px; font-weight: 550; line-height: 1.45; text-shadow: none;
 }
 .mya-library.mya-v2 .mya-card .mya-card-meta {
   gap: 8px; min-height: 0; font-size: 11px; line-height: 1.5; color: var(--tx3);
@@ -607,7 +588,15 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 }
 .mya-library.mya-v2 .mya-audio-acts { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 
-@media (max-width: 720px) {
-  .mya-library.mya-v2 .mya-v2-tools { padding: 0 14px 8px; }
-  .mya-library.mya-v2 .mya-scroll { padding: 0 14px 28px; }
+@media (max-width: 960px) {
+  .mya-library.mya-v2 .mya-types { order: 0; }
+  .mya-library.mya-v2 .mya-v2-search { flex: 1 1 150px; }
+  .mya-library.mya-v2 .mya-browser-views { gap: 3px; }
+  .mya-library.mya-v2 .mya-types button { padding-inline: 7px; }
+}
+@media (max-width: 760px) {
+  .mya-library.mya-v2 .mya-v2-tools:has(.mya-types) .mya-v2-search { flex-basis: calc(100% - 155px); }
+  .mya-library.mya-v2 .mya-scope-btn span { max-width: 82px; }
+  .mya-library.mya-v2 .mya-pickbtn { padding-inline: 4px; }
+  .mya-library.mya-v2 .mya-sort { padding-inline: 4px; }
 }

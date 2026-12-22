@@ -41,3 +41,14 @@ test('保存通知按语义播报，悬浮告警将副本、原因、次操作�
   assert.match(html, /fm-notice-floating.*role="alert".*同步未完成.*fm-notice-meta.*副本已保留.*fm-notice-body.*无法连接/)
   assert.match(html, /data-variant="ghost".*导出副本.*data-variant="default".*disabled="".*重新核对/)
 })
+
+test('离线通知收起后仍可重试，详情关联可访问的展开控件', () => {
+  const html = render(NoticeBanner, {
+    variant: 'floating', collapsible: true, tone: 'warn', title: '同步未完成', body: '无法连接',
+    secondary: { label: '导出副本', onClick() {} }, action: { label: '重新核对', onClick() {} },
+  })
+  const id = html.match(/aria-controls="([^"]+)"/)?.[1]
+  assert.ok(id && html.includes('id="' + id + '"'))
+  assert.match(html, /aria-expanded="false".*hidden="".*无法连接.*重新核对/)
+  assert.doesNotMatch(html, /导出副本/)
+})

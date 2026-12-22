@@ -199,18 +199,20 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   /* 只有一类可选时「全部」与该类同数，类型页签不再单列一层；总数改写在范围行「全部」上（R2-C2） */
   const kindTabs = [{ id: 'all' as const, label: '全部', hint: '三类都看' }, ...FX_KINDS]
     .filter((k) => k.id === 'all' || kind === k.id || (kindCounts.get(k.id) ?? 0) > 0)
+  const emptyLibrary = !catalogLoading && !catalogError && techniques.length === 0
   const showKinds = kindTabs.length > 2 || kind !== 'all'
 
   return (
     <div className="fxlib fxlib-v2">
-      <LibraryHeaderTabs active="knowledge" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
+      <LibraryHeaderTabs active="knowledge" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
+        importAction={emptyLibrary ? undefined : { label: '导入来源', onClick: () => setImportOpen(true) }} />
       <CapabilityImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={() => {
         void listTechniques().then((list) => { setTechniques(list); setCatalogError(null) })
           .catch(() => setCatalogError('刷新技法库失败'))
       }} />
       <section className="fx-panel" aria-label="特效库" inert={drawerOpen || workflowFor ? true : undefined}>
         {/* 页头一行：类型分段控件 + 右侧动作 */}
-        <div className="fx-cmd">
+        {!emptyLibrary && <div className="fx-cmd">
         {/* 类型页签：组件特效 / 镜头 / 创作风格是三种用法不同的东西，先分开再谈分类。
             计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
         {showKinds && <nav className="fx-kinds" aria-label="类型">
@@ -255,6 +257,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
           sourceFilter={sourceFilter}
           sources={sources}
           visible={visible}
+          countsUnknown={catalogLoading || Boolean(catalogError)}
           showAllCount={!showKinds}
         />
           <div className="fx-cmd-actions">
@@ -264,15 +267,11 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
                   <UiIcon icon={SemIcons.close} size="sm" className="pk-ico" />
                   退出选择
                 </button>
-              : <button type="button" className="pk-btn pk-btn" title="选 2–4 项并排对比" onClick={() => { setCompareOpen(false); pick.enter() }}>对比</button>}
-            {/* 入口：粘贴 GitHub 仓库地址，识别其中的技能后导入。 */}
-            <button type="button" className="fx-toolbtn fx-import-btn" onClick={() => setImportOpen(true)}>
-              <UiIcon icon={SemIcons.github} size="sm" className="ui-icon" />导入来源
-            </button>
+              : <button type="button" className="pk-btn pk-btn" title="选 2–4 项并排对比" onClick={() => { setCompareOpen(false); pick.enter() }}><UiIcon icon={SemIcons.compare} size="sm" />对比</button>}
             {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
             <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
           </div>
-        </div>
+        </div>}
 
         {/* 去 AI 味：整行图例删除——组件不再解释自己；能力与复杂度直接写进卡片元信息行 */}
 
@@ -281,6 +280,8 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
           addFxToPending={addFxToPending}
           catalogError={catalogError}
           onRetryCatalog={reloadCatalog}
+          catalogEmpty={techniques.length === 0}
+          onImport={() => setImportOpen(true)}
           catalogLoading={catalogLoading}
           drawerOpen={drawerOpen}
           focusedPreviewId={focusedPreviewId}

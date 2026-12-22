@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import type * as React from 'react'
 import type { ViewId } from '@/shared/navigation/views'
 import { LibraryHeaderTabs } from '@/features/library/LibraryHeaderTabs'
+import { EmptyState } from '@/shared/components/fm/EmptyState'
+import type { AnalysisGate } from '../hooks/useAnalysisGate'
 import { SearchField } from '@/shared/components/SearchField'
 import { MenuSelect } from '@/shared/components/MenuSelect'
 import type { LocalSegment, ServerVideo } from '@/features/reference/services/referenceApiService'
@@ -32,9 +34,9 @@ function fmtDurText(sec: number): string {
 
 /** 时钟（原型 fmtClock）：整秒「0:10」，时间轴范围「0:00–0:05」。 */
 function fmtClock(sec: number): string {
-  const s = Math.max(0, sec)
+  const s = Math.round(Math.max(0, sec))
   const m = Math.floor(s / 60)
-  const r = Math.round(s - m * 60)
+  const r = s % 60
   return `${m}:${String(r).padStart(2, '0')}`
 }
 
@@ -55,6 +57,7 @@ function segmentPlacement(segments: LocalSegment[]): Array<React.CSSProperties> 
 }
 
 export interface RefFilmListViewProps {
+  analysisGate: AnalysisGate
   videos: ServerVideo[]
   segments: LocalSegment[]
   stored: StoredLibrary
@@ -78,6 +81,7 @@ export interface RefFilmListViewProps {
  * 工具栏：参考片计数 · 搜索 · 范围分段（全部 / 收藏 / 最近浏览）· 分析状态与运镜筛选 · 能力说明 · 导入参考片。
  */
 export function RefFilmListView({
+  analysisGate,
   videos,
   segments,
   stored,
@@ -159,13 +163,14 @@ export function RefFilmListView({
 
   return (
     <div className="rf-page rf-listpage">
-      <LibraryHeaderTabs active="reference" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
+      <LibraryHeaderTabs active="reference" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
+        importAction={{ label: importing ? '导入中…' : '导入参考片', disabled: Boolean(importing), onClick: () => fileInputRef.current?.click() }} />
       <input ref={fileInputRef} type="file" accept="video/*" multiple hidden onChange={onPickFiles} />
 
       <div className="rf-tools">
         <span className="rf-scope">
           <b>参考片</b>
-          <span className="num">{videos.length} 部 · {plain ? segments.length : hitCount} 段</span>
+          <span className="num">{films.length} 部 · {plain ? segments.length : hitCount} 段</span>
         </span>
 
         <div className="rf-search">
@@ -229,34 +234,28 @@ export function RefFilmListView({
               导入 {importing.done}/{importing.total} · {importing.name}
             </span>
           )}
-          <span className="rf-cap" title="服务端能力 referenceAnalysis = unavailable">
-            <span className="dot" aria-hidden="true" />
-            参考片解析未接入
-          </span>
-          <button
-            type="button"
-            className="rf-import-btn"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Icon name="upload" />
-            <span>导入参考片</span>
-          </button>
+          {!analysisGate.enabled && (
+            <span className="rf-cap" title={analysisGate.reason}>
+              <span className="dot" aria-hidden="true" />
+              <span>{analysisGate.reason || '参考片解析未接入'}</span>
+            </span>
+          )}
         </div>
       </div>
 
       <main className="rf-scroll">
         {films.length === 0 ? (
-          <div className="rf-empty-filter">
-            <p>没有符合条件的片段</p>
-            <button type="button" className="rf-clear" onClick={clearAll}>清除筛选</button>
-          </div>
+          <EmptyState icon="search" title="没有符合条件的参考片"
+            body="试试其他片名、标签或片段观察，也可以清除筛选查看全部参考片。"
+            action={{ label: '清除筛选', onClick: clearAll }} />
         ) : (
           <div className="rf-films">
             {films.map(({ v, hits }) => {
               const filmSegs = segsByVideo.get(v.id) ?? []
               const [stKey, stLabel] = filmStatus(filmSegs)
               const hitSet = plain ? null : new Set(hits.map((s) => s.id))
-              const duration = v.durationMs / 1000 || 1
+              const seconds = v.durationMs / 1000
+              const duration = seconds > 0 ? seconds : filmSegs.reduce((end, seg) => Math.max(end, seg.end), 1)
               const frames = v.frames ?? []
               const poster = v.thumbnailUrl || (filmSegs[0] ? segStill(filmSegs[0].id) : null)
               const placements = segmentPlacement(filmSegs)
@@ -273,14 +272,14 @@ export function RefFilmListView({
                     ) : (
                       <span className="rf-poster-ph"><b>视频</b></span>
                     )}
-                    <span className="rf-dur num">{fmtClock(duration)}</span>
+                    {seconds > 0 && <span className="rf-dur num">{fmtClock(seconds)}</span>}
                     {!v.fileUrl && <span className="rf-still-tag">{poster ? '只有静帧' : '暂无预览'}</span>}
                   </button>
 
                   <div className="rf-b">
                     <div className="rf-h">
                       <h3 title={v.title}>{v.title}</h3>
-                      <span className="rf-meta num">{fmtDurText(duration)} · {v.source} · {filmSegs.length} 段</span>
+                      <span className="rf-meta num">{seconds > 0 ? fmtDurText(seconds) : '时长未知'} · {v.source} · {filmSegs.length} 段</span>
                       <span className="rf-state">
                         <span className="dot" data-s={stKey === 'analyzed' ? 'done' : stKey === 'partial' ? 'waiting' : undefined} aria-hidden="true" />
                         {stLabel}
@@ -292,8 +291,8 @@ export function RefFilmListView({
                     <div className={`rf-strip${frames.length ? '' : ' stills'}`} role="group" aria-label={`「${v.title}」的片段`}>
                       {frames.length > 0 ? (
                         <div className="rf-frames">
-                          {frames.map((src) => (
-                            <img key={src} src={src} alt="" loading="lazy" draggable={false} />
+                          {frames.map((src, index) => (
+                            <img key={`${src}-${index}`} src={src} alt="" loading="lazy" draggable={false} />
                           ))}
                         </div>
                       ) : filmSegs.length > 0 ? (
@@ -326,15 +325,15 @@ export function RefFilmListView({
                               width: `${((seg.end - seg.start) / duration) * 100}%`,
                               ...placements[index],
                             }}
-                            aria-label={label}
-                            title={`${label}${v.fileUrl ? ' · 悬停播放这一段' : ''}`}
+                            aria-label={`${label}，${STATUS_LABEL[seg.status]}`}
+                            title={`${label} · ${STATUS_LABEL[seg.status]}`}
                             onClick={() => onOpenSegment(v.id, seg.id)}
                           >
                             <span className="lab num">
                               <b>{no}</b>
                               <span>{fmtClock(seg.start)}–{fmtClock(seg.end)}</span>
                             </span>
-                            {seg.status !== 'analyzed' && (
+                            {seg.status !== 'analyzed' && stKey === 'partial' && (
                               <span className="st" data-st={seg.status}>{STATUS_LABEL[seg.status]}</span>
                             )}
                             {fav && <span className="fv"><Icon name="star-fill" className="ui-icon" /></span>}

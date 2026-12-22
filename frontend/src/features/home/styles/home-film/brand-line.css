@@ -1,41 +1,25 @@
-/* 左侧整体模块：logo/名称/开始创作 + 输入框，水平居中 */
+/* 左右模块保持同一中轴。品牌、输入区与提示共用一个容器。 */
 .hf-left-module {
-  width: min(640px, 92%);
+  width: min(660px, 100%);
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
 }
-.hf-sample { width: 100%; transform: none; }
 .hf-brandline {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 0 0 30px 4px;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 24px;
 }
-.hf-brandline img {
-  width: 28px;
-  height: 28px;
-  display: block;
-  object-fit: contain;
-}
-.hf-brandname {
-  color: var(--hf-fg);
-  font: 600 18px/1 var(--hf-sans);
-  letter-spacing: -.01em;
-}
-.hf-brandsep {
-  color: var(--hf-tx3);
-  font: 12px var(--hf-mono);
-  opacity: .75;
-}
-/* 品牌行末尾的「开始创作」是标语，不是按钮：没有菜单、没有点击反馈。 */
-.hf-brandstart {
-  color: var(--hf-accent);
-  font: 500 13px var(--hf-sans);
-}
-.hf-entry-status { margin:10px 0 0; font-size:12px; line-height:1.6; color:var(--hf-tx2); }
+.hf-brandline img { width: 1.53em; height: 1.53em; object-fit: contain; }
+.hf-brandline, .hf-brandname { font: 600 clamp(21px, 1.75vw, 26px)/1 var(--hf-sans); letter-spacing: -.025em; }
+.hf-brandname { color: var(--hf-fg); }
+.hf-brandsep { width: 1px; height: .77em; background: var(--hf-line2); margin: 0 2px; }
+.hf-brandstart { color: var(--hf-sub); font: 500 .65em var(--hf-sans); letter-spacing: .01em; }
+html[data-theme="tactile"] .hf-brandstart { color: var(--acc-fg, var(--acc)); }
+.hf-entry-status { margin: 12px 0 0; font-size: 12px; line-height: 1.6; color: var(--hf-tx2); text-align: center; }
 .hf-entry-error, .hf-entry-blocked {
-  position: relative;
   display: flex;
   width: fit-content;
   margin: 12px auto 0;
@@ -44,99 +28,9 @@
   font-weight: 400;
   text-align: left;
 }
-html[data-theme="light"] .hf-brandstart { color: #52525B; }
-html[data-theme="tactile"] .hf-brandstart { color: #7A5B00; }
-@media (max-width: 1400px) {
-  .hf-left-module { width: min(600px, 92%); }
-}
 @media (max-width: 1100px) {
-  .hf-left-module { width: min(560px, 92%); }
-  .hf-brandline { margin-bottom: 22px; }
-}
-
-/* 品牌行整行居中，并适配三主题 */
-.hf-brandline {
-  justify-content: center;
-  margin-left: 0;
-  padding-left: 0;
-  text-align: center;
-}
-html[data-theme="light"] .hf-brandname { color: #17171B; }
-html[data-theme="tactile"] .hf-brandname { color: #22231f; }
-html[data-theme="light"] .hf-brandsep { color: #B4B4BB; }
-html[data-theme="tactile"] .hf-brandsep { color: #8a8676; }
-
-/* 首页品牌行放大 */
-.hf-brandline {
-  gap: 12px;
-  margin-bottom: 34px;
-}
-.hf-brandline img {
-  width: 34px;
-  height: 34px;
-}
-.hf-brandname { font-size: 22px; }
-.hf-brandsep { font-size: 13px; }
-.hf-brandstart { font-size: 15px; }
-@media (max-width: 1400px) {
-  .hf-brandline img { width: 30px; height: 30px; }
-  .hf-brandname { font-size: 20px; }
-  .hf-brandstart { font-size: 14px; }
-}
-
-/* 品牌行再放大一档并收紧与输入框的纵向单元间距 */
-.hf-brandline {
-  gap: 14px;
-  margin-bottom: 26px;
-}
-.hf-brandline img {
-  width: 40px;
-  height: 40px;
-}
-.hf-brandname { font-size: 26px; }
-.hf-brandsep { font-size: 14px; }
-.hf-brandstart { font-size: 17px; }
-@media (max-width: 1400px) {
-  .hf-brandline img { width: 34px; height: 34px; }
-  .hf-brandname { font-size: 22px; }
-  .hf-brandstart { font-size: 15px; }
-}
-
-/* 创作起点：输入区保持主体，标语沿同一网格对齐，窄窗不再左右飘移。 */
-@media (min-width: 1101px) {
-  .hf-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
-  .hf-media, .hf-copy { align-self: center; min-height: 0; }
-  .hf-left-module { width: min(660px, calc(100% - 56px)); }
-  .hf-copy { transform: none; padding: 0 42px; align-items: center; }
-  .hf-stage { width: min(100%, 600px); }
-  .hf-title { font-size: 78px; line-height: 1.2; }
-  .hf-l2 { padding-left: 118px; }
-  .hf-lead { max-width: 100%; font-size: 16px; color: var(--hf-sub); }
-}
-@media (min-width:1101px) and (max-width:1400px) {
-  .hf-title { font-size: 64px; }
-  .hf-l2 { padding-left: 70px; }
-  .hf-lead { font-size: 14px; }
-}
-@media (max-width: 1100px) {
-  .hf-page { overflow-y: auto; }
-  .hf-hero { height: auto; min-height: 100%; grid-template-rows: auto auto; align-content: center; row-gap: 32px; padding: 88px 32px 36px; }
-  .hf-media { padding: 0; width: 100%; }
-  .hf-left-module { width: min(640px, 100%); }
-  .hf-copy { width: min(640px, 100%); justify-self: center; padding: 0; }
-  .hf-stage { width: 100%; }
-  .hf-title { font-size: 48px; }
-  .hf-lead { margin-top: 20px; font-size: 13px; }
-  .hf-brandline { justify-content: flex-start; text-align: left; margin-bottom: 22px; }
-  .hf-brandline img { width: 32px; height: 32px; }
-  .hf-brandname { font-size: 22px; }
-  .hf-brandstart { font-size: 13px; }
+  .hf-brandline { justify-content: flex-start; margin-bottom: 20px; }
 }
 @media (max-width: 640px) {
-  .hf-hero { padding: 80px 20px 28px; row-gap: 30px; align-content: start; }
-  .hf-title { font-size: 36px; }
-  .hf-l2 { padding-left: 40px; }
   .hf-brandline { gap: 9px; }
-  .hf-brandname { font-size: 20px; }
 }
-html[data-motion='reduce'] .hf-ph > span { animation: none; opacity: 1; filter: none; transform: none; }

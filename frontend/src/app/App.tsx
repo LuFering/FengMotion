@@ -611,7 +611,7 @@ function AppContent() {
       headline: primary ? primary.stageText : 'Agent 空闲',
       projectName: primary ? primary.projectName : null,
       startedAt: primary?.status === 'running' ? (primary.startedAt ?? null) : null,
-      items: items.slice(0, 6),
+      items: [...runningItems, ...failedItems, ...items.filter(item => item.status === 'completed')].slice(0, 6),
     }
   }, [chat.messages, tasks.records, projects.list, openProject, current?.name])
 
@@ -628,6 +628,8 @@ function AppContent() {
                 deliveryTargetLabel={deliveryTargetLabel}
                 onToggleNav={toggleNav}
                 projects={projects.list}
+                projectStatus={projects.loading ? 'loading' : projects.error ? 'failed' : 'ready'}
+                onRetryProjects={() => void projects.refresh()}
                 openProject={openProject}
                 onOpenProject={openCreation}
                 agentStatus={shellAgentStatus}

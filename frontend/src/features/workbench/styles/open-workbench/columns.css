@@ -126,12 +126,13 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-frame-preview { width: 38px; height: 22px; border-radius: 4px; }
 #pane-flow .wb-a2.wb-studio .wb-frame-shortcut {
   display: flex; justify-content: flex-start; gap: 5px; margin: 9px 9px 0; padding: 3px 5px 3px 4px;
-  height: 29px; width: calc(100% - 18px); min-width: 0;
+  height: 32px; width: calc(100% - 18px); min-width: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tx) 5%, transparent);
   border-radius: 7px; font-size: 11.5px; color: var(--tx2); background: var(--panel2);
 }
 #pane-flow .wb-a2.wb-studio .wb-frame-shortcut canvas { width: 36px; height: 21px; border-radius: 4px; object-fit: cover; }
 #pane-flow .wb-a2.wb-studio .wb-frame-shortcut span { font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums; }
-#pane-flow .wb-a2.wb-studio .wb-frame-shortcut .wb-current-time { font-size: 12px; color: var(--acc-tx); font-weight: 600; }
+#pane-flow .wb-a2.wb-studio .wb-frame-shortcut .wb-current-time { font: 600 11px/1.2 var(--font-mono); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .wb-frame-shortcut svg:last-child { margin-left: auto; }
 @container (width < 230px) {
   #pane-flow .wb-a2.wb-studio .wb-frame-shortcut span:not(.wb-current-time) { display: none; }
@@ -247,7 +248,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
     grid-column: 1; grid-row: 1;
   }
   body:not(.wb-fullscreen-active) #pane-flow .wb-a2.wb-studio .open-workbench-layout > .fw-canvas {
-    border-radius: 16px; border: 1px solid var(--fm-island-ring);
+    border-radius: 16px; border: 1px solid var(--fm-island-ring); box-shadow: var(--fm-shadow-card);
   }
   html[data-theme='tactile'] body:not(.wb-fullscreen-active) #pane-flow .wb-a2.wb-studio .open-workbench-layout > .fw-canvas {
     border-radius: var(--r-panel); border-width: 1.5px; box-shadow: var(--fm-shadow-card); margin-bottom: 3px;
@@ -271,5 +272,5 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 }
 .wb-console-rail button { border-radius: 9px; color: var(--tx2); }
 .wb-console-rail button:first-child { margin-bottom: 10px; }
-.wb-console-rail button[data-last] { background: var(--hm-well); color: var(--tx); }
+.wb-console-rail button[data-last] { background: var(--fm-island); color: var(--tx); box-shadow: var(--fm-shadow-card); }
 .wb-console-rail button:hover { background: var(--fm-island); color: var(--tx); }

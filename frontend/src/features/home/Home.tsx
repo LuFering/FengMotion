@@ -1,3 +1,5 @@
+import { Button } from '@/shared/ui/button'
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { useHarnessSelection, setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
@@ -16,11 +18,11 @@ import { toast } from '@/shared/lib/toast'
  * 原样取自 public/preview/home-film-v3.html 的 nav + hero；
  * 首屏动效也按原逻辑搬：逐字入场 → 牵线 → 续写 → 下划线 → 印章 → 内容上浮。
  */
-const CHAR_STEP = 95
-const CURVE_START = 5 * CHAR_STEP + 220
+const CHAR_STEP = 60
+const CURVE_START = 5 * CHAR_STEP + 90
 const CURVE_MS = 620
-const L2_START = CURVE_START + CURVE_MS + 260
-const UNDER_START = L2_START + 5 * CHAR_STEP + 260
+const L2_START = CURVE_START + CURVE_MS + 60
+const UNDER_START = L2_START + 5 * CHAR_STEP + 90
 const READY_AT = UNDER_START + 500
 const MIST_PHRASES = [
   '做一条 15 秒香水广告，画面简洁、有质感',
@@ -45,7 +47,7 @@ const HERO_CYCLES: HeroCycle[] = [
 
 const HERO_LEAD = '让 AI agent 用一行行代码，重新定义你内心的小巧思。'
 const TEXT_HOLD = 4600
-const FLIP_MS = 620
+const FADE_MS = 320
 const VIDEO_HOLD = 10000
 
 type HeroPhase = 'text' | 'textOut' | 'video' | 'videoOut'
@@ -78,8 +80,7 @@ function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
       const curve = curveRef.current
       const under = underRef.current
       if (!title || !ink || !curve || !under) return
-      // 逐字入场带 translateY，测量时会读到动画中间态；先冻结动画再量，避免牵线/下划线偏移
-      title.classList.add('is-measuring')
+      // 只读布局坐标，不取消入场动画。窗口缩放时不会重新播放逐字动画。
       const host = title.getBoundingClientRect()
       const l1 = title.querySelectorAll<HTMLElement>('.hf-char-l1')
       const l2 = title.querySelectorAll<HTMLElement>('.hf-char-l2')
@@ -89,9 +90,9 @@ function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
       const first = l2[0].getBoundingClientRect()
       const kwRect = kw.getBoundingClientRect()
       const x1 = last.right - host.left + 4
-      const y1 = last.top - host.top + last.height * .62
+      const y1 = l1[l1.length - 1].offsetTop + last.height * .62
       const x2 = first.left - host.left - 8
-      const y2 = first.top - host.top + first.height * .62
+      const y2 = (l2[0].parentElement?.offsetTop ?? 0) + l2[0].offsetTop + first.height * .62
       curve.setAttribute('d', `M ${x1} ${y1} C ${x1 + 78} ${y1 + 30}, ${x2 - 70} ${y2 - 40}, ${x2} ${y2}`)
       const len = curve.getTotalLength()
       curve.style.strokeDasharray = String(len)
@@ -107,7 +108,6 @@ function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
       const ulen = under.getTotalLength()
       under.style.strokeDasharray = String(ulen)
       under.style.strokeDashoffset = String(ulen)
-      title.classList.remove('is-measuring')
     }
 
     // 等字体布局稳定后再测线，并在容器宽度变化（如侧栏展开/收起）时重测，避免牵线/下划线错位
@@ -275,6 +275,28 @@ export function Home(props: {
   const [cycle, setCycle] = useState(0)
   const [phase, setPhase] = useState<HeroPhase>('text')
   const [reduced, setReduced] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const reelRef = useRef<HTMLVideoElement>(null)
+  const showingReel = phase === 'video' || phase === 'videoOut'
+  const selectReel = (index: number) => {
+    if (cycle === index && reelRef.current) reelRef.current.currentTime = 0
+    setCycle(index)
+    setPhase('video')
+    setPaused(false)
+  }
+  const toggleReel = () => {
+    if (!showingReel && reduced) { selectReel(cycle); return }
+    if (phase === 'textOut') setPhase('text')
+    if (phase === 'videoOut') setPhase('video')
+    setPaused(!paused)
+  }
+  const reelAction = !showingReel && reduced ? '播放演示片段' : paused ? '继续播放' : showingReel ? '暂停演示片段' : '暂停轮播'
+  useEffect(() => {
+    const el = reelRef.current
+    if (!el) return
+    if (paused) el.pause()
+    else void el.play().catch(() => { if (el === reelRef.current && el.paused) setPaused(true) })
+  }, [paused, showingReel, cycle])
 
   // 页面锁一页 + 首轮就绪；墨线测量搬进 HeroTitle，每轮重跑
   useEffect(() => {
@@ -290,7 +312,11 @@ export function Home(props: {
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const sync = () => setReduced(mq.matches || document.documentElement.dataset.motion === 'reduce')
+    const sync = () => {
+      const reduce = mq.matches || document.documentElement.dataset.motion === 'reduce'
+      setReduced(reduce)
+      if (reduce) { setPhase('text'); setPaused(false) }
+    }
     sync()
     const observer = new MutationObserver(sync)
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] })
@@ -298,10 +324,10 @@ export function Home(props: {
     return () => { mq.removeEventListener('change', sync); observer.disconnect() }
   }, [])
 
-  // 轮转时间线：文案停留 → 翻出 → 视频 10s → 翻出 → 下一轮
+  // 样片正常播放由 ended 推进。超时只兜底视频无法读完的情况。
   useEffect(() => {
-    if (reduced) return
-    const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? VIDEO_HOLD : FLIP_MS
+    if (reduced || paused) return
+    const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? VIDEO_HOLD : FADE_MS
     const id = window.setTimeout(() => {
       if (phase === 'text') setPhase('textOut')
       else if (phase === 'textOut') setPhase('video')
@@ -309,16 +335,16 @@ export function Home(props: {
       else { setCycle((c) => (c + 1) % HERO_CYCLES.length); setPhase('text') }
     }, hold)
     return () => window.clearTimeout(id)
-  }, [phase, reduced])
+  }, [phase, reduced, paused, cycle])
 
   /* 减弱动效或页面隐藏时示例句不轮换：后台零无效定时器触发 */
   useEffect(() => {
-    if (draft || reduced) return
+    if (draft || reduced || paused) return
     const id = window.setInterval(() => {
       if (!document.hidden) setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length)
     }, 4800)
     return () => window.clearInterval(id)
-  }, [draft, reduced])
+  }, [draft, reduced, paused])
 
   useEffect(() => {
     const el = taRef.current
@@ -445,11 +471,11 @@ export function Home(props: {
   const phraseChunks = phrase.match(/.{1,3}/gu) ?? [phrase]
 
   return (
-    <div className="hf-page" data-ready={ready || undefined}>
+    <div className="hf-page" data-ready={ready || reduced || undefined} data-static={reduced || paused || undefined}>
 
       {/* 右上角：平台入口与仓库链接（取自产品介绍页 nav，去掉「开始创作」） */}
       <div className="hf-social" aria-label="关注与源码">
-        <span className="hf-soc-note">欢迎关注作者 <em>(๑•ᴗ•๑)</em></span>
+        <span className="hf-soc-note">欢迎关注作者</span>
         {/* 小红书 / 抖音 / 快手 / B站 四个入口还没有真实地址（原来都是 href="#"，点了原地不动）。
             有链接再加回来；先只保留能用的 GitHub。下一轮体验优化审阅 · 小项 */}
         <a className="hf-gh" href="https://github.com/LuFering/FengMotion" target="_blank" rel="noopener">
@@ -480,7 +506,7 @@ export function Home(props: {
             <div className="hf-brandline">
               <img src="./assets/brand/fengmotion-mark.png" alt="" />
               <span className="hf-brandname">FengMotion</span>
-              <span className="hf-brandsep" aria-hidden="true">|</span>
+              <span className="hf-brandsep" aria-hidden="true" />
               {/* 首页只做一件事：带着需求开始创作。不再提供「先聊想法」的切换菜单。 */}
               <span className="hf-brandstart">开始创作</span>
             </div>
@@ -533,23 +559,36 @@ export function Home(props: {
         </div>
 
         <div className="hf-copy">
-          <div className="hf-stage" style={{ '--hf-blue': HERO_CYCLES[cycle].accent, '--hf-accent': HERO_CYCLES[cycle].accent } as CSSProperties}>
+          <div className="hf-stage" style={{ '--hf-cycle-ink': HERO_CYCLES[cycle].accent } as CSSProperties}>
             <div key={`text-${cycle}`}
                  className={`hf-panel hf-panel-text${phase === 'textOut' ? ' is-out' : ''}${phase === 'video' || phase === 'videoOut' ? ' is-hidden' : ''}`}>
               <HeroTitle copy={HERO_CYCLES[cycle]} cycle={cycle} />
               <p className="hf-lead">{HERO_LEAD}</p>
             </div>
 
-            {(phase === 'video' || phase === 'videoOut') && (
+            {showingReel && (
               <div key={`video-${cycle}`}
                    className={`hf-panel hf-video-panel${phase === 'videoOut' ? ' is-out' : ''}`} aria-hidden="true">
                 <div className="hf-reel-frame">
-                  <video className="hf-reel" src={HERO_CYCLES[cycle].reel}
-                         autoPlay muted loop playsInline preload="auto" />
-                  <span className="hf-reel-tag">演示片段 · 10s</span>
+                  <video ref={reelRef} className="hf-reel" src={HERO_CYCLES[cycle].reel}
+                         muted playsInline preload="auto"
+                         onEnded={() => { if (reduced) setPhase('text'); else setPhase('videoOut') }}
+                         onError={() => { setPhase('text'); setPaused(true); toast('演示片段暂时无法播放') }} />
+                  <span className="hf-reel-tag">演示片段</span>
                 </div>
               </div>
             )}
+          </div>
+          <div className="hf-reel-controls" role="group" aria-label="首页演示片段">
+            <Button type="button" className="hf-reel-toggle" variant="ghost" size="icon-sm" onClick={toggleReel}
+                    aria-label={reelAction} title={reelAction}>
+              <UiIcon icon={paused || (reduced && !showingReel) ? SemIcons.play : SemIcons.pause} size="xs" />
+            </Button>
+            {HERO_CYCLES.map((item, index) => (
+              <Button key={item.reel} type="button" variant="ghost" size="icon-sm" className="hf-reel-select"
+                      aria-current={cycle === index || undefined} aria-label={'播放演示片段 ' + (index + 1)}
+                      title={item.l1 + item.l2a + item.kw} onClick={() => selectReel(index)} />
+            ))}
           </div>
         </div>
       </section>

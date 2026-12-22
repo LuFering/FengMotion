@@ -3,6 +3,7 @@ import { STAGE_LABEL, type ProjectSummary } from '@/features/project/model/proje
 export interface QuickPage {
   id: string
   label: string
+  icon?: string
   hint: string
   current?: boolean
   run: () => void

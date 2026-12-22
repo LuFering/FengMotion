@@ -199,7 +199,9 @@ export function Assets({
 
   return (
     <div className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
-      <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel} />
+      <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
+        importAction={{ label: importing ? '导入中…' : '导入素材', disabled: importing,
+          title: importTarget ? '导入到 ' + importTarget : undefined, onClick: () => inputRef.current?.click() }} />
       <input ref={inputRef} type="file" multiple hidden disabled={importing} onChange={onPick} />
 
       <div className="mya-body">
@@ -207,7 +209,6 @@ export function Assets({
           <AssetsToolbar
             activeLabel={activeLabel}
             scopeHint={scopeHint}
-            totalCount={counts.all}
             visibleCount={visible.length}
             typeCounts={typeCounts}
             typeFilter={typeFilter}
@@ -223,12 +224,8 @@ export function Assets({
             hasFilter={node !== 'all' || typeFilter !== 'all' || !!search.trim()}
             clearFilter={clearFilter}
             countsState={countsState}
-            searching={!!search.trim()}
             search={search}
             setSearch={setSearch}
-            importing={importing}
-            importTarget={importTarget}
-            onTriggerImport={() => inputRef.current?.click()}
             orgSlot={
               orgOpen ? (
                 <>

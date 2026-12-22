@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { formatClock } from '@/shared/lib/time'
@@ -41,6 +41,36 @@ export function StudioChronicleBoard({
   const [pinnedKey, setPinnedKey] = useState<string | null>(null)
 
   const allCells = summary.weeks.flat()
+  const [cursor, setCursor] = useState<string | null>(null)
+  const tabStop = allCells.find(cell => cell.key === cursor && !cell.isFuture)
+    ?? allCells.find(cell => cell.isToday) ?? allCells.find(cell => !cell.isFuture)
+
+  function navigateDates(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.metaKey || event.ctrlKey) return
+    const grid = event.currentTarget
+    const dates = Array.from(grid.querySelectorAll<HTMLButtonElement>('.pj-cell:enabled'))
+    const index = dates.findIndex(date => date === event.target)
+    if (index < 0) return
+    // 每列是一周，日期按列从周一排至周日。
+    const day = index % 7
+    let next = index
+    switch (event.key) {
+      case 'ArrowLeft': next -= 7; break
+      case 'ArrowRight': next += 7; break
+      case 'ArrowUp': if (day > 0) next--; break
+      case 'ArrowDown': if (day < 6) next++; break
+      case 'Home': next -= day; break
+      case 'End': next = Math.min(index + 6 - day, dates.length - 1); break
+      case 'Escape':
+        if (!pinnedKey) return
+        setPinnedKey(null)
+        event.stopPropagation()
+        break
+      default: return
+    }
+    event.preventDefault()
+    dates[next]?.focus()
+  }
   const activeCell = allCells.find((c) => c.key === (pinnedKey ?? hoveredKey)) ?? null
   const pinnedCell = pinnedKey ? (allCells.find((c) => c.key === pinnedKey) ?? null) : null
 
@@ -142,6 +172,7 @@ export function StudioChronicleBoard({
                   className="pj-matrix-grid"
                   role="grid"
                   aria-label="近 16 周创作热力光场"
+                  onKeyDown={navigateDates}
                   onMouseLeave={() => setHoveredKey(null)}
                 >
                   {summary.weeks.map((week, colIdx) => (
@@ -160,10 +191,11 @@ export function StudioChronicleBoard({
                             data-today={cell.isToday || undefined}
                             data-pinned={isPinned || undefined}
                             disabled={cell.isFuture}
+                            tabIndex={cell === tabStop ? 0 : -1}
                             aria-label={formatCellDetail(cell)}
                             aria-pressed={isPinned}
                             onMouseEnter={() => setHoveredKey(cell.key)}
-                            onFocus={() => setHoveredKey(cell.key)}
+                            onFocus={() => { setCursor(cell.key); setHoveredKey(cell.key) }}
                             onBlur={() => setHoveredKey((prev) => (prev === cell.key ? null : prev))}
                             onClick={() => setPinnedKey((prev) => (prev === cell.key ? null : cell.key))}
                           />

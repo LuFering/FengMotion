@@ -16,10 +16,10 @@ import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 import { useHomeMorphMenu } from '@/features/home/hooks/useHomeMorphMenu'
 
 const HOME_STARTERS = [
-  { label: '香水广告', prompt: '做一条 15 秒香水广告，画面简洁、有质感' },
-  { label: '雨夜短片', prompt: '做一个雨夜重逢的故事短片，氛围温暖' },
-  { label: '旅行快剪', prompt: '把我的旅行素材剪成一条节奏轻快的短视频' },
-  { label: '科普动画', prompt: '做一条 30 秒科普视频，讲清什么是 Token' },
+  { label: '香水广告', icon: SemIcons.sparkles, prompt: '做一条 15 秒香水广告，画面简洁、有质感' },
+  { label: '雨夜短片', icon: SemIcons.film, prompt: '做一个雨夜重逢的故事短片，氛围温暖' },
+  { label: '旅行快剪', icon: SemIcons.camera, prompt: '把我的旅行素材剪成一条节奏轻快的短视频' },
+  { label: '科普动画', icon: SemIcons.image, prompt: '做一条 30 秒科普视频，讲清什么是 Token' },
 ] as const
 
 export interface HomeComposerProps {
@@ -415,7 +415,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
                         if (el) { el.focus(); el.setSelectionRange(s.prompt.length, s.prompt.length) }
                       })
                     }}>
-              {s.label}
+              <UiIcon icon={s.icon} size="xs" />{s.label}
             </button>
           ))}
         </div>
@@ -438,10 +438,12 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
           <kbd>Enter</kbd><span>发送</span>
           <span className="hf-hint-dot" aria-hidden="true">·</span>
           <kbd>Shift</kbd><kbd>Enter</kbd><span>换行</span>
+          {!draft && <>
+            <span className="hf-hint-dot" aria-hidden="true">·</span>
+            <kbd>Tab</kbd><span>采纳示例</span>
+          </>}
           <span className="hf-hint-dot" aria-hidden="true">·</span>
-          <kbd>Tab</kbd><span>采纳示例</span>
-          <span className="hf-hint-dot" aria-hidden="true">·</span>
-          <span>支持拖放或粘贴素材</span>
+          <span className="hf-hint-drop">支持拖放或粘贴素材</span>
         </div>
       )}
     </div>

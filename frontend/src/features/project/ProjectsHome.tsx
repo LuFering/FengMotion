@@ -778,7 +778,10 @@ export function ProjectsHome({
           {focusProject && (() => {
             const status = describeStatus(focusProject, focusSnap)
             const updated = formatRecentTime(focusProject.updatedAt)
+            const duration = focusProject.duration > 0 && Number.isFinite(focusProject.duration)
+              ? formatClock(focusProject.duration) : ''
             const specs = [
+              focusCoverSrc ? '' : duration,
               focusSnap?.version ? `v${focusSnap.version}` : '',
               focusSnap?.size ? `${focusSnap.size.width}×${focusSnap.size.height}` : '',
             ]
@@ -809,8 +812,8 @@ export function ProjectsHome({
                     ) : (
                       <ViewfinderPlate name={focusProject.name} compact />
                     )}
-                    {focusProject.duration > 0 && Number.isFinite(focusProject.duration) && (
-                      <span className="pj-duration">{formatClock(focusProject.duration)}</span>
+                    {focusCoverSrc && duration && (
+                      <span className="pj-duration">{duration}</span>
                     )}
                   </span>
 
@@ -852,11 +855,11 @@ export function ProjectsHome({
                 <h2 className="pj-sec-title">接触印相 · 近期定格</h2>
                 <span className="pj-mono-meta">最近 {contactItems.length} 部作品</span>
               </div>
-              <div className="pj-contact-grid">
+              <div className="pj-contact-grid" data-count={contactItems.length}>
                 {contactItems.map((p, idx) => {
                   const s = states[p.id]
                   const src = [p.cover, s?.poster].find((u) => u && !failedCovers.has(coverKey(p, s, u)))
-                  const aspect = formatAspectLabel(s?.size) || STAGE_LABEL[p.stage] || '草稿'
+                  const aspect = formatAspectLabel(s?.size)
                   const frameCode = String(idx + 1).padStart(2, '0')
                   return (
                     <button
@@ -866,10 +869,6 @@ export function ProjectsHome({
                       onClick={() => onOpen(p.id)}
                       aria-label={`进入作品：${p.name}`}
                     >
-                      <span className="pj-frame-edge">
-                        <span>{frameCode}</span>
-                        <span>{aspect}</span>
-                      </span>
                       <span
                         className="pj-frame-still fm-project-tone"
                         data-tone={src ? undefined : projectToneOf(p.id)}
@@ -890,7 +889,9 @@ export function ProjectsHome({
                         )}
                       </span>
                       <span className="pj-frame-foot">
-                        <strong className="pj-frame-name">{p.name}</strong>
+                        <span className="pj-frame-index" aria-hidden="true">{frameCode}</span>
+                        <strong className="pj-frame-name" title={p.name}>{p.name}</strong>
+                        {aspect && <span className="pj-frame-aspect">{aspect}</span>}
                         <span className="pj-mono-meta">{s?.version ? `v${s.version}` : STAGE_LABEL[p.stage]}</span>
                       </span>
                     </button>

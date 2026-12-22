@@ -26,6 +26,8 @@
 }
 .hf-title { color: var(--hf-fg); }
 .hf-lead { color: var(--hf-sub); }
+.hf-stage { --hf-accent: var(--hf-cycle-ink); }
+html[data-theme="tactile"] .hf-stage { --hf-accent: var(--acc-fg, var(--acc)); }
 .hf-kw { color: var(--hf-accent); }
 .hf-ink path { stroke: var(--hf-accent); }
 .hf-seal { color: var(--hf-seal); }
@@ -60,7 +62,7 @@ html[data-theme="tactile"] .hf-page {
   --hf-bg: var(--fm-island, #f3efe4);
   --hf-fg: #22231f;
   --hf-sub: #55534a;
-  --hf-accent: #B7791F;
+  --hf-accent: var(--acc-fg, var(--acc));
   --hf-seal: #8A5A00;
   --hf-panel: #faf8f1;
   --hf-panel-solid: #faf8f1;
@@ -72,7 +74,7 @@ html[data-theme="tactile"] .hf-page {
   --hf-tx: #22231f;
   --hf-tx2: #55534a;
   --hf-tx3: #7d796a;
-  --hf-acc: #8A5A00;
+  --hf-acc: var(--acc-fg, var(--acc));
   --hf-acc-tint: rgba(247, 201, 72, .36);
   --hf-send-bg: #22231f;
   --hf-send-fg: #f7c948;

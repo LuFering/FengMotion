@@ -274,7 +274,7 @@ html[data-theme='tactile'] .pj-opening-title h1 {
   padding: 16px 18px 14px;
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 12px;
 }
 html[data-theme='tactile'] .pj-board {
   border-width: 1.5px;
@@ -719,8 +719,8 @@ html[data-theme='tactile'] .pj-focus {
 }
 .pj-focus-thumb {
   position: relative;
-  width: 96px;
-  aspect-ratio: 16 / 10;
+  width: 112px;
+  aspect-ratio: 16 / 9;
   border-radius: 8px;
   overflow: hidden;
   flex-shrink: 0;
@@ -811,10 +811,14 @@ html[data-theme='tactile'] .pj-focus-cta {
 }
 .pj-contact-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--prints, 4), minmax(0, 1fr));
   gap: 12px;
 }
+.pj-contact-grid[data-count="2"] { --prints: 2; }
+.pj-contact-grid[data-count="3"] { --prints: 3; }
 .pj-frame-card {
+  min-width: 0;
+  container-type: inline-size;
   appearance: none;
   border: 0;
   background: transparent;
@@ -824,7 +828,7 @@ html[data-theme='tactile'] .pj-focus-cta {
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   transition: opacity 0.2s var(--fm-ease, ease), transform 0.2s var(--fm-ease, ease);
 }
 .pj-contact-grid:hover .pj-frame-card:not(:hover):not(:focus-visible) {
@@ -838,18 +842,19 @@ html[data-theme='tactile'] .pj-focus-cta {
   outline-offset: 4px;
   border-radius: 8px;
 }
-.pj-frame-edge {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px;
-  font: 400 10.5px/1 var(--font-mono);
-  color: var(--ph);
+.pj-frame-index, .pj-frame-aspect {
+  font: 500 11px/1.4 var(--font-mono);
+  color: var(--dim);
 }
+.pj-frame-index {
+  border-right: 1px solid var(--line2);
+  padding-right: 7px;
+}
+.pj-frame-foot .pj-mono-meta { flex: none; }
 .pj-frame-still {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   border-radius: 10px;
   overflow: hidden;
   display: grid;
@@ -868,18 +873,33 @@ html[data-theme='tactile'] .pj-frame-still {
 }
 .pj-frame-foot {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 0 2px;
 }
 .pj-frame-name {
-  font-size: 12.5px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
   font-weight: 560;
   color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@container (max-width: 220px) {
+  .pj-frame-aspect { display: none; }
+}
+@container catalogue (min-width: 541px) and (max-width: 760px) {
+  .pj-contact-grid[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container catalogue (max-width: 540px) {
+  .pj-contact-grid[data-count="3"] .pj-frame-card:first-child { grid-column: span 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pj-frame-card:is(:hover, :focus-visible) { transform: none; }
 }
 
 /* 极简取景框无图板 */
@@ -1373,6 +1393,7 @@ html[data-theme='tactile'] .pj-thumb {
   .pj-focus-main {
     flex-wrap: wrap;
   }
+  .pj-focus-kicker { gap: 4px 8px; }
   .pj-focus-thumb {
     width: 76px;
   }

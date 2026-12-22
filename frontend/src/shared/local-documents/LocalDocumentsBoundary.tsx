@@ -35,6 +35,7 @@ export function LocalDocumentsBoundary({ children }: { children: ReactNode }) {
       {children}
       {displayError ? (
         <NoticeBanner variant="floating" tone="warn" role="alert" title="本机同步暂未完成"
+          collapsible={!state.ready && !state.pending && !state.conflicts && !state.error && !!error}
           meta={<><UiIcon icon={SemIcons.shield} size="sm" />浏览器副本已保留</>}
           body={displayError} secondary={backup}
           action={{ label: '重新核对', icon: 'refresh', onClick: retrySync }} />

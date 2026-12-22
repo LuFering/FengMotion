@@ -488,7 +488,7 @@ function WorkflowHome(props: {
           <div className="wfh-head-left">
             <h1>工作流</h1>
             <span className="wfh-whisper num">
-              {props.workflows.length} 条制片线
+              {props.workflows.length || props.backendReady ? props.workflows.length : '—'} 条制片线
               {runningCount > 0 ? ` · ${runningCount} 条运转中` : ''}
             </span>
           </div>

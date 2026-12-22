@@ -28,6 +28,8 @@ export interface FxContentProps {
   addFxToPending: (list: FxTechnique[]) => void
   catalogError: string | null
   onRetryCatalog?: () => void
+  catalogEmpty: boolean
+  onImport: () => void
   catalogLoading: boolean
   drawerOpen: boolean
   focusedPreviewId: string | null
@@ -213,7 +215,7 @@ const FxCard = memo(function FxCard({
 })
 
 /** 技法库的主内容区：读取中/失败/空状态，以及技法卡片网格（悬停预览、收藏、加入待发送、拖拽与多选）。 */
-export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCatalog, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, onShowKind, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, visible, wallIds, workflowFor }: FxContentProps) {
+export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCatalog, catalogEmpty, onImport, catalogLoading, drawerOpen, focusedPreviewId, groups, scrollKey, fxInPending, hoveredPreviewId, lib, openDrawer, onShowKind, originalPosters, pick, previews, query, resetAll, scope, setFocusedPreviewId, setHoveredPreviewId, setScope, sorted, stashFxCard, toggleFavorite, visible, wallIds, workflowFor }: FxContentProps) {
   /* 悬停停留计时：停满 120ms 才把未生成的预览排进渲染队列，鼠标扫过一排卡片时不会每张都排 */
   const dwell = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (dwell.current) clearTimeout(dwell.current) }, [])
@@ -275,6 +277,10 @@ export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCa
       ) : catalogError ? (
         <ErrorState title="特效库暂时无法读取" body={catalogError}
           retryLabel="重新读取" onRetry={onRetryCatalog} />
+      ) : catalogEmpty ? (
+        <EmptyState icon="sparkles" title="导入第一组特效"
+          body="从 GitHub 导入来源，浏览特效、镜头和创作风格。"
+          action={{ label: '导入来源', onClick: onImport }} />
       ) : visible.length === 0 ? (
         scope === 'favorites' && !query && activeCount === 0 ? (
           <EmptyState

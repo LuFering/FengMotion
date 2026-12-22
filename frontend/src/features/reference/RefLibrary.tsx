@@ -208,6 +208,7 @@ export function RefLibrary({ onSwitchLibrary, onBack, backLabel }: RefLibraryPro
   if (viewMode === 'list') {
     return (
       <RefFilmListView
+        analysisGate={analyzeGate}
         videos={videos}
         segments={segments}
         stored={stored}

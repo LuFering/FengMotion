@@ -202,7 +202,7 @@ export function AppTitleBar({
                     <span className="fm-agent-project">{agentStatus.projectName}</span>
                   )}
                   {agentStatus.projectName && <span className="fm-agent-mid-dot" aria-hidden="true">·</span>}
-                  <span className="fm-agent-headline">{agentStatus.headline}</span>
+                  <span className="fm-agent-headline">{agentStatus.items[0]?.mock && '演示 · '}{agentStatus.headline}</span>
                   {agentStatus.runningCount > 1 && (
                     <span className="fm-agent-multi">+{agentStatus.runningCount - 1}</span>
                   )}
@@ -294,7 +294,7 @@ function AgentStatusPopoverContent({
       <div className="fm-agent-pop-head">
         <span className="fm-agent-pop-title">Agent 实时状态</span>
         <span className="fm-agent-pop-meta">
-          {agentStatus.runningCount > 0 ? `${agentStatus.runningCount} 个执行中` : '当前空闲'}
+          {agentStatus.state === 'failed' ? '需处理' : agentStatus.runningCount > 0 ? `${agentStatus.runningCount} 个执行中` : '当前空闲'}
         </span>
       </div>
 
@@ -302,7 +302,7 @@ function AgentStatusPopoverContent({
         <div className="fm-agent-pop-empty">
           <UiIcon icon={STATUS_ICONS.idle} size="md" />
           <p>暂无运行中的 Agent 任务</p>
-          <span>在任意项目工作台发起创作或渲染后，进度将在此处实时同步显示。</span>
+          <span>开始创作或渲染后，可在这里查看进度。</span>
         </div>
       ) : (
         <ul className="fm-agent-pop-list">
@@ -318,7 +318,7 @@ function AgentStatusPopoverContent({
                 </span>
                 <div className="fm-agent-pop-copy">
                   <div className="fm-agent-pop-top">
-                    <strong>{item.projectName}</strong>
+                    <strong>{item.mock && '演示 · '}{item.projectName}</strong>
                     {itemElapsed && <small>{itemElapsed}</small>}
                   </div>
                   <p>{item.stageText}</p>

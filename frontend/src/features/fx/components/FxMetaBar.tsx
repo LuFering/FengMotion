@@ -8,6 +8,7 @@ import type { FxCategory, FxTechnique, FxExecType, FxImpl, FxInputKind } from '@
 
 export interface FxMetaBarProps {
   /** 类型页签不显示时（只有一类），总数写在「全部」上 */
+  countsUnknown: boolean
   showAllCount?: boolean
   SCOPES: { id: Scope; label: string; count: number; icon: React.ReactNode }[]
   activeCount: number
@@ -43,7 +44,7 @@ export interface FxMetaBarProps {
 }
 
 /** 技法库列表上方的工具栏：浏览范围、来源、搜索、筛选浮层与已生效的筛选标签、结果数和排序。 */
-export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec, filtersOpen, impl, inputKind, maxComplexity, previewKind, query, scope, searchRef, searched, semanticNote, setCat, setExec, setFiltersOpen, setImpl, setInputKind, setMaxComplexity, setPreviewKind, setQuery, setScope, setSort, setSourceFilter, sort, sourceFilter, sources, visible, showAllCount }: FxMetaBarProps) {
+export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec, filtersOpen, impl, inputKind, maxComplexity, previewKind, query, scope, searchRef, searched, semanticNote, setCat, setExec, setFiltersOpen, setImpl, setInputKind, setMaxComplexity, setPreviewKind, setQuery, setScope, setSort, setSourceFilter, sort, sourceFilter, sources, visible, countsUnknown, showAllCount }: FxMetaBarProps) {
   /* 筛选组只在能分出不同结果时出现：真实数据里能力、实现、复杂度、输入、预览全部相同，
      列出来只会让人点了也筛不出东西。当前已选的值始终保留，方便取消。
      见 docs/contracts/fx-library-ui.md §3。 */
@@ -80,7 +81,7 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
         {SCOPES.map((s) => (
           <button key={s.id} type="button" data-on={scope === s.id ? '' : undefined} aria-pressed={scope === s.id} onClick={() => setScope(s.id)}>
             {/* 「全部」的数字和类型页签的「全部」是同一个数：页签在时不重复写，页签收起时写在这里 */}
-            {s.label}{(s.id !== 'all' || showAllCount) && <em className="num">{s.count}</em>}
+            {s.label}{(s.id !== 'all' || showAllCount) && <em className="num">{countsUnknown ? '—' : s.count}</em>}
           </button>
         ))}
       </nav>

@@ -106,10 +106,10 @@ function formatAssetDayLabel(ts: number): { key: string; label: string } {
 
 /** 时长时钟（对齐原型 fmtClock）：整秒「0:10」，带小数时保留一位「0:02.4」。 */
 function formatDurClock(sec: number): string {
-  const m = Math.floor(sec / 60)
-  const s = sec - m * 60
-  const whole = Math.abs(s - Math.round(s)) < 0.05
-  const ss = whole ? String(Math.round(s)).padStart(2, '0') : s.toFixed(1).padStart(4, '0')
+  const tenths = Math.round(Math.max(0, sec) * 10)
+  const m = Math.floor(tenths / 600)
+  const s = (tenths % 600) / 10
+  const ss = Number.isInteger(s) ? String(s).padStart(2, '0') : s.toFixed(1).padStart(4, '0')
   return `${m}:${ss}`
 }
 
@@ -140,7 +140,7 @@ function rowRatio(a: MyAsset): number {
 }
 
 function rowTargetFor(width: number): number {
-  return width > 1000 ? 154 : width > 760 ? 139 : 126
+  return width > 1000 ? 154 : width > 760 ? 139 : width < 360 ? 108 : 126
 }
 
 function isCompactAsset(a: MyAsset): boolean {
@@ -423,7 +423,7 @@ const AssetMediaCard = memo(function AssetMediaCard({
       </div>
       {/* 原型「图在框内、字在图外」：无边框圆角画面 + 下方两行干净信息 */}
       <div className="mya-card-body">
-        <div className="mya-card-name">{a.name}</div>
+        <div className="mya-card-name" title={a.name}>{a.name}</div>
         <div className="mya-card-meta">
           <span className="mya-card-spec">
             {width != null && width < 205 ? assetCardSpecNarrow(a) : assetCardSpec(a)}
