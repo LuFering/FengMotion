@@ -1,6 +1,5 @@
 import type { CreationJob } from '@/features/creation/services/creationClient'
 import type { ProjectSummary } from './projects'
-import { formatClock } from '@/shared/lib/time'
 
 export type ChronicleRange = 90 | 30 | 7
 
@@ -143,19 +142,19 @@ export function pickFocusProject(
 
 /** 根据项目画幅或尺寸归类横屏 / 竖屏 / 方形。 */
 export function classifyAspect(size?: { width: number; height: number }): keyof AspectBreakdown {
-  if (!size || size.width <= 0 || size.height <= 0) return 'unknown'
-  const ratio = size.width / size.height
-  if (ratio > 1.15) return 'widescreen'
-  if (ratio < 0.87) return 'portrait'
+  if (!size || !Number.isSafeInteger(size.width) || !Number.isSafeInteger(size.height)
+    || size.width <= 0 || size.height <= 0) return 'unknown'
+  if (size.width > size.height) return 'widescreen'
+  if (size.width < size.height) return 'portrait'
   return 'square'
 }
 
+/** 片名板保留真实画幅，4:3、2:1 等不能一概标为 16:9。 */
 export function formatAspectLabel(size?: { width: number; height: number }): string {
-  const kind = classifyAspect(size)
-  if (kind === 'widescreen') return '16:9'
-  if (kind === 'portrait') return '9:16'
-  if (kind === 'square') return '1:1'
-  return ''
+  if (!size || classifyAspect(size) === 'unknown') return ''
+  let a = size.width, b = size.height
+  while (b !== 0) [a, b] = [b, a % b]
+  return [size.width / a, size.height / a].join(':')
 }
 
 /** 24 小时片场生物钟：严格按本地自然小时统计真实制作记录，样本不足时不造假波形。 */
@@ -177,7 +176,8 @@ export function buildCircadianProfile(hours: number[]): CircadianProfile {
 
   const slots = [
     { name: '深夜剪辑型', window: '21:00–02:00', indices: [21, 22, 23, 0, 1] },
-    { name: '晨光创作型', window: '06:00–11:00', indices: [6, 7, 8, 9, 10] },
+    { name: '凌晨创作型', window: '02:00–06:00', indices: [2, 3, 4, 5] },
+    { name: '晨光创作型', window: '06:00–12:00', indices: [6, 7, 8, 9, 10, 11] },
     { name: '午后打磨型', window: '12:00–17:00', indices: [12, 13, 14, 15, 16] },
     { name: '暮色片场型', window: '17:00–21:00', indices: [17, 18, 19, 20] },
   ]
@@ -200,7 +200,7 @@ export function buildCircadianProfile(hours: number[]): CircadianProfile {
       peakWindow: '全天均衡',
       peakShare,
       personaTitle: '全天候片场型',
-      personaHint: '灵感分布均匀，各个时段都有稳定推进',
+      personaHint: '制作记录分散在多个时段',
     }
   }
   return {
@@ -226,42 +226,17 @@ export function buildGreetingTitle(now: Date): string {
   return '下午好，看看手头的片子'
 }
 
-function buildScaleFootnote(totalDurationSeconds: number, totalRuns: number, range: ChronicleRange, projectCount: number): string {
-  if (totalDurationSeconds > 0) {
-    const frames = Math.round(totalDurationSeconds * 30)
-    const clock = formatClock(totalDurationSeconds)
-    const frameStr = frames.toLocaleString('zh-CN')
-    if (totalDurationSeconds < 60) {
-      return `累计 ${clock} 成片时长，约合 ${frameStr} 帧画面 · 相当于一支精炼预告片`
-    }
-    if (totalDurationSeconds < 420) {
-      const shorts = Math.max(1, Math.round((totalDurationSeconds / 180) * 10) / 10)
-      return `累计 ${clock} 成片时长，约合 ${frameStr} 帧画面 · 约合 ${shorts} 支短片体量`
-    }
-    const mins = Math.round((totalDurationSeconds / 60) * 10) / 10
-    return `累计 ${clock} 成片时长，约合 ${frameStr} 帧画面 · 已汇成 ${mins} 分钟独立作品集`
-  }
-  if (totalRuns > 0) {
-    return `近 ${range} 天已留下 ${totalRuns} 轮创作迭代，定稿后将自动汇总成片帧数`
-  }
-  return `当前共 ${projectCount} 部作品，提交制作后这里会按天记录你的创作光场`
-}
-
 function buildPoeticLine(
   range: ChronicleRange,
   activeDays: number,
   totalRuns: number,
   activeProjectCount: number,
-  totalDurationSeconds: number,
   projectCount: number,
 ): string {
   if (totalRuns > 0) {
-    const durPart = totalDurationSeconds > 0 ? `，累计打磨出 ${formatClock(totalDurationSeconds)} 成片画面` : ''
-    return `近 ${range} 天有 ${activeDays} 天在片场推进，跨越 ${activeProjectCount} 部作品完成 ${totalRuns} 轮迭代${durPart}。`
+    return '近 ' + range + ' 天里，你有 ' + activeDays + ' 天在创作，为 ' + activeProjectCount + ' 部作品提交了 ' + totalRuns + ' 轮制作。'
   }
-  if (projectCount > 0) {
-    return `近 ${range} 天暂未有新的制作提交，当前共收录 ${projectCount} 部作品，随时可以从手头这部继续。`
-  }
+  if (projectCount > 0) return '近 ' + range + ' 天暂无制作记录。可以从上次的作品继续。'
   return '第一部作品，从一个念头开始。'
 }
 
@@ -312,10 +287,11 @@ export function buildChronicleSummary(
       cellMap.set(key, cell)
       week.push(cell)
     }
-    const firstValid = week.find((c) => !c.isFuture) ?? week[0]
-    const month = firstValid.date.getMonth()
-    if (month !== prevMonth && (col === 0 || col - (monthMarks.at(-1)?.col ?? -99) >= 3)) {
-      monthMarks.push({ col, label: `${month + 1} 月` })
+    const month = week[0].date.getMonth()
+    if (month !== prevMonth) {
+      // 首周若只有上月末几天，省略首标，不把本月标记推迟到错误的列。
+      if (monthMarks.length === 1 && col < 3) monthMarks.pop()
+      monthMarks.push({ col, label: String(month + 1) + ' 月' })
       prevMonth = month
     }
     weeks.push(week)
@@ -425,10 +401,9 @@ export function buildChronicleSummary(
       activeDays,
       totalRuns,
       rangeActiveProjects.size,
-      totalDurationSeconds,
       projects.length,
     ),
-    scaleFootnote: buildScaleFootnote(totalDurationSeconds, totalRuns, range, projects.length),
+    scaleFootnote: totalRuns > 0 ? '选择日期，查看当天的作品' : '提交制作后，这里会按天记录创作活动',
     partialHistory,
   }
 }

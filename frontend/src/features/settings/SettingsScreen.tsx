@@ -1,3 +1,4 @@
+import { useIsMobile } from '@/shared/hooks/use-mobile'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -6,9 +7,8 @@ import { createPortal } from 'react-dom'
 import '@/features/settings/styles/settings-refined.css'
 import '@/features/settings/styles/settings-page-chrome.css'
 import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
-import { assetStats } from '@/features/assets/services/assetApiService'
 import { resetLibrary } from '@/features/assets/services/assetService'
-import { type Settings, type ThemeId, type WallpaperId, FEEDBACK, applyBackup, readBackup } from '@/features/settings/model/settings-model'
+import { type Settings, type ThemeId, type WallpaperId, FEEDBACK } from '@/features/settings/model/settings-model'
 import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
 import { Button } from '@/shared/ui/button'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
@@ -72,6 +72,7 @@ const SECTIONS: Array<{ id: SectionId; group: SectionGroup; label: string; icon:
  */
 const SHORTCUTS: Array<{ area: string; name: string; keys: string[] }> = [
   { area: '全局', name: '打开快速搜索', keys: ['Ctrl', 'K'] },
+  { area: '全局', name: '展开或收起侧栏', keys: ['Ctrl', 'B'] },
   { area: '全局', name: '关闭覆层 / 弹窗 / 选择模式', keys: ['Esc'] },
   { area: '工作台 · 时间线聚焦时', name: '逐帧查看', keys: ['←', '→'] },
   { area: '工作台 · 时间线聚焦时', name: '设置选区起点 / 终点', keys: ['I', 'O'] },
@@ -81,6 +82,10 @@ const SHORTCUTS: Array<{ area: string; name: string; keys: string[] }> = [
   { area: '我的素材', name: '在卡片间移动焦点', keys: ['←', '↑', '→', '↓'] },
   { area: '我的素材', name: '打开当前卡片的详情', keys: ['Enter'] },
 ]
+
+const shortcutAreas = [...new Set(SHORTCUTS.map(({ area }) => area))].map((area) => ({
+  area, entries: SHORTCUTS.filter((item) => item.area === area),
+}))
 
 export function SettingsScreen({
   open, onClose, settings, onChange, onThemeChange, persistenceError = false, onRetrySave,
@@ -94,14 +99,11 @@ export function SettingsScreen({
   persistenceError?: boolean
   onRetrySave?: () => void
 }) {
+  const compact = useIsMobile()
   const [section, setSection] = useState<SectionId>('general')
   const [query, setQuery] = useState('')
   /** 对话默认偏好：与对话选择器同一份 localStorage 数据，打开弹窗时刷新 */
   const [prefs, setPrefs] = useState<Record<string, ModelPrefs>>(() => loadPrefs())
-  /** 本地素材索引统计：打开弹窗时真实读取一次 */
-  const [stats, setStats] = useState<{ count: number; bytes: number } | null>(null)
-  /** 统计读取失败：与「读取中」分开，失败时给重试出口 */
-  const [statsFailed, setStatsFailed] = useState(false)
   /** 数据分区的操作回执（导入成功/失败、清理结果），只活在本弹窗内 */
   const [notice, setNotice] = useState('')
   /** 清空素材的二次确认：影响说明展开后才允许执行 */
@@ -110,19 +112,7 @@ export function SettingsScreen({
   const [showInstall, setShowInstall] = useState(false)
   /** 哪个引擎的模型下拉开着（同一时间只开一个，magpie 的 picker 也是独占的） */
   const [pickOpen, setPickOpen] = useState<string | null>(null)
-  const backupInputRef = useRef<HTMLInputElement>(null)
   const wallInputRef = useRef<HTMLInputElement>(null)
-
-  /** 读一次索引统计（清库/导入后也要重新读） */
-  /* 统计读服务端素材库：素材页已经迁到服务端，这里若还读 IndexedDB，
-     用户在设置里看到的条数会和素材页对不上。 */
-  const refreshStats = () => {
-    setStats(null)
-    setStatsFailed(false)
-    void assetStats()
-      .then((s) => setStats(s))
-      .catch(() => { setStats(null); setStatsFailed(true) })
-  }
 
   /* 弹窗打开时重置本地状态。setState 放进微任务：
      直接在 effect 里同步 setState 会触发级联渲染（react 规则 set-state-in-effect）。 */
@@ -136,30 +126,11 @@ export function SettingsScreen({
       setQuery('')
       setNotice('')
       setConfirmWipe(false)
-      refreshStats()
     })
     return () => {
       cancelled = true
     }
   }, [open])
-
-  /** 导入备份：读文件 → 校验 → 应用 → 回执 */
-  const onPickBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try {
-      const text = await file.text()
-      const backup = readBackup(text)
-      applyBackup(backup)
-      onChange(backup.settings)
-      onThemeChange(backup.settings.theme)
-      setPrefs(loadPrefs())
-      setNotice(`已导入 ${file.name}`)
-    } catch (err) {
-      setNotice(`导入失败：${err instanceof Error ? err.message : '文件读不出来'}`)
-    }
-  }
 
   /**
    * 自定义壁纸：读成 data URL 存进设置。
@@ -191,7 +162,6 @@ export function SettingsScreen({
     setNotice('正在清空浏览器中的旧素材索引…')
     try {
       await resetLibrary()
-      refreshStats()
       setConfirmWipe(false)
       setNotice('已清空浏览器中的旧素材索引；素材库里的文件不受影响')
     } catch (err) {
@@ -285,6 +255,7 @@ export function SettingsScreen({
       ).filter((el) => el.offsetParent !== null || el === document.activeElement)
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Tab') {
+        if (document.querySelector('[data-radix-popper-content-wrapper] .set-pick')) return
         const container = dialogRef.current
         if (!container) return
         const items = focusableIn(container)
@@ -297,7 +268,7 @@ export function SettingsScreen({
         else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
         return
       }
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       /* 中文 / 日文等输入法组合中的 Esc 是取消候选，不是关弹窗 */
       if (e.isComposing || e.keyCode === 229) return
       if (document.querySelector('[data-radix-popper-content-wrapper]')) return
@@ -322,8 +293,10 @@ export function SettingsScreen({
   const updateNavFade = () => {
     const el = navScrollRef.current
     if (!el) return
-    const top = el.scrollTop > 1
-    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1
+    const horizontal = el.scrollWidth > el.clientWidth + 1
+    const top = horizontal ? el.scrollLeft > 1 : el.scrollTop > 1
+    const bottom = horizontal ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+      : el.scrollTop + el.clientHeight < el.scrollHeight - 1
     setFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }))
   }
 
@@ -331,40 +304,73 @@ export function SettingsScreen({
     if (!open) return
     const el = navScrollRef.current
     if (!el) return
-    updateNavFade()
-    const observer = new ResizeObserver(updateNavFade)
+    const revealCurrent = () => {
+      el.querySelector<HTMLElement>('.set-nav-item[data-on]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      updateNavFade()
+    }
+    revealCurrent()
+    const observer = new ResizeObserver(revealCurrent)
     observer.observe(el)
     for (const child of el.children) observer.observe(child)
     return () => observer.disconnect()
-  }, [open, query])
+  }, [open, query, section, compact])
 
   if (!open) return null
 
   const q = query.trim().toLocaleLowerCase()
   const filteredSections = SECTIONS.filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
-  // 侧栏列表不包含 about（与 MailX 一致，about 从左栏底部品牌版本卡进入；搜索关键词命中时仍可切换）
-  const navSections = filteredSections.filter((s) => s.id !== 'about')
+  // 窄窗没有底部版本卡，搜索时也让「关于」和其他结果在一起。
+  const showBrand = !compact && !q
+  const navSections = filteredSections.filter((s) => !showBrand || s.id !== 'about')
   const visibleSection = filteredSections.some((item) => item.id === section) ? section : filteredSections[0]?.id
   const activeSection = SECTIONS.find((s) => s.id === visibleSection)
+  const selectSection = (id: SectionId) => {
+    setSection(id)
+    setNotice('')
+    setConfirmWipe(false)
+    setPickOpen(null)
+  }
   const navIcons = { general: SemIcons.sliders, appearance: SemIcons.palette, ai: SemIcons.cpu, creation: SemIcons.creations, plugins: SemIcons.puzzle, lab: SemIcons.sparkles, data: SemIcons.database, about: SemIcons.help }
   const navFadeStyle: CSSProperties | undefined = (!fade.top && !fade.bottom)
     ? undefined
     : (() => {
       const stops = `${fade.top ? 'transparent, black 18px' : 'black, black'}, ${fade.bottom ? 'black calc(100% - 18px), transparent' : 'black, black'}`
-      const mask = `linear-gradient(to bottom, ${stops})`
+      const mask = `linear-gradient(to ${compact ? 'right' : 'bottom'}, ${stops})`
       return { maskImage: mask, WebkitMaskImage: mask }
     })()
 
   return createPortal(
     <div
       className="set-backdrop"
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+        if (pickOpen) return
+        if (!event.ctrlKey && !event.metaKey) return
+        // 设置是独占弹窗，不让外层搜索或侧栏响应快捷键。
+        const key = event.key.toLowerCase()
+        if (!['k', 'b', 'f'].includes(key)) return
+        event.stopPropagation()
+        event.preventDefault()
+        if (key !== 'b') dialogRef.current?.querySelector<HTMLInputElement>('.set-nav-search input')?.select()
+      }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
       <div ref={dialogRef} className="set-dlg set-mailx set-refined" role="dialog" aria-modal="true" aria-label="设置">
         <div className="set-mailx-grid">
-          <aside className="set-sidebar">
+          <aside className="set-sidebar" onKeyDown={(event) => {
+            if (!(event.target instanceof Element) || !event.target.closest('.set-nav-item')) return
+            const keys = compact ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+            if (![...keys, 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.set-nav-item'))
+            const index = items.findIndex((item) => item.contains(event.target as Node))
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+              : (index + (event.key === keys[1] ? 1 : -1) + items.length) % items.length
+            items[next]?.focus()
+            items[next]?.click()
+          }}>
             <div className="set-sidebar-head">
               <h1 className="set-dlg-title">设置</h1>
               <div className="set-nav-search">
@@ -375,8 +381,14 @@ export function SettingsScreen({
                   value={query}
                   onChange={(e) => { setQuery(e.target.value); setNotice(''); setConfirmWipe(false) }}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      const matches = navScrollRef.current?.querySelectorAll<HTMLButtonElement>('.set-nav-item')
+                      matches?.[e.key === 'ArrowDown' ? 0 : matches.length - 1]?.focus()
+                    }
                     if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') }
-                    if (e.key === 'Enter' && filteredSections[0]) { setSection(filteredSections[0].id); setQuery('') }
+                    if (e.key === 'Enter' && visibleSection) { selectSection(visibleSection); setQuery('') }
                   }}
                 />
                 {query && (
@@ -409,16 +421,7 @@ export function SettingsScreen({
                         data-pending={s.pending || undefined}
                         aria-current={active ? 'true' : undefined}
                         aria-label={s.pending ? `${s.label}（${s.pending}）` : undefined}
-                        onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}
-                        onKeyDown={(event) => {
-                          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-                          event.preventDefault()
-                          const items = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>('.set-sidebar .set-nav-item') ?? [])
-                          const index = items.indexOf(event.currentTarget)
-                          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-                          items[next]?.focus()
-                          items[next]?.click()
-                        }}
+                        onClick={() => selectSection(s.id)}
                       >
                         <UiIcon icon={NavIcon} size="md" strokeWidth={active ? 1.7 : 1.5} active={active} />
                         <span className="set-nav-txt">
@@ -442,14 +445,14 @@ export function SettingsScreen({
               </div>
             </nav>
 
-            <footer className="set-sidebar-foot">
+            {showBrand && <footer className="set-sidebar-foot">
               <button
                 type="button"
                 className="set-about-trigger set-nav-item"
                 data-on={visibleSection === 'about' || undefined}
                 aria-current={visibleSection === 'about' ? 'true' : undefined}
                 aria-label="关于与反馈"
-                onClick={() => { setSection('about'); setQuery(''); setNotice(''); setConfirmWipe(false) }}
+                onClick={() => selectSection('about')}
               >
                 <span className="set-about-trigger-copy">
                   <b>FengMotion</b>
@@ -457,7 +460,7 @@ export function SettingsScreen({
                 </span>
                 <UiIcon icon={SemIcons.chevronRight} size="sm" strokeWidth={1.6} className="set-about-trigger-arrow" />
               </button>
-            </footer>
+            </footer>}
           </aside>
 
           <main className="set-main">
@@ -504,7 +507,7 @@ export function SettingsScreen({
                 {visibleSection === 'general' && (
                   <section className="set-sec">
                     <SettingsGroup title="启动">
-                      <Row label="启动时打开" hint="选择打开 FengMotion 时的默认落脚页面">
+                      <Row label="启动时打开" hint="下次打开 FengMotion 时生效">
                         <Seg
                           ariaLabel="启动时打开"
                           value={settings.startView}
@@ -516,12 +519,20 @@ export function SettingsScreen({
 
                     <SettingsGroup title="快捷键" badge="暂不可自定义">
                       <div className="set-keys">
-                        {SHORTCUTS.map((k) => (
-                          <div className="set-key" key={`${k.area}-${k.name}`}>
-                            <span className="set-key-name">{k.name}</span>
-                            <span className="set-key-area">{k.area}</span>
-                            <span className="set-key-keys">{k.keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>
-                          </div>
+                        {shortcutAreas.map(({ area, entries }) => (
+                          <section key={area} className="set-key-group" aria-label={area}>
+                            <h3 className="set-key-area">{area}</h3>
+                            <div>
+                              {entries.map(({ name, keys }) => (
+                                <div className="set-key" key={name}>
+                                  <span className="set-key-name">{name}</span>
+                                  <span className="set-key-keys">{keys.map((key) => (
+                                    <kbd key={key}>{key === 'Ctrl' && /Mac/.test(navigator.platform) ? '⌘' : key}</kbd>
+                                  ))}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </section>
                         ))}
                       </div>
                     </SettingsGroup>
@@ -608,20 +619,15 @@ export function SettingsScreen({
                 {/* ── 数据与存储 ────────────────────────────────── */}
                 {visibleSection === 'data' && (
                   <SettingsDataSection
-                    backupInputRef={backupInputRef}
                     confirmWipe={confirmWipe}
                     notice={notice}
                     onChange={onChange}
-                    onPickBackup={onPickBackup}
                     onThemeChange={onThemeChange}
                     onWipeLibrary={onWipeLibrary}
                     setConfirmWipe={setConfirmWipe}
                     setNotice={setNotice}
                     setPrefs={setPrefs}
                     settings={settings}
-                    stats={stats}
-                    statsFailed={statsFailed}
-                    onRetryStats={refreshStats}
                   />
                 )}
 

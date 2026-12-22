@@ -80,3 +80,33 @@ test('formatRecentTime：刚刚 / N 分钟前 / N 小时前 / 昨天 / M/D / 旧
   assert.equal(m.formatRecentTime(at(2026, 11, 18, 12, 30, 0), now), '刚刚')
   assert.equal(m.formatRecentTime('not-a-date', now), '')
 })
+
+
+test('全部范围保留页面入口，项目范围可找到默认上限以外的同名结果', () => {
+  const many = Array.from({ length: 14 }, (_, i) => project(String(i), '夏天', new Date(i * 60000).toISOString()))
+  const all = m.buildQuickResult(many, pages, '夏天')
+  assert.equal(all.projectCount, 14)
+  assert.equal(all.projects.length, 8)
+  assert.equal(m.buildQuickResult(many, pages, '', 'all').pages.length, 3)
+  const scoped = m.buildQuickResult(many, pages, '夏天', 'projects')
+  assert.equal(scoped.flat.length, 14)
+  assert.equal(scoped.flat.at(-1).project.id, '0')
+  assert.equal(m.buildQuickResult(many, pages, '', 'projects').pages.length, 0)
+  assert.equal(m.buildQuickResult(many, pages, '', 'pages').projects.length, 0)
+  assert.equal(m.buildQuickResult(many, pages, '引擎', 'pages').flat[0].page.label, '设置')
+})
+
+test('简介命中：长摘要以命中位置为中心，同时保留状态；片名命中不重复简介', () => {
+  const p = project('a', '流动的城市', '2026-10-10', { tagline: '这是一次关于街头的探索，在小巷里看午后光线落在玻璃窗上的雨滴' })
+  const r = m.buildQuickResult([p], pages, '城市 雨滴  草稿 雨滴')
+  assert.deepEqual(r.tokens, ['城市', '雨滴', '草稿'])
+  assert.match(m.quickProjectDetail(r.projects[0], r.tokens), /^….{0,4}雨滴 · 草稿$/u)
+  assert.equal(m.quickProjectDetail(p, ['城市']), '草稿')
+  assert.equal(m.quickProjectDetail(p, []), '草稿')
+})
+
+test('逐字高亮：特殊字符按字面处理，重叠命中合并，非连续命中分段', () => {
+  assert.deepEqual(m.matchSpans('ABCabc', ['ab', 'bc']), [[0, 6]])
+  assert.deepEqual(m.matchSpans('[.*] 🎬 片头', ['.*', '片']), [[1, 3], [8, 9]])
+  assert.deepEqual(m.matchSpans('无匹配', ['', 'a']), [])
+})

@@ -256,9 +256,6 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
   grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr));
   gap: 20px 16px;
 }
-.fxlib.fxlib-v2 .fx-grid .fxc .fxc-preview-label[data-still] {
-  display: none;
-}
 /* 无封面占位：去掉 drawer-body.css 的斜线纹理（装饰性），保留浅底与「暂无预览 / 原因」文字，不画假封面 */
 .fxlib.fxlib-v2 .fx-grid .fxc-media-empty { background-image: none; }
 /* 搜索框与素材、参考片同宽；850px 以下仍按 page-chrome.css 占满一行 */
@@ -276,14 +273,14 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
 .fxlib.fxlib-v2 .fx-cmd .fx-meta { display: contents; }
 .fxlib.fxlib-v2 .fx-cmd .fx-kinds,
 .fxlib.fxlib-v2 .fx-cmd .fx-meta-scope {
-  order: 0; flex: 0 1 auto; max-width: 100%; display: inline-flex; align-items: center; gap: 0;
+  order: 0; flex: none; max-width: 100%; display: inline-flex; align-items: center; gap: 0;
   height: 30px; padding: 2px; margin: 0; border-radius: 8px; width: auto;
   background: var(--lib-well); box-shadow: inset 0 0 0 1px var(--line);
   overflow-x: auto; scrollbar-width: none;
 }
 .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind,
 .fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button {
-  display: inline-flex; align-items: center; gap: 0; height: 26px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 0; height: 26px; padding: 0 9px;
   border-radius: 6px; border-bottom: 0; background: transparent; color: var(--tx2);
   font-size: 12.5px; font-weight: 400; white-space: nowrap;
 }
@@ -326,7 +323,7 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
   .fxlib.fxlib-v2 .fx-cmd .fx-cmd-search { flex: 1 1 150px; max-width: none; }
   .fxlib.fxlib-v2 .fx-cmd .fx-cap { flex: none; }
   .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind,
-  .fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button { padding-inline: 8px; }
+  .fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button { padding-inline: 7px; }
 }
 /* 内容区：内边距与分区标题对齐原型（0 16 24 20；段标题宋体 15px + 数量 + 右侧蓝色「查看全部」） */
 .fxlib.fxlib-v2 .fx-content { padding: 14px var(--lib-inset) 24px; }
@@ -344,13 +341,13 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
 }
 .fxlib.fxlib-v2 .fx-group-head .fx-group-more:hover { background: transparent; color: var(--acc-fg, var(--acc)); }
 .fxlib.fxlib-v2 .fx-group-head .fx-group-more .ui-icon { width: 12px; height: 12px; flex: none; }
-.fxlib.fxlib-v2 .fx-grid { gap: 16px 12px; }
+.fxlib.fxlib-v2 .fx-grid { gap: 19px 14px; }
 /* 卡片：画面 16:9 圆角 8；副行贴画面（padding 6px 2px 0）；标题 12.5/500，副行 11px（原型 fxc-*） */
 .fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-media { border-radius: 11px; }
-.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-body.fxc-body { padding: 6px 2px 0; gap: 0; min-height: 0; }
-.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-title { font-size: 13px; font-weight: 550; line-height: 1.45; letter-spacing: 0; }
+.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-body.fxc-body { padding: 8px 2px 0; gap: 2px; min-height: 0; }
+.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-title { font-size: 13.5px; font-weight: 600; line-height: 1.45; letter-spacing: 0; }
 .fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-intent,
-.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-orig { font-size: 11px; line-height: 1.5; margin-top: 0; }
+.fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-orig { font-size: 11.5px; line-height: 1.5; margin-top: 0; color: var(--dim); }
 /* 收藏星：原型在画面左上 24×24，实心星为暖黄 #FFD66B；未收藏时只在悬停 / 聚焦显示 */
 .fxlib.fxlib-v2 .fx-grid .fxc .fxc-fav {
   top: 6px; left: 6px; right: auto; width: 24px; height: 24px;
@@ -358,3 +355,32 @@ html[data-theme='tactile'] .fxlib .fx-grid .fxc.fxc-poster[data-picked] .fxc-med
 }
 .fxlib.fxlib-v2 .fx-grid .fxc .fxc-fav[data-on] { color: #FFD66B; }
 .fxlib.fxlib-v2 .fx-grid .fxc .fxc-fav svg { width: 13px; height: 13px; }
+
+/* 动态预览与复杂度信息只占用现有画面和标题行。 */
+.fxlib.fxlib-v2 .fx-grid .fxc .fxc-hit { width: 100%; height: 100%; padding: 0; border: none; border-radius: 10px; background: transparent; }
+.fxlib.fxlib-v2 .fx-grid .fxc :is(.fxc-fav, .fxc-add) { padding: 0; }
+.fxc-title-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fxc-difficulty { display: inline-flex; gap: 2px; flex: none; margin-left: auto; }
+.fxc-difficulty i { width: 3px; height: 8px; border-radius: 1px; background: var(--line2); }
+.fxc-difficulty i[data-filled] { background: var(--dim); }
+.fxc-motion { position: absolute; z-index: 1; bottom: 7px; right: 7px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 5px; background: rgb(12 12 16 / .74); color: #fff; font-size: 11px; pointer-events: none; }
+.fxc-motion .ui-icon { width: 11px; height: 11px; }
+.fxc:has(video[data-ready]) .fxc-motion, .fxc:has(.silent-media-error) .fxc-motion { opacity: 0; }
+.fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button:focus-visible,
+.fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: -2px; }
+@media (max-width: 720px) {
+  .fxlib.fxlib-v2 .fx-cmd { gap: 7px 6px; padding-bottom: 10px; }
+  .fxlib.fxlib-v2 .fx-cmd :is(.fx-kinds, .fx-meta-scope) { flex: 1 1 100%; }
+  .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind, .fxlib.fxlib-v2 .fx-cmd .fx-meta-scope button { flex: 1 0 auto; justify-content: center; padding-inline: 5px; font-size: 12px; }
+  .fxlib.fxlib-v2 .fx-cmd .fx-cmd-search { flex-basis: 100%; }
+  .fxlib.fxlib-v2 .fx-cmd .fx-cap { margin-right: auto; order: 0; }
+  .fxlib.fxlib-v2 .fx-cmd .fx-spacer { display: none; }
+  .fxlib.fxlib-v2 .fx-cmd :is(.fm-menubtn.is-quiet, .pk-btn.pk-btn) { padding-inline: 5px; }
+  .fxlib.fxlib-v2 .fx-grid { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: 15px 10px; }
+  .fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-title { font-size: 13px; }
+  .fxlib.fxlib-v2 .fx-grid .fxc.fxc-poster .fxc-body.fxc-body { padding-top: 6px; }
+}
+@media (max-width: 355px) {
+  .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind { padding-inline: 3px; }
+  .fxlib.fxlib-v2 .fx-cmd .fx-kinds .fx-kind em { margin-left: 2px; font-size: 11px; }
+}

@@ -128,10 +128,12 @@ const TIMEDISP = ['timecode', 'seconds', 'frames'] as const
  */
 export function normalizeSettings(input: Partial<Settings>): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS, ...input }
+  if (s.theme !== 'light' && s.theme !== 'dark' && s.theme !== 'tactile') s.theme = DEFAULT_SETTINGS.theme
   if (s.startView !== 'home' && s.startView !== 'conversation') s.startView = DEFAULT_SETTINGS.startView
   if (!WALLPAPERS.includes(s.wallpaper)) s.wallpaper = DEFAULT_SETTINGS.wallpaper
   if (!SCOPES.includes(s.wallpaperScope)) s.wallpaperScope = DEFAULT_SETTINGS.wallpaperScope
   if (typeof s.wallpaperCustom !== 'string' || !s.wallpaperCustom.startsWith('data:image/')) s.wallpaperCustom = null
+  if (s.wallpaper === 'custom' && !s.wallpaperCustom) s.wallpaper = DEFAULT_SETTINGS.wallpaper
   s.wallpaperDim = Number.isFinite(s.wallpaperDim) ? Math.max(0, Math.min(100, Math.round(s.wallpaperDim))) : DEFAULT_SETTINGS.wallpaperDim
   if (!RATIOS.includes(s.aspectRatio)) s.aspectRatio = DEFAULT_SETTINGS.aspectRatio
   if (!FPS.includes(s.fps)) s.fps = DEFAULT_SETTINGS.fps
@@ -203,10 +205,11 @@ export function readBackup(raw: string): { settings: Settings; modelPrefs: unkno
   try { data = JSON.parse(raw) } catch { throw new Error('不是合法的 JSON 文件') }
   const d = data as Partial<SettingsBackup> | null
   if (!d || typeof d !== 'object' || d.app !== BACKUP_APP) throw new Error('不是 FengMotion 的设置备份文件')
-  if (typeof d.version !== 'number' || d.version > BACKUP_VERSION) {
+  if (typeof d.version !== 'number' || !Number.isInteger(d.version) || d.version < 1) throw new Error('备份版本无效')
+  if (d.version > BACKUP_VERSION) {
     throw new Error('备份版本比当前应用新，请升级应用后再导入')
   }
-  if (!d.settings || typeof d.settings !== 'object') throw new Error('备份里没有设置内容')
+  if (!d.settings || typeof d.settings !== 'object' || Array.isArray(d.settings)) throw new Error('备份里没有设置内容')
   const s = d.settings as Partial<Settings>
   const merged = normalizeSettings({
     ...s,
@@ -215,7 +218,7 @@ export function readBackup(raw: string): { settings: Settings; modelPrefs: unkno
   })
   return {
     settings: merged,
-    modelPrefs: d.modelPrefs && typeof d.modelPrefs === 'object' ? d.modelPrefs : null,
+    modelPrefs: d.modelPrefs && typeof d.modelPrefs === 'object' && !Array.isArray(d.modelPrefs) ? d.modelPrefs : null,
   }
 }
 

@@ -195,12 +195,17 @@
   display: block;
   transition: filter .2s ease;
 }
-.rf-poster:hover img { filter: brightness(1.05); }
+.rf-poster:hover img { filter: brightness(.8); }
+.rf-demo-tag { position: absolute; right: 6px; top: 6px; border-radius: 4px; padding: 2px 6px; background: rgb(18 18 22 / .75); color: #fff; font-size: 11px; }
+.rf-open-hint { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; border-radius: 9px; background: rgb(18 18 22 / .78); color: #fff; padding: 8px 12px; font-size: 12px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .16s; }
+.rf-open-hint .ui-icon { height: 15px; width: 15px; }
+.rf-poster:is(:hover, :focus-visible) .rf-open-hint { opacity: 1; }
+.rf-poster:is(:hover, :focus-visible) .rf-poster-ph { visibility: hidden; }
+.rf-poster:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 3px; }
 .rf-poster-ph {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex; gap: 6px; align-items: center; justify-content: center; flex-direction: column;
   color: #fff;
   font-size: 12px;
 }
@@ -393,6 +398,11 @@
 }
 .rf-none:hover { background: var(--hover); color: var(--tx); }
 
+.rf-readout { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 20px; font-size: 11.5px; color: var(--dim); }
+.rf-readout-time, .rf-match, .rf-readout-status { white-space: nowrap; }
+.rf-readout-time { color: var(--fg); font-variant-numeric: tabular-nums; font-weight: 550; }
+.rf-observation { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rf-match { font-weight: 550; color: var(--acc-fg, var(--acc)); }
 .rf-tags {
   display: flex;
   flex-wrap: wrap;
@@ -437,8 +447,12 @@
   .rf-film { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .rf-poster { width: 100%; max-height: 210px; }
   .rf-search { flex: 1 1 150px; }
-  .rf-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .rf-h h3 { max-width: 48%; }
+  .rf-h { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; }
+  .rf-state { grid-column: 2; grid-row: 1; }
+  .rf-meta { grid-row: 2; grid-column: 1 / -1; max-width: none; }
+  .rf-h h3 { max-width: none; }
+  .rf-d { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .rf-readout { gap: 7px; }
   .rf-tab { padding-inline: 6px; }
   .rf-page .fm-menubtn.rf-sel { padding-inline: 4px; gap: 3px; }
 }

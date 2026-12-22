@@ -4,7 +4,7 @@ import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { AssetName } from '@/features/assets/components/AssetName'
-import { assetUseBlock, assetFlag, assetFormatBadge, assetCardSpec, assetCardSpecNarrow, fullMeta, listSpec, licenseTone, mayHaveAlpha, reviewTone, type SortKey } from '@/features/assets/model/assetDisplay'
+import { SORT_LABEL, assetUseBlock, assetFlag, assetFormatBadge, assetCardSpec, assetCardSpecNarrow, fullMeta, listSpec, licenseTone, mayHaveAlpha, reviewTone, type SortKey } from '@/features/assets/model/assetDisplay'
 import {
   setAssetDragData,
   type PendingAsset,
@@ -93,7 +93,7 @@ function formatAssetDayLabel(ts: number): { key: string; label: string } {
   if (diffDays === 0) return { key: '今天', label: '今天' }
   if (diffDays === 1) return { key: '昨天', label: '昨天' }
   const weekdays = ['日', '一', '二', '三', '四', '五', '六']
-  if (diffDays < 7) {
+  if (diffDays > 1 && diffDays < 7) {
     const label = `${d.getMonth() + 1}月${d.getDate()}日 · 星期${weekdays[d.getDay()]}`
     return { key: label, label }
   }
@@ -113,7 +113,14 @@ function formatDurClock(sec: number): string {
   return `${m}:${ss}`
 }
 
-function groupAssetsByDay(items: MyAsset[]) {
+function groupAssets(items: MyAsset[], sortKey: SortKey) {
+  // 只有最近导入按日成组。按名称、大小、时长和最近使用排序时保留全库顺序。
+  if (sortKey !== 'recent') {
+    return [{ key: sortKey, label: SORT_LABEL[sortKey], items,
+      media: items.filter(item => item.mediaType !== 'audio'),
+      audio: items.filter(item => item.mediaType === 'audio'),
+    }]
+  }
   const groups: Array<{ key: string; label: string; items: MyAsset[]; media: MyAsset[]; audio: MyAsset[] }> = []
   const byKey = new Map<string, { key: string; label: string; items: MyAsset[]; media: MyAsset[]; audio: MyAsset[] }>()
   for (const item of items) {
@@ -387,6 +394,7 @@ const AssetMediaCard = memo(function AssetMediaCard({
           type="button"
           className="mya-star"
           data-on={isFav || undefined}
+          aria-pressed={isFav}
           aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
           title={isFav ? '取消收藏' : '收藏'}
           onClick={(e) => {
@@ -417,15 +425,18 @@ const AssetMediaCard = memo(function AssetMediaCard({
           </span>
         )}
         {a.demo && <span className="mya-demo">演示</span>}
-        {a.mediaType === 'video' && a.duration != null && (
-          <span className="mya-dur num">{formatDurClock(a.duration)}</span>
+        {a.mediaType === 'video' && (
+          <span className="mya-dur num">
+            <Icon name="play" />
+            {a.duration != null && Number.isFinite(a.duration) && a.duration > 0 ? formatDurClock(a.duration) : '视频'}
+          </span>
         )}
       </div>
       {/* 原型「图在框内、字在图外」：无边框圆角画面 + 下方两行干净信息 */}
       <div className="mya-card-body">
-        <div className="mya-card-name" title={a.name}>{a.name}</div>
+        <div className="mya-card-name" title={a.name}><AssetName name={a.name} /></div>
         <div className="mya-card-meta">
-          <span className="mya-card-spec">
+          <span className="mya-card-spec" title={assetCardSpec(a)}>
             {width != null && width < 205 ? assetCardSpecNarrow(a) : assetCardSpec(a)}
           </span>
           {a.refs.length > 0 && (
@@ -488,6 +499,7 @@ export function AssetCanvas({
     return () => ro.disconnect()
   }, [node, typeFilter, sortKey, viewMode, visible.length])
 
+  const groups = useMemo(() => viewMode === 'grid' ? groupAssets(visible, sortKey) : [], [visible, sortKey, viewMode])
   const latestRef = useRef({ addToPending, openDetail, selected, setHoveredVideo, toggleFav, toggleSelect })
   useLayoutEffect(() => {
     latestRef.current = { addToPending, openDetail, selected, setHoveredVideo, toggleFav, toggleSelect }
@@ -601,11 +613,16 @@ export function AssetCanvas({
           )
         ) : viewMode === 'grid' ? (
           <div className="mya-days" ref={daysRef} key={`${node}|${typeFilter}|${sortKey}`}>
-            {groupAssetsByDay(visible).map((group) => (
+            {groups.map((group) => (
               <section key={group.key} className="mya-day-group" aria-label={group.label}>
                 <header className="mya-day-head">
                   <h3>{group.label}</h3>
-                  <em className="num">{group.media.length + group.audio.length}</em>
+                  <em className="num">{group.items.length}</em>
+                  {sortKey === 'recent' && (group.key === '今天' || group.key === '昨天') && (
+                    <span className="mya-day-date">
+                      {new Date(group.items[0].createdAt).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}
+                    </span>
+                  )}
                 </header>
                 {group.items.length > 0 && (
                   gridW > 0 ? (
@@ -692,7 +709,8 @@ export function AssetCanvas({
                               type="button"
                               className="mya-row-actbtn"
                               data-on={isFav || undefined}
-                              aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
+                              aria-pressed={isFav}
+          aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
                               title={isFav ? '取消收藏' : '收藏'}
                               onClick={() => toggleFav(a)}
                             >
@@ -834,7 +852,8 @@ export function AssetCanvas({
                       className="mya-row-actbtn"
                       data-on={isFav || undefined}
                       title={isFav ? '取消收藏' : '收藏'}
-                      aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
+                      aria-pressed={isFav}
+          aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
                       onClick={() => toggleFav(a)}
                     >
                       <Icon name="star" />

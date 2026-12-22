@@ -28,6 +28,21 @@ export const ARTIFACT_STATUS_LABEL: Record<string, string> = {
   confirmed: '已确认',
 }
 
+export function reviewProgress(params: Record<string, unknown>) {
+  const checks = (params.checks as Record<string, boolean> | undefined) ?? {}
+  const custom = Array.isArray(params.customChecklist) ? params.customChecklist.map(String).filter(Boolean) : []
+  const allQuestions = Array.from(new Set([...custom, ...QUALITY_QUESTIONS]))
+  const doneCount = allQuestions.filter((question) => checks[question] === true).length
+  return { checks, allQuestions, doneCount }
+}
+
+export function creationModeLabel(mode: unknown) {
+  if (mode === 'production') return '正式'
+  if (mode === 'prototype') return '原型'
+  if (mode === 'demo') return '演示'
+  return mode == null || mode === 'sketch' ? '草稿' : ''
+}
+
 export function pfSummary(defType: string, p: Record<string, unknown>): string {
   switch (defType) {
     case 'prompt':
@@ -44,11 +59,10 @@ export function pfSummary(defType: string, p: Record<string, unknown>): string {
     case 'create':
       return `${String(p.mode ?? 'sketch')} · ${String(p.resolution ?? '1080p')}`
     case 'review': {
-      const checks = (p.checks as Record<string, boolean> | undefined) ?? {}
+      const { checks, allQuestions, doneCount } = reviewProgress(p)
       if (checks.done && !checks.rework) return '审片通过'
       if (checks.rework && !checks.done) return '需要修改 · 待返工'
-      const done = QUALITY_QUESTIONS.filter((q) => checks[q]).length
-      return `质量要求已确认 ${done}/${QUALITY_QUESTIONS.length}`
+      return `质量要求已确认 ${doneCount}/${allQuestions.length}`
     }
     case 'delivery':
       return String(p.notes ?? '').trim() ? String(p.notes).trim().slice(0, 42) : '等待审片通过后输出'

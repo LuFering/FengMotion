@@ -214,7 +214,9 @@
 
 /* ── 2. Centerpiece: Live Architectural Blueprint Stage ──────── */
 .wfh-stage {
+  container: blueprint / inline-size;
   position: relative;
+  box-shadow: var(--fm-shadow-card);
   border-radius: 14px;
   border: 1px solid var(--line);
   background: var(--wfh-stage-bg);
@@ -224,12 +226,12 @@
 
 .wfh-stage-canvas {
   position: relative;
-  height: 268px;
+  min-height: clamp(256px, 30cqw, 342px);
   border-radius: 13px 13px 0 0;
   background-color: var(--wfh-stage-bg);
   background-image: radial-gradient(circle, var(--wfh-dot) 1px, transparent 1px);
   background-size: 18px 18px;
-  background-position: 9px 9px;
+  background-position: center;
   cursor: pointer;
   overflow: hidden;
   user-select: none;
@@ -277,11 +279,11 @@
 
 .wfh-stage-visual {
   width: 100%;
-  height: 100%;
+  min-height: inherit;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px 28px 16px;
+  padding: 48px 20px 34px;
   animation: wfhFadeIn 190ms var(--eo);
 }
 @keyframes wfhFadeIn {
@@ -291,8 +293,8 @@
 
 .wfh-bp-svg {
   width: 100%;
-  max-width: 720px;
-  height: 196px;
+  max-width: 890px;
+  height: clamp(184px, 23cqw, 248px);
   overflow: visible;
 }
 
@@ -323,6 +325,10 @@
   fill: var(--wfh-node-bg);
   stroke: var(--wfh-node-border);
   stroke-width: 1.15;
+  filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--tx) 8%, transparent));
+}
+html[data-theme='tactile'] .wfh-bp-node {
+  filter: drop-shadow(1.5px 1.5px 0 var(--line2));
 }
 .wfh-bp-node.is-focus {
   stroke: var(--wfh-wire-active);
@@ -335,10 +341,61 @@
 .wfh-bp-node.is-dashed {
   stroke-dasharray: 3.5 3.5;
 }
-.wfh-bp-stage-col {
-  fill: color-mix(in srgb, var(--panel2) 64%, transparent);
-  stroke: var(--line);
-  stroke-width: 1;
+/* 真实阶段编号、确认点及首个产物。窄窗用两列保留字级。 */
+.wfh-stages, .wfh-compact-nodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(178px, 100%), 1fr));
+  gap: 12px;
+  width: min(100%, 890px);
+}
+.wfh-phase, .wfh-compact-nodes > span {
+  min-width: 0;
+  background: var(--wfh-node-bg);
+  border: 1px solid var(--wfh-node-border);
+  box-shadow: var(--fm-shadow-card);
+  border-radius: 12px;
+  color: var(--tx);
+}
+.wfh-phase { padding: 10px 14px 12px; }
+.wfh-phase strong, .wfh-phase-items, .wfh-compact-nodes b {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wfh-phase strong { margin: 6px 0 2px; font-size: 13px; font-weight: 580; }
+.wfh-phase-items { color: var(--tx2); font-size: 11px; }
+.wfh-phase-meta, .wfh-compact-nodes i {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font: 500 11px/16px var(--font-mono);
+  color: var(--tx3);
+}
+.wfh-phase-gates { display: flex; align-items: center; gap: 6px; color: var(--tx2); }
+.wfh-phase-gates::before { content: ''; width: 7px; height: 7px; border: 1px solid currentColor; transform: rotate(45deg); }
+.wfh-compact-nodes:not([data-expanded]) { display: none; }
+.wfh-compact-nodes[data-expanded] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wfh-compact-nodes > span { display: flex; align-items: center; gap: 8px; padding: 10px; font-size: 12px; }
+.wfh-compact-nodes b { font-weight: 540; }
+@container blueprint (max-width: 796px) {
+  .wfh-stages { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .wfh-phase { padding: 10px; }
+}
+@container blueprint (max-width: 650px) {
+  .wfh-bp-svg { display: none; }
+  .wfh-compact-nodes:not([data-expanded]) { display: grid; }
+  .wfh-compact-nodes[data-expanded] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wfh-stage-visual { padding: 54px 14px 22px; }
+  .wfh-stages, .wfh-compact-nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .wfh-compact-nodes > span:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .wfh-stage-canvas { min-height: 196px; }
+  .wfh-stage-enter-hint { display: none; }
+  .wfh-stage-visual:has(+ .wfh-stage-poster) { padding-bottom: 98px; }
+}
+@container blueprint (min-width: 651px) {
+  .wfh-stage-visual:has(+ .wfh-stage-poster) { padding-bottom: 92px; }
 }
 .wfh-bp-screen {
   fill: var(--wfh-screen);
@@ -362,12 +419,12 @@
 .wfh-bp-mono {
   fill: var(--tx3);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10.5px;
 }
 .wfh-bp-sub {
   fill: var(--tx3);
   font-family: var(--font-sans);
-  font-size: 9.5px;
+  font-size: 10.5px;
 }
 .wfh-bp-port[data-port='1'] { fill: var(--wfh-port-1); }
 .wfh-bp-port[data-port='2'] { fill: var(--wfh-port-2); }
@@ -479,7 +536,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  padding: 14px 18px 15px;
+  padding: 18px 22px;
   border-top: 1px solid var(--line);
   background: var(--panel);
   border-radius: 0 0 13px 13px;
@@ -492,7 +549,7 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  margin-bottom: 3px;
+  margin-bottom: 6px;
   flex-wrap: wrap;
 }
 .wfh-stage-title {
@@ -515,12 +572,14 @@
 }
 .wfh-stage-desc {
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.65;
   color: var(--tx2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .wfh-stage-desc[data-empty] { color: var(--tx3); }
 
@@ -641,7 +700,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 11px 13px;
+  padding: 14px;
   border-radius: 11px;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -669,8 +728,8 @@
 }
 
 .wfh-cart-glyph {
-  width: 40px;
-  height: 30px;
+  width: 46px;
+  height: 38px;
   border-radius: 7px;
   background: var(--panel2);
   border: 1px solid var(--line);
@@ -936,17 +995,15 @@ html[data-theme='tactile'] .wfl.wfl .wf-new :is(.wf-primary, .wf-secondary, .wf-
 }
 @media (max-width: 960px) {
   .wf-library.wfh { padding: 20px 20px 28px; padding-left: max(20px, var(--hm-edge-inset, 0px)); }
-  .wfh-stage-canvas { height: 236px; }
 }
 @media (max-width: 680px) {
   .wf-library.wfh { padding: 16px 14px 24px; padding-left: max(14px, var(--hm-edge-inset, 0px)); }
   .wfh-head { flex-wrap: wrap; gap: 12px; }
-  .wfh-head-actions { max-width: 100%; }
-  .wfh-search[data-open] { flex: 1; width: auto; }
-  .wfh-stage-canvas { height: 210px; }
+  .wfh-head-actions { width: 100%; }
+  .wfh-search[data-open] { flex: 1; width: auto; min-width: 90px; }
   .wfh-stage-caption { flex-direction: column; align-items: flex-start; gap: 12px; }
   .wfh-stage-meta { width: 100%; }
-  .wfh-stage-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
+  .wfh-stage-title-row { gap: 4px 10px; }
   .wfh-stage-acts { width: 100%; justify-content: flex-end; }
   .wfh-stage-confirm { flex-direction: column; align-items: flex-start; }
   .wfh-cart-grid,

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { formatClock } from '@/shared/lib/time'
@@ -13,7 +13,7 @@ const RANGE_OPTIONS: { value: ChronicleRange; label: string }[] = [
 ]
 
 function formatCellDetail(cell: HeatmapCell): string {
-  if (cell.count === 0) return `${cell.dayLabel} · 静默无制作提交`
+  if (cell.count === 0) return `${cell.dayLabel} · 无制作记录`
   const names = cell.projects
     .slice(0, 2)
     .map((entry) => `《${entry.project.name}》`)
@@ -40,6 +40,7 @@ export function StudioChronicleBoard({
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
   const [pinnedKey, setPinnedKey] = useState<string | null>(null)
 
+  const matrixRef = useRef<HTMLDivElement>(null)
   const allCells = summary.weeks.flat()
   const [cursor, setCursor] = useState<string | null>(null)
   const tabStop = allCells.find(cell => cell.key === cursor && !cell.isFuture)
@@ -98,7 +99,7 @@ export function StudioChronicleBoard({
             type="button"
             className="pj-seg-btn"
             aria-pressed={tab === 'breakdown'}
-            onClick={() => setTab('breakdown')}
+            onClick={() => { setTab('breakdown'); setPinnedKey(null); setHoveredKey(null) }}
           >
             画幅与阶段
           </button>
@@ -139,7 +140,7 @@ export function StudioChronicleBoard({
           </strong>
         </div>
         <div className="pj-metric" role="listitem">
-          <span className="pj-metric-label">累计成片</span>
+          <span className="pj-metric-label">项目总时长</span>
           <strong className="pj-metric-val">
             <span>{summary.totalDurationSeconds > 0 ? formatClock(summary.totalDurationSeconds) : '—'}</span>
           </strong>
@@ -158,6 +159,16 @@ export function StudioChronicleBoard({
         <div className="pj-instrument-main">
           {tab === 'matrix' ? (
             <div className="pj-matrix-wrap">
+              <div className="pj-matrix-head">
+                <span>近 16 周</span>
+                <div className="pj-legend" aria-hidden="true">
+                  <span>少</span>
+                  {[0, 1, 2, 3].map(level => <i key={level} className="pj-legend-cell" data-lv={level} />)}
+                  <span>多</span>
+                  <i className="pj-legend-cell" data-lv="4" />
+                  <span>出片</span>
+                </div>
+              </div>
               <div className="pj-matrix-body">
                 <div className="pj-weekdays" aria-hidden="true">
                   <span>一</span>
@@ -170,13 +181,14 @@ export function StudioChronicleBoard({
                 </div>
                 <div
                   className="pj-matrix-grid"
-                  role="grid"
+                  ref={matrixRef}
+                  role="group"
                   aria-label="近 16 周创作热力光场"
                   onKeyDown={navigateDates}
                   onMouseLeave={() => setHoveredKey(null)}
                 >
                   {summary.weeks.map((week, colIdx) => (
-                    <div key={colIdx} className="pj-matrix-col" role="row">
+                    <div key={colIdx} className="pj-matrix-col">
                       {week.map((cell) => {
                         const isPinned = pinnedKey === cell.key
                         return (
@@ -192,6 +204,7 @@ export function StudioChronicleBoard({
                             data-pinned={isPinned || undefined}
                             disabled={cell.isFuture}
                             tabIndex={cell === tabStop ? 0 : -1}
+                            aria-current={cell.isToday ? 'date' : undefined}
                             aria-label={formatCellDetail(cell)}
                             aria-pressed={isPinned}
                             onMouseEnter={() => setHoveredKey(cell.key)}
@@ -209,19 +222,10 @@ export function StudioChronicleBoard({
               <div className="pj-matrix-meta">
                 <div className="pj-months" aria-hidden="true">
                   {summary.monthMarks.map((mark) => (
-                    <span key={`${mark.col}-${mark.label}`} style={{ gridColumnStart: mark.col + 1 }}>
+                    <span key={`${mark.col}-${mark.label}`} data-end={mark.col === summary.weeks.length - 1 || undefined} style={{ gridColumnStart: mark.col + 1 }}>
                       {mark.label}
                     </span>
                   ))}
-                </div>
-                <div className="pj-legend" aria-hidden="true">
-                  <span>静默</span>
-                  <i className="pj-legend-cell" data-lv="0" />
-                  <i className="pj-legend-cell" data-lv="1" />
-                  <i className="pj-legend-cell" data-lv="2" />
-                  <i className="pj-legend-cell" data-lv="3" />
-                  <i className="pj-legend-cell" data-lv="4" />
-                  <span>出片</span>
                 </div>
               </div>
             </div>
@@ -262,16 +266,17 @@ export function StudioChronicleBoard({
                 <div className="pj-ratio-chips">
                   <span className="pj-ratio-chip">
                     <i className="pj-ratio-frame pj-ratio-frame--wide" aria-hidden="true" />
-                    16:9 横屏 · {aspects.widescreen}
+                    横屏 · {aspects.widescreen}
                   </span>
                   <span className="pj-ratio-chip">
                     <i className="pj-ratio-frame pj-ratio-frame--tall" aria-hidden="true" />
-                    9:16 竖屏 · {aspects.portrait}
+                    竖屏 · {aspects.portrait}
                   </span>
                   <span className="pj-ratio-chip">
                     <i className="pj-ratio-frame pj-ratio-frame--sq" aria-hidden="true" />
-                    1:1 方形 · {aspects.square}
+                    方形 · {aspects.square}
                   </span>
+                  {aspects.unknown > 0 && <span className="pj-ratio-chip">待确认 · {aspects.unknown}</span>}
                 </div>
               </div>
             </div>
@@ -282,7 +287,7 @@ export function StudioChronicleBoard({
         <div className="pj-circadian" aria-label="24 小时片场生物钟">
           <div className="pj-circadian-head">
             <span>片场生物钟</span>
-            <span className="pj-mono-dim">24h 节律</span>
+            <span className="pj-mono-dim">近 {range} 天</span>
           </div>
 
           <div className="pj-clock-bars" aria-hidden="true">
@@ -326,33 +331,43 @@ export function StudioChronicleBoard({
         </div>
       </div>
 
-      {/* 底部互动栏：悬停/锁定日期直达作品，默认显示真实帧数尺度注脚 */}
-      <div className="pj-board-foot">
-        <span className="pj-foot-copy">{activeCell ? formatCellDetail(activeCell) : summary.scaleFootnote}</span>
-
-        {pinnedCell && pinnedCell.projects.length > 0 ? (
-          <div className="pj-pin-links">
-            {pinnedCell.projects.slice(0, 2).map((entry) => (
-              <Button
-                key={entry.project.id}
-                variant="outline"
-                size="xs"
-                className="pj-pin-btn"
-                onClick={() => onOpenProject(entry.project.id)}
-              >
-                <span>打开《{entry.project.name}》</span>
-                <UiIcon icon={SemIcons.forward} size="xs" />
-              </Button>
-            ))}
+      <div className="pj-board-foot" data-pinned={pinnedCell ? true : undefined}>
+        <span className="pj-foot-copy">
+          {pinnedCell ? <><UiIcon icon={SemIcons.pin} size="xs" />{pinnedCell.dayLabel} · {pinnedCell.count} 轮制作 · {pinnedCell.projects.length} 部作品</>
+            : activeCell ? formatCellDetail(activeCell) : tab === 'matrix' ? summary.scaleFootnote : '画幅和阶段统计包括全部项目'}
+        </span>
+        {pinnedCell ? (
+          <>
             <Button
               variant="ghost"
               size="icon-xs"
               aria-label="取消日期选中"
-              onClick={() => setPinnedKey(null)}
+              onClick={() => {
+                setPinnedKey(null)
+                matrixRef.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus()
+              }}
             >
               <UiIcon icon={SemIcons.close} size="xs" />
             </Button>
-          </div>
+            {pinnedCell.projects.length > 0 && (
+              <div className="pj-pin-links">
+                {pinnedCell.projects.map((entry) => (
+                  <Button
+                    key={entry.project.id}
+                    variant="outline"
+                    size="xs"
+                    className="pj-pin-btn"
+                    title={entry.project.name}
+                    onClick={() => onOpenProject(entry.project.id)}
+                  >
+                    <span>{entry.project.name}</span>
+                    <small>{entry.count} 轮{entry.rendered && ' · 出片'}</small>
+                    <UiIcon icon={SemIcons.forward} size="xs" />
+                  </Button>
+                ))}
+              </div>
+            )}
+          </>
         ) : (
           <span className="pj-foot-note">
             {summary.partialHistory ? '部分项目历史未完整读取' : '仅统计本机制作记录'}

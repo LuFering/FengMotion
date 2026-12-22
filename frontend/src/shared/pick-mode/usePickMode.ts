@@ -95,7 +95,9 @@ export function usePickMode(): PickMode {
   useEffect(() => {
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') exit()
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (e.target instanceof Element && e.target.closest('[role=dialog], [role=menu], [role=listbox]')) return
+      exit()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

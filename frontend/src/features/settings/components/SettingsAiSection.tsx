@@ -91,13 +91,12 @@ export function SettingsAiSection({ connectedHarnesses, modelsFor, onChange, pen
           const on = h.id === settings.harness
           /* 模型按钮如实显示：已保存模型不在引擎实际清单里时标出来，不静默改写设置（settings-ui 契约 §2） */
           const list = modelsFor(h.id).models
-          const cur = on ? list.find((m) => m.id === settings.model) : undefined
-          const stale = on && !cur && !!settings.model && list.length > 0
+          const curModel = on ? list.find((m) => m.id === settings.model) : undefined
+          const stale = on && !curModel && !!settings.model && list.length > 0
           /* 不在清单时按钮只显示模型名，原因单独一行写全（不挤进按钮被截断） */
-          const pickLabel = cur?.label ?? (stale ? settings.model : '选择模型')
+          const pickLabel = curModel?.label ?? (stale ? settings.model : list.length ? '选择模型' : '暂无可选模型')
           return (
             <div key={h.id} className="set-hcard" data-on={on || undefined} title={stateOf(h.id).note ?? undefined}>
-              {/* logo 占满卡片左侧整列（不再是一行里的小方块） */}
               <span className="set-hcard-side" style={{ '--h-color': h.color } as React.CSSProperties}>
                 <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
               </span>
@@ -112,7 +111,7 @@ export function SettingsAiSection({ connectedHarnesses, modelsFor, onChange, pen
                   <Popover modal open={pickOpen === h.id}
                            onOpenChange={(o) => setPickOpen(o ? h.id : null)}>
                     <PopoverTrigger asChild>
-                      <button type="button" className="set-agent-pick"
+                      <Button variant="ghost" type="button" className="set-agent-pick" disabled={!list.length} title={pickLabel}
                               data-stale={stale || undefined}
                               aria-label={`${h.name} 的模型：${pickLabel}${stale ? '（不在当前模型列表中）' : ''}`}
                               aria-describedby={stale ? `set-stale-${h.id}` : undefined}>
@@ -121,17 +120,34 @@ export function SettingsAiSection({ connectedHarnesses, modelsFor, onChange, pen
                         </span>
                         <span className="v">{pickLabel}</span>
                         <Icon name="chevron-down" className="ui-icon set-agent-pick-chev" />
-                      </button>
+                      </Button>
                     </PopoverTrigger>
-                    <PopoverContent className="set-pick" align="start" sideOffset={6}>
-                      <div className="set-pick-head">模型</div>
+                    <PopoverContent className="set-pick" align="start" sideOffset={6} collisionPadding={12}
+                                    aria-label={h.name + ' 的模型'}
+                                    onOpenAutoFocus={(event) => {
+                                      const el = event.target as HTMLElement
+                                      const option = el.querySelector<HTMLElement>('[aria-selected="true"]') ?? el.querySelector<HTMLElement>('[role="option"]')
+                                      if (option) { event.preventDefault(); option.focus() }
+                                    }}>
+                      <div className="set-pick-head">模型 <span className="num">{list.length}</span></div>
                       {/* 已保存模型不在清单：菜单打开会盖住卡片下的原因行，菜单里也要说一句 */}
                       {stale && <p className="set-pick-note">已保存的 {settings.model} 不在列表中，请重新选择</p>}
                       <div className="set-pick-list" role="listbox" aria-label={`${h.name} 的模型`}>
-                        {modelsFor(h.id).models.map((m) => {
+                        {list.map((m) => {
                           const cur = on && settings.model === m.id
                           return (
-                            <button key={m.id} type="button" role="option" aria-selected={cur}
+                            <Button key={m.id} type="button" variant="ghost" role="option" aria-selected={cur}
+                                    tabIndex={cur || (!curModel && m === list[0]) ? 0 : -1}
+                                    onKeyDown={(event) => {
+                                      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+                                      event.preventDefault()
+                                      const items = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])
+                                      const pos = items.indexOf(event.currentTarget)
+                                      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+                                        : (pos + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+                                      items[next]?.focus({ preventScroll: true })
+                                      items[next]?.scrollIntoView({ block: 'nearest' })
+                                    }}
                                     className="set-pick-item" data-on={cur || undefined}
                                     onClick={() => {
                                       setHarnessSelection({ harness: h.id, model: m.id, reasoningEffort: undefined })
@@ -141,16 +157,16 @@ export function SettingsAiSection({ connectedHarnesses, modelsFor, onChange, pen
                               <span className="set-pick-item-ic" style={{ '--h-color': h.color } as React.CSSProperties}>
                                 <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
                               </span>
-                              <span className="set-pick-item-v">{m.label}</span>
+                              <span className="set-pick-item-v">{m.label}{m.id !== m.label && <small>{m.id}</small>}</span>
                               {cur && <Icon name="check" className="ui-icon set-pick-item-ck" />}
-                            </button>
+                            </Button>
                           )
                         })}
                       </div>
                     </PopoverContent>
                   </Popover>
                   {/* 「默认」是状态（实心浅底 + 勾），「设为默认」是动作（文字按钮，悬停才出边框），两者不能长得一样 */}
-                  {on ? <span className="set-default-engine" data-current><UiIcon icon={SemIcons.check} size="xs" />默认</span> : <button type="button" className="set-default-engine" aria-label={`将 ${h.name} 设为默认引擎`} onClick={() => pickHarness(h.id)}>设为默认</button>}
+                  {on ? <span className="set-default-engine" data-current><UiIcon icon={SemIcons.check} size="xs" />默认</span> : <Button variant="ghost" type="button" className="set-default-engine" disabled={!list.length} aria-label={`将 ${h.name} 设为默认引擎`} onClick={() => pickHarness(h.id)}>设为默认</Button>}
                 </div>
                 {stale && <p id={`set-stale-${h.id}`} className="set-hcard-stale">已保存的模型 {settings.model} 不在当前引擎的模型列表中，请重新选择。</p>}
               </div>

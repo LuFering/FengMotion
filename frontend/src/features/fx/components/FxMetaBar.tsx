@@ -1,3 +1,4 @@
+import { Button } from '@/shared/ui/button'
 import type * as React from 'react'
 import { SearchField } from '@/shared/components/SearchField'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -79,10 +80,10 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
     <div className="fx-meta">
       <nav className="fx-meta-scope" aria-label="范围">
         {SCOPES.map((s) => (
-          <button key={s.id} type="button" data-on={scope === s.id ? '' : undefined} aria-pressed={scope === s.id} onClick={() => setScope(s.id)}>
+          <Button key={s.id} variant="ghost" size="sm" type="button" data-on={scope === s.id ? '' : undefined} aria-pressed={scope === s.id} onClick={() => setScope(s.id)}>
             {/* 「全部」的数字和类型页签的「全部」是同一个数：页签在时不重复写，页签收起时写在这里 */}
             {s.label}{(s.id !== 'all' || showAllCount) && <em className="num">{countsUnknown ? '—' : s.count}</em>}
-          </button>
+          </Button>
         ))}
       </nav>
       <div className="fx-cmd-search">
@@ -248,7 +249,7 @@ export function FxMetaBar({ SCOPES, activeCount, cat, clearFilters, counts, exec
       <span className="fx-spacer" />
       {(query.trim() || activeCount > 0) && <span className="fx-result-summary" role="status">找到 {visible.length} 项技法</span>}
 
-      <span className="fx-cap" title="本机可执行状态只认服务端 executionStatus = available"><span className="dot" aria-hidden="true" />未接入执行适配器</span>
+      <span className="fx-cap" title="可预览并添加到待发送，当前未接入执行适配器"><span className="dot" aria-hidden="true" />仅供参考</span>
       <MenuSelect
         label=""
         quiet

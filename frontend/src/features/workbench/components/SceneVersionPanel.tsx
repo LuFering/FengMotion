@@ -1,3 +1,4 @@
+import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
@@ -111,18 +112,18 @@ export function SceneVersionPanel({
   const lastRestored = versions.lastRestored
   const currentVersion = scene?.initialized ? scene.version : (items[0]?.version ?? 0)
 
+  const currentItem = items.find((it) => it.version === currentVersion)
+  const playable = items.filter((it) => it.artifactPath)
+  const selected = compareSelection.filter((version) => playable.some((it) => it.version === version))
+
   const toggleCompare = (v: number) => {
-    setCompareSelection((prev) => {
-      if (prev.includes(v)) return prev.filter((id) => id !== v)
-      if (prev.length >= 2) return [prev[1], v]
-      return [...prev, v]
-    })
+    setCompareSelection(selected.includes(v) ? selected.filter((id) => id !== v) : [...selected.slice(-1), v])
   }
 
   const handleStartCompare = () => {
-    if (compareSelection.length !== 2 || !onCompare) return
-    const v1 = items.find((i) => i.version === compareSelection[0])
-    const v2 = items.find((i) => i.version === compareSelection[1])
+    if (selected.length !== 2 || !onCompare) return
+    const v1 = items.find((i) => i.version === selected[0])
+    const v2 = items.find((i) => i.version === selected[1])
     if (v1?.artifactPath && v2?.artifactPath) {
       onCompare(versionVisual(projectId, v1), versionVisual(projectId, v2))
     }
@@ -132,10 +133,11 @@ export function SceneVersionPanel({
     <div className="fw-scroll wb-version-history" ref={scrollRef} role="tabpanel" aria-label="版本">
       {items.length > 0 && <div className="wb-history-heading">
         <span>{items.length} 个版本</span>
-        {compareSelection.length === 1 && <span role="status">再选一版进行对比</span>}
-        {compareSelection.length === 2 && onCompare && (
-          <Button size="sm" type="button" onClick={handleStartCompare}>
-            <UiIcon icon={SemIcons.swap} size="xs" />对比 v{compareSelection[0]} 与 v{compareSelection[1]}
+        {selected.length === 0 && onCompare && playable.length > 1 && <span>勾选两版对比</span>}
+        {selected.length === 1 && <span role="status">再选一版进行对比</span>}
+        {selected.length === 2 && onCompare && (
+          <Button size="xs" type="button" onClick={handleStartCompare}>
+            <UiIcon icon={SemIcons.swap} size="xs" />对比 v{selected[0]} 与 v{selected[1]}
           </Button>
         )}
       </div>}
@@ -177,48 +179,47 @@ export function SceneVersionPanel({
         </p>
       )}
       {loadError && !loading && (
-        <NoticeBanner tone="error" role="alert" title="版本历史读取失败" body={loadError} />
+        <NoticeBanner tone="error" role="alert" title="版本历史读取失败" body={loadError}
+          action={{ label: '重试', icon: 'refresh', onClick: () => void versions.refresh() }} />
       )}
 
       {!loading && !loadError && items.length === 0 && (
-        <div className="wb-history-empty">
-          <strong>暂无历史版本</strong>
-          <p>第一版成片生成后，可以在这里回看视频、对比不同版本。</p>
-        </div>
+        <EmptyState icon="layers" title="暂无历史版本" body="生成第一版后，可在这里回看成片、对比改动。" />
       )}
 
-      <div className="flex flex-col gap-1 mt-2">
+      <div className="wb-version-list">
         {items.map((item) => {
           const isCurrent = item.version === currentVersion
           const isViewing = viewedVersion !== undefined ? item.version === viewedVersion : isCurrent
-          const isSelectedForCompare = compareSelection.includes(item.version)
+          const isSelectedForCompare = selected.includes(item.version)
           const isConfirming = confirming === item.version
           const sourceProject = 'kind' in item.film && item.film.kind === 'project-render'
           const canRestore = !sourceProject || ('sourceSnapshot' in item.film && !!item.film.sourceSnapshot)
-          const currentItem = items.find((it) => it.version === currentVersion)
           const canCompareWithCurrent = !isCurrent && !!item.artifactPath && !!currentItem?.artifactPath
           const title = cleanCreativeTitle(item.editSummary, item.prompt, item.version)
 
           return (
             <div key={item.version} className="wb-version-row" data-viewing={isViewing || undefined} data-selected={isSelectedForCompare || undefined}>
               <div className="wb-version-line">
-                <Button type="button" variant="ghost" className="wb-version-preview" disabled={!item.artifactPath || !onView}
-                        aria-current={isViewing || undefined} title={item.artifactPath ? title : '此版本没有可播放的成片'}
-                        onClick={() => onView?.(versionVisual(projectId, item))}>
+                <span className="wb-version-meta">
                   <span className="wb-version-index">v{item.version}</span>
-                  <span className="wb-version-description">
-                    <strong>{title}</strong>
-                    <span><time dateTime={item.createdAt}>{when(item.createdAt)}</time>
-                      {isCurrent ? ' · 当前版本' : isViewing ? ' · 正在查看' : ''}
-                      {item.source === 'restore' && item.fromVersion && ` · 恢复自 v${item.fromVersion}`}
-                    </span>
+                  {isCurrent ? '当前版本' : isViewing ? '正在查看' : null}
+                </span>
+                <Button type="button" variant="ghost" className="wb-version-preview" disabled={!item.artifactPath || !onView}
+                        aria-label={`v${item.version} ${title}`} aria-current={isViewing || undefined} title={item.artifactPath ? title : '此版本没有可播放的成片'}
+                        onClick={() => onView?.(versionVisual(projectId, item))}>
+                  <strong>{title}</strong>
+                  <span className="wb-version-info">
+                    {item.createdAt && <time dateTime={item.createdAt}>{when(item.createdAt)}</time>}
+                    {item.source === 'restore' && item.fromVersion && <span>恢复自 v{item.fromVersion}</span>}
+                    {!item.artifactPath && <span>暂无成片</span>}
                   </span>
                 </Button>
                 <div className="wb-version-actions">
-                  {onCompare && item.artifactPath && items.length > 1 && (
+                  {onCompare && item.artifactPath && playable.length > 1 && (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <button
+                        <Button variant="ghost" size="icon-sm"
                           type="button"
                           className={`p-1 rounded transition-colors ${
                             isSelectedForCompare ? 'text-[var(--acc-tx)]' : 'text-[var(--tx3)] hover:text-[var(--tx)]'
@@ -228,10 +229,10 @@ export function SceneVersionPanel({
                             toggleCompare(item.version)
                           }}
                           aria-pressed={isSelectedForCompare}
-                          aria-label={isSelectedForCompare ? '取消对比' : '勾选对比'}
+                          aria-label={`${isSelectedForCompare ? '取消对比' : '勾选对比'} v${item.version}`}
                         >
                           <UiIcon icon={isSelectedForCompare ? SemIcons.checkSquare : SemIcons.square} size="xs" />
-                        </button>
+                        </Button>
                       </TooltipTrigger>
                       <TooltipContent side="top">
                         {isSelectedForCompare ? '已选为对比基准，点击取消' : '勾选此版加入两版对比'}
@@ -242,17 +243,17 @@ export function SceneVersionPanel({
                   {canCompareWithCurrent && onCompare && currentItem && (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <button
+                        <Button variant="ghost" size="icon-sm"
                           type="button"
                           className="p-1 rounded text-[var(--tx3)] hover:text-[var(--acc-tx)] transition-colors"
                           onClick={(e) => {
                             e.stopPropagation()
                             onCompare(versionVisual(projectId, item), versionVisual(projectId, currentItem))
                           }}
-                          aria-label="与当前版本对比"
+                          aria-label={`v${item.version} 与当前版本对比`}
                         >
                           <UiIcon icon={SemIcons.swap} size="xs" />
-                        </button>
+                        </Button>
                       </TooltipTrigger>
                       <TooltipContent side="top">
                         与当前版本 (v{currentItem.version}) 对比
@@ -263,14 +264,14 @@ export function SceneVersionPanel({
                   {!isCurrent && canRestore && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <button
+                        <Button variant="ghost" size="icon-sm"
                           type="button"
                           className="p-1 rounded text-[var(--tx3)] hover:text-[var(--tx)] transition-colors"
-                          aria-label="更多操作"
+                          aria-label={`v${item.version} 更多操作`}
                           onClick={(e) => e.stopPropagation()}
                         >
                           <UiIcon icon={SemIcons.more} size="xs" />
-                        </button>
+                        </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="text-xs">
                         <DropdownMenuItem
@@ -317,14 +318,14 @@ export function SceneVersionPanel({
                     将以 v{item.version} 的工程内容创建新版本继续编辑。
                   </p>
                   <div className="flex items-center justify-end gap-2 mt-1">
-                    <button
+                    <Button size="xs" variant="ghost"
                       type="button"
                       className="px-2 py-0.5 rounded text-xs text-[var(--tx3)] hover:text-[var(--tx)]"
                       onClick={() => setConfirming(null)}
                     >
                       取消
-                    </button>
-                    <button
+                    </Button>
+                    <Button size="xs"
                       type="button"
                       className="px-3 py-1 rounded bg-[var(--acc)] text-[var(--acc-ink)] font-medium text-xs hover:brightness-110 transition-colors inline-flex items-center gap-1.5"
                       disabled={restoring !== null}
@@ -336,7 +337,7 @@ export function SceneVersionPanel({
                     >
                       {restoring === item.version && <UiIcon icon={STATUS_ICONS.running} size="xs" />}
                       {restoring === item.version ? '恢复中…' : '确认恢复'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}

@@ -375,7 +375,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
 .pj-instrument {
   display: grid;
   grid-template-columns: minmax(0, 1.62fr) minmax(210px, 1fr);
-  gap: 20px;
+  gap: 24px;
   align-items: stretch;
 }
 .pj-instrument-main {
@@ -390,6 +390,14 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.pj-matrix-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--dim);
 }
 .pj-matrix-body {
   display: grid;
@@ -413,6 +421,8 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
 }
 .pj-matrix-col {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   grid-template-rows: repeat(7, 1fr);
   gap: 3.5px;
 }
@@ -420,6 +430,9 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 11;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 12px;
   border-radius: 3px;
   border: 0;
   padding: 0;
@@ -455,7 +468,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
 .pj-cell:not(:disabled):hover,
 .pj-cell:not(:disabled):focus-visible,
 .pj-cell[data-pinned] {
-  transform: scale(1.16);
+  transform: scale(1.06);
   opacity: 1;
   z-index: 2;
   outline-color: var(--pj-accent);
@@ -473,10 +486,14 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
 .pj-months {
   flex: 1;
   display: grid;
+  gap: 3.5px;
   grid-template-columns: repeat(16, minmax(0, 1fr));
   font-family: var(--font-mono);
   white-space: nowrap;
 }
+.pj-months span:last-child { justify-self: center; }
+.pj-months span[data-end] { justify-self: end; }
+.pj-legend-cell[data-lv='4'] { margin-left: 6px; }
 .pj-legend {
   display: inline-flex;
   align-items: center;
@@ -609,7 +626,7 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   color: var(--dim);
 }
 .pj-clock-bars {
-  height: 64px;
+  height: 80px;
   display: grid;
   grid-template-columns: repeat(24, minmax(0, 1fr));
   align-items: end;
@@ -658,6 +675,11 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   flex-wrap: wrap;
 }
 .pj-foot-copy {
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--dim);
 }
@@ -666,18 +688,36 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
   color: var(--ph);
   white-space: nowrap;
 }
+.pj-board-foot[data-pinned] { gap: 8px; }
 .pj-pin-links {
-  display: inline-flex;
-  align-items: center;
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
   gap: 6px;
-  flex-wrap: wrap;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 3px;
 }
-.pj-pin-btn {
-  height: 24px;
-  padding-inline: 8px;
-  font-size: 11px;
-  gap: 4px;
+.pj-pin-links .pj-pin-btn {
+  min-width: 0;
+  height: 34px;
+  padding-inline: 10px;
+  font-size: 12px;
+  gap: 8px;
+  color: var(--fg);
+  background: var(--surf);
+  border-color: var(--line);
 }
+.pj-pin-links .pj-pin-btn:hover { background: var(--hole); }
+.pj-pin-btn span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.pj-pin-btn small { font-size: 11px; color: var(--dim); }
 
 /* ── 3. 轻盈「手头这部」焦点条 ────────────────────────────────── */
 .pj-focus {
@@ -1365,8 +1405,9 @@ html[data-theme='tactile'] .pj-thumb {
 
 /* ── 响应式容器适配 ──────────────────────────────────────────── */
 @container catalogue (max-width: 760px) {
+  .pj-cell { aspect-ratio: auto; height: 100%; }
   .pj-instrument {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .pj-circadian {
     border-left: 0;
@@ -1380,6 +1421,15 @@ html[data-theme='tactile'] .pj-thumb {
 }
 
 @container catalogue (max-width: 540px) {
+  .pj-board { padding: 12px; }
+  .pj-matrix-grid, .pj-months { gap: 2px; }
+  .pj-instrument { gap: 12px; }
+  .pj-circadian { gap: 6px; }
+  .pj-clock-bars { height: 48px; }
+  .pj-board:has(.pj-board-foot[data-pinned]) .pj-instrument { display: contents; }
+  .pj-board:has(.pj-board-foot[data-pinned]) .pj-circadian { order: 1; }
+  .pj-board-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .pj-seg-btn { flex: 1; min-height: 28px; padding-inline: 6px; }
   .pj-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 12px;

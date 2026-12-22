@@ -118,7 +118,12 @@ function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
     const ro = typeof ResizeObserver !== 'undefined' && titleRef.current
       ? new ResizeObserver(() => measure())
       : null
-    if (ro && titleRef.current) ro.observe(titleRef.current)
+    if (ro && titleRef.current) {
+      ro.observe(titleRef.current)
+      // 容器断点切换后字宽可能晚一帧才更新，标题框尺寸不一定再次变化。
+      const firstChar = titleRef.current.querySelector('.hf-char-l1')
+      if (firstChar) ro.observe(firstChar)
+    }
     return () => {
       timers.forEach((t) => window.clearTimeout(t))
       ro?.disconnect()
@@ -145,7 +150,7 @@ function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
   )
 }
 
-export type Attachment = { file: File; name: string; size: number; kind: HomeAttachmentKind; previewUrl?: string; purpose?: 'reference' }
+export type Attachment = { id: number; file: File; name: string; size: number; kind: HomeAttachmentKind; previewUrl?: string; purpose?: 'reference' }
 
 /** 工作目录条目：label 是显示名（目录名），path 是完整路径（演示态可为 ~ 前缀示意） */
 export interface Workdir { label: string; path: string }
@@ -213,6 +218,7 @@ export function Home(props: {
     setMenu(null)
   }
   const [attachments, setAttachments] = useState<Attachment[]>(restoredDraft.attachments)
+  const nextAttachment = useRef(Math.max(0, ...restoredDraft.attachments.map(item => item.id)) + 1)
   const attachmentsRef = useRef(attachments)
   useEffect(() => { attachmentsRef.current = attachments }, [attachments])
   useEffect(() => { writeHomeDraft({ text: draft, attachments, workdirPath }) }, [draft, attachments, workdirPath])
@@ -276,10 +282,16 @@ export function Home(props: {
   const [phase, setPhase] = useState<HeroPhase>('text')
   const [reduced, setReduced] = useState(false)
   const [paused, setPaused] = useState(false)
+  const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.hidden)
+  const [replay, setReplay] = useState(0)
   const reelRef = useRef<HTMLVideoElement>(null)
+  const reelProgressRef = useRef<HTMLProgressElement>(null)
   const showingReel = phase === 'video' || phase === 'videoOut'
   const selectReel = (index: number) => {
-    if (cycle === index && reelRef.current) reelRef.current.currentTime = 0
+    if (cycle === index && reelRef.current) {
+      reelRef.current.currentTime = 0
+      setReplay(value => value + 1)
+    }
     setCycle(index)
     setPhase('video')
     setPaused(false)
@@ -294,17 +306,22 @@ export function Home(props: {
   useEffect(() => {
     const el = reelRef.current
     if (!el) return
-    if (paused) el.pause()
-    else void el.play().catch(() => { if (el === reelRef.current && el.paused) setPaused(true) })
-  }, [paused, showingReel, cycle])
+    if (paused || hidden) { el.pause(); return }
+    let active = true
+    void el.play().catch(() => { if (active && el === reelRef.current && el.paused) setPaused(true) })
+    return () => { active = false }
+  }, [paused, hidden, showingReel, cycle, replay])
 
   // 页面锁一页 + 首轮就绪；墨线测量搬进 HeroTitle，每轮重跑
   useEffect(() => {
     document.documentElement.classList.add('home-one-page')
     document.body.classList.add('home-one-page')
+    const onVisibilityChange = () => setHidden(document.hidden)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     const timer = window.setTimeout(() => setReady(true), READY_AT)
     return () => {
       window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       document.documentElement.classList.remove('home-one-page')
       document.body.classList.remove('home-one-page')
     }
@@ -326,7 +343,7 @@ export function Home(props: {
 
   // 样片正常播放由 ended 推进。超时只兜底视频无法读完的情况。
   useEffect(() => {
-    if (reduced || paused) return
+    if (reduced || paused || hidden) return
     const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? VIDEO_HOLD : FADE_MS
     const id = window.setTimeout(() => {
       if (phase === 'text') setPhase('textOut')
@@ -335,35 +352,55 @@ export function Home(props: {
       else { setCycle((c) => (c + 1) % HERO_CYCLES.length); setPhase('text') }
     }, hold)
     return () => window.clearTimeout(id)
-  }, [phase, reduced, paused, cycle])
+  }, [phase, reduced, paused, hidden, cycle, replay])
 
   /* 减弱动效或页面隐藏时示例句不轮换：后台零无效定时器触发 */
   useEffect(() => {
-    if (draft || reduced || paused) return
+    if (draft || attachments.length || reduced || paused || hidden) return
     const id = window.setInterval(() => {
-      if (!document.hidden) setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length)
+      setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length)
     }, 4800)
     return () => window.clearInterval(id)
-  }, [draft, reduced, paused])
+  }, [draft, attachments.length, reduced, paused, hidden])
 
   useEffect(() => {
     const el = taRef.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 172)}px`
+    const resize = () => {
+      el.style.height = 'auto'
+      el.style.height = Math.min(el.scrollHeight, 172) + 'px'
+    }
+    resize()
+    if (!el.parentElement || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      resize()
+    })
+    observer.observe(el.parentElement)
+    return () => observer.disconnect()
   }, [draft])
 
-  // 点击模块外或 Esc 关闭气泡菜单
+  // 点击当前菜单及其触发器以外的区域即关闭，Esc 归焦到原按钮。
   useEffect(() => {
     if (!menu) return
-    const onDown = (e: MouseEvent) => {
-      if (!moduleRef.current?.contains(e.target as Node)) setMenu(null)
+    const trigger = menu === 'harness' ? '.hf-harness' : menu === 'add' ? '.hf-ibtn' : '.hf-workdir-chip'
+    const dismissOutside = (event: Event) => {
+      const wrapper = moduleRef.current?.querySelector(trigger)?.parentElement
+      if (event.target instanceof Node && !wrapper?.contains(event.target)) setMenu(null)
     }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
-    document.addEventListener('mousedown', onDown)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      moduleRef.current?.querySelector<HTMLButtonElement>(trigger)?.focus({ preventScroll: true })
+      setMenu(null)
+    }
+    document.addEventListener('pointerdown', dismissOutside)
+    document.addEventListener('focusin', dismissOutside)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('pointerdown', dismissOutside)
+      document.removeEventListener('focusin', dismissOutside)
       document.removeEventListener('keydown', onKey)
     }
   }, [menu])
@@ -374,9 +411,11 @@ export function Home(props: {
       类型以文件本身为准（attachmentKindOf）：从「文件」入口选的 png 也是图片，要显示缩略图。 */
   const addFiles = (files: File[], forced?: Attachment['kind']) => {
     if (!files.length) return
-    const picked = files.map((f) => {
+    const remaining = Math.max(0, 6 - attachments.length)
+    if (files.length > remaining) toast('最多添加 6 个附件，另有 ' + (files.length - remaining) + ' 个未添加')
+    const picked = files.slice(0, remaining).map((f) => {
       const kind = attachmentKindOf(f, forced)
-      return { file: f, name: f.name, size: f.size, kind, previewUrl: kind === 'image' ? URL.createObjectURL(f) : undefined }
+      return { id: nextAttachment.current++, file: f, name: f.name, size: f.size, kind, previewUrl: kind !== 'file' ? URL.createObjectURL(f) : undefined }
     })
     setAttachments((prev) => {
       const next = [...prev, ...picked]
@@ -391,16 +430,16 @@ export function Home(props: {
     setMenu(null)
   }
 
-  const removeAttachment = (name: string, size: number) =>
+  const removeAttachment = (id: number) =>
     setAttachments((prev) => prev.filter((a) => {
-      const hit = a.name === name && a.size === size
+      const hit = a.id === id
       if (hit && a.previewUrl) URL.revokeObjectURL(a.previewUrl)
       return !hit
     }))
 
   /** 附件用途：缺省（用于画面 / 用作音频）⇄ 仅参考；随交接带到对话页（见 model/uploadPurpose） */
-  const setAttachmentPurpose = (name: string, size: number, purpose: UploadPurpose) =>
-    setAttachments((prev) => prev.map((a) => (a.name === name && a.size === size
+  const setAttachmentPurpose = (id: number, purpose: UploadPurpose) =>
+    setAttachments((prev) => prev.map((a) => (a.id === id
       ? { ...a, purpose: purpose === 'reference' ? 'reference' : undefined }
       : a)))
 
@@ -572,9 +611,15 @@ export function Home(props: {
                 <div className="hf-reel-frame">
                   <video ref={reelRef} className="hf-reel" src={HERO_CYCLES[cycle].reel}
                          muted playsInline preload="auto"
+                         onTimeUpdate={({ currentTarget }) => {
+                           const { duration, currentTime } = currentTarget
+                           if (reelProgressRef.current && Number.isFinite(duration) && duration > 0) {
+                             reelProgressRef.current.value = currentTime / duration
+                           }
+                         }}
                          onEnded={() => { if (reduced) setPhase('text'); else setPhase('videoOut') }}
                          onError={() => { setPhase('text'); setPaused(true); toast('演示片段暂时无法播放') }} />
-                  <span className="hf-reel-tag">演示片段</span>
+                  <span className="hf-reel-tag">演示片段 {String(cycle + 1).padStart(2, '0')}</span>
                 </div>
               </div>
             )}
@@ -584,10 +629,14 @@ export function Home(props: {
                     aria-label={reelAction} title={reelAction}>
               <UiIcon icon={paused || (reduced && !showingReel) ? SemIcons.play : SemIcons.pause} size="xs" />
             </Button>
+            <span className="hf-reel-label">样片</span>
             {HERO_CYCLES.map((item, index) => (
               <Button key={item.reel} type="button" variant="ghost" size="icon-sm" className="hf-reel-select"
                       aria-current={cycle === index || undefined} aria-label={'播放演示片段 ' + (index + 1)}
-                      title={item.l1 + item.l2a + item.kw} onClick={() => selectReel(index)} />
+                      title={item.l1 + item.l2a + item.kw} onClick={() => selectReel(index)}>
+                <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                {showingReel && cycle === index && <progress aria-hidden="true" ref={reelProgressRef} value={0} max={1} />}
+              </Button>
             ))}
           </div>
         </div>

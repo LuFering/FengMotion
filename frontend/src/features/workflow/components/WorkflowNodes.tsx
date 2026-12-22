@@ -4,9 +4,8 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Handle, NodeToolbar, Position } from '@xyflow/react'
 import { ARTIFACT_KIND_MAP, WF_PORT_COLORS, defForNode, type WfPort, type WfPortType } from '@/features/workflow/model/workflowTemplates'
 import { BUILTIN_ASSETS } from '@/features/assets/model/myAssets'
-import { QUALITY_QUESTIONS } from '@/features/workflow/services/workflowService'
 import { statusOf } from '@/shared/lib/status'
-import { type FmNodeData, NODE_COPY, ARTIFACT_STATUS_LABEL } from '@/features/workflow/model/editorNodes'
+import { type FmNodeData, NODE_COPY, creationModeLabel, reviewProgress, ARTIFACT_STATUS_LABEL } from '@/features/workflow/model/editorNodes'
 import { nodeCategory } from '@/features/workflow/model/nodeCategories'
 
 function nodeRoleOf(defType: string): 'input' | 'stage' | 'review' | 'deliver' | 'doc' | 'gate' {
@@ -153,7 +152,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
     /* 1. 旗舰导演监视器（制作与渲染） */
     if (data.defType === 'create') {
       const resLabel = String(p.resolution ?? '1080p')
-      const modeLabel = p.mode === 'sketch' ? '草稿' : p.mode === 'prototype' ? '原型' : '正式'
+      const modeLabel = creationModeLabel(p.mode)
       return (
         <>
           <div className="wfn-stage-frame" data-running={running || undefined}>
@@ -199,10 +198,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
 
     /* 2. 精密审片仪（审片与修改 — 分段校验刻度条，告别黑电视框） */
     if (data.defType === 'review') {
-      const checks = (p.checks as Record<string, boolean> | undefined) ?? {}
-      const customChecklist = Array.isArray(p.customChecklist) ? p.customChecklist.map(String).filter(Boolean) : []
-      const allQuestions = Array.from(new Set([...customChecklist, ...QUALITY_QUESTIONS]))
-      const doneCount = allQuestions.filter((q) => checks[q]).length
+      const { checks, allQuestions, doneCount } = reviewProgress(p)
       const verdict = checks.done && !checks.rework ? 'ok' : checks.rework && !checks.done ? 'rework' : 'pending'
       const verdictLabel = verdict === 'ok' ? '已通过' : verdict === 'rework' ? '需修改' : '待审片'
       const nextQuestion = allQuestions.find((q) => !checks[q]) ?? '全部质量项已核对完成'

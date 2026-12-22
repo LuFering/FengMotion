@@ -167,6 +167,32 @@ test('片场生物钟：样本不足 3 轮时安静降级，不编造导演画�
   assert.equal(profile.personaTitle, '节律形成中')
 })
 
+test('全部 24 小时均纳入生物钟，凌晨与午前的创作记录不会误判为全天均衡', () => {
+  for (let hour = 0; hour < 24; hour++) {
+    const hours = Array(24).fill(0)
+    hours[hour] = 4
+    assert.equal(chronicle.buildCircadianProfile(hours).peakShare, 100)
+  }
+})
+
+test('画幅标注使用实际像素比例，未知尺寸不虚报方形', () => {
+  assert.equal(chronicle.formatAspectLabel({ width: 2048, height: 1536 }), '4:3')
+  assert.equal(chronicle.formatAspectLabel({ width: 1080, height: 1350 }), '4:5')
+  assert.equal(chronicle.formatAspectLabel({ width: 1080, height: 1920 }), '9:16')
+  assert.equal(chronicle.formatAspectLabel({ width: NaN, height: 1080 }), '')
+  assert.equal(chronicle.classifyAspect({ width: 1200, height: 1199 }), 'widescreen')
+})
+
+test('热力图月份与周列对齐，月末的短列不挤走下月标签', () => {
+  for (let day = 0; day < 366; day++) {
+    const summary = chronicle.buildChronicleSummary([], {}, 90, new Date(2026, 0, 1 + day))
+    for (const { col, label } of summary.monthMarks) {
+      assert.equal(Number.parseInt(label, 10), summary.weeks[col][0].date.getMonth() + 1)
+      if (col > 0) assert.notEqual(summary.weeks[col - 1][0].date.getMonth(), summary.weeks[col][0].date.getMonth())
+    }
+  }
+})
+
 test('焦点选片：优先当前打开项目，其次活跃任务、最近制作未完成项，最后回落最近更新', () => {
   assert.equal(chronicle.pickFocusProject(P, {}, 'a')?.id, 'a')
   assert.equal(

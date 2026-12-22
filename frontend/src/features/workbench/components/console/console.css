@@ -9,49 +9,80 @@
   flex: none; width: 28px; height: 28px; padding: 0; justify-content: center; border: 0; background: transparent; color: var(--tx2);
 }
 
-/* 版本与记录共用标题和空态。版本预览、勾选及恢复各有独立的焦点。 */
-.wb-version-history { min-height: 0; height: 100%; overflow-y: auto; padding: 0 12px 16px; }
+/* 版本和记录沿用右栏底色。标题独占一行，不受操作数量影响。 */
+.wb-version-history, .wb-rec {
+  min-width: 0; min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 10px 16px 14px; scroll-padding-block: 46px 8px;
+  font-variant-numeric: tabular-nums; scrollbar-width: thin; scrollbar-color: var(--line2) transparent;
+}
+:is(.wb-version-history, .wb-rec) .fm-state { min-height: 0; padding: 48px 6px 12px; text-wrap: balance; }
+:is(.wb-version-history, .wb-rec) .fm-state-title { margin-top: 12px; font-size: 14px; }
+:is(.wb-version-history, .wb-rec) .fm-state-body { max-width: 20em; font-size: 12px; text-wrap: balance; }
+:is(.wb-version-history, .wb-rec) .fm-notice { margin: 4px 3px 10px 0; padding: 10px; gap: 8px; }
 .wb-history-heading {
-  position: sticky; top: 0; z-index: 1; background: var(--panel);
-  display: flex; justify-content: space-between; align-items: center; gap: 6px;
-  min-height: 42px; padding: 4px; color: var(--tx2); font-size: 12px; font-variant-numeric: tabular-nums;
+  position: sticky; top: 0; z-index: 1; background: var(--fm-canvas);
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;
+  min-height: 39px; padding: 4px 2px 6px; color: var(--tx2); font-size: 11px;
 }
-.wb-history-empty { padding: 22px 6px; color: var(--tx); font-size: 14px; }
-.wb-history-empty p { margin: 7px 0 0; color: var(--tx2); font-size: 13px; line-height: 1.75; }
-.wb-version-row { padding: 4px; border-radius: 10px; border: 1px solid transparent; }
-.wb-version-row[data-viewing] { background: var(--sel); }
-.wb-version-row[data-selected] { border-color: var(--acc); }
-.wb-version-line, .wb-version-actions { display: flex; align-items: center; }
+@media (max-width: 960px) { .wb-history-heading { background: var(--panel); } }
+.wb-history-heading > span:first-child { color: var(--tx); font-weight: 550; font-size: 12px; }
+.wb-history-heading button { min-height: 26px; height: auto; padding: 4px 8px; white-space: normal; }
+.wb-version-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 1px 2px 4px; }
+.wb-version-row {
+  position: relative; border-radius: 12px; border: 1px solid var(--line); padding: 6px 6px 9px;
+  background: color-mix(in srgb, var(--raised) 58%, transparent);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), border-color var(--fm-dur-micro) var(--fm-ease);
+}
+.wb-version-row:is([data-viewing], :has(.wb-version-preview:enabled:hover)) {
+  background: var(--raised); border-color: var(--line2); box-shadow: var(--fm-shadow-card);
+}
+.wb-version-row[data-selected], .wb-version-row[data-selected]:hover {
+  border-color: var(--tx); box-shadow: 0 0 0 .5px var(--tx);
+}
+.wb-version-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 4px; }
+.wb-version-meta, .wb-version-info, .wb-version-actions, .wb-rec-actions, .wb-rec-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px;
+  color: var(--tx2); font-size: 11px; line-height: 1.5;
+}
+.wb-version-meta { padding-left: 4px; min-height: 26px; font-weight: 500; }
+.wb-version-index {
+  font: 600 11px/1.5 var(--font-mono); border-radius: 5px; background: color-mix(in srgb, var(--tx) 8%, transparent);
+  padding: 2px 6px; color: var(--tx); overflow-wrap: anywhere;
+}
+.wb-version-row[data-viewing] .wb-version-index, .wb-version-actions button[aria-pressed=true] {
+  background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg);
+}
 .wb-version-row .wb-version-preview {
-  display: flex; flex: 1; min-width: 0; height: auto; padding: 8px 5px; gap: 10px;
-  justify-content: flex-start; text-align: left; white-space: normal;
+  grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr);
+  border: none; padding: 0 4px; height: auto; min-width: 0; gap: 6px; justify-items: start;
+  white-space: normal; text-align: left; background: transparent; color: var(--tx);
 }
-.wb-version-index { flex: none; font: 600 12px var(--font-mono); color: var(--tx2); }
-.wb-version-row[data-viewing] .wb-version-index { color: var(--acc-tx); }
-.wb-version-description { display: grid; min-width: 0; gap: 5px; }
-.wb-version-description strong { font-size: 13px; font-weight: 550; line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.wb-version-description > span { font-size: 11px; color: var(--tx2); font-variant-numeric: tabular-nums; }
-.wb-version-actions button { display: grid; place-items: center; width: 26px; height: 28px; color: var(--tx2); }
-.wb-version-actions button:hover, .wb-version-actions button[aria-pressed=true] { background: var(--hover); color: var(--acc-tx); }
-.wb-version-actions button:focus-visible { outline: 2px solid var(--acc); }
-
-/* ── 记录页签 ── */
-#pane-flow .wb-a2.wb-studio .wb-rec { display: flex; flex-direction: column; min-height: 0; height: 100%; padding: 6px 12px 16px; overflow-y: auto; }
-#pane-flow .wb-a2.wb-studio .wb-rec-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-#pane-flow .wb-a2.wb-studio .wb-rec-item { padding: 9px 4px; border-bottom: .5px solid var(--line); }
-#pane-flow .wb-a2.wb-studio .wb-rec-title {
-  margin: 0; font-size: 13px; line-height: 20px; color: var(--tx);
+.wb-version-row .wb-version-preview:disabled { opacity: 1; }
+.wb-version-preview strong, .wb-rec-title {
+  margin: 0; font-size: 13px; font-weight: 500; line-height: 1.5; color: var(--tx); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-#pane-flow .wb-a2.wb-studio .wb-rec-meta {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 24px; margin-top: 4px;
-  font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums;
+.wb-version-actions { grid-column: 2; grid-row: 1; gap: 1px; }
+.wb-version-actions button { padding: 0; width: 26px; height: 26px; border-radius: 7px; color: var(--tx2); }
+.wb-version-actions button:hover:not([aria-pressed=true]) { color: var(--tx); background: var(--hover); }
+.wb-version-actions button:focus-visible, .wb-version-preview:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 1px; }
+html[data-theme='tactile'] .wb-version-row { border-color: var(--line2); background: var(--raised); }
+html[data-theme='tactile'] .wb-version-row[data-selected] { border-color: var(--tx); box-shadow: 2px 2px 0 var(--tx); }
+
+/* 记录按任务发生顺序排列，节点标示真实状态。 */
+.wb-rec-list { margin: 0; padding: 0 2px; list-style: none; }
+.wb-rec-item { position: relative; padding: 11px 0 12px 18px; }
+.wb-rec-item:not(:last-child)::before {
+  content: ''; position: absolute; top: 26px; bottom: -13px; left: 4px; width: 1px; background: var(--line2);
 }
-#pane-flow .wb-a2.wb-studio .wb-rec-status { display: inline-flex; align-items: center; gap: 5px; color: var(--tx2); }
-#pane-flow .wb-a2.wb-studio .wb-rec-play { margin-left: auto; }
-#pane-flow .wb-a2.wb-studio .wb-rec-detail { margin: 2px 0 0; font-size: 11px; line-height: 16px; color: var(--bad); }
-.wb-rec-empty { margin: 0; padding: 20px 4px; font-size: 13px; color: var(--tx3, var(--muted-foreground)); }
-.wb-rec-error { margin-bottom: 8px; }
+.wb-rec-meta { justify-content: space-between; margin-bottom: 5px; }
+.wb-rec-status { font-weight: 550; color: var(--tx); }
+.wb-rec-status .fm-dot { position: absolute; top: 16px; left: 1px; width: 7px; height: 7px; }
+html[data-theme='tactile'] .wb-rec-status .fm-dot[data-s="done"] { background: var(--tx); }
+.wb-rec-actions { margin-top: 4px; }
+.wb-rec-actions .wb-rec-play { margin-left: auto; background: var(--raised); box-shadow: 0 0 0 1px var(--line); font-size: 11px; }
+.wb-rec-actions .wb-rec-play:hover { background: var(--sel); color: var(--tx); }
+.wb-rec-detail { margin: 4px 0 0; font-size: 12px; line-height: 1.55; color: var(--bad); overflow-wrap: anywhere; }
 #pane-flow .wb-a2 .wb-chat-empty { padding: 12px 4px; color: var(--tx); text-align: left; }
 #pane-flow .wb-a2 .wb-chat-empty strong { font-size: 18px; font-weight: 600; }
 #pane-flow .wb-a2 .wb-chat-empty p { margin: 8px 0 16px; max-width: 27em; font-size: 13px; line-height: 1.8; color: var(--tx2); }

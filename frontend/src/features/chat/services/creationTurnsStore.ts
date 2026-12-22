@@ -34,6 +34,8 @@ export interface CreationSnapshot {
   /** 运行中会话的实时过程（creation-progress：公开叙述、思考段与工具调用），按会话 id */
   progress: Record<string, CreationProgressLive>
   loaded: boolean
+  /** 读取失败时保留上次数据，区分空列表与无法读取。 */
+  loadFailed?: boolean
 }
 
 const EMPTY: CreationSnapshot = { jobs: [], progress: {}, loaded: false }
@@ -332,7 +334,7 @@ function publish(e: Entry, next: CreationSnapshot): void {
   const nextJobsSig = jobsSignature(next.jobs)
   const prevProgSig = progressSummary(e.snap.progress)
   const nextProgSig = progressSummary(next.progress)
-  if (next.loaded === e.snap.loaded && nextJobsSig === e.lastJobsSig && nextProgSig === prevProgSig) return
+  if (next.loaded === e.snap.loaded && next.loadFailed === e.snap.loadFailed && nextJobsSig === e.lastJobsSig && nextProgSig === prevProgSig) return
   e.lastJobsSig = nextJobsSig
   publishDirect(e, next)
 }
@@ -387,7 +389,7 @@ async function tick(projectId: string): Promise<void> {
     publish(e, { jobs, progress, loaded: true })
   } catch {
     /* 读不到保持旧值；第一次就失败也要标「读过了」，免得界面一直等 */
-    if (!e.snap.loaded) publish(e, { ...e.snap, loaded: true })
+    publish(e, { ...e.snap, loaded: true, loadFailed: true })
   } finally {
     e.busy = false
     if (e.again) { e.again = false; void tick(projectId) } else schedule(projectId)

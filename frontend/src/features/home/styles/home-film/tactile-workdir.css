@@ -77,7 +77,7 @@ html[data-theme="tactile"] .hf-starter {
   border: 1.5px solid rgba(34, 35, 31, .35);
   background: var(--hf-raised);
 }
-html[data-theme="tactile"] .hf-starter:hover {
+html[data-theme="tactile"] .hf-starter[data-preview] {
   border-color: var(--hf-line2);
   box-shadow: 2px 2px 0 var(--hf-line2);
 }
@@ -158,10 +158,9 @@ html[data-theme="tactile"] .hf-starter:hover {
 /* 多行输入：随内容向下增长，到上限后内部滚动，隐藏原生滚动条 */
 .hf-composer textarea {
   height: auto;
-  min-height: 84px;
+  min-height: clamp(94px, 20cqi, 112px);
   max-height: 200px;
   overflow-y: auto;
-  transition: height .16s ease-out;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }

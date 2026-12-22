@@ -2,6 +2,7 @@ import type * as React from 'react'
 import { THEMES, WALLPAPERS, SCOPES } from '@/features/settings/model/settingsOptions'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Icon, Row, Seg, SettingsGroup } from '@/features/settings/components/SettingsParts'
+import { ThemePreview } from '@/shared/components/fm/ThemePreview'
 import { Button } from '@/shared/ui/button'
 import { handleChoiceKey } from '@/features/settings/model/choiceKey'
 import { DEFAULT_SETTINGS, type WallpaperScope, type Settings, type ThemeId, type WallpaperId } from '@/features/settings/model/settings-model'
@@ -32,12 +33,12 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
                     className="set-rowbtn"
                     data-on={settings.theme === t.id || undefined}
                     onClick={() => onThemeChange(t.id)}>
-              <span className="set-theme-preview" data-theme={t.id} aria-hidden="true"><i className="set-preview-bar"/><i className="set-preview-nav"/><i className="set-preview-stage"/><i className="set-preview-side"/></span>
+              <ThemePreview theme={t.id} />
               <span className="set-rowtxt">
                 <b>{t.label}</b>
                 {t.id === DEFAULT_SETTINGS.theme && <small>默认</small>}
+                {settings.theme === t.id && <UiIcon icon={SemIcons.check} size="sm" className="set-ck" />}
               </span>
-              {settings.theme === t.id && <UiIcon icon={SemIcons.check} size="sm" className="set-ck" />}
             </Button>
           ))}
         </div>
@@ -96,7 +97,7 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
               替换…
             </Button>
             <Button variant="outline" size="sm"
-                    onClick={() => onChange({ ...settings, wallpaperCustom: null, wallpaper: 'none' })}>
+                    onClick={() => onChange({ ...settings, wallpaperCustom: null, wallpaper: settings.wallpaper === 'custom' ? 'none' : settings.wallpaper })}>
               移除
             </Button>
           </Row>
@@ -124,7 +125,7 @@ export function SettingsAppearanceSection({ onChange, onPickWallpaper, onThemeCh
       </SettingsGroup>
 
       <SettingsGroup title="界面">
-        <Row label="减弱动效" hint="压平界面动画与过渡；低性能设备或容易晕动时开启">
+        <Row label="减弱动效" hint="减少界面动画和过渡，暂停首页样片轮播">
           <Checkbox checked={settings.reduceMotion}
                     onCheckedChange={(v) => set('reduceMotion', v === true)}
                     aria-label="减弱动效" />

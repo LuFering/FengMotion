@@ -266,6 +266,7 @@ function WorkflowHome(props: {
   /* 快捷键：/ 打开检索，Escape 收起检索或关闭操作菜单 */
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented) return
       const target = e.target as HTMLElement | null
       const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       if (e.key === '/' && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -273,9 +274,15 @@ function WorkflowHome(props: {
         setSearchOpen(true)
         requestAnimationFrame(() => searchInputRef.current?.focus())
       } else if (e.key === 'Escape') {
-        if (moreOpen) setMoreOpen(false)
-        if (deleting) setDeleting(null)
-        if (searchOpen && !query.trim()) {
+        if (moreOpen) {
+          setMoreOpen(false)
+          moreRef.current?.querySelector('button')?.focus()
+        } else if (deleting) setDeleting(null)
+        else if (searchOpen && query) {
+          e.preventDefault()
+          setQuery('')
+          searchInputRef.current?.focus()
+        } else if (searchOpen) {
           setSearchOpen(false)
           searchInputRef.current?.blur()
         }
@@ -625,9 +632,7 @@ function WorkflowHome(props: {
                   </div>
                 )}
 
-                <span className="wfh-stage-enter-hint" aria-hidden="true">
-                  点击蓝图进入无界画布 →
-                </span>
+                <span className="wfh-stage-enter-hint" aria-hidden="true">打开画布 ↗</span>
               </div>
 
               {deleting === activeItem.w.id ? (
@@ -785,7 +790,7 @@ function WorkflowHome(props: {
                             </span>
                           </span>
                           <span className="wfh-cart-sub num">
-                            v{item.w.revision} · {item.count} {item.isSkillSteps ? '步' : '节点'} · {item.projectLabel} · {fmtTime(item.stamp, item.sameMinute)}
+                            {item.kind} · {item.count} {item.isSkillSteps ? '步' : '节点'} · {item.projectLabel} · {fmtTime(item.stamp, item.sameMinute)}
                           </span>
                         </span>
                         <span className="wfh-cart-tag" data-s={isSelected ? undefined : item.stateKey}>

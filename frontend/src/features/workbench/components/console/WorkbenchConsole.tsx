@@ -184,17 +184,15 @@ export function WorkbenchConsole({ messages, onRevealRound, narrow, onCollapse, 
         onClose={() => selectSideTab('chat')} />
       {/* 编辑态：控制台只留上面的页签；场景对象与属性在右侧编辑器里，出口是编辑器的「返回工作台」或任一页签。 */}
       {editMode ? null : sideTab === 'versions' ? (
-        <SceneVersionPanel projectId={projectId} scene={currentSceneState} versions={sceneVersions}
+        <SceneVersionPanel key={projectId} projectId={projectId} scene={currentSceneState} versions={sceneVersions}
           viewedVersion={viewedPreview?.origin === 'scene' ? viewedPreview.revision : undefined}
           onView={(visual) => { showPreview(visual); if (narrow) onCollapse() }}
           onCompare={(left, right) => { setEditMode(false); setSelectedArtifactId(null); setSelectedVisual(null); setComparison([left, right]); setComparisonAt(null); setTrayOpen(false) }}
           onClose={() => { selectSideTab('chat'); void sceneVersions.refresh(true) }}/>
       ) : sideTab === 'task' || sideTab === 'review' ? (
         /* 记录：创作任务 + 出片任务（后端真实列表），出了版本的挂审阅状态 */
-        <RecordPanel projectId={projectId} onShowVersion={(v) => {
-          const visual = stage.visuals.find((x) => x.origin === 'scene' && x.revision === v)
-          if (visual) { showPreview(visual); if (narrow) onCollapse() }
-        }} />
+        <RecordPanel key={projectId} projectId={projectId} visuals={stage.visuals}
+          onView={(visual) => { showPreview(visual); if (narrow) onCollapse() }} />
       ) : (
         <RightPanel sourceMode={!!filmProject?.ready || projectWorkflows.length > 0 || !currentSceneState?.initialized} realModifyBusy={realModifyBusy || realRenderBusy || remoteCreationBusy} realModifyError={realModifyError}
                    projectVersion={projectVersion}

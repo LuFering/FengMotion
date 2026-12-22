@@ -9,7 +9,11 @@
 .set-pick {
   /* 抬高 z-index，避免被全屏设置页（z-index: 70）压住（Radix 会抄此值到 wrapper）。 */
   z-index: 210;
-  width: 224px;
+  width: min(384px, calc(100vw - 24px), var(--radix-popover-content-available-width, 100vw));
+  display: flex;
+  flex-direction: column;
+  max-height: var(--radix-popover-content-available-height, 80dvh);
+  overflow: hidden;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -19,6 +23,7 @@
   /* shadcn 默认给了 outline-hidden + 缩放动画，保留动画、去掉 4px 大内边距 */
 }
 .set-pick-head {
+  flex: none;
   padding: 3px 8px 6px;
   font-size: 10.5px;
   font-weight: 600;
@@ -30,7 +35,8 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: min(123px, calc(100dvh - 100px));
+  max-height: min(300px, calc(100dvh - 100px));
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -40,9 +46,10 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 30px;
-  flex: 0 0 30px;
-  padding: 0 8px;
+  min-height: 34px;
+  height: auto;
+  flex: none;
+  padding: 7px 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -69,10 +76,14 @@
 .set-pick-item-v {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 12.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .set-pick-item-ck { flex: 0 0 13px; width: 13px; height: 13px; color: var(--acc-fg, var(--acc)); }
+
+.set-pick-item-v small { display: block; font-size: 11px; font-weight: 400; color: var(--dim); }
+.set-pick-head .num { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.set-pick .set-pick-note { flex: 0 1 auto; max-height: 25dvh; overflow-y: auto; }

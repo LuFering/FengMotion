@@ -12,9 +12,8 @@ import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MenuSelect } from '@/shared/components/MenuSelect'
-import { toast as emitToast } from '@/shared/lib/toast'
 import { MEDIA_LABEL, type MyAsset } from '@/features/assets/model/myAssets'
-import { formatBytes, formatDur, getThumbURL, listAssets } from '@/features/assets/services/assetApiService'
+import { formatBytes, formatDur, assetThumbUrl, listAssets } from '@/features/assets/services/assetApiService'
 import {
   PURPOSE_HINT, PURPOSE_LABEL, isAssetDrag, readAssetDragData,
   usePendingAssets, type AssetPurpose, type PendingAsset,
@@ -23,6 +22,8 @@ import type { DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
+import { Checkbox } from '@/shared/ui/checkbox'
+import { assetUseBlock } from '@/features/assets/model/assetDisplay'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 
@@ -63,7 +64,7 @@ export function toDeliverable(r: Resolved): DeliverableAsset {
       fxVersion: undefined,
     }
   }
-  // 素材：此时 r.asset 一定存在（missing 的已被 sendable 过滤掉）。
+  // 素材：此时 r.asset 一定存在（不可用项在选择前已过滤）。
   return {
     assetId: r.assetId,
     name: r.asset?.name ?? r.assetId,
@@ -84,6 +85,7 @@ export interface Resolved extends PendingAsset {
   asset: MyAsset | null
   thumb: string | null
   missing: boolean
+  blocked?: string | null
 }
 
 /** 拖拽时的「接近判定」半径（px）。
@@ -93,11 +95,13 @@ const NEAR_RADIUS = 150
 const PENDING_ITEM_DRAG = 'application/x-fm-pending-item'
 
 /** 秒 → "00:12 – 00:19"；参考片段靠它表达"带过去的是哪一段" */
-function fmtRange(startSec: number, endSec: number): string {
+export function fmtRange(startSec: number, endSec: number): string {
   const f = (t: number) => {
-    const m = Math.floor(t / 60)
-    const sec = Math.floor(t % 60)
-    return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    const ms = Math.round(t * 1000)
+    const minutes = Math.floor(ms / 60000)
+    const seconds = Math.floor(ms % 60000 / 1000)
+    const fraction = String(ms % 1000).padStart(3, '0').replace(/0+$/, '')
+    return String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0') + (fraction ? '.' + fraction : '')
   }
   return `${f(startSec)} – ${f(endSec)}`
 }
@@ -226,12 +230,47 @@ export function PendingAssetsButton({
   )
 }
 
+/** 仅投递到会话草稿时有附件上限。工作台直接引用不计入上传附件。 */
+export interface PendingCapacity {
+  limit: number
+  existing: (string | undefined)[]
+}
+
+export function pendingBatch(resolved: Resolved[], selected: Set<string> | null, capacity?: PendingCapacity) {
+  const available = resolved.filter((entry) => !entry.missing && !entry.blocked)
+  const chosen = selected ? available.filter((item) => selected.has(item.assetId)) : available
+  if (!capacity) return { available, chosen, fitting: available, overLimit: false }
+  const seen = new Set(capacity.existing)
+  const free = Math.max(0, capacity.limit - capacity.existing.length)
+  const newCount = chosen.filter((entry) => !seen.has(entry.assetId)).length
+  let remaining = free
+  const fitting = available.filter((entry) => {
+    if (seen.has(entry.assetId)) return true
+    if (!remaining) return false
+    remaining--
+    return true
+  })
+  return { available, chosen, fitting, overLimit: newCount > free }
+}
+
+function PendingThumb({ entry }: { entry: Resolved }) {
+  const [broken, setBroken] = useState<string | null>(null)
+  if (entry.thumb && broken !== entry.thumb) {
+    return <img src={entry.thumb} alt="" draggable={false} onError={() => setBroken(entry.thumb)} />
+  }
+  const icon = entry.asset ? MEDIA_ICON[entry.asset.mediaType] : entry.kind === 'fx' ? SemIcons.fx
+    : entry.kind === 'ref' ? SemIcons.film : SemIcons.warning
+  return <UiIcon icon={icon} size="md" />
+}
+
 export function PendingAssetsDrawer({
-  open, onClose, onSend, targetLabel,
+  open, onClose, onSend, targetLabel, capacity, onChooseProject,
 }: {
   open: boolean
   onClose: () => void
   targetLabel?: string
+  capacity?: PendingCapacity
+  onChooseProject?: () => void
   /** 交给对话输入框；返回 true 表示已放入，可以据此清理本次发送项 */
   onSend: (list: DeliverableAsset[]) => boolean
 }) {
@@ -239,20 +278,24 @@ export function PendingAssetsDrawer({
 
   /* 移除 / 清空都可撤销：误点后不用再回各库重新找（打磨方案 §3.11）。
      发送后的清理不走这里 —— 那是成功，不是误操作。 */
+  const [undo, setUndo] = useState<{ text: string; entries: { item: PendingAsset; index: number }[] } | null>(null)
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
   const removeWithUndo = (ids: string[], text: string) => {
     const drop = new Set(ids)
     const entries = items.map((item, index) => ({ item, index })).filter((e) => drop.has(e.item.assetId))
     if (entries.length === 0) return
     removeMany(ids)
-    emitToast(text, { action: { label: '撤销', run: () => restore(entries) } })
+    setUndo({ text, entries })
+    window.requestAnimationFrame(() => undoButton.current?.focus({ preventScroll: true }))
   }
   const [assets, setAssets] = useState<MyAsset[]>([])
-  const [thumbs, setThumbs] = useState<Record<string, string | null>>({})
+  const [selection, setSelection] = useState<Set<string> | null>(null)
   const [sending, setSending] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
-  const assetIds = items.filter(item => !item.kind || item.kind === 'asset').map(item => item.assetId).join('|')
+  const hasLibraryItems = items.some(item => !item.kind || item.kind === 'asset')
   const returnFocus = useRef<HTMLElement | null>(null)
   const delivered = useRef(false)
   const wasOpen = useRef(false)
@@ -266,6 +309,8 @@ export function PendingAssetsDrawer({
   useEffect(() => {
     if (!open) return
     delivered.current = false
+    setSelection(null)
+    setUndo(null)
   }, [open])
   useEffect(() => {
     if (!open) return
@@ -274,19 +319,16 @@ export function PendingAssetsDrawer({
     setLoadError('')
     void (async () => {
       try {
-        const ids = assetIds ? assetIds.split('|') : []
-        const list = ids.length ? await listAssets() : []
+        const list = hasLibraryItems ? await listAssets() : []
         if (!alive) return
         setAssets(list)
         setLoading(false)
-        const entries = await Promise.all(ids.map(async id => [id, await getThumbURL(id).catch(() => null)] as const))
-        if (alive) setThumbs(Object.fromEntries(entries))
       } catch (error) {
         if (alive) { setLoadError(error instanceof Error && error.message ? error.message : '暂时无法读取素材'); setLoading(false) }
       }
     })()
     return () => { alive = false }
-  }, [open, assetIds, loadAttempt])
+  }, [open, hasLibraryItems, loadAttempt])
 
   const resolved = useMemo<Resolved[]>(() => {
     const byId = new Map(assets.map((a) => [a.id, a]))
@@ -300,11 +342,14 @@ export function PendingAssetsDrawer({
         return { ...p, asset: null, thumb: p.fx.poster ?? null, missing: false }
       }
       const asset = byId.get(p.assetId) ?? null
-      return { ...p, asset, thumb: thumbs[p.assetId] ?? null, missing: !asset }
+      return { ...p, asset, thumb: asset?.thumbnailPath ? assetThumbUrl(p.assetId) : null,
+        missing: !asset, blocked: asset ? assetUseBlock(asset) : null }
     })
-  }, [items, assets, thumbs])
+  }, [items, assets])
 
-  const sendable = resolved.filter((r) => !r.missing)
+  const { available, chosen, fitting, overLimit } = useMemo(() => pendingBatch(resolved, selection, capacity), [resolved, selection, capacity])
+  const unavailable = resolved.length - available.length
+  const choose = (entries: Resolved[]) => setSelection(new Set(entries.map((item) => item.assetId)))
 
   useEffect(() => {
     if (!open || loading || loadError) return
@@ -319,7 +364,7 @@ export function PendingAssetsDrawer({
     }
     const drop = (event: DragEvent) => {
       const id = event.dataTransfer?.getData(PENDING_ITEM_DRAG)
-      const item = id && sendable.find(entry => entry.assetId === id)
+      const item = id && available.find(entry => entry.assetId === id)
       if (!item || !overComposer(event)) return
       event.preventDefault()
       if (onSend([toDeliverable(item)])) { delivered.current = true; removeMany([item.assetId]); onClose() }
@@ -327,7 +372,7 @@ export function PendingAssetsDrawer({
     window.addEventListener('dragover', over, true)
     window.addEventListener('drop', drop, true)
     return () => { window.removeEventListener('dragover', over, true); window.removeEventListener('drop', drop, true) }
-  }, [open, loading, loadError, sendable, onSend, removeMany, onClose])
+  }, [open, loading, loadError, available, onSend, removeMany, onClose])
 
   if (!open) return null
 
@@ -343,11 +388,20 @@ export function PendingAssetsDrawer({
         }}>
         <header className="fmp-head">
           <div>
-            <DialogTitle>待发送</DialogTitle>
-            {targetLabel && <p className="fmp-target" title={targetLabel}>添加到「{targetLabel}」的输入框</p>}
+            <DialogTitle>待发送 <span className="num fmp-total">{items.length}</span></DialogTitle>
+            <p className="fmp-target" title={targetLabel}>{targetLabel ? '添加到「' + targetLabel + '」的输入框' : onChooseProject ? '打开项目后添加到对话，清单会保留' : '添加到输入框后，可继续编辑再发送'}</p>
           </div>
           <Button variant="ghost" type="button" className="fmp-x" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></Button>
         </header>
+        {undo && <div className="fmp-undo">
+          <span role="status" title={undo.text}>{undo.text}</span>
+          <Button variant="ghost" type="button" size="sm" ref={undoButton} onClick={() => {
+            restore(undo.entries)
+            const index = undo.entries[0].index
+            setUndo(null)
+            window.requestAnimationFrame(() => listRef.current?.children[index]?.querySelector<HTMLButtonElement>('.fmp-rm')?.focus())
+          }}>撤销</Button>
+        </div>}
         {saveFailed && <NoticeBanner className="fmp-save-warning" tone="warn" title="待发送素材尚未保存"
           body="更改仅保留在当前页面。" action={{ label: '重试保存', onClick: retrySave }} />}
 
@@ -360,25 +414,31 @@ export function PendingAssetsDrawer({
             <p>在素材、参考片或特效卡片上点 ＋，或拖到左侧「待发送」。</p>
           </div>
         ) : (
-          <ul className="fmp-list">
+          <>
+          <div className="fmp-selection">
+            <span role="status" className="num">已选 {chosen.length} 项{unavailable > 0 && ' · ' + unavailable + ' 项不可用'}</span>
+            {fitting.length > 0 && <Button type="button" variant="ghost" size="sm" onClick={() => {
+              if (chosen.length && !overLimit) choose([])
+              else choose(fitting)
+            }}>{chosen.length && !overLimit ? '取消选择' : available.length > fitting.length ? '选择可添加的 ' + fitting.length + ' 项' : '全选'}</Button>}
+          </div>
+          <ul ref={listRef} className="fmp-list" aria-label="待发送清单">
             {resolved.map((r) => (
-              <li key={r.assetId} className="fmp-item" data-missing={r.missing || undefined}
+              <li key={r.assetId} className="fmp-item" data-missing={r.missing || !!r.blocked || undefined}
                   data-kind={r.kind === 'ref' ? 'ref' : r.kind === 'fx' ? 'fx' : undefined}>
-                <span className="fmp-thumb" draggable={!r.missing}
-                      title={r.missing ? undefined : '拖到对话输入框'}
+                <Checkbox className="fmp-check" disabled={r.missing || !!r.blocked}
+                          aria-label={'选择 ' + (r.ref?.title ?? r.fx?.name ?? r.asset?.name ?? r.assetId)}
+                          checked={chosen.includes(r)} onCheckedChange={(checked) => {
+                            choose(checked ? [...chosen, r] : chosen.filter((item) => item !== r))
+                          }} />
+                <span className="fmp-thumb" draggable={!r.missing && !r.blocked}
+                      title={r.missing || r.blocked ? undefined : '拖到对话输入框'}
                       onDragStart={(e) => {
-                        if (r.missing) { e.preventDefault(); return }
+                        if (r.missing || r.blocked) { e.preventDefault(); return }
                         e.dataTransfer.setData(PENDING_ITEM_DRAG, r.assetId)
                         e.dataTransfer.effectAllowed = 'copy'
                       }}>
-                  {/* 没有画面时按条目类型给图标；警告三角只留给「素材已被删除」，
-                      技法、片段没封面不是出错（原先一律三角，读起来像失败） */}
-                  {r.thumb ? <img src={r.thumb} alt="" draggable={false} />
-                    : r.asset
-                      ? <UiIcon icon={MEDIA_ICON[r.asset.mediaType]} size="md" />
-                      : r.kind === 'fx' ? <UiIcon icon={SemIcons.fx} size="md" />
-                      : r.kind === 'ref' ? <UiIcon icon={SemIcons.film} size="md" />
-                      : <UiIcon icon={SemIcons.warning} size="md" />}
+                  <PendingThumb entry={r} />
                 </span>
 
                 {/* 参考片段：标题 + 时间段 + 可借鉴参数。
@@ -417,7 +477,8 @@ export function PendingAssetsDrawer({
                   <b title={r.asset?.name}>{r.asset?.name ?? '素材已移除'}</b>
                   <span className="fmp-meta">
                     {r.missing
-                      ? '这个素材已从素材库删除，无法发送'
+                      ? '素材库中已找不到此项'
+                      : r.blocked ? r.blocked + '，暂不可添加'
                       : <>
                           {MEDIA_LABEL[r.asset!.mediaType]}
                           {r.asset!.duration ? ` · ${formatDur(r.asset!.duration)}` : ''}
@@ -426,7 +487,7 @@ export function PendingAssetsDrawer({
                         </>}
                   </span>
 
-                  {!r.missing && (
+                  {!r.missing && !r.blocked && (
                     <>
                       <div className="fmp-ctl">
                         <MenuSelect
@@ -440,7 +501,7 @@ export function PendingAssetsDrawer({
                         <span className="fmp-purpose-hint">{PURPOSE_HINT[r.purpose]}</span>
                       </div>
                       <input className="fmp-note" type="text" value={r.note ?? ''}
-                             placeholder="可选：补充一句说明，例如「参考这里的配色，不要用人物」"
+                             placeholder="添加说明，例如「仅参考配色」"
                              aria-label={`${r.asset!.name} 的说明`}
                              onChange={(e) => patch(r.assetId, { note: e.target.value || undefined })} />
                     </>
@@ -448,11 +509,12 @@ export function PendingAssetsDrawer({
                 </div>
                 )}
 
-                <Button variant="ghost" type="button" className="fmp-rm" aria-label={`从待发送移除 ${r.ref?.title ?? r.asset?.name ?? r.assetId}`}
+                <Button variant="ghost" type="button" className="fmp-rm" aria-label={`从待发送移除 ${r.ref?.title ?? r.fx?.name ?? r.asset?.name ?? r.assetId}`}
                         onClick={() => removeWithUndo([r.assetId], `已移除「${r.ref?.title ?? r.fx?.name ?? r.asset?.name ?? '素材'}」`)}><UiIcon icon={SemIcons.close} size="sm" /></Button>
               </li>
             ))}
           </ul>
+          </>
         )}
 
         {/* 空清单不放两个必然禁用的按钮；说明只留底栏这一处 */}
@@ -461,26 +523,26 @@ export function PendingAssetsDrawer({
                   onClick={() => removeWithUndo(items.map((x) => x.assetId), `已清空待发送（${items.length} 项）`)}>
             <UiIcon icon={SemIcons.trash} size="sm" /> 清空
           </Button>
-          <span className="fmp-foot-note">
-            {sendable.length < resolved.length
-              ? `${resolved.length - sendable.length} 个素材已失效，不会被发送`
-              : '发送前不算已使用，清空也不删除原文件'}
+          <span className="fmp-foot-note" role="status" data-warn={overLimit || undefined}>
+            {overLimit && capacity ? '草稿已有 ' + capacity.existing.length + ' 个附件，最多容纳 ' + capacity.limit + ' 个' : onChooseProject ? '清空不会删除原文件' : chosen.length ? '未选的内容会留在清单中' : available.length ? '请选择要添加的内容' : '暂无可添加的内容'}
           </span>
-          <Button variant="ghost" type="button" className="fmp-send" disabled={sendable.length === 0 || sending}
+          {onChooseProject ? (
+            <Button type="button" className="fmp-send" onClick={onChooseProject}>打开我的创作</Button>
+          ) : <Button variant="ghost" type="button" className="fmp-send" disabled={!chosen.length || overLimit || sending}
                   onClick={() => {
                     setSending(true)
                     /* 只有真的放进了输入框才清理清单；放不进去（没有当前对话）就原样留着 */
                     /* 三种资源分别构造。
                        原实现读 `r.asset!.name`，而参考片与特效的 asset 恒为 null ——
                        点「添加到对话」时必然抛错，等于这两个库的东西送不进创作。 */
-                    const ok = onSend(sendable.map((r) => toDeliverable(r)))
+                    const ok = onSend(chosen.map(toDeliverable))
                     delivered.current = ok
-                    if (ok) removeMany(sendable.map((r) => r.assetId))
+                    if (ok) removeMany(chosen.map((r) => r.assetId))
                     setSending(false)
                     if (ok) onClose()
                   }}>
-            <UiIcon icon={SemIcons.send} size="sm" /> 添加到对话
-          </Button>
+            <UiIcon icon={SemIcons.send} size="sm" /> 添加到对话{chosen.length > 0 && !overLimit && <span className="num">{chosen.length}</span>}
+          </Button>}
         </footer>}
       </DialogContent>
     </Dialog>

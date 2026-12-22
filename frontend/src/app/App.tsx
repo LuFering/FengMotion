@@ -8,13 +8,14 @@ import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
 import { buildAppSearch, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
 import { AppShell } from '@/app/AppShell'
+import { TASK_STATUS_LABEL } from '@/shared/lib/status'
 import type { ShellAgentActivity, ShellAgentStatus } from '@/app/AppTitleBar'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
 import { Home, type StartPayload } from '@/features/home/Home'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
-import { getSessionDraft, setSessionDraft } from '@/features/chat/hooks/useDraftStore'
+import { getSessionDraft, setSessionDraft, useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
-import { mergePendingDelivery } from '@/app/pendingDelivery'
+import { mergePendingDelivery, DRAFT_ATTACHMENT_LIMIT } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
 import { Workbench, type WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
 import { ProjectBar } from '@/features/project/components/ProjectBar'
@@ -262,7 +263,7 @@ function AppContent() {
     setSettingsMounted(true)
     setSettingsOpen(true)
   }
-  const closeSettings = () => {
+  const closeSettings = useCallback(() => {
     setSettingsOpen(false)
     const el = settingsReturnFocus.current
     settingsReturnFocus.current = null
@@ -277,7 +278,7 @@ function AppContent() {
       }
     }
     window.requestAnimationFrame(tick)
-  }
+  }, [])
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [settingsPersisted, setSettingsPersisted] = useState(true)
   /* 更新状态文案。只在桌面壳里有；浏览器/开发态恒为 null。
@@ -416,6 +417,10 @@ function AppContent() {
   const deliveryTarget = resourceView && returnLocation?.project && returnLocation.session
     && threads.sessions.some((session) => session.id === returnLocation.session && session.projectId === returnLocation.project)
     && projects.list.some((project) => project.id === returnLocation.project) ? returnLocation : null
+  const { draft: targetDraft } = useSessionDraft(deliveryTarget?.project, deliveryTarget?.session)
+  const deliveryCapacity = deliveryTarget ? {
+    limit: DRAFT_ATTACHMENT_LIMIT, existing: targetDraft.attachments.map((a) => a.assetId),
+  } : undefined
   const deliveryProjectName = projects.list.find((project) => project.id === deliveryTarget?.project)?.name
   const deliverySessionName = threads.sessions.find((session) => session.id === deliveryTarget?.session)?.title
   const deliveryTargetLabel = deliveryTarget ? (deliveryProjectName === deliverySessionName
@@ -587,16 +592,18 @@ function AppContent() {
 
     for (const record of tasks.records) {
       const st = record.task.status
-      const running = st === 'queued' || st === 'running' || st === 'building' || st === 'awaiting_info'
+      const running = st === 'queued' || st === 'running' || st === 'building'
+      const waiting = st === 'awaiting_info'
       const failed = st === 'failed'
-      if (!running && !failed && items.length >= 4) continue
+      if (!running && !waiting && !failed && items.length >= 4) continue
+      const pid = record.projectId ?? record.request?.projectId ?? null
       const lastEvent = record.events.at(-1)
       items.push({
         id: `task:${record.task.id}`,
-        status: running ? 'running' : failed ? 'failed' : 'completed',
-        projectId: openProject ?? null,
-        projectName: current?.name || record.task.title || '创作任务',
-        stageText: lastEvent?.message || record.task.title || (running ? '任务执行中' : failed ? '任务执行失败' : '已完成'),
+        status: running ? 'running' : waiting ? 'waiting' : failed ? 'failed' : st === 'cancelled' ? 'cancelled' : 'completed',
+        projectId: pid,
+        projectName: (pid && projectNameById.get(pid)) || '创作任务',
+        stageText: lastEvent?.message || record.task.title || TASK_STATUS_LABEL[st],
         startedAt: Date.parse(record.task.createdAt) || undefined,
         mock: record.task.mock,
       })
@@ -604,14 +611,15 @@ function AppContent() {
 
     const runningItems = items.filter((item) => item.status === 'running')
     const failedItems = items.filter((item) => item.status === 'failed')
-    const primary = runningItems[0] ?? failedItems[0] ?? null
+    const waitingItems = items.filter((item) => item.status === 'waiting')
+    const primary = runningItems[0] ?? waitingItems[0] ?? failedItems[0] ?? null
     return {
-      state: runningItems.length > 0 ? 'running' : failedItems.length > 0 ? 'failed' : 'idle',
+      state: runningItems.length > 0 ? 'running' : waitingItems.length > 0 ? 'waiting' : failedItems.length > 0 ? 'failed' : 'idle',
       runningCount: runningItems.length,
       headline: primary ? primary.stageText : 'Agent 空闲',
       projectName: primary ? primary.projectName : null,
       startedAt: primary?.status === 'running' ? (primary.startedAt ?? null) : null,
-      items: [...runningItems, ...failedItems, ...items.filter(item => item.status === 'completed')].slice(0, 6),
+      items: [...runningItems, ...waitingItems, ...failedItems, ...items.filter(item => item.status === 'completed' || item.status === 'cancelled')].slice(0, 6),
     }
   }, [chat.messages, tasks.records, projects.list, openProject, current?.name])
 
@@ -623,9 +631,11 @@ function AppContent() {
                 theme={settings.theme}
                 onChangeTheme={changeTheme}
                 onOpenSettings={openSettings}
+                settingsOpen={settingsOpen}
                 returnToCreation={returnToCreation}
                 onDeliverPending={deliverPending}
                 deliveryTargetLabel={deliveryTargetLabel}
+                deliveryCapacity={deliveryCapacity}
                 onToggleNav={toggleNav}
                 projects={projects.list}
                 projectStatus={projects.loading ? 'loading' : projects.error ? 'failed' : 'ready'}

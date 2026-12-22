@@ -1,5 +1,5 @@
 /* 首页输入框主体：三层视觉层级（幽灵左栏操作 → 低噪引擎胶囊 → 实心发送焦点） */
-.hf-sample { width: 100%; container: home-composer / inline-size; }
+.hf-sample { width: 100%; container: home-composer / inline-size; display: flex; flex-direction: column; }
 
 .hf-composer {
   position: relative;
@@ -139,9 +139,7 @@
 .hf-toolbar:has(.fm-skill-error) { flex-wrap: wrap; }
 .hf-send-group { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: auto; }
 .hf-toolbar:has(.fm-skill-error) .hf-spacer { display: none; }
-@container home-composer (max-width: 520px) {
-  .hf-toolbar:has(.fm-skill-error) .hf-count:not([data-show]) { display: none; }
-}
+
 .hf-composer .hf-toolbar .fm-skill-picker.fm-menubtn {
   height: 32px;
   padding: 0 8px;
@@ -181,10 +179,11 @@
 .hf-menu {
   position: absolute; left: 0; top: calc(100% + 9px); bottom: auto;
   width: 192px; padding: 6px;
+  max-height: var(--hf-menu-space, 100vh); overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--hf-line2); border-radius: 16px;
   background: color-mix(in srgb, var(--hf-panel-solid) 92%, transparent);
   backdrop-filter: blur(18px) saturate(1.2);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, .28), 0 2px 8px rgba(0, 0, 0, .08);
+  box-shadow: var(--hf-shadow-focus), 0 2px 8px var(--hf-line);
   z-index: 60;
 }
 .hf-menu[data-side="top"] {
@@ -202,20 +201,12 @@
 .hf-menu button.is-sel .hf-ck { opacity: 1; }
 .hf-spacer { flex: 1; }
 
-.hf-count {
-  min-width: 20px; margin-right: 4px;
-  color: var(--hf-tx3); font: 11px var(--hf-mono); font-variant-numeric: tabular-nums;
-  text-align: right; white-space: nowrap;
-  opacity: 0;
-  transition: opacity .16s ease;
-}
-.hf-count[data-show] { opacity: 1; }
-.hf-count:not([data-show]) { display: none; }
+.hf-count { color: var(--hf-tx2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* 窄窗口分行展示模型与发送区，插件名可收缩。 */
 @container home-composer (max-width: 486px) {
-  .hf-toolbar:has(.fm-skill-picker-wrap), .hf-toolbar:has(.hf-count[data-show]) { flex-wrap: wrap; }
-  .hf-toolbar:is(:has(.fm-skill-picker-wrap),:has(.hf-count[data-show])) .hf-send-group { flex-basis: 100%; justify-content: flex-end; }
+  .hf-toolbar:has(.fm-skill-picker-wrap) { flex-wrap: wrap; }
+  .hf-toolbar:has(.fm-skill-picker-wrap) .hf-send-group { flex-basis: 100%; justify-content: flex-end; }
   .hf-modechip.hf-workdir-chip { max-width: max(108px, 29cqi); }
   .hf-composer .hf-toolbar .fm-skill-picker-wrap { max-width: calc(100% - 44px - max(108px, 29cqi)); }
 }

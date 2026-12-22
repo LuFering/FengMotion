@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { NavigationDivider } from './NavigationDivider'
 import { SidebarNav, SidebarFooter } from '@/app/SidebarNav'
 import { AppTitleBar, type ShellAgentStatus } from '@/app/AppTitleBar'
-import { PendingAssetsButton, PendingAssetsDrawer } from '@/features/assets/components/PendingAssets'
+import { PendingAssetsButton, PendingAssetsDrawer, type PendingCapacity } from '@/features/assets/components/PendingAssets'
 import { PendingDrawerContext } from '@/features/assets/hooks/usePendingDrawer'
 import { LibraryDrawer } from '@/app/LibraryDrawer'
 import { deliverToComposer, usePendingAssets, type DeliverableAsset, type PendingFxCard, type PendingRefCard } from '@/features/assets/hooks/usePendingAssets'
@@ -134,8 +134,8 @@ function fadeMaskStyle(fade: { top: boolean; bottom: boolean }): React.CSSProper
  *       └── <div.hm-sheet-viewport>   中右下 16px 圆角浮岛主内容框
  */
 export function AppShell({
-  view, onNavigate, onOpenLibrary, wallpaper, theme = 'dark', onChangeTheme, onOpenSettings, onToggleNav,
-  onDeliverPending, returnToCreation, deliveryTargetLabel,
+  view, onNavigate, onOpenLibrary, wallpaper, theme = 'dark', onChangeTheme, onOpenSettings, settingsOpen = false, onToggleNav,
+  onDeliverPending, returnToCreation, deliveryTargetLabel, deliveryCapacity,
   projects = [], projectStatus = 'ready', onRetryProjects, openProject = null, onOpenProject, onNewProject,
   agentStatus = DEFAULT_AGENT_STATUS,
   children,
@@ -147,9 +147,11 @@ export function AppShell({
   theme?: Settings['theme']
   onChangeTheme?: (next: Settings['theme']) => void
   onOpenSettings: () => void
+  settingsOpen?: boolean
   onToggleNav: () => void
   returnToCreation?: { label: string; onReturn: () => void }
   deliveryTargetLabel?: string
+  deliveryCapacity?: PendingCapacity
   onDeliverPending?: (list: DeliverableAsset[]) => boolean
   projects?: ProjectSummary[]
   projectStatus?: 'loading' | 'failed' | 'ready'
@@ -198,7 +200,7 @@ export function AppShell({
       ...NAV.filter((n) => !n.library && !n.placeholder && n.id).map((n) => ({
         id: `view:${n.id}`,
         label: n.label, icon: n.icon,
-        hint: '主页面',
+        hint: n.id === 'home' ? '写下想法，开始创作' : n.id === 'conversation' ? '创作汇总与项目目录' : '制作方案与编排画布',
         current: owner === n.id,
         run: () => onNavigate(n.id as ViewId),
       })),
@@ -215,20 +217,20 @@ export function AppShell({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.shiftKey || e.isComposing) return
+      if (settingsOpen || e.defaultPrevented || e.altKey || e.shiftKey || e.isComposing) return
       if (!(e.ctrlKey || e.metaKey)) return
       const key = e.key.toLowerCase()
       if (key === 'k') {
         e.preventDefault()
         setSearchOpen((prev) => !prev)
-      } else if (key === 'b' && !document.body.classList.contains('wb-fullscreen-active')) {
+      } else if (key === 'b' && !searchOpen && !document.body.classList.contains('wb-fullscreen-active')) {
         e.preventDefault()
         onToggleNav()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onToggleNav])
+  }, [onToggleNav, settingsOpen, searchOpen])
 
   useEffect(() => {
     const sync = () => {
@@ -434,6 +436,8 @@ export function AppShell({
           open={searchOpen}
           onOpenChange={setSearchOpen}
           projects={projects}
+          projectStatus={projectStatus}
+          onRetryProjects={onRetryProjects}
           openProject={openProject}
           pages={quickPages}
           onOpenProject={onOpenProject}
@@ -452,6 +456,11 @@ export function AppShell({
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
           targetLabel={deliveryTargetLabel}
+          capacity={deliveryCapacity}
+          onChooseProject={view === 'production' || deliveryCapacity ? undefined : () => {
+            setDrawerOpen(false)
+            onNavigate('conversation')
+          }}
           onSend={(list) => {
             const ok = onDeliverPending ? onDeliverPending(list) : deliverToComposer(list)
             if (!ok && !onDeliverPending) emitToast('请先在「我的创作」打开项目，再添加资源。待发送清单已保留。')

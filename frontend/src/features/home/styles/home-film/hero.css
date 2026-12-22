@@ -21,6 +21,7 @@ html.home-one-page, body.home-one-page, #pane-home { height: 100%; min-height: 0
   letter-spacing: -.02em;
 }
 .hf-l1, .hf-l2 { display: block; position: relative; z-index: 1; white-space: nowrap; }
+.hf-title, .hf-title :is(.hf-l1, .hf-l2, .hf-char, .hf-kw) { transition-property: color; }
 .hf-l2 { padding-left: 1.3em; margin-top: .11em; }
 .hf-seal { position: absolute; right: .07em; top: -.08em; width: .84em; height: .84em; transform: rotate(-8deg); opacity: 0; }
 .hf-seal svg { width: 100%; height: 100%; }
@@ -44,6 +45,8 @@ html.home-one-page, body.home-one-page, #pane-home { height: 100%; min-height: 0
 .hf-page[data-static] :is(.hf-lead,.hf-seal) { opacity: 1; transform: none; transition: none; }
 .hf-page[data-static] .hf-seal { transform: rotate(-8deg); }
 @media (max-width: 1100px) {
+  body:has(.fm-notice-floating) .hf-hero { padding-bottom: 90px; }
+  body:has(.fm-notice-floating:not([data-compact])) .hf-hero { padding-bottom: 210px; }
   .hf-hero {
     grid-template-columns: minmax(0, 640px);
     place-content: center;

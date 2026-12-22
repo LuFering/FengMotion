@@ -28,6 +28,14 @@ html[data-theme="tactile"] .hf-brandstart { color: var(--acc-fg, var(--acc)); }
   font-weight: 400;
   text-align: left;
 }
+.hf-sample .hf-entry-blocked {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 5px 6px 5px 12px;
+  border-radius: 14px;
+}
+.hf-entry-blocked > span { text-wrap: pretty; }
+.hf-entry-blocked button { font: 550 12px var(--hf-sans); color: inherit; background: color-mix(in srgb, currentColor 7%, transparent); border-radius: 999px; }
 @media (max-width: 1100px) {
   .hf-brandline { justify-content: flex-start; margin-bottom: 20px; }
 }

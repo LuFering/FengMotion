@@ -1,8 +1,10 @@
 import { memo } from 'react'
-import { NODE_COPY } from '@/features/workflow/model/editorNodes'
+import { NODE_COPY, creationModeLabel, reviewProgress } from '@/features/workflow/model/editorNodes'
 import { layeredLayout } from '@/features/workflow/model/graphLayout'
 import {
   ARTIFACT_KIND_MAP,
+  GATE_DEFS,
+  STRUCTURED_STAGES,
   defForNode,
   type WfEdgeInstance,
   type WfNodeInstance,
@@ -51,7 +53,7 @@ export function workflowArchetypeOf(workflow: Pick<WorkflowDef, 'nodes' | 'edges
   const items = workflow.nodes.filter((n) => n.type !== 'lane')
   if (!items.length) return 'blank'
   if (workflow.sourceGraphMode === 'steps-v1') return 'steps'
-  if (workflow.path === 'structured' || items.length > 8) return 'stages'
+  if (workflow.path === 'structured') return 'stages'
   const byId = new Map(items.map((n) => [n.id, n]))
   const hasLoop = workflow.edges.some((e) => {
     const s = byId.get(e.source)
@@ -210,10 +212,9 @@ function SkillStepsBlueprint({
             <circle cx={x + cardW - 13} cy={y + 15} r="3.4" className="wfh-bp-dot" data-tone={step.tone} />
             <text x={x + 11} y={y + (isCurrent ? 41 : 39)} className="wfh-bp-node-label">{step.title}</text>
             {isCurrent && (
-              <>
-                <rect x={x + 11} y={y + 53} width={cardW - 22} height="4.5" rx="2.25" className="wfh-bp-meter-bg" />
-                <rect x={x + 11} y={y + 53} width={Math.round((cardW - 22) * 0.62)} height="4.5" rx="2.25" className="wfh-bp-meter-fill" />
-              </>
+              <text x={x + 11} y={y + 60} className="wfh-bp-sub">
+                {step.tone === 'running' ? '运行中' : '等待确认'}
+              </text>
             )}
           </g>
         )
@@ -243,116 +244,37 @@ function SkillStepsBlueprint({
   )
 }
 
-/* ── 2. 分阶段评估（structured 或多节点）───────────────────────── */
-function StructuredBlueprint({
-  items,
-  edges,
-  stateKey,
-}: {
-  items: WfNodeInstance[]
-  edges: WfEdgeInstance[]
-  stateKey: BlueprintStateKey
-}) {
-  // 按真实 stage 属性或层级列聚合成 2~3 个阶段柱
-  const buckets = new Map<number, WfNodeInstance[]>()
-  let hasExplicitStage = false
-  for (const n of items) {
-    const def = defForNode(n, { includeLegacy: true })
-    const st = typeof n.params.stage === 'number' ? n.params.stage : def?.stage
-    if (typeof st === 'number') {
-      hasExplicitStage = true
-      const arr = buckets.get(st) ?? []
-      arr.push(n)
-      buckets.set(st, arr)
-    }
+/** 每个阶段保留真实编号和检查点。缺少阶段的节点归到独立的一组。 */
+function StructuredBlueprint({ items, lanes }: { items: WfNodeInstance[]; lanes: WfNodeInstance[] }) {
+  const laneById = new Map(lanes.map(lane => [lane.id, lane]))
+  const stages = new Map<number, { name: string; nodes: WfNodeInstance[]; gates: WfNodeInstance[] }>()
+  for (const node of items) {
+    const lane = node.parentId && laneById.get(node.parentId)
+    const inferred = node.type === 'gate'
+      ? GATE_DEFS[String(node.params.gate)]?.afterStage
+      : defForNode(node, { includeLegacy: true })?.stage
+    const index = typeof node.params.stage === 'number' ? node.params.stage
+      : lane && typeof lane.params.stage === 'number' ? lane.params.stage : inferred ?? Infinity
+    const name = lane && typeof lane.params.label === 'string' ? lane.params.label
+      : STRUCTURED_STAGES[index]?.label ?? (Number.isFinite(index) ? '自定义阶段' : '未分组')
+    const group = stages.get(index) ?? { name, nodes: [], gates: [] }
+    if (node.type === 'gate') group.gates.push(node)
+    else group.nodes.push(node)
+    stages.set(index, group)
   }
-
-  let columns: Array<{ label: string; nodes: WfNodeInstance[]; hasGate: boolean }> = []
-  if (hasExplicitStage && buckets.size > 0) {
-    const sortedKeys = Array.from(buckets.keys()).sort((a, b) => a - b)
-    const stageNames = ['设定', '制作', '校审', '交付']
-    columns = sortedKeys.slice(0, 3).map((key, idx) => {
-      const list = buckets.get(key) ?? []
-      const hasGate = list.some((n) => n.type === 'gate')
-      const isDeliveryStage = idx === Math.min(2, sortedKeys.length - 1) && list.some((n) => n.type === 'delivery')
-      const stageTitle = isDeliveryStage ? '交付' : (stageNames[idx] ?? `阶段 ${idx + 1}`)
-      return {
-        label: `STAGE 0${idx + 1} · ${stageTitle}`,
-        nodes: list.filter((n) => n.type !== 'gate'),
-        hasGate,
-      }
-    })
-  } else {
-    const laid = layeredLayout(items, edges, { width: 100, height: 40, colGap: 30, rowGap: 16 })
-    const byCol = new Map<number, WfNodeInstance[]>()
-    for (const n of items) {
-      const c = Math.min(2, Math.floor((laid.positions[n.id]?.x ?? 0) / 130))
-      const arr = byCol.get(c) ?? []
-      arr.push(n)
-      byCol.set(c, arr)
-    }
-    const keys = Array.from(byCol.keys()).sort((a, b) => a - b)
-    columns = keys.map((k, idx) => ({
-      label: `STAGE 0${idx + 1}`,
-      nodes: (byCol.get(k) ?? []).filter((n) => n.type !== 'gate'),
-      hasGate: (byCol.get(k) ?? []).some((n) => n.type === 'gate'),
-    }))
-  }
-
-  const colCount = Math.max(1, columns.length)
-  const colW = 172
-  const gap = 42
-  const totalW = colCount * colW + (colCount - 1) * gap
-  const startX = Math.round((660 - totalW) / 2)
-
   return (
-    <svg className="wfh-bp-svg" viewBox="0 0 660 184" fill="none" aria-hidden="true">
-      {columns.map((col, idx) => {
-        const x = startX + idx * (colW + gap)
-        const shown = col.nodes.slice(0, 2)
-        const extra = Math.max(0, col.nodes.length - shown.length)
-        const nextX = x + colW + gap
-        const midGapX = x + colW + gap / 2
-
-        return (
-          <g key={col.label}>
-            <rect x={x} y={24} width={colW} height={136} rx="11" className="wfh-bp-stage-col" />
-            <text x={x + 12} y={42} className="wfh-bp-mono">{col.label}</text>
-
-            {shown.map((n, rIdx) => (
-              <g key={n.id}>
-                <rect
-                  x={x + 12}
-                  y={55 + rIdx * 36}
-                  width={colW - 24}
-                  height={28}
-                  rx="7"
-                  className={idx === colCount - 1 && stateKey === 'done' ? 'wfh-bp-node is-done' : 'wfh-bp-node'}
-                />
-                <text x={x + 22} y={72.5 + rIdx * 36} className="wfh-bp-node-label">
-                  {clipLabel(nodeTitle(n), 11)}
-                </text>
-              </g>
-            ))}
-
-            {extra > 0 && (
-              <text x={x + 14} y={144} className="wfh-bp-sub">+{extra} 个节点</text>
-            )}
-
-            {idx < colCount - 1 && (
-              <>
-                <line x1={x + colW} y1={92} x2={nextX} y2={92} className="wfh-bp-wire" />
-                <path
-                  d={`M${midGapX} 83 L${midGapX + 9} 92 L${midGapX} 101 L${midGapX - 9} 92 Z`}
-                  className="wfh-bp-diamond"
-                  data-done={stateKey === 'done' || undefined}
-                />
-              </>
-            )}
-          </g>
-        )
-      })}
-    </svg>
+    <div className="wfh-stages" aria-hidden="true">
+      {Array.from(stages).sort(([a], [b]) => a - b).map(([index, group]) => (
+        <div className="wfh-phase" key={index}>
+          <span className="wfh-phase-meta">
+            <span>{Number.isFinite(index) ? String(index).padStart(2, '0') : '—'}</span>
+            {group.gates.length > 0 && <span className="wfh-phase-gates">{group.gates.map(g => g.params.gate === 'ref' ? '参考门' : String(g.params.gate ?? '检查点')).join(' · ')}</span>}
+          </span>
+          <strong>{group.name}</strong>
+          <span className="wfh-phase-items">{group.nodes.length} 个节点{group.nodes.length > 0 && ' · ' + nodeTitle(group.nodes[0])}</span>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -373,7 +295,8 @@ function PromptFirstBlueprint({
   const deliveryNode = items.find((n) => n.type === 'delivery')
 
   // 若是标准自由创作主干（含 create 节点），使用与无界画布同源的剧场硬件轮廓
-  if (createNode) {
+  const knownNodes = [...inputs, createNode, reviewNode, deliveryNode].filter(Boolean)
+  if (createNode && inputs.length <= 3 && items.length === knownNodes.length) {
     const isRunning = stateKey === 'running'
     const isDone = stateKey === 'done'
     const hasReview = Boolean(reviewNode)
@@ -386,9 +309,12 @@ function PromptFirstBlueprint({
     const resLabel = typeof createNode.params.resolution === 'string' && createNode.params.resolution.trim()
       ? createNode.params.resolution.trim().toUpperCase()
       : '1080P'
-    const modeLabel = createNode.params.mode === 'demo' ? '演示' : '正式'
-    const checklist = Array.isArray(reviewNode?.params.checklist) ? reviewNode.params.checklist.length : 5
-    const litSegs = isDone ? 5 : isRunning ? 3 : 0
+    const modeLabel = creationModeLabel(createNode.params.mode)
+    const review = reviewNode && reviewProgress(reviewNode.params)
+    const reviewQuestions = review?.allQuestions.slice(0, 8) ?? []
+    const connected = (from?: WfNodeInstance, to?: WfNodeInstance) => Boolean(
+      from && to && edges.some(edge => edge.source === from.id && edge.target === to.id),
+    )
 
     // 动态横向居中排布（有审片与无审片都保持黄金均衡）
     const inputX = hasReview ? 26 : 68
@@ -410,6 +336,7 @@ function PromptFirstBlueprint({
       <svg className="wfh-bp-svg" viewBox="0 0 660 184" fill="none" aria-hidden="true">
         {/* Input → Monitor silk wires */}
         {visibleInputs.map((inp, idx) => {
+          if (!connected(inp, createNode)) return null
           const sy = inputYs[idx] + 14
           const ty = visibleInputs.length === 1 ? 92 : visibleInputs.length === 2 ? (idx === 0 ? 78 : 106) : (76 + idx * 16)
           const sx = inputX + inputW
@@ -426,20 +353,21 @@ function PromptFirstBlueprint({
         })}
 
         {/* Monitor → Review / Delivery */}
-        {hasReview ? (
+        {connected(createNode, reviewNode) && (
           <path
             d={`M${monX + monW} 92 C${monX + monW + 30} 92, ${revX - 30} 92, ${revX} 92`}
             className={isRunning ? 'wfh-bp-wire is-active is-flow' : isDone ? 'wfh-bp-wire is-active' : 'wfh-bp-wire'}
           />
-        ) : hasDelivery ? (
+        )}
+        {connected(createNode, deliveryNode) && (
           <path
-            d={`M${monX + monW} 92 L${delX} 92`}
+            d={hasReview ? 'M366 65 C391 65 391 40 424 40 H573 Q601 40 601 56' : 'M410 92 H474'}
             className={isRunning ? 'wfh-bp-wire is-active is-flow' : isDone ? 'wfh-bp-wire is-active' : 'wfh-bp-wire'}
           />
-        ) : null}
+        )}
 
         {/* Review → Delivery */}
-        {hasReview && hasDelivery && (
+        {connected(reviewNode, deliveryNode) && (
           <path
             d={`M${revX + revW} 82 C${revX + revW + 16} 82, ${delX - 16} 78, ${delX} 78`}
             className={isDone ? 'wfh-bp-wire is-active' : 'wfh-bp-wire'}
@@ -472,7 +400,7 @@ function PromptFirstBlueprint({
           )
         })}
 
-        {/* Center 16:9 Optical Cinema Monitor */}
+        {/* 制作监视器 */}
         <g>
           <rect
             x={monX}
@@ -490,33 +418,34 @@ function PromptFirstBlueprint({
           <line x1={monX + 9} y1="87" x2={monX + monW - 9} y2="87" className="wfh-bp-reticle" />
           <circle cx={monX + monW / 2} cy="77" r="9" className="wfh-bp-reticle" />
           <circle cx={monX + monW / 2} cy="77" r="2.2" className={isRunning ? 'wfh-bp-pin is-active' : 'wfh-bp-pin'} />
-          <text x={monX + 16} y="58" className="wfh-bp-mono">MONITOR · {resLabel}</text>
+          <text x={monX + 16} y="60" className="wfh-bp-mono">{clipLabel(resLabel, 14)}</text>
 
           <circle cx={monX + 15} cy="122" r="3" className={isRunning ? 'wfh-bp-pin is-active' : 'wfh-bp-dot'} data-tone={stateKey} />
           <text x={monX + 24} y="125.5" className="wfh-bp-node-label is-strong">{clipLabel(nodeTitle(createNode), 7)}</text>
           <text x={monX + monW - 11} y="125" textAnchor="end" className="wfh-bp-mono">{modeLabel}</text>
 
+          {hasReview && connected(createNode, deliveryNode) && <circle cx={monX + monW} cy="65" r="2.7" className="wfh-bp-pin" />}
           <circle cx={monX + monW} cy="92" r="2.7" className={isRunning || isDone ? 'wfh-bp-pin is-active' : 'wfh-bp-pin'} />
         </g>
 
         {/* Review Quality Instrument */}
-        {reviewNode && (
+        {reviewNode && review && (
           <g>
             <rect x={revX} y="62" width={revW} height="60" rx="10" className="wfh-bp-node" />
             <text x={revX + 12} y="81" className="wfh-bp-node-label">{clipLabel(nodeTitle(reviewNode), 6)}</text>
-            {[0, 1, 2, 3, 4].map((seg) => (
+            {reviewQuestions.map((question, index) => (
               <rect
-                key={seg}
-                x={revX + 12 + seg * 17}
-                y="92"
-                width="14"
+                key={question}
+                x={revX + 12 + index * 88 / reviewQuestions.length}
+                y="90"
+                width={88 / reviewQuestions.length - 2}
                 height="5"
                 rx="2.5"
-                className={seg < litSegs ? 'wfh-bp-meter-fill' : 'wfh-bp-meter-bg'}
+                className={review.checks[question] ? 'wfh-bp-meter-fill' : 'wfh-bp-meter-bg'}
               />
             ))}
             <text x={revX + 12} y="111" className="wfh-bp-mono">
-              {litSegs > 0 ? `${litSegs} / ${Math.max(5, checklist)} 项检视` : `${checklist} 项审片标准`}
+              {review.doneCount}/{review.allQuestions.length} 项已核对
             </text>
             <circle cx={revX} cy="92" r="2.6" className={isRunning || isDone ? 'wfh-bp-pin is-active' : 'wfh-bp-pin'} />
             {hasDelivery && <circle cx={revX + revW} cy="82" r="2.5" className={isDone ? 'wfh-bp-pin is-active' : 'wfh-bp-pin'} />}
@@ -536,7 +465,7 @@ function PromptFirstBlueprint({
             />
             <circle cx={delX + 20} cy={hasReview ? 78 : 92} r="7" className="wfh-bp-seal-ring" />
             <path
-              d={`M${delX + 17} ${hasReview ? 78 : 92} l2 2 4-4`}
+              d={isDone ? `M${delX + 17} ${hasReview ? 78 : 92} l2 2 4-4` : `M${delX + 17} ${hasReview ? 78 : 92} h6 m-3 -3 l3 3 -3 3`}
               className="wfh-bp-seal-check"
             />
             <text x={delX + 34} y={hasReview ? 81.5 : 95.5} className="wfh-bp-node-label">
@@ -606,13 +535,27 @@ export const WorkflowBlueprintStage = memo(function WorkflowBlueprintStage({
     )
   }
 
-  if (workflow.sourceGraphMode === 'steps-v1') {
-    return <SkillStepsBlueprint items={items} liveSummary={liveSummary} />
+  if (workflow.path === 'structured' && workflow.sourceGraphMode !== 'steps-v1') {
+    return <StructuredBlueprint items={items} lanes={workflow.nodes.filter(node => node.type === 'lane')} />
   }
 
-  if (workflow.path === 'structured' || items.length > 8) {
-    return <StructuredBlueprint items={items} edges={workflow.edges} stateKey={stateKey} />
-  }
-
-  return <PromptFirstBlueprint items={items} edges={workflow.edges} stateKey={stateKey} />
+  const isSteps = workflow.sourceGraphMode === 'steps-v1'
+  // 普通工作流按连线分层展示，避免保存顺序把素材排在交付后面。大型图仅列概览。
+  const layout = !isSteps && items.length <= 8
+    ? layeredLayout(items, workflow.edges, { width: 1, height: 1, colGap: 0, rowGap: 0 })
+    : null
+  if (layout) items.sort((a, b) => layout.positions[a.id].x - layout.positions[b.id].x)
+  const compact = items.length > 6 ? items.slice(0, 5) : items
+  return (
+    <>
+      {isSteps ? <SkillStepsBlueprint items={items} liveSummary={liveSummary} />
+        : layout && <PromptFirstBlueprint items={items} edges={workflow.edges} stateKey={stateKey} />}
+      <div className="wfh-compact-nodes" data-expanded={!isSteps && !layout || undefined} aria-hidden="true">
+        {compact.map((node, index) => (
+          <span key={node.id}><i>{String(index + 1).padStart(2, '0')}</i><b>{nodeTitle(node)}</b></span>
+        ))}
+        {items.length > compact.length && <span>还有 {items.length - compact.length} 个{isSteps ? '步骤' : '节点'}</span>}
+      </div>
+    </>
+  )
 })

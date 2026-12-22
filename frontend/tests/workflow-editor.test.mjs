@@ -18,6 +18,41 @@ after(async () => { await server?.close(); delete globalThis.localStorage })
 const node = (id, type, text = '') => ({ id, type, position: { x: 0, y: 0 }, params: { text } })
 const edge = (id, source, target, sourcePort = 'doc', targetPort = 'prompt') => ({ id, source, target, sourcePort, targetPort })
 
+async function renderBlueprint(workflow, stateKey = 'idle', liveSummary) {
+  const { WorkflowBlueprintStage } = await server.ssrLoadModule('/src/features/workflow/components/WorkflowBlueprintStage.tsx')
+  const { createElement } = await import('react')
+  return renderToStaticMarkup(createElement(WorkflowBlueprintStage, { workflow, stateKey, liveSummary }))
+}
+
+test('工作流蓝图按实际连线、勾选项和制作模式显示，不根据运行状态推测审片进度', async () => {
+  const workflow = templates.promptFirstGraph('general')
+  const first = await renderBlueprint(workflow, 'running')
+  assert.match(first, /草稿/)
+  assert.match(first, /0\/5 项已核对/)
+  assert.equal(first.match(/class="wfh-bp-wire/g)?.length, workflow.edges.length)
+  workflow.nodes.find(n => n.type === 'create').params.mode = 'prototype'
+  workflow.nodes.find(n => n.type === 'review').params = { customChecklist: ['校对片名', '校对片名'], checks: { 校对片名: true } }
+  workflow.edges = []
+  const next = await renderBlueprint(workflow, 'done')
+  assert.match(next, /原型/)
+  assert.match(next, /1\/6 项已核对/)
+  assert.doesNotMatch(next, /wfh-bp-wire/)
+})
+
+test('分阶段蓝图逐个列出模板阶段及存在的检查点', async () => {
+  const workflow = { ...templates.structuredGraph(), path: 'structured' }
+  const html = await renderBlueprint(workflow)
+  for (const stage of templates.STRUCTURED_STAGES) assert.ok(html.includes(stage.label))
+  assert.equal(html.match(/wfh-phase-gates/g)?.length, workflow.nodes.filter(n => n.type === 'gate').length)
+})
+
+test('技能蓝图只标注运行状态，不绘制无来源的进度条', async () => {
+  const workflow = { sourceGraphMode: 'steps-v1', nodes: [node('one', 'step')], edges: [] }
+  const html = await renderBlueprint(workflow, 'running', { steps: [{ id: 'one', status: 'running' }] })
+  assert.match(html, /运行中/)
+  assert.doesNotMatch(html, /wfh-bp-meter-fill/)
+})
+
 test('actual graph validation rejects empty, missing inputs and missing prompts before execution', () => {
   assert.match(graph.workflowGraphProblems([], [])[0].message, /没有节点/)
   assert.match(graph.workflowGraphProblems([node('p', 'prompt')], [])[0].message, /写下需求/)

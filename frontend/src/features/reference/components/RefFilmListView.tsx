@@ -56,6 +56,133 @@ function segmentPlacement(segments: LocalSegment[]): Array<React.CSSProperties> 
   })
 }
 
+function ReferencePoster({ video, fallback }: { video: ServerVideo; fallback?: string }) {
+  const [unavailable, setUnavailable] = useState<string[]>([])
+  const poster = [video.thumbnailUrl, video.frames?.[0], fallback].find(src => src && !unavailable.includes(src))
+  return (
+    <>
+      {poster ? (
+        <img key={poster} src={poster} alt="" loading="lazy" onError={() => setUnavailable(prev => [...prev, poster])} />
+      ) : (
+        <span className="rf-poster-ph"><Icon name="film" /><span>{video.fileUrl ? '尚无封面' : '暂无预览'}</span></span>
+      )}
+      {video.demo && <span className="rf-demo-tag">演示</span>}
+      {!video.fileUrl && poster && <span className="rf-still-tag">只有静帧</span>}
+      <span className="rf-open-hint" aria-hidden="true">
+        <Icon name={video.fileUrl ? 'play' : 'film'} />
+        {video.fileUrl ? '打开参考片' : '查看片段'}
+      </span>
+    </>
+  )
+}
+
+/** 摄影观察与模型推断区分展示，指针和键盘共享片段详情。 */
+function ReferenceStrip({ video: v, segments: filmSegs, hits, favorites, onOpenFilm, onOpenSegment }: {
+  video: ServerVideo
+  segments: LocalSegment[]
+  hits: Set<string> | null
+  favorites: Set<string>
+  onOpenFilm: RefFilmListViewProps['onOpenFilm']
+  onOpenSegment: RefFilmListViewProps['onOpenSegment']
+}) {
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const selected = filmSegs.find(seg => seg.id === (hoveredId ?? focusedId))
+  const index = selected ? filmSegs.indexOf(selected) : -1
+  const duration = Math.max(v.durationMs / 1000 || 0, filmSegs.reduce((end, seg) => Math.max(end, seg.end), 1))
+  const frames = v.frames ?? []
+  const placements = segmentPlacement(filmSegs)
+  const [stKey] = filmStatus(filmSegs)
+  return (
+    <>
+      <div className={`rf-strip${frames.length ? '' : ' stills'}`} role="group" aria-label={`「${v.title}」的片段`}>
+        {frames.length > 0 ? (
+          <div className="rf-frames">
+            {frames.map((src, index) => (
+              <img onError={hideMissingFrame} key={`${src}-${index}`} src={src} alt="" loading="lazy" draggable={false} />
+            ))}
+          </div>
+        ) : filmSegs.length > 0 ? (
+          <div className="rf-frames stills">
+            {filmSegs.map((seg) => (
+              <img
+                key={seg.id}
+                src={segStill(seg.id)}
+                onError={hideMissingFrame}
+                alt=""
+                loading="lazy"
+                style={{ left: `${(seg.start / duration) * 100}%`, width: `${((seg.end - seg.start) / duration) * 100}%` }}
+                draggable={false}
+              />
+            ))}
+          </div>
+        ) : null}
+
+        {filmSegs.map((seg, index) => {
+          const no = String(index + 1).padStart(2, '0')
+          const off = Boolean(hits && !hits.has(seg.id))
+          const label = `片段 ${no} · ${fmtClock(seg.start)}–${fmtClock(seg.end)}`
+          const fav = favorites.has(seg.id)
+          return (
+            <button
+              key={seg.id}
+              type="button"
+              className={`rf-seg${off ? ' off' : ''}`}
+              style={{
+                left: `${(seg.start / duration) * 100}%`,
+                width: `${((seg.end - seg.start) / duration) * 100}%`,
+                ...placements[index],
+              }}
+              aria-label={`${label}，${STATUS_LABEL[seg.status]}`}
+              title={`${label} · ${STATUS_LABEL[seg.status]}`}
+              onMouseEnter={() => setHoveredId(seg.id)}
+              onMouseLeave={() => setHoveredId(null)}
+              onFocus={() => setFocusedId(seg.id)}
+              onBlur={() => setFocusedId(null)}
+              onClick={() => onOpenSegment(v.id, seg.id)}
+            >
+              <span className="lab num">
+                <b>{no}</b>
+                <span>{fmtClock(seg.start)}–{fmtClock(seg.end)}</span>
+              </span>
+              {seg.status !== 'analyzed' && stKey === 'partial' && (
+                <span className="st" data-st={seg.status}>{STATUS_LABEL[seg.status]}</span>
+              )}
+              {fav && <span className="fv"><Icon name="star-fill" className="ui-icon" /></span>}
+            </button>
+          )
+        })}
+
+        {filmSegs.length === 0 && (
+          <button type="button" className="rf-none" onClick={() => onOpenFilm(v.id)}>
+            打开参考片
+          </button>
+        )}
+      </div>
+
+      <div className="rf-readout">
+        {selected ? (
+          <>
+            <span className="rf-readout-time">{String(index + 1).padStart(2, '0')} · {fmtClock(selected.start)}–{fmtClock(selected.end)}</span>
+            <span className="rf-readout-status">{STATUS_LABEL[selected.status]}</span>
+            {selected.observation && <span className="rf-observation" title={selected.observation}>{selected.observation}</span>}
+          </>
+        ) : (
+          <>
+            {hits && filmSegs.length > 0 && <span className="rf-match">匹配 {hits.size}/{filmSegs.length} 段</span>}
+            {(v.tags?.length ?? 0) > 0 && <p className="rf-tags">{v.tags.map((t) => <span key={t}>{t}</span>)}</p>}
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
+function hideMissingFrame(event: React.SyntheticEvent<HTMLImageElement>) {
+  // 保留时间轴宽度，避免缺帧时其余静帧与片段热区错位。
+  event.currentTarget.style.visibility = 'hidden'
+}
+
 export interface RefFilmListViewProps {
   analysisGate: AnalysisGate
   videos: ServerVideo[]
@@ -101,8 +228,9 @@ export function RefFilmListView({
   const [status, setStatus] = useState<'all' | ReferenceStatus>('all')
   const [move, setMove] = useState('all')
   const q = query.trim().toLowerCase()
-  const favSet = useMemo(() => new Set(stored.favorites ?? []), [stored.favorites])
-  const recentOrder = useMemo(() => new Map((stored.recent ?? []).map((id, i) => [id, i])), [stored.recent])
+  const validIds = useMemo(() => new Set(segments.map(segment => segment.id)), [segments])
+  const favSet = useMemo(() => new Set((stored.favorites ?? []).filter(id => validIds.has(id))), [stored.favorites, validIds])
+  const recentOrder = useMemo(() => new Map((stored.recent ?? []).filter(id => validIds.has(id)).map((id, i) => [id, i])), [stored.recent, validIds])
 
   const segsByVideo = useMemo(() => {
     const map = new Map<string, LocalSegment[]>()
@@ -125,7 +253,7 @@ export function RefFilmListView({
     return [...set]
   }, [segments])
 
-  const segOk = (s: LocalSegment): boolean => {
+  const segOk = (s: LocalSegment, videoMatches: boolean): boolean => {
     if (tab === 'favorites' && !favSet.has(s.id)) return false
     if (tab === 'recent' && !recentOrder.has(s.id)) return false
     if (status !== 'all' && s.status !== status) return false
@@ -133,23 +261,22 @@ export function RefFilmListView({
       const cm = s.analysis.cameraMove
       if (!cm || cm.pending || cm.value !== move) return false
     }
-    if (q) {
-      const v = videos.find((x) => x.id === s.videoId)
-      const hay = [v?.title ?? '', ...(v?.tags ?? []), ...(s.tags ?? []), s.observation, s.suggestion].join(' ').toLowerCase()
-      if (!hay.includes(q)) return false
-    }
-    return true
+    return !q || videoMatches || [...(s.tags ?? []), s.observation, s.suggestion].join(' ').toLowerCase().includes(q)
   }
 
   const plain = tab === 'all' && status === 'all' && move === 'all' && !q
   const films = videos
-    .map((v) => ({ v, hits: (segsByVideo.get(v.id) ?? []).filter(segOk) }))
-    .filter(({ v, hits }) =>
-      plain
-      || hits.length > 0
-      || (tab === 'all' && status === 'all' && move === 'all' && !(segsByVideo.get(v.id) ?? []).length
-        && [v.title, ...(v.tags ?? [])].join(' ').toLowerCase().includes(q)),
+    .map((v) => {
+      const videoMatches = !q || [v.title, v.description, ...(v.tags ?? [])].join(' ').toLowerCase().includes(q)
+      const allSegments = segsByVideo.get(v.id) ?? []
+      const hits = plain ? allSegments : allSegments.filter(seg => segOk(seg, videoMatches))
+      const recent = tab === 'recent' ? hits.reduce((rank, seg) => Math.min(rank, recentOrder.get(seg.id) ?? Infinity), Infinity) : 0
+      return { v, hits, recent, videoMatches }
+    })
+    .filter(({ v, hits, videoMatches }) =>
+      hits.length > 0 || (videoMatches && tab === 'all' && status === 'all' && move === 'all' && !segsByVideo.has(v.id)),
     )
+  if (tab === 'recent') films.sort((a, b) => a.recent - b.recent)
   const hitCount = films.reduce((n, f) => n + f.hits.length, 0)
   const clearAll = () => { setQuery(''); setTab('all'); setStatus('all'); setMove('all') }
 
@@ -255,10 +382,6 @@ export function RefFilmListView({
               const [stKey, stLabel] = filmStatus(filmSegs)
               const hitSet = plain ? null : new Set(hits.map((s) => s.id))
               const seconds = v.durationMs / 1000
-              const duration = seconds > 0 ? seconds : filmSegs.reduce((end, seg) => Math.max(end, seg.end), 1)
-              const frames = v.frames ?? []
-              const poster = v.thumbnailUrl || (filmSegs[0] ? segStill(filmSegs[0].id) : null)
-              const placements = segmentPlacement(filmSegs)
               return (
                 <article key={v.id} className="rf-film" data-vid={v.id}>
                   <button
@@ -267,20 +390,15 @@ export function RefFilmListView({
                     aria-label={`打开「${v.title}」`}
                     onClick={() => onOpenFilm(v.id)}
                   >
-                    {poster ? (
-                      <img src={poster} alt="" loading="lazy" />
-                    ) : (
-                      <span className="rf-poster-ph"><b>视频</b></span>
-                    )}
+                    <ReferencePoster video={v} fallback={filmSegs[0] ? segStill(filmSegs[0].id) : undefined} />
                     {seconds > 0 && <span className="rf-dur num">{fmtClock(seconds)}</span>}
-                    {!v.fileUrl && <span className="rf-still-tag">{poster ? '只有静帧' : '暂无预览'}</span>}
                   </button>
 
                   <div className="rf-b">
                     <div className="rf-h">
                       <h3 title={v.title}>{v.title}</h3>
                       <span className="rf-meta num">{seconds > 0 ? fmtDurText(seconds) : '时长未知'} · {v.source} · {filmSegs.length} 段</span>
-                      <span className="rf-state">
+                      <span className="rf-state" data-status={stKey}>
                         <span className="dot" data-s={stKey === 'analyzed' ? 'done' : stKey === 'partial' ? 'waiting' : undefined} aria-hidden="true" />
                         {stLabel}
                       </span>
@@ -288,71 +406,8 @@ export function RefFilmListView({
 
                     {v.description && <p className="rf-d">{v.description}</p>}
 
-                    <div className={`rf-strip${frames.length ? '' : ' stills'}`} role="group" aria-label={`「${v.title}」的片段`}>
-                      {frames.length > 0 ? (
-                        <div className="rf-frames">
-                          {frames.map((src, index) => (
-                            <img key={`${src}-${index}`} src={src} alt="" loading="lazy" draggable={false} />
-                          ))}
-                        </div>
-                      ) : filmSegs.length > 0 ? (
-                        <div className="rf-frames stills">
-                          {filmSegs.map((seg) => (
-                            <img
-                              key={seg.id}
-                              src={segStill(seg.id)}
-                              alt=""
-                              loading="lazy"
-                              style={{ left: `${(seg.start / duration) * 100}%`, width: `${((seg.end - seg.start) / duration) * 100}%` }}
-                              draggable={false}
-                            />
-                          ))}
-                        </div>
-                      ) : null}
-
-                      {filmSegs.map((seg, index) => {
-                        const no = String(index + 1).padStart(2, '0')
-                        const off = Boolean(hitSet && !hitSet.has(seg.id))
-                        const label = `片段 ${no} · ${fmtClock(seg.start)}–${fmtClock(seg.end)}`
-                        const fav = favSet.has(seg.id)
-                        return (
-                          <button
-                            key={seg.id}
-                            type="button"
-                            className={`rf-seg${off ? ' off' : ''}`}
-                            style={{
-                              left: `${(seg.start / duration) * 100}%`,
-                              width: `${((seg.end - seg.start) / duration) * 100}%`,
-                              ...placements[index],
-                            }}
-                            aria-label={`${label}，${STATUS_LABEL[seg.status]}`}
-                            title={`${label} · ${STATUS_LABEL[seg.status]}`}
-                            onClick={() => onOpenSegment(v.id, seg.id)}
-                          >
-                            <span className="lab num">
-                              <b>{no}</b>
-                              <span>{fmtClock(seg.start)}–{fmtClock(seg.end)}</span>
-                            </span>
-                            {seg.status !== 'analyzed' && stKey === 'partial' && (
-                              <span className="st" data-st={seg.status}>{STATUS_LABEL[seg.status]}</span>
-                            )}
-                            {fav && <span className="fv"><Icon name="star-fill" className="ui-icon" /></span>}
-                          </button>
-                        )
-                      })}
-
-                      {filmSegs.length === 0 && (
-                        <button type="button" className="rf-none" onClick={() => onOpenFilm(v.id)}>
-                          打开参考片
-                        </button>
-                      )}
-                    </div>
-
-                    {(v.tags?.length ?? 0) > 0 && (
-                      <p className="rf-tags">
-                        {v.tags.map((t) => <span key={t}>{t}</span>)}
-                      </p>
-                    )}
+                    <ReferenceStrip video={v} segments={filmSegs} hits={hitSet} favorites={favSet}
+                      onOpenFilm={onOpenFilm} onOpenSegment={onOpenSegment} />
                   </div>
                 </article>
               )

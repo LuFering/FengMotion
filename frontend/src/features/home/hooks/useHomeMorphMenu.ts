@@ -4,7 +4,15 @@ import { MORPH, springEase } from '@/features/chat/components/leibox/leiboxMotio
 
 export interface HomeMorphMenuState {
   mounted: boolean
-  side: 'bottom' | 'top'
+}
+
+/** 9px 锚点间距、至少 10px 视口余量，空间不足时在较宽一侧滚动。 */
+export function homeMenuPlacement(trigger: Pick<DOMRect, 'top' | 'bottom'>, viewport: Pick<DOMRect, 'top' | 'bottom'>, naturalHeight: number) {
+  const above = Math.max(0, Math.floor(trigger.top - viewport.top - 19))
+  const below = Math.max(0, Math.floor(viewport.bottom - trigger.bottom - 19))
+  return naturalHeight > below && above > below
+    ? { side: 'top', available: above }
+    : { side: 'bottom', available: below }
 }
 
 export interface ReducedMotionEnv {
@@ -46,7 +54,6 @@ export function useHomeMorphMenu(
 ): HomeMorphMenuState {
   const [prevOpen, setPrevOpen] = useState(open)
   const [closing, setClosing] = useState(false)
-  const [side, setSide] = useState<'bottom' | 'top'>('bottom')
 
   if (open !== prevOpen) {
     setPrevOpen(open)
@@ -64,27 +71,37 @@ export function useHomeMorphMenu(
     const menuEl = menuRef.current
     if (!menuEl) return
 
-    const triggerRect = triggerRef.current?.getBoundingClientRect()
-    const menuH = menuEl.offsetHeight
-    const nextSide: 'bottom' | 'top' =
-      triggerRect &&
-      menuH > 0 &&
-      triggerRect.bottom + menuH + 18 > window.innerHeight &&
-      triggerRect.top > menuH + 18
-        ? 'top'
-        : 'bottom'
-
-    menuEl.dataset.side = nextSide
-    const syncTimer = window.requestAnimationFrame(() => setSide(nextSide))
-
+    const trigger = triggerRef.current
+    if (!trigger) return
+    const viewport = trigger.closest('.hf-page')
+    const track = menuEl.querySelector('.hf-hp-track')
+    const position = () => {
+      const bounds = viewport?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight }
+      const natural = track ? track.clientHeight + 20 : menuEl.scrollHeight + 4
+      const { side, available } = homeMenuPlacement(trigger.getBoundingClientRect(), bounds, natural)
+      menuEl.dataset.side = side
+      menuEl.style.setProperty('--hf-menu-space', available + 'px')
+      menuEl.style.transformOrigin = (side === 'top' ? 'bottom ' : 'top ') + align
+    }
+    position()
+    // 二级模型目录和异步工作目录的高度与一级列表不同。
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position)
+    ro?.observe(track ?? menuEl)
+    ro?.observe(trigger)
+    if (viewport) ro?.observe(viewport)
+    viewport?.addEventListener('scroll', position, { passive: true })
+    window.addEventListener('resize', position)
+    const cleanup = () => {
+      ro?.disconnect()
+      viewport?.removeEventListener('scroll', position)
+      window.removeEventListener('resize', position)
+    }
     if (prefersReducedMotion()) {
       menuEl.getAnimations().forEach((a) => a.cancel())
-      return () => window.cancelAnimationFrame(syncTimer)
+      return cleanup
     }
 
-    const originCss = `${nextSide === 'top' ? 'bottom' : 'top'} ${align}`
     menuEl.getAnimations().forEach((a) => a.cancel())
-    menuEl.style.transformOrigin = originCss
 
     const easeW = springEase(MORPH.open.width.stiffness, MORPH.open.width.damping, 0.46)
     const easeH = springEase(MORPH.open.height.stiffness, MORPH.open.height.damping, 0.56)
@@ -96,7 +113,7 @@ export function useHomeMorphMenu(
       const eh = easeH(t)
       const sx = 0.88 + 0.12 * ew
       const sy = 0.8 + 0.2 * eh
-      const ty = (nextSide === 'top' ? 6 : -6) * (1 - eh)
+      const ty = (menuEl.dataset.side === 'top' ? 6 : -6) * (1 - eh)
       const opacity = Math.min(1, t * 2.5)
       const blurPx = Math.max(0, 2 * (1 - t * 2.3))
       frames.push({
@@ -114,7 +131,7 @@ export function useHomeMorphMenu(
     })
 
     return () => {
-      window.cancelAnimationFrame(syncTimer)
+      cleanup()
       openAnim.cancel()
       menuEl.style.transformOrigin = ''
     }
@@ -157,5 +174,5 @@ export function useHomeMorphMenu(
     }
   }, [closing, open, align, menuRef])
 
-  return { mounted, side }
+  return { mounted }
 }

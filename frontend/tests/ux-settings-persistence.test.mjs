@@ -36,3 +36,19 @@ test('备份第二项写入失败时恢复第一项，保留原设置和模型�
   assert.equal(saved.get('fengmotion:settings'), old)
   assert.equal(saved.get('fengmotion:model-prefs'), '{"old":true}')
 })
+
+test('备份预览只读取，保留原设置，缺失自定义图时回退到默认背景', () => {
+  const saved = new Map([['fengmotion:settings', '{"theme":"dark"}']])
+  globalThis.localStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }
+  const backup = model.exportSettings({ ...model.DEFAULT_SETTINGS, wallpaper: 'custom', wallpaperCustom: null })
+  const preview = model.readBackup(JSON.stringify(backup))
+  assert.equal(preview.settings.wallpaper, 'none')
+  assert.equal(model.loadSettings().theme, 'dark')
+  assert.equal(model.normalizeSettings({ theme: 'invalid' }).theme, model.DEFAULT_SETTINGS.theme)
+  assert.throws(() => model.readBackup(JSON.stringify({ ...backup, settings: [] })), /没有设置内容/)
+  assert.throws(() => model.readBackup(JSON.stringify({ ...backup, version: 0 })), /版本无效/)
+  assert.throws(() => model.readBackup(JSON.stringify({ ...backup, version: 1.2 })), /版本无效/)
+  assert.equal(model.loadSettings().theme, 'dark')
+  model.applyBackup(preview)
+  assert.equal(model.loadSettings().theme, 'light')
+})

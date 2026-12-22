@@ -161,7 +161,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const detailOrder = groups ? wallOrder(groups.map((g) => ({ ...g, preview: undefined })), Boolean(query.trim())) : sorted
   /* 多选里 Ctrl/⌘+A 全选墙上可见的；焦点在输入框里时让给文本全选 */
   useEffect(() => {
-    if (!pick.active) return
+    if (!pick.active || compareOpen) return
     const onKey = (e: KeyboardEvent) => {
       if (!(e.key === 'a' || e.key === 'A') || !(e.ctrlKey || e.metaKey)) return
       const el = e.target as HTMLElement | null
@@ -171,7 +171,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [pick, wallIds])
+  }, [pick, wallIds, compareOpen])
   const { clearFilters, resetAll } = useFilterReset({ setCat, setExec, setImpl, setInputKind, setMaxComplexity, setPreviewKind, setQuery, setScope, setSourceFilter })
 
   const { openDrawer, closeDrawer } = useFxDrawer({ closeRef, drawerOpen, pushRecent, selectedId, setDrawerOpen, setSelectedId })
@@ -184,7 +184,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   }, [])
 
   /** / 聚焦搜索；Esc 清搜索。抽屉打开时交给抽屉自己的键盘处理 */
-  useFxShortcuts({ drawerOpen, filtersOpen, query, searchRef, setFiltersOpen, setQuery })
+  useFxShortcuts({ drawerOpen: drawerOpen || compareOpen, filtersOpen, query, searchRef, setFiltersOpen, setQuery })
 
   const { copyRecipe, recordWorkflowIntent } = useFxRecipeActions({ copyTimer, current, setCopied, setWorkflowFor, showToast, workflowFor })
 
@@ -217,12 +217,12 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
             计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
         {showKinds && <nav className="fx-kinds" aria-label="类型">
           {kindTabs.map((k) => (
-              <button key={k.id} type="button" className="fx-kind" title={k.hint}
+              <Button variant="ghost" size="sm" key={k.id} type="button" className="fx-kind" title={k.hint}
                       aria-pressed={kind === k.id} data-on={kind === k.id ? '' : undefined}
                       onClick={() => { setKind(k.id); setCat('all') }}>
                 {k.label}
                 {k.id !== 'all' && <em className="num">{kindCounts.get(k.id) ?? 0}</em>}
-              </button>
+              </Button>
             ))}
         </nav>}
         <FxMetaBar
@@ -263,17 +263,15 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
           <div className="fx-cmd-actions">
             {/* 进入后原位换成「完成选择」：按钮不消失，右侧「导入来源」不跟着左移 */}
             {pick.active
-              ? <button type="button" className="pk-btn pk-btn" data-on="" onClick={pick.exit} title="退出选择（Esc）">
+              ? <Button variant="ghost" size="sm" type="button" className="pk-btn" data-on="" onClick={pick.exit} title="退出选择（Esc）">
                   <UiIcon icon={SemIcons.close} size="sm" className="pk-ico" />
                   退出选择
-                </button>
-              : <button type="button" className="pk-btn pk-btn" title="选 2–4 项并排对比" onClick={() => { setCompareOpen(false); pick.enter() }}><UiIcon icon={SemIcons.compare} size="sm" />对比</button>}
+                </Button>
+              : <Button variant="ghost" size="sm" type="button" className="pk-btn" title="选择 2–4 项并排对比或批量加入待发送" onClick={() => { setCompareOpen(false); pick.enter() }}><UiIcon icon={SemIcons.compare} size="sm" />对比</Button>}
             {/* 后台把原始源码渲染成预览视频：默认不跑，点了才开始；可暂停 / 继续 / 取消 */}
             <FxPreviewRenderPanel previews={previews} scopeRefs={previewScope} scopeLabel="当前筛选" />
           </div>
         </div>}
-
-        {/* 去 AI 味：整行图例删除——组件不再解释自己；能力与复杂度直接写进卡片元信息行 */}
 
         <FxContent
           activeCount={activeCount}
@@ -316,7 +314,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
             count={pick.selected.size}
             total={wall.length}
             noun="个特效"
-            hint="点卡片选择，按住 Shift 连选"
+            hint={pick.selected.size > COMPARE_MAX ? '最多对比 4 项，请减少选择' : '选 2–4 项对比，按住 Shift 连选'}
             allSelected={wallIds.length > 0 && wallIds.every((id) => pick.selected.has(id))}
             onClear={pick.clear}
             confirmLabel="加入待发送"

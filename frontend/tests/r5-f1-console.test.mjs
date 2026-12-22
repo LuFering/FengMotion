@@ -95,3 +95,35 @@ test('成片卡：工作台用 compact 一行条；独立对话页已移除', ()
   assert.match(thread, /outcome=\{null\}/, '工作台不再挂共享组件里的大卡')
   assert.equal(existsSync(new URL('../src/features/chat/components/conversation/ConversationThread.tsx', import.meta.url)), false)
 })
+
+
+test('执行记录区分空列表和创作任务断连，重试恢复时保留同一批内容也能刷新状态', async () => {
+  const api = await server.ssrLoadModule('/src/api/index.ts')
+  const store = await server.ssrLoadModule('/src/features/chat/services/creationTurnsStore.ts')
+  const projectId = 'record-retry'
+  const job = { requestId: 'rendered-task', state: 'rendered', result: { version: 3 } }
+  let offline = false
+  api.installStudioHttpApi({ http: { get: async () => {
+    if (offline) throw new Error('offline')
+    return [job]
+  } } })
+  const updates = []
+  const unsubscribe = store.watchCreation(projectId, null, () => updates.push(store.creationSnapshot(projectId)))
+  try {
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(updates.at(-1).jobs.length, 1)
+    offline = true
+    store.refreshCreation(projectId)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(updates.at(-1).loadFailed, true)
+    assert.equal(updates.at(-1).jobs[0].requestId, job.requestId)
+    offline = false
+    store.refreshCreation(projectId)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(updates.length, 3)
+    assert.ok(!updates.at(-1).loadFailed)
+  } finally {
+    unsubscribe()
+    api.installStudioHttpApi(null)
+  }
+})

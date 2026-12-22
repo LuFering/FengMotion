@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
+import { ThemePreview } from '@/shared/components/fm/ThemePreview'
 import { Button } from '@/shared/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import type { Settings } from '@/features/settings/model/settings-model'
 
 export interface ShellAgentActivity {
   id: string
-  status: 'running' | 'failed' | 'completed'
+  status: 'running' | 'waiting' | 'failed' | 'completed' | 'cancelled'
   projectId: string | null
   projectName: string
   stageText: string
@@ -23,13 +25,21 @@ export interface ShellAgentActivity {
 }
 
 export interface ShellAgentStatus {
-  state: 'idle' | 'running' | 'failed'
+  state: 'idle' | 'running' | 'waiting' | 'failed'
   runningCount: number
   headline: string
   projectName: string | null
   startedAt: number | null
   items: ShellAgentActivity[]
 }
+
+const ACTIVITY_STATUS = {
+  running: { label: '执行中', icon: STATUS_ICONS.running },
+  waiting: { label: '待补充', icon: STATUS_ICONS.waiting },
+  failed: { label: '失败', icon: STATUS_ICONS.failed },
+  completed: { label: '已完成', icon: STATUS_ICONS.done },
+  cancelled: { label: '已取消', icon: STATUS_ICONS.idle },
+} as const
 
 const THEME_OPTIONS: readonly {
   id: Settings['theme']
@@ -42,7 +52,7 @@ const THEME_OPTIONS: readonly {
 ]
 
 function formatElapsed(startedAt: number | null, now: number): string {
-  if (!startedAt) return ''
+  if (!startedAt || !Number.isFinite(startedAt)) return ''
   const sec = Math.max(0, Math.floor((now - startedAt) / 1000))
   const m = Math.floor(sec / 60)
   const s = sec % 60
@@ -105,6 +115,7 @@ export function AppTitleBar({
   const activeTheme = THEME_OPTIONS.find((item) => item.id === theme) ?? THEME_OPTIONS[0]
   const isRunning = agentStatus.state === 'running'
   const isFailed = agentStatus.state === 'failed'
+  const isWaiting = agentStatus.state === 'waiting'
   const elapsed = isRunning ? formatElapsed(agentStatus.startedAt, now) : ''
 
   return (
@@ -208,6 +219,7 @@ export function AppTitleBar({
                   )}
                   {elapsed && <span className="fm-agent-elapsed">{elapsed}</span>}
                   {isFailed && <span className="fm-agent-alert-tag">需处理</span>}
+                  {isWaiting && <span className="fm-agent-alert-tag">待补充</span>}
                 </button>
               </PopoverTrigger>
               <AgentStatusPopoverContent
@@ -257,21 +269,17 @@ export function AppTitleBar({
               <TooltipContent side="bottom" sideOffset={6}>主题：{activeTheme.label}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end" sideOffset={6} className="fm-tb-theme-menu">
-              {THEME_OPTIONS.map((item) => {
-                const selected = item.id === theme
-                return (
-                  <DropdownMenuItem
-                    key={item.id}
-                    className="fm-tb-theme-item"
-                    data-selected={selected || undefined}
-                    onClick={() => onChangeTheme(item.id)}
-                  >
-                    <UiIcon icon={item.icon} size="sm" />
-                    <span className="flex-1">{item.label}</span>
-                    {selected && <UiIcon icon={SemIcons.check} size="xs" />}
-                  </DropdownMenuItem>
-                )
-              })}
+              <DropdownMenuRadioGroup aria-label="主题" value={theme} onValueChange={(value) => {
+                const next = THEME_OPTIONS.find((option) => option.id === value)
+                if (next && next.id !== theme) onChangeTheme(next.id)
+              }}>
+                {THEME_OPTIONS.map((item) => (
+                  <DropdownMenuRadioItem key={item.id} value={item.id} className="fm-tb-theme-item">
+                    <ThemePreview theme={item.id} />
+                    <span>{item.label}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -290,11 +298,11 @@ function AgentStatusPopoverContent({
   onJump: (projectId: string) => void
 }) {
   return (
-    <PopoverContent className="fm-agent-popover" align="center" sideOffset={8}>
+    <PopoverContent className="fm-agent-popover" aria-label="Agent 实时状态" align="center" sideOffset={8} collisionPadding={12}>
       <div className="fm-agent-pop-head">
         <span className="fm-agent-pop-title">Agent 实时状态</span>
         <span className="fm-agent-pop-meta">
-          {agentStatus.state === 'failed' ? '需处理' : agentStatus.runningCount > 0 ? `${agentStatus.runningCount} 个执行中` : '当前空闲'}
+          {agentStatus.state === 'failed' ? '需处理' : agentStatus.state === 'waiting' ? '等待补充' : agentStatus.runningCount > 0 ? `${agentStatus.runningCount} 个执行中` : '当前空闲'}
         </span>
       </div>
 
@@ -307,21 +315,19 @@ function AgentStatusPopoverContent({
       ) : (
         <ul className="fm-agent-pop-list">
           {agentStatus.items.map((item) => {
+            const status = ACTIVITY_STATUS[item.status]
             const itemElapsed = item.status === 'running' ? formatElapsed(item.startedAt ?? null, now) : ''
             return (
               <li key={item.id} className="fm-agent-pop-row" data-status={item.status}>
                 <span className="fm-agent-pop-ico" aria-hidden="true">
-                  <UiIcon
-                    icon={item.status === 'running' ? STATUS_ICONS.running : item.status === 'failed' ? STATUS_ICONS.failed : STATUS_ICONS.done}
-                    size="sm"
-                  />
+                  <UiIcon icon={status.icon} size="md" />
                 </span>
                 <div className="fm-agent-pop-copy">
                   <div className="fm-agent-pop-top">
                     <strong>{item.mock && '演示 · '}{item.projectName}</strong>
-                    {itemElapsed && <small>{itemElapsed}</small>}
+                    <small>{status.label}{itemElapsed && <time>{itemElapsed}</time>}</small>
                   </div>
-                  <p>{item.stageText}</p>
+                  <p title={item.stageText}>{item.stageText}</p>
                   {item.detail && <span className="fm-agent-pop-detail">{item.detail}</span>}
                 </div>
                 {item.projectId && (
@@ -330,6 +336,7 @@ function AgentStatusPopoverContent({
                     size="sm"
                     type="button"
                     className="fm-agent-pop-jump"
+                    aria-label={`查看 ${item.projectName}`}
                     onClick={() => onJump(item.projectId!)}
                   >
                     查看

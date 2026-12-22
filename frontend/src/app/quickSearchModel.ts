@@ -13,7 +13,11 @@ export type QuickEntry =
   | { key: string; kind: 'project'; project: ProjectSummary }
   | { key: string; kind: 'page'; page: QuickPage }
 
+export type QuickScope = 'all' | 'projects' | 'pages'
+
 export interface QuickResult {
+  tokens: string[]
+  projectCount: number
   projects: ProjectSummary[]
   pages: QuickPage[]
   flat: QuickEntry[]
@@ -31,7 +35,7 @@ export function stageLabelOf(project: ProjectSummary): string {
 }
 
 function queryTokens(query: string): string[] {
-  return query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  return [...new Set(query.trim().toLowerCase().split(/\s+/).filter(Boolean))]
 }
 
 function matchesAll(haystack: string, tokens: string[]): boolean {
@@ -39,22 +43,51 @@ function matchesAll(haystack: string, tokens: string[]): boolean {
   return tokens.every((t) => text.includes(t))
 }
 
-export function buildQuickResult(projects: ProjectSummary[], pages: QuickPage[], query: string): QuickResult {
+export function buildQuickResult(projects: ProjectSummary[], pages: QuickPage[], query: string, scope: QuickScope = 'all'): QuickResult {
   const tokens = queryTokens(query)
-  const sorted = sortRecent(projects)
-  const matchedProjects = tokens.length === 0
-    ? sorted.slice(0, EMPTY_QUERY_PROJECTS)
-    : sorted
-      .filter((p) => matchesAll(`${p.name} ${p.tagline ?? ''} ${stageLabelOf(p)}`, tokens))
-      .slice(0, QUERY_PROJECTS)
-  const matchedPages = tokens.length === 0
-    ? pages
+  const sorted = scope === 'pages' ? [] : sortRecent(projects)
+  const matches = !tokens.length ? sorted : sorted.filter((p) =>
+    matchesAll(`${p.name} ${p.tagline ?? ''} ${stageLabelOf(p)}`, tokens))
+  const matchedProjects = scope === 'projects' ? matches : matches.slice(0, tokens.length ? QUERY_PROJECTS : EMPTY_QUERY_PROJECTS)
+  const matchedPages = scope === 'projects' ? [] : !tokens.length ? pages
     : pages.filter((page) => matchesAll(`${page.label} ${page.hint}`, tokens))
   const flat: QuickEntry[] = [
     ...matchedProjects.map((project): QuickEntry => ({ key: `project:${project.id}`, kind: 'project', project })),
     ...matchedPages.map((page): QuickEntry => ({ key: `page:${page.id}`, kind: 'page', page })),
   ]
-  return { projects: matchedProjects, pages: matchedPages, flat }
+  return { projects: matchedProjects, pages: matchedPages, flat, tokens, projectCount: matches.length }
+}
+
+/** 把命中位置附近的原始简介露出来，避免只显示同名项目或截断的前缀。 */
+export function quickProjectDetail(project: ProjectSummary, tokens: string[]): string {
+  const tagline = project.tagline?.trim()
+  const meta = formatProjectMeta(project)
+  if (!tagline || !tokens.length || matchesAll(`${project.name} ${stageLabelOf(project)}`, tokens)) return meta
+  const text = tagline.toLowerCase()
+  const token = tokens.find((t) => text.includes(t) && !matchesAll(`${project.name} ${stageLabelOf(project)}`, [t]))
+  const index = token ? text.indexOf(token) : 0
+  const start = index > 6 ? index - 4 : 0
+  const snippet = start ? '…' + tagline.slice(start).replace(/^[\uDC00-\uDFFF]/, '') : tagline
+  return `${snippet} · ${meta}`
+}
+
+/** 按字面量合并重叠匹配；用户输入从不作为正则表达式执行。 */
+export function matchSpans(text: string, tokens: string[]): Array<[number, number]> {
+  const source = text.toLowerCase()
+  const ranges: Array<[number, number]> = []
+  for (const token of tokens) {
+    if (!token) continue
+    for (let i = source.indexOf(token); i >= 0; i = source.indexOf(token, i + 1)) {
+      ranges.push([i, i + token.length])
+    }
+  }
+  const merged: Array<[number, number]> = []
+  for (const range of ranges.sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1)
+    if (last && last[1] >= range[0]) last[1] = Math.max(last[1], range[1])
+    else merged.push(range)
+  }
+  return merged
 }
 
 export function moveIndex(current: number, delta: number, length: number): number {

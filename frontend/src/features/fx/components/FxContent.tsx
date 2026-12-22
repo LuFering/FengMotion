@@ -155,11 +155,11 @@ const FxCard = memo(function FxCard({
         {pickActive && <PickCheck checked={picked} />}
         {/* 多选里标出已在待发送的：再选上也只是去重，不会重复加入 */}
         {pickActive && inPending && <span className="fxc-pending-tag">已在待发送</span>}
-        {/* 角标只标例外：几乎每张卡都能播，每张都写「动态预览」只是噪音；
-            播不了的才写「仅封面」，悬停前就知道它不会动 */}
-        {!hasOriginal && !t.previewVideo && poster && <span className="fxc-preview-label" data-still="">仅封面</span>}
+        {!pickActive && (t.previewVideo || renderedSrc) && (
+          <span className="fxc-motion" aria-hidden="true"><UiIcon icon={SemIcons.play} size="xs" />动态</span>
+        )}
         {/* 加入待发送：与素材库/参考片库同一位置、同一规格 */}
-        {!pickActive && <button
+        {!pickActive && <Button variant="ghost" size="icon-sm"
           type="button"
           className="fxc-add"
           data-added={inPending || undefined}
@@ -169,9 +169,9 @@ const FxCard = memo(function FxCard({
         >
           {/* 已加入写成「✓ 已加入」小胶囊：只放一个勾会和多选的选中框长得一样，退出多选后卡片像还选着 */}
           {inPending ? <><UiIcon icon={SemIcons.check} size="sm" /><span className="fxc-add-text">已加入</span></> : <UiIcon icon={SemIcons.plus} size="sm" />}
-        </button>}
+        </Button>}
         {/* 多选里收藏星标让位给选中框（两者原先同在右上角，星标压在框底下） */}
-        {!pickActive && <button
+        {!pickActive && <Button variant="ghost" size="icon-sm"
           type="button"
           className="fxc-fav"
           data-on={fav ? '' : undefined}
@@ -180,15 +180,17 @@ const FxCard = memo(function FxCard({
           onClick={() => actions.toggleFavorite(t.id)}
         >
           <UiIcon icon={SemIcons.star} size="sm" fill={fav ? 'currentColor' : 'none'} />
-        </button>}
+        </Button>}
       </div>
       {/* 覆盖层只负责"点开详情"。它是 <button> 且铺满整卡，
           从它上面起手拖拽时，浏览器会把"这个按钮"当成拖拽源，
           卡片上的 onDragStart 永远不触发 —— 拖拽因而失效。
           关掉它自身的可拖性，让拖拽落到父级 article 上。 */}
-      <button type="button" className="fxc-hit" draggable={false}
+      <Button type="button" variant="ghost" className="fxc-hit" draggable={false}
+              title={[t.name, t.intent, t.complexity > 0 && '复杂度 ' + t.complexity + '/5'].filter(Boolean).join(' · ')}
               aria-label={pickActive ? `${picked ? '取消选择' : '选择'} ${t.name}` : `查看技法：${t.name}`}
               aria-pressed={pickActive ? picked : undefined}
+              aria-description={t.previewVideo || renderedSrc ? '可播放动态预览' : !hasOriginal && poster ? '仅有静态封面' : undefined}
               onClick={(e) => {
                 if (!pickActive) { actions.openDrawer(t.id); return }
                 if (e.shiftKey) actions.selectRange(t.id)
@@ -203,7 +205,14 @@ const FxCard = memo(function FxCard({
             <span className="fxc-subcat">· {t.kind === 'shot' || t.kind === 'style' ? subcategoryOf(t) : (subCategory ? `${categoryLabel(t.category)} · ${subCategory}` : categoryLabel(t.category))}</span>
           </span>
         )}
-        <h3 className="fxc-title" title={t.name}>{heading.title}</h3>
+        <div className="fxc-title-line">
+          <h3 className="fxc-title" title={t.name}>{heading.title}</h3>
+          {t.complexity >= 1 && t.complexity <= 5 && (
+            <span className="fxc-difficulty" role="img" aria-label={'复杂度 ' + t.complexity + ' / 5'}>
+              {[1, 2, 3, 4, 5].map(level => <i key={level} data-filled={level <= t.complexity || undefined} />)}
+            </span>
+          )}
+        </div>
         {/* 第二行只放一样东西：有中文短名时写原名，否则写一句短用途（完整描述在悬停提示和详情里）。
             来源没给用途就不显示这一行，不补默认文案 */}
         {heading.original

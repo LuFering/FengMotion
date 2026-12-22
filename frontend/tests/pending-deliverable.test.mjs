@@ -3,11 +3,11 @@ import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 
 let server
-let toDeliverable
+let toDeliverable, pendingBatch, fmtRange
 
 before(async () => {
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
-  ;({ toDeliverable } = await server.ssrLoadModule('/src/features/assets/components/PendingAssets.tsx'))
+  ;({ toDeliverable, pendingBatch, fmtRange } = await server.ssrLoadModule('/src/features/assets/components/PendingAssets.tsx'))
 })
 after(async () => { await server?.close() })
 
@@ -105,4 +105,36 @@ test('asset 缺失时也不崩，用 ID 兜底而不是抛错', () => {
   // 关键：不抛异常。名称退化成 ID，至少还能发出去并看出是哪一条。
   assert.equal(d.name, 'asset_x')
   assert.equal(d.source, 'asset')
+})
+
+
+test('待发送清单排除失效和停用素材，分批只添加所选项且保留清单顺序', () => {
+  const entries = Array.from({ length: 9 }, (_, i) => ({ assetId: String(i), missing: i === 2, blocked: i === 5 ? '已停用' : null }))
+  assert.equal(pendingBatch(entries, null).overLimit, false)
+  const batch = pendingBatch(entries, null, { limit: 6, existing: [] })
+  assert.equal(batch.available.length, 7)
+  assert.equal(batch.overLimit, true)
+  const selected = pendingBatch(entries, new Set(['6', '2', '5', '1', 'unknown']))
+  assert.deepEqual(selected.chosen.map((entry) => entry.assetId), ['1', '6'])
+  assert.equal(selected.overLimit, false)
+  assert.equal(pendingBatch(entries, new Set()).chosen.length, 0)
+  assert.equal(entries.length, 9)
+})
+
+test('待发送的参考时间保留有效毫秒和跨分钟进位', () => {
+  assert.equal(fmtRange(4.2, 9.819), '00:04.2 – 00:09.819')
+  assert.equal(fmtRange(59.9999, 66), '01:00 – 01:06')
+})
+
+
+test('投递按目标草稿剩余空间分批，跳过重复项且直接引用不受草稿上限影响', () => {
+  const entries = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(assetId => ({ assetId }))
+  const capacity = { limit: 6, existing: ['c', 'e', undefined, undefined, 'x'] }
+  const batch = pendingBatch(entries, null, capacity)
+  assert.equal(batch.overLimit, true)
+  assert.deepEqual(batch.fitting.map(item => item.assetId), ['a', 'c', 'e'])
+  assert.equal(pendingBatch(entries, new Set(['c', 'd', 'e']), capacity).overLimit, false)
+  assert.equal(pendingBatch(entries, new Set(['c', 'd', 'e', 'f']), capacity).overLimit, true)
+  assert.equal(pendingBatch(entries, null).fitting.length, 7)
+  assert.equal(pendingBatch(entries, null, { limit: 1, existing: [undefined] }).fitting.length, 0)
 })

@@ -75,21 +75,12 @@ html[data-theme='tactile'] .set-refined .set-nav-item[data-on] > svg { color: va
 .set-refined .set-theme-grid .set-rowtxt b { display: block; font-size: 12px; }
 .set-refined .set-theme-grid .set-rowtxt small { display: block; font-size: 10.5px; margin-top: 4px; }
 .set-refined .set-theme-grid .set-ck { position: absolute; bottom: 28px; right: 12px; color: var(--acc-fg, var(--acc)); }
-.set-theme-preview { --preview-bg:#060606; --preview-panel:#121214; --preview-soft:#1a1a1d; --preview-accent:#e5e5e5; --preview-edge:rgba(255,255,255,.10); display: block; height: 88px; position: relative; background: var(--preview-bg); border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--preview-edge); }
-.set-theme-preview[data-theme='light'] { --preview-bg:#EFEFEF; --preview-panel:#FFFFFF; --preview-soft:#F4F4F5; --preview-accent:#18181B; --preview-edge:rgba(0,0,0,.09); }
-.set-theme-preview[data-theme='tactile'] { --preview-bg:#ddd6c5; --preview-panel:#f3efe4; --preview-soft:#e7e1d2; --preview-accent:#f7c948; --preview-edge:#22231f; }
-.set-theme-preview i { position: absolute; display: block; border-radius: 3px; }
-.set-preview-bar { top: 8px; left: 9px; right: 9px; height: 8px; background: var(--preview-panel); }
-.set-preview-nav { top: 22px; bottom: 9px; left: 9px; width: 20%; background: var(--preview-panel); }
-.set-preview-nav::after { content:''; display:block; margin:8px 4px; height:4px; border-radius:2px; background:var(--preview-accent); }
-.set-preview-stage { top: 22px; bottom: 9px; left: 28%; right: 27%; background: var(--preview-soft); }
-.set-preview-side { top: 22px; bottom: 9px; right: 9px; width: 20%; background: var(--preview-panel); }
 .set-refined .set-walls { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 11px; }
 .set-refined .set-wall { width: auto; border-radius: 6px; border: 1px solid var(--line); padding: 0; overflow: hidden; }
 .set-refined .set-wall-prev,.set-refined .set-wall-add { height: 76px; }
 .set-refined .set-wall-name { font-size: 10.5px; padding: 8px 9px; }
 /* 五个范围选项一行放得下（约 400px）；原来 330px 上限把最后一项挤到第二行，成了一个半空的框。 */
-.set-refined .set-row-control > [role='radiogroup'][aria-label='壁纸显示范围'] { max-width: 440px; justify-content: flex-end; }
+.set-refined .set-row-control > [role='radiogroup'][aria-label='壁纸显示范围'] { max-width: 100%; justify-content: flex-start; }
 .set-refined .set-hcards { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 0; }
 .set-refined .set-hcard { border-radius: 10px; box-shadow: none; border: 1px solid var(--line); background: var(--hole); }
 .set-refined .set-hcard-side { width: 58px; background: transparent; padding: 16px; }
@@ -234,7 +225,7 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
 .set-refined .set-nav-item .set-nav-txt { text-align: left; }
 .set-refined .set-nav-search input { font-size: 13px; }
 .set-refined .set-theme-grid .set-rowbtn { height: auto; white-space: normal; }
-.set-refined .set-theme-grid .set-theme-preview { width: 100%; }
+.set-refined .set-theme-grid .fm-theme-preview { width: 100%; height: auto; }
 .set-refined .set-wall { height: auto; display: flex; flex-direction: column; gap: 0; }
 .set-refined .set-wall-prev, .set-refined .set-wall-add { width: 100%; flex: none; }
 .set-refined .set-theme-grid [role='radio']:focus-visible,
@@ -259,7 +250,7 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
   .set-refined .set-nav-item svg { width: 14px; }
   .set-refined .set-panel { min-height: 0; padding: 16px; }
   .set-refined .set-theme-grid { gap: 6px; }
-  .set-theme-preview { height: 64px; }
+
   .set-refined .set-local-label { display: none; }
   .set-refined .set-row-control > [role='radiogroup'] { justify-content: flex-start; }
 }

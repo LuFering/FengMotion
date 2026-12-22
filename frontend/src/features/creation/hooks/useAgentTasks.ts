@@ -31,6 +31,8 @@ export interface ModifySnapshot {
 }
 
 export interface TaskRecord {
+  /** 记录提交时所属的项目，避免切换项目后全局任务入口错绑。 */
+  projectId?: string
   task: AgentTask
   /** 这次请求原样留着 —— 左栏「正在制作」要靠它说清此刻在改哪个内容
       （任务对象本身只有一句标题，回答不了「哪一个画面」）。 */
@@ -171,6 +173,7 @@ export function useAgentTasks() {
          没有记录的话 applyEvent 找不到宿主，事件就丢了。 */
       const now = new Date().toISOString()
       const record: TaskRecord = {
+        projectId,
         task: {
           id: run.taskId,
           kind: 'render',
@@ -270,6 +273,7 @@ export function useAgentTasks() {
 
       const now = new Date().toISOString()
       const record: TaskRecord = {
+        projectId,
         task: {
           id: run.taskId,
           kind: 'modify',
@@ -335,6 +339,7 @@ export function useAgentTasks() {
         const fromServer = list
           .filter((t) => !runningLocally.has(t.id))
           .map((t) => ({
+            projectId,
             task: toAgentTask(t),
             request: null,
             events: [],

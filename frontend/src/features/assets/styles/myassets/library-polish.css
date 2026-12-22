@@ -389,6 +389,9 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   margin: 0 0 10px; padding-top: 23px;
 }
 .mya-library.mya-v2 .mya-day-group:first-child .mya-day-head { padding-top: 14px; }
+.mya-library.mya-v2 .mya-day-date {
+  font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--tx3);
+}
 .mya-library.mya-v2 .mya-day-head h3 {
   margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--tx);
 }
@@ -402,7 +405,7 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   gap: 18px 16px;
 }
 /* 整行铺满（原型 shots/library.png）：每行按素材比例铺满宽度，行高由 JS 写入 --mya-row-h */
-.mya-library.mya-v2 .mya-jrows { display: flex; flex-direction: column; gap: 16px; }
+.mya-library.mya-v2 .mya-jrows { display: flex; flex-direction: column; gap: 18px; }
 .mya-library.mya-v2 .mya-jrow { display: flex; align-items: flex-start; gap: 10px; }
 .mya-library.mya-v2 .mya-jrow .mya-card { min-width: 0; }
 .mya-library.mya-v2 .mya-jrow .mya-card .mya-thumb { aspect-ratio: auto; height: var(--mya-row-h, 154px); }
@@ -471,16 +474,22 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
   border: 0; background: var(--stage-bg);
   transition: transform .18s ease-out, box-shadow .18s ease-out;
 }
-.mya-library.mya-v2 .mya-card:hover .mya-thumb {
+.mya-library.mya-v2 .mya-card .mya-thumb::after {
+  content: '';
+  position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tx) 10%, transparent);
+}
+.mya-library.mya-v2 .mya-card:hover .mya-thumb,
+.mya-library.mya-v2 .mya-card:focus-visible .mya-thumb {
   transform: translateY(-2px);
   box-shadow: var(--fm-shadow-card);
 }
 .mya-library.mya-v2 .mya-card[data-on] .mya-thumb,
 .mya-library.mya-v2 .mya-card[data-picked] .mya-thumb {
   border-color: var(--acc);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 32%, transparent);
+  box-shadow: 0 0 0 2px var(--surf), 0 0 0 4px var(--acc-fg, var(--acc));
 }
-.mya-library.mya-v2 .mya-card[data-alpha] .mya-thumb img { padding: 0; object-fit: cover; }
+.mya-library.mya-v2 .mya-card[data-alpha] .mya-thumb img { padding: 0; object-fit: contain; }
 /* 图上的角标：左上状态签（白底深字）、右下时长（深底白字），对齐原型 shots/library.png */
 .mya-library.mya-v2 .mya-card .mya-flag-onmedia {
   position: absolute; left: 6px; top: 6px; z-index: 2;
@@ -515,14 +524,17 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-card:hover .mya-flag-onmedia,
 .mya-library.mya-v2 .mya-card:focus-within .mya-flag-onmedia,
 .mya-library.mya-v2 .mya-card[data-pickmode] .mya-flag-onmedia { display: none; }
+.mya-library.mya-v2 .mya-card .mya-dur .ui-icon { width: 10px; height: 10px; }
 .mya-library.mya-v2 .mya-card .mya-dur {
-  position: absolute; right: 6px; bottom: 6px; z-index: 2;
-  padding: 1px 5px; border-radius: 4px;
-  background: rgb(18 18 22 / .75); color: #fff; font-family: var(--font-mono);
+  position: absolute; right: 7px; bottom: 7px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px; border-radius: 6px;
+  background: var(--ov-bg); color: #fff; font-family: var(--font-mono);
+  box-shadow: inset 0 0 0 1px var(--ov-line); backdrop-filter: blur(8px);
   font-size: 10.5px; line-height: 16px; font-variant-numeric: tabular-nums;
 }
 .mya-library.mya-v2 .mya-card .mya-card-body {
-  position: static; padding: 7px 2px 0; gap: 1px;
+  position: static; min-width: 0; width: 100%; padding: 8px 2px 0; gap: 2px;
   background: none; color: var(--tx); pointer-events: auto;
 }
 .mya-library.mya-v2 .mya-card .mya-flag {
@@ -538,6 +550,10 @@ html[data-theme='light'] .mya-library .mya-card::after { box-shadow: inset 0 0 0
 .mya-library.mya-v2 .mya-card .mya-card-spec { font-variant-numeric: tabular-nums; }
 .mya-library.mya-v2 .mya-card .mya-refs-badge {
   margin-left: auto; padding: 0; gap: 0; background: none; color: var(--tx2); font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mya-library.mya-v2 .mya-card:is(:hover, :focus-visible) .mya-thumb { transform: none; transition: none; }
 }
 
 /* 音频条（与图片视频画廊区分，横向暖灰卡片） */

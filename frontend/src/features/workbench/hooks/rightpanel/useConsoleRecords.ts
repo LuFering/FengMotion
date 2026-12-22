@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { studioHttpApi } from '@/api'
-import { creationSnapshot, watchCreation } from '@/features/chat/services/creationTurnsStore'
+import { creationSnapshot, refreshCreation, watchCreation } from '@/features/chat/services/creationTurnsStore'
 import {
   buildRecords, parseCorrections, producedVersions,
   type CorrectionEntry, type CreationJobRow, type RenderJobRow, type ReviewRow,
@@ -24,6 +24,11 @@ export function useConsoleRecords(projectId: string) {
   const subscribe = useCallback((cb: () => void) => watchCreation(projectId, null, cb), [projectId])
   const snap = useSyncExternalStore(subscribe, () => creationSnapshot(projectId))
   const [side, setSide] = useState<SideData | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const retry = () => {
+    refreshCreation(projectId)
+    setAttempt((n) => n + 1)
+  }
   const jobsKey = snap.jobs.map((j) => `${j.requestId}:${j.state}`).join('|')
   useEffect(() => {
     let alive = true
@@ -41,18 +46,24 @@ export function useConsoleRecords(projectId: string) {
           http.get<ReviewRow>(`/projects/${pid}/scene/versions/${v}/reviews`).catch(() => null))))
           .filter((r): r is ReviewRow => Boolean(r))
         if (alive) setSide({ key: projectId, renders, corrections: md ? parseCorrections(md) : [], reviews, error: null })
-      } catch (e) {
-        if (alive) setSide({ key: projectId, renders: [], corrections: [], reviews: [], error: e instanceof Error ? e.message : '读取执行记录失败' })
+      } catch {
+        if (alive) setSide((prev) => ({
+          ...(prev?.key === projectId ? prev : { key: projectId, renders: [], corrections: [], reviews: [] }),
+          error: '暂时无法读取出片任务。',
+        }))
       }
     })()
     return () => { alive = false }
-  }, [projectId, jobsKey])
+  }, [projectId, jobsKey, attempt])
   const mine = side?.key === projectId ? side : null
   const items = useMemo(
     () => buildRecords(snap.jobs as unknown as CreationJobRow[], mine?.renders ?? [], mine?.corrections ?? [], mine?.reviews ?? []),
     [snap.jobs, mine],
   )
-  return { items, loaded: snap.loaded && mine !== null, error: mine?.error ?? null }
+  const error = snap.loadFailed
+    ? (mine?.error ? '暂时无法读取创作和出片任务。' : '暂时无法读取创作任务。')
+    : mine?.error ?? null
+  return { items, loaded: snap.loaded && mine !== null, error, retry }
 }
 
 /** 创作要求抽屉：打开时读项目真实的原始需求与纠正记录。 */
