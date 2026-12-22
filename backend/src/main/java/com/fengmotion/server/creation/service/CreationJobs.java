@@ -245,7 +245,18 @@ public class CreationJobs implements ProjectCreationActivity {
     public com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.JobViews skillWorkflowJobViews(){
         return new com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.JobViews(){
             @Override public String state(String projectId,String requestId){
-                try{return get(projectId,requestId).state();}catch(RuntimeException missing){return null;}
+                try {
+                    String state = get(projectId, requestId).state();
+                    // finish 先写终态，finally 才释放项目。步骤轮询不能在这期间提前解锁下一次运行。
+                    // 只遮蔽仍占用该项目的同一请求，重启补记和普通作业查询仍读持久化结果。
+                    if (requestId.equals(activeProjects.get(projectId))
+                            && Set.of("edited", "rendered", "awaiting_info", "failed", "cancelled", "interrupted").contains(state)) {
+                        return "running";
+                    }
+                    return state;
+                } catch (RuntimeException missing) {
+                    return null;
+                }
             }
             @Override public String error(String projectId,String requestId){
                 try{return get(projectId,requestId).error();}catch(RuntimeException missing){return null;}

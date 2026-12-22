@@ -287,10 +287,52 @@ class SkillWorkflowServiceTest {
         assertTrue(Files.readString(root.resolve(again.steps().get(0).artifacts().get(0).path())).contains("v2 更克制"));
     }
 
+    @Test void terminalDocumentDoesNotUnlockStepBeforeWorkerReleasesProject() throws Exception {
+        var saved = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var first = run("plan", "确认需求", 1);
+        agentWithReport("研究结论.md", "research", "ready", write("研究结论.md", "非当前步骤"));
+        String id = first.requestId().toString();
+        // 暂停在终态已提交、工作线程尚未清理项目占位的窗口，不持有 SQLite 或台账锁。
+        var delayed = spy(store);
+        doAnswer(call -> {
+            var document = call.callRealMethod();
+            if ("edited".equals(((com.fasterxml.jackson.databind.JsonNode) call.getArgument(4)).path("state").asText())) {
+                saved.countDown();
+                assertTrue(release.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return document;
+        }).when(delayed).put(eq("creation-request"), eq(id), eq("p-1"), anyLong(), any(), eq(false));
+        jobs.close();
+        jobs = new CreationJobs(delayed, tasks, jobCreation, projects, mock(CreationSessionAccess.class), json, lock);
+        jobs.setSkillWorkflows(provider(service));
+        service.useJobsForTests(jobs);
+        service.setJobViews(jobs.skillWorkflowJobViews());
+        try {
+            service.run("p-1", first);
+            assertTrue(saved.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(jobs.hasActive("p-1"));
+            assertEquals("edited", jobs.get("p-1", id).state());
+            var finishing = service.read("p-1");
+            assertEquals("running", finishing.steps().get(0).status());
+            assertEquals(id, finishing.activeRequestId());
+        } finally {
+            release.countDown();
+        }
+        var settled = awaitStep("plan", "needs_input");
+        assertEquals("needs_input", settled.steps().get(0).status());
+        assertFalse(jobs.hasActive("p-1"));
+        agent("需求确认.md", write("需求确认.md", "已确认"));
+        service.run("p-1", run("plan", "再确认", settled.revision()));
+        assertEquals("awaiting_confirmation", awaitStep("plan", "awaiting_confirmation").steps().get(0).status());
+    }
+
     @Test void missingOrWrongReportIsNeedsInputNeverCompleted() throws Exception {
-        // 不登记任何 Agent 行为：没有报告
+        // Agent 正常返回但没有写报告，不能用作业异常代替漏报。
+        agentWithReport(null, "plan", "ready", null);
         service.run("p-1", run("plan", "先确认", 1));
         var missing = awaitStep("plan", "needs_input");
+        assertEquals("needs_input", missing.steps().get(0).status());
         assertNotNull(missing.steps().get(0).message());
         assertTrue(missing.steps().get(0).artifacts().isEmpty());
 
@@ -300,10 +342,11 @@ class SkillWorkflowServiceTest {
         assertEquals("needs_input", awaitStep("plan", "needs_input").steps().get(0).status());
 
         // 声称完成但产物读不到（Agent 只写报告不写文件）
-        agentWithReport(null, "plan", "ready", null);
+        agentWithReport("需求确认.md", "plan", "ready", null);
         var before = service.read("p-1");
         service.run("p-1", run("plan", "先确认", before.revision()));
         var bogus = awaitStep("plan", "needs_input");
+        assertEquals("needs_input", bogus.steps().get(0).status());
         assertTrue(bogus.steps().get(0).artifacts().isEmpty());
     }
 
