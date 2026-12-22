@@ -48,7 +48,7 @@ export function useTimelineSplit(projectId: string) {
   const reservedHeight = () => {
     const node = containerRef.current
     if (!node) return 0
-    const transport = node.querySelector<HTMLElement>('.fw-transport')?.getBoundingClientRect().height ?? 0
+    const transport = node.querySelector<HTMLElement>(':scope > .fw-transport')?.getBoundingClientRect().height ?? 0
     const padding = Number.parseFloat(getComputedStyle(node).paddingBottom) || 0
     return transport + padding
   }
@@ -89,7 +89,7 @@ export function useTimelineSplit(projectId: string) {
   }, [preferredHeight])
 
   /** 当前时间线的实际高度（自动模式下量出来） */
-  const currentHeight = () => containerRef.current?.querySelector<HTMLElement>('.wb-tl')?.getBoundingClientRect().height ?? MIN_TIMELINE
+  const currentHeight = () => containerRef.current?.querySelector<HTMLElement>('.fw-tl-slot')?.getBoundingClientRect().height ?? MIN_TIMELINE
 
   const handle = {
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => {

@@ -97,7 +97,6 @@ export interface WorkbenchMonitorProps {
   retryBackendCapability: () => void
   review: ReturnType<typeof useWorkbenchReview>
   sceneFilmMeta: ReturnType<typeof useVisualSelection>['sceneFilmMeta']
-  selectSideTab: ReturnType<typeof useTargetReferences>['selectSideTab']
   selectTimeRange: ReturnType<typeof useTimeRangeTarget>['selectTimeRange']
   selectedVisual: ReturnType<typeof useVisualSelection>['selectedVisual']
   sequenceManifest: ReturnType<typeof useTimelineManifest>['sequenceManifest']
@@ -105,7 +104,6 @@ export interface WorkbenchMonitorProps {
   setAgentReply: ReturnType<typeof useProjectRender>['setAgentReply']
   setBottomTab: React.Dispatch<React.SetStateAction<'versions' | 'activity' | 'changes'>>
   setFilmRenderError: ReturnType<typeof useProjectRender>['setFilmRenderError']
-  setFocusChatKey: React.Dispatch<React.SetStateAction<number>>
   setLoopSpan: React.Dispatch<React.SetStateAction<boolean>>
   setNotice: React.Dispatch<React.SetStateAction<string>>
   setPreviewDuration: React.Dispatch<React.SetStateAction<number>>
@@ -137,7 +135,7 @@ export interface WorkbenchMonitorProps {
  * 工作台中间的监看器：画面区，视频预览下方的时间线（片段与轨道操作转成待确认的修改请求），
  * 以及提示、进行中任务和问题列表。
  */
-export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, onToggleImmersive, onStopTask, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, clearTimeRange, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewTime, projectTask, range, realModifyBusy, realRenderBusy, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectSideTab, selectTimeRange, selectedVisual, sequenceManifest, sequenceMovePending, setAgentReply, setBottomTab, setFilmRenderError, setFocusChatKey, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setSequenceMovePending, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview }: WorkbenchMonitorProps) {
+export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, onToggleImmersive, onStopTask, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, clearTimeRange, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewTime, projectTask, range, realModifyBusy, realRenderBusy, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectTimeRange, selectedVisual, sequenceManifest, sequenceMovePending, setAgentReply, setBottomTab, setFilmRenderError, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setSequenceMovePending, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview }: WorkbenchMonitorProps) {
   /* 上一轮停在样图确认点：画面区直接放大这张图（只看本项目最新一轮；对话里选过就消失） */
   const awaitingSketch = useAwaitingSketch(projectId, null, chat.messages)
   const { height: timelineHeight, containerRef: monitorRef, handle: splitHandle } = useTimelineSplit(projectId)
@@ -350,6 +348,27 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
     const media = previewMediaRef.current
     if (media instanceof HTMLVideoElement) { media.currentTime = seconds; setPreviewTime(seconds) }
   }
+  const showTimeline = timelineOpen && !immersive
+  const transport = (reveal?: (time: number) => void) => (
+    <MonitorTransport key={viewKey}
+      timelineOpen={timelineOpen}
+      onToggleTimeline={() => setTimelineOpen((open) => !open)}
+      immersive={immersive}
+      onToggleImmersive={onToggleImmersive}
+      repeat={repeatFilm}
+      onToggleRepeat={!tl?.meta && !loopSpan ? () => setRepeatFilm((value) => !value) : undefined}
+      cuts={cuts}
+      playing={transportPlayback.playing}
+      onToggle={transportPlayback.toggle}
+      muted={'muted' in transportPlayback ? transportPlayback.muted : undefined}
+      onToggleMuted={'toggleMuted' in transportPlayback ? transportPlayback.toggleMuted : undefined}
+      currentTime={tl ? tl.time : previewTime}
+      duration={monitorDuration}
+      fps={tl?.meta ? tl.fps : timelineFps}
+      disabled={tl ? !tl.meta : !previewReady}
+      onSeek={(time) => { reveal?.(time); transportSeek(time) }}
+    />
+  )
   return (
     <div className="fw-monitor" ref={monitorRef}>
       <MonitorStatusLine status={monitorStatus} />
@@ -418,30 +437,13 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
         viewedPreview={viewedPreview}
       />
       {(viewedPreview?.media === 'video' || Boolean(tl?.meta)) && <>
-      <MonitorTransport key={viewKey}
-        timelineOpen={timelineOpen}
-        onToggleTimeline={() => setTimelineOpen((open) => !open)}
-        immersive={immersive}
-        onToggleImmersive={onToggleImmersive}
-        repeat={repeatFilm}
-        onToggleRepeat={!tl?.meta && !loopSpan ? () => setRepeatFilm((value) => !value) : undefined}
-        sequence={mainTrack}
-        cuts={cuts}
-        playing={transportPlayback.playing}
-        onToggle={transportPlayback.toggle}
-        muted={'muted' in transportPlayback ? transportPlayback.muted : undefined}
-        onToggleMuted={'toggleMuted' in transportPlayback ? transportPlayback.toggleMuted : undefined}
-        currentTime={tl ? tl.time : previewTime}
-        duration={monitorDuration}
-        fps={tl?.meta ? tl.fps : timelineFps}
-        disabled={tl ? !tl.meta : !previewReady}
-        onSeek={transportSeek}
-      />
+      {!showTimeline && transport()}
       {/* 画面与时间线的分隔条：上下拖动分高度，双击回到自动 */}
-      <div className="fw-tl-split" hidden={!timelineOpen} role="separator" aria-orientation="horizontal" aria-label="调整时间线高度" tabIndex={0}
+      <div className="fw-tl-split" hidden={!showTimeline} role="separator" aria-orientation="horizontal" aria-label="调整时间线高度" tabIndex={0}
            data-sized={timelineHeight !== null || undefined} {...splitHandle} />
-      <div className="fw-tl-slot" hidden={!timelineOpen} data-sized={timelineHeight !== null || undefined} style={timelineHeight !== null ? { height: timelineHeight } : undefined}>
+      <div className="fw-tl-slot" hidden={!showTimeline} data-sized={timelineHeight !== null || undefined} style={timelineHeight !== null ? { height: timelineHeight } : undefined}>
       <WorkbenchTimeline
+        transport={showTimeline ? transport : undefined}
         reviewCues={reviewCues}
         filmMediaRef={tl?.meta ? undefined : previewMediaRef}
         filmPlaying={!tl?.meta && filmPlaying}
@@ -450,7 +452,6 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
         fps={tl?.meta ? tl.fps : timelineFps}
         /* 实时模式的轨道来自运行中的片段登记（和出片时采集的是同一套），一定属于当前源码 */
         tracks={monitorTracks}
-        mainTrack={mainTrack}
         /* 版本标签已由顶栏版本胶囊显示，时间线顶栏不再重复第三处「成片 vN」 */
         versionLabel={tl?.meta ? '实时' : viewedPreview?.origin === 'scene' ? `成片 ${versionBadgeLabel(viewedPreview)}` : versionBadgeLabel(viewedPreview)}
         tracksVerified={verified}
@@ -521,8 +522,7 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
             label: clipLabel,
             sourceHash: clipSourceHash,
           })
-          selectSideTab('chat')
-          setFocusChatKey((key) => key + 1)
+          focusFeedback()
         }}
         onClipAction={(action, clip, track) => {
           /* 删除 / 复制 / 拆分同样不直接改代码：转成一条明确的请求，

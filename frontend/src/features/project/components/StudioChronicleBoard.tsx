@@ -1,0 +1,332 @@
+import { useState } from 'react'
+import { Button } from '@/shared/ui/button'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { formatClock } from '@/shared/lib/time'
+import type { ChronicleRange, ChronicleSummary, HeatmapCell } from '../model/studioChronicle'
+
+type BoardTab = 'matrix' | 'breakdown'
+
+const RANGE_OPTIONS: { value: ChronicleRange; label: string }[] = [
+  { value: 90, label: '近 90 天' },
+  { value: 30, label: '30 天' },
+  { value: 7, label: '7 天' },
+]
+
+function formatCellDetail(cell: HeatmapCell): string {
+  if (cell.count === 0) return `${cell.dayLabel} · 静默无制作提交`
+  const names = cell.projects
+    .slice(0, 2)
+    .map((entry) => `《${entry.project.name}》`)
+    .join('、')
+  const more = cell.projects.length > 2 ? ` 等 ${cell.projects.length} 部` : ''
+  const rendered = cell.renderedCount > 0 ? ` · 出片 ${cell.renderedCount} 版` : ''
+  return `${cell.dayLabel} · ${cell.count} 轮迭代 · ${names}${more}${rendered}`
+}
+
+export function StudioChronicleBoard({
+  summary,
+  range,
+  onRangeChange,
+  onOpenProject,
+  projectTotal,
+}: {
+  summary: ChronicleSummary
+  range: ChronicleRange
+  onRangeChange: (next: ChronicleRange) => void
+  onOpenProject: (id: string) => void
+  projectTotal: number
+}) {
+  const [tab, setTab] = useState<BoardTab>('matrix')
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null)
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null)
+
+  const allCells = summary.weeks.flat()
+  const activeCell = allCells.find((c) => c.key === (pinnedKey ?? hoveredKey)) ?? null
+  const pinnedCell = pinnedKey ? (allCells.find((c) => c.key === pinnedKey) ?? null) : null
+
+  const totalCount = Math.max(1, projectTotal)
+  const donePct = (summary.renderedProjectCount / totalCount) * 100
+  const editPct = (summary.editingProjectCount / totalCount) * 100
+  const draftPct = Math.max(0, 100 - donePct - editPct)
+
+  const { circadian, aspects } = summary
+
+  return (
+    <section className="pj-board" aria-label="创作时间汇总">
+      {/* 顶栏分段控制 */}
+      <div className="pj-board-bar">
+        <div className="pj-seg" role="group" aria-label="汇总视角">
+          <button
+            type="button"
+            className="pj-seg-btn"
+            aria-pressed={tab === 'matrix'}
+            onClick={() => setTab('matrix')}
+          >
+            创作光场
+          </button>
+          <button
+            type="button"
+            className="pj-seg-btn"
+            aria-pressed={tab === 'breakdown'}
+            onClick={() => setTab('breakdown')}
+          >
+            画幅与阶段
+          </button>
+        </div>
+
+        <div className="pj-seg" role="group" aria-label="时间范围">
+          {RANGE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className="pj-seg-btn"
+              aria-pressed={range === opt.value}
+              onClick={() => {
+                setPinnedKey(null)
+                onRangeChange(opt.value)
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 四项轻盈呼吸指标带 */}
+      <div className="pj-metrics" role="list" aria-label="创作摘要指标">
+        <div className="pj-metric" role="listitem">
+          <span className="pj-metric-label">活跃天数</span>
+          <strong className="pj-metric-val">
+            <span>{summary.activeDays}</span>
+            <small>天</small>
+          </strong>
+        </div>
+        <div className="pj-metric" role="listitem">
+          <span className="pj-metric-label">制作迭代</span>
+          <strong className="pj-metric-val">
+            <span>{summary.totalRuns}</span>
+            <small>轮</small>
+          </strong>
+        </div>
+        <div className="pj-metric" role="listitem">
+          <span className="pj-metric-label">累计成片</span>
+          <strong className="pj-metric-val">
+            <span>{summary.totalDurationSeconds > 0 ? formatClock(summary.totalDurationSeconds) : '—'}</span>
+          </strong>
+        </div>
+        <div className="pj-metric" role="listitem">
+          <span className="pj-metric-label">已定稿 / 总计</span>
+          <strong className="pj-metric-val">
+            <span>{summary.renderedProjectCount}</span>
+            <small>/ {projectTotal} 部</small>
+          </strong>
+        </div>
+      </div>
+
+      {/* 主仪器双栏：左 16:11 电影帧格热力（或画幅阶段）| 右 24h 片场生物钟 */}
+      <div className="pj-instrument">
+        <div className="pj-instrument-main">
+          {tab === 'matrix' ? (
+            <div className="pj-matrix-wrap">
+              <div className="pj-matrix-body">
+                <div className="pj-weekdays" aria-hidden="true">
+                  <span>一</span>
+                  <span />
+                  <span>三</span>
+                  <span />
+                  <span>五</span>
+                  <span />
+                  <span>日</span>
+                </div>
+                <div
+                  className="pj-matrix-grid"
+                  role="grid"
+                  aria-label="近 16 周创作热力光场"
+                  onMouseLeave={() => setHoveredKey(null)}
+                >
+                  {summary.weeks.map((week, colIdx) => (
+                    <div key={colIdx} className="pj-matrix-col" role="row">
+                      {week.map((cell) => {
+                        const isPinned = pinnedKey === cell.key
+                        return (
+                          <button
+                            key={cell.key}
+                            type="button"
+                            className="pj-cell"
+                            data-lv={cell.level}
+                            data-rendered={cell.renderedCount > 0 || undefined}
+                            data-outside={(!cell.inRange && !cell.isFuture) || undefined}
+                            data-future={cell.isFuture || undefined}
+                            data-today={cell.isToday || undefined}
+                            data-pinned={isPinned || undefined}
+                            disabled={cell.isFuture}
+                            aria-label={formatCellDetail(cell)}
+                            aria-pressed={isPinned}
+                            onMouseEnter={() => setHoveredKey(cell.key)}
+                            onFocus={() => setHoveredKey(cell.key)}
+                            onBlur={() => setHoveredKey((prev) => (prev === cell.key ? null : prev))}
+                            onClick={() => setPinnedKey((prev) => (prev === cell.key ? null : cell.key))}
+                          />
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pj-matrix-meta">
+                <div className="pj-months" aria-hidden="true">
+                  {summary.monthMarks.map((mark) => (
+                    <span key={`${mark.col}-${mark.label}`} style={{ gridColumnStart: mark.col + 1 }}>
+                      {mark.label}
+                    </span>
+                  ))}
+                </div>
+                <div className="pj-legend" aria-hidden="true">
+                  <span>静默</span>
+                  <i className="pj-legend-cell" data-lv="0" />
+                  <i className="pj-legend-cell" data-lv="1" />
+                  <i className="pj-legend-cell" data-lv="2" />
+                  <i className="pj-legend-cell" data-lv="3" />
+                  <i className="pj-legend-cell" data-lv="4" />
+                  <span>出片</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="pj-breakdown">
+              <div className="pj-dist-track" aria-hidden="true">
+                {donePct > 0 && <span className="pj-dist-seg" data-tone="done" style={{ width: `${donePct}%` }} />}
+                {editPct > 0 && <span className="pj-dist-seg" data-tone="edit" style={{ width: `${editPct}%` }} />}
+                {draftPct > 0 && <span className="pj-dist-seg" data-tone="draft" style={{ width: `${draftPct}%` }} />}
+              </div>
+
+              <div className="pj-dist-grid">
+                <div className="pj-dist-item">
+                  <span className="pj-dist-name">
+                    <i className="pj-dist-swatch" data-tone="done" />
+                    已定稿成片
+                  </span>
+                  <strong className="pj-dist-num">{summary.renderedProjectCount}</strong>
+                </div>
+                <div className="pj-dist-item">
+                  <span className="pj-dist-name">
+                    <i className="pj-dist-swatch" data-tone="edit" />
+                    制作打磨中
+                  </span>
+                  <strong className="pj-dist-num">{summary.editingProjectCount}</strong>
+                </div>
+                <div className="pj-dist-item">
+                  <span className="pj-dist-name">
+                    <i className="pj-dist-swatch" data-tone="draft" />
+                    构思与草稿
+                  </span>
+                  <strong className="pj-dist-num">{summary.draftProjectCount}</strong>
+                </div>
+              </div>
+
+              <div className="pj-ratio-row">
+                <span className="pj-ratio-label">工程画幅</span>
+                <div className="pj-ratio-chips">
+                  <span className="pj-ratio-chip">
+                    <i className="pj-ratio-frame pj-ratio-frame--wide" aria-hidden="true" />
+                    16:9 横屏 · {aspects.widescreen}
+                  </span>
+                  <span className="pj-ratio-chip">
+                    <i className="pj-ratio-frame pj-ratio-frame--tall" aria-hidden="true" />
+                    9:16 竖屏 · {aspects.portrait}
+                  </span>
+                  <span className="pj-ratio-chip">
+                    <i className="pj-ratio-frame pj-ratio-frame--sq" aria-hidden="true" />
+                    1:1 方形 · {aspects.square}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 右侧：24h 片场生物钟（真实制作时段指纹） */}
+        <div className="pj-circadian" aria-label="24 小时片场生物钟">
+          <div className="pj-circadian-head">
+            <span>片场生物钟</span>
+            <span className="pj-mono-dim">24h 节律</span>
+          </div>
+
+          <div className="pj-clock-bars" aria-hidden="true">
+            {circadian.hours.map((count, hour) => {
+              const pct =
+                circadian.enoughData && circadian.maxCount > 0
+                  ? Math.max(10, Math.round((count / circadian.maxCount) * 100))
+                  : 12
+              const tier =
+                !circadian.enoughData || count === 0
+                  ? 'idle'
+                  : count >= circadian.maxCount * 0.72
+                    ? 'high'
+                    : count >= circadian.maxCount * 0.36
+                      ? 'mid'
+                      : 'low'
+              return (
+                <span
+                  key={hour}
+                  className="pj-clock-bar"
+                  data-tier={tier}
+                  style={{ height: `${pct}%` }}
+                  title={`${String(hour).padStart(2, '0')}:00 · ${count} 轮`}
+                />
+              )
+            })}
+          </div>
+
+          <div className="pj-clock-axis" aria-hidden="true">
+            <span>00h</span>
+            <span>06h</span>
+            <span>12h</span>
+            <span>18h</span>
+            <span>24h</span>
+          </div>
+
+          <div className="pj-persona">
+            <strong className="pj-persona-title">{circadian.personaTitle}</strong>
+            <span className="pj-persona-hint">{circadian.personaHint}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 底部互动栏：悬停/锁定日期直达作品，默认显示真实帧数尺度注脚 */}
+      <div className="pj-board-foot">
+        <span className="pj-foot-copy">{activeCell ? formatCellDetail(activeCell) : summary.scaleFootnote}</span>
+
+        {pinnedCell && pinnedCell.projects.length > 0 ? (
+          <div className="pj-pin-links">
+            {pinnedCell.projects.slice(0, 2).map((entry) => (
+              <Button
+                key={entry.project.id}
+                variant="outline"
+                size="xs"
+                className="pj-pin-btn"
+                onClick={() => onOpenProject(entry.project.id)}
+              >
+                <span>打开《{entry.project.name}》</span>
+                <UiIcon icon={SemIcons.forward} size="xs" />
+              </Button>
+            ))}
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="取消日期选中"
+              onClick={() => setPinnedKey(null)}
+            >
+              <UiIcon icon={SemIcons.close} size="xs" />
+            </Button>
+          </div>
+        ) : (
+          <span className="pj-foot-note">
+            {summary.partialHistory ? '部分项目历史未完整读取' : '仅统计本机制作记录'}
+          </span>
+        )}
+      </div>
+    </section>
+  )
+}

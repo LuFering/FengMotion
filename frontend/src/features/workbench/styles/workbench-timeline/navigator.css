@@ -59,39 +59,3 @@
   outline: 2px solid var(--focus-ring, var(--acc));
   outline-offset: 1px;
 }
-
-/* 响应式收拢 */
-@container (max-width: 700px) {
-  .wb-tl-head {
-    gap: 6px;
-  }
-  .wb-tl-head-left {
-    gap: 6px;
-  }
-}
-
-@container (max-width: 620px) {
-  .wb-tl-fps-label,
-  .wb-tl-focus-name {
-    display: none;
-  }
-}
-
-@container (max-width: 520px) {
-  .wb-tl {
-    --wb-tl-gutter: 98px;
-  }
-  .wb-tl-group-label { gap: 3px; padding-right: 3px; }
-  .wb-tl-film-gutter-sub {
-    display: none;
-  }
-}
-
-@container (max-width: 460px) {
-  .wb-tl-track-code {
-    display: none;
-  }
-  .wb-tl-zoom-slider {
-    width: 44px;
-  }
-}

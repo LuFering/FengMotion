@@ -1,3 +1,5 @@
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
+import { NOTICE_ICONS } from '@/shared/lib/status'
 import { useRef } from 'react'
 import type * as React from 'react'
 import { fmtSize, shortenDir } from '@/features/home/model/homeFormat'
@@ -83,6 +85,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
   const wdMorph = useHomeMorphMenu(menu === 'workdir', wdBtnRef, wdMenuRef, 'left')
   const harnessMorph = useHomeMorphMenu(menu === 'harness', harnessBtnRef, harnessPopRef, 'right')
 
+  const engineTone = harnessState.state === 'misconfigured' ? 'error' : 'warn'
   const sendDisabled = starting || queuedSend || notReady || (!draft.trim() && !attachments.length)
   const busySending = starting || queuedSend
   const hasInput = Boolean(draft.trim()) || attachments.length > 0
@@ -266,136 +269,138 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
           {/* 技能选择：没有已启用的技能时不出现（见 SkillPicker） */}
           <SkillPicker choiceKey={HOME_KEY} projectId={projectId} disabled={starting} />
           <span className="hf-spacer" />
-          {/* 输入字数：带单位，否则只是一个看不懂的数字（第九轮 N-FE-C） */}
-          <span className="hf-count" data-show={draft.length > 0 || undefined}
-                title={draft.length ? `已输入 ${draft.length} 字` : undefined}>
-            {draft.length ? `${draft.length} 字` : ''}
-          </span>
-          <div className="hf-btnwrap hf-harnesswrap"
-               data-connected={harnessState.state === 'available' || undefined}
-               style={{ '--brand': harness.color } as React.CSSProperties}>
-            {/* 引擎按钮：接入 = 绿点 + 引擎图标 模型名；未接入 = 黄点 + 引擎图标 未接入（与设置页 AVAILABILITY_LABEL 同词）；检测中 = 灰点 + 检测中… */}
-            <button ref={harnessBtnRef} className="hf-harness" type="button" aria-haspopup="dialog"
-                    data-off={notReady || undefined}
-                    aria-expanded={menu === 'harness'} title={notReady ? '该引擎未接入' : '切换执行引擎'}
-                    onClick={() => { setHarnessPane(null); setMenu(menu === 'harness' ? null : 'harness') }}>
-              <span className="hf-harness-seg" data-off={notReady || undefined} data-checking={engineChecking || undefined}>
-                <i aria-hidden="true" />
-                <span className="hf-harness-mark" aria-hidden="true"
-                      style={{ '--brand': harness.color, maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` } as React.CSSProperties} />
-                {engineChecking ? <span className="hf-harness-checking">检测中…</span>
-                  : notReady ? <span className="hf-harness-off">{AVAILABILITY_LABEL[harnessState.state]}</span>
-                  : <span className="hf-harness-model">{effectiveModel || harness.name}</span>}
-              </span>
-              <svg className="hf-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-            </button>
-            {harnessMorph.mounted && (
-              <div ref={harnessPopRef} className="hf-harness-pop" role="dialog" aria-label="执行引擎"
-                   data-side={harnessMorph.side} data-pane={harnessPane || undefined}
-                   inert={menu !== 'harness' || undefined}>
-                <div className="hf-hp-scroll">
-                  <div className="hf-hp-track" data-pane={harnessPane !== null ? 'model' : 'list'}>
-                    {/* 一级：引擎列表；二级：该引擎的模型（横向滑轨切换） */}
-                    <div className="hf-hp-pane" data-active={harnessPane === null || undefined}>
-                      <div className="hf-hp-head">
-                        <b>执行引擎</b>
-                        <span>
-                          {probe.listState === 'loading' ? '正在探测…' : `${readyCount} 个已载入`}
-                        </span>
-                      </div>
-                      <div className="hf-hp-list" role="listbox" aria-label="引擎">
-                        {HARNESSES.map((h) => {
-                          const state = harnessStateOf(h.id)
-                          return (
-                          <button key={h.id} type="button" className="hf-hp-item" role="option"
-                                  aria-selected={h.id === harnessId}
-                                  data-off={state.state !== 'available' || undefined}
-                                  title={state.note ?? undefined}
-                                  onClick={() => {
-                                    setHarnessId(h.id)
-                                    setModel(modelsOfHarness(h.id).models[0]?.id ?? '')
-                                    setHarnessPane(h.id)
-                                  }}>
-                            <span className="hf-hp-logo" aria-hidden="true"
-                                  style={{ '--brand': h.color, maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` } as React.CSSProperties} />
-                            <span className="hf-hp-txt">
-                              <b style={{ color: h.color }}>{h.name}</b>
-                              <small>{AVAILABILITY_LABEL[state.state]}{state.state === 'not_connected' ? '，仅展示' : ''}</small>
-                            </span>
-                            {h.id === harnessId && <span className="hf-hp-ck" aria-hidden="true">✓</span>}
-                            <svg className="hf-hp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-                          </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                    <div className="hf-hp-pane hf-hp-models" data-active={harnessPane !== null || undefined}>
-                      <div className="hf-hp-head">
-                        <button type="button" className="hf-hp-back" onClick={() => setHarnessPane(null)}>
-                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>引擎
-                        </button>
-                        <b>{harness.name}</b>
-                      </div>
-                      <div className="hf-hp-list" role="listbox" aria-label="模型">
-                        {modelsOfHarness(harness.id).models.map((m) => (
-                          <div key={m.id} className="hf-hp-modelwrap" data-open={(effectiveModel === m.id && harnessPane !== null) || undefined}>
-                            <button type="button" className="hf-hp-item hf-hp-model" role="option"
-                                    aria-selected={m.id === effectiveModel} aria-expanded={effectiveModel === m.id && harnessPane !== null}
-                                    onClick={() => setModel(m.id)}>
-                              <span className="hf-hp-radio" aria-hidden="true" />
-                              <span className="hf-hp-txt"><b>{m.label}</b></span>
-                              <span className="hf-hp-ck" aria-hidden="true">✓</span>
-                              <svg className="hf-hp-go hf-hp-go-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+          <div className="hf-send-group">
+            {/* 输入字数：带单位，否则只是一个看不懂的数字（第九轮 N-FE-C） */}
+            <span className="hf-count" data-show={draft.length > 0 || undefined}
+                  title={draft.length ? `已输入 ${draft.length} 字` : undefined}>
+              {draft.length ? `${draft.length} 字` : ''}
+            </span>
+            <div className="hf-btnwrap hf-harnesswrap"
+                 data-connected={harnessState.state === 'available' || undefined}
+                 style={{ '--brand': harness.color } as React.CSSProperties}>
+              {/* 引擎按钮：接入 = 绿点 + 引擎图标 模型名；未接入 = 黄点 + 引擎图标 未接入（与设置页 AVAILABILITY_LABEL 同词）；检测中 = 灰点 + 检测中… */}
+              <button ref={harnessBtnRef} className="hf-harness" type="button" aria-haspopup="dialog"
+                      data-off={notReady || undefined} data-tone={notReady ? engineTone : undefined}
+                      aria-expanded={menu === 'harness'} title={notReady ? harnessState.note || AVAILABILITY_LABEL[harnessState.state] : '切换执行引擎'}
+                      onClick={() => { setHarnessPane(null); setMenu(menu === 'harness' ? null : 'harness') }}>
+                <span className="hf-harness-seg" data-off={notReady || undefined} data-checking={engineChecking || undefined}>
+                  <i aria-hidden="true" />
+                  <span className="hf-harness-mark" aria-hidden="true"
+                        style={{ '--brand': harness.color, maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` } as React.CSSProperties} />
+                  {engineChecking ? <span className="hf-harness-checking">检测中…</span>
+                    : notReady ? <span className="hf-harness-off">{AVAILABILITY_LABEL[harnessState.state]}</span>
+                    : <span className="hf-harness-model">{effectiveModel || harness.name}</span>}
+                </span>
+                <svg className="hf-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+              </button>
+              {harnessMorph.mounted && (
+                <div ref={harnessPopRef} className="hf-harness-pop" role="dialog" aria-label="执行引擎"
+                     data-side={harnessMorph.side} data-pane={harnessPane || undefined}
+                     inert={menu !== 'harness' || undefined}>
+                  <div className="hf-hp-scroll">
+                    <div className="hf-hp-track" data-pane={harnessPane !== null ? 'model' : 'list'}>
+                      {/* 一级：引擎列表；二级：该引擎的模型（横向滑轨切换） */}
+                      <div className="hf-hp-pane" data-active={harnessPane === null || undefined}>
+                        <div className="hf-hp-head">
+                          <b>执行引擎</b>
+                          <span>
+                            {probe.listState === 'loading' ? '正在探测…' : `${readyCount} 个已载入`}
+                          </span>
+                        </div>
+                        <div className="hf-hp-list" role="listbox" aria-label="引擎">
+                          {HARNESSES.map((h) => {
+                            const state = harnessStateOf(h.id)
+                            return (
+                            <button key={h.id} type="button" className="hf-hp-item" role="option"
+                                    aria-selected={h.id === harnessId}
+                                    data-off={state.state !== 'available' || undefined}
+                                    title={state.note ?? undefined}
+                                    onClick={() => {
+                                      setHarnessId(h.id)
+                                      setModel(modelsOfHarness(h.id).models[0]?.id ?? '')
+                                      setHarnessPane(h.id)
+                                    }}>
+                              <span className="hf-hp-logo" aria-hidden="true"
+                                    style={{ '--brand': h.color, maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` } as React.CSSProperties} />
+                              <span className="hf-hp-txt">
+                                <b style={{ color: h.color }}>{h.name}</b>
+                                <small>{AVAILABILITY_LABEL[state.state]}{state.state === 'not_connected' ? '，仅展示' : ''}</small>
+                              </span>
+                              {h.id === harnessId && <span className="hf-hp-ck" aria-hidden="true">✓</span>}
+                              <svg className="hf-hp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                             </button>
-                            {/* 选中模型下方展开的设置抽屉：思考强度 + 最大上下文 */}
-                            {effectiveModel === m.id && harnessPane !== null && (
-                              <div className="hf-hp-drawer">
-                                <div className="hf-hp-row">
-                                  <span className="hf-hp-label">思考强度</span>
-                                  <div className="hf-hp-seg" role="radiogroup" aria-label="思考强度">
-                                    {([['off', '关闭'], ['standard', '标准'], ['enhanced', '增强']] as const).map(([v, label]) => (
-                                      <button key={v} type="button" role="radio" aria-checked={currentPrefs.reasoning === v}
-                                              className={currentPrefs.reasoning === v ? 'on' : undefined}
-                                              onClick={() => setPref({ reasoning: v })}>{label}</button>
-                                    ))}
+                            )
+                          })}
+                        </div>
+                      </div>
+                      <div className="hf-hp-pane hf-hp-models" data-active={harnessPane !== null || undefined}>
+                        <div className="hf-hp-head">
+                          <button type="button" className="hf-hp-back" onClick={() => setHarnessPane(null)}>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>引擎
+                          </button>
+                          <b>{harness.name}</b>
+                        </div>
+                        <div className="hf-hp-list" role="listbox" aria-label="模型">
+                          {modelsOfHarness(harness.id).models.map((m) => (
+                            <div key={m.id} className="hf-hp-modelwrap" data-open={(effectiveModel === m.id && harnessPane !== null) || undefined}>
+                              <button type="button" className="hf-hp-item hf-hp-model" role="option"
+                                      aria-selected={m.id === effectiveModel} aria-expanded={effectiveModel === m.id && harnessPane !== null}
+                                      onClick={() => setModel(m.id)}>
+                                <span className="hf-hp-radio" aria-hidden="true" />
+                                <span className="hf-hp-txt"><b>{m.label}</b></span>
+                                <span className="hf-hp-ck" aria-hidden="true">✓</span>
+                                <svg className="hf-hp-go hf-hp-go-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                              </button>
+                              {/* 选中模型下方展开的设置抽屉：思考强度 + 最大上下文 */}
+                              {effectiveModel === m.id && harnessPane !== null && (
+                                <div className="hf-hp-drawer">
+                                  <div className="hf-hp-row">
+                                    <span className="hf-hp-label">思考强度</span>
+                                    <div className="hf-hp-seg" role="radiogroup" aria-label="思考强度">
+                                      {([['off', '关闭'], ['standard', '标准'], ['enhanced', '增强']] as const).map(([v, label]) => (
+                                        <button key={v} type="button" role="radio" aria-checked={currentPrefs.reasoning === v}
+                                                className={currentPrefs.reasoning === v ? 'on' : undefined}
+                                                onClick={() => setPref({ reasoning: v })}>{label}</button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                  <div className="hf-hp-row">
+                                    <span className="hf-hp-label">最大上下文</span>
+                                    <div className="hf-hp-seg" role="radiogroup" aria-label="最大上下文">
+                                      {([32, 64, 128] as const).map((v) => (
+                                        <button key={v} type="button" role="radio" aria-checked={currentPrefs.context === v}
+                                                className={currentPrefs.context === v ? 'on' : undefined}
+                                                onClick={() => setPref({ context: v })}>{v}K</button>
+                                      ))}
+                                    </div>
                                   </div>
                                 </div>
-                                <div className="hf-hp-row">
-                                  <span className="hf-hp-label">最大上下文</span>
-                                  <div className="hf-hp-seg" role="radiogroup" aria-label="最大上下文">
-                                    {([32, 64, 128] as const).map((v) => (
-                                      <button key={v} type="button" role="radio" aria-checked={currentPrefs.context === v}
-                                              className={currentPrefs.context === v ? 'on' : undefined}
-                                              onClick={() => setPref({ context: v })}>{v}K</button>
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        ))}
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+            <button className="hf-send" type="button"
+                    disabled={starting || queuedSend || notReady || (!draft.trim() && !attachments.length)}
+                    data-ready={!sendDisabled || undefined}
+                    data-busy={busySending || undefined}
+                    title={starting ? '正在准备…' : queuedSend ? '正在检查引擎…' : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}` : '开始制作：发送需求'}
+                    onClick={() => void send()} aria-label={starting ? '正在准备' : queuedSend ? '正在检查引擎' : '开始制作'}>
+              {busySending ? (
+                <svg className="hf-send-spin" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8" strokeOpacity=".25" />
+                  <path d="M12 4a8 8 0 0 1 8 8" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+              )}
+            </button>
           </div>
-          <button className="hf-send" type="button"
-                  disabled={starting || queuedSend || notReady || (!draft.trim() && !attachments.length)}
-                  data-ready={!sendDisabled || undefined}
-                  data-busy={busySending || undefined}
-                  title={starting ? '正在准备…' : queuedSend ? '正在检查引擎…' : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}` : '开始制作：发送需求'}
-                  onClick={() => void send()} aria-label={starting ? '正在准备' : queuedSend ? '正在检查引擎' : '开始制作'}>
-            {busySending ? (
-              <svg className="hf-send-spin" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="8" strokeOpacity=".25" />
-                <path d="M12 4a8 8 0 0 1 8 8" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-            )}
-          </button>
         </div>
       </div>
       {!notReady && !starting && !queuedSend && (
@@ -417,33 +422,28 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
       )}
       {queuedSend && !starting && <p className="hf-entry-status" role="status">正在检查引擎…检查完成后自动发送</p>}
       {starting && <p className="hf-entry-status" role="status">正在准备项目与会话…</p>}
-      {startError && <p className="hf-entry-error" role="alert">{startError}</p>}
-      {/* 不可用原因常显（影响能不能发）；按键说明只在输入框聚焦或还空着时淡显（见 engine-picker.css） */}
-      <div className="hf-sample-hint" data-off={notReady || undefined}
-           data-empty={!hasInput || undefined}>
-        {notReady ? (
-          <>
-            <span className="hf-hint-warn-dot" aria-hidden="true" />
-            <span>
-              {harnessState.state === 'misconfigured'
-                ? `${harness.name} 配置有误，暂时不能发送`
-                : harnessState.state === 'unknown'
-                  ? `${harness.name} 接入状态未知，暂时不能发送`
-                  : `${harness.name} 未接入，暂时不能发送`}
-            </span>
-          </>
-        ) : (
-          <>
-            <kbd>Enter</kbd><span>发送</span>
-            <span className="hf-hint-dot" aria-hidden="true">·</span>
-            <kbd>Shift</kbd><kbd>Enter</kbd><span>换行</span>
-            <span className="hf-hint-dot" aria-hidden="true">·</span>
-            <kbd>Tab</kbd><span>采纳示例</span>
-            <span className="hf-hint-dot" aria-hidden="true">·</span>
-            <span>支持拖放或粘贴素材</span>
-          </>
-        )}
-      </div>
+      {startError && (
+        <p className="fm-hint hf-entry-error" data-tone="error" role="alert">
+          <UiIcon icon={SemIcons[NOTICE_ICONS.error]} size="sm" />
+          <span>{startError}</span>
+        </p>
+      )}
+      {notReady ? (
+        <p className="fm-hint hf-entry-blocked" data-tone={engineTone} role="status">
+          <UiIcon icon={SemIcons[NOTICE_ICONS[engineTone]]} size="sm" />
+          <span>{harness.name} {harnessState.state === 'unknown' ? '接入状态未知' : AVAILABILITY_LABEL[harnessState.state]}，暂时不能发送</span>
+        </p>
+      ) : (
+        <div className="hf-sample-hint" data-empty={!hasInput || undefined}>
+          <kbd>Enter</kbd><span>发送</span>
+          <span className="hf-hint-dot" aria-hidden="true">·</span>
+          <kbd>Shift</kbd><kbd>Enter</kbd><span>换行</span>
+          <span className="hf-hint-dot" aria-hidden="true">·</span>
+          <kbd>Tab</kbd><span>采纳示例</span>
+          <span className="hf-hint-dot" aria-hidden="true">·</span>
+          <span>支持拖放或粘贴素材</span>
+        </div>
+      )}
     </div>
   )
 }

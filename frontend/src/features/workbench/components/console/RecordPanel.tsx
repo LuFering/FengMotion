@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Button } from '@/shared/ui/button'
 import { ChatSkeleton } from '@/features/chat/components'
 import { useConsoleRecords } from '@/features/workbench/hooks/rightpanel/useConsoleRecords'
@@ -16,7 +17,7 @@ export function RecordPanel({ projectId, onShowVersion }: {
   const { items, loaded, error } = useConsoleRecords(projectId)
   return (
     <div className="fw-scroll wb-rec" role="tabpanel" aria-label="记录">
-      {error ? <p className="wb-rec-error" role="alert">{error}</p> : null}
+      {error ? <NoticeBanner className="wb-rec-error" tone="error" title="执行记录读取失败" body={error} /> : null}
       {!loaded && !error ? (
         <ChatSkeleton rows={3} />
       ) : items.length === 0 ? (

@@ -1,85 +1,74 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import type { SequenceTrack } from '@/features/workbench/model/sequenceManifest'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useFilmstripFrames } from '../hooks/useFilmstripFrames'
+import type { SequenceTrack } from '../model/sequenceManifest'
+import { filmstripCells, filmstripWindow } from './timeline/timelineDisplay'
 
-/** 真实视频缩略帧序列（按源画幅抽帧，片带由 CSS 裁切，分镜保留完整构图） */
-export function Filmstrip({ src, duration, sequence, sampleCount, renderSample, lastFrame, start = 0, end = duration, className = 'wb-tl-filmstrip' }: {
+/** 滚动时按原时间坐标移动已取帧的片带，视窗稳定后按新范围解码。 */
+export function TimelineFilmstrip({ src, duration, sampleCount, viewStart, viewEnd, sequence }: {
   src: string
   duration: number
-  sequence?: SequenceTrack | null
   sampleCount: number
+  viewStart: number
+  viewEnd: number
+  sequence: SequenceTrack | null
+}) {
+  const target = useMemo(() => filmstripWindow(viewStart, viewEnd, duration, sampleCount),
+    [viewStart, viewEnd, duration, sampleCount])
+  const [sampled, setSampled] = useState(target)
+  const width = viewEnd - viewStart
+  const whole = viewStart === 0 && viewEnd === duration
+  useEffect(() => {
+    if (whole || target === sampled) return
+    const timer = window.setTimeout(() => setSampled(target), 140)
+    return () => window.clearTimeout(timer)
+  }, [target, sampled, whole])
+  if (!(width > 0)) return null
+  const showDetail = !whole && sampled.end > viewStart && sampled.start < viewEnd &&
+    (sampled.start > 0 || sampled.end < duration || sampled.count !== sampleCount)
+  const placement = (start: number, end: number) => ({
+    left: (start - viewStart) * 100 / width + '%',
+    width: (end - start) * 100 / width + '%',
+  })
+  return (
+    <div className="wb-tl-film-window">
+      {/* 保留同一时间坐标的整片帧做底图。局部帧逐格覆盖，不因重取帧闪黑。 */}
+      <div className="wb-tl-film-position" style={placement(0, duration)}>
+        <Filmstrip src={src} duration={duration} sampleCount={sampleCount} sequence={sequence} />
+      </div>
+      {showDetail && (
+        <div className="wb-tl-film-position" style={placement(sampled.start, sampled.end)}>
+          <Filmstrip key={[sampled.start, sampled.end, sampled.count].join('-')} src={src} duration={duration}
+            sequence={sequence} start={sampled.start} end={sampled.end} sampleCount={sampled.count} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 真实视频缩略帧序列。时间线与对话引用共用解码流程。 */
+export function Filmstrip({ src, duration, sampleCount, sequence, renderSample, lastFrame, start = 0, end = duration, className = 'wb-tl-filmstrip' }: {
+  src: string
+  duration: number
+  sampleCount: number
+  sequence?: SequenceTrack | null
   lastFrame?: number
   start?: number
   end?: number
   className?: string
   renderSample?: (canvas: ReactNode, index: number) => ReactNode
 }) {
-  const canvases = useRef<(HTMLCanvasElement | null)[]>([])
-  const samples = useMemo(() => {
+  const cells = useMemo(() => {
     if (!(duration > 0)) return []
     if (lastFrame != null) return [start, lastFrame].map(at => ({ at, weight: 1 }))
-    if (sequence && sequence.clips.length <= 32) {
-      return sequence.clips.map(clip => ({ at: clip.start + clip.duration / 2, weight: clip.duration }))
-    }
-    return Array.from({ length: sampleCount }, (_, index) => ({ at: start + (end - start) * (index + 0.5) / sampleCount, weight: 1 }))
-  }, [sequence, duration, sampleCount, start, end, lastFrame])
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (!src || !Number.isFinite(duration) || duration <= 0) return
-    let cancelled = false
-    let timer = 0
-    let paint = 0
-    const video = document.createElement('video')
-    video.muted = true
-    video.preload = 'auto'
-    video.src = src
-    const fail = () => { if (!cancelled) setFailed(true) }
-    const capture = (index: number) => {
-      if (cancelled || index >= samples.length) return
-      const canvas = canvases.current[index]
-      try {
-        if (!canvas || !video.videoWidth || !video.videoHeight) { fail(); return }
-        const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight))
-        canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
-        canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
-        canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
-      } catch { fail(); return }
-      seek(index + 1)
-    }
-    const seek = (index: number) => {
-      if (cancelled || index >= samples.length) return
-      const at = Math.min(Math.max(0, duration - 0.001), samples[index].at)
-      timer = window.setTimeout(fail, 8000)
-      video.onseeked = () => {
-        window.clearTimeout(timer)
-        video.onseeked = null
-        paint = requestAnimationFrame(() => {
-          if (cancelled) return
-          if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.seeking) { fail(); return }
-          capture(index)
-        })
-      }
-      try { video.currentTime = at } catch { window.clearTimeout(timer); fail() }
-    }
-    video.onloadedmetadata = () => { setFailed(false); seek(0) }
-    video.onerror = fail
-    video.load()
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-      cancelAnimationFrame(paint)
-      video.onloadedmetadata = null
-      video.onseeked = null
-      video.onerror = null
-      video.removeAttribute('src')
-      video.load()
-    }
-  }, [src, duration, samples])
-
+    return filmstripCells(start, end, sampleCount, sequence)
+  }, [duration, sampleCount, start, end, lastFrame, sequence])
+  const samples = useMemo(() => cells.map(cell => cell.at), [cells])
+  const { canvases, failed } = useFilmstripFrames(src, duration, samples)
   return (
     <span className={className} data-failed={failed || undefined} aria-hidden={renderSample ? undefined : true} title={failed ? '缩略帧暂时无法显示' : undefined}>
-      {samples.map((sample, index) => {
+      {cells.map(({ weight }, index) => {
         const canvas = <canvas key={index} ref={(node) => { canvases.current[index] = node }}
-          aria-hidden="true" style={{ flexGrow: sample.weight }} width={256} height={144} />
+          aria-hidden="true" style={sequence ? { flexGrow: weight / (end - start) * sampleCount } : undefined} width={256} height={144} />
         return renderSample ? renderSample(canvas, index) : canvas
       })}
     </span>

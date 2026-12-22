@@ -1,4 +1,7 @@
-/* ── 2. 主工作区：标尺与缩略帧带固定在顶部，轨道区纵向滚动 ── */
+/* ═══════════════════════════════════════════════════════════════
+   2–3. 主工作区、左控制台面板底板、三级标尺与播放头旗标
+   ═══════════════════════════════════════════════════════════════ */
+
 .wb-tl-workspace {
   position: relative;
   min-height: 0;
@@ -7,9 +10,7 @@
   flex-direction: column;
 }
 
-.wb-tl-workspace[data-disabled] {
-  opacity: 0.52;
-}
+.wb-tl-workspace[data-disabled] { opacity: 0.52; }
 
 .wb-tl-scroller {
   position: relative;
@@ -24,12 +25,49 @@
   position: sticky;
   top: 0;
   z-index: 9;
-  background: var(--wb-tl-surface);
+  isolation: isolate;
+  background: var(--panel);
 }
 
 .wb-tl-rows {
   position: relative;
-  padding-top: 2px;
+  isolation: isolate;
+  padding: 0 0 var(--c-pad);
+}
+
+/* 左侧轨道控制面板：sticky 段与轨道段无缝拼成一整块圆角面板 */
+#pane-flow .wb-a2 .wb-tl-sticky-head::before,
+#pane-flow .wb-a2 .wb-tl-rows::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: -1;
+  pointer-events: none;
+  width: calc(var(--wb-tl-gutter) - 8px);
+  background: var(--c-plate);
+  box-shadow: var(--c-plate-ring);
+}
+#pane-flow .wb-a2 .wb-tl-sticky-head::before { border-radius: var(--c-r-plate) var(--c-r-plate) 0 0; }
+#pane-flow .wb-a2 .wb-tl-rows::before { border-radius: 0 0 var(--c-r-plate) var(--c-r-plate); }
+#pane-flow .wb-a2 .wb-tl:is([data-reel], [data-whole]) .wb-tl-sticky-head::before { border-radius: var(--c-r-plate); }
+#pane-flow .wb-a2 .wb-tl:is([data-reel], [data-whole]) .wb-tl-rows::before { content: none; }
+/* 接缝处外伸 2px 再裁掉内环，避免中间出现横缝 */
+#pane-flow .wb-a2 .wb-tl:not([data-reel], [data-whole]) .wb-tl-sticky-head::before {
+  bottom: -2px;
+  clip-path: inset(-4px -4px 2px -4px);
+}
+#pane-flow .wb-a2 .wb-tl:not([data-reel], [data-whole]) .wb-tl-rows::before {
+  top: -2px;
+  clip-path: inset(2px -4px -4px -4px);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-rows::before,
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl:is([data-reel], [data-whole]) .wb-tl-sticky-head::before {
+  box-shadow: var(--c-plate-ring), var(--c-plate-lift);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl:not([data-reel], [data-whole]) .wb-tl-sticky-head::before {
+  box-shadow: var(--c-plate-ring), 2px 0 0 #22231f;
 }
 
 /* 选区与播放头覆盖层：严格对齐右侧轨道槽，不穿透左侧轨头 */
@@ -37,13 +75,14 @@
   position: absolute;
   top: 0;
   bottom: 0;
+  overflow: clip;
   left: var(--wb-tl-gutter);
   right: 0;
   z-index: 6;
   pointer-events: none;
 }
 
-/* ── 3. 标尺行：左轨头标识 + 右侧主次刻度标尺 ── */
+/* ── 3. 标尺行：秒 / 半秒 / 十分秒三级刻度 · 底边发丝 · 帧率小牌 ── */
 .wb-tl-ruler-row {
   position: relative;
   display: grid;
@@ -51,138 +90,146 @@
   align-items: stretch;
   flex: none;
   height: var(--wb-tl-ruler-h);
-  border-bottom: none;
-  background: var(--wb-tl-surface);
+  border-bottom: 0;
+  background: transparent;
 }
 
 .wb-tl-ruler-gutter {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   min-width: 0;
-  padding: 0 10px 6px 2px;
+  padding: 0 10px 0 0;
+  border-right: 0;
+  background: transparent;
 }
 
-.wb-tl-ruler-badge {
+#pane-flow .wb-a2 .wb-tl-fps-label {
   display: inline-flex;
   align-items: center;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-left: 3px;
+  height: 18px;
+  margin-left: calc(var(--c-pad) + 2px);
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--c-well);
+  box-shadow: var(--c-well-sh);
+  font: 500 10.5px/1 var(--p-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
   color: var(--tx3);
-  font-size: 10.5px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  line-height: 15px;
 }
-
-.wb-tl-meta-title {
-  color: var(--tx2);
-  font-weight: 500;
-  font-size: 11px;
-  line-height: 1;
-}
-
-.wb-tl-ref-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 4.5px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--tx) 4%, transparent);
-  border: 1px solid color-mix(in srgb, var(--tx) 8%, transparent);
-  color: var(--tx3);
-  font-size: 10.5px;
-  line-height: 1;
-  cursor: help;
-}
-
-.wb-tl-fps-label {
-  margin-left: auto;
-  color: var(--tx3);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.85;
-  line-height: 1;
-}
+#pane-flow .wb-a2 .wb-tl-fps-label:empty { display: none; }
 
 .wb-tl-ruler {
   position: relative;
   height: 100%;
   min-width: 0;
-  overflow: hidden;
-  background: var(--wb-tl-surface);
+  overflow: visible;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--tx) 9%, transparent);
   cursor: pointer;
   touch-action: none;
 }
-
-/* 选区在标尺底边的清晰高亮条 */
-.wb-tl-ruler-span {
-  position: absolute;
-  bottom: 0;
-  height: 3px;
-  z-index: 3;
-  background: var(--acc);
-  border-radius: 2px 2px 0 0;
-  pointer-events: none;
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler {
+  box-shadow: inset 0 -1.5px 0 rgba(34, 35, 31, .28);
 }
 
-/* 主刻度：清晰时码文字 + 底部长刻度线 */
+/* 入出点（选中片段或时间选区）：底边 2px 实线 + 两端 8px 竖角 */
+.wb-tl-ruler-span { display: none; }
+#pane-flow .wb-a2 .wb-tl-ruler-io {
+  position: absolute;
+  bottom: 0;
+  height: 8px;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(var(--p-io), var(--p-io)) left bottom / 100% 2px no-repeat;
+}
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-kind='span'] {
+  background: linear-gradient(var(--fm-playhead), var(--fm-playhead)) left bottom / 100% 2px no-repeat;
+}
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-in]::before,
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-out]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 1.5px;
+  height: 8px;
+  background: var(--p-io);
+}
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-in]::before { left: 0; }
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-out]::after { right: 0; }
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-kind='span']::before,
+#pane-flow .wb-a2 .wb-tl-ruler-io[data-kind='span']::after { background: var(--fm-playhead); }
+
+/* 主序列剪辑点：标尺底边向下小楔，正对片带切缝 */
+#pane-flow .wb-a2 .wb-tl-ruler-cut {
+  position: absolute;
+  bottom: 0;
+  width: 7px;
+  height: 4px;
+  margin-left: -3.5px;
+  z-index: 3;
+  background: color-mix(in srgb, var(--tx3) 80%, transparent);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-cut { background: #22231f; }
+
+/* 主刻度：上排 mono 时码字，下排 10px 刻度线 */
 .wb-tl-tick {
   position: absolute;
   top: 0;
   bottom: 0;
-  display: flex; align-items: flex-end; padding-bottom: 8px;
-  color: var(--tx3);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1;
+  display: flex;
+  align-items: flex-start;
+  padding: 6px 0 0 6px;
+  color: var(--tx2);
+  font: 400 10.5px/1 var(--p-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
 }
-
-.wb-tl-tick[data-first] {
-  padding-left: 2px;
-}
-
+.wb-tl-tick[data-first] { padding-left: 9px; }
+.wb-tl-tick[data-under] { color: transparent; }
 .wb-tl-tick::after {
   content: '';
   position: absolute;
   left: 0;
   bottom: 0;
   width: 1px;
-  height: 5px;
-  background: color-mix(in srgb, var(--tx3) 65%, transparent);
+  height: 10px;
+  background: color-mix(in srgb, var(--tx) 40%, transparent);
 }
-
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #22231f; }
 .wb-tl-tick[data-last] {
   transform: translateX(-100%);
-  padding-left: 0;
-  padding-right: 2px;
+  padding: 6px 6px 0 0;
 }
+.wb-tl-tick[data-last]::after { left: auto; right: 0; }
 
-.wb-tl-tick[data-last]::after {
-  left: auto;
-  right: 0;
-}
-
-/* 次刻度：轻细短线 */
+/* 次刻度（十分秒 3px / 半秒 6px）与半秒小标 */
 .wb-tl-tick-minor {
   position: absolute;
   bottom: 0;
   width: 1px;
   height: 3px;
-  background: var(--line2);
+  background: color-mix(in srgb, var(--tx) 16%, transparent);
   pointer-events: none;
 }
-
 .wb-tl-tick-minor[data-mid] {
-  height: 4.5px;
-  background: color-mix(in srgb, var(--tx3) 45%, transparent);
+  height: 6px;
+  background: color-mix(in srgb, var(--tx) 27%, transparent);
+}
+.wb-tl-tick-half {
+  position: absolute;
+  left: 4px;
+  bottom: calc(var(--wb-tl-ruler-h) - 16.5px);
+  font: 400 10.5px/1 var(--p-mono);
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--p-meta) 62%, transparent);
+  white-space: nowrap;
 }
 
-/* 悬停垂线引导：淡淡一缕参考线 */
+/* 悬停垂线引导 */
 .wb-tl-hover-guide {
   position: absolute;
   top: 0;
@@ -193,46 +240,54 @@
   pointer-events: none;
 }
 
-.wb-tl-playhead-cap {
+/* 播放头旗标（mono 时码 + 帧号）与贯穿竖线 */
+.wb-tl-playhead-cap { display: none; }
+#pane-flow .wb-a2 .wb-tl-playhead-flag {
   position: absolute;
-  bottom: 0;
-  z-index: 8;
-  width: 10px;
-  height: 8px;
+  top: 4px;
+  z-index: 9;
   transform: translateX(-50%);
-  background: var(--acc);
-  clip-path: polygon(0 0, 100% 0, 100% 40%, 50% 100%, 0 40%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: var(--p-r-mark);
+  background: var(--p-flag-bg);
+  color: var(--p-flag-fg);
+  font: 400 10.5px/16px var(--p-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
 }
+#pane-flow .wb-a2 .wb-tl-playhead-flag b { font-weight: 600; }
+#pane-flow .wb-a2 .wb-tl-playhead-flag i {
+  font-style: normal;
+  font-family: var(--font-sans);
+  opacity: .62;
+}
+#pane-flow .wb-a2 .wb-tl-playhead-flag::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: calc(50% - .75px);
+  width: 1.5px;
+  height: calc(var(--wb-tl-ruler-h) - 20px);
+  background: var(--p-flag-bg);
+}
+#pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='start'] {
+  transform: none;
+  border-bottom-left-radius: 0;
+}
+#pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='start']::after { left: 0; }
+#pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='end'] {
+  transform: translateX(-100%);
+  border-bottom-right-radius: 0;
+}
+#pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='end']::after { left: auto; right: 0; }
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-playhead-flag b { color: #f7c948; }
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-playhead-flag i { color: #f3efe4; opacity: .8; }
 
-/* 以真实时间跨度承载原话，不占用标尺的滑动与键盘区域。 */
-.wb-tl-ruler-row[data-notes] { height: calc(var(--wb-tl-ruler-h) + 21px); }
-.wb-tl-discussion {
-  position: absolute; z-index: 4; left: var(--wb-tl-gutter); right: 0; top: 1px;
-  height: 20px; pointer-events: none;
-}
-.wb-tl-discussion button {
-  position: absolute; height: 20px; min-width: 0; gap: 4px; padding: 0 5px;
-  font-size: 11px; font-weight: 500; line-height: 1;
-  color: var(--acc-tx); background: var(--sel); border-radius: 5px;
-  pointer-events: auto;
-}
-.wb-tl-discussion button span {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.wb-tl-discussion button:is(:hover,:focus-visible) { color: var(--acc-ink); background: var(--acc); }
-.wb-tl-reply-guide {
-  position: absolute; inset-block: 0; z-index: 4; pointer-events: none;
-  opacity: 0; border-inline: 1px solid var(--acc);
-  background: color-mix(in srgb, var(--acc) 13%, transparent);
-}
-.wb-a2:has(.wb-message-range:is(:hover,:focus-within)) .wb-tl-reply-guide,
-.wb-tl:has(.wb-tl-discussion [data-reply]:is(:hover,:focus-visible)) .wb-tl-reply-guide { opacity: 1; }
-.wb-a2:has(.wb-message-range:is(:hover,:focus-within)) .wb-tl-discussion [data-reply] {
-  background: var(--acc); color: var(--acc-ink);
-}
-
-/* 贯穿全部轨道的 1.5px 高清晰竖线，三主题均使用各自主题强调色 */
 #pane-flow .wb-a2 .wb-tl .wb-tl-playhead {
   position: absolute;
   z-index: 6;
@@ -240,34 +295,109 @@
   bottom: 0;
   width: 1.5px;
   transform: translateX(-50%);
-  background: var(--acc);
+  background: var(--fm-playhead);
   border-radius: 1px;
   box-shadow: none;
   pointer-events: none;
 }
-
-#pane-flow .wb-a2 .wb-tl .wb-tl-playhead-cap {
-  background: var(--acc);
-  filter: none;
+/* 0s 时播放头与泳道左缘重合：起点隐藏竖线，只留标尺旗标 */
+#pane-flow .wb-a2 :is(.wb-tl-rows-overlay, .wb-tl-mix-lane, .wb-tl-track) > .wb-tl-playhead[style*="left: 0%"] {
+  opacity: 0;
 }
+#pane-flow .wb-a2 .wb-tl-track > .wb-tl-playhead { bottom: var(--p-band); }
 
 @media (prefers-reduced-motion: reduce) {
   #pane-flow .wb-a2 .wb-tl .wb-tl-playhead,
-  #pane-flow .wb-a2 .wb-tl .wb-tl-playhead-cap {
+  #pane-flow .wb-a2 .wb-tl .wb-tl-playhead-flag {
     animation: none;
     transition: none;
   }
 }
 
-/* 轨道区标题旁的状态说明 */
+/* 讨论标记：挂在帧窗上沿的小吊牌，材质与题注带区分 */
+.wb-tl-discussion { position: absolute; inset: 0 0 var(--p-band) 0; z-index: 4; pointer-events: none; }
+.wb-tl-cue { position: absolute; top: 0; }
+.wb-tl-cue[data-range]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1.5px;
+  background: var(--fm-playhead);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.wb-tl-cue:is(:hover, :focus-within)::before { opacity: 1; background: var(--fm-playhead); }
+.wb-tl-cue button {
+  position: relative;
+  top: 0;
+  left: 0;
+  margin-left: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+  height: 18px;
+  min-width: 0;
+  padding: 0 6px 0 5px;
+  border: 0;
+  border-radius: 0 0 var(--p-r-mark) var(--p-r-mark);
+  background: var(--raised);
+  color: var(--tx);
+  box-shadow: 0 0 0 1px var(--p-ring), 0 1px 2px rgb(0 0 0 / .12);
+  font: 500 10.5px/18px var(--p-mono);
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-cue button {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .10), 0 1px 3px rgb(0 0 0 / .4);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-cue button {
+  background: #f7c948;
+  color: #22231f;
+  box-shadow: inset 1.5px 0 0 #22231f, inset -1.5px 0 0 #22231f, inset 0 -1.5px 0 #22231f;
+}
+.wb-tl-cue-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .5;
+  flex: none;
+}
+html[data-theme='dark'] #pane-flow .wb-a2 .wb-tl-cue-dot { background: var(--acc-tx); opacity: 1; }
+.wb-tl-cue button:is(:hover, :focus-visible) {
+  background: var(--fm-nav-active-bg);
+  color: var(--fm-nav-active-fg);
+  box-shadow: none;
+}
+.wb-tl-cue button:is(:hover, :focus-visible) .wb-tl-cue-dot { background: currentColor; opacity: 1; }
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-cue button:is(:hover, :focus-visible) {
+  box-shadow: inset 1.5px 0 0 #22231f, inset -1.5px 0 0 #22231f, inset 0 -1.5px 0 #22231f;
+}
+
+.wb-tl-reply-guide {
+  position: absolute;
+  inset-block: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  border-inline: 1px solid var(--acc);
+  background: color-mix(in srgb, var(--acc) 13%, transparent);
+}
+.wb-a2:has(.wb-message-range:is(:hover, :focus-within)) .wb-tl-reply-guide,
+.wb-tl:has(.wb-tl-discussion [data-reply]:is(:hover, :focus-visible)) .wb-tl-reply-guide { opacity: 1; }
+.wb-a2:has(.wb-message-range:is(:hover, :focus-within)) .wb-tl-discussion [data-reply] {
+  background: var(--acc);
+  color: var(--acc-ink);
+}
+
+/* 轨道区状态说明 */
 .wb-tl-note {
   overflow: hidden;
   color: var(--tx3);
-  font-size: 10.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .wb-tl-ref-flag {
   display: inline-flex;
   align-items: center;
@@ -276,12 +406,7 @@
   border-radius: 4px;
   cursor: help;
 }
-
-.wb-tl-ref-flag:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--acc));
-  outline-offset: 2px;
-}
-
+.wb-tl-ref-flag:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
 .wb-tl-ref-dot {
   display: inline-block;
   flex: none;

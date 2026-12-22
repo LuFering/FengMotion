@@ -1,4 +1,4 @@
-import { Button } from '@/shared/ui/button'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -389,15 +389,13 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
           {durationDiffers && `两版时长不同（${formatTenths(leftDuration)} 与 ${formatTenths(rightDuration)}），联动播放到较短一版结束；需要分别查看请用「分别定位」。`}
         </p>
       )}
-      {captureError && <div className="wb-compare-error" role="alert">{captureError}</div>}
-      {playError && !failed && <div className="wb-compare-error" role="alert">{playError}</div>}
+      {captureError && <NoticeBanner tone="error" title={captureError} />}
+      {playError && !failed && <NoticeBanner tone="error" title={playError} />}
 
       {failed ? (
-        <div className="wb-compare-error" role="alert">
-          {failedSides.map((v) => `${versionItemLabel(v)} 的文件无法读取，可能已被清理或移动。`).join(' ')}
-          这一组无法并列对比，用顶栏「退出对比」返回。
-          <Button variant="outline" size="sm" onClick={() => { setFailedIds({}); setReloadAttempt(n => n + 1) }}>重新加载画面</Button>
-        </div>
+        <NoticeBanner tone="error" title="这一组无法并列对比"
+          body={failedSides.map((v) => `${versionItemLabel(v)} 的文件无法读取，可能已被清理或移动。`).join(' ') + '用顶栏「退出对比」返回。'}
+          action={{ label: '重新加载画面', onClick: () => { setFailedIds({}); setReloadAttempt(n => n + 1) } }} />
       ) : mode === 'linked' && left.media === 'video' && (
         <div className="wb-compare-transport">
           <button type="button" onClick={() => void playLinked()} disabled={!duration} aria-label={playing ? '暂停同步对比' : '播放同步对比'}>

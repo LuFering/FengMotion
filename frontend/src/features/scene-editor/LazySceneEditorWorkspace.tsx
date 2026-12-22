@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type ComponentProps } from 'react'
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { editorLoadReason } from './model/loadError'
 import type { SceneEditorWorkspace as Eager } from './SceneEditorWorkspace'
 
@@ -15,26 +15,12 @@ export function LazySceneEditorWorkspace(props: ComponentProps<typeof Eager>) {
     <ErrorBoundary
       fallback={(error, reset) => (
         <section className="se-workspace" aria-label="场景编辑器没能加载">
-          <div className="fm-state fm-state-error" role="alert">
-            <UiIcon icon={SemIcons.error} size="xl" tone="bad" />
-            <b className="fm-state-title">场景编辑器没能加载</b>
-            <p className="fm-state-body">{editorLoadReason(error)}</p>
-            <div className="fm-state-actions">
-              <button
-                type="button"
-                className="fm-state-action"
-                onClick={() => {
-                  setWorkspace(loadWorkspace)
-                  reset()
-                }}
-              >
-                重试
-              </button>
-              <button type="button" className="fm-state-action is-quiet" onClick={props.onClose}>
-                返回工作台
-              </button>
-            </div>
-          </div>
+          <ErrorState title="场景编辑器没能加载" body={editorLoadReason(error)}
+            onRetry={() => {
+              setWorkspace(loadWorkspace)
+              reset()
+            }}
+            secondary={{ label: '返回工作台', onClick: props.onClose }} />
         </section>
       )}
     >

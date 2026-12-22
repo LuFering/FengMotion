@@ -1,4 +1,3 @@
-import type { SequenceEntry } from './sequenceManifest'
 import type { AgentReference } from '@/api/studioApi'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import { firstPreviewRange } from '@/features/chat/model/timecodeTokens'
@@ -54,22 +53,7 @@ export function commentsInView(cues: ReviewCue[], start: number, end: number) {
   return cues.filter(cue => !cue.boundary && cue.time < end && (cue.end != null ? cue.end > start : cue.time >= start))
 }
 
-/** 只在本页显示一次。范围的右端点开区间，恰在切点结束不计入下一镜。 */
-export function pageComments(cues: ReviewCue[], clips: SequenceEntry[], offset: number) {
-  const number = (index: number) => String(offset + index + 1).padStart(2, '0')
-  const last = clips.at(-1)
-  if (!last) return []
-  return commentsInView(cues, clips[0].start, last.start + last.duration).flatMap(cue => {
-    const from = clips.findIndex(clip => cue.time < clip.start + clip.duration)
-    if (from === -1) return []
-    const end = cue.end
-    const to = end == null ? from : clips.findLastIndex(clip => clip.start < end)
-    const label = from === to ? number(from) : `${number(from)}–${number(to)}`
-    return [{ cue, label, time: Math.max(clips[from].start, cue.time) }]
-  })
-}
-
-/** 意见占用独立一行。区间在视窗内裁剪，点标记保留可点击宽度，重叠时最新一轮优先。 */
+/** 片带上的对话标记。区间在视窗内裁剪，点标记保留可点击宽度，重叠时最新一轮优先。 */
 export function visibleCues(cues: ReviewCue[], width: number, pct: (time: number) => number) {
   const result: (ReviewCue & { left: number; width: number })[] = []
   const target = 24

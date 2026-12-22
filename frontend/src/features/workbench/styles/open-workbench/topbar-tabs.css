@@ -17,14 +17,14 @@
 
 #pane-flow .wb-a2.wb-studio .wb-project-switch .wb-project-name {
   max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 16px; font-weight: 650; line-height: 1.35; letter-spacing: -.02em;
+  font-size: 14.5px; font-weight: 600; line-height: 1.35; letter-spacing: -.015em;
 }
-.wb-project-name .wb-project-subtitle { margin-left: 9px; color: var(--tx3); font-weight: 450; font-size: 12px; letter-spacing: normal; }
+.wb-project-name .wb-project-subtitle { margin-left: 7px; color: var(--tx3); font-weight: 450; font-size: 12px; letter-spacing: normal; }
 #pane-flow .wb-a2.wb-studio .wb-crumb-root {
   flex: none; height: 30px; width: 28px; padding: 0; color: var(--tx2);
   border-radius: 7px; background: transparent;
 }
-#pane-flow .wb-a2.wb-studio .wb-topbar-project-stack:has(.wb-topbar-facts) .wb-crumb-root { transform: translateY(8px); }
+#pane-flow .wb-a2.wb-studio .wb-topbar-project-stack:has(.wb-topbar-facts) .wb-crumb-root { transform: translateY(3px); }
 #pane-flow .wb-a2.wb-studio .wb-crumb-root:hover { background: var(--hover); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .wb-crumb-root:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 #pane-flow .wb-a2.wb-studio .wb-project-switch .wb-caret {
@@ -97,31 +97,54 @@
   }
 }
 
-/* 页头左侧是所处视图与回合目录，右侧保留可键盘切换的三项工具。 */
+/* 页签直达对话、版本和记录，去底线避免与中栏白岛圆角错层冲撞。 */
 #pane-flow .wb-a2.wb-studio .wb-console-tabs {
   display: flex; align-items: center; gap: 6px;
-  min-height: 54px; padding: 0 16px; border-bottom: 0;
+  min-height: 46px; padding: 0 12px 0 14px; border-bottom: 0;
   container-type: inline-size; container-name: wb-console-tabs;
 }
 .wb-console-heading { display: flex; align-items: center; gap: 5px; flex: none; }
-.wb-console-heading strong { font-size: 14px; font-weight: 650; color: var(--tx); }
-.wb-console-heading button { font-size: 12px; color: var(--tx3); padding-inline: 5px; }
+
+.wb-console-heading button { font-size: 11.5px; color: var(--tx3); padding-inline: 6px; height: 26px; border-radius: 6px; }
 .wb-round-menu { width: min(316px, 80vw); max-height: min(380px, var(--radix-dropdown-menu-content-available-height)); overflow-y: auto; }
 .wb-round-menu [role=menuitem] > :first-child { flex: none; min-width: 46px; font-size: 11px; color: var(--tx2); }
 #pane-flow .wb-a2.wb-studio .wb-console-tablist {
-  display: flex; align-items: center; margin-left: auto; gap: 2px; flex: none;
+  display: inline-flex; align-items: center; margin-right: auto; gap: 2px; flex: none;
+  padding: 2px; border-radius: 8px;
+  background: color-mix(in srgb, var(--tx) 4.2%, transparent);
+  border: 0;
 }
 #pane-flow .wb-a2.wb-studio .wb-console-tab {
-  width: 29px; height: 29px; padding: 0; border: 0; border-radius: 7px; color: var(--tx2);
+  height: 26px; padding-inline: 10px; font-size: 12px; font-weight: 500; border-radius: 7px; color: var(--tx2);
+  transition: background-color 140ms var(--eo), color 140ms var(--eo), box-shadow 140ms var(--eo);
 }
-#pane-flow .wb-a2.wb-studio .wb-console-tab svg { width: 16px; height: 16px; }
-#pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: var(--hover); color: var(--tx); }
+#pane-flow .wb-a2.wb-studio .wb-console-tab svg { display: none; }
+#pane-flow .wb-a2.wb-studio .wb-console-tab:hover { background: transparent; color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .wb-console-tab:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-#pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] { background: var(--sel); color: var(--acc-fg, var(--acc)); }
-#pane-flow .wb-a2.wb-studio .wb-console-tab-text { display: none; }
-@container wb-console-tabs (max-width: 315px) {
-  #pane-flow .wb-a2.wb-studio .wb-console-tab { width: 26px; }
-  .wb-console-heading { gap: 1px; }
+#pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
+  background: var(--raised); color: var(--tx); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+html[data-theme='dark'] #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
+  background: color-mix(in srgb, var(--tx) 12%, var(--panel));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-console-tab[data-active] {
+  background: var(--acc); color: var(--acc-ink);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+@container wb-console-tabs (max-width: 318px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 8px; }
+  .wb-console-heading button { padding-inline: 4px; }
+}
+@container wb-console-tabs (max-width: 255px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 6px; font-size: 11.5px; height: 24px; }
+  .wb-console-heading button { gap: 2px; font-size: 11px; }
+}
+@container wb-console-tabs (max-width: 216px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 5px; }
+  #pane-flow .wb-a2.wb-studio .wb-console-tab svg { display: block; }
+  .wb-console-tab-text { display: none; }
 }
 #pane-flow .wb-a2.wb-studio .wb-console-more {
   display: grid; place-items: center;
@@ -142,6 +165,6 @@
 }
 @media (min-width: 961px) {
   #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) .wb-console-tabs {
-    box-sizing: border-box; height: 54px; padding: 0 14px; gap: 8px;
+    box-sizing: border-box; height: 46px; padding: 0 10px 0 14px; gap: 6px;
   }
 }

@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useMemo, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import {
@@ -142,7 +143,7 @@ export function ResourcePicker({
           <DialogTitle className="t-head">从资源库引用</DialogTitle>
         </DialogHeader>
 
-        {error && <p role="alert" className="t-meta text-danger shrink-0">{error}</p>}
+        {error && <NoticeBanner tone="error" title="资源读取失败" body={error} />}
         {/* 列表空着时由各列表自己画行骨架；这行提示只在「已有内容、正在刷新」时出现 */}
         {(loading || segmentsLoading) && (kind === 'asset' ? assets.length > 0 : kind === 'technique' ? techniques.length > 0 : videos.length > 0 && !(segmentsLoading && segments.length === 0)) && (
           <p role="status" className="t-meta text-muted-foreground shrink-0">正在读取资源…</p>

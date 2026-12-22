@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
@@ -23,7 +24,7 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
         <DialogTitle>保存{prompt?.subject ?? '工作流'}的更改？</DialogTitle>
         <DialogDescription>「{prompt?.name || `未命名${prompt?.subject ?? '工作流'}`}」有未保存的更改。保存后再离开，或放弃这次更改。</DialogDescription>
         {prompt && !prompt.canSave && <p role="status">正在处理中，暂时不能保存，可以留在{prompt?.place ?? '画布'}等它完成。</p>}
-        {prompt?.error && <p role="alert" className="text-destructive">{prompt.error}</p>}
+        {prompt?.error && <NoticeBanner tone="error" title="保存失败" body={prompt.error} />}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" disabled={prompt?.saving} onClick={guard.stay}>留在{prompt?.place ?? '画布'}</Button>
           <Button variant="outline" disabled={prompt?.saving} onClick={guard.discard}>放弃更改并离开</Button>

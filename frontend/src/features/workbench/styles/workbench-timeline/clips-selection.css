@@ -1,37 +1,24 @@
-/* ── 6. 片段基础结构（色彩与精细态在 groups.css 中统一收口） ── */
+/* ── 6. 片段基础定位结构（浮起卡片材质与各媒介变体在 groups.css 定义） ── */
 .wb-tl-clip {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: var(--p-inset, 2px);
+  bottom: var(--p-inset, 2px);
   display: flex;
   align-items: center;
   gap: 5px;
   overflow: hidden;
-  padding: 0 7px;
-  border-radius: 5px;
-  font-size: 11px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--p-r-clip, 4px);
+  font-size: 12px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
   min-width: 4px;
-  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
-  background: var(--wb-tl-well);
-  border: 1px solid var(--line);
+  background: transparent;
   color: var(--tx);
-}
-
-.wb-tl-clip-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--tx2);
-}
-
-.wb-tl-clip[data-picked] .wb-tl-clip-icon {
-  color: var(--acc-fg, var(--acc));
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease, opacity 140ms ease;
 }
 
 .wb-tl-clip-name {
@@ -39,13 +26,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: inherit;
-  letter-spacing: 0.005em;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
+  letter-spacing: 0;
+  line-height: 16px;
 }
 
 /* ── 7. 选区指示（轨道全高底带 + 缩略片带压暗窗 + 左右拖动手柄） ── */
@@ -55,29 +40,29 @@
   bottom: 0;
   z-index: 4;
   pointer-events: none;
-  background: color-mix(in srgb, var(--acc) 9%, transparent);
-  border-inline: 1.5px solid color-mix(in srgb, var(--acc) 70%, transparent);
+  background: color-mix(in srgb, var(--fm-playhead) 6%, transparent);
+  border-inline: 1px solid color-mix(in srgb, var(--fm-playhead) 45%, transparent);
 }
 
 /* 缩略片带选区外用中性暗幕（压视频帧不发灰发白），选区内保留原画面 + 主题强调框 */
 .wb-tl-range {
   position: absolute;
   top: 0;
-  bottom: 0;
+  bottom: var(--p-band, 0px);
   z-index: 3;
   background: transparent;
   box-shadow:
-    0 0 0 100vmax rgba(10, 12, 18, 0.48),
-    inset 0 2px 0 var(--acc),
-    inset 0 -2px 0 var(--acc);
+    0 0 0 100vmax rgba(10, 12, 18, 0.36),
+    inset 0 2px 0 var(--fm-playhead),
+    inset 0 -2px 0 var(--fm-playhead);
   pointer-events: none;
 }
 
 .wb-tl-range[data-looping] {
   box-shadow:
-    0 0 0 100vmax rgba(10, 12, 18, 0.52),
-    inset 0 3px 0 var(--acc),
-    inset 0 -3px 0 var(--acc);
+    0 0 0 100vmax rgba(10, 12, 18, 0.42),
+    inset 0 3px 0 var(--fm-playhead),
+    inset 0 -3px 0 var(--fm-playhead);
 }
 
 .wb-tl-handle {
@@ -93,13 +78,8 @@
   touch-action: none;
 }
 
-.wb-tl-handle[data-edge='start'] {
-  left: -7px;
-}
-
-.wb-tl-handle[data-edge='end'] {
-  right: -7px;
-}
+.wb-tl-handle[data-edge='start'] { left: -7px; }
+.wb-tl-handle[data-edge='end'] { right: -7px; }
 
 .wb-tl-handle::before {
   content: '';
@@ -108,9 +88,9 @@
   bottom: 0;
   left: 3.5px;
   width: 7px;
-  border-radius: 3px;
-  background: var(--acc);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  border-radius: var(--p-r-mark, 4px);
+  background: var(--fm-playhead);
+  box-shadow: none;
   transition: filter 120ms ease, transform 120ms ease;
 }
 
@@ -122,14 +102,12 @@
   width: 1px;
   height: 12px;
   transform: translateY(-50%);
-  background: var(--acc-ink);
-  box-shadow: 2px 0 0 var(--acc-ink);
+  background: var(--panel);
+  box-shadow: 2px 0 0 var(--panel);
   opacity: 0.9;
 }
 
-.wb-tl-handle:hover::before {
-  filter: brightness(1.12);
-}
+.wb-tl-handle:hover::before { filter: brightness(1.12); }
 
 .wb-tl-handle:focus-visible {
   outline: 2px solid var(--focus-ring, var(--acc));
@@ -137,6 +115,4 @@
   border-radius: 4px;
 }
 
-.wb-tl-handle:disabled {
-  cursor: default;
-}
+.wb-tl-handle:disabled { cursor: default; }

@@ -1,9 +1,10 @@
-import '@/features/settings/styles/settings-page-chrome.css'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import '@/features/settings/styles/settings-refined.css'
+import '@/features/settings/styles/settings-page-chrome.css'
 import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
 import { assetStats } from '@/features/assets/services/assetApiService'
 import { resetLibrary } from '@/features/assets/services/assetService'
@@ -12,7 +13,7 @@ import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks
 import { Button } from '@/shared/ui/button'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import pkg from '../../../package.json'
-import { Row, Seg } from '@/features/settings/components/SettingsParts'
+import { Row, Seg, SettingsGroup } from '@/features/settings/components/SettingsParts'
 import { SettingsDataSection } from '@/features/settings/components/SettingsDataSection'
 import { SettingsAiSection } from '@/features/settings/components/SettingsAiSection'
 import { SettingsAppearanceSection } from '@/features/settings/components/SettingsAppearanceSection'
@@ -315,218 +316,390 @@ export function SettingsScreen({
     }
   }, [open, onClose])
 
+  const [fade, setFade] = useState({ top: false, bottom: false })
+  const navScrollRef = useRef<HTMLElement>(null)
+
+  const updateNavFade = () => {
+    const el = navScrollRef.current
+    if (!el) return
+    const top = el.scrollTop > 1
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1
+    setFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }))
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const el = navScrollRef.current
+    if (!el) return
+    updateNavFade()
+    const observer = new ResizeObserver(updateNavFade)
+    observer.observe(el)
+    for (const child of el.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [open, query])
+
   if (!open) return null
 
   const q = query.trim().toLocaleLowerCase()
   const filteredSections = SECTIONS.filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
-  // 搜索不仅过滤目录，也显示匹配的内容，避免搜「主题」右侧还停在快捷键。
+  // 侧栏列表不包含 about（与 MailX 一致，about 从左栏底部品牌版本卡进入；搜索关键词命中时仍可切换）
+  const navSections = filteredSections.filter((s) => s.id !== 'about')
   const visibleSection = filteredSections.some((item) => item.id === section) ? section : filteredSections[0]?.id
   const activeSection = SECTIONS.find((s) => s.id === visibleSection)
   const navIcons = { general: SemIcons.sliders, appearance: SemIcons.palette, ai: SemIcons.cpu, creation: SemIcons.creations, plugins: SemIcons.puzzle, lab: SemIcons.sparkles, data: SemIcons.database, about: SemIcons.help }
+  const navFadeStyle: CSSProperties | undefined = (!fade.top && !fade.bottom)
+    ? undefined
+    : (() => {
+      const stops = `${fade.top ? 'transparent, black 18px' : 'black, black'}, ${fade.bottom ? 'black calc(100% - 18px), transparent' : 'black, black'}`
+      const mask = `linear-gradient(to bottom, ${stops})`
+      return { maskImage: mask, WebkitMaskImage: mask }
+    })()
 
   return createPortal(
-    <div ref={dialogRef} className="set-dlg set-fullscreen set-refined" role="dialog" aria-modal="true" aria-label="设置">
-      <header className="set-dlg-head">
-        <button type="button" className="set-back-btn" onClick={onClose}>
-          <UiIcon icon={SemIcons.back} size="xs" />
-          <span>返回</span>
-        </button>
-        <span className="set-head-sep" aria-hidden="true" />
-        <UiIcon icon={SemIcons.settings} size="sm" />
-        <h1 className="set-dlg-title">设置</h1>
-        <span className="set-local-label">仅当前设备</span>
-      </header>
-      {persistenceError && <div className="set-save-error" role="alert">
-        <span>更改仅在本次使用中生效，尚未保存到本机。</span>
-        {onRetrySave && <Button variant="outline" size="sm" onClick={onRetrySave}>重试保存</Button>}
-      </div>}
+    <div
+      className="set-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div ref={dialogRef} className="set-dlg set-mailx set-refined" role="dialog" aria-modal="true" aria-label="设置">
+        <div className="set-mailx-grid">
+          <aside className="set-sidebar">
+            <div className="set-sidebar-head">
+              <h1 className="set-dlg-title">设置</h1>
+              <div className="set-nav-search">
+                <UiIcon icon={SemIcons.search} size="xs" strokeWidth={1.6} />
+                <input
+                  aria-label="查找设置分类"
+                  placeholder="查找设置…"
+                  value={query}
+                  onChange={(e) => { setQuery(e.target.value); setNotice(''); setConfirmWipe(false) }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') }
+                    if (e.key === 'Enter' && filteredSections[0]) { setSection(filteredSections[0].id); setQuery('') }
+                  }}
+                />
+                {query && (
+                  <button type="button" className="set-nav-search-clear" aria-label="清除搜索" onClick={() => setQuery('')}>
+                    <UiIcon icon={SemIcons.close} size="xs" strokeWidth={1.6} />
+                  </button>
+                )}
+              </div>
+            </div>
 
-      <div className="set-dlg-body">
-        <nav className="set-nav" aria-label="设置分区">
-          <div className="set-nav-search"><UiIcon icon={SemIcons.search} size="sm" /><input aria-label="查找设置分类" placeholder="查找设置分类" value={query} onChange={(e) => { setQuery(e.target.value); setNotice(''); setConfirmWipe(false) }} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } if (e.key === 'Enter' && filteredSections[0]) { setSection(filteredSections[0].id); setQuery('') } }}/></div>
-          {(() => {
-            const item = (s: (typeof SECTIONS)[number]) => {
-              const NavIcon = navIcons[s.id]
-              return <Button variant="ghost" key={s.id} type="button" className="set-nav-item"
-                      data-on={visibleSection === s.id || undefined}
-                      data-pending={s.pending || undefined}
-                      aria-current={visibleSection === s.id ? 'true' : undefined}
-                      aria-label={s.pending ? `${s.label}（${s.pending}）` : undefined}
-                      onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}
-                      onKeyDown={(event) => {
-                        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-                        event.preventDefault()
-                        const items = Array.from(event.currentTarget.closest('nav')?.querySelectorAll<HTMLButtonElement>('.set-nav-item') ?? [])
-                        const index = items.indexOf(event.currentTarget)
-                        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-                        items[next]?.focus()
-                        items[next]?.click()
-                      }}>
-                <UiIcon icon={NavIcon} size="md" active={visibleSection === s.id} />
-                <span className="set-nav-txt">
-                  <b>{s.label}</b>
-                </span>
-              </Button>
-            }
-            return SECTION_GROUPS.flatMap((group) => {
-              const list = filteredSections.filter((s) => s.group === group)
-              return list.length > 0
-                ? [<p key={`label-${group}`} className="set-nav-label" aria-hidden="true">{group}</p>, ...list.map(item)]
-                : []
-            })
-          })()}
-        </nav>
+            <nav
+              ref={navScrollRef}
+              className="set-nav"
+              aria-label="设置分区"
+              onScroll={updateNavFade}
+              style={navFadeStyle}
+            >
+              <div className="set-nav-inner">
+                {(() => {
+                  const item = (s: (typeof SECTIONS)[number]) => {
+                    const NavIcon = navIcons[s.id]
+                    const active = visibleSection === s.id
+                    return (
+                      <Button
+                        variant="ghost"
+                        key={s.id}
+                        type="button"
+                        className="set-nav-item"
+                        data-on={active || undefined}
+                        data-pending={s.pending || undefined}
+                        aria-current={active ? 'true' : undefined}
+                        aria-label={s.pending ? `${s.label}（${s.pending}）` : undefined}
+                        onClick={() => { setSection(s.id); setNotice(''); setConfirmWipe(false) }}
+                        onKeyDown={(event) => {
+                          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+                          event.preventDefault()
+                          const items = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>('.set-sidebar .set-nav-item') ?? [])
+                          const index = items.indexOf(event.currentTarget)
+                          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+                          items[next]?.focus()
+                          items[next]?.click()
+                        }}
+                      >
+                        <UiIcon icon={NavIcon} size="md" strokeWidth={active ? 1.7 : 1.5} active={active} />
+                        <span className="set-nav-txt">
+                          <b>{s.label}</b>
+                        </span>
+                      </Button>
+                    )
+                  }
+                  return SECTION_GROUPS.flatMap((group) => {
+                    const list = navSections.filter((s) => s.group === group)
+                    return list.length > 0
+                      ? [
+                        <div key={`group-${group}`} className="set-nav-group">
+                          <p className="set-nav-label" aria-hidden="true">{group}</p>
+                          <div className="set-nav-group-items">{list.map(item)}</div>
+                        </div>,
+                      ]
+                      : []
+                  })
+                })()}
+              </div>
+            </nav>
 
-        <div className="set-panel" key={visibleSection ?? 'empty'} role="region" aria-label={activeSection?.label ?? '搜索结果'}>
-          <div className="set-panel-inner">
-            {activeSection && (
-              <header className="set-sec-heading">
-                <span className="set-sec-heading-main">
-                  <UiIcon icon={navIcons[activeSection.id]} size="md" active className="set-sec-heading-ic" />
-                  <h2>{activeSection.label}</h2>
+            <footer className="set-sidebar-foot">
+              <button
+                type="button"
+                className="set-about-trigger set-nav-item"
+                data-on={visibleSection === 'about' || undefined}
+                aria-current={visibleSection === 'about' ? 'true' : undefined}
+                aria-label="关于与反馈"
+                onClick={() => { setSection('about'); setQuery(''); setNotice(''); setConfirmWipe(false) }}
+              >
+                <span className="set-about-trigger-copy">
+                  <b>FengMotion</b>
+                  <small className="num">v{APP_VERSION}</small>
                 </span>
-                {activeSection.pending && <span className="set-sec-badge">{activeSection.pending}</span>}
-              </header>
+                <UiIcon icon={SemIcons.chevronRight} size="sm" strokeWidth={1.6} className="set-about-trigger-arrow" />
+              </button>
+            </footer>
+          </aside>
+
+          <main className="set-main">
+            <header className="set-main-head">
+              <div className="set-main-head-copy">
+                <h2 className="set-main-title">{activeSection?.label ?? '搜索结果'}</h2>
+                {activeSection?.pending && <span className="set-sec-badge">{activeSection.pending}</span>}
+              </div>
+              <div className="set-main-head-tools">
+                <span className="set-local-label">仅当前设备</span>
+                <button type="button" className="set-close-btn" aria-label="关闭设置" onClick={onClose}>
+                  <UiIcon icon={SemIcons.close} size="sm" strokeWidth={1.6} />
+                </button>
+              </div>
+            </header>
+
+            {persistenceError && (
+              <div className="set-save-error-wrap">
+                <NoticeBanner
+                  className="set-save-error"
+                  tone="error"
+                  title="设置尚未保存到本机"
+                  body="更改仅在本次使用中生效。"
+                  action={onRetrySave && { label: '重试保存', onClick: onRetrySave }}
+                />
+              </div>
             )}
-            {notice && visibleSection !== 'data' && visibleSection !== 'about' && <p className="set-notice" role={/失败/.test(notice) ? 'alert' : 'status'} data-bad={/失败/.test(notice) || undefined}>{notice}</p>}
-            {!visibleSection && <EmptyState icon="search" title="没有匹配的设置" body="试试「主题」「模型」或「备份」。"
-              action={{ label: '清除搜索', onClick: () => { setQuery(''); document.querySelector<HTMLInputElement>('.set-nav-search input')?.focus() } }} />}
-            {/* ── 通用 ─────────────────────────────────────── */}
-            {visibleSection === 'general' && (
-              <section className="set-sec">
-                <div className="set-group">
-                <h4 className="set-subhead">启动</h4>
-                <Row label="启动时打开">
-                  <Seg ariaLabel="启动时打开" value={settings.startView}
-                       options={[{ value: 'home', label: '首页' }, { value: 'conversation', label: '我的创作' }]}
-                       onChange={(v) => set('startView', v as Settings['startView'])} />
-                </Row>
-                </div>
 
-                <div className="set-group">
-                  <h4 className="set-subhead">快捷键<small>暂不可自定义</small></h4>
-                  <div className="set-keys">
-                    {SHORTCUTS.map((k) => (
-                      <div className="set-key" key={`${k.area}-${k.name}`}>
-                        {/* 三列：名称 / 作用范围 / 按键。键位列定宽靠右，多键组合右缘对齐；窄窗回落两行 */}
-                        <span className="set-key-name">{k.name}</span>
-                        <span className="set-key-area">{k.area}</span>
-                        <span className="set-key-keys">{k.keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>
+            <div className="set-panel" key={visibleSection ?? 'empty'} role="region" aria-label={activeSection?.label ?? '搜索结果'}>
+              <div className="set-panel-inner">
+                {notice && visibleSection !== 'data' && visibleSection !== 'about' && (
+                  <NoticeBanner className="set-notice" tone={/失败/.test(notice) ? 'error' : 'info'} title={notice} />
+                )}
+                {!visibleSection && (
+                  <EmptyState
+                    icon="search"
+                    title="没有匹配的设置"
+                    body="试试「主题」「模型」或「备份」。"
+                    action={{ label: '清除搜索', onClick: () => { setQuery(''); document.querySelector<HTMLInputElement>('.set-nav-search input')?.focus() } }}
+                  />
+                )}
+
+                {/* ── 通用 ─────────────────────────────────────── */}
+                {visibleSection === 'general' && (
+                  <section className="set-sec">
+                    <SettingsGroup title="启动">
+                      <Row label="启动时打开" hint="选择打开 FengMotion 时的默认落脚页面">
+                        <Seg
+                          ariaLabel="启动时打开"
+                          value={settings.startView}
+                          options={[{ value: 'home', label: '首页' }, { value: 'conversation', label: '我的创作' }]}
+                          onChange={(v) => set('startView', v as Settings['startView'])}
+                        />
+                      </Row>
+                    </SettingsGroup>
+
+                    <SettingsGroup title="快捷键" badge="暂不可自定义">
+                      <div className="set-keys">
+                        {SHORTCUTS.map((k) => (
+                          <div className="set-key" key={`${k.area}-${k.name}`}>
+                            <span className="set-key-name">{k.name}</span>
+                            <span className="set-key-area">{k.area}</span>
+                            <span className="set-key-keys">{k.keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
+                    </SettingsGroup>
+                  </section>
+                )}
 
-            {/* ── 外观 ─────────────────────────────────────── */}
-            {visibleSection === 'appearance' && (
-              <SettingsAppearanceSection
-                onChange={onChange}
-                onPickWallpaper={onPickWallpaper}
-                onThemeChange={onThemeChange}
-                set={set}
-                settings={settings}
-                wallInputRef={wallInputRef}
-                wallPreview={wallPreview}
-              />
-            )}
+                {/* ── 外观 ─────────────────────────────────────── */}
+                {visibleSection === 'appearance' && (
+                  <SettingsAppearanceSection
+                    onChange={onChange}
+                    onPickWallpaper={onPickWallpaper}
+                    onThemeChange={onThemeChange}
+                    set={set}
+                    settings={settings}
+                    wallInputRef={wallInputRef}
+                    wallPreview={wallPreview}
+                  />
+                )}
 
-            {/* ── AI 与模型 ─────────────────────────────────── */}
-            {visibleSection === 'ai' && (
-              <SettingsAiSection
-                connectedHarnesses={connectedHarnesses}
-                curPrefs={curPrefs}
-                modelsFor={modelsFor}
-                onChange={onChange}
-                pendingHarnesses={pendingHarnesses}
-                pickHarness={pickHarness}
-                pickOpen={pickOpen}
-                probe={probe}
-                set={set}
-                setPickOpen={setPickOpen}
-                setPref={setPref}
-                setShowInstall={setShowInstall}
-                settings={settings}
-                showInstall={showInstall}
-                stateOf={stateOf}
-              />
-            )}
+                {/* ── AI 与模型 ─────────────────────────────────── */}
+                {visibleSection === 'ai' && (
+                  <SettingsAiSection
+                    connectedHarnesses={connectedHarnesses}
+                    curPrefs={curPrefs}
+                    modelsFor={modelsFor}
+                    onChange={onChange}
+                    pendingHarnesses={pendingHarnesses}
+                    pickHarness={pickHarness}
+                    pickOpen={pickOpen}
+                    probe={probe}
+                    set={set}
+                    setPickOpen={setPickOpen}
+                    setPref={setPref}
+                    setShowInstall={setShowInstall}
+                    settings={settings}
+                    showInstall={showInstall}
+                    stateOf={stateOf}
+                  />
+                )}
 
-            {/* 默认值还没有消费方，保留已有数据，界面不把它当作已生效能力。 */}
-            {visibleSection === 'creation' && (
-              <section className="set-sec">
-                <div className="set-unavailable"><UiIcon icon={SemIcons.film} size="xl" /><h3>创作默认值暂未生效</h3><p>视频规格仍在场景编辑器中设置。</p></div>
-                <div className="set-group"><h4 className="set-subhead">已保留的偏好</h4><Row label="画幅 / 帧率 / 分辨率"><span className="num">{settings.aspectRatio} · {settings.fps} fps · {settings.resolution}</span></Row><Row label="循环播放"><span>{settings.previewLoop ? '开启' : '关闭'}</span></Row><Row label="时间显示"><span>{{timecode: '时间码', seconds: '秒数', frames: '帧数'}[settings.timeDisplay]}</span></Row><Row label="渲染完成提醒"><span>{settings.notifyOnRender ? '开启' : '关闭'}</span></Row></div>
-              </section>
-            )}
+                {/* 默认值还没有消费方，保留已有数据，界面不把它当作已生效能力。 */}
+                {visibleSection === 'creation' && (
+                  <section className="set-sec">
+                    <div className="set-unavailable">
+                      <UiIcon icon={SemIcons.film} size="lg" strokeWidth={1.5} />
+                      <div className="set-unavailable-copy">
+                        <h3>创作默认值暂未生效</h3>
+                        <p>视频规格仍在场景编辑器中设置，以下仅保留你此前记录的偏好。</p>
+                      </div>
+                    </div>
+                    <SettingsGroup title="已保留的偏好">
+                      <Row label="画幅 / 帧率 / 分辨率"><span className="num">{settings.aspectRatio} · {settings.fps} fps · {settings.resolution}</span></Row>
+                      <Row label="循环播放"><span>{settings.previewLoop ? '开启' : '关闭'}</span></Row>
+                      <Row label="时间显示"><span>{{ timecode: '时间码', seconds: '秒数', frames: '帧数' }[settings.timeDisplay]}</span></Row>
+                      <Row label="渲染完成提醒"><span>{settings.notifyOnRender ? '开启' : '关闭'}</span></Row>
+                    </SettingsGroup>
+                  </section>
+                )}
 
-            {visibleSection === 'plugins' && (
-              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={SemIcons.puzzle} size="xl" /><h3>插件功能规划中</h3><p>还没有插件机制，这里暂无可安装或启停的内容。</p></div></section>
-            )}
+                {visibleSection === 'plugins' && (
+                  <section className="set-sec">
+                    <div className="set-unavailable">
+                      <UiIcon icon={SemIcons.puzzle} size="lg" strokeWidth={1.5} />
+                      <div className="set-unavailable-copy">
+                        <h3>插件功能规划中</h3>
+                        <p>当前版本暂未开放插件机制，这里不提供空列表或无效开关。</p>
+                      </div>
+                    </div>
+                  </section>
+                )}
 
-            {visibleSection === 'lab' && (
-              <section className="set-sec"><div className="set-unavailable"><UiIcon icon={SemIcons.sparkles} size="xl" /><h3>实验室功能规划中</h3><p>实验开关只在对应功能真正可用时出现，不提供无效开关。</p></div></section>
-            )}
+                {visibleSection === 'lab' && (
+                  <section className="set-sec">
+                    <div className="set-unavailable">
+                      <UiIcon icon={SemIcons.sparkles} size="lg" strokeWidth={1.5} />
+                      <div className="set-unavailable-copy">
+                        <h3>实验室功能规划中</h3>
+                        <p>实验开关只在对应功能真正可用时出现，不提供无效开关。</p>
+                      </div>
+                    </div>
+                  </section>
+                )}
 
-            {/* ── 数据与存储 ────────────────────────────────── */}
-            {visibleSection === 'data' && (
-              <SettingsDataSection
-                backupInputRef={backupInputRef}
-                confirmWipe={confirmWipe}
-                notice={notice}
-                onChange={onChange}
-                onPickBackup={onPickBackup}
-                onThemeChange={onThemeChange}
-                onWipeLibrary={onWipeLibrary}
-                setConfirmWipe={setConfirmWipe}
-                setNotice={setNotice}
-                setPrefs={setPrefs}
-                settings={settings}
-                stats={stats}
-                statsFailed={statsFailed}
-                onRetryStats={refreshStats}
-              />
-            )}
+                {/* ── 数据与存储 ────────────────────────────────── */}
+                {visibleSection === 'data' && (
+                  <SettingsDataSection
+                    backupInputRef={backupInputRef}
+                    confirmWipe={confirmWipe}
+                    notice={notice}
+                    onChange={onChange}
+                    onPickBackup={onPickBackup}
+                    onThemeChange={onThemeChange}
+                    onWipeLibrary={onWipeLibrary}
+                    setConfirmWipe={setConfirmWipe}
+                    setNotice={setNotice}
+                    setPrefs={setPrefs}
+                    settings={settings}
+                    stats={stats}
+                    statsFailed={statsFailed}
+                    onRetryStats={refreshStats}
+                  />
+                )}
 
-            {/* ── 关于与反馈 ────────────────────────────────── */}
-            {visibleSection === 'about' && (
-              <section className="set-sec">
-                <div className="set-group">
-                <h4 className="set-subhead">应用</h4>
-                <Row label="产品"><span>FengMotion Desktop</span></Row>
-                <Row label="版本"><span className="num">v{APP_VERSION}</span></Row>
-                </div>
+                {/* ── 关于与反馈（MailX AboutPane 同款 Hero + 整行链接列表）── */}
+                {visibleSection === 'about' && (
+                  <section className="set-sec">
+                    <div className="set-about-hero">
+                      <img src="/assets/brand/fengmotion-mark.png" alt="FengMotion" className="set-about-logo" />
+                      <div className="set-about-hero-copy">
+                        <h3>FengMotion Desktop</h3>
+                        <p>版本 <span className="num">v{APP_VERSION}</span> · 本地运行的 AI 视频创作工作台</p>
+                      </div>
+                    </div>
 
-                <div className="set-group">
-                <h4 className="set-subhead">反馈</h4>
-                <div className="set-links">
-                  {FEEDBACK.email && <>
-                    <Button variant="outline" size="sm" onClick={mailto}>
-                      写邮件…
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => void copyEmail()}>
-                      复制邮箱
-                    </Button>
-                  </>}
-                  <Button variant="outline" size="sm" asChild><a href={FEEDBACK.issuesUrl} target="_blank" rel="noreferrer">在 GitHub 提 Issue…</a></Button>
-                </div>
-                {FEEDBACK.email && <Row label="邮箱"><span className="num">{FEEDBACK.email}</span></Row>}
-                <Row label="仓库">
-                  <a href={FEEDBACK.repoUrl} target="_blank" rel="noreferrer" className="set-link">
-                    {FEEDBACK.repoUrl.replace('https://', '')}
-                  </a>
-                </Row>
-                <Row label="已有问题">
-                  <a href={FEEDBACK.issuesListUrl} target="_blank" rel="noreferrer" className="set-link">
-                    查看 Issues
-                  </a>
-                </Row>
-                </div>
-            {notice && <p className="set-notice" role={/失败/.test(notice) ? "alert" : "status"} data-bad={/失败/.test(notice) || undefined}>{notice}</p>}
-              </section>
-            )}
-          </div>
+                    <SettingsGroup title="项目与反馈" className="set-about-links-group">
+                      <ul className="set-about-links">
+                        <li>
+                          <a href={FEEDBACK.repoUrl} target="_blank" rel="noreferrer" className="set-about-link-row">
+                            <UiIcon icon={SemIcons.link} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                            <span className="set-about-link-copy">
+                              <b>GitHub 仓库</b>
+                              <small>{FEEDBACK.repoUrl.replace('https://', '')}</small>
+                            </span>
+                            <UiIcon icon={SemIcons.external} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                          </a>
+                        </li>
+                        <li>
+                          <a href={FEEDBACK.issuesUrl} target="_blank" rel="noreferrer" className="set-about-link-row">
+                            <UiIcon icon={SemIcons.help} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                            <span className="set-about-link-copy">
+                              <b>在 GitHub 提 Issue…</b>
+                              <small>反馈问题或提出新功能建议</small>
+                            </span>
+                            <UiIcon icon={SemIcons.external} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                          </a>
+                        </li>
+                        <li>
+                          <a href={FEEDBACK.issuesListUrl} target="_blank" rel="noreferrer" className="set-about-link-row">
+                            <UiIcon icon={SemIcons.search} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                            <span className="set-about-link-copy">
+                              <b>查看已有 Issues</b>
+                              <small>浏览已知问题与讨论进展</small>
+                            </span>
+                            <UiIcon icon={SemIcons.external} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                          </a>
+                        </li>
+                        {FEEDBACK.email && (
+                          <>
+                            <li>
+                              <button type="button" className="set-about-link-row" onClick={mailto}>
+                                <UiIcon icon={SemIcons.send} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                                <span className="set-about-link-copy">
+                                  <b>写邮件反馈…</b>
+                                  <small className="num">{FEEDBACK.email}</small>
+                                </span>
+                                <UiIcon icon={SemIcons.chevronRight} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                              </button>
+                            </li>
+                            <li>
+                              <button type="button" className="set-about-link-row" onClick={() => void copyEmail()}>
+                                <UiIcon icon={SemIcons.copy} size="md" strokeWidth={1.5} className="set-about-link-ic" />
+                                <span className="set-about-link-copy">
+                                  <b>复制反馈邮箱</b>
+                                  <small className="num">{FEEDBACK.email}</small>
+                                </span>
+                                <UiIcon icon={SemIcons.chevronRight} size="sm" strokeWidth={1.5} className="set-about-link-end" />
+                              </button>
+                            </li>
+                          </>
+                        )}
+                      </ul>
+                    </SettingsGroup>
+                    {notice && <NoticeBanner className="set-notice" tone={/失败/.test(notice) ? 'error' : 'info'} title={notice} />}
+                  </section>
+                )}
+              </div>
+            </div>
+          </main>
         </div>
       </div>
     </div>,

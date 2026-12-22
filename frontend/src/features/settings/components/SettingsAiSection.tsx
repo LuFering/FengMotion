@@ -1,6 +1,7 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import type * as React from 'react'
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/popover'
-import { Icon, Row } from '@/features/settings/components/SettingsParts'
+import { Icon, Row, SettingsGroup } from '@/features/settings/components/SettingsParts'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
@@ -68,22 +69,20 @@ export function SettingsAiSection({ connectedHarnesses, modelsFor, onChange, pen
   const checkedLabel = checkedAt && !Number.isNaN(checkedAt.getTime())
     ? `上次检测 ${checkedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
     : undefined
+  const probeNotice = listBroken && (
+    <NoticeBanner tone="warn" className="set-probe-error" title={`引擎${AVAILABILITY_LABEL.unknown}`}
+      meta={checkedLabel} body={probe.note || RECOVERY.unknown}
+      action={{ label: rechecking ? AVAILABILITY_LABEL.checking : '重新检测', disabled: rechecking, onClick: recheck }} />
+  )
+  if (listBroken && noneReady) return <section className="set-sec">{probeNotice}</section>
   return (
     <section className="set-sec">
-
-      <div className="set-group">
-      <h4 className="set-subhead">引擎</h4>
+      {probeNotice}
+      <SettingsGroup title="引擎">
       {listChecking && (
         <p className="set-probe" role="status">
           <span className="fm-dot" data-s="running" />{AVAILABILITY_LABEL.checking}<em>正在读取本机引擎与模型</em>
         </p>
-      )}
-      {listBroken && (
-        <div className="set-probe" role="alert" data-s="waiting">
-          <span className="fm-dot" data-s="waiting" />
-          <span className="set-probe-txt">{AVAILABILITY_LABEL.unknown}<em>{sentence(probe.note ?? '读不到本机引擎清单')}{RECOVERY.unknown}</em></span>
-          <Button variant="outline" size="sm" disabled={rechecking} onClick={recheck}>{rechecking ? AVAILABILITY_LABEL.checking : '重新检测'}</Button>
-        </div>
       )}
       {/* 已接入引擎三列等宽排列，只渲染实际接入项。 */}
       {/* 没有可用引擎时不渲染空网格：空格子会在小标题下多画一条分隔线 */}
@@ -202,16 +201,15 @@ export function SettingsAiSection({ connectedHarnesses, modelsFor, onChange, pen
           </div>
         )}
       </div>}
-      </div>
+      </SettingsGroup>
 
-      <div className="set-group">
-      <h4 className="set-subhead">连接</h4>
-      <Row label="本机引擎与模型" hint={checkedLabel}>
-        <Button variant="outline" size="sm" disabled={rechecking || listChecking} onClick={recheck}>
-          {rechecking || listChecking ? AVAILABILITY_LABEL.checking : '重新检测'}
-        </Button>
-      </Row>
-      </div>
+      <SettingsGroup title="连接">
+        <Row label="本机引擎与模型" hint={checkedLabel}>
+          <Button variant="outline" size="sm" disabled={rechecking || listChecking} onClick={recheck}>
+            {rechecking || listChecking ? AVAILABILITY_LABEL.checking : '重新检测'}
+          </Button>
+        </Row>
+      </SettingsGroup>
     </section>
   )
 }

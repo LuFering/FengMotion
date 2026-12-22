@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
 import type { RestoreFailure } from '@/features/workbench/hooks/useSceneVersions'
@@ -25,7 +26,7 @@ export function StepBackDialog({ pending, restoring, failure, onCancel, onConfir
                 将以 v{pending.target} 的工程内容新建一版继续编辑，v{pending.current} 仍保留在版本记录里。
               </DialogDescription>
             </DialogHeader>
-            {failure && <p role="alert" className="text-[12px] leading-relaxed text-[var(--bad)]">没能恢复：{failure.message}</p>}
+            {failure && <NoticeBanner tone="error" title="没能恢复" body={failure.message} />}
             <DialogFooter>
               <Button variant="ghost" disabled={busy} onClick={onCancel}>取消</Button>
               <Button disabled={busy} onClick={onConfirm}>{busy ? '恢复中…' : `回到 v${pending.target}`}</Button>

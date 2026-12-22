@@ -110,12 +110,19 @@ function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
       title.classList.remove('is-measuring')
     }
 
-    // 等字体布局稳定后再测线，避免中文换行导致路径偏
+    // 等字体布局稳定后再测线，并在容器宽度变化（如侧栏展开/收起）时重测，避免牵线/下划线错位
     document.fonts?.ready.then(() => { measure() })
     timers.push(window.setTimeout(measure, 60))
     timers.push(window.setTimeout(() => curveRef.current?.classList.add('is-drawn'), CURVE_START))
     timers.push(window.setTimeout(() => underRef.current?.classList.add('is-drawn'), UNDER_START))
-    return () => timers.forEach((t) => window.clearTimeout(t))
+    const ro = typeof ResizeObserver !== 'undefined' && titleRef.current
+      ? new ResizeObserver(() => measure())
+      : null
+    if (ro && titleRef.current) ro.observe(titleRef.current)
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t))
+      ro?.disconnect()
+    }
   }, [cycle])
 
   return (

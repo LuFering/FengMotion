@@ -121,4 +121,4 @@
 .fxc[data-added] .fxc-media {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--acc) 45%, transparent);
 }
-.fmp-save-warning{font-size:12px;line-height:1.7;margin:8px 18px;color:var(--warn)}.fmp-save-warning button{margin-left:10px;text-decoration:underline;text-underline-offset:3px}
+.fmp-save-warning { margin: 8px 18px; }

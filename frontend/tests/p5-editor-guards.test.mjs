@@ -63,9 +63,9 @@ test('#23 未绑定工作流保持简洁提示，删除入口使用该文案且�
     '删除「空白」？此操作不可撤销。',
   )
   const code = src('features/workflow/Workflow.tsx')
-  assert.match(code, /<p>\{workflowDeleteWarning\(w, projectLabel\)\}<\/p>/)
+  assert.match(code, /<p>\{workflowDeleteWarning\(activeItem\.w, activeItem\.projectLabel\)\}<\/p>/)
   assert.match(code, /import \{ UiIcon, SemIcons, STATUS_ICONS \} from '@\/shared\/icons\/UiIcon'/)
-  assert.match(code, /STATUS_ICONS\[stateKey\]/)
+  assert.match(code, /STATUS_ICONS\[activeItem\.stateKey\]/)
 })
 
 /* ------------------------------------------------------------------ */

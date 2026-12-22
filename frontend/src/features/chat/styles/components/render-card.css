@@ -73,11 +73,6 @@
   background: color-mix(in srgb, var(--acc) 8%, transparent);
   color: var(--acc-tx, var(--acc));
 }
-.rc.rc-inline .rc-delivery-error {
-  padding: 4px 0 0;
-  font-size: 12px;
-}
-
 /* 运行中的创作回合：头部状态行与「停止」同一行 */
 .cv3-turn-run { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cv3-turn-run > .cv3-live-status { flex: 1 1 auto; min-width: 0; margin: 0; }
@@ -190,7 +185,7 @@
 .rc-checks-missing > li::before { content: '· '; color: var(--bad); }
 .rc-download { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .rc-download-note { flex-basis: 100%; color: var(--dim); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
-.rc-delivery-error { margin: 0; padding: 8px 12px; color: var(--bad); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+
 
 /* 完整对话中的视频成片卡（data-kind="rendered"）：保留媒体卡片表面；文本态 .rc-inline 不套大底框。 */
 .cv3 .rc[data-kind='rendered']:not(.rc-compact) { max-width: 640px; background: var(--hole); border: 1px solid var(--line); }

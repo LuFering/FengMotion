@@ -672,27 +672,6 @@
   cursor: pointer;
 }
 
-.wb-director-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--panel2, #181c24);
-  border: 1px solid var(--err, #ef5350);
-  color: var(--err, #ef5350);
-  font-size: 12px;
-}
-
-.wb-director-error button {
-  border: 0;
-  background: transparent;
-  color: var(--tx2, #9ba3b0);
-  font-size: 11px;
-  cursor: pointer;
-}
-
 @keyframes wb-director-pulse {
   0%, 100% { opacity: 0.45; transform: scale(0.92); }
   50% { opacity: 1; transform: scale(1.08); }

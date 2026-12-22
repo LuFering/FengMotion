@@ -58,6 +58,8 @@ test('AppShell & AppTitleBar & SidebarNav：L 型一体外壳、顶栏中上侧 
   assert.match(titlebar, /className="fm-agent-bar-shell"/)
   assert.match(titlebar, /className="fm-tb-theme-menu"/)
   assert.match(nav, /className="hm-rail-footer-btn hm-rail-settings-btn"/)
+  assert.match(nav, /HintTooltip/)
+  assert.doesNotMatch(nav, /\btitle=/)
   assert.doesNotMatch(nav, /hm-rail-avatar/)
   assert.match(brand, /--fm-canvas:/)
   assert.match(brand, /--fm-island:/)

@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { studioHttpApi } from '@/api'
@@ -250,7 +251,7 @@ export function GithubImportPanel(props: {
               </div>
             )}
             {packages?.length === 0 && !listError && <p className="gi-muted gi-rail-note">还没有导入过</p>}
-            {listError && <p className="gi-bad-text gi-rail-note" role="alert">{listError}</p>}
+            {listError && <NoticeBanner tone="error" className="gi-rail-note" title={listError} />}
             {packages?.map((p) => (
               <div key={p.id} className="gi-rail-group">
                 <div className="gi-rail-pkg" aria-current={view.kind === 'package' && view.id === p.id ? 'true' : undefined}>
@@ -287,10 +288,10 @@ export function GithubImportPanel(props: {
                 {view.kind === 'package' && current?.report?.skills && current.report.skills.length > 1 && <p className="gi-muted">可在下面选择一个 Skill 创建工作流。</p>}
                 {view.kind === 'package' && skillListError && <button type="button" className="wf-secondary sm" onClick={() => { setSkillListError(''); void refreshAvailableSkills() }}>重试读取技能</button>}
               </div>}
-              {view.kind === 'package' && presetListError && <div className="gi-alert" data-tone="warn" role="alert">
-                <p>技能预设列表暂时读不到；已导入的 Skill 仍可直接创建工作流。</p>
-                <button type="button" className="wf-secondary sm" onClick={() => void refresh()}>重试读取预设</button>
-              </div>}
+              {view.kind === 'package' && presetListError && (
+                <NoticeBanner tone="warn" title="技能预设列表暂时读不到" body="已导入的 Skill 仍可直接创建工作流。"
+                  action={{ label: '重试读取预设', onClick: () => void refresh() }} />
+              )}
               {view.kind === 'import' && (
                 <ImportAddressStep onBusyChange={onAddressBusy} onImported={(res) => {
                   setDetails((prev) => ({ ...prev, [res.skillPackage.id]: res.skillPackage }))

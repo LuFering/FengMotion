@@ -2,7 +2,7 @@
 #pane-flow .wb-a2.wb-studio .open-workbench-layout,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 4px minmax(0, var(--open-chat-width, 368px));
+  grid-template-columns: minmax(0, 1fr) 0 minmax(0, var(--open-chat-width, var(--hm-expanded-width, 244px)));
   /* .fw 原本是三张卡片并排：gap 8 + padding 8。
      两列工作区里这两条会把对话列顶出内缩、底部留白，还让分隔条悬空。 */
   gap: 0;
@@ -10,7 +10,7 @@
   transition: none;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] {
-  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-columns: minmax(0, 1fr);
   width: 100% !important;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] .open-workbench-conversation,
@@ -35,13 +35,6 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   border: 0 !important;
   pointer-events: none !important;
 }
-#pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] .fw-canvas {
-  margin: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  border: 0 !important;
-  width: 100% !important;
-}
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='true'] { grid-template-columns: minmax(0, 1fr); }
 
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation { position: relative; z-index: 9; min-width: 0; min-height: 0; margin-top: -12px; display: flex; flex-direction: column; }
@@ -52,31 +45,15 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation > .wb-scene-versions {
   position: static; width: 100%; min-width: 0; min-height: 0; flex: 1;
   border: 0; border-radius: 0; background: transparent;
-  animation: none; transition: none;
+  animation: none; transition: none; box-shadow: none;
 }
 /* 输入框的权限与模型菜单会略微超出窄栏；消息本身仍由线程容器滚动裁切。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel { overflow: visible; }
-/* 两列同属一个工作区，共用整页背景；只有画面框单独成色、浮在上面。 */
-/* 这里必须是透明，不能写实色 --bg：整页背景是挂在 .wb-a2 上的一张
-   radial-gradient（顶部中心偏亮，向下渐暗）。布局层铺实色会把下半截的渐变
-   盖平，于是顶栏显渐变、下面显纯色，看起来像中间横着一条色带。 */
-#pane-flow .wb-a2.wb-studio .open-workbench-layout {
-  background: transparent;
-  /* 整块工作区是一条连续背景，两列不该再有各自的内边距与间隙 */
-  gap: 0; padding: 0;
-}
-/* 对话列不投影：它是背景上的一块，不是浮起的卡片。
-   原样式给 .fw-canvas 挂了 --shadow-hero、给 .fw-panel 挂了 --shadow-mid，
-   这两层阴影会从左列边缘渗出来，在导航栏和对话区之间形成一道假的分界线。 */
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas,
-#pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel,
-#pane-flow .wb-a2.wb-studio .open-workbench-conversation > .wb-review-desk,
-#pane-flow .wb-a2.wb-studio .open-workbench-conversation > .wb-scene-versions { box-shadow: none; }
 /* 对话区不设边框：它是背景上的一块文字与输入，不是并排的第二张卡片。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation { background: transparent; }
 #pane-flow .wb-a2.wb-studio .open-workbench-resize {
   cursor: col-resize; touch-action: none; position: relative; z-index: 8;
-  width: 12px; margin-left: -4px; border: 0; outline: none;
+  width: 10px; margin-left: -5px; border: 0; outline: none;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-resize-handle {
   position: absolute; width: 80px; height: 160px; left: -34px; top: 50%;
@@ -148,12 +125,21 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-frame-preview { width: 38px; height: 22px; border-radius: 4px; }
 #pane-flow .wb-a2.wb-studio .wb-frame-shortcut {
-  display: flex; gap: 7px; margin: 9px 10px 0; padding: 3px 7px 3px 4px; height: 29px;
+  display: flex; justify-content: flex-start; gap: 5px; margin: 9px 9px 0; padding: 3px 5px 3px 4px;
+  height: 29px; width: calc(100% - 18px); min-width: 0;
   border-radius: 7px; font-size: 11.5px; color: var(--tx2); background: var(--panel2);
 }
-#pane-flow .wb-a2.wb-studio .wb-frame-shortcut canvas { width: 40px; height: 23px; border-radius: 4px; }
+#pane-flow .wb-a2.wb-studio .wb-frame-shortcut canvas { width: 36px; height: 21px; border-radius: 4px; object-fit: cover; }
 #pane-flow .wb-a2.wb-studio .wb-frame-shortcut span { font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums; }
 #pane-flow .wb-a2.wb-studio .wb-frame-shortcut .wb-current-time { font-size: 12px; color: var(--acc-tx); font-weight: 600; }
+#pane-flow .wb-a2.wb-studio .wb-frame-shortcut svg:last-child { margin-left: auto; }
+@container (width < 230px) {
+  #pane-flow .wb-a2.wb-studio .wb-frame-shortcut span:not(.wb-current-time) { display: none; }
+}
+@container (width < 198px) {
+  #pane-flow .wb-a2.wb-studio .wb-frame-shortcut canvas { width: 28px; height: 18px; }
+  #pane-flow .wb-a2.wb-studio .wb-frame-shortcut .wb-current-time { font-size: 11px; }
+}
 #pane-flow .wb-a2.wb-studio .wb-frame-shortcut:hover { color: var(--acc-tx); background: var(--sel); }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-target-text { max-width: 100%; }
 #pane-flow .wb-a2.wb-studio .wb-compose-context .tp-seg { flex: none; margin-left: auto; }
@@ -194,7 +180,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker-wrap:not(:has([role='status'])) {
   position: absolute; left: 46px; bottom: 9px; z-index: 2; display: inline-flex; align-items: center; max-width: clamp(28px, 100cqw - 264px, 132px);
 }
-#pane-flow .wb-a2.wb-studio .wb-compose-box > .lbx-host { --lbx-model-limit: clamp(100px, 100cqw - 180px, 180px); }
+#pane-flow .wb-a2.wb-studio .wb-compose-box > .lbx-host { --lbx-model-limit: clamp(98px, 100cqw - 86px, 180px); }
 #pane-flow .wb-a2.wb-studio .wb-compose-box:has(.fm-skill-picker) > .lbx-host { --lbx-model-limit: clamp(100px, 100cqw - 180px, 122px); }
 #pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn { background: transparent; color: var(--tx2); border: 0; }
 #pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn:hover { background: var(--hover); }
@@ -204,7 +190,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 }
 #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker:hover { color: var(--tx); background: var(--hover); }
 @container (max-width: 326px) {
-  #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker-wrap { max-width: 36px; }
+  #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker-wrap:not(:has([role='status'])) { max-width: 36px; }
   #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-value,
   #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { display: none; }
 }
@@ -243,14 +229,47 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 .wb-reference-popover .fw-ref-chip button { min-height: 28px; }
 .wb-reference-popover .fw-ref-chips:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 
+/* 桌面端中栏独立承载画面与时间线。工作台之外的视图继续由外壳绘制边框。 */
 @media (min-width: 961px) {
-  #pane-flow .wb-a2.wb-studio:not([data-editor='true']) { padding: 0; }
-  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) > .fw-canvas { grid-column: 1; grid-row: 1; margin: 0; }
-  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) > .open-workbench-resize { grid-column: 2; grid-row: 1; z-index: 10; }
-  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) > .open-workbench-resize::before {
-    content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); pointer-events: none;
+  .hm-sheet-viewport:has(> #pane-flow .open-workbench-layout[data-editor='false']) {
+    border-radius: 0; background: var(--fm-canvas); box-shadow: none;
   }
-  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) > .open-workbench-conversation {
-    grid-column: 3; grid-row: 1; margin-top: 0; padding-top: 0; background: var(--panel);
+  #pane-flow .wb-a2.wb-studio[data-editor='false'] {
+    padding: 0; background: var(--fm-canvas);
   }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='false'] {
+    background: transparent;
+  }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout:has(> .wb-console-rail) {
+    grid-template-columns: minmax(0, 1fr) 48px;
+  }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='false'] > .fw-canvas {
+    grid-column: 1; grid-row: 1;
+  }
+  body:not(.wb-fullscreen-active) #pane-flow .wb-a2.wb-studio .open-workbench-layout > .fw-canvas {
+    border-radius: 16px; border: 1px solid var(--fm-island-ring);
+  }
+  html[data-theme='tactile'] body:not(.wb-fullscreen-active) #pane-flow .wb-a2.wb-studio .open-workbench-layout > .fw-canvas {
+    border-radius: var(--r-panel); border-width: 1.5px; box-shadow: var(--fm-shadow-card); margin-bottom: 3px;
+  }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='false'] > .open-workbench-resize {
+    grid-column: 2; grid-row: 1; z-index: 10;
+  }
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='false'] > .open-workbench-conversation {
+    grid-column: 3; grid-row: 1; margin-top: 0; background: transparent;
+  }
+  #pane-flow .wb-a2.wb-studio .open-workbench-conversation .fw-compose { padding: 8px 10px 4px 12px; }
+  #pane-flow .wb-a2.wb-studio .open-workbench-messages { padding: 12px 12px 22px 16px; }
+  #pane-flow .wb-a2.wb-studio .wb-compose-box {
+    border-radius: 16px; border-color: var(--fm-island-ring); background: var(--raised);
+  }
+  #pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within { border-color: var(--tx3); }
 }
+.wb-console-rail {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  grid-column: 2; grid-row: 1; padding: 11px 0 0 8px;
+}
+.wb-console-rail button { border-radius: 9px; color: var(--tx2); }
+.wb-console-rail button:first-child { margin-bottom: 10px; }
+.wb-console-rail button[data-last] { background: var(--hm-well); color: var(--tx); }
+.wb-console-rail button:hover { background: var(--fm-island); color: var(--tx); }

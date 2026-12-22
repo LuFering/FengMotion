@@ -45,6 +45,10 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 ## 核心链路与边界
 
+- **工作流拖拽画布**由 `features/workflow/WorkflowEditor.tsx`、`components/editor/{EditorCanvas,SignalEdge,ReworkEdge,EditorRunDrawer}.tsx` 与 `model/graphLayout.ts` 组成：全幅画布搭配四角/底部悬浮微岛与按需浮层，通过 `spatialLayout` 支持剧场汇流 / 剪辑多轨 / 经典分层空间编排，复用 `canvasFrame.ts` 避让悬浮安全区。
+- **工作流管理页**由 `features/workflow/Workflow.tsx`（`WorkflowHome`）承接活体蓝图展台 + 配方匣检视台，`components/WorkflowBlueprintStage.tsx` 以纯 SVG 按真实结构渲染自由创作 / 技能步骤 / 分阶段三类蓝图与配方匣结构剪影；新建页预设卡仍复用 `WorkflowGraphPreview`。
+- **我的创作**由 `features/project/ProjectsHome.tsx` 承接默认「时光汇总」与按需「目录管理」双模式，`model/studioChronicle.ts` 负责本地自然日热力光场、24h 片场生物钟与画幅/阶段纯函数聚合，`components/StudioChronicleBoard.tsx` 渲染一体化聚合台并复用项目打开入口。
+- **异常与恢复提示**由 `src/shared/components/fm/` 提供。无内容可展示时使用 `EmptyState` 或 `ErrorState`，保留原视图时使用 `NoticeBanner`，跨页同步状态使用其悬浮布局。操作组复用 `StateActions`，状态图标由 `src/shared/lib/status.ts` 定义，主题样式归入 `src/styles/fm-components.css`。
 - **数据唯一入口**：视图不直接拼数据，一律经 `src/api/`（含 `studioApi`）；真实接口不可用时明确失败与恢复出口，不能自动改用演示；演示适配器使用处须显式标注。细则见 [前后端协议](docs/dev/前后端协议.md)。
 - **范式层与通用层**：当前视频范式（场景/镜头等概念）是实现层，不是产品地基；通用层（项目、任务、产物、检查）不得反向依赖范式概念。既有约定以根目录 `AGENTS.md` 与 `frontend/AGENTS.md` 为准。
 - **样式边界**：颜色/字体/间距/圆角只准引用 token；每页私有一套大 CSS 是已知待治理问题，迁移路线见开发进度 04 期。
@@ -56,9 +60,9 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 - Agent 管线：`workflow-v0.1.1/README.md` 起读
 - 给 AI 的工作约定：`CLAUDE.md`
 
-### 工作台布局与时间线（2026-12-21）
+### 工作台布局与时间线（2026-12-22）
 
-`features/workbench/Workbench.tsx` 组合中央画面及右侧控制台，`hooks/useWorkbenchSplit.ts` 管理自适应宽度与手动偏好。`components/stage/WorkbenchMonitor.tsx` 决定当前视频和可用轨道，`MonitorTransport.tsx` 负责播放控制，`components/WorkbenchTimeline.tsx` 负责标尺、片带、轨道与选区。两者用 `model/timelineGroups.ts` 的同一主序列判定和片段边界。`components/console/WorkbenchConsole.tsx` 负责对话、版本、记录和窄窗抽屉。`components/Filmstrip.tsx` 为主序列、`components/timeline/Storyboard.tsx` 和 `components/rightpanel/MessageFilmstrip.tsx` 共用的顺序抽帧组件。工作台在顶层合并当前会话消息，`model/reviewCues.ts` 过滤带版本的引用，计算标尺标签避让和本页分镜覆盖的意见。页头目录和标尺使用同一消息标识定位原话。消息预览通过 `features/chat/model/timecodeTokens.ts` 提取可定位区间。`rightpanel/FrameShortcut.tsx` 从监看器视频更新当前帧小图，实际引用仍经 `useFrameCapture` 写入目标快照。`model/timeRange.ts` 解析播控输入，`model/draftReferences.ts` 在草稿附件和工作台引用之间统一标识，删除参考素材时保留目标快照。
+`features/workbench/Workbench.tsx` 组合中央画面及右侧控制台，`hooks/useWorkbenchSplit.ts` 管理自适应宽度与手动偏好。`components/stage/WorkbenchMonitor.tsx` 决定当前视频和可用轨道，`MonitorTransport.tsx` 负责播放控制，`components/WorkbenchTimeline.tsx` 负责标尺、片带、轨道与选区。两者用 `model/timelineGroups.ts` 的同一主序列判定和片段边界。`components/console/WorkbenchConsole.tsx` 负责对话、版本、记录和窄窗抽屉。`components/timeline/TimelineHead.tsx` 组合播放控制、轨道工具与选区操作。`components/Filmstrip.tsx` 与 `components/timeline/TimelineRows.tsx` 通过 `hooks/useFilmstripFrames.ts` 顺序抽取成片帧，片带按 `timelineDisplay.ts` 计算的时间格布局，对话中的 `MessageFilmstrip.tsx` 共用抽帧组件。`hooks/useAudioPeaks.ts` 从成片解码并缓存混音的峰值与均方根，`components/timeline/AudioWaveform.tsx` 只绘制当前可见区间。单独音轨的清单只提供片段信息。工作台在顶层合并当前会话消息，`model/reviewCues.ts` 过滤带版本的引用并计算标尺上意见标签的避让。页头目录和标尺使用同一消息标识定位原话。消息预览通过 `features/chat/model/timecodeTokens.ts` 提取可定位区间。`rightpanel/FrameShortcut.tsx` 从监看器视频更新当前帧小图，实际引用仍经 `useFrameCapture` 写入目标快照。`model/timeRange.ts` 解析播控输入，`model/draftReferences.ts` 在草稿附件和工作台引用之间统一标识，删除参考素材时保留目标快照。
 
 新工程由 `components/MonitorStageEmpty.tsx` 提供构图预览。`model/briefFormat.ts` 负责将用户确认的画幅写成草稿首行并保留已有正文。预览选择由当前项目和会话隔离，工作台只通过既有草稿接口写入文本。
 

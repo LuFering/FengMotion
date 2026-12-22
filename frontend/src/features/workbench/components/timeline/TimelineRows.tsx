@@ -1,21 +1,27 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { commentsInView, type TimelineReview } from '../../model/reviewCues'
 import { Button } from '@/shared/ui/button'
 import { formatTenths, formatTenthsRange } from '@/shared/lib/time'
 import type * as React from 'react'
 import { createPortal } from 'react-dom'
-import { CATEGORY_ICON, KIND_ICON, clipLabel, clipTime, displayClip } from '@/features/workbench/components/timeline/timelineDisplay'
-import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } from '@/features/workbench/model/sequenceManifest'
+import { CATEGORY_ICON, clipLabel, clipTime, displayClip, textWidth } from '@/features/workbench/components/timeline/timelineDisplay'
+import { useFilmstripFrames } from '../../hooks/useFilmstripFrames'
+import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack, type TrackCategory } from '@/features/workbench/model/sequenceManifest'
 import type { TrackGroup } from '@/features/workbench/model/timelineGroups'
 import { shortSrc } from '@/features/workbench/model/liveEdit'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
 import type { WorkbenchTimelineSpan } from '@/features/workbench/components/WorkbenchTimeline'
 
 export interface TimelineRowsProps {
   review?: TimelineReview
   onSeek?: (seconds: number) => void
   groups: TrackGroup[]
-  mainTrack: SequenceTrack | null
+  videoUrl: string
+  duration: number
+  hasMainFilm?: boolean
+  ticks: number[]
+  laneWidth: number
   isCollapsed: (group: TrackGroup) => boolean
   onToggleGroup: (group: TrackGroup) => void
   fps: number | undefined
@@ -44,12 +50,24 @@ export interface TimelineRowsProps {
   unavailable: boolean
   viewEnd: number
   viewStart: number
+  /** 播放头时间：落在片段起止内的片段标为「在播」 */
+  currentTime?: number
+  /** 轨头的显示 / 隐藏、静音：生成确认请求交给 AI，不直接改工程 */
+  onTrackAction?: (action: 'toggle-visibility' | 'toggle-muted', track: SequenceTrack) => void
 }
 
-/** 比视野窄这么多的片段只画色块，不放字 */
-const TINY_PCT = 2.4
-/** 相邻片段之间留的缝（规范 §8.5：3px） */
-const CLIP_GAP = 3
+/** 清理轨道名中的分类前缀（兼容「类别 · 名称」及真实后端「文字 1 / 场景层 1 / 音频」等任意写法） */
+function cleanTrackName(name: string, groupLabel: string): string {
+  const escaped = groupLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const stripped = name.replace(new RegExp(`^${escaped}\\s*[·・:/\\-]\\s*`), '').trim()
+  return stripped || name.trim()
+}
+/** 轨头段数徽章：只读真实片段数；读数细节放进 title，不在轨头堆数字 */
+function CountBadge({ count, title }: { count: number; title: string }) {
+  return <span className="wb-tl-head-count" title={title} aria-label={title}>{count}</span>
+}
+/** 缝隙只占右侧，片段起点始终与标尺对齐。 */
+const CLIP_GAP = 2
 /** 悬停多久出提示（规范 §7：350ms） */
 const TIP_DELAY = 350
 
@@ -61,37 +79,109 @@ type Tip = { clip: SequenceEntry; track: SequenceTrack; rect: DOMRect }
  * 展开后每条轨一行，同时出现的元素分在不同的轨上。只有一条轨的类别直接摊开，不多占一行。
  */
 export function TimelineRows(props: TimelineRowsProps) {
-  const { groups, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, hoverGuide, header, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart } = props
-  const { review, onSeek } = props
+  const { groups, videoUrl, duration, hasMainFilm, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, hoverGuide, header, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart, currentTime = -1 } = props
+  const { review, onSeek, laneWidth, onTrackAction } = props
   const comments = review && onSeek && !unavailable ? commentsInView(review.cues, viewStart, viewEnd) : []
   const [tip, setTip] = useState<Tip | null>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  // 搜索、画面点选或点分布条后，只滚动轨道列表，避开吸顶的标尺与片带。
+  useEffect(() => {
+    const host = scroller.current
+    const clip = host?.querySelector<HTMLElement>('.wb-tl-clip[data-picked]')
+    const header = host?.querySelector('.wb-tl-sticky-head')
+    if (!host || !clip || !header) return
+    const bounds = host.getBoundingClientRect()
+    const top = getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : bounds.top
+    const bottom = bounds.bottom
+    const rect = clip.getBoundingClientRect()
+    if (rect.top < top) host.scrollTop -= top - rect.top
+    else if (rect.bottom > bottom) host.scrollTop += rect.bottom - bottom
+  }, [pickedId])
+  /* 轨上有「在播」片段（与片段 data-live 同口径：贯穿全片的底板 / 配乐不算） */
+  const trackLive = (track: SequenceTrack) => !track.hidden && track.clips.some(c => !c.hidden && c.duration < duration * 0.9 && currentTime >= c.start && currentTime < c.start + c.duration)
   const tipTimer = useRef(0)
   useEffect(() => () => window.clearTimeout(tipTimer.current), [])
   const hideTip = () => { window.clearTimeout(tipTimer.current); setTip(null) }
 
-  /** index：场景片段在轨上的序号（块面左下角的小字标），其余类别不标 */
-  const clipNode = (track: SequenceTrack, clip: SequenceEntry, index?: number) => {
+  // src 是组件源码位置，不是素材地址。只取可见区间内的成片帧，绝不请求源码路径。
+  const foldedMedia = groups.filter(g => (g.category === 'media' || g.category === 'scene') &&
+    g.tracks.length > 1 && isCollapsed(g)).map(g => g.category).join(',')
+  /* 媒体片段：在片段可见区间内等距取成片帧（那一刻的真实画面），每格约 44px，单段至多 6 格，总数不超过 24 */
+  const previews = useMemo(() => {
+    const indices = new Map<SequenceEntry, number[]>()
+    const times: number[] = []
+    if (videoUrl) {
+      for (const group of groups) {
+        if ((group.category !== 'media' && group.category !== 'scene') || foldedMedia.includes(group.category)) continue
+        for (const track of group.tracks) for (const clip of track.clips) {
+          const from = Math.max(viewStart, clip.start)
+          const to = Math.min(viewEnd, clip.start + clip.duration)
+          const px = (to - from) * laneWidth / (viewEnd - viewStart)
+          if (track.hidden || clip.hidden || !(to > from) || px < 78 || times.length >= 24) continue
+          const n = Math.max(1, Math.min(6, Math.floor(px / 44), 24 - times.length))
+          const list: number[] = []
+          for (let i = 0; i < n; i++) { list.push(times.length); times.push(from + (i + 0.5) * (to - from) / n) }
+          indices.set(clip, list)
+        }
+      }
+    }
+    return { indices, times }
+  }, [videoUrl, groups, viewStart, viewEnd, foldedMedia, laneWidth])
+  const { canvases, failed } = useFilmstripFrames(videoUrl, duration, previews.times, 120)
+
+  const clipNode = (track: SequenceTrack, clip: SequenceEntry, category: TrackCategory, index?: number) => {
     const key = clipKey(track.id, clip.id)
     const left = Math.max(clip.start, viewStart)
     const right = Math.min(clip.start + clip.duration, viewEnd)
     if (right <= left) return null
     const widthPct = pct(right) - pct(left)
-    const tiny = widthPct < TINY_PCT
+    const pixels = widthPct * laneWidth / 100
+    const tiny = pixels < 32
+    const preview = previews.indices.get(clip)
     const picked = pickedId === key
-    /* 通用名「序列」显示成「场景 N」；名字里已经有序号，角标就不再重复 */
     const shown = displayClip(clip, index)
-    const renamed = shown !== clip
-    const { lead, sub } = clipLabel(shown)
+    const { lead } = clipLabel(shown)
+    const durText = `${Number(clip.duration.toFixed(1))}s`
+    const end = clip.start + clip.duration
+    /* 元数据分级：名称优先。默认只露时长；入点（或「全片」）只在选中 / 悬停时出现，宽档悬停再补出点 */
+    const whole = clip.start <= 0.001 && end >= duration - (fps ? 1 / fps : 0.04)
+    const inText = whole ? '全片' : formatTenths(clip.start)
+    const outText = formatTenths(end)
+    const media = category === 'media' || category === 'scene'
+    const room = pixels - 16 - (category === 'audio' ? 18 : 0) - (category === 'shape' ? 12 : 0) - (category === 'background' ? 12 : 0)
+    const nameW = category === 'text' ? textWidth(lead, 12.5) + 10 : textWidth(lead, 12) + 8
+    const fileW = category === 'audio' && lead !== clip.name ? textWidth(clip.name, 10.5, true) + 6 : 0
+    const fullW = whole ? textWidth(`全片 · ${durText}`, 10.5) + 4 : textWidth(`${inText} · ${durText}`, 10.5, true)
+    const durW = textWidth(durText, 10.5, true)
+    const hoverW = textWidth(`${inText} – ${outText} · ${durText}`, 10.5, true)
+    const meta = tiny ? 'none' : media ? (nameW + durW + 18 <= pixels ? 'dur' : 'none')
+      : !whole && nameW + hoverW <= room ? 'wide' : nameW + fullW <= room ? 'full' : nameW + durW <= room ? 'dur' : 'none'
+    const metaW = meta === 'none' ? 0 : meta === 'dur' ? durW : fullW
+    const fileShown = !!fileW && nameW + fileW + metaW <= room
+    /* 贯穿全片（≥ 90%）的底板 / 配乐永远在播，不标，免得「在播」失去意义 */
+    const live = !clip.hidden && !track.hidden && clip.duration < duration * 0.9 && currentTime >= clip.start && currentTime < end
+    const progress = live ? Math.min(1, Math.max(0, (currentTime - clip.start) / clip.duration)) : 0
+    const film = media && preview !== undefined && !failed
     return (
       <button
         key={clip.id}
         type="button"
         className="wb-tl-clip"
-        style={{ left: `${pct(left)}%`, width: `max(3px, calc(${widthPct}% - ${CLIP_GAP}px))` }}
-        aria-label={`${shown.name} ${clipTime(clip.start, fps)}–${clipTime(clip.start + clip.duration, fps)}`}
+        style={{ left: `${pct(left)}%`, width: `max(4px, calc(${widthPct}% - ${CLIP_GAP}px))`, '--clip-progress': progress } as React.CSSProperties}
+        aria-label={`${shown.name} ${clipTime(clip.start, fps)}–${clipTime(end, fps)}`}
         disabled={unavailable}
+        data-cat={category}
         data-kind={clip.kind}
+        data-film={film || undefined}
+        data-live={live || undefined}
+        data-cut-in={clip.start < viewStart || undefined}
+        data-cut-out={end > viewEnd || undefined}
+        data-hidden={clip.hidden || track.hidden || undefined}
+        data-muted={track.muted || undefined}
         data-tiny={tiny || undefined}
+        data-size={pixels < 60 ? 'xs' : undefined}
+        data-meta={meta}
+        data-whole={whole || undefined}
         data-picked={picked || undefined}
         data-related={!picked && !!pickedSrc && clip.src === pickedSrc || undefined}
         data-match={matches?.has(key) || undefined}
@@ -109,22 +199,61 @@ export function TimelineRows(props: TimelineRowsProps) {
         onClick={() => onClipActivate(clip, track)}
         onDoubleClick={() => onClipZoom(clip)}
       >
-        {!tiny && clip.kind !== 'text' && widthPct >= 13 && (
-          <span className="wb-tl-clip-icon"><UiIcon icon={KIND_ICON[clip.kind]} size="xs" /></span>
+        {/* 视频 / 场景片段：片段时段内的成片帧铺满胶囊，名称与时长落在 .pj-duration 同款角标上 */}
+        {!tiny && preview !== undefined && (
+          <span className="wb-tl-clip-strip" hidden={failed} aria-hidden="true" title="该时段的成片画面">
+            {preview.map((slot) => (
+              <canvas key={`${videoUrl}-${slot}`} ref={node => { canvases.current[slot] = node }} width={96} height={54} />
+            ))}
+          </span>
         )}
-        {!tiny && index !== undefined && !renamed && widthPct >= 5 && <span className="wb-tl-clip-tag" aria-hidden="true">{index}</span>}
-        {!tiny && <span className="wb-tl-clip-name">{lead}</span>}
-        {!tiny && sub && widthPct >= 9 && <span className="wb-tl-clip-sub">{sub}</span>}
+        {!tiny && <span className="wb-tl-clip-row">
+          {(category === 'media' || category === 'scene') && !film && (
+            <UiIcon icon={clip.kind === 'image' ? SemIcons.image : SemIcons.film} size="sm" />
+          )}
+          {category === 'audio' && <UiIcon icon={track.muted ? SemIcons.mute : SemIcons.audio} size="xs" className="wb-tl-clip-glyph" />}
+          {category === 'background' && <UiIcon icon={CATEGORY_ICON[category]} size="xs" className="wb-tl-clip-glyph" />}
+          <span className="wb-tl-clip-name">{lead}</span>
+          {fileShown && <span className="wb-tl-audio-file">{clip.name}</span>}
+          {/* mono 元数据：默认只露时长；入点 / 「全片」在选中、悬停时出现（data-meta：wide / full / dur / none） */}
+          {meta !== 'none' && <span className="wb-tl-clip-meta">
+            {meta !== 'dur' && <span className="wb-tl-clip-in" data-word={whole || undefined}>{inText}</span>}
+            {meta === 'wide' && <span className="wb-tl-clip-out">{outText}</span>}
+            <span className="wb-tl-clip-duration">{durText}</span>
+          </span>}
+        </span>}
+        {/* 在播：播放头在片段里走到哪，底边 2px 进度轨就走到哪（currentTime 与片段起止） */}
+        {live && !tiny && <span className="wb-tl-clip-progress" aria-hidden="true" />}
       </button>
     )
   }
 
+  /* 泳道里的空档：两段之间（及片头 / 片尾）没有元素的时长，只读真实起止。
+     默认不显示；只在悬停这条轨、或选中片段就在这条轨上时浮出，免得每条泳道都挂着读数 */
+  const gapNodes = (track: SequenceTrack) => {
+    if (!duration || unavailable) return null
+    const mine = !!pickedId && track.clips.some(c => clipKey(track.id, c.id) === pickedId)
+    const sorted = track.clips.filter(c => c.duration > 0).slice().sort((a, b) => a.start - b.start)
+    const out: React.JSX.Element[] = []
+    let cursor = 0
+    const push = (from: number, to: number) => {
+      const l = Math.max(from, viewStart)
+      const r = Math.min(to, viewEnd)
+      if (!(r > l) || (pct(r) - pct(l)) * laneWidth / 100 < 88 || to - from < 0.5) return
+      out.push(<span key={`gap-${from}`} className="wb-tl-gap" aria-hidden="true" data-show={mine || undefined}
+        style={{ left: `${pct(l)}%`, width: `${pct(r) - pct(l)}%` }}>{`${Number((to - from).toFixed(1))}s`}</span>)
+    }
+    for (const c of sorted) { if (c.start > cursor) push(cursor, c.start); cursor = Math.max(cursor, c.start + c.duration) }
+    if (cursor < duration) push(cursor, duration)
+    return out
+  }
+
   return (
-    <div className="wb-tl-scroller" tabIndex={0} role="region" aria-label="轨道列表" onScroll={hideTip}>
+    <div ref={scroller} className="wb-tl-scroller" tabIndex={0} role="region" aria-label="轨道列表" onScroll={hideTip}>
       <div className="wb-tl-sticky-head">{header}</div>
       <div className="wb-tl-rows">
         {/* 贯穿全轨的时间选区高亮底带与播放头：严格对齐右侧轨道槽，不横穿左侧轨头文字 */}
-        <div className="wb-tl-rows-overlay" aria-hidden="true">
+        {!!groups.length && <div className="wb-tl-rows-overlay" aria-hidden="true">
           {span && spanEnd > spanStart && (
             <span
               className="wb-tl-span-layer"
@@ -133,11 +262,11 @@ export function TimelineRows(props: TimelineRowsProps) {
           )}
           {hoverGuide}
           {playhead}
-        </div>
+        </div>}
 
-        {groups.length === 0 && !props.mainTrack && !unavailable && (
+        {groups.length === 0 && !hasMainFilm && !unavailable && (
           <div className="wb-tl-empty" role="status">
-            {trackStatus || '当前版本暂无可识别的轨道'}，仍可选择时间范围
+            <span title={trackStatus}>当前仅有整片</span> · 拖动画面条选择时间范围
           </div>
         )}
 
@@ -169,20 +298,8 @@ export function TimelineRows(props: TimelineRowsProps) {
             if (clipKey(t.id, c.id) === pickedId) active = true
           }
           const countText = single ? `${group.count} 个` : `${group.tracks.length} 轨 · ${group.count} 个`
-          const secondaryScene = group.category === 'scene' && props.mainTrack && single
-          const groupTitle = (() => {
-            if (secondaryScene) return group.tracks[0].name.replace(/^场景\s*·\s*/, '')
-            if (!(single && group.tracks[0].clips.length === 1)) return group.label
-            /* 单片段轨写「类别 · 名称」；名称换成人话后与类别重复或为兜底「整片」时直接显示短名，避免左轨头截断 */
-            const shownName = displayClip(group.tracks[0].clips[0]).name
-            if (shownName === group.label || group.tracks[0].id === 'composition') return shownName
-            return `${group.label} · ${shownName}`
-          })()
-          const stripGroupPrefix = (name: string) => {
-            const prefix = `${group.label}`
-            const match = new RegExp(`^${prefix}\\s*[·・]\\s*`).exec(name)
-            return match ? name.slice(match[0].length) || name : name
-          }
+          const firstTrack = group.tracks[0]
+          const firstTitle = collapsed && !single ? group.label : cleanTrackName(firstTrack.name, group.label)
           return (
             <div
               className="wb-tl-group"
@@ -193,22 +310,30 @@ export function TimelineRows(props: TimelineRowsProps) {
               data-expanded={!collapsed && !single || undefined}
               data-active={active || undefined}
             >
-              <div className="wb-tl-group-head-row">
-                <div className="wb-tl-group-label" data-single={single || undefined} title={secondaryScene ? group.tracks[0].name : `${group.label} · ${countText}`}>
-                  {single ? <span className="wb-tl-track-fold" aria-hidden="true" /> : (
-                    <button
-                      type="button"
-                      className="wb-tl-track-fold"
-                      aria-expanded={!collapsed}
-                      aria-label={collapsed ? `展开${group.label}` : `收起${group.label}`}
-                      onClick={() => onToggleGroup(group)}
-                    >
-                      <UiIcon icon={SemIcons.expand} size="xs" className={`wb-tl-fold-arrow ${collapsed ? '' : 'is-expanded'}`} />
-                    </button>
-                  )}
-                  <span className="wb-tl-track-type-icon" aria-hidden="true"><UiIcon icon={CATEGORY_ICON[group.category]} size="sm" /></span>
-                  <span className="wb-tl-group-name">{groupTitle}</span>
-                  {!single && <span className="wb-tl-group-count">{group.tracks.length} 轨</span>}
+              <div className="wb-tl-group-head-row" data-live={(!collapsed || single) && trackLive(firstTrack) || undefined}
+                data-off={(!collapsed || single) && firstTrack.hidden || undefined}>
+                <div className="wb-tl-group-label" data-single={single || undefined} title={collapsed ? `${group.label} · ${countText}` : firstTrack.name}>
+                  <span className="wb-tl-gutter-icon" data-cat={group.category} aria-hidden="true">
+                    <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
+                  </span>
+                  <span className="wb-tl-head-text">
+                    <span className="wb-tl-group-name">{firstTitle}</span>
+                    {!single && collapsed
+                      ? <CountBadge count={group.count} title={`${group.tracks.length} 轨 · ${group.count} 段`} />
+                      : <CountBadge count={firstTrack.clips.length} title={`${firstTrack.clips.length} 段`} />}
+                    {!single && (
+                      <button
+                        type="button"
+                        className="wb-tl-track-fold"
+                        aria-expanded={!collapsed}
+                        aria-label={collapsed ? `展开${group.label}` : `收起${group.label}`}
+                        title={collapsed ? `展开 ${group.tracks.length} 条${group.label}轨` : `收起${group.label}`}
+                        onClick={() => onToggleGroup(group)}
+                      >
+                        <UiIcon icon={SemIcons.expand} size="xs" className={`wb-tl-fold-arrow ${collapsed ? '' : 'is-expanded'}`} />
+                      </button>
+                    )}
+                  </span>
                   {matches && hits > 0 && <span className="wb-tl-group-hits" title={`${hits} 处符合`}>{hits}</span>}
                   {changedSrcs.size > 0 && (
                     <button type="button" className="wb-tl-change-badge" title={`有 ${changedSrcs.size} 处改动，点一下跳到下一处`}
@@ -216,20 +341,34 @@ export function TimelineRows(props: TimelineRowsProps) {
                       {changedSrcs.size}
                     </button>
                   )}
+                  {(!collapsed || single)
+                    ? <TrackControls track={firstTrack} title={firstTitle} audio={group.category === 'audio'}
+                        disabled={unavailable} onTrackAction={onTrackAction} />
+                    : <span className="wb-tl-track-ctls" data-placeholder aria-hidden="true" />}
                 </div>
-                <div className="wb-tl-lane wb-tl-group-lane" data-empty-header={!single && !collapsed || undefined}>
-                  {single ? group.tracks[0].clips.map((clip, i) => clipNode(group.tracks[0], clip, !secondaryScene && group.category === 'scene' ? i + 1 : undefined))
-                    : collapsed ? <Density group={group} viewStart={viewStart} viewEnd={viewEnd} disabled={unavailable} onPick={(t) => onGroupPick(group, t)} />
-                    : null}
+                <div className="wb-tl-lane wb-tl-group-lane">
+                  {collapsed && !single
+                    ? <Density group={group} viewStart={viewStart} viewEnd={viewEnd} disabled={unavailable} onPick={(t) => onGroupPick(group, t)} />
+                    : <>{gapNodes(firstTrack)}{firstTrack.clips.map((clip, i) => clipNode(firstTrack, clip, group.category, group.category === 'scene' ? i + 1 : undefined))}</>}
                 </div>
               </div>
-              {!single && !collapsed && group.tracks.map((track) => (
-                <div className="wb-tl-lane-row" key={track.id}>
-                  <div className="wb-tl-lane-label" title={`${track.name} · ${track.clips.length} 段`}>
-                    <span className="wb-tl-lane-name">{stripGroupPrefix(track.name)}</span>
+              {!single && !collapsed && group.tracks.slice(1).map((track, subIdx) => (
+                <div className="wb-tl-lane-row" key={track.id} data-last={subIdx === group.tracks.length - 2 || undefined}
+                  data-live={trackLive(track) || undefined} data-off={track.hidden || undefined}>
+                  <div className="wb-tl-lane-label" title={track.name}>
+                    <span className="wb-tl-gutter-icon is-sub" aria-hidden="true">
+                      <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
+                    </span>
+                    <span className="wb-tl-head-text">
+                      <span className="wb-tl-lane-name">{cleanTrackName(track.name, group.label)}</span>
+                      <CountBadge count={track.clips.length} title={`${track.clips.length} 段`} />
+                    </span>
+                    <TrackControls track={track} title={cleanTrackName(track.name, group.label)} audio={group.category === 'audio'}
+                      disabled={unavailable} onTrackAction={onTrackAction} />
                   </div>
                   <div className="wb-tl-lane">
-                    {track.clips.map((clip, i) => clipNode(track, clip, group.category === 'scene' ? i + 1 : undefined))}
+                    {gapNodes(track)}
+                    {track.clips.map((clip, i) => clipNode(track, clip, group.category, group.category === 'scene' ? i + 1 : undefined))}
                   </div>
                 </div>
               ))}
@@ -240,6 +379,59 @@ export function TimelineRows(props: TimelineRowsProps) {
 
       {tip && <ClipTip tip={tip} fps={fps} changed={!!tip.clip.src && !!changed?.has(tip.clip.src)} />}
     </div>
+  )
+}
+
+/**
+ * 轨头控制：显示 / 隐藏（所有轨）、静音（仅音频轨）。点了不直接改工程，
+ * 由 onTrackAction 生成一条确认请求交给 AI；状态只读工程声明的 hidden / muted。
+ * 锁定的轨道按钮禁用并说明原因。没有 onTrackAction（轨道未核对）时退回成纯状态标记。
+ * 按钮列固定两格宽、靠右：眼睛永远在最右一格，静音在它左边，各行眼睛上下对齐。
+ */
+export function TrackControls({ track, title, audio, disabled, onTrackAction }: {
+  track: SequenceTrack
+  title: string
+  audio: boolean
+  disabled: boolean
+  onTrackAction?: (action: 'toggle-visibility' | 'toggle-muted', track: SequenceTrack) => void
+}) {
+  const locked = !!track.locked
+  const flag = (icon: typeof SemIcons.eyeOff, label: string) => (
+    <span className="wb-tl-track-flag" role="img" aria-label={label} title={label}><UiIcon icon={icon} size="xs" /></span>
+  )
+  if (!onTrackAction) {
+    return (
+      <span className="wb-tl-track-ctls" data-static>
+        {locked && flag(SemIcons.lock, '已锁定')}
+        {track.muted && flag(SemIcons.mute, '已静音')}
+        {track.hidden && flag(SemIcons.eyeOff, '已隐藏')}
+      </span>
+    )
+  }
+  const lockNote = '轨道已锁定，不能切换'
+  const visLabel = track.hidden ? `显示轨道「${title}」` : `隐藏轨道「${title}」`
+  const muteLabel = track.muted ? `取消静音「${title}」` : `静音轨道「${title}」`
+  const button = (kind: 'toggle-muted' | 'toggle-visibility', on: boolean, label: string, icon: typeof SemIcons.eye, tip: string) => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {/* 锁定 / 不可用时仍要能悬停看到原因：用 aria-disabled 而非 disabled */}
+        <button type="button" className="wb-tl-icon wb-tl-track-ctl" data-on={on || undefined} data-kind={kind}
+          aria-pressed={on} aria-label={locked ? `${label}（${lockNote}）` : label}
+          aria-disabled={locked || disabled || undefined} data-locked={locked || undefined}
+          onClick={(e) => { e.stopPropagation(); if (!locked && !disabled) onTrackAction(kind, track) }}>
+          <UiIcon icon={icon} size="xs" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{locked ? lockNote : tip}</TooltipContent>
+    </Tooltip>
+  )
+  return (
+    <span className="wb-tl-track-ctls" role="group" aria-label={`${title}轨道控制`} data-locked={locked || undefined}>
+      {audio && button('toggle-muted', !!track.muted, muteLabel, track.muted ? SemIcons.mute : SemIcons.volume,
+        track.muted ? '取消静音（交给 AI 确认后生效）' : '静音这条轨（交给 AI 确认后生效）')}
+      {button('toggle-visibility', !!track.hidden, visLabel, track.hidden ? SemIcons.eyeOff : SemIcons.eye,
+        track.hidden ? '显示这条轨（交给 AI 确认后生效）' : '隐藏这条轨（交给 AI 确认后生效）')}
+    </span>
   )
 }
 

@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { studioHttpApi } from '@/api'
@@ -211,10 +212,8 @@ export function WorkflowDraftsPanel(props: {
         </header>
 
         {ctxState?.originalIntegrity === 'suspect' && (
-          <div className="wfe-drafts-alert is-warn" role="alert">
-            <b>原始需求（prompt.original.md）完整性存疑</b>
-            <p>{ctxState.originalIntegrityReasons?.length ? ctxState.originalIntegrityReasons.join('；') : '检测到原文存在重复段落或混入了工作稿模板标题。系统只做报告，不会自动改写原文。'}</p>
-          </div>
+          <NoticeBanner tone="warn" title="原始需求（prompt.original.md）完整性存疑"
+            body={ctxState.originalIntegrityReasons?.length ? ctxState.originalIntegrityReasons.join('；') : '检测到原文存在重复段落或混入了工作稿模板标题。系统只做报告，不会自动改写原文。'} />
         )}
 
         {!projectId ? (
@@ -261,8 +260,8 @@ export function WorkflowDraftsPanel(props: {
               })}
             </div>
 
-            {loadError && <div className="wfe-drafts-alert is-err" role="alert">{loadError}</div>}
-            {notice && <div className="wfe-drafts-alert is-ok" role="status">{notice}</div>}
+            {loadError && <NoticeBanner tone="error" title="工作稿读取失败" body={loadError} />}
+            {notice && <NoticeBanner tone="info" title={notice} />}
 
             {legacyText && (
               <div className="wfe-drafts-legacy-banner">
@@ -325,19 +324,9 @@ export function WorkflowDraftsPanel(props: {
             )}
 
             {slot.error && (
-              <div className={`wfe-drafts-alert ${slot.conflict ? 'is-warn' : 'is-err'}`} role="alert">
-                <span>{slot.error}</span>
-                {slot.conflict && (
-                  <div className="wfe-drafts-conflict-actions">
-                    <button type="button" className="wfe-btn sm" onClick={() => void refreshAll(false)}>
-                      放弃当前修改并拉取最新版本
-                    </button>
-                    <button type="button" className="wfe-btn sm" onClick={() => void refreshAll(true)}>
-                      仅更新 sha256（保留输入以便覆盖）
-                    </button>
-                  </div>
-                )}
-              </div>
+              <NoticeBanner tone={slot.conflict ? 'warn' : 'error'} title={slot.error}
+                secondary={slot.conflict ? { label: '放弃当前修改并拉取最新版本', onClick: () => void refreshAll(false) } : undefined}
+                action={slot.conflict ? { label: '仅更新 sha256（保留输入以便覆盖）', onClick: () => void refreshAll(true) } : undefined} />
             )}
 
             <div className="wfe-drafts-editor">

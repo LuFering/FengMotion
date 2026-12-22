@@ -9,6 +9,9 @@ export type FmNodeData = {
   gateEval?: GateEval | null
   laneSummary?: string
   onToggleLane?: () => void
+  onQuickRun?: () => void
+  onQuickDuplicate?: () => void
+  onQuickDelete?: () => void
   executionLabel?: string
   renderMode?: 'real' | 'demo'
   renderFile?: string

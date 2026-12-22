@@ -8,6 +8,7 @@
  * - 连线只表示原顺序，不可增删、不可改顺序；
  * - `GET` 只显示与接回；所有真实动作由用户点按钮，身份（requestId）持久化。
  */
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Background,
@@ -656,26 +657,21 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
       </div>
 
       {sourceError && (
-        <div className="ssw-alert" role="alert">
-          <span>这份接入说明（v{revision}）暂时读不到：{sourceError}</span>
-          <Button variant="ghost" size="sm" onClick={() => setSourceTick((tick) => tick + 1)}>重新读取</Button>
-        </div>
+        <NoticeBanner className="ssw-alert" tone="error" title={`这份接入说明（v${revision}）暂时读不到`} body={sourceError}
+          action={{ label: '重新读取', onClick: () => setSourceTick((tick) => tick + 1) }} />
       )}
       {stepNotice && (
-        <div className="ssw-alert" data-kind={stepNotice.kind} role={stepNotice.kind === 'info' ? 'status' : 'alert'}>
-          <span>{stepNotice.text}</span>
-          {stepNotice.kind === 'warn' && <Button variant="ghost" size="sm" onClick={() => void api.refresh()}>刷新</Button>}
-          <button type="button" className="ssw-alert-close" aria-label="关闭提示" onClick={() => { api.dismissNotice(); setNotice(null) }}><UiIcon icon={SemIcons.close} size="sm" /></button>
-        </div>
+        <NoticeBanner className="ssw-alert" tone={stepNotice.kind} title={stepNotice.text}
+          action={stepNotice.kind === 'warn' ? { label: '刷新', onClick: () => void api.refresh() } : undefined}
+          dismiss={{ label: '关闭提示', onClick: () => { api.dismissNotice(); setNotice(null) } }} />
       )}
       {renderBlockedReason && (
-        <div className="ssw-alert" data-kind="warn" role="status">
-          <UiIcon icon={SemIcons.warning} size="sm" tone="warn" />
-          <span>{renderBlockedReason}</span>
-          {view.steps.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => { const last = view.steps[view.steps.length - 1]; onSelect(last.id); focusStep(last.id) }}>查看末步</Button>
-          )}
-        </div>
+        <NoticeBanner className="ssw-alert" tone="warn" role="status" title={renderBlockedReason}
+          action={view.steps.length > 0 ? { label: '查看末步', onClick: () => {
+            const last = view.steps[view.steps.length - 1]
+            onSelect(last.id)
+            focusStep(last.id)
+          } } : undefined} />
       )}
 
       <div className="ssw-body">

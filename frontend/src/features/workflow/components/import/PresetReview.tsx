@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -176,10 +177,8 @@ export function PresetReview(props: {
         </div>
       )}
       {unplaced.length > 0 && (
-        <div className="gi-alert" data-tone="bad" role="alert">
-          <b>{preset.status === 'draft' ? '没有通过校验' : '操作没有完成'}</b>
-          <ul>{unplaced.map((p, i) => <li key={i}>{p.field && <em>{p.field}：</em>}{p.message}</li>)}</ul>
-        </div>
+        <NoticeBanner tone="error" title={preset.status === 'draft' ? '没有通过校验' : '操作没有完成'}
+          body={<ul>{unplaced.map((p, i) => <li key={i}>{p.field && <em>{p.field}：</em>}{p.message}</li>)}</ul>} />
       )}
 
       <nav className="gi-review-nav" aria-label="预设分组">

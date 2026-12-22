@@ -15,6 +15,7 @@
  *     会真实失败（Agent 未接入、流中断），用户需要能重来
  */
 
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { motion, useReducedMotion } from 'motion/react'
@@ -383,9 +384,7 @@ export function ChatMessage({
         {stopped && !failed ? <p className="cm-stopped">已停止生成</p> : null}
         {demo && !streaming && !failed ? <p className="cm-note">演示回复 · 未连接 Agent</p> : null}
         {failed ? (
-          <p className="cm-failed" role="alert">
-            这条回复没有完成：{failed}
-          </p>
+          <NoticeBanner tone="error" title="这条回复没有完成" body={failed} />
         ) : null}
 
         <MessageActions text={text} at={at} hidden={streaming} onRetry={onRetry} onFeedback={onFeedback} />

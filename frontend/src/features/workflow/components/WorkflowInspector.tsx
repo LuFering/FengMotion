@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -310,7 +311,7 @@ export function Inspector(props: {
             </div>
           )}
           <p className="wfe-hint">从「我的素材」里选，运行时会和参考片段一起交给制作。</p>
-          {assetError&&<p className="wfe-hint" role="alert">{assetError}</p>}
+          {assetError&&<NoticeBanner tone="error" title="素材读取失败" body={assetError} />}
           {!assetError&&!tokenAssets.length&&<p className="wfe-hint">当前没有可选素材，可先在「我的素材」导入。</p>}
           <div className="wfe-checks">
             {tokenAssets.map((a) => {

@@ -21,6 +21,29 @@ export function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
   return 'chat'
 }
 
+/** 收起时保留上次视图入口，也可以直接进入其他页签。 */
+export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (tab?: SideTab) => void }) {
+  return (
+    <aside className="wb-console-rail" aria-label="工作台侧栏">
+      <Button type="button" className="wb-console-toggle" variant="ghost" size="icon-sm"
+        aria-label="展开控制台" title="展开控制台" onClick={() => onOpen()}>
+        <UiIcon icon={SemIcons.panelRight} size="md" />
+      </Button>
+      {CONSOLE_TABS.map(tab => (
+        <Tooltip key={tab.id}>
+          <TooltipTrigger asChild>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`打开${tab.label}`}
+              data-last={consoleTabOf(sideTab) === tab.id || undefined} onClick={() => onOpen(tab.id)}>
+              <UiIcon icon={tab.icon} size="md" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left">{tab.label}</TooltipContent>
+        </Tooltip>
+      ))}
+    </aside>
+  )
+}
+
 /** 控制台页签栏：三个常驻入口，任何子视图（含编辑态）下都在。 */
 export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editing = false, trailing }: {
   rounds: ChatMessage[]
@@ -35,34 +58,6 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
   const selectedRound = useRef<string | null>(null)
   return (
     <div className="fw-ing-hd fw-panel-hd wb-console-tabs">
-      <div className="wb-console-heading">
-        <strong>{CONSOLE_TABS.find(tab => tab.id === current)?.label}</strong>
-        {!editing && current === 'chat' && rounds.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" size="xs" aria-label={`跳转对话，共 ${rounds.length} 轮`}>
-                共 {rounds.length} 轮 <UiIcon icon={SemIcons.collapse} size="xs" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="wb-round-menu" onCloseAutoFocus={event => {
-              // 选择回合后把焦点交给原话。按 Escape 退出时保留菜单默认归焦。
-              const id = selectedRound.current
-              if (id == null) return
-              selectedRound.current = null
-              event.preventDefault()
-              onRevealRound(id)
-            }}>
-              <DropdownMenuLabel>跳转到对话</DropdownMenuLabel>
-              {rounds.map((round, index) => (
-                <DropdownMenuItem key={round.id} onSelect={() => { selectedRound.current = round.id }}>
-                  <span>第 {index + 1} 轮</span>
-                  <span className="truncate">{round.text || '附件'}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
       <div className="wb-console-tablist" role="tablist" aria-label="控制台视图">
         {CONSOLE_TABS.map((t) => {
           const active = !editing && current === t.id
@@ -91,6 +86,33 @@ export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editin
             </Tooltip>
           )
         })}
+      </div>
+      <div className="wb-console-heading">
+        {!editing && current === 'chat' && rounds.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="xs" aria-label={`跳转对话，共 ${rounds.length} 轮`}>
+                {rounds.length} 轮 <UiIcon icon={SemIcons.collapse} size="xs" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="wb-round-menu" onCloseAutoFocus={event => {
+              // 选择回合后把焦点交给原话。按 Escape 退出时保留菜单默认归焦。
+              const id = selectedRound.current
+              if (id == null) return
+              selectedRound.current = null
+              event.preventDefault()
+              onRevealRound(id)
+            }}>
+              <DropdownMenuLabel>跳转到对话</DropdownMenuLabel>
+              {rounds.map((round, index) => (
+                <DropdownMenuItem key={round.id} onSelect={() => { selectedRound.current = round.id }}>
+                  <span>第 {index + 1} 轮</span>
+                  <span className="truncate">{round.text || '附件'}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       {trailing}
     </div>

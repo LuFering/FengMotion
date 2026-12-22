@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
@@ -287,7 +288,7 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
             {phase === 'idle' && <p className="fxi-hint">也可以粘贴带分支或子目录的 /tree/ 链接，只识别该目录。</p>}
           </div>
 
-          {error && <div className="fxi-error" role="alert">{error}</div>}
+          {error && <NoticeBanner className="fxi-error" tone="error" title={error} />}
 
           {phase === 'scanning' && (
             /* 骨架沿用结果行的版式，识别完不跳 */

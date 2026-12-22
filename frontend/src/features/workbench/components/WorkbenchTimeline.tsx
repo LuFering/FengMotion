@@ -1,28 +1,31 @@
-import { Storyboard } from './timeline/Storyboard'
-import { Filmstrip } from './Filmstrip'
+import { TimelineFilmstrip } from './Filmstrip'
+import { useAudioPeaks } from '../hooks/useAudioPeaks'
+import { AudioWaveform } from './timeline/AudioWaveform'
 import type { TimelinePlayback } from '@/features/workbench/components/timeline/TimelineHead'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 /* 时间轨道图标全部用 lucide（第三轮统一）：选区起止用 |< >|，与原 phosphor CaretLine 语义一致。 */
 import { formatTimecode } from '@/features/workbench/model/timeRange'
+import { formatTenths } from '@/shared/lib/time'
 import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } from '@/features/workbench/model/sequenceManifest'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import '@/features/workbench/styles/workbench-timeline.css'
 import { TimelineHead } from '@/features/workbench/components/timeline/TimelineHead'
-import { anchoredViewStart, clamp, displayClip, filmstripSampleCount, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
+import { anchoredViewStart, clamp, clipLabel, displayClip, filmstripSampleCount, focusWindow, frameTag, playbackClock, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
-import { TimelineRows } from '@/features/workbench/components/timeline/TimelineRows'
-import { TimelineRuler } from '@/features/workbench/components/timeline/TimelineRuler'
+import { TimelineRows, TrackControls } from '@/features/workbench/components/timeline/TimelineRows'
+import { TimelineRuler, TimelineNotes } from '@/features/workbench/components/timeline/TimelineRuler'
 import { HoverFrame } from '@/features/workbench/components/timeline/HoverFrame'
 import {
-  adjacentCut, categoryOf, cutPoints, defaultCollapsed, elementsInSpan, groupTracks, prominentClipAt, sceneIndexAt, searchClips, snapTo,
+  adjacentCut, categoryOf, cutPoints, defaultCollapsed, elementsInSpan, groupTracks, primarySequence, sceneIndexAt, prominentClipAt, searchClips, snapTo,
   type SpanElement, type TrackGroup,
 } from '@/features/workbench/model/timelineGroups'
 
 export type WorkbenchTimelineSpan = { start: number; end: number }
 
 export interface WorkbenchTimelineProps {
+  transport?: (reveal: (time: number) => void) => ReactNode
   reviewCues?: import('../model/reviewCues').TimelineReview
   videoUrl: string
   duration: number
@@ -31,7 +34,6 @@ export interface WorkbenchTimelineProps {
   fps?: number
   /** 真实轨道清单；为空时只有一条成片轨。 */
   tracks?: SequenceTrack[]
-  mainTrack?: SequenceTrack | null
   versionLabel?: string
   tracksVerified?: boolean
   trackStatus?: string
@@ -122,29 +124,27 @@ export function frameAwareMaxZoom(maxZoom: number, limit: number, frameFps: numb
 }
 
 export function WorkbenchTimeline({
-  reviewCues, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks: tracksProp = NO_TRACKS, span, disabled, looping, maxZoom,
+  transport, reviewCues, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, looping, maxZoom,
   onSeek, onSpanChange, onSpanCommit, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, onClipReference, trackStatus, tracksVerified = false,
-  timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, mainTrack = null, versionLabel,
-  persistKey, changed, onClearChanges, onSpanAsk, askBusy, previewNote,
+  timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel,
+  persistKey, changed, onClearChanges, onSpanAsk, askBusy, previewNote, onTrackAction,
 }: WorkbenchTimelineProps) {
-  const [showLayers, setShowLayers] = useState(false)
-  const [showBoard, setShowBoard] = useState(false)
-  const boardTrack = tracksVerified && filmMediaRef && videoUrl && mainTrack && mainTrack.clips.length > 1 ? mainTrack : null
-  const boardOpen = showBoard && !!boardTrack
+  const [showLayers, setShowLayers] = useState(true)
+  const [dense, setDense] = useState(false)
   const track = useRef<HTMLDivElement>(null)
   const workspace = useRef<HTMLDivElement>(null)
   const panBar = useRef<HTMLDivElement>(null)
   const panThumbDrag = useRef<{ pointerId: number; x: number; start: number } | null>(null)
   const drag = useRef<Drag | null>(null)
 
-  const [pickedId, setPickedId] = useState<string | null>(null)
+  const [pickedId, setPickedId] = useState<string | null>(externalPick ?? null)
   /* 画面里选中了元素：轨道上跟着高亮它那一段（渲染期间比对，不用 effect） */
   const [externalSeen, setExternalSeen] = useState(externalPick ?? null)
   if ((externalPick ?? null) !== externalSeen) {
     setExternalSeen(externalPick ?? null)
     if (externalPick) setPickedId(externalPick)
   }
-  /* 抽屉收起 / 展开：用户点过的按项目记住，没点过的按默认规则（场景展开，超过 2 条轨的收起） */
+  /* 抽屉收起 / 展开：用户点过的按项目记住，小工程直接展开，较大的工程按类别折叠 */
   const storeKey = persistKey ? `fm-tl-groups:${persistKey}` : null
   const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>(() => {
     try { return storeKey ? JSON.parse(localStorage.getItem(storeKey) ?? '{}') as Record<string, boolean> : {} } catch { return {} }
@@ -161,11 +161,14 @@ export function WorkbenchTimeline({
   const [hover, setHover] = useState<{ time: number; ratio: number } | null>(null)
 
   const limit = Number.isFinite(duration) && duration > 0 ? duration : 0
-  /* 没有轨道清单时只有一条整片轨（不改传进来的 tracks：后面的 useMemo 都依赖它保持不变）。
-     轨名写「整片」而不是「成片」：运行中轨道清单暂时读不到时，轨名不该跳成另一个词（R5-F2） */
-  const tracks = useMemo<SequenceTrack[]>(() => (tracksProp.length || !(limit > 0) ? tracksProp : [{ id: 'composition', name: '整片', clips: [
-    { id: 'composition', name: '整片', kind: 'video', start: 0, duration: limit },
-  ] }]), [tracksProp, limit])
+  const { filmMainSeq, groups, rowGroups } = useMemo(() => {
+    const sequence = videoUrl && tracksVerified ? primarySequence(tracks, limit) : null
+    const filmMainSeq = sequence && sequence.clips.length >= 2 ? sequence : null
+    const groups = groupTracks(tracks)
+    const rowGroups = filmMainSeq ? groupTracks(tracks.filter(t => t !== filmMainSeq)) : groups
+    return { filmMainSeq, groups, rowGroups }
+  }, [videoUrl, tracksVerified, tracks, limit])
+  // 片带负责整片定位。只有清单或实时采集到的轨道能作为独立图层选中。
   const unavailable = disabled || limit === 0 || !(timelineOpsCapability?.allowed ?? true)
   const opsDisabledReason = timelineOpsCapability && !timelineOpsCapability.allowed
     ? timelineOpsCapability.reason
@@ -259,9 +262,12 @@ export function WorkbenchTimeline({
     const time = snapAt(e.clientX, e.shiftKey)
     if (!d.moved) {
       if (d.kind === 'create') {
-        const scene = mainTrack?.clips[sceneIndexAt(mainTrack, time)]
-        if (scene && mainTrack && !span) pickClip(scene, mainTrack, time)
-        else onSeek(time)
+        const clip = filmMainSeq?.clips[sceneIndexAt(filmMainSeq, time)]
+        if (clip && filmMainSeq) {
+          pickClip(clip, filmMainSeq, time)
+          return
+        }
+        onSeek(time)
       }
       return
     }
@@ -302,16 +308,18 @@ export function WorkbenchTimeline({
   const pickedTrack = pickedId ? tracks.find((row) => row.clips.some((clip) => clipKey(row.id, clip.id) === pickedId)) : undefined
   const picked = pickedTrack?.clips.find((clip) => clipKey(pickedTrack.id, clip.id) === pickedId) ?? null
 
-  const groups = useMemo(() => groupTracks(tracks), [tracks])
-  const rows = useMemo(() => mainTrack ? groupTracks(tracks.filter((row) => row !== mainTrack)) : groups, [groups, mainTrack, tracks])
+  const hasAudioTrack = rowGroups.some(group => group.category === 'audio')
+  // 工程清单只提供时间信息。成片音频是混音，不能复制成每条素材的波形。
+  const audioPeaks = useAudioPeaks(videoUrl, hasAudioTrack && !disabled && limit > 0 && limit <= 600)
   /* 搜索：命中的片段按时间排；有命中的抽屉自动展开 */
   const hits = useMemo(() => (query.trim() ? searchClips(tracks, query) : null), [tracks, query])
   const hitKeys = useMemo(() => (hits ? new Set(hits.map((h) => clipKey(h.track.id, h.clip.id))) : null), [hits])
   const hitCats = useMemo(() => new Set(hits?.map((h) => categoryOf(h.track)) ?? []), [hits])
-  const isCollapsed = (g: TrackGroup) => !hitCats.has(g.category) && (groupCollapsed[g.category] ?? defaultCollapsed(g))
-  const layersRequired = !!hits || !!changed?.size || (!!pickedTrack && pickedTrack !== mainTrack)
-  const compactFilm = !!boardTrack && !showLayers && !layersRequired
-  const trackSummary = tracksProp.length ? `${tracksProp.length} 轨 · ${groups.length} 类` : ''
+  const isCollapsed = (g: TrackGroup) =>
+    !hitCats.has(g.category) && !g.tracks.some(track => track === pickedTrack) &&
+    (groupCollapsed[g.category] ?? (tracks.length > 8 && defaultCollapsed(g)))
+  const layersRequired = !!hits || !!changed?.size || (!!pickedTrack && pickedTrack !== filmMainSeq)
+  const compactFilm = tracks.length > 0 && !showLayers && !layersRequired
 
   /** 视野外的时间拉进视野（放大时跳到别处用） */
   const reveal = (t: number) => {
@@ -367,14 +375,13 @@ export function WorkbenchTimeline({
     if (group && isCollapsed(group)) setCollapsedFor(group.category, false)
     pickClip(clip, row, at)
   }
-  /** 双击片段：把视野放大到正好看清这一段 */
+  const applyWindow = (target: { start: number; zoom: number }) => {
+    setStart(target.start)
+    setZoom(target.zoom)
+  }
   const zoomToClip = (clip: SequenceEntry) => {
-    if (unavailable || maxZoomForFps <= 1 || !(clip.duration > 0)) return
-    const pad = Math.max(clip.duration * 0.15, frameFps ? 2 / frameFps : 0.05)
-    const next = clamp(limit / (clip.duration + pad * 2), 1, Math.max(1, maxZoomForFps))
-    const nextWidth = limit / next
-    setStart(clamp(clip.start + clip.duration / 2 - nextWidth / 2, 0, Math.max(0, limit - nextWidth)))
-    setZoom(next)
+    const target = focusWindow(clip, limit, maxZoomForFps, frameFps)
+    if (!unavailable) applyWindow(target ?? { start: 0, zoom: 1 })
   }
   const hoverAt = (clientX: number | null) => {
     const rect = track.current?.getBoundingClientRect()
@@ -479,43 +486,54 @@ export function WorkbenchTimeline({
     if (!kept.length || from >= kept[kept.length - 1].right + 6) kept.push({ time: t, right: flip ? x : x + w })
     return kept
   }, []).map((k) => k.time) : ticks
-  const minorSubdivisions = step >= 1 ? 5 : 4
-  const minorStep = step / minorSubdivisions
-  const minorTicks: { time: number; mid: boolean }[] = []
-  if (width > 0 && minorStep > 0) {
+  /* 三级刻度：半格（长）· 十分格（短）；放大到每帧 ≥ 6px 时改画逐帧刻度。半格够宽时带标签 */
+  const pxPerSec = laneWidth && width > 0 ? laneWidth / width : 0
+  const fine = frameFps && pxPerSec / frameFps >= 6 && step <= 1 ? 1 / frameFps : (step / 10) * pxPerSec >= 12 ? step / 10 : step / 4
+  const minorTicks: { time: number; mid: boolean; label?: string }[] = []
+  if (width > 0 && fine > 0) {
     const firstMajor = Math.floor(viewStart / step) * step
-    for (let m = firstMajor; m <= viewEnd + step; m += step) {
-      for (let sub = 1; sub < minorSubdivisions; sub++) {
-        const mt = round(m + sub * minorStep)
-        if (mt > viewStart + 1e-5 && mt < viewEnd - 1e-5 && minorTicks.length < 70) {
-          minorTicks.push({ time: mt, mid: sub * 2 === minorSubdivisions })
-        }
+    const halfLabel = pxPerSec * step / 2 >= 96
+    for (let m = firstMajor; m <= viewEnd + step && minorTicks.length < 240; m += step) {
+      const subs = Math.round(step / fine)
+      for (let sub = 1; sub < subs; sub++) {
+        const mt = round(m + sub * fine)
+        if (!(mt > viewStart + 1e-5 && mt < viewEnd - 1e-5)) continue
+        const mid = Math.abs(mt - (m + step / 2)) < fine / 2
+        minorTicks.push({ time: mt, mid, label: mid && halfLabel && (viewEnd - mt) * pxPerSec >= 40 ? tickLabel(round(m + step / 2), step / 2) : undefined })
       }
     }
   }
+  /* 主序列切点（不含片头片尾），在标尺底边标剪辑点 */
+  const sceneCuts = filmMainSeq ? filmMainSeq.clips.slice(1).map((clip) => clip.start).filter((t) => t > viewStart && t < viewEnd) : []
 
   const spanStart = span ? Math.max(viewStart, span.start) : 0
   const spanEnd = span ? Math.min(viewEnd, span.end) : 0
   const playheadVisible = currentTime >= viewStart && currentTime <= viewEnd
-  /* 成片播放中：逐帧把播放头（轨道竖线 + 刻度顶帽 + 浮动时码）挪到视频当前时间，直接写 DOM，不重渲染整条时间线。
+  /* 成片播放中：逐帧把播放头（轨道竖线 + 刻度顶帽）挪到视频当前时间，直接写 DOM，不重渲染整条时间线。
      暂停 / 拖动 / 跳转仍走 currentTime；播放中 React 偶尔按 timeupdate 写回的位置，下一帧即被纠正。 */
   useEffect(() => {
     const media = filmMediaRef?.current
     const host = root.current
-    if (boardOpen || !filmPlaying || !(media instanceof HTMLVideoElement) || !host || width <= 0) return
+    if (!filmPlaying || !(media instanceof HTMLVideoElement) || !host || width <= 0) return
     let raf = 0
     const tick = () => {
       const pctVal = ((media.currentTime - viewStart) / width) * 100
       const left = `${pctVal}%`
       host.querySelectorAll<HTMLElement>('.wb-tl-playhead, .wb-tl-playhead-cap').forEach((el) => { el.style.left = left })
-      host.querySelectorAll<HTMLElement>('.wb-tl-head-time').forEach((el) => {
-        el.style.left = `clamp(38px, ${pctVal}%, calc(100% - 38px))`
-      })
+      const flag = host.querySelector<HTMLElement>('.wb-tl-playhead-flag')
+      if (flag) {
+        flag.style.left = left
+        flag.dataset.edge = pctVal < 6 ? 'start' : pctVal > 94 ? 'end' : 'mid'
+        const clock = flag.querySelector('b')
+        const frame = flag.querySelector('i')
+        if (clock) clock.textContent = playbackClock(media.currentTime)
+        if (frame && frameFps) frame.textContent = frameTag(media.currentTime, frameFps, limit)
+      }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [boardOpen, filmMediaRef, filmPlaying, viewStart, width])
+  }, [filmMediaRef, filmPlaying, viewStart, width, frameFps, limit])
   const playhead = playheadVisible ? <span className="wb-tl-playhead" style={{ left: `${pct(currentTime)}%` }} aria-hidden="true" /> : null
   const reply = !span && !unavailable && reviewCues?.cues.find(cue => cue.reply)
   const hoverGuide = <>
@@ -526,20 +544,27 @@ export function WorkbenchTimeline({
     {hover && !unavailable && <span className="wb-tl-hover-guide" style={{ left: `${hover.ratio * 100}%` }} aria-hidden="true" />}
   </>
   const sampleCount = filmstripSampleCount(laneWidth)
-  const rulerGutterLabel = versionLabel || (frameFps ? `${Math.round(frameFps)} fps` : (mainTrack ? '主序列' : '整片'))
-  const activeIndex = sceneIndexAt(mainTrack, currentTime)
-  const activeScene = mainTrack?.clips[activeIndex]
-  const activeName = activeScene ? displayClip(activeScene, activeIndex + 1).name : undefined
-  const filmGutterTitle = mainTrack ? '场景' : '画面'
-  const filmGutterSub = mainTrack ? (mainTrack.name.replace(/^场景\s*·\s*/, '') || '主序列') : '缩略片带'
+  const frameRateLabel = frameFps ? `${Number(frameFps.toFixed(2))} fps` : ''
+  const focusRange = picked ?? (span && { start: span.start, duration: span.end - span.start })
+  const focusTarget = focusRange && focusWindow(focusRange, limit, maxZoomForFps, frameFps)
+  const focusLabel = picked ? '聚焦片段' : '聚焦选区'
+  const filmMeta = filmMainSeq ? `${filmMainSeq.clips.length} 段 · ${Number(limit.toFixed(1))}s` : versionLabel
+  const filmCount = filmMainSeq ? String(filmMainSeq.clips.length) : undefined
+  const filmGutterTitle = !tracks.length
+    ? '整片'
+    : filmMainSeq
+      ? (filmMainSeq.name.replace(/^场景\s*[·・]\s*/, '') || '主序列')
+      : videoUrl
+        ? (previewNote || '主画面')
+        : '时间范围'
 
   return (
     <section
       className="wb-tl"
-      data-board={boardOpen || undefined}
       data-reel={compactFilm || undefined}
-      data-sequence={!!boardTrack || undefined}
-      data-whole={!tracksProp.length || undefined}
+      data-compact={dense || undefined}
+      data-whole={!tracks.length || undefined}
+      data-preview={videoUrl ? 'film' : 'range'}
       data-pending={pending ? true : undefined}
       data-disabled={unavailable || undefined}
       ref={root}
@@ -552,16 +577,15 @@ export function WorkbenchTimeline({
       onKeyDownCapture={(e) => {
         if (!unavailable) return
         const target = e.target as HTMLElement | null
-        if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+        if (target && (target.closest('.fw-transport') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
         if (!isTimelineShortcutKey(e.key)) return
         e.preventDefault()
         e.stopPropagation()
       }}
       onKeyDown={(e) => {
         if (unavailable) return
-        if (boardOpen) return
         const target = e.target as HTMLElement | null
-        if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+        if (target && (target.closest('.fw-transport') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
         if (e.key === '=' || e.key === '+') { e.preventDefault(); setZoomTo(zoom * 1.5); return }
         if (e.key === '-' || e.key === '_') { e.preventDefault(); setZoomTo(zoom / 1.5); return }
         if (e.key === '0') { e.preventDefault(); setStart(0); setZoom(1); return }
@@ -576,32 +600,36 @@ export function WorkbenchTimeline({
         if (span) onClear()
       }}
     >
-      {/* ── 1. 顶栏工具条（高 44px） ── */}
-      {boardOpen && boardTrack && <Storyboard track={boardTrack} src={videoUrl} duration={limit} review={reviewCues}
-        currentTime={currentTime} disabled={unavailable}
-        onSeek={time => { onSeek(time); reveal(time) }}
-        onReference={trackClipCapability?.allowed ? onClipReference : undefined}
-        onClose={() => { setShowBoard(false); requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>('.wb-tl-head .wb-tracks-open')?.focus()) }} />}
+      {/* ── 1. 播放与时间线工具 ── */}
       <TimelineHead
-        layerSwitch={boardTrack && rows.length > 0 && !layersRequired ? (
-          <Button type="button" size="xs" variant="ghost" className="wb-tl-layers" aria-expanded={showLayers}
-            aria-label={showLayers ? '收起图层轨道' : '展开图层轨道'} onClick={() => setShowLayers(!showLayers)}>
-            <UiIcon icon={SemIcons.layers} size="sm" />
-            <span>{showLayers ? '收起轨道' : `${tracksProp.length} 条轨道`}</span>
-            <UiIcon icon={showLayers ? SemIcons.chevronUp : SemIcons.chevronDown} size="xs" />
+        focusAction={focusTarget && zoom <= 1.001 ? (
+          <Button type="button" size="xs" variant="ghost" className="wb-tl-focus-window" disabled={unavailable}
+            aria-label={focusLabel} title={focusLabel} onClick={() => applyWindow(focusTarget)}>
+            <UiIcon icon={SemIcons.scan} size="xs" /><span>{focusLabel}</span>
           </Button>
         ) : undefined}
-        shotAction={compactFilm && activeScene && trackClipCapability?.allowed && onClipReference && !span ? (
-          <Button type="button" variant="ghost" size="xs" className="wb-use-shot" disabled={unavailable}
-            aria-label={`引用当前镜头 ${activeName}`} title={`引用此镜 · ${activeName}`}
-            onClick={() => onClipReference(activeScene, boardTrack)}>
-            <UiIcon icon={SemIcons.frameRef} size="sm" /><span>引用此镜</span>
+        layerSwitch={rowGroups.length > 0 ? (
+          <Button type="button" size="xs" variant="ghost" className="wb-tl-layers" aria-expanded={!compactFilm}
+            disabled={layersRequired}
+            aria-label={compactFilm ? '展开图层轨道' : '收起图层轨道'} onClick={() => setShowLayers(!showLayers)}>
+            <UiIcon icon={SemIcons.layers} size="xs" />
+            <span>时间线</span><span className="wb-tl-track-count">{tracks.length}</span>
+            <UiIcon icon={compactFilm ? SemIcons.chevronDown : SemIcons.chevronUp} size="xs" />
           </Button>
+        ) : <span className="wb-tl-title">时间线</span>}
+        densityAction={rowGroups.length > 0 && !compactFilm ? (
+          <div className="wb-tl-well wb-tl-density-seg" role="group" aria-label="轨道高度">
+            <Button type="button" variant="ghost" size="xs" className="wb-tl-seg-btn" aria-pressed={!dense}
+              title="标准轨高" onClick={() => setDense(false)}>
+              <span>标准</span>
+            </Button>
+            <Button type="button" variant="ghost" size="xs" className="wb-tl-seg-btn" aria-pressed={dense}
+              aria-label="紧凑轨道" title="紧凑轨高" onClick={() => setDense(true)}>
+              <span>紧凑</span>
+            </Button>
+          </div>
         ) : undefined}
-        onShowBoard={boardTrack ? () => {
-          setShowBoard(true)
-          requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>('.wb-board-head .wb-board-open')?.focus())
-        } : undefined}
+        transport={transport?.(reveal)}
         currentTime={currentTime}
         frameFps={frameFps}
         limit={limit}
@@ -635,9 +663,9 @@ export function WorkbenchTimeline({
         onSpanAsk={onSpanAsk}
         askBusy={askBusy}
         changes={changedCount ? { count: changedCount, next: () => jumpChange(tracks), clear: () => onClearChanges?.() } : null}
-        trackCount={tracksProp.length}
-        trackSummary={boardTrack ? '' : trackSummary}
+        trackCount={tracks.length}
         note={note}
+        viewWindow={`${formatTenths(viewStart)}–${formatTenths(viewEnd)}`}
       />
 
       {/* ── 2. 待确认修改浮层（若存在，浮在顶部通知，不挤压内容） ── */}
@@ -658,8 +686,6 @@ export function WorkbenchTimeline({
           header={(
             <>
               <TimelineRuler
-                reviewCues={reviewCues}
-                laneWidth={laneWidth}
                 currentTime={currentTime}
                 frameFps={frameFps}
                 limit={limit}
@@ -672,44 +698,41 @@ export function WorkbenchTimeline({
                 ticks={spacedTicks}
                 scrubAt={snapAt}
                 onHover={hoverAt}
-                gutterLabel={rulerGutterLabel}
+                gutter={<span className="wb-tl-fps-label">{frameRateLabel}</span>}
                 hoverRatio={hover?.ratio ?? null}
                 spanRange={span && spanEnd > spanStart ? { start: spanStart, end: spanEnd } : null}
+                markRange={!span && picked ? { start: picked.start, end: picked.start + picked.duration } : null}
+                cuts={sceneCuts}
+                viewStart={viewStart}
+                viewEnd={viewEnd}
+                laneWidth={laneWidth}
                 unavailable={unavailable}
               />
 
-              <div className="wb-tl-ruler-film">
-                <div className="wb-tl-film-gutter" title={`${filmGutterTitle} · ${filmGutterSub}`}>
-                  {boardTrack && activeScene ? <>
-                    <div className="wb-shot-name">
-                      <span className="wb-tl-film-gutter-row">
-                        <UiIcon icon={SemIcons.creations} size="sm" />
-                        <strong className="wb-tl-film-gutter-title">场景</strong>
-                      </span>
-                      <span className="wb-tl-film-gutter-sub" title={activeName}>{String(activeIndex + 1).padStart(2, '0')} {activeName}</span>
-                    </div>
-                    {!compactFilm && trackClipCapability?.allowed && onClipReference && !span && (
-                      <Button type="button" variant="ghost" size="xs" className="wb-use-shot" disabled={unavailable}
-                        aria-label={`引用当前镜头 ${activeName}`} title={`引用此镜 · ${activeName}`}
-                        onClick={() => onClipReference(activeScene, boardTrack)}>
-                        <UiIcon icon={SemIcons.frameRef} size="sm" />
-                      </Button>
-                    )}
-                  </> : <>
-                  <span className="wb-tl-film-gutter-row">
-                    <span className="wb-tl-track-type-icon" aria-hidden="true">
-                      <UiIcon icon={mainTrack ? SemIcons.creations : SemIcons.film} size="sm" />
-                    </span>
-                    <span className="wb-tl-film-gutter-title">{filmGutterTitle}</span>
+              <div className="wb-tl-ruler-film" data-segmented={filmMainSeq ? true : undefined}>
+                <div className="wb-tl-film-gutter" title={filmMeta ? `${filmGutterTitle} · ${filmMeta}` : filmGutterTitle}>
+                  <span className="wb-tl-gutter-icon" data-cat="scene" aria-hidden="true">
+                    <UiIcon icon={videoUrl ? SemIcons.film : SemIcons.clock} size="sm" />
                   </span>
-                  <span className="wb-tl-film-gutter-sub">{filmGutterSub}</span>
-                  </>}
+                  <span className="wb-tl-head-text">
+                    <span className="wb-tl-film-gutter-title">{filmGutterTitle}</span>
+                    {filmCount
+                      ? <span className="wb-tl-head-count" title={`${filmCount} 段`} aria-label={`${filmCount} 段`}>{filmCount}</span>
+                      : filmMeta && <span className="wb-tl-head-meta">{filmMeta}</span>}
+                  </span>
+                  {filmMainSeq && (
+                    <TrackControls track={filmMainSeq} title={filmGutterTitle} audio={false}
+                      disabled={unavailable} onTrackAction={tracksVerified ? onTrackAction : undefined} />
+                  )}
                 </div>
                 <div className="wb-tl-lane">
                   <div
                     ref={track}
                     className="wb-tl-track"
-                    data-has-scenes={mainTrack ? true : undefined}
+                    onDoubleClick={(event) => {
+                      const clip = filmMainSeq?.clips[sceneIndexAt(filmMainSeq, timeAt(event.clientX))]
+                      if (clip) zoomToClip(clip)
+                    }}
                     onPointerDown={begin}
                     onPointerMove={move}
                     onPointerUp={finish}
@@ -717,44 +740,55 @@ export function WorkbenchTimeline({
                     onLostPointerCapture={cancelDrag}
                     onPointerEnter={(e) => hoverAt(e.clientX)}
                     onPointerLeave={() => hoverAt(null)}
-                    onDoubleClick={(event) => {
-                      if ((event.target as HTMLElement).closest('[data-edge]')) return
-                      const scene = mainTrack?.clips[sceneIndexAt(mainTrack, timeAt(event.clientX))]
-                      if (scene) zoomToClip(scene)
-                    }}
                   >
                     {videoUrl ? (
-                      <div className="wb-tl-film-window">
-                        <div
-                          className="wb-tl-film-position"
-                          style={{ width: `${(limit / (width || 1)) * 100}%`, left: `${(-viewStart / (width || 1)) * 100}%` }}
-                        >
-                          <Filmstrip key={videoUrl} src={videoUrl} duration={limit} sequence={mainTrack} sampleCount={sampleCount} />
-                        </div>
+                      <TimelineFilmstrip key={videoUrl} src={videoUrl} duration={limit} sampleCount={sampleCount}
+                        viewStart={viewStart} viewEnd={viewEnd} sequence={filmMainSeq} />
+                    ) : <span className="wb-tl-range-hint">{unavailable ? '等待画面' : '拖动选择时间范围'}</span>}
+                    {/* 主序列真实分段胶片叠层：按真实切点切开画面、标注镜头名与时长，避免下方重复绘制文本长条 */}
+                    {filmMainSeq && (
+                      <div className="wb-tl-film-segments" aria-label="主序列片段">
+                        {filmMainSeq.clips.map((clip, index) => {
+                          const left = Math.max(clip.start, viewStart)
+                          const right = Math.min(clip.start + clip.duration, viewEnd)
+                          if (right <= left) return null
+                          const widthPct = pct(right) - pct(left)
+                          const pixels = widthPct * laneWidth / 100
+                          const key = clipKey(filmMainSeq.id, clip.id)
+                          const pickedSeg = pickedId === key
+                          const shown = displayClip(clip, index + 1)
+                          const { lead } = clipLabel(shown)
+                          const liveSeg = currentTime >= clip.start && currentTime < clip.start + clip.duration
+                          return (
+                            <Button
+                              type="button" variant="ghost" size="xs" key={clip.id}
+                              disabled={unavailable}
+                              aria-pressed={pickedSeg}
+                              aria-label={lead + '，从 ' + clip.start + ' 秒开始'}
+                              className="wb-tl-film-seg"
+                              data-film-clip-id={clip.id}
+                              data-picked={pickedSeg || undefined}
+                              data-live={liveSeg || undefined}
+                              data-cut-in={clip.start < viewStart || undefined}
+                              data-match={hitKeys?.has(key) || undefined}
+                              data-dim={hitKeys && !hitKeys.has(key) || undefined}
+                              data-focus={hits && searchIndex >= 0 && hits[searchIndex] && clipKey(hits[searchIndex].track.id, hits[searchIndex].clip.id) === key || undefined}
+                              style={{ left: `${pct(left)}%`, width: `${widthPct}%` }}
+                              title={`${lead} · ${Number(clip.duration.toFixed(2))}s`}
+                              onClick={(event) => { if (!event.detail && filmMainSeq) pickClip(clip, filmMainSeq) }}
+                            >
+                              {pixels >= 42 && (
+                                <span className="wb-tl-film-seg-meta" style={liveSeg ? { '--clip-progress': clamp((currentTime - clip.start) / clip.duration, 0, 1) } as CSSProperties : undefined}>
+                                  <span className="wb-tl-film-seg-name">{lead}</span>
+                                  {pixels >= 168 && <span className="wb-tl-film-seg-in">{formatTenths(clip.start)}</span>}
+                                  {pixels >= 96 && <span className="wb-tl-film-seg-dur">{clip.duration.toFixed(1)}s</span>}
+                                </span>
+                              )}
+                            </Button>
+                          )
+                        })}
                       </div>
-                    ) : null}
-                    {mainTrack?.clips.map((clip, index) => {
-                      const left = Math.max(clip.start, viewStart)
-                      const right = Math.min(clip.start + clip.duration, viewEnd)
-                      if (right <= left) return null
-                      const key = clipKey(mainTrack.id, clip.id)
-                      const name = displayClip(clip, index + 1).name
-                      const durationText = `${clip.duration.toFixed(1)}s`
-                      const number = String(index + 1).padStart(2, '0')
-                      return (
-                        <Button key={key} type="button" variant="ghost" className="wb-tl-scene"
-                          style={{ left: `${pct(left)}%`, width: `${pct(right) - pct(left)}%` }}
-                          disabled={unavailable} aria-pressed={pickedId === key}
-                          aria-label={`${number} ${name} ${durationText}`}
-                          aria-current={index === activeIndex ? 'true' : undefined}
-                          data-narrow={laneWidth * (right - left) / width < 96 || undefined}
-                          data-match={hitKeys?.has(key) || undefined} data-dim={hitKeys && !hitKeys.has(key) || undefined}
-                          data-changed={!!clip.src && changed?.has(clip.src) || undefined}
-                          onClick={(event) => { if (event.detail === 0) pickClip(clip, mainTrack) }}>
-                          <span><b>{number}</b> {name}</span><small>{durationText}</small>
-                        </Button>
-                      )
-                    })}
+                    )}
                     {/* 选中元素出现的时间段：淡色底 + 两侧细线，元素名贴在左上 */}
                     {marker && marker.end > viewStart && marker.start < viewEnd && (
                       <div className="wb-tl-marker" aria-label={`${marker.label} 出现的时间段`}
@@ -792,16 +826,59 @@ export function WorkbenchTimeline({
                     {hoverGuide}
                     {playhead}
                   </div>
+                  {reviewCues && !unavailable && (
+                    <TimelineNotes review={reviewCues} laneWidth={laneWidth} pct={pct} onSeek={(time) => { reveal(time); onSeek(time) }} />
+                  )}
                 </div>
               </div>
+              {audioPeaks.status === 'ready' && (
+                <div className="wb-tl-mix" title="成片混音，包含该时段所有可听声音">
+                  <span className="wb-tl-mix-head">
+                    <span className="wb-tl-gutter-icon" data-cat="audio" aria-hidden="true"><UiIcon icon={SemIcons.volume} size="sm" /></span>
+                    <span className="wb-tl-head-text">
+                      <span className="wb-tl-group-name">成片混音</span>
+                    </span>
+                    {/* 成片混音不是工程轨，没有显隐 / 静音能力：只占位，让行尾与其他轨的按钮列对齐 */}
+                    <span className="wb-tl-track-ctls" data-placeholder aria-hidden="true" />
+                  </span>
+                  <div className="wb-tl-mix-lane">
+                    <AudioWaveform audio={audioPeaks} visibleStart={viewStart} visibleEnd={viewEnd} playedUntil={currentTime} />
+                    {/* 选中片段在混音上的时段投影：只标范围，不代表该轨自己的波形 */}
+                    {!span && picked && picked.start < viewEnd && picked.start + picked.duration > viewStart && (
+                      <span className="wb-tl-mix-proj" aria-hidden="true"
+                        style={{ left: `${pct(Math.max(viewStart, picked.start))}%`, width: `${pct(Math.min(viewEnd, picked.start + picked.duration)) - pct(Math.max(viewStart, picked.start))}%` }} />
+                    )}
+                    {span && spanEnd > spanStart && (
+                      <span className="wb-tl-span-layer" aria-hidden="true"
+                        style={{ left: `${pct(spanStart)}%`, width: `${pct(spanEnd) - pct(spanStart)}%` }} />
+                    )}
+                    <input type="range" aria-label="定位成片混音" disabled={unavailable}
+                      min={viewStart} max={viewEnd} step={frameFps ? 1 / frameFps : 0.01}
+                      value={clamp(currentTime, viewStart, viewEnd)}
+                      aria-valuetext={formatTimecode(clamp(currentTime, viewStart, viewEnd), true)}
+                      onPointerMove={(event) => hoverAt(event.clientX)}
+                      onPointerLeave={() => hoverAt(null)}
+                      onChange={(event) => onSeek(event.currentTarget.valueAsNumber)} />
+                    {hoverGuide}
+                    {playhead}
+                  </div>
+                </div>
+              )}
             </>
           )}
-          review={!tracksProp.length ? reviewCues : undefined}
+          review={!tracks.length ? reviewCues : undefined}
           onSeek={onSeek}
-          groups={rows}
-          mainTrack={mainTrack}
+          groups={rowGroups}
+          videoUrl={tracksVerified ? videoUrl : ''}
+          duration={limit}
+          hasMainFilm={Boolean(filmMainSeq)}
+          ticks={spacedTicks}
+          laneWidth={laneWidth}
           isCollapsed={isCollapsed}
-          onToggleGroup={(g) => setCollapsedFor(g.category, !isCollapsed(g))}
+          onToggleGroup={(g) => {
+            if (pickedTrack && g.tracks.includes(pickedTrack)) setPickedId(null)
+            setCollapsedFor(g.category, !isCollapsed(g))
+          }}
           fps={frameFps}
           pct={pct}
           pickedId={pickedId}
@@ -827,12 +904,14 @@ export function WorkbenchTimeline({
           unavailable={unavailable}
           viewEnd={viewEnd}
           viewStart={viewStart}
+          currentTime={currentTime}
+          onTrackAction={tracksVerified ? onTrackAction : undefined}
         />
 
         {hover && !unavailable && <HoverFrame src={videoUrl} time={hover.time} ratio={hover.ratio} fps={frameFps} note={previewNote} />}
       </div>
 
-      {/* ── 5. 底部安静平移导航条（高 14px） ── */}
+      {/* ── 5. 底部安静平移导航条（高 12px，仅放大时显示） ── */}
       <div
         ref={panBar}
         className="wb-tl-pan"

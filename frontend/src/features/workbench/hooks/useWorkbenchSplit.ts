@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { elasticPanelFeedback } from '@/shared/vendor/leibox/elastic-panel-resize/ElasticPanelResizeEngine.js'
 
-const STORAGE_KEY = 'fengmotion:workbench:chat-width:v2'
-const DEFAULT_CHAT = 408
-const MIN_CHAT = 315
-const MIN_CANVAS = 400
-const HANDLE = 4
+const STORAGE_KEY = 'fengmotion:workbench:chat-width:v4'
+const DEFAULT_CHAT = 244
+const MIN_CHAT = 216
+const MIN_CANVAS = 460
 
-function defaultWidth(total: number) {
-  return Math.min(DEFAULT_CHAT, Math.max(MIN_CHAT, Math.round(total * 0.25 + 99)))
+function defaultWidth() {
+  const width = Number.parseFloat(getComputedStyle(document.body).getPropertyValue('--hm-expanded-width'))
+  return Number.isFinite(width) ? width : DEFAULT_CHAT
 }
 
 /** 管理工作台对话和画面的分栏；宽度保留在本机，窗口变窄时按可用空间收敛。 */
@@ -24,8 +24,8 @@ export function useWorkbenchSplit() {
   const limits = useCallback(() => {
     const total = containerRef.current?.clientWidth || 0
     if (!total) return { min: MIN_CHAT, max: 720, total: 0 }
-    const canvasMin = total < MIN_CHAT + MIN_CANVAS + HANDLE ? 0 : MIN_CANVAS
-    const max = Math.max(0, Math.min(Math.max(720, Math.floor((total - HANDLE) / 2)), total - HANDLE - canvasMin))
+    const canvasMin = total < MIN_CHAT + MIN_CANVAS ? 0 : MIN_CANVAS
+    const max = Math.max(0, Math.min(Math.max(720, Math.floor(total / 2)), total - canvasMin))
     return { min: Math.min(MIN_CHAT, max), max, total }
   }, [])
   const clamp = useCallback((value: number) => {
@@ -41,14 +41,16 @@ export function useWorkbenchSplit() {
     const update = () => {
       const next = limits()
       setBounds({ min: next.min, max: next.max })
-      setWidth(clamp(preferredRef.current ?? defaultWidth(next.total)))
+      setWidth(clamp(preferredRef.current ?? defaultWidth()))
     }
     update()
     const node = containerRef.current
     if (!node) return
     const observer = new ResizeObserver(update)
     observer.observe(node)
-    return () => observer.disconnect()
+    const navWidth = new MutationObserver(update)
+    navWidth.observe(document.body, { attributeFilter: ['style'] })
+    return () => { observer.disconnect(); navWidth.disconnect() }
   }, [clamp, limits])
 
   const persist = useCallback((value: number) => {
@@ -84,7 +86,8 @@ export function useWorkbenchSplit() {
     drag.current = null
     setDragging(false)
     setFeedback({ offset: 0, bend: 0, stretch: 0 })
-    persist(clamp(state.startWidth - (event.clientX - state.startX)))
+    if (state.startX !== event.clientX) persist(clamp(state.startWidth - (event.clientX - state.startX)))
+    else setWidth(state.startWidth)
   }, [clamp, persist])
   const onPointerCancel = useCallback(() => {
     if (drag.current) setWidth(clamp(drag.current.startWidth))
@@ -94,7 +97,7 @@ export function useWorkbenchSplit() {
   }, [clamp])
   const reset = useCallback(() => {
     preferredRef.current = null
-    setWidth(clamp(defaultWidth(limits().total)))
+    setWidth(clamp(defaultWidth()))
     try { localStorage.removeItem(STORAGE_KEY) } catch { return }
   }, [clamp, limits])
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {

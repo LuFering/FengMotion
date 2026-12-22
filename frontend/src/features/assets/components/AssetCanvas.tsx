@@ -569,7 +569,7 @@ export function AssetCanvas({
         {loading ? (
           <LoadingState variant="grid" rows={8} />
         ) : loadError ? (
-          <ErrorState
+          <ErrorState title="素材库读取失败"
             body="暂时无法读取素材库，请检查本地服务后重试。"
             onRetry={() => setLoadVersion((v) => v + 1)}
           />

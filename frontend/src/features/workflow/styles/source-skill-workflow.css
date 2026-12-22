@@ -101,20 +101,7 @@
 }
 .ssw-project-config .wfe-application { padding: 10px 18px; border: 0; }
 
-.ssw-alert {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--soft);
-  color: var(--tx);
-  font-size: 12.5px;
-}
-.ssw-alert > span { flex: 1; min-width: 0; }
-.ssw-alert[data-kind='error'] { color: var(--bad); }
-.ssw-alert-close { border: 0; background: none; display: grid; place-items: center; color: var(--tx2); }
+.ssw-alert { margin: 8px 16px; }
 
 /* 主画布区 */
 .ssw-body { display: flex; position: relative; flex: 1; min-height: 0; }

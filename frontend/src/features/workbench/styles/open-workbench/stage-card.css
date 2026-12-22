@@ -25,7 +25,7 @@
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 6px; color: var(--tx2); }
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button:hover { background: var(--hole); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .fw-mon-agent-result button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-/* 视频监看器与片带共用暗底。空白画布和编辑器沿用应用主题。 */
+/* 画面、播控和时间线共用中栏表面。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas {
   background: var(--panel);
   border: 0;
@@ -44,61 +44,31 @@
   border-top: 0;
   border-bottom: 0;
 }
-/* 监看舞台直接承托在沉静哑光底面上，紧凑克制呼吸边距，不再白卡套黑画 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-monitor {
-  container-type: size; padding: 0; margin: 0 12px 10px;
+  --monitor-inset: clamp(12px, 2cqi, 22px);
+  container-type: size; padding: 0; margin: 0;
   background: var(--panel); overflow: hidden; border-radius: 0;
 }
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas:has(.fw-monitor .fw-transport) {
-  --panel: #191a1e;
-  --panel2: #282a30;
-  --raised: #303237;
-  --tx: #faf9f6;
-  --tx2: #d0d0d5;
-  --tx3: #a4a5af;
-  --line: #33353b;
-  --line2: #474950;
-  --hover: #ffffff12;
-  --acc: #ffd49a;
-  --acc-tx: var(--acc);
-  --acc-fg: var(--acc);
-  --acc-ink: #211b16;
-  --sel: #43392f;
-  --ok: #75c7a3;
-  --mark: #ffbf70;
-  --focus-ring: var(--acc);
-  color: var(--tx); background: var(--panel);
-}
-html[data-theme=dark] #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas:has(.fw-monitor .fw-transport) {
-  --panel: #101115; --panel2: #21232a; --raised: #282a31;
-}
-html[data-theme=tactile] #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas:has(.fw-monitor .fw-transport) {
-  --panel: #241f1c; --panel2: #332e28; --raised: #423b32; --tx2: #e3daca; --tx3: #b9ae9e;
-}
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-monitor:has(.fw-transport) {
-  margin: 0; border-radius: 0;
-}
-#pane-flow .wb-a2.wb-studio .fw-monitor:not(:has(.fw-transport)) { border-radius: var(--fm-radius-card); }
-#pane-flow .fw-monitor .fw-tl-slot { padding-inline: clamp(10px, 2.6cqi, 24px); padding-bottom: 10px; }
-#pane-flow .fw-canvas:has(.fw-monitor .fw-transport) .wb-topbar { padding-inline: 16px; }
-#pane-flow .fw-canvas:has(.fw-monitor .fw-transport) .wb-topbar .wb-topbar-dl {
-  border-radius: 20px; background: var(--tx); color: var(--panel); padding-inline: 15px;
-}
-#pane-flow .fw-canvas:has(.fw-monitor .fw-transport) .wb-topbar .wb-topbar-dl:hover:not(:disabled) {
-  background: var(--acc); color: var(--acc-ink);
-}
+#pane-flow .fw-monitor .fw-tl-slot { padding: 0; }
+/* 视频按素材比例居中，画外留白使用编辑器底色。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
-  background: #0b0b0d;
-  border-radius: 0;
-  box-shadow: none;
-  margin: 0;
+  margin: 0 var(--monitor-inset);
   padding: 0;
+  background: color-mix(in srgb, var(--tx) 4.2%, var(--panel));
+  border-radius: 10px;
   overflow: hidden;
 }
-html[data-theme="dark"] #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+body.wb-fullscreen-active #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual {
+  margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--fw-ink);
 }
-#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual:has(+ .fw-transport) { border-radius: 0; }
+#pane-flow .fw-canvas .wb-topbar { padding-inline: 14px; }
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-dl {
+  background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg);
+  border: 0; border-radius: 7px; height: 28px; padding-inline: 12px; box-shadow: none;
+}
+#pane-flow .fw-canvas .wb-topbar .wb-topbar-dl:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fm-nav-active-bg) 88%, var(--fm-nav-active-fg));
+}
 #pane-flow .wb-a2.wb-studio .fw-mon-visual > div.fw-mon-notice {
   --tx3: #c9c9d1;
   --warn: #ffce89;
@@ -125,7 +95,7 @@ html[data-theme="dark"] #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-m
   width: min(100cqw, calc(100cqh * var(--wb-video-ratio, 1.7778)));
   height: auto; aspect-ratio: var(--wb-video-ratio, 1.7778);
   flex: none; min-height: 0; overflow: hidden; border-radius: 0;
-  background: #0b0b0d;
+  background: var(--fw-ink);
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout .wb-videojs-skin:fullscreen {
   width: 100vw; height: 100vh; aspect-ratio: auto; border-radius: 0;
@@ -239,20 +209,20 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-
 .wb-stage-film { position: relative; }
 
 /* 空项目保留取景区域，首个动作直接聚焦工作台里的输入框。 */
+#pane-flow .wb-a2.wb-studio .fw-monitor .fw-mon-visual:has(.wb-waiting-stage, .wb-framing) {
+  padding: 0; background: transparent; border: 0; box-shadow: none;
+}
 #pane-flow .wb-a2.wb-studio .fw-monitor .wb-waiting-stage:not(.wb-progress-stage, .wb-awaiting-stage) {
-  --tx: var(--on-media);
-  --tx2: color-mix(in srgb, var(--on-media) 74%, var(--fw-ink));
-  --tx3: var(--tx2);
-  background: var(--fw-ink); border-radius: 0;
+  background: var(--panel2); border-radius: var(--fm-radius-card);
 }
 /* 取景框与片名共用监看器的空间，避免出现第二个播放器。 */
 #pane-flow .wb-a2.wb-studio .fw-monitor .wb-waiting-stage[data-starting] {
   isolation: isolate;
-  background: radial-gradient(ellipse at 50% 100%, rgb(96 97 162 / .15), transparent 65%), var(--fw-ink);
+
 }
 .wb-waiting-stage[data-starting]::before {
   content: ''; position: absolute; inset: 7%; pointer-events: none; z-index: -1;
-  border: 1px solid rgb(255 255 255 / .32);
+  border: 1px solid var(--tx3);
   mask: linear-gradient(to right, black 26px, transparent 26px calc(100% - 26px), black 0),
         linear-gradient(to bottom, black 26px, transparent 26px calc(100% - 26px), black 0);
   mask-composite: intersect;
@@ -266,58 +236,70 @@ html[data-theme="tactile"] #pane-flow .wb-a2.wb-studio .fw-mon-visual > .fw-mon-
 @container (height < 400px) { .wb-first-frame { display: none; } }
 #pane-flow .wb-a2.wb-studio .fw-monitor .wb-waiting-symbol {
   width: 52px; height: 52px; margin: 0 0 16px; transform: none;
-  background: var(--fw-deck); color: var(--fw-transport-accent);
+  background: var(--raised); color: var(--tx2);
   border: 1px solid color-mix(in srgb, var(--on-media) 14%, transparent);
 }
 #pane-flow .wb-a2.wb-studio .fw-monitor .wb-start-brief {
   margin-top: 20px; min-height: var(--fm-control-sm); padding-inline: 16px; gap: 8px;
-  background: var(--on-media); color: var(--fw-ink); font-size: var(--fm-text-sub);
+  background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); font-size: var(--fm-text-sub);
 }
-#pane-flow .wb-a2.wb-studio .fw-monitor .wb-start-brief:hover { background: var(--fw-transport-accent); }
+#pane-flow .wb-a2.wb-studio .fw-monitor .wb-start-brief:hover { opacity: .86; }
 
 /* 首次构图预览。纸面与三分线按用户预览的比例定位，没有成片时不生成媒体轨道。 */
 .wb-framing {
   display: flex; flex-direction: column; flex: 1; min-height: 0; container-type: inline-size;
-  color: var(--on-media); background: var(--fw-ink);
+  color: var(--tx); background: var(--panel);
 }
 .wb-framing-header, .wb-framing-header > span, .wb-framing-tools, .wb-framing-formats {
   display: flex; align-items: center; gap: 8px;
 }
-.wb-framing-header { justify-content: space-between; padding: 12px 16px; font-size: 12px; color: #cdced6; }
-.wb-framing-space { container-type: size; flex: 1; min-height: 0; margin: 3cqw 6cqw; display: grid; place-items: center; }
+.wb-framing-header {
+  justify-content: space-between; padding: 12px 14px 0; font-size: 12px; color: var(--tx2);
+  background: var(--panel2); border-radius: var(--fm-radius-card) var(--fm-radius-card) 0 0;
+}
+.wb-framing-space {
+  flex: 1; min-height: 0; display: grid; place-items: center; container-type: size;
+  padding: 4cqi 7cqi max(44px, 7cqi); background: var(--panel2);
+  border-radius: 0 0 var(--fm-radius-card) var(--fm-radius-card);
+}
 .wb-framing-paper {
-  position: relative; display: grid; place-items: center; container-type: inline-size; color: var(--on-media);
-  background: color-mix(in srgb, var(--fw-ink) 91%, var(--on-media));
-  outline: 1px solid rgb(255 255 255 / .32); overflow: hidden;
+  position: relative; display: grid; place-items: center; container-type: inline-size;
+  background: var(--raised); outline: 1px solid var(--line); box-shadow: var(--fm-shadow-card);
 }
-.wb-framing-paper[data-guides]::before {
-  content: ''; position: absolute; inset: 33.3333%; border: 1px solid rgb(255 255 255 / .12);
-  border-style: none solid; top: 0; bottom: 0; pointer-events: none;
+.wb-framing-paper[data-guides]::before, .wb-framing-paper[data-guides]::after {
+  content: ''; position: absolute; pointer-events: none;
 }
-.wb-framing-paper[data-guides]::after {
-  content: ''; position: absolute; inset: 33.3333% 0; border-block: 1px solid rgb(255 255 255 / .12); pointer-events: none;
+.wb-framing-paper[data-guides]::before { inset: 0 33.3333%; border-inline: 1px solid var(--line); }
+.wb-framing-paper[data-guides]::after { inset: 33.3333% 0; border-block: 1px solid var(--line); }
+.wb-framing-corners {
+  position: absolute; inset: -6px; border: 1px solid var(--tx3); pointer-events: none;
+  mask: linear-gradient(to right, black 16px, transparent 16px calc(100% - 16px), black 0),
+        linear-gradient(to bottom, black 16px, transparent 16px calc(100% - 16px), black 0);
+  mask-composite: intersect;
 }
 .wb-framing-paper > span {
-  position: absolute; bottom: 10px; right: 12px; font: 11px var(--font-mono); color: #c4c4cf;
+  position: absolute; top: calc(100% + 15px); color: var(--tx2);
+  font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .wb-framing-paper h2 {
-  position: relative; z-index: 1; margin: 0; max-width: 82%; display: -webkit-box; -webkit-line-clamp: 2;
+  position: relative; z-index: 1; margin: 0; max-width: 80%; display: -webkit-box; -webkit-line-clamp: 2;
   -webkit-box-orient: vertical; text-align: center; overflow: hidden; overflow-wrap: anywhere;
-  font-size: clamp(18px, 6.8cqw, 52px); font-weight: 580; line-height: 1.26; letter-spacing: .065em;
+  font-size: clamp(18px, 6.2cqw, 48px); font-weight: 600; line-height: 1.38; letter-spacing: .06em;
 }
-.wb-framing-tools { flex-wrap: wrap; gap: 10px; padding: 14px 16px 16px; }
-.wb-framing-formats { gap: 2px; background: var(--fw-deck); border-radius: 8px; padding: 3px; margin-right: auto; }
-.wb-framing button { color: #c9c9d1; font-size: 12px; gap: 6px; padding-inline: 9px; }
-.wb-framing button[aria-pressed='true'], .wb-framing button:hover:not(:disabled) { color: var(--on-media); background: rgb(255 255 255 / .13); }
-.wb-framing-formats i { display: block; flex: none; height: 13px; max-width: 16px; border: 1.3px solid currentColor; border-radius: 2px; }
-.wb-framing-formats button:first-child i { height: 9px; }
+.wb-framing-tools { justify-content: center; flex-wrap: wrap; gap: 10px; padding: 18px 0; }
+.wb-framing-formats { gap: 2px; background: var(--panel2); border-radius: 10px; padding: 3px; margin-right: auto; }
+.wb-framing button { color: var(--tx2); font-size: 13px; gap: 7px; padding-inline: 10px; border-radius: 8px; }
+.wb-framing button:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
+.wb-framing button[aria-pressed='true'] { color: var(--tx); background: var(--raised); box-shadow: var(--shadow-control); }
+.wb-framing-formats i { display: block; flex: none; height: 14px; border: 1.3px solid currentColor; border-radius: 2px; }
+.wb-framing-formats button:first-child i { height: 10px; }
 .wb-framing-formats span { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
-.wb-framing .wb-write-brief { background: var(--on-media); color: var(--fw-ink); padding-inline: 13px; }
-.wb-framing .wb-write-brief:hover:not(:disabled) { color: var(--fw-ink); background: #e2e2ea; }
+.wb-framing .wb-write-brief { background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); padding-inline: 14px; }
+.wb-framing .wb-write-brief:hover:not(:disabled) { background: var(--tx); color: var(--panel); }
 .wb-framing .wb-apply-format:disabled { opacity: .9; }
-@container (max-width: 660px) {
+@container (max-width: 640px) {
   .wb-framing-formats span { display: none; }
-  .wb-framing-tools { gap: 4px; padding-inline: 10px; }
+  .wb-framing-tools { gap: 4px; padding-block: 12px; }
 }
 @container (max-width: 520px) {
   .wb-framing-formats { width: 100%; margin: 0 0 6px; }

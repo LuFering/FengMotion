@@ -1,4 +1,4 @@
-/* 我的创作项目目录，含筛选、排序、状态记忆与服务端渲染。 */
+/* 我的创作：光影年鉴（时间汇总 + 24h 片场生物钟 + 接触印相）与按需项目目录单测。 */
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-let server, m, React, renderToString
+let server, m, chronicle, React, renderToString
 before(async () => {
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   m = await server.ssrLoadModule('/src/features/project/ProjectsHome.tsx')
+  chronicle = await server.ssrLoadModule('/src/features/project/model/studioChronicle.ts')
   React = await import('react')
   ;({ renderToString } = await import('react-dom/server'))
 })
@@ -33,7 +34,7 @@ const project = (id, extra = {}) => ({
 })
 const P = [
   project('a', { name: '耳机宣传', tagline: '降噪耳机 30 秒广告', stage: 'done', duration: 30 }),
-  project('b', { name: '城市夜景', tagline: '航拍合集', updatedAt: '2026-12-10T08:00:00Z' }),
+  project('b', { name: '城市夜景', tagline: '航拍合集', stage: 'editing', duration: 94, updatedAt: '2026-12-10T08:00:00Z' }),
   project('c', { name: 'Spring Launch', tagline: '英文片名草稿', updatedAt: '2026-12-12T08:00:00Z' }),
 ]
 const STATES = { a: { version: 2 }, b: { version: 3 } }
@@ -113,13 +114,74 @@ test('列表状态：存储被禁用（抛错）时读为默认、写不抛', ()
   assert.deepEqual(m.loadListState(dirty), { q: '', filter: 'all', sort: 'updated', scrollTop: 0 })
 })
 
-/* ── 源码契约（必须保留 / 工作台一致性） ───────────────────────── */
+/* ── 光影年鉴数据模型（热力光场、24h 片场生物钟、焦点选择） ────── */
+
+test('时间汇总：真实任务聚合 16 周热力格、出片定稿标记与 24h 片场生物钟', () => {
+  const now = new Date(2026, 11, 21, 22, 30, 0)
+  const makeLocalIso = (dayOffset, hour) => new Date(2026, 11, 21 + dayOffset, hour, 15, 0).toISOString()
+  const snaps = {
+    a: {
+      version: 2,
+      job: null,
+      size: { width: 1920, height: 1080 },
+      events: [
+        { createdAt: makeLocalIso(-1, 22), state: 'rendered' },
+        { createdAt: makeLocalIso(-2, 23), state: 'edited' },
+      ],
+    },
+    b: {
+      version: 3,
+      job: null,
+      size: { width: 1080, height: 1920 },
+      events: [
+        { createdAt: makeLocalIso(0, 21), state: 'edited' },
+        { createdAt: makeLocalIso(-1, 22), state: 'edited' },
+        { createdAt: 'not-a-date', state: 'edited' },
+      ],
+    },
+  }
+  const summary = chronicle.buildChronicleSummary(P, snaps, 30, now)
+  assert.equal(summary.weeks.length, 16)
+  assert.equal(summary.weeks[0].length, 7)
+  assert.equal(summary.totalRuns, 4, '忽略非法日期')
+  assert.equal(summary.activeDays, 3)
+  assert.equal(summary.activeProjectCount, 2)
+  assert.equal(summary.totalDurationSeconds, 124)
+  assert.equal(summary.totalFrames, 3720)
+  assert.equal(summary.aspects.widescreen, 1)
+  assert.equal(summary.aspects.portrait, 1)
+  assert.equal(summary.circadian.enoughData, true)
+  assert.equal(summary.circadian.personaTitle, '深夜剪辑型')
+  const yesterday = summary.weeks.flat().find((c) => c.key === '2026-12-20')
+  assert.ok(yesterday)
+  assert.equal(yesterday.level, 4, '有 rendered 出片时升为 4 级定稿菱形')
+  assert.equal(yesterday.renderedCount, 1)
+  assert.equal(yesterday.projects.length, 2)
+})
+
+test('片场生物钟：样本不足 3 轮时安静降级，不编造导演画像', () => {
+  const hours = Array.from({ length: 24 }, () => 0)
+  hours[22] = 2
+  const profile = chronicle.buildCircadianProfile(hours)
+  assert.equal(profile.enoughData, false)
+  assert.equal(profile.personaTitle, '节律形成中')
+})
+
+test('焦点选片：优先当前打开项目，其次活跃任务、最近制作未完成项，最后回落最近更新', () => {
+  assert.equal(chronicle.pickFocusProject(P, {}, 'a')?.id, 'a')
+  assert.equal(
+    chronicle.pickFocusProject(P, { b: { version: 3, job: { state: 'running' }, events: [] } })?.id,
+    'b',
+  )
+  assert.equal(chronicle.pickFocusProject(P, {})?.id, 'c', '无事件时回落最近更新')
+})
+
+/* ── 源码契约与双模式 SSR ─────────────────────────────────────── */
 
 test('契约：CreationGate 同步互斥与失败提示保留，页头与空态共用同一创建入口', () => {
   assert.match(tsx, /new CreationGate\(\)/)
   assert.match(tsx, /creationGate\.tryAcquire\(\)/)
   assert.match(tsx, /creationGate\.release\(\)/)
-  assert.match(tsx, /role="alert"/, '创建失败仍有横幅反馈')
   assert.equal((tsx.match(/onCreate\(\)/g) || []).length, 1, '只有 handleCreate 一处发起创建')
   assert.match(tsx, /清空筛选/)
   assert.match(tsx, /setFilter\('all'\)/)
@@ -138,49 +200,42 @@ function assertButtons(html) {
   assert.equal(depth, 0)
 }
 
-test('目录只列一次每个项目，按钮直达工作台，默认画廊并保留全部工具', () => {
-  const html = render()
+test('默认时光汇总模式：渲染光场热力图、24h 片场生物钟、手头这部、接触印相与近期脉络', () => {
+  const html = render({ onRename: async () => {}, onArchive: async () => {}, onPurge: async () => {} })
   assertButtons(html)
-  assert.match(html, /<h1>我的创作<\/h1>/)
+  assert.match(html, /data-mode="chronicle"/)
+  assert.match(html, /aria-label="创作时间汇总"/)
+  assert.match(html, /aria-label="近 16 周创作热力光场"/)
+  assert.match(html, /aria-label="24 小时片场生物钟"/)
+  assert.match(html, /aria-label="手头作品"/)
+  assert.match(html, /aria-label="近期定格接触印相"/)
+  assert.match(html, /aria-label="近期创作脉络"/)
+  assert.match(html, /目录管理 · (?:<!-- -->)?3/)
+  assert.equal((html.match(/新建项目/g) || []).length, 1)
+})
+
+test('嵌入态目录模式：按钮独立且完整保留搜索、筛选、排序与画廊/列表工具', () => {
+  const html = render({ embedded: true, onRename: async () => {}, onArchive: async () => {}, onPurge: async () => {} })
+  assertButtons(html)
+  assert.match(html, /data-mode="directory"/)
+  assert.match(html, /<h1>全部项目<\/h1>/)
   assert.match(html, /data-view="gallery"/)
-  for (const p of P) assert.equal(html.split(`aria-label="打开项目：${p.name}（进入工作台）"`).length, 2)
+  for (const p of P) {
+    assert.equal(html.split(`aria-label="打开项目：${p.name}（进入工作台）"`).length, 2)
+    assert.equal(html.split(`aria-label="更多操作：${p.name}"`).length, 2)
+  }
   for (const label of ['项目排序：最近更新', '项目展示方式', '画廊视图', '列表视图', '搜索项目', '刷新项目']) {
     assert.ok(html.includes(`aria-label="${label}"`), label)
   }
   assert.ok(html.includes('aria-label="筛选项目：全部项目"'))
   assert.ok(html.includes('aria-keyshortcuts="/"'))
-  const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
-  for (const item of ['筛选项目', '搜索项目', '刷新项目', '项目排序', '列表视图', '画廊视图', '新建项目']) {
-    assert.ok(header.includes(item), item)
-  }
-  assert.doesNotMatch(html, /片目概览|已出片|更多操作：/)
-  assert.equal((html.match(/新建项目/g) || []).length, 1)
 })
 
-test('管理按钮独立于项目打开按钮，嵌入态仍可管理全部项目', () => {
-  const html = render({ embedded: true, onRename: async () => {}, onArchive: async () => {}, onPurge: async () => {} })
-  assertButtons(html)
-  assert.match(html, /<h1>全部项目<\/h1>/)
-  for (const p of P) assert.equal(html.split(`aria-label="更多操作：${p.name}"`).length, 2)
-})
-
-test('真实封面优先，无图用项目色片夹，零时长不显示，时长进位正确', () => {
-  const html = render({ projects: [{ ...P[0], cover: '/actual.webp', duration: 59.999 }, ...P.slice(1)] })
+test('真实封面优先，无图用取景框片名板，零时长不显示，时长进位正确', () => {
+  const html = render({ embedded: true, projects: [{ ...P[0], cover: '/actual.webp', duration: 59.999 }, ...P.slice(1)] })
   assert.equal((html.match(/<img /g) || []).length, 1)
   assert.match(html, /src="\/actual.webp"/)
-  const cards = html.split('<li class="pj-item"').slice(1)
-  assert.equal(cards.length, 3)
-  for (const card of cards) {
-    if (card.includes('/actual.webp')) {
-      assert.doesNotMatch(card, /pj-folder/)
-    } else {
-      assert.match(card, /class="pj-thumb fm-project-tone" data-tone="[0-5]"/)
-      assert.match(card, /class="pj-folder" aria-hidden="true"/)
-      assert.match(card, /pj-slate/)
-      assert.match(card, /pj-glass/)
-    }
-  }
-  assert.equal((html.match(/class="pj-duration"/g) || []).length, 1)
+  assert.match(html, /class="pj-vf"/)
   assert.match(html, /class="pj-duration">1:00</)
 })
 
@@ -188,7 +243,7 @@ test('空目录只有一个新建入口', () => {
   const empty = render({ projects: [] })
   assert.match(empty, /还没有项目/)
   assert.equal(empty.split('>新建项目<').length, 2)
-  assert.doesNotMatch(empty, /清空筛选|搜索项目/)
+  assert.doesNotMatch(empty, /清空筛选|搜索项目|创作时间汇总/)
 })
 
 test('首次加载与读取错误可区分，刷新失败仍可打开原项目', () => {
@@ -196,12 +251,14 @@ test('首次加载与读取错误可区分，刷新失败仍可打开原项目',
   assert.match(loading, /aria-label="正在读取项目"/)
   assert.doesNotMatch(loading, /还没有项目|没有匹配/)
   const error = render({ projects: [], error: '读取失败' })
-  assert.match(error, /role="alert".*读取失败.*重试读取/)
+  assert.match(error, /role="alert".*项目列表读取失败.*读取失败.*重试读取/)
   assert.doesNotMatch(error, /还没有项目|没有匹配/)
-  assert.match(render({ error: '读取失败' }), /打开项目：耳机宣传/)
+  const refreshFail = render({ error: '读取失败' })
+  assert.match(refreshFail, /刷新项目失败/)
+  assert.match(refreshFail, /耳机宣传/)
 })
 
-test('状态用统一图标和文字，颜色取自主题，目录按内容宽度适配', () => {
+test('状态用统一图标和文字，颜色严格取自项目主题 token，零硬编码十六进制色值', () => {
   assert.match(render(), /读取中…/)
   assert.ok(tsx.includes('STATUS_ICONS[STATUS_ICON_KEY[status.tone]]'))
   assert.ok(css.includes('var(--acc-fg,'))

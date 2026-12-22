@@ -46,6 +46,21 @@ test('actual artifact parser never presents demo JSON or unsafe URLs as real vid
   assert.equal(graph.workflowArtifactMedia({ demo: false, content: '{"file":"javascript:alert(1)"}' }), null)
   assert.equal(graph.workflowArtifactMedia({ demo: false, content: '{"file":"http://127.0.0.1:8080/a.mp4"}' }), 'http://127.0.0.1:8080/a.mp4')
 })
+test('无后端未就绪时不自动注入演示工作流，且忽略未同步的历史自动种子并保留用户工作流', () => {
+  values.clear()
+  assert.deepEqual(service.listWorkflows(), [])
+  assert.equal(values.has('fm-workflows-v2'), false, '无后端时不得向 localStorage 写入种子数据')
+
+  // 若旧缓存残留未同步的默认演示种子 + 一条用户自建工作流，仅保留用户工作流
+  values.set('fm-workflows-v2', JSON.stringify([
+    { id: 'wf-token-pf', name: 'Token 科普视频', description: '', path: 'prompt-first', presetId: 'talking', projectId: 'token', revision: 1, schemaVersion: 2, createdAt: '2026-12-21T00:00:00Z', updatedAt: '2026-12-21T00:00:00Z', nodes: [], edges: [] },
+    { id: 'wf-user-custom', name: '我的真实流程', description: '', path: 'prompt-first', presetId: 'general', projectId: null, revision: 1, schemaVersion: 2, createdAt: '2026-12-21T00:00:00Z', updatedAt: '2026-12-21T00:00:00Z', nodes: [], edges: [] },
+  ]))
+  const list = service.listWorkflows()
+  assert.equal(list.length, 1)
+  assert.equal(list[0].id, 'wf-user-custom')
+})
+
 test('empty creation, saved project association and copies use the actual store', () => {
   values.set('fm-workflows-v2', '[]')
   const wf = service.createEmpty('画布测试')
@@ -418,4 +433,32 @@ test('continue delivery refuses rework verdicts and changed graph structure', as
 
   const notWaiting = await awaitingDeliveryRun()
   assert.throws(() => notWaiting.mod.deliverProjectRun({ ...notWaiting.run, status: 'completed' }, notWaiting.wf, quiet), /等待审片通过/)
+})
+
+test('spatialLayout：剧场汇流打破单线平铺（右双翼审片/交付错落），剪辑多轨分三轨排列，经典分层保持拓扑顺序', async () => {
+  const { spatialLayout } = await server.ssrLoadModule('/src/features/workflow/model/graphLayout.ts')
+  const sampleNodes = [
+    { id: 'p', type: 'prompt' },
+    { id: 'r', type: 'refs' },
+    { id: 'c', type: 'create' },
+    { id: 'v', type: 'review' },
+    { id: 'd', type: 'delivery' },
+  ]
+  const sampleEdges = [
+    { source: 'p', target: 'c' },
+    { source: 'r', target: 'c' },
+    { source: 'c', target: 'v' },
+    { source: 'c', target: 'd' },
+    { source: 'v', target: 'd' },
+  ]
+  const stage = spatialLayout(sampleNodes, sampleEdges, 'stage')
+  assert.ok(stage.c.x > stage.p.x && stage.d.x > stage.c.x && stage.v.x > stage.c.x, '供料在左、主监视器居中、交付与审片在右')
+  assert.ok(stage.v.y > stage.d.y, '剧场汇流中交付在右上、审片在右下形成闭环')
+
+  const orbit = spatialLayout(sampleNodes, sampleEdges, 'orbit')
+  assert.equal(orbit.p.y, 0, '剪辑多轨中供料位于上轨')
+  assert.ok(orbit.c.y > orbit.p.y && orbit.v.y > orbit.c.y, '制作在中轨、审片反馈台在下轨')
+
+  const layered = spatialLayout(sampleNodes, sampleEdges, 'layered')
+  assert.ok(layered.d.x > layered.v.x && layered.v.x > layered.c.x, '经典分层保持严格拓扑列序')
 })

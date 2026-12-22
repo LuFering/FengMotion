@@ -10,7 +10,7 @@ import { ElementInspectorPopover } from '@/features/workbench/components/stage/E
 import type { WorkbenchMonitorProps } from '@/features/workbench/components/stage/WorkbenchMonitor'
 import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice'
 import { liveIssue, type LiveStageMode } from '@/features/workbench/model/liveFallback'
-import { Button } from '@/shared/ui/button'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 
 export interface MonitorVisualProps {
   framing?: WorkbenchMonitorProps['framing']
@@ -184,16 +184,10 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
       ) : null}
       {/* 实时预览出错：画面下方一条，不遮画面；详细报错放进 title，悬停可见 */}
       {issue && viewedPreview && (
-        <div className="fw-live-issue" role="alert" title={issue.detail}>
-          <UiIcon icon={SemIcons.error} size="xs" />
-          <span className="fw-live-issue-kind">{issue.kind}</span>
-          {issue.note && <span className="fw-live-issue-note">· {issue.note}</span>}
-          <span className="fw-live-issue-detail">{issue.detail}</span>
-          <Button type="button" size="xs" variant="secondary" disabled={workbenchBusy}
-                  onClick={() => void askAiLive(`工程源码${issue.kind === '编译失败' ? '编译失败' : '画面运行出错'}，请修复，不要改动其他画面：\n${issue.detail}`)}>
-            交给 AI 修复
-          </Button>
-        </div>
+        <NoticeBanner className="fw-live-issue" tone="error" title={issue.kind} meta={issue.note} tooltip={issue.detail}
+          body={<div className="fw-live-issue-detail">{issue.detail}</div>}
+          action={{ label: '交给 AI 修复', disabled: workbenchBusy,
+            onClick: () => void askAiLive(`工程源码${issue.kind === '编译失败' ? '编译失败' : '画面运行出错'}，请修复，不要改动其他画面：\n${issue.detail}`) }} />
       )}
       {usedResources.length > 0 && (
       <div className="fw-mon-notice" role="status">
@@ -215,28 +209,19 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
       {/* 后端能力探测失败：说清缺的是什么，并给一个重新检测的入口 ——
         否则后端在打开项目之后才启动，界面会一直停在不可用状态。 */}
       {backendCapability.status === 'connection_error' && (
-      <div className="fw-mon-notice" role="alert" title={backendCapability.error || undefined}>
-        连不上本地服务，暂时不能在画面上圈选或按时间段修改。
-        <button
-          type="button"
-          className="ml-1.5 underline"
-          onClick={retryBackendCapability}
-        >
-          重新检测
-        </button>
-      </div>
+        <NoticeBanner tone="error" title="连不上本地服务" body="暂时不能在画面上圈选或按时间段修改。"
+          tooltip={backendCapability.error || undefined} action={{ label: '重新检测', onClick: retryBackendCapability }} />
       )}
       {/* 能力不全：只说用户能感知的那件事；缺了哪些接口放进 title，排查时悬停可见，不当正文念给用户 */}
       {(viewedPreview || liveStage === 'live') && backendCapability.status === 'unsupported' && (
-      <div className="fw-mon-notice" role="status"
-           title={[...(backendCapability.missingForImage ?? []), ...(backendCapability.missingForSpan ?? [])].join('、') || undefined}>
-        {!backendCapability.imageSupported && !backendCapability.spanSupported
-          ? '当前服务版本还不支持在画面上圈选或按时间段修改。'
-          : !backendCapability.imageSupported
-            ? '当前服务版本还不支持在画面上圈选修改。'
-            : '当前服务版本还不支持按时间段修改。'}
-        <button type="button" className="ml-1.5 underline" onClick={retryBackendCapability}>重新检测</button>
-      </div>
+        <NoticeBanner tone="warn" role="status"
+          tooltip={[...(backendCapability.missingForImage ?? []), ...(backendCapability.missingForSpan ?? [])].join('、') || undefined}
+          title={!backendCapability.imageSupported && !backendCapability.spanSupported
+            ? '当前服务版本还不支持在画面上圈选或按时间段修改。'
+            : !backendCapability.imageSupported
+              ? '当前服务版本还不支持在画面上圈选修改。'
+              : '当前服务版本还不支持按时间段修改。'}
+          action={{ label: '重新检测', onClick: retryBackendCapability }} />
       )}
     </div>
   )

@@ -81,7 +81,7 @@ export function TopBarTasksMenu({ activeTaskSummary, isAnyMenuOpen, isTaskRunnin
                 </span>
               </div>
               {activeTaskSummary.error && (
-                <div className="wb-topbar-menu-error">
+                <div className="fm-hint wb-topbar-menu-error" data-tone="error" role="alert">
                   <UiIcon icon={STATUS_ICONS.failed} size="xs" />
                   <span>{activeTaskSummary.error}</span>
                 </div>

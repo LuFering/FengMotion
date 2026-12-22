@@ -1,3 +1,4 @@
+import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { useEffect, useRef, useState } from 'react'
 import type { HtmlElementInfo, SceneDocument } from '@/features/scene-editor/model/types'
 import { resolveDocument } from '@/features/scene-editor/services/sceneEditorService'
@@ -98,8 +99,8 @@ export function HtmlScenePreview({
   return (
     <div className="se-html-host" ref={host}>
       {displayError ? (
-        <div className="se-message" role="alert">
-          {displayError}
+        <div className="se-message">
+          <ErrorState title="场景预览加载失败" body={displayError} />
         </div>
       ) : (
         <>

@@ -3,7 +3,25 @@ import { MenuSelect } from '@/shared/components/MenuSelect'
 import { Button } from '@/shared/ui/button'
 import { HOME_KEY, homeSkillChoiceKey, refreshProjectSkill, refreshSkills, setActiveHomeChoiceKey, skillPickerModel, useEnabledSkills, useProjectSkillChoice, useSkillChoice, useSkillsLoadError } from '@/features/skills/model/skillChoice'
 import '@/features/skills/styles/skill-picker.css'
+import { NOTICE_ICONS } from '@/shared/lib/status'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+
+function SkillIssue({ label, detail, retry, disabled }: {
+  label: string
+  detail: string
+  retry?: () => void
+  disabled?: boolean
+}) {
+  const tone = retry ? 'error' : 'warn'
+  return (
+    <span className="fm-hint fm-skill-error" data-tone={tone} role="status" title={detail}>
+      <UiIcon icon={SemIcons[NOTICE_ICONS[tone]]} size="sm" />
+      <span>{label}</span>
+      {retry && <Button type="button" variant="ghost" size="xs" disabled={disabled}
+        aria-label={`${label}，重试`} onClick={retry}>重试</Button>}
+    </span>
+  )
+}
 
 /**
  * 输入框旁的技能选择：「沿用：xxx」（项目已选用的技能，默认）/「自动」/ 指定某个技能 / 不用技能。
@@ -24,14 +42,18 @@ export function SkillPicker({ choiceKey, projectId, disabled }: { choiceKey: str
   const kept = useProjectSkillChoice(projectId, disabled)
   useEffect(() => { if (choiceKey === HOME_KEY && effectiveChoiceKey) setActiveHomeChoiceKey(effectiveChoiceKey) }, [choiceKey, effectiveChoiceKey])
   if (!choiceKey) return null
-  if (skillsError) return <span className="fm-skill-picker-wrap"><span className="fm-skill-error" role="status">技能清单未读到<Button variant="ghost" size="xs" disabled={disabled} title={skillsError} onClick={() => void refreshSkills()}>重试</Button></span></span>
-  if (!skills || skills.length === 0) {
-    return kept?.readError
-      ? <span className="text-xs text-destructive" role="status">项目技能状态读取失败<Button variant="ghost" size="xs" disabled={disabled} onClick={() => projectId && void refreshProjectSkill(projectId)}>重试</Button></span>
-      : kept?.available === false && !kept.loading
-        ? <span className="text-xs text-destructive" role="status">项目技能不可用：{kept.unavailableReason || kept.name || '请重新导入或启用'}</span>
-        : null
-  }
+  if (skillsError) return (
+    <span className="fm-skill-picker-wrap">
+      <SkillIssue label="技能未读到" detail={skillsError} disabled={disabled} retry={() => void refreshSkills()} />
+    </span>
+  )
+  const issue = kept?.readError
+    ? <SkillIssue label="项目技能未读到" detail={`${kept.readError} 本轮不会自动猜选。`} disabled={disabled}
+        retry={() => projectId && void refreshProjectSkill(projectId)} />
+    : kept?.available === false && !kept.loading
+      ? <SkillIssue label="技能不可用" detail={kept.unavailableReason || kept.name || '请重新导入或启用'} />
+      : null
+  if (!skills?.length) return issue && <span className="fm-skill-picker-wrap">{issue}</span>
   const model = skillPickerModel(choice, skills, kept)
   const displayModel = choiceError
     ? { ...model, value: '__choice_read_error__', options: [{ value: '__choice_read_error__', label: '选择未恢复', disabled: true }, ...model.options] }
@@ -46,10 +68,8 @@ export function SkillPicker({ choiceKey, projectId, disabled }: { choiceKey: str
                   disabled={disabled} value={displayModel.value} allValue={neutralValue}
                   options={displayModel.options}
                   onChange={setChoice} />
-      {kept?.readError && <span className="text-xs text-destructive" role="status">项目技能状态读取失败，本轮不会自动猜选<Button variant="ghost" size="xs" disabled={disabled} onClick={() => projectId && void refreshProjectSkill(projectId)}>重试</Button></span>}
-      {/* 不可用原因往往是一长句：控件里只留短状态，完整原因放悬停提示，不让输入区上方多出两行红字 */}
-      {kept?.available === false && !kept.loading && !kept.readError && <span className="fm-skill-warn" role="status" title={kept.unavailableReason || '项目沿用技能不可用'}>技能不可用</span>}
-      {choiceError && <span className="text-xs text-destructive" role="status">{choiceError}</span>}
+      {issue}
+      {choiceError && <SkillIssue label="选择未恢复" detail={choiceError} />}
     </span>
   )
 }

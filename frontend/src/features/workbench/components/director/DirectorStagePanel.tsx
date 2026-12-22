@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { AgentReference } from '@/api/studioApi'
@@ -374,10 +375,8 @@ export function DirectorStagePanel({
       {/* ── 底部极简单行拍板栏（左侧可视缩略图切换，右侧直接动作；无冗余套话） ── */}
       <div className="wb-director-dock">
         {(flow.error || localError) && (
-          <div className="wb-director-error" role="alert">
-            <span>{flow.error || localError}</span>
-            <button type="button" onClick={() => { flow.clearError(); setLocalError(null) }}>关闭</button>
-          </div>
+          <NoticeBanner tone="error" title="操作未完成" body={flow.error || localError}
+            dismiss={{ label: '关闭', onClick: () => { flow.clearError(); setLocalError(null) } }} />
         )}
 
         {uploads.length > 0 && (

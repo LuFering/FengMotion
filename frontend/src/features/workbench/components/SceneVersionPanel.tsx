@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
@@ -176,10 +177,7 @@ export function SceneVersionPanel({
         </p>
       )}
       {loadError && !loading && (
-        <p role="alert" className="flex items-center justify-center gap-1.5 text-xs text-[var(--bad)] py-3">
-          <UiIcon icon={STATUS_ICONS.failed} size="xs" className="shrink-0" />
-          读取失败：{loadError}
-        </p>
+        <NoticeBanner tone="error" role="alert" title="版本历史读取失败" body={loadError} />
       )}
 
       {!loading && !loadError && items.length === 0 && (
@@ -353,14 +351,6 @@ export function SceneVersionPanel({
 function FailureNotice({ failure, onDismiss }: { failure: { reason?: string; message: string } | string; onDismiss: () => void }) {
   const msg = typeof failure === 'string' ? failure : failure.message
   return (
-    <div className="p-2.5 rounded-lg bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] border border-[color-mix(in_srgb,var(--bad)_25%,transparent)] text-xs text-[var(--bad)] flex items-center justify-between gap-2 mt-2" role="alert">
-      <span className="flex items-center gap-1.5 min-w-0">
-        <UiIcon icon={STATUS_ICONS.failed} size="xs" className="shrink-0" />
-        <span>{msg}</span>
-      </span>
-      <button type="button" onClick={onDismiss} aria-label="关闭" className="shrink-0 p-0.5 rounded inline-flex items-center justify-center opacity-70 hover:opacity-100">
-        <UiIcon icon={SemIcons.close} size="xs" />
-      </button>
-    </div>
+    <NoticeBanner className="mt-2" tone="error" title={msg} dismiss={{ label: '关闭', onClick: onDismiss }} />
   )
 }

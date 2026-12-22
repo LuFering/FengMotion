@@ -44,9 +44,36 @@ export function Seg({ value, options, onChange, ariaLabel }: {
   )
 }
 
+export function SettingsGroup({
+  title,
+  badge,
+  description,
+  children,
+  className,
+}: {
+  title?: React.ReactNode
+  badge?: React.ReactNode
+  description?: React.ReactNode
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <section className={`set-group-wrap${className ? ` ${className}` : ''}`}>
+      {title && (
+        <header className="set-group-legend">
+          <span>{title}</span>
+          {badge && <small className="set-group-legend-badge">{badge}</small>}
+        </header>
+      )}
+      {description && <p className="set-group-desc">{description}</p>}
+      <div className="set-group">{children}</div>
+    </section>
+  )
+}
+
 export function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="set-row">
+    <div className="set-row" data-settings-row="">
       <div className="set-row-label">
         <b>{label}</b>
         {hint && <em>{hint}</em>}

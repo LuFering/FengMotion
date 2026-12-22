@@ -1,88 +1,1159 @@
-/* 设置：页头、工具条、分区标题与全屏画布铬层收口。
-   由页面入口组件第一个导入，配合 settings-refined.css 承载 Warm Folio 纸本卡片结构。 */
-.set-refined .set-section-heading p { line-height: 1.7; }
+/* ═══════════════════════════════════════════════════════════════
+   MailX 风格居中大圆角悬浮双栏设置对话框（SettingsDialog）
+   ─────────────────────────────────────────────────────────────
+   结构严格复刻 MailX settings-dialog.tsx + settings-layout.tsx：
+     .set-backdrop                     柔和遮罩层（点背景可关闭）
+     └── .set-dlg.set-mailx            900×680px rounded-2xl 居中悬浮框
+         └── .set-mailx-grid           216px 左栏 + 自适应右栏
+             ├── aside.set-sidebar     「设置」标题 + 嵌入搜索 + 分组导航（滚动淡隐）+ 底部品牌版本卡
+             └── main.set-main         柔和画布底 + 无底线大标题/×关闭 + 外置小标题圆角分组卡片
+   三主题同步校色：浅色（中性明室）/ 深色（纯中性炭黑）/ 纸感（四阶暖纸 + 浓墨硬影，零绿色）。
+   ═══════════════════════════════════════════════════════════════ */
 
-.set-fullscreen.set-refined .set-dlg-head {
-  height: 50px;
-  min-height: 50px;
-  padding: 0 20px;
-  gap: 10px;
-  background: var(--surf);
-  border-bottom: 1px solid var(--fm-divider, var(--line));
+.set-backdrop {
+  --set-backdrop: rgba(0, 0, 0, .28);
+  --set-sidebar: #f0f0f0;
+  --set-sidebar-hover: #e5e5e5;
+  --set-sidebar-border: rgba(0, 0, 0, .07);
+  --set-canvas: #f8f8f8;
+  --set-card: #ffffff;
+  --set-card-ring: rgba(0, 0, 0, .06);
+  --set-card-shadow: 0 1px 2px rgba(0, 0, 0, .03);
+  --set-divider: rgba(0, 0, 0, .06);
+  --set-active-bg: #18181b;
+  --set-active-fg: #fafafa;
+  --set-seg-bg: #ebebee;
+  --set-seg-active: #ffffff;
+  --set-dlg-shadow: 0 24px 64px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .08);
+
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--set-backdrop);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  animation: setBackdropIn .16s ease-out both;
 }
 
-.set-fullscreen .set-back-btn {
-  display: inline-flex;
+html[data-theme='dark'] .set-backdrop {
+  --set-backdrop: rgba(0, 0, 0, .58);
+  --set-sidebar: #131315;
+  --set-sidebar-hover: #212125;
+  --set-sidebar-border: rgba(255, 255, 255, .075);
+  --set-canvas: #17171a;
+  --set-card: #1f1f23;
+  --set-card-ring: rgba(255, 255, 255, .075);
+  --set-card-shadow: none;
+  --set-divider: rgba(255, 255, 255, .07);
+  --set-active-bg: #e5e5e5;
+  --set-active-fg: #171717;
+  --set-seg-bg: #131316;
+  --set-seg-active: #2b2b31;
+  --set-dlg-shadow: 0 28px 80px rgba(0, 0, 0, .62), 0 0 0 1px rgba(255, 255, 255, .10);
+}
+
+html[data-theme='tactile'] .set-backdrop {
+  --set-backdrop: rgba(34, 35, 31, .34);
+  --set-sidebar: #ddd6c5;
+  --set-sidebar-hover: #cfc7b3;
+  --set-sidebar-border: #22231f;
+  --set-canvas: #f3efe4;
+  --set-card: #faf8f1;
+  --set-card-ring: #22231f;
+  --set-card-shadow: 2.5px 2.5px 0 #22231f;
+  --set-divider: rgba(34, 35, 31, .16);
+  --set-active-bg: #f7c948;
+  --set-active-fg: #22231f;
+  --set-seg-bg: #e7e1d2;
+  --set-seg-active: #faf8f1;
+  --set-dlg-shadow: 6px 6px 0 #22231f;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@keyframes setBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes setDialogIn {
+  from { opacity: 0; transform: scale(.985) translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ── 主悬浮框（MailX: max-w-[900px] h-[min(680px, 100dvh-4rem)] rounded-2xl）── */
+.set-dlg.set-mailx.set-refined,
+html[data-theme='dark'] .set-dlg.set-mailx.set-refined,
+html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(900px, calc(100vw - 32px));
+  height: min(680px, calc(100dvh - 4rem));
+  min-height: 0;
+  max-width: 900px;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--set-canvas);
+  color: var(--fg);
+  box-shadow: var(--set-dlg-shadow);
+  overflow: hidden;
+  animation: setDialogIn .18s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
+  border: 1.5px solid #22231f;
+  border-radius: 20px;
+}
+
+.set-mailx-grid {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* ── 左栏：MailX Settings Sidebar（13.5rem = 216px）────────────────── */
+.set-mailx .set-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--set-sidebar);
+  border-right: 1px solid var(--set-sidebar-border);
+}
+
+html[data-theme='tactile'] .set-mailx .set-sidebar {
+  border-right-width: 1.5px;
+}
+
+.set-mailx .set-sidebar-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 14px 8px;
+}
+
+.set-mailx .set-dlg-title {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 620;
+  letter-spacing: -.015em;
+  color: var(--fg);
+}
+
+/* 嵌入侧栏的极简搜索槽 */
+.set-mailx .set-nav-search {
+  display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--set-divider);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  color: var(--ph);
+  transition: border-color .14s ease, background-color .14s ease;
+}
+
+.set-mailx .set-nav-search:focus-within {
+  border-color: var(--line2, var(--line));
+  background: var(--set-card);
+  box-shadow: none;
+}
+
+html[data-theme='tactile'] .set-mailx .set-nav-search {
+  border: 1.5px solid #22231f;
+  background: #faf8f1;
+}
+
+.set-mailx .set-nav-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.set-mailx .set-nav-search input::placeholder {
+  color: var(--ph);
+}
+
+.set-mailx .set-nav-search-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ph);
+  cursor: pointer;
+}
+
+.set-mailx .set-nav-search-clear:hover {
+  color: var(--fg);
+  background: var(--set-sidebar-hover);
+}
+
+/* 可滚动分组导航 */
+.set-mailx .set-nav {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 10px 10px;
+  gap: 0;
+  background: transparent;
+  border: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.set-mailx .set-nav::after {
+  display: none;
+}
+
+.set-mailx .set-nav-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.set-mailx .set-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.set-mailx .set-nav-label {
+  margin: 4px 0 3px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: .01em;
+  color: var(--ph);
+}
+
+.set-mailx .set-nav-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* MailX h-8.5 (34px) 紧凑圆角导航项 + 高对比实心反白选中胶囊 */
+.set-mailx .set-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--line2, var(--line));
-  border-radius: 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--fg) 84%, transparent);
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .13s ease, color .13s ease;
+}
+
+.set-mailx .set-nav-item :is(.ico, .ui-icon) {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  transition: color .13s ease;
+}
+
+.set-mailx .set-nav-item .set-nav-txt {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.set-mailx .set-nav-item .set-nav-txt b {
+  display: block;
+  font-size: 13px;
+  font-weight: inherit;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-mailx .set-nav-item:hover:not([data-on]) {
+  background: var(--set-sidebar-hover);
+  color: var(--fg);
+}
+
+.set-mailx .set-nav-item:hover:not([data-on]) :is(.ico, .ui-icon) {
+  color: var(--fg);
+}
+
+.set-mailx .set-nav-item[data-pending]:not([data-on]) {
+  color: var(--ph);
+}
+
+.set-mailx .set-nav-item[data-pending]:not([data-on]) :is(.ico, .ui-icon) {
+  color: var(--ph);
+  opacity: .75;
+}
+
+html[data-theme='tactile'] .set-mailx .set-nav-item[data-pending]:not([data-on]),
+html[data-theme='tactile'] .set-mailx .set-nav-item[data-pending]:not([data-on]) :is(.ico, .ui-icon) {
+  color: var(--dim);
+  opacity: .82;
+}
+
+.set-mailx .set-nav-item[data-on],
+html[data-theme='dark'] .set-mailx .set-nav-item[data-on] {
+  background: var(--set-active-bg);
+  color: var(--set-active-fg);
+  font-weight: 560;
+  box-shadow: none;
+}
+
+.set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon),
+html[data-theme='dark'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon) {
+  color: var(--set-active-fg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] {
+  background: #f7c948;
+  color: #22231f;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px #22231f, 2px 2px 0 #22231f;
+}
+
+html[data-theme='tactile'] .set-mailx .set-nav-item[data-on] :is(.ico, .ui-icon) {
+  color: #22231f;
+}
+
+/* ── 左栏底部：MailX 标志性品牌版本卡（点击直达「关于与反馈」）── */
+.set-mailx .set-sidebar-foot {
+  flex: none;
+  padding: 8px 10px 12px;
+  border-top: 1px solid var(--set-divider);
+}
+
+.set-mailx .set-about-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
   background: transparent;
   color: var(--fg);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
+  text-align: left;
   cursor: pointer;
-  transition: background-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease),
-              border-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease);
-}
-.set-fullscreen .set-back-btn:hover {
-  background: var(--hm-hover, color-mix(in srgb, var(--fg) 6%, transparent));
+  transition: background-color .14s ease, color .14s ease;
 }
 
-.set-fullscreen .set-head-sep {
-  width: 1px;
-  height: 16px;
-  background: var(--fm-divider, var(--line));
-  margin: 0 2px;
+.set-mailx .set-about-trigger:hover:not([data-on]) {
+  background: var(--set-sidebar-hover);
 }
 
-.set-fullscreen .set-sec-heading {
+.set-mailx .set-about-trigger-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.set-mailx .set-about-trigger-copy b {
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.25;
+  color: inherit;
+}
+
+.set-mailx .set-about-trigger-copy small {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--ph);
+  font-variant-numeric: tabular-nums;
+}
+
+.set-mailx .set-about-trigger-arrow {
+  flex: none;
+  color: var(--ph);
+}
+
+.set-mailx .set-about-trigger[data-on] .set-about-trigger-copy small,
+.set-mailx .set-about-trigger[data-on] .set-about-trigger-arrow {
+  color: color-mix(in srgb, var(--set-active-fg) 76%, transparent);
+}
+
+/* ── 右栏：MailX Settings Canvas + 无底线页头 + 外置标题圆角卡片 ── */
+.set-mailx .set-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--set-canvas);
+  overflow: hidden;
+}
+
+.set-mailx .set-main-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 0 18px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--fm-divider, var(--line));
+  padding: 20px 20px 14px 24px;
+  border: 0;
+  background: transparent;
 }
-.set-fullscreen .set-sec-heading-main {
-  display: inline-flex;
+
+.set-mailx .set-main-head-copy {
+  display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
 }
-.set-fullscreen .set-sec-heading-ic {
-  flex: none;
-  color: var(--acc-fg, var(--acc));
-}
-html[data-theme='dark'] .set-fullscreen .set-sec-heading-ic {
-  color: var(--acc-tx, var(--acc));
-}
-.set-fullscreen .set-sec-heading h2 {
+
+.set-mailx .set-main-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1.3;
-  font-weight: 600;
-  letter-spacing: -.015em;
+  font-weight: 620;
+  letter-spacing: -.02em;
   color: var(--fg);
 }
-.set-fullscreen .set-sec-badge {
+
+.set-mailx .set-sec-badge {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 9px;
-  border: 1px solid var(--fm-divider, var(--line));
+  height: 21px;
+  padding: 0 8px;
+  border: 1px solid var(--set-divider);
   border-radius: 999px;
-  background: var(--surf);
+  background: var(--set-card);
   font-size: 11px;
   font-weight: 500;
   color: var(--dim);
 }
-html[data-theme='tactile'] .set-fullscreen .set-sec-badge {
-  background: var(--soft);
-  border-color: color-mix(in srgb, var(--acc) 22%, transparent);
-  color: var(--acc-tx, var(--acc-fg));
+
+html[data-theme='tactile'] .set-mailx .set-sec-badge {
+  border-color: #22231f;
+  background: #f7c948;
+  color: #22231f;
+  font-weight: 600;
+}
+
+.set-mailx .set-main-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.set-mailx .set-local-label {
+  font-size: 11px;
+  color: var(--ph);
+  margin: 0;
+}
+
+.set-mailx .set-close-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ph);
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease;
+}
+
+.set-mailx .set-close-btn:hover {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-close-btn:hover {
+  background: #faf8f1;
+  color: #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f, 0 2px 0 #22231f;
+}
+
+.set-mailx .set-save-error-wrap {
+  flex: none;
+  padding: 0 24px 12px;
+}
+
+.set-mailx .set-panel {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  padding: 4px 24px 28px;
+  background: transparent;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.set-mailx .set-panel-inner {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+.set-mailx .set-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: none;
+}
+
+.set-mailx .set-sec > * + * {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* ── MailX SettingsGroup：外置小标题 + 独立圆角白/暗卡片 ────────── */
+.set-mailx .set-group-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.set-mailx .set-group-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 550;
+  color: var(--dim);
+}
+
+.set-mailx .set-group-legend-badge {
+  font-size: 11px;
+  font-weight: 450;
+  color: var(--ph);
+}
+
+.set-mailx .set-group-desc {
+  margin: -3px 0 2px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ph);
+}
+
+.set-mailx .set-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--set-card);
+  box-shadow: 0 0 0 1px var(--set-card-ring), var(--set-card-shadow);
+}
+
+html[data-theme='tactile'] .set-mailx .set-group {
+  border: 1.5px solid #22231f;
+  border-radius: 14px;
+  box-shadow: var(--set-card-shadow);
+}
+
+/* 卡片内部行节奏（复刻 MailX .settings-group-body: 14px 行内边距 + 发丝线分隔） */
+.set-mailx .set-group > * {
+  margin-top: 0;
+  padding-block: 14px;
+  border-top: 0;
+}
+
+.set-mailx .set-group > * + * {
+  margin-top: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--set-divider);
+}
+
+.set-mailx .set-group > .set-row {
+  min-height: 50px;
+  gap: 20px;
+  padding: 13px 0;
+}
+
+.set-mailx .set-row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.set-mailx .set-row-label b {
+  font-size: 13.5px;
+  font-weight: 520;
+  line-height: 1.35;
+  color: var(--fg);
+}
+
+.set-mailx .set-row-label em {
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 380px;
+  color: var(--dim);
+}
+
+.set-mailx .set-row-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+.set-mailx .set-row-control .num {
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  font-weight: 500;
+}
+
+/* ── MailX SettingsSegmentedControl（紧凑圆角分段器）────────────── */
+.set-mailx .set-row-control .ch-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  height: auto;
+  padding: 2px;
+  gap: 2px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--set-seg-bg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-row-control .ch-tabs {
+  border: 1.5px solid #22231f;
+  padding: 2px;
+}
+
+.set-mailx .ch-tabs [role='radio'] {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.set-mailx .ch-tabs [role='radio']:hover {
+  color: var(--fg);
+}
+
+.set-mailx .ch-tabs [aria-checked='true'] {
+  background: var(--set-seg-active);
+  color: var(--fg);
+  font-weight: 560;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+
+html[data-theme='tactile'] .set-mailx .ch-tabs [aria-checked='true'] {
+  background: #f7c948;
+  color: #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f;
+}
+
+.set-mailx .set-row-control [data-slot='button'] {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+/* ── 外观：主题三卡 & 壁纸网格（在 MailX 卡片内精致呼吸）────────── */
+.set-mailx .set-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.set-mailx .set-theme-grid .set-rowbtn {
+  padding: 5px;
+  border: 1px solid var(--set-divider);
+  border-radius: 10px;
+  background: var(--set-canvas);
+  transition: border-color .14s ease, box-shadow .14s ease, background-color .14s ease;
+}
+
+.set-mailx .set-theme-grid .set-rowbtn:hover:not([data-on]) {
+  border-color: var(--line2, var(--line));
+}
+
+.set-mailx .set-theme-grid .set-rowbtn[data-on] {
+  border-color: var(--set-active-bg);
+  box-shadow: 0 0 0 1px var(--set-active-bg);
+  background: var(--set-card);
+}
+
+html[data-theme='tactile'] .set-mailx .set-theme-grid .set-rowbtn {
+  border: 1.5px solid rgba(34, 35, 31, .35);
+  background: #f3efe4;
+}
+
+html[data-theme='tactile'] .set-mailx .set-theme-grid .set-rowbtn[data-on] {
+  border-color: #22231f;
+  background: #faf8f1;
+  box-shadow: 2.5px 2.5px 0 #22231f;
+}
+
+.set-mailx .set-theme-grid .set-ck {
+  top: 10px;
+  right: 10px;
+  bottom: auto;
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--set-active-bg);
+  color: var(--set-active-fg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-theme-grid .set-ck {
+  background: #f7c948;
+  color: #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f;
+}
+
+.set-mailx .set-walls {
+  gap: 10px;
+}
+
+.set-mailx .set-wall {
+  border-radius: 9px;
+  border: 1px solid var(--set-divider);
+  background: var(--set-canvas);
+}
+
+.set-mailx .set-wall[data-on] {
+  border-color: var(--set-active-bg);
+  box-shadow: 0 0 0 1px var(--set-active-bg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-wall {
+  border: 1.5px solid rgba(34, 35, 31, .35);
+}
+
+html[data-theme='tactile'] .set-mailx .set-wall[data-on] {
+  border-color: #22231f;
+  box-shadow: 2px 2px 0 #22231f;
+}
+
+/* ── 通用：快捷键表（在 MailX 卡片内紧致对齐）────────────────────── */
+.set-mailx .set-keys {
+  display: flex;
+  flex-direction: column;
+  padding-block: 4px !important;
+}
+
+.set-mailx .set-key {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 180px) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 0;
+  border-radius: 0;
+  font-size: 13px;
+}
+
+.set-mailx .set-key + .set-key {
+  border-top: 1px solid var(--set-divider);
+  background: none;
+}
+
+.set-mailx .set-key:hover {
+  background: transparent;
+}
+
+.set-mailx .set-key-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.set-mailx .set-key-area {
+  font-size: 11.5px;
+  color: var(--ph);
+  text-align: right;
+}
+
+.set-mailx .set-key kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line2, var(--line));
+  border-radius: 5px;
+  background: var(--set-canvas);
+  box-shadow: 0 1px 0 var(--line2, var(--line));
+  font: 500 11px/1 ui-monospace, Consolas, monospace;
+  color: var(--fg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-key kbd {
+  border-color: #22231f;
+  background: #f3efe4;
+  box-shadow: 0 1.5px 0 #22231f;
+}
+
+/* ── AI 引擎卡片（636px 右栏用 2 列更从容）────────────────────────── */
+.set-mailx .set-hcards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.set-mailx .set-hcard {
+  border: 1px solid var(--set-divider);
+  border-radius: 10px;
+  background: var(--set-canvas);
+  min-height: 152px;
+}
+
+html[data-theme='tactile'] .set-mailx .set-hcard {
+  border: 1.5px solid #22231f;
+  background: #f3efe4;
+  box-shadow: 2px 2px 0 #22231f;
+}
+
+.set-mailx .set-hcard[data-on] {
+  border-color: var(--set-active-bg);
+  box-shadow: 0 0 0 1px var(--set-active-bg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-hcard[data-on] {
+  border-color: #22231f;
+  background: #faf8f1;
+  box-shadow: 2.5px 2.5px 0 #22231f;
+}
+
+/* ── 规划中 / 暂未生效卡片（MailX 卡片语言）──────────────────────── */
+.set-mailx .set-unavailable {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--set-card);
+  box-shadow: 0 0 0 1px var(--set-card-ring), var(--set-card-shadow);
+}
+
+html[data-theme='tactile'] .set-mailx .set-unavailable {
+  border: 1.5px solid #22231f;
+  border-radius: 14px;
+  box-shadow: var(--set-card-shadow);
+}
+
+.set-mailx .set-unavailable > :is(svg, .ui-icon) {
+  flex: none;
+  margin: 2px 0 0;
+  color: var(--dim);
+}
+
+.set-mailx .set-unavailable-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.set-mailx .set-unavailable h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.set-mailx .set-unavailable p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+
+/* ── 关于与反馈：MailX AboutPane 1:1 品牌 Hero + 整行链接卡片 ──── */
+.set-mailx .set-about-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--set-card);
+  box-shadow: 0 0 0 1px var(--set-card-ring), var(--set-card-shadow);
+}
+
+html[data-theme='tactile'] .set-mailx .set-about-hero {
+  border: 1.5px solid #22231f;
+  border-radius: 14px;
+  box-shadow: var(--set-card-shadow);
+}
+
+.set-mailx .set-about-logo {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  object-fit: contain;
+}
+
+.set-mailx .set-about-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.set-mailx .set-about-hero-copy h3 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -.02em;
+  color: var(--fg);
+}
+
+.set-mailx .set-about-hero-copy p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+.set-mailx .set-about-links-group .set-group {
+  padding: 6px 8px;
+}
+
+.set-mailx .set-about-links {
+  list-style: none;
+  margin: 0;
+  padding: 0 !important;
+  display: flex;
+  flex-direction: column;
+}
+
+.set-mailx .set-about-links > li + li {
+  border-top: 1px solid var(--set-divider);
+}
+
+.set-mailx .set-about-link-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color .13s ease;
+}
+
+.set-mailx .set-about-link-row:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+
+.set-mailx .set-about-link-ic {
+  flex: none;
+  color: var(--dim);
+}
+
+.set-mailx .set-about-link-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.set-mailx .set-about-link-copy b {
+  font-size: 13.5px;
+  font-weight: 520;
+  color: var(--fg);
+}
+
+.set-mailx .set-about-link-copy small {
+  font-size: 11.5px;
+  color: var(--ph);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-mailx .set-about-link-end {
+  flex: none;
+  color: var(--ph);
+}
+
+/* ── 页内二次确认块（危险操作）──────────────────────────────────── */
+.set-mailx .set-group > .set-confirm {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-top: 0;
+  border: 1px solid color-mix(in srgb, var(--bad) 24%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bad) 7%, transparent);
+}
+
+/* ── 焦点环 ─────────────────────────────────────────────────────── */
+.set-mailx button:focus-visible,
+.set-mailx a:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--acc));
+  outline-offset: 2px;
+}
+
+.set-mailx .set-nav-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ── 窄屏（< 768px）：严格复刻 MailX 顶栏横向滚动导航条 ────────── */
+@media (max-width: 767px) {
+  .set-backdrop {
+    padding: 12px;
+  }
+
+  .set-dlg.set-mailx.set-refined,
+  html[data-theme='dark'] .set-dlg.set-mailx.set-refined,
+  html[data-theme='tactile'] .set-dlg.set-mailx.set-refined {
+    width: calc(100vw - 24px);
+    height: min(680px, calc(100dvh - 24px));
+    max-height: calc(100dvh - 24px);
+  }
+
+  .set-mailx-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .set-mailx .set-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--set-sidebar-border);
+  }
+
+  .set-mailx .set-sidebar-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px 6px;
+  }
+
+  .set-mailx .set-nav-search {
+    width: 170px;
+  }
+
+  .set-mailx .set-nav {
+    flex: none;
+    padding: 4px 10px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .set-mailx .set-nav-inner {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    width: max-content;
+  }
+
+  .set-mailx .set-nav-group {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .set-mailx .set-nav-label {
+    display: none;
+  }
+
+  .set-mailx .set-nav-group-items {
+    flex-direction: row;
+    gap: 4px;
+  }
+
+  .set-mailx .set-nav-item {
+    width: auto;
+    flex: none;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 9px;
+    gap: 6px;
+  }
+
+  .set-mailx .set-sidebar-foot {
+    display: none;
+  }
+
+  .set-mailx .set-main-head {
+    padding: 14px 16px 10px;
+  }
+
+  .set-mailx .set-panel {
+    padding: 4px 16px 20px;
+  }
+
+  .set-mailx .set-group > .set-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .set-mailx .set-hcards,
+  .set-mailx .set-theme-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .set-mailx .set-key {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .set-mailx .set-key-area {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .set-backdrop,
+  .set-dlg.set-mailx.set-refined {
+    animation: none;
+  }
+}
+
+html[data-motion='reduce'] .set-backdrop,
+html[data-motion='reduce'] .set-dlg.set-mailx.set-refined {
+  animation: none;
 }

@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useState } from 'react'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/shared/ui/sheet'
 import { Button } from '@/shared/ui/button'
@@ -34,7 +35,7 @@ export function BriefDrawer({ projectId, open, onClose, review }: {
           <SheetDescription className="sr-only">项目的原始需求、后续纠正与保留要求</SheetDescription>
         </SheetHeader>
         <div className="wb-brief-body">
-          {brief.error ? <p className="wb-rec-error" role="alert">{brief.error}</p> : null}
+          {brief.error ? <NoticeBanner className="wb-rec-error" tone="error" title="创作要求读取失败" body={brief.error} /> : null}
           {!brief.loaded && !brief.error ? <ChatSkeleton rows={2} /> : (
             <>
               <section className="wb-brief-sec">

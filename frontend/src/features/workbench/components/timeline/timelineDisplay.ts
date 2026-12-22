@@ -36,12 +36,47 @@ export function anchoredViewStart(
   return clamp(anchor.time - nextWidth * at, 0, Math.max(0, limit - nextWidth))
 }
 
+/** 聚焦镜头、片段或选区时，两侧留少量上下文。靠近片头片尾时把余量移到另一侧。 */
+export function focusWindow(range: { start: number; duration: number }, limit: number, maxZoom: number, fps?: number) {
+  if (!(limit > 0 && range.duration > 0 && maxZoom > 1)) return null
+  const pad = Math.max(range.duration * 0.15, fps ? 2 / fps : 0.05)
+  const zoom = clamp(limit / (range.duration + 2 * pad), 1, maxZoom)
+  if (zoom <= 1.001) return null
+  const width = limit / zoom
+  return { zoom, start: clamp(range.start + (range.duration - width) / 2, 0, limit - width) }
+}
+
 /** 按轨道槽宽度分档决定缩略帧数量，兼顾 16:9 比例观感与避免微小缩放反复重绘。 */
 export function filmstripSampleCount(laneWidth: number): number {
   if (!(laneWidth > 0) || !Number.isFinite(laneWidth)) return 10
   const ideal = Math.round(laneWidth / 88)
   const even = Math.round(ideal / 2) * 2
   return clamp(even, 6, 16)
+}
+
+/** 视窗两端各预取一格。只取完整格，避免片头、片尾出现半格挤压。 */
+export function filmstripWindow(start: number, end: number, duration: number, count: number) {
+  const step = (end - start) / count
+  const before = start >= step ? 1 : 0
+  const after = end + step <= duration ? 1 : 0
+  return { start: start - before * step, end: end + after * step, count: count + before + after }
+}
+
+/** 每个采样格的图像和占宽来自同一时间区间。切点密集时限制单次解码量。 */
+export function filmstripCells(start: number, end: number, count: number, sequence?: SequenceTrack | null) {
+  if (!(end > start && Number.isFinite(end - start) && Number.isInteger(count) && count > 0)) return []
+  const cuts = sequence?.clips.map(clip => clip.start).filter(at => at > start && at < end) ?? []
+  const edges = [start, ...(cuts.length < count * 2 ? cuts : []), end]
+  const cells: { at: number; weight: number }[] = []
+  for (let i = 1; i < edges.length; i++) {
+    const span = edges[i] - edges[i - 1]
+    // 每个剩余区间至少保留一格，总数不超过两倍采样预算。
+    const remaining = count * 2 - cells.length - (edges.length - i - 1)
+    const n = clamp(Math.round(count * span / (end - start)), 1, remaining)
+    const weight = span / n
+    for (let j = 0; j < n; j++) cells.push({ at: edges[i - 1] + (j + 0.5) * weight, weight })
+  }
+  return cells
 }
 
 export const tickLabel = (seconds: number, step: number) => {
@@ -56,6 +91,24 @@ export function playbackClock(seconds: number) {
   const minutes = String(Math.floor(ticks / 6000)).padStart(2, '0')
   const remainder = String(Math.floor(ticks / 100) % 60).padStart(2, '0')
   return `${minutes}:${remainder}.${String(ticks % 100).padStart(2, '0')}`
+}
+
+/** 旗标里的帧号：与 formatFrame「第 81 帧」同一口径（帧号从 0 起），旗标里省掉「第」字 */
+export function frameTag(seconds: number, fps: number, limit: number) {
+  return `${Math.min(Math.max(0, Math.round(seconds * fps)), Math.max(0, Math.round(limit * fps)))} 帧`
+}
+
+/** 估算一行文字的像素宽（不做 DOM 测量）：CJK 按字号、拉丁按常见字宽，用来决定片段里放得下几级元数据 */
+export function textWidth(text: string, size = 12, mono = false) {
+  let w = 0
+  for (const ch of text) {
+    if (mono) w += size * 0.6
+    else if (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch)) w += size
+    else if (ch === ' ') w += size * 0.28
+    else if (/[A-Z0-9]/.test(ch)) w += size * 0.64
+    else w += size * 0.54
+  }
+  return Math.ceil(w)
 }
 
 export const KIND_ICON = {

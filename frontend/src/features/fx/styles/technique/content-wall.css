@@ -1,5 +1,6 @@
 /* ── 内容区与海报墙 ─────────────────────────────────────────────── */
 
+.fx-content > .fm-state-error { min-height: max(100%, 240px); }
 .fx-content { flex: 1 1 auto; overflow-y: auto; padding: 18px 16px 22px; min-height: 0; }
 .fx-grid {
   display: grid;

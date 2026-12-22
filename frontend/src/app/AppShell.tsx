@@ -12,7 +12,7 @@ import { LIBRARY_VIEWS, NAV, navOwnerOf, type ViewId } from '@/shared/navigation
 import type { ProjectSummary } from '@/features/project/model/projects'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { QuickSearch } from '@/app/QuickSearch'
 import { ProjectThumb } from '@/app/ProjectThumb'
 import { formatProjectMeta, formatRecentTime, sortRecent, type QuickPage } from '@/app/quickSearchModel'
@@ -64,7 +64,15 @@ function takeRefCards(ids: string[]): PendingRefCard[] {
 }
 
 /** 侧栏顶部「新建创作」动作行（同步互斥锁防双击重发） */
-function SidebarComposeButton({ onNewProject, compact = false }: { onNewProject: () => void; compact?: boolean }) {
+function SidebarComposeButton({
+  onNewProject,
+  compact = false,
+  collapsed = false,
+}: {
+  onNewProject: () => void
+  compact?: boolean
+  collapsed?: boolean
+}) {
   const gate = useRef({ busy: false }).current
   const [busy, setBusy] = useState(false)
   const trigger = () => {
@@ -76,45 +84,35 @@ function SidebarComposeButton({ onNewProject, compact = false }: { onNewProject:
 
   if (compact) {
     return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            type="button"
-            className="hm-rail-recent-add"
-            aria-label="新建创作"
-            title="新建创作"
-            aria-busy={busy || undefined}
-            disabled={busy}
-            onClick={trigger}
-          >
-            <UiIcon icon={SemIcons.plus} size="xs" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="right" sideOffset={8}>新建创作</TooltipContent>
-      </Tooltip>
+      <Button
+        variant="ghost"
+        type="button"
+        className="hm-rail-recent-add"
+        aria-label="新建创作"
+        aria-busy={busy || undefined}
+        disabled={busy}
+        onClick={trigger}
+      >
+        <UiIcon icon={SemIcons.plus} size="xs" />
+      </Button>
     )
   }
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          type="button"
-          className="hm-rail-compose"
-          aria-label="新建创作"
-          title="新建创作"
-          aria-busy={busy || undefined}
-          disabled={busy}
-          onClick={trigger}
-        >
-          <UiIcon icon={SemIcons.edit} size="md" strokeWidth={1.5} />
-          <span className="hm-nav-text">新建创作</span>
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="right" sideOffset={8}>新建创作</TooltipContent>
-    </Tooltip>
+    <HintTooltip enabled={collapsed} label="新建创作">
+      <Button
+        variant="ghost"
+        type="button"
+        className="hm-rail-compose"
+        aria-label="新建创作"
+        aria-busy={busy || undefined}
+        disabled={busy}
+        onClick={trigger}
+      >
+        <UiIcon icon={SemIcons.edit} size="md" strokeWidth={1.5} />
+        <span className="hm-nav-text">新建创作</span>
+      </Button>
+    </HintTooltip>
   )
 }
 
@@ -286,43 +284,35 @@ export function AppShell({
                 <span className="hm-nav-text">FengMotion</span>
               </Button>
 
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    className="hm-rail-toggle"
-                    aria-label="收起导航栏"
-                    aria-expanded={!navCollapsed}
-                    onClick={onToggleNav}
-                  >
-                    <UiIcon icon={SemIcons.panelLeftClose} size="md" strokeWidth={1.5} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>收起导航栏 (Ctrl+B)</TooltipContent>
-              </Tooltip>
+              <Button
+                variant="ghost"
+                type="button"
+                className="hm-rail-toggle"
+                aria-label="收起导航栏"
+                aria-expanded={!navCollapsed}
+                onClick={onToggleNav}
+              >
+                <UiIcon icon={SemIcons.panelLeftClose} size="md" strokeWidth={1.5} />
+              </Button>
 
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    className="hm-rail-brand-expand"
-                    aria-label="展开导航栏"
-                    aria-expanded={!navCollapsed}
-                    onClick={onToggleNav}
-                  >
-                    <img className="hm-rail-brand-logo" src="./assets/brand/fengmotion-mark.png" alt="" width={18} height={18} />
-                    <UiIcon icon={SemIcons.panelLeftOpen} size="md" strokeWidth={1.5} className="hm-rail-brand-drawer" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>展开导航栏 (Ctrl+B)</TooltipContent>
-              </Tooltip>
+              <HintTooltip enabled={navCollapsed} label="展开导航栏" kbd={['Ctrl', 'B']}>
+                <Button
+                  variant="ghost"
+                  type="button"
+                  className="hm-rail-brand-expand"
+                  aria-label="展开导航栏"
+                  aria-expanded={!navCollapsed}
+                  onClick={onToggleNav}
+                >
+                  <img className="hm-rail-brand-logo" src="./assets/brand/fengmotion-mark.png" alt="" width={18} height={18} />
+                  <UiIcon icon={SemIcons.panelLeftOpen} size="md" strokeWidth={1.5} className="hm-rail-brand-drawer" />
+                </Button>
+              </HintTooltip>
             </div>
 
             {onNewProject && (
               <div className="hm-sidebar-top">
-                <SidebarComposeButton onNewProject={onNewProject} />
+                <SidebarComposeButton onNewProject={onNewProject} collapsed={navCollapsed} />
               </div>
             )}
 
@@ -338,6 +328,7 @@ export function AppShell({
                 onOpenLibrary={onOpenLibrary ?? (() => setLibOpen((open) => !open))}
                 libraryOpen={libOpen}
                 projectCount={projects.length}
+                collapsed={navCollapsed}
               />
 
               <div className="hm-rail-recent-group">
@@ -348,7 +339,7 @@ export function AppShell({
                   </span>
                   <span className="hm-rail-recent-tools">
                     {onNewProject && <SidebarComposeButton onNewProject={onNewProject} compact />}
-                    <Button variant="ghost" size="icon-sm" className="hm-rail-recent-all" title="全部项目" aria-label="查看全部项目" onClick={() => onNavigate('conversation')}>
+                    <Button variant="ghost" size="icon-sm" className="hm-rail-recent-all" aria-label="查看全部项目" onClick={() => onNavigate('conversation')}>
                       <UiIcon icon={SemIcons.chevronRight} size="xs" />
                     </Button>
                   </span>
@@ -366,7 +357,6 @@ export function AppShell({
                             type="button"
                             className="hm-rail-recent-item"
                             aria-current={isSelected ? 'page' : undefined}
-                            title={project.name}
                             onClick={() => onOpenProject?.(project.id)}
                           >
                             <ProjectThumb project={project} className="hm-rail-thumb" />
@@ -393,10 +383,12 @@ export function AppShell({
             <SidebarFooter
               onOpenSettings={onOpenSettings}
               returnToCreation={returnToCreation}
+              collapsed={navCollapsed}
               theme={theme}
               onChangeTheme={onChangeTheme}
               pendingSlot={
                 <PendingAssetsButton
+                  collapsed={navCollapsed}
                   onOpen={() => setDrawerOpen(true)}
                   onAdd={(ids) => {
                     const refCards = takeRefCards(ids)

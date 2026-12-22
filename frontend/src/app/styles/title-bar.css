@@ -68,6 +68,12 @@ body.wb-fullscreen-active .fm-titlebar {
 .fm-tl-min   { background: #febc2e; }
 .fm-tl-zoom  { background: #28c840; }
 
+html[data-theme="tactile"] .fm-tl-btn { box-shadow: inset 0 0 0 1px var(--fg); }
+html[data-theme="tactile"] .fm-tl-close { background: var(--fg); }
+html[data-theme="tactile"] .fm-tl-min { background: var(--acc); }
+html[data-theme="tactile"] .fm-tl-zoom { background: var(--ht-rim); }
+html[data-theme="tactile"] .fm-tl-close svg { stroke: var(--ht-rim); }
+
 .fm-tl-btn svg {
   width: 7px;
   height: 7px;
@@ -331,6 +337,8 @@ html[data-theme="tactile"] .fm-agent-state-chip:hover {
 .fm-agent-dot[data-state="idle"] {
   background: color-mix(in srgb, var(--ok) 75%, var(--ph));
 }
+
+html[data-theme="tactile"] .fm-agent-dot[data-state="idle"] { background: var(--acc-fg, var(--acc)); }
 
 .fm-agent-dot[data-state="running"] {
   background: var(--acc);

@@ -1,4 +1,4 @@
-import { persistLocalDocument } from '@/shared/local-documents/localDocuments'
+import { documentsStatus, persistLocalDocument } from '@/shared/local-documents/localDocuments'
 import { migrateWorkflowDefinition } from '@/features/workflow/services/workflowMigration'
 import { buildGraphFromSkillPreset, extractPresetMeta } from '@/features/workflow/services/workflowPresetBinding'
 import { buildSourceSkillDefinition } from '@/features/workflow/model/sourceSkillDefinition'
@@ -91,18 +91,41 @@ export function seedWorkflows(): WorkflowDef[] {
   ]
 }
 
-export function loadRawWorkflows(): WorkflowDef[] {
-  // An intentionally empty library must stay empty after deleting its last item.
+const AUTO_SEED_IDS = new Set(['wf-token-pf', 'wf-token-structured'])
+
+function isUnsyncedAutoSeed(item: WorkflowDef): boolean {
+  if (!AUTO_SEED_IDS.has(item.id) || (item.revision ?? 1) > 1) return false
   try {
-    if (localStorage.getItem(WF_KEY) !== null) return readJson<WorkflowDef[]>(WF_KEY, [])
-  } catch { return [] }
-  const list = readJson<WorkflowDef[]>(WF_KEY, [])
-  if (list.length === 0) {
-    const seeded = seedWorkflows()
-    writeJson(WF_KEY, seeded)
-    return seeded
+    return localStorage.getItem(`fengmotion:document-sync:workflow:${item.id}`) === null
+  } catch {
+    return true
   }
-  return list
+}
+
+export function loadRawWorkflows(): WorkflowDef[] {
+  const docState = documentsStatus()
+  const backendReady = docState.ready && !docState.error
+
+  // An intentionally empty library must stay empty after deleting its last item.
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem(WF_KEY)
+  } catch {
+    return []
+  }
+
+  if (raw !== null) {
+    const existing = readJson<WorkflowDef[]>(WF_KEY, [])
+    // 无后端时不展示历史静默种下的未同步演示工作流，仅保留用户真实创建/修改过的数据
+    return backendReady ? existing : existing.filter((item) => !isUnsyncedAutoSeed(item))
+  }
+
+  // 无后端（服务未就绪或断连）时严禁自动注入演示数据，保持真实空态
+  if (!backendReady) return []
+
+  const seeded = seedWorkflows()
+  writeJson(WF_KEY, seeded)
+  return seeded
 }
 
 export function loadWorkflows(): WorkflowDef[] {

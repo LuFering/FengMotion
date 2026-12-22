@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -46,7 +47,7 @@ export function FxPreviewRenderPanel({ previews, scopeRefs, scopeLabel }: {
       <PopoverContent className="fx-render-panel" align="end" sideOffset={6}>
         <h3>后台渲染预览</h3>
         {!s ? <p className="fx-render-muted">正在读取状态…</p> : !s.available ? (
-          <p className="fx-render-error" role="alert">预览渲染未接入：{s.unavailableReason}</p>
+          <NoticeBanner tone="warn" title="预览渲染未接入" body={s.unavailableReason} />
         ) : (
           <>
             <p className="fx-render-muted">
@@ -105,7 +106,7 @@ export function FxPreviewRenderPanel({ previews, scopeRefs, scopeLabel }: {
             </div>
           </>
         )}
-        {previews.error && s?.available && <p className="fx-render-error" role="alert">{previews.error}</p>}
+        {previews.error && s?.available && <NoticeBanner tone="error" title={previews.error} />}
       </PopoverContent>
     </Popover>
   )

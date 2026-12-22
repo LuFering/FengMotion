@@ -4,10 +4,8 @@ import { Input } from '@/shared/ui/input'
 import { parsePlaybackTime } from '@/features/workbench/model/timeRange'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
-import { adjacentCut, sceneIndexAt } from '@/features/workbench/model/timelineGroups'
-import type { SequenceTrack } from '@/features/workbench/model/sequenceManifest'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
-import { displayClip, playbackClock } from '@/features/workbench/components/timeline/timelineDisplay'
+import { adjacentCut } from '@/features/workbench/model/timelineGroups'
+import { playbackClock } from '@/features/workbench/components/timeline/timelineDisplay'
 
 export interface MonitorTransportProps {
   immersive: boolean
@@ -16,7 +14,6 @@ export interface MonitorTransportProps {
   onToggleTimeline?: () => void
   repeat: boolean
   onToggleRepeat?: () => void
-  sequence: SequenceTrack | null
   cuts: number[]
   playing: boolean
   onToggle: () => void
@@ -29,7 +26,7 @@ export interface MonitorTransportProps {
   onSeek: (seconds: number) => void
 }
 
-export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, sequence, cuts, playing, onToggle, muted = false, onToggleMuted, currentTime, duration, fps, disabled = false, onSeek }: MonitorTransportProps) {
+export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, onToggleTimeline, repeat, onToggleRepeat, cuts, playing, onToggle, muted = false, onToggleMuted, currentTime, duration, fps, disabled = false, onSeek }: MonitorTransportProps) {
   const off = disabled || !Number.isFinite(duration) || duration <= 0
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const clockButton = useRef<HTMLButtonElement>(null)
@@ -41,7 +38,6 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
   }
   const ratio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
   const frame = fps && fps > 0 ? 1 / fps : 0
-  const index = sceneIndexAt(sequence, currentTime)
   const previous = adjacentCut(cuts, currentTime, -1)
   const next = adjacentCut(cuts, currentTime, 1)
   const clamp = (seconds: number) => Math.min(duration, Math.max(0, seconds))
@@ -50,7 +46,6 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
     if (off || rect.width === 0) return
     onSeek(clamp(((event.clientX - rect.left) / rect.width) * duration))
   }
-  const hoverScene = hoverTime === null ? -1 : sceneIndexAt(sequence, hoverTime)
   const onScrubKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (off) return
     const step = event.shiftKey ? 5 : 1
@@ -62,7 +57,7 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
     event.preventDefault()
   }
   return (
-    <div className="fw-transport" data-disabled={off || undefined}>
+    <div className="fw-transport" data-disabled={off || undefined} data-timeline={timelineOpen && !immersive || undefined}>
       <div
         className="fw-transport-scrub"
         role="slider"
@@ -84,12 +79,8 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
         onKeyDown={onScrubKey}
       >
         <i style={{ width: `${ratio * 100}%` }} />
-        {!off && sequence && sequence.clips.length <= 60 && sequence.clips.slice(1).map(clip => (
-          <span key={clip.id} className="fw-cut-line" aria-hidden="true" style={{ left: `${clip.start * 100 / duration}%` }} />
-        ))}
         {!off && hoverTime !== null && <span className="fw-cut-hover" aria-hidden="true"
           style={{ left: `clamp(72px, ${hoverTime * 100 / duration}%, calc(100% - 72px))` }}>
-          {sequence && hoverScene >= 0 && <b>{displayClip(sequence.clips[hoverScene], hoverScene + 1).name}</b>}
           {playbackClock(hoverTime)}
         </span>}
       </div>
@@ -126,29 +117,20 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
         )}
       </div>
       <span className="fw-duration">{playbackClock(duration)}</span>
-      <div className="fw-transport-chapters">
-        {sequence && index >= 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" size="xs" variant="ghost" className="fw-cut-picker" disabled={off}
-                aria-label={`跳转镜头，当前 ${displayClip(sequence.clips[index], index + 1).name}`}>
-                <b>{String(index + 1).padStart(2, '0')}</b>
-                <span>{displayClip(sequence.clips[index], index + 1).name}</span>
-                <UiIcon icon={SemIcons.chevronDown} size="xs" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="top" className="fw-cut-menu">
-              {sequence.clips.map((clip, i) => (
-                <DropdownMenuItem key={clip.id} aria-current={i === index ? 'true' : undefined} onSelect={() => onSeek(clip.start)}>
-                  <span>{String(i + 1).padStart(2, '0')}</span>
-                  <b className="truncate">{displayClip(clip, i + 1).name}</b>
-                  <span>{playbackClock(clip.start)}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+      <span className="fw-transport-audio" role="group" aria-label="播放选项">
+        {onToggleRepeat && (
+          <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off} aria-pressed={repeat}
+                  aria-label="循环整片" title={repeat ? '停止循环整片' : '循环整片'} onClick={onToggleRepeat}>
+            <UiIcon icon={SemIcons.repeat} size="sm" />
+          </Button>
         )}
-      </div>
+        {onToggleMuted && (
+          <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" aria-pressed={muted}
+                  aria-label={muted ? '取消静音' : '静音'} title={muted ? '取消静音' : '静音'} onClick={onToggleMuted}>
+            <UiIcon icon={muted ? SemIcons.mute : SemIcons.volume} size="sm" />
+          </Button>
+        )}
+      </span>
       </div>
       <div className="fw-transport-ctrls" role="group" aria-label="播放控制">
         <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off || previous === null}
@@ -181,21 +163,9 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
             <UiIcon icon={timelineOpen ? SemIcons.chevronDown : SemIcons.chevronUp} size="sm" />
           </Button>
         )}
-        {onToggleRepeat && (
-          <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" disabled={off} aria-pressed={repeat}
-                  aria-label="循环整片" title={repeat ? '停止循环整片' : '循环整片'} onClick={onToggleRepeat}>
-            <UiIcon icon={SemIcons.repeat} size="sm" />
-          </Button>
-        )}
-        {onToggleMuted && (
-          <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" aria-pressed={muted}
-                  aria-label={muted ? '取消静音' : '静音'} title={muted ? '取消静音' : '静音'} onClick={onToggleMuted}>
-            <UiIcon icon={muted ? SemIcons.mute : SemIcons.volume} size="sm" />
-          </Button>
-        )}
         <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" aria-pressed={immersive}
                 aria-label={immersive ? '退出全屏' : '全屏'} title={immersive ? '退出全屏 (Esc)' : '全屏'} onClick={onToggleImmersive}>
-          <UiIcon icon={immersive ? SemIcons.fullscreenExit : SemIcons.fullscreen} size="md" />
+          <UiIcon icon={immersive ? SemIcons.fullscreenExit : SemIcons.fullscreen} size="sm" />
         </Button>
       </div>
     </div>

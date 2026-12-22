@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import '@/features/fx/styles/technique/page-chrome.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStylePreviews, stylePreviewUrl } from '@/features/fx/hooks/useStylePreviews'
@@ -402,7 +403,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
                   ))}
                 </ul>
               ) : projects?.error ? (
-                <p className="fx-wf-empty" role="alert">项目读取失败：{projects.error}</p>
+                <NoticeBanner tone="error" title="项目读取失败" body={projects.error} />
               ) : !projects || projects.list.length === 0 ? (
                 <p className="fx-wf-empty">还没有项目，先在首页新建一个。</p>
               ) : (

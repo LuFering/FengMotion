@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useState, useRef } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { studioHttpApi } from '@/api'
@@ -93,11 +94,10 @@ export function ImportAddressStep({ onImported, onBusyChange }: {
       )}
 
       {errors.length > 0 && (
-        <div className="gi-alert" data-tone="bad" role="alert">
-          <b>没有导入</b>
+        <NoticeBanner tone="error" title="没有导入" body={<>
           <ul>{errors.map((m, i) => <li key={i}>{m}</li>)}</ul>
           <p className="gi-muted">地址已保留，核对后可以直接再点「导入」。</p>
-        </div>
+        </>} />
       )}
 
       <div className="gi-address-foot">

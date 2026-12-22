@@ -61,6 +61,7 @@ import { useProjectRender } from '@/features/workbench/hooks/stage/useProjectRen
 import { useUnsavedReplies } from '@/features/workbench/hooks/session/useUnsavedReplies'
 import { WorkbenchProjectBar } from '@/features/workbench/components/WorkbenchProjectBar'
 import { WorkbenchMonitor } from '@/features/workbench/components/stage/WorkbenchMonitor'
+import { ConsoleRail } from './components/ConsoleChrome'
 import { WorkbenchConsole } from '@/features/workbench/components/console/WorkbenchConsole'
 import { useDraftText } from '@/features/workbench/hooks/session/useDraftText'
 import { useBoundSession } from '@/features/workbench/hooks/session/useBoundSession'
@@ -621,6 +622,12 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
       {/* ═══ 三栏（paba .fw 网格）══════════════════════════════ */}
       <div ref={split.containerRef} className="fw relative open-workbench-layout" data-panel={panelOpen ? 'open' : 'closed'} data-editor={editMode} data-resizing={split.dragging || undefined}
            style={{ '--open-chat-width': `${split.width}px` } as React.CSSProperties}>
+        {!panelOpen && !immersive && !narrow && !editMode && (
+          <ConsoleRail sideTab={sideTab} onOpen={(tab) => {
+            if (tab) selectSideTab(tab)
+            toggleConsole(true)
+          }} />
+        )}
         {panelOpen && <WorkbenchConsole
             narrow={narrow}
             onCollapse={() => toggleConsole(false)}
@@ -753,7 +760,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
               </TopBarTools>
             ) : null}
             projectSlot={immersive ? undefined : projectBar}
-            onShowConsole={immersive || panelOpen ? undefined : () => toggleConsole(true)}
+            onShowConsole={immersive || panelOpen || !narrow ? undefined : () => toggleConsole(true)}
             viewedPreview={viewedPreview}
             projectVersionNumber={projectVersionNumber}
             projectVersionAuthoritative={projectVersion.authoritative}
@@ -927,7 +934,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
               retryBackendCapability={retryBackendCapability}
               review={review}
               sceneFilmMeta={sceneFilmMeta}
-              selectSideTab={selectSideTab}
               selectTimeRange={selectTimeRange}
               selectedVisual={selectedVisual}
               sequenceManifest={sequenceManifest}
@@ -935,7 +941,6 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
               setAgentReply={setAgentReply}
               setBottomTab={setBottomTab}
               setFilmRenderError={setFilmRenderError}
-              setFocusChatKey={setFocusChatKey}
               setLoopSpan={setLoopSpan}
               setNotice={setNotice}
               setPreviewDuration={setPreviewDuration}

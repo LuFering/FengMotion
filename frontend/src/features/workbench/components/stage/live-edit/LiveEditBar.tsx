@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { LiveAiSubmit } from '@/api/sourceRender'
@@ -171,10 +172,8 @@ function Bar({ live, drawer, setDrawer, onAskAi, busy }: Parameters<typeof LiveE
       </div>
 
       {live.commit.error && (
-        <div className="lve-msg" role="alert">
-          <span>{live.commit.error.message}</span>
-          <button type="button" onClick={live.dismissCommitError} aria-label="知道了"><UiIcon icon={SemIcons.close} size="xs" /></button>
-        </div>
+        <NoticeBanner className="lve-msg" tone="error" title="写回失败" body={live.commit.error.message}
+          dismiss={{ label: '知道了', onClick: live.dismissCommitError }} />
       )}
 
       {drawer && (
@@ -395,7 +394,7 @@ function AiDrawer({ live, onAskAi, busy }: { live: LivePreview; onAskAi: LiveAiS
   return (
     <>
       <div className="lve-head">交给 AI <span>{el ? `${levelName(el.chain, el.level, el.text)} · ${shortSrc(el.chain[el.level]?.src)}` : '框选区域'}</span></div>
-      {error && <p className="lve-hint" role="alert">{error}</p>}
+      {error && <NoticeBanner tone="error" title={error} />}
       <div className="lve-ask">
         <textarea value={ask} rows={2} placeholder="告诉 AI 怎么改…" autoFocus disabled={sending}
                   onChange={(e) => setAsk(e.target.value)}

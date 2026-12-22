@@ -76,3 +76,7 @@ export function fmtDay(iso: string) {
   if (sameDay(d, yesterday)) return '昨天'
   return `${d.getMonth() + 1}月${d.getDate()}日`
 }
+
+/** 空态、异常条和紧凑提示共用的 SemIcons 键。 */
+export const NOTICE_ICONS = { info: 'info', warn: 'warning', error: 'error' } as const
+export type NoticeTone = keyof typeof NOTICE_ICONS

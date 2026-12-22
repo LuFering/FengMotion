@@ -48,12 +48,12 @@ html[data-theme='tactile'] .set-refined .set-nav-item[data-on] > svg { color: va
 .set-refined .set-group { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; border-radius: 0; background: transparent; }
 /* 功能块之间、以及同一块内的相邻行之间，只留一条浅横线。放在 .set-group 之后，
    否则会被上面那条 border 归零的声明盖掉。 */
-.set-refined .set-sec > * + * { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--set-rule); }
+.set-refined .set-sec > * + :where(:not(.fm-notice)) { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--set-rule); }
 /* 块内也一样：标题下面的第一件东西不画线，之后每件东西（一行设置、
    一个壁纸网格、一张快捷键表）都用同一条横线起头。 */
 /* 行与行之间 6+6px：配合 44px 行高，单行设置（无说明）不再显得松散，两行的也不挤。 */
-.set-refined .set-group > * + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--set-rule); }
-.set-refined .set-group > .set-subhead + * { margin-top: 0; padding-top: 0; border-top: 0; }
+.set-refined .set-group > * + :where(:not(.fm-notice)) { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--set-rule); }
+.set-refined .set-group > .set-subhead + :where(:not(.fm-notice)) { margin-top: 0; padding-top: 0; border-top: 0; }
 .set-refined .set-sec > .set-hint:first-of-type { margin: -6px 0 17px; font-size: 11px; line-height: 1.8; }
 .set-refined .set-subhead { font-size: 13px; margin-top: 0; margin-bottom: 10px; font-weight: 550; }
 .set-refined .set-hint { font-size: 11px; line-height: 1.8; color: var(--dim); }
@@ -101,7 +101,6 @@ html[data-theme='tactile'] .set-refined .set-nav-item[data-on] > svg { color: va
 .set-refined .set-agent-pick { border: 1px solid var(--line); border-radius: 6px; padding: 7px; background: var(--surf); }
 .set-refined .set-agent-pick .v { font-size: 11px; }
 .set-refined .set-endpoint { font-family: var(--font-mono,monospace); font-size: 11px; width: 245px; border-radius: 6px; }
-.set-refined .set-notice { border-radius: 6px; padding: 10px 12px; color: var(--fg); background: color-mix(in srgb,var(--acc) 10%,var(--hole)); font-size: 11px; }
 /* 未接入分区：一个图标 + 一句状态，不再用描边底色卡片把一句话圈起来。 */
 .set-refined .set-unavailable { color: var(--dim); padding: 8px 0 4px; border: 0; border-radius: 0; background: transparent; }
 .set-refined .set-unavailable > svg { color: var(--ph); margin-bottom: 12px; }
@@ -167,7 +166,6 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
 .set-refined .ch-tabs [role='radio'] { font-size: 11.5px; }
 .set-refined .set-row-control [data-slot='button'] { font-size: 12px; }
 .set-refined .set-hint { font-size: 11.5px; }
-.set-refined .set-notice { font-size: 12px; }
 .set-refined .set-endpoint { font-size: 12px; }
 .set-refined .set-agent-more-head { font-size: 12px; }
 
@@ -204,9 +202,6 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
    不对单个引擎下「未接入」的结论。圆点颜色走 .fm-dot[data-s]。 */
 .set-refined .set-probe { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 6px; background: var(--hole); color: var(--fg); font-size: 13px; }
 .set-refined .set-probe em { margin-left: 8px; font-style: normal; color: var(--dim); font-size: 11px; }
-.set-refined .set-probe-txt { flex: 1; min-width: 0; }
-.set-refined .set-probe-txt em { display: block; margin: 2px 0 0; line-height: 1.6; }
-.set-refined .set-probe > button { flex: none; }
 /* 状态标签按可用性着色，文字即状态词（与首页引擎选择器同一套 AVAILABILITY_LABEL） */
 .set-refined .set-agent-tag[data-s="idle"] { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--dim); }
 .set-refined .set-agent-tag[data-s="failed"] { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
@@ -222,7 +217,6 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
 .set-refined .set-search-empty .fm-state-title { margin-top: 8px; font-size: 13px; }
 .set-refined .set-search-empty .fm-state-body { font-size: 11px; line-height: 1.6; }
 .set-refined .set-search-empty .fm-state-action:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
-.set-refined .set-notice[data-bad] { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, var(--hole)); }
 
 /* 弹窗高度固定：原先 height 被内容撑缩（关于 / 插件 506px，其余 624px），
    切分类或探测结束时整窗跳动。用 min-height 锁成同一高度，内容区自己滚动。 */
@@ -235,7 +229,7 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
 /* 设置检索与操作上下文。搜索后的右侧与匹配分区同步，空结果占内容面板。 */
 .set-refined .set-current-section { font-size: 13px; color: var(--dim); padding-left: 10px; border-left: 1px solid var(--line); }
 .set-refined .set-local-label { font-size: 11px; color: var(--dim); }
-.set-refined .set-save-error { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 18px; background: color-mix(in srgb, var(--bad) 10%, var(--surf)); color: var(--bad); font-size: 13px; line-height: 1.5; }
+.set-refined .set-save-error { margin: 12px 18px; }
 .set-refined .set-nav-item { justify-content: flex-start; height: auto; }
 .set-refined .set-nav-item .set-nav-txt { text-align: left; }
 .set-refined .set-nav-search input { font-size: 13px; }
@@ -320,7 +314,7 @@ html[data-theme='tactile'] .set-dlg.set-fullscreen.set-refined {
   gap: 14px;
   max-width: none;
 }
-.set-fullscreen.set-refined .set-sec > * + * {
+.set-fullscreen.set-refined .set-sec > * + :where(:not(.fm-notice)) {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -366,12 +360,12 @@ html[data-theme='tactile'] .set-fullscreen.set-refined .set-unavailable {
   color: var(--fg);
 }
 .set-fullscreen.set-refined .set-subhead small { font-size: 11px; color: var(--dim); }
-.set-fullscreen.set-refined .set-group > * + * {
+.set-fullscreen.set-refined .set-group > * + :where(:not(.fm-notice)) {
   margin-top: 0;
   padding-top: 10px;
   border-top: 1px solid var(--fm-divider, var(--line));
 }
-.set-fullscreen.set-refined .set-group > .set-subhead + * {
+.set-fullscreen.set-refined .set-group > .set-subhead + :where(:not(.fm-notice)) {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -410,7 +404,6 @@ html[data-theme='tactile'] .set-fullscreen.set-refined .set-unavailable {
 
 /* 工具控件约 30–32px：按钮 30，分段 32（外框 2+2 内边距 + 26） */
 .set-fullscreen.set-refined .set-row-control [data-slot='button'],
-.set-fullscreen.set-refined .set-probe > [data-slot='button'],
 .set-fullscreen.set-refined .set-links [data-slot='button'] { height: 30px; padding: 0 12px; border-radius: 6px; font-size: 12px; }
 .set-fullscreen.set-refined .set-row-control .ch-tabs { padding: 2px; }
 .set-fullscreen.set-refined .ch-tabs [role='radio'] { height: 26px; padding: 0 11px; font-size: 12px; }

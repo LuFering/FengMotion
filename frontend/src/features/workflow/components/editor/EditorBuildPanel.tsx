@@ -49,7 +49,7 @@ export function EditorBuildPanel({ activeStage, addFxIntent, addNode, addRefSegm
             {(fxIntents.length + refIds.length) > 0 && <em className="num">{fxIntents.length + refIds.length}</em>}
           </button>
         </div>
-        <button type="button" aria-label="收起侧栏" title="收起侧栏" onClick={() => setPanelOpen(false)}><UiIcon icon={SemIcons.chevronsLeft} size="md" /></button>
+        <button type="button" aria-label="收起节点浮盘" title="关闭" onClick={() => setPanelOpen(false)}><UiIcon icon={SemIcons.close} size="sm" /></button>
       </div>
       {leftTab === 'stages' ? (
         <div className="wfe-stage-nav">

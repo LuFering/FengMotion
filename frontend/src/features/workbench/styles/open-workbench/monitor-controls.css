@@ -76,38 +76,53 @@
 #pane-flow .wb-a2 .fw-canvas {
   --fw-ink: var(--fm-monitor);
   --fw-deck: color-mix(in srgb, var(--fw-ink) 95%, var(--on-media));
-  --fw-transport-accent: var(--acc);
+  --fw-transport-accent: var(--fm-playhead);
 }
-/* 播控条与时间线分工。按切点分段的进度条始终表示整片，下方标尺可独立放大。 */
+/* 收起时间线与全屏时，单独展示完整播控。 */
 #pane-flow .wb-a2 .fw-transport {
   flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center; position: relative; height: 70px; z-index: 3;
-  padding: 4px clamp(12px, 2.6cqi, 24px) 0; color: var(--tx2); background: var(--panel);
+  align-items: center; position: relative; height: 64px; z-index: 3;
+  padding: 8px var(--monitor-inset) 0; color: var(--tx2); background: var(--panel);
 }
-.fw-transport-ctrls, .fw-transport-side, .fw-transport-readout, .fw-transport-chapters {
+.fw-transport-ctrls, .fw-transport-side, .fw-transport-readout, .fw-transport-audio {
   display: flex; align-items: center; flex: none;
 }
-.fw-transport-position { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.fw-transport-side { justify-self: end; gap: 5px; }
-.fw-transport-ctrls { gap: 5px; }
-.fw-transport-chapters { min-width: 0; flex-shrink: 1; overflow: hidden; }
-.fw-transport-chapters:empty { display: none; }
-#pane-flow .wb-a2 .fw-transport .fw-transport-btn {
-  width: 28px; height: 30px; border-radius: 7px; color: var(--tx2); padding: 0;
+.fw-transport-position { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.fw-transport-audio {
+  gap: 2px; margin-left: 10px; padding-left: 10px;
+  border-left: 1px solid var(--fm-divider, var(--line));
+  background: transparent;
 }
+.fw-transport-side { justify-self: end; gap: 2px; }
+/* 去胶囊化极简播控组：靠留白、字重与中心主播放键建立视觉锚点 */
+.fw-transport-ctrls {
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-btn {
+  width: 28px; height: 28px; border-radius: 7px; color: var(--tx2); padding: 0; background: transparent;
+}
+#pane-flow .wb-a2 .fw-transport .fw-transport-btn[aria-expanded='true'] { background: transparent; color: var(--tx2); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-btn:hover:not(:disabled) { background: var(--hover); color: var(--tx); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-btn[aria-pressed=true] { color: var(--acc-tx); background: var(--sel); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-play {
-  margin: 0 7px; width: 40px; height: 40px; background: var(--tx); color: var(--panel); border-radius: 50%;
+  margin: 0 5px; width: 34px; height: 34px;
+  background: var(--fm-nav-active-bg); color: var(--fm-nav-active-fg); border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .14);
+  transition: transform 120ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
+#pane-flow .wb-a2 .fw-transport .fw-transport-play:active:not(:disabled) { transform: scale(.94); }
 #pane-flow .wb-a2 .fw-transport .fw-transport-play:is(:hover, [data-playing]) { background: var(--acc); color: var(--acc-ink); }
-#pane-flow .wb-a2 .fw-transport button:disabled { opacity: .38; }
+#pane-flow .wb-a2 .fw-transport button:disabled { opacity: .28; }
 #pane-flow .wb-a2 .fw-transport :is(button, [role=slider]):focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 #pane-flow .wb-a2 .fw-transport .fw-clock, .fw-duration {
-  font: 500 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap;
+  font: 500 11.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 #pane-flow .wb-a2 .fw-transport .fw-clock {
-  height: 30px; padding-inline: 1px; color: var(--tx); font-size: 15px; font-weight: 550; border-radius: 5px;
+  height: 24px; padding-inline: 2px; color: var(--tx); font-size: 14px; font-weight: 600;
+  border-radius: 5px; background: transparent;
 }
 #pane-flow .wb-a2 .fw-transport button.fw-clock:hover { background: var(--sel); color: var(--acc-tx); }
 #pane-flow .wb-a2 .fw-transport input.fw-clock { width: 76px; border: 1px solid var(--acc); background: var(--panel); }
@@ -119,12 +134,12 @@
 .fw-duration { color: var(--tx3); }
 .fw-duration::before { content: '/'; margin-right: 7px; color: var(--tx3); }
 .fw-transport-scrub {
-  position: absolute; left: 0; right: 0; top: -12px; height: 26px;
+  position: absolute; inset-inline: var(--monitor-inset); top: -4px; height: 22px;
   cursor: pointer; touch-action: none; border-radius: 5px;
 }
 .fw-transport-scrub::before, .fw-transport-scrub i {
-  content: ''; position: absolute; top: 11px; left: 0; right: 0; height: 4px;
-  background: color-mix(in srgb, var(--tx3) 40%, var(--panel)); border-radius: 0;
+  content: ''; position: absolute; top: 10px; left: 0; right: 0; height: 3px;
+  background: color-mix(in srgb, var(--tx3) 28%, var(--panel)); border-radius: 4px;
 }
 .fw-transport-scrub i { background: var(--fw-transport-accent); }
 .fw-transport-scrub i::after {
@@ -133,24 +148,11 @@
 }
 .fw-transport-scrub:is(:hover, :focus-visible) i::after { transform: scale(1.25); opacity: 1; }
 .fw-transport[data-disabled] .fw-transport-scrub { opacity: .5; cursor: default; }
-.fw-cut-line { position: absolute; top: 10px; width: 2px; height: 6px; background: var(--panel); pointer-events: none; }
 .fw-cut-hover {
   position: absolute; bottom: 25px; z-index: 6; display: flex; align-items: center; gap: 7px;
   transform: translateX(-50%); padding: 5px 8px; max-width: 144px; border-radius: 6px;
   color: var(--on-media); background: var(--fw-ink); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none;
 }
-.fw-cut-hover b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fw-transport-chapters .fw-cut-picker {
-  gap: 6px; padding-inline: 6px; min-width: 0; max-width: 100%; color: var(--tx2); font-size: 12px; background: transparent;
-}
-.fw-cut-picker b { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.fw-cut-picker span { overflow: hidden; text-overflow: ellipsis; }
-.fw-cut-picker:hover { color: var(--acc-tx); background: var(--sel); }
-.fw-cut-menu { width: 250px; max-height: min(360px, var(--radix-dropdown-menu-content-available-height)); overflow-y: auto; }
-.fw-cut-menu [role=menuitem] { display: grid; grid-template-columns: 22px 1fr auto; font-variant-numeric: tabular-nums; }
-.fw-cut-menu [role=menuitem] b { font-weight: 500; }
-.fw-cut-menu [role=menuitem] span { font-size: 11px; color: var(--tx2); }
-.fw-cut-menu [aria-current] { background: var(--sel); color: var(--acc-tx); }
 @container (width < 766px) {
   .fw-duration { display: none; }
   .fw-transport-side, .fw-transport-ctrls { gap: 1px; }
@@ -160,9 +162,4 @@
   #pane-flow .wb-a2 .fw-transport .fw-transport-btn { width: 23px; }
   #pane-flow .wb-a2 .fw-transport .fw-transport-play { width: 32px; height: 32px; margin-inline: 3px; }
   #pane-flow .wb-a2 .fw-transport .fw-clock { font-size: 12px; }
-  .fw-cut-picker span { display: none; }
-  .fw-transport-chapters .fw-cut-picker { gap: 2px; padding-inline: 2px; }
-}
-@container (width < 405px) {
-  .fw-transport-chapters { display: none; }
 }

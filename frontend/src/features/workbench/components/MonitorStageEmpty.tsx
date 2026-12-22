@@ -260,7 +260,8 @@ function FramingPreview({ framing, projectName, onWrite }: { framing: FramingOpt
         <div className="wb-framing-paper" data-guides={guides || undefined}
           style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}>
           <h2 title={projectName}>{projectName}</h2>
-          <span>{format.ratio}</span>
+          <i className="wb-framing-corners" aria-hidden="true" />
+          <span aria-live="polite">{format.label} · {format.ratio}</span>
         </div>
       </div>
       <div className="wb-framing-tools">

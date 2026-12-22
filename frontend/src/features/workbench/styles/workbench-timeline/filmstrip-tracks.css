@@ -1,173 +1,83 @@
-/* ── 4. 真实缩略片带：左轨头（场景/主序列 或 画面/缩略片带） + 右侧圆角真实片带 ── */
+/* ═══════════════════════════════════════════════════════════════
+   4–5. 接触印相片带（帧窗 + 四列题注带）与通用轨道控件
+   ═══════════════════════════════════════════════════════════════ */
+
 .wb-tl-ruler-film {
   display: grid;
   grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
   align-items: stretch;
   flex: none;
-  padding: 3px 0;
-  background: var(--wb-tl-surface);
-}
-
-.wb-tl-film-gutter {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 0 10px 0 4px;
-}
-
-.wb-tl-film-gutter-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.wb-tl-film-gutter-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--tx);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 15px;
-}
-
-.wb-tl-film-gutter-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-left: 19px;
-  color: var(--tx3);
-  font-size: 10.5px;
-  line-height: 14px;
+  padding: 0 0 var(--p-gap);
+  background: transparent;
 }
 
 .wb-tl-ruler-film .wb-tl-lane,
-.wb-tl-track {
-  height: var(--wb-tl-film-h);
+.wb-tl-track { height: var(--wb-tl-film-h); }
+
+/* 接触印相底座：帧窗 + 24px 四列题注带共用圆角底座 */
+#pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-lane {
+  border-radius: var(--p-r-film);
+  background: var(--p-plate);
+  box-shadow: inset 0 0 0 1px var(--p-plate-ring);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-lane {
+  box-shadow: inset 0 0 0 1.5px #22231f, 2px 2px 0 #22231f;
 }
 
-/* 轨头和画面共用两行空间，右侧只引用当前镜头。 */
-.wb-tl[data-sequence] .wb-tl-film-gutter {
-  flex-direction: row; align-items: center; justify-content: space-between; gap: 3px; padding: 0 10px 0 4px;
-}
-.wb-shot-name { min-width: 0; display: grid; gap: 2px; }
-.wb-shot-name .wb-tl-film-gutter-row { color: var(--tx2); }
-.wb-shot-name .wb-tl-film-gutter-sub { font-size: 11px; font-variant-numeric: tabular-nums; }
-.wb-tl-film-gutter .wb-use-shot {
-  flex: none; width: 25px; height: 25px; padding: 0; color: var(--tx3);
-}
-.wb-tl-film-gutter .wb-use-shot:hover { color: var(--acc-tx); background: var(--sel); }
-
-/* 缩略帧轨道：仅视频帧本身保留深色衬底，使用 inset 描边确保 0%–100% 坐标与标尺零误差对齐 */
 .wb-tl-track {
   position: relative;
   width: 100%;
   overflow: hidden;
   border: 0;
-  border-radius: var(--fm-radius-ctl, 6px);
-  background: var(--wb-tl-film-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tx) 12%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   cursor: crosshair;
   touch-action: none;
 }
+#pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-track { border-radius: var(--p-r-film); }
 
-.wb-tl-track[data-has-scenes] {
-  background: var(--wb-tl-surface);
-  box-shadow: none;
-}
-
-.wb-tl-track .wb-tl-scene {
+.wb-tl-range-hint {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 5px;
-  height: 100%;
-  min-width: 0;
-  overflow: hidden;
-  padding: 6px 7px 5px 0;
-  border: 0;
-  border-right: 2px solid var(--wb-tl-surface);
-  border-radius: var(--fm-radius-ctl, 6px);
-  background: linear-gradient(to bottom, rgb(0 0 0 / .65), transparent 54%, rgb(0 0 0 / .54));
-  color: var(--on-media, #ffffff);
-  font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
-  font-weight: 550;
-  line-height: 15px;
-  cursor: crosshair;
-}
-
-.wb-tl-scene span {
-  align-self: flex-start;
-  margin-left: 7px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-}
-
-.wb-tl-scene b { font-weight: 550; opacity: .8; margin-right: 3px; }
-.wb-tl-scene[data-narrow] small { display: none; }
-.wb-tl-track .wb-tl-scene[aria-current] {
-  box-shadow: inset 0 0 0 2px var(--acc);
-}
-.wb-tl-track .wb-tl-scene[aria-current] b {
-  color: var(--on-media); opacity: 1; font-weight: 700;
-}
-.wb-tl-scene small {
-  flex: none;
-  font-size: 10.5px;
-  opacity: 0.88;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-}
-
-.wb-tl-track .wb-tl-scene:hover {
-  color: var(--on-media, #ffffff);
-  background-color: rgb(0 0 0 / .16);
-}
-
-.wb-tl-track .wb-tl-scene[aria-pressed='true'],
-.wb-tl-track .wb-tl-scene:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--acc), inset 0 -4px var(--acc);
-  outline: none;
-}
-
-.wb-tl-track .wb-tl-scene[data-match],
-.wb-tl-track .wb-tl-scene[data-changed] {
-  box-shadow: inset 0 -2px 0 var(--mark);
-}
-
-.wb-tl-track .wb-tl-scene[data-dim] {
-  background-color: rgba(0, 0, 0, 0.55);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--tx3);
+  font-size: 11px;
+  pointer-events: none;
 }
 
 .wb-tl-film-window {
   position: absolute;
-  inset: 0;
+  inset: 0 0 var(--p-band) 0;
   overflow: hidden;
-  border-radius: var(--fm-radius-ctl, 6px);
+  border-radius: var(--p-r-film);
+  background: var(--wb-tl-film-bg);
   pointer-events: none;
 }
+.wb-tl[data-preview='range'] .wb-tl-film-window { background: var(--p-bed); }
 
-.wb-tl-film-position {
+/* 帧窗细环画在切缝之上，切缝不打断外沿 */
+.wb-tl-track::after {
+  content: '';
   position: absolute;
-  top: 0;
-  height: 100%;
+  inset: 0 0 var(--p-band) 0;
+  z-index: 3;
+  border-radius: var(--p-r-film);
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--p-ring);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-track::after { box-shadow: inset 0 0 0 1.5px #22231f; }
+#pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-window,
+#pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-track::after {
+  border-radius: var(--p-r-film) var(--p-r-film) var(--p-r-mark) var(--p-r-mark);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-track::after {
+  box-shadow: inset 0 -1.5px 0 #22231f;
 }
 
-.wb-tl-filmstrip {
-  display: flex;
-  width: 100%;
-  height: 100%;
-}
-
+.wb-tl-film-position { position: absolute; top: 0; height: 100%; }
+.wb-tl-filmstrip { display: flex; width: 100%; height: 100%; }
 .wb-tl-filmstrip canvas {
   display: block;
   flex: 1 1 0;
@@ -177,13 +87,208 @@
   border-right: none;
 }
 
-/* ── 5. 轨道通用控件（折叠箭头、图标、槽基础样式） ── */
+/* ── 主序列分段：上 = 干净帧窗，下 = 接触印相四列题注带 ─────── */
+.wb-tl-film-segments {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  counter-reset: fmseg;
+  pointer-events: none;
+}
+.wb-tl-film-segments .wb-tl-film-seg {
+  display: block;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  counter-increment: fmseg;
+  pointer-events: auto;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+/* 切缝只切帧窗，不切题注带 */
+.wb-tl-film-segments .wb-tl-film-seg::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: var(--p-band);
+  width: var(--p-cut);
+  background: var(--wb-tl-surface);
+  pointer-events: none;
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-film-segments .wb-tl-film-seg::before {
+  width: 1.5px;
+  background: #22231f;
+}
+.wb-tl-film-segments .wb-tl-film-seg:last-child::before { content: none; }
+
+/* 帧框态：悬停 / 选中 / 搜索命中画在帧窗内 */
+.wb-tl-film-segments .wb-tl-film-seg::after {
+  content: '';
+  position: absolute;
+  inset: 0 var(--p-cut) var(--p-band) 0;
+  z-index: 4;
+  pointer-events: none;
+  transition: box-shadow 120ms ease, background-color 140ms ease;
+}
+.wb-tl-film-segments .wb-tl-film-seg:first-child::after { border-radius: var(--p-r-film) 0 0 var(--p-r-film); }
+.wb-tl-film-segments .wb-tl-film-seg:last-child::after { right: 0; border-radius: 0 var(--p-r-film) var(--p-r-film) 0; }
+.wb-tl-film-segments .wb-tl-film-seg:hover::after { box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .7); }
+.wb-tl-film-segments .wb-tl-film-seg[data-picked]::after {
+  box-shadow: inset 0 0 0 2px var(--p-pick-bg), inset 0 0 0 3px rgb(0 0 0 / .4);
+}
+html[data-theme='light'] #pane-flow .wb-a2 .wb-tl-film-segments .wb-tl-film-seg[data-picked]::after {
+  box-shadow: inset 0 0 0 2px #18181b, inset 0 0 0 3px rgb(255 255 255 / .7);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-film-segments .wb-tl-film-seg[data-picked]::after {
+  box-shadow: inset 0 0 0 1.5px #22231f, inset 0 0 0 4px #f7c948, inset 0 0 0 5.5px #22231f;
+}
+.wb-tl-film-segments .wb-tl-film-seg[data-match]::after { box-shadow: inset 0 0 0 1.5px var(--mark, #f5b83d); }
+.wb-tl-film-segments .wb-tl-film-seg[data-focus]::after { box-shadow: inset 0 0 0 2px var(--mark, #f5b83d); }
+.wb-tl-film-seg[data-dim]::after { background: rgb(8 9 12 / .5); }
+.wb-tl-film-seg[data-dim] .wb-tl-film-seg-meta { opacity: .45; }
+
+/* 四列题注带：01 片号 · 名称 · 入点 · 时长 */
+.wb-tl-film-seg-meta {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--p-band);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  background: none;
+  text-align: left;
+  pointer-events: none;
+}
+.wb-tl-film-seg-meta::before {
+  content: counter(fmseg, decimal-leading-zero);
+  flex: none;
+  margin: 0 8px 0 0;
+  padding: 0 4px;
+  height: 16px;
+  border-radius: var(--p-r-mark);
+  font: 500 10.5px/16px var(--p-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--tx2);
+  background: color-mix(in srgb, var(--tx) 7%, transparent);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-seg-meta::before {
+  background: transparent;
+  color: #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f;
+}
+.wb-tl-film-seg-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx2);
+  font: 500 12px/16px var(--font-sans);
+  text-shadow: none;
+}
+.wb-tl-film-seg-in {
+  flex: none;
+  margin-left: 8px;
+  font: 400 10.5px/16px var(--p-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--p-meta);
+}
+.wb-tl-film-seg-dur {
+  flex: none;
+  margin-left: 8px;
+  color: var(--tx2);
+  font: 400 10.5px/16px var(--p-mono);
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+.wb-tl-film-seg-in + .wb-tl-film-seg-dur::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--p-meta);
+}
+.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg:not(:last-child) .wb-tl-film-seg-meta {
+  box-shadow: inset -1px 0 0 var(--p-plate-ring);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-seg:not(:last-child) .wb-tl-film-seg-meta {
+  box-shadow: inset -1.5px 0 0 rgb(34 35 31 / .5);
+}
+.wb-tl-film-seg:hover .wb-tl-film-seg-name { color: var(--tx); }
+
+/* 在播镜头：片号反白 + 名称转实墨 + 题注底边进度条 */
+.wb-tl-film-seg[data-live] .wb-tl-film-seg-meta::before {
+  background: var(--p-live);
+  color: var(--p-flag-fg);
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-live] .wb-tl-film-seg-meta::before {
+  background: #f7c948;
+  color: #22231f;
+  box-shadow: inset 0 0 0 1.5px #22231f;
+}
+.wb-tl-film-seg[data-live] .wb-tl-film-seg-name { color: var(--tx); font-weight: 600; }
+.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-live]:not([data-picked]) .wb-tl-film-seg-meta {
+  background:
+    linear-gradient(var(--p-live), var(--p-live)) left bottom / calc(var(--clip-progress, 0) * 100%) 2px no-repeat,
+    linear-gradient(color-mix(in srgb, var(--p-live) 14%, transparent), color-mix(in srgb, var(--p-live) 14%, transparent)) left bottom / 100% 2px no-repeat;
+}
+
+/* 选中镜头：题注格整格反白成导航黑胶囊 */
+.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta {
+  background: var(--fm-nav-active-bg);
+  box-shadow: none;
+  border-radius: 0 0 var(--p-r-mark) var(--p-r-mark);
+}
+.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta :is(.wb-tl-film-seg-name, .wb-tl-film-seg-in, .wb-tl-film-seg-dur),
+.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta::before {
+  color: var(--fm-nav-active-fg);
+}
+.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta::before {
+  background: color-mix(in srgb, var(--fm-nav-active-fg) 16%, transparent);
+  box-shadow: none;
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-meta {
+  background: #22231f;
+}
+.wb-tl-ruler-film[data-segmented] .wb-tl-film-seg[data-picked] .wb-tl-film-seg-in { opacity: .7; }
+.wb-tl:has(.wb-tl-ruler-film:not([data-segmented])) .wb-tl-film-seg-meta { display: none; }
+
+/* 小窗高度档位：保证帧窗可读；过矮时撤掉题注带，帧内右下留时长角标 */
+@container (height < 690px) {
+  #pane-flow .wb-a2 .wb-tl { --wb-tl-film-h: 60px; }
+}
+@container (height < 510px) {
+  #pane-flow .wb-a2 .wb-tl { --wb-tl-film-h: 40px; --p-band: 0px; }
+  #pane-flow .wb-a2 .wb-tl-film-seg-meta { inset: auto 4px 4px auto; height: 16px; padding: 0; }
+  #pane-flow .wb-a2 .wb-tl-film-seg-name,
+  #pane-flow .wb-a2 .wb-tl-film-seg-in { display: none; }
+  #pane-flow .wb-a2 .wb-tl-film-seg-meta::before,
+  #pane-flow .wb-a2 .wb-tl-film-seg-in + .wb-tl-film-seg-dur::before { content: none; }
+  #pane-flow .wb-a2 .wb-tl-film-seg-dur {
+    margin-left: 0;
+    padding: 0 5px;
+    border-radius: var(--p-r-mark);
+    background: var(--fm-caption-shade);
+    color: var(--fm-caption-ink);
+  }
+}
+
+/* ── 5. 轨道通用控件（折叠箭头、槽基础样式、无轨道评论列） ─── */
 .wb-tl-track-fold {
   display: grid;
   place-items: center;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
+  flex: none;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -192,178 +297,38 @@
   cursor: pointer;
   transition: color 120ms ease, background-color 120ms ease;
 }
+.wb-tl-track-fold:hover { color: var(--tx); background: var(--hover); }
+.wb-tl-fold-arrow { transform: rotate(0deg); transition: transform 120ms ease; }
+.wb-tl-fold-arrow.is-expanded { transform: rotate(90deg); }
 
-.wb-tl-track-fold:hover {
-  color: var(--tx);
-  background: var(--hover);
-}
+.wb-tl-lane { position: relative; min-width: 0; }
 
-.wb-tl-fold-arrow {
-  transform: rotate(0deg);
-  transition: transform 120ms ease;
-}
+/* 合起图层轨时加高片带并隐藏下方多轨 */
+.wb-tl[data-reel] { --wb-tl-film-h: clamp(56px, 10cqh, 92px); }
+.wb-tl[data-reel] .wb-tl-rows { display: none; }
 
-.wb-tl-fold-arrow.is-expanded {
-  transform: rotate(90deg);
-}
-
-.wb-tl-track-type-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
-  color: var(--tx3);
-}
-
-.wb-tl-track-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--tx);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-}
-
-.wb-tl-track-code {
-  flex: 0 0 auto;
-  color: var(--tx3);
-  font-size: 10.5px;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  opacity: 0.8;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-}
-
-.wb-tl-lane {
-  position: relative;
-  min-width: 0;
-}
-
-/* 观片时按实际时长铺满整列。展开轨道才给轨头留槽位，标尺、指针和拖选共用同一坐标。 */
-.wb-tl[data-reel] {
-  --wb-tl-gutter: 0px;
-  --wb-tl-film-h: clamp(78px, min(14cqi, 13cqh), 136px);
-  --wb-tl-head-h: 45px;
-}
-.wb-tl[data-reel] :is(.wb-tl-rows, .wb-tl-film-gutter, .wb-tl-ruler-gutter) { display: none; }
-.wb-tl[data-reel] :is(.wb-tl-ruler, .wb-tl-ruler-film > .wb-tl-lane) { grid-column: 2; }
-.wb-tl[data-reel] .wb-tl-ruler-film { padding: 5px 0 3px; }
-.wb-tl[data-reel] .wb-tl-scene {
-  align-items: flex-end; padding: 8px 10px 9px 2px; border-radius: 9px;
-  border-right: 4px solid var(--panel);
-  background: linear-gradient(transparent 32%, rgb(0 0 0 / .82));
-}
-.wb-tl[data-reel] .wb-tl-scene span { align-self: flex-end; font-weight: 550; font-size: 13px; }
-.wb-tl[data-reel] .wb-tl-scene b {
-  position: absolute; top: 9px; left: 10px; font: 550 12px/1 var(--font-mono);
-  padding: 4px 6px; background: rgb(0 0 0 / .56); border-radius: 5px; opacity: 1;
-}
-.wb-tl[data-reel] .wb-tl-scene[aria-current] b { background: var(--acc); color: var(--acc-ink); text-shadow: none; }
-.wb-tl[data-reel] .wb-tl-scene:hover { background-color: rgb(255 255 255 / .08); }
-.wb-tl[data-reel] .wb-tl-scene small { font-size: 11px; font-weight: 450; }
-.wb-tl .wb-tl-head :is(.wb-tl-layers,.wb-use-shot) {
-  color: var(--tx2); padding-inline: 6px; gap: 6px; font-size: 12px; font-weight: 450;
-}
-.wb-tl .wb-tl-head .wb-tl-layers { margin-inline-start: 4px; }
-.wb-tl .wb-tl-head .wb-tl-layers[aria-expanded=true] { color: var(--acc-tx); }
-.wb-tl .wb-tl-head :is(.wb-tl-layers,.wb-use-shot):hover { color: var(--tx); background: var(--hover); }
-.wb-tl .wb-tl-head .wb-tl-search:not(:focus-within, [data-active]) input { flex: none; width: 0; opacity: 0; }
-.wb-tl-head[data-context] :is(.wb-tl-layers, .wb-use-shot),
-.wb-tl-head:has(.wb-tl-search:is(:focus-within,[data-active])) .wb-use-shot { display: none; }
-@container (max-width: 600px) {
-  .wb-tl-head :is(.wb-tl-layers, .wb-use-shot) span { display: none; }
-  .wb-tl-head:has(.wb-tl-search:is(:focus-within,[data-active])) .wb-tl-layers { display: none; }
-}
-@container (max-width: 470px) {
-  .wb-tl-head .wb-use-shot { display: none; }
-  .wb-tl-head .wb-tl-views { gap: 1px; }
-}
-@container (height < 511px) {
-  .fw-tl-slot .wb-tl[data-reel] { --wb-tl-film-h: 60px; --wb-tl-head-h: 36px; }
-}
-
-/* 分镜和时间线使用同一片源与播放头，切换时保留标尺缩放、选区与搜索。 */
-.wb-tl[data-board] > :is(.wb-tl-workspace, .wb-tl-head, .wb-tl-pan) { display: none; }
-.wb-tl-views { display: flex; gap: 12px; flex: none; }
-.wb-tl-views button {
-  position: relative; gap: 5px; padding-inline: 2px; height: 32px;
-  font-size: 13px; font-weight: 500; color: var(--tx3);
-}
-.wb-tl-views button[aria-pressed=true] { color: var(--tx); font-weight: 650; background: transparent; }
-.wb-tl-views button[aria-pressed=true]::after {
-  content: ''; position: absolute; inset: auto 2px 0; height: 2px; border-radius: 2px; background: var(--acc);
-}
-.wb-tl-views button[aria-pressed=false]:hover { color: var(--tx); }
-@container (max-width: 730px) {
-  .wb-tl-head[data-context] .wb-tl-views button { padding-inline: 6px; }
-  .wb-tl-head[data-context] .wb-tl-views button span { display: none; }
-}
-@container (max-width: 485px) {
-  .wb-tl-head .wb-tl-views button { padding-inline: 6px; }
-  .wb-tl-head .wb-tl-views button span { display: none; }
-}
-.wb-board { min-height: 0; overflow: auto; overscroll-behavior: contain; color: var(--tx); }
-.wb-board-head, .wb-board-pages, .wb-board-caption { display: flex; align-items: center; gap: 8px; }
-.wb-board-head { height: 40px; position: sticky; top: 0; z-index: 2; background: var(--panel); }
-.wb-board-head > span, .wb-board-pages { color: var(--tx3); }
-.wb-board-pages { margin-left: auto; font-variant-numeric: tabular-nums; }
-.wb-board-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; padding: 4px 3px 8px; }
-.wb-board-cell { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
-.wb-board-grid .wb-board-image {
-  position: relative; overflow: hidden; aspect-ratio: 16/9; height: auto; width: 100%; padding: 0;
-  border: 0; border-radius: 8px; color: var(--on-media); background: var(--wb-tl-film-bg);
-}
-.wb-board-image canvas { width: 100%; height: 100%; object-fit: contain; }
-.wb-board-image:hover { outline: 2px solid var(--line2); outline-offset: 1px; }
-.wb-board-cell[data-current] .wb-board-image { outline: 2px solid var(--acc); outline-offset: 1px; }
-.wb-board-image .wb-board-number, .wb-board-image .wb-board-length {
-  position: absolute; padding: 1px 5px; line-height: 16px; font-size: 11px; font-variant-numeric: tabular-nums;
-  background: rgb(0 0 0 / .6); border-radius: 4px;
-}
-.wb-board-number { left: 7px; top: 7px; }
-.wb-board-cell[data-current] .wb-board-number { background: var(--acc); color: var(--on-accent); }
-.wb-board-length { right: 7px; bottom: 7px; }
-.wb-board-missing { display: none; }
-.wb-board-grid[data-failed] .wb-board-missing { display: block; position: absolute; }
-.wb-board-caption { justify-content: space-between; gap: 3px; }
-.wb-board-caption > span { min-width: 0; display: grid; }
-.wb-board-caption b { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wb-board-caption small { color: var(--tx3); font-size: 11px; font-variant-numeric: tabular-nums; }
-.wb-board-caption button { font-size: 11px; gap: 4px; padding-inline: 6px; color: var(--tx2); background: var(--panel2); }
-.wb-board-caption button:hover { color: var(--acc-tx); background: var(--sel); }
-@container (max-width: 620px) { .wb-board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (max-width: 730px) {
-  .wb-tl-head[data-context] .wb-tl-head-status { display: none; }
-}
-@container (max-width: 510px) {
-  .wb-tl-track .wb-tl-scene span { margin-left: 4px; }
-  .wb-tl-track .wb-tl-scene[data-narrow] { padding-right: 2px; }
-  .wb-tl-track .wb-tl-scene[data-narrow] b { display: none; }
-}
-
-/* 无主序列时，原话和区间用列表呈现，避免暗示存在可编辑的镜头。 */
+/* 没有轨道清单时，原话和区间用列表呈现 */
 .wb-tl-comments {
-  position: relative; z-index: 7; display: grid; grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
-  align-items: baseline; border-bottom: 1px solid var(--line); background: var(--panel); padding-block: 3px;
+  position: relative;
+  z-index: 7;
+  display: grid;
+  grid-template-columns: var(--wb-tl-gutter) minmax(0, 1fr);
+  align-items: baseline;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  padding-block: 3px;
 }
-.wb-tl-comments > span { display: flex; gap: 6px; align-items: center; padding-left: 4px; font-size: 11.5px; }
-.wb-tl-comments .wb-tl-comment, .wb-board-notes button {
-  width: 100%; justify-content: flex-start; padding-inline: 5px; gap: 7px; color: var(--tx2);
-  font-size: 12px; font-weight: 450; text-align: left;
+.wb-tl-comments > span { display: flex; gap: 6px; align-items: center; padding-left: 4px; font-size: 12px; }
+.wb-tl-comments .wb-tl-comment {
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: 5px;
+  gap: 7px;
+  color: var(--tx2);
+  font-size: 12px;
+  font-weight: 450;
+  text-align: left;
 }
 .wb-tl-comment b { font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 550; color: var(--acc-fg, var(--acc)); }
-.wb-tl-comment span, .wb-board-notes button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-tl-comment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-tl-comment svg { margin-left: auto; }
-.wb-board-notes { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); padding-block: 4px; }
-.wb-board-notes button { height: 30px; padding-inline: 5px; gap: 9px; }
-.wb-board-notes button > :first-child, .wb-board-notes b { color: var(--acc-fg, var(--acc)); }
-.wb-board-notes b { font-size: 11.5px; font-variant-numeric: tabular-nums; font-weight: 550; }
-.wb-board-notes button svg:last-child { margin-left: auto; }

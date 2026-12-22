@@ -52,7 +52,6 @@
 .fx-render-panel h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .fx-render-muted { margin: 0; color: var(--dim, #a3a6ad); }
 .fx-render-current { margin: 0; font-variant-numeric: tabular-nums; word-break: break-all; }
-.fx-render-error { margin: 0; color: #ff8f80; }
 .fx-render-progress { height: 4px; border-radius: 2px; background: var(--line, rgba(255, 255, 255, .12)); overflow: hidden; }
 .fx-render-progress i { display: block; height: 100%; background: var(--acc, #7c8cff); transition: width .4s ease; }
 .fx-render-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

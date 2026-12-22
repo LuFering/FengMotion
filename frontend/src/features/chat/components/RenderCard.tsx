@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useId, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { Button } from '@/shared/ui/button'
@@ -214,7 +215,7 @@ function DraftDelivery({ projectId, onOpenWorkbench, kept = false, variant = 'fu
         {onOpenWorkbench ? <Button size="xs" variant="ghost" className="rc-inline-btn" onClick={onOpenWorkbench}>在工作台查看</Button> : null}
       </span>
     </div>
-    {error ? <p className="rc-delivery-error" role="alert">{error}</p> : null}
+    {error ? <NoticeBanner tone="error" title={error} /> : null}
   </section>
 }
 

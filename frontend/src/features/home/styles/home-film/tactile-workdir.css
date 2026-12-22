@@ -46,6 +46,10 @@ html[data-theme="tactile"] .hf-harness {
   color: var(--hf-tx);
   box-shadow: 0 2px 0 var(--hf-line2);
 }
+html[data-theme="tactile"] .hf-harness[data-off] { --fm-signal: var(--acc-fg, var(--acc)); }
+html[data-theme="tactile"] .hf-harness[data-off]:is(:hover, [aria-expanded="true"]) { background: var(--soft); }
+html[data-theme="tactile"] .hf-harness:active { transform: translateY(2px); box-shadow: none; }
+html[data-theme="tactile"] .hf-harness-seg:not([data-off], [data-checking]) i { background: var(--acc-fg, var(--acc)); box-shadow: none; }
 html[data-theme="tactile"] .hf-harness-pop {
   border: 2px solid var(--hf-line2);
   background: var(--hf-panel-solid);

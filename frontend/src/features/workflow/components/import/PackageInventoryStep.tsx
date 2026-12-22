@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { SkillPackage, WorkflowPreset } from '@/api/skillPresets'
@@ -64,7 +65,8 @@ export function PackageInventoryStep(props: {
       <section className="gi-section">
         <h4>{single ? '从 Skill 创建工作流' : '选择 Skill 创建工作流'}</h4>
         {report.skills.length === 0 && <p className="gi-muted">这个包里没有 SKILL.md，不能创建工作流。</p>}
-        {skillListError && <div className="gi-alert" data-tone="bad" role="alert"><p>技能清单暂时读不到，不能创建工作流。</p><button type="button" className="wf-secondary sm" onClick={onRetrySkills}>重试读取</button></div>}
+        {skillListError && <NoticeBanner tone="error" title="技能清单暂时读不到，不能创建工作流。"
+          action={{ label: '重试读取', onClick: onRetrySkills }} />}
         <ul className="gi-skills">
           {report.skills.map((s) => {
             const existing = presets.filter((p) => p.skillPath === s.path)
@@ -133,12 +135,10 @@ export function PackageInventoryStep(props: {
                 )}
 
                 {failed && (
-                  <div className="gi-alert" data-tone="bad" role="alert">
-                    <b>{failed.problems.length ? '模型给出的预设没有通过校验，没有保存' : failed.message}</b>
-                    {failed.problems.length > 0 && (
+                  <NoticeBanner tone="error" title={failed.problems.length ? '模型给出的预设没有通过校验，没有保存' : failed.message}
+                    body={failed.problems.length > 0 && (
                       <ul>{groupProblems(failed.problems).map((p, i) => <li key={i}>{problemLabel(p) && <em>{problemLabel(p)}：</em>}{p.message}</li>)}</ul>
-                    )}
-                  </div>
+                    )} />
                 )}
               </li>
             )

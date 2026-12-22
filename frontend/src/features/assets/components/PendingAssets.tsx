@@ -8,6 +8,7 @@
  * 素材库的导入监听，这里如果也接受，同一个动作会既导入又加入待发送 —— 所以
  * isAssetDrag() 只认 PENDING_DRAG_TYPE，其余一律不接管、不 preventDefault。
  */
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -21,6 +22,7 @@ import {
 import type { DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 
@@ -116,11 +118,12 @@ export function restorePendingFocus(target: HTMLElement | null): boolean {
 }
 
 export function PendingAssetsButton({
-  onOpen, onAdd, toast,
+  onOpen, onAdd, toast, collapsed = false,
 }: {
   onOpen: () => void
   onAdd: (ids: string[]) => number
   toast: (text: string) => void
+  collapsed?: boolean
 }) {
   const { items } = usePendingAssets()
   const ref = useRef<HTMLButtonElement | null>(null)
@@ -163,6 +166,7 @@ export function PendingAssetsButton({
   }, [onWindowDrag])
 
   return (
+    <HintTooltip enabled={collapsed} label="待发送" meta={items.length > 0 ? items.length : undefined}>
     <Button variant="ghost"
       ref={ref}
       type="button"
@@ -171,7 +175,6 @@ export function PendingAssetsButton({
       data-over={over || undefined}
       data-empty={items.length === 0 || undefined}
       aria-label={items.length > 0 ? `待发送，${items.length} 个素材` : '待发送，暂无素材'}
-      title="待发送素材"
       onClick={() => { rememberPendingTrigger(ref.current); onOpen() }}
       onDragEnter={(e) => {
         if (!isAssetDrag(e.dataTransfer)) return
@@ -219,6 +222,7 @@ export function PendingAssetsButton({
         <span className="hm-pending-hint" style={{ left: hintAt.left, top: hintAt.top }}>松手放入</span>
       )}
     </Button>
+    </HintTooltip>
   )
 }
 
@@ -344,7 +348,8 @@ export function PendingAssetsDrawer({
           </div>
           <Button variant="ghost" type="button" className="fmp-x" aria-label="关闭" onClick={onClose}><UiIcon icon={SemIcons.close} size="md" /></Button>
         </header>
-        {saveFailed && <p className="fmp-save-warning" role="alert">仅当前页面保留，保存尚未完成。<Button variant="ghost" type="button" onClick={retrySave}>重试保存</Button></p>}
+        {saveFailed && <NoticeBanner className="fmp-save-warning" tone="warn" title="待发送素材尚未保存"
+          body="更改仅保留在当前页面。" action={{ label: '重试保存', onClick: retrySave }} />}
 
         {loading && items.length > 0 ? <LoadingState variant="list-row" rows={3} label="正在读取待发送素材" />
           : loadError ? <ErrorState title="暂时读不到待发送素材" body="清单已保留，恢复连接后重新读取。" onRetry={() => setLoadAttempt(n => n + 1)} />

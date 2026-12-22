@@ -19,10 +19,23 @@
   width: 6px; height: 6px; border-radius: 50%; background: #3fb96f;
   box-shadow: 0 0 0 2.5px rgba(63, 185, 111, .16);
 }
-.hf-harness-seg[data-off] i {
-  background: #d08a2c;
-  box-shadow: 0 0 0 2.5px rgba(208, 138, 44, .16);
+.hf-harness[data-off] {
+  --fm-signal: var(--warn);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--fm-signal) 4%, var(--surf));
+  color: var(--dim);
 }
+.hf-harness[data-tone="error"] { --fm-signal: var(--bad); }
+.hf-harness[data-off]:is(:hover, [aria-expanded="true"]) {
+  background: var(--hole);
+  border-color: var(--line2);
+}
+.hf-harness-seg[data-off] i {
+  flex: none;
+  background: var(--fm-signal);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fm-signal) 12%, transparent);
+}
+.hf-harness-seg[data-off] { color: inherit; }
 .hf-harness-seg[data-checking] i {
   background: var(--hf-tx3);
   box-shadow: none;
@@ -40,8 +53,8 @@
   -webkit-mask-position: center; mask-position: center;
   -webkit-mask-size: contain; mask-size: contain;
 }
-.hf-harness[data-off] .hf-harness-mark { background-color: #b97f2a; opacity: .82; }
-.hf-harness-off { color: #b97f2a; font-weight: 550; }
+.hf-harness[data-off] .hf-harness-mark { background-color: currentColor; }
+.hf-harness-off { font-weight: 550; }
 .hf-harness-checking { color: var(--hf-tx2); font-weight: 500; }
 .hf-harness-model { font: 500 12px var(--hf-sans); color: var(--hf-tx); white-space: nowrap; min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .hf-harness .hf-chev { width: 12px; height: 12px; flex: 0 0 12px; fill: none; stroke: currentColor; stroke-width: 2; opacity: .55; transition: transform .16s ease; }
@@ -248,10 +261,6 @@
   font: 11.5px/1.4 var(--hf-sans);
 }
 .hf-hint-dot { opacity: .45; }
-.hf-hint-warn-dot {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: currentColor; flex: 0 0 auto;
-}
 .hf-sample-hint kbd {
   display: inline-flex;
   align-items: center;
@@ -263,11 +272,11 @@
   color: var(--hf-tx2);
   font: 500 10.5px/1.35 var(--hf-sans);
 }
-.hf-sample-hint:not([data-off]) {
+.hf-sample-hint {
   color: var(--hf-tx3);
   opacity: 0;
   transition: opacity 160ms ease;
 }
 /* 仍只在聚焦或空输入时出现；出现时不再额外压透明度，tx3 本身已是弱化色 */
-.hf-sample-hint:not([data-off])[data-empty],
-.hf-sample:focus-within .hf-sample-hint:not([data-off]) { opacity: 1; }
+.hf-sample-hint[data-empty],
+.hf-sample:focus-within .hf-sample-hint { opacity: 1; }

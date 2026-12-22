@@ -51,7 +51,7 @@
 #pane-flow .wb-a2.wb-studio .wb-rec-play { margin-left: auto; }
 #pane-flow .wb-a2.wb-studio .wb-rec-detail { margin: 2px 0 0; font-size: 11px; line-height: 16px; color: var(--bad); }
 .wb-rec-empty { margin: 0; padding: 20px 4px; font-size: 13px; color: var(--tx3, var(--muted-foreground)); }
-.wb-rec-error { margin: 0 0 8px; font-size: 12px; color: var(--bad, var(--destructive)); }
+.wb-rec-error { margin-bottom: 8px; }
 #pane-flow .wb-a2 .wb-chat-empty { padding: 12px 4px; color: var(--tx); text-align: left; }
 #pane-flow .wb-a2 .wb-chat-empty strong { font-size: 18px; font-weight: 600; }
 #pane-flow .wb-a2 .wb-chat-empty p { margin: 8px 0 16px; max-width: 27em; font-size: 13px; line-height: 1.8; color: var(--tx2); }
@@ -109,9 +109,21 @@
 }
 #pane-flow .wb-a2 .wb-thread-col .wb-user-turn > .cm-user-wrap { margin-top: 0; width: 100%; }
 #pane-flow .wb-a2 .wb-thread-col .cm-user {
-  max-width: 90%; padding: 10px 13px; border-radius: 12px 12px 4px 12px;
-  background: var(--panel2);
-  box-shadow: none; font-size: 13px; line-height: 1.65;
+  max-width: 90%; padding: 10px 13px; border-radius: 14px 14px 4px 14px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .035);
+  font-size: 13px; line-height: 1.65;
+}
+html[data-theme='dark'] #pane-flow .wb-a2 .wb-thread-col .cm-user {
+  background: #1a1b20;
+  border-color: rgba(255, 255, 255, .07);
+  box-shadow: none;
+}
+html[data-theme='tactile'] #pane-flow .wb-a2 .wb-thread-col .cm-user {
+  background: var(--raised);
+  border-color: rgba(34, 35, 31, .20);
+  box-shadow: 1.5px 1.5px 0 rgba(34, 35, 31, .16);
 }
 #pane-flow .wb-a2 .wb-thread-col .cm-user .wb-ref-chip {
   display: inline-flex; align-items: center; gap: 5px; height: 20px; margin: 0 6px 0 0; padding: 0 7px;
@@ -222,3 +234,11 @@
   color: var(--acc-tx); font-size: 12px; font-weight: 500; padding-inline: 6px; gap: 4px;
 }
 .wb-message-range .wb-message-use:hover { background: var(--sel); }
+
+@container (max-width: 245px) {
+  .wb-range-summary { gap: 2px; }
+  .wb-range-summary .wb-message-strip { gap: 6px; }
+  .wb-range-summary .wb-message-samples { width: 42px; height: 28px; }
+  .wb-range-summary .wb-message-caption { font-size: 10.5px; }
+  .wb-range-summary .wb-message-use { padding: 0; }
+}

@@ -357,7 +357,7 @@ function AppContent() {
     const apply = () => {
       if (document.body.classList.contains('wb-fullscreen-active')) return
       if (mq.matches) { document.body.classList.add('hm-nav-hidden'); return }
-      let saved = false
+      let saved = inWorkbench
       try {
         const value = localStorage.getItem(navPreference)
         if (value !== null) saved = value === '1'
@@ -616,7 +616,7 @@ function AppContent() {
   }, [chat.messages, tasks.records, projects.list, openProject, current?.name])
 
   return (
-    <TooltipProvider delayDuration={300}>
+    <TooltipProvider delayDuration={180} skipDelayDuration={260}>
       <AppShell view={view as ViewId} onNavigate={go}
                 onOpenLibrary={() => go(lastLibraryView)}
                 wallpaper={activeWallpaper}
@@ -694,6 +694,7 @@ function AppContent() {
           <div id="pane-conversation" className="hm-main">
             <div className="hm-content" data-view="projects">
               <ProjectsHome
+                currentProjectId={openProject}
                 projects={projects.list}
                 loading={projects.loading}
                 error={projects.error}

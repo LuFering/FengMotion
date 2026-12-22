@@ -87,26 +87,7 @@
 #pane-flow .lve[data-stale] .lve-bar > .lve-btn:not(.lve-x) { pointer-events: none; opacity: .55; }
 
 /* 写回失败：贴在工具条旁的一行 */
-#pane-flow .lve-msg {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  max-width: 360px;
-  padding: 6px 6px 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line2));
-  border-radius: 9px;
-  background: var(--panel);
-  box-shadow: var(--shadow-mid);
-  color: var(--tx);
-  font-size: 11.5px;
-  line-height: 16px;
-}
-#pane-flow .lve-msg button {
-  display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
-  border: 0; border-radius: 6px; background: transparent; color: var(--tx3); cursor: pointer;
-}
-#pane-flow .lve-msg button:hover { background: var(--hover); color: var(--tx); }
+#pane-flow .lve-msg { align-self: flex-start; max-width: min(360px, 100%); }
 
 /* ── 第二级：抽屉 ── */
 #pane-flow .lve-drawer {
@@ -439,8 +420,7 @@
 
 /* 触感主题：Warm Folio 柔纸浮层阴影 */
 html[data-theme="tactile"] #pane-flow .lve-bar,
-html[data-theme="tactile"] #pane-flow .lve-drawer,
-html[data-theme="tactile"] #pane-flow .lve-msg { border: 1px solid var(--line2); box-shadow: var(--fm-shadow-float); backdrop-filter: none; }
+html[data-theme="tactile"] #pane-flow .lve-drawer { border: 1px solid var(--line2); box-shadow: var(--fm-shadow-float); backdrop-filter: none; }
 
 @media (prefers-reduced-motion: reduce) {
   #pane-flow .lve,

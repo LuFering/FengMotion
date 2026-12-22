@@ -60,6 +60,17 @@ test('anchoredViewStart：缩放时保持锚点（播放头或光标）在屏幕
   assert.equal(display.anchoredViewStart(0, 30, { time: 5, ratio: 0.5 }), 0)
 })
 
+test('聚焦保留片段两侧的画面，边界与最大倍率限制不会越出整片', () => {
+  const focus = (start, duration) => display.focusWindow({ start, duration }, 10, 8, 30)
+  assert.equal(focus(0, 10), null)
+  assert.equal(focus(0, 0), null)
+  assert.deepEqual(focus(0, 0.1), { start: 0, zoom: 8 })
+  assert.deepEqual(focus(9.9, 0.1), { start: 8.75, zoom: 8 })
+  const center = focus(4, 2)
+  assert.equal(center.start + 5 / center.zoom, 5)
+  assert.ok(center.start < 4 && center.start + 10 / center.zoom > 6)
+})
+
 test('filmstripSampleCount：按槽宽分档偶数量化，避免像素微变反复重绘', () => {
   assert.equal(display.filmstripSampleCount(0), 10)
   assert.equal(display.filmstripSampleCount(320), 6)
@@ -94,7 +105,8 @@ test('双栏对齐契约：标尺、片带、轨道覆层、悬停预览与平�
   assert.match(navCss, /\.wb-tl-pan[\s\S]*?margin:\s*4px\s+0\s+0\s+var\(--wb-tl-gutter\)/)
   assert.match(hoverTsx, /--wb-tl-gutter/)
   assert.match(rulerTsx, /onDoubleClick=[\s\S]*?onResetZoom/)
-  assert.match(rulerTsx, /wb-tl-ruler-span/)
+  assert.match(rulerTsx, /wb-tl-ruler-io/)
+  assert.match(rulerTsx, /wb-tl-playhead-flag/)
 })
 
 test('对话标记只取同项目同场景版本的引用和最近已结束回复的有效区间', async () => {
@@ -116,7 +128,7 @@ test('对话标记只取同项目同场景版本的引用和最近已结束回�
   assert.deepEqual(reviewCues(messages, 'p', 2, 0), [])
 })
 
-test('独立意见行按真实区间裁剪，不为播放头移动锚点，重叠显示最新回合', async () => {
+test('片带意见标记按真实区间裁剪，不为播放头移动锚点，重叠显示最新回合', async () => {
   const { visibleCues } = await server.ssrLoadModule('/src/features/workbench/model/reviewCues.ts')
   const cues = [{ time: 2, end: 4.5, round: 2 }, { time: 4.5, boundary: true, round: 2 }, { time: 3, round: 1 }]
   const view = (width, pct) => visibleCues(cues, width, pct).map(c => [c.time, c.left, c.width])
@@ -127,18 +139,49 @@ test('独立意见行按真实区间裁剪，不为播放头移动锚点，重�
   assert.equal(visibleCues([{time: 10, round: 1}], 400, t => t * 10)[0].left, 376)
 })
 
-test('分镜意见按区间相交归属，跨镜头可回看，边界、越界区间不产生额外回复', async () => {
-  const { reviewCues, commentsInView, pageComments } = await server.ssrLoadModule('/src/features/workbench/model/reviewCues.ts')
+test('意见按区间相交归属，跨区可回看，边界、越界区间不产生额外回复', async () => {
+  const { reviewCues, commentsInView } = await server.ssrLoadModule('/src/features/workbench/model/reviewCues.ts')
   const source = { origin: 'scene', projectId: 'p', revision: 1 }
   const references = [[1, 4], [5, 12], [7, 6], [8, undefined]].map(([timeSeconds, endTimeSeconds]) => ({ kind: 'preview', source, timeSeconds, endTimeSeconds }))
-  const cues = reviewCues([{ id: 'q', role: 'user', text: '镜头切换', references }], 'p', 1, 10)
+  const cues = reviewCues([{ id: 'q', role: 'user', text: '这一段切换', references }], 'p', 1, 10)
   assert.deepEqual(cues.map(c => c.time), [1, 4, 8])
   assert.deepEqual(commentsInView(cues, 0, 2).map(c => c.time), [1])
   assert.deepEqual(commentsInView(cues, 2, 4).map(c => c.time), [1])
   assert.deepEqual(commentsInView(cues, 4, 8), [])
-  const clips = [0, 2, 4, 6].map(start => ({ start, duration: 2 }))
-  assert.deepEqual(pageComments(cues, clips, 0).map(note => note.label), ['01–02'])
-  assert.deepEqual(pageComments(cues, clips.slice(1), 1).map(note => [note.label, note.time]), [['02', 2]])
-  assert.deepEqual(pageComments(cues, [], 4), [])
   assert.deepEqual(commentsInView(cues, 8, 10).map(c => c.time), [8])
+})
+
+
+test('片带按可见区间取帧，放大、平移时预取整格且不越过片头片尾', () => {
+  const sample = display.filmstripWindow
+  assert.deepEqual(sample(0, 80, 80, 8), { start: 0, end: 80, count: 8 })
+  assert.deepEqual(sample(12, 20, 80, 8), { start: 11, end: 21, count: 10 })
+  assert.deepEqual(sample(0.2, 2.2, 80, 8), { start: 0.2, end: 2.45, count: 9 })
+  assert.deepEqual(sample(72, 80, 80, 8), { start: 71, end: 80, count: 9 })
+})
+
+test('片带在当前工程的切点处分格，局部缩放只取视窗内的画面', () => {
+  const sequence = { clips: [0, 1.5, 3.75, 4, 8].map(start => ({ start })) }
+  const cells = display.filmstripCells(2, 7, 6, sequence)
+  let left = 2
+  for (const { at, weight } of cells) {
+    assert.ok(weight > 0)
+    assert.ok(Math.abs(at - (left + weight / 2)) < 1e-8)
+    for (const cut of [3.75, 4]) assert.ok(left >= cut || left + weight <= cut)
+    left += weight
+  }
+  assert.equal(left, 7)
+  assert.ok(cells.some(({ at }) => at === 3.875))
+})
+
+test('密集切点限制解码量，无主序列时均匀取帧，无效区间不取帧', () => {
+  for (const count of [11, 12, 250]) {
+    const clips = Array.from({ length: count }, (_, i) => ({ start: (i + 1) / 100 }))
+    const cells = display.filmstripCells(0, 30, 6, { clips })
+    assert.ok(cells.length <= 12)
+    assert.ok(Math.abs(cells.reduce((sum, c) => sum + c.weight, 0) - 30) < 1e-8)
+  }
+  assert.deepEqual(display.filmstripCells(1, 5, 2), [{ at: 2, weight: 2 }, { at: 4, weight: 2 }])
+  assert.deepEqual(display.filmstripCells(2, 2, 6), [])
+  assert.deepEqual(display.filmstripCells(0, 10, 0), [])
 })

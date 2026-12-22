@@ -1,3 +1,4 @@
+import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { useEffect, useRef, useState } from 'react'
 import { Player, type PlayerRef } from '@remotion/player'
 import { SceneComposition } from './SceneComposition'
@@ -94,8 +95,8 @@ export function NativeScenePreview({
   return (
     <div ref={host} className="se-native-host">
       {error ? (
-        <div className="se-message" role="alert">
-          {error}
+        <div className="se-message">
+          <ErrorState title="场景预览加载失败" body={error} />
         </div>
       ) : (
         resolved && (

@@ -33,7 +33,7 @@ test('按需加载包装：错误边界包住 Suspense，重试换新的 lazy �
   assert.match(code, /const loadWorkspace = \(\) => lazy\(/, 'lazy 需由工厂函数生成')
   assert.match(code, /setWorkspace\(loadWorkspace\)[\s\S]*?reset\(\)/, '重试须先换 lazy 实例再 reset')
   assert.match(code, /场景编辑器没能加载/)
-  assert.match(code, /onClick=\{props\.onClose\}[\s\S]*?返回工作台/)
+  assert.match(code, /secondary=\{\{ label: '返回工作台', onClick: props\.onClose \}\}/)
 })
 
 test('返回工作台：先等本机服务写入落定，失败交给离开拦截', () => {

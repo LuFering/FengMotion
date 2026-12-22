@@ -33,8 +33,17 @@
   color: var(--hf-accent);
   font: 500 13px var(--hf-sans);
 }
-.hf-entry-status,.hf-entry-error { margin:10px 0 0; font-size:12px; line-height:1.6; color:var(--hf-tx2); }
-.hf-entry-error { color:var(--bad,#ba3b4b); }
+.hf-entry-status { margin:10px 0 0; font-size:12px; line-height:1.6; color:var(--hf-tx2); }
+.hf-entry-error, .hf-entry-blocked {
+  position: relative;
+  display: flex;
+  width: fit-content;
+  margin: 12px auto 0;
+  padding: 5px 12px;
+  border-radius: 16px;
+  font-weight: 400;
+  text-align: left;
+}
 html[data-theme="light"] .hf-brandstart { color: #52525B; }
 html[data-theme="tactile"] .hf-brandstart { color: #7A5B00; }
 @media (max-width: 1400px) {

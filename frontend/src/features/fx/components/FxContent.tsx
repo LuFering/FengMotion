@@ -1,5 +1,6 @@
 import type * as React from 'react'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
+import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { originalSceneLoader } from '@/features/fx/components/fxOriginalRegistry'
 import { setAssetDragData } from '@/features/assets/hooks/usePendingAssets'
@@ -272,12 +273,8 @@ export function FxContent({ activeCount, addFxToPending, catalogError, onRetryCa
            还没读到时显示「空的」会让用户以为库是空的。 */
         <div className="fx-loading"><LoadingState rows={10} /></div>
       ) : catalogError ? (
-        <EmptyState
-          icon="alert-triangle"
-          title="特效库暂时无法读取"
-          body="请确认本地服务可用后重试，你的收藏与筛选不会被清除。"
-          action={onRetryCatalog ? { label: '重新读取', onClick: onRetryCatalog } : undefined}
-        />
+        <ErrorState title="特效库暂时无法读取" body={catalogError}
+          retryLabel="重新读取" onRetry={onRetryCatalog} />
       ) : visible.length === 0 ? (
         scope === 'favorites' && !query && activeCount === 0 ? (
           <EmptyState

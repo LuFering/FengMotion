@@ -35,8 +35,8 @@ html[data-theme="light"] .hf-page {
   --hf-bg: var(--fm-island, #FFFFFF);
   --hf-fg: #141416;
   --hf-sub: #52525B;
-  --hf-accent: #18181B;
-  --hf-seal: #71717A;
+  --hf-accent: #3B8CF8;
+  --hf-seal: #5B89D6;
   --hf-panel: #FFFFFF;
   --hf-panel-solid: #FFFFFF;
   --hf-panel2: #F4F4F5;
@@ -55,11 +55,6 @@ html[data-theme="light"] .hf-page {
   --hf-shadow: 0 12px 32px rgba(0, 0, 0, .055), 0 2px 8px rgba(0, 0, 0, .035);
   --hf-shadow-focus: 0 18px 42px rgba(0, 0, 0, .085), 0 4px 12px rgba(0, 0, 0, .05);
 }
-/* 浅色模式压制轮转内联彩色，保持纯中性极简排版与石墨手绘线 */
-html[data-theme="light"] .hf-page .hf-stage .hf-kw { color: #18181B; }
-html[data-theme="light"] .hf-page .hf-stage .hf-ink path { stroke: #3F3F46; }
-html[data-theme="light"] .hf-page .hf-stage .hf-seal,
-html[data-theme="light"] .hf-page .hf-stage .hf-seal text { color: #71717A; fill: #71717A; }
 
 html[data-theme="tactile"] .hf-page {
   --hf-bg: var(--fm-island, #f3efe4);
@@ -84,8 +79,3 @@ html[data-theme="tactile"] .hf-page {
   --hf-shadow: 4px 4px 0 #22231f;
   --hf-shadow-focus: 4px 4px 0 #22231f, 0 0 0 3px rgba(247, 201, 72, .35);
 }
-/* 纸感模式压制轮转内联亮蓝/青绿/橙色，统一为 v0.2.0 深金墨笔触与印章 */
-html[data-theme="tactile"] .hf-page .hf-stage .hf-kw { color: #8A5A00; }
-html[data-theme="tactile"] .hf-page .hf-stage .hf-ink path { stroke: #B7791F; }
-html[data-theme="tactile"] .hf-page .hf-stage .hf-seal,
-html[data-theme="tactile"] .hf-page .hf-stage .hf-seal text { color: #7A5B00; fill: #7A5B00; }

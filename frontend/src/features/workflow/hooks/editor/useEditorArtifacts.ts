@@ -1,4 +1,5 @@
 import type * as React from 'react'
+import { toast } from '@/shared/lib/toast'
 import { readJson, FX_OUTBOX_KEY, REF_CONSUMED_KEY, type FxIntent } from '@/features/workflow/model/editorStorage'
 import { pfDefaultParams } from '@/features/workflow/model/workflowTemplates'
 import { REFERENCE_SEGMENTS, REFERENCE_VIDEOS } from '@/features/reference/model/referenceLibrary'
@@ -100,7 +101,8 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, 
       link.download = a.demo ? (a.filename.endsWith('.json') ? a.filename : `${a.filename}.json`) : a.filename
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 30000)
-      setRunNotice(media ? '已获取产物，已发起下载。' : '已发起记录下载。')
+      setRunNotice('')
+      toast(media ? '已获取产物，已发起下载。' : '已发起记录下载。')
     } catch (error) { setRunNotice(error instanceof Error ? error.message : '下载失败，请重试。') }
     finally { setDownloading(false) }
   }

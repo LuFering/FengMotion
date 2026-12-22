@@ -8,6 +8,7 @@
  *
  * 打开面板、编辑、保存都不会启动模型、脚本或渲染。
  */
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
@@ -220,11 +221,8 @@ export function SkillIntegrationPanel(props: PanelProps) {
       {load.phase === 'loading' && <p className="sip-muted">正在读取接入说明…</p>}
 
       {load.phase === 'error' && (
-        <div className="sip-alert" data-tone="bad" role="alert">
-          <b>读不到接入说明</b>
-          <p>{load.message}</p>
-          <Button variant="outline" size="sm" onClick={() => void read()}>重新读取</Button>
-        </div>
+        <NoticeBanner tone="error" title="读不到接入说明" body={load.message}
+          action={{ label: '重新读取', onClick: () => void read() }} />
       )}
 
       {load.phase === 'ready' && (
@@ -232,17 +230,12 @@ export function SkillIntegrationPanel(props: PanelProps) {
           <StatusBar fact={load.fact} dirty={dirty} />
 
           {stale && (
-            <div className="sip-alert" data-tone="warn" role="alert">
-              <b>版本不一致</b>
-              <p>{actionError}</p>
-              <div className="sip-actions">
-                <Button variant="outline" size="sm" onClick={() => void read()}>重新读取（放弃我的改动）</Button>
-                <Button variant="ghost" size="sm" onClick={() => { setStale(false); setActionError(null) }}>保留我的改动</Button>
-              </div>
-            </div>
+            <NoticeBanner tone="warn" title="版本不一致" body={actionError}
+              secondary={{ label: '重新读取（放弃我的改动）', onClick: () => void read() }}
+              action={{ label: '保留我的改动', onClick: () => { setStale(false); setActionError(null) } }} />
           )}
 
-          {!stale && actionError && <div className="sip-alert" data-tone="bad" role="alert"><p>{actionError}</p></div>}
+          {!stale && actionError && <NoticeBanner tone="error" title={actionError} />}
           {notice && <p className="sip-notice" role="status">{notice}</p>}
 
           <div className="sip-grid">

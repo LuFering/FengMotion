@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -128,14 +129,8 @@ function Popover({ inspector, target, anchor, fps }: { inspector: ElementInspect
           <p className="el-insp-note">{inspector.editBlocked}</p>
         )}
         {inspector.failure && (
-          <p className="el-insp-fail" role="alert">
-            <span>{inspector.failure.text}</span>
-            {inspector.failure.reload && (
-              <button type="button" className="el-mini-btn" onClick={inspector.reload}>
-                <UiIcon icon={SemIcons.refresh} size="xs" />重新读取
-              </button>
-            )}
-          </p>
+          <NoticeBanner tone="error" title={inspector.failure.text}
+            action={inspector.failure.reload ? { label: '重新读取', icon: 'refresh', onClick: inspector.reload } : undefined} />
         )}
 
         {target.kind === 'element' && (

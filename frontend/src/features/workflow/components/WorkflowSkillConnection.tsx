@@ -1,3 +1,4 @@
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { getSkillIntegration, getSkillIntegrationRevision, getProjectSkillIntegration, checkProjectSkillIntegration, type ProjectSkillIntegration, type SkillIntegration } from '@/api/skillIntegrations'
@@ -39,7 +40,7 @@ export function WorkflowSkillConnection({ workflow }: { workflow: WorkflowDef })
     <details>
       <summary>技能制作步骤 <span>{fact?.spec.steps.length ?? '…'} 项{workflow.sourceIntegrationRevision?` · 接入说明 v${workflow.sourceIntegrationRevision}`:' · 尚未固定接入说明'}</span></summary>
       <p>原始技能完整保留。主流程按这些步骤推进，组件、动画和风格仍可在制作中检索使用。</p>
-      {error?<p role="alert">{error}<Button variant="ghost" size="sm" onClick={()=>setTick(t=>t+1)}>重新读取</Button></p>:fact?<ol>
+      {error?<NoticeBanner tone="error" title={error} action={{ label: '重新读取', onClick: () => setTick(t => t + 1) }} />:fact?<ol>
         {fact.spec.steps.map(step=><li key={step.id}><strong>{step.title}</strong>{step.checkpoint&&<span> · 等你确认</span>}<p>{step.instruction}</p><small>原文：{step.sourceRef}</small></li>)}
       </ol>:<p role="status">正在读取…</p>}
       {fact&&<p>{fact.executionReady?'基础运行条件已核对；按需使用的分支和实际作品仍需验证。':'接入说明尚待核对，不能据此认定完整可用。'} 修改说明后需重新应用到项目才生效。</p>}
