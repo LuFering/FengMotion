@@ -134,7 +134,8 @@ public class AssetController {
     @GetMapping("/facets")
     public FacetsResponse facets() {
         AssetCounts counts = assets.counts();
-        return new FacetsResponse(counts.total(), counts.mediaTypes(), counts.sourceTypes(),
+        return new FacetsResponse(counts.total(), counts.originalFiles(), counts.originalBytes(),
+                counts.mediaTypes(), counts.sourceTypes(),
                 counts.reviewStatus(), counts.availability(), counts.licenseStatus(),
                 counts.projects(), counts.unassigned());
     }
@@ -346,6 +347,8 @@ public class AssetController {
      */
     public record FacetsResponse(
             int total,
+            int originalFiles,
+            long originalBytes,
             java.util.Map<String, Integer> mediaTypes,
             java.util.Map<String, Integer> sourceTypes,
             java.util.Map<String, Integer> reviewStatus,

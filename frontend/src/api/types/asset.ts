@@ -55,6 +55,9 @@ export interface Asset {
  */
 export interface AssetFacets {
   total: number
+  /** 原文件按存储路径去重，不含缩略图与缓存。旧服务未提供这两个字段。 */
+  originalFiles?: number
+  originalBytes?: number
   mediaTypes: Record<string, number>
   sourceTypes: Record<string, number>
   reviewStatus: Record<string, number>

@@ -26,8 +26,9 @@ public class AssetCountsReader {
     }
 
     public AssetCounts read() {
+        var totals = mapper.storageTotals();
         return new AssetCounts(
-                mapper.countAll(),
+                totals.total(), totals.originalFiles(), totals.originalBytes(),
                 fill(AssetStates.MediaType.values(), mapper.countByMediaType(), AssetStates.MediaType::wire),
                 fill(AssetStates.SourceType.values(), mapper.countBySourceType(), AssetStates.SourceType::wire),
                 fill(AssetStates.ReviewStatus.values(), mapper.countByReviewStatus(), AssetStates.ReviewStatus::wire),

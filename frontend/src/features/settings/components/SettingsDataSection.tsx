@@ -21,27 +21,28 @@ export interface SettingsDataSectionProps {
   settings: Settings
 }
 
-/* 字段缺失（旧后端 / 异常响应）时显示「—」，不把 undefined 漏到界面上 */
-function statsText(stats: { count: number; bytes: number }) {
-  const count = Number.isFinite(stats.count) ? `${stats.count} 项` : '— 项'
-  const bytes = Number.isFinite(stats.bytes) ? formatBytes(stats.bytes) : '—'
-  return `${count} · ${bytes}`
+type AssetStats = Awaited<ReturnType<typeof assetStats>>
+
+function storageHint(stats: AssetStats | null) {
+  if (!stats) return undefined
+  if (stats.files === null) return '当前服务未提供原文件大小'
+  return '原文件 ' + stats.files + ' 个 · 共享文件只计一次，不含缩略图和缓存'
 }
 
 /** 设置页的数据分区：本机占用，设置的导出与导入，清除对话偏好、清空浏览器旧素材索引和恢复默认设置。 */
 export function SettingsDataSection({ confirmWipe, notice, onChange, onThemeChange, onWipeLibrary, setConfirmWipe, setNotice, setPrefs, settings }: SettingsDataSectionProps) {
   // 仅本分区需要素材统计。卸载后忽略迟到的结果，切回时重新读取。
   const [attempt, setAttempt] = useState(0)
-  const [stats, setStats] = useState<Awaited<ReturnType<typeof assetStats>> | null>(null)
+  const [stats, setStats] = useState<AssetStats | null>(null)
   const [statsFailed, setStatsFailed] = useState(false)
   useEffect(() => {
-    let active = true
-    void assetStats().then((result) => {
-      if (active) setStats(result)
+    const controller = new AbortController()
+    void assetStats(controller.signal).then((result) => {
+      if (!controller.signal.aborted) setStats(result)
     }).catch(() => {
-      if (active) setStatsFailed(true)
+      if (!controller.signal.aborted) setStatsFailed(true)
     })
-    return () => { active = false }
+    return () => controller.abort()
   }, [attempt])
   const onRetryStats = () => {
     setStatsFailed(false)
@@ -101,8 +102,8 @@ export function SettingsDataSection({ confirmWipe, notice, onChange, onThemeChan
   return (
     <section className="set-sec">
       <SettingsGroup title="本机占用">
-        <Row label="素材">
-          {stats ? <span className="num">{statsText(stats)}</span>
+        <Row label="素材" hint={storageHint(stats)}>
+          {stats ? <span className="num" role="status">{stats.count} 项{stats.bytes !== null && <> · {formatBytes(stats.bytes)}</>}</span>
             : statsFailed ? <span className="fm-hint set-stats-failed" data-tone="error" role="alert"><UiIcon icon={SemIcons.error} size="sm" />读取失败<Button variant="ghost" size="sm" onClick={onRetryStats}>重试</Button></span>
             : <span className="num">读取中…</span>}
         </Row>

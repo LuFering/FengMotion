@@ -190,8 +190,19 @@ public interface AssetMapper {
     @Select("SELECT license_status AS k, COUNT(*) AS c FROM assets GROUP BY license_status")
     List<java.util.Map<String, Object>> countByLicenseStatus();
 
-    @Select("SELECT COUNT(*) FROM assets")
-    int countAll();
+    /** 独立记录可共用原文件。按存储路径计一次，不能按文件大小去重。 */
+    @Select("""
+            SELECT COALESCE(SUM(records), 0) AS total, COUNT(*) AS originalFiles,
+                   COALESCE(SUM(bytes), 0) AS originalBytes
+            FROM (
+                SELECT COUNT(*) AS records, MAX(size_bytes) AS bytes
+                FROM assets GROUP BY storage_path
+            )
+            """)
+    StorageTotals storageTotals();
+
+    record StorageTotals(int total, int originalFiles, long originalBytes) {
+    }
 
     /** 按归属项目计数；未归属的不在这里，见 {@link #countUnassigned()}。 */
     @Select("SELECT project_id AS k, COUNT(*) AS c FROM assets WHERE project_id IS NOT NULL GROUP BY project_id")

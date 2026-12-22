@@ -365,6 +365,7 @@ public class AssetService {
         return assets.count(query);
     }
 
+    @Transactional(readOnly = true)
     public AssetCounts counts() {
         return assets.counts();
     }

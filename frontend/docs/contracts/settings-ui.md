@@ -10,7 +10,7 @@
 | 能力状态 | `GET /capabilities` | 按钮可用性唯一依据 |
 | 引擎清单 | `GET /harnesses`（`?refresh=true` 强制重测） | 本地 id `deepseek` 对应后端 `dsh-sdk`（`matchHarness`） |
 | 模型清单 | `GET /harnesses/{id}/models` | 默认模型字段实测为 `isDefault` |
-| 素材统计 | 素材接口 `stats` | 只读 |
+| 素材统计 | GET /assets/facets | total 为记录数，originalFiles 和 originalBytes 为按路径去重的原文件数与登记大小。缺少两个新增字段时仅展示项数，字段矛盾时提示重试 |
 
 ## 2. 显示规则
 

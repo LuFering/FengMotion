@@ -438,24 +438,17 @@ export async function captureBuiltinPoster(): Promise<string | null> {
   return null
 }
 
-/**
- * 素材库统计：总条数与总字节。
- *
- * 直接从服务端 facets 取总数，而不是把全部分页拉一遍再加起来 ——
- * 设置页只需要一个数字，拉全量在素材多时会明显变慢。
- */
-export async function assetStats(): Promise<{ count: number; bytes: number }> {
-  const api = studioHttpApi().assets
-  // 总条数用 facets 的全量计数（不受筛选影响）。
-  const facets = await api.facets()
-  // 字节数需要逐条累加，但只为这一项排序无关，仍分页取完；素材多是几十到几百条量级。
-  let bytes = 0
-  let cursor: string | null | undefined
-  for (let guard = 0; guard < 100; guard += 1) {
-    const page = await api.list({ cursor: cursor ?? undefined, limit: 200 })
-    for (const item of page.items) bytes += item.sizeBytes ?? 0
-    cursor = page.nextCursor
-    if (!cursor) break
+/** 只有服务端知道哪些素材共用一个存储路径，不能用列表中的 sizeBytes 推算。 */
+export async function assetStats(signal?: AbortSignal) {
+  const { total, originalFiles, originalBytes } = await studioHttpApi().assets.facets({ signal })
+  const valid = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+  if (!valid(total)) throw new Error('素材数量无效')
+  if (originalFiles === undefined && originalBytes === undefined) {
+    return { count: total, files: null, bytes: null }
   }
-  return { count: facets.total, bytes }
+  if (!valid(originalFiles) || !valid(originalBytes) || originalFiles > total
+    || (originalFiles === 0 && (total > 0 || originalBytes !== 0))) {
+    throw new Error('素材原文件统计无效')
+  }
+  return { count: total, files: originalFiles, bytes: originalBytes }
 }

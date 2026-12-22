@@ -47,6 +47,53 @@ class AssetApiTest {
         return json;
     }
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    private void assertStorage(int records, int files, long bytes) throws Exception {
+        mvc.perform(get("/api/assets/facets"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(records))
+                .andExpect(jsonPath("$.originalFiles").value(files))
+                .andExpect(jsonPath("$.originalBytes").value(org.hamcrest.Matchers.equalTo(bytes), Long.class));
+    }
+
+    @Test
+    @DisplayName("素材统计区分同体积不同文件与共用原件，删除最后一条引用后扣减")
+    void storageCountsSharedFilesOnce() throws Exception {
+        jdbc.update("DELETE FROM assets");
+        assertStorage(0, 0, 0L);
+        String first = com.jayway.jsonpath.JsonPath.read(uploadText("one.txt", "abc"), "$.asset.id");
+        uploadText("two.txt", "xyz");
+        uploadText("again.txt", "abc");
+        assertStorage(2, 2, 6L);
+        MockMultipartFile file = new MockMultipartFile("file", "copy.txt", "text/plain",
+                "abc".getBytes(StandardCharsets.UTF_8));
+        String copy = mvc.perform(multipart("/api/assets").file(file).param("keepSeparateRecord", "true"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String second = com.jayway.jsonpath.JsonPath.read(copy, "$.asset.id");
+        assertStorage(3, 2, 6L);
+        mvc.perform(delete("/api/assets/" + first)).andExpect(status().isNoContent());
+        assertStorage(2, 2, 6L);
+        mvc.perform(delete("/api/assets/" + second)).andExpect(status().isNoContent());
+        assertStorage(1, 1, 3L);
+    }
+
+    @Test
+    @DisplayName("素材统计超过旧客户端两万条分页上限和 32 位字节范围仍完整")
+    void storageAggregatesLargeLibrary() throws Exception {
+        jdbc.update("DELETE FROM assets");
+        jdbc.update("""
+                WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < 20001)
+                INSERT INTO assets (id, name, media_type, mime_type, size_bytes, source_type,
+                    processing_status, review_status, availability, license_status, storage_path,
+                    created_at, updated_at, etag)
+                SELECT 'large-' || i, 'clip', 'video', 'video/mp4', 1048576, 'imported',
+                    'ready', 'none', 'disabled', 'unknown', 'video/' || i, '2026', '2026', 'e' FROM seq
+                """);
+        assertStorage(20001, 20001, 20001L * 1048576);
+    }
+
     @Test
     @DisplayName("上传后能取回文件本体与完整状态字段")
     void uploadThenFetchContent() throws Exception {

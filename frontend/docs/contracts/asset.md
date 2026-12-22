@@ -89,6 +89,7 @@
 - `sort`：`recent`（lastUsedAt 倒序，默认）/`name`/`size`/`created`。
 - 返回 `Page<Asset>`；`refs` 在列表接口可省略（`?include=refs` 才返回），避免列表过重。
 - `GET /assets/facets` 另返回 `projects: Record<projectId, number>`（只含至少有一条素材的项目）与 `unassigned: number`；口径同其他 facets，不受当前筛选影响。
+- 自 2026-12-23 起，筛选面还返回 originalFiles（原文件数）与 originalBytes（原文件登记大小之和，64 位整数，单位字节）。total 保持素材记录数。服务按存储路径去重，不按文件名或大小合并，包含停用和处理中的素材；空库均为 0。只读数据库，不核验磁盘文件，不含缩略图或缓存。旧服务缺失这两个字段时不能用分页列表推算占用。
 
 ### 3.2 上传（浏览器/远程）
 
