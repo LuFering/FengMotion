@@ -43,7 +43,7 @@ export function AssetsToolbar(p: Props) {
           title={p.scopeHint ? `${p.activeLabel} · ${p.scopeHint}` : p.activeLabel}
         >
           <span>{p.activeLabel}</span>
-          <em className="num">{countUnknown ? '—' : p.visibleCount}</em>
+          <em className="num">{countUnknown ? '—' : p.visibleCount.toLocaleString()}</em>
           <Icon name="chevron-down" />
         </button>
         {p.orgSlot}
@@ -56,6 +56,12 @@ export function AssetsToolbar(p: Props) {
           placeholder="搜索名称、标签、授权"
           ariaLabel="搜索素材"
           onClear={() => p.setSearch('')}
+          onKeyDown={event => {
+            if (event.key !== 'Enter') return
+            const first = event.currentTarget.closest('.mya-main')?.querySelector<HTMLElement>(
+              '.mya-scroll[aria-busy="false"] :is(.mya-card, .mya-row, .mya-file-row)')
+            if (first) { event.preventDefault(); first.focus() }
+          }}
         />
       </div>
 

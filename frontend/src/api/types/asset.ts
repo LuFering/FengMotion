@@ -138,3 +138,26 @@ export interface AssetImportRequest {
   filePath: string
   folderId?: Id
 }
+
+/** 普通素材库可按页直接定位。原游标列表仍用于一般选择器。 */
+export interface AssetLibraryQuery {
+  scope: string
+  term: string
+  type: MediaType | 'all'
+  order: 'recent' | 'used' | 'name' | 'size' | 'duration'
+  page: number
+}
+export interface AssetLibraryPage {
+  items: Asset[]
+  page: number
+  total: number
+  libraryTotal: number
+  mediaCounts: Record<MediaType, number>
+}
+export interface AssetOrganization {
+  counts: Record<'all' | 'totalBytes' | 'favorites' | 'recent' | 'unassigned' | 'imported' | 'generated' |
+    'builtin' | 'needsReview' | 'pending' | 'licenseUnknown' | 'restricted' | 'refsNone', number>
+  folders: Record<string, number>
+  projects: Record<string, number>
+  tags: { name: string; count: number }[]
+}

@@ -81,6 +81,13 @@
 
 ### 3.1 列表
 
+2026-12-23 已实现普通素材库的可定位分页，旧游标接口继续保留。
+
+- GET /assets?view=library&page=1&limit=80&scope=all&term=&type=all&order=recent 返回 items（含 refs）、page、total、libraryTotal 与 mediaCounts（五种类型）。page 从 1 开始，超过末页回落到最后有效页，空库为第 1 页。limit 为 1 至 200。无效范围、页码、类型与排序返回 400 validation_error。
+- scope 支持 all、favorites、recent、unassigned、imported、generated、builtin、review:pending、review:needs_review、license:unknown、license:restricted、refs:none，及 proj:、folder:、tag:、type: 加具体值。term 按名称、标签和授权说明做字面子串搜索。mediaCounts 在 scope 和 term 后、type 前计算。total 为当前筛选结果数，libraryTotal 为素材记录总数。
+- order 支持 recent（最近导入）、used（最近使用）、name、duration、size。同值以创建时间与 ID 固定顺序。名称使用中文排序和数字顺序，SQLite 筛选后仅向服务内存读取匹配的 ID 与名称，详单和引用始终限本页。
+- GET /assets/organization 返回 counts、projects、folders、tags。counts 包含 all、totalBytes、favorites、recent、unassigned、imported、generated、builtin、needsReview、pending、licenseUnknown、restricted、refsNone。totalBytes 按记录求和，仅用于浏览分类。设置页原件占用继续使用 facets 的 originalBytes。标签返回最多十组 name、count，不含收藏标记。
+
 `GET /assets?mediaType=&sourceType=&folderId=&projectId=&q=&tags=&sort=recent&cursor=&limit=`
 
 - `projectId=<id>` 只看归属该项目的素材；`projectId=unassigned` 只看未归属的素材；不传不限。

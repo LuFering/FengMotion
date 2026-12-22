@@ -8,6 +8,8 @@
  * 素材库的导入监听，这里如果也接受，同一个动作会既导入又加入待发送 —— 所以
  * isAssetDrag() 只认 PENDING_DRAG_TYPE，其余一律不接管、不 preventDefault。
  */
+import { fmtRange, pendingBatch, toDeliverable, restorePendingFocus, type Resolved, type PendingCapacity } from '../model/pendingDelivery'
+export type { PendingCapacity, Resolved } from '../model/pendingDelivery'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -27,66 +29,8 @@ import { assetUseBlock } from '@/features/assets/model/assetDisplay'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 
-/**
- * 待发送条目 → 投递条目。
- *
- * 三种来源的字段差异很大，必须分开构造：
- *   - 素材：有 assetId 与媒体类型；
- *   - 参考片段：没有文件，但带视频、时间范围与想借鉴的内容；
- *   - 特效：没有文件，但带技法 ID 与版本。
- */
-export function toDeliverable(r: Resolved): DeliverableAsset {
-  if (r.kind === 'ref' && r.ref) {
-    return {
-      assetId: r.assetId,
-      name: r.ref.title,
-      kind: 'video',
-      purpose: r.purpose,
-      note: r.note,
-      source: 'ref',
-      refVideoId: r.ref.videoId,
-      refStart: r.ref.start,
-      refEnd: r.ref.end,
-      refWants: r.ref.brief,
-    }
-  }
-  if (r.kind === 'fx' && r.fx) {
-    return {
-      assetId: r.assetId,
-      name: r.fx.name,
-      kind: 'technique',
-      purpose: r.purpose,
-      note: r.note,
-      source: 'fx',
-      fxId: r.fx.fxId,
-      // PendingFxCard 目前没有 version 字段（契约有，前端未带），
-      // 不编一个版本号出来 —— 留空表示「版本未记录」。
-      fxVersion: undefined,
-    }
-  }
-  // 素材：此时 r.asset 一定存在（不可用项在选择前已过滤）。
-  return {
-    assetId: r.assetId,
-    name: r.asset?.name ?? r.assetId,
-    kind: r.asset?.mediaType === 'image' ? 'image'
-      : r.asset?.mediaType === 'video' ? 'video' : 'file',
-    purpose: r.purpose,
-    note: r.note,
-    source: 'asset',
-  }
-}
-
 const MEDIA_ICON = { image: SemIcons.image, video: SemIcons.film, audio: SemIcons.audio, font: SemIcons.text, doc: SemIcons.file }
 const PURPOSES: AssetPurpose[] = ['unspecified', 'visual', 'reference', 'audio', 'information']
-
-/** 抽屉里一条素材需要的展示信息：从素材服务按 ID 重新解析，
- *  不缓存 blob: URL（刷新后失效），只在本次会话里留着给缩略图用。 */
-export interface Resolved extends PendingAsset {
-  asset: MyAsset | null
-  thumb: string | null
-  missing: boolean
-  blocked?: string | null
-}
 
 /** 拖拽时的「接近判定」半径（px）。
  *  取 150：素材卡在左栏，购物车也在左侧，用户拖到附近就该有反应；
@@ -94,31 +38,11 @@ export interface Resolved extends PendingAsset {
 const NEAR_RADIUS = 150
 const PENDING_ITEM_DRAG = 'application/x-fm-pending-item'
 
-/** 秒 → "00:12 – 00:19"；参考片段靠它表达"带过去的是哪一段" */
-export function fmtRange(startSec: number, endSec: number): string {
-  const f = (t: number) => {
-    const ms = Math.round(t * 1000)
-    const minutes = Math.floor(ms / 60000)
-    const seconds = Math.floor(ms % 60000 / 1000)
-    const fraction = String(ms % 1000).padStart(3, '0').replace(/0+$/, '')
-    return String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0') + (fraction ? '.' + fraction : '')
-  }
-  return `${f(startSec)} – ${f(endSec)}`
-}
-
 /** 最近一次触发待发送抽屉的按钮；关闭时若仍在 DOM 中则把焦点还回去。 */
 let lastPendingTrigger: HTMLElement | null = null
 function rememberPendingTrigger(element: HTMLElement | null) {
   if (element) { lastPendingTrigger = element; return }
   if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) lastPendingTrigger = document.activeElement
-}
-
-/** 抽屉关闭时归还焦点：目标已断开或位于 inert 区域时不抢焦点。 */
-export function restorePendingFocus(target: HTMLElement | null): boolean {
-  if (!target || !target.isConnected) return false
-  if (typeof target.closest === 'function' && target.closest('[inert]')) return false
-  target.focus()
-  return true
 }
 
 export function PendingAssetsButton({
@@ -230,29 +154,6 @@ export function PendingAssetsButton({
   )
 }
 
-/** 仅投递到会话草稿时有附件上限。工作台直接引用不计入上传附件。 */
-export interface PendingCapacity {
-  limit: number
-  existing: (string | undefined)[]
-}
-
-export function pendingBatch(resolved: Resolved[], selected: Set<string> | null, capacity?: PendingCapacity) {
-  const available = resolved.filter((entry) => !entry.missing && !entry.blocked)
-  const chosen = selected ? available.filter((item) => selected.has(item.assetId)) : available
-  if (!capacity) return { available, chosen, fitting: available, overLimit: false }
-  const seen = new Set(capacity.existing)
-  const free = Math.max(0, capacity.limit - capacity.existing.length)
-  const newCount = chosen.filter((entry) => !seen.has(entry.assetId)).length
-  let remaining = free
-  const fitting = available.filter((entry) => {
-    if (seen.has(entry.assetId)) return true
-    if (!remaining) return false
-    remaining--
-    return true
-  })
-  return { available, chosen, fitting, overLimit: newCount > free }
-}
-
 function PendingThumb({ entry }: { entry: Resolved }) {
   const [broken, setBroken] = useState<string | null>(null)
   if (entry.thumb && broken !== entry.thumb) {
@@ -263,9 +164,7 @@ function PendingThumb({ entry }: { entry: Resolved }) {
   return <UiIcon icon={icon} size="md" />
 }
 
-export function PendingAssetsDrawer({
-  open, onClose, onSend, targetLabel, capacity, onChooseProject,
-}: {
+interface DrawerProps {
   open: boolean
   onClose: () => void
   targetLabel?: string
@@ -273,7 +172,38 @@ export function PendingAssetsDrawer({
   onChooseProject?: () => void
   /** 交给对话输入框；返回 true 表示已放入，可以据此清理本次发送项 */
   onSend: (list: DeliverableAsset[]) => boolean
-}) {
+}
+
+/** Radix 在焦点转移前发出 onOpenAutoFocus。每次打开单独挂载清单，退出动效期不重新加载。 */
+export function PendingAssetsDrawer(props: DrawerProps) {
+  const { open, onClose } = props
+  const returnFocus = useRef<HTMLElement | null>(null)
+  const delivered = useRef(false)
+  return (
+    <Dialog open={open} onOpenChange={next => { if (!next) onClose() }}>
+      <DialogContent className="fmp" showCloseButton={false} aria-label="待发送素材" aria-describedby={undefined}
+        onOpenAutoFocus={() => {
+          delivered.current = false
+          const active = document.activeElement
+          returnFocus.current = active instanceof HTMLElement && active !== document.body && !active.closest('.fmp') ? active : lastPendingTrigger
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          const target = returnFocus.current
+          returnFocus.current = null
+          if (!delivered.current && !document.querySelector('.fmp[data-state="open"]')) restorePendingFocus(target)
+        }}>
+        <PendingList {...props} onSend={list => {
+          const ok = props.onSend(list)
+          delivered.current = ok
+          return ok
+        }} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function PendingList({ open, onClose, onSend, targetLabel, capacity, onChooseProject }: DrawerProps) {
   const { items, removeMany, restore, patch, saveFailed, retrySave } = usePendingAssets()
 
   /* 移除 / 清空都可撤销：误点后不用再回各库重新找（打磨方案 §3.11）。
@@ -298,29 +228,8 @@ export function PendingAssetsDrawer({
   const libraryKey = ids.length && !ids.every(id => library?.ids.has(id)) ? JSON.stringify(ids.sort()) : null
   const loadError = libraryKey !== null && failedKey === libraryKey
   const loading = libraryKey !== null && !loadError
-  const returnFocus = useRef<HTMLElement | null>(null)
-  const delivered = useRef(false)
-  const wasOpen = useRef(false)
-
-  /* 在 Radix 把焦点移进弹层之前记下触发按钮；effect 里再读 activeElement 已经晚了 */
-  if (open && !wasOpen.current && typeof document !== 'undefined') {
-    const active = document.activeElement
-    returnFocus.current = active instanceof HTMLElement && !active.closest('.fmp') ? active : lastPendingTrigger
-  }
-  wasOpen.current = open
   useEffect(() => {
-    if (!open) return
-    delivered.current = false
-    setSelection(null)
-    setUndo(null)
-  }, [open])
-  useEffect(() => {
-    if (!open) {
-      setLibrary(null)
-      setFailedKey(null)
-      return
-    }
-    if (!libraryKey || loadError) return
+    if (!open || !libraryKey || loadError) return
     const controller = new AbortController()
     const { signal } = controller
     const requested: string[] = JSON.parse(libraryKey)
@@ -369,25 +278,15 @@ export function PendingAssetsDrawer({
       const item = id && available.find(entry => entry.assetId === id)
       if (!item || !overComposer(event)) return
       event.preventDefault()
-      if (onSend([toDeliverable(item)])) { delivered.current = true; removeMany([item.assetId]); onClose() }
+      if (onSend([toDeliverable(item)])) { removeMany([item.assetId]); onClose() }
     }
     window.addEventListener('dragover', over, true)
     window.addEventListener('drop', drop, true)
     return () => { window.removeEventListener('dragover', over, true); window.removeEventListener('drop', drop, true) }
   }, [open, loading, loadError, available, onSend, removeMany, onClose])
 
-  if (!open) return null
-
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
-      <DialogContent className="fmp" showCloseButton={false} aria-label="待发送素材" aria-describedby={undefined}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          const target = returnFocus.current
-          returnFocus.current = null
-          if (delivered.current) return
-          restorePendingFocus(target)
-        }}>
+    <>
         <header className="fmp-head">
           <div>
             <DialogTitle>待发送 <span className="num fmp-total">{items.length}</span></DialogTitle>
@@ -538,7 +437,6 @@ export function PendingAssetsDrawer({
                        原实现读 `r.asset!.name`，而参考片与特效的 asset 恒为 null ——
                        点「添加到对话」时必然抛错，等于这两个库的东西送不进创作。 */
                     const ok = onSend(chosen.map(toDeliverable))
-                    delivered.current = ok
                     if (ok) removeMany(chosen.map((r) => r.assetId))
                     setSending(false)
                     if (ok) onClose()
@@ -546,7 +444,6 @@ export function PendingAssetsDrawer({
             <UiIcon icon={SemIcons.send} size="sm" /> 添加到对话{chosen.length > 0 && !overLimit && <span className="num">{chosen.length}</span>}
           </Button>}
         </footer>}
-      </DialogContent>
-    </Dialog>
+    </>
   )
 }

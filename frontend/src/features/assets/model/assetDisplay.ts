@@ -49,6 +49,7 @@ export function assetFormatBadge(a: MyAsset): string {
     if (ext.length <= 6) return ext
   }
   const sub = a.mimeType.split('/')[1]?.split(';')[0]?.trim().toUpperCase()
+  if (sub === 'PLAIN') return 'TXT'
   if (sub && sub.length <= 8) return sub
   return MEDIA_LABEL[a.mediaType]
 }

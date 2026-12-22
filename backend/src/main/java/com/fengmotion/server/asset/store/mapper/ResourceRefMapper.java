@@ -49,6 +49,17 @@ public interface ResourceRefMapper {
     List<RefRow> findByResource(@Param("resourceKind") String resourceKind,
             @Param("resourceId") String resourceId);
 
+    /** 每页一次归并，避免每个素材各发一次 SQL。调用方保证 ID 非空且最多一页。 */
+    @Select("""
+            <script>
+            SELECT resource_kind, resource_id, ref_kind, ref_id, ref_label, created_at FROM resource_refs
+            WHERE resource_kind=#{kind} AND resource_id IN
+            <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+            ORDER BY resource_id, ref_kind, ref_id
+            </script>
+            """)
+    List<RefRow> findByResources(@Param("kind") String kind, @Param("ids") List<String> ids);
+
     @Select("""
             SELECT COUNT(*) FROM resource_refs
             WHERE resource_kind = #{resourceKind} AND resource_id = #{resourceId}

@@ -31,6 +31,12 @@ public class ResourceRefService {
         return refs.findByResource(resourceKind, resourceId);
     }
 
+    public java.util.Map<String, List<RefRow>> forAssets(List<String> ids) {
+        if (ids.isEmpty()) return java.util.Map.of();
+        return refs.findByResources(KIND_ASSET, ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(RefRow::getResourceId));
+    }
+
     /** 某个资源是否被引用（删除前的判定入口）。 */
     public boolean hasRefs(String resourceKind, String resourceId) {
         return refs.countByResource(resourceKind, resourceId) > 0;

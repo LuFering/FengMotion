@@ -12,7 +12,8 @@
  * 迁移完成前可以并存；迁移后 IndexedDB 只读保留，不再写入。
  */
 import { ApiError, isApiError, studioHttpApi } from '@/api'
-import type { Asset as ServerAsset, AssetUpdateRequest } from '@/api/contracts'
+import { legacyPage, LIBRARY_PAGE_SIZE, type LibraryPage } from '../model/assetPaging'
+import type { Asset as ServerAsset, AssetUpdateRequest, AssetLibraryQuery, Page } from '@/api/contracts'
 import type {
   AssetRefKind,
   AvailabilityStatus,
@@ -205,26 +206,44 @@ export async function pendingLibraryAssets(ids: string[], signal: AbortSignal): 
   })
 }
 
-/** 列出全部素材（分页取完，附带引用关系）。 */
-export async function listAssets(): Promise<MyAsset[]> {
-  const api = studioHttpApi().assets
-  const all: MyAsset[] = []
-  let cursor: string | null | undefined
-  // 逐页取完：素材库可能上百条，只取第一页会让界面少显示且没有任何提示；
-  // 带上 include: 'refs' 让左栏项目计数、未引用筛选与卡片引用徽标拿到真实引用。
-  for (let guard = 0; guard < 100; guard += 1) {
-    const page = await api.list({ cursor: cursor ?? undefined, limit: 200, include: 'refs' })
-    for (const item of page.items) all.push(toMyAsset(item))
-    cursor = page.nextCursor
-    if (!cursor) break
+/** 首屏只取一页。旧服务忽略 view，沿首个游标继续，筛选时复用该次成功读取的结果。 */
+export async function readLibraryPage(query: AssetLibraryQuery, signal: AbortSignal): Promise<LibraryPage> {
+  const page = await studioHttpApi().assets.browse(query, LIBRARY_PAGE_SIZE, signal)
+  signal.throwIfAborted()
+  if (!('libraryTotal' in page)) return legacyPage(await readAllPages(page, signal), query)
+  if (new Set(page.items.map(item => item.id)).size !== page.items.length || page.items.some(item => !item.id)) {
+    throw new Error('素材列表有重复或无效的记录，请重试')
   }
-  if (cursor) throw new Error('素材数量超出当前加载上限，无法显示完整素材库')
-  return all
+  return { ...page, items: page.items.map(toMyAsset) }
+}
+
+/** 仅供需要完整集合的旧调用方使用。终止条件由服务游标决定，卡住的游标或没有进展的页视为错误。 */
+async function readAllPages(first: Page<ServerAsset>, signal?: AbortSignal): Promise<MyAsset[]> {
+  const api = studioHttpApi().assets
+  const byId = new Map<string, MyAsset>()
+  const cursors = new Set<string>()
+  let page = first
+  while (true) {
+    signal?.throwIfAborted()
+    const previous = byId.size
+    for (const item of page.items) byId.set(item.id, toMyAsset(item))
+    const cursor = page.nextCursor
+    if (!cursor) break
+    if (cursors.has(cursor) || byId.size === previous) throw new Error('素材分页没有前进，请重试')
+    cursors.add(cursor)
+    page = await api.list({ cursor, limit: 200, include: 'refs' }, { signal })
+  }
+  return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
+}
+
+export async function listAssets(signal?: AbortSignal): Promise<MyAsset[]> {
+  const first = await studioHttpApi().assets.list({ limit: 200, include: 'refs' }, { signal })
+  return readAllPages(first, signal)
 }
 
 /** 文件夹列表。 */
-export async function listFolders(): Promise<FolderRow[]> {
-  const folders = await studioHttpApi().assets.folders.listFolders()
+export async function listFolders(signal?: AbortSignal): Promise<FolderRow[]> {
+  const folders = await studioHttpApi().assets.folders.listFolders({ signal })
   return folders.map((folder) => ({
     id: folder.id,
     name: folder.name,

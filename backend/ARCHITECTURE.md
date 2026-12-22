@@ -33,6 +33,8 @@ backend/
 
 ## 业务模块
 
+素材只读浏览由 asset/service/AssetLibraryService 协调。asset/store/AssetLibraryReader 负责带分页的 SQLite 查询和独立分类统计，asset/api/AssetResponses 按页装配引用。详见[素材分页决策](../docs/decisions/2026-12-23-素材库按页浏览.md)。
+
 | 包 | 当前职责 | 关键入口 |
 |---|---|---|
 | `project` | 项目元数据、目录、工程配置、源码指纹、快照与恢复、同项目互斥 | `ProjectService`、`ProjectFilmConfig`、`ProjectSourceSnapshots`、`SceneVersionService` |

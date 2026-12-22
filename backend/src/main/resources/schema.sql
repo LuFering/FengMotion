@@ -273,6 +273,7 @@ CREATE TABLE IF NOT EXISTS assets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_assets_folder ON assets(folder_id);
+CREATE INDEX IF NOT EXISTS idx_assets_created_id ON assets(created_at DESC, id ASC);
 -- idx_assets_project 不在这里建：本文件启动时先于 DatabaseMigration 执行，旧库的 assets 表
 -- 还没有 project_id 列，在这里建索引会让启动失败。索引由 DatabaseMigration 补列后再建。
 CREATE INDEX IF NOT EXISTS idx_assets_media_type ON assets(media_type);

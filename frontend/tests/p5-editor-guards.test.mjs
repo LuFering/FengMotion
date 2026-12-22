@@ -21,7 +21,7 @@ before(async () => {
   sourceEditorMod = await server.ssrLoadModule('/src/features/workflow/components/SourceSkillWorkflowEditor.tsx')
   editorMod = await server.ssrLoadModule('/src/features/workflow/WorkflowEditor.tsx')
   timelineMod = await server.ssrLoadModule('/src/features/workbench/components/WorkbenchTimeline.tsx')
-  pendingMod = await server.ssrLoadModule('/src/features/assets/components/PendingAssets.tsx')
+  pendingMod = await server.ssrLoadModule('/src/features/assets/model/pendingDelivery.ts')
 })
 
 after(async () => {
@@ -232,10 +232,10 @@ test('PendingAssets 焦点归还：关闭时把焦点还给仍在 DOM 的触发�
 test('PendingAssets 源码契约：Radix 移焦前记录触发按钮，关闭时走 restorePendingFocus', () => {
   const code = src('features/assets/components/PendingAssets.tsx')
   assert.match(code, /rememberPendingTrigger\(ref\.current\)/)
-  assert.match(code, /if \(open && !wasOpen\.current && typeof document !== 'undefined'\)/)
-  assert.match(code, /returnFocus\.current = active instanceof HTMLElement && !active\.closest\('\.fmp'\) \? active : lastPendingTrigger/)
-  assert.match(code, /onCloseAutoFocus=\{\(event\) => \{\s+event\.preventDefault\(\)[\s\S]*?restorePendingFocus\(target\)/)
-  assert.match(code, /target\.isConnected/)
+  assert.match(code, /onOpenAutoFocus=.+[\s\S]*?const active = document\.activeElement/)
+  assert.match(code, /returnFocus\.current = active instanceof HTMLElement .*?active : lastPendingTrigger/)
+  assert.match(code, /onCloseAutoFocus=.+[\s\S]*?event\.preventDefault\(\)[\s\S]*?restorePendingFocus\(target\)/)
+  assert.match(src('features/assets/model/pendingDelivery.ts'), /target\.isConnected/)
 })
 
 test('StageTimeRange 气泡：视口内高度封顶并允许内部滚动', () => {

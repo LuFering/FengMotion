@@ -1,5 +1,9 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type * as React from 'react'
+import { useAssetScroll } from '../hooks/useAssetNavigation'
+import type { LibraryPage } from '../model/assetPaging'
+import { AssetPagination } from './AssetPagination'
+import { Button } from '@/shared/ui/button'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
@@ -35,7 +39,11 @@ import type { NodeId } from '@/features/assets/model/assetTree'
 
 export interface AssetCanvasProps {
   addToPending: (ids: string[]) => number
-  assets: MyAsset[]
+  page?: LibraryPage
+  busy: boolean
+  storageKey: string
+  position: string
+  onPage: (value: number) => void
   clearFilter: () => void
   detailId: string | null
   hoveredVideo: string | null
@@ -245,7 +253,11 @@ const AssetFileRow = memo(function AssetFileRow({
         }
       }}
     >
-      {a.mediaType === 'audio' && a.processingStatus !== 'failed' && !pickMode ? (
+      {pickMode || isSelected ? (
+        <span className="mya-file-icon mya-file-check" aria-hidden="true">
+          <Icon name={isSelected ? 'square-check' : 'square'} />
+        </span>
+      ) : a.mediaType === 'audio' && a.processingStatus !== 'failed' ? (
         <span className="mya-file-play" aria-hidden="true">
           <Icon name="play" />
         </span>
@@ -267,6 +279,7 @@ const AssetFileRow = memo(function AssetFileRow({
       <button
         type="button"
         className="mya-file-fav"
+        aria-pressed={isFav}
         data-on={isFav || undefined}
         aria-label={isFav ? `取消收藏 ${a.name}` : `收藏 ${a.name}`}
         title={isFav ? '取消收藏' : '收藏'}
@@ -456,7 +469,7 @@ const AssetMediaCard = memo(function AssetMediaCard({
 
 export function AssetCanvas({
   addToPending,
-  assets,
+  page, busy, storageKey, position, onPage,
   clearFilter,
   detailId,
   hoveredVideo,
@@ -487,6 +500,7 @@ export function AssetCanvas({
   viewMode,
   visible,
 }: AssetCanvasProps) {
+  const scrollRef = useRef<HTMLDivElement>(null)
   const daysRef = useRef<HTMLDivElement | null>(null)
   const [gridW, setGridW] = useState(0)
   useLayoutEffect(() => {
@@ -499,6 +513,7 @@ export function AssetCanvas({
     return () => ro.disconnect()
   }, [node, typeFilter, sortKey, viewMode, visible.length])
 
+  useAssetScroll(scrollRef, storageKey, position, !!page && (viewMode === 'list' || gridW > 0 || visible.length === 0))
   const groups = useMemo(() => viewMode === 'grid' ? groupAssets(visible, sortKey) : [], [visible, sortKey, viewMode])
   const latestRef = useRef({ addToPending, openDetail, selected, setHoveredVideo, toggleFav, toggleSelect })
   useLayoutEffect(() => {
@@ -577,16 +592,20 @@ export function AssetCanvas({
           </button>
         </div>
       )}
-      <div className="mya-scroll">
+      {loadError && page && <div role="alert" className="mya-page-warning">
+        <Icon name="circle-alert" />未能更新，仍显示上次的结果
+        <Button type="button" size="sm" variant="ghost" onClick={() => setLoadVersion(v => v + 1)}>重试</Button>
+      </div>}
+      <div className="mya-scroll" ref={scrollRef} aria-busy={busy} data-refreshing={busy && !!page || undefined}>
         {loading ? (
           <LoadingState variant="grid" rows={8} />
-        ) : loadError ? (
+        ) : loadError && !page ? (
           <ErrorState title="素材库读取失败"
             body="暂时无法读取素材库，请检查本地服务后重试。"
             onRetry={() => setLoadVersion((v) => v + 1)}
           />
         ) : visible.length === 0 ? (
-          assets.length === 0 ? (
+          page?.libraryTotal === 0 ? (
             <EmptyState
               icon="image"
               title={node.startsWith('proj:') ? '素材库中暂无此项目的素材' : '还没有入库的素材'}
@@ -601,7 +620,7 @@ export function AssetCanvas({
               title={`素材库中暂无「${scopeLabel}」的素材`}
               body="在这里导入的素材会归属到这个项目；也可以在全部素材里选中后「移至项目」。"
               action={{ label: '导入素材', onClick: () => inputRef.current?.click() }}
-              secondary={{ label: `查看全部素材（${assets.length}）`, onClick: onShowAll }}
+              secondary={{ label: `查看全部素材（${page?.libraryTotal}）`, onClick: onShowAll }}
             />
           ) : (
             <EmptyState
@@ -612,12 +631,12 @@ export function AssetCanvas({
             />
           )
         ) : viewMode === 'grid' ? (
-          <div className="mya-days" ref={daysRef} key={`${node}|${typeFilter}|${sortKey}`}>
+          <div className="mya-days" ref={daysRef} onKeyDown={onGridKeys}>
             {groups.map((group) => (
               <section key={group.key} className="mya-day-group" aria-label={group.label}>
                 <header className="mya-day-head">
                   <h3>{group.label}</h3>
-                  <em className="num">{group.items.length}</em>
+                  {groups.length > 1 && <em className="num">{group.items.length}</em>}
                   {sortKey === 'recent' && (group.key === '今天' || group.key === '昨天') && (
                     <span className="mya-day-date">
                       {new Date(group.items[0].createdAt).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}
@@ -626,7 +645,7 @@ export function AssetCanvas({
                 </header>
                 {group.items.length > 0 && (
                   gridW > 0 ? (
-                    <div className="mya-jrows" onKeyDown={onGridKeys}>
+                    <div className="mya-jrows">
                       {layoutMediaRows(group.items, gridW, rowTargetFor(gridW), 10).map((row, ri) => (
                         <div className="mya-jrow" key={ri}>
                           {row.fileRow
@@ -639,13 +658,13 @@ export function AssetCanvas({
                       ))}
                     </div>
                   ) : (
-                    <div className="mya-grid" onKeyDown={onGridKeys}>
+                    <div className="mya-grid">
                       {group.media.map((a) => renderMediaCard(a))}
                     </div>
                   )
                 )}
                 {group.audio.length > 0 && gridW === 0 && (
-                  <div className="mya-audio-list" onKeyDown={onGridKeys}>
+                  <div className="mya-audio-list">
                     {group.audio.map((a) => {
                       const inPending = pending.has(a.id)
                       const blocked = assetUseBlock(a)
@@ -809,7 +828,8 @@ export function AssetCanvas({
                     <span className="mya-row-text">
                       <span className="mya-row-name" title={a.name}><AssetName name={a.name} /></span>
                       <span className="mya-row-sub">
-                        <span className="mya-fmt">{assetFormatBadge(a)}</span>
+                        <span>{assetFormatBadge(a)}</span>
+                        <span className="mya-compact-size">{formatBytes(a.sizeBytes)}</span>
                         {a.demo && <span className="mya-demo">演示</span>}
                         {blocked && <span className="mya-row-note">{blocked}</span>}
                       </span>
@@ -865,6 +885,7 @@ export function AssetCanvas({
           </div>
         )}
       </div>
+      {page && <AssetPagination page={page.page} total={page.total} busy={busy} onPage={onPage} />}
     </main>
   )
 }

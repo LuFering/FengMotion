@@ -26,6 +26,8 @@ import com.fengmotion.server.asset.api.dto.AssetResponse;
 import com.fengmotion.server.asset.api.dto.UpdateAssetRequest;
 import com.fengmotion.server.asset.domain.Asset;
 import com.fengmotion.server.asset.domain.AssetStates;
+import com.fengmotion.server.asset.service.AssetLibraryService;
+import com.fengmotion.server.asset.store.AssetLibraryReader;
 import com.fengmotion.server.asset.service.AssetService;
 import com.fengmotion.server.asset.service.AssetStorage;
 import com.fengmotion.server.asset.store.AssetCounts;
@@ -47,6 +49,7 @@ import com.fengmotion.server.common.Pagination;
 @RequestMapping("/api/assets")
 public class AssetController {
 
+    private final AssetLibraryService library;
     private final AssetService assets;
     private final AssetStorage storage;
     private final AssetResponses responses;
@@ -54,13 +57,37 @@ public class AssetController {
     private final com.fengmotion.server.asset.service.AssetPathImportService pathImports;
 
     public AssetController(AssetService assets, AssetStorage storage, AssetResponses responses,
+                           AssetLibraryService library,
                            com.fengmotion.server.common.ProjectActivityGate operations,
                            com.fengmotion.server.asset.service.AssetPathImportService pathImports) {
+        this.library = library;
         this.assets = assets;
         this.storage = storage;
         this.responses = responses;
         this.operations=operations;
         this.pathImports=pathImports;
+    }
+
+    public record LibraryResponse(List<AssetResponse> items, int page, int total, int libraryTotal,
+                                  java.util.Map<String, Integer> mediaCounts) {}
+
+    /** 素材浏览以页定位，允许直接返回上次浏览位置。原游标接口保持不变。 */
+    @GetMapping(params = "view=library")
+    public LibraryResponse browse(@RequestParam(defaultValue = "all") String scope,
+                                  @RequestParam(defaultValue = "") String term,
+                                  @RequestParam(defaultValue = "all") String type,
+                                  @RequestParam(defaultValue = "recent") String order,
+                                  @RequestParam(defaultValue = "1") int page,
+                                  @RequestParam(defaultValue = "80") int limit) {
+        var data = library.browse(scope, term, type, order, page, limit);
+        var info = data.info();
+        return new LibraryResponse(responses.page(data.items(), data.references()), info.page(), info.total(),
+                info.libraryTotal(), info.mediaCounts());
+    }
+
+    @GetMapping("/organization")
+    public AssetLibraryReader.Organization organization() {
+        return library.organization();
     }
 
     /**
@@ -77,7 +104,7 @@ public class AssetController {
      * @param q               名称/标签子串
      * @param tag              单个标签
      * @param sort             recent / name / size / created
-     * @param include          {@code refs} 时才逐条查引用（默认不查，避免 N+1）
+     * @param include          {@code refs} 时才按页查引用（默认不查，避免 N+1）
      * @param cursor           游标
      * @param limit            每页数量
      * @return 分页结果
@@ -121,9 +148,7 @@ public class AssetController {
         boolean withRefs = "refs".equals(include);
         List<Asset> found = assets.search(query);
         int total = assets.count(query);
-        List<AssetResponse> items = found.stream()
-                .map(asset -> responses.of(asset, withRefs))
-                .toList();
+        List<AssetResponse> items = responses.page(found, withRefs ? library.references(found) : java.util.Map.of());
         String next = offset + found.size() < total
                 ? Pagination.encodeCursor(offset + found.size())
                 : null;

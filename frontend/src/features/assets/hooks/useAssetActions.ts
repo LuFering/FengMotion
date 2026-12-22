@@ -311,7 +311,7 @@ export function useAssetActions({
         if (failed.length > 0) {
           emitToast(`有 ${failed.length} 项添加标签失败：${failed[0].error}`)
         } else {
-          emitToast(`已为 ${ids.length} 项添加标签「${tag}」`)
+          emitToast(tag === '★' ? '已收藏 ' + ids.length + ' 项素材' : `已为 ${ids.length} 项添加标签「${tag}」`)
         }
       })
       .catch((error: unknown) => {
@@ -359,26 +359,36 @@ export function useAssetActions({
     setTypeFilter('all')
   }
 
-  /** 网格方向键导航：移动焦点并同步打开检查器 */
+  /** 对齐真实行位置，适配等高变宽卡片、音频文件行与列表。导航不会自动打开详情。 */
   const onGridKeys = (e: React.KeyboardEvent) => {
-    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return
-    const grid = e.currentTarget as HTMLElement
-    if (!(e.target as HTMLElement).matches('.mya-card, .mya-row')) return
-    const cards = Array.from(grid.querySelectorAll<HTMLElement>('.mya-card, .mya-row'))
-    if (!cards.length) return
-    const idx = cards.indexOf(document.activeElement as HTMLElement)
-    const cols = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length)
-    let next = idx
-    if (idx === -1) next = 0
-    else if (e.key === 'ArrowRight') next = idx + 1
-    else if (e.key === 'ArrowLeft') next = idx - 1
-    else if (e.key === 'ArrowDown') next = idx + cols
-    else next = idx - cols
-    next = Math.min(Math.max(next, 0), cards.length - 1)
-    if (next === idx) return
+    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
+    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+    const selector = '.mya-card, .mya-file-row, .mya-audio-strip, .mya-row'
+    if (!(e.target instanceof HTMLElement) || !e.target.matches(selector)) return
+    const cards = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(selector))
+    const i = cards.indexOf(e.target)
+    if (i < 0) return
     e.preventDefault()
-    cards[next].focus()
-
+    let next = i
+    if (e.key === 'Home') next = 0
+    if (e.key === 'End') next = cards.length - 1
+    if (e.key === 'ArrowRight') next++
+    if (e.key === 'ArrowLeft') next--
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const direction = e.key === 'ArrowDown' ? 1 : -1
+      const current = e.target.getBoundingClientRect()
+      let row: number | undefined
+      let best = Infinity
+      for (let k = i + direction; k >= 0 && k < cards.length; k += direction) {
+        const rect = cards[k].getBoundingClientRect()
+        if (Math.abs(current.top - rect.top) < 2) continue
+        row ??= rect.top
+        if (Math.abs(row - rect.top) >= 2) break
+        const distance = Math.abs((current.left + current.right) - (rect.left + rect.right))
+        if (distance < best) { best = distance; next = k }
+      }
+    }
+    if (next !== i) cards[next]?.focus()
   }
 
   return {

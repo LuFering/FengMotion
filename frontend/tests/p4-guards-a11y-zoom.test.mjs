@@ -62,8 +62,8 @@ test('#22 batchDeleteQuestion：有隐藏项时必须把数量写进确认文案
 test('#22 Assets 批量删除弹层：披露隐藏项并提供「仅删除可见」安全出口', () => {
   const s = src('features/assets/Assets.tsx')
   assert.match(s, /summarizeBatchSelection\(selected, new Set\(visible\.map/, '按当前 visible 计算隐藏数')
-  assert.match(s, /已选 \{batch\.total\} 项（其中 \{batch\.hiddenCount\} 项因当前筛选未显示）/)
-  assert.match(s, /仅删除可见的 \{batch\.visibleCount\} 项/)
+  assert.match(s, /已选 \{batch\.total\} 项（其中 \{batch\.hiddenCount\} 项不在当前页或已被筛选隐藏）/)
+  assert.match(s, /仅删除本页的 \{batch\.visibleCount\} 项/)
   assert.match(s, /doDelete\(batch\.visibleSelected, true\)/, '安全出口只删可见项')
   assert.match(s, /确认删除全部 \$\{batch\.total\} 项/, '全删按钮写明总数')
 })

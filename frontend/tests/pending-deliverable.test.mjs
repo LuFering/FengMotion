@@ -7,7 +7,7 @@ let toDeliverable, pendingBatch, fmtRange
 
 before(async () => {
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
-  ;({ toDeliverable, pendingBatch, fmtRange } = await server.ssrLoadModule('/src/features/assets/components/PendingAssets.tsx'))
+  ;({ toDeliverable, pendingBatch, fmtRange } = await server.ssrLoadModule('/src/features/assets/model/pendingDelivery.ts'))
 })
 after(async () => { await server?.close() })
 

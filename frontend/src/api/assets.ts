@@ -22,6 +22,9 @@ import type {
   AssetFolder,
   AssetImportRequest,
   AssetListQuery,
+  AssetLibraryPage,
+  AssetLibraryQuery,
+  AssetOrganization,
   AssetUpdateRequest,
   Page,
   UploadSession,
@@ -388,8 +391,8 @@ export function createAssetsResource(http: HttpClient) {
      * 按「文档给了 cursor 才分页」处理（README §2.5）。服务端可能附带素材计数 `assetCount`，
      * 契约类型 `AssetFolder` 未冻结该字段，本层不另立第二个类型。
      */
-    listFolders(): Promise<AssetFolder[]> {
-      return http.get<AssetFolder[]>('/asset-folders')
+    listFolders(options: { signal?: AbortSignal } = {}): Promise<AssetFolder[]> {
+      return http.get<AssetFolder[]>('/asset-folders', options)
     },
 
     /** `POST /asset-folders`：同名返回 409 conflict（asset.md §3.5），由调用方提示改名。 */
@@ -507,10 +510,44 @@ export function createAssetsResource(http: HttpClient) {
      * 直接 `http.get<Page<Asset>>` 遇到裸数组会让调用方读到 `undefined` 的 items 却不报错。
      * 归一后认不出的形状会抛错，不把「没读到」显示成「没有数据」。
      */
-    async list(query: AssetListQuery = {}): Promise<Page<Asset>> {
+    async list(query: AssetListQuery = {}, options: { signal?: AbortSignal } = {}): Promise<Page<Asset>> {
       const path = '/assets'
-      const payload = await http.get<unknown>(path, { query: { ...query } })
+      const payload = await http.get<unknown>(path, { query: { ...query }, signal: options.signal })
       return asPage<Asset>(payload, { source: `GET ${path}` })
+    },
+
+    /** 旧服务忽略 view 参数，返回普通游标页。保留首批内容供兼容读取，避免重复请求。 */
+    async browse(query: AssetLibraryQuery, limit: number, signal: AbortSignal): Promise<AssetLibraryPage | Page<Asset>> {
+      const payload = await http.get<unknown>('/assets', {
+        query: { view: 'library', ...query, limit, include: 'refs' }, signal,
+      })
+      const result = asPage<Asset>(payload, { source: 'GET /assets?view=library' })
+      if (!isRecord(payload) || !('page' in payload || 'mediaCounts' in payload || 'libraryTotal' in payload)) return result
+      const { page, total, libraryTotal, mediaCounts } = payload
+      const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+      const media = ['video', 'image', 'audio', 'doc', 'font']
+      if (!count(page) || !count(total) || !count(libraryTotal) || libraryTotal < total ||
+        page !== Math.min(query.page, Math.max(1, Math.ceil(total / limit))) ||
+        !isRecord(mediaCounts) || media.some(key => !count(mediaCounts[key])) ||
+        total !== (query.type === 'all' ? media.reduce((n, key) => n + Number(mediaCounts[key]), 0) : mediaCounts[query.type]) ||
+        result.items.length !== Math.min(limit, total - (page - 1) * limit)) {
+        throw new Error('素材分页信息不完整，请重试')
+      }
+      return { items: result.items, page, total, libraryTotal, mediaCounts: mediaCounts as AssetLibraryPage['mediaCounts'] }
+    },
+
+    async organization(signal: AbortSignal): Promise<AssetOrganization> {
+      const data = await http.get<AssetOrganization>('/assets/organization', { signal })
+      const count = (value: number) => Number.isSafeInteger(value) && value >= 0
+      const keys = ['all', 'totalBytes', 'favorites', 'recent', 'unassigned', 'imported', 'generated', 'builtin',
+        'needsReview', 'pending', 'licenseUnknown', 'restricted', 'refsNone'] as const
+      if (!data?.counts || !keys.every(key => count(data.counts[key])) ||
+        !isRecord(data.folders) || !Object.values(data.folders).every(count) ||
+        !isRecord(data.projects) || !Object.values(data.projects).every(count) ||
+        !Array.isArray(data.tags) || !data.tags.every(tag => tag?.name && count(tag.count))) {
+        throw new Error('素材分类信息不完整，请重试')
+      }
+      return data
     },
 
     /**

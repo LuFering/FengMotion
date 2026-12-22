@@ -41,6 +41,6 @@ export function useAssetMigration({ migrating, setLegacyPending, setLoadVersion,
     } finally {
       setMigrating(false)
     }
-  }, [migrating])
+  }, [migrating, setLegacyPending, setLoadVersion, setMigrating, setMigration, setMigrationDone])
   return { runMigration }
 }

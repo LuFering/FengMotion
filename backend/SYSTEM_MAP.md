@@ -164,6 +164,8 @@ sequenceDiagram
 
 ### 3.6 素材、参考、技法与检索
 
+普通浏览从 GET /api/assets?view=library 进入 AssetLibraryService，AssetLibraryReader 先按范围统计分面再取页内 ID。AssetService.lookup 与 ResourceRefService.forAssets 在同一事务内按页合并。GET /api/assets/organization 供展开分类时使用。旧列表仍按游标响应。
+
 - `asset` 将原文件复制入素材库，按哈希去重，ffmpeg/ffprobe 生成缩略图与元数据；引用关系约束删除。
 - `reference` 复用素材，维护切段、观察/推断和偏好；自动 `/analyze` 返回不可用。
 - `fx` 按来源适配器扫描技法/组件，记录来源和许可；模型语义建议必须对应真实候选。
