@@ -69,17 +69,18 @@ class CreationJobsTest {
   when(projects.findById(anyString())).thenAnswer(invocation -> Optional.of(new Project(invocation.getArgument(0),"Draft",null,null,dir.toString(),Instant.now())));
   var operations=new com.fengmotion.server.project.service.ProjectOperationLock();
   var jobs=new CreationJobs(store,tasks,creation,projects,mock(CreationSessionAccess.class),json,operations);
-  var entered=new CountDownLatch(2);
+  var entered=new CountDownLatch(4);
   var finish=new CountDownLatch(1);
   when(creation.createDraft(anyString(),any())).thenAnswer(invocation -> {
    entered.countDown();finish.await(5,TimeUnit.SECONDS);
    return new ProjectCreationService.CreateOutcome("edited","done",1,null,null,null,List.of());
   });
   try {
-   for(String id:List.of("one","two","queued")) {
+   for(String id:List.of("one","two","three","four","queued")) {
     jobs.submit(id,new CreateRequest("edit",null,null,null,null,id,null,null,null,null,null,null,null,"draft"));
    }
    assertTrue(entered.await(3,TimeUnit.SECONDS));
+   assertEquals(Boolean.TRUE,jobs.get("queued","queued").queued());
    assertEquals("project_busy",assertThrows(ApiException.class,()->operations.beginDeletion("queued")).getCode());
    assertEquals("cancelled",jobs.cancel("queued","queued").state());
    try(var deletion=operations.beginDeletion("queued")) {

@@ -233,10 +233,13 @@ class SkillBriefTest {
     @Test
     @DisplayName("原生技能本轮新生成的 styles/*.png 自动收集为可点选样张，旧轮次遗留图不重复收集")
     void collectsFreshNativeSkillStylePngsAndIgnoresStaleOnes() throws Exception {
-        byte[] pngHeader = new byte[] {(byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0};
+        var output = new java.io.ByteArrayOutputStream();
+        var image = new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        assertTrue(javax.imageio.ImageIO.write(image, "png", output));
+        byte[] png = output.toByteArray();
         Path stylesDir = Files.createDirectories(workspace.resolve("styles"));
         Path stale = stylesDir.resolve("old.png");
-        Files.write(stale, pngHeader);
+        Files.write(stale, png);
         long now = System.currentTimeMillis();
         Files.setLastModifiedTime(stale, java.nio.file.attribute.FileTime.fromMillis(now - 60_000));
 
@@ -244,9 +247,9 @@ class SkillBriefTest {
         Path diorama = stylesDir.resolve("diorama.png");
         Path pixel = stylesDir.resolve("pixel.png");
         Path compare = stylesDir.resolve("compare.png");
-        Files.write(diorama, pngHeader);
-        Files.write(pixel, pngHeader);
-        Files.write(compare, pngHeader);
+        Files.write(diorama, png);
+        Files.write(pixel, png);
+        Files.write(compare, png);
         Files.setLastModifiedTime(diorama, java.nio.file.attribute.FileTime.fromMillis(turnStart + 1_000));
         Files.setLastModifiedTime(pixel, java.nio.file.attribute.FileTime.fromMillis(turnStart + 2_000));
         Files.setLastModifiedTime(compare, java.nio.file.attribute.FileTime.fromMillis(turnStart + 3_000));

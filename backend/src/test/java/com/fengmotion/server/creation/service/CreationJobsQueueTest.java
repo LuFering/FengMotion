@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** 排队如实：线程池 2 并发，第三、四条排队时给出前面还有几个，取消/前面完成后递减，开跑后转为运行。 */
+/** 排队如实：占满四个核心线程，第五、六条排队时给出前面还有几个，取消/前面完成后递减，开跑后转为运行。 */
 class CreationJobsQueueTest {
     @TempDir Path dir;
 
@@ -37,10 +37,14 @@ class CreationJobsQueueTest {
         var creation = mock(ProjectCreationService.class);
         var projects = mock(ProjectRepository.class);
         when(projects.findById(anyString())).thenAnswer(i -> Optional.of(new Project(i.getArgument(0), "Draft", null, null, dir.toString(), Instant.now())));
+        // 先占满四个核心线程，后面的 c、d 才是真正等待中的任务。
+        var running = List.of("a", "b", "worker3", "worker4");
+        var ids = new java.util.ArrayList<>(running);
+        ids.addAll(List.of("c", "d"));
         var gates = new java.util.concurrent.ConcurrentHashMap<String, CountDownLatch>();
-        for (String id : List.of("a", "b", "c", "d")) gates.put(id, new CountDownLatch(1));
+        for (String id : ids) gates.put(id, new CountDownLatch(1));
         var entered = new java.util.concurrent.ConcurrentHashMap<String, CountDownLatch>();
-        for (String id : List.of("a", "b", "c", "d")) entered.put(id, new CountDownLatch(1));
+        for (String id : ids) entered.put(id, new CountDownLatch(1));
         when(creation.createDraft(anyString(), any())).thenAnswer(i -> {
             String id = ((CreateRequest) i.getArgument(1)).requestId();
             entered.get(id).countDown();
@@ -49,9 +53,8 @@ class CreationJobsQueueTest {
         });
         var jobs = new CreationJobs(store, mock(CreationTaskStore.class), creation, projects, mock(CreationSessionAccess.class), json);
         try {
-            for (String id : List.of("a", "b", "c", "d")) jobs.submit("p-" + id, draft(id));
-            assertTrue(entered.get("a").await(3, TimeUnit.SECONDS));
-            assertTrue(entered.get("b").await(3, TimeUnit.SECONDS));
+            for (String id : ids) jobs.submit("p-" + id, draft(id));
+            for (String id : running) assertTrue(entered.get(id).await(3, TimeUnit.SECONDS), id);
 
             // 任务记录由 ProjectCreationService 写入，这里是 mock，state 停在 accepted；是否开跑看 queued / startedAt
             var a = jobs.get("p-a", "a");

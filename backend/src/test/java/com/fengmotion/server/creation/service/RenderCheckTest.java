@@ -31,7 +31,7 @@ import com.fengmotion.server.project.store.ProjectRepository;
 import com.fengmotion.server.project.store.ProjectSceneRepository;
 import com.fengmotion.server.workflow.service.WorkflowProjectService;
 
-/** 第九轮 F1：出片前的可渲染性检查、失败回灌一次、仍失败以白话原因结束、不占自检次数。 */
+/** 出片前只检查一次，失败时保留工作稿。用户明确发起新一轮后重新核对。 */
 class RenderCheckTest {
     static final String TDZ = "渲染失败：Cannot access 'Hatch' before initialization（位置：src/Scene.tsx 第 12 行）";
 
@@ -46,7 +46,7 @@ class RenderCheckTest {
         Files.writeString(root.resolve("src/index.tsx"), "export const Main = () => <div>Original</div>");
         request = new CreateRequest("做一条十秒的片子", null, null, null, null, "req-1", null, null,
                 null, null, null, null, null, null);
-        /* 每次被问都改一下源码：第一次是「写坏的」版本，回灌那次是「修好的」版本。 */
+        /* 每次收到请求都写入独立版本，用于识别额外的隐式调用。 */
         when(agent.run(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             Path candidate = invocation.getArgument(0);
             instructions.add(invocation.getArgument(1));
@@ -64,27 +64,38 @@ class RenderCheckTest {
                 workspace -> null, prober);
     }
 
+    private void startNextRequest() {
+        assertEquals(1, instructions.size(), "第一轮不得在后台再次请求 Agent");
+        request = new CreateRequest(request.intent(), null, null, null, null, "req-2", null, null,
+                null, null, null, null, null, null);
+    }
+
     @Test
-    @DisplayName("检查失败 → 精简报错回灌给 Agent 修一次 → 再检查通过，修好的代码写回项目")
-    void failingCheckIsFedBackOnceAndThenPasses() throws Exception {
+    @DisplayName("检查失败保留首轮报错和工作稿，用户再次请求后才能生成新版本")
+    void failingCheckWaitsForExplicitRetry() throws Exception {
         var calls = new AtomicInteger();
-        var outcome = run(workspace -> {
+        RenderCheck.Prober prober = workspace -> {
             if (calls.incrementAndGet() == 1) throw tdz();
             return List.of(0, 75, 149);
-        });
-        assertEquals(2, calls.get(), "修完要再检查一次");
-        assertEquals(2, instructions.size(), "只回灌一次");
-        String followUp = instructions.get(1);
-        assertTrue(followUp.contains("出片前检查没通过"));
-        assertTrue(followUp.contains("Cannot access 'Hatch' before initialization"));
-        assertTrue(followUp.contains("src/Scene.tsx 第 12 行"), "回灌要带出错文件行");
-        assertFalse(followUp.contains("渲染失败："), "前缀精简掉");
-        var check = outcome.renderCheck();
-        assertTrue(check.passed());
-        assertTrue(check.followUp());
-        assertFalse(check.failed());
-        assertEquals(List.of(0, 75, 149), check.frames());
-        assertEquals("第 2 次回复", outcome.reply(), "回复以修好那一轮为准");
+        };
+        var first = run(prober);
+        assertEquals(1, calls.get());
+        assertTrue(first.renderCheck().failed());
+        assertFalse(first.renderCheck().followUp());
+        assertTrue(first.renderCheck().error().contains("Cannot access 'Hatch' before initialization"));
+        assertTrue(first.renderCheck().error().contains("src/Scene.tsx 第 12 行"));
+        assertFalse(first.renderCheck().error().contains("渲染失败："));
+        assertEquals("第 1 次回复", first.reply());
+        assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("v1"));
+
+        startNextRequest();
+        var outcome = run(prober);
+        assertEquals(2, calls.get());
+        assertEquals(2, instructions.size());
+        assertTrue(outcome.renderCheck().passed());
+        assertFalse(outcome.renderCheck().followUp());
+        assertEquals(List.of(0, 75, 149), outcome.renderCheck().frames());
+        assertEquals("第 2 次回复", outcome.reply());
         assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("v2"));
     }
 
@@ -107,23 +118,20 @@ class RenderCheckTest {
     }
 
     @Test
-    @DisplayName("回灌修好渲染错误后重新核对：先前读合成规格同样报错记成「无法核对」，修好后时长 / 画幅按新代码核对")
+    @DisplayName("新请求修好渲染错误后重新核对：先前读合成规格同样报错记成「无法核对」，修好后时长 / 画幅按新代码核对")
     void requirementsAreReverifiedAfterRenderFix() {
         request = new CreateRequest("做一条 10 秒的 16:9 片子", null, null, null, null, "req-1", null, null,
                 null, null, null, null, null, null);
-        var probes = new AtomicInteger();
-        var outcome = drafts.run(root, request, "做片", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project", false,
-                workspace -> {
-                    /* 与实测一致：写坏的那一版连选合成都会抛 TDZ。 */
-                    if (instructions.size() < 2) throw tdz();
-                    return new RequirementChecks.Meta(300, 1920, 1080, 30);
-                },
-                workspace -> {
-                    if (probes.incrementAndGet() == 1) throw tdz();
-                    return auditFrames(workspace, true, List.of(0, 150, 299));
-                });
+        var first = drafts.run(root, request, "做片", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project", false,
+                workspace -> { throw tdz(); }, workspace -> { throw tdz(); });
+        assertTrue(first.renderCheck().failed());
+        assertFalse(first.checks().unverifiable().isEmpty());
+        startNextRequest();
+        var outcome = drafts.run(root, request, "修复渲染", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project", false,
+                workspace -> new RequirementChecks.Meta(300, 1920, 1080, 30),
+                workspace -> auditFrames(workspace, true, List.of(0, 150, 299)));
         assertTrue(outcome.renderCheck().passed());
-        assertTrue(outcome.renderCheck().followUp());
+        assertFalse(outcome.renderCheck().followUp());
         var checks = outcome.checks();
         assertNotNull(checks);
         assertTrue(checks.unverifiable().isEmpty(), "修好后不该再是无法核对：" + checks.unverifiable());
@@ -165,23 +173,28 @@ class RenderCheckTest {
     }
 
     @Test
-    @DisplayName("只有底色 → 回灌一次 → 主体恢复，核对按复查帧通过，工作稿保留修复")
-    void emptyFramesAreRepairedOnce() throws Exception {
+    @DisplayName("首轮底色待确认，新一轮主体恢复后按新帧通过")
+    void emptyFramesAreRecheckedOnNewRequest() throws Exception {
         var calls = new AtomicInteger();
-        var outcome = run(workspace -> auditFrames(workspace, calls.incrementAndGet() > 1, List.of(0, 30, 60)));
+        RenderCheck.Prober probe = workspace -> auditFrames(workspace, calls.incrementAndGet() > 1, List.of(0, 30, 60));
+        var first = run(probe);
+        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(first).status());
+        assertEquals(1, calls.get());
+        startNextRequest();
+        var outcome = run(probe);
         assertEquals(2, calls.get());
         assertEquals(2, instructions.size());
         assertEquals(RequirementChecks.PASSED, frameCheck(outcome).status());
-        assertTrue(outcome.renderCheck().followUp());
+        assertFalse(outcome.renderCheck().followUp());
         assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("v2"));
         assertFalse(Files.exists(root.resolve(RenderCheck.OUT_DIR)));
     }
 
     @Test
-    @DisplayName("复查后仍是纯底色：保留待确认而不是断言没有主体，不重复回灌")
+    @DisplayName("抽样帧为纯底色：保留待确认而不是断言没有主体，不重复回灌")
     void intentionalBlankRemainsUnverified() {
         var outcome = run(workspace -> auditFrames(workspace, false, List.of(0, 30, 60)));
-        assertEquals(2, instructions.size());
+        assertEquals(1, instructions.size());
         assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
         assertTrue(frameCheck(outcome).detail().contains("有意留白"));
     }
@@ -201,11 +214,14 @@ class RenderCheckTest {
     }
 
     @Test
-    @DisplayName("回灌后没读到帧，不能沿用旧样本或把空列表判通过")
+    @DisplayName("新请求没读到帧，不能沿用旧样本或把空列表判通过")
     void missingFollowUpFramesAreUnverified() {
         var calls = new AtomicInteger();
-        var outcome = run(workspace -> calls.incrementAndGet() == 1
-                ? auditFrames(workspace, false, List.of(0, 30, 60)) : List.of(0, 30, 60));
+        RenderCheck.Prober probe = workspace -> calls.incrementAndGet() == 1
+                ? auditFrames(workspace, true, List.of(0, 30, 60)) : List.of(0, 30, 60);
+        assertEquals(RequirementChecks.PASSED, frameCheck(run(probe)).status());
+        startNextRequest();
+        var outcome = run(probe);
         assertEquals(2, calls.get());
         assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
         assertTrue(frameCheck(outcome).detail().contains("未能完整读取"));
@@ -216,9 +232,15 @@ class RenderCheckTest {
     void auditRepairRefreshesMetaAndRequirements() {
         request = new CreateRequest("做一条 10 秒的片子", null, null, null, null, "req-1", null, null,
                 null, null, null, null, null, null);
-        var outcome = drafts.run(root, request, "做片", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project", false,
-                workspace -> instructions.size() < 2 ? new RequirementChecks.Meta(300, 1920, 1080, 30)
-                        : new RequirementChecks.Meta(300, 1920, 1080, 60),
+        var first = drafts.run(root, request, "做片", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project", false,
+                workspace -> new RequirementChecks.Meta(300, 1920, 1080, 30),
+                workspace -> auditFrames(workspace, false, List.of(0, 60, 120)));
+        assertTrue(frameCheck(first).detail().startsWith("第 0–4 秒"));
+        assertTrue(first.checks().items().stream().anyMatch(i -> RequirementChecks.DURATION.equals(i.kind())
+                && RequirementChecks.PASSED.equals(i.status())));
+        startNextRequest();
+        var outcome = drafts.run(root, request, "调整画面", ResourceContextBuilder.ResourceContext.EMPTY, agent, "project", false,
+                workspace -> new RequirementChecks.Meta(300, 1920, 1080, 60),
                 workspace -> auditFrames(workspace, false, List.of(0, 60, 120)));
         assertEquals(2, instructions.size());
         assertTrue(frameCheck(outcome).detail().startsWith("第 0–2 秒"));
@@ -242,36 +264,34 @@ class RenderCheckTest {
         request = new CreateRequest("不要黑屏", null, null, null, null, "req-1", null, null,
                 null, null, null, null, null, null);
         var outcome = run(workspace -> auditFrames(workspace, false, List.of(0, 30, 60)));
-        assertEquals(2, instructions.size());
+        assertEquals(1, instructions.size());
         assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
     }
 
     @Test
-    @DisplayName("空镜回灌后渲染代码出错：保留失败，不沿用首次可渲染结论")
-    void auditRepairCanFailRendering() {
-        var calls = new AtomicInteger();
-        var outcome = run(workspace -> {
-            if (calls.incrementAndGet() > 1) throw tdz();
-            return auditFrames(workspace, false, List.of(0, 30, 60));
-        });
+    @DisplayName("新请求渲染出错，不沿用上轮的通过结论或抽样帧")
+    void nextRequestCanFailRendering() {
+        assertTrue(run(workspace -> auditFrames(workspace, false, List.of(0, 30, 60))).renderCheck().passed());
+        startNextRequest();
+        var outcome = run(workspace -> { throw tdz(); });
         assertEquals(2, instructions.size());
         assertTrue(outcome.renderCheck().failed());
-        assertTrue(outcome.renderCheck().followUp());
-        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
+        assertFalse(outcome.renderCheck().followUp());
+        assertTrue(outcome.renderCheck().frames().isEmpty());
     }
 
     @Test
-    @DisplayName("空镜回灌后渲染环境不可用：复查为跳过，不能沿用旧帧或通过结论")
-    void auditRepairCanLoseRenderer() {
-        var calls = new AtomicInteger();
+    @DisplayName("新请求渲染环境不可用，检查为跳过，不沿用上轮通过结论")
+    void nextRequestCanLoseRenderer() {
+        assertTrue(run(workspace -> auditFrames(workspace, false, List.of(0, 30, 60))).renderCheck().passed());
+        startNextRequest();
         var outcome = run(workspace -> {
-            if (calls.incrementAndGet() > 1) throw new ApiException(HttpStatus.BAD_GATEWAY, "renderer_unavailable", "无法启动渲染进程");
-            return auditFrames(workspace, false, List.of(0, 30, 60));
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "renderer_unavailable", "无法启动渲染进程");
         });
         assertEquals(2, instructions.size());
         assertTrue(outcome.renderCheck().skipped());
         assertFalse(outcome.renderCheck().passed());
-        assertEquals(RequirementChecks.UNVERIFIABLE, frameCheck(outcome).status());
+        assertTrue(outcome.renderCheck().frames().isEmpty());
     }
 
     @Test
@@ -336,7 +356,7 @@ class RenderCheckTest {
     }
 
     @Test
-    @DisplayName("检查失败时预算同样还原；Agent 回灌那一轮的截帧照常计数")
+    @DisplayName("检查失败时预算同样还原")
     void failedCheckAlsoRestoresBudget() throws Exception {
         Path workspace = Files.createDirectories(root.resolve("copy"));
         StillsBudget.write(workspace, 3);
@@ -367,7 +387,7 @@ class RenderCheckTest {
     }
 
     @Test
-    @DisplayName("回灌后仍失败：整轮 failed，原因是白话、带精简报错；不再跑整片渲染，改动留在工作稿")
+    @DisplayName("首轮检查失败：整轮 failed，原因是白话、带精简报错；不再跑整片渲染，改动留在工作稿")
     void stillFailingEndsWithPlainReasonAndKeepsDraft() throws Exception {
         var projects = mock(ProjectRepository.class);
         var scenes = mock(ProjectSceneRepository.class);
@@ -385,16 +405,16 @@ class RenderCheckTest {
                 () -> service.createThenRender("project", "做一条十秒的片子", null, null, null, null, "req-1"));
         assertEquals(RenderCheck.FAILED, failure.getCode());
         assertTrue(failure.getMessage().contains("渲染不出来"));
-        assertTrue(failure.getMessage().contains("自动让 AI 修过一次"));
+        assertFalse(failure.getMessage().contains("自动让 AI 修过一次"));
         assertTrue(failure.getMessage().contains("保留在工作稿"));
         assertTrue(failure.getMessage().contains("Cannot access 'Hatch' before initialization"));
-        assertEquals(2, instructions.size(), "回灌了一次");
-        verify(renders, times(2)).probeRenderable(any());
+        assertEquals(1, instructions.size(), "失败不静默重跑");
+        verify(renders, times(1)).probeRenderable(any());
         verify(renders, never()).renderCreation(any(), any(), anyBoolean(), any());
         /* 外层入口也会按同一原因再记一次失败（既有行为）：只核对记下的都是白话原因。 */
         verify(tasks, atLeastOnce()).updateFailed(eq("req-1"), contains("渲染不出来"));
         verify(tasks, never()).updateFailed(any(), startsWith("渲染失败："));
         assertEquals("failed", states.read(root).state());
-        assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("v2"), "修过的工作稿保留在项目里");
+        assertTrue(Files.readString(root.resolve("src/index.tsx")).contains("v1"), "首轮工作稿保留在项目里");
     }
 }

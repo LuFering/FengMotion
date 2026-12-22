@@ -190,7 +190,11 @@ class CaptionFilesTest {
         assertEquals(2, JSON.readTree(work.resolve("public/captions/talk-subs.json").toFile()).size());
         String description = UploadReferences.describe(placed);
         assertTrue(description.contains("用户上传的 SRT"), description);
-        assertTrue(description.contains("staticFile('captions/talk-subs.json')"), description);
+        assertTrue(description.contains("public/captions/talk-subs.json"), description);
+        assertTrue(description.contains("public/captions/talk-subs.srt"), description);
+        assertTrue(description.contains("仅作内容与时间参考"), description);
+        assertFalse(description.contains("staticFile("), description);
+        assertFalse(description.contains("@remotion/captions"), description);
         assertEquals("user-srt", UploadReferences.resolved(placed).speech().source());
 
         String bad = UUID.randomUUID().toString();
