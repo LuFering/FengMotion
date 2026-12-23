@@ -66,6 +66,13 @@ test('取最近创建的运行中任务', () => {
   assert.equal(a.requestId, 'new')
 })
 
+test('已受理停止：即使排队标志尚未刷新也只显示停止中', () => {
+  const active = m.activeCreationOf('p1', [job({ state: 'cancelling', queued: true })])
+  assert.equal(active.cancelling, true)
+  assert.equal(active.queued, false)
+  assert.equal(m.activeCreationOf('p1', [job({})]).cancelling, false)
+})
+
 test('排队中：不计时、不出帧', () => {
   const a = m.activeCreationOf('p1', [job({ queued: true })])
   assert.equal(a.queued, true)

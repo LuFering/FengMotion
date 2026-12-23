@@ -75,7 +75,7 @@ export function useWorkbenchSplit() {
       state.lastX = event.clientX
       state.lastTime = now
       setWidth(bounded)
-      setFeedback(window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      setFeedback(document.documentElement.dataset.motion === 'reduce' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? { offset: 0, bend: 0, stretch: 0 }
         : elasticPanelFeedback(-raw, -bounded, speed))
     }
@@ -99,7 +99,7 @@ export function useWorkbenchSplit() {
     preferredRef.current = null
     setWidth(clamp(defaultWidth()))
     try { localStorage.removeItem(STORAGE_KEY) } catch { return }
-  }, [clamp, limits])
+  }, [clamp])
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     let next: number
     if (event.key === 'ArrowLeft') next = width + 16

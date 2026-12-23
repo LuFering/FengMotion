@@ -6,13 +6,11 @@ import { readFileSync } from 'node:fs'
 
 /* 2B-1：顶栏版本去重、导出互斥（#25）与诚实下载文案、STATUS_ICONS 接线 */
 const root = fileURLToPath(new URL('..', import.meta.url))
-let server, m, React, renderToString, tasks, review, monitor
+let server, m, React, renderToString, status
 before(async () => {
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   m = await server.ssrLoadModule('/src/features/workbench/hooks/stage/useWorkbenchExport.tsx')
-  tasks = await server.ssrLoadModule('/src/features/workbench/components/topbar/TopBarTasksMenu.tsx')
-  review = await server.ssrLoadModule('/src/features/workbench/components/WorkbenchReview.tsx')
-  monitor = await server.ssrLoadModule('/src/features/workbench/components/stage/MonitorStatusLine.tsx')
+  status = await server.ssrLoadModule('/src/features/workbench/model/monitorStatus.ts')
   React = await import('react')
   ;({ renderToString } = await import('react-dom/server'))
 })
@@ -211,13 +209,13 @@ test('exporting 为可选属性（默认 false）：为 true 时下载按钮显�
 /* ── STATUS_ICONS 接线与无障碍契约 ────────────────────────────── */
 
 test('状态微标表与状态文字成对：运行 / 失败 / 等待分别对应 running / failed / waiting', () => {
-  assert.deepEqual(monitor.MONITOR_STATUS_ICON, { running: 'running', failed: 'failed', awaiting: 'waiting' })
-  assert.equal(tasks.taskStateIcon(null, true), 'idle')
-  assert.equal(tasks.taskStateIcon({ state: '执行中' }, true), 'running')
-  assert.equal(tasks.taskStateIcon({ state: '已完成' }, false), 'done')
-  assert.equal(tasks.taskStateIcon({ state: '执行中', error: '超时' }, true), 'failed')
+  assert.deepEqual(status.MONITOR_STATUS_ICON, { running: 'running', failed: 'failed', awaiting: 'waiting' })
+  assert.equal(status.taskStateIcon(null, true), 'idle')
+  assert.equal(status.taskStateIcon({ state: '执行中' }, true), 'running')
+  assert.equal(status.taskStateIcon({ state: '已完成' }, false), 'done')
+  assert.equal(status.taskStateIcon({ state: '执行中', error: '超时' }, true), 'failed')
   assert.deepEqual(
-    ['running', 'building', 'queued', 'awaiting_info', 'failed', 'completed', 'cancelled', 'mystery'].map(review.workflowRunStatusKey),
+    ['running', 'building', 'queued', 'awaiting_info', 'failed', 'completed', 'cancelled', 'mystery'].map(status.workflowRunStatusKey),
     ['running', 'running', 'waiting', 'waiting', 'failed', 'done', 'idle', 'idle'],
   )
 })

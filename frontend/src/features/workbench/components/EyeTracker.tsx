@@ -1,6 +1,6 @@
 /* Bencho Eye tracker — MIT licence: https://bencho.dev/licence */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import "@/features/workbench/styles/eye-tracker.css";
 
 /* ══ Eye tracker ═══════════════════════════════════════════
@@ -51,11 +51,19 @@ import "@/features/workbench/styles/eye-tracker.css";
    requestAnimationFrame already on this bench and there is no
    case for five more. */
 
-/* Read once, the way the wheel and the pill nav do. A
-   preference, not a live input. */
-const stillness = () =>
-  typeof window !== "undefined" &&
-  !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// 系统和应用内任一选项均可关闭装饰动效，切换后立即生效。
+const motionQuery = "(prefers-reduced-motion: reduce)";
+const stillness = () => document.documentElement.dataset.motion === "reduce" || window.matchMedia(motionQuery).matches;
+function watchMotion(notify: () => void) {
+  const media = window.matchMedia(motionQuery);
+  const observer = new MutationObserver(notify);
+  observer.observe(document.documentElement, { attributeFilter: ["data-motion"] });
+  media.addEventListener("change", notify);
+  return () => {
+    observer.disconnect();
+    media.removeEventListener("change", notify);
+  };
+}
 
 const R = 50; /* the ball's radius, in the 100-unit viewBox */
 
@@ -215,7 +223,7 @@ export function EyeTracker({
   within?: string;
   extendToViewportOrigin?: boolean;
 } = {}) {
-  const still = stillness();
+  const still = useSyncExternalStore(watchMotion, stillness, () => true);
   const box = useRef<HTMLDivElement>(null);
   const [typed, setTyped] = useState("");
   const [talking, setTalking] = useState(false);
@@ -232,9 +240,9 @@ export function EyeTracker({
     const line = LINES[i];
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     setTint(TINTS[Math.floor(Math.random() * TINTS.length)]);
-    setTyped("");
+    setTyped(still ? line : "");
     setTalking(true);
-    for (let k = 1; k <= line.length; k++) {
+    for (let k = 1; !still && k <= line.length; k++) {
       await wait(KEY_MS + Math.random() * 30);
       if (mine !== turn.current) return;
       setTyped(line.slice(0, k));
@@ -245,7 +253,7 @@ export function EyeTracker({
   };
   const eyes = useRef<(SVGGElement | null)[]>([]);
   const knobs = useRef({ follow, bounce, eyeScale });
-  knobs.current = { follow, bounce, eyeScale };
+  useLayoutEffect(() => { knobs.current = { follow, bounce, eyeScale }; }, [follow, bounce, eyeScale]);
   const base = STYLES[look] ?? STYLES.Slant;
   const eye = {
     w: base.w * eyeScale * eyeWidth,
@@ -253,7 +261,7 @@ export function EyeTracker({
     r: base.r * eyeScale * eyeWidth * eyeRound,
   };
   const eyeNow = useRef(eye);
-  eyeNow.current = eye;
+  useLayoutEffect(() => { eyeNow.current = eye; });
 
   useEffect(() => {
     const el = box.current;
@@ -334,6 +342,11 @@ export function EyeTracker({
     /* ── it only runs while it can be seen ───────────────────
        Off screen or in a background tab the loop stops; it starts
        again the moment the ball comes back into view */
+    if (still) {
+      // 静态头像只画一次，不启动眨眼、指针监听或逐帧循环。
+      draw(performance.now());
+      return;
+    }
     let seen = true;
     const tick = (now: number) => {
       if (!seen || document.hidden) { raf = 0; prev = 0; return; }
@@ -430,7 +443,7 @@ export function EyeTracker({
   }, [still, idle, within, extendToViewportOrigin]);
 
   const s = clamp(size, 16, 180);
-  const body = SHAPES[shape] ?? SHAPES.Ball;
+  const [initialBody] = useState(() => SHAPES[shape] ?? SHAPES.Ball);
   const clip = `eyt-clip-${useId().replace(/:/g, "")}`;
 
   /* ── a change of shape is a morph, not a swap ─────────────
@@ -443,7 +456,7 @@ export function EyeTracker({
   const shown = useRef<number[] | null>(null);
   const from = useRef(shape);
   useLayoutEffect(() => {
-    if (from.current === shape) return;
+    if (from.current === shape && !still) return;
     const start = shown.current ?? measure(from.current);
     const end = measure(shape);
     from.current = shape;
@@ -488,10 +501,10 @@ export function EyeTracker({
       >
         <defs>
           <clipPath id={clip}>
-            <path ref={clipEl} d={shown.current ? outline(shown.current) : body} />
+            <path ref={clipEl} d={initialBody} />
           </clipPath>
         </defs>
-        <path ref={bodyEl} className="eyt-body" d={shown.current ? outline(shown.current) : body} />
+        <path ref={bodyEl} className="eyt-body" d={initialBody} />
         <g clipPath={`url(#${clip})`}>
         {[0, 1].map((i) => (
           <g key={i} ref={(n) => { eyes.current[i] = n; }}>

@@ -195,7 +195,7 @@ test('DialogContent：高度封顶在视口内并在弹窗内滚动', () => {
 
 test('ResourcePicker：弹性高度 + min-h-0 滚动区，底部输入框与操作可达', () => {
   const s = src('features/workbench/components/ResourcePicker.tsx')
-  assert.match(s, /<DialogContent className="max-w-2xl max-h-\[calc\(100dvh-2rem\)\] overflow-hidden flex flex-col">/)
+  assert.match(s, /<DialogContent className="wb-resource-picker max-w-2xl max-h-\[calc\(100dvh-2rem\)\] overflow-hidden flex flex-col"/)
   assert.match(s, /<Tabs value=\{kind\} onValueChange=\{[^}]*\}[^>]*className="min-h-0 flex-1 flex flex-col">/)
   assert.ok((s.match(/<ScrollArea className="min-h-0 flex-1 max-h-(64|40)">/g) ?? []).length === 4, '四个列表区都改为 min-h-0 flex-1')
   assert.ok(!/ScrollArea className="h-(64|40)"/.test(s), '不再用固定高度')

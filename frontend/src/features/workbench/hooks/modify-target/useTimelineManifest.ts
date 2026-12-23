@@ -53,7 +53,7 @@ export function useTimelineManifest({ backendCapability, capturedPreview, docume
   useEffect(() => {
     if (!artifactPath || timelineBusy) return
     let active = true
-    setLoaded({ key: manifestKey, manifest: null, status: 'loading' })
+    // 新版本由 manifestKey 派生加载态，同一版本后台刷新时保留已核验的轨道。
     void loadVideoTimeline(projectId, artifactPath)
       .then((raw) => {
         const parsed = parseSequenceManifest(raw)
@@ -150,7 +150,7 @@ export function useTimelineManifest({ backendCapability, capturedPreview, docume
         snapshotFingerprint: item.document ? documentContentFingerprint(item.document) : undefined,
       })),
     })
-  }, [projectId, viewedPreview?.id, viewedPreview?.origin, viewedPreview?.artifactId, viewedPreview?.runId, sceneFilmMeta?.sourceHash, documentsVersion])
+  }, [projectId, viewedPreview, sceneFilmMeta?.sourceHash, documentsVersion])
 
   const timelineOpsCapability = evaluateTimelineOpsCapability({
     hasPreview: Boolean(viewedPreview),

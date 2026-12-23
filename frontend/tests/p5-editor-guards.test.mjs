@@ -20,7 +20,7 @@ before(async () => {
   workflowMod = await server.ssrLoadModule('/src/features/workflow/services/workflowPresentation.ts')
   sourceEditorMod = await server.ssrLoadModule('/src/features/workflow/model/sourceStepPresentation.ts')
   editorMod = await server.ssrLoadModule('/src/features/workflow/model/editorNodes.ts')
-  timelineMod = await server.ssrLoadModule('/src/features/workbench/components/WorkbenchTimeline.tsx')
+  timelineMod = await server.ssrLoadModule('/src/features/workbench/model/timelineControls.ts')
   pendingMod = await server.ssrLoadModule('/src/features/assets/model/pendingDelivery.ts')
 })
 

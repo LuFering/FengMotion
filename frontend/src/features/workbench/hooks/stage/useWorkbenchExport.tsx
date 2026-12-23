@@ -13,7 +13,7 @@ import type { WorkbenchProps } from '@/features/workbench/Workbench'
  * 去掉文件系统不允许的字符；项目名为空时退回「FengMotion」。
  */
 export function exportFileName(projectName: string | null | undefined, revision: number, file?: string | null): string {
-  const safe = (projectName ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'FengMotion'
+  const safe = (projectName ?? '').replace(/[\\/:*?"<>|\p{Cc}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'FengMotion'
   const ext = /\.(mp4|mov|webm)(?:[?#]|$)/i.exec(file ?? '')?.[1]?.toLowerCase() ?? 'mp4'
   return `${safe}-v${revision}.${ext}`
 }

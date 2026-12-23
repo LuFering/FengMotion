@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { AgentReference } from '@/api/studioApi'
 import { isSupportedUploadAttachment, uploadPurposeOf } from '@/features/chat/model/sendRequest'
@@ -98,9 +98,8 @@ export function useWorkbenchUploads({ projectId, sessionId = null, references, o
   const inputRef = useRef<HTMLInputElement | null>(null)
   const activeKey = uploadScopeKey(projectId, sessionId)
   const activeKeyRef = useRef(activeKey)
-  activeKeyRef.current = activeKey
+  useLayoutEffect(() => { activeKeyRef.current = activeKey }, [activeKey])
   const pendingByScopeRef = useRef(pendingByScope)
-  pendingByScopeRef.current = pendingByScope
 
   const addItems = async (items: Array<{ file: File; purpose?: UploadPurpose }>): Promise<{ ok: number; failed: number; ids: string[] }> => {
     if (!onAdd || items.length === 0) return { ok: 0, failed: 0, ids: [] }
@@ -116,16 +115,13 @@ export function useWorkbenchUploads({ projectId, sessionId = null, references, o
       isScopeStillActive: () => activeKeyRef.current === originKey,
       uploadAttachment: (file) => studioHttpApi().chat.uploadAttachment(file),
       onPendingDelta: (delta) => {
-        setPendingByScope((prev) => {
-          const nextCount = Math.max(0, (prev[originKey] ?? 0) + delta)
-          if (nextCount === 0) {
-            if (!(originKey in prev)) return prev
-            const copy = { ...prev }
-            delete copy[originKey]
-            return copy
-          }
-          return { ...prev, [originKey]: nextCount }
-        })
+        const prev = pendingByScopeRef.current
+        const nextCount = Math.max(0, (prev[originKey] ?? 0) + delta)
+        const next = { ...prev, [originKey]: nextCount }
+        if (!nextCount) delete next[originKey]
+        // 同一帧内多次选择也要计入已占用名额，不能等到 React 提交下一帧。
+        pendingByScopeRef.current = next
+        setPendingByScope(next)
       },
       onAdd,
       onNotice,

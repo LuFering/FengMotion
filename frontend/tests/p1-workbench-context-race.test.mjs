@@ -30,7 +30,7 @@ let workflowCtxMod
 let draftStoreMod
 let draftPersistMod
 let homeAutoSendMod
-let rightPanelMod
+let homeTransfer
 
 function deferred() {
   let resolve, reject
@@ -56,7 +56,7 @@ before(async () => {
   draftStoreMod = await server.ssrLoadModule('/src/features/chat/model/draft/draftStore.ts')
   draftPersistMod = await server.ssrLoadModule('/src/features/chat/model/draft/draftPersistence.ts')
   homeAutoSendMod = await server.ssrLoadModule('/src/features/chat/model/homeAutoSend.ts')
-  rightPanelMod = await server.ssrLoadModule('/src/features/workbench/components/RightPanel.tsx')
+  homeTransfer = await server.ssrLoadModule('/src/features/workbench/model/homeTransfer.ts')
 })
 
 after(async () => {
@@ -518,7 +518,7 @@ test('#09 首页慢上传期间用户改写输入为文本 B：取消自动发�
   draftStoreMod.setSessionDraft('p1', 'sHome1', { text: '提示 B：改成赛博朋克风格' })
 
   // 上传此时才完成：自动发送判定必须返回 cancel，清草稿守卫必须拒绝清空
-  const decision = rightPanelMod.decideWorkbenchHomeAutoSend({
+  const decision = homeTransfer.decideWorkbenchHomeAutoSend({
     pending,
     projectId: 'p1',
     activeSessionId: 'sHome1',
@@ -558,7 +558,7 @@ test('#09 未编辑的首页交接正常自动发送一次；失败可恢复原�
     expectedIds: ['upload:ok-1'],
   }
 
-  const decision = rightPanelMod.decideWorkbenchHomeAutoSend({
+  const decision = homeTransfer.decideWorkbenchHomeAutoSend({
     pending,
     projectId: 'p1',
     activeSessionId: 'sHome2',

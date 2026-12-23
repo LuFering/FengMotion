@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { notifyProjectRendered } from '@/features/project/services/projectRenderEvents'
 
@@ -13,16 +13,25 @@ export function useSkillFilms(projectId: string, refreshSignal: unknown) {
   const [candidates, setCandidates] = useState<SkillFilmCandidate[]>([])
   const [busy, setBusy] = useState(false)
 
-  const refresh = useCallback(async () => {
-    if (!projectId) return
-    try {
-      setCandidates(await studioHttpApi().http.get<SkillFilmCandidate[]>(`/projects/${encodeURIComponent(projectId)}/skill-films`))
-    } catch {
-      setCandidates([])
-    }
+  const readRef = useRef<AbortController | null>(null)
+  const refresh = useCallback(() => {
+    if (!projectId) return Promise.resolve()
+    readRef.current?.abort()
+    const controller = new AbortController()
+    readRef.current = controller
+    return studioHttpApi().http.get<SkillFilmCandidate[]>(
+        `/projects/${encodeURIComponent(projectId)}/skill-films`, { signal: controller.signal })
+      .then(items => {
+        if (!controller.signal.aborted && Array.isArray(items)) setCandidates(items)
+      })
+      // 保留上次读到的候选，瞬时断连不能使正在选择的成片消失。
+      .catch(() => undefined)
   }, [projectId])
 
-  useEffect(() => { void refresh() }, [refresh, refreshSignal])
+  useEffect(() => {
+    void refresh()
+    return () => readRef.current?.abort()
+  }, [refresh, refreshSignal])
 
   const register = useCallback(async (path: string, baseVersion: number): Promise<{ version: number }> => {
     setBusy(true)

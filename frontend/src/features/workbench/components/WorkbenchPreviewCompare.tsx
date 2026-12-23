@@ -44,7 +44,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
     [right.id]: startAt,
   })
   const [sidePlaying, setSidePlaying] = useState<[boolean, boolean]>([false, false])
-  const [time, setTime] = useState(startAt)
+  const [requestedTime, setTime] = useState(startAt)
   const [mode, setMode] = useState<'linked' | 'independent'>('linked')
   const [playing, setPlaying] = useState(false)
   /* 失败按版本 id 记：只说「有画面失败」用户不知道是哪一侧、哪个文件。 */
@@ -103,11 +103,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
     return () => observer.disconnect()
   }, [leftRatio, rightRatio])
 
-  useEffect(() => {
-    if (duration > 0 && mode === 'linked') {
-      setTime((current) => Math.min(current, duration))
-    }
-  }, [duration, mode])
+  const time = duration > 0 && mode === 'linked' ? Math.min(requestedTime, duration) : requestedTime
 
   const pauseAll = () => {
     videos.current.forEach((v) => v?.pause())

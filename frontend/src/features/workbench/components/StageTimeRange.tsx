@@ -1,5 +1,5 @@
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import {
   clampSpan, formatTimecode, parseSpan, spanLengthLabel, type TimeSpan,
@@ -22,16 +22,6 @@ import {
  * <p><strong>不改片段本身</strong>：选区只是「要求 agent 改哪里」的参数，
  * 本地不剪、不跳时间线。若看起来像剪辑操作，用户会以为画面已经变了。</p>
  */
-
-/** 选段状态：开着但还没拖出区间、或已经有一段。 */
-export function useStageTimeRange(duration: number) {
-  const [active, setActive] = useState(false)
-  const [span, setSpan] = useState<TimeSpan | null>(null)
-  const limit = duration > 0 ? duration : 0
-  const effective = span && limit > 0 ? clampSpan(span, limit) : span
-  const reset = useCallback(() => { setActive(false); setSpan(null) }, [])
-  return { active, span: effective, limit, setActive, setSpan, reset }
-}
 
 /**
  * 覆盖在画面上的选段层。

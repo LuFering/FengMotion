@@ -1,20 +1,8 @@
 import type { TaskRequest } from '@/api/studioApi'
 import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
-import type { StatusIconKey } from '@/shared/icons/UiIcon'
+import { workflowRunStatusKey } from '@/features/workbench/model/monitorStatus'
 import type { WorkflowRun } from '@/features/workflow/services/workflowService'
 import { TASK_STATUS_LABEL } from '@/shared/lib/status'
-
-/**
- * 工作流运行状态 → 状态微标（与 TASK_STATUS_LABEL 的键对应；未知状态按静默态处理，不乱猜）。
- * 文字仍读 TASK_STATUS_LABEL：微标只负责形状，不单独承载含义。
- */
-export function workflowRunStatusKey(status: string): StatusIconKey {
-  if (status === 'running' || status === 'building') return 'running'
-  if (status === 'queued' || status === 'awaiting_info') return 'waiting'
-  if (status === 'failed') return 'failed'
-  if (status === 'completed') return 'done'
-  return 'idle'
-}
 
 /** The sent request is immutable context, independent of the current selection. */
 export function RequestSnapshot({ request }: { request: TaskRequest | null | undefined }) {

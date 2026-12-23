@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { AgentReference, PreviewSource } from '@/api/studioApi'
 import type { SessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -94,10 +94,15 @@ const MAX_SIDE = 1600
 function settled(video: HTMLVideoElement): Promise<void> {
   return new Promise((resolve) => {
     if (!video.seeking && video.readyState >= 2) { requestAnimationFrame(() => resolve()); return }
-    const done = () => { video.removeEventListener('seeked', done); video.removeEventListener('loadeddata', done); resolve() }
+    const done = () => {
+      window.clearTimeout(timeout)
+      video.removeEventListener('seeked', done)
+      video.removeEventListener('loadeddata', done)
+      resolve()
+    }
     video.addEventListener('seeked', done)
     video.addEventListener('loadeddata', done)
-    window.setTimeout(done, 1500)
+    const timeout = window.setTimeout(done, 1500)
   })
 }
 
@@ -129,36 +134,76 @@ async function captureFilm(media: HTMLVideoElement | HTMLImageElement): Promise<
  * <p>截不到图就不挂目标、如实提示：带一个没有图的帧目标，发送层只会把它拦下或退化成整片修改。</p>
  */
 export function useFrameCapture(args: UseFrameCaptureArgs) {
-  const { viewedPreview, previewMediaRef, live, sessionId = null, targetEpochRef, aiModifyTargetCapability, capturedPreview, setTargetReference, sessionDraft, references, previewSource, projectVersion, stageLead, setPreviewLocation, setNotice, focusFeedback } = args
+  const { viewedPreview, previewMediaRef, live, sessionId = null, targetEpochRef, aiModifyTargetCapability, capturedPreview: capturedPreviewRef, setTargetReference, sessionDraft, references, previewSource, projectVersion, stageLead, setPreviewLocation, setNotice, focusFeedback } = args
   const [busy, setBusy] = useState(false)
   const captureSeqRef = useRef(0)
   const inFlightTokenRef = useRef<FrameCaptureToken | null>(null)
   const latestBaseRef = useRef<{ projectId: string; sessionId: string | null; visualId: string; mode: 'live' | 'film' } | null>(null)
-  latestBaseRef.current = viewedPreview
-    ? {
-        projectId: previewSource(viewedPreview).projectId,
-        sessionId: sessionId ?? null,
-        visualId: viewedPreview.id,
-        mode: live ? 'live' : 'film',
-      }
-    : null
+  const visualId = viewedPreview?.id
+  const sourceProjectId = viewedPreview && previewSource(viewedPreview).projectId
+  const mode = live ? 'live' : 'film'
+  useLayoutEffect(() => {
+    latestBaseRef.current = visualId && sourceProjectId
+      ? { projectId: sourceProjectId, sessionId, visualId, mode } : null
+    return () => { latestBaseRef.current = null }
+  }, [visualId, sourceProjectId, sessionId, mode])
 
-  const readCurrentToken = useCallback((): FrameCaptureToken | null => {
+  const readCurrentToken = (): FrameCaptureToken | null => {
     const base = latestBaseRef.current
     if (!base) return null
     return {
       ...base,
       targetEpoch: targetEpochRef?.current ?? 0,
     }
-  }, [targetEpochRef])
+  }
 
-  const capture = useCallback(async (rect?: NormRectLike | null): Promise<FrameCapture | null> => {
+  /** 挂成本轮修改目标：id 同时写进 capturedPreview，发送层的评估器按 id 认图 */
+  const attach = (c: FrameCapture, token: FrameCaptureToken) => {
+    if (!viewedPreview) return
+    const seconds = c.atMs / 1000
+    const bbox = c.region ? toNormRegion(c.region, c.frameWidth, c.frameHeight) : undefined
+    const id = `preview:${viewedPreview.id}:${c.source}:${c.atMs}:${c.region ? `${c.region.x},${c.region.y},${c.region.width},${c.region.height}` : ''}`
+    capturedPreviewRef.current = { id, image: c.image, capture: c, sessionId: token.sessionId, targetEpoch: token.targetEpoch }
+    rememberFrameCapture(id, c)
+    setPreviewLocation({ visualId: viewedPreview.id, timeSeconds: seconds, bbox })
+    /* 名称用版本号（v3），不用原始文件名 */
+    const label = `${versionBadgeLabel(viewedPreview)} · ${formatTenths(seconds)}${c.region ? ' · 框选区域' : ''}`
+    const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds: seconds, bbox, label }
+    setTargetReference(targetRef)
+    const { image: _image, ...meta } = c
+    sessionDraft.updateDraft({
+      targetSnapshot: {
+        version: viewedPreview.revision ?? stageLead?.revision ?? null,
+        versionSeries: versionSeriesOf(viewedPreview),
+        versionConfirmed: projectVersion.authoritative,
+        scope: c.region ? 'selection' : 'scene',
+        rangeSpan: null,
+        bbox: bbox ? [bbox.x, bbox.y, bbox.w, bbox.h] : null,
+        label,
+        previewImage: c.image,
+        /* 结构化截帧字段（契约 §12.4）挂在目标引用上，草稿里不重复存图 */
+        references: [{ ...targetRef, capture: meta }, ...references.filter((r) => r.role !== 'target')],
+        pinned: true,
+        intentAction: sessionDraft.draft.targetSnapshot?.intentAction ?? sessionDraft.draft.intentAction ?? 'modify',
+      },
+    })
+    focusFeedback()
+    setNotice(c.region
+      ? `已引用 ${formatTenths(seconds)} 的框选区域（${c.region.width}×${c.region.height} 像素），输入意见后发送。`
+      : `已引用 ${formatTenths(seconds)} 这一帧，输入意见后发送。`)
+  }
+
+  // 上传在取帧期间结束时，挂载图片时必须合并最新引用，而不是取帧开始时的快照。
+  const attachRef = useRef(attach)
+  useLayoutEffect(() => { attachRef.current = attach })
+
+  const capture = async (rect?: NormRectLike | null): Promise<FrameCapture | null> => {
     if (!viewedPreview) return null
     if (!aiModifyTargetCapability.allowed) { setNotice(aiModifyTargetCapability.reason || '当前画面无法作为修改目标'); return null }
     const startedToken = readCurrentToken()
     if (!startedToken) return null
     /* 仅拦截「同一上下文内」重复点按；若旧截帧属于已切走的会话或旧 targetEpoch，放行新截帧并让旧结果自动作废 */
-    if (busy && isFrameCaptureTokenCurrent(inFlightTokenRef.current, startedToken)) return null
+    if (isFrameCaptureTokenCurrent(inFlightTokenRef.current, startedToken)) return null
     const seq = ++captureSeqRef.current
     inFlightTokenRef.current = startedToken
     setBusy(true)
@@ -197,7 +242,7 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
         },
         onApply: (result, token) => {
           if (seq !== captureSeqRef.current) return
-          attach(result, token)
+          attachRef.current(result, token)
         },
         onStale: (started, current) => {
           /* 仅在同一会话、未换目标但画面本身切换时提示；切会话或用户已重选/清空目标时静默丢弃，不打扰新上下文 */
@@ -217,43 +262,6 @@ export function useFrameCapture(args: UseFrameCaptureArgs) {
         setBusy(false)
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewedPreview, aiModifyTargetCapability, busy, live, previewMediaRef, references, sessionDraft.draft, readCurrentToken])
-
-  /** 挂成本轮修改目标：id 同时写进 capturedPreview，发送层的评估器按 id 认图 */
-  const attach = (c: FrameCapture, token: FrameCaptureToken) => {
-    if (!viewedPreview) return
-    const seconds = c.atMs / 1000
-    const bbox = c.region ? toNormRegion(c.region, c.frameWidth, c.frameHeight) : undefined
-    const id = `preview:${viewedPreview.id}:${c.source}:${c.atMs}:${c.region ? `${c.region.x},${c.region.y},${c.region.width},${c.region.height}` : ''}`
-    capturedPreview.current = { id, image: c.image, capture: c, sessionId: token.sessionId, targetEpoch: token.targetEpoch }
-    rememberFrameCapture(id, c)
-    setPreviewLocation({ visualId: viewedPreview.id, timeSeconds: seconds, bbox })
-    /* 名称用版本号（v3），不用原始文件名 */
-    const label = `${versionBadgeLabel(viewedPreview)} · ${formatTenths(seconds)}${c.region ? ' · 框选区域' : ''}`
-    const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds: seconds, bbox, label }
-    setTargetReference(targetRef)
-    const { image: _image, ...meta } = c
-    sessionDraft.updateDraft({
-      targetSnapshot: {
-        version: viewedPreview.revision ?? stageLead?.revision ?? null,
-        versionSeries: versionSeriesOf(viewedPreview),
-        versionConfirmed: projectVersion.authoritative,
-        scope: c.region ? 'selection' : 'scene',
-        rangeSpan: null,
-        bbox: bbox ? [bbox.x, bbox.y, bbox.w, bbox.h] : null,
-        label,
-        previewImage: c.image,
-        /* 结构化截帧字段（契约 §12.4）挂在目标引用上，草稿里不重复存图 */
-        references: [{ ...targetRef, capture: meta }, ...references.filter((r) => r.role !== 'target')],
-        pinned: true,
-        intentAction: sessionDraft.draft.targetSnapshot?.intentAction ?? sessionDraft.draft.intentAction ?? 'modify',
-      },
-    })
-    focusFeedback()
-    setNotice(c.region
-      ? `已引用 ${formatTenths(seconds)} 的框选区域（${c.region.width}×${c.region.height} 像素），输入意见后发送。`
-      : `已引用 ${formatTenths(seconds)} 这一帧，输入意见后发送。`)
   }
 
   return {

@@ -1,7 +1,7 @@
 import type * as React from 'react'
 import type { ReviewOpinion } from '@/features/workbench/services/workbenchReviewService'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
-import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
+import { useStageTimeRange } from '@/features/workbench/hooks/stage/useStageTimeRange'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'

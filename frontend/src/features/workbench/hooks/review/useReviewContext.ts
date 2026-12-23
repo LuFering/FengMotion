@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { AgentReference } from '@/api/studioApi'
 import { workflowResourceReferences } from '@/features/workflow/services/workflowService'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
@@ -24,6 +24,13 @@ const scopedUploadBuckets = new Map<string, AgentReference[]>()
 const scopedUploadListeners = new Set<() => void>()
 const uploadRefOwners = new WeakMap<AgentReference, string>()
 
+const emptyUploads: AgentReference[] = []
+
+function subscribeToUploads(notify: () => void) {
+  scopedUploadListeners.add(notify)
+  return () => { scopedUploadListeners.delete(notify) }
+}
+
 function notifyScopedUploadListeners() {
   scopedUploadListeners.forEach((listener) => {
     try { listener() } catch { /* ignore listener errors */ }
@@ -39,7 +46,7 @@ function tagUploadOwner(ref: AgentReference, scopeKey: string): AgentReference {
 
 /** 读取指定 (projectId, sessionId) 作用域下尚未发送的上传引用列表。 */
 export function getScopedUploadReferences(projectId: string | null | undefined, sessionId?: string | null): AgentReference[] {
-  return scopedUploadBuckets.get(uploadScopeKey(projectId, sessionId)) ?? []
+  return scopedUploadBuckets.get(uploadScopeKey(projectId, sessionId)) ?? emptyUploads
 }
 
 /** 将上传引用写入指定 (projectId, sessionId) 桶（按 id 去重，绝不写入其他会话）。 */
@@ -180,32 +187,26 @@ export interface UseReviewContextArgs {
  * 工作台看片意见的上下文：维护本轮引用（上传附件按 projectId + sessionId 严格隔离）、
  * 意见记录与各轮摘要；并探测后端是否支持画面与时间段修改，连接失败时定时重探。
  */
-export function useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, sessionId = null, referencesEdited, setBackendCapability, setCapabilityProbe }: UseReviewContextArgs) {
-  const [nonUploadReferences, setNonUploadReferences] = useState<AgentReference[]>(() =>
-    (progressWorkflow ? workflowResourceReferences(progressWorkflow) : []).filter((ref) => ref.kind !== 'upload'),
-  )
-  const [uploadTick, setUploadTick] = useState(0)
+export function useReviewContext({ backendCapability, capabilityProbe, progressWorkflow, projectId, sessionId = null, setBackendCapability, setCapabilityProbe }: UseReviewContextArgs) {
+  // null 表示还未初始化。主动清空后的 [] 永远优先于迟到的工作流资源。
+  const [chosenReferences, setNonUploadReferences] = useState<AgentReference[] | null>(null)
+  const nonUploadReferences = useMemo(() => chosenReferences ?? (progressWorkflow
+    ? workflowResourceReferences(progressWorkflow).filter((ref) => ref.kind !== 'upload')
+    : []), [chosenReferences, progressWorkflow])
+  if (chosenReferences === null && progressWorkflow) setNonUploadReferences(nonUploadReferences)
   const nonUploadRef = useRef(nonUploadReferences)
-  nonUploadRef.current = nonUploadReferences
   const activeScopeRef = useRef({ projectId, sessionId })
-  const prevSessionRef = useRef<{ projectId: string; sessionId: string | null }>({ projectId, sessionId })
+  useLayoutEffect(() => {
+    nonUploadRef.current = nonUploadReferences
+    const previous = activeScopeRef.current
+    activeScopeRef.current = { projectId, sessionId }
+    if (previous.projectId === projectId && previous.sessionId === null && sessionId) {
+      migrateUnboundUploadsToSession(projectId, sessionId)
+    }
+  }, [projectId, sessionId, nonUploadReferences])
 
-  if (prevSessionRef.current.projectId === projectId && prevSessionRef.current.sessionId === null && sessionId) {
-    migrateUnboundUploadsToSession(projectId, sessionId)
-  }
-  prevSessionRef.current = { projectId, sessionId }
-  activeScopeRef.current = { projectId, sessionId }
-
-  useEffect(() => {
-    const listener = () => setUploadTick((n) => n + 1)
-    scopedUploadListeners.add(listener)
-    return () => { scopedUploadListeners.delete(listener) }
-  }, [])
-
-  const sessionUploads = useMemo(() => {
-    void uploadTick
-    return getScopedUploadReferences(projectId, sessionId)
-  }, [projectId, sessionId, uploadTick])
+  const sessionUploads = useSyncExternalStore(subscribeToUploads,
+    () => getScopedUploadReferences(projectId, sessionId), () => emptyUploads)
 
   const references = useMemo<AgentReference[]>(
     () => [...nonUploadReferences, ...sessionUploads],
@@ -234,11 +235,10 @@ export function useReviewContext({ backendCapability, capabilityProbe, progressW
     const isActiveScope = uploadScopeKey(targetProjectId, targetSessionId)
       === uploadScopeKey(activeScopeRef.current.projectId, activeScopeRef.current.sessionId)
     if (others.length > 0 && isActiveScope) {
-      setNonUploadReferences((old) => {
-        const next = [...old, ...others.filter((ref) => !old.some((o) => o.id === ref.id))]
-        nonUploadRef.current = next
-        return next
-      })
+      const old = nonUploadRef.current
+      const next = [...old, ...others.filter((ref) => !old.some((o) => o.id === ref.id))]
+      nonUploadRef.current = next
+      setNonUploadReferences(next)
     }
   }, [])
 
@@ -252,24 +252,12 @@ export function useReviewContext({ backendCapability, capabilityProbe, progressW
     const isActiveScope = uploadScopeKey(targetProjectId, targetSessionId)
       === uploadScopeKey(activeScopeRef.current.projectId, activeScopeRef.current.sessionId)
     if (isActiveScope) {
-      setNonUploadReferences((old) => {
-        const next = old.map((o) => (o.id === ref.id ? ref : o))
-        nonUploadRef.current = next
-        return next
-      })
+      const next = nonUploadRef.current.map((o) => (o.id === ref.id ? ref : o))
+      nonUploadRef.current = next
+      setNonUploadReferences(next)
     }
   }, [])
 
-  const seededWorkflow = useRef(progressWorkflow ? `${projectId}:${progressWorkflow.id}` : null)
-  useEffect(() => {
-    if (!progressWorkflow) return
-    const key = `${projectId}:${progressWorkflow.id}`
-    if (seededWorkflow.current === key) return
-    seededWorkflow.current = key
-    if (referencesEdited.current) return
-    const initial = workflowResourceReferences(progressWorkflow).filter((ref) => ref.kind !== 'upload')
-    setNonUploadReferences((previous) => (previous.length ? previous : initial))
-  }, [progressWorkflow, projectId, referencesEdited])
   const originalBrief = String(progressWorkflow?.nodes.find((n) => n.type === 'prompt')?.params.text ?? progressWorkflow?.description ?? '')
   const review = useWorkbenchReview(projectId, originalBrief)
   const retryBackendCapability = useCallback(() => setCapabilityProbe((n) => n + 1), [setCapabilityProbe])
@@ -295,7 +283,7 @@ export function useReviewContext({ backendCapability, capabilityProbe, progressW
       })
       .catch((err) => {
         if (!active) return
-        const msg = err instanceof Error ? err.message : String(err)
+        const msg = (err instanceof Error ? err.message.trim() : '') || '无法连接本机服务，请稍后重试。'
         setBackendCapability({ status: 'connection_error', error: msg })
       })
     return () => { active = false }

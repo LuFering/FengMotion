@@ -28,6 +28,7 @@ export function LiveStage({ live, onAskAi, busy, renderBusy, fallbackRatio }: {
   onRender?: () => void
   renderBusy: boolean
 }) {
+  const { bindFrame } = live
   const ratio = live.meta ? live.meta.width / live.meta.height : fallbackRatio || 16 / 9
   /* 抽屉跟着「点中的那个元素」：写回源码后画面刷新、元素被选回来，抽屉还开着 */
   const [drawerState, setDrawerState] = useState<{ key: string; id: DrawerId | null } | null>(null)
@@ -53,7 +54,7 @@ export function LiveStage({ live, onAskAi, busy, renderBusy, fallbackRatio }: {
     <div className="fw-live-shell" style={{ '--live-ratio': ratio } as React.CSSProperties}>
       <div className="fw-live">
         {live.url && (
-          <iframe ref={live.bindFrame} src={live.url} className="fw-live-frame" title="工程实时预览"
+          <iframe ref={bindFrame} src={live.url} className="fw-live-frame" title="工程实时预览"
                   /* 不同来源 + sandbox：工程代码拿不到应用页面和桌面接口 */
                   sandbox="allow-scripts allow-same-origin" allow="autoplay; fullscreen" />
         )}

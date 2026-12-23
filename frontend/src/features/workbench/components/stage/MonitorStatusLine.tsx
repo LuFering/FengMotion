@@ -1,22 +1,10 @@
 import { useState } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
-import type { StatusIconKey } from '@/shared/icons/UiIcon'
+import { MONITOR_STATUS_ICON, type MonitorStatus } from '@/features/workbench/model/monitorStatus'
+export type { MonitorStatus }
 import { Button } from '@/shared/ui/button'
 import { formatClock } from '@/shared/lib/time'
 import { useEffect } from 'react'
-
-/** 画面外顶边一行的状态：运行中 / 失败 / 等待补充（R5-F2，取代压在画面上的浮条与「本轮说明」） */
-export type MonitorStatus =
-  | { kind: 'running'; label: string; startedAt?: number | null; onStop?: (() => void) | null; steps?: number | null }
-  | { kind: 'failed'; label: string; detail?: string; onDismiss?: () => void }
-  | { kind: 'awaiting'; label: string; onAnswer?: () => void }
-
-/** 状态行三种情形对应的状态微标（与 status.ts 五态键同一套：running / failed / waiting） */
-export const MONITOR_STATUS_ICON: Record<MonitorStatus['kind'], StatusIconKey> = {
-  running: 'running',
-  failed: 'failed',
-  awaiting: 'waiting',
-}
 
 /**
  * 画面上方一行：说清楚现在在做什么、能不能停；可收起成一个小圆点，不挤画面。
@@ -52,7 +40,7 @@ export function MonitorStatusLine({ status }: { status: MonitorStatus | null }) 
           <span className="fw-mon-status-live" role={status.kind === 'failed' ? 'alert' : 'status'} aria-live={status.kind === 'failed' ? 'assertive' : 'polite'}
                 style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 auto', minWidth: 0 }}>
             <span className="fw-mon-status-kind">{kindText}</span>
-            <span className="fw-mon-status-text">{status.label}</span>
+            <span className="fw-mon-status-text">{status.kind === 'running' && status.stopError ? status.stopError : status.label}</span>
             {status.kind === 'failed' && status.detail && <span className="fw-mon-status-detail">{status.detail}</span>}
           </span>
           {status.kind === 'running' && status.steps ? <span className="fw-mon-status-meta num">{status.steps} 个动作</span> : null}
@@ -64,7 +52,9 @@ export function MonitorStatusLine({ status }: { status: MonitorStatus | null }) 
           )}
           <span className="fw-mon-status-actions">
             {status.kind === 'running' && status.onStop && (
-              <Button type="button" size="xs" variant="secondary" onClick={status.onStop}>停止</Button>
+              <Button type="button" size="xs" variant="secondary" onClick={status.onStop} disabled={status.stopping}>
+                {status.stopping ? '停止中…' : status.stopError ? '重试停止' : '停止'}
+              </Button>
             )}
             {status.kind === 'awaiting' && status.onAnswer && (
               <Button type="button" size="xs" variant="secondary" onClick={status.onAnswer}>去补充</Button>

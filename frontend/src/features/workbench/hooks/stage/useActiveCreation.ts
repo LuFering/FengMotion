@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { studioHttpApi } from '@/api'
 import { creationSnapshot, watchCreation, type CreationProgressLive } from '@/features/chat/services/creationTurnsStore'
 import { isRunningState, type CreationJobLike, type ProgressFrameMeta } from '@/features/chat/model/creationTurn'
@@ -27,6 +27,8 @@ export interface ActiveCreation {
   sessionId: string | null
   /** 排队中：已受理、还没开跑（计时不走） */
   queued: boolean
+  /** 已收到停止回执，后端尚在收尾。 */
+  cancelling: boolean
   /** 真正开跑的时间（毫秒，后端 startedAt）；旧后端没有时退回创建时间；排队时 null */
   runStartedAt: number | null
   /** 最近一次自检/过程帧；没有为 null */
@@ -113,5 +115,21 @@ export function activeCreationOf(
     reasoningCount: live?.reasoningSegments.length ?? 0,
     latestNarration: latestLineOf(live?.text) ?? latestLineOf(running.narration),
   }
-  return { requestId: running.requestId, sessionId: sid, queued, runStartedAt, frame, frameUrl, frames, liveActivity }
+  return { requestId: running.requestId, sessionId: sid, queued, cancelling: running.state === 'cancelling', runStartedAt, frame, frameUrl, frames, liveActivity }
+}
+
+/** 「几分钟前」只在有过程帧时更新，避免播放帧率带着相对时间和整个控制台反复刷新。 */
+export function useProgressClock(active: boolean) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const tick = () => setNow(Date.now())
+    const first = window.requestAnimationFrame(tick)
+    const timer = window.setInterval(tick, 30000)
+    return () => {
+      window.cancelAnimationFrame(first)
+      window.clearInterval(timer)
+    }
+  }, [active])
+  return now
 }

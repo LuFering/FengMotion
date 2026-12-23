@@ -163,7 +163,7 @@ export function MonitorTransport({ immersive, onToggleImmersive, timelineOpen, o
             <UiIcon icon={timelineOpen ? SemIcons.chevronDown : SemIcons.chevronUp} size="sm" />
           </Button>
         )}
-        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn" aria-pressed={immersive}
+        <Button type="button" variant="ghost" size="icon-sm" className="fw-transport-btn fw-fullscreen-toggle" aria-pressed={immersive}
                 aria-label={immersive ? '退出全屏' : '全屏'} title={immersive ? '退出全屏 (Esc)' : '全屏'} onClick={onToggleImmersive}>
           <UiIcon icon={immersive ? SemIcons.fullscreenExit : SemIcons.fullscreen} size="sm" />
         </Button>

@@ -60,16 +60,17 @@ export function useStageRail({ editorExportTick, projectId, projectTask, remoteC
      只依赖 workflowsSnapshot 的话，跑完画面区还停在「这次制作还没开始跑」。 */
   const rereadRuns = () => setRunsTick((n) => n + 1)
   const stageLive = Boolean(liveTask) || sourceCreationBusy || remoteCreationBusy
-  useEffect(() => { let active = true; void editorRenderVisuals(projectId).then(items => { if (active) setEditorPreviews(items) }).catch(() => undefined); return () => { active = false } }, [projectId, editorExportTick])
+  useEffect(() => { let active = true; void editorRenderVisuals(projectId).then(items => { if (active) setEditorPreviews(items) }).catch(() => undefined); return () => { active = false } }, [projectId, editorExportTick, setEditorPreviews])
   /* 打开工作台就读一次当前场景：让「场景版本 vN」从一开始就可信，
      而不是等到用户第一次提交后才知道改动会基于哪一版。
      读失败就保持 null（界面显示不出结论），不编一个版本号出来。 */
+  const { currentScene } = tasks
   useEffect(() => {
     let active = true
-    void tasks.currentScene(projectId).then((probe) => {
+    void currentScene(projectId).then((probe) => {
       if (active && probe.scene) setCurrentSceneState(probe.scene)
     })
     return () => { active = false }
-  }, [projectId])
+  }, [projectId, currentScene, setCurrentSceneState])
   return { setSelectedArtifactId, rereadRuns, projectWorkflows, stageLive, selectedArtifactId, liveTask }
 }

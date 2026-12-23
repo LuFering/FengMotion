@@ -2,7 +2,7 @@ import type * as React from 'react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem } from '@/shared/ui/dropdown-menu'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/shared/ui/tooltip'
 import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
-import type { StatusIconKey } from '@/shared/icons/UiIcon'
+import { taskStateIcon } from '@/features/workbench/model/monitorStatus'
 
 export interface TopBarTasksMenuProps {
   activeTaskSummary: { title: string; state: string; error?: string } | null | undefined
@@ -11,16 +11,6 @@ export interface TopBarTasksMenuProps {
   onOpenTasks: () => void
   setTasksMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
   tasksMenuOpen: boolean
-}
-
-/**
- * 任务摘要 → 状态微标。有报错就是失败；否则以「是否在跑」为准，
- * 不去猜 state 文案（它是自由文本，中英文都可能出现）。
- */
-export function taskStateIcon(summary: { state: string; error?: string } | null | undefined, isTaskRunning: boolean): StatusIconKey {
-  if (!summary) return 'idle'
-  if (summary.error) return 'failed'
-  return isTaskRunning ? 'running' : 'done'
 }
 
 /** 工作台顶栏的任务菜单：图标上标出是否有任务在跑，展开显示当前渲染/生成任务的状态，并可打开完整任务面板。 */

@@ -9,7 +9,7 @@ import { formatTenths } from '@/shared/lib/time'
 import { versionSeriesOf, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
 import { useCallback } from 'react'
 import type { WorkbenchArtifact } from '@/features/workbench/model/workbenchArtifacts'
-import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
+import { useStageTimeRange } from '@/features/workbench/hooks/stage/useStageTimeRange'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { CapabilityResult, BackendCapabilityInfo } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
@@ -37,10 +37,9 @@ export interface UseTargetReferencesArgs {
   setComparison: React.Dispatch<React.SetStateAction<[StageVisual, StageVisual] | null>>
   setEditMode: React.Dispatch<React.SetStateAction<boolean>>
   setFocusChatKey: React.Dispatch<React.SetStateAction<number>>
-  setFrame: React.Dispatch<React.SetStateAction<number>>
   setLoopSpan: React.Dispatch<React.SetStateAction<boolean>>
   setNotice: React.Dispatch<React.SetStateAction<string>>
-  setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
+  setPanelOpen: (open: boolean) => void
   setPreviewLocation: React.Dispatch<React.SetStateAction<{ visualId: string; timeSeconds?: number; bbox?: { x: number; y: number; w: number; h: number } } | null>>
   setReferences: React.Dispatch<React.SetStateAction<AgentReference[]>>
   setRegionMode: React.Dispatch<React.SetStateAction<boolean>>
@@ -59,7 +58,7 @@ export interface UseTargetReferencesArgs {
  * 修改意见的引用管理：把当前画面、框选区域或产物加为引用并把目标固化进草稿，支持移除、清空、定位与目标/参考互换。
  * 另含右栏页签切换、聚焦意见输入框和保存当前帧。
  */
-export function useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview, editMode, liveFrame, previewMediaRef, previewSource, previewTime, project, projectVersion, range, references, referencesEdited, regionStart, resumeFrameRef, sessionDraft, setComparison, setEditMode, setFocusChatKey, setFrame, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview }: UseTargetReferencesArgs) {
+export function useTargetReferences({ aiModifyTargetCapability, backendCapability, capturedPreview: capturedPreviewRef, editMode, liveFrame, previewMediaRef, previewSource, previewTime, project, projectVersion, range, references, referencesEdited: referencesEditedRef, regionStart: regionStartRef, resumeFrameRef, sessionDraft, setComparison, setEditMode, setFocusChatKey, setLoopSpan, setNotice, setPanelOpen, setPreviewLocation, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSelectedVisual, setSideTab, setTargetReference, stage, stageLead, viewedPreview }: UseTargetReferencesArgs) {
   /** 切换右栏页签时退出 Remotion 编辑态，避免「参数 → 场景」后监看器仍停在编辑预览。 */
   const selectSideTab = (next: SideTab) => {
     if (editMode && next !== 'edit') setEditMode(false)
@@ -69,7 +68,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
     setReferences((old) => old.some((item) => item.id === ref.id) ? old : [...old, ref])
   }
   const removeReference = (id: string) => {
-    referencesEdited.current = true
+    referencesEditedRef.current = true
     const targetItem = references.find((item) => item.id === id)
     const isTarget = targetItem?.role === 'target'
     const isRangePreview = isTarget && targetItem?.kind === 'preview' && targetItem?.endTimeSeconds !== undefined
@@ -81,7 +80,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
     setReferences(nextReferences)
     const hasRemainingTarget = nextReferences.some((item) => item.role === 'target')
     if (isTarget && !hasRemainingTarget) {
-      capturedPreview.current = null
+      capturedPreviewRef.current = null
       setPreviewLocation(null)
     }
     sessionDraft.updateDraft((draft) => ({
@@ -90,7 +89,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
     }))
   }
   const clearReferences = () => {
-    referencesEdited.current = true
+    referencesEditedRef.current = true
     const ids = new Set(references.filter((item) => item.role !== 'target').map((item) => item.id))
     setReferences((items) => items.filter((item) => !ids.has(item.id) || item.role === 'target'))
     sessionDraft.updateDraft((draft) => removeDraftReferences(draft, ids))
@@ -127,7 +126,6 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
         ? ref.startFrame
         : clip.startFrame + scenePreviewOffset(clip.durationFrames)
     resumeFrameRef.current = targetFrame
-    setFrame(targetFrame)
   }
   const toggleReferenceRole = (id: string) => {
     if (references.some((ref) => ref.id === id && ref.role === 'context')) range.reset()
@@ -143,7 +141,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
           : ref
       )
       if (!promoting && !updated.some((r) => r.role === 'target')) {
-        capturedPreview.current = null
+        capturedPreviewRef.current = null
         setPreviewLocation(null)
         sessionDraft.updateDraft({ targetSnapshot: null })
       }
@@ -167,7 +165,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
       liveFrame.pause()
       const timeSeconds = liveFrame.seconds
       const id = `preview:${viewedPreview.id}:live:${liveFrame.frame}`
-      capturedPreview.current = null
+      capturedPreviewRef.current = null
       setPreviewLocation({ visualId: viewedPreview.id, timeSeconds })
       const targetLabel = `${viewedPreview.name} · 实时画面 ${formatTenths(timeSeconds)}（第 ${liveFrame.frame} 帧）`
       const targetRef: AgentReference = { id, role: 'target', kind: 'preview', source: previewSource(viewedPreview), timeSeconds, label: targetLabel }
@@ -208,14 +206,14 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
         const context = canvas.getContext('2d')
         if (!context) throw new Error('无法创建画布')
         context.drawImage(media, 0, 0, canvas.width, canvas.height)
-        capturedPreview.current = { id, image: canvas.toDataURL('image/jpeg', 0.85) }
+        capturedPreviewRef.current = { id, image: canvas.toDataURL('image/jpeg', 0.85) }
       } catch {
-        capturedPreview.current = null
+        capturedPreviewRef.current = null
         setNotice('无法提取当前画面，请重新加载预览后重试。')
         return
       }
     }
-    regionStart.current = null
+    regionStartRef.current = null
     setRegionMode(false)
     setRegionRect(null)
     setPreviewLocation({ visualId: viewedPreview.id, timeSeconds, bbox: region })
@@ -236,7 +234,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
         rangeSpan: null,
         bbox: region ? [region.x, region.y, region.w, region.h] : null,
         label: targetLabel,
-        previewImage: capturedPreview.current?.image ?? null, // 必须是合法的 data:image/jpeg
+        previewImage: capturedPreviewRef.current?.image ?? null, // 必须是合法的 data:image/jpeg
         references: [targetRef, ...references.filter(r => r.role !== 'target')],
         pinned: true,
         /* 意图继承顺序：旧快照的意图 → 用户刚在无目标状态下选的草稿级意图 → 默认修改。
@@ -288,7 +286,7 @@ export function useTargetReferences({ aiModifyTargetCapability, backendCapabilit
       console.error('Failed to capture frame', err)
       setNotice('保存当前帧失败，受媒体加载或跨域策略限制')
     }
-  }, [previewMediaRef, previewTime, viewedPreview, project.name])
+  }, [previewMediaRef, previewTime, viewedPreview, project.name, setNotice])
   const referenceRegion = (bbox: { x: number; y: number; w: number; h: number }) => referencePreview(bbox)
   /** 画面元素小窗「交给 AI」：挂上元素区域与当前画面，意图固定为修改；返回目标名称，供调用方确认目标已挂上再提交 */
   const referenceElement = (bbox: { x: number; y: number; w: number; h: number }, label: string) => referencePreview(bbox, false, { label, intent: 'modify', quiet: true })

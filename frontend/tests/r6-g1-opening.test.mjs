@@ -65,7 +65,9 @@ test('top-bar render broadcasts project-rendered; monitor autoplays in live and 
   /* 有声被拦 → 静音重试 */
   assert.match(monitor, /media\.muted = true/)
   /* 实时播放键走 toggleLive（先回 0） */
-  assert.match(monitor, /toggle: toggleLive/)
+  assert.match(monitor, /onToggle: tl\?\.meta \? toggleLive : toggleFilm/)
+  assert.match(monitor, /rewindOnPlay\(tl\.time, at\.t\)\) \{ tl\.seekFrame\(0\); tl\.play\(\); return \}/)
+  assert.match(monitor, /toggleLiveRef\.current\(\)/)
   const wb = read('src/features/workbench/Workbench.tsx')
   assert.match(wb, /onProjectRendered\(/)
   assert.match(wb, /setSelectedStageVisual\(null\)/)

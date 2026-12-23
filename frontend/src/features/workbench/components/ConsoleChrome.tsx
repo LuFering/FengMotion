@@ -9,13 +9,13 @@ import { type SideTab } from '@/features/workbench/model/workbenchConsole'
 /* 控制台三个页签：对话 / 版本 / 记录。
    「记录」合并了原「执行记录」与「修改审阅」（沿用 sideTab 的 'task' 取值，'review' 也归到这里）。
    会话切换在 trailing，回合菜单只导航当前会话。 */
-export const CONSOLE_TABS: { id: 'chat' | 'versions' | 'task'; label: string; icon: IconSource }[] = [
+const CONSOLE_TABS: { id: 'chat' | 'versions' | 'task'; label: string; icon: IconSource }[] = [
   { id: 'chat', label: '对话', icon: SemIcons.chat },
   { id: 'versions', label: '版本', icon: SemIcons.clock },
   { id: 'task', label: '记录', icon: SemIcons.listView },
 ]
 
-export function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
+function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
   if (sideTab === 'versions') return 'versions'
   if (sideTab === 'task' || sideTab === 'review') return 'task'
   return 'chat'

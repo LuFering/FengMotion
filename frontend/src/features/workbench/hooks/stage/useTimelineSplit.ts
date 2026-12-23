@@ -65,7 +65,6 @@ export function useTimelineSplit(projectId: string) {
       if (next === null) localStorage.removeItem(key)
       else localStorage.setItem(key, String(Math.round(next)))
     } catch { /* 存不下就只在这次有效 */ }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
   /* 容器尺寸变了（换小窗口、系统缩放、侧栏展开挤压等）就按偏好值重新夹逼出
@@ -85,7 +84,6 @@ export function useTimelineSplit(projectId: string) {
     const ro = new ResizeObserver(resync)
     ro.observe(node)
     return () => ro.disconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preferredHeight])
 
   /** 当前时间线的实际高度（自动模式下量出来） */

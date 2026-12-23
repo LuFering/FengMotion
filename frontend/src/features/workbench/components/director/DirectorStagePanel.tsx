@@ -75,22 +75,12 @@ export function DirectorStagePanel({
   const stepIndex = flow.selectedIndex
   const [selectedArtifactPath, setSelectedArtifactPath] = useState<string | null>(null)
   const [selectedLiveKey, setSelectedLiveKey] = useState<string | null>(null)
-  const [textPreview, setTextPreview] = useState<{ path: string; body: string } | null>(null)
   const [critiqueOpen, setCritiqueOpen] = useState(false)
   const [note, setNote] = useState('')
   const [uploads, setUploads] = useState<StagedUpload[]>([])
   const [uploading, setUploading] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  // 切步时复位局部输入与审看选择
-  useEffect(() => {
-    setSelectedArtifactPath(null)
-    setSelectedLiveKey(null)
-    setCritiqueOpen(false)
-    setNote('')
-    setLocalError(null)
-  }, [step?.id])
 
   const artifacts = useMemo(() => step?.artifacts ?? [], [step?.artifacts])
   const prioritizedArtifacts = useMemo(() => {
@@ -132,23 +122,6 @@ export function DirectorStagePanel({
     return displayArtifacts[0]
   }, [displayArtifacts, selectedArtifactPath])
 
-  // 当选中文本/Markdown 产物时安全读取只读原文预览
-  useEffect(() => {
-    if (!step || !activeArtifact || !isTextPreviewable(activeArtifact.path)) {
-      setTextPreview(null)
-      return
-    }
-    let alive = true
-    const url = skillWorkflowArtifactUrl(projectId, step.id, activeArtifact.path)
-    void fetch(url)
-      .then((res) => (res.ok ? res.text() : ''))
-      .then((body) => {
-        if (alive && body) setTextPreview({ path: activeArtifact.path, body: body.slice(0, 12000) })
-      })
-      .catch(() => { if (alive) setTextPreview(null) })
-    return () => { alive = false }
-  }, [projectId, step?.id, activeArtifact])
-
   if (!state || !step) return null
 
   const title = sourceStepTitle(step.title)
@@ -180,7 +153,7 @@ export function DirectorStagePanel({
         }])
       }
     } catch (e) {
-      setLocalError(e instanceof Error ? e.message : '文件上传失败')
+      setLocalError(e instanceof Error && e.message.trim() ? e.message.trim() : '文件上传失败，请重新选择文件。')
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -336,13 +309,9 @@ export function DirectorStagePanel({
             <audio className="wb-director-audio" src={activeUrl} controls />
             {step.message && <pre className="wb-director-doc-body">{step.message}</pre>}
           </div>
-        ) : textPreview ? (
-          <div className="wb-director-doc">
-            <div className="wb-director-doc-head">
-              <h2>{shortArtifactName(textPreview.path)}</h2>
-            </div>
-            <pre className="wb-director-doc-body">{textPreview.body}</pre>
-          </div>
+        ) : activeArtifact && activeUrl && isTextPreviewable(activeArtifact.path) ? (
+          <DirectorTextPreview key={JSON.stringify([activeUrl, state.revision])}
+            path={activeArtifact.path} url={activeUrl} />
         ) : step.message ? (
           <div className="wb-director-doc">
             <div className="wb-director-doc-head">
@@ -374,6 +343,10 @@ export function DirectorStagePanel({
 
       {/* ── 底部极简单行拍板栏（左侧可视缩略图切换，右侧直接动作；无冗余套话） ── */}
       <div className="wb-director-dock">
+        {flow.refreshError && !flow.error && !localError && (
+          <NoticeBanner tone="error" title="步骤状态未更新" body={flow.refreshError}
+            action={{ label: '重试', icon: 'refresh', onClick: () => void flow.refresh() }} />
+        )}
         {(flow.error || localError) && (
           <NoticeBanner tone="error" title="操作未完成" body={flow.error || localError}
             dismiss={{ label: '关闭', onClick: () => { flow.clearError(); setLocalError(null) } }} />
@@ -544,6 +517,45 @@ export function DirectorStagePanel({
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+
+/** 文稿按项目、步骤、产物及修订隔离，迟到的旧文件不会覆盖当前预览。 */
+function DirectorTextPreview({ path, url }: { path: string; url: string }) {
+  const [attempt, setAttempt] = useState(0)
+  const [preview, setPreview] = useState<{ attempt: number; body?: string; error?: string } | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => {
+      controller.abort()
+      setPreview({ attempt, error: '读取超时，请稍后重试。' })
+    }, 15000)
+    void fetch(url, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error('文稿读取失败')
+        return res.text()
+      })
+      .then((body) => {
+        if (!controller.signal.aborted) setPreview({ attempt, body: body.slice(0, 12000) })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPreview({ attempt, error: '暂时无法读取文件，请检查本机服务后重试。' })
+      })
+      .finally(() => window.clearTimeout(timeout))
+    return () => {
+      window.clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [attempt, url])
+  return (
+    <div className="wb-director-doc">
+      <div className="wb-director-doc-head"><h2>{shortArtifactName(path)}</h2></div>
+      {preview?.attempt !== attempt ? <p role="status">正在读取文稿…</p>
+        : preview.error ? <NoticeBanner tone="error" title="文稿未载入" body={preview.error}
+            action={{ label: '重试', icon: 'refresh', onClick: () => setAttempt(n => n + 1) }} />
+          : <pre className="wb-director-doc-body">{preview.body?.trim() ? preview.body : '文稿内容为空'}</pre>}
     </div>
   )
 }

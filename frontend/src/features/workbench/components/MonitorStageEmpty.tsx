@@ -89,7 +89,6 @@ export function MonitorStageEmpty({ framing, projectName, stage, realRunning, pr
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     if (!running || !runStartedAt) return
-    setNowMs(Date.now())
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [running, runStartedAt])

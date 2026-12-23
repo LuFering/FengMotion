@@ -21,7 +21,7 @@ export interface UseRegionSelectArgs {
 }
 
 /** 监看区的画面框选：把拖拽换算成视频实际显示区域内的相对坐标并引用为修改目标；另统一处理 Esc 依次退出对比、框选与全屏。 */
-export function useRegionSelect({ comparison, immersive, onExitImmersive, previewMediaRef, referenceRegion, regionMode, regionStart, setComparison, setComparisonAt, setNotice, setRegionMode, setRegionRect, stageRef }: UseRegionSelectArgs) {
+export function useRegionSelect({ comparison, immersive, onExitImmersive, previewMediaRef, referenceRegion, regionMode, regionStart: regionStartRef, setComparison, setComparisonAt, setNotice, setRegionMode, setRegionRect, stageRef }: UseRegionSelectArgs) {
   /** 实际视频显示矩形：stage 可能留白，Player 还会因 16:9 产生 letterbox。 */
   const mediaRect = () => {
     const media = previewMediaRef.current
@@ -45,16 +45,16 @@ export function useRegionSelect({ comparison, immersive, onExitImmersive, previe
     return { sx, sy, mx, my }
   }
   const startRegion = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!regionMode || e.button !== 0 || regionStart.current) return
+    if (!regionMode || e.button !== 0 || regionStartRef.current) return
     const p = regionPoint(e)
     if (!p) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    regionStart.current = { ...p, pointerId: e.pointerId }
+    regionStartRef.current = { ...p, pointerId: e.pointerId }
     setRegionRect({ x: p.sx, y: p.sy, w: 0, h: 0 })
   }
   const moveRegion = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!regionMode || !regionStart.current || regionStart.current.pointerId !== e.pointerId) return
-    const start = regionStart.current
+    if (!regionMode || !regionStartRef.current || regionStartRef.current.pointerId !== e.pointerId) return
+    const start = regionStartRef.current
     const stage = stageRef.current?.getBoundingClientRect()
     const media = mediaRect()
     if (!stage || !media || !stage.width || !stage.height) return
@@ -68,7 +68,8 @@ export function useRegionSelect({ comparison, immersive, onExitImmersive, previe
   useEffect(() => {
     if (!comparison && !regionMode && !immersive) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      event.preventDefault()
       // 优先退出对比模式
       if (comparison) {
         setComparison(null)
@@ -77,7 +78,7 @@ export function useRegionSelect({ comparison, immersive, onExitImmersive, previe
       }
       // 退出框选模式
       if (regionMode) {
-        regionStart.current = null
+        regionStartRef.current = null
         setRegionMode(false)
         setRegionRect(null)
         return
@@ -87,9 +88,9 @@ export function useRegionSelect({ comparison, immersive, onExitImmersive, previe
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [comparison, regionMode, immersive])
+  }, [comparison, regionMode, immersive, onExitImmersive, regionStartRef, setComparison, setComparisonAt, setRegionMode, setRegionRect])
   const endRegion = (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = regionStart.current
+    const start = regionStartRef.current
     if (!regionMode || !start || start.pointerId !== e.pointerId) return
     const media = mediaRect()
     if (media) {
@@ -99,7 +100,7 @@ export function useRegionSelect({ comparison, immersive, onExitImmersive, previe
       if (box.w > 0.01 && box.h > 0.01) referenceRegion(box)
       else setNotice('框选范围太小，请重新拖拽选择画面区域。')
     } else setNotice('无法定位画面，请重新加载预览后再框选。')
-    regionStart.current = null
+    regionStartRef.current = null
     setRegionMode(false)
     setRegionRect(null)
   }

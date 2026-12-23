@@ -25,7 +25,6 @@ export interface UseSceneEditEntryArgs {
   setEditMode: React.Dispatch<React.SetStateAction<boolean>>
   setEditorDocumentId: React.Dispatch<React.SetStateAction<string | null>>
   setEditorNotice: React.Dispatch<React.SetStateAction<string>>
-  setFrame: React.Dispatch<React.SetStateAction<number>>
   setNotice: React.Dispatch<React.SetStateAction<string>>
   setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
   setReferences: React.Dispatch<React.SetStateAction<AgentReference[]>>
@@ -42,7 +41,7 @@ export interface UseSceneEditEntryArgs {
  * 场景选择与直接编辑的进出：选中场景时跳到有画面的代表帧，进入编辑前重新核对画面对应的场景文档，
  * 退出后让文档与画面的一致性重新判定。另管项目切换菜单的点外与 Esc 收起。
  */
-export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setFrame, setNotice, setPanelOpen, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSideTab, totalFrames, viewedPreview }: UseSceneEditEntryArgs) {
+export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, previewMediaRef, projectId, resumeFrameRef, sceneFilmMeta, setComparison, setDocumentsTick, setEditMode, setEditorDocumentId, setEditorNotice, setNotice, setPanelOpen, setReferences, setRegionMode, setRegionRect, setSelectedArtifactId, setSelectedId, setSideTab, totalFrames, viewedPreview }: UseSceneEditEntryArgs) {
   /* 进入编辑前控制台是否打开：编辑态需要控制台承载编辑页签，返回时按它还原。
      否则窄窗（控制台是浮在画面上的抽屉，默认收起）从编辑器回来后抽屉会一直盖住画面。 */
   const panelBeforeEdit = useRef<boolean | null>(null)
@@ -122,7 +121,7 @@ export function useSceneEditEntry({ directEditCapability, isHistoricalVersion, p
   }
   const seek = (nextFrame: number) => {
     const next = Math.max(0, Math.min(totalFrames - 1, Math.round(nextFrame)))
-    setFrame(next)
+    resumeFrameRef.current = next
     const clip = [...ACTIVE_SCENES].reverse().find((item) => next / FILM_FPS >= item.start)
     if (clip) setSelectedId(clip.id)
   }

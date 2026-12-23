@@ -64,6 +64,8 @@ export function useStageVisuals({ currentSceneState, editorPreviews, projectId, 
   }, [sceneVersions.versions, projectId])
 
   const stage = useMemo(() => {
+    // listRuns 读取工作流存储，轮次计数是该外部快照的失效标记。
+    void runsTick
     const base = stageState(projectWorkflows, workflowService.listRuns())
     /* 场景版本优先排在最前：它是用户最近一次真实提交的结果，
        比工作流演示产物更该被当作「当前这条片子」。 */
@@ -73,8 +75,7 @@ export function useStageVisuals({ currentSceneState, editorPreviews, projectId, 
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     const combined = { ...base, visuals }
     return stageLive ? { ...combined, lastRunStatus: 'running' as const } : combined
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectWorkflows, workflowsSnapshot, runsTick, stageLive, editorPreviews, sceneVisuals])
+  }, [projectWorkflows, runsTick, stageLive, editorPreviews, sceneVisuals])
   /* 有画面就显示「最靠后的那一档」（整片 > 粗略整片 > 试片 > 测试帧）。 */
   /* 画面区里「可以直接对比的两版」：同一个场景、都有真实视频文件、
      而且确实是两个不同版本 —— 只有一版时不给入口，避免点了没东西可比。 */
@@ -149,7 +150,7 @@ export function useStageVisuals({ currentSceneState, editorPreviews, projectId, 
       ? currentSceneState.version
       : undefined
     return resolveProjectVersion(backendVersion, stage.visuals)
-  }, [currentSceneState?.initialized, currentSceneState?.version, stage.visuals])
+  }, [currentSceneState, stage.visuals])
   const projectVersionNumber = projectVersion.version
 
   /**
@@ -184,6 +185,6 @@ export function useStageVisuals({ currentSceneState, editorPreviews, projectId, 
       return true
     })
     return () => registerComposer(null)
-  }, [])
+  }, [referencesEdited, setReferences])
   return { outline, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, projectVersionNumber, projectVersionVisual, sceneVisuals, comparablePair }
 }

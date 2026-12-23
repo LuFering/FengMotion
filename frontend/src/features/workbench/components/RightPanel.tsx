@@ -1,7 +1,7 @@
 import { canStartBrief } from '../model/briefFormat'
 import { FrameShortcut, type FrameAction } from '@/features/workbench/components/rightpanel/FrameShortcut'
 import { type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 import { compactSession, fetchSessionContextUsage, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
@@ -42,46 +42,8 @@ import type { UploadReferenceScope } from '@/features/workbench/hooks/review/use
 import { draftAttachmentToReference } from '@/features/workbench/model/draftReferences'
 import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
 
-export interface PendingWorkbenchHomeAutoSend {
-  sessionId: string
-  text: string
-  baselineText: string
-  baselineTextVersion: number
-  expectedIds: string[]
-}
-
-/**
- * 判定工作台首页交接自动发送的当下动作（#09）：
- * 若用户在慢上传期间改写了输入框内容（cancelled 或草稿文本/版本偏离基线），
- * 返回 'cancel'，绝不用旧提示 A 覆盖或清空用户的新文本 B。
- */
-export function decideWorkbenchHomeAutoSend(args: {
-  pending: PendingWorkbenchHomeAutoSend | null
-  projectId: string
-  activeSessionId: string | null
-  cancelled: boolean
-  uploadBusy: boolean
-  engineeringBusy: boolean
-  replyStreamActive: boolean
-  stopping: boolean
-  references: AgentReference[]
-}): 'idle' | 'wait' | 'cancel' | 'send' {
-  const { pending, projectId, activeSessionId, cancelled, uploadBusy, engineeringBusy, replyStreamActive, stopping, references } = args
-  if (!pending) return 'idle'
-  if (activeSessionId !== pending.sessionId) return 'wait'
-  if (
-    cancelled ||
-    hasDraftTextChangedSince(projectId, pending.sessionId, {
-      text: pending.baselineText,
-      textVersion: pending.baselineTextVersion,
-    })
-  ) {
-    return 'cancel'
-  }
-  if (uploadBusy || engineeringBusy || replyStreamActive || stopping) return 'wait'
-  if (!pending.expectedIds.every((id) => references.some((ref) => ref.id === id))) return 'wait'
-  return 'send'
-}
+import { decideWorkbenchHomeAutoSend, type PendingWorkbenchHomeAutoSend } from '@/features/workbench/model/homeTransfer'
+export type { PendingWorkbenchHomeAutoSend }
 
 /* ── 右栏：对话 / 修改设置 ──────────────────────────────────── */
 /* 注：scopeShort 曾是输入框占位文案的一部分，官方输入框的占位文案由它自己给，
@@ -233,7 +195,8 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     cancelled: boolean
   } | null>(null)
   const [pendingHomeAutoSend, setPendingHomeAutoSend] = useState<PendingWorkbenchHomeAutoSend | null>(null)
-  useEffect(() => {
+  // 交接身份由项目和会话决定；只在处理交接时读取最新的草稿写入器与上传器。
+  const acceptTransfer = useEffectEvent(() => {
     if (!homeTransfer || homeTransfer.projectId !== projectId) return
     if (currentSession?.id !== homeTransfer.sessionId) return
     if (consumedTransferRef.current === homeTransfer.sessionId) return
@@ -250,41 +213,33 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     }
     onHomeTransferConsumed?.()
     const text = transfer.draft.trim()
-    if (transfer.files.length > 0) {
-      void addUploadItems(transfer.files.map((item) => ({ file: item.file, purpose: item.purpose }))).then(({ failed, ids }) => {
-        const active = activeHomeTransferRef.current
-        const edited = !active
-          || active.sessionId !== transfer.sessionId
-          || active.cancelled
-          || hasDraftTextChangedSince(projectId, transfer.sessionId, { text: baselineText, textVersion: baselineTextVersion })
-        if (edited) {
-          if (active?.sessionId === transfer.sessionId) activeHomeTransferRef.current = null
-          setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
-          return
-        }
-        if (failed > 0 || !text) {
-          if (active?.sessionId === transfer.sessionId) activeHomeTransferRef.current = null
-          setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
-          return
-        }
-        setPendingHomeAutoSend({
-          sessionId: transfer.sessionId,
-          text,
-          baselineText,
-          baselineTextVersion,
-          expectedIds: ids,
-        })
-      })
-    } else if (text) {
+    void addUploadItems(transfer.files.map((item) => ({ file: item.file, purpose: item.purpose }))).then(({ failed, ids }) => {
+      const active = activeHomeTransferRef.current
+      const edited = !active
+        || active.sessionId !== transfer.sessionId
+        || active.cancelled
+        || hasDraftTextChangedSince(projectId, transfer.sessionId, { text: baselineText, textVersion: baselineTextVersion })
+      if (edited) {
+        if (active?.sessionId === transfer.sessionId) activeHomeTransferRef.current = null
+        setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
+        return
+      }
+      if (failed > 0 || !text) {
+        if (active?.sessionId === transfer.sessionId) activeHomeTransferRef.current = null
+        setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
+        return
+      }
       setPendingHomeAutoSend({
         sessionId: transfer.sessionId,
         text,
         baselineText,
         baselineTextVersion,
-        expectedIds: [],
+        expectedIds: ids,
       })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    })
+  })
+  useEffect(() => {
+    acceptTransfer()
   }, [homeTransfer, projectId, currentSession?.id])
 
   useEffect(() => {
@@ -329,8 +284,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
         restoreDraftTextIfUnedited(projectId, sessionId, text, clearedTextVersion)
       }
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingHomeAutoSend, projectId, currentSession?.id, uploadBusy, engineeringBusy, replyStreamActive, stopping, references, sessionDraft.draft.text])
+  }, [pendingHomeAutoSend, projectId, currentSession?.id, uploadBusy, engineeringBusy, replyStreamActive, stopping, references, sessionDraft.draft.text, chat, onSubmit])
 
   /* ── 资源库（素材/参考片/特效）投递到草稿的附件同步进工作台引用条 ── */
   useEffect(() => {
@@ -347,12 +301,16 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   }, [sessionDraft.draft.attachments, currentSession?.id, projectId, references, onAddReferences])
 
   /* ── 工作台上下文占用显示 + 手动压缩（与对话页同源，含原生线程历史水位回查） ── */
-  const [compacting, setCompacting] = useState(false)
+  const activeSession = useRef(currentSession?.id)
+  useLayoutEffect(() => {
+    activeSession.current = currentSession?.id
+    return () => { activeSession.current = undefined }
+  }, [currentSession?.id])
+  const [compactingSession, setCompactingSession] = useState<string | null>(null)
+  const compacting = !!compactingSession && compactingSession === currentSession?.id
   const [compactedUsage, setCompactedUsage] = useState<{ sessionId: string; promptTokens: number | null; contextWindow: number | null } | null>(null)
   const [sessionUsage, setSessionUsage] = useState<(SessionContextUsageResult & { sessionId: string }) | null>(null)
-  useEffect(() => {
-    setCompactedUsage(null)
-  }, [currentSession?.id])
+  if (compactedUsage && compactedUsage.sessionId !== currentSession?.id) setCompactedUsage(null)
 
   useEffect(() => {
     const sid = currentSession?.id
@@ -372,7 +330,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   const handleCompact = useCallback(() => {
     const sid = currentSession?.id
     if (!projectId || !sid || compacting) return
-    setCompacting(true)
+    setCompactingSession(sid)
     const requestModel = backendModels.some((m) => m.id === effectiveModel) ? effectiveModel : undefined
     void compactSession(projectId, sid, {
       harness: selectedHarness?.id,
@@ -380,6 +338,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
       reasoningEffort: workbenchEffort ?? undefined,
     })
       .then((res) => {
+        if (activeSession.current !== sid) return
         if ((res.promptTokens && res.promptTokens > 0) || (res.contextWindow && res.contextWindow > 0)) {
           setCompactedUsage({
             sessionId: sid,
@@ -401,9 +360,9 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
         onNotice?.(`${res.message || '上下文已压缩整理'}${suffix}`)
       })
       .catch((err: unknown) => {
-        onNotice?.(err instanceof Error ? err.message : '压缩上下文失败')
+        if (activeSession.current === sid) onNotice?.((err instanceof Error && err.message.trim()) || '压缩上下文失败，请稍后重试。')
       })
-      .finally(() => { setCompacting(false) })
+      .finally(() => setCompactingSession(current => current === sid ? null : current))
   }, [projectId, currentSession?.id, compacting, backendModels, effectiveModel, selectedHarness?.id, workbenchEffort, onNotice])
 
   const { wbContextUsage, wbPromptTokens, wbMeterPanel } = useMemo(() => {

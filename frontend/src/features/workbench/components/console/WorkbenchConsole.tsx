@@ -10,7 +10,7 @@ import { sessionDisplayTitle, sessionOptionLabel, sessionOptionText, sessionTime
 import { SceneVersionPanel } from '@/features/workbench/components/SceneVersionPanel'
 import { BriefDrawer } from '@/features/workbench/components/console/BriefDrawer'
 import { RecordPanel } from '@/features/workbench/components/console/RecordPanel'
-import { RightPanel } from '@/features/workbench/components/RightPanel'
+import { lazy } from 'react'
 import { clearRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/useTimelineManifest'
 import { useSubmitQueue } from '@/features/workbench/hooks/submit/useSubmitQueue'
@@ -20,7 +20,7 @@ import { useTimeRangeTarget } from '@/features/workbench/hooks/modify-target/use
 import { useProjectRender } from '@/features/workbench/hooks/stage/useProjectRender'
 import { useUnsavedReplies } from '@/features/workbench/hooks/session/useUnsavedReplies'
 import { useVisualSelection } from '@/features/workbench/hooks/stage/useVisualSelection'
-import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
+import { useStageTimeRange } from '@/features/workbench/hooks/stage/useStageTimeRange'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
 import { useWorkbenchExport } from '@/features/workbench/hooks/stage/useWorkbenchExport'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
@@ -34,6 +34,8 @@ import type { ProjectVersionInfo } from '@/features/workbench/model/versionIdent
 import type { WorkflowDef } from '@/features/workflow/services/workflowService'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import type { UploadReferenceScope } from '@/features/workbench/hooks/review/useReviewContext'
+
+const RightPanel = lazy(() => import('@/features/workbench/components/RightPanel').then(module => ({ default: module.RightPanel })))
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 
 export interface WorkbenchConsoleProps {

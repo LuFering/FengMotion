@@ -24,7 +24,7 @@ export function useComposerEngine() {
     iconUrl: HARNESSES.find((item) => item.id === (h.id === 'dsh-sdk' ? 'deepseek' : h.id))?.icon ?? './assets/brand/deepseek.svg',
     available: h.status === 'available',
     models: (probe.modelsByHarness[h.id] ?? []).map((m) => ({ id: m.id, name: m.label || m.id, reasoningEfforts: m.reasoningEfforts })),
-  })), [probe.harnesses, probe.modelsByHarness, probe.access])
+  })), [probe.harnesses, probe.modelsByHarness])
   const backendModels = modelsOf(probe, selectedHarness?.id ?? harnessId).models
   const effectiveModel =
     backendModels.length === 0 || backendModels.some((m) => m.id === model)

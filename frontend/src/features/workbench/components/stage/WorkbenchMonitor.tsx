@@ -1,17 +1,18 @@
 import { versionBadgeLabel } from '@/features/workbench/model/versionIdentity'
 import type * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cutPoints, primarySequence } from '@/features/workbench/model/timelineGroups'
 import { useFirstContentFrame } from '@/features/workbench/hooks/stage/useFirstContentFrame'
-import { useActiveCreation, type ActiveCreationLiveActivity } from '@/features/workbench/hooks/stage/useActiveCreation'
+import { useActiveCreation, useProgressClock, type ActiveCreationLiveActivity } from '@/features/workbench/hooks/stage/useActiveCreation'
 import { cancelCreationTurn } from '@/features/chat/services/creationTurnsStore'
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { creationPhaseLabel, progressFrameCaption } from '@/features/chat/model/creationTurn'
 import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { rewindOnPlay } from '@/features/workbench/model/openingFrame'
 import type { LiveAiSubmit } from '@/api/sourceRender'
 import { MonitorProblemsCollapsed, type MonitorProblem } from '@/features/workbench/components/MonitorZones'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { WorkbenchTimeline } from '@/features/workbench/components/WorkbenchTimeline'
+import { lazy } from 'react'
 import { useTimelineSplit } from '@/features/workbench/hooks/stage/useTimelineSplit'
 import { formatMediaTime } from '@/features/workbench/model/previewGeometry'
 import { duplicateClip } from '@/features/workbench/model/timelineEdit'
@@ -20,7 +21,7 @@ import { useTimeRangeTarget } from '@/features/workbench/hooks/modify-target/use
 import { useTargetReferences } from '@/features/workbench/hooks/modify-target/useTargetReferences'
 import { useTimelineManifest } from '@/features/workbench/hooks/modify-target/useTimelineManifest'
 import { useVisualSelection } from '@/features/workbench/hooks/stage/useVisualSelection'
-import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
+import { useStageTimeRange } from '@/features/workbench/hooks/stage/useStageTimeRange'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
 import { useWorkbenchSubmit } from '@/features/workbench/hooks/submit/useWorkbenchSubmit'
 import { useRealModify } from '@/features/workbench/hooks/submit/useRealModify'
@@ -42,6 +43,8 @@ import { useMediaPlaying } from '@/features/workbench/hooks/stage/useMediaPlayin
 import { nativeTimelineForWorktree } from '@/features/workbench/model/nativeTimelineIdentity'
 import { useProjectTracks } from '@/features/workbench/hooks/projectTracks'
 import { useAwaitingSketch } from '@/features/workbench/hooks/stage/useAwaitingSketch'
+
+const WorkbenchTimeline = lazy(() => import('@/features/workbench/components/WorkbenchTimeline').then(module => ({ default: module.WorkbenchTimeline })))
 import { sketchChoiceMessage } from '@/features/chat/model/sketchChoice'
 
 /* 没有任何轨道来源时的空集合：共享引用，避免每次渲染都给时间线一个新数组。 */
@@ -108,7 +111,7 @@ export interface WorkbenchMonitorProps {
   setNotice: React.Dispatch<React.SetStateAction<string>>
   setPreviewDuration: React.Dispatch<React.SetStateAction<number>>
   setPreviewFailed: React.Dispatch<React.SetStateAction<boolean>>
-  setPreviewReady: React.Dispatch<React.SetStateAction<boolean>>
+  setPreviewReady: (ready: boolean) => void
   setPreviewTime: React.Dispatch<React.SetStateAction<number>>
   setSequenceMovePending: ReturnType<typeof useTimelineManifest>['setSequenceMovePending']
   setTargetReference: ReturnType<typeof useTimeRangeTarget>['setTargetReference']
@@ -140,17 +143,39 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
   const awaitingSketch = useAwaitingSketch(projectId, null, chat.messages)
   const { height: timelineHeight, containerRef: monitorRef, handle: splitHandle } = useTimelineSplit(projectId)
   const [timelineOpen, setTimelineOpen] = useState(true)
+  // 折叠、全屏时播放工具栏会在时间线内外切换，重挂载后把键盘焦点交还给同一个控件。
+  const transportFocus = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!transportFocus.current) return
+    const target = monitorRef.current?.querySelector<HTMLElement>(transportFocus.current)
+    if (!target) return
+    transportFocus.current = null
+    target.focus({ preventScroll: true })
+  }, [immersive, timelineOpen, monitorRef])
+  useEffect(() => {
+    if (!immersive) return
+    const rememberFocus = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && (event.target as HTMLElement)?.closest?.('.fw-fullscreen-toggle')) {
+        transportFocus.current = '.fw-fullscreen-toggle'
+      }
+    }
+    document.addEventListener('keydown', rememberFocus)
+    return () => document.removeEventListener('keydown', rememberFocus)
+  }, [immersive])
   /* 创作任务在跑：计时与实时活动用后端共享流（无论从对话页还是工作台发起都能同步），
      主预览空态与实时画面上方都实时反映当前制作进度。 */
   const creation = useActiveCreation(projectId)
   /* 运行计时：从看到「在跑」那一刻算起（任务本身没有开始时间时的近似），停下就清零 */
   const busyNow = Boolean(liveTask) || Boolean(creation) || realRenderBusy || realModifyBusy || remoteCreationBusy || sourceCreationBusy
-  const [runStartedAt, setRunStartedAt] = useState<number | null>(null)
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(() => busyNow ? Date.now() : null)
   useEffect(() => {
-    setRunStartedAt((prev) => (busyNow ? (prev ?? Date.now()) : null))
+    if (!busyNow) return
+    const first = window.requestAnimationFrame(() => setRunStartedAt(previous => previous ?? Date.now()))
+    return () => window.cancelAnimationFrame(first)
   }, [busyNow])
-  const statusStartedAt = creation?.runStartedAt ?? runStartedAt
-  const now = Date.now()
+  if (!busyNow && runStartedAt !== null) setRunStartedAt(null)
+  const statusStartedAt = creation ? creation.runStartedAt : runStartedAt
+  const now = useProgressClock(Boolean(creation?.frame || creation?.frames.length))
   const progressFrame = creation?.frame && creation.frameUrl
     ? { url: creation.frameUrl, caption: progressFrameCaption(creation.frame, now) }
     : null
@@ -204,7 +229,7 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
   const openedFor = useRef<string | null>(null)
   const autoAt = useRef<{ key: string; t: number } | null>(null)
   const autoplayFor = useRef<number | null>(null)
-  useEffect(() => {
+  const positionOpening = useEffectEvent(() => {
     if (!viewedPreview || !viewKey || opening === undefined || openedFor.current === viewKey) return
     const done = () => { openedFor.current = viewKey }
     if (autoplayFor.current !== null && viewedPreview.revision === autoplayFor.current) return done()
@@ -232,8 +257,8 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
     if (media.readyState >= 2) { seekFilm(); return }
     media.addEventListener('loadeddata', seekFilm, { once: true })
     return () => media.removeEventListener('loadeddata', seekFilm)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewKey, opening, previewReady, tl?.meta])
+  })
+  useEffect(() => positionOpening(), [viewKey, opening, previewReady, tl?.meta])
   /* 成片：任何途径开始播放（播放键、空格）时，还停在自动定位处就先回到 0 */
   useEffect(() => {
     const media = previewMediaRef.current
@@ -245,8 +270,7 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
     }
     media.addEventListener('play', onPlay)
     return () => media.removeEventListener('play', onPlay)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewMediaRef, tl?.meta, viewKey])
+  }, [previewMediaRef, tl?.meta, viewKey, setPreviewTime])
   /* 实时：时间线播放键与空格键走这里（实时画面的播放只经它和外壳，外壳不回报「按下播放」这一动作） */
   const toggleLive = () => {
     if (!tl) return
@@ -279,7 +303,7 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
   useEffect(() => onProjectRendered((event) => {
     if (event.projectId === projectId && typeof event.version === 'number') autoplayFor.current = event.version
   }), [projectId])
-  useEffect(() => {
+  const playNewRender = useEffectEvent(() => {
     const want = autoplayFor.current
     if (want === null || viewedPreview?.origin !== 'scene' || viewedPreview.revision !== want) return
     if (tl?.meta) {
@@ -299,75 +323,85 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
     autoAt.current = null
     media.currentTime = 0
     setPreviewTime(0)
+    let active = true
+    const current = () => active && previewMediaRef.current === media
     void media.play()
       .catch(() => {
+        if (!current()) return
         media.muted = true
-        return media.play().then(() => setNotice(`v${want} 已出片；浏览器不允许有声自动播放，已静音播放，点时间线上的音量键开声音。`))
+        return media.play().then(() => current() && setNotice(`v${want} 已出片；浏览器不允许有声自动播放，已静音播放，点时间线上的音量键开声音。`))
       })
-      .catch(() => setNotice(`v${want} 已出片；浏览器没有允许自动播放，点播放键查看。`))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
+      .catch(() => current() && setNotice(`v${want} 已出片；浏览器没有允许自动播放，点播放键查看。`))
+    return () => { active = false }
+  })
+  useEffect(() => playNewRender(), [previewReady, viewedPreview?.id, viewedPreview?.revision, tl?.meta])
   /* 画面外顶边一行仅用于运行中（带停止按钮）或出片失败（可关闭）；并入跨页共享的 useActiveCreation，
      确保从对话页发起制作后工作台顶边也能实时跳动当前步骤与最新叙述，不再死停在旧预览画面上。 */
   const creationStatusText = creation
-    ? (creation.queued ? '排队等待开始' : formatMonitorCreationStatus(creation.liveActivity))
+    ? (creation.cancelling ? '正在停止制作' : creation.queued ? '排队等待开始' : formatMonitorCreationStatus(creation.liveActivity))
     : null
   const runningLabel = liveTask ? `${liveTask.state} · ${liveTask.label}`
     : creationStatusText ? creationStatusText
     : realRenderBusy ? '正在出片'
     : realModifyBusy || remoteCreationBusy || sourceCreationBusy ? '正在修改工程'
     : null
+  const [stopState, setStopState] = useState<{ id: string; error?: string } | null>(null)
+  const cancelStatus = !liveTask && creation && stopState?.id === creation.requestId ? stopState : null
   const stopRunning = liveTask && onStopTask
     ? () => onStopTask(liveTask.taskId)
     : creation
-      ? () => void cancelCreationTurn(projectId, creation.requestId)
+      ? () => {
+          const id = creation.requestId
+          setStopState({ id })
+          void cancelCreationTurn(projectId, id).then(
+            () => setStopState(prev => prev?.id === id ? null : prev),
+            cause => setStopState(prev => prev?.id === id
+              ? { id, error: errorMessage(cause, '未能停止制作，请重试。') } : prev),
+          )
+        }
       : null
   const monitorStatus: MonitorStatus | null = runningLabel
-    ? { kind: 'running', label: runningLabel, startedAt: statusStartedAt, onStop: stopRunning, steps: creation?.liveActivity?.toolCount ?? null }
+    ? { kind: 'running', label: runningLabel, stopping: (!liveTask && creation?.cancelling) || (!!cancelStatus && !cancelStatus.error), stopError: creation?.cancelling ? undefined : cancelStatus?.error, startedAt: statusStartedAt, onStop: stopRunning, steps: creation?.liveActivity?.toolCount ?? null }
     : filmRenderError
       ? { kind: 'failed', label: '出片失败', detail: filmRenderError.slice(0, 300), onDismiss: () => setFilmRenderError('') }
       : null
-  const transportPlayback = tl?.meta
-    ? { playing: tl.playing, toggle: toggleLive }
-    : {
-        playing: filmPlaying,
-        muted: filmMuted,
-        toggleMuted: () => {
-          const media = previewMediaRef.current
-          if (media instanceof HTMLVideoElement) media.muted = !media.muted
-        },
-        toggle: () => {
-          const media = previewMediaRef.current
-          if (!(media instanceof HTMLVideoElement)) return
-          if (media.paused || media.ended) void media.play().catch(() => setNotice('无法播放'))
-          else media.pause()
-        },
-      }
+  const toggleFilmMute = () => {
+    const media = previewMediaRef.current
+    if (media instanceof HTMLVideoElement) media.muted = !media.muted
+  }
+  const toggleFilm = () => {
+    const media = previewMediaRef.current
+    if (!(media instanceof HTMLVideoElement)) return
+    if (media.paused || media.ended) void media.play().catch(() => setNotice('无法播放'))
+    else media.pause()
+  }
   const transportSeek = (seconds: number) => {
     if (tl) { tl.pause(); tl.seekSeconds(seconds); return }
     const media = previewMediaRef.current
     if (media instanceof HTMLVideoElement) { media.currentTime = seconds; setPreviewTime(seconds) }
   }
   const showTimeline = timelineOpen && !immersive
+  const transportProps = {
+    timelineOpen,
+    onToggleTimeline: () => {
+      transportFocus.current = '.fw-timeline-toggle'
+      setTimelineOpen(open => !open)
+    },
+    immersive,
+    onToggleImmersive: () => {
+      transportFocus.current = '.fw-fullscreen-toggle'
+      onToggleImmersive()
+    },
+    repeat: repeatFilm,
+    onToggleRepeat: !tl?.meta && !loopSpan ? () => setRepeatFilm(value => !value) : undefined,
+    cuts, playing: tl?.meta ? tl.playing : filmPlaying, onToggle: tl?.meta ? toggleLive : toggleFilm,
+    muted: tl?.meta ? undefined : filmMuted,
+    onToggleMuted: tl?.meta ? undefined : toggleFilmMute,
+    currentTime: tl ? tl.time : previewTime, duration: monitorDuration,
+    fps: tl?.meta ? tl.fps : timelineFps, disabled: tl ? !tl.meta : !previewReady,
+  }
   const transport = (reveal?: (time: number) => void) => (
-    <MonitorTransport key={viewKey}
-      timelineOpen={timelineOpen}
-      onToggleTimeline={() => setTimelineOpen((open) => !open)}
-      immersive={immersive}
-      onToggleImmersive={onToggleImmersive}
-      repeat={repeatFilm}
-      onToggleRepeat={!tl?.meta && !loopSpan ? () => setRepeatFilm((value) => !value) : undefined}
-      cuts={cuts}
-      playing={transportPlayback.playing}
-      onToggle={transportPlayback.toggle}
-      muted={'muted' in transportPlayback ? transportPlayback.muted : undefined}
-      onToggleMuted={'toggleMuted' in transportPlayback ? transportPlayback.toggleMuted : undefined}
-      currentTime={tl ? tl.time : previewTime}
-      duration={monitorDuration}
-      fps={tl?.meta ? tl.fps : timelineFps}
-      disabled={tl ? !tl.meta : !previewReady}
-      onSeek={(time) => { reveal?.(time); transportSeek(time) }}
-    />
+    <MonitorTransport key={viewKey} {...transportProps} onSeek={time => { reveal?.(time); transportSeek(time) }} />
   )
   return (
     <div className="fw-monitor" ref={monitorRef}>
@@ -437,7 +471,7 @@ export function WorkbenchMonitor({ framing, reviewCues, projectName, immersive, 
         viewedPreview={viewedPreview}
       />
       {(viewedPreview?.media === 'video' || Boolean(tl?.meta)) && <>
-      {!showTimeline && transport()}
+      {!showTimeline && <MonitorTransport key={viewKey} {...transportProps} onSeek={transportSeek} />}
       {/* 画面与时间线的分隔条：上下拖动分高度，双击回到自动 */}
       <div className="fw-tl-split" hidden={!showTimeline} role="separator" aria-orientation="horizontal" aria-label="调整时间线高度" tabIndex={0}
            data-sized={timelineHeight !== null || undefined} {...splitHandle} />

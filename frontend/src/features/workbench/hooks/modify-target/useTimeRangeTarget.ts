@@ -1,11 +1,11 @@
 import type * as React from 'react'
-import { useMemo, useRef, useEffect } from 'react'
+import { useMemo, useRef, useEffect, useEffectEvent } from 'react'
 import type { AgentReference, TaskRequest, PreviewSource, ModificationConstraints } from '@/api/studioApi'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import { formatTenths, formatTenthsRange } from '@/shared/lib/time'
 import type { TimeSpan } from '@/features/workbench/model/timeRange'
 import { versionSeriesOf, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
-import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
+import { useStageTimeRange } from '@/features/workbench/hooks/stage/useStageTimeRange'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
@@ -136,7 +136,7 @@ export interface UseTimeRangeTargetArgs {
  * 修改目标与时间段选择：给出默认目标（当前画面或整片）与作用域；圈选时间段时跳到起点、截取画面并固化进草稿，
  * 可清除，重进时从草稿恢复。另含把内容单元设为修改范围、打开任务记录。
  */
-export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, previewDuration = 0, project, projectId, projectVersion, range, references, referencesEdited, onTargetEpochBump, timelineManifest, manifestStatus, sourceHash, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview }: UseTimeRangeTargetArgs) {
+export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, previewDuration = 0, project, projectId, projectVersion, range, references, referencesEdited: referencesEditedRef, onTargetEpochBump, timelineManifest, manifestStatus, sourceHash, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview }: UseTimeRangeTargetArgs) {
   const currentProjectRef = useMemo<AgentReference>(() => ({
     id: `project:${projectId}`, role: 'target', kind: 'project', projectId,
     label: `整片 · ${project.name}`,
@@ -166,7 +166,7 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
     : effectiveTarget.kind === 'artifact' ? effectiveTarget.label : effectiveTarget.kind === 'preview' ? effectiveTarget.label : '当前画面'
 
   const setTargetReference = (ref: AgentReference) => {
-    if (referencesEdited) referencesEdited.current = true
+    if (referencesEditedRef) referencesEditedRef.current = true
     onTargetEpochBump?.()
     if (ref.kind !== 'preview' || ref.endTimeSeconds === undefined) { range.reset(); setLoopSpan(false) }
     setConstraints((old) => ({ ...old, limitToSelection: ref.kind !== 'project' }))
@@ -193,7 +193,7 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
       setNotice('当前没有可用的视频画面，时间段无法作为修改目标；请等画面加载后重新拖选。')
       return
     }
-    if (referencesEdited) referencesEdited.current = true
+    if (referencesEditedRef) referencesEditedRef.current = true
     const media = previewMediaRef.current
 
     // 辅助函数：从当前已渲染的视频/图片节点提取合规 JPEG 图像
@@ -332,7 +332,7 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
   }
 
   const clearTimeRange = () => {
-    if (referencesEdited) referencesEdited.current = true
+    if (referencesEditedRef) referencesEditedRef.current = true
     onTargetEpochBump?.()
     if (activeSeekRef.current?.cleanup) {
       activeSeekRef.current.cleanup()
@@ -349,7 +349,8 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
   /* R5 F3-3 + #08：旧选区不复活，片段目标跨刷新保留 clip: 身份并核验轨道/片段/指纹存在性。
      草稿里的画面目标（时间段 / 片段 / 框选 / 帧 / 元素）只在**同一项目、同一视频、同一版本**下恢复；
      从草稿恢复（换会话 / 重进工作台）或切版本/轨道变化后对不上，就作废并提示，胶囊随之回到「vN 整片」。 */
-  useEffect(() => {
+  // 核对由会话、视频与轨道变化触发。读取最新草稿，避免每次输入或拖动时重新应用旧选区。
+  const reconcileTarget = useEffectEvent(() => {
     const plan = planDraftTargetRestore({
       snapshot: sessionDraft.draft.targetSnapshot,
       projectId,
@@ -377,7 +378,9 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
     setConstraints((old) => ({ ...old, limitToSelection: false }))
     sessionDraft.updateDraft({ targetSnapshot: null })
     setNotice(plan.reason)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })
+  useEffect(() => {
+    reconcileTarget()
   }, [sessionDraft.key, viewedPreview?.id, viewedPreview?.revision, projectId, timelineManifest, manifestStatus, sourceHash, previewDuration])
   const openTaskRecords = () => {
     setTaskReturnTab(sideTab)

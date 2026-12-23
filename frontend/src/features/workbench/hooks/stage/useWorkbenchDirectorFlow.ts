@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import type { AgentReference } from '@/api/studioApi'
 import {
@@ -28,6 +28,7 @@ export interface WorkbenchDirectorFlow {
   activating: boolean
   busy: boolean
   error: string | null
+  refreshError?: string | null
   clearError: () => void
   /** 当前选中的步骤 ID（默认跟随当前活动步） */
   selectedStepId: string | null
@@ -83,7 +84,10 @@ export function useWorkbenchDirectorFlow(input: {
   const [state, setState] = useState<SkillWorkflowState | null>(null)
   const [candidate, setCandidate] = useState<SkillWorkflowCandidate | null>(null)
   const [candidateDismissed, setCandidateDismissed] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [loadedScope, setLoadedScope] = useState<string | null>(null)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
+  const scope = JSON.stringify([projectId, boundSessionId])
+  const loading = !!projectId && loadedScope !== scope
   const [activating, setActivating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -91,59 +95,61 @@ export function useWorkbenchDirectorFlow(input: {
   const [manualMode, setManualMode] = useState<DirectorStageViewMode | null>(null)
 
   const prevRunningRef = useRef(false)
-  const autoActivatedProjectRef = useRef<string | null>(null)
   const onWorktreeChangedRef = useRef(onWorktreeChanged)
-  onWorktreeChangedRef.current = onWorktreeChanged
+  useLayoutEffect(() => { onWorktreeChangedRef.current = onWorktreeChanged }, [onWorktreeChanged])
 
-  // 切换项目时重置局部视图状态
-  useEffect(() => {
-    setState(null)
-    setCandidate(null)
-    setCandidateDismissed(false)
-    setManualStepId(null)
-    setManualMode(null)
-    setError(null)
-    prevRunningRef.current = false
-    autoActivatedProjectRef.current = null
-  }, [projectId])
-
-  const load = useCallback(async (signal?: AbortSignal) => {
-    if (!projectId) return
-    try {
-      const wf = await getSkillWorkflow(projectId, { signal })
-      if (signal?.aborted) return
+  // App 以项目 ID 为 Workbench 的 key。会话变化时仅重新核对台账，已有审看选择与输入保留。
+  const readRef = useRef<AbortController | null>(null)
+  const stopRead = useCallback(() => {
+    readRef.current?.abort()
+    readRef.current = null
+  }, [])
+  const load = useCallback((): Promise<void> => {
+    if (!projectId) return Promise.resolve()
+    stopRead()
+    const controller = new AbortController()
+    const { signal } = controller
+    readRef.current = controller
+    return getSkillWorkflow(projectId, { signal }).then((wf) => {
+      if (signal.aborted) return
+      if (!wf || !Array.isArray(wf.steps)) throw new Error('步骤数据不完整')
+      setRefreshError(null)
       setState(wf)
       setCandidate(null)
-      const isRunningNow = Boolean(wf.activeRequestId) || wf.steps.some((s) => s.status === 'running')
-      if (prevRunningRef.current && !isRunningNow) {
-        onWorktreeChangedRef.current?.()
+      const running = Boolean(wf.activeRequestId) || wf.steps.some((s) => s.status === 'running')
+      if (prevRunningRef.current && !running) onWorktreeChangedRef.current?.()
+      prevRunningRef.current = running
+    }).catch(async (cause: unknown) => {
+      if (signal.aborted) return
+      // 只有明确未绑定才查询候选。断连时保留已知步骤，恢复连接后继续核对。
+      const failure = cause as { httpStatus?: number; code?: string; details?: { rawCode?: string } } | null
+      const code = failure?.details?.rawCode ?? failure?.code
+      if (failure?.httpStatus !== 404 && code !== 'skill_workflow_unavailable') {
+        setRefreshError('无法更新步骤，请检查本机服务后重试。')
+        return
       }
-      prevRunningRef.current = isRunningNow
-    } catch {
-      if (signal?.aborted) return
       setState(null)
+      setRefreshError(null)
       prevRunningRef.current = false
-      const sessionChoice = boundSessionId ? getSkillChoice(boundSessionId) : 'inherit'
-      const skillHint = sessionChoice && sessionChoice !== 'inherit' && sessionChoice !== 'auto' && sessionChoice !== 'none' ? sessionChoice : null
+      const choice = boundSessionId ? getSkillChoice(boundSessionId) : 'inherit'
+      const hint = choice && !['inherit', 'auto', 'none'].includes(choice) ? choice : null
       try {
-        const cand = await getSkillWorkflowCandidate(projectId, skillHint, { signal })
-        if (signal?.aborted) return
-        // 不再静默自动激活多步工作流劫持主监看舞台，仅展示可选的候选入口供用户主动开启
-        if (!signal?.aborted) setCandidate(cand && cand.stepCount >= 2 ? cand : null)
+        const cand = await getSkillWorkflowCandidate(projectId, hint, { signal })
+        if (!signal.aborted) setCandidate(cand && cand.stepCount >= 2 ? cand : null)
       } catch {
-        if (!signal?.aborted) setCandidate(null)
+        if (!signal.aborted) setCandidate(null)
       }
-    }
-  }, [projectId, boundSessionId])
+    }).finally(() => {
+      if (signal.aborted) return
+      readRef.current = null
+      setLoadedScope(scope)
+    })
+  }, [projectId, boundSessionId, scope, stopRead])
 
   useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    void load(controller.signal).finally(() => {
-      if (!controller.signal.aborted) setLoading(false)
-    })
-    return () => controller.abort()
-  }, [load])
+    void load()
+    return stopRead
+  }, [load, stopRead])
 
   // 监听对话页 / 工作台左栏分发的技能绑定更新事件，静默刷新状态，不再强行抢走用户当前舞台模式
   useEffect(() => {
@@ -161,12 +167,12 @@ export function useWorkbenchDirectorFlow(input: {
 
   // 仅在有运行中步骤且页面可见时轮询，空闲与后台标签零流量
   useEffect(() => {
-    if (!hasRunning) return
+    if (!hasRunning || busy || activating) return
     const timer = window.setInterval(() => {
-      if (!document.hidden) void load()
+      if (!document.hidden && !readRef.current) void load()
     }, 2500)
     return () => window.clearInterval(timer)
-  }, [hasRunning, load])
+  }, [hasRunning, load, busy, activating])
 
   const autoStepId = useMemo(() => (state ? activeDirectorStepId(state.steps) : null), [state])
   const selectedStepId = useMemo(() => {
@@ -199,23 +205,27 @@ export function useWorkbenchDirectorFlow(input: {
   }, [])
 
   const activate = useCallback(async (skillId?: string | null) => {
+    stopRead()
     setActivating(true)
     setError(null)
     try {
       const next = await activateSkillWorkflow(projectId, skillId ?? candidate?.skillId ?? null)
+      stopRead()
+      setRefreshError(null)
       setState(next)
       setCandidate(null)
       setManualStepId(activeDirectorStepId(next.steps))
       setManualMode('director')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '开启导演分步模式失败')
+      setError(e instanceof Error && e.message.trim() ? e.message.trim() : '开启导演分步模式失败')
     } finally {
       setActivating(false)
     }
-  }, [projectId, candidate?.skillId])
+  }, [projectId, candidate, stopRead])
 
   const runStep = useCallback(async (stepId: string, instruction: string, references?: AgentReference[]) => {
     if (!state) return false
+    stopRead()
     setBusy(true)
     setError(null)
     try {
@@ -231,22 +241,25 @@ export function useWorkbenchDirectorFlow(input: {
         reasoningEffort: selection?.reasoningEffort,
         ...(references && references.length > 0 ? { references } : {}),
       })
+      stopRead()
+      setRefreshError(null)
       setState(next)
       setManualStepId(stepId)
       setManualMode('director')
       prevRunningRef.current = true
       return true
     } catch (e) {
-      setError(e instanceof Error ? e.message : '启动该步骤失败')
+      setError(e instanceof Error && e.message.trim() ? e.message.trim() : '启动该步骤失败')
       void load()
       return false
     } finally {
       setBusy(false)
     }
-  }, [projectId, state, selection?.harness, selection?.model, selection?.reasoningEffort, load])
+  }, [projectId, state, selection, load, stopRead])
 
   const confirmStep = useCallback(async (stepId: string) => {
     if (!state) return false
+    stopRead()
     setBusy(true)
     setError(null)
     try {
@@ -257,6 +270,8 @@ export function useWorkbenchDirectorFlow(input: {
         integrationRevision: state.integrationRevision,
         stepId,
       })
+      stopRead()
+      setRefreshError(null)
       setState(next)
       const nextActive = activeDirectorStepId(next.steps)
       setManualStepId(nextActive)
@@ -266,16 +281,17 @@ export function useWorkbenchDirectorFlow(input: {
       }
       return true
     } catch (e) {
-      setError(e instanceof Error ? e.message : '确认步骤失败')
+      setError(e instanceof Error && e.message.trim() ? e.message.trim() : '确认步骤失败')
       void load()
       return false
     } finally {
       setBusy(false)
     }
-  }, [projectId, state, load])
+  }, [projectId, state, load, stopRead])
 
   const skipStep = useCallback(async (stepId: string, reason?: string) => {
     if (!state) return false
+    stopRead()
     setBusy(true)
     setError(null)
     try {
@@ -287,31 +303,34 @@ export function useWorkbenchDirectorFlow(input: {
         stepId,
         reason: reason?.trim() || '本片暂不需要此条件步骤',
       })
+      stopRead()
+      setRefreshError(null)
       setState(next)
       setManualStepId(activeDirectorStepId(next.steps))
       return true
     } catch (e) {
-      setError(e instanceof Error ? e.message : '跳过步骤失败')
+      setError(e instanceof Error && e.message.trim() ? e.message.trim() : '跳过步骤失败')
       void load()
       return false
     } finally {
       setBusy(false)
     }
-  }, [projectId, state, load])
+  }, [projectId, state, load, stopRead])
 
   const cancelRunning = useCallback(async () => {
     if (!state?.activeRequestId) return
+    stopRead()
     setBusy(true)
     setError(null)
     try {
       await cancelCreationJob(projectId, state.activeRequestId)
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '停止步骤失败')
+      setError(e instanceof Error && e.message.trim() ? e.message.trim() : '停止步骤失败')
     } finally {
       setBusy(false)
     }
-  }, [projectId, state?.activeRequestId, load])
+  }, [projectId, state, load, stopRead])
 
   return {
     state,
@@ -322,6 +341,7 @@ export function useWorkbenchDirectorFlow(input: {
     activating,
     busy,
     error,
+    refreshError,
     clearError: () => setError(null),
     selectedStepId,
     selectedStep,

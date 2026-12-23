@@ -1,10 +1,10 @@
 import type * as React from 'react'
-import { useRef, useEffect, useState, useCallback } from 'react'
+import { useRef, useEffect, useEffectEvent, useState, useCallback } from 'react'
 import type { CreationState, FilmProjectState } from '@/api/workflowContext'
 import { useRoundOutcomes, recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import type { OverlayGuidesState } from '@/features/workbench/components/WorkbenchTopBar'
 import { studioHttpApi } from '@/api'
-import type { ChatMessage as ChatItem } from '@/features/chat/hooks/useChat'
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { shouldRestoreLatestState, backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
 import { notifyProjectRendered, onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
@@ -61,7 +61,7 @@ export interface UseProjectRenderArgs {
  * 工作台的工程状态与真实渲染：读取 Remotion 工程与创作记录，恢复并回填各轮结论，渲染工程并在出新版本后刷新画面。
  * 另管全屏时隐藏主导航、提示条自动消失、辅助覆盖层与资源库引用面板的开合。
  */
-export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation, tasks, threads }: UseProjectRenderArgs) {
+export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLocalTargetSnapshotRef, notice, immersive, projectId, realModifyBusy, referencesEdited, remoteCreationBusy, rereadRuns, restoredCreationAt: restoredCreationAtRef, review, runsTick, sceneVersions, setCurrentSceneState, setNotice, setRealModifyError, setReferences, setRemoteCreationBusy, sourceOperation: sourceOperationRef, tasks, threads }: UseProjectRenderArgs) {
   /* 沉浸全屏（仅用户显式进入）时隐藏主导航并挂 wb-fullscreen-active；
      退出或工作台卸载时清理，并恢复进入前的 hm-nav-hidden 状态（契约 §3.6）。 */
   const prevNavHiddenRef = useRef<boolean | null>(null)
@@ -90,7 +90,7 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(''), 4500)
     return () => window.clearTimeout(timer)
-  }, [notice])
+  }, [notice, setNotice])
   /* 真实渲染：状态与提交。
      与「运行演示」不同，这条走真实后端 —— 会在项目目录里产出一个能播放的 mp4。
      界面必须让用户分清两者，所以按钮文案与结果提示都写明「真实」。 */
@@ -153,77 +153,96 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     return () => { active = false }
   }, [projectId, runsTick, editorExportTick])
 
-  /* 最新消息引用：恢复/回填的回调是异步到达的，闭包里直接读 `chat.messages`
-     会拿到挂载那一刻的旧值，判断「本页有没有这条」就会永远为否。 */
-  const chatMessagesRef = useRef<ChatItem[]>([])
-  useEffect(() => { chatMessagesRef.current = chat.messages }, [chat.messages])
+  // 核对结果按会话和任务去重；用户此时选择的目标、草稿与消息取自最新的一次提交。
+  const applySavedState = useEffectEvent((saved: CreationState) => {
+    if (sourceOperationRef.current) return
+    setRemoteCreationBusy(saved.state === 'running')
+    const key = JSON.stringify([boundSessionId, saved.updatedAt, saved.state, saved.requestId])
+    if (key !== restoredCreationAtRef.current) {
+      restoredCreationAtRef.current = key
+      /* 恢复路径：把结论写回**正确的轮次**。
+         两个身份都要对上才写：
+         · `sessionId` —— 这个状态属于哪条会话。恢复请求只带 projectId，
+           拿到的是「项目最近一次」，它可能属于另一个会话；用当前界面会话
+           顶替就会把 B 的结论写进 A 的作用域。
+         · `userMessageId` —— 属于哪一轮。
+         任一缺失或不符就**不写**（降级不显示），绝不按「最近一轮」猜。
+
+         ⚠️ 两个前提：
+         1. 必须在会话校验**之后**处理：`chat` 是 App 层共享实例
+            （对话区读同一份），先写会让别的会话的内容跟过去。
+         2. **不要自造消息 id**：这条回复在服务端已经有真实记录
+            （创作完成时会自动落库），这里再追加一条 `creation:...` 的本地消息，
+            与历史加载回来的真实消息 id 不同 —— 两者会同时存在，变成重复回复。
+
+         所以这里只恢复**轮次结论**与侧栏说明；回复本体交给消息历史。
+         如果本页确实还没有这条（历史尚未加载），强制重读一次真实消息。 */
+      if (shouldRestoreLatestState(saved, projectId, boundSessionId)) {
+        /* agentReply 也是「这一轮改了什么」的说明，同样属于当前会话 ——
+           在校验之前写会让别的会话的说明显示在当前会话侧栏里。 */
+        setAgentReply(saved.reply ?? '')
+        recordRoundOutcome(projectId, boundSessionId, {
+          reply: saved.reply ?? '',
+          userMessageId: saved.userMessageId!,
+          ...(saved.requestId ? { requestId: saved.requestId } : {}),
+        })
+        /* 本页缺这条真实回复时重读历史；已有就不动，避免重复。 */
+        const hasReply = chat.messages.some(
+          (m) => m.role === 'ai' && m.taskId === saved.userMessageId,
+        )
+        if (!hasReply && threads && boundSessionId) {
+          void threads.loadMessages(boundSessionId, { force: true })
+        }
+      }
+      const belongsToActiveSession = !saved.sessionId || !boundSessionId || saved.sessionId === boundSessionId
+      if (belongsToActiveSession) {
+        setAwaitingActive(saved.state === 'awaiting_info')
+        setRealModifyError(saved.error ?? '')
+      }
+      if (shouldRestoreSavedReferences({
+        saved,
+        boundSessionId,
+        referencesEdited: referencesEdited.current,
+        hasLocalTargetSnapshot: hasLocalTargetSnapshotRef?.current ?? false,
+      })) {
+        setReferences(saved.references!)
+      }
+    }
+  })
+
+  const refreshScene = useEffectEvent((current: () => boolean) => {
+    void sceneVersions.refresh(true)
+    void tasks.currentScene(projectId).then(probe => {
+      if (current() && probe.scene) setCurrentSceneState(probe.scene)
+    })
+  })
 
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    let request = 0
+    let lastError = ''
     const restore = async () => {
+      const id = ++request
+      const current = () => active && request === id
       try {
         const saved = await studioHttpApi().workflowContext.creation(projectId)
-        if (!active || !saved) return
+        if (!current()) return
+        if (lastError) {
+          const resolved = lastError
+          setRealModifyError(existing => existing === resolved ? '' : existing)
+          lastError = ''
+        }
+        if (!saved) return
+        applySavedState(saved)
         const running = saved.state === 'running'
-        setRemoteCreationBusy(running)
-        if (!sourceOperation.current && saved.updatedAt !== restoredCreationAt.current) {
-          restoredCreationAt.current = saved.updatedAt
-          /* 恢复路径：把结论写回**正确的轮次**。
-             两个身份都要对上才写：
-             · `sessionId` —— 这个状态属于哪条会话。恢复请求只带 projectId，
-               拿到的是「项目最近一次」，它可能属于另一个会话；用当前界面会话
-               顶替就会把 B 的结论写进 A 的作用域。
-             · `userMessageId` —— 属于哪一轮。
-             任一缺失或不符就**不写**（降级不显示），绝不按「最近一轮」猜。
-
-             ⚠️ 两个前提：
-             1. 必须在会话校验**之后**处理：`chat` 是 App 层共享实例
-                （对话区读同一份），先写会让别的会话的内容跟过去。
-             2. **不要自造消息 id**：这条回复在服务端已经有真实记录
-                （创作完成时会自动落库），这里再追加一条 `creation:...` 的本地消息，
-                与历史加载回来的真实消息 id 不同 —— 两者会同时存在，变成重复回复。
-
-             所以这里只恢复**轮次结论**与侧栏说明；回复本体交给消息历史。
-             如果本页确实还没有这条（历史尚未加载），强制重读一次真实消息。 */
-          if (shouldRestoreLatestState(saved, projectId, boundSessionId)) {
-            /* agentReply 也是「这一轮改了什么」的说明，同样属于当前会话 ——
-               在校验之前写会让别的会话的说明显示在当前会话侧栏里。 */
-            setAgentReply(saved.reply ?? '')
-            recordRoundOutcome(projectId, boundSessionId, {
-              reply: saved.reply ?? '',
-              userMessageId: saved.userMessageId!,
-              ...(saved.requestId ? { requestId: saved.requestId } : {}),
-            })
-            /* 本页缺这条真实回复时重读历史；已有就不动，避免重复。 */
-            const hasReply = chatMessagesRef.current.some(
-              (m) => m.role === 'ai' && m.taskId === saved.userMessageId,
-            )
-            if (!hasReply && threads && boundSessionId) {
-              void threads.loadMessages(boundSessionId, { force: true })
-            }
-          }
-          const belongsToActiveSession = !saved.sessionId || !boundSessionId || saved.sessionId === boundSessionId
-          if (belongsToActiveSession) {
-            setAwaitingActive(saved.state === 'awaiting_info')
-            setRealModifyError(saved.error ?? '')
-          }
-          if (shouldRestoreSavedReferences({
-            saved,
-            boundSessionId,
-            referencesEdited: referencesEdited.current,
-            hasLocalTargetSnapshot: hasLocalTargetSnapshotRef?.current ?? false,
-          })) {
-            setReferences(saved.references!)
-          }
-        }
-        if (running && !document.hidden) timer = setTimeout(() => void restore(), 4000)
-        else {
-          void sceneVersions.refresh(true)
-          void tasks.currentScene(projectId).then((probe) => { if (active && probe.scene) setCurrentSceneState(probe.scene) })
-        }
+        if (!running) refreshScene(current)
+        else if (!document.hidden) timer = setTimeout(() => void restore(), 4000)
       } catch (error) {
-        if (active) setRealModifyError(`读取创作记录失败：${error instanceof Error ? error.message : String(error)}`)
+        if (!current()) return
+        lastError = '读取创作记录失败：' + errorMessage(error, '本机服务暂时不可用，恢复连接后会自动重试。')
+        setRealModifyError(lastError)
+        if (!document.hidden) timer = setTimeout(() => void restore(), 15000)
       }
     }
     const onVisible = () => {
@@ -239,11 +258,20 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
        也可能因用户切换会话而变。漏掉它的话，切换/自动绑定之后不会重新读取，
        于是「切回 A 成功过一次」不能代表所有进入顺序都可靠。 */
     // 按项目、会话与运行轮次恢复，不随 hooks 的对象引用重复请求。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, boundSessionId, runsTick])
+  }, [projectId, boundSessionId, runsTick, setRealModifyError])
 
   /* 历史轮次回填：按「项目 + 会话」拉该会话真实发生过的创作轮次，逐条写进共享 store。
      与上面「读最近一次状态」是两件事 —— 那个只能恢复最近一轮，这里补全历史。 */
+  const ensureHistoryLoaded = useEffectEvent((sid: string, userMessageIds: string[]) => {
+    /* 服务端有、本页没有的轮次：只写结论没用，回复本身也要读回来，
+       否则界面上找不到可挂载的消息（外部窗口/后台任务的典型情况）。 */
+    const known = new Set(
+      chat.messages.map((m) => m.taskId).filter(Boolean) as string[],
+    )
+    if (userMessageIds.some((id) => !known.has(id))) {
+      void threads?.loadMessages(sid, { force: true })
+    }
+  })
   useEffect(() => {
     if (!projectId || !boundSessionId) return
     let active = true
@@ -251,27 +279,18 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     void backfillRoundOutcomes(projectId, sid, {
       onRoundsFound: (userMessageIds) => {
         if (!active) return
-        /* 服务端有、本页没有的轮次：只写结论没用，回复本身也要读回来，
-           否则界面上找不到可挂载的消息（外部窗口/后台任务的典型情况）。 */
-        const known = new Set(
-          chatMessagesRef.current.map((m) => m.taskId).filter(Boolean) as string[],
-        )
-        if (userMessageIds.some((id) => !known.has(id))) {
-          void threads?.loadMessages(sid, { force: true })
-        }
+        ensureHistoryLoaded(sid, userMessageIds)
       },
     })
     return () => { active = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, boundSessionId])
 
   /* 进工作台就把该项目的任务历史读回来。
      任务已经落库，但前端记录只在内存 —— 不回读的话刷新一次历史就"没了"，
      用户会以为渲染结果丢了。切换项目时也重新读。 */
+  const loadHistory = useEffectEvent((id: string) => { void tasks.loadHistory(id) })
   useEffect(() => {
-    void tasks.loadHistory(projectId)
-    // tasks 每次渲染都是新对象，放进依赖会无限循环；只跟项目走
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    loadHistory(projectId)
   }, [projectId])
 
   /**
@@ -291,8 +310,8 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
    * @returns 是否成功
    */
   const submitProjectRender = async (): Promise<boolean> => {
-    if (sourceOperation.current || realRenderBusy || realModifyBusy || remoteCreationBusy) return false
-    sourceOperation.current = true
+    if (sourceOperationRef.current || realRenderBusy || realModifyBusy || remoteCreationBusy) return false
+    sourceOperationRef.current = true
     setRealRenderBusy(true)
     setFilmRenderError('')
     try {
@@ -306,28 +325,34 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     } catch (error) {
       /* 失败原因要透出来：渲染失败可能是语法错误、超时、缺入口，
          每种都指向不同的下一步，一句「渲染失败」等于没说。 */
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorMessage(error, '无法完成出片，请检查本机服务后重试。')
       setFilmRenderError(message)
       setNotice(`渲染失败：${message.slice(0, 160)}`)
       return false
     } finally {
-      sourceOperation.current = false
+      sourceOperationRef.current = false
       setRealRenderBusy(false)
     }
   }
 
   /* 对话里自动渲染出了新版本（无论在对话页还是工作台侧栏发的消息）：和手动渲染成功后一样刷新，
      画面区立刻能播这一版，不用手动重开。 */
-  useEffect(() => onProjectRendered((event) => {
-    if (event.projectId !== projectId) return
-    /* RC11（工作台侧）：别处（对话自动出片 / 另一入口）出了新版本，上一次的「出片失败」已不成立 ——
-       不清掉的话出片一结束旧失败条又冒出来，和刚出的新版本互相矛盾 */
+  const onNewRender = useEffectEvent(() => {
     setFilmRenderError('')
-    void sceneVersions.refresh(true)
-    void tasks.currentScene(projectId).then((probe) => { if (probe.scene) setCurrentSceneState(probe.scene) })
     rereadRuns()
-    // sceneVersions / tasks 每次渲染都是新对象，放进依赖会反复订阅；只跟项目走
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [projectId])
+  })
+  useEffect(() => {
+    let revision = 0
+    const unsubscribe = onProjectRendered(event => {
+      if (event.projectId !== projectId) return
+      const id = ++revision
+      onNewRender()
+      refreshScene(() => id === revision)
+    })
+    return () => {
+      revision += 1
+      unsubscribe()
+    }
+  }, [projectId])
   return { realRenderBusy, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen }
 }

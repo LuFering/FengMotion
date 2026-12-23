@@ -22,7 +22,6 @@ export function useProjectTracks(projectId: string): { status: ProjectTracksStat
 
   useEffect(() => {
     let active = true
-    setState({ key: projectId, status: 'loading', tracks: [] })
     studioHttpApi()
       .projects.tracks(projectId)
       .then((result) => {

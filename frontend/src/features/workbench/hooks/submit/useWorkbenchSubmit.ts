@@ -7,8 +7,8 @@ import type { CreationJobLike } from '@/features/chat/model/creationTurn'
 import { MODULE_SERVED_IDS } from '@/features/chat/model/conversationSession'
 import type { MessageReferences } from '@/features/chat/model/sendRequest'
 import { queryReferencesFor } from '@/features/workbench/model/queryReferences'
-import { useEffect, useRef } from 'react'
-import { useStageTimeRange } from '@/features/workbench/components/StageTimeRange'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
+import { useStageTimeRange } from '@/features/workbench/hooks/stage/useStageTimeRange'
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
@@ -241,9 +241,12 @@ export async function executeWorkbenchSubmit(
  * 另含确认整片修改、任务结束后自动启动排队意见、停止任务时按住队列。
  */
 export function useWorkbenchSubmit(args: UseWorkbenchSubmitArgs) {
-  const { boundSessionId, capturedPreview, currentProjectRef, currentSession, holdQueue, isLiveTask, onTargetEpochBump, pendingSubmits, range, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, startNow, tasks } = args
+  const { boundSessionId, capturedPreview: capturedPreviewRef, currentProjectRef, currentSession, holdQueue, isLiveTask, onTargetEpochBump, pendingSubmits, range, sessionDraft, setConstraints, setHoldQueue, setLoopSpan, setNotice, setPendingSubmits, setPreviewLocation, setRealModifyError, setReferences, setScope, startNow, tasks } = args
   const activeSessionRef = useRef<string | null>(boundSessionId || currentSession?.id || null)
-  activeSessionRef.current = boundSessionId || currentSession?.id || null
+  useLayoutEffect(() => {
+    activeSessionRef.current = boundSessionId || currentSession?.id || null
+    return () => { activeSessionRef.current = null }
+  }, [boundSessionId, currentSession?.id])
   const submit = (prompt: string, sourceTarget?: SourceTargetContext): Promise<boolean> =>
     executeWorkbenchSubmit({ ...args, activeSessionRef }, prompt, sourceTarget)
 
@@ -264,7 +267,7 @@ export function useWorkbenchSubmit(args: UseWorkbenchSubmitArgs) {
     // 3. 清理局部选区与画面抓取
     range.reset()
     setLoopSpan(false)
-    capturedPreview.current = null
+    capturedPreviewRef.current = null
     setPreviewLocation(null)
     // 4. 明确修改范围为整片工程
     setScope('project')
@@ -276,15 +279,18 @@ export function useWorkbenchSubmit(args: UseWorkbenchSubmitArgs) {
     })
     setNotice('已确认本轮修改范围为整片工程，已设置项目目标并清除局部选区约束。')
   }
-  useEffect(() => {
-    if (holdQueue) return
-    const active = tasks.active?.task
-    if (isLiveTask(active)) return
+  // 仅任务转为空闲或用户解除暂停时推进一次，队列本身的变化不能并发启动第二条。
+  const lastStarted = useRef<string | null>(null)
+  const startNext = useEffectEvent(() => {
+    if (isLiveTask(tasks.active?.task)) return
     const head = pendingSubmits.find((p) => p.status === 'waiting')
-    if (!head) return
+    if (!head || lastStarted.current === head.key) return
+    lastStarted.current = head.key
     setPendingSubmits((old) => old.filter((p) => p.key !== head.key))
     startNow(head)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })
+  useEffect(() => {
+    if (!holdQueue) startNext()
   }, [tasks.active?.task.status, holdQueue])
   /* 右栏（对话流 / 任务记录）里点停止：中止任务，并按住排队 —— 别在用户刚叫停时
      就把排队的下一条悄悄启动。底部托盘的停止走同一处理。 */

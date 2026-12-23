@@ -42,7 +42,7 @@ export interface UseVisualSelectionArgs {
  * 监看区正在看的画面：按项目维护画面选择，换画面时撤下旧画面的框选与时间引用；
  * 派生版本状态、渲染元信息与监看区问题清单。
  */
-export function useVisualSelection({ capturedPreview, catalog, outline, projectId, projectVersion, references, regionStart, sceneVersions, selectedArtifactId, sessionDraft, setNotice, setPreviewDuration, setPreviewFailed, setPreviewLocation, setPreviewReady, setReferences, setRegionMode, setRegionRect, stage, stageLead, workflowsSnapshot }: UseVisualSelectionArgs) {
+export function useVisualSelection({ capturedPreview: capturedPreviewRef, catalog, outline, projectId, projectVersion, references, regionStart: regionStartRef, sceneVersions, selectedArtifactId, sessionDraft, setNotice, setPreviewDuration, setPreviewFailed, setPreviewLocation, setPreviewReady, setReferences, setRegionMode, setRegionRect, stage, stageLead, workflowsSnapshot }: UseVisualSelectionArgs) {
   const selectedArtifact = useMemo(() => WORKBENCH_ARTIFACTS.find((a) => a.id === selectedArtifactId) ?? null, [selectedArtifactId])
   const totalFrames = Math.round(ACTIVE_DURATION * FILM_FPS)
 
@@ -86,7 +86,7 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
     const target = references.find((ref) => ref.role === 'target')
     if (!target || target.kind !== 'preview') return
     setReferences((old) => old.filter((ref) => ref.id !== target.id))
-    capturedPreview.current = null
+    capturedPreviewRef.current = null
     setPreviewLocation(null)
     sessionDraft.updateDraft({ targetSnapshot: null })
     setNotice(reason)
@@ -105,7 +105,7 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
     }
     setVisualSel({ projectId, item })
     setStageVisualSel({ projectId, visual: null })
-    regionStart.current = null; setRegionMode(false); setRegionRect(null)
+    regionStartRef.current = null; setRegionMode(false); setRegionRect(null)
   }
 
   const setSelectedStageVisual = (visual: StageVisual | null) => {
@@ -128,7 +128,7 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
         sourceLabel: visual.tierLabel,
       },
     })
-    regionStart.current = null; setRegionMode(false); setRegionRect(null)
+    regionStartRef.current = null; setRegionMode(false); setRegionRect(null)
   }
 
   const viewedPreview = selectedStageVisual ?? (selectedVisual ? stage.visuals.find((v) => `stage:${v.id}` === selectedVisual.id || v.id === selectedVisual.id) ?? null : stageLead)
@@ -165,6 +165,6 @@ export function useVisualSelection({ capturedPreview, catalog, outline, projectI
     const width = dim(output?.width)
     const height = dim(output?.height)
     return { fps, sourceHash, width, height }
-  }, [sceneVersions.versions, viewedPreview?.origin, viewedPreview?.revision])
+  }, [sceneVersions.versions, viewedPreview])
   return { sceneFilmMeta, viewedPreview, viewedStanding, projectName, totalFrames, setSelectedVisual, setSelectedStageVisual, selectedArtifact, selectedVisual, monitorProblems }
 }

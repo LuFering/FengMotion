@@ -288,7 +288,7 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
                   const outcome = getRoundOutcome?.(item.m.taskId)
                   return outcome ? { onDismiss: () => onClearRoundOutcome?.(outcome.userMessageId) } : null
                 })()}
-                onStopCreation={item.turn?.running ? () => void creation.cancel(item.turn as CreationTurn) : undefined}
+                onStopCreation={item.turn?.running ? () => creation.cancel(item.turn as CreationTurn) : undefined}
               />
             ))}
           </div>

@@ -1,5 +1,4 @@
 import type * as React from 'react'
-import { useWorkbenchSplit } from '@/features/workbench/hooks/useWorkbenchSplit'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import { useState, useEffect, useMemo } from 'react'
 import { workflowService } from '@/features/workflow/services/workflowService'
@@ -53,7 +52,6 @@ export function resolveBoundProject(
  * 发送前确保有服务端会话（没有就新建），并把在途提交记进 sessionStorage。
  */
 export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmissionRef, projectId, projects, propSessionId, setBoundSessionId, tasks, threads }: UseBoundSessionArgs) {
-  const split = useWorkbenchSplit()
   const projectBinding = useProjectWorkflowBinding(projectId)
   /** 打开的哪个项目 —— 从一级目录传下来的真实列表解析，绝不静默回退到演示种子。 */
   const { catalog, project } = useMemo(() => resolveBoundProject(projects, projectId), [projects, projectId])
@@ -88,7 +86,7 @@ export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmis
     if (propSessionId !== undefined) {
       setBoundSessionId(propSessionId)
     }
-  }, [propSessionId])
+  }, [propSessionId, setBoundSessionId])
 
   /** 当前项目名下的所有会话列表 */
   const projectSessions = useMemo(() => {
@@ -111,7 +109,7 @@ export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmis
       setBoundSessionId(currentSession.id)
       onSelectSession?.(currentSession.id)
     }
-  }, [boundSessionId, currentSession, onSelectSession])
+  }, [boundSessionId, currentSession, onSelectSession, setBoundSessionId])
 
   // 若服务端会话未加载过消息，自动触发拉取（加载失败时停止自动轮询，停在错误卡片等待用户手动重试）
   useEffect(() => {
@@ -175,5 +173,5 @@ export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmis
       /* 存储不可用时忽略 */
     }
   }
-  return { updatePendingSubmission, projectRecords, projectTask, workflow, refreshWorkflow, catalog, project, ensureBoundSession, currentSession, split, projectSessions }
+  return { updatePendingSubmission, projectRecords, projectTask, workflow, refreshWorkflow, catalog, project, ensureBoundSession, currentSession, projectSessions }
 }
