@@ -27,7 +27,7 @@
   text-align: start;
   cursor: pointer;
   outline: none;
-  transition: color 140ms ease;
+  transition: color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .rb-head:hover {
@@ -35,7 +35,7 @@
 }
 
 .rb-head:focus-visible {
-  box-shadow: 0 0 0 2px var(--acc);
+  outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px;
 }
 
 .rb-icon {
@@ -100,7 +100,7 @@
   width: 14px;
   height: 14px;
   color: var(--ph);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
+  transition: transform var(--fm-dur-panel) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .rb-head:hover .rb-caret {

@@ -265,7 +265,8 @@
 
 /* ── 展开/收起（SpringDisclosure） ─────────────────────────────── */
 .spring-disclosure {
-  overflow: hidden;
+  /* 收起由 hidden 控制，动画结束和减弱动效下都保留完整焦点环。 */
+  overflow: visible;
 }
 
 .spring-disclosure-body:not([hidden]) {

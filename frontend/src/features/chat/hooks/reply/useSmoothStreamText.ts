@@ -68,6 +68,10 @@ export function useSmoothStreamText(text: string, live: boolean, mode: 'text' | 
 
   // 文本被替换/截断时立刻对齐
   const prefixBroken = live && cursorState.len > 0 && !text.startsWith(cursorState.prefix)
+  // 恢复动效时从已读位置继续。替换或截断也确立新起点，后续增量才能继续平滑释放。
+  if ((!live || prefixBroken) && cursorState.prefix !== text) {
+    setCursorState({ len: text.length, prefix: text })
+  }
   const effectiveLen = !live || prefixBroken ? text.length : Math.min(cursorState.len, text.length)
   const lagging = live && effectiveLen < text.length
 

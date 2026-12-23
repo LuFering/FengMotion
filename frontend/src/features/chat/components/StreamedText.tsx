@@ -22,11 +22,11 @@ export function StreamedText({ text, live, children }: {
   const paced = useSmoothStreamText(text, live && !reduce, 'text')
   const [settledText, setSettledText] = useState<string | null>(live ? null : text)
   useEffect(() => {
-    if (live || settledText === text) return
-    const timer = setTimeout(() => setSettledText(text), reduce ? 0 : SETTLE_DELAY_MS)
+    if (live || reduce || settledText === text) return
+    const timer = setTimeout(() => setSettledText(text), SETTLE_DELAY_MS)
     return () => clearTimeout(timer)
   }, [live, text, settledText, reduce])
-  const settled = !live && settledText === text
+  const settled = !live && (reduce || settledText === text)
   const content = children(live ? holdBackIncomplete(paced) : text, settled)
   return <AnimatedHeight enabled={live && !reduce}>{content}</AnimatedHeight>
 }

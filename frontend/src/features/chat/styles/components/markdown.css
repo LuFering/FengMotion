@@ -114,7 +114,7 @@
   line-height: 1.45;
   vertical-align: baseline;
   cursor: pointer;
-  transition: background-color 120ms cubic-bezier(.4, 0, .2, 1);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease);
 }
 .md-file:hover { background: color-mix(in srgb, var(--fg) 9%, transparent); }
 .md-file:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
@@ -153,7 +153,7 @@
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   vertical-align: 1px;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), border-color var(--fm-dur-micro) var(--fm-ease);
 }
 .md-timecode:hover {
   background: color-mix(in srgb, var(--acc) 18%, transparent);
@@ -242,7 +242,7 @@
 .md-code-copy {
   color: var(--ph);
   opacity: .6;
-  transition: opacity 150ms ease, color 150ms ease;
+  transition: opacity var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
 }
 .md-code:hover .md-code-copy,
 .md-code-copy:focus-visible { opacity: 1; }
@@ -349,12 +349,12 @@ html[data-theme='tactile'] .md-code {
   .md[data-streaming] li,
   .md[data-streaming] tr,
   .md[data-streaming] .md-line {
-    transition: opacity 360ms ease-out, transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity var(--fm-motion-slow) var(--fm-ease), transform var(--fm-motion-slow) var(--fm-ease);
   }
   .md[data-streaming] .md-inline-code,
   .md[data-streaming] .md-file,
   .md[data-streaming] .md-timecode {
-    transition: opacity 320ms ease-out;
+    transition: opacity var(--fm-dur-panel) var(--fm-ease);
   }
   @starting-style {
     .md[data-streaming] > *,
