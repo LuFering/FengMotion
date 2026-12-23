@@ -52,6 +52,6 @@ export function useSessionEditing({ commitSessions, mountedRef, sessionsRef, set
       }
       setRemoveError(removeErrorMessage(cause))
     }
-  }, [commitSessions])
+  }, [commitSessions, mountedRef, sessionsRef, setActiveId, setRemoveError])
   return { update, remove }
 }

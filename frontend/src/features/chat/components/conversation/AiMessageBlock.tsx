@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import { splitAssistantTurn } from '@/features/chat/model/assistantTurn'
 import { TaskList, AnswerBody, MarkdownText, AnswerActions, MessageActions } from '@/features/chat/components'
@@ -7,7 +8,8 @@ import { ProcessToggle } from '@/features/chat/components/conversation/ProcessTo
 import { processSummary } from '@/features/chat/model/processSummary'
 import { AssistantTurnContent } from '@/features/chat/components/AssistantTurnContent'
 import { StreamedText } from '@/features/chat/components/StreamedText'
-import { isSearchTool, WebSearchTrace } from '@/features/chat/components/WebSearchTrace'
+import { isSearchTool } from '@/features/chat/components/toolDisplay'
+import { WebSearchTrace } from '@/features/chat/components/WebSearchTrace'
 import { toolCallsToTasks, toolCallsRevealed } from '@/features/chat/components/toolDisplay'
 import {
   extractStructuredToolForms,
@@ -56,7 +58,7 @@ export interface AiMessageBlockProps {
   /** 修改轮之后紧接着出的那一版（shippedInVersion 的结果）：null = 确知还没出片；不传 = 无从判断，不下结论 */
   shippedIn?: { revision: number } | null
   /** 停止正在跑的创作任务 */
-  onStopCreation?: () => void
+  onStopCreation?: () => void | Promise<void>
   /** 回复没存进会话时的补存入口 */
   saveRetry?: (() => void) | null
   retryLastRound?: () => void
@@ -81,7 +83,6 @@ export interface AiMessageBlockProps {
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
 export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null, onSeekTime }: AiMessageBlockProps) {
-  const [stopping, setStopping] = useState(false)
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
   const chosenSketch = chosenSketchId(nextUserText)
@@ -260,6 +261,18 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
         <Notice role="note">演示回复，未连接 Agent</Notice>
       ) : null}
 
+      {turn?.speech && (
+        <details className="cv3-speech" key={turn.requestId}>
+          <summary>
+            <i className="fm-dot" data-s={turn.speech.warning ? 'waiting' : 'idle'} aria-hidden="true" />
+            <span>{turn.speech.title}</span>
+          </summary>
+          <ul>{turn.speech.items.map(({ label, status }, index) => (
+            <li key={index}><span>{label}</span>{turn.speech!.items.length > 1 && <span>{status}</span>}</li>
+          ))}</ul>
+          {turn.speech.warning && <p>可在下一轮添加 .srt 字幕，或稍后重新提交。</p>}
+        </details>
+      )}
       {/* 这一轮的过程诊断（压缩 / 截断 / 重试）：挂在所属回复下面，翻回前面几轮也看得到 */}
       <DiagnosticsDivider diagnostics={m.diagnostics} />
 
@@ -307,8 +320,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
               )
             })()}
             {onStopCreation && turn.queued ? (
-              <Button size="xs" variant="ghost" disabled={stopping}
-                onClick={() => { setStopping(true); onStopCreation() }}>{stopping ? '正在取消' : '取消排队'}</Button>
+              <CancelQueuedTurn key={turn.requestId} cancel={onStopCreation} />
             ) : null}
           </div>
         </>
@@ -352,3 +364,24 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
     </div>
   )
 })
+
+/** 状态随任务 ID 重置。收到拒绝时必须恢复操作，不能一直停在「正在取消」。 */
+function CancelQueuedTurn({ cancel }: { cancel: () => void | Promise<void> }) {
+  const [waiting, setWaiting] = useState(false)
+  const [error, setError] = useState('')
+  const stop = async () => {
+    setWaiting(true)
+    setError('')
+    try { await cancel() }
+    catch (cause) { setError(errorMessage(cause, '取消未确认，请重试。')) }
+    finally { setWaiting(false) }
+  }
+  return (
+    <div className="cv3-stop-queue" data-error={!!error || undefined}>
+      {error && <span role="alert" title={error}>取消未确认</span>}
+      <Button size="xs" variant="ghost" disabled={waiting} onClick={() => void stop()}>
+        {waiting ? '正在取消' : error ? '重试取消' : '取消排队'}
+      </Button>
+    </div>
+  )
+}

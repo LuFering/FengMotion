@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useReducedMotion } from 'motion/react'
+import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 
 const CLIP_RELEASE_MS = 240
 
@@ -17,7 +17,7 @@ export function AnimatedHeight({
   className?: string
   enabled?: boolean
 }) {
-  const reduce = useReducedMotion() ?? false
+  const reduce = useReducedMotion()
   const active = enabled && !reduce
   const innerRef = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<{ height: number | null; clipping: boolean }>({
@@ -79,7 +79,7 @@ export function AnimatedHeight({
       style={{
         height: state.height === null ? undefined : state.height,
         overflow: state.clipping ? 'clip' : 'visible',
-        transition: state.height === null ? undefined : 'height 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+        transition: state.height === null ? undefined : 'height var(--fm-dur-panel) var(--fm-ease)',
       }}
       onTransitionEnd={(e) => {
         if (e.target === e.currentTarget && e.propertyName === 'height') {

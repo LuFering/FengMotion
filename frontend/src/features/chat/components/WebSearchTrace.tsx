@@ -1,3 +1,4 @@
+import { isSearchTool } from './toolDisplay'
 import { useEffect, useMemo, useState } from "react";
 import { UiIcon, SemIcons } from "@/shared/icons/UiIcon";
 import "@/features/chat/styles/web-search-trace.css";
@@ -43,13 +44,6 @@ interface Step {
   done: boolean;
   failed: boolean;
   sources: SearchSource[];
-}
-
-/** 哪些工具算联网搜索。只认明确是搜索的，不把 read_page 这类读页算进来。 */
-export function isSearchTool(name: string): boolean {
-  const n = name.toLowerCase();
-  return n === "web_search" || n === "websearch" || n === "web-search"
-    || n === "search_web" || n === "search" || n.includes("web_search");
 }
 
 /**

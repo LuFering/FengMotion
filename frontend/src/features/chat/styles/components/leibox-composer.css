@@ -34,93 +34,61 @@
   box-shadow: var(--cv-shadow, none);
 }
 
-/* ── 自建的上下文圆钮 + 点阵面板 ─────────────────────────────
-   官方那枚圆钮点开是「预计下一次请求 N%」的小卡，换成本组件自己画：
-   圆钮按官方尺寸（32×32，环宽 3，半径 13）放在原来那一格。
-
-   定位方式：宿主是 position:relative 的整行，工具条固定在底部右侧，
-   所以圆钮用「右下角 + 固定偏移」贴到官方那一格的位置上。 */
+/* 圆钮跟随工具栏真实位置。用量卡对齐输入框，窄窗时随侧栏宽度收窄。 */
 .lbx-ctxwrap {
-  /* 跟随 Shadow DOM 中真实的占位按钮，模型名称或容器宽度变化也能对齐。 */
   position: absolute;
-  left: var(--lbx-context-left, 0px);
-  top: var(--lbx-context-top, 0px);
-  width: 32px;
-  height: 32px;
-  z-index: 20;
+  inset: 0;
+  pointer-events: none;
+  z-index: 21;
   visibility: hidden;
 }
 .lbx-host[data-context-anchored] .lbx-ctxwrap { visibility: visible; }
-
 .lbx-ctxring {
+  position: absolute;
+  left: var(--lbx-context-left, 0px);
+  top: var(--lbx-context-top, 0px);
   display: grid;
   place-items: center;
-  /* 按钮保持 32×32（点击区不缩），只把里面的环画小 ——
-     环本身 32px 时视觉上比旁边的胶囊重，缩到 24 才和它们等重。 */
   width: 32px;
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 50%;
   background: transparent;
   cursor: pointer;
-  transition: background-color 150ms ease;
+  pointer-events: auto;
+  transition: background-color var(--fm-dur-micro) var(--fm-ease);
 }
-
-.lbx-ctxring:hover {
-  background: color-mix(in srgb, var(--fg) 6%, transparent);
-}
-
-.lbx-ctxring > svg {
-  width: 24px;
-  height: 24px;
-}
-
-.lbx-ctxring-trail {
-  /* 浅色底上 18% 几乎看不见，提到 28% 才有「一个环」的样子 */
-  stroke: color-mix(in srgb, var(--fg) 28%, transparent);
-}
-
-.lbx-ctxring-path {
-  stroke: var(--fg);
-  transition: stroke-dashoffset 300ms ease;
-}
-
-/* 面板：锚在圆钮上方，右对齐，不遮挡输入框 */
-/* 弹层：锚在圆钮上方，右对齐。
-   形变动效由 JS 的 WAAPI 逐帧完成（见 LeiBoxComposer 的 useEffect）——
-   面板从 32×32 的全圆角长成卡片，所以这里只管定位与「裁掉溢出」，
-   不写 CSS 动画：两套同时改 opacity 会互相覆盖。 */
+.lbx-ctxring:hover, .lbx-ctxring[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+.lbx-ctxring > svg { width: 26px; height: 26px; transition: scale var(--fm-dur-micro) var(--fm-ease); }
+.lbx-ctxring:active > svg { scale: .95; }
+.lbx-ctxring-trail { stroke: color-mix(in srgb, var(--fg) 25%, transparent); }
+.lbx-ctxring-path { stroke: var(--fg); transition: stroke-dashoffset var(--fm-dur-panel) var(--fm-ease); }
 .lbx-ctxpop {
   position: absolute;
-  /* 起点与圆钮的**右下角**重合：卡片右边界对齐圆钮右边界，
-     底边对齐圆钮底边，然后向左上方长开。
-     官方 `data-side="top" / align="end"` 就是这个方位（弹层在触发点上方、右对齐）。
-     ⚠️ 不能用 left:0 —— 那会往右展开，卡片直接被窗口右边缘裁掉。 */
   right: 0;
-  bottom: 0;
-  transform-origin: bottom right;
-  /* 形变过程中内容不溢出圆角 */
-  overflow: hidden;
+  bottom: calc(100% + 6px);
+  width: min(309px, 100%);
+  max-height: min(52vh, 340px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  border-radius: 14px;
+  outline: 1px solid var(--line);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 14%);
+  background: var(--surf);
+  transform-origin: 22% bottom;
+  animation: lbx-open var(--fm-dur-panel) var(--fm-ease);
 }
-
-/* 圆钮自己的按压反馈：按下缩 0.96，松开回弹（与 Bencho 的 .ctx-chip 同参数） */
-.lbx-ctxring:active > svg {
-  scale: 0.96;
-}
-
-.lbx-ctxring > svg {
-  transition: scale 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-/* ── 形变期间：底色交给外层容器 ────────────────────────────
-   卡片自己的底色在 .ctx 上（bencho-blocks.css 的 --fill-slab）。
-   但形变动画做的是「圆环灰 → 卡片白」这个渐变，改的是外层容器 ——
-   如果 .ctx 仍然是不透明白底，它会把外层整个盖住，渐变根本看不见。
-   所以形变期间让 .ctx 让出底色，由外层负责显示。 */
-.lbx-ctxpop[data-morphing] > .ctx {
-  background: transparent;
-  border-radius: inherit;
+.lbx-ctxpop > .ctx { width: 100%; padding: 12px; }
+.lbx-ctxpop .ctx-chips { gap: 4px; margin-top: 10px; }
+.lbx-ctxpop .ctx-chip { padding-inline: 8px; font-size: 12px; }
+.lbx-ctxpop .ctx-bar { height: 22px; }
+.lbx-ctxpop .ctx-num { font-size: 23px; }
+.lbx-ctxpop .ctx-act { min-height: 30px; }
+@keyframes lbx-open {
+  from { opacity: 0; transform: translateY(4px) scale(.985); }
+  to { opacity: 1; transform: none; }
 }
 
 /* ── 自建「+」菜单（R5 F4-1）──────────────────────────────
@@ -150,7 +118,24 @@
 .lbx-host[data-locked-by-task] .lbx-addwrap { pointer-events: none; opacity: .4; }
 
 /* 占用环明确为容量数值，避免静止圆环被理解为一直在加载。 */
-.lbx-ctxring { position: relative; }
 .lbx-ctx-value { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; line-height: 1; }
 .lbx-ctx-value[data-compact] { font-size: 8px; letter-spacing: -0.05em; }
-.lbx-ctxring > svg { width: 28px; height: 28px; }
+
+/* 脚本加载失败时仍占用输入框原有高度，重试时也不移动对话内容。 */
+.lbx-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px;
+  min-height: 110px;
+  border: 1px solid var(--line);
+  background: var(--surf);
+  border-radius: var(--fm-radius-panel);
+  color: var(--fg);
+  font-size: 12px;
+}
+.lbx-load-error > svg { flex-shrink: 0; color: var(--warn); }
+.lbx-load-error > span { min-width: 0; overflow-wrap: anywhere; }
+.lbx-load-error > button { min-height: 30px; }

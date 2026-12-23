@@ -219,6 +219,15 @@ export interface CreationScope {
   frameHeight?: number
 }
 
+/** 创作任务对上传音视频或字幕的解析摘要。结果不等于成片已采用字幕。 */
+export interface UploadSpeech {
+  status: 'ok' | 'no_speech' | 'no_audio' | 'capability_unavailable' | 'failed'
+  source: 'asr' | 'user-srt'
+  reason?: string | null
+  captionCount?: number | null
+  sentenceCount?: number | null
+}
+
 export interface FilmCreateResult {
   /** 后端原样回显的实际执行范围（契约 §12.2）；旧后端没有该字段 */
   scope?: CreationScope | null
@@ -255,6 +264,7 @@ export interface FilmCreateResult {
     path: string | null
     startMs: number | null
     endMs: number | null
+    speech?: UploadSpeech | null
   }[]
   /**
    * 本次创作请求 ID（后端回显）。

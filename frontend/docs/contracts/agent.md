@@ -100,6 +100,7 @@ data: {"type":"end"}
 - 出片结论落库（2026-11-26 已实现）：这一轮最终的出片结论随助手消息保存，历史接口 `GET …/messages` 的每条消息与 `completed` 帧的 `message` 里以 `render` 字段返回，形状与 `render` 帧相同（去掉 `type`）：`{ "state": "rendered" | "edited" | "failed" | "skipped", "version"?: 2, "artifactPath"?: "renders/….mp4", "message"?: "…" }`，没有的字段省略；没有结论（源码没变、只追问、旧消息）时不出现该字段。只存终态，`rendering` 不落库。`edited` 表示实时预览开着、只改了工作稿未出片。创作任务写入的助手回复另可带 `elapsedMs`（number，本轮 Agent 运行毫秒数，2026-12-06 已实现），前端用于过程折叠行的「用时」；旧消息没有该字段。
   - 对话流时序：回复先落库并发 `completed`（此时 `message` 里还没有 `render`），出片结束后后端**先**把结论补写到同一条消息，**再**发终态 `render` 帧；前端收到终态 `render` 帧后重读历史，一定已带 `render`。补写失败只记日志，帧照常下发。未完成的一轮（`error` 前已存下回复）同样补写。
   - 运行中插话（已实现，2026-12-06）：`POST /api/projects/{projectId}/creation-jobs/{requestId}/steer`，请求体 `{"text": "…"}`（非空、≤4000 字），响应 `{"delivered": boolean}`。`delivered=true` 表示已直接送进正在执行的引擎回合（Codex `turn/steer` 以当前回合 id 为前提；Claude Code 写入 `priority: "next"` 的用户消息），前端随后把这句话写入会话历史；`delivered=false` 表示本轮不在执行（排队中、已结束、正在停止或只提问轮），前端改为排队到本轮结束后发送。任务不存在仍按 `creation-jobs` 既有错误码返回。
+  - 上传字幕结果（可选）。工作台只读取创作任务 `job.result.resources[]` 内 `kind=upload` 的 `speech`。来源为 `asr` 或 `user-srt` 时，可显示句数、字幕条数、没有检测到人声、模型暂不可用或失败。无音轨、缺字段或未知来源保持静默。摘要不代表成片已采用字幕。取消和重试针对创作任务，未提供单独控制转写的接口，也不因查看摘要拉取模型。
   - 创作任务（creation-jobs）保存的助手回复：出片成功带 `rendered`（`version`、`artifactPath`）；只改工作稿带 `edited`；Agent 改完、出片失败或被取消时回复照样保存并带 `failed`（`message` 说明原因）；`awaiting_info`（只追问、未改工程）不带 `render`。这类回复在 `completed` 之前就已带 `render`。
 - `task` 可在 `completed` 前后出现；前端据 `taskId` 另开任务事件流。
 - 流中错误：`event: error` + `ApiErrorDetail`；不得用半截文本冒充完成。

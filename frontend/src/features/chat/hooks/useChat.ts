@@ -236,7 +236,7 @@ export function useChat() {
   }
   const failAiMessage = (messageId: string, note: string) => {
     setMessages((items) => items.map((m) => (
-      m.id === messageId ? { ...m, streaming: false, failed: note } : m
+      m.id === messageId ? { ...m, streaming: false, failed: note?.trim() || '回复未完成，请重试。' } : m
     )))
   }
   /* 用户停止：保留已输出的内容并标记已停止。什么都还没输出的空占位直接撤掉。 */

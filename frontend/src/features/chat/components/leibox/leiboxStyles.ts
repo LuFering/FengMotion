@@ -1,10 +1,5 @@
-/**
- * 注入 LeiBox 输入框 Shadow DOM 的主题样式：三种主题适配与高度/圆角精修。
- *
- * <p>从 LeiBoxComposer 的挂载 effect 里原样搬出；showContextRing 为 false 时额外隐藏上下文圆圈。
- * 字符串内容（含缩进）与原先逐字一致。</p>
- */
-export function composerThemeCss(showContextRing: boolean | undefined): string {
+/** 注入 Shadow DOM 的主题和工作台适配规则。用量晚于输入框到达时通过 data-show-context 切换。 */
+export function composerThemeCss(): string {
   return `
           /* ── 紧凑型外框与圆角恢复：由方形改回优雅流线型大圆角卡片，大幅压缩上下高度 ── */
           [data-message-composer-surface] {
@@ -182,7 +177,22 @@ export function composerThemeCss(showContextRing: boolean | undefined): string {
             box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1) !important;
           }
 
-          ${showContextRing ? '' : '.composer-model-tools > div:has(button[aria-label^="Context"]) { display: none !important; }'}
+          /* 先留足添加、占用与发送的可点击宽度，只缩短中间的模型名。 */
+          .original-composer-container[data-workbench] .composer-toolbar,
+          .original-composer-container[data-workbench] .composer-model-tools { gap: 4px !important; }
+          .original-composer-container[data-workbench] .composer-primary-tools { min-width: 32px !important; }
+          .original-composer-container[data-workbench] .composer-model-tools { flex-shrink: 1 !important; min-width: 0 !important; }
+          .original-composer-container[data-workbench] .composer-model-tools div:has(.fm-model-trigger) { min-width: 0 !important; }
+          .original-composer-container[data-workbench] .composer-model-tools .fm-model-trigger { min-width: 0 !important; }
+          .original-composer-container:not([data-show-context]) .composer-model-tools > div:has(button[aria-label^="Context"]) { display: none !important; }
+          :host([data-fm-reduce-motion]) *, :host([data-fm-reduce-motion]) *::before, :host([data-fm-reduce-motion]) *::after {
+            animation-duration: .01ms !important;
+            animation-delay: 0s !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: .01ms !important;
+            transition-delay: 0s !important;
+            scroll-behavior: auto !important;
+          }
         `
 }
 
@@ -304,7 +314,7 @@ export const PILL_CSS = `
 }
 
 .lbx-hz-panel { overflow: hidden; padding: 6px 0; }
-.lbx-hz-track { display: flex; width: 200%; transition: transform 320ms cubic-bezier(0.19, 1, 0.22, 1); }
+.lbx-hz-track { display: flex; width: 200%; transition: transform var(--fm-dur-panel, 220ms) var(--fm-ease, ease); }
 .lbx-hz-panel[data-pane="model"] .lbx-hz-track { transform: translateX(-50%); }
 .lbx-hz-page { width: 50%; flex-shrink: 0; padding: 0 10px; }
 .lbx-hz-row {

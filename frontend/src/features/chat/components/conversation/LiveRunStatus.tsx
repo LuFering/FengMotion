@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RunningDivider, ThinkingIndicator } from '@/features/chat/components'
 import { shortArgs } from '@/features/chat/components/toolDisplay'
-import { describeCall } from '@/features/chat/components/WorkLog'
+import { describeCall } from '@/features/chat/components/toolDisplay'
 
 export interface AgentPhase { phase: string; label?: string; callId?: string; arguments?: string; isError?: boolean }
 

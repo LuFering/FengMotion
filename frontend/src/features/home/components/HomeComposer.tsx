@@ -5,9 +5,8 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type * as React from 'react'
 import { fmtSize, shortenDir } from '@/features/home/model/homeFormat'
 import { HARNESSES, type ModelPrefs, type Harness } from '@/features/harness/model/harnesses'
-import { AVAILABILITY_LABEL, type HarnessAvailability, type DshAccess, type HarnessListState } from '@/features/harness/hooks/useHarnesses'
+import { AVAILABILITY_LABEL, type HarnessAvailability, type HarnessProbe, type modelsOf } from '@/features/harness/hooks/useHarnesses'
 import type { Attachment, Workdir } from '@/features/home/Home'
-import type { HarnessModel, HarnessDescriptor } from '@/api/harnesses'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
 import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
@@ -89,15 +88,16 @@ export interface HomeComposerProps {
   harnessStateOf: (id: string) => { state: HarnessAvailability; note: string | null }
   imageRef: React.RefObject<HTMLInputElement | null>
   menu: 'workdir' | 'add' | 'harness' | null
-  modelsOfHarness: (id: string) => { models: HarnessModel[]; source: 'server' | 'none' | 'unknown' }
+  modelsOfHarness: (id: string) => ReturnType<typeof modelsOf>
   notReady: boolean
   /** 引擎还在探测：不算未接入，发送键可点 */
   engineChecking: boolean
   /** 探测中点了「开始」，正在等探测结论后自动发送 */
   queuedSend: boolean
+  cancelQueuedSend: () => void
   phrase: string
   phraseChunks: RegExpMatchArray
-  probe: { refresh: (force?: boolean) => Promise<void>; access: DshAccess; listState: HarnessListState; harnesses: HarnessDescriptor[]; cachedAt: string | null; note: string | null; modelsByHarness: Record<string, HarnessModel[]> }
+  probe: HarnessProbe & { refresh: (force?: boolean) => Promise<void> }
   readyCount: number
   removeAttachment: (id: number) => void
   /** 附件用途切换（仅参考 ⇄ 缺省） */
@@ -121,7 +121,7 @@ export interface HomeComposerProps {
 }
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
-export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, engineChecking, queuedSend, phrase, phraseChunks, probe, readyCount, removeAttachment, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
+export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, engineChecking, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, readyCount, removeAttachment, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
   const ime = useImeGuard()
   const [preview, setPreview] = useState('')
   const [collapsedModel, setCollapsedModel] = useState<string | null>(null)
@@ -143,6 +143,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
   const previewText = !hasInput && !notReady && !busySending ? preview : ''
   const suggestion = previewText || (attachments.length ? '想怎么使用这些素材？' : phrase)
   const catalog = modelsOfHarness(harness.id)
+  const readingModels = catalog.state === 'loading' && !notReady
   const modelLabel = catalog.models.find(model => model.id === effectiveModel)?.label || harness.name
   const refreshEngines = () => { void probe.refresh(true) }
   const expandedModel = harnessPane !== null && collapsedModel !== effectiveModel ? effectiveModel : null
@@ -158,7 +159,11 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
   }, [menu, harnessPane, effectiveModel, expandedModel, catalog.models.length])
 
   return (
-    <div className="hf-sample">
+    <div className="hf-sample" onKeyDown={e => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing || menu || !queuedSend) return
+      e.stopPropagation()
+      cancelQueuedSend()
+    }}>
       <div className="hf-composer" data-drag={dragging || undefined}
            inert={starting}
            style={{ '--brand': harness.color } as React.CSSProperties}
@@ -260,7 +265,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
                          输入法选词确认的 Enter（组字中 / keyCode 229 / compositionend 余波）不发送 */
                       if (ime.isSubmitEnter(e)) {
                         e.preventDefault()
-                        void send()
+                        if (!sendDisabled) void send()
                       }
                     }}
                     aria-label="描述你想做的视频" />
@@ -382,7 +387,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
                         <div className="hf-hp-head">
                           <b>执行引擎</b>
                           <span>
-                            {probe.listState === 'loading' ? '正在探测…' : `${readyCount} 个已载入`}
+                            {probe.listState === 'loading' ? '正在探测…' : probe.stale ? '上次检测结果' : probe.listState !== 'ready' ? '暂时无法检测' : `${readyCount} 个已接入`}
                           </span>
                         </div>
                         <div className="hf-hp-list" role="listbox" aria-label="引擎">
@@ -423,11 +428,18 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
                           </button>
                           <b>{harness.name}</b>
                         </div>
+                        {catalog.models.length > 0 && catalog.state === 'failed' && !probe.stale && (
+                          <div className="hf-hp-empty">
+                            <span role="status">更新失败，显示上次的模型</span>
+                            <Button type="button" size="sm" variant="outline" disabled={engineChecking} onClick={refreshEngines}>重试</Button>
+                          </div>
+                        )}
                         {!catalog.models.length && (
                           <div className="hf-hp-empty">
                             <span role="status">{engineChecking ? '正在检测引擎…' : notReady ? AVAILABILITY_LABEL[harnessState.state]
+                              : readingModels ? '正在读取模型目录…' : catalog.state === 'failed' ? '暂时读不到模型目录'
                               : catalog.source === 'none' ? '引擎没有提供可选模型' : '暂未获取到模型目录'}</span>
-                            <Button type="button" size="sm" variant="outline" disabled={engineChecking} onClick={refreshEngines}>
+                            <Button type="button" size="sm" variant="outline" disabled={engineChecking || readingModels} onClick={refreshEngines}>
                               <UiIcon icon={SemIcons.refresh} size="xs" />重新检测
                             </Button>
                           </div>
@@ -501,8 +513,8 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
           </div>
         </div>
       </div>
-      {!notReady && !starting && !queuedSend && (
-        <div className="hf-starters" data-hidden={hasInput || undefined} aria-hidden={hasInput || undefined}>
+      {(!notReady || hasInput) && (
+        <div className="hf-starters" data-hidden={hasInput || busySending || undefined} aria-hidden={hasInput || busySending || undefined}>
           {HOME_STARTERS.map((s) => (
             <Button key={s.label} type="button" variant="ghost" className="hf-starter"
                     data-preview={previewText === s.prompt || undefined}
@@ -526,23 +538,27 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
           ))}
         </div>
       )}
-      {queuedSend && !starting && <p className="hf-entry-status" role="status">正在检查引擎…检查完成后自动发送</p>}
+      {queuedSend && !starting && <div className="hf-entry-status hf-entry-queued">
+        <span role="status">正在检查引擎…检查完成后自动发送</span>
+        <Button type="button" variant="ghost" size="sm" onClick={cancelQueuedSend} aria-label="取消自动发送" title="取消自动发送 (Esc)">取消</Button>
+      </div>}
       {starting && <p className="hf-entry-status" role="status">正在准备项目与会话…</p>}
-      {startError && (
+      {startError && !notReady && !probe.stale && (
         <p className="fm-hint hf-entry-error" data-tone="error" role="alert">
           <UiIcon icon={SemIcons[NOTICE_ICONS.error]} size="sm" />
           <span>{startError}</span>
         </p>
       )}
-      {notReady ? (
+      {notReady || probe.stale ? (
         <p className="fm-hint hf-entry-blocked" data-tone={engineTone} role="status">
           <UiIcon icon={SemIcons[NOTICE_ICONS[engineTone]]} size="sm" />
-          <span>{harness.name} {harnessState.state === 'unknown' ? '接入状态未知' : AVAILABILITY_LABEL[harnessState.state]}，暂时不能发送</span>
+          <span>{probe.access === 'demo' ? '当前仅供演示，无法发送真实任务' : probe.stale ? '检测失败，仍显示上次结果' : probe.timedOut ? '引擎检测超时' : harnessState.state === 'unknown'
+            ? '暂时无法检测本机引擎' : harness.name + ' ' + AVAILABILITY_LABEL[harnessState.state]}{hasInput ? '，草稿已保留' : ''}</span>
           <Button type="button" size="sm" variant="ghost" onClick={refreshEngines} aria-label="重新检测执行引擎">
             <UiIcon icon={SemIcons.refresh} size="xs" />重新检测
           </Button>
         </p>
-      ) : (
+      ) : !busySending && !startError && (
         <div className="hf-sample-hint" data-empty={!hasInput || undefined}>
           {draft && <><span className="hf-count">{Array.from(draft).length} 字</span><span className="hf-hint-dot" aria-hidden="true">·</span></>}
           <kbd>Enter</kbd><span>发送</span>

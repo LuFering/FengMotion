@@ -1,4 +1,5 @@
 import type * as React from 'react'
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { useCallback } from 'react'
 import type { ChatSession } from '@/api/contracts'
 import { studioHttpApi } from '@/api'
@@ -83,7 +84,7 @@ export function useSessionLoading({ begin, commitSessions, end, loadedRef, loadi
       projectRequests.current.delete(projectId)
       end()
     }
-  }, [commitSessions])
+  }, [begin, commitSessions, end, loadedRef, loadingProjects, mountedRef, projectRequests, setError, setLoadedProjects])
 
   /**
    * 拉取给定项目（缺省先读项目列表）的会话。
@@ -100,19 +101,19 @@ export function useSessionLoading({ begin, commitSessions, end, loadedRef, loadi
         const page = await studioHttpApi().projects.list({ limit: 200 })
         ids = page.items.map((p) => p.id)
       } catch (cause) {
-        if (mountedRef.current) setError(cause instanceof Error ? cause.message : '无法加载项目，会话未读取')
+        if (mountedRef.current) setError(errorMessage(cause, '无法加载项目，会话未读取'))
         return
       }
     }
     for (const id of ids) {
       if (force || !loadedRef.current.has(id)) await loadProject(id)
     }
-  }, [loadProject])
+  }, [loadProject, loadedRef, mountedRef, setError])
 
   /** 强制重读某项目（错误重试） */
   const reload = useCallback(async (projectId: string) => {
     loadedRef.current.delete(projectId)
     await loadProject(projectId)
-  }, [loadProject])
+  }, [loadProject, loadedRef])
   return { refresh, reload }
 }

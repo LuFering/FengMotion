@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { useEffect, useRef, useState } from 'react'
@@ -72,7 +73,7 @@ export function SettingsDataSection({ confirmWipe, notice, onChange, onThemeChan
     try {
       setPreview({ name: file.name, data: readBackup(await file.text()) })
     } catch (error) {
-      setReceipt({ text: error instanceof Error ? error.message : '无法读取备份文件', failed: true })
+      setReceipt({ text: errorMessage(error, '无法读取备份文件'), failed: true })
     } finally {
       setReading(false)
     }
@@ -87,7 +88,7 @@ export function SettingsDataSection({ confirmWipe, notice, onChange, onThemeChan
     try {
       applyBackup(data)
     } catch (error) {
-      setReceipt({ text: error instanceof Error ? error.message : '导入失败', failed: true })
+      setReceipt({ text: errorMessage(error, '导入失败'), failed: true })
       return
     }
     onChange(data.settings)

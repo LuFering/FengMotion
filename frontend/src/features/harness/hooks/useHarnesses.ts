@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { useEffect, useSyncExternalStore } from 'react'
 import { studioHttpApi, ApiError, type HarnessDescriptor, type HarnessModel } from '@/api'
 import type { CapabilityStatus } from '@/api/contracts'
@@ -44,6 +45,11 @@ export interface HarnessProbe {
   note: string | null
   /** 后端给出的模型目录（按引擎 id 索引）。来自 `/api/harnesses/{id}/models`。 */
   modelsByHarness: Record<string, HarnessModel[]>
+  /** 目录按引擎分别完成，缓存中的旧条目仍可见。 */
+  modelStates?: Record<string, ModelListState>
+  /** 本次清单读取失败，仍保留上一次检测结果。 */
+  stale?: boolean
+  timedOut?: boolean
 }
 
 /** 模型目录的读取状态（与引擎清单一样分「没实现」和「读不到」）。 */
@@ -101,6 +107,7 @@ export function availabilityOf(
    * 只有「能力声明读不到」才是真的无法判断。
    */
   if (!found) return { state: 'not_connected', note: '本机未接入这个引擎。' }
+  if (probe.access === 'demo') return { state: 'not_connected', note: '当前只有演示数据，无法发起真实任务。' }
   if (found.status === 'available') return { state: 'available', note: found.note ?? null }
   if (found.status === 'misconfigured') {
     return { state: 'misconfigured', note: found.note ?? '引擎配置有误。' }
@@ -123,11 +130,12 @@ export function availabilityOf(
 export function modelsOf(
   probe: HarnessProbe,
   harnessId: string,
-): { models: HarnessModel[]; source: 'server' | 'none' | 'unknown' } {
+): { models: HarnessModel[]; source: 'server' | 'none' | 'unknown'; state: ModelListState } {
   // 后端清单里的 id 才是取模型的键（本地 id 与后端 id 可能是两套命名）
   const matched = matchHarness(probe.harnesses, harnessId)
   const key = matched?.id ?? harnessId
   const fromServer = probe.modelsByHarness[key]
+  const state = probe.modelStates?.[key] ?? (fromServer ? 'ready' : 'loading')
   if (fromServer && fromServer.length > 0) {
     return {
       models: fromServer.map((m) => ({
@@ -138,19 +146,19 @@ export function modelsOf(
         ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
         ...(m.reasoningEfforts !== undefined ? { reasoningEfforts: m.reasoningEfforts } : {}),
       })),
-      source: 'server',
+      source: 'server', state,
     }
   }
   // 引擎清单里都没有这个引擎 → 没有模型
   if (probe.listState === 'ready' && !matched) {
-    return { models: [], source: 'none' }
+    return { models: [], source: 'none', state: 'ready' }
   }
   // 引擎在清单里但模型目录为空 → 明确没有可用模型
   if (probe.listState === 'ready' && matched && fromServer) {
-    return { models: [], source: 'none' }
+    return { models: [], source: 'none', state }
   }
   // 模型目录还没拉到 / 拉失败 → 未知
-  return { models: [], source: 'unknown' }
+  return { models: [], source: 'unknown', state }
 }
 
 /** 状态 → 界面文案。集中一处，避免各处自己拼。 */
@@ -232,6 +240,22 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener) }
 }
 
+/** 等待引擎清单的首个结论。取消只撤回此次发送，不中断其他视图共用的探测。 */
+export function waitForHarnessList(signal: AbortSignal): Promise<HarnessProbe | null> {
+  if (signal.aborted) return Promise.resolve(null)
+  if (snapshot.listState !== 'loading') return Promise.resolve(snapshot)
+  return new Promise(resolve => {
+    const settle = () => {
+      if (!signal.aborted && snapshot.listState === 'loading') return
+      unsubscribe()
+      signal.removeEventListener('abort', settle)
+      resolve(signal.aborted ? null : snapshot)
+    }
+    const unsubscribe = subscribe(settle)
+    signal.addEventListener('abort', settle)
+  })
+}
+
 function getSnapshot() {
   return snapshot
 }
@@ -280,7 +304,7 @@ export function mergeHarnessProbeResult(args: {
     if (status === null) accessNote = '能力声明里没有 agent 项。'
   } else {
     accessNote =
-      accessResult.reason instanceof Error ? accessResult.reason.message : '读不到能力声明'
+      errorMessage(accessResult.reason, '读不到能力声明')
     if (prevReady && prevReady.access !== 'probing') {
       access = prevReady.access
     }
@@ -312,11 +336,13 @@ export function mergeHarnessProbeResult(args: {
       cause.code === 'agent_unavailable')
 
   if (!notImplemented && prevReady) {
-    const reason = cause instanceof Error && cause.message ? cause.message : '读不到引擎清单'
+    const reason = errorMessage(cause, '读不到引擎清单')
     return {
       probe: {
         access,
         listState: 'ready',
+        stale: true,
+        timedOut: cause instanceof ApiError && cause.code === 'timeout',
         harnesses: prevReady.harnesses,
         cachedAt: prevReady.cachedAt,
         note: `刷新引擎清单失败（${reason}），暂沿用上次检测结果。`,
@@ -330,9 +356,7 @@ export function mergeHarnessProbeResult(args: {
   const listState: HarnessListState = notImplemented ? 'not_implemented' : 'failed'
   const listNote = notImplemented
     ? '后端还没有引擎清单接口。'
-    : cause instanceof Error
-      ? cause.message
-      : '读不到引擎清单'
+    : errorMessage(cause, '暂时读不到本机引擎，请检查本地服务。')
 
   return {
     probe: {
@@ -340,7 +364,8 @@ export function mergeHarnessProbeResult(args: {
       listState,
       harnesses: [],
       cachedAt: null,
-      note: accessNote ?? listNote,
+      note: listNote,
+      timedOut: cause instanceof ApiError && cause.code === 'timeout',
       modelsByHarness: currentModels,
     },
     shouldFetchModels: false,
@@ -370,7 +395,7 @@ function load(force: boolean): Promise<void> {
 async function probeOnce(force: boolean, gen: number): Promise<void> {
   /* 已有结果时的后台刷新不回到 loading：界面保持旧值，直到新值到 */
   const hasData = lastReady !== null
-  if (force || !hasData) publish({ ...snapshot, access: 'probing', listState: 'loading', note: null })
+  if (force || !hasData) publish({ ...snapshot, access: 'probing', listState: 'loading', note: null, stale: false, timedOut: false })
 
   // 两个请求互不阻塞，也不互相拖垮
   const [accessResult, listResult] = await Promise.allSettled([
@@ -388,7 +413,10 @@ async function probeOnce(force: boolean, gen: number): Promise<void> {
 
   /* 清单一到先发布：输入框马上能找到选中引擎和它的图标。模型目录先沿用上一次的
      （首轮为空），逐个引擎拉完再补 —— 不让最慢的那个模型目录拖住整份清单。 */
-  publish(merged.probe)
+  const modelStates: Record<string, ModelListState> = Object.fromEntries(
+    merged.probe.harnesses.map(h => [h.id, merged.shouldFetchModels ? 'loading' : 'failed']),
+  )
+  publish({ ...merged.probe, modelStates: { ...modelStates } })
   if (merged.listSucceeded) {
     lastReady = {
       access: merged.probe.access,
@@ -415,25 +443,35 @@ async function probeOnce(force: boolean, gen: number): Promise<void> {
    * 若该引擎此前已有缓存模型，刷新失败时沿用缓存而不清空。
    */
   const prevModels = lastReady?.modelsByHarness ?? {}
+  // 每个目录独立发布。失败时保留旧目录并打标，不能把其余目录也卡在加载中。
   const modelsByHarness: Record<string, HarnessModel[]> = {}
+  for (const h of merged.probe.harnesses) {
+    if (prevModels[h.id]) modelsByHarness[h.id] = prevModels[h.id]
+  }
   let retainedStaleModels = false
   await Promise.all(
     merged.probe.harnesses.map(async (h) => {
       try {
         const list = await studioHttpApi().harnesses.models(h.id)
-        modelsByHarness[h.id] = Array.isArray(list) ? list : []
+        modelsByHarness[h.id] = list.filter(item => item.id.trim())
+        modelStates[h.id] = 'ready'
       } catch {
+        modelStates[h.id] = 'failed'
         if (prevModels[h.id]?.length) {
           modelsByHarness[h.id] = prevModels[h.id]
           retainedStaleModels = true
         }
       }
+      if (gen !== generation) return
+      // 快照必须不可变，已被手动重探取代时不回写旧模型。
+      if (lastReady) lastReady = { ...lastReady, modelsByHarness: { ...modelsByHarness } }
+      publish({ ...snapshot, modelStates: { ...modelStates }, modelsByHarness: { ...modelsByHarness } })
     }),
   )
 
   if (gen !== generation) return
   const nextNote = merged.probe.note ?? (retainedStaleModels ? '部分引擎模型目录刷新失败，暂沿用上次检测结果。' : null)
-  const finalProbe: HarnessProbe = { ...snapshot, note: nextNote, modelsByHarness }
+  const finalProbe: HarnessProbe = { ...snapshot, note: nextNote, modelsByHarness, modelStates }
   lastReady = {
     access: finalProbe.access,
     harnesses: finalProbe.harnesses,

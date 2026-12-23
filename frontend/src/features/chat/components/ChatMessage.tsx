@@ -18,7 +18,8 @@
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { motion, useReducedMotion } from 'motion/react'
+import { motion } from 'motion/react'
+import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { MarkdownText } from './MarkdownText'
 import { FileKindIcon } from './FileKindIcon'
 import { parseFormAnswers, shortQuestionLabel } from '@/features/chat/model/questionForm'
@@ -332,7 +333,7 @@ export function ChatMessage({
   content,
   bubbleLead,
 }: ChatMessageProps) {
-  const reduce = useReducedMotion() ?? false
+  const reduce = useReducedMotion()
   const refs = referenceSummary?.filter((label) => !attachments?.some((a) => a.name === label)) ?? []
   if (!text && !attachments?.length && !refs.length && content == null && bubbleLead == null) return null
 

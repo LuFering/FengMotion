@@ -130,7 +130,7 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
       if (isServerSession()) void loadMessages(sessionId, { force: true })
     },
     onError: (error) => {
-      chatStreamManager.notifyError(sessionId, error.message || '回复流中断')
+      chatStreamManager.notifyError(sessionId, error.message?.trim() || '回复流中断')
       const code = error.details?.rawCode
       if (code === 'turn_replay_expired') {
         /* 实时缓冲过期不等于没有结果：保留已有内容、结束流式态，读一次已保存的历史。 */

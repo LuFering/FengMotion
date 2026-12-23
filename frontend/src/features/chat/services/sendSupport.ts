@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import type { ReplyLookup } from '@/features/chat/model/roundRestoreRules'
 import { studioHttpApi } from '@/api'
 import { ApiError, userMessageForError } from '@/api/errors'
@@ -63,7 +64,7 @@ export const findStoredReply = async (
     /* 核对本身失败：结果未知，绝不当作「没有保存」 */
     return {
       kind: 'unknown',
-      reason: err instanceof Error ? err.message : String(err),
+      reason: errorMessage(err, '暂时无法核对回复的保存结果。'),
     }
   }
 }
@@ -76,5 +77,5 @@ export const sendErrorText = (cause: unknown): string => {
     if (cause.code === 'validation_error' && cause.message.trim()) return cause.message
     return userMessageForError(cause, '消息没有发出去。')
   }
-  return cause instanceof Error ? cause.message : '消息没有发出去。'
+  return errorMessage(cause, '消息没有发出去。')
 }

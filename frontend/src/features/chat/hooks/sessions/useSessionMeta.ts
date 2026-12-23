@@ -60,7 +60,7 @@ export function useSessionMeta({ commitSessions, mountedRef, sessionsRef, setAct
   const setArchived = useCallback((id: string, archived: boolean) => {
     commitSessions((list) => list.map((s) => (s.id === id ? { ...s, archived } : s)))
     if (archived) setActiveId((cur) => (cur === id ? null : cur))
-  }, [commitSessions])
+  }, [commitSessions, setActiveId])
 
   /**
    * 读服务端会话详情，刷新标题/更新时间/消息计数。
@@ -102,6 +102,6 @@ export function useSessionMeta({ commitSessions, mountedRef, sessionsRef, setAct
         s.id === sessionId ? { ...s, syncError: withPeriod(message) } : s
       )))
     }
-  }, [commitSessions])
+  }, [commitSessions, mountedRef, sessionsRef])
   return { moveTo, rename, adoptServerTitle, setPinned, setArchived, syncSession }
 }

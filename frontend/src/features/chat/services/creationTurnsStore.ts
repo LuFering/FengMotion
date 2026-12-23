@@ -52,6 +52,7 @@ interface Entry {
   sessions: Map<string, number>
   streams: Map<string, ProgressStreamHandle>
   timer: ReturnType<typeof setTimeout> | null
+  writes: number
   busy: boolean
   again: boolean
   seenRunning: Set<string>
@@ -99,7 +100,7 @@ function entryOf(projectId: string): Entry {
         }
       }
     }
-    e = { snap: EMPTY, subs: new Set(), sessions: new Map(), streams: new Map(), timer: null, busy: false, again: false, seenRunning: new Set(), local: new Map(), lastJobsSig: '' }
+    e = { snap: EMPTY, subs: new Set(), sessions: new Map(), streams: new Map(), timer: null, writes: 0, busy: false, again: false, seenRunning: new Set(), local: new Map(), lastJobsSig: '' }
     entries.set(projectId, e)
   }
   return e
@@ -309,10 +310,19 @@ function ensureProgressStream(projectId: string, e: Entry, sid: string): void {
   })()
 }
 
+function speechSignature(job: CreationJobLike) {
+  const resources = job.result?.resources
+  if (!Array.isArray(resources)) return ''
+  return resources.filter(r => r?.kind === 'upload' && r.speech).map(r => {
+    const speech = r.speech!
+    return [r.id, r.label, speech.source, speech.status, speech.reason, speech.captionCount, speech.sentenceCount].join(':')
+  }).join('|')
+}
+
 /** 轻量任务列表摘要：只比关键状态字段，不把 200 条完整 result/narration 全量序列化。 */
 function jobsSignature(jobs: CreationJobLike[]): string {
   return jobs
-    .map((j) => `${j.requestId}:${j.state}:${j.phase}:${j.queued ?? ''}:${j.queueAhead ?? ''}:${j.phaseStartedAt ?? ''}:${j.error ?? ''}:${j.result?.state ?? ''}:${j.result?.version ?? ''}:${j.progressFrames?.length ?? 0}:${j.progressFrame?.updatedAt ?? ''}:${j.narration?.length ?? 0}`)
+    .map((j) => `${j.requestId}:${j.state}:${j.phase}:${j.queued ?? ''}:${j.queueAhead ?? ''}:${j.phaseStartedAt ?? ''}:${j.error ?? ''}:${j.result?.state ?? ''}:${j.result?.version ?? ''}:${j.progressFrames?.length ?? 0}:${j.progressFrame?.updatedAt ?? ''}:${j.narration?.length ?? 0}:${j.errorCode ?? ''}:${j.draftKept ?? ''}:${speechSignature(j)}`)
     .join('|')
 }
 
@@ -342,8 +352,10 @@ function publish(e: Entry, next: CreationSnapshot): void {
 function merged(e: Entry, jobs: CreationJobLike[]): CreationJobLike[] {
   const out = [...jobs]
   for (const [id, job] of e.local) {
-    if (out.some((j) => j.requestId === id)) e.local.delete(id)
-    else out.push(job)
+    const at = out.findIndex(j => j.requestId === id)
+    if (at < 0) out.push(job)
+    else if (isRunningState(out[at].state) && (!isRunningState(job.state) || job.state === 'cancelling')) out[at] = job
+    else e.local.delete(id)
   }
   return out
 }
@@ -353,8 +365,11 @@ async function tick(projectId: string): Promise<void> {
   if (!e) return
   if (e.busy) { e.again = true; return }
   e.busy = true
+  const writes = e.writes
   try {
     const listed = await listCreationJobs(projectId)
+    // 查询飞行期间收到更新的提交或取消结果，旧列表不能把终态回滚到排队中。
+    if (e.writes !== writes) { e.again = true; return }
     const jobs = merged(e, Array.isArray(listed) ? (listed as CreationJobLike[]) : [])
     const progress: CreationSnapshot['progress'] = {}
     const activeRunningSessions = new Set<string>()
@@ -377,6 +392,7 @@ async function tick(projectId: string): Promise<void> {
         }
       } catch { /* 阶段说明读不到：头部仍按真实阶段显示 */ }
     }
+    if (e.writes !== writes) { e.again = true; return }
     for (const sid of [...e.streams.keys()]) {
       if (!activeRunningSessions.has(sid)) closeStream(e, sid)
     }
@@ -388,6 +404,7 @@ async function tick(projectId: string): Promise<void> {
     }
     publish(e, { jobs, progress, loaded: true })
   } catch {
+    if (e.writes !== writes) { e.again = true; return }
     /* 读不到保持旧值；第一次就失败也要标「读过了」，免得界面一直等 */
     publish(e, { ...e.snap, loaded: true, loadFailed: true })
   } finally {
@@ -472,6 +489,10 @@ export function refreshCreation(projectId: string | null | undefined): void {
 /** 发送流程拿到的任务状态（POST 返回 / 轮询到的）先放进来：回合立刻进入运行态，不等下一次列表读取。 */
 export function upsertCreationJob(projectId: string, job: CreationJobLike): void {
   const e = entryOf(projectId)
+  const previous = e.snap.jobs.find(j => j.requestId === job.requestId)
+  if (previous && isRunningState(job.state) && (!isRunningState(previous.state)
+      || (previous.state === 'cancelling' && job.state !== 'cancelling'))) return
+  e.writes += 1
   e.local.set(job.requestId, job)
   if (isRunningState(job.state)) e.seenRunning.add(job.requestId)
   const jobs = [...e.snap.jobs.filter((j) => j.requestId !== job.requestId), job]
@@ -482,13 +503,23 @@ export function upsertCreationJob(projectId: string, job: CreationJobLike): void
   }
 }
 
-export async function cancelCreationTurn(projectId: string, requestId: string): Promise<void> {
-  try {
-    const job = await cancelCreationJob(projectId, requestId)
-    if (job && typeof job === 'object') upsertCreationJob(projectId, job as CreationJobLike)
-  } finally {
+// 监看区和对话区能同时发起停止。一个项目的一次请求只发一条取消命令，失败后可重试。
+const cancelling = new Map<string, Promise<void>>()
+export function cancelCreationTurn(projectId: string, requestId: string): Promise<void> {
+  const key = JSON.stringify([projectId, requestId])
+  const current = cancelling.get(key)
+  if (current) return current
+  const pending = cancelCreationJob(projectId, requestId).then(job => {
+    if (!job || job.projectId !== projectId || job.requestId !== requestId || !job.state) {
+      throw new Error('暂时无法确认任务是否停止。')
+    }
+    upsertCreationJob(projectId, job)
+  }).finally(() => {
+    cancelling.delete(key)
     refreshCreation(projectId)
-  }
+  })
+  cancelling.set(key, pending)
+  return pending
 }
 
 /* ── 流式回复的出片结论（render 帧）：按「项目:会话:触发的用户消息」记 ── */

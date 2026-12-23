@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { nextFollow } from '@/features/chat/model/scrollFollow'
 
@@ -38,6 +39,7 @@ function savePosition(k: string, value: { top: number; follow: boolean }) {
  * @returns away：是否已翻离底部（显示「回到最新」）；toBottom：恢复跟随并回到底部
  */
 export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, contentRef: RefObject<HTMLElement | null>, key?: string | null, revealSelector?: string) {
+  const smoothUntilRef = useRef(0)
   const followRef = useRef(true)
   const lastTopRef = useRef(0)
   /** 等待恢复的阅读位置；非 null 时不保存位置、不判定跟随 */
@@ -178,14 +180,14 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     }, RESTORE_TIMEOUT_MS)
   }, [key, scrollRef, setFollow])
 
-  const smoothUntilRef = useRef(0)
 
   /** 恢复跟随并回到底部；smooth 用于用户点「回到最新」，发送新消息时直接到底 */
   const toBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     restoreRef.current = null
     window.clearTimeout(restoreTimer.current)
     setFollow(true)
-    if (behavior === 'smooth') smoothUntilRef.current = Date.now() + 350
+    if (prefersReducedMotion()) behavior = 'instant'
+    smoothUntilRef.current = behavior === 'smooth' ? Date.now() + 350 : 0
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior })
   }, [scrollRef, setFollow])

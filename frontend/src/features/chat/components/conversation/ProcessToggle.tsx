@@ -2,7 +2,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { ProcessSummary } from '@/features/chat/model/processSummary'
 
 /** 时长白话：「42 秒」「6 分 12 秒」「1 小时 3 分」。 */
-export function formatTurnDuration(ms: number): string {
+function formatTurnDuration(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000))
   if (total < 60) return `${total} 秒`
   const h = Math.floor(total / 3600)

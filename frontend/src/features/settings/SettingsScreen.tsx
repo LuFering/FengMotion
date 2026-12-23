@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { useIsMobile } from '@/shared/hooks/use-mobile'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
@@ -147,7 +148,7 @@ export function SettingsScreen({
       onChange({ ...settings, wallpaper: 'custom', wallpaperCustom: dataUrl })
       setNotice('自定义壁纸已应用，并会随设置一起保存')
     } catch (err) {
-      setNotice(`读图失败：${err instanceof Error ? err.message : '未知错误'}`)
+      setNotice(`读图失败：${errorMessage(err, '未知错误')}`)
     }
   }
 
@@ -165,7 +166,7 @@ export function SettingsScreen({
       setConfirmWipe(false)
       setNotice('已清空浏览器中的旧素材索引；素材库里的文件不受影响')
     } catch (err) {
-      setNotice(`清空失败：${err instanceof Error ? err.message : '未知错误'}`)
+      setNotice(`清空失败：${errorMessage(err, '未知错误')}`)
     }
   }
 

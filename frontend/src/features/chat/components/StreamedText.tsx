@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useReducedMotion } from 'motion/react'
+import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { useSmoothStreamText } from '@/features/chat/hooks/reply/useSmoothStreamText'
 import { holdBackIncomplete } from '@/features/chat/model/markdownBlocks'
 import { AnimatedHeight } from '@/features/chat/components/AnimatedHeight'
@@ -18,7 +18,7 @@ export function StreamedText({ text, live, children }: {
   live: boolean
   children: (visible: string, settled: boolean) => ReactNode
 }) {
-  const reduce = useReducedMotion() ?? false
+  const reduce = useReducedMotion()
   const paced = useSmoothStreamText(text, live && !reduce, 'text')
   const [settledText, setSettledText] = useState<string | null>(live ? null : text)
   useEffect(() => {

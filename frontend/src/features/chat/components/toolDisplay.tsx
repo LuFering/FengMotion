@@ -1,3 +1,4 @@
+import type { ChatMessageToolCall } from '@/api/types/chat'
 import { type SearchCall } from '@/features/chat/components/WebSearchTrace'
 import { type TaskItem, type TaskStepChip } from '@/features/chat/components'
 import { ToolIcon } from '@/features/chat/components/ToolIcons'
@@ -252,4 +253,57 @@ export function shortArgs(rawArgs: string): string {
 export function truncate(t: string): string {
   const oneLine = t.replace(/\s+/g, ' ').trim()
   return oneLine.length > 72 ? `${oneLine.slice(0, 72)}…` : oneLine
+}
+
+/** 一行文案：动词按工具与状态选（正在读 / 读了），对象取最有信息量的那个字段，文件名另给图标。 */
+export function describeCall(call: ChatMessageToolCall, live: boolean): { verb: string; object: string; file: string | null } {
+  const n = call.name.toLowerCase()
+  const raw = call.arguments ? stripWorktreePrefix(call.arguments) : ''
+  let parsed: Record<string, unknown> | null = null
+  try { const v = JSON.parse(raw); if (v && typeof v === 'object' && !Array.isArray(v)) parsed = v as Record<string, unknown> } catch { /* 非 JSON */ }
+  const str = (k: string) => { const v = parsed?.[k]; return typeof v === 'string' && v.trim() ? v.trim() : '' }
+  const path = shortPath(str('file_path') || str('path') || str('file') || str('filename'))
+  const base = path ? (path.split('/').pop() || path) : ''
+  const tense = (doing: string, done: string) => (live ? doing : done)
+  if (n === 'read' || n.includes('read_file') || n.includes('readfile')) return { verb: tense('正在读', '读了'), object: path, file: base || null }
+  if (n === 'read_image' || n === 'imageview' || n === 'view_image') return { verb: tense('正在看图', '看了图'), object: path || str('imagePath'), file: base || null }
+  if (n === 'write' || n.includes('write') || n.includes('edit') || n.includes('str_replace') || n === 'filechange' || n === 'apply_patch') return { verb: tense('正在写', '写了'), object: path, file: base || null }
+  if (n.includes('bash') || n.includes('shell') || n === 'commandexecution' || n.includes('terminal')) {
+    const cmd = str('command') || str('cmd') || shortArgs(raw)
+    return { verb: tense('正在运行', '运行了'), object: compressCommand(cmd), file: null }
+  }
+  if (n.includes('glob') || n === 'ls' || n.includes('list_dir')) return { verb: tense('正在找', '找了'), object: str('pattern') || path || shortArgs(raw), file: null }
+  if (n.includes('grep') || n.includes('search') && !n.includes('web')) return { verb: tense('正在搜', '搜了'), object: str('pattern') || str('query') || shortArgs(raw), file: null }
+  if (n.includes('web_search') || n === 'websearch') return { verb: tense('正在查', '查了'), object: str('query') || shortArgs(raw), file: null }
+  if (n.includes('fetch') || n.includes('http')) return { verb: tense('正在读网页', '读了网页'), object: str('url') || shortArgs(raw), file: null }
+  if (n === 'plan' || n === 'todo_write' || n === 'update_plan') return { verb: tense('正在整理计划', '整理了计划'), object: shortArgs(raw).replace(/^更新任务清单 · /, ''), file: null }
+  if (n === 'imagegeneration') return { verb: tense('正在生成参考图', '生成了参考图'), object: str('prompt'), file: null }
+  if (n === 'askuserquestion' || n.includes('request_user_input')) return { verb: tense('正在提问', '向你提问'), object: '', file: null }
+  return { verb: tense(`正在调用 ${call.name}`, `调用了 ${call.name}`), object: shortArgs(raw), file: null }
+}
+
+/** 路径只留认得出的部分：技能包内文件从技能名起算（music-mv/SKILL.md），不把 .fengmotion/skills/ 前缀摆给用户。 */
+function shortPath(path: string): string {
+  return path.replace(/^(?:\.\/)?\.fengmotion\/skills\//, '')
+}
+
+/** 命令压缩成一眼能认的样子：剥掉外层 bash/zsh/sh -lc 外壳与脚本长路径前缀，保留真正执行的命令。 */
+function compressCommand(cmd: string): string {
+  let s = cmd.replace(/\s+/g, ' ').trim()
+  const shellWrapped = s.match(/^(?:\/[^\s]*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+(['"])([\s\S]*)\1$/)
+  if (shellWrapped) {
+    s = shellWrapped[2].trim()
+  } else {
+    s = s.replace(/^(?:\/[^\s]*\/)?(?:bash|zsh|sh)\s+-[a-z]*c\s+/, '').trim()
+  }
+  s = s.replace(/(?:^|\s)(?:python3?|node|npx|bash|sh)\s+(?:[^\s]*\/)?([^\s/]+\.(?:py|mjs|js|sh|ts))/g, (_m, script: string) => ` ${script}`).trim()
+  s = s.replace(/(?:^|\s)[^\s]*\/([^\s/]+)/g, (_m, tail: string) => ` ${tail}`).trim()
+  return s.length > 72 ? `${s.slice(0, 72)}…` : s
+}
+
+/** 哪些工具算联网搜索。只认明确是搜索的，不把 read_page 这类读页算进来。 */
+export function isSearchTool(name: string): boolean {
+  const n = name.toLowerCase();
+  return n === "web_search" || n === "websearch" || n === "web-search"
+    || n === "search_web" || n === "search" || n.includes("web_search");
 }

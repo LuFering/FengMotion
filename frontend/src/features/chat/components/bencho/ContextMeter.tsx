@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { AnimatePresence, motion } from "motion/react";
 import "./bencho-blocks.css";
 
@@ -39,6 +40,8 @@ export type MeterStyle = "Field" | "Bar";
 const fmt = (k: number) => `${k.toFixed(1)}K`;
 
 function Roll({ text, up }: { text: string; up: boolean }) {
+  const reduced = useReducedMotion();
+  if (reduced) return <span className="ctx-roll" aria-hidden="true">{text}</span>;
   const chars = text.split("");
   /* places counted from the right, so a new leading digit does not
      shift the keys of the ones already there */
@@ -56,7 +59,7 @@ function Roll({ text, up }: { text: string; up: boolean }) {
                 initial={{ y: up ? "0.18em" : "-0.18em", opacity: 0, filter: "blur(2px)" }}
                 animate={{ y: "0em", opacity: 1, filter: "blur(0px)" }}
                 exit={{ opacity: 0, filter: "blur(2px)", transition: { duration: 0.16 } }}
-                transition={{ duration: 0.5, ease: [0.34, 1.45, 0.64, 1], delay: i * 0.07 }}
+                transition={{ duration: 0.18, ease: [0.22, 0.61, 0.36, 1], delay: i * 0.008 }}
               >
                 {c}
               </motion.span>

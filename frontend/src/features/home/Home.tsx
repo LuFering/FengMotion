@@ -1,10 +1,11 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { Button } from '@/shared/ui/button'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { useHarnessSelection, setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
 import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
-import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
+import { useHarnesses, availabilityOf, modelsOf, waitForHarnessList } from '@/features/harness/hooks/useHarnesses'
 import { shortenDir } from '@/features/home/model/homeFormat'
 import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model/attachmentKind'
 import { HomeComposer } from '@/features/home/components/HomeComposer'
@@ -447,13 +448,30 @@ export function Home(props: {
      后几次会被上层挡掉并立刻返回，它们的 finally 会把「正在准备」提前收掉、按钮重新可点。
      用 ref 让后到的点击直接忽略，提示与禁用态只跟第一次准备走。 */
   const startingRef = useRef(false)
-  /** 引擎还在探测时点了「开始」：先记下，探测有结论后由下方 effect 接着发或取消 */
   const [queuedSend, setQueuedSend] = useState(false)
+  const waiting = useRef<AbortController | null>(null)
+  const cancelQueuedSend = () => {
+    waiting.current?.abort()
+    taRef.current?.focus({ preventScroll: true })
+  }
+  // 草稿、附件、引擎或项目变化后，旧的发送意愿随即失效，取消时保留编辑内容。
+  useLayoutEffect(() => () => waiting.current?.abort(), [draft, attachments, harnessId, model, workdirPath])
   const send = async () => {
-    if (starting || startingRef.current) return
+    if (starting || startingRef.current || waiting.current) return
     if (!draft.trim() && !attachments.length) return
     const gate = homeSendGate(harnessState.state)
-    if (gate === 'queue') { setStartError(''); setQueuedSend(true); return }
+    if (gate === 'queue') {
+      const controller = new AbortController()
+      waiting.current = controller
+      setStartError('')
+      setQueuedSend(true)
+      const result = await waitForHarnessList(controller.signal)
+      waiting.current = null
+      setQueuedSend(false)
+      if (controller.signal.aborted || !result || result.stale) return
+      const harnessState = availabilityOf(result, harness.id)
+      if (queuedSendOutcome(harnessState.state).kind !== 'send') return
+    }
     if (gate === 'blocked') {
       toast(`${harness.name} 未接入：不会创建任务，请切回已配置引擎。`)
       return
@@ -481,7 +499,7 @@ export function Home(props: {
         if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
       }
       setAttachments([]) } catch (error) {
-        setStartError(error instanceof Error ? error.message : '准备失败，请重试。输入内容仍保留。')
+        setStartError(errorMessage(error, '准备失败，请重试。输入内容仍保留。'))
       } finally { startingRef.current = false; setStarting(false) }
       return
     }
@@ -495,17 +513,6 @@ export function Home(props: {
   /* 探测中不算「未接入」：按钮可点，点了先排队（见 homeSendGate） */
   const engineChecking = harnessState.state === 'checking'
   const notReady = homeSendGate(harnessState.state) === 'blocked'
-  /* 排队中的发送：探测有结论就接着发（与点按钮同一条 send），不可用则取消并说明，输入内容保留 */
-  useEffect(() => {
-    if (!queuedSend) return
-    const next = queuedSendOutcome(harnessState.state)
-    if (next.kind === 'wait') return
-    setQueuedSend(false)
-    if (next.kind === 'send') { void send(); return }
-    setStartError(`${harness.name} ${next.reason}，没有发送。输入内容仍保留。`)
-    // send 每次渲染都是新函数；重判只由排队标记与探测状态驱动
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queuedSend, harnessState.state])
   const phrase = MIST_PHRASES[phraseIndex]
   const phraseChunks = phrase.match(/.{1,3}/gu) ?? [phrase]
 
@@ -571,6 +578,7 @@ export function Home(props: {
               notReady={notReady}
               engineChecking={engineChecking}
               queuedSend={queuedSend}
+              cancelQueuedSend={cancelQueuedSend}
               phrase={phrase}
               phraseChunks={phraseChunks}
               probe={probe}

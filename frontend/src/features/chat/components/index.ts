@@ -26,7 +26,8 @@ export type { ChatComposerProps } from './ChatComposer'
 
 export { MarkdownText } from './MarkdownText'
 
-export { TaskList, useRevealTicker } from './TaskList'
+export { TaskList } from './TaskList'
+export { useRevealTicker } from '../hooks/thread/useRevealTicker'
 export type { TaskListProps, TaskItem, TaskStep, TaskStepChip } from './TaskList'
 
 export { ThinkingIndicator } from './ThinkingIndicator'

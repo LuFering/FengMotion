@@ -136,3 +136,8 @@ export function holdBackIncomplete(text: string): string {
   if (rows === 1 || (rows === 2 && !complete)) return text.slice(0, starts[first])
   return holdBackInline(text)
 }
+
+/** 拆开 Codex 连续推送两段 **摘要** 时粘连在一起的 `****`，恢复为两段独立加粗标题。 */
+export function normalizeReasoningMarkdown(text: string): string {
+  return text.replace(/([^\n*])\*\*\*\*([^\n*])/g, '$1**\n\n**$2')
+}

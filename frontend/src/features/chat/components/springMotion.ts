@@ -25,10 +25,7 @@ export function springEase(stiffness: number, damping: number, duration: number)
 }
 
 /** 系统是否要求减少动态效果。所有动效都要先问它。 */
-export function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
+export { prefersReducedMotion } from '@/shared/hooks/useReducedMotion'
 
 /** 菜单形变（打开）：宽度先走、高度延迟 57ms —— 官方 SHARE_MOTION.open */
 export const SHARE_MOTION = {

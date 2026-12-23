@@ -29,7 +29,7 @@ import '@/features/chat/styles/components/subagent-badge.css'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 
 /** 从工具记录里挑出子代理调用。 */
-export function pickSubagents(
+function pickSubagents(
   tools: { name: string; done?: boolean; isError?: boolean; arguments?: string }[] | undefined,
 ): { total: number; failed: number } {
   let total = 0

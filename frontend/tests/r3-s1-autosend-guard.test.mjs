@@ -71,7 +71,8 @@ test('结构：独立对话页与 sendToServerSteps 已随收敛工作台移除'
 test('结构：LeiBox 卸载清理 flush 用挂载时记下的 textarea，不读可能已置空的 ref', () => {
   const s = src('features/chat/components/leibox/useLeiBoxMount.ts')
   const cleanup = s.slice(s.lastIndexOf('return () => {'))
-  assert.match(cleanup, /flushRef\.current\?\.\(boundTextarea\.value\)/)
+  assert.match(s, /const flushText = useEffectEvent\(\(value: string\) => flushRef\.current\?\.\(value\)\)/)
+  assert.match(cleanup, /flushText\(boundTextarea\.value\)/)
   assert.equal(/textareaRef\.current\.value/.test(cleanup), false)
   assert.match(s, /textareaRef\.current = textarea\n\s*boundTextarea = textarea/)
 })

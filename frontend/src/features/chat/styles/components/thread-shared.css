@@ -29,3 +29,40 @@
   max-height: 320px;
   overflow-y: auto;
 }
+
+/* 字幕跟随所属回合。默认一行，展开才显示文件名和失败时的下一步。 */
+.cv3-speech { color: var(--dim); font-size: 12px; line-height: 1.6; min-width: 0; }
+.cv3-speech summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding-inline: 5px;
+  border-radius: var(--fm-radius-sm);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color var(--fm-dur-micro) var(--fm-ease);
+}
+.cv3-speech summary::-webkit-details-marker { display: none; }
+.cv3-speech summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-inline: 1px 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform var(--fm-dur-micro) var(--fm-ease);
+}
+.cv3-speech[open] summary::after { transform: rotate(45deg); }
+.cv3-speech summary:hover { background: var(--hole); color: var(--fg); }
+.cv3-speech summary:focus-visible { outline: 2px solid var(--acc-fg, var(--acc)); outline-offset: 2px; }
+.cv3-speech ul { list-style: none; margin: 3px 0; padding: 0; }
+.cv3-speech li { display: flex; flex-wrap: wrap; gap: 0 10px; justify-content: space-between; overflow-wrap: anywhere; }
+.cv3-speech li span:first-child { color: var(--fg); font-weight: 500; }
+.cv3-speech p { margin: 4px 0; text-wrap: pretty; }
+.cv3-turn-run[data-queued] { flex-wrap: wrap; }
+.cv3-turn-run[data-queued] > .cv3-live-status { flex: 1 0 max-content; max-width: 100%; }
+.cv3-stop-queue { display: flex; flex: none; align-items: center; gap: 4px; }
+.cv3-stop-queue[data-error] { flex-basis: 100%; justify-content: space-between; }
+.cv3-stop-queue [role="alert"] { color: var(--bad); font-size: 12px; }

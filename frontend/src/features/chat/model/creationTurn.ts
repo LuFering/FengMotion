@@ -1,3 +1,6 @@
+import type { FilmCreateResult } from '@/api/workflowContext'
+import { speechSummary, type SpeechSummary } from './speechSummary'
+
 /**
  * 创作任务回合：把后台创作任务（/creation-jobs）折算成「对话里的一轮 AI 回复」。
  *
@@ -27,6 +30,7 @@ export interface CreationJobLike {
     durationInFrames?: number
     /** 需求核对（契约 §14）；这一轮没做核对或旧后端时缺省 */
     checks?: unknown
+    resources?: FilmCreateResult['resources']
     /** 本轮实际按哪个技能做（契约 skills.md §4）；没用技能缺省 */
     skill?: { id: string; name: string; mode: 'forced' | 'kept' | 'auto' } | null
     /** 只提问轮次的方向样帧（契约 skills.md §5） */
@@ -117,6 +121,7 @@ export interface CreationTurn {
   /** 用户主动停止了这一轮 */
   cancelled?: boolean
   outcome: RenderOutcome | null
+  speech?: SpeechSummary | null
 }
 
 const RUNNING = new Set(['accepted', 'running', 'queued', 'cancelling'])
@@ -134,7 +139,7 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
   if (!running) {
     const r = job.result
     if (FAILED.has(job.state) || r?.state === 'failed') {
-      outcome = { kind: 'failed', reason: job.state === 'cancelled' ? '已停止制作' : (job.error || r?.reply || '制作中断，请核对工程后重试'),
+      outcome = { kind: 'failed', reason: job.state === 'cancelled' ? '已停止制作' : (job.error?.trim() || r?.reply?.trim() || '制作中断，请核对工程后重试'),
         /* 只在后端真给了才带上：旧后端 / 旧记录的结论形状不变 */
         ...(job.errorCode ? { errorCode: job.errorCode } : {}), ...(job.draftKept === true ? { draftKept: true } : {}) }
     } else if (job.state === 'rendered' || r?.state === 'rendered') {
@@ -172,6 +177,7 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
     skill: job.result?.skill && typeof job.result.skill.name === 'string' ? job.result.skill : null,
     sketches: Array.isArray(job.result?.sketches) && job.result.sketches.length > 0 ? job.result.sketches : null,
     cancelled: job.state === 'cancelled',
+    speech: running || job.state === 'cancelled' ? null : speechSummary(job.result?.resources),
     outcome,
   }
 }
@@ -205,7 +211,7 @@ export function outcomeFromRenderFrame(frame: { state: string; version?: number;
       : { kind: 'failed', reason: '渲染报告完成，但没有返回成片文件' }
   }
   if (frame.state === 'edited') return { kind: 'edited' }
-  if (frame.state === 'failed') return { kind: 'failed', reason: frame.message || '渲染失败' }
+  if (frame.state === 'failed') return { kind: 'failed', reason: frame.message?.trim() || '渲染失败' }
   return null
 }
 
