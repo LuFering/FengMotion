@@ -269,6 +269,10 @@ export function WorkbenchConsole({ messages, onRevealRound, narrow, onCollapse, 
                    draftRender={draftRender}
                    onClearRange={() => { range.reset(); setLoopSpan(false) }}
                    onResetScope={() => { setScope('project'); setTargetReference(currentProjectRef) }}
+                   onPersistSteerMessage={threads ? async (sid, text, idempotencyKey) => {
+                     const saved = await threads.sendMessage(sid, text, { idempotencyKey })
+                     chat.appendMessage(saved)
+                   } : undefined}
         />
       )}
     </div>

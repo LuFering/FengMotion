@@ -77,10 +77,25 @@ html[data-theme="tactile"] .hf-starter {
   border: 1.5px solid rgba(34, 35, 31, .35);
   background: var(--hf-raised);
 }
+html[data-theme="tactile"] .hf-starter:hover,
 html[data-theme="tactile"] .hf-starter[data-preview] {
   border-color: var(--hf-line2);
   box-shadow: 2px 2px 0 var(--hf-line2);
 }
+
+@media (max-width: 1100px) {
+  .hf-media { display: flex; min-height: 0; padding: 92px 24px 20px; }
+  .hf-sample { width: min(560px, 92%); }
+  .hf-hero { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .hf-copy { padding: 24px 32px 48px; }
+}
+
+/* 主题底必须覆盖 hero/media 的写死黑底 */
+.hf-hero, .hf-media { background: var(--hf-bg); }
+
+/* 触感主题：印章圆环与文字统一为 v0.2.0 深金墨色，不再出现蓝圈 */
+html[data-theme="tactile"] .hf-seal { color: #7A5B00; }
+html[data-theme="tactile"] .hf-seal circle { stroke: currentColor; }
 
 .hf-wd-list button.is-sel > i { opacity: 1; }
 
@@ -138,29 +153,36 @@ html[data-theme="tactile"] .hf-starter[data-preview] {
   right: 20px;
   overflow: hidden;
   pointer-events: none;
-  white-space: normal;
-  color: var(--hf-tx3);
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--hf-tx2) 58%, transparent);
   font: 15px/1.62 var(--hf-sans);
 }
 .hf-ph > span {
-  display: inline;
+  display: inline-block;
   opacity: 0;
   filter: blur(3px);
   transform: translateY(3px);
-  animation: hf-mist .32s ease-out both;
+  animation: hf-mist 4.2s cubic-bezier(.23,1,.32,1) both;
 }
 @keyframes hf-mist {
   0%   { opacity: 0; filter: blur(3px); transform: translateY(3px); }
-  100% { opacity: 1; filter: none; transform: none; }
+  10%  { opacity: 1; filter: blur(0);   transform: none; }
+  62%  { opacity: 1; filter: blur(0);   transform: none; }
+  76%  { opacity: 0; filter: blur(3px); transform: translateY(-1px); }
+  100% { opacity: 0; filter: blur(3px); transform: translateY(-1px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hf-ph > span { animation: none; opacity: 1; filter: none; transform: none; }
 }
 .hf-page[data-static] .hf-ph > span { animation: none; opacity: 1; filter: none; transform: none; }
 
 /* 多行输入：随内容向下增长，到上限后内部滚动，隐藏原生滚动条 */
 .hf-composer textarea {
   height: auto;
-  min-height: clamp(94px, 20cqi, 112px);
+  min-height: 66px;
   max-height: 200px;
   overflow-y: auto;
+  transition: height .16s ease-out;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -168,4 +190,12 @@ html[data-theme="tactile"] .hf-starter[data-preview] {
   width: 0;
   height: 0;
   display: none;
+}
+
+@media (min-width: 1101px) {
+  .hf-media {
+    align-items: center;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
 }

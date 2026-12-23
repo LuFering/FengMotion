@@ -5,6 +5,9 @@ import { formatTenthsRange } from '@/shared/lib/time'
 import type { ChatMessage as ContractMessage } from '@/api/contracts'
 import { libraryReferences, creationIntent } from '@/features/creation/services/creationResources'
 import { submitCreation } from '@/features/creation/services/creationClient'
+import { announceRendered, refreshCreation, upsertCreationJob } from '@/features/chat/services/creationTurnsStore'
+import type { CreationJobLike } from '@/features/chat/model/creationTurn'
+import type { ChatMessageRender } from '@/api/types/chat'
 import type { ChatMessage as ChatItem } from '@/features/chat/hooks/useChat'
 import { recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import { invalidateBackfill } from '@/features/chat/services/roundOutcomeBackfill'
@@ -275,6 +278,7 @@ export async function submitFilmCorrection(
       createdAt: Date.now(),
     })
     setExecutionPhase('analyzing')
+    let lastJobState = ''
     let result
     try {
       result = await submitCreation({
@@ -289,9 +293,14 @@ export async function submitFilmCorrection(
         ...(scope ? { scope } : {}),
         /* 工作台与对话共用同一会话的技能选择；自动不带字段（后端沿用项目已选用的技能）。 */
         ...skillRequestField(getSkillChoice(effectiveSid)),
-      }, (job)=>setExecutionPhase(job.phase))
+      }, (job) => {
+        lastJobState = job.state
+        upsertCreationJob(projectId, job as CreationJobLike)
+        setExecutionPhase(job.phase)
+      })
     } finally {
       setExecutionPhase('')
+      refreshCreation(projectId)
     }
     if (targetedCorrection) {
       correctionAttempt.current = null
@@ -299,6 +308,16 @@ export async function submitFilmCorrection(
       /* 失败也记一次，让用户看得到这条意见提过；但同一请求失败后重发（新 requestId）
          不再重复追加，否则审阅文档里会出现两条一样的补充并随 creativeBrief 进入后续提交。 */
       noteTargetedCorrection(projectId, correctionRecordKey(baseline.scene?.version, correctionText), result.state === 'failed', () => review.addCorrection(correctionText))
+    }
+    if (lastJobState === 'cancelled') {
+      /* 用户主动停止这一轮：属于中性停止，不报红错，不把已发出的原话回填进草稿；拉回已落盘的过程与回复。 */
+      setAwaitingActive(false)
+      setRealModifyError('')
+      setNotice('已停止这一轮制作，已输出的内容已保留。')
+      updatePendingSubmission(null)
+      if (threads) void threads.loadMessages(effectiveSid, { force: true })
+      rereadRuns()
+      return true
     }
     if (result.state === 'failed') {
       setAwaitingActive(false)
@@ -308,6 +327,21 @@ export async function submitFilmCorrection(
       updatePendingSubmission(null)
       return false
     }
+
+    if (result.state === 'rendered' && currentTaskId) {
+      announceRendered(projectId, currentTaskId, result.version)
+    }
+
+    const liveRender: ChatMessageRender | undefined = (
+      result.state === 'rendered' && result.artifactPath
+    ) || result.state === 'edited' || result.skill || result.sketches?.length
+      ? {
+          state: result.state === 'rendered' && result.artifactPath ? 'rendered' : result.state === 'edited' ? 'edited' : 'asked',
+          ...(result.state === 'rendered' && result.artifactPath ? { version: result.version ?? undefined, artifactPath: result.artifactPath } : {}),
+          ...(result.skill ? { skill: result.skill } : {}),
+          ...(result.sketches?.length ? { sketches: result.sketches, requestId: currentTaskId ?? undefined } : {}),
+        }
+      : undefined
 
     setAgentReply(result.reply)
     if (result.reply) {
@@ -320,7 +354,7 @@ export async function submitFilmCorrection(
       let thinkingSegments: ChatItem['thinkingSegments']
       if (threads) {
         try {
-          const stored = await findStoredReply(effectiveSid, userMessageId, result.reply)
+          const stored = await findStoredReply(effectiveSid, userMessageId, result.reply, result.assistantMessageId)
           if (stored.kind === 'found') {
             serverAiId = stored.messageId
             replyText = stored.text
@@ -361,6 +395,7 @@ export async function submitFilmCorrection(
         ...(executedTools?.length ? { executedTools } : {}),
         ...(thinking ? { thinking } : {}),
         ...(thinkingSegments?.length ? { thinkingSegments } : {}),
+        ...(liveRender ? { render: liveRender } : {}),
         at: Date.now(),
       }
       chat.appendMessage(aiItem)

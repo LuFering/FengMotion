@@ -1,8 +1,9 @@
 import { MessageFilmstrip, type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
-import { Fragment, useEffect, useRef, useState, type ComponentProps } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
+import { CheckpointDrawer } from '@/features/chat/components/CheckpointDrawer'
 import { stripEchoedRange } from '@/features/chat/model/userBubbleText'
 import { parseTimecodeSeconds } from '@/features/chat/model/timecodeTokens'
 import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
@@ -11,6 +12,7 @@ import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { buildThreadItems } from '@/features/chat/model/threadItems'
 import { creationLiveAgentPhase, creationPhaseLabel, type CreationTurn, type RenderOutcome, outcomeFromStoredRender, shippedInVersion } from '@/features/chat/model/creationTurn'
 import { RenderCard } from '@/features/chat/components/RenderCard'
+import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import { Button } from '@/shared/ui/button'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import '@/features/workbench/components/console/console.css'
@@ -86,26 +88,34 @@ function clockOf(at: number): string {
   return new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-function UserMessage({ m, onSeekTime }: { m: ThreadMessage; onSeekTime?: (seconds: number) => void }) {
-  const chips: FrameChip[] = []
-  const seen = new Set<string>()
-  const plain: ThreadRef[] = []
-  for (const ref of m.references ?? []) {
-    const chip = frameChipOf(ref)
-    if (!chip) { plain.push(ref); continue }
-    const key = ref.id || `${chip.time ?? ''}|${chip.version ?? ''}|${chip.title}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    chips.push(chip)
-  }
+/** 独立 memo 化的用户消息行：流式输出期间历史用户消息零重渲染。 */
+const UserMessage = memo(function UserMessage({ m, onSeekTime }: { m: ThreadMessage; onSeekTime?: (seconds: number) => void }) {
+  const { chips, plain } = useMemo(() => {
+    const nextChips: FrameChip[] = []
+    const seen = new Set<string>()
+    const nextPlain: ThreadRef[] = []
+    for (const ref of m.references ?? []) {
+      const chip = frameChipOf(ref)
+      if (!chip) { nextPlain.push(ref); continue }
+      const key = ref.id || `${chip.time ?? ''}|${chip.version ?? ''}|${chip.title}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      nextChips.push(chip)
+    }
+    return { chips: nextChips, plain: nextPlain }
+  }, [m.references])
+  const referenceSummary = useMemo(
+    () => (plain.length ? plain.map((r) => r.label || r.kind) : undefined),
+    [plain],
+  )
   return (
     <div className="wb-user-turn" data-round-id={m.id} tabIndex={-1}>
       <ChatMessage role="user" text={stripEchoedRange(m.text, m.references)} at={m.at}
         bubbleLead={chips.length ? <FrameChips chips={chips} onSeekTime={onSeekTime} /> : undefined}
-        referenceSummary={plain.length ? plain.map((r) => r.label || r.kind) : undefined} />
+        referenceSummary={referenceSummary} />
     </div>
   )
-}
+})
 
 export interface RightPanelThreadProps {
   onStartBrief?: (text: string) => void
@@ -144,18 +154,24 @@ export interface RightPanelThreadProps {
   /** 工作稿有未出片改动时的出片入口（与顶栏同一份）：只挂在最后一轮 */
   currentFilm?: CurrentFilm
   draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
+  /** 提问卡 / 样帧选择直接回发消息，发出后自动恢复贴底跟随 */
+  send?: (text: string) => void
+  /** 失败或停止后重试最后一轮 */
+  retryLastRound?: () => void
+  /** 用户主动发送/插话时递增，强制回到底部恢复跟随 */
+  followSignal?: number
 }
 
 /**
  * 工作台右栏的消息线程：历史加载中/失败/空会话三种状态，用户与 AI 消息及排队请求，
- * 以及本轮结论、执行进度、回复补存和任务结果等随消息流出现的提示。
+ * 以及本轮结论、执行进度、回复补存、轮次检查点与任务结果等随消息流出现的提示。
  */
-export function RightPanelThread({ onStartBrief, starting, onPickResource, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null }: RightPanelThreadProps) {
-  /* 跟随最新内容与「回到最新」：规则与对话页同一套（useScrollFollow） */
+export function RightPanelThread({ onStartBrief, starting, onPickResource, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null, send, retryLastRound, followSignal = 0 }: RightPanelThreadProps) {
+  /* 跟随最新内容与「回到最新」：规则与原对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const { away, toBottom } = useScrollFollow(scrollRef, contentRef, currentSession?.id ?? null, '[data-question-form-interactive="true"]')
-  /* 与对话页同一份创作回合与同一套条目编排 */
+  /* 与原对话页同一份创作回合与同一套条目编排 */
   const creation = useCreationTurns(projectId, currentSession?.id)
   const prevRunningReqRef = useRef<string | null>(null)
   useEffect(() => {
@@ -166,7 +182,7 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
       onRetryMessages?.(currentSession.id)
     }
   }, [creation.running?.requestId, currentSession?.origin, currentSession?.id, onRetryMessages])
-  const items = buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => {
+  const items = useMemo(() => buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => {
     const live = creation.liveProgressOf(turn)
     return {
       id: `turn-${user.id}`, role: 'ai', text: creation.progressOf(turn) ?? turn.reply ?? turn.narration ?? '',
@@ -176,14 +192,74 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
       ...(turn.cancelled ? { stopped: true } : {}),
       taskId: user.id, projectId, sessionId: currentSession?.id, at: turn.startedAt ?? undefined, streaming: turn.running,
     }
-  })
+  }), [messages, creation, projectId, currentSession?.id])
+
   const last = messages[messages.length - 1]
   const replying = last?.role === 'ai' && last.streaming === true
   const running = realModifyBusy || replying || Boolean(creation.running)
+
+  /* 切到原本就在跑的会话时，保留该会话记住的阅读位置不强行拉底；
+     在当前会话中新发起一轮（running 从 false → true）或显式发送/插话（followSignal 递增）才回到底部恢复跟随。 */
+  const prevSessionForFollowRef = useRef<string | null>(currentSession?.id ?? null)
+  const prevRunningForFollowRef = useRef(running)
+  const prevFollowSignalRef = useRef(followSignal)
   useEffect(() => {
-    if (running) toBottom()
-  }, [running, toBottom])
-  const lastUserAt = [...messages].reverse().find((x) => x.role === 'user')?.at ?? null
+    const sid = currentSession?.id ?? null
+    const switchedSession = prevSessionForFollowRef.current !== sid
+    prevSessionForFollowRef.current = sid
+    const startedNewRound = !switchedSession && !prevRunningForFollowRef.current && running
+    prevRunningForFollowRef.current = running
+    const explicitFollow = prevFollowSignalRef.current !== followSignal
+    prevFollowSignalRef.current = followSignal
+    if (startedNewRound || explicitFollow) toBottom()
+  }, [currentSession?.id, running, followSignal, toBottom])
+
+  const sendAndFollow = useMemo(
+    () => (send ? (text: string) => { toBottom(); send(text) } : undefined),
+    [send, toBottom],
+  )
+
+  /* 改动与回退检查点（CheckpointDrawer）：每轮结束或项目出新版本时轻量刷新，运行中不显示。 */
+  const [checkpointTick, setCheckpointTick] = useState(0)
+  const prevCheckpointRunningRef = useRef(running)
+  useEffect(() => {
+    const wasRunning = prevCheckpointRunningRef.current
+    prevCheckpointRunningRef.current = running
+    if (wasRunning && !running) setCheckpointTick((n) => n + 1)
+  }, [running])
+  useEffect(() => onProjectRendered((event) => {
+    if (event.projectId === projectId) setCheckpointTick((n) => n + 1)
+  }), [projectId])
+
+  /* 按 taskId 缓存稳定的 noChange / saveRetry 回调对象，仅随消息列表变化重算，
+     流式 SSE 每帧 delta 不重建 Map，确保历史 WorkbenchAiBlock / AiMessageBlock 的 React.memo 零击穿。 */
+  const noChangeByTaskId = useMemo(() => {
+    const map = new Map<string, { onDismiss: () => void }>()
+    if (!getRoundOutcome) return map
+    for (const m of messages) {
+      if (m.role !== 'ai' || !m.taskId) continue
+      const outcome = getRoundOutcome(m.taskId)
+      if (outcome) {
+        map.set(m.taskId, {
+          onDismiss: () => onClearRoundOutcome?.(outcome.userMessageId),
+        })
+      }
+    }
+    return map
+  }, [messages, getRoundOutcome, onClearRoundOutcome])
+
+  const saveRetryByTaskId = useMemo(() => {
+    const map = new Map<string, () => void>()
+    if (!onRetrySaveReply || unsavedReplies.length === 0) return map
+    for (const entry of unsavedReplies) {
+      if (entry.userMessageId) {
+        map.set(entry.userMessageId, () => onRetrySaveReply(entry))
+      }
+    }
+    return map
+  }, [unsavedReplies, onRetrySaveReply])
+
+  const lastUserAt = useMemo(() => [...messages].reverse().find((x) => x.role === 'user')?.at ?? null, [messages])
   const runLabel = realModifyBusy
     ? executionPhase ? creationPhaseLabel(executionPhase) : '正在执行修改'
     : undefined
@@ -265,32 +341,41 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
                 ))}
               </Fragment>
             )
-            : (
-              /* AI 回合与对话页同一个组件：过程、正文、操作条、成片卡都一样 */
-              <WorkbenchAiBlock key={item.key}
-                m={item.m}
-                isLast={index === items.length - 1}
-                /* 与对话页同一口径：下一条用户消息是表单答案 / 样帧选择 → 提问卡显示「已回答」，
-                   不传的话工作台里答过的卡一律显示「这条提问已经过去了」 */
-                nextUserText={(() => { const next = items[index + 1]; return next?.kind === 'user' ? next.m.text : null })()}
-                pending={running}
-                projectId={projectId}
-                turn={item.turn}
-                renderOutcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
-                livePhase={creationLiveAgentPhase(creation.liveProgressOf(item.turn))}
-                versionVisuals={versionVisuals}
-                onShowPreview={onShowPreview}
-                onCompareVersions={onCompareVersions}
-                onSeekTime={onSeekTime}
-                currentFilm={currentFilm}
-                draftRender={index === items.length - 1 ? draftRender : null}
-                noChange={(() => {
-                  const outcome = getRoundOutcome?.(item.m.taskId)
-                  return outcome ? { onDismiss: () => onClearRoundOutcome?.(outcome.userMessageId) } : null
-                })()}
-                onStopCreation={item.turn?.running ? () => creation.cancel(item.turn as CreationTurn) : undefined}
-              />
-            ))}
+            : (() => {
+              const isLastItem = index === items.length - 1
+              const next = items[index + 1]
+              const nextUserText = next?.kind === 'user' ? next.m.text : null
+              return (
+                /* AI 回合与原对话页同一个组件：过程、正文、操作条、成片卡都一样；
+                   历史轮次通过 React.memo 隔离，流式增量只重渲染当前活跃轮次。 */
+                <WorkbenchAiBlock key={item.key}
+                  m={item.m}
+                  isLast={isLastItem}
+                  /* 与原对话页同一口径：下一条用户消息是表单答案 / 样帧选择 → 提问卡显示「已回答」 */
+                  nextUserText={nextUserText}
+                  pending={isLastItem ? running : false}
+                  projectId={projectId}
+                  turn={item.turn}
+                  renderOutcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
+                  livePhase={item.turn?.running ? creationLiveAgentPhase(creation.liveProgressOf(item.turn)) : null}
+                  versionVisuals={versionVisuals}
+                  onShowPreview={onShowPreview}
+                  onCompareVersions={onCompareVersions}
+                  onSeekTime={onSeekTime}
+                  currentFilm={isLastItem ? currentFilm : undefined}
+                  draftRender={isLastItem ? draftRender : null}
+                  noChange={item.m.taskId ? (noChangeByTaskId.get(item.m.taskId) ?? null) : null}
+                  saveRetry={item.m.taskId ? (saveRetryByTaskId.get(item.m.taskId) ?? null) : null}
+                  retryLastRound={isLastItem ? retryLastRound : undefined}
+                  send={sendAndFollow}
+                  onCancelCreation={item.turn?.running ? creation.cancel : undefined}
+                />
+              )
+            })())}
+          {/* 这一轮改了哪些文件、能否回退：放在线程末尾（一轮结束后的收尾信息），运行中不显示 */}
+          {projectId && !running && items.length > 0 ? (
+            <CheckpointDrawer projectId={projectId} refreshSignal={checkpointTick} disabled={running} />
+          ) : null}
           </div>
         )}
 
@@ -439,13 +524,14 @@ const FOLD_MIN_OVERFLOW = 264
  * 成片结论用紧凑一行条（播放交给监视器），以及完成后的长回复默认折叠（进行中不折）。
  * 两者都经 AiMessageBlock 的 extra 槽挂进来；左侧头像是跟随鼠标的眼睛机器人（EyeTracker，作者要求保留）。
  */
-function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, currentFilm, draftRender = null, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra'> & {
+const WorkbenchAiBlock = memo(function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, currentFilm, draftRender = null, onCancelCreation, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra' | 'onStopCreation'> & {
   renderOutcome: RenderOutcome | null
   versionVisuals: StageVisual[]
   onShowPreview?: (visual: StageVisual) => void
   onCompareVersions?: (before: StageVisual, after: StageVisual) => void
   currentFilm?: CurrentFilm
   draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
+  onCancelCreation?: (turn: CreationTurn) => Promise<void>
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState(false)
@@ -483,6 +569,7 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
     <RenderCard projectId={block.projectId} outcome={renderOutcome} variant="compact" shippedIn={shippedIn}
       latest={current ? versionVisuals.every((v) => v.revision <= current.revision) : false}
       allowRenderDraft={block.isLast && !block.pending && (!draftRender || renderOutcome.kind === 'failed')}
+      onRetry={renderOutcome.kind === 'failed' && block.isLast && !block.pending && block.retryLastRound ? () => block.retryLastRound?.() : undefined}
       onPlay={current && onShowPreview ? () => onShowPreview(current) : undefined}
       onCompare={current && previous && onCompareVersions ? () => onCompareVersions(previous, current) : undefined} />
   ) : null
@@ -521,17 +608,29 @@ function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onComp
     <Button size="xs" variant="ghost" className="wb-fold-toggle" aria-expanded={expanded}
       onClick={() => setExpanded((v) => !v)}>{expanded ? '收起全文' : '展开全文'}</Button>
   ) : null
-  const aiMsg = renderOutcome?.kind === 'failed' && block.m.stopped ? { ...block.m, stopped: false } : block.m
+  const aiMsg = useMemo(
+    () => (renderOutcome?.kind === 'failed' && block.m.stopped ? { ...block.m, stopped: false } : block.m),
+    [renderOutcome?.kind, block.m],
+  )
+  const onStopCreation = useCallback(() => {
+    if (block.turn?.running && onCancelCreation) return onCancelCreation(block.turn)
+    return undefined
+  }, [block.turn, onCancelCreation])
+  const avatar = useMemo(() => (
+    <>
+      <EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />
+      <span className="wb-ai-who">
+        <b>FengMotion</b>
+        {block.m.at ? <time dateTime={new Date(block.m.at).toISOString()}>{clockOf(block.m.at)}</time> : null}
+      </span>
+    </>
+  ), [block.m.at])
   return (
     <div className="wb-fold" ref={wrapRef}>
-      <AiMessageBlock {...block} m={aiMsg} outcome={null} runVariant="compact" extra={toggle || tail ? <>{toggle}{tail}</> : undefined}
-        avatar={<>
-          <EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />
-          <span className="wb-ai-who">
-            <b>FengMotion</b>
-            {block.m.at ? <time dateTime={new Date(block.m.at).toISOString()}>{clockOf(block.m.at)}</time> : null}
-          </span>
-        </>} />
+      <AiMessageBlock {...block} m={aiMsg} outcome={null} runVariant="compact"
+        onStopCreation={block.turn?.running && onCancelCreation ? onStopCreation : undefined}
+        extra={toggle || tail ? <>{toggle}{tail}</> : undefined}
+        avatar={avatar} />
     </div>
   )
-}
+})

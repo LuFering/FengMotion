@@ -255,6 +255,8 @@ function WorkflowHome(props: {
     return () => controller.abort()
   }, [skillProjectKey, summaryRetry, props.libraryRevision])
 
+  const initialFailed = !props.workflows.length && !props.backendReady && Boolean(props.docError || projectsError)
+
   /* 快捷键：/ 打开检索，Escape 收起检索或关闭操作菜单 */
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -262,7 +264,7 @@ function WorkflowHome(props: {
       const target = e.target as HTMLElement | null
       if (target?.closest('[role="dialog"], [role="listbox"], [data-radix-popper-content-wrapper]')) return
       const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      if (e.key === '/' && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.key === '/' && !initialFailed && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         setSearchOpen(true)
         requestAnimationFrame(() => searchInputRef.current?.focus())
@@ -285,7 +287,7 @@ function WorkflowHome(props: {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [deleting, moreOpen, query, searchOpen])
+  }, [deleting, initialFailed, moreOpen, query, searchOpen])
 
   useEffect(() => {
     if (deleting) cancelRef.current?.focus()
@@ -541,75 +543,77 @@ function WorkflowHome(props: {
   return (
     <section className="wf-library wfh" aria-label="工作流首页">
       <div className="wfh-shell">
-        {/* 1. Quiet Floating Studio Header */}
-        <header className="wfh-head">
-          <div className="wfh-head-left">
-            <h1>工作流</h1>
-            <span className="wfh-whisper num">
-              {props.workflows.length || props.backendReady ? props.workflows.length : '—'} 条制片线
-              {runningCount > 0 ? ` · ${runningCount} 条运转中` : ''}
-            </span>
-          </div>
-          <div className="wfh-head-actions">
-            <div
-              className="wfh-search"
-              data-open={isSearchExpanded || undefined}
-              onClick={() => {
-                if (!isSearchExpanded) {
-                  setSearchOpen(true)
-                  requestAnimationFrame(() => searchInputRef.current?.focus())
-                }
-              }}
-            >
-              <UiIcon icon={SemIcons.search} size="xs" />
-              {!isSearchExpanded && (
-                <span className="wfh-search-hint" aria-hidden="true">
-                  搜索 <kbd className="wfh-kbd">/</kbd>
-                </span>
-              )}
-              <input
-                ref={searchInputRef}
-                className="wfh-search-input"
-                type="search"
-                value={query}
-                aria-label="搜索工作流"
-                aria-keyshortcuts="/"
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                  if (event.key !== 'Enter' && event.key !== 'ArrowDown') return
-                  const match = event.currentTarget.closest('.wfh')?.querySelector<HTMLButtonElement>('.wfh-cart')
-                  if (match) { event.preventDefault(); match.focus() }
-                }}
-                placeholder="名称、需求或项目"
-                onChange={(e) => setQuery(e.target.value)}
-                onFocus={() => setSearchOpen(true)}
-                onBlur={() => { if (!query.trim()) setSearchOpen(false) }}
-              />
-              {query && (
-                <button
-                  type="button"
-                  className="wfh-search-clear"
-                  aria-label="清除搜索"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setQuery('')
-                    searchInputRef.current?.focus()
-                  }}
-                >
-                  <UiIcon icon={SemIcons.close} size="xs" />
-                </button>
-              )}
+        {/* 1. Quiet Floating Studio Header（后端初始读取失败时隐藏，避免顶部残留空计数与不可用操作） */}
+        {!initialFailed && (
+          <header className="wfh-head">
+            <div className="wfh-head-left">
+              <h1>工作流</h1>
+              <span className="wfh-whisper num">
+                {props.workflows.length || props.backendReady ? props.workflows.length : '—'} 条制片线
+                {runningCount > 0 ? ` · ${runningCount} 条运转中` : ''}
+              </span>
             </div>
-            <button className="wfh-pill" type="button" onClick={props.onOpenPresets}>
-              <UiIcon icon={SemIcons.download} size="xs" />
-              <span>导入技能</span>
-            </button>
-            <button className="wfh-pill is-primary" type="button" onClick={props.onCreate}>
-              <UiIcon icon={SemIcons.plus} size="xs" />
-              <span>新建</span>
-            </button>
-          </div>
-        </header>
+            <div className="wfh-head-actions">
+              <div
+                className="wfh-search"
+                data-open={isSearchExpanded || undefined}
+                onClick={() => {
+                  if (!isSearchExpanded) {
+                    setSearchOpen(true)
+                    requestAnimationFrame(() => searchInputRef.current?.focus())
+                  }
+                }}
+              >
+                <UiIcon icon={SemIcons.search} size="xs" />
+                {!isSearchExpanded && (
+                  <span className="wfh-search-hint" aria-hidden="true">
+                    搜索 <kbd className="wfh-kbd">/</kbd>
+                  </span>
+                )}
+                <input
+                  ref={searchInputRef}
+                  className="wfh-search-input"
+                  type="search"
+                  value={query}
+                  aria-label="搜索工作流"
+                  aria-keyshortcuts="/"
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                    if (event.key !== 'Enter' && event.key !== 'ArrowDown') return
+                    const match = event.currentTarget.closest('.wfh')?.querySelector<HTMLButtonElement>('.wfh-cart')
+                    if (match) { event.preventDefault(); match.focus() }
+                  }}
+                  placeholder="名称、需求或项目"
+                  onChange={(e) => setQuery(e.target.value)}
+                  onFocus={() => setSearchOpen(true)}
+                  onBlur={() => { if (!query.trim()) setSearchOpen(false) }}
+                />
+                {query && (
+                  <button
+                    type="button"
+                    className="wfh-search-clear"
+                    aria-label="清除搜索"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setQuery('')
+                      searchInputRef.current?.focus()
+                    }}
+                  >
+                    <UiIcon icon={SemIcons.close} size="xs" />
+                  </button>
+                )}
+              </div>
+              <button className="wfh-pill" type="button" onClick={props.onOpenPresets}>
+                <UiIcon icon={SemIcons.download} size="xs" />
+                <span>导入技能</span>
+              </button>
+              <button className="wfh-pill is-primary" type="button" onClick={props.onCreate}>
+                <UiIcon icon={SemIcons.plus} size="xs" />
+                <span>新建</span>
+              </button>
+            </div>
+          </header>
+        )}
 
         {!!props.workflows.length && (projectsError !== null || summaryFailed) && (
           <NoticeBanner className="wf-inline-notice" tone="warn"
@@ -774,19 +778,19 @@ function WorkflowHome(props: {
         {!!props.workflows.length && benchBar}
         {!activeItem ? (
           <div className="wf-library-empty" role="status">
-            {q
-              ? <EmptyState icon="search" title={`没有找到「${query.trim()}」`} body="按名称、需求或关联项目搜索。" action={{ label: '清除搜索', onClick: () => { setQuery(''); setSearchOpen(false) } }} secondary={{ label: '新建工作流', onClick: props.onCreate }} />
-              : !props.workflows.length && !props.backendReady && (props.docError || projectsError)
-                ? <ErrorState
-                    title="工作流读取失败"
-                    body={props.docError || projectsError || '连不上本地服务，请确认后端已启动且地址正确。'}
-                    retryLabel="重试读取"
-                    onRetry={() => {
-                      void initializeDocuments().catch(() => {})
-                      void refreshProjects()
-                      props.onChanged()
-                    }}
-                  />
+            {initialFailed
+              ? <ErrorState
+                  title="工作流读取失败"
+                  body={props.docError || projectsError || '连不上本地服务，请确认后端已启动且地址正确。'}
+                  retryLabel="重试读取"
+                  onRetry={() => {
+                    void initializeDocuments().catch(() => {})
+                    void refreshProjects()
+                    props.onChanged()
+                  }}
+                />
+              : q
+                ? <EmptyState icon="search" title={`没有找到「${query.trim()}」`} body="按名称、需求或关联项目搜索。" action={{ label: '清除搜索', onClick: () => { setQuery(''); setSearchOpen(false) } }} secondary={{ label: '新建工作流', onClick: props.onCreate }} />
               : !props.backendReady && !props.workflows.length
                 ? <p>正在读取工作流…</p>
               : filter !== 'all'

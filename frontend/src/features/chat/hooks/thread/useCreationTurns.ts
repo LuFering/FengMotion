@@ -8,8 +8,9 @@ import { creationProgressText, turnsForSession, type CreationTurn, type RenderOu
  */
 export function useCreationTurns(projectId: string | null | undefined, sessionId: string | null | undefined) {
   const subscribe = useCallback((cb: () => void) => (projectId ? watchCreation(projectId, sessionId, cb) : () => {}), [projectId, sessionId])
-  const snap = useSyncExternalStore(subscribe, () => creationSnapshot(projectId))
-  useSyncExternalStore(watchStreamOutcomes, streamOutcomesVersion)
+  const getSnap = useCallback(() => creationSnapshot(projectId), [projectId])
+  const snap = useSyncExternalStore(subscribe, getSnap, getSnap)
+  useSyncExternalStore(watchStreamOutcomes, streamOutcomesVersion, streamOutcomesVersion)
 
   const turns = useMemo(() => turnsForSession(snap.jobs, sessionId), [snap.jobs, sessionId])
   const progressText = sessionId ? snap.progress[sessionId] : undefined

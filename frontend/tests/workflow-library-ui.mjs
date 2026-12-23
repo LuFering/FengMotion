@@ -39,8 +39,8 @@ try {
         const endpoint = url.pathname.slice(4)
         const reply = json => route.fulfill({ json })
         const fail = () => route.fulfill({ status: 503, json: { error: { message: '' } } })
-        if (endpoint === '/projects') return outage === 'projects' ? fail() : reply({ items: [project] })
-        if (endpoint === '/local-documents') return reply([])
+        if (endpoint === '/projects') return (outage === 'projects' || outage === 'offline') ? fail() : reply({ items: [project] })
+        if (endpoint === '/local-documents') return outage === 'offline' ? fail() : reply([])
         if (endpoint.endsWith('/creation-jobs')) return outage === 'jobs' ? fail() : reply([])
         if (endpoint.endsWith('/scene')) return reply({ projectId: project.id, initialized: false })
         if (endpoint.endsWith('/drafts')) return outage === 'drafts' ? fail() : reply([draft])
@@ -98,9 +98,15 @@ try {
     await sizes('projects-compact', '.pj-page,.pj-library,.pj-heading,.pj-location,.pj-actions,.pj-search,.pj-rows')
     await button('列表视图').click()
     await sizes('projects-list', '.pj-page,.pj-library,.pj-heading,.pj-location,.pj-actions,.pj-rows,.pj-meta')
-    outage = 'projects'
+    outage = 'offline'
     await visit('methods')
+    await page.getByText('工作流读取失败').waitFor()
+    assert.equal(await page.locator('.wfh-head').count(), 0, '后端读取失败时不展示工作流顶部栏')
+    await shot('workflow-offline')
+    outage = 'projects'
+    await page.locator('.wfh').getByRole('button', { name: '重试读取' }).click()
     await page.getByText('关联项目暂时读不到').waitFor()
+    assert.equal(await page.locator('.wfh-head').count(), 1, '恢复后端后展示工作流顶部栏')
     await shot('workflow-error')
     outage = ''
     await page.locator('.wfh').getByRole('button', { name: '重试读取' }).click()

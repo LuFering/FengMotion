@@ -16,14 +16,10 @@ import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
 import { useHomeMorphMenu } from '@/features/home/hooks/useHomeMorphMenu'
 
 const HOME_STARTERS = [
-  { label: '香水广告', prompt: '做一条 15 秒香水广告，画面简洁、有质感',
-    art: <path d="M14 4h8v4h-8zM15 8v3l-5 3v10h16V14l-5-3V8M10 15h16M15 18h6v3h-6zM28 3v6m-3-3h6M5 22h3m20 0h3" /> },
-  { label: '雨夜短片', prompt: '做一个雨夜重逢的故事短片，氛围温暖',
-    art: <path d="M4 16q9-17 26-4l-2 2-1 2q-4-3-7 1-4-3-7 1-4-3-9-2ZM16 6l.3 1M16 17l1 5a2 2 0 0 1-4 1M8 3 6 7m22-4-2 3M5 20l-1 2m25-3-2 4m-5-2-1 2" /> },
-  { label: '旅行快剪', prompt: '把我的旅行素材剪成一条节奏轻快的短视频',
-    art: <><circle cx="23" cy="8" r="3.5" /><path d="M2 19 12 6l9 12 5-6 7 8M9 10l3 2 2-2m-11 11h20l-11 4h19" /></> },
-  { label: '科普动画', prompt: '做一条 30 秒科普视频，讲清什么是 Token',
-    art: <><ellipse cx="18" cy="14" rx="15" ry="5.5" transform="rotate(-34 18 14)" /><ellipse cx="18" cy="14" rx="15" ry="5.5" transform="rotate(34 18 14)" /><circle cx="18" cy="14" r="2" fill="currentColor" /></> },
+  { label: '香水广告', prompt: '做一条 15 秒香水广告，画面简洁、有质感' },
+  { label: '雨夜短片', prompt: '做一个雨夜重逢的故事短片，氛围温暖' },
+  { label: '旅行快剪', prompt: '把我的旅行素材剪成一条节奏轻快的短视频' },
+  { label: '科普动画', prompt: '做一条 30 秒科普视频，讲清什么是 Token' },
 ] as const
 
 /** 只滚动模型目录，不能让滚轮或键盘把整张输入卡推离视口。 */
@@ -350,6 +346,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
           <SkillPicker choiceKey={HOME_KEY} projectId={projectId} disabled={starting} />
           <span className="hf-spacer" />
           <div className="hf-send-group">
+            <span className="hf-count" data-show={draft.length >= 1 ? '' : undefined}>{Array.from(draft).length} 字</span>
             <div className="hf-btnwrap hf-harnesswrap"
                  data-connected={harnessState.state === 'available' || undefined}
                  style={{ '--brand': harness.color } as React.CSSProperties}>
@@ -516,7 +513,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
       {(!notReady || hasInput) && (
         <div className="hf-starters" data-hidden={hasInput || busySending || undefined} aria-hidden={hasInput || busySending || undefined}>
           {HOME_STARTERS.map((s) => (
-            <Button key={s.label} type="button" variant="ghost" className="hf-starter"
+            <button key={s.label} type="button" className="hf-starter"
                     data-preview={previewText === s.prompt || undefined}
                     aria-description={s.prompt}
                     onPointerEnter={(event) => { if (event.pointerType === 'mouse') setPreview(s.prompt) }}
@@ -532,9 +529,8 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
                         if (el) { el.focus(); el.setSelectionRange(s.prompt.length, s.prompt.length) }
                       })
                     }}>
-              <svg className="hf-starter-art size-auto" viewBox="0 0 36 28" aria-hidden="true">{s.art}</svg>
               {s.label}
-            </Button>
+            </button>
           ))}
         </div>
       )}
@@ -560,14 +556,11 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
         </p>
       ) : !busySending && !startError && (
         <div className="hf-sample-hint" data-empty={!hasInput || undefined}>
-          {draft && <><span className="hf-count">{Array.from(draft).length} 字</span><span className="hf-hint-dot" aria-hidden="true">·</span></>}
           <kbd>Enter</kbd><span>发送</span>
           <span className="hf-hint-dot" aria-hidden="true">·</span>
           <kbd>Shift</kbd><kbd>Enter</kbd><span>换行</span>
-          {!hasInput && <>
-            <span className="hf-hint-dot" aria-hidden="true">·</span>
-            <kbd>Tab</kbd><span>采纳示例</span>
-          </>}
+          <span className="hf-hint-dot" aria-hidden="true">·</span>
+          <kbd>Tab</kbd><span>采纳示例</span>
           <span className="hf-hint-dot" aria-hidden="true">·</span>
           <span className="hf-hint-drop">支持拖放或粘贴素材</span>
         </div>

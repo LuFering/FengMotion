@@ -95,10 +95,18 @@ try {
     await page.setViewportSize({ width, height })
     await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
     await page.waitForFunction(() => {
-      const left = selector => document.querySelector(selector).getBoundingClientRect().left
-      const x = document.querySelector('.hf-under').getPointAtLength(0).x
+      const title = document.querySelector('.hf-title').getBoundingClientRect()
+      const kw = document.querySelector('.hf-kw').getBoundingClientRect()
+      const under = document.querySelector('.hf-under')
+      const len = under.getTotalLength()
+      const p0 = under.getPointAtLength(0)
+      const p1 = under.getPointAtLength(len)
       const page = document.querySelector('.hf-page')
-      return page.scrollWidth <= page.clientWidth + 1 && Math.abs(x + left('.hf-title') - left('.hf-kw')) < 1
+      return page.scrollWidth <= page.clientWidth + 1 &&
+        len > 0 &&
+        Math.abs(p0.x + title.left - kw.left) < 1 &&
+        Math.abs(p1.x + title.left - kw.right) < 1 &&
+        p0.y + title.top >= kw.bottom
     })
     const overflow = await page.locator('.hf-page, .hf-toolbar, .hf-stage, .hf-composer, .hf-starter')
       .evaluateAll(nodes => nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className))
@@ -143,13 +151,7 @@ try {
     assert.equal(await page.locator('.hf-harness-model').textContent(), '模型 17')
   }
 
-  await page.locator('.hf-reel-select').nth(1).click()
-  await page.waitForFunction(() => document.querySelector('.hf-reel-select progress')?.value > 0)
-  await page.locator('.hf-reel-toggle').click()
-  await page.waitForFunction(() => document.querySelector('.hf-reel').paused)
-  await capture('reel-paused')
-  await page.locator('.hf-reel-toggle').click()
-  await page.waitForFunction(() => !document.querySelector('.hf-reel').paused)
+  assert.equal(await page.locator('.hf-reel-controls').count(), 0, '右侧文案区恢复原版，不再展示底部样片切换条')
 
   const video = { name: '同名片段.mp4', mimeType: 'video/mp4', buffer: await readFile(resolve(dist, 'media/home/reel-1.mp4')) }
   await page.locator('.hf-left-module input[type=file]').first().setInputFiles(Array(7).fill(video))

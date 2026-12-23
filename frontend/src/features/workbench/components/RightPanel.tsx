@@ -3,7 +3,11 @@ import { FrameShortcut, type FrameAction } from '@/features/workbench/components
 import { type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
-import { compactSession, fetchSessionContextUsage, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
+import { compactSession, fetchSessionContextUsage, steerCreationJob, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
+import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
+import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
+import { Button } from '@/shared/ui/button'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
 import { RightPanelThread } from '@/features/workbench/components/rightpanel/RightPanelThread'
 import { LeiBoxComposer, type ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
@@ -75,7 +79,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   onNotice,
   onRetryMessages, isSessionLoading,
   messages, onStartBrief, rangeSpan, onCompareVersions, onShowPreview, onSeekTime, versionVisuals = [], currentFilm, frameAction, draftRender = null, onClearRange, onResetScope,
-  onRestoreVersion, onViewLead, sessionDraft }:
+  onRestoreVersion, onViewLead, sessionDraft, onPersistSteerMessage }:
   { projectId: string; target: AgentReference; preview: StageVisual | null; stageLead?: StageVisual | null; projectVersionNumber?: number | null; projectVersionAuthoritative?: boolean; projectVersion?: ProjectVersionInfo; chat: ChatState; sideTab: SideTab; setSideTab: (v: SideTab) => void; focusChatKey: number
     scope: 'project'|'scene'|'selection'
     scopeShort: string
@@ -139,6 +143,8 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     onRestoreVersion?: (version: number) => void
     onViewLead?: () => void
     sessionDraft: ReturnType<typeof useSessionDraft>
+    /** 运行中插话送达后把该条用户消息同步落库，不传时退回仅本地追加 */
+    onPersistSteerMessage?: (sessionId: string, text: string, idempotencyKey: string) => Promise<void>
     }) {
   /* ── 输入框里的引擎 / 模型 / 推理强度 ──
      与对话界面同一套派生逻辑：模型列表以**后端目录**为准
@@ -170,7 +176,114 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
    * 用户点了却什么都没停 —— 按钮在说谎。现在只在「确实能停」时给停止键。</p>
    */
   const { replyStreamActive, stopping, setStopping } = useReplyStop({ chat, currentSession, engineeringBusy, onNotice })
-  const starting = !preview && !draftRender && !activeLive && !engineeringBusy && messages.length === 0 && !isSessionLoading
+  /* 订阅当前会话的实时创作回合：输入框据此提供「停止」「立即插话（steer）」与「排队追问」，与原对话页能力完全对齐。 */
+  const creation = useCreationTurns(projectId, currentSession?.id)
+  const runningCreation = creation.running
+  const [creationStoppingId, setCreationStoppingId] = useState<string | null>(null)
+  const creationStopping = Boolean(runningCreation && creationStoppingId === runningCreation.requestId)
+  const isTurnRunning = replyStreamActive || Boolean(runningCreation) || engineeringBusy
+  const canStopCurrent = replyStreamActive || Boolean(runningCreation)
+  const composerHardLocked = (engineeringBusy && !runningCreation) || stopping || creationStopping
+
+  /* 显式发送 / 插话 / 提问卡作答时递增，通知消息线程回到最新并恢复跟随。 */
+  const [followSignal, setFollowSignal] = useState(0)
+
+  /* 运行中追问排队（对齐原对话页 ConversationComposerSeat）：
+     按会话 id 隔离，切会话即自动归零不串发；点停止时暂停续发，允许用户确认继续或移除。 */
+  const activeSidKey = currentSession?.id ?? null
+  const [queueState, setQueueState] = useState<{
+    sessionId: string | null
+    items: Array<{ id: string; text: string }>
+    pausedByStop: boolean
+  }>({ sessionId: null, items: [], pausedByStop: false })
+  const queuedPrompts = useMemo(
+    () => (queueState.sessionId === activeSidKey ? queueState.items : []),
+    [queueState.sessionId, queueState.items, activeSidKey],
+  )
+  const queuePausedByStop = queueState.sessionId === activeSidKey ? queueState.pausedByStop : false
+  const [steering, setSteering] = useState(false)
+
+  const clearComposerDraftPreservingTarget = useCallback(() => {
+    chat.setDraft('')
+    const keptTarget = sessionDraft.draft.targetSnapshot
+    sessionDraft.clearDraft()
+    if (keptTarget) sessionDraft.updateDraft({ targetSnapshot: keptTarget })
+  }, [chat, sessionDraft])
+
+  const enqueuePrompt = useCallback((raw: string) => {
+    const clean = raw.trim()
+    if (!clean) return
+    setQueueState((prev) => {
+      const base = prev.sessionId === activeSidKey ? prev.items : []
+      return {
+        sessionId: activeSidKey,
+        items: [...base, { id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, text: clean }],
+        pausedByStop: false,
+      }
+    })
+    clearComposerDraftPreservingTarget()
+  }, [activeSidKey, clearComposerDraftPreservingTarget])
+
+  const removeQueuedPrompt = useCallback((id: string) => {
+    setQueueState((prev) => {
+      if (prev.sessionId !== activeSidKey) return prev
+      return { ...prev, items: prev.items.filter((q) => q.id !== id) }
+    })
+  }, [activeSidKey])
+
+  const resumeQueuedPrompts = useCallback(() => {
+    setQueueState((prev) => (prev.sessionId === activeSidKey ? { ...prev, pausedByStop: false } : prev))
+  }, [activeSidKey])
+
+  /* 立即插话（对齐 T3 Code / 原对话页 steer）：直接送进正在执行的引擎回合；未送达或异常时自动退回排队，不丢用户输入。 */
+  const steerPrompt = useCallback(async (raw: string) => {
+    const clean = raw.trim()
+    if (!clean || !runningCreation || runningCreation.queued || steering) return
+    setSteering(true)
+    try {
+      const result = await steerCreationJob(projectId, runningCreation.requestId, clean)
+      if (!result.delivered) {
+        enqueuePrompt(clean)
+        return
+      }
+      const sid = activeSidKey
+      if (sid && onPersistSteerMessage) {
+        try {
+          await onPersistSteerMessage(sid, clean, `steer-${runningCreation.requestId}-${Date.now()}`)
+        } catch {
+          chat.addUserMessage(clean, undefined, projectId, sid)
+        }
+      } else if (sid) {
+        chat.addUserMessage(clean, undefined, projectId, sid)
+      }
+      clearComposerDraftPreservingTarget()
+      setFollowSignal((n) => n + 1)
+      onNotice?.('已将补充说明发送给当前制作轮次。')
+    } catch {
+      enqueuePrompt(clean)
+    } finally {
+      setSteering(false)
+    }
+  }, [runningCreation, steering, projectId, activeSidKey, onPersistSteerMessage, chat, clearComposerDraftPreservingTarget, enqueuePrompt, onNotice])
+
+  /* 线程内提问卡作答 / 样帧选择：不污染输入框草稿，直接提交并恢复贴底跟随。 */
+  const handleThreadSend = useCallback((text: string) => {
+    const clean = text.trim()
+    if (!clean || isTurnRunning || stopping || creationStopping) return
+    setFollowSignal((n) => n + 1)
+    void onSubmit(clean)
+  }, [isTurnRunning, stopping, creationStopping, onSubmit])
+
+  /* 失败/停止轮次的一键重试（操作条 & 成片卡）：复用最近一条用户要求重新提交。 */
+  const handleRetryLastRound = useCallback(() => {
+    if (isTurnRunning || stopping || creationStopping) return
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user' && m.text.trim())
+    if (!lastUser) return
+    setFollowSignal((n) => n + 1)
+    void onSubmit(lastUser.text.trim())
+  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit])
+
+  const starting = !preview && !draftRender && !activeLive && !engineeringBusy && !runningCreation && messages.length === 0 && !isSessionLoading
   const composeMode = selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
   const { busy: uploadBusy, pending: uploadPending, inputRef: uploadInputRef, openPicker: openUploadPicker, addFiles: addUploadFiles, addItems: addUploadItems, available: uploadsAvailable } = useWorkbenchUploads({
     projectId,
@@ -179,6 +292,24 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     onAdd: onAddReferences,
     onNotice,
   })
+  const drainNextQueued = useEffectEvent(() => {
+    if (isTurnRunning || stopping || creationStopping || uploadBusy || queuePausedByStop || queuedPrompts.length === 0) return
+    const [next, ...rest] = queuedPrompts
+    setQueueState({ sessionId: activeSidKey, items: rest, pausedByStop: false })
+    setFollowSignal((n) => n + 1)
+    void onSubmit(next.text)
+  })
+  useEffect(() => {
+    if (isTurnRunning || stopping || creationStopping || uploadBusy || queuePausedByStop || queuedPrompts.length === 0) return
+    const timer = window.setTimeout(() => { drainNextQueued() }, 0)
+    return () => window.clearTimeout(timer)
+  }, [isTurnRunning, stopping, creationStopping, uploadBusy, queuePausedByStop, queuedPrompts.length, activeSidKey])
+
+  /* 最新任务清单（todo_write 整表替换）：停靠在输入框正上方，与原对话页一致。 */
+  const lastTodos = useMemo(
+    () => [...messages].reverse().find((m) => m.todos && m.todos.length > 0)?.todos ?? null,
+    [messages],
+  )
   const handleUpdateReference = useMemo(
     () => onUpdateReference ? (ref: AgentReference) => onUpdateReference(ref, { projectId, sessionId: currentSession?.id ?? null }) : undefined,
     [onUpdateReference, projectId, currentSession?.id],
@@ -325,7 +456,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   const activeSessionUsage = sessionUsage && sessionUsage.sessionId === currentSession?.id ? sessionUsage : null
   const canCompact = Boolean(
     projectId && currentSession?.id && (messages.some((m) => m.role === 'ai') || activeSessionUsage?.hasSession)
-    && !engineeringBusy && !replyStreamActive && !stopping && !compacting,
+    && !isTurnRunning && !stopping && !creationStopping && !compacting,
   )
   const handleCompact = useCallback(() => {
     const sid = currentSession?.id
@@ -423,7 +554,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
         <>
           <RightPanelThread
             starting={starting}
-            onStartBrief={canStartBrief(sessionDraft.draft.text) && !engineeringBusy && !replyStreamActive && !stopping ? onStartBrief : undefined}
+            onStartBrief={canStartBrief(sessionDraft.draft.text) && !isTurnRunning && !stopping && !creationStopping ? onStartBrief : undefined}
             onPickResource={onOpenResourcePicker}
             currentFilm={currentFilm}
             activeDone={activeDone}
@@ -455,10 +586,14 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             onShowPreview={onShowPreview}
             onSeekTime={onSeekTime}
             onCompareVersions={onCompareVersions}
+            send={handleThreadSend}
+            retryLastRound={handleRetryLastRound}
+            followSignal={followSignal}
           />
 
-          {/* 锁定与输入框 busy 同一条件：任务 / 回复进行中整组控件一起不可用，不只是输入框变灰 */}
-          <div className="fw-compose" data-locked={(engineeringBusy || replyStreamActive || stopping) || undefined}>
+          {/* 只有无法通过聊天停止的工程任务（如独立出片渲染）或正在停止中时才锁死整个输入区；
+              正在跑创作回合时保留输入框可输入（支持立即插话 / 排队追问）并提供停止键。 */}
+          <div className="fw-compose" data-locked={composerHardLocked || undefined}>
             {/* 只在**同一条版本序列**内才提示「历史」。
                 原先 `preview.revision !== stageLead.revision` 跨来源比较：
                 看着场景 v4、而列表首项是试片 v2 时也会报「正在查看历史 v4」，
@@ -490,6 +625,50 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                      accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a"
                      onChange={(e) => { addUploadFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             )}
+            {lastTodos && (
+              <div className="cv3-todo-dock">
+                <ChecklistDrawer items={lastTodos} defaultOpen={!isTurnRunning} />
+              </div>
+            )}
+            {(queuedPrompts.length > 0 || (isTurnRunning && canStopCurrent && sessionDraft.draft.text.trim().length > 0)) && (
+              <div className="cv3-queue" role="status">
+                {isTurnRunning && canStopCurrent && sessionDraft.draft.text.trim().length > 0 && (
+                  <div className="cv3-queue-line">
+                    <span className="cv3-queue-hint">
+                      {runningCreation && !runningCreation.queued
+                        ? 'AI 正在制作：这句话可以立即插进当前这一轮，或等它结束后再发'
+                        : '当前轮次进行中：这句话可以先排队，等本轮结束后自动发送'}
+                    </span>
+                    <span className="cv3-queue-actions">
+                      {runningCreation && !runningCreation.queued && (
+                        <Button size="xs" variant="secondary" disabled={steering} onClick={() => { void steerPrompt(sessionDraft.draft.text) }}>
+                          {steering ? '插话中…' : '立即插话'}
+                        </Button>
+                      )}
+                      <Button size="xs" variant="ghost" onClick={() => enqueuePrompt(sessionDraft.draft.text)}>排队发送</Button>
+                    </span>
+                  </div>
+                )}
+                {queuedPrompts.length > 0 && (
+                  <ul className="cv3-queue-list">
+                    {queuedPrompts.map((item, idx) => (
+                      <li key={item.id} className="cv3-queue-item">
+                        <span className="cv3-queue-index num">{idx + 1}</span>
+                        <span className="cv3-queue-text" title={item.text}>{item.text}</span>
+                        <span className="cv3-queue-meta">{queuePausedByStop ? '已暂停' : '本轮结束后发送'}</span>
+                        {queuePausedByStop && idx === 0 && !isTurnRunning && (
+                          <Button size="xs" variant="ghost" className="cv3-queue-resume" onClick={resumeQueuedPrompts}>继续发送</Button>
+                        )}
+                        <button type="button" className="cv3-queue-x" aria-label="移除这条排队消息"
+                                onClick={() => removeQueuedPrompt(item.id)}>
+                          <UiIcon icon={SemIcons.close} size="xs" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             <div className="wb-compose-box">
             <ComposeContextBar
               onClearRange={onClearRange}
@@ -510,16 +689,16 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               references={references}
               scope={scope}
               sessionDraft={sessionDraft}
-              locked={engineeringBusy || replyStreamActive || stopping}
+              locked={isTurnRunning || stopping || creationStopping}
             />
-            {frameAction && !sessionDraft.draft.targetSnapshot && !engineeringBusy && !replyStreamActive && !stopping && (
+            {frameAction && !sessionDraft.draft.targetSnapshot && !isTurnRunning && !stopping && !creationStopping && (
               <FrameShortcut {...frameAction} />
             )}
             <div className="wb-compose-tools">
-              <ReferenceChips references={references} locked={engineeringBusy || replyStreamActive || stopping}
+              <ReferenceChips references={references} locked={isTurnRunning || stopping || creationStopping}
                 onRemoveReference={onRemoveReference} onLocateReference={onLocateReference}
                 onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={handleUpdateReference} />
-              <SkillPicker choiceKey={currentSession?.id} projectId={projectId} disabled={engineeringBusy || replyStreamActive || stopping} />
+              <SkillPicker choiceKey={currentSession?.id} projectId={projectId} disabled={isTurnRunning || stopping || creationStopping} />
             </div>
             <LeiBoxComposer
               focusRequestKey={focusChatKey}
@@ -527,7 +706,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               addMenu={[
                 { id: 'pick', label: '引用资源（素材 / 参考片 / 特效）', onSelect: onOpenResourcePicker },
                 ...(uploadsAvailable ? [{ id: 'upload', label: uploadBusy ? `正在上传 ${uploadPending} 个文件…` : '上传图片 / 视频 / 音频', disabled: uploadBusy, onSelect: openUploadPicker }] : []),
-                { id: 'clear', label: '清空参考素材', disabled: engineeringBusy || replyStreamActive || stopping || !references.some((r) => r.role !== 'target'), onSelect: onClearReferences },
+                { id: 'clear', label: '清空参考素材', disabled: isTurnRunning || stopping || creationStopping || !references.some((r) => r.role !== 'target'), onSelect: onClearReferences },
                 ...(projectId && currentSession?.id ? [{
                   id: 'compact',
                   label: compacting ? '正在压缩上下文…' : '压缩上下文',
@@ -550,13 +729,27 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               contextUsage={wbContextUsage}
               contextUsageFallbackTokens={wbPromptTokens}
               contextPanel={wbMeterPanel}
-              busy={engineeringBusy || replyStreamActive || stopping}
-              /* 只有会话回复流在跑时才给停止键：工程任务停不了，给了就是骗点击。
-                 官方只看 busy 画停止键，所以能否停止要单独告诉包装层（canStop）。
-                 工程任务的取消入口在下方任务面板，不在输入框。 */
-              canStop={replyStreamActive}
-              stopping={stopping}
+              busy={isTurnRunning || stopping || creationStopping}
+              /* 会话回复流或创作回合在跑时都给真实停止键；纯渲染等不可由聊天停止的工程任务仍保持锁定。 */
+              canStop={canStopCurrent}
+              stopping={stopping || creationStopping}
               onStop={() => {
+                if (queuedPrompts.length > 0) {
+                  setQueueState((prev) => (prev.sessionId === activeSidKey ? { ...prev, pausedByStop: true } : prev))
+                }
+                if (runningCreation) {
+                  const target = runningCreation
+                  setCreationStoppingId(target.requestId)
+                  void creation.cancel(target)
+                    .catch((err: unknown) => {
+                      const msg = err instanceof Error && err.message.trim() ? err.message.trim() : '停止请求未确认，请重试。'
+                      onNotice?.(`未能停止当前制作：${msg}`)
+                    })
+                    .finally(() => {
+                      setCreationStoppingId((cur) => (cur === target.requestId ? null : cur))
+                    })
+                  return
+                }
                 const sid = currentSession?.id
                 if (!sid) return
                 /* 停止必须打到后端：只断本地 SSE 的话，后端进程会继续跑完并落库。
@@ -608,6 +801,11 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               onSubmit={(payload) => {
                 const v = payload.text.trim()
                 if (!v) return
+                /* 运行中提交直接进入追问队列（对齐原对话页 ConversationComposerSeat），不丢失输入 */
+                if (isTurnRunning) {
+                  if (canStopCurrent) enqueuePrompt(v)
+                  return
+                }
                 /* 上传还没完成就发，文件不会进这次修改：拦住并说明，原话留在输入框 */
                 if (uploadBusy) { onNotice?.('附件还在上传，请等上传完成后再发送。'); return }
                 /* 用户主动手动发送时取消未触发的首页自动发送 */
@@ -615,16 +813,13 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                   activeHomeTransferRef.current.cancelled = true
                   setPendingHomeAutoSend(null)
                 }
-                /* 发出即清空（与对话页一致）：这一轮可能要跑几分钟，原话一直留在输入框里会被当成没发出去。
+                /* 发出即清空（与原对话页一致）：这一轮可能要跑几分钟，原话一直留在输入框里会被当成没发出去。
                    没发出去时放回原话，用户改一个字就能重发；用户已经开始输入新内容则不覆盖。 */
-                chat.setDraft('')
-                /* 目标快照留着：引用列表里的目标不会随清空消失，快照一清，胶囊就和下一次实际提交的目标对不上（R5 F3-2） */
-                const keptTarget = sessionDraft.draft.targetSnapshot
-                sessionDraft.clearDraft()
-                if (keptTarget) sessionDraft.updateDraft({ targetSnapshot: keptTarget })
+                clearComposerDraftPreservingTarget()
                 const clearedTextVersion = currentFieldVersions(projectId, currentSession?.id ?? null).text
                 typedSinceSubmit.current = false
                 lastSubmitted.current = v
+                setFollowSignal((n) => n + 1)
                 void onSubmit(v).then((ok) => {
                   if (!ok && !typedSinceSubmit.current) {
                     restoreDraftTextIfUnedited(projectId, currentSession?.id ?? null, v, clearedTextVersion)

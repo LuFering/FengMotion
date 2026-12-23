@@ -1,6 +1,4 @@
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { Button } from '@/shared/ui/button'
-import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { useHarnessSelection, setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
@@ -19,11 +17,11 @@ import { toast } from '@/shared/lib/toast'
  * 原样取自 public/preview/home-film-v3.html 的 nav + hero；
  * 首屏动效也按原逻辑搬：逐字入场 → 牵线 → 续写 → 下划线 → 印章 → 内容上浮。
  */
-const CHAR_STEP = 60
-const CURVE_START = 5 * CHAR_STEP + 90
+const CHAR_STEP = 95
+const CURVE_START = 5 * CHAR_STEP + 220
 const CURVE_MS = 620
-const L2_START = CURVE_START + CURVE_MS + 60
-const UNDER_START = L2_START + 5 * CHAR_STEP + 90
+const L2_START = CURVE_START + CURVE_MS + 260
+const UNDER_START = L2_START + 5 * CHAR_STEP + 260
 const READY_AT = UNDER_START + 500
 const MIST_PHRASES = [
   '做一条 15 秒香水广告，画面简洁、有质感',
@@ -48,7 +46,7 @@ const HERO_CYCLES: HeroCycle[] = [
 
 const HERO_LEAD = '让 AI agent 用一行行代码，重新定义你内心的小巧思。'
 const TEXT_HOLD = 4600
-const FADE_MS = 320
+const FLIP_MS = 620
 const VIDEO_HOLD = 10000
 
 type HeroPhase = 'text' | 'textOut' | 'video' | 'videoOut'
@@ -111,23 +109,46 @@ function HeroTitle({ copy, cycle }: { copy: HeroCycle; cycle: number }) {
       under.style.strokeDashoffset = String(ulen)
     }
 
-    // 等字体布局稳定后再测线，并在容器宽度变化（如侧栏展开/收起）时重测，避免牵线/下划线错位
-    document.fonts?.ready.then(() => { measure() })
-    timers.push(window.setTimeout(measure, 60))
+    // 等字体布局稳定后再测线，并在容器宽度变化（如侧栏展开/收起）或主题切换时重测，避免牵线/下划线错位
+    let rafA = 0
+    let rafB = 0
+    const scheduleMeasure = () => {
+      measure()
+      window.cancelAnimationFrame(rafA)
+      window.cancelAnimationFrame(rafB)
+      // 容器查询（cqi）字号向 .hf-kw 子节点继承可能晚一帧完成，补两帧确保起终点与字宽同步。
+      rafA = window.requestAnimationFrame(() => {
+        measure()
+        rafB = window.requestAnimationFrame(measure)
+      })
+    }
+
+    document.fonts?.ready.then(() => { scheduleMeasure() })
+    timers.push(window.setTimeout(scheduleMeasure, 60))
     timers.push(window.setTimeout(() => curveRef.current?.classList.add('is-drawn'), CURVE_START))
     timers.push(window.setTimeout(() => underRef.current?.classList.add('is-drawn'), UNDER_START))
     const ro = typeof ResizeObserver !== 'undefined' && titleRef.current
-      ? new ResizeObserver(() => measure())
+      ? new ResizeObserver(() => scheduleMeasure())
       : null
     if (ro && titleRef.current) {
       ro.observe(titleRef.current)
-      // 容器断点切换后字宽可能晚一帧才更新，标题框尺寸不一定再次变化。
+      // 容器断点切换后字宽可能晚一帧才更新，同时观察首字与关键词末字，确保 .hf-kw 缩放后重测。
       const firstChar = titleRef.current.querySelector('.hf-char-l1')
+      const kwChars = titleRef.current.querySelectorAll('.hf-kw .hf-char')
+      const lastKwChar = kwChars[kwChars.length - 1]
       if (firstChar) ro.observe(firstChar)
+      if (lastKwChar) ro.observe(lastKwChar)
     }
+    const mo = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(() => scheduleMeasure())
+      : null
+    mo?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => {
       timers.forEach((t) => window.clearTimeout(t))
+      window.cancelAnimationFrame(rafA)
+      window.cancelAnimationFrame(rafB)
       ro?.disconnect()
+      mo?.disconnect()
     }
   }, [cycle])
 
@@ -282,36 +303,7 @@ export function Home(props: {
   const [cycle, setCycle] = useState(0)
   const [phase, setPhase] = useState<HeroPhase>('text')
   const [reduced, setReduced] = useState(false)
-  const [paused, setPaused] = useState(false)
   const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.hidden)
-  const [replay, setReplay] = useState(0)
-  const reelRef = useRef<HTMLVideoElement>(null)
-  const reelProgressRef = useRef<HTMLProgressElement>(null)
-  const showingReel = phase === 'video' || phase === 'videoOut'
-  const selectReel = (index: number) => {
-    if (cycle === index && reelRef.current) {
-      reelRef.current.currentTime = 0
-      setReplay(value => value + 1)
-    }
-    setCycle(index)
-    setPhase('video')
-    setPaused(false)
-  }
-  const toggleReel = () => {
-    if (!showingReel && reduced) { selectReel(cycle); return }
-    if (phase === 'textOut') setPhase('text')
-    if (phase === 'videoOut') setPhase('video')
-    setPaused(!paused)
-  }
-  const reelAction = !showingReel && reduced ? '播放演示片段' : paused ? '继续播放' : showingReel ? '暂停演示片段' : '暂停轮播'
-  useEffect(() => {
-    const el = reelRef.current
-    if (!el) return
-    if (paused || hidden) { el.pause(); return }
-    let active = true
-    void el.play().catch(() => { if (active && el === reelRef.current && el.paused) setPaused(true) })
-    return () => { active = false }
-  }, [paused, hidden, showingReel, cycle, replay])
 
   // 页面锁一页 + 首轮就绪；墨线测量搬进 HeroTitle，每轮重跑
   useEffect(() => {
@@ -333,7 +325,7 @@ export function Home(props: {
     const sync = () => {
       const reduce = mq.matches || document.documentElement.dataset.motion === 'reduce'
       setReduced(reduce)
-      if (reduce) { setPhase('text'); setPaused(false) }
+      if (reduce) setPhase('text')
     }
     sync()
     const observer = new MutationObserver(sync)
@@ -342,10 +334,10 @@ export function Home(props: {
     return () => { mq.removeEventListener('change', sync); observer.disconnect() }
   }, [])
 
-  // 样片正常播放由 ended 推进。超时只兜底视频无法读完的情况。
+  // 右侧轮转：文案完整展示后 3D 翻出 → 10s 视频翻入 → 翻出 → 下一轮文案
   useEffect(() => {
-    if (reduced || paused || hidden) return
-    const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? VIDEO_HOLD : FADE_MS
+    if (reduced || hidden) return
+    const hold = phase === 'text' ? TEXT_HOLD : phase === 'video' ? VIDEO_HOLD : FLIP_MS
     const id = window.setTimeout(() => {
       if (phase === 'text') setPhase('textOut')
       else if (phase === 'textOut') setPhase('video')
@@ -353,16 +345,16 @@ export function Home(props: {
       else { setCycle((c) => (c + 1) % HERO_CYCLES.length); setPhase('text') }
     }, hold)
     return () => window.clearTimeout(id)
-  }, [phase, reduced, paused, hidden, cycle, replay])
+  }, [phase, reduced, hidden])
 
   /* 减弱动效或页面隐藏时示例句不轮换：后台零无效定时器触发 */
   useEffect(() => {
-    if (draft || attachments.length || reduced || paused || hidden) return
+    if (draft || attachments.length || reduced || hidden) return
     const id = window.setInterval(() => {
       setPhraseIndex((i) => (i + 1) % MIST_PHRASES.length)
     }, 4800)
     return () => window.clearInterval(id)
-  }, [draft, attachments.length, reduced, paused, hidden])
+  }, [draft, attachments.length, reduced, hidden])
 
   useEffect(() => {
     const el = taRef.current
@@ -517,7 +509,7 @@ export function Home(props: {
   const phraseChunks = phrase.match(/.{1,3}/gu) ?? [phrase]
 
   return (
-    <div className="hf-page" data-ready={ready || reduced || undefined} data-static={reduced || paused || undefined}>
+    <div className="hf-page" data-ready={ready || reduced || undefined} data-static={reduced || undefined}>
 
       {/* 右上角：平台入口与仓库链接（取自产品介绍页 nav，去掉「开始创作」） */}
       <div className="hf-social" aria-label="关注与源码">
@@ -552,7 +544,7 @@ export function Home(props: {
             <div className="hf-brandline">
               <img src="./assets/brand/fengmotion-mark.png" alt="" />
               <span className="hf-brandname">FengMotion</span>
-              <span className="hf-brandsep" aria-hidden="true" />
+              <span className="hf-brandsep" aria-hidden="true">|</span>
               {/* 首页只做一件事：带着需求开始创作。不再提供「先聊想法」的切换菜单。 */}
               <span className="hf-brandstart">开始创作</span>
             </div>
@@ -613,39 +605,16 @@ export function Home(props: {
               <p className="hf-lead">{HERO_LEAD}</p>
             </div>
 
-            {showingReel && (
+            {(phase === 'video' || phase === 'videoOut') && (
               <div key={`video-${cycle}`}
                    className={`hf-panel hf-video-panel${phase === 'videoOut' ? ' is-out' : ''}`} aria-hidden="true">
                 <div className="hf-reel-frame">
-                  <video ref={reelRef} className="hf-reel" src={HERO_CYCLES[cycle].reel}
-                         muted playsInline preload="auto"
-                         onTimeUpdate={({ currentTarget }) => {
-                           const { duration, currentTime } = currentTarget
-                           if (reelProgressRef.current && Number.isFinite(duration) && duration > 0) {
-                             reelProgressRef.current.value = currentTime / duration
-                           }
-                         }}
-                         onEnded={() => { if (reduced) setPhase('text'); else setPhase('videoOut') }}
-                         onError={() => { setPhase('text'); setPaused(true); toast('演示片段暂时无法播放') }} />
-                  <span className="hf-reel-tag">演示片段 {String(cycle + 1).padStart(2, '0')}</span>
+                  <video className="hf-reel" src={HERO_CYCLES[cycle].reel}
+                         autoPlay muted loop playsInline preload="auto" />
+                  <span className="hf-reel-tag">演示片段 · 10s</span>
                 </div>
               </div>
             )}
-          </div>
-          <div className="hf-reel-controls" role="group" aria-label="首页演示片段">
-            <Button type="button" className="hf-reel-toggle" variant="ghost" size="icon-sm" onClick={toggleReel}
-                    aria-label={reelAction} title={reelAction}>
-              <UiIcon icon={paused || (reduced && !showingReel) ? SemIcons.play : SemIcons.pause} size="xs" />
-            </Button>
-            <span className="hf-reel-label">样片</span>
-            {HERO_CYCLES.map((item, index) => (
-              <Button key={item.reel} type="button" variant="ghost" size="icon-sm" className="hf-reel-select"
-                      aria-current={cycle === index || undefined} aria-label={'播放演示片段 ' + (index + 1)}
-                      title={item.l1 + item.l2a + item.kw} onClick={() => selectReel(index)}>
-                <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                {showingReel && cycle === index && <progress aria-hidden="true" ref={reelProgressRef} value={0} max={1} />}
-              </Button>
-            ))}
           </div>
         </div>
       </section>

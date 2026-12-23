@@ -1,5 +1,23 @@
 # 项目进度
 
+## 2026-12-23 · 工作流读取失败页收口（隐藏不可用顶栏）
+
+- **工作流离线/初始读取失败态**：源码已改。`Workflow.tsx` 在 `!workflows.length && !backendReady && (docError || projectsError)` 时隐藏顶部 `.wfh-head`（标题、空计数、搜索框、`导入技能` 与 `新建` 按钮）并屏蔽 `/` 搜索热键，居中呈现「工作流读取失败」与「重试读取」，与「我的创作」失败页保持一致；待后端恢复后重新显示顶栏。
+- **验证结果**：已通过 `npx tsc -b`、`npm run lint`（0 警告 0 错误）、`npm run build`（0 警告）、工作流相关单测 65/65 与 Playwright `workflow-library-ui.mjs` 三主题（浅色/深色/纸感）离线→恢复回归。已查验三主题工作流读取失败截图确认顶栏隐藏且错误态居中。未执行桌面安装与公开发布。
+
+## 2026-12-23 · 首页主内容区双模块恢复原版
+
+- **左侧品牌与输入区恢复原版**：源码已改。`Home.tsx`、`HomeComposer.tsx` 及 `home-film/{brand-line,composer,engine-picker,tactile-workdir}.css` 恢复 `33fddaaa` 原版视觉与结构：大号品牌行（40px 标志、`26px` 品牌名、`|` 分隔符与 `17px` 标语）、无缝 `24px` 圆角输入卡（`66px` 最小高度、移除底栏灰底与横隔线、恢复透明幽灵 `+` 与 `32px` 目录胶囊及右下角淡显字数）、4 枚 `28px` 纯文字灵感胶囊、雾现占位动效与底部快捷键提示；保留同名附件按 ID 独立移除、引擎探测取消、目录键盘导航与窄窗防溢出修复。
+- **右侧书法文案与样片轮转恢复原版**：源码已改。移除下方 `样片 01 02 03` 控制条，恢复 `78px/64px` 两行书法比例、原版逐字入场节拍、`3D` 翻转 10 秒样片转场与三轮高亮配色（纸感主题保持深金墨色），并补齐减弱动效/静态模式下手绘牵线与下划线首帧立即可见及容器缩放重测。
+- **验证结果**：已通过 `npx tsc -b`、`npm run lint`（0 警告 0 错误）、`npm run build`（0 警告）、首页相关单测 52/52 与 Playwright `home-ui.mjs` 三主题（浅色/深色/纸感）回归。已查验三主题与离线态截图对照原版。未执行桌面安装与公开发布。
+
+## 2026-12-23 · 工作台对话区流式体验迁移与优化
+
+- **实时 SSE 流式链路打通**：源码已改。`submitFilmCorrection.ts` 受理创作任务后立即调用 `upsertCreationJob` 通知 `creationTurnsStore` 建立 `/workflow/creation-progress/stream` 实时 SSE 连接，结束或失败时调用 `refreshCreation` 与 `announceRendered`，本地消息同步携带 `render` 元信息；用户主动取消（`cancelled`）改为中性停止处理，不再显示红错或把已发原话回填草稿，并强制拉回已落盘的过程与回复。
+- **输入框流式控制迁移**：源码已改。将原独立对话页的创作回合停止键（`canStop`）、运行中即时插话（`steerCreationJob`，未送达自动降级排队）、追问队列（按会话隔离、停止时暂停续发、支持继续与移除）以及 `todo_write` 任务清单抽屉（`ChecklistDrawer`）完整迁入工作台 `RightPanel.tsx` 与 `WorkbenchConsole.tsx`。
+- **长对话隔离与阅读体验**：源码已改。`RightPanelThread.tsx` 对 `UserMessage`、`WorkbenchAiBlock` 及 `noChangeByTaskId` / `saveRetryByTaskId` 实施 `React.memo` 与稳定引用隔离，流式增量不再击穿历史消息重渲染；补齐切回运行中会话不抢滚守卫、发送/插话/作答后自动贴底、交互式提问卡回发（`send`）、失败重试（`retryLastRound`）与轮次改动检查点（`CheckpointDrawer`）；在 `thread-shared.css` 补齐原独立对话页收敛后缺失的 `.cv3-process-toggle`、`.cv3-notice`、`.cv3-divider`、`.cv3-diagnostic`、`.cv3-changes`、`.cv3-queue` 与 `.cv3-todo-dock` 三主题样式。
+- **验证结果**：已通过 `npx tsc -b`、`npm run lint`（0 警告 0 错误）、`npm run build`（0 警告）、前端全量单元测试 **788/788**（含新增 `workbench-streaming.test.mjs` 4 项）及 Playwright 无头 Chromium 隔离回归（`workbench-streaming-ui.mjs` 与 `chat-motion-ui.mjs`）。已查验浅色、深色、纸感三主题（440px）及窄栏（340px）实时流式思考块、工具树、诊断分隔线、任务清单抽屉与插话/排队条截图。未执行真实外部 AI 后端联调、桌面安装替换与公开发布。
+
 ## 2026-12-23 · 前端交互与加载
 
 - **应用外壳**　创作列表和工作台分别按需加载，切换项目时保留当前会话归属。窄窗设置首帧直接使用紧凑布局，拖动状态跟随场景轨道释放。
