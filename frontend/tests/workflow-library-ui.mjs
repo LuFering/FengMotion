@@ -33,6 +33,8 @@ try {
     let requests = 0
     let releaseList
     const listReleased = new Promise(resolve => { releaseList = resolve })
+    let releaseDocs
+    const docsReleased = new Promise(resolve => { releaseDocs = resolve })
     await page.route('**/*', async route => {
       const url = new URL(route.request().url())
       if (url.pathname.startsWith('/api/')) {
@@ -40,7 +42,13 @@ try {
         const reply = json => route.fulfill({ json })
         const fail = () => route.fulfill({ status: 503, json: { error: { message: '' } } })
         if (endpoint === '/projects') return (outage === 'projects' || outage === 'offline') ? fail() : reply({ items: [project] })
-        if (endpoint === '/local-documents') return outage === 'offline' ? fail() : reply([])
+        if (endpoint === '/local-documents') {
+          if (outage === 'docs-loading') {
+            await docsReleased
+            return fail()
+          }
+          return (outage === 'offline' || outage === 'docs-only') ? fail() : reply([])
+        }
         if (endpoint.endsWith('/creation-jobs')) return outage === 'jobs' ? fail() : reply([])
         if (endpoint.endsWith('/scene')) return reply({ projectId: project.id, initialized: false })
         if (endpoint.endsWith('/drafts')) return outage === 'drafts' ? fail() : reply([draft])
@@ -98,15 +106,19 @@ try {
     await sizes('projects-compact', '.pj-page,.pj-library,.pj-heading,.pj-location,.pj-actions,.pj-search,.pj-rows')
     await button('列表视图').click()
     await sizes('projects-list', '.pj-page,.pj-library,.pj-heading,.pj-location,.pj-actions,.pj-rows,.pj-meta')
-    outage = 'offline'
+    outage = 'docs-loading'
     await visit('methods')
+    await page.getByText('正在读取工作流…').waitFor()
+    assert.equal(await page.locator('.wfh-head').count(), 0, '初始读取工作流期间不展示顶部栏')
+    releaseDocs()
     await page.getByText('工作流读取失败').waitFor()
-    assert.equal(await page.locator('.wfh-head').count(), 0, '后端读取失败时不展示工作流顶部栏')
+    assert.equal(await page.locator('.wfh-head').count(), 0, '仅文档接口失败时立即切入读取失败且不展示顶部栏')
     await shot('workflow-offline')
     outage = 'projects'
     await page.locator('.wfh').getByRole('button', { name: '重试读取' }).click()
     await page.getByText('关联项目暂时读不到').waitFor()
     assert.equal(await page.locator('.wfh-head').count(), 1, '恢复后端后展示工作流顶部栏')
+    assert.equal(await page.getByText('本机同步暂未完成').count(), 0, '工作流重试成功后底部本机同步告警同步消失')
     await shot('workflow-error')
     outage = ''
     await page.locator('.wfh').getByRole('button', { name: '重试读取' }).click()

@@ -1,7 +1,8 @@
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { NOTICE_ICONS } from '@/shared/lib/status'
 import { Button } from '@/shared/ui/button'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
 import type * as React from 'react'
 import { fmtSize, shortenDir } from '@/features/home/model/homeFormat'
 import { HARNESSES, type ModelPrefs, type Harness } from '@/features/harness/model/harnesses'
@@ -119,6 +120,12 @@ export interface HomeComposerProps {
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
 export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, currentWorkdir, dirInputRef, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, engineChecking, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, readyCount, removeAttachment, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setPref, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
   const ime = useImeGuard()
+  const sendKey = useSyncExternalStore(
+    subscribeSettings,
+    () => loadSettings().sendKey,
+    () => 'enter' as const,
+  )
+  const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
   const [preview, setPreview] = useState('')
   const [collapsedModel, setCollapsedModel] = useState<string | null>(null)
   const addBtnRef = useRef<HTMLButtonElement>(null)
@@ -257,9 +264,11 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
                         })
                         return
                       }
-                      /* Enter 发送（与下方提示一致）；Shift+Enter 换行。
-                         输入法选词确认的 Enter（组字中 / keyCode 229 / compositionend 余波）不发送 */
-                      if (ime.isSubmitEnter(e)) {
+                      /* 发送快捷键跟随设置（Enter 或 Ctrl/⌘+Enter）；输入法组字中的 Enter 一律不发送 */
+                      const shouldSubmit = sendKey === 'mod-enter'
+                        ? (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !ime.isImeEnter(e))
+                        : ime.isSubmitEnter(e)
+                      if (shouldSubmit) {
                         e.preventDefault()
                         if (!sendDisabled) void send()
                       }
@@ -556,9 +565,19 @@ export function HomeComposer({ projectId, addFiles, attachments, currentPrefs, c
         </p>
       ) : !busySending && !startError && (
         <div className="hf-sample-hint" data-empty={!hasInput || undefined}>
-          <kbd>Enter</kbd><span>发送</span>
-          <span className="hf-hint-dot" aria-hidden="true">·</span>
-          <kbd>Shift</kbd><kbd>Enter</kbd><span>换行</span>
+          {sendKey === 'mod-enter' ? (
+            <>
+              <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>Enter</kbd><span>发送</span>
+              <span className="hf-hint-dot" aria-hidden="true">·</span>
+              <kbd>Enter</kbd><span>换行</span>
+            </>
+          ) : (
+            <>
+              <kbd>Enter</kbd><span>发送</span>
+              <span className="hf-hint-dot" aria-hidden="true">·</span>
+              <kbd>Shift</kbd><kbd>Enter</kbd><span>换行</span>
+            </>
+          )}
           <span className="hf-hint-dot" aria-hidden="true">·</span>
           <kbd>Tab</kbd><span>采纳示例</span>
           <span className="hf-hint-dot" aria-hidden="true">·</span>

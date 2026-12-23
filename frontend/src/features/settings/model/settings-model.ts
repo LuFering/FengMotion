@@ -1,96 +1,88 @@
 import { HARNESSES } from '@/features/harness/model/harnesses'
 
 /**
- * 设置的数据模型与持久化 —— 从 SettingsScreen 拆出来单独成文件：
- * 组件文件只导出组件（react fast-refresh 规则），App 与壳层从这里拿类型与读写。
+ * 设置的数据模型与本机持久化。
  *
- * 持久化：fengmotion:settings 全量 JSON；旧版只存过主题 key（fengmotion:theme），
- * 首次读取时迁移进来。
+ * 覆盖五大核心域：
+ *   · 通用（输入快捷键、插话/排队策略、完成提醒、本地服务连接）
+ *   · 外观（三主题、跟随系统、字号、工作台时间线密度、减弱动效）
+ *   · 创作预设（一键场景预设、画幅/时长/帧率/分辨率、预览回放与时间格式）
+ *   · AI 与模型（默认引擎/模型/思考强度、全局导演风格说明、思考过程展开）
+ *   · 数据与存储（预设导出/导入、草稿与布局缓存清理、恢复默认）
  */
 
 export type ThemeId = 'dark' | 'light' | 'tactile'
-
-/** 壁纸：默认（无壁纸）/ 内置纯色氛围 / 自定义图片 */
-export type WallpaperId = 'none' | 'aurora' | 'dusk' | 'paper' | 'grid' | 'custom'
-
-/**
- * 壁纸显示范围。
- * · 'global' —— 所有页面
- * · 'home'   —— 只有首页
- * · 其余是单个视图 id（见 shell/views.ts 的 ViewId）
- * 工作台/监看器画面不受壁纸影响：壁纸只画在壳层背景上，永远压在播放画面之下。
- */
-export type WallpaperScope = 'global' | 'home' | 'production' | 'conversation' | 'assets'
+export type FontScale = 'compact' | 'normal' | 'large'
+export type TimelineDensity = 'standard' | 'compact'
+export type SendKeyMode = 'enter' | 'mod-enter'
+export type FollowUpBehavior = 'queue' | 'steer'
+export type AspectRatio = '16:9' | '9:16' | '1:1'
+export type TargetDuration = 15 | 30 | 60 | 90
+export type VideoFps = 24 | 30 | 60
+export type VideoResolution = '720p' | '1080p' | '4k'
+export type TimeDisplay = 'timecode' | 'seconds' | 'frames'
 
 export interface Settings {
+  /* ── 外观 ── */
   theme: ThemeId
-  /** 打开应用默认进入的视图 */
-  startView: 'home' | 'conversation'
-  /** 减弱动效：压平全局动画与过渡（无障碍） */
+  followSystemTheme: boolean
+  fontScale: FontScale
+  timelineDensity: TimelineDensity
   reduceMotion: boolean
-  /** 新会话默认引擎（data/harnesses.ts 的 id） */
-  harness: string
-  /** 服务端点：演示态只存本机 */
-  harnessEndpoint: string
-  /** 默认模型（属于所选引擎的 models 列表） */
-  model: string
 
-  /* ── 外观 · 壁纸 ─────────────────────────────────────────
-     壁纸与主题分开设置：主题决定色板，壁纸只是壳层背景上的一层图。 */
-  wallpaper: WallpaperId
-  /** 自定义壁纸：存 data URL（本机 localStorage，刷新/重启都在） */
-  wallpaperCustom: string | null
-  /** 壁纸显示范围 */
-  wallpaperScope: WallpaperScope
-  /** 背景遮罩强度 0–100：壁纸越花越要压一压，保证文字可读 */
-  wallpaperDim: number
+  /* ── 通用交互 ── */
+  sendKey: SendKeyMode
+  followUpBehavior: FollowUpBehavior
+  notifyOnComplete: boolean
 
-  /* ── 创作与预览 ─────────────────────────────────────────
-     只作为**新项目**的默认值，不静默改变已有项目。 */
-  /** 默认画幅 */
-  aspectRatio: '16:9' | '9:16' | '1:1'
-  /** 默认帧率 */
-  fps: 24 | 25 | 30 | 60
-  /** 默认分辨率 */
-  resolution: '720p' | '1080p' | '4k'
-  /** 预览是否循环播放 */
+  /* ── 创作与渲染预设 ── */
+  aspectRatio: AspectRatio
+  targetDuration: TargetDuration
+  fps: VideoFps
+  resolution: VideoResolution
   previewLoop: boolean
-  /** 时间显示方式 */
-  timeDisplay: 'timecode' | 'seconds' | 'frames'
-  /** 渲染完成后提醒（应用内） */
-  notifyOnRender: boolean
+  loopSelectionByDefault: boolean
+  previewMuted: boolean
+  timeDisplay: TimeDisplay
 
-  /* ── 实验室 ─────────────────────────────────────────────
-     只放**真实存在**的功能开关，没有的功能不放开关。 */
-  /** 参考视频分析：导入的视频交给后端分析出片段与可复用要点（真实功能，见参考片库） */
-  labVideoAnalysis: boolean
+  /* ── AI 与模型 ── */
+  harness: string
+  model: string
+  reasoningEffort: string
+  directorPrompt: string
+  autoExpandThinking: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'light',
-  startView: 'home',
+  followSystemTheme: false,
+  fontScale: 'normal',
+  timelineDensity: 'standard',
   reduceMotion: false,
-  harness: 'deepseek',
-  harnessEndpoint: 'http://127.0.0.1:8788/v1',
-  model: 'deepseek-chat',
-  wallpaper: 'none',
-  wallpaperCustom: null,
-  wallpaperScope: 'global',
-  wallpaperDim: 40,
+
+  sendKey: 'enter',
+  followUpBehavior: 'queue',
+  notifyOnComplete: false,
+
   aspectRatio: '16:9',
-  fps: 24,
+  targetDuration: 30,
+  fps: 30,
   resolution: '1080p',
   previewLoop: true,
+  loopSelectionByDefault: false,
+  previewMuted: false,
   timeDisplay: 'timecode',
-  notifyOnRender: true,
-  labVideoAnalysis: true,
+
+  harness: 'deepseek',
+  model: 'deepseek-chat',
+  reasoningEffort: '',
+  directorPrompt: '',
+  autoExpandThinking: false,
 }
 
-/** 反馈渠道 —— 配置值，不要编造（规划文档 §10） */
+/** 反馈与开源仓库入口 */
 export const FEEDBACK = {
-  /** 反馈邮箱：维护者配置；默认留空，空值时「关于」页不显示邮件入口 */
   email: '' as string,
-  /** 问题 / 建议 / 其他 */
   issuesUrl: 'https://github.com/LuFering/FengMotion/issues/new/choose',
   repoUrl: 'https://github.com/LuFering/FengMotion',
   issuesListUrl: 'https://github.com/LuFering/FengMotion/issues',
@@ -98,94 +90,159 @@ export const FEEDBACK = {
 
 const STORE = 'fengmotion:settings'
 
-/** 读取持久化设置；校验引擎/模型仍然存在（种子改名时自动回落） */
+const FONT_SCALES: readonly FontScale[] = ['compact', 'normal', 'large']
+const DENSITIES: readonly TimelineDensity[] = ['standard', 'compact']
+const SEND_KEYS: readonly SendKeyMode[] = ['enter', 'mod-enter']
+const FOLLOW_UPS: readonly FollowUpBehavior[] = ['queue', 'steer']
+const RATIOS: readonly AspectRatio[] = ['16:9', '9:16', '1:1']
+const DURATIONS: readonly TargetDuration[] = [15, 30, 60, 90]
+const FPS_VALUES: readonly VideoFps[] = [24, 30, 60]
+const RESOLUTIONS: readonly VideoResolution[] = ['720p', '1080p', '4k']
+const TIME_DISPLAYS: readonly TimeDisplay[] = ['timecode', 'seconds', 'frames']
+
+const listeners = new Set<() => void>()
+
+export function subscribeSettings(fn: () => void): () => void {
+  listeners.add(fn)
+  return () => { listeners.delete(fn) }
+}
+
+function notifySettingsChanged() {
+  for (const fn of listeners) fn()
+}
+
+/**
+ * 逐项收口：任何来自本机存储或外部预设文件的损坏/过时字段都会被安全归一化，
+ * 且自动剔除已废弃字段（如旧版壁纸与启动页）。
+ */
+export function normalizeSettings(input: Partial<Settings>): Settings {
+  const theme: ThemeId = input.theme === 'light' || input.theme === 'dark' || input.theme === 'tactile'
+    ? input.theme
+    : DEFAULT_SETTINGS.theme
+  const followSystemTheme = input.followSystemTheme === true
+  const fontScale: FontScale = input.fontScale && FONT_SCALES.includes(input.fontScale)
+    ? input.fontScale
+    : DEFAULT_SETTINGS.fontScale
+  const timelineDensity: TimelineDensity = input.timelineDensity && DENSITIES.includes(input.timelineDensity)
+    ? input.timelineDensity
+    : DEFAULT_SETTINGS.timelineDensity
+  const reduceMotion = input.reduceMotion === true
+
+  const sendKey: SendKeyMode = input.sendKey && SEND_KEYS.includes(input.sendKey)
+    ? input.sendKey
+    : DEFAULT_SETTINGS.sendKey
+  const followUpBehavior: FollowUpBehavior = input.followUpBehavior && FOLLOW_UPS.includes(input.followUpBehavior)
+    ? input.followUpBehavior
+    : DEFAULT_SETTINGS.followUpBehavior
+  const notifyOnComplete = input.notifyOnComplete === true
+
+  const aspectRatio: AspectRatio = input.aspectRatio && RATIOS.includes(input.aspectRatio)
+    ? input.aspectRatio
+    : DEFAULT_SETTINGS.aspectRatio
+  const targetDuration: TargetDuration = typeof input.targetDuration === 'number' && DURATIONS.includes(input.targetDuration as TargetDuration)
+    ? (input.targetDuration as TargetDuration)
+    : DEFAULT_SETTINGS.targetDuration
+  const fps: VideoFps = typeof input.fps === 'number' && FPS_VALUES.includes(input.fps as VideoFps)
+    ? (input.fps as VideoFps)
+    : DEFAULT_SETTINGS.fps
+  const resolution: VideoResolution = input.resolution && RESOLUTIONS.includes(input.resolution)
+    ? input.resolution
+    : DEFAULT_SETTINGS.resolution
+  const previewLoop = input.previewLoop === undefined ? DEFAULT_SETTINGS.previewLoop : input.previewLoop === true
+  const loopSelectionByDefault = input.loopSelectionByDefault === true
+  const previewMuted = input.previewMuted === true
+  const timeDisplay: TimeDisplay = input.timeDisplay && TIME_DISPLAYS.includes(input.timeDisplay)
+    ? input.timeDisplay
+    : DEFAULT_SETTINGS.timeDisplay
+
+  const h = HARNESSES.find((x) => x.id === input.harness) ?? HARNESSES[0]
+  const model = typeof input.model === 'string' && input.model.trim() ? input.model.trim() : h.models[0]
+  const reasoningEffort = typeof input.reasoningEffort === 'string' ? input.reasoningEffort.trim() : ''
+  const directorPrompt = typeof input.directorPrompt === 'string' ? input.directorPrompt.slice(0, 600) : ''
+  const autoExpandThinking = input.autoExpandThinking === true
+
+  return {
+    theme,
+    followSystemTheme,
+    fontScale,
+    timelineDensity,
+    reduceMotion,
+    sendKey,
+    followUpBehavior,
+    notifyOnComplete,
+    aspectRatio,
+    targetDuration,
+    fps,
+    resolution,
+    previewLoop,
+    loopSelectionByDefault,
+    previewMuted,
+    timeDisplay,
+    harness: h.id,
+    model,
+    reasoningEffort,
+    directorPrompt,
+    autoExpandThinking,
+  }
+}
+
+/** 读取持久化设置；兼容旧版仅存 fengmotion:theme 的迁移。 */
 export function loadSettings(): Settings {
-  let s = DEFAULT_SETTINGS
+  let rawObj: Partial<Settings> = {}
   try {
     const raw = localStorage.getItem(STORE)
     if (raw) {
-      const v: unknown = JSON.parse(raw)
-      if (v && typeof v === 'object') s = { ...DEFAULT_SETTINGS, ...(v as Partial<Settings>) }
+      const parsed: unknown = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        rawObj = parsed as Partial<Settings>
+      }
     } else {
-      const t = localStorage.getItem('fengmotion:theme')
-      if (t === 'light' || t === 'tactile' || t === 'dark') s = { ...s, theme: t }
+      const legacyTheme = localStorage.getItem('fengmotion:theme')
+      if (legacyTheme === 'light' || legacyTheme === 'tactile' || legacyTheme === 'dark') {
+        rawObj = { theme: legacyTheme }
+      }
     }
-  } catch { /* localStorage 不可用 → 默认值 */ }
-  return normalizeSettings(s)
-}
-
-const WALLPAPERS: WallpaperId[] = ['none', 'aurora', 'dusk', 'paper', 'grid', 'custom']
-const SCOPES: WallpaperScope[] = ['global', 'home', 'production', 'conversation', 'assets']
-const RATIOS = ['16:9', '9:16', '1:1'] as const
-const FPS = [24, 25, 30, 60] as const
-const RES = ['720p', '1080p', '4k'] as const
-const TIMEDISP = ['timecode', 'seconds', 'frames'] as const
-
-/**
- * 逐项收口：每个字段都必须落在已知取值里。
- * 备份来自外部文件、localStorage 可能被手改，统一走这层，
- * 免得一个脏值把界面渲染成空白。
- */
-export function normalizeSettings(input: Partial<Settings>): Settings {
-  const s: Settings = { ...DEFAULT_SETTINGS, ...input }
-  if (s.theme !== 'light' && s.theme !== 'dark' && s.theme !== 'tactile') s.theme = DEFAULT_SETTINGS.theme
-  if (s.startView !== 'home' && s.startView !== 'conversation') s.startView = DEFAULT_SETTINGS.startView
-  if (!WALLPAPERS.includes(s.wallpaper)) s.wallpaper = DEFAULT_SETTINGS.wallpaper
-  if (!SCOPES.includes(s.wallpaperScope)) s.wallpaperScope = DEFAULT_SETTINGS.wallpaperScope
-  if (typeof s.wallpaperCustom !== 'string' || !s.wallpaperCustom.startsWith('data:image/')) s.wallpaperCustom = null
-  if (s.wallpaper === 'custom' && !s.wallpaperCustom) s.wallpaper = DEFAULT_SETTINGS.wallpaper
-  s.wallpaperDim = Number.isFinite(s.wallpaperDim) ? Math.max(0, Math.min(100, Math.round(s.wallpaperDim))) : DEFAULT_SETTINGS.wallpaperDim
-  if (!RATIOS.includes(s.aspectRatio)) s.aspectRatio = DEFAULT_SETTINGS.aspectRatio
-  if (!FPS.includes(s.fps)) s.fps = DEFAULT_SETTINGS.fps
-  if (!RES.includes(s.resolution)) s.resolution = DEFAULT_SETTINGS.resolution
-  if (!TIMEDISP.includes(s.timeDisplay)) s.timeDisplay = DEFAULT_SETTINGS.timeDisplay
-  s.previewLoop = s.previewLoop === true
-  s.notifyOnRender = s.notifyOnRender !== false
-  s.labVideoAnalysis = s.labVideoAnalysis !== false
-  s.reduceMotion = s.reduceMotion === true
-  const h = HARNESSES.find((x) => x.id === s.harness) ?? HARNESSES[0]
-  return { ...s, harness: h.id, model: typeof s.model === "string" && s.model.trim() ? s.model : h.models[0] }
+  } catch {
+    /* localStorage 不可用 → 回退默认 */
+  }
+  return normalizeSettings(rawObj)
 }
 
 export function saveSettings(s: Settings): boolean {
-  try { localStorage.setItem(STORE, JSON.stringify(s)); return true } catch { return false }
+  try {
+    localStorage.setItem(STORE, JSON.stringify(normalizeSettings(s)))
+    notifySettingsChanged()
+    return true
+  } catch {
+    return false
+  }
 }
 
-// ── 备份 / 恢复 ──────────────────────────────────────────────
-/**
- * 备份文件格式。只导出**本应用的偏好类数据**（设置 + 每个模型的对话偏好），
- * 不含素材索引（IndexedDB 里的文件本体动辄上百 MB，塞进 JSON 不现实）。
- */
-const BACKUP_APP = 'fengmotion-desktop'
-const BACKUP_VERSION = 1
+/* ── 创作预设与偏好导出 / 导入 ──────────────────────────────── */
+const PRESET_BUNDLE_APP = 'fengmotion-desktop'
+const PRESET_BUNDLE_VERSION = 2
 
-export interface SettingsBackup {
+export interface SettingsPresetBundle {
   app: string
   version: number
   exportedAt: string
   settings: Settings
-  /** 对话选择器的每个模型偏好（harnesses.ts 的 fengmotion:model-prefs） */
-  modelPrefs: unknown
 }
 
-export function exportSettings(settings: Settings): SettingsBackup {
-  let modelPrefs: unknown = null
-  try { modelPrefs = JSON.parse(localStorage.getItem('fengmotion:model-prefs') ?? 'null') } catch { /* 坏数据就留空 */ }
+export function exportSettingsBundle(settings: Settings): SettingsPresetBundle {
   return {
-    app: BACKUP_APP,
-    version: BACKUP_VERSION,
+    app: PRESET_BUNDLE_APP,
+    version: PRESET_BUNDLE_VERSION,
     exportedAt: new Date().toISOString(),
-    settings,
-    modelPrefs,
+    settings: normalizeSettings(settings),
   }
 }
 
-/** 把备份写成本地文件（真实下载，不是内存里的假动作） */
-export function downloadBackup(settings: Settings): string {
-  const data = exportSettings(settings)
+export function downloadSettingsBundle(settings: Settings): string {
+  const data = exportSettingsBundle(settings)
   const text = JSON.stringify(data, null, 2)
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
-  const name = `fengmotion-settings-${stamp}.json`
+  const name = `fengmotion-presets-${stamp}.json`
   const blob = new Blob([text], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -196,59 +253,49 @@ export function downloadBackup(settings: Settings): string {
   return name
 }
 
-/**
- * 校验并应用一份备份。返回要应用的设置；不合法就抛错（调用方给用户看原因）。
- * ⚠️ 校验是必须的：文件来自外部，字段可能缺失/类型不对/引擎已不存在。
- */
-export function readBackup(raw: string): { settings: Settings; modelPrefs: unknown } {
+export function readSettingsBundle(raw: string): Settings {
   let data: unknown
   try { data = JSON.parse(raw) } catch { throw new Error('不是合法的 JSON 文件') }
-  const d = data as Partial<SettingsBackup> | null
-  if (!d || typeof d !== 'object' || d.app !== BACKUP_APP) throw new Error('不是 FengMotion 的设置备份文件')
-  if (typeof d.version !== 'number' || !Number.isInteger(d.version) || d.version < 1) throw new Error('备份版本无效')
-  if (d.version > BACKUP_VERSION) {
-    throw new Error('备份版本比当前应用新，请升级应用后再导入')
+  const d = data as Partial<SettingsPresetBundle> | null
+  if (!d || typeof d !== 'object' || d.app !== PRESET_BUNDLE_APP) {
+    throw new Error('不是 FengMotion 的设置预设文件')
   }
-  if (!d.settings || typeof d.settings !== 'object' || Array.isArray(d.settings)) throw new Error('备份里没有设置内容')
-  const s = d.settings as Partial<Settings>
-  const merged = normalizeSettings({
-    ...s,
-    theme: s.theme === 'light' || s.theme === 'tactile' || s.theme === 'dark' ? s.theme : DEFAULT_SETTINGS.theme,
-    harnessEndpoint: typeof s.harnessEndpoint === 'string' ? s.harnessEndpoint : DEFAULT_SETTINGS.harnessEndpoint,
-  })
-  return {
-    settings: merged,
-    modelPrefs: d.modelPrefs && typeof d.modelPrefs === 'object' && !Array.isArray(d.modelPrefs) ? d.modelPrefs : null,
+  if (typeof d.version !== 'number' || !Number.isInteger(d.version) || d.version < 1) {
+    throw new Error('预设文件版本无效')
   }
+  if (d.version > PRESET_BUNDLE_VERSION) {
+    throw new Error('预设文件版本高于当前应用，请升级后再导入')
+  }
+  if (!d.settings || typeof d.settings !== 'object' || Array.isArray(d.settings)) {
+    throw new Error('预设文件中没有设置内容')
+  }
+  return normalizeSettings(d.settings)
 }
 
-export function applyBackup(b: { settings: Settings; modelPrefs: unknown }) {
-  const entries = [[STORE, JSON.stringify(b.settings)],
-    ...(b.modelPrefs ? [['fengmotion:model-prefs', JSON.stringify(b.modelPrefs)]] : [])]
-  const previous: Array<[string, string | null]> = []
+/* ── 本地临时缓存清理工具 ───────────────────────────────────── */
+
+/** 清理本机残留的未发送对话草稿，返回清除条数。 */
+export function clearDraftCaches(): number {
   try {
-    // 先保留旧值。任一项写入失败就恢复本次已写的部分，避免“成功导入”半份设置。
-    for (const [key] of entries) previous.push([key, localStorage.getItem(key)])
-    for (const [key, value] of entries) localStorage.setItem(key, value)
+    const keys = Object.keys(localStorage).filter((k) => k.startsWith('fengmotion:session-draft:v1:'))
+    for (const k of keys) localStorage.removeItem(k)
+    return keys.length
   } catch {
-    let restored = true
-    for (const [key, value] of previous) {
-      try {
-        if (localStorage.getItem(key) === value) continue
-        if (value === null) localStorage.removeItem(key)
-        else localStorage.setItem(key, value)
-      } catch { restored = false }
-    }
-    throw new Error(restored ? '设置未导入：本机存储不可用或空间不足，原设置已保留。请释放空间后重试。'
-      : '设置导入未完成，部分本机记录未能恢复。请检查存储空间后重新导入备份。')
+    return 0
   }
 }
 
-/** 清除对话模型偏好（回到 DEFAULT_PREFS）。返回是否真的清掉了。 */
-export function clearModelPrefs(): boolean {
+/** 重置拖拽记录过的工作台分栏宽度、时间线高度与轨道折叠状态，返回清除条数。 */
+export function resetWorkbenchLayoutCaches(): number {
   try {
-    const had = localStorage.getItem('fengmotion:model-prefs') !== null
-    localStorage.removeItem('fengmotion:model-prefs')
-    return had
-  } catch { return false }
+    const keys = Object.keys(localStorage).filter((k) =>
+      k === 'fengmotion:workbench:chat-width:v4'
+      || k.startsWith('fm-tl-height:')
+      || k.startsWith('fm-tl-groups:'),
+    )
+    for (const k of keys) localStorage.removeItem(k)
+    return keys.length
+  } catch {
+    return 0
+  }
 }

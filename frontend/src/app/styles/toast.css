@@ -1,38 +1,102 @@
-/* 全局轻提示 —— 唯一渲染点在 app/AppShell.tsx，样式随壳层走。
-   2026-11-25 自 features/assets/styles/pending-assets/inline-states.css 原样迁入，只搬家、不改值。 */
+/* 全局通知与操作反馈定位规范（唯一渲染点在 app/AppShell.tsx）：
+   - 纯响应反馈信息（默认 / data-placement="top-center"）：固定在界面中上方（40px 顶栏下方），
+     便于清晰查看操作响应细节，不遮挡右上角工具栏；
+   - 需等待用户点击执行的通知（data-placement="bottom-right"）：固定在界面右下侧，
+     与底部悬浮 NoticeBanner 保持同一区域语义并自动错层避让。 */
 .fm-toast {
   position: fixed;
-  right: 20px;
-  top: 64px;
+  top: 68px;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
   z-index: 200;
   display: flex;
   align-items: center;
   gap: 10px;
   width: max-content;
-  max-width: min(440px, calc(100vw - 32px));
-  padding: 10px 10px 10px 16px;
-  border-radius: 10px;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 9px 10px 9px 15px;
+  border-radius: 12px;
   border: 1px solid var(--line);
-  background: var(--surf);
+  background: color-mix(in srgb, var(--surf) 95%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: var(--fg);
   font-size: 13px;
   line-height: 1.5;
   font-weight: 500;
   white-space: normal;
-  box-shadow: var(--shadow-mid, 0 12px 30px rgb(0 0 0 / .3));
-  animation: fm-toast-in .18s ease both;
+  box-shadow: var(--fm-shadow-float, 0 12px 30px rgb(0 0 0 / .16));
+  animation: fm-toast-in-top .18s cubic-bezier(.22, 1, .36, 1) both;
   pointer-events: auto;
 }
+
+.fm-toast[data-placement="bottom-right"] {
+  top: auto;
+  left: auto;
+  right: 16px;
+  bottom: 16px;
+  transform: none;
+  border-radius: 14px;
+  animation-name: fm-toast-in-bottom;
+}
+
+/* 右下侧已有常驻悬浮 NoticeBanner 时自动向上错层，避免重叠 */
+body:has(.fm-notice-floating) .fm-toast[data-placement="bottom-right"] {
+  bottom: 72px;
+}
+
+html[data-theme="dark"] .fm-toast {
+  border-color: rgba(255, 255, 255, .12);
+  background: color-mix(in srgb, var(--surf) 94%, transparent);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .52), inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+
+html[data-theme="tactile"] .fm-toast {
+  border: 1.5px solid #22231f;
+  background: #faf8f1;
+  color: #22231f;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 3px 3px 0 #22231f;
+}
+
 .fm-toast-text { min-width: 0; overflow-wrap: anywhere; }
 .fm-toast-close { flex: none; color: inherit; opacity: .72; }
 .fm-toast-close:hover { color: inherit; opacity: 1; background: color-mix(in srgb, var(--fg) 8%, transparent); }
-@keyframes fm-toast-in { from { opacity: 0; transform: translateY(-4px) } to { opacity: 1; transform: translateY(0) } }
+
+@keyframes fm-toast-in-top {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@keyframes fm-toast-in-bottom {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-toast { animation: none; }
+}
+
+html[data-motion="reduce"] .fm-toast {
+  animation: none;
+}
+
 /* 操作保持独立热区，与正文共同换行限制在视口内。 */
 .fm-toast-action {
-  flex: none; height: 30px; padding: 0 10px; border: 0; border-radius: 6px;
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
   background: color-mix(in srgb, var(--fg) 8%, transparent);
-  color: inherit; font: inherit; font-weight: 650; cursor: pointer;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
   transition: background .15s;
 }
-.fm-toast-action:hover { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.fm-toast-action:hover { background: color-mix(in srgb, var(--fg) 13%, transparent); }
 .fm-toast-action:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }

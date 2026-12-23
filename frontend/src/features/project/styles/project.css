@@ -137,11 +137,12 @@
 .pj-task > span { margin-left: auto; font-size: 10.5px; color: var(--dim) }
 
 .pj-notice {
-  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
-  max-width: 70vw; padding: 9px 14px;
-  border: 1px solid var(--ht-edge); border-radius: 10px;
+  position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+  z-index: 200;
+  max-width: min(460px, calc(100vw - 32px)); padding: 9px 15px;
+  border: 1px solid var(--ht-edge); border-radius: 12px;
   background: var(--ht-paper); color: var(--fg);
-  font: inherit; font-size: 11.5px; cursor: pointer; box-shadow: var(--ht-raised);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; box-shadow: var(--ht-raised);
 }
 
 /* ── 项目条：子视图顶上的上下文条 ───────────────────────────── */

@@ -594,3 +594,28 @@ test('#16 Per-document queue error tracking keeps failed doc error across unrela
     await harness.server.close()
   }
 })
+
+test('initializeDocuments failure exposes initError without polluting write error, and clears on retry', async () => {
+  const sharedLocal = createMemoryStorage()
+  const harness = await createIsolatedHarness(sharedLocal, createMemoryStorage())
+  try {
+    let failInit = true
+    harness.api.http.get = async () => {
+      if (failInit) throw new Error('本地服务暂未启动')
+      return []
+    }
+
+    await assert.rejects(harness.store.initializeDocuments(), /本地服务暂未启动/)
+    assert.equal(harness.store.documentsStatus().ready, false)
+    assert.equal(harness.store.documentsStatus().error, '')
+    assert.match(harness.store.documentsStatus().initError, /本地服务暂未启动/)
+
+    failInit = false
+    await harness.store.initializeDocuments()
+    assert.equal(harness.store.documentsStatus().ready, true)
+    assert.equal(harness.store.documentsStatus().error, '')
+    assert.equal(harness.store.documentsStatus().initError, '')
+  } finally {
+    await harness.server.close()
+  }
+})

@@ -35,6 +35,7 @@ import {
   ArrowUpRight01Icon,
   Attachment01Icon,
   AudioWave01Icon,
+  BotIcon,
   Camera01Icon,
   Cancel01Icon,
   CancelCircleIcon,
@@ -230,6 +231,7 @@ export const SemIcons = {
   /** 兼容旧 key，语义已升级为场记板「我的创作」 */
   creation: ClapperboardIcon,
   workflow: FlowConnectionIcon,
+  bot: BotIcon,
   library: FolderLibraryIcon,
   reference: Film02Icon,
   fx: FmFxIcon,

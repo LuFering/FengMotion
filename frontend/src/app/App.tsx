@@ -22,6 +22,7 @@ import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
+import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { RenderDelivery } from '@/features/creation/RenderDelivery'
 import { isTrustedNavMessage } from './navigationMessage'
 import { TooltipProvider } from '@/shared/ui/tooltip'
@@ -59,6 +60,7 @@ const Assets = lazy(() => import('@/features/assets/Assets').then((m) => ({ defa
 const FxLibrary = lazy(() => import('@/features/fx/FxLibrary').then((m) => ({ default: m.FxLibrary })))
 const RefLibrary = lazy(() => import('@/features/reference/RefLibrary').then((m) => ({ default: m.RefLibrary })))
 const Workflow = lazy(() => import('@/features/workflow/Workflow').then((m) => ({ default: m.Workflow })))
+const Bots = lazy(() => import('@/features/bots/Bots').then((m) => ({ default: m.Bots })))
 
 export default function App() {
   return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent /></NavigationGuardProvider></LocalDocumentsBoundary>
@@ -69,11 +71,11 @@ function AppContent() {
   /** 开发调试入口：?view=production&project=token 直接进工作台；普通访问不变。 */
   /* 只在首次渲染读一次：之后会清掉地址栏里的调试参数，深链逻辑仍要用到首次的值 */
   const [initialQuery] = useState(() => new URLSearchParams(window.location.search))
-  /** 启动视图：?view= 参数（认 workbench 等别名）> 设置里的「默认进入视图」> 首页。
+  /** 启动视图：?view= 参数（认 workbench 等别名）> 首页。
       独立对话页已移除：带 project 的 conversation/chat 深链一律直达该项目工作台；不带 project 时显示项目列表。 */
   const [view, setView] = useState<View>(() => {
     const hasProject = Boolean(initialQuery.get('project'))
-    const start = resolveStartView(initialQuery.get('view'), hasProject, (v) => v in VIEW_META, loadSettings().startView)
+    const start = resolveStartView(initialQuery.get('view'), hasProject, (v) => v in VIEW_META, 'home')
     if (start.unknown) console.warn(`[FengMotion] 地址里的 view=${start.unknown} 不认识，已打开${start.view === 'production' ? '工作台' : '默认页面'}`)
     return (start.view === 'conversation' && hasProject ? 'production' : start.view) as View
   })
@@ -364,11 +366,33 @@ function AppContent() {
     return () => mq.removeEventListener('change', apply)
   }, [compactNavQuery, inWorkbench, navPreference])
   /** 切主题：短暂加上 theme-switching，期间全局禁用过渡，各区块同一帧换色（样式见 styles/theme-v3.css） */
-  const changeTheme = (theme: Settings['theme']) => {
+  const changeTheme = useCallback((theme: Settings['theme'], keepFollow = false) => {
     document.documentElement.classList.add('theme-switching')
-    setSettings({ ...settings, theme })
+    applySettings((prev) => {
+      const next = { ...prev, theme, followSystemTheme: keepFollow ? prev.followSystemTheme : false }
+      setSettingsPersisted(saveSettings(next))
+      return next
+    })
     window.setTimeout(() => document.documentElement.classList.remove('theme-switching'), 320)
-  }
+  }, [applySettings, setSettingsPersisted])
+
+  /** 跟随系统明暗主题：开启后随操作系统偏好在深色与浅色间实时切换 */
+  useEffect(() => {
+    if (!settings.followSystemTheme || typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = () => {
+      const target: Settings['theme'] = mq.matches ? 'dark' : 'light'
+      applySettings((prev) => {
+        if (!prev.followSystemTheme || prev.theme === target) return prev
+        const next = { ...prev, theme: target }
+        setSettingsPersisted(saveSettings(next))
+        return next
+      })
+    }
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [settings.followSystemTheme])
 
   /**
    * paba 的真实做法（源码 HM["select"]）：
@@ -397,7 +421,7 @@ function AppContent() {
   }
   const returnLocation = creationReturn ?? (current
     ? locationFor({ view: 'production', project: current.id, session: activeWorkbenchSessionId }) : null)
-  const resourceView = ['assets', 'knowledge', 'reference', 'methods'].includes(view)
+  const resourceView = ['assets', 'knowledge', 'reference', 'methods', 'bots'].includes(view)
   const returnToCreation = resourceView && returnLocation ? {
     label: returnLocation.view === 'home' ? '首页'
       : projects.list.find((project) => project.id === returnLocation.project)?.name ?? '我的创作',
@@ -478,7 +502,7 @@ function AppContent() {
   useEffect(() => {
     const onPop = () => {
       const read = readAppLocation(window.location.search)
-      const rawView = read?.view ?? loadSettings().startView
+      const rawView = read?.view ?? 'home'
       const normalizedView = (rawView === 'conversation' || rawView === 'chat') && read?.project ? 'production' : rawView
       const target = locationFor({ view: normalizedView in VIEW_META ? normalizedView : 'home', project: read?.project ?? null, session: read?.session ?? null })
       const here = lastLocation.current
@@ -529,23 +553,14 @@ function AppContent() {
     return bridge.onUpdateStatus((message) => setUpdateStatus(message))
   }, [])
 
-  /**
-   * 当前视图该不该显示壁纸 —— 显示范围只在命中时挂载壁纸层。
-   * 「仅首页」按 home 判断；单视图范围按视图 id 判断；
-   * global 一律显示。壁纸永远垫在内容之下，工作台画面不受影响。
-   */
-  const activeWallpaper = (() => {
-    if (settings.wallpaper === 'none') return null
-    if (settings.wallpaper === 'custom' && !settings.wallpaperCustom) return null
-    const scope = settings.wallpaperScope
-    const hit = scope === 'global' || scope === view
-    if (!hit) return null
-    return {
-      id: settings.wallpaper,
-      src: settings.wallpaper === 'custom' ? settings.wallpaperCustom : null,
-      dim: settings.wallpaperDim,
+  /** 界面字号：同步到根属性，作用于全局与对话正文阅读尺度 */
+  useEffect(() => {
+    if (settings.fontScale === 'normal') {
+      delete document.documentElement.dataset.fontScale
+    } else {
+      document.documentElement.dataset.fontScale = settings.fontScale
     }
-  })()
+  }, [settings.fontScale])
 
   /** 减弱动效：手动开启时压平全局动画/过渡（CSS 见 settings.css） */
   useEffect(() => {
@@ -620,7 +635,6 @@ function AppContent() {
     <TooltipProvider delayDuration={180} skipDelayDuration={260}>
       <AppShell view={view as ViewId} onNavigate={go}
                 onOpenLibrary={() => go(lastLibraryView)}
-                wallpaper={activeWallpaper}
                 theme={settings.theme}
                 onChangeTheme={changeTheme}
                 onOpenSettings={openSettings}
@@ -641,13 +655,20 @@ function AppContent() {
                   void startBlankCreation()
                 })}>
 
-        {/* 更新提示条。只在桌面壳报告状态时出现，用户点掉后不再显示。
-            没有它的话，「发现新版本」只存在于日志里 —— 用户永远看不到。 */}
+        {/* 桌面端软件更新通知：等待用户点击执行或关闭，统一位于界面右下侧。 */}
         {updateStatus && (
-          <div className="fm-update-bar" role="status">
-            <span>{updateStatus}</span>
-            <button type="button" onClick={() => setUpdateStatus(null)} aria-label="关闭更新提示">×</button>
-          </div>
+          <NoticeBanner
+            variant="floating"
+            tone="warn"
+            role="status"
+            className="fm-update-notice"
+            title="版本更新通知"
+            body={updateStatus}
+            action={/发现新版本/.test(updateStatus) && window.fengmotion?.downloadUpdate
+              ? { label: '下载更新', icon: 'download', onClick: () => void window.fengmotion?.downloadUpdate?.() }
+              : undefined}
+            dismiss={{ label: '关闭更新提示', onClick: () => setUpdateStatus(null) }}
+          />
         )}
 
         {/* 首页「开始」即发送：先建真实项目/会话并交接草稿与附件，统一进入工作台并在就绪后自动发送一次。 */}
@@ -823,6 +844,11 @@ function AppContent() {
                   }} />
                 </Suspense>
               )}
+              {view === 'bots' && (
+                <Suspense fallback={null}>
+                  <Bots />
+                </Suspense>
+              )}
             </div>
           </div>
         )}
@@ -833,7 +859,8 @@ function AppContent() {
                             settings={settings} onChange={setSettings}
                             persistenceError={!settingsPersisted}
                             onRetrySave={() => setSettingsPersisted(saveSettings(settings))}
-                            onThemeChange={changeTheme} />
+                            onThemeChange={changeTheme}
+                            updateStatus={updateStatus} />
           </Suspense>
         )}
 

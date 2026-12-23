@@ -87,11 +87,11 @@ export function Workflow({ onOpenProject, onOpenWorkbench }: WorkflowProps = {})
   const refresh = useCallback(() => setRevision(value => value + 1), [])
   const library = useMemo(() => ({
     ready: docState.ready,
-    error: docState.error,
+    error: docState.error || docState.initError,
     revision: docState.epoch + '/' + revision,
     workflows: workflowService.listWorkflows(),
     runs: workflowService.listRuns(),
-  }), [docState.ready, docState.epoch, docState.error, revision])
+  }), [docState.ready, docState.epoch, docState.error, docState.initError, revision])
 
   const usePreset = (preset: WorkflowPreset) => {
     try {
@@ -255,7 +255,8 @@ function WorkflowHome(props: {
     return () => controller.abort()
   }, [skillProjectKey, summaryRetry, props.libraryRevision])
 
-  const initialFailed = !props.workflows.length && !props.backendReady && Boolean(props.docError || projectsError)
+  const awaitingInitialBackend = !props.workflows.length && !props.backendReady
+  const initialFailed = awaitingInitialBackend && Boolean(props.docError || projectsError)
 
   /* 快捷键：/ 打开检索，Escape 收起检索或关闭操作菜单 */
   useEffect(() => {
@@ -264,7 +265,7 @@ function WorkflowHome(props: {
       const target = e.target as HTMLElement | null
       if (target?.closest('[role="dialog"], [role="listbox"], [data-radix-popper-content-wrapper]')) return
       const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      if (e.key === '/' && !initialFailed && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.key === '/' && !awaitingInitialBackend && !inInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         setSearchOpen(true)
         requestAnimationFrame(() => searchInputRef.current?.focus())
@@ -287,7 +288,7 @@ function WorkflowHome(props: {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [deleting, initialFailed, moreOpen, query, searchOpen])
+  }, [awaitingInitialBackend, deleting, moreOpen, query, searchOpen])
 
   useEffect(() => {
     if (deleting) cancelRef.current?.focus()
@@ -543,8 +544,8 @@ function WorkflowHome(props: {
   return (
     <section className="wf-library wfh" aria-label="工作流首页">
       <div className="wfh-shell">
-        {/* 1. Quiet Floating Studio Header（后端初始读取失败时隐藏，避免顶部残留空计数与不可用操作） */}
-        {!initialFailed && (
+        {/* 1. Quiet Floating Studio Header（初始读取中或后端读取失败时隐藏，避免顶部残留空计数与不可用操作） */}
+        {!awaitingInitialBackend && (
           <header className="wfh-head">
             <div className="wfh-head-left">
               <h1>工作流</h1>

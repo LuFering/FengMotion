@@ -19,6 +19,7 @@ export type ViewId =
   | 'knowledge'
   | 'reference'
   | 'methods'
+  | 'bots'
   | 'conversation'
   | 'community'
 
@@ -65,6 +66,7 @@ export const NAV: NavNode[] = [
   { id: 'home',         label: '首页',     icon: 'house' },
   { id: 'conversation', label: '我的创作', icon: 'creations' },
   { id: 'methods',      label: '工作流',   icon: 'workflow' },
+  { id: 'bots',         label: 'Bot',      icon: 'bot' },
   /* 库入口：点击打开抽屉，不直接跳转 */
   { id: '__library',    label: '资源库',   icon: 'library', library: true },
   /* 社区：尚未开发，占位。点它只提示，不跳转 ——
@@ -98,6 +100,7 @@ export const VIEW_META: Record<ViewId, { title: string; hint: string }> = {
   knowledge:  { title: '特效库', hint: '特效/场景设计/转场/动画的实现方法，供工作流检索调用' },
   reference:  { title: '参考片库', hint: '参考视频的画面段、机位运动、节奏与风格知识' },
   methods:    { title: '工作流', hint: '制作方案：步骤、节点、提示词与检查要求' },
+  bots:       { title: 'Bot', hint: '自动化创作 Bot：脚本编写、字幕排版、运行状态与 Harness 调用' },
   conversation: { title: '我的创作', hint: '项目列表：选择或新建项目进入工作台' },
   community:  { title: '社区', hint: '分享与交流（规划中）' },
 }

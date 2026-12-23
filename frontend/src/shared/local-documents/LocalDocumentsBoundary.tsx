@@ -20,7 +20,8 @@ export function LocalDocumentsBoundary({ children }: { children: ReactNode }) {
   useEffect(()=>{ let alive=true; void initDesktopApiBase().then(initializeDocuments).catch(e=>{console.warn('[local-documents] sync failed:', e); if(alive)setError(sanitizeSyncError(e instanceof Error?e.message:'本机记录无法读取'))});return()=>{alive=false} },[attempt])
   useEffect(()=>{ const warn=(e:BeforeUnloadEvent)=>{if(state.pending){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn) },[state.pending])
   // 不再阻塞整站首屏渲染（对齐 T3 Code 瞬开体验）：后端同步在后台进行，仅在同步中/出错/冲突时展示底部轻状态条
-  const displayError = state.error ? sanitizeSyncError(state.error) : error
+  const initError = state.ready ? '' : (state.initError ? sanitizeSyncError(state.initError) : error)
+  const displayError = state.error ? sanitizeSyncError(state.error) : initError
   const retrySync = () => {
     const reconnect = () => {
       setError('')
@@ -35,7 +36,7 @@ export function LocalDocumentsBoundary({ children }: { children: ReactNode }) {
       {children}
       {displayError ? (
         <NoticeBanner variant="floating" tone="warn" role="alert" title="本机同步暂未完成"
-          collapsible={!state.ready && !state.pending && !state.conflicts && !state.error && !!error}
+          collapsible={!state.ready && !state.pending && !state.conflicts && !state.error && !!initError}
           meta={<><UiIcon icon={SemIcons.shield} size="sm" />浏览器副本已保留</>}
           body={displayError} secondary={backup}
           action={{ label: '重新核对', icon: 'refresh', onClick: retrySync }} />

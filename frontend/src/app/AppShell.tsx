@@ -134,7 +134,7 @@ function fadeMaskStyle(fade: { top: boolean; bottom: boolean }): React.CSSProper
  *       └── <div.hm-sheet-viewport>   中右下 16px 圆角浮岛主内容框
  */
 export function AppShell({
-  view, onNavigate, onOpenLibrary, wallpaper, theme = 'dark', onChangeTheme, onOpenSettings, settingsOpen = false, onToggleNav,
+  view, onNavigate, onOpenLibrary, theme = 'dark', onChangeTheme, onOpenSettings, settingsOpen = false, onToggleNav,
   onDeliverPending, returnToCreation, deliveryTargetLabel, deliveryCapacity,
   projects = [], projectStatus = 'ready', onRetryProjects, openProject = null, onOpenProject, onNewProject,
   agentStatus = DEFAULT_AGENT_STATUS,
@@ -143,7 +143,6 @@ export function AppShell({
   view: ViewId
   onNavigate: (id: ViewId) => void
   onOpenLibrary?: () => void
-  wallpaper?: { id: string; src: string | null; dim: number } | null
   theme?: Settings['theme']
   onChangeTheme?: (next: Settings['theme']) => void
   onOpenSettings: () => void
@@ -200,7 +199,13 @@ export function AppShell({
       ...NAV.filter((n) => !n.library && !n.placeholder && n.id).map((n) => ({
         id: `view:${n.id}`,
         label: n.label, icon: n.icon,
-        hint: n.id === 'home' ? '写下想法，开始创作' : n.id === 'conversation' ? '创作汇总与项目目录' : '制作方案与编排画布',
+        hint: n.id === 'home'
+          ? '写下想法，开始创作'
+          : n.id === 'conversation'
+            ? '创作汇总与项目目录'
+            : n.id === 'bots'
+              ? '自动化创作 Bot 与运行状态'
+              : '制作方案与编排画布',
         current: owner === n.id,
         run: () => onNavigate(n.id as ViewId),
       })),
@@ -211,7 +216,7 @@ export function AppShell({
         current: view === v.id,
         run: () => onNavigate(v.id),
       })),
-      { id: 'action:settings', label: '设置', icon: 'settings', hint: '主题 / 引擎 / 渲染偏好', run: onOpenSettings },
+      { id: 'action:settings', label: '设置', icon: 'settings', hint: '主题 / 引擎 / 对话与本地服务', run: onOpenSettings },
     ]
   }, [view, onNavigate, onOpenSettings])
 
@@ -254,15 +259,6 @@ export function AppShell({
   return (
     <PendingDrawerContext.Provider value={openPendingDrawer}>
       <div id="app" className="fm-shell-root">
-        {wallpaper && (
-          <div className="fm-wall" aria-hidden="true"
-               data-wall={wallpaper.id}
-               style={{
-                 '--wall-dim': String(wallpaper.dim / 100),
-                 ...(wallpaper.src ? { backgroundImage: `url(${wallpaper.src})` } : null),
-               } as React.CSSProperties} />
-        )}
-
         <AppTitleBar
           navCollapsed={navCollapsed}
           onToggleNav={onToggleNav}

@@ -7,7 +7,7 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 function snapshot(): HarnessSelection {
   if (!current) {
     const s = loadSettings()
-    current = { harness: s.harness, model: s.model }
+    current = { harness: s.harness, model: s.model, reasoningEffort: s.reasoningEffort || undefined }
     try {
       const saved = JSON.parse(localStorage.getItem('fengmotion:engine-selection') ?? 'null')
       if (saved && ['deepseek', 'dsh-sdk', 'codex', 'claude'].includes(saved.harness)) current = {

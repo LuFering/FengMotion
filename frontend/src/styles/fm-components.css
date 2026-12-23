@@ -478,16 +478,19 @@
 }
 .fm-notice-floating {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: 16px;
+  bottom: 16px;
   z-index: 80;
   width: max-content;
-  max-width: min(620px, calc(100vw - var(--hm-rail-w, 0px) - 40px));
-  max-height: calc(100dvh - 40px);
+  max-width: min(620px, calc(100vw - var(--hm-rail-w, 0px) - 32px));
+  max-height: calc(100dvh - 32px);
   overflow: auto;
   border-radius: var(--fm-radius-panel);
   padding: 14px 16px;
   box-shadow: 0 8px 30px color-mix(in srgb, var(--fg) 10%, transparent);
+}
+body:has(.fm-notice-floating:not(.fm-update-notice)) .fm-update-notice {
+  bottom: 72px;
 }
 /* 首次离线时保留重试入口，展开可查看原因和导出副本。 */
 .fm-notice-floating[data-collapsible] {
@@ -691,24 +694,7 @@ html[data-theme="tactile"] .fm-state-actions .fm-state-action:active { translate
   background: var(--fm-status-color);
 }
 
-/* 更新提示条：页面顶部一条窄带。
-   用 warn 而不是 brand —— 它不是主操作，是「有件事你需要知道」。
-   不吸附固定定位：应用主体是自绘三栏布局，固定条会盖住侧栏顶部。 */
-.fm-update-bar {
-  display: flex; align-items: center; gap: 10px;
-  padding: 7px 14px;
-  background: color-mix(in srgb, var(--warn) 16%, transparent);
-  color: var(--fg);
-  font-size: 11.5px;
-  line-height: 1.5;
-  border-bottom: 1px solid color-mix(in srgb, var(--warn) 32%, transparent);
-}
-.fm-update-bar span { flex: 1; }
-.fm-update-bar button {
-  flex: none; padding: 0 6px; line-height: 1;
-  font-size: 14px; color: var(--dim); background: none; border: 0; cursor: pointer;
-}
-.fm-update-bar button:hover { color: var(--fg); }
+/* 桌面端更新通知走右下角悬浮 NoticeBanner（.fm-notice-floating.fm-update-notice），不再占用顶部整行条。 */
 
 /* ── 统一影棚微浮提示标签（TooltipContent / HintTooltip）──────────────
    告别生硬反色尖刺框，采用无尖角磨砂微浮卡片：

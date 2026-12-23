@@ -6,6 +6,7 @@ import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import '@/features/workbench/styles/workbench-page-chrome.css'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
+import { loadSettings } from '@/features/settings/model/settings-model'
 import { ResourcePicker } from '@/features/workbench/components/ResourcePicker'
 import { type ProjectSummary } from '@/features/project/model/projects'
 import { ACTIVE_DURATION, FILM_FPS } from '@/demo/timeline'
@@ -198,8 +199,8 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onBack
     noticeText: string
   } | null>(null)
   const [previewReady, setPreviewReady] = useState(false)
-  /* 循环只在「有选区」时有意义：它回答「我要反复看的就是这一小段」。 */
-  const [loopSpan, setLoopSpan] = useState(false)
+  /* 循环只在「有选区」时有意义：初始状态遵循设置里的「选区默认循环」预设。 */
+  const [loopSpan, setLoopSpan] = useState(() => loadSettings().loopSelectionByDefault)
   const resumeFrameRef = useRef(INITIAL_FRAME)
   const [scope, setScope] = useState<'project'|'scene'|'selection'>('project')
   const [constraints, setConstraints] = useState<ModificationConstraints>({

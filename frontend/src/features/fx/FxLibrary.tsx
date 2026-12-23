@@ -200,19 +200,20 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const kindTabs = [{ id: 'all' as const, label: '全部', hint: '三类都看' }, ...FX_KINDS]
     .filter((k) => k.id === 'all' || kind === k.id || (kindCounts.get(k.id) ?? 0) > 0)
   const emptyLibrary = !catalogLoading && !catalogError && techniques.length === 0
+  const hideLibraryChrome = emptyLibrary || (techniques.length === 0 && (catalogLoading || Boolean(catalogError)))
   const showKinds = kindTabs.length > 2 || kind !== 'all'
 
   return (
     <div className="fxlib fxlib-v2">
       <LibraryHeaderTabs active="knowledge" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
-        importAction={emptyLibrary ? undefined : { label: '导入来源', onClick: () => setImportOpen(true) }} />
+        importAction={hideLibraryChrome ? undefined : { label: '导入来源', onClick: () => setImportOpen(true) }} />
       <CapabilityImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={() => {
         void listTechniques().then((list) => { setTechniques(list); setCatalogError(null) })
           .catch(() => setCatalogError('刷新技法库失败'))
       }} />
       <section className="fx-panel" aria-label="特效库" inert={drawerOpen || workflowFor ? true : undefined}>
         {/* 页头一行：类型分段控件 + 右侧动作 */}
-        {!emptyLibrary && <div className="fx-cmd">
+        {!hideLibraryChrome && <div className="fx-cmd">
         {/* 类型页签：组件特效 / 镜头 / 创作风格是三种用法不同的东西，先分开再谈分类。
             计数只受搜索影响，切页签时数字不塌陷；为 0 且未选中的页签不显示 */}
         {showKinds && <nav className="fx-kinds" aria-label="类型">

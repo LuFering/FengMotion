@@ -31,6 +31,11 @@ declare global {
   }
 }
 
+/** 当前是否运行在 Electron 桌面壳中。 */
+export function isDesktopShell(): boolean {
+  return typeof window !== 'undefined' && window.fengmotion?.isDesktop === true
+}
+
 /** 读取壳给的运行时配置；不在桌面环境返回 null。 */
 export async function readDesktopRuntimeConfig(): Promise<{
   apiBaseUrl: string

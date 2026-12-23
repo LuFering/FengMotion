@@ -52,7 +52,7 @@ export function historyModeFor(prev: AppLocation | null, next: AppLocation): 'pu
 }
 
 /** 地址里 view 的别名（N-FE-B）：按钮叫「工作台」，有人会手写 ?view=workbench */
-const VIEW_ALIASES: Record<string, string> = { workbench: 'production', studio: 'production', chat: 'conversation' }
+const VIEW_ALIASES: Record<string, string> = { workbench: 'production', studio: 'production', chat: 'conversation', bot: 'bots' }
 
 /**
  * 解析启动地址里的 view（N-FE-B）：认别名；无效值不再静默回首页——

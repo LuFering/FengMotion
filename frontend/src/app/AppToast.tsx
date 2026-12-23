@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
-import { onToast, toastDuration, type ToastMessage } from '@/shared/lib/toast'
+import { onToast, toastDuration, toastPlacement, type ToastMessage } from '@/shared/lib/toast'
 
-/** 全局操作反馈：长提示可读，悬停和键盘操作时不会自动消失。 */
+/**
+ * 全局操作反馈与轻通知：
+ * - 纯响应反馈统一居中展示于界面中上方（data-placement="top-center"）
+ * - 带可执行按钮等待用户点击的通知展示于界面右下侧（data-placement="bottom-right"）
+ * 悬停和键盘聚焦期间暂停自动关闭。
+ */
 export function AppToast() {
   const [message, setMessage] = useState<ToastMessage | null>(null)
   const [hovered, setHovered] = useState(false)
@@ -16,7 +21,8 @@ export function AppToast() {
   }, [message, hovered, focused])
   const dismiss = () => { setMessage(null); setHovered(false); setFocused(false) }
   if (!message) return null
-  return <div className="fm-toast" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+  const placement = toastPlacement(message)
+  return <div className="fm-toast" data-placement={placement} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
     onFocusCapture={() => setFocused(true)} onBlurCapture={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
     }}>

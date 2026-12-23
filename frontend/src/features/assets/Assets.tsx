@@ -158,7 +158,13 @@ export function Assets({
   const importProjectId = node.startsWith('proj:') ? node.slice(5) : null
   const importTarget = importDestination({ folderId: importFolderId, projectId: importProjectId }, folders, projects)
   const scopeHint = importProjectId ? (importProjectId === currentProjectId ? '当前项目素材' : '项目素材') : '全局素材库'
+  const initialUnavailable = !page && (loading || loadError)
   const countsState = loading ? 'loading' : loadError ? assets.length ? 'stale' : 'unknown' : 'ready'
+
+  const retryInitial = () => {
+    setLoadVersion((v) => v + 1)
+    if (folderFailure) retryFolders()
+  }
 
   const allVisibleSelected =
     visible.length > 0 && visible.every((a) => selected.has(a.id))
@@ -178,13 +184,13 @@ export function Assets({
   return (
     <div className="mya mya-library mya-v2" data-selecting={pickMode || selected.size > 0 || undefined}>
       <LibraryHeaderTabs active="assets" onSwitch={onSwitchLibrary} onBack={onBack} backLabel={backLabel}
-        importAction={{ label: importing ? '导入中…' : '导入素材', disabled: importing,
+        importAction={initialUnavailable ? undefined : { label: importing ? '导入中…' : '导入素材', disabled: importing,
           title: importTarget ? '导入到 ' + importTarget : undefined, onClick: () => inputRef.current?.click() }} />
       <input ref={inputRef} type="file" multiple hidden disabled={importing} onChange={onPick} />
 
       <div className="mya-body">
         <div className="mya-main">
-          <AssetsToolbar
+          {!initialUnavailable && <AssetsToolbar
             activeLabel={activeLabel}
             scopeHint={scopeHint}
             visibleCount={page?.total ?? 0}
@@ -248,8 +254,8 @@ export function Assets({
                 </>
               ) : null
             }
-          />
-          {folderFailure && <div className="mya-page-warning" role="alert">
+          />}
+          {!initialUnavailable && folderFailure && <div className="mya-page-warning" role="alert">
             <Icon name="circle-alert" />文件夹暂时无法读取
             <Button type="button" variant="ghost" size="sm" onClick={retryFolders}>重新读取</Button>
           </div>}
@@ -293,6 +299,7 @@ export function Assets({
             selected={selected}
             setHoveredVideo={setHoveredVideo}
             setLoadVersion={setLoadVersion}
+            onRetryInitial={retryInitial}
             sortKey={sortKey}
             thumbs={thumbs}
             toggleFav={toggleFav}

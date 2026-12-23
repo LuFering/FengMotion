@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { loadEngine, writeComposerText, isProgrammaticWrite } from '@/features/chat/components/leibox/leiboxEngine'
 import { composerThemeCss, PILL_CSS } from '@/features/chat/components/leibox/leiboxStyles'
 import { createImeTracker } from '@/features/chat/model/imeEnter'
+import { loadSettings } from '@/features/settings/model/settings-model'
 import { applyComposerOverrides } from '@/features/chat/components/leibox/leiboxOverrides'
 import type { LeiBoxSubmitPayload } from '@/features/chat/components/LeiBoxComposer'
 
@@ -314,11 +315,24 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
         const onCompStart = () => ime.start()
         const onCompEnd = () => ime.end()
         const onKeyDownGuard = (e: KeyboardEvent) => {
-          if (!ime.isImeEnter(e)) return
-          e.stopPropagation()
-          /* 组字中不 preventDefault：会把输入法的选词确认一起取消。
-             组字已结束的余波 Enter 才拦默认行为，免得多插一个换行。 */
-          if (!e.isComposing && e.keyCode !== 229) e.preventDefault()
+          if (ime.isImeEnter(e)) {
+            e.stopPropagation()
+            /* 组字中不 preventDefault：会把输入法的选词确认一起取消。
+               组字已结束的余波 Enter 才拦默认行为，免得多插一个换行。 */
+            if (!e.isComposing && e.keyCode !== 229) e.preventDefault()
+            return
+          }
+          if (e.key !== 'Enter') return
+          if (loadSettings().sendKey !== 'mod-enter') return
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault()
+            e.stopPropagation()
+            const text = textarea.value
+            if (text.trim()) submitRef.current?.({ text })
+          } else if (!e.shiftKey && !e.altKey) {
+            /* mod-enter 模式下，单按 Enter 仅换行，不冒泡触发内置发送 */
+            e.stopPropagation()
+          }
         }
         textarea.addEventListener('compositionstart', onCompStart)
         textarea.addEventListener('compositionend', onCompEnd)

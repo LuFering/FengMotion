@@ -1237,40 +1237,308 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .set-mailx .set-key-group {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 3px;
-  }
-
-  .set-mailx .set-key-area { margin-top: 5px; }
   .set-mailx .set-nav { scroll-padding-inline: 12px; }
 }
 
-@media (max-width: 900px) {
-  .set-mailx .set-row:has([aria-label='壁纸显示范围']) {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
+/* ── 通用分区：本地服务连接、地址编辑与本机能力体检 ─────────────── */
+.set-mailx .set-svc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.set-mailx .set-code-val {
+  max-width: 260px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--set-divider);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-mailx .set-base-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 4px;
+}
+
+.set-mailx .set-base-editor .set-endpoint {
+  flex: 1 1 240px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line2, var(--line));
+  border-radius: 7px;
+  background: var(--set-canvas);
+  color: var(--fg);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  outline: none;
+}
+
+.set-mailx .set-base-editor .set-endpoint:focus {
+  border-color: var(--acc);
+}
+
+.set-mailx .set-base-editor-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.set-mailx .set-cap-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.set-mailx .set-cap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 0;
+}
+
+.set-mailx .set-cap-row + .set-cap-row {
+  border-top: 1px solid var(--set-divider);
+}
+
+.set-mailx .set-cap-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.set-mailx .set-cap-info b {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.set-mailx .set-cap-info small {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+.set-mailx .set-cap-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 11.5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.set-mailx .set-cap-badge[data-s='done'] {
+  color: var(--fg);
+}
+
+/* ── AI 引擎卡片能力标签 ────────────────────────────────────────── */
+.set-mailx .set-hcard-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.set-mailx .set-hcard-cap {
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--set-divider);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
+/* ── 创作场景一键预设卡片 ──────────────────────────────────────── */
+.set-mailx .set-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 6px 0 8px;
+}
+
+.set-mailx .set-preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 12px 13px;
+  border: 1px solid var(--set-divider);
+  border-radius: 10px;
+  background: var(--set-canvas);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .14s ease, background-color .14s ease, box-shadow .14s ease;
+}
+
+.set-mailx .set-preset-card:hover {
+  border-color: var(--line2, var(--line));
+  background: color-mix(in srgb, var(--fg) 3%, var(--set-card));
+}
+
+.set-mailx .set-preset-card[data-on] {
+  border-color: var(--set-active-bg);
+  background: var(--set-card);
+  box-shadow: 0 0 0 1px var(--set-active-bg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-preset-card {
+  border: 1.5px solid #22231f;
+  background: #f3efe4;
+}
+
+html[data-theme='tactile'] .set-mailx .set-preset-card[data-on] {
+  background: #faf8f1;
+  box-shadow: 2.5px 2.5px 0 #22231f;
+}
+
+.set-mailx .set-preset-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.set-mailx .set-preset-card-head b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.set-mailx .set-preset-ck {
+  color: var(--acc-fg, var(--acc));
+  flex: none;
+}
+
+.set-mailx .set-preset-card small {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+
+.set-mailx .set-preset-spec {
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+/* ── AI 全局导演风格预设输入块 ─────────────────────────────────── */
+.set-mailx .set-director-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 10px;
+}
+
+.set-mailx .set-director-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.set-mailx .set-director-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.set-mailx .set-director-chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--set-divider);
+  border-radius: 999px;
+  background: var(--set-canvas);
+  color: var(--dim);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+
+.set-mailx .set-director-chip:hover {
+  color: var(--fg);
+  border-color: var(--line2, var(--line));
+}
+
+.set-mailx .set-director-chip[data-on] {
+  border-color: var(--set-active-bg);
+  background: var(--set-active-bg);
+  color: var(--set-active-fg);
+}
+
+html[data-theme='tactile'] .set-mailx .set-director-chip {
+  border: 1.5px solid #22231f;
+  background: #f3efe4;
+  color: #22231f;
+}
+
+html[data-theme='tactile'] .set-mailx .set-director-chip[data-on] {
+  background: #f7c948;
+  color: #22231f;
+}
+
+.set-mailx .set-director-input {
+  width: 100%;
+  min-height: 76px;
+  padding: 9px 11px;
+  border: 1px solid var(--set-divider);
+  border-radius: 8px;
+  background: var(--set-canvas);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  resize: vertical;
+  outline: none;
+}
+
+.set-mailx .set-director-input:focus {
+  border-color: var(--acc);
+  background: var(--set-card);
+}
+
+html[data-theme='tactile'] .set-mailx .set-director-input {
+  border: 1.5px solid #22231f;
+  background: #faf8f1;
+}
+
+.set-mailx .set-director-count {
+  align-self: flex-end;
+  font-size: 10.5px;
+  color: var(--ph);
 }
 
 @media (max-width: 500px) {
-  .set-mailx .set-row-control .ch-tabs[aria-label='壁纸显示范围'] {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .set-mailx .ch-tabs[aria-label='壁纸显示范围'] [role='radio']:first-child { grid-column: 1 / -1; }
+  .set-mailx .set-preset-grid { grid-template-columns: minmax(0, 1fr); }
   .set-mailx .set-group { padding-inline: 10px; }
-  .set-mailx .set-theme-grid, .set-mailx .set-walls { gap: 7px; }
+  .set-mailx .set-theme-grid { gap: 7px; }
   .set-mailx .set-theme-grid .set-rowbtn { padding: 3px; }
   .set-mailx .set-theme-grid .set-rowtxt { padding: 3px 3px 0; }
   .set-mailx .set-theme-grid .set-rowtxt small { display: none; }
-  .set-mailx .set-wall-prev, .set-mailx .set-wall-add { height: 48px; }
-  .set-mailx .set-wall-name { padding: 6px 2px; }
-  .set-mailx .set-key { gap: 5px; }
-  .set-mailx .set-key kbd { min-width: 20px; padding-inline: 4px; }
   .set-mailx .set-row-control .ch-tabs [role='radio'] { padding-inline: 7px; }
+  .set-mailx .set-code-val { max-width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

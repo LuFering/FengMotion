@@ -14,6 +14,7 @@ type Status = {
   ready: boolean
   pending: number
   error: string
+  initError: string
   conflicts: number
   epoch: number
 }
@@ -87,7 +88,7 @@ const activeConflicts = new Map<string, DocumentConflict>()
 const docErrors = new Map<string, string>()
 const earlyQueue: QueuedEarlyWrite[] = []
 
-let status: Status = { ready: false, pending: 0, error: '', conflicts: 0, epoch: 0 }
+let status: Status = { ready: false, pending: 0, error: '', initError: '', conflicts: 0, epoch: 0 }
 let chain = Promise.resolve()
 
 const key = (namespace: string, id: string) => `${namespace}:${id}`
@@ -472,14 +473,20 @@ function enqueueWrite(
 let initializing: Promise<void> | null = null
 export function initializeDocuments() {
   if (initializing) return initializing
-  initializing = hydrate().finally(() => {
-    initializing = null
-  })
+  initializing = hydrate()
+    .catch((error) => {
+      const message = error instanceof Error && error.message.trim() ? error.message.trim() : '本机记录无法读取'
+      emit({ initError: message, ready: false })
+      throw error
+    })
+    .finally(() => {
+      initializing = null
+    })
   return initializing
 }
 
 async function hydrate() {
-  emit({ error: '', ready: false })
+  emit({ error: '', initError: '', ready: false })
   loadSessionMap<SyncMarker>(WINDOW_SYNC_KEY, windowBases)
   const persistedConflicts = loadAllPersistedConflicts()
 
@@ -639,7 +646,7 @@ async function hydrate() {
   }
 
   // 通知所有监听者初始化完成（不依赖外部 remount 整棵应用树）
-  emit({ ready: true, error: combinedError(), conflicts: activeConflicts.size, epoch: status.epoch + 1 })
+  emit({ ready: true, error: combinedError(), initError: '', conflicts: activeConflicts.size, epoch: status.epoch + 1 })
 
   // 回放 ready === false 期间入队的早期写入，确保不丢失且不误删远端记录
   if (earlyQueue.length > 0) {

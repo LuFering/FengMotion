@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { before, after, test } from 'node:test'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 
-let server, mergePendingDelivery, toastDuration
+let server, mergePendingDelivery, toastDuration, toastPlacement
 before(async () => {
   server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   ;({ mergePendingDelivery } = await server.ssrLoadModule('/src/app/pendingDelivery.ts'))
-  ;({ toastDuration } = await server.ssrLoadModule('/src/shared/lib/toast.ts'))
+  ;({ toastDuration, toastPlacement } = await server.ssrLoadModule('/src/shared/lib/toast.ts'))
 })
 after(async () => { await server?.close() })
 
@@ -35,4 +36,21 @@ test('短通知、长通知与可撤销通知给予相应阅读时间，显式�
   assert.equal(toastDuration({ id: 2, text: '长'.repeat(70) }), 7700)
   assert.equal(toastDuration({ id: 3, text: '已移除', action: { label: '撤销', run() {} } }), 6000)
   assert.equal(toastDuration({ id: 4, text: '已加入', duration: 900 }), 900)
+})
+
+test('通知定位规范：纯响应信息居于界面中上方，待用户点击执行类通知居于界面右下侧', () => {
+  assert.equal(toastPlacement({ text: '已保存' }), 'top-center')
+  assert.equal(toastPlacement({ text: '已加入待发送', action: { label: '撤销', run() {} } }), 'bottom-right')
+  assert.equal(toastPlacement({ text: '需手动确认', placement: 'bottom-right' }), 'bottom-right')
+  assert.equal(toastPlacement({ text: '顶部强提示', action: { label: '查看', run() {} }, placement: 'top-center' }), 'top-center')
+
+  const readRel = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const toastCss = readRel('src/app/styles/toast.css')
+  const fmCss = readRel('src/styles/fm-components.css')
+  const fxToastCss = readRel('src/features/fx/styles/technique/workflow-toast.css')
+
+  assert.match(toastCss, /\.fm-toast\s*\{[\s\S]*top:\s*68px;[\s\S]*left:\s*50%;[\s\S]*transform:\s*translateX\(-50%\);/)
+  assert.match(toastCss, /\.fm-toast\[data-placement="bottom-right"\]\s*\{[\s\S]*right:\s*16px;[\s\S]*bottom:\s*16px;/)
+  assert.match(fxToastCss, /\.fx-toast\s*\{[\s\S]*top:\s*68px;[\s\S]*left:\s*50%;[\s\S]*transform:\s*translateX\(-50%\);/)
+  assert.match(fmCss, /\.fm-notice-floating\s*\{[\s\S]*right:\s*16px;[\s\S]*bottom:\s*16px;/)
 })

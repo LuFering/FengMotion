@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 /* 时间轨道图标全部用 lucide（第三轮统一）：选区起止用 |< >|，与原 phosphor CaretLine 语义一致。 */
 import { formatTimecode } from '@/features/workbench/model/timeRange'
+import { loadSettings } from '@/features/settings/model/settings-model'
 import { formatTenths } from '@/shared/lib/time'
 import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } from '@/features/workbench/model/sequenceManifest'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
@@ -114,7 +115,7 @@ export function WorkbenchTimeline({
   persistKey, changed, onClearChanges, onSpanAsk, askBusy, previewNote, onTrackAction,
 }: WorkbenchTimelineProps) {
   const [showLayers, setShowLayers] = useState(true)
-  const [dense, setDense] = useState(false)
+  const [dense, setDense] = useState(() => loadSettings().timelineDensity === 'compact')
   const track = useRef<HTMLDivElement>(null)
   const workspace = useRef<HTMLDivElement>(null)
   const panBar = useRef<HTMLDivElement>(null)

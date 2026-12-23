@@ -209,6 +209,9 @@ export function EyeTracker({
   within,
   /* Include the navigation and header above the chosen panel. */
   extendToViewportOrigin = false,
+  /* Disable click-to-talk bubble when hosted inside a clickable shell like Dynamic Island. */
+  interactive = true,
+  className,
 }: {
   follow?: number;
   bounce?: number;
@@ -222,6 +225,8 @@ export function EyeTracker({
   idle?: boolean;
   within?: string;
   extendToViewportOrigin?: boolean;
+  interactive?: boolean;
+  className?: string;
 } = {}) {
   const still = useSyncExternalStore(watchMotion, stillness, () => true);
   const box = useRef<HTMLDivElement>(null);
@@ -232,7 +237,7 @@ export function EyeTracker({
   const lastLine = useRef(-1);
   useEffect(() => () => { turn.current++; }, []);
   const poke = async () => {
-    if (idle) return;
+    if (idle || !interactive) return;
     const mine = ++turn.current;
     const pool = LINES.map((_, i) => i).filter((i) => i !== lastLine.current);
     const i = pool[Math.floor(Math.random() * pool.length)];
@@ -487,7 +492,7 @@ export function EyeTracker({
   }, [shape, still]);
   return (
     <div
-      className="eyt"
+      className={className ? `eyt ${className}` : "eyt"}
       ref={box}
       style={{ "--eyt-size": `${s}px` } as React.CSSProperties}
       role="img"
@@ -496,8 +501,8 @@ export function EyeTracker({
       <svg
         className="eyt-ball"
         viewBox="0 0 100 100"
-        data-poke={idle ? undefined : true}
-        onClick={poke}
+        data-poke={idle || !interactive ? undefined : true}
+        onClick={interactive ? poke : undefined}
       >
         <defs>
           <clipPath id={clip}>
@@ -520,7 +525,7 @@ export function EyeTracker({
         ))}
         </g>
       </svg>
-      {idle ? null : (
+      {idle || !interactive ? null : (
         <span
           className="eyt-say"
           data-on={talking || undefined}

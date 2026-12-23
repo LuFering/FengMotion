@@ -1,9 +1,43 @@
 # 项目进度
 
-## 2026-12-23 · 工作流读取失败页收口（隐藏不可用顶栏）
+## 2026-12-24 · 全局通知双区定位规范落地（中上响应 / 右下待执行）
 
-- **工作流离线/初始读取失败态**：源码已改。`Workflow.tsx` 在 `!workflows.length && !backendReady && (docError || projectsError)` 时隐藏顶部 `.wfh-head`（标题、空计数、搜索框、`导入技能` 与 `新建` 按钮）并屏蔽 `/` 搜索热键，居中呈现「工作流读取失败」与「重试读取」，与「我的创作」失败页保持一致；待后端恢复后重新显示顶栏。
-- **验证结果**：已通过 `npx tsc -b`、`npm run lint`（0 警告 0 错误）、`npm run build`（0 警告）、工作流相关单测 65/65 与 Playwright `workflow-library-ui.mjs` 三主题（浅色/深色/纸感）离线→恢复回归。已查验三主题工作流读取失败截图确认顶栏隐藏且错误态居中。未执行桌面安装与公开发布。
+- **响应反馈统一居于界面中上方**：源码已改。`toast.ts` 新增 `toastPlacement()`，无操作按钮的纯响应弹窗（`AppToast` / `.fm-toast`）以及特效库 `.fx-toast`、项目 `.pj-notice` 统一固定在界面中上方（`top: 68px; left: 50%; transform: translateX(-50%)`），避开顶栏与右上角按钮并补齐浅/深/纸三主题与减弱动效适配。
+- **待用户点击执行类通知统一居于界面右下侧**：源码已改。带 `action` 可点击执行的 `AppToast` 自动路由至界面右下侧（`data-placement="bottom-right"`，`right: 16px; bottom: 16px`），与本机同步悬浮 `NoticeBanner`（`.fm-notice-floating`）统一对齐 16px 边距并自动错层避让（`bottom: 72px`）；桌面端更新提示由顶部 `.fm-update-bar` 迁移为右下侧悬浮 `NoticeBanner`（支持「下载更新」与关闭）；规范已写入 `frontend/AGENTS.md` 并于 `ux-shell-delivery.test.mjs` 补齐单测断言。
+
+## 2026-12-24 · 侧栏新增 Bot 入口与空白界面占位
+
+- **左侧导航新增 Bot 按钮（位于工作流与资源库之间）**：源码已改。在 `views.ts` 新增 `bots` 视图与 `NAV` 项（顺序为 `工作流 → Bot → 资源库`），在 `iconRegistry.ts` / `NavGlyph.tsx` 接入同源 Hugeicons `BotIcon`，在 `appLocation.ts` 补齐 `bot` 路由别名、在 `AppShell.tsx` 接入 Ctrl+K 快捷检索项，在 `App.tsx` 按需挂载 `features/bots/Bots.tsx` 空白画布页（保留「返回创作」上下文）并更新 `nav-owner.test.mjs` 位置与归属断言。
+
+## 2026-12-24 · 顶栏中上侧 Apple 灵动岛（EyeTracker 机器人）与关注入口迁移
+
+- **关注作者与 GitHub 入口迁移至全站右上方，顶栏主题一键循环切换**：源码已改。从 `Home.tsx` 内容区移除 `.hf-social`，将其迁移至全宽顶栏 `AppTitleBar.tsx` 右侧（`.fm-tb-social`，位于搜索与主题切换左侧，带窄窗两级收敛与三主题校色）；顶栏主题按钮移除下拉菜单，改为单次点击即刻在「浅色 → 深色 → 纸感」间循环切换（悬浮提示标明当前主题与下一目标主题）。
+- **中上侧升级为 Apple 灵动岛（Dynamic Island × EyeTracker）**：源码已改。新增 `frontend/src/app/DynamicIsland.tsx` 并增强 `EyeTracker.tsx`（新增 `interactive` / `className` 支持），以对话台同源跟随鼠标机器人 `EyeTracker` 为核心构建单一药丸弹簧物理形变灵动岛：
+  - 空闲态默认收缩为 30px 纯圆形柔和同色珠（仅含 22px 跟随全窗光标小机器人，柔和融入浅色/深色/纸感顶栏底板、不使用突兀黑色，不抢视觉焦点）；
+  - 运行态自动展开实时活动条，小机器人液态形变为 `Hexagon` 专注态，配套外缘流动光环、等宽计时器与 4 根动态律动声波条；等待/异常态切换为 `Cube` 提醒态与语义描边；
+  - 点击圆珠或活动条通过 `motion/react` 显式 `width / height / borderRadius` 弹簧形变 + 固定宽内部揭示层（无 `mode="wait"` 顿挫、无 FLIP 文本压扁、隔离 CSS `transform` 过渡）原地顺滑膨胀为 `416px` 同主题浮岛面板，内含 36px 可戳互动大号机器人（对话气泡同步对齐三主题微浮样式）、实时活动直达列表、空闲快捷动作与底部流动进度光带，点外部或 `Esc` 弹性收回；顶栏与灵动岛全部悬浮注释统一接入 `HintTooltip` 并清除原生 `title` 灰框；完整适配浅色、深色、纸感三主题及减弱动效。
+- **验证结果**：已通过 `npx tsc -b`、`npm run lint`（0 警告 0 错误）、`npm run build`（0 警告）、壳层与首页单测及 `verify-docs-sync`。未执行无头 Chromium 截图核对（容器缺少浏览器共享库且 T3 内置预览受宿主机 AppArmor 限制）、桌面安装与公开发布。
+
+## 2026-12-23 · 设置页信息架构全面重构与创作预设补全
+
+- **设置模型与导航重构**：源码已改。参照 MailX、T3 Code 与 OpenTake 彻底重构设置页，移除「启动时打开」、只读「快捷键表」、整套「壁纸（含 `App`/`AppShell` 壁纸层）」与「插件 / 实验室」空壳分区，重建为 **通用 / 外观 / 创作预设 / AI 与模型 / 数据与存储** 5 个核心分区 + 底部 **关于与更新**。
+- **补全高价值预设并接通消费方**：源码已改。
+  - **通用**（`SettingsGeneralSection.tsx`）：接入发送快捷键（`Enter` / `Ctrl(⌘)+Enter`，联首页 `HomeComposer.tsx` 与工作台 `useLeiBoxMount.ts`）、生成中发送策略（队列 / 立即插话，联 `RightPanel.tsx`）、创作与渲染完成通知权限开关、本地服务连接状态与自定义地址、接口请求超时（15/30/60s，写入 `writeStoredConfig`）以及 `/api/capabilities` 本机能力体检。
+  - **外观**（`SettingsAppearanceSection.tsx`）：三主题预览 + 「跟随系统明暗」实时同步（`App.tsx`）、界面字号缩放（`data-font-scale`）、工作台默认时间线密度（联 `WorkbenchTimeline.tsx`）与减弱动效。
+  - **创作预设**（`SettingsCreationSection.tsx`）：新增 4 套一键场景预设包（横屏讲解 / 竖屏短视频 / 电影感 4K / 方形社媒动效）、新项目默认规格（画幅 / 目标时长 / 帧率 / 分辨率）、工作台预览回放预设（成片循环、选区默认循环、静音开始预览、时间显示格式，已接通 `StageFrame.tsx` 与 `Workbench.tsx`）。
+  - **AI 与模型**（`SettingsAiSection.tsx`）：引擎版本与能力标签、默认思考强度（联 `useHarnessSelection.ts`）、全局导演风格说明（含 3 枚快捷风格胶囊）与默认展开思考过程开关。
+  - **数据与存储 / 关于与更新**（`SettingsDataSection.tsx`、`SettingsScreen.tsx`）：素材去重占用、轻量预设配置导出与预览导入、一键清理未发送对话草稿、一键重置工作台面板尺寸记忆、条件显示的旧 IndexedDB 清理、恢复默认设置，以及桌面壳 `updateStatus` / `downloadUpdate` 软件更新入口。
+- **验证结果**：已通过 `npx tsc -b`、`npm run lint`（0 警告 0 错误）、`npm run build`（0 警告）、前端全量单元测试与 `verify-docs-sync`。未执行本轮无头 Chromium 截图核对（容器缺少浏览器共享库且 T3 内置预览受宿主机 AppArmor 限制）、真实桌面打包更新与公开发布。
+
+## 2026-12-23 · 工作流与资源库初始读取/失败态收口
+
+- **工作流离线/初始读取与失败态**：源码已改。
+  - `localDocuments.ts` 新增 `initError` 字段记录 `initializeDocuments()` 初始化失败（不污染既有 `error` 写入/冲突语义），`LocalDocumentsBoundary.tsx` 同步消费并在 `ready` 恢复时自动清零旧初始化报错。
+  - `Workflow.tsx` 将 `docState.initError` 接入 `docError`，在初始等待后端就绪（`!workflows.length && !backendReady`，涵盖「正在读取工作流…」与「工作流读取失败」两态）时统一隐藏顶部 `.wfh-head`（标题、空计数、搜索框、`导入技能` 与 `新建` 按钮）并屏蔽 `/` 搜索热键；彻底修复仅 `/local-documents` 失败或后端响应前顶部栏残留 `— 条制片线`、以及页面卡死在「正在读取工作流…」无法转入「工作流读取失败」的问题；后端恢复后自动恢复顶栏与同步状态条。
+- **资源库（我的素材 / 特效库）初始读取与失败态**：源码已改。
+  - `Assets.tsx` 与 `AssetCanvas.tsx` 在尚无首屏数据且处于初始读取中或读取失败（`!page && (loading || loadError)`）时，隐藏上方 `AssetsToolbar`（范围下拉、搜索框、分类计数、排序/视图/选择）、隐藏冗余的「文件夹暂时无法读取」横幅并隐藏顶栏右侧「导入素材」按钮（保留顶层分区切换栏，与参考片库一致）；点击「素材库读取失败」中的「重试」会同步重读文件夹列表。
+  - `FxLibrary.tsx` 同步对齐，在无已加载技法且处于初始读取中或读取失败时隐藏 `.fx-cmd` 工具栏与顶栏「导入来源」按钮。
+- **验证结果**：已通过 `npx tsc -b`、`npm run lint`（0 警告 0 错误）、`npm run build`（0 警告）、`p1-local-documents-safety` / `system-persistence` / `*workflow*` 定向单测（75/75）、`*asset*` / `*fx*` / `*reference*` 定向单测（51/51）与 `verify-docs-sync`；已在 `workflow-library-ui.mjs` 与 `asset-library-ui.mjs` 补齐离线/失败态无上方工具栏与重试恢复断言（未执行本轮无头浏览器复拍，因容器重启后缺少 Chromium 系统共享库且 T3 内置预览受宿主机 AppArmor 限制）。未执行桌面安装与公开发布。
 
 ## 2026-12-23 · 首页主内容区双模块恢复原版
 

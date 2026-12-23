@@ -81,6 +81,7 @@ export interface AssetCanvasProps {
   selected: Set<string>
   setHoveredVideo: React.Dispatch<React.SetStateAction<string | null>>
   setLoadVersion: React.Dispatch<React.SetStateAction<number>>
+  onRetryInitial?: () => void
   sortKey: SortKey
   thumbs: Record<string, string>
   toggleFav: (a: MyAsset) => void
@@ -492,6 +493,7 @@ export function AssetCanvas({
   selected,
   setHoveredVideo,
   setLoadVersion,
+  onRetryInitial,
   sortKey,
   thumbs,
   toggleFav,
@@ -602,7 +604,7 @@ export function AssetCanvas({
         ) : loadError && !page ? (
           <ErrorState title="素材库读取失败"
             body="暂时无法读取素材库，请检查本地服务后重试。"
-            onRetry={() => setLoadVersion((v) => v + 1)}
+            onRetry={onRetryInitial ?? (() => setLoadVersion((v) => v + 1))}
           />
         ) : visible.length === 0 ? (
           page?.libraryTotal === 0 ? (

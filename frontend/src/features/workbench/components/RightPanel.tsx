@@ -47,6 +47,7 @@ import { draftAttachmentToReference } from '@/features/workbench/model/draftRefe
 import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
 
 import { decideWorkbenchHomeAutoSend, type PendingWorkbenchHomeAutoSend } from '@/features/workbench/model/homeTransfer'
+import { loadSettings } from '@/features/settings/model/settings-model'
 export type { PendingWorkbenchHomeAutoSend }
 
 /* ── 右栏：对话 / 修改设置 ──────────────────────────────────── */
@@ -801,9 +802,15 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               onSubmit={(payload) => {
                 const v = payload.text.trim()
                 if (!v) return
-                /* 运行中提交直接进入追问队列（对齐原对话页 ConversationComposerSeat），不丢失输入 */
+                /* 运行中提交遵循设置里的默认策略：立即插话（失败自动入队）或直接进入追问队列 */
                 if (isTurnRunning) {
-                  if (canStopCurrent) enqueuePrompt(v)
+                  if (canStopCurrent) {
+                    if (loadSettings().followUpBehavior === 'steer' && runningCreation && !runningCreation.queued && !steering) {
+                      void steerPrompt(v)
+                    } else {
+                      enqueuePrompt(v)
+                    }
+                  }
                   return
                 }
                 /* 上传还没完成就发，文件不会进这次修改：拦住并说明，原话留在输入框 */

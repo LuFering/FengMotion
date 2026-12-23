@@ -78,10 +78,23 @@ try {
     assert.equal(await jump.inputValue(), String(n))
   }
   const first = async () => files.first().locator('b').innerText()
+  fail = true
+  brokenFolder = true
   await page.goto(origin + '/?view=assets')
+  await page.getByText('素材库读取失败').waitFor()
+  assert.equal(await page.locator('.mya-browser-tools').count(), 0, '素材库初始读取失败时不显示上方筛选工具栏')
+  assert.equal(await page.locator('.mya-page-warning').count(), 0, '素材库初始读取失败时不叠放文件夹读取失败横幅')
+  assert.equal(await page.locator('.lib-import-btn').count(), 0, '素材库初始读取失败时不显示导入素材按钮')
+  await shot('assets-initial-error')
+  fail = false
+  brokenFolder = false
+  await page.getByRole('button', { name: '重试' }).click()
   await files.nth(79).waitFor()
+  assert.equal(await page.locator('.mya-browser-tools').count(), 1, '恢复后显示素材筛选工具栏')
+  assert.equal(await page.locator('.lib-import-btn').count(), 1, '恢复后显示导入素材按钮')
+  assert.equal(await page.locator('.mya-page-warning').count(), 0, '重试同步恢复文件夹列表后不再残留文件夹警告')
   assert.equal(await files.count(), 80)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
   assert.match(await pager.innerText(), /313/)
   const pageOne = await first()
   await setTop(575)

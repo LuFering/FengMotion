@@ -24,14 +24,16 @@ test('制作与渲染：关联项目时执行说明压成一句短话', () => {
   assert.ok(c.detail.length < 26, `执行说明没有变短：${c.detail.length} 字符`)
 })
 
-test('设置：插件 / 实验室标「规划中」，创作与预览标「暂未生效」，不再出现「尚未接入」', () => {
+test('设置：仅保留真实生效分区，不再包含空壳规划中/暂未生效分区、只读快捷键或壁纸', () => {
   const s = src('features/settings/SettingsScreen.tsx')
-  assert.match(s, /id: 'creation'[^}]*pending: '暂未生效'/)
-  assert.match(s, /id: 'plugins'[^}]*pending: '规划中'/)
-  assert.match(s, /id: 'lab'[^}]*pending: '规划中'/)
-  assert.ok(!s.includes('尚未接入'), 'SettingsScreen 仍含「尚未接入」')
-  /* 按钮自己带状态，读屏能读到「插件（规划中）」 */
-  assert.match(s, /aria-label=\{s\.pending \? `\$\{s\.label\}（\$\{s\.pending\}）`/)
+  assert.ok(!s.includes('尚未接入'), 'SettingsScreen 不应含「尚未接入」')
+  assert.ok(!s.includes('暂未生效'), 'SettingsScreen 不应含「暂未生效」空壳标记')
+  assert.ok(!s.includes('规划中'), 'SettingsScreen 不应含「规划中」空壳标记')
+  assert.ok(!s.includes("id: 'plugins'"), '不应再保留空壳「插件」分区')
+  assert.ok(!s.includes("id: 'lab'"), '不应再保留空壳「实验室」分区')
+  assert.ok(s.includes("id: 'creation'"), '应包含真实生效的「创作预设」分区')
+  assert.ok(!s.includes('SHORTCUTS'), '已移除只读快捷键表')
+  assert.ok(!s.includes('wallpaper'), '已移除壁纸设置')
 })
 
 test('检查器：删除带危险色类名，删除与关闭之间有分隔，关闭仍在最右', () => {

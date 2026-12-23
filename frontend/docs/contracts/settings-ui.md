@@ -33,7 +33,11 @@
 
 搜索同时选择匹配的内容分区；无结果在右侧显示空态。主题/壁纸支持方向键与首尾键，未选择过的自定义图片不因方向键移动就弹出系统文件选择器。关闭设置后焦点回原入口，原入口在窄窗已隐藏时回导航恢复按钮。
 
-## 2026-12-23 · 本机备份与导航
+## 2026-12-23 · 设置页重构与创作预设补全
 
-- 选择文件后先读取并预览。取消或解析失败时不写入，确认后才应用，写入失败时保留错误提示。清除旧索引和重置设置的确认状态互斥。
-- 进入「数据与存储」时才读取素材统计。外观页与标题栏共用三主题缩略图，快捷键按操作区域分组，组合输入期间不触发导航快捷键。
+- 导航重建为 **通用 / 外观 / 创作预设 / AI 与模型 / 数据与存储** + 底部 **关于与更新**，彻底移除启动页、只读快捷键表、壁纸全家桶与「插件 / 实验室」空壳。
+- **通用**：消费 `/api/health`、`/api/capabilities` 与 `fengmotion:api-config:v1`（自定义后端地址与 15/30/60s 超时），持久化实时生效的 `sendKey`、`followUpBehavior` 与 `notifyOnComplete`。
+- **外观**：三主题、`followSystemTheme` 跟随系统明暗、`fontScale` 界面字号、`timelineDensity` 工作台时间线默认密度与 `reduceMotion`。
+- **创作预设**：4 套一键场景规格预设包、`aspectRatio` / `targetDuration` / `fps` / `resolution` 默认规格，以及接通工作台播放器的 `previewLoop` / `loopSelectionByDefault` / `previewMuted` / `timeDisplay`。
+- **AI 与模型**：引擎版本、能力标签、`reasoningEffort` 默认思考强度、`directorPrompt` 全局导演风格预设与 `autoExpandThinking`。
+- **数据与存储 / 关于**：素材去重统计、预设配置包（v2）导出与预览导入、草稿与工作台布局缓存清理、仅在 `hasLegacyData()` 为真时展示旧索引清理，以及桌面端 `updateStatus` / `downloadUpdate`。

@@ -7,6 +7,7 @@ import { SemIcons, UiIcon, type IconSource } from './UiIcon'
  *   首页       home       FengMotion 开放门槛屋形（FmHomeIcon）
  *   我的创作    creations  自绘影棚场记板（FmCreationsIcon，取代旧聊天气泡）
  *   工作流     workflow   自绘汇流三节点（FmWorkflowIcon）
+ *   Bot        bot        Hugeicons 机器人（BotIcon）
  *   资源库     library    自绘叠层素材架（FmLibraryIcon）
  *   我的素材    image      Hugeicons 图像画框
  *   参考片库    reference  宽幅胶片取景框（FmReferenceIcon）
@@ -20,6 +21,7 @@ const NAV_ICON: Record<string, IconSource> = {
   creations: SemIcons.creations,
   'messages-square': SemIcons.creations,
   workflow: SemIcons.workflow,
+  bot: SemIcons.bot,
   group: SemIcons.community,
   ellipsis: SemIcons.more,
   library: SemIcons.library,

@@ -20,11 +20,19 @@ test('三个库归「资源库」', () => {
 })
 
 test('一级导航项高亮自己', () => {
-  for (const v of ['home', 'conversation', 'methods']) assert.equal(navOwnerOf(v), v)
+  for (const v of ['home', 'conversation', 'methods', 'bots']) assert.equal(navOwnerOf(v), v)
+})
+
+test('Bot 按钮位于工作流与资源库之间', () => {
+  const ids = NAV.map((n) => n.id)
+  const methodsIdx = ids.indexOf('methods')
+  const botsIdx = ids.indexOf('bots')
+  const libraryIdx = ids.indexOf('__library')
+  assert.ok(methodsIdx >= 0 && botsIdx === methodsIdx + 1 && libraryIdx === botsIdx + 1)
 })
 
 test('每个视图都有归属，不会出现进页后侧栏一项都不亮', () => {
-  const ids = ['home', 'production', 'assets', 'render', 'knowledge', 'reference', 'methods', 'conversation', 'community']
+  const ids = ['home', 'production', 'assets', 'render', 'knowledge', 'reference', 'methods', 'bots', 'conversation', 'community']
   const navIds = new Set(NAV.map((n) => n.id))
   for (const v of ids) {
     const owner = navOwnerOf(v)
