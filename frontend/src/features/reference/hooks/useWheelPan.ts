@@ -22,6 +22,6 @@ export function useWheelPan({ filmsRef }: UseWheelPanArgs) {
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [])
+  }, [filmsRef])
   return {  }
 }

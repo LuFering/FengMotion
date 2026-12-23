@@ -75,9 +75,9 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
      分类、用途、实现方式、复杂度。这些正是 AI 照着复现所需的最小信息。
      只丢一个名字过去，等于让 AI 重新猜一遍。 */
   const { addFxToPending, stashFxCard } = useFxPending({ pendingStore })
-  const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle')
+  const [copyResult, setCopyResult] = useState<{ status: 'ok' | 'fail' } | null>(null)
   const [workflowFor, setWorkflowFor] = useState<FxTechnique | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ message: string } | null>(null)
   const [lib, setLib] = useState<FxLibState>(loadLibState)
   /* 技法目录与用户状态都来自服务端（原先是静态常量 + localStorage）。
      分开两个 state：目录加载失败时，界面仍可以显示「读取失败」而不是把
@@ -102,8 +102,6 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const searchRef = useRef<HTMLInputElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
-  const copyTimer = useRef<number | null>(null)
-  const toastTimer = useRef<number | null>(null)
 
   /* 首次加载：拉技法目录与用户状态。
      旧版收藏存在 localStorage，先批量推到服务端再清空本地标记 ——
@@ -111,9 +109,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   const { reload: reloadCatalog } = useFxCatalogLoad({ setCatalogError, setCatalogLoading, setLib, setTechniques })
 
   function showToast(msg: string) {
-    setToast(msg)
-    if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600)
+    setToast({ message: msg })
   }
 
   /**
@@ -156,7 +152,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
 
   /* 段内小组 / 合成横排会改变实际顺序，详情翻页要跟墙面一致 */
   const wall = groups ? wallOrder(groups, Boolean(query.trim())) : sorted
-  const wallIds = useMemo(() => wall.map((t) => t.id), [wall])
+  const wallIds = wall.map((t) => t.id)
   /* 详情翻页按当前筛选结果计数：概览段墙上只露前几张，但「1 / N」的 N 与筛选结果一致，翻页也能翻到没露出的 */
   const detailOrder = groups ? wallOrder(groups.map((g) => ({ ...g, preview: undefined })), Boolean(query.trim())) : sorted
   /* 多选里 Ctrl/⌘+A 全选墙上可见的；焦点在输入框里时让给文本全选 */
@@ -174,19 +170,23 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
   }, [pick, wallIds, compareOpen])
   const { clearFilters, resetAll } = useFilterReset({ setCat, setExec, setImpl, setInputKind, setMaxComplexity, setPreviewKind, setQuery, setScope, setSourceFilter })
 
-  const { openDrawer, closeDrawer } = useFxDrawer({ closeRef, drawerOpen, pushRecent, selectedId, setDrawerOpen, setSelectedId })
+  const { openDrawer, closeDrawer } = useFxDrawer({ pushRecent, selectedId, setDrawerOpen, setSelectedId })
 
   useEffect(() => {
-    return () => {
-      if (copyTimer.current) window.clearTimeout(copyTimer.current)
-      if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    }
-  }, [])
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+  useEffect(() => {
+    if (!copyResult) return
+    const timer = window.setTimeout(() => setCopyResult(null), 1800)
+    return () => window.clearTimeout(timer)
+  }, [copyResult])
 
   /** / 聚焦搜索；Esc 清搜索。抽屉打开时交给抽屉自己的键盘处理 */
   useFxShortcuts({ drawerOpen: drawerOpen || compareOpen, filtersOpen, query, searchRef, setFiltersOpen, setQuery })
 
-  const { copyRecipe, recordWorkflowIntent } = useFxRecipeActions({ copyTimer, current, setCopied, setWorkflowFor, showToast, workflowFor })
+  const { copyRecipe, recordWorkflowIntent } = useFxRecipeActions({ current, setCopied: status => setCopyResult({ status }), setWorkflowFor, showToast, workflowFor })
 
   const ALL_SCOPES: Array<{ id: Scope; label: string; count: number; icon: React.ReactNode }> = [
     { id: 'all', label: '全部', count: kindSearched.length, icon: null },
@@ -354,7 +354,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
           wall={detailOrder}
           closeDrawer={closeDrawer}
           closeRef={closeRef}
-          copied={copied}
+          copied={copyResult?.status ?? 'idle'}
           copyRecipe={copyRecipe}
           current={current}
           lib={lib}
@@ -426,7 +426,7 @@ export function FxLibrary({ projects, onSwitchLibrary, onBack, backLabel }: FxLi
 
       {toast && (
         <div className="fx-toast" role="status">
-          {toast}
+          {toast.message}
         </div>
       )}
     </div>

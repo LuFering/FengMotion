@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Button } from '@/shared/ui/button'
-import type { FxGroup } from '@/features/fx/model/fxDisplay'
-
-/** 分区在滚动区内的锚点 id；FxContent 渲染分组时用同一个函数。 */
-export const sectionAnchorId = (id: string) => `fx-sec-${id}`
+import { sectionAnchorId, type FxGroup } from '@/features/fx/model/fxDisplay'
 
 /**
  * 按分类分组时的分区导航：放在内容面板里、吸在面板顶端，始终可见。

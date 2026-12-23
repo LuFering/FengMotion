@@ -14,6 +14,6 @@ export function useOriginalPosters({ setOriginalPosters }: UseOriginalPostersArg
       .then((data) => { if (!abort.signal.aborted) setOriginalPosters(data) })
       .catch(() => { /* 尚未生成静态预览时保留原状态 */ })
     return () => abort.abort()
-  }, [])
+  }, [setOriginalPosters])
   return {  }
 }

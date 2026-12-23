@@ -67,17 +67,18 @@ export function usePlayerNavigation({ browseOpen, collMenuOpen, film, filmId, fi
 
   /* 播放头由真实 video 的 currentTime 驱动；打开片库或离开页面时暂停解码。 */
   useEffect(() => {
+    let active = true
     const syncPlayback = () => {
       const el = videoRef.current
       if (!el) return
       if (!disabled && playing && !browseOpen && !document.hidden && hasVideo) {
-        void el.play().catch((error: unknown) => { if (!(error instanceof DOMException && error.name === 'AbortError')) setPlaying(false) })
+        void el.play().catch((error: unknown) => { if (active && el === videoRef.current && !(error instanceof DOMException && error.name === 'AbortError')) setPlaying(false) })
       } else el.pause()
     }
     syncPlayback()
     document.addEventListener('visibilitychange', syncPlayback)
-    return () => document.removeEventListener('visibilitychange', syncPlayback)
-  }, [disabled, playing, browseOpen, hasVideo, film?.id])
+    return () => { active = false; document.removeEventListener('visibilitychange', syncPlayback) }
+  }, [disabled, playing, browseOpen, hasVideo, film?.id, videoRef, setPlaying])
 
   /** 只改本地播放位置（不写服务端），先暂停；范围夹在 0 ~ 视频时长 */
   const seekLocal = (sec: number) => {

@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { updateSegment as apiUpdateSegment, deleteSegment as apiDeleteSegment, type LocalSegment, type ServerVideo } from '@/features/reference/services/referenceApiService'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 export interface UseSegmentEditingArgs {
   current: LocalSegment
@@ -111,7 +111,7 @@ export function useSegmentEditing({ current, film, hasSegment, segments, setEndD
   const dirty = useRef(new Set<string>())
   /** 当前片段 id 的镜像：异步回调里读到的 `current.id` 可能是旧渲染的快照。 */
   const currentIdRef = useRef(current.id)
-  currentIdRef.current = current.id
+  useLayoutEffect(() => { currentIdRef.current = current.id }, [current.id])
 
   /** 输入框 onChange 时调用：登记新的编辑序号与脏标记。 */
   const markDirty = (field: SegmentEditField) => {
@@ -183,8 +183,7 @@ export function useSegmentEditing({ current, film, hasSegment, segments, setEndD
     if (!isFieldDirty(dirty.current, id, 'suggestion', editSeq.current.suggestion)) setSuggestionDraft(base.suggestion)
     if (!isFieldDirty(dirty.current, id, 'startSec', editSeq.current.startSec)) setStartDraft(base.start)
     if (!isFieldDirty(dirty.current, id, 'endSec', editSeq.current.endSec)) setEndDraft(base.end)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current.id, current.observation, current.suggestion, current.start, current.end])
+  }, [current, setObservationDraft, setSuggestionDraft, setStartDraft, setEndDraft])
 
   return { removeSegment, saveSegmentEdits, markDirty }
 }

@@ -355,3 +355,6 @@ export function shortSourceUrl(url: string): string {
     return url
   }
 }
+
+/** 分区在滚动区内的锚点 id；FxContent 渲染分组时用同一个函数。 */
+export const sectionAnchorId = (id: string) => `fx-sec-${id}`

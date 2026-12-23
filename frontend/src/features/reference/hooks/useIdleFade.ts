@@ -27,6 +27,6 @@ export function useIdleFade({ setIdle }: UseIdleFadeArgs) {
       window.clearTimeout(timer)
       for (const e of events) window.removeEventListener(e, wake)
     }
-  }, [])
+  }, [setIdle])
   return {  }
 }

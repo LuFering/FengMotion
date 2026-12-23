@@ -142,11 +142,39 @@ try {
   await page.locator('.mya-row input').first().check()
   await setPage(2)
   await page.locator('.mya-row input').first().check()
-  await page.locator('.mya-pickbar').getByRole('button', { name: '删除', exact: true }).click()
-  assert.match(await page.locator('.mya-dock-del-pop').innerText(), /已选 2 项.*其中 1 项/)
-  await page.getByRole('button', { name: '仅删除本页的 1 项' }).waitFor()
-  await shot('selection-two-pages')
-  await page.keyboard.press('Escape')
+  const deleteTrigger = page.locator('.mya-pickbar').getByRole('button', { name: '删除', exact: true })
+  const dialog = page.locator('.mya-dock-del-pop')
+  const cancel = dialog.getByRole('button', { name: '取消', exact: true })
+  for (const [width, height] of [[1440,900],[568,320],[390,844],[320,568]]) {
+    await page.setViewportSize({ width, height })
+    for (const theme of ['light', 'dark', 'tactile']) {
+      await page.evaluate(value => { document.documentElement.dataset.theme = value }, theme)
+      await deleteTrigger.focus()
+      await page.keyboard.press('Enter')
+      await cancel.waitFor()
+      await page.waitForFunction(() => document.activeElement?.textContent === '取消')
+      assert.match(await dialog.innerText(), /已选 2 项.*其中 1 项/)
+      assert.equal(await dialog.getByRole('button', { name: '仅删除本页的 1 项' }).count(), 1)
+      await page.keyboard.press('Shift+Tab')
+      assert.match(await page.evaluate(() => document.activeElement.textContent), /确认删除全部 2 项/)
+      await page.keyboard.press('Tab')
+      assert.ok(await cancel.evaluate(el => el === document.activeElement && el.matches(':focus-visible')))
+      await page.waitForTimeout(80)
+      assert.ok(await dialog.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1
+          && el.scrollWidth <= el.clientWidth + 1 && Array.from(el.querySelectorAll('button')).every(button => {
+            const box = button.getBoundingClientRect()
+            return box.left >= r.left && box.right <= r.right && box.bottom <= r.bottom && box.top >= r.top
+          })
+      }), '删除确认应完整可见 ' + width + ' ' + theme)
+      await shot('confirm-' + width + '-' + theme)
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => document.activeElement?.closest('.mya-pickbar') && document.activeElement.textContent.includes('删除'))
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.keyboard.press('Escape')
   const before = calls.length
   stall = new Promise(r => { release = r })

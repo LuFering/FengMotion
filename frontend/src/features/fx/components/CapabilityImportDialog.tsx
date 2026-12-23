@@ -121,11 +121,17 @@ function importError(e: unknown, fallback: string): string {
 }
 
 
-export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
+interface ImportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onImported: () => void
-}) {
+}
+
+export function CapabilityImportDialog(props: ImportDialogProps) {
+  return props.open ? <ImportSession {...props} /> : null
+}
+
+function ImportSession({ open, onOpenChange, onImported }: ImportDialogProps) {
   const [url, setUrl] = useState('')
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState('')
@@ -142,22 +148,8 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  /* 每次打开都回到干净状态：上一轮的地址和勾选不该出现在下一次 */
-  useEffect(() => {
-    if (!open) return
-    setUrl('')
-    setPhase('idle')
-    setError('')
-    setSkills([])
-    setSelected([])
-    setRepoName('')
-    setBranch('')
-    setBranchName('')
-    setScannedRef(null)
-    setBusy(false)
-    const t = window.setTimeout(() => inputRef.current?.focus(), 60)
-    return () => window.clearTimeout(t)
-  }, [open])
+  const scanRequest = useRef<AbortController | null>(null)
+  useEffect(() => () => scanRequest.current?.abort(), [])
 
   async function scan() {
     const ref = parseRepoUrl(url)
@@ -166,6 +158,9 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
       setPhase('idle')
       return
     }
+    const request = new AbortController()
+    scanRequest.current?.abort()
+    scanRequest.current = request
     setPhase('scanning')
     setError('')
     setSkills([])
@@ -175,9 +170,10 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
       const [scanned, existing] = await Promise.all([
         studioHttpApi().http.post<ScanResponse>('/fx-techniques/github/scan',
           { owner: ref.owner, repo: ref.repo, ref: ref.branch ?? null, subPath: ref.subPath ?? null },
-          { timeoutMs: SCAN_TIMEOUT_MS }),
+          { timeoutMs: SCAN_TIMEOUT_MS, signal: request.signal }),
         listTechniques(),
       ])
+      if (request.signal.aborted) return
       const known = new Set(existing.map((item) => item.id))
       const withAction = scanned.files.map((file): SkillItem => {
         const possibleDuplicate = existing.some((item) => item.sourceProject?.toLowerCase() === ref.repo.toLowerCase() && item.sourcePath === file.path && !item.sourceUrl)
@@ -201,6 +197,7 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
       setSelected(withAction.filter((s) => s.action === 'add' && s.role === 'component' && !s.tooLarge).slice(0, MAX_IMPORT).map((s) => s.id))
       setPhase('done')
     } catch (e) {
+      if (request.signal.aborted) return
       setError(importError(e, '识别失败，请重试。'))
       setPhase('idle')
     }
@@ -256,8 +253,8 @@ export function CapabilityImportDialog({ open, onOpenChange, onImported }: {
     : phase === 'scanning' ? '正在识别…' : '粘贴地址后识别，再选择要导入的文件'
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (phase !== 'scanning' && !busy) onOpenChange(next) }}>
-      <DialogContent className="fxi-dlg" showCloseButton aria-describedby={undefined} data-phase={phase}>
+    <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next) }}>
+      <DialogContent className="fxi-dlg" onOpenAutoFocus={e => { e.preventDefault(); inputRef.current?.focus() }} showCloseButton aria-describedby={undefined} data-phase={phase}>
         <div className="fxi-head">
           <DialogTitle className="fxi-title">从 GitHub 导入</DialogTitle>
           <p className="fxi-sub">粘贴公开仓库地址，识别其中的特效源码与技能说明，勾选后保存到特效库。</p>

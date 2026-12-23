@@ -97,7 +97,9 @@ export function FxDetailDialog({ addFxToPending, fxInPending, wall, closeDrawer,
   )
 
   return (
-    <DialogContent className="fx-modal" showCloseButton={false} onKeyDown={onKeyDown}>
+    <DialogContent className="fx-modal" showCloseButton={false} onOpenAutoFocus={event => {
+      if (closeRef.current) { event.preventDefault(); closeRef.current.focus({ preventScroll: true }) }
+    }} onKeyDown={onKeyDown}>
       {!current && <div className="fxd-orphan-close">{closeButton}</div>}
       {current && head && (
         /* display:contents：两栏直接落到弹窗网格上，ref 仍指向这一层 */
