@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 
 /** 静音预览只在可见且启用时解码；离开页面或关闭预览立即暂停。 */
-export function SilentVideoPreview({ src, poster, active = true, label, mountOnlyWhenActive = false, showFailure = false }: {
+interface PreviewProps {
   src: string | null
   poster?: string
   active?: boolean
   label: string
   mountOnlyWhenActive?: boolean
   showFailure?: boolean
-}) {
+}
+
+export function SilentVideoPreview(props: PreviewProps) {
+  return <MediaPreview key={JSON.stringify([props.src, props.poster])} {...props} />
+}
+
+function MediaPreview({ src, poster, active = true, label, mountOnlyWhenActive = false, showFailure = false }: PreviewProps) {
   const host = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const [visible, setVisible] = useState(false)
@@ -16,9 +22,6 @@ export function SilentVideoPreview({ src, poster, active = true, label, mountOnl
   const [failed, setFailed] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
   const [ready, setReady] = useState(false)
-  useEffect(() => { setFailed(false); setReady(false) }, [src])
-  useEffect(() => { setPosterFailed(false) }, [poster])
-  useEffect(() => { if (!active) setReady(false) }, [active])
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.08 })
     if (host.current) observer.observe(host.current)
@@ -39,6 +42,6 @@ export function SilentVideoPreview({ src, poster, active = true, label, mountOnl
     {showFailure && ((posterFailed && (!src || failed)) || (failed && !poster)) && <span className="silent-media-error" role="status">预览加载失败</span>}
     {src && visible && pageVisible && !failed && (!mountOnlyWhenActive || active) && <video ref={video} src={src} muted loop playsInline preload="metadata"
       aria-label={label} data-ready={ready && active || undefined}
-      onPlaying={() => setReady(true)} onError={() => setFailed(true)} />}
+      onPlaying={() => setReady(true)} onPause={() => setReady(false)} onError={() => setFailed(true)} />}
   </div>
 }

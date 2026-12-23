@@ -75,7 +75,6 @@ export function SceneEditorWorkspace({
   const importInput = useRef<HTMLInputElement>(null)
   const [rendered, setRendered] = useState<{ url: string; name: string } | null>(null)
   /* 轨道手柄拖动状态：记录正在改哪条图层的哪一端，以及轨道条的屏幕范围。 */
-  const trackDrag = useRef<{ id: string; edge: 'start' | 'end'; trackLeft: number; trackWidth: number } | null>(null)
   /* JSON 就地编辑：官方 Studio 可以按 JSON 直接改 props，这里保留同一入口。
      编辑中的文本单独存，只有解析成功才写回文档，避免打一半字就把场景改坏。 */
   const [jsonOpen, setJsonOpen] = useState(false)
@@ -164,7 +163,7 @@ export function SceneEditorWorkspace({
       active = false
       abort.current?.abort()
     }
-  }, [projectId, initialSceneId, initialDocumentId])
+  }, [projectId, initialSceneId, initialDocumentId, initialNotice])
   useEffect(() => {
     if (!document) return
     const timer = setTimeout(() => persist(document), 600)
@@ -520,7 +519,6 @@ export function SceneEditorWorkspace({
               setTime={setTime}
               sourceDocs={sourceDocs}
               time={time}
-              trackDrag={trackDrag}
             />
           </div>
           {confirmLeaveBar}

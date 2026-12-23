@@ -19,7 +19,7 @@ before(async () => {
     appType: 'custom',
     logLevel: 'silent',
   })
-  thumbMod = await server.ssrLoadModule('/src/app/ProjectThumb.tsx')
+  thumbMod = await server.ssrLoadModule('/src/shared/lib/projectVisual.ts')
 })
 
 after(async () => {

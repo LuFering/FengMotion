@@ -2,6 +2,10 @@
 
 本文只描述相对稳定的系统边界、目录职责与核心链路，帮助贡献者判断「一个改动应该落在哪里」。它不替代模块内的设计文档与源码注释；改动不熟悉的模块前，先读对应章节，再用符号搜索定位实现。
 
+## 加载与交互边界
+
+- **应用外壳**　App 按视图加载 Workbench 和 ProjectsHome。导航消息和场景文件校验分别在 app/navigationMessage、features/scene-editor/model/sceneFile。图标入口仍是 shared/icons/UiIcon，渲染器与映射分开。shared/hooks/useReducedMotion 同时订阅系统和应用设置。
+
 ## 鸟瞰
 
 FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先）。当前前端已接入本地后端的项目、会话、创作任务、工作稿、渲染版本、资源与能力接口；真实状态和演示适配器并存，界面必须按来源区分，不能把演示运行当真实制作。

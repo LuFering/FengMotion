@@ -3,8 +3,6 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { projectMonogramOf, projectToneOf } from '@/shared/lib/projectVisual'
 import type { ProjectSummary } from '@/features/project/model/projects'
 
-export { projectMonogramOf, projectToneOf }
-
 export function ProjectThumb({
   project,
   className,

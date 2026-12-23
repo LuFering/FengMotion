@@ -3,27 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { HtmlElementInfo, SceneDocument } from '@/features/scene-editor/model/types'
 import { resolveDocument } from '@/features/scene-editor/services/sceneEditorService'
 
-/**
- * 校验源场景文件路径是否为安全的相对路径：
- * 拒绝空串、首尾空白、控制字符、前导 `/`、反斜杠 `\`、路径穿越 `..` 及任意 URL scheme（如 `http:`/`https:`/`javascript:`/`data:`）。
- */
-export function isSafeRelativeSceneFile(file: string | undefined | null): boolean {
-  if (typeof file !== 'string') return false
-  const trimmed = file.trim()
-  if (!trimmed || trimmed !== file) return false
-  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return false
-  if (trimmed.startsWith('/') || trimmed.includes('\\') || trimmed.includes('..')) return false
-  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return false
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(trimmed)
-  } catch {
-    return false
-  }
-  if (decoded.startsWith('/') || decoded.includes('\\') || decoded.includes('..')) return false
-  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(decoded)) return false
-  return true
-}
+import { isSafeRelativeSceneFile } from '../model/sceneFile'
 
 export function HtmlScenePreview({
   document,

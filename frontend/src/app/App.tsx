@@ -1,5 +1,5 @@
 import '@/styles/card-details.css'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/features/chat/hooks/useChat'
 import { initDesktopApiBase } from '@/api'
 import { useSessions } from '@/features/chat/hooks/useSessions'
@@ -17,13 +17,13 @@ import { getSessionDraft, setSessionDraft, useSessionDraft } from '@/features/ch
 import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
 import { mergePendingDelivery, DRAFT_ATTACHMENT_LIMIT } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
-import { Workbench, type WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
+import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
 import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { RenderDelivery } from '@/features/creation/RenderDelivery'
-import { ProjectsHome } from '@/features/project/ProjectsHome'
+import { isTrustedNavMessage } from './navigationMessage'
 import { TooltipProvider } from '@/shared/ui/tooltip'
 import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProvider'
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
@@ -52,22 +52,13 @@ type View = ViewId
 const NARROW_NAV_QUERY = '(max-width: 1023px)'
 const WORKBENCH_NAV_QUERY = '(max-width: 1199px)'
 
+const Workbench = lazy(() => import('@/features/workbench/Workbench').then(m => ({ default: m.Workbench })))
+const ProjectsHome = lazy(() => import('@/features/project/ProjectsHome').then(m => ({ default: m.ProjectsHome })))
 const SettingsScreen = lazy(() => import('@/features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })))
 const Assets = lazy(() => import('@/features/assets/Assets').then((m) => ({ default: m.Assets })))
 const FxLibrary = lazy(() => import('@/features/fx/FxLibrary').then((m) => ({ default: m.FxLibrary })))
 const RefLibrary = lazy(() => import('@/features/reference/RefLibrary').then((m) => ({ default: m.RefLibrary })))
 const Workflow = lazy(() => import('@/features/workflow/Workflow').then((m) => ({ default: m.Workflow })))
-
-/**
- * 校验跨页导航 postMessage 发送源：
- * 仅允许当前窗口自身（isSelfSource）或严格同源（且非 `'null'` 沙箱源）发送 `fm-nav`，
- * 拒绝 `'null'` 源与一切跨源页面。
- */
-export function isTrustedNavMessage(origin: string, windowOrigin: string, isSelfSource: boolean): boolean {
-  if (isSelfSource) return true
-  if (!origin || origin === 'null' || !windowOrigin || windowOrigin === 'null') return false
-  return origin === windowOrigin
-}
 
 export default function App() {
   return <LocalDocumentsBoundary><NavigationGuardProvider><AppContent /></NavigationGuardProvider></LocalDocumentsBoundary>
@@ -150,15 +141,14 @@ function AppContent() {
       void refreshSessionsForProjects([id])
     }
     // loadedProjectIds 以字符串作依赖：projects.list 每次渲染是新数组，会让 effect 每帧重跑
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects.loading, loadedProjectIds, refreshSessionsForProjects, view, openProject])
   /* 进入工作台或切换项目时强制重读当前项目的会话列表。 */
   const productionVisible = view === 'production'
+  const reloadSessions = threads.reload
   useEffect(() => {
     if (!productionVisible || !openProject) return
-    void threads.reload(openProject)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productionVisible, openProject])
+    void reloadSessions(openProject)
+  }, [productionVisible, openProject, reloadSessions])
   /* 「返回项目目录」：项目列表页已移除，回「我的创作」（对话视图）。
      保留当前选中项目，便于从对话视图一键回工作台。 */
   /** 工作台与对话区共享的当前项目激活会话：
@@ -190,14 +180,14 @@ function AppContent() {
      只在对话所属项目变化时跟一次：之后用户在左栏换项目、或在工作台切项目，不会被拉回去。 */
   const activeSessionProject = threads.sessions.find((s) => s.id === threads.activeId)?.projectId ?? null
   const urlProject = useRef(initialQuery.get('project'))
-  useEffect(() => {
-    if (!activeSessionProject || activeSessionProject === openProject) return
+  const alignSessionProject = useEffectEvent((owner: string | null | undefined) => {
+    if (!owner || owner === openProject) return
     /* 地址栏指定了项目（调试直达）时，首次不覆盖它 */
     if (urlProject.current && openProject === urlProject.current) { urlProject.current = null; return }
-    setOpenProject(activeSessionProject)
-    // 只跟「对话所属项目」的变化；openProject 不进依赖，否则用户手动换项目会被拉回
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSessionProject])
+    setOpenProject(owner)
+  })
+  // 只响应会话归属变化，手动换项目不回跳。
+  useEffect(() => { alignSessionProject(activeSessionProject) }, [activeSessionProject])
 
   /* 启动时没有上次打开的对话（第一次用、或那条已被删）：会话列表读完后，打开最近活跃的一条。
      只做一次，不在之后用户主动清空选择时又自动选上。 */
@@ -231,7 +221,7 @@ function AppContent() {
   const openList = useCallback(() => {
     if (activeWorkbenchSessionId) threads.setActiveId(activeWorkbenchSessionId)
     setView('conversation')
-  }, [activeWorkbenchSessionId, threads.setActiveId])
+  }, [activeWorkbenchSessionId, threads])
   // 复刻页（项目指挥中心）通过 postMessage 请求跨页导航
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
@@ -279,8 +269,12 @@ function AppContent() {
     }
     window.requestAnimationFrame(tick)
   }, [])
-  const [settings, setSettings] = useState<Settings>(loadSettings)
+  const [settings, applySettings] = useState<Settings>(loadSettings)
   const [settingsPersisted, setSettingsPersisted] = useState(true)
+  const setSettings = useCallback((next: Settings) => {
+    applySettings(next)
+    setSettingsPersisted(saveSettings(next))
+  }, [applySettings, setSettingsPersisted])
   /* 更新状态文案。只在桌面壳里有；浏览器/开发态恒为 null。
      有值时在页面顶部显示一条窄条 —— 用户必须能看到「有新版本」，
      否则更新检查等于没做（主进程早就发状态，但此前没人接收）。 */
@@ -313,7 +307,7 @@ function AppContent() {
   const navPreference = inWorkbench ? 'fengmotion:workbench-nav-hidden' : 'fengmotion:nav-hidden'
   /** 导航守卫用：创建期间的异步回调读到的 view / openProject 可能是旧渲染的快照，以 ref 为准。 */
   const locationRef = useRef({ view, openProject })
-  locationRef.current = { view, openProject }
+  useLayoutEffect(() => { locationRef.current = { view, openProject } }, [view, openProject])
   /**
    * 侧栏「新建创作」与项目列表「新建项目」共用的创建流程（#12 / #24）：
    * 同步锁保证至多一个在途创建；项目建好但会话失败时保留 projectId 供重试；
@@ -372,7 +366,7 @@ function AppContent() {
   /** 切主题：短暂加上 theme-switching，期间全局禁用过渡，各区块同一帧换色（样式见 styles/theme-v3.css） */
   const changeTheme = (theme: Settings['theme']) => {
     document.documentElement.classList.add('theme-switching')
-    setSettings((prev) => ({ ...prev, theme }))
+    setSettings({ ...settings, theme })
     window.setTimeout(() => document.documentElement.classList.remove('theme-switching'), 320)
   }
 
@@ -394,13 +388,14 @@ function AppContent() {
      首屏仍由 initialQuery 读入（上方 view / openProject / deepLinkSession）。 */
   const sessionInUrl = view === 'production' ? activeWorkbenchSessionId : threads.activeId
   // 从资源库返回具体创作位置，而不是再次寻找项目与会话。仅记录真实创作页。
-  const creationReturn = useRef<AppLocation | null>(null)
-  useEffect(() => {
-    if (view === 'home' || view === 'conversation' || view === 'production') {
-      creationReturn.current = locationFor({ view, project: openProject, session: sessionInUrl ?? null })
+  const [creationReturn, setCreationReturn] = useState<AppLocation | null>(null)
+  if (view === 'home' || view === 'conversation' || view === 'production') {
+    const here = locationFor({ view, project: openProject, session: sessionInUrl ?? null })
+    if (creationReturn?.view !== here.view || creationReturn.project !== here.project || creationReturn.session !== here.session) {
+      setCreationReturn(here)
     }
-  }, [view, openProject, sessionInUrl])
-  const returnLocation = creationReturn.current ?? (current
+  }
+  const returnLocation = creationReturn ?? (current
     ? locationFor({ view: 'production', project: current.id, session: activeWorkbenchSessionId }) : null)
   const resourceView = ['assets', 'knowledge', 'reference', 'methods'].includes(view)
   const returnToCreation = resourceView && returnLocation ? {
@@ -499,17 +494,15 @@ function AppContent() {
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [navigation, setActiveSession])
-  /** 设置即改即存（loadSettings 读回；旧版 fengmotion:theme 由它迁移） */
-  useEffect(() => { setSettingsPersisted(saveSettings(settings)) }, [settings])
   /** 开发构建挂 window.__fengmotionTheme，给三主题验收用（契约见 app/themeDebug.ts）；生产构建不挂 */
   useEffect(() => {
     if (!import.meta.env.DEV) return
     return installThemeDebug((theme) => {
       document.documentElement.classList.add('theme-switching')
-      setSettings((prev) => ({ ...prev, theme }))
+      setSettings({ ...settings, theme })
       window.setTimeout(() => document.documentElement.classList.remove('theme-switching'), 320)
     })
-  }, [])
+  }, [settings, setSettings])
 
   /**
    * 桌面壳初始化：把壳运行时才知道的后端地址注入 API 客户端。
@@ -705,6 +698,7 @@ function AppContent() {
         {view === 'conversation' && (
           <div id="pane-conversation" className="hm-main">
             <div className="hm-content" data-view="projects">
+              <Suspense fallback={<LoadingState rows={4} variant="grid" label="正在加载我的创作" />}>
               <ProjectsHome
                 currentProjectId={openProject}
                 projects={projects.list}
@@ -723,6 +717,7 @@ function AppContent() {
                   if (openProject === id) setOpenProject(null)
                 }}
               />
+              </Suspense>
             </div>
           </div>
         )}
@@ -734,6 +729,7 @@ function AppContent() {
             工作台本身是完整的（Workbench.tsx），不该由项目 id 决定能不能进。 */}
         {isFlow && current && (
           <div id="pane-flow">
+            <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作台" />}>
             <Workbench key={openProject!} chat={chat} tasks={tasks}
                        threads={threads}
                        sessionId={activeWorkbenchSessionId}
@@ -750,6 +746,7 @@ function AppContent() {
                        projects={projects.list}
                        onBack={openList}
                        onSwitchProject={(id) => setOpenProject(id)} />
+            </Suspense>
           </div>
         )}
 

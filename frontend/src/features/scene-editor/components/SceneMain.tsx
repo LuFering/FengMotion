@@ -33,11 +33,10 @@ export interface SceneMainProps {
   setTime: React.Dispatch<React.SetStateAction<number>>
   sourceDocs: SceneDocument[]
   time: number
-  trackDrag: React.RefObject<{ id: string; edge: 'start' | 'end'; trackLeft: number; trackWidth: number } | null>
 }
 
 /** 场景编辑器的主区：顶栏切换、新建、导入场景与返回工作台，中间是场景预览、播放条和图层轨道。 */
-export function SceneMain({ busy, change, changeLayer, checkpoint, current, document, elements, endPlayback, importInput, load, locals, nativeDocs, onClose, onRequestClose, persist, playing, projectId, selected, setElements, setPlaying, setSelected, setTime, sourceDocs, time, trackDrag }: SceneMainProps) {
+export function SceneMain({ busy, change, changeLayer, checkpoint, current, document, elements, endPlayback, importInput, load, locals, nativeDocs, onClose, onRequestClose, persist, playing, projectId, selected, setElements, setPlaying, setSelected, setTime, sourceDocs, time }: SceneMainProps) {
   return (
     <div className="se-main">
       <header className="se-header">
@@ -177,7 +176,6 @@ export function SceneMain({ busy, change, changeLayer, checkpoint, current, docu
         elements={elements}
         selected={selected}
         setSelected={setSelected}
-        trackDrag={trackDrag}
       />
     </div>
   )

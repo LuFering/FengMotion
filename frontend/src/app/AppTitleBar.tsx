@@ -107,9 +107,9 @@ export function AppTitleBar({
 
   useEffect(() => {
     if (agentStatus.state !== 'running' || !agentStatus.startedAt) return
-    setNow(Date.now())
+    const tick = window.requestAnimationFrame(() => setNow(Date.now()))
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
+    return () => { window.cancelAnimationFrame(tick); window.clearInterval(timer) }
   }, [agentStatus.state, agentStatus.startedAt])
 
   const activeTheme = THEME_OPTIONS.find((item) => item.id === theme) ?? THEME_OPTIONS[0]

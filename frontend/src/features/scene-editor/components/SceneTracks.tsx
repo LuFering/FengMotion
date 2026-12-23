@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import type * as React from 'react'
 import type { EditorLayer, SceneDocument, HtmlElementInfo } from '@/features/scene-editor/model/types'
 
@@ -8,11 +9,11 @@ export interface SceneTracksProps {
   elements: HtmlElementInfo[]
   selected: string | null
   setSelected: React.Dispatch<React.SetStateAction<string | null>>
-  trackDrag: React.RefObject<{ id: string; edge: 'start' | 'end'; trackLeft: number; trackWidth: number } | null>
 }
 
 /** 场景编辑器底部的轨道列表：HTML 源工程列出可选元素，Remotion 场景列出图层并可拖动手柄调整入点、出点。 */
-export function SceneTracks({ changeLayer, checkpoint, document, elements, selected, setSelected, trackDrag }: SceneTracksProps) {
+export function SceneTracks({ changeLayer, checkpoint, document, elements, selected, setSelected }: SceneTracksProps) {
+  const trackDrag = useRef<{ id: string; edge: 'start' | 'end'; trackLeft: number; trackWidth: number } | null>(null)
   return (
     <div className="se-tracks" ref={(el) => { el?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }) }}>
       <div className="se-track-heading">
@@ -92,6 +93,7 @@ export function SceneTracks({ changeLayer, checkpoint, document, elements, selec
                       const next = ratio * document.durationSeconds
                       changeLayer({ start: Math.min(Number(next.toFixed(2)), layer.end - 0.1) })
                     }}
+                    onLostPointerCapture={() => { trackDrag.current = null }}
                     onPointerUp={(e) => {
                       trackDrag.current = null
                       e.currentTarget.releasePointerCapture(e.pointerId)
@@ -128,6 +130,7 @@ export function SceneTracks({ changeLayer, checkpoint, document, elements, selec
                       const next = ratio * document.durationSeconds
                       changeLayer({ end: Math.max(Number(next.toFixed(2)), layer.start + 0.1) })
                     }}
+                    onLostPointerCapture={() => { trackDrag.current = null }}
                     onPointerUp={(e) => {
                       trackDrag.current = null
                       e.currentTarget.releasePointerCapture(e.pointerId)
