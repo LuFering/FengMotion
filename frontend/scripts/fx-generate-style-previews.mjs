@@ -23,7 +23,6 @@ import { chromium } from 'playwright'
 const args = process.argv.slice(2)
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d }
 const CAP = opt('--capabilities', path.resolve('../../capabilities'))
-const API = opt('--api', 'http://127.0.0.1:8090/api')
 const FFMPEG = opt('--ffmpeg', process.env.FFMPEG || 'ffmpeg')
 const SEC = Number(opt('--sec', '4'))
 const FPS = Number(opt('--fps', '12'))

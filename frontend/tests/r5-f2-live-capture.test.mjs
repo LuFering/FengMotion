@@ -12,7 +12,7 @@ test('live preview capture protocol is additive (old commands untouched)', () =>
 })
 
 test('harness answers capture after seeking and pausing; unknown commands still ignored', () => {
-  const entry = read('live-preview/harness/entry.tsx')
+  const entry = read('live-preview/harness/LivePreview.tsx')
   const at = entry.indexOf("cmd.type === 'capture'")
   assert.ok(at > 0)
   const block = entry.slice(at, at + 700)

@@ -36,24 +36,15 @@ const REMARK_PLUGINS = [remarkGfm, remarkBreaks]
    高亮器很重（几百 KB），整个应用只该有一个实例，且只在真的出现代码块时
    才去载入。用一个模块级 Promise 缓存，多个代码块共享同一次初始化。 */
 
-type Highlighter = {
-  codeToHast: (
-    code: string,
-    opts: { lang: string; themes: Record<string, string> },
-  ) => unknown
-}
+type Highlighter = (code: string, lang: string) => Promise<unknown>
 
 let highlighterPromise: Promise<Highlighter> | null = null
 
 function loadHighlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
-    highlighterPromise = import('shiki').then((m) =>
-      m.createHighlighter({
-        /* 只带对话里真会出现的语言，避免把全部语法包打进来 */
-        langs: ['bash', 'json', 'ts', 'tsx', 'js', 'jsx', 'python', 'sql', 'yaml', 'markdown', 'diff', 'text'],
-        themes: ['github-light', 'github-dark'],
-      }) as unknown as Promise<Highlighter>,
-    )
+    highlighterPromise = import('../services/codeHighlighter')
+      .then(m => m.createChatHighlighter())
+      .catch(error => { highlighterPromise = null; throw error })
   }
   return highlighterPromise
 }
@@ -61,7 +52,9 @@ function loadHighlighter(): Promise<Highlighter> {
 /* ── 代码块 ────────────────────────────────────────────────── */
 
 function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; plain?: boolean }) {
-  const [html, setHtml] = useState<string | null>(null)
+  const [highlight, setHighlight] = useState<{ code: string; lang: string; html: string } | null>(null)
+  // 切到新内容后立刻显示当前原文，语法加载或失败期间不得残留上一段着色结果。
+  const html = highlight?.code === code && highlight.lang === lang ? highlight.html : null
 
   useEffect(() => {
     /* 流式中代码每帧都在变长：这时不上色，否则每帧都要重新高亮一遍，
@@ -69,14 +62,8 @@ function CodeBlock({ code, lang, plain = false }: { code: string; lang: string; 
     if (plain) return
     let cancelled = false
     loadHighlighter()
-      .then((hl) => {
-        if (cancelled) return
-        const hast = hl.codeToHast(code, {
-          lang: SUPPORTED.has(lang) ? lang : 'text',
-          themes: { light: 'github-light', dark: 'github-dark' },
-        })
-        setHtml(hastToHtml(hast))
-      })
+      .then(hl => cancelled ? null : hl(code, lang))
+      .then(hast => { if (!cancelled && hast) setHighlight({ code, lang, html: hastToHtml(hast) }) })
       .catch(() => {
         /* 高亮失败就保持纯文本：代码本身仍然可读，不该因为上色失败而消失 */
       })
@@ -163,11 +150,7 @@ function FileMention({ path }: { path: string }) {
   )
 }
 
-/** shiki 支持的语言集合，用于把不认识的语言名降级成 text 而不是报错 */
-const SUPPORTED = new Set([
-  'bash', 'sh', 'shell', 'json', 'ts', 'typescript', 'tsx', 'js', 'javascript',
-  'jsx', 'python', 'py', 'sql', 'yaml', 'yml', 'markdown', 'md', 'diff', 'text', 'txt',
-])
+
 
 /**
  * 把 shiki 的 HAST 转成 HTML 字符串。
@@ -212,7 +195,7 @@ function escapeAttr(s: string) {
  * 配合 markdown.css `@starting-style`，单换行写出的多行正文与思考内容也能逐行平滑淡入，
  * 同时在流式与结束后保持完全一致的 DOM 结构，不闪烁、不丢选区。
  */
-export const MarkdownTimecodeContext = createContext<((seconds: number) => void) | null>(null)
+const MarkdownTimecodeContext = createContext<((seconds: number) => void) | null>(null)
 
 function decorateTimecodeString(text: string, onSeekTime: (seconds: number) => void, keyPrefix: string): ReactNode {
   const segments = splitTimecodeSegments(text)
@@ -293,7 +276,7 @@ const RELATIVE_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif)$/i
  * - 项目内相对图片路径（如 `storyboard-preview.jpg`、`sketches/01.png`）在有 projectId 时重写到受控预览端点；
  * - 拒绝目录穿越（`..`）、隐藏目录（`.fengmotion`）或非图片后缀。
  */
-export function resolveMarkdownImageSrc(src: string | undefined, projectId?: string | null): string | null {
+function resolveMarkdownImageSrc(src: string | undefined, projectId?: string | null): string | null {
   if (!src) return null
   const trimmed = src.trim()
   if (!trimmed) return null

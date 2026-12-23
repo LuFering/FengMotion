@@ -112,7 +112,7 @@ const remotionShim = {
       if (a.pluginData?.real) return undefined
       return { path: 'fm:remotion-shim', namespace: 'fm' }
     })
-    build.onResolve({ filter: /^fm-real-remotion$/ }, async (a) => {
+    build.onResolve({ filter: /^fm-real-remotion$/ }, async () => {
       const real = await build.resolve('remotion', { kind: 'import-statement', resolveDir: here, pluginData: { real: true } })
       return { path: real.path }
     })

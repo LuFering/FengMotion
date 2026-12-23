@@ -2,7 +2,6 @@
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, readdir, mkdir, writeFile, rename, rm } from 'node:fs/promises'
 import { resolve, dirname, relative, join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { bundle } from '@remotion/bundler'
 import { openBrowser, renderStill, selectComposition } from '@remotion/renderer'

@@ -81,7 +81,8 @@ add(
       : `Gate A 状态=${gate?.status ?? '缺失'} / 确认=${gate?.confirmation?.status ?? '无'} / lookDev=${gate?.lookDev?.status ?? '无'} / contentHash=${gateAContentOk ? 'ok' : 'bad'}，需当前版本 approved、写实方向 Look-dev、内容哈希匹配`,
 );
 
-const intents = readJson(abs(path.join(P.gates ?? '', 'scene-intents.json')));
+// 兼容校验已有意向文件的 JSON 语法。
+readJson(abs(path.join(P.gates ?? '', 'scene-intents.json')));
 const approvals = readJson(abs(path.join(P.gates ?? '', 'approvals.json')));
 const blueprint = readJson(abs(path.join(P.animation ?? '', 'animation-blueprint.json')));
 const layoutDir = abs(path.join(P.gates ?? '', 'scene-layouts'));
