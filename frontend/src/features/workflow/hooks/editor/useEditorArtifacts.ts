@@ -1,3 +1,5 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
+import type { useEditorRun } from './useEditorRun'
 import type * as React from 'react'
 import { toast } from '@/shared/lib/toast'
 import { readJson, FX_OUTBOX_KEY, REF_CONSUMED_KEY, type FxIntent } from '@/features/workflow/model/editorStorage'
@@ -17,12 +19,11 @@ export interface UseEditorArtifactsArgs {
   dirty: boolean
   lastRun: WorkflowRun | null
   nodes: FmNode[]
-  runHandle: React.RefObject<{ cancel: () => void } | null>
+  canResume: ReturnType<typeof useEditorRun>['canResume']
+  observeRun: ReturnType<typeof useEditorRun>['observeRun']
   running: boolean
   setActiveRunLabel: React.Dispatch<React.SetStateAction<string>>
   setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>
-  setDrawerTab: React.Dispatch<React.SetStateAction<'events' | 'outputs' | 'artifacts' | 'history'>>
-  setLastRun: React.Dispatch<React.SetStateAction<WorkflowRun | null>>
   setLiveEvents: React.Dispatch<React.SetStateAction<TaskEvent[]>>
   setNodes: React.Dispatch<React.SetStateAction<FmNode[]>>
   setPendingTick: React.Dispatch<React.SetStateAction<number>>
@@ -37,7 +38,7 @@ export interface UseEditorArtifactsArgs {
  * 工作流编辑器的待接入资源与运行产物：把技法意向、参考片段接入画布节点，下载产物，继续、重试或交付已保存的项目运行；
  * 并判断上次运行是否与当前版本匹配、给出最近一次的渲染信息。
  */
-export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, running, setActiveRunLabel, setDrawerOpen, setDrawerTab, setLastRun, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId }: UseEditorArtifactsArgs) {
+export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, canResume, observeRun, running, setActiveRunLabel, setDrawerOpen, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId }: UseEditorArtifactsArgs) {
   /* 待处理资源 */
   const addFxIntent = (intent: FxIntent) => {
     const capNode = nodes.find((n) => n.data.defType === 'capability')
@@ -103,32 +104,37 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, runHandle, 
       window.setTimeout(() => URL.revokeObjectURL(url), 30000)
       setRunNotice('')
       toast(media ? '已获取产物，已发起下载。' : '已发起记录下载。')
-    } catch (error) { setRunNotice(error instanceof Error ? error.message : '下载失败，请重试。') }
+    } catch (error) { setRunNotice(errorMessage(error, '下载失败，请重试。')) }
     finally { setDownloading(false) }
   }
 
   const goReview = () => {
     if (workflow?.projectId) window.postMessage({ type: 'fm-nav', id: 'production', projectId: workflow.projectId }, '*')
   }
-  const resumeSavedRun = (retry=false) => {
-    if(!lastRun || running || dirty)return
-    setRunning(true);setActiveRunLabel(`继续项目运行 · 工作流 v${lastRun.revision}`);setLiveEvents([]);setDrawerOpen((open) => open || roomForRunLog())
-    const handle=(retry?retryFailedProjectRun:resumeProjectRun)(lastRun,{onEvent:e=>setLiveEvents(prev=>[...prev,e]),onNodeStatus:(id,status)=>setNodes(prev=>prev.map(n=>n.id===id?{...n,data:{...n.data,status}}:n))})
-    runHandle.current=handle
-    void handle.done.then(run=>{setLastRun(run);setRunning(false);runHandle.current=null;setDrawerTab('artifacts')})
+  const continueRun = (intent: 'resume' | 'retry' | 'deliver') => {
+    if (!lastRun || running || dirty || !canResume()) return
+    const callbacks: Parameters<typeof resumeProjectRun>[1] = {
+      onEvent: e => setLiveEvents(prev => [...prev, e]),
+      onNodeStatus: (id, status) => setNodes(prev => prev.map(n => n.id === id ? { ...n, data: { ...n.data, status } } : n)),
+    }
+    const deliver = intent === 'deliver'
+    try {
+      setLiveEvents([])
+      const handle = deliver
+        ? deliverProjectRun(lastRun, workflowService.getWorkflow(lastRun.workflowId), callbacks)
+        : (intent === 'retry' ? retryFailedProjectRun : resumeProjectRun)(lastRun, callbacks)
+      setRunNotice('')
+      setRunning(true)
+      setActiveRunLabel((deliver ? '按最新审片继续交付' : '继续项目运行') + ' · 工作流 v' + lastRun.revision)
+      setDrawerOpen(open => open || roomForRunLog())
+      observeRun(handle, deliver ? 'events' : 'artifacts')
+    } catch (error) {
+      setRunNotice(errorMessage(error, deliver ? '无法继续交付，请重试。' : '无法继续运行，请重试。'))
+    }
   }
-
+  const resumeSavedRun = (retry = false) => continueRun(retry ? 'retry' : 'resume')
   /* 审片通过后从这里交付：读当前保存的审片结论，不重新渲染。 */
-  const deliverSavedRun = () => {
-    if(!lastRun || running || dirty)return
-    let handle:ReturnType<typeof deliverProjectRun>
-    try{
-      handle=deliverProjectRun(lastRun,workflowService.getWorkflow(lastRun.workflowId),{onEvent:e=>setLiveEvents(prev=>[...prev,e]),onNodeStatus:(id,status)=>setNodes(prev=>prev.map(n=>n.id===id?{...n,data:{...n.data,status}}:n))})
-    }catch(error){setRunNotice(error instanceof Error?error.message:'无法继续交付');return}
-    setRunNotice('');setRunning(true);setActiveRunLabel(`按最新审片继续交付 · 工作流 v${lastRun.revision}`);setLiveEvents([]);setDrawerOpen((open) => open || roomForRunLog())
-    runHandle.current=handle
-    void handle.done.then(run=>{setLastRun(run);setRunning(false);runHandle.current=null;setDrawerTab('events')})
-  }
+  const deliverSavedRun = () => continueRun('deliver')
   const awaitingDelivery = lastRun?.status === 'awaiting_info' && Object.values(lastRun.nodeIO ?? {}).some((io) => io.outputs?.status === 'awaiting_review')
 
   const runMatches = runMatchesDefinition(lastRun, workflow, dirty)

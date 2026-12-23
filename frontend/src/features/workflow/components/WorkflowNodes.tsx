@@ -411,8 +411,6 @@ export function LaneView({ data }: { data: FmNodeData }) {
   )
 }
 
-export const nodeTypes = { fm: FmNodeView, lane: LaneView }
-
 export interface ConnectCandidate {
   key: string
   label: string

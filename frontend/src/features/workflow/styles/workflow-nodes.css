@@ -17,7 +17,7 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16), 0 12px 28px -14px rgba(0, 0, 0, 0.42);
   color: var(--tx);
   font-family: var(--font-sans);
-  transition: border-color 150ms var(--eo), box-shadow 150ms var(--eo), transform 150ms var(--eo);
+  transition: border-color var(--fm-dur-micro) var(--fm-ease), box-shadow var(--fm-dur-micro) var(--fm-ease), transform var(--fm-dur-micro) var(--fm-ease);
 }
 
 /* 四类角色体量与雕塑形态分化 */
@@ -470,7 +470,7 @@ html[data-theme='tactile'] .wfn-deliver-pod[data-done] .wfn-seal {
   align-items: center;
   pointer-events: auto;
   z-index: 4;
-  transition: opacity 150ms var(--eo);
+  transition: opacity var(--fm-dur-micro) var(--fm-ease);
 }
 .wfe .wfn-pin.in { left: 0; }
 .wfe .wfn-pin.out { right: 0; }
@@ -487,7 +487,7 @@ html[data-theme='tactile'] .wfn-deliver-pod[data-done] .wfn-seal {
   border-radius: 50%;
   background: var(--tx3);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--tx) 20%, transparent);
-  transition: transform 150ms var(--eo), background-color 150ms var(--eo), box-shadow 150ms var(--eo);
+  transition: transform var(--fm-dur-micro) var(--fm-ease), background-color var(--fm-dur-micro) var(--fm-ease), box-shadow var(--fm-dur-micro) var(--fm-ease);
 }
 .wfe .wfn-pin.in .wfn-handle { margin-left: -4.5px; }
 .wfe .wfn-pin.out .wfn-handle { margin-right: -4.5px; }
@@ -531,7 +531,7 @@ html[data-theme='light'] .wfe .wfn-pin:not([data-req]).in .wfn-handle { backgrou
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 150ms var(--eo);
+  transition: opacity var(--fm-dur-micro) var(--fm-ease);
 }
 .wfn-pin.in .wfn-pin-tag { right: calc(100% + 7px); }
 .wfn-pin.out .wfn-pin-tag { left: calc(100% + 7px); }

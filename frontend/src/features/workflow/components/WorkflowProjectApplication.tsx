@@ -1,5 +1,6 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
 import { WorkflowProjectPicker } from './WorkflowProjectPicker'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
@@ -21,9 +22,11 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
   const [appliedProject, setAppliedProject] = useState<string | null>(null)
   /* 应用是异步的：保留最新的 snapshot / onSaved，预检与绑定期间用户新编辑/保存的 B 由服务层对照基线拒绝或跳过回滚。 */
   const snapshotRef = useRef(snapshot)
-  snapshotRef.current = snapshot
   const onSavedRef = useRef(onSaved)
-  onSavedRef.current = onSaved
+  useLayoutEffect(() => {
+    snapshotRef.current = snapshot
+    onSavedRef.current = onSaved
+  }, [snapshot, onSaved])
   const { binding, loading, error: readError, refresh } = useProjectWorkflowBinding(projectId)
   const isSkillWorkflow = !!(workflow.sourceSkillId || workflow.skillPresetId)
   const matches = isSkillWorkflow && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
@@ -44,7 +47,7 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
       await refresh()
       setAppliedProject(projectId)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '应用失败，请重试。')
+      setError(errorMessage(failure, '应用失败，请重试。'))
       setErrorOutcome(failure instanceof WorkflowProjectApplyError ? failure.outcome : 'not-applied')
     }
     finally { setApplying(false) }

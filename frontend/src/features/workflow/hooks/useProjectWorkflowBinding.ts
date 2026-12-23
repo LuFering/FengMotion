@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { useEffect, useSyncExternalStore } from 'react'
 import { getProjectWorkflowBinding, subscribeProjectWorkflowBindingChanges, type ProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
 
@@ -28,7 +29,7 @@ export function refreshProjectWorkflowBinding(projectId: string): Promise<void> 
   const request = getProjectWorkflowBinding(projectId)
     .then((binding) => { if ((revisions.get(projectId) ?? 0) === revision) states.set(projectId, { binding: binding ?? null, loading: false, error: null }) })
     .catch((error: unknown) => {
-      if ((revisions.get(projectId) ?? 0) === revision) states.set(projectId, { binding: states.get(projectId)?.binding ?? null, loading: false, error: error instanceof Error ? error.message || '项目工作流读取失败，请重试。' : '项目工作流读取失败，请重试。' })
+      if ((revisions.get(projectId) ?? 0) === revision) states.set(projectId, { binding: states.get(projectId)?.binding ?? null, loading: false, error: errorMessage(error, '项目工作流读取失败，请重试。') })
     })
     .finally(() => { pending.delete(projectId); emit() })
   pending.set(projectId, request)

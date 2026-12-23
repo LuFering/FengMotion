@@ -1,3 +1,4 @@
+import { UPLOAD_PURPOSE_LABEL } from '@/features/chat/model/uploadPurpose'
 import type { SourceStepView } from './sourceSkillWorkflow'
 import { artifactViewKind } from './sourceSkillArtifacts'
 
@@ -125,4 +126,29 @@ export function sourceOutputLabel(value: string): string {
   }
 
   return clean || raw
+}
+
+export function stepFileExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+}
+
+export function purposeTagText(purpose: string | undefined, name: string): string {
+  const ext = stepFileExtension(name)
+  if (ext === 'srt') return '字幕'
+  if (ext === 'lrc') return '歌词'
+  if (purpose === 'information' || ext === 'md' || ext === 'txt') return '资料'
+  if (purpose === 'reference') return UPLOAD_PURPOSE_LABEL.reference
+  if (purpose === 'audio') return UPLOAD_PURPOSE_LABEL.audio
+  return UPLOAD_PURPOSE_LABEL.visual
+}
+
+export type StepSaveState = 'pending' | 'saved' | 'error'
+
+/** 技能步骤画布的保存状态文案：只有确实落盘才显示已保存；失败必须明确说明并可重试（#19）。 */
+export function stepSaveStatus(pending: boolean, error: string): { state: StepSaveState; text: string } {
+  const detail = error.trim()
+  if (pending) return { state: 'pending', text: '保存中…' }
+  if (detail) return { state: 'error', text: `保存失败：${detail}` }
+  return { state: 'saved', text: '已保存' }
 }

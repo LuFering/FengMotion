@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 /**
  * 技能步骤画布（sourceSkillId + 已固定 sourceIntegrationRevision 的工作流走这里）。
  *
@@ -9,7 +10,7 @@
  * - `GET` 只显示与接回；所有真实动作由用户点按钮，身份（requestId）持久化。
  */
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -50,8 +51,9 @@ import { documentsStatus, flushLocalDocuments, subscribeDocuments } from '@/shar
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { canvasDuration } from '../hooks/editor/canvasFrame'
 import { SourceStepCard } from './SourceStepCard'
-import { sourceStepTitle, sourceOutputLabel } from '../model/sourceStepPresentation'
+import { sourceStepTitle, sourceOutputLabel, stepFileExtension, purposeTagText, stepSaveStatus } from '../model/sourceStepPresentation'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/shared/ui/tabs'
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/popover'
@@ -78,33 +80,8 @@ const nodeTypes = { 'skill-step': SourceStepCard }
 const MAX_STEP_UPLOADS = 6
 const DOC_EXTENSIONS = new Set(['srt', 'lrc', 'md', 'txt'])
 
-function stepFileExtension(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
-}
-
 function isSupportedStepFile(file: File): boolean {
   return isSupportedUploadAttachment({ mimeType: file.type, name: file.name })
-}
-
-export function purposeTagText(purpose: string | undefined, name: string): string {
-  const ext = stepFileExtension(name)
-  if (ext === 'srt') return '字幕'
-  if (ext === 'lrc') return '歌词'
-  if (purpose === 'information' || ext === 'md' || ext === 'txt') return '资料'
-  if (purpose === 'reference') return UPLOAD_PURPOSE_LABEL.reference
-  if (purpose === 'audio') return UPLOAD_PURPOSE_LABEL.audio
-  return UPLOAD_PURPOSE_LABEL.visual
-}
-
-export type StepSaveState = 'pending' | 'saved' | 'error'
-
-/** 技能步骤画布的保存状态文案：只有确实落盘才显示已保存；失败必须明确说明并可重试（#19）。 */
-export function stepSaveStatus(pending: boolean, error: string): { state: StepSaveState; text: string } {
-  const detail = error.trim()
-  if (pending) return { state: 'pending', text: '保存中…' }
-  if (detail) return { state: 'error', text: `保存失败：${detail}` }
-  return { state: 'saved', text: '已保存' }
 }
 
 function ArtifactPreview({ projectId, stepId, artifact }: {
@@ -162,7 +139,7 @@ function ArtifactPreview({ projectId, stepId, artifact }: {
 
 export function SourceSkillWorkflowEditor(props: SourceSkillWorkflowEditorProps) {
   return (
-    <ReactFlowProvider>
+    <ReactFlowProvider key={props.workflowId}>
       <SourceSkillWorkflowInner {...props} />
     </ReactFlowProvider>
   )
@@ -174,16 +151,16 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const projects = useProjects()
   const initial = useMemo(() => workflowService.getWorkflow(workflowId), [workflowId])
   const [workflow, setWorkflow] = useState<WorkflowDef | null>(initial)
-  const [nameDraft, setNameDraft] = useState(initial?.name ?? '')
-  const [integration, setIntegration] = useState<SkillIntegration | null>(null)
-  const [sourceError, setSourceError] = useState('')
+  const [editedName, setNameDraft] = useState<string | null>(null)
+  const nameDraft = editedName ?? workflow?.name ?? ''
+  const [source, setSource] = useState<{ key: string; integration?: SkillIntegration; error?: string }>()
   const [sourceTick, setSourceTick] = useState(0)
-  const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
+  const [stepChoice, setSelectedStepId] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ kind: 'warn' | 'error'; text: string } | null>(null)
   const [saveBusy, setSaveBusy] = useState(false)
   const [saveFailure, setSaveFailure] = useState('')
   const retrySaveRef = useRef<(() => Promise<void>) | null>(null)
-  const positionsRef = useRef<Record<string, { x: number; y: number }>>({})
+  const positionsRef = useRef<Record<string, { x: number; y: number }>>(initial?.sourceStepPositions ?? {})
   const flow = useReactFlow()
   const canvasRef = useRef<HTMLDivElement>(null)
   const framed = useRef(false)
@@ -199,26 +176,25 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const [surfaceWidth, setSurfaceWidth] = useState(typeof window === 'undefined' ? 1440 : window.innerWidth)
   const [directoryOpen, setDirectoryOpen] = useState(false)
 
-  useEffect(() => {
-    setNameDraft(workflow?.name ?? '')
-  }, [workflow?.name])
-
   const projectBinding = useProjectWorkflowBinding(workflow?.projectId)
   const skillId = workflow?.sourceSkillId ?? ''
   const revision = workflow?.sourceIntegrationRevision
+  const sourceKey = JSON.stringify([skillId, revision, sourceTick])
+  const integration = source?.key === sourceKey ? source.integration ?? null : null
+  const sourceError = source?.key === sourceKey ? source.error : undefined
 
   /* 1. 固定接入说明：读指定的那一版，不读「最新」 */
   useEffect(() => {
     if (!skillId || typeof revision !== 'number') return
     let active = true
-    setSourceError('')
     void getSkillIntegrationRevision(skillId, revision)
-      .then((value) => { if (active) setIntegration(value) })
-      .catch((error) => { if (active) setSourceError(error instanceof Error ? error.message : '读不到这份接入说明') })
+      .then((value) => { if (active) setSource({ key: sourceKey, integration: value }) })
+      .catch((error) => { if (active) setSource({ key: sourceKey, error: errorMessage(error, '读不到这份接入说明') }) })
     return () => { active = false }
-  }, [skillId, revision, sourceTick])
+  }, [skillId, revision, sourceKey])
 
   const steps = useMemo(() => sourceSkillSteps(integration), [integration])
+  const selectedStepId = steps.find(step => step.id === stepChoice)?.id ?? steps[0]?.id ?? null
   const projectId = workflow?.projectId ?? null
   const linkedProjectName = useMemo(
     () => (projectId ? projects.list.find((p) => p.id === projectId)?.name ?? '' : ''),
@@ -229,6 +205,12 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const api = useSourceSkillWorkflow({ workflowId, skillId, projectId, integrationRevision: revision ?? 0, steps, ready: !!integration })
   const { view, draft, setDraft, busy, notice: stateNotice, references, addReferences, updateReferencePurpose, removeReference } = api
   const [uploadPending, setUploadPending] = useState(0)
+  const uploadScope = useRef(0)
+  const nameCancel = useRef(false)
+  useLayoutEffect(() => {
+    const token = uploadScope.current
+    return () => { uploadScope.current = token + 1 }
+  }, [projectId, sourceKey])
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const uploadBusy = uploadPending > 0
   const uploadAccept = useMemo(() => [...FILM_UPLOAD_MIME, '.srt', '.lrc', '.md', '.txt'].join(','), [])
@@ -248,10 +230,12 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     if (files.length - unsupported.length > accepted.length) {
       setNotice({ kind: 'warn', text: `单步最多同时附带 ${MAX_STEP_UPLOADS} 个文件，多出的未添加。` })
     }
+    const token = uploadScope.current
     for (const file of accepted) {
       setUploadPending((n) => n + 1)
       void studioHttpApi().chat.uploadAttachment(file)
         .then((uploaded: { fileId: string; mimeType: string }) => {
+          if (token !== uploadScope.current) return
           const ext = stepFileExtension(file.name)
           const isDoc = DOC_EXTENSIONS.has(ext)
           const purpose = isDoc ? 'information' : defaultUploadPurpose(uploaded.mimeType)
@@ -268,10 +252,11 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
           }])
         })
         .catch((cause: unknown) => {
-          const reason = cause instanceof Error && cause.message.trim() ? cause.message.trim() : '上传失败'
+          if (token !== uploadScope.current) return
+          const reason = errorMessage(cause, '检查本机服务后重试。')
           setNotice({ kind: 'warn', text: `「${file.name}」上传失败：${reason}` })
         })
-        .finally(() => setUploadPending((n) => Math.max(0, n - 1)))
+        .finally(() => { if (token === uploadScope.current) setUploadPending((n) => Math.max(0, n - 1)) })
     }
   }, [addReferences, references, uploadPending])
 
@@ -313,13 +298,10 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
 
   /* 3. 由固定步骤投影画布：位置优先取工作流保存的 sourceStepPositions */
   useEffect(() => {
-    positionsRef.current = { ...(workflow?.sourceStepPositions ?? {}) }
     setNodes(layoutSourceSteps(placeholderStepViews(steps), positionsRef.current, columns, { selected: false, runningElsewhere: false, onSelect }))
     setEdges(orderedSourceEdges(placeholderStepViews(steps), columns))
     framed.current = false
-    if (steps.length && !selectedStepId) setSelectedStepId(steps[0].id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [steps, columns])
+  }, [steps, columns, onSelect, setNodes, setEdges])
 
   /* 4. 状态变化注入卡片与连线：只更新 data 与边样式，不动用户位置 */
   useEffect(() => {
@@ -345,7 +327,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   }, [view.steps, view.runningStepId, selectedStepId, panelOpen, projectId, columns, setNodes, setEdges, onSelect])
 
   const fitAll = useCallback(() => {
-    void flow.fitView({ padding: { top: '56px', left: '44px', right: '44px', bottom: '84px' }, duration: 180, maxZoom: 1, minZoom: 0.25 })
+    void flow.fitView({ padding: { top: '56px', left: '44px', right: '44px', bottom: '84px' }, duration: canvasDuration(), maxZoom: 1, minZoom: 0.25 })
   }, [flow])
 
   const focusStep = useCallback((id: string, animate = true) => {
@@ -358,9 +340,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
       x: Math.max(32, (rect.width - gridW * z) / 2),
       y: Math.max(66, (rect.height - 3 * SOURCE_STEP_ROW_GAP * z) / 2) - Math.floor(node.position.y / SOURCE_STEP_ROW_GAP) * SOURCE_STEP_ROW_GAP * z,
       zoom: z,
-    }, { duration: animate ? 180 : 0 })
+    }, { duration: animate ? canvasDuration() : 0 })
     if (node.position.x < 0 || node.position.x * z > rect.width - 300 * z) {
-      void flow.setCenter(node.position.x + 136, node.position.y + 96, { zoom: z, duration: animate ? 180 : 0 })
+      void flow.setCenter(node.position.x + 136, node.position.y + 96, { zoom: z, duration: animate ? canvasDuration() : 0 })
     }
   }, [flow, columns])
 
@@ -443,16 +425,14 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   /* 行内重命名工作流：只更新名称，不改步骤与状态 */
   const attemptRename = async (nextName: string): Promise<void> => {
     const ok = await runSave(() => saveRename(nextName), () => attemptRename(nextName))
-    if (!ok) {
-      setNotice({ kind: 'error', text: '名称保存失败，请稍后重试。' })
-      setNameDraft(workflow?.name ?? '')
-    }
+    if (!ok) setNotice({ kind: 'error', text: '名称保存失败，请稍后重试。' })
+    setNameDraft(current => current?.trim() === nextName ? null : current)
   }
 
   const commitRename = async () => {
     const trimmed = nameDraft.trim()
     if (!workflow) return
-    if (!trimmed || trimmed === workflow.name) { setNameDraft(workflow.name); return }
+    if (!trimmed || trimmed === workflow.name) { setNameDraft(null); return }
     await attemptRename(trimmed)
   }
 
@@ -526,7 +506,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
               ? '正在核对项目绑定…'
               : projectBinding.error
                 ? `无法确认项目绑定：${projectBinding.error}`
-                : api.loading ? '正在读取步骤状态…' : !view.connected ? view.error || '步骤状态尚未就绪，请刷新后继续。' : view.reason === 'error' ? view.error : ''
+                : api.loading ? '正在读取步骤状态…' : view.error || (!view.connected ? '步骤状态尚未就绪，请刷新后继续。' : '')
 
   if (!workflow) {
     return (
@@ -566,7 +546,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
         <span className="ssw-rerun">
           {action.invalidatesFollowing > 0 && !affirmRerun
             ? <Button size="sm" variant="outline" onClick={() => setAffirmRerun(true)}>重做这一步</Button>
-            : <Button size="sm" variant="destructive" disabled={uploadBusy || (!draft.trim() && references.length === 0)} title={uploadBusy ? '素材上传中…' : draft.trim() || references.length > 0 ? undefined : '先写一句这次要怎么改，或附带新素材'} onClick={() => { setAffirmRerun(false); void api.act('rerun', selected.id, draft, references) }}>确认重做</Button>}
+            : <Button size="sm" variant="destructive" disabled={!!buildRefusal || uploadBusy || (!draft.trim() && references.length === 0)} title={uploadBusy ? '素材上传中…' : draft.trim() || references.length > 0 ? undefined : '先写一句这次要怎么改，或附带新素材'} onClick={() => { setAffirmRerun(false); void api.act('rerun', selected.id, draft, references) }}>确认重做</Button>}
         </span>
       )
     }
@@ -588,8 +568,22 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
               className="wfe-name"
               value={nameDraft}
               onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={() => void commitRename()}
-              onKeyDown={(e) => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); if (e.key === 'Escape') { setNameDraft(workflow.name); (e.currentTarget as HTMLInputElement).blur() } }}
+              onBlur={() => {
+                if (nameCancel.current) nameCancel.current = false
+                else void commitRename()
+              }}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                if (event.key === 'Escape') {
+                  event.stopPropagation()
+                  nameCancel.current = true
+                  setNameDraft(null)
+                  event.currentTarget.blur()
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  event.currentTarget.blur()
+                }
+              }}
               aria-label="工作流名称"
               maxLength={120}
               size={Math.max(4, Math.min(28, nameDraft.length + 1))}
@@ -629,7 +623,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
         <SourceEnginePicker disabled={!!busy || view.runningStepId !== null} />
 
         {!view.runningStepId && !view.canRender && (
-          <Button size="sm" className="ssw-primary" onClick={focusCurrent}>
+          <Button size="sm" className="ssw-primary" disabled={!steps.length} onClick={focusCurrent}>
             <UiIcon icon={SemIcons.play} size="sm" />
             {view.steps.some((step) => step.status === 'awaiting_confirmation') ? '查看待确认' : view.completedCount ? '继续流程' : '开始制作'}
           </Button>
@@ -651,7 +645,13 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
           snapshot={() => workflowService.getWorkflow(workflowId)}
           disabled={view.runningStepId !== null}
           dirty={dirty}
-          onSaved={(saved) => setWorkflow(saved)}
+          onSaved={(saved) => {
+            if (saved.projectId !== projectId || saved.sourceIntegrationRevision !== revision) {
+              setUploadPending(0)
+              setNotice(null)
+            }
+            setWorkflow(saved)
+          }}
           onOpenProject={onOpenProject}
         />
       </div>
@@ -659,6 +659,10 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
       {sourceError && (
         <NoticeBanner className="ssw-alert" tone="error" title={`这份接入说明（v${revision}）暂时读不到`} body={sourceError}
           action={{ label: '重新读取', onClick: () => setSourceTick((tick) => tick + 1) }} />
+      )}
+      {!sourceError && view.error && view.reason !== 'error' && (
+        <NoticeBanner className="ssw-alert" tone="warn" title="步骤状态暂时读不到" body={view.error}
+          action={{ label: '重新读取', disabled: api.loading, onClick: () => void api.refresh() }} />
       )}
       {stepNotice && (
         <NoticeBanner className="ssw-alert" tone={stepNotice.kind} title={stepNotice.text}
@@ -679,7 +683,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
           <div className="ssw-canvas-caption">
             <b>{workflow.sourceSkillMeta?.name ?? workflow.name}</b>
             <span className="ssw-cap-sep" aria-hidden="true">·</span>
-            <span className="ssw-cap-num">{view.completedCount}/{steps.length} 已完成</span>
+            <span className="ssw-cap-num">{!integration || !view.connected
+              ? sourceError || view.error ? '进度未更新' : api.loading || !integration ? '正在读取…' : '未开始'
+              : <>{view.completedCount}/{steps.length} 已完成</>}</span>
             {checkpointCount > 0 && <span className="ssw-cap-cp">含 {checkpointCount} 个确认点</span>}
             {steps.length > 0 && (
               <span className="ssw-cap-bar" aria-hidden="true">
@@ -742,9 +748,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
               <Button variant="ghost" size="sm" onClick={focusCurrent} title="定位当前待处理步骤"><UiIcon icon={SemIcons.workflow} size="sm" />当前步骤</Button>
               <Button variant="ghost" size="icon-sm" onClick={tidy} aria-label="整理布局" title="按原顺序整理位置"><UiIcon icon={SemIcons.grid} size="sm" /></Button>
               <i aria-hidden="true" />
-              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomOut({ duration: 120 })} aria-label="缩小"><UiIcon icon={SemIcons.minus} size="sm" /></Button>
-              <Button variant="ghost" size="sm" onClick={() => void flow.zoomTo(1, { duration: 120 })} title="恢复100%缩放" className="ssw-zoom">{Math.round(zoom * 100)}%</Button>
-              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomIn({ duration: 120 })} aria-label="放大"><UiIcon icon={SemIcons.plus} size="sm" /></Button>
+              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomOut({ duration: canvasDuration('micro') })} aria-label="缩小"><UiIcon icon={SemIcons.minus} size="sm" /></Button>
+              <Button variant="ghost" size="sm" onClick={() => void flow.zoomTo(1, { duration: canvasDuration('micro') })} title="恢复100%缩放" className="ssw-zoom">{Math.round(zoom * 100)}%</Button>
+              <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomIn({ duration: canvasDuration('micro') })} aria-label="放大"><UiIcon icon={SemIcons.plus} size="sm" /></Button>
               <i aria-hidden="true" />
               <Button variant="ghost" size="icon-sm" onClick={fitAll} aria-label="适配" title="查看全部步骤"><UiIcon icon={SemIcons.maximize} size="sm" /></Button>
             </div>

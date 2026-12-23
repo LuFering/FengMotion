@@ -49,7 +49,7 @@ function stepTone(status?: string): BlueprintStateKey {
 
 export type WorkflowArchetype = 'blank' | 'steps' | 'stages' | 'loop' | 'spine'
 
-export function workflowArchetypeOf(workflow: Pick<WorkflowDef, 'nodes' | 'edges' | 'path' | 'sourceGraphMode'>): WorkflowArchetype {
+function workflowArchetypeOf(workflow: Pick<WorkflowDef, 'nodes' | 'edges' | 'path' | 'sourceGraphMode'>): WorkflowArchetype {
   const items = workflow.nodes.filter((n) => n.type !== 'lane')
   if (!items.length) return 'blank'
   if (workflow.sourceGraphMode === 'steps-v1') return 'steps'

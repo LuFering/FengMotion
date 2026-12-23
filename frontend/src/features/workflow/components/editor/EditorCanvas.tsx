@@ -5,10 +5,10 @@ import { NODE_COPY, type FmNode } from '@/features/workflow/model/editorNodes'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { spatialLayout, type SpatialLayoutMode } from '@/features/workflow/model/graphLayout'
 import { ReactFlow, Background, BackgroundVariant, MiniMap, type Edge, type ReactFlowInstance, type Node } from '@xyflow/react'
-import { nodeTypes, ConnectMenuView, type ConnectCandidate } from '@/features/workflow/components/WorkflowNodes'
+import { FmNodeView, LaneView, ConnectMenuView, type ConnectCandidate } from '@/features/workflow/components/WorkflowNodes'
 import { ReworkEdge } from '@/features/workflow/components/editor/ReworkEdge'
 import { SignalEdge } from '@/features/workflow/components/editor/SignalEdge'
-import { fitCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
+import { canvasDuration, fitCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 import { useGraphEditing } from '@/features/workflow/hooks/editor/useGraphEditing'
 import { useDisplayedGraph } from '@/features/workflow/hooks/editor/useDisplayedGraph'
 import { useEditorHistory } from '@/features/workflow/hooks/editor/useEditorHistory'
@@ -20,6 +20,8 @@ const LAYOUT_MODES: { mode: SpatialLayoutMode; label: string; title: string }[] 
   { mode: 'orbit', label: '多轨', title: '剪辑多轨：上供料轨 · 中制作交付轨 · 下审片反馈轨' },
   { mode: 'layered', label: '分层', title: '经典拓扑分层：按依赖深度左至右排列' },
 ]
+
+const nodeTypes = { fm: FmNodeView, lane: LaneView }
 
 export interface EditorCanvasProps {
   activeStage: number | null
@@ -131,7 +133,7 @@ export function EditorCanvas({
         return prev.map((n) => ({ ...n, position: positions[n.id] ?? n.position }))
       })
     }
-    window.setTimeout(() => { void fitCanvas(flow, wrapRef.current, { duration: 240 }) }, 60)
+    window.setTimeout(() => { void fitCanvas(flow, wrapRef.current, { duration: canvasDuration() }) }, 60)
   }
 
   const quickAddCandidates: ConnectCandidate[] = PF_NODE_DEFS.map((d) => ({
@@ -250,16 +252,16 @@ export function EditorCanvas({
           <UiIcon icon={SemIcons.grid} size="sm" />
         </button>
         <i aria-hidden="true" />
-        <button type="button" onClick={() => { void flow.zoomOut({ duration: 150 }) }} aria-label="缩小" title="缩小">
+        <button type="button" onClick={() => { void flow.zoomOut({ duration: canvasDuration('micro') }) }} aria-label="缩小" title="缩小">
           <UiIcon icon={SemIcons.minus} size="sm" />
         </button>
-        <button type="button" className="wfe-dock-zoom" onClick={() => { void flow.zoomTo(1, { duration: 150 }) }} title="恢复 100%">
+        <button type="button" className="wfe-dock-zoom" onClick={() => { void flow.zoomTo(1, { duration: canvasDuration('micro') }) }} title="恢复 100%">
           {Math.round(zoom * 100)}%
         </button>
-        <button type="button" onClick={() => { void flow.zoomIn({ duration: 150 }) }} aria-label="放大" title="放大">
+        <button type="button" onClick={() => { void flow.zoomIn({ duration: canvasDuration('micro') }) }} aria-label="放大" title="放大">
           <UiIcon icon={SemIcons.plus} size="sm" />
         </button>
-        <button type="button" onClick={() => { void fitCanvas(flow, wrapRef.current, { duration: 200 }) }} title="适应画布（F）" aria-label="适应画布">
+        <button type="button" onClick={() => { void fitCanvas(flow, wrapRef.current, { duration: canvasDuration() }) }} title="适应画布（F）" aria-label="适应画布">
           <UiIcon icon={SemIcons.maximize} size="sm" />
         </button>
         <i aria-hidden="true" />

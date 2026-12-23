@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -7,21 +8,10 @@ import { ImportAddressStep } from './ImportAddressStep'
 import { PackageInventoryStep } from './PackageInventoryStep'
 import { PresetReview } from './PresetReview'
 import { useMappingGeneration } from './useMappingGeneration'
-import { IMPORT_STEPS, STATUS_LABEL, packageLabel, shortSha, type ImportStep } from './importDisplay'
+import { IMPORT_STEPS, STATUS_LABEL, packageLabel, shortSha, importLeaveRisk, type View, type ImportStep } from './importDisplay'
 import '@/features/workflow/styles/github-import.css'
 import { refreshSkills } from '@/features/skills/model/skillChoice'
 import { listSkills, type AvailableSkill } from '@/api/skills'
-
-type View = { kind: 'import' } | { kind: 'package'; id: string } | { kind: 'preset'; id: string }
-
-/**
- * 关闭面板会不会丢工作（#18）：生成预设草稿进行中，或停在「审阅预设草稿」步骤（草稿可能已改未保存）。
- * 纯函数，便于单测；不读 DOM、不碰网络。active 预设已启用，审阅它不会丢东西，不算风险。
- */
-export function importLeaveRisk(view: View, generating: boolean, presetDraft: boolean): boolean {
-  if (generating) return true
-  return view.kind === 'preset' && presetDraft
-}
 
 /**
  * 从 GitHub 导入：地址 → 清点 → 生成 → 审阅 → 启用，五步在一个面板里走完。
@@ -40,7 +30,8 @@ export function GithubImportPanel(props: {
   const [details, setDetails] = useState<Record<string, SkillPackage>>({})
   const [availableSkills, setAvailableSkills] = useState<AvailableSkill[] | null>(null)
   const [skillListError, setSkillListError] = useState('')
-  const [view, setView] = useState<View>({ kind: 'import' })
+  const [selection, setView] = useState<View | null>(null)
+  const view = useMemo<View>(() => selection ?? (packages?.length ? { kind: 'package', id: packages[0].id } : { kind: 'import' }), [selection, packages])
   const [listError, setListError] = useState('')
   const [presetListError, setPresetListError] = useState('')
   const [notice, setNotice] = useState('')
@@ -59,45 +50,51 @@ export function GithubImportPanel(props: {
   }, [])
   const onAddressBusy = useCallback((busy: boolean) => setAddressBusy(busy), [])
 
-  const refresh = useCallback(async () => {
-    try {
-      const api = studioHttpApi().skillPresets
-      const [pkgs, presetResult] = await Promise.all([
-        api.listSkillPackages(),
-        api.listPresets('all').then((list) => ({ list })).catch((error: unknown) => ({ error })),
-      ])
+  const listRequest = useRef(0)
+  const skillsRequest = useRef(0)
+  const refresh = useCallback(() => {
+    const token = ++listRequest.current
+    const api = studioHttpApi().skillPresets
+    return Promise.all([
+      api.listSkillPackages(),
+      api.listPresets('all').then((list) => ({ list })).catch((error: unknown) => ({ error })),
+    ]).then(([pkgs, presetResult]) => {
+      if (token !== listRequest.current) return null
       setPackages(pkgs)
       if ('list' in presetResult) {
         setPresets(presetResult.list.filter((preset) => preset.status !== 'archived'))
         setPresetListError('')
       } else {
         setPresets([])
-        setPresetListError(extractPresetValidationErrors(presetResult.error)[0] ?? '技能预设暂时读不到。')
+        setPresetListError(extractPresetValidationErrors(presetResult.error)[0]?.trim() || '技能预设暂时读不到。')
       }
       setListError('')
       return pkgs
-    } catch (err) {
+    }).catch((err: unknown) => {
+      if (token !== listRequest.current) return null
       setPackages((prev) => prev ?? [])
-      setListError(extractPresetValidationErrors(err)[0] ?? '读取失败')
+      setListError(extractPresetValidationErrors(err)[0]?.trim() || '读取失败')
       return null
-    }
+    })
   }, [])
 
-  const refreshAvailableSkills = useCallback(async () => {
-    try {
-      const next = await listSkills()
+  const refreshAvailableSkills = useCallback(() => {
+    const token = ++skillsRequest.current
+    return listSkills().then(next => {
+      if (token !== skillsRequest.current) return
       setAvailableSkills(Array.isArray(next) ? next : [])
       setSkillListError('')
-    } catch (error) {
+    }).catch((error: unknown) => {
+      if (token !== skillsRequest.current) return
       setAvailableSkills(null)
-      setSkillListError(error instanceof Error ? error.message : '技能清单暂时读不到。')
-    }
+      setSkillListError(errorMessage(error, '技能清单暂时读不到。'))
+    })
   }, [])
 
   /* 打开时（父组件只在打开时挂载本面板，状态每次从头开始）：有包就停在第一个包，没有就停在填地址 */
   useEffect(() => {
     if (!open) return
-    void refresh().then((pkgs) => setView(pkgs?.length ? { kind: 'package', id: pkgs[0].id } : { kind: 'import' }))
+    void refresh()
     void refreshAvailableSkills()
   }, [open, refresh, refreshAvailableSkills])
 
@@ -108,21 +105,30 @@ export function GithubImportPanel(props: {
      读到了但清点结果为空，就如实显示并给「重新读取」，由用户决定是否再请求。 */
   const requested = useRef(new Set<string>())
   const [detailTick, setDetailTick] = useState(0)
+  const [detailFailure, setDetailFailure] = useState<{ id: string; message: string } | null>(null)
   useEffect(() => {
-    if (!open || !packageId || requested.current.has(packageId)) return
-    requested.current.add(packageId)
+    const inFlight = requested.current
+    if (!open || !packageId || inFlight.has(packageId)) return
+    inFlight.add(packageId)
     let alive = true
     let settled = false
     void studioHttpApi().skillPresets.getSkillPackage(packageId)
-      .then((d) => { settled = true; if (alive) setDetails((prev) => ({ ...prev, [d.id]: d })) })
-      .catch((err) => {
+      .then((d) => {
+        if (!alive) return
+        if (d.id !== packageId) throw new Error('技能包与当前选择不一致。')
         settled = true
-        requested.current.delete(packageId)
-        if (alive) setListError(extractPresetValidationErrors(err)[0] ?? '读取失败')
+        setDetailFailure(null)
+        setDetails((prev) => ({ ...prev, [d.id]: d }))
       })
-    return () => { alive = false; if (!settled) requested.current.delete(packageId) }
+      .catch((err) => {
+        if (!alive) return
+        settled = true
+        inFlight.delete(packageId)
+        setDetailFailure({ id: packageId, message: extractPresetValidationErrors(err)[0]?.trim() || '暂时读不到清点报告。' })
+      })
+    return () => { alive = false; if (!settled) inFlight.delete(packageId) }
   }, [open, packageId, detailTick])
-  const rereadDetail = (id: string) => { requested.current.delete(id); setListError(''); setDetailTick((n) => n + 1) }
+  const rereadDetail = (id: string) => { requested.current.delete(id); setDetailFailure(null); setDetailTick((n) => n + 1) }
 
   const generation = useMappingGeneration(view.kind === 'package' ? view.id : null, {
     onDone: (preset) => {
@@ -148,19 +154,32 @@ export function GithubImportPanel(props: {
   useEffect(() => {
     if (!open) return
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const host = dialog.current
+    const address = host?.querySelector<HTMLInputElement>('.gi-address input')
+    ;(address ?? host)?.focus()
+    return () => { if (origin?.isConnected) origin.focus() }
+  }, [open])
+  useEffect(() => {
+    if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.defaultPrevented) return
+      if (e.key === 'Tab' && !document.querySelector('[data-radix-popper-content-wrapper]')) {
+        const focusable = Array.from(dialog.current?.querySelectorAll<HTMLElement>('input:enabled, button:enabled, textarea:enabled, a[href], [tabindex="0"]') ?? [])
+          .filter(node => node.getClientRects().length && node.tabIndex >= 0)
+        const index = focusable.indexOf(document.activeElement as HTMLElement)
+        if (index < 0 || (e.shiftKey ? index === 0 : index === focusable.length - 1)) {
+          e.preventDefault()
+          focusable.at(e.shiftKey ? -1 : 0)?.focus()
+        }
+      }
+      if (e.key !== 'Escape') return
       /* 输入法组合中（中文 / 日文候选）的 Esc 是在取消候选，不是关面板 */
       if (e.isComposing || e.keyCode === 229) return
       if (document.querySelector('[data-radix-popper-content-wrapper]')) return
       requestClose()
     }
     window.addEventListener('keydown', onKey)
-    dialog.current?.focus()
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      if (origin?.isConnected) origin.focus()
-    }
+    return () => window.removeEventListener('keydown', onKey)
   }, [open, requestClose])
   /* 风险解除（生成结束 / 草稿保存或启用）后确认条自动失效：渲染时派生，不在 effect 里 setState */
   const showConfirmClose = confirmClose && leaveRisk
@@ -185,7 +204,7 @@ export function GithubImportPanel(props: {
       if (packageId === id) setView(pkgs?.length ? { kind: 'package', id: pkgs[0].id } : { kind: 'import' })
       setNotice('已删除 Skill 包。用它生成的预设保留，但草稿不能再修改。')
     } catch (err) {
-      setNotice(extractPresetValidationErrors(err)[0] ?? '删除失败')
+      setNotice(extractPresetValidationErrors(err)[0]?.trim() || '删除失败')
     }
   }
 
@@ -251,7 +270,7 @@ export function GithubImportPanel(props: {
               </div>
             )}
             {packages?.length === 0 && !listError && <p className="gi-muted gi-rail-note">还没有导入过</p>}
-            {listError && <NoticeBanner tone="error" className="gi-rail-note" title={listError} />}
+            {listError && <NoticeBanner tone="error" className="gi-rail-note" title={listError} action={{ label: '重试读取', onClick: () => void refresh() }} />}
             {packages?.map((p) => (
               <div key={p.id} className="gi-rail-group">
                 <div className="gi-rail-pkg" aria-current={view.kind === 'package' && view.id === p.id ? 'true' : undefined}>
@@ -293,7 +312,7 @@ export function GithubImportPanel(props: {
                   action={{ label: '重试读取预设', onClick: () => void refresh() }} />
               )}
               {view.kind === 'import' && (
-                <ImportAddressStep onBusyChange={onAddressBusy} onImported={(res) => {
+                <ImportAddressStep onEdit={() => { if (!selection) setView({ kind: 'import' }) }} onBusyChange={onAddressBusy} onImported={(res) => {
                   setDetails((prev) => ({ ...prev, [res.skillPackage.id]: res.skillPackage }))
                   setView({ kind: 'package', id: res.skillPackage.id })
                   /* 导入即可用（契约 skills.md §1）：包里的每个 SKILL.md 立刻进技能清单，不必先生成视频类型 */
@@ -307,7 +326,10 @@ export function GithubImportPanel(props: {
                   void refresh()
                 }} />
               )}
-              {view.kind === 'package' && (current && !current.report
+              {view.kind === 'package' && (detailFailure?.id === view.id
+                ? <NoticeBanner tone="error" title="清点结果读取失败" body={detailFailure.message}
+                    action={{ label: '重新读取', onClick: () => rereadDetail(view.id) }} />
+                : current && !current.report
                 ? <div className="gi-alert" role="status">
                     <b>清点结果还没有生成</b>
                     <p className="gi-muted">包已导入，但后端还没有给出清点报告。</p>

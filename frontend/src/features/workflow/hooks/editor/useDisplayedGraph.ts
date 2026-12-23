@@ -14,6 +14,7 @@ export interface UseDisplayedGraphArgs {
   runMatches: boolean
   running: boolean
   workflow: WorkflowDef | null
+  onToggleLane: (id: string) => void
   onQuickRunNode?: (id: string) => void
   onQuickDuplicateNode?: (id: string) => void
   onQuickDeleteNode?: (id: string) => void
@@ -31,6 +32,7 @@ export function useDisplayedGraph({
   runMatches,
   running,
   workflow,
+  onToggleLane,
   onQuickRunNode,
   onQuickDuplicateNode,
   onQuickDeleteNode,
@@ -105,7 +107,7 @@ export function useDisplayedGraph({
           onQuickRun: onQuickRunNode ? () => onQuickRunNode(n.id) : undefined,
           onQuickDuplicate: onQuickDuplicateNode ? () => onQuickDuplicateNode(n.id) : undefined,
           onQuickDelete: onQuickDeleteNode ? () => onQuickDeleteNode(n.id) : undefined,
-        } : {}
+        } : { onToggleLane: () => onToggleLane(n.id) }
         const data: FmNodeData = {
           ...n.data,
           ...quickActions,
@@ -119,6 +121,6 @@ export function useDisplayedGraph({
       }),
       visibleEdges: styledEdges,
     }
-  }, [nodes, edges, activeStage, workflow?.path, workflow?.projectId, lastRun, runMatches, running, onQuickRunNode, onQuickDuplicateNode, onQuickDeleteNode])
+  }, [nodes, edges, activeStage, workflow?.path, workflow?.projectId, lastRun, runMatches, running, onToggleLane, onQuickRunNode, onQuickDuplicateNode, onQuickDeleteNode])
   return { displayedNodes, visibleEdges }
 }

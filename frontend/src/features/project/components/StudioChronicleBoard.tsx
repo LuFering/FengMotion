@@ -29,12 +29,14 @@ export function StudioChronicleBoard({
   onRangeChange,
   onOpenProject,
   projectTotal,
+  loading = false,
 }: {
   summary: ChronicleSummary
   range: ChronicleRange
   onRangeChange: (next: ChronicleRange) => void
   onOpenProject: (id: string) => void
   projectTotal: number
+  loading?: boolean
 }) {
   const [tab, setTab] = useState<BoardTab>('matrix')
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
@@ -83,7 +85,7 @@ export function StudioChronicleBoard({
   const { circadian, aspects } = summary
 
   return (
-    <section className="pj-board" aria-label="创作时间汇总">
+    <section className="pj-board" aria-label="创作时间汇总" aria-busy={loading}>
       {/* 顶栏分段控制 */}
       <div className="pj-board-bar">
         <div className="pj-seg" role="group" aria-label="汇总视角">
@@ -128,14 +130,14 @@ export function StudioChronicleBoard({
         <div className="pj-metric" role="listitem">
           <span className="pj-metric-label">活跃天数</span>
           <strong className="pj-metric-val">
-            <span>{summary.activeDays}</span>
+            <span>{loading ? '—' : summary.activeDays}</span>
             <small>天</small>
           </strong>
         </div>
         <div className="pj-metric" role="listitem">
           <span className="pj-metric-label">制作迭代</span>
           <strong className="pj-metric-val">
-            <span>{summary.totalRuns}</span>
+            <span>{loading ? '—' : summary.totalRuns}</span>
             <small>轮</small>
           </strong>
         </div>
@@ -155,7 +157,7 @@ export function StudioChronicleBoard({
       </div>
 
       {/* 主仪器双栏：左 16:11 电影帧格热力（或画幅阶段）| 右 24h 片场生物钟 */}
-      <div className="pj-instrument">
+      <div className="pj-instrument" inert={loading}>
         <div className="pj-instrument-main">
           {tab === 'matrix' ? (
             <div className="pj-matrix-wrap">
@@ -331,7 +333,7 @@ export function StudioChronicleBoard({
         </div>
       </div>
 
-      <div className="pj-board-foot" data-pinned={pinnedCell ? true : undefined}>
+      <div className="pj-board-foot" inert={loading} data-pinned={pinnedCell ? true : undefined}>
         <span className="pj-foot-copy">
           {pinnedCell ? <><UiIcon icon={SemIcons.pin} size="xs" />{pinnedCell.dayLabel} · {pinnedCell.count} 轮制作 · {pinnedCell.projects.length} 部作品</>
             : activeCell ? formatCellDetail(activeCell) : tab === 'matrix' ? summary.scaleFootnote : '画幅和阶段统计包括全部项目'}

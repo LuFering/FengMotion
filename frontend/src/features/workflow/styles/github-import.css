@@ -10,9 +10,9 @@
   z-index: 70;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: max(24px, var(--fm-titlebar-h, 40px)) 24px 24px;
   background: var(--scrim, rgba(5, 5, 8, 0.42));
-  animation: gi-fade 160ms var(--eo) both;
+  animation: gi-fade var(--fm-dur-micro) var(--fm-ease) both;
 }
 
 @keyframes gi-fade { from { opacity: 0; } }
@@ -30,7 +30,7 @@
   color: var(--tx);
   box-shadow: 0 26px 64px rgba(0, 0, 0, 0.36), 0 4px 16px rgba(0, 0, 0, 0.18);
   outline: none;
-  animation: gi-rise 200ms var(--eo) both;
+  animation: gi-rise var(--fm-dur-panel) var(--fm-ease) both;
 }
 
 html[data-theme='tactile'] .gi-dialog {
@@ -133,7 +133,7 @@ html[data-theme='tactile'] .gi-dialog {
 .gi-rail-pkg,
 .gi-rail-preset {
   border-radius: var(--r-ctl);
-  transition: background-color 150ms var(--eo), color 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .gi-rail-new {
@@ -369,7 +369,7 @@ html[data-theme='tactile'] .gi-dialog {
 }
 
 .gi-disclosure:hover { color: var(--tx); }
-.gi-disclosure svg { transition: transform 150ms var(--eo); }
+.gi-disclosure svg { transition: transform var(--fm-dur-micro) var(--fm-ease); }
 .gi-disclosure svg.is-open { transform: rotate(90deg); }
 
 .gi-adv {
@@ -413,7 +413,7 @@ html[data-theme='tactile'] .gi-dialog {
   color: var(--tx);
   font-size: 12.5px;
   font-weight: 400;
-  transition: border-color 150ms var(--eo), background-color 150ms var(--eo);
+  transition: border-color var(--fm-dur-micro) var(--fm-ease), background-color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .gi-main :is(input:not([type='checkbox']), select) { height: 32px; padding: 0 10px; }
@@ -557,7 +557,7 @@ html[data-theme='tactile'] .gi-dialog {
   color: var(--tx);
   font-size: 12px;
   font-weight: 550;
-  transition: background-color 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .gi-chip:hover { background: color-mix(in srgb, var(--tx) 9%, transparent); }
@@ -599,7 +599,7 @@ html[data-theme='tactile'] .gi-dialog {
 }
 
 .gi-details summary::-webkit-details-marker { display: none; }
-.gi-details summary::before { content: '›'; width: 10px; color: var(--tx3); transition: transform 150ms var(--eo); }
+.gi-details summary::before { content: '›'; width: 10px; color: var(--tx3); transition: transform var(--fm-dur-micro) var(--fm-ease); }
 .gi-details[open] summary::before { transform: rotate(90deg); }
 .gi-details summary:hover { color: var(--tx); }
 .gi-details summary span { color: var(--tx3); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -696,7 +696,7 @@ html[data-theme='tactile'] .gi-dialog {
   border-radius: var(--r-ctl);
   color: var(--tx2);
   font-size: 12px;
-  transition: background-color 150ms var(--eo), color 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .gi-review-nav button:hover { background: var(--hover); color: var(--tx); }
@@ -853,7 +853,7 @@ html[data-theme='tactile'] .gi-dialog {
 
 /* ── 窄窗口：左栏收到上面，进度只留数字 ── */
 @media (max-width: 860px) {
-  .gi-overlay { padding: 12px; }
+  .gi-overlay { padding: calc(var(--fm-titlebar-h, 40px) + 6px) 12px 12px; }
   .gi-top { grid-template-columns: max-content minmax(0, 1fr) auto; gap: 8px; }
   .gi-top h2 { white-space: nowrap; }
   .gi-stepper { justify-self: center; min-width: 0; gap: 3px; }
@@ -869,6 +869,16 @@ html[data-theme='tactile'] .gi-dialog {
   .gi-grid2, .gi-adv { grid-template-columns: 1fr; }
   .gi-inputs li, .gi-inputs li:has(> .gi-check input:checked) { grid-template-columns: 92px minmax(0, 1fr) 28px; }
   .gi-inputs li > .gi-check { grid-column: 1 / -1; }
+}
+
+@media (max-width: 540px) {
+  .gi-overlay { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .gi-top { grid-template-columns: minmax(0, 1fr) auto; height: 46px; padding-left: 14px; }
+  .gi-stepper { display: none; }
+  .gi-rail { max-height: min(156px, 26vh); padding: 12px; }
+  .gi-main-inner { padding: 16px 14px 24px; }
+  .gi-main, .gi-body { min-width: 0; }
+  .gi-body { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {

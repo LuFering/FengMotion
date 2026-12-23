@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 /**
  * 「接入说明」面板：让用户把技能原文里的做法写成一份草稿。
  *
@@ -76,6 +77,10 @@ const checkIcon = (status: SkillIntegrationCheckStatus) =>
   status === 'passed' ? SemIcons.check : status === 'missing' ? SemIcons.error : SemIcons.info
 
 export function SkillIntegrationPanel(props: PanelProps) {
+  return <SkillIntegrationEditor key={props.skillId} {...props} />
+}
+
+function SkillIntegrationEditor(props: PanelProps) {
   const { skillId, skillName, skillPath, mode = 'inline', onClose } = props
   const [load, setLoad] = useState<LoadState>({ phase: 'loading' })
   const [draft, setDraft] = useState<SkillIntegrationSpec>(() => draftFrom(null))
@@ -104,22 +109,29 @@ export function SkillIntegrationPanel(props: PanelProps) {
     setStale(false)
   }, [])
 
-  const read = useCallback(async () => {
-    setLoad((prev) => (prev.phase === 'ready' ? prev : { phase: 'loading' }))
+  const [attempt, setAttempt] = useState(0)
+  const read = () => {
+    setLoad({ phase: 'loading' })
     setActionError(null)
-    try {
-      const fact = await getSkillIntegration(skillId)
-      if (!alive.current) return
-      adopt(fact)
-    } catch (err) {
-      if (!alive.current) return
-      const notImplemented = err instanceof ApiError && (err.isNotFound || err.isCapabilityGap)
-      setLoad({ phase: 'error', message: describeError(err), status: err instanceof ApiError ? err.httpStatus : null })
-      if (notImplemented) setActionError('后端还没有这个接口时，这里只能查看说明，不能保存。')
+    setAttempt(value => value + 1)
+  }
+  useEffect(() => {
+    let active = true
+    const loadSkill = async () => {
+      try {
+        const fact = await getSkillIntegration(skillId)
+        if (!active) return
+        adopt(fact)
+      } catch (err) {
+        if (!active) return
+        const notImplemented = err instanceof ApiError && (err.isNotFound || err.isCapabilityGap)
+        setLoad({ phase: 'error', message: describeError(err), status: err instanceof ApiError ? err.httpStatus : null })
+        if (notImplemented) setActionError('后端还没有这个接口时，这里只能查看说明，不能保存。')
+      }
     }
-  }, [skillId, adopt])
-
-  useEffect(() => { void read() }, [read])
+    void loadSkill()
+    return () => { active = false }
+  }, [skillId, attempt, adopt])
 
   const savedSpec = load.phase === 'ready' ? load.fact.spec : null
   const dirty = isIntegrationDirty(savedSpec, draft) || (savedSpec !== null && Object.entries(advanced).some(([key,value])=>value.text!==JSON.stringify(savedSpec[key as keyof AdvancedDrafts],null,2)))
@@ -543,8 +555,8 @@ function countItems(text: string): number {
 }
 
 function describeError(err: unknown): string {
-  if (err instanceof ApiError) return err.message || `请求失败（${err.code}）`
-  return err instanceof Error ? err.message : '请求失败'
+  if (err instanceof ApiError) return err.message.trim() || `请求失败（${err.code}）`
+  return errorMessage(err, '请求失败')
 }
 
 /* 供高级区域之外的标签复用（避免调用方再抄一份映射） */

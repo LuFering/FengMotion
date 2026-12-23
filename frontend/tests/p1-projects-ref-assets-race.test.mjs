@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 
-let server, api, projectsMod, segMod, assetSvc, apiClient
+let server, projectsMod, segMod, assetSvc, apiClient
 before(async () => {
   server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   projectsMod = await server.ssrLoadModule('/src/features/project/hooks/useProjects.ts')
@@ -67,7 +67,7 @@ test('#12 runCreationFlow：项目建成、会话失败 → 记住 projectId；�
   const retry = await projectsMod.runCreationFlow({
     ...args,
     pendingProjectId: pending,
-    createProject: async (onCreated) => { projectCalls += 1; return { id: 'p2' } },
+    createProject: async () => { projectCalls += 1; return { id: 'p2' } },
   })
   assert.equal(projectCalls, 0, '重试复用已建项目，不再建项目')
   assert.equal(retry.result.projectId, 'p1')
@@ -306,4 +306,33 @@ test('#11 toggleAssetFavorite：不传 prefer 时按服务端当前值取反', a
   const calls2 = installAssetsMock(['x'])
   await assetSvc.toggleAssetFavorite('a1')
   assert.deepEqual(calls2.patches[0].body.tags, ['x', '★'], '服务端未收藏 → 加上')
+})
+
+
+test('项目列表出现空白错误文案仍显示失败，重试成功后清除提示', async () => {
+  let fail = true
+  const store = new projectsMod.ProjectListStore({ list: async () => {
+    if (fail) throw new Error('   ')
+    return { items: [] }
+  } })
+  await store.refresh()
+  assert.equal(store.getState().loading, false)
+  assert.ok(store.getState().error?.trim())
+  fail = false
+  await store.refresh()
+  assert.equal(store.getState().error, null)
+})
+
+test('项目刷新过期后不再继续读取后续分页', async () => {
+  const first = deferred()
+  const calls = []
+  const store = new projectsMod.ProjectListStore({ list: async cursor => {
+    calls.push(cursor)
+    return calls.length === 1 ? first.promise : { items: [] }
+  } })
+  const stale = store.refresh()
+  await store.refresh()
+  first.resolve({ items: [], nextCursor: 'obsolete' })
+  await stale
+  assert.deepEqual(calls, [undefined, undefined])
 })

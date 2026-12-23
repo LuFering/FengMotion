@@ -6,7 +6,8 @@ import { extractPresetValidationErrors, type ImportSkillPackageResponse } from '
 import { formatElapsed, parseRepository } from './importDisplay'
 
 /** 第 1 步：填 GitHub 地址。只在本地校验格式（导入预检接口未实现，见契约 §3.3） */
-export function ImportAddressStep({ onImported, onBusyChange }: {
+export function ImportAddressStep({ onImported, onBusyChange, onEdit }: {
+  onEdit?: () => void
   onImported: (res: ImportSkillPackageResponse) => void
   /** 下载 / 清点进行中通知父面板：父面板据此拦截「关闭」，避免静默丢掉正在进行的导入（#18） */
   onBusyChange?: (busy: boolean) => void
@@ -50,7 +51,8 @@ export function ImportAddressStep({ onImported, onBusyChange }: {
       setRepo(''); setRef(''); setPath('')
       onImported(res)
     } catch (err) {
-      setErrors(extractPresetValidationErrors(err))
+      const details = extractPresetValidationErrors(err).filter(item => item.trim())
+      setErrors(details.length ? details : ['导入失败，请检查仓库地址和本机服务。'])
     } finally {
       setImporting(null)
     }
@@ -58,7 +60,7 @@ export function ImportAddressStep({ onImported, onBusyChange }: {
 
   const busy = importing !== null
   return (
-    <form className="gi-address" onSubmit={(e) => void submit(e)}>
+    <form className="gi-address" onInput={onEdit} onSubmit={(e) => void submit(e)}>
       <h3>导入 Skill 包</h3>
       <p className="gi-lead">从 GitHub 下载一个 Skill 仓库，固定在当前 commit，清点里面有什么。</p>
 
@@ -66,7 +68,6 @@ export function ImportAddressStep({ onImported, onBusyChange }: {
         <span>仓库地址</span>
         <input
           ref={addressRef}
-          autoFocus
           value={repo}
           onChange={(e) => { setRepo(e.target.value); setErrors([]) }}
           placeholder="owner/repo 或 https://github.com/owner/repo"

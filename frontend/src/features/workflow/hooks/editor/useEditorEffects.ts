@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useEffect, useCallback } from 'react'
+import { useEffect, useRef } from 'react'
 import { evaluateGate, type GateEval, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import { GATE_DEFS } from '@/features/workflow/model/workflowTemplates'
 import type { Edge, ReactFlowInstance, Node } from '@xyflow/react'
@@ -7,12 +7,8 @@ import type { FmNode } from '@/features/workflow/model/editorNodes'
 import { fitCanvas, layoutNodes, reframeCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 
 export interface UseEditorEffectsArgs {
-  edges: Edge[]
   flow: ReactFlowInstance<Node, Edge>
   initial: WorkflowDef | null
-  initialFramed: React.RefObject<boolean>
-  markDirty: () => void
-  nodes: FmNode[]
   nodesInitialized: boolean
   setNodes: React.Dispatch<React.SetStateAction<FmNode[]>>
   setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>
@@ -20,8 +16,9 @@ export interface UseEditorEffectsArgs {
   wrapRef: React.RefObject<HTMLDivElement | null>
 }
 
-/** 工作流编辑器的画布副作用：把门禁评估与泳道摘要注入节点、提供泳道折叠，首次载入与窗口变化时适配视图，窄屏时收起侧栏。 */
-export function useEditorEffects({ edges, flow, initial, initialFramed, markDirty, nodes, nodesInitialized, setNodes, setPanelOpen, snapshot, wrapRef }: UseEditorEffectsArgs) {
+/** 工作流编辑器的画布副作用：把门禁评估与泳道摘要注入节点，首次载入与窗口变化时适配视图，窄屏时收起侧栏。 */
+export function useEditorEffects({ flow, initial, nodesInitialized, setNodes, setPanelOpen, snapshot, wrapRef }: UseEditorEffectsArgs) {
+  const initialFramed = useRef(false)
   /* Gate 评估与泳道摘要注入节点数据（Gate 口径与首页一致，来自服务层 evaluateGate） */
   useEffect(() => {
     const snap = snapshot()
@@ -62,42 +59,7 @@ export function useEditorEffects({ edges, flow, initial, initialFramed, markDirt
       })
       return changed ? next : prev
     })
-  }, [nodes.length, edges.length, snapshot])
-
-  /* 泳道折叠回调注入 */
-  useEffect(() => {
-    setNodes((prev) =>
-      prev.map((n) => {
-        if (n.type !== 'lane') return n
-        const toggle = () => toggleLane(n.id)
-        return n.data.onToggleLane ? n : { ...n, data: { ...n.data, onToggleLane: toggle } }
-      }),
-    )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodes.length])
-
-  const toggleLane = useCallback(
-    (laneId: string) => {
-      setNodes((prev) => {
-        const lane = prev.find((n) => n.id === laneId)
-        if (!lane) return prev
-        const collapsed = !lane.data.params.collapsed
-        return prev.map((n) => {
-          if (n.id === laneId) {
-            return {
-              ...n,
-              data: { ...n.data, params: { ...n.data.params, collapsed } },
-              style: { ...n.style, height: collapsed ? 44 : 300 },
-            }
-          }
-          if (n.parentId === laneId) return { ...n, hidden: collapsed }
-          return n
-        })
-      })
-      markDirty()
-    },
-    [markDirty],
-  )
+  }, [setNodes, snapshot])
 
   useEffect(() => {
     if (!nodesInitialized || initialFramed.current) return
@@ -107,7 +69,7 @@ export function useEditorEffects({ edges, flow, initial, initialFramed, markDirt
     /* 按安全区取景：底部工具条下面不放节点 */
     void fitCanvas(flow, wrapRef.current, { nodes: shown.map((node) => ({ id: node.id })) })
       .finally(() => wrapRef.current?.setAttribute('data-framed', ''))
-  }, [nodesInitialized, flow, initial])
+  }, [nodesInitialized, flow, initial, wrapRef])
 
   useEffect(() => {
     const host = wrapRef.current
@@ -148,6 +110,5 @@ export function useEditorEffects({ edges, flow, initial, initialFramed, markDirt
     const adapt = () => { if (query.matches) setPanelOpen(false) }
     query.addEventListener('change', adapt)
     return () => query.removeEventListener('change', adapt)
-  }, [])
-  return {  }
+  }, [setPanelOpen])
 }

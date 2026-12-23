@@ -5,7 +5,14 @@
  * 按需浮出的左侧节点抽屉与右侧检查器）。所有「适应画布」都按避开当前可见浮岛
  * 后的安全区计算，节点不会被压在下面。
  */
+import { prefersReducedMotion } from '@/shared/hooks/useReducedMotion'
 import type { Edge, Node, ReactFlowInstance } from '@xyflow/react'
+
+/** React Flow 的视口动画使用毫秒参数，需在每次手势开始时读取系统与应用设置。 */
+export function canvasDuration(kind: 'micro' | 'panel' = 'panel'): number {
+  if (prefersReducedMotion()) return 0
+  return kind === 'micro' ? 140 : 220
+}
 
 type Flow = ReactFlowInstance<Node, Edge>
 type FitOptions = Omit<NonNullable<Parameters<Flow['fitView']>[0]>, 'padding'>

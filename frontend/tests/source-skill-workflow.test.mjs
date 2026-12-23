@@ -193,7 +193,8 @@ test('画布源文件：只能拖动、不连线、不删除、不进删除快�
 test('状态机：进入与刷新只 GET；confirm 后再开始下一步；运行中轮询；取消等服务确认', () => {
   const code = src('features/workflow/hooks/useSourceSkillWorkflow.ts')
   const effect = code.slice(code.indexOf('/* 进入 / 切项目'), code.indexOf('/* 运行中轮询'))
-  assert.match(effect, /void refresh\(\)/)
+  assert.match(effect, /void read\(\)/)
+  assert.match(code, /const read = useCallback[\s\S]*?return readClient\(\)\.get\(projectId\)/)
   assert.doesNotMatch(effect, /\.(run|confirm)\(/, '进入 / 刷新不能发 run')
   const poll = code.slice(code.indexOf('/* 运行中轮询'), code.indexOf('const reconcile = useCallback'))
   assert.ok(!poll.includes('useCallback'), '切段应止于轮询 effect')
@@ -202,7 +203,7 @@ test('状态机：进入与刷新只 GET；confirm 后再开始下一步；运�
   assert.match(code, /shareInFlight\(requestId/)
   assert.match(code, /isDefiniteRejection/)
   assert.match(code, /reconcile\(\(value\) => value\.steps\.some/, '丢回执按原身份接回')
-  const cancel = code.slice(code.indexOf('const cancelRunning'), code.indexOf('/* 意见草稿'))
+  const cancel = code.slice(code.indexOf('const cancelRunning'), code.indexOf('const addReferences'))
   assert.match(cancel, /cancelCreationJob\(projectId, requestId\)/)
   assert.match(cancel, /STOPPED\.includes/, '等服务确认后才说已停止')
   assert.match(code, /httpStatus === 409/, '409明确提示刷新')

@@ -27,7 +27,7 @@
   line-height: 1;
   white-space: nowrap;
   box-shadow: none;
-  transition: background-color 150ms var(--eo), border-color 150ms var(--eo), color 150ms var(--eo), transform 150ms var(--eo), box-shadow 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), border-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease), transform var(--fm-dur-micro) var(--fm-ease), box-shadow var(--fm-dur-micro) var(--fm-ease);
 }
 
 .wfl .wf-secondary:hover:not(:disabled),
@@ -96,7 +96,7 @@
   border-radius: var(--r-ctl);
   background: transparent;
   color: var(--tx2);
-  transition: background-color 150ms var(--eo), color 150ms var(--eo), transform 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease), transform var(--fm-dur-micro) var(--fm-ease);
 }
 
 .wfl .wf-icon:hover:not(:disabled),
@@ -157,7 +157,7 @@
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 150ms var(--eo), color 150ms var(--eo), box-shadow 150ms var(--eo);
+  transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease), box-shadow var(--fm-dur-micro) var(--fm-ease);
 }
 
 .wfl .wf-view-tabs button:hover:not([aria-pressed='true']) {
@@ -189,7 +189,7 @@
   background: var(--panel2);
   color: var(--tx);
   font-size: 12.5px;
-  transition: border-color 150ms var(--eo), background-color 150ms var(--eo);
+  transition: border-color var(--fm-dur-micro) var(--fm-ease), background-color var(--fm-dur-micro) var(--fm-ease);
 }
 
 .wfl .wf-new-name input:focus {

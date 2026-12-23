@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
@@ -29,9 +30,9 @@ function failureFrom(skillPath: string, err: unknown): GenerationFailure {
     const problems = Array.isArray(raw)
       ? raw.map((p) => (typeof p === 'string' ? { field: '', message: p } : { field: String((p as { field?: unknown }).field ?? ''), message: String((p as { message?: unknown }).message ?? '') }))
       : []
-    return { skillPath, message: err.message || '生成失败', problems }
+    return { skillPath, message: errorMessage(err, '生成失败'), problems }
   }
-  return { skillPath, message: err instanceof Error ? err.message : '生成失败', problems: [] }
+  return { skillPath, message: errorMessage(err, '生成失败'), problems: [] }
 }
 
 /**
@@ -77,7 +78,7 @@ export function useMappingGeneration(packageId: string | null, handlers: {
     } else if (job.status === 'cancelled') {
       latest.current.onCancelled(job.skillPath)
     } else {
-      setFailure({ skillPath: job.skillPath, message: job.error?.message || '生成失败', problems: job.error?.problems ?? [] })
+      setFailure({ skillPath: job.skillPath, message: job.error?.message?.trim() || '生成失败', problems: job.error?.problems ?? [] })
     }
   }, [])
 

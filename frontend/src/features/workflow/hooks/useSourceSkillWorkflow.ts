@@ -12,7 +12,8 @@
  *    GET 失败一律不当成已取消。
  * 7. 确认：先 `confirm` 拿到回执，再对已就绪的下一步发一次（唯一 requestId 的）`run`。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { errorMessage } from '@/shared/lib/errorMessage'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
 import { cancelCreationJob, CANCELLED_REPLY } from '@/features/creation/services/creationClient'
@@ -87,9 +88,8 @@ function explain(error: unknown): string {
     if (error.httpStatus === 409) return '这些步骤已经变化（可能来自另一轮运行），你写的意见已保留。刷新后再继续。'
     if (error.httpStatus === 404) return '后端还没有这个项目的步骤记录。绑定项目并应用工作流后再继续。'
     if (error.code === 'network_error') return '连不上本机服务。恢复连接后刷新即可接回，不要重复点击。'
-    return error.message || '操作没有完成，请稍后再试。'
   }
-  return error instanceof Error ? error.message : '操作没有完成，请稍后再试。'
+  return errorMessage(error, '操作没有完成，请稍后再试。')
 }
 
 const isRunning = (value: SkillWorkflowState | null) =>
@@ -113,30 +113,68 @@ export function defaultInstruction(kind: SourceWorkflowActionKind, isFirst: bool
   return '按这一步的要求重做'
 }
 
+function readDraft(key: string): string {
+  try { return key ? sessionStorage.getItem(key) ?? '' : '' }
+  catch { return '' }
+}
+
 export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): SourceWorkflowApi {
   const { workflowId, skillId, projectId, integrationRevision, steps, ready } = input
   const [state, setState] = useState<SkillWorkflowState | null>(null)
-  const [loading, setLoading] = useState(false)
+  const scopeKey = JSON.stringify([projectId, workflowId, skillId, integrationRevision, ready])
+  const [scope, setScope] = useState(scopeKey)
+  const draftKey = projectId ? 'fengmotion:source-skill-draft:' + projectId + ':' + workflowId : ''
+  const [loading, setLoading] = useState(!!projectId && ready)
   const [busy, setBusy] = useState<SourceWorkflowBusy | null>(null)
   const [notice, setNotice] = useState<SourceWorkflowNotice | null>(null)
-  const [draft, setDraftState] = useState('')
+  const [draft, setDraftState] = useState(() => readDraft(draftKey))
+  const draftRef = useRef(draft)
   const [references, setReferences] = useState<AgentReference[]>([])
   const [fetchError, setFetchError] = useState('')
   const epoch = useRef(0)
-  const scopeKey = `${workflowId}|${projectId ?? ''}|${integrationRevision}`
-  const scopeRef = useRef(scopeKey)
   const stateRef = useRef<SkillWorkflowState | null>(null)
-  /* 点击闸门用 ref：同一帧里连点两次时 busy 的 React 状态还没刷新，只有 ref 能挡住 */
   const busyRef = useRef(false)
-  /* 轮询序号：迟到的旧 GET 不允许覆盖新结果 */
   const pollSeq = useRef(0)
 
-  /* 身份变了（切项目 / 切工作流 / 接入说明版本变了）：旧响应按 epoch 作废 */
-  if (scopeRef.current !== scopeKey) {
-    scopeRef.current = scopeKey
-    epoch.current += 1
+  // 身份变化时先隔离显示。React 会丢弃本次渲染，避免上一项目的意见和步骤闪现。
+  if (scope !== scopeKey) {
+    setScope(scopeKey)
+    setState(null)
+    setNotice(null)
+    setDraftState(readDraft(draftKey))
+    setReferences([])
+    setBusy(null)
+    setFetchError('')
+    setLoading(!!projectId && ready)
   }
-  stateRef.current = state
+  // 只在提交之后切换请求身份，渲染中断时不会提前作废仍在显示的项目。
+  useLayoutEffect(() => {
+    stateRef.current = null
+    busyRef.current = false
+    draftRef.current = readDraft(draftKey)
+    const generation = epoch.current
+    return () => { epoch.current = generation + 1 }
+  }, [scopeKey, draftKey])
+
+  // 提交期间可能继续输入，只有仍是提交时的那份意见才可清空。
+  const setDraft = useCallback((text: string) => {
+    draftRef.current = text
+    setDraftState(text)
+    if (!draftKey) return
+    try {
+      if (text) sessionStorage.setItem(draftKey, text)
+      else sessionStorage.removeItem(draftKey)
+    } catch { /* ignore */ }
+  }, [draftKey])
+  const clearSentDraft = useCallback(() => {
+    if (draftRef.current === draft) setDraft('')
+  }, [draft, setDraft])
+
+  const clearSentReferences = useCallback((sent?: AgentReference[]) => {
+    if (!sent?.length) return
+    const submitted = new Set(sent.map(item => item.id))
+    setReferences(current => current.filter(item => !submitted.has(item.id)))
+  }, [])
 
   const view = useMemo(
     () => buildSourceStepView({
@@ -146,56 +184,52 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       reason: !projectId ? 'no-project' : loading && !state ? 'loading' : null,
       error: fetchError,
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [steps, state, integrationRevision, projectId, workflowId, skillId, fetchError, loading],
   )
 
-  const live = (at: number) => at === epoch.current
+  const live = useCallback((at: number) => at === epoch.current, [])
 
-  const applyState = (value: SkillWorkflowState | null, at: number) => {
+  const applyState = useCallback((value: SkillWorkflowState | null, at: number) => {
     if (!live(at)) return
-    setState(value)
+    pollSeq.current++
     stateRef.current = value
-  }
+    setState(value)
+    setFetchError('')
+    setLoading(false)
+  }, [live])
 
-  const refresh = useCallback(async () => {
-    if (!projectId || !ready) return
+  const read = useCallback(() => {
+    if (!projectId || !ready) return Promise.resolve()
     const at = epoch.current
-    setLoading(true)
-    try {
-      const value = await readClient().get(projectId)
-      if (!live(at)) return
+    const seq = ++pollSeq.current
+    return readClient().get(projectId).then(value => {
+      if (!live(at) || seq !== pollSeq.current) return
       applyState(value, at)
-      setFetchError('')
-    } catch (error) {
-      if (!live(at)) return
+    }).catch((error: unknown) => {
+      if (!live(at) || seq !== pollSeq.current) return
       const status = (error as { httpStatus?: number }).httpStatus
-      /* 404 = 还没有记录：界面显「尚未开始」，不当成故障 */
       if (status === 404) applyState(null, at)
       else if (status === 409) setNotice({ kind: 'warn', text: explain(error) })
       else setFetchError(explain(error))
-    } finally {
-      if (live(at)) setLoading(false)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, ready])
+      setLoading(false)
+    })
+  }, [projectId, ready, live, applyState])
+
+  const refresh = useCallback(() => {
+    if (!projectId || !ready) return Promise.resolve()
+    setLoading(true)
+    return read()
+  }, [projectId, ready, read])
 
   /* 进入 / 切项目：只 GET。请求身份不删除（按 scope 隔离），旧响应由 epoch 丢弃。 */
   useEffect(() => {
-    setState(null)
-    stateRef.current = null
-    setFetchError('')
-    setNotice(null)
-    setDraftState('')
-    setReferences([])
-    if (projectId && ready) void refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflowId, projectId, integrationRevision, ready])
+    void read()
+  }, [scopeKey, read])
 
-  /* 运行中轮询直到终态：串行 setTimeout 链 + 序号，迟到的旧响应不覆盖新结果 */
+  /* 运行中轮询直到终态。手动刷新、确认和取消都有自己的读取，不并行轮询。 */
   const running = isRunning(state)
   useEffect(() => {
-    if (!projectId || !ready || !running) return
+    if (!projectId || !ready || !running || busy || loading) return
     const at = epoch.current
     let stopped = false
     let timer = 0
@@ -206,13 +240,14 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
         const value = await readClient().get(projectId)
         if (stopped || !live(at) || seq !== pollSeq.current) return
         applyState(value, at)
-      } catch { /* 读不到就等下一轮，不当成终态 */ }
+      } catch (error) {
+        if (!stopped && live(at) && seq === pollSeq.current) setFetchError(explain(error))
+      }
       if (!stopped && live(at)) timer = window.setTimeout(() => { void tick() }, POLL_MS)
     }
     timer = window.setTimeout(() => { void tick() }, POLL_MS)
     return () => { stopped = true; window.clearTimeout(timer) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, ready, running, state])
+  }, [projectId, ready, running, busy, loading, live, applyState])
 
   /**
    * 丢回执兜底：按同一身份去 GET，**不重发**。
@@ -237,8 +272,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       if (!live(at)) return null
     }
     return null
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, workflowId])
+  }, [projectId, workflowId, applyState, live])
 
 
   /**
@@ -267,7 +301,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     if (!value) throw new Error('运行回执为空') // 空体不是成功：交给外层按「结果未知」接回
     applyState(value, at)
     return value
-  }, [projectId, workflowId])
+  }, [projectId, workflowId, applyState, live])
 
   /**
    * run 类动作的公共路径：校验 → 取/建身份 → 发送 → 成功移除 / 结果未知保留。
@@ -286,9 +320,10 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     if (existing) {
       try {
         const value = await submitRun(existing, at)
+        if (!live(at) || !value) return null
         discardSourceRequest(scope)
-        setDraftState('')
-        setReferences([])
+        if (existing.instruction.trim() === draft.trim()) clearSentDraft()
+        clearSentReferences(existing.references)
         return value
       } catch (error) {
         if (!live(at)) return null
@@ -300,6 +335,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
         }
         setNotice({ kind: 'info', text: '这一请求是否送达还没确认，正在按原请求接回。不要重复点击。' })
         const recovered = await reconcile((value) => value.steps.some((s) => s.id === stepId && s.requestId === existing.requestId))
+        if (!live(at)) return null
         if (recovered) discardSourceRequest(scope)
         else setNotice({ kind: 'error', text: '暂时读不到这一步的状态。请求已保留，稍后点刷新即可接回，不要重新开始。' })
         return null
@@ -318,9 +354,10 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     writeSourceRequest(record)
     try {
       const value = await submitRun(record, at)
+      if (!live(at) || !value) return null
       discardSourceRequest(scope)
-      setDraftState('')
-      setReferences([])
+      clearSentDraft()
+      clearSentReferences(record.references)
       return value
     } catch (error) {
       if (!live(at)) return null
@@ -332,14 +369,15 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       }
       setNotice({ kind: 'info', text: '这一请求是否送达还没确认，正在按原请求接回。不要重复点击。' })
       const recovered = await reconcile((value) => value.steps.some((s) => s.id === stepId && s.requestId === record.requestId))
+      if (!live(at)) return null
       if (recovered) discardSourceRequest(scope)
       else setNotice({ kind: 'error', text: '暂时读不到这一步的状态。请求已保留，稍后点刷新即可接回，不要重新开始。' })
       return null
     }
-  }, [integrationRevision, projectId, reconcile, refresh, submitRun, view.revision, workflowId])
+  }, [integrationRevision, projectId, reconcile, refresh, submitRun, view.revision, workflowId, live, draft, clearSentDraft, clearSentReferences])
 
   /** 确认记录：确认本身的身份 + 下一步要怎么开的完整 payload（连点 / 丢回执重发都按这一份） */
-  const buildConfirmRecord = (step: SourceStepView): SourceRequestRecord => {
+  const buildConfirmRecord = useCallback((step: SourceStepView): SourceRequestRecord => {
     const engine = { ...readHarnessSelection() }
     const plan = planAfterConfirm({
       steps: view.steps,
@@ -356,7 +394,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       next: plan ? { ...plan, requestId: newRequestId(), engine } : undefined,
       createdAt: new Date().toISOString(),
     }
-  }
+  }, [view, draft, projectId, workflowId, integrationRevision])
 
   const act = useCallback(async (
     kind: SourceWorkflowActionKind,
@@ -366,7 +404,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
   ) => {
     if (!projectId || !ready || busyRef.current) return
     /* 读取还没回来 / 没有记录（404 属项目未绑定或不可用）：revision 还是 0，绝不能拿它发 expectedRevision */
-    if (loading || !view.connected) {
+    if (loading || !view.connected || view.error) {
       setNotice({ kind: 'warn', text: loading ? '正在读取步骤状态，稍后再开始。' : view.error || '还没有这个项目的步骤记录：先绑定项目并应用工作流。' })
       return
     }
@@ -397,6 +435,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       return
     }
     busyRef.current = true
+    pollSeq.current++
     const at = epoch.current
     setBusy({ kind, stepId })
     setNotice(null)
@@ -451,6 +490,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
           }
           setNotice({ kind: 'info', text: '跳过是否送达还没确定，正在读取最新状态。' })
           const recovered = await reconcile((value) => stepState(value, stepId) === 'completed' && value.revision !== expectedRevision)
+          if (!live(at)) return
           if (recovered) {
             applyState(recovered, at)
             discardSourceRequest(skipScope)
@@ -498,6 +538,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
         setNotice({ kind: 'info', text: '确认是否送达还没确定，正在读取最新状态。' })
         /* confirm 匹配只认「完成且 revision 前进」，绝不拿步骤的 run requestId 冒充 */
         const recovered = await reconcile((value) => stepState(value, stepId) === 'completed' && value.revision !== expectedRevision)
+        if (!live(at)) return
         if (recovered) { confirmed = recovered; applyState(recovered, at) }
         else {
           setNotice({ kind: 'error', text: '暂时读不到确认结果。记录已保留（含下一步要怎么开），刷新后再继续，不会重复确认。' })
@@ -531,9 +572,10 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       writeSourceRequest(nextRecord)
       discardSourceRequest(confirmScope)
       try {
-        await submitRun(nextRecord, at)
+        const started = await submitRun(nextRecord, at)
+        if (!live(at) || !started) return
         discardSourceRequest(nextScope)
-        setDraftState('')
+        clearSentDraft()
         setNotice({ kind: 'info', text: '已确认上一步，下一步已开始。' })
       } catch (error) {
         if (!live(at)) return
@@ -545,22 +587,24 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
         }
         setNotice({ kind: 'info', text: '已确认这一步；下一步是否送达还没确定，正在按原请求接回。' })
         const recoveredNext = await reconcile((value) => value.steps.some((s) => s.id === nextRecord.stepId && s.requestId === nextRecord.requestId))
+        if (!live(at)) return
         if (recoveredNext) discardSourceRequest(nextScope)
         else setNotice({ kind: 'error', text: '暂时读不到下一步的状态。记录已保留，刷新后按原请求接回，不会重复开始。' })
       }
     } finally {
-      busyRef.current = false
-      if (live(at)) setBusy(null)
+      if (live(at)) { busyRef.current = false; setBusy(null) }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, integrationRevision, projectId, ready, loading, reconcile, references, refresh, runAction, skillId, steps, submitRun, view, workflowId])
+  }, [integrationRevision, projectId, ready, loading, reconcile, references, refresh, runAction, submitRun, view, workflowId,
+    live, applyState, buildConfirmRecord, clearSentDraft])
 
   /** 取消：先确认后端接受，再等读到不再是 running 才说「已停止」。 */
   const cancelRunning = useCallback(async () => {
     const requestId = stateRef.current?.activeRequestId ?? stateRef.current?.steps.find((step) => step.status === 'running')?.requestId
     if (!projectId || !requestId || busyRef.current) return
     busyRef.current = true
+    pollSeq.current++
     const at = epoch.current
+    setLoading(false)
     setBusy({ kind: 'cancel' })
     setNotice({ kind: 'info', text: '正在请求停止…' })
     try {
@@ -595,29 +639,9 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       if (!live(at)) return
       setNotice({ kind: 'error', text: `没能请求停止：${explain(error)}` })
     } finally {
-      busyRef.current = false
-      if (live(at)) setBusy(null)
+      if (live(at)) { busyRef.current = false; setBusy(null) }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId])
-
-  /* 意见草稿：按「项目+工作流」存 sessionStorage，刷新后恢复；切步骤时保留（下一步常要用同一句约束） */
-  const draftKey = projectId ? `fengmotion:source-skill-draft:${projectId}:${workflowId}` : ''
-  useEffect(() => {
-    if (!draftKey) return
-    try {
-      const saved = sessionStorage.getItem(draftKey)
-      if (saved) setDraftState(saved)
-    } catch { /* ignore */ }
-  }, [draftKey])
-  const setDraft = useCallback((text: string) => {
-    setDraftState(text)
-    if (!draftKey) return
-    try {
-      if (text) sessionStorage.setItem(draftKey, text)
-      else sessionStorage.removeItem(draftKey)
-    } catch { /* ignore */ }
-  }, [draftKey])
+  }, [projectId, live, applyState])
 
   const addReferences = useCallback((items: AgentReference[]) => {
     if (!items.length) return

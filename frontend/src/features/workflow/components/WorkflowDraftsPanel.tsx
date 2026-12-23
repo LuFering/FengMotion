@@ -1,5 +1,7 @@
+import { navigateTabs } from './tabNavigation'
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
@@ -39,7 +41,7 @@ const INITIAL_SLOT: DraftSlotState = {
   summary: null,
   detail: null,
   draftText: '',
-  loading: false,
+  loading: true,
   saving: false,
   error: '',
   conflict: false,
@@ -54,15 +56,23 @@ function isConflictError(err: unknown): boolean {
   return false
 }
 
-export function WorkflowDraftsPanel(props: {
+interface WorkflowDraftsProps {
   open: boolean
   onClose: () => void
   projectId: string | null
   legacyDrafts?: WorkflowLegacyDrafts
   onClearLegacyDraft: (key: keyof WorkflowLegacyDrafts) => void
-}) {
-  const { open, onClose, projectId, legacyDrafts, onClearLegacyDraft } = props
-  const [active, setActive] = useState<WorkflowDraftName>('lookdev-brief')
+}
+
+export function WorkflowDraftsPanel(props: WorkflowDraftsProps) {
+  if (!props.open) return null
+  return <ProjectDrafts key={props.projectId} {...props} />
+}
+
+function ProjectDrafts({ onClose, projectId, legacyDrafts, onClearLegacyDraft }: WorkflowDraftsProps) {
+  const [active, setActive] = useState<WorkflowDraftName>(() =>
+    !legacyDrafts?.lookdev?.trim() && legacyDrafts?.filmplan?.trim() ? 'film-plan' : 'lookdev-brief',
+  )
   const [slots, setSlots] = useState<Record<WorkflowDraftName, DraftSlotState>>({
     'lookdev-brief': { ...INITIAL_SLOT },
     'film-plan': { ...INITIAL_SLOT },
@@ -71,70 +81,81 @@ export function WorkflowDraftsPanel(props: {
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const refreshAll = useCallback(async (preserveEdits = false) => {
-    if (!projectId) return
+  const [request, setRequest] = useState({ preserveEdits: false })
+  const panel = useRef<HTMLDivElement>(null)
+  const refreshAll = useCallback((preserveEdits = false) => {
+    setNotice('')
     setLoadError('')
-    setSlots((prev) => ({
+    setSlots(prev => ({
       'lookdev-brief': { ...prev['lookdev-brief'], loading: true, error: '' },
       'film-plan': { ...prev['film-plan'], loading: true, error: '' },
     }))
-    try {
-      const api = studioHttpApi().workflowContext
-      const [summaries, state, lookdev, filmPlan] = await Promise.all([
-        api.listDrafts(projectId),
-        api.state(projectId).catch(() => null),
-        api.getDraft(projectId, 'lookdev-brief'),
-        api.getDraft(projectId, 'film-plan'),
-      ])
-      if (state) setCtxState(state)
-      const byName = new Map(summaries.map((s) => [s.name, s]))
-      setSlots((prev) => ({
-        'lookdev-brief': {
-          summary: byName.get('lookdev-brief') ?? null,
-          detail: lookdev,
-          draftText: preserveEdits ? prev['lookdev-brief'].draftText : (lookdev.content ?? ''),
-          loading: false,
-          saving: false,
-          error: '',
-          conflict: false,
-        },
-        'film-plan': {
-          summary: byName.get('film-plan') ?? null,
-          detail: filmPlan,
-          draftText: preserveEdits ? prev['film-plan'].draftText : (filmPlan.content ?? ''),
-          loading: false,
-          saving: false,
-          error: '',
-          conflict: false,
-        },
-      }))
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : '读取项目工作稿失败')
-      setSlots((prev) => ({
-        'lookdev-brief': { ...prev['lookdev-brief'], loading: false },
-        'film-plan': { ...prev['film-plan'], loading: false },
-      }))
-    }
-  }, [projectId])
+    setRequest({ preserveEdits })
+  }, [])
 
   useEffect(() => {
-    if (!open || !projectId) return
-    setNotice('')
-    void refreshAll(false)
-  }, [open, projectId, refreshAll])
+    const origin = document.querySelector<HTMLButtonElement>('.wfe-more-trigger')
+    const frame = requestAnimationFrame(() => panel.current?.querySelector<HTMLButtonElement>('[aria-label="关闭工作稿面板"]')?.focus())
+    return () => { cancelAnimationFrame(frame); if (origin?.isConnected) origin.focus() }
+  }, [])
 
-  // 若打开面板时当前 tab 没有旧草稿而另一份有，自动定位到待处理的草稿
   useEffect(() => {
-    if (!open) return
-    if (!legacyDrafts?.lookdev?.trim() && legacyDrafts?.filmplan?.trim()) {
-      setActive('film-plan')
-    } else if (legacyDrafts?.lookdev?.trim()) {
-      setActive('lookdev-brief')
+    if (!projectId) return
+    const { preserveEdits } = request
+    let alive = true
+    const load = async () => {
+      try {
+        const api = studioHttpApi().workflowContext
+        const [summaries, state, lookdev, filmPlan] = await Promise.all([
+          api.listDrafts(projectId),
+          api.state(projectId).catch(() => null),
+          api.getDraft(projectId, 'lookdev-brief'),
+          api.getDraft(projectId, 'film-plan'),
+        ])
+        if (!alive) return
+        setCtxState(state)
+        const byName = new Map(summaries.map((s) => [s.name, s]))
+        setSlots((prev) => ({
+          'lookdev-brief': {
+            summary: byName.get('lookdev-brief') ?? null,
+            detail: lookdev,
+            draftText: preserveEdits ? prev['lookdev-brief'].draftText : (lookdev.content ?? ''),
+            loading: false,
+            saving: false,
+            error: '',
+            conflict: false,
+          },
+          'film-plan': {
+            summary: byName.get('film-plan') ?? null,
+            detail: filmPlan,
+            draftText: preserveEdits ? prev['film-plan'].draftText : (filmPlan.content ?? ''),
+            loading: false,
+            saving: false,
+            error: '',
+            conflict: false,
+          },
+        }))
+      } catch (err) {
+        if (!alive) return
+        setLoadError(errorMessage(err, '请检查本机服务后重试。'))
+        setSlots((prev) => ({
+          'lookdev-brief': { ...prev['lookdev-brief'], loading: false },
+          'film-plan': { ...prev['film-plan'], loading: false },
+        }))
+      }
     }
-  }, [open, legacyDrafts?.lookdev, legacyDrafts?.filmplan])
+    void load()
+    return () => { alive = false }
+  }, [projectId, request])
 
-  if (!open) return null
-
+  const [confirmClose, setConfirmClose] = useState(false)
+  const savingAny = Object.values(slots).some(item => item.saving)
+  const dirtyAny = Object.values(slots).some(item => item.draftText !== (item.detail?.content ?? ''))
+  const requestClose = () => {
+    if (savingAny) return
+    if (dirtyAny) setConfirmClose(true)
+    else onClose()
+  }
   const meta = DRAFT_META[active]
   const slot = slots[active]
   const serverContent = slot.detail?.content ?? ''
@@ -176,7 +197,7 @@ export function WorkflowDraftsPanel(props: {
       setNotice(`已保存 ${DRAFT_META[name].filename}`)
     } catch (err) {
       const conflict = isConflictError(err)
-      const msg = err instanceof Error ? err.message : '保存工作稿失败'
+      const msg = errorMessage(err, '保存工作稿失败')
       setSlots((prev) => ({
         ...prev,
         [name]: {
@@ -192,25 +213,44 @@ export function WorkflowDraftsPanel(props: {
   }
 
   return (
-    <div className="wfe-drafts-overlay" role="dialog" aria-modal="true" aria-label="项目工作稿">
+    <div className="wfe-drafts-overlay" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label="项目工作稿"
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          if (confirmClose) setConfirmClose(false)
+          else requestClose()
+        }
+        if (event.key === 'Tab') {
+          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:enabled:not([tabindex="-1"]), textarea:enabled, summary'))
+          const index = buttons.indexOf(document.activeElement as HTMLElement)
+          if (index < 0 || (event.shiftKey ? index === 0 : index === buttons.length - 1)) {
+            event.preventDefault()
+            buttons.at(event.shiftKey ? -1 : 0)?.focus()
+          }
+        }
+      }}>
       <div className="wfe-drafts-panel">
         <header className="wfe-drafts-head">
           <div>
-            <b>项目工作稿（落盘文件）</b>
-            <span>lookdev-brief.md · film-plan.md，由 Agent 在制作阶段读取，不占用画布连线</span>
+            <b>项目工作稿</b>
+            <span>制作时会读取已保存的工作稿。</span>
           </div>
           <div className="wfe-drafts-head-actions">
             {projectId && (
-              <button type="button" className="wfe-btn sm" disabled={slot.loading || slot.saving} onClick={() => void refreshAll(false)}>
+              <button type="button" className="wfe-btn sm" disabled={slot.loading || savingAny || dirtyAny} onClick={() => refreshAll(false)}>
                 刷新
               </button>
             )}
-            <button type="button" className="wfe-iconbtn" aria-label="关闭工作稿面板" onClick={onClose}>
+            <button type="button" className="wfe-iconbtn" aria-label="关闭工作稿面板" disabled={savingAny} onClick={requestClose}>
               <UiIcon icon={SemIcons.close} size="md" />
             </button>
           </div>
         </header>
 
+        {confirmClose && dirtyAny && <NoticeBanner tone="warn" title="工作稿还有未保存的修改"
+          action={{ label: '继续编辑', onClick: () => setConfirmClose(false) }}
+          secondary={{ label: '放弃修改并关闭', onClick: onClose, disabled: savingAny }} />}
         {ctxState?.originalIntegrity === 'suspect' && (
           <NoticeBanner tone="warn" title="原始需求（prompt.original.md）完整性存疑"
             body={ctxState.originalIntegrityReasons?.length ? ctxState.originalIntegrityReasons.join('；') : '检测到原文存在重复段落或混入了工作稿模板标题。系统只做报告，不会自动改写原文。'} />
@@ -233,7 +273,7 @@ export function WorkflowDraftsPanel(props: {
           </div>
         ) : (
           <>
-            <div className="wfe-drafts-tabs" role="tablist" aria-label="工作稿文件">
+            <div className="wfe-drafts-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="工作稿文件">
               {(['lookdev-brief', 'film-plan'] as WorkflowDraftName[]).map((name) => {
                 const m = DRAFT_META[name]
                 const hasLeg = Boolean(legacyDrafts?.[m.legacyKey]?.trim())
@@ -244,6 +284,7 @@ export function WorkflowDraftsPanel(props: {
                     type="button"
                     role="tab"
                     aria-selected={active === name}
+                    tabIndex={active === name ? 0 : -1}
                     data-on={active === name ? '' : undefined}
                     onClick={() => { setActive(name); setNotice('') }}
                   >
@@ -260,7 +301,8 @@ export function WorkflowDraftsPanel(props: {
               })}
             </div>
 
-            {loadError && <NoticeBanner tone="error" title="工作稿读取失败" body={loadError} />}
+            {loadError && <NoticeBanner tone="error" title="工作稿读取失败" body={loadError}
+              action={{ label: '重新读取', disabled: savingAny, onClick: () => refreshAll(dirtyAny) }} />}
             {notice && <NoticeBanner tone="info" title={notice} />}
 
             {legacyText && (
@@ -272,7 +314,7 @@ export function WorkflowDraftsPanel(props: {
                       <button
                         type="button"
                         className="wfe-btn sm is-primary"
-                        disabled={slot.loading || slot.saving}
+                        disabled={slot.loading || slot.saving || !!loadError}
                         onClick={() => void saveContent(active, legacyText, meta.legacyKey)}
                       >
                         一键写入
@@ -281,7 +323,7 @@ export function WorkflowDraftsPanel(props: {
                       <button
                         type="button"
                         className="wfe-btn sm is-primary"
-                        disabled={slot.loading || slot.saving}
+                        disabled={slot.loading || slot.saving || !!loadError}
                         onClick={() => {
                           const merged = serverContent.trimEnd()
                             ? `${serverContent.trimEnd()}\n\n${legacyText}`
@@ -331,13 +373,14 @@ export function WorkflowDraftsPanel(props: {
 
             <div className="wfe-drafts-editor">
               <div className="wfe-drafts-meta">
-                <span>状态：{!currentDraft?.exists ? '尚未创建' : currentDraft.template === true ? '模板原样' : currentDraft.template === null ? '已有文件（未比对模板）' : '已有内容'}</span>
-                {slot.detail?.sha256 && <span className="num">sha256: {slot.detail.sha256.slice(0, 12)}</span>}
+                <span>状态：{slot.loading ? '正在读取…' : loadError ? '无法确认' : !currentDraft?.exists ? '尚未创建' : currentDraft.template === true ? '模板原样' : currentDraft.template === null ? '已有文件（未比对模板）' : '已有内容'}</span>
+                {slot.detail?.sha256 && <details className="wfe-drafts-hash"><summary>文件校验值</summary><code>{slot.detail.sha256}</code></details>}
                 {(slot.detail?.updatedAt ?? slot.summary?.updatedAt) && <span>更新于 {new Date((slot.detail?.updatedAt ?? slot.summary?.updatedAt)!).toLocaleString('zh-CN')}</span>}
               </div>
               <textarea
+                aria-label={meta.title}
                 rows={14}
-                disabled={slot.loading || slot.saving}
+                disabled={slot.loading || slot.saving || !!loadError}
                 value={slot.draftText}
                 onChange={(e) => {
                   const val = e.target.value
@@ -346,11 +389,11 @@ export function WorkflowDraftsPanel(props: {
                 placeholder={meta.placeholder}
               />
               <div className="wfe-drafts-foot">
-                <span className="wfe-hint">{isDirty ? '有未保存更改' : '已与项目文件同步'}</span>
+                <span className="wfe-hint">{slot.loading ? '正在读取…' : isDirty ? '有未保存更改' : loadError ? '工作稿未同步' : '已与项目文件同步'}</span>
                 <button
                   type="button"
                   className="wfe-btn is-primary"
-                  disabled={slot.loading || slot.saving || !isDirty}
+                  disabled={slot.loading || slot.saving || !!loadError || !isDirty}
                   onClick={() => void saveContent(active, slot.draftText)}
                 >
                   {slot.saving ? '保存中…' : `保存 ${meta.filename}`}

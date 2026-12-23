@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { useCallback, useEffect, useState } from 'react'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { ProjectSummary as ApiProject } from '@/api/contracts'
@@ -94,6 +95,7 @@ export class ProjectListStore {
       let cursor: string | undefined
       do {
         const page = await this.deps.list(cursor)
+        if (gen !== this.refreshGen) return
         if (page.nextCursor && seen.has(page.nextCursor)) throw new Error('项目分页游标重复')
         items.push(...page.items)
         if (page.nextCursor) seen.add(page.nextCursor)
@@ -109,7 +111,7 @@ export class ProjectListStore {
     } catch (cause) {
       // 过期的失败同样作废：不能让旧请求的错误盖掉新请求的成功。
       if (gen !== this.refreshGen) return
-      this.commit({ error: cause instanceof Error ? cause.message : '无法加载项目', loading: false })
+      this.commit({ error: errorMessage(cause, '暂时读不到项目，请稍后重试。'), loading: false })
     }
   }
 

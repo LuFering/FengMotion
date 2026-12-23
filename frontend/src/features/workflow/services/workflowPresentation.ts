@@ -29,3 +29,28 @@ export function workflowProjectLabel(projectId: string | null, projects: Array<{
   if (project) return project.name
   return loading ? '正在读取关联项目…' : failed ? '关联项目读取失败' : '关联项目不在当前列表'
 }
+
+export function displayWorkflowName(name: string): string {
+  return name.trim() || '未命名工作流'
+}
+
+/**
+ * 删除工作流的确认文案：绑定项目或来源技能步骤流程时，必须明确说明删除后会解除哪些关联，
+ * 而不是只给一句通用删除提示（#23）。
+ */
+export function workflowDeleteWarning(
+  workflow: Pick<WorkflowDef, 'name' | 'projectId' | 'sourceSkillId' | 'sourceGraphMode'>,
+  projectLabel: string,
+): string {
+  const name = displayWorkflowName(workflow.name)
+  const isSkill = workflow.sourceGraphMode === 'steps-v1' || !!workflow.sourceSkillId
+  if (workflow.projectId) {
+    const project = projectLabel.trim() || workflow.projectId
+    const impact = isSkill
+      ? `该工作流已关联项目「${project}」并绑定来源技能步骤流程，删除后将解除项目关联与技能工作流绑定。`
+      : `该工作流已关联项目「${project}」，删除后将解除项目关联。`
+    return `删除「${name}」？${impact}此操作不可撤销。`
+  }
+  if (isSkill) return `删除「${name}」？该工作流绑定了来源技能步骤流程，删除后将解除技能工作流绑定。此操作不可撤销。`
+  return `删除「${name}」？此操作不可撤销。`
+}

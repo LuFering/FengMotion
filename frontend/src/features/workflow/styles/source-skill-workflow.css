@@ -60,7 +60,7 @@
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 150ms var(--eo), background-color 150ms var(--eo), color 150ms var(--eo);
+  transition: border-color var(--fm-dur-micro) var(--fm-ease), background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
 }
 .ssw-project-pill:hover,
 .wfe-project-pill:hover {
@@ -144,7 +144,7 @@
   height: 100%;
   border-radius: inherit;
   background: var(--acc);
-  transition: width 220ms var(--eo);
+  transition: width var(--fm-dur-panel) var(--fm-ease);
 }
 .ssw-cap-bar > i[data-done] { background: var(--ok); }
 

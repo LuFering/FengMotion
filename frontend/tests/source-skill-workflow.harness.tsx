@@ -9,7 +9,7 @@
  * - `__hook`：同一份真实 hook 的返回值（act / cancelRunning / view / notice…）
  * - `__setProject(id)`：整体切项目（重新挂载）
  */
-import { useState } from 'react'
+import { useState, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@/index.css'
 import '@/features/workflow/styles/workflow-editor.css'
@@ -32,6 +32,11 @@ interface Scenario {
     runDelayMs?: number
     confirmDelayMs?: number
     getFailures?: number
+    getStatus?: number
+    holdNextRead?: boolean
+    holdNextRun?: boolean
+    releaseRead?: () => void
+    releaseRun?: () => void
     cancelReturns?: 'ok' | 'error'
   }
 }
@@ -120,10 +125,20 @@ function installFetch() {
         behavior.getFailures -= 1
         throw new TypeError('Failed to fetch')
       }
-      return json(current())
+      const snapshot = current()
+      if (behavior.holdNextRead) {
+        behavior.holdNextRead = false
+        await new Promise<void>((resolve) => { behavior.releaseRead = resolve })
+      }
+      if (behavior.getStatus) return json({ message: '   ' }, behavior.getStatus)
+      return json(snapshot)
     }
     if (path.endsWith('/skill-workflow/run')) {
       const at = current()
+      if (behavior.holdNextRun) {
+        behavior.holdNextRun = false
+        await new Promise<void>((resolve) => { behavior.releaseRun = resolve })
+      }
       if (behavior.runDelayMs) await sleep(behavior.runDelayMs)
       if (body.requestId === at.activeRequestId) return json(at) // 同身份重发：回执
       const next: Ledger = {
@@ -134,7 +149,8 @@ function installFetch() {
       }
       const drop = behavior.dropRunReceipt ?? 0
       behavior.dropRunReceipt = 0
-      scenario.ledger = next
+      if (asked === 'p2') scenario.other = next
+      else scenario.ledger = next
       if (drop > 0) throw new TypeError('Failed to fetch') // 请求已到服务，回执丢了
       return json(next)
     }
@@ -196,9 +212,13 @@ seedWorkflow()
 ;(window as unknown as { __ssw: Scenario }).__ssw = scenario
 
 const root = createRoot(document.getElementById('root')!)
-function App() {
+export function App() {
   const [projectId, setProjectId] = useState('p1')
-  ;(window as unknown as { __setProject: (id: string) => void }).__setProject = setProjectId
+  useLayoutEffect(() => {
+    const probe = window as unknown as { __setProject?: (id: string) => void }
+    probe.__setProject = setProjectId
+    return () => { delete probe.__setProject }
+  }, [])
   return (
     <div className="wfl" style={{ height: '100dvh' }}>
       <NavigationGuardProvider>

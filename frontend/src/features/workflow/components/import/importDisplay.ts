@@ -101,3 +101,14 @@ export const TARGET_NODE_LABEL: Record<string, string> = {
 }
 
 export const INPUT_KIND_LABEL: Record<string, string> = { asset: '素材', reference: '参考片', text: '文字' }
+
+export type View = { kind: 'import' } | { kind: 'package'; id: string } | { kind: 'preset'; id: string }
+
+/**
+ * 关闭面板会不会丢工作（#18）：生成预设草稿进行中，或停在「审阅预设草稿」步骤（草稿可能已改未保存）。
+ * 纯函数，便于单测；不读 DOM、不碰网络。active 预设已启用，审阅它不会丢东西，不算风险。
+ */
+export function importLeaveRisk(view: View, generating: boolean, presetDraft: boolean): boolean {
+  if (generating) return true
+  return view.kind === 'preset' && presetDraft
+}

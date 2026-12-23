@@ -91,3 +91,36 @@ export const RUN_STATUS_TXT: Record<string, string> = {
   awaiting_info: '等待补充',
   cancelled: '已取消',
 }
+
+/** 方向键微移选中的节点（与 React Flow 原生键盘步进一致：5px，Shift 20px）。 */
+export function nudgeSelectedNodes(nodes: FmNode[], key: string, shift = false): FmNode[] {
+  const step = shift ? 20 : 5
+  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
+  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
+  if (!dx && !dy) return nodes
+  let changed = false
+  const next = nodes.map((n) => {
+    if (!n.selected) return n
+    changed = true
+    return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+  })
+  return changed ? next : nodes
+}
+
+/** 折叠 / 展开一条泳道，并同步子节点显隐与泳道高度（纯函数，便于撤销与测试）。 */
+export function toggleLaneInNodes(nodes: FmNode[], laneId: string): FmNode[] {
+  const lane = nodes.find((n) => n.id === laneId)
+  if (!lane) return nodes
+  const collapsed = !lane.data.params.collapsed
+  return nodes.map((n) => {
+    if (n.id === laneId) {
+      return {
+        ...n,
+        data: { ...n.data, params: { ...n.data.params, collapsed } },
+        style: { ...n.style, height: collapsed ? 44 : 300 },
+      }
+    }
+    if (n.parentId === laneId) return { ...n, hidden: collapsed }
+    return n
+  })
+}

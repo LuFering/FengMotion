@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-let server, m, chronicle, React, renderToString
+let server, m, ProjectsHome, chronicle, React, renderToString
 before(async () => {
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
-  m = await server.ssrLoadModule('/src/features/project/ProjectsHome.tsx')
+  m = await server.ssrLoadModule('/src/features/project/model/projectList.ts')
+  ;({ ProjectsHome } = await server.ssrLoadModule('/src/features/project/ProjectsHome.tsx'))
   chronicle = await server.ssrLoadModule('/src/features/project/model/studioChronicle.ts')
   React = await import('react')
   ;({ renderToString } = await import('react-dom/server'))
@@ -213,7 +214,7 @@ test('契约：CreationGate 同步互斥与失败提示保留，页头与空态�
   assert.match(tsx, /setFilter\('all'\)/)
 })
 
-const render = (props = {}) => renderToString(React.createElement(m.ProjectsHome, {
+const render = (props = {}) => renderToString(React.createElement(ProjectsHome, {
   projects: P, loading: false, error: null, onRefresh() {}, onCreate: async () => ({}), onOpen() {}, ...props,
 }))
 

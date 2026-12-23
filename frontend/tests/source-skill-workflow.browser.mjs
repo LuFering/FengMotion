@@ -5,57 +5,57 @@
  * 为什么不是单元测试：要验证的东西几乎全是「真实组件 + 真实 hook 在真实浏览器里的时序」——
  * 双击闸门、丢回执后不换身份、切项目时迟到响应、串行轮询、confirm→下一步。纯函数测不到。
  *
- * 做法：起一个临时 Vite（指定端口，不用开发服务），Chromium 打开
- * `tests/source-skill-workflow.harness.html`，里面挂载**真实**的 SourceSkillWorkflowEditor 与
- * useSourceSkillWorkflow；只把 `fetch` 换成桩，用来模拟后端台账并注入丢回执 / 延迟 / 失败。
- * 没有 Playwright 或端口被占用时，本文件直接跳过（只跳过，不假通过）。
+ * 通过 Vite 在内存中构建夹具，Playwright 仅加载拦截返回的页面和资源，不开启端口。
+ * 挂载真实 SourceSkillWorkflowEditor 与 useSourceSkillWorkflow，仅替换 fetch 模拟台账。
  */
 import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const PORT = 5197
-const URL_BASE = `http://127.0.0.1:${PORT}/tests/source-skill-workflow.harness.html`
-
+const origin = 'http://127.0.0.1:5197'
+const entry = 'tests/source-skill-workflow.harness.html'
+const URL_BASE = origin + '/' + entry
+const fixture = new Map()
 let browser
-let server
 let skipReason = ''
-let chromium
+try {
+  const { chromium } = createRequire(import.meta.url)('playwright')
+  browser = await chromium.launch({ headless: true })
+} catch (error) {
+  skipReason = '没有可用的 Playwright Chromium，跳过浏览器测试。' + String(error).slice(0, 120)
+}
 
 before(async () => {
-  try {
-    ({ chromium } = await import('playwright'))
-  } catch {
-    skipReason = '没有安装 Playwright，跳过真实浏览器交错测试'
-    return
-  }
-  if (!existsSync(`${root}node_modules/playwright`)) {
-    skipReason = '没有安装 Playwright，跳过真实浏览器交错测试'
-    return
-  }
-  const { createServer } = await import('vite')
-  server = await createServer({ root, server: { port: PORT, strictPort: true, host: '127.0.0.1' }, logLevel: 'silent' })
-  await server.listen()
-  try {
-    browser = await chromium.launch({ headless: true })
-  } catch (error) {
-    skipReason = `Chromium 不可用：${error instanceof Error ? error.message.slice(0, 120) : String(error)}`
+  if (skipReason) return
+  const { build } = await import('vite')
+  const bundle = await build({
+    root,
+    publicDir: false,
+    logLevel: 'warn',
+    build: { write: false, rolldownOptions: { input: root + entry } },
+  })
+  for (const file of bundle.output) {
+    const contentType = file.type === 'chunk' ? 'text/javascript'
+      : file.fileName.endsWith('.css') ? 'text/css'
+        : file.fileName.endsWith('.html') ? 'text/html' : 'application/octet-stream'
+    fixture.set('/' + file.fileName, { contentType, body: file.type === 'chunk' ? file.code : Buffer.from(file.source) })
   }
 })
 
-after(async () => {
-  if (skipReason) console.error(`[ssw-browser] skipped: ${skipReason}`)
-  await browser?.close()
-  await server?.close()
-})
+after(async () => { await browser?.close() })
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** 打开一个干净的页面；ledger 由测试给出 */
 async function open(opts = {}) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    const file = url.origin === origin ? fixture.get(url.pathname) : null
+    return file ? route.fulfill(file) : route.abort()
+  })
   /* 先设好台账再挂载：GET 一回来就是本场景的状态 */
   if (opts.ledger) {
     await page.addInitScript((seed) => { localStorage.setItem('ssw-seed', JSON.stringify(seed)) }, opts.ledger)
@@ -68,7 +68,8 @@ async function open(opts = {}) {
   page.on('console', (message) => { if (message.type() === 'error') console.error('[page]', message.text().slice(0, 300)) })
   page.__errors = errors
   await page.goto(URL_BASE, { waitUntil: 'networkidle' })
-  await page.waitForFunction(() => !!window.__ssw && !!document.querySelector('.ssw-card'))
+  assert.deepEqual(errors, [])
+  await page.waitForFunction(() => !!window.__ssw && !!document.querySelector('.ssw-card'), null, { timeout: 3000 })
   await page.locator('.ssw-card').first().click()
   await sleep(200)
   await page.evaluate(() => { window.__ssw.log.length = 0 })
@@ -233,14 +234,115 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
       }))
     })
     /* p1 的 GET 故意慢：切走之后才回来 */
-    await page.evaluate(() => { window.__ssw.behavior.getDelay = (index) => (index % 2 === 0 ? 400 : 0) })
-    await hookCall(page, 'refresh')
+    await page.evaluate(() => { window.__ssw.behavior.holdNextRead = true })
+    const first = hookCall(page, 'refresh')
+    await page.waitForFunction(() => !!window.__ssw.behavior.releaseRead)
     await page.evaluate(() => window.__setProject('p2'))
-    await sleep(700)
+    await page.waitForFunction(() => window.__hook.view.identity?.projectId === 'p2')
+    await page.evaluate(() => window.__ssw.behavior.releaseRead())
+    await first
     const view = await hookView(page)
     assert.equal(view.identity?.projectId, 'p2', '显示的是新项目')
     const saved = await stored(page)
     assert.ok(saved['p2|wf1|2|s1|run'], '切项目不删除未确认的请求身份')
+    await page.close()
+  })
+
+  test('同一项目两次手动刷新，较早的读取晚到不能覆盖新版本', async () => {
+    const page = await open()
+    await page.evaluate(() => { window.__ssw.behavior.holdNextRead = true })
+    const first = hookCall(page, 'refresh')
+    await page.waitForFunction(() => !!window.__ssw.behavior.releaseRead)
+    await page.evaluate(() => { window.__ssw.ledger.revision = 11 })
+    await hookCall(page, 'refresh')
+    await page.waitForFunction(() => window.__hook.view.revision === 11)
+    await page.evaluate(() => window.__ssw.behavior.releaseRead())
+    await first
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal((await hookView(page)).revision, 11)
+    await page.close()
+  })
+
+  test('切项目后迟到的 run 不丢原请求身份、不清空新项目意见、不让新项目继续忙碌', async () => {
+    const page = await open()
+    await page.evaluate(() => {
+      window.__ssw.other = { ...window.__ssw.ledger, projectId: 'p2', revision: 9 }
+      window.__ssw.behavior.holdNextRun = true
+      sessionStorage.setItem('fengmotion:source-skill-draft:p2:wf1', '另一个项目的意见')
+    })
+    const first = hookCall(page, 'act', 'start', 's1', '一封寄往冬天的信')
+    await page.waitForFunction(() => !!window.__ssw.behavior.releaseRun)
+    await page.evaluate(() => window.__setProject('p2'))
+    await page.waitForFunction(() => window.__hook.view.identity?.projectId === 'p2')
+    await page.evaluate(() => window.__ssw.behavior.releaseRun())
+    await first
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.ok((await stored(page))['p1|wf1|2|s1|run'])
+    assert.equal(await page.evaluate(() => window.__hook.draft), '另一个项目的意见')
+    assert.equal(await page.evaluate(() => window.__hook.busy), null)
+    await page.close()
+  })
+
+  test('空文案失败后读取到 404，原错误清除且不会自动提交', async () => {
+    const page = await open()
+    await page.evaluate(() => { window.__ssw.behavior.getStatus = 503 })
+    await hookCall(page, 'refresh')
+    await page.waitForFunction(() => window.__hook.view.error !== null && !window.__hook.loading)
+    const failure = (await hookView(page)).error
+    assert.ok(failure?.trim())
+    await page.evaluate(() => { window.__ssw.behavior.getStatus = 404 })
+    await hookCall(page, 'refresh')
+    await page.waitForFunction(() => !window.__hook.loading && !window.__hook.view.connected)
+    assert.notEqual((await hookView(page)).error, failure)
+    assert.ok((await log(page)).every(item => item.method === 'GET'))
+    await page.close()
+  })
+
+  test('提交后的新意见与新增附件保留，原请求只能清理已发送的输入', async () => {
+    const page = await open()
+    await page.evaluate(() => {
+      window.__ssw.behavior.holdNextRun = true
+      window.__hook.setDraft('雨夜漫游')
+      window.__hook.addReferences([{ id: 'ref-1', role: 'context', label: '雨', kind: 'upload', fileId: 'f-1' }])
+    })
+    await page.waitForFunction(() => window.__hook.references.length === 1 && window.__hook.draft === '雨夜漫游')
+    const first = hookCall(page, 'act', 'start', 's1', '雨夜漫游')
+    await page.waitForFunction(() => !!window.__ssw.behavior.releaseRun)
+    await page.evaluate(() => {
+      window.__hook.setDraft('加一点镜头光晕')
+      window.__hook.addReferences([{ id: 'ref-2', role: 'context', label: '灯', kind: 'upload', fileId: 'f-2' }])
+      window.__ssw.behavior.releaseRun()
+    })
+    await first
+    await page.waitForFunction(() => !window.__hook.busy)
+    assert.equal(await page.evaluate(() => window.__hook.draft), '加一点镜头光晕')
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('fengmotion:source-skill-draft:p1:wf1')), '加一点镜头光晕')
+    assert.deepEqual(await page.evaluate(() => window.__hook.references.map(item => item.id)), ['ref-2'])
+    await page.close()
+  })
+
+  test('提交成功后清理已发送的会话草稿，刷新不会误恢复', async () => {
+    const page = await open()
+    await hookCall(page, 'setDraft', '四季轮转')
+    await page.waitForFunction(() => window.__hook.draft === '四季轮转')
+    await hookCall(page, 'act', 'start', 's1', '四季轮转')
+    await page.waitForFunction(() => !window.__hook.busy && !window.__hook.draft)
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('fengmotion:source-skill-draft:p1:wf1')), null)
+    await page.close()
+  })
+
+  test('修改工作流名称时按 Escape 取消，组合输入期间不会提交', async () => {
+    const page = await open()
+    const name = page.getByRole('textbox', { name: '工作流名称' })
+    const original = await name.inputValue()
+    await name.fill('未确认的名称')
+    await name.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    assert.equal(await name.evaluate(input => input === document.activeElement), true)
+    await name.press('Escape')
+    assert.equal(await name.inputValue(), original)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await name.inputValue(), original)
+    assert.ok((await log(page)).every(item => item.method === 'GET'))
     await page.close()
   })
 

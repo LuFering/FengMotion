@@ -1,3 +1,4 @@
+import { navigateTabs } from '../tabNavigation'
 import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { workflowService, type WfArtifact, type WorkflowRun } from '@/features/workflow/services/workflowService'
@@ -122,9 +123,9 @@ export function EditorRunDrawer({
             <pre>{JSON.stringify(lastRun.nodeIO, null, 2)}</pre>
           </details>
         )}
-        <div className="wfe-tabs sm" role="tablist" aria-label="日志视图">
+        <div className="wfe-tabs sm" role="tablist" onKeyDown={navigateTabs} aria-label="日志视图">
           {([['outputs', '节点'], ['events', '事件'], ['artifacts', '产物'], ['history', '历史']] as const).map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={drawerTab === id} data-on={drawerTab === id ? '' : undefined} onClick={() => setDrawerTab(id)}>
+            <button key={id} type="button" role="tab" aria-selected={drawerTab === id} tabIndex={drawerTab === id ? 0 : -1} data-on={drawerTab === id ? '' : undefined} onClick={() => setDrawerTab(id)}>
               {label}
             </button>
           ))}

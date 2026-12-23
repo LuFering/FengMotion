@@ -17,7 +17,7 @@ let server, assetActions, importPanel
 before(async () => {
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   assetActions = await server.ssrLoadModule('/src/features/assets/hooks/useAssetActions.ts')
-  importPanel = await server.ssrLoadModule('/src/features/workflow/components/import/GithubImportPanel.tsx')
+  importPanel = await server.ssrLoadModule('/src/features/workflow/components/import/importDisplay.ts')
 })
 after(async () => { await server?.close() })
 

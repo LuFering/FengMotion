@@ -17,9 +17,9 @@ let workflowMod, sourceEditorMod, editorMod, timelineMod, pendingMod
 
 before(async () => {
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
-  workflowMod = await server.ssrLoadModule('/src/features/workflow/Workflow.tsx')
-  sourceEditorMod = await server.ssrLoadModule('/src/features/workflow/components/SourceSkillWorkflowEditor.tsx')
-  editorMod = await server.ssrLoadModule('/src/features/workflow/WorkflowEditor.tsx')
+  workflowMod = await server.ssrLoadModule('/src/features/workflow/services/workflowPresentation.ts')
+  sourceEditorMod = await server.ssrLoadModule('/src/features/workflow/model/sourceStepPresentation.ts')
+  editorMod = await server.ssrLoadModule('/src/features/workflow/model/editorNodes.ts')
   timelineMod = await server.ssrLoadModule('/src/features/workbench/components/WorkbenchTimeline.tsx')
   pendingMod = await server.ssrLoadModule('/src/features/assets/model/pendingDelivery.ts')
 })
@@ -156,7 +156,8 @@ test('#20/#21 源码契约：方向键先 markDirty 再移动，泳道折叠注�
     '方向键微移先记撤销点',
   )
   assert.match(code, /markDirty\(\)\s+setNodes\(\(prev\) => toggleLaneInNodes\(prev, laneId\)\)/, '折叠前记录撤销点')
-  assert.match(code, /onToggleLane: laneHandler\(n\.id\)/)
+  assert.match(code, /onToggleLane: toggleLane/)
+  assert.match(src('features/workflow/hooks/editor/useDisplayedGraph.ts'), /onToggleLane: \(\) => onToggleLane\(n\.id\)/)
   assert.match(code, /latestSnapshotRef\.current = snapshot/)
   assert.match(code, /workflowEditSignature\(current\) !== workflowEditSignature\(applied\)/)
   assert.match(code, /runStarting/)

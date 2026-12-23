@@ -1,5 +1,6 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import type * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { documentsStatus, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 import { workflowService, startDemoRun, startSingleNodeRun, type DemoRunHandle, type WorkflowRun, type WfArtifact, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import { activeWorkflowRun } from '@/features/workflow/services/workflow/demoRun'
@@ -82,13 +83,11 @@ export interface UseEditorRunArgs {
   legacyDrafts: WorkflowLegacyDrafts | undefined
   markDirty: () => void
   name: string
-  runHandle: React.RefObject<{ cancel: () => void } | null>
   running: boolean
   setActiveRunLabel: React.Dispatch<React.SetStateAction<string>>
   setDirty: React.Dispatch<React.SetStateAction<boolean>>
   setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>
   setDrawerTab: React.Dispatch<React.SetStateAction<'events' | 'outputs' | 'artifacts' | 'history'>>
-  setIntegrityWarn: React.Dispatch<React.SetStateAction<string | null>>
   setLastRun: React.Dispatch<React.SetStateAction<WorkflowRun | null>>
   setLegacyDrafts: React.Dispatch<React.SetStateAction<WorkflowLegacyDrafts | undefined>>
   setLiveEvents: React.Dispatch<React.SetStateAction<TaskEvent[]>>
@@ -105,13 +104,25 @@ export interface UseEditorRunArgs {
  * 工作流编辑器的保存与运行：保存（含 Ctrl+S 与离开前提示）、整图运行与单节点运行；
  * 另检查项目原始需求文件的完整性，并清理旧版草稿字段。
  */
-export function useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setIntegrityWarn, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
-  const runGate = useRef(new RunStartGate()).current
+export function useEditorRun({ dirty, legacyDrafts, markDirty, name, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
+  const [runGate] = useState(() => new RunStartGate())
+  const runHandle = useRef<DemoRunHandle | null>(null)
+  const workflowId = workflow?.id
+  const projectId = workflow?.projectId
+  const [integrity, setIntegrity] = useState<{ id: string; warning: string } | null>(null)
+  const integrityWarn = integrity?.id === projectId ? integrity?.warning : undefined
+  const dismissIntegrity = () => setIntegrity(null)
+  // 当前编辑器关闭、切换项目或有新编辑后，不再执行先前发起的预检。
+  const current = useRef<WorkflowDef | null>(null)
+  useLayoutEffect(() => {
+    current.current = dirty ? null : workflow
+    return () => { current.current = null }
+  }, [dirty, workflow])
   const [runStarting, setRunStarting] = useState(false)
   const cancelRun = useCallback(() => {
-    const active = (workflow?.id ? activeWorkflowRun(workflow.id) : undefined) ?? runHandle.current
+    const active = (workflowId ? activeWorkflowRun(workflowId) : undefined) ?? runHandle.current
     active?.cancel()
-  }, [runHandle, workflow?.id])
+  }, [workflowId])
 
   const doSave = useCallback(() => {
     if(documentsStatus().error){setRunNotice('本机记录尚有保存冲突，请先导出副本并重新核对。');return false}
@@ -131,52 +142,54 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, 
       setDirty(false)
       setRunNotice('')
       return true
-    } catch (error) { setRunNotice(error instanceof Error ? error.message : '保存失败，请重试。'); return false }
-  }, [snapshot, legacyDrafts])
+    } catch (error) { setRunNotice(errorMessage(error, '保存失败，请重试。')); return false }
+  }, [snapshot, legacyDrafts, setWorkflow, setLegacyDrafts, setDirty, setRunNotice])
 
   useEffect(() => {
-    const pid = workflow?.projectId
-    if (!pid) { setIntegrityWarn(null); return }
+    const pid = projectId
+    if (!pid) return
     let alive = true
     void studioHttpApi().workflowContext.state(pid)
       .then((st) => {
         if (!alive) return
         if (st.originalIntegrity === 'suspect') {
-          setIntegrityWarn(st.originalIntegrityReasons?.length ? st.originalIntegrityReasons.join('；') : '检测到 prompt.original.md 疑似存在重复段落或模板标题混入（只报告不自动修改）。')
+          setIntegrity({ id: pid, warning: st.originalIntegrityReasons?.length ? st.originalIntegrityReasons.join('；') : '检测到 prompt.original.md 疑似存在重复段落或模板标题混入（只报告不自动修改）。' })
         } else {
-          setIntegrityWarn(null)
+          setIntegrity(null)
         }
       })
-      .catch(() => { if (alive) setIntegrityWarn(null) })
+      .catch(() => { if (alive) setIntegrity(null) })
     return () => { alive = false }
-  }, [workflow?.projectId])
+  }, [projectId])
 
   const clearLegacyDraftKey = useCallback((key: keyof WorkflowLegacyDrafts) => {
-    setLegacyDrafts((prev) => {
-      if (!prev) return undefined
-      const next: WorkflowLegacyDrafts = { ...prev }
-      delete next[key]
-      const normalized = next.lookdev?.trim() || next.filmplan?.trim() ? next : undefined
-      if (!dirty && workflow) {
-        const snap = snapshot()
-        if (snap) {
-          try {
-            const saved = workflowService.saveWorkflow(snap.id, {
-              name: snap.name,
-              projectId: snap.projectId,
-              nodes: snap.nodes,
-              edges: snap.edges,
-              legacyDrafts: normalized ?? null,
-            })
-            if (saved) setWorkflow(saved)
-          } catch { /* ignore */ }
-        }
-      } else {
-        markDirty()
+    if (!legacyDrafts) return
+    const next = { ...legacyDrafts }
+    delete next[key]
+    const normalized = next.lookdev?.trim() || next.filmplan?.trim() ? next : undefined
+    // 持久化放在事件中，避免严格模式重复调用 state 更新函数导致重复写入。
+    if (!dirty && workflow) {
+      const snap = snapshot()
+      if (!snap) return
+      try {
+        const saved = workflowService.saveWorkflow(snap.id, {
+          name: snap.name,
+          projectId: snap.projectId,
+          nodes: snap.nodes,
+          edges: snap.edges,
+          legacyDrafts: normalized ?? null,
+        })
+        if (!saved) throw new Error('工作流已不存在，旧工作稿已保留。')
+        setWorkflow(saved)
+      } catch (error) {
+        setRunNotice(errorMessage(error, '旧工作稿未能清除，请重试。'))
+        return
       }
-      return normalized
-    })
-  }, [dirty, workflow, snapshot, markDirty])
+    } else {
+      markDirty()
+    }
+    setLegacyDrafts(normalized)
+  }, [dirty, legacyDrafts, workflow, snapshot, markDirty, setWorkflow, setRunNotice, setLegacyDrafts])
 
   useUnsavedEditor({ name, dirty, canSave: !running && !runStarting, save:async()=>{if(!doSave())return false;try{await flushLocalDocuments();return true}catch(error){setDirty(true);throw error}} })
 
@@ -200,7 +213,27 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, 
     setDrawerOpen((open) => open || roomForRunLog())
     setDrawerTab('outputs')
     if (failedId) setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === failedId })))
-  }, [])
+  }, [setRunNotice, setDrawerOpen, setDrawerTab, setNodes])
+
+  /** 整图、单节点、继续和交付共用归还句柄的路径。旧运行的回执不能结束新运行。 */
+  const observeRun = useCallback((handle: DemoRunHandle, completedTab?: 'events' | 'artifacts') => {
+    runHandle.current = handle
+    void handle.done.then((run) => {
+      if (runHandle.current !== handle) return
+      runHandle.current = null
+      setLastRun(run)
+      setRunning(false)
+      if (run.status === 'failed') revealFailure(run)
+      else if (completedTab && run.status === 'completed') setDrawerTab(completedTab)
+    }, (error) => {
+      if (runHandle.current !== handle) return
+      runHandle.current = null
+      setRunning(false)
+      setRunNotice(errorMessage(error, '运行失败，请重试。'))
+    })
+  }, [setLastRun, setRunning, revealFailure, setDrawerTab, setRunNotice])
+
+  const canResume = () => !runGate.held && !runHandle.current
 
   const doRun = useCallback(async () => {
     const snap = snapshot()
@@ -220,8 +253,11 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, 
         },
       } : {}),
       validate: () => {
-        /* 异步预检期间可能已从「接回上次运行 / 重试失败节点」启动了另一条运行 */
-        if (runHandle.current) return false
+        if (runHandle.current || !current.current || current.current.id !== snap.id ||
+          current.current.projectId !== snap.projectId || current.current.revision !== snap.revision) {
+          setRunNotice('工作流已变化，请核对并重新运行。')
+          return false
+        }
         const problems = workflowGraphProblems(snap.nodes, snap.edges, { validateInputs: snap.path !== 'structured' })
         if (problems.length) {
           setRunNotice(problems[0].message)
@@ -252,29 +288,17 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, 
         projectId: snap.projectId ?? undefined,
         prompt: String(snap.nodes.find((n) => n.type === 'prompt')?.params.text ?? '') || undefined,
       }),
-      onStarted: (handle) => {
-        runHandle.current = handle
-        void handle.done.then((run) => {
-          setLastRun(run)
-          setRunning(false)
-          if (runHandle.current === handle) runHandle.current = null
-          if (run.status === 'completed') setDrawerTab('artifacts')
-          else if (run.status === 'failed') revealFailure(run)
-        }, (error) => {
-          setRunning(false)
-          if (runHandle.current === handle) runHandle.current = null
-          setRunNotice(error instanceof Error ? error.message : '运行失败，请重试。')
-        })
-      },
+      onStarted: (handle) => observeRun(handle, 'artifacts'),
       onError: (error) => {
         setRunStarting(false)
         setRunning(false)
-        setRunNotice(error instanceof Error ? error.message : '运行失败，请重试。')
+        setRunNotice(errorMessage(error, '运行失败，请重试。'))
       },
     })
     /* 锁仍被另一次在途预检持有时，第二次点击不能把“正在检查”状态提前关掉。 */
     if (!launched && !runGate.held) setRunStarting(false)
-  }, [snapshot, running, dirty, revealFailure, runHandle])
+  }, [snapshot, running, dirty, runGate, observeRun, setRunNotice, setNodes, setRunning,
+    setActiveRunLabel, setLiveEvents, setViewing, setDrawerOpen, setDrawerTab])
 
 
   /* 单节点运行（检查器「只运行此节点 / 评估此节点」） */
@@ -305,26 +329,15 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, runHandle, 
           onNodeStatus: (id, status) =>
             setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, data: { ...n.data, status } } : n))),
         }),
-        onStarted: (handle) => {
-          runHandle.current = handle
-          void handle.done.then((run) => {
-            setLastRun(run)
-            setRunning(false)
-            if (runHandle.current === handle) runHandle.current = null
-            if (run.status === 'failed') revealFailure(run)
-          }, (error) => {
-            setRunning(false)
-            if (runHandle.current === handle) runHandle.current = null
-            setRunNotice(error instanceof Error ? error.message : '运行失败，请重试。')
-          })
-        },
+        onStarted: (handle) => observeRun(handle),
         onError: (error) => {
           setRunning(false)
-          setRunNotice(error instanceof Error ? error.message : '运行失败，请重试。')
+          setRunNotice(errorMessage(error, '运行失败，请重试。'))
         },
       })
     },
-    [snapshot, running, dirty, revealFailure, runHandle],
+    [snapshot, running, dirty, runGate, observeRun, setRunNotice, setNodes, setRunning,
+    setActiveRunLabel, setLiveEvents, setViewing, setDrawerOpen, setDrawerTab],
   )
-  return { doSave, doRun, doRunNode, clearLegacyDraftKey, runStarting, cancelRun }
+  return { doSave, doRun, doRunNode, clearLegacyDraftKey, runStarting, cancelRun, canResume, observeRun, integrityWarn, dismissIntegrity }
 }

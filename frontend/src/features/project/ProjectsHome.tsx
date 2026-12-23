@@ -32,6 +32,12 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { MenuSelect, type MenuOption } from '@/shared/components/MenuSelect'
+import { errorMessage } from '@/shared/lib/errorMessage'
+import {
+  PROJECT_SORT_OPTIONS, loadListState, saveListState, loadViewMode, saveViewMode,
+  projectHasRender, queryProjects, sortProjects,
+  type ProjectsListState, type ProjectFilter, type ProjectSort, type ProjectView,
+} from './model/projectList'
 import { CreationGate } from './hooks/useProjects'
 import './styles/projects-home.css'
 
@@ -39,84 +45,7 @@ type Snapshot = ChronicleSnapshot & { error: string }
 type PageMode = 'chronicle' | 'directory'
 type StreamChip = 'all' | 'attention' | 'running' | 'done'
 
-export type ProjectFilter = 'all' | 'draft' | 'rendered'
-export type ProjectView = 'gallery' | 'list'
-export type ProjectSort = 'updated' | 'name'
-
-/** 「我的创作」列表状态：进工作台再返回时原样恢复。 */
-export interface ProjectsListState {
-  q: string
-  filter: ProjectFilter
-  sort: ProjectSort
-  scrollTop: number
-}
 type StatusTone = 'unknown' | 'idle' | 'running' | 'done' | 'failed'
-type RenderLookup = Record<string, { version?: number | null } | undefined>
-type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
-
-export const PROJECTS_VIEW_KEY = 'fm-projects-view-v1'
-export const PROJECTS_STATE_KEY = 'fm-projects-state-v1'
-export const PROJECT_SORT_OPTIONS: MenuOption[] = [
-  { value: 'updated', label: '最近更新' },
-  { value: 'name', label: '名称排序' },
-]
-const DEFAULT_LIST_STATE: ProjectsListState = { q: '', filter: 'all', sort: 'updated', scrollTop: 0 }
-
-/* ── 持久化（纯函数，存储被禁用时静默降级） ─────────────────────── */
-function pickStorage(kind: 'localStorage' | 'sessionStorage'): StorageLike | null {
-  try {
-    return typeof window === 'undefined' ? null : window[kind]
-  } catch {
-    return null
-  }
-}
-function readJson(key: string, store: StorageLike | null): unknown {
-  try {
-    const raw = store?.getItem(key)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-function writeJson(key: string, value: unknown, store: StorageLike | null) {
-  try {
-    store?.setItem(key, JSON.stringify(value))
-  } catch {
-    /* 隐私模式 / 配额已满：不持久化即可，不打断当前操作 */
-  }
-}
-
-export function normalizeView(raw: unknown): ProjectView {
-  return raw === 'list' ? 'list' : 'gallery'
-}
-
-export function normalizeListState(raw: unknown): ProjectsListState {
-  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const scrollTop =
-    typeof r.scrollTop === 'number' && Number.isFinite(r.scrollTop) && r.scrollTop > 0 ? Math.round(r.scrollTop) : 0
-  return {
-    q: typeof r.q === 'string' ? r.q : DEFAULT_LIST_STATE.q,
-    filter: r.filter === 'draft' || r.filter === 'rendered' ? r.filter : DEFAULT_LIST_STATE.filter,
-    sort: r.sort === 'name' ? 'name' : DEFAULT_LIST_STATE.sort,
-    scrollTop,
-  }
-}
-
-export function loadViewMode(store: StorageLike | null = pickStorage('localStorage')): ProjectView {
-  return normalizeView(readJson(PROJECTS_VIEW_KEY, store))
-}
-
-export function saveViewMode(view: ProjectView, store: StorageLike | null = pickStorage('localStorage')) {
-  writeJson(PROJECTS_VIEW_KEY, normalizeView(view), store)
-}
-
-export function loadListState(store: StorageLike | null = pickStorage('sessionStorage')): ProjectsListState {
-  return normalizeListState(readJson(PROJECTS_STATE_KEY, store))
-}
-
-export function saveListState(state: ProjectsListState, store: StorageLike | null = pickStorage('sessionStorage')) {
-  writeJson(PROJECTS_STATE_KEY, normalizeListState(state), store)
-}
 
 /* ── 筛选与排序（纯函数） ─────────────────────────────────────── */
 const isActiveJob = (job: CreationJob | null | undefined) =>
@@ -152,44 +81,6 @@ const STATUS_ICON_KEY: Record<StatusTone, StatusIconKey> = {
   running: 'running',
   done: 'done',
   failed: 'failed',
-}
-
-/** 工程已有版本或阶段为已完成，不能据此推断用户已导出视频。 */
-export function projectHasRender(p: ProjectSummary, states: RenderLookup = {}): boolean {
-  return Boolean(states[p.id]?.version) || p.stage === 'done'
-}
-
-export function filterProjects(
-  projects: ProjectSummary[],
-  state: { q: string; filter: ProjectFilter },
-  states: RenderLookup = {},
-): ProjectSummary[] {
-  const needle = state.q.trim().toLowerCase()
-  return projects.filter((p) => {
-    if (needle && !`${p.name} ${p.tagline}`.toLowerCase().includes(needle)) return false
-    const hasRender = projectHasRender(p, states)
-    if (state.filter === 'rendered') return hasRender
-    if (state.filter === 'draft') return !hasRender
-    return true
-  })
-}
-
-/** 返回新数组，不改入参；两种排序都以名称作稳定的次级键。 */
-export function sortProjects(projects: ProjectSummary[], sort: ProjectSort): ProjectSummary[] {
-  const byName = (a: ProjectSummary, b: ProjectSummary) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
-  const list = [...projects]
-  if (sort === 'name') return list.sort(byName)
-  const at = (p: ProjectSummary) => {
-    const t = Date.parse(p.updatedAt)
-    return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t
-  }
-  return list.sort((a, b) => at(b) - at(a) || byName(a, b))
-}
-
-type ListQuery = Pick<ProjectsListState, 'q' | 'filter' | 'sort'>
-
-export function queryProjects(projects: ProjectSummary[], state: ListQuery, states: RenderLookup = {}): ProjectSummary[] {
-  return sortProjects(filterProjects(projects, state, states), state.sort)
 }
 
 function sceneSize(scene: ProjectSceneState) {
@@ -272,7 +163,7 @@ export function ProjectsHome({
   const [revision, setRevision] = useState(0)
   const [creating, setCreating] = useState(false)
   /** 同步锁：`disabled` 要下一次渲染才生效，挡不住同帧内的第二下点击（#12）。 */
-  const creationGate = useRef(new CreationGate()).current
+  const [creationGate] = useState(() => new CreationGate())
   const [failure, setFailure] = useState('')
   const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set())
   const [states, setStates] = useState<Record<string, Snapshot>>({})
@@ -286,9 +177,11 @@ export function ProjectsHome({
   const [purgeError, setPurgeError] = useState('')
   const [archivingId, setArchivingId] = useState<string | null>(null)
   const [now] = useState(() => new Date())
-  const ids = projects.map((p) => p.id).join(',')
+  const ids = JSON.stringify(projects.map((p) => p.id).sort())
 
   useEffect(() => {
+    const projectIds: string[] = JSON.parse(ids)
+    if (!projectIds.length) return
     let alive = true
     let fetching = false
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -309,9 +202,9 @@ export function ProjectsHome({
       let hasRunning = false
       try {
         const results = await Promise.all(
-          projects.map(async (p) => {
+          projectIds.map(async (id) => {
             try {
-              const [scene, jobs] = await Promise.all([studioHttpApi().task.currentScene(p.id), listCreationJobs(p.id)])
+              const [scene, jobs] = await Promise.all([studioHttpApi().task.currentScene(id), listCreationJobs(id)])
               const sortedJobs = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
               const job =
                 sortedJobs.find((j) => isActiveJob(j)) ??
@@ -321,11 +214,11 @@ export function ProjectsHome({
               if (isActiveJob(job)) hasRunning = true
               const version = scene.initialized ? scene.version : null
               const poster = version
-                ? `${studioHttpApi().config.baseUrl}/projects/${encodeURIComponent(p.id)}/poster?version=${version}`
+                ? `${studioHttpApi().config.baseUrl}/projects/${encodeURIComponent(id)}/poster?version=${version}`
                 : undefined
               const events = extractJobEvents(jobs)
               return [
-                p.id,
+                id,
                 {
                   version,
                   job,
@@ -338,13 +231,13 @@ export function ProjectsHome({
               ] as const
             } catch (err) {
               return [
-                p.id,
+                id,
                 {
                   version: null,
                   job: null,
                   events: [],
                   partial: true,
-                  error: err instanceof Error ? err.message : '读取项目状态失败',
+                  error: errorMessage(err, '读取项目状态失败'),
                 },
               ] as const
             }
@@ -360,14 +253,13 @@ export function ProjectsHome({
     const onVisible = () => {
       if (!document.hidden) void read()
     }
-    if (projects.length) void read()
+    void read()
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       alive = false
       if (timer) clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids, revision])
 
   const pageRef = useRef<HTMLElement>(null)
@@ -376,13 +268,13 @@ export function ProjectsHome({
   const listState = useRef<ProjectsListState>({ q, filter, sort, scrollTop: initial.scrollTop })
   const lastScroll = useRef(initial.scrollTop)
   const pendingScroll = useRef(initial.scrollTop)
-  listState.current = { q, filter, sort, scrollTop: lastScroll.current }
 
   useEffect(() => {
     saveViewMode(viewMode)
   }, [viewMode])
 
   useEffect(() => {
+    listState.current = { q, filter, sort, scrollTop: lastScroll.current }
     saveListState(listState.current)
   }, [q, filter, sort])
 
@@ -398,9 +290,9 @@ export function ProjectsHome({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || !projects.length) return
+      if (e.defaultPrevented || e.isComposing || e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || !projects.length) return
       const target = e.target as HTMLElement | null
-      if (target?.closest('input, textarea, [contenteditable]')) return
+      if (target?.closest('input, textarea, [contenteditable], [role=dialog], [role=menu], [role=alertdialog]')) return
       e.preventDefault()
       if (pageMode !== 'directory') {
         pendingFocusSearch.current = true
@@ -502,8 +394,11 @@ export function ProjectsHome({
 
   const renderedCount = projects.filter((p) => projectHasRender(p, states)).length
   const draftCount = Math.max(0, projects.length - renderedCount)
+  const missingSnapshots = projects.filter(p => !states[p.id]).length
+  const failedSnapshots = projects.filter(p => states[p.id]?.error).length
+  const noSnapshots = projects.length > 0 && failedSnapshots === projects.length
   const readError = error === null ? null : error.trim() || '暂时读不到项目，请稍后重试。'
-  const waitingForVersions = pageMode === 'directory' && filter !== 'all' && projects.some((p) => !states[p.id])
+  const waitingForVersions = pageMode === 'directory' && filter !== 'all' && missingSnapshots > 0
   const visible = queryProjects(projects, { q, filter, sort }, states)
 
   const coverKey = (p: ProjectSummary, s: Snapshot | undefined, src: string) => `${p.id}:${s?.version}:${src}`
@@ -521,7 +416,7 @@ export function ProjectsHome({
       .then((result) => {
         if (result == null) setFailure('新建项目未能完成，请重试')
       })
-      .catch((e) => setFailure(e instanceof Error ? e.message : '创建失败'))
+      .catch((e) => setFailure(errorMessage(e, '创建失败，请重试')))
       .finally(() => {
         creationGate.release()
         setCreating(false)
@@ -564,7 +459,7 @@ export function ProjectsHome({
       toast(`已重命名为「${next}」`)
       setRenaming(null)
     } catch (err) {
-      setRenameError(err instanceof Error ? err.message : '重命名失败，请重试')
+      setRenameError(errorMessage(err, '重命名失败，请重试'))
     } finally {
       setRenameBusy(false)
     }
@@ -577,7 +472,7 @@ export function ProjectsHome({
       await onArchive(p.id)
       toast(`已归档「${p.name}」（磁盘文件已保留）`)
     } catch (err) {
-      toast(err instanceof Error ? err.message : '归档失败，请重试')
+      toast(errorMessage(err, '归档失败，请重试'))
     } finally {
       setArchivingId(null)
     }
@@ -593,7 +488,7 @@ export function ProjectsHome({
       toast(`已彻底删除「${name}」`)
       setPurging(null)
     } catch (err) {
-      setPurgeError(err instanceof Error ? err.message : '删除失败，请重试')
+      setPurgeError(errorMessage(err, '删除失败，请重试'))
     } finally {
       setPurgeBusy(false)
     }
@@ -665,6 +560,15 @@ export function ProjectsHome({
     { value: 'draft', label: '暂无版本', count: draftCount },
     { value: 'rendered', label: '已有版本', count: renderedCount },
   ]
+
+  const statusWarning = failedSnapshots > 0 && !readError && (
+    <NoticeBanner
+      tone="warn"
+      title={noSnapshots ? '暂时读不到制作记录' : String(failedSnapshots) + ' 部作品的制作记录未更新'}
+      body={noSnapshots ? '仍可打开项目，稍后再试。' : '汇总仅包含已读取的记录。'}
+      action={{ label: '重试读取', icon: 'refresh', onClick: refresh, disabled: loading }}
+    />
+  )
 
   const isChronicle = !embedded && pageMode === 'chronicle' && !emptyLibrary && !initialFailed
   const focusSnap = focusProject ? states[focusProject.id] : undefined
@@ -744,7 +648,8 @@ export function ProjectsHome({
 
             <p className="pj-poetic">
               <UiIcon icon={SemIcons.sparkles} size="xs" className="pj-poetic-ico" />
-              <span>{chronicle.poeticLine}</span>
+              <span>{missingSnapshots ? '正在读取制作记录…' : failedSnapshots
+                ? '最近更新的作品仍可继续编辑。' : chronicle.poeticLine}</span>
             </p>
           </header>
 
@@ -756,6 +661,7 @@ export function ProjectsHome({
               action={{ label: '重试读取', onClick: refresh, icon: 'refresh', disabled: loading }}
             />
           )}
+          {statusWarning}
           {failure && (
             <NoticeBanner
               tone="error"
@@ -766,13 +672,14 @@ export function ProjectsHome({
           )}
 
           {/* 2. 创作光场 × 24h 片场生物钟 一体聚合台 */}
-          <StudioChronicleBoard
+          {!noSnapshots && <StudioChronicleBoard
+            loading={missingSnapshots > 0}
             summary={chronicle}
             range={range}
             onRangeChange={setRange}
             onOpenProject={onOpen}
             projectTotal={projects.length}
-          />
+          />}
 
           {/* 3. 轻盈「手头这部」单行焦点带 */}
           {focusProject && (() => {
@@ -882,7 +789,7 @@ export function ProjectsHome({
                             onError={() => setFailedCovers((prev) => new Set([...prev, coverKey(p, s, src)]))}
                           />
                         ) : (
-                          <ViewfinderPlate name={p.name} />
+                          <ViewfinderPlate name={p.name} compact={viewMode === 'list'} />
                         )}
                         {p.duration > 0 && Number.isFinite(p.duration) && (
                           <span className="pj-duration">{formatClock(p.duration)}</span>
@@ -1023,6 +930,7 @@ export function ProjectsHome({
                   variant="ghost"
                   size="sm"
                   className="pj-back-btn"
+                  aria-label="时光汇总"
                   onClick={() => {
                     clearFilters()
                     setPageMode('chronicle')
@@ -1066,7 +974,7 @@ export function ProjectsHome({
                         if (q) setQ('')
                         else e.currentTarget.blur()
                       }
-                      if (e.key === 'ArrowDown') {
+                      if (e.key === 'ArrowDown' || (e.key === 'Enter' && q.trim())) {
                         const first = pageRef.current?.querySelector<HTMLButtonElement>('button.pj-open')
                         if (first) {
                           e.preventDefault()
@@ -1137,9 +1045,10 @@ export function ProjectsHome({
                     )
                   })}
                 </div>
+                {createButton}
               </div>
             )}
-            {createButton}
+            {!projects.length && createButton}
           </header>
 
           {readError && (
@@ -1150,6 +1059,7 @@ export function ProjectsHome({
               action={{ label: '重试读取', onClick: refresh, icon: 'refresh', disabled: loading }}
             />
           )}
+          {statusWarning}
           {failure && (
             <NoticeBanner
               tone="error"
@@ -1212,7 +1122,7 @@ export function ProjectsHome({
                             onError={() => setFailedCovers((prev) => new Set([...prev, coverKey(p, s, coverSrc)]))}
                           />
                         ) : (
-                          <ViewfinderPlate name={p.name} />
+                          <ViewfinderPlate name={p.name} compact={viewMode === 'list'} />
                         )}
                         {p.duration > 0 && Number.isFinite(p.duration) && (
                           <span className="pj-duration">{formatClock(p.duration)}</span>

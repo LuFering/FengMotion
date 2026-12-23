@@ -1,3 +1,4 @@
+import { errorMessage } from '@/shared/lib/errorMessage'
 import { useEffect, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { studioHttpApi } from '@/api'
@@ -30,7 +31,7 @@ export function WorkflowProjectPicker({ projectId, disabled, onChange }: {
         if (cursor) seen.add(cursor)
       } while (cursor)
       if (alive) { setProjects(all); setError('') }
-    })().catch((failure: unknown) => { if (alive) setError(failure instanceof Error ? failure.message : '项目读取失败，请重试。') })
+    })().catch((failure: unknown) => { if (alive) setError(errorMessage(failure, '项目读取失败，请重试。')) })
     return () => { alive = false }
   }, [attempt])
   const list = projects ?? known.list.filter((project) => !project.planned)
