@@ -1,15 +1,17 @@
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import type * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/popover'
-import { Icon, Row, Seg, SettingsGroup } from '@/features/settings/components/SettingsParts'
+import { Row, SettingsGroup } from '@/features/settings/components/SettingsParts'
 import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { HarnessEffort } from '@/features/harness/components/HarnessEffort'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import {
   describeHarnessReason,
-  formatEffortLabel,
+  showModelId,
   isSameHarnessId,
   normalizeHarnessId,
   type Harness,
@@ -71,6 +73,102 @@ export interface SettingsAiSectionProps {
   stateOf: (id: string) => { state: HarnessAvailability; note: string | null }
 }
 
+function EngineIcon({ harness }: { harness: Harness }) {
+  const mask = `url(${harness.icon})`
+  return <span aria-hidden="true" className="set-hcard-side" style={{ backgroundColor: harness.color, maskImage: mask, WebkitMaskImage: mask }} />
+}
+
+type Catalog = ReturnType<typeof modelsOf>
+type EngineModel = Catalog['models'][number]
+
+/** 搜索框和选项共用方向键。筛选结果不含当前模型时保留一个可 Tab 到达的选项。 */
+function moveModelFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return
+  const target = event.target as HTMLElement
+  const search = target.matches('input')
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key) && (search || !['Home', 'End'].includes(event.key))) return
+  const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]:enabled'))
+  if (!items.length) return
+  event.preventDefault()
+  const pos = items.indexOf(target as HTMLButtonElement)
+  const next = event.key === 'Home' || (search && event.key === 'ArrowDown') ? 0
+    : event.key === 'End' || search ? items.length - 1
+    : (pos + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+  items[next].focus({ preventScroll: true })
+  items[next].scrollIntoView({ block: 'nearest' })
+}
+
+function ModelPicker({ harness, catalog, active, savedModel, open, onOpen, onPick }: {
+  harness: Harness
+  catalog: Catalog
+  active: boolean
+  savedModel: string
+  open: boolean
+  onOpen: (open: boolean) => void
+  onPick: (model: EngineModel) => void
+}) {
+  const [query, setQuery] = useState('')
+  const { models, state } = catalog
+  const model = active && savedModel ? models.find(m => m.id === savedModel) : models.find(m => m.default) ?? models[0]
+  const stale = active && !!savedModel && !model && state === 'ready'
+  const label = model?.label || model?.id || (stale ? `${savedModel}（需重选）`
+    : state === 'loading' ? '正在读取模型…' : state === 'ready' ? '暂无可选模型' : '模型目录不可用')
+  const needle = query.trim().toLowerCase()
+  const filtered = needle ? models.filter(m => m.id.toLowerCase().includes(needle) || m.label?.toLowerCase().includes(needle)) : models
+  const focusModel = (active && model && filtered.includes(model)) ? model : filtered[0]
+  const canPick = state === 'ready' && !!models.length
+  const menuLabel = `${harness.name} 的模型`
+
+  return (
+    <Popover modal open={open && canPick} onOpenChange={(next) => { setQuery(''); onOpen(next) }}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" type="button" className="set-agent-pick" disabled={!canPick}
+                title={label} data-stale={stale || undefined} aria-label={`${menuLabel}：${label}`}
+                aria-describedby={stale ? `set-stale-${harness.id}` : undefined}>
+          <span className="v">{label}</span>
+          <UiIcon icon={SemIcons.chevronDown} className="set-agent-pick-chev" size="xs" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="set-pick" align="start" sideOffset={6} collisionPadding={12}
+                      aria-label={menuLabel} onKeyDown={moveModelFocus}
+                      onOpenAutoFocus={(event) => {
+                        const el = event.target as HTMLElement
+                        const focus = el.querySelector<HTMLElement>('.set-pick-search input, [role="option"][tabindex="0"]')
+                        if (focus) { event.preventDefault(); focus.focus() }
+                      }}>
+        <div className="set-pick-head">
+          <EngineIcon harness={harness} />
+          <span>{harness.name}</span>
+          <span className="num">{needle ? `${filtered.length} / ` : ''}{models.length} 个模型</span>
+        </div>
+        {models.length > 5 && (
+          <div className="set-pick-search">
+            <UiIcon icon={SemIcons.search} size="xs" />
+            <input type="text" value={query} onChange={event => setQuery(event.target.value)}
+                   placeholder="搜索模型名称或提供商" aria-label={`搜索 ${harness.name} 模型`} />
+          </div>
+        )}
+        {stale && <p className="set-pick-note">已保存的 {savedModel} 不在当前目录中，请重新选择。</p>}
+        {!active && <p className="set-pick-note">选择后，{harness.name} 将成为默认引擎。</p>}
+        <div className="set-pick-list" role="listbox" aria-label={menuLabel}>
+          {filtered.map((m) => {
+            const selected = active && model === m
+            return (
+              <Button key={m.id} type="button" variant="ghost" role="option" aria-selected={selected}
+                      tabIndex={m === focusModel ? 0 : -1} className="set-pick-item" data-on={selected || undefined}
+                      onClick={() => { onPick(m); onOpen(false); setQuery('') }}>
+                <span className="set-pick-item-v">{m.label || m.id}{showModelId(m) && <small>{m.id}</small>}</span>
+                {selected && <UiIcon icon={SemIcons.check} size="sm" className="set-pick-item-ck" />}
+              </Button>
+            )
+          })}
+          {!filtered.length && <p className="set-pick-note">没有匹配的模型</p>}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 /** AI 与模型分区：本机执行引擎清单（支持单项重测与展开详情）、默认模型、按模型真实思考强度与全局导演风格预设。 */
 export function SettingsAiSection({
   connectedHarnesses,
@@ -88,7 +186,7 @@ export function SettingsAiSection({
 }: SettingsAiSectionProps) {
   const [rechecking, setRechecking] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [modelQuery, setModelQuery] = useState('')
+  const activeRow = useRef<HTMLDivElement>(null)
 
   const recheckAll = () => {
     if (rechecking) return
@@ -129,9 +227,17 @@ export function SettingsAiSection({
 
   const listChecking = probe.listState === 'loading'
   const listBroken = probe.listState === 'failed' || probe.listState === 'not_implemented'
+  const checking = pendingHarnesses.filter(h => probe.probingHarnesses?.[normalizeHarnessId(h.id)])
   const noneReady = connectedHarnesses.length === 0
   const globalChecked = formatTime(probe.cachedAt)
   const checkedLabel = globalChecked ? `上次检测 ${globalChecked}` : undefined
+  const current = connectedHarnesses.find(h => isSameHarnessId(h.id, settings.harness))
+  const ordered = current ? [current, ...connectedHarnesses.filter(h => h !== current)] : connectedHarnesses
+
+  // 在窄窗内从列表下方切换默认引擎时，新默认项和它的强度一起回到视野中。
+  useEffect(() => {
+    activeRow.current?.scrollIntoView({ block: 'nearest' })
+  }, [settings.harness])
 
   const probeNotice = (listBroken || probe.stale) && (
     <NoticeBanner
@@ -144,232 +250,134 @@ export function SettingsAiSection({
     />
   )
 
-  const efforts = activeResolved.availableEfforts
-  const hasDefaultOption = efforts.some((item) => item.toLowerCase() === 'default')
-  const effortOptions = efforts.length > 0
-    ? [
-        ...(hasDefaultOption ? [] : [{ value: '', label: '默认' }]),
-        ...efforts.map((id) => ({ value: id, label: formatEffortLabel(id) })),
-      ]
-    : []
-  const effectiveEffort = activeResolved.effectiveEffort ?? (hasDefaultOption ? 'default' : '')
+  const setEffort = (reasoningEffort: string) => {
+    setHarnessSelection({ harness: activeResolved.harnessId, model: activeResolved.requestModel, reasoningEffort: reasoningEffort || undefined })
+    onChange({ ...settings, reasoningEffort })
+  }
+  const effort = activeResolved.availability.state === 'available' && activeResolved.catalog.state === 'ready'
+    && activeResolved.matchedModel && (
+      activeResolved.isAcp && activeResolved.optionState === 'loading' ? (
+        <span className="set-hcard-stale" role="status">正在读取思考强度…</span>
+      ) : activeResolved.isAcp && activeResolved.optionState === 'failed' ? (
+        <div className="set-hcard-stale" role="status">
+          {activeResolved.optionError || '暂时无法读取思考强度。'}
+          <Button variant="outline" size="xs" onClick={() => {
+            if (activeResolved.modelId) void probe.ensureModelOptions(activeResolved.harnessId, activeResolved.modelId, { force: true })
+          }}>重试读取</Button>
+        </div>
+      ) : (
+        (activeResolved.availableEfforts.length > 0 || activeResolved.requestedEffort) && (
+          <div className="set-hcard-effort">
+            <span>思考强度</span>
+            <HarnessEffort efforts={activeResolved.availableEfforts} value={activeResolved.requestedEffort}
+                           label="默认思考强度" onChange={setEffort} />
+          </div>
+        )
+      )
+    )
 
   return (
-    <section className="set-sec">
+    <section className="set-sec set-ai">
       {probeNotice}
-
       {!(listBroken && noneReady) && (
-        <SettingsGroup title="本机执行引擎">
+        <SettingsGroup className="set-engine-group" title="本机执行引擎" badge={!probe.stale && (
+          <>
+            {checkedLabel && <span className="set-agent-checked num">{checkedLabel}</span>}
+            <Button variant="ghost" size="xs" disabled={rechecking || listChecking} onClick={recheckAll}>
+              <UiIcon icon={SemIcons.refresh} size="xs" className={rechecking ? 'animate-spin' : undefined} />
+              {rechecking || listChecking ? AVAILABILITY_LABEL.checking : '重新检测全部'}
+            </Button>
+          </>
+        )}>
           {listChecking && (
             <p className="set-probe" role="status">
-              <span className="fm-dot" data-s="running" />{AVAILABILITY_LABEL.checking}<em>正在读取本机引擎与模型</em>
+              <span className="fm-dot" data-s="running" />正在读取本机引擎与模型…
             </p>
           )}
-
+          {!listChecking && checking.length > 0 && (
+            <p className="set-probe" role="status">
+              <span className="fm-dot" data-s="running" />正在检测 {checking.map(h => h.name).join('、')}…
+            </p>
+          )}
+          {!listChecking && !noneReady && !current && activeResolved.availability.state !== 'checking' && (
+            <p className="set-probe" role="status">
+              <span className="fm-dot" data-s="waiting" />默认引擎 {activeResolved.brand.name} 暂不可用，请重新选择。
+            </p>
+          )}
           {!noneReady && (
             <div className="set-hcards">
-              {connectedHarnesses.map((h) => {
-                const on = isSameHarnessId(h.id, settings.harness)
+              {ordered.map(h => {
+                const on = h === current
                 const desc = matchHarness(probe.harnesses, h.id)
                 const targetId = desc?.id ?? h.id
-                const normId = normalizeHarnessId(targetId)
-                const isProbingOne = Boolean(probe.probingHarnesses?.[normId])
-                const { models: list, state: modelState } = modelsFor(targetId)
-                const modelWait = modelState === 'loading'
-                const modelFailed = modelState === 'failed' && !probe.stale
-                const curModel = on && settings.model ? list.find((m) => m.id === settings.model) : undefined
-                const defaultModel = list.find((m) => m.default) ?? list[0]
-                const stale = on && !curModel && !!settings.model && list.length > 0
-                const pickLabel = on
-                  ? (curModel?.label ?? (stale ? `${settings.model}（需重选）` : defaultModel?.label ?? (modelWait ? '正在读取模型…' : modelFailed ? '模型目录不可用' : '暂无可选模型')))
-                  : (defaultModel?.label ?? (list.length ? '选择模型' : modelWait ? '正在读取模型…' : modelFailed ? '模型目录不可用' : '暂无可选模型'))
+                const catalog = modelsFor(targetId)
+                const { models, state } = catalog
+                const defaultModel = models.find(m => m.default) ?? models[0]
                 const caps = desc?.capabilities
-                const capTags = caps
-                  ? [
-                      caps.streaming === 'token' ? '流式' : null,
-                      caps.reasoning ? '思考' : null,
-                      caps.tools ? '工具' : null,
-                      caps.resume ? '续接' : null,
-                      caps.readOnlyPlan === false ? '不支持只读' : '支持只读',
-                    ].filter((v): v is string => Boolean(v))
-                  : []
-                const cardChecked = formatTime(desc?.checkedAt ?? probe.cachedAt)
                 const expanded = expandedId === targetId
-                const filteredModels = !modelQuery.trim()
-                  ? list
-                  : list.filter((m) => {
-                      const needle = modelQuery.trim().toLowerCase()
-                      return m.id.toLowerCase().includes(needle) || (m.label ?? '').toLowerCase().includes(needle)
-                    })
-
+                const cardChecked = formatTime(desc?.checkedAt ?? probe.cachedAt)
+                const recheckLabel = `重新检测 ${h.name}`
+                const detailLabel = `${expanded ? '收起' : '查看'} ${h.name} 详情`
                 return (
-                  <div key={targetId} className="set-hcard" data-on={on || undefined} title={stateOf(targetId).note ?? undefined}>
-                    <span className="set-hcard-side" style={{ '--h-color': h.color } as React.CSSProperties}>
-                      <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
-                    </span>
-                    <div className="set-hcard-main">
-                      <div className="set-hcard-top">
-                        <div className="set-agent-who">
-                          <b>{h.name}</b>
-                          <small>
-                            <em data-ready />
-                            {desc?.stale || probe.stale ? '目录过期' : AVAILABILITY_LABEL.available}
-                            {desc?.version ? ` · ${desc.version}` : ''}
-                            {cardChecked ? ` · ${cardChecked}` : ''}
-                          </small>
-                        </div>
-                        <Popover
-                          modal
-                          open={pickOpen === targetId}
-                          onOpenChange={(o) => {
-                            setPickOpen(o ? targetId : null)
-                            if (!o) setModelQuery('')
-                          }}
-                        >
-                          <PopoverTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              type="button"
-                              className="set-agent-pick"
-                              disabled={modelState !== 'ready' || !list.length}
-                              title={pickLabel}
-                              data-stale={stale || undefined}
-                              aria-label={`${h.name} 的模型：${pickLabel}${stale ? '（不在当前模型列表中）' : ''}`}
-                              aria-describedby={stale ? `set-stale-${targetId}` : undefined}
-                            >
-                              <span className="set-agent-pick-ic" style={{ '--h-color': h.color } as React.CSSProperties}>
-                                <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
-                              </span>
-                              <span className="v">{pickLabel}</span>
-                              <Icon name="chevron-down" className="ui-icon set-agent-pick-chev" />
-                            </Button>
-                          </PopoverTrigger>
-                          <PopoverContent
-                            className="set-pick"
-                            align="start"
-                            sideOffset={6}
-                            collisionPadding={12}
-                            aria-label={h.name + ' 的模型'}
-                            onOpenAutoFocus={(event) => {
-                              const el = event.target as HTMLElement
-                              const input = el.querySelector<HTMLInputElement>('.set-pick-search input')
-                              if (input) { event.preventDefault(); input.focus(); return }
-                              const option = el.querySelector<HTMLElement>('[aria-selected="true"]') ?? el.querySelector<HTMLElement>('[role="option"]')
-                              if (option) { event.preventDefault(); option.focus() }
-                            }}
-                          >
-                            <div className="set-pick-head">模型 <span className="num">{filteredModels.length}/{list.length}</span></div>
-                            {list.length > 5 && (
-                              <div className="set-pick-search">
-                                <UiIcon icon={SemIcons.search} size="xs" />
-                                <input
-                                  type="text"
-                                  value={modelQuery}
-                                  onChange={(e) => setModelQuery(e.target.value)}
-                                  placeholder="搜索模型名或 provider…"
-                                  aria-label={`搜索 ${h.name} 模型`}
-                                />
-                              </div>
-                            )}
-                            {stale && <p className="set-pick-note">已保存的 {settings.model} 不在当前目录中，请重新选择</p>}
-                            <div className="set-pick-list" role="listbox" aria-label={`${h.name} 的模型`}>
-                              {filteredModels.map((m) => {
-                                const cur = on && settings.model === m.id
-                                return (
-                                  <Button
-                                    key={m.id}
-                                    type="button"
-                                    variant="ghost"
-                                    role="option"
-                                    aria-selected={cur}
-                                    disabled={modelState !== 'ready'}
-                                    tabIndex={cur || (!curModel && m === filteredModels[0]) ? 0 : -1}
-                                    onKeyDown={(event) => {
-                                      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-                                      event.preventDefault()
-                                      const items = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])
-                                      const pos = items.indexOf(event.currentTarget)
-                                      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-                                        : (pos + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-                                      items[next]?.focus({ preventScroll: true })
-                                      items[next]?.scrollIntoView({ block: 'nearest' })
-                                    }}
-                                    className="set-pick-item"
-                                    data-on={cur || undefined}
-                                    onClick={() => {
-                                      const nextEffort = m.reasoningEfforts?.includes(settings.reasoningEffort) ? settings.reasoningEffort : ''
-                                      setHarnessSelection({ harness: targetId, model: m.id, reasoningEffort: nextEffort || undefined })
-                                      onChange({ ...settings, harness: targetId, model: m.id, reasoningEffort: nextEffort })
-                                      if (desc?.kind === 'acp') void probe.ensureModelOptions(targetId, m.id)
-                                      setPickOpen(null)
-                                    }}
-                                  >
-                                    <span className="set-pick-item-ic" style={{ '--h-color': h.color } as React.CSSProperties}>
-                                      <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
-                                    </span>
-                                    <span className="set-pick-item-v">{m.label}{m.id !== m.label && <small>{m.id}</small>}</span>
-                                    {cur && <Icon name="check" className="ui-icon set-pick-item-ck" />}
-                                  </Button>
-                                )
-                              })}
-                              {filteredModels.length === 0 && (
-                                <p className="set-pick-note">没有匹配的模型</p>
-                              )}
-                            </div>
-                          </PopoverContent>
-                        </Popover>
-                        {on
-                          ? <span className="set-default-engine" data-current><UiIcon icon={SemIcons.check} size="xs" />默认</span>
-                          : <Button variant="ghost" type="button" className="set-default-engine" disabled={modelState !== 'ready' || !list.length} aria-label={`将 ${h.name} 设为默认引擎`} onClick={() => pickHarness(targetId)}>设为默认</Button>}
-                      </div>
-                      <div className="set-hcard-actions">
-                        {capTags.length > 0 && (
-                          <div className="set-hcard-caps" aria-label="引擎能力">
-                            {capTags.map((tag) => (
-                              <span key={tag} className="set-hcard-cap" data-warn={tag === '不支持只读' || undefined}>{tag}</span>
-                            ))}
-                          </div>
-                        )}
-                        <div className="set-hcard-tools">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            disabled={isProbingOne || rechecking}
-                            aria-label={`重新检测 ${h.name}`}
-                            onClick={() => recheckOne(targetId)}
-                          >
-                            <UiIcon icon={SemIcons.refresh} size="xs" className={isProbingOne ? 'animate-spin' : undefined} />
-                            {isProbingOne ? '检测中…' : '重测'}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            aria-expanded={expanded}
-                            onClick={() => setExpandedId(expanded ? null : targetId)}
-                          >
-                            {expanded ? '收起' : '详情'}
-                          </Button>
-                        </div>
-                      </div>
-                      {expanded && (
-                        <dl className="set-hcard-detail">
-                          <div><dt>引擎标识</dt><dd className="num">{targetId}</dd></div>
-                          {desc?.kind && <div><dt>接入协议</dt><dd>{KIND_LABELS[desc.kind] ?? desc.kind}</dd></div>}
-                          {defaultModel && <div><dt>目录默认</dt><dd>{defaultModel.label || defaultModel.id}</dd></div>}
-                          {cardChecked && <div><dt>最近检测</dt><dd className="num">{cardChecked}{desc?.stale ? '（缓存已过期）' : ''}</dd></div>}
-                          {desc?.note && <div><dt>说明</dt><dd>{desc.note}</dd></div>}
-                        </dl>
-                      )}
-                      {modelFailed && (
-                        <p role="status" className="set-hcard-stale">
-                          {list.length ? '目录更新失败，显示上次结果。' : '请检查本地服务。'}
-                          <Button variant="outline" size="xs" disabled={isProbingOne} onClick={() => recheckOne(targetId)}>重试</Button>
-                        </p>
-                      )}
-                      {stale && <p id={`set-stale-${targetId}`} className="set-hcard-stale">已保存的模型 {settings.model} 不在当前引擎的模型列表中，请重新选择。</p>}
+                  <div key={targetId} ref={on ? activeRow : undefined} className="set-hcard" data-on={on || undefined}>
+                    <EngineIcon harness={h} />
+                    <div className="set-agent-who">
+                      <b>{h.name}</b>
+                      <small><span className="fm-dot" data-s={STATE_KEY.available} />{AVAILABILITY_LABEL.available}</small>
                     </div>
+                    <ModelPicker harness={h} catalog={catalog} active={on} savedModel={settings.model}
+                                 open={pickOpen === targetId} onOpen={open => setPickOpen(open ? targetId : null)}
+                                 onPick={m => {
+                                   const nextEffort = m.reasoningEfforts?.includes(settings.reasoningEffort) ? settings.reasoningEffort : ''
+                                   setHarnessSelection({ harness: targetId, model: m.id, reasoningEffort: nextEffort || undefined })
+                                   onChange({ ...settings, harness: targetId, model: m.id, reasoningEffort: nextEffort })
+                                   if (desc?.kind === 'acp') void probe.ensureModelOptions(targetId, m.id)
+                                 }} />
+                    {on
+                      ? <span className="set-default-engine" data-current><UiIcon icon={SemIcons.check} size="xs" />默认</span>
+                      : <Button variant="ghost" type="button" size="xs" className="set-default-engine"
+                                disabled={state !== 'ready' || !models.length} aria-label={`将 ${h.name} 设为默认引擎`}
+                                onClick={() => pickHarness(targetId)}>设为默认</Button>}
+                    <div className="set-hcard-tools">
+                      <HintTooltip label={recheckLabel} side="top">
+                        <Button type="button" variant="ghost" size="icon-sm" disabled={rechecking}
+                                aria-label={recheckLabel} onClick={() => recheckOne(targetId)}>
+                          <UiIcon icon={SemIcons.refresh} size="sm" />
+                        </Button>
+                      </HintTooltip>
+                      <HintTooltip label={detailLabel} side="top">
+                        <Button type="button" variant="ghost" size="icon-sm" aria-expanded={expanded}
+                                aria-label={detailLabel} onClick={() => setExpandedId(expanded ? null : targetId)}>
+                          <UiIcon icon={SemIcons.info} size="sm" />
+                        </Button>
+                      </HintTooltip>
+                    </div>
+                    {on && effort}
+                    {state === 'failed' && (
+                      <p role="status" className="set-hcard-stale">
+                        {models.length ? '目录更新失败，显示上次结果。' : '模型目录读取失败，请检查本地服务。'}
+                        <Button variant="outline" size="xs" onClick={() => recheckOne(targetId)}>重试</Button>
+                      </p>
+                    )}
+                    {on && activeResolved.modelInvalid && (
+                      <p id={`set-stale-${h.id}`} className="set-hcard-stale" role="status">{activeResolved.modelInvalidReason}</p>
+                    )}
+                    {expanded && (
+                      <dl className="set-hcard-detail">
+                        <div><dt>引擎标识</dt><dd>{targetId}</dd></div>
+                        {desc?.version && <div><dt>版本</dt><dd>{desc.version}</dd></div>}
+                        {desc?.kind && <div><dt>接入协议</dt><dd>{KIND_LABELS[desc.kind] ?? desc.kind}</dd></div>}
+                        {defaultModel && <div><dt>目录默认</dt><dd>{defaultModel.label || defaultModel.id}</dd></div>}
+                        {caps && (
+                          <div><dt>引擎能力</dt><dd>
+                            {[caps.streaming === 'token' && '流式', caps.reasoning && '思考', caps.tools && '工具',
+                              caps.resume && '续接', caps.readOnlyPlan === false ? '不支持只读' : '支持只读'].filter(Boolean).join(' · ')}
+                          </dd></div>
+                        )}
+                        {cardChecked && <div><dt>最近检测</dt><dd>{cardChecked}</dd></div>}
+                        {desc?.note && <div><dt>说明</dt><dd>{desc.note}</dd></div>}
+                      </dl>
+                    )}
                   </div>
                 )
               })}
@@ -379,75 +387,57 @@ export function SettingsAiSection({
           {!listChecking && !listBroken && pendingHarnesses.length > 0 && (
             <div className="set-agent-more">
               {!noneReady && (
-                <button
-                  type="button"
-                  className="set-agent-more-head"
-                  aria-expanded={showInstall}
-                  onClick={() => setShowInstall((v) => !v)}
-                >
-                  <Icon name="circle-alert" />
+                <Button type="button" variant="ghost" size="sm" className="set-agent-more-head"
+                        aria-expanded={showInstall} onClick={() => setShowInstall(v => !v)}>
+                  <UiIcon icon={SemIcons.chevronRight} size="xs" className="set-agent-more-chev" />
                   <span>暂不可用的引擎</span>
                   <small className="num">{pendingHarnesses.length}</small>
-                  <Icon name="chevron-down" className="ui-icon set-agent-more-chev" />
-                </button>
+                </Button>
               )}
               {(showInstall || noneReady) && (
-                <div className="set-agent-more-body">
-                  <p className="set-hint">
-                    {noneReady ? '本机还没有可用的引擎，暂不能发送任务。' : '以下引擎暂不可用。'}
-                  </p>
-                  <div className="set-hcards set-pending-hcards">
-                    {pendingHarnesses.map((h) => {
-                      const desc = matchHarness(probe.harnesses, h.id)
-                      const targetId = desc?.id ?? h.id
-                      const normId = normalizeHarnessId(targetId)
-                      const st = stateOf(targetId)
-                      const reasonInfo = describeHarnessReason(desc?.reasonCode, desc?.status, st.note)
-                      const isProbingOne = Boolean(probe.probingHarnesses?.[normId])
-                      const cardChecked = formatTime(desc?.checkedAt ?? probe.cachedAt)
-                      const tagLabel = h.placeholderNote ? '暂未开放' : desc?.stale ? '目录过期' : reasonInfo.badge ?? AVAILABILITY_LABEL[st.state]
-                      const reason = h.placeholderNote ?? (probe.access === 'demo'
-                        ? '当前仅供演示，无法发送真实任务。'
-                        : sentence(st.note?.trim() || '本机未接入这个引擎') + (st.note?.includes('重新检测') ? '' : reasonInfo.guidance))
-                      return (
-                        <div key={targetId} className="set-hcard" data-pending>
-                          <span className="set-hcard-side" style={{ '--h-color': h.color } as React.CSSProperties}>
-                            <i style={{ maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` }} />
-                          </span>
-                          <div className="set-agent-who">
-                            <b>
-                              {h.name}
-                              {desc?.version ? <span className="set-agent-ver num"> · {desc.version}</span> : null}
-                            </b>
-                            <small title={reason}>{reason}</small>
-                            {desc?.stale && probe.modelsByHarness[targetId]?.length > 0 && (
+                <div className="set-hcards set-pending-hcards">
+                  {noneReady && !checking.length && !probe.stale && <p className="set-hint">本机暂无可用引擎，暂不能发送任务。</p>}
+                  {pendingHarnesses.map(h => {
+                    const desc = matchHarness(probe.harnesses, h.id)
+                    const targetId = desc?.id ?? h.id
+                    const st = stateOf(targetId)
+                    const reasonInfo = describeHarnessReason(desc?.reasonCode, desc?.status, st.note)
+                    const isProbingOne = Boolean(probe.probingHarnesses?.[normalizeHarnessId(targetId)])
+                    const cardChecked = formatTime(desc?.checkedAt ?? probe.cachedAt)
+                    const stale = desc && (desc.stale || probe.stale)
+                    const tagLabel = h.placeholderNote ? '暂未开放' : isProbingOne ? AVAILABILITY_LABEL.checking
+                      : stale ? '目录过期' : reasonInfo.badge ?? AVAILABILITY_LABEL[st.state]
+                    const reason = h.placeholderNote ?? (probe.access === 'demo'
+                      ? '当前仅供演示，无法发送真实任务。'
+                      : sentence(st.note?.trim() || '本机未接入这个引擎') + (st.note?.includes('重新检测') ? '' : reasonInfo.guidance))
+                    return (
+                      <div key={targetId} className="set-hcard" data-pending>
+                        <EngineIcon harness={h} />
+                        <b>{h.name}</b>
+                        <span className="set-agent-tag"><span className="fm-dot" data-s={STATE_KEY[st.state]} />{tagLabel}</span>
+                        {!h.placeholderNote && (
+                          <>
+                            {!isProbingOne && <small>{reason}</small>}
+                            {stale && probe.modelsByHarness[targetId]?.length > 0 && (
                               <details>
                                 <summary>上次检测的模型（仅供查看）</summary>
-                                <small>{probe.modelsByHarness[targetId].map((m) => m.label || m.id).join('、')}</small>
+                                <small>{probe.modelsByHarness[targetId].map(m => m.label || m.id).join('、')}</small>
                               </details>
                             )}
-                            {!h.placeholderNote && (
-                              <div className="set-hcard-tools">
-                                {cardChecked && <span className="set-agent-checked num">检测于 {cardChecked}</span>}
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  disabled={isProbingOne || rechecking}
-                                  aria-label={`重新检测 ${h.name}`}
-                                  onClick={() => recheckOne(targetId)}
-                                >
-                                  <UiIcon icon={SemIcons.refresh} size="xs" className={isProbingOne ? 'animate-spin' : undefined} />
-                                  {isProbingOne ? '检测中…' : reasonInfo.action === 'login' ? '登录后重测' : '重新检测'}
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-                          <span className="set-agent-tag" data-s={STATE_KEY[st.state]}>{tagLabel}</span>
-                        </div>
-                      )
-                    })}
-                  </div>
+                            {!probe.stale && <div className="set-hcard-tools">
+                              {desc?.version && <span className="num">{desc.version}</span>}
+                              {cardChecked && <span className="num">检测于 {cardChecked}</span>}
+                              <Button type="button" variant="ghost" size="xs" disabled={isProbingOne || rechecking}
+                                      aria-label={`重新检测 ${h.name}`} onClick={() => recheckOne(targetId)}>
+                                <UiIcon icon={SemIcons.refresh} size="xs" className={isProbingOne ? 'animate-spin' : undefined} />
+                                {isProbingOne ? '检测中…' : reasonInfo.action === 'login' ? '登录后重测' : '重新检测'}
+                              </Button>
+                            </div>}
+                          </>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               )}
             </div>
@@ -455,48 +445,12 @@ export function SettingsAiSection({
         </SettingsGroup>
       )}
 
-      {activeResolved.availability.state === 'available' && activeResolved.catalog.state === 'ready' && !activeResolved.modelInvalid && (
-        activeResolved.isAcp && activeResolved.optionState === 'loading' ? (
-          <SettingsGroup title="默认思考强度">
-            <Row label="思考深度" hint="正在从 ACP 引擎读取当前模型支持的思考强度…">
-              <span className="set-hint">读取中…</span>
-            </Row>
-          </SettingsGroup>
-        ) : activeResolved.isAcp && activeResolved.optionState === 'failed' ? (
-          <SettingsGroup title="默认思考强度">
-            <Row label="思考深度" hint={activeResolved.optionError || '暂时无法读取当前模型的强度选项'}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => activeResolved.modelId && void probe.ensureModelOptions(activeResolved.harnessId, activeResolved.modelId, { force: true })}
-              >
-                重试读取
-              </Button>
-            </Row>
-          </SettingsGroup>
-        ) : effortOptions.length > 0 ? (
-          <SettingsGroup title="默认思考强度">
-            <Row label="思考深度" hint="新会话默认使用的推理强度，按当前所选模型真实能力展示">
-              <Seg
-                ariaLabel="默认思考强度"
-                value={effectiveEffort}
-                options={effortOptions}
-                onChange={(v) => {
-                  setHarnessSelection({ harness: activeResolved.harnessId, model: activeResolved.requestModel, reasoningEffort: v || undefined })
-                  onChange({ ...settings, reasoningEffort: v })
-                }}
-              />
-            </Row>
-          </SettingsGroup>
-        ) : null
-      )}
-
       <SettingsGroup title="全局导演风格与过程预设">
         <div className="set-director-block">
           <div className="set-director-head">
             <div className="set-row-label">
               <b>全局创作风格说明</b>
-              <em>用于统一你偏好的节奏、字幕、配音与视觉习惯，随时可一键套用或清空</em>
+              <em>统一设置视频节奏、字幕、配音与视觉偏好。</em>
             </div>
             {settings.directorPrompt.trim() && (
               <Button variant="ghost" size="sm" onClick={() => onChange({ ...settings, directorPrompt: '' })}>
@@ -508,15 +462,18 @@ export function SettingsAiSection({
             {DIRECTOR_STYLE_PRESETS.map((p) => {
               const active = settings.directorPrompt.trim() === p.prompt
               return (
-                <button
+                <Button
                   key={p.id}
                   type="button"
+                  variant="ghost"
+                  size="xs"
+                  aria-pressed={active}
                   className="set-director-chip"
                   data-on={active || undefined}
                   onClick={() => onChange({ ...settings, directorPrompt: p.prompt })}
                 >
                   {p.label}
-                </button>
+                </Button>
               )
             })}
           </div>
@@ -540,16 +497,6 @@ export function SettingsAiSection({
           />
         </Row>
       </SettingsGroup>
-
-      {!probe.stale && (
-        <SettingsGroup title="连接与探测">
-          <Row label="本机引擎与模型目录" hint={checkedLabel}>
-            <Button variant="outline" size="sm" disabled={rechecking || listChecking} onClick={recheckAll}>
-              {rechecking || listChecking ? AVAILABILITY_LABEL.checking : '重新检测全部'}
-            </Button>
-          </Row>
-        </SettingsGroup>
-      )}
     </section>
   )
 }

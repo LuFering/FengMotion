@@ -33,12 +33,12 @@ const job = {
   }] },
 }
 
-async function fixture({ view = 'home', width = 1360, height = 830, theme = 'light', override, script, savedText, selection } = {}) {
+async function fixture({ view = 'home', width = 1360, height = 830, theme = 'light', override, script, savedText, selection, defaults } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce', serviceWorkers: 'block' })
   page.setDefaultTimeout(8000)
   const posts = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.addInitScript(t => localStorage.setItem('fengmotion:settings', JSON.stringify({ theme: t, reduceMotion: true })), theme)
+  await page.addInitScript(value => localStorage.setItem('fengmotion:settings', JSON.stringify(value)), { theme, reduceMotion: true, ...defaults })
   if (selection) await page.addInitScript(value => {
     if (!localStorage.getItem('fengmotion:engine-selection')) localStorage.setItem('fengmotion:engine-selection', JSON.stringify(value))
   }, selection)
@@ -456,7 +456,7 @@ async function agentTimeout() {
   await page.close()
 }
 
-try {
+async function runStates() {
   for (const size of [desktop, narrow, tactile]) {
     for (const check of [homeStates, speech, modelCheck, harnessSelection, selectionHistory, queueCancel, contextMenu]) {
       console.log(check.name, size.theme)
@@ -471,6 +471,13 @@ try {
     console.log('composerRetry', size.theme, problem)
     await composerRetry(size, problem)
   }
+}
+
+try {
+  if (process.argv.includes('--harness-gallery')) {
+    const { harnessGallery } = await import('./harness-gallery.mjs')
+    await harnessGallery({ fixture, capture, layout })
+  } else await runStates()
   assert.deepEqual(errors, [])
   console.log('AI 与字幕界面状态回归通过。仅使用本地替身。')
 } finally {

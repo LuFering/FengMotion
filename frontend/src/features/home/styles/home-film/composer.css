@@ -209,6 +209,6 @@
   .hf-toolbar { flex-wrap: wrap; }
   .hf-send-group { flex-basis: 100%; justify-content: flex-end; }
 
-  .hf-send-group .hf-harness-pop { width: min(304px, 100cqi - 26px); right: -36px; }
+  .hf-send-group .hf-harness-pop { width: 100cqi; right: -49px; }
   .hf-modewrap .hf-workdir-menu { width: min(222px, 100cqi - 56px); }
 }

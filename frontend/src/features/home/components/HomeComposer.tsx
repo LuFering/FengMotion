@@ -10,6 +10,7 @@ import {
   formatEffortLabel,
   isSameHarnessId,
   normalizeHarnessId,
+  showModelId,
   type Harness,
 } from '@/features/harness/model/harnesses'
 import {
@@ -19,6 +20,7 @@ import {
   type HarnessProbe,
   type modelsOf,
 } from '@/features/harness/hooks/useHarnesses'
+import { HarnessEffort } from '@/features/harness/components/HarnessEffort'
 import { formatSelectionSummary, type ResolvedEngineSelection } from '@/features/harness/model/selection'
 import type { Attachment, Workdir } from '@/features/home/Home'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
@@ -53,31 +55,30 @@ function navigateHarness(event: React.KeyboardEvent<HTMLDivElement>) {
   if (event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) return
   const target = event.target as HTMLElement
   const pane = target.closest('.hf-hp-pane[data-active]')
-  if (!pane || target.matches('input')) return
-  const group = target.closest('[role="radiogroup"]')
-  if (!group && event.key === 'ArrowLeft' && pane.querySelector('.hf-hp-back')) {
+  if (!pane || (target.matches('input') && !['ArrowDown', 'ArrowUp'].includes(event.key))) return
+  if (target.closest('[role="radiogroup"]')) return
+  if (event.key === 'ArrowLeft' && pane.querySelector('.hf-hp-back')) {
     event.preventDefault()
     pane.querySelector<HTMLButtonElement>('.hf-hp-back')?.click()
     return
   }
-  if (!group && event.key === 'ArrowRight' && target.matches('[role="option"]') && !pane.querySelector('.hf-hp-back')) {
+  if (event.key === 'ArrowRight' && target.matches('[role="option"]') && !pane.querySelector('.hf-hp-back')) {
     event.preventDefault()
     target.click()
     return
   }
-  const items = Array.from((group ?? pane).querySelectorAll<HTMLButtonElement>(group ? '[role="radio"]' : '[role="option"]:not(:disabled)'))
+  const items = Array.from(pane.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)'))
   if (!items.length) return
   const current = items.indexOf(target as HTMLButtonElement)
   let next: number
   if (event.key === 'Home') next = 0
   else if (event.key === 'End') next = items.length - 1
-  else if (event.key === 'ArrowDown' || (group && event.key === 'ArrowRight')) next = (current + 1) % items.length
-  else if (event.key === 'ArrowUp' || (group && event.key === 'ArrowLeft')) next = current <= 0 ? items.length - 1 : current - 1
+  else if (event.key === 'ArrowDown') next = (current + 1) % items.length
+  else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1
   else return
   event.preventDefault()
   items[next].focus({ preventScroll: true })
   revealHarnessItem(items[next])
-  if (group) items[next].click()
 }
 
 export interface HomeComposerProps {
@@ -174,14 +175,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
   const efforts = resolved.availableEfforts
   const hasEffortDrawer = resolved.availability.state === 'available' && catalog.state === 'ready'
     && !modelInvalid
-    && (efforts.length > 0 || (resolved.isAcp && (resolved.optionState === 'loading' || resolved.optionState === 'failed')))
-  const hasDefaultEffort = efforts.some((v) => v.toLowerCase() === 'default')
-  const effortOptions = efforts.length > 0
-    ? [
-        ...(hasDefaultEffort ? [] : [{ value: '', label: '默认' }]),
-        ...efforts.map((value) => ({ value, label: formatEffortLabel(value) })),
-      ]
-    : []
+    && (efforts.length > 0 || !!resolved.requestedEffort || (resolved.isAcp && (resolved.optionState === 'loading' || resolved.optionState === 'failed')))
   const expandedModel = harnessPane !== null && hasEffortDrawer && collapsedModel !== effectiveModel ? effectiveModel : null
   const filteredModels = !modelSearch.trim()
     ? catalog.models
@@ -478,7 +472,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                                 <b>{h.name}</b>
                                 <small>{statusSub}</small>
                               </span>
-                              {selected && <span className="hf-hp-ck" aria-hidden="true">✓</span>}
+                              {selected && <UiIcon icon={SemIcons.check} size="xs" className="hf-hp-ck" />}
                               {!h.placeholderNote && <svg className="hf-hp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>}
                             </button>
                             )
@@ -496,7 +490,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                             className="hf-hp-back"
                             disabled={Boolean(probe.probingHarnesses?.[normalizeHarnessId(harnessId)]) || engineChecking}
                             onClick={refreshActiveEngine}
-                            title={`重新检测 ${harness.name}`}
+                            aria-label={`重新检测 ${harness.name}`}
                           >
                             重测
                           </button>
@@ -508,11 +502,12 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                         )}
                         {catalog.models.length > 5 && (
                           <div className="hf-hp-search">
+                            <UiIcon icon={SemIcons.search} size="xs" />
                             <input
-                              type="text"
+                              type="search"
                               value={modelSearch}
                               onChange={(e) => setModelSearch(e.target.value)}
-                              placeholder="搜索模型名或 provider…"
+                              placeholder="搜索模型或提供商"
                               aria-label={`搜索 ${harness.name} 模型`}
                             />
                           </div>
@@ -539,24 +534,20 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                             const openDrawer = expandedModel === m.id && selected
                             return (
                             <div key={m.id} className="hf-hp-modelwrap" data-open={openDrawer || undefined}>
-                              <button type="button" className="hf-hp-item hf-hp-model" role="option"
+                              <button type="button" className="hf-hp-item hf-hp-model" role="option" data-model-id={m.id}
                                       aria-selected={selected} aria-expanded={openDrawer}
                                       disabled={notReady || catalog.state !== 'ready'}
                                       title={m.label !== m.id ? `${m.label} (${m.id})` : m.label}
-                                      tabIndex={selected || (!effectiveModel && m === filteredModels[0]) ? 0 : -1}
+                                      tabIndex={selected || (m === filteredModels[0] && !filteredModels.some(row => row.id === effectiveModel)) ? 0 : -1}
                                       onClick={() => {
                                         setCollapsedModel(openDrawer ? m.id : null)
                                         setModel(m.id)
                                       }}>
-                                <span className="hf-hp-radio" aria-hidden="true" />
                                 <span className="hf-hp-txt">
-                                  <b>{m.label}</b>
-                                  {m.id !== m.label && <small>{m.id}</small>}
+                                  <b>{m.label || m.id}</b>
+                                  {showModelId(m) && <small>{m.id}</small>}
                                 </span>
-                                <span className="hf-hp-ck" aria-hidden="true">✓</span>
-                                {selected && hasEffortDrawer && (
-                                  <svg className="hf-hp-go hf-hp-go-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-                                )}
+                                {selected && <UiIcon icon={SemIcons.check} size="sm" className="hf-hp-ck" />}
                               </button>
                               {/* 选中模型下方展开真实思考强度抽屉：不展示未接线的假强度或上下文偏好 */}
                               {openDrawer && (
@@ -578,22 +569,12 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                                         重试
                                       </Button>
                                     </div>
-                                  ) : effortOptions.length > 0 ? (
+                                  ) : (
                                     <div className="hf-hp-row">
-                                      <span className="hf-hp-label">思考强度</span>
-                                      <div className="hf-hp-seg" role="radiogroup" aria-label="思考强度">
-                                        {effortOptions.map(({ value, label }) => {
-                                          const checked = (resolved.effectiveEffort ?? (hasDefaultEffort ? 'default' : '')) === value
-                                          return (
-                                            <button key={value || '__default__'} type="button" role="radio" aria-checked={checked}
-                                                    tabIndex={checked ? 0 : -1}
-                                                    className={checked ? 'on' : undefined}
-                                                    onClick={() => setReasoningEffort(value)}>{label}</button>
-                                          )
-                                        })}
-                                      </div>
+                                      {efforts.length > 0 && <span className="hf-hp-label">思考强度</span>}
+                                      <HarnessEffort efforts={efforts} value={resolved.requestedEffort} onChange={setReasoningEffort} />
                                     </div>
-                                  ) : null}
+                                  )}
                                 </div>
                               )}
                             </div>

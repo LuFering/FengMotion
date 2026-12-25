@@ -144,6 +144,12 @@ export function mergeHarnessesForDisplay(discovered: readonly HarnessDescriptor[
   return result
 }
 
+/** 仅在 ID 含有额外信息时另起一行。选择和搜索始终使用原始 ID。 */
+export function showModelId(model: { id: string; label?: string }): boolean {
+  const normalize = (name: string) => name.toLowerCase().replace(/[\s-]+/g, '-')
+  return !!model.label && normalize(model.label) !== normalize(model.id)
+}
+
 /** 后端真实思考强度枚举的中文展示名；未知档位原样透传，不丢弃也不伪造。 */
 export const EFFORT_LABELS: Record<string, string> = {
   none: '关闭',

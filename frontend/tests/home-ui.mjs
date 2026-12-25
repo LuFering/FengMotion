@@ -144,7 +144,7 @@ try {
     assert.equal(await selected.getAttribute('aria-expanded'), 'true')
     await key('Tab')
     await key('ArrowRight')
-    assert.ok(await page.locator('.hf-hp-seg [aria-checked="true"]:focus').count())
+    assert.ok(await page.locator('.hf-hp-drawer [aria-checked="true"]:focus').count())
     await key('Shift+Tab')
     await key('ArrowLeft')
     assert.ok(await page.locator('.hf-hp-pane[data-active] [aria-label="引擎"]').count())

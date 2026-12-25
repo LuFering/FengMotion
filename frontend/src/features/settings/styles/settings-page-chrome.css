@@ -863,83 +863,6 @@ html[data-theme='tactile'] .set-mailx .set-key kbd {
   box-shadow: 0 1.5px 0 #22231f;
 }
 
-/* 引擎清单：左侧名称和状态，右侧使用当前模型的真实目录。 */
-.set-mailx .set-hcards {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.set-mailx .set-hcard {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-  min-height: 0;
-  padding: 14px;
-  border: 1px solid var(--set-divider);
-  border-radius: 10px;
-  background: var(--set-canvas);
-}
-.set-mailx .set-hcard-top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-}
-.set-mailx .set-hcard .set-default-engine,
-.set-mailx .set-hcard[data-pending] .set-agent-tag {
-  position: static;
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  align-self: center;
-}
-.set-mailx .set-hcard .set-agent-pick {
-  grid-column: 1 / -1;
-  height: 34px;
-  gap: 8px;
-  padding-inline: 10px;
-  border-radius: 8px;
-  background: var(--set-card);
-}
-.set-mailx .set-hcard .set-agent-pick:hover { border-color: var(--line2); }
-.set-mailx .set-hcard .set-agent-pick .v { font-size: 12.5px; }
-.set-mailx .set-pending-hcards .set-hcard[data-pending] { grid-template-columns: 36px minmax(0, 1fr) auto; min-height: 0; }
-.set-mailx .set-hcard[data-pending] .set-agent-tag { grid-column: 3; align-self: start; }
-.set-mailx .set-hcard[data-pending] .set-agent-who small {
-  display: block;
-  overflow: visible;
-  margin-top: 4px;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 520px) {
-  .set-mailx .set-hcard { gap: 8px; padding: 10px; }
-  .set-mailx .set-hcard .set-hcard-main, .set-mailx .set-hcard .set-hcard-top { display: contents; }
-  .set-mailx .set-hcard, .set-mailx .set-pending-hcards .set-hcard[data-pending] { grid-template-columns: 32px minmax(0, 1fr) auto; }
-  .set-mailx .set-hcard .set-hcard-side { width: 32px; height: 32px; }
-  .set-mailx .set-hcard .set-agent-who b { white-space: normal; overflow-wrap: anywhere; }
-  .set-mailx .set-hcard .set-default-engine { grid-column: 3; }
-  .set-mailx .set-hcard .set-hcard-stale { grid-column: 1 / -1; }
-  .set-mailx .set-hcard[data-pending] .set-agent-who { display: contents; }
-  .set-mailx .set-hcard[data-pending] .set-agent-who small { grid-column: 1 / -1; }
-}
-
-html[data-theme='tactile'] .set-mailx .set-hcard {
-  border: 1.5px solid #22231f;
-  background: #f3efe4;
-  box-shadow: 2px 2px 0 #22231f;
-}
-
-.set-mailx .set-hcard[data-on] {
-  border-color: var(--set-active-bg);
-  box-shadow: 0 0 0 1px var(--set-active-bg);
-}
-
-html[data-theme='tactile'] .set-mailx .set-hcard[data-on] {
-  border-color: #22231f;
-  background: #faf8f1;
-  box-shadow: 2.5px 2.5px 0 #22231f;
-}
-
 .set-mailx .set-group > .set-backup-preview {
   display: grid;
   gap: 10px;
@@ -1233,10 +1156,6 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
     gap: 10px;
   }
 
-  .set-mailx .set-hcards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .set-mailx .set-nav { scroll-padding-inline: 12px; }
 }
 
@@ -1347,102 +1266,6 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   color: var(--fg);
 }
 
-/* ── AI 引擎卡片能力标签 ────────────────────────────────────────── */
-.set-mailx .set-hcard-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.set-mailx .set-hcard-caps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.set-mailx .set-hcard-cap {
-  padding: 2px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--set-divider);
-  background: color-mix(in srgb, var(--fg) 4%, transparent);
-  font-size: 10.5px;
-  line-height: 1.4;
-  color: var(--dim);
-}
-
-.set-mailx .set-hcard-cap[data-warn] {
-  border-color: color-mix(in srgb, var(--warn) 38%, var(--set-divider));
-  color: var(--warn);
-}
-
-.set-mailx .set-hcard-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.set-mailx .set-agent-ver,
-.set-mailx .set-agent-checked {
-  font-size: 10.5px;
-  font-weight: 400;
-  color: var(--dim);
-}
-
-.set-mailx .set-hcard-detail {
-  display: grid;
-  gap: 4px;
-  margin: 8px 0 0;
-  padding-top: 8px;
-  border-top: 1px solid var(--set-divider);
-  font-size: 11px;
-  color: var(--dim);
-}
-
-.set-mailx .set-hcard-detail > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.set-mailx .set-hcard-detail dt {
-  flex: none;
-  color: var(--dim);
-}
-
-.set-mailx .set-hcard-detail dd {
-  margin: 0;
-  color: var(--fg);
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-
-.set-pick-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 8px 6px;
-  padding: 0 8px;
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--hole);
-  color: var(--dim);
-}
-
-.set-pick-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--fg);
-  font-size: 12px;
-}
-
 /* ── 创作场景一键预设卡片 ──────────────────────────────────────── */
 .set-mailx .set-preset-grid {
   display: grid;
@@ -1546,7 +1369,7 @@ html[data-theme='tactile'] .set-mailx .set-preset-card[data-on] {
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--set-divider);
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--set-canvas);
   color: var(--dim);
   font-size: 11.5px;
