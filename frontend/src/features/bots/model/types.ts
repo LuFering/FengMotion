@@ -5,7 +5,7 @@
  * 运行不另造执行器：在目标项目下新建一条「Bot · 名称」会话 → 发送用户消息 → 带 sessionId/userMessageId
  * 调用既有创作作业（`submitCreation`），结果写进该会话，工作台可完整打开。
  *
- * 后端没有 Bot 域（无 /api/bots、无调度）：定时/事件触发、跨设备同步、出片输出均为「规划中」。
+ * 工作台自动派遣由后端创作回合管理，独立于这里的手动会话与运行记录。
  */
 import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 
@@ -139,7 +139,7 @@ export interface BotAdoption {
 export interface BotStoreDoc {
   schemaVersion: 1
   bots: Bot[]
-  /** 每个 Bot 最多保留 20 条，按 startedAt 倒序 */
+  /** 每个成员在各项目独立保留最近 20 轮，另保留进行中、状态未知和已采用的记录 */
   runs: BotRun[]
   /** 采用记录；旧文档缺省为 [] */
   adoptions: BotAdoption[]

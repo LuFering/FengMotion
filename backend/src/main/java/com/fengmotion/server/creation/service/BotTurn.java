@@ -59,10 +59,12 @@ final class BotTurn implements CodexTurnTools {
 
     @Override public String instructions() {
         return """
-                工作台可按需委托专长任务。需要批量核对字幕每行字数或定位超限行时，优先用 fm_bot_list 查找能力，
-                再用 fm_bot_dispatch 仅提交相关字幕正文和限制。用 fm_bot_status 查询，fm_bot_result 取回报告后再回答。
-                重试同一委托沿用 key，放弃时调用 fm_bot_cancel。工具不可用时说明限制，不虚构交付。
-                其他工作自行完成。检查报告不代表已经修改视频。""";
+                ## 工作台字幕字数核查
+                用户给出字幕和每行字数上限，要求逐行计数或找出超限行时，即使只有几行也要用以下工具核实，避免漏行或误数。
+                1. 调用 fm_bot_list 确认能力，再用 fm_bot_dispatch 只提交相关字幕原文与上限，保留空格和换行。重试沿用 key。
+                2. 用返回的 taskId 调用 fm_bot_status，再用 fm_bot_result 取回报告。根据报告逐行回答，列出超限行。
+                3. 要求撤回时直接调用 fm_bot_cancel，按实际状态答复。工具不可用或报告缺失时说明限制，不虚构交付。
+                只查字数时不修改工程。用户明确拒绝委托或任务与字数核查无关时，不调用这些工具。""";
     }
 
     private static ArrayNode definitionsForTurn() {

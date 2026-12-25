@@ -177,7 +177,7 @@ export function BotBrief({ bot, project, draft, onDraft, sources, note, notice, 
           {draft.assigning && (
             <div ref={confirmation} className="bt-confirmation">
               {value.trim() && <p className="bt-preview"><span><small>待发送</small>{value.replace(/\s+/g, ' ')}</span></p>}
-              <Assignment bot={bot} project={project} draft={draft} disabled={disabled || running} summary={block || summary || (value.trim() ? '按上方内容制作' + bot.deliverable : '')}
+              <Assignment bot={bot} project={project} draft={draft} disabled={disabled || running} summary={block || summary || (value.trim() ? '确认后发送给' + identity(bot).name : '')}
                 onAdjust={() => { setExpanded(true); editor.current?.focus() }}
                 onCancel={() => onDraft({ ...draft, assigning: false })} onConfirm={onStart} />
             </div>

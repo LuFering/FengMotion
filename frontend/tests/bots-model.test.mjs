@@ -1081,6 +1081,25 @@ test('botStore 读取旧版文档时自动补齐字段，对话线、采用与�
       ['adoption-1', 'adoption-2', 'adoption-3'],
     )
 
+    // 同一成员的另一项目不能挤掉本项目的任务。撤销删除也按相同规则保留历史。
+    store.upsertRun({ ...migratedRun, id: 'active', state: 'running', finishedAt: null })
+    store.upsertRun({ ...migratedRun, id: 'old', projectId: 'proj-3' })
+    for (const projectId of ['proj-2', 'proj-1']) {
+      for (let i = 0; i < 21; i++) {
+        store.upsertRun({ ...migratedRun, projectId, id: projectId + '-' + i,
+          startedAt: new Date(Date.UTC(2026, 1, i + 1)).toISOString() })
+      }
+    }
+    const retained = store.getBotStoreSnapshot().runs
+    assert.equal(retained.filter(r => r.projectId === 'proj-2').length, 20)
+    assert.equal(retained.filter(r => r.projectId === 'proj-1').length, 22)
+    assert.ok(retained.some(r => r.id === 'old'))
+    assert.ok(retained.some(r => r.id === 'legacy-run' && r.reply === migratedRun.reply))
+    assert.ok(retained.some(r => r.id === 'active'))
+    assert.ok(!retained.some(r => r.id === 'proj-1-0'))
+    store.restoreBot(store.deleteBot('bot-legacy'))
+    assert.deepEqual(store.getBotStoreSnapshot().runs, retained)
+
     const copy = store.duplicateBot('bot-legacy')
     assert.deepEqual(copy.threads, {})
     assert.deepEqual(copy.ideas, migratedBot.ideas)
@@ -1157,7 +1176,14 @@ test('团队保留自定义身份，按专长交接，既有草稿和其他项�
 })
 
 test('Bot 主对话只展示交付正文，执行窗使用同一轮用户要求', async () => {
-  const { conversationItems, executionMessages } = await server.ssrLoadModule('/src/features/bots/model/conversation.ts')
+  const { conversationItems, executionMessages, matchesDelivery } = await server.ssrLoadModule('/src/features/bots/model/conversation.ts')
+  const delivered = { state: 'completed', reply: '分镜正文' }
+  const message = { text: '分镜正文', executedTools: [{ name: 'commandExecution', done: true }] }
+  assert.equal(matchesDelivery(delivered, message), true)
+  for (const override of [{ streaming: true }, { failed: true }, { stopped: true }, { text: '另一版' }]) {
+    assert.equal(matchesDelivery(delivered, { ...message, ...override }), false)
+  }
+  assert.equal(matchesDelivery({ ...delivered, state: 'running' }, message), false)
   const user = { id: 'u', role: 'user', text: '模板和完整指令' }
   const turn = { requestId: 'r', userMessageId: 'u', running: true, narration: '过程中的内容', reply: '部分回复' }
   const turns = new Map([['u', turn]])

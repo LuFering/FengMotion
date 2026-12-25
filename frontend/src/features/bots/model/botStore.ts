@@ -8,7 +8,7 @@
 import { readShotSource } from './pair'
 import { useSyncExternalStore } from 'react'
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { duplicateName, newBotFromTemplate, normalizeBot, normalizeRun } from './botModel'
+import { duplicateName, isTerminal, newBotFromTemplate, normalizeBot, normalizeRun } from './botModel'
 import type {
   Bot,
   BotAdoption,
@@ -24,7 +24,7 @@ import type {
 
 const STORAGE_KEY = 'fengmotion:bots:v1'
 const SCHEMA_VERSION: BotStoreDoc['schemaVersion'] = 1
-const MAX_RUNS_PER_BOT = 20
+const RECENT_RUNS_PER_PROJECT = 20
 const READ_ERROR_PREFIX = '本机 Bot 数据读取失败，已按空列表显示：'
 const WRITE_ERROR_PREFIX = 'Bot 未能保存到本机：'
 
@@ -553,7 +553,19 @@ export function deleteBot(
   return { bot, runs: removedRuns, adoptions: removedAdoptions }
 }
 
-/** 撤销删除：恢复 Bot 与它的运行/采用记录，并重新套用每 Bot 最多 20 条、按 startedAt 倒序。 */
+/** 每个成员在各项目独立保留最近 20 轮。更早但仍可接回或已采用的原文也要保留。 */
+function retainRuns(runs: BotRun[], adoptions: BotAdoption[]): BotRun[] {
+  const adopted = new Set(adoptions.map((a) => a.runId))
+  const counts = new Map<string, number>()
+  return runs.sort(byStartedAtDesc).filter((run) => {
+    const key = JSON.stringify([run.botId, run.projectId])
+    const count = counts.get(key) ?? 0
+    counts.set(key, count + 1)
+    return count < RECENT_RUNS_PER_PROJECT || !isTerminal(run.state) || run.state === 'unknown' || adopted.has(run.id)
+  })
+}
+
+/** 撤销删除时同时恢复运行和采用记录。 */
 export function restoreBot(snapshot: {
   bot: Bot
   runs: BotRun[]
@@ -568,29 +580,22 @@ export function restoreBot(snapshot: {
     : [bot, ...state.bots]
   const knownRunIds = new Set(state.runs.map((run) => run.id))
   const restored = snapshot.runs.filter((run) => run.botId === bot.id && !knownRunIds.has(run.id))
-  const botRuns = [...state.runs.filter((run) => run.botId === bot.id), ...restored]
-    .sort(byStartedAtDesc)
-    .slice(0, MAX_RUNS_PER_BOT)
-  const runs = [...state.runs.filter((run) => run.botId !== bot.id), ...botRuns].sort(byStartedAtDesc)
   const snapshotAdoptions = Array.isArray(snapshot.adoptions) ? snapshot.adoptions : []
   const knownAdoptionIds = new Set(state.adoptions.map((adoption) => adoption.id))
   const restoredAdoptions = snapshotAdoptions.filter(
     (adoption) => adoption.botId === bot.id && !knownAdoptionIds.has(adoption.id),
   )
   const adoptions = [...state.adoptions, ...restoredAdoptions]
-  commit(bots, runs, adoptions)
+  commit(bots, retainRuns([...state.runs, ...restored], adoptions), adoptions)
 }
 
-/** 写入或更新一条运行记录；每个 Bot 最多保留 20 条，按 startedAt 倒序。 */
+/** 写入或更新一条运行记录。 */
 export function upsertRun(run: BotRun): void {
   const state = ensureLoaded()
   /* Bot 已删除时不再写回：后台轮询晚到的结果不能留下没有归属的记录、占用本机配额。 */
   if (!state.bots.some((bot) => bot.id === run.botId)) return
   const withoutSame = state.runs.filter((item) => item.id !== run.id)
-  const botRuns = [...withoutSame.filter((item) => item.botId === run.botId), run]
-    .sort(byStartedAtDesc)
-    .slice(0, MAX_RUNS_PER_BOT)
-  const runs = [...withoutSame.filter((item) => item.botId !== run.botId), ...botRuns].sort(byStartedAtDesc)
+  const runs = retainRuns([...withoutSame, run], state.adoptions)
   commit(state.bots, runs, state.adoptions)
 }
 

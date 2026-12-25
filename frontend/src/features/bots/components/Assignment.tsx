@@ -20,7 +20,7 @@ export function Assignment({ bot, project, draft, summary, disabled, onConfirm, 
         {project.cover ? <img src={project.cover} alt="" /> : <MemberFace bot={bot} size={40} />}
         <div>
           <strong>{project.name} · {bot.deliverable || '新任务'}</strong>
-          <p>{[identity(bot).name + ' 负责', draft.values.duration, draft.source && '来自' + draft.source.label].filter(Boolean).join(' · ')}</p>
+          <p>{[identity(bot).name + ' 负责', draft.values.duration, bot.outputMode === 'ask' ? '只回复' : '会修改工作稿', draft.source && '来自' + draft.source.label].filter(Boolean).join(' · ')}</p>
         </div>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="收起任务确认" onClick={onCancel}>
           <UiIcon icon={SemIcons.close} size="xs" />

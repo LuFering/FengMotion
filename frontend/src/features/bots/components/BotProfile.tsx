@@ -403,13 +403,13 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
       </div>
       <footer className="bt-sheet-foot">
         <span className="bt-saved" data-error={saveError ? '' : undefined} role="status">
-          {saveError ? <><UiIcon icon={SemIcons.warning} size="xs" />{saveError}</> : '改动已保存到本机'}
+          {saveError ? <><UiIcon icon={SemIcons.warning} size="xs" />{saveError}</> : '本机保存 · 所有项目共用'}
         </span>
         <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" onClick={onDuplicate}>
           <UiIcon icon={SemIcons.copy} size="xs" />复制
         </Button>
         <Button type="button" variant="ghost" size="sm" className="bt-quiet-btn" data-danger="" onClick={onDelete}>
-          <UiIcon icon={SemIcons.trash} size="xs" />删除
+          <UiIcon icon={SemIcons.trash} size="xs" />删除成员…
         </Button>
       </footer>
     </>

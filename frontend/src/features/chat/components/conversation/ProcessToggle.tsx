@@ -37,6 +37,7 @@ export function ProcessToggle({ summary, open, onToggle, state = 'done', elapsed
       {state !== 'done' && elapsedMs ? <span className="cv3-process-meta">{formatTurnDuration(elapsedMs)}</span> : null}
       {actions > 0 ? <span className="cv3-process-meta">{actions} 个动作</span> : null}
       {summary.failed > 0 ? <span className="cv3-process-failed">{summary.failed} 个失败</span> : null}
+      {summary.botTask && <span className="cv3-process-meta">{summary.botTask}</span>}
       {skillName ? <span className="cv3-process-skill" title={`本轮按「${skillName}」技能制作`}>{skillName}</span> : null}
     </button>
   )

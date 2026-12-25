@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isFormAnswersMessage } from '@/features/chat/model/questionForm'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { fmtDay } from '@/shared/lib/status'
 import { Button } from '@/shared/ui/button'
@@ -32,7 +33,13 @@ export function BotOverview({ bot, projectName, runs, adoptions, running, assign
   const [tab, setTab] = useState<typeof tabs[number]['value']>('tasks')
   const member = identity(bot)
   const groups = new Map<string, BotRun[]>()
+  // 运行按时间倒序。和消息气泡一样，只认同一会话紧随提问的回答。
+  const answered = new Set<string>()
+  const following = new Map<string, BotRun>()
   for (const run of runs) {
+    const next = following.get(run.sessionId)
+    if (run.state === 'awaiting_info' && next && isFormAnswersMessage(next.prompt)) answered.add(run.id)
+    following.set(run.sessionId, run)
     const day = fmtDay(run.startedAt)
     const group = groups.get(day) ?? []
     group.push(run)
@@ -72,7 +79,8 @@ export function BotOverview({ bot, projectName, runs, adoptions, running, assign
                 <summary>{day}<UiIcon icon={SemIcons.chevronDown} size="xs" /></summary>
                 {items.map((run) => {
                   const adopted = adoptions.some((a) => a.runId === run.id)
-                  const state = adopted ? { s: 'done', label: '已采用' } : runStateView(run.state)
+                  const state = adopted ? { s: 'done', label: '已采用' }
+                    : answered.has(run.id) ? { s: 'done', label: '已回答' } : runStateView(run.state)
                   return (
                     <Button key={run.id} type="button" variant="ghost" className="bt-record" onClick={() => onOpenRun(run)}>
                       <span className="bt-record-icon"><UiIcon icon={run.turn === 'brief' ? SemIcons.fileText : SemIcons.text} size="sm" /></span>

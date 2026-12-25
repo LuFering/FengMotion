@@ -14,6 +14,12 @@ export function conversationItems(messages: ChatMessage[], turns: Map<string, Cr
   ))
 }
 
+/** 完整正文与交付版本一致才显示预览。读取资料等过程操作留在执行流。 */
+export function matchesDelivery(run: BotRun | undefined, message: ChatMessage): run is BotRun {
+  return run?.state === 'completed' && !message.streaming && !message.failed && !message.stopped
+    && !!run.reply?.trim() && run.reply.trim() === message.text.trim()
+}
+
 /** 浮窗沿用工作台消息结构，首轮用户气泡展示其实际填入的要求，完整指令仍可从主对话展开。 */
 export function executionMessages(messages: ChatMessage[], runs: BotRun[]) {
   const briefs = new Map(runs.filter((r) => r.turn === 'brief' && r.userText.trim()).map((r) => [r.userMessageId, r.userText]))

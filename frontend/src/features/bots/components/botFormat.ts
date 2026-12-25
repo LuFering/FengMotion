@@ -1,6 +1,7 @@
 /**
  * Bot 页的展示辅助：头像图标、时间与状态文案。只做格式化，不碰数据层。
  */
+import { parseFormAnswers } from '@/features/chat/model/questionForm'
 import { SemIcons } from '@/shared/icons/UiIcon'
 import { fmtDay, type StatusKey } from '@/shared/lib/status'
 import { resolveHarnessBrand, type Harness } from '@/features/harness/model/harnesses'
@@ -78,10 +79,21 @@ export function harnessMeta(id: string | null | undefined, fallbackName?: string
   return resolveHarnessBrand(id, fallbackName)
 }
 
+/** 分镜卡显示纯文字。只去掉成对的 Markdown 粗体标记，保留正文中的乘号和未闭合星号。 */
+export function shotPreviewText(text: string) {
+  return text.replace(/[*][*]([^*\n]+)[*][*]/g, '$1')
+}
+
+/** 记录里展示选中的内容，服务端会话保留原始表单消息。 */
+export function requirementText(text: string) {
+  const answers = parseFormAnswers(text)
+  return answers ? answers.filter((a) => !a.skipped).map((a) => a.value).join(' · ') || '跳过提问' : text
+}
+
 /** Markdown 正文的首行纯文字摘要（联系人栏用）。 */
 export function plainFirstLine(text: string | null | undefined) {
   if (!text) return ''
-  for (const raw of text.split('\n')) {
+  for (const raw of requirementText(text).split('\n')) {
     const line = raw.replace(/^[#>*\-\s|]+/, '').replace(/[*_`|]/g, ' ').replace(/\s+/g, ' ').trim()
     if (line && !/^:?-{2,}/.test(line)) return line
   }

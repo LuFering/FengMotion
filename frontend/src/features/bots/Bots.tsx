@@ -11,6 +11,7 @@ import { handoffDraft, handoffRun, identity, nextMember, type ComposerDraft } fr
 import { BotBrief } from './components/BotBrief'
 import { BotManuscript } from './components/BotManuscript'
 import { Button } from '@/shared/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -73,7 +74,10 @@ export function Bots(props: BotsPageProps) {
   const [panels, setPanels] = useState<Record<string, SidePanel | null>>(() => entry?.panel ? { [entry.botId]: entry.panel } : {})
   const [pair, setPair] = useState<{ project: string; ids: string[] } | null>(entry?.pair ?? null)
   const [jump, setJump] = useState<PairLocation | undefined>(entry?.jump)
+  const [deleting, setDeleting] = useState<Bot | null>(null)
+  const assignOnFirstSelect = useRef(launch?.view === 'members' && launch.assign === true)
   const pickProject = (id: string) => {
+    assignOnFirstSelect.current = false
     setPanels({})
     setPair(null)
     setJump(undefined)
@@ -103,7 +107,6 @@ export function Bots(props: BotsPageProps) {
   const selected = available.find((b) => b.id === (projectId && picked[projectId]))
     ?? available.find((b) => b.id === recentId) ?? available[0]
   const [tasksOpen, setTasksOpen] = useState<string | null>(() => launch?.view === 'members' ? selected.id : null)
-  const assignOnFirstSelect = useRef(launch?.view === 'members' && launch.assign === true)
   const saveMember = (member: Bot) => {
     const template = BOT_TEMPLATES.find((t) => t.id === member.templateId)
     if (template && !bots.some((b) => b.id === member.id)) createBot(template, member.id)
@@ -127,6 +130,7 @@ export function Bots(props: BotsPageProps) {
   }), [available, runs, adoptions, projectId, sending, drafts])
 
   const onCreate = (template: BotTemplate | null) => {
+    assignOnFirstSelect.current = false
     setTasksOpen(null)
     const bot = createBot(template)
     const addingCopy = template && bots.some((b) => b.templateId === template.id)
@@ -249,7 +253,10 @@ export function Bots(props: BotsPageProps) {
   const adopted = new Set(adoptions.filter((a) => a.projectId === projectId).map((a) => a.runId))
   const tools = (member: Bot) => (
     <div className="bt-tools">
-      <Popover open={tasksOpen === member.id} onOpenChange={(open) => setTasksOpen(open ? member.id : null)}>
+      <Popover open={tasksOpen === member.id} onOpenChange={(open) => {
+        if (!open) assignOnFirstSelect.current = false
+        setTasksOpen(open ? member.id : null)
+      }}>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" size="sm" className="bt-task-trigger"
                   aria-label={pending.length ? `项目成员，${pending.length} 项待确认` : '项目成员'}>
@@ -285,6 +292,21 @@ export function Bots(props: BotsPageProps) {
 
   return (
     <section className="bots-page bt" aria-label="Bot">
+      <Dialog open={!!deleting} onOpenChange={(open) => { if (!open) setDeleting(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>从所有项目删除「{deleting && identity(deleting).name}」？</DialogTitle>
+            <DialogDescription>本机会移除这位成员的资料、任务和采用记录。工作台里的对话和已写入的项目方案会保留。</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild><Button variant="outline">取消</Button></DialogClose>
+            <Button variant="destructive" onClick={() => {
+              if (deleting) onDelete(deleting)
+              setDeleting(null)
+            }}>从所有项目删除</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <BotWorkspace members={members} activeId={selected.id} projectPicker={projectPicker} duration={project.targetDuration}
         onActivate={activate} onSwap={() => setPair({ project: projectId, ids: members.map((m) => m.id).reverse() })}
         onMode={(duo) => {
@@ -315,7 +337,7 @@ export function Bots(props: BotsPageProps) {
                   if (content?.view === 'edit') saveMember(member)
                   setPanels((prev) => ({ ...prev, [member.id]: content }))
                 }}
-                onDuplicate={() => onDuplicate(member)} onDelete={() => onDelete(member)} />
+                onDuplicate={() => onDuplicate(member)} onDelete={() => setDeleting(member)} />
             </PairContext>
           )
         }} />
@@ -379,7 +401,7 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
   const running = isActiveRun(latest) || sending || !!active
   /* 每次运行结束、或发出新一轮时重读消息，让真实回复接替合成条目 */
   const refreshKey = `${active?.requestId ?? ''}:${lineRuns.length}:${latest?.id ?? ''}:${latest?.state ?? ''}`
-  const thread = useBotThread(sessionId, refreshKey)
+  const thread = useBotThread(projectId, sessionId, refreshKey)
 
   const projectAdoptions = useMemo(() => adoptionsOf(adoptions, bot.id, projectId), [adoptions, bot.id, projectId])
   const lastAdoption = latestOf(projectAdoptions, (a) => a.adoptedAt)
@@ -650,7 +672,7 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
                   <UiIcon icon={SemIcons.copy} size="sm" />复制这个 Bot
                 </DropdownMenuItem>}
                 {saved && <DropdownMenuItem className="fm-menu-item" variant="destructive" onSelect={onDelete}>
-                  <UiIcon icon={SemIcons.trash} size="sm" />删除
+                  <UiIcon icon={SemIcons.trash} size="sm" />从所有项目删除成员…
                 </DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>

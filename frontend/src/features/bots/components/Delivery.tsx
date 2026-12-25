@@ -2,6 +2,7 @@ import { PairContext } from './pairContext'
 import { PairShots, VisualReference } from './PairDelivery'
 import { useContext, useState } from 'react'
 import { Button } from '@/shared/ui/button'
+import { shotPreviewText } from './botFormat'
 import { scriptShots } from '../model/botModel'
 import { polishedCopy } from '../model/team'
 import type { Bot, BotRun } from '../model/types'
@@ -30,14 +31,14 @@ export function Delivery({ bot, run }: { bot: Bot; run: BotRun }) {
           <div className="bt-shots" role="group" aria-label="选择镜头">
             {shots.map((shot, i) => (
               <Button type="button" variant="ghost" key={i} className="bt-shot" aria-pressed={i === index} onClick={() => setIndex(i)}>
-                <span><b>{shot.number}</b>{shot.duration}</span>
-                <span>{shot.scene}</span>
+                <span><b>{shotPreviewText(shot.number)}</b>{shotPreviewText(shot.duration)}</span>
+                <span>{shotPreviewText(shot.scene)}</span>
               </Button>
             ))}
           </div>
           <div className="bt-shot-detail" aria-live="polite">
-            <p><small>画面</small>{selected.scene}</p>
-            <p><small>口播</small>{selected.voice}</p>
+            <p><small>画面</small>{shotPreviewText(selected.scene)}</p>
+            <p><small>口播</small>{shotPreviewText(selected.voice)}</p>
           </div>
         </>
       )}

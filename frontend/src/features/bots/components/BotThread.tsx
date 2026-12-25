@@ -5,7 +5,7 @@ import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { ChatMessage, ChatSkeleton } from '@/features/chat/components'
 import { AiMessageBlock } from '@/features/chat/components/conversation/AiMessageBlock'
-import { conversationItems } from '../model/conversation'
+import { conversationItems, matchesDelivery } from '../model/conversation'
 import { useScrollFollow } from '@/features/chat/hooks/thread/useScrollFollow'
 import { type CreationTurn, outcomeFromStoredRender } from '@/features/chat/model/creationTurn'
 import { stripEchoedRange } from '@/features/chat/model/userBubbleText'
@@ -88,8 +88,7 @@ export function BotThread({ bot, projectId, sessionId, thread, runs, onSend, onO
               const isLast = index === items.length - 1
               const next = items[index + 1]
               const run = runByUser.get(item.userMessageId ?? '')
-              const preview = (isLast || (pair && bot.templateId === 'script')) && run?.state === 'completed' && !item.m.streaming && !item.m.failed
-                && !item.m.executedTools?.length && run.reply?.trim() === item.m.text.trim()
+              const preview = (isLast || (pair && bot.templateId === 'script')) && matchesDelivery(run, item.m)
               const outcome = item.turn?.outcome ?? outcomeFromStoredRender(item.m.render)
               return (
                 <Fragment key={item.key}>

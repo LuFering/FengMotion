@@ -21,6 +21,13 @@ before(async () => {
 
 after(async () => { await server?.close() })
 
+test('卡片显示分镜和提问答案正文，保留普通星号与原始消息', async () => {
+  const { shotPreviewText, requirementText } = await server.ssrLoadModule('/src/features/bots/components/botFormat.ts')
+  assert.equal(shotPreviewText('**特写** 蓝丝带，**俯拍** 3*4，保留 **'), '特写 蓝丝带，俯拍 3*4，保留 **')
+  assert.equal(requirementText('[form answers — ending]\n- 选择结局: 晨雾\n- 补充: (跳过)'), '晨雾')
+  assert.equal(requirementText('我想看晨雾'), '我想看晨雾')
+})
+
 const projectId = 'project-a'
 const at = '2026-12-25T10:00:00.000Z'
 const bot = (templateId, id, sessionId) => ({

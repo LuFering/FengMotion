@@ -38,6 +38,24 @@ test('工作台显式开启派遣才发送 botDispatch，同一会话的普通�
  assert.equal(bodies[0].intent,input.intent)
  for(const other of bodies.slice(1)) assert.equal('botDispatch' in other,false)
 })
+test('派遣被明确拒绝时原样报错，不用同编号旧结果代替本轮委托', async () => {
+  const input = { projectId: 'p', requestId: 'prior', sessionId: 's', userMessageId: 'u',
+    intent: '检查字幕', selection: { harness: 'codex' }, outputMode: 'draft', botDispatch: true }
+  let gets = 0
+  api.http.get = async () => {
+    gets++
+    return { ...input, state: 'awaiting_info', result: { state: 'awaiting_info', reply: '原稿' } }
+  }
+  for (const rejection of [
+    { httpStatus: 409, details: { rawCode: 'task_idempotency_conflict' } },
+    { httpStatus: 422, code: 'capability_unavailable' },
+    { code: 'task_idempotency_conflict' },
+  ]) {
+    api.http.post = async () => { throw rejection }
+    await assert.rejects(client.submitCreation(input), error => error === rejection)
+  }
+  assert.equal(gets, 0)
+})
 test('persistent writes retain revision and only confirm after service response',async()=>{
  const remote=[];let calls=0
  api.http.get=async()=>remote

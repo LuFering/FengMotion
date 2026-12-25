@@ -19,7 +19,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fengmotion.server.chat.api.dto.CreateChatMessageRequest;
 import com.fengmotion.server.chat.domain.ChatMessage;
-import com.fengmotion.server.chat.domain.ChatSession;
 import com.fengmotion.server.chat.store.ChatMessageIdempotencyRepository;
 import com.fengmotion.server.chat.store.ChatMessageRepository;
 import com.fengmotion.server.chat.store.ChatSessionRepository;
@@ -64,7 +63,11 @@ public class ChatMessageService {
      * @throws ApiException 会话不存在时 404；分页参数无效时 400
      */
     public Page list(String sessionId, String cursor, int limit) {
-        requireActiveSession(sessionId);
+        return list(sessionId, cursor, limit, null);
+    }
+
+    public Page list(String sessionId, String cursor, int limit, String projectId) {
+        requireActiveSession(sessionId, projectId);
         Pagination.requireValidLimit(limit, "消息查询参数无效");
         long afterSeq = Pagination.decodeCursor(cursor, "消息查询参数无效");
 
@@ -90,6 +93,11 @@ public class ChatMessageService {
      */
     @Transactional
     public Sent send(String sessionId, CreateChatMessageRequest request, String idempotencyKey) {
+        return send(sessionId, request, idempotencyKey, null);
+    }
+
+    @Transactional
+    public Sent send(String sessionId, CreateChatMessageRequest request, String idempotencyKey, String projectId) {
         // 先做不访问数据库的校验，避免无效请求也去抢写锁。
         validateKey(idempotencyKey);
         ValidatedMessage validated = validate(request);
@@ -100,7 +108,7 @@ public class ChatMessageService {
         // 顺序不能反：若事务的第一条 SQL 是 SELECT，SQLite 会先进入读事务，
         // 之后升级为写事务时更容易在并发下直接失败，而不是按 busy timeout 等待。
         messages.acquireWriteLock();
-        requireActiveSession(sessionId);
+        requireActiveSession(sessionId, projectId);
 
         if (idempotencyKey != null) {
             var existing = idempotency.findByKey(idempotencyKey);
@@ -237,9 +245,10 @@ public class ChatMessageService {
         }
     }
 
-    /** 会话必须存在且未删除；消息接口不挂在项目路径下，因此按会话直接判断。 */
-    private ChatSession requireActiveSession(String sessionId) {
-        return sessions.findById(sessionId)
+    /** 在读取、幂等回放和追加之前核对项目，错绑与会话不存在返回相同错误。 */
+    private void requireActiveSession(String sessionId, String projectId) {
+        sessions.findById(sessionId)
+                .filter(session -> projectId == null || projectId.equals(session.projectId()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "会话不存在"));
     }
 

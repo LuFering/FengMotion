@@ -35,6 +35,7 @@ export interface ChatListOptions extends PageQuery {
 }
 
 export interface SendMessageOptions {
+  projectId?: string
   /** 同一次「发送」的重试必须复用同一个键，否则会写出两条一样的用户消息（README §2.7）。 */
   idempotencyKey?: string
   signal?: AbortSignal
@@ -49,7 +50,7 @@ export interface ChatResource {
   ): Promise<ChatSession>
   getSession(sessionId: string): Promise<ChatSession>
   deleteSession(sessionId: string): Promise<void>
-  listMessages(sessionId: string, query?: ChatListOptions): Promise<Page<ChatMessage>>
+  listMessages(sessionId: string, query?: ChatListOptions & { projectId?: string }): Promise<Page<ChatMessage>>
   sendMessage(
     sessionId: string,
     body: ChatMessageCreateRequest,
@@ -212,6 +213,7 @@ export function createChatResource(http: HttpClient): ChatResource {
       const payload = await http.post<unknown>(`/chat-sessions/${sessionId}/messages`, body, {
         idempotencyKey: options.idempotencyKey,
         signal: options.signal,
+        query: options.projectId === undefined ? undefined : { projectId: options.projectId },
       })
       return unwrapSentMessage(payload)
     },

@@ -7,6 +7,7 @@ import { replyColors, shotKey } from '../model/pair'
 import { identity } from '../model/team'
 import type { BotRun, ShotSource } from '../model/types'
 import type { scriptShots } from '../model/botModel'
+import { shotPreviewText } from './botFormat'
 import { MemberFace } from './BotParts'
 import { PairContext, type PairActions } from './pairContext'
 
@@ -39,9 +40,9 @@ export function PairShots({ pair, run, shots }: {
           {shots.map((shot, i) => (
             <Button type="button" variant="ghost" key={i} className="bt-scene" ref={index === i ? selected : null}
               aria-pressed={index === i} onClick={() => setSelection({ ...selection, index: i })}>
-              <small>{shot.number || i + 1}</small>
-              <span><b>{shot.scene}</b><span>{shot.voice}</span></span>
-              <small>{pair.results.get(shotKey(run.id, i))?.adopted && <span className="bt-taken">已采用 · </span>}{shot.duration}</small>
+              <small>{shotPreviewText(shot.number) || i + 1}</small>
+              <span><b>{shotPreviewText(shot.scene)}</b><span>{shotPreviewText(shot.voice)}</span></span>
+              <small>{pair.results.get(shotKey(run.id, i))?.adopted && <span className="bt-taken">已采用 · </span>}{shotPreviewText(shot.duration)}</small>
             </Button>
           ))}
         </div>
@@ -70,7 +71,7 @@ export function PairShots({ pair, run, shots }: {
 export function ShotLink({ source }: { source: ShotSource }) {
   const pair = useContext(PairContext)
   const partner = pair?.partner.id === source.botId ? pair.partner : null
-  const label = '来自' + source.name + ' · ' + source.number + ' ' + source.scene
+  const label = '来自' + source.name + ' · ' + shotPreviewText(source.number) + ' ' + shotPreviewText(source.scene)
   if (!pair || !partner) return <span className="bt-shot-label">{label}</span>
   return (
     <Button type="button" variant="ghost" size="sm" className="bt-source-link" onClick={() => pair.locate(source)}>

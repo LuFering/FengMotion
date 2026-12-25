@@ -118,11 +118,13 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
     let job:CreationJob|undefined
     try{job=await studioHttpApi().http.post<CreationJob>(path(input.projectId),body)}
     catch(error){
-      // POST may have reached the server even if its response was lost. Query, don't re-run.
+      // 已明确拒绝的委托不能接回同编号旧作业。仅在送达情况不明时查询原请求。
+      const failure = error as { code?: string; httpStatus?: number; details?: { rawCode?: string } } | null
+      const code = failure?.details?.rawCode ?? failure?.code
+      if ([400, 404, 409, 422].includes(failure?.httpStatus ?? 0) ||
+          ['validation_error', 'task_idempotency_conflict', 'capability_unavailable', 'project_busy',
+            'source_changed', 'source_target_invalid', 'version_conflict'].includes(code ?? '')) throw error
       try{job=await readCreationJob(input.projectId,input.requestId)}catch{
-        const failure=error as {code?:string;httpStatus?:number;details?:{rawCode?:string}}
-        const code=failure.details?.rawCode??failure.code
-        if([400,404,409,422].includes(failure.httpStatus??0)||['validation_error','task_idempotency_conflict','project_busy','source_changed','source_target_invalid','version_conflict'].includes(code??''))throw error
         throw new CreationOutcomeUnknown('制作请求是否送达尚未确认，原请求已保留。恢复连接后接回此轮，勿重复制作。')
       }
     }

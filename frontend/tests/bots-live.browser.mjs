@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createWriteStream, existsSync, mkdtempSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { openBotPage } from './support/bot-browser.mjs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -12,16 +12,10 @@ import { fileURLToPath } from 'node:url'
 
 const [, , flag, jar] = process.argv
 assert(flag === '--live' && jar && existsSync(jar), '需显式指定 --live <后端 JAR>，会调用在线模型')
-const { chromium } = createRequire(import.meta.url)('playwright')
 const frontend = fileURLToPath(new URL('..', import.meta.url))
-const dist = join(frontend, 'dist')
-assert(existsSync(join(dist, 'index.html')), '请先执行 npm run build')
 const engine = { harness: 'codex', model: 'gpt-6.3-astra', reasoningEffort: 'medium' }
 const output = mkdtempSync(join(tmpdir(), 'fm-bots-live-'))
 console.log('隔离验收目录', output)
-const browser = await chromium.launch()
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' })
-page.setDefaultTimeout(25000)
 const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java', [
   '-jar', resolve(jar), '--server.address=127.0.0.1', '--server.port=0',
   '--fengmotion.data-dir=' + join(output, 'data'),
@@ -57,7 +51,7 @@ async function ready() {
   }
 }
 
-async function verify(origin) {
+async function verify(origin, page) {
   async function api(path, body) {
     const res = await fetch(origin + '/api' + path, body && {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -72,6 +66,13 @@ async function verify(origin) {
   const project = await api('/projects', {
     name: '山谷茶园 · 春日短片', targetDurationMs: 15000, width: 1280, height: 720, fps: 30,
   })
+  const second = await api('/projects', {
+    name: '海边灯塔 · 夏夜', targetDurationMs: 15000, width: 1280, height: 720, fps: 30,
+  })
+  assert(resolve(second.rootPath).startsWith(join(output, 'projects') + sep))
+  const secondRoot = '/projects/' + second.id
+  await api(secondRoot + '/workflow/init', { prompt: '海边灯塔的夏夜，拍一条 15 秒短片。' })
+  const secondBefore = await api(secondRoot + '/workflow/drafts/decisions')
   const root = '/projects/' + project.id
   assert(resolve(project.rootPath).startsWith(join(output, 'projects') + sep))
   await api(root + '/workflow/init', { prompt: '为山谷茶园写一条 15 秒的采茶短片，只需要文字分镜。' })
@@ -79,25 +80,46 @@ async function verify(origin) {
   const before = await decisions()
   const errors = []
   const posts = []
+  const messageRequests = []
   page.on('pageerror', error => errors.push(error.message))
-  // 静态页面直接取本次构建，所有 API 只允许访问刚启动的隔离实例。
-  await page.route('**/*', route => {
-    const req = route.request()
+  page.on('request', req => {
     const url = new URL(req.url())
-    if (url.origin !== origin) return route.abort()
-    if (url.pathname.startsWith('/api/')) {
-      if (req.method() === 'POST') posts.push(url.pathname)
-      return route.continue()
+    if (url.origin !== origin || !url.pathname.startsWith('/api/')) return
+    if (req.method() === 'POST') posts.push(url.pathname)
+    if (url.pathname.endsWith('/messages')) {
+      messageRequests.push({ method: req.method(), sessionId: url.pathname.split('/').at(-2), projectId: url.searchParams.get('projectId') })
     }
-    const file = join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname))
-    return file.startsWith(dist + sep) && existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 })
   })
-  await page.addInitScript(selection => {
-    localStorage.setItem('fengmotion:api-config:v1', JSON.stringify({ mode: 'http', baseUrl: location.origin + '/api' }))
-    localStorage.setItem('fengmotion:engine-selection', JSON.stringify(selection))
-  }, engine)
   const button = name => page.getByRole('button', { name, exact: true })
   const screenshot = name => page.screenshot({ path: join(output, name + '.png') })
+  async function captureThemes(scene, selector) {
+    const seen = new Set()
+    for (let i = 0; i < 3; i++) {
+      const theme = await page.locator('html').getAttribute('data-theme')
+      seen.add(theme)
+      for (const [width, height] of [[1440, 900], [820, 720]]) {
+        await page.setViewportSize({ width, height })
+        await page.locator(selector).waitFor()
+        await page.evaluate(() => document.fonts.ready)
+        await page.mouse.move(1, 1)
+        await page.waitForTimeout(420)
+        const box = await page.locator(selector).boundingBox()
+        assert(box && box.x >= 0 && box.x + box.width <= width + 1 && box.y < height, scene + ' ' + theme)
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        await screenshot([scene, theme, width].join('-'))
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.locator('.fm-tb-theme-btn').click()
+      await page.waitForFunction(previous => document.documentElement.dataset.theme !== previous, theme)
+    }
+    assert.deepEqual(seen, new Set(['light', 'dark', 'tactile']))
+    console.log('已通过 三主题宽窄窗', scene)
+  }
+  async function selectProject(name) {
+    await page.locator('.bt-project-pick').click()
+    await page.getByRole('menuitemradio', { name }).click()
+    await page.locator('.bt-project-pick').filter({ hasText: name }).waitFor()
+  }
   const store = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:bots:v1')))
   const send = async text => {
     const input = page.locator('.bt-composer-wrap textarea').first()
@@ -142,13 +164,32 @@ async function verify(origin) {
 
   await page.goto(origin + '/?view=production&project=' + project.id)
   await page.locator('.bt-project-trigger').click()
+  await page.getByText('手动分配的任务', { exact: true }).waitFor()
+  await screenshot('workbench-menu')
   await button('分配任务').click()
+  await page.locator('.bt-task').filter({ hasText: '小羽' }).waitFor()
+  await page.keyboard.press('Escape')
+  await selectProject(second.name)
+  await page.locator('.bt-task-trigger').click()
   await page.locator('.bt-task').filter({ hasText: '小羽' }).click()
+  await page.locator('.bt-entry textarea').waitFor()
+  assert.equal(await page.locator('.bt-assignment').count(), 0)
+  await page.locator('.bt-entry textarea').fill('拍一座海边灯塔，保留红色灯光。')
+  await selectProject(project.name)
+  assert.equal(await page.locator('.bt-entry textarea').inputValue(), '')
+  await captureThemes('conversation', '.bt-entry')
+  await page.locator('.bt-who').click()
+  await captureThemes('profile', '.bt-portrait')
+  await button('收起角色资料').click()
+  await page.locator('.bt-assign').click()
   await page.locator('.bt-entry textarea').fill('想给山里的茶园拍条春天采茶的小视频，茶篮上那根蓝丝带要拍到。')
+  assert.match(await page.locator('.bt-assignment').innerText(), /只回复/)
+  await captureThemes('assignment', '.bt-assignment')
   await button('确认分配').click()
   const first = await checkTurn(1, 'completed')
   assert.match(first.reply, /蓝.{0,5}带/)
   await page.locator('.bt-delivery').waitFor()
+  assert.doesNotMatch(await page.locator('.bt-delivery').innerText(), /\*\*[^*]+\*\*/)
   await screenshot('storyboard')
   await send('把茶篮上那个小细节也说进旁白里，发我改好的整版吧。')
   const revision = await checkTurn(2, 'completed')
@@ -189,17 +230,74 @@ async function verify(origin) {
   assert.equal(posts.filter(p => p.endsWith('/creation-jobs')).length, 5)
   assert.equal(posts.filter(p => p.endsWith('/chat-sessions')).length, 1)
   assert.equal((await decisions()).content, saved)
+  await button('收起执行流').click()
+  await selectProject(second.name)
+  const secondInput = page.locator('.bt-entry textarea')
+  assert.equal(await secondInput.inputValue(), '拍一座海边灯塔，保留红色灯光。')
+  assert.doesNotMatch(await page.locator('.bt-convo').innerText(), /蓝丝带|茶篮/)
+  await secondInput.press('Enter')
+  await page.waitForFunction(() => {
+    const runs = JSON.parse(localStorage.getItem('fengmotion:bots:v1')).runs
+    return runs.length === 6 && runs[0].finishedAt
+  }, undefined, { timeout: 180000 })
+  const snapshot = await store()
+  const other = snapshot.runs[0]
+  assert.equal(other.botId, first.botId)
+  assert.equal(other.projectId, second.id)
+  assert.equal(other.turn, 'brief')
+  assert.equal(other.state, 'completed', other.error)
+  assert.notEqual(other.sessionId, sessionId)
+  assert.deepEqual(snapshot.bots.find(b => b.id === first.botId).threads,
+    { [project.id]: sessionId, [second.id]: other.sessionId })
+  assert.equal((await api(secondRoot + '/creation-jobs/' + other.id)).sessionId, other.sessionId)
+  for (const [id, expected, sends] of [[sessionId, project.id, 5], [other.sessionId, second.id, 1]]) {
+    const requests = messageRequests.filter(r => r.sessionId === id)
+    assert.equal(requests.filter(r => r.method === 'POST').length, sends)
+    assert(requests.some(r => r.method === 'GET' && r.projectId === expected))
+    assert(requests.every(r => r.projectId === expected))
+  }
+  assert.match(other.reply, /灯塔/)
+  assert.doesNotMatch(other.reply, /蓝丝带|茶篮/)
+  const history = id => api('/chat-sessions/' + id + '/messages')
+  const otherHistory = await history(other.sessionId)
+  assert.equal(otherHistory.items.length, 2)
+  assert.equal(otherHistory.items[0].id, other.userMessageId)
+  assert.equal(otherHistory.items[1].text.trim(), other.reply.trim())
+  assert.equal((await api(secondRoot + '/workflow/drafts/decisions')).content, secondBefore.content)
+  await selectProject(project.name)
+  await page.locator('.bt-flow-trigger').filter({ hasText: '已停止' }).waitFor()
+  await button('项目记录').click()
+  await page.locator('.bt-record').filter({ hasText: '已采用' }).waitFor()
+  assert.equal(await page.locator('.bt-record').count(), 5)
+  const records = await page.locator('.bt-overview-scroll').innerText()
+  assert.doesNotMatch(records, /form answers|灯塔/)
+  assert.match(records, /已回答/)
+  assert.match(records, /雾/)
+  assert.doesNotMatch(JSON.stringify((await history(sessionId)).items), /灯塔/)
+  assert.equal((await decisions()).content, saved)
+  await screenshot('returned')
+  await button('收起角色资料').click()
+  await button('更多操作').click()
+  await page.getByRole('menuitem', { name: /从所有项目删除成员/ }).click()
+  await page.getByRole('dialog', { name: /从所有项目删除/ }).waitFor()
+  await screenshot('delete-scope')
+  await button('取消').click()
+  assert.deepEqual((await store()).runs, snapshot.runs)
+  console.log('已通过 两项目共享成员、草稿与会话分离、采用与停止状态还原、取消全局删除')
   assert.deepEqual(errors, [])
 }
 
+let client
 try {
-  await verify(await ready())
+  const origin = await ready()
+  client = await openBotPage(origin, engine)
+  await verify(origin, client.page)
   console.log('Bot 在线验收已通过')
 } catch (error) {
-  await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {})
+  await client?.page.screenshot({ path: join(output, 'failure.png') }).catch(() => {})
   throw error
 } finally {
-  await browser.close()
+  await client?.browser.close()
   if (server.pid && server.exitCode === null && server.signalCode === null) {
     const closed = once(server, 'close')
     server.kill()
