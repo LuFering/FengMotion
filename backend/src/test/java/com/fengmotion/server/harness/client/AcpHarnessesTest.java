@@ -79,6 +79,23 @@ class AcpHarnessesTest {
         assertTrue(probe.models().isEmpty());
     }
 
+    @Test void openCodeCatalogBudgetIsIndependentAndBounded() throws Exception {
+        properties.setProbeTimeoutMs(500);
+        assertEquals(500, properties.opencodeProbeBudgetMs());
+        properties.setOpencodeCatalogTimeoutMs(Long.MAX_VALUE);
+        assertEquals(600_000, properties.opencodeProbeBudgetMs());
+        properties.setOpencodeCatalogTimeoutMs(10_000L);
+        properties.setOpencodeBin(executable("cold-start", """
+                import time
+                if sys.argv[1]=='--version': print('1.0.0')
+                elif sys.argv[1]=='models':
+                    time.sleep(.7)
+                    print('provider/model')
+                """));
+        assertEquals(Status.AVAILABLE, engines.probe("opencode").descriptor().status());
+        assertEquals(500, properties.getProbeTimeoutMs());
+    }
+
     @Test void timeoutIsBoundedAndDisabledEnginesStayOff() throws Exception {
         properties.setOpencodeBin(executable("slow", "import time\ntime.sleep(30)"));
         properties.setProbeTimeoutMs(500);

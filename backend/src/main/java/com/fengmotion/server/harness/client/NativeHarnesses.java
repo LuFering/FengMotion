@@ -150,7 +150,7 @@ public class NativeHarnesses {
         synchronized (probeLocks.computeIfAbsent(id, ignored -> new Object())) {
             Probe old = cache.get(id);
             if (old != null && old.at().plusMillis(properties.getProbeCacheMs()).isAfter(Instant.now())) return old;
-            Probe value = engine.acp() ? acp.probe(engine, properties.getProbeTimeoutMs()) : probeNative(id);
+            Probe value = engine.acp() ? acp.probe(engine, properties.opencodeProbeBudgetMs()) : probeNative(id);
             if (value.descriptor().status() != HarnessDescriptor.Status.AVAILABLE && old != null && !old.models().isEmpty()) {
                 value = new Probe(value.descriptor(), old.models(), value.at(), value.reasonCode(), true);
             }

@@ -167,6 +167,13 @@ public class HarnessProperties {
     /** DSH 目录需要启动 SDK 及加载模型插件。未单独配置时沿用探测超时。 */
     private Long dshCatalogTimeoutMs;
 
+    /** OpenCode 版本与目录两次命令共享的总时限，未配置时使用通用探测时限。 */
+    private Long opencodeCatalogTimeoutMs;
+
+    public long opencodeProbeBudgetMs() {
+        return opencodeCatalogTimeoutMs == null ? probeTimeoutMs : Math.clamp(opencodeCatalogTimeoutMs, 500, 600_000);
+    }
+
     /** 探测结果缓存时长（毫秒）；默认 10 分钟，显式点击刷新可立即清空重探。 */
     private long probeCacheMs = 600_000;
 

@@ -30,20 +30,22 @@ const engines = (await api('/harnesses')).items
 const { chromium } = createRequire(import.meta.url)('playwright')
 const browser = await chromium.launch()
 
-async function verify(harness, model, reasoningEffort) {
+async function verify(harness, model, reasoningEffort, index) {
   assert(brands.has(harness), '未知测试引擎')
   const descriptor = engines.find(item => item.id === harness)
   assert.equal(descriptor?.status, 'available', harness + ' ' + (descriptor?.reasonCode || '未就绪'))
   assert(!descriptor.stale)
   const models = (await api('/harnesses/' + harness + '/models')).items
-  assert(models.some(item => item.id === model), harness + ' 目录中没有所选模型')
+  const entry = models.find(item => item.id === model)
+  assert(entry, harness + ' 目录中没有所选模型')
+  if (entry.reasoningEfforts) assert(entry.reasoningEfforts.includes(reasoningEffort), '目录不支持该强度')
   const selected = { harness, model, reasoningEffort }
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
   page.setDefaultTimeout(45000)
   const posts = [], errors = []
   page.on('pageerror', error => errors.push(error.message))
   const capture = async name => {
-    if (shots) await page.screenshot({ path: join(shots, harness + '-' + name + '.png') })
+    if (shots) await page.screenshot({ path: join(shots, index + '-' + harness + '-' + name + '.png') })
   }
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
   try {
@@ -76,9 +78,10 @@ async function verify(harness, model, reasoningEffort) {
     const marker = 'FMCHECK-' + randomBytes(4).toString('hex')
     await page.locator('.hf-composer textarea').fill('连通性检查，只需文字回复，不要制作影片、读写文件、调用工具、联网或委派。请仅回复 ' + marker)
     assert.deepEqual(await read(), selected)
-    const received = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/creation-jobs'), { timeout: 75000 })
-    await page.locator('button.hf-send').click()
-    const response = await received
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/creation-jobs'), { timeout: 75000 }),
+      page.locator('button.hf-send').click(),
+    ])
     assert.equal(response.status(), 202)
     assert.equal(posts.length, 1)
     const [post] = posts
@@ -93,11 +96,11 @@ async function verify(harness, model, reasoningEffort) {
     } while (Date.now() < deadline)
     assert.deepEqual(job.selection, selected)
     assert.equal(job.state, 'awaiting_info', '检查只应生成文字答复')
-    assert(job.result?.reply?.includes(marker), '作业答复中没有本轮标记')
+    assert.equal(job.result?.reply?.trim(), marker, '作业答复应为本轮标记')
     const history = await api('/chat-sessions/' + encodeURIComponent(post.sessionId) + '/messages')
     const replies = history.items.filter(m => m.role === 'assistant')
     assert.equal(replies.length, 1)
-    assert(replies[0].text.includes(marker))
+    assert.equal(replies[0].text.trim(), marker)
     const actual = replies[0].diagnostics?.find(d => d.kind === 'selection')?.detail
     if (harness === 'dsh-sdk' || harness === 'opencode') {
       assert(actual?.includes(model) && actual.endsWith(' · ' + reasoningEffort), '协议回读与请求不一致')
@@ -116,7 +119,18 @@ async function verify(harness, model, reasoningEffort) {
 }
 
 try {
-  for (let i = 0; i < cases.length; i += 3) await verify(...cases.slice(i, i + 3))
+  // 每项独立创建项目和浏览器上下文。失败保留现场，不重发已提交的请求。
+  const failures = []
+  for (let i = 0; i < cases.length; i += 3) {
+    const args = cases.slice(i, i + 3)
+    try {
+      await verify(...args, i / 3 + 1)
+    } catch (error) {
+      console.error('FAIL', ...args, error.message)
+      failures.push(error)
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, '有真实回合未通过')
 } finally {
   await browser.close()
 }
