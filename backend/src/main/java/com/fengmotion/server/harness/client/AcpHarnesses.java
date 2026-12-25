@@ -57,7 +57,7 @@ final class AcpHarnesses {
             if (lower.contains("sign in") || lower.contains("auth required") || lower.contains("please log in")) {
                 return result(engine, version, Status.MISCONFIGURED, "请在终端登录 " + engine.id + " 后重新检测", "auth_required", List.of());
             }
-            var models = catalog.exit == 0 ? parseModels(engine, catalog.text) : List.<ModelEntry>of();
+            var models = catalog.exit == 0 ? parseModels(catalog.text) : List.<ModelEntry>of();
             if (models.isEmpty()) {
                 return result(engine, version, Status.MISCONFIGURED, "未读到可用模型，请检查登录和模型配置", "catalog_unavailable", List.of());
             }
@@ -78,17 +78,12 @@ final class AcpHarnesses {
                 models, Instant.now(), reason, false);
     }
 
-    static List<ModelEntry> parseModels(HarnessEngine engine, String text) {
+    static List<ModelEntry> parseModels(String text) {
         var models = new LinkedHashMap<String, ModelEntry>();
         for (String line : text.split("\\R")) {
-            String[] parts = line.strip().split("\\s+", 2);
-            String id = parts[0];
-            if (id.length() > 256 || !id.matches("[\\w][\\w.:+/@-]*")) continue;
-            if (engine == HarnessEngine.OPENCODE) {
-                if (parts.length != 1 || !id.contains("/") || id.endsWith("/")) continue;
-            } else if (!id.contains("-") && !id.contains("/")) continue;
-            String label = parts.length == 2 ? parts[1] : id;
-            models.putIfAbsent(id, new ModelEntry(id, label, false, null, null, null));
+            String id = line.strip();
+            if (id.length() > 256 || !id.matches("[\\w][\\w.:+/@-]*") || !id.contains("/") || id.endsWith("/")) continue;
+            models.putIfAbsent(id, new ModelEntry(id, id, false, null, null, null));
             if (models.size() == 2000) break;
         }
         return List.copyOf(models.values());

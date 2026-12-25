@@ -66,7 +66,7 @@ export function BotComposer({ bot, draftKey, text, probe, engine, running, canSt
             updateBot(bot.id, { engine: { harness: engine.resolved.harnessId, model, reasoningEffort: nextEffort } })
             void ensureModelOptions(engine.resolved.harnessId, model)
           }}
-          onThinkingChange={(level) => updateBot(bot.id, { engine: { ...(bot.engine ?? engine.selection), reasoningEffort: level || undefined } })}
+          onThinkingChange={(level) => updateBot(bot.id, { engine: { ...engine.resolved.submission, reasoningEffort: level || undefined } })}
           selectedEffort={engine.resolved.effectiveEffort ?? null}
           modelTrigger="pill"
           modelPicker={

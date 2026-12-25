@@ -207,20 +207,20 @@ public class HarnessService {
                     "dsh 命令无法执行或返回非零退出码，请确认已安装并在 PATH 中"), List.of(), now, "launch_failed", false);
         }
 
-        // 版本能拿到说明命令可执行；模型配置的正确性由 provider/model 是否非空来表达。
+        if (properties.patchPath() != null && !java.nio.file.Files.isRegularFile(properties.patchPath())) {
+            return new Probe(descriptor(HarnessDescriptor.Status.MISCONFIGURED, version,
+                    "找不到 DSH 配置补丁，请检查 FENGMOTION_DSH_PATCH"), List.of(), now, "patch_missing", false);
+        }
         // 这里不做真实对话验证：那会消耗 token，且探测应是廉价、幂等的。
         if (properties.getProvider() == null || properties.getProvider().isBlank()
                 || properties.getModel() == null || properties.getModel().isBlank()) {
             return new Probe(descriptor(
                     HarnessDescriptor.Status.MISCONFIGURED,
                     version,
-                    "缺少 provider 或 model 配置，无法发起对话"), List.of(), now);
+                    "缺少默认路由，请检查 DSH 配置或指定 FENGMOTION_HARNESS_PROVIDER 和 FENGMOTION_HARNESS_MODEL"),
+                    List.of(), now, "misconfigured", false);
         }
 
-        if (properties.patchPath() != null && !java.nio.file.Files.isRegularFile(properties.patchPath())) {
-            return new Probe(descriptor(HarnessDescriptor.Status.MISCONFIGURED, version,
-                    "找不到 DSH 配置补丁，请检查 FENGMOTION_DSH_PATCH"), List.of(), now, "patch_missing", false);
-        }
         var discovered = catalog.read(properties.getProvider());
         if (discovered.isEmpty()) {
             return new Probe(descriptor(HarnessDescriptor.Status.MISCONFIGURED, version,
@@ -228,6 +228,10 @@ public class HarnessService {
         }
         var models = discovered.stream().map(e -> new ModelEntry(e.id(), e.label(),
                 e.id().equals(properties.getModel()), e.contextWindow(), e.maxTokens(), e.reasoningEfforts())).toList();
+        if (models.stream().noneMatch(ModelEntry::isDefault)) {
+            return new Probe(descriptor(HarnessDescriptor.Status.MISCONFIGURED, version,
+                    "默认模型不在 DSH 目录中，请检查 FENGMOTION_HARNESS_MODEL"), models, now, "misconfigured", false);
+        }
         return new Probe(descriptor(HarnessDescriptor.Status.AVAILABLE, version, null), models, now);
     }
 

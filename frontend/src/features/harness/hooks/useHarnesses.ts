@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { studioHttpApi, ApiError, type HarnessDescriptor, type HarnessModel } from '@/api'
 import type { CapabilityStatus } from '@/api/contracts'
 import { readDesktopRuntimeConfig } from '@/shared/lib/desktopBridge'
-import { normalizeHarnessId } from '@/features/harness/model/harnesses'
+import { isHarnessPlaceholder, normalizeHarnessId, resolveHarnessBrand } from '@/features/harness/model/harnesses'
 
 /**
  * `probing` = 还没探测完。
@@ -64,7 +64,7 @@ export function modelOptionKey(harnessId: string, modelId: string): string {
  * 绝不做子串 `.includes()` 模糊匹配，避免 `opencode` / `codex` 等相似名字误匹配到错误引擎。
  */
 export function matchHarness(list: HarnessDescriptor[], localId: string): HarnessDescriptor | undefined {
-  if (!localId) return undefined
+  if (!localId || isHarnessPlaceholder(localId)) return undefined
   const byId = list.find((h) => h.id === localId)
   if (byId) return byId
   const normalized = normalizeHarnessId(localId)
@@ -81,6 +81,9 @@ export function availabilityOf(
   harnessId: string,
 ): { state: HarnessAvailability; note: string | null } {
   const normalized = normalizeHarnessId(harnessId)
+  if (isHarnessPlaceholder(normalized)) {
+    return { state: 'not_connected', note: resolveHarnessBrand(normalized.toLowerCase()).placeholderNote ?? null }
+  }
   if (probe.listState === 'loading' || (normalized && probe.probingHarnesses?.[normalized])) {
     return { state: 'checking', note: null }
   }
@@ -108,6 +111,7 @@ export function modelsOf(
   probe: HarnessProbe,
   harnessId: string,
 ): { models: HarnessModel[]; source: 'server' | 'none' | 'unknown'; state: ModelListState } {
+  if (isHarnessPlaceholder(harnessId)) return { models: [], source: 'none', state: 'ready' }
   const matched = matchHarness(probe.harnesses, harnessId)
   const key = matched?.id ?? harnessId
   const fromServer = probe.modelsByHarness[key]
@@ -310,7 +314,7 @@ export function mergeHarnessProbeResult(args: {
   }
 
   if (listResult.status === 'fulfilled') {
-    const harnesses = Array.isArray(listResult.value?.items) ? listResult.value.items : []
+    const harnesses = Array.isArray(listResult.value?.items) ? listResult.value.items.filter(h => !isHarnessPlaceholder(h.id)) : []
     const cachedAt = listResult.value?.cachedAt ?? null
     return {
       probe: {
@@ -327,11 +331,8 @@ export function mergeHarnessProbeResult(args: {
   }
 
   const cause = listResult.reason
-  const notImplemented =
-    cause instanceof ApiError &&
-    (cause.isNotFound ||
-      cause.code === 'capability_unavailable' ||
-      cause.code === 'agent_unavailable')
+  // 仅端点不存在表示后端未实现。临时能力故障应保留旧目录供查看。
+  const notImplemented = cause instanceof ApiError && cause.isNotFound
 
   if (!notImplemented && prevReady) {
     const reason = errorMessage(cause, '读不到引擎清单')
@@ -386,7 +387,7 @@ function refresh(force = false): Promise<void> {
  */
 export function refreshHarness(harnessId: string): Promise<void> {
   const normalized = normalizeHarnessId(harnessId)
-  if (!normalized) return Promise.resolve()
+  if (!normalized || isHarnessPlaceholder(normalized)) return Promise.resolve()
   if (snapshot.stale) return refreshHarnesses(true)
   const existing = inflightSingle.get(normalized)
   if (existing) return existing

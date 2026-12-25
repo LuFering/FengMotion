@@ -56,8 +56,10 @@
 .hf-harness[data-off] .hf-harness-mark { background-color: currentColor; }
 .hf-harness-off { font-weight: 550; }
 .hf-harness-checking { color: var(--hf-tx2); font-weight: 500; }
-.hf-harness-model { font: 500 12px var(--hf-sans); color: var(--hf-tx); white-space: nowrap; min-width: 0; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
-@container home-composer (max-width: 480px) {
+.hf-harness-summary { display: flex; align-items: baseline; min-width: 0; max-width: 232px; }
+.hf-harness-summary > :not(.hf-harness-model) { flex: none; white-space: pre; }
+.hf-harness-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container home-composer (max-width: 580px) {
   .hf-harness-engine-short { display: none; }
 }
 .hf-hp-search { padding: 4px 6px 6px; }
@@ -125,7 +127,9 @@
   border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: pointer;
   transition: background-color .12s ease;
 }
-.hf-hp-item:hover { background: var(--hf-panel2); }
+.hf-hp-item:enabled:hover { background: var(--hf-panel2); }
+.hf-hp-item:disabled { cursor: default; }
+.hf-hp-item:disabled .hf-hp-txt b { color: var(--hf-tx3); }
 .hf-harness-pop .hf-hp-list .hf-hp-item:focus-visible { outline-offset: -2px; }
 .hf-hp-seg button:focus-visible, .hf-hp-back:focus-visible { outline: 2px solid var(--hf-acc); outline-offset: 1px; }
 .hf-hp-item[aria-selected="true"] {
@@ -160,7 +164,9 @@
 @keyframes hf-drawer-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .hf-hp-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .hf-hp-label { font: 11.5px var(--hf-sans); color: var(--hf-tx2); white-space: nowrap; }
-.hf-hp-seg { display: flex; padding: 2px; gap: 2px; border-radius: 6px; background: var(--hf-panel-solid); border: 1px solid var(--hf-line); }
+.hf-hp-seg { display: flex; flex-wrap: wrap; min-width: 0; padding: 2px; gap: 2px; border-radius: 6px; background: var(--hf-panel-solid); border: 1px solid var(--hf-line); }
+.hf-hp-seg:has(button:nth-child(6)) { display: grid; grid-template-columns: repeat(4, 1fr); }
+.hf-hp-seg:has(button:nth-child(6)) button { padding-inline: 6px; }
 .hf-hp-seg button {
   padding: 3px 9px; border: 0; border-radius: 5px; background: transparent;
   color: var(--hf-tx3); font: 11px var(--hf-sans); cursor: pointer; white-space: nowrap;
@@ -181,7 +187,7 @@
 .hf-hp-item[data-off] .hf-hp-logo { background-color: var(--hf-tx3); opacity: .5; }
 .hf-hp-txt { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
 .hf-hp-txt b { font: 600 13px var(--hf-sans); color: var(--hf-tx); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hf-hp-txt small { font: 11px var(--hf-sans); color: var(--hf-tx3); }
+.hf-hp-txt small { overflow-wrap: anywhere; font: 11px var(--hf-sans); color: var(--hf-tx3); }
 .hf-hp-sep { height: 1px; margin: 7px 6px; background: var(--hf-line); }
 .hf-hp-radio { width: 12px; height: 12px; flex: 0 0 auto; border: 1.5px solid var(--hf-line2); border-radius: 50%; }
 .hf-hp-item[aria-selected="true"] .hf-hp-radio { border-color: var(--hf-acc); box-shadow: inset 0 0 0 3px var(--hf-acc); }

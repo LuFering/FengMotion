@@ -35,12 +35,9 @@ class AcpHarnessesTest {
         assertEquals(HarnessEngine.DSH, HarnessEngine.selected(null));
         assertThrows(IllegalArgumentException.class, () -> HarnessEngine.selected("other"));
         assertThrows(IllegalArgumentException.class, () -> engines.command("other"));
-        var models = AcpHarnesses.parseModels(HarnessEngine.OPENCODE, "INFO: Fetching...\na/b\nc/b\na/b\n");
+        var models = AcpHarnesses.parseModels("INFO: Fetching...\na/b\nc/b\na/b\n");
         assertEquals(List.of("a/b", "c/b"), models.stream().map(HarnessService.ModelEntry::id).toList());
         assertNull(models.getFirst().reasoningEfforts());
-        var agy = AcpHarnesses.parseModels(HarnessEngine.AGY, "Fetching available models...\ngemini-4-neon   Gemini Neon\n");
-        assertEquals(1, agy.size());
-        assertEquals("Gemini Neon", agy.getFirst().label());
     }
 
     @Test void discoveryDoesNotOpenSessionsAndRefreshIsIndependent() throws Exception {
@@ -49,18 +46,10 @@ class AcpHarnessesTest {
                 elif sys.argv[1]=='models': print('provider/model')
                 else: raise AssertionError()
                 """));
-        properties.setAgyBin(executable("agy", """
-                if sys.argv[1]=='--version': print('1.6.3')
-                elif sys.argv[1]=='models':
-                    print('Please sign in to view available models.',file=sys.stderr)
-                    sys.exit(1)
-                """));
         var first = engines.probe("opencode");
         assertEquals(Status.AVAILABLE, first.descriptor().status());
         assertEquals("opencode v2.6.4", first.descriptor().version());
-        assertEquals("auth_required", engines.probe("agy").reasonCode());
-        assertEquals(Status.MISCONFIGURED, engines.probe("agy").descriptor().status());
-        engines.refresh("agy");
+        engines.refresh("claude");
         assertSame(first, engines.probe("opencode"));
         assertThrows(IllegalArgumentException.class, () -> engines.options("opencode", "bad"));
         var selected = new NativeHarnesses.Selection("opencode", "provider/model", "high");
@@ -76,15 +65,29 @@ class AcpHarnessesTest {
         assertThrows(IllegalArgumentException.class, () -> engines.validate(selected));
     }
 
+    @Test void reportsLoginRequiredWithoutOpeningASession() throws Exception {
+        properties.setOpencodeBin(executable("signed-out", """
+                if sys.argv[1]=='--version': print('1.0.0')
+                elif sys.argv[1]=='models':
+                    print('Please sign in to view available models.',file=sys.stderr)
+                    sys.exit(1)
+                else: raise AssertionError()
+                """));
+        var probe = engines.probe("opencode");
+        assertEquals("auth_required", probe.reasonCode());
+        assertEquals(Status.MISCONFIGURED, probe.descriptor().status());
+        assertTrue(probe.models().isEmpty());
+    }
+
     @Test void timeoutIsBoundedAndDisabledEnginesStayOff() throws Exception {
-        properties.setAgyBin(executable("slow", "import time\ntime.sleep(30)"));
+        properties.setOpencodeBin(executable("slow", "import time\ntime.sleep(30)"));
         properties.setProbeTimeoutMs(500);
-        assertTimeoutPreemptively(Duration.ofSeconds(4), () -> assertEquals("timeout", engines.probe("agy").reasonCode()));
+        assertTimeoutPreemptively(Duration.ofSeconds(4), () -> assertEquals("timeout", engines.probe("opencode").reasonCode()));
         properties.setEnabled(false);
         assertTrue(engines.probe("opencode").models().isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> engines.options("agy", "model"));
+        assertThrows(IllegalArgumentException.class, () -> engines.options("opencode", "model"));
     }
-    @Test void routesBothEnginesThroughAcpAndChecksTheSessionBeforeSending() throws Exception {
+    @Test void routesOpenCodeThroughAcpAndChecksTheSessionBeforeSending() throws Exception {
         var fake = executable("acp tool", """
                 import json,os
                 if sys.argv[1]=='--version': print('1.2.3'); sys.exit()
@@ -114,20 +117,18 @@ class AcpHarnessesTest {
                     if 'id' in f: print(json.dumps({'jsonrpc':'2.0','id':f['id'],'result':res}),flush=True)
                 """);
         properties.setOpencodeBin(fake);
-        properties.setAgyBin(fake);
-        for (String id : List.of("opencode", "agy")) {
-            var options = engines.options(id, "provider/model");
-            assertEquals(List.of("low", "high"), options.stream().filter(m -> m.id().equals("provider/model")).findFirst().orElseThrow().reasoningEfforts());
-            var selection = new NativeHarnesses.Selection(id, "provider/model", "high");
-            var listener = new NativeHarnessesTest.Listener(new StringBuilder());
-            var result = engines.runCreationSessionLazy(selection, dir, "hello", () -> "context", List.of(), listener,
-                    Duration.ofSeconds(5), handle -> assertTrue(handle.isAlive()), null, "check-" + id, false);
-            assertEquals("answer", result.answer());
-            assertEquals("engine-session", result.sessionId());
-            assertFalse(ActiveProcessRegistry.isRegistered("check-" + id));
-            var resumed = engines.runCreationSessionLazy(selection, dir, "next", () -> fail("resume must not reimport context"),
-                    List.of(), listener, Duration.ofSeconds(5), handle -> {}, result.sessionId(), "check-" + id, false);
-            assertTrue(resumed.resumed());
-        }
+        String id = "opencode";
+        var options = engines.options(id, "provider/model");
+        assertEquals(List.of("low", "high"), options.stream().filter(m -> m.id().equals("provider/model")).findFirst().orElseThrow().reasoningEfforts());
+        var selection = new NativeHarnesses.Selection(id, "provider/model", "high");
+        var listener = new NativeHarnessesTest.Listener(new StringBuilder());
+        var result = engines.runCreationSessionLazy(selection, dir, "hello", () -> "context", List.of(), listener,
+                Duration.ofSeconds(5), handle -> assertTrue(handle.isAlive()), null, "check-" + id, false);
+        assertEquals("answer", result.answer());
+        assertEquals("engine-session", result.sessionId());
+        assertFalse(ActiveProcessRegistry.isRegistered("check-" + id));
+        var resumed = engines.runCreationSessionLazy(selection, dir, "next", () -> fail("resume must not reimport context"),
+                List.of(), listener, Duration.ofSeconds(5), handle -> {}, result.sessionId(), "check-" + id, false);
+        assertTrue(resumed.resumed());
     }
 }

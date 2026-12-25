@@ -32,6 +32,8 @@ class DshModelCatalogTest {
         Files.writeString(script, "#!/bin/sh\nexec sleep 30\n");
         assertTrue(script.toFile().setExecutable(true));
         p.setBin(script.toString());
+        p.setProbeTimeoutMs(10_000);
+        p.setDshCatalogTimeoutMs(200L);
         long start = System.nanoTime();
         assertTrue(new DshModelCatalog(p).read("p").isEmpty());
         assertTrue((System.nanoTime() - start) / 1_000_000 < 3000);

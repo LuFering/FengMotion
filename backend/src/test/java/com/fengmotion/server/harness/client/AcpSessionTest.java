@@ -432,7 +432,7 @@ class AcpSessionTest {
         try {
             var session = new AcpSession(channel, json);
             IOException failure = assertThrows(IOException.class, () -> session.run(
-                    new NativeHarnesses.Selection("agy", null, null), dir, "hello",
+                    new NativeHarnesses.Selection("opencode", null, null), dir, "hello",
                     () -> fail("no fallback"), List.of(), new RecordingListener(), Duration.ofSeconds(5), "old"));
             assertTrue(failure.getMessage().contains("authentication required"));
             assertEquals(0, countMethod(fake.frames(), "session/new"));
@@ -500,7 +500,7 @@ class AcpSessionTest {
         try {
             AcpSession session = new AcpSession(channel, json);
             NativeHarnesses.RunResult result = session.run(
-                    new NativeHarnesses.Selection("agy", null, null), dir, "run",
+                    new NativeHarnesses.Selection("opencode", null, null), dir, "run",
                     null, List.of(), listener, Duration.ofSeconds(5), null);
             assertEquals("ok", result.answer());
             List<JsonNode> frames = fake.frames();
@@ -617,7 +617,7 @@ class AcpSessionTest {
         try {
             AcpSession session = new AcpSession(authChannel, json);
             IOException failure = assertThrows(IOException.class, () -> session.run(
-                    new NativeHarnesses.Selection("agy", null, null), dir, "x",
+                    new NativeHarnesses.Selection("opencode", null, null), dir, "x",
                     null, List.of(), new RecordingListener(), Duration.ofSeconds(5), null));
             assertTrue(failure.getMessage().contains("-32000"), failure.getMessage());
             assertTrue(failure.getMessage().contains("authentication required"), failure.getMessage());

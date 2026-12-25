@@ -21,18 +21,19 @@ export function useComposerEngine() {
   }
 
   const workbenchEffort = resolved.effectiveEffort ?? null
-  const setWorkbenchEffort = (level: string) => setHarnessSelection({ reasoningEffort: level || undefined })
+  const setWorkbenchEffort = (level: string) => setHarnessSelection({ ...resolved.submission, reasoningEffort: level || undefined })
   const setSelection = (next: HarnessSelection) => setHarnessSelection(next)
 
   const selectedHarness = resolved.descriptor ?? undefined
   const composerHarnesses = useMemo(() => toComposerHarnesses(probe), [probe])
   const backendModels = resolved.catalog.models
   const effectiveModel = resolved.modelId ?? ''
-  const harnessLoading = probe.listState === 'loading'
   const selectedAvailability = resolved.availability.state
+  const harnessLoading = selectedAvailability === 'checking'
+    || (selectedAvailability === 'available' && resolved.catalog.state === 'loading')
   const selectedEngineUnavailable = selectedAvailability !== 'available' && selectedAvailability !== 'checking'
-  const engineUnavailable = selectedEngineUnavailable
-    || (probe.listState === 'ready' && !composerHarnesses.some((h) => h.available))
+  const engineUnavailable = !harnessLoading && (selectedEngineUnavailable
+    || resolved.catalog.state !== 'ready' || !backendModels.length)
   const engineStatusLabel = resolved.modelInvalid
     ? '模型已失效'
     : (selectedEngineUnavailable ? AVAILABILITY_LABEL[selectedAvailability] : null)

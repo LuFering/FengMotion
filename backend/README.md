@@ -37,11 +37,13 @@ mvn test
 
 ## 本机执行引擎
 
-在终端分别运行 `dsh --version`、`codex --version`、`claude --version`、`opencode models`、`agy models`，按所选 CLI 的提示配置账号。桌面图标启动时会补查常见安装目录。可用 `fengmotion.harness.bin`（DSH）或 `fengmotion.harness.{codex,claude,opencode,agy}-bin` 指定单个可执行文件，参数由后端固定。配置示例见[桌面环境模板](../desktop/scripts/fengmotion-env.template)。
+在终端分别运行 `dsh --version`、`codex --version`、`claude --version`、`opencode models`，按所选 CLI 的提示配置账号。桌面图标启动时会补查常见安装目录。可用 `fengmotion.harness.bin`（DSH）或 `fengmotion.harness.{codex,claude,opencode}-bin` 指定单个可执行文件，参数由后端固定。配置示例见[桌面环境模板](../desktop/scripts/fengmotion-env.template)。
 
-DSH 保留 SDK profile。启动独立后端时，可通过命令行属性 --fengmotion.harness.patch、--fengmotion.harness.provider 和 --fengmotion.harness.model 指定本机 SDK 可读的 overlay、对应 provider 和默认模型 ID。也可用 FENGMOTION_DSH_PATCH 指定 overlay。配置应留在本机。
+Codex 启动和历史用量回查使用相同的配置目录。优先采用 `FENGMOTION_HARNESS_CODEX_HOME`，留空继承 `CODEX_HOME`，均未指定时使用 CLI 默认目录。
 
-`GET /api/harnesses` 返回各引擎探测状态。OpenCode、Antigravity CLI 通过 `acp` 子命令通信，需安装支持 ACP v1 会话配置的版本。读取模型选项可能新建短暂的本地引擎会话。运行时不自动同意权限弹窗，实际文件与命令权限仍受本机引擎策略影响。两种 ACP 连接暂不开放只读提问与手动压缩。切换引擎时会向所选引擎补充同一项目会话中错过的近期可见对话。独立的技能整理、预设映射仍依赖 DSH。
+DSH 使用 `sdk` profile。`FENGMOTION_DSH_PATCH` 可指定本机补丁路径，显式空值关闭附加补丁。默认 `auto` 在 `DSH_HOME`（默认 `~/.dsh`）的 `profiles` 下依次检查 `desktop`、`sdk` 的 `cordis.patch.yml`。仅当没有桌面补丁且 SDK 配置不存在或为 `[]` 时，才考虑复用 `acp` 中仅包含模型配置的补丁。模型列表和强度由 SDK 实际读取。SDK 目录读取默认允许 15 秒，可通过 `FENGMOTION_DSH_CATALOG_TIMEOUT_MS` 调整。可以用 `FENGMOTION_HARNESS_PROVIDER` 和 `FENGMOTION_HARNESS_MODEL` 覆盖默认路由。修改补丁路径或默认路由后需重启后端。详见[四引擎配置决策](../docs/decisions/2026-12-26-四引擎本机配置.md)。
+
+`GET /api/harnesses` 返回各引擎探测状态。OpenCode 通过 `acp` 子命令通信，需安装支持 ACP v1 会话配置的版本。读取模型选项可能新建短暂的本地引擎会话。运行时不自动同意权限弹窗，实际文件与命令权限仍受本机引擎策略影响。OpenCode 暂不开放只读提问与手动压缩。切换引擎时会向所选引擎补充同一项目会话中错过的近期可见对话。独立的技能整理、预设映射仍依赖 DSH。
 
 ## 源码实时预览
 

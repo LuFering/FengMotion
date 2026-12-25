@@ -123,7 +123,7 @@ installStudioHttpApi({
     list: async () => ({ items: [
       { id: 'claude', name: 'Claude', kind: 'headless', status: 'available' },
       { id: 'opencode', name: 'OpenCode', kind: 'acp', status: 'available', capabilities: { readOnlyPlan: false } },
-      { id: 'agy', name: 'Antigravity', kind: 'acp', status: 'misconfigured', reasonCode: 'auth_required' },
+      { id: 'codex', name: 'Codex', kind: 'headless', status: 'misconfigured', reasonCode: 'auth_required' },
     ] }),
     models: async (id: string) => id === 'opencode'
       ? [{ id: 'example/glm', label: 'GLM', default: true }]

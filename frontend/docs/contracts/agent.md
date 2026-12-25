@@ -1,12 +1,12 @@
 # 契约 · 对话（ChatSession / ChatMessage / Stream）
 
-### 2026-12-25 · 多引擎请求
+### 2026-12-26 · 多引擎请求
 
-聊天和创作请求可传 `harness`、`model`、`reasoningEffort`。取值见[引擎与模型参数](settings-ui.md)。显式无效选择禁止自动切换。ACP 在发送提示词前校验所选模型与强度，失败时结束本轮。ACP 的 `selection` 诊断来自会话最终回读，包含引擎、模型和引擎返回的可选思考强度。只读提问对 OpenCode、AGY 返回 409 `capability_unavailable`，手动压缩返回 409 `compact_unsupported`。
+聊天和创作请求可传 `harness`、`model`、`reasoningEffort`。取值见[引擎与模型参数](settings-ui.md)。显式无效选择禁止自动切换。ACP 在发送提示词前校验所选模型与强度，失败时结束本轮。ACP 的 `selection` 诊断来自会话最终回读，包含引擎、模型和引擎返回的可选思考强度。只读提问对 OpenCode 返回 409 `capability_unavailable`，手动压缩返回 409 `compact_unsupported`。
 
 项目会话按引擎隔离原生绑定。切换引擎时，近期公开用户消息与助手答复可随项目上下文发给新引擎，最多 16 条，每条截取 1500 字符，排除当前用户消息、工具和思考内容。
 
-创作助手历史的 selection 诊断保存协议回读的实际参数。DSH 从请求头读取 provider、模型与强度，经过过滤和脱敏后保存。在同进程的同一会话省略请求头时，沿用上一次真实回读并标注来源。ACP 的上下文水位与计费用量分开，水位不会重复计入输入 token。
+创作作业的 `selection` 回显请求选择。创作助手历史的 `selection` 诊断只保存协议回读的实际参数。Codex 和 Claude Code 的入参不作为上游实际模型的证明。DSH 从请求头读取 provider、模型与强度，经过过滤和脱敏后保存。在同进程的同一会话省略请求头时，沿用上一次真实回读并标注来源。ACP 的上下文水位与计费用量分开，水位不会重复计入输入 token。
 
 状态：**待评审冻结**。类型：`ChatSession`、`ChatMessage`、`ChatMessageCreateRequest`、`ChatStreamMessage`。
 定位：工作台右栏的自然语言入口；对话可以只聊天，也可以触发任务。**对话不是任务状态源**。

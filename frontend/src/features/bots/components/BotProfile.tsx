@@ -21,6 +21,7 @@ import {
 } from '@/features/harness/hooks/useHarnesses'
 import {
   formatEffortLabel,
+  isHarnessPlaceholder,
   isSameHarnessId,
   mergeHarnessesForDisplay,
 } from '@/features/harness/model/harnesses'
@@ -108,7 +109,7 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
       return {
         value: targetId,
         label: a.state === 'available' ? h.name : `${h.name}（${AVAILABILITY_LABEL[a.state]}）`,
-        disabled: a.state !== 'available' && !isCurrent,
+        disabled: !!h.placeholderNote || (a.state !== 'available' && !isCurrent),
         title: a.note ?? undefined,
         group: '固定引擎',
       }
@@ -288,7 +289,7 @@ export function BotProfile({ onBack, onClose, focus, bot, issues, saveError, pro
                             }} />
               </span>
             </ProfileField>
-            {(probe.listState === 'failed' || probe.listState === 'not_implemented' || probe.stale || engine.state !== 'available') && (
+            {!isHarnessPlaceholder(fixedHarnessId) && (probe.listState === 'failed' || probe.listState === 'not_implemented' || probe.stale || engine.state !== 'available') && (
               <div className="bt-pf-aside">
                 <Button
                   type="button"

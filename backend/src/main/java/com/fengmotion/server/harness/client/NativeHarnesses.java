@@ -894,7 +894,12 @@ public class NativeHarnesses {
                 if (effort != null) Collections.addAll(command, "--effort", effort);
             }
         }
-        return new Channel(processBuilder(command, cwd).start());
+        ProcessBuilder builder = processBuilder(command, cwd);
+        String codexHome = properties.getCodexHome();
+        if (id.equals("codex") && codexHome != null && !codexHome.isBlank()) {
+            builder.environment().put("CODEX_HOME", codexHome);
+        }
+        return new Channel(builder.start());
     }
 
     private ProcessBuilder processBuilder(List<String> command, Path cwd) {
@@ -905,7 +910,6 @@ public class NativeHarnesses {
         environment.remove("LD_LIBRARY_PATH");
         applyBundledFfmpeg(environment);
         apiUrl.applyTo(environment);
-        if (properties.getCodexHome() != null && !properties.getCodexHome().isBlank()) environment.put("CODEX_HOME", properties.getCodexHome());
         return builder;
     }
 
@@ -932,7 +936,6 @@ public class NativeHarnesses {
             case CODEX -> properties.getCodexBin();
             case CLAUDE -> properties.getClaudeBin();
             case OPENCODE -> properties.getOpencodeBin();
-            case AGY -> properties.getAgyBin();
             default -> throw new IllegalArgumentException("未知引擎");
         };
         if (configured != null && !configured.isBlank()) {
@@ -1037,11 +1040,17 @@ public class NativeHarnesses {
     }
 
     /**
-     * 只读回查本机 Codex 持久线程落盘日志（{@code ~/.codex/sessions/**\/*<threadId>.jsonl}）中的最后一条 {@code token_count}，
+     * 只读回查本机 Codex 持久线程落盘日志（{@code $CODEX_HOME/sessions/**\/*<threadId>.jsonl}）中的最后一条 {@code token_count}，
      * 供打开历史会话时立即显示真实上下文水位（不启动任何进程，不改文件）。
      */
     public Optional<SessionUsage> readCodexSessionUsage(String threadId) {
-        return readCodexSessionUsage(Path.of(System.getProperty("user.home"), ".codex", "sessions"), threadId);
+        String home = properties.getCodexHome();
+        try {
+            Path root = home == null || home.isBlank() ? Path.of(System.getProperty("user.home"), ".codex") : Path.of(home);
+            return readCodexSessionUsage(root.resolve("sessions"), threadId);
+        } catch (java.nio.file.InvalidPathException invalidHome) {
+            return Optional.empty();
+        }
     }
 
     static Optional<SessionUsage> readCodexSessionUsage(Path sessionsRoot, String threadId) {

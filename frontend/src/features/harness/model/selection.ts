@@ -154,9 +154,9 @@ export function resolveEngineSelection(
   } else if (catalog.state !== 'ready' || !matchedModel) {
     blockReason = catalog.state === 'loading' ? '正在读取模型目录，请稍候。' : '模型目录不可用，请重新检测。'
   } else if (requestedEffort && !effectiveEffort) {
-    blockReason = optionError || (isAcp && !effortKnown
-      ? '正在确认所选思考强度，请稍候。'
-      : `当前模型不支持思考强度「${requestedEffort}」，请重新选择模型或强度。`)
+    if (optionError) blockReason = optionError
+    else if (effortKnown) blockReason = `当前模型不支持思考强度「${requestedEffort}」，请重新选择模型或强度。`
+    else blockReason = isAcp ? '正在确认所选思考强度，请稍候。' : '无法确认所选思考强度，请重新检测或改用默认强度。'
   }
 
   const submission: { harness: string; model?: string; reasoningEffort?: string } = {
@@ -203,7 +203,17 @@ export async function prepareEngineSelection(selection: HarnessSelection, signal
   const resolved = resolveEngineSelection(probe, selected)
   if (resolved.isAcp && resolved.matchedModel && selected.reasoningEffort && !resolved.effortKnown
     && resolved.availability.state === 'available' && resolved.optionState !== 'failed') {
-    await ensureModelOptions(resolved.harnessId, resolved.matchedModel.id)
+    const options = ensureModelOptions(resolved.harnessId, resolved.matchedModel.id)
+    // 多个面板共享同一个参数请求。撤回发送时只结束本次等待。
+    await new Promise<void>(resolve => {
+      const finish = () => {
+        active.removeEventListener('abort', finish)
+        resolve()
+      }
+      active.addEventListener('abort', finish, { once: true })
+      void options.then(finish, finish)
+      if (active.aborted) finish()
+    })
   }
   return active.aborted ? null : resolveEngineSelection(getHarnessProbeSnapshot(), selected)
 }
@@ -239,7 +249,8 @@ export function toComposerHarnesses(probe: HarnessProbe) {
       id: h.id,
       name: brand.name,
       iconUrl: brand.icon,
-      available: h.status === 'available',
+      available: availabilityOf(probe, h.id).state === 'available'
+        && modelsOf(probe, h.id).state === 'ready' && !!probe.modelsByHarness[h.id]?.length,
       models: (probe.modelsByHarness[h.id] ?? []).map((m) => ({
         id: m.id,
         name: m.label || m.id,

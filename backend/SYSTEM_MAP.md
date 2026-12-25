@@ -33,7 +33,7 @@ flowchart LR
     Task --> Harness
     Creation --> Render[render 视频渲染]
     Task --> Render
-    Harness --> Engines[DSH / Codex / Claude Code / OpenCode / Antigravity]
+    Harness --> Engines[DSH / Codex / Claude Code / OpenCode]
     Render --> Remotion[Node / Remotion / Chromium]
     API --> Stores[仓储与本地文档]
     Stores --> SQLite[(SQLite)]
@@ -64,7 +64,7 @@ flowchart LR
 | `render` | Remotion 子进程、超时、轨道保存和视频规格探测 | `ProjectFilmRenderer`、`RemotionRenderer`、`VideoTimeline`、`VideoTimelineProbe` | 渲染完成不自动等于工程版本提交 |
 | `artifact` | 项目文件列表、上传、内容读取 | `ArtifactController` | 产物列表扫描文件系统，没有独立视频产物表 |
 | `chat` | 会话/消息、幂等、回复流、停止、回复保存 | `ChatMessageService`、`ChatTurns`、`ChatStreamService`、`CreationSessionBridge` | 消息数据库与 SSE 内存帧不同 |
-| `harness` | 引擎探测、模型目录、协议、独立文本模型调用 | `HarnessService`、`DshSdkSession`、`NativeHarnesses`、`DshDirectTextModel` | `HarnessEngine` 登记五个引擎。OpenCode 与 AGY 经 `AcpHarnesses → AcpSession`，Codex、Claude 保留各自协议 |
+| `harness` | 引擎探测、模型目录、协议、独立文本模型调用 | `HarnessService`、`DshSdkSession`、`NativeHarnesses`、`DshDirectTextModel` | `HarnessEngine` 登记四个引擎。`DshProfileDefaults` 解析 SDK 本机路由，OpenCode 经 `AcpHarnesses → AcpSession`，Codex、Claude 保留各自协议 |
 | `task` | 场景 JSON 渲染/修改、事件、取消和恢复 | `TaskRequestGuard`、`TaskService`、`RenderTaskRunner`、`ModifyTaskRunner`、`TaskRecovery` | 只支持已实现的 kind/scope |
 | `asset` | 素材导入、哈希去重、分片上传、文件夹、引用保护、缩略图 | `AssetService`、`AssetImportService`、`AssetStorage`、`UploadSessionService` | 素材副本不同于项目产物 |
 | `reference` | 参考片、人工切段、观察/推断、集合、偏好 | `ReferenceVideoService`、`ReferenceCollectionService` | 自动分析接口明确返回不可用 |

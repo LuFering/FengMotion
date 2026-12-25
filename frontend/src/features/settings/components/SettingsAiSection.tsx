@@ -231,7 +231,7 @@ export function SettingsAiSection({
                               variant="ghost"
                               type="button"
                               className="set-agent-pick"
-                              disabled={!list.length}
+                              disabled={modelState !== 'ready' || !list.length}
                               title={pickLabel}
                               data-stale={stale || undefined}
                               aria-label={`${h.name} 的模型：${pickLabel}${stale ? '（不在当前模型列表中）' : ''}`}
@@ -282,6 +282,7 @@ export function SettingsAiSection({
                                     variant="ghost"
                                     role="option"
                                     aria-selected={cur}
+                                    disabled={modelState !== 'ready'}
                                     tabIndex={cur || (!curModel && m === filteredModels[0]) ? 0 : -1}
                                     onKeyDown={(event) => {
                                       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -319,7 +320,7 @@ export function SettingsAiSection({
                         </Popover>
                         {on
                           ? <span className="set-default-engine" data-current><UiIcon icon={SemIcons.check} size="xs" />默认</span>
-                          : <Button variant="ghost" type="button" className="set-default-engine" disabled={!list.length} aria-label={`将 ${h.name} 设为默认引擎`} onClick={() => pickHarness(targetId)}>设为默认</Button>}
+                          : <Button variant="ghost" type="button" className="set-default-engine" disabled={modelState !== 'ready' || !list.length} aria-label={`将 ${h.name} 设为默认引擎`} onClick={() => pickHarness(targetId)}>设为默认</Button>}
                       </div>
                       <div className="set-hcard-actions">
                         {capTags.length > 0 && (
@@ -393,7 +394,7 @@ export function SettingsAiSection({
               {(showInstall || noneReady) && (
                 <div className="set-agent-more-body">
                   <p className="set-hint">
-                    {noneReady ? '本机还没有可用的引擎，暂不能发送任务。' : '以下引擎暂不可用，展开可查看原因并单独重测。'}
+                    {noneReady ? '本机还没有可用的引擎，暂不能发送任务。' : '以下引擎暂不可用。'}
                   </p>
                   <div className="set-hcards set-pending-hcards">
                     {pendingHarnesses.map((h) => {
@@ -404,10 +405,10 @@ export function SettingsAiSection({
                       const reasonInfo = describeHarnessReason(desc?.reasonCode, desc?.status, st.note)
                       const isProbingOne = Boolean(probe.probingHarnesses?.[normId])
                       const cardChecked = formatTime(desc?.checkedAt ?? probe.cachedAt)
-                      const tagLabel = desc?.stale ? '目录过期' : reasonInfo.badge ?? AVAILABILITY_LABEL[st.state]
-                      const reason = probe.access === 'demo'
+                      const tagLabel = h.placeholderNote ? '暂未开放' : desc?.stale ? '目录过期' : reasonInfo.badge ?? AVAILABILITY_LABEL[st.state]
+                      const reason = h.placeholderNote ?? (probe.access === 'demo'
                         ? '当前仅供演示，无法发送真实任务。'
-                        : sentence(st.note?.trim() || '本机未接入这个引擎') + (st.note?.includes('重新检测') ? '' : reasonInfo.guidance)
+                        : sentence(st.note?.trim() || '本机未接入这个引擎') + (st.note?.includes('重新检测') ? '' : reasonInfo.guidance))
                       return (
                         <div key={targetId} className="set-hcard" data-pending>
                           <span className="set-hcard-side" style={{ '--h-color': h.color } as React.CSSProperties}>
@@ -425,20 +426,22 @@ export function SettingsAiSection({
                                 <small>{probe.modelsByHarness[targetId].map((m) => m.label || m.id).join('、')}</small>
                               </details>
                             )}
-                            <div className="set-hcard-tools">
-                              {cardChecked && <span className="set-agent-checked num">检测于 {cardChecked}</span>}
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="xs"
-                                disabled={isProbingOne || rechecking}
-                                aria-label={`重新检测 ${h.name}`}
-                                onClick={() => recheckOne(targetId)}
-                              >
-                                <UiIcon icon={SemIcons.refresh} size="xs" className={isProbingOne ? 'animate-spin' : undefined} />
-                                {isProbingOne ? '检测中…' : reasonInfo.action === 'login' ? '登录后重测' : '重新检测'}
-                              </Button>
-                            </div>
+                            {!h.placeholderNote && (
+                              <div className="set-hcard-tools">
+                                {cardChecked && <span className="set-agent-checked num">检测于 {cardChecked}</span>}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  disabled={isProbingOne || rechecking}
+                                  aria-label={`重新检测 ${h.name}`}
+                                  onClick={() => recheckOne(targetId)}
+                                >
+                                  <UiIcon icon={SemIcons.refresh} size="xs" className={isProbingOne ? 'animate-spin' : undefined} />
+                                  {isProbingOne ? '检测中…' : reasonInfo.action === 'login' ? '登录后重测' : '重新检测'}
+                                </Button>
+                              </div>
+                            )}
                           </div>
                           <span className="set-agent-tag" data-s={STATE_KEY[st.state]}>{tagLabel}</span>
                         </div>
@@ -452,7 +455,7 @@ export function SettingsAiSection({
         </SettingsGroup>
       )}
 
-      {activeResolved.availability.state === 'available' && !activeResolved.modelInvalid && (
+      {activeResolved.availability.state === 'available' && activeResolved.catalog.state === 'ready' && !activeResolved.modelInvalid && (
         activeResolved.isAcp && activeResolved.optionState === 'loading' ? (
           <SettingsGroup title="默认思考强度">
             <Row label="思考深度" hint="正在从 ACP 引擎读取当前模型支持的思考强度…">
@@ -479,7 +482,7 @@ export function SettingsAiSection({
                 value={effectiveEffort}
                 options={effortOptions}
                 onChange={(v) => {
-                  setHarnessSelection({ reasoningEffort: v || undefined })
+                  setHarnessSelection({ harness: activeResolved.harnessId, model: activeResolved.requestModel, reasoningEffort: v || undefined })
                   onChange({ ...settings, reasoningEffort: v })
                 }}
               />

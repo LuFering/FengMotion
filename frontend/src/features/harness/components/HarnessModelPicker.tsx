@@ -56,7 +56,7 @@ export interface HarnessModelPickerProps {
 
 /**
  * 共享引擎与模型选择器（工作台、Bot、工作流共用）：
- * - 按后端目录动态分组（支持 dsh-sdk / codex / claude / opencode / agy 及任意未知品牌）；
+ * - 按后端目录动态分组（支持 dsh-sdk / codex / claude / opencode 及任意未知品牌）；
  * - 支持按模型名 / id / provider / 引擎名搜索；
  * - 显式模型失效时保留原值并要求重选，不静默换首项；
  * - 选中 ACP 模型后懒加载真实思考强度，失败不伪造选项；
@@ -203,7 +203,7 @@ export function HarnessModelPicker({
 
         {onFollowGlobal && (
           <div className="fm-hp-follow">
-            <span>{followsGlobal ? '当前：跟随全局选择' : '当前：已固定模型'}</span>
+            <span>{followsGlobal ? '跟随全局，改选后固定到此 Bot' : '当前：已固定模型'}</span>
             {!followsGlobal && (
               <Button type="button" variant="ghost" size="xs" onClick={() => { onFollowGlobal(); setOpen(false) }}>
                 改回跟随全局
@@ -235,7 +235,7 @@ export function HarnessModelPicker({
             const reason = describeHarnessReason(desc?.reasonCode, desc?.status, desc?.note)
             const checkedLabel = fmtCheckedAt(desc?.checkedAt ?? probe.cachedAt)
             const isProbing = Boolean(probe.probingHarnesses?.[targetId]) || avail.state === 'checking'
-            const statusText = desc?.stale
+            const statusText = brand.placeholderNote ? '暂未开放' : desc?.stale
               ? '目录过期'
               : (avail.state !== 'available' && reason.badge) ? reason.badge : AVAILABILITY_LABEL[avail.state]
 
@@ -254,23 +254,25 @@ export function HarnessModelPicker({
                   <span className="fm-hp-group-status" data-s={STATE_DOT[avail.state]}>
                     {statusText}
                   </span>
-                  <HintTooltip label={`重新检测 ${brand.name}`} side="top">
-                    <Button variant="ghost"
-                      type="button"
-                      className="fm-hp-recheck"
-                      disabled={isProbing}
-                      aria-label={`重新检测 ${brand.name}`}
-                      onClick={() => void probe.refreshHarness(targetId)}
-                    >
-                      <UiIcon icon={SemIcons.refresh} size="xs" className={isProbing ? 'animate-spin' : undefined} />
-                    </Button>
-                  </HintTooltip>
+                  {!brand.placeholderNote && (
+                    <HintTooltip label={`重新检测 ${brand.name}`} side="top">
+                      <Button variant="ghost"
+                        type="button"
+                        className="fm-hp-recheck"
+                        disabled={isProbing}
+                        aria-label={`重新检测 ${brand.name}`}
+                        onClick={() => void probe.refreshHarness(targetId)}
+                      >
+                        <UiIcon icon={SemIcons.refresh} size="xs" className={isProbing ? 'animate-spin' : undefined} />
+                      </Button>
+                    </HintTooltip>
+                  )}
                 </header>
 
                 {avail.state !== 'available' ? (
                   <div className="fm-hp-group-msg">
                     <span>{desc?.note || avail.note || reason.guidance}</span>
-                    {checkedLabel && <small className="num">检测于 {checkedLabel}</small>}
+                    {!brand.placeholderNote && checkedLabel && <small className="num">检测于 {checkedLabel}</small>}
                   </div>
                 ) : catalog.state === 'loading' && models.length === 0 ? (
                   <p className="fm-hp-group-msg">正在读取模型目录…</p>
@@ -323,7 +325,7 @@ export function HarnessModelPicker({
           })}
         </div>
 
-        {resolved.availability.state === 'available' && !resolved.modelInvalid && resolved.matchedModel && (
+        {resolved.availability.state === 'available' && resolved.catalog.state === 'ready' && !resolved.modelInvalid && resolved.matchedModel && (
           resolved.isAcp && resolved.optionState === 'loading' ? (
             <div className="fm-hp-effort">
               <span className="fm-hp-effort-label">思考强度</span>

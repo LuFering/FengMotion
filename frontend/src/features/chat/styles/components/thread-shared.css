@@ -205,6 +205,14 @@
 .cv3-divider-x { color: var(--tx2, var(--dim)); font-size: 11px; }
 .cv3-diagnostic { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; }
 .cv3-diagnostic > span { display: inline-flex; align-items: center; gap: 5px; }
+/* 模型回读的末尾是思考强度。窄栏允许换行，保留完整提供商和模型名。 */
+.cv3-diagnostic > span[data-kind="selection"] {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: center;
+}
 .cv3-diagnostic > span[data-kind="max-tokens"] { color: var(--warn); }
 .cv3-diagnostic svg { flex: none; opacity: .85; }
 .cv3-spin { animation: cv3-spin 1s linear infinite; }

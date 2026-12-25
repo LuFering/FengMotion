@@ -44,7 +44,7 @@ function snapshot(): HarnessSelection {
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
         const rec = saved as Record<string, unknown>
         const savedHarness = typeof rec.harness === 'string' ? normalizeHarnessId(rec.harness) : ''
-        // 不再受静态引擎白名单限制：支持 dsh-sdk（含 deepseek 迁移）、codex、claude、opencode、agy 及任意未知引擎 ID
+        // 不再受静态引擎白名单限制：支持 dsh-sdk（含 deepseek 迁移）、codex、claude、opencode 及任意未知引擎 ID
         if (savedHarness) {
           current = {
             harness: savedHarness,

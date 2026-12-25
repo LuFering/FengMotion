@@ -28,7 +28,7 @@ export interface UseComposerModelArgs {
 
 /** 对话输入区的引擎与模型派生值：可选引擎和模型清单、实际生效的模型，以及上下文占用的快照、分档与是否显示。 */
 export function useComposerModel({ breakdown, contextUsed, contextWindow, harnessId, messages, model, prefs, setPrefs, thinking, toolsTokens, onCompact, compacting = false, canCompact = false, sessionUsage = null }: UseComposerModelArgs) {
-  /* ── 输入区派生值（统一解析，支持 opencode / agy / 未知品牌，显式失效模型不静默替换） ── */
+  /* ── 输入区派生值（统一解析，支持 opencode / 未知品牌，显式失效模型不静默替换） ── */
   const { probe, resolved } = useResolvedEngineSelection({
     harness: harnessId,
     model: model || undefined,

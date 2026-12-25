@@ -34,7 +34,7 @@ const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/ja
   '--fengmotion.harness.working-directory=' + output,
   '--fengmotion.harness.bin=' + join(output, 'disabled'),
   '--fengmotion.workflow.agent-timeout-seconds=150',
-  ...['agy', 'opencode', 'claude'].map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
+  ...['opencode', 'claude'].map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
 ], { cwd: output, stdio: ['ignore', 'pipe', 'pipe'] })
 const log = createWriteStream(join(output, 'server.log'))
 server.stdout.pipe(log, { end: false })

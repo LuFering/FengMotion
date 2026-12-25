@@ -6,6 +6,7 @@ import { AnnotationItemsContext } from '../hooks/modify-target/useAnnotationItem
 import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 import { compactSession, fetchSessionContextUsage, steerCreationJob, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
+import { isApiError, userMessageForError } from '@/api/errors'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
 import { ChecklistDrawer } from '@/features/chat/components/bencho/Checklist'
 import { Button } from '@/shared/ui/button'
@@ -21,7 +22,7 @@ import { ComposeContextBar } from '@/features/workbench/components/rightpanel/Co
 import { ReferenceChips } from '@/features/workbench/components/rightpanel/ReferenceChips'
 import { HistoryVersionNotice } from '@/features/workbench/components/rightpanel/HistoryVersionNotice'
 import { ComposeErrorBar } from '@/features/workbench/components/rightpanel/ComposeErrorBar'
-import { toast } from '@/shared/lib/toast'
+import { dismissToast, toast } from '@/shared/lib/toast'
 import { type TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { AgentReference, AgentTask, ModificationConstraints, TaskRequest } from '@/api/studioApi'
 import { type StageVisual } from '@/features/workbench/model/stageVisual'
@@ -36,7 +37,7 @@ import { useReplyStop } from '@/features/workbench/hooks/rightpanel/useReplyStop
 import { useComposerEngine } from '@/features/workbench/hooks/rightpanel/useComposerEngine'
 import { HarnessModelPicker } from '@/features/harness/components/HarnessModelPicker'
 import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
-import { isSameHarnessId, resolveHarnessBrand, formatEffortLabel } from '@/features/harness/model/harnesses'
+import { isHarnessPlaceholder, isSameHarnessId, resolveHarnessBrand, formatEffortLabel } from '@/features/harness/model/harnesses'
 import type { WorkbenchSubmitOptions } from '@/features/workbench/hooks/submit/useWorkbenchSubmit'
 import { useWorkbenchUploads } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
 import { HOME_AUTO_SEND_GATE } from '@/features/chat/model/homeAutoSend'
@@ -195,23 +196,18 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
   const { resolved, engineSelection, harnessLoading, engineUnavailable, engineStatusLabel, backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, setSelection, workbenchEffort } = useComposerEngine()
 
   /* AI 引擎未就绪属「带执行动作的通知」（前往设置），按全站规范发往右下侧全局 toast，不塞进对话栏内。 */
-  const engineNotifiedRef = useRef(false)
   const onOpenSettingsRef = useRef(onOpenSettings)
   useEffect(() => { onOpenSettingsRef.current = onOpenSettings })
   useEffect(() => {
-    if (!engineUnavailable) {
-      engineNotifiedRef.current = false
-      return
-    }
-    if (engineNotifiedRef.current) return
-    engineNotifiedRef.current = true
-    toast('AI 引擎尚未就绪，请先检查引擎与模型配置。', {
+    if (!engineUnavailable) return
+    const notice = toast('AI 引擎尚未就绪，请先检查引擎与模型配置。', {
       placement: 'bottom-right',
       duration: 9000,
       ...(onOpenSettingsRef.current
         ? { action: { label: '前往设置', run: () => onOpenSettingsRef.current?.() } }
         : {}),
     })
+    return () => dismissToast(notice)
   }, [engineUnavailable])
 
   /* 草稿发出即清空；没发出去时放回原话（onSubmit 返回是否成功），除非用户已经在输入新内容。 */
@@ -675,7 +671,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
   const [sessionUsage, setSessionUsage] = useState<(SessionContextUsageResult & { key: string }) | null>(null)
   useEffect(() => {
     const sid = currentSession?.id
-    if (!projectId || !sid || compacting) return
+    if (!projectId || !sid || compacting || isHarnessPlaceholder(resolved.harnessId)) return
     let alive = true
     void fetchSessionContextUsage(projectId, sid, resolved.harnessId)
       .then((res) => {
@@ -708,7 +704,9 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
         onNotice?.((res.message || '上下文已压缩整理') + suffix)
       })
       .catch((err: unknown) => {
-        if (activeSession.current === sid) onNotice?.((err instanceof Error && err.message.trim()) || '压缩上下文失败，请稍后重试。')
+        if (activeSession.current !== sid) return
+        onNotice?.(isApiError(err) ? userMessageForError(err)
+          : (err instanceof Error && err.message.trim()) || '压缩上下文失败，请稍后重试。')
       })
       .finally(() => setCompactingKey(current => current === usageKey ? null : current))
   }, [projectId, currentSession?.id, canCompact, usageKey, resolved.submission, resolved.harnessId, onNotice])

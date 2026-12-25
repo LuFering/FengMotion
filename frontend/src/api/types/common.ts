@@ -51,6 +51,7 @@ export type ApiErrorCode =
   | 'idempotency_conflict'
   | 'capability_unavailable'
   | 'agent_unavailable'
+  | 'compact_unsupported'
   | 'rate_limited'
   | 'cancelled'
   | 'internal_error'

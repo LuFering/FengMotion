@@ -13,7 +13,9 @@ const dist = resolve(process.env.UI_DIST || fileURLToPath(new URL('../dist', imp
 const output = process.env.UI_SHOTS
 if (output) await mkdir(output, { recursive: true })
 const origin = 'http://127.0.0.1:5173'
-const models = Array.from({ length: 18 }, (_, i) => ({ id: 'model-' + i, label: '模型 ' + i, default: i === 2 }))
+const models = Array.from({ length: 18 }, (_, i) => ({
+  id: 'model-' + i, label: '模型 ' + i, isDefault: i === 2, reasoningEfforts: ['low', 'medium', 'high', 'max'],
+}))
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 880 }, reducedMotion: 'reduce' })
