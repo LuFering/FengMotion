@@ -10,7 +10,6 @@
  * 5. 409 不覆盖状态：保留用户已写的意见，提示「刷新看最新」并提供刷新；
  * 6. 取消：调用既有 creationJobs 取消接口，只认**明确终态**（不是 running / 不是 awaiting）；
  *    GET 失败一律不当成已取消。
- * 7. 确认：先 `confirm` 拿到回执，再对已就绪的下一步发一次（唯一 requestId 的）`run`。
  */
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -18,6 +17,7 @@ import { studioHttpApi } from '@/api'
 import { ApiError } from '@/api/errors'
 import { cancelCreationJob, CANCELLED_REPLY } from '@/features/creation/services/creationClient'
 import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
+import { prepareEngineSelection } from '@/features/harness/model/selection'
 import { createSkillWorkflowResource, type SkillWorkflowState, type SkillWorkflowStepStatus } from '@/api/skillWorkflow'
 import type { AgentReference } from '@/api/studioApi'
 import {
@@ -32,10 +32,8 @@ import {
 import {
   buildSourceStepView,
   currentStepIndex,
-  planAfterConfirm,
   sourceStepAction,
   type SourceStepStateView,
-  type SourceStepView,
 } from '@/features/workflow/model/sourceSkillWorkflow'
 import type { SkillIntegrationStep } from '@/api/skillIntegrations'
 
@@ -46,7 +44,7 @@ export interface SourceWorkflowNotice {
   text: string
 }
 
-export type SourceWorkflowActionKind = 'start' | 'continue' | 'retry' | 'confirm' | 'rerun' | 'skip'
+export type SourceWorkflowActionKind = 'start' | 'continue' | 'retry' | 'rerun' | 'skip'
 export type SourceWorkflowBusy = { kind: SourceWorkflowActionKind; stepId: string } | { kind: 'cancel' }
 
 export interface UseSourceSkillWorkflowInput {
@@ -96,7 +94,7 @@ const isRunning = (value: SkillWorkflowState | null) =>
   !!value && (!!value.activeRequestId || value.steps.some((step) => step.status === 'running'))
 
 /** 取消后的明确终态：只有这些才可以说「已停止」 */
-const STOPPED: SkillWorkflowStepStatus[] = ['cancelled', 'failed', 'needs_input', 'completed', 'awaiting_confirmation', 'stale']
+const STOPPED: SkillWorkflowStepStatus[] = ['cancelled', 'failed', 'needs_input', 'completed', 'stale']
 
 function stepState(value: SkillWorkflowState | null, stepId: string): SkillWorkflowStepStatus | null {
   return value?.steps.find((step) => step.id === stepId)?.status ?? null
@@ -105,11 +103,11 @@ function stepState(value: SkillWorkflowState | null, stepId: string): SkillWorkf
 /**
  * 没写原话时的默认指令。
  * - 首步必须由用户说明要做什么（start / 首步 retry 返回空，由调用方拦下）；
- * - 后续步骤：confirm 后的下一步用「继续下一步」，needs_input 用「继续这一步」，重试用「按这一步的要求重做」。
+ * - 后续步骤：后续步骤用「继续下一步」，needs_input 用「继续这一步」，重试用「按这一步的要求重做」。
  */
 export function defaultInstruction(kind: SourceWorkflowActionKind, isFirst: boolean): string {
   if (isFirst) return ''
-  if (kind === 'confirm' || kind === 'start' || kind === 'continue') return '继续下一步'
+  if (kind === 'start' || kind === 'continue') return '继续下一步'
   return '按这一步的要求重做'
 }
 
@@ -226,7 +224,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     void read()
   }, [scopeKey, read])
 
-  /* 运行中轮询直到终态。手动刷新、确认和取消都有自己的读取，不并行轮询。 */
+  /* 运行中轮询直到终态。手动刷新、跳过和取消都有自己的读取，不并行轮询。 */
   const running = isRunning(state)
   useEffect(() => {
     if (!projectId || !ready || !running || busy || loading) return
@@ -252,7 +250,6 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
   /**
    * 丢回执兜底：按同一身份去 GET，**不重发**。
    * `match` 说明什么算「这条请求已被服务看到」——run 看步骤的 requestId；
-   * confirm 不能拿步骤的 run requestId 冒充，只认确认是否已落地（completed 且 revision 变过）。
    */
   const reconcile = useCallback(async (
     match: (value: SkillWorkflowState) => boolean,
@@ -342,12 +339,19 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       }
     }
 
+    const currentSelection = { ...readHarnessSelection() }
+    const resolvedEngine = await prepareEngineSelection(currentSelection)
+    if (!live(at)) return null
+    if (!resolvedEngine || resolvedEngine.blockReason) {
+      setNotice({ kind: 'warn', text: resolvedEngine?.blockReason || '无法确认所选引擎。' })
+      return null
+    }
     const record: SourceRequestRecord = {
       requestId: newRequestId(),
       ...scope,
       instruction: text,
       expectedRevision: view.revision,
-      engine: { ...readHarnessSelection() },
+      engine: resolvedEngine.submission,
       ...(refs?.length ? { references: refs } : {}),
       createdAt: new Date().toISOString(),
     }
@@ -376,26 +380,6 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     }
   }, [integrationRevision, projectId, reconcile, refresh, submitRun, view.revision, workflowId, live, draft, clearSentDraft, clearSentReferences])
 
-  /** 确认记录：确认本身的身份 + 下一步要怎么开的完整 payload（连点 / 丢回执重发都按这一份） */
-  const buildConfirmRecord = useCallback((step: SourceStepView): SourceRequestRecord => {
-    const engine = { ...readHarnessSelection() }
-    const plan = planAfterConfirm({
-      steps: view.steps,
-      index: step.index,
-      nextExpectedRevision: view.revision + 1,
-      draft,
-    })
-    return {
-      requestId: newRequestId(),
-      projectId: projectId ?? '', workflowId, integrationRevision,
-      stepId: step.id, action: 'confirm', instruction: '',
-      expectedRevision: view.revision,
-      engine,
-      next: plan ? { ...plan, requestId: newRequestId(), engine } : undefined,
-      createdAt: new Date().toISOString(),
-    }
-  }, [view, draft, projectId, workflowId, integrationRevision])
-
   const act = useCallback(async (
     kind: SourceWorkflowActionKind,
     stepId: string,
@@ -411,26 +395,21 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     /* 运行中的步骤不能重复开；其它前置由下面的动作裁决 */
     const step = view.steps.find((item) => item.id === stepId)
     if (!step) return
-    /**
-     * 「提出修改」= 在等待确认的一步上带意见重跑同一步。
-     * 这是产品明确支持的第二种入口（没有确认过就不会推进后续），所以不按「重做已完成」的后续失效规则拦。
-     */
-    const revise = kind === 'rerun' && step.status === 'awaiting_confirmation'
     const allowed = sourceStepAction(step, view)
     const allowedKind = allowed.kind === 'wait' ? null : allowed.kind
     const skippable = kind === 'skip' && (allowedKind === 'start' || allowedKind === 'continue' || allowedKind === 'retry')
-    if (!revise && !skippable && allowedKind !== kind) {
+    if (!skippable && allowedKind !== kind) {
       setNotice({ kind: 'warn', text: allowed.kind === 'wait' ? allowed.reason : '这一步现在不能这样做。' })
       return
     }
     const isFirst = step.index === 0
     const explicit = (instruction ?? '').trim()
     const refs = explicitRefs ?? references
-    /* 确认 / 跳过不需要必填原话；需要「跑一遍」的动作在首步要求写方向或先上传素材 */
-    const text = (kind === 'confirm' || kind === 'skip')
+    /* 跳过不需要必填原话；需要「跑一遍」的动作在首步要求写方向或先上传素材 */
+    const text = (kind === 'skip')
       ? explicit
       : explicit || (isFirst && refs.length > 0 ? '按所附素材开始制作' : defaultInstruction(kind, isFirst))
-    if (kind !== 'confirm' && kind !== 'skip' && !text) {
+    if (kind !== 'skip' && !text) {
       setNotice({ kind: 'warn', text: '先用一句话说说你想怎么做，或先上传素材（第一步需要你来定方向）。' })
       return
     }
@@ -502,100 +481,12 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
         }
       }
 
-      if (kind !== 'confirm') {
-        await runAction(stepId, text, at, refs)
-        return
-      }
-
-      /* confirm：回执必须真的把这一步变成 completed，才允许发下一步的 run。
-         记录里同时保存「下一步要怎么开」，连点 / 丢回执重发时两步都按原 payload 原样再来。 */
-      const confirmScope = { projectId, workflowId, integrationRevision, stepId, action: 'confirm' as const }
-      const existingConfirm = readSourceRequest(confirmScope)
-      const record: SourceRequestRecord = existingConfirm ?? buildConfirmRecord(step)
-      if (!existingConfirm) writeSourceRequest(record)
-      const requestId = record.requestId
-      const expectedRevision = record.expectedRevision
-      const client = readClient()
-      let confirmed: SkillWorkflowState | null = null
-      try {
-        confirmed = await shareInFlight(requestId, () => client.confirm(projectId, { requestId, expectedRevision, integrationRevision, stepId }), `${projectId}|${workflowId}|${integrationRevision}|${stepId}|confirm`)
-        if (!live(at)) return
-        if (!confirmed || stepState(confirmed, stepId) !== 'completed') {
-          /* 回执不对：不推进下一步，不丢身份除非明确拒绝 */
-          if (confirmed) applyState(confirmed, at)
-          setNotice({ kind: 'warn', text: '确认回执里这一步还不是已完成，先刷新再看，不会自动继续下一步。' })
-          return
-        }
-        applyState(confirmed, at)
-      } catch (error) {
-        if (!live(at)) return
-        if (isDefiniteRejection(error)) {
-          discardSourceRequest(confirmScope)
-          setNotice({ kind: (error as { httpStatus?: number }).httpStatus === 409 ? 'warn' : 'error', text: explain(error) })
-          await refresh().catch(() => undefined)
-          return
-        }
-        setNotice({ kind: 'info', text: '确认是否送达还没确定，正在读取最新状态。' })
-        /* confirm 匹配只认「完成且 revision 前进」，绝不拿步骤的 run requestId 冒充 */
-        const recovered = await reconcile((value) => stepState(value, stepId) === 'completed' && value.revision !== expectedRevision)
-        if (!live(at)) return
-        if (recovered) { confirmed = recovered; applyState(recovered, at) }
-        else {
-          setNotice({ kind: 'error', text: '暂时读不到确认结果。记录已保留（含下一步要怎么开），刷新后再继续，不会重复确认。' })
-          return
-        }
-      }
-
-      /* 记录里没有下一步（用户在末步确认）就收尾 */
-      if (!record.next) {
-        setNotice({ kind: 'info', text: confirmed?.canRender ? '这一步已确认，可以去工作台出片。' : '这一步已确认。' })
-        discardSourceRequest(confirmScope)
-        return
-      }
-      const confirmedNext = confirmed?.steps.find(step => step.id === record.next?.stepId)
-      if (!confirmed || !confirmedNext || !['pending','stale','failed','cancelled'].includes(confirmedNext.status)) {
-        discardSourceRequest(confirmScope)
-        setNotice({kind:'info',text:'这一步已确认，下一步已有进度，请查看当前状态。'})
-        return
-      }
-      const nextRecord: SourceRequestRecord = {
-        requestId: record.next.requestId,
-        projectId, workflowId, integrationRevision,
-        stepId: record.next.stepId, action: 'run',
-        instruction: record.next.instruction,
-        expectedRevision: confirmed.revision,
-        engine: record.next.engine,
-        createdAt: record.createdAt,
-      }
-      const nextScope = { projectId, workflowId, integrationRevision, stepId: nextRecord.stepId, action: 'run' as const }
-      /* 先把下一步身份落盘，再发：即使这一步的回执丢了，重来也是同一个下一步身份、同一份内容 */
-      writeSourceRequest(nextRecord)
-      discardSourceRequest(confirmScope)
-      try {
-        const started = await submitRun(nextRecord, at)
-        if (!live(at) || !started) return
-        discardSourceRequest(nextScope)
-        clearSentDraft()
-        setNotice({ kind: 'info', text: '已确认上一步，下一步已开始。' })
-      } catch (error) {
-        if (!live(at)) return
-        if (isDefiniteRejection(error)) {
-          discardSourceRequest(nextScope)
-          setNotice({ kind: (error as { httpStatus?: number }).httpStatus === 409 ? 'warn' : 'error', text: `已确认这一步；下一步没能开始：${explain(error)}` })
-          await refresh().catch(() => undefined)
-          return
-        }
-        setNotice({ kind: 'info', text: '已确认这一步；下一步是否送达还没确定，正在按原请求接回。' })
-        const recoveredNext = await reconcile((value) => value.steps.some((s) => s.id === nextRecord.stepId && s.requestId === nextRecord.requestId))
-        if (!live(at)) return
-        if (recoveredNext) discardSourceRequest(nextScope)
-        else setNotice({ kind: 'error', text: '暂时读不到下一步的状态。记录已保留，刷新后按原请求接回，不会重复开始。' })
-      }
+      await runAction(stepId, text, at, refs)
     } finally {
       if (live(at)) { busyRef.current = false; setBusy(null) }
     }
-  }, [integrationRevision, projectId, ready, loading, reconcile, references, refresh, runAction, submitRun, view, workflowId,
-    live, applyState, buildConfirmRecord, clearSentDraft])
+  }, [integrationRevision, projectId, ready, loading, reconcile, references, refresh, runAction, view, workflowId,
+    live, applyState])
 
   /** 取消：先确认后端接受，再等读到不再是 running 才说「已停止」。 */
   const cancelRunning = useCallback(async () => {

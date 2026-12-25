@@ -295,6 +295,16 @@ public class CreationProgressStore {
         }
     }
 
+    /** 记录引擎上报的实际占用量，不计入累计输入。 */
+    public void recordContextUsed(String projectId, String requestId, long tokens) {
+        if (projectId == null || requestId == null || tokens < 0) return;
+        Entry entry = active.get(projectId);
+        if (entry == null || !entry.requestId.equals(requestId)) return;
+        synchronized (entry) {
+            entry.contextUsed = tokens;
+        }
+    }
+
     /** 记录本轮当前模型的上下文窗口上限（分母）。 */
     public void recordContextWindow(String projectId, String requestId, long contextWindow) {
         if (projectId == null || requestId == null || contextWindow <= 0) return;
@@ -317,8 +327,8 @@ public class CreationProgressStore {
             Snapshot snap = snapshotOf(entry);
             Usage usage = usageOf(entry);
             if (!snap.text().isBlank()) finished.put(requestId, snap.text());
-            if (!snap.toolCalls().isEmpty() || !snap.reasoningSegments().isEmpty() || usage != null) {
-                finishedTraces.put(requestId, new FinishedTrace(snap.toolCalls(), snap.reasoningSegments(), usage));
+            if (!snap.toolCalls().isEmpty() || !snap.reasoningSegments().isEmpty() || usage != null || !snap.diagnostics().isEmpty()) {
+                finishedTraces.put(requestId, new FinishedTrace(snap.toolCalls(), snap.reasoningSegments(), usage, snap.diagnostics()));
             }
             return null;
         });
@@ -329,10 +339,11 @@ public class CreationProgressStore {
 
     private static Usage usageOf(Entry entry) {
         synchronized (entry) {
-            if (entry.lastPromptTokens <= 0 && entry.sumInput < 0 && entry.sumOutput < 0 && entry.contextWindow <= 0) {
+            if (entry.contextUsed < 0 && entry.lastPromptTokens <= 0 && entry.sumInput < 0 && entry.sumOutput < 0 && entry.contextWindow <= 0) {
                 return null;
             }
-            return new Usage(entry.lastPromptTokens, entry.contextWindow, entry.sumInput, entry.sumOutput,
+            long prompt = entry.contextUsed >= 0 ? entry.contextUsed : entry.lastPromptTokens;
+            return new Usage(prompt, entry.contextWindow, entry.sumInput, entry.sumOutput,
                     entry.sumCacheRead, entry.sumCacheWrite, entry.sumTotal);
         }
     }
@@ -440,6 +451,7 @@ public class CreationProgressStore {
         String activeDiagnosticKind;
         String activeDiagnosticDetail;
         long lastPromptTokens = -1;
+        long contextUsed = -1;
         long contextWindow = -1;
         long sumInput = -1;
         long sumOutput = -1;
@@ -471,7 +483,12 @@ public class CreationProgressStore {
         }
     }
 
-    public record FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments, Usage usage) {
+    public record FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments, Usage usage,
+                                List<Diagnostic> diagnostics) {
+        public FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments, Usage usage) {
+            this(toolCalls, reasoningSegments, usage, List.of());
+        }
+
         public FinishedTrace(List<ToolCall> toolCalls, List<ReasoningSegment> reasoningSegments) {
             this(toolCalls, reasoningSegments, null);
         }
@@ -500,7 +517,7 @@ public class CreationProgressStore {
             List<ReasoningSegment> normalizedSegments = reasoningSegments == null ? List.of() : reasoningSegments.stream()
                     .map(s -> new ReasoningSegment(s.text(), 0, s.order()))
                     .toList();
-            return new FinishedTrace(normalizedTools, normalizedSegments, usage);
+            return new FinishedTrace(normalizedTools, normalizedSegments, usage, diagnostics);
         }
 
         /**
@@ -517,7 +534,7 @@ public class CreationProgressStore {
                     .map(s -> new ReasoningSegment(s.text(),
                             Math.min(Math.max(0, s.textOffset()), limit), s.order()))
                     .toList();
-            return new FinishedTrace(normalizedTools, normalizedSegments, usage);
+            return new FinishedTrace(normalizedTools, normalizedSegments, usage, diagnostics);
         }
     }
 

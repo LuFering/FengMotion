@@ -59,8 +59,6 @@ class ProjectDeletionApiTest {
             mvc.perform(post(prefix + "/render-jobs").contentType(MediaType.APPLICATION_JSON)
                     .content("{\"requestId\":\"blocked\",\"baseVersion\":0,\"sourceHash\":\"files=0;sha256=empty\"}"))
                     .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("project_deleting"));
-            mvc.perform(post(prefix + "/renders").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("project_deleting"));
             mvc.perform(post(prefix + "/workflow/init").contentType(MediaType.APPLICATION_JSON).content("{\"prompt\":\"edit\"}"))
                     .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("project_deleting"));
             mvc.perform(put(prefix + "/workflow/drafts/film-plan").contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"edit\"}"))

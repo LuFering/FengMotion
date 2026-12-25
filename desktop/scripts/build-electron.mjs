@@ -52,20 +52,26 @@ function compile(entry, moduleArgs, finalName) {
   if (existsSync(map)) renameSync(map, path.join(outDir, `${finalName}.map`))
 }
 
-/* backend.ts 是 main 的依赖模块。tsc 会把它一并编译出来，
-   但产出名是 backend.js —— 而 package.json 有 "type": "module"，
+/* backend.ts 是 main 的依赖模块，harness-cli.ts 是 backend 的依赖模块。tsc 会把它们一并编译出来，
+   但产出名是 .js —— 而 package.json 有 "type": "module"，
    这个 .js 会被当成 ESM，CJS 的 main.cjs require 它会拿到空对象（已实测）。
    所以显式再编译一次并改名 .cjs，让 require 走 CommonJS 解析。 */
-compile(path.join(repoRoot, 'electron', 'backend.ts'), ['--module', 'commonjs', '--moduleResolution', 'node10'], 'backend.cjs')
-compile(path.join(repoRoot, 'electron', 'updater.ts'), ['--module', 'commonjs', '--moduleResolution', 'node10'], 'updater.cjs')
+const sharedModules = ['backend', 'updater', 'harness-cli']
+const cjsArgs = ['--module', 'commonjs', '--moduleResolution', 'node10']
+for (const mod of sharedModules) {
+  compile(path.join(repoRoot, 'electron', `${mod}.ts`), cjsArgs, `${mod}.cjs`)
+}
+// backend.cjs 依赖 harness-cli.cjs：补全扩展名，理由同下面 main.cjs 的说明。
+const backendPath = path.join(outDir, 'backend.cjs')
+writeFileSync(backendPath, readFileSync(backendPath, 'utf8').replaceAll('require("./harness-cli")', 'require("./harness-cli.cjs")'))
 
 // 主进程：CJS。Electron 的 electron 模块是纯 CJS 导出，ESM 主进程拿不到 API（已实测三种写法全失败）。
-compile(path.join(repoRoot, 'electron', 'main.ts'), ['--module', 'commonjs', '--moduleResolution', 'node10'], 'main.cjs')
-// 编译 main 时 tsc 会把依赖的 backend.ts 再产出一份 backend.js。
-// 它和 backend.cjs 内容相同但模块格式被 package.json 的 type=module 判成 ESM，
-// 留着会让人误以为有两个后端模块，删掉避免混淆。
-for (const stale of ['backend.js', 'backend.js.map', 'updater.js', 'updater.js.map']) {
-  rmSync(path.join(outDir, stale), { force: true })
+compile(path.join(repoRoot, 'electron', 'main.ts'), cjsArgs, 'main.cjs')
+// 编译 main 时 tsc 会把依赖的模块再各产出一份 .js。
+// 它们和 .cjs 内容相同但模块格式被 package.json 的 type=module 判成 ESM，
+// 留着会让人误以为有两份后端模块，删掉避免混淆。
+for (const mod of sharedModules) {
+  for (const ext of ['.js', '.js.map']) rmSync(path.join(outDir, `${mod}${ext}`), { force: true })
 }
 
 /* 修正 require 路径。

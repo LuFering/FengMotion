@@ -24,6 +24,20 @@ test('duplicate in-flight identity reuses promise; changed request and wrong ses
  finish({projectId:'p',requestId:'dup',sessionId:'wrong',state:'rendered',result:{state:'rendered'}})
  await assert.rejects(first,/身份不匹配/)
 })
+test('工作台显式开启派遣才发送 botDispatch，同一会话的普通请求不继承权限',async()=>{
+ const bodies=[]
+ api.http.post=async(_path,body)=>{
+  bodies.push(body)
+  return {...body,projectId:'p',state:'awaiting_info',result:{state:'awaiting_info',reply:'已查验'}}
+ }
+ const input={projectId:'p',intent:'检查字幕',sessionId:'s',userMessageId:'u',selection:{harness:'codex'}}
+ await client.submitCreation({...input,requestId:'draft',outputMode:'draft',botDispatch:true})
+ await client.submitCreation({...input,requestId:'ask',outputMode:'ask'})
+ await client.submitCreation({...input,requestId:'manual',outputMode:'draft'})
+ assert.equal(bodies[0].botDispatch,true)
+ assert.equal(bodies[0].intent,input.intent)
+ for(const other of bodies.slice(1)) assert.equal('botDispatch' in other,false)
+})
 test('persistent writes retain revision and only confirm after service response',async()=>{
  const remote=[];let calls=0
  api.http.get=async()=>remote

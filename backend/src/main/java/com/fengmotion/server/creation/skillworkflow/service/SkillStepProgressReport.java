@@ -218,7 +218,7 @@ public final class SkillStepProgressReport {
         String state = report.path("state").asText("");
         if ("awaiting_user".equals(state)) {
             List<SkillStepArtifact> preview = archiveOptionalArtifacts(report, filesRoot, projectRoot, requestId, stepId);
-            return new Archive(Outcome.AWAITING_USER, "本步正在等待你的回复或确认，请在下方补充后点「继续这一步」。", preview, state, null);
+            return new Archive(Outcome.AWAITING_USER, "本步需要补充信息。", preview, state, null);
         }
         if ("skipped".equals(state)) {
             String reason = report.path("skippedReason").asText("").strip();
@@ -243,7 +243,7 @@ public final class SkillStepProgressReport {
             return new Archive(Outcome.NEEDS_INPUT,
                     interim.isEmpty()
                             ? "Agent 报告这一步仍在进行中，还不能算完成"
-                            : "本步已完成当前阶段并保存中间成果，可先审看或切到实时画面预览，满意后继续推进本步剩余部分。",
+                            : "已保存中间成果，可继续本步剩余部分。",
                     interim, state, null);
         }
         if (!"ready".equals(state)) {
@@ -355,7 +355,7 @@ public final class SkillStepProgressReport {
         return dir;
     }
 
-    /** 进程退出后重新核对登记过的产物是否仍是同一份内容（用户确认前）。 */
+    /** 进程退出后重新核对登记过的产物是否仍是同一份内容。 */
     public static boolean unchanged(Path root, List<SkillStepArtifact> artifacts) {
         for (SkillStepArtifact artifact : artifacts) {
             SkillStepArtifact now = measure(root, artifact.path());

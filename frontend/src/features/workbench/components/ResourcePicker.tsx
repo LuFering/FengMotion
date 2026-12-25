@@ -41,7 +41,7 @@ const ASSET_PURPOSES = [
 interface AssetRow { id: string; name: string; mimeType?: string; mediaType?: string; availability?: string; processingStatus?: string }
 interface VideoRow { id: string; title: string; segmentCount?: number }
 interface SegmentRow { id: string; videoId: string; index: number; startMs: number; endMs: number; observation?: string }
-interface TechniqueRow { id: string; name: string; categoryLabel?: string }
+interface TechniqueRow { id: string; name: string; categoryLabel?: string; version?: string }
 
 function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`
@@ -71,11 +71,16 @@ function usePickerPage(open: boolean, request: PickerRequest) {
     const q = request.search.trim() || undefined
     const load = async (): Promise<PickerPage> => {
       const api = studioHttpApi()
-      if (kind === 'reference') return { request, videos: await api.library.reference.listVideos() }
       const limit = 40
+      if (kind === 'reference') {
+        const result = await api.library.referenceVideos.listVideos({ cursor, limit, q }, { signal })
+        const next = result.nextCursor
+        if (next && cursors.includes(next)) throw new Error('资源分页异常，请重新打开资源库。')
+        return { request, videos: result.items as unknown as VideoRow[], next }
+      }
       const result = kind === 'asset'
         ? await api.assets.list({ cursor, limit, q }, { signal })
-        : await api.library.fx.listTechniques({ cursor, limit })
+        : await api.library.fx.listTechniques({ cursor, limit, q }, { signal })
       const next = result.nextCursor
       if (next && cursors.includes(next)) throw new Error('资源分页异常，请重新打开资源库。')
       return kind === 'asset'
@@ -159,16 +164,17 @@ export function ResourcePicker({
   // 视频切换后仅使用当前请求的片段，避免短暂出现另一条视频的可点击片段。
   useEffect(() => {
     if (!activeVideo || !open || kind !== 'reference') return
-    let active = true
-    void studioHttpApi().library.reference.listSegments({ videoId: activeVideo })
+    const controller = new AbortController()
+    const { signal } = controller
+    void studioHttpApi().library.reference.listSegments({ videoId: activeVideo }, { signal })
       .then((rows) => {
-        if (active) setSegmentPage({ request, videoId: activeVideo, items: rows })
+        if (!signal.aborted) setSegmentPage({ request, videoId: activeVideo, items: rows })
       })
       .catch(cause => {
-        if (active) setSegmentPage({ request, videoId: activeVideo, items: [],
+        if (!signal.aborted) setSegmentPage({ request, videoId: activeVideo, items: [],
           error: errorMessage(cause, '暂时无法读取片段，请稍后重试。') })
       })
-    return () => { active = false }
+    return () => { controller.abort() }
   }, [activeVideo, open, request, kind])
 
   const videoTitle = useMemo(
@@ -178,10 +184,17 @@ export function ResourcePicker({
   const pageControls = (cursors.length || page?.next || loading) ? (
     <div role="group" aria-label="资源分页" className="wb-resource-pager">
       <Button type="button" size="sm" variant="ghost" disabled={!cursors.length || loading}
-        onClick={() => setRequest({ ...request, cursors: cursors.slice(0, -1) })}><UiIcon icon={SemIcons.chevronLeft} size="xs" />上一页</Button>
+        onClick={() => {
+          if (kind === 'reference') setActiveVideo('')
+          setRequest({ ...request, cursors: cursors.slice(0, -1) })
+        }}><UiIcon icon={SemIcons.chevronLeft} size="xs" />上一页</Button>
       <span className="t-meta num" role="status">{loading ? '正在读取…' : '第 ' + (cursors.length + 1) + ' 页'}</span>
       <Button type="button" size="sm" variant="ghost" disabled={!page?.next || loading || !!error}
-        onClick={() => page?.next && setRequest({ ...request, cursors: [...cursors, page.next] })}>下一页<UiIcon icon={SemIcons.chevronRight} size="xs" /></Button>
+        onClick={() => {
+          if (!page?.next) return
+          if (kind === 'reference') setActiveVideo('')
+          setRequest({ ...request, cursors: [...cursors, page.next] })
+        }}>下一页<UiIcon icon={SemIcons.chevronRight} size="xs" /></Button>
     </div>
   ) : null
 
@@ -202,9 +215,9 @@ export function ResourcePicker({
             find('')
           }
         }}>
-        <DialogHeader>
+        <DialogHeader className="wb-resource-header">
           <DialogTitle className="t-head">从资源库引用</DialogTitle>
-          <DialogDescription className="sr-only">选择用途和一项资源。引用会添加到草稿，确认发送后才会提交。</DialogDescription>
+          <DialogDescription className="wb-resource-subtitle">选中的资源会附到本轮草稿，发送时一并交给 AI。</DialogDescription>
         </DialogHeader>
 
         {error && <NoticeBanner tone="error" title="资源读取失败" body={error}
@@ -219,7 +232,11 @@ export function ResourcePicker({
 
           {/* 素材：先选用途，再选素材 */}
           <TabsContent value="asset" className="flex flex-col gap-3 min-h-0 flex-1 overflow-y-auto">
-            <div className="flex flex-col gap-1.5 shrink-0">
+            <div className="wb-resource-section shrink-0">
+              <div className="wb-resource-label-row">
+                <span className="wb-resource-label">引用用途</span>
+                <span className="wb-resource-hint">{ASSET_PURPOSES.find(item => item.value === purpose)?.hint}</span>
+              </div>
               <ToggleGroup aria-label="用途" className="wb-resource-uses" type="single" value={purpose} onValueChange={(v) => v && setPurpose(v as typeof purpose)}>
                 {ASSET_PURPOSES.map((p) => (
                   <ToggleGroupItem key={p.value} value={p.value} title={p.hint}>
@@ -227,18 +244,25 @@ export function ResourcePicker({
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
-              <span className="wb-resource-hint">{ASSET_PURPOSES.find(item => item.value === purpose)?.hint}</span>
             </div>
-            <div className="wb-resource-search">
-              <UiIcon icon={SemIcons.search} size="sm" />
-              <Input ref={searchInput} type="search" aria-label="搜索素材" placeholder="搜索素材名称或标签" value={search}
-                onChange={event => find(event.target.value)} />
+            <div className="wb-resource-filters shrink-0">
+              <div className="wb-resource-search">
+                <UiIcon icon={SemIcons.search} size="sm" />
+                <Input ref={searchInput} type="search" aria-label="搜索素材" placeholder="搜索素材名称或标签" value={search}
+                  onChange={event => find(event.target.value)} />
+              </div>
+              <Input className="wb-resource-note" aria-label="补充说明" placeholder="补充说明（可选）" value={note} onChange={(e) => setNote(e.target.value)} />
             </div>
-            <Input className="shrink-0" aria-label="补充说明" placeholder="补充说明（可选）" value={note} onChange={(e) => setNote(e.target.value)} />
             <ScrollArea className="min-h-0 flex-1 max-h-64">
               <div ref={assetRows} className="wb-resource-rows" aria-busy={loading}>
                 {loading && assets.length === 0 && <PickerRowsSkeleton rows={4} label="正在读取素材" />}
-                {!loading && !error && assets.length === 0 && <p className="t-meta text-muted-foreground">{search.trim() ? '没有匹配的素材，请换个关键词。' : '素材库还没有内容'}</p>}
+                {!loading && !error && assets.length === 0 && (
+                  <div className="wb-resource-empty">
+                    <span className="wb-resource-empty-ico" aria-hidden="true"><UiIcon icon={search.trim() ? SemIcons.search : SemIcons.library} size="md" /></span>
+                    <p>{search.trim() ? '没有匹配的素材' : '素材库还没有内容'}</p>
+                    <span>{search.trim() ? '换个关键词试试，或清空搜索查看全部。' : '可在「资源库」上传图片、视频或音频，或直接点「+」上传本地文件。'}</span>
+                  </div>
+                )}
                 {assets.map((a) => {
                   const unavailable = assetUnavailable(a)
                   const media = MEDIA[a.mediaType as keyof typeof MEDIA] ?? MEDIA.doc
@@ -271,10 +295,23 @@ export function ResourcePicker({
 
           {/* 参考片：先选片，再选段 */}
           <TabsContent value="reference" className="flex flex-col gap-3 min-h-0 flex-1 overflow-y-auto">
+            <div className="wb-resource-filters shrink-0">
+              <div className="wb-resource-search">
+                <UiIcon icon={SemIcons.search} size="sm" />
+                <Input type="search" aria-label="搜索参考片" placeholder="搜索参考片名称或标签" value={search}
+                  onChange={(event) => { setActiveVideo(''); find(event.target.value) }} />
+              </div>
+            </div>
             <ScrollArea className="min-h-0 flex-1 max-h-40">
-              <div className="flex flex-col gap-1 pr-3">
+              <div className="flex flex-col gap-1 p-1.5">
                 {loading && !videos?.length && <PickerRowsSkeleton rows={3} lines={1} label="正在读取参考片" />}
-                {!loading && !error && !videos?.length && <p className="t-meta text-muted-foreground">参考片库还没有内容</p>}
+                {!loading && !error && !videos?.length && (
+                  <div className="wb-resource-empty">
+                    <span className="wb-resource-empty-ico" aria-hidden="true"><UiIcon icon={search.trim() ? SemIcons.search : SemIcons.film} size="md" /></span>
+                    <p>{search.trim() ? '没有匹配的参考片' : '参考片库还没有内容'}</p>
+                    <span>{search.trim() ? '换个关键词试试，或清空搜索查看全部。' : '在「资源库 → 参考片」导入样片并切片后，可在这里按段引用。'}</span>
+                  </div>
+                )}
                 {videos?.map((v) => (
                   <Button key={v.id} aria-pressed={activeVideo === v.id} disabled={loading} variant={activeVideo === v.id ? 'secondary' : 'ghost'}
                     className="h-auto justify-between px-2 py-2" onClick={() => setActiveVideo(v.id)}>
@@ -284,6 +321,7 @@ export function ResourcePicker({
                 ))}
               </div>
             </ScrollArea>
+            {pageControls}
 
             {activeVideo && (
               <>
@@ -349,9 +387,15 @@ export function ResourcePicker({
               </ToggleGroup>
             </div>
             <ScrollArea className="min-h-0 flex-1 max-h-64">
-              <div className="flex flex-col gap-1 pr-3">
+              <div className="flex flex-col gap-1 p-1.5">
                 {loading && techniques.length === 0 && <PickerRowsSkeleton rows={4} label="正在读取特效" />}
-                {!loading && !error && techniques.length === 0 && <p className="t-meta text-muted-foreground">特效库还没有内容</p>}
+                {!loading && !error && techniques.length === 0 && (
+                  <div className="wb-resource-empty">
+                    <span className="wb-resource-empty-ico" aria-hidden="true"><UiIcon icon={SemIcons.star} size="md" /></span>
+                    <p>特效库还没有内容</p>
+                    <span>可在「资源库 → 特效库」导入或浏览可用特效技法。</span>
+                  </div>
+                )}
                 {techniques.map((t) => (
                   <Button key={t.id} disabled={loading || !!error} variant="ghost" className="h-auto justify-between px-2 py-2"
                     onClick={() => {
@@ -360,6 +404,7 @@ export function ResourcePicker({
                         role: 'context',
                         kind: 'technique',
                         techniqueId: t.id,
+                        ...(t.version ? { version: t.version, techniqueVersion: t.version } : {}),
                         intent: fxIntent,
                         label: t.name,
                       })

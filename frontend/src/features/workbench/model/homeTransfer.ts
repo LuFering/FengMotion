@@ -1,3 +1,4 @@
+import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import type { AgentReference } from '@/api/studioApi'
 import { hasDraftTextChangedSince } from '@/features/chat/model/draft/draftStore'
 
@@ -7,6 +8,7 @@ export interface PendingWorkbenchHomeAutoSend {
   baselineText: string
   baselineTextVersion: number
   expectedIds: string[]
+  engine?: HarnessSelection
 }
 
 /**

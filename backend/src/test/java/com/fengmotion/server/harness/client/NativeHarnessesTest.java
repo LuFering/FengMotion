@@ -99,7 +99,7 @@ import sys,json
 for line in sys.stdin:
  f=json.loads(line);m=f.get('method')
  if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
- if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True}],'nextCursor':None}}),flush=True)
+ if m=='model/list': print(json.dumps({'id':f['id'],'result':{'data':[{'id':'a','isDefault':True,'supportedReasoningEfforts':[{'reasoningEffort':'high'}]}],'nextCursor':None}}),flush=True)
  if m=='thread/start': print(json.dumps({'id':f['id'],'result':{'thread':{'id':'thr-diag'}}}),flush=True)
  if m=='turn/start':
   print(json.dumps({'id':f['id'],'result':{'turn':{'id':'turn-diag'}}}),flush=True)
@@ -228,7 +228,8 @@ for line in sys.stdin:
   print(json.dumps({'type':'result','is_error':False,'result':'answer'}),flush=True)
 """);
         assertEquals("custom-sonnet", harness.probe("claude").models().getFirst().label());
-        assertEquals("answer", harness.run(new NativeHarnesses.Selection("claude", "sonnet", "ultra"), dir,
+        assertThrows(IllegalArgumentException.class, () -> harness.validate(new NativeHarnesses.Selection("claude", "sonnet", "ultra")));
+        assertEquals("answer", harness.run(new NativeHarnesses.Selection("claude", "sonnet", "medium"), dir,
             "hello", List.of(), new Listener(new StringBuilder()), Duration.ofSeconds(5), p -> {}));
     }
     @Test void disabledDiscoveryDoesNotLaunchInstalledBinaries() {
@@ -597,7 +598,7 @@ for line in sys.stdin:
         assertEquals(10_000L, ActiveProcessRegistry.DEFAULT_GRACE_MS);
     }
 
-    @Test void claudeFinalAnswerIsOnlyTheLastMessageAndEffortDowngradeIsReported() throws Exception {
+    @Test void claudeFinalAnswerIsOnlyTheLastMessageAndUnsupportedEffortIsRejected() throws Exception {
         var claude = adapter("claude", """
 import sys,json
 for line in sys.stdin:
@@ -613,10 +614,13 @@ for line in sys.stdin:
         var listener = new Listener(new StringBuilder()) {
             @Override public void onDiagnostic(String kind, String detail) { diags.add(kind + ":" + detail); }
         };
-        var res = claude.runCreationSession(new NativeHarnesses.Selection("claude", "sonnet", "max"), dir, "做", "做", List.of(),
+        assertThrows(IllegalArgumentException.class, () -> claude.runCreationSession(
+                new NativeHarnesses.Selection("claude", "sonnet", "max"), dir, "做", "做", List.of(),
+                listener, Duration.ofSeconds(5), p -> {}, null));
+        var res = claude.runCreationSession(new NativeHarnesses.Selection("claude", "sonnet", "high"), dir, "做", "做", List.of(),
                 listener, Duration.ofSeconds(5), p -> {}, null);
         assertEquals("样图做好了", res.answer(), "最终回复只取最后一条助手消息，阶段说明不再拼进去");
-        assertTrue(diags.stream().anyMatch(d -> d.startsWith("effort:") && d.contains("high")), "推理强度被降档时要告诉用户");
+        assertTrue(diags.stream().noneMatch(d -> d.startsWith("effort:")));
         claude.shutdownPools();
     }
 

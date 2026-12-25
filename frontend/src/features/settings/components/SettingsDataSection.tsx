@@ -222,9 +222,13 @@ export function SettingsDataSection({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              const count = clearDraftCaches()
-              setNotice(count > 0 ? `已清理 ${count} 条未发送草稿缓存` : '当前没有残留的草稿缓存')
+            onClick={async () => {
+              try {
+                const count = await clearDraftCaches()
+                setNotice(count > 0 ? `已清理 ${count} 条未发送草稿缓存` : '当前没有残留的草稿缓存')
+              } catch {
+                setNotice('草稿或批注截图未能完全清理，请稍后重试。')
+              }
             }}
           >
             清理

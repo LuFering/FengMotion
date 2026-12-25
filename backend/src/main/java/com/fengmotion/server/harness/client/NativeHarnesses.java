@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.harness.config.HarnessProperties;
 import com.fengmotion.server.harness.domain.HarnessCapabilities;
 import com.fengmotion.server.harness.domain.HarnessDescriptor;
+import com.fengmotion.server.harness.domain.HarnessEngine;
+import com.fengmotion.server.harness.service.HarnessService;
 import com.fengmotion.server.harness.service.HarnessService.ModelEntry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +26,7 @@ import java.util.function.Consumer;
 @Component
 public class NativeHarnesses {
     private final ObjectMapper json;
+    private final AcpHarnesses acp;
     private final HarnessProperties properties;
     private final LocalApiUrl apiUrl;
     private final String configuredFfmpeg;
@@ -41,6 +44,11 @@ public class NativeHarnesses {
     public NativeHarnesses(ObjectMapper json, HarnessProperties properties, LocalApiUrl apiUrl,
                            @Value("${fengmotion.asset.ffmpeg:}") String configuredFfmpeg) {
         this.json = json;
+        this.acp = new AcpHarnesses((id, cwd, argument) -> {
+            var args = new ArrayList<>(command(id));
+            args.add(argument);
+            return processBuilder(args, cwd);
+        }, json);
         this.properties = properties;
         this.apiUrl = apiUrl;
         this.configuredFfmpeg = configuredFfmpeg == null ? "" : configuredFfmpeg.strip();
@@ -98,6 +106,7 @@ public class NativeHarnesses {
             return;
         }
         // 空闲态立即丢弃滞后尾帧并清空缓冲，防止上一轮残余事件串入下一轮复用
+        ch.heartbeat = () -> { };
         ch.markIdle(true);
         WarmChannel prev = pool.put(key, new WarmChannel(ch));
         if (prev != null && prev.channel != ch) prev.channel.close();
@@ -109,7 +118,7 @@ public class NativeHarnesses {
         }
     }
     public record Selection(String harness, String model, String reasoningEffort) {
-        public boolean nativeEngine() { return "codex".equals(harness) || "claude".equals(harness); }
+        public boolean nativeEngine() { return HarnessEngine.selected(harness) != HarnessEngine.DSH; }
     }
     /** 携带原生会话标识与是否成功续接结果的执行返回值，供跨轮持久会话复用。 */
     public record RunResult(String answer, String sessionId, boolean resumed) { }
@@ -117,9 +126,23 @@ public class NativeHarnesses {
     public record CompactResult(boolean compacted, String harness, String message, long promptTokens, long contextWindow) { }
     /** 从本地原生会话文件回读到的最近上下文水位（字段未知时为 -1）。 */
     public record SessionUsage(long promptTokens, long cacheReadTokens, long contextWindow) { }
-    public record Probe(HarnessDescriptor descriptor, List<ModelEntry> models, Instant at) { }
-    public static boolean supports(String id) { return "codex".equals(id) || "claude".equals(id); }
+    public record Probe(HarnessDescriptor descriptor, List<ModelEntry> models, Instant at, String reasonCode, boolean stale) {
+        public Probe(HarnessDescriptor descriptor, List<ModelEntry> models, Instant at) {
+            this(descriptor, models, at, null, false);
+        }
+    }
+    public static boolean supports(String id) {
+        return HarnessEngine.find(id).filter(e -> e != HarnessEngine.DSH).isPresent();
+    }
+
+    public List<ModelEntry> options(String id, String model) throws IOException {
+        if (!HarnessEngine.selected(id).acp()) throw new IllegalArgumentException("该引擎不使用 ACP");
+        validate(new Selection(id, model, null));
+        return acp.options(id, model, Duration.ofMillis(Math.max(10_000, properties.getProbeTimeoutMs())));
+    }
     public Probe probe(String id) {
+        if (!supports(id)) throw new IllegalArgumentException("未知引擎");
+        var engine = HarnessEngine.selected(id);
         if (!properties.isEnabled()) return result(id, HarnessDescriptor.Status.UNAVAILABLE, "引擎接入已关闭", List.of());
         Probe cached = cache.get(id);
         if (cached != null && cached.at().plusMillis(properties.getProbeCacheMs()).isAfter(Instant.now())) return cached;
@@ -127,72 +150,76 @@ public class NativeHarnesses {
         synchronized (probeLocks.computeIfAbsent(id, ignored -> new Object())) {
             Probe old = cache.get(id);
             if (old != null && old.at().plusMillis(properties.getProbeCacheMs()).isAfter(Instant.now())) return old;
-            Probe value;
-            try (Channel ch = open(id, Path.of(System.getProperty("java.io.tmpdir")))) {
-                List<ModelEntry> models = new ArrayList<>();
-                long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(500, properties.getProbeTimeoutMs()));
-                if (id.equals("codex")) {
-                    ch.codexInit(until);
-                    String cursor = null;
-                    do {
-                        ObjectNode params = json.createObjectNode();
-                        if (cursor != null) params.put("cursor", cursor);
-                        JsonNode response = ch.rpc("model/list", params, until).path("result");
-                        for (JsonNode m : response.path("data")) if (!m.path("hidden").asBoolean()) {
-                            List<String> efforts = new ArrayList<>();
-                            for (JsonNode e : m.path("supportedReasoningEfforts")) efforts.add(e.path("reasoningEffort").asText());
-                            models.add(new ModelEntry(m.path("id").asText(), m.path("displayName").asText(m.path("id").asText()),
-                                    m.path("isDefault").asBoolean(), null, null, efforts));
-                        }
-                        cursor = response.path("nextCursor").isTextual() ? response.path("nextCursor").asText() : null;
-                        if (models.size() > 2000) throw new IOException("模型目录过大");
-                    } while (cursor != null && !cursor.isBlank());
-                } else {
-                    JsonNode data = ch.claudeInit(until);
-                    for (JsonNode m : data.path("models")) {
-                        List<String> efforts = new ArrayList<>();
-                        for (JsonNode e : m.path("supportedEffortLevels")) efforts.add(e.asText());
-                        String label = m.path("resolvedModel").asText(m.path("displayName").asText(m.path("value").asText()));
-                        models.add(new ModelEntry(m.path("value").asText(), label, "default".equals(m.path("value").asText()), null, null, efforts));
-                    }
-                }
-                value = result(id, models.isEmpty() ? HarnessDescriptor.Status.MISCONFIGURED : HarnessDescriptor.Status.AVAILABLE,
-                        models.isEmpty() ? "程序已找到，但未能读取可用模型，请检查本机引擎配置" : "已载入本机配置，连接与登录将在实际请求时验证", models);
-            } catch (Exception ex) {
-                value = result(id, HarnessDescriptor.Status.UNAVAILABLE, "无法载入本机引擎：" + ex.getMessage(), List.of());
-            }
-            /* 一次探测失败（机器忙、5 秒内没起来）不应挡住之后 60 秒所有轮次：沿用上一次成功的模型目录，
-               真正不可用会在实际请求时报出来。 */
-            if (value.descriptor().status() != HarnessDescriptor.Status.AVAILABLE && old != null
-                    && old.descriptor().status() == HarnessDescriptor.Status.AVAILABLE) {
-                log.warn("本机引擎探测失败，沿用上一次成功结果：harness={} reason={}", id, value.descriptor().note());
-                value = new Probe(old.descriptor(), old.models(), Instant.now());
+            Probe value = engine.acp() ? acp.probe(engine, properties.getProbeTimeoutMs()) : probeNative(id);
+            if (value.descriptor().status() != HarnessDescriptor.Status.AVAILABLE && old != null && !old.models().isEmpty()) {
+                value = new Probe(value.descriptor(), old.models(), value.at(), value.reasonCode(), true);
             }
             cache.put(id, value);
             return value;
         }
     }
-    public void refresh() { cache.clear(); }
+
+    private Probe probeNative(String id) {
+        try (Channel ch = open(id, Path.of(System.getProperty("java.io.tmpdir")))) {
+            List<ModelEntry> models = new ArrayList<>();
+            long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(500, properties.getProbeTimeoutMs()));
+            if (id.equals("codex")) {
+                ch.codexInit(until);
+                String cursor = null;
+                do {
+                    ObjectNode params = json.createObjectNode();
+                    if (cursor != null) params.put("cursor", cursor);
+                    JsonNode response = ch.rpc("model/list", params, until).path("result");
+                    for (JsonNode m : response.path("data")) if (!m.path("hidden").asBoolean()) {
+                        List<String> efforts = new ArrayList<>();
+                        for (JsonNode e : m.path("supportedReasoningEfforts")) efforts.add(e.path("reasoningEffort").asText());
+                        models.add(new ModelEntry(m.path("id").asText(), m.path("displayName").asText(m.path("id").asText()),
+                                m.path("isDefault").asBoolean(), null, null, efforts));
+                    }
+                    cursor = response.path("nextCursor").isTextual() ? response.path("nextCursor").asText() : null;
+                    if (models.size() > 2000) throw new IOException("模型目录过大");
+                } while (cursor != null && !cursor.isBlank());
+            } else {
+                JsonNode data = ch.claudeInit(until);
+                for (JsonNode m : data.path("models")) {
+                    List<String> efforts = new ArrayList<>();
+                    for (JsonNode e : m.path("supportedEffortLevels")) efforts.add(e.asText());
+                    String label = m.path("resolvedModel").asText(m.path("displayName").asText(m.path("value").asText()));
+                    models.add(new ModelEntry(m.path("value").asText(), label, "default".equals(m.path("value").asText()), null, null, efforts));
+                }
+            }
+            return result(id, models.isEmpty() ? HarnessDescriptor.Status.MISCONFIGURED : HarnessDescriptor.Status.AVAILABLE,
+                    models.isEmpty() ? "程序已找到，但未能读取可用模型，请检查本机引擎配置" : "已载入本机配置，连接与登录将在实际请求时验证", models);
+        } catch (Exception ex) {
+            boolean missing = ex instanceof FileNotFoundException;
+            var failure = result(id, HarnessDescriptor.Status.UNAVAILABLE,
+                    missing ? "未找到可执行文件，请检查安装和配置路径" : "无法启动或读取引擎，请检查本机配置", List.of());
+            return new Probe(failure.descriptor(), List.of(), failure.at(), missing ? "not_installed" : "launch_failed", false);
+        }
+    }
+
+    public void refresh(String id) {
+        if (!supports(id)) throw new IllegalArgumentException("未知引擎");
+        synchronized (probeLocks.computeIfAbsent(id, ignored -> new Object())) {
+            cache.computeIfPresent(id, (key, previous) -> new Probe(previous.descriptor(),
+                    previous.models(), Instant.EPOCH, previous.reasonCode(), true));
+        }
+    }
+    public void refresh() { cache.keySet().forEach(this::refresh); }
     private Probe result(String id, HarnessDescriptor.Status status, String note, List<ModelEntry> models) {
-        return new Probe(new HarnessDescriptor(id, id.equals("codex") ? "Codex" : "Claude Code", "headless", status,
-                null, note, new HarnessCapabilities(HarnessCapabilities.Streaming.TOKEN, HarnessCapabilities.Cancel.PROCESS,
+        var engine = HarnessEngine.selected(id);
+        var streaming = engine.acp() ? HarnessCapabilities.Streaming.COMMIT : HarnessCapabilities.Streaming.TOKEN;
+        return new Probe(new HarnessDescriptor(id, engine.label, engine.kind, status,
+                null, note, new HarnessCapabilities(streaming, HarnessCapabilities.Cancel.PROCESS,
                 true, true, false)), List.copyOf(models), Instant.now());
     }
     public void validate(Selection s) {
         if (s == null || !supports(s.harness())) throw new IllegalArgumentException("未知引擎");
         Probe p = probe(s.harness());
         if (p.descriptor().status() != HarnessDescriptor.Status.AVAILABLE) throw new IllegalArgumentException(p.descriptor().note());
-        if (s.model() != null && p.models().stream().noneMatch(m -> m.id().equals(s.model()))) throw new IllegalArgumentException("模型不在所选引擎的目录中");
-        if (s.reasoningEffort() != null && !List.of("low", "medium", "high", "xhigh", "max", "ultra").contains(s.reasoningEffort())) throw new IllegalArgumentException("无效的推理强度");
+        HarnessService.requireSelection(p.models(), s.model(), s.reasoningEffort(), HarnessEngine.selected(s.harness()).acp());
     }
-    public static String effort(Selection s, List<ModelEntry> models) {
-        if (s.reasoningEffort() == null) return null;
-        List<String> supported = models.stream().filter(m -> m.id().equals(s.model()) || (s.model() == null && m.isDefault()))
-                .findFirst().map(ModelEntry::reasoningEfforts).orElse(List.of());
-        List<String> levels = List.of("low", "medium", "high", "xhigh", "max", "ultra");
-        for (int i = levels.indexOf(s.reasoningEffort()); i >= 0; i--) if (supported.contains(levels.get(i))) return levels.get(i);
-        return supported.isEmpty() ? null : supported.getFirst();
-    }
+
     public String run(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
                       DshSdkSession.Listener listener, Duration budget, Consumer<DshProcess> registered) throws IOException {
         return runDetailed(s, cwd, prompt, images, listener, budget, registered, false, null).answer();
@@ -312,13 +339,14 @@ public class NativeHarnesses {
                                   Duration budget, Consumer<DshProcess> registered,
                                   boolean creationNetwork, boolean readOnlyPlan, String resumeSessionId, String cancelKey) throws IOException {
         validate(s);
+        if (HarnessEngine.selected(s.harness()).acp()) {
+            return acp.run(s, cwd, prompt, fallbackPromptSupplier, images, listener, budget, registered,
+                    resumeSessionId, cancelKey, readOnlyPlan);
+        }
         boolean unlimited = budget == null || budget.isZero() || budget.isNegative();
         long initUntil = System.nanoTime() + (unlimited ? Duration.ofSeconds(60) : budget).toNanos();
         long until = unlimited ? Channel.NO_DEADLINE : System.nanoTime() + budget.toNanos();
-        String selectedEffort = effort(s, probe(s.harness()).models());
-        if (s.reasoningEffort() != null && selectedEffort != null && !s.reasoningEffort().equals(selectedEffort)) {
-            listener.onDiagnostic("effort", "所选模型不支持「" + s.reasoningEffort() + "」推理强度，本轮按「" + selectedEffort + "」运行。");
-        }
+        String selectedEffort = s.reasoningEffort();
         String normCwd = cwd.toAbsolutePath().normalize().toString();
         String modelKey = s.model() == null ? "" : s.model();
         String effortKey = selectedEffort == null ? "" : selectedEffort;
@@ -363,6 +391,8 @@ public class NativeHarnesses {
             String activeSessionId = null;
             boolean resumed = false;
             if (s.harness().equals("codex")) {
+                var tools = creationNetwork && !readOnlyPlan && cancelKey != null && !cancelKey.isBlank()
+                        ? listener.codexTools() : null;
                 String thread = null;
                 if (warmHit) {
                     thread = resumeSessionId;
@@ -389,6 +419,7 @@ public class NativeHarnesses {
                     if (thread == null || thread.isBlank()) {
                         ObjectNode params = json.createObjectNode().put("cwd", cwd.toString()).put("approvalPolicy", "never").put("sandbox", codexSandbox);
                         if (s.model() != null) params.put("model", s.model());
+                        if (tools != null) params.set("dynamicTools", tools.definitions());
                         thread = activeChannel.rpc("thread/start", params, initUntil).path("result").path("thread").path("id").asText();
                         if (thread.isBlank()) throw new IOException("Codex 未返回会话身份");
                     }
@@ -399,6 +430,7 @@ public class NativeHarnesses {
                 final java.util.concurrent.atomic.AtomicReference<String> activeTurnId = new java.util.concurrent.atomic.AtomicReference<>();
                 cancelReg = ActiveProcessRegistry.register(cancelKey, () -> {
                     cancelledByRegistry.set(true);
+                    if (tools != null) tools.close();
                     try {
                         ObjectNode params = json.createObjectNode().put("threadId", activeThreadId);
                         String tid = activeTurnId.get();
@@ -407,6 +439,7 @@ public class NativeHarnesses {
                     } catch (IOException ignored) { }
                 }, () -> {
                     cancelledByRegistry.set(true);
+                    if (tools != null) tools.close();
                     activeChannel.close();
                 });
                 // 对齐 T3 Code CodexAdapterV2.steerTurn：turn/steer 以当前回合 id 作前提，回合已切换时由协议拒绝
@@ -420,6 +453,7 @@ public class NativeHarnesses {
 
                 String fallbackPrompt = (!resumed && fallbackPromptSupplier != null) ? fallbackPromptSupplier.get() : null;
                 String effectivePrompt = (!resumed && fallbackPrompt != null && !fallbackPrompt.isBlank()) ? fallbackPrompt : prompt;
+                if (tools != null) effectivePrompt += "\n\n" + tools.instructions();
                 ObjectNode turn = json.createObjectNode().put("threadId", thread);
                 if (s.model() != null) turn.put("model", s.model());
                 turn.put("summary", "auto");
@@ -459,7 +493,7 @@ public class NativeHarnesses {
                     if (frame.has("error")) throw new IOException(frame.path("error").path("message").asText("Codex 请求失败"));
                     if (frame.path("id").asLong(-1) == turnStartReqId && frame.has("result")) {
                         String startedTurnId = frame.path("result").path("turn").path("id").asText("");
-                        if (!startedTurnId.isBlank()) activeTurnId.compareAndSet(null, startedTurnId);
+                        if (!startedTurnId.isBlank()) activeTurnId.set(startedTurnId);
                         continue;
                     }
                     String method = frame.path("method").asText(); JsonNode p = frame.path("params");
@@ -467,7 +501,13 @@ public class NativeHarnesses {
                     boolean foreignThread = !eventThreadId.isBlank() && !eventThreadId.equals(activeThreadId);
                     // 原生服务端请求处理（含子代理线程的审批请求，避免子代理卡死在等待响应上）
                     if (frame.has("id") && frame.has("method")) {
-                        if (isUserQuestionMethod(method)) {
+                        if ("item/tool/call".equals(method)) {
+                            var response = json.createObjectNode();
+                            response.set("id", frame.get("id"));
+                            response.set("result", CodexTurnTools.respond(cancelledByRegistry.get() ? null : tools,
+                                    activeThreadId, activeTurnId.get(), p, listener));
+                            activeChannel.send(response);
+                        } else if (isUserQuestionMethod(method)) {
                             if (!foreignThread) {
                                 askedUserQuestion = true;
                                 String callId = "ask-" + frame.path("id").asText("1");
@@ -507,7 +547,8 @@ public class NativeHarnesses {
                     if (foreignThread) continue;
                     if (method.equals("turn/started")) {
                         String startedTurnId = p.path("turn").path("id").asText("");
-                        if (!startedTurnId.isBlank()) activeTurnId.set(startedTurnId);
+                        // 同一热线程的迟到通知不能替换本轮 turn/start 回执绑定的身份。
+                        if (!startedTurnId.isBlank()) activeTurnId.compareAndSet(null, startedTurnId);
                     }
                     // 任何真实进展（新条目开始 / 文本增量）都说明上游已恢复，清掉重试计时（对齐 T3 completeProviderRetry）
                     if (retryStartedAt != 0L && (method.equals("item/started") || method.equals("item/agentMessage/delta"))) {
@@ -548,6 +589,8 @@ public class NativeHarnesses {
                     }
                     if (method.equals("item/started") || method.equals("item/completed")) {
                         JsonNode item = p.path("item"); String type = item.path("type").asText(); String itemId = item.path("id").asText();
+                        // 线程注册可跨轮保留。即使本轮未授权，也不能从原生通知把委托正文抄入活动流。
+                        if (type.equals("dynamicToolCall") && item.path("tool").asText().startsWith("fm_bot_")) continue;
                         if (type.equals("contextCompaction")) {
                             if (method.equals("item/started")) {
                                 log.info("Codex 开始自动压缩上下文：thread={}", thread);
@@ -847,10 +890,14 @@ public class NativeHarnesses {
             }
             if (selection != null) {
                 if (selection.model() != null) Collections.addAll(command, "--model", selection.model());
-                String effort = effort(selection, probe(id).models());
+                String effort = selection.reasoningEffort();
                 if (effort != null) Collections.addAll(command, "--effort", effort);
             }
         }
+        return new Channel(processBuilder(command, cwd).start());
+    }
+
+    private ProcessBuilder processBuilder(List<String> command, Path cwd) {
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile());
         Map<String, String> environment = builder.environment();
         environment.remove("ELECTRON_RUN_AS_NODE");
@@ -858,7 +905,8 @@ public class NativeHarnesses {
         environment.remove("LD_LIBRARY_PATH");
         applyBundledFfmpeg(environment);
         apiUrl.applyTo(environment);
-        return new Channel(builder.start());
+        if (properties.getCodexHome() != null && !properties.getCodexHome().isBlank()) environment.put("CODEX_HOME", properties.getCodexHome());
+        return builder;
     }
 
     private void applyBundledFfmpeg(Map<String, String> environment) {
@@ -880,8 +928,18 @@ public class NativeHarnesses {
         } catch (RuntimeException ignored) { }
     }
     List<String> command(String id) throws IOException {
-        String configured = id.equals("codex") ? properties.getCodexBin() : properties.getClaudeBin();
-        if (configured != null && !configured.isBlank()) return List.of(configured);
+        String configured = switch (HarnessEngine.selected(id)) {
+            case CODEX -> properties.getCodexBin();
+            case CLAUDE -> properties.getClaudeBin();
+            case OPENCODE -> properties.getOpencodeBin();
+            case AGY -> properties.getAgyBin();
+            default -> throw new IllegalArgumentException("未知引擎");
+        };
+        if (configured != null && !configured.isBlank()) {
+            Path path = Path.of(configured);
+            if (path.isAbsolute() && !Files.isRegularFile(path)) throw new FileNotFoundException(id);
+            return List.of(configured);
+        }
         if (id.equals("codex")) {
             String runtime = System.getenv("CODEX_APP_RUNTIME_CLI_PATH");
             if (runtime != null && Files.isExecutable(Path.of(runtime))) return List.of(runtime);
@@ -894,11 +952,14 @@ public class NativeHarnesses {
         List<Path> dirs = new ArrayList<>();
         for (String dir : System.getenv().getOrDefault("PATH", "").split(java.util.regex.Pattern.quote(File.pathSeparator))) if (!dir.isBlank()) dirs.add(Path.of(dir));
         Path home = Path.of(System.getProperty("user.home"));
-        for (String relative : List.of(".local/bin", ".npm-global/bin", ".cargo/bin", "AppData/Roaming/npm")) dirs.add(home.resolve(relative));
-        String bin = id.equals("codex") ? "codex" : "claude";
+        for (String relative : List.of(".local/bin", ".opencode/bin", ".npm-global/bin", ".cargo/bin", "AppData/Roaming/npm")) dirs.add(home.resolve(relative));
+        String bin = id;
         for (Path dir : dirs) {
             Path file = dir.resolve(bin);
-            if (!Files.isExecutable(file)) continue;
+            if (File.separatorChar == '\\' && !Files.isRegularFile(file)) {
+                file = Files.isRegularFile(dir.resolve(bin + ".exe")) ? dir.resolve(bin + ".exe") : dir.resolve(bin + ".cmd");
+            }
+            if (!Files.isRegularFile(file) || !Files.isExecutable(file)) continue;
             // Common ACP packaging installs a wrapper named codex. Use its bundled genuine CLI.
             if (id.equals("codex")) {
                 try {
@@ -914,7 +975,7 @@ public class NativeHarnesses {
             }
             return List.of(file.toString());
         }
-        throw new IOException("找不到 " + bin + "，请先安装或配置可执行文件路径");
+        throw new FileNotFoundException("找不到 " + bin + "，请先安装或配置可执行文件路径");
     }
 
     private static final Set<String> CODEX_TOOL_ITEMS = Set.of(
@@ -1049,7 +1110,7 @@ public class NativeHarnesses {
      * - Claude Code：向恢复的持久会话发送原生 {@code /compact} 指令并等待完成。
      */
     public CompactResult compactSession(Selection s, Path cwd, String nativeSessionId, Duration timeout) throws IOException {
-        if (s == null || !supports(s.harness())) {
+        if (s == null || !supports(s.harness()) || HarnessEngine.selected(s.harness()).acp()) {
             throw new IOException("当前引擎暂不支持手动压缩上下文");
         }
         if (nativeSessionId == null || nativeSessionId.isBlank()) {
@@ -1066,7 +1127,8 @@ public class NativeHarnesses {
             Channel ch = null;
             CodexPoolKey matchedKey = null;
             for (var key : new ArrayList<>(codexPool.keySet())) {
-                if (nativeSessionId.equals(key.threadId()) && normCwd.equals(key.cwd())) {
+                if (nativeSessionId.equals(key.threadId()) && normCwd.equals(key.cwd())
+                        && modelKey.equals(key.model()) && effortKey.equals(key.effort())) {
                     WarmChannel warm = codexPool.remove(key);
                     if (warm != null && warm.channel.process.isAlive()) {
                         ch = warm.channel;
@@ -1179,7 +1241,8 @@ public class NativeHarnesses {
         Channel ch = null;
         ClaudePoolKey matchedKey = null;
         for (var key : new ArrayList<>(claudePool.keySet())) {
-            if (nativeSessionId.equals(key.sessionId()) && normCwd.equals(key.cwd())) {
+            if (nativeSessionId.equals(key.sessionId()) && normCwd.equals(key.cwd())
+                    && modelKey.equals(key.model()) && effortKey.equals(key.effort())) {
                 WarmChannel warm = claudePool.remove(key);
                 if (warm != null && warm.channel.process.isAlive()) {
                     ch = warm.channel;

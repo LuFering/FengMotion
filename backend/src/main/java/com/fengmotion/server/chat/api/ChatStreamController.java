@@ -93,6 +93,9 @@ public class ChatStreamController {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error",
                         "没有可发送的内容：请在会话中先发一条消息，或用 prompt 参数指定");
             }
+            if (resolved.ask() && com.fengmotion.server.harness.domain.HarnessEngine.selected(engine).acp()) {
+                throw new ApiException(HttpStatus.CONFLICT, "capability_unavailable", "该引擎暂不支持只读提问，请切换引擎");
+            }
             /* 重连（带 Last-Event-ID）和切回对话（attach）只订阅不新开：后端重启后缓冲没了，
                这时让用户决定要不要重新执行，而不是悄悄把同一条消息再跑一遍。 */
             ChatTurns.Mode mode = lastEventId != null || attach ? ChatTurns.Mode.ATTACH

@@ -12,6 +12,7 @@ import { formatTenths } from '@/shared/lib/time'
 import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } from '@/features/workbench/model/sequenceManifest'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import '@/features/workbench/styles/workbench-timeline.css'
+import { TimelineAnnotation, type TimelineTarget } from './timeline/TimelineAnnotation'
 import { TimelineHead } from '@/features/workbench/components/timeline/TimelineHead'
 import { anchoredViewStart, clamp, clipLabel, displayClip, filmstripSampleCount, focusWindow, frameTag, playbackClock, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -39,13 +40,22 @@ export interface WorkbenchTimelineProps {
   versionLabel?: string
   tracksVerified?: boolean
   trackStatus?: string
+  multitrackSplit?: { allowed: boolean; reason?: string; onTrigger: () => void }
   span: WorkbenchTimelineSpan | null
   disabled: boolean
   looping: boolean
   maxZoom: number
   onSeek: (seconds: number) => void
   onSpanChange: (span: WorkbenchTimelineSpan | null) => void
-  onSpanCommit: (span: WorkbenchTimelineSpan) => void
+  onClearElement: () => void
+  annotation: {
+    key: string
+    hasTarget: boolean
+    canAppend?: boolean
+    blocked: boolean
+    stageSelected: boolean
+    add: (target: TimelineTarget, text: string, append?: boolean) => boolean
+  }
   onClear: () => void
   onToggleLoop: () => void
   /** 播放 / 暂停；不给就不显示播放键 */
@@ -53,18 +63,10 @@ export interface WorkbenchTimelineProps {
   /** 成片播放时逐帧读它的时间画播放头（timeupdate 每秒只有约 4 次，播放头会一跳一跳）；实时模式不给 */
   filmMediaRef?: React.RefObject<HTMLVideoElement | HTMLImageElement | null>
   filmPlaying?: boolean
-  /** 刚拖动完、等待确认的调整。它浮在轨道区内部，不占布局高度。 */
+  /** 轨道显隐与静音在原确认条中等待确认。 */
   pending?: { brief: string; label?: string } | null
   onPendingAccept?: () => void
   onPendingDrop?: () => void
-  onClipAction?: (action: 'remove' | 'duplicate' | 'split', clip: SequenceEntry, track: SequenceTrack) => void
-  onClipReference?: (clip: SequenceEntry, track: SequenceTrack) => void
-  onSequenceMove?: (
-    item: SequenceEntry,
-    next: { start: number; duration: number },
-    intent: 'move' | 'trim-start' | 'trim-end',
-    track: SequenceTrack,
-  ) => void
   onTrackAction?: (action: 'toggle-visibility' | 'toggle-muted', track: SequenceTrack) => void
   timelineOpsCapability?: CapabilityResult
   trackClipCapability?: CapabilityResult
@@ -81,11 +83,13 @@ export interface WorkbenchTimelineProps {
   /** 改过的元素（源码位置），轨道上打点标出 */
   changed?: ReadonlySet<string>
   onClearChanges?: () => void
-  /** 把时间选区连同里面的元素交给 AI（实时模式） */
-  onSpanAsk?: (prompt: string) => Promise<boolean>
-  askBusy?: boolean
   /** 悬停预览画面的来源说明（实时模式下是「上次出片」） */
   previewNote?: string
+  /**
+   * 成片混音波形是否对应当前时间线。实时模式下视频是「上次出片」、时长却按当前工作稿排布，
+   * 上次成片的混音会被拉伸错位；传 false 时不解码、不画混音行，只留干净的轨道条。
+   */
+  filmMix?: boolean
 }
 
 type Drag = {
@@ -110,9 +114,9 @@ const SNAP_PX = 6
 
 export function WorkbenchTimeline({
   transport, reviewCues, filmMediaRef, filmPlaying, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, looping, maxZoom,
-  onSeek, onSpanChange, onSpanCommit, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, onClipReference, trackStatus, tracksVerified = false,
-  timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel,
-  persistKey, changed, onClearChanges, onSpanAsk, askBusy, previewNote, onTrackAction,
+  onSeek, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
+  timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
+  persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
 }: WorkbenchTimelineProps) {
   const [showLayers, setShowLayers] = useState(true)
   const [dense, setDense] = useState(() => loadSettings().timelineDensity === 'compact')
@@ -122,12 +126,26 @@ export function WorkbenchTimeline({
   const panThumbDrag = useRef<{ pointerId: number; x: number; start: number } | null>(null)
   const drag = useRef<Drag | null>(null)
 
+  const [dragging, setDragging] = useState(false)
+  // 画面联动只高亮。用户从轨道选中目标，才在其旁边打开工具条。
+  const [activeTool, setActiveTool] = useState<string | null>(null)
+  const [toolContext, setToolContext] = useState(annotation.key)
+  if (toolContext !== annotation.key || (activeTool && annotation.stageSelected)) {
+    setToolContext(annotation.key)
+    setActiveTool(null)
+  }
   const [pickedId, setPickedId] = useState<string | null>(externalPick ?? null)
-  /* 画面里选中了元素：轨道上跟着高亮它那一段（渲染期间比对，不用 effect） */
+  /* 画面里选中了元素：轨道上跟着高亮它那一段；画面取消选中时同步清除由外部驱动的高亮（渲染期间比对，不用 effect） */
   const [externalSeen, setExternalSeen] = useState(externalPick ?? null)
   if ((externalPick ?? null) !== externalSeen) {
+    const prevExternal = externalSeen
     setExternalSeen(externalPick ?? null)
-    if (externalPick) setPickedId(externalPick)
+    if (externalPick) {
+      setPickedId(externalPick)
+      setActiveTool(null)
+    } else if (prevExternal) {
+      setPickedId((current) => (current === prevExternal ? null : current))
+    }
   }
   /* 抽屉收起 / 展开：用户点过的按项目记住，小工程直接展开，较大的工程按类别折叠 */
   const storeKey = persistKey ? `fm-tl-groups:${persistKey}` : null
@@ -166,7 +184,8 @@ export function WorkbenchTimeline({
   const [zoom, setZoom] = useState(1)
   const [start, setStart] = useState(0)
 
-  const width = limit / clamp(zoom, 1, Math.max(1, maxZoomForFps))
+  const effectiveZoom = clamp(zoom, 1, Math.max(1, maxZoomForFps))
+  const width = limit / effectiveZoom
   const viewStart = clamp(start, 0, Math.max(0, limit - width))
   const viewEnd = viewStart + width
   const pct = useCallback((t: number) => (width > 0 ? ((t - viewStart) / width) * 100 : 0), [viewStart, width])
@@ -213,6 +232,7 @@ export function WorkbenchTimeline({
     const d = drag.current
     if (!d) return false
     drag.current = null
+    setDragging(false)
     onSpanChange(d.original)
     if (track.current?.hasPointerCapture(d.pointerId)) track.current.releasePointerCapture(d.pointerId)
     return true
@@ -235,14 +255,28 @@ export function WorkbenchTimeline({
     hoverAt(e.clientX)
     const d = drag.current
     if (!d || d.pointerId !== e.pointerId) return
-    if (Math.abs(e.clientX - d.x) >= 3) d.moved = true
+    if (!d.moved && Math.abs(e.clientX - d.x) >= 3) {
+      d.moved = true
+      setDragging(true)
+    }
     if (d.moved) onSpanChange(nextSpan(d, snapAt(e.clientX, e.shiftKey)))
   }
 
+  const clearPick = () => {
+    setActiveTool(null)
+    setPickedId(null)
+    onClearElement()
+  }
+  const pickRange = (next: WorkbenchTimelineSpan) => {
+    clearPick()
+    onSpanChange(next)
+    setActiveTool('range')
+  }
   const finish = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d || d.pointerId !== e.pointerId) return
     drag.current = null
+    setDragging(false)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     const time = snapAt(e.clientX, e.shiftKey)
     if (!d.moved) {
@@ -252,13 +286,15 @@ export function WorkbenchTimeline({
           pickClip(clip, filmMainSeq, time)
           return
         }
+        clearPick()
         onSeek(time)
       }
       return
     }
     const next = nextSpan(d, time)
     /* 拉出了时间选区：顶栏改显示选区（和里面的元素），不再显示之前点的片段 */
-    if (next.end > next.start) { setPickedId(null); onSpanChange(next); onSpanCommit(next) } else onSpanChange(d.original)
+    if (next.end > next.start) pickRange(next)
+    else onSpanChange(d.original)
   }
 
   const markBoundary = (edge: 'start' | 'end') => {
@@ -267,7 +303,7 @@ export function WorkbenchTimeline({
     const next = edge === 'start'
       ? { start: time, end: span && span.end > time + 0.05 ? span.end : limit }
       : { start: span && span.start < time - 0.05 ? span.start : 0, end: time }
-    if (next.end - next.start >= Math.min(0.05, limit)) { setPickedId(null); onSpanChange(next); onSpanCommit(next) }
+    if (next.end - next.start >= Math.min(0.05, limit)) pickRange(next)
   }
 
   const keyHandle = (e: KeyboardEvent<HTMLButtonElement>, edge: 'start' | 'end') => {
@@ -286,16 +322,16 @@ export function WorkbenchTimeline({
     else return
     e.preventDefault()
     const next = nextSpan({ pointerId: 0, kind: edge, anchor: 0, x: 0, original: span, moved: true, viewStart, viewWidth: width }, value)
-    onSpanChange(next)
-    onSpanCommit(next)
+    pickRange(next)
   }
 
   const pickedTrack = pickedId ? tracks.find((row) => row.clips.some((clip) => clipKey(row.id, clip.id) === pickedId)) : undefined
   const picked = pickedTrack?.clips.find((clip) => clipKey(pickedTrack.id, clip.id) === pickedId) ?? null
 
   const hasAudioTrack = rowGroups.some(group => group.category === 'audio')
-  // 工程清单只提供时间信息。成片音频是混音，不能复制成每条素材的波形。
-  const audioPeaks = useAudioPeaks(videoUrl, hasAudioTrack && !disabled && limit > 0 && limit <= 600)
+  /* 工程清单只提供时间信息。成片音频是混音，不能复制成每条素材的波形。
+     视频不是当前时间线对应的成片时（实时模式下的「上次出片」）不解码：时长对不上，画出来会被拉伸错位。 */
+  const audioPeaks = useAudioPeaks(videoUrl, filmMix && hasAudioTrack && !disabled && limit > 0 && limit <= 600)
   /* 搜索：命中的片段按时间排；有命中的抽屉自动展开 */
   const hits = useMemo(() => (query.trim() ? searchClips(tracks, query) : null), [tracks, query])
   const hitKeys = useMemo(() => (hits ? new Set(hits.map((h) => clipKey(h.track.id, h.clip.id))) : null), [hits])
@@ -313,6 +349,7 @@ export function WorkbenchTimeline({
   }
   const pickClip = (clip: SequenceEntry, row: SequenceTrack, at?: number) => {
     setPickedId(clipKey(row.id, clip.id))
+    setActiveTool(clipKey(row.id, clip.id))
     const t = at ?? clip.start
     onSeek(t)
     reveal(t)
@@ -324,9 +361,10 @@ export function WorkbenchTimeline({
     if (g && isCollapsed(g)) setCollapsedFor(g.category, false)
     pickClip(clip, row)
   }
+  const safeSearchIndex = hits && searchIndex >= 0 && searchIndex < hits.length ? searchIndex : -1
   const stepSearch = (direction: -1 | 1) => {
     if (!hits?.length) return
-    const next = ((searchIndex < 0 && direction < 0 ? 0 : searchIndex) + direction + hits.length) % hits.length
+    const next = ((safeSearchIndex < 0 && direction < 0 ? 0 : safeSearchIndex) + direction + hits.length) % hits.length
     setSearchIndex(next)
     pickClip(hits[next].clip, hits[next].track)
   }
@@ -399,7 +437,7 @@ export function WorkbenchTimeline({
       if (!rect?.width || e.clientX < rect.left || e.clientX > rect.right) return
       const horizontal = e.shiftKey || (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > Math.abs(e.deltaY))
       if (horizontal) {
-        if (zoom <= 1.001) return
+        if (effectiveZoom <= 1.001) return
         e.preventDefault()
         const delta = e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX
         const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.width : 1
@@ -411,7 +449,7 @@ export function WorkbenchTimeline({
       if (!e.ctrlKey && !e.metaKey && rows && scroller && rows.contains(e.target as Node) && scroller.scrollHeight > scroller.clientHeight + 1) return
       e.preventDefault()
       const ratio = clamp((e.clientX - rect.left) / rect.width, 0, 1)
-      const next = clamp(zoom * Math.exp(-e.deltaY / 300), 1, Math.max(1, maxZoomForFps))
+      const next = clamp(effectiveZoom * Math.exp(-e.deltaY / 300), 1, Math.max(1, maxZoomForFps))
       const nextWidth = limit / next
       const anchor = viewStart + ratio * width
       setStart(clamp(anchor - ratio * nextWidth, 0, Math.max(0, limit - nextWidth)))
@@ -419,10 +457,10 @@ export function WorkbenchTimeline({
     }
     node.addEventListener('wheel', wheel, { passive: false })
     return () => node.removeEventListener('wheel', wheel)
-  }, [unavailable, maxZoomForFps, zoom, viewStart, width, limit])
+  }, [unavailable, maxZoomForFps, effectiveZoom, viewStart, width, limit])
 
   const beginPanThumb = (e: PointerEvent<HTMLDivElement>) => {
-    if (unavailable || e.button !== 0 || zoom <= 1.001) return
+    if (unavailable || e.button !== 0 || effectiveZoom <= 1.001) return
     const rect = e.currentTarget.getBoundingClientRect()
     if (!rect.width) return
     e.preventDefault()
@@ -533,6 +571,10 @@ export function WorkbenchTimeline({
   const focusRange = picked ?? (span && { start: span.start, duration: span.end - span.start })
   const focusTarget = focusRange && focusWindow(focusRange, limit, maxZoomForFps, frameFps)
   const focusLabel = picked ? '聚焦片段' : '聚焦选区'
+  const timelineTarget: TimelineTarget | null = picked && pickedTrack && activeTool === pickedId
+    && tracksVerified && (trackClipCapability?.allowed ?? true)
+    ? { clip: picked, track: pickedTrack, span: { start: picked.start, end: picked.start + picked.duration } }
+    : !picked && span && activeTool === 'range' ? { span } : null
   const filmMeta = filmMainSeq ? `${filmMainSeq.clips.length} 段 · ${Number(limit.toFixed(1))}s` : versionLabel
   const filmCount = filmMainSeq ? String(filmMainSeq.clips.length) : undefined
   const filmGutterTitle = !tracks.length
@@ -571,8 +613,8 @@ export function WorkbenchTimeline({
         if (unavailable) return
         const target = e.target as HTMLElement | null
         if (target && (target.closest('.fw-transport') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
-        if (e.key === '=' || e.key === '+') { e.preventDefault(); setZoomTo(zoom * 1.5); return }
-        if (e.key === '-' || e.key === '_') { e.preventDefault(); setZoomTo(zoom / 1.5); return }
+        if (e.key === '=' || e.key === '+') { e.preventDefault(); setZoomTo(effectiveZoom * 1.5); return }
+        if (e.key === '-' || e.key === '_') { e.preventDefault(); setZoomTo(effectiveZoom / 1.5); return }
         if (e.key === '0') { e.preventDefault(); setStart(0); setZoom(1); return }
         if (e.key === '[' || e.key === ']') { e.preventDefault(); goCut(e.key === '[' ? -1 : 1); return }
         if ((e.key === 'i' || e.key === 'I') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); markBoundary('start'); return }
@@ -581,13 +623,22 @@ export function WorkbenchTimeline({
         if (e.key !== 'Escape') return
         e.preventDefault()
         if (cancelDrag()) return
-        if (pickedId) { setPickedId(null); return }
+        if (pickedId) { clearPick(); return }
         if (span) onClear()
       }}
     >
+      {timelineTarget && !dragging && !unavailable && (
+        <TimelineAnnotation key={JSON.stringify([annotation.key, activeTool, timelineTarget.span])}
+          root={root} viewStart={viewStart} viewEnd={viewEnd} target={timelineTarget}
+          hasTarget={annotation.hasTarget} canAppend={annotation.canAppend} disabled={annotation.blocked} add={annotation.add}
+          focus={() => applyWindow(focusTarget ?? { start: 0, zoom: 1 })}
+          seek={() => onSeek(timelineTarget.span.start)}
+          dismiss={() => setActiveTool(null)}
+          cancel={picked ? clearPick : onClear} />
+      )}
       {/* ── 1. 播放与时间线工具 ── */}
       <TimelineHead
-        focusAction={focusTarget && zoom <= 1.001 ? (
+        focusAction={!timelineTarget && focusTarget && effectiveZoom <= 1.001 ? (
           <Button type="button" size="xs" variant="ghost" className="wb-tl-focus-window" disabled={unavailable}
             aria-label={focusLabel} title={focusLabel} onClick={() => applyWindow(focusTarget)}>
             <UiIcon icon={SemIcons.scan} size="xs" /><span>{focusLabel}</span>
@@ -622,12 +673,11 @@ export function WorkbenchTimeline({
         markBoundary={markBoundary}
         maxZoom={maxZoomForFps}
         onClear={onClear}
-        onClipReference={onClipReference}
         onToggleLoop={onToggleLoop}
         opsDisabledReason={opsDisabledReason}
         picked={picked}
         pickedTrack={pickedTrack}
-        setPickedId={setPickedId}
+        clearPick={clearPick}
         setStart={setStart}
         setZoom={setZoom}
         setZoomTo={setZoomTo}
@@ -636,19 +686,19 @@ export function WorkbenchTimeline({
         trackClipCapability={trackClipCapability}
         tracksVerified={tracksVerified}
         unavailable={unavailable}
-        zoom={zoom}
+        zoom={effectiveZoom}
         search={{
-          query, count: hits?.length ?? 0, index: Math.max(0, searchIndex), step: stepSearch,
+          query, count: hits?.length ?? 0, index: Math.max(0, safeSearchIndex), step: stepSearch,
           setQuery: (q) => { setQuery(q); setSearchIndex(-1) },
         }}
         searchInput={searchInput}
         cut={{ prev: cutPrev, next: cutNext, go: goCut }}
         spanElements={spanElements}
         onSpanPick={pickSpanElement}
-        onSpanAsk={onSpanAsk}
-        askBusy={askBusy}
         changes={changedCount ? { count: changedCount, next: () => jumpChange(tracks), clear: () => onClearChanges?.() } : null}
         trackCount={tracks.length}
+        trackStatus={trackStatus}
+        multitrackSplit={multitrackSplit}
         note={note}
         viewWindow={`${formatTenths(viewStart)}–${formatTenths(viewEnd)}`}
       />
@@ -661,7 +711,7 @@ export function WorkbenchTimeline({
             <span title={pending.brief}>{pending.brief}</span>
           </div>
           <button type="button" className="wb-tl-pending-drop" onClick={onPendingDrop}>取消</button>
-          <button type="button" className="wb-tl-pending-go" onClick={onPendingAccept}>交给 AI</button>
+          <button type="button" className="wb-tl-pending-go" disabled={unavailable} onClick={onPendingAccept}>交给 AI</button>
         </div>
       )}
 
@@ -757,7 +807,7 @@ export function WorkbenchTimeline({
                               data-cut-in={clip.start < viewStart || undefined}
                               data-match={hitKeys?.has(key) || undefined}
                               data-dim={hitKeys && !hitKeys.has(key) || undefined}
-                              data-focus={hits && searchIndex >= 0 && hits[searchIndex] && clipKey(hits[searchIndex].track.id, hits[searchIndex].clip.id) === key || undefined}
+                              data-focus={hits && safeSearchIndex >= 0 && hits[safeSearchIndex] && clipKey(hits[safeSearchIndex].track.id, hits[safeSearchIndex].clip.id) === key || undefined}
                               style={{ left: `${pct(left)}%`, width: `${widthPct}%` }}
                               title={`${lead} · ${Number(clip.duration.toFixed(2))}s`}
                               onClick={(event) => { if (!event.detail && filmMainSeq) pickClip(clip, filmMainSeq) }}
@@ -861,7 +911,7 @@ export function WorkbenchTimeline({
           laneWidth={laneWidth}
           isCollapsed={isCollapsed}
           onToggleGroup={(g) => {
-            if (pickedTrack && g.tracks.includes(pickedTrack)) setPickedId(null)
+            if (pickedTrack && g.tracks.includes(pickedTrack)) clearPick()
             setCollapsedFor(g.category, !isCollapsed(g))
           }}
           fps={frameFps}
@@ -877,7 +927,7 @@ export function WorkbenchTimeline({
             pickClip(hit.clip, hit.track, inside ? round(t) : undefined)
           }}
           matches={hitKeys}
-          focusKey={hits && searchIndex >= 0 && hits[searchIndex] ? clipKey(hits[searchIndex].track.id, hits[searchIndex].clip.id) : null}
+          focusKey={hits && safeSearchIndex >= 0 && hits[safeSearchIndex] ? clipKey(hits[safeSearchIndex].track.id, hits[safeSearchIndex].clip.id) : null}
           changed={changed}
           onJumpChange={(g) => jumpChange(g.tracks)}
           playhead={playhead}

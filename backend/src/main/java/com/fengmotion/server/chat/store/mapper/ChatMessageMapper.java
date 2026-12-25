@@ -104,6 +104,9 @@ public interface ChatMessageMapper {
     @Update("UPDATE chat_messages SET usage_json = #{usageJson} WHERE id = #{id}")
     int updateUsage(@Param("id") String id, @Param("usageJson") String usageJson);
 
+    @Update("UPDATE chat_messages SET diagnostics_json = #{diagnosticsJson} WHERE id = #{id} AND role = 'assistant'")
+    int updateDiagnostics(@Param("id") String id, @Param("diagnosticsJson") String diagnosticsJson);
+
     /**
      * 补写创作/工作流助手回复的思考与工具调用轨迹（不改正文，供刷新后回看过程）。
      */

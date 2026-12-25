@@ -1,5 +1,49 @@
 # 工作台工作稿、精准修改与确认出片
 
+## 批注逐条调整（2026-12-25）
+
+- 编辑、重选、删除只更新当前会话草稿，无新增请求字段。文字取自主输入框最新内容，编号缺失、乱序或无法区分首条前缀时保留原文并提示修复。删除最后一条须确认移除目标，保留通用文字和素材。
+- 重选精确元素时校验项目、版本、工作稿和文件指纹。区域、片段、时间段可以在同一画面来源和版本内互换。允许选择原位置，拒绝占用其他编号的目标。确认前切换会话或取消不会改写原组。
+- 组内顺序决定编号，最后一条负责主引用。删除后只保留仍被引用的截图。剩一处时去掉编号，精确元素走单条 `target`，区域、片段或时间段走对应的单条 `scope`。单条区域仍使用原帧的像素位置和截图，不发送批注拼图。刷新后优先恢复原图。缺图时禁止发送，可逐条重选。
+
+## 多个精确元素（2026-12-25）
+
+- 实时预览点选有源码位置的元素并填写要求。首条确认后，若 `GET /projects/{projectId}/source/state` 返回 `sourceTargetBatch: true`，点选下一处并输入要求即可在原确认行选择「追加」。单纯引用未填写要求的元素不会开启追加。截图区域与轨道批注不能加入精确元素组。
+- `targetSnapshot.sourceNotes.entries` 依次保存项目、版本、工作稿指纹、源码位置、文件指纹及描述。首条另记批注前的文字前缀。主输入框在第二处开始编号，展开目标可核对顺序。草稿和前端重试标识不保存 JSX 正文。
+- 发送时按主输入框最新的连续编号读取要求，重新检查能力与工作稿状态，逐个请求 `source/target` 并核对文件、行列、指纹和会话。任何一项失败都不会自动改为单目标或整片。单处沿用 `target`，多处走 [sourceTargets](frontend-cross-module.md#122-结构化修改范围-scope)。
+
+## 区域与轨道联合批注（2026-12-25）
+
+- 从带有版本和工作稿指纹的画面点选或框选区域后，可在同一预览里继续选择区域、片段或时间段。输入要求后选择「追加」，仍沿用主输入框的编号。实时预览中精确绑定源码的元素按上方协议提交。
+- 每个区域保存选取时的原帧时间、像素矩形与画面尺寸。`targetSnapshot.noteImages` 按引用 ID 在草稿内保存图像，图片字符串总长度超过 8192 个字符时通过草稿的可选字段 `imageToken` 关联本机 IndexedDB，重试记录不重复保存截图。读取时核对项目、会话、版本、来源指纹、目标位置与原始截帧信息。标记只用于本机恢复，不随请求提交。成片信息晚到或切换预览时保留批注，提交前按原来源校验。重新加载后若截图缺失，保留文字与定位信息，提示重新选择，不以其他时刻的帧代替。
+- 发送前校验每条引用并生成一张带编号和选框的 JPEG 参考图。只为区域分配图格，编号与主输入框一致，轨道要求仍占用自己的序号。成片与工作稿不可混用。接口见 [结构化修改范围](frontend-cross-module.md#122-结构化修改范围-scope)。
+
+## 多条轨道批注（2026-12-25）
+
+- 第一条有文字的批注保留原输入形式。继续选中片段或时间段，输入要求后可在原确认行选择「追加」。主输入框保留通用文字，其后每条用行首 `[1] ` 至 `[8] ` 依次标记，允许多行。引用详情按相同顺序列出目标。替换仍保留原文。
+- 草稿 `targetSnapshot.timelineNotes` 保存同一来源的指纹与有序目标引用。首条另记原文前缀，以便首次编号。正常引用和播放定位沿用最后一处。主输入框是每条要求的最终来源，编号缺失、重复、乱序或要求为空均阻止发送。
+- 手动发送时按 [§12.2](frontend-cross-module.md#122-结构化修改范围-scope) 编成一次 `scope.kind=annotations` 请求。逐项核对项目、版本、指纹与目标，任何一处失效都保留草稿。单条、画面和源码目标继续使用各自已有契约。
+
+## 轨道批注（2026-12-25）
+
+- 选中片段、拖选、调整边界及 I/O 标记只更新界面。点击「AI 修改」后回车确认，才写入当前会话草稿。已有局部目标先确认追加或替换。时间线取消选择不移除主输入框中已确认的引用。轨头显隐和静音沿用各自的确认操作。
+- 片段沿用 `trackClip`。成片选区使用 `timeRange`，实时选区在草稿中另存 `liveRangeHash`，由工作稿预览提供时间，绑定项目和版本。发送时复核当前工作稿指纹、版本、时长和选区，不可用时保留草稿并阻止提交。
+- 实时选区提交 `scope.timeRange.liveDurationMs`。该字段仅用于 `kind=timeRange`。服务端复核工作稿版本、指纹，并检查选区结束时间不大于客户端当前实时预览报告的时长。缺省时沿用原成片校验。前后端需同步更新以支持该字段。
+
+## 画面批注与手动发送（2026-12-25）
+
+- 本地草稿 `targetSnapshot.annotation` 记录标签。可定位的实时元素附带 `source`，仅保存工程标识、基线版本、工作稿和文件指纹、源码位置与描述。优先选择实例文字的写入位置。确认批注时不发起创作作业。
+- 用户发送修改要求时复用 `POST /projects/{projectId}/source/target`，请求体为 `{ src, fileHash }`。复核工程、版本、两个指纹及当前会话和选区后，沿用已有 `target` 提交。冲突时保留草稿并提示重选。会话已切换则丢弃迟到的响应。
+- 成片点选、拖框和缺少源码定位的实时区域沿用截帧，发送 `previewImage` 与 `scope.kind = region`、时刻和像素矩形。没有可用截帧时不提交。单个画面目标沿用原协议，追加多个区域见上方联合批注约定。
+
+## 首轮起稿、项目画面规格与只读讨论（2026-12-24）
+
+- 画面规格归位为项目设置：画布左下「画面规格」直接调用 `PATCH /api/projects/{projectId}`（带 `If-Match`）保存 `width / height / fps / targetDurationMs`，支持传 `null` 恢复默认，不再往对话输入框或聊天消息中拼接规格前缀文本。
+- 后端 `ProjectCreationService` 在发起制作/讨论轮次时自动将项目已保存的画面规格注入 Agent 指令上下文（不污染用户消息和 `corrections.md`）。对尚未重打包的旧版后端返回 `400 validation_error` 时，前端先将 `targetDurationMs` 写入服务端，并将宽高与帧率暂存本机并提示用户。
+- 输入框「＋」菜单提供通用的「只讨论 · 不改工程」只读模式：无会话时先创建并绑定服务端会话，`POST /chat-sessions/{sessionId}/messages` 携带 `mode: "ask"`，再将消息 ID、会话 ID 与 `outputMode: "ask"` 提交到 `POST /projects/{projectId}/creation-jobs`。只读期间拒绝直接提交源码修改目标，写入失败不降级为工程修改且保留草稿。预设的「先看分镜方案 / 按此方案制作」模板流程已移除。
+- 异常与实时预览恢复边界：本地服务断开或版本/消息读取失败时，主画布展示专属恢复态而不显示空项目构图预览；工作稿存在但 `POST /live-preview` 失败时，无成片呈现「重启预览 / 直接生成成片」，有成片回看时明确标示所看版本是否未包含最新工作稿改动并提供「重启预览」；运行中 `POST /creation-jobs/{id}/steer` 返回 `delivered: false` 或失败时自动转入排队并显式通知用户。
+
+
 更新：2026-11-23。实时预览的进程接口见 [live-preview.md](live-preview.md)。本文约定当前工作稿和成片版本之间的边界；不改变工作台布局。
 
 ## 工作稿状态
@@ -15,15 +59,18 @@
   "dirty": true,
   "status": "dirty",
   "operationBusy": false,
+  "sourceTargetBatch": true,
   "artifactPath": "renders/project-....mp4"
 }
 ```
 
 `sourceHash` 来自工作区实际源码与素材，`renderedSourceHash` 来自当前已提交成片。`version` 为场景版本，无成片时为 `0`。`status` 为 `unrendered`、`clean`、`dirty` 或 `unknown`。旧版本缺少源码指纹时 `dirty` 为 `null`，不能假定已同步；空的新工程未出片时 `dirty` 为 `false`，写入源码后为 `true`。读接口不登记版本，不创建源码快照。
 
-前端在实时预览可见时查询，源码刷新、写回和撤销后重新读取。预览进程的撤销步数只表示本次进程可撤销的历史，不作为未出片判断。源码改回与成片相同的内容后，`dirty` 自动变为 `false`。渲染期间的新修改继续保留为工作稿。
+工作台在工程就绪或已有可回看的画面时查询，源码刷新、写回、撤销、制作或出片结束后重新读取。读取失败时清除旧状态并允许重试。只有与当前版本相符的明确 clean 才提示已同步。预览进程的撤销步数只表示本次进程可撤销的历史，不作为未出片判断。源码改回与成片相同的内容后，`dirty` 自动变为 `false`。渲染期间的新修改继续保留为工作稿。
 
 ## AI 修改只保存工作稿
+
+工作台选择 Codex 时，改稿作业额外提交可选的 `botDispatch: true`。该字段参与请求幂等，旧请求可省略。需要 `sessionId`、`userMessageId`、`requestId` 和 `outputMode: draft`，不能同时带工作流或技能步骤。其余模式误传返回 400 `validation_error`，其他引擎显式启用返回 422 `capability_unavailable`。工作台仍可选其他引擎正常制作。见 [Bot 委托契约](bots-ui.md)。
 
 现有 `POST /api/projects/{projectId}/creation-jobs` 增加：
 
@@ -43,15 +90,18 @@
 
 显式 `draft` 请求的全工程修改也先在独立源码副本运行，保留工程指引作为上下文。候选只应用 `src/`、`public/`、`film.config.json` 和 `package.json`；写回时取得共享写入锁、复核原始工作稿指纹，普通异常回滚多文件变更，成功后清理临时副本及应用备份。Agent 失败、执行取消、基线变化或写入锁占用均不能将候选覆盖到原工作稿。该机制不等于操作系统沙箱，也不承诺断电时多文件原子提交。
 
-## 结构化修改范围 scope（2026-11-26 已实现）
+## 结构化修改范围 scope（2026-12-25 更新）
 
-`POST /api/projects/{projectId}/creation-jobs` 可选字段 `scope`，与元素目标 `target` 并存，形状与规则见 [frontend-cross-module §12.2](frontend-cross-module.md)：`{ kind: timeRange|region|frame, baseVersion, timeRange?: {startMs,endMs}, atMs?, region?: {x,y,width,height}, frameWidth?, frameHeight? }`。
+`POST /api/projects/{projectId}/creation-jobs` 可选字段 `scope`，轨道片段与元素目标 `target` 互斥，形状与规则见 [frontend-cross-module §12.2](frontend-cross-module.md)：`{ kind: timeRange|trackClip|region|frame, baseVersion, clip?: {origin,trackId,trackName,clipId,clipName}, timeRange?: {startMs,endMs}, atMs?, region?: {x,y,width,height}, frameWidth?, frameHeight? }`。
 
 - 只能与 `outputMode: draft` + `baseVersion` + `sourceHash` 一起用（同 `target`），`scope.baseVersion` 必须等于请求 `baseVersion`；镜头首次制作不能带。
-- 校验：`kind=timeRange` 需 `timeRange` 且 `0 ≤ startMs < endMs`；`region` / `frame` 需 `atMs`、`frameWidth`、`frameHeight`；`region` 宽高 > 0 且在画面内。按当前版本：`endMs`、`atMs` 不超过已出片版本的实测片长（`output.durationInFrames / fps`，允许 1 帧误差），`frameWidth/Height` 与版本画面尺寸一致；版本规格读不到时不校验该上限，不拿默认值冒充。不合法 → `400 validation_error`；版本已变 → `409 version_conflict`。提交时与开始执行时都校验。
+- `kind=trackClip` 只带 `baseVersion`、`timeRange` 与 `clip`。来源 `live` 支持首版出片前的工作稿（版本 0），由前端核对当前采集结果，服务端校验结构、版本与指纹。来源 `film` 还要求当前版本成片的真实序列清单与源码、轨道、片段及时间一致，失配返回 `409 source_changed`。
+- 同一清单内不同片段的轨道名、片段名及起止毫秒都相同时，工作台拦截引用和提交，提示先区分片段或父级名称。成片提交还由服务端复核，歧义返回 `409 source_changed`。不同 ID 仍需正常核验，不能凭 ID 猜测源码位置。
+- 成片片段使用清单中的起止秒数分别四舍五入到毫秒。播放器容器时长的允许误差只用于匹配成片，不用于缩短片段。模型提示从毫秒还原最近的整数帧，结束帧不包含在选区内。普通时间段仍按覆盖的帧计算。
+- 校验：`kind=timeRange` 需 `timeRange` 且 `0 ≤ startMs < endMs`；`region` / `frame` 需 `atMs`、`frameWidth`、`frameHeight`；`region` 宽高 > 0 且在画面内。除实时工作稿片段和带 `liveDurationMs` 的实时选区外，按当前版本校验 `endMs`、`atMs` 不超过已出片版本的实测片长（`output.durationInFrames / fps`，允许 1 帧误差），`frameWidth/Height` 与版本画面尺寸一致；版本规格读不到时不校验该上限，不拿默认值冒充。不合法 → `400 validation_error`；版本已变 → `409 version_conflict`。提交时与开始执行时都校验。
 - 后端在用户原话之后追加结构化段落「## 本轮修改范围（结构化参数，后端已校验）」：范围类型、基准版本、起止秒/毫秒与换算帧号、截帧时间（`previewImage` 即该帧）、区域像素坐标，以及范围规则（只改范围内可见内容；不改影响范围外的共享常量/全局样式，确需改先说明并追问；范围内找不到对象就追问 `awaiting_info`，不猜；最终回复用一句画面语言说明改动范围）。项目指引 v10 在「最终回复」段加了同一句要求。
 - `scope` 进入请求幂等摘要；作业结果原样回显为 `result.scope`。
-- 前端现在仍在意图末尾拼一句时间段说明（`timeSpanBrief`），与结构化段落重复但不冲突；由前端决定何时去掉。
+- 前端保留用户原话，引用标签显示片段名和时间段。
 
 ## 创作作业 phase 取值（2026-11-26）
 
@@ -121,7 +171,9 @@
 }
 ```
 
-`GET /api/projects/{projectId}/render-jobs/{requestId}` 查询，`POST .../{requestId}/cancel` 取消。状态包括 `accepted`、`running`、`rendered`、`failed`、`cancelled`、`interrupted`。对象含 `projectId`、`requestId`、`state`、`result`、`errorCode`、`error`、`createdAt` 和 `updatedAt`。成功 `result` 保留原 `FilmRenderResult` 字段并增加 `sourceHash`。
+`GET /api/projects/{projectId}/render-jobs/{requestId}` 查询，`POST /api/projects/{projectId}/render-jobs/{requestId}/cancel` 取消出片（前端可直接调用）。状态包括 `accepted`、`running`、`rendered`、`failed`、`cancelled`、`interrupted`。对象含 `projectId`、`requestId`、`state`、`result`、`errorCode`、`error`、`createdAt` 和 `updatedAt`。成功 `result` 保留原 `FilmRenderResult` 字段并增加 `sourceHash`。
+
+工作台按项目在 `sessionStorage` 暂存请求。刷新、恢复网络和手动接回只 GET 原请求，复用正在进行的轮询，不补发 POST。返回的项目和请求身份须一致。查询失败或核对结果指纹时断线保留身份，接回查询返回 404 或确认终态后清除。若出片后工作稿已变更，提示仍有新改动。队列满（`render_queue_full`）和已出片（`source_already_rendered`）作为操作提示处理。历史版可下载自身文件，修改前需先回到当前版或恢复。
 
 版本和工作稿指纹在接单及执行时校验；源码复制前后与快照自身都必须等于请求指纹。开始渲染后只读这份快照，允许用户继续修改工作稿。提交仍使用场景版本条件更新，成功后保存视频、轨道和历史快照；渲染失败、取消或提交冲突不登记新版本，清理未提交产物。
 
@@ -129,15 +181,17 @@
 
 已登记请求的精确重放不依赖当前工作区是否仍可读取；新请求仍需通过项目及源码基线校验。取消排队请求立即持久化 `cancelled`，移出执行队列并释放项目名额；取消运行请求可能先返回 `running`，待执行收尾后查询终态。取消标记独立于线程中断位，渲染器吞掉中断也不能据此提交尚未登记的结果；已提交版本仍以真实成片为准。正常关闭将未执行队列记录为 `interrupted`，并中断运行任务收尾。
 
-旧 `POST /workflow/render` 保留给兼容调用方。工作台 `renderFilm()` 已改用上述带基线的后台作业，不再通过旧接口无条件重发。
+`POST /api/projects/{projectId}/workflow/render` 与同步 `POST /api/projects/{projectId}/renders` 已移除（2026-12-24），出片统一走上述带基线的后台作业；前端 `renderFilm()` 不再通过旧接口无条件重发。
 
 ## 冲突与维护
 
 成功和业务错误响应均不缓存。重点错误码：`source_changed`、`version_conflict` / `scene_version_conflict`、`source_target_invalid`、`source_target_out_of_scope`、`source_busy`、`project_busy`、`task_idempotency_conflict`。收到冲突先读取当前状态并让用户核对，不能自动覆盖或扩大目标。
 
+出片作业的 `errorCode`：`render_cancelled` 表示用户主动取消出片，作业终态为 `cancelled`，工作稿保持不变；前端 `sourceRender` 客户端此时抛出 `code: render_cancelled`，界面按轻提示处理（如「已取消出片，工作稿仍保留」），不当作失败、不显示错误态。`render_interrupted` 表示服务关闭导致出片中断，按失败提示并让用户核对工作稿后重新出片。
+
 Java 精准写回和预览服务手动写回/撤销共用 `.fengmotion/source-write.lock/`。锁只在实际写入期间持有，不锁住模型生成或整片渲染。正常成功/失败均释放自己的锁；强杀恰好发生在写入期间时保留锁以避免覆盖。只有确认 `owner.json` 中的进程已退出且没有其他写入后，才可人工清理遗留锁；不要根据时间擅自抢锁。外部编辑器不参与此协议，仍须依靠文件指纹检查和用户核对。
 
-历史源码恢复也持有该共享锁，直到恢复提交或失败回滚结束；预览编辑占锁时恢复返回 `source_busy`。显式draft、旧自动出片制作与项目聊天现均通过候选副本写回；精准JSX和旧文字接口也写恢复日志。只允许应用约定的源码/素材范围，不把工程外文件纳入回写。新增取帧、恢复与后台操作见 [backend-source-tools.md](backend-source-tools.md)。
+历史源码恢复也持有该共享锁，直到恢复提交或失败回滚结束；预览编辑占锁时恢复返回 `source_busy`。显式draft、旧自动出片制作与项目聊天现均通过候选副本写回；精准JSX和旧文字接口也写恢复日志。只允许应用约定的源码/素材范围，不把工程外文件纳入回写。新增取帧与写入中断恢复见 [backend-source-tools.md](backend-source-tools.md)。
 
 ## 验证入口
 

@@ -136,6 +136,8 @@ export function parseSequenceManifest(input: unknown): SequenceManifest | null {
     fps: raw.fps, durationSeconds: raw.durationSeconds, tracks }
 }
 
+export const MEDIA_DURATION_TOLERANCE = 0.1
+
 /**
  * 判断清单是否描述的就是当前这条片子。
  *
@@ -150,7 +152,7 @@ export function manifestMatches(
   if (manifest.artifactPath || media.artifactPath) {
     return !!manifest.artifactPath && manifest.artifactPath === media.artifactPath
       && (!media.sourceHash || manifest.sourceHash === media.sourceHash)
-      && Math.abs(manifest.durationSeconds - media.duration) <= 0.1
+      && Math.abs(manifest.durationSeconds - media.duration) <= MEDIA_DURATION_TOLERANCE
   }
-  return !!manifest.sourceHash && !!media.sourceHash && manifest.sourceHash === media.sourceHash && Math.abs(manifest.durationSeconds - media.duration) <= 0.1
+  return !!manifest.sourceHash && !!media.sourceHash && manifest.sourceHash === media.sourceHash && Math.abs(manifest.durationSeconds - media.duration) <= MEDIA_DURATION_TOLERANCE
 }

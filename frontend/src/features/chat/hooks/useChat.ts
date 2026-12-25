@@ -1,8 +1,11 @@
+import type { ChatMessageDiagnostic } from '@/api/types/chat'
 import { useCallback, useState } from 'react'
 import type { ChatMessageToolCall, ChatReasoningSegment, ChatStreamStatus } from '@/api/contracts'
 import { appendReasoningSegment, applyTextDelta, updateTurnTools } from '@/features/chat/model/assistantTurn'
 
 export interface ChatMessage {
+  /** 用户只读消息的发送模式，服务端回读后用于安全重试。 */
+  mode?: 'ask'
   id: string
   role: 'user' | 'ai'
   text: string
@@ -37,7 +40,7 @@ export interface ChatMessage {
    * 本轮的过程诊断（压缩 / token 上限 / 重试）。
    * 与 failed 分开：诊断不表示失败，只表示「这次为什么可能不对劲」。
    */
-  diagnostics?: { kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted'; detail?: string }[]
+  diagnostics?: { kind: ChatMessageDiagnostic['kind']; detail?: string }[]
   /** 历史里这一轮的出片结论（落库形态，与 render 帧同形）；没有就不挂成片卡。 */
   render?: import('@/api/types/chat').ChatMessageRender
   /**
@@ -188,7 +191,7 @@ export function useChat() {
   /** 追加一条过程诊断；同 kind 只保留最后一条，避免重试刷屏。 */
   const addAiDiagnostic = (
     messageId: string,
-    kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted',
+    kind: ChatMessageDiagnostic['kind'],
     detail?: string,
   ) => {
     setMessages((items) => items.map((m) => {

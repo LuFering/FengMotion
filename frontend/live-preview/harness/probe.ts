@@ -93,7 +93,7 @@ export function sequenceNamesFromTree(): Map<string, string[]> {
       const child = props.children as { type?: unknown } | null | undefined
       const name = child && typeof child === 'object' && !Array.isArray(child) && child.type && typeof child.type !== 'string'
         ? nameOf(child.type) : null
-      if (name && !/^(AbsoluteFill|Sequence|Series|Fragment|Component)$/.test(name)) {
+      if (!props.name && name && !/^(AbsoluteFill|Sequence|Series|Fragment|Component)$/.test(name)) {
         const key = `${Number(props.from ?? 0)}:${Number(props.durationInFrames ?? Infinity)}`
         out.set(key, [...(out.get(key) ?? []), name])
       }
@@ -213,7 +213,8 @@ function sequenceOf(el: Element) {
     for (let n: Element | null = host; n; n = n.parentElement) depth++
     if (depth > bestDepth) { best = seq; bestDepth = depth }
   }
-  return best && { id: best.id, parent: best.parent, name: registry.displayNameOf(best.id) ?? registry.sequenceName(best), type: best.type, from: registry.absoluteFrom(best), duration: best.duration }
+  const placement = best && registry.timelinePlacement(best)
+  return best && placement && { id: best.id, ...placement, name: registry.displayNameOf(best.id) ?? registry.sequenceName(best), type: best.type }
 }
 
 /* ── 叠加层：悬停框、选中框、框选 ── */
@@ -328,7 +329,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
   }
 
   let selectSeq = 0
-  const select = async (host: Element, clientX: number, clientY: number, level = 0) => {
+  const select = async (host: Element, clientX: number, clientY: number, level = 0, fromTimeline = false) => {
     resetPreview()
     const levels = chainOf(host)
     const mine = ++selectSeq
@@ -341,7 +342,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     const info = describe(levels, selection.level, host)
     if (!info) { clear(); return }
     remember()
-    post({ type: 'select', element: info, client: { x: clientX, y: clientY } })
+    post({ type: 'select', fromTimeline, element: info, client: { x: clientX, y: clientY } })
   }
 
   const remember = () => {
@@ -454,7 +455,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
       if (!press.dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_THRESHOLD) {
         press.dragging = true
         if (playing()) player.pause()
-        clear(true)
+        clear()
         ui.hover.style.display = 'none'
       }
       if (press.dragging) {
@@ -490,7 +491,15 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     ui.layer.style.display = ''
     const el = target ? pickElement(target) : null
     if (el) select(el, e.clientX, e.clientY)
-    else clear()
+    else {
+      clear()
+      const { x, y } = p.startNorm
+      const rect = { x: Math.max(0, Math.min(.92, x - .04)), y: Math.max(0, Math.min(.92, y - .04)), w: .08, h: .08 }
+      const bounds = canvas()!.getBoundingClientRect()
+      ui.place(ui.region, new DOMRect(bounds.left + rect.x * bounds.width, bounds.top + rect.y * bounds.height,
+        rect.w * bounds.width, rect.h * bounds.height))
+      post({ type: 'region', rect, frame: player.getCurrentFrame(), client: { x: e.clientX, y: e.clientY } })
+    }
   }
   const onClick = (e: MouseEvent) => { if (inCanvas(e.clientX, e.clientY)) { e.preventDefault(); e.stopPropagation() } }
   const onLeave = () => { ui.hover.style.display = 'none' }
@@ -505,6 +514,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
       e.preventDefault()
       const step = (e.shiftKey ? Math.round(fps) : 1) * (e.key === 'ArrowLeft' ? -1 : 1)
       player.pause()
+      if (selection || ui.region.style.display === 'block') clear()
       player.seekTo(Math.max(0, Math.min(durationInFrames - 1, player.getCurrentFrame() + step)))
     }
   }
@@ -512,7 +522,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
   const onState = () => {
     const isPlaying = playing()
     ui.hint.classList.toggle('on', !isPlaying)
-    if (isPlaying) { ui.hover.style.display = 'none'; if (selection) clear() }
+    if (isPlaying) { ui.hover.style.display = 'none'; if (selection || ui.region.style.display === 'block') clear() }
   }
 
   const onMessage = (e: MessageEvent) => {
@@ -520,6 +530,8 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     const cmd = e.data as LiveCommand
     if (!cmd || cmd.fm !== 'live') return
     if (cmd.type === 'clear-selection') clear(true)
+    else if (cmd.type === 'seek' && Math.round(cmd.frame) !== player.getCurrentFrame()
+      && (selection || ui.region.style.display === 'block')) clear()
     else if (cmd.type === 'select-level' && selection) {
       resetPreview()
       selection.level = Math.max(0, Math.min(cmd.level, selection.levels.length - 1))
@@ -552,7 +564,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
         }
         if (el) {
           const box = el.getBoundingClientRect()
-          void select(el, box.right, box.top, level)
+          void select(el, box.right, box.top, level, true)
           return
         }
         if (tries++ < 12) requestAnimationFrame(find)
@@ -567,7 +579,8 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
   document.addEventListener('click', onClick, true)
   document.addEventListener('pointerleave', onLeave)
   window.addEventListener('keydown', onKey)
-  window.addEventListener('message', onMessage)
+  // 在播放器处理 seek 前比较帧号，同帧同步不应清掉批注。
+  window.addEventListener('message', onMessage, true)
   player.addEventListener('play', onState)
   player.addEventListener('pause', onState)
   return () => {
@@ -577,7 +590,7 @@ export function installProbe({ player, fps, durationInFrames }: { player: Player
     document.removeEventListener('click', onClick, true)
     document.removeEventListener('pointerleave', onLeave)
     window.removeEventListener('keydown', onKey)
-    window.removeEventListener('message', onMessage)
+    window.removeEventListener('message', onMessage, true)
     player.removeEventListener('play', onState)
     player.removeEventListener('pause', onState)
     cancelAnimationFrame(raf)

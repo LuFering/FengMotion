@@ -78,6 +78,7 @@ export function toViewMessage(m: ContractMessage, sessionId?: string): ChatMessa
     id: m.id,
     role: m.role === 'user' ? 'user' : 'ai',
     text: m.text,
+    ...(m.mode === 'ask' ? { mode: m.mode } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(m.attachments?.length ? { attachments: m.attachments } : {}),
     ...(m.references?.length ? { references: m.references } : {}),
@@ -108,7 +109,7 @@ export function toViewMessage(m: ContractMessage, sessionId?: string): ChatMessa
   }
 }
 
-const DIAGNOSTIC_KINDS = new Set(['compaction', 'max-tokens', 'retry', 'interrupted'])
+const DIAGNOSTIC_KINDS = new Set(['compaction', 'max-tokens', 'retry', 'interrupted', 'selection', 'permission', 'session_reset'])
 
 function diagnosticsOf(m: ContractMessage): Pick<ChatMessage, 'diagnostics'> {
   const list = (m.diagnostics ?? []).filter((d) => d && DIAGNOSTIC_KINDS.has(d.kind))

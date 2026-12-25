@@ -22,6 +22,7 @@ import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { Input } from '@/shared/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
 import {
@@ -39,6 +40,9 @@ import {
   type ProjectsListState, type ProjectFilter, type ProjectSort, type ProjectView,
 } from './model/projectList'
 import { CreationGate } from './hooks/useProjects'
+import { ChronicleAmbientBackdrop } from './components/ChronicleAmbientBackdrop'
+import { WindowScenePicker } from './components/WindowScenePicker'
+import { loadScene, resolveScene, saveScene } from './model/windowScene'
 import './styles/projects-home.css'
 
 type Snapshot = ChronicleSnapshot & { error: string }
@@ -105,25 +109,6 @@ function ViewfinderPlate({ name, compact = false }: { name: string; compact?: bo
   )
 }
 
-/** 主题原生光学氛围背景（严格使用项目 token，零外来花色）。 */
-function ChronicleAmbientBackdrop() {
-  return (
-    <div className="pj-ambient" aria-hidden="true">
-      <div className="pj-ambient-wash" />
-      <div className="pj-ambient-dots" />
-      <svg className="pj-ambient-svg" viewBox="0 0 960 640" preserveAspectRatio="xMidYMin slice" fill="none">
-        <circle cx="780" cy="130" r="64" className="pj-ring-primary" />
-        <circle cx="780" cy="130" r="126" className="pj-ring-dashed" />
-        <circle cx="780" cy="130" r="208" className="pj-ring-soft" />
-        <circle cx="780" cy="130" r="304" className="pj-ring-soft" />
-        <path d="M780 54 V74 M780 186 V206 M704 130 H724 M836 130 H856" className="pj-ring-primary" />
-        <path d="M-20 432 C240 404, 580 454, 980 416" className="pj-ring-soft" />
-        <path d="M-20 458 C270 432, 600 476, 980 442" className="pj-ring-soft" />
-      </svg>
-    </div>
-  )
-}
-
 export function ProjectsHome({
   projects,
   loading,
@@ -176,7 +161,24 @@ export function ProjectsHome({
   const [purgeBusy, setPurgeBusy] = useState(false)
   const [purgeError, setPurgeError] = useState('')
   const [archivingId, setArchivingId] = useState<string | null>(null)
-  const [now] = useState(() => new Date())
+  const [now, setNow] = useState(() => new Date())
+  const [sceneChoice, setSceneChoice] = useState(loadScene)
+  const scene = resolveScene(sceneChoice, now)
+  const clockActive = !embedded && pageMode === 'chronicle' && projects.length > 0
+  useEffect(() => {
+    if (!clockActive) return
+    const syncLocalTime = () => setNow(new Date())
+    syncLocalTime()
+    const timer = window.setInterval(syncLocalTime, 60_000)
+    document.addEventListener('visibilitychange', syncLocalTime)
+    window.addEventListener('focus', syncLocalTime)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', syncLocalTime)
+      window.removeEventListener('focus', syncLocalTime)
+    }
+  }, [clockActive])
+
   const ids = JSON.stringify(projects.map((p) => p.id).sort())
 
   useEffect(() => {
@@ -583,7 +585,7 @@ export function ProjectsHome({
 
   return (
     <section ref={pageRef} className="pj-page" data-mode={isChronicle ? 'chronicle' : 'directory'} aria-label="我的创作项目">
-      {isChronicle && <ChronicleAmbientBackdrop />}
+      {isChronicle && <ChronicleAmbientBackdrop now={now} scene={scene} />}
 
       {loading && !projects.length ? (
         <div className="pj-chronicle">
@@ -616,19 +618,26 @@ export function ProjectsHome({
           {/* 1. 时序开场 */}
           <header className="pj-opening">
             <div className="pj-opening-bar">
-              <span className="pj-date-stamp">我的创作 · {buildDateStamp(now)}</span>
+              <div className="pj-opening-date">
+                <span className="pj-date-stamp">我的创作 · {buildDateStamp(now)}</span>
+                <WindowScenePicker scene={scene} choice={sceneChoice} onChange={choice => {
+                  setSceneChoice(choice)
+                  saveScene(choice)
+                }} />
+              </div>
               <div className="pj-opening-actions">
-                <Button
-                  className="pj-refresh"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={refresh}
-                  disabled={loading}
-                  aria-label="刷新项目"
-                  title="刷新项目"
-                >
-                  <UiIcon icon={SemIcons.refresh} size="sm" className={loading ? 'ico-spin' : undefined} />
-                </Button>
+                <HintTooltip label="刷新项目" side="bottom" sideOffset={8}>
+                  <Button
+                    className="pj-refresh"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={refresh}
+                    disabled={loading}
+                    aria-label="刷新项目"
+                  >
+                    <UiIcon icon={SemIcons.refresh} size="sm" className={loading ? 'ico-spin' : undefined} />
+                  </Button>
+                </HintTooltip>
                 <Button
                   variant="ghost"
                   size="sm"

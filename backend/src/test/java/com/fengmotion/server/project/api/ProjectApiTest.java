@@ -252,4 +252,62 @@ class ProjectApiTest {
 
         assertTrue(Files.isDirectory(projectPath));
     }
+
+    @Test
+    void updatesPictureSpecFieldsWithEtagAndValidatesRange() throws Exception {
+        Path path = tempDir.resolve("picture-spec");
+        String body = objectMapper.writeValueAsString(java.util.Map.of("name", "规格项目", "rootPath", path.toString()));
+        String created = mvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        var json = objectMapper.readTree(created);
+        String id = json.get("id").asText();
+        String etag = json.get("etag").asText();
+
+        String updated = mvc.perform(patch("/api/projects/{id}", id).header("If-Match", etag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"width\":1080,\"height\":1920,\"fps\":29.97,\"targetDurationMs\":20000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settings.width").value(1080))
+                .andExpect(jsonPath("$.settings.height").value(1920))
+                .andExpect(jsonPath("$.settings.fps").value(29.97))
+                .andExpect(jsonPath("$.settings.targetDurationMs").value(20000))
+                .andExpect(jsonPath("$.targetDurationMs").value(20000))
+                .andReturn().getResponse().getContentAsString();
+        String nextEtag = objectMapper.readTree(updated).get("etag").asText();
+
+        // 列表与详情均回显已保存的画面规格
+        mvc.perform(get("/api/projects").param("q", "规格项目"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].settings.width").value(1080))
+                .andExpect(jsonPath("$.items[0].settings.height").value(1920))
+                .andExpect(jsonPath("$.items[0].settings.fps").value(29.97))
+                .andExpect(jsonPath("$.items[0].settings.targetDurationMs").value(20000));
+
+        // 仅改名不应覆盖已保存的画面规格
+        String renamed = mvc.perform(patch("/api/projects/{id}", id).header("If-Match", nextEtag)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"规格项目2\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settings.width").value(1080))
+                .andExpect(jsonPath("$.settings.height").value(1920))
+                .andReturn().getResponse().getContentAsString();
+        String thirdEtag = objectMapper.readTree(renamed).get("etag").asText();
+
+        // 非法宽高与帧率被拒绝
+        mvc.perform(patch("/api/projects/{id}", id).header("If-Match", thirdEtag)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"width\":0}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch("/api/projects/{id}", id).header("If-Match", thirdEtag)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"fps\":300}"))
+                .andExpect(status().isBadRequest());
+
+        // 清空为 null 后回退默认 1920x1080@30fps
+        mvc.perform(patch("/api/projects/{id}", id).header("If-Match", thirdEtag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"width\":null,\"height\":null,\"fps\":null,\"targetDurationMs\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settings.width").value(1920))
+                .andExpect(jsonPath("$.settings.height").value(1080))
+                .andExpect(jsonPath("$.settings.fps").value(30.0))
+                .andExpect(jsonPath("$.settings.targetDurationMs").value(0));
+    }
 }

@@ -18,8 +18,8 @@ import { SourceSkillWorkflowEditor } from '@/features/workflow/components/Source
 import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProvider'
 import { SourceSkillHookProbe } from './source-skill-workflow.probe'
 
-type Status = 'pending' | 'running' | 'needs_input' | 'awaiting_confirmation' | 'completed' | 'failed' | 'cancelled' | 'stale'
-interface Step { id: string; title: string; instruction: string; sourceRef: string; checkpoint: boolean; outputs: string[]; status: Status; requestId: string | null; artifacts: { path: string; sha256: string; sizeBytes: number }[]; message: string | null }
+type Status = 'pending' | 'running' | 'needs_input' | 'completed' | 'failed' | 'cancelled' | 'stale'
+interface Step { id: string; title: string; instruction: string; sourceRef: string; outputs: string[]; status: Status; requestId: string | null; artifacts: { path: string; sha256: string; sizeBytes: number }[]; message: string | null }
 interface Ledger { projectId: string; workflowId: string; skillId: string; integrationRevision: number; revision: number; activeRequestId: string | null; steps: Step[]; canRender: boolean }
 interface Seed { steps?: Array<Partial<Step> & { id: string }>; canRender?: boolean; other?: Ledger; binding?: { available: boolean; unavailableReason?: string; integrationRevision?: number } }
 
@@ -30,7 +30,6 @@ interface Scenario {
   behavior: {
     dropRunReceipt?: number
     runDelayMs?: number
-    confirmDelayMs?: number
     getFailures?: number
     getStatus?: number
     holdNextRead?: boolean
@@ -49,7 +48,7 @@ function makeSteps(n: number, over: Array<Partial<Step> & { id: string }> = []):
     const id = `s${i + 1}`
     return {
       id, title: `第 ${i + 1} 步`, instruction: `做法 ${i + 1}`, sourceRef: `SKILL.md#L${i}`,
-      checkpoint: i === 1, outputs: [`产物 ${i + 1}`], status: 'pending' as Status,
+      outputs: [`产物 ${i + 1}`], status: 'pending' as Status,
       requestId: null, artifacts: [], message: null,
       ...(over.find((item) => item.id === id) ?? {}),
     }
@@ -154,19 +153,6 @@ function installFetch() {
       if (drop > 0) throw new TypeError('Failed to fetch') // 请求已到服务，回执丢了
       return json(next)
     }
-    if (path.endsWith('/skill-workflow/confirm')) {
-      const at = current()
-      if (behavior.confirmDelayMs) await sleep(behavior.confirmDelayMs)
-      if (body.expectedRevision !== at.revision) return json({ code: 'skill_workflow_revision_conflict', message: '冲突' }, 409)
-      const confirmed: Ledger = {
-        ...at,
-        revision: at.revision + 1,
-        activeRequestId: null,
-        steps: at.steps.map((s) => (s.id === body.stepId ? { ...s, status: 'completed' } : s)),
-      }
-      scenario.ledger = confirmed
-      return json(confirmed)
-    }
     if (path.includes('/creation-jobs/') && path.endsWith('/cancel')) {
       if (behavior.cancelReturns === 'error') return json({ code: 'internal_error', message: '取消失败' }, 500)
       const at = current()
@@ -175,7 +161,7 @@ function installFetch() {
     }
     if (/\/skills\/[^/]+\/integration\/revisions\/\d+$/.test(path)) {
       const at = current()
-      const steps = at.steps.map(({ id, title, instruction, sourceRef, checkpoint, outputs }) => ({ id, title, instruction, sourceRef, checkpoint, outputs }))
+      const steps = at.steps.map(({ id, title, instruction, sourceRef, outputs }) => ({ id, title, instruction, sourceRef, outputs }))
       return json({
         skillId: 'skill1', revision: at.integrationRevision, status: 'checked',
         source: { packageId: 'pkg', commitSha: 'abc', skillPath: 's.md', contentHash: 'h' },
@@ -233,7 +219,7 @@ export function App() {
         <SourceSkillHookProbe
           projectKey={projectId}
           workflowId="wf1"
-          rows={readTable().ledger.steps.map(({ id, title, instruction, sourceRef, checkpoint, outputs }) => ({ id, title, instruction, sourceRef, checkpoint, outputs }))}
+          rows={readTable().ledger.steps.map(({ id, title, instruction, sourceRef, outputs }) => ({ id, title, instruction, sourceRef, outputs }))}
         />
       </NavigationGuardProvider>
     </div>

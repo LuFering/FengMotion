@@ -34,6 +34,7 @@ export interface TargetSummaryPillProps {
   scope?: 'project' | 'scene' | 'selection'
   /** 目标引用（包含时间/区域） */
   targetSnapshot?: TargetSnapshot | null
+  renderNoteDetails?: (close: () => void) => React.ReactNode
   /** 时间段选区 */
   rangeSpan?: { start: number; end: number } | null
   /** 关联素材引用 */
@@ -77,6 +78,7 @@ export function TargetSummaryPill({
   versionUnconfirmed = false,
   scope = 'project',
   targetSnapshot,
+  renderNoteDetails,
   rangeSpan,
   references = [],
   onViewLead,
@@ -150,11 +152,20 @@ export function TargetSummaryPill({
   const effectiveConfirmed = targetSnapshot
     ? (targetSnapshot.versionConfirmed === true)
     : !versionUnconfirmed
+  const notes = targetSnapshot?.timelineNotes?.entries
+  const elements = targetSnapshot?.sourceNotes?.entries
+  const sourceBatch = elements && elements.length > 1 ? elements.map(s => ({ id: s.src, label: s.description })) : null
+  const batch = sourceBatch ?? (notes && notes.length > 1 ? notes : null)
+  const showNotes = (elements?.length || notes?.length) && renderNoteDetails
+  const hasRegions = notes?.some(entry => entry.capture?.kind === 'region')
   const effectiveRange = targetSnapshot?.rangeSpan ?? rangeSpan
+  const clip = effectiveRange && targetSnapshot?.references?.find(ref => ref.role === 'target' && ref.kind === 'preview')?.clipIdentity
+  const clipLabel = typeof clip?.clipName === 'string' ? clip.clipName.trim() : ''
+  const liveClip = clipLabel && typeof clip.visualId === 'string' && clip.visualId.startsWith('worktree:')
   const rangeLabel = effectiveRange ? formatTenthsRange(effectiveRange.start, effectiveRange.end) : null
   const effectiveScope = targetSnapshot?.scope ?? scope
   const hasBbox = Boolean(targetSnapshot?.bbox)
-  const frame = !effectiveRange && effectiveScope !== 'project'
+  const frame = !batch && !effectiveRange && effectiveScope !== 'project'
     ? targetSnapshot?.references?.find((ref) => ref.role === 'target' && ref.kind === 'preview' && Number.isFinite(ref.timeSeconds))
     : undefined
   const frameTime = frame ? formatTenths(frame.timeSeconds) : null
@@ -174,7 +185,9 @@ export function TargetSummaryPill({
   const isHistorical = canCompareWithProject && Number(effectiveVersion) < Number(stageLeadVersion)
 
   const parts: string[] = []
-  if (isHistorical) {
+  if (sourceBatch || liveClip || targetSnapshot?.liveRangeHash || notes?.some(entry => entry.capture?.source === 'live')) {
+    parts.push('工作稿')
+  } else if (isHistorical) {
     parts.push(`已过期历史 v${effectiveVersion}`)
   } else if (hasVersion) {
     /* 有版本但工程版本未确认：如实说「版本待确认」，不暗示它是最新或历史 */
@@ -198,7 +211,16 @@ export function TargetSummaryPill({
   /* 只提问时胶囊同样显示所引用的目标（发送时作为上下文带上），不再有「普通对话」空胶囊。 */
   if (plan.kind === 'blocked') {
     parts.push(planCopy.label)
+  } else if (batch) {
+    parts.push(`${batch.length} 处${sourceBatch ? '元素' : hasRegions ? '' : '轨道'}批注`)
+  } else if (targetSnapshot?.annotation) {
+    parts.push(targetSnapshot.annotation.label)
+    if (frameTime) parts.push(frameTime)
   } else if (effectiveRange) {
+    if (clipLabel) {
+      if (typeof clip.trackName === 'string' && clip.trackName !== clipLabel) parts.push(clip.trackName)
+      parts.push(clipLabel)
+    }
     parts.push(rangeLabel ?? '')
   } else if (effectiveScope === 'project') {
     parts.push(
@@ -214,7 +236,7 @@ export function TargetSummaryPill({
     parts.push(frameTime ?? '当前画面')
   }
 
-  if (hasBbox) {
+  if (hasBbox && !targetSnapshot?.annotation) {
     parts.push('画面区域')
   }
 
@@ -304,7 +326,7 @@ export function TargetSummaryPill({
           >
             {thumbnail && !isHistorical ? <img className="tp-frame-preview" src={thumbnail} alt="" />
               : <UiIcon icon={isHistorical ? SemIcons.warning : SemIcons.target} size="xs" className="tp-target-icon" />}
-            <span className="tp-target-text" title={effectiveRange ? `${summary}（${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}）` : summary}>
+            <span className="tp-target-text" title={batch ? batch.map((entry, i) => `[${i + 1}] ${entry.label}`).join('\n') : effectiveRange ? `${summary}（${fmtPrecise(effectiveRange.start)}–${fmtPrecise(effectiveRange.end)}）` : summary}>
               {summaryLead && <span className="tp-target-lead">{summaryLead}</span>}
               {rangeAt >= 0 && <span className="tp-target-range">{rangeLabel}</span>}
               {summaryTail && <span className="tp-target-lead">{summaryTail}</span>}
@@ -369,7 +391,7 @@ export function TargetSummaryPill({
             )}
             <div className="tp-row">
               <dt>{rangeRowLabel}</dt>
-              <dd className="num">{frame && onLocateFrame
+              <dd className="num" style={showNotes ? { flex: 1, minWidth: 0, maxHeight: '32vh', overflowY: 'auto' } : undefined}>{showNotes ? renderNoteDetails(() => setExpanded(false)) : batch ? batch.map((entry, i) => <div key={entry.id}>[{i + 1}] {entry.label}</div>) : frame && onLocateFrame
                 ? <Button type="button" size="sm" variant="ghost" className="tp-link" onClick={() => { onLocateFrame(frame.id); setExpanded(false) }}>
                     定位到 {rangeText}
                   </Button>

@@ -2,19 +2,16 @@ package com.fengmotion.server.creation.service;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.common.ApiException;
-import com.fengmotion.server.project.domain.Project;
 import com.fengmotion.server.project.domain.ProjectSceneVersion;
+import com.fengmotion.server.project.domain.Project;
 import com.fengmotion.server.project.service.ProjectOperationLock;
 import com.fengmotion.server.project.store.LocalStateStore;
 import com.fengmotion.server.project.store.ProjectRepository;
@@ -31,54 +28,6 @@ public class VersionReviewService {
     private final ProjectOperationLock operations;
     private final LocalStateStore documents;
     private final ObjectMapper json;
-
-    public synchronized Decision record(String projectId, long version, Request request) {
-        validate(request);
-        try (var activity = operations.participate(projectId)) {
-            Project project = project(projectId);
-            var saved = version(projectId, version);
-            String key = projectId + ":" + version;
-            var document = documents.find(NAMESPACE, key).orElse(null);
-            ObjectNode envelope = document == null ? json.createObjectNode() : envelope(document);
-            ArrayNode records = envelope.withArray("records");
-            for (var entry : records) {
-                if (request.requestId().equals(entry.path("request").path("requestId").asText())) {
-                    if (!request.equals(json.convertValue(entry.path("request"), Request.class))) throw conflict("review_idempotency_conflict", "该审阅请求ID已用于其他决定");
-                    return json.convertValue(entry.path("decision"), Decision.class);
-                }
-            }
-            long revision = document == null ? 0 : document.revision();
-            if (revision != request.expectedRevision()) throw conflict("review_conflict", "审阅记录已变化，请重新读取");
-            if (records.size() >= 500) throw conflict("review_limit", "该版本审阅历史已达500条，请保留历史并使用新版本继续");
-            operations.acquire(projectId);
-            try {
-            if (scenes.find(projectId).filter(current -> current.present()).map(current -> current.version()).orElse(0L) != version) throw conflict("scene_version_conflict", "只能对当前有效的已提交版本新增审阅决定，历史只读");
-            String actualHash = hash(project, saved);
-            if (!actualHash.equals(request.videoHash())) throw conflict("review_video_changed", "审阅的视频内容已变化，请重新观看");
-            if (request.decision().equals("approved")) {
-                var verification = documents.find("workbench-job", request.verificationRequestId())
-                        .filter(documented -> projectId.equals(documented.projectId()) && !documented.deleted())
-                        .orElseThrow(() -> conflict("review_verification_required", "技术核验结果不存在"));
-                var result = verification.data().path("result");
-                if (!"version_verify".equals(verification.data().path("request").path("kind").asText())
-                        || !"completed".equals(verification.data().path("state").asText()) || !result.isObject()
-                        || result.path("version").asLong() != version || !actualHash.equals(result.path("videoHash").asText())
-                        || !"technical-integrity-v1".equals(result.path("scope").asText()) || !"passed".equals(result.path("conclusion").asText())) {
-                    throw conflict("review_verification_required", "通过审阅前需要此版本、此视频摘要的已通过技术核验");
-                }
-            }
-            if (scenes.find(projectId).map(current -> current.version()).orElse(0L) != version) throw conflict("scene_version_conflict", "记录审阅期间版本已变化");
-            if (!actualHash.equals(hash(project, saved))) throw conflict("review_video_changed", "记录审阅期间视频已变化");
-            Decision decision = new Decision(UUID.randomUUID().toString(), projectId, version, request.requestId(), request.decision(),
-                    request.note(), actualHash, saved.film() == null ? null : saved.film().path("sourceHash").textValue(),
-                    request.verificationRequestId(), "local-review-api", Instant.now().toString());
-            records.addObject().set("request", json.valueToTree(request));
-            ((ObjectNode) records.get(records.size() - 1)).set("decision", json.valueToTree(decision));
-            documents.put(NAMESPACE, key, projectId, revision, envelope, false);
-            return decision;
-            } finally { operations.release(projectId); }
-        }
-    }
 
     public synchronized Status read(String projectId, long version) {
         try (var activity = operations.participate(projectId)) {

@@ -97,20 +97,25 @@ class SkillWorkflowApiIntegrationTest {
         assertEquals("idle",initialSummaries.path("items").get(0).path("overallStatus").asText());
         assertEquals(2,initialSummaries.path("items").get(0).path("stepsTotal").asInt());
         assertEquals(0,initialSummaries.path("items").get(0).path("completedCount").asInt());
-        assertEquals(1,initialSummaries.path("items").get(0).path("checkpointCount").asInt());
+        assertFalse(initialSummaries.path("items").get(0).has("checkpointCount"));
         assertFalse(Files.exists(root.resolve(".fengmotion/skill-workflow.json")),"summaries must remain read-only");
         var run=json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",initial.path("revision").asLong()).put("integrationRevision",checked.revision()).put("stepId","plan").put("instruction","做一个简单片头");
         mvc.perform(post(base+"/run").contentType("application/json").content(run.deepCopy().put("integrationRevision",checked.revision()+1).toString())).andExpect(status().isConflict());
         assertEquals(0,calls.get());
-        postOk(base+"/run",run);var waiting=awaitStatus(base,0,"awaiting_confirmation");assertEquals(1,calls.get());assertFalse(Files.exists(candidate.get()));
+        postOk(base+"/run",run);var waiting=awaitStatus(base,0,"completed");assertEquals(1,calls.get());assertFalse(Files.exists(candidate.get()));
         var waitingSummaries=read("/api/skill-workflows/summaries?projectIds="+pid);
-        assertEquals("awaiting_confirmation",waitingSummaries.path("items").get(0).path("overallStatus").asText());
-        assertEquals("plan",waitingSummaries.path("items").get(0).path("currentStepId").asText());
+        assertEquals("next",waitingSummaries.path("items").get(0).path("currentStepId").asText());
         postOk(base+"/run",run);assertEquals(1,calls.get(),"duplicate run must not start another model call");
         JsonNode artifact=waiting.path("steps").get(0).path("artifacts").get(0);assertNotNull(artifact);
         String text=mvc.perform(get(base+"/artifacts").param("stepId","plan").param("path",artifact.path("path").asText())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);assertEquals("FIRST-STEP-CONTENT",text);
-        var confirm=json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",waiting.path("revision").asLong()).put("integrationRevision",checked.revision()).put("stepId","plan");
-        var done=postOk(base+"/confirm",confirm);postOk(base+"/confirm",confirm);assertEquals(1,calls.get(),"confirm does not call a model");
+        var done=waiting;
+        assertFalse(done.path("steps").get(0).has("checkpoint"));
+        assertEquals("pending",done.path("steps").get(1).path("status").asText());
+        for (String route : java.util.List.of("/confirm", "/activate")) {
+            mvc.perform(post(base+route).contentType("application/json").content("{}")).andExpect(status().isNotFound());
+        }
+        mvc.perform(get(base+"/candidate")).andExpect(status().isNotFound());
+        assertEquals(1,calls.get());
         var next=run.deepCopy().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",done.path("revision").asLong()).put("stepId","next").put("instruction","继续下一步");
         postOk(base+"/run",next);var finished=awaitStatus(base,1,"completed");assertEquals(2,calls.get());assertEquals("completed",finished.path("steps").get(0).path("status").asText());
         assertFalse(finished.path("canRender").asBoolean(),"missing film.config.json must keep canRender=false");
@@ -123,7 +128,6 @@ class SkillWorkflowApiIntegrationTest {
         assertFalse(Files.exists(root.resolve("renders")),"steps must not create a rendered version");
         Path archived=root.resolve(artifact.path("path").asText());Files.writeString(archived,"CHANGED");
         var invalidated=read(base);assertEquals("needs_input",invalidated.path("steps").get(0).path("status").asText());assertEquals("stale",invalidated.path("steps").get(1).path("status").asText());
-        mvc.perform(post(base+"/confirm").contentType("application/json").content(confirm.toString())).andExpect(status().isConflict());
         String unchangedSource=Files.readString(root.resolve("src/index.tsx"));
         doAnswer(invocation->{
             Path workspace=invocation.getArgument(0);Files.writeString(workspace.resolve("src/index.tsx"),"export const Main=()=> 'not allowed in planning';");

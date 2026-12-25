@@ -40,7 +40,35 @@ test('corrections.md：按 requestId 取用户原话，包装提示里的第一�
   assert.equal(out[1].text, '这一段里的文字改成深青色。')
 })
 
-test('记录：创作任务 + 出片任务合并、按时间倒序，出片的挂版本与审阅状态', () => {
+test('corrections.md：支持多行用户原话，并在下一元数据标记处截断', () => {
+  const multi = `# 用户纠正（追加）
+
+## 2026-11-26T15:00:00+08:00
+
+<!-- fengmotion-request:req-m1:aaa -->
+- 用户原话：请做两处修改：
+- 片头标题加大一号
+- 结尾保持淡出 1 秒
+- 影响范围：片头与片尾
+- 是否已落实到 decisions：是
+
+## 2026-11-26T15:05:00+08:00
+
+<!-- fengmotion-request:req-m2:bbb -->
+- 用户原话：修改时间段：第 1.000 秒 至 第 3.000 秒。
+
+用户原话：第一行：字色改深蓝
+第二行：入场放慢 20%
+`
+  const out = rec.parseCorrections(multi)
+  assert.equal(out.length, 2)
+  assert.equal(out[0].requestId, 'req-m1')
+  assert.equal(out[0].text, '请做两处修改：\n- 片头标题加大一号\n- 结尾保持淡出 1 秒')
+  assert.equal(out[1].requestId, 'req-m2')
+  assert.equal(out[1].text, '第一行：字色改深蓝\n第二行：入场放慢 20%')
+})
+
+test('记录：创作任务 + 出片任务合并、按时间倒序，只陈述状态与产出版本', () => {
   const creation = [
     { requestId: 'req-b', state: 'rendered', result: { version: 2, reply: '已加旋转' }, createdAt: '2026-11-26T05:55:00Z' },
     { requestId: 'req-c', state: 'edited', result: { version: null }, createdAt: '2026-11-26T06:01:00Z' },
@@ -48,15 +76,16 @@ test('记录：创作任务 + 出片任务合并、按时间倒序，出片的�
     { requestId: 'req-s', state: 'cancelled', error: '制作已取消，已写入的工程更改仍保留', result: null, createdAt: '2026-11-26T04:00:00Z' },
   ]
   const renders = [{ requestId: 'r1', state: 'rendered', result: { version: 3 }, createdAt: '2026-11-26T06:14:00Z' }]
-  assert.deepEqual(rec.producedVersions(creation, renders), [2, 3])
-  const items = rec.buildRecords(creation, renders, rec.parseCorrections(MD), [{ version: 2, state: 'approved' }, { version: 3, state: 'unreviewed' }])
+  const items = rec.buildRecords(creation, renders, rec.parseCorrections(MD))
   assert.deepEqual(items.map((i) => i.id), ['render:r1', 'creation:req-c', 'creation:req-b', 'creation:req-x', 'creation:req-s'])
   assert.equal(items[0].title, '出片')
-  assert.equal(items[0].review, '未审阅')
+  assert.equal(items[0].version, 3)
+  assert.equal(items[0].durationMs, null, '创作任务后端没有结束时间，不编造耗时')
+  assert.equal(items[0].review, undefined, '记录页不再挂审阅状态')
   assert.equal(items[1].title, '这一段里的文字改成深青色。')
   assert.equal(items[1].version, null)
   assert.equal(items[2].status.label, '已出片')
-  assert.equal(items[2].review, '已通过')
+  assert.equal(items[2].version, 2)
   assert.equal(items[3].title, '一轮修改')
   assert.equal(items[3].detail, 'Agent 超时')
   assert.equal(items[4].detail, null, '已停止不挂「已写入的工程更改仍保留」')

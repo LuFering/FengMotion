@@ -1,6 +1,6 @@
 import { errorMessage } from '@/shared/lib/errorMessage'
 import type * as React from 'react'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useLayoutEffect, useEffectEvent, useState } from 'react'
 import { loadEngine, writeComposerText, isProgrammaticWrite } from '@/features/chat/components/leibox/leiboxEngine'
 import { composerThemeCss, PILL_CSS } from '@/features/chat/components/leibox/leiboxStyles'
 import { createImeTracker } from '@/features/chat/model/imeEnter'
@@ -40,7 +40,8 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
   const [failure, setFailure] = useState<{ tick: number; message: string } | null>(null)
   // 清理时回调取最新版本，文本取本次挂载的 textarea，避免重挂载丢草稿。
   const flushText = useEffectEvent((value: string) => flushRef.current?.(value))
-  useEffect(() => {
+  // Suspense 隐藏面板时会暂时解绑 host ref。与布局同步清理和重挂，避免引擎恰在此时加载完后留下空输入框。
+  useLayoutEffect(() => {
     let disposed = false
     let failed = false
     let switchTimer: number | undefined
@@ -93,10 +94,10 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
     }
 
     void loadEngine().then(() => {
-      if (disposed || !hostRef.current) return
+      if (disposed || hostRef.current !== host) return
       const factory = window.__LeiBoxComposer
       if (!factory) { fail('输入框组件未就绪。'); return }
-      instanceRef.current = factory.mount(hostRef.current, {
+      instanceRef.current = factory.mount(host, {
         /* 官方胶囊的模型清单直接读这里（bridge.api.getSettings 的 available_models），
            所以传真实目录它显示的就是真模型，不用另做一套控件。 */
         models: (modelsRef.current ?? []).map((m) => m.id),
@@ -193,6 +194,7 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
             switchTimer = window.setTimeout(() => { delete composer.dataset.themeSwitching }, 320)
           }
           composer.dataset.theme = theme
+          surface.dataset.theme = theme
           surface.toggleAttribute('data-fm-reduce-motion', document.documentElement.dataset.motion === 'reduce')
           composer.classList.toggle('dark', theme === 'dark')
           const vars = theme === 'dark'
@@ -211,6 +213,9 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
             composer.style.setProperty(name, value)
           }
         }
+        /* 初次挂载即冻结一切过渡：第三方官方表面默认带 bg-elevated-bg（白底）+ transition-all，
+           若未在注入主题样式前关闭过渡，抽屉展开或重挂载时会在深色/纸感下肉眼可见地从白底闪暗。 */
+        composer.dataset.themeSwitching = '1'
         syncTheme()
         themeObserver = new MutationObserver(syncTheme)
         themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-motion'] })
@@ -344,6 +349,13 @@ export function useLeiBoxMount({ canStopRef, draftChangeRef, draftRef, flushRef,
           textarea.removeEventListener('input', handleInput)
           textarea.removeEventListener('blur', handleBlur)
         }
+
+        // 强制在 visibility:hidden 且 themeSwitching=1 期间完成首帧样式提交，彻底阻断浅→深过渡闪烁。
+        void composer.offsetHeight
+        window.clearTimeout(switchTimer)
+        switchTimer = window.setTimeout(() => {
+          if (!disposed) delete composer.dataset.themeSwitching
+        }, 60)
 
         return true
       }

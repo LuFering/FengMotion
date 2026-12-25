@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button } from '@/shared/ui/button'
 import { TopBarIconButton } from '@/features/workbench/components/topbar/TopBarIconButton'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuCheckboxItem } from '@/shared/ui/dropdown-menu'
@@ -10,8 +11,9 @@ export interface TopBarToolsProps {
   aiModifyTargetCapability: CapabilityResult | undefined
   onReferenceFrame: () => void
   capturing: boolean
-  onRegionHint: () => void
-  onSaveFrame: () => void
+  onSaveFrame: () => void | Promise<void>
+  /** 实时模式下保存当前帧的可选回调（如调用 live.capture(live.frame) 并下载 PNG） */
+  onSaveLiveFrame?: () => void | Promise<void>
   liveFrame: boolean
   onToggleOverlayGuide: (key: keyof OverlayGuidesState) => void
   onToggleImmersive: () => void
@@ -23,12 +25,32 @@ export interface TopBarToolsProps {
 }
 
 /** 画面工具只在打开面板时挂载。 */
-export function TopBarTools({ aiModifyTargetCapability, onReferenceFrame, capturing, onRegionHint, onSaveFrame, liveFrame, onToggleOverlayGuide, onToggleImmersive, overlayGuides, immersive, hasTransport, previewReady, children }: TopBarToolsProps) {
+export function TopBarTools({ aiModifyTargetCapability, onReferenceFrame, capturing, onSaveFrame, onSaveLiveFrame, liveFrame, onToggleOverlayGuide, onToggleImmersive, overlayGuides, immersive, hasTransport, previewReady, children }: TopBarToolsProps) {
   const [guidesMenuOpen, setGuidesMenuOpen] = useState(false)
+  const [savingLiveFrame, setSavingLiveFrame] = useState(false)
+  const mountedRef = useRef(true)
+  useEffect(() => () => { mountedRef.current = false }, [])
+
   const isGuidesActive = overlayGuides.safeArea || overlayGuides.thirds || overlayGuides.mediaFacts
   const saveFrame = liveFrame
-    ? { disabled: true, reason: '实时画面由工程渲染，切到成片后才能截帧' }
+    ? onSaveLiveFrame
+      ? {
+          disabled: !previewReady || savingLiveFrame || capturing,
+          reason: savingLiveFrame || capturing ? '正在截取当前帧…' : '画面还在加载',
+        }
+      : { disabled: true, reason: '实时画面由工程渲染，切到成片后才能截帧' }
     : { disabled: !previewReady, reason: '画面还在加载' }
+  const handleSaveFrame = () => {
+    if (liveFrame) {
+      if (!onSaveLiveFrame || savingLiveFrame) return
+      setSavingLiveFrame(true)
+      Promise.resolve(onSaveLiveFrame()).finally(() => {
+        if (mountedRef.current) setSavingLiveFrame(false)
+      })
+      return
+    }
+    onSaveFrame()
+  }
   const targetBlocked = Boolean(aiModifyTargetCapability && !aiModifyTargetCapability.allowed)
   const targetReason = targetBlocked ? aiModifyTargetCapability?.reason || '当前画面不能作为修改目标' : '画面还在加载'
   const canTarget = previewReady && !targetBlocked && !capturing
@@ -46,23 +68,13 @@ export function TopBarTools({ aiModifyTargetCapability, onReferenceFrame, captur
           suppressTooltip={guidesMenuOpen}
         />
         <TopBarIconButton
-          icon={<UiIcon icon={SemIcons.regionPick} size="md" />}
-          label="框选区域"
-          text="框选区域"
-          tooltip="框选区域：在画面上拖出一块，作为本轮修改目标"
-          disabled={!canTarget}
-          disabledReason={targetReason}
-          onClick={onRegionHint}
-          suppressTooltip={guidesMenuOpen}
-        />
-        <TopBarIconButton
           icon={<UiIcon icon={SemIcons.camera} size="md" />}
           label="保存当前帧 (PNG)"
-          text="保存当前帧"
-          tooltip="截帧：把当前帧存成 PNG 图片"
+          text={savingLiveFrame ? '保存中' : '保存当前帧'}
+          tooltip={savingLiveFrame ? '正在保存当前帧…' : '截帧：把当前帧存成 PNG 图片'}
           disabled={saveFrame.disabled}
           disabledReason={saveFrame.reason}
-          onClick={onSaveFrame}
+          onClick={handleSaveFrame}
           suppressTooltip={guidesMenuOpen}
         />
       </div>
@@ -72,15 +84,17 @@ export function TopBarTools({ aiModifyTargetCapability, onReferenceFrame, captur
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
-                <button
+                <Button
                   type="button"
-                  className={`wb-topbar-icon-btn wb-topbar-guides-btn ${isGuidesActive ? 'wb-topbar-icon-btn-active' : ''}`}
+                  variant="ghost"
+                  size="icon-sm"
+                  className={`wb-topbar-icon-btn wb-topbar-guides-btn ${isGuidesActive ? 'wb-topbar-icon-btn-active' : ''}`.trim()}
                   disabled={!previewReady}
                   aria-label="辅助线（三分线、安全区、规格）"
                 >
                   <UiIcon icon={SemIcons.thirdsGuides} size="md" />
                   {isGuidesActive && <span className="wb-topbar-active-dot" aria-hidden="true" />}
-                </button>
+                </Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>
             {!guidesMenuOpen && (

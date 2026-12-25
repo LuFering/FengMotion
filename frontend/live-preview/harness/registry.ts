@@ -75,6 +75,8 @@ export interface SequenceEntry {
   displayName?: string
   type: string
   from: number
+  trimBefore?: number | null
+  fmDeclaredDuration?: number | null
   duration: number
   refForOutline?: { current: HTMLElement | null } | null
   showInTimeline?: boolean
@@ -109,14 +111,35 @@ const names = new Map<string, string>()
 export function setDisplayName(id: string, name: string) { names.set(id, name) }
 export function displayNameOf(id: string) { return names.get(id) }
 
-/** 片段的绝对起点：Remotion 登记的 from 相对父片段，要沿父链累加 */
-export function absoluteFrom(seq: SequenceEntry): number {
-  let from = seq.from
-  let parent = seq.parent ? sequences.get(seq.parent) : undefined
-  let guard = 0
-  while (parent && guard++ < 50) {
-    from += parent.from
-    parent = parent.parent ? sequences.get(parent.parent) : undefined
+export function declaredDuration(row: SequenceEntry) {
+  return row.fmDeclaredDuration === null ? Infinity : row.fmDeclaredDuration ?? row.duration
+}
+
+/** 先按父级时钟定位，再与所有祖先的显示窗口求交。布局容器只参与计时。 */
+export function timelinePlacement(seq: SequenceEntry) {
+  const chain: SequenceEntry[] = []
+  const seen = new Set<string>()
+  let current: SequenceEntry | undefined = seq
+  while (current) {
+    if (seen.has(current.id)) return null
+    seen.add(current.id)
+    chain.push(current)
+    if (!current.parent) break
+    current = sequences.get(current.parent)
+    // 挂载期间父级可能还未登记，下一轮再发送，避免先把相对时间当成绝对时间。
+    if (!current) return null
   }
-  return from
+  let offset = 0
+  let start = 0
+  let end = Infinity
+  let parent: string | null = null
+  for (const row of chain.reverse()) {
+    const from = offset + row.from
+    start = Math.max(start, from)
+    end = Math.min(end, from + declaredDuration(row))
+    offset = from - (row.trimBefore ?? 0)
+    if (row !== seq && isTimelineSequence(row)) parent = row.id
+  }
+  if (!Number.isFinite(end) || !(end > start)) return null
+  return {parent, from: start, duration: end - start}
 }

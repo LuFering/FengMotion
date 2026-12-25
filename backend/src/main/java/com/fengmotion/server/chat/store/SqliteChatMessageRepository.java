@@ -92,6 +92,11 @@ public class SqliteChatMessageRepository implements ChatMessageRepository {
     }
 
     @Override
+    public boolean updateDiagnostics(String id, JsonNode diagnostics) {
+        return mapper.updateDiagnostics(id, toJson(diagnostics)) > 0;
+    }
+
+    @Override
     public boolean updateUsage(String id, JsonNode usage) {
         return mapper.updateUsage(id, toJson(usage)) > 0;
     }

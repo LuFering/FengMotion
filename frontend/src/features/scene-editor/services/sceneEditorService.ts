@@ -1,15 +1,32 @@
+import { isSafeRelativeSceneFile } from '../model/sceneFile'
 import { getFileURL, importFiles } from '@/features/assets/services/assetApiService'
 import type { EditorManifest, SceneDocument } from '@/features/scene-editor/model/types'
 import { validateDocument, documentFromSource } from '@/features/scene-editor/model/document'
 /* 文档存储本身没有重依赖，放在 documentStore 里，好让工作台的判定逻辑
    能在纯 Node 环境下被测试；这里只是转出，调用方不用改 import 路径。 */
 export { readDocuments, readDocumentsVersion, saveDocument } from './documentStore'
+function manifestBase(projectId: string) {
+  if (!projectId || !isSafeRelativeSceneFile(projectId) || projectId === '.' || projectId.includes('/')) {
+    throw new Error('源工程项目标识无效。')
+  }
+  return `editor-sources/${encodeURIComponent(projectId)}/`
+}
+
 export async function loadManifest(projectId: string): Promise<EditorManifest> {
-  if (!projectId) return { projectId, scenes: [], assets: [] }
-  const response = await fetch(`./editor-sources/${encodeURIComponent(projectId)}/manifest.json`)
-  if (response.status === 404) return { projectId, scenes: [], assets: [] }
+  const empty = { projectId, scenes: [], assets: [] }
+  if (!projectId) return empty
+  const base = manifestBase(projectId)
+  const response = await fetch(`./${base}manifest.json`)
+  if (response.status === 404) return empty
   if (!response.ok) throw new Error('源工程清单加载失败。')
-  return response.json()
+  // 无静态清单时，开发服务器可能以 200 返回应用入口 HTML。
+  const manifest: EditorManifest | null = await response.json().catch(() => null)
+  if (!manifest) return empty
+  if (manifest.projectId !== projectId || !Array.isArray(manifest.scenes) || !Array.isArray(manifest.assets)
+    || !manifest.scenes.every(s => s?.engine === 'html-gsap' && typeof s.sourceHash === 'string' && s.sourceHash
+      && isSafeRelativeSceneFile(s.file) && s.file.startsWith(base))
+    || !manifest.assets.every(isSafeRelativeSceneFile)) throw new Error('源工程清单与当前项目不匹配。')
+  return manifest
 }
 export async function resolveDocument(doc: SceneDocument): Promise<SceneDocument> {
   const result = structuredClone(doc)
@@ -129,10 +146,12 @@ export async function exportProject(doc: SceneDocument, manifest: EditorManifest
   const { zipSync, strToU8 } = await import('fflate')
   const media: Record<string, string> = {}
   const files: Record<string, Uint8Array> = { 'scene.json': strToU8(JSON.stringify(doc, null, 2)) }
-  if (doc.engine === 'html-gsap' && doc.source) {
-    /* structuredClone 之后 TS 会丢掉上一行对 doc.source 的非空收窄，先把文件名存下来 */
-    const sourceFile = doc.source.file
-    doc = structuredClone(doc)
+  if (doc.engine === 'html-gsap') {
+    const base = manifestBase(doc.projectId)
+    if (manifest.projectId !== doc.projectId) throw Error('源工程清单与当前项目不匹配。')
+    doc = validateKnownDocument(doc, doc.projectId, manifest)
+    const sourceFile = doc.source?.file
+    if (!sourceFile?.startsWith(base) || !isSafeRelativeSceneFile(sourceFile)) throw Error('源工程文件路径无效。')
     const resolved = await resolveDocument(doc)
     for (const [id, patch] of Object.entries(resolved.patches))
       if (patch.assetId && patch.src) {
@@ -152,11 +171,15 @@ export async function exportProject(doc: SceneDocument, manifest: EditorManifest
     })
     files['scenes/scene.html'] = strToU8(html)
     for (const asset of manifest.assets) {
-      const response = await fetch(`./editor-sources/token/${asset}`)
+      if (!isSafeRelativeSceneFile(asset)) throw Error('工程依赖路径无效。')
+      const response = await fetch(`./${base}${asset}`)
       if (!response.ok) throw Error(`工程依赖不可用：${asset}`)
       files[asset] = new Uint8Array(await response.arrayBuffer())
     }
-    const bridge = await fetch('./editor-engine/html-bridge.js').then((r) => r.text())
+    const bridge = await fetch('./editor-engine/html-bridge.js').then((r) => {
+      if (!r.ok) throw Error('编辑器桥接脚本不可用')
+      return r.text()
+    })
     files['bridge.js'] = strToU8(bridge)
     const json = JSON.stringify(doc).replace(/</g, '\\u003c')
     files['index.html'] = strToU8(

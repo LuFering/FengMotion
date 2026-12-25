@@ -6,9 +6,17 @@
 
 ## 1. 系统定位
 
+- 2026-12-26 工作台 Codex 改稿支持按需委托。调用链为 `SourceDraftService → CreateAgentRunner → NativeHarnesses → CodexTurnTools → BotTurn`。一个父作业占用一个项目制作名额。内置字幕字数核查只接收正文与字数限制，交付 JSON 报告。首阶段的任务和键在回合内有效，报告与父回合工具记录保留。见[派遣核验](docs/audits/2026-12-26-Bot派遣核验.md)。
+
+- 2026-12-25 精确元素组由 `ProjectWorktreeService.State.sourceTargetBatch` 声明能力，经 `CreationJobs` 和 `ProjectCreationService` 复核后进入 `SourceTargetService`。一个作业内按原始顺序传递要求，按文件及源码顺序验证修改，整批写回。
+
+- 2026-12-25 多区域与轨道批注复用创作作业。范围明细通过 `scope.items` 传入，参考图只在顶层 `previewImage` 中出现。成片区域按版本规格校验，实时区域按工作稿指纹与预览报告的时长校验。
+
+- 2026-12-25 多条轨道批注走现有创作作业入口。`CreateRequest.validateOutputMode` 检查字段组合，`CreationScope` 校验范围并生成逐项说明，`ProjectCreationService.validateDraftRequest` 核对版本、工作稿指纹和每个成片片段清单。结果仍通过 `scope` 回显。
+
 后端是 **Java 21 / Spring Boot 3.3.5 模块化单体**。一个 Java 服务对桌面提供 HTTP / SSE，管理 SQLite、项目文件和外部子进程。当前 Maven 版本为 0.1.2，主要依赖为 MyBatis-Plus 3.5.18、SQLite JDBC 3.45.1.0、Jackson 和 Lombok，见 [pom.xml](pom.xml)。
 
-体系基线盘点：18 个一级包、284 个生产 Java 文件（含 package-info）、36 个 REST Controller、114 个方法级路由声明、25 张由源码创建的表、108 个 Java 测试类。以上数量是早前体系基线快照，不含后续镜头候选稿和实时预览增量。
+体系基线盘点：18 个一级包、284 个生产 Java 文件（含 package-info）、36 个 REST Controller、114 个方法级路由声明、25 张由源码创建的表、108 个 Java 测试类。以上数量是早前体系基线快照，不含后续实时预览增量。
 
 实时预览增量：`render.api.LivePreviewController` 提供 `POST/GET/DELETE /api/projects/{id}/live-preview`；`LivePreviewService → LivePreviewLauncher → LivePreviewProcess` 管理当前工作稿预览 Node 进程。每项目复用一份请求、最多三份就绪预览，切换时允许单个临时启动进程，就绪后再淘汰旧预览。前端通过 POST 续期，闲置回收与后端退出会清理进程树；不访问场景版本仓储、不写源码。详情见 [实时预览契约](../frontend/docs/contracts/live-preview.md)。
 
@@ -25,7 +33,7 @@ flowchart LR
     Task --> Harness
     Creation --> Render[render 视频渲染]
     Task --> Render
-    Harness --> Engines[DSH / Codex / Claude Code]
+    Harness --> Engines[DSH / Codex / Claude Code / OpenCode / Antigravity]
     Render --> Remotion[Node / Remotion / Chromium]
     API --> Stores[仓储与本地文档]
     Stores --> SQLite[(SQLite)]
@@ -56,7 +64,7 @@ flowchart LR
 | `render` | Remotion 子进程、超时、轨道保存和视频规格探测 | `ProjectFilmRenderer`、`RemotionRenderer`、`VideoTimeline`、`VideoTimelineProbe` | 渲染完成不自动等于工程版本提交 |
 | `artifact` | 项目文件列表、上传、内容读取 | `ArtifactController` | 产物列表扫描文件系统，没有独立视频产物表 |
 | `chat` | 会话/消息、幂等、回复流、停止、回复保存 | `ChatMessageService`、`ChatTurns`、`ChatStreamService`、`CreationSessionBridge` | 消息数据库与 SSE 内存帧不同 |
-| `harness` | 引擎探测、模型目录、协议、独立文本模型调用 | `HarnessService`、`DshSdkSession`、`NativeHarnesses`、`DshDirectTextModel` | DSH SDK 与原生 Codex/Claude 协议不同 |
+| `harness` | 引擎探测、模型目录、协议、独立文本模型调用 | `HarnessService`、`DshSdkSession`、`NativeHarnesses`、`DshDirectTextModel` | `HarnessEngine` 登记五个引擎。OpenCode 与 AGY 经 `AcpHarnesses → AcpSession`，Codex、Claude 保留各自协议 |
 | `task` | 场景 JSON 渲染/修改、事件、取消和恢复 | `TaskRequestGuard`、`TaskService`、`RenderTaskRunner`、`ModifyTaskRunner`、`TaskRecovery` | 只支持已实现的 kind/scope |
 | `asset` | 素材导入、哈希去重、分片上传、文件夹、引用保护、缩略图 | `AssetService`、`AssetImportService`、`AssetStorage`、`UploadSessionService` | 素材副本不同于项目产物 |
 | `reference` | 参考片、人工切段、观察/推断、集合、偏好 | `ReferenceVideoService`、`ReferenceCollectionService` | 自动分析接口明确返回不可用 |
@@ -131,7 +139,7 @@ sequenceDiagram
 
 后端不通用执行前端节点图。图编排见 [workflowExecution.ts](../frontend/src/features/workflow/services/workflowExecution.ts)，图/版本/运行记录由本地文档服务保存，制作节点调用上述入口。
 
-### 3.3 场景任务与同步场景渲染
+### 3.3 场景任务
 
 `POST /projects/{projectId}/tasks → TaskRequestGuard → TaskService → RenderTaskRunner / ModifyTaskRunner`。
 
@@ -140,8 +148,6 @@ sequenceDiagram
 - 当前只支持 render / modify；修改范围 project / scene 已实现，selection 显式拒绝，不静默改成全片。
 - 修改冲突保留并登记视频及轨道，但不成为当前版本；取消路径清理已渲染却不再需要的产物。
 - 任务/事件成对持久化，事件 SSE 按数据库 seq 补发；`TaskRecovery` 收尾能确认 owner 已退出的遗留任务，不自动重执行。
-
-`POST /projects/{projectId}/renders` 另有同步场景渲染入口，直接返回 artifact，不写场景版本，也不是云渲染作业。前端规划契约中的 202 + RenderJob 不能直接套用。
 
 ### 3.4 轨道与历史恢复
 
@@ -178,17 +184,13 @@ sequenceDiagram
 
 确认出片通过 `POST /render-jobs` 受理，要求 `requestId`、`baseVersion` 和 `sourceHash`。后台冻结和复核快照，渲染期间后续修改继续留在工作稿。成片与轨道条件提交为新版本；请求重试、取消和服务重启的语义见 [workbench-source.md](../frontend/docs/contracts/workbench-source.md)。
 
-2026-11-23 续轮统一工作稿、旧制作、镜头首次制作及项目聊天的候选副本写回；精准JSX和旧文字接口也使用带恢复日志的写回。新增 `/source/frame`、`/source/recovery`、`/workbench-jobs` 和版本只读实时预览，详见 [源码工具契约](../frontend/docs/contracts/backend-source-tools.md)。轨道恢复、候选预览/提交可后台执行；已有产物和版本凭据用于重启回执恢复。普通与镜头装配工程均可实时预览，装配入口由共享脚本在内存生成。
+2026-11-23 续轮统一工作稿、旧制作、镜头首次制作及项目聊天的候选副本写回；精准JSX和旧文字接口也使用带恢复日志的写回。新增 `/source/frame`、`/source/recovery` 和版本只读实时预览，详见 [源码工具契约](../frontend/docs/contracts/backend-source-tools.md)。普通与镜头装配工程均可实时预览，装配入口由共享脚本在内存生成。
 
 ### 3.8 当前内容与封面
 
-`ProjectContentService`（creation）把当前版本对应的已验证视频轨道转成毫秒制Timeline及视觉场景条目；`/timeline`不带path走当前内容，带path保留原轨道接口。读取不自动恢复清单或渲染，审核未聚合时不标done。`ProjectPosterController`迁至render.api，HTTP路径不变；按视频SHA-256缓存、临时抽帧发布、ETag重验证及项目活动准入保护。项目列表/详情的时长与画布独立从数据库当前版本批量读取，不扫描全片。
+`ProjectContentService`（creation）把当前版本对应的已验证视频轨道转成毫秒制Timeline；`/timeline`不带path走当前内容，带path保留原轨道接口。读取不自动恢复清单或渲染。`ProjectPosterController`迁至render.api，HTTP路径不变；按视频SHA-256缓存、临时抽帧发布、ETag重验证及项目活动准入保护。项目列表/详情的时长与画布独立从数据库当前版本批量读取，不扫描全片。
 
-`StoryboardService`（workflow）读取根目录storyboard.json或现有shot-plan.json的实际规划文本，保留来源与文件哈希。不存在返回空、损坏返回明确错误；不从成片猜旁白、不把Markdown模板当用户规划。
-
-`VersionVerificationService`通过workbench-jobs的version_verify运行：视频摘要、媒体规格、轨道绑定和快照入口核对，报告绑定版本/视频哈希并持久化到作业；completed不等于passed，visualReview固定not_run，不替代内容审片或交付验收。
-
-`VersionReviewService`保存版本级本地审阅历史（内部version-review命名空间），新增决定只针对当前版本，批准需匹配技术核验；视频变更stale，新版不继承。接口不验证调用者是真人，recordedVia明确为local-review-api，尚非有身份保证的正式验收。
+`VersionReviewService`只读查询版本级本地审阅历史（内部`version-review`命名空间，经`GET /projects/{projectId}/scene/versions/{version}/reviews`）；无记录返回`unreviewed`，视频变更返回`stale`，新版不继承。
 
 ## 4. 当前接口索引
 
@@ -197,7 +199,7 @@ sequenceDiagram
 | 路由族 | 方法 / 动作 | 源码 |
 |---|---|---|
 | `/health`、`/capabilities` | GET | [system/api](src/main/java/com/fengmotion/server/system/api) |
-| `/harnesses`、`/{harnessId}/models` | GET；列表可 refresh | [harness/api](src/main/java/com/fengmotion/server/harness/api) |
+| `/harnesses`、`/{harnessId}/models`、`/{harnessId}/options` | 列表和目录 GET，支持单项重测，ACP 模型参数用 POST | [harness/api](src/main/java/com/fengmotion/server/harness/api) |
 | `/projects`、`/{id}` | POST / GET / PATCH / DELETE；删除含归档与 purge | [ProjectController](src/main/java/com/fengmotion/server/project/api/ProjectController.java) |
 | `/projects/{projectId}/scene`、`/scene/versions` | GET 当前/历史；GET `/versions/{version}`；POST `/versions/{version}/restore` | [project/api](src/main/java/com/fengmotion/server/project/api) |
 | `/projects/{projectId}/scene/versions/{version}/edit-metadata` | GET 版本绑定的元素声明或仅可预览原因 | [SceneVersionController](src/main/java/com/fengmotion/server/project/api/SceneVersionController.java) |
@@ -208,12 +210,11 @@ sequenceDiagram
 | `/chat-sessions/{sessionId}` | GET / DELETE；POST `/stop`；GET / POST `/messages`；GET `/stream` | [chat/api](src/main/java/com/fengmotion/server/chat/api) |
 | `/projects/{projectId}/workflow` | GET；POST `/init`、`/corrections` | [WorkflowProjectController](src/main/java/com/fengmotion/server/workflow/api/WorkflowProjectController.java) |
 | 同上 `/drafts` | GET 列表；GET / PUT `/{name}` | [WorkflowDraftController](src/main/java/com/fengmotion/server/workflow/api/WorkflowDraftController.java) |
-| 同上 `/film`、`/create`、`/render` | GET 配置；POST 同步创作/渲染 | [CreationController](src/main/java/com/fengmotion/server/creation/api/CreationController.java) |
+| 同上 `/film`、`/create` | GET 配置；POST 同步创作 | [CreationController](src/main/java/com/fengmotion/server/creation/api/CreationController.java) |
 | 同上 `/creation`、`/creation-progress`、`/creation-rounds`、`/unsaved-replies`、`/preview-image-capability` | GET；另有 POST `/creation/{requestId}/sync-reply` | [CreationController](src/main/java/com/fengmotion/server/creation/api/CreationController.java) |
 | `/projects/{projectId}/creation-jobs` | POST / GET；GET `/{id}`、`/{id}/resources`；POST `/{id}/cancel` | [CreationJobController](src/main/java/com/fengmotion/server/creation/api/CreationJobController.java) |
 | `/projects/{projectId}/timeline` | GET；POST `/recover` | [ProjectTimelineController](src/main/java/com/fengmotion/server/creation/api/ProjectTimelineController.java) |
 | `/projects/{projectId}/tasks`、`/tasks/{taskId}` | POST / GET 项目任务；GET 任务；POST `/cancel`；GET `/events`、`/events/snapshot` | [task/api](src/main/java/com/fengmotion/server/task/api) |
-| `/projects/{projectId}/renders` | POST 同步场景渲染 | [RenderController](src/main/java/com/fengmotion/server/render/api/RenderController.java) |
 | `/projects/{projectId}/artifacts` | GET / POST；GET `/content?path=...` | [ArtifactController](src/main/java/com/fengmotion/server/artifact/api/ArtifactController.java) |
 | `/assets` | GET / POST；GET `/facets`；POST `/import`、`/batch-get`、`/batch-delete`；GET / PATCH / DELETE `/{assetId}`；GET `/{assetId}/content`、`/thumbnail` | [AssetController](src/main/java/com/fengmotion/server/asset/api/AssetController.java) |
 | `/asset-folders` | GET / POST；PATCH / DELETE `/{folderId}` | [AssetFolderController](src/main/java/com/fengmotion/server/asset/api/AssetFolderController.java) |
@@ -320,8 +321,7 @@ DSH 的 provider 配置与外部会话属于本机引擎；只备份 SQLite 不�
 | 对话 | 4并发；单会话轮次保护 | 消息事务；有限帧回放；失败候选不应用，已应用源码不因后续停止撤销 |
 | 创作作业 | 2 worker + 20 等待队列；在途项目登记；项目锁 | 请求文档/任务表；队列满保存 failed；取消中断线程 |
 | 场景任务 | 2 worker + 20等待队列 | 任务/事件事务、终态不可重开、独立取消与owner恢复 |
-| 同步渲染/轨道恢复 | 请求线程；源码路径使用项目锁 | 耗时可能超过普通客户端超时，不属于后台队列 |
-| 后台轨道/镜头操作 | WorkbenchJobs 2 worker + 20队列 | 独立轮询/取消；重启先核对实际结果凭据 |
+| 同步创作/轨道恢复 | 请求线程；源码路径使用项目锁 | 耗时可能超过普通客户端超时，不属于后台队列 |
 | 启动索引 | Spring @Async | 失败不阻塞应用，响应区分降级 |
 | 场景任务 SSE | 每订阅一个 scheduled pump | 数据库 seq 回放；断连释放 pump |
 
@@ -332,7 +332,7 @@ DSH 的 provider 配置与外部会话属于本机引擎；只备份 SQLite 不�
 3. 收到资源、执行工具、保存回复、渲染成功和提交版本分别是独立事实。
 4. 文件与数据库不共享事务；依赖备份、清理和状态回读。不要用长数据库事务包住模型/渲染调用。
 5. 项目活动准入为单JVM机制；Node/Java短期写回使用共享文件锁，同库新后端由OS租约限制。外部编辑器不遵守协议时不能承诺互斥。
-6. 项目清除通过 `ProjectOperationLock.beginDeletion` 与活动租约互斥，覆盖创作/出片队列、聊天、旧任务、同步渲染、预览及已接入的写操作；活动在受理前取得、执行和清理结束后释放。旧 tasks 持久化检查继续保留。该准入是单后端实例内机制，不是跨进程执行锁。
+6. 项目清除通过 `ProjectOperationLock.beginDeletion` 与活动租约互斥，覆盖创作/出片队列、聊天、旧任务、同步创作/恢复、预览及已接入的写操作；活动在受理前取得、执行和清理结束后释放。旧 tasks 持久化检查继续保留。该准入是单后端实例内机制，不是跨进程执行锁。
 
 ## 7. 配置与部署
 
@@ -351,7 +351,7 @@ DSH 的 provider 配置与外部会话属于本机引擎；只备份 SQLite 不�
 | 文档 | local-documents.max-bytes 默认 16,000,000 | 按UTF-8字节检查，版本号不可为负 |
 | Web | cors.allowed-origins、fx.assets-dir | fengmotion://app 跨域与静态素材映射需同时核对 |
 
-必须分别记录“源码已改”“已安装桌面更新”“公开 Release”。`mvn test` 不打新 JAR，`deploy-desktop.mjs --dist` 不更新后端；运行中覆盖 JAR 不等于重启。渲染脚本部署须包含 timeline.mjs 和匹配版本的共享依赖。
+必须分别记录“源码已改”“已安装桌面更新”“公开 Release”。`mvn test` 不打新 JAR，`deploy-desktop.mjs --dist` 不更新后端；运行中覆盖 JAR 不等于重启。渲染脚本部署须一起包含 `timeline.mjs`、名称处理模块 `clip-path.mjs`、预览与渲染共用的 `sequence-window.mjs` 和匹配版本的依赖。
 
 ## 8. 已确认缺口与开发切入点
 
@@ -363,7 +363,7 @@ DSH 的 provider 配置与外部会话属于本机引擎；只备份 SQLite 不�
 | 任务机制分散 | ChatTurns、CreationJobs、TaskService 和同步恢复分别处理 | 先定义共同状态语义，再抽复用；不直接合并历史表 |
 | 生命周期覆盖边界 | purge 已与主要任务队列、聊天、预览和同步写操作共享准入 | 新增长操作必须持活动租约；继续核对其他短写接口与跨进程运行规则 |
 | 路径规则 | 产物、素材、附件、源码及预览写回拒绝链接逃逸；渲染输出目录拒绝链接 | 不支持敌意外部进程持续替换文件路径 |
-| 列表加载成本 | 创作/工作台任务定向限量；公共文档/page键集分页；项目摘要批量读取当前版本 | 旧文档数组接口为兼容仍全量，需要客户端迁移 |
+| 列表加载成本 | 创作任务定向限量；公共文档/page键集分页；项目摘要批量读取当前版本 | 旧文档数组接口为兼容仍全量，需要客户端迁移 |
 | 项目摘要 | 当前版本帧数/帧率/画布、场景与当前合成数已接入 | 审核、规划、轨道汇总及内容详情仍需完善 |
 | 内存/线程边界 | 聊天4并发；回放有单轮容量及已完成32轮保留；任务有队列上限 | 超限明确拒绝或过期，不能自动重跑 |
 | 配置/能力/注释漂移 | 固定能力声明、旧超时字段、过时流说明 | 校对实际行为、客户端消费和文档 |

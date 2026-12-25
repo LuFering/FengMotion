@@ -40,7 +40,7 @@ import com.fengmotion.server.skill.service.SkillIntegrationService;
 /**
  * 来源技能的步骤运行（契约 skills.md §9）。
  *
- * <p>一条工作流固定的接入步骤落到项目上成为一串可逐条运行、可逐条确认的步骤。每次「运行这一步」
+ * <p>一条工作流固定的接入步骤落到项目上成为一串可逐条运行的步骤。每次「运行这一步」
  * 都复用 {@link CreationJobs} 的<strong>只改稿草稿作业</strong>：不渲染、不出整片、不推进下一步；
  * 服务器在作业收尾时读取 Agent 的进度报告，并把产物有界复制到受控目录后登记 hash。完成只有一个来源：
  * 本次作业结果与受控台账，不从旧版本、文件存在或 AI 自述推断整条流程已完成。</p>
@@ -115,9 +115,6 @@ public class SkillWorkflowService {
         }
     }
 
-    /** POST /skill-workflow/confirm 的请求体。 */
-    public record ConfirmRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId) { }
-
     /** POST /skill-workflow/skip 的请求体（跳过不适用于本项目的可选步骤）。 */
     public record SkipRequest(UUID requestId, Long expectedRevision, Long integrationRevision, String stepId,
                               String reason) { }
@@ -128,22 +125,22 @@ public class SkillWorkflowService {
      */
     public record StepContext(String projectId, String requestId, String workflowId, String skillId,
                               long integrationRevision, long revision, String stepId, String instruction,
-                              boolean checkpoint, List<SkillWorkflowStep> steps, List<String> confirmedArtifacts,
+                              List<SkillWorkflowStep> steps, List<String> confirmedArtifacts,
                               boolean sourceDraft, List<SkillStepArtifact> confirmedArtifactRecords) {
         /** 只要路径清单的旧写法（没有登记 hash）。 */
         public StepContext(String projectId, String requestId, String workflowId, String skillId,
                            long integrationRevision, long revision, String stepId, String instruction,
-                           boolean checkpoint, List<SkillWorkflowStep> steps, List<String> confirmedArtifacts,
+                           List<SkillWorkflowStep> steps, List<String> confirmedArtifacts,
                            boolean sourceDraft) {
             this(projectId, requestId, workflowId, skillId, integrationRevision, revision, stepId, instruction,
-                    checkpoint, steps, confirmedArtifacts, sourceDraft, List.of());
+                    steps, confirmedArtifacts, sourceDraft, List.of());
         }
     }
 
     private final ThreadLocal<StepContext> current = new ThreadLocal<>();
 
     /**
-     * 台账写入按项目串行：GET 的惰性对账、run、confirm、作业收尾都可能改同一份台账。
+     * 台账写入按项目串行：GET 的惰性对账、run、skip、作业收尾都可能改同一份台账。
      * 只在「读-改-写台账」这一段持锁；调用 CreationJobs.submit 在锁外（避免锁反转）。
      */
     private final java.util.concurrent.ConcurrentHashMap<String, ReentrantLock> ledgerLocks = new java.util.concurrent.ConcurrentHashMap<>();
@@ -151,44 +148,6 @@ public class SkillWorkflowService {
     private final ThreadLocal<java.util.Set<String>> heldLocks = ThreadLocal.withInitial(java.util.HashSet::new);
     /** 已写台账、还没提交成功的作业身份（进程内）。GET 看到 running 但在这里为空 = 进程重启后的孤儿，按中断处理。 */
     private final java.util.concurrent.ConcurrentHashMap<String, Long> reservedNotSubmitted = new java.util.concurrent.ConcurrentHashMap<>();
-
-    public java.util.Optional<ProjectWorkflowBindingService.CandidateSkill> candidate(String projectId, String skillId) {
-        return bindings.candidateSkill(projectId, skillId);
-    }
-
-    public SkillWorkflowState activate(String projectId, String skillId) {
-        bindings.activateSkill(projectId, skillId);
-        return read(projectId);
-    }
-
-    /**
-     * 服务端硬闸门：当项目已启动多步来源技能工作流且尚有未完成步骤时，拒绝绕过步骤引擎直接走整片自由对话生成。
-     * 允许：1) 全部步骤已完成后的自由微调；2) 带明确局部目标（框选/时间段）的局部修改。
-     */
-    public void requireNoIncompleteWorkflowBypass(String projectId, Path root, CreateRequest request) {
-        if (projectId == null || root == null || request == null) return;
-        if (request.skillStepRun()) return;
-        if (request.scope() != null || request.target() != null) return;
-        var binding = ProjectWorkflowBindingService.readStored(root).orElse(null);
-        if (binding == null || binding.integrationRevision() == null) return;
-        ObjectNode ledger;
-        try {
-            ledger = ledgers.read(root);
-        } catch (RuntimeException ignored) {
-            return;
-        }
-        if (ledger == null || !matches(ledger, binding.workflowId(), binding.skillId(), binding.integrationRevision())) return;
-        JsonNode steps = ledger.path("steps");
-        if (!steps.isArray() || steps.size() < 2) return;
-        for (JsonNode step : steps) {
-            if (!Status.COMPLETED.equals(step.path("state").asText())) {
-                String title = step.path("title").asText(step.path("id").asText());
-                throw conflict("skill_workflow_step_required",
-                        "当前项目正在按「" + binding.name() + "」多步工作流推进（当前停在「" + title
-                                + "」），请通过步骤工作流推进或先确认当前步骤，不能跳过工作流直接整片生成");
-            }
-        }
-    }
 
     private ReentrantLock ledgerLock(String projectId) {
         return ledgerLocks.computeIfAbsent(projectId, key -> new ReentrantLock());
@@ -275,7 +234,6 @@ public class SkillWorkflowService {
     private static SkillWorkflowSummary toSummary(SkillWorkflowState state) {
         int total = state.steps().size();
         int completed = 0;
-        int checkpoints = 0;
         SkillWorkflowState.Step current = null;
         int currentIndex = -1;
         SkillWorkflowSummary.PreviewArtifact latestPreview = null;
@@ -283,13 +241,12 @@ public class SkillWorkflowService {
 
         for (int i = 0; i < total; i++) {
             var step = state.steps().get(i);
-            if (step.checkpoint()) checkpoints++;
             if (Status.COMPLETED.equals(step.status())) completed++;
             if (current == null && !Status.COMPLETED.equals(step.status())) {
                 current = step;
                 currentIndex = i;
             }
-            digests.add(new SkillWorkflowSummary.StepDigest(step.id(), step.status(), step.checkpoint()));
+            digests.add(new SkillWorkflowSummary.StepDigest(step.id(), step.status()));
             for (var artifact : step.artifacts()) {
                 String kind = previewKind(artifact.path());
                 if (kind != null) latestPreview = new SkillWorkflowSummary.PreviewArtifact(step.id(), artifact.path(), kind);
@@ -299,8 +256,6 @@ public class SkillWorkflowService {
         String overall;
         if (state.activeRequestId() != null || state.steps().stream().anyMatch(s -> Status.RUNNING.equals(s.status()))) {
             overall = "running";
-        } else if (state.steps().stream().anyMatch(s -> Status.AWAITING_CONFIRMATION.equals(s.status()))) {
-            overall = "awaiting_confirmation";
         } else if (state.steps().stream().anyMatch(s -> Status.NEEDS_INPUT.equals(s.status()))) {
             overall = "needs_input";
         } else if (state.steps().stream().anyMatch(s -> Status.FAILED.equals(s.status()))) {
@@ -321,7 +276,6 @@ public class SkillWorkflowService {
                 state.revision(),
                 total,
                 completed,
-                checkpoints,
                 overall,
                 current != null ? current.id() : null,
                 currentIndex >= 0 ? currentIndex : null,
@@ -485,7 +439,7 @@ public class SkillWorkflowService {
             }
             verifyPrerequisites(root, ledger, index);
 
-            requireRunnable(projectId, ledger, index, true, root);
+            requireRunnable(projectId, ledger, index, root);
             if (jobs.hasActive(projectId)) throw busy();
             if (operations.isBusy(projectId) || ledger.hasNonNull("pendingRequestId")) throw busy();
 
@@ -503,7 +457,7 @@ public class SkillWorkflowService {
             step.put("startedAt", Instant.now().toString());
             step.put("baseSourceHash", sourceHash);
             step.put("baseVersion", baseVersion);
-            /* 重做（含「提出修改」重做等待确认的步骤）会撤销旧的确认 / 待确认候选。 */
+            /* 重做前清除上次运行的结果。 */
             step.remove(List.of("message", "finishedAt", "artifacts", "sourceHash", "jobState", "confirmRequestId", "confirmedAt", "confirmedVia", "skippedReason"));
             for (int later = index + 1; later < ledger.path("steps").size(); later++) {
                 if (!Status.PENDING.equals(ledger.path("steps").get(later).path("state").asText())) invalidate((ObjectNode) ledger.path("steps").get(later));
@@ -519,7 +473,7 @@ public class SkillWorkflowService {
 
             StepContext context = new StepContext(projectId, requestId, binding.workflowId(), binding.skillId(),
                     integrationRevision, revision + 1, request.stepId(), request.instruction().strip(),
-                    step.path("checkpoint").asBoolean(), frozenSteps(ledger), prior, true, priorRecords);
+                    frozenSteps(ledger), prior, true, priorRecords);
             String sid = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId().strip();
             String msgId = request.userMessageId() == null || request.userMessageId().isBlank() ? null : request.userMessageId().strip();
             CreateRequest creation = new CreateRequest(instructionOf(ledger, index, request.instruction().strip(), prior, existingUploads(root)),
@@ -552,59 +506,6 @@ public class SkillWorkflowService {
         latest.put("revision", latest.path("revision").asLong() + 1);
         latest.put("updatedAt", Instant.now().toString());
         ledgers.write(root, latest);
-    }
-
-    // ------------------------------------------------------------------ confirm
-
-    public SkillWorkflowState confirm(String projectId, ConfirmRequest request) {
-        return withLedger(projectId, () -> confirmLocked(projectId, request));
-    }
-
-    private SkillWorkflowState confirmLocked(String projectId, ConfirmRequest request) {
-        String requestId = request == null || request.requestId() == null ? null : request.requestId().toString();
-        if (requestId == null) throw bad("确认请求缺少身份");
-        try (var activity = operations.participate(projectId)) {
-            Path root = root(projectId);
-            var binding = bindings.read(projectId);
-            if (binding == null) throw unavailable("这个项目还没有应用工作流；请先把含接入说明的来源技能工作流应用到项目");
-            if (!binding.available()) throw unavailable(binding.unavailableReason());
-            if (request.integrationRevision()==null || !Objects.equals(binding.integrationRevision(),request.integrationRevision())) throw stale();
-            ObjectNode ledger = ledgers.read(root);
-            if (ledger == null) throw conflict("skill_step_not_confirmable", "还没有开始任何步骤，没有可确认的产物");
-            requireIntegration(binding.skillId(), binding.integrationRevision());
-            requireCurrent(ledger, binding);
-            int index = indexOf(ledger, request.stepId());
-            ObjectNode step = (ObjectNode) ledger.path("steps").get(index);
-
-            boolean already = Status.COMPLETED.equals(step.path("state").asText())
-                    && requestId.equals(step.path("confirmRequestId").asText(null));
-            if (already) {
-                // 相同确认重试：只刷新产物核对，不再改台账。
-                refreshArtifacts(root, ledger);
-                return state(projectId, ledger);
-            }
-            if (request.expectedRevision() == null || request.expectedRevision() != ledger.path("revision").asLong()) throw revisionConflict();
-            if (request.integrationRevision() != null && request.integrationRevision() != ledger.path("integrationRevision").asLong())
-                throw conflict("skill_workflow_binding_changed", "接入说明修订已变化，请重新读取步骤后再确认");
-            if (!Status.AWAITING_CONFIRMATION.equals(step.path("state").asText())) {
-                throw conflict("skill_step_not_confirmable", "这一步不在等待确认的状态，不能确认");
-            }
-            long revision = ledger.path("revision").asLong();
-            var artifacts = SkillWorkflowLedger.records(ledger.path("steps")).get(index).artifacts();
-            if (artifacts.isEmpty()) throw conflict("skill_step_artifact_changed", "这一步没有登记到可核对的产物，不能确认");
-            if (!SkillStepProgressReport.unchanged(root, artifacts)) throw conflict("skill_step_artifact_changed", "产物的内容在这次确认前被改动过，请重新运行这一步");
-
-            ObjectNode before = step.deepCopy();
-            step.put("state", Status.COMPLETED);
-            step.put("confirmedAt", Instant.now().toString());
-            step.put("confirmRequestId", requestId);
-            step.remove("message");
-            appendHistory(step, before);
-            ledger.put("revision", revision + 1);
-            ledger.put("updatedAt", Instant.now().toString());
-            ledgers.write(root, ledger);
-            return state(projectId, ledger);
-        }
     }
 
     // ------------------------------------------------------------------ skip
@@ -647,7 +548,7 @@ public class SkillWorkflowService {
                 throw revisionConflict();
             }
             if (ledger.hasNonNull("pendingRequestId")) throw busy();
-            requireRunnable(projectId, ledger, index, false, root);
+            requireRunnable(projectId, ledger, index, root);
 
             String reason = request.reason() == null || request.reason().isBlank()
                     ? "当前项目不适用此步骤，已由用户跳过"
@@ -681,7 +582,7 @@ public class SkillWorkflowService {
      */
     /**
      * 自然对话模式下，将 Agent 写入 `.fengmotion/skill-progress.json` 的阶段进度同步到步骤台账，
-     * 使工作台「步骤审看面板 / 工作流流程图」实时反映对话已推进到的真实步骤与产物，不再始终显示 0/N。
+     * 使工作流流程图实时反映对话已推进到的真实步骤与产物，不再始终显示 0/N。
      */
     public void syncNaturalProgress(String projectId, Path projectRoot, String requestId, JsonNode skillProgress, String message) {
         if (projectId == null || projectRoot == null || skillProgress == null || !skillProgress.isObject()) return;
@@ -717,7 +618,7 @@ public class SkillWorkflowService {
             String now = Instant.now().toString();
             String safeReqId = (requestId == null || requestId.isBlank()) ? "natural-" + System.currentTimeMillis() : requestId.strip();
             // 自然对话推进到后续步骤时收拢前置步骤：有过产物的记为已完成（natural-chat），从没产出过的记为跳过，
-            // 不把没做过的步骤（例如没给参考视频时的「照参考学风格」）谎报成已确认完成。
+            // 不把没做过的步骤（例如没给参考视频时的「照参考学风格」）谎报成已完成。
             for (int i = 0; i < targetIdx; i++) {
                 ObjectNode prev = (ObjectNode) ledger.path("steps").get(i);
                 String prevState = prev.path("state").asText(Status.PENDING);
@@ -730,11 +631,10 @@ public class SkillWorkflowService {
             }
 
             ObjectNode step = (ObjectNode) ledger.path("steps").get(targetIdx);
-            boolean checkpoint = step.path("checkpoint").asBoolean();
             String mappedState = switch (progressState) {
-                case "ready" -> checkpoint ? Status.AWAITING_CONFIRMATION : Status.COMPLETED;
+                case "ready" -> Status.COMPLETED;
                 case "skipped" -> Status.COMPLETED;
-                case "awaiting_user" -> checkpoint ? Status.AWAITING_CONFIRMATION : Status.NEEDS_INPUT;
+                case "awaiting_user" -> Status.NEEDS_INPUT;
                 case "working" -> Status.NEEDS_INPUT;
                 default -> null;
             };
@@ -809,22 +709,9 @@ public class SkillWorkflowService {
                 default -> Status.NEEDS_INPUT;
             };
             String failureMsg = Objects.requireNonNullElse(message, "这次作业没有完成，这一步没有完成");
-            ObjectNode priorConfirmed = restorablePriorConfirmation(root, step);
-            if (priorConfirmed != null) {
-                // 重做失败/取消时，若上一版已是待确认且归档产物仍完好，保留上一版成果与待确认态，只把失败记入历史
-                ObjectNode failedAttempt = before.deepCopy();
-                failedAttempt.put("state", next);
-                failedAttempt.put("message", failureMsg);
-                failedAttempt.put("finishedAt", Instant.now().toString());
-                failedAttempt.put("jobState", state);
-                appendHistory(step, failedAttempt);
-                restoreAwaitingConfirmation(step, priorConfirmed,
-                        "重做未完成（" + failureMsg + "）；已保留上一版待确认成果，可直接确认进入下一步或重新提出修改。");
-            } else {
-                step.put("state", next);
-                step.put("message", failureMsg);
-                appendHistory(step, before);
-            }
+            step.put("state", next);
+            step.put("message", failureMsg);
+            appendHistory(step, before);
         } else {
             /* edited 只说明「工程改了」，不等于这一步做完了：还要看 Agent 的进度报告是否属于这一步、是否 ready、产物是否真实。 */
             long integrationRevision = ledger.path("integrationRevision").asLong();
@@ -844,14 +731,10 @@ public class SkillWorkflowService {
                 }
                 String contentHash = contentHash(root);
                 if (contentHash != null) step.put("sourceHash", contentHash);
-                /* 报告与产物都核对通过：这一步的作业确实做完了。checkpoint 由服务器转「等用户确认」；
-                   无需确认的步骤直接记完成（同样是本次作业的结果，不是自述）。之后的步骤仍要用户点「运行」才继续。 */
                 boolean skipped = "skipped".equals(report.state());
-                step.put("state", step.path("checkpoint").asBoolean() ? Status.AWAITING_CONFIRMATION : Status.COMPLETED);
-                if (!Status.AWAITING_CONFIRMATION.equals(step.path("state").asText())) {
-                    step.put("confirmedAt", Instant.now().toString());
-                    step.put("confirmedVia", skipped ? "skipped" : "server");
-                }
+                step.put("state", Status.COMPLETED);
+                step.put("confirmedAt", Instant.now().toString());
+                step.put("confirmedVia", skipped ? "skipped" : "server");
                 if (skipped) step.put("skippedReason", report.skippedReason());
                 else step.remove("skippedReason");
                 if(message!=null&&!message.isBlank())step.put("message",message);else step.remove("message");
@@ -871,41 +754,14 @@ public class SkillWorkflowService {
             }
             appendHistory(step, before);
         }
-        boolean restoredPrior = !settled && Status.AWAITING_CONFIRMATION.equals(step.path("state").asText());
-        if (!restoredPrior) {
-            step.put("finishedAt", Instant.now().toString());
-            step.put("jobState", state);
-        }
+        step.put("finishedAt", Instant.now().toString());
+        step.put("jobState", state);
         ledger.remove("pendingRequestId");
         ledger.put("revision", ledger.path("revision").asLong() + 1);
         ledger.put("updatedAt", Instant.now().toString());
         settleStale(ledger);
         ledgers.write(root, ledger);
         SkillStepProgressReport.clearStaging(root, requestId);
-    }
-
-    /** 检查重做前最后一条历史是否为「待确认」且归档产物仍完整未变。 */
-    private ObjectNode restorablePriorConfirmation(Path root, ObjectNode step) {
-        JsonNode history = step.path("history");
-        if (!history.isArray() || history.isEmpty()) return null;
-        JsonNode latest = history.get(0);
-        if (!(latest instanceof ObjectNode prior)) return null;
-        if (!Status.AWAITING_CONFIRMATION.equals(prior.path("state").asText())) return null;
-        var priorArtifacts = SkillWorkflowLedger.artifacts(prior.path("artifacts"));
-        if (priorArtifacts.isEmpty()) return null;
-        if (!SkillStepProgressReport.unchanged(root, priorArtifacts)) return null;
-        return prior;
-    }
-
-    private static void restoreAwaitingConfirmation(ObjectNode step, ObjectNode prior, String notice) {
-        step.put("state", Status.AWAITING_CONFIRMATION);
-        step.set("artifacts", prior.path("artifacts").deepCopy());
-        if (prior.path("requestId").isTextual()) step.put("requestId", prior.path("requestId").asText());
-        if (prior.path("sourceHash").isTextual()) step.put("sourceHash", prior.path("sourceHash").asText());
-        if (prior.path("finishedAt").isTextual()) step.put("finishedAt", prior.path("finishedAt").asText());
-        if (prior.path("jobState").isTextual()) step.put("jobState", prior.path("jobState").asText());
-        if (prior.path("skippedReason").isTextual()) step.put("skippedReason", prior.path("skippedReason").asText());
-        step.put("message", notice);
     }
 
     /**
@@ -977,7 +833,6 @@ public class SkillWorkflowService {
             step.put("title", item.path("title").asText(""));
             step.put("instruction", item.path("instruction").asText(""));
             step.put("sourceRef", item.path("sourceRef").asText(""));
-            step.put("checkpoint", item.path("checkpoint").asBoolean());
             ArrayNode outputs = step.putArray("outputs");
             if (item.path("outputs").isArray()) item.path("outputs").forEach(output -> outputs.add(output.asText()));
             var writes=step.putArray("allowedWrites");if(item.has("allowedWrites"))item.path("allowedWrites").forEach(writes::add);
@@ -1032,19 +887,19 @@ public class SkillWorkflowService {
         return integrations.requireExecutable(skillId, integrationRevision);
     }
 
-    /** 单测：按真实台账读这一步之前的已确认产物。 */
+    /** 单测：按真实台账读这一步之前的已完成产物。 */
     public List<String> priorArtifactsForTest(String stepId) {
         return priorArtifactsForTest("p-1", stepId);
     }
 
-    /** 单测：读取指定项目里某一步之前的已确认产物。 */
+    /** 单测：读取指定项目里某一步之前的已完成产物。 */
     public List<String> priorArtifactsForTest(String projectId, String stepId) {
         ObjectNode ledger = ledgers.read(root(projectId));
         return ledger == null ? List.of() : priorArtifacts(ledger, indexOf(ledger, stepId));
     }
 
     /**
-     * 由服务端按可信台账重建一次作业的完整步骤上下文（步骤定义 + 已确认前置产物），
+     * 由服务端按可信台账重建一次作业的完整步骤上下文（步骤定义 + 已完成前置产物），
      * 不接受客户端传来的步骤列表 / 前置清单：客户端只提供身份，其余读台账。
      *
      * @param projectId 项目
@@ -1062,7 +917,7 @@ public class SkillWorkflowService {
                     ledger.path("skillId").asText(), ledger.path("integrationRevision").asLong(),
                     ledger.path("revision").asLong(), step.path("id").asText(),
                     step.path("userInstruction").asText(step.path("instruction").asText("")),
-                    step.path("checkpoint").asBoolean(), frozenSteps(ledger), priorArtifacts(ledger, index), true,
+                    frozenSteps(ledger), priorArtifacts(ledger, index), true,
                     priorArtifactRecords(ledger, index)));
         } catch (RuntimeException failure) {
             return Optional.empty();
@@ -1084,11 +939,11 @@ public class SkillWorkflowService {
     }
 
     /** 这一步能否运行：不能跳过前置步骤；本步的可重做状态见契约。 */
-    void requireRunnable(String projectId, ObjectNode ledger, int index, boolean allowRedo, Path root) {
+    void requireRunnable(String projectId, ObjectNode ledger, int index, Path root) {
         JsonNode steps = ledger.path("steps");
         for (int i = 0; i < index; i++) {
             if (!Status.COMPLETED.equals(steps.get(i).path("state").asText())) {
-                throw conflict("skill_step_locked", "前一步还没有完成并确认，不能跳到这一步");
+                throw conflict("skill_step_locked", "前一步还没有完成，不能跳到这一步");
             }
         }
         verifyPrerequisites(root, ledger, index);
@@ -1099,15 +954,12 @@ public class SkillWorkflowService {
             /* 作业还在跑：等它结束（或用户取消），不在这里重复提交。
                作业已经不存在（丢响应 / 重启后还没收尾）也算「没在跑」，由调用方先对账再决定。 */
             if (stillRunning(projectId, step.path("requestId").asText(null))) throw busy();
-            throw conflict("skill_step_not_confirmable", "这一步的作业已结束但台账还没更新，请重新读取步骤后再运行");
-        }
-        if (Status.AWAITING_CONFIRMATION.equals(state) && !allowRedo) {
-            throw conflict("skill_step_not_confirmable", "这一步等待你确认产物；要按新意见重做请用「提出修改」，或先确认再继续");
+            throw conflict("skill_step_locked", "这一步的作业已结束但台账还没更新，请重新读取步骤后再运行");
         }
         // 已完成、pending、needs_input、failed、cancelled、stale 都可以运行 / 重新运行。
     }
 
-    /** 已确认前置步骤的产物清单（注入当前步骤指令）。 */
+    /** 已完成前置步骤的产物清单（注入当前步骤指令）。 */
     List<String> priorArtifacts(ObjectNode ledger, int index) {
         List<String> out = new ArrayList<>();
         var records = SkillWorkflowLedger.records(ledger.path("steps"));
@@ -1118,7 +970,7 @@ public class SkillWorkflowService {
         return List.copyOf(out);
     }
 
-    /** 已确认前置步骤的产物（含登记 hash），用于运行前核对与 step-inputs 复制。 */
+    /** 已完成前置步骤的产物（含登记 hash），用于运行前核对与 step-inputs 复制。 */
     List<SkillStepArtifact> priorArtifactRecords(ObjectNode ledger, int index) {
         List<SkillStepArtifact> out = new ArrayList<>();
         var records = SkillWorkflowLedger.records(ledger.path("steps"));
@@ -1164,14 +1016,14 @@ public class SkillWorkflowService {
             List<String> allowedWrites=new ArrayList<>();step.path("allowedWrites").forEach(v->allowedWrites.add(v.asText()));
             out.add(new SkillWorkflowStep(step.path("id").asText(), step.path("title").asText(""),
                     step.path("instruction").asText(""), step.path("sourceRef").asText(""),
-                    step.path("checkpoint").asBoolean(), outputs, allowedWrites));
+                    outputs, allowedWrites));
         }
         return List.copyOf(out);
     }
 
     /**
      * 注入草稿作业的步骤指令：只做当前步、不得推进、不得出片，必须按本次作业写报告，
-     * 并列出已确认的前置产物，让 Agent 直接接着用真正做过的东西，而不是重做整条流程。
+     * 并列出已完成的前置产物，让 Agent 直接接着用真正做过的东西，而不是重做整条流程。
      */
     String instructionOf(ObjectNode ledger, int index, String userInstruction, List<String> priorArtifacts, List<String> uploads) {
         JsonNode step = ledger.path("steps").get(index);
@@ -1192,9 +1044,9 @@ public class SkillWorkflowService {
             out.append("\n");
         }
         if (!priorArtifacts.isEmpty()) {
-            out.append("前几步**已经做完并由用户确认**的产物。它们在项目里，且本轮开始前已复制进副本的 `.fengmotion/step-inputs/`：\n");
+            out.append("前几步**已完成并核对文件**的产物。它们在项目里，且本轮开始前已复制进副本的 `.fengmotion/step-inputs/`：\n");
             for (String path : priorArtifacts) out.append("- `").append(path).append("`（副本内：`.fengmotion/step-inputs/").append(path).append("`）\n");
-            out.append("直接读取这些文件继续做，不要重做前面已经确认的内容。\n\n");
+            out.append("直接读取这些文件继续做，不要重做前面已经完成的内容。\n\n");
         }
         List<String> next = new ArrayList<>();
         for (int i = index + 1; i < ledger.path("steps").size(); i++) next.add(ledger.path("steps").get(i).path("id").asText());
@@ -1210,7 +1062,7 @@ public class SkillWorkflowService {
                 .append(",\"stepId\":\"").append(step.path("id").asText())
                 .append("\",\"state\":\"ready\",\"artifacts\":[\"项目相对路径\", ...]}；artifacts 只写这一步真实写出、服务器可读到的文件。\n")
                 .append("4. 仍在做（例如长片分幕制作先完成第一幕）或需要用户回答时写 state \"working\" / \"awaiting_user\"，并把已做出的中间成果（如 `song.md`、第一幕试片或样图）写进 artifacts——")
-                .append("服务器会保留这些中间成果在工作台展示给用户，并等待用户回复或点击继续，不会误判为整步完成。\n")
+                .append("服务器会保留中间成果，未完成的步骤不会记为完成。\n")
                 .append("5. 若原文条件下的某一步确实不适用于本项目，写 state \"skipped\" 并给出 \"skippedReason\"（引用原文依据），")
                 .append("并把说明写成 `.md` 文件放进 artifacts——没有依据的空答复不算完成。\n")
                 .append("6. 报告里只写确实属于这一步的进度，不要为满足流程编造完成记录。\n");
@@ -1277,8 +1129,8 @@ public class SkillWorkflowService {
     }
 
     /**
-     * 产物登记之后文件被改动：不能继续当作已确认的产物。已完成的步骤同时退回待处理，
-     * 防止用户拿着被替换过的文件点「确认并继续」。
+     * 产物登记之后文件被改动：不能继续当作已完成的产物。已完成的步骤同时退回待处理，
+     * 防止后续作业使用被替换的文件。
      */
     boolean refreshArtifacts(Path root, ObjectNode ledger) {
         boolean changed = false;
@@ -1286,7 +1138,7 @@ public class SkillWorkflowService {
         for (int i = 0; i < records.size(); i++) {
             var record = records.get(i);
             if (record.artifacts().isEmpty()) continue;
-            if (!Set.of(Status.AWAITING_CONFIRMATION, Status.COMPLETED).contains(record.status())) continue;
+            if (!Status.COMPLETED.equals(record.status())) continue;
             if (SkillStepProgressReport.unchanged(root, record.artifacts())) continue;
             ObjectNode node = (ObjectNode) ledger.path("steps").get(i);
             ObjectNode before = node.deepCopy();
@@ -1326,7 +1178,7 @@ public class SkillWorkflowService {
             if (Status.COMPLETED.equals(record.status()) && node.path("sourceHash").isTextual()) lastSourceHash = node.path("sourceHash").asText();
             String skippedReason = node.path("skippedReason").isTextual() ? node.path("skippedReason").asText(null) : null;
             steps.add(new SkillWorkflowState.Step(record.id(), node.path("title").asText(""), node.path("instruction").asText(""),
-                    node.path("sourceRef").asText(""), node.path("checkpoint").asBoolean(), List.copyOf(outputs),
+                    node.path("sourceRef").asText(""), List.copyOf(outputs),
                     record.status(), record.requestId(), record.artifacts(), record.message(), skippedReason));
         }
         if (steps.isEmpty() || steps.stream().anyMatch(step -> !Status.COMPLETED.equals(step.status()))) {
@@ -1339,7 +1191,7 @@ public class SkillWorkflowService {
                     renderReadyReason = "所有步骤已完成；技能自己交付的成片可在工作台「更多」里直接登记为版本（需要平台重新出片时才要 film.config.json）";
                 } else if (lastSourceHash != null && !lastSourceHash.equals(contentHash(projectRoot))) {
                     canRender = false;
-                    renderReadyReason = "最后一步完成后工作稿发生过改动，请重跑或确认受影响步骤后再出片";
+                    renderReadyReason = "最后一步完成后工作稿发生过改动，请重新运行受影响步骤后再出片";
                 }
             } catch (RuntimeException failure) {
                 canRender = false;

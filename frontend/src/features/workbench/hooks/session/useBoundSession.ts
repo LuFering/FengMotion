@@ -1,4 +1,8 @@
+import { isProjectTask } from '@/features/workbench/model/workbenchSession'
 import type * as React from 'react'
+import { clearSessionDraft, draftKey, getSessionDraft, setSessionDraft } from '@/features/chat/hooks/useDraftStore'
+import { whenDraftImagesRestored } from '@/features/chat/model/draft/draftImages'
+import { migrateScopedLibraryReferences, migrateScopedUploads } from '@/features/workbench/hooks/review/useReviewContext'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import { useState, useEffect, useMemo } from 'react'
 import { workflowService } from '@/features/workflow/services/workflowService'
@@ -12,6 +16,7 @@ export interface UseBoundSessionArgs {
   projectId: WorkbenchProps['projectId']
   projects: WorkbenchProps['projects']
   propSessionId: WorkbenchProps['sessionId']
+  sessionPinned?: boolean
   setBoundSessionId: React.Dispatch<React.SetStateAction<string | null>>
   tasks: WorkbenchProps['tasks']
   threads: WorkbenchProps['threads']
@@ -48,10 +53,36 @@ export function resolveBoundProject(
 }
 
 /**
+ * 会话换键时草稿跟着走：还没建会话时输入的内容存在 `项目:__draft__`，本地草稿会话转成服务端会话时
+ * 换了会话 id。先把截图读取等完，再把整份草稿（文字、附件、目标与截图）写到新键并清掉旧键，
+ * 未发送的上传与三库引用也从旧作用域搬到新会话 —— 否则首次发送时它们还留在旧桶里被过滤掉。
+ * 真实会话之间的切换（A ↔ B）不调用它：那不是换键，而是换了一份草稿。
+ */
+export async function moveSessionDraft(projectId: string, fromSessionId: string | null, toSessionId: string, ensureText?: string): Promise<void> {
+  if (fromSessionId === toSessionId) return
+  getSessionDraft(projectId, fromSessionId)
+  await whenDraftImagesRestored(draftKey(projectId, fromSessionId))
+  const draft = getSessionDraft(projectId, fromSessionId)
+  const text = ensureText ?? draft.text
+  if (text || draft.attachments.length || draft.targetSnapshot || draft.pendingSubmission || draft.intentAction || draft.continuationScopeMode) {
+    setSessionDraft(projectId, toSessionId, { ...draft, text })
+  }
+  clearSessionDraft(projectId, fromSessionId)
+  migrateScopedUploads(projectId, fromSessionId, toSessionId)
+  migrateScopedLibraryReferences(projectId, fromSessionId, toSessionId)
+}
+
+/**
  * 工作台的项目与会话绑定：解析当前项目及其工作流，选定或自动选出本项目会话并拉取消息；
  * 发送前确保有服务端会话（没有就新建），并把在途提交记进 sessionStorage。
  */
-export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmissionRef, projectId, projects, propSessionId, setBoundSessionId, tasks, threads }: UseBoundSessionArgs) {
+export function resolveCurrentSession<T extends { id: string; updatedAt: number }>(sessions: T[], boundId: string | null, pinned = false): T | null {
+  if (!boundId && pinned) return null
+  if (!boundId) return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
+  return sessions.find((session) => session.id === boundId) ?? null
+}
+
+export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmissionRef, projectId, projects, propSessionId, sessionPinned = false, setBoundSessionId, tasks, threads }: UseBoundSessionArgs) {
   const projectBinding = useProjectWorkflowBinding(projectId)
   /** 打开的哪个项目 —— 从一级目录传下来的真实列表解析，绝不静默回退到演示种子。 */
   const { catalog, project } = useMemo(() => resolveBoundProject(projects, projectId), [projects, projectId])
@@ -68,19 +99,8 @@ export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmis
   const refreshWorkflow = () => {
     setWorkflowTick(value => value + 1)
   }
-  /* 待你决定：本项目所有工作流里真正等你拍板的节点。
-     Prompt-first 的看片结论 + Structured 的门禁（Gate，pending 态）。
-     没有数据就不出现，不编造待办；结论写回各自节点，与工作流编辑器
-     读同一份状态。上一版堆叠把 Gate 的结论写进了 status 字段，
-     而 evaluateGate 只读 decision——通过后卡片根本不会离开待办，
-     这次按 decision/confirmedFor 写，与编辑器确认卡同一口径。
-     渲染里不直接读存储：快照 state 由决定写回时刷新，视图切换重挂载
-     时重取，计算本身是快照的纯函数。 */
-  /* id 必须带上工作流：节点 id 在各自图里唯一，但跨工作流会重名（每个 prompt-first
-     图都叫 n-review）。牌堆是按 id 认卡的，重名会让两张卡被当成同一张、只渲染出一张。
-     写回工作流时要的是原始 nodeId，所以两个字段分开存，不要合成一个。 */
-  const projectRecords = tasks.records.filter((r) => !r.request?.projectId || r.request.projectId === projectId)
-  const projectTask = tasks.active && (!tasks.active.request?.projectId || tasks.active.request.projectId === projectId) ? tasks.active : null
+  const projectRecords = tasks.records.filter(record => isProjectTask(record, projectId))
+  const projectTask = tasks.active && isProjectTask(tasks.active, projectId) ? tasks.active : null
 
   useEffect(() => {
     if (propSessionId !== undefined) {
@@ -95,13 +115,8 @@ export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmis
   }, [threads, projectId])
 
   /** 当前激活的具体会话对象 */
-  const currentSession = useMemo(() => {
-    if (!boundSessionId) {
-      // 若当前未指定会话，但该项目已有会话，默认选用最新的一条
-      return [...projectSessions].sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
-    }
-    return projectSessions.find((s) => s.id === boundSessionId) ?? null
-  }, [projectSessions, boundSessionId])
+  const currentSession = useMemo(() => resolveCurrentSession(projectSessions, boundSessionId, sessionPinned),
+    [projectSessions, boundSessionId, sessionPinned])
 
   // 当自动选出会话时，同步回 boundSessionId 与外层
   useEffect(() => {
@@ -126,6 +141,7 @@ export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmis
         if (res.error || !res.session || res.session.origin !== 'server') {
           return { sessionId: null, error: res.error || '当前会话仅保存在本地草稿，未能同步至服务端，请重试' }
         }
+        await moveSessionDraft(projectId, currentSession.id, res.session.id)
         setBoundSessionId(res.session.id)
         onSelectSession?.(res.session.id)
         return { sessionId: res.session.id }
@@ -139,11 +155,16 @@ export function useBoundSession({ boundSessionId, onSelectSession, pendingSubmis
         firstText: firstPrompt,
       })
       if (res.error) {
+        // 新建失败时会话列表仍会切到本地副本：整份草稿（含首轮要求、只读意图、目标与截图）搬到本地副本，供重试。
+        if (res.session?.origin === 'local') {
+          await moveSessionDraft(projectId, null, res.session.id, firstPrompt)
+        }
         return { sessionId: null, error: res.error }
       }
       if (!res.session || res.session.origin !== 'server') {
         return { sessionId: null, error: '未能建立服务端会话，会话未保存' }
       }
+      await moveSessionDraft(projectId, null, res.session.id)
       setBoundSessionId(res.session.id)
       onSelectSession?.(res.session.id)
       return { sessionId: res.session.id }

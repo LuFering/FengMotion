@@ -1,6 +1,15 @@
 # 契约 · 设置界面与现有后端
 
-2026-11-23。配合 [settings.md](settings.md)。**本轮不新增后端接口。**
+2026-12-25。配合 [settings.md](settings.md)。以下接口相对于 `/api`。
+
+### 引擎与模型参数
+
+- `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`、`agy`。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。
+- `GET /harnesses?refresh=true&harnessId=opencode` 强制重测指定引擎，仍返回全表。省略 ID 刷新全部。未知 ID 返回 404 `not_found`。
+- `GET /harnesses/{id}/models` 返回 `items`，条目含 `id`、`label`、`isDefault` 和可选 `reasoningEfforts`。用户选中 ACP 模型后，调用 `POST /harnesses/{id}/options`，请求体为 `{"model":"provider/model"}`，同形返回。只读取 ID 匹配项的强度列表。省略表示尚未确认，空数组表示没有可选档位。
+- 参数预检使用临时工作目录，不发送提示词。非 ACP 或参数错误返回 400 `validation_error`，协议读取失败返回 502 `capability_unavailable`。运行时仍需在实际会话校验。
+- 参数读取中或失败时，界面不将上次保留的强度作为可用选项。显式强度必须得到当前模型的确认。
+- 当前选择保存在 `fengmotion:engine-selection`，字段为 `harness`、可选 `model` 和 `reasoningEffort`。
 
 ## 1. 数据来源（实测）
 
@@ -8,7 +17,7 @@
 |---|---|---|
 | 全部偏好 | 本机 `localStorage`：`fengmotion:settings` | `GET/PATCH /settings` 后端未实现（返回 404）；设置不跨设备、不上传 |
 | 能力状态 | `GET /capabilities` | 按钮可用性唯一依据 |
-| 引擎清单 | `GET /harnesses`（`?refresh=true` 强制重测） | 本地 id `deepseek` 对应后端 `dsh-sdk`（`matchHarness`） |
+| 引擎清单 | `GET /harnesses`（`?refresh=true` 强制重测） | 兼容旧 ID `deepseek` |
 | 模型清单 | `GET /harnesses/{id}/models` | 默认模型字段实测为 `isDefault` |
 | 素材统计 | GET /assets/facets | total 为记录数，originalFiles 和 originalBytes 为按路径去重的原文件数与登记大小。缺少两个新增字段时仅展示项数，字段矛盾时提示重试 |
 

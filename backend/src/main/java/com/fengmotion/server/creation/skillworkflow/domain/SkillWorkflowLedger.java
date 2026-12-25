@@ -21,7 +21,6 @@ public final class SkillWorkflowLedger {
         public static final String PENDING = "pending";
         public static final String RUNNING = "running";
         public static final String NEEDS_INPUT = "needs_input";
-        public static final String AWAITING_CONFIRMATION = "awaiting_confirmation";
         public static final String COMPLETED = "completed";
         public static final String FAILED = "failed";
         public static final String CANCELLED = "cancelled";
@@ -29,7 +28,7 @@ public final class SkillWorkflowLedger {
         private Status() { }
 
         public static final java.util.Set<String> ALL = java.util.Set.of(PENDING, RUNNING, NEEDS_INPUT,
-                AWAITING_CONFIRMATION, COMPLETED, FAILED, CANCELLED, STALE);
+                COMPLETED, FAILED, CANCELLED, STALE);
     }
 
     /** 步骤记录的不可变副本，便于校验与测试。 */

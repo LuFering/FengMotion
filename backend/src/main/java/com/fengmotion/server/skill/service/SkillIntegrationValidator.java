@@ -25,7 +25,7 @@ public final class SkillIntegrationValidator {
         for (var step : array(spec, "steps", 80)) {
             object(step,Set.of("id","title","instruction","sourceRef","outputs","checkpoint","allowedWrites")); id(step);
             text(step,"title",200); text(step,"instruction",16000); text(step,"sourceRef",600); reference(step.path("sourceRef").asText());
-            bool(step,"checkpoint");
+            if (step.has("checkpoint")) bool(step,"checkpoint"); // 兼容旧接入说明，不参与执行
             for (var output : array(step,"outputs",30)) if (!output.isTextual() || output.asText().isBlank() || output.asText().length()>300) fail("步骤产物说明无效");
             if(step.has("allowedWrites"))for(var write:array(step,"allowedWrites",80)){
                 if(!write.isTextual()||write.asText().isBlank())fail("可修改范围必须是路径列表");

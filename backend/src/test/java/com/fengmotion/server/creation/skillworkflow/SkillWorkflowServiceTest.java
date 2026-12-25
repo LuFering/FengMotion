@@ -31,7 +31,6 @@ import com.fengmotion.server.creation.skillworkflow.domain.SkillWorkflowState;
 import com.fengmotion.server.creation.skillworkflow.service.SkillStepProgressReport;
 import com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowLedgerStore;
 import com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService;
-import com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.ConfirmRequest;
 import com.fengmotion.server.creation.skillworkflow.service.SkillWorkflowService.RunRequest;
 import com.fengmotion.server.creation.store.CreationTaskStore;
 import com.fengmotion.server.project.domain.Project;
@@ -132,12 +131,12 @@ class SkillWorkflowServiceTest {
 
     // ------------------------------------------------------------------ 主链路
 
-    @Test void firstStepToConfirmationToNextStepThroughRealJobs() throws Exception {
+    @Test void firstStepToNextStepThroughRealJobs() throws Exception {
         agent("需求确认.md", write("需求确认.md", "# 需求确认\n主题：城市夜景\n"));
         var started = service.run("p-1", run("plan", "做一支城市夜景宣传片", 1));
         assertEquals("running", started.steps().get(0).status());
 
-        var waiting = awaitStep("plan", "awaiting_confirmation");
+        var waiting = awaitStep("plan", "completed");
         var artifact = waiting.steps().get(0).artifacts().get(0);
         assertTrue(artifact.path().startsWith(".fengmotion/skill-workflow-artifacts/"), artifact.path());
         assertTrue(artifact.path().endsWith("/plan/需求确认.md"), artifact.path());
@@ -150,7 +149,7 @@ class SkillWorkflowServiceTest {
                 Files.size(root.resolve(artifact.path())));
         assertEquals("做一支城市夜景宣传片", ledger().path("originalBrief").asText(), "首步指令作为原始需求落盘");
 
-        var confirmed = service.confirm("p-1", new ConfirmRequest(UUID.randomUUID(), waiting.revision(), 3L, "plan"));
+        var confirmed = waiting;
         assertEquals("completed", confirmed.steps().get(0).status());
         assertFalse(confirmed.canRender());
 
@@ -174,7 +173,6 @@ class SkillWorkflowServiceTest {
         var research = service.run("p-1", run("research", "调研夜景素材", confirmed.revision()));
         assertEquals("running", research.steps().get(1).status());
         var done = awaitStep("research", "completed");
-        assertFalse(done.steps().get(1).checkpoint(), "第二步无需确认");
         assertEquals("pending", done.steps().get(2).status(), "不能自动推进到第三步");
         assertFalse(done.canRender(), "还有步骤没做时不能提示可出片");
         assertTrue(done.steps().get(1).artifacts().get(0).path().endsWith("/research/调研.md"));
@@ -184,14 +182,13 @@ class SkillWorkflowServiceTest {
         agent("需求确认.md", write("需求确认.md", "确认内容"));
         var started0 = service.run("p-1", run("plan", "用户这句只属于本轮", 1));
         assertEquals("确认需求", started0.steps().get(0).instruction(), "步骤定义说明不能被本轮要求覆盖");
-        var waiting = awaitStep("plan", "awaiting_confirmation");
+        var waiting = awaitStep("plan", "completed");
         assertEquals("确认需求", waiting.steps().get(0).instruction(), "收尾后定义说明仍然不变");
         var requestId = waiting.steps().get(0).requestId();
 
         assertEquals("用户这句只属于本轮", ledger().path("steps").get(0).path("userInstruction").asText());
         // 收尾后没有在途作业，不该再有上下文（不拿旧身份冒充）。
         assertTrue(service.contextForRegisteredRequest("p-1", requestId).isEmpty());
-        service.confirm("p-1", new ConfirmRequest(UUID.randomUUID(), waiting.revision(), 3L, "plan"));
 
         // 第二步进行中取上下文（收尾后 pendingRequestId 已清，无作业上下文可读）。
         agent("调研.md", write("调研.md", "调研内容"));
@@ -206,9 +203,8 @@ class SkillWorkflowServiceTest {
     @Test void deletedOrChangedPrerequisiteBlocksTheNextStep() throws Exception {
         agent("需求确认.md", write("需求确认.md", "v1"));
         service.run("p-1", run("plan", "brief", 1));
-        var waiting = awaitStep("plan", "awaiting_confirmation");
+        var waiting = awaitStep("plan", "completed");
         var controlled = root.resolve(waiting.steps().get(0).artifacts().get(0).path());
-        service.confirm("p-1", new ConfirmRequest(UUID.randomUUID(), waiting.revision(), 3L, "plan"));
         var revision = service.read("p-1").revision();
 
         // 用户改掉前置文件后直接 POST 下一步：必须明确拒绝（不能靠猜继续）。
@@ -225,12 +221,11 @@ class SkillWorkflowServiceTest {
         // 回到「已完成」再删文件，单独验证删除场景（前置冲突不能被 GET 遮住）。
         agent("需求确认.md", write("需求确认.md", original));
         service.run("p-1", run("plan", "brief", beforeDelete.revision()));
-        var again = awaitStep("plan", "awaiting_confirmation");
-        service.confirm("p-1", new ConfirmRequest(UUID.randomUUID(), again.revision(), 3L, "plan"));
+        var again = awaitStep("plan", "completed");
         var redoArtifact = service.read("p-1").steps().get(0).artifacts();
-        assertFalse(redoArtifact.isEmpty(), "重新确认后受控产物应已登记：" + service.read("p-1").steps().get(0));
+        assertFalse(redoArtifact.isEmpty(), "重新运行后受控产物应已登记：" + service.read("p-1").steps().get(0));
         var redoPath = root.resolve(redoArtifact.get(0).path());
-        assertTrue(Files.isRegularFile(redoPath), "重新确认后受控产物应存在：" + redoPath);
+        assertTrue(Files.isRegularFile(redoPath), "重新运行后受控产物应存在：" + redoPath);
         Files.delete(redoPath);
         var deleted = assertThrows(ApiException.class, () -> service.run("p-1", run("research", "调研", service.read("p-1").revision())));
         assertTrue(java.util.Set.of("skill_step_artifact_changed", "skill_step_prerequisite_conflict", "skill_step_locked").contains(deleted.getCode()), deleted.getCode());
@@ -240,7 +235,7 @@ class SkillWorkflowServiceTest {
     @Test void confirmedArtifactsStayReadableAfterTheWorkspaceIsGoneAndHandoffStillWorks() throws Exception {
         agent("需求确认.md", write("需求确认.md", "hello"));
         service.run("p-1", run("plan", "brief", 1));
-        var waiting = awaitStep("plan", "awaiting_confirmation");
+        var waiting = awaitStep("plan", "completed");
         // 证明确实没有依赖工作副本：工作区目录下已没有任何这次请求的目录。
         try (var children = Files.list(workspaces)) {
             assertEquals(0, children.count(), "作业结束后不应留下工作副本依赖");
@@ -263,10 +258,10 @@ class SkillWorkflowServiceTest {
         agent("需求确认.md", write("需求确认.md", "x"));
         var request = new RunRequest(UUID.randomUUID(), 1L, 3L, "plan", "先确认", null, null, null);
         var first = service.run("p-1", request);
-        var settled = awaitStep("plan", "awaiting_confirmation");
+        var settled = awaitStep("plan", "completed");
         var again = service.run("p-1", request);
         assertEquals(settled.revision(), again.revision(), "同一请求只回执，不再提交");
-        assertEquals("awaiting_confirmation", again.steps().get(0).status());
+        assertEquals("completed", again.steps().get(0).status());
 
         // 同一 requestId 换了内容：明确拒绝（不弱化：这是幂等冲突，不是新的一次运行）。
         var changed = assertThrows(ApiException.class, () -> service.run("p-1",
@@ -275,15 +270,15 @@ class SkillWorkflowServiceTest {
         assertEquals(settled.revision(), service.read("p-1").revision(), "被拒的请求不能改台账");
     }
 
-    @Test void awaitingConfirmationCanBeRedoneWithNewInstructionAndRevokesCandidate() throws Exception {
+    @Test void completedStepCanBeRedoneWithNewInstruction() throws Exception {
         agent("需求确认.md", write("需求确认.md", "v1"));
         service.run("p-1", run("plan", "先确认", 1));
-        var waiting = awaitStep("plan", "awaiting_confirmation");
+        var waiting = awaitStep("plan", "completed");
         agent("需求确认.md", write("需求确认.md", "v2 更克制"));
         var redo = service.run("p-1", run("plan", "按意见改：语气更克制", waiting.revision()));
         assertEquals("running", redo.steps().get(0).status());
         assertTrue(redo.steps().get(0).artifacts().isEmpty(), "重做撤销旧候选");
-        var again = awaitStep("plan", "awaiting_confirmation");
+        var again = awaitStep("plan", "completed");
         assertTrue(Files.readString(root.resolve(again.steps().get(0).artifacts().get(0).path())).contains("v2 更克制"));
     }
 
@@ -324,7 +319,7 @@ class SkillWorkflowServiceTest {
         assertFalse(jobs.hasActive("p-1"));
         agent("需求确认.md", write("需求确认.md", "已确认"));
         service.run("p-1", run("plan", "再确认", settled.revision()));
-        assertEquals("awaiting_confirmation", awaitStep("plan", "awaiting_confirmation").steps().get(0).status());
+        assertEquals("completed", awaitStep("plan", "completed").steps().get(0).status());
     }
 
     @Test void missingOrWrongReportIsNeedsInputNeverCompleted() throws Exception {
@@ -354,14 +349,14 @@ class SkillWorkflowServiceTest {
         agent("需求确认.md", write("需求确认.md", "已确认"));
         var req = new RunRequest(UUID.randomUUID(), 1L, 3L, "plan", "请先确认细节", null, null, null, null, "sess-chat-1", "msg-user-1");
         service.run("p-1", req);
-        var settled = awaitStep("plan", "awaiting_confirmation");
-        assertEquals("awaiting_confirmation", settled.steps().get(0).status());
+        var settled = awaitStep("plan", "completed");
+        assertEquals("completed", settled.steps().get(0).status());
         var job = jobs.get("p-1", req.requestId().toString());
         assertEquals("sess-chat-1", job.sessionId());
         assertEquals("msg-user-1", job.userMessageId());
     }
 
-    @Test void workingAndAwaitingUserPreserveInterimArtifactsAndBlockWholeProjectBypass() throws Exception {
+    @Test void workingPreservesInterimArtifacts() throws Exception {
         // 分幕制作 / 等待用户补充时，阶段产出的真实文件必须保留给导演预览，同时步骤保持 needs_input 不误判完成
         agentWithReport("第一幕试片.md", "plan", "working", write("第一幕试片.md", "第一幕已完成"));
         service.run("p-1", run("plan", "先做第一幕", 1));
@@ -369,13 +364,6 @@ class SkillWorkflowServiceTest {
         assertEquals(1, interim.steps().get(0).artifacts().size(), "working 中间成果必须保留展示");
         assertTrue(interim.steps().get(0).artifacts().get(0).path().endsWith("/plan/第一幕试片.md"));
         assertTrue(service.artifact("p-1", "plan", interim.steps().get(0).artifacts().get(0).path()).bytes().length > 0);
-
-        // 工作流尚有未完成步骤时，直接走自由对话整片创建必须被服务端拦截
-        var wholeChatRequest = new com.fengmotion.server.creation.domain.CreateRequest(
-                "直接整片做好", null, null, null, null, "req-bypass", null, null, null, null, null, null, null, "draft", null, null);
-        var blocked = assertThrows(ApiException.class,
-                () -> service.requireNoIncompleteWorkflowBypass("p-1", root, wholeChatRequest));
-        assertEquals("skill_workflow_step_required", blocked.getCode());
     }
 
     @Test void failedJobIsNeverCompleted() throws Exception {
@@ -388,41 +376,73 @@ class SkillWorkflowServiceTest {
         assertTrue(failed.steps().get(0).artifacts().isEmpty());
     }
 
-    @Test void failedRedoPreservesPriorAwaitingConfirmationArtifacts() throws Exception {
+    @Test void failedRedoIsReportedAndLeavesPriorArchiveIntact() throws Exception {
         agent("需求确认.md", write("需求确认.md", "v1"));
         service.run("p-1", run("plan", "先确认", 1));
-        var waiting = awaitStep("plan", "awaiting_confirmation");
+        var waiting = awaitStep("plan", "completed");
         var priorArtifactPath = waiting.steps().get(0).artifacts().get(0).path();
 
-        // 在待确认态发起重做但上游失败：必须保留上一版待确认成果与状态，且仍可直接确认进入下一步
         failing();
         service.run("p-1", run("plan", "再调一下", waiting.revision()));
-        var restored = awaitStep("plan", "awaiting_confirmation");
-        assertEquals("awaiting_confirmation", restored.steps().get(0).status());
-        assertEquals(1, restored.steps().get(0).artifacts().size());
-        assertEquals(priorArtifactPath, restored.steps().get(0).artifacts().get(0).path());
-        assertTrue(restored.steps().get(0).message().contains("已保留上一版待确认成果"));
-
-        var confirmed = service.confirm("p-1", new ConfirmRequest(UUID.randomUUID(), restored.revision(), 3L, "plan"));
-        assertEquals("completed", confirmed.steps().get(0).status());
+        awaitStep("plan", "failed");
+        assertTrue(Files.isRegularFile(root.resolve(priorArtifactPath)));
     }
 
-    @Test void changedControlledArtifactRejectsConfirmation() throws Exception {
+    @Test void legacyReviewStateResumesWithoutApprovingMissingInputsOrStartingWork() throws Exception {
+        agent("需求确认.md", write("需求确认.md", "v1"));
+        service.run("p-1", run("plan", "制作初稿", 1));
+        awaitStep("plan", "completed");
+        var data = ledgers.read(root);
+        var first = (ObjectNode) data.path("steps").get(0);
+        first.put("state", "awaiting_confirmation").put("jobState", "edited");
+        ledgers.write(root, data);
+        var resumed = service.read("p-1");
+        assertEquals("completed", resumed.steps().get(0).status());
+        assertEquals("pending", resumed.steps().get(1).status());
+        assertNull(resumed.activeRequestId());
+        assertFalse(resumed.canRender());
+
+        first.put("jobState", "awaiting_info");
+        ledgers.write(root, data);
+        assertEquals("needs_input", service.read("p-1").steps().get(0).status());
+        first.put("jobState", "edited").remove("artifacts");
+        ledgers.write(root, data);
+        assertEquals("needs_input", service.read("p-1").steps().get(0).status());
+    }
+
+    @Test void legacyReviewStateWithTamperedArtifactNeedsInputAndDropsOldNotice() throws Exception {
+        agent("需求确认.md", write("需求确认.md", "v1"));
+        service.run("p-1", run("plan", "制作初稿", 1));
+        var done = awaitStep("plan", "completed");
+        var data = ledgers.read(root);
+        var first = (ObjectNode) data.path("steps").get(0);
+        first.put("state", "awaiting_confirmation").put("jobState", "edited")
+                .put("message", "已保留上一版待确认成果，可直接确认进入下一步或重新提出修改。");
+        ledgers.write(root, data);
+        var clean = service.read("p-1").steps().get(0);
+        assertEquals("completed", clean.status());
+        assertFalse(String.valueOf(clean.message()).contains("确认"));
+
+        Files.writeString(root.resolve(done.steps().get(0).artifacts().get(0).path()), "被换过");
+        ledgers.write(root, data);
+        var tampered = service.read("p-1");
+        assertEquals("needs_input", tampered.steps().get(0).status());
+        assertFalse(tampered.canRender());
+    }
+
+    @Test void changedControlledArtifactInvalidatesCompletion() throws Exception {
         agent("需求确认.md", write("需求确认.md", "v1"));
         service.run("p-1", run("plan", "先确认", 1));
-        var waiting = awaitStep("plan", "awaiting_confirmation");
+        var waiting = awaitStep("plan", "completed");
         var controlled = root.resolve(waiting.steps().get(0).artifacts().get(0).path());
         Files.writeString(controlled, "被换过");
-        var rejected = assertThrows(ApiException.class,
-                () -> service.confirm("p-1", new ConfirmRequest(UUID.randomUUID(), waiting.revision(), 3L, "plan")));
-        assertEquals("skill_step_artifact_changed", rejected.getCode());
         assertEquals("needs_input", service.read("p-1").steps().get(0).status());
     }
 
     @Test void integrationRevisionChangeIsolatesOldProgress() throws Exception {
         agent("需求确认.md", write("需求确认.md", "x"));
         service.run("p-1", run("plan", "先确认", 1));
-        awaitStep("plan", "awaiting_confirmation");
+        awaitStep("plan", "completed");
         integrationSpec = integrationSpec.replace("\"checkpoint\":true,\"outputs\":[\"需求确认.md\"]", "\"checkpoint\":true,\"outputs\":[\"需求确认.md\"]").replace("确认需求", "确认需求（新）");
         ObjectNode bindingJson = (ObjectNode) json.readTree(root.resolve(".fengmotion/workflow-binding.json").toFile());
         bindingJson.put("integrationRevision", 4L);
@@ -463,7 +483,7 @@ class SkillWorkflowServiceTest {
 
         var state = service.read("p-1");
         assertEquals("completed", state.steps().get(0).status(), "前置步骤自动标为 completed");
-        assertEquals("completed", state.steps().get(1).status(), "非 checkpoint 的 ready 步骤标为 completed");
+        assertEquals("completed", state.steps().get(1).status(), "ready 步骤标为 completed");
         assertEquals(1, state.steps().get(1).artifacts().size());
         assertEquals("pending", state.steps().get(2).status());
         var ledger = json.readTree(Files.readString(root.resolve(".fengmotion/skill-workflow.json")));
@@ -488,7 +508,7 @@ class SkillWorkflowServiceTest {
             var context = new SkillWorkflowService.StepContext("p-1", request.requestId(),
                     request.skillStepRef().workflowId(), request.skillStepRef().skillId(),
                     request.skillStepRef().integrationRevision(), request.skillStepRef().revision(), request.skillStepRef().stepId(),
-                    request.intent(), false, List.of(), prior, true);
+                    request.intent(), List.of(), prior, true);
             com.fengmotion.server.creation.service.StepInputs.prepare(root, workspace, context);
             if (hook.write() != null) hook.write().accept(workspace);
             var file = hook.artifact();
@@ -572,7 +592,7 @@ class SkillWorkflowServiceTest {
             // 台账里还有 pendingRequestId（作业已受理、等待收尾对账）时不急着下结论。
             if (last.activeRequestId() == null && step.status().equals(status)) return last;
             // 明确的终态（非目标）也要等对账结束再返回，避免读到占位后的中间态。
-            if (last.activeRequestId() == null && List.of("failed", "cancelled", "needs_input", "awaiting_confirmation", "completed").contains(step.status())
+            if (last.activeRequestId() == null && List.of("failed", "cancelled", "needs_input", "completed").contains(step.status())
                     && !status.equals(step.status())) return last;
             Thread.sleep(25);
         }

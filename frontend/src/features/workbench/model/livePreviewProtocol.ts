@@ -114,7 +114,7 @@ export type LiveEvent =
   | { fm: 'live'; type: 'playing'; playing: boolean }
   | { fm: 'live'; type: 'tracks'; sequences: LiveSequence[] }
   /** client 是 iframe 视口里的坐标（工作台加上 iframe 的位置再摆小窗） */
-  | { fm: 'live'; type: 'select'; element: LiveElementInfo; client: { x: number; y: number } }
+  | { fm: 'live'; type: 'select'; fromTimeline?: boolean; element: LiveElementInfo; client: { x: number; y: number } }
   | { fm: 'live'; type: 'region'; rect: LiveRect; frame: number; client: { x: number; y: number } }
   | { fm: 'live'; type: 'deselect' }
   | { fm: 'live'; type: 'escape' }

@@ -7,7 +7,8 @@ import type { SpanElement } from '@/features/workbench/model/timelineGroups'
 import { formatMediaTime, formatTenthsRange } from '@/shared/lib/time'
 import { SpanElements } from '@/features/workbench/components/timeline/SpanElements'
 import { sliderToZoom, zoomToSlider } from '@/features/workbench/components/timeline/timelineDisplay'
-import type { WorkbenchTimelineSpan } from '@/features/workbench/components/WorkbenchTimeline'
+import { Button } from '@/shared/ui/button'
+import type { WorkbenchTimelineProps, WorkbenchTimelineSpan } from '@/features/workbench/components/WorkbenchTimeline'
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 
 /** 播放与静音状态由监看器持有。 */
@@ -34,6 +35,8 @@ export interface TimelineHeadProps extends TimelineFocusDockProps {
   /** 跳到前一个 / 后一个切点（元素出现或消失的地方）；没有就是 null */
   cut: { prev: number | null; next: number | null; go: (direction: -1 | 1) => void }
   trackCount: number
+  trackStatus?: string
+  multitrackSplit?: WorkbenchTimelineProps['multitrackSplit']
   note?: string
   /** 可见时间窗读数（0:00.0–0:10.0） */
   viewWindow?: string
@@ -43,11 +46,10 @@ export interface TimelineFocusDockProps {
   focusAction?: React.ReactNode
   looping: boolean
   onClear: () => void
-  onClipReference: ((clip: SequenceEntry, track: SequenceTrack) => void) | undefined
   onToggleLoop: () => void
   picked: SequenceEntry | null
   pickedTrack: SequenceTrack | undefined
-  setPickedId: React.Dispatch<React.SetStateAction<string | null>>
+  clearPick: () => void
   span: WorkbenchTimelineSpan | null
   trackClipCapability: CapabilityResult | undefined
   tracksVerified: boolean
@@ -55,15 +57,13 @@ export interface TimelineFocusDockProps {
   frameFps: number | undefined
   spanElements: SpanElement[]
   onSpanPick: (element: SpanElement) => void
-  onSpanAsk?: (prompt: string) => Promise<boolean>
-  askBusy?: boolean
   changes: { count: number; next: () => void; clear: () => void } | null
 }
 
 function TimelineFocusDock({
-  focusAction, looping, onClear, onClipReference, onToggleLoop, picked, pickedTrack,
-  setPickedId, span, trackClipCapability, tracksVerified, unavailable, frameFps,
-  spanElements, onSpanPick, onSpanAsk, askBusy, changes,
+  focusAction, looping, onClear, onToggleLoop, picked, pickedTrack,
+  clearPick, span, trackClipCapability, tracksVerified, unavailable, frameFps,
+  spanElements, onSpanPick, changes,
 }: TimelineFocusDockProps) {
   const hasContext = Boolean(picked || span || (changes && changes.count > 0) || focusAction)
   if (!hasContext) return null
@@ -72,18 +72,9 @@ function TimelineFocusDock({
       {picked ? (
         <div className="wb-tl-focus-pill" role="status">
           <span className="wb-tl-focus-label">已选</span>
-          <span className="wb-tl-focus-name" title={picked.name}>{picked.name}</span>
+          <span className="wb-tl-focus-name" title={pickedTrack && pickedTrack.name !== picked.name ? `${pickedTrack.name} · ${picked.name}` : picked.name}>{picked.name}</span>
           <span className="wb-tl-focus-range" title={`${formatMediaTime(picked.start)}–${formatMediaTime(picked.start + picked.duration)}`}>{formatTenthsRange(picked.start, picked.start + picked.duration)}</span>
-          {tracksVerified && (trackClipCapability?.allowed ?? true) ? (
-            <button
-              type="button"
-              className="wb-tl-action-btn primary"
-              disabled={unavailable}
-              onClick={() => pickedTrack && onClipReference?.(picked, pickedTrack)}
-            >
-              引用给 AI
-            </button>
-          ) : (
+          {(!tracksVerified || trackClipCapability?.allowed === false) && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <span className="wb-tl-ref-tag" tabIndex={0}>参考</span>
@@ -96,7 +87,7 @@ function TimelineFocusDock({
             </Tooltip>
           )}
           {focusAction}
-          <button type="button" className="wb-tl-icon sm" aria-label="取消选择" onClick={() => setPickedId(null)}>
+          <button type="button" className="wb-tl-icon sm" aria-label="取消选择" onClick={clearPick}>
             <UiIcon icon={SemIcons.close} size="sm" />
           </button>
         </div>
@@ -104,7 +95,7 @@ function TimelineFocusDock({
         <div className="wb-tl-focus-pill" role="status" data-signal="range">
           <span className="wb-tl-focus-label">选区</span>
           <span className="wb-tl-focus-range" title={`${formatMediaTime(span.start)}–${formatMediaTime(span.end)}`}>{formatTenthsRange(span.start, span.end)}</span>
-          <SpanElements span={span} elements={spanElements} fps={frameFps} onPick={onSpanPick} onAsk={onSpanAsk} busy={askBusy} />
+          <SpanElements span={span} elements={spanElements} fps={frameFps} onPick={onSpanPick} />
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -155,7 +146,7 @@ function TimelineFocusDock({
 export function TimelineHead(props: TimelineHeadProps) {
   const { layerSwitch, densityAction, transport, currentTime, frameFps, limit, markBoundary, maxZoom,
     opsDisabledReason, setStart, setZoom, setZoomTo, stepFrame, tracksVerified, unavailable,
-    zoom, search, searchInput, cut, trackCount, note, viewWindow } = props
+    zoom, search, searchInput, cut, trackCount, note, viewWindow, trackStatus, multitrackSplit } = props
   const frameStep = (
     <div className="wb-tl-frame-step" role="group" aria-label="逐帧定位">
       <Tooltip>
@@ -282,6 +273,15 @@ export function TimelineHead(props: TimelineHeadProps) {
       </Tooltip>
       <PopoverPrimitive.Portal container={paneFlow ?? undefined}>
         <PopoverPrimitive.Content className="wb-tl-more-pop" side="bottom" align="end" sideOffset={8} collisionPadding={12} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus() }} onKeyDown={(e) => e.stopPropagation()}>
+          {multitrackSplit && (
+            <div className="wb-tl-more-row" title={multitrackSplit.reason}>
+              <span className="wb-tl-more-label">无独立轨道</span>
+              <PopoverPrimitive.Close asChild>
+                <Button type="button" variant="ghost" size="xs" className="wb-tl-action-btn"
+                  disabled={!multitrackSplit.allowed} onClick={multitrackSplit.onTrigger}>拆为多轨</Button>
+              </PopoverPrimitive.Close>
+            </div>
+          )}
           <div className="wb-tl-more-row">
             <span className="wb-tl-more-label">逐帧与切点</span>
             {frameStep}
@@ -333,7 +333,7 @@ export function TimelineHead(props: TimelineHeadProps) {
                   <small className="wb-tl-note">轨道未核对</small>
                 </span>
               </TooltipTrigger>
-              <TooltipContent>这些轨道尚未确认与当前版本对应，可浏览和定位。</TooltipContent>
+              <TooltipContent>{trackStatus || '这些轨道尚未确认与当前版本对应，可浏览和定位。'}</TooltipContent>
             </Tooltip>
           )}
           {note && <small className="wb-tl-note wb-tl-head-note" role="status">{note}</small>}

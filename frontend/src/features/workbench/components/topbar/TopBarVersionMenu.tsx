@@ -1,4 +1,5 @@
 import type * as React from 'react'
+import { Button } from '@/shared/ui/button'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem } from '@/shared/ui/dropdown-menu'
 import { versionItemLabel, versionSeriesOf } from '@/features/workbench/model/versionIdentity'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -7,8 +8,6 @@ import type { StageVisual } from '@/features/workbench/model/stageVisual'
 export interface TopBarVersionMenuProps {
   availableVisuals: StageVisual[]
   currentVersionLabel: string
-  /** 不再在菜单表头展示（「最新」只标一次）；保留字段以免改调用方 */
-  deliverableLead?: StageVisual | null | undefined
   hasVersion: boolean
   isHistorical: boolean
   isOlderThanKnown: boolean
@@ -31,8 +30,10 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVe
   return (
     <DropdownMenu open={versionMenuOpen} onOpenChange={setVersionMenuOpen}>
       <DropdownMenuTrigger asChild>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           className="wb-topbar-version-pill"
           data-historical={isHistorical || undefined}
           data-empty={!hasVersion || undefined}
@@ -47,7 +48,7 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVe
             {currentVersionLabel}
           </span>
           <UiIcon icon={SemIcons.chevronDown} size="xs" />
-        </button>
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="wb-topbar-menu">
         <DropdownMenuLabel className="wb-topbar-menu-label">
@@ -64,10 +65,7 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVe
         )}
         <DropdownMenuSeparator />
 
-        {/* 【回到当前工程版本】只跳到「当前工程版本对应的那条画面」。
-            原先是跳 deliverableLead —— 它可能是工作流产物（另一条序列），
-            也可能在「工程 v17、可下载画面仍是 v16」时把用户带到仍是历史的 v16。
-            没有对应画面时如实说明「尚无对应画面」，不给会跳错的入口。 */}
+        {/* 【回到当前工程版本】只跳到「当前工程版本对应的那条画面」。 */}
         {(isHistorical || isOlderThanKnown) && (
           <>
             {projectVersionVisual ? (
@@ -75,9 +73,6 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVe
                 className="wb-topbar-menu-item wb-topbar-menu-item-jump"
                 onClick={() => onSelectVisual(projectVersionVisual)}
               >
-                {/* 命名必须与可信度一致：
-                    权威时才能说「回到当前工程版本」；
-                    非权威时那个数字只是「已知画面最高」，只能说「查看已知最新画面」。 */}
                 {isHistorical ? (
                   <span>回到当前工程版本 (v{projectVersionNumber})</span>
                 ) : (
@@ -101,13 +96,6 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVe
         <div className="wb-topbar-version-list">
           {listed.map((visual) => {
             const isCurrent = viewedPreview?.id === visual.id
-            /* 「最新」只在**权威工程版本**下才标，且必须是场景序列里版本号
-               完全相等的那一条。两层限制缺一不可：
-               · 版本号来自后端（authoritative）—— 否则只是「已知画面里最高」，
-                 不能声称它就是当前工程版本；
-               · 版本号相等 —— 工程已到 v17 但 v17 没渲出片时，列表里
-                 没有任何一条等于 v17，于是谁都不标「最新」。
-                 这是对的：把 v16 标成最新会让用户以为工程停在那里。 */
             const isLead = projectVersionAuthoritative === true
               && versionSeriesOf(visual) === 'scene'
               && typeof projectVersionNumber === 'number'
@@ -127,7 +115,6 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVe
                 aria-current={isCurrent ? 'true' : undefined}
                 onClick={() => onSelectVisual(visual)}
               >
-                {/* 一行只写「v3 · 13:06 · 最新」：版本号只出现一次，不再跟一个同义的「场景版本 v3」 */}
                 <div className="wb-topbar-item-info">
                   <span className="wb-topbar-item-version">
                     {[versionItemLabel(visual), dateStr, isLead ? '最新' : ''].filter(Boolean).join(' · ')}
@@ -143,7 +130,7 @@ export function TopBarVersionMenu({ availableVisuals, currentVersionLabel, hasVe
 
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          className="wb-topbar-menu-item text-[var(--portal-menu-tx2)]"
+          className="wb-topbar-menu-item wb-topbar-menu-item-muted"
           onClick={onOpenVersionHistory}
         >
           <span>查看完整版本历史 ›</span>

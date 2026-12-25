@@ -1,5 +1,5 @@
 import { MessageFilmstrip, type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import { LiveRunStatus } from '@/features/chat/components/conversation/LiveRunStatus'
@@ -62,16 +62,17 @@ function FrameChips({ chips, onSeekTime }: { chips: FrameChip[]; onSeekTime?: (s
           const targetSeconds = chip.startSeconds
           const label = chip.time ?? `${targetSeconds.toFixed(2)}s`
           return (
-            <button
+            <Button
               key={key}
               type="button"
+              variant="ghost"
               className="wb-ref-chip is-seekable"
               title={`${chip.title}（点击跳转到 ${label}）`}
               aria-label={`跳转到引用时间点 ${label}`}
               onClick={() => onSeekTime(targetSeconds)}
             >
               {content}
-            </button>
+            </Button>
           )
         }
         return (
@@ -120,7 +121,7 @@ const UserMessage = memo(function UserMessage({ m, onSeekTime }: { m: ThreadMess
 export interface RightPanelThreadProps {
   onStartBrief?: (text: string) => void
   starting?: boolean
-  onPickResource?: () => void
+  discussing?: boolean
   activeDone: boolean
   activeLive: boolean
   activeRecord: TaskRecord | null
@@ -143,6 +144,8 @@ export interface RightPanelThreadProps {
   pending: { key: string; messageId: string; prompt: string; status: 'waiting' | 'cancelled' }[]
   projectId: string
   realModifyBusy: boolean
+  /** 正在出片时为出片开始时间（毫秒）：底部状态写「正在出片」并从这里计时，不沿用上一条消息的时间 */
+  renderStartedAt?: number | null
   records: TaskRecord[]
   unsavedReplies: { userMessageId: string; reply: string; sessionId: string; requestId?: string }[]
   /** 场景版本画面：紧凑成片条「播放此版 / 对比上一版」按版本号找它 */
@@ -153,24 +156,52 @@ export interface RightPanelThreadProps {
   onSeekTime?: (seconds: number) => void
   /** 工作稿有未出片改动时的出片入口（与顶栏同一份）：只挂在最后一轮 */
   currentFilm?: CurrentFilm
-  draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
+  draftRender?: { dirty: boolean | null; rendering: boolean } | null
   /** 提问卡 / 样帧选择直接回发消息，发出后自动恢复贴底跟随 */
   send?: (text: string) => void
   /** 失败或停止后重试最后一轮 */
   retryLastRound?: () => void
   /** 用户主动发送/插话时递增，强制回到底部恢复跟随 */
   followSignal?: number
+  /** 源码检查点回退成功：工作稿已被改写，由工作台刷新画面与工作稿状态 */
+  onSourceReverted?: () => void
 }
 
 /**
  * 工作台右栏的消息线程：历史加载中/失败/空会话三种状态，用户与 AI 消息及排队请求，
  * 以及本轮结论、执行进度、回复补存、轮次检查点与任务结果等随消息流出现的提示。
  */
-export function RightPanelThread({ onStartBrief, starting, onPickResource, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending, projectId, realModifyBusy, records, unsavedReplies, versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null, send, retryLastRound, followSignal = 0 }: RightPanelThreadProps) {
+export function RightPanelThread(props: RightPanelThreadProps) {
+  return <ThreadView {...props} />
+}
+
+/** 只挂载会话消息流。工作台的队列、回退检查点和任务管理由原面板持有。 */
+export interface ExecutionThreadProps extends Pick<RightPanelThreadProps,
+  'projectId' | 'messages' | 'realModifyBusy' | 'executionPhase' | 'onRetryMessages' | 'send' | 'retryLastRound' | 'followSignal'> {
+  currentSession: Pick<Session, 'id' | 'origin' | 'messagesLoaded' | 'messagesError'>
+  execution: {
+    author: string
+    face: ReactNode
+    readOnly: ReadonlySet<string>
+    scrollKey: string
+    startedAt?: number
+    onCancel?: () => Promise<void>
+  }
+}
+
+type ThreadViewProps = (RightPanelThreadProps & { execution?: never }) | (ExecutionThreadProps & {
+  [K in Exclude<keyof RightPanelThreadProps, keyof ExecutionThreadProps>]?: never
+})
+
+export function ExecutionThread(props: ExecutionThreadProps) {
+  return <ThreadView {...props} />
+}
+
+function ThreadView({ execution, onStartBrief, starting, discussing, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending = [], projectId, realModifyBusy, renderStartedAt = null, records = [], unsavedReplies = [], versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null, send, retryLastRound, followSignal = 0, onSourceReverted }: ThreadViewProps) {
   /* 跟随最新内容与「回到最新」：规则与原对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const { away, toBottom } = useScrollFollow(scrollRef, contentRef, currentSession?.id ?? null, '[data-question-form-interactive="true"]')
+  const { away, toBottom } = useScrollFollow(scrollRef, contentRef, execution?.scrollKey ?? currentSession?.id ?? null, '[data-question-form-interactive="true"]')
   /* 与原对话页同一份创作回合与同一套条目编排 */
   const creation = useCreationTurns(projectId, currentSession?.id)
   const prevRunningReqRef = useRef<string | null>(null)
@@ -178,10 +209,10 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
     const curReq = creation.running?.requestId ?? null
     const prevReq = prevRunningReqRef.current
     prevRunningReqRef.current = curReq
-    if (prevReq && prevReq !== curReq && currentSession?.origin === 'server' && currentSession.id) {
+    if (!execution && prevReq && prevReq !== curReq && currentSession?.origin === 'server' && currentSession.id) {
       onRetryMessages?.(currentSession.id)
     }
-  }, [creation.running?.requestId, currentSession?.origin, currentSession?.id, onRetryMessages])
+  }, [creation.running?.requestId, currentSession?.origin, currentSession?.id, onRetryMessages, execution])
   const items = useMemo(() => buildThreadItems(messages, creation.turnOf, (turn, user): ThreadMessage => {
     const live = creation.liveProgressOf(turn)
     return {
@@ -260,12 +291,16 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
   }, [unsavedReplies, onRetrySaveReply])
 
   const lastUserAt = useMemo(() => [...messages].reverse().find((x) => x.role === 'user')?.at ?? null, [messages])
-  const runLabel = realModifyBusy
-    ? executionPhase ? creationPhaseLabel(executionPhase) : '正在执行修改'
-    : undefined
+  /* 出片的计时从开始出片那一刻算；沿用最后一条用户消息的时间会把几小时前的对话也算进去 */
+  const runShown = execution ? items.some((i) => i.kind === 'ai' && i.turn?.running) : !!creation.running
+  const runLabel = execution && realModifyBusy && !runShown ? executionPhase || '正在响应'
+    : draftRender?.rendering ? '正在出片'
+    : realModifyBusy
+      ? executionPhase ? creationPhaseLabel(executionPhase) : '正在执行修改'
+      : undefined
 
   return (
-    <div className="fw-scroll open-workbench-thread" ref={scrollRef} role="region" aria-label="对话消息" tabIndex={0}>
+    <div className="fw-scroll open-workbench-thread" ref={scrollRef} role="region" aria-label={execution ? '执行流消息' : '对话消息'} tabIndex={0}>
       <div className="open-workbench-messages" ref={contentRef}>
         {/* 消息：AI 不用气泡，用户用 --soft 底（fm-components §9） */}
         {/* 历史读取中状态 */}
@@ -292,27 +327,22 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
               <UiIcon icon={SemIcons.refresh} size="xs" /> 重新加载
             </Button>
           </div>
+        ) : execution && messages.length === 0 ? (
+          running ? null : <p className="wb-chat-status">这段会话还没有消息</p>
         ) : messages.length === 0 ? (
           <div className="wb-chat-empty">
-            <strong>{starting ? (onStartBrief ? '从哪里开始？' : '继续完善草稿') : '从画面开始讨论'}</strong>
-            <p>{starting ? (onStartBrief ? '直接写下想法，或选一种方式起稿。' : '可以补充参考素材，确认内容后再发送。') : '可以直接提问，或引用画面、选中时间段，说明想调整的地方。'}</p>
-            {starting && onStartBrief && (
+            <strong>{discussing ? '先聊想法，不改工程' : starting ? '想做一支什么样的视频？' : '从画面开始调整'}</strong>
+            <p>{discussing ? '可以自由提问或讨论创意，期间 AI 不会修改当前工程。'
+              : starting ? '从一句话开始，或用「＋」附上素材和参考片。生成工作稿后，你可以先预览，再出片。'
+              : '可以直接提问，或引用画面、选中时间段，说明想调整的地方。'}</p>
+            {starting && !discussing && onStartBrief && (
               <div className="wb-brief-options">
-                <Button variant="ghost" onClick={() => onStartBrief('我想制作一支短片。\n主题：\n时长：\n视觉风格：\n希望观众记住：')}>
-                  <UiIcon icon={SemIcons.film} size="md" />
-                  <span>从创意出发<small>写下主题、时长和视觉风格</small></span>
-                  <UiIcon icon={SemIcons.chevronRight} size="sm" />
-                </Button>
-                <Button variant="ghost" onClick={() => onStartBrief('请先把下面的文案整理成分镜，标出每个镜头的画面、旁白和时长，等我确认后再制作。\n\n文案：')}>
-                  <UiIcon icon={SemIcons.text} size="md" />
-                  <span>从文案拆分镜<small>先规划镜头、旁白和节奏</small></span>
-                  <UiIcon icon={SemIcons.chevronRight} size="sm" />
+                <Button type="button" size="sm" variant="outline"
+                  onClick={() => onStartBrief('做一支咖啡店短片，从清晨开门拍到第一杯拿铁出杯，画面温暖，节奏舒缓。')}>
+                  <UiIcon icon={SemIcons.sparkles} size="sm" />用示例
                 </Button>
               </div>
             )}
-            {onPickResource && <Button type="button" variant="outline" size="sm" onClick={onPickResource}>
-              <UiIcon icon={SemIcons.folder} size="sm" />从资源库引用
-            </Button>}
           </div>
         ) : (
           <div className="cv3-col wb-thread-col">
@@ -332,8 +362,8 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
                   p.status === 'waiting' ? (
                     <div key={p.key} className="wb-queue-note">
                       <span>等待处理 · 当前任务结束后处理</span>
-                      <button type="button" disabled={activeLive} onClick={() => onStartQueued(p.key)}>现在开始</button>
-                      <button type="button" onClick={() => onCancelQueued(p.key)}>取消</button>
+                      <Button type="button" variant="ghost" size="xs" className="wb-queue-action" disabled={activeLive} onClick={() => onStartQueued?.(p.key)}>现在开始</Button>
+                      <Button type="button" variant="ghost" size="xs" className="wb-queue-action" onClick={() => onCancelQueued?.(p.key)}>取消</Button>
                     </div>
                   ) : (
                     <div key={p.key} className="wb-queue-note"><span>已取消等待</span></div>
@@ -343,38 +373,44 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
             )
             : (() => {
               const isLastItem = index === items.length - 1
+              const outcome = creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)
+              const readOnly = item.userMessageId && execution?.readOnly.has(item.userMessageId)
               const next = items[index + 1]
               const nextUserText = next?.kind === 'user' ? next.m.text : null
               return (
                 /* AI 回合与原对话页同一个组件：过程、正文、操作条、成片卡都一样；
                    历史轮次通过 React.memo 隔离，流式增量只重渲染当前活跃轮次。 */
-                <WorkbenchAiBlock key={item.key}
-                  m={item.m}
-                  isLast={isLastItem}
-                  /* 与原对话页同一口径：下一条用户消息是表单答案 / 样帧选择 → 提问卡显示「已回答」 */
-                  nextUserText={nextUserText}
-                  pending={isLastItem ? running : false}
-                  projectId={projectId}
-                  turn={item.turn}
-                  renderOutcome={creation.outcomeOf(item.userMessageId ?? undefined) ?? outcomeFromStoredRender(item.m.render)}
-                  livePhase={item.turn?.running ? creationLiveAgentPhase(creation.liveProgressOf(item.turn)) : null}
-                  versionVisuals={versionVisuals}
-                  onShowPreview={onShowPreview}
-                  onCompareVersions={onCompareVersions}
-                  onSeekTime={onSeekTime}
-                  currentFilm={isLastItem ? currentFilm : undefined}
-                  draftRender={isLastItem ? draftRender : null}
-                  noChange={item.m.taskId ? (noChangeByTaskId.get(item.m.taskId) ?? null) : null}
-                  saveRetry={item.m.taskId ? (saveRetryByTaskId.get(item.m.taskId) ?? null) : null}
-                  retryLastRound={isLastItem ? retryLastRound : undefined}
-                  send={sendAndFollow}
-                  onCancelCreation={item.turn?.running ? creation.cancel : undefined}
-                />
+                <Fragment key={item.key}>
+                  <WorkbenchAiBlock
+                    author={execution?.author}
+                    face={execution?.face}
+                    m={item.m}
+                    isLast={isLastItem}
+                    /* 与原对话页同一口径：下一条用户消息是表单答案 / 样帧选择 → 提问卡显示「已回答」 */
+                    nextUserText={nextUserText}
+                    pending={isLastItem ? running : false}
+                    projectId={projectId}
+                    turn={item.turn}
+                    renderOutcome={readOnly && outcome?.kind === 'edited' ? null : outcome}
+                    livePhase={item.turn?.running ? creationLiveAgentPhase(creation.liveProgressOf(item.turn)) : null}
+                    versionVisuals={versionVisuals}
+                    onShowPreview={onShowPreview}
+                    onCompareVersions={onCompareVersions}
+                    onSeekTime={onSeekTime}
+                    currentFilm={isLastItem ? currentFilm : undefined}
+                    draftRender={isLastItem ? draftRender : null}
+                    noChange={item.m.taskId ? (noChangeByTaskId.get(item.m.taskId) ?? null) : null}
+                    saveRetry={item.m.taskId ? (saveRetryByTaskId.get(item.m.taskId) ?? null) : null}
+                    retryLastRound={isLastItem ? retryLastRound : undefined}
+                    send={sendAndFollow}
+                    onCancelCreation={item.turn?.running ? (execution ? execution.onCancel : creation.cancel) : undefined}
+                  />
+                </Fragment>
               )
             })())}
           {/* 这一轮改了哪些文件、能否回退：放在线程末尾（一轮结束后的收尾信息），运行中不显示 */}
-          {projectId && !running && items.length > 0 ? (
-            <CheckpointDrawer projectId={projectId} refreshSignal={checkpointTick} disabled={running} />
+          {!execution && projectId && !running && items.length > 0 ? (
+            <CheckpointDrawer projectId={projectId} refreshSignal={checkpointTick} disabled={running} onReverted={onSourceReverted} />
           ) : null}
           </div>
         )}
@@ -392,14 +428,16 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
           return (
             <div className="wb-ai-attached-note mt-2 flex items-center justify-between gap-2.5 px-3 py-1.5 rounded-lg bg-[var(--hole)] border border-[var(--line)] text-xs text-[var(--tx2)] shadow-sm" role="status">
               <span className="truncate">本轮未改动工程 · 没有新版本</span>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon-xs"
                 onClick={() => onClearRoundOutcome?.(outcome.userMessageId)}
                 aria-label="关闭"
-                className="shrink-0 p-1 rounded hover:bg-[var(--hover)] text-[var(--tx3)] hover:text-[var(--tx)] transition-colors"
+                className="shrink-0 text-[var(--tx3)] hover:text-[var(--tx)]"
               >
                 <UiIcon icon={SemIcons.close} size="xs" />
-              </button>
+              </Button>
             </div>
           )
         })()}
@@ -418,13 +456,15 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
                 </span>
               </div>
               {unsavedReplies.length > 1 && onRetrySaveAllReplies && (
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="xs"
                   onClick={() => onRetrySaveAllReplies()}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] text-[var(--warn)] text-xs font-medium cursor-pointer"
+                  className="gap-1 bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] text-[var(--warn)]"
                 >
                   全部补存
-                </button>
+                </Button>
               )}
             </div>
             <div className="flex flex-col gap-1.5 max-h-36 overflow-y-auto pr-1">
@@ -433,73 +473,59 @@ export function RightPanelThread({ onStartBrief, starting, onPickResource, activ
                   <span className="truncate text-[var(--warn)] text-[11px] max-w-[200px]" title={item.reply}>
                     {item.reply.slice(0, 36)}
                   </span>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="xs"
                     onClick={() => onRetrySaveReply?.(item)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] text-[var(--warn)] text-[11px] font-medium shrink-0 cursor-pointer"
+                    className="gap-1 bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] text-[var(--warn)] text-[11px] shrink-0"
                   >
                     <UiIcon icon={SemIcons.refresh} size="xs" /> 补存
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* 执行项只插在消息流里，不另开大卡片：进行中只露最新一条关键事件，
-            演示身份挂在项上（不是只靠底部的离线行）。 */}
         {activeTask && activeLive && (
           <div className="wb-chat-block">
             <div className="wb-chat-task">
               <UiIcon icon={SemIcons.loading} className="size-3 animate-spin" />
-              <b className="truncate">{activeRecord?.request
-                ? `正在演示记录 ${activeRecord.request.references?.find((r) => r.role === 'target')?.label ?? '整片'}`
-                : activeTask.title}</b>
-              <span className="wb-insp-tag">演示</span>
+              <b className="truncate">{activeTask.title}</b>
               <span className="wb-insp-tag">{TASK_STATUS_LABEL[activeTask.status] ?? activeTask.status}</span>
             </div>
             {latestEvent && <div className="wb-chat-event">{latestEvent.message}</div>}
             <div className="flex gap-1.5">
-              <button className="wb-btn-ghost" type="button" onClick={onOpenTask}>查看执行</button>
-              <button className="wb-btn-ghost" type="button" onClick={() => cancelTask(activeTask.id)}>
+              <Button className="wb-btn-ghost" type="button" variant="ghost" size="sm" onClick={onOpenTask}>查看执行</Button>
+              <Button className="wb-btn-ghost" type="button" variant="ghost" size="sm" onClick={() => cancelTask?.(activeTask.id)}>
                 <UiIcon icon={SemIcons.stop} size="xs" />停止
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
-        {/* 任务结果卡。
-            演示任务不产预览、不改文件，所以只报结束；
-            真实任务会产出 mp4，文案必须说清这一点 —— 否则用户看到
-            「没有生成新预览」而左侧明明有一个能播的视频（真机截图确认过）。 */}
         {activeTask && activeDone && (
           <div className="wb-chat-block">
             <div className="wb-chat-task">
               <span className="fm-dot" data-s={activeTask.status === 'completed' ? 'done' : activeTask.status === 'failed' ? 'failed' : 'idle'} />
               <b className="truncate">
                 {activeTask.status === 'completed'
-                  ? (activeTask.mock ? '演示任务已完成' : '渲染已完成')
+                  ? (activeTask.kind === 'render' ? '渲染已完成' : '任务已完成')
                   : activeTask.status === 'failed' ? '任务失败' : '任务已停止'}
               </b>
-              {activeTask.mock && <span className="wb-insp-tag">演示</span>}
             </div>
-            <div className="wb-chat-event">
-              {activeTask.status === 'completed'
-                ? (activeTask.mock
-                    ? '没有生成新预览，也没有文件变更。'
-                    : '已产出视频，可在「产物」页播放。')
-                : latestEvent?.message ?? '没有执行详情。'}
-            </div>
-            <button className="wb-btn-ghost" type="button" onClick={onOpenTask}>查看执行</button>
-            {(activeTask.status === 'failed' || activeTask.status === 'cancelled') && activeRecord?.request && <button className="wb-btn-ghost" type="button" onClick={() => onResumeRequest(activeRecord.request!)}><UiIcon icon={SemIcons.back} size="xs" />带回对话继续编辑</button>}
+            {latestEvent?.message && <div className="wb-chat-event">{latestEvent.message}</div>}
+            <Button className="wb-btn-ghost" type="button" variant="ghost" size="sm" onClick={onOpenTask}>查看执行</Button>
+            {(activeTask.status === 'failed' || activeTask.status === 'cancelled') && activeRecord?.request && <Button className="wb-btn-ghost" type="button" variant="ghost" size="sm" onClick={() => onResumeRequest?.(activeRecord.request!)}><UiIcon icon={SemIcons.back} size="xs" />带回对话继续编辑</Button>}
           </div>
         )}
 
         {/* 这一轮在跑就常驻在最底部：此刻在做什么，加已用时长（从发出这条消息算起） */}
-        {(replying || (realModifyBusy && !creation.running)) && (
+        {(replying || (realModifyBusy && !runShown)) && (
           <LiveRunStatus
             phase={null}
-            startedAt={lastUserAt}
+            startedAt={draftRender?.rendering ? renderStartedAt : execution?.startedAt ?? lastUserAt}
             hasText={Boolean(last?.role === 'ai' && last.text)}
             afterUser={last?.role === 'user'}
             label={runLabel}
@@ -524,13 +550,15 @@ const FOLD_MIN_OVERFLOW = 264
  * 成片结论用紧凑一行条（播放交给监视器），以及完成后的长回复默认折叠（进行中不折）。
  * 两者都经 AiMessageBlock 的 extra 槽挂进来；左侧头像是跟随鼠标的眼睛机器人（EyeTracker，作者要求保留）。
  */
-const WorkbenchAiBlock = memo(function WorkbenchAiBlock({ renderOutcome, versionVisuals, onShowPreview, onCompareVersions, currentFilm, draftRender = null, onCancelCreation, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra' | 'onStopCreation'> & {
+const WorkbenchAiBlock = memo(function WorkbenchAiBlock({ author, face, renderOutcome, versionVisuals, onShowPreview, onCompareVersions, currentFilm, draftRender = null, onCancelCreation, ...block }: Omit<ComponentProps<typeof AiMessageBlock>, 'outcome' | 'extra' | 'onStopCreation'> & {
+  author?: string
+  face?: ReactNode
   renderOutcome: RenderOutcome | null
   versionVisuals: StageVisual[]
   onShowPreview?: (visual: StageVisual) => void
   onCompareVersions?: (before: StageVisual, after: StageVisual) => void
   currentFilm?: CurrentFilm
-  draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
+  draftRender?: { dirty: boolean | null; rendering: boolean } | null
   onCancelCreation?: (turn: CreationTurn) => Promise<void>
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -568,23 +596,19 @@ const WorkbenchAiBlock = memo(function WorkbenchAiBlock({ renderOutcome, version
   const card = renderOutcome && !block.turn?.running ? (
     <RenderCard projectId={block.projectId} outcome={renderOutcome} variant="compact" shippedIn={shippedIn}
       latest={current ? versionVisuals.every((v) => v.revision <= current.revision) : false}
-      allowRenderDraft={block.isLast && !block.pending && (!draftRender || renderOutcome.kind === 'failed')}
+      allowRenderDraft={false}
       onRetry={renderOutcome.kind === 'failed' && block.isLast && !block.pending && block.retryLastRound ? () => block.retryLastRound?.() : undefined}
       onPlay={current && onShowPreview ? () => onShowPreview(current) : undefined}
       onCompare={current && previous && onCompareVersions ? () => onCompareVersions(previous, current) : undefined} />
   ) : null
-  /* RC10：修改轮只改工作稿、不自动出片（首轮会自动出片），用户常不知道还要去点出片。
-     最后一轮是「已改工作稿」且工作稿确有未出片改动时，就地给出片按钮（与顶栏「出片」同一入口）。 */
+  // 统一由顶栏发起出片，避免对话卡片和顶栏分别维护请求、停止和恢复状态。
   const draftCta = renderOutcome?.kind === 'edited' && !block.turn?.running && draftRender?.dirty ? (
     <section className="rc rc-inline wb-draft-cta" data-kind="edited" aria-label="本轮结果">
       <div className="rc-foot">
         <span className="rc-meta">
           <i className="fm-dot" data-s="idle" aria-hidden="true" />
-          <span>已改工作稿，还没出片</span>
+          <span>工作稿已更新，尚未出片</span>
         </span>
-        <Button size="xs" variant="secondary" disabled={draftRender.busy} onClick={draftRender.onRender}>
-          {draftRender.busy ? '出片中…' : '出片生成新版本'}
-        </Button>
       </div>
     </section>
   ) : null
@@ -618,13 +642,13 @@ const WorkbenchAiBlock = memo(function WorkbenchAiBlock({ renderOutcome, version
   }, [block.turn, onCancelCreation])
   const avatar = useMemo(() => (
     <>
-      <EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />
+      {face ?? <EyeTracker size={20} shape="Ball" eyeScale={1.7} within=".fw-scroll" extendToViewportOrigin />}
       <span className="wb-ai-who">
-        <b>FengMotion</b>
+        <b>{author ?? 'FengMotion'}</b>
         {block.m.at ? <time dateTime={new Date(block.m.at).toISOString()}>{clockOf(block.m.at)}</time> : null}
       </span>
     </>
-  ), [block.m.at])
+  ), [author, face, block.m.at])
   return (
     <div className="wb-fold" ref={wrapRef}>
       <AiMessageBlock {...block} m={aiMsg} outcome={null} runVariant="compact"

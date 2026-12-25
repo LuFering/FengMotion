@@ -4,7 +4,6 @@
  * 这是「按来源技能固定下来的步骤」真正跑起来的接口：
  * - `GET` 只读当前状态（显示 / 刷新后接回），**不会**自动发起运行；
  * - `run` 带着 `requestId` 与 `expectedRevision` / `integrationRevision`，后端按步骤顺序严检；
- * - `confirm` 确认 `awaiting_confirmation` 的步骤；确认后的下一步由调用方另行 `run`。
  *
  * 身份约定：
  * - `requestId` 是一次运行的唯一身份（UUID）。丢回执时**只重新 `GET`**，绝不换新 UUID 重发；
@@ -21,7 +20,6 @@ export type SkillWorkflowStepStatus =
   | 'pending'
   | 'running'
   | 'needs_input'
-  | 'awaiting_confirmation'
   | 'completed'
   | 'failed'
   | 'cancelled'
@@ -39,8 +37,6 @@ export interface SkillWorkflowStep {
   instruction: string
   /** 原文出处，例如 SKILL.md#L12-L30 */
   sourceRef: string
-  /** 这一步结束后要人停下确认 */
-  checkpoint: boolean
   /** 应交产物（技能原文里要求的），不是已有文件 */
   outputs: string[]
   status: SkillWorkflowStepStatus
@@ -80,13 +76,6 @@ export interface SkillWorkflowRunInput {
   userMessageId?: string
 }
 
-export interface SkillWorkflowConfirmInput {
-  requestId: string
-  expectedRevision: number
-  integrationRevision: number
-  stepId: string
-}
-
 export interface SkillWorkflowSkipInput {
   requestId: string
   expectedRevision: number
@@ -104,13 +93,11 @@ export interface SkillWorkflowSummaryPreview {
 export interface SkillWorkflowSummaryStepDigest {
   id: string
   status: SkillWorkflowStepStatus
-  checkpoint: boolean
 }
 
 export type SkillWorkflowOverallStatus =
   | 'idle'
   | 'running'
-  | 'awaiting_confirmation'
   | 'needs_input'
   | 'failed'
   | 'cancelled'
@@ -124,7 +111,6 @@ export interface SkillWorkflowSummary {
   revision: number
   stepsTotal: number
   completedCount: number
-  checkpointCount: number
   overallStatus: SkillWorkflowOverallStatus
   currentStepId: string | null
   currentStepIndex: number | null
@@ -139,28 +125,12 @@ export interface SkillWorkflowSummariesResponse {
   items: SkillWorkflowSummary[]
 }
 
-export interface SkillWorkflowCandidate {
-  skillId: string
-  skillName: string
-  stepCount: number
-  integrationRevision: number
-  ready: boolean
-  reason?: string | null
-}
-
 const base = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/skill-workflow`
 
 export function createSkillWorkflowResource(http: HttpClient) {
   return {
     get: (projectId: string, options: { signal?: AbortSignal } = {}) =>
       http.get<SkillWorkflowState>(base(projectId), { signal: options.signal }),
-    candidate: (projectId: string, skillId?: string | null, options: { signal?: AbortSignal } = {}) =>
-      http.get<SkillWorkflowCandidate | null>(`${base(projectId)}/candidate`, {
-        query: skillId ? { skillId } : undefined,
-        signal: options.signal,
-      }),
-    activate: (projectId: string, skillId?: string | null, options: { signal?: AbortSignal } = {}) =>
-      http.post<SkillWorkflowState>(`${base(projectId)}/activate`, skillId ? { skillId } : {}, { signal: options.signal }),
     summaries: (projectIds: string[], options: { signal?: AbortSignal } = {}) => {
       const unique = Array.from(new Set(projectIds.map((id) => id.trim()).filter(Boolean)))
       if (!unique.length) return Promise.resolve<SkillWorkflowSummariesResponse>({ items: [] })
@@ -175,8 +145,6 @@ export function createSkillWorkflowResource(http: HttpClient) {
         // 幂等键就是 requestId 本身：同一次运行重发不会产生第二条
         idempotencyKey: input.requestId,
       }),
-    confirm: (projectId: string, input: SkillWorkflowConfirmInput, options: { signal?: AbortSignal } = {}) =>
-      http.post<SkillWorkflowState>(`${base(projectId)}/confirm`, input, { signal: options.signal }),
     skip: (projectId: string, input: SkillWorkflowSkipInput, options: { signal?: AbortSignal } = {}) =>
       http.post<SkillWorkflowState>(`${base(projectId)}/skip`, input, {
         signal: options.signal,
@@ -198,12 +166,6 @@ export type SkillWorkflowResource = ReturnType<typeof createSkillWorkflowResourc
 
 export const getSkillWorkflow = (projectId: string, options?: { signal?: AbortSignal }) =>
   createSkillWorkflowResource(studioHttpApi().http).get(projectId, options)
-
-export const getSkillWorkflowCandidate = (projectId: string, skillId?: string | null, options?: { signal?: AbortSignal }) =>
-  createSkillWorkflowResource(studioHttpApi().http).candidate(projectId, skillId, options)
-
-export const activateSkillWorkflow = (projectId: string, skillId?: string | null, options?: { signal?: AbortSignal }) =>
-  createSkillWorkflowResource(studioHttpApi().http).activate(projectId, skillId, options)
 
 export const listSkillWorkflowSummaries = (projectIds: string[], options?: { signal?: AbortSignal }) =>
   createSkillWorkflowResource(studioHttpApi().http).summaries(projectIds, options)

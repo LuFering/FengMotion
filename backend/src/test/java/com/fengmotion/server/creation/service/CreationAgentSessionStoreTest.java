@@ -42,6 +42,21 @@ class CreationAgentSessionStoreTest {
     }
 
     @Test
+    void compactedWatermarkBelongsToTheExactBinding(@TempDir Path root) {
+        CreationAgentSessionStore.save(root, "s", "claude", root, "first");
+        CreationAgentSessionStore.save(root, "s", "codex", root, "second");
+        var first = CreationAgentSessionStore.findLatest(root, "s", "claude").orElseThrow();
+        CreationAgentSessionStore.recordCompaction(root, "s", first, 123L, 200000L);
+        var compacted = CreationAgentSessionStore.findLatest(root, "s", "claude").orElseThrow();
+        assertEquals(123L, compacted.compactedTokens());
+        assertEquals(200000L, compacted.compactedWindow());
+        assertNull(CreationAgentSessionStore.findLatest(root, "s", "codex").orElseThrow().compactedTokens());
+        CreationAgentSessionStore.save(root, "s", "claude", root, "replacement");
+        CreationAgentSessionStore.recordCompaction(root, "s", compacted, 321L, null);
+        assertNull(CreationAgentSessionStore.findLatest(root, "s", "claude").orElseThrow().compactedTokens());
+    }
+
+    @Test
     void stableWorkspaceKeepsConstantCwdAcrossRoundsAndAppliesAtomically(@TempDir Path root) throws Exception {
         Files.createDirectories(root.resolve("src"));
         Files.writeString(root.resolve("src/index.tsx"), "export const v = 1;\n");
@@ -133,6 +148,13 @@ class CreationAgentSessionStoreTest {
         CreationAgentSessionStore.save(root, "chat-x", "claude", cwd, "cl-1");
         assertEquals("thr-codex", CreationAgentSessionStore.find(root, "chat-x", "codex", cwd).orElseThrow().nativeSessionId());
         assertEquals("cl-1", CreationAgentSessionStore.find(root, "chat-x", "claude", cwd).orElseThrow().nativeSessionId());
+        CreationAgentSessionStore.save(root, "chat-x", "dsh-sdk", cwd, "sdk-1");
+        assertEquals("sdk-1", CreationAgentSessionStore.findLatest(root, "chat-x", "deepseek").orElseThrow().nativeSessionId());
+        CreationAgentSessionStore.clear(root, "chat-x", "dsh-sdk");
+        assertTrue(CreationAgentSessionStore.findLatest(root, "chat-x", "dsh-sdk").isEmpty());
+        assertTrue(CreationAgentSessionStore.findLatest(root, "chat-x", "agy").isEmpty());
+        assertTrue(CreationAgentSessionStore.findLatest(root, "chat-x", null).isPresent());
+        assertEquals("cl-1", CreationAgentSessionStore.findLatest(root, "chat-x", "claude").orElseThrow().nativeSessionId());
         CreationAgentSessionStore.clear(root, "chat-x");
         assertTrue(CreationAgentSessionStore.find(root, "chat-x", "codex", cwd).isEmpty());
         assertTrue(CreationAgentSessionStore.find(root, "chat-x", "claude", cwd).isEmpty());

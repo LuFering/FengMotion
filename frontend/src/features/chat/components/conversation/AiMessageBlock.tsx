@@ -40,6 +40,8 @@ import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import '@/features/chat/styles/components/thread-shared.css'
 
 export interface AiMessageBlockProps {
+  /** 执行过程由独立窗口呈现时，主对话仍保留交付、错误和可交互提问。 */
+  answerOnly?: boolean
   m: ChatMessage
   /** 是不是线程里最后一条（操作条常显、提问表单可交互） */
   isLast: boolean
@@ -82,7 +84,7 @@ export interface AiMessageBlockProps {
 }
 
 /** 对话线程里的一条 AI 回复：过程区（思考、工具调用）、正文与提问表单、失败提示、操作条，以及文件改动和交付产物。 */
-export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null, onSeekTime }: AiMessageBlockProps) {
+export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false, m, isLast, pending, projectId, turn = null, outcome = null, noChange = null, onOpenWorkbench, onStopCreation, saveRetry = null, retryLastRound, send, extra, avatar, runVariant = 'full', nextUserText = null, allowRenderDraft, shippedIn, livePhase = null, onSeekTime }: AiMessageBlockProps) {
   /* 提问卡 / 样帧卡已答：下一条用户消息是表单答案或样帧选择 */
   const formAnswered = Boolean(nextUserText && isFormAnswersMessage(nextUserText))
   const chosenSketch = chosenSketchId(nextUserText)
@@ -110,7 +112,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
   }, [turn, creationRunning, m.text])
   const process = useMemo(() => processSummary(m), [m])
   const processOpen = processManual ?? (m.streaming === true || Boolean(m.failed) || Boolean(m.stopped))
-  const hideProcess = (process !== null || narration !== null) && !processOpen
+  const hideProcess = answerOnly || ((process !== null || narration !== null) && !processOpen)
   const hasStagedReasoning = useMemo(() => {
     if (!m.thinking) return false
     return splitAssistantTurn(m.text, m.executedTools ?? [], m.thinkingSegments ?? [])
@@ -123,15 +125,15 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
   const block = (
     <div className="cv3-ai-block" data-row-kind="assistant" data-streaming={m.streaming || undefined}
          data-last={isLast || undefined} data-creation={turn ? (creationRunning ? 'running' : 'done') : undefined}>
-      {(process || narration) && m.streaming !== true && !creationRunning && (
+      {!answerOnly && (process || narration) && m.streaming !== true && !creationRunning && (
         <ProcessToggle summary={process ?? { thoughts: 0, tools: 0, failed: 0 }} open={processOpen}
           onToggle={() => setProcessManual(!processOpen)}
-          state={m.failed ? 'failed' : m.stopped ? 'stopped' : 'done'}
+          state={m.failed ? 'failed' : m.stopped || turn?.cancelled ? 'stopped' : 'done'}
           elapsedMs={m.render?.elapsedMs ?? null}
           skillName={usedSkill?.name ?? null} />
       )}
       {/* 制作叙述（Agent 边做边说的话）归入过程：展开过程时一起看，不再在回复末尾单独挂「查看制作过程」 */}
-      {narration && processOpen && !creationRunning ? (
+      {!answerOnly && narration && processOpen && !creationRunning ? (
         <div className="cv3-narration-body"><MarkdownText text={narration} projectId={projectId} onSeekTime={onSeekTime} /></div>
       ) : null}
       {/* 「本轮未改动工程」按**轮次**显示：用这条回复的 taskId
@@ -141,7 +143,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
         <SystemDivider onDismiss={noChange.onDismiss}>本轮没有改动工程，也没有生成新版本</SystemDivider>
       ) : null}
       {/* 本轮按哪个技能做（契约 skills.md §4）：并进过程折叠行；没有过程可折叠时才单独一行 */}
-      {usedSkill && !process && !narration && !creationRunning ? (
+      {!answerOnly && usedSkill && !process && !narration && !creationRunning ? (
         <p className="cv3-skill-used">本轮按『<b>{usedSkill.name}</b>』技能制作<span>· {SKILL_MODE_LABEL[usedSkill.mode] ?? '技能'}</span></p>
       ) : null}
       {/* ══ 过程区（turn-process）═══════════════════════════
@@ -274,7 +276,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
         </details>
       )}
       {/* 这一轮的过程诊断（压缩 / 截断 / 重试）：挂在所属回复下面，翻回前面几轮也看得到 */}
-      <DiagnosticsDivider diagnostics={m.diagnostics} />
+      {!answerOnly && <DiagnosticsDivider diagnostics={m.diagnostics} />}
 
       {m.changes && m.changes.length > 0 && (
         <div className="cv3-changes">
@@ -290,7 +292,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ m, isLast, pending,
         </div>
       )}
       {/* 回答之后的收尾，顺序照 dsh：先「改了什么」，再「交付了什么」，最后是操作条。 */}
-      {fileChanges.length > 0 && !m.streaming ? <FileChanges changes={fileChanges} /> : null}
+      {!answerOnly && fileChanges.length > 0 && !m.streaming ? <FileChanges changes={fileChanges} /> : null}
       {m.deliverables && m.deliverables.length > 0 && (
         <Deliverables
           files={m.deliverables}

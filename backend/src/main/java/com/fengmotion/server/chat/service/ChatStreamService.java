@@ -26,6 +26,7 @@ import com.fengmotion.server.harness.client.DshProcess;
 import com.fengmotion.server.harness.client.DshSdkSession;
 import com.fengmotion.server.harness.config.HarnessProperties;
 import com.fengmotion.server.harness.service.HarnessService;
+import com.fengmotion.server.harness.domain.HarnessEngine;
 
 @Service
 public class ChatStreamService {
@@ -258,8 +259,6 @@ public class ChatStreamService {
         return harness.isAvailable();
     }
 
-    static final List<String> EFFORT_LEVELS = List.of("low", "medium", "high", "max", "ultra");
-
     public void validateSelection(String id, String model, String reasoningEffort) {
         if (com.fengmotion.server.harness.client.NativeHarnesses.supports(id)) {
             try { nativeHarnesses.validate(new com.fengmotion.server.harness.client.NativeHarnesses.Selection(id, model, reasoningEffort)); }
@@ -269,41 +268,13 @@ public class ChatStreamService {
     }
 
     public void validateSelection(String model, String reasoningEffort) {
-        if (model != null && (model.isBlank() || model.length() > 256
-                || harness.listModels(HarnessService.DSH_ID).stream().noneMatch(entry -> entry.id().equals(model)))) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "模型不在当前引擎的可选目录中");
+        if (model == null && reasoningEffort == null) return;
+        try {
+            HarnessService.requireSelection(harness.listModels(HarnessService.DSH_ID),
+                    model == null ? properties.getModel() : model, reasoningEffort, false);
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", ex.getMessage());
         }
-        if (reasoningEffort != null && !EFFORT_LEVELS.contains(reasoningEffort)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "推理强度无效");
-        }
-    }
-
-    String resolveEffort(String model, String requested) {
-        if (requested == null || !EFFORT_LEVELS.contains(requested)) {
-            return null;
-        }
-        String effectiveModel = model == null || model.isBlank() ? properties.getModel() : model;
-        List<String> supported = harness.listModels(HarnessService.DSH_ID).stream()
-                .filter(entry -> entry.id().equals(effectiveModel))
-                .findFirst()
-                .map(HarnessService.ModelEntry::reasoningEfforts)
-                .orElse(null);
-        if (supported == null) {
-            return requested;
-        }
-        for (int level = EFFORT_LEVELS.indexOf(requested); level >= 0; level--) {
-            if (supported.contains(EFFORT_LEVELS.get(level))) {
-                return EFFORT_LEVELS.get(level);
-            }
-        }
-        // 连比它更低的档位都没有（例如模型只支持 high）：用它最低的那一档，
-        // 而不是丢掉选择让引擎自己猜 —— 那样界面显示与实际生效会对不上。
-        for (String level : EFFORT_LEVELS) {
-            if (supported.contains(level)) {
-                return level;
-            }
-        }
-        return null;
     }
 
     private Duration turnBudget() {
@@ -405,7 +376,7 @@ public class ChatStreamService {
 
     public void stream(String sessionId, PrintWriter writer, String text, JsonNode attachments,
                        String engine, String model, String effort, Runnable flush) {
-        if (!com.fengmotion.server.harness.client.NativeHarnesses.supports(engine)) {
+        if (HarnessEngine.selected(engine) == HarnessEngine.DSH) {
             stream(sessionId, writer, text, attachments, model, effort, flush); return;
         }
         currentFlush.set(flush);
@@ -426,7 +397,7 @@ public class ChatStreamService {
                     : com.fengmotion.server.creation.service.CreationAgentSessionStore.find(projectRoot, sessionId, engine, cwd);
             String reply;
             String nativeSid = null;
-            if (projectRoot != null) {
+            if (projectRoot != null || HarnessEngine.selected(engine).acp()) {
                 var result = nativeHarnesses.runCreationSessionLazy(
                         new com.fengmotion.server.harness.client.NativeHarnesses.Selection(engine, model, effort),
                         cwd,
@@ -735,7 +706,8 @@ public class ChatStreamService {
         ChatTurnTiming timing = new ChatTurnTiming();
         try {
             String effectiveModel = model == null ? properties.getModel() : model;
-            String effectiveEffort = resolveEffort(model, reasoningEffort);
+            validateSelection(model, reasoningEffort);
+            String effectiveEffort = reasoningEffort;
             DshSdkSession driver;
             boolean reusedWarmProcess = false;
             if (sessionPool != null) {
@@ -795,7 +767,7 @@ public class ChatStreamService {
                     if (sharedBinding.isPresent()) {
                         LOG.warn("DSH 共享会话续接失败（{}），自动降级为新会话并附历史上下文：session={}",
                                 resumeFailure.getMessage(), sessionId);
-                        com.fengmotion.server.creation.service.CreationAgentSessionStore.clear(projectRoot, sessionId);
+                        com.fengmotion.server.creation.service.CreationAgentSessionStore.clear(projectRoot, sessionId, HarnessService.DSH_ID);
                         harnessSessionId = "fm-create-" + sessionId + "-" + UUID.randomUUID().toString().substring(0, 8);
                         continuation = false;
                         importHistory = true;

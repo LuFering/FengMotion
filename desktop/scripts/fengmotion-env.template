@@ -9,3 +9,11 @@
 #
 # 可选：GitHub 令牌，用于导入私有仓库的 skill 包，或突破未登录限额（每小时 60 次）。
 # FENGMOTION_GITHUB_TOKEN=
+#
+# 可选：手动指定某个引擎的可执行文件（绝对路径）。设置后桌面端不再为该引擎自动查找，
+# 后端直接使用这里的值。不设置时桌面端会在常见安装目录里查找并补进 PATH。
+# FENGMOTION_HARNESS_BIN=/absolute/path/to/dsh
+# FENGMOTION_HARNESS_CODEX_BIN=/absolute/path/to/codex
+# FENGMOTION_HARNESS_CLAUDE_BIN=/absolute/path/to/claude
+# FENGMOTION_HARNESS_OPENCODE_BIN=/absolute/path/to/opencode
+# FENGMOTION_HARNESS_AGY_BIN=/absolute/path/to/agy

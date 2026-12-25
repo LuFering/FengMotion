@@ -126,6 +126,12 @@ fengmotion:
     enabled: true
     # dsh 可执行文件；可写绝对路径或裸命令名（裸名依赖服务进程的 PATH）。
     bin: dsh
+    # 可选的 CLI 路径，留空时使用本机命令发现。ENV 兼容桌面配置模板。
+    codex-bin: ${FENGMOTION_HARNESS_CODEX_BIN:}
+    codex-home: ${FENGMOTION_HARNESS_CODEX_HOME:${CODEX_HOME:}}
+    claude-bin: ${FENGMOTION_HARNESS_CLAUDE_BIN:}
+    opencode-bin: ${FENGMOTION_HARNESS_OPENCODE_BIN:}
+    agy-bin: ${FENGMOTION_HARNESS_AGY_BIN:}
     # 使用的 dsh profile：sdk 是官方面向进程外集成的正式入口。
     profile: sdk
     # 让 SDK 子进程带上第三方提供商的 provider 配置（路径按本机实际情况填写）。

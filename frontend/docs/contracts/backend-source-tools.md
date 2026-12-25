@@ -1,6 +1,6 @@
 # 后端源码工具与恢复契约
 
-更新：2026-11-23。以下接口均以 `/api/projects/{projectId}` 为前缀，成功和业务错误均 `Cache-Control: no-store`。这是后端能力契约，不代表前端已接入控件。
+更新：2026-11-23；2026-12-24 移除后台工作台作业与审阅决定写入；2026-12-25 工作台接入历史版本源码只读预览。以下接口均以 `/api/projects/{projectId}` 为前缀，成功和业务错误均 `Cache-Control: no-store`。这是后端能力契约，不代表前端所有接口均已接入控件。
 
 JSON请求严格解析：版本、修订号和帧号等整数字段不接受小数截断；重复字段、多份拼接JSON返回400 `validation_error`，不进入任务或文件写入。
 
@@ -18,44 +18,11 @@ JSON请求严格解析：版本、修订号和帧号等整数字段不接受小�
 
 返回前真实解码PNG并核对渲染规格，不接受只有PNG签名的坏文件；像素预算33,177,600，超过或规格不一致为 `frame_invalid`。工作稿状态读取期间版本变化返回409，而不是混合旧版与新版元数据。
 
-## 后台工作台操作
+## 版本审阅记录（只读）
 
-`POST /workbench-jobs` 返回202；`GET /workbench-jobs/{requestId}` 查询；`POST /workbench-jobs/{requestId}/cancel` 取消；`GET /workbench-jobs` 返回最近100项。
+`GET /scene/versions/{version}/reviews`：读取本地审阅历史，`no-store`。`POST` 追加审阅决定已移除（2026-12-24），不能再新增决定；此前写入的记录仍可读取。依赖它的版本技术核验作业（`version_verify`）与 `timeline_recovery`、`shot_preview`、`shot_commit`、`version_export` 等后台工作台作业（`/workbench-jobs` 四个端点）一并移除，前端不再调用。
 
-```json
-{"requestId":"unique-id","kind":"timeline_recovery","artifactPath":"renders/film.mp4"}
-```
-
-- `timeline_recovery`：需要 `artifactPath`，结果为真实轨道清单。恢复前后验证视频指纹及来源快照，不登记新版本。
-- `shot_preview`：需要 `candidate`，字段同镜头候选原同步接口（`requestId`为UUID、`baseVersion`、`sourceHash`、`shotId`、`componentSource`、可选`prompt`）。结果为候选预览信息，不应用工作稿。
-- `shot_commit`：需要 `version`、`candidateId`。结果为提交版本、视频及源码指纹，重复候选不会重复登记版本。
-- `version_verify`：需要 `version`，不接收artifactPath/candidate；按该版本权威产物进行只读技术完整性核验，不渲染、不写源码、不新增视频版本。
-
-镜头装配带voiceover时，保存的轨道清单除shots外还包含独立voiceover音轨，覆盖合成时长；它表达装配槽位，不等于源音频实际有效发声时长或音画同步检查。
-
-作业响应字段：`projectId`、`requestId`、`kind`、`state`、`result`、`errorCode`、`error`、`createdAt`。状态为 `accepted/running/completed/failed/cancelled/interrupted`。同ID同内容返回原作业；同ID不同内容返回409 `task_idempotency_conflict`。执行器2个并发、20个排队；队列满会持久化失败，不静默丢任务。
-
-排队取消立即移出执行器；执行取消待清理结束后收尾。已经提交的版本不因取消撤销。重启后先读取已经存在的轨道或候选提交凭据，能确认完成则恢复结果；无证据则标记interrupted，不自动重新调用渲染。用户核对后可用新请求ID重试，候选ID保持不变可利用提交幂等。
-
-旧同步接口继续兼容。使用新后台接口需要客户端主动接入，后端不会将原同步响应暗中变成202。
-
-### 版本技术核验结果
-
-提交 `{"requestId":"...","kind":"version_verify","version":2}` 后通过同一作业查询。作业 `completed` 只表示核验执行结束，须读取 `result.conclusion`（passed/failed/not_run）。结果包含projectId、version、artifactPath、videoHash、checkedAt、scope=`technical-integrity-v1`、checks逐项状态/错误码/证据。实际检查视频存在与SHA-256、ffprobe帧数/时长/帧率/画布、轨道绑定和源码快照/入口；探测器不可用或无法给出帧数时不能标通过。核验期间视频变化使结果作废。
-
-`visualReview`固定为 `not_run`：此接口不检查内容事实、构图/遮挡、叙事、授权、音画同步或完整解码，不等于可交付或人工验收。已有同请求结果是当时的证据，视频之后变化需用新请求ID复检；重启丢失报告时标interrupted，不因有视频就猜核验通过。此能力不改变通用checkExecution尚未接入的声明。
-
-### 版本审阅记录
-
-`GET/POST /scene/versions/{version}/reviews`：读取/追加本地审阅决定，均no-store。POST示例：
-
-```json
-{"requestId":"review-1","expectedRevision":0,"decision":"approved","note":"已观看该版","videoHash":"64位SHA256","verificationRequestId":"verify-1"}
-```
-
-决定为approved/rejected；拒绝必须附原因，通过必须引用同项目、同版本、同视频摘要的已通过version_verify。新增决定只允许当前版本，项目操作锁覆盖提交检查；旧记录只追加、最多500条，使用expectedRevision防覆盖，同requestId同内容返回原决定，不同内容409。
-
-GET返回revision、state（unreviewed/approved/rejected/stale）、videoHash、unavailableCode、latest及history。视频内容变化或缺失使既有决定stale；新版本（包括恢复产生的新版本）没有继承审批。技术核验报告不会因此变成“视觉已检查”。`recordedVia:local-review-api`只标记录通道：当前没有可信用户认证，不能证明调用者一定是人，不能当作有身份签名的正式验收，也未自动接工作流交付。旧的local-documents review是自由反馈记录，不自动迁为批准决定。
+返回 `revision`、`state`（`unreviewed` / `approved` / `rejected` / `stale`）、`videoHash`、`unavailableCode`、`latest`、`history`。没有记录时 `state=unreviewed`；视频内容变化或缺失使既有决定变为 `stale`；新版本（包括恢复产生的新版本）不继承审批。历史记录中的 `recordedVia:local-review-api` 只标记录通道，不代表有身份签名的正式验收，也未自动接入工作流交付。
 
 ## 写入中断恢复
 
@@ -77,6 +44,8 @@ GET返回revision、state（unreviewed/approved/rejected/stale）、videoHash、
 {"sourceHash":"当前指纹","lockToken":"刚读取的锁token或null","recoveryId":"待恢复日志ID或null"}
 ```
 
+常见非 2xx 业务错误码：`422 source_recovery_invalid`（参数或指纹格式非法）、`409 source_changed`（读取后工作稿已变更，需重读再试）、`409 source_busy`（写入锁或待恢复记录属主进程仍在线）、`409 recovery_manual_required`（发现日志外修改，保留现场需人工核对）、`500 source_recovery_failed`（恢复执行失败）。
+
 恢复必须排除所有已登记的项目活动，包括实时预览；不能在预览继续写文件时恢复。存活进程、未知/无效锁身份、token不匹配均拒绝；已确认退出的锁移入隔离目录保留证据。恢复使用原稿副本、整体/条目指纹和目录替换阶段判断现场；发现日志外修改返回 `recovery_manual_required`，保留现场而非覆盖。日志指向的结果已被数据库提交时保留已提交内容并收尾日志；无版本提交且与中断现场吻合时恢复原稿。
 
 新多文件应用/恢复在 `.fengmotion/restore-backups/{id}/recovery.json` 记录阶段；有未收尾日志的编辑、出片和预览启动返回 `source_recovery_required`。早期没有日志的遗留备份不能凭目录名称自动推断。PID仍存活（包括可能复用）时保持拒绝，不按时间抢锁。该通道处理进程中断，不保证磁盘物理损坏或任意外部编辑可自动恢复。
@@ -85,7 +54,7 @@ GET返回revision、state（unreviewed/approved/rejected/stale）、videoHash、
 
 ## 执行隔离与部署
 
-历史只读预览：`POST/GET/DELETE /scene/versions/{version}/live-preview`。使用该版本的已校验快照建立独立临时工程，与当前稿共用三个就绪预览名额和空闲回收机制。响应结构沿用实时预览接口；预览运行时的 `state` 返回 `readOnly:true`，`edit`、`undo` 拒绝为422 `preview_read_only`。关闭/回收时先退出进程，再清理副本。无源码快照的旧版本返回不可用，不能使用当前源码冒充历史。普通入口与镜头装配均支持；装配使用共享 `shot-assembly.mjs` 在内存生成入口，不写工程。清单无效时保留上次有效预览并报告构建错误。
+历史只读预览：`POST/GET/DELETE /scene/versions/{version}/live-preview`。使用该版本的已校验快照建立独立临时工程，与当前稿共用三个就绪预览名额和空闲回收机制。响应结构沿用实时预览接口；预览运行时的 `state` 返回 `readOnly:true`，`edit`、`undo` 拒绝为422 `preview_read_only`。关闭/回收时先退出进程，再清理副本。无源码快照的旧版本返回不可用，不能使用当前源码冒充历史。普通入口与镜头装配均支持；装配使用共享 `shot-assembly.mjs` 在内存生成入口，不写工程。清单无效时保留上次有效预览并报告构建错误。前端只对 `film.kind=project-render` 且同时有非空 `sourceSnapshot` 和 `sourceHash` 的版本展示入口，在独立弹层运行快照，不接入当前工作稿时间线、编辑、批注或 AI 修改目标；打开时 POST，关闭、切换版本或卸载时 DELETE。
 
 普通工作稿、旧制作、镜头首次制作和项目聊天源码修改均使用独立候选副本，只有基线和写入校验通过才应用源码。清单覆盖 `src/`、`public/`、`components/`、`scenes/`、`styles/`、`assets/`，以及根目录 `.tsx/.ts/.jsx/.js/.mjs/.cjs/.css/.json` 文件；排除隐藏文件、`project.json`、`creation-state.json`、`recovery.json` 和锁文件。工程指引复制为上下文，不写回原稿。聊天使用显式历史恢复上下文；不继续复用绑定旧临时目录的引擎会话。旧快照若从未保存根目录组件，不会伪装补齐，当前稿需重新出片建立完整快照。
 
@@ -93,13 +62,15 @@ GET返回revision、state（unreviewed/approved/rejected/stale）、videoHash、
 
 独立副本不等于操作系统Agent沙箱。运行时使用共享依赖；Node或外部编辑器不应绕过写入协议。新后端对SQLite文件取得操作系统级租约，第二个新实例使用同一数据库会启动失败；旧版本未实现该租约时，升级仍需先关闭旧实例。不同数据库可独立启动。
 
-验收脚本 `backend/src/test/workbench-source/launch-acceptance.py` 支持 `--verify-frame`、`--verify-jobs`、`--verify-shots`、`--verify-data-lease`、`--verify-history`，模型路径可选 `--real-agent --verify-chat` 或 `--real-agent --verify-legacy`。仅在隔离数据库和新建工程运行。
+验收脚本 `backend/src/test/workbench-source/launch-acceptance.py` 支持 `--verify-frame`、`--verify-data-lease`、`--verify-history`、`--verify-import`，模型路径可选 `--real-agent --verify-chat` 或 `--real-agent --verify-legacy`。仅在隔离数据库和新建工程运行。
 
 `--root-source` 使用根目录入口、实际导入的 `components/Caption.tsx`、样式与 `theme.json`，验证快照内容、版本清单、恢复删除新文件及原依赖还原；可与真实模型及历史预览检查组合使用。
 
 ## 渲染结果边界
 
-工程渲染、镜头确认和声明文字修改的新版本记录实际共享运行时的 `remotion`、`@remotion/renderer`、`@remotion/bundler`、`react` 安装版本，不把 package.json 的依赖范围当成已使用版本。快照保存源码与本地素材，不打包完整node_modules；回放时不保证外部依赖升级后的逐像素一致。
+镜头装配带voiceover时，保存的轨道清单除shots外还包含独立voiceover音轨，覆盖合成时长；它表达装配槽位，不等于源音频实际有效发声时长或音画同步检查。
+
+工程渲染和声明文字修改的新版本记录实际共享运行时的 `remotion`、`@remotion/renderer`、`@remotion/bundler`、`react` 安装版本，不把 package.json 的依赖范围当成已使用版本。快照保存源码与本地素材，不打包完整node_modules；回放时不保证外部依赖升级后的逐像素一致。
 
 两条渲染器均拒绝非零退出、缺失/非法帧数、画布或帧率、空产物与符号链接产物。工具stdout上限2MiB，超过返回 `process_output_too_large`，stderr仅有界读取尾部；这限制内存消耗，不代表临时日志文件已有磁盘配额。
 

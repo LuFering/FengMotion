@@ -32,6 +32,31 @@ public class CreationSessionBridge implements CreationSessionAccess {
     }
 
     @Override
+    public String switchContext(String sessionId, String currentMessageId, java.time.Instant seenAt) {
+        if (sessionId == null || currentMessageId == null) return "";
+        var current = messages.findById(currentMessageId)
+                .filter(m -> sessionId.equals(m.sessionId()) && ChatMessage.ROLE_USER.equals(m.role()));
+        if (current.isEmpty()) return "";
+        long end = current.get().seq();
+        var recent = messages.findAfterSeq(sessionId, Math.max(0, end - 17), 16);
+        StringBuilder context = new StringBuilder();
+        boolean started = false;
+        for (var message : recent) {
+            if (message.seq() >= end) break;
+            if (seenAt != null && !message.createdAt().isAfter(seenAt)) continue;
+            boolean user = ChatMessage.ROLE_USER.equals(message.role());
+            if (!user && (!started || !ChatMessage.ROLE_ASSISTANT.equals(message.role()))) continue;
+            if (message.text() == null || message.text().isBlank()) continue;
+            started = true;
+            String text = message.text();
+            context.append(user ? "用户：" : "助手：")
+                    .append(text, 0, Math.min(1500, text.length())).append('\n');
+        }
+        return context.isEmpty() ? "" : "以下为切换引擎期间的对话记录，仅作背景。以项目当前文件和本轮要求为准。\n"
+                + context + "\n本轮要求：\n";
+    }
+
+    @Override
     public void saveReply(String sessionId, String userMessageId, String requestId, String reply) {
         saveReply(sessionId, userMessageId, requestId, reply, null);
     }
@@ -115,16 +140,9 @@ public class CreationSessionBridge implements CreationSessionAccess {
     }
 
     @Override
-    public void updateLatestAssistantUsage(String sessionId, com.fasterxml.jackson.databind.JsonNode usage) {
-        if (sessionId == null || sessionId.isBlank() || usage == null || usage.isEmpty()) return;
-        var list = messages.findAfterSeq(sessionId, 0, 200);
-        for (int i = list.size() - 1; i >= 0; i--) {
-            var m = list.get(i);
-            if (ChatMessage.ROLE_ASSISTANT.equals(m.role())) {
-                messages.updateUsage(m.id(), usage);
-                return;
-            }
-        }
+    public void updateReplyDiagnostics(String messageId, com.fasterxml.jackson.databind.JsonNode diagnostics) {
+        if (messageId == null || messageId.isBlank() || diagnostics == null || !diagnostics.isArray() || diagnostics.isEmpty()) return;
+        messages.updateDiagnostics(messageId, diagnostics);
     }
 
     private static ApiException bad(String message) {

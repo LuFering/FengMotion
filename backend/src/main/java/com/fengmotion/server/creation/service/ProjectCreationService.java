@@ -6,8 +6,10 @@ import com.fengmotion.server.project.service.ProjectSourceSnapshots;
 import com.fengmotion.server.project.store.CreationStateStore;
 import com.fengmotion.server.creation.domain.CreationSessionAccess;
 import com.fengmotion.server.creation.domain.CreateRequest;
+import com.fengmotion.server.creation.domain.CreationScope;
 import com.fengmotion.server.project.service.ProjectFilmConfig;
 import com.fengmotion.server.render.service.ProjectFilmRenderer;
+import com.fengmotion.server.render.service.VideoTimeline;
 import com.fengmotion.server.workflow.service.WorkflowProjectService;
 
 import java.nio.file.Path;
@@ -353,7 +355,43 @@ public class ProjectCreationService {
             throw new ApiException(HttpStatus.CONFLICT, "source_changed", "工作稿已变化，请重新读取目标后提交");
         }
         if (request.target() != null) sourceTargets.validate(root, request.target());
-        if (request.scope() != null) request.scope().validateAgainst(versionSpec(projectId, actualVersion));
+        if (request.sourceTargets() != null) sourceTargets.validateBatch(root, request.sourceTargets());
+        if (request.scope() != null) {
+            request.scope().validateAgainst(versionSpec(projectId, actualVersion));
+            // 多条批注：每条 film 片段都要逐项核对成片旁的轨道清单（live 的只按工作稿校验）。
+            for (var filmScope : request.scope().filmClips()) validateFilmClip(project, request, filmScope);
+        }
+        // 画面区域批注的参考拼图与单范围截图走同一套 JPEG / PNG 校验：受理时即拒绝坏图，不等到 Agent 启动后失败。
+        if (request.previewImage() != null) CreateAgentRunner.previewImages(request.previewImage());
+    }
+
+    /** @param scope 要核对的范围；单范围请求就是 request.scope()，多条批注时是其中一条 film 片段。 */
+    private void validateFilmClip(Project project, CreateRequest request, CreationScope scope) {
+        var clip = scope.clip();
+        var range = scope.timeRange();
+        var conflict = new ApiException(HttpStatus.CONFLICT, "source_changed", "成片轨道与当前工作稿不一致，请在实时预览重新选择片段");
+        String path = scenes.findVersion(project.id(), request.baseVersion())
+                .map(version -> version.artifactPath()).orElseThrow(() -> conflict);
+        var manifest = VideoTimeline.read(TRACE_JSON, VideoTimeline.projectVideo(project.rootPath(), path), path)
+                .orElseThrow(() -> conflict);
+        if (!"sequences".equals(manifest.path("detail").asText())
+                || !request.sourceHash().equals(manifest.path("sourceHash").asText())) throw conflict;
+        // 清单 ID 可以区分两条记录，但源码里没有这些 ID。相同名称和帧区间不能只凭轨道顺序猜。
+        boolean matched = false;
+        int candidates = 0;
+        for (var track : manifest.path("tracks")) {
+            if (!clip.trackName().equals(track.path("name").asText())) continue;
+            for (var item : track.path("clips")) {
+                double start = item.path("start").asDouble();
+                if (!clip.clipName().equals(item.path("name").asText()) || Math.round(start * 1000) != range.startMs()
+                        || Math.round((start + item.path("duration").asDouble()) * 1000) != range.endMs()) continue;
+                candidates++;
+                matched |= clip.trackId().equals(track.path("id").asText()) && clip.clipId().equals(item.path("id").asText());
+            }
+        }
+        if (!matched) throw conflict;
+        if (candidates > 1) throw new ApiException(HttpStatus.CONFLICT, "source_changed",
+                "多个片段的轨道名、片段名和时间完全相同，请先给片段或父级设置不同的名称");
     }
 
     /**
@@ -399,6 +437,11 @@ public class ProjectCreationService {
                 if (askOnly) requestHash += "|output=ask";
                 else if (draftOnly) requestHash += "|output=draft";
                 if (draftOnly) requestHash += "|source=" + draftRequest.sourceHash() + "|target=" + draftRequest.target();
+                if (draftOnly && Boolean.TRUE.equals(draftRequest.botDispatch())) requestHash += "|botDispatch=true";
+                if (draftOnly && draftRequest.sourceTargets() != null) {
+                    requestHash += "|sourceTargets=" + computeFingerprint(projectId, null,
+                            TRACE_JSON.valueToTree(draftRequest.sourceTargets()), null, expectedVersion, null);
+                }
                 if (draftOnly && draftRequest.scope() != null) requestHash += "|scope=" + draftRequest.scope();
                 /* 来源技能步骤：步骤身份 / 接入修订 / 台账修订都进幂等指纹，同一 requestId 不能复用到别的步骤。 */
                 if (draftRequest != null && draftRequest.skillStepRun()) requestHash += "|skillStep=" + draftRequest.skillStep();
@@ -617,10 +660,12 @@ public class ProjectCreationService {
             String reasoning = null;
             JsonNode reasoningSegments = null;
             JsonNode usage = null;
+            JsonNode diagnostics = null;
             if (progressStore != null && requestId != null && !requestId.isBlank()) {
                 var rawTrace = progressStore.peekFinishedTrace(requestId);
                 if (rawTrace != null) {
                     var trace = preserveOffsets ? rawTrace.forInterruptedTurn(reply.length()) : rawTrace.forFinalReply();
+                    if (!trace.diagnostics().isEmpty()) diagnostics = TRACE_JSON.valueToTree(trace.diagnostics());
                     if (trace.toolCalls() != null && !trace.toolCalls().isEmpty()) {
                         toolCalls = TRACE_JSON.valueToTree(trace.toolCalls());
                     }
@@ -636,6 +681,9 @@ public class ProjectCreationService {
             }
             String messageId = sessionAccess.saveReplyReturningId(sessionId, userMessageId, requestId, reply, render,
                     toolCalls, reasoning, reasoningSegments, usage);
+            if (messageId != null && diagnostics != null) {
+                sessionAccess.updateReplyDiagnostics(messageId, diagnostics);
+            }
             log.info("已自动将创作助手回复持久化到服务端会话：sessionId={}, taskId={}, messageId={}",
                     sessionId, userMessageId, messageId);
             return new SavedReply(true, messageId);
@@ -749,7 +797,13 @@ public class ProjectCreationService {
         if (draftOnly && draftRequest.scope() != null) {
             // 范围以结构化段落进提示（契约 §12.2）：不依赖前端在用户原话后拼的那句时间说明。
             instruction = (instruction == null ? "按已有要求修改工程" : instruction) + "\n\n"
-                    + draftRequest.scope().promptBlock(versionSpec(projectId, currentVersion(projectId)), previewImage != null);
+                    + draftRequest.scope().promptBlock(versionSpec(projectId, currentVersion(projectId)), previewImage != null)
+                    + "\n多轨保留：本次是目标改稿，只改上述指定范围内的片段/画面；其余时间段、轨道、叠层、音频、字幕、样式与共享结构保持不动。"
+                    + "若旧工程被用户明确要求多轨化，只重构分组与命名，保持原画面内容与帧时序不变。\n";
+        }
+        String specNote = projectSpecNote(project);
+        if (!specNote.isEmpty()) {
+            instruction = (instruction == null ? "按已有要求推进工程" : instruction) + specNote;
         }
         if (draftOnly) instruction = (instruction == null ? "按已有要求修改工程" : instruction) + (draftRequest.skillStepRun()
                 /* 来源技能步骤：本步要求的样帧 / 试片 / 混音 / 自检必须真实做出来（技能原工具照常可用）；
@@ -770,7 +824,7 @@ public class ProjectCreationService {
                     .withSkill(nonRenderMode && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get())
                     /* 步骤元数据全程保留在请求上（草稿作业按它校验「只做这一步」）。 */
                     .withSkillStep(draftOnly ? draftRequest.skillStep() : null);
-            var agentResult = draftOnly && draftRequest.target() != null
+            var agentResult = draftOnly && (draftRequest.target() != null || draftRequest.sourceTargets() != null)
                     ? sourceTargets.run(root, draftRequest, instruction, resources, agent, projectId)
                     : sourceDrafts.run(root, sourceRequest, instruction, resources, agent, projectId, shotTimeline,
                             nonRenderMode ? null : filmRenders::readMeta, nonRenderMode ? null : filmRenders::probeRenderable);
@@ -1001,6 +1055,30 @@ public class ProjectCreationService {
         if (project.rootPath() == null) return List.of();
         Path root = Path.of(project.rootPath()).toAbsolutePath().normalize();
         return filmRenders.sourceFiles(root);
+    }
+
+    /**
+     * 将项目已持久化的画面规格格式化为附给 Agent 的结构化上下文说明，
+     * 避免前端把「画面规格：...」拼进用户对话消息。未显式设置任何规格时返回空字符串。
+     */
+    static String projectSpecNote(Project project) {
+        if (project == null) return "";
+        boolean hasSize = project.width() != null && project.width() > 0
+                && project.height() != null && project.height() > 0;
+        boolean hasFps = project.fps() != null && Double.isFinite(project.fps())
+                && project.fps() >= 1 && project.fps() <= 240;
+        boolean hasDuration = project.targetDurationMs() != null && project.targetDurationMs() > 0;
+        if (!hasSize && !hasFps && !hasDuration) return "";
+        var parts = new java.util.ArrayList<String>();
+        if (hasSize) parts.add("分辨率 " + project.width() + "×" + project.height());
+        if (hasFps) parts.add("帧率 " + formatSpecNumber(project.fps()) + " fps");
+        if (hasDuration) parts.add("目标时长 " + formatSpecNumber(project.targetDurationMs() / 1000.0) + " 秒");
+        return "\n\n项目当前画面规格：" + String.join("，", parts)
+                + "。除非用户本轮明确要求更改，否则制作与配置 film.config.json 时请遵循此规格。";
+    }
+
+    private static String formatSpecNumber(double value) {
+        return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
     }
 
     /**

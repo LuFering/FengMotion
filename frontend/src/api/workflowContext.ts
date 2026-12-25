@@ -1,3 +1,4 @@
+import type { ChatMessageDiagnostic } from './types/chat'
 /**
  * 项目 × workflow-v0.1.1 创作上下文。
  *
@@ -17,7 +18,7 @@ import type { ChatMessageToolCall } from './types/chat'
 import type { ChatReasoningSegment } from './types/stream'
 
 export interface CreationProgressDiagnostic {
-  kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted'
+  kind: ChatMessageDiagnostic['kind']
   detail?: string
 }
 
@@ -108,11 +109,14 @@ export interface CreationState {
 export type OriginalIntegrity = 'ok' | 'suspect' | 'unknown'
 
 /** 工作稿文件允许的名称（B1） */
+/** 工作流面板编辑的两份导演工作稿。 */
 export type WorkflowDraftName = 'lookdev-brief' | 'film-plan'
+/** 接口开放的全部工作稿：另含 `decisions`（关键决定，Bot「采用到项目」追加用）。 */
+export type ProjectDraftName = WorkflowDraftName | 'decisions'
 
 /** 工作稿（GET /workflow/drafts、GET/PUT /workflow/drafts/{name}） */
 export interface WorkflowDraft {
-  name: WorkflowDraftName
+  name: ProjectDraftName
   file: string
   exists: boolean
   /** 列表接口为 null */
@@ -165,34 +169,6 @@ export interface WorkflowContextInitResult {
 const CREATE_TIMEOUT_MS = 0
 
 /** 项目工程配置状态。 */
-/**
- * 项目里真实存在的产物。
- *
- * <p>与 `data/workbenchArtifacts` 的示例数据不同：这里是后端读项目目录得到的，
- * 打开哪个项目就列哪个目录的文件。空数组表示「还没有产物」，
- * 界面要如实显示，不要填占位。</p>
- */
-export interface ProjectArtifacts {
-  /** 项目目录 */
-  directory: string
-  /** 文档型产物（md / json 等） */
-  documents: {
-    name: string
-    /** prompt / correction / decision / plan / lookdev / quality / config / qa / other */
-    kind: string
-    path: string
-    sizeBytes: number
-    modifiedAt: string
-  }[]
-  /** 渲染出的视频 */
-  renders: {
-    name: string
-    path: string
-    sizeBytes: number
-    modifiedAt: string
-  }[]
-}
-
 export interface FilmProjectState {
   projectId: string
   /** 是否已有可渲染的工程（film.config.json 合法且入口存在） */
@@ -209,9 +185,13 @@ export interface FilmProjectState {
  * 与元素目标 `target` 并存；时间单位毫秒，`region` 为视频像素坐标（已去留黑与缩放）。
  */
 export interface CreationScope {
-  kind: 'timeRange' | 'region' | 'frame'
+  kind: 'timeRange' | 'region' | 'frame' | 'trackClip' | 'annotations'
+  items?: Array<{ instruction: string; scope: CreationScope }>
+  /** 仅限 annotations 下的实时画面区域，轨道选区沿用 timeRange.liveDurationMs。 */
+  live?: { liveDurationMs: number }
+  clip?: { origin: 'live' | 'film'; trackId: string; trackName: string; clipId: string; clipName: string }
   baseVersion: number
-  timeRange?: { startMs: number; endMs: number }
+  timeRange?: { startMs: number; endMs: number; liveDurationMs?: number }
   /** 截帧所在的播放头时间（region / frame 必填） */
   atMs?: number
   region?: { x: number; y: number; width: number; height: number }
@@ -349,14 +329,6 @@ export interface WorkflowContextResource {
   film(projectId: string): Promise<FilmProjectState>
 
   /**
-   * 读取项目里真实存在的产物。
-   *
-   * @param projectId 项目 ID
-   * @returns 文档与渲染产物；都为空表示这个项目还没有产物
-   */
-  artifacts(projectId: string): Promise<ProjectArtifacts>
-
-  /**
    * 渲染项目工程。
    *
    * <p>渲染的是 agent 写在项目里的 Remotion 源码，不是场景 props。
@@ -407,11 +379,9 @@ export interface WorkflowContextResource {
   /** B1：列出两份工作稿文件状态 */
   listDrafts(projectId: string): Promise<WorkflowDraft[]>
   /** B1：读取单份工作稿内容与 sha256 */
-  getDraft(projectId: string, name: WorkflowDraftName): Promise<WorkflowDraft>
+  getDraft(projectId: string, name: ProjectDraftName): Promise<WorkflowDraft>
   /** B1：原子保存工作稿（并发冲突或任务运行中时后端返回 409） */
-  saveDraft(projectId: string, name: WorkflowDraftName, body: { content: string; baseSha256: string | null }): Promise<WorkflowDraft>
-  /** B2 可选：当 originalIntegrity 为 suspect 时由用户确认修复原文 */
-  repairOriginal(projectId: string, body: { content: string; baseSha256: string }): Promise<WorkflowContextState>
+  saveDraft(projectId: string, name: ProjectDraftName, body: { content: string; baseSha256: string | null }): Promise<WorkflowDraft>
 }
 
 /**
@@ -438,10 +408,6 @@ export function createWorkflowContextResource(http: HttpClient): WorkflowContext
 
     film(projectId) {
       return http.get<FilmProjectState>(`${base(projectId)}/film`)
-    },
-
-    artifacts(projectId) {
-      return http.get<ProjectArtifacts>(`${base(projectId)}/artifacts`)
     },
 
     renderFilm(projectId, prompt) {
@@ -518,8 +484,5 @@ export function createWorkflowContextResource(http: HttpClient): WorkflowContext
       return http.put<WorkflowDraft>(`${base(projectId)}/drafts/${encodeURIComponent(name)}`, body)
     },
 
-    repairOriginal(projectId, body) {
-      return http.post<WorkflowContextState>(`${base(projectId)}/original/repair`, body)
-    },
   }
 }

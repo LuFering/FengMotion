@@ -1,6 +1,7 @@
 import type { DraftAttachment, SessionDraft, TargetSnapshot } from './draftTypes'
 import { isEquivalentAttachments, isEquivalentSnapshot } from './draftEquivalence'
 import { STORAGE_PREFIX, loadPersistedDraft, persistDraft } from './draftPersistence'
+import { forgetCachedDraftImages, forgetDraftImages } from './draftImages'
 import { bumpFields, versionsOf, type EditableField, type FieldVersions } from './draftVersions'
 
 export function draftKey(projectId?: string | null, sessionId?: string | null): string {
@@ -61,7 +62,16 @@ export function getSessionDraft(projectId?: string | null, sessionId?: string | 
   const existing = memoryDrafts.get(key)
   if (existing) return existing
 
-  const persisted = loadPersistedDraft(key)
+  const persisted = loadPersistedDraft(key, images => {
+    // 读图期间用户可能已输入新文字或上传了附件。仅合并图片，不当作一次用户编辑。
+    const current = memoryDrafts.get(key)
+    const target = current?.targetSnapshot
+    if (!current || !target?.timelineNotes || target.noteImages) return
+    const primary = target.timelineNotes.entries.at(-1)
+    const previewImage = primary?.capture ? images[primary.id] : target.previewImage
+    memoryDrafts.set(key, { ...current, targetSnapshot: { ...target, noteImages: images, previewImage } })
+    emit(key)
+  })
   const initial: SessionDraft = persisted ?? {
     text: '',
     attachments: [],
@@ -251,10 +261,11 @@ export function clearDraftForAutoSendIfUnedited(
   if (hasDraftTextChangedSince(projectId, sessionId, baseline)) return false
   const current = getSessionDraft(projectId, sessionId)
   const keptTarget = options.keepTargetSnapshot ? current.targetSnapshot : null
-  clearSessionDraft(projectId, sessionId)
   if (keptTarget) {
-    setSessionDraft(projectId, sessionId, { targetSnapshot: keptTarget })
-  }
+    setSessionDraft(projectId, sessionId, {
+      text: '', attachments: [], continuationScopeMode: null, pendingSubmission: null,
+    })
+  } else clearSessionDraft(projectId, sessionId)
   markDraftSent(projectId, sessionId, baseline.text)
   return true
 }
@@ -312,7 +323,10 @@ export function flushSessionDraftText(
 
 /** 发送成功后安全清除草稿（清理文本、附件、目标快照与临时状态） */
 export function clearSessionDraft(projectId?: string | null, sessionId?: string | null): void {
-  const key = draftKey(projectId, sessionId)
+  clearDraftKey(draftKey(projectId, sessionId))
+}
+
+function clearDraftKey(key: string, batch = false) {
   const empty: SessionDraft = {
     text: '',
     attachments: [],
@@ -324,11 +338,41 @@ export function clearSessionDraft(projectId?: string | null, sessionId?: string 
 
   // 释放可能残留的预览 object URL（与 setSessionDraft 同一规则：其他草稿仍引用的不回收）
   const prev = memoryDrafts.get(key)
-  memoryDrafts.set(key, empty)
-  if (prev) releaseDroppedPreviews(prev.attachments, [])
+  if (prev) {
+    memoryDrafts.set(key, empty)
+    releaseDroppedPreviews(prev.attachments, [])
+  }
+  if (!batch) forgetDraftImages(key)
   try {
     localStorage.removeItem(`${STORAGE_PREFIX}${key}`)
-  } catch {}
-  emit(key)
+    return true
+  } catch {
+    return false
+  } finally {
+    emit(key)
+  }
 }
 
+/** 设置清理全部草稿；项目永久删除只清该项目，归档不调用。 */
+export async function clearCachedDrafts(projectId?: string): Promise<number> {
+  const matches = (key: string) => projectId === undefined || key.slice(0, key.lastIndexOf(':')) === projectId
+  let failed = false
+  let persisted: string[] = []
+  try {
+    persisted = Object.keys(localStorage)
+      .filter(key => key.startsWith(STORAGE_PREFIX))
+      .map(key => key.slice(STORAGE_PREFIX.length)).filter(matches)
+  } catch {
+    failed = true
+  }
+  const keys = new Set([...persisted, ...Array.from(memoryDrafts.keys()).filter(matches)])
+  // 先作废在途读取并排入清理事务，后续监听器创建的新草稿不受影响。
+  const cleanup = forgetCachedDraftImages(projectId === undefined ? undefined : matches)
+  for (const key of keys) {
+    if (memoryDrafts.has(key)) bumpFields(key, ['text', 'attachments', 'targetSnapshot', 'intentAction', 'continuationScopeMode'])
+    if (!clearDraftKey(key, true)) failed = true
+  }
+  await cleanup
+  if (failed) throw new Error('部分本机草稿无法清理')
+  return persisted.length
+}

@@ -264,6 +264,8 @@ test('source-bound preset verifies identity and passes skill without reapplying 
   let binding = { workflowId: wf.id, skillId: wf.sourceSkillId, available: true }
   const client = createStudioApiClient({ config: { baseUrl: 'http://127.0.0.1:8080/api', mode: 'http' } })
   client.http.get = async path => {
+    if (path === '/harnesses') return { items: [{ id: 'dsh-sdk', kind: 'sdk', status: 'available', capabilities: {} }] }
+    if (path === '/harnesses/dsh-sdk/models') return { items: [{ id: 'local-test', isDefault: true }] }
     if (path.endsWith('/workflow-binding')) return binding
     if (path.endsWith('/skills')) return [{ id: wf.sourceSkillId, enabled: true }]
     if (path.endsWith('/workflow')) return { initialized: true }
@@ -283,6 +285,7 @@ test('source-bound preset verifies identity and passes skill without reapplying 
     assert.equal(run.status, 'awaiting_info', run.events.map(e => e.message).join(' / '))
     assert.equal(posts.some(([path]) => path.endsWith('/workflow/preset')), false)
     assert.equal(posts.find(([path]) => path.endsWith('/creation-jobs'))[1].skill, wf.sourceSkillId)
+    assert.equal(posts.find(([path]) => path.endsWith('/creation-jobs'))[1].model, 'local-test')
     posts.length = 0
     binding = null
     const blocked = await startDemoRun(wf, { projectId: wf.projectId, onEvent() {}, onNodeStatus() {} }).done

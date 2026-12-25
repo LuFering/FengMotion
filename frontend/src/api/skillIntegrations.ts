@@ -52,8 +52,6 @@ export interface SkillIntegrationStep {
   outputs: string[]
   /** Exact project paths, directory prefixes ending in /, or explicit * for full production. */
   allowedWrites?: string[]
-  /** 这一步结束后是否要人停下确认 */
-  checkpoint: boolean
 }
 
 export interface SkillIntegrationRequirement {

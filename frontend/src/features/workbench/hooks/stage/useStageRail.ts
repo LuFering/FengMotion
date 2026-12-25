@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { useState, useMemo, useEffect } from 'react'
+import { useMemo, useEffect } from 'react'
 import { TASK_STATUS_LABEL } from '@/shared/lib/status'
 import { initLibrary } from '@/features/assets/services/assetApiService'
 import { editorRenderVisuals } from '@/features/scene-editor/services/sceneRender'
@@ -24,9 +24,6 @@ export interface UseStageRailArgs {
 
 /** 工作台画面区的基础状态：选中产物、「正在制作」提示、本项目工作流与运行记录重读，进入时读取当前场景与编辑器试片。 */
 export function useStageRail({ editorExportTick, projectId, projectTask, remoteCreationBusy, setCurrentSceneState, setEditorPreviews, setRunsTick, sourceCreationBusy, tasks, workflowsSnapshot }: UseStageRailArgs) {
-  // 调试直达：?artifact=artifact-content-contract 直接打开产物只读视图。
-  const initialArtifact = new URLSearchParams(window.location.search).get('artifact')
-  const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(initialArtifact)
   /* 「正在制作」：AI 任务此刻在哪个内容上。只认真的还在跑的状态（排队/执行/构建）——
      完成、停止、失败都不算在跑，整块随卡片一起不显示，左栏不常驻「暂无任务」。
      内容名取这次请求的目标引用：内容单元用自己的名字，整片级任务说「整片」，
@@ -72,5 +69,5 @@ export function useStageRail({ editorExportTick, projectId, projectTask, remoteC
     })
     return () => { active = false }
   }, [projectId, currentScene, setCurrentSceneState])
-  return { setSelectedArtifactId, rereadRuns, projectWorkflows, stageLive, selectedArtifactId, liveTask }
+  return { rereadRuns, projectWorkflows, stageLive, liveTask }
 }

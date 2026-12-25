@@ -29,6 +29,8 @@ export interface ProjectSummary {
   durationMs: number
   /** 目标时长；未定目标时字段不出现。 */
   targetDurationMs?: number
+  /** 新版项目列表随条目返回，旧后端可能缺省。 */
+  settings?: ProjectSettings
   counts: ProjectCounts
   coverUrl: string | null
   /** 项目根目录绝对路径，用于「在文件管理器中打开」。 */
@@ -59,6 +61,9 @@ export interface ProjectCreateRequest {
   targetDurationMs?: number
   /** 不传则用 workspaceRoot 下的默认目录。 */
   rootPath?: string
+  width?: number | null
+  height?: number | null
+  fps?: number | null
 }
 
 /** 条件更新：请求头带 `If-Match: <etag>`，不匹配返回 `precondition_failed`。 */
@@ -67,7 +72,10 @@ export interface ProjectUpdateRequest {
   tagline?: string
   stage?: ProjectStage
   genomeId?: string | null
-  targetDurationMs?: number
+  targetDurationMs?: number | null
+  width?: number | null
+  height?: number | null
+  fps?: number | null
 }
 
 export interface ProjectListQuery extends PageQuery {

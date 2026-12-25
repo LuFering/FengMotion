@@ -6,6 +6,9 @@ import { buildSourceSkillDefinition } from '@/features/workflow/model/sourceSkil
 import { getSkillIntegration } from '@/api/skillIntegrations'
 import { workflowService } from '@/features/workflow/services/workflow/store'
 import type { ProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
+import { isPresetNotActiveError } from '@/api/skillPresets'
+import { formatApplyPresetSummary } from '@/features/workflow/services/workflowPresetBinding'
+import { toast } from '@/shared/lib/toast'
 
 export type WorkflowProjectApplyOutcome = 'not-applied' | 'binding-unconfirmed' | 'preset-incomplete'
 
@@ -85,7 +88,7 @@ export async function applyWorkflowToProject(
   projectId: string,
   onSaved: (saved: WorkflowDef, applied?: WorkflowDef) => void,
   options: ApplyWorkflowToProjectOptions = {},
-): Promise<{ workflow: WorkflowDef; binding: ProjectWorkflowBinding | null }> {
+): Promise<{ workflow: WorkflowDef; binding: ProjectWorkflowBinding | null; presetSummary?: string }> {
   if (documentsStatus().error) throw new Error('本机记录存在保存冲突，请先处理后再应用到项目。')
   if (!projectId) throw new Error('请先选择项目。')
   /* 在任何异步技能查询 / 项目绑定前捕获修订、更新时间与编辑指纹。 */
@@ -107,7 +110,7 @@ export async function applyWorkflowToProject(
   assertApplyStillCurrent()
   let sourceSkillId = snapshot.sourceSkillId
   let sourceSkillMeta = snapshot.sourceSkillMeta
-  let sourceIntegrationRevision = snapshot.sourceIntegrationRevision
+  let sourceIntegrationRevision = snapshot.skillPresetId ? null : snapshot.sourceIntegrationRevision
   let sourceGraph = { nodes: snapshot.nodes, edges: snapshot.edges }
   let sourceGraphMode = snapshot.sourceGraphMode
   if (sourceSkillId || snapshot.skillPresetId) {
@@ -123,7 +126,7 @@ export async function applyWorkflowToProject(
       if(integration.revision>0){
         if(!integration.executionReady||integration.status!=='checked')throw new Error('接入说明已保存但尚未通过检查，请打开接入说明处理缺项。')
         if(integration.spec.purpose!=='video')throw new Error('这项技能属于辅助能力，可在制作中检索使用，不作为独立出片流程。')
-        sourceIntegrationRevision=integration.revision
+        if (!snapshot.skillPresetId) sourceIntegrationRevision=integration.revision
         if (!snapshot.skillPresetId) {
           sourceGraph = buildSourceSkillDefinition(integration, snapshot.sourceStepPositions)
           sourceGraphMode = 'steps-v1'
@@ -187,11 +190,20 @@ export async function applyWorkflowToProject(
     }
   }
 
+  let presetSummary: string | undefined
   if (saved.skillPresetId) {
-    try { await studioHttpApi().skillPresets.applyPresetToProject(projectId, saved.skillPresetId) }
+    try {
+      const applied = await studioHttpApi().skillPresets.applyPresetToProject(projectId, saved.skillPresetId)
+      presetSummary = formatApplyPresetSummary(saved.skillPresetMeta?.name || saved.name, applied)
+      if (applied.supportFilesCopied > 0) presetSummary += '；连同依赖文件复制 ' + applied.supportFilesCopied + ' 个'
+      toast(presetSummary)
+    }
     catch (error) {
-      throw new WorkflowProjectApplyError('preset-incomplete', error instanceof Error ? error.message : '预设资料应用失败，请重试。')
+      const message = isPresetNotActiveError(error)
+        ? '预设已归档，请重新启用或选择其他预设'
+        : error instanceof Error ? error.message : '预设资料应用失败，请重试。'
+      throw new WorkflowProjectApplyError('preset-incomplete', message)
     }
   }
-  return { workflow: saved, binding }
+  return { workflow: saved, binding, presetSummary }
 }

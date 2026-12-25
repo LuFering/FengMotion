@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.fengmotion.server.creation.domain.CreateRequest;
+import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.service.CreationJobs;
 import com.fengmotion.server.creation.service.ProjectCreationService;
 import com.fengmotion.server.creation.store.CreationProgressStore;
@@ -263,6 +264,9 @@ public class CreationController {
     @PostMapping("/create")
     public CreateResponse create(@PathVariable String projectId,
                                  @RequestBody(required = false) CreateRequest request) {
+        if (request != null && Boolean.TRUE.equals(request.botDispatch())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "Bot 派遣须通过异步 creation-jobs 提交");
+        }
         if (request != null && request.filmFormat() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "filmFormat 请通过异步 creation-jobs 提交");
         }
@@ -366,55 +370,6 @@ public class CreationController {
         var c = config.get();
         return new FilmResponse(projectId, true, c.entry(), c.compositionId(),
                 projectRender.sourceFiles(projectId));
-    }
-
-    /**
-     * 渲染项目工程并提交为新版本。
-     *
-     * <p>这是「真实创作」的出口：agent 写的 Remotion 源码在这里被构建、
-     * 渲染成 mp4，并留下源码指纹与版本记录。与内置 scenes 渲染不同，
-     * 它渲的是项目自己的工程入口。</p>
-     *
-     * @param projectId 项目 ID
-     * @param request   可选的需求说明
-     * @return 渲染结果
-     */
-    @PostMapping("/render")
-    public RenderResponse render(@PathVariable String projectId,
-                                 @RequestBody(required = false) RenderRequest request) {
-        String prompt = request == null ? null : request.prompt();
-        var outcome = projectRender.render(projectId, prompt);
-        return new RenderResponse(
-                outcome.artifactPath(), outcome.version(), outcome.entry(),
-                outcome.compositionId(), outcome.result().durationInFrames(),
-                outcome.result().width(), outcome.result().height(),
-                outcome.result().fps(), outcome.renderMs());
-    }
-
-    /**
-     * 渲染请求。
-     *
-     * @param prompt 这次渲染对应的用户要求；可省略
-     */
-    public record RenderRequest(String prompt) {
-    }
-
-    /**
-     * 渲染结果。
-     *
-     * @param artifactPath     产物相对路径
-     * @param version          提交的版本号
-     * @param entry            使用的入口
-     * @param compositionId    使用的 composition
-     * @param durationInFrames 时长帧数
-     * @param width            宽
-     * @param height           高
-     * @param fps              帧率
-     * @param renderMs         渲染耗时
-     */
-    public record RenderResponse(String artifactPath, long version, String entry,
-                                 String compositionId, int durationInFrames,
-                                 int width, int height, double fps, long renderMs) {
     }
 
     /**

@@ -2,7 +2,9 @@ import type * as React from 'react'
 import { useState, useEffect, useMemo } from 'react'
 import { parseSequenceManifest, manifestMatches, type SequenceManifest, type SequenceEntry } from '@/features/workbench/model/sequenceManifest'
 import { loadVideoTimeline, timelineArtifactPath } from '@/features/workbench/services/videoTimeline'
-import { evaluateExecutableLocalTarget } from '@/features/workbench/services/workbenchTargetEvaluator'
+import { nativeTimelineForWorktree } from '@/features/workbench/model/nativeTimelineIdentity'
+import type { useLivePreview } from '@/features/workbench/hooks/stage/useLivePreview'
+import { evaluateExecutableLocalTarget, type LiveClipTimeline } from '@/features/workbench/services/workbenchTargetEvaluator'
 import { modifyBlockReason, type ProjectVersionInfo, type VersionStanding } from '@/features/workbench/model/versionIdentity'
 import { readDocumentsVersion, readDocuments } from '@/features/scene-editor/services/sceneEditorService'
 import { resolveDirectEditTarget, documentContentFingerprint, evaluateTimelineOpsCapability, evaluateTrackClipReferenceCapability, evaluateAiModifyTargetCapability, evaluateDirectEditCapability, type BackendCapabilityInfo } from '@/features/workbench/services/workbenchCapabilityEvaluator'
@@ -13,6 +15,7 @@ import type { AgentReference } from '@/api/studioApi'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 
 export interface UseTimelineManifestArgs {
+  activeLive?: ReturnType<typeof useLivePreview> | null
   backendCapability: BackendCapabilityInfo
   capturedPreview: React.RefObject<{ id: string; image: string } | null>
   documentsTick: number
@@ -35,7 +38,7 @@ export interface UseTimelineManifestArgs {
  * 时间线序列清单与修改能力判定：读取并核对当前视频的独立清单，据当前画面与工程版本
  * 评估时间线操作、片段引用、画面/时间段修改与直接编辑是否可用；另存拖动元素条得到的待发调整。
  */
-export function useTimelineManifest({ backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, viewedPreview, viewedStanding }: UseTimelineManifestArgs) {
+export function useTimelineManifest({ activeLive, backendCapability, capturedPreview, documentsTick, previewDuration, previewFailed, previewReady, projectId, projectVersion, realModifyBusy, realRenderBusy, references, remoteCreationBusy, sceneFilmMeta, sessionDraft, viewedPreview, viewedStanding }: UseTimelineManifestArgs) {
   const artifactPath = timelineArtifactPath(projectId, viewedPreview)
   const manifestKey = JSON.stringify([projectId, viewedPreview?.id, artifactPath])
   type ManifestStatus = 'loading' | 'missing' | 'invalid' | 'ready' | 'error'
@@ -82,13 +85,20 @@ export function useTimelineManifest({ backendCapability, capturedPreview, docume
   const timelineFps = timelineManifest?.fps ?? referenceTimeline?.fps ?? sceneFilmMeta?.fps
 
   // 与实际提交分支 100% 对齐的目标有效性评估，按真实提交能力严格判断，绝不让不支持的目标滑入无范围整片修改
+  const worktree = activeLive?.worktree
+  const liveTimeline: LiveClipTimeline | null = activeLive?.meta && worktree?.projectId === projectId && worktree.sourceHash
+    && !worktree.operationBusy && !activeLive.buildError && !activeLive.runtimeError && !activeLive.reloading
+    ? {
+        version: worktree.version, sourceHash: worktree.sourceHash, duration: activeLive.duration,
+        tracks: nativeTimelineForWorktree(timelineManifest, worktree, projectId, activeLive.duration)?.tracks ?? activeLive.tracks,
+      } : null
   const targetEvaluation = evaluateExecutableLocalTarget(
     references,
     viewedPreview,
     capturedPreview.current,
     previewDuration,
     timelineManifest,
-    { projectId, snapshot: sessionDraft.draft.targetSnapshot }
+    { projectId, snapshot: sessionDraft.draft.targetSnapshot, sourceHash: sceneFilmMeta?.sourceHash, live: liveTimeline }
   )
   // 不再因未选局部目标硬锁输入框：局部选区仅作可选上下文附件，默认直接畅通发送
   const adjustPendingConfirm = false
@@ -197,5 +207,5 @@ export function useTimelineManifest({ backendCapability, capturedPreview, docume
     hasPreview: Boolean(viewedPreview),
     target: directEditTarget,
   })
-  return { setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, adjustPendingConfirm, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability, sequenceMovePending }
+  return { liveTimeline, setSequenceMovePending, directEditCapability, isHistoricalVersion, aiModifyTargetCapability, adjustPendingConfirm, spanModifyCapability, targetEvaluation, timelineFps, timelineManifest, referenceTimeline, trackClipCapability, manifestStatus, sequenceManifest, timelineOpsCapability, sequenceMovePending }
 }

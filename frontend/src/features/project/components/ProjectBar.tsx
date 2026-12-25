@@ -6,7 +6,8 @@
  * 现在项目条只保留：回我的创作 / 当前项目名与阶段 / 子视图切换 / Agent 状态 / 进工作台。
  */
 import { PROJECT_SUBVIEWS, STAGE_LABEL, type ProjectSummary } from '@/features/project/model/projects'
-import { useHarnesses, availabilityOf } from '@/features/harness/hooks/useHarnesses'
+import { useHarnesses, availabilityOf, AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
+import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, resolveSpriteIcon } from '@/shared/icons/UiIcon'
 
@@ -30,11 +31,12 @@ export function ProjectBar({ project: p, view, onNav, onBack, onOpenWorkbench }:
   onBack: () => void
   onOpenWorkbench: () => void
 }) {
-  /* 与工作台同一判据：/api/capabilities 的 agent 项。 */
+  /* 按当前选中引擎的真实探测显示状态，不再硬编码 deepseek。 */
   const probe = useHarnesses()
-  const agentState = availabilityOf(probe, 'deepseek').state
+  const selection = useHarnessSelection()
+  const agentState = availabilityOf(probe, selection.harness).state
   const agentReady = agentState === 'available'
-  const agentLabel = agentState === 'checking' ? '检测中…' : agentState === 'misconfigured' ? '配置有误' : agentState === 'unknown' ? '状态未知' : '未接入'
+  const agentLabel = AVAILABILITY_LABEL[agentState]
 
   return (
     <div className="pj-bar">

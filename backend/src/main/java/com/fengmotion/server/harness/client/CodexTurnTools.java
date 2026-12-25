@@ -1,0 +1,40 @@
+package com.fengmotion.server.harness.client;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/** One parent's tool scope. Thread registration survives resume, authority never does. */
+public interface CodexTurnTools extends AutoCloseable {
+    ArrayNode definitions();
+    boolean supports(String name);
+    String instructions();
+    ObjectNode invoke(String tool, JsonNode arguments);
+    @Override void close();
+
+    static ObjectNode respond(CodexTurnTools tools, String threadId, String turnId,
+                              JsonNode params, DshSdkSession.Listener listener) {
+        var json = JsonNodeFactory.instance;
+        String name = params.path("tool").asText("");
+        String callId = params.path("callId").asText("");
+        ObjectNode result;
+        if (tools == null || turnId == null || callId.isBlank() || params.hasNonNull("namespace")
+                || !threadId.equals(params.path("threadId").textValue()) || !turnId.equals(params.path("turnId").textValue())
+                || !tools.supports(name)) {
+            result = json.objectNode().put("error", "capability_unavailable");
+        } else {
+            result = tools.invoke(name, params.path("arguments"));
+            // Record only trusted identifiers and status, never the supplied subtitle text.
+            ObjectNode trace = json.objectNode();
+            for (String field : new String[]{"taskId", "state", "error"}) {
+                if (result.has(field)) trace.set(field, result.get(field));
+            }
+            listener.onToolCall(callId, name, trace.toString());
+            listener.onToolResult(callId, trace.toString(), result.has("error"));
+        }
+        var response = json.objectNode().put("success", !result.has("error"));
+        response.putArray("contentItems").addObject().put("type", "inputText").put("text", result.toString());
+        return response;
+    }
+}

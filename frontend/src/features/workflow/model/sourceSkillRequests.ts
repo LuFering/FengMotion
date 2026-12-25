@@ -27,8 +27,8 @@ export interface SourceRequestRecord {
   workflowId: string
   integrationRevision: number
   stepId: string
-  action: 'run' | 'confirm' | 'skip'
-  /** 发起时用户这一轮的原话（run / skip 才有；confirm 为 ''） */
+  action: 'run' | 'skip'
+  /** 发起时用户这一轮的原话 */
   instruction: string
   /** 发起那一刻读到的台账 revision（后端按它做乐观锁） */
   expectedRevision: number
@@ -36,11 +36,6 @@ export interface SourceRequestRecord {
   engine: SourceRunSnapshot
   /** 发起那一刻附带的上传素材或引用；重发必须原样带上 */
   references?: AgentReference[]
-  /**
-   * 只有 confirm 记录才有：确认成功后要接着开的下一步。
-   * 连点 / 丢确认回执后重发时，下一步也按这份 payload 原样发，不再重新读状态、不换身份。
-   */
-  next?: { stepId: string; instruction: string; requestId: string; expectedRevision: number; engine: SourceRunSnapshot }
   createdAt: string
 }
 
@@ -49,7 +44,7 @@ export interface SourceRequestScope {
   workflowId: string
   integrationRevision: number
   stepId: string
-  action: 'run' | 'confirm' | 'skip'
+  action: 'run' | 'skip'
 }
 
 const NS = 'fengmotion:source-skill-request:v1'

@@ -1,23 +1,33 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { elasticPanelFeedback } from '@/shared/vendor/leibox/elastic-panel-resize/ElasticPanelResizeEngine.js'
 
-const STORAGE_KEY = 'fengmotion:workbench:chat-width:v4'
+const LEGACY_STORAGE_KEYS = ['fengmotion:workbench:chat-width:v4', 'fengmotion:workbench:chat-width:v5']
 const DEFAULT_CHAT = 244
 const MIN_CHAT = 216
 const MIN_CANVAS = 460
 
-function defaultWidth() {
-  const width = Number.parseFloat(getComputedStyle(document.body).getPropertyValue('--hm-expanded-width'))
-  return Number.isFinite(width) ? width : DEFAULT_CHAT
+function readingWidth(total: number, navWidth: number) {
+  return Math.max(navWidth, Math.min(340, Math.round(total * 0.26)))
 }
 
-/** 管理工作台对话和画面的分栏；宽度保留在本机，窗口变窄时按可用空间收敛。 */
+function defaultWidth() {
+  if (typeof document === 'undefined' || !document.body) return DEFAULT_CHAT
+  const width = Number.parseFloat(getComputedStyle(document.body).getPropertyValue('--hm-expanded-width'))
+  return Number.isFinite(width) && width > 0 ? width : DEFAULT_CHAT
+}
+
+/**
+ * 管理工作台对话和画面的分栏。
+ * 宽窗给制作对话保留阅读宽度，左侧导航宽度作为下限。
+ * 仅在本次会话内允许用分隔条临时微调（刷新后恢复自适应）。
+ */
 export function useWorkbenchSplit() {
   const containerRef = useRef<HTMLDivElement>(null)
   const preferredRef = useRef<number | null>(null)
+  const lastNavWidthRef = useRef<number>(defaultWidth())
   const drag = useRef<{ pointer: number; startX: number; startWidth: number; lastX: number; lastTime: number } | null>(null)
   const [feedback, setFeedback] = useState({ offset: 0, bend: 0, stretch: 0 })
-  const [width, setWidth] = useState(DEFAULT_CHAT)
+  const [width, setWidth] = useState(defaultWidth)
   const [bounds, setBounds] = useState({ min: MIN_CHAT, max: 720 })
   const [dragging, setDragging] = useState(false)
 
@@ -35,20 +45,27 @@ export function useWorkbenchSplit() {
 
   useEffect(() => {
     try {
-      const saved = Number(localStorage.getItem(STORAGE_KEY))
-      if (Number.isFinite(saved) && saved > 0) preferredRef.current = saved
-    } catch { /* 浏览器禁用本地存储时仍可调整本次宽度 */ }
-    const update = () => {
+      for (const key of LEGACY_STORAGE_KEYS) localStorage.removeItem(key)
+    } catch { /* 浏览器禁用本地存储时忽略清理 */ }
+    const update = (fromNavMutation = false) => {
       const next = limits()
       setBounds({ min: next.min, max: next.max })
-      setWidth(clamp(preferredRef.current ?? defaultWidth()))
+      const navWidth = defaultWidth()
+      // 左侧导航栏宽度被用户调整时，自动把右侧控制台同步对齐到左侧最新宽度。
+      if (fromNavMutation && navWidth !== lastNavWidthRef.current) {
+        lastNavWidthRef.current = navWidth
+        preferredRef.current = null
+      } else {
+        lastNavWidthRef.current = navWidth
+      }
+      setWidth(clamp(preferredRef.current ?? readingWidth(next.total, navWidth)))
     }
-    update()
+    update(false)
     const node = containerRef.current
     if (!node) return
-    const observer = new ResizeObserver(update)
+    const observer = new ResizeObserver(() => update(false))
     observer.observe(node)
-    const navWidth = new MutationObserver(update)
+    const navWidth = new MutationObserver(() => update(true))
     navWidth.observe(document.body, { attributeFilter: ['style'] })
     return () => { observer.disconnect(); navWidth.disconnect() }
   }, [clamp, limits])
@@ -56,7 +73,6 @@ export function useWorkbenchSplit() {
   const persist = useCallback((value: number) => {
     preferredRef.current = value
     setWidth(value)
-    try { localStorage.setItem(STORAGE_KEY, String(value)) } catch { /* 本地存储不可用时只影响持久化 */ }
   }, [])
   const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return
@@ -97,9 +113,8 @@ export function useWorkbenchSplit() {
   }, [clamp])
   const reset = useCallback(() => {
     preferredRef.current = null
-    setWidth(clamp(defaultWidth()))
-    try { localStorage.removeItem(STORAGE_KEY) } catch { return }
-  }, [clamp])
+    setWidth(clamp(readingWidth(limits().total, defaultWidth())))
+  }, [clamp, limits])
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     let next: number
     if (event.key === 'ArrowLeft') next = width + 16

@@ -1,5 +1,5 @@
 /**
- * 任务域（README §3.3 / task.md）：创建、列表、详情、取消、重试、变更集、事件历史与事件流。
+ * 任务域（README §3.3 / task.md）：创建、列表、详情、取消与事件流。
  *
  * 这个域最容易犯的错是「把没发生的事说成已发生」，所以三处刻意收紧了：
  * 1. **发送前校验**：创建任务必须先过 `validate.assertTaskRequestSendable` ——
@@ -10,17 +10,15 @@
  */
 import type {
   AgentTask,
-  ChangeSet,
   Page,
   TaskAcceptedResponse,
-  TaskEvent,
   TaskListQuery,
   TaskRequest,
 } from '@/api/contracts'
 import type { HttpClient } from './http'
 import { assertTaskRequestSendable } from './validate'
 import { asPage } from './pagination'
-import { normalizeEventList, openTaskEventStream } from './streams'
+import { openTaskEventStream } from './streams'
 import type { TaskEventStreamHandle, TaskEventStreamHandlers, TaskEventStreamOptions } from './streams'
 
 export interface CreateTaskOptions {
@@ -37,29 +35,11 @@ export interface CreateTaskOptions {
   knownArtifactIds?: string[]
 }
 
-export interface RetryTaskOptions {
-  /** 防重复点击用：同一次点击的重试复用同一个键；不传则每次调用生成新键（每次都会建新任务）。 */
-  idempotencyKey?: string
-  /** 重试必须重新校验版本：版本已变服务端返回 412（task.md §6.4），不是静默沿用旧版本。 */
-  ifMatch?: string
-  signal?: AbortSignal
-}
-
-export interface TaskEventHistoryQuery {
-  /** 只取 `seq > afterSeq` 的事件；断线补齐时传已交付的水位。 */
-  afterSeq?: number
-  /** 契约上限 200（README §2.5、task.md §7.2）；不传由服务端取默认值。 */
-  limit?: number
-}
-
 export interface TasksResource {
   create(projectId: string, request: TaskRequest, options?: CreateTaskOptions): Promise<TaskAcceptedResponse>
   list(projectId: string, query?: TaskListQuery): Promise<Page<AgentTask>>
   get(taskId: string): Promise<AgentTask>
   cancel(taskId: string): Promise<void>
-  retry(taskId: string, options?: RetryTaskOptions): Promise<TaskAcceptedResponse>
-  changes(taskId: string): Promise<ChangeSet>
-  eventsHistory(taskId: string, query?: TaskEventHistoryQuery): Promise<TaskEvent[]>
   stream(
     taskId: string,
     handlers?: TaskEventStreamHandlers,
@@ -113,33 +93,6 @@ export function createTasksResource(http: HttpClient): TasksResource {
       // 终态任务再取消，服务端返回 409 cancelled，如实抛出交给界面说明。
       // 不带 Idempotency-Key：README §2.7 只要求创建型 POST 幂等，取消重发没有创建语义。
       await http.post<void>(`/tasks/${taskId}/cancel`, undefined, { idempotencyKey: null })
-    },
-
-    retry(taskId, options = {}) {
-      // 重试产生**新任务**，旧任务与其事件只读保留（task.md §6.4）。
-      // 因此默认用新键：若复用创建旧任务时的键，服务端 24h 内会重放旧任务结果，等于重试没发生。
-      // 版本校验走 If-Match：版本已变返回 412，要求用户确认后重新发起，而不是悄悄用新版本重跑。
-      return http.post<TaskAcceptedResponse>(`/tasks/${taskId}/retry`, undefined, {
-        idempotencyKey: options.idempotencyKey,
-        ifMatch: options.ifMatch,
-        signal: options.signal,
-      })
-    },
-
-    changes(taskId) {
-      // `files: []` 才是「没有变更」，404 只表示任务不存在，必须抛出（task.md §6.2）。
-      // 不要按旧后端 `GET /api/changes/{id}` 的语义解读：那个接口「无变更也 404」（02 §1 兼容表），
-      // 把 404 当无变更，会把「任务不存在」显示成「没有改动」。
-      return http.get<ChangeSet>(`/tasks/${taskId}/changes`)
-    },
-
-    async eventsHistory(taskId, query = {}) {
-      const payload = await http.get<unknown>(`/tasks/${taskId}/events/history`, {
-        query: { afterSeq: query.afterSeq, limit: query.limit },
-      })
-      // 历史接口的返回形状在 02 里没有冻结（`Page<TaskEvent>` 与裸数组都可能，02 §5 只规定用 afterSeq 补齐），
-      // 所以交给 normalizeEventList：认不出来就抛错，避免「缺口没补上却显示已恢复」。
-      return normalizeEventList(payload)
     },
 
     stream(taskId, handlers, options) {

@@ -189,6 +189,49 @@ async function demoOnly() {
   await page.close()
 }
 
+async function harnessSelection(size) {
+  const refreshes = []
+  const modelId = 'test-provider/glm-5.4'
+  const capabilities = { streaming: 'token', cancel: 'graceful', tools: true, resume: true, reasoning: true, readOnlyPlan: false }
+  const openCode = { id: 'opencode', name: 'OpenCode', kind: 'acp', status: 'available', capabilities, checkedAt: now }
+  const agy = { id: 'agy', name: 'Antigravity', kind: 'acp', status: 'misconfigured', capabilities, reasonCode: 'auth_required' }
+  const { page } = await fixture({ ...size, override: async ({ path, req, reply }) => {
+    if (path === '/harnesses') {
+      const params = new URL(req.url()).searchParams
+      if (params.has('refresh')) refreshes.push(params.get('harnessId'))
+      await reply({ items: [engine, openCode, agy], cachedAt: now })
+    } else if (path === '/harnesses/opencode/models') {
+      await reply({ items: ['test-provider/other', modelId].map(id => ({ id, label: id })) })
+    } else if (path === '/harnesses/opencode/options') {
+      const { model } = req.postDataJSON()
+      await reply({ items: [{ id: model, label: model, reasoningEfforts: ['low', 'high', 'default'] }] })
+    } else return
+    return true
+  } })
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.locator('.set-nav-item').filter({ hasText: 'AI 与模型' }).click()
+  const card = page.locator('.set-hcard').filter({ hasText: 'OpenCode' }).first()
+  await card.locator('.set-agent-pick').click()
+  await page.locator('.set-pick-item').filter({ hasText: modelId }).click()
+  const effort = page.locator('[aria-label="默认思考强度"]')
+  await effort.getByText('高', { exact: true }).click()
+  assert.equal(await effort.getByText('中', { exact: true }).count(), 0)
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
+  assert.deepEqual(await read(), { harness: 'opencode', model: modelId, reasoningEffort: 'high' })
+  await capture(page, 'harness-' + size.theme)
+  const refreshed = page.waitForResponse(r => r.url().includes('/harnesses?refresh=true'))
+  await card.getByRole('button', { name: '重新检测 OpenCode' }).click()
+  await refreshed
+  assert.deepEqual(refreshes, ['opencode'])
+  await page.locator('.set-agent-more-head').click()
+  await page.getByText('需登录', { exact: true }).waitFor()
+  await capture(page, 'auth-' + size.theme)
+  await page.reload()
+  await page.locator('.hf-harness-model').filter({ hasText: 'glm-5.4' }).waitFor()
+  assert.equal((await read()).reasoningEffort, 'high')
+  await page.close()
+}
+
 async function modelCheck(size) {
   const gate = Promise.withResolvers()
   let attempts = 0
@@ -215,7 +258,7 @@ async function modelCheck(size) {
   await page.locator('.set-agent-pick:not(:disabled)').waitFor()
   assert.equal(attempts, 2)
   failList = true
-  await page.getByRole('button', { name: '重新检测', exact: true }).click()
+  await page.getByRole('button', { name: '重新检测全部', exact: true }).click()
   await page.getByText('正在显示上次检测结果', { exact: true }).waitFor()
   assert.equal(await page.getByText('已重新检测本机引擎').count(), 0)
   await capture(page, 'stale-' + size.theme)
@@ -384,7 +427,7 @@ async function agentTimeout() {
 
 try {
   for (const size of [desktop, narrow, tactile]) {
-    for (const check of [homeStates, speech, modelCheck, queueCancel, contextMenu]) {
+    for (const check of [homeStates, speech, modelCheck, harnessSelection, queueCancel, contextMenu]) {
       console.log(check.name, size.theme)
       await check(size)
     }

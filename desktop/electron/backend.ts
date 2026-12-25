@@ -16,6 +16,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, closeSync, readdirSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { applyPathEntries, planHarnessLaunch } from './harness-cli'
 
 /** 跨平台按进程树/进程组终止后端及其衍生的 Remotion / Node / Chromium / DSH 子进程，杜绝退出残留孤儿。 */
 function killProcessTree(child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
@@ -237,41 +238,26 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     }
   }
 
-  /* dsh 可执行文件。
-     application.yml 里写的是裸命令 dsh，依赖服务进程的 PATH。
-     但从桌面图标启动时 PATH 通常不含 ~/.local/bin（实测确认），
-     于是 agent 找不到 dsh，用户看到「Agent 未接入」却不知道原因。
-     这里显式探测几个常见安装位置再传进去；都没有就不传，
-     让后端按原逻辑报「未接入」—— 不编一个不存在的路径。 */
-  const harnessArgs: string[] = []
-  const dshCandidates = process.platform === 'win32'
-    ? [
-        path.join(process.env.APPDATA ?? '', 'npm', 'dsh.cmd'),
-        path.join(process.env.APPDATA ?? '', 'npm', 'dsh.exe'),
-        path.join(process.env.USERPROFILE ?? '', '.local', 'bin', 'dsh.exe'),
-        path.join(process.env.USERPROFILE ?? '', '.local', 'bin', 'dsh.cmd'),
-      ]
-    : [
-        path.join(process.env.HOME ?? '', '.local', 'bin', 'dsh'),
-        '/opt/homebrew/bin/dsh',
-        '/usr/local/bin/dsh',
-        '/usr/bin/dsh',
-      ]
-  const dshBin = dshCandidates.find((candidate) => candidate && existsSync(candidate))
-  if (dshBin) {
-    harnessArgs.push(`--fengmotion.harness.bin=${dshBin}`)
-  } else {
-    console.warn('[backend] 未找到 dsh，Agent 将不可用；可用 fengmotion.harness.bin 手动指定')
-  }
+  /* 引擎 CLI（dsh / codex / claude / opencode / agy）与 Node 依赖的发现。
+     application.yml 里写的是裸命令名，依赖服务进程的 PATH。
+     但从桌面图标启动时 PATH 通常不含 ~/.local/bin、Homebrew、nvm 等目录（实测确认），
+     于是后端找不到引擎，用户看到「未安装」却不知道原因。
+     这里只做文件探测：把确实放有引擎命令的常见目录补进 PATH，
+     用户显式配置过的引擎保持不动；都没有就如实记一笔，让后端按原逻辑报「未安装」——
+     不编一个不存在的路径。 */
+  const harness = planHarnessLaunch({ env: process.env })
+  for (const note of harness.notes) console.log(note)
+  for (const warning of harness.warnings) console.warn(warning)
+  const harnessArgs: string[] = [...harness.args]
 
   /* ffmpeg/ffprobe：素材缩略图与音视频元数据。
      打包后 must 用 resources 里那份 —— 目标机不一定装了 ffmpeg，
      而部署环境（比如别人的 Mac）PATH 里通常没有它。
      找不到就什么都不传，后端退回系统 PATH；再找不到就走失败降级（无缩略图，导入照常）。 */
   const ffmpegArgs: string[] = []
-  // 显式构造子进程环境：只在确实要注入 LD_LIBRARY_PATH 时才改，
+  // 显式构造子进程环境：只在确实要补 PATH 或注入 LD_LIBRARY_PATH 时才改，
   // 其余情况保持继承，避免把外部环境的意外变量带进后端。
-  const env: NodeJS.ProcessEnv = { ...process.env }
+  const env: NodeJS.ProcessEnv = applyPathEntries(process.env, harness.pathEntries)
   const ffmpegDir = path.join(options.resourcesRoot, 'ffmpeg')
   const ffmpegBin = path.join(ffmpegDir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
   const ffprobeBin = path.join(ffmpegDir, process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe')
@@ -286,16 +272,6 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     }
   } else {
     console.warn(`[backend] 未找到打包的 ffmpeg：${ffmpegBin}（素材缩略图将不可用）`)
-  }
-
-  /* dsh 是 node 脚本（#!/usr/bin/env node），它所在目录要能被 PATH 找到；
-     桌面启动时 PATH 可能不含 ~/.local/bin，补进去不影响其它命令解析顺序。 */
-  if (dshBin) {
-    const dshDir = path.dirname(dshBin)
-    const existingPath = env.PATH ?? ''
-    if (!existingPath.split(path.delimiter).includes(dshDir)) {
-      env.PATH = existingPath ? `${dshDir}${path.delimiter}${existingPath}` : dshDir
-    }
   }
 
   /* 本地离线转写工具：打包态在 resources/asr，开发态在后端仓库的 tools/asr。

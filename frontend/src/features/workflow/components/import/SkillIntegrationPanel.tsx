@@ -450,7 +450,7 @@ function StepsEditor({ steps, onChange }: { steps: SkillIntegrationSpec['steps']
     <section className="sip-steps">
       <header>
         <h4>步骤<span>{steps.length}</span></h4>
-        <Button variant="outline" size="sm" onClick={() => onChange([...steps, { id: newStepId(steps), title: '', instruction: '', sourceRef: '', outputs: [], checkpoint: false }])}>增加步骤</Button>
+        <Button variant="outline" size="sm" onClick={() => onChange([...steps, { id: newStepId(steps), title: '', instruction: '', sourceRef: '', outputs: [] }])}>增加步骤</Button>
       </header>
       {steps.length === 0 && <p className="sip-muted">还没有步骤。按原文的先后一条条写；写不完也可以先存草稿。</p>}
       <ol>
@@ -480,14 +480,6 @@ function StepsEditor({ steps, onChange }: { steps: SkillIntegrationSpec['steps']
                   aria-label={`第 ${index + 1} 步出处`}
                   onChange={(e) => update(index, { sourceRef: e.target.value })}
                 />
-              </label>
-              <label className="sip-checkbox">
-                <input
-                  type="checkbox"
-                  checked={step.checkpoint}
-                  onChange={(e) => update(index, { checkpoint: e.target.checked })}
-                />
-                停下等我确认
               </label>
               <label className="sip-field sip-step-outputs">
                 <span>这一步的产出</span>

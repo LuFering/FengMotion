@@ -65,3 +65,12 @@ test('unfinished tool calls are labelled incomplete after a failed turn', () => 
   const [live] = display.toolCallsToTasks(calls, true, false, true)
   assert.notDeepEqual(live.steps[1].chips, [{ label: '未完成', tone: 'error' }])
 })
+
+test('ACP 参数回读、权限与续接提示保留在对应的历史回复', () => {
+  const diagnostics = [
+    { kind: 'selection', detail: 'OpenCode · provider/glm-5.4 · high' },
+    { kind: 'permission', detail: '已拒绝权限请求' },
+    { kind: 'session_reset', detail: '已重建会话' },
+  ]
+  assert.deepEqual(mapping.toViewMessage({ ...base, diagnostics }, 's1').diagnostics, diagnostics)
+})

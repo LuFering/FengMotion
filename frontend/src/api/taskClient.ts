@@ -207,6 +207,9 @@ export interface LivePreviewStatus {
   startedAt?: string
 }
 
+/** 历史版本只读实时预览状态（详情见 backend-source-tools 契约）。 */
+export type HistoricalLivePreviewStatus = LivePreviewStatus
+
 /** 前端事件回调。 */
 export type TaskEventHandler = (event: StudioTaskEvent) => void
 
@@ -551,6 +554,16 @@ export function createTaskClient(http: HttpClient) {
      */
     stopLivePreview(projectId: string): Promise<void> {
       return http.del(`/projects/${encodeURIComponent(projectId)}/live-preview`)
+    },
+
+    startHistoricalLivePreview(projectId: string, version: number): Promise<HistoricalLivePreviewStatus> {
+      return http.post<HistoricalLivePreviewStatus>(
+        `/projects/${encodeURIComponent(projectId)}/scene/versions/${version}/live-preview`, {}, { timeoutMs: 90_000 },
+      )
+    },
+
+    stopHistoricalLivePreview(projectId: string, version: number): Promise<void> {
+      return http.del(`/projects/${encodeURIComponent(projectId)}/scene/versions/${version}/live-preview`)
     },
 
     /**

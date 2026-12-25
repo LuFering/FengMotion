@@ -1,7 +1,9 @@
-import { canStartBrief } from '../model/briefFormat'
+import { isRestoringDraftImages } from '@/features/chat/model/draft/draftImages'
+import { canStartBrief, withExample } from '../model/briefFormat'
 import { FrameShortcut, type FrameAction } from '@/features/workbench/components/rightpanel/FrameShortcut'
 import { type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AnnotationItemsContext } from '../hooks/modify-target/useAnnotationItems'
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { chatStreamManager } from '@/features/chat/services/chatStreamManager'
 import { compactSession, fetchSessionContextUsage, steerCreationJob, type SessionContextUsageResult } from '@/features/creation/services/creationClient'
 import { useCreationTurns } from '@/features/chat/hooks/thread/useCreationTurns'
@@ -13,14 +15,13 @@ import { RightPanelThread } from '@/features/workbench/components/rightpanel/Rig
 import { LeiBoxComposer, type ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
 import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
+import { getSkillChoice, moveSkillChoice, workbenchProjectSkillKey } from '@/features/skills/model/skillChoice'
 import { composerPlaceholderFor, selectedComposeMode } from '@/features/chat/model/sendPlan'
 import { ComposeContextBar } from '@/features/workbench/components/rightpanel/ComposeContextBar'
 import { ReferenceChips } from '@/features/workbench/components/rightpanel/ReferenceChips'
 import { HistoryVersionNotice } from '@/features/workbench/components/rightpanel/HistoryVersionNotice'
 import { ComposeErrorBar } from '@/features/workbench/components/rightpanel/ComposeErrorBar'
-import { ModifySettingsPanel } from '@/features/workbench/components/rightpanel/ModifySettingsPanel'
-import { TaskPanel } from '@/features/workbench/components/rightpanel/TaskPanel'
-import { SceneTargetFacts } from '@/features/workbench/components/rightpanel/SceneTargetFacts'
+import { toast } from '@/shared/lib/toast'
 import { type TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { AgentReference, AgentTask, ModificationConstraints, TaskRequest } from '@/api/studioApi'
 import { type StageVisual } from '@/features/workbench/model/stageVisual'
@@ -33,22 +34,58 @@ import { type TimeSpan } from '@/features/workbench/model/timeRange'
 import { type SideTab, quickActions } from '@/features/workbench/model/workbenchConsole'
 import { useReplyStop } from '@/features/workbench/hooks/rightpanel/useReplyStop'
 import { useComposerEngine } from '@/features/workbench/hooks/rightpanel/useComposerEngine'
+import { HarnessModelPicker } from '@/features/harness/components/HarnessModelPicker'
+import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
+import { isSameHarnessId, resolveHarnessBrand, formatEffortLabel } from '@/features/harness/model/harnesses'
+import type { WorkbenchSubmitOptions } from '@/features/workbench/hooks/submit/useWorkbenchSubmit'
 import { useWorkbenchUploads } from '@/features/workbench/hooks/rightpanel/useWorkbenchUploads'
 import { HOME_AUTO_SEND_GATE } from '@/features/chat/model/homeAutoSend'
 import {
   clearDraftForAutoSendIfUnedited,
   currentFieldVersions,
+  getSessionDraft,
   hasDraftTextChangedSince,
   noteDraftInput,
   restoreDraftTextIfUnedited,
+  setSessionDraft,
 } from '@/features/chat/model/draft/draftStore'
 import type { UploadReferenceScope } from '@/features/workbench/hooks/review/useReviewContext'
-import { draftAttachmentToReference } from '@/features/workbench/model/draftReferences'
+import {
+  consumeSessionLibraryReferences,
+  consumeSessionUploads,
+  restoreSessionLibraryReferences,
+} from '@/features/workbench/hooks/review/useReviewContext'
+import { draftAttachmentToReference, isSyntheticReferenceSegment } from '@/features/workbench/model/draftReferences'
+import type { DraftAttachment } from '@/features/chat/model/draft/draftTypes'
 import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
 
 import { decideWorkbenchHomeAutoSend, type PendingWorkbenchHomeAutoSend } from '@/features/workbench/model/homeTransfer'
 import { loadSettings } from '@/features/settings/model/settings-model'
 export type { PendingWorkbenchHomeAutoSend }
+
+/** 引用条里由草稿附件表达的字段：附件与引用只要在这些字段上一致就算同步过，标签等展示文案不触发回写。 */
+const ATTACHMENT_REF_FIELDS = ['purpose', 'note', 'wants', 'avoid', 'version', 'intent', 'assetId', 'segmentId', 'techniqueId', 'fileId', 'mimeType']
+
+function sameAttachmentRef(a: AgentReference, b: AgentReference): boolean {
+  if (a.kind !== b.kind || a.role !== b.role) return false
+  const left = a as unknown as Record<string, unknown>
+  const right = b as unknown as Record<string, unknown>
+  return ATTACHMENT_REF_FIELDS.every((field) => left[field] === right[field])
+}
+
+/**
+ * 原样写入整份附件列表。
+ *
+ * 草稿库对附件的脏检查只比较名称与文件 id：只改用途、借鉴点这类字段时会被判成「没有变化」而整次丢弃。
+ * 形状相同的情况下先追加一个空占位让下一次写入确实不同，再写成目标列表 —— 两步同步完成，界面只会看到最终结果。
+ */
+function commitAttachments(projectId: string, sessionId: string | null, next: DraftAttachment[]) {
+  const current = getSessionDraft(projectId, sessionId).attachments
+  const sameShape = current.length === next.length
+    && current.every((item, i) => item.name === next[i].name && item.fileId === next[i].fileId && item.uploadId === next[i].uploadId)
+  if (sameShape) setSessionDraft(projectId, sessionId, { attachments: [...current, { name: '', size: 0, kind: 'file' }] })
+  setSessionDraft(projectId, sessionId, { attachments: next })
+}
 
 /* ── 右栏：对话 / 修改设置 ──────────────────────────────────── */
 /* 注：scopeShort 曾是输入框占位文案的一部分，官方输入框的占位文案由它自己给，
@@ -63,14 +100,14 @@ export type { PendingWorkbenchHomeAutoSend }
  * **明确降级**：宁可不显示，也不把结论贴到可能错误的轮次上。
  * 这正是此前「上一轮结果贴到下一轮」的根因。</p>
  */
-export function RightPanel({ projectId, target, preview, projectVersionNumber, projectVersionAuthoritative, projectVersion, chat, sideTab, setSideTab, focusChatKey, scope,
-  onOpenTask, onBackFromTask,
-  constraints, setConstraints, activeTask, cancelTask, records, onSubmit, onQuickAction,
+export function RightPanel({ projectId, preview, projectVersionNumber, projectVersionAuthoritative, projectVersion, chat, focusChatKey, scope,
+  onOpenTask,
+  activeTask, cancelTask, records, onSubmit,
   pending, onStartQueued, onCancelQueued,
-  onNavigate, references, onRemoveReference,
-  onLocateReference, onToggleReferenceRole, onClearReferences, onAddReferences, onUpdateReference, onScopeChange, onOpenResourcePicker,
+  onOpenSettings, references, onRemoveReference,
+  onLocateReference, onToggleReferenceRole, onClearReferences, onAddReferences, onUpdateReference, onOpenResourcePicker,
   onOpenReview, keepNotes, onResumeRequest,
-  sourceMode, realModifyBusy, realModifyError, onClearRealModifyError,
+  realModifyBusy, renderStartedAt = null, realModifyError, onClearRealModifyError,
   adjustPendingConfirm, canConfirmWholeProject, onConfirmWholeProject,
   executionPhase = '', unsavedReplies = [], onRetrySaveReply, onRetrySaveAllReplies,
   getRoundOutcome, onClearRoundOutcome,
@@ -80,19 +117,19 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   onNotice,
   onRetryMessages, isSessionLoading,
   messages, onStartBrief, rangeSpan, onCompareVersions, onShowPreview, onSeekTime, versionVisuals = [], currentFilm, frameAction, draftRender = null, onClearRange, onResetScope,
-  onRestoreVersion, onViewLead, sessionDraft, onPersistSteerMessage }:
+  onRestoreVersion, onViewLead, sessionDraft, onPersistSteerMessage, onSourceReverted }:
   { projectId: string; target: AgentReference; preview: StageVisual | null; stageLead?: StageVisual | null; projectVersionNumber?: number | null; projectVersionAuthoritative?: boolean; projectVersion?: ProjectVersionInfo; chat: ChatState; sideTab: SideTab; setSideTab: (v: SideTab) => void; focusChatKey: number
     scope: 'project'|'scene'|'selection'
     scopeShort: string
     onOpenTask: () => void
-    onBackFromTask: () => void
     constraints: ModificationConstraints
     setConstraints: React.Dispatch<React.SetStateAction<ModificationConstraints>>
     activeTask: AgentTask | null; cancelTask: (id: string) => void; records: TaskRecord[]
-    onSubmit: (p: string) => Promise<boolean>; onQuickAction: (a: (typeof quickActions)[number]) => void
+    onSubmit: (p: string, options?: WorkbenchSubmitOptions) => Promise<boolean>; onQuickAction: (a: (typeof quickActions)[number]) => void
     pending: Array<{ key: string; messageId: string; prompt: string; status: 'waiting' | 'cancelled' }>
     onStartQueued: (key: string) => void; onCancelQueued: (key: string) => void
     onNavigate: (v: ViewId) => void
+    onOpenSettings?: () => void
     references: AgentReference[]; onRemoveReference: (id: string) => void
     onLocateReference: (ref: AgentReference) => void; onToggleReferenceRole: (id: string) => void
     onClearReferences: () => void; onScopeChange: (next: 'project'|'scene'|'selection') => void
@@ -103,6 +140,8 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     onOpenResourcePicker: () => void
     onOpenReview: (tab: any) => void; keepNotes: string; onResumeRequest: (request: TaskRequest) => void
     realModifyBusy: boolean
+    /** 正在出片时为出片开始时间（毫秒） */
+    renderStartedAt?: number | null
     executionPhase?: string
     unsavedReplies?: Array<{ userMessageId: string; reply: string; sessionId: string; requestId?: string }>
     onRetrySaveReply?: (item?: any) => void
@@ -138,7 +177,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     messages: import('@/features/chat/hooks/useChat').ChatMessage[]
     currentFilm?: CurrentFilm
     frameAction?: FrameAction
-    draftRender?: { dirty: boolean; busy: boolean; onRender: () => void } | null
+    draftRender?: { dirty: boolean | null; rendering: boolean } | null
     onClearRange?: () => void
     onResetScope?: () => void
     onRestoreVersion?: (version: number) => void
@@ -146,12 +185,34 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     sessionDraft: ReturnType<typeof useSessionDraft>
     /** 运行中插话送达后把该条用户消息同步落库，不传时退回仅本地追加 */
     onPersistSteerMessage?: (sessionId: string, text: string, idempotencyKey: string) => Promise<void>
+    /** 源码检查点回退成功：工作稿已被改写，由工作台刷新画面与工作稿状态 */
+    onSourceReverted?: () => void
     }) {
   /* ── 输入框里的引擎 / 模型 / 推理强度 ──
      与对话界面同一套派生逻辑：模型列表以**后端目录**为准
      （`/api/harnesses/{id}/models`），本地 harness.models 只是产品侧写的名字，
      与 DSH 实际路由的模型对不上。 */
-  const { harnessLoading, backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, workbenchEffort } = useComposerEngine()
+  const { resolved, engineSelection, harnessLoading, engineUnavailable, engineStatusLabel, backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, setSelection, workbenchEffort } = useComposerEngine()
+
+  /* AI 引擎未就绪属「带执行动作的通知」（前往设置），按全站规范发往右下侧全局 toast，不塞进对话栏内。 */
+  const engineNotifiedRef = useRef(false)
+  const onOpenSettingsRef = useRef(onOpenSettings)
+  useEffect(() => { onOpenSettingsRef.current = onOpenSettings })
+  useEffect(() => {
+    if (!engineUnavailable) {
+      engineNotifiedRef.current = false
+      return
+    }
+    if (engineNotifiedRef.current) return
+    engineNotifiedRef.current = true
+    toast('AI 引擎尚未就绪，请先检查引擎与模型配置。', {
+      placement: 'bottom-right',
+      duration: 9000,
+      ...(onOpenSettingsRef.current
+        ? { action: { label: '前往设置', run: () => onOpenSettingsRef.current?.() } }
+        : {}),
+    })
+  }, [engineUnavailable])
 
   /* 草稿发出即清空；没发出去时放回原话（onSubmit 返回是否成功），除非用户已经在输入新内容。 */
   const typedSinceSubmit = useRef(false)
@@ -188,13 +249,33 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
 
   /* 显式发送 / 插话 / 提问卡作答时递增，通知消息线程回到最新并恢复跟随。 */
   const [followSignal, setFollowSignal] = useState(0)
+  const activeSidKey = currentSession?.id ?? null
+  const [sendingQuestionState, setSendingQuestionState] = useState<{ sessionId: string | null; active: boolean }>({
+    sessionId: null,
+    active: false,
+  })
+  /* 按当前会话派生提问发送锁：切会话当帧立即归零，无需在 effect 里同步 setState。 */
+  const sendingQuestion = sendingQuestionState.active && sendingQuestionState.sessionId === activeSidKey
+  const sendingQuestionRef = useRef(false)
+  const activeSession = useRef(currentSession?.id)
+  useLayoutEffect(() => {
+    activeSession.current = currentSession?.id
+    return () => { activeSession.current = undefined }
+  }, [currentSession?.id])
+
+  /* 切会话时清空上一会话残留的输入回写与提问发送引用锁，避免跨会话串味。 */
+  useEffect(() => {
+    lastSubmitted.current = null
+    typedSinceSubmit.current = false
+    sendingQuestionRef.current = false
+  }, [activeSidKey])
 
   /* 运行中追问排队（对齐原对话页 ConversationComposerSeat）：
      按会话 id 隔离，切会话即自动归零不串发；点停止时暂停续发，允许用户确认继续或移除。 */
-  const activeSidKey = currentSession?.id ?? null
   const [queueState, setQueueState] = useState<{
     sessionId: string | null
-    items: Array<{ id: string; text: string }>
+    /** mode 是入队时的发送意图：ask = 只讨论，create = 制作 */
+    items: Array<{ id: string; text: string; mode: 'ask' | 'create'; engine: HarnessSelection }>
     pausedByStop: boolean
   }>({ sessionId: null, items: [], pausedByStop: false })
   const queuedPrompts = useMemo(
@@ -204,26 +285,39 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
   const queuePausedByStop = queueState.sessionId === activeSidKey ? queueState.pausedByStop : false
   const [steering, setSteering] = useState(false)
 
+  /* 发送意图：目标快照里的优先，其次草稿级（判定函数是显示与提交的唯一来源）。 */
+  const composeMode = selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
+  const discussing = composeMode === 'ask'
+
   const clearComposerDraftPreservingTarget = useCallback(() => {
     chat.setDraft('')
-    const keptTarget = sessionDraft.draft.targetSnapshot
-    sessionDraft.clearDraft()
-    if (keptTarget) sessionDraft.updateDraft({ targetSnapshot: keptTarget })
+    // 发送失败仍要复用截图。清空正文时不经过一次空目标，避免先删图再重写。
+    if (sessionDraft.draft.targetSnapshot || sessionDraft.draft.intentAction === 'query') {
+      sessionDraft.updateDraft({ text: '', attachments: [], continuationScopeMode: null, pendingSubmission: null })
+    } else sessionDraft.clearDraft()
   }, [chat, sessionDraft])
 
   const enqueuePrompt = useCallback((raw: string) => {
     const clean = raw.trim()
-    if (!clean) return
+    if (!clean || !activeSidKey || activeSession.current !== activeSidKey) return false
+    const block = resolved.blockReason || (sessionDraft.draft.intentAction === 'query' ? resolved.readOnlyPlanReason : null)
+    if (block) {
+      onNotice?.(block)
+      return false
+    }
     setQueueState((prev) => {
       const base = prev.sessionId === activeSidKey ? prev.items : []
       return {
         sessionId: activeSidKey,
-        items: [...base, { id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, text: clean }],
-        pausedByStop: false,
+        /* 排队那一刻是「只讨论」还是「制作」随这条一起记下：轮次结束前用户可能切换模式，
+           到时按入队时的意图发送，而不是碰巧赶上的新模式。 */
+        items: [...base, { id: crypto.randomUUID(), text: clean, mode: discussing ? 'ask' as const : 'create' as const, engine: { ...resolved.submission } }],
+        pausedByStop: prev.sessionId === activeSidKey && prev.pausedByStop,
       }
     })
     clearComposerDraftPreservingTarget()
-  }, [activeSidKey, clearComposerDraftPreservingTarget])
+    return true
+  }, [activeSidKey, clearComposerDraftPreservingTarget, resolved, sessionDraft.draft.intentAction, discussing, onNotice])
 
   const removeQueuedPrompt = useCallback((id: string) => {
     setQueueState((prev) => {
@@ -244,7 +338,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     try {
       const result = await steerCreationJob(projectId, runningCreation.requestId, clean)
       if (!result.delivered) {
-        enqueuePrompt(clean)
+        if (enqueuePrompt(clean)) onNotice?.('插话未直接送达，已转为排队发送。')
         return
       }
       const sid = activeSidKey
@@ -261,31 +355,12 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
       setFollowSignal((n) => n + 1)
       onNotice?.('已将补充说明发送给当前制作轮次。')
     } catch {
-      enqueuePrompt(clean)
+      if (enqueuePrompt(clean)) onNotice?.('插话请求未能送达，已保留在排队列表。')
     } finally {
       setSteering(false)
     }
   }, [runningCreation, steering, projectId, activeSidKey, onPersistSteerMessage, chat, clearComposerDraftPreservingTarget, enqueuePrompt, onNotice])
 
-  /* 线程内提问卡作答 / 样帧选择：不污染输入框草稿，直接提交并恢复贴底跟随。 */
-  const handleThreadSend = useCallback((text: string) => {
-    const clean = text.trim()
-    if (!clean || isTurnRunning || stopping || creationStopping) return
-    setFollowSignal((n) => n + 1)
-    void onSubmit(clean)
-  }, [isTurnRunning, stopping, creationStopping, onSubmit])
-
-  /* 失败/停止轮次的一键重试（操作条 & 成片卡）：复用最近一条用户要求重新提交。 */
-  const handleRetryLastRound = useCallback(() => {
-    if (isTurnRunning || stopping || creationStopping) return
-    const lastUser = [...messages].reverse().find((m) => m.role === 'user' && m.text.trim())
-    if (!lastUser) return
-    setFollowSignal((n) => n + 1)
-    void onSubmit(lastUser.text.trim())
-  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit])
-
-  const starting = !preview && !draftRender && !activeLive && !engineeringBusy && !runningCreation && messages.length === 0 && !isSessionLoading
-  const composeMode = selectedComposeMode(sessionDraft.draft.targetSnapshot, sessionDraft.draft.intentAction)
   const { busy: uploadBusy, pending: uploadPending, inputRef: uploadInputRef, openPicker: openUploadPicker, addFiles: addUploadFiles, addItems: addUploadItems, available: uploadsAvailable } = useWorkbenchUploads({
     projectId,
     sessionId: currentSession?.id ?? null,
@@ -293,18 +368,87 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     onAdd: onAddReferences,
     onNotice,
   })
-  const drainNextQueued = useEffectEvent(() => {
-    if (isTurnRunning || stopping || creationStopping || uploadBusy || queuePausedByStop || queuedPrompts.length === 0) return
-    const [next, ...rest] = queuedPrompts
-    setQueueState({ sessionId: activeSidKey, items: rest, pausedByStop: false })
+
+  /* 线程内提问卡作答 / 样帧选择：复用 sendingQuestion 与 uploadBusy 防重复点击，
+     并跳过草稿残留的多元素/轨道批注格式校验，不污染输入框草稿。 */
+  const handleThreadSend = useCallback((text: string) => {
+    const clean = text.trim()
+    if (!clean || sendingQuestion || sendingQuestionRef.current || isTurnRunning || stopping || creationStopping) return
+    if (uploadBusy) {
+      onNotice?.('附件还在上传，请等上传完成后再发送。')
+      return
+    }
+    /* 线程内提问同样是只读请求：引擎不支持只读模式时不能悄悄改成修改工程发送。 */
+    if (discussing && !resolved.readOnlyPlan) {
+      onNotice?.(resolved.readOnlyPlanReason || '当前引擎暂不支持只读模式（只讨论 / ask），请切换到制作或改用其他引擎。')
+      return
+    }
+    const sid = currentSession?.id ?? null
+    sendingQuestionRef.current = true
+    setSendingQuestionState({ sessionId: sid, active: true })
     setFollowSignal((n) => n + 1)
-    void onSubmit(next.text)
+    void Promise.resolve(onSubmit(clean, { skipTargetValidation: true })).finally(() => {
+      if ((activeSession.current ?? null) === sid) {
+        sendingQuestionRef.current = false
+      }
+      setSendingQuestionState((cur) => (cur.sessionId === sid ? { sessionId: null, active: false } : cur))
+    })
+  }, [sendingQuestion, isTurnRunning, stopping, creationStopping, uploadBusy, discussing, resolved.readOnlyPlan, resolved.readOnlyPlanReason, onNotice, currentSession?.id, onSubmit])
+
+  const { turnOf } = creation
+  /* 失败/停止轮次的一键重试（操作条 & 成片卡）：复用最近一条用户要求重新提交。 */
+  const handleRetryLastRound = useCallback(() => {
+    if (isTurnRunning || stopping || creationStopping) return
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user' && m.text.trim())
+    if (!lastUser) return
+    if ((lastUser.mode === 'ask') !== discussing) {
+      onNotice?.(discussing ? '请先切换到制作再重试。' : '请在「＋」中选择「只讨论」再重试。')
+      return
+    }
+    setFollowSignal((n) => n + 1)
+    const engine = turnOf(lastUser.id)?.selection
+    if (!engine) {
+      onNotice?.('这轮没有可恢复的模型记录。请复制原话，确认当前模型后发送新一轮。')
+      return
+    }
+    void onSubmit(lastUser.text.trim(), { engine })
+  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf])
+
+  const starting = !preview && !draftRender && !activeLive && !engineeringBusy && !runningCreation && messages.length === 0 && !isSessionLoading
+  const drainingQueueRef = useRef(false)
+  const [queueDrainTick, setQueueDrainTick] = useState(0)
+  /* 把输入框切到某条排队消息入队时的意图。提交读取的是渲染后的草稿，所以切换后要等下一次渲染再发。 */
+  const applyQueuedMode = useCallback((mode: 'ask' | 'create') => {
+    const intentAction = mode === 'ask' ? 'query' : 'modify'
+    const target = sessionDraft.draft.targetSnapshot
+    sessionDraft.updateDraft({ intentAction, targetSnapshot: target ? { ...target, intentAction } : null })
+  }, [sessionDraft])
+  const drainNextQueued = useEffectEvent(() => {
+    if (drainingQueueRef.current || isTurnRunning || stopping || creationStopping || uploadBusy || queuePausedByStop || queuedPrompts.length === 0) return
+    const [next] = queuedPrompts
+    if ((next.mode === 'ask') !== discussing) {
+      applyQueuedMode(next.mode)
+      return
+    }
+    setFollowSignal((n) => n + 1)
+    drainingQueueRef.current = true
+    void Promise.resolve().then(() => onSubmit(next.text, { engine: next.engine }))
+      .catch(() => false)
+      .then((ok) => {
+        setQueueState((prev) => prev.sessionId !== activeSidKey || !prev.items.some((item) => item.id === next.id)
+          ? prev
+          : ok ? { ...prev, items: prev.items.filter((item) => item.id !== next.id) }
+            : { ...prev, pausedByStop: true })
+      }).finally(() => {
+        drainingQueueRef.current = false
+        setQueueDrainTick((n) => n + 1)
+      })
   })
   useEffect(() => {
-    if (isTurnRunning || stopping || creationStopping || uploadBusy || queuePausedByStop || queuedPrompts.length === 0) return
+    if (drainingQueueRef.current || isTurnRunning || stopping || creationStopping || uploadBusy || queuePausedByStop || queuedPrompts.length === 0) return
     const timer = window.setTimeout(() => { drainNextQueued() }, 0)
     return () => window.clearTimeout(timer)
-  }, [isTurnRunning, stopping, creationStopping, uploadBusy, queuePausedByStop, queuedPrompts.length, activeSidKey])
+  }, [isTurnRunning, stopping, creationStopping, uploadBusy, queuePausedByStop, queuedPrompts.length, discussing, activeSidKey, queueDrainTick])
 
   /* 最新任务清单（todo_write 整表替换）：停靠在输入框正上方，与原对话页一致。 */
   const lastTodos = useMemo(
@@ -312,7 +456,26 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     [messages],
   )
   const handleUpdateReference = useMemo(
-    () => onUpdateReference ? (ref: AgentReference) => onUpdateReference(ref, { projectId, sessionId: currentSession?.id ?? null }) : undefined,
+    () => onUpdateReference ? (ref: AgentReference) => {
+      const sid = currentSession?.id ?? null
+      /* 引用条上改的用途 / 借鉴点要写回草稿附件：附件是刷新后仍在的持久来源，
+         不回写的话下次加载又会按旧用途把它同步回引用条。 */
+      const attachments = getSessionDraft(projectId, sid).attachments
+      const index = attachments.findIndex((item) => draftAttachmentToReference(item)?.id === ref.id)
+      if (index >= 0) {
+        const item = attachments[index]
+        let next = item
+        if (ref.kind === 'upload' || ref.kind === 'asset') {
+          if (ref.purpose !== undefined && ref.purpose !== item.purpose) next = { ...next, purpose: ref.purpose }
+        }
+        if (ref.kind === 'reference') {
+          if (ref.wants !== undefined && ref.wants !== item.refWants) next = { ...next, refWants: ref.wants }
+          if (ref.avoid !== undefined && ref.avoid !== item.refAvoid) next = { ...next, refAvoid: ref.avoid }
+        }
+        if (next !== item) commitAttachments(projectId, sid, attachments.map((entry, i) => (i === index ? next : entry)))
+      }
+      onUpdateReference(ref, { projectId, sessionId: sid })
+    } : undefined,
     [onUpdateReference, projectId, currentSession?.id],
   )
 
@@ -327,6 +490,16 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     cancelled: boolean
   } | null>(null)
   const [pendingHomeAutoSend, setPendingHomeAutoSend] = useState<PendingWorkbenchHomeAutoSend | null>(null)
+  const pickingNote = useContext(AnnotationItemsContext)?.picking
+  const canChangeMode = !sendingQuestion && !queuedPrompts.length && !isTurnRunning && !stopping && !creationStopping && !uploadBusy && !pendingHomeAutoSend && !homeTransfer
+  const changeMode = (intentAction: 'modify' | 'query', text: string) => {
+    if (!canChangeMode) return
+    if (activeHomeTransferRef.current) activeHomeTransferRef.current.cancelled = true
+    onClearRealModifyError()
+    const target = sessionDraft.draft.targetSnapshot
+    sessionDraft.updateDraft({ intentAction, targetSnapshot: target ? { ...target, intentAction } : null })
+    onStartBrief(text)
+  }
   // 交接身份由项目和会话决定；只在处理交接时读取最新的草稿写入器与上传器。
   const acceptTransfer = useEffectEvent(() => {
     if (!homeTransfer || homeTransfer.projectId !== projectId) return
@@ -345,7 +518,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
     }
     onHomeTransferConsumed?.()
     const text = transfer.draft.trim()
-    void addUploadItems(transfer.files.map((item) => ({ file: item.file, purpose: item.purpose }))).then(({ failed, ids }) => {
+    void addUploadItems(transfer.files.map((item) => ({ file: item.file, purpose: item.purpose }))).then(({ failed, dropped, ids }) => {
       const active = activeHomeTransferRef.current
       const edited = !active
         || active.sessionId !== transfer.sessionId
@@ -356,9 +529,18 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
         setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
         return
       }
-      if (failed > 0 || !text) {
+      if (failed > 0 || dropped > 0) {
         if (active?.sessionId === transfer.sessionId) activeHomeTransferRef.current = null
         setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
+        onNotice?.('部分附件未成功添加，已保留草稿，请确认后手动发送。')
+        return
+      }
+      if (!text) {
+        if (active?.sessionId === transfer.sessionId) activeHomeTransferRef.current = null
+        setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
+        if (transfer.files.length > 0) {
+          onNotice?.('附件已上传，请补充制作要求后发送。')
+        }
         return
       }
       setPendingHomeAutoSend({
@@ -367,7 +549,14 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
         baselineText,
         baselineTextVersion,
         expectedIds: ids,
+        engine: transfer.engine,
       })
+    }).catch(() => {
+      if (activeHomeTransferRef.current?.sessionId === transfer.sessionId) {
+        activeHomeTransferRef.current = null
+      }
+      setPendingHomeAutoSend((prev) => (prev?.sessionId === transfer.sessionId ? null : prev))
+      onNotice?.('附件上传异常，已保留草稿，请重试或手动发送。')
     })
   })
   useEffect(() => {
@@ -394,7 +583,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
       }
       return
     }
-    const { sessionId, text, baselineText, baselineTextVersion } = pendingHomeAutoSend!
+    const { sessionId, text, baselineText, baselineTextVersion, engine } = pendingHomeAutoSend!
     setPendingHomeAutoSend(null)
     if (activeHomeTransferRef.current?.sessionId === sessionId) {
       activeHomeTransferRef.current = null
@@ -407,103 +596,132 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
       { keepTargetSnapshot: true },
     )
     if (!cleared) return
+    if (discussing) sessionDraft.updateDraft({ intentAction: 'query' })
     chat.setDraft('')
     const clearedTextVersion = currentFieldVersions(projectId, sessionId).text
     typedSinceSubmit.current = false
     lastSubmitted.current = text
-    void onSubmit(text).then((ok) => {
+    void onSubmit(text, { engine }).catch(() => false).then((ok) => {
       if (!ok && !typedSinceSubmit.current) {
         restoreDraftTextIfUnedited(projectId, sessionId, text, clearedTextVersion)
       }
     })
-  }, [pendingHomeAutoSend, projectId, currentSession?.id, uploadBusy, engineeringBusy, replyStreamActive, stopping, references, sessionDraft.draft.text, chat, onSubmit])
+  }, [pendingHomeAutoSend, projectId, currentSession?.id, uploadBusy, engineeringBusy, replyStreamActive, stopping, references, sessionDraft, discussing, chat, onSubmit])
 
-  /* ── 资源库（素材/参考片/特效）投递到草稿的附件同步进工作台引用条 ── */
+  /* ── 资源库（素材 / 参考片 / 特效）投递到草稿的附件 ⇄ 工作台引用条：按 id 对齐 ──
+     附件是这些资源在本会话里的持久来源（刷新后仍在），引用条是提交时真正带上的东西：
+       附件新增 → 加进引用条；附件的用途 / 借鉴点变了 → 原地更新引用；
+       附件被移除 → 只撤下此前由附件同步上去的引用（从资源选择器直接加入的引用不动）。
+     发送进行中不做「移除」：附件在发送那一刻已清空，撤与不撤要等发送结果再定。 */
+  const syncedFromDraftRef = useRef<{ key: string; ids: Set<string> }>({ key: '', ids: new Set() })
+  const inFlightSendRef = useRef(false)
+  const legacyRefNotifiedRef = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (!onAddReferences) return
-    const items = sessionDraft.draft.attachments ?? []
-    if (items.length === 0) return
-    const toAdd: AgentReference[] = []
-    for (const item of items) {
+    const scope = { projectId, sessionId: currentSession?.id ?? null }
+    const mapped = new Map<string, AgentReference>()
+    for (const item of sessionDraft.draft.attachments ?? []) {
       const ref = draftAttachmentToReference(item)
-      if (!ref) continue
-      if (!references.some((existing) => existing.id === ref.id) && !toAdd.some((existing) => existing.id === ref.id)) toAdd.push(ref)
+      if (ref) mapped.set(ref.id, ref)
     }
-    if (toAdd.length > 0) onAddReferences(toAdd, { projectId, sessionId: currentSession?.id ?? null })
-  }, [sessionDraft.draft.attachments, currentSession?.id, projectId, references, onAddReferences])
+    const toAdd: AgentReference[] = []
+    const toUpdate: AgentReference[] = []
+    for (const [id, ref] of mapped) {
+      const existing = references.find((entry) => entry.id === id)
+      if (!existing) {
+        /* 旧草稿的参考片没有真实切片段 id：不上引用条，发出去 agent 也认不出，提示重新选段。 */
+        if (ref.kind === 'reference' && isSyntheticReferenceSegment(ref.segmentId)) {
+          const noticeKey = `${sessionDraft.key}:${id}`
+          if (!legacyRefNotifiedRef.current.has(noticeKey)) {
+            legacyRefNotifiedRef.current.add(noticeKey)
+            onNotice?.('有一条参考片没有关联到真实切片段，发送时不会带上它。请在资源库里重新选择参考片段。')
+          }
+          continue
+        }
+        toAdd.push(ref)
+      } else if (!sameAttachmentRef(existing, ref)) {
+        toUpdate.push(ref)
+      }
+    }
+    /* 切换草稿键（换会话/首次绑定）时清空旧键记录，绝不能按上一会话的附件清单去删新会话的默认工作流引用。 */
+    const sameDraftKey = syncedFromDraftRef.current.key === sessionDraft.key
+    const prevSynced = sameDraftKey ? syncedFromDraftRef.current.ids : new Set<string>()
+    const removed = inFlightSendRef.current || !sameDraftKey ? [] : [...prevSynced]
+      .filter((id) => !mapped.has(id) && references.some((entry) => entry.id === id))
+    syncedFromDraftRef.current = { key: sessionDraft.key, ids: new Set(mapped.keys()) }
+    if (toAdd.length > 0) onAddReferences(toAdd, scope)
+    if (toUpdate.length > 0 && onUpdateReference) {
+      for (const ref of toUpdate) onUpdateReference(ref, scope)
+    }
+    for (const id of removed) onRemoveReference(id)
+  }, [sessionDraft.draft.attachments, sessionDraft.key, currentSession?.id, projectId, references, onAddReferences, onUpdateReference, onRemoveReference, onNotice])
 
-  /* ── 工作台上下文占用显示 + 手动压缩（与对话页同源，含原生线程历史水位回查） ── */
-  const activeSession = useRef(currentSession?.id)
-  useLayoutEffect(() => {
-    activeSession.current = currentSession?.id
-    return () => { activeSession.current = undefined }
-  }, [currentSession?.id])
-  const [compactingSession, setCompactingSession] = useState<string | null>(null)
-  const compacting = !!compactingSession && compactingSession === currentSession?.id
-  const [compactedUsage, setCompactedUsage] = useState<{ sessionId: string; promptTokens: number | null; contextWindow: number | null } | null>(null)
-  const [sessionUsage, setSessionUsage] = useState<(SessionContextUsageResult & { sessionId: string }) | null>(null)
-  if (compactedUsage && compactedUsage.sessionId !== currentSession?.id) setCompactedUsage(null)
-
+  /* ── 空白项目期间在工作台选好的技能，新会话就绪时平滑迁移过去（不覆盖既有会话选择） ── */
+  const projectSkillKey = workbenchProjectSkillKey(projectId)
   useEffect(() => {
     const sid = currentSession?.id
-    if (!projectId || !sid) return
+    if (!sid || !projectSkillKey) return
+    if (getSkillChoice(projectSkillKey) === 'inherit') return
+    if (getSkillChoice(sid) !== 'inherit') return
+    moveSkillChoice(projectSkillKey, sid)
+  }, [projectSkillKey, currentSession?.id])
+
+  /* ── 工作台上下文占用显示 + 手动压缩（与对话页同源，含原生线程历史水位回查） ── */
+  const [compactingKey, setCompactingKey] = useState<string | null>(null)
+  const usageKey = JSON.stringify([projectId, currentSession?.id, resolved.harnessId, messages.length])
+  /* 压缩状态只属于发起它的那个会话 / 引擎 / 消息数：切换后不再沿用，否则别的会话会出现「正在压缩」的假状态。 */
+  const compacting = compactingKey === usageKey
+  const supportsCompact = resolved.harnessId === 'codex' || resolved.harnessId === 'claude'
+  const [sessionUsage, setSessionUsage] = useState<(SessionContextUsageResult & { key: string }) | null>(null)
+  useEffect(() => {
+    const sid = currentSession?.id
+    if (!projectId || !sid || compacting) return
     let alive = true
-    void fetchSessionContextUsage(projectId, sid, selectedHarness?.id)
-      .then((res) => { if (alive) setSessionUsage({ ...res, sessionId: sid }) })
+    void fetchSessionContextUsage(projectId, sid, resolved.harnessId)
+      .then((res) => {
+        if (alive && (!res.hasSession || isSameHarnessId(res.harness, resolved.harnessId))) {
+          setSessionUsage({ ...res, key: usageKey })
+        }
+      })
       .catch(() => {})
     return () => { alive = false }
-  }, [projectId, currentSession?.id, selectedHarness?.id, messages.length, compacting])
+  }, [projectId, currentSession?.id, resolved.harnessId, usageKey, compacting])
 
-  const activeSessionUsage = sessionUsage && sessionUsage.sessionId === currentSession?.id ? sessionUsage : null
+  const activeSessionUsage = sessionUsage?.key === usageKey ? sessionUsage : null
   const canCompact = Boolean(
-    projectId && currentSession?.id && (messages.some((m) => m.role === 'ai') || activeSessionUsage?.hasSession)
+    supportsCompact && !resolved.blockReason && activeSessionUsage?.hasSession
     && !isTurnRunning && !stopping && !creationStopping && !compacting,
   )
   const handleCompact = useCallback(() => {
     const sid = currentSession?.id
-    if (!projectId || !sid || compacting) return
-    setCompactingSession(sid)
-    const requestModel = backendModels.some((m) => m.id === effectiveModel) ? effectiveModel : undefined
-    void compactSession(projectId, sid, {
-      harness: selectedHarness?.id,
-      model: requestModel,
-      reasoningEffort: workbenchEffort ?? undefined,
-    })
+    if (!projectId || !sid || !canCompact) return
+    setCompactingKey(usageKey)
+    void compactSession(projectId, sid, resolved.submission)
       .then((res) => {
         if (activeSession.current !== sid) return
-        if ((res.promptTokens && res.promptTokens > 0) || (res.contextWindow && res.contextWindow > 0)) {
-          setCompactedUsage({
-            sessionId: sid,
-            promptTokens: res.promptTokens ?? null,
-            contextWindow: res.contextWindow ?? null,
-          })
-          setSessionUsage((prev) => ({
-            sessionId: sid,
-            hasSession: true,
-            harness: res.harness ?? prev?.harness ?? null,
-            promptTokens: res.promptTokens && res.promptTokens > 0 ? res.promptTokens : (prev?.promptTokens ?? null),
-            cacheReadTokens: res.promptTokens && res.promptTokens > 0 ? 0 : (prev?.cacheReadTokens ?? null),
-            contextWindow: res.contextWindow && res.contextWindow > 0 ? res.contextWindow : (prev?.contextWindow ?? null),
-          }))
+        if (res.compacted && isSameHarnessId(res.harness, resolved.harnessId)) {
+          setSessionUsage({ key: usageKey, hasSession: true, harness: res.harness,
+            promptTokens: res.promptTokens, contextWindow: res.contextWindow, cacheReadTokens: 0 })
         }
         const suffix = res.promptTokens && res.promptTokens > 0
-          ? `（当前约 ${Math.max(1, Math.round(res.promptTokens / 1000))}K）`
-          : ''
-        onNotice?.(`${res.message || '上下文已压缩整理'}${suffix}`)
+          ? '（当前约 ' + Math.max(1, Math.round(res.promptTokens / 1000)) + 'K）' : ''
+        onNotice?.((res.message || '上下文已压缩整理') + suffix)
       })
       .catch((err: unknown) => {
         if (activeSession.current === sid) onNotice?.((err instanceof Error && err.message.trim()) || '压缩上下文失败，请稍后重试。')
       })
-      .finally(() => setCompactingSession(current => current === sid ? null : current))
-  }, [projectId, currentSession?.id, compacting, backendModels, effectiveModel, selectedHarness?.id, workbenchEffort, onNotice])
+      .finally(() => setCompactingKey(current => current === usageKey ? null : current))
+  }, [projectId, currentSession?.id, canCompact, usageKey, resolved.submission, resolved.harnessId, onNotice])
 
   const { wbContextUsage, wbPromptTokens, wbMeterPanel } = useMemo(() => {
-    const lastUsage = [...messages].reverse().find((m) => m.role === 'ai' && m.usage)?.usage
+    const lastUsage = [...messages].reverse().find((m) => {
+      if (m.role !== 'ai' || !m.usage || !m.taskId) return false
+      return isSameHarnessId(turnOf(m.taskId)?.selection?.harness, resolved.harnessId)
+    })?.usage
     const modelWindow = backendModels.find((m) => m.id === effectiveModel)?.contextWindow ?? 0
-    const override = compactedUsage && compactedUsage.sessionId === currentSession?.id ? compactedUsage : null
-    const promptTokens = override?.promptTokens ?? activeSessionUsage?.promptTokens ?? lastUsage?.promptTokens ?? null
-    const windowSize = override?.contextWindow ?? activeSessionUsage?.contextWindow ?? lastUsage?.contextWindow ?? modelWindow
-    const breakdown = lastUsage?.breakdown ?? null
+    const promptTokens = activeSessionUsage?.promptTokens ?? lastUsage?.promptTokens ?? null
+    const windowSize = activeSessionUsage?.contextWindow ?? lastUsage?.contextWindow ?? modelWindow
+    const breakdown = activeSessionUsage?.promptTokens != null ? null : (lastUsage?.breakdown ?? null)
     const cacheRead = activeSessionUsage?.cacheReadTokens ?? lastUsage?.cacheReadTokens ?? 0
     const kinds: Kind[] = breakdown
       ? [
@@ -537,26 +755,24 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
         windowKnown={windowSize > 0}
         hasData={hasRealTokens}
         style="Bar"
-        onCompact={projectId && currentSession?.id ? handleCompact : undefined}
+        onCompact={supportsCompact ? handleCompact : undefined}
         compacting={compacting}
         canCompact={canCompact}
       />
     ) : null
     return { wbContextUsage: usage, wbPromptTokens: promptTokens ?? undefined, wbMeterPanel: panel }
-  }, [messages, backendModels, effectiveModel, compactedUsage, activeSessionUsage, currentSession?.id, projectId, handleCompact, compacting, canCompact])
+  }, [messages, backendModels, effectiveModel, activeSessionUsage, turnOf, resolved.harnessId, supportsCompact, handleCompact, compacting, canCompact])
 
   return (
     <aside className="fw-panel" aria-label="AI 对话">
       {/* 标题与页签栏已上移到底座（ConsoleChrome）：三个面板共用同一条页签，
-          否则切到「场景版本」时整条页签会跟着旧面板一起消失。 */}
-
-      {sideTab === 'scene' ? (<SceneTargetFacts preview={preview} setSideTab={setSideTab} target={target} />
-      ) : sideTab === 'chat' ? (
-        <>
-          <RightPanelThread
+          否则切到「场景版本」时整条页签会跟着旧面板一起消失。
+          打开「项目要求」弹窗（brief / settings / scene）时弹窗浮在上方，对话区与输入框始终保持挂载不卸载。 */}
+      <RightPanelThread
             starting={starting}
-            onStartBrief={canStartBrief(sessionDraft.draft.text) && !isTurnRunning && !stopping && !creationStopping ? onStartBrief : undefined}
-            onPickResource={onOpenResourcePicker}
+            discussing={discussing}
+            onStartBrief={canChangeMode && canStartBrief(sessionDraft.draft.text)
+              ? text => onStartBrief(withExample(sessionDraft.draft.text, text)) : undefined}
             currentFilm={currentFilm}
             activeDone={activeDone}
             activeLive={activeLive}
@@ -580,6 +796,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             pending={pending}
             projectId={projectId}
             realModifyBusy={realModifyBusy}
+            renderStartedAt={renderStartedAt}
             records={records}
             unsavedReplies={unsavedReplies}
             versionVisuals={versionVisuals}
@@ -590,6 +807,7 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
             send={handleThreadSend}
             retryLastRound={handleRetryLastRound}
             followSignal={followSignal}
+            onSourceReverted={onSourceReverted}
           />
 
           {/* 只有无法通过聊天停止的工程任务（如独立出片渲染）或正在停止中时才锁死整个输入区；
@@ -608,22 +826,24 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               && preview.revision < projectVersionNumber && (
               <HistoryVersionNotice onRestoreVersion={onRestoreVersion} onViewLead={onViewLead} preview={preview} projectVersionAuthoritative={projectVersionAuthoritative} projectVersionNumber={projectVersionNumber} />
             )}
-            {keepNotes && <button type="button" className="wb-keep-summary" onClick={() => onOpenReview('brief')} title={keepNotes}>始终保留：{keepNotes}</button>}
+            {keepNotes && <Button type="button" variant="ghost" size="xs" className="wb-keep-summary" onClick={() => onOpenReview('brief')}>始终保留：{keepNotes}</Button>}
             {adjustPendingConfirm && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 my-1.5 rounded-lg bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] border border-[color-mix(in_srgb,var(--warn)_25%,transparent)] text-xs text-[var(--warn)]">
                 <span>上一轮目标已清除，请选定新目标；或</span>
-                <button
+                <Button
                   type="button"
-                  className="px-2 py-0.5 rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] font-medium text-[11px] text-[var(--warn)] transition-colors"
+                  variant="ghost"
+                  size="xs"
+                  className="px-2 rounded bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] hover:bg-[color-mix(in_srgb,var(--warn)_28%,transparent)] font-medium text-[11px] text-[var(--warn)]"
                   onClick={onConfirmWholeProject}
                 >
                   确认整片修改
-                </button>
+                </Button>
               </div>
             )}
             {uploadsAvailable && (
               <input ref={uploadInputRef} type="file" multiple hidden
-                     accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a"
+                     accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,audio/flac,audio/ogg,audio/aac,.flac,.ogg,.aac,.srt,.lrc,.md,.txt"
                      onChange={(e) => { addUploadFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             )}
             {lastTodos && (
@@ -646,27 +866,34 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                           {steering ? '插话中…' : '立即插话'}
                         </Button>
                       )}
-                      <Button size="xs" variant="ghost" onClick={() => enqueuePrompt(sessionDraft.draft.text)}>排队发送</Button>
+<Button size="xs" variant="ghost" disabled={Boolean(resolved.blockReason || (discussing && !resolved.readOnlyPlan))} onClick={() => enqueuePrompt(sessionDraft.draft.text)}>排队发送</Button>
                     </span>
                   </div>
                 )}
                 {queuedPrompts.length > 0 && (
-                  <ul className="cv3-queue-list">
-                    {queuedPrompts.map((item, idx) => (
-                      <li key={item.id} className="cv3-queue-item">
-                        <span className="cv3-queue-index num">{idx + 1}</span>
-                        <span className="cv3-queue-text" title={item.text}>{item.text}</span>
-                        <span className="cv3-queue-meta">{queuePausedByStop ? '已暂停' : '本轮结束后发送'}</span>
-                        {queuePausedByStop && idx === 0 && !isTurnRunning && (
-                          <Button size="xs" variant="ghost" className="cv3-queue-resume" onClick={resumeQueuedPrompts}>继续发送</Button>
+                  <div className="cv3-queue-card">
+                    <div className="cv3-queue-card-head">
+                      <span className="cv3-queue-card-title">待发送 · {queuedPrompts.length}</span>
+                      <span className="cv3-queue-card-status">
+                        {queuePausedByStop ? '已暂停' : '本轮结束后发送'}
+                        {queuePausedByStop && !isTurnRunning && (
+                          <Button size="xs" variant="ghost" className="cv3-queue-resume" onClick={resumeQueuedPrompts}>继续</Button>
                         )}
-                        <button type="button" className="cv3-queue-x" aria-label="移除这条排队消息"
-                                onClick={() => removeQueuedPrompt(item.id)}>
-                          <UiIcon icon={SemIcons.close} size="xs" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                      </span>
+                    </div>
+                    <ul className="cv3-queue-list">
+                      {queuedPrompts.map((item, idx) => (
+                        <li key={item.id} className="cv3-queue-item">
+                          <span className="cv3-queue-index num">{idx + 1}</span>
+                          <span className="cv3-queue-text">{item.text}<small className="ml-2 text-muted-foreground">{[resolveHarnessBrand(item.engine.harness).short, item.engine.model, formatEffortLabel(item.engine.reasoningEffort)].filter(Boolean).join(' · ')}</small></span>
+                          <Button type="button" variant="ghost" size="icon-xs" className="cv3-queue-x" aria-label="移除这条排队消息"
+                                  onClick={() => removeQueuedPrompt(item.id)}>
+                            <UiIcon icon={SemIcons.close} size="xs" />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </div>
             )}
@@ -699,38 +926,89 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               <ReferenceChips references={references} locked={isTurnRunning || stopping || creationStopping}
                 onRemoveReference={onRemoveReference} onLocateReference={onLocateReference}
                 onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={handleUpdateReference} />
-              <SkillPicker choiceKey={currentSession?.id} projectId={projectId} disabled={isTurnRunning || stopping || creationStopping} />
+              <SkillPicker choiceKey={currentSession?.id ?? workbenchProjectSkillKey(projectId)} projectId={projectId} disabled={isTurnRunning || stopping || creationStopping} />
             </div>
+            {discussing && <div className="wb-discussion-mode">
+              <strong>
+                {resolved.readOnlyPlan ? '只讨论 · 不改工程' : `${resolved.brand.short} 暂不支持只读模式（只讨论 / ask）`}
+              </strong>
+              <Button type="button" variant="ghost" size="xs" disabled={!canChangeMode}
+                onClick={() => changeMode('modify', sessionDraft.draft.text)}>
+                切换到制作
+              </Button>
+            </div>}
             <LeiBoxComposer
               focusRequestKey={focusChatKey}
-              /* 「引用资源 / 清空引用」并进输入框内左下的「+」（R5 F4-1），不再在输入区上方单占一行 */
+              /* 「引用资源 / 上传 / 清理 / 压缩」并进输入框内左下的「+」（R5 F4-1），不再在输入区上方单占一行 */
               addMenu={[
-                { id: 'pick', label: '引用资源（素材 / 参考片 / 特效）', onSelect: onOpenResourcePicker },
-                ...(uploadsAvailable ? [{ id: 'upload', label: uploadBusy ? `正在上传 ${uploadPending} 个文件…` : '上传图片 / 视频 / 音频', disabled: uploadBusy, onSelect: openUploadPicker }] : []),
-                { id: 'clear', label: '清空参考素材', disabled: isTurnRunning || stopping || creationStopping || !references.some((r) => r.role !== 'target'), onSelect: onClearReferences },
-                ...(projectId && currentSession?.id ? [{
+                {
+                  id: 'pick',
+                  label: '从资源库引用',
+                  hint: '素材、参考片或特效技法',
+                  icon: SemIcons.library,
+                  onSelect: onOpenResourcePicker,
+                },
+                ...(uploadsAvailable ? [{
+                  id: 'upload',
+                  label: uploadBusy ? `正在上传 ${uploadPending} 个文件…` : '上传本地文件',
+                  hint: '图片、视频或音频素材',
+                  icon: SemIcons.upload,
+                  disabled: uploadBusy,
+                  onSelect: openUploadPicker,
+                }] : []),
+                ...(!discussing ? [{
+                  id: 'discuss',
+                  label: '只讨论',
+                  hint: resolved.readOnlyPlan ? '询问或规划，不修改工程' : `${resolved.brand.short} 暂不支持只读模式`,
+                  icon: SemIcons.chat,
+                  disabled: !canChangeMode || !resolved.readOnlyPlan,
+                  onSelect: () => changeMode('query', sessionDraft.draft.text),
+                }] : []),
+                {
+                  id: 'clear',
+                  label: '清空参考素材',
+                  hint: '移除本轮已挂接的参考附件',
+                  icon: SemIcons.trash,
+                  tone: 'danger' as const,
+                  separatorBefore: true,
+                  disabled: isTurnRunning || stopping || creationStopping || !references.some((r) => r.role !== 'target'),
+                  onSelect: onClearReferences,
+                },
+                ...(projectId && currentSession?.id && supportsCompact ? [{
                   id: 'compact',
                   label: compacting ? '正在压缩上下文…' : '压缩上下文',
+                  hint: '精简历史对话以释放窗口',
+                  icon: SemIcons.minimize,
                   disabled: !canCompact || compacting,
                   onSelect: handleCompact,
                 }] : []),
               ]}
               /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
-              placeholder={starting && composeMode === 'modify' ? '想做一支什么样的视频？' : composerPlaceholderFor(composeMode)}
+              placeholder={starting && composeMode === 'modify' ? '描述主题、画面或风格…' : composerPlaceholderFor(composeMode)}
               harnesses={composerHarnesses}
               harnessLoading={harnessLoading}
-              harness={selectedHarness?.id}
+              engineStatusLabel={engineStatusLabel}
+              harness={selectedHarness?.id ?? resolved.harnessId}
               onHarnessChange={setHarnessId}
               selectedModel={backendModels.length ? effectiveModel : undefined}
               onModelChange={setModel}
               onThinkingChange={setWorkbenchEffort}
               selectedEffort={workbenchEffort}
-              modelTrigger="pill"
+              modelTrigger="square"
+              modelPicker={
+                <HarnessModelPicker
+                  selection={engineSelection}
+                  onSelect={setSelection}
+                  variant="square"
+                  disabled={composerHardLocked}
+                  onOpenSettings={onOpenSettings}
+                />
+              }
               showContextRing={Boolean(wbContextUsage || (typeof wbPromptTokens === 'number' && wbPromptTokens > 0))}
               contextUsage={wbContextUsage}
               contextUsageFallbackTokens={wbPromptTokens}
               contextPanel={wbMeterPanel}
-              busy={isTurnRunning || stopping || creationStopping}
+              busy={sendingQuestion || isTurnRunning || stopping || creationStopping}
               /* 会话回复流或创作回合在跑时都给真实停止键；纯渲染等不可由聊天停止的工程任务仍保持锁定。 */
               canStop={canStopCurrent}
               stopping={stopping || creationStopping}
@@ -801,7 +1079,27 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               }}
               onSubmit={(payload) => {
                 const v = payload.text.trim()
-                if (!v) return
+                if (!v || sendingQuestion || sendingQuestionRef.current) return
+                if (isRestoringDraftImages(sessionDraft.key)) {
+                  onNotice?.('正在恢复批注截图，请稍后再发送。')
+                  return
+                }
+                if (pickingNote) {
+                  onNotice?.(`请先确认第 ${pickingNote.index + 1} 条批注的新目标，或按 Esc 取消重选。`)
+                  return
+                }
+                if (canStartBrief(v)) {
+                  onNotice?.('请补充视频内容或制作要求。')
+                  return
+                }
+                if (resolved.blockReason) {
+                  onNotice?.(resolved.blockReason)
+                  return
+                }
+                if (discussing && !resolved.readOnlyPlan) {
+                  onNotice?.(resolved.readOnlyPlanReason || '当前引擎暂不支持只读模式（只讨论 / ask），请切换到制作或改用其他引擎。')
+                  return
+                }
                 /* 运行中提交遵循设置里的默认策略：立即插话（失败自动入队）或直接进入追问队列 */
                 if (isTurnRunning) {
                   if (canStopCurrent) {
@@ -822,14 +1120,60 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
                 }
                 /* 发出即清空（与原对话页一致）：这一轮可能要跑几分钟，原话一直留在输入框里会被当成没发出去。
                    没发出去时放回原话，用户改一个字就能重发；用户已经开始输入新内容则不覆盖。 */
+                /* 发送前记下这次真正要带上的东西：文字、附件、由附件同步上去的三库引用与上传引用。
+                   发送成功 → 从引用条撤下已发出的三库引用；发送失败 → 全部放回草稿与引用条。 */
+                const submitSid = currentSession?.id ?? null
+                const sentAttachments = [...(sessionDraft.draft.attachments ?? [])]
+                const sentRefIds = new Set<string>()
+                for (const item of sentAttachments) {
+                  const ref = draftAttachmentToReference(item)
+                  if (ref) sentRefIds.add(ref.id)
+                }
+                const sentLibraryIds: string[] = []
+                const sentUploadIds: string[] = []
+                for (const ref of references) {
+                  if (ref.kind === 'upload') {
+                    /* `+` 按钮直接上传的附件不一定在 sessionDraft.attachments 里，成功发送后也应按上传引用一并撤下 */
+                    sentUploadIds.push(ref.id)
+                    continue
+                  }
+                  if (!sentRefIds.has(ref.id)) continue
+                  if (ref.role !== 'target') sentLibraryIds.push(ref.id)
+                }
+                const sentLibraryRefs = references.filter((ref) => ref.kind !== 'upload' && ref.role !== 'target' && sentLibraryIds.includes(ref.id))
+                const sentAsk = discussing
                 clearComposerDraftPreservingTarget()
-                const clearedTextVersion = currentFieldVersions(projectId, currentSession?.id ?? null).text
                 typedSinceSubmit.current = false
                 lastSubmitted.current = v
                 setFollowSignal((n) => n + 1)
-                void onSubmit(v).then((ok) => {
-                  if (!ok && !typedSinceSubmit.current) {
-                    restoreDraftTextIfUnedited(projectId, currentSession?.id ?? null, v, clearedTextVersion)
+                if (discussing) {
+                  sendingQuestionRef.current = true
+                  setSendingQuestionState({ sessionId: submitSid, active: true })
+                }
+                inFlightSendRef.current = true
+                void Promise.resolve().then(() => onSubmit(v)).catch(() => false).then((ok) => {
+                  inFlightSendRef.current = false
+                  /* 首次发送会自动建会话，草稿与引用已随之迁到新会话：收尾按新会话算。 */
+                  const doneSid = submitSid ?? activeSession.current ?? null
+                  if (ok) {
+                    if (sentLibraryIds.length > 0) consumeSessionLibraryReferences(projectId, doneSid, sentLibraryIds)
+                    /* 只提问不经过修改提交，已发出的上传引用在这里撤下，避免重复出现在下一轮。 */
+                    if (sentAsk && sentUploadIds.length > 0) consumeSessionUploads(projectId, doneSid, sentUploadIds)
+                    return
+                  }
+                  restoreSessionLibraryReferences(projectId, doneSid, sentLibraryRefs)
+                  if (typedSinceSubmit.current) return
+                  const current = getSessionDraft(projectId, doneSid)
+                  if (current.text === '') restoreDraftTextIfUnedited(projectId, doneSid, v, currentFieldVersions(projectId, doneSid).text)
+                  if (current.attachments.length === 0 && sentAttachments.length > 0) {
+                    commitAttachments(projectId, doneSid, sentAttachments)
+                  }
+                }).finally(() => {
+                  if (discussing) {
+                    if ((activeSession.current ?? null) === submitSid) {
+                      sendingQuestionRef.current = false
+                    }
+                    setSendingQuestionState((cur) => (cur.sessionId === submitSid ? { sessionId: null, active: false } : cur))
                   }
                 })
               }}
@@ -839,25 +1183,6 @@ export function RightPanel({ projectId, target, preview, projectVersionNumber, p
               <ComposeErrorBar adjustPendingConfirm={adjustPendingConfirm} canConfirmWholeProject={canConfirmWholeProject} onClearRealModifyError={onClearRealModifyError} onConfirmWholeProject={onConfirmWholeProject} realModifyError={realModifyError} />
             ) : null}
           </div>
-        </>
-      ) : sideTab === 'task' ? (
-        <TaskPanel activeTask={activeTask} records={records} cancelTask={cancelTask}
-                   scope={scope} constraints={constraints}
-                   onResumeRequest={onResumeRequest} onBack={onBackFromTask} />
-      ) : (
-        <ModifySettingsPanel
-          constraints={constraints}
-          onNavigate={onNavigate}
-          onOpenReview={onOpenReview}
-          onQuickAction={onQuickAction}
-          onScopeChange={onScopeChange}
-          preview={preview}
-          scope={scope}
-          setConstraints={setConstraints}
-          setSideTab={setSideTab}
-          sourceMode={sourceMode}
-        />
-      )}
     </aside>
   )
 }

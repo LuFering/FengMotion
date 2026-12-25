@@ -3,15 +3,17 @@ import { stableStringify } from '@/features/chat/model/sendFingerprint'
 import { describeFailure } from '@/features/chat/model/creationTurn'
 import type { AgentReference } from '@/api/studioApi'
 import type { CreationScope, FilmCreateResult } from '@/api/workflowContext'
-import type { SourceTarget } from '@/api/sourceRender'
+import type { SourceNote, SourceTarget } from '@/api/sourceRender'
 export interface CreationInput {
   projectId: string; requestId: string; sessionId?: string; userMessageId?: string
   intent: string; references?: AgentReference[]; previewImage?: string; baseVersion?: number; correction?: string
   workflow?:{id:string;revision:number;nodeId:string;runId:string}
   selection?: { harness: string; model?: string; reasoningEffort?: string }
   outputMode?: 'draft' | 'render' | 'ask'
+  botDispatch?: boolean
   sourceHash?: string
   target?: SourceTarget
+  sourceTargets?: SourceNote[]
   /** 结构化修改范围（契约 §12.2）；整片修改不带 */
   scope?: CreationScope
   /** 技能选择（契约 skills.md §3）：不带 = 自动（项目已选用的沿用）；'none' 不用；技能 id 强制 */
@@ -19,6 +21,7 @@ export interface CreationInput {
 }
 export interface CreationJob { projectId:string; requestId:string; sessionId:string|null; userMessageId:string|null;state:string;phase:string;result:FilmCreateResult|null;error:string|null;createdAt:string
   /** 失败原因码（契约 skills.md §9.4 RC7）：agent_timeout / agent_start_failed / agent_failed / render_check_failed …；旧后端没有 */
+  selection?: CreationInput['selection'] | null
   errorCode?:string|null
   /** true = 超时前做好的改动已写回工作稿，下一轮会接着做 */
   draftKept?:boolean|null }
@@ -111,7 +114,7 @@ export function submitCreation(input:CreationInput,onState?:(job:CreationJob)=>v
   const fingerprint=stableStringify(input), id=`${input.projectId}:${input.requestId}`, existing=inFlight.get(id)
   if(existing)return existing.fingerprint===fingerprint?existing.promise:Promise.reject(new Error('这次请求身份已用于不同内容，请重新提交。'))
   const promise=(async():Promise<FilmCreateResult>=>{
-    const body={workflow:input.workflow,intent:input.intent,...input.selection,references:input.references,previewImage:input.previewImage,baseVersion:input.baseVersion,correction:input.correction,requestId:input.requestId,sessionId:input.sessionId,userMessageId:input.userMessageId,...(input.outputMode ? { outputMode:input.outputMode } : {}),...(input.sourceHash ? {sourceHash:input.sourceHash} : {}),...(input.target ? {target:input.target} : {}),...(input.scope ? {scope:input.scope} : {}),...(input.skill ? {skill:input.skill} : {})}
+    const body={workflow:input.workflow,intent:input.intent,...input.selection,...(input.botDispatch ? {botDispatch:true} : {}),references:input.references,previewImage:input.previewImage,baseVersion:input.baseVersion,correction:input.correction,requestId:input.requestId,sessionId:input.sessionId,userMessageId:input.userMessageId,...(input.outputMode ? { outputMode:input.outputMode } : {}),...(input.sourceHash ? {sourceHash:input.sourceHash} : {}),...(input.target ? {target:input.target} : {}),...(input.sourceTargets ? {sourceTargets:input.sourceTargets} : {}),...(input.scope ? {scope:input.scope} : {}),...(input.skill ? {skill:input.skill} : {})}
     let job:CreationJob|undefined
     try{job=await studioHttpApi().http.post<CreationJob>(path(input.projectId),body)}
     catch(error){

@@ -236,6 +236,28 @@ class SourceDraftServiceTest {
         assertFalse(note.contains("不要执行渲染"), "一律禁渲染会让模型连截帧看画面都不做");
     }
 
+    @Test void draftTurnAndResumeCarryMultiTrackAndScopedEditRules() throws Exception {
+        var seen = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(agent.run(any(), any(), any(), any(), eq("project"), any(), any(), any())).thenAnswer(call -> {
+            seen.set(call.getArgument(1));
+            return outcome();
+        });
+        run();
+        assertTrue(seen.get().contains("## 真实多轨与改稿范围"));
+        assertTrue(seen.get().contains("<Sequence name=\"…\" from={…} durationInFrames={…}>"));
+        assertTrue(seen.get().contains("不要求也不生成空轨、空 Sequence 或假轨"));
+        assertTrue(seen.get().contains("旧工程默认不重构轨道；只有用户主动要求多轨化时才拆分或补声明"));
+        assertTrue(seen.get().contains("目标改稿只改指定时间段/区域/JSX 片段"));
+        assertTrue(seen.get().contains("保留其他轨道、叠层、音频、字幕、样式与时间轴不动"));
+
+        var draftReq = new CreateRequest("开始制作", null, null, 1L, null, "req-resume-tracks", "sess-tracks", "msg-tracks",
+                null, null, null, null, null, "draft", null, null);
+        String resumed = SourceDraftService.buildResumeTurnPrompt(draftReq, "开始制作" + ProjectCreationService.DRAFT_WORKFLOW_NOTE, false);
+        assertTrue(resumed.contains("## 真实多轨与改稿范围"));
+        assertTrue(resumed.contains("旧工程默认不重构轨道"));
+        assertTrue(resumed.contains("目标改稿只改指定时间段/区域/JSX 片段"));
+    }
+
     @Test void externalSkillDraftAdaptsBlanketNoRenderBanAndAddsNativeAdapterBridge() throws Exception {
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var spec = json.readTree("{\"execution\":\"native-page\"}");

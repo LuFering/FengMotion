@@ -117,118 +117,35 @@
 .fw-stage-frame[data-el-pick] .fw-stage-media { cursor: crosshair; }
 .fw-stage-frame[data-el-hover] .fw-stage-media { cursor: pointer; }
 
-/* ── 属性小窗 ───────────────────────────────────────────── */
-.el-inspector {
-  --ei-surf: color-mix(in srgb, var(--hole) 88%, #fff 6%);
-  --ei-field: color-mix(in srgb, var(--hole) 70%, var(--bg));
-  --ei-line: color-mix(in srgb, var(--fg) 12%, transparent);
-  --ei-line-strong: color-mix(in srgb, var(--fg) 20%, transparent);
-  position: fixed;
-  z-index: 9000;
-  display: flex;
-  flex-direction: column;
-  width: 300px;
-  max-height: calc(100vh - 24px);
-  overflow: hidden auto;
-  border: .5px solid var(--ei-line-strong);
-  border-radius: 14px;
-  background: var(--ei-surf);
-  box-shadow: 0 18px 44px rgb(0 0 0 / .45), 0 2px 6px rgb(0 0 0 / .25);
-  color: var(--fg);
-  font-size: 13px;
-  line-height: 20px;
-  animation: el-pop 160ms cubic-bezier(.2, .8, .2, 1);
-  transform-origin: top left;
-}
-.el-inspector[data-side="left"] { transform-origin: top right; }
-@keyframes el-pop { from { opacity: 0; transform: scale(.96) translateY(-2px); } }
-@media (prefers-reduced-motion: reduce) { .el-inspector { animation: none; } }
-
-html[data-theme="light"] .el-inspector {
-  --ei-surf: #ffffff;
-  --ei-field: color-mix(in srgb, var(--hole) 80%, #fff);
-  box-shadow: 0 16px 40px rgb(30 30 60 / .16), 0 1px 3px rgb(30 30 60 / .08);
-}
-html[data-theme="tactile"] .el-inspector {
-  --ei-surf: var(--surf);
-  --ei-field: color-mix(in srgb, var(--surf) 92%, #fff);
+/* 成片的属性与文字编辑放在批注条的可展开面板内。 */
+#pane-flow .el-inspector {
+  --ei-field: var(--panel2);
+  --ei-line: var(--line);
   --ei-line-strong: var(--line2);
-  border-width: 1px;
-  border-radius: 14px;
-  box-shadow: var(--fm-shadow-float);
-}
-
-.el-insp-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 10px 8px 12px;
-}
-.el-insp-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--acc) 14%, transparent);
-  color: var(--acc-fg, var(--acc));
-}
-.el-insp-title {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.el-insp-id {
-  flex: none;
-  max-width: 96px;
-  overflow: hidden;
-  padding: 0 5px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--fg) 6%, transparent);
-  color: var(--ph);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.el-insp-x {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ph);
-  cursor: pointer;
-}
-.el-insp-x:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
-
-.el-insp-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 2px 12px 12px;
+  width: min(100%, 320px);
+  max-height: min(380px, 55vh);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow-mid);
+  color: var(--tx);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .el-field { display: flex; flex-direction: column; gap: 5px; }
 .el-field-k,
-.el-props dt,
-.el-insp-ai-k {
+.el-props dt {
   color: var(--ph);
   font-size: 11px;
   line-height: 16px;
 }
-.el-insp-input,
-.el-ask-input {
+.el-insp-input {
   width: 100%;
   box-sizing: border-box;
   border: .5px solid var(--ei-line-strong);
@@ -243,8 +160,7 @@ html[data-theme="tactile"] .el-inspector {
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 .el-insp-input { min-height: 34px; padding: 6px 9px; }
-.el-insp-input:focus,
-.el-ask-input:focus {
+.el-insp-input:focus {
   border-color: var(--acc);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 16%, transparent);
 }
@@ -306,42 +222,8 @@ html[data-theme="tactile"] .el-inspector {
 .el-spin { animation: el-spin 1s linear infinite; }
 @keyframes el-spin { to { transform: rotate(360deg); } }
 
-/* 交给 AI：和属性分开一块，底色深半档，读作「另一条路」 */
-.el-insp-ai {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 12px;
-  border-top: .5px solid var(--ei-line);
-  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
-}
-.el-insp-ai-k { display: inline-flex; align-items: center; gap: 5px; }
-.el-insp-ai-k svg { color: var(--acc-fg, var(--acc)); }
-.el-ask { position: relative; }
-.el-ask-input { min-height: 34px; max-height: 96px; padding: 6px 38px 6px 9px; field-sizing: content; }
-.el-ask-input::placeholder { color: var(--ph); }
-.el-ask-send {
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: var(--fg);
-  color: var(--surf);
-  cursor: pointer;
-  transition: opacity 120ms ease;
-}
-.el-ask-send:disabled { opacity: .25; cursor: default; }
-
-.el-insp-x:focus-visible,
 .el-btn:focus-visible,
-.el-link:focus-visible,
-.el-ask-send:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.el-link:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 
 /* ── 顶栏元素列表 ───────────────────────────────────────── */
 .wb-topbar-elements-btn { gap: 2px; width: auto; min-width: 32px; padding: 0 6px; }
@@ -357,12 +239,12 @@ html[data-theme="tactile"] .el-inspector {
 }
 .wb-elements-menu { width: 280px; }
 .wb-elements-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
-.wb-elements-icon { flex: none; color: var(--portal-menu-tx2); }
+.wb-elements-icon { flex: none; color: var(--dim); }
 .wb-elements-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .wb-elements-name { overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.wb-elements-sub { overflow: hidden; color: var(--portal-menu-tx3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.wb-elements-time { flex: none; color: var(--portal-menu-tx2); font-size: 11px; }
-.wb-elements-empty { margin: 0; padding: 6px 8px 8px; color: var(--portal-menu-tx2); font-size: 12px; line-height: 18px; }
+.wb-elements-sub { overflow: hidden; color: var(--ph); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.wb-elements-time { flex: none; color: var(--dim); font-size: 11px; }
+.wb-elements-empty { margin: 0; padding: 6px 8px 8px; color: var(--dim); font-size: 12px; line-height: 18px; }
 
 /* ── 时间线：选中元素出现的时间段 ─────────────────────────── */
 .wb-tl-marker {

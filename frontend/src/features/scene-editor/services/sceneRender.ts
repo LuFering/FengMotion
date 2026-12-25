@@ -92,25 +92,28 @@ export async function renderScene(
   const blob = await result.getBlob()
   if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
   const name = `${doc.name}.mp4`
-  const outcome = await importFiles([new File([blob], name, { type: 'video/mp4' })], () => {})
-  const saved = outcome.created[0]
-  // 失败时把服务端给的原因带出去：只说「未能保存」会让用户无从判断是空间不够还是类型不支持。
-  if (!saved) throw Error(`视频已编码，但未能保存到素材库：${outcome.failed[0]?.error ?? '未知原因'}`)
-  await updateAsset(saved.id, {
-    sourceType: 'generated',
-    refs: [{ kind: 'project', id: doc.projectId, label: doc.name }],
-    tags: ['编辑器导出'],
-  })
-  /* 同时存一份到项目目录。
-     编辑器的产物原本只进 IndexedDB —— 换浏览器或清缓存就没了，而且用户在
-     「产物」页看不到它（那一页读的是项目目录）。存回项目目录后两处一致。
-     上传失败不阻断渲染：本地那份已经存好，用户至少还能在编辑器里看到。 */
-  try {
-    await studioHttpApi().artifacts.upload(doc.projectId, new File([blob], name, { type: 'video/mp4' }), 'renders')
-  } catch {
-    // 后端不可用是正常情况（纯本地编辑也能工作），只记不抛
+  const file = new File([blob], name, { type: 'video/mp4' })
+  const [library, directory] = await Promise.allSettled([
+    importFiles([file], () => {}, { projectId: doc.projectId }),
+    studioHttpApi().artifacts.upload(doc.projectId, file, 'renders'),
+  ])
+  const warnings: string[] = []
+  if (directory.status === 'rejected') warnings.push('项目目录副本保存失败：' + String(directory.reason))
+  const saved = library.status === 'fulfilled' ? library.value.created[0] : undefined
+  if (!saved) {
+    const reason = library.status === 'rejected' ? library.reason : library.value.failed[0]?.error
+    warnings.push('素材库保存失败：' + String(reason ?? '未知原因'))
+    return { blob, name, record: null, directorySaved: directory.status === 'fulfilled', warnings }
   }
-
+  try {
+    await updateAsset(saved.id, {
+      sourceType: 'generated',
+      refs: [{ kind: 'project', id: doc.projectId, label: doc.name }],
+      tags: ['编辑器导出'],
+    })
+  } catch (error) {
+    warnings.push('素材已保存，标签更新失败：' + String(error))
+  }
   const old = readEditorRenders(doc.projectId)
   const record: EditorRenderRecord = {
     id: crypto.randomUUID(),
@@ -123,7 +126,7 @@ export async function renderScene(
     document: structuredClone(document),
   }
   writeEditorRender(record)
-  return { blob, name, record }
+  return { blob, name, record, directorySaved: directory.status === 'fulfilled', warnings }
 }
 export async function editorRenderVisuals(projectId: string) {
   const rows = readEditorRenders(projectId)

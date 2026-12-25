@@ -13,6 +13,7 @@
  * - 需等待用户点击执行的通知（带 action 或显式 placement: 'bottom-right'）统一显示在界面右下侧（bottom-right）。
  */
 const EVENT = 'fm-toast'
+const DISMISS_EVENT = 'fm-toast-dismiss'
 
 export type ToastPlacement = 'top-center' | 'bottom-right'
 
@@ -36,9 +37,14 @@ export interface ToastMessage extends ToastOptions {
 
 let seq = 0
 
-export function toast(text: string, options: ToastOptions = {}) {
+export function toast(text: string, options: ToastOptions = {}): number {
   const detail: ToastMessage = { id: ++seq, text, ...options }
   window.dispatchEvent(new CustomEvent<ToastMessage>(EVENT, { detail }))
+  return detail.id
+}
+
+export function dismissToast(id: number) {
+  window.dispatchEvent(new CustomEvent<{ id: number }>(DISMISS_EVENT, { detail: { id } }))
 }
 
 export function toastDuration(msg: ToastMessage): number {
@@ -54,4 +60,10 @@ export function onToast(handler: (msg: ToastMessage) => void) {
   const listener = (e: Event) => handler((e as CustomEvent<ToastMessage>).detail)
   window.addEventListener(EVENT, listener)
   return () => window.removeEventListener(EVENT, listener)
+}
+
+export function onToastDismiss(handler: (id: number) => void) {
+  const listener = (e: Event) => handler((e as CustomEvent<{ id: number }>).detail.id)
+  window.addEventListener(DISMISS_EVENT, listener)
+  return () => window.removeEventListener(DISMISS_EVENT, listener)
 }

@@ -65,5 +65,8 @@ public class ProjectWorktreeService {
     }
 
     public record State(String projectId, long version, String sourceHash, String renderedSourceHash,
-                        Boolean dirty, String status, boolean operationBusy, String artifactPath) { }
+                        Boolean dirty, String status, boolean operationBusy, String artifactPath) {
+        @com.fasterxml.jackson.annotation.JsonProperty("sourceTargetBatch")
+        public boolean sourceTargetBatch() { return true; }
+    }
 }

@@ -1348,11 +1348,19 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
 }
 
 /* ── AI 引擎卡片能力标签 ────────────────────────────────────────── */
+.set-mailx .set-hcard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .set-mailx .set-hcard-caps {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  margin-top: 8px;
 }
 
 .set-mailx .set-hcard-cap {
@@ -1363,6 +1371,76 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   font-size: 10.5px;
   line-height: 1.4;
   color: var(--dim);
+}
+
+.set-mailx .set-hcard-cap[data-warn] {
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--set-divider));
+  color: var(--warn);
+}
+
+.set-mailx .set-hcard-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.set-mailx .set-agent-ver,
+.set-mailx .set-agent-checked {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.set-mailx .set-hcard-detail {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--set-divider);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.set-mailx .set-hcard-detail > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.set-mailx .set-hcard-detail dt {
+  flex: none;
+  color: var(--dim);
+}
+
+.set-mailx .set-hcard-detail dd {
+  margin: 0;
+  color: var(--fg);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.set-pick-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 8px 6px;
+  padding: 0 8px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--hole);
+  color: var(--dim);
+}
+
+.set-pick-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12px;
 }
 
 /* ── 创作场景一键预设卡片 ──────────────────────────────────────── */

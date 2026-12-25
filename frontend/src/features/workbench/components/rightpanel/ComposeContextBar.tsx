@@ -1,3 +1,4 @@
+import { AnnotationDetails } from './AnnotationDetails'
 import { TargetSummaryPill } from '@/features/chat/components/TargetSummaryPill'
 import { versionSeriesOf, type ProjectVersionInfo } from '@/features/workbench/model/versionIdentity'
 import type { AgentReference } from '@/api/studioApi'
@@ -50,7 +51,9 @@ export function ComposeContextBar({ onLocateReference, onClearRange, onResetScop
         /* 范围与时间段只认目标快照（与提交同源，R5 F3-2）：没有快照就是「vN 整片」，
            不再拿工作台的 scope / 选区状态兜底 —— 那两份状态会比快照活得久，胶囊就会说「当前画面」而实际按别的发。 */
         scope={sessionDraft.draft.targetSnapshot?.scope ?? 'project'}
+        key={sessionDraft.key}
         targetSnapshot={sessionDraft.draft.targetSnapshot}
+        renderNoteDetails={close => <AnnotationDetails key={sessionDraft.draft.text} draft={sessionDraft.draft} close={close} />}
         draftIntent={sessionDraft.draft.intentAction}
         continuationScopeMode={sessionDraft.draft.continuationScopeMode}
         hasProject={Boolean(projectId)}

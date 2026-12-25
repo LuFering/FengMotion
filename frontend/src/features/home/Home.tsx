@@ -1,9 +1,10 @@
 import { errorMessage } from '@/shared/lib/errorMessage'
-import { useHarnessSelection, setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
+import { useHarnessSelection, setHarnessSelection, readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
-import { HARNESSES, DEFAULT_PREFS, prefsKey, loadPrefs, savePrefs, type ModelPrefs } from '@/features/harness/model/harnesses'
-import { useHarnesses, availabilityOf, modelsOf, waitForHarnessList } from '@/features/harness/hooks/useHarnesses'
+import { mergeHarnessesForDisplay } from '@/features/harness/model/harnesses'
+import { availabilityOf, getHarnessProbeSnapshot, modelsOf, waitForHarnessList } from '@/features/harness/hooks/useHarnesses'
+import { resolveEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { shortenDir } from '@/features/home/model/homeFormat'
 import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model/attachmentKind'
 import { HomeComposer } from '@/features/home/components/HomeComposer'
@@ -183,7 +184,21 @@ export interface StartPayload {
   draft: string
   attachments: { file: File; kind: 'file' | 'image' | 'video'; purpose?: 'reference' }[]
   workdir: { label: string; path: string } | null
-  harness: { id: string; name: string; model: string }
+  harness: { id: string; name: string; model: string; reasoningEffort?: string }
+}
+
+/** 结合后端模型目录的 reasoningEfforts 收敛档位：新模型明确不支持时清空。 */
+// oxlint-disable-next-line react/only-export-components
+export function resolveEffectiveReasoningEffort(
+  effort: string | undefined,
+  models: ReadonlyArray<{ id: string; reasoningEfforts?: string[] }>,
+  modelId: string,
+): string | undefined {
+  const trimmed = effort?.trim()
+  if (!trimmed) return undefined
+  const target = models.find((m) => m.id === modelId)
+  if (!target || target.reasoningEfforts === undefined) return trimmed
+  return target.reasoningEfforts.includes(trimmed) ? trimmed : undefined
 }
 
 export function Home(props: {
@@ -258,42 +273,31 @@ export function Home(props: {
   const harnessId = engineSelection.harness
   const setHarnessId = (harness: string) => setHarnessSelection({ harness, model: undefined, reasoningEffort: undefined })
   const model = engineSelection.model ?? ''
-  const setModel = (model: string) => setHarnessSelection({ model })
-  /* 引擎弹窗两级导航：null=一级引擎列表，'deepseek'…=二级模型列表 */
+  /* 引擎弹窗两级导航：null=一级引擎列表，'<harnessId>'=二级模型列表 */
   const [harnessPane, setHarnessPane] = useState<string | null>(null)
-  /* 模型偏好：key = `${harnessId}:${model}`；持久化在 localStorage */
-  const [prefs, setPrefs] = useState<Record<string, ModelPrefs>>(loadPrefs)
-  /** 引擎清单与模型目录来自本机后端；每个引擎独立判断。 */
-  const probe = useHarnesses()
+  /** 统一引擎解析 + ACP 懒加载模型强度。 */
+  const { probe, resolved } = useResolvedEngineSelection(engineSelection)
   const harnessStateOf = (id: string) => availabilityOf(probe, id)
-  /**
-   * 模型列表以**后端目录**为准（`/api/harnesses/{id}/models`）。
-   * 本地 `harness.models` 是产品侧写的名字，与 DSH 实际路由的模型不一致，
-   * 拿它当可选列表会让人选到不存在的模型。
-   */
   const modelsOfHarness = (id: string) => modelsOf(probe, id)
 
-  /**
-   * 当前选中的模型可能不在后端目录里（本地默认值 `deepseek-chat` 在 DSH 路由中并不存在）。
-   *
-   * 用**派生值**而不是 effect 里 setState：effect 里改状态会触发级联渲染
-   * （react 规则 set-state-in-effect），而且派生更符合 React 的数据流方向。
-   */
-  const backendModels = modelsOfHarness(harnessId).models
-  const effectiveModel =
-    backendModels.length === 0 || backendModels.some((m) => m.id === model)
-      ? model
-      : (backendModels.find((m) => m.default) ?? backendModels[0]).id
-  const readyCount = HARNESSES.filter((h) => harnessStateOf(h.id).state === 'available').length
-  const prefKey = prefsKey(harnessId, effectiveModel)
-  const setPref = (patch: Partial<ModelPrefs>) => {
-    setPrefs((all) => {
-      const next = { ...all, [prefKey]: { ...all[prefKey], ...patch } }
-      savePrefs(next)
-      return next
-    })
+  const setModel = (nextModel: string) => {
+    const current = readHarnessSelection()
+    const nextEffort = resolveEffectiveReasoningEffort(
+      current.reasoningEffort,
+      modelsOfHarness(current.harness).models,
+      nextModel,
+    )
+    setHarnessSelection({ model: nextModel, reasoningEffort: nextEffort })
+    void probe.ensureModelOptions(current.harness, nextModel)
   }
-  const currentPrefs: ModelPrefs = prefs[prefKey] ?? DEFAULT_PREFS
+
+  const setReasoningEffort = (effort: string) => {
+    setHarnessSelection({ reasoningEffort: effort || undefined })
+  }
+
+  const displayHarnesses = useMemo(() => mergeHarnessesForDisplay(probe.harnesses), [probe.harnesses])
+  const effectiveModel = resolved.modelId ?? ''
+  const readyCount = displayHarnesses.filter((h) => harnessStateOf(h.id).state === 'available').length
   const [phraseIndex, setPhraseIndex] = useState(0)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const moduleRef = useRef<HTMLDivElement>(null)
@@ -447,25 +451,38 @@ export function Home(props: {
     taRef.current?.focus({ preventScroll: true })
   }
   // 草稿、附件、引擎或项目变化后，旧的发送意愿随即失效，取消时保留编辑内容。
-  useLayoutEffect(() => () => waiting.current?.abort(), [draft, attachments, harnessId, model, workdirPath])
+  useLayoutEffect(() => () => waiting.current?.abort(), [draft, attachments, harnessId, model, engineSelection.reasoningEffort, workdirPath])
   const send = async () => {
     if (starting || startingRef.current || waiting.current) return
     if (!draft.trim() && !attachments.length) return
+    let selected = resolved
     const gate = homeSendGate(harnessState.state)
     if (gate === 'queue') {
       const controller = new AbortController()
       waiting.current = controller
       setStartError('')
       setQueuedSend(true)
-      const result = await waitForHarnessList(controller.signal)
+      let result = await waitForHarnessList(controller.signal, resolved.harnessId)
+      if (result && !controller.signal.aborted && engineSelection.reasoningEffort) {
+        const current = resolveEngineSelection(result, engineSelection)
+        if (current.isAcp && current.matchedModel && !current.effortKnown) {
+          await probe.ensureModelOptions(current.harnessId, current.matchedModel.id)
+          result = getHarnessProbeSnapshot()
+        }
+      }
       waiting.current = null
       setQueuedSend(false)
       if (controller.signal.aborted || !result || result.stale) return
-      const harnessState = availabilityOf(result, harness.id)
+      const harnessState = availabilityOf(result, resolved.harnessId)
       if (queuedSendOutcome(harnessState.state).kind !== 'send') return
+      selected = resolveEngineSelection(result, readHarnessSelection())
     }
     if (gate === 'blocked') {
       toast(`${harness.name} 未接入：不会创建任务，请切回已配置引擎。`)
+      return
+    }
+    if (selected.blockReason) {
+      setStartError(selected.blockReason)
       return
     }
     if (currentWorkdir && !props.projects?.some((project) => project.path === currentWorkdir.path)) {
@@ -483,7 +500,12 @@ export function Home(props: {
         draft,
         attachments: attachments.map(({ file, kind, purpose }) => ({ file, kind, ...(purpose ? { purpose } : {}) })),
         workdir: currentWorkdir,
-        harness: { id: harness.id, name: harness.name, model: effectiveModel },
+        harness: {
+          id: selected.harnessId,
+          name: selected.brand.name,
+          model: selected.requestModel ?? '',
+          ...(selected.effectiveEffort ? { reasoningEffort: selected.effectiveEffort } : {}),
+        },
       })
       /* 已交给对话页（失败时由对话页保留草稿与附件）：首页这份到此清空并释放本地预览 URL */
       clearHomeDraft()
@@ -498,10 +520,8 @@ export function Home(props: {
     toast('演示输入框：发送未接入，未创建任务。')
   }
 
-  const harness = HARNESSES.find((h) => h.id === harnessId) ?? HARNESSES[0]
-  /* 「能不能发送」必须按**真实探测结果**判定，不能用本地 harness.ready（那是演示数据）。
-     DSH 未接入时这里是 true —— 与引擎弹窗里显示的「未接入」保持一致。 */
-  const harnessState = harnessStateOf(harness.id)
+  const harness = resolved.brand
+  const harnessState = resolved.availability
   /* 探测中不算「未接入」：按钮可点，点了先排队（见 homeSendGate） */
   const engineChecking = harnessState.state === 'checking'
   const notReady = homeSendGate(harnessState.state) === 'blocked'
@@ -541,15 +561,15 @@ export function Home(props: {
               projectId={props.projects?.find((project) => project.path === currentWorkdir?.path)?.id ?? null}
               addFiles={addFiles}
               attachments={attachments}
-              currentPrefs={currentPrefs}
               currentWorkdir={currentWorkdir}
               dirInputRef={dirInputRef}
+              displayHarnesses={displayHarnesses}
               draft={draft}
               dragging={dragging}
               effectiveModel={effectiveModel}
               fileRef={fileRef}
               harness={harness}
-              harnessId={harnessId}
+              harnessId={resolved.harnessId}
               harnessPane={harnessPane}
               harnessState={harnessState}
               harnessStateOf={harnessStateOf}
@@ -565,6 +585,7 @@ export function Home(props: {
               probe={probe}
               readyCount={readyCount}
               removeAttachment={removeAttachment}
+              resolved={resolved}
               setAttachmentPurpose={setAttachmentPurpose}
               selectWorkdir={selectWorkdir}
               send={send}
@@ -574,7 +595,7 @@ export function Home(props: {
               setHarnessPane={setHarnessPane}
               setMenu={setMenu}
               setModel={setModel}
-              setPref={setPref}
+              setReasoningEffort={setReasoningEffort}
               setWorkdirPath={setWorkdirPath}
               startError={startError}
               starting={starting}

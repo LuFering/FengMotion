@@ -4,18 +4,25 @@ import * as React from "react"
 import { cn } from "cn"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
+const TooltipProviderContext = React.createContext(false)
+
 function TooltipProvider({
   delayDuration = 180,
   skipDelayDuration = 260,
+  children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
-      delayDuration={delayDuration}
-      skipDelayDuration={skipDelayDuration}
-      {...props}
-    />
+    <TooltipProviderContext.Provider value={true}>
+      <TooltipPrimitive.Provider
+        data-slot="tooltip-provider"
+        delayDuration={delayDuration}
+        skipDelayDuration={skipDelayDuration}
+        {...props}
+      >
+        {children}
+      </TooltipPrimitive.Provider>
+    </TooltipProviderContext.Provider>
   )
 }
 
@@ -73,9 +80,10 @@ function HintTooltip({
   sideOffset?: number
   children: React.ReactElement
 }) {
+  const hasProvider = React.useContext(TooltipProviderContext)
   if (!enabled) return children
   const keys = Array.isArray(kbd) ? kbd : kbd ? [kbd] : []
-  return (
+  const content = (
     <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent side={side} sideOffset={sideOffset}>
@@ -93,6 +101,7 @@ function HintTooltip({
       </TooltipContent>
     </Tooltip>
   )
+  return hasProvider ? content : <TooltipProvider>{content}</TooltipProvider>
 }
 
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, HintTooltip }

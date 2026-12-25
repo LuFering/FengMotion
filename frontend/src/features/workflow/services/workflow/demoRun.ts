@@ -1,4 +1,5 @@
 import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
+import { prepareEngineSelection } from '@/features/harness/model/selection'
 import { flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 import { executeWorkflow, extractReworkCorrection } from '@/features/workflow/services/workflowExecution'
 import { submitCreation, cancelCreationJob } from '@/features/creation/services/creationClient'
@@ -417,6 +418,11 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
         onStatus:(id,status)=>{run.nodeStatus[id]=status;callbacks.onNodeStatus(id,status)},
         saveIO:async io=>{run.nodeIO=structuredClone(io);await save()},
         create:async(nodeId,input)=>{
+          // 后台恢复的工作流不一定挂载了选择器。先等目录和模型参数就绪，再写入项目需求。
+          const selection=run.engineSelection??readHarnessSelection()
+          const resolvedSelection=await prepareEngineSelection(selection)
+          if(cancelled) throw new Error('工作流已取消')
+          if(!resolvedSelection||resolvedSelection.blockReason) throw new Error(resolvedSelection?.blockReason||'无法确认所选引擎。')
           /* 每次运行都提交当前需求：后端和最近一次需求修改比较，相同不记，不同才追加到 corrections.md。
              只在未初始化时提交的话，首次运行后再改「创作需求」节点，agent 永远看不到。 */
           const context=await studioHttpApi().workflowContext.init(callbacks.projectId!,input.prompt)
@@ -427,7 +433,7 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
           const attemptKey=`${nodeId}:${run.nodeAttempts?.[nodeId]??0}`
           if(!run.nodeRequestIds![attemptKey]){run.nodeRequestIds![attemptKey]=newUuid();await save()}
           activeRequest=run.nodeRequestIds![attemptKey]
-          const result=await submitCreation({projectId:callbacks.projectId!,requestId:activeRequest,intent:'',correction:input.correction,references:input.references as AgentReference[],selection:run.engineSelection??readHarnessSelection(),skill:fixed.sourceSkillId,workflow:{id:fixed.id,revision:fixed.revision,nodeId,runId}},job=>{
+          const result=await submitCreation({projectId:callbacks.projectId!,requestId:activeRequest,intent:'',correction:input.correction,references:input.references as AgentReference[],selection:resolvedSelection.submission,skill:fixed.sourceSkillId,workflow:{id:fixed.id,revision:fixed.revision,nodeId,runId}},job=>{
             const event:TaskEvent={id:uid('evt'),taskId:runId,kind:'progress',status:'running',mock:false,message:`制作阶段：${job.phase}`,at:new Date().toISOString()}
             if(run.events.at(-1)?.message!==event.message){run.events.push(event);callbacks.onEvent(event)}
           })

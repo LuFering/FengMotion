@@ -729,6 +729,15 @@ html[data-theme="tactile"] .fm-state-actions .fm-state-action:active { translate
   animation: fmTooltipOut .09s ease-in both;
 }
 
+.fm-tooltip.fm-tooltip-global {
+  position: fixed;
+  z-index: 260;
+  max-width: min(320px, calc(100vw - 16px));
+  white-space: normal;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
 .fm-tooltip[data-side='right'] { --fm-tt-dx: -4px; --fm-tt-dy: 0px; }
 .fm-tooltip[data-side='left'] { --fm-tt-dx: 4px; --fm-tt-dy: 0px; }
 .fm-tooltip[data-side='bottom'] { --fm-tt-dx: 0px; --fm-tt-dy: -4px; }

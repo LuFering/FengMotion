@@ -13,6 +13,8 @@
 body.studio-shell {
   --hm-rail-w: var(--hm-expanded-width, 244px);
   --hm-sidebar: var(--hm-rail-w);
+  /* 窄屏（≤1023px）左右两侧抽屉共用同一宽度，避免左右抽屉宽窄不一致 */
+  --hm-drawer-w: min(260px, calc(100vw - 48px));
   --hm-edge-inset: 0px;
   --hm-well: rgba(23, 23, 27, .055);
   --hm-well-hover: rgba(23, 23, 27, .085);
@@ -955,7 +957,7 @@ body.studio-shell.wb-fullscreen-active .hm-sheet-viewport {
   body.studio-shell:not(.hm-nav-hidden) #hm-sidebar.hm-sidebar {
     position: absolute;
     inset: 0 auto 8px 0;
-    width: min(260px, calc(100vw - 48px));
+    width: var(--hm-drawer-w);
     padding: 6px 10px 8px;
     z-index: 50;
     background: var(--fm-canvas, var(--bg));
@@ -963,6 +965,12 @@ body.studio-shell.wb-fullscreen-active .hm-sheet-viewport {
     box-shadow: var(--fm-shadow-float);
     border-radius: 0 14px 14px 0;
     height: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  body.studio-shell {
+    --hm-drawer-w: min(272px, 86vw);
   }
 }
 

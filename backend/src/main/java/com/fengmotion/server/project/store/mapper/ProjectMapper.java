@@ -22,16 +22,16 @@ public interface ProjectMapper {
      */
     @Insert("""
             INSERT INTO projects
-                (id, name, genome_id, target_duration_ms, root_path, created_at, updated_at, etag)
+                (id, name, genome_id, target_duration_ms, root_path, created_at, updated_at, etag, width, height, fps)
             VALUES
-                (#{id}, #{name}, #{genomeId}, #{targetDurationMs}, #{rootPath}, #{createdAt}, #{updatedAt}, #{etag})
+                (#{id}, #{name}, #{genomeId}, #{targetDurationMs}, #{rootPath}, #{createdAt}, #{updatedAt}, #{etag}, #{width}, #{height}, #{fps})
             """)
     void insert(ProjectRow row);
 
     /**
      * 按 ID 查询项目，不按归档状态过滤（保持既有语义）。
      *
-     * <p>投影保持迁移前的六列；{@code ProjectRow} 中未选择的字段为 null。
+     * <p>包含画面规格列；{@code ProjectRow} 中未选择的字段为 null。
      * 完整字段请使用 {@link ProjectDataMapper#findActiveById(String)}。</p>
      *
      * @param id 项目 ID
@@ -39,7 +39,7 @@ public interface ProjectMapper {
      */
     @Select("""
             SELECT id, name, genome_id AS genomeId, target_duration_ms AS targetDurationMs,
-                   root_path AS rootPath, created_at AS createdAt
+                   root_path AS rootPath, created_at AS createdAt, width, height, fps
             FROM projects
             WHERE id = #{id}
             """)

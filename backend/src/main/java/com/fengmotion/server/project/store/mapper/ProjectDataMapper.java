@@ -21,7 +21,8 @@ public interface ProjectDataMapper {
     String COLUMNS = """
             id, name, tagline, stage,
             genome_id AS genomeId, target_duration_ms AS targetDurationMs,
-            root_path AS rootPath, created_at AS createdAt, updated_at AS updatedAt, etag
+            root_path AS rootPath, created_at AS createdAt, updated_at AS updatedAt, etag,
+            width, height, fps
             """;
 
     /**
@@ -109,6 +110,9 @@ public interface ProjectDataMapper {
                 stage = #{stage},
                 genome_id = #{genomeId},
                 target_duration_ms = #{targetDurationMs},
+                width = #{width},
+                height = #{height},
+                fps = #{fps},
                 updated_at = #{updatedAt},
                 etag = #{nextEtag}
             WHERE id = #{id} AND etag = #{matchEtag} AND archived = 0
@@ -146,6 +150,11 @@ public interface ProjectDataMapper {
      * @param nextEtag 更新成功后的新版本标识
      */
     record ProjectUpdateParams(String id, String matchEtag, String name, String tagline, String stage,
-            String genomeId, Long targetDurationMs, String updatedAt, String nextEtag) {
+            String genomeId, Long targetDurationMs, Integer width, Integer height, Double fps,
+            String updatedAt, String nextEtag) {
+        public ProjectUpdateParams(String id, String matchEtag, String name, String tagline, String stage,
+                String genomeId, Long targetDurationMs, String updatedAt, String nextEtag) {
+            this(id, matchEtag, name, tagline, stage, genomeId, targetDurationMs, null, null, null, updatedAt, nextEtag);
+        }
     }
 }

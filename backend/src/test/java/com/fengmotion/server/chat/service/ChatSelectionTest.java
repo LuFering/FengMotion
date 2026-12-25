@@ -28,7 +28,7 @@ class ChatSelectionTest {
         var service = serviceWith(catalog);
         assertDoesNotThrow(() -> service.validateSelection(null, null));
         assertDoesNotThrow(() -> service.validateSelection("model-b", "high"));
-        assertDoesNotThrow(() -> service.validateSelection("unknown", "ultra"));
+        assertThrows(ApiException.class, () -> service.validateSelection("unknown", "ultra"));
         assertThrows(ApiException.class, () -> service.validateSelection("model-b", "turbo"));
         assertThrows(ApiException.class, () -> service.validateSelection("other", null));
         assertThrows(ApiException.class, () -> service.validateSelection("", null));
@@ -36,33 +36,15 @@ class ChatSelectionTest {
     }
 
     @Test
-    void requestedLevelDegradesToNearestSupportedLevel() {
+    void rejectsUnadvertisedLevelsInsteadOfSilentlyChangingTheSelection() {
         var service = serviceWith(catalog);
-        // 模型只有 low/medium/high：max、ultra 都降到 high（逐级向下，绝不发明档位）。
-        assertEquals("high", service.resolveEffort("model-b", "ultra"));
-        assertEquals("high", service.resolveEffort("model-b", "max"));
-        assertEquals("high", service.resolveEffort("model-b", "high"));
-        assertEquals("medium", service.resolveEffort("model-b", "medium"));
-        assertEquals("low", service.resolveEffort("model-b", "low"));
-    }
-
-    @Test
-    void unknownCapabilityPassesThroughAndEmptyCapabilityUsesDefault() {
-        var service = serviceWith(catalog);
-        // 目录未声明能力（null）：无法判断，原样交给 DSH 校验。
-        assertEquals("ultra", service.resolveEffort("unknown", "ultra"));
-        // 目录明确给了空列表：该模型没有可调档位，用引擎默认。
-        assertNull(service.resolveEffort("no-reasoning", "high"));
-        // 不在五档之内 / 未选择：不发送。
-        assertNull(service.resolveEffort("model-b", "turbo"));
-        assertNull(service.resolveEffort("model-b", null));
-    }
-
-    @Test
-    void lowRequestedOnHighOnlyModelLandsOnLowestAvailable() {
-        var service = serviceWith(List.of(
-                new HarnessService.ModelEntry("high-only", "High only", false, null, null, List.of("high"))));
-        assertEquals("high", service.resolveEffort("high-only", "low"));
-        assertNull(service.resolveEffort("high-only", null));
+        assertThrows(ApiException.class, () -> service.validateSelection("model-b", "max"));
+        assertThrows(ApiException.class, () -> service.validateSelection("no-reasoning", "high"));
+        assertDoesNotThrow(() -> service.validateSelection("deepseek", "model-b", "low"));
+        assertThrows(ApiException.class, () -> service.validateSelection("unknown-engine", "model-b", "high"));
+        assertDoesNotThrow(() -> service.validateSelection(null, "medium"));
+        var other = serviceWith(List.of(new HarnessService.ModelEntry("new-model", "New", true, null, null, List.of("xhigh"))));
+        assertDoesNotThrow(() -> other.validateSelection("new-model", "xhigh"));
+        assertThrows(ApiException.class, () -> other.validateSelection("new-model", "low"));
     }
 }

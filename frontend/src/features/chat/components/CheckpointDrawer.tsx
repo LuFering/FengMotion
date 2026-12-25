@@ -10,12 +10,24 @@ export interface CheckpointDrawerProps {
   /** 用于在每轮对话/创作结束时触发轻量刷新 */
   refreshSignal: number
   disabled?: boolean
+  /** 回退成功后通知宿主：工程文件已回到这一轮修改之前，宿主需刷新画面与工作稿状态 */
+  onReverted?: () => void
 }
 
 function formatTime(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+/** 回退结果提示：仅在后端真实记录了撤销安全点（safetyCheckpointId / safetyId）时承诺「当前现场已自动保留」。 */
+function revertFeedbackMessage(
+  response: { safetyCheckpointId?: string | null; safetyId?: string | null } | null | undefined,
+): string {
+  const safety = response?.safetyCheckpointId?.trim() || response?.safetyId?.trim() || ''
+  return safety
+    ? '已回退到该轮修改前（当前现场已自动保留为撤销检查点）'
+    : '已恢复到该检查点（未能记录本次撤销点）'
 }
 
 /**
@@ -27,7 +39,7 @@ export function CheckpointDrawer(props: CheckpointDrawerProps) {
   return <ProjectCheckpoints key={props.projectId} {...props} projectId={props.projectId} />
 }
 
-function ProjectCheckpoints({ projectId, refreshSignal, disabled = false }: CheckpointDrawerProps & { projectId: string }) {
+function ProjectCheckpoints({ projectId, refreshSignal, disabled = false, onReverted }: CheckpointDrawerProps & { projectId: string }) {
   const [items, setItems] = useState<CheckpointRecord[]>([])
   const [open, setOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -87,19 +99,20 @@ function ProjectCheckpoints({ projectId, refreshSignal, disabled = false }: Chec
     setReverting(true)
     setFeedback(null)
     try {
-      await studioHttpApi().checkpoints.revert(projectId, cpId)
+      const res = await studioHttpApi().checkpoints.revert(projectId, cpId)
       activeDiff.current?.abort()
       setConfirmId(null)
       setDiff(null)
       setSelectedId(null)
-      setFeedback('已回退到该轮修改前（当前现场已自动保留为撤销检查点）')
+      setFeedback(revertFeedbackMessage(res))
       setRetry((n) => n + 1)
+      onReverted?.()
     } catch (err) {
       setFeedback(errorMessage(err, '回退失败。'))
     } finally {
       setReverting(false)
     }
-  }, [projectId, reverting])
+  }, [projectId, reverting, onReverted])
 
   if (!projectId || items.length === 0) return null
 

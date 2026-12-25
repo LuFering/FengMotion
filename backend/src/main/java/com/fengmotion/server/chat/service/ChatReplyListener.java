@@ -39,6 +39,7 @@ final class ChatReplyListener implements DshSdkSession.Listener {
     private long sumCacheRead = -1;
     private long sumTotal = -1;
     private long lastPrompt = -1;
+    private long contextUsed = -1;
     private long toolsTokens = -1;
     private long contextWindow = -1;
 
@@ -76,7 +77,7 @@ final class ChatReplyListener implements DshSdkSession.Listener {
     }
 
     com.fasterxml.jackson.databind.node.ObjectNode collectedUsage() {
-        if (sumInput < 0 && sumOutput < 0 && sumTotal < 0 && contextBreakdown == null) {
+        if (sumInput < 0 && sumOutput < 0 && sumTotal < 0 && contextUsed < 0 && contextBreakdown == null) {
             return null;
         }
         com.fasterxml.jackson.databind.node.ObjectNode node = json.createObjectNode();
@@ -84,7 +85,7 @@ final class ChatReplyListener implements DshSdkSession.Listener {
         if (sumOutput >= 0) node.put("outputTokens", sumOutput);
         if (sumCacheRead >= 0) node.put("cacheReadTokens", sumCacheRead);
         if (sumTotal >= 0) node.put("totalTokens", sumTotal);
-        if (lastPrompt >= 0) node.put("promptTokens", lastPrompt);
+        if (contextUsed >= 0 || lastPrompt >= 0) node.put("promptTokens", contextUsed >= 0 ? contextUsed : lastPrompt);
         if (toolsTokens >= 0) node.put("toolsTokens", toolsTokens);
         if (contextWindow > 0) node.put("contextWindow", contextWindow);
         if (contextBreakdown != null) node.set("breakdown", contextBreakdown);
@@ -351,6 +352,13 @@ final class ChatReplyListener implements DshSdkSession.Listener {
             return sum;
         }
         return sum < 0 ? add : sum + add;
+    }
+
+    @Override
+    public void onContextUsed(long tokens) {
+        if (tokens < 0) return;
+        contextUsed = tokens;
+        sse.writeFrame(out, "context", json.createObjectNode().put("type", "context").put("promptTokens", tokens));
     }
 
     @Override

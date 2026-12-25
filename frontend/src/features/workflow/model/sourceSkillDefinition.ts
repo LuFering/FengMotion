@@ -24,7 +24,7 @@ export function buildSourceSkillDefinition(
       params: {
         stepId: step.id, integrationRevision: integration.revision,
         title: step.title, instruction: step.instruction, sourceRef: step.sourceRef,
-        checkpoint: step.checkpoint, outputs: [...step.outputs],
+        outputs: [...step.outputs],
       },
     }
   })

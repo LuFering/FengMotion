@@ -20,7 +20,8 @@ export function DiagnosticsDivider({ diagnostics }: { diagnostics: ChatMessage['
           <span key={`${d.kind}-${i}`} data-kind={d.kind}>
             {d.kind === 'max-tokens' ? <UiIcon icon={SemIcons.warning} size="xs" />
               : d.kind === 'compaction' ? <UiIcon icon={SemIcons.minimize} size="xs" />
-              : d.kind === 'retry' ? <UiIcon icon={SemIcons.refresh} size="xs" />
+              : d.kind === 'selection' ? <UiIcon icon={SemIcons.check} size="xs" />
+              : d.kind === 'retry' || d.kind === 'session_reset' ? <UiIcon icon={SemIcons.refresh} size="xs" />
               : <UiIcon icon={SemIcons.cancel} size="xs" />}
             {d.detail ?? DIAGNOSTIC_LABEL[d.kind]}
           </span>

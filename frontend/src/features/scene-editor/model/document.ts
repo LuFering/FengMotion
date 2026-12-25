@@ -142,5 +142,6 @@ export function validateDocument(input: unknown, projectId: string): SceneDocume
     if (l.src && !/^(\.\/|\/|https:\/\/|blob:|data:image\/)/.test(l.src))
       throw new Error('素材地址格式不受支持。')
   }
-  return structuredClone({ ...doc, projectId })
+  // 服务端按文档 ID 存储，跨项目导入必须另建副本。
+  return structuredClone({ ...doc, projectId, id: doc.projectId === projectId ? doc.id : crypto.randomUUID() })
 }

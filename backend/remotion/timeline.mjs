@@ -1,3 +1,4 @@
+import { cleanTrackText as clipText, qualifiedName } from './clip-path.mjs'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -27,7 +28,7 @@ function rowsOf(registry, audioByFrame, frame, durationInFrames) {
     id: sequence.id, parent: sequence.parent,
     name: sequence.displayName || sequence.singleChildComponent?.displayName || sequence.singleChildComponent?.name,
     type: sequence.type, from: sequence.from, duration: sequence.duration, trimBefore: sequence.trimBefore || 0,
-    show: sequence.showInTimeline !== false,
+    show: sequence.showInTimeline !== false, fmDeclaredDuration: sequence.fmDeclaredDuration,
     fmNativeTrack: sequence.fmNativeTrack, fmNativeKind: sequence.fmNativeKind,
   }));
   const audio = [...(audioByFrame.get(frame)?.values() || [])]
@@ -36,6 +37,8 @@ function rowsOf(registry, audioByFrame, frame, durationInFrames) {
       const from = 0;
       return {
         id: 'render-audio-' + asset.id, parent: null, name: mediaName(asset.src), type: 'audio',
+        // 循环播放时挂载 ID 会变。只采集源的确定性标识，避免逐帧写入 URL 或内嵌音频。
+        audioSource: Real.random(asset.src),
         from, duration: Math.max(1, durationInFrames - from), trimBefore: 0, show: true,
       };
     });
@@ -174,13 +177,20 @@ export function manifestFromFrames(frames, { durationInFrames, fps, id }) {
       visited.add(row.id)
       const parent = row.parent ? byId.get(row.parent) : null
       if (row.parent && !parent) return null
-      const parentPosition = parent ? position(parent, visited) : {offset: 0, start: 0, end: durationInFrames, key: '', depth: -1}
+      const parentPosition = parent ? position(parent, visited) : {offset: 0, start: 0, end: durationInFrames, key: '', ancestors: [], depth: -1}
       if (!parentPosition) return null
-      const offset = parentPosition.offset + row.from - (row.trimBefore || 0)
-      const start = Math.max(parentPosition.start, offset)
-      const end = Math.min(parentPosition.end, offset + row.duration)
-      return { offset, start, end, depth: parentPosition.depth + (structuralNames.has(row.name) ? 0 : 1),
-        key: parentPosition.key + JSON.stringify([row.name, row.type, row.from, row.duration, row.trimBefore, row.fmNativeTrack?.id, row.fmNativeKind]) }
+      // Sequence 的 trimBefore 只改变内部时钟。显示窗口仍从父时钟上的 from 开始。
+      const from = parentPosition.offset + row.from
+      const offset = from - (row.trimBefore || 0)
+      const start = Math.max(parentPosition.start, from)
+      const duration = row.fmDeclaredDuration === null ? Infinity : row.fmDeclaredDuration ?? row.duration
+      const end = Math.min(parentPosition.end, from + duration)
+      const parentName = parent?.show && !structuralNames.has(parent.name) && clipText(parent.name, 80, '')
+      const ancestors = parentName ? [...parentPosition.ancestors, parentName] : parentPosition.ancestors
+      const identity = [row.name, row.type, row.from, duration, row.trimBefore, row.fmNativeTrack?.id, row.fmNativeKind]
+      if (row.type === 'audio' && row.audioSource != null) identity.push(row.audioSource)
+      return { offset, start, end, ancestors, depth: parentPosition.depth + (row.show && !structuralNames.has(row.name) ? 1 : 0),
+        key: parentPosition.key + JSON.stringify(identity) }
     }
     for (const row of visibleRows) {
       const placement = position(row)
@@ -192,7 +202,8 @@ export function manifestFromFrames(frames, { durationInFrames, fps, id }) {
         : ['audio', 'video', 'image'].includes(row.type) ? row.type : 'shape'
       let entry = objects.get(key)
       if (!entry) {
-        entry = {name: String(row.name || '序列').slice(0, 80), kind, depth: placement.depth, nativeTrack: row.fmNativeTrack, ranges: []}
+        entry = {name: clipText(row.name, 80, '序列'), ancestors: placement.ancestors,
+          kind, depth: placement.depth, nativeTrack: row.fmNativeTrack, ranges: []}
         objects.set(key, entry)
       }
       const last = entry.ranges.at(-1)
@@ -204,18 +215,28 @@ export function manifestFromFrames(frames, { durationInFrames, fps, id }) {
     id: createHash('sha256').update(key + ':' + index).digest('hex').slice(0, 20),
     name: value.name, kind: value.kind, start: range.start / fps, duration: (range.end - range.start) / fps,
     group: value.nativeTrack ? `native:${value.nativeTrack.id}` : value.kind === 'shape' ? `场景层 ${value.depth + 1}` : {audio: '音频', video: '视频', image: '图片', text: '文字'}[value.kind],
-    trackName: value.nativeTrack?.name,
+    trackName: value.nativeTrack?.name, ancestors: value.ancestors,
   }))).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
   const tracks = []
-  for (const {group, trackName, ...clip} of clips) {
+  if (clips.length > 400) throw new Error('轨道数量超出支持范围（最多 60 条轨道、400 个片段）')
+  for (const entry of clips) {
+    const {group, trackName, ancestors, ...clip} = entry
+    clip.name = qualifiedName(entry, clips)
     let track = tracks.find(t => t.group === group && (t.clips.at(-1)?.start + t.clips.at(-1)?.duration || 0) <= clip.start + 0.00001)
     if (!track) {
-      track = {id: `track-${tracks.length + 1}`, name: String(trackName || group).slice(0, 60), group, clips: []}
+      track = {id: `track-${tracks.length + 1}`, name: clipText(trackName, 60, group), group, clips: []}
       tracks.push(track)
     }
     track.clips.push(clip)
   }
-  if (clips.length > 400 || tracks.length > 60) throw new Error('轨道数量超出支持范围（最多 60 条轨道、400 个片段）')
+  if (tracks.length > 60) throw new Error('轨道数量超出支持范围（最多 60 条轨道、400 个片段）')
+  // 并行的同层 Sequence 复用场景层编号时，单片段轨用作者的真实名称区分。
+  for (const track of tracks) {
+    if (track.group.startsWith('场景层 ') && track.clips.length === 1
+        && tracks.some(other => other !== track && other.group === track.group)) {
+      track.name = clipText(track.clips[0].name, 60, track.name)
+    }
+  }
   if (!tracks.length) tracks.push({id: 'composition', name: '成片（无独立序列）', clips: [
     {id: 'composition', name: id || '成片', kind: 'video', start: 0, duration: durationInFrames / fps},
   ]})

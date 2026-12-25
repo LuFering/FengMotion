@@ -1,18 +1,16 @@
 # 技能步骤运行（skill-workflow）
 
-> 前端客户端：`src/api/skillWorkflow.ts`；界面：`features/workflow/components/SourceSkillWorkflowEditor.tsx`、`features/workbench/components/director/DirectorStepBar.tsx`、`DirectorStagePanel.tsx`。
+> 前端客户端：`src/api/skillWorkflow.ts`；界面：`features/workflow/components/SourceSkillWorkflowEditor.tsx`。
 > 后端：`backend/.../creation/skillworkflow/api/SkillWorkflowController.java`（`/api/projects/{projectId}/skill-workflow`）。
-> 状态口径：步骤提交完成不代表作品质量通过，确认针对本次产物版本。
+> 状态口径：步骤记为完成只表示产物已登记且 hash 核对一致，不代表作品质量通过。
 
-## 1. 读取与工作台激活
+## 1. 读取
 
 `GET /api/projects/{projectId}/skill-workflow` → `SkillWorkflowState`（`Cache-Control: no-store`）
 
-工作台候选探测与一键激活：
-- `GET /api/projects/{projectId}/skill-workflow/candidate?skillId=...` → `SkillWorkflowCandidate | null`（纯只读：未绑定步骤工作流时，按入参或 `.fengmotion/skill-choice.json` 检查是否选用了多步外部视频技能，未命中返回 `null`，不写磁盘、不报 409）。
-- `POST /api/projects/{projectId}/skill-workflow/activate`（请求体可选 `{ "skillId": "..." }`）→ `SkillWorkflowState`（幂等：校验技能可执行后复用或落盘同源 `LocalStateStore` 工作流文档并写 `.fengmotion/workflow-binding.json`，使工作台导演阶段条与工作流画布共用同一份真实步骤台账）。
+> 2026-12-24 起已删除 `GET /skill-workflow/candidate`、`POST /skill-workflow/activate` 与 `POST /skill-workflow/confirm`（返回 404），见[决策记录](../../../docs/decisions/2026-12-24-移除步骤确认审看.md)。工作台不再探测或激活步骤工作流；项目绑定只来自显式选择技能或工作流页应用。
 
-批量列表摘要：`GET /api/skill-workflows/summaries?projectIds=p1,p2,...` → `{ "items": SkillWorkflowSummary[] }`（`Cache-Control: no-store`）。纯只读，供工作流列表卡片展示多个关联项目的真实步骤完成度（`stepsTotal` / `completedCount` / `checkpointCount` / `overallStatus` / `currentStepId` / `steps[]`）及最新登记可预览产物（`latestPreviewArtifact`，前端仍通过受控 `/artifacts` 接口读取）；未绑定来源技能、项目不存在或不可用时静默跳过，不报错、不写磁盘台账。
+批量列表摘要：`GET /api/skill-workflows/summaries?projectIds=p1,p2,...` → `{ "items": SkillWorkflowSummary[] }`（`Cache-Control: no-store`）。纯只读，供工作流列表卡片展示多个关联项目的真实步骤完成度（`stepsTotal` / `completedCount` / `overallStatus` / `currentStepId` / `steps[]`）及最新登记可预览产物（`latestPreviewArtifact`，前端仍通过受控 `/artifacts` 接口读取）；未绑定来源技能、项目不存在或不可用时静默跳过，不报错、不写磁盘台账。
 
 ```json
 {
@@ -21,8 +19,8 @@
   "activeRequestId": null,
   "steps": [{
     "id": "step-1", "title": "...", "instruction": "...", "sourceRef": "SKILL.md#L10-L20",
-    "checkpoint": false, "outputs": ["..."],
-    "status": "pending|running|needs_input|awaiting_confirmation|completed|failed|cancelled|stale",
+    "outputs": ["..."],
+    "status": "pending|running|needs_input|completed|failed|cancelled|stale",
     "requestId": null, "artifacts": [{ "path": "...", "sha256": "...", "sizeBytes": 1 }],
     "message": null,
     "skippedReason": null
@@ -36,7 +34,7 @@
 - `canRender=true` 除全部步骤已完成外，还要求项目工作目录真实存在出片入口 `film.config.json`；否则 `canRender=false` 并通过 `renderReadyReason` 如实告知原因。
 - **GET 只显示 / 接回，不自动 run。** 步骤数以前端固定的 `integration.spec.steps` 为准，按 `stepId` 对齐后端状态；没有记录即「尚未开始」。
 
-## 2. 运行 / 确认 / 跳过
+## 2. 运行 / 跳过
 
 `POST /skill-workflow/run`
 
@@ -44,12 +42,6 @@
 { "requestId": "uuid", "expectedRevision": 7, "integrationRevision": 2, "stepId": "step-1",
   "instruction": "本轮用户原话", "harness": "codex", "model": "…", "reasoningEffort": "…",
   "references": [{ "id": "upload:...", "role": "context", "kind": "upload", "fileId": "...", "name": "song.mp3", "purpose": "audio", "label": "song.mp3 · 音频" }] }
-```
-
-`POST /skill-workflow/confirm`
-
-```json
-{ "requestId": "uuid", "expectedRevision": 7, "integrationRevision": 2, "stepId": "step-1" }
 ```
 
 `POST /skill-workflow/skip`
@@ -81,8 +73,8 @@ GET也可对账已终结作业并保存真实状态，绝不启动新任务。
 
 - 固定project/workflow/skill/integrationRevision；初次GET无台账返回revision1和pending，不写入、不制作。请求修订失效409。
 - run只做本步工作稿，允许本步样帧/短片/声音工具；不自动提交平台成片版本。普通creation请求不接受伪造skillStep。
-- 候选副本关闭前按requestId暂存报告与成果，作业真实终态后归档。产物路径、大小和hash核对；需要确认的步骤进入awaiting_confirmation，AI自报ready不等于用户批准。未报告/未完成归needs_input。
-- 首步原话保留，后续步收到本流程原需求、已确认成果在本轮副本中的实际路径。前置产物缺失/变化拒绝继续。
+- 候选副本关闭前按requestId暂存报告与成果，作业真实终态后归档。产物路径、大小和hash核对；核对通过的步骤直接记为completed，不再等待用户确认，也不自动启动下一步。未报告/未完成/缺产物归needs_input。旧台账中的awaiting_confirmation在读取时于内存转换：作业已结束、登记了产物且磁盘文件hash一致记为completed，否则needs_input。
+- 首步原话保留，后续步收到本流程原需求、已完成成果在本轮副本中的实际路径。前置产物缺失/变化拒绝继续。
 - 每步写回范围由 `StepWriteGuard.effectiveAllowed(allowedWrites, outputs, instruction, isLastStep)` 计算：前期策划/调研/分镜步骤保持严格隔离，仅放行显式 `allowedWrites` 与 `outputs` 中的非核心安全路径，严禁修改 `src/*` 与 `film.config.json`；导出/自检修补步骤（指令明确要求修改 `film.jsx`/`film.js`、重建海报、重跑 `mix_audio.py` 或报错必须改且 `allowedWrites` 为空）与工作流末步自动放行平台出片桥接与修补目录（含 `film.config.json` 与 `src/`），保证 `native-page` 末步可完成 `native-adapter` 桥接。条件可选步骤可通过 `POST /skip` 显式跳过并记录 `skippedReason`。
 - 成果登记与前置输入体积上限：单产物上限 256MB，单步产物总上限与前置步骤输入总上限 512MB，可容纳高清样片、无损母带音频与配乐素材。
 - 轮询对账（`syncRunning`）保留 `CreationJobs` 登记的 Agent 完整回复文本并写入步骤 `message`，确保 `needs_input` 阶段的追问与说明在前端完整展示。
@@ -92,7 +84,7 @@ GET也可对账已终结作业并保存真实状态，绝不启动新任务。
 
 ## 6. 前端恢复与历史
 
-请求连同expectedRevision、模型和原话持久保存；同一未确认请求不换身份或内容，切项目只隔离响应。确认并继续先取真实确认回执，再提交一个下一步请求；最后一步只确认。取消读取失败继续显示未确认，任务若已完成如实显示完成。旧四节点流程历史保存；当前步骤不能走通用多create执行器。
+请求连同expectedRevision、模型和原话持久保存；同一未受理请求不换身份或内容，切项目只隔离响应。每一步由用户显式运行，完成后不自动提交下一步。取消读取失败时保持原状态显示，任务若已完成如实显示完成。旧四节点流程历史保存；当前步骤不能走通用多create执行器。
 
 ## 7. 画布显示与操作（2026-11-29）
 
@@ -103,3 +95,7 @@ GET也可对账已终结作业并保存真实状态，绝不启动新任务。
 ### 2026-12-23 · 作业收尾
 
 同一请求已写入作业终态但仍占用项目时，步骤轮询保持 running 和 activeRequestId，待项目占位释放后再对账并允许下一轮。普通作业查询仍可看到持久化结果。此规则不改变重启后的补记行为。
+
+### 2026-12-25 · 创作作业请求选择
+
+创作作业返回可选 selection，包含规范化的 harness 以及请求中可选的 model 和 reasoningEffort。它回显持久化的请求参数，供恢复与重试使用。省略引擎的旧请求可能没有该字段。实际参数见[助手消息诊断](agent.md)。

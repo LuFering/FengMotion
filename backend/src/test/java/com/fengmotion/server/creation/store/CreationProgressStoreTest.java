@@ -124,6 +124,30 @@ class CreationProgressStoreTest {
     }
 
     @Test
+    void retainsSelectionAfterFinishEvenWhenItIsTheOnlyEvent() {
+        var store = new CreationProgressStore();
+        store.begin("project", "s", "req-config");
+        store.recordDiagnostic("project", "req-config", "selection", "OpenCode · x/a · high");
+        store.finish("project", "req-config");
+        var trace = store.peekFinishedTrace("req-config");
+        assertEquals("OpenCode · x/a · high", trace.forFinalReply().diagnostics().getFirst().detail());
+        assertEquals("selection", trace.forInterruptedTurn(0).diagnostics().getFirst().kind());
+    }
+
+    @Test
+    void contextSnapshotsDoNotAccumulateAsBilledInput() {
+        var store = new CreationProgressStore();
+        store.begin("project", "s", "req-acp");
+        store.recordContextUsed("project", "req-acp", 100);
+        store.recordContextUsed("project", "req-acp", 210);
+        store.recordUsage("project", "req-acp", 150, 60, 0, 0, 210);
+        store.finish("project", "req-acp");
+        var usage = store.peekFinishedTrace("req-acp").usage();
+        assertEquals(210, usage.promptTokens());
+        assertEquals(150, usage.inputTokens());
+    }
+
+    @Test
     void usageAndContextWindowPersistIntoFinishedTrace() {
         CreationProgressStore store = new CreationProgressStore();
         store.begin("project", "s", "req-usage");

@@ -60,6 +60,8 @@ export interface StageVisual {
   media: 'video' | 'image'
   /** 相对路径（产物里写的就是相对路径） */
   file: string
+  /** 成片视频的版本封面；只有服务端场景版本会有此字段。 */
+  posterUrl?: string
   artifactPath?: string
   /** 来自哪次运行、哪个产物 */
   runId: string

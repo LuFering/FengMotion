@@ -76,7 +76,7 @@ export function orderedSourceEdges(steps: Array<Pick<SourceStepView, 'id'> & { s
   return steps.slice(1).map((view, index) => {
     const prev = steps[index]
     const completed = prev.status === 'completed'
-    const activeFlow = completed && (view.status === 'running' || view.status === 'awaiting_confirmation' || view.status === 'needs_input')
+    const activeFlow = completed && (view.status === 'running' || view.status === 'needs_input')
     const stroke = activeFlow
       ? 'var(--acc)'
       : completed

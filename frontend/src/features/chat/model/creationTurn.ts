@@ -1,3 +1,4 @@
+import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import type { FilmCreateResult } from '@/api/workflowContext'
 import { speechSummary, type SpeechSummary } from './speechSummary'
 
@@ -16,6 +17,7 @@ export interface CreationJobLike {
   errorCode?: string | null
   draftKept?: boolean | null
   sessionId: string | null
+  selection?: HarnessSelection | null
   userMessageId: string | null
   state: string
   phase: string
@@ -92,6 +94,7 @@ export type RenderOutcome =
   | { kind: 'failed'; reason: string; errorCode?: string | null; draftKept?: boolean }
 
 export interface CreationTurn {
+  selection?: HarnessSelection | null
   userMessageId: string
   requestId: string
   /** 后端还在执行（accepted / running） */
@@ -159,6 +162,7 @@ export function jobToTurn(job: CreationJobLike): CreationTurn | null {
   return {
     userMessageId: job.userMessageId,
     requestId: job.requestId,
+    ...(job.selection ? { selection: job.selection } : {}),
     running,
     phase: running ? (job.phase || null) : null,
     startedAt: created,

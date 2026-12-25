@@ -69,16 +69,20 @@ function sendTracks() {
     const used = new Map<string, number>()
     const sequences = [...registry.getSequences().values()]
       .filter(registry.isTimelineSequence)
-      .map((s) => {
-        if (!s.displayName && !registry.displayNameOf(s.id)) {
-          /* 同样起点和时长的几个片段按出现顺序对应 */
-          const key = `${s.from}:${s.duration}`
+      .flatMap((s) => {
+        const placement = registry.timelinePlacement(s)
+        if (!placement) return []
+        if (!s.displayName) {
+          /* 组件树索引使用声明时长。已缓存名称的片段也占用它在同组中的位置。 */
+          const key = `${s.from}:${registry.declaredDuration(s)}`
           const i = used.get(key) ?? 0
-          const found = byKey.get(key)?.[i] ?? componentNameInside(s.refForOutline?.current)
           used.set(key, i + 1)
-          if (found) registry.setDisplayName(s.id, found)
+          if (!registry.displayNameOf(s.id)) {
+            const found = byKey.get(key)?.[i] ?? componentNameInside(s.refForOutline?.current)
+            if (found) registry.setDisplayName(s.id, found)
+          }
         }
-        return { id: s.id, parent: s.parent, name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type, from: registry.absoluteFrom(s), duration: s.duration,
+        return { id: s.id, ...placement, name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type,
           ...(s.fmNativeTrack ? {fmNativeTrack: s.fmNativeTrack, fmNativeKind: s.fmNativeKind} : {}) }
       })
     const key = JSON.stringify(sequences)

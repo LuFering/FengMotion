@@ -1,6 +1,8 @@
 # 契约 · 工作流（WorkflowDefinition / WorkflowRun）
 
 状态：**待评审冻结**。类型：`WorkflowDefinition`、`WorkflowSummary`、`WorkflowTemplate`、`WorkflowRun`。
+
+> **已移除（2026-12-24）**：§4 的全部端点（`/workflows`、`/workflow-templates`、`/workflow-runs`）及前端客户端 `src/api/workflows.ts` 已删除，后端未实现这些端点；本文仅作历史设计记录。替代：项目技能步骤运行见 [skill-workflow.md](skill-workflow.md)，项目创作上下文见 [workflow-project.md](workflow-project.md)，制作与出片见 [workbench-source.md](workbench-source.md)。
 口径：定义是配置，运行是实例；同一份定义可被多次运行，每次运行各自留结果快照。
 
 ## 1. 边界
@@ -41,7 +43,7 @@
 - 运行记录 `definitionVersion`；定义后续变更不回写历史运行。
 - 删除有运行记录的定义 → 归档（`status=archived`），不物理删除。
 
-## 4. 端点
+## 4. 端点（已移除，2026-12-24）
 
 ### 4.1 定义
 

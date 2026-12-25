@@ -1,6 +1,7 @@
 package com.fengmotion.server.creation.service;
 
 import com.fengmotion.server.creation.store.CreationProgressStore;
+import com.fengmotion.server.harness.client.CodexTurnTools;
 import com.fengmotion.server.project.service.ProjectFilmConfig;
 import com.fengmotion.server.project.service.ProjectSourceFingerprint;
 
@@ -21,6 +22,8 @@ import com.fengmotion.server.harness.client.DshLauncher;
 import com.fengmotion.server.harness.client.DshProcess;
 import com.fengmotion.server.harness.client.DshSdkSession;
 import com.fengmotion.server.harness.config.HarnessProperties;
+import com.fengmotion.server.harness.domain.HarnessEngine;
+import com.fengmotion.server.harness.service.HarnessService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
@@ -76,7 +79,9 @@ public class CreateAgentRunner {
     /** 本线程这一轮用户是否选了「不用技能」：外围检索不再召回技能，免得把技能流程从检索里拉回来。 */
     private final ThreadLocal<Boolean> skillsOffTurn = new ThreadLocal<>();
 
-    public record PersistentSession(Path projectRoot, String chatSessionId, String resumePrompt) { }
+    public record PersistentSession(Path projectRoot, String chatSessionId, String resumePrompt, CodexTurnTools tools) {
+        public PersistentSession(Path root, String sessionId, String prompt) { this(root, sessionId, prompt, null); }
+    }
 
     /** 在本线程执行期间启用或关闭只读 Plan 模式（对标 T3 Code interactionMode=plan）。 */
     public <T> T withReadOnly(boolean readOnly, java.util.function.Supplier<T> body) {
@@ -99,10 +104,15 @@ public class CreateAgentRunner {
      */
     public <T> T withPersistentSession(Path projectRoot, String chatSessionId, String resumePrompt,
                                        java.util.function.Supplier<T> body) {
+        return withPersistentSession(projectRoot, chatSessionId, resumePrompt, null, body);
+    }
+
+    <T> T withPersistentSession(Path projectRoot, String chatSessionId, String resumePrompt,
+                                CodexTurnTools tools, java.util.function.Supplier<T> body) {
         if (projectRoot == null || chatSessionId == null || chatSessionId.isBlank()) {
             return body.get();
         }
-        persistentSession.set(new PersistentSession(projectRoot.toAbsolutePath().normalize(), chatSessionId, resumePrompt));
+        persistentSession.set(new PersistentSession(projectRoot.toAbsolutePath().normalize(), chatSessionId, resumePrompt, tools));
         try {
             return body.get();
         } finally {
@@ -116,6 +126,7 @@ public class CreateAgentRunner {
         void onToolResult(String callId, boolean isError);
         default void onDiagnostic(String kind, String detail) { }
         default void onUsage(DshSdkSession.Listener.TokenUsage usage) { }
+        default void onContextUsed(long tokens) { }
         default void onContextWindow(long contextWindow) { }
     }
 
@@ -151,9 +162,9 @@ public class CreateAgentRunner {
         try {
             if (selected.nativeEngine()) nativeHarnesses.validate(selected);
             else {
-                if (selected.harness() != null && !selected.harness().equals("deepseek") && !selected.harness().equals("dsh-sdk")) throw new IllegalArgumentException("未知引擎");
                 if (!harnesses.isAvailable()) throw new IllegalArgumentException("DeepSeek Harness 不可用");
-                if (selected.model() != null && harnesses.listModels("dsh-sdk").stream().noneMatch(m -> m.id().equals(selected.model()))) throw new IllegalArgumentException("模型不在 DeepSeek Harness 目录中");
+                HarnessService.requireSelection(harnesses.listModels(HarnessService.DSH_ID),
+                        selected.model() == null ? properties.getModel() : selected.model(), selected.reasoningEffort(), false);
             }
         } catch (IllegalArgumentException failure) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", failure.getMessage());
@@ -361,6 +372,20 @@ public class CreateAgentRunner {
             """;
 
     /**
+     * 真实多轨制作与改稿的统一约束，随首轮指令提供；AGENTS.md 也会写同一套事实。
+     *
+     * <p>只描述现有 Remotion Sequence 采集与原生 timeline 契约已支持的能力：
+     * 不要求空轨或假轨，旧工程不主动迁移，用户主动要求多轨化时只重构不改帧时序。</p>
+     */
+    static final String MULTITRACK_RULES = """
+               多轨规则（工程为 Remotion 或原生网页时；单层简单画面不为凑轨拆假层）：
+               - 新制作默认把可独立控制的叠层（背景、主体/角色、前景、图形/卡片、字幕/文字、图片/视频/音频素材）按真实存在的层拆成命名且稳定可辨的轨道：Remotion 用各自同级 `<Sequence name="…" from={…} durationInFrames={…}>`，`name` 用稳定语义名；原生网页用 `window.fengmotionTimeline`（schemaVersion 1、timeUnit seconds、durationSeconds 与 Composition 一致，track/clip 用唯一稳定 id、可辨名称、kind 与真实 start/duration，同轨不重叠，最多 60 轨/400 片段）。不要把无关层全塞进一个大 Sequence 或手写假清单。
+               - 只保留真实存在的层：不要求也不生成空轨、空 Sequence、空 clips 或假轨；母带混音不拆假音轨。
+               - 旧工程默认不改轨道结构；只有用户主动要求多轨化时才拆分或补声明，且只重构分组与命名，保持原画面内容、总时长、帧时序、叠放顺序与动画不变，不重新卡点。
+               - 目标改稿只改指定时间段/区域/JSX 片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动。
+               """;
+
+    /**
      * 组装给 agent 的指令。
      *
      * <p>不重复 {@code AGENTS.md} 里的创作方法 —— 那份文件会被自动加载。
@@ -395,7 +420,7 @@ public class CreateAgentRunner {
                 : "";
 
         boolean externalSkillFlow = isExternalSkillFlow(intent);
-        String delivery = shotTimeline ? """
+        String delivery = (shotTimeline ? """
                 2. 这次采用镜头装配试点。这个交付契约优先于 AGENTS.md 或技能中自建入口的旧要求。
                    每个镜头组件放在 src/shots/<sourceId>.tsx，命名导出 Shot，不注册 Composition。
                    镜头内部可自由用 Remotion/React 做图表、动效和排版；用镜头本地帧驱动动画。
@@ -406,16 +431,16 @@ public class CreateAgentRunner {
                    如有可用旁白，将它独立放在 public/voiceover.wav（也支持 mp3、m4a），让画面节奏对齐旁白；无旁白需求时省略 voiceover。不要伪造配音，如缺少必要素材则先问。
                    不要写 entry、compositionId 或自建总装入口。
                 """ : externalSkillFlow ? """
-                2. 技能要停下等用户确认的地方（素材、画风、角色、分镜等），完成本步真实产出后就停下展示成果或提问，不要越过停点提前做后续步骤。
+                2. 按所选技能的流程完成真实产出；只有确实缺少必要素材或信息、或需要用户在几个方向中选一个时才停下提问。
                    技能自带画风范例源码（如 `examples/<风格>/scene.html`）时，动手画这种画风前完整读完对应范例，保持同等的代码工艺与画面层次。
                    技能自己的出图、试片、成片与自检脚本照常使用；技能渲染并配好音的成片就是交付物，用户可在工作台直接登记为版本。
                 """ : """
                 2. 修改 src/ 里的 Remotion 源码，让画面符合要求。可以新增或调整组件。
                 3. 确保 src/index.tsx 里 registerRoot 注册了一个 Composition，
                    并在 film.config.json 写清 entry 与 compositionId（两个名字必须与实际一致）。
-                """;
+                """) + (shotTimeline ? "" : MULTITRACK_RULES);
         String acceptance = shotTimeline ? "合法的镜头清单、每个命名导出的 Shot 能通过装配与渲染。"
-                : externalSkillFlow ? "按所选技能当前步骤完成真实产出，并在技能要求或用户要求的停点清晰停下等待确认。"
+                : externalSkillFlow ? "按所选技能完成本轮真实产出；确实缺少必要信息时清楚地提问。"
                 : "src/index.tsx 存在且能通过打包；film.config.json 的 entry 指向真实文件，compositionId 与代码里的 id 一致；"
                         + "源码里不再有起步骨架的占位标记 fengmotion:starter-placeholder。";
 
@@ -550,7 +575,7 @@ public class CreateAgentRunner {
                        java.util.function.Consumer<String> onProgress) {
         var selected = selection.get();
         var ps = persistentSession.get();
-        String harnessKey = (selected != null && selected.nativeEngine()) ? selected.harness() : "dsh-sdk";
+        String harnessKey = HarnessEngine.selected(selected == null ? null : selected.harness()).id;
         var existingBinding = ps == null ? java.util.Optional.<CreationAgentSessionStore.Binding>empty()
                 : CreationAgentSessionStore.find(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir);
 
@@ -563,6 +588,7 @@ public class CreateAgentRunner {
                     boolean useResumed = resumeId != null && resumedInstruction != null && !resumedInstruction.isBlank();
                     String primaryPrompt = useResumed ? resumedInstruction : fullInstructionSupplier.get();
                     var listener = new ProgressListener(onProgress, phaseSink.get(), activitySink.get());
+                    listener.tools = ps.tools();
                     /* 拿到会话 ID 立即保存绑定，不等本轮成功：首轮失败或被停止后，下一轮仍续接同一段上下文，
                        不会重新收到一整份首轮大包装（对齐 T3 Code 线程一建立就持久化）。 */
                     listener.onSessionId(id -> CreationAgentSessionStore.save(ps.projectRoot(), ps.chatSessionId(), harnessKey, workdir, id));
@@ -593,7 +619,7 @@ public class CreateAgentRunner {
             } catch (ResumeUnavailableException unavailable) {
                 log.warn("DSH 原生会话续接失败（{}），自动降级开启新会话并附完整上下文：chatSession={}",
                         unavailable.getMessage(), ps.chatSessionId());
-                CreationAgentSessionStore.clear(ps.projectRoot(), ps.chatSessionId());
+                CreationAgentSessionStore.clear(ps.projectRoot(), ps.chatSessionId(), harnessKey);
             }
         }
         String freshId = ps != null
@@ -615,8 +641,8 @@ public class CreateAgentRunner {
                           java.util.function.Consumer<String> onProgress,
                           com.fengmotion.server.harness.client.NativeHarnesses.Selection selected) {
         String effectiveModel = selected == null || selected.model() == null ? properties.getModel() : selected.model();
-        String effectiveEffort = selected == null ? null
-                : com.fengmotion.server.harness.client.NativeHarnesses.effort(selected, harnesses.listModels("dsh-sdk"));
+        validateSelection(selected);
+        String effectiveEffort = selected == null ? null : selected.reasoningEffort();
 
         // 优先走热进程会话池：同一会话第 2 轮起零冷启、零 initialize、零重复 session/resume
         String reqId = currentRequestId.get();
@@ -832,6 +858,9 @@ public class CreateAgentRunner {
                             usage.cacheReadTokens(), usage.cacheWriteTokens(), usage.totalTokens());
                 }
             }
+            @Override public void onContextUsed(long tokens) {
+                progressStore.recordContextUsed(projectId, requestId, tokens);
+            }
             @Override public void onContextWindow(long contextWindow) {
                 progressStore.recordContextWindow(projectId, requestId, contextWindow);
             }
@@ -857,6 +886,8 @@ public class CreateAgentRunner {
             this.activities = activities;
         }
 
+        private CodexTurnTools tools;
+        @Override public CodexTurnTools codexTools() { return tools; }
         private java.util.function.Consumer<String> sessionSink;
         void onSessionId(java.util.function.Consumer<String> sink) { this.sessionSink = sink; }
         @Override public void onNativeSession(String sessionId) {
@@ -907,6 +938,11 @@ public class CreateAgentRunner {
         @Override public void onUsage(DshSdkSession.Listener.TokenUsage usage) {
             if (activities != null && usage != null) {
                 try { activities.onUsage(usage); } catch (RuntimeException ignored) { }
+            }
+        }
+        @Override public void onContextUsed(long tokens) {
+            if (activities != null && tokens >= 0) {
+                try { activities.onContextUsed(tokens); } catch (RuntimeException ignored) { }
             }
         }
         @Override public void onContextWindow(long contextWindow) {

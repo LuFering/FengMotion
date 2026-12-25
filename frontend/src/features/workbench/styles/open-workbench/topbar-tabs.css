@@ -24,7 +24,6 @@
   flex: none; height: 30px; width: 28px; padding: 0; color: var(--tx2);
   border-radius: 7px; background: transparent;
 }
-#pane-flow .wb-a2.wb-studio .wb-topbar-project-stack:has(.wb-topbar-facts) .wb-crumb-root { transform: translateY(3px); }
 #pane-flow .wb-a2.wb-studio .wb-crumb-root:hover { background: var(--hover); color: var(--tx); }
 #pane-flow .wb-a2.wb-studio .wb-crumb-root:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 #pane-flow .wb-a2.wb-studio .wb-project-switch .wb-caret {
@@ -68,11 +67,26 @@
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'],
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] { grid-template-columns: minmax(0, 1fr); }
   #pane-flow .wb-a2.wb-studio .open-workbench-resize { display: none; }
-  /* 窄屏时这一列是浮在画面上的抽屉，必须有自己的底 ——
-     否则对话文字会直接叠在视频上，两边的字互相干扰。 */
+  /* 窄屏：控制台不再做贴边抽屉，统一为居中圆角悬浮窗（与全站弹窗同一规格）。
+     它浮在画面之上，必须有自己的底、边框与投影 —— 否则对话文字会直接叠在视频上。
+     画面列在面板打开时由下方 [inert] 规则压暗，充当悬浮窗的衬底。 */
   #pane-flow .wb-a2.wb-studio .open-workbench-conversation {
-    position: absolute; inset: 0 0 0 auto; z-index: 25; width: min(400px, 92%);
-    background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgb(0 0 0 / .12);
+    position: fixed;
+    top: calc(50% + var(--fm-titlebar-h, 40px) / 2); left: 50%; right: auto; bottom: auto;
+    transform: translate(-50%, -50%); z-index: 25;
+    width: min(560px, calc(100vw - 32px));
+    height: min(720px, calc(100dvh - var(--fm-titlebar-h, 40px) - 32px));
+    background: var(--panel); border-radius: 16px; border: 1px solid var(--line);
+    box-shadow: var(--fm-shadow-float, 0 22px 60px rgb(0 0 0 / .28));
+  }
+  /* 三主题边框与投影同步赋值：暗色底上 1px 细线不够分明，触感主题沿用其立体描边。 */
+  html[data-theme='dark'] #pane-flow .wb-a2.wb-studio .open-workbench-conversation {
+    border-color: var(--line2);
+    box-shadow: var(--fm-shadow-float, 0 22px 60px rgb(0 0 0 / .55));
+  }
+  html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .open-workbench-conversation {
+    border-color: var(--line2); border-width: 1.5px;
+    box-shadow: var(--fm-shadow-float, 0 22px 60px rgb(0 0 0 / .28)), inset 0 1px 0 rgb(255 255 255 / .18);
   }
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='closed'] .open-workbench-conversation {
     display: none !important;
@@ -86,14 +100,16 @@
     height: 44px; min-height: 44px; flex: 0 0 44px;
   }
   #pane-flow .wb-a2.wb-studio .wb-projectbar .wb-crumb { transform: none; min-width: 0; }
-  /* 把项目栏和浮动工具限制在画面列内，窄窗抽屉从标题到底部都覆盖这一列。 */
+  /* 把项目栏和浮动工具限制在画面列内；居中悬浮窗只盖住画面，不盖项目栏那一行。 */
   #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas { margin-top: 0; isolation: isolate; }
   #pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-canvas[inert] { opacity: .54; }
   #pane-flow .wb-a2.wb-studio .open-workbench-conversation { margin-top: 0; }
-  /* 编辑态控制台只剩标题与页签（场景属性在编辑器自己的左栏）：不再做整列浮层，
+  /* 编辑态控制台只剩标题与页签（场景属性在编辑器自己的左栏）：不做居中悬浮窗，
      否则页签下面是一整块空底，正好盖住编辑器的属性栏。和宽屏一样排在编辑器上方。 */
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='true'] .open-workbench-conversation {
-    position: relative; inset: auto; width: auto; border-right: 0;
+    position: relative; top: auto; left: auto; right: auto; bottom: auto; inset: auto;
+    width: auto; height: auto; transform: none;
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
   }
 }
 
@@ -170,6 +186,18 @@ html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-console-tab[data-acti
 }
 @media (min-width: 961px) {
   #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) .wb-console-tabs {
-    box-sizing: border-box; height: 46px; padding: 0 10px 0 14px; gap: 6px;
+    box-sizing: border-box; height: 38px; min-height: 38px; padding: 2px 0 4px 10px; gap: 6px;
+  }
+}
+
+@media (min-width: 961px) and (max-width: 1023px) {
+  #pane-flow .wb-a2.wb-studio .open-workbench-layout:not([data-editor='true']) .wb-console-tabs {
+    padding: 2px 10px 4px 10px;
+  }
+}
+
+@media (max-width: 960px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tabs {
+    padding: 2px 10px 4px 10px;
   }
 }

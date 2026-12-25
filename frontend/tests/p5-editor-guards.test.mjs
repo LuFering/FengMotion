@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 
@@ -182,7 +182,7 @@ test('#29 禁用态快捷键守卫：覆盖方向键 / 选区 / 缩放，不误�
     /onKeyDownCapture=\{\(e\) => \{\s+if \(!unavailable\) return[\s\S]*?isTimelineShortcutKey\(e\.key\)[\s\S]*?e\.stopPropagation\(\)/,
     '不可用时捕获阶段拦截快捷键',
   )
-  assert.match(code, /onKeyDown=\{\(e\) => \{[\s\S]*?if \(unavailable\) return[\s\S]*?setZoomTo\(zoom \* 1\.5\)/)
+  assert.match(code, /onKeyDown=\{\(e\) => \{[\s\S]*?if \(unavailable\) return[\s\S]*?setZoomTo\(effectiveZoom \* 1\.5\)/)
   assert.match(code, /const keyHandle =[\s\S]*?if \(unavailable\) return\s+if \(!span\) return/)
   assert.match(code, /const markBoundary =[\s\S]*?if \(unavailable\) return/)
   assert.match(code, /if \(unavailable\) return\s+if \(zoom <= 1\.001\) return/)
@@ -208,7 +208,7 @@ test('#30 帧率感知缩放：24 / 25 / 30 / 60 fps 都按真实帧率算到 12
 test('#30 源码契约：所有缩放计算使用帧率感知上限，不再直接用原始 maxZoom 上限', () => {
   const code = src('features/workbench/components/WorkbenchTimeline.tsx')
   assert.match(code, /const maxZoomForFps = frameAwareMaxZoom\(maxZoom, limit, frameFps\)/)
-  assert.match(code, /const width = limit \/ clamp\(zoom, 1, Math\.max\(1, maxZoomForFps\)\)/)
+  assert.match(code, /const effectiveZoom = clamp\(zoom, 1, Math\.max\(1, maxZoomForFps\)\)\s+const width = limit \/ effectiveZoom/)
   assert.match(code, /const next = clamp\(value, 1, Math\.max\(1, maxZoomForFps\)\)/)
   assert.match(code, /maxZoom=\{maxZoomForFps\}/)
   assert.doesNotMatch(code, /Math\.max\(1, maxZoom\)/, '原始 maxZoom 上限不再直接参与缩放计算')
@@ -239,7 +239,6 @@ test('PendingAssets 源码契约：Radix 移焦前记录触发按钮，关闭时
   assert.match(src('features/assets/model/pendingDelivery.ts'), /target\.isConnected/)
 })
 
-test('StageTimeRange 气泡：视口内高度封顶并允许内部滚动', () => {
-  const code = src('features/workbench/components/StageTimeRange.tsx')
-  assert.match(code, /className="wb-sel-bubble"[\s\S]*?maxHeight: 'calc\(100dvh - 32px\)', overflowY: 'auto'/)
+test('StageTimeRange 旧画面选段组件已删除，改由时间线拖选', () => {
+  assert.equal(existsSync(new URL('../src/features/workbench/components/StageTimeRange.tsx', import.meta.url)), false)
 })

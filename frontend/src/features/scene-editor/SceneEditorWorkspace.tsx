@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from 'react'
 import { subscribeDocuments, documentsStatus, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 import { useNavigationGuard, useUnsavedEditor } from '@/shared/navigation/navigationGuardContext'
+import { parseSceneJsonDraft } from './services/documentStore'
+import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { createNativeDocument, documentFromSource, makeLayer } from './model/document'
 import { download, importDocument, loadManifest, readDocuments, saveDocument } from './services/sceneEditorService'
@@ -24,7 +26,12 @@ function stampEdit(doc: SceneDocument): SceneDocument {
   return { ...doc, updatedAt: new Date().toISOString() }
 }
 
+export interface SceneEditorHandle {
+  requestLeave: (afterClose?: () => void) => void
+}
+
 export function SceneEditorWorkspace({
+  leaveRef,
   projectId,
   initialSceneId,
   initialDocumentId,
@@ -33,6 +40,7 @@ export function SceneEditorWorkspace({
   onRendered,
   consoleHeader,
 }: {
+  leaveRef?: React.Ref<SceneEditorHandle>
   projectId: string
   initialSceneId: string
   initialDocumentId?: string | null
@@ -46,18 +54,26 @@ export function SceneEditorWorkspace({
 }) {
   const [manifest, setManifest] = useState<EditorManifest>({ projectId, scenes: [], assets: [] })
   const [locals, setLocals] = useState(() => readDocuments(projectId))
-  const [document, setDocument] = useState<SceneDocument | null>(null)
-  const current = useRef<SceneDocument | null>(null)
+  // 工作台按项目挂载编辑器。原生文档无需等待可选的静态源工程。
+  const [initial] = useState(() => {
+    let last: string | null = null
+    try { last = localStorage.getItem('fengmotion:editor-last:' + projectId) } catch { /* 存储不可读时仍允许新建 */ }
+    const preferred = locals.find(doc => doc.id === (initialDocumentId ?? last))
+    const local = preferred ?? (!initialDocumentId && locals.find(doc => doc.engine === 'remotion'))
+    return { last, native: local && local.engine === 'remotion' ? local : null }
+  })
+  const [document, setDocument] = useState<SceneDocument | null>(initial.native)
+  const current = useRef<SceneDocument | null>(initial.native)
   const [selected, setSelected] = useState<string | null>(null)
   const [elements, setElements] = useState<HtmlElementInfo[]>([])
-  const [time, setTime] = useState(0)
+  const [time, setTime] = useState(initial.native ? Math.min(1.8, initial.native.durationSeconds * 0.5) : 0)
   const [playing, setPlaying] = useState(false)
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [message, setMessage] = useState(initialNotice ?? '')
+  const [loading, setLoading] = useState(!initial.native)
   const [savedAt, setSavedAt] = useState('')
   /* 保存状态要如实：本机写失败、未同步到本机服务、尚未保存，三者都不能显示成「已保存」。 */
   const [saveFailed, setSaveFailed] = useState(false)
-  const [savedDoc, setSavedDoc] = useState<SceneDocument | null>(null)
+  const [savedDoc, setSavedDoc] = useState<SceneDocument | null>(initial.native)
   const docStatus = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   /* 同一字段连续输入合并成一个撤销点：否则打「120」要按三次撤销。 */
   const lastEdit = useRef<{ key: string; at: number } | null>(null)
@@ -79,7 +95,13 @@ export function SceneEditorWorkspace({
      编辑中的文本单独存，只有解析成功才写回文档，避免打一半字就把场景改坏。 */
   const [jsonOpen, setJsonOpen] = useState(false)
   const [jsonDraft, setJsonDraft] = useState('')
+  const [jsonEdited, setJsonEdited] = useState(false)
   const [jsonError, setJsonError] = useState('')
+  const handleSetJsonOpen: React.Dispatch<React.SetStateAction<boolean>> = (next) => {
+    const resolved = typeof next === 'function' ? next(jsonOpen) : next
+    setJsonOpen(resolved)
+    setJsonEdited(false)
+  }
   const update = (next: SceneDocument) => {
     current.current = next
     setDocument(next)
@@ -105,7 +127,11 @@ export function SceneEditorWorkspace({
     [projectId],
   )
   const load = (doc: SceneDocument) => {
-    if (current.current && !persist(current.current)) return
+    if (current.current && !saveCurrent()) return
+    setJsonOpen(false)
+    setJsonEdited(false)
+    setConfirmLeave(false)
+    afterClose.current = undefined
     setPlaying(false)
     undo.current = []
     redo.current = []
@@ -122,11 +148,13 @@ export function SceneEditorWorkspace({
   }
   useEffect(() => {
     let active = true
+    const saved = readDocuments(projectId)
+    const last = initial.last
     void loadManifest(projectId)
       .then((value) => {
         if (!active) return
         setManifest(value)
-        const saved = readDocuments(projectId)
+        if (current.current) return
         const matching = value.scenes.find((s) => s.id === initialSceneId) ?? value.scenes[0]
         /* 工作台带着「已确认的文档」进来时，只认这一份：
            找不到就如实说找不到，绝不回退到「上次编辑的文档」——
@@ -145,7 +173,7 @@ export function SceneEditorWorkspace({
           }
           return
         }
-        const last = localStorage.getItem(`fengmotion:editor-last:${projectId}`)
+
         const first =
           saved.find((d) => d.id === last) ??
           saved.find((d) => d.source?.id === matching?.id) ??
@@ -163,12 +191,12 @@ export function SceneEditorWorkspace({
       active = false
       abort.current?.abort()
     }
-  }, [projectId, initialSceneId, initialDocumentId, initialNotice])
+  }, [projectId, initialSceneId, initialDocumentId, initialNotice, initial.last])
   useEffect(() => {
-    if (!document) return
-    const timer = setTimeout(() => persist(document), 600)
+    if (!document || jsonOpen) return
+    const timer = setTimeout(() => { if (!closing.current && current.current === document) persist(document) }, 600)
     return () => clearTimeout(timer)
-  }, [document, persist])
+  }, [document, persist, jsonOpen])
   const timeRef = useRef(time)
   useEffect(() => {
     timeRef.current = time
@@ -287,27 +315,27 @@ export function SceneEditorWorkspace({
     }
   }
   const exportMedia = async (kind: 'still' | 'video') => {
-    if (!document) return
+    if (!document || !saveCurrent() || !current.current) return
+    const snapshot = structuredClone(current.current)
     setBusy(true)
     setProgress(0)
     setPlaying(false)
     setMessage('')
     abort.current = new AbortController()
-    persist(current.current)
     try {
       const result = await renderScene(
-        structuredClone(document),
+        snapshot,
         kind,
         time,
         abort.current.signal,
         setProgress,
       )
       download(result.blob, result.name)
-      setMessage(kind === 'still'
-        ? '当前帧已导出为 PNG。'
-        : result.record
-          ? `已生成试片「${result.record.sceneName} · 试片 ${result.record.revision}」，并保存到素材库。这是编辑器试片（局部试片），回到工作台后标为「编辑器试片 v${result.record.revision}」；它不是可交付整片，「导出最新版本」与「发布与验收」不会导出它。`
-          : '新视频已生成并保存到素材库。')
+      setMessage(kind === 'still' ? '当前帧已导出为 PNG。' : [
+        result.record ? `编辑器试片 v${result.record.revision} 已保存到素材库，不计入可交付整片。` : '视频已编码，已发起下载。',
+        result.directorySaved && '已保存到项目目录。',
+        ...(result.warnings ?? []),
+      ].filter(Boolean).join(' '))
       if (result.record) {
         onRendered(result.record)
         setRendered({ url: URL.createObjectURL(result.blob), name: result.name })
@@ -332,39 +360,9 @@ export function SceneEditorWorkspace({
   )
   /* 未保存离开拦截：只读调用共享守卫。dirty 只在「画布内容尚未写入本机」或「本机服务同步失败」时为真。 */
   const dirty = Boolean(document && (document !== savedDoc || saveFailed)) || Boolean(docStatus.error)
-  useUnsavedEditor({
-    name: document?.name ?? '未命名场景',
-    subject: '场景',
-    place: '场景编辑器',
-    dirty,
-    canSave: !busy,
-    save: async () => {
-      if (!persist(current.current)) return false
-      await flushLocalDocuments()
-      return true
-    },
-  })
-  const navigation = useNavigationGuard()
-  const closing = useRef(false)
-  const requestClose = () => {
-    if (closing.current) return
-    closing.current = true
-    setPlaying(false)
-    /* 先就地保存，再等本机服务的 PUT 真正落定：persist() 只是把 PUT 排进队列，
-       紧接着同步读 documentsStatus().error 永远是空的，保存失败也会被放行。
-       落定成功才离开；失败（含本机写失败）交给离开拦截。 */
-    const saved = persist(current.current)
-    void (saved ? flushLocalDocuments() : Promise.reject(new Error('本机保存失败')))
-      .then(() => { closing.current = false; onClose() })
-      .catch(() => {
-        /* 守卫读的是上一次提交时的 dirty：等这次失败引起的重渲染提交后再请求，否则会误判为已保存直接放行。 */
-        setTimeout(() => { closing.current = false; navigation.request(onClose) }, 0)
-      })
-  }
-  /* JSON 就地编辑的草稿还没应用时也算未保存：它没进 document，上面的 dirty 看不见它。
-     打开面板时草稿 = JSON.stringify(document)，所以「草稿与当前文档序列化后不同」= 用户改了但没应用。 */
+  const activeJsonDraft = jsonEdited ? jsonDraft : (document ? JSON.stringify(document, null, 2) : jsonDraft)
   const jsonPending =
-    jsonOpen && Boolean(document) && (() => {
+    jsonOpen && jsonEdited && Boolean(document) && (() => {
       try {
         return JSON.stringify(JSON.parse(jsonDraft)) !== JSON.stringify(document)
       } catch {
@@ -373,6 +371,57 @@ export function SceneEditorWorkspace({
       }
     })()
   const leaveDirty = dirty || jsonPending
+  const jsonRevision = useRef(0)
+  const closing = useRef(false)
+  const afterClose = useRef<(() => void) | undefined>(undefined)
+  const saveCurrent = () => {
+    if (busy || !current.current) return false
+    if (jsonPending) {
+      const parsed = parseSceneJsonDraft(jsonDraft, current.current)
+      if (!parsed.ok) {
+        setJsonError(parsed.error)
+        setMessage('JSON 草稿未应用，请检查后再保存。')
+        return false
+      }
+      change(() => parsed.document)
+      setJsonError('')
+      setJsonOpen(false)
+      setJsonEdited(false)
+    }
+    return persist(current.current)
+  }
+  useUnsavedEditor({
+    name: document?.name ?? '未命名场景', subject: '场景', place: '场景编辑器',
+    dirty: leaveDirty, canSave: !busy,
+    save: async () => {
+      if (!saveCurrent()) return false
+      await flushLocalDocuments()
+      return true
+    },
+  })
+  const navigation = useNavigationGuard()
+  const requestClose = () => {
+    if (closing.current || busy) return
+    setPlaying(false)
+    if (current.current && !saveCurrent()) return
+    closing.current = true
+    const saving = current.current
+    const revision = jsonRevision.current
+    const next = afterClose.current
+    void flushLocalDocuments().then(() => {
+      closing.current = false
+      if (current.current !== saving || revision !== jsonRevision.current) return
+      onClose()
+      next?.()
+    }).catch(() => {
+      closing.current = false
+      if (!saving || next || current.current !== saving || revision !== jsonRevision.current) {
+        setMessage('同步失败，请检查本机服务后重试。')
+        return
+      }
+      setTimeout(() => navigation.request(onClose), 0)
+    })
+  }
   /* 关闭 / 刷新窗口（含 Electron 关窗）前的离开拦截：dirty 时浏览器弹原生确认，不让未写入本机的修改静默丢失。
      beforeunload 只在 dirty 期间注册，干净状态下关窗不多问一句。 */
   useEffect(() => {
@@ -389,14 +438,21 @@ export function SceneEditorWorkspace({
   /* 点击「返回工作台」：有未保存修改时先在编辑器里内联确认，不静默丢弃。
      走共享守卫（navigation.request）会弹全局「保存更改？」；这里再给一条就地提示，
      说明 JSON 草稿这类守卫看不见的改动，两者都不让用户意外丢东西。 */
-  const requestLeave = () => {
+  const requestLeave = (next?: () => void) => {
+    if (closing.current) return
+    if (busy) {
+      setMessage('导出完成后才能离开。')
+      return
+    }
+    afterClose.current = next
     if (leaveDirty && !confirmLeave) {
       setConfirmLeave(true)
       return
     }
-    setConfirmLeave(false)
+    if (confirmLeave) return
     requestClose()
   }
+  useImperativeHandle(leaveRef, () => ({ requestLeave }))
   const confirmLeaveBar = confirmLeave && (
     <div className="se-notice" role="alertdialog" aria-label="离开确认">
       <span>当前有未保存的场景修改，确定离开吗？</span>
@@ -410,7 +466,7 @@ export function SceneEditorWorkspace({
     ? 'local-failed'
     : docStatus.error
       ? 'sync-failed'
-      : document && document !== savedDoc
+      : jsonPending || (document && document !== savedDoc)
         ? 'unsaved'
         : docStatus.pending
           ? 'pending'
@@ -428,7 +484,7 @@ export function SceneEditorWorkspace({
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
           event.preventDefault()
-          persist(current.current)
+          saveCurrent()
           return
         }
         if ((event.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return
@@ -473,12 +529,12 @@ export function SceneEditorWorkspace({
               exportMedia={exportMedia}
               historyMove={historyMove}
               historySizes={historySizes}
-              jsonDraft={jsonDraft}
+              jsonDraft={activeJsonDraft}
               jsonError={jsonError}
               jsonOpen={jsonOpen}
               manifest={manifest}
               openAssets={openAssets}
-              persist={persist}
+              persist={saveCurrent}
               progress={progress}
               savedAt={savedAt}
               saveState={saveState}
@@ -486,9 +542,9 @@ export function SceneEditorWorkspace({
               selected={selected}
               selectedElement={selectedElement}
               selectedLayer={selectedLayer}
-              setJsonDraft={setJsonDraft}
+              setJsonDraft={next => { jsonRevision.current += 1; setJsonDraft(next); if (jsonOpen) setJsonEdited(true) }}
               setJsonError={setJsonError}
-              setJsonOpen={setJsonOpen}
+              setJsonOpen={handleSetJsonOpen}
               setMessage={setMessage}
               setSelected={setSelected}
               setTime={setTime}
@@ -560,9 +616,11 @@ export function SceneEditorWorkspace({
           <p>
             {message || '可以新建一个图层场景，或导入已保存的场景 JSON。已渲染的 MP4 无法还原成原始图层。'}
           </p>
-          <button type="button" className="se-primary" onClick={() => load(createNativeDocument(projectId))}>
+          <Button type="button" className="se-primary" onClick={() => load(createNativeDocument(projectId))}>
             新建图层场景
-          </button>
+          </Button>
+          <Button variant="ghost" onClick={() => importInput.current?.click()}>导入场景文档或工程包</Button>
+          <Button variant="ghost" onClick={() => requestLeave()}>返回工作台</Button>
         </div>
       )}
       {assetPicker && (

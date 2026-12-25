@@ -122,6 +122,7 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
   /* RC10：原先只能导出最新版本。现在正在看某一版整片（含历史版本）就导出这一版，没在看整片时导出最新整片。 */
   const viewedFinal = viewedPreview && viewedPreview.tier === 'final' && !viewedPreview.stale && viewedPreview.media === 'video' && viewedPreview.file ? viewedPreview : null
   const exportTarget = viewedFinal ?? deliverableLead
+  const exportLabel = exportTarget?.id === deliverableLead?.id ? '最新版本' : '正在看的历史版本'
   const exportDeliverable = async () => {
     /* 已有一次导出在途：直接忽略这次点击，不再发起第二次下载 */
     if (inFlightRef.current) return
@@ -142,7 +143,7 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
       if (!result.ok) { setNotice(result.message); return }
       /* 正在看的不是整片（实时画面 / 试片）时，说明导出的是最新整片哪一版 */
       const viewing = viewedPreview && viewedPreview.id !== target.id
-        ? `（当前画面是 ${versionBadgeLabel(viewedPreview)}，导出的是最新整片 ${versionItemLabel(target)}）`
+        ? `（当前画面是 ${versionBadgeLabel(viewedPreview)}，导出的是${target.id === deliverableLead?.id ? '最新整片' : '选中的历史整片'} ${versionItemLabel(target)}）`
         : ''
       setNotice(`${result.message}${viewing}`)
     } finally {
@@ -156,12 +157,12 @@ export function useWorkbenchExport({ constraints, deliverableLead, exporting, fo
           <TooltipTrigger asChild>
             <button className="wb-export" type="button" disabled={!stageDeliverable || exporting}
                     onClick={() => void exportDeliverable()}>
-              <UiIcon icon={SemIcons.download} size="md" />{exporting ? '导出中…' : '导出最新版本'}
+              <UiIcon icon={SemIcons.download} size="md" />{exporting ? '导出中…' : `导出${exportLabel}`}
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom" sideOffset={6}>
             {stageDeliverable && deliverableLead
-              ? `下载最新产出的整片（v${deliverableLead.revision}），即使当前正在查看历史版本。`
+              ? `下载${exportTarget?.id === deliverableLead.id ? '最新产出的' : '当前正在看的历史'}整片（v${exportTarget?.revision}）。`
               : '这次制作还没有产出整片，没有可导出的文件。'}
           </TooltipContent>
         </Tooltip>

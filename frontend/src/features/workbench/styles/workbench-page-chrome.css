@@ -9,44 +9,87 @@
 
 /* 工作台引用弹窗由 Radix 放入 portal。让真实的滚动视口承担列表溢出，分页和说明不随之滚走。 */
 .wb-resource-picker[data-slot="dialog-content"] {
-  width:min(544px, calc(100vw - 24px)); max-width:none; height:min(567px, calc(100dvh - 32px));
-  padding:18px 20px 14px; gap:14px; border-radius:16px; font-size:13px;
+  width:min(564px, calc(100vw - 24px)); max-width:none; height:min(568px, calc(100dvh - 32px));
+  padding:18px 20px 14px; gap:12px; border-radius:16px; font-size:13px;
+  border:1px solid var(--line2); background:var(--surf); box-shadow:var(--fm-shadow-float);
 }
-.wb-resource-picker [data-slot="dialog-title"] {font-size:16px; line-height:22px; font-weight:650; text-align:left}
-.wb-resource-picker [data-slot="tabs-list"] {width:100%; height:34px}
-.wb-resource-picker [data-slot="tabs-trigger"] {font-size:13px}
-.wb-resource-picker [data-slot="tabs-trigger"][aria-selected="true"] {font-weight:650}
-.wb-resource-picker [data-slot="tabs-content"] {gap:10px; padding:4px 2px 2px; overscroll-behavior:contain}
-.wb-resource-picker [data-slot="scroll-area"] {min-height:100px; overflow:hidden; max-height:none}
-.wb-resource-picker [data-slot="scroll-area-viewport"] {position:absolute; inset:0; overscroll-behavior:contain}
-.wb-resource-picker [data-slot="scroll-area-viewport"] > div {table-layout:fixed; width:100%}
-.wb-resource-picker .wb-resource-uses {display:grid; width:100%; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px}
-.wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"] {height:31px; min-width:0; gap:3px; padding:0 4px; font-size:12px; border:1px solid var(--line); border-radius:8px}
-.wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"][data-state="on"] {border-color:var(--acc); font-weight:600; background:var(--acc); color:var(--on-accent)}
+html[data-theme="tactile"] .wb-resource-picker[data-slot="dialog-content"] {
+  border-width:1.5px; box-shadow:5px 5px 0 var(--line2);
+}
+.wb-resource-header { display:flex; flex-direction:column; gap:2px; text-align:left; }
+.wb-resource-picker [data-slot="dialog-title"] {font-size:15.5px; line-height:22px; font-weight:650; text-align:left; color:var(--fg)}
+.wb-resource-subtitle { margin:0; font-size:12px; line-height:17px; color:var(--dim); }
+.wb-resource-picker [data-slot="tabs-list"] {
+  width:100%; height:36px; padding:3px; border-radius:10px;
+  background:var(--hole); border:1px solid var(--line);
+}
+.wb-resource-picker [data-slot="tabs-trigger"] {
+  font-size:12.5px; font-weight:500; border-radius:7px; color:var(--dim); gap:6px;
+  border:1px solid transparent; box-shadow:none;
+}
+.wb-resource-picker [data-slot="tabs-trigger"][aria-selected="true"] {
+  font-weight:600; color:var(--fg); background:var(--surf);
+  border-color:var(--line); box-shadow:0 1px 2px rgb(0 0 0 / .08);
+}
+.wb-resource-picker [data-slot="tabs-content"] {gap:10px; padding:6px 0 2px; overscroll-behavior:contain}
+.wb-resource-section { display:flex; flex-direction:column; gap:6px; }
+.wb-resource-label-row { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+.wb-resource-label { font-size:11.5px; font-weight:560; color:var(--dim); }
+.wb-resource-picker .wb-resource-hint {font-size:11.5px; color:var(--dim); line-height:16px}
+.wb-resource-picker .wb-resource-uses {display:grid; width:100%; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px}
+.wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"] {
+  height:32px; min-width:0; gap:4px; padding:0 6px; font-size:12px; font-weight:500;
+  color:var(--dim); background:var(--hole); border:1px solid transparent; border-radius:8px;
+  transition:background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"]:hover { color:var(--fg); background:var(--hm-hover, var(--soft)); }
+.wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"][data-state="on"] {
+  border-color:var(--line2); font-weight:600; background:var(--fg); color:var(--surf);
+}
+html[data-theme="tactile"] .wb-resource-picker .wb-resource-uses [data-slot="toggle-group-item"][data-state="on"] {
+  background:var(--acc); color:var(--on-accent); border-color:var(--line2); box-shadow:1.5px 1.5px 0 var(--line2);
+}
 .wb-resource-picker .wb-resource-uses [data-state="off"] svg {display:none}
-.wb-resource-picker .wb-resource-hint {font-size:11.5px; color:var(--dim); line-height:16px; padding-inline-start:2px}
-.wb-resource-picker input {font-size:13px; height:33px; border-radius:8px}
+.wb-resource-filters { display:grid; grid-template-columns:minmax(0, 1.25fr) minmax(0, 1fr); gap:8px; }
+.wb-resource-picker input {font-size:12.5px; height:34px; border-radius:9px}
 .wb-resource-search {position:relative; flex:none}
 .wb-resource-search > svg {position:absolute; left:10px; top:50%; transform:translateY(-50%); pointer-events:none; color:var(--dim)}
-.wb-resource-search input {padding-inline-start:32px; background:var(--hole); border-color:transparent}
-.wb-resource-rows {display:flex; flex-direction:column; gap:1px; padding:2px 8px 2px 2px}
+.wb-resource-search input {padding-inline-start:32px; background:var(--hole); border-color:var(--line)}
+.wb-resource-note { background:var(--hole); border-color:var(--line); }
+.wb-resource-picker [data-slot="scroll-area"] {
+  min-height:110px; overflow:hidden; max-height:none;
+  border-radius:11px; border:1px solid var(--line); background:color-mix(in srgb, var(--hole) 45%, transparent);
+}
+.wb-resource-picker [data-slot="scroll-area-viewport"] {position:absolute; inset:0; overscroll-behavior:contain}
+.wb-resource-picker [data-slot="scroll-area-viewport"] > div {table-layout:fixed; width:100%}
+.wb-resource-rows {display:flex; flex-direction:column; gap:2px; padding:6px}
 .wb-resource-picker .wb-resource-row {display:flex; justify-content:flex-start; width:100%; height:42px; padding:4px 8px; gap:10px; border-radius:8px; font-size:13px; font-weight:500}
-.wb-resource-type {width:28px; height:28px; display:grid; place-items:center; border-radius:7px; border:1px solid var(--line); color:var(--dim)}
+.wb-resource-type {width:28px; height:28px; display:grid; place-items:center; border-radius:7px; border:1px solid var(--line); background:var(--surf); color:var(--dim)}
 .wb-resource-title {flex:1; text-align:left; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .wb-resource-meta {font-size:11.5px; color:var(--dim); font-weight:400}
 .wb-resource-picker .wb-resource-row:disabled .wb-resource-meta {padding-inline-end:24px}
-.wb-resource-picker .wb-resource-row:not(:disabled):hover {background:var(--soft)}
+.wb-resource-picker .wb-resource-row:not(:disabled):hover {background:var(--hm-hover, var(--soft))}
 .wb-resource-picker .wb-resource-row:focus-visible {outline:2px solid var(--focus-ring, var(--acc)); outline-offset:-2px}
 .wb-resource-picker .wb-resource-row:disabled {opacity:1; color:var(--dim)}
 .wb-resource-picker .wb-resource-row:disabled .wb-resource-type {background:var(--hole)}
 .wb-resource-picker .wb-resource-row:disabled .wb-resource-meta {font-weight:600}
 .wb-resource-picker .wb-resource-row[data-unavailable="true"] .wb-resource-title {text-decoration:line-through; text-decoration-color:var(--line2)}
-.wb-resource-picker .wb-resource-rows > p {padding:28px 6px; text-align:center; font-size:13px}
+.wb-resource-empty {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:6px; padding:42px 20px; text-align:center;
+}
+.wb-resource-empty-ico {
+  width:38px; height:38px; display:grid; place-items:center; border-radius:10px;
+  background:var(--surf); border:1px solid var(--line); color:var(--dim); margin-bottom:2px;
+}
+.wb-resource-empty p { margin:0; font-size:13px; font-weight:560; color:var(--fg); }
+.wb-resource-empty span { max-width:300px; font-size:11.5px; line-height:1.55; color:var(--dim); }
 .wb-resource-pager {display:flex; justify-content:space-between; align-items:center; flex:none; padding-top:7px; border-top:1px solid var(--line); color:var(--dim); font-size:12px}
 .wb-resource-pager button {gap:3px; min-height:30px; color:var(--fg); font-size:12px}
 @media(max-width:460px) {
   .wb-resource-picker[data-slot="dialog-content"] {padding-inline:12px; height:min(598px, calc(100dvh - 32px))}
   .wb-resource-picker .wb-resource-uses {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wb-resource-filters {grid-template-columns:1fr}
   .wb-resource-picker .wb-resource-row {padding-inline:4px; gap:7px}
 }
 @media(max-height:470px) {

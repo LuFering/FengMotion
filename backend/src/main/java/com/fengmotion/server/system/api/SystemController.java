@@ -60,14 +60,11 @@ public class SystemController {
 
     /** Agent 能力：按真实探测结果声明，探测不到时说明原因而不是假装可用。 */
     private Capability agentCapability() {
-        HarnessService.Probe probe = harness.probe();
-        var descriptor = probe.descriptor();
-        if (descriptor.status() == com.fengmotion.server.harness.domain.HarnessDescriptor.Status.AVAILABLE
-                || harness.listDescriptors().stream().anyMatch(item -> item.status() == com.fengmotion.server.harness.domain.HarnessDescriptor.Status.AVAILABLE)) {
+        if (harness.listDescriptors().stream().anyMatch(item ->
+                item.status() == com.fengmotion.server.harness.domain.HarnessDescriptor.Status.AVAILABLE)) {
             return new Capability("available", null);
         }
-        String note = descriptor.note() == null ? "Agent 不可用" : descriptor.note();
-        return unavailable(note);
+        return unavailable("没有可用的执行引擎，请在设置中检查安装与模型配置");
     }
 
     private Capability unavailable(String note) {

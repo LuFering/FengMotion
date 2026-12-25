@@ -342,7 +342,7 @@ html[data-theme='tactile'] .wfh-bp-node {
 .wfh-bp-node.is-dashed {
   stroke-dasharray: 3.5 3.5;
 }
-/* 真实阶段编号、确认点及首个产物。窄窗用两列保留字级。 */
+/* 真实阶段编号及首个产物。窄窗用两列保留字级。 */
 .wfh-stages, .wfh-compact-nodes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(178px, 100%), 1fr));
@@ -444,12 +444,6 @@ html[data-theme='tactile'] .wfh-bp-node {
   stroke: var(--line2);
   stroke-width: 1;
 }
-.wfh-bp-diamond {
-  fill: var(--wfh-node-bg);
-  stroke: var(--wfh-warn);
-  stroke-width: 1.35;
-}
-.wfh-bp-diamond[data-done] { stroke: var(--wfh-ok); }
 .wfh-bp-seal-ring {
   fill: var(--panel2);
   stroke: var(--line2);

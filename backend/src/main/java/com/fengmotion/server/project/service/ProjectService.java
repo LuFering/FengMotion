@@ -65,6 +65,15 @@ public class ProjectService {
         if (request.targetDurationMs() != null && request.targetDurationMs() < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "目标时长不能为负数");
         }
+        if (request.width() != null && (request.width() < 16 || request.width() > 7680)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "画面宽度无效");
+        }
+        if (request.height() != null && (request.height() < 16 || request.height() > 7680)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "画面高度无效");
+        }
+        if (request.fps() != null && (!Double.isFinite(request.fps()) || request.fps() < 1 || request.fps() > 240)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "画面帧率无效");
+        }
 
         if (request.rootPath() != null && request.rootPath().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "项目目录不能为空");
@@ -141,7 +150,10 @@ public class ProjectService {
                 request.genomeId(),
                 request.targetDurationMs(),
                 projectPath.toString(),
-                Instant.now());
+                Instant.now(),
+                request.width(),
+                request.height(),
+                request.fps());
 
         try {
             projectRepository.save(project); // 在DB载入数据

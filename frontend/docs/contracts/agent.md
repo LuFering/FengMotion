@@ -1,5 +1,13 @@
 # 契约 · 对话（ChatSession / ChatMessage / Stream）
 
+### 2026-12-25 · 多引擎请求
+
+聊天和创作请求可传 `harness`、`model`、`reasoningEffort`。取值见[引擎与模型参数](settings-ui.md)。显式无效选择禁止自动切换。ACP 在发送提示词前校验所选模型与强度，失败时结束本轮。ACP 的 `selection` 诊断来自会话最终回读，包含引擎、模型和引擎返回的可选思考强度。只读提问对 OpenCode、AGY 返回 409 `capability_unavailable`，手动压缩返回 409 `compact_unsupported`。
+
+项目会话按引擎隔离原生绑定。切换引擎时，近期公开用户消息与助手答复可随项目上下文发给新引擎，最多 16 条，每条截取 1500 字符，排除当前用户消息、工具和思考内容。
+
+创作助手历史的 selection 诊断保存协议回读的实际参数。DSH 从请求头读取 provider、模型与强度，经过过滤和脱敏后保存。在同进程的同一会话省略请求头时，沿用上一次真实回读并标注来源。ACP 的上下文水位与计费用量分开，水位不会重复计入输入 token。
+
 状态：**待评审冻结**。类型：`ChatSession`、`ChatMessage`、`ChatMessageCreateRequest`、`ChatStreamMessage`。
 定位：工作台右栏的自然语言入口；对话可以只聊天，也可以触发任务。**对话不是任务状态源**。
 
@@ -20,6 +28,8 @@
 | `createdAt` / `updatedAt` | ISO 8601 | 时间 |
 | `messageCount` | number | 消息数（分页展示用） |
 | `demo` | `true`? | 演示数据 |
+
+工作台从用户历史消息保留 `mode`。重试时若当前模式与原消息不同，提示先切回对应模式。只读讨论与制作请求见[工作台契约](workbench-source.md)。
 
 端点：
 
@@ -94,7 +104,7 @@ data: {"type":"end"}
 - `done` 只表示整轮结束，不在首段阶段说明到达时提前发送。
 - 思考按阶段分段：`reasoning` 帧在按阶段排正文时带 `textOffset`（发生时正文的 UTF-16 长度）与 `order`；`status.phase=tool` 开始帧与 `toolCalls[]` 也带同一套 `order`。同一正文位置上，思考与工具调用按 `order` 分先后（DSH 每一步是「思考 → 正文 → 工具」，这一步的思考与上一步的工具落在同一位置）。
 - 落库消息与 `completed` 帧可带 `reasoningSegments: [{ textOffset, order, text }]`；`reasoning` 仍是整段拼接。旧消息没有分段，界面整块显示 `reasoning`；分段或工具缺 `order` 时同样不分段，不猜顺序。
-- 过程诊断（2026-11-25 落库）：流里的 `diagnostic` 帧（`{ type:"diagnostic", kind, detail? }`，kind 为 `compaction` / `max-tokens` / `retry` / `interrupted`）由后端按 kind 去重收集，同一种只留最后一条。落库消息与 `completed` 帧带 `diagnostics: [{ kind, detail? }]`；正常完成、停止、未完成都保存。没有诊断或旧消息时不出现该字段。前端读回时只认这四种 kind，未知种类丢掉。
+- 过程诊断（2026-11-25 落库）：流里的 `diagnostic` 帧（`{ type:"diagnostic", kind, detail? }`，kind 为 `compaction` / `max-tokens` / `retry` / `interrupted` / `selection` / `permission` / `session_reset`）由后端按 kind 去重收集，同一种只留最后一条。落库消息与 `completed` 帧带 `diagnostics: [{ kind, detail? }]`；正常完成、停止、未完成都保存。没有诊断或旧消息时不出现该字段。前端读回时只认上述 kind，未知种类丢掉。
 - 对话与制作 Agent 使用按工作块交流的指引：阶段开始前短述目标，完成、切换或遇阻时说明结果，同阶段可以连续调用工具，不要求逐工具旁白。规则写在项目 `AGENTS.md` 的「交流方式」一段（指引 v5，启动时自动升级带框架标记的旧项目）；工作目录的指引里没有这一段时，才拼进本轮消息兜底。模型内部推理仍与用户可见正文分离。
 - 自动出片：会话属于项目、且这一轮改动了工程源码（`src/`、`public/`、`film.config.json`、`package.json`）时，后端在 `completed` 之后渲染一次，按顺序发 `render` 帧：`{ type:"render", state:"rendering", message }`，渲染期间每 15 秒一帧 `heartbeat`，最后 `state` 为 `rendered`（带 `version`、`artifactPath`）、`failed` 或 `skipped`（没有可用的 `film.config.json` 入口，或项目正在制作/渲染）。源码没变时不发。这一轮失败（非用户停止）时同样先渲染，`render` 帧在 `error` 之前。
 - 出片结论落库（2026-11-26 已实现）：这一轮最终的出片结论随助手消息保存，历史接口 `GET …/messages` 的每条消息与 `completed` 帧的 `message` 里以 `render` 字段返回，形状与 `render` 帧相同（去掉 `type`）：`{ "state": "rendered" | "edited" | "failed" | "skipped", "version"?: 2, "artifactPath"?: "renders/….mp4", "message"?: "…" }`，没有的字段省略；没有结论（源码没变、只追问、旧消息）时不出现该字段。只存终态，`rendering` 不落库。`edited` 表示实时预览开着、只改了工作稿未出片。创作任务写入的助手回复另可带 `elapsedMs`（number，本轮 Agent 运行毫秒数，2026-12-06 已实现），前端用于过程折叠行的「用时」；旧消息没有该字段。

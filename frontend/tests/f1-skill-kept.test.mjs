@@ -58,7 +58,7 @@ test('明确没有沿用时默认显示「不用技能」；失效来源保留�
 })
 
 test('首页与工作台两处输入框一致：首页选已有项目也读取项目默认', () => {
-  assert.match(src('features/workbench/components/RightPanel.tsx'), /<SkillPicker choiceKey=\{currentSession\?\.id\} projectId=\{projectId\}/)
+  assert.match(src('features/workbench/components/RightPanel.tsx'), /<SkillPicker choiceKey=\{currentSession\?\.id \?\? workbenchProjectSkillKey\(projectId\)\} projectId=\{projectId\}/)
   assert.match(src('features/home/components/HomeComposer.tsx'), /<SkillPicker choiceKey=\{HOME_KEY\} projectId=\{projectId\}/)
   const picker = src('features/skills/components/SkillPicker.tsx')
   assert.match(picker, /useProjectSkillChoice\(projectId, disabled\)/, '一轮结束（控件重新可用）时重读沿用')

@@ -20,6 +20,23 @@ class CreateInstructionSkillGuideTest {
         assertTrue(instruction.contains("src/shots/<sourceId>.tsx"));
         assertTrue(instruction.contains("独立放在 public/voiceover.wav"));
         assertFalse(instruction.contains("确保 src/index.tsx"));
+        assertFalse(instruction.contains("多轨规则"), "镜头装配试点走自己的镜头清单，不混入多轨交付契约");
+    }
+
+    @Test
+    @DisplayName("常规制作指令默认真实命名多轨、不造空轨假轨，旧工程多轨化与目标改稿保留其他层")
+    void genericInstructionDefaultsToRealNamedTracksAndPreservesScopedEdits() {
+        String built = CreateAgentRunner.buildInstruction("产品介绍", NONE, "", false, true, false);
+        assertTrue(built.contains("多轨规则"));
+        assertTrue(built.contains("<Sequence name=\"…\" from={…} durationInFrames={…}>"));
+        assertTrue(built.contains("window.fengmotionTimeline"));
+        assertTrue(built.contains("schemaVersion 1、timeUnit seconds"));
+        assertTrue(built.contains("不要求也不生成空轨、空 Sequence、空 clips 或假轨"));
+        assertTrue(built.contains("母带混音不拆假音轨"));
+        assertTrue(built.contains("旧工程默认不改轨道结构；只有用户主动要求多轨化时才拆分或补声明"));
+        assertTrue(built.contains("保持原画面内容、总时长、帧时序、叠放顺序与动画不变"));
+        assertTrue(built.contains("目标改稿只改指定时间段/区域/JSX 片段"));
+        assertTrue(built.contains("保留其他轨道、叠层、音频、字幕、样式与时间轴不动"));
     }
 
     @Test
@@ -51,12 +68,13 @@ class CreateInstructionSkillGuideTest {
 
     @Test
     @DisplayName("命中外部技能流程时不再强塞 Remotion src/index.tsx 交付判据")
-    void externalSkillFlowRespectsSkillCheckpointsInsteadOfForcingRemotionEntry() {
+    void externalSkillFlowAsksOnlyWhenInfoMissingInsteadOfForcingRemotionEntry() {
         String skillIntent = "先看看音频并按流程跟我确认细节。\n\n## 可用技能（FengMotion 内置与用户导入的成熟工作流，原文只读）\n| 技能 | 描述 | 入口 |\n| music-mv | MV | .fengmotion/skills/music-mv/SKILL.md |";
         String built = CreateAgentRunner.buildInstruction(skillIntent, NONE, "", false, true, false);
         assertTrue(CreateAgentRunner.isExternalSkillFlow(skillIntent));
         assertFalse(CreateAgentRunner.isExternalSkillFlow("做一个 10 秒产品介绍视频"));
-        assertTrue(built.contains("完成本步真实产出后就停下展示成果或提问"));
+        assertTrue(built.contains("只有确实缺少必要素材或信息、或需要用户在几个方向中选一个时才停下提问"));
+        assertFalse(built.contains("不要越过停点"), "不再要求模型在技能停点停下等确认");
         assertTrue(built.contains("保持同等的代码工艺与画面层次"));
         assertTrue(built.split("SKILL.md", -1).length - 1 <= 1, "首轮指令里不再反复重述「按 SKILL.md」（技能表与 AGENTS.md 已说明）");
         assertFalse(built.contains("中远景剪影"), "不应再由后端硬编码人物构图与景别限制");
@@ -68,6 +86,8 @@ class CreateInstructionSkillGuideTest {
         assertFalse(built.contains("native-adapter --driver-file"), "桥接改为可选，不再在交付要求里强制");
         assertTrue(built.contains("技能渲染并配好音的成片就是交付物"));
         assertTrue(built.contains("技能自身的出图、试片与自检脚本照常可用"));
+        assertTrue(built.contains("多轨规则"), "外部技能同样携带真实多轨约束");
+        assertTrue(built.contains("不要求也不生成空轨"), "外部技能不得被要求制造空轨/假轨");
         assertFalse(built.contains("确保 src/index.tsx 里 registerRoot 注册了一个 Composition"));
         assertFalse(built.contains("源码里不再有起步骨架的占位标记 fengmotion:starter-placeholder"));
     }

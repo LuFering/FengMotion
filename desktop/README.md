@@ -44,7 +44,24 @@ npm run dist:linux     # 构建前端并打包 Linux AppImage
 
 产物位于 `desktop/release/`。真实创作还需要 DSH、模型、Node.js 及渲染环境；构建通过不等于跨机器安装或成片质量已验收。详见[桌面打包与更新](../frontend/docs/dev/桌面打包与更新.md)。
 
-当前轨道实现依赖 `resources/remotion/timeline.mjs`。更新已安装应用时，需要对齐前端、后端 JAR 与渲染脚本；`deploy-desktop.mjs --dist` 只部署前端，不会更新后端。每轮实际更新范围记入 [项目进度](../PROGRESS.md)。
+资源准备时核对 `resources/remotion/` 下的 `timeline.mjs`、`clip-path.mjs` 和 `sequence-window.mjs`。预览与渲染共用序列时长采集脚本。更新已安装应用时，需要对齐前端、后端 JAR 与渲染脚本；`deploy-desktop.mjs --dist` 只部署前端，不会更新后端。每轮实际更新范围记入 [项目进度](../PROGRESS.md)。
+
+## 引擎 CLI 的发现与启动（2026-12-25）
+
+从桌面图标启动时，应用拿到的 PATH 与终端不同（macOS GUI 会话通常只有系统目录，Linux 桌面会话往往不含 `~/.local/bin`、nvm，Windows 只继承注册表里的 PATH），后端因此可能找不到已安装的引擎。桌面壳在启动后端前调用 [electron/harness-cli.ts](electron/harness-cli.ts) 做一次纯文件探测，不运行任何命令：
+
+- **登记的引擎**：`dsh`、`codex`、`claude`、`opencode`、`agy`，分别对应后端的 `--fengmotion.harness.bin / codex-bin / claude-bin / opencode-bin / agy-bin`。
+- **查找顺序**：先看命令是否已在继承的 PATH 上；不在时依次查 `$XDG_BIN_HOME`、`~/.local/bin`、`~/.opencode/bin`、`~/.npm-global/bin`、Homebrew（`/opt/homebrew/bin`、`/home/linuxbrew/.linuxbrew/bin`）、`/usr/local/bin`、`/usr/bin`、`/opt/npm-global/bin`、mise / asdf 的 shims、nvm 各版本目录（新版本优先）；Windows 查 `%APPDATA%\npm`、`%USERPROFILE%\.opencode\bin` 与 `%USERPROFILE%\.local\bin`。
+- **优先只补 PATH**：把确实放有引擎命令的目录追加到后端 PATH 的末尾，不改变已有命令的解析顺序；命令已可解析时什么都不改。
+- **显式配置优先**：通过环境变量或 `SPRING_APPLICATION_JSON` 指定了某个引擎的可执行文件时，该引擎不做自动发现，桌面壳不传覆盖参数。变量名可用 `FENGMOTION_HARNESS_BIN`、`FENGMOTION_HARNESS_CODEX_BIN`、`FENGMOTION_HARNESS_CLAUDE_BIN`、`FENGMOTION_HARNESS_OPENCODE_BIN`、`FENGMOTION_HARNESS_AGY_BIN`，写入 `~/.config/FengMotion/env` 即可（见 [fengmotion-env.template](scripts/fengmotion-env.template)）。桌面端同时接受 Spring 规范写法（连字符直接去掉，如 `FENGMOTION_HARNESS_CODEXBIN`）；后端对下划线写法的识别为推断，依据是 Spring Boot 3.3.5 的 `SystemEnvironmentPropertyMapper` 含旧式名称转换，本轮未实际运行后端验证。
+- **例外**：Windows 上 npm 生成的 `.cmd` / `.bat` 包装脚本无法由后端按命令名启动，此时才传入 `--fengmotion.harness.<引擎>-bin=<完整路径>`；`.exe` 仍只补 PATH。
+- **Node 依赖**：`codex` 等命令是 `#!/usr/bin/env node` 脚本。PATH 上没有 `node` 时，在 Homebrew、volta、nvm、`%ProgramFiles%\nodejs`、`NVM_SYMLINK`、Volta 等位置查找并补入其目录；仍找不到则在壳日志里提醒。
+- **安全**：候选目录必须是绝对路径、真实目录，类 Unix 平台上须属于当前用户或 root 且不可被其他用户写入，否则跳过并记日志。路径中的空格按单个参数原样传递，不做引号拼接。某个引擎缺失只记录一条提醒，不影响其他引擎。
+- **日志**：定位结果与提醒以 `[harness]` 前缀输出到桌面壳的控制台。
+
+DSH 可用 FENGMOTION_DSH_PATCH 指定 SDK 可读的本机 overlay。需要改 provider 与默认模型时，用 SPRING_APPLICATION_JSON 设置 fengmotion.harness.provider 和 fengmotion.harness.model，确保与 overlay 一致。
+
+验证：`node --test desktop/scripts/harness-cli.test.mjs`（仓库根目录，10 项，覆盖 macOS / Linux / Windows 布局、显式配置优先、nvm、Node 依赖、不可信目录与带空格路径）与 `npm run build:shell` 均已通过（Linux）。本机只读探测已查验：终端 PATH 下不改动任何变量，仅含系统目录的 PATH 下五个引擎均能定位并补入两个目录。未执行：macOS / Windows 实机、从桌面图标启动应用的端到端验证、打包与安装。
 
 ## 目录
 
@@ -73,7 +90,7 @@ npm run dist:linux     # 构建前端并打包 Linux AppImage
 
 ## 原生产品影片构建依赖（2026-11-28）
 
-`prepare-backend-resources.mjs` 为 `resources/remotion/package.json` 显式写入以下直接依赖，版本逐包读取 `frontend/node_modules/<包名>/package.json`，不写前端声明中的范围版本：
+`prepare-backend-resources.mjs` 为 `resources/remotion/package.json` 显式写入以下直接依赖，现用包逐个读取 `frontend/node_modules/<包名>/package.json` 的精确版本。旧工程仍可能使用的 `@untitledui/icons` 已从前端移除，运行包单独沿用原锁文件的 `0.0.23`。
 
 - 构建入口：已有的 `esbuild`、`react`、`react-dom`，以及 `gsap`、`@tailwindcss/node`、`@tailwindcss/oxide`。
 - 真实产品组件 imports：`@untitledui/icons`、`class-variance-authority`、`cn`、`media-icons`、`radix-ui`。

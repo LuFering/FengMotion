@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { commentsInView, type TimelineReview } from '../../model/reviewCues'
+import { preferredClipForTrack } from './multitrackUpgrade'
 import { Button } from '@/shared/ui/button'
 import { formatTenths, formatTenthsRange } from '@/shared/lib/time'
 import type * as React from 'react'
@@ -82,8 +83,30 @@ export function TimelineRows(props: TimelineRowsProps) {
   const { groups, videoUrl, duration, hasMainFilm, isCollapsed, onToggleGroup, fps, pct, pickedId, pickedSrc, onClipActivate, onClipZoom, onGroupPick, matches, focusKey, changed, onJumpChange, playhead, hoverGuide, header, span, spanEnd, spanStart, trackStatus, unavailable, viewEnd, viewStart, currentTime = -1 } = props
   const { review, onSeek, laneWidth, onTrackAction } = props
   const comments = review && onSeek && !unavailable ? commentsInView(review.cues, viewStart, viewEnd) : []
+  // 沿用原来的名称和折叠控件，点击名称时按播放头选择真实片段。
+  function trackNameProps(track: SequenceTrack, collapsedGroup?: TrackGroup) {
+    const clip = preferredClipForTrack(track, currentTime)
+    if (!collapsedGroup && (unavailable || !clip)) return {}
+    const activate = () => {
+      if (collapsedGroup) onToggleGroup(collapsedGroup)
+      else if (clip) onClipActivate(clip, track)
+    }
+    return {
+      role: 'button', tabIndex: 0,
+      'aria-label': collapsedGroup ? `展开${collapsedGroup.label}（${collapsedGroup.tracks.length} 条轨道）` : `选中轨道「${track.name}」的片段`,
+      onClick: activate,
+      onKeyDown: (event: React.KeyboardEvent) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        event.stopPropagation()
+        activate()
+      },
+    }
+  }
   const [tip, setTip] = useState<Tip | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  // 实时轨道分批到达，补齐轨道时也要让选中的片段保持可见。
+  const rowCount = groups.reduce((count, group) => count + group.tracks.length, 0)
   // 搜索、画面点选或点分布条后，只滚动轨道列表，避开吸顶的标尺与片带。
   useEffect(() => {
     const host = scroller.current
@@ -96,7 +119,7 @@ export function TimelineRows(props: TimelineRowsProps) {
     const rect = clip.getBoundingClientRect()
     if (rect.top < top) host.scrollTop -= top - rect.top
     else if (rect.bottom > bottom) host.scrollTop += rect.bottom - bottom
-  }, [pickedId])
+  }, [pickedId, rowCount])
   /* 轨上有「在播」片段（与片段 data-live 同口径：贯穿全片的底板 / 配乐不算） */
   const trackLive = (track: SequenceTrack) => !track.hidden && track.clips.some(c => !c.hidden && c.duration < duration * 0.9 && currentTime >= c.start && currentTime < c.start + c.duration)
   const tipTimer = useRef(0)
@@ -317,7 +340,7 @@ export function TimelineRows(props: TimelineRowsProps) {
                     <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
                   </span>
                   <span className="wb-tl-head-text">
-                    <span className="wb-tl-group-name">{firstTitle}</span>
+                    <span className="wb-tl-group-name" {...trackNameProps(firstTrack, collapsed && !single ? group : undefined)}>{firstTitle}</span>
                     {!single && collapsed
                       ? <CountBadge count={group.count} title={`${group.tracks.length} 轨 · ${group.count} 段`} />
                       : <CountBadge count={firstTrack.clips.length} title={`${firstTrack.clips.length} 段`} />}
@@ -360,7 +383,7 @@ export function TimelineRows(props: TimelineRowsProps) {
                       <UiIcon icon={CATEGORY_ICON[group.category]} size="sm" />
                     </span>
                     <span className="wb-tl-head-text">
-                      <span className="wb-tl-lane-name">{cleanTrackName(track.name, group.label)}</span>
+                      <span className="wb-tl-lane-name" {...trackNameProps(track)}>{cleanTrackName(track.name, group.label)}</span>
                       <CountBadge count={track.clips.length} title={`${track.clips.length} 段`} />
                     </span>
                     <TrackControls track={track} title={cleanTrackName(track.name, group.label)} audio={group.category === 'audio'}
@@ -383,8 +406,12 @@ export function TimelineRows(props: TimelineRowsProps) {
 }
 
 /**
- * 轨头控制：显示 / 隐藏（所有轨）、静音（仅音频轨）。点了不直接改工程，
- * 由 onTrackAction 生成一条确认请求交给 AI；状态只读工程声明的 hidden / muted。
+ * 轨头控制：显示 / 隐藏（所有轨）、静音（仅音频轨）。
+ *
+ * 后端没有确定性的轨道开关（ProjectTrackController 只读）：点了不直接改工程，
+ * 而是生成一条待确认的请求，确认后交给 AI 改源码。提示与无障碍标签都写明「请求 AI」，
+ * 不让人以为是即时的音频或显隐开关；状态只读工程声明的 hidden / muted。
+ * 单片段与多片段轨道都可发起（多片段按整轨提交）。
  * 锁定的轨道按钮禁用并说明原因。没有 onTrackAction（轨道未核对）时退回成纯状态标记。
  * 按钮列固定两格宽、靠右：眼睛永远在最右一格，静音在它左边，各行眼睛上下对齐。
  */
@@ -399,7 +426,8 @@ export function TrackControls({ track, title, audio, disabled, onTrackAction }: 
   const flag = (icon: typeof SemIcons.eyeOff, label: string) => (
     <span className="wb-tl-track-flag" role="img" aria-label={label} title={label}><UiIcon icon={icon} size="xs" /></span>
   )
-  if (!onTrackAction) {
+  // 轨道未核对时没有可提交的来源，只显示工程声明的状态。
+  if (!onTrackAction || !track.clips.length) {
     return (
       <span className="wb-tl-track-ctls" data-static>
         {locked && flag(SemIcons.lock, '已锁定')}
@@ -409,8 +437,9 @@ export function TrackControls({ track, title, audio, disabled, onTrackAction }: 
     )
   }
   const lockNote = '轨道已锁定，不能切换'
-  const visLabel = track.hidden ? `显示轨道「${title}」` : `隐藏轨道「${title}」`
-  const muteLabel = track.muted ? `取消静音「${title}」` : `静音轨道「${title}」`
+  const viaAi = '确认后交给 AI 修改工程源码，不是即时开关'
+  const visLabel = track.hidden ? `请求 AI 显示轨道「${title}」` : `请求 AI 隐藏轨道「${title}」`
+  const muteLabel = track.muted ? `请求 AI 取消静音「${title}」` : `请求 AI 静音「${title}」`
   const button = (kind: 'toggle-muted' | 'toggle-visibility', on: boolean, label: string, icon: typeof SemIcons.eye, tip: string) => (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -422,15 +451,15 @@ export function TrackControls({ track, title, audio, disabled, onTrackAction }: 
           <UiIcon icon={icon} size="xs" />
         </button>
       </TooltipTrigger>
-      <TooltipContent>{locked ? lockNote : tip}</TooltipContent>
+      <TooltipContent>{locked ? lockNote : `${tip}（${viaAi}）`}</TooltipContent>
     </Tooltip>
   )
   return (
     <span className="wb-tl-track-ctls" role="group" aria-label={`${title}轨道控制`} data-locked={locked || undefined}>
       {audio && button('toggle-muted', !!track.muted, muteLabel, track.muted ? SemIcons.mute : SemIcons.volume,
-        track.muted ? '取消静音（交给 AI 确认后生效）' : '静音这条轨（交给 AI 确认后生效）')}
+        track.muted ? '请求 AI 取消这条轨的静音' : '请求 AI 静音这条轨')}
       {button('toggle-visibility', !!track.hidden, visLabel, track.hidden ? SemIcons.eyeOff : SemIcons.eye,
-        track.hidden ? '显示这条轨（交给 AI 确认后生效）' : '隐藏这条轨（交给 AI 确认后生效）')}
+        track.hidden ? '请求 AI 显示这条轨' : '请求 AI 隐藏这条轨')}
     </span>
   )
 }

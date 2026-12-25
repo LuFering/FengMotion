@@ -1,3 +1,5 @@
+import type { Replacement } from '../../model/annotationItems'
+import { prepareTimelineNotes } from '../../model/timelineNotes'
 import type * as React from 'react'
 import { useMemo, useRef, useEffect, useEffectEvent } from 'react'
 import type { AgentReference, TaskRequest, PreviewSource, ModificationConstraints } from '@/api/studioApi'
@@ -12,15 +14,23 @@ import type { WorkbenchProps } from '@/features/workbench/Workbench'
 import type { SideTab } from '@/features/workbench/model/workbenchConsole'
 import {
   buildClipTargetId,
+  clipTargetLabel,
   extractSavedClipIdentity,
   reconstructClipTargetReference,
   targetStillApplies,
   validateClipTargetInManifest,
   type ClipManifestLike,
+  type LiveClipTimeline,
+  liveVisualId,
 } from '@/features/workbench/services/workbenchTargetEvaluator'
+
+function seekMedia(media: HTMLVideoElement, seconds: number) {
+  media.currentTime = seconds
+}
 
 /** 从时间线选定轨道片段时附带的片段身份（#08）。 */
 export interface ClipTargetSelection {
+  live?: boolean
   clipId: string
   trackId: string
   trackName?: string
@@ -49,6 +59,26 @@ export function planDraftTargetRestore(args: {
   sourceHash?: string | null
 }): DraftTargetRestorePlan {
   const { snapshot, projectId, viewedPreview, previewSource, previewDuration, timelineManifest, manifestStatus, sourceHash } = args
+  if (snapshot?.timelineNotes?.entries.at(-1)?.capture?.source === 'live') {
+    const entry = snapshot.timelineNotes.entries.at(-1)!
+    return entry.source?.projectId === projectId && entry.source.visualId === liveVisualId(projectId)
+      ? { kind: 'restore', reference: entry as AgentReference, rangeSpan: null }
+      : { kind: 'invalidate', reason: '实时画面不属于当前项目，请重新选择。' }
+  }
+  if (snapshot?.liveRangeHash) {
+    const ref = snapshot.references?.find(r => r.role === 'target' && r.kind === 'preview') as AgentReference | undefined
+    return ref?.kind === 'preview' && ref.source.projectId === projectId && ref.source.visualId === liveVisualId(projectId)
+      ? { kind: 'restore', reference: ref, rangeSpan: snapshot.rangeSpan ?? null }
+      : { kind: 'invalidate', reason: '实时选区不属于当前项目，请重新选择。' }
+  }
+  if (snapshot?.annotation?.source) return { kind: 'noop' } // 源码批注在发送时独立校验，无需成片身份。
+  // 工作稿没有 MP4 身份，挂载时先还原引用。每次提交再按当前运行轨道、指纹和工作稿版本复核。
+  if (snapshot && extractSavedClipIdentity(snapshot)?.visualId === liveVisualId(projectId)) {
+    const reference = reconstructClipTargetReference(snapshot)
+    return reference?.kind === 'preview' && reference.source.projectId === projectId
+      ? { kind: 'restore', reference, rangeSpan: snapshot.rangeSpan ?? null }
+      : { kind: 'invalidate', reason: '工作稿片段不属于当前项目，请重新选择。' }
+  }
   if (!snapshot || !viewedPreview) return { kind: 'noop' }
   const pinnedRef = snapshot.references?.find((r) => r.role === 'target' && r.kind === 'preview') as { source?: { projectId?: string; visualId?: string } } | undefined
   if (!pinnedRef && snapshot.scope === 'project') return { kind: 'noop' }
@@ -100,6 +130,7 @@ export function planDraftTargetRestore(args: {
 }
 
 export interface UseTimeRangeTargetArgs {
+  liveTimeline?: LiveClipTimeline | null
   previewMediaRef: React.RefObject<HTMLVideoElement | HTMLImageElement | null>
   previewTime: number
   previewDuration?: number
@@ -136,7 +167,7 @@ export interface UseTimeRangeTargetArgs {
  * 修改目标与时间段选择：给出默认目标（当前画面或整片）与作用域；圈选时间段时跳到起点、截取画面并固化进草稿，
  * 可清除，重进时从草稿恢复。另含把内容单元设为修改范围、打开任务记录。
  */
-export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, previewDuration = 0, project, projectId, projectVersion, range, references, referencesEdited: referencesEditedRef, onTargetEpochBump, timelineManifest, manifestStatus, sourceHash, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview }: UseTimeRangeTargetArgs) {
+export function useTimeRangeTarget({ liveTimeline, setNotice, previewMediaRef, previewTime, previewDuration = 0, project, projectId, projectVersion, range, references, referencesEdited: referencesEditedRef, onTargetEpochBump, timelineManifest, manifestStatus, sourceHash, sessionDraft, setConstraints, setEditMode, setLoopSpan, setPreviewTime, setReferences, setRegionMode, setScope, setSideTab, setTaskReturnTab, sideTab, stageLead, viewedPreview }: UseTimeRangeTargetArgs) {
   const currentProjectRef = useMemo<AgentReference>(() => ({
     id: `project:${projectId}`, role: 'target', kind: 'project', projectId,
     label: `整片 · ${project.name}`,
@@ -184,17 +215,26 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
     span: TimeSpan
   } | null>(null)
 
-  const selectTimeRange = (span: TimeSpan, clip?: ClipTargetSelection) => {
+  const selectTimeRange = (span: TimeSpan, clip?: ClipTargetSelection, note?: { liveHash?: string; text: string; append?: boolean; reselect?: (text: string, target: Replacement) => void }) => {
     /* R5 F3-2：原先没有可用预览时静默返回，界面上的选区与实际提交的目标就此分叉。
        时间段目标本身不依赖截帧（截帧只是附图，稍后异步补上），但必须知道是**哪条视频**的时间段；
        连视频身份都没有时明确报错并撤掉选区，不留一个不会被提交的选区。 */
-    if (!viewedPreview) {
+    const liveHash = clip?.live ? clip.sourceHash : note?.liveHash
+    const live = liveHash ? liveTimeline : null
+    if ((clip?.live || liveHash) && (!live || live.sourceHash !== liveHash || span.end > live.duration + 1e-6)) {
+      setNotice('工作稿正在更新，请等待实时预览就绪后重新选择片段或选区。')
+      return false
+    }
+    const source: PreviewSource | null = live
+      ? { projectId, visualId: liveVisualId(projectId), revision: live.version, file: '', media: 'video' }
+      : viewedPreview ? previewSource(viewedPreview) : null
+    if (!source) {
       range.reset()
       setNotice('当前没有可用的视频画面，时间段无法作为修改目标；请等画面加载后重新拖选。')
-      return
+      return false
     }
     if (referencesEditedRef) referencesEditedRef.current = true
-    const media = previewMediaRef.current
+    const media = live || note?.append ? null : previewMediaRef.current
 
     // 辅助函数：从当前已渲染的视频/图片节点提取合规 JPEG 图像
     const captureJpegFromMedia = (el: HTMLVideoElement | HTMLImageElement): string | null => {
@@ -216,19 +256,18 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
       return null
     }
 
-    range.setSpan(span)
-    setRegionMode(false)
-    const targetVersion = viewedPreview.revision ?? stageLead?.revision ?? null
+    const targetVersion = source.revision ?? stageLead?.revision ?? null
+    const tierLabel = live ? '工作稿' : viewedPreview?.tierLabel
     const targetLabel = clip?.label
       ?? (clip
-        ? `${viewedPreview.tierLabel} · ${clip.trackName ?? clip.trackId} · ${clip.clipName ?? clip.clipId} · ${formatTenthsRange(span.start, span.end)}`
-        : `${viewedPreview.tierLabel} · ${formatTenthsRange(span.start, span.end)}`)
+        ? `${tierLabel} · ${clipTargetLabel(clip.trackName ?? clip.trackId, clip.clipName ?? clip.clipId)} · ${formatTenthsRange(span.start, span.end)}`
+        : `${tierLabel} · ${formatTenthsRange(span.start, span.end)}`)
     const targetId = clip
-      ? buildClipTargetId(viewedPreview.id, clip.trackId, clip.clipId)
-      : `preview:${viewedPreview.id}:${span.start}:${span.end}`
+      ? buildClipTargetId(source.visualId, clip.trackId, clip.clipId)
+      : `preview:${source.visualId}:${span.start}:${span.end}`
     const targetRef: AgentReference = {
       id: targetId,
-      role: 'target', kind: 'preview', source: previewSource(viewedPreview),
+      role: 'target', kind: 'preview', source,
       timeSeconds: span.start, endTimeSeconds: span.end,
       label: targetLabel,
     }
@@ -241,12 +280,20 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
             clipLabel: targetLabel,
             ...(clip.trackName ? { trackName: clip.trackName } : {}),
             ...(clip.clipName ? { clipName: clip.clipName } : {}),
-            visualId: viewedPreview.id,
+            visualId: source.visualId,
             version: targetVersion,
             sourceHash: clip.sourceHash ?? sourceHash ?? timelineManifest?.sourceHash ?? null,
           },
         }
       : targetRef
+    const hash = live?.sourceHash ?? clip?.sourceHash ?? sourceHash ?? timelineManifest?.sourceHash
+    if (note?.reselect) {
+      note.reselect(note.text, { entry: persistedTargetRef, version: targetVersion, sourceHash: hash })
+      return { reselected: true }
+    }
+    const notes = note && prepareTimelineNotes(sessionDraft.draft, persistedTargetRef, targetVersion, hash, note.text, note.append)
+    range.setSpan(span)
+    setRegionMode(false)
     setTargetReference(targetRef)
 
     // 清理并作废之前的未决 seek 回调
@@ -271,7 +318,7 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
       media.pause()
       const onSeeked = () => {
         // 1. 核对 token 确保是最新的 seek 操作
-        if (activeSeekRef.current?.token !== token) return
+        if (activeSeekRef.current?.token !== token || Math.abs(media.currentTime - span.start) >= 0.05) return
         const frame = captureJpegFromMedia(media)
         if (frame) {
           sessionDraft.updateDraft((prev) => {
@@ -299,20 +346,24 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
         token,
         cleanup: () => media.removeEventListener('seeked', onSeeked),
         targetId: targetRef.id,
-        visualId: viewedPreview.id,
+        visualId: source.visualId,
         span,
       }
-      media.currentTime = span.start
+      seekMedia(media, span.start)
       setPreviewTime(span.start)
     }
 
     // 固化目标快照：基准版本锁定为当前选定时的版本，不随后续预览切换自动偷换
     sessionDraft.updateDraft({
+      ...(note ? { intentAction: 'modify', continuationScopeMode: null } : {}),
       targetSnapshot: {
+        ...(notes ? { timelineNotes: notes.snapshot } : {}),
+        ...(note?.append ? { noteImages: sessionDraft.draft.targetSnapshot?.noteImages } : {}),
+        ...(!clip && live ? { liveRangeHash: live.sourceHash } : {}),
         version: targetVersion,
         /* 来源与「是否已确认」必须与版本号一起固化：
            之后用户切换预览，也不能用新预览的来源去解释这个旧数字。 */
-        versionSeries: viewedPreview ? versionSeriesOf(viewedPreview) : null,
+        versionSeries: live ? null : versionSeriesOf(viewedPreview),
         versionConfirmed: projectVersion.authoritative,
         scope: 'selection',
         rangeSpan: { start: span.start, end: span.end },
@@ -324,11 +375,12 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
         /* 意图继承顺序：旧快照的意图 → 用户刚在无目标状态下选的草稿级意图 → 默认修改。
            少了中间这一层，「先选『关于此提问』再圈时间段/框选画面」会被改回修改，
            用户的提问就变成了真实改工程。 */
-        intentAction: sessionDraft.draft.targetSnapshot?.intentAction
+        intentAction: note ? 'modify' : sessionDraft.draft.targetSnapshot?.intentAction
           ?? sessionDraft.draft.intentAction
           ?? 'modify',
       },
     })
+    return notes?.text ?? true
   }
 
   const clearTimeRange = () => {
@@ -367,6 +419,11 @@ export function useTimeRangeTarget({ setNotice, previewMediaRef, previewTime, pr
       /* 从草稿恢复时把这条目标放回引用列表（含重建的 clip: 引用），提交评估器才认得出它 */
       const ref = plan.reference
       if (ref) setReferences((old) => (old.some((r) => r.id === ref.id) ? old : [ref, ...old.filter((r) => r.role !== 'target')]))
+      return
+    }
+    // 保留失效片段快照，阻止下一次发送静默扩大到整片。用户可重选或明确移除引用。
+    if (sessionDraft.draft.targetSnapshot?.annotation || sessionDraft.draft.targetSnapshot?.rangeSpan || extractSavedClipIdentity(sessionDraft.draft.targetSnapshot)) {
+      setNotice(plan.reason)
       return
     }
     onTargetEpochBump?.()

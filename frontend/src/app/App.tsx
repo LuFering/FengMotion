@@ -18,6 +18,7 @@ import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hook
 import { mergePendingDelivery, DRAFT_ATTACHMENT_LIMIT } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
 import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
+import type { BotLaunch } from '@/features/bots/model/types'
 import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { LoadingState } from '@/shared/components/fm/LoadingState'
@@ -25,6 +26,7 @@ import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { RenderDelivery } from '@/features/creation/RenderDelivery'
 import { isTrustedNavMessage } from './navigationMessage'
+import { GlobalTooltipBridge } from './GlobalTooltipBridge'
 import { TooltipProvider } from '@/shared/ui/tooltip'
 import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProvider'
 import { useNavigationGuard } from '@/shared/navigation/navigationGuardContext'
@@ -174,7 +176,18 @@ function AppContent() {
       .sort((a, b) => b.updatedAt - a.updatedAt)
     return projectSessions[0]?.id ?? null
   }, [threads.activeId, threads.sessions])
-  const activeWorkbenchSessionId = useMemo(() => sessionForProject(openProject), [sessionForProject, openProject])
+  const [botReturnSession, setBotReturnSession] = useState<{ projectId: string; sessionId: string | null } | null>(null)
+  /* 离开工作台时自动释放 Bot 返回钉住态，避免日后从首页/工作流/后退回到同项目时被旧钉住会话劫持。 */
+  if (view !== 'production' && botReturnSession) setBotReturnSession(null)
+  /* 从 Bot「返回工作台」时钉住离开前的会话。会话已被删除、或不属于当前项目时不再钉住，
+     按项目常规规则重新选会话，免得工作台一直停在一个不存在的会话上。 */
+  const pinnedBotReturn = botReturnSession && botReturnSession.projectId === openProject
+    && (botReturnSession.sessionId === null
+      || threads.sessions.some((session) => session.id === botReturnSession.sessionId && session.projectId === openProject))
+    ? botReturnSession
+    : null
+  const activeWorkbenchSessionId = useMemo(() => (pinnedBotReturn ? pinnedBotReturn.sessionId : sessionForProject(openProject)),
+    [pinnedBotReturn, sessionForProject, openProject])
 
   /* 当前项目跟着打开的对话走。
      启动时会恢复上次打开的对话，但当前项目（openProject）只认地址栏，于是对话内容显示出来了，
@@ -213,6 +226,7 @@ function AppContent() {
   }
   const handleSelectWorkbenchSession = useCallback((sessionId: string) => {
     threads.setActiveId(sessionId)
+    setBotReturnSession(null)
     /* 只把属于当前项目的会话记成该项目的工作台会话：
        只点了项目头（换了 openProject）而激活会话还停在别的项目时，不能把它写进新项目的记忆 */
     const owner = threads.sessions.find((x) => x.id === sessionId)?.projectId
@@ -225,6 +239,7 @@ function AppContent() {
     setView('conversation')
   }, [activeWorkbenchSessionId, threads])
   // 复刻页（项目指挥中心）通过 postMessage 请求跨页导航
+  const setNavActiveSession = threads.setActiveId
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       // 仅接收当前窗口自身或严格同源（排除 'null' 沙箱源）发来的导航请求，防止外部/沙箱页面触发视图切换
@@ -233,17 +248,28 @@ function AppContent() {
       if (!d) return
       if (d.type !== 'fm-nav' || !d.id) return
       navigation.request(() => {
+        setBotReturnSession(null)
         if (d.id === '__list') { openList(); return }
         if (d.id === '__home') { setView('home'); return }
         if (d.projectId) setOpenProject(d.projectId)
         const nextView = (d.id === 'conversation' || d.id === 'chat') && d.projectId ? 'production' : d.id
+        if (nextView === 'production' && d.projectId) {
+          setNavActiveSession(sessionForProject(d.projectId))
+        }
         setView(nextView as Parameters<typeof setView>[0])
       })
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
-  }, [navigation, openList])
+  }, [navigation, openList, sessionForProject, setNavActiveSession])
   const [homeTransfer, setHomeTransfer] = useState<WorkbenchHomeTransfer | null>(null)
+  // 离开工作台时清掉未消费的首页交接，防止跨视图残留后回到工作台误自动发送。
+  if (view !== 'production' && homeTransfer) setHomeTransfer(null)
+  const [botLaunch, setBotLaunch] = useState<BotLaunch>()
+  // 仅工作台内明确选择的那一次使用目标，日后从导航打开仍按 Bot 自己的偏好恢复。
+  if (view !== 'bots' && botLaunch) setBotLaunch(undefined)
+  const [workflowLaunch, setWorkflowLaunch] = useState<{ projectId: string; workflowId?: string } | null>(null)
+  if (view !== 'methods' && workflowLaunch) setWorkflowLaunch(null)
   const homeStarting = useRef(false)
   const homePreparedProject = useRef<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -299,6 +325,7 @@ function AppContent() {
     })
   }
   const openCreation = (id: string) => navigation.request(() => {
+    setBotReturnSession(null)
     if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
     setOpenProject(id)
     threads.setActiveId(sessionForProject(id))
@@ -329,6 +356,7 @@ function AppContent() {
           return now.view !== origin.view || now.openProject !== origin.openProject
         },
         navigate: ({ projectId, sessionId }) => {
+          setBotReturnSession(null)
           setSessionDraft(projectId, sessionId, { intentAction: 'modify' })
           setOpenProject(projectId)
           threads.setActiveId(sessionId)
@@ -428,6 +456,9 @@ function AppContent() {
     onReturn: () => navigation.request(() => {
       if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
       setOpenProject(returnLocation.project)
+      if (view === 'bots' && returnLocation.view === 'production' && returnLocation.project) {
+        setBotReturnSession({ projectId: returnLocation.project, sessionId: returnLocation.session })
+      } else setBotReturnSession(null)
       if (returnLocation.session) threads.setActiveId(returnLocation.session)
       const nextView = returnLocation.view === 'conversation' && returnLocation.project ? 'production' : returnLocation.view
       setView(nextView as View)
@@ -508,6 +539,7 @@ function AppContent() {
       const here = lastLocation.current
       if (navigation.hasUnsaved() && here) window.history.pushState(window.history.state, '', urlFor(here))
       navigation.request(() => {
+        setBotReturnSession(null)
         lastLocation.current = target
         window.history.replaceState(window.history.state, '', urlFor(target))
         if (target.project) setOpenProject(target.project)
@@ -697,14 +729,18 @@ function AppContent() {
                   if (result.error || !result.session) throw new Error(result.error || '对话尚未准备好，请重试。')
                   sessionId = result.session.id
                 }
-                // 首页选的引擎、模型与技能交给新会话：避免用户在首页切了引擎进工作台却被静默忽略
-                if (payload.harness?.id) {
-                  setHarnessSelection({ harness: payload.harness.id, model: payload.harness.model })
-                }
+                // 首页选的引擎、模型、推理强度与技能交给新会话：避免用户在首页切了引擎进工作台却被静默忽略
+                const engine = payload.harness?.id ? {
+                  harness: payload.harness.id,
+                  model: payload.harness.model || undefined,
+                  reasoningEffort: payload.harness.reasoningEffort,
+                } : undefined
+                if (engine) setHarnessSelection(engine)
                 moveSkillChoice(HOME_KEY, sessionId)
                 // Hand the draft over; Workbench RightPanel auto-sends it once when ready.
+                setBotReturnSession(null)
                 setSessionDraft(projectId, sessionId, { text: payload.draft, intentAction: payload.intent === 'create' ? 'modify' : 'query' })
-                setHomeTransfer({ projectId, sessionId, draft: payload.draft, files: payload.attachments, intent: payload.intent })
+                setHomeTransfer({ projectId, sessionId, draft: payload.draft, files: payload.attachments, intent: payload.intent, engine })
                 setOpenProject(projectId)
                 threads.setActiveId(sessionId)
                 rememberWorkbenchSession(projectId, sessionId)
@@ -754,7 +790,17 @@ function AppContent() {
             <Workbench key={openProject!} chat={chat} tasks={tasks}
                        threads={threads}
                        sessionId={activeWorkbenchSessionId}
+                       sessionPinned={pinnedBotReturn !== null}
                        onSelectSession={handleSelectWorkbenchSession}
+                       onOpenBots={(target) => navigation.request(() => {
+                         if (locationRef.current.view !== 'production' || target.projectId !== locationRef.current.openProject) return
+                         setBotLaunch(target)
+                         setView('bots')
+                       })}
+                       onOpenWorkflow={(target: { projectId: string; workflowId?: string }) => {
+                         setWorkflowLaunch(target)
+                         setView('methods')
+                       }}
                        homeTransfer={homeTransfer}
                        onHomeTransferConsumed={() => setHomeTransfer(null)}
                        onNavigate={(next) => {
@@ -765,8 +811,10 @@ function AppContent() {
                        }}
                        projectId={openProject!}
                        projects={projects.list}
+                       onUpdatePictureSpec={projects.updatePictureSpec}
+                       onOpenSettings={openSettings}
                        onBack={openList}
-                       onSwitchProject={(id) => setOpenProject(id)} />
+                       onSwitchProject={openCreation} />
             </Suspense>
           </div>
         )}
@@ -833,11 +881,15 @@ function AppContent() {
               )}
               {view === 'methods' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作流" />}>
-                  <Workflow onOpenProject={(id) => {
+                  <Workflow launch={workflowLaunch}
+                            onLaunchConsumed={() => setWorkflowLaunch(null)}
+                            onOpenProject={(id) => {
+                    setBotReturnSession(null)
                     setOpenProject(id)
                     threads.setActiveId(sessionForProject(id))
                     setView('production')
                   }} onOpenWorkbench={(id) => {
+                    setBotReturnSession(null)
                     setOpenProject(id)
                     threads.setActiveId(sessionForProject(id))
                     setView('production')
@@ -845,8 +897,27 @@ function AppContent() {
                 </Suspense>
               )}
               {view === 'bots' && (
-                <Suspense fallback={null}>
-                  <Bots />
+                <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
+                  <Bots projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
+                        launch={botLaunch}
+                        workbench={returnLocation?.view === 'production' && returnLocation.project && returnToCreation
+                          ? { projectId: returnLocation.project, onReturn: returnToCreation.onReturn } : undefined}
+                        onRetryProjects={() => void projects.refresh()} onHome={() => go('home')}
+                        onOpenSettings={openSettings}
+                        onSessionCreated={(projectId) => { void refreshSessionsForProjects([projectId], { force: true }) }}
+                        onOpenRun={(projectId, sessionId) => {
+                          /* 打开某个 Bot 运行记录对应的工作台会话：以它为准，不再沿用此前「返回工作台」钉住的会话 */
+                          setBotReturnSession(null)
+                          rememberWorkbenchSession(projectId, sessionId)
+                          void refreshSessionsForProjects([projectId], { force: true }).finally(() => {
+                            navigation.request(() => {
+                              if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+                              setOpenProject(projectId)
+                              threads.setActiveId(sessionId)
+                              setView('production')
+                            })
+                          })
+                        }} />
                 </Suspense>
               )}
             </div>
@@ -868,6 +939,7 @@ function AppContent() {
         {/* 新建项目不再走弹窗：左栏「新建项目」直接建出来并就地改名
             （dsh workspace.create 的语义 —— 只接管，不问片型/时长）。 */}
       </AppShell>
+      <GlobalTooltipBridge />
     </TooltipProvider>
   )
 }

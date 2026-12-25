@@ -3,7 +3,7 @@ import { errorMessage } from '@/shared/lib/errorMessage'
  * 技能步骤画布（sourceSkillId + 已固定 sourceIntegrationRevision 的工作流走这里）。
  *
  * 视觉与交互语言与通用工作流编辑器保持统一（顶栏面包屑、项目状态胶囊、点阵画布、
- * 底部工具栏、右侧按需抽屉），同时严守来源技能步骤的顺序与确认语义：
+ * 底部工具栏、右侧按需抽屉），同时严守来源技能步骤的顺序与执行语义：
  * - 卡片从固定接入说明 `spec.steps` 投影，不合并成四节点；
  * - 拖动只改位置（保存进 `sourceStepPositions`），不触发任何制作；
  * - 连线只表示原顺序，不可增删、不可改顺序；
@@ -165,7 +165,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const canvasRef = useRef<HTMLDivElement>(null)
   const framed = useRef(false)
   const [affirmRerun, setAffirmRerun] = useState(false)
-  const [revising, setRevising] = useState(false)
   const [skipOpen, setSkipOpen] = useState(false)
   const [skipReason, setSkipReason] = useState('')
   const [panelOpen, setPanelOpen] = useState(false)
@@ -287,7 +286,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     setPanelOpen(true)
     setInspectorTab('results')
     setAffirmRerun(false)
-    setRevising(false)
     setSkipOpen(false)
     setSkipReason('')
   }, [])
@@ -372,7 +370,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const selected = view.steps.find((step) => step.id === selectedStepId) ?? null
   const brief = briefInstruction(selected?.instruction ?? '')
   const action = selected ? sourceStepAction(selected, view) : null
-  const checkpointCount = useMemo(() => view.steps.filter((s) => s.checkpoint).length, [view.steps])
   const skillInputs = useMemo(() => integration?.spec?.inputs ?? [], [integration])
   const hasFileInput = useMemo(() => skillInputs.some((item) => item.kind === 'file'), [skillInputs])
   const optionalStep = !!selected && selected.index > 0 && selected.index < view.steps.length - 1 && isOptionalSourceStep(selected)
@@ -384,7 +381,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     || action.kind === 'continue'
     || action.kind === 'retry'
     || action.kind === 'rerun'
-    || (action.kind === 'confirm' && revising)
   )
   const allCompleted = steps.length > 0 && view.completedCount === steps.length
   const renderBlockedReason = allCompleted && !view.canRender && view.runningStepId === null ? view.renderReadyReason : null
@@ -541,7 +537,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
       case 'start': return <Button size="sm" disabled={submitDisabled} title={submitTitle} onClick={() => void api.act('start', selected.id, draft, references)}>开始这一步</Button>
       case 'continue': return <Button size="sm" disabled={submitDisabled} title={submitTitle} onClick={() => void api.act('continue', selected.id, draft, references)}>继续这一步</Button>
       case 'retry': return <Button size="sm" disabled={submitDisabled} title={submitTitle} onClick={() => void api.act('retry', selected.id, draft, references)}>{selected.status === 'cancelled' ? '重新开始这一步' : '重试这一步'}</Button>
-      case 'confirm': return <Button size="sm" disabled={!!buildRefusal} title={buildRefusal || undefined} onClick={() => void api.act('confirm', selected.id)}>{selected.index === view.steps.length - 1 ? '确认这一步' : '确认并继续'}</Button>
       case 'rerun': return (
         <span className="ssw-rerun">
           {action.invalidatesFollowing > 0 && !affirmRerun
@@ -625,7 +620,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
         {!view.runningStepId && !view.canRender && (
           <Button size="sm" className="ssw-primary" disabled={!steps.length} onClick={focusCurrent}>
             <UiIcon icon={SemIcons.play} size="sm" />
-            {view.steps.some((step) => step.status === 'awaiting_confirmation') ? '查看待确认' : view.completedCount ? '继续流程' : '开始制作'}
+            {view.completedCount ? '继续流程' : '开始制作'}
           </Button>
         )}
         {view.runningStepId && (
@@ -686,7 +681,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
             <span className="ssw-cap-num">{!integration || !view.connected
               ? sourceError || view.error ? '进度未更新' : api.loading || !integration ? '正在读取…' : '未开始'
               : <>{view.completedCount}/{steps.length} 已完成</>}</span>
-            {checkpointCount > 0 && <span className="ssw-cap-cp">含 {checkpointCount} 个确认点</span>}
             {steps.length > 0 && (
               <span className="ssw-cap-bar" aria-hidden="true">
                 <i style={{ width: `${progressPct}%` }} data-done={progressPct === 100 || undefined} />
@@ -737,7 +731,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                       >
                         <span>{String(step.index + 1).padStart(2, '0')}</span>
                         <span>{sourceStepTitle(step.title)}</span>
-                        {step.checkpoint && <em className="ssw-dir-cp" title="确认点">确认</em>}
                         <i title={stepViewStatus(step.status).label} className="fm-dot" data-s={stepViewStatus(step.status).s} />
                       </Button>
                     ))}
@@ -783,7 +776,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                     {stepViewStatus(selected.status).s !== 'idle' && <i className="fm-dot" data-s={stepViewStatus(selected.status).s} aria-hidden="true" />}
                     {selected.skippedReason && selected.status === 'completed' ? '已跳过' : stepViewStatus(selected.status).label}
                   </span>
-                  {selected.checkpoint && <span className="ssw-panel-cp">完成后需人工确认</span>}
                   {optionalStep && !selected.skippedReason && <span className="ssw-panel-opt">条件可选步骤</span>}
                 </div>
               </header>
@@ -869,9 +861,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                 </TabsContent>
                 <TabsContent value="requirements" className="ssw-tabcontent">
                   <p className="ssw-instruction">{brief.brief || '按原技能要求完成本步骤。'}</p>
-                  {selected.checkpoint && (
-                    <p className="ssw-checkpoint-note"><UiIcon icon={SemIcons.check} size="sm" />成果完成后会停在这一步，经你确认再推进下一步。</p>
-                  )}
                   {skillInputs.length > 0 && (
                     <section className="ssw-inputs">
                       <h3>全流程输入清单</h3>
@@ -911,15 +900,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                   <label className="ssw-draft">
                     <span>{action.kind === 'start' && selected.index === 0 ? '你的想法 / 需求说明' : action.kind === 'continue' ? '补充回答或修改说明' : '补充要求（选填）'}</span>
                     <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder={action.kind === 'start' && selected.index === 0 ? '用一句话说明主题、风格，或粘贴产品仓库/参考资料说明…' : action.kind === 'continue' ? '逐项回复上方 AI 的问题，或说明你要补充的方向…' : '留空按这一步的要求继续'} />
-                  </label>
-                )}
-                {action?.kind === 'confirm' && !revising && (
-                  <p className="ssw-hint">确认后按原顺序继续{selected.index === view.steps.length - 1 ? '收尾' : '下一步'}；不满意可直接提出修改。</p>
-                )}
-                {action?.kind === 'confirm' && revising && (
-                  <label className="ssw-draft">
-                    <span>对这一步的意见（必填）：说清要改成什么</span>
-                    <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder="例如：第 3 个镜头换成长焦，整体再慢一点" autoFocus />
                   </label>
                 )}
                 {canUploadInAction && (
@@ -984,7 +964,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                   <p className="ssw-hint" data-warn>重做这一步会让后面已经做过的步骤失效，需要按顺序重来。</p>
                 )}
                 {action?.kind === 'rerun' && selected.index < view.steps.length - 1 && action.invalidatesFollowing === 0 && (
-                  <p className="ssw-hint" data-warn>重做已完成的一步后，后面的步骤会重新等待确认。</p>
+                  <p className="ssw-hint" data-warn>重做已完成的一步后，后面的步骤需要按顺序重新运行。</p>
                 )}
                 {action?.kind === 'wait' && <p className="ssw-hint" data-warn>{action.reason}</p>}
                 {buildRefusal && action?.kind !== 'wait' && <p className="ssw-hint" data-warn>{buildRefusal}</p>}
@@ -1012,15 +992,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                   </div>
                 )}
                 <div className="ssw-action-row">
-                  {action?.kind === 'confirm' && revising ? (
-                    <>
-                      <Button size="sm" variant="destructive" disabled={!!buildRefusal || uploadBusy || (!draft.trim() && references.length === 0) || !!busy} title={uploadBusy ? '素材上传中…' : buildRefusal || (draft.trim() || references.length > 0 ? undefined : '先写一句要改什么')} onClick={() => { setRevising(false); void api.act('rerun', selected.id, draft, references) }}>提交修改</Button>
-                      <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setRevising(false)}>取消</Button>
-                    </>
-                  ) : runButton}
-                  {action?.kind === 'confirm' && !revising && (
-                    <Button size="sm" variant="outline" disabled={!!busy || !!buildRefusal} title={buildRefusal || undefined} onClick={() => setRevising(true)}>提出修改</Button>
-                  )}
+                  {runButton}
                   {canSkipStep && !skipOpen && !busy && (
                     <Button size="sm" variant="ghost" disabled={!!buildRefusal} title="这是条件可选步骤，不适用时可跳过直接进入下一步" onClick={() => setSkipOpen(true)}>
                       跳过此步

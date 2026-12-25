@@ -1,21 +1,11 @@
 import type { AgentReference } from '@/api/studioApi'
+import type { SkillWorkflowState } from '@/api/skillWorkflow'
 import {
   getProjectWorkflowBinding,
   syncProjectWorkflowBySkill,
   type ProjectWorkflowBinding,
 } from '@/api/projectWorkflowBindings'
-import {
-  getSkillWorkflowCandidate,
-  type SkillWorkflowCandidate,
-} from '@/api/skillWorkflow'
 import { refreshProjectSkill } from '@/features/skills/model/skillChoice'
-
-export const SKILL_WORKFLOW_UPDATED_EVENT = 'fm:skill-workflow-updated'
-
-export function emitSkillWorkflowUpdated(projectId: string): void {
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent(SKILL_WORKFLOW_UPDATED_EVENT, { detail: { projectId } }))
-}
 
 function makeUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
@@ -35,7 +25,6 @@ export interface CreationWorkflowRef {
 export interface DirectorWorkflowDispatchDeps {
   getBinding: (projectId: string) => Promise<ProjectWorkflowBinding | null>
   syncBySkill: (projectId: string, skillId: string | null) => Promise<ProjectWorkflowBinding | null>
-  getCandidate: (projectId: string, skillId?: string | null) => Promise<SkillWorkflowCandidate | null>
   refreshSkill?: (projectId: string) => Promise<void>
 }
 
@@ -45,7 +34,6 @@ export interface DirectorWorkflowDispatchInput {
   references?: AgentReference[]
   skillChoice?: string | null
   selection?: { harness?: string; model?: string; reasoningEffort?: string }
-  hasLocalTarget?: boolean
   sessionId?: string
   userMessageId?: string
   deps?: DirectorWorkflowDispatchDeps
@@ -55,13 +43,25 @@ export interface DirectorWorkflowDispatchResult {
   routed: false
   /** 仅在项目确实绑定了技能工作流时携带引用，未选技能时不再构造假「通用创作工作流」文档 */
   workflow?: CreationWorkflowRef
+  /** 显式选了技能但项目绑定没同步成功：提交照常继续（创作请求体本身带着技能），只留个记录 */
+  bindingSyncFailed?: boolean
+}
+
+/**
+ * 技能工作流还没走到可以出片的那一步时，给出后端说明的原因。
+ * 状态必须与项目当前绑定的是同一份工作流、同一版接入说明，否则不采信（可能是切换前留下的旧状态）。
+ */
+export function skillRenderBlockReason(state: SkillWorkflowState | null, binding: ProjectWorkflowBinding | null): string | null {
+  if (!state || !binding || state.canRender) return null
+  if (state.workflowId !== binding.workflowId || state.skillId !== binding.skillId || binding.integrationRevision == null
+    || state.integrationRevision !== binding.integrationRevision) return null
+  return state.renderReadyReason?.trim() || '当前工作流步骤尚未全部完成，暂不能直接出片'
 }
 
 function defaultDeps(): DirectorWorkflowDispatchDeps {
   return {
     getBinding: (projectId) => getProjectWorkflowBinding(projectId),
     syncBySkill: (projectId, skillId) => syncProjectWorkflowBySkill(projectId, skillId),
-    getCandidate: (projectId, skillId) => getSkillWorkflowCandidate(projectId, skillId),
     refreshSkill: (projectId) => refreshProjectSkill(projectId),
   }
 }
@@ -71,12 +71,17 @@ function defaultDeps(): DirectorWorkflowDispatchDeps {
  *
  * 1. 显式选择「自动 / 不用技能」→ 仅在存在旧技能绑定时解绑，直接返回 `{ routed: false }`；
  * 2. 显式选择某个技能 → 同步绑定该技能工作流并透传引用，由持久 Agent 会话自主响应；
- * 3. 未改下拉（inherit）→ 沿用项目已有绑定（或候选多步技能）；无技能绑定时直接放行，不再自动建假文档并整库 flush。
+ * 3. 未改下拉（inherit）→ 沿用项目已有绑定；无技能绑定时直接放行，不再自动建假文档并整库 flush。
+ *
+ * <p>整片修改与局部修改（截帧、时间段、元素批注）走同一套同步：局部修改跳过同步的话，
+ * 用户在会话里选的技能落不到项目绑定上，下一次又会弹回旧技能。</p>
+ *
+ * <p>同步本身失败不阻断提交（例如后端正忙时返回 409 `project_busy`）：
+ * 创作请求体自带技能，后端按请求体执行；这里只在结果里标记 `bindingSyncFailed`。</p>
  */
 export async function dispatchToMultiStepWorkflow(
   input: DirectorWorkflowDispatchInput,
 ): Promise<DirectorWorkflowDispatchResult> {
-  if (input.hasLocalTarget) return { routed: false }
   const deps = input.deps ?? defaultDeps()
   const rawChoice = input.skillChoice?.trim() || 'inherit'
 
@@ -87,7 +92,6 @@ export async function dispatchToMultiStepWorkflow(
     if (existing) {
       try {
         await deps.syncBySkill(input.projectId, null)
-        emitSkillWorkflowUpdated(input.projectId)
         if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
       } catch { /* 解绑失败不阻断通用执行 */ }
     }
@@ -95,6 +99,7 @@ export async function dispatchToMultiStepWorkflow(
   }
 
   let binding: ProjectWorkflowBinding | null = null
+  let bindingSyncFailed = false
 
   // 2. 显式选中了某个具体技能：若已绑定同一可用技能直接复用，否则同步绑定/切换
   if (rawChoice !== 'inherit') {
@@ -103,34 +108,27 @@ export async function dispatchToMultiStepWorkflow(
     if (existing && existing.skillId === rawChoice && existing.available !== false) {
       binding = existing
     } else {
-      binding = await deps.syncBySkill(input.projectId, rawChoice)
-      emitSkillWorkflowUpdated(input.projectId)
-      if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
+      try {
+        binding = await deps.syncBySkill(input.projectId, rawChoice)
+        if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
+      } catch {
+        /* 同步失败（如 409 project_busy）不阻断提交：创作请求体本身携带技能，由后端按请求体执行 */
+        binding = null
+        bindingSyncFailed = true
+      }
     }
   } else {
-    // 3. inherit（未改下拉）：先读已有绑定；若未绑定，看项目 .fengmotion/skill-choice.json 是否已有就绪多步技能
+    // 3. inherit（未改下拉）：先读已有绑定
     try {
       binding = await deps.getBinding(input.projectId)
     } catch {
       binding = null
     }
-    if (!binding) {
-      try {
-        const candidate = await deps.getCandidate(input.projectId, null)
-        if (candidate && candidate.ready && candidate.stepCount >= 2) {
-          binding = await deps.syncBySkill(input.projectId, candidate.skillId)
-          emitSkillWorkflowUpdated(input.projectId)
-          if (deps.refreshSkill) void deps.refreshSkill(input.projectId)
-        }
-      } catch {
-        binding = null
-      }
-    }
   }
 
   // 未选中任何技能 → 直接交由持久 Agent 会话执行，不再伪造 1 节点「通用创作工作流」并刷盘
   if (!binding) {
-    return { routed: false }
+    return bindingSyncFailed ? { routed: false, bindingSyncFailed: true } : { routed: false }
   }
 
   return {

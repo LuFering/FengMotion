@@ -1,4 +1,4 @@
-import { HARNESSES } from '@/features/harness/model/harnesses'
+import { DEFAULT_HARNESS_ID, normalizeHarnessId } from '@/features/harness/model/harnesses'
 
 /**
  * 设置的数据模型与本机持久化。
@@ -73,8 +73,8 @@ export const DEFAULT_SETTINGS: Settings = {
   previewMuted: false,
   timeDisplay: 'timecode',
 
-  harness: 'deepseek',
-  model: 'deepseek-chat',
+  harness: DEFAULT_HARNESS_ID,
+  model: '',
   reasoningEffort: '',
   directorPrompt: '',
   autoExpandThinking: false,
@@ -155,8 +155,8 @@ export function normalizeSettings(input: Partial<Settings>): Settings {
     ? input.timeDisplay
     : DEFAULT_SETTINGS.timeDisplay
 
-  const h = HARNESSES.find((x) => x.id === input.harness) ?? HARNESSES[0]
-  const model = typeof input.model === 'string' && input.model.trim() ? input.model.trim() : h.models[0]
+  const harness = normalizeHarnessId(input.harness) || DEFAULT_SETTINGS.harness
+  const model = typeof input.model === 'string' ? input.model.trim() : ''
   const reasoningEffort = typeof input.reasoningEffort === 'string' ? input.reasoningEffort.trim() : ''
   const directorPrompt = typeof input.directorPrompt === 'string' ? input.directorPrompt.slice(0, 600) : ''
   const autoExpandThinking = input.autoExpandThinking === true
@@ -178,7 +178,7 @@ export function normalizeSettings(input: Partial<Settings>): Settings {
     loopSelectionByDefault,
     previewMuted,
     timeDisplay,
-    harness: h.id,
+    harness,
     model,
     reasoningEffort,
     directorPrompt,
@@ -275,14 +275,9 @@ export function readSettingsBundle(raw: string): Settings {
 /* ── 本地临时缓存清理工具 ───────────────────────────────────── */
 
 /** 清理本机残留的未发送对话草稿，返回清除条数。 */
-export function clearDraftCaches(): number {
-  try {
-    const keys = Object.keys(localStorage).filter((k) => k.startsWith('fengmotion:session-draft:v1:'))
-    for (const k of keys) localStorage.removeItem(k)
-    return keys.length
-  } catch {
-    return 0
-  }
+export async function clearDraftCaches(): Promise<number> {
+  const { clearCachedDrafts } = await import('@/features/chat/model/draft/draftStore')
+  return clearCachedDrafts()
 }
 
 /** 重置拖拽记录过的工作台分栏宽度、时间线高度与轨道折叠状态，返回清除条数。 */
@@ -290,6 +285,7 @@ export function resetWorkbenchLayoutCaches(): number {
   try {
     const keys = Object.keys(localStorage).filter((k) =>
       k === 'fengmotion:workbench:chat-width:v4'
+      || k === 'fengmotion:workbench:chat-width:v5'
       || k.startsWith('fm-tl-height:')
       || k.startsWith('fm-tl-groups:'),
     )

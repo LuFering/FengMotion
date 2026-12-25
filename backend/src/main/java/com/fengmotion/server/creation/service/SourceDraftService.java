@@ -21,6 +21,27 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class SourceDraftService {
     private final ProjectSourceSnapshots snapshots;
+    private com.fengmotion.server.creation.domain.CreationSessionAccess sessionAccess;
+
+    @Autowired
+    void setSessionAccess(com.fengmotion.server.creation.domain.CreationSessionAccess sessionAccess) {
+        this.sessionAccess = sessionAccess;
+    }
+
+    private String switchContext(Path root, CreateRequest request, Path cwd) {
+        if (sessionAccess == null || request.userMessageId() == null) return "";
+        String engine = com.fengmotion.server.harness.domain.HarnessEngine.selected(request.harness()).id;
+        var latest = CreationAgentSessionStore.findLatest(root, request.sessionId(), null);
+        if (latest.isEmpty() || engine.equals(latest.get().harness())) return "";
+        var previous = CreationAgentSessionStore.find(root, request.sessionId(), engine, cwd);
+        java.time.Instant seenAt = null;
+        if (previous.isPresent()) {
+            try { seenAt = java.time.Instant.parse(previous.get().updatedAt()); }
+            catch (java.time.format.DateTimeParseException ignored) { /* old binding without a timestamp */ }
+        }
+        return sessionAccess.switchContext(request.sessionId(), request.userMessageId(), seenAt);
+    }
+
     /** 可用技能清单；单测与旧装配没有它时一律不列技能。 */
     private SkillCatalog skills;
     private org.springframework.beans.factory.ObjectProvider<ProjectWorkflowBindingService> workflowBindings;
@@ -70,6 +91,14 @@ public class SourceDraftService {
     static final String ASK_INSTRUCTION = "\n\n## 交互模式：只提问 / Plan（只读）\n"
             + "本轮用户选择了「只提问」：只读调查并回答问题或给出方案，不要修改、创建或删除任何工程文件，也不要渲染或出片。"
             + "需要时可以读取工程文件来回答；本轮若意外修改源码会被基线快照自动还原。这些安排属于内部流程，不要在给用户的回复里提。";
+
+    /** 制作/改稿轮的跨轮多轨约束；首轮大指令与精简续轮都会带上，避免旧 AGENTS.md 缺失新规则。 */
+    static final String MULTITRACK_DRAFT_RULES = "\n\n## 真实多轨与改稿范围\n"
+            + "- 工程为 Remotion 或原生网页时，新制作默认把可独立控制的叠层（背景、主体/角色、前景、图形/卡片、字幕/文字、音视频素材）拆成真实、命名且稳定可辨的轨道："
+            + "Remotion 用各自同级 `<Sequence name=\"…\" from={…} durationInFrames={…}>`，原生网页用 `window.fengmotionTimeline`（schemaVersion 1、timeUnit seconds、唯一稳定 id 与可辨名称、kind、真实 start/duration、同轨不重叠、最多 60 轨/400 片段）。"
+            + "只保留真实存在的层，不要求也不生成空轨、空 Sequence 或假轨；单层画面保留真实整片轨即可，母带混音不拆假音轨。\n"
+            + "- 旧工程默认不重构轨道；只有用户主动要求多轨化时才拆分或补声明，且只重构分组与命名，保持原画面内容、总时长、帧时序、叠放顺序与动画不变，不重新卡点。\n"
+            + "- 目标改稿只改指定时间段/区域/JSX 片段，保留其他轨道、叠层、音频、字幕、样式与时间轴不动。";
 
     /**
      * @param renderProbe 出片前的可渲染性检查（见 {@link RenderCheck}）；为 null 时不检查（只改工作稿或旧调用方）
@@ -183,12 +212,15 @@ public class SourceDraftService {
                 workspaceNote += "\n本轮为平台出片模式：完成源码与 `--stills` 截帧自检后直接回复交稿即可，平台会在你结束后自动执行完整 MP4 渲染与版本登记；不要自己运行不带 `--stills` 的 `render-project.mjs` 渲染整片 MP4。";
             }
             String effectiveInstruction = adaptExternalSkillDraftInstruction(instruction, externalSkill, step.isPresent(), request.draftOnly(), nativePage, integration);
-            String scopedInstruction = effectiveInstruction + SkillBrief.instructionBlock(skillPlan)
+            String history = usePersistentSession ? switchContext(root, request, workspace.path()) : "";
+            String scopedInstruction = history + effectiveInstruction + SkillBrief.instructionBlock(skillPlan)
                     + integrationInstruction(integration, step.isPresent())
                     + stepInstruction(step.orElse(null), stepInputs, nativePage)
-                    + RequirementChecks.instructionBlock(requirements) + workspaceNote
+                    + RequirementChecks.instructionBlock(requirements)
+                    + (shotTimeline ? "" : MULTITRACK_DRAFT_RULES) + workspaceNote
                     + (environmentNotes.isEmpty() ? "" : "\n\n" + String.join("\n", environmentNotes));
             String resumeTurnPrompt = usePersistentSession ? buildResumeTurnPrompt(request, instruction, externalSkill) : null;
+            if (resumeTurnPrompt != null) resumeTurnPrompt = history + resumeTurnPrompt;
             if (resumeTurnPrompt != null && !environmentNotes.isEmpty()) resumeTurnPrompt += "\n\n" + String.join("\n", environmentNotes);
             /* 续轮只发用户原话；会话中途换了技能（或停用旧技能切回通用流）时，原生会话里还是旧技能的说明 —— 这一轮补发一次明确变更。 */
             String skillSignature = skillSignature(skillPlan, integration);
@@ -215,10 +247,17 @@ public class SourceDraftService {
             long turnStartedAtMillis = System.currentTimeMillis();
             try {
             boolean skillsOff = skillPlan.mode() == SkillBrief.Mode.NONE;
-            var outcome = usePersistentSession
-                    ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt,
-                            () -> ask(agent, shotTimeline, workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff))
-                    : ask(agent, shotTimeline, workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff);
+            java.util.function.Supplier<CreateAgentRunner.AgentOutcome> run = () -> ask(agent, shotTimeline,
+                    workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff);
+            CreateAgentRunner.AgentOutcome outcome;
+            if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
+                try (var bots = new BotTurn(root, projectId, request.sessionId(), request.requestId())) {
+                    outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
+                }
+            } else {
+                outcome = usePersistentSession
+                        ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, run) : run.get();
+            }
             requireRunning();
             if(stepBaseline!=null)StepWriteGuard.verify(workspace.path(),stepBaseline,allowedWrites);
             var skillProgress=SkillStepProgress.validate(workspace.path(),integration,step.isPresent());
@@ -397,12 +436,12 @@ public class SourceDraftService {
                     .append(".driver.json` 作为 `native-adapter --driver-file`。\n");
         }
         if (inputs != null && !inputs.entries().isEmpty()) {
-            out.append("\n已确认的前置成果已复制进本轮副本 `.fengmotion/step-inputs/`，直接读取它们，不要重做：\n");
+            out.append("\n已完成的前置成果已复制进本轮副本 `.fengmotion/step-inputs/`，直接读取它们，不要重做：\n");
             for (var entry : inputs.entries()) out.append("- `").append(entry.copy()).append("` ← 原登记 `").append(entry.original()).append("`\n");
         }
         if (inputs != null && !inputs.omitted().isEmpty()) {
             out.append("\n注：另有 ").append(inputs.omitted().size())
-                    .append(" 份较早步骤的已确认归档因超出本轮副本复制预算未复制到 `.fengmotion/step-inputs/`，它们在项目归档中完好无损，请直接读取当前工作目录里已持久化的工程文件继续。\n");
+                    .append(" 份较早步骤的已完成归档因超出本轮副本复制预算未复制到 `.fengmotion/step-inputs/`，它们在项目归档中完好无损，请直接读取当前工作目录里已持久化的工程文件继续。\n");
         }
         return out.toString();
     }
@@ -477,8 +516,8 @@ public class SourceDraftService {
         if(description==null)return "";
         if (!strictStepRun) {
             return "\n\n## 技能接入说明\n"
-                    + "按原始 SKILL.md 的步骤顺序、停点规则和用户自然对话意图推进（已完成步骤直接复用项目目录已有产物，不要从头重跑）。\n"
-                    + "- 阶段进度同步：每完成一个阶段或停点，更新 `.fengmotion/skill-progress.json`（{\"integrationRevision\":"
+                    + "按原始 SKILL.md 的步骤顺序和用户自然对话意图推进（已完成步骤直接复用项目目录已有产物，不要从头重跑；只在确实缺少必要信息时提问）。\n"
+                    + "- 阶段进度同步：每完成一个阶段，更新 `.fengmotion/skill-progress.json`（{\"integrationRevision\":"
                     + description.revision()
                     + ",\"stepId\":\"<步骤ID>\",\"state\":\"working\"|\"awaiting_user\"|\"ready\",\"artifacts\":[\"项目相对路径\"]}）。\n"
                     + "- 共享运行环境：Python 与原生页面构建依赖（含 puppeteer-core 等）已预装并通过 `FENGMOTION_SKILL_PYTHON`、`FENGMOTION_SKILL_NODE_MODULES`（已加入 `NODE_PATH`）传入，无需反复排查或自行安装；配套字体等只读资源在 `.fengmotion/skill-resources/`。\n"
@@ -486,9 +525,9 @@ public class SourceDraftService {
                     + description.skillId() + ".driver.json` 作为 `native-adapter --driver-file`（可选）。\n";
         }
         String path=".fengmotion/integrations/"+description.skillId()+".json";
-        String progressGuidance = "按steps原有顺序、来源文件及用户已授权范围推进；checkpoint步骤须展示真实成果并等待用户选择，严禁跳过未确认的checkpoint直接推进后续步骤（服务端会直接拒绝跳步）。"
+        String progressGuidance = "按steps原有顺序、来源文件及用户已授权范围推进，仅在确实缺少必要信息时向用户提问。"
                   + "上一轮进度如有在 .fengmotion/integrations/previous-progress.json。本轮必须将实际进度写入 .fengmotion/skill-progress.json：{integrationRevision,stepId,state:'working'|'awaiting_user'|'ready',artifacts:[项目相对文件路径]}。"
-                  + "不要为满足流程编造完成记录。正在等待用户或分幕制作完成阶段性成果时写awaiting_user或working并列出已产出的中间artifacts，不能直接跳过卡点出整片。";
+                  + "不要为满足流程编造完成记录。需要用户补充信息或分幕制作完成阶段性成果时写awaiting_user或working并列出已产出的中间artifacts。";
         return "\n\n## 技能接入说明\n完整读取 `"+path+"`；它是独立接入记录，不能取代原始SKILL.md。"
                 +"当前修订="+description.revision()+"，状态="+description.status()+"，运行条件已核对="+description.executionReady()+"。尚未检查的项不能自行当成通过。"
                 + progressGuidance
@@ -532,6 +571,9 @@ public class SourceDraftService {
         } else if (request != null && request.draftOnly() && !externalSkill) {
             out.append("\n\n（注：本轮仅在工作稿里推进与保存产物，不通过平台接口提交正式成片版本；截关键帧自检照常做。）");
         }
+        if (request != null && !request.askOnly() && !externalSkill && request.scope() == null) {
+            out.append(MULTITRACK_DRAFT_RULES);
+        }
         return out.toString();
     }
 
@@ -545,8 +587,9 @@ public class SourceDraftService {
                 ? SourceEditSession.openDirect(snapshots, root, null)
                 : SourceEditSession.open(snapshots, root, null)) {
             String basePrompt = (instruction == null || instruction.isBlank()) ? "请回答用户的问题。" : instruction.strip();
-            String askInstruction = basePrompt + ASK_INSTRUCTION;
-            String resumeTurnPrompt = usePersistentSession ? buildResumeTurnPrompt(request, instruction) : null;
+            String history = usePersistentSession ? switchContext(root, request, workspace.path()) : "";
+            String askInstruction = history + basePrompt + ASK_INSTRUCTION;
+            String resumeTurnPrompt = usePersistentSession ? history + buildResumeTurnPrompt(request, instruction) : null;
             try {
                 var outcome = agent.withReadOnly(true, () -> usePersistentSession
                         ? agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt,

@@ -239,11 +239,11 @@
 /* ── 任务清单抽屉停靠位（todo_write）─────────────────────────── */
 .cv3-todo-dock { margin-bottom: 8px; }
 
-/* ── 运行中插话 / 排队追问（输入框上方轻量行）────────────────── */
+/* ── 运行中插话 / 排队追问（输入框上方独立微卡，窄栏完整可读）────── */
 .cv3-queue {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   margin-bottom: 8px;
   font-size: 12px;
   line-height: 18px;
@@ -253,40 +253,82 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  min-height: 26px;
-  padding: 4px 8px;
-  border-radius: var(--fm-radius-md, 8px);
-  background: color-mix(in srgb, var(--fg, var(--tx)) 4%, transparent);
-  border: 0.5px solid var(--line);
+  gap: 6px 8px;
+  min-height: 28px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: var(--raised, var(--panel2));
+  border: 1px solid var(--line);
 }
-.cv3-queue-hint { flex: 1 1 160px; min-width: 0; font-size: 11.5px; overflow-wrap: anywhere; }
+.cv3-queue-hint { flex: 1 1 150px; min-width: 0; font-size: 11.5px; color: var(--tx2, var(--dim)); overflow-wrap: anywhere; }
 .cv3-queue-actions { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.cv3-queue-list { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; }
-.cv3-queue-item {
+.cv3-queue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--raised, var(--panel2));
+}
+.cv3-queue-card-head {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 28px;
-  padding: 2px 6px 2px 9px;
-  border-radius: var(--fm-radius-md, 8px);
-  border: 0.5px solid var(--line);
-  background: var(--hole, var(--panel2));
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 16px;
 }
-.cv3-queue-index { flex: none; width: 14px; color: var(--tx3, var(--dim)); font-variant-numeric: tabular-nums; font-size: 11px; }
-.cv3-queue-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg, var(--tx)); }
+.cv3-queue-card-title { font-weight: 600; color: var(--tx2, var(--fg)); font-variant-numeric: tabular-nums; }
+.cv3-queue-card-status { display: inline-flex; align-items: center; gap: 4px; color: var(--tx3, var(--dim)); }
+.cv3-queue-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.cv3-queue-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  background: var(--panel, var(--hole));
+}
+.cv3-queue-index {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--hover, var(--hole));
+  color: var(--tx2, var(--dim));
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.cv3-queue-text {
+  min-width: 0;
+  flex: 1;
+  color: var(--fg, var(--tx));
+  font-size: 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .cv3-queue-meta { flex: none; color: var(--tx3, var(--dim)); font-size: 11px; }
-.cv3-queue-resume { flex: none; height: 22px; padding-inline: 6px; font-size: 11px; }
+.cv3-queue-resume { flex: none; height: 20px; padding-inline: 6px; font-size: 11px; }
 .cv3-queue-x {
   flex: none;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: none;
-  color: var(--dim, var(--tx2));
+  color: var(--tx3, var(--dim));
   cursor: pointer;
   transition: background-color var(--fm-dur-micro) var(--fm-ease), color var(--fm-dur-micro) var(--fm-ease);
 }

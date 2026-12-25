@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url'
 
 /* J1-3：首页引擎探测中点「开始」不误拒 —— 先排队，探测有结论再发或取消。 */
 
-let server, m
+let server, m, resolveEngineSelection
 before(async () => {
   server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   m = await server.ssrLoadModule('/src/features/home/model/homeSendGate.ts')
+  ;({ resolveEngineSelection } = await server.ssrLoadModule('/src/features/harness/model/selection.ts'))
 })
 after(async () => { await server?.close() })
 
@@ -39,10 +40,15 @@ test('结构：首页 notReady 不再把检测中算作未接入；发送键检�
   assert.match(composer, /disabled=\{starting \|\| queuedSend \|\| notReady/)
 })
 
-test('J1-6：创作请求只带后端目录里确有的模型（目录未装载时不带，避免 deepseek-chat 被拒）', () => {
-  const model = src('features/chat/hooks/composer/useComposerModel.tsx')
-  assert.match(model, /const requestModel = backendModels\.some\(\(m\) => m\.id === effectiveModel\) \? effectiveModel : undefined/)
-  const rp = src('features/workbench/components/RightPanel.tsx')
-  assert.match(rp, /const requestModel = backendModels\.some\(\(m\) => m\.id === effectiveModel\) \? effectiveModel : undefined/)
-  assert.doesNotMatch(src('app/App.tsx'), /features\/chat\/Conversation/)
+test('创作请求等待模型目录，并拦截不在目录里的型号', () => {
+  const probe = { listState: 'ready', modelsByHarness: {}, harnesses: [{ id: 'dsh-sdk', status: 'available' }] }
+  const chosen = { harness: 'dsh-sdk', model: 'flash-1214' }
+  const loading = resolveEngineSelection({ ...probe, modelStates: { 'dsh-sdk': 'loading' } }, chosen)
+  assert.ok(loading.blockReason)
+  assert.equal(loading.submission.model, undefined)
+  const ready = { ...probe, modelStates: { 'dsh-sdk': 'ready' }, modelsByHarness: { 'dsh-sdk': [{ id: 'flash-1214', label: 'Flash' }] } }
+  assert.deepEqual(resolveEngineSelection(ready, chosen).submission, chosen)
+  const invalid = resolveEngineSelection(ready, { ...chosen, model: 'retired' })
+  assert.match(invalid.blockReason, /不在.*目录/)
+  assert.equal(invalid.submission.model, undefined)
 })

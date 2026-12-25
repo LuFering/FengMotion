@@ -15,6 +15,9 @@ const PERMISSION_LABELS = new Set(['请求批准', '替我审批', '完全访问
 /** 官方「+」的识别：它的 aria-label 是官方词条 composer.addMenu.hoverLabel（「添加文件」）。 */
 export const OFFICIAL_ADD_SELECTOR = '.composer-primary-tools button[aria-label="添加文件"]'
 
+/** 官方模型触发钮的识别。 */
+export const OFFICIAL_MODEL_SELECTOR = '.fm-model-trigger'
+
 /**
  * 3. **官方「+」让位**（R5 F4-1）：官方「+」只会点开本机文件选择，包装层不读它的附件。
  *    调用方给了自己的菜单项时，用样式把它设为 visibility:hidden（占位保留，工具条不跳），
@@ -37,6 +40,38 @@ export function setCustomAddButton(shadow: ShadowRoot, host: HTMLElement, enable
   if (!rect.width || !rect.height) return null
   const base = host.getBoundingClientRect()
   return { left: rect.left - base.left, top: rect.top - base.top }
+}
+
+/**
+ * 4. **官方模型触发钮让位**：预打包官方控件内写死了 5 档假强度且无搜索/ACP 懒加载能力，
+ *    调用方传入 React 共享 `modelPicker` 时，让官方触发钮原位隐藏（保留布局占位），
+ *    由包装层在相同位置挂载共享 React 控件，不修改预打包产物。
+ */
+export function setCustomModelButton(
+  shadow: ShadowRoot,
+  host: HTMLElement,
+  enabled: boolean,
+): { left: number; top: number; right: number; width: number; height: number } | null {
+  const existing = shadow.querySelector('style[data-lbx-hide-model]')
+  if (!enabled) { existing?.remove(); return null }
+  if (!existing) {
+    const el = document.createElement('style')
+    el.setAttribute('data-lbx-hide-model', '')
+    el.textContent = `${OFFICIAL_MODEL_SELECTOR}{visibility:hidden!important;pointer-events:none!important}`
+    shadow.appendChild(el)
+  }
+  const btn = shadow.querySelector(OFFICIAL_MODEL_SELECTOR) as HTMLElement | null
+  if (!btn) return null
+  const rect = btn.getBoundingClientRect()
+  if (!rect.width || !rect.height) return null
+  const base = host.getBoundingClientRect()
+  return {
+    left: rect.left - base.left,
+    top: rect.top - base.top,
+    right: base.right - rect.right,
+    width: rect.width,
+    height: rect.height,
+  }
 }
 
 export function composerShadowOf(host: HTMLElement | null | undefined): ShadowRoot | null {
@@ -71,5 +106,13 @@ export function applyComposerOverrides(shadow: ShadowRoot, placeholder: string |
     el.dataset.fmHidden = '1'
     el.style.display = 'none'
     el.setAttribute('aria-hidden', 'true')
+  })
+  // 模型触发钮内置 Base UI HoverCard，同时内部模型名 span 仍带有原生 title；
+  // 移除 Shadow DOM 内按钮与子元素的原生 title，避免悬停时出现两份重复提示。
+  shadow.querySelectorAll<HTMLElement>('.fm-model-trigger, .fm-model-square').forEach((btn) => {
+    if (btn.hasAttribute('title')) btn.removeAttribute('title')
+    btn.querySelectorAll<HTMLElement>('[title]').forEach((child) => {
+      child.removeAttribute('title')
+    })
   })
 }

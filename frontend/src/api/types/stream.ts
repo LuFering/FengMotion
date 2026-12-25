@@ -1,3 +1,4 @@
+import type { ChatMessageDiagnostic } from './chat'
 /** API 契约 · 流式协议。纯类型，规则见 api/contracts.ts 文件头。 */
 import type { ApiErrorDetail, Id } from './common'
 import type { AgentTask, TaskEvent, TaskStatus } from './task'
@@ -197,12 +198,11 @@ export interface ChatStreamTodo {
 /**
  * 过程诊断帧：解释「为什么这次结果不对劲」，不携带正文。
  *
- * <p>四类：上下文压缩、达到 token 上限、模型重试、被中断。
- * 它们以前全被后端丢弃，用户只看到「答复怪怪的」却没有任何线索。</p>
+ * 包含参数回读、会话重建、权限拒绝、上下文压缩、达到 token 上限、重试和中断。
  */
 export interface ChatStreamDiagnostic {
   type: 'diagnostic'
-  kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted'
+  kind: ChatMessageDiagnostic['kind']
   /** 给人看的一句话说明；可能不出现。 */
   detail?: string
 }
@@ -219,6 +219,8 @@ export interface ChatStreamDiagnostic {
  */
 export interface ChatStreamContext {
   type: 'context'
+  /** 当前会话的上下文占用快照，与本轮用量分别统计。 */
+  promptTokens?: number
   /** 上下文窗口 token 数。窗口大小只在换模型时变，收到就覆盖。 */
   contextWindow?: number
   /** 工具 schema 的估算 token（DSH 的 `request/header`，chars/4）。 */

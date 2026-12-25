@@ -66,34 +66,6 @@ public final class SkillStepProgress {
             if (!strictStepGate) return null;
             throw invalid("技能进度的步骤或状态无效");
         }
-        /* 禁止跳步越过未确认的 checkpoint：仅在显式单步工作流作业（strictStepGate）下硬拦截；
-           自然持久会话由有记忆的 Agent 按 SKILL.md 自身停点与用户对话推进（含用户说「你看着办」）。 */
-        if (strictStepGate && steps.size() >= 2) {
-            JsonNode previous = readPrevious(workspace, integration.revision());
-            int prevIndex = -1;
-            boolean prevDone = false;
-            if (previous != null) {
-                String prevId = previous.path("stepId").asText("");
-                String prevState = previous.path("state").asText("");
-                prevDone = "ready".equals(prevState) || "skipped".equals(prevState);
-                for (int i = 0; i < steps.size(); i++) {
-                    if (steps.get(i).path("id").asText().equals(prevId)) {
-                        prevIndex = i;
-                        break;
-                    }
-                }
-            }
-            int scanFrom = prevIndex < 0 ? 0 : (prevDone ? prevIndex + 1 : prevIndex);
-            for (int i = scanFrom; i < currIndex; i++) {
-                JsonNode skipped = steps.get(i);
-                if (skipped.path("checkpoint").asBoolean()) {
-                    String title = skipped.path("title").asText(skipped.path("id").asText());
-                    throw new ApiException(HttpStatus.CONFLICT, "skill_progress_step_skipped",
-                            "不能跳过确认点步骤「" + title + "」（" + skipped.path("id").asText()
-                                    + "）直接推进到「" + id + "」；请按工作流逐关完成并等待用户确认");
-                }
-            }
-        }
         if("skipped".equals(status)&&state.path("skippedReason").asText().isBlank()) {
             if (!strictStepGate) return null;
             throw invalid("不适用步骤须提供依据，不能直接跳过");
@@ -175,18 +147,6 @@ public final class SkillStepProgress {
         try{if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>65536)throw invalid("技能进度文件无效");return JSON.readTree(Files.readString(file));}
         catch(IOException failure){throw invalid("技能进度读取失败");}
     }
-    private static JsonNode readPrevious(Path workspace, long integrationRevision) {
-        Path file = workspace.resolve(".fengmotion/integrations/previous-progress.json");
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(file)) return null;
-        try {
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 65536) return null;
-            JsonNode node = JSON.readTree(Files.readString(file));
-            return node.path("integrationRevision").asLong(-1) == integrationRevision ? node : null;
-        } catch (IOException | RuntimeException ignored) {
-            return null;
-        }
-    }
-
     private static Path safe(Path root){Path file=root.resolve(FILE);if(Files.isSymbolicLink(root.resolve(".fengmotion"))||Files.isSymbolicLink(file))throw invalid("技能进度路径不安全");return file;}
     private static ApiException invalid(String message){return new ApiException(HttpStatus.CONFLICT,"skill_progress_invalid",message);}
 }

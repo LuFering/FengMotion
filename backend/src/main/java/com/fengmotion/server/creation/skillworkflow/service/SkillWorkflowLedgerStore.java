@@ -21,7 +21,7 @@ import com.fengmotion.server.creation.skillworkflow.domain.SkillWorkflowLedger;
 /**
  * 步骤台账 `.fengmotion/skill-workflow.json` 的唯一读写入口。
  *
- * <p>与原包、源码、视频、版本无关：只记「哪一步由哪次作业做完 / 等用户确认」，原子替换写入，
+ * <p>与原包、源码、视频、版本无关：只记「哪一步由哪次作业做完 / 需要补充资料」，原子替换写入，
  * 目录或文件是符号链接时拒绝读写；损坏时明确报错，绝不当作「没有台账」重建。</p>
  */
 @Service
@@ -43,6 +43,18 @@ public class SkillWorkflowLedgerStore {
             if (!(data instanceof ObjectNode object) || !SkillWorkflowLedger.SCHEMA.equals(object.path("schema").asText())
                     || !object.path("revision").isIntegralNumber() || object.path("revision").asLong() < 1
                     || !object.path("steps").isArray() || object.path("steps").isEmpty()) throw corrupt();
+            // 旧台账只在内存中转换：作业已结束、登记了产物且磁盘文件与登记 hash 一致才记为完成；
+            // 否则需要补充。旧的「可直接确认」提示一并清掉，不推断后续步骤，也不启动作业。
+            for (JsonNode item : object.path("steps")) {
+                if (item instanceof ObjectNode step && "awaiting_confirmation".equals(step.path("state").asText())) {
+                    var artifacts = SkillWorkflowLedger.artifacts(step.path("artifacts"));
+                    boolean ready = "edited".equals(step.path("jobState").asText())
+                            && !artifacts.isEmpty() && SkillStepProgressReport.unchanged(root, artifacts);
+                    step.put("state", ready ? SkillWorkflowLedger.Status.COMPLETED : SkillWorkflowLedger.Status.NEEDS_INPUT);
+                    if (ready) step.remove("message");
+                    else step.put("message", "请补充本步所需信息或重新运行。");
+                }
+            }
             return object;
         } catch (IOException | RuntimeException failure) {
             if (failure instanceof ApiException api) throw api;

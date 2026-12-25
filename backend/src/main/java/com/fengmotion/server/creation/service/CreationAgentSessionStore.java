@@ -39,7 +39,21 @@ public final class CreationAgentSessionStore {
         return PROJECT_LOCKS.computeIfAbsent(projectRoot.toAbsolutePath().normalize(), ignored -> new Object());
     }
 
-    public record Binding(String harness, String cwd, String nativeSessionId, String updatedAt) { }
+    public record Binding(String harness, String cwd, String nativeSessionId, String updatedAt,
+                          Long compactedTokens, Long compactedWindow) { }
+
+    /** 压缩只改变当前原生线程的占用，保留历史消息的计费用量。下次 save 自动清除旧水位。 */
+    public static void recordCompaction(Path root, String sessionId, Binding expected, Long tokens, Long window) {
+        synchronized (lockFor(root)) {
+            var entries = readAll(root);
+            String key = key(sessionId, expected.harness());
+            if (!entries.containsKey(key)) key = sessionId;
+            if (!expected.equals(entries.get(key))) return;
+            entries.put(key, new Binding(expected.harness(), expected.cwd(), expected.nativeSessionId(),
+                    expected.updatedAt(), tokens, window));
+            writeAll(root, entries);
+        }
+    }
 
     /**
      * 查找该对话在当前引擎与工作目录下已绑定的原生会话 ID。
@@ -64,21 +78,23 @@ public final class CreationAgentSessionStore {
 
     /**
      * 查找该对话在项目根下可用的原生会话绑定（供手动压缩上下文使用）：
-     * 优先匹配用户当前选中的引擎，未命中时取该会话最近更新的一条绑定。
+     * 指定引擎时严格匹配，仅旧客户端未指定时取该会话最近更新的一条绑定。
      */
     public static Optional<Binding> findLatest(Path projectRoot, String chatSessionId, String preferredHarness) {
         if (projectRoot == null || isBlank(chatSessionId)) return Optional.empty();
         synchronized (lockFor(projectRoot)) {
             Map<String, Binding> all = readAll(projectRoot);
+            if ("deepseek".equals(preferredHarness)) preferredHarness = "dsh-sdk";
             if (!isBlank(preferredHarness)) {
                 Binding direct = all.get(key(chatSessionId, preferredHarness));
-                if (direct != null && !isBlank(direct.nativeSessionId())) return Optional.of(direct);
+                if (direct != null && preferredHarness.equals(direct.harness()) && !isBlank(direct.nativeSessionId())) return Optional.of(direct);
             }
             Binding legacy = all.get(chatSessionId);
             if (legacy != null && !isBlank(legacy.nativeSessionId())
                     && (isBlank(preferredHarness) || preferredHarness.equals(legacy.harness()))) {
                 return Optional.of(legacy);
             }
+            if (!isBlank(preferredHarness)) return Optional.empty();
             String prefix = chatSessionId + KEY_SEPARATOR;
             return all.entrySet().stream()
                     .filter(e -> e.getKey().equals(chatSessionId) || e.getKey().startsWith(prefix))
@@ -98,9 +114,24 @@ public final class CreationAgentSessionStore {
             Map<String, Binding> all = readAll(projectRoot);
             Binding legacy = all.get(chatSessionId);
             if (legacy != null && harness.equals(legacy.harness())) all.remove(chatSessionId);
-            all.put(key(chatSessionId, harness), new Binding(harness, normCwd, nativeSessionId, Instant.now().toString()));
+            all.put(key(chatSessionId, harness), new Binding(harness, normCwd, nativeSessionId, Instant.now().toString(), null, null));
             trim(all);
             writeAll(projectRoot, all);
+        }
+    }
+
+    /** A failed resume invalidates only the affected engine, including its legacy binding. */
+    public static void clear(Path projectRoot, String chatSessionId, String harness) {
+        if (projectRoot == null || isBlank(chatSessionId) || isBlank(harness)) return;
+        synchronized (lockFor(projectRoot)) {
+            Map<String, Binding> all = readAll(projectRoot);
+            var legacy = all.get(chatSessionId);
+            boolean removed = all.remove(key(chatSessionId, harness)) != null;
+            if (legacy != null && harness.equals(legacy.harness())) {
+                all.remove(chatSessionId);
+                removed = true;
+            }
+            if (removed) writeAll(projectRoot, all);
         }
     }
 
@@ -139,7 +170,9 @@ public final class CreationAgentSessionStore {
                 String nativeId = val.path("nativeSessionId").asText("");
                 String updatedAt = val.path("updatedAt").asText("");
                 if (!harness.isBlank() && !cwd.isBlank() && !nativeId.isBlank()) {
-                    result.put(entry.getKey(), new Binding(harness, cwd, nativeId, updatedAt));
+                    result.put(entry.getKey(), new Binding(harness, cwd, nativeId, updatedAt,
+                            val.hasNonNull("compactedTokens") ? val.path("compactedTokens").longValue() : null,
+                            val.hasNonNull("compactedWindow") ? val.path("compactedWindow").longValue() : null));
                 }
             });
         } catch (IOException | RuntimeException failure) {
@@ -161,6 +194,8 @@ public final class CreationAgentSessionStore {
                 node.put("harness", b.harness());
                 node.put("cwd", b.cwd());
                 node.put("nativeSessionId", b.nativeSessionId());
+                if (b.compactedTokens() != null) node.put("compactedTokens", b.compactedTokens());
+                if (b.compactedWindow() != null) node.put("compactedWindow", b.compactedWindow());
                 node.put("updatedAt", b.updatedAt() == null ? Instant.now().toString() : b.updatedAt());
             }
             temp = Files.createTempFile(file.getParent(), ".agent-sessions-", ".tmp");

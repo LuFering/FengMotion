@@ -18,7 +18,7 @@ import os from 'node:os'
 import net from 'node:net'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createTimelineCollector, timelineAdapter } from './timeline.mjs'
 import { KIT_IMPORT, kitEntry, kitHash, normalizeKitVersion } from './kit/resolve.mjs'
 
@@ -547,7 +547,7 @@ export function renderQuality(value) {
 }
 
 /** 打包缓存格式版本：改 bundlerOverride 或适配器生成方式时加一，让旧缓存失效。 */
-const BUNDLE_CACHE_FORMAT = 2
+const BUNDLE_CACHE_FORMAT = 3
 /** 最多保留的打包结果数，按最近使用时间淘汰。 */
 const BUNDLE_CACHE_KEEP = 16
 const BUNDLE_COMPLETE_MARK = '.fengmotion-bundle-complete'
@@ -775,7 +775,12 @@ export async function renderProject(options) {
       },
       bundlerOverride: config => {
         const { remotion: original, ...alias } = config.resolve.alias
-        return { ...config, resolve: { ...config.resolve,
+        const capture = {
+          test: /[\\/]remotion[\\/]dist[\\/]esm[\\/]index\.mjs$/,
+          loader: fileURLToPath(new URL('./sequence-window.mjs', import.meta.url)),
+        }
+        return { ...config, module: { ...config.module, rules: [capture, ...config.module.rules] },
+          resolve: { ...config.resolve,
           alias: { ...alias, 'remotion$': adapter, [`${KIT_IMPORT}$`]: kitEntryFile },
           modules: [options.nodeModules, ...(config.resolve.modules || ['node_modules'])] } }
       },

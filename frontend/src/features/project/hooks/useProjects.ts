@@ -1,8 +1,23 @@
+import { clearCachedDrafts } from '@/features/chat/model/draft/draftStore'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useCallback, useEffect, useState } from 'react'
 import type { ProjectSummary } from '@/features/project/model/projects'
 import type { ProjectSummary as ApiProject } from '@/api/contracts'
 import { studioHttpApi } from '@/api'
+
+export interface ProjectPictureSpecPatch {
+  width: number | null
+  height: number | null
+  fps: number | null
+  targetDurationMs: number | null
+}
+
+export interface ProjectPictureSpecSaveResult {
+  savedOnServer: boolean
+}
+
+// 同项目的下一次 GET 必须等上一次 PATCH 落定，才能拿到最新 etag。
+const specSaves = new Map<string, Promise<ProjectPictureSpecSaveResult>>()
 
 export interface NewProjectInput {
   name: string
@@ -31,12 +46,14 @@ export class CreationGate {
 
 /** 将 API 项目数据转换为现有页面使用的字段和单位。 */
 function toProject(p: ApiProject): ProjectSummary {
+  const settings = p.settings
   return {
     id: p.id, name: p.name, tagline: p.tagline, stage: p.stage,
     duration: p.durationMs / 1000, doneClips: 0, totalClips: 0,
     segments: p.counts.storyboardSegments, compositions: p.counts.compositions,
     cover: p.coverUrl ?? '', path: p.rootPath, updatedAt: p.updatedAt,
     genome: p.genomeId ?? undefined,
+    settings,
     targetDuration: p.targetDurationMs == null ? undefined : p.targetDurationMs / 1000,
   }
 }
@@ -181,6 +198,23 @@ export function useProjects() {
     store.replace(toProject(updated))
   }, [store])
 
+  const updatePictureSpec = useCallback(async (id: string, spec: ProjectPictureSpecPatch): Promise<ProjectPictureSpecSaveResult> => {
+    const previous = specSaves.get(id)
+    const save = async () => {
+      const current = await studioHttpApi().projects.get(id)
+      const updated = await studioHttpApi().projects.update(id, spec, current.etag)
+      store.replace(toProject(updated))
+      return { savedOnServer: true }
+    }
+    const pending = previous ? previous.then(save, save) : save()
+    specSaves.set(id, pending)
+    try {
+      return await pending
+    } finally {
+      if (specSaves.get(id) === pending) specSaves.delete(id)
+    }
+  }, [store])
+
   /**
    * 归档项目：移出列表，目录与成片仍留在磁盘上。
    *
@@ -201,10 +235,11 @@ export function useProjects() {
    */
   const purge = useCallback(async (id: string) => {
     await studioHttpApi().projects.purge(id)
+    await clearCachedDrafts(id).catch(() => console.warn('[DraftStore] 项目已删除，本机草稿未能完全清理'))
     store.remove(id)
   }, [store])
 
-  return { list, loading, error, refresh, create, createBlank, rename, archive, purge }
+  return { list, loading, error, refresh, create, createBlank, rename, updatePictureSpec, archive, purge }
 }
 
 /** 侧栏 / 列表「新建项目」共用的会话创建结果。 */

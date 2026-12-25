@@ -55,8 +55,11 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     followRef.current = follow
     window.clearTimeout(showTimer.current)
     if (follow) { setAway(false); return }
-    showTimer.current = window.setTimeout(() => { if (!followRef.current) setAway(true) }, SHOW_DELAY_MS)
-  }, [])
+    showTimer.current = window.setTimeout(() => {
+      const el = scrollRef.current
+      if (!followRef.current && el && el.scrollHeight - el.clientHeight - el.scrollTop > 16) setAway(true)
+    }, SHOW_DELAY_MS)
+  }, [scrollRef])
 
   /** 内容够高了就放回原位置 */
   const tryRestore = useCallback(() => {
@@ -131,7 +134,11 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
       })
       /* 上翻或恢复阅读位置时只登记身份，不事后补滚；用户的阅读优先。 */
       if (!fresh.length || !followRef.current || restoreRef.current !== null) return
+      const maxScroll = el.scrollHeight - el.clientHeight
+      /* 内容本身未超出视口（无需滚动）时保持贴底跟随，避免空旷线程里冒出无意义的「回到最新」。 */
+      if (maxScroll <= 16) return
       const top = Math.max(0, el.scrollTop + fresh[0].getBoundingClientRect().top - el.getBoundingClientRect().top - 24)
+      if (maxScroll - top <= 16) return
       /* 先暂停，再改位置：同一帧的 ResizeObserver 也不能把长卡拉回末尾。 */
       setFollow(false)
       el.scrollTop = top
@@ -143,6 +150,11 @@ export function useScrollFollow(scrollRef: RefObject<HTMLElement | null>, conten
     const observer = new ResizeObserver(() => {
       revealNewCard()
       if (restoreRef.current !== null) { tryRestore(); return }
+      if (!followRef.current && el.scrollHeight - el.clientHeight <= 16) {
+        followRef.current = true
+        setAway(false)
+        return
+      }
       if (followRef.current && Date.now() >= smoothUntilRef.current) el.scrollTop = el.scrollHeight
     })
     observer.observe(content)

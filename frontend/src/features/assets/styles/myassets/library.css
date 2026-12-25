@@ -162,7 +162,6 @@ html[data-theme="tactile"] .mya-library .mya-card { border-color: var(--line2); 
 @media (max-width: 1200px) {
   .mya.mya-library { padding: 16px; }
   .mya-library .mya-org { flex-basis: 188px; }
-  .mya-library .mya-inspector { position: absolute; right: 0; top: 0; bottom: 0; width: min(360px, 100%); max-width: none; z-index: 50; box-shadow: -12px 0 40px #0003; border-color: var(--line2); }
 }
 @media (max-width: 800px) {
   .mya.mya-library { padding: 12px; gap: 12px; }
@@ -204,5 +203,22 @@ html[data-theme="tactile"] .mya-library { --action-fill: var(--acc); --action-ho
   background-size: 16px 16px;
 }
 .mya-library .mya-preview[data-media="image"] img { background: transparent; }
-.mya-library dialog.mya-inspector { position: fixed; inset: 16px 16px 16px auto; margin: 0; padding: 0; width: min(360px, calc(100vw - 32px)); height: calc(100dvh - 32px); max-height: none; max-width: none; color: var(--tx); }
+.mya-library dialog.mya-inspector {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(440px, calc(100vw - 32px));
+  height: auto;
+  max-height: min(84dvh, 720px);
+  max-width: none;
+  border-radius: 16px;
+  border: 1px solid var(--line2);
+  box-shadow: var(--fm-shadow-float, 0 22px 60px rgba(0, 0, 0, .28));
+  color: var(--tx);
+}
+html[data-theme="tactile"] .mya-library dialog.mya-inspector {
+  border: 1.5px solid var(--fg, #22231f);
+  box-shadow: 5px 5px 0 var(--fg, #22231f);
+}
 .mya-library dialog.mya-inspector::backdrop { background: var(--scrim); }

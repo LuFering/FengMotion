@@ -4,9 +4,12 @@ import type { CreationState, FilmProjectState } from '@/api/workflowContext'
 import { useRoundOutcomes, recordRoundOutcome } from '@/features/chat/model/roundOutcomes'
 import type { OverlayGuidesState } from '@/features/workbench/components/WorkbenchTopBar'
 import { studioHttpApi } from '@/api'
+import { cancelWorktreeRender, hasPendingSourceRender, renderFailureInfo, resumeWorktreeRender, settlePendingSourceRender, type RenderJob } from '@/api/sourceRender'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { shouldRestoreLatestState, backfillRoundOutcomes } from '@/features/chat/services/roundOutcomeBackfill'
 import { notifyProjectRendered, onProjectRendered } from '@/features/project/services/projectRenderEvents'
+import { creationSnapshot } from '@/features/chat/services/creationTurnsStore'
+import { isRunningState } from '@/features/chat/model/creationTurn'
 import { useWorkbenchReview } from '@/features/workbench/hooks/useWorkbenchReview'
 import { useSceneVersions } from '@/features/workbench/hooks/useSceneVersions'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
@@ -27,6 +30,13 @@ export function shouldRestoreSavedReferences(args: {
   if (referencesEdited || hasLocalTargetSnapshot) return false
   if (!boundSessionId || !saved?.sessionId || saved.sessionId !== boundSessionId) return false
   return Array.isArray(saved.references) && saved.references.length > 0
+}
+
+/** 识别创作或出片链返回的未收尾工作稿错误码。 */
+export function isSourceRecoveryRequired(error: unknown): boolean {
+  const value = error as { code?: unknown; errorCode?: unknown; details?: { rawCode?: unknown } } | null
+  const code = value?.details?.rawCode ?? value?.code ?? value?.errorCode
+  return code === 'source_recovery_required' || (typeof error === 'string' && /source_recovery_required|工作稿存在未收尾写入/.test(error))
 }
 
 export interface UseProjectRenderArgs {
@@ -95,14 +105,36 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
      与「运行演示」不同，这条走真实后端 —— 会在项目目录里产出一个能播放的 mp4。
      界面必须让用户分清两者，所以按钮文案与结果提示都写明「真实」。 */
   const [realRenderBusy, setRealRenderBusy] = useState(false)
+  /** 本次出片开始的时间（毫秒），供对话底部状态计时；不出片时为 null */
+  const [renderStartedAt, setRenderStartedAt] = useState<number | null>(null)
+  const [cancellingRender, setCancellingRender] = useState(false)
+  const renderInFlightRef = useRef(false)
+  const cancellingRenderRef = useRef(false)
   /* 项目工程：agent 写的 Remotion 源码。ready=true 表示有可渲染的工程。
      就绪时「真实渲染」渲染的是这份工程，而不是内置标题卡 ——
      后者只是占位，渲出来的不是用户要的片子。 */
   const [filmProject, setFilmProject] = useState<FilmProjectState | null>(null)
   const [filmRenderError, setFilmRenderError] = useState('')
+  const [recoveryRequiredState, setRecoveryRequiredState] = useState<{ sessionId: string | null; value: boolean }>({ sessionId: boundSessionId, value: false })
+  const recoveryRequired = recoveryRequiredState.sessionId === boundSessionId ? recoveryRequiredState.value : false
+  const setRecoveryRequired = useCallback((value: boolean) => {
+    setRecoveryRequiredState({ sessionId: boundSessionId, value })
+  }, [boundSessionId])
+  /* 记录已手动恢复过的创作状态键，切会话再切回时不再把旧的 source_recovery_required 错误重新弹起 */
+  const recoveredCreationKeyRef = useRef<string | null>(null)
+  const markCurrentCreationRecovered = useCallback(() => {
+    recoveredCreationKeyRef.current = restoredCreationAtRef.current
+  }, [restoredCreationAtRef])
   /* agent 最近一次改工程后的说明。用户需要知道「它到底改了什么」，
      而不是只看到画面变了却不知道为什么。 */
-  const [agentReply, setAgentReply] = useState('')
+  const [agentReplyState, setAgentReplyState] = useState<{ sessionId: string | null; value: string }>({ sessionId: boundSessionId, value: '' })
+  const agentReply = agentReplyState.sessionId === boundSessionId ? agentReplyState.value : ''
+  const setAgentReply: React.Dispatch<React.SetStateAction<string>> = useCallback((next) => {
+    setAgentReplyState((prev) => {
+      const current = prev.sessionId === boundSessionId ? prev.value : ''
+      return { sessionId: boundSessionId, value: typeof next === 'function' ? next(current) : next }
+    })
+  }, [boundSessionId])
   /* 这次创作实际解析到的三库资源。
      消息里存了引用不等于 agent 用上了 —— 把解析结果显示出来，
      用户才能核对「我选的素材/参考片/特效有没有真的传下去」。 */
@@ -131,7 +163,14 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
    */
   const getRoundOutcome = useRoundOutcomes(projectId, boundSessionId)
   /* 仍在执行/刚完成时用于顶部状态；不再承担「哪一轮」的语义 */
-  const [awaitingActive, setAwaitingActive] = useState(false)
+  const [awaitingActiveState, setAwaitingActiveState] = useState<{ sessionId: string | null; value: boolean }>({ sessionId: boundSessionId, value: false })
+  const awaitingActive = awaitingActiveState.sessionId === boundSessionId ? awaitingActiveState.value : false
+  const setAwaitingActive: React.Dispatch<React.SetStateAction<boolean>> = useCallback((next) => {
+    setAwaitingActiveState((prev) => {
+      const current = prev.sessionId === boundSessionId ? prev.value : false
+      return { sessionId: boundSessionId, value: typeof next === 'function' ? next(current) : next }
+    })
+  }, [boundSessionId])
   /* 辅助查看覆盖层（三分构图线、安全区、画面规格） */
   const [overlayGuides, setOverlayGuides] = useState<OverlayGuidesState>({
     safeArea: false,
@@ -151,7 +190,7 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
       .then((state) => { if (active) setFilmProject(state) })
       .catch(() => { if (active) setFilmProject(null) })
     return () => { active = false }
-  }, [projectId, runsTick, editorExportTick])
+  }, [projectId, runsTick, editorExportTick, remoteCreationBusy])
 
   // 核对结果按会话和任务去重；用户此时选择的目标、草稿与消息取自最新的一次提交。
   const applySavedState = useEffectEvent((saved: CreationState) => {
@@ -195,9 +234,13 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
         }
       }
       const belongsToActiveSession = !saved.sessionId || !boundSessionId || saved.sessionId === boundSessionId
+      const alreadyRecovered = recoveredCreationKeyRef.current !== null && recoveredCreationKeyRef.current === key
       if (belongsToActiveSession) {
         setAwaitingActive(saved.state === 'awaiting_info')
-        setRealModifyError(saved.error ?? '')
+        if (!alreadyRecovered) {
+          setRealModifyError(saved.error ?? '')
+          if (isSourceRecoveryRequired(saved.error)) setRecoveryRequired(true)
+        }
       }
       if (shouldRestoreSavedReferences({
         saved,
@@ -210,12 +253,24 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     }
   })
 
+  useEffect(() => {
+    restoredCreationAtRef.current = null
+  }, [boundSessionId, restoredCreationAtRef])
+
   const refreshScene = useEffectEvent((current: () => boolean) => {
     void sceneVersions.refresh(true)
     void tasks.currentScene(projectId).then(probe => {
       if (current() && probe.scene) setCurrentSceneState(probe.scene)
     })
   })
+  const refreshVersions = sceneVersions.refresh
+  const readCurrentScene = tasks.currentScene
+  const refreshSceneNow = useCallback(() => {
+    void refreshVersions(true)
+    void readCurrentScene(projectId).then(probe => {
+      if (probe.scene) setCurrentSceneState(probe.scene)
+    })
+  }, [projectId, readCurrentScene, refreshVersions, setCurrentSceneState])
 
   useEffect(() => {
     let active = true
@@ -223,6 +278,7 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     let request = 0
     let lastError = ''
     const restore = async () => {
+      if (!active || document.hidden) return
       const id = ++request
       const current = () => active && request === id
       try {
@@ -233,7 +289,13 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
           setRealModifyError(existing => existing === resolved ? '' : existing)
           lastError = ''
         }
-        if (!saved) return
+        if (!saved) {
+          const snapshot = creationSnapshot(projectId)
+          const hasRunning = snapshot.jobs.some(job => isRunningState(job.state))
+          setRemoteCreationBusy(hasRunning)
+          if (!document.hidden) timer = setTimeout(() => void restore(), hasRunning ? 4000 : 15000)
+          return
+        }
         applySavedState(saved)
         const running = saved.state === 'running'
         if (!running) refreshScene(current)
@@ -258,7 +320,7 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
        也可能因用户切换会话而变。漏掉它的话，切换/自动绑定之后不会重新读取，
        于是「切回 A 成功过一次」不能代表所有进入顺序都可靠。 */
     // 按项目、会话与运行轮次恢复，不随 hooks 的对象引用重复请求。
-  }, [projectId, boundSessionId, runsTick, setRealModifyError])
+  }, [projectId, boundSessionId, runsTick, setRealModifyError, setRemoteCreationBusy])
 
   /* 历史轮次回填：按「项目 + 会话」拉该会话真实发生过的创作轮次，逐条写进共享 store。
      与上面「读最近一次状态」是两件事 —— 那个只能恢复最近一轮，这里补全历史。 */
@@ -293,45 +355,166 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
     loadHistory(projectId)
   }, [projectId])
 
-  /**
-   * 提交一次真实渲染。
-   *
-   * <p>当前用项目名与简报生成一个最小影片（标题 + 副标题），
-   * 先让链路可点可验；等场景编辑器能导出结构化分镜后，
-   * 这里的 film 换成编辑器产出的那份。</p>
-   */
-  /**
-   * 渲染项目工程。
-   *
-   * <p>这是「真实创作」的出口：渲的是 agent 写在项目里的 Remotion 源码。
-   * 与 {@link submitRealRender} 的区别不只是实现，而是产物性质 ——
-   * 那个渲的是内置标题卡，只能验证链路通不通；这个渲的是用户要的片子。</p>
-   *
-   * @returns 是否成功
-   */
-  const submitProjectRender = async (): Promise<boolean> => {
-    if (sourceOperationRef.current || realRenderBusy || realModifyBusy || remoteCreationBusy) return false
-    sourceOperationRef.current = true
+  const [renderDisconnected, setRenderDisconnected] = useState(false)
+  // 只接回当前标签页留存的任务。断线后再次点击仍走 GET，不重发渲染。
+  const submitProjectRender = async (resumeOnly = false, confirmedJob?: RenderJob): Promise<boolean> => {
+    const reconnect = resumeOnly || hasPendingSourceRender(projectId)
+    if (renderInFlightRef.current || (sourceOperationRef.current && !reconnect) || realRenderBusy || (!reconnect && (realModifyBusy || remoteCreationBusy))) return false
+    const ownsSourceOperation = !sourceOperationRef.current
+    setRenderDisconnected(false)
+    if (ownsSourceOperation) sourceOperationRef.current = true
+    renderInFlightRef.current = true
     setRealRenderBusy(true)
+    setRenderStartedAt(reconnect ? null : Date.now())
     setFilmRenderError('')
     try {
-      const result = await studioHttpApi().workflowContext.renderFilm(projectId, review.brief.original || undefined)
+      const result = reconnect
+        ? await resumeWorktreeRender(studioHttpApi().http, projectId, confirmedJob)
+        : await studioHttpApi().workflowContext.renderFilm(projectId, review.brief.original || undefined)
       setNotice(`已出片 v${result.version}`)
       /* 渲染提交了新版本：广播 project-rendered（R6-G1）。下方订阅负责刷新版本列表与当前场景、重读记录；
          监视器据此切到新版本并从 0 自动播放；对话页开着也会刷新。原来这里只在本地刷新、不广播，
          顶栏「出片」后新版本不会自动播放。 */
-      notifyProjectRendered(projectId, result.version)
+      if (reconnect) {
+        refreshSceneNow()
+        rereadRuns()
+      } else notifyProjectRendered(projectId, result.version)
       return true
     } catch (error) {
+      const failure = renderFailureInfo(error)
+      const code = failure.code
+      if (code === 'source_recovery_required' || code === 'recovery_manual_required') {
+        setRecoveryRequired(true)
+        setFilmRenderError(failure.message)
+        setNotice(failure.message)
+        return false
+      }
+      if (hasPendingSourceRender(projectId)) {
+        setRenderDisconnected(true)
+        setNotice('暂时无法确认出片结果，恢复连接后可接回原任务。')
+        return false
+      }
+      if (code === 'source_changed' || code === 'scene_version_conflict') {
+        refreshSceneNow()
+        const message = code === 'source_changed'
+          ? '工作稿已变化，已刷新版本列表，请核对最新基线后重新出片。'
+          : '项目版本已变化，已刷新版本列表，请核对最新版本后重新出片。'
+        setFilmRenderError(message)
+        setNotice(message)
+        return false
+      }
+      if (code === 'source_already_rendered' || code === 'source_render_outdated' || code === 'render_queue_full') {
+        setNotice(errorMessage(error, '请核对工作稿与成片版本'))
+        rereadRuns()
+        return false
+      }
+      if (code === 'render_cancelled') {
+        setFilmRenderError('')
+        setNotice('已取消出片，工作稿仍保留')
+        return false
+      }
       /* 失败原因要透出来：渲染失败可能是语法错误、超时、缺入口，
          每种都指向不同的下一步，一句「渲染失败」等于没说。 */
-      const message = errorMessage(error, '无法完成出片，请检查本机服务后重试。')
+      const message = failure.code ? failure.message : errorMessage(error, failure.message)
       setFilmRenderError(message)
       setNotice(`渲染失败：${message.slice(0, 160)}`)
       return false
     } finally {
-      sourceOperationRef.current = false
+      renderInFlightRef.current = false
+      setRenderStartedAt(null)
+      cancellingRenderRef.current = false
+      setCancellingRender(false)
+      if (ownsSourceOperation) sourceOperationRef.current = false
       setRealRenderBusy(false)
+    }
+  }
+
+  const reconnectingRef = useRef(false)
+  const reconnectRender = useEffectEvent(async (isActive: () => boolean) => {
+    if (reconnectingRef.current) return
+    reconnectingRef.current = true
+    try {
+      if (!hasPendingSourceRender(projectId)) {
+        if (isActive()) setRenderDisconnected(false)
+        return
+      }
+      const settled = await settlePendingSourceRender(studioHttpApi().http, projectId)
+      if (!isActive()) return
+      if (settled.status === 'missing' || settled.status === 'none') {
+        setRenderDisconnected(false)
+        return
+      }
+      if (settled.status === 'in_flight') {
+        setRenderDisconnected(false)
+        if (!renderInFlightRef.current) void submitProjectRender(true)
+        return
+      }
+      if (settled.status === 'terminal') {
+        setRenderDisconnected(false)
+        refreshScene(isActive)
+        rereadRuns()
+        if (settled.job.state === 'rendered') {
+          setFilmRenderError('')
+          return
+        }
+        const failure = renderFailureInfo(settled.job)
+        if (settled.job.state === 'cancelled' || failure.code === 'render_cancelled') {
+          setFilmRenderError('')
+          setNotice(failure.message)
+          return
+        }
+        setFilmRenderError(failure.message)
+        setNotice(failure.message)
+        return
+      }
+      if (settled.status === 'active') {
+        setRenderDisconnected(false)
+        void submitProjectRender(true, settled.job)
+        return
+      }
+      if (settled.status === 'unconfirmed') setRenderDisconnected(true)
+    } catch {
+      if (!isActive()) return
+      if (hasPendingSourceRender(projectId)) setRenderDisconnected(true)
+      else setRenderDisconnected(false)
+    } finally {
+      reconnectingRef.current = false
+    }
+  })
+  useEffect(() => {
+    let active = true
+    const isActive = () => active
+    const timer = window.setTimeout(() => { void reconnectRender(isActive) }, 0)
+    const onOnline = () => { void reconnectRender(isActive) }
+    const onVisibility = () => { if (!document.hidden) void reconnectRender(isActive) }
+    window.addEventListener('online', onOnline)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      window.removeEventListener('online', onOnline)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [projectId])
+
+  /** 取消当前出片；没有进行中的请求时安全返回 false，不打扰用户。 */
+  const cancelProjectRender = async (): Promise<boolean> => {
+    if (cancellingRenderRef.current) return false
+    cancellingRenderRef.current = true
+    setCancellingRender(true)
+    let keepStopping = false
+    try {
+      const job = await cancelWorktreeRender(studioHttpApi().http, projectId)
+      keepStopping = job !== null && renderInFlightRef.current
+      return job !== null
+    } catch (error) {
+      setNotice(`取消出片失败：${errorMessage(error, '请稍后重试')}`)
+      return false
+    } finally {
+      if (!keepStopping) {
+        cancellingRenderRef.current = false
+        setCancellingRender(false)
+      }
     }
   }
 
@@ -354,5 +537,5 @@ export function useProjectRender({ boundSessionId, chat, editorExportTick, hasLo
       unsubscribe()
     }
   }, [projectId])
-  return { realRenderBusy, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen }
+  return { realRenderBusy, renderDisconnected, renderStartedAt, cancellingRender, filmProject, setAgentReply, setAwaitingActive, setUsedResources, getRoundOutcome, setResourcePickerOpen, overlayGuides, toggleOverlayGuide, awaitingActive, submitProjectRender, cancelProjectRender, usedResources, agentReply, filmRenderError, setFilmRenderError, resourcePickerOpen, recoveryRequired, setRecoveryRequired, markCurrentCreationRecovered }
 }

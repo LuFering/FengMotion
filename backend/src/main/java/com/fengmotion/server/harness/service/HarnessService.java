@@ -1,8 +1,11 @@
 package com.fengmotion.server.harness.service;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import org.springframework.stereotype.Service;
 
@@ -11,6 +14,7 @@ import com.fengmotion.server.harness.client.DshModelCatalog;
 import com.fengmotion.server.harness.config.HarnessProperties;
 import com.fengmotion.server.harness.domain.HarnessCapabilities;
 import com.fengmotion.server.harness.domain.HarnessDescriptor;
+import com.fengmotion.server.harness.domain.HarnessEngine;
 
 import lombok.RequiredArgsConstructor;
 
@@ -28,8 +32,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class HarnessService {
 
-    /** 本机唯一的引擎 ID；DSH 通过 SDK 协议接入。 */
-    public static final String DSH_ID = "dsh-sdk";
+    /** 保留旧客户端使用的 SDK 标识。 */
+    public static final String DSH_ID = HarnessEngine.DSH.id;
 
     private final HarnessProperties properties;
     private final DshLauncher launcher;
@@ -40,8 +44,8 @@ public class HarnessService {
     private volatile Probe cached;
     /** DSH 探测单飞锁，避免首页并发请求同时重复 spawn dsh 子进程。 */
     private final Object dshProbeLock = new Object();
-    /** 三引擎并行探测守护线程池，冷启/缓存过期时耗时由 t1+t2+t3 降为 max(t1,t2,t3)。 */
-    private final java.util.concurrent.ExecutorService probeExecutor = java.util.concurrent.Executors.newFixedThreadPool(3, r -> {
+    /** 独立探测各引擎，列表顺序以注册表为准。 */
+    private final java.util.concurrent.ExecutorService probeExecutor = java.util.concurrent.Executors.newFixedThreadPool(HarnessEngine.values().length, r -> {
         Thread t = new Thread(r, "fm-harness-probe");
         t.setDaemon(true);
         return t;
@@ -59,7 +63,10 @@ public class HarnessService {
      * @param models     可用模型
      * @param cachedAt   探测时间
      */
-    public record Probe(HarnessDescriptor descriptor, List<ModelEntry> models, Instant cachedAt) {
+    public record Probe(HarnessDescriptor descriptor, List<ModelEntry> models, Instant cachedAt, String reasonCode, boolean stale) {
+        public Probe(HarnessDescriptor descriptor, List<ModelEntry> models, Instant cachedAt) {
+            this(descriptor, models, cachedAt, null, false);
+        }
     }
 
     /**
@@ -99,52 +106,80 @@ public class HarnessService {
                     .isAfter(Instant.now())) {
                 return recheck;
             }
-            Probe fresh = doProbe();
+            Probe fresh;
+            try {
+                fresh = doProbe();
+            } catch (RuntimeException invalidConfig) {
+                fresh = new Probe(descriptor(HarnessDescriptor.Status.MISCONFIGURED, null, "请检查 DSH 启动路径和配置"),
+                        List.of(), Instant.now(), "misconfigured", false);
+            }
+            if (fresh.descriptor().status() != HarnessDescriptor.Status.AVAILABLE && recheck != null
+                    && !recheck.models().isEmpty() && properties.isEnabled()) {
+                fresh = new Probe(fresh.descriptor(), recheck.models(), fresh.cachedAt(), fresh.reasonCode(), true);
+            }
             cached = fresh;
             return fresh;
         }
     }
 
-    /**
-     * 获取全部引擎描述（三引擎并发探测，避免串行冷探叠满超时）。
-     */
+    public List<Probe> listProbes() {
+        var futures = Arrays.stream(HarnessEngine.values()).map(engine ->
+                CompletableFuture.supplyAsync(() -> probe(engine), probeExecutor)).toList();
+        return futures.stream().map(CompletableFuture::join).toList();
+    }
+
+    private Probe probe(HarnessEngine engine) {
+        if (engine == HarnessEngine.DSH) return probe();
+        var external = nativeHarnesses.probe(engine.id);
+        return new Probe(external.descriptor(), external.models(), external.at(), external.reasonCode(), external.stale());
+    }
+
     public List<HarnessDescriptor> listDescriptors() {
-        var dshFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> probe().descriptor(), probeExecutor);
-        var codexFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> nativeHarnesses.probe("codex").descriptor(), probeExecutor);
-        var claudeFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> nativeHarnesses.probe("claude").descriptor(), probeExecutor);
-        return List.of(dshFuture.join(), codexFuture.join(), claudeFuture.join());
+        return listProbes().stream().map(Probe::descriptor).toList();
     }
 
-    /**
-     * 获取指定引擎的可用模型。
-     *
-     * @param harnessId 引擎 ID
-     * @return 模型列表；引擎不存在时为空
-     */
-    public List<ModelEntry> listModels(String harnessId) {
-        if (com.fengmotion.server.harness.client.NativeHarnesses.supports(harnessId)) return nativeHarnesses.probe(harnessId).models();
-        if (!DSH_ID.equals(harnessId)) {
-            return List.of();
-        }
-        return probe().models();
+    public List<ModelEntry> listModels(String id) {
+        return HarnessEngine.find(id).map(engine -> probe(engine).models()).orElse(List.of());
     }
 
-    /**
-     * 引擎是否真实可用。
-     *
-     * @return 探测状态为 {@code available} 时返回 true
-     */
-    public boolean isAvailable() {
-        return probe().descriptor().status() == HarnessDescriptor.Status.AVAILABLE;
+    public List<ModelEntry> options(String id, String model) throws IOException {
+        return nativeHarnesses.options(id, model);
     }
+
+    public boolean isAvailable() { return isAvailable(DSH_ID); }
 
     public boolean isAvailable(String id) {
-        if (id == null || id.isBlank() || id.equals("deepseek") || id.equals(DSH_ID)) return isAvailable();
-        return com.fengmotion.server.harness.client.NativeHarnesses.supports(id)
-                && nativeHarnesses.probe(id).descriptor().status() == HarnessDescriptor.Status.AVAILABLE;
+        if (id != null && !id.isBlank() && HarnessEngine.find(id).isEmpty()) return false;
+        return probe(HarnessEngine.selected(id)).descriptor().status() == HarnessDescriptor.Status.AVAILABLE;
     }
 
-    public void refresh() { cached = null; nativeHarnesses.refresh(); }
+    public void refresh(String id) {
+        if (id == null || HarnessEngine.selected(id) == HarnessEngine.DSH) {
+            synchronized (dshProbeLock) {
+                if (cached != null) cached = new Probe(cached.descriptor(), cached.models(), Instant.EPOCH, cached.reasonCode(), true);
+            }
+        }
+        if (id == null) nativeHarnesses.refresh();
+        else if (HarnessEngine.selected(id) != HarnessEngine.DSH) nativeHarnesses.refresh(id);
+    }
+
+    public void refresh() { refresh(null); }
+
+    /** ACP options are model-dependent and checked against the live session before prompting. */
+    public static void requireSelection(List<ModelEntry> models, String model, String effort, boolean acp) {
+        if (model != null && (model.isBlank() || model.length() > 256)) throw new IllegalArgumentException("无效的模型");
+        var selected = models.stream().filter(m -> model == null ? m.isDefault() : m.id().equals(model))
+                .findFirst().orElse(null);
+        if (model != null && selected == null) throw new IllegalArgumentException("模型不在所选引擎的目录中，请重新选择");
+        if (effort == null) return;
+        if (effort.isBlank() || effort.length() > 128 || effort.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("无效的推理强度");
+        }
+        if (acp) return;
+        if (selected == null || selected.reasoningEfforts() == null || !selected.reasoningEfforts().contains(effort)) {
+            throw new IllegalArgumentException("该模型未声明所选推理强度，请重新选择或使用默认值");
+        }
+    }
 
     /** 真正执行一次探测。 */
     private Probe doProbe() {
@@ -161,7 +196,7 @@ public class HarnessService {
             return new Probe(descriptor(
                     HarnessDescriptor.Status.UNAVAILABLE,
                     null,
-                    "找不到 dsh 可执行文件：" + properties.getBin()), List.of(), now);
+                    "未找到 dsh，请检查安装和配置路径"), List.of(), now, "not_installed", false);
         }
 
         String version = launcher.probeVersion();
@@ -169,7 +204,7 @@ public class HarnessService {
             return new Probe(descriptor(
                     HarnessDescriptor.Status.UNAVAILABLE,
                     null,
-                    "dsh 命令无法执行或返回非零退出码，请确认已安装并在 PATH 中"), List.of(), now);
+                    "dsh 命令无法执行或返回非零退出码，请确认已安装并在 PATH 中"), List.of(), now, "launch_failed", false);
         }
 
         // 版本能拿到说明命令可执行；模型配置的正确性由 provider/model 是否非空来表达。
@@ -182,34 +217,18 @@ public class HarnessService {
                     "缺少 provider 或 model 配置，无法发起对话"), List.of(), now);
         }
 
-        // 模型目录读 DSH 自己组合出的配置树（--dump-config），而不是只回显配置里的单个模型：
-        // provider 下通常有十几个模型，只给一个会让前端的模型选择器形同虚设。
-        List<DshModelCatalog.Entry> discovered = catalog.read(properties.getProvider());
-        List<ModelEntry> models;
-        if (discovered.isEmpty()) {
-            // 暂时读不到时保留上次目录中的模型，但不能把过期的推理能力当作当前事实。
-            Probe previous = cached;
-            models = previous != null && !previous.models().isEmpty()
-                    ? previous.models().stream().map(m -> new ModelEntry(m.id(), m.label(), m.isDefault(),
-                            m.contextWindow(), m.maxTokens(), null)).toList()
-                    : List.of(new ModelEntry(properties.getModel(), properties.getModel(), true, null, null, null));
-        } else {
-            String active = properties.getModel();
-            models = discovered.stream()
-                    .map(e -> new ModelEntry(
-                            e.id(),
-                            e.label(),
-                            e.id().equals(active),
-                            e.contextWindow(),
-                            e.maxTokens(),
-                            e.reasoningEfforts()))
-                    .toList();
+        if (properties.patchPath() != null && !java.nio.file.Files.isRegularFile(properties.patchPath())) {
+            return new Probe(descriptor(HarnessDescriptor.Status.MISCONFIGURED, version,
+                    "找不到 DSH 配置补丁，请检查 FENGMOTION_DSH_PATCH"), List.of(), now, "patch_missing", false);
         }
-
-        return new Probe(
-                descriptor(HarnessDescriptor.Status.AVAILABLE, version, null),
-                models,
-                now);
+        var discovered = catalog.read(properties.getProvider());
+        if (discovered.isEmpty()) {
+            return new Probe(descriptor(HarnessDescriptor.Status.MISCONFIGURED, version,
+                    "未读到模型目录，请检查 SDK profile 和 provider 配置"), List.of(), now, "catalog_unavailable", false);
+        }
+        var models = discovered.stream().map(e -> new ModelEntry(e.id(), e.label(),
+                e.id().equals(properties.getModel()), e.contextWindow(), e.maxTokens(), e.reasoningEfforts())).toList();
+        return new Probe(descriptor(HarnessDescriptor.Status.AVAILABLE, version, null), models, now);
     }
 
     /**

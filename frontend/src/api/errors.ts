@@ -315,11 +315,18 @@ export function userMessageForError(error: ApiError, fallback?: string): string 
 
 /** 把契约的 `ApiErrorDetail` 转成 ApiError（用于 SSE 里的 `error` 事件）。 */
 export function apiErrorFromDetail(detail: ApiErrorDetail, httpStatus: number | null = null): ApiError {
+  const rawCode: unknown = detail.code
+  const known = isKnownApiCode(rawCode)
+  const fallback = httpStatus != null ? (HTTP_STATUS_FALLBACK[httpStatus] ?? 'internal_error') : 'internal_error'
+  const details: Record<string, unknown> = detail.details ? { ...detail.details } : {}
+  if (!known && typeof rawCode === 'string' && rawCode !== '') {
+    details.rawCode = rawCode
+  }
   return new ApiError({
-    code: isKnownApiCode(detail.code) ? detail.code : 'internal_error',
+    code: known ? rawCode : fallback,
     message: detail.message,
     httpStatus,
-    details: detail.details ?? null,
+    details: Object.keys(details).length > 0 ? details : null,
     requestId: detail.requestId ?? null,
   })
 }

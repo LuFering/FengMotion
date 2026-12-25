@@ -14,7 +14,10 @@ CREATE TABLE IF NOT EXISTS projects (
     updated_at TEXT,
     archived INTEGER NOT NULL DEFAULT 0,
     archived_at TEXT,
-    etag TEXT
+    etag TEXT,
+    width INTEGER,
+    height INTEGER,
+    fps REAL
 );
 
 -- 保存属于项目的对话会话。deleted_at 非空表示会话已软删除：

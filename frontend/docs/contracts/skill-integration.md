@@ -50,7 +50,7 @@ SkillIntegrationSpec {
     ready?: { path: string, kind: 'promise' | 'function' }
   }
   inputs: { id, label, kind: 'text'|'audio'|'video'|'image'|'file', required: boolean }[]
-  steps: { id, title, instruction, sourceRef: string, outputs: string[], checkpoint: boolean, allowedWrites?: string[] }[]
+  steps: { id, title, instruction, sourceRef: string, outputs: string[], checkpoint?: boolean /* 仅兼容旧接入说明，不参与执行 */, allowedWrites?: string[] }[]
   requirements: { kind: 'command'|'node-package'|'python-package'|'file'|'resource-file'|'resource-dir'|'service', name, required: boolean, when?: string }[]
   reviewChecks: { id, label, sourceRef: string }[]
   outputs: { kind: 'video'|'audio'|'captions'|'report'|'image'|'project', label }[]

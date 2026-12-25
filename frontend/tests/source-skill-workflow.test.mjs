@@ -1,4 +1,4 @@
-// 技能步骤画布：不同步骤数/内容、零 run 的选择与拖动、confirm→next、重复点击与丢回执保留 requestId、
+// 技能步骤画布：不同步骤数/内容、零 run 的选择与拖动、无审看接口、重复点击与丢回执保留 requestId、
 // 运行中刷新只 GET、前置未完成禁跳、项目切换旧响应隔离、长标题与窄窗、布局保存不重建执行顺序。
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
@@ -124,9 +124,8 @@ test('顺序与动作：前置未完成禁跳；首步开始、needs_input 继�
   assert.equal(model.sourceStepAction(running.steps[1], running).kind, 'wait')
   assert.equal(model.sourceStepAction(running.steps[0], running).kind, 'wait')
 
-  const awaiting = views(['completed', 'awaiting_confirmation', 'pending'])
-  assert.equal(model.sourceStepAction(awaiting.steps[1], awaiting).kind, 'confirm')
-  assert.equal(model.sourceStepAction(awaiting.steps[2], awaiting).kind, 'wait', '确认前不能跳到下一步')
+  const ready = views(['completed', 'completed', 'pending'])
+  assert.equal(model.sourceStepAction(ready.steps[2], ready).kind, 'start')
 
   const failed = views(['completed', 'failed', 'pending'])
   assert.equal(model.sourceStepAction(failed.steps[1], failed).kind, 'retry')
@@ -190,7 +189,7 @@ test('画布源文件：只能拖动、不连线、不删除、不进删除快�
   assert.match(code, /WorkflowProjectApplication/, '未绑定项目时也能从这里应用')
 })
 
-test('状态机：进入与刷新只 GET；confirm 后再开始下一步；运行中轮询；取消等服务确认', () => {
+test('状态机：进入与刷新只 GET；运行中轮询；取消等服务确认', () => {
   const code = src('features/workflow/hooks/useSourceSkillWorkflow.ts')
   const effect = code.slice(code.indexOf('/* 进入 / 切项目'), code.indexOf('/* 运行中轮询'))
   assert.match(effect, /void read\(\)/)
@@ -200,7 +199,7 @@ test('状态机：进入与刷新只 GET；confirm 后再开始下一步；运�
   assert.ok(!poll.includes('useCallback'), '切段应止于轮询 effect')
   assert.match(poll, /readClient\(\)\.get\(projectId\)/)
   assert.doesNotMatch(poll, /\.(run|confirm)\(/)
-  assert.match(code, /shareInFlight\(requestId/)
+  assert.match(code, /shareInFlight\(record\.requestId/)
   assert.match(code, /isDefiniteRejection/)
   assert.match(code, /reconcile\(\(value\) => value\.steps\.some/, '丢回执按原身份接回')
   const cancel = code.slice(code.indexOf('const cancelRunning'), code.indexOf('const addReferences'))
@@ -248,7 +247,7 @@ test('确定性拒绝才丢身份；超时/断网/5xx 保留以便接回', () =>
   assert.equal(requests.isDefiniteRejection(new Error('Request timed out after 10 seconds')), false)
 })
 
-test('API 契约：GET/run/confirm 路径与字段名；run 带 harness 选择与幂等键', async () => {
+test('API 契约：GET/run/skip 路径与字段名；run 带 harness 选择与幂等键', async () => {
   const calls = []
   const http = {
     get: (path, options) => { calls.push({ method: 'GET', path, options }); return Promise.resolve({}) },
@@ -262,27 +261,25 @@ test('API 契约：GET/run/confirm 路径与字段名；run 带 harness 选择�
   assert.equal(calls[1].path, '/projects/p1/skill-workflow/run')
   assert.deepEqual(calls[1].body, { requestId, expectedRevision: 4, integrationRevision: 3, stepId: 's1', instruction: 'hi', harness: 'codex', model: 'm', reasoningEffort: 'high' })
   assert.equal(calls[1].options.idempotencyKey, requestId, '幂等键就是 requestId')
-  await client.confirm('p1', { requestId, expectedRevision: 4, integrationRevision: 3, stepId: 's1' })
-  assert.equal(calls[2].path, '/projects/p1/skill-workflow/confirm')
-  assert.deepEqual(Object.keys(calls[2].body).sort(), ['expectedRevision', 'integrationRevision', 'requestId', 'stepId'])
+  for (const key of ['confirm', 'activate', 'candidate']) assert.equal(key in client, false)
   const sumClient = apiModule.createSkillWorkflowResource({
     get: async (path, options) => { calls.push({ method: 'GET', path, options }); return { items: [] } },
     post: async (path, body, options) => { calls.push({ method: 'POST', path, body, options }); return {} },
     url: () => '',
   })
   await sumClient.summaries(['p1', 'p2', 'p1'])
-  assert.equal(calls[3].path, '/skill-workflows/summaries')
-  assert.equal(calls[3].options.query.projectIds, 'p1,p2')
+  assert.equal(calls[2].path, '/skill-workflows/summaries')
+  assert.equal(calls[2].options.query.projectIds, 'p1,p2')
   const skipRid = requests.newRequestId()
   await sumClient.skip('p1', { requestId: skipRid, expectedRevision: 5, integrationRevision: 3, stepId: 's3', reason: '无参考视频' })
-  assert.equal(calls[4].path, '/projects/p1/skill-workflow/skip')
-  assert.equal(calls[4].options.idempotencyKey, skipRid)
-  assert.deepEqual(calls[4].body, { requestId: skipRid, expectedRevision: 5, integrationRevision: 3, stepId: 's3', reason: '无参考视频' })
+  assert.equal(calls[3].path, '/projects/p1/skill-workflow/skip')
+  assert.equal(calls[3].options.idempotencyKey, skipRid)
+  assert.deepEqual(calls[3].body, { requestId: skipRid, expectedRevision: 5, integrationRevision: 3, stepId: 's3', reason: '无参考视频' })
   const refRid = requests.newRequestId()
   const ref = { id: 'upload:f1', role: 'context', kind: 'upload', fileId: 'f1', name: 'song.mp3', purpose: 'audio', label: 'song.mp3 · 音频' }
   await sumClient.run('p1', { requestId: refRid, expectedRevision: 5, integrationRevision: 3, stepId: 's1', instruction: '开始', references: [ref] })
-  assert.equal(calls[5].path, '/projects/p1/skill-workflow/run')
-  assert.deepEqual(calls[5].body.references, [ref])
+  assert.equal(calls[4].path, '/projects/p1/skill-workflow/run')
+  assert.deepEqual(calls[4].body.references, [ref])
   assert.equal(typeof apiIndex.studioHttpApi, 'function')
 })
 

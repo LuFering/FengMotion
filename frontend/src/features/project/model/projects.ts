@@ -1,3 +1,4 @@
+import type { ProjectSettings } from '@/api/contracts'
 import { PRODUCTION_FACTS } from '@/demo/productionData'
 
 /**
@@ -47,6 +48,7 @@ export interface ProjectSummary {
   genome?: string
   /** 目标时长（秒）—— planned 项目还没有成片 */
   targetDuration?: number
+  settings?: ProjectSettings
 }
 
 export const STAGE_LABEL: Record<ProjectStage, string> = {

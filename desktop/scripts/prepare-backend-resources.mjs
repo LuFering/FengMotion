@@ -65,7 +65,7 @@ const PREVIEW_RUNTIME_PACKAGES = ['esbuild', '@babel/core', '@babel/parser', 're
 const NATIVE_RUNTIME_PACKAGES = [
   'gsap', 'three', 'simplex-noise', 'roughjs',
   '@tailwindcss/node', '@tailwindcss/oxide', 'tailwindcss',
-  '@untitledui/icons', 'class-variance-authority', 'cn', 'media-icons', 'radix-ui',
+  'class-variance-authority', 'cn', 'media-icons', 'radix-ui',
   'tw-animate-css', 'shadcn', '@fontsource-variable/geist',
 ]
 const livePreviewSrc = path.resolve(repoRoot, '..', 'frontend', 'live-preview')
@@ -220,6 +220,8 @@ export function createRemotionRuntimePackage(frontendModules = path.resolve(repo
     version: '0.0.0',
     dependencies: {
       ...Object.fromEntries(REMOTION_RUNTIME_PACKAGES.map((name) => [name, REMOTION_VERSION])),
+      // 旧工程仍可能引用它。前端已移除该包，沿用移除前锁文件的精确版本。
+      '@untitledui/icons': '0.0.23',
       ...Object.fromEntries([...PREVIEW_RUNTIME_PACKAGES, ...NATIVE_RUNTIME_PACKAGES].map((name) => {
         const manifest = path.join(frontendModules, name, 'package.json')
         const { version } = JSON.parse(readFileSync(manifest, 'utf8'))
@@ -450,7 +452,7 @@ function verify() {
 
   console.log('  JRE 体积:', (dirSizeBytes(jreDir) / 1024 / 1024).toFixed(1) + ' MB')
 
-  for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'timeline.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs', 'stills-budget.mjs',
+  for (const file of ['render.mjs', 'render-shared.mjs', 'render-project.mjs', 'timeline.mjs', 'clip-path.mjs', 'sequence-window.mjs', 'shot-assembly.mjs', 'inspect-source-target.mjs', 'stills-budget.mjs',
     'kit/resolve.mjs', 'kit/v1/index.ts', 'kit/v2/index.ts', 'kit/v2/fonts/NotoSansSC-Regular.subset.woff2']) {
     if (!existsSync(path.join(remotionOut, file))) {
       throw new Error(`缺少渲染脚本：${file}（项目工程渲染会失败）`)

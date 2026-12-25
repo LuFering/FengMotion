@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fengmotion.server.common.ProcessOutput;
 import com.fengmotion.server.harness.client.DshSdkSession.Listener;
 import com.fengmotion.server.harness.client.DshSdkSession.Outcome;
 
@@ -17,6 +18,7 @@ final class DshTurnEvents {
     private String failure;
     private int turn;
     private int step;
+    private String selection;
 
     DshTurnEvents(String sessionId, String cwd, ContextBreakdownMeter breakdownMeter) {
         this.sessionId = sessionId;
@@ -159,6 +161,16 @@ final class DshTurnEvents {
             }
 
             case "request/header" -> {
+                JsonNode config = data.path("header").path("config");
+                String model = identifier(config.path("model"));
+                if (!model.isEmpty()) {
+                    String provider = identifier(config.path("provider"));
+                    String effort = identifier(config.path("reasoningEffort"));
+                    String detail = ProcessOutput.redact("DeepSeek · " + (provider.isEmpty() ? "" : provider + "/")
+                            + model + (effort.isEmpty() ? "" : " · " + effort));
+                    if (!detail.equals(selection)) listener.onDiagnostic("selection", detail);
+                    selection = detail;
+                }
                 JsonNode tools = data.path("header").path("tools");
                 if (tools.isArray() && !tools.isEmpty()) {
                     long chars = tools.toString().length();
@@ -175,6 +187,13 @@ final class DshTurnEvents {
         }
         return false;
     }
+
+    private static String identifier(JsonNode node) {
+        String value = node.isTextual() ? node.textValue().strip() : "";
+        return value.length() <= 256 && value.chars().noneMatch(Character::isISOControl) ? value : "";
+    }
+
+    String selection() { return selection; }
 
     Outcome outcome() { return new Outcome(text.toString(), reasoning.result(), failed, failure); }
 

@@ -1,8 +1,5 @@
 import type { TaskRequest } from '@/api/studioApi'
-import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
-import { workflowRunStatusKey } from '@/features/workbench/model/monitorStatus'
-import type { WorkflowRun } from '@/features/workflow/services/workflowService'
-import { TASK_STATUS_LABEL } from '@/shared/lib/status'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 
 /** The sent request is immutable context, independent of the current selection. */
 export function RequestSnapshot({ request }: { request: TaskRequest | null | undefined }) {
@@ -18,12 +15,4 @@ export function RequestSnapshot({ request }: { request: TaskRequest | null | und
     {target?.kind === 'preview' && target.endTimeSeconds !== undefined && <><dt>结束位置</dt><dd>{target.endTimeSeconds.toFixed(3)} 秒</dd></>}
     {request.creativeBrief && <><dt>需求依据</dt><dd>{request.creativeBrief.original}<br/>{request.creativeBrief.corrections.map((c, i) => <span key={c.id}>补充 {i + 1}：{c.text}<br/></span>)}</dd></>}
   </dl></details>
-}
-
-/** Workflow runs and conversation requests share the execution drawer, not a fake unified progress. */
-export function WorkflowExecutionLog({ runs }: { runs: WorkflowRun[] }) {
-  if (!runs.length) return null
-  return <section className="wb-workflow-log" aria-label="工作流执行记录"><div className="wb-workflow-log-title"><UiIcon icon={SemIcons.clock} size="xs" />工作流演示记录</div>
-    {runs.slice(0, 8).map((run) => <details key={run.id} className="wb-workflow-run"><summary><b>{run.workflowName}</b><span>v{run.revision} · {new Date(run.startedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><span className="inline-flex items-center gap-1"><UiIcon icon={STATUS_ICONS[workflowRunStatusKey(run.status)]} size="xs" />{TASK_STATUS_LABEL[run.status] ?? run.status} · {run.artifacts.length} 项记录</span></summary><div className="wb-workflow-run-content">{run.events.map((event) => <p key={event.id}>{event.message}</p>)}{run.artifacts.map((artifact) => <details key={artifact.id}><summary>{artifact.title}</summary><p>{artifact.summary}</p><pre>{artifact.content}</pre></details>)}</div></details>)}
-  </section>
 }

@@ -18,7 +18,7 @@ import lombok.RequiredArgsConstructor;
  * 来源技能步骤运行（契约 skills.md §9）。
  *
  * <p>GET 只读步骤状态；run 每次都受理一次「只改稿」的草稿作业（不渲染、不自动进入下一步）；
- * confirm 只把用户对当前产物的确认写进台账。出片仍由用户显式发起，这条链路不代替用户做出片决定。</p>
+ * 出片仍由用户显式发起，这条链路不代替用户做出片决定。</p>
  */
 @RestController
 @RequestMapping("/api/projects/{projectId}/skill-workflow")
@@ -31,23 +31,6 @@ public class SkillWorkflowController {
         response.setHeader("Cache-Control", "no-store");
     }
 
-    /** 探测项目是否选用了可一键激活的多步外部视频技能（只读，未绑定时不报错）。 */
-    @GetMapping("/candidate")
-    public com.fengmotion.server.creation.service.ProjectWorkflowBindingService.CandidateSkill candidate(
-            @PathVariable String projectId,
-            @org.springframework.web.bind.annotation.RequestParam(value = "skillId", required = false) String skillId) {
-        return workflows.candidate(projectId, skillId).orElse(null);
-    }
-
-    /** 一键将外部多步视频技能绑定并激活为本项目的导演步骤工作流，返回完整步骤状态。 */
-    @PostMapping("/activate")
-    public SkillWorkflowState activate(@PathVariable String projectId,
-            @RequestBody(required = false) ActivateRequest request) {
-        return workflows.activate(projectId, request == null ? null : request.skillId());
-    }
-
-    public record ActivateRequest(String skillId) { }
-
     /** 当前项目的步骤状态；作业已结束但尚未登记时，这里按作业终态补记（不重新提交）。 */
     @GetMapping
     public SkillWorkflowState read(@PathVariable String projectId) {
@@ -58,12 +41,6 @@ public class SkillWorkflowController {
     @PostMapping("/run")
     public SkillWorkflowState run(@PathVariable String projectId, @RequestBody SkillWorkflowService.RunRequest request) {
         return workflows.run(projectId, request);
-    }
-
-    /** 确认当前等待确认的步骤产物：只推进状态，不调用模型、不渲染。 */
-    @PostMapping("/confirm")
-    public SkillWorkflowState confirm(@PathVariable String projectId, @RequestBody SkillWorkflowService.ConfirmRequest request) {
-        return workflows.confirm(projectId, request);
     }
 
     /** 跳过不适用的可选步骤：只推进状态并记录原因，不调用模型、不渲染。 */

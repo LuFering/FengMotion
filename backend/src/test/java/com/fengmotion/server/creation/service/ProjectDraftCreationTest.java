@@ -39,6 +39,7 @@ class ProjectDraftCreationTest {
         when(agent.run(any(Path.class), any(), any(), isNull(), eq("project"), isNull(), eq("draft-request"), isNull()))
                 .thenAnswer(invocation -> {
                     assertTrue(((String) invocation.getArgument(1)).contains("仅修改工作稿"));
+                    assertTrue(((String) invocation.getArgument(1)).contains("## 真实多轨与改稿范围"));
                     Path candidate = invocation.getArgument(0);
                     assertNotEquals(root, candidate);
                     assertFalse(Files.exists(root.resolve("src/index.tsx")));

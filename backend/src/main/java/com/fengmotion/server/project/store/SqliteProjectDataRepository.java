@@ -70,7 +70,8 @@ public class SqliteProjectDataRepository implements ProjectDataRepository {
     public int updateIfMatch(String id, String etag, ProjectChanges changes, Instant updatedAt, String nextEtag) {
         return mapper.updateIfMatch(new ProjectDataMapper.ProjectUpdateParams(
                 id, etag, changes.name(), changes.tagline(), changes.stage(), changes.genomeId(),
-                changes.targetDurationMs(), updatedAt.toString(), nextEtag));
+                changes.targetDurationMs(), changes.width(), changes.height(), changes.fps(),
+                updatedAt.toString(), nextEtag));
     }
 
     /**
@@ -96,6 +97,7 @@ public class SqliteProjectDataRepository implements ProjectDataRepository {
      */
     private ProjectData map(ProjectRow row) {
         return new ProjectData(row.getId(), row.getName(), row.getTagline(), row.getStage(), row.getGenomeId(),
-                row.getTargetDurationMs(), row.getRootPath(), row.getCreatedAt(), row.getUpdatedAt(), row.getEtag());
+                row.getTargetDurationMs(), row.getRootPath(), row.getCreatedAt(), row.getUpdatedAt(), row.getEtag(),
+                row.getWidth(), row.getHeight(), row.getFps());
     }
 }

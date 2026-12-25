@@ -1,9 +1,10 @@
-import type { DraftAttachment, SessionDraft } from './draftTypes'
+import { forgetDraftImages, prepareDraftImages, restoreDraftImages } from './draftImages'
+import type { DraftAttachment, SessionDraft, TargetSnapshot } from './draftTypes'
 
 export const STORAGE_PREFIX = 'fengmotion:session-draft:v1:'
 
 /** 从本地持久化存储安全恢复纯数据 */
-export function loadPersistedDraft(key: string): SessionDraft | null {
+export function loadPersistedDraft(key: string, onImages?: (images: NonNullable<TargetSnapshot['noteImages']>) => void): SessionDraft | null {
   try {
     const raw = localStorage.getItem(`${STORAGE_PREFIX}${key}`)
     if (!raw) return null
@@ -26,11 +27,15 @@ export function loadPersistedDraft(key: string): SessionDraft | null {
           refStart: a.refStart,
           refEnd: a.refEnd,
           refWants: a.refWants,
+          refAvoid: typeof a.refAvoid === 'string' && a.refAvoid ? a.refAvoid : undefined,
           fxId: a.fxId,
           fxVersion: a.fxVersion,
         }))
       : []
 
+    if (onImages && parsed.targetSnapshot && typeof parsed.imageToken === 'string') {
+      void restoreDraftImages(key, parsed.targetSnapshot, parsed.imageToken, onImages)
+    }
     return {
       text: typeof parsed.text === 'string' ? parsed.text : '',
       attachments,
@@ -54,12 +59,15 @@ export function persistDraft(key: string, draft: SessionDraft) {
     /* 显式选择本身也是草稿；只有文字为空不能丢掉用户的操作意图。 */
     if (!draft.text.trim() && !draft.attachments.length && !draft.targetSnapshot && !draft.pendingSubmission && !draft.continuationScopeMode && !draft.intentAction) {
       localStorage.removeItem(`${STORAGE_PREFIX}${key}`)
+      forgetDraftImages(key)
       return
     }
 
+    const cache = prepareDraftImages(key, draft.targetSnapshot)
     const safeTargetSnapshot = draft.targetSnapshot
       ? {
           ...draft.targetSnapshot,
+          noteImages: cache.inline,
           // 防止大体积 base64 预览帧把 localStorage 塞爆（QuotaExceededError）
           previewImage:
             typeof draft.targetSnapshot.previewImage === 'string' && draft.targetSnapshot.previewImage.length > 8192
@@ -69,11 +77,16 @@ export function persistDraft(key: string, draft: SessionDraft) {
       : draft.targetSnapshot
 
     const serializable = {
+      imageToken: cache.token,
       text: draft.text,
       targetSnapshot: safeTargetSnapshot,
       intentAction: draft.intentAction,
       continuationScopeMode: draft.continuationScopeMode ?? null,
-      pendingSubmission: draft.pendingSubmission,
+      // 重试记录不另存一份截图，避免绕过图片容量上限。
+      pendingSubmission: draft.pendingSubmission?.targetSnapshot ? {
+        ...draft.pendingSubmission,
+        targetSnapshot: { ...draft.pendingSubmission.targetSnapshot, noteImages: undefined, previewImage: undefined },
+      } : draft.pendingSubmission,
       updatedAt: draft.updatedAt,
       // 仅持久化有 fileId 或属于 asset/ref/fx 的有效附件元数据，绝不写入未上传的本地 File
       attachments: draft.attachments
@@ -92,12 +105,14 @@ export function persistDraft(key: string, draft: SessionDraft) {
           refStart: a.refStart,
           refEnd: a.refEnd,
           refWants: a.refWants,
+          refAvoid: a.refAvoid,
           fxId: a.fxId,
           fxVersion: a.fxVersion,
         })),
     }
 
     localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(serializable))
+    cache.commit?.()
   } catch (e) {
     console.warn('[DraftStore] failed to persist draft for', key, e)
   }

@@ -82,12 +82,17 @@ public class ProjectQueryService {
 
     private ProjectDetail map(ProjectData data, com.fasterxml.jackson.databind.JsonNode film) {
         // 项目目标时长可为空；设置对象中的基本类型使用 0 表示尚未指定。
+        // 项目显式保存的画面规格优先于默认 1920x1080@30，未保存时仍按实际工程/默认回退。
         Long target = data.targetDurationMs();
         var summary = ProjectContentSummary.from(film);
+        int width = data.width() != null && data.width() > 0 ? data.width() : summary.width();
+        int height = data.height() != null && data.height() > 0 ? data.height() : summary.height();
+        double fps = data.fps() != null && Double.isFinite(data.fps()) && data.fps() >= 1 && data.fps() <= 240
+                ? data.fps() : summary.fps();
         return new ProjectDetail(data.id(), data.name(), data.tagline(), data.stage(), data.genomeId(), summary.durationMs(), target,
                 summary.counts(), null, data.rootPath(),
                 data.createdAt(), data.updatedAt(), data.etag(),
-                new ProjectDetail.Settings(summary.width(), summary.height(), summary.fps(), target == null ? 0 : target, data.genomeId()));
+                new ProjectDetail.Settings(width, height, fps, target == null ? 0 : target, data.genomeId()));
     }
 
     /** 创建统一的查询参数错误响应。 */

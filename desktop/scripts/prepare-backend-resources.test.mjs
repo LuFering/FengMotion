@@ -9,7 +9,7 @@ import { createRemotionRuntimePackage } from './prepare-backend-resources.mjs'
 const NATIVE_BUILD_IMPORTS = [
   'esbuild', 'react', 'react-dom', 'gsap', 'three', 'simplex-noise', 'roughjs',
   '@tailwindcss/node', '@tailwindcss/oxide',
-  '@untitledui/icons', 'class-variance-authority', 'cn', 'media-icons', 'radix-ui',
+  'class-variance-authority', 'cn', 'media-icons', 'radix-ui',
   'tailwindcss', 'tw-animate-css', 'shadcn', '@fontsource-variable/geist',
 ]
 const FRONTEND_PACKAGES = [...NATIVE_BUILD_IMPORTS, '@babel/core', '@babel/parser']
@@ -36,6 +36,7 @@ test('原生影片的 JS、Tailwind 与本地字体依赖写入运行包，并�
     assert.equal(runtime.dependencies[name], versions[name], `${name} 必须使用前端安装的精确版本`)
   }
   assert.equal(runtime.dependencies.remotion, '4.0.519')
+  assert.equal(runtime.dependencies['@untitledui/icons'], '0.0.23', '旧工程图标包不依赖前端安装')
   assert.equal(runtime.dependencies['@remotion/bundler'], runtime.dependencies.remotion)
   for (const name of ['vite', '@tailwindcss/vite', 'playwright', 'typescript']) {
     assert.equal(runtime.dependencies[name], undefined, `不安装源构建未用到的 ${name}`)

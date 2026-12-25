@@ -18,7 +18,6 @@ public record SkillWorkflowSummary(
         long revision,
         int stepsTotal,
         int completedCount,
-        int checkpointCount,
         String overallStatus,
         String currentStepId,
         Integer currentStepIndex,
@@ -32,5 +31,5 @@ public record SkillWorkflowSummary(
     public record PreviewArtifact(String stepId, String path, String kind) { }
 
     /** 列表卡片微型流程图所需的轻量步骤状态。 */
-    public record StepDigest(String id, String status, boolean checkpoint) { }
+    public record StepDigest(String id, String status) { }
 }

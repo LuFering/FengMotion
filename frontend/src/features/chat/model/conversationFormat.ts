@@ -6,6 +6,9 @@ export const DIAGNOSTIC_LABEL: Record<string, string> = {
   'max-tokens': '本回合达到 token 上限，回复可能不完整',
   retry: '模型调用失败，正在重试',
   interrupted: '本轮被中断',
+  selection: '已确认模型参数',
+  permission: '操作未获授权',
+  session_reset: '引擎会话已重建',
 }
 
 /**

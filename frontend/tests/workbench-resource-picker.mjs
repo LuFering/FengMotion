@@ -44,8 +44,6 @@ try {
     ] })
     if (path.endsWith('/scene')) return reply({ projectId: project.id, initialized: false })
     if (path.endsWith('/source/state')) return reply({ projectId: project.id, ready: false })
-    if (path.endsWith('/skill-workflow')) return route.fulfill({ status: 409, json: { error: { code: 'skill_workflow_unavailable' } } })
-    if (path.endsWith('/skill-workflow/candidate')) return reply(null)
     if (path.endsWith('/tracks')) return reply({ tracks: [] })
     if (path.endsWith('/creation-jobs') || path.endsWith('/skill-films') || path === '/local-documents') return reply([])
     if (path === '/assets') {
@@ -66,7 +64,7 @@ try {
   await page.goto(origin + '/?view=production&project=' + project.id)
   await page.getByRole('button', { name: '引用与清空', exact: true }).click()
   calls.length = 0
-  await page.getByText('引用资源（素材 / 参考片 / 特效）', { exact: true }).first().click()
+  await page.getByRole('menuitem', { name: /从资源库引用/ }).click()
   const dialog = page.getByRole('dialog', { name: '从资源库引用' })
   const rows = dialog.locator('.wb-resource-row')
   const search = dialog.getByRole('searchbox', { name: '搜索素材' })

@@ -74,7 +74,7 @@ function mapNodes(wf: WorkflowDef | null): FmNode[] {
 
 export interface EditorInnerProps { workflowId: string; onBack: () => void; onOpenProject?: (projectId: string) => void; onOpenWorkbench?: (projectId: string) => void }
 
-function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
+function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: EditorInnerProps) {
   const savingState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const navigation = useNavigationGuard()
   const initial = useMemo(() => workflowService.getWorkflow(workflowId), [workflowId])
@@ -518,7 +518,10 @@ function EditorInner({ workflowId, onBack, onOpenProject }: EditorInnerProps) {
             draftsNeedMigration={!isStructured && hasLegacyDrafts({ legacyDrafts })}
             onOpenDrafts={() => setDraftsOpen(true)}
             projectLinked={!!workflow.projectId}
-            onOpenWorkbench={goReview}
+            onOpenWorkbench={() => {
+              if (workflow.projectId && onOpenWorkbench) onOpenWorkbench(workflow.projectId)
+              else goReview()
+            }}
           />
           <i className="wfe-pill-sep" aria-hidden="true" />
           {running ? (

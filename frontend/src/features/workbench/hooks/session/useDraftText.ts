@@ -1,6 +1,6 @@
 import { useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { useHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
-import { useHarnesses, modelsOf } from '@/features/harness/hooks/useHarnesses'
+import { useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { useCallback } from 'react'
 import type { WorkbenchProps } from '@/features/workbench/Workbench'
 
@@ -10,16 +10,12 @@ export interface UseDraftTextArgs {
   projectId: WorkbenchProps['projectId']
 }
 
-/** 工作台输入草稿与提交引擎：程序化写入或追加草稿（同步到会话草稿库），并解析本次提交用的引擎与模型。 */
+/** 工作台输入草稿与提交引擎：程序化写入或追加草稿，并用统一解析函数得出本次提交用的引擎载荷（失效模型绝不静默替换）。 */
 export function useDraftText({ boundSessionId, chat, projectId }: UseDraftTextArgs) {
   const sessionDraft = useSessionDraft(projectId, boundSessionId)
   const engineSelection = useHarnessSelection()
-  const engineProbe = useHarnesses()
-  const engineModels = modelsOf(engineProbe, engineSelection.harness).models
-  const submissionEngine = { ...engineSelection,
-    model: engineModels.find((m) => m.id === engineSelection.model)?.id
-      ?? engineModels.find((m) => m.default)?.id ?? engineModels[0]?.id,
-  }
+  const { resolved: resolvedEngine } = useResolvedEngineSelection(engineSelection)
+  const submissionEngine = resolvedEngine.submission
 
   // 统一程序化草稿写入：同时更新 React 状态与 sessionDraft 统一草稿库
   const setWorkbenchDraftText = useCallback((text: string) => {
@@ -28,10 +24,9 @@ export function useDraftText({ boundSessionId, chat, projectId }: UseDraftTextAr
   }, [chat, sessionDraft])
 
   const appendWorkbenchDraftText = useCallback((extra: string) => {
-    const current = sessionDraft.draft.text || chat.draft
-    const next = current.trim() ? `${current}\n${extra}` : extra
-    chat.setDraft(next)
-    sessionDraft.updateDraft({ text: next })
+    // 截帧是异步的，以写入时的最新草稿为准，保留等待期间新增的文字。
+    const next = sessionDraft.updateDraft(({ text }) => ({ text: text.trim() ? `${text}\n${extra}` : extra }))
+    chat.setDraft(next.text)
   }, [chat, sessionDraft])
-  return { sessionDraft, appendWorkbenchDraftText, submissionEngine, setWorkbenchDraftText }
+  return { sessionDraft, appendWorkbenchDraftText, submissionEngine, resolvedEngine, setWorkbenchDraftText }
 }

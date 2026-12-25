@@ -3,6 +3,9 @@ package com.fengmotion.server.creation.domain;
 public interface CreationSessionAccess {
     void validate(String projectId, String sessionId, String userMessageId);
 
+    /** Visible dialogue missed by a different engine. Tool inputs and private reasoning stay out. */
+    default String switchContext(String sessionId, String currentMessageId, java.time.Instant seenAt) { return ""; }
+
     void saveReply(String sessionId, String userMessageId, String requestId, String reply);
 
     /**
@@ -51,8 +54,6 @@ public interface CreationSessionAccess {
         return saveReplyReturningId(sessionId, userMessageId, requestId, reply, render, toolCalls, reasoning, reasoningSegments);
     }
 
-    /**
-     * 更新会话最后一条助手消息的上下文用量（手动压缩上下文后回写新水位）。
-     */
-    default void updateLatestAssistantUsage(String sessionId, com.fasterxml.jackson.databind.JsonNode usage) { }
+    /** 诊断只关联本次保存的回复，避免并发回合覆盖会话里的其他消息。 */
+    default void updateReplyDiagnostics(String messageId, com.fasterxml.jackson.databind.JsonNode diagnostics) { }
 }

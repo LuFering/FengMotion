@@ -39,7 +39,6 @@ function stepTone(status?: string): BlueprintStateKey {
   switch (status) {
     case 'completed': return 'done'
     case 'running': return 'running'
-    case 'awaiting_confirmation':
     case 'needs_input': return 'waiting'
     case 'failed':
     case 'cancelled': return 'failed'
@@ -134,7 +133,6 @@ function SkillStepsBlueprint({
       id: node.id,
       index: idx + 1,
       title: clipLabel(nodeTitle(node), 7),
-      checkpoint: Boolean(sum?.checkpoint ?? node.params.checkpoint),
       tone: stepTone(sum?.status),
     }
   })
@@ -181,19 +179,6 @@ function SkillStepsBlueprint({
         const x = startX + i * (cardW + gap)
         const isCurrent = step.tone === 'running' || step.tone === 'waiting'
         const num = String(step.index).padStart(2, '0')
-        if (step.checkpoint) {
-          const cx = x + cardW / 2
-          return (
-            <g key={step.id} className="wfh-bp-step" data-tone={step.tone}>
-              <path
-                d={`M${cx} ${midY - 30} L${cx + 30} ${midY} L${cx} ${midY + 30} L${cx - 30} ${midY} Z`}
-                className="wfh-bp-diamond"
-              />
-              <text x={cx} y={midY + 3.5} textAnchor="middle" className="wfh-bp-node-label">检查点</text>
-              <text x={cx} y={midY + 46} textAnchor="middle" className="wfh-bp-sub">{step.title}</text>
-            </g>
-          )
-        }
         const h = isCurrent ? 74 : 58
         const y = midY - h / 2
         return (
@@ -213,7 +198,7 @@ function SkillStepsBlueprint({
             <text x={x + 11} y={y + (isCurrent ? 41 : 39)} className="wfh-bp-node-label">{step.title}</text>
             {isCurrent && (
               <text x={x + 11} y={y + 60} className="wfh-bp-sub">
-                {step.tone === 'running' ? '运行中' : '等待确认'}
+                {step.tone === 'running' ? '运行中' : '需要补充'}
               </text>
             )}
           </g>

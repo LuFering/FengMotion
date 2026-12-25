@@ -6,12 +6,15 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-let server, m, ProjectsHome, chronicle, React, renderToString
+let server, m, ProjectsHome, chronicle, localTime, scenes, breeze, React, renderToString
 before(async () => {
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   m = await server.ssrLoadModule('/src/features/project/model/projectList.ts')
   ;({ ProjectsHome } = await server.ssrLoadModule('/src/features/project/ProjectsHome.tsx'))
   chronicle = await server.ssrLoadModule('/src/features/project/model/studioChronicle.ts')
+  localTime = await server.ssrLoadModule('/src/features/project/model/localTimePhase.ts')
+  scenes = await server.ssrLoadModule('/src/features/project/model/windowScene.ts')
+  ;({ breeze } = await server.ssrLoadModule('/src/features/project/components/windowLight.ts'))
   React = await import('react')
   ;({ renderToString } = await import('react-dom/server'))
 })
@@ -168,6 +171,86 @@ test('片场生物钟：样本不足 3 轮时安静降级，不编造导演画�
   assert.equal(profile.personaTitle, '节律形成中')
 })
 
+test('背景时段：按设备本地时钟划分晨间、白昼、黄昏与夜间', () => {
+  const localDate = (hour, minute = 0) => new Date(2026, 5, 21, hour, minute)
+  assert.equal(localTime.getLocalTimePhase(localDate(4, 59)), 'night')
+  assert.equal(localTime.getLocalTimePhase(localDate(5)), 'dawn')
+  assert.equal(localTime.getLocalTimePhase(localDate(7, 59)), 'dawn')
+  assert.equal(localTime.getLocalTimePhase(localDate(8)), 'day')
+  assert.equal(localTime.getLocalTimePhase(localDate(16, 29)), 'day')
+  assert.equal(localTime.getLocalTimePhase(localDate(16, 30)), 'dusk')
+  assert.equal(localTime.getLocalTimePhase(localDate(19, 59)), 'dusk')
+  assert.equal(localTime.getLocalTimePhase(localDate(20)), 'night')
+  assert.equal(localTime.getLocalTimePhase(new Date(Number.NaN)), 'night')
+})
+
+test('完整背景按本地时段切换，固定背景不受时钟与季节影响', () => {
+  const date = (month, hour, minute = 0) => new Date(2026, month - 1, 20, hour, minute)
+  const cases = [
+    [date(12, 4, 59), 'moon'], [date(12, 5), 'mist'], [date(12, 8), 'snow'],
+    [date(1, 10, 59), 'snow'], [date(2, 11), 'leaves'], [date(3, 8), 'leaves'],
+    [date(6, 16, 29), 'leaves'], [date(6, 16, 30), 'rain'], [date(6, 20), 'moon'],
+  ]
+  for (const [now, scene] of cases) {
+    assert.equal(scenes.resolveScene('auto', now), scene)
+    for (const fixed of Object.keys(scenes.SCENES)) assert.equal(scenes.resolveScene(fixed, now), fixed)
+  }
+})
+
+test('同一景色的投影、雾气、街灯和月光随本地日照变化', () => {
+  const light = hour => localTime.getWindowLight(new Date(2026, 4, 8, hour))
+  const morning = light(7)
+  const noon = light(12)
+  const evening = light(18)
+  const night = light(23)
+  assert.ok(morning.direction < noon.direction && noon.direction < evening.direction)
+  assert.ok(noon.stretch < morning.stretch && noon.stretch < evening.stretch)
+  assert.ok(morning.fog > noon.fog && evening.twilight > noon.twilight)
+  assert.ok(noon.lamps < evening.lamps && evening.lamps < night.lamps)
+  assert.equal(noon.moon, 0)
+  assert.equal(night.moon, 1)
+  assert.ok(light(21).direction > light(0).direction && light(0).direction > light(4).direction)
+})
+
+test('逐分钟检查固定景色的光照曲线，时段交接和午夜都连续', () => {
+  let prior = localTime.getWindowLight(new Date(2026, 4, 8, 0))
+  for (let minute = 1; minute <= 1440; minute++) {
+    const next = localTime.getWindowLight(new Date(2026, 4, 8, 0, minute))
+    for (const [key, value] of Object.entries(next)) {
+      assert.ok(Math.abs(value - prior[key]) < 0.015, key + ' at ' + minute)
+    }
+    prior = next
+  }
+  assert.deepEqual(prior, localTime.getWindowLight(new Date(2026, 4, 8, 0)))
+})
+
+test('只保存单个景色标识，旧组合或无效数据回落到自动模式', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const store = memoryStorage()
+  Object.defineProperty(globalThis, 'localStorage', { value: store, configurable: true })
+  try {
+    assert.equal(scenes.loadScene(), 'auto')
+    scenes.saveScene('leaves')
+    assert.equal(scenes.loadScene(), 'leaves')
+    const [key] = Object.keys(store.dump())
+    for (const bad of ['toString', '{"place":"woods","weather":"rain"}', 'missing']) {
+      store.setItem(key, bad)
+      assert.equal(scenes.loadScene(), 'auto')
+    }
+    for (const fixed of ['bamboo', 'water', 'blossom', 'moon']) {
+      scenes.saveScene(fixed)
+      const html = render()
+      assert.match(html, new RegExp(`data-scene="${fixed}"`))
+      assert.ok(html.includes(`data-time-phase="${localTime.getLocalTimePhase()}"`))
+    }
+    scenes.saveScene('auto')
+    assert.equal(scenes.loadScene(), 'auto')
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
+    else delete globalThis.localStorage
+  }
+})
+
 test('全部 24 小时均纳入生物钟，凌晨与午前的创作记录不会误判为全天均衡', () => {
   for (let hour = 0; hour < 24; hour++) {
     const hours = Array(24).fill(0)
@@ -231,6 +314,9 @@ test('默认时光汇总模式：渲染光场热力图、24h 片场生物钟、�
   const html = render({ onRename: async () => {}, onArchive: async () => {}, onPurge: async () => {} })
   assertButtons(html)
   assert.match(html, /data-mode="chronicle"/)
+  assert.match(html, /data-time-phase="(?:dawn|day|dusk|night)"/)
+  assert.match(html, /data-local-time-zone="[^"]+"/)
+  assert.equal((html.match(/<canvas class="pj-leaf-shadow"/g) ?? []).length, 1)
   assert.match(html, /aria-label="创作时间汇总"/)
   assert.match(html, /aria-label="近 16 周创作热力光场"/)
   assert.match(html, /aria-label="24 小时片场生物钟"/)
@@ -242,10 +328,44 @@ test('默认时光汇总模式：渲染光场热力图、24h 片场生物钟、�
   assert.equal((html.match(/新建项目/g) || []).length, 1)
 })
 
+test('风动投影：枝条有相位差，帧间连续，固定时间可复现', () => {
+  const frame = (time) => [1, 3, 5, 7].map(seed => breeze(time, seed))
+  const origin = frame(0)
+  assert.deepEqual(origin, frame(0))
+  assert.equal(new Set(origin).size, 4)
+  assert.notDeepEqual(origin, frame(0.7))
+  for (const t of [0, 1, 10, 1e5]) {
+    const sample = frame(t)
+    const next = frame(t + 1 / 30)
+    assert.ok(sample.every((value, i) => Math.abs(value) < 1.4 && Math.abs(next[i] - value) < 0.1))
+  }
+})
+
+test('实时背景与问候共用本地时间，装饰不拦截操作，减弱动效时不启动绘制循环', () => {
+  assert.match(render(), /class="pj-ambient-sticky" aria-hidden="true"/)
+  assert.match(css, /\.pj-ambient-sticky\s*\{[^}]*pointer-events: none/)
+  assert.match(tsx, /<ChronicleAmbientBackdrop now=\{now\}/)
+  assert.match(tsx, /buildGreetingTitle\(now\)/)
+  const backdrop = src('features/project/components/ChronicleAmbientBackdrop.tsx')
+  assert.match(backdrop, /useReducedMotion\(\)/)
+  assert.match(backdrop, /if \(!reduced\) frame = requestAnimationFrame/)
+  assert.match(backdrop, /cancelAnimationFrame\(frame\)/)
+  assert.doesNotMatch(css, /ink-lake\.webp|pj-silk/)
+  assert.match(css, /:is\(\.pj-board, \.pj-focus\)[^}]*var\(--pj-glass\)/)
+  assert.doesNotMatch(tsx, /pj-meteor|pj-starfield/)
+  assert.doesNotMatch(tsx, /pj-lens-glow|pj-orbit-slow|pj-ambient-grid|pj-ribbon-pulse/)
+  assert.match(render(), /aria-label="切换背景：/)
+  assert.match(render(), /data-scene="(?:mist|leaves|bamboo|water|blossom|rain|snow|moon)"/)
+  assert.doesNotMatch(render(), /data-weather=|data-place=/)
+  assert.match(tsx, /window\.setInterval\(syncLocalTime, 60_000\)/)
+  assert.match(tsx, /addEventListener\('visibilitychange', syncLocalTime\)/)
+})
+
 test('嵌入态目录模式：按钮独立且完整保留搜索、筛选、排序与画廊/列表工具', () => {
   const html = render({ embedded: true, onRename: async () => {}, onArchive: async () => {}, onPurge: async () => {} })
   assertButtons(html)
   assert.match(html, /data-mode="directory"/)
+  assert.doesNotMatch(html, /pj-ambient/)
   assert.match(html, /<h1>全部项目<\/h1>/)
   assert.match(html, /data-view="gallery"/)
   for (const p of P) {

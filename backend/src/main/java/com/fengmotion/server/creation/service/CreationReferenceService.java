@@ -220,7 +220,7 @@ public class CreationReferenceService {
         return """
 
                 ## 可选辅助能力库（按需使用，不替代主工作流）
-                主制作流程、画风选择与停点节奏一律以本轮选定技能（`SKILL.md`）和用户要求为准。
+                主制作流程与画风选择一律以本轮选定技能（`SKILL.md`）和用户要求为准。
                 当你确实需要参考视觉风格配方（`capability`）、动效规范（`skill`）或镜头技法（`technique`）时，可按需使用工作目录里的检索工具；如果当前轮次只需分析素材、确认需求或选定技能本身已给出明确画法与范例，无需为查库而查库，也不要在单张样图上低效空转：
                 - 按关键词搜索：`node .fengmotion/tools/library.mjs search --kinds capability,skill --query "中英文视觉、光影或动效关键词"`
                 - 读取条目与实现文件：`node .fengmotion/tools/library.mjs read --kind capability --id "命中ID"`（可用 `--path "清单中的相对文件"` 精读源码，支持 `--offset` 分页）
@@ -234,7 +234,7 @@ public class CreationReferenceService {
     /** 本轮不用技能时的工具说明：只搜风格配方与镜头技法，不读技能流程。按原文替换，改 {@link #toolInstructions()} 措辞时同步这里（有测试兜底）。 */
     static String noSkillToolInstructions() {
         return toolInstructions()
-                .replace("主制作流程、画风选择与停点节奏一律以本轮选定技能（`SKILL.md`）和用户要求为准。",
+                .replace("主制作流程与画风选择一律以本轮选定技能（`SKILL.md`）和用户要求为准。",
                         "主制作流程以 AGENTS.md 与用户要求为准。")
                 .replace("、动效规范（`skill`）", "")
                 .replace("--kinds capability,skill", "--kinds capability,technique")

@@ -3,6 +3,8 @@
 状态：**待评审冻结**。类型：`RenderJob`、`RenderOutput`、`RenderPreset`、`DeliveryState`、`AcceptanceRecord`。
 边界：只约定渲染作业、产物、交付状态与验收；不含渲染器实现、不含云渲染调度。
 
+> **已移除（2026-12-24）**：§1.2 渲染端点、§2 交付状态、§3 验收（`/projects/{projectId}/renders`、`/renders/{renderId}`、`/delivery`、`/acceptances`）及前端客户端 `src/api/renders.ts` 已删除，同步出片 `POST /workflow/render` 一并移除；这些章节仅作历史设计记录。出片统一走 `POST /projects/{projectId}/render-jobs`（查询 `GET /{requestId}`，取消 `POST /{requestId}/cancel`），见 [workbench-source.md](workbench-source.md)。§1.3 技能自出成片登记仍然有效。
+
 ## 1. 渲染作业
 
 ### 1.1 RenderJob
@@ -24,7 +26,7 @@
 
 `RenderOutput`：`fileId`、`url`、`thumbnailUrl?`、`durationMs`、`sizeBytes`、`width`、`height`、`fps`、`createdAt`。
 
-### 1.2 端点
+### 1.2 端点（已移除，2026-12-24）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -55,7 +57,7 @@
 
 错误：路径越界、绝对路径、非视频扩展名或指向 `renders/` → 400 `validation_error`；文件不存在 → 404 `not_found`；`baseVersion` 不一致或提交期间版本变化 → 409 `scene_version_conflict`；ffprobe 读不出规格 → 422 `skill_film_unreadable`。只由用户在界面发起，Agent 不调用。
 
-## 2. 交付状态
+## 2. 交付状态（已移除，2026-12-24）
 
 `GET /projects/{projectId}/delivery` → `DeliveryState`
 
@@ -85,7 +87,7 @@
 - `missing` 必须带非空 `missing[]`；只给状态词视为契约违规。
 - 检查 `failed` → `missing` 或 `acceptance_failed` 由服务端按缺件原因给出，不默认通过。
 
-## 3. 验收
+## 3. 验收（已移除，2026-12-24）
 
 ### 3.1 端点
 

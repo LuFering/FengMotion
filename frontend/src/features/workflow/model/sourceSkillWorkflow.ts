@@ -2,7 +2,7 @@
  * 技能工作流「步骤态」的纯模型：把两份事实合成一个可显示的视图。
  *
  * 事实来源是**两份**，不能互相冒充：
- * 1. 固定接入说明 `integration.spec.steps` —— 这一步要做什么、原文出处、应交什么、是不是检查点；
+ * 1. 固定接入说明 `integration.spec.steps` —— 这一步要做什么、原文出处、应交什么；
  * 2. 后端状态 `GET /projects/{pid}/skill-workflow` —— 这一步现在跑到哪、已经有哪个真实文件、给你留了什么话。
  *
  * 所以「步骤数」永远以接入说明为准（10 / 11 / 15 步就是 10 / 11 / 15 步），
@@ -22,7 +22,6 @@ export interface SourceStepView {
   title: string
   instruction: string
   sourceRef: string
-  checkpoint: boolean
   outputs: string[]
   status: SourceStepViewStatus
   requestId: string | null
@@ -55,7 +54,6 @@ export function stepViewStatus(status: SourceStepViewStatus): { label: string; s
     case 'completed': return { label: '已完成', s: 'done' }
     case 'running': return { label: '进行中', s: 'running' }
     case 'needs_input': return { label: '等你补充', s: 'waiting' }
-    case 'awaiting_confirmation': return { label: '等你确认', s: 'waiting' }
     case 'failed': return { label: '没做成', s: 'failed' }
     case 'cancelled': return { label: '已停止', s: 'failed' }
     case 'stale': return { label: '需要重做', s: 'failed' }
@@ -90,7 +88,6 @@ export function buildSourceStepView(input: {
       title: step.title,
       instruction: step.instruction,
       sourceRef: step.sourceRef,
-      checkpoint: step.checkpoint,
       outputs: step.outputs,
       status: live ? live.status : 'not_started',
       requestId: live?.requestId ?? null,
@@ -138,11 +135,10 @@ export type SourceStepAction =
   | { kind: 'start' }
   | { kind: 'continue' }
   | { kind: 'retry' }
-  | { kind: 'confirm' }
   | { kind: 'rerun'; invalidatesFollowing: number }
   | { kind: 'wait'; reason: string }
 
-/** 前一步是否都已完成（`completed`；确认步骤按后端状态完成后再进入下一步） */
+/** 前一步是否都已完成（`completed`） */
 export function previousStepsCompleted(steps: SourceStepView[], index: number): boolean {
   return steps.slice(0, index).every((step) => step.status === 'completed')
 }
@@ -172,7 +168,6 @@ export function sourceStepAction(step: SourceStepView, view: Pick<SourceStepStat
     case 'failed':
     case 'cancelled':
     case 'stale': return { kind: 'retry' }
-    case 'awaiting_confirmation': return { kind: 'confirm' }
     case 'completed': return { kind: 'rerun', invalidatesFollowing: laterIncomplete }
     default: return { kind: 'wait', reason: '暂时不能操作这一步。' }
   }
@@ -226,39 +221,6 @@ export function briefInstruction(text: string, max = 120): { brief: string; full
   const limit = Math.max(20, max)
   if (firstSentence.length > limit) return { brief: `${firstSentence.slice(0, limit)}…`, full, clipped: true }
   return { brief: firstSentence, full, clipped: full.length > firstSentence.length }
-}
-
-/**
- * 确认这一步时要连同「下一步要怎么开」一起存下来（连点 / 丢回执重发都用这一份，不重新读状态）。
- *
- * - 末步：`next` 为空，确认后收尾；
- * - 下一步若已就绪（pending / failed / cancelled / stale），记录它的身份、指令、expectedRevision（确认后的 revision+1）
- *   与引擎选择；还没就绪就不记录，界面会提示刷新后再看，不会越过顺序。
- *
- * 这里只做纯计算，不读存储、不发请求。
- */
-export interface ConfirmNextPlan {
-  stepId: string
-  instruction: string
-  expectedRevision: number
-}
-
-export function planAfterConfirm(input: {
-  steps: SourceStepView[]
-  index: number
-  /** 确认回执里的 revision（下一步的 expectedRevision 就是它） */
-  nextExpectedRevision: number
-  draft: string
-}): ConfirmNextPlan | null {
-  const { steps, index, nextExpectedRevision, draft } = input
-  const next = steps[index + 1]
-  if (!next) return null
-  // Compute the intended next action after this confirmation, not against the still-unconfirmed input.
-  const confirmedSteps = steps.map((step, at) => at === index ? { ...step, status: 'completed' as const } : step)
-  const action = sourceStepAction(next, { steps: confirmedSteps, runningStepId: null })
-  if (action.kind !== 'start' && action.kind !== 'retry') return null
-  const text = draft.trim() || defaultNextInstruction(next.index)
-  return { stepId: next.id, instruction: text, expectedRevision: nextExpectedRevision }
 }
 
 /** 没写原话时下一步用的指令（首步之后不必每步手写） */

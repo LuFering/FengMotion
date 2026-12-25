@@ -91,6 +91,7 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
   setUnfinishedReply(false)
   const aiId = chat.startAiMessage({ demo: false, projectId: projectId ?? undefined, sessionId })
   let produced = false
+  let receivedContextUsage = false
   /* 收到过 completed：失败时后端会先把已输出的内容存好并发 completed，再发 error，这时不再动这条消息 */
   let completedSeen = false
   setPendingStartedAt(Date.now())
@@ -215,7 +216,7 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
       })
       /* 上下文占用要「最后一次请求的 prompt 大小」，不是累加值；inputTokens 为 0 的样本跳过。 */
       const prompt = (u.inputTokens ?? 0) + (u.cacheReadTokens ?? 0) + (u.cacheWriteTokens ?? 0)
-      if ((u.inputTokens ?? 0) > 0 && prompt > 0) setContextUsed(prompt)
+      if (!receivedContextUsage && (u.inputTokens ?? 0) > 0 && prompt > 0) setContextUsed(prompt)
     },
     onDeliverables: (f) => {
       /* 合并去重：同一 path 后到的覆盖前面的。 */
@@ -264,6 +265,10 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
     },
     onContext: (c) => {
       /* 窗口、工具 schema、分档都是快照：覆盖即可，不累加。 */
+      if (c.promptTokens !== undefined) {
+        receivedContextUsage = true
+        setContextUsed(c.promptTokens)
+      }
       if (c.contextWindow !== undefined) setContextWindow(c.contextWindow)
       if (c.toolsTokens !== undefined) setToolsTokens(c.toolsTokens)
       if (c.breakdown !== undefined) setBreakdown(c.breakdown)

@@ -149,7 +149,7 @@ class AgentGuideRuntimeTest {
     void nativeSkillsKeepTheirOriginalPageAndWorkflow() throws Exception {
         configureRuntime();
         String guide = guide("p-native");
-        assertEquals("<!-- fengmotion:agent-guide:v32 -->", ProjectDirectoryService.GENERATED_MARKER);
+        assertEquals("<!-- fengmotion:agent-guide:v34 -->", ProjectDirectoryService.GENERATED_MARKER);
         assertTrue(guide.contains("`three` / `simplex-noise` / `roughjs`"));
         assertTrue(guide.contains("preserveDrawingBuffer: true"));
         assertTrue(guide.contains("英雄帧（Lookdev"));
@@ -162,7 +162,7 @@ class AgentGuideRuntimeTest {
         assertTrue(guide.contains("不要运行不带 `--stills` 的 `render-project.mjs` 自行渲染整片 MP4"));
         assertFalse(guide.contains("worlds/"), "3D 片场方法论应归属 fm-cinema-3d 技能与 CINEMA3D.md，不应塞在通用 AGENTS.md");
         assertTrue(guide.contains("0.2s–0.4s 动作条"));
-        assertTrue(guide.contains("按技能原文自身的步骤顺序、停点与用户自然对话推进"));
+        assertTrue(guide.contains("按技能原文自身的步骤顺序与用户自然对话推进"));
         assertTrue(guide.contains("video_rhythm.py"));
         assertTrue(guide.contains("window.fengmotionTimeline"));
         assertTrue(guide.contains("NativeFilm"));
@@ -170,6 +170,23 @@ class AgentGuideRuntimeTest {
         assertTrue(guide.contains("<Audio"));
         assertTrue(guide.contains("/opt/fm app/remotion/kit/v2"));
         assertTrue(guide.contains("'/opt/fm app/node/bin/node' '/opt/fm app/remotion/kit/v2/native-adapter.mjs' --project . --source"));
+    }
+
+    @Test
+    @DisplayName("v34：新制作默认真实命名多轨，不要求空轨/假轨；旧工程多轨化保持时序，目标改稿只改指定片段")
+    void guideExplainsRealMultiTrackAndScopedEdits() throws Exception {
+        String guide = guide("p-multitrack");
+        assertTrue(guide.contains("## 真实多轨与改稿"));
+        assertTrue(guide.contains("<Sequence name=\"背景\" from={…} durationInFrames={…}>"));
+        assertTrue(guide.contains("稳定可辨的语义名"));
+        assertTrue(guide.contains("不要求也不生成空轨、空 Sequence 或假轨"));
+        assertTrue(guide.contains("单层或整片简单画面保留一条真实轨道即可"));
+        assertTrue(guide.contains("最多 60 轨/400 片段"));
+        assertTrue(guide.contains("旧工程默认不改轨道结构；只有用户主动要求多轨化时才拆分重构"));
+        assertTrue(guide.contains("保持原画面内容、总时长、帧时序、叠放顺序与动画不变"));
+        assertTrue(guide.contains("目标改稿只改指定时间段/区域/JSX 片段"));
+        assertTrue(guide.contains("其他轨道、叠层、音频、字幕、样式与时间轴保持不动"));
+        assertTrue(guide.contains("window.fengmotionTimeline"), "Remotion 指引也交代原生页面分支用真实 timeline 声明");
     }
 
     @Test
@@ -206,6 +223,31 @@ class AgentGuideRuntimeTest {
         }
         assertTrue(guide.length() < 3500, "原生技能指引应保持精简，实际=" + guide.length());
         assertEquals(ProjectDirectoryService.GuideUpgrade.CURRENT, service.upgradeAgentGuide(dir, "p-native-slim"));
+    }
+
+    @Test
+    @DisplayName("原生精简指引：默认声明真实命名轨道、不造空轨/假轨，旧工程多轨化与目标改稿保留其余层")
+    void nativeGuideExplainsRealTracksWithoutEmptyOrFakeOnes() throws Exception {
+        configureRuntime();
+        Path dir = tempDir.resolve("p-native-tracks");
+        Files.createDirectories(dir.resolve(".fengmotion/integrations"));
+        Files.writeString(dir.resolve(".fengmotion/integrations/pkg.music.json"), "{\"spec\":{\"execution\":\"native-page\"}}");
+        assertEquals(ProjectDirectoryService.GuideUpgrade.WRITTEN, service.upgradeAgentGuide(dir, "p-native-tracks"));
+        String guide = Files.readString(dir.resolve("AGENTS.md"));
+        assertTrue(guide.startsWith(ProjectDirectoryService.GENERATED_MARKER + ProjectDirectoryService.NATIVE_PROFILE_MARKER));
+        assertTrue(guide.contains("## 真实多轨与改稿"));
+        assertTrue(guide.contains("新制作默认把页面里可独立控制的叠层/分段"));
+        assertTrue(guide.contains("window.fengmotionTimeline"));
+        assertTrue(guide.contains("唯一稳定 `id` 与可辨 `name`"));
+        assertTrue(guide.contains("同轨按时间不重叠且不越界"));
+        assertTrue(guide.contains("不要求也不写空轨、空 clips 或假轨"));
+        assertTrue(guide.contains("单层或无需分段时可省略元数据由默认整片轨呈现"));
+        assertTrue(guide.contains("母带混音不拆假音轨"));
+        assertTrue(guide.contains("旧工程默认保持现状，只有用户主动要求多轨化时才补声明"));
+        assertTrue(guide.contains("保持原画面内容、总时长与帧时序不变"));
+        assertTrue(guide.contains("目标改稿只改指定时间段/区域/片段"));
+        assertTrue(guide.contains("保留其他轨道、叠层、音频、字幕、样式与时间轴不动"));
+        assertTrue(guide.length() < 3500, "原生精简指引仍应保持精简，实际=" + guide.length());
     }
 
     @Test

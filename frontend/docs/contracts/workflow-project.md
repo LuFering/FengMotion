@@ -10,7 +10,7 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `name` | `lookdev-brief` / `film-plan` | 对外名称，只开放这两份 |
+| `name` | `lookdev-brief` / `film-plan` / `decisions` | 对外名称，只开放这三份（`decisions` 于 2026-12-25 加入，供 Bot「采用到项目」追加） |
 | `file` | string | 项目内文件名 |
 | `exists` | boolean | 文件是否存在 |
 | `content` | string \| null | 正文；列表接口为 `null`，单份接口在文件不存在时为 `""` |

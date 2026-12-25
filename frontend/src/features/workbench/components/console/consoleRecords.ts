@@ -2,43 +2,79 @@
  * 控制台「记录」页签与「创作要求」抽屉的数据整理（纯函数，便于单测）。
  *
  * <p>记录 = 创作任务（GET /projects/{pid}/creation-jobs）+ 出片任务（GET /projects/{pid}/render-jobs），
- * 按时间倒序；出了版本的那条再挂上该版本的审阅状态（GET /scene/versions/{v}/reviews）。
+ * 按时间倒序，只陈述任务事实：状态、耗时、产出的版本号、失败原因。
  * 每条任务的标题取 corrections.md 里按 requestId 标记的用户原话 —— 不用发给 Agent 的包装提示。
+ * 成片的播放、下载、恢复统一在「版本」页签，这里只给出跳转。
  * 网络读取在 hooks/rightpanel/useConsoleRecords.ts。</p>
  */
-import { isRunningState } from '@/features/chat/model/creationTurn'
+import { describeFailure, isRunningState, type FailureCopy } from '@/features/chat/model/creationTurn'
+import type { ChatMessage } from '@/features/chat/hooks/useChat'
+import { isPlainAskTurn, pendingQuestionOf } from '@/features/workbench/model/stageRecovery'
 import type { StatusKey } from '@/shared/lib/status'
 
 export interface CreationJobRow {
   requestId: string
+  userMessageId?: string | null
+  sessionId?: string | null
   state: string
   phase?: string | null
-  result?: { version?: number | null; reply?: string | null } | null
+  result?: {
+    version?: number | null
+    reply?: string | null
+    sketches?: readonly unknown[] | null
+    agentMs?: number | null
+    renderMs?: number | null
+  } | null
   error?: string | null
+  errorCode?: string | null
+  draftKept?: boolean | null
   createdAt: string
+  updatedAt?: string | null
 }
 export interface RenderJobRow {
   requestId: string
   state: string
-  result?: { version?: number | null } | null
+  result?: { version?: number | null; renderMs?: number | null } | null
   error?: string | null
+  errorCode?: string | null
+  draftKept?: boolean | null
   createdAt: string
+  /** 最近一次状态变化的时间；任务结束时即结束时间 */
+  updatedAt?: string | null
 }
-export interface ReviewRow { version: number; state: string }
 export interface CorrectionEntry { requestId: string | null; at: string; text: string }
 
 export interface RecordItem {
   id: string
+  /** 后端任务 requestId（停止按钮按 kind 调用取消接口时使用） */
+  requestId: string
   kind: 'creation' | 'render'
+  /** 后端原始任务状态（区分 failed / interrupted / cancelled 等） */
+  rawState: string
   title: string
   status: { label: string; s: StatusKey }
   /** 这条任务产出的版本；没出片为 null */
   version: number | null
-  /** 该版本的审阅状态（未审阅 / 已通过 / 已退回）；读不到为 null */
-  review: string | null
+  /** 对应的对话用户消息 ID（用于失败或未出片记录一键定位回原对话轮次） */
+  userMessageId: string | null
+  /** 对应的会话 ID（用于跨会话任务点击「回原对话」时切回所属会话） */
+  sessionId?: string | null
+  /** 用户当时的原话（来自 corrections.md 或会话消息）；拿不到为 null，此时不提供重试 */
+  prompt: string | null
   at: string
-  /** 失败原因；其余状态为 null */
+  /** 原始失败原因；其余状态为 null */
   detail: string | null
+  /** 白话失败说明与工作稿保留提示（由 describeFailure 统一换算）；其余状态为 null */
+  failure: FailureCopy | null
+  /** 从创建到最近一次状态变化的耗时（兜底 result.agentMs / result.renderMs）；仍在进行或无可用计时时为 null */
+  durationMs: number | null
+}
+
+/** 两个 ISO 时间之间的毫秒数；任一无法解析或结果为负时返回 null。 */
+export function elapsedMs(start?: string | null, end?: string | null): number | null {
+  if (!start || !end) return null
+  const ms = Date.parse(end) - Date.parse(start)
+  return Number.isFinite(ms) && ms >= 0 ? ms : null
 }
 
 /**
@@ -48,13 +84,18 @@ export interface RecordItem {
  */
 export function parseCorrections(md: string): CorrectionEntry[] {
   const out: CorrectionEntry[] = []
+  const marker = '用户原话：'
   for (const block of md.split(/^## /m).slice(1)) {
     const nl = block.indexOf('\n')
     const head = (nl < 0 ? block : block.slice(0, nl)).trim()
     if (Number.isNaN(Date.parse(head))) continue
-    const id = /fengmotion-request:([0-9A-Za-z_-]+)/.exec(block)?.[1] ?? null
-    const said = [...block.matchAll(/用户原话：(.*)/g)]
-    const text = (said.length ? said[said.length - 1][1] : '').trim()
+    const body = nl < 0 ? '' : block.slice(nl + 1)
+    const id = /fengmotion-request:([0-9A-Za-z_-]+)/.exec(body)?.[1] ?? null
+    const lastIdx = body.lastIndexOf(marker)
+    if (lastIdx < 0) continue
+    const rest = body.slice(lastIdx + marker.length)
+    const stop = rest.search(/\r?\n(?:<!--\s*|(?:-\s+)?(?:影响范围|是否已落实(?:到\s*decisions)?|处理结果|关联决定)[:：]|#{1,6}\s)/)
+    const text = (stop < 0 ? rest : rest.slice(0, stop)).replace(/\r\n/g, '\n').trim()
     if (text) out.push({ requestId: id, at: head, text })
   }
   return out
@@ -73,13 +114,6 @@ export function creationStatus(state: string): { label: string; s: StatusKey } {
   }
 }
 
-export function reviewLabel(state: string | null | undefined): string | null {
-  if (state === 'approved') return '已通过'
-  if (state === 'rejected') return '已退回'
-  if (state === 'unreviewed') return '未审阅'
-  return null
-}
-
 function firstLine(text: string | null | undefined): string | null {
   const line = (text ?? '').split('\n').map((l) => l.replace(/[*#>`]/g, '').trim()).find(Boolean)
   if (!line) return null
@@ -89,37 +123,105 @@ function firstLine(text: string | null | undefined): string | null {
 const versionOf = (r: { result?: { version?: number | null } | null }) =>
   typeof r.result?.version === 'number' ? r.result.version : null
 
-/** 出过片的版本号（去重），用来逐个读审阅状态。 */
-export function producedVersions(creation: CreationJobRow[], renders: RenderJobRow[]): number[] {
-  const set = new Set<number>()
-  for (const r of [...creation, ...renders]) {
-    const v = versionOf(r)
-    if (r.state === 'rendered' && v !== null) set.add(v)
+function turnStatus(job: CreationJobRow, user?: ChatMessage, reply?: ChatMessage): RecordItem['status'] {
+  if (job.state !== 'awaiting_info') return creationStatus(job.state)
+  if (job.result?.sketches?.length || reply?.render?.sketches?.length) return { label: '待选样图', s: 'waiting' }
+  const question = (reply && pendingQuestionOf([reply])) ||
+    pendingQuestionOf([{ id: job.requestId, role: 'ai', text: job.result?.reply ?? '' }])
+  if (user && isPlainAskTurn([user], Boolean(question), false) && (job.result?.reply?.trim() || reply?.text.trim())) {
+    return { label: '已答复', s: 'done' }
   }
-  return [...set].sort((a, b) => a - b)
+  return creationStatus(job.state)
 }
 
-export function buildRecords(creation: CreationJobRow[], renders: RenderJobRow[], corrections: CorrectionEntry[], reviews: ReviewRow[]): RecordItem[] {
+function durationOf(row: CreationJobRow | RenderJobRow): number | null {
+  if (isRunningState(row.state)) return null
+  const byTimestamps = elapsedMs(row.createdAt, row.updatedAt)
+  if (byTimestamps !== null) return byTimestamps
+  const result = row.result
+  if (!result) return null
+  const agentMs = 'agentMs' in result && typeof result.agentMs === 'number' && Number.isFinite(result.agentMs) && result.agentMs > 0
+    ? result.agentMs
+    : 0
+  const renderMs = typeof result.renderMs === 'number' && Number.isFinite(result.renderMs) && result.renderMs > 0
+    ? result.renderMs
+    : 0
+  const total = agentMs + renderMs
+  return total > 0 ? total : null
+}
+
+export function buildRecords(
+  creation: CreationJobRow[], renders: RenderJobRow[], corrections: CorrectionEntry[],
+  messages?: readonly ChatMessage[],
+  activeSessionId?: string | null,
+): RecordItem[] {
+  const users = new Map(messages?.filter(m => m.role === 'user').map(m => [m.id, m]))
+  const replies = new Map(messages?.filter(m => m.role === 'ai' && m.taskId).map(m => [m.taskId, m]))
   const said = new Map(corrections.filter((c) => c.requestId).map((c) => [c.requestId as string, c.text]))
-  const reviewOf = new Map(reviews.map((r) => [r.version, reviewLabel(r.state)]))
   const items: RecordItem[] = []
-  const push = (kind: RecordItem['kind'], row: CreationJobRow | RenderJobRow, title: string) => {
+  const push = (
+    kind: RecordItem['kind'],
+    row: CreationJobRow | RenderJobRow,
+    title: string,
+    userMessageId: string | null = null,
+    status = creationStatus(row.state),
+    prompt: string | null = null,
+    sessionId: string | null = null,
+  ) => {
     const version = row.state === 'rendered' ? versionOf(row) : null
+    const failed = row.state === 'failed' || row.state === 'interrupted'
+    const rawDetail = failed ? row.error || null : null
+    const failure = failed
+      ? describeFailure(
+          row.error || (row.state === 'interrupted' ? '后台重启，这一轮中断了' : ''),
+          row.errorCode ?? (row.state === 'interrupted' ? 'shutdown' : undefined),
+          row.draftKept === true,
+        )
+      : null
     items.push({
       id: `${kind}:${row.requestId}`,
+      requestId: row.requestId,
       kind,
+      rawState: row.state,
       title,
-      status: creationStatus(row.state),
+      status,
       version,
-      review: version !== null ? reviewOf.get(version) ?? null : null,
+      userMessageId,
+      sessionId,
+      prompt,
+      durationMs: durationOf(row),
       at: row.createdAt,
       /* 「已停止」不挂原因：后端那句「已写入的工程更改仍保留」会被读成出了问题 */
-      detail: row.state === 'failed' || row.state === 'interrupted' ? row.error || null : null,
+      detail: rawDetail,
+      failure,
     })
   }
-  for (const j of creation) push('creation', j, said.get(j.requestId) ?? firstLine(j.result?.reply) ?? '一轮修改')
-  for (const r of renders) push('render', r, '出片')
+  const activeSid = activeSessionId?.trim() || null
+  for (const job of creation) {
+    const id = job.userMessageId?.trim() || null
+    const jobSid = job.sessionId?.trim() || null
+    const match = id ? users.get(id) : undefined
+    /* 修复跨会话判定：messages 仅含当前会话消息，以 activeSessionId 为准判断是否属于其他会话；
+       跨会话任务仍保留 userMessageId 与 sessionId，由「回原对话」透传 sessionId 切换会话并定位。 */
+    const otherSession = activeSid
+      ? Boolean(jobSid && jobSid !== activeSid)
+      : Boolean(match && jobSid && match.sessionId && match.sessionId !== jobSid)
+    const user = match && !otherSession ? match : undefined
+    const reply = user && replies.get(user.id)
+    const saidText = said.get(job.requestId) || user?.text.trim() || ''
+    const title = saidText || firstLine(job.result?.reply) || '一轮修改'
+    push('creation', job, title, id, turnStatus(job, user, reply), saidText || null, jobSid ?? user?.sessionId ?? null)
+  }
+  for (const r of renders) push('render', r, '出片', null)
   return items.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))
+}
+
+/** 任务耗时：1.8s / 2:32；没有结束时间时返回空串 */
+export function recordDuration(ms: number | null): string {
+  if (ms === null) return ''
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
+  const total = Math.round(ms / 1000)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
 /** 11/26 14:07 */

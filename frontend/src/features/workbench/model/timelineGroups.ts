@@ -10,6 +10,9 @@ import { sequenceClipKey, type SequenceEntry, type SequenceTrack, type TrackCate
 
 export const CATEGORY_ORDER: TrackCategory[] = ['scene', 'text', 'shape', 'background', 'media', 'audio']
 
+/** 缺省时间线帧率：项目 / 清单没有声明 fps 时使用，不再读取演示数据。 */
+export const DEFAULT_TIMELINE_FPS = 30
+
 export const CATEGORY_LABEL: Record<TrackCategory, string> = {
   scene: '场景',
   text: '文字',

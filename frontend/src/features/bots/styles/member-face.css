@@ -1,0 +1,37 @@
+/* ── 头像 ── */
+.bt-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.bt-avatar[data-size="24"] { width: 24px; height: 24px; }
+.bt-avatar[data-size="28"] { width: 28px; height: 28px; }
+.bt-avatar[data-size="40"] { width: 40px; height: 40px; }
+.bt-avatar[data-size="48"] { width: 48px; height: 48px; }
+.bt-avatar-badge.fm-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  flex: none;
+  box-shadow: 0 0 0 2px var(--fm-island, var(--surf));
+}
+
+.bt-member-face {
+  display: inline-grid; flex: none; width: 40px; aspect-ratio: 1; overflow: hidden; border-radius: 50%;
+  background: url('../components/team.webp') 0 0 / 200% 200% no-repeat;
+}
+.bt-member-face[data-size="24"] { width: 24px; }
+.bt-member-face[data-size="48"] { width: 48px; }
+.bt-member-face[data-face="visual"] { background-position: 100% 0; }
+.bt-member-face[data-face="review"] { background-position: 0 100%; }
+.bt-member-face[data-face="subtitle"] { background-position: 100% 100%; }
+.bt-member-face[data-face="script"] { background: none; }
+.bt-member-face img { width: 100%; height: 100%; object-fit: cover; }
+
+html[data-theme="tactile"] .bt-avatar-badge.fm-dot { box-shadow: 0 0 0 2px var(--fm-island, #f3efe4), 0 0 0 3px var(--line2); }

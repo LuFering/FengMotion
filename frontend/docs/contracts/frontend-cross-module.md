@@ -81,6 +81,7 @@
 | 键 | 存储 | 所有者 | 值 |
 |---|---|---|---|
 | `fengmotion:session-draft:v1:<projectId\|__global__>:<sessionId\|__draft__>` | local | S1 | `SessionDraft`（持久化时去掉 `rawFile`、`uploadId`、`previewUrl`、`uploading`、`progress`） |
+| `fengmotion-draft-images` / `drafts` | IndexedDB | S1 | 关联上述草稿的可选字段 `imageToken`，每个草稿键一行，存放超出内联上限的区域截图及定位信息。详见[批注截图本机恢复](../../../docs/decisions/2026-12-25-批注截图本机恢复.md)。 |
 | `fengmotion:active-session:v1` | local | S1 | 会话 id |
 | `fengmotion:workbench-session:<projectId>` | local | 主智能体 | 会话 id，只写属于该项目的会话 |
 | `fengmotion:nav-hidden` | local | 主智能体 | `'1' \| '0'`，只记宽屏下的手动选择 |
@@ -185,9 +186,65 @@
 - 修改工程：现有路径（创作任务或回复流，Agent 可以改工程）。工作台的所有修改一律 `outputMode:'draft'` + `baseVersion` + `sourceHash`，先进工作稿，不再直接出片、不再把未出片改动一起打包。
 - 只提问：发消息时请求体带 `mode: "ask"`（`POST /api/chat-sessions/{id}/messages`，字段可选，缺省等于修改）。后端对这一轮**强制只读**：Agent 被告知只回答；即使写了文件也不落到项目（在一次性副本里运行或结束后丢弃改动），不触发自动出片，`render` 结论为 `skipped`（message：「只提问，未修改工程」）。用户消息上保留 `mode`，历史接口读回。
 
+首页交接和工作台排队在接收用户输入时保存引擎、模型与强度，派发前重新验证。失败保留队首并暂停。失败作业重试使用作业的请求选择。历史作业若没有选择记录，需要在新发送前确认当前选择。Bot 和工作流通过共享预检等待模型目录和显式强度就绪。
+
 ### 12.2 结构化修改范围 `scope`
 
-创作任务请求 `POST /api/projects/{pid}/creation-jobs` 新增可选字段 `scope`（与已有的元素目标 `target` 并存，互不替代）：
+**多元素精确修改（2026-12-25）**　`POST /projects/{projectId}/creation-jobs` 可在顶层发送有序的 `sourceTargets: Array<{ instruction: string, target: SourceTarget }>`。每个 `target` 都取自 [源码目标解析](workbench-source.md#解析精准源码目标)，含 `file/line/column/fileHash/code`。单处仍用顶层 `target`。
+
+- 只接受 `outputMode=draft` 且带同一 `baseVersion` 和 `sourceHash`。2–8 项，每项要求非空，最多 2000 个 UTF-16 代码单元，控制字符限换行、回车和制表符。与 `target`、`scope`、`previewImage`、`filmFormat` 及 `skillStep` 互斥。形状错误返回 `validation_error`。
+- 逐项检查原 JSX 与文件指纹。同文件内的目标须互不相交，父子嵌套和重复均返回 `source_target_invalid`。基线变化返回 `version_conflict` 或 `source_changed`。校验候选时禁止改变目标前后及间隙、未选文件与素材，越界返回 `source_target_out_of_scope`。整组共用一次作业与快照提交，不自动渲染。
+
+**画面区域与轨道联合批注（2026-12-25）**　`annotations.items[].scope` 支持画面区域。以下示例是一条实时区域子项，成片区域省略 `live`。
+
+```json
+{
+  "instruction": "把右边圆点改成金色",
+  "scope": {
+    "kind": "region", "baseVersion": 3,
+    "atMs": 1100, "frameWidth": 1920, "frameHeight": 1080,
+    "region": { "x": 1290, "y": 260, "width": 170, "height": 170 },
+    "live": { "liveDurationMs": 2000 }
+  }
+}
+```
+
+- 组合中存在区域时，顶层 `previewImage` 必填。前端传一张 JPEG 参考图，按原条目编号标识各图格。例子中若第 2 项是轨道，第 1、3 项是区域，则图格标为 `[1]`、`[3]`。所有坐标均相对原画面左上角，单位为视频像素。子项和 `result.scope` 不包含图片数据。纯轨道组合不传图片。
+- 区域时间必须在画面时长内，像素框不可越界。所有区域的原帧尺寸必须一致。同毫秒、同像素区域不能重复。实时区域使用 `live.liveDurationMs`，实时选区使用 `timeRange.liveDurationMs`，同组报告时长保持一致。单独区域仍使用原有协议。
+
+**多条轨道批注（2026-12-25）**　创作作业仍使用 `outputMode=draft`、`baseVersion`、`sourceHash` 和同一个请求标识。通用文字与编号正文保存在原消息中。例子中的两条批注来自同一版成片。
+
+```json
+{
+  "kind": "annotations",
+  "baseVersion": 3,
+  "items": [
+    { "instruction": "标题淡入", "scope": { "kind": "trackClip", "baseVersion": 3, "clip": { "origin": "film", "trackId": "t1", "trackName": "文字", "clipId": "c1", "clipName": "标题" }, "timeRange": { "startMs": 0, "endMs": 900 } } },
+    { "instruction": "结尾减速", "scope": { "kind": "timeRange", "baseVersion": 3, "timeRange": { "startMs": 2000, "endMs": 3000 } } }
+  ]
+}
+```
+
+- 仅含 `kind/baseVersion/items`。2–8 项，要求非空且每项最多 2000 个 UTF-16 代码单元。子范围只允许 `trackClip`、`timeRange`、`region`，与外层及请求共用基线。禁止嵌套和同时传入 `target`。图片规则见上方联合批注。
+- 整组同源。实时片段用 `origin=live`，实时选区带 `liveDurationMs`。成片片段用 `origin=film`，成片选区省略实时总时长。禁止同轨同片段或重复毫秒区间的两条时间段。单片段与时间段可重叠。
+- 形状错误返回 400 `validation_error`，版本或指纹冲突返回 409 `version_conflict` 或 `source_changed`。服务端按顺序生成一份范围说明，结果在 `result.scope` 中保留原顺序。每条单独校验，整组只提交一次。
+
+**单个目标**
+
+2026-12-25 起，工作台选中轨道片段时使用下列结构。仅用于 `draft`，请求顶层必须同时带有相同的 `baseVersion` 与当前 `sourceHash`。
+
+```json
+{
+  "kind": "trackClip",
+  "baseVersion": 2,
+  "timeRange": { "startMs": 0, "endMs": 2000 },
+  "clip": { "origin": "film", "trackId": "track-2", "trackName": "标题", "clipId": "title-1", "clipName": "主标题" }
+}
+```
+
+`origin` 为 `film` 或 `live`。四个身份字段均为必填非空字符串，不能含控制字符。轨道 ID、轨道名、片段 ID、片段名长度上限依次为 512、160、1024、256。禁止同时传元素目标、区域、帧时间或画面尺寸。时间段使用毫秒，开始包含、结束不包含。工作稿与成片的核验差异见[工作稿契约](workbench-source.md)。
+
+创作任务请求 `POST /api/projects/{pid}/creation-jobs` 新增可选字段 `scope`（轨道片段与元素目标 `target` 互斥）：
 
 ```json
 {
@@ -201,8 +258,8 @@
 }
 ```
 
-- `timeRange` 用于 `kind=timeRange`；`atMs` 是截帧所在的播放头时间（`region` / `frame` 必填）；`region` 用视频像素坐标（以真实画面可见矩形换算，已去掉留黑与缩放），`kind=region` 必填；`frameWidth/Height` 在 `region` / `frame` 时必填。
-- 后端校验：`0 ≤ startMs < endMs`、不超过该版本片长（允许 1 帧误差）；`region` 在画面内且宽高 > 0；`baseVersion` 与当前版本一致（沿用现有校验）。不合法返回 `400 validation_error`。
+- `timeRange` 用于 `kind=timeRange`，仅实时工作稿选区可多带 `liveDurationMs`（实时预览报告的总毫秒数，允许基线版本 0，需满足 `endMs ≤ liveDurationMs`，不用旧成片的时长或帧率，仍校验工程版本与源码指纹）；`atMs` 是截帧所在的播放头时间（`region` / `frame` 必填）；`region` 用视频像素坐标（以真实画面可见矩形换算，已去掉留黑与缩放），`kind=region` 必填；`frameWidth/Height` 在 `region` / `frame` 时必填。
+- 后端校验：`0 ≤ startMs < endMs`、除实时工作稿片段外不超过该版本片长（允许 1 帧误差）；`region` 在画面内且宽高 > 0；`baseVersion` 与当前版本一致（沿用现有校验）。不合法返回 `400 validation_error`。
 - 后端把 `scope` 以结构化段落写进 Agent 提示：只改范围内看得到的内容；不要改会影响范围外的共享常量/全局样式（确需改时先说明并追问）；范围内找不到用户说的对象时追问（`awaiting_info`），不猜。截图（`previewImage`）对应 `atMs` 那一帧。
 - 结果中原样回显 `scope`（`result.scope`），便于前端核对实际执行范围。
 

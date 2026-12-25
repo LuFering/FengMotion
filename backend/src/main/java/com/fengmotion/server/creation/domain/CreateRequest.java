@@ -1,5 +1,9 @@
 package com.fengmotion.server.creation.domain;
 
+import java.util.List;
+import com.fengmotion.server.common.ApiException;
+import com.fengmotion.server.project.domain.SourceTarget;
+import org.springframework.http.HttpStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fengmotion.server.harness.client.NativeHarnesses;
@@ -17,7 +21,30 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                              * 来源技能步骤运行（契约 skills.md §9）：只有由步骤服务预登记的请求才允许带，
                              * 普通制作 / 对话请求保持 null。放在 workflow 之外，避免改坏旧 workflow 树的比较。
                              */
-                            @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode skillStep) {
+                            @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode skillStep,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) List<SourceNote> sourceTargets,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean botDispatch) {
+    public CreateRequest(String intent, JsonNode references, String previewImage, Long baseVersion,
+                         String correction, String requestId, String sessionId, String userMessageId,
+                         String harness, String model, String reasoningEffort, JsonNode workflow, String filmFormat,
+                         String outputMode, String sourceHash, SourceTarget target, CreationScope scope,
+                         String skill, JsonNode skillStep, List<SourceNote> sourceTargets) {
+        this(intent, references, previewImage, baseVersion, correction, requestId, sessionId, userMessageId,
+                harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, skill, skillStep, sourceTargets, null);
+    }
+
+    public record SourceNote(String instruction, SourceTarget target) { }
+
+    /** 单目标、技能和其他既有调用继续沿用原签名。 */
+    public CreateRequest(String intent, JsonNode references, String previewImage, Long baseVersion,
+                         String correction, String requestId, String sessionId, String userMessageId,
+                         String harness, String model, String reasoningEffort, JsonNode workflow, String filmFormat,
+                         String outputMode, String sourceHash, SourceTarget target, CreationScope scope,
+                         String skill, JsonNode skillStep) {
+        this(intent, references, previewImage, baseVersion, correction, requestId, sessionId, userMessageId,
+                harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, skill, skillStep, null);
+    }
+
     /** 技能选择（契约 skills.md §3）：自动（默认，null 同义）。 */
     public static final String SKILL_AUTO = "auto";
     /** 技能选择：本轮不用任何技能。 */
@@ -36,7 +63,7 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
     /** 换掉技能选择，其余原样（服务层把「沿用」解析成具体技能时用）。 */
     public CreateRequest withSkill(String chosen) {
         return new CreateRequest(intent, references, previewImage, baseVersion, correction, requestId, sessionId,
-                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, chosen, skillStep);
+                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, chosen, skillStep, sourceTargets, botDispatch);
     }
 
     /** 不带结构化范围的写法：scope 为 null。旧调用方都走这里。 */
@@ -63,7 +90,7 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
     /** 换成另一份步骤元数据，其余原样（草稿作业重建请求时保留步骤身份）。 */
     public CreateRequest withSkillStep(JsonNode step) {
         return new CreateRequest(intent, references, previewImage, baseVersion, correction, requestId, sessionId,
-                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, skill, step);
+                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, skill, step, sourceTargets, botDispatch);
     }
 
     /** 一次来源技能步骤作业的身份（契约 skills.md §9）；非步骤请求为 null。 */
@@ -86,7 +113,17 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
     public boolean skillStepRun() { return skillStep != null && !skillStep.isNull(); }
 
     public void validateOutputMode() {
-        if ((target != null || sourceHash != null || scope != null) && (!draftOnly() || baseVersion == null || baseVersion < 0
+        if (Boolean.TRUE.equals(botDispatch)) {
+            if (!"codex".equals(harness)) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "capability_unavailable", "当前引擎尚未接入 Bot 派遣");
+            if (target != null || sourceTargets != null) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "capability_unavailable", "精确源码修改使用独立副本，无法在此回合派遣 Bot");
+            if (!draftOnly() || skillStepRun() || workflow != null || sessionId == null || sessionId.isBlank()
+                    || userMessageId == null || userMessageId.isBlank() || requestId == null || requestId.isBlank()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "Bot 派遣需要工作台改稿会话和消息身份");
+            }
+        }
+        if ((target != null || sourceTargets != null || sourceHash != null || scope != null) && (!draftOnly() || baseVersion == null || baseVersion < 0
                 || sourceHash == null || !sourceHash.matches("files=\\d+;sha256=(?:[0-9a-f]{64}|empty)"))) {
             throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
                     "validation_error", "源码目标或修改范围需要 draft 模式、baseVersion 和 sourceHash");
@@ -108,10 +145,38 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
             throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
                     "validation_error", "首次镜头制作不能使用 draft 输出模式");
         }
+        if (sourceTargets != null) {
+            if (target != null || scope != null || previewImage != null || skillStepRun()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "多个源码目标不能与单个目标、画面范围、截图或技能步骤混用");
+            }
+            if (sourceTargets.size() < CreationScope.MIN_ITEMS || sourceTargets.size() > CreationScope.MAX_ITEMS) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "请指定 2–8 个源码目标");
+            }
+            for (var note : sourceTargets) {
+                if (note == null || note.target() == null || note.instruction() == null || note.instruction().isBlank()
+                        || note.instruction().length() > CreationScope.MAX_INSTRUCTION
+                        || note.instruction().chars().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\r' && c != '\t')) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "每条批注需有源码目标及不超过 2000 字的修改要求");
+                }
+            }
+        }
         if (scope != null) {
             if (filmFormat != null) throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
                     "validation_error", "首次镜头制作不能指定修改范围");
             scope.validateShape(baseVersion);
+            if (scope.clip() != null && target != null) throw new com.fengmotion.server.common.ApiException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "validation_error", "轨道片段与源码目标不能同时指定");
+            if (scope.annotations()) {
+                if (target != null) throw new com.fengmotion.server.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "validation_error", "多条批注与源码目标不能同时指定");
+                /* 多条批注里的画面区域没有单独的截图：客户端把各区域的完整原帧等比缩放后拼成一张带编号和标框的拼图作为 previewImage，
+                   编号与整个 items 的顺序一致。有区域时拼图必填；只有时间段 / 轨道批注时截图无法说明属于哪一条，仍然禁止。 */
+                boolean hasImage = previewImage != null && !previewImage.isBlank();
+                if (scope.hasRegionItems() && !hasImage) throw new com.fengmotion.server.common.ApiException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "validation_error", "画面区域批注需要附带标注各区域的参考拼图");
+                if (!scope.hasRegionItems() && hasImage) throw new com.fengmotion.server.common.ApiException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "validation_error", "多条批注不能附带截图，请为需要画面说明的那一条单独提交");
+            }
         }
     }
     public CreateRequest(String intent, JsonNode references, String previewImage, Long baseVersion,

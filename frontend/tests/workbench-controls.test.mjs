@@ -5,12 +5,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 
-let server, parsePlaybackTime, removeDraftReferences, draftAttachmentToReference, TargetSummaryPill
+let server, parsePlaybackTime, removeDraftReferences, draftAttachmentToReference, deliveredReferences, TargetSummaryPill
 before(async () => {
   const root = fileURLToPath(new URL('..', import.meta.url))
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   ;({ parsePlaybackTime } = await server.ssrLoadModule('/src/features/workbench/model/timeRange.ts'))
   ;({ removeDraftReferences, draftAttachmentToReference } = await server.ssrLoadModule('/src/features/workbench/model/draftReferences.ts'))
+  ;({ deliveredReferences } = await server.ssrLoadModule('/src/features/creation/services/creationResources.ts'))
   ;({ TargetSummaryPill } = await server.ssrLoadModule('/src/features/chat/components/TargetSummaryPill.tsx'))
 })
 after(async () => server?.close())
@@ -52,4 +53,95 @@ test('单帧引用使用固化的版本和时间，范围引用保持区间语�
   assert.doesNotMatch(html, /v8/)
   const range = render({ ...snapshot, rangeSpan: { start: 1, end: 3 } })
   assert.doesNotMatch(range, /tp-frame-preview|0:03[.]5/)
+})
+
+test('参考片带真实 assetId 时走 reference: 前缀与真实 segmentId，并合并 wants 与 note', () => {
+  const withAssetId = draftAttachmentToReference({
+    source: 'ref',
+    assetId: 'seg-real-42',
+    name: '样片 · 第 1 段',
+    size: 0,
+    kind: 'video',
+    refVideoId: 'vid-9',
+    refStart: 1.2,
+    refEnd: 4.5,
+    refWants: '快切转场',
+    note: '不要用原片文字',
+  })
+  assert.deepEqual(withAssetId, {
+    id: 'reference:seg-real-42',
+    role: 'context',
+    kind: 'reference',
+    segmentId: 'seg-real-42',
+    videoId: 'vid-9',
+    startMs: 1200,
+    endMs: 4500,
+    wants: '快切转场\n不要用原片文字',
+    label: '样片 · 第 1 段',
+  })
+
+  const legacy = draftAttachmentToReference({
+    source: 'ref',
+    name: '旧参考片',
+    size: 0,
+    kind: 'video',
+    refVideoId: 'vid-old',
+    refStart: 2,
+    refEnd: 6,
+    note: '只看运镜',
+  })
+  assert.equal(legacy.id, 'ref:vid-old:2-6')
+  assert.equal(legacy.segmentId, 'ref:vid-old:2-6')
+  assert.equal(legacy.wants, '只看运镜')
+})
+
+test('特效投递统一 technique: id、同时透传 version 与 techniqueVersion，并保留 reference/apply 意图', () => {
+  const fxRef = draftAttachmentToReference({
+    source: 'fx',
+    assetId: 'fx-fallback',
+    fxId: 'fx-glow',
+    fxVersion: '1.3.0',
+    purpose: 'reference',
+    name: '辉光描边',
+    size: 0,
+    kind: 'technique',
+  })
+  assert.deepEqual(fxRef, {
+    id: 'technique:fx-glow',
+    role: 'context',
+    kind: 'technique',
+    techniqueId: 'fx-glow',
+    version: '1.3.0',
+    techniqueVersion: '1.3.0',
+    intent: 'reference',
+    label: '辉光描边',
+  })
+
+  const fxByAssetId = draftAttachmentToReference({
+    source: 'fx',
+    assetId: 'fx-only-asset',
+    fxVersion: '2.0.0',
+    purpose: 'visual',
+    name: '粒子拖尾',
+    size: 0,
+    kind: 'technique',
+  })
+  assert.equal(fxByAssetId.id, 'technique:fx-only-asset')
+  assert.equal(fxByAssetId.techniqueId, 'fx-only-asset')
+  assert.equal(fxByAssetId.techniqueVersion, '2.0.0')
+  assert.equal(fxByAssetId.intent, 'apply')
+
+  const [delivered] = deliveredReferences([{
+    source: 'fx',
+    assetId: 'fx-glow',
+    fxId: 'fx-glow',
+    fxVersion: '1.3.0',
+    purpose: 'reference',
+    name: '辉光描边',
+    kind: 'technique',
+  }])
+  assert.equal(delivered.id, 'technique:fx-glow')
+  assert.equal(delivered.version, '1.3.0')
+  assert.equal(delivered.techniqueVersion, '1.3.0')
+  assert.equal(delivered.intent, 'reference')
 })

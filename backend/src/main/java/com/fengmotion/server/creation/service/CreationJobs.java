@@ -16,6 +16,7 @@ import com.fengmotion.server.project.domain.ShotTimeline;
 import com.fengmotion.server.project.service.ProjectOperationLock;
 import com.fengmotion.server.creation.domain.CreationSessionAccess;
 import com.fengmotion.server.creation.domain.CreateRequest;
+import com.fengmotion.server.harness.domain.HarnessEngine;
 import jakarta.annotation.PreDestroy;
 
 /** A durable request owns execution, not the browser connection. */
@@ -99,7 +100,18 @@ public class CreationJobs implements ProjectCreationActivity {
                          draftKept=true 表示做到一半的改动已留在工作稿，前端可给「继续」。未失败时都为 null。 */
                       String errorCode,Boolean draftKept,
                       /* 运行中本轮已产出的过程画廊（最新在前，最多 12 张）；非运行或无图时为 null。 */
-                      List<CreationProgressFrames.Meta> progressFrames) {}
+                      List<CreationProgressFrames.Meta> progressFrames, RequestedSelection selection) {}
+
+    /** 只回显请求里的选择。实际回读值由该轮助手消息的 selection 诊断提供。 */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    public record RequestedSelection(String harness, String model, String reasoningEffort) {
+        static RequestedSelection from(JsonNode request) {
+            String id = request.path("harness").asText("").strip();
+            if (id.isEmpty()) return null;
+            return new RequestedSelection(HarnessEngine.find(id).map(h -> h.id).orElse(id),
+                    request.path("model").asText(null), request.path("reasoningEffort").asText(null));
+        }
+    }
     public synchronized Job submit(String projectId,CreateRequest request) {
         return submit(projectId, request, false);
     }
@@ -123,6 +135,11 @@ public class CreationJobs implements ProjectCreationActivity {
         if(existing!=null){
             if(!projectId.equals(existing.projectId())||!sameRequest(payload,existing.data().get("request")))throw new ApiException(HttpStatus.CONFLICT,"task_idempotency_conflict","请求身份已用于不同内容");
             return get(projectId,request.requestId());
+        }
+        var engine = HarnessEngine.find(request.harness());
+        if (request.harness() != null && !request.harness().isBlank() && engine.isEmpty()) throw bad("未知引擎");
+        if (request.askOnly() && engine.isPresent() && engine.get().acp()) {
+            throw new ApiException(HttpStatus.CONFLICT, "capability_unavailable", "该引擎暂不支持只读提问，请切换引擎");
         }
         if (closed) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"creation_unavailable","服务正在关闭");
         if(activeProjects.containsKey(projectId))throw new ApiException(HttpStatus.CONFLICT,"project_busy","项目已有制作任务，请等当前任务完成");
@@ -186,7 +203,7 @@ public class CreationJobs implements ProjectCreationActivity {
             var out=(request.draftOnly() || request.askOnly()) ? render.createDraft(projectId,request)
                     : request.skill()==null ? create.get() : render.withRequestedSkill(request.skill(), create);
             completed=out;
-            ObjectNode result=result(out,request);
+            ObjectNode result=result(out,request,storedScope(request.requestId()));
             // Evidence describes resolved inputs, never claims that the Agent actually used them.
             ObjectNode evidence=json.createObjectNode();evidence.put("requestId",request.requestId());evidence.put("projectId",projectId);evidence.put("sessionId",request.sessionId());evidence.put("userMessageId",request.userMessageId());evidence.put("state",out.state());evidence.put("artifactPath",out.artifactPath());
             evidence.set("requested",request.references());evidence.set("resolved",json.valueToTree(out.resources()));evidence.put("usageVerified",false);evidence.set("workflow",request.workflow());
@@ -196,7 +213,7 @@ public class CreationJobs implements ProjectCreationActivity {
         }catch(Exception error){
             Thread.interrupted();
             try {
-                if(completed!=null) finish(request.requestId(),completed.state(),result(completed,request),null);
+                if(completed!=null) finish(request.requestId(),completed.state(),result(completed,request,storedScope(request.requestId())),null);
                 else if(com.fengmotion.server.project.service.SceneCommitVerifier.uncertain(error)) log.warn("制作版本提交待核实 request={}",request.requestId());
                 /* 后台关闭时 close() 也会把在跑的任务放进 cancellations：那不是用户点了停止，
                    记成 interrupted 并如实说是后台重启，不能和「已取消」混成一种说法 */
@@ -273,6 +290,11 @@ public class CreationJobs implements ProjectCreationActivity {
     }
 
     private ObjectNode result(ProjectCreationService.CreateOutcome out,CreateRequest request) {
+        return result(out, request, null);
+    }
+
+    /** @param storedScope 受理时保存的原始 scope JSON；有则原样回显，避免 BigDecimal 经对象往返后变成 640.0 / 6.4E+2 影响前端核对。 */
+    private ObjectNode result(ProjectCreationService.CreateOutcome out,CreateRequest request,JsonNode storedScope) {
         var media=out.render();ObjectNode result=json.createObjectNode();
         result.put("state",out.state()).put("reply",out.reply()).put("agentMs",out.agentMs()).put("artifactPath",out.artifactPath());
         if(out.version()==null) result.putNull("version"); else result.put("version",out.version());
@@ -280,8 +302,9 @@ public class CreationJobs implements ProjectCreationActivity {
                 .put("height",media==null?0:media.height()).put("fps",media==null?0:media.fps());
         result.set("resources",json.valueToTree(out.resources()));
         result.put("requestId",request.requestId()).put("userMessageId",request.userMessageId());
-        // 原样回显修改范围（契约 §12.2），前端据此核对实际执行的范围。
-        if(request.scope()!=null) result.set("scope",json.valueToTree(request.scope()));
+        // 原样回显修改范围（契约 §12.2），前端据此核对实际执行的范围。优先用受理时保存的 JSON，与重启恢复分支一致。
+        if(storedScope!=null&&storedScope.isObject()) result.set("scope",storedScope.deepCopy());
+        else if(request.scope()!=null) result.set("scope",json.valueToTree(request.scope()));
         // 需求核对（契约 frontend-cross-module.md §15）：只在这一轮做过核对时出现；自检次数读不到（-1）时不输出。
         if(out.checks()!=null) result.set("checks",json.valueToTree(out.checks()));
         if(out.stillsUsed()>=0) result.put("stillsUsed",out.stillsUsed());
@@ -311,6 +334,8 @@ public class CreationJobs implements ProjectCreationActivity {
         documents.put("creation-request",id,before.projectId(),before.revision(),value,false);
     }
     private LocalStateStore.Document find(String id){return documents.find("creation-request",id).orElse(null);}
+    /** 受理时保存的原始 scope JSON；旧记录或没带范围时为 MissingNode。 */
+    private JsonNode storedScope(String id){var doc=find(id);return doc==null?com.fasterxml.jackson.databind.node.MissingNode.getInstance():doc.data().path("request").path("scope");}
     public synchronized Job get(String projectId,String id){
         try(var activity=operations.participate(projectId)) { return getActive(projectId,id); }
     }
@@ -320,7 +345,7 @@ public class CreationJobs implements ProjectCreationActivity {
         if(!active.containsKey(id) && !Set.of("edited","rendered","awaiting_info").contains(state) && !"draft".equals(req.path("outputMode").asText())) {
             var recovered=render.recoverRenderResult(projectId,id);
             if(recovered.isPresent()) {
-                finish(id,recovered.get().state(),result(recovered.get(),json.convertValue(req,CreateRequest.class)),null);
+                finish(id,recovered.get().state(),result(recovered.get(),json.convertValue(req,CreateRequest.class),req.path("scope")),null);
                 return getActive(projectId,id);
             }
         }
@@ -346,7 +371,7 @@ public class CreationJobs implements ProjectCreationActivity {
                 live&&task!=null&&!Boolean.TRUE.equals(queued)&&task.updatedAt()!=null?task.updatedAt().toString():null,
                 doc.data().path("errorCode").asText(null),
                 doc.data().path("draftKept").isBoolean()?Boolean.valueOf(doc.data().path("draftKept").booleanValue()):null,
-                frames.isEmpty()?null:frames);
+                frames.isEmpty()?null:frames, RequestedSelection.from(req));
     }
     public JsonNode evidence(String projectId,String id){
         get(projectId,id);

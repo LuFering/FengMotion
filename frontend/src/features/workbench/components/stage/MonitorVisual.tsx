@@ -11,8 +11,20 @@ import type { WorkbenchMonitorProps } from '@/features/workbench/components/stag
 import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice'
 import { liveIssue, type LiveStageMode } from '@/features/workbench/model/liveFallback'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
+import { Button } from '@/shared/ui/button'
+import { statusOf } from '@/shared/lib/status'
+import type { LivePreviewFailureNotice, PendingQuestionInfo, StageAvailabilityIssue } from '@/features/workbench/model/stageRecovery'
 
 export interface MonitorVisualProps {
+  availability?: StageAvailabilityIssue | null
+  onRetryAvailability?: () => void
+  livePreviewFailure?: LivePreviewFailureNotice | null
+  liveStarting?: boolean
+  renderBlockedReason?: string | null
+  onReconnectLive?: () => void
+  pendingQuestion?: PendingQuestionInfo | null
+  onAnswerQuestion?: () => void
+  plainAskTurn?: boolean
   framing?: WorkbenchMonitorProps['framing']
   projectName: string
   inspector: WorkbenchMonitorProps['inspector']
@@ -91,7 +103,7 @@ export interface MonitorVisualProps {
  * 监看器的画面区：播放选中的素材或当前查看的预览（含框选区域与辅助线），没有画面时显示开始制作的引导；
  * 下方附带本次使用的资源、本轮说明、渲染失败和后端能力不足等提示。
  */
-export function MonitorVisual({ framing, projectName, inspector, live, liveStage, progressFrame, progressFrames, liveActivity, creationRunning, preferLiveWhileMaking, onPreferLiveWhileMaking, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview }: MonitorVisualProps) {
+export function MonitorVisual({ availability = null, onRetryAvailability, livePreviewFailure = null, liveStarting = false, renderBlockedReason = null, onReconnectLive, pendingQuestion = null, onAnswerQuestion, plainAskTurn = false, framing, projectName, inspector, live, liveStage, progressFrame, progressFrames, liveActivity, creationRunning, preferLiveWhileMaking, onPreferLiveWhileMaking, runStartedAt, awaitingSketch = null, onChooseSketch, onOtherDirection, liveFallbackRatio, askAiLive, workbenchBusy, awaitingActive, backendCapability, chat, filmProject, focusFeedback, liveTask, loopSpan, notice, openEdit, openReview, overlayGuides, previewLocation, previewMediaRef, previewTime, projectTask, range, realModifyBusy, realRenderBusy, remoteCreationBusy, retryBackendCapability, review, selectedVisual, setBottomTab, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLive, stageRef, submitProjectRender, submitRealModify, timelineFps, usedResources, viewedPreview }: MonitorVisualProps) {
   /* 待命：实时画面没就绪或运行出错，前台放这一版成片；实时画面留在原位透明加载，就绪 / 修好后自动切回（见 model/liveFallback.ts） */
   const standby = liveStage === 'standby'
   const issue = liveIssue(live, liveStage)
@@ -101,6 +113,7 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
      默认将舞台前台自动切为本轮过程画廊，同时保留一键切回实时预览的按钮，避免工作台死停在旧画面上。 */
   const showMakingStage = Boolean(realRunning && progressFrame && !preferLiveWhileMaking && !viewedPreview && !selectedVisual && liveStage === 'live')
   const liveHidden = standby || showMakingStage
+  const liveFailureStatus = statusOf('failed')
   return (
     <div className="fw-mon-visual" data-live-standby={liveHidden || undefined}>
       {/* 属性小窗挂到 body 上；放在画面框外面，React 事件沿组件树冒泡时不会被当成点画面 */}
@@ -109,8 +122,17 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
       {live && (viewedPreview || liveStage === 'live') && (
         <div className="fw-stage fw-stage-frame fw-stage-live" ref={liveHidden ? undefined : stageRef}
              data-standby={liveHidden || undefined} aria-hidden={liveHidden || undefined} inert={liveHidden}>
-          <LiveStage live={live} onAskAi={askAiLive} busy={workbenchBusy} fallbackRatio={liveFallbackRatio}
-                     onRender={() => void submitProjectRender()} renderBusy={realRenderBusy || realModifyBusy} />
+          <LiveStage live={live} annotation={liveHidden ? null : inspector.annotation} busy={workbenchBusy} fallbackRatio={liveFallbackRatio} />
+          {!liveHidden && live.meta && (
+            <MonitorOverlayGuides
+              key={`live:${live.url ?? ''}:${live.meta.width}x${live.meta.height}`}
+              liveSpec={{ width: live.meta.width, height: live.meta.height, fps: live.meta.fps }}
+              liveFrameRect={live.frameRect}
+              hostRef={stageRef}
+              overlayGuides={overlayGuides}
+              fps={live.meta.fps}
+            />
+          )}
         </div>
       )}
       {live && (viewedPreview || liveStage === 'live') && !liveHidden ? null : selectedVisual && !viewedPreview && !showMakingStage ? (
@@ -123,20 +145,37 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
              {...inspector.handlers}
              data-el-pick={inspector.enabled || undefined}
              data-el-hover={inspector.hovered ? '' : undefined}>
-          <StageFrame key={viewedPreview.id} visual={viewedPreview} mediaRef={previewMediaRef} onTime={setPreviewTime} currentTime={previewTime} onReady={(ready) => {
+          <StageFrame key={`film:${viewedPreview.id}`} visual={viewedPreview} mediaRef={previewMediaRef} onTime={setPreviewTime} currentTime={previewTime} onReady={(ready) => {
             setPreviewReady(ready)
             if (ready) setPreviewFailed(false)
           }} onFailed={setPreviewFailed} onDuration={setPreviewDuration} loopSpan={loopSpan ? range.span : null} location={previewLocation}/>
           {/* 有画面时 notice 只在这里显示，底部状态条不再重复（判定见 model/monitorNotice.ts） */}
           {notice && monitorNoticePlacement(true, liveStage === 'live') === 'inline' && (
-            <button type="button" className="fw-mon-notice-inline" onClick={() => setNotice('')}>
+            <Button type="button" variant="ghost" size="xs" className="fw-mon-notice-inline" onClick={() => setNotice('')}>
               {notice}<UiIcon icon={SemIcons.close} className="ml-1 inline size-3" />
-            </button>
+            </Button>
+          )}
+          {/* 实时预览启动失败但先回看成片：画面内下沿一条状态条，带重启预览；切历史版本 / 对比 / 重连成功时自然消失 */}
+          {livePreviewFailure?.hasFilm && viewedPreview && (
+            <div className="fw-live-fallback" role="status" data-tone="error">
+              <span className="fm-dot" data-s={liveFailureStatus.s} aria-hidden="true" />
+              <span className="fw-live-fallback-copy">
+                <strong>{livePreviewFailure.title}</strong>
+                <span>{livePreviewFailure.note}</span>
+                {livePreviewFailure.detail && <small title={livePreviewFailure.detail}>{livePreviewFailure.detail}</small>}
+              </span>
+              {onReconnectLive && (
+                <Button type="button" size="xs" variant="secondary" className="fw-live-fallback-btn" onClick={onReconnectLive}>
+                  <UiIcon icon={SemIcons.refresh} size="xs" />重启预览
+                </Button>
+              )}
+            </div>
           )}
           {/* 画面元素标注：可点选元素的描边、选中框、落点与框选 */}
           <ElementLayer inspector={inspector} />
-          {/* 辅助查看覆盖层（紧密贴合真实画面矩形，无画面不猜数值） */}
+          {/* 辅助查看覆盖层（紧密贴合真实画面矩形，无画面不猜数值；key 随版本刷新防止 ResizeObserver 留在旧视频上） */}
           <MonitorOverlayGuides
+            key={`guides:${viewedPreview.id}`}
             mediaRef={previewMediaRef}
             overlayGuides={overlayGuides}
             fps={timelineFps}
@@ -145,15 +184,21 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
       ) : (
         <div className="wb-making-stage-wrap">
           {showMakingStage && onPreferLiveWhileMaking ? (
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               className="wb-making-stage-switch"
               onClick={() => onPreferLiveWhileMaking(true)}
             >
               切回实时预览
-            </button>
+            </Button>
           ) : null}
-          <MonitorStageEmpty framing={framing} projectName={projectName} awaitingSketch={awaitingSketch} onChooseSketch={onChooseSketch} onOtherDirection={onOtherDirection} stage={awaitingActive && !stageLive && !realRunning ? { ...stage, lastRunStatus: 'awaiting_info' } : stage} realRunning={realRunning} progressFrame={progressFrame} progressFrames={progressFrames} liveActivity={liveActivity} runStartedAt={runStartedAt} brief={review.brief.original} correctionCount={review.corrections.length}
+          <MonitorStageEmpty framing={framing} projectName={projectName} awaitingSketch={awaitingSketch} onChooseSketch={onChooseSketch} onOtherDirection={onOtherDirection}
+                             availability={availability} onRetryAvailability={onRetryAvailability}
+                             livePreviewFailure={livePreviewFailure} liveStarting={liveStarting} renderBlockedReason={renderBlockedReason} onReconnectLive={onReconnectLive}
+                             pendingQuestion={pendingQuestion} onAnswerQuestion={onAnswerQuestion}
+                             stage={awaitingActive && !plainAskTurn && !stageLive && !realRunning ? { ...stage, lastRunStatus: 'awaiting_info' } : stage} realRunning={realRunning} progressFrame={progressFrame} progressFrames={progressFrames} liveActivity={liveActivity} runStartedAt={runStartedAt} brief={review.brief.original} correctionCount={review.corrections.length}
                              onDiscuss={() => openReview('brief')} onEdit={openEdit}
                              onRealRender={() => void (filmProject?.ready ? submitProjectRender() : awaitingActive ? focusFeedback() : submitRealModify(review.brief.original || chat.draft))} realRenderBusy={realRenderBusy || realModifyBusy || remoteCreationBusy}
                              renderTargetLabel={filmProject?.ready ? '渲染项目工程' : awaitingActive ? '补充制作要求' : '开始制作'}
@@ -161,7 +206,7 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
         </div>
       )}
       {/* 正在查看历史成片、素材或手动切回旧实时预览时，右下角持续浮出本轮最新过程图，支持一键展开回主舞台。 */}
-      {realRunning && progressFrame && !showMakingStage && (viewedPreview || selectedVisual || liveStage === 'live') ? (
+      {realRunning && progressFrame && !showMakingStage && !(livePreviewFailure?.hasFilm && viewedPreview) && (viewedPreview || selectedVisual || liveStage === 'live') ? (
         <details className="wb-making-preview">
           <summary aria-label="查看正在制作的画面">
             <img src={progressFrame.url} alt="" draggable={false} />
@@ -170,18 +215,21 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
               <small>{progressFrame.caption}</small>
             </span>
             {liveStage === 'live' && !viewedPreview && !selectedVisual && onPreferLiveWhileMaking ? (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 className="wb-making-preview-expand"
                 onClick={(ev) => { ev.preventDefault(); onPreferLiveWhileMaking(false) }}
               >
                 全屏查看
-              </button>
+              </Button>
             ) : null}
           </summary>
           <div className="wb-making-preview-image"><img src={progressFrame.url} alt="本轮最新制作画面，还未出片" draggable={false} /></div>
         </details>
       ) : null}
+      {/* 实时预览启动失败但有成片可回看时已由 WorkbenchMonitor 走右下侧全局通知，不再塞进画面区压低播放器 */}
       {/* 实时预览出错：画面下方一条，不遮画面；详细报错放进 title，悬停可见 */}
       {issue && viewedPreview && (
         <NoticeBanner className="fw-live-issue" tone="error" title={issue.kind} meta={issue.note} tooltip={issue.detail}
@@ -198,7 +246,7 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
             : ''
           return <span key={`${r.kind}:${r.id}`}>{r.label}（{r.usage}{where}） </span>
         })}
-        <button type="button" onClick={() => setUsedResources([])} aria-label="关闭"><UiIcon icon={SemIcons.close} className="ml-1 inline size-3" /></button>
+        <Button type="button" variant="ghost" size="icon-xs" onClick={() => setUsedResources([])} aria-label="关闭"><UiIcon icon={SemIcons.close} className="ml-1 inline size-3" /></Button>
       </div>
       )}
       {/* agent 这轮说了什么，左侧对话里已经有了（appendMessage / 恢复时写入）。
@@ -206,9 +254,8 @@ export function MonitorVisual({ framing, projectName, inspector, live, liveStage
         等于把同一条信息说两遍，还把画面区往下挤。 */}
       {/* 「本轮说明」浮条已删（R5-F2）：本轮说了什么只在左栏对话里，画面上不重复、不压画面。
           渲染失败改由画面外顶边的状态行报（MonitorStatusLine），这里不再单独一条 */}
-      {/* 后端能力探测失败：说清缺的是什么，并给一个重新检测的入口 ——
-        否则后端在打开项目之后才启动，界面会一直停在不可用状态。 */}
-      {backendCapability.status === 'connection_error' && (
+      {/* 后端能力探测失败：已有画面时在底部提示；无画面时已由 MonitorStageEmpty 呈现主舞台恢复卡，不重复堆叠 */}
+      {backendCapability.status === 'connection_error' && (viewedPreview || liveStage === 'live' || availability?.kind !== 'offline') && (
         <NoticeBanner tone="error" title="连不上本地服务" body="暂时不能在画面上圈选或按时间段修改。"
           tooltip={backendCapability.error || undefined} action={{ label: '重新检测', onClick: retryBackendCapability }} />
       )}

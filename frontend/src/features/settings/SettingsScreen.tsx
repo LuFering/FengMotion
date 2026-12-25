@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import '@/features/settings/styles/settings-refined.css'
 import '@/features/settings/styles/settings-page-chrome.css'
-import { HARNESSES } from '@/features/harness/model/harnesses'
+import { isSameHarnessId, mergeHarnessesForDisplay, normalizeHarnessId } from '@/features/harness/model/harnesses'
 import { resetLibrary } from '@/features/assets/services/assetService'
 import { type Settings, type ThemeId, FEEDBACK } from '@/features/settings/model/settings-model'
 import { useHarnesses, availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
@@ -43,7 +43,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; keywords: string }> = [
   { id: 'general', label: '通用', keywords: '发送 回车 enter ctrl 插话 排队 队列 通知 提醒 后端 服务 地址 超时 连接 能力 体检 状态' },
   { id: 'appearance', label: '外观', keywords: '主题 深色 浅色 纸感 跟随系统 字号 字体 大小 紧凑 舒适 时间线 密度 动效 减弱动效 动画' },
   { id: 'creation', label: '创作预设', keywords: '预设 场景 横屏 竖屏 方形 画幅 比例 时长 帧率 fps 分辨率 4k 1080p 循环 静音 时间码 预览 回放' },
-  { id: 'ai', label: 'AI 与模型', keywords: '引擎 模型 deepseek claude codex 默认引擎 思考强度 推理 导演 风格 提示词 思考过程 重新检测' },
+  { id: 'ai', label: 'AI 与模型', keywords: '引擎 模型 deepseek dsh claude codex opencode agy antigravity acp 默认引擎 思考强度 推理 导演 风格 提示词 思考过程 重新检测' },
   { id: 'data', label: '数据与存储', keywords: '存储 占用 素材 预设 导出 导入 草稿 缓存 面板 尺寸 清理 索引 恢复默认 重置' },
   { id: 'about', label: '关于与更新', keywords: '版本 更新 下载 反馈 邮箱 邮件 github issue 仓库' },
 ]
@@ -109,19 +109,23 @@ export function SettingsScreen({
 
   const probe = useHarnesses()
   const stateOf = (id: string) => availabilityOf(probe, id)
-  const connectedHarnesses = HARNESSES.filter((h) => stateOf(h.id).state === 'available')
-  const pendingHarnesses = HARNESSES.filter((h) => stateOf(h.id).state !== 'available')
+  const displayHarnesses = mergeHarnessesForDisplay(probe.harnesses)
+  const connectedHarnesses = displayHarnesses.filter((h) => stateOf(h.id).state === 'available')
+  const pendingHarnesses = displayHarnesses.filter((h) => stateOf(h.id).state !== 'available')
   const modelsFor = (harnessId: string) => modelsOf(probe, harnessId)
 
   const pickHarness = (id: string) => {
-    const h = HARNESSES.find((x) => x.id === id)
-    if (!h) return
-    const models = modelsFor(id).models
-    const chosen = models.find((m) => m.id === settings.model) ?? models.find((m) => m.default) ?? models[0]
-    if (!chosen) return
-    const nextEffort = chosen.reasoningEfforts?.includes(settings.reasoningEffort) ? settings.reasoningEffort : ''
-    setHarnessSelection({ harness: id, model: chosen.id, reasoningEffort: nextEffort || undefined })
-    onChange({ ...settings, harness: id, model: chosen.id, reasoningEffort: nextEffort })
+    const normalizedId = normalizeHarnessId(id) || id
+    const models = modelsFor(normalizedId).models
+    const sameEngine = isSameHarnessId(settings.harness, normalizedId)
+    const chosen = (sameEngine && settings.model ? models.find((m) => m.id === settings.model) : undefined)
+      ?? models.find((m) => m.default)
+      ?? models[0]
+    const nextModel = chosen?.id ?? ''
+    const nextEffort = chosen?.reasoningEfforts?.includes(settings.reasoningEffort) ? settings.reasoningEffort : ''
+    setHarnessSelection({ harness: normalizedId, model: nextModel || undefined, reasoningEffort: nextEffort || undefined })
+    onChange({ ...settings, harness: normalizedId, model: nextModel, reasoningEffort: nextEffort })
+    if (nextModel) void probe.ensureModelOptions(normalizedId, nextModel)
   }
 
   const mailto = () => {

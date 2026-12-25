@@ -348,3 +348,51 @@ test('结构契约：工作台对话区具备 memo 隔离、切回不抢滚、�
   }
   assert.doesNotMatch(css, /var\(--cv-/, 'thread-shared.css 不应引用未在工作台定义的 --cv-* 局部变量')
 })
+
+test('Bot 主对话隐藏过程，执行流沿用工作台消息布局并区分只读结果', async () => {
+  const { AiMessageBlock } = await server.ssrLoadModule('/src/features/chat/components/conversation/AiMessageBlock.tsx')
+  const { ExecutionThread } = await server.ssrLoadModule('/src/features/workbench/components/rightpanel/RightPanelThread.tsx')
+  const user = { id: 'u', role: 'user', text: '写一版口播' }
+  const m = {
+    id: 'a', role: 'ai', taskId: 'u', text: '从第一缕晨光开始。',
+    executedTools: [{ callId: 't', name: 'read_file', arguments: '{"path":"notes.md"}', done: true, textOffset: 0 }],
+    diagnostics: [{ kind: 'retry', detail: '已重试' }],
+    render: { state: 'edited', elapsedMs: 1700 },
+  }
+  const projectId = 'p-bot-flow'
+  const main = render(h(AiMessageBlock, { m, projectId, answerOnly: true, isLast: true, pending: false }))
+  assert.match(main, /从第一缕晨光开始/)
+  assert.doesNotMatch(main, /cv3-process-toggle|cv3-diagnostic|tl-root/)
+  const flow = render(h(ExecutionThread, {
+    projectId, messages: [user, m], currentSession: { id: 's-bot-flow', origin: 'server', messagesLoaded: true },
+    execution: { author: '阿墨', face: '头像', scrollKey: 'bot-flow:s-bot-flow', readOnly: new Set(['u']) },
+    realModifyBusy: false, executionPhase: '',
+  }))
+  assert.match(flow, /wb-thread-col/)
+  assert.match(flow, /阿墨/)
+  assert.match(flow, /cv3-process-toggle/)
+  assert.match(flow, /cv3-diagnostic/)
+  assert.doesNotMatch(flow, /已改工作稿/)
+})
+
+test('Bot 头像资料展示真实任务与采用状态，运行中禁用分配且不泄漏执行内容', async () => {
+  const { BotOverview } = await server.ssrLoadModule('/src/features/bots/components/BotOverview.tsx')
+  const { BOT_TEMPLATES } = await server.ssrLoadModule('/src/features/bots/model/templates.ts')
+  const { newBotFromTemplate } = await server.ssrLoadModule('/src/features/bots/model/botModel.ts')
+  const bot = newBotFromTemplate(BOT_TEMPLATES.find((t) => t.id === 'script'), new Date().toISOString(), 'script')
+  const props = { bot, projectName: '山间咖啡', runs: [], adoptions: [], running: false }
+  const empty = render(h(BotOverview, props))
+  assert.match(empty, /小羽 · 创意编导/)
+  assert.match(empty, /还没有任务记录/)
+  assert.match(empty, /分配任务/)
+  const run = { id: 'r', startedAt: new Date().toISOString(), userText: '清晨的咖啡园', state: 'completed', reply: '未展开的正文' }
+  const active = render(h(BotOverview, {
+    ...props, running: true, runs: [{ ...run, id: 'next', state: 'running', userText: '缩短口播' }, run],
+    adoptions: [{ runId: 'r' }],
+  }))
+  assert.match(active, /缩短口播/)
+  assert.match(active, /清晨的咖啡园/)
+  assert.match(active, /disabled[^>]*>进行中/)
+  assert.match(active, /已采用 · /)
+  assert.doesNotMatch(active, /未展开的正文|cv3-live-status/)
+})

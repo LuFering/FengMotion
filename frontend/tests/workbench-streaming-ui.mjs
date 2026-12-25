@@ -29,6 +29,7 @@ import '@/features/workbench/styles/workbench-a2.css'
 import '@/features/workbench/styles/open-workbench.css'
 import '@/features/workbench/components/console/console.css'
 import { installStudioHttpApi } from '@/api'
+import { setHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { RightPanel } from '@/features/workbench/components/RightPanel'
 import { upsertCreationJob, applyProgressStreamEvent } from '@/features/chat/services/creationTurnsStore'
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
@@ -40,7 +41,9 @@ const REQ_ID = 'req-stream-live-1'
 
 const steerCalls: Array<{ id: string; text: string }> = []
 const cancelCalls: string[] = []
-const submittedPrompts: string[] = []
+const submittedPrompts: Array<{ prompt: string; options?: unknown }> = []
+let rejectNextSubmit = true
+;(window as any).__switchEngine = () => setHarnessSelection({ harness: 'claude', model: 'sonnet', reasoningEffort: 'medium' })
 ;(window as any).__wbStream = { steerCalls, cancelCalls, submittedPrompts }
 
 const sseQueue: string[] = []
@@ -76,9 +79,11 @@ installStudioHttpApi({
   config: { streamIdleTimeoutMs: 60000 },
   http: {
     url: (p: string) => p,
-    get: async (p: string) => {
+    get: async (p: string, options?: { query?: { harness?: string } }) => {
       if (p.includes('/creation-jobs')) return [...currentJobs]
-      if (p.includes('/context-usage')) return { hasSession: true, promptTokens: 42000, contextWindow: 200000 }
+      if (p.includes('/context-usage')) return options?.query?.harness === 'claude'
+        ? { hasSession: true, harness: 'claude', promptTokens: 42000, contextWindow: 200000 }
+        : { hasSession: false }
       if (p.includes('/checkpoints')) return { projectId: PROJECT_ID, items: [] }
       return []
     },
@@ -115,8 +120,15 @@ installStudioHttpApi({
     revert: async () => ({}),
   },
   harnesses: {
-    list: async () => [{ id: 'claude', name: 'Claude', available: true, models: [{ id: 'sonnet', name: 'Sonnet', reasoningEfforts: ['medium', 'high'] }] }],
-    models: async () => [{ id: 'sonnet', name: 'Sonnet', contextWindow: 200000, reasoningEfforts: ['medium', 'high'] }],
+    list: async () => ({ items: [
+      { id: 'claude', name: 'Claude', kind: 'headless', status: 'available' },
+      { id: 'opencode', name: 'OpenCode', kind: 'acp', status: 'available', capabilities: { readOnlyPlan: false } },
+      { id: 'agy', name: 'Antigravity', kind: 'acp', status: 'misconfigured', reasonCode: 'auth_required' },
+    ] }),
+    models: async (id: string) => id === 'opencode'
+      ? [{ id: 'example/glm', label: 'GLM', default: true }]
+      : id === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', contextWindow: 200000, reasoningEfforts: ['medium', 'high'] }] : [],
+    options: async () => [{ id: 'example/glm', label: 'GLM', reasoningEfforts: ['low', 'medium', 'high', 'default'] }],
   },
   workflowContext: {
     creationProgress: async () => null,
@@ -128,6 +140,8 @@ installStudioHttpApi({
     list: async () => [],
   },
 } as any)
+
+setHarnessSelection({ harness: 'claude', model: 'sonnet' })
 
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
@@ -171,6 +185,7 @@ function Fixture() {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES)
   const [draftText, setDraftText] = useState('')
   const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(true)
 
   ;(window as any).__setDraft = (t: string) => setDraftText(t)
   ;(window as any).__getNotice = () => notice
@@ -182,6 +197,7 @@ function Fixture() {
       result: { state: 'edited', reply: '镜头 2 到镜头 3 的转场已改为 18 帧缓出交叉溶解。' },
     }
     upsertCreationJob(PROJECT_ID, currentJobs[0])
+    setBusy(false)
   }
 
   const session: Session = useMemo(() => ({
@@ -233,8 +249,12 @@ function Fixture() {
     key: PROJECT_ID + ':' + SESSION_ID,
   }), [draftText])
 
-  const handleSubmit = useCallback(async (prompt: string) => {
-    submittedPrompts.push(prompt)
+  const handleSubmit = useCallback(async (prompt: string, options?: unknown) => {
+    submittedPrompts.push({ prompt, options })
+    if (rejectNextSubmit) {
+      rejectNextSubmit = false
+      return false
+    }
     return true
   }, [])
 
@@ -276,12 +296,12 @@ function Fixture() {
             keepNotes=""
             onResumeRequest={() => {}}
             sourceMode
-            realModifyBusy
+            realModifyBusy={busy}
             realModifyError=""
             onClearRealModifyError={() => {}}
             executionPhase="editing"
             currentSession={session}
-            engineeringBusy
+            engineeringBusy={busy}
             onNotice={setNotice}
             messages={messages}
             onStartBrief={() => {}}
@@ -325,6 +345,9 @@ try {
   await page.route('**/*', (route) => {
     const { pathname, origin } = new URL(route.request().url())
     if (origin !== 'http://127.0.0.1:5179') return route.abort()
+    if (pathname === '/leibox-composer/composer-engine.js') {
+      return route.fulfill({ path: root + 'public/leibox-composer/composer-engine.js' })
+    }
     if (pathname === '/') {
       return route.fulfill({
         contentType: 'text/html',
@@ -343,6 +366,19 @@ try {
 
   await page.goto('http://127.0.0.1:5179/')
   await page.locator('.cv3-process-toggle').waitFor()
+
+  const picker = page.locator('.fm-hp-trigger--square')
+  await picker.click()
+  await page.getByRole('textbox', { name: '搜索引擎、模型或 provider' }).fill('example/')
+  await page.getByRole('option', { name: 'example/glm' }).click()
+  await page.getByRole('radio', { name: '高', exact: true }).click()
+  const selection = await page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
+  assert.deepEqual(selection, { harness: 'opencode', model: 'example/glm', reasoningEffort: 'high' })
+  await page.getByRole('button', { name: '清除搜索' }).click()
+  await page.getByText('需登录', { exact: true }).first().waitFor()
+  await page.screenshot({ path: shotDir + '/picker.png' })
+  await page.keyboard.press('Escape')
+  await page.locator('.fm-hp-pop').waitFor({ state: 'hidden' })
 
   // 推送实时 SSE 流：思考段 -> 工具调用 -> 工具结果 -> 诊断 -> 逐行正文
   await page.evaluate(() => {
@@ -468,6 +504,22 @@ try {
     await page.locator('.wb-to-bottom').click()
     await page.locator('.wb-to-bottom').waitFor({ state: 'hidden' })
   }
+
+  await page.evaluate(() => {
+    window.__switchEngine()
+    window.__finishJob()
+    window.__closeSse()
+  })
+  const resume = page.getByRole('button', { name: '继续', exact: true })
+  await resume.waitFor()
+  await page.locator('.cv3-queue-item').waitFor()
+  await resume.click()
+  await page.locator('.cv3-queue-item').waitFor({ state: 'hidden' })
+  const submitted = await page.evaluate(() => window.__wbStream.submittedPrompts)
+  assert.deepEqual(submitted, Array.from({ length: 2 }, () => ({
+    prompt: '顺便把片尾字幕字号微调大一号',
+    options: { engine: { harness: 'opencode', model: 'example/glm', reasoningEffort: 'high' } },
+  })))
 
   assert.deepEqual(errors, [], `浏览器运行期不应出现未捕获异常：${errors.join('; ')}`)
   console.log(`通过 · 工作台流式思考/工具/正文/插话/排队/上翻回底回归完成，三主题截图已输出至 ${shotDir}`)

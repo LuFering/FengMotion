@@ -193,7 +193,7 @@ test('顶栏来源说明不再重复版本号，只给增量信息', () => {
 
 test('渲染进度统一用「出片」：出片中用「…」，导出中才用「导出中…」', () => {
   const topbar = src(topbarPath)
-  assert.match(topbar, /draft\.busy \? '出片中…' : hasVersion \? '重新出片' : '导出 MP4'/)
+  assert.match(topbar, /draft\.rendering \? '出片中…' : hasVersion \? '生成新版' : '出片'/)
   assert.doesNotMatch(topbar, /draft\.busy \? '导出中…'/)
   assert.match(topbar, /text: '正在出片…'/)
 })
@@ -202,7 +202,7 @@ test('exporting 为可选属性（默认 false）：为 true 时下载按钮显�
   const topbar = src(topbarPath)
   assert.match(topbar, /exporting\?: boolean/)
   assert.match(topbar, /exporting = false/)
-  assert.match(topbar, /text=\{exporting \? '导出中…' : /)
+  assert.match(topbar, /const downloadText = exporting \? '导出中…' :/)
   assert.match(topbar, /disabled=\{exporting \|\| !canExport\}/)
 })
 
@@ -220,36 +220,36 @@ test('状态微标表与状态文字成对：运行 / 失败 / 等待分别对�
   )
 })
 
-test('四个状态组件都改用 STATUS_ICONS，并保留 role 与无障碍名称', () => {
+test('状态组件都改用 STATUS_ICONS，并保留 role 与无障碍名称', () => {
   const monitorSrc = src('features/workbench/components/stage/MonitorStatusLine.tsx')
-  const tasksSrc = src('features/workbench/components/topbar/TopBarTasksMenu.tsx')
+  const topbarSrc = src(topbarPath)
   const versionsSrc = src('features/workbench/components/SceneVersionPanel.tsx')
   const reviewSrc = src('features/workbench/components/WorkbenchReview.tsx')
-  for (const text of [monitorSrc, tasksSrc, versionsSrc, reviewSrc]) assert.match(text, /STATUS_ICONS[.[]/, '四个状态组件都要接入 STATUS_ICONS')
+  for (const text of [monitorSrc, topbarSrc, versionsSrc]) assert.match(text, /STATUS_ICONS[.[]/, '状态组件都要接入 STATUS_ICONS')
   assert.match(monitorSrc, /role=\{status\.kind === 'failed' \? 'alert' : 'status'\}/)
   assert.doesNotMatch(monitorSrc, /SemIcons\.loading/)
-  assert.match(tasksSrc, /aria-label="查看渲染任务与生成进度"/)
-  assert.match(tasksSrc, /正在执行/)
   assert.match(versionsSrc, /role="status"/)
   assert.match(versionsSrc, /role="alert"/)
-  assert.match(reviewSrc, /TASK_STATUS_LABEL\[run\.status\]/)
+  assert.doesNotMatch(reviewSrc, /WorkflowExecutionLog|工作流演示记录/, '演示工作流日志不应再渲染')
 })
 
 test('顶栏既有的无障碍名称与紧凑阈值保持不变', () => {
   const topbar = src(topbarPath)
   const tools = src('features/workbench/components/topbar/TopBarTools.tsx')
   for (const label of ['编辑台工具', '更多工作台操作', '画面工具']) assert.ok(topbar.includes(`aria-label="${label}"`) || tools.includes(`aria-label="${label}"`), label)
-  for (const text of ["'引用当前帧'", '"框选区域"', '"保存当前帧 (PNG)"']) assert.ok(tools.includes(text), text)
+  for (const text of ["'引用当前帧'", '"保存当前帧 (PNG)"']) assert.ok(tools.includes(text), text)
+  assert.doesNotMatch(tools, /框选区域/)
   assert.match(topbar, /const COMPACT_BELOW = 600/)
-  assert.match(topbar, /const ICON_ONLY_BELOW = 690/)
 })
 
-test('触感主题菜单不再用粗黑硬阴影；画幅帧率用等宽数字', () => {
+test('菜单复用全局设计 token（无 --portal-menu 平行色板）；画幅帧率用等宽数字', () => {
   const css = src('features/workbench/styles/workbench-topbar.css')
-  const tactile = css.slice(css.indexOf('html[data-theme="tactile"] {'), css.indexOf('.wb-topbar {'))
-  assert.match(tactile, /--portal-menu-shadow: var\(--fm-shadow-float/)
+  assert.doesNotMatch(css, /--portal-menu-/)
+  assert.match(css, /background-color: var\(--surf\)/)
+  assert.match(css, /border-radius: var\(--fm-radius-card\)/)
+  assert.match(css, /box-shadow: var\(--fm-shadow-float\)/)
   assert.doesNotMatch(css, /\d+px \d+px 0 #22231f/)
   assert.match(css, /\.wb-topbar-stage-spec \{[^}]*font-family: var\(--font-mono/)
   assert.match(css, /\.wb-topbar-stage-spec \{[^}]*font-variant-numeric: tabular-nums/)
-  assert.match(css, /border-left: 1px solid var\(--fm-divider, var\(--line\)\)/)
+  assert.match(css, /\.wb-topbar-sep \{[^}]*background: var\(--line\)/)
 })

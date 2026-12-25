@@ -14,11 +14,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fengmotion.server.common.ApiException;
-import com.fengmotion.server.creation.domain.CreationSessionAccess;
 import com.fengmotion.server.creation.service.CreationAgentSessionStore;
 import com.fengmotion.server.harness.client.NativeHarnesses;
+import com.fengmotion.server.harness.domain.HarnessEngine;
 import com.fengmotion.server.project.service.ProjectOperationLock;
 import com.fengmotion.server.project.store.ProjectRepository;
 
@@ -37,7 +36,6 @@ public class SessionCompactController {
     private final ProjectRepository projects;
     private final ProjectOperationLock operations;
     private final NativeHarnesses nativeHarnesses;
-    private final CreationSessionAccess sessionAccess;
 
     @ModelAttribute
     public void noCache(HttpServletResponse response) {
@@ -64,6 +62,10 @@ public class SessionCompactController {
             return new ContextUsageResponse(false, null, null, null, null);
         }
         var binding = bindingOpt.get();
+        if (binding.compactedTokens() != null || binding.compactedWindow() != null) {
+            return new ContextUsageResponse(true, binding.harness(), binding.compactedTokens(),
+                    binding.compactedTokens() != null ? 0L : null, binding.compactedWindow());
+        }
         if ("codex".equals(binding.harness())) {
             var usageOpt = nativeHarnesses.readCodexSessionUsage(binding.nativeSessionId());
             if (usageOpt.isPresent()) {
@@ -87,31 +89,46 @@ public class SessionCompactController {
         if (project.rootPath() == null || project.rootPath().isBlank()) {
             throw new ApiException(HttpStatus.CONFLICT, "project_root_missing", "项目目录不可用");
         }
-        if (operations.isBusy(projectId)) {
-            throw new ApiException(HttpStatus.CONFLICT, "project_busy", "当前正在制作中，请等本轮结束或停止后再压缩上下文");
+        operations.acquireIdleConfiguration(projectId);
+        try {
+            return compactIdleProject(sessionId, body, Path.of(project.rootPath()).toAbsolutePath().normalize());
+        } finally {
+            operations.release(projectId);
         }
-        Path root = Path.of(project.rootPath()).toAbsolutePath().normalize();
+    }
+
+    private CompactResponse compactIdleProject(String sessionId, CompactRequest body, Path root) {
         String preferredHarness = body == null ? null : body.harness();
+        if (preferredHarness != null && !preferredHarness.isBlank()) {
+            var engine = HarnessEngine.find(preferredHarness).orElseThrow(
+                    () -> new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "未知引擎"));
+            if (engine != HarnessEngine.CODEX && engine != HarnessEngine.CLAUDE) {
+                throw new ApiException(HttpStatus.CONFLICT, "compact_unsupported", "当前引擎暂不支持手动压缩上下文");
+            }
+            preferredHarness = engine.id;
+        }
         var binding = CreationAgentSessionStore.findLatest(root, sessionId, preferredHarness)
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "nothing_to_compact", "当前对话还没有可压缩的引擎会话上下文"));
-        if (!NativeHarnesses.supports(binding.harness())) {
+        if (!"codex".equals(binding.harness()) && !"claude".equals(binding.harness())) {
             throw new ApiException(HttpStatus.CONFLICT, "compact_unsupported", "当前引擎暂不支持手动压缩上下文");
         }
         var selection = new NativeHarnesses.Selection(
                 binding.harness(),
                 body != null && body.model() != null && !body.model().isBlank() ? body.model() : null,
                 body != null && body.reasoningEffort() != null && !body.reasoningEffort().isBlank() ? body.reasoningEffort() : null);
+        Path cwd = Path.of(binding.cwd()).toAbsolutePath().normalize();
+        if (!cwd.startsWith(root)) throw unsupportedDirectory();
         try {
-            var result = nativeHarnesses.compactSession(selection, Path.of(binding.cwd()), binding.nativeSessionId(), Duration.ofMinutes(3));
-            if (result.promptTokens() > 0 || result.contextWindow() > 0) {
-                var usage = JsonNodeFactory.instance.objectNode();
-                if (result.promptTokens() > 0) {
-                    usage.put("promptTokens", result.promptTokens());
-                    usage.put("cacheReadTokens", 0L);
-                }
-                if (result.contextWindow() > 0) usage.put("contextWindow", result.contextWindow());
-                sessionAccess.updateLatestAssistantUsage(sessionId, usage);
-            }
+            nativeHarnesses.validate(selection);
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", ex.getMessage());
+        }
+        try {
+            if (!cwd.toRealPath().startsWith(root.toRealPath())) throw unsupportedDirectory();
+            var result = nativeHarnesses.compactSession(selection, cwd, binding.nativeSessionId(), Duration.ofMinutes(3));
+            if (result.compacted()) CreationAgentSessionStore.recordCompaction(root, sessionId, binding,
+                    result.promptTokens() > 0 ? result.promptTokens() : null,
+                    result.contextWindow() > 0 ? result.contextWindow() : null);
             return new CompactResponse(
                     result.compacted(),
                     result.harness(),
@@ -121,5 +138,9 @@ public class SessionCompactController {
         } catch (IOException ex) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "compact_failed", ex.getMessage() == null ? "压缩上下文失败" : ex.getMessage());
         }
+    }
+
+    private ApiException unsupportedDirectory() {
+        return new ApiException(HttpStatus.CONFLICT, "compact_unsupported", "引擎会话目录不属于当前项目");
     }
 }

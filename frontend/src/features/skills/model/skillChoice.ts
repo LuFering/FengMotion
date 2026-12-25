@@ -29,6 +29,10 @@ export function homeSkillChoiceKey(projectId: string | null | undefined): string
   return projectId ? `${HOME_KEY}:project:${projectId}` : HOME_KEY
 }
 
+export function workbenchProjectSkillKey(projectId: string | null | undefined): string | null {
+  return projectId ? `__workbench__:project:${projectId}` : null
+}
+
 export function setActiveHomeChoiceKey(key: string) {
   if (key === HOME_KEY || key.startsWith(`${HOME_KEY}:`)) activeHomeChoiceKey = key
 }

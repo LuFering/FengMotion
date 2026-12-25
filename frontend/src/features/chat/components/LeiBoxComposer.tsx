@@ -15,14 +15,14 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { HARNESSES } from '@/features/harness/model/harnesses'
+import { resolveHarnessBrand } from '@/features/harness/model/harnesses'
 import '@/features/chat/styles/components/leibox-composer.css'
 import { type MountFn, writeComposerText } from '@/features/chat/components/leibox/leiboxEngine'
 import { useContextPopover } from '@/features/chat/components/leibox/useContextPopover'
 import { useLeiBoxMount } from '@/features/chat/components/leibox/useLeiBoxMount'
-import { applyComposerOverrides, composerShadowOf, setCustomAddButton } from '@/features/chat/components/leibox/leiboxOverrides'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
-import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { applyComposerOverrides, composerShadowOf, setCustomAddButton, setCustomModelButton } from '@/features/chat/components/leibox/leiboxOverrides'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
+import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 
 declare global {
@@ -160,6 +160,10 @@ export interface LeiBoxComposerProps {
    * 带这些菜单项的「+」。不传 = 照旧显示官方「+」（对话页）。
    */
   addMenu?: ComposerAddMenuItem[]
+  /** 自定义「+」的无障碍名称与悬停文字；不传时沿用工作台原样（名称「引用与清空」、悬停「引用资源 / 清空引用」）。 */
+  addMenuLabel?: string
+  /** 共享 React 引擎/模型选择器：传入时接管官方模型触发钮槽位，不修改预打包产物。 */
+  modelPicker?: React.ReactNode
   /** 外部显式请求聚焦；异步输入框就绪后处理一次，普通重渲染不抢焦点。 */
   focusRequestKey?: number
 }
@@ -168,6 +172,10 @@ export interface LeiBoxComposerProps {
 export interface ComposerAddMenuItem {
   id: string
   label: string
+  hint?: string
+  icon?: IconSource
+  tone?: 'default' | 'danger'
+  separatorBefore?: boolean
   disabled?: boolean
   onSelect: () => void
 }
@@ -200,9 +208,12 @@ export function LeiBoxComposer({
   onUserInput,
   placeholder,
   addMenu,
+  addMenuLabel,
+  modelPicker,
   focusRequestKey = 0,
 }: LeiBoxComposerProps) {
   const customAdd = Boolean(addMenu && addMenu.length > 0)
+  const customModel = Boolean(modelPicker)
   const hostRef = useRef<HTMLDivElement>(null)
   const instanceRef = useRef<ReturnType<MountFn> | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -287,9 +298,9 @@ export function LeiBoxComposer({
     instanceRef.current?.update?.({ busy: canStop ? busy : false, stopping })
   }, [busy, stopping, canStop, textareaReady])
 
-  /* 「+」菜单（R5 F4-1）：传了菜单项就让官方「+」原位隐藏，自己的「+」跟着它的坐标走。
-     官方工具条会因模型名、宽度变化挪位，所以宽度变化与 shadow 内节点变化时都重新量。 */
+  /* 「+」与共享模型选择器定位：原位隐藏官方按钮，由 React 控件按实时坐标贴合。 */
   const [addAnchor, setAddAnchor] = useState<{ left: number; top: number } | null>(null)
+  const [modelAnchor, setModelAnchor] = useState<{ left: number; top: number; right: number; width: number; height: number } | null>(null)
   useEffect(() => {
     const host = hostRef.current
     const shadow = composerShadowOf(host)
@@ -298,12 +309,22 @@ export function LeiBoxComposer({
     const place = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const next = setCustomAddButton(shadow, host, customAdd)
-        setAddAnchor((prev) => (prev?.left === next?.left && prev?.top === next?.top ? prev : next))
+        const nextAdd = setCustomAddButton(shadow, host, customAdd)
+        setAddAnchor((prev) => (prev?.left === nextAdd?.left && prev?.top === nextAdd?.top ? prev : nextAdd))
+        const nextModel = setCustomModelButton(shadow, host, customModel)
+        setModelAnchor((prev) => (
+          prev?.left === nextModel?.left
+          && prev?.top === nextModel?.top
+          && prev?.right === nextModel?.right
+          && prev?.width === nextModel?.width
+          && prev?.height === nextModel?.height
+            ? prev
+            : nextModel
+        ))
       })
     }
     place()
-    if (!customAdd) return () => cancelAnimationFrame(frame)
+    if (!customAdd && !customModel) return () => cancelAnimationFrame(frame)
     const ro = new ResizeObserver(place)
     ro.observe(host)
     const mo = new MutationObserver(place)
@@ -315,7 +336,7 @@ export function LeiBoxComposer({
       mo.disconnect()
       window.removeEventListener('resize', place)
     }
-  }, [customAdd, textareaReady, remountTick])
+  }, [customAdd, customModel, textareaReady, remountTick, harnesses, harness, selectedModel, modelTrigger])
 
   /* 模式切换时立刻换占位词（挂载期的观察者只在 DOM 变化时补写） */
   useEffect(() => {
@@ -494,7 +515,7 @@ export function LeiBoxComposer({
        放外面的话 offsetParent 会一路找到 .cv3-seat，right 的参照系就错了
        （实测偏了 182px，正好压在模型胶囊上）。 */
     <div ref={hostRef} className="lbx-host" data-ready={undefined}
-      style={{ '--lbx-engine-color': HARNESSES.find((h) => h.id === (harness === 'dsh-sdk' ? 'deepseek' : harness))?.color ?? 'var(--fg)' } as CSSProperties}>
+      style={{ '--lbx-engine-color': resolveHarnessBrand(harness).color } as CSSProperties}>
       {loadError && <div className="lbx-load-error" role="alert">
         <UiIcon icon={SemIcons.warning} size="sm" />
         <span>{loadError}</span>
@@ -563,16 +584,45 @@ export function LeiBoxComposer({
         <div className="lbx-addwrap" style={{ left: addAnchor.left, top: addAnchor.top }}>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className="lbx-addbtn" aria-label="引用与清空" title="引用资源 / 清空引用">
+              <button type="button" className="lbx-addbtn" aria-label={addMenuLabel ?? '引用与清空'} title={addMenuLabel ?? '引用资源 / 清空引用'}>
                 <UiIcon icon={SemIcons.plus} size="sm" aria-hidden="true" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="top">
-              {addMenu!.map((item) => (
-                <DropdownMenuItem key={item.id} disabled={item.disabled} onClick={item.onSelect}>{item.label}</DropdownMenuItem>
+            <DropdownMenuContent align="start" side="top" sideOffset={8} className="lbx-addmenu">
+              {addMenu!.map((item, idx) => (
+                <div key={item.id} className="lbx-addgroup">
+                  {item.separatorBefore && idx > 0 && <DropdownMenuSeparator className="lbx-addsep" />}
+                  <DropdownMenuItem
+                    disabled={item.disabled}
+                    onClick={item.onSelect}
+                    className="lbx-additem"
+                    data-tone={item.tone === 'danger' ? 'danger' : undefined}
+                  >
+                    {item.icon ? (
+                      <span className="lbx-additem-ico" aria-hidden="true">
+                        <UiIcon icon={item.icon} size="sm" />
+                      </span>
+                    ) : null}
+                    <span className="lbx-additem-copy">
+                      <span className="lbx-additem-label">{item.label}</span>
+                      {item.hint ? <span className="lbx-additem-hint">{item.hint}</span> : null}
+                    </span>
+                  </DropdownMenuItem>
+                </div>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+        </div>
+      ) : null}
+      {/* 共享 React 引擎/模型选择器：盖在官方模型按钮槽位上（不改预打包产物） */}
+      {!loadError && customModel && modelAnchor ? (
+        <div
+          className={`lbx-modelwrap lbx-modelwrap--${modelTrigger}`}
+          style={modelTrigger === 'square'
+            ? { left: modelAnchor.left, top: modelAnchor.top, width: modelAnchor.width, height: modelAnchor.height }
+            : { right: modelAnchor.right, top: modelAnchor.top, height: modelAnchor.height }}
+        >
+          {modelPicker}
         </div>
       ) : null}
     </div>

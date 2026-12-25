@@ -3,7 +3,7 @@
  * 技能步骤画布 · 真实 React hook 的异步交错测试（进 `node --test` 的常规集合）。
  *
  * 为什么不是单元测试：要验证的东西几乎全是「真实组件 + 真实 hook 在真实浏览器里的时序」——
- * 双击闸门、丢回执后不换身份、切项目时迟到响应、串行轮询、confirm→下一步。纯函数测不到。
+ * 双击闸门、丢回执后不换身份、切项目时迟到响应、串行轮询。纯函数测不到。
  *
  * 通过 Vite 在内存中构建夹具，Playwright 仅加载拦截返回的页面和资源，不开启端口。
  * 挂载真实 SourceSkillWorkflowEditor 与 useSourceSkillWorkflow，仅替换 fetch 模拟台账。
@@ -148,52 +148,6 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     const runs2 = (await log(page)).filter(entry => entry.path.endsWith('/run'))
     assert.equal(runs2.length, 1)
     assert.equal(Object.keys(await stored(page)).length, 0, '明确接回后清除待确认身份')
-    await page.close()
-  })
-
-  test('confirm 回执为 completed 才继续：先 confirm，再对下一步发一次 run', async () => {
-    const page = await open({
-      ledger: { steps: [{ id: 's1', status: 'completed' }, { id: 's2', status: 'awaiting_confirmation' }, { id: 's3', status: 'pending' }] },
-    })
-    await page.evaluate(() => { window.__ssw.behavior.confirmDelayMs = 120 })
-    await page.evaluate(() => { window.__hook.act('confirm', 's2'); window.__hook.act('confirm', 's2') })
-    await sleep(500)
-    const entries = await log(page)
-    const confirms = entries.filter((entry) => entry.path.endsWith('/confirm'))
-    const runs = entries.filter((entry) => entry.path.endsWith('/run'))
-    assert.equal(confirms.length, 1, '双击只确认一次')
-    assert.equal(runs.length, 1, '下一步只发一次 run')
-    const confirmIndex = entries.findIndex((entry) => entry.path.endsWith('/confirm'))
-    const runIndex = entries.findIndex((entry) => entry.path.endsWith('/run'))
-    assert.ok(confirmIndex < runIndex, '顺序必须是先 confirm 后 run')
-    assert.equal(runs[0].body.stepId, 's3')
-    assert.equal(runs[0].body.instruction, '继续下一步')
-    const view = await hookView(page)
-    assert.equal(view.steps[1].status, 'completed')
-    assert.equal(view.steps[2].status, 'running')
-    await page.close()
-  })
-
-  test('confirm 回执没有 completed 时不发下一步 run', async () => {
-    const page = await open({
-      ledger: { steps: [{ id: 's1', status: 'completed' }, { id: 's2', status: 'awaiting_confirmation' }, { id: 's3', status: 'pending' }] },
-    })
-    /* 让服务「回执了但没确认成功」：篡改场景——confirm 直接返回未完成的状态 */
-    await page.evaluate(() => {
-      const original = window.fetch
-      window.fetch = async (input, init) => {
-        const url = String(input)
-        if (url.endsWith('/confirm')) {
-          window.__ssw.log.push({ method: 'POST', path: url.replace(/^.*\/api/, '') })
-          return new Response(JSON.stringify(window.__ssw.ledger), { status: 200, headers: { 'content-type': 'application/json' } })
-        }
-        return original(input, init)
-      }
-    })
-    await hookCall(page, 'act', 'confirm', 's2')
-    await sleep(300)
-    assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0)
-    assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /还不是已完成/)
     await page.close()
   })
 
@@ -406,30 +360,15 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     await page.close()
   })
 
-  test('canRender 后「去工作台出片」只走 onOpenWorkbench；等待确认的一步有「提出修改」', async () => {
+  test('canRender 后「去工作台出片」只走 onOpenWorkbench，不显示审看操作', async () => {
     const page = await open({
-      ledger: { canRender: true, steps: [{ id: 's1', status: 'completed' }, { id: 's2', status: 'awaiting_confirmation' }, { id: 's3', status: 'pending' }] },
+      ledger: { canRender: true, steps: [{ id: 's1', status: 'completed' }, { id: 's2', status: 'completed' }, { id: 's3', status: 'completed' }] },
     })
-    /* 等待确认的一步不是「已完成重做」：后续步骤还没做，不触发失效提示 */
-    await page.locator('.ssw-card').nth(1).click()
-    await sleep(200)
-    assert.equal(await page.locator('.ssw-hint[data-warn]').filter({ hasText: '失效' }).count(), 0)
     await page.getByRole('button', { name: '去工作台出片' }).click()
     assert.equal(await page.evaluate(() => window.__workbench), 1)
     await page.locator('.ssw-card').nth(1).click()
-    await sleep(200)
-    const revise = page.getByRole('button', { name: '提出修改' })
-    assert.ok(await revise.count() === 1)
-    await revise.click()
-    const submit = page.getByRole('button', { name: '提交修改' })
-    assert.ok(await submit.isDisabled(), '没写意见时不能提交')
-    await page.locator('.ssw-panel textarea').fill('第三个镜头拉近一点')
-    await submit.click()
-    await sleep(300)
-    const runs = (await log(page)).filter((entry) => entry.path.endsWith('/run'))
-    assert.equal(runs.length, 1)
-    assert.equal(runs[0].body.stepId, 's2', '提出修改回到同一步')
-    assert.equal(runs[0].body.instruction, '第三个镜头拉近一点')
+    assert.equal(await page.getByText(/提出修改|确认并继续|确认这一步|确认点/).count(), 0)
+    assert.equal((await log(page)).filter(entry => /\/(confirm|run)$/.test(entry.path)).length, 0)
     await page.close()
   })
 })

@@ -33,9 +33,7 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
   const isStartable = current && (view.status === 'pending' || view.status === 'not_started')
   const isSkipped = view.status === 'completed' && !!view.skippedReason
   const statusText = isSkipped ? '已跳过' : isStartable ? '当前待开始' : state.label
-  const actionCue = view.status === 'awaiting_confirmation'
-    ? '待你确认'
-    : isStartable
+  const actionCue = isStartable
       ? '开始这一步'
       : isSkipped
         ? '已跳过'
@@ -70,11 +68,6 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
             <span>{SOURCE_OUTPUT_LABEL[kind]}</span>
           </span>
         </span>
-        {view.checkpoint && (
-          <span className="ssw-card-cp" data-s={state.s} title="成果完成后，等待你确认再继续">
-            <i aria-hidden="true" />确认点
-          </span>
-        )}
       </div>
 
       <div className="ssw-card-window" data-kind={kind} data-has-media={!!(image && projectId) || undefined}>

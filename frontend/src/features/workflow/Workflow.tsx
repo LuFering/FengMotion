@@ -24,6 +24,7 @@ import { studioHttpApi } from '@/api'
 import type { WorkflowPreset } from '@/api/skillPresets'
 import type { AvailableSkill } from '@/api/skills'
 import { getSkillIntegration } from '@/api/skillIntegrations'
+import { getProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
 import {
   listSkillWorkflowSummaries,
   skillWorkflowArtifactUrl,
@@ -66,7 +67,6 @@ function fmtTime(iso: string, withSeconds = false): string {
 function summaryBadge(summary: SkillWorkflowSummary): { text: string; s: BlueprintStateKey } | null {
   const map: Record<SkillWorkflowOverallStatus, { text: string; s: BlueprintStateKey } | null> = {
     running: { text: summary.currentStepIndex != null ? `进行中 · 第 ${summary.currentStepIndex + 1} 步` : '进行中', s: 'running' },
-    awaiting_confirmation: { text: '等你确认', s: 'waiting' },
     needs_input: { text: '等你补充', s: 'waiting' },
     failed: { text: '步骤失败', s: 'failed' },
     cancelled: { text: '已停止', s: 'failed' },
@@ -76,11 +76,42 @@ function summaryBadge(summary: SkillWorkflowSummary): { text: string; s: Bluepri
   return map[summary.overallStatus]
 }
 
-export interface WorkflowProps { onOpenProject?: (projectId: string) => void; onOpenWorkbench?: (projectId: string) => void }
+export interface WorkflowLaunch {
+  projectId: string
+  workflowId?: string
+}
 
-export function Workflow({ onOpenProject, onOpenWorkbench }: WorkflowProps = {}) {
+// oxlint-disable-next-line react/only-export-components
+export function resolveWorkflowLaunchId(
+  launch: WorkflowLaunch | null | undefined,
+  workflows: readonly Pick<WorkflowDef, 'id' | 'projectId'>[],
+  bindingWorkflowId?: string | null,
+): string | null {
+  if (!launch) return null
+  const byId = new Set(workflows.map((w) => w.id))
+  if (launch.workflowId && byId.has(launch.workflowId)) return launch.workflowId
+  if (bindingWorkflowId !== undefined) {
+    if (bindingWorkflowId) return byId.has(bindingWorkflowId) ? bindingWorkflowId : null
+  }
+  const byProject = workflows.find((w) => w.projectId === launch.projectId)
+  return byProject?.id ?? null
+}
+
+export interface WorkflowProps {
+  onOpenProject?: (projectId: string) => void
+  onOpenWorkbench?: (projectId: string) => void
+  launch?: WorkflowLaunch | null
+  onLaunchConsumed?: () => void
+}
+
+export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaunchConsumed }: WorkflowProps = {}) {
   const docState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
-  const [page, setPage] = useState<Page>({ kind: 'home' })
+  const [page, setPage] = useState<Page>(() => {
+    if (launch?.workflowId && workflowService.listWorkflows().some((w) => w.id === launch.workflowId)) {
+      return { kind: 'editor', id: launch.workflowId }
+    }
+    return { kind: 'home' }
+  })
   const [revision, setRevision] = useState(0)
   const [presetStudioOpen, setPresetStudioOpen] = useState(false)
   const [presetsTick, setPresetsTick] = useState(0)
@@ -92,6 +123,31 @@ export function Workflow({ onOpenProject, onOpenWorkbench }: WorkflowProps = {})
     workflows: workflowService.listWorkflows(),
     runs: workflowService.listRuns(),
   }), [docState.ready, docState.epoch, docState.error, docState.initError, revision])
+
+  const handledLaunchRef = useRef<WorkflowLaunch | null>(null)
+  const onLaunchConsumedRef = useRef(onLaunchConsumed)
+  useEffect(() => { onLaunchConsumedRef.current = onLaunchConsumed })
+
+  useEffect(() => {
+    if (!launch || handledLaunchRef.current === launch) return
+    if (!library.ready && !library.error && library.workflows.length === 0) return
+    let alive = true
+    const directId = launch.workflowId && library.workflows.some((w) => w.id === launch.workflowId)
+      ? launch.workflowId
+      : null
+    const lookup = directId
+      ? Promise.resolve<string | null>(directId)
+      : getProjectWorkflowBinding(launch.projectId)
+          .then((binding) => resolveWorkflowLaunchId(launch, workflowService.listWorkflows(), binding?.workflowId ?? null))
+          .catch(() => resolveWorkflowLaunchId(launch, workflowService.listWorkflows(), undefined))
+    void lookup.then((targetId) => {
+      if (!alive) return
+      handledLaunchRef.current = launch
+      if (targetId) setPage({ kind: 'editor', id: targetId })
+      onLaunchConsumedRef.current?.()
+    })
+    return () => { alive = false }
+  }, [launch, library.ready, library.error, library.workflows])
 
   const usePreset = (preset: WorkflowPreset) => {
     try {
@@ -189,7 +245,6 @@ interface EnrichedWorkflow {
   isSkillSteps: boolean
   liveSummary?: SkillWorkflowSummary
   count: number
-  checkpointCount: number
   stateKey: BlueprintStateKey
   runLabel: string
   shortStatus: string
@@ -374,9 +429,6 @@ function WorkflowHome(props: {
         ? rawSummary : undefined
 
       const count = liveSummary ? liveSummary.stepsTotal : w.nodes.filter((n) => n.type !== 'lane').length
-      const checkpointCount = liveSummary
-        ? liveSummary.checkpointCount
-        : isSkillSteps ? w.nodes.filter((n) => Boolean(n.params.checkpoint)).length : 0
       const brief = workflowBrief(w)
 
       const skillBadge = liveSummary ? summaryBadge(liveSummary) : null
@@ -398,7 +450,7 @@ function WorkflowHome(props: {
                 ? '异常'
                 : '待启动'
       const stateSub = isSkillSteps && liveSummary
-        ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步${checkpointCount > 0 ? ` · ${checkpointCount} 确认点` : ''}`
+        ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步`
         : last
           ? (w.projectId ? '已有真实运行记录' : '演示运行记录')
           : '未关联项目也可直接演示'
@@ -422,9 +474,7 @@ function WorkflowHome(props: {
             : '自由创作'
       const stamp = stampOf(w)
       const sameMinute = (minuteCount.get(`${displayWorkflowName(w.name)}|${fmtTime(stamp)}`) ?? 0) > 1
-      const briefText = brief || (isSkillSteps && checkpointCount > 0
-        ? `共 ${count} 步，含 ${checkpointCount} 个确认点`
-        : count > 0
+      const briefText = brief || (count > 0
           ? '还没有填写创作需求，进入画布即可编辑节点与提示词'
           : '空白画布，进入后从底部节点库或双击空白处添加节点')
 
@@ -433,7 +483,6 @@ function WorkflowHome(props: {
         isSkillSteps,
         liveSummary,
         count,
-        checkpointCount,
         stateKey,
         runLabel,
         shortStatus,

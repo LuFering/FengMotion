@@ -1,3 +1,4 @@
+import type { ChatMessageDiagnostic } from '../types/chat'
 import type { ChatMessage, ChatStreamContext, ChatStreamDeliverables, ChatStreamJob, ChatStreamMessage, ChatStreamStatus, ChatStreamRender, ChatStreamTitle, ChatStreamUsage, ContextBreakdown, StreamError } from '../contracts'
 import type { ChatStreamState } from '../types'
 import { ApiError, apiErrorFromDetail, toApiError } from '../errors'
@@ -77,7 +78,7 @@ export interface ChatStreamHandlers {
    * 可选：旧后端不产这帧时不会调用。
    */
   onDiagnostic?: (
-    kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted',
+    kind: ChatMessageDiagnostic['kind'],
     detail?: string,
   ) => void
   onState?: (state: ChatStreamState) => void
@@ -193,7 +194,7 @@ export function openChatSessionStream(
         const d = payload as { kind?: unknown; detail?: unknown }
         if (typeof d.kind === 'string') {
           handlers.onDiagnostic?.(
-            d.kind as 'compaction' | 'max-tokens' | 'retry' | 'interrupted',
+            d.kind as ChatMessageDiagnostic['kind'],
             typeof d.detail === 'string' ? d.detail : undefined,
           )
         }
@@ -285,6 +286,7 @@ export function openChatSessionStream(
         const bd = c.breakdown
         const bdNum = (v: unknown) =>
           typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined
+        const promptTokens = bdNum(c.promptTokens)
         let breakdown: ContextBreakdown | undefined
         if (bd && typeof bd === 'object') {
           const b = bd as Record<string, unknown>
@@ -304,9 +306,10 @@ export function openChatSessionStream(
             }
           }
         }
-        if (w !== undefined || t !== undefined || breakdown !== undefined) {
+        if (w !== undefined || t !== undefined || promptTokens !== undefined || breakdown !== undefined) {
           handlers.onContext?.({
             type: 'context',
+            ...(promptTokens !== undefined ? { promptTokens } : {}),
             ...(w !== undefined ? { contextWindow: w } : {}),
             ...(t !== undefined ? { toolsTokens: t } : {}),
             ...(breakdown !== undefined ? { breakdown } : {}),

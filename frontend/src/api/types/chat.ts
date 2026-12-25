@@ -38,6 +38,8 @@ export interface ChatMessageToolCall {
 }
 
 export interface ChatMessage {
+  /** 用户只读消息的发送模式，服务端回读后用于安全重试。 */
+  mode?: 'ask'
   id: Id
   sessionId: Id
   role: ChatRole
@@ -89,7 +91,7 @@ export interface ChatMessageRender {
 }
 
 export interface ChatMessageDiagnostic {
-  kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted'
+  kind: 'compaction' | 'max-tokens' | 'retry' | 'interrupted' | 'selection' | 'permission' | 'session_reset'
   detail?: string
 }
 

@@ -1,16 +1,15 @@
 /* ═══════════════════════════════════════════════════════════════
-   实时画面：iframe 里运行工程源码，外层只放播放条、状态与报错
+   实时画面：iframe 里运行工程源码，外层只放状态与元素工具条
 
    尺寸和成片播放器同一套算法：舞台是尺寸容器，画面按比例塞满（宽 = min(容器宽, 容器高 × 比例)）。
    ═══════════════════════════════════════════════════════════════ */
-/* 外壳：画面在上、极细时间码底条在下，画布内部零浮标遮挡 */
+/* 外壳：画面占满舞台，画布内部零浮标遮挡（播控统一由时间线负责） */
 .fw-live-shell {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  width: min(100cqw, calc((100cqh - 34px) * var(--live-ratio, 1.7778)));
+  width: min(100cqw, calc(100cqh * var(--live-ratio, 1.7778)));
   max-width: 100%;
   flex: none;
 }
@@ -54,127 +53,17 @@
 .fw-live-spin { animation: fw-live-spin 1s linear infinite; }
 @keyframes fw-live-spin { to { transform: rotate(360deg); } }
 
-/* 画面正下方播放控制底条：播放键 + 可点击/拖拽进度条 + 等宽时间码，完全在画面之外，不遮挡任何像素 */
-.fw-live-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 24px;
-  padding: 0 2px;
-  user-select: none;
-}
-.fw-live-play {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  color: var(--tx, var(--fg));
-}
-.fw-live-scrub {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  height: 20px;
-  cursor: pointer;
-  touch-action: none;
-}
-.fw-live-scrub:focus-visible {
-  outline: 2px solid var(--acc, #3b8cf8);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.fw-live-line {
-  flex: 1 1 auto;
-  display: block;
-  height: 3px;
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--tx, #fff) 16%, transparent);
-  overflow: hidden;
-  transition: height 120ms ease;
-}
-.fw-live-scrub:hover .fw-live-line {
-  height: 5px;
-}
-.fw-live-line > i {
-  display: block;
-  height: 100%;
-  background: var(--acc, #3b8cf8);
-  border-radius: 99px;
-}
-.fw-live-footer .fw-live-time {
-  flex: none;
-  color: var(--tx2);
-  font-size: 11px;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.fw-live-footer .fw-live-time em {
-  font-style: normal;
-  color: var(--tx3);
-}
-
-/* 工作稿改动胶囊：右上角，黑底 45% 胶囊（规范 §8.3 角标），等宽数字 */
-.fw-live-edits {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 3px 0 11px;
-  border-radius: 99px;
-  background: var(--media-scrim, rgb(0 0 0 / .45));
-  color: var(--on-media, #fff);
-  font-size: 12px;
-  backdrop-filter: blur(10px);
-  animation: fw-live-in 180ms var(--eo, ease-out);
-}
-@keyframes fw-live-in { from { opacity: 0; transform: translateY(-4px) scale(.965); } }
-.fw-live-edits b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.fw-live-edits-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--mark, #f5b83d); }
-.fw-live-edits-btn {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 99px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.fw-live-edits-btn:hover:not(:disabled) { background: oklch(1 0 0 / .14); }
-.fw-live-edits-render {
-  height: 24px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 99px;
-  background: var(--acc, #3b8cf8);
-  color: var(--acc-ink, #fff);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 150ms var(--eo, ease-out);
-}
-.fw-live-edits-render:active:not(:disabled) { transform: scale(.97); }
-.fw-live-edits-btn:disabled,
-.fw-live-edits-render:disabled { opacity: .5; cursor: default; }
-
 /* 源码刷新时只轻轻罩一下：改个字号不该整屏闪一次 */
 .fw-live-veil[data-soft] { background: transparent; backdrop-filter: none; align-items: flex-start; justify-content: flex-start; padding: 12px; }
 .fw-live-veil[data-soft] { font-size: 11.5px; }
 
-@media (prefers-reduced-motion: reduce) { .fw-live-spin, .fw-live-edits { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fw-live-spin { animation: none; } }
 
 /* 待命：实时画面没就绪或运行出错，前台放成片；实时画面留在原位透明加载（不占位、不接收点击），就绪后切回。
    不用 display:none —— 预览窗口要有尺寸才能出首帧、采元素轨。 */
 .fw-mon-visual[data-live-standby] { position: relative; }
 /* 选择器带上监视器作用域：要压过 #pane-flow .wb-a2 .fw-mon-visual > .fw-stage 的 flex / position，否则待命画面仍占一半高度 */
-#pane-flow .wb-a2 .fw-mon-visual > .fw-stage-live[data-standby],
+#pane-flow .wb-a2.wb-studio .open-workbench-layout .fw-mon-visual > .fw-stage-live[data-standby],
 .fw-stage-live[data-standby] {
   position: absolute;
   inset: 0;
@@ -186,56 +75,110 @@
 .fw-mon-visual > .fm-notice { margin: 6px 10px 10px; padding: 8px 10px; }
 .fw-live-issue-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/16px var(--font-mono); }
 
-/* R5-F2：工作稿「未出片 · 出片」移到顶栏交付组；画面角上只留「撤销上一处手改」一颗小钮 */
-.fw-live-undo {
+/* 实时预览启动失败、先回看成片时：画面内下沿一条状态条（圆点 + 文字 + 重启预览），不占用时间线 */
+.fw-live-fallback {
   position: absolute;
-  top: 10px;
+  left: 10px;
   right: 10px;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 99px;
-  background: rgba(16, 18, 24, 0.72);
-  color: #f3f4f6;
-  cursor: pointer;
-}
-.fw-live-undo:disabled { opacity: 0.45; cursor: not-allowed; }
-.fw-live-undo:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-
-/* R5-F2：画面外顶边一行状态（运行中 / 失败 / 等待补充），可收起；不盖在画面上 */
-.fw-mon-status {
-  flex: none;
+  bottom: 10px;
+  z-index: 6;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 30px;
-  padding: 3px 14px;
-  border-bottom: .5px solid var(--line);
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--bad) 38%, var(--line));
+  border-radius: var(--fm-radius-card, 10px);
+  background: color-mix(in srgb, var(--panel) 92%, var(--bad));
+  box-shadow: var(--fm-shadow-card);
+  color: var(--tx);
+  font-size: var(--fm-text-meta, 11px);
+  line-height: var(--fm-leading-meta, 16px);
+  text-align: left;
+  backdrop-filter: blur(10px);
+}
+.fw-live-fallback .fm-dot { flex: none; }
+.fw-live-fallback-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fw-live-fallback-copy strong { flex: none; font-weight: 600; color: var(--tx); }
+.fw-live-fallback-copy span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--tx2); }
+.fw-live-fallback-copy small {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--tx3);
+  font: 400 10.5px/16px var(--font-mono);
+}
+.fw-live-fallback-btn {
+  flex: none;
+  height: 24px !important;
+  padding-inline: 8px !important;
+  border-radius: var(--fm-radius-ctl, 6px) !important;
+  font-size: 11px !important;
+  gap: 4px;
+}
+@container (width < 520px) {
+  .fw-live-fallback-copy small { display: none; }
+}
+
+/* 画面上方紧凑状态胶囊：靠左对齐项目标题轴线，紧凑收束且不与界面中上方全局提示重叠 */
+.fw-mon-status {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, 100%);
+  min-height: 32px;
+  margin: 0 0 10px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
   font-size: 12px;
   color: var(--tx2);
-  background: transparent;
+  background: var(--raised);
+  box-shadow: var(--fm-shadow-card);
+  min-width: 0;
+}
+.fw-mon-status-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 .fw-mon-status-meta { flex: none; color: var(--tx3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fw-mon-status-meta::before { content: "·"; margin-inline-end: 10px; opacity: .6; }
-.fw-mon-status[data-tone="error"] { background: color-mix(in srgb, var(--err, #e5484d) 10%, var(--panel)); }
-.fw-mon-status[data-tone="warn"] { background: color-mix(in srgb, var(--warn, #e0a64b) 10%, var(--panel)); }
-.fw-mon-status[data-collapsed] { min-height: 22px; padding: 0 12px; background: transparent; }
+.fw-mon-status-meta::before { content: "·"; margin-inline-end: 8px; opacity: .55; }
+.fw-mon-status[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--err, var(--bad)) 28%, var(--line));
+  background: color-mix(in srgb, var(--err, var(--bad)) 8%, var(--raised));
+}
+.fw-mon-status[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn, #e0a64b) 32%, var(--line));
+  background: color-mix(in srgb, var(--warn, #e0a64b) 8%, var(--raised));
+}
+.fw-mon-status[data-collapsed] { min-height: 28px; padding: 3px 10px; }
 .fw-mon-status-fold {
   display: inline-flex; align-items: center; gap: 6px;
   border: 0; background: none; color: inherit; padding: 2px; cursor: pointer; font: inherit;
 }
-.fw-mon-status-fold:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
-.fw-mon-status-kind { font-weight: 500; color: var(--tx); white-space: nowrap; }
-.fw-mon-status[data-tone="running"] .fw-mon-status-kind { color: var(--acc-tx, var(--acc)); }
+.fw-mon-status-fold:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 999px; }
+.fw-mon-status-kind { font-weight: 550; color: var(--tx); white-space: nowrap; }
+.fw-mon-status[data-tone="running"] .fw-mon-status-kind { color: var(--acc-fg, var(--acc)); }
 .fw-mon-status-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fw-mon-status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.fw-mon-status-detail { color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
-.fw-mon-status-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.fw-mon-status-x { border: 0; background: none; color: var(--tx2); cursor: pointer; padding: 2px; display: grid; place-items: center; }
+.fw-mon-status-text { color: var(--tx); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fw-mon-status-detail { color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fw-mon-status-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 2px; }
+.fw-mon-status-stop { border-radius: 999px !important; height: 24px !important; padding-inline: 10px !important; font-size: 11.5px !important; }
+.fw-mon-status-x { border: 0; background: none; color: var(--tx2); cursor: pointer; padding: 4px; border-radius: 999px; display: grid; place-items: center; }
+.fw-mon-status-x:hover { background: var(--hover); color: var(--tx); }
 .fw-mon-status-spin { animation: fw-spin 1s linear infinite; }
 @keyframes fw-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .fw-mon-status-spin { animation: none; } }

@@ -64,7 +64,10 @@ public class DatabaseMigration {
                     updated_at TEXT,
                     archived INTEGER NOT NULL DEFAULT 0,
                     archived_at TEXT,
-                    etag TEXT
+                    etag TEXT,
+                    width INTEGER,
+                    height INTEGER,
+                    fps REAL
                 )
                 """);
         Set<String> columns = new HashSet<>(jdbc.query("PRAGMA table_info(projects)",
@@ -75,6 +78,9 @@ public class DatabaseMigration {
         if (!columns.contains("archived")) jdbc.execute("ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0");
         if (!columns.contains("archived_at")) jdbc.execute("ALTER TABLE projects ADD COLUMN archived_at TEXT");
         if (!columns.contains("etag")) jdbc.execute("ALTER TABLE projects ADD COLUMN etag TEXT");
+        if (!columns.contains("width")) jdbc.execute("ALTER TABLE projects ADD COLUMN width INTEGER");
+        if (!columns.contains("height")) jdbc.execute("ALTER TABLE projects ADD COLUMN height INTEGER");
+        if (!columns.contains("fps")) jdbc.execute("ALTER TABLE projects ADD COLUMN fps REAL");
         jdbc.update("UPDATE projects SET updated_at = created_at WHERE updated_at IS NULL");
         jdbc.update("UPDATE projects SET etag = id WHERE etag IS NULL");
         jdbc.execute("""

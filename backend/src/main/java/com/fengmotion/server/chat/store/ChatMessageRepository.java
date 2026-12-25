@@ -69,6 +69,10 @@ public interface ChatMessageRepository {
         return false;
     }
 
+    default boolean updateDiagnostics(String id, com.fasterxml.jackson.databind.JsonNode diagnostics) {
+        return false;
+    }
+
     /**
      * 补写创作/工作流助手回复的工具调用与思考段（不改正文）。
      */

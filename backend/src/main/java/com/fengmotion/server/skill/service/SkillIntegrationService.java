@@ -238,7 +238,7 @@ public class SkillIntegrationService {
                 if(title.isEmpty())title=context.skill().name();
                 var step=steps.addObject().put("id","section-"+(j+1)).put("title",title.substring(0,Math.min(title.length(),200)))
                         .put("instruction",content.isEmpty()?"完整阅读技能原文，按原流程执行":content.substring(0,Math.min(content.length(),16000)))
-                        .put("sourceRef",context.skill().skillPath()+"#L"+(start+1)+"-L"+Math.max(start+1,end)).put("checkpoint",false);
+                        .put("sourceRef",context.skill().skillPath()+"#L"+(start+1)+"-L"+Math.max(start+1,end));
                 step.putArray("outputs");
             }
         }catch(IOException failure){throw io("无法读取技能原文");}

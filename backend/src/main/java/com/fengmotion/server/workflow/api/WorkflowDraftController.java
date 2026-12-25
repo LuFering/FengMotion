@@ -16,9 +16,9 @@ import com.fengmotion.server.workflow.service.WorkflowDraftService;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 工作稿文件端点：视觉构想（lookdev-brief）与导演处理（film-plan）。
+ * 工作稿文件端点：视觉构想（lookdev-brief）、导演处理（film-plan）与关键决定（decisions）。
  *
- * <p>只开放这两份文件，写入必须带读取时的 sha256，见 {@link WorkflowDraftService}。</p>
+ * <p>只开放这几份文件，写入必须带读取时的 sha256，见 {@link WorkflowDraftService}。</p>
  */
 @RestController
 @RequestMapping("/api/projects/{projectId}/workflow/drafts")

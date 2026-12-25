@@ -156,6 +156,80 @@ export function composerThemeCss(): string {
             box-shadow: var(--lbx-surface-shadow-focus, 0 10px 30px rgba(31, 38, 48, 0.13)) !important;
           }
 
+          /* ── Shadow DOM 内悬浮注释（HoverCard / Tooltip）1:1 对齐全站 .fm-tooltip 体系（浅/深/纸三主题）──
+             portal 挂在 ShadowRoot 顶层，用 :host([data-theme]) 命中；
+             同步覆盖官方 .rounded-xl（19.2px 药丸）与 .ui-menu-surface 内缩 outline，保持与 .fm-tooltip 像素一致。 */
+          [data-slot="hover-card-content"],
+          [data-slot="tooltip-content"],
+          [data-spring-tone="hint"] {
+            box-sizing: border-box !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 7px !important;
+            max-width: 260px !important;
+            min-height: 28px !important;
+            padding: 5px 10px !important;
+            border-radius: 8px !important;
+            border: 1px solid rgba(0, 0, 0, 0.09) !important;
+            outline: none !important;
+            background: rgba(255, 255, 255, 0.96) !important;
+            color: #141416 !important;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.05) !important;
+            backdrop-filter: blur(12px) !important;
+            -webkit-backdrop-filter: blur(12px) !important;
+            font-family: var(--font-sans, "Geist Variable", -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif) !important;
+            font-size: 12px !important;
+            font-weight: 520 !important;
+            line-height: 1.3 !important;
+            letter-spacing: -0.005em !important;
+            white-space: nowrap !important;
+            pointer-events: none !important;
+            user-select: none !important;
+          }
+          [data-slot="hover-card-content"] > [data-spring-shell],
+          [data-slot="tooltip-content"] > [data-spring-shell],
+          [data-spring-tone="hint"] > [data-spring-shell] {
+            outline: none !important;
+            border: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+          [data-slot="hover-card-content"] *,
+          [data-slot="tooltip-content"] *,
+          [data-spring-tone="hint"] * {
+            color: inherit !important;
+            font: inherit !important;
+            letter-spacing: inherit !important;
+          }
+          :host([data-theme="dark"]) [data-slot="hover-card-content"],
+          :host([data-theme="dark"]) [data-slot="tooltip-content"],
+          :host([data-theme="dark"]) [data-spring-tone="hint"],
+          [data-theme="dark"] [data-slot="hover-card-content"],
+          [data-theme="dark"] [data-slot="tooltip-content"],
+          [data-theme="dark"] [data-spring-tone="hint"] {
+            border-color: rgba(255, 255, 255, 0.13) !important;
+            background: rgba(24, 24, 28, 0.94) !important;
+            color: #f4f4f6 !important;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.54), 0 2px 8px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+          }
+          :host([data-theme="tactile"]) [data-slot="hover-card-content"],
+          :host([data-theme="tactile"]) [data-slot="tooltip-content"],
+          :host([data-theme="tactile"]) [data-spring-tone="hint"],
+          [data-theme="tactile"] [data-slot="hover-card-content"],
+          [data-theme="tactile"] [data-slot="tooltip-content"],
+          [data-theme="tactile"] [data-spring-tone="hint"] {
+            border: 1.5px solid #22231f !important;
+            border-radius: 9px !important;
+            background: #faf8f1 !important;
+            color: #22231f !important;
+            box-shadow: 2.5px 2.5px 0 #22231f !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            font-weight: 560 !important;
+          }
+
           /* ── 弹出菜单（权限菜单与添加菜单）在所有主题下均有实色背景 ── */
           .morph-menu-content {
             background: var(--theme-elevated, #16171b) !important;
@@ -185,6 +259,31 @@ export function composerThemeCss(): string {
           .original-composer-container[data-workbench] .composer-model-tools div:has(.fm-model-trigger) { min-width: 0 !important; }
           .original-composer-container[data-workbench] .composer-model-tools .fm-model-trigger { min-width: 0 !important; }
           .original-composer-container:not([data-show-context]) .composer-model-tools > div:has(button[aria-label^="Context"]) { display: none !important; }
+          /* 宿主可选择单行布局，原有输入镜像、工具菜单与发送逻辑共用。 */
+          @container inline-composer (min-width: 0px) {
+            [data-message-composer-surface] > div {
+              display: grid !important;
+              grid-template-columns: 32px minmax(0, 1fr) auto;
+              gap: 10px;
+              align-items: end;
+              padding: 11px 12px !important;
+            }
+            [data-message-composer-surface] > div > :has(> textarea.composer-textarea) {
+              grid-area: 1 / 2;
+              align-self: center;
+              min-width: 0;
+            }
+            [data-message-composer-surface] .composer-toolbar { display: contents !important; }
+            .composer-primary-tools { grid-area: 1 / 1; }
+            .composer-model-tools { grid-area: 1 / 3; }
+            /* 引擎写入的内联高度至少 60px，单行模式按实际行数自适应。 */
+            textarea.composer-textarea { display: block; field-sizing: content; height: auto !important; }
+            [data-message-composer-surface] :is(textarea.composer-textarea, [data-message-composer-content]) {
+              min-height: 20px !important;
+            }
+            .fm-model-trigger { max-width: 142px !important; }
+            .fm-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          }
           :host([data-fm-reduce-motion]) *, :host([data-fm-reduce-motion]) *::before, :host([data-fm-reduce-motion]) *::after {
             animation-duration: .01ms !important;
             animation-delay: 0s !important;
@@ -294,6 +393,24 @@ export const PILL_CSS = `
   color:color-mix(in srgb,#d08a2c 85%,var(--theme-fg,#1f2937));
 }
 .original-composer-container[data-engine-status] .fm-model-name + span { display:none !important; }
+.original-composer-container[data-workbench] .fm-model-square {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.original-composer-container[data-workbench] .fm-model-square:hover:not(:disabled) {
+  background: var(--theme-hover) !important;
+}
+.original-composer-container[data-workbench] .fm-model-square::after { display: none !important; }
+.original-composer-container[data-workbench][data-engine-status] .fm-model-square {
+  border-color: color-mix(in srgb, #d08a2c 55%, var(--theme-border, #e5e7eb)) !important;
+  background: color-mix(in srgb, #d08a2c 10%, transparent) !important;
+}
 .original-composer-container[data-workbench] .fm-model-trigger:not(.fm-model-square) {
   min-width:0 !important;
   max-width:var(--lbx-model-limit, 122px) !important;

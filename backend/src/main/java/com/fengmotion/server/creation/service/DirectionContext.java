@@ -88,7 +88,7 @@ public final class DirectionContext {
         String now = intent == null || intent.isBlank() ? "按已有要求继续" : intent;
         out.append("## 用户本轮的回答\n\n").append(now).append("\n\n");
         out.append("把本轮回答和此前沟通合起来理解：信息已足够就直接推进制作；")
-                .append("若仍有关键分歧或技能自身停点需要确认，简短问清即可，不要重复问已经答过的问题。\n");
+                .append("若仍缺少关键信息或方向有分歧，简短问清即可，不要重复问已经答过的问题。\n");
         return out.toString();
     }
 

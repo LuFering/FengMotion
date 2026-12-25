@@ -5,6 +5,14 @@
 完整的运行链路、接口/数据地图、并发边界与缺口见 [SYSTEM_MAP.md](SYSTEM_MAP.md)；后续功能、优化、文档和测试的开发方法见 [DEVELOPMENT.md](DEVELOPMENT.md)。本页继续维护目录和职责约定，避免重复充当接口规范。
 
 ## 运行边界
+
+- 精确元素由 `CreateRequest.SourceNote` 配对要求与 JSX，`SourceTargetService` 负责按文件检测冲突并重新解析候选。单处与多处共用副本、写锁、快照和取消检查。
+
+- `CreationScope` 的多条批注可含画面区域。按原始帧的几何和时间检查每个子范围。`CreateRequest` 限制参考图和范围的组合，图片仍经现有创作作业的单图通道传递。精确源码修改仍由 `SourceTargetService` 单独执行。
+
+- 多条轨道批注由 `CreationScope.Annotation` 表达指令与范围的对应关系。外层范围负责数量、同源、基线与去重检查。单条时间和片段约束复用已有校验。批注共同使用一个创作作业、工作稿基线和重试标识。
+
+- 多轨修改沿用创作作业。由 `creation.domain.CreationScope` 校验片段范围，`ProjectCreationService` 复核工作稿与成片身份，`VideoTimeline` 读取出片清单。`remotion/timeline.mjs` 从真实序列提取轨道，工作台不另存一份可编辑轨道表。渲染与预览共用 `remotion/sequence-window.mjs`，在内存打包时补充序列声明时长。`remotion/clip-path.mjs` 供清单与工作台共用，处理重名路径和名称长度。
 2026-11-28增量：`common.SkillRuntimeEnvironment`读取显式本机工具配置（不读取技能提供的任意命令），由`InstalledToolProbe`与`harness.client.LocalApiUrl`复用。`skill`负责条件核对及候选副本资源复制；`render`保留独立Remotion运行时，不将原生构建库误作平台渲染库。
 
 
@@ -39,12 +47,12 @@ backend/
 |---|---|---|
 | `project` | 项目元数据、目录、工程配置、源码指纹、快照与恢复、同项目互斥 | `ProjectService`、`ProjectFilmConfig`、`ProjectSourceSnapshots`、`SceneVersionService` |
 | `workflow` | 原始需求、纠正、工作稿和 Prompt-first 上下文 | `WorkflowProjectController`、`WorkflowProjectService`、`WorkflowDraftService` |
-| `creation` | 异步创作请求、Agent 修改源码、资源上下文、参考检索、候选稿、渲染与版本提交的编排 | `CreationController`、`CreationJobController`、`CreateAgentRunner`、`CreationReferenceService`、`ProjectCreationService`、`ProjectFilmRenderService`、`SceneElementEditService`、`ShotCandidateService`、`CreationJobs` |
-| `render` | Remotion 子进程适配、超时、进程清理、渲染输入输出 | `ProjectFilmRenderer`、`RemotionRenderer`、`RenderController` |
+| `creation` | 异步创作请求、Agent 修改源码、资源上下文、参考检索、渲染与版本提交的编排 | `CreationController`、`CreationJobController`、`CreateAgentRunner`、`CreationReferenceService`、`ProjectCreationService`、`ProjectFilmRenderService`、`SceneElementEditService`、`CreationJobs` |
+| `render` | Remotion 子进程适配、超时、进程清理、渲染输入输出 | `ProjectFilmRenderer`、`RemotionRenderer` |
 | `artifact` | 项目产物读取、下载与路径边界 | `ArtifactController` |
 | `task` | 原有场景数据修改/渲染任务、事件、取消和恢复 | `TaskService`、`ModifyTaskRunner`、`RenderTaskRunner` |
 | `chat` | 会话、消息、回复生命周期、阶段流与会话归属 | `ChatTurns`、`ChatStreamService`、`CreationSessionBridge` |
-| `harness` | 执行引擎、模型目录、DSH 协议与进程适配 | `HarnessService`、`DshSdkSession`、`NativeHarnesses` |
+| `harness` | 执行引擎、模型目录、SDK、原生及 ACP 进程适配 | `HarnessEngine`、`HarnessService`、`DshSdkSession`、`NativeHarnesses`、`AcpHarnesses`、`AcpSession` |
 | `skill` | Skill 包导入、静态清单、文件引用和依赖识别 | `SkillPackageService`、`SkillInventoryScanner` |
 | `preset` | Skill 映射、职责校验、预设生命周期及项目落地 | `WorkflowPresetService`、`PresetApplyService` |
 | `asset` | 本机素材、导入去重、元数据缩略图、引用保护与文件夹 | `AssetService`、`AssetImportService`、`AssetMediaTypes`、`AssetFolderService` |
@@ -70,6 +78,9 @@ backend/
 
 ## 协作边界
 
+- 工作台派遣的入口在 `creation.service.SourceDraftService`。每个允许派遣的父作业拥有一个 `BotTurn`，负责能力发现、任务键、状态和结果。内置 `SubtitleLineReport` 在独立虚拟线程执行字数核查。报告写在项目 `.fengmotion/bot-reports/`，与工作稿和渲染产物隔离。
+- `harness.client.CodexTurnTools` 隔离原生工具协议。`NativeHarnesses` 只在本轮持有回调时处理调用，按线程和回合校验并沿用父作业的取消与活动流。热进程不保存任务权限。
+
 1. `workflow` 只保留需求与工作稿，不拥有执行队列、渲染器或版本恢复。
 2. 创作服务依赖 `CreationSessionAccess`，由 `chat.service.CreationSessionBridge` 实现会话/消息校验及幂等回复写入；创作模块不直接访问聊天仓储。
 3. 工作稿通过 `ProjectCreationActivity` 查询是否有排队或执行中的创作，接口由创作队列实现，不依赖队列具体类。
@@ -91,9 +102,7 @@ backend/
 
 `task` 保留场景修改和渲染任务，`creation` 保留自由源码创作请求。两者有不同的请求、事件和恢复语义，本次只整理归属，不合并状态机或改写历史记录。
 
-`ProjectCreationService` 编排工程修改、任务幂等、项目互斥和创作状态；`ProjectFilmRenderService` 专门负责工程配置校验、源码快照、Remotion 执行、版本快照提交、冲突产物清理与源码文件列表。两者共用原来的项目版本与渲染服务，不改变 `/film` 和 `/render` 的响应契约。
-
-`ShotCandidateService` 是镜头装配的受控两阶段入口：从当前版本快照构造隔离候选，局部渲染并保存可校验的预览；只有确认时才重新装配、完整渲染、恢复工作区并条件提交 `shot_edit` 版本。候选目录不进入当前源码指纹，确认失败清理新产物并保留候选重试；它不替代不受信代码沙箱，也不把硬切镜头规则推广到转场工程。
+`ProjectCreationService` 编排工程修改、任务幂等、项目互斥和创作状态；`ProjectFilmRenderService` 专门负责工程配置校验、源码快照、Remotion 执行、版本快照提交、冲突产物清理与源码文件列表。两者共用原来的项目版本与渲染服务，不改变 `/film` 的响应契约。
 
 `CreateAgentRunner` 负责创作准备、Agent 会话、源码改动判定和进度；`CreationReferenceService` 承担检索候选选择、检索状态解释和 `retrieval-log.md` 追加。检索失败与字面匹配降级的提示、检索日志格式和写入位置保持不变。
 
@@ -124,7 +133,7 @@ backend/
 
 ## 验证和后续边界
 
-2026-11-23后端续轮新增边界组件：`ProjectSourceLayout`统一源码范围，`SourceEditSession`与恢复日志负责候选应用及异常保护；`ProjectContentService`读取已验证成片内容，`StoryboardService`读取规划，`ProjectPosterController`位于render避免项目与渲染循环依赖。`PreviewLogSink`为常驻预览有界读取输出；`ProcessOutput`约束短命工具结果读取；`JsonInputConfig`限制隐式整数截断和重复JSON字段。`AssetFileCleanup`仅在删除事务提交后取得新写事务、复核共用者并清理文件，导入在内容复制/哈希之后取得相同数据库写入资格。最新范围和证据见持续台账，不能把这些组件视为完整审核/交付产品的替代品。
+2026-11-23后端续轮新增边界组件：`ProjectSourceLayout`统一源码范围，`SourceEditSession`与恢复日志负责候选应用及异常保护；`ProjectContentService`读取已验证成片内容，`ProjectPosterController`位于render避免项目与渲染循环依赖。`PreviewLogSink`为常驻预览有界读取输出；`ProcessOutput`约束短命工具结果读取；`JsonInputConfig`限制隐式整数截断和重复JSON字段。`AssetFileCleanup`仅在删除事务提交后取得新写事务、复核共用者并清理文件，导入在内容复制/哈希之后取得相同数据库写入资格。最新范围和证据见持续台账，不能把这些组件视为完整审核/交付产品的替代品。
 
 目录修改后运行 `mvn clean package`，以避免旧包编译产物造成重复 Bean；再用独立数据库做启动和路由检查。测试覆盖原有 API、会话归属、幂等、取消、草稿冲突、渲染超时及版本恢复，以及工程渲染的快照、提交与冲突清理、创作检索状态和证据日志；回执间通知不丢失、跨会话隔离、后台交接、推理去重、回复字段往返与事务回滚。
 
@@ -145,4 +154,4 @@ backend/
 
 ## 来源技能步骤执行（2026-11-28）
 
-`creation.skillworkflow`内API/domain/service负责固定接入步骤的运行记录、确认与受控成果，仍属于creation域；作业执行复用CreationJobs，SourceDraftService在候选副本中带入StepInputs、核对StepWriteGuard并暂存本轮报告。步骤服务按真实作业终态登记，不以临时目录路径、mtime或旧视频推断完成。`allowedWrites`来自独立接入说明，源包仍只读。
+`creation.skillworkflow`内API/domain/service负责固定接入步骤的运行记录、跳过与受控成果，仍属于creation域；作业执行复用CreationJobs，SourceDraftService在候选副本中带入StepInputs、核对StepWriteGuard并暂存本轮报告。步骤服务按真实作业终态登记，不以临时目录路径、mtime或旧视频推断完成。`allowedWrites`来自独立接入说明，源包仍只读。

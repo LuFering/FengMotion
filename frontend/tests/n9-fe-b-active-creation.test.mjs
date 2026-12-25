@@ -91,10 +91,10 @@ const stage = (lastRunStatus = 'none') => ({ visuals: [], hasRun: false, request
 const progressFrame = { url: '/current-progress.jpg', caption: '第 2 轮检查 · 刚刚' }
 const emptyMarkup = (props) => renderToStaticMarkup(createElement(MonitorStageEmpty, { stage: stage(), ...props }))
 
-test('空项目可填写要求，等待补充时切换文案，制作中或无操作时隐藏入口', () => {
+test('空项目不重复提示填写要求，等待时显示中性入口，制作中隐藏入口', () => {
   const actions = { onOtherDirection: () => {} }
-  assert.match(emptyMarkup(actions), /填写制作要求/)
-  assert.ok(emptyMarkup({ ...actions, stage: stage('awaiting_info') }).includes('补充制作要求</button>'))
+  assert.doesNotMatch(emptyMarkup(actions), /填写制作要求/)
+  assert.ok(emptyMarkup({ ...actions, stage: stage('awaiting_info') }).includes('查看回复</button>'))
   assert.doesNotMatch(emptyMarkup({ ...actions, realRunning: true }), /wb-start-brief/)
   assert.doesNotMatch(emptyMarkup({}), /wb-start-brief/)
 })
@@ -117,14 +117,14 @@ test('真实任务没有帧时如实显示制作中，覆盖上一轮的待补�
 
 test('没有运行任务的待补充态不显示遗留过程帧', () => {
   const html = emptyMarkup({ stage: stage('awaiting_info'), realRunning: false, progressFrame })
-  assert.match(html, /等待你补充制作要求/)
+  assert.match(html, /查看对话中的回复/)
   assert.doesNotMatch(html, /wb-progress-frame|正在制作/)
 })
 
-test('失败、暂停和演示运行继续使用各自的真实状态文案', () => {
+test('失败、暂停和项目运行使用各自的真实状态文案', () => {
   assert.match(emptyMarkup({ stage: stage('failed') }), /制作遇到了问题/)
   assert.match(emptyMarkup({ stage: stage('cancelled') }), /已暂停这次制作/)
-  assert.match(emptyMarkup({ stage: stage('running') }), /正在制作第一份画面（演示）/)
+  assert.match(emptyMarkup({ stage: stage('running') }), /正在执行项目工作流/)
 })
 
 function visualTree(overrides = {}) {
@@ -185,25 +185,39 @@ test('外部技能产出多张过程样图时：带可读标签与底部缩略�
 })
 
 test('画幅预览只出现在空工程，准备中、等待补充和失败时保留任务的操作', () => {
-  const options = { projectName: '新工程', framing: { key: 'p', onApply() {} } }
+  const options = { projectName: '新工程', framing: { key: 'p', project: { width: 1080, height: 1920, fps: 29.97, targetDurationMs: 15000 }, hasSettings: true, showChat: false, onSave() {} } }
   const html = emptyMarkup(options)
-  assert.match(html, /画幅预览/)
-  assert.match(html, /将画幅加入草稿/)
+  assert.match(html, /画面预览/)
+  assert.match(html, /画面规格/)
+  assert.match(html, /9:16.*1080 × 1920 · 29\.97 fps · 15 秒/)
+  assert.doesNotMatch(html, /新工程|填写制作要求|将画幅加入草稿|加入制作要求|打开对话/)
+  assert.match(emptyMarkup({ ...options, framing: { ...options.framing, showChat: true }, onOtherDirection() {} }), /打开对话/)
   for (const status of ['running', 'awaiting_info', 'cancelled', 'failed']) {
-    assert.doesNotMatch(emptyMarkup({ ...options, stage: stage(status) }), /画幅预览/)
+    assert.doesNotMatch(emptyMarkup({ ...options, stage: stage(status) }), /画面预览/)
   }
 })
 
-test('选画幅后仍可用起稿模板。更换比例保留原文，不把正文中的比例识别为模板', async () => {
-  const { briefFormats, addBriefFormat, canStartBrief, formatInDraft } = await server.ssrLoadModule('/src/features/workbench/model/briefFormat.ts')
-  const [wide, tall, square] = briefFormats
-  const draft = addBriefFormat('', tall)
-  assert.equal(formatInDraft(draft), tall)
-  assert.equal(canStartBrief(draft), true)
-  const script = '雨夜街道\n车灯慢慢变远，保留 16:9 的原始素材。'
-  const narrow = addBriefFormat(script, tall)
-  assert.equal(canStartBrief(narrow), false)
-  assert.equal(addBriefFormat(narrow, wide), '画幅：横屏 16:9\n' + script)
-  assert.equal(addBriefFormat(addBriefFormat(narrow, square), square), '画幅：方形 1:1\n' + script)
-  assert.equal(formatInDraft(script), undefined)
+test('画面规格纯模型沿用项目与小数帧率，示例不覆盖已有手写正文', async () => {
+  const { projectSpec, resizeSpec, briefFormats, specSummary, sameSpec, canStartBrief, withExample, DEFAULT_PICTURE_SPEC } =
+    await server.ssrLoadModule('/src/features/workbench/model/briefFormat.ts')
+  const project = { width: 1920, height: 1080, fps: 29.97, targetDurationMs: 15100 }
+  const vertical = resizeSpec(projectSpec(project), briefFormats[1])
+  assert.equal(specSummary(vertical), '1080 × 1920 · 29.97 fps · 15.1 秒')
+  assert.equal(sameSpec(projectSpec(undefined), DEFAULT_PICTURE_SPEC), true)
+  assert.equal(sameSpec(vertical, DEFAULT_PICTURE_SPEC), false)
+  assert.equal(canStartBrief('   '), true)
+  assert.equal(canStartBrief('做一支咖啡短片'), false)
+  assert.equal(withExample('', '示例'), '示例')
+  assert.equal(withExample('已有正文', '示例'), '已有正文')
+})
+
+test('只读模式拒绝带源码修改目标的快捷提交', async () => {
+  const { executeWorkbenchSubmit } = await server.ssrLoadModule('/src/features/workbench/hooks/submit/useWorkbenchSubmit.ts')
+  let error = ''
+  const ok = await executeWorkbenchSubmit({
+    projectId: 'p', sessionDraft: { draft: { intentAction: 'query' } }, setRealModifyError: value => { error = value },
+    submitRealModify: () => assert.fail('只读请求不得写入工程'),
+  }, '讨论画面', { projectId: 'p' })
+  assert.equal(ok, false)
+  assert.match(error, /只讨论/)
 })

@@ -220,6 +220,7 @@ export interface ApplyPresetResult {
   guide: 'written' | 'replaced' | 'unchanged' | string
   guideBackup: string | null
   componentsCopied: number
+  supportFilesCopied: number
   drafts: ApplyPresetDraftAction[]
   warnings: string[]
 }

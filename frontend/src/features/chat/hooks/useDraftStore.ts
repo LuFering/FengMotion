@@ -21,10 +21,11 @@ export {
 /** React Hook：用于组件绑定指定会话的草稿 */
 export function useSessionDraft(projectId?: string | null, sessionId?: string | null) {
   const key = draftKey(projectId, sessionId)
-  // 未解析出会话时使用本组件的只读占位草稿，避免为临时键创建内存或持久化记录。
+  // 首次制作还没有会话，按项目订阅与写入相同的 __draft__ 键。全局未选中时仍用占位。
+  const active = Boolean(projectId || sessionId)
   const [blank] = useState(emptyDraft)
   const subscribe = useCallback((notify: () => void) => {
-    if (!sessionId) return () => {}
+    if (!active) return () => {}
     let group = listeners.get(key)
     if (!group) {
       group = new Set()
@@ -35,9 +36,9 @@ export function useSessionDraft(projectId?: string | null, sessionId?: string | 
       group.delete(notify)
       if (!group.size) listeners.delete(key)
     }
-  }, [key, sessionId])
+  }, [key, active])
   // Store 每次有效修改都发布新对象。渲染时按当前键同步读，切项目不会先露出上一条会话的文字。
-  const read = useCallback(() => sessionId ? getSessionDraft(projectId, sessionId) : blank, [sessionId, projectId, blank])
+  const read = useCallback(() => active ? getSessionDraft(projectId, sessionId) : blank, [active, sessionId, projectId, blank])
   const draft = useSyncExternalStore(subscribe, read, () => blank)
 
   const updateDraft = useCallback(

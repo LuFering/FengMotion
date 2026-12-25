@@ -3,39 +3,27 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { studioHttpApi, ApiError, type HarnessDescriptor, type HarnessModel } from '@/api'
 import type { CapabilityStatus } from '@/api/contracts'
 import { readDesktopRuntimeConfig } from '@/shared/lib/desktopBridge'
+import { normalizeHarnessId } from '@/features/harness/model/harnesses'
 
 /**
- * DSH 接入状态。
- *
- * 判据是 `/api/capabilities` 的 `agent.status` —— 后端文档明确以它为准：
- *   · `接口清单-供前端改造.md` §3：「`agent` 接入 SDK 后应变成 `available`」
- *   · `harness集成与接口清单.md` §3.2：「`agent` 一项应按真实探测结果返回，而不是硬编码 `unavailable`」
- * 所以：
- *   · `unavailable` → **未接入**（当前真实状态）
- *   · `available`   → 已接入
- *   · `demo`        → 只有演示数据，不能当真实执行
- */
-/**
  * `probing` = 还没探测完。
- *
- * 与 `unknown`（探测完了但读不到，是**结论**）必须分开：首屏探测要 1~3 秒
- * （后端要拉起 dsh 探一次），这段时间若报「状态未知」，用户看到的是
- * 每次刷新都闪一下「未接入 / 状态未知」，会以为坏了。还没测就别下结论。
+ * 与 `unknown`（探测完了但读不到，是结论）必须分开。
  */
 export type DshAccess = 'available' | 'demo' | 'unavailable' | 'unknown' | 'probing'
 
 /**
  * 引擎清单的来源状态。
- *
- * 与「DSH 是否接入」是**两件事**，不能混：
- *   · `not_implemented` —— `/api/harnesses` 还没实现（404/501/503），后端文档标它 🔨「可做，未实现」
- *   · `failed`          —— 网络或 5xx
- *   · `ready`           —— 拿到了清单
  */
 export type HarnessListState = 'loading' | 'ready' | 'not_implemented' | 'failed'
 
+/** 模型目录的读取状态（与引擎清单一样分「没实现」和「读不到」）。 */
+export type ModelListState = 'loading' | 'ready' | 'not_implemented' | 'failed'
+
+/** ACP 模型懒加载详细参数（reasoningEfforts）的状态。 */
+export type ModelOptionState = 'idle' | 'loading' | 'ready' | 'failed'
+
 export interface HarnessProbe {
-  /** DSH 是否接入（来自 `/api/capabilities` 的 agent 项）。 */
+  /** DSH / Agent 能力声明（来自 `/api/capabilities` 的 agent 项）。 */
   access: DshAccess
   /** 引擎清单的读取状态（来自 `/api/harnesses`）。 */
   listState: HarnessListState
@@ -43,49 +31,48 @@ export interface HarnessProbe {
   cachedAt: string | null
   /** 失败/未实现时给人看的原因。 */
   note: string | null
-  /** 后端给出的模型目录（按引擎 id 索引）。来自 `/api/harnesses/{id}/models`。 */
+  /** 后端给出的模型目录（按后端引擎 id 索引）。来自 `/api/harnesses/{id}/models`。 */
   modelsByHarness: Record<string, HarnessModel[]>
   /** 目录按引擎分别完成，缓存中的旧条目仍可见。 */
   modelStates?: Record<string, ModelListState>
+  /** 按 `${canonicalHarnessId}\0${modelId}` 索引的 ACP 懒加载选项状态。 */
+  modelOptionStates?: Record<string, ModelOptionState>
+  /** 按 `${canonicalHarnessId}\0${modelId}` 索引的 ACP 懒加载选项失败文案。 */
+  modelOptionErrors?: Record<string, string | null>
+  /** 正在单项重探的引擎集合（按规范 ID 索引）。 */
+  probingHarnesses?: Record<string, boolean>
   /** 本次清单读取失败，仍保留上一次检测结果。 */
   stale?: boolean
   timedOut?: boolean
 }
 
-/** 模型目录的读取状态（与引擎清单一样分「没实现」和「读不到」）。 */
-export type ModelListState = 'loading' | 'ready' | 'not_implemented' | 'failed'
-
-/** 单个引擎最终呈现的可用性：把「DSH 是否接入」与「该引擎自身状态」合成一个结论。 */
+/** 单个引擎最终呈现的可用性。 */
 export type HarnessAvailability = 'available' | 'not_connected' | 'misconfigured' | 'unknown' | 'checking'
 
+/** ACP 选项缓存键（规范化引擎 ID + 模型 ID）。 */
+export function modelOptionKey(harnessId: string, modelId: string): string {
+  return `${normalizeHarnessId(harnessId)}\u0000${modelId}`
+}
+
 /**
- * 把本地引擎 id 对上后端的 harness 条目。
+ * 把本地/存储引擎 id 对上后端的 harness 条目。
  *
- * 为什么要模糊匹配：后端实测的 id 是 `dsh-sdk`（harness 集成文档 §3.1 的示例），
- * 而本地 `data/harnesses.ts` 用的是 `deepseek`（产品名）。两边不是同一套命名，
- * 直接按 id 比较会一个都匹配不上，把已接入的引擎误判成「状态未知」。
- *
- * 匹配顺序（先精确后模糊，避免把 claude 匹配到 dsh）：
+ * 严格规范匹配：
  *   1. id 精确相等
- *   2. name 精确相等
- *   3. 本地 id 是后端 id 的一部分，或反之（`deepseek` ↔ `dsh-sdk` 不适用，
- *      但 `deepseek` ↔ `deepseek-account` 这类可以）
- *   4. 本地 id 出现在后端 name 里，或后端 id/name 出现在本地 id 里
+ *   2. 规范化 ID 相等（`deepseek` ↔ `dsh-sdk`）
+ *   3. name 精确相等
+ * 绝不做子串 `.includes()` 模糊匹配，避免 `opencode` / `codex` 等相似名字误匹配到错误引擎。
  */
-export function matchHarness(list: HarnessDescriptor[], localId: string) {
+export function matchHarness(list: HarnessDescriptor[], localId: string): HarnessDescriptor | undefined {
+  if (!localId) return undefined
   const byId = list.find((h) => h.id === localId)
   if (byId) return byId
-  if (localId === 'deepseek') return list.find((h) => h.id === 'dsh-sdk' || h.name.toLowerCase().includes('deepseek'))
-  const byName = list.find((h) => h.name === localId)
-  if (byName) return byName
-  const lower = localId.toLowerCase()
-  return list.find(
-    (h) =>
-      h.id.toLowerCase().includes(lower) ||
-      lower.includes(h.id.toLowerCase()) ||
-      h.name.toLowerCase().includes(lower) ||
-      lower.includes(h.name.toLowerCase()),
-  )
+  const normalized = normalizeHarnessId(localId)
+  if (normalized) {
+    const byNormalized = list.find((h) => normalizeHarnessId(h.id) === normalized)
+    if (byNormalized) return byNormalized
+  }
+  return list.find((h) => h.name === localId)
 }
 
 /** 按每个引擎自身的探测结果判断可用性，彼此独立。 */
@@ -93,24 +80,18 @@ export function availabilityOf(
   probe: HarnessProbe,
   harnessId: string,
 ): { state: HarnessAvailability; note: string | null } {
-  // 0) 还在探测 → 不下结论。首屏这段大约 1~3 秒，说「检测中」比说「未接入」诚实。
-  if (probe.listState === 'loading') {
+  const normalized = normalizeHarnessId(harnessId)
+  if (probe.listState === 'loading' || (normalized && probe.probingHarnesses?.[normalized])) {
     return { state: 'checking', note: null }
   }
   if (probe.listState !== 'ready') return { state: 'unknown', note: probe.note ?? '读不到本机引擎清单。' }
   const found = matchHarness(probe.harnesses, harnessId)
-  /**
-   * 后端清单里没有这个引擎 → **未接入**（不是「状态未知」）。
-   *
-   * 依据：后端 `/api/harnesses` 返回的是「本机真正装了的引擎」清单。
-   * 清单里没有 = 本机没有这个引擎 = 未接入，这是**确定的结论**，不是「读不到」。
-   * 只有「能力声明读不到」才是真的无法判断。
-   */
   if (!found) return { state: 'not_connected', note: '本机未接入这个引擎。' }
   if (probe.access === 'demo') return { state: 'not_connected', note: '当前只有演示数据，无法发起真实任务。' }
+  if (probe.stale || found.stale) return { state: 'unknown', note: '上次检测已过期，请重新检测引擎。' }
   if (found.status === 'available') return { state: 'available', note: found.note ?? null }
   if (found.status === 'misconfigured') {
-    return { state: 'misconfigured', note: found.note ?? '引擎配置有误。' }
+    return { state: 'misconfigured', note: found.note ?? (found.reasonCode === 'auth_required' || found.reasonCode === 'login_required' ? '请先在终端登录该引擎，再重新检测。' : '引擎配置有误。') }
   }
   return { state: 'not_connected', note: found.note ?? '该引擎未接入。' }
 }
@@ -118,20 +99,15 @@ export function availabilityOf(
 /**
  * 取某个引擎的模型列表。
  *
- * 返回 `{ models, source }`：
+ * 返回 `{ models, source, state }`：
  *   · `source: 'server'` —— 后端给的目录（权威）
  *   · `source: 'none'`   —— 后端明确返回空（该引擎没有可用模型）
  *   · `source: 'unknown'` —— 读不到模型目录
- *
- * 注意：**不再回退到本地硬编码列表**。本地 `data/harnesses.ts` 的模型名是产品侧写的
- * （`deepseek-chat` / `deepseek-reasoner`），而 DSH 路由里实际只有 `deepseek-v4.1-flash`
- * （后端实测）。拿本地列表冒充后端目录，会让用户选一个根本不存在的模型，然后失败。
  */
 export function modelsOf(
   probe: HarnessProbe,
   harnessId: string,
 ): { models: HarnessModel[]; source: 'server' | 'none' | 'unknown'; state: ModelListState } {
-  // 后端清单里的 id 才是取模型的键（本地 id 与后端 id 可能是两套命名）
   const matched = matchHarness(probe.harnesses, harnessId)
   const key = matched?.id ?? harnessId
   const fromServer = probe.modelsByHarness[key]
@@ -146,18 +122,16 @@ export function modelsOf(
         ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
         ...(m.reasoningEfforts !== undefined ? { reasoningEfforts: m.reasoningEfforts } : {}),
       })),
-      source: 'server', state,
+      source: 'server',
+      state,
     }
   }
-  // 引擎清单里都没有这个引擎 → 没有模型
   if (probe.listState === 'ready' && !matched) {
     return { models: [], source: 'none', state: 'ready' }
   }
-  // 引擎在清单里但模型目录为空 → 明确没有可用模型
   if (probe.listState === 'ready' && matched && fromServer) {
     return { models: [], source: 'none', state }
   }
-  // 模型目录还没拉到 / 拉失败 → 未知
   return { models: [], source: 'unknown', state }
 }
 
@@ -179,21 +153,14 @@ function readAgentStatus(payload: unknown): CapabilityStatus | null {
 }
 
 /**
- * 读「DSH 是否接入」+「引擎清单」。
- *
- * 两个请求独立失败：能力声明读不到时 access=unknown，但引擎清单仍可能读到，反之亦然。
- * 刻意不做「拿不到就回退本地硬编码引擎清单」—— 本地 `data/harnesses.ts` 是展示信息，
- * 不是探测结果，拿它冒充可用性等于把未接入说成已接入。
+ * 订阅全局共享引擎探测缓存：
+ * - `refresh(force)`：全量重探
+ * - `refreshHarness(id)`：单项重探 `GET /api/harnesses?refresh=true&harnessId=...`
+ * - `ensureModelOptions(id, model)`：ACP 引擎选中模型后懒加载 `POST /api/harnesses/{id}/options`
  */
 export function useHarnesses() {
   const probe = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 
-  /**
-   * 挂载时按需探测：没有结果或结果过期才发请求，进行中的请求直接合用。
-   *
-   * 先等桌面壳注入后端地址（initDesktopApiBase）：地址没就绪就发请求，
-   * 会打到默认的 8080 而不是壳里配的地址，探测结果就是错的。
-   */
   useEffect(() => {
     if (!needsLoad()) return
     void Promise.resolve()
@@ -202,37 +169,39 @@ export function useHarnesses() {
       .then(() => load(false))
   }, [])
 
-  return { ...probe, refresh }
+  return { ...probe, refresh, refreshHarness, ensureModelOptions }
 }
 
-/* ── 全局共享缓存 ──
-   原先每个调用方各自 useState、各拉一遍：对话页、工作台右栏、底部托盘同时挂着就把
-   capabilities / harnesses / models 各请求 N 次；每次切页面重新挂载又从空清单开始，
-   输入框模型按钮这段时间找不到选中引擎，显示引擎自带的占位 ✦（2026-11-24 实测对话页约 2s）。
-   现在全应用共用一份：新挂载直接拿上次结果，过期才在后台静默刷新（不回到 loading）。 */
+/* ── 全局共享缓存 ── */
 
 const INITIAL_PROBE: HarnessProbe = {
-  // 初始必须是 probing 而不是 unknown：unknown 是「测了但读不到」的结论，
-  // 拿它当初始值会让首屏误报「状态未知」。
   access: 'probing',
   listState: 'loading',
   harnesses: [],
   cachedAt: null,
   note: null,
   modelsByHarness: {},
+  modelStates: {},
+  modelOptionStates: {},
+  modelOptionErrors: {},
+  probingHarnesses: {},
 }
 
-/** 结果多久内算新鲜：切页面不再重探。设置里「重新检测」走 refresh(true)，不受此限。 */
 const FRESH_MS = 60_000
 
 let snapshot: HarnessProbe = INITIAL_PROBE
-/** 最近一次完整成功探测（listState=ready）的结果；后续网络/5xx 失败时保留它，避免清空已有引擎与模型。 */
 let lastReady: Pick<HarnessProbe, 'access' | 'harnesses' | 'cachedAt' | 'modelsByHarness'> | null = null
-/** 最近一次拿到引擎清单（listState=ready）的时间；0 = 还没成功过。 */
 let loadedAt = 0
 let inflight: Promise<void> | null = null
-/** 每次探测递增；被更新的一次探测取代后，旧探测的结果不再发布。 */
+/** 全量探测代际：新的全量探测启动后，旧响应一律丢弃。 */
 let generation = 0
+/** 单项重探进行中的任务与代际（按规范 ID）。 */
+const inflightSingle = new Map<string, Promise<void>>()
+const singleEpochs = new Map<string, number>()
+/** ACP 模型选项懒加载进行中的任务与代际（按 modelOptionKey）。 */
+const inflightOptions = new Map<string, Promise<void>>()
+const optionEpochs = new Map<string, number>()
+
 const listeners = new Set<() => void>()
 
 function subscribe(listener: () => void) {
@@ -241,12 +210,16 @@ function subscribe(listener: () => void) {
 }
 
 /** 等待引擎清单的首个结论。取消只撤回此次发送，不中断其他视图共用的探测。 */
-export function waitForHarnessList(signal: AbortSignal): Promise<HarnessProbe | null> {
+export function waitForHarnessList(signal: AbortSignal, harnessId?: string): Promise<HarnessProbe | null> {
+  const pending = () => snapshot.listState === 'loading' || Boolean(harnessId && (
+    snapshot.probingHarnesses?.[normalizeHarnessId(harnessId)]
+    || (availabilityOf(snapshot, harnessId).state === 'available' && modelsOf(snapshot, harnessId).state === 'loading')
+  ))
   if (signal.aborted) return Promise.resolve(null)
-  if (snapshot.listState !== 'loading') return Promise.resolve(snapshot)
+  if (!pending()) return Promise.resolve(snapshot)
   return new Promise(resolve => {
     const settle = () => {
-      if (!signal.aborted && snapshot.listState === 'loading') return
+      if (!signal.aborted && pending()) return
       unsubscribe()
       signal.removeEventListener('abort', settle)
       resolve(signal.aborted ? null : snapshot)
@@ -280,13 +253,40 @@ export function resetHarnessProbeCache() {
   inflight = null
   loadedAt = 0
   lastReady = null
+  inflightSingle.clear()
+  singleEpochs.clear()
+  inflightOptions.clear()
+  optionEpochs.clear()
   publish(INITIAL_PROBE)
 }
 
+/** 清除某个（或全部）引擎的 ACP 选项缓存并推进代际，避免旧响应晚到回写。 */
+function invalidateOptionsForHarness(harnessId?: string) {
+  const prefix = harnessId ? `${normalizeHarnessId(harnessId)}\u0000` : null
+  const nextStates: Record<string, ModelOptionState> = { ...(snapshot.modelOptionStates ?? {}) }
+  const nextErrors: Record<string, string | null> = { ...(snapshot.modelOptionErrors ?? {}) }
+
+  for (const key of Object.keys(nextStates)) {
+    if (!prefix || key.startsWith(prefix)) {
+      delete nextStates[key]
+      delete nextErrors[key]
+    }
+  }
+  for (const key of [...optionEpochs.keys()]) {
+    if (!prefix || key.startsWith(prefix)) {
+      optionEpochs.set(key, (optionEpochs.get(key) ?? 0) + 1)
+    }
+  }
+  for (const key of [...inflightOptions.keys()]) {
+    if (!prefix || key.startsWith(prefix)) {
+      inflightOptions.delete(key)
+    }
+  }
+  return { nextStates, nextErrors }
+}
+
 /**
- * 合并一次 `/api/capabilities` 与 `/api/harnesses` 探测结果：
- * 若此前已有一次成功的 `listState === 'ready'` 结果，且本次清单探测遇到网络/5xx 失败
- * （非 `not_implemented`），则保留上次的引擎与模型缓存并如实附带刷新失败说明。
+ * 合并一次 `/api/capabilities` 与 `/api/harnesses` 探测结果。
  */
 export function mergeHarnessProbeResult(args: {
   prevReady: Pick<HarnessProbe, 'access' | 'harnesses' | 'cachedAt' | 'modelsByHarness'> | null
@@ -303,8 +303,7 @@ export function mergeHarnessProbeResult(args: {
     access = status ?? 'unknown'
     if (status === null) accessNote = '能力声明里没有 agent 项。'
   } else {
-    accessNote =
-      errorMessage(accessResult.reason, '读不到能力声明')
+    accessNote = errorMessage(accessResult.reason, '读不到能力声明')
     if (prevReady && prevReady.access !== 'probing') {
       access = prevReady.access
     }
@@ -328,7 +327,6 @@ export function mergeHarnessProbeResult(args: {
   }
 
   const cause = listResult.reason
-  // 404 / 501 / 503 = 端点尚未实现（后端文档把 /api/harnesses 标为 🔨）
   const notImplemented =
     cause instanceof ApiError &&
     (cause.isNotFound ||
@@ -373,13 +371,218 @@ export function mergeHarnessProbeResult(args: {
   }
 }
 
-/** 对外的重新探测。force=true：清单回到 loading，并让后端跳过它自己的缓存。 */
+/** 对外的全量重新探测。force=true：清单回到 loading，并让后端跳过它自己的缓存。 */
 export function refreshHarnesses(force = false): Promise<void> {
   return load(force)
 }
 
 function refresh(force = false): Promise<void> {
   return refreshHarnesses(force)
+}
+
+/**
+ * 单项重探：`GET /api/harnesses?refresh=true&harnessId=<id>`（后端返回全列表），
+ * 随后单独刷新目标引擎的模型目录并清理其 ACP 懒加载选项缓存，不影响其他引擎。
+ */
+export function refreshHarness(harnessId: string): Promise<void> {
+  const normalized = normalizeHarnessId(harnessId)
+  if (!normalized) return Promise.resolve()
+  if (snapshot.stale) return refreshHarnesses(true)
+  const existing = inflightSingle.get(normalized)
+  if (existing) return existing
+
+  const genAtStart = generation
+  const epoch = (singleEpochs.get(normalized) ?? 0) + 1
+  singleEpochs.set(normalized, epoch)
+
+  const task = (async () => {
+    const nextProbing = { ...(snapshot.probingHarnesses ?? {}), [normalized]: true }
+    publish({ ...snapshot, probingHarnesses: nextProbing })
+
+    try {
+      const targetDescriptor = matchHarness(snapshot.harnesses, normalized)
+      const wireHarnessId = targetDescriptor?.id ?? normalized
+      const listValue = await studioHttpApi().harnesses.list({ refresh: true, harnessId: wireHarnessId })
+      if (generation !== genAtStart || singleEpochs.get(normalized) !== epoch) return
+
+      const refreshedDesc = matchHarness(listValue.items, normalized)
+      if (!refreshedDesc) throw new Error('重测结果未包含指定引擎')
+      const modelKey = refreshedDesc.id
+      // 只合并本次重测的引擎，防止另一引擎较迟返回的全表覆盖新状态。
+      const harnesses = targetDescriptor
+        ? snapshot.harnesses.map((h) => h.id === wireHarnessId ? refreshedDesc : h)
+        : [...snapshot.harnesses, refreshedDesc]
+      const { nextStates, nextErrors } = invalidateOptionsForHarness(normalized)
+      publish({
+        ...snapshot,
+        listState: 'ready',
+        harnesses,
+        cachedAt: listValue.cachedAt ?? snapshot.cachedAt,
+        modelStates: { ...snapshot.modelStates, [modelKey]: 'loading' },
+        modelOptionStates: nextStates,
+        modelOptionErrors: nextErrors,
+      })
+
+      let models = snapshot.modelsByHarness[modelKey] ?? []
+      let state: ModelListState = 'ready'
+      try {
+        const list = await studioHttpApi().harnesses.models(modelKey)
+        models = list.filter((item) => item.id.trim())
+      } catch {
+        state = 'failed'
+      }
+
+      if (generation !== genAtStart || singleEpochs.get(normalized) !== epoch) return
+      const doneProbing = { ...(snapshot.probingHarnesses ?? {}) }
+      delete doneProbing[normalized]
+      const nextProbe: HarnessProbe = {
+        ...snapshot,
+        modelsByHarness: { ...snapshot.modelsByHarness, [modelKey]: models },
+        modelStates: { ...snapshot.modelStates, [modelKey]: state },
+        probingHarnesses: doneProbing,
+      }
+      lastReady = {
+        access: nextProbe.access,
+        harnesses: nextProbe.harnesses,
+        cachedAt: nextProbe.cachedAt,
+        modelsByHarness: nextProbe.modelsByHarness,
+      }
+      loadedAt = Date.now()
+      publish(nextProbe)
+    } catch (cause) {
+      if (generation !== genAtStart || singleEpochs.get(normalized) !== epoch) return
+      const doneProbing = { ...(snapshot.probingHarnesses ?? {}) }
+      delete doneProbing[normalized]
+      publish({
+        ...snapshot,
+        probingHarnesses: doneProbing,
+        harnesses: snapshot.harnesses.map((h) => normalizeHarnessId(h.id) === normalized ? { ...h, stale: true } : h),
+        note: `重新检测失败（${errorMessage(cause, '请检查本地服务')}）。`,
+      })
+    }
+  })().finally(() => {
+    if (singleEpochs.get(normalized) === epoch) inflightSingle.delete(normalized)
+  })
+
+  inflightSingle.set(normalized, task)
+  return task
+}
+
+/**
+ * ACP 引擎模型参数懒加载：`POST /api/harnesses/{id}/options` 请求 `{ model }`，
+ * 将返回 `{ items: [...] }` 中对应模型的 `reasoningEfforts` 合入缓存。
+ *
+ * 守卫：
+ * - 仅针对 `kind === 'acp'` 且可用、模型存在于目录中的条目；
+ * - 并发去重（同一引擎+模型不重复发请求）；
+ * - 代际防护（全量/单项刷新或更晚一次 force 请求到达时，旧响应不覆盖新状态）；
+ * - 失败绝不伪造选项，仅记录 `failed` 与错误文案供重试。
+ */
+export function ensureModelOptions(
+  harnessId: string,
+  modelId: string,
+  options: { force?: boolean } = {},
+): Promise<void> {
+  const cleanModel = modelId.trim()
+  const normalized = normalizeHarnessId(harnessId)
+  if (!normalized || !cleanModel) return Promise.resolve()
+
+  const descriptor = matchHarness(snapshot.harnesses, normalized)
+  if (!descriptor || descriptor.kind !== 'acp' || availabilityOf(snapshot, normalized).state !== 'available'
+      || snapshot.modelStates?.[descriptor.id] !== 'ready') {
+    return Promise.resolve()
+  }
+
+  const catalog = snapshot.modelsByHarness[descriptor.id]
+  if (!catalog || !catalog.some((m) => m.id === cleanModel)) {
+    return Promise.resolve()
+  }
+
+  const key = modelOptionKey(descriptor.id, cleanModel)
+  const existing = inflightOptions.get(key)
+  if (existing && !options.force) return existing
+
+  const currentState = snapshot.modelOptionStates?.[key]
+  if (!options.force && (currentState === 'ready' || currentState === 'loading')) {
+    return Promise.resolve()
+  }
+
+  const genAtStart = generation
+  const singleAtStart = singleEpochs.get(normalized) ?? 0
+  const epoch = (optionEpochs.get(key) ?? 0) + 1
+  optionEpochs.set(key, epoch)
+
+  const task = (async () => {
+    publish({
+      ...snapshot,
+      modelOptionStates: { ...(snapshot.modelOptionStates ?? {}), [key]: 'loading' },
+      modelOptionErrors: { ...(snapshot.modelOptionErrors ?? {}), [key]: null },
+    })
+
+    try {
+      const items = await studioHttpApi().harnesses.options(descriptor.id, cleanModel)
+      if (
+        generation !== genAtStart
+        || (singleEpochs.get(normalized) ?? 0) !== singleAtStart
+        || optionEpochs.get(key) !== epoch
+      ) {
+        return
+      }
+
+      const returned = items.find((item) => item.id === cleanModel)
+      if (!returned || !Array.isArray(returned.reasoningEfforts)) {
+        throw new Error('未返回所选模型的推理参数，请重新检测。')
+      }
+      const currentList = snapshot.modelsByHarness[descriptor.id]
+      let nextModelsByHarness = snapshot.modelsByHarness
+      if (currentList) {
+        const updatedList = currentList.map((entry) => {
+          if (entry.id !== cleanModel) return entry
+          return {
+            ...entry,
+            ...(returned.label ? { label: returned.label } : {}),
+            ...(returned.contextWindow !== undefined ? { contextWindow: returned.contextWindow } : {}),
+            ...(returned.maxTokens !== undefined ? { maxTokens: returned.maxTokens } : {}),
+            reasoningEfforts: returned.reasoningEfforts ? [...returned.reasoningEfforts] : [],
+          }
+        })
+        nextModelsByHarness = { ...snapshot.modelsByHarness, [descriptor.id]: updatedList }
+      }
+
+      const nextProbe: HarnessProbe = {
+        ...snapshot,
+        modelsByHarness: nextModelsByHarness,
+        modelOptionStates: { ...(snapshot.modelOptionStates ?? {}), [key]: 'ready' },
+        modelOptionErrors: { ...(snapshot.modelOptionErrors ?? {}), [key]: null },
+      }
+      if (lastReady) {
+        lastReady = { ...lastReady, modelsByHarness: nextModelsByHarness }
+      }
+      publish(nextProbe)
+    } catch (cause) {
+      if (
+        generation !== genAtStart
+        || (singleEpochs.get(normalized) ?? 0) !== singleAtStart
+        || optionEpochs.get(key) !== epoch
+      ) {
+        return
+      }
+      // 失败不伪造选项：不写入任何 reasoningEfforts
+      publish({
+        ...snapshot,
+        modelOptionStates: { ...(snapshot.modelOptionStates ?? {}), [key]: 'failed' },
+        modelOptionErrors: {
+          ...(snapshot.modelOptionErrors ?? {}),
+          [key]: errorMessage(cause, '暂时无法读取该模型的强度选项'),
+        },
+      })
+    }
+  })().finally(() => {
+    if (optionEpochs.get(key) === epoch) inflightOptions.delete(key)
+  })
+
+  inflightOptions.set(key, task)
+  return task
 }
 
 function load(force: boolean): Promise<void> {
@@ -393,11 +596,19 @@ function load(force: boolean): Promise<void> {
 }
 
 async function probeOnce(force: boolean, gen: number): Promise<void> {
-  /* 已有结果时的后台刷新不回到 loading：界面保持旧值，直到新值到 */
   const hasData = lastReady !== null
-  if (force || !hasData) publish({ ...snapshot, access: 'probing', listState: 'loading', note: null, stale: false, timedOut: false })
+  if (force || !hasData) {
+    publish({
+      ...snapshot,
+      access: 'probing',
+      listState: 'loading',
+      note: null,
+      stale: false,
+      timedOut: false,
+      probingHarnesses: {},
+    })
+  }
 
-  // 两个请求互不阻塞，也不互相拖垮
   const [accessResult, listResult] = await Promise.allSettled([
     studioHttpApi().system.capabilities(),
     studioHttpApi().harnesses.list({ refresh: force }),
@@ -411,12 +622,20 @@ async function probeOnce(force: boolean, gen: number): Promise<void> {
     listResult,
   })
 
-  /* 清单一到先发布：输入框马上能找到选中引擎和它的图标。模型目录先沿用上一次的
-     （首轮为空），逐个引擎拉完再补 —— 不让最慢的那个模型目录拖住整份清单。 */
+  const { nextStates: clearedOptionStates, nextErrors: clearedOptionErrors } = merged.shouldFetchModels
+    ? invalidateOptionsForHarness()
+    : { nextStates: snapshot.modelOptionStates ?? {}, nextErrors: snapshot.modelOptionErrors ?? {} }
+
   const modelStates: Record<string, ModelListState> = Object.fromEntries(
     merged.probe.harnesses.map(h => [h.id, merged.shouldFetchModels ? 'loading' : 'failed']),
   )
-  publish({ ...merged.probe, modelStates: { ...modelStates } })
+  publish({
+    ...merged.probe,
+    modelStates: { ...modelStates },
+    modelOptionStates: clearedOptionStates,
+    modelOptionErrors: clearedOptionErrors,
+    probingHarnesses: {},
+  })
   if (merged.listSucceeded) {
     lastReady = {
       access: merged.probe.access,
@@ -425,25 +644,16 @@ async function probeOnce(force: boolean, gen: number): Promise<void> {
       modelsByHarness: merged.probe.modelsByHarness,
     }
   }
-  // 成功按正常周期缓存；失败/未实现也记录短退避时间戳（15 秒），避免每次切页反复轰炸 /api/harnesses
   loadedAt = merged.listSucceeded ? Date.now() : Date.now() - Math.max(0, FRESH_MS - 15_000)
 
   if (!merged.shouldFetchModels) {
     if (merged.probe.listState !== 'ready') {
-      publish({ ...merged.probe, modelsByHarness: {} })
+      publish({ ...merged.probe, modelsByHarness: {}, modelOptionStates: {}, modelOptionErrors: {}, probingHarnesses: {} })
     }
     return
   }
 
-  /**
-   * 模型目录：逐个引擎拉 `/api/harnesses/{id}/models`。
-   *
-   * 为什么要单独拉：模型目录不在 `/api/harnesses` 里（后端实测该端点只给引擎元信息）。
-   * 拉失败按引擎记，不影响其他引擎 —— 一个引擎的模型探测失败不该让整份清单作废；
-   * 若该引擎此前已有缓存模型，刷新失败时沿用缓存而不清空。
-   */
   const prevModels = lastReady?.modelsByHarness ?? {}
-  // 每个目录独立发布。失败时保留旧目录并打标，不能把其余目录也卡在加载中。
   const modelsByHarness: Record<string, HarnessModel[]> = {}
   for (const h of merged.probe.harnesses) {
     if (prevModels[h.id]) modelsByHarness[h.id] = prevModels[h.id]
@@ -451,6 +661,8 @@ async function probeOnce(force: boolean, gen: number): Promise<void> {
   let retainedStaleModels = false
   await Promise.all(
     merged.probe.harnesses.map(async (h) => {
+      const id = normalizeHarnessId(h.id)
+      const epoch = singleEpochs.get(id)
       try {
         const list = await studioHttpApi().harnesses.models(h.id)
         modelsByHarness[h.id] = list.filter(item => item.id.trim())
@@ -462,16 +674,16 @@ async function probeOnce(force: boolean, gen: number): Promise<void> {
           retainedStaleModels = true
         }
       }
-      if (gen !== generation) return
-      // 快照必须不可变，已被手动重探取代时不回写旧模型。
-      if (lastReady) lastReady = { ...lastReady, modelsByHarness: { ...modelsByHarness } }
-      publish({ ...snapshot, modelStates: { ...modelStates }, modelsByHarness: { ...modelsByHarness } })
+      if (gen !== generation || epoch !== singleEpochs.get(id)) return
+      const mergedModels = { ...snapshot.modelsByHarness, [h.id]: modelsByHarness[h.id] ?? [] }
+      if (lastReady) lastReady = { ...lastReady, modelsByHarness: mergedModels }
+      publish({ ...snapshot, modelStates: { ...snapshot.modelStates, [h.id]: modelStates[h.id] }, modelsByHarness: mergedModels })
     }),
   )
 
   if (gen !== generation) return
   const nextNote = merged.probe.note ?? (retainedStaleModels ? '部分引擎模型目录刷新失败，暂沿用上次检测结果。' : null)
-  const finalProbe: HarnessProbe = { ...snapshot, note: nextNote, modelsByHarness, modelStates }
+  const finalProbe: HarnessProbe = { ...snapshot, note: nextNote }
   lastReady = {
     access: finalProbe.access,
     harnesses: finalProbe.harnesses,

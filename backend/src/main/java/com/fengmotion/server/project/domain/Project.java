@@ -9,6 +9,12 @@ public record Project(
         String genomeId, // 视频类型ID
         Long targetDurationMs, // 目标时长，单位毫秒；未设置时为 null
         String rootPath, // 项目根目录
-        Instant createdAt// 项目创建时间
+        Instant createdAt, // 项目创建时间
+        Integer width, // 画面宽度（像素）；未显式设置时为 null
+        Integer height, // 画面高度（像素）；未显式设置时为 null
+        Double fps // 帧率；未显式设置时为 null
 ) {
+    public Project(String id, String name, String genomeId, Long targetDurationMs, String rootPath, Instant createdAt) {
+        this(id, name, genomeId, targetDurationMs, rootPath, createdAt, null, null, null);
+    }
 }

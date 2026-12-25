@@ -1,4 +1,4 @@
-import type { AgentTask, StreamError, TaskEvent, TaskStatus, TaskStreamEnd, TaskStreamEvent, TaskStreamMessage, TaskStreamSnapshot } from '../contracts'
+import type { AgentTask, StreamError, TaskEvent, TaskStatus, TaskStreamEnd, TaskStreamEvent, TaskStreamSnapshot } from '../contracts'
 import type { TaskStreamPhase, TaskStreamState } from '../types'
 import { ApiError, apiErrorFromDetail, toApiError } from '../errors'
 import type { HttpClient } from '../http'
@@ -35,19 +35,24 @@ export function isTaskEvent(value: unknown): value is TaskEvent {
  * 事件历史接口的返回形状在 02 里没有冻结（只说明用 `afterSeq` 补齐），
  * 所以两种常见形状都接受：`Page<TaskEvent>` 或裸数组。都不是就如实报错，不当成空。
  */
-export function normalizeEventList(payload: unknown): TaskEvent[] {
+export function normalizeEventList(payload: unknown, fallbackTaskId?: string): TaskEvent[] {
   const raw = Array.isArray(payload)
     ? payload
     : isRecord(payload) && Array.isArray(payload.items)
       ? payload.items
       : null
   if (!raw) throw ApiError.transport('internal_error', '事件历史接口返回的内容无法识别，无法补齐事件缺口。')
+  const normalized: TaskEvent[] = []
   for (const item of raw) {
-    if (!isTaskEvent(item)) {
+    const candidate = isRecord(item) && typeof item.taskId !== 'string' && fallbackTaskId
+      ? { ...item, taskId: fallbackTaskId }
+      : item
+    if (!isTaskEvent(candidate)) {
       throw ApiError.transport('internal_error', '事件历史里存在缺少 seq/taskId 的事件，无法按序补齐。')
     }
+    normalized.push(candidate)
   }
-  return raw
+  return normalized
 }
 
 /* ============================ 任务事件流 ============================ */
@@ -135,21 +140,26 @@ export function openTaskEventStream(
   }
 
   const fetchHistory = async (afterSeq: number): Promise<TaskEvent[]> => {
-    const payload = await http.get<unknown>(`/tasks/${taskId}/events/history`, {
-      query: { afterSeq: afterSeq > 0 ? afterSeq : undefined, limit: historyLimit },
+    const payload = await http.get<unknown>(`/tasks/${taskId}/events/snapshot`, {
       signal,
     })
-    return normalizeEventList(payload)
+    return normalizeEventList(payload, taskId).filter((event) => event.seq > afterSeq)
   }
 
   const handleMessage = (message: SseMessage): FrameOutcome => {
     if (message.data.trim() === '') return 'continue'
-    let payload: TaskStreamMessage
+    let payload: unknown
     try {
-      payload = JSON.parse(message.data) as TaskStreamMessage
+      payload = JSON.parse(message.data)
     } catch {
       // 帧不可解析意味着可能漏了事件 —— 不能当无事发生，走补齐
       return 'resync'
+    }
+    // 后端 TaskStreamController 直接推送裸 TaskEvent JSON（event 名为 kind，如 progress/complete/error）
+    if (isTaskEvent(payload)) {
+      ingest(payload)
+      if (terminalReached) return 'end'
+      return pending.size === 0 ? 'continue' : 'resync'
     }
     const type = isRecord(payload) && typeof payload.type === 'string' ? payload.type : message.event
     switch (type) {
@@ -176,8 +186,17 @@ export function openTaskEventStream(
         return 'end'
       }
       case 'error': {
-        const streamError = payload as StreamError
-        handlers.onError?.(apiErrorFromDetail(streamError.error))
+        if (isRecord(payload) && isRecord(payload.error)) {
+          handlers.onError?.(apiErrorFromDetail(payload.error as unknown as StreamError['error']))
+        } else if (isRecord(payload) && typeof payload.message === 'string') {
+          const code = typeof payload.code === 'string' && payload.code.trim() ? payload.code : 'internal_error'
+          handlers.onError?.(apiErrorFromDetail({
+            code: code as StreamError['error']['code'],
+            message: payload.message,
+          }))
+        } else {
+          handlers.onError?.(ApiError.transport('internal_error', '任务事件流发生错误。'))
+        }
         return 'error'
       }
       default:

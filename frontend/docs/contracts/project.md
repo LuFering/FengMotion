@@ -2,6 +2,8 @@
 
 状态：**待评审冻结**。类型：`ProjectSummary`、`ProjectDetail`、`ProjectSettings`、`Timeline`、`Scene`、`StoryboardEntry`、`ShotOverride`、`WorkbenchArtifact`、`ProjectVersion`。
 
+> **已移除（2026-12-24）**：§4.3 场景列表、§4.4 场景详情、§5 分镜、§6 镜头参数、§7 的产物写入端点、§8 项目版本与恢复，对应后端接口与前端客户端方法已删除，仅作历史记录。版本列表、详情与恢复改走 `/projects/{projectId}/scene/versions`（见 [backend-source-tools.md](backend-source-tools.md)、[workbench-source.md](workbench-source.md)）；封面 `/projects/{projectId}/poster` 仍有效。
+
 ## 1. 边界
 
 - 「项目」是创作目标与产物的容器；「场景」是具体内容单元；「产物」是可审阅的版本化文档；「版本」是可恢复的来源快照。
@@ -19,6 +21,7 @@
 | `genomeId` | string \| null | 是 | 片型画像 ID，未定为 null |
 | `durationMs` | number | 是 | 当前成片时长；未排完为 0 |
 | `targetDurationMs` | number | 否 | 目标时长；未定不出现 |
+| `settings` | ProjectSettings | 否 | 当前服务的列表会携带画面规格，旧版未返回时工作台标注默认预览 |
 | `counts` | ProjectCounts | 是 | `scenes`/`doneScenes`/`storyboardSegments`/`compositions`/`timelineClips` |
 | `coverUrl` | string \| null | 是 | 封面；无封面为 null |
 | `rootPath` | string | 是 | 项目根目录绝对路径 |
@@ -59,8 +62,10 @@
 `POST /projects` + `Idempotency-Key`：
 
 ```json
-{ "name": "新片", "genomeId": "g-oral", "targetDurationMs": 180000, "rootPath": "/Users/me/video-cut/xin-pian" }
+{ "name": "新片", "genomeId": "g-oral", "targetDurationMs": 180000, "width": 1080, "height": 1920, "fps": 30, "rootPath": "/Users/me/video-cut/xin-pian" }
 ```
+
+- `width` / `height`（16–7680）与 `fps`（1–240）均为可选；省略时由工程实际规格或默认 1920×1080@30 回退。
 
 - 成功 `201` + `ProjectDetail`。
 - `rootPath` 缺省时用 `workspaceRoot/slug(name)`；同名目录已存在返回 `409 conflict`。
@@ -75,7 +80,7 @@
 
 `PATCH /projects/{projectId}`，必须带 `If-Match: <etag>`；返回更新后的 `ProjectDetail`。
 
-- 允许改：`name`、`tagline`、`stage`、`genomeId`、`targetDurationMs`。
+- 允许改：`name`、`tagline`、`stage`、`genomeId`、`targetDurationMs`（允许 `null` 清除）、`width`（16–7680 或 `null`）、`height`（16–7680 或 `null`）、`fps`（1–240 或 `null`）。未出现在请求体中的字段保持原值（不会把未设置的 `null` 覆盖为默认值）。
 - 不允许改：`id`、`counts`、`durationMs`（由时间轴派生）、`rootPath`（改路径 = 新项目）。
 - 重名不禁止（不同目录可同名），但同目录同名返回 `409`。
 - 成功返回新 `etag`；`If-Match` 缺失返回 `412`（不是 428，保持错误码表最小）。
@@ -97,6 +102,10 @@
 ## 4. 时间线与场景
 
 ### 4.1 时间线
+
+2026-12-25 嵌套序列补充。新采集的 Remotion 清单按每层的实际可见区间截取片段。`trimBefore` 调整子内容的局部时钟，父序列仍从 `from` 开始显示。子片段时长以声明时长与祖先剩余可见时间中较短者为准，未设时长时沿用祖先窗口。同层重叠且同名的场景片段从直接父级向上补到能区分的层级，如「左区 · 卡片 · 标签」。超过 80 个 UTF-16 码元时优先保留有区别的祖先及片段名称。引用时原样传递清单中的名称、ID 和范围。已保存的旧清单不自动重写。
+
+音频清单按渲染时实际登记的音源和活跃帧合并。不同目录里的同名素材可拥有相同的显示名，引用时必须按片段 ID 区分。用于区分音源的内部标识不对外返回。
 
 `GET /projects/{projectId}/timeline` → `Timeline`
 - `durationMs` 是成片总时长，必须等于 `max(startMs + durationMs)`，不允许另算一套。
@@ -124,7 +133,7 @@
 - 项目创建时只建立一条基础画面轨（`id: "picture"`），**不预设轨道数量**；字幕、音乐等轨道随实际内容出现。用这个接口判断「有没有轨」时，一条基础轨就表示"项目已具备时间线"，而不是"这支片只有一条轨"。
 - 尚未建立轨道的旧项目返回空数组，客户端应据此区分「旧数据未回填」与「项目确实无轨」。
 
-### 4.3 场景列表
+### 4.3 场景列表（已移除，2026-12-24）
 
 `GET /projects/{projectId}/scenes` → `Scene[]`（场景数量有限，不分页；超过 500 才改分页）
 
@@ -143,11 +152,11 @@
 
 封面 `/projects/{id}/poster?version=N` 按该版视频SHA-256缓存，原视频替换后不能沿用旧封面；输出 `ETag` 与 `Cache-Control:no-cache`。抽帧采用临时文件，路径/缓存链接拒绝，失败不发布半图，抽帧期间项目不允许物理删除。
 
-### 4.4 场景详情
+### 4.4 场景详情（已移除，2026-12-24）
 
 `GET /projects/{projectId}/scenes/{sceneId}` → `Scene` + 可选 `storyboard`（分镜段对象）。
 
-## 5. 分镜
+## 5. 分镜（已移除，2026-12-24）
 
 `GET /projects/{projectId}/storyboard` → `StoryboardEntry[]`
 
@@ -159,7 +168,7 @@
 
 没有storyboard.json时，可读取现有workflow-v0.1.1的 `shot-plan` 1.0：按镜头captionIds提取字幕文本、eventIds提取画面事件说明；无原始时间码文本时明确展示 `起帧–止帧 frames @ fps`，不伪称来自手写时间码。只作读取结构/引用校验，不等于连续性或视觉审片通过。没有两种文件返回空数组；文件损坏/链接/重复ID/无效引用返回422 `storyboard_invalid`，不降级到模板或成片。文件上限1MiB、条目上限500；响应 `no-store`、ETag文件哈希、X-Storyboard-Source标明来源。当前不自动解析自由格式film-plan.md。
 
-## 6. 镜头参数（ShotOverride）
+## 6. 镜头参数（ShotOverride）（已移除，2026-12-24）
 
 `GET /projects/{projectId}/scenes/{sceneId}/override` → `ShotOverride`；未保存过返回 404（不是空对象）。
 
@@ -188,15 +197,16 @@
 | 端点 | 说明 |
 |---|---|
 | `GET /projects/{projectId}/artifacts?type=` | 列表，按 `updatedAt` 倒序 |
-| `POST /projects/{projectId}/artifacts` | 新建（`type`/`title`/`summary`/`body`/`relatedSceneIds`） |
-| `GET /projects/{projectId}/artifacts/{artifactId}` | 详情 |
-| `PATCH /projects/{projectId}/artifacts/{artifactId}` | 更新（带 `If-Match`） |
+
+已移除（2026-12-24）：`POST /projects/{projectId}/artifacts`、`GET /projects/{projectId}/artifacts/{artifactId}`、`PATCH /projects/{projectId}/artifacts/{artifactId}`，前端不再新建或更新产物。下方 `status` / `version` / `body` 规则仅适用于读取。
 
 - `status`：`draft` → `needs-review` → `confirmed`；`confirmed` 后内容变更必须回 `needs-review`，不得原地改内容还保持已确认。
 - `version` 是展示版本号，内容每次提交递增；不提供删除端点（产物只归档）。
 - `body` 是 Markdown 文本，不是 HTML；前端渲染时必须防 XSS。
 
-## 8. 项目版本与恢复
+## 8. 项目版本与恢复（已移除，2026-12-24）
+
+替代：`GET /projects/{projectId}/scene/versions` 列表、`GET …/scene/versions/{version}` 详情、`POST …/scene/versions/{version}/restore` 恢复，见 [backend-source-tools.md](backend-source-tools.md)。
 
 `GET /projects/{projectId}/versions` → `ProjectVersion[]`
 

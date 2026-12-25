@@ -699,3 +699,127 @@ test('#14 全片修改失败重试不重复追加修改意见；响应丢失重�
   )
   assert.equal(args.review.addCorrection.calls.length, 2)
 })
+
+test('画面批注只在确认提交时解析源码，保留用户原话，工作稿失效或切换目标后阻止提交', async () => {
+  const source = {
+    src: 'src/index.tsx:5:12', projectId: 'p1', baseVersion: 2,
+    sourceHash: 'source-2', fileHash: 'file-2', description: '右区 · NOVA · 0:01.1',
+  }
+  const snapshot = { version: 2, scope: 'selection', intentAction: 'modify', annotation: { label: 'NOVA', source } }
+  const resolved = {
+    projectId: 'p1', baseVersion: 2, sourceHash: 'source-2',
+    target: { file: 'src/index.tsx', line: 5, column: 12, fileHash: 'file-2', code: '<Label />' },
+  }
+  const submit = spy(async () => true)
+  const error = stateSpy('')
+  const params = {
+    projectId: 'p1', boundSessionId: 's1', activeSessionRef: { current: 's1' }, targetEpochRef: { current: 1 },
+    sessionDraft: { draft: { targetSnapshot: snapshot } }, submitRealModify: submit, setRealModifyError: error,
+  }
+  const studio = fakeStudio()
+  api.installStudioHttpApi(studio.client)
+  const run = () => workbenchSubmitMod.executeWorkbenchSubmit(params, '让它变成金色')
+  const lookup = spy(async () => resolved)
+  studio.client.http.post = lookup
+  assert.equal(timeRangeMod.planDraftTargetRestore({ snapshot, projectId: 'p1', viewedPreview: { id: 'other' } }).kind, 'noop')
+  assert.equal(lookup.calls.length, 0)
+  assert.equal(await run(), true)
+  assert.deepEqual(lookup.calls[0], ['/projects/p1/source/target', { src: source.src, fileHash: source.fileHash }])
+  assert.deepEqual(submit.calls[0], ['让它变成金色', undefined, undefined, { ...resolved, annotationLabel: source.description }])
+  for (const mismatch of [{ sourceHash: 'changed' }, { projectId: 'p2' }, { baseVersion: 3 }, { target: { ...resolved.target, fileHash: 'changed' } }]) {
+    studio.client.http.post = async () => ({ ...resolved, ...mismatch })
+    assert.equal(await run(), false)
+    assert.match(error.value, /重新点选/)
+  }
+  for (const ref of [params.targetEpochRef, params.activeSessionRef]) {
+    const wait = deferred()
+    studio.client.http.post = () => wait.promise
+    const pending = run()
+    ref.current = ref.current === 1 ? 2 : 's2'
+    wait.resolve(resolved)
+    assert.equal(await pending, false)
+  }
+  assert.equal(submit.calls.length, 1)
+})
+
+test('多元素按最新编号整组解析，旧后端、失效定位、草稿错误或切换会话均不能退化到单个目标', async () => {
+  const base = { projectId: 'p1', baseVersion: 2, sourceHash: 'hash' }
+  const entries = ['A', 'B'].map(name => ({
+    ...base, src: `src/${name}.tsx:5:12`, fileHash: name, description: name,
+  }))
+  const snapshot = {
+    version: 2, scope: 'selection', intentAction: 'modify',
+    annotation: { label: '2 处元素批注', source: entries[1] }, sourceNotes: { entries },
+  }
+  const submit = spy(async () => true)
+  const error = stateSpy('')
+  const params = {
+    projectId: 'p1', boundSessionId: 's1', activeSessionRef: { current: 's1' }, targetEpochRef: { current: 1 },
+    sessionDraft: { draft: { targetSnapshot: snapshot } }, submitRealModify: submit, setRealModifyError: error,
+  }
+  const studio = fakeStudio()
+  api.installStudioHttpApi(studio.client)
+  const state = { projectId: 'p1', version: 2, sourceHash: 'hash', sourceTargetBatch: true }
+  const http = studio.client.http
+  http.get = async () => state
+  const target = name => ({ file: `src/${name}.tsx`, line: 5, column: 12, fileHash: name, code: `<${name} />` })
+  const lookup = spy(async (_url, { fileHash }) => ({ ...base, target: target(fileHash) }))
+  http.post = lookup
+  const text = '整体保留节奏\n[1] 改为蓝色\n再下移\n[2] 金色'
+  const run = (prompt = text) => workbenchSubmitMod.executeWorkbenchSubmit(params, prompt)
+  assert.equal(await run('[2] 错号'), false)
+  snapshot.sourceNotes.entries = [entries[0], entries[0]]
+  assert.equal(await run(), false)
+  snapshot.sourceNotes.entries = entries
+  for (const delta of [{ sourceTargetBatch: undefined }, { version: 5 }, { sourceHash: 'stale' }]) {
+    http.get = async () => ({ ...state, ...delta })
+    assert.equal(await run(), false)
+  }
+  assert.equal(lookup.calls.length, 0)
+  http.get = async () => state
+  assert.equal(await run(), true)
+  assert.deepEqual(submit.calls[0], [text, undefined, undefined, {
+    ...base, annotationLabel: '2 处元素批注',
+    sourceTargets: [{ instruction: '改为蓝色\n再下移', target: target('A') }, { instruction: '金色', target: target('B') }],
+  }])
+  for (const delta of [{ file: 'src/C.tsx' }, { line: 7 }, { column: 4 }, { fileHash: 'stale' }]) {
+    http.post = async (url, body) => {
+      const result = await lookup(url, body)
+      return body.fileHash === 'A' ? result : { ...result, target: { ...result.target, ...delta } }
+    }
+    assert.equal(await run(), false)
+    assert.match(error.value, /第 2 处/)
+  }
+  for (const ref of [params.targetEpochRef, params.activeSessionRef]) {
+    http.post = async (url, body) => {
+      if (body.fileHash === 'B') ref.current = ref.current === 1 ? 2 : 's2'
+      return lookup(url, body)
+    }
+    assert.equal(await run(), false)
+  }
+  assert.equal(submit.calls.length, 1)
+})
+
+test('多元素修改只在制作请求中携带 JSX，消息与本地重试记录保留定位摘要', async () => {
+  const studio = fakeStudio()
+  api.installStudioHttpApi(studio.client)
+  const args = makeRealModifyArgs()
+  const sourceTargets = ['标题', '图标'].map((name, index) => ({
+    instruction: name + '改色',
+    target: { file: 'src/Card.tsx', line: index + 1, column: 2, fileHash: 'abc', code: `<SecretJSX name="${name}" />` },
+  }))
+  const target = { projectId: 'p1', baseVersion: 3, sourceHash: 'worktree', sourceTargets, annotationLabel: '2 处元素批注' }
+  const prompt = '[1] 标题改色\n[2] 图标改色'
+  assert.equal(await realModifyMod.useRealModify(args).submitRealModify(prompt, undefined, undefined, target), true)
+  const jobs = studio.called('http.post').filter(([, url]) => url.endsWith('/creation-jobs'))
+  assert.equal(jobs.length, 1)
+  const body = jobs[0][2]
+  assert.deepEqual(body.sourceTargets, sourceTargets)
+  assert.equal(body.outputMode, 'draft')
+  assert.equal(body.sourceHash, 'worktree')
+  assert.equal(body.baseVersion, 3)
+  assert.ok(!body.target && !body.scope && !body.previewImage)
+  assert.match(JSON.stringify(args.threads.sendMessage.calls), /2 处元素批注/)
+  assert.match(JSON.stringify(args.updatePendingSubmission.calls), /src\/Card.tsx/)
+  assert.doesNotMatch(JSON.stringify([args.threads.sendMessage.calls, args.updatePendingSubmission.calls]), /SecretJSX/)
+})

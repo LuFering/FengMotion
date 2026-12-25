@@ -17,7 +17,6 @@ const STRIP = { width: 22, height: 14, colGap: 10, rowGap: 6 }
 export interface PreviewStepStatus {
   id: string
   status: string
-  checkpoint?: boolean
 }
 
 function laneLayout(all: WfNodeInstance[], items: WfNodeInstance[]) {
@@ -88,7 +87,6 @@ function stepStateTone(status?: string): 'done' | 'running' | 'waiting' | 'faile
   switch (status) {
     case 'completed': return 'done'
     case 'running': return 'running'
-    case 'awaiting_confirmation':
     case 'needs_input': return 'waiting'
     case 'failed':
     case 'cancelled':
@@ -99,7 +97,7 @@ function stepStateTone(status?: string): 'done' | 'running' | 'waiting' | 'faile
 
 /**
  * 来源技能微型步骤图：不再在极小方框里塞残缺中文，改用与通用分镜图一致的几何节点 + 蛇形连线，
- * 突出真实步骤数、确认点位置（菱形徽记）及来自后端的实时完成进度。
+ * 突出真实步骤数、及来自后端的实时完成进度。
  */
 function SkillStepsMiniMap({ nodes, stepStatuses }: {
   nodes: WfNodeInstance[]
@@ -125,7 +123,6 @@ function SkillStepsMiniMap({ nodes, stepStatuses }: {
       ? node.params.stepId
       : node.id.startsWith('skill-step:') ? node.id.slice('skill-step:'.length) : node.id
     const live = statusById.get(stepId)
-    const checkpoint = live ? !!live.checkpoint : Boolean(node.params.checkpoint)
     return {
       id: node.id,
       x: c * (cellW + colGap),
@@ -133,7 +130,6 @@ function SkillStepsMiniMap({ nodes, stepStatuses }: {
       row: r,
       col: c,
       rev,
-      checkpoint,
       tone: stepStateTone(live?.status),
     }
   })
@@ -179,15 +175,12 @@ function SkillStepsMiniMap({ nodes, stepStatuses }: {
           key={item.id}
           className="wf-sb wf-sb-step"
           data-tone={item.tone}
-          data-cp={item.checkpoint || undefined}
           transform={`translate(${item.x},${item.y})`}
           style={{ '--col': Math.min(idx, 8) * 0.55 } as React.CSSProperties}
         >
           <rect className="wf-sb-step-box" x="0.5" y="0.5" width={cellW - 1} height={cellH - 1} rx="4" />
           {item.tone === 'done'
             ? <path className="wf-sb-step-check" d="M10.5 8.2l2.4 2.4 4.6-5" />
-            : item.checkpoint
-              ? <path className="wf-sb-step-cp" d="M14 4.2l3.8 3.8-3.8 3.8-3.8-3.8z" />
               : <line className="wf-sb-step-bar" x1="8" y1="8" x2="20" y2="8" />}
         </g>
       ))}

@@ -177,3 +177,361 @@ test('change marks survive source positions shifting, and catch real edits', () 
   /* 标过的跟着元素走到新位置 */
   assert.deepEqual([...changes.diffLayers(before, shifted, new Set(['A:20:1']))], ['A:23:1'])
 })
+
+test('命名的同时叠层按真实名称区分，其他分组插入不改变已有轨道编号', () => {
+  const rows = ['夜空', '标题'].map(name => ({ id: name, parent: null, name, type: 'sequence', from: 0, duration: 60 }))
+  const before = live.liveTracks(rows, 30)
+  const after = live.liveTracks([...rows, { id: 'one', name: '文字', from: 0, duration: 20, type: 'sequence', fmNativeTrack: { id: 'words', name: '字幕' }, fmNativeKind: 'text' }], 30)
+  assert.deepEqual(before.map(t => t.name), ['夜空', '标题'])
+  assert.equal(after.find(t => t.name === '标题').id, before[1].id)
+})
+
+test('实时预览重新挂载后可恢复片段引用，同名同时间的两条轨道仍能区分', () => {
+  const mount = prefix => live.liveTracks([0, 1].map(i => ({
+    id: prefix + i, parent: null, name: '主标题', type: 'sequence', from: 0, duration: 60,
+  })), 30)
+  const first = mount('old-')
+  assert.deepEqual(first, mount('new-'))
+  assert.notEqual(first[0].id, first[1].id)
+  assert.notEqual(first[0].clips[0].id, first[1].clips[0].id)
+})
+
+test('不同父级下的同组同名重叠子片段按「父名 · 片段名」区分，注册顺序变化或一侧卸载均不漂移引用身份', () => {
+  const build = (prefix, reverse = false) => {
+    const rows = [
+      { id: `${prefix}obs`, parent: null, name: '观测', type: 'sequence', from: 4, duration: 16 },
+      { id: `${prefix}left`, parent: `${prefix}obs`, name: '左区', type: 'sequence', from: 6, duration: 12 },
+      { id: `${prefix}right`, parent: `${prefix}obs`, name: '右区', type: 'sequence', from: 6, duration: 12 },
+      { id: `${prefix}m-left`, parent: `${prefix}left`, name: '标记', type: 'sequence', from: 8, duration: 10 },
+      { id: `${prefix}m-right`, parent: `${prefix}right`, name: '标记', type: 'sequence', from: 8, duration: 10 },
+    ]
+    return live.liveTracks(reverse ? [...rows].reverse() : rows, 12)
+  }
+  const first = build('a-')
+  const remounted = build('b-', true)
+  assert.deepEqual(remounted, first)
+  const markers = first.flatMap((t) => t.clips.filter((c) => c.name.includes('标记')).map((c) => ({ trackId: t.id, trackName: t.name, clipId: c.id, clipName: c.name, start: c.start, duration: c.duration })))
+  assert.equal(markers.length, 2)
+  assert.deepEqual(markers.map((m) => m.clipName).sort(), ['右区 · 标记', '左区 · 标记'])
+  assert.deepEqual(markers.map((m) => m.trackName).sort(), ['右区 · 标记', '左区 · 标记'])
+  assert.notEqual(markers[0].clipId, markers[1].clipId)
+  assert.notEqual(markers[0].trackId, markers[1].trackId)
+
+  // 左区卸载后，右区子片段的引用 ID 仍保持不变（不因左侧缺席被重新编号）
+  const onlyRight = live.liveTracks([
+    { id: 'c-obs', parent: null, name: '观测', type: 'sequence', from: 4, duration: 16 },
+    { id: 'c-right', parent: 'c-obs', name: '右区', type: 'sequence', from: 6, duration: 12 },
+    { id: 'c-m-right', parent: 'c-right', name: '标记', type: 'sequence', from: 8, duration: 10 },
+  ], 12)
+  const rightMarkerBefore = markers.find((m) => m.clipName === '右区 · 标记')
+  const rightMarkerAlone = onlyRight.flatMap((t) => t.clips).find((c) => c.name === '标记')
+  assert.equal(rightMarkerAlone.id, rightMarkerBefore.clipId)
+
+  // 非重叠的同名不同父级子片段不加父名前缀
+  const sequential = live.liveTracks([
+    { id: 's-left', parent: null, name: '左区', type: 'sequence', from: 0, duration: 10 },
+    { id: 's-right', parent: null, name: '右区', type: 'sequence', from: 10, duration: 10 },
+    { id: 's-m1', parent: 's-left', name: '标记', type: 'sequence', from: 0, duration: 10 },
+    { id: 's-m2', parent: 's-right', name: '标记', type: 'sequence', from: 10, duration: 10 },
+  ], 10)
+  const seqMarkers = sequential.find((t) => t.name === '场景层 2').clips
+  assert.deepEqual(seqMarkers.map((c) => c.name), ['标记', '标记'])
+  assert.notEqual(seqMarkers[0].id, seqMarkers[1].id)
+})
+
+test('父子同名与同名同时间父级下的子片段保持独立且稳定的引用身份', () => {
+  // 父子孙三级完全同名同时间，子先挂或父先挂结果一致
+  const nestedSameName = (prefix, childFirst) => {
+    const rows = [
+      { id: `${prefix}p`, parent: null, name: '主标题', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}c`, parent: `${prefix}p`, name: '主标题', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}g`, parent: `${prefix}c`, name: '主标题', type: 'sequence', from: 0, duration: 60 },
+    ]
+    return live.liveTracks(childFirst ? [...rows].reverse() : rows, 30)
+  }
+  const forward = nestedSameName('old-', false)
+  const backward = nestedSameName('new-', true)
+  assert.deepEqual(backward, forward)
+  assert.deepEqual(forward.map((t) => t.name), ['场景层 1', '场景层 2', '场景层 3'])
+  assert.equal(new Set(forward.map((t) => t.id)).size, 3)
+  assert.equal(new Set(forward.map((t) => t.clips[0].id)).size, 3)
+
+  // 两条同名同时间父级各自包含同名子片段，即使子级先于父级出现在序列列表里，父级序号也不错位
+  const twinParents = (prefix, childrenFirst) => {
+    const parents = [
+      { id: `${prefix}p0`, parent: null, name: '卡片', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}p1`, parent: null, name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    ]
+    const children = [
+      { id: `${prefix}c1`, parent: `${prefix}p1`, name: '标记', type: 'sequence', from: 10, duration: 20 },
+      { id: `${prefix}c0`, parent: `${prefix}p0`, name: '标记', type: 'sequence', from: 10, duration: 20 },
+    ]
+    return live.liveTracks(childrenFirst ? [...children, ...parents] : [...parents, ...children.reverse()], 30)
+  }
+  const twinA = twinParents('a-', false)
+  const twinB = twinParents('b-', true)
+  assert.deepEqual(twinB, twinA)
+  const childTracks = twinA.filter((t) => t.id.startsWith('live:场景层 2:'))
+  assert.equal(childTracks.length, 2)
+  assert.notEqual(childTracks[0].clips[0].id, childTracks[1].clips[0].id)
+})
+
+test('liveTracks 防护负起点裁剪、合成时长上限、异常循环父链与深层嵌套 ID 长度', () => {
+  const clipped = live.liveTracks([
+    { id: 'neg-partial', parent: null, name: '前裁', type: 'sequence', from: -10, duration: 40 },
+    { id: 'neg-out', parent: null, name: '全负', type: 'sequence', from: -50, duration: 30 },
+    { id: 'tail', parent: null, name: '尾裁', type: 'sequence', from: 80, duration: 40 },
+    { id: 'after', parent: null, name: '超尾', type: 'sequence', from: 100, duration: 20 },
+  ], 10, [], 100)
+  const clips = clipped.flatMap((t) => t.clips)
+  assert.deepEqual(clips.map((c) => [c.name, c.start, c.duration]), [['前裁', 0, 3], ['尾裁', 8, 2]])
+
+  // 循环 parent 不死循环，且产出合法轨道
+  const cyclic = live.liveTracks([
+    { id: 'a', parent: 'b', name: 'A', type: 'sequence', from: 0, duration: 30 },
+    { id: 'b', parent: 'a', name: 'B', type: 'sequence', from: 0, duration: 30 },
+  ], 30)
+  assert.equal(cyclic.length, 2)
+
+  // 极深嵌套 + 长名称 + 控制字符：ID 长度受控且无控制字符，重挂保持一致
+  const makeDeep = (prefix) => {
+    const rows = []
+    for (let i = 0; i < 12; i++) {
+      rows.push({
+        id: `${prefix}${i}`,
+        parent: i === 0 ? null : `${prefix}${i - 1}`,
+        name: `深层嵌套场景名称_${i}_${'长'.repeat(20)}\n\t`,
+        type: 'sequence',
+        from: 0,
+        duration: 60,
+      })
+    }
+    return live.liveTracks(rows, 30)
+  }
+  const deep1 = makeDeep('x-')
+  const deep2 = makeDeep('y-')
+  assert.deepEqual(deep2, deep1)
+  const deepest = deep1.at(-1).clips[0]
+  assert.ok(deepest.id.length <= 240, `clipId too long: ${deepest.id.length}`)
+  assert.doesNotMatch(deepest.id, /\p{Cc}/u)
+  assert.doesNotMatch(deepest.name, /\p{Cc}/u)
+})
+
+test('直接父同名时向上取最短可区分可见祖先路径，保留简单情况、无冲突名称与稳定 ID', () => {
+  const build = (prefix, reverse = false) => {
+    const rows = [
+      { id: `${prefix}root`, parent: null, name: '总览', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}left`, parent: `${prefix}root`, name: '左区', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}right`, parent: `${prefix}root`, name: '右区', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}bottom`, parent: `${prefix}root`, name: '底部', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}c-left`, parent: `${prefix}left`, name: '卡片', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}c-right`, parent: `${prefix}right`, name: '卡片', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}c-bottom`, parent: `${prefix}bottom`, name: '弹窗', type: 'sequence', from: 0, duration: 60 },
+      { id: `${prefix}t-left`, parent: `${prefix}c-left`, name: '标签', type: 'sequence', from: 10, duration: 20 },
+      { id: `${prefix}t-right`, parent: `${prefix}c-right`, name: '标签', type: 'sequence', from: 15, duration: 20 },
+      { id: `${prefix}t-bottom`, parent: `${prefix}c-bottom`, name: '标签', type: 'sequence', from: 10, duration: 20 },
+      // 同层不同名片段不受影响
+      { id: `${prefix}other`, parent: `${prefix}c-left`, name: '说明', type: 'sequence', from: 10, duration: 20 },
+    ]
+    return live.liveTracks(reverse ? [...rows].reverse() : rows, 30)
+  }
+  const first = build('a-')
+  const reversed = build('b-', true)
+  assert.deepEqual(reversed, first)
+
+  const tags = first.flatMap((t) =>
+    t.clips.filter((c) => c.name.includes('标签')).map((c) => ({ trackName: t.name, clipId: c.id, clipName: c.name })),
+  )
+  assert.deepEqual(tags.map((x) => x.clipName).sort(), ['右区 · 卡片 · 标签', '左区 · 卡片 · 标签', '弹窗 · 标签'])
+  assert.deepEqual(tags.map((x) => x.trackName).sort(), ['右区 · 卡片 · 标签', '左区 · 卡片 · 标签', '弹窗 · 标签'])
+  assert.equal(new Set(tags.map((x) => x.clipId)).size, 3)
+
+  // 更深公共中间层（3 级同父链）仍停在最短可区分祖先，不带更上层公共根
+  const deepShared = live.liveTracks([
+    { id: 'd-root', parent: null, name: '总览', type: 'sequence', from: 0, duration: 60 },
+    { id: 'd-l', parent: 'd-root', name: '左区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'd-r', parent: 'd-root', name: '右区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'd-l-box', parent: 'd-l', name: '容器', type: 'sequence', from: 0, duration: 60 },
+    { id: 'd-r-box', parent: 'd-r', name: '容器', type: 'sequence', from: 0, duration: 60 },
+    { id: 'd-l-card', parent: 'd-l-box', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'd-r-card', parent: 'd-r-box', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'd-l-tag', parent: 'd-l-card', name: '标签', type: 'sequence', from: 0, duration: 60 },
+    { id: 'd-r-tag', parent: 'd-r-card', name: '标签', type: 'sequence', from: 0, duration: 60 },
+  ], 30)
+  const deepTags = deepShared.flatMap((t) => t.clips.filter((c) => c.name.includes('标签')).map((c) => c.name)).sort()
+  assert.deepEqual(deepTags, ['右区 · 容器 · 卡片 · 标签', '左区 · 容器 · 卡片 · 标签'])
+
+  // 空白名中间祖先被跳过，不产生空段
+  const blankMid = live.liveTracks([
+    { id: 'b-l', parent: null, name: '左区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'b-r', parent: null, name: '右区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'b-ml', parent: 'b-l', name: '   ', type: 'sequence', from: 0, duration: 60 },
+    { id: 'b-mr', parent: 'b-r', name: '\t', type: 'sequence', from: 0, duration: 60 },
+    { id: 'b-tl', parent: 'b-ml', name: '标签', type: 'sequence', from: 0, duration: 60 },
+    { id: 'b-tr', parent: 'b-mr', name: '标签', type: 'sequence', from: 0, duration: 60 },
+  ], 30)
+  const blankMidTags = blankMid.flatMap((t) => t.clips.filter((c) => c.name.includes('标签')).map((c) => c.name)).sort()
+  assert.deepEqual(blankMidTags, ['右区 · 标签', '左区 · 标签'])
+
+  // 同层无冲突片段保持原名
+  const plain = first.flatMap((t) => t.clips).find((c) => c.name === '说明')
+  assert.ok(plain)
+
+  // 只剩右区分支时，名称回退为「标签」，且引用 ID 保持稳定
+  const onlyRight = live.liveTracks([
+    { id: 'c-root', parent: null, name: '总览', type: 'sequence', from: 0, duration: 60 },
+    { id: 'c-right', parent: 'c-root', name: '右区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'c-card', parent: 'c-right', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'c-tag', parent: 'c-card', name: '标签', type: 'sequence', from: 15, duration: 20 },
+  ], 30)
+  const rightBefore = tags.find((x) => x.clipName === '右区 · 卡片 · 标签')
+  const rightAlone = onlyRight.flatMap((t) => t.clips).find((c) => c.name === '标签')
+  assert.equal(rightAlone.id, rightBefore.clipId)
+
+  // 不重叠的同父名不同祖父子片段不加祖先前缀
+  const nonOverlapping = live.liveTracks([
+    { id: 'n-l', parent: null, name: '左区', type: 'sequence', from: 0, duration: 20 },
+    { id: 'n-r', parent: null, name: '右区', type: 'sequence', from: 20, duration: 20 },
+    { id: 'n-cl', parent: 'n-l', name: '卡片', type: 'sequence', from: 0, duration: 20 },
+    { id: 'n-cr', parent: 'n-r', name: '卡片', type: 'sequence', from: 20, duration: 20 },
+    { id: 'n-tl', parent: 'n-cl', name: '标签', type: 'sequence', from: 0, duration: 20 },
+    { id: 'n-tr', parent: 'n-cr', name: '标签', type: 'sequence', from: 20, duration: 20 },
+  ], 10)
+  const seqTags = nonOverlapping.find((t) => t.name === '场景层 3').clips
+  assert.deepEqual(seqTags.map((c) => c.name), ['标签', '标签'])
+  assert.notEqual(seqTags[0].id, seqTags[1].id)
+})
+
+test('完全同名同帧且祖先也相同时不假造上下文，有异支兄弟时仍停在最短区分层', () => {
+  // 纯完全同名同帧同祖先：不加祖先前缀，也不假造序号后缀
+  const identical = live.liveTracks([
+    { id: 'r', parent: null, name: '总览', type: 'sequence', from: 0, duration: 60 },
+    { id: 'l0', parent: 'r', name: '左区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'l1', parent: 'r', name: '左区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'c0', parent: 'l0', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'c1', parent: 'l1', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 't0', parent: 'c0', name: '标签', type: 'sequence', from: 10, duration: 20 },
+    { id: 't1', parent: 'c1', name: '标签', type: 'sequence', from: 10, duration: 20 },
+  ], 30)
+  const sameTags = identical.flatMap((t) => t.clips.filter((c) => c.name.includes('标签')))
+  assert.deepEqual(sameTags.map((c) => c.name), ['标签', '标签'])
+  assert.notEqual(sameTags[0].id, sameTags[1].id)
+
+  // 同一父节点实例下的两个同名同帧子片段同样不假造上下文
+  const sameParentNode = live.liveTracks([
+    { id: 'sp-root', parent: null, name: '左区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'sp-card', parent: 'sp-root', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'sp-t0', parent: 'sp-card', name: '标签', type: 'sequence', from: 10, duration: 20 },
+    { id: 'sp-t1', parent: 'sp-card', name: '标签', type: 'sequence', from: 10, duration: 20 },
+  ], 30)
+  const sameParentTags = sameParentNode.flatMap((t) => t.clips.filter((c) => c.name.includes('标签')))
+  assert.deepEqual(sameParentTags.map((c) => c.name), ['标签', '标签'])
+  assert.notEqual(sameParentTags[0].id, sameParentTags[1].id)
+
+  // 同祖先双胞胎 + 异支兄弟：双胞胎与异支按最短区分层区分（不含公共根「总览」），双胞胎之间不假造序号
+  const withDiffPeer = live.liveTracks([
+    { id: 'r', parent: null, name: '总览', type: 'sequence', from: 0, duration: 60 },
+    { id: 'l0', parent: 'r', name: '左区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'l1', parent: 'r', name: '左区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'rb', parent: 'r', name: '右区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'c0', parent: 'l0', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'c1', parent: 'l1', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'cr', parent: 'rb', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 't0', parent: 'c0', name: '标签', type: 'sequence', from: 10, duration: 20 },
+    { id: 't1', parent: 'c1', name: '标签', type: 'sequence', from: 10, duration: 20 },
+    { id: 'tr', parent: 'cr', name: '标签', type: 'sequence', from: 10, duration: 20 },
+  ], 30)
+  const mixedTags = withDiffPeer.flatMap((t) => t.clips.filter((c) => c.name.includes('标签')))
+  assert.deepEqual(mixedTags.map((c) => c.name).sort(), ['右区 · 卡片 · 标签', '左区 · 卡片 · 标签', '左区 · 卡片 · 标签'])
+  assert.equal(new Set(mixedTags.map((c) => c.id)).size, 3)
+})
+
+test('祖先路径超 80 UTF16 时优先保留区分关键层与片段名，仍过长则均分前缀且不切断代理对', () => {
+  // 1) 超长共享中间层导致完整路径超 80：优先保留区分关键层与片段名
+  const longMid = '公共中间容器卡片'.repeat(9) // 72 chars
+  const compactTracks = live.liveTracks([
+    { id: 'l', parent: null, name: '左区关键层', type: 'sequence', from: 0, duration: 60 },
+    { id: 'r', parent: null, name: '右区关键层', type: 'sequence', from: 0, duration: 60 },
+    { id: 'ml', parent: 'l', name: longMid, type: 'sequence', from: 0, duration: 60 },
+    { id: 'mr', parent: 'r', name: longMid, type: 'sequence', from: 0, duration: 60 },
+    { id: 'tl', parent: 'ml', name: '目标标签', type: 'sequence', from: 0, duration: 60 },
+    { id: 'tr', parent: 'mr', name: '目标标签', type: 'sequence', from: 0, duration: 60 },
+  ], 30)
+  const compactNames = compactTracks.flatMap((t) => t.clips.filter((c) => c.name.includes('目标标签')).map((c) => c.name)).sort()
+  assert.deepEqual(compactNames, ['右区关键层 · 目标标签', '左区关键层 · 目标标签'])
+
+  // 2) 多维区分（2x2 网格）+ 超长公共内层：保留全部区分关键层与片段名
+  const gridRows = []
+  for (const side of ['左区', '右区']) {
+    gridRows.push({ id: side, parent: null, name: side, type: 'sequence', from: 0, duration: 60 })
+    for (const card of ['卡片A', '卡片B']) {
+      const cardId = `${side}-${card}`
+      const midId = `${cardId}-mid`
+      gridRows.push({ id: cardId, parent: side, name: card, type: 'sequence', from: 0, duration: 60 })
+      gridRows.push({ id: midId, parent: cardId, name: longMid, type: 'sequence', from: 0, duration: 60 })
+      gridRows.push({ id: `${midId}-tag`, parent: midId, name: '标签', type: 'sequence', from: 0, duration: 60 })
+    }
+  }
+  const gridNames = live.liveTracks(gridRows, 30)
+    .flatMap((t) => t.clips.filter((c) => c.name.includes('标签')).map((c) => c.name))
+    .sort()
+  assert.deepEqual(gridNames, ['右区 · 卡片A · 标签', '右区 · 卡片B · 标签', '左区 · 卡片A · 标签', '左区 · 卡片B · 标签'])
+
+  // 3) 关键层与片段名各自都很长（总长超 80）：均分前缀且严格 <= 80
+  const longLeft = `左区_${'甲'.repeat(55)}`
+  const longRight = `右区_${'甲'.repeat(55)}`
+  const longTag = `标签_${'乙'.repeat(55)}`
+  const splitTracks = live.liveTracks([
+    { id: 'l', parent: null, name: longLeft, type: 'sequence', from: 0, duration: 60 },
+    { id: 'r', parent: null, name: longRight, type: 'sequence', from: 0, duration: 60 },
+    { id: 'ml', parent: 'l', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'mr', parent: 'r', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'tl', parent: 'ml', name: longTag, type: 'sequence', from: 0, duration: 60 },
+    { id: 'tr', parent: 'mr', name: longTag, type: 'sequence', from: 0, duration: 60 },
+  ], 30)
+  const splitNames = splitTracks.flatMap((t) => t.clips.filter((c) => c.name.includes(' · 标签_')).map((c) => c.name)).sort()
+  assert.equal(splitNames.length, 2)
+  for (const name of splitNames) {
+    assert.equal(name.length, 80)
+    const [head, tail] = name.split(' · ')
+    assert.equal(head.length, 39)
+    assert.equal(tail.length, 38)
+    assert.ok(tail.startsWith('标签_'))
+  }
+  assert.ok(splitNames[0].startsWith('右区_'))
+  assert.ok(splitNames[1].startsWith('左区_'))
+
+  // 4) 短关键层 + 超长片段名：短段全额保留，剩余预算全部分配给长段
+  const asymTracks = live.liveTracks([
+    { id: 'l', parent: null, name: '左区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'r', parent: null, name: '右区', type: 'sequence', from: 0, duration: 60 },
+    { id: 'tl', parent: 'l', name: '标'.repeat(80), type: 'sequence', from: 0, duration: 60 },
+    { id: 'tr', parent: 'r', name: '标'.repeat(80), type: 'sequence', from: 0, duration: 60 },
+  ], 30)
+  const asymNames = asymTracks.flatMap((t) => t.clips.filter((c) => c.name.includes(' · ')).map((c) => c.name)).sort()
+  assert.deepEqual(asymNames, [`右区 · ${'标'.repeat(75)}`, `左区 · ${'标'.repeat(75)}`])
+
+  // 5) UTF-16 代理对（emoji 与扩展汉字）落在截断边界时不切断代理对
+  const emojiTracks = live.liveTracks([
+    { id: 'l', parent: null, name: '😀'.repeat(30), type: 'sequence', from: 0, duration: 60 },
+    { id: 'r', parent: null, name: `a${'𠮷'.repeat(30)}`, type: 'sequence', from: 0, duration: 60 },
+    { id: 'ml', parent: 'l', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'mr', parent: 'r', name: '卡片', type: 'sequence', from: 0, duration: 60 },
+    { id: 'tl', parent: 'ml', name: `b${'🚀'.repeat(30)}`, type: 'sequence', from: 0, duration: 60 },
+    { id: 'tr', parent: 'mr', name: `b${'🚀'.repeat(30)}`, type: 'sequence', from: 0, duration: 60 },
+  ], 30)
+  const emojiCards = emojiTracks.flatMap((t) => t.clips.filter((c) => c.name.includes(' · 卡片')).map((c) => ({ trackName: t.name, clipName: c.name })))
+  const emojiTags = emojiTracks.flatMap((t) => t.clips.filter((c) => c.name.includes(' · b🚀')).map((c) => ({ trackName: t.name, clipName: c.name })))
+  assert.equal(emojiCards.length, 2)
+  assert.equal(emojiTags.length, 2)
+  for (const { trackName, clipName } of [...emojiCards, ...emojiTags]) {
+    assert.ok(clipName.length <= 80, `clipName exceeded 80: ${clipName.length}`)
+    assert.ok(trackName.length <= 60, `trackName exceeded 60: ${trackName.length}`)
+    assert.equal(clipName.isWellFormed(), true, `lone surrogate in clipName: ${clipName}`)
+    assert.equal(trackName.isWellFormed(), true, `lone surrogate in trackName: ${trackName}`)
+    const [head, tail] = clipName.split(' · ')
+    assert.ok(head.length > 0 && tail.length > 0)
+  }
+  assert.notEqual(emojiCards[0].clipName, emojiCards[1].clipName)
+  assert.notEqual(emojiTags[0].clipName, emojiTags[1].clipName)
+})

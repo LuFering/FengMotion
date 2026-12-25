@@ -61,6 +61,15 @@ class CreationSessionBridgeTest {
         verify(replies).send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-request"));
     }
 
+    @Test void storesDiagnosticsOnlyOnTheSpecificReply() {
+        var diagnostics = new com.fasterxml.jackson.databind.ObjectMapper().createArrayNode();
+        bridge.updateReplyDiagnostics("empty", diagnostics);
+        diagnostics.addObject().put("kind", "selection").put("detail", "OpenCode · x/a · high");
+        bridge.updateReplyDiagnostics(null, diagnostics);
+        bridge.updateReplyDiagnostics("reply", diagnostics);
+        verify(messages, only()).updateDiagnostics("reply", diagnostics);
+    }
+
     @Test void savingReplyWithConclusionWritesItOnTheSameMessage() throws Exception {
         var render = new com.fasterxml.jackson.databind.ObjectMapper()
                 .readTree("{\"state\":\"rendered\",\"version\":4,\"artifactPath\":\"renders/v4.mp4\"}");
@@ -96,6 +105,21 @@ class CreationSessionBridgeTest {
         String okId = bridge.saveReplyReturningId("session", "message", "req2", "完整回复", null, null, null, null);
         assertEquals("reply-ok", okId);
         verify(replies).send(eq("session"), any(CreateChatMessageRequest.class), eq("idem-reply-req-req2"));
+    }
+
+    @Test void engineSwitchCarriesOnlyMissedVisibleTurnsAndNeverTheCurrentPrompt() {
+        var now = Instant.now();
+        var current = new ChatMessage("current", "s", 5, "user", "本次", null, null, null, null, now);
+        when(messages.findById("current")).thenReturn(Optional.of(current));
+        when(messages.findAfterSeq("s", 0, 16)).thenReturn(java.util.List.of(
+                new ChatMessage("a", "s", 1, "user", "已见", null, null, null, null, now.minusSeconds(2)),
+                new ChatMessage("b", "s", 2, "assistant", "自己回复", null, null, null, null, now),
+                new ChatMessage("c", "s", 3, "user", "变更", null, null, null, null, now),
+                new ChatMessage("d", "s", 4, "assistant", "采纳", null, null, null, null, now), current));
+        var text = bridge.switchContext("s", "current", now.minusSeconds(1));
+        assertTrue(text.contains("变更") && text.contains("采纳"));
+        assertFalse(text.contains("已见") || text.contains("自己回复") || text.contains("本次"));
+        assertEquals("", bridge.switchContext("other", "current", null));
     }
 
     private void seed(String project, String messageSession, String role) {

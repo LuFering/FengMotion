@@ -9,8 +9,12 @@ import type { PendingAsset, DeliverableAsset } from '../hooks/usePendingAssets'
  *   - 参考片段：没有文件，但带视频、时间范围与想借鉴的内容；
  *   - 特效：没有文件，但带技法 ID 与版本。
  */
-export function toDeliverable(r: Resolved): DeliverableAsset {
+export type RefDeliverable = DeliverableAsset & { refAvoid?: string }
+
+export function toDeliverable(r: Resolved): RefDeliverable {
   if (r.kind === 'ref' && r.ref) {
+    /* 「不要借鉴」的内容（选段时填写）随条目带过去；条目卡上没有这个字段时容忍缺省。 */
+    const refAvoid = (r as { refAvoid?: string }).refAvoid ?? (r.ref as { avoid?: string }).avoid
     return {
       assetId: r.assetId,
       name: r.ref.title,
@@ -22,6 +26,7 @@ export function toDeliverable(r: Resolved): DeliverableAsset {
       refStart: r.ref.start,
       refEnd: r.ref.end,
       refWants: r.ref.brief,
+      ...(refAvoid ? { refAvoid } : {}),
     }
   }
   if (r.kind === 'fx' && r.fx) {

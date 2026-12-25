@@ -1,25 +1,31 @@
+import type { ChatMessage } from '@/features/chat/hooks/useChat'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
-import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Button } from '@/shared/ui/button'
 import { ChatSkeleton } from '@/features/chat/components/ChatSkeleton'
 import { useConsoleRecords } from '@/features/workbench/hooks/rightpanel/useConsoleRecords'
-import { recordTime } from '@/features/workbench/components/console/consoleRecords'
+import { recordDuration, recordTime, type RecordItem } from '@/features/workbench/components/console/consoleRecords'
 import '@/features/workbench/components/console/console.css'
 
 /**
- * 控制台「记录」页签：合并原「执行记录」与「修改审阅」。
- * 每条是一次创作任务或出片任务（后端真实列表），出了版本的挂上该版本的审阅状态；
- * 有版本的可以让监视器直接播放那一版。
+ * 控制台「记录」页签：每次创作任务或出片任务一行（后端真实列表），只陈述任务事实 ——
+ * 状态、耗时、产出的版本、失败原因。失败且留有用户原话的任务可把原话放回输入框重新编辑；
+ * 出了版本的从这里跳到「版本」页签，播放、下载、恢复都在那里。
  */
-export function RecordPanel({ projectId, visuals, onView }: {
+export function RecordPanel({ projectId, messages, activeSessionId = null, onRevealRound, onRetry, onOpenVersions, onNotice }: {
   projectId: string
-  visuals: StageVisual[]
-  onView: (visual: StageVisual) => void
+  messages: readonly ChatMessage[]
+  activeSessionId?: string | null
+  onRevealRound?: (roundId: string, sessionId?: string | null) => void
+  /** 把这条任务的用户原话原样重新提交 */
+  onRetry?: (item: RecordItem) => void
+  /** 跳到「版本」页签并定位到这一版 */
+  onOpenVersions?: (version: number) => void
+  onNotice?: (message: string) => void
 }) {
-  const { items, loaded, error, retry } = useConsoleRecords(projectId)
-  const playable = new Map(visuals.filter((v) => v.origin === 'scene' && v.file).map((v) => [v.revision, v]))
+  const { items, loaded, error, retry, cancelRecord, stoppingIds } = useConsoleRecords(projectId, messages, activeSessionId, onNotice)
   return (
     <div className="fw-scroll wb-rec" role="tabpanel" aria-label="记录">
       {error ? <NoticeBanner className="wb-rec-error" tone="error" title="执行记录读取失败" body={error}
@@ -27,28 +33,57 @@ export function RecordPanel({ projectId, visuals, onView }: {
       {!loaded && !error ? (
         <ChatSkeleton rows={3} />
       ) : items.length === 0 ? (
-        error ? null : <EmptyState icon="history" title="还没有执行记录" body="开始制作后，可在这里查看任务进度和对应的成片。" />
+        error ? null : <EmptyState icon="history" title="还没有执行记录" body="开始制作后，可在这里查看每次任务的结果和对应的成片版本。" />
       ) : (
         <ol className="wb-rec-list">
           {items.map((it) => {
-            const visual = it.version !== null ? playable.get(it.version) : undefined
+            const canReveal = Boolean(it.userMessageId && onRevealRound)
+            const running = it.status.s === 'running'
+            const stopping = Boolean(stoppingIds[it.id])
+            const retryable = it.status.s === 'failed' || it.rawState === 'cancelled'
+            const canRetry = retryable && it.kind === 'creation' && Boolean(it.prompt) && Boolean(onRetry)
+            const duration = recordDuration(it.durationMs)
+            const failureText = it.failure?.text ?? it.detail
+            const failureTitle = it.failure?.raw && it.failure.raw !== failureText ? it.failure.raw : undefined
             return (
-              <li key={it.id} className="wb-rec-item">
+              <li key={it.id} className="wb-rec-item" data-tone={it.status.s}>
                 <div className="wb-rec-meta">
                   <span className="wb-rec-status">
                     <span className="fm-dot" data-s={it.status.s} aria-hidden="true" />
-                    {it.status.label}{it.version !== null ? ` v${it.version}` : ''}
+                    {it.status.label}
                   </span>
-                  <time dateTime={it.at}>{recordTime(it.at)}</time>
+                  {it.version !== null && <span className="wb-rec-version">v{it.version}</span>}
+                  <span className="wb-rec-facts">
+                    {duration && <span>耗时 {duration}</span>}
+                    <time dateTime={it.at}>{recordTime(it.at)}</time>
+                  </span>
                 </div>
-                <p className="wb-rec-title" title={it.title}>{it.kind === 'render' ? '渲染成片' : it.title}</p>
-                {it.detail && <p className="wb-rec-detail">{it.detail}</p>}
-                {(it.review || visual) && (
+                <HintTooltip enabled={it.title.length > 22} label={it.title} side="left">
+                  <p className="wb-rec-title">{it.kind === 'render' ? '渲染成片' : it.title}</p>
+                </HintTooltip>
+                {failureText && <p className="wb-rec-detail" title={failureTitle}>{failureText}</p>}
+                {(running || canReveal || canRetry || (it.version !== null && onOpenVersions)) && (
                   <div className="wb-rec-actions">
-                    {it.review && <span>{it.review}</span>}
-                    {visual && <Button size="xs" variant="ghost" className="wb-rec-play" onClick={() => onView(visual)}>
-                      <UiIcon icon={SemIcons.play} size="xs" />查看 v{it.version}
-                    </Button>}
+                    {running && (
+                      <Button size="xs" variant="ghost" className="wb-rec-stop" disabled={stopping} onClick={() => void cancelRecord(it)}>
+                        <UiIcon icon={SemIcons.stop} size="xs" />{stopping ? '停止中…' : '停止'}
+                      </Button>
+                    )}
+                    {canReveal && (
+                      <Button size="xs" variant="ghost" className="wb-rec-jump" onClick={() => onRevealRound!(it.userMessageId!, it.sessionId)}>
+                        <UiIcon icon={SemIcons.chat} size="xs" />回原对话
+                      </Button>
+                    )}
+                    {canRetry && (
+                      <Button size="xs" variant="ghost" className="wb-rec-retry" onClick={() => onRetry!(it)}>
+                        <UiIcon icon={SemIcons.edit} size="xs" />重新编辑
+                      </Button>
+                    )}
+                    {it.version !== null && onOpenVersions && (
+                      <Button size="xs" variant="ghost" className="wb-rec-open-versions" onClick={() => onOpenVersions(it.version!)}>
+                        查看版本 v{it.version}<UiIcon icon={SemIcons.chevronRight} size="xs" />
+                      </Button>
+                    )}
                   </div>
                 )}
               </li>

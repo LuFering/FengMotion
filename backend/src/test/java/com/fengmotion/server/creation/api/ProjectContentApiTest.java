@@ -57,7 +57,7 @@ class ProjectContentApiTest {
         versions.commitWithSnapshot(id, 0, film, null, "", "", "video.mp4", "task", null);
     }
 
-    @Test void currentTimelineScenesAndPathManifestCoexistWithoutFabricatingReviewApproval() throws Exception {
+    @Test void currentTimelineAndPathManifestCoexistWithoutFabricatingReviewApproval() throws Exception {
         String id = project();
         rendered(id);
         String body = mvc.perform(get("/api/projects/{id}/timeline", id)).andExpect(status().isOk())
@@ -70,12 +70,6 @@ class ProjectContentApiTest {
         assertTrue(clips.get(1).path("sceneId").isNull());
         mvc.perform(get("/api/projects/{id}/timeline", id).param("path", "video.mp4"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.schemaVersion").value(2));
-        mvc.perform(get("/api/projects/{id}/scenes", id)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[1].id").value("outro"))
-                .andExpect(jsonPath("$[1].startMs").value(1000)).andExpect(jsonPath("$[1].status").value("idle"))
-                .andExpect(jsonPath("$[1].timingKnown").value(true));
-        mvc.perform(get("/api/projects/{id}/scenes/outro", id)).andExpect(status().isOk()).andExpect(jsonPath("$.index").value(2));
-        mvc.perform(get("/api/projects/{id}/scenes/missing", id)).andExpect(status().isNotFound());
     }
 
     @Test void missingAndChangedVideoDoNotProduceInventedCurrentContent() throws Exception {
@@ -86,26 +80,21 @@ class ProjectContentApiTest {
                 .andExpect(jsonPath("$.error.code").value("timeline_missing"));
         VideoTimeline.write(json, root.resolve("video.mp4"), "video.mp4", VideoTimeline.composition(json, 60, 30, "Main", "composition"), 60, 30, "source-one", false);
         Files.writeString(root.resolve("video.mp4"), "replaced");
-        mvc.perform(get("/api/projects/{id}/scenes", id)).andExpect(status().isUnprocessableEntity())
+        mvc.perform(get("/api/projects/{id}/timeline", id)).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.error.code").value("timeline_video_changed"));
     }
 
-    @Test void anEmptyProjectIsEmptyAndAnotherProjectsScenesCannotBeSelected() throws Exception {
+    @Test void anEmptyProjectHasEmptyTimelineAndUnknownProjectIsNotFound() throws Exception {
         String id = project();
         mvc.perform(get("/api/projects/{id}/timeline", id)).andExpect(status().isOk()).andExpect(jsonPath("$.durationMs").value(0));
-        mvc.perform(get("/api/projects/{id}/scenes", id)).andExpect(status().isOk()).andExpect(content().json("[]"));
-        mvc.perform(get("/api/projects/{id}/scenes/intro", id)).andExpect(status().isNotFound());
-        mvc.perform(get("/api/projects/unknown/scenes")).andExpect(status().isNotFound());
-        rendered(id);
-        String other = project();
-        mvc.perform(get("/api/projects/{id}/scenes/intro", other)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/projects/unknown/timeline")).andExpect(status().isNotFound());
     }
 
     @Test void corruptCurrentVersionDoesNotAppearAsAnEmptyProject() throws Exception {
         String id = project();
         rendered(id);
         jdbc.update("UPDATE project_scenes SET film_json='broken-json' WHERE project_id=?", id);
-        mvc.perform(get("/api/projects/{id}/scenes", id)).andExpect(status().isUnprocessableEntity())
+        mvc.perform(get("/api/projects/{id}/timeline", id)).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.error.code").value("project_content_unavailable"));
         for (String endpoint : java.util.List.of("scene", "source/state")) {
             mvc.perform(get("/api/projects/{id}/" + endpoint, id)).andExpect(status().isUnprocessableEntity())

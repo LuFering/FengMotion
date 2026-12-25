@@ -32,6 +32,7 @@
   background: var(--surf);
   font: 400 13px/1.55 var(--font-sans);
   font-variant-numeric: tabular-nums;
+  --pj-column: 920px;
   --pj-card: color-mix(in srgb, var(--surf) 88%, var(--hole));
   --pj-card-border: var(--line);
   --pj-card-shadow: var(--fm-shadow-card);
@@ -79,82 +80,350 @@ html[data-theme='tactile'] .pj-page {
   --pj-bar-high: var(--line2);
 }
 
-/* ── 主题原生光学氛围背景（零外来花色，随深/浅/纸自然融合） ─── */
-.pj-ambient {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 540px;
+/* 光线穿过整个汇总页。卡片只让少量环境光透过，文字与图表保持原色。 */
+.pj-page[data-mode='chronicle'] {
+  container-type: size;
+  --pj-glass: color-mix(in srgb, var(--pj-card) 78%, transparent);
+  --pj-edge: color-mix(in srgb, var(--fm-caption-ink) 72%, transparent);
+}
+
+html[data-theme='dark'] .pj-page[data-mode='chronicle'] {
+  --pj-glass: color-mix(in srgb, var(--pj-card) 84%, transparent);
+  --pj-edge: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+.pj-ambient-sticky {
+  position: sticky;
+  top: 0;
+  height: 0;
   pointer-events: none;
-  overflow: hidden;
   z-index: 0;
 }
-.pj-ambient-wash {
+
+.pj-ambient {
+  position: relative;
+  height: 100cqh;
+  overflow: hidden;
+  --pj-angle: calc(124deg + 36deg * var(--pj-direction) - 20deg * var(--pj-night));
+  --pj-source: calc(52% + 36% * var(--pj-direction));
+  --pj-daylight: color-mix(in srgb, var(--warn) 35%, var(--fm-caption-ink));
+  --pj-amber: color-mix(in srgb, var(--warn) 66%, var(--bad));
+  --pj-blue: color-mix(in srgb, var(--brand-sky) 56%, var(--brand-deep));
+  --pj-sunset: color-mix(in srgb, var(--pj-amber) calc(100% * var(--pj-twilight)), var(--pj-daylight));
+  --pj-illuminant: color-mix(in srgb, var(--pj-blue) calc(100% * var(--pj-night)), var(--pj-sunset));
+  --pj-shade: color-mix(in srgb, var(--fg) 45%, var(--brand-deep));
+  --pj-shade-strength: 10%;
+  --pj-light-strength: 17%;
+  --pj-glint: var(--fm-caption-ink);
+  --pj-cast: color-mix(in srgb, var(--pj-shade) var(--pj-shade-strength), transparent);
+  --pj-brightness: calc(var(--pj-light-strength) + 8% * var(--pj-twilight) + 9% * var(--pj-night));
+  --pj-sun: color-mix(in srgb, var(--pj-illuminant) var(--pj-brightness), transparent);
+  background:
+    radial-gradient(ellipse 65% 75% at var(--pj-source) calc(26% * var(--pj-stretch)), var(--pj-sun), transparent),
+    linear-gradient(var(--pj-angle), var(--pj-cast), transparent 27%, var(--pj-cast) 31% 35%,
+      transparent 39% 57%, var(--pj-cast) 61% 64%, transparent 68%, var(--pj-cast) 91%),
+    linear-gradient(to bottom, var(--pj-sun), transparent 75%), var(--surf);
+}
+
+.pj-ambient[data-scene='leaves'] {
+  --pj-shade: color-mix(in srgb, var(--fg) 55%, var(--ok));
+}
+
+html[data-theme='dark'] .pj-ambient {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 38%;
+  --pj-light-strength: 14%;
+  --pj-glint: color-mix(in srgb, var(--pj-illuminant) 26%, transparent);
+}
+
+html[data-theme='tactile'] .pj-ambient {
+  --pj-light-strength: 14%;
+  --pj-shade-strength: 9%;
+  --pj-shade: var(--fg);
+}
+
+.pj-leaf-shadow {
+  position: absolute;
+  inset: -3%;
+  width: 106%;
+  height: 106%;
+  color: var(--pj-shade);
+  /* 晨昏的斜照拉长叶影；平移量限制在画布的 3% 出血内。 */
+  transform: translateX(calc(-2.3% * var(--pj-direction)))
+    skewX(calc(9deg * var(--pj-direction))) scaleY(calc(1 + 0.18 * var(--pj-stretch)));
+  opacity: 0.25;
+  filter: blur(clamp(2.5px, 0.36cqw, 5px));
+}
+
+.pj-ambient[data-scene='mist'] .pj-leaf-shadow {
+  opacity: calc(0.24 - 0.095 * var(--pj-fog));
+  filter: blur(calc(3px + 2px * var(--pj-fog)));
+  scale: -1 1;
+  /* 镜像后的左上角是问候语，保留边沿叶影，淡出文字下方的细节。 */
+  mask-image: radial-gradient(ellipse 26% 16% at 71% 13%, rgb(0 0 0 / 12%) 46%, black);
+}
+@container catalogue (max-width: 940px) {
+  .pj-ambient[data-scene='mist'] .pj-leaf-shadow {
+    mask-image: linear-gradient(to bottom, rgb(0 0 0 / 25%) 12%, black 34%);
+  }
+}
+html[data-theme='dark'] .pj-leaf-shadow { opacity: 0.68; }
+html[data-theme='tactile'] .pj-leaf-shadow { opacity: 0.19; filter: blur(3px); }
+
+.pj-ambient::after {
+  content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(
-    52% 56% at 82% 14%,
-    color-mix(in srgb, var(--acc) 10%, transparent),
-    transparent 74%
-  );
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='152' height='152'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.06;
 }
-html[data-theme='light'] .pj-ambient-wash {
-  background: radial-gradient(
-    56% 58% at 82% 14%,
-    color-mix(in srgb, var(--brand-blue) 7%, transparent),
-    color-mix(in srgb, var(--fg) 2.5%, transparent) 48%,
-    transparent 78%
-  );
+
+.pj-page[data-mode='chronicle'] :is(.pj-board, .pj-focus) {
+  background: var(--pj-glass);
+  box-shadow: inset 0 1px var(--pj-edge), var(--pj-card-shadow);
 }
-html[data-theme='tactile'] .pj-ambient-wash {
-  background: radial-gradient(
-    54% 52% at 82% 14%,
-    color-mix(in srgb, var(--acc) 18%, transparent),
-    transparent 72%
-  );
+
+/* 同一扇窗下的五幅光影，影子与光线延伸到卡片下方。 */
+.pj-ambient[data-scene='mist'] {
+  --pj-shade: color-mix(in srgb, var(--fg) 55%, var(--ok));
+  --pj-haze: color-mix(in srgb, var(--surf) 84%, var(--ok));
+  --pj-shade-strength: 6%;
 }
-.pj-ambient-dots {
+.pj-ambient[data-scene='mist'] .pj-cloudbank {
+  opacity: calc(0.18 + 0.7 * var(--pj-fog));
+  translate: 0 calc(-13% * (1 - var(--pj-fog)));
+}
+.pj-mist-ridges {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  background-image: radial-gradient(color-mix(in srgb, var(--fg) 22%, transparent) 0.75px, transparent 0.75px);
-  background-size: 20px 20px;
-  mask-image: radial-gradient(ellipse 64% 58% at 78% 18%, black 0%, transparent 78%);
-  -webkit-mask-image: radial-gradient(ellipse 64% 58% at 78% 18%, black 0%, transparent 78%);
+  background:
+    radial-gradient(ellipse 44% 24% at 102% 62%, var(--pj-shade) 22%, transparent 76%),
+    radial-gradient(ellipse 30% 26% at -5% 74%, var(--pj-shade) 37%, transparent 92%);
+  opacity: calc(0.26 - var(--pj-fog) * 0.13);
 }
-html[data-theme='dark'] .pj-ambient-dots {
-  opacity: 0.45;
+.pj-ambient[data-scene='snow'] {
+  --pj-daylight: color-mix(in srgb, var(--brand-sky) 48%, var(--dim));
+  --pj-light-strength: 26%;
+  --pj-shade: color-mix(in srgb, var(--brand-deep) 26%, var(--fg));
+  --pj-shade-strength: 14%;
 }
-.pj-ambient-svg {
+.pj-ambient[data-scene='snow'] .pj-leaf-shadow { filter: blur(2.5px); }
+.pj-ambient[data-scene='rain'] {
+  --pj-daylight: color-mix(in srgb, var(--brand-sky) 55%, var(--dim));
+  --pj-amber: color-mix(in srgb, var(--bad) 38%, var(--brand-sky));
+  --pj-light-strength: 22%;
+  --pj-shade-strength: 12%;
+  --pj-lamp: color-mix(in srgb, var(--warn) 82%, var(--fm-caption-ink));
+}
+.pj-ambient[data-scene='rain'] .pj-leaf-shadow { filter: blur(7px); }
+html[data-theme='dark'] .pj-ambient:is([data-scene='snow'], [data-scene='mist']) {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 28%;
+}
+html[data-theme='dark'] .pj-ambient[data-scene='mist'] .pj-leaf-shadow { opacity: 0.56; }
+.pj-precipitation {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  mask-image: linear-gradient(to right, black 3%, rgb(0 0 0 / 8%) 23% 77%, black 97%),
+    linear-gradient(black, transparent 24%);
+  color: color-mix(in srgb, var(--brand-deep) 36%, var(--fg));
 }
-.pj-ring-primary {
-  stroke: color-mix(in srgb, var(--fg) 11%, transparent);
-  stroke-width: 0.9;
+html[data-theme='dark'] .pj-precipitation { color: var(--fg); }
+.pj-ambient[data-scene='snow'] .pj-precipitation {
+  color: var(--fm-caption-ink);
+  filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--brand-deep) 28%, transparent));
 }
-.pj-ring-dashed {
-  stroke: color-mix(in srgb, var(--fg) 9%, transparent);
-  stroke-width: 0.8;
-  stroke-dasharray: 3 6;
+
+/* 庭前竹影：淡玉暖白窗光 + 纸窗格影 + 暮夜暖灯晕 */
+.pj-ambient[data-scene='bamboo'] {
+  --pj-daylight: color-mix(in srgb, var(--ok) 22%, var(--fm-caption-ink));
+  --pj-shade: color-mix(in srgb, var(--fg) 58%, var(--ok));
+  --pj-shade-strength: 9%;
+  --pj-light-strength: 18%;
+  --pj-lamp: color-mix(in srgb, var(--warn) 78%, var(--fm-caption-ink));
 }
-.pj-ring-soft {
-  stroke: color-mix(in srgb, var(--fg) 5.5%, transparent);
-  stroke-width: 0.75;
+.pj-ambient[data-scene='bamboo'] .pj-leaf-shadow { filter: blur(clamp(2px, 0.3cqw, 4px)); }
+.pj-ambient[data-scene='bamboo'] .pj-precipitation {
+  color: var(--pj-illuminant);
+  mask-image: linear-gradient(to right, black 5%, rgb(0 0 0 / 16%) 25% 75%, black 95%);
 }
-html[data-theme='tactile'] .pj-ring-primary {
-  stroke: color-mix(in srgb, var(--line2) 15%, transparent);
+.pj-lattice {
+  position: absolute;
+  inset: -6%;
+  opacity: calc(0.24 - 0.1 * var(--pj-night));
+  transform: translateX(calc(-2% * var(--pj-direction)))
+    skewX(calc(11deg * var(--pj-direction))) scaleY(calc(1 + 0.12 * var(--pj-stretch)));
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 18%,
+      color-mix(in srgb, var(--pj-shade) 18%, transparent) 18% 18.8%,
+      transparent 18.8% 36%
+    ),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 26%,
+      color-mix(in srgb, var(--pj-shade) 14%, transparent) 26% 26.7%,
+      transparent 26.7% 52%
+    );
+  mask-image: radial-gradient(ellipse 74% 68% at var(--pj-source) 34%, black 18%, transparent 82%);
+  filter: blur(2.5px);
 }
-html[data-theme='tactile'] .pj-ring-dashed {
-  stroke: color-mix(in srgb, var(--acc-fg, var(--acc-tx)) 22%, transparent);
+html[data-theme='dark'] .pj-ambient[data-scene='bamboo'] {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 34%;
+}
+html[data-theme='dark'] .pj-ambient[data-scene='bamboo'] .pj-lattice { opacity: 0.34; }
+
+/* 湖畔水光：岸柳垂影 + 墙面流动折射水波光斑 */
+.pj-ambient[data-scene='water'] {
+  --pj-daylight: color-mix(in srgb, var(--brand-sky) 36%, var(--fm-caption-ink));
+  --pj-shade: color-mix(in srgb, var(--brand-deep) 44%, var(--fg));
+  --pj-shade-strength: 9%;
+  --pj-light-strength: 20%;
+  --pj-caustic: color-mix(in srgb, var(--fm-caption-ink) 74%, var(--pj-illuminant));
+  --pj-caustic-soft: color-mix(in srgb, var(--pj-illuminant) 28%, transparent);
+}
+.pj-ambient[data-scene='water'] .pj-leaf-shadow {
+  opacity: 0.21;
+  filter: blur(clamp(3px, 0.42cqw, 5.5px));
+}
+.pj-ambient[data-scene='water'] .pj-precipitation {
+  filter: blur(clamp(1.6px, 0.22cqw, 3px));
+  mask-image: linear-gradient(to right, black 6%, rgb(0 0 0 / 12%) 26% 74%, black 94%);
+}
+html[data-theme='dark'] .pj-ambient[data-scene='water'] {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 32%;
+  --pj-caustic: color-mix(in srgb, var(--pj-illuminant) 62%, var(--fg));
+  --pj-caustic-soft: color-mix(in srgb, var(--pj-illuminant) 18%, transparent);
+}
+html[data-theme='dark'] .pj-ambient[data-scene='water'] .pj-leaf-shadow { opacity: 0.58; }
+
+/* 檐下樱雪：柔焦花枝影 + 缓慢翻飞落瓣，由暖春粉白过渡至夜樱清蓝 */
+.pj-ambient[data-scene='blossom'] {
+  --pj-daylight: color-mix(in srgb, var(--bad) 15%, var(--fm-caption-ink));
+  --pj-amber: color-mix(in srgb, var(--bad) 48%, var(--warn));
+  --pj-shade: color-mix(in srgb, var(--fg) 56%, var(--bad));
+  --pj-shade-strength: 9%;
+  --pj-light-strength: 19%;
+  --pj-petal: color-mix(in srgb, var(--bad) 44%, var(--fm-caption-ink));
+}
+.pj-ambient[data-scene='blossom'] .pj-leaf-shadow { filter: blur(clamp(2.5px, 0.36cqw, 5px)); }
+.pj-ambient[data-scene='blossom'] .pj-precipitation {
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--pj-shade) 24%, transparent));
+  mask-image: linear-gradient(to right, black 4%, rgb(0 0 0 / 12%) 24% 76%, black 96%);
+}
+html[data-theme='dark'] .pj-ambient[data-scene='blossom'] {
+  --pj-shade: var(--fm-canvas);
+  --pj-shade-strength: 34%;
+  --pj-petal: color-mix(in srgb, var(--bad) 26%, var(--fg));
+}
+html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
+  --pj-petal: color-mix(in srgb, var(--bad) 42%, var(--fm-caption-ink));
+}
+
+.pj-ambient[data-scene='moon'] {
+  --pj-moon-x: calc(70% + 10% * var(--pj-direction));
+  --pj-moon-y: calc(100px + 17px * var(--pj-stretch));
+  --pj-source: calc((52% + 36% * var(--pj-direction)) * (1 - var(--pj-moon)) + var(--pj-moon-x) * var(--pj-moon));
+  --pj-light-strength: 22%;
+  --pj-haze: color-mix(in srgb, var(--surf) 84%, var(--brand-sky));
+}
+.pj-full-moon {
+  position: absolute;
+  left: var(--pj-moon-x);
+  top: var(--pj-moon-y);
+  opacity: var(--pj-moon);
+  transform: translate(-50%, -50%);
+  width: clamp(36px, 4.2cqw, 58px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  --moon: color-mix(in srgb, var(--fm-caption-ink) 92%, var(--brand-sky));
+  --sea: color-mix(in srgb, var(--brand-deep) 12%, transparent);
+  background:
+    radial-gradient(ellipse 21% 23% at 36% 35%, var(--sea), transparent),
+    radial-gradient(ellipse 14% 22% at 22% 44%, var(--sea), transparent),
+    radial-gradient(circle at 64% 55%, var(--sea), transparent 19%),
+    radial-gradient(circle at 42% 39%, var(--fm-caption-ink), var(--moon) 63%, var(--brand-sky) 120%);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--moon) 54%, transparent),
+    0 0 95px 26px color-mix(in srgb, var(--moon) 23%, transparent);
+}
+
+.pj-cloudbank {
+  position: absolute;
+  inset: 0 -18%;
+  opacity: 0.68;
+  background:
+    radial-gradient(ellipse 33% 9% at 75% 16%, var(--pj-haze), transparent),
+    radial-gradient(ellipse 37% 14% at 16% 46%, var(--pj-haze), transparent),
+    radial-gradient(ellipse 45% 14% at 83% 69%, var(--pj-haze), transparent);
+}
+.pj-cloudbank::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 35% 10% at 10% 69%, var(--pj-haze), transparent),
+    radial-gradient(ellipse 37% 9% at 72% 43%, var(--pj-haze), transparent);
+}
+.pj-ambient:not([data-still]) .pj-cloudbank { animation: pj-clouds 14s ease-in-out -5s infinite alternate; }
+.pj-ambient:not([data-still]) .pj-cloudbank::before { animation: pj-clouds 19s ease-in-out -4s infinite alternate-reverse; }
+@keyframes pj-clouds {
+  from { transform: translate(-10%, 2%); }
+  to { transform: translate(10%, -2%); }
+}
+
+.pj-opening-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pj-opening-date .pj-scenery-trigger {
+  padding: 0 6px;
+  height: 24px;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--dim);
+  font-weight: 450;
+}
+.pj-scenery-menu[data-slot='popover-content'] {
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  color: var(--fg);
+  background: var(--surf);
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  box-shadow: var(--fm-shadow-float);
+  font: 400 12px/1.5 var(--font-sans);
+}
+.pj-scenery-menu strong { font-size: 13px; }
+.pj-scenery-menu [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.pj-scenery-menu button { height: 28px; padding: 0 5px; font-size: 12px; }
+.pj-scenery-menu button[aria-pressed='true'] { background: var(--acc); color: var(--on-accent); }
+.pj-scenery-menu p { margin: 0; color: var(--dim); font-size: 11px; }
+@container catalogue (max-width: 940px) {
+  .pj-ambient[data-scene='moon'] { --pj-moon-x: calc(84% + 6% * var(--pj-direction)); --pj-moon-y: calc(86px + 9px * var(--pj-stretch)); }
+  .pj-opening-date .pj-scenery-trigger span { display: none; }
+}
+@container catalogue (max-width: 510px) {
+  .pj-ambient[data-scene='moon'] { --pj-moon-x: calc(87% + 4% * var(--pj-direction)); --pj-moon-y: 40px; }
 }
 
 /* ── 居中时光汇总容器 ─────────────────────────────────────────── */
 .pj-chronicle {
   position: relative;
   z-index: 1;
-  max-width: 920px;
+  max-width: var(--pj-column);
   margin: 0 auto;
   padding: clamp(18px, 2.5cqw, 30px) clamp(20px, 4.2cqw, 48px) 52px;
   display: flex;

@@ -30,7 +30,10 @@ public class HarnessProperties {
 
     /** Optional absolute executable paths; empty means auto-discovery. */
     private String codexBin;
+    private String codexHome;
     private String claudeBin;
+    private String opencodeBin;
+    private String agyBin;
 
     /** 使用的 dsh profile。 */
     private String profile = "sdk";

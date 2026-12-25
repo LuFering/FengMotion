@@ -29,9 +29,6 @@ import { createChatResource, type ChatResource } from './chat'
 import { createHarnessResource, type HarnessResource } from './harnesses'
 import { readDesktopRuntimeConfig } from '@/shared/lib/desktopBridge'
 import { createAssetsResource } from './assets'
-import { createRendersResource } from './renders'
-import { createChecksResource } from './checks'
-import { createWorkflowsResource } from './workflows'
 import { createLibraryResource } from './library'
 import { createWorkflowContextResource } from './workflowContext'
 import { createRetrievalResource } from './retrieval'
@@ -54,9 +51,6 @@ export interface StudioApiClient {
   /** 引擎探测（`/harnesses`、`/harnesses/{id}/models`）。后端尚未实现，调用方需处理 404/503。 */
   readonly harnesses: HarnessResource
   readonly assets: ReturnType<typeof createAssetsResource>
-  readonly renders: ReturnType<typeof createRendersResource>
-  readonly checks: ReturnType<typeof createChecksResource>
-  readonly workflows: ReturnType<typeof createWorkflowsResource>
   readonly library: ReturnType<typeof createLibraryResource>
   /** workflow-v0.1.1 创作上下文（项目目录里的 prompt.original.md 等） */
   readonly workflowContext: ReturnType<typeof createWorkflowContextResource>
@@ -109,9 +103,6 @@ export function createStudioApiClient(options: CreateApiClientOptions = {}): Stu
     chat: createChatResource(http),
     harnesses: createHarnessResource(http),
     assets: createAssetsResource(http),
-    renders: createRendersResource(http),
-    checks: createChecksResource(http),
-    workflows: createWorkflowsResource(http),
     library: createLibraryResource(http),
     workflowContext: createWorkflowContextResource(http),
     retrieval: createRetrievalResource(http),

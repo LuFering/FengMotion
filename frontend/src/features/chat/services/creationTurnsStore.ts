@@ -108,6 +108,7 @@ function entryOf(projectId: string): Entry {
 
 function normalizeDiagnosticKind(kind: string | null | undefined): CreationProgressDiagnostic['kind'] {
   if (kind === 'compaction' || kind === 'compacted') return 'compaction'
+  if (kind === 'selection' || kind === 'session_reset' || kind === 'permission') return kind
   if (kind === 'max-tokens' || kind === 'interrupted') return kind
   return 'retry'
 }
@@ -360,6 +361,11 @@ function merged(e: Entry, jobs: CreationJobLike[]): CreationJobLike[] {
   return out
 }
 
+/** 是否需要打开实时 Agent 进度 SSE：进入 rendering 阶段后 Agent 已结束，不再反复重开无事件的进度 SSE。 */
+export function needsProgressStream(jobs: readonly CreationJobLike[], sessionId: string): boolean {
+  return jobs.some((j) => j.sessionId === sessionId && isRunningState(j.state) && j.phase !== 'rendering')
+}
+
 async function tick(projectId: string): Promise<void> {
   const e = entries.get(projectId)
   if (!e) return
@@ -372,17 +378,22 @@ async function tick(projectId: string): Promise<void> {
     if (e.writes !== writes) { e.again = true; return }
     const jobs = merged(e, Array.isArray(listed) ? (listed as CreationJobLike[]) : [])
     const progress: CreationSnapshot['progress'] = {}
-    const activeRunningSessions = new Set<string>()
+    const activeStreamSessions = new Set<string>()
     for (const sid of e.sessions.keys()) {
-      if (!jobs.some((j) => j.sessionId === sid && isRunningState(j.state))) continue
-      activeRunningSessions.add(sid)
-      ensureProgressStream(projectId, e, sid)
+      const runningForSession = jobs.filter((j) => j.sessionId === sid && isRunningState(j.state))
+      if (runningForSession.length === 0) continue
+      const shouldStream = needsProgressStream(runningForSession, sid)
+      if (shouldStream) {
+        activeStreamSessions.add(sid)
+        ensureProgressStream(projectId, e, sid)
+      }
       const stream = e.streams.get(sid)
-      /* SSE 正常连通时直接沿用毫秒级推送状态，避免 2 秒轮询覆盖最新 delta；断线时自动回退 HTTP 快照兜底 */
-      if (stream?.open && e.snap.progress[sid]) {
+      /* SSE 正常连通或已进入 rendering 阶段时沿用已有进度快照，不再反复开无事件 SSE 或覆盖最新 delta */
+      if ((stream?.open || !shouldStream) && e.snap.progress[sid]) {
         progress[sid] = e.snap.progress[sid]
         continue
       }
+      if (!shouldStream) continue
       try {
         const p = await studioHttpApi().workflowContext.creationProgress(projectId, sid)
         const live = toProgressLive(p)
@@ -394,7 +405,7 @@ async function tick(projectId: string): Promise<void> {
     }
     if (e.writes !== writes) { e.again = true; return }
     for (const sid of [...e.streams.keys()]) {
-      if (!activeRunningSessions.has(sid)) closeStream(e, sid)
+      if (!activeStreamSessions.has(sid)) closeStream(e, sid)
     }
     for (const j of jobs) {
       if (isRunningState(j.state)) e.seenRunning.add(j.requestId)
@@ -498,7 +509,10 @@ export function upsertCreationJob(projectId: string, job: CreationJobLike): void
   const jobs = [...e.snap.jobs.filter((j) => j.requestId !== job.requestId), job]
   publish(e, { ...e.snap, jobs })
   if (isRunningState(job.state)) {
-    if (job.sessionId && e.sessions.has(job.sessionId)) ensureProgressStream(projectId, e, job.sessionId)
+    if (job.sessionId && e.sessions.has(job.sessionId)) {
+      if (needsProgressStream(jobs, job.sessionId)) ensureProgressStream(projectId, e, job.sessionId)
+      else closeStream(e, job.sessionId)
+    }
     schedule(projectId)
   }
 }

@@ -1,10 +1,32 @@
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { useEffect, useRef, useState } from 'react'
+import type * as React from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
+import { Button } from '@/shared/ui/button'
+import { SegmentedControl } from '@/shared/ui/segmented-control'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import type { StageVisual } from '@/features/workbench/model/stageVisual'
 import { containedMediaRect, formatMediaTime } from '@/features/workbench/model/previewGeometry'
+import { buildFrameCapture, type FrameCapture } from '@/features/workbench/model/frameCapture'
 import { formatTenths } from '@/shared/lib/time'
 import { versionItemLabel } from '@/features/workbench/model/versionIdentity'
+
+export interface CompareDiscussMeta {
+  width: number
+  height: number
+  capture?: FrameCapture | null
+}
+
+/** 对比视图中仅在接近目标时刻时叠加原框选区域，避免播放到无关画面时旧框仍悬在画面上。 */
+function isCompareRegionNearTime(
+  currentTime: number,
+  initialTime?: number,
+  toleranceSeconds = 0.35,
+): boolean {
+  if (typeof initialTime !== 'number' || !Number.isFinite(initialTime)) return true
+  if (!Number.isFinite(currentTime)) return false
+  return Math.abs(currentTime - initialTime) <= toleranceSeconds + 1e-6
+}
 
 /**
  * 真实预览对比组件：
@@ -24,12 +46,67 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
   onClose: () => void
   onFocus: () => void
   focused: boolean
-  onDiscuss: (visual: StageVisual, seconds: number | undefined, image: string, bbox?: { x: number; y: number; w: number; h: number } | null) => void
+  onDiscuss: (
+    visual: StageVisual,
+    seconds: number | undefined,
+    image: string,
+    bbox?: { x: number; y: number; w: number; h: number } | null,
+    meta?: CompareDiscussMeta,
+  ) => void
 }) {
   const videos = useRef<(HTMLVideoElement | null)[]>([null, null])
+  const trackedVideos = useRef(new Set<HTMLVideoElement>())
   const stills = useRef<(HTMLImageElement | null)[]>([null, null])
 
-  const startAt = left.media === 'video' && typeof initialTime === 'number' && Number.isFinite(initialTime) ? Math.max(0, initialTime) : 0
+  const hasVideo = left.media === 'video' || right.media === 'video'
+  const startAt = hasVideo && typeof initialTime === 'number' && Number.isFinite(initialTime) ? Math.max(0, initialTime) : 0
+
+  const bindVideo = useCallback((index: number) => (video: HTMLVideoElement | null) => {
+    const prev = videos.current[index]
+    videos.current[index] = video
+    if (video) trackedVideos.current.add(video)
+    if (prev && prev !== video) {
+      trackedVideos.current.delete(prev)
+      queueMicrotask(() => {
+        if (prev.isConnected) return
+        try {
+          prev.pause()
+          prev.removeAttribute('src')
+          prev.load()
+        } catch {
+          // ignore cleanup failures in non-browser environments
+        }
+      })
+    }
+  }, [])
+  const bindVideo0 = useMemo(() => bindVideo(0), [bindVideo])
+  const bindVideo1 = useMemo(() => bindVideo(1), [bindVideo])
+  const videoRefs = [bindVideo0, bindVideo1]
+
+  /* 卸载时显式释放真正离开 DOM 的媒体解码器，避免解码器句柄泄漏；
+     延后到微任务并校验 isConnected，防止 React StrictMode 首次挂载重放清理误清空 src。 */
+  useEffect(() => {
+    const currentVideos = videos.current
+    const tracked = trackedVideos.current
+    return () => {
+      const candidates = new Set<HTMLVideoElement>()
+      for (const v of currentVideos) if (v) candidates.add(v)
+      for (const v of tracked) if (v) candidates.add(v)
+      queueMicrotask(() => {
+        for (const v of candidates) {
+          if (v.isConnected) continue
+          tracked.delete(v)
+          try {
+            v.pause()
+            v.removeAttribute('src')
+            v.load()
+          } catch {
+            // ignore cleanup failures in non-browser environments
+          }
+        }
+      })
+    }
+  }, [])
 
   // 严格按版本 ID 维护每个视频自身的播放进度与时长，不受左右交换重挂载影响
   const visualTimes = useRef<Record<string, number>>({
@@ -45,7 +122,7 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
   })
   const [sidePlaying, setSidePlaying] = useState<[boolean, boolean]>([false, false])
   const [requestedTime, setTime] = useState(startAt)
-  const [mode, setMode] = useState<'linked' | 'independent'>('linked')
+  const [mode, setMode] = useState<Mode>('linked')
   const [playing, setPlaying] = useState(false)
   /* 失败按版本 id 记：只说「有画面失败」用户不知道是哪一侧、哪个文件。 */
   const [failedIds, setFailedIds] = useState<Record<string, true>>({})
@@ -83,25 +160,38 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
   const failedSides = [left, right].filter((v) => failedIds[v.id])
 
   /* 两路画面按可用空间排：并排与上下堆叠里取画面更大的一种。
-     半栏宽时并排只剩两条小画面，下面大片空着（审计 wb-compare）。 */
+      半栏宽时并排只剩两条小画面，下面大片空着（审计 wb-compare）。 */
   const pairRef = useRef<HTMLDivElement>(null)
-  const [stacked, setStacked] = useState(false)
+  const [pairBox, setPairBox] = useState({ w: 0, h: 0 })
   useEffect(() => {
     const el = pairRef.current
     if (!el) return
-    const ratio = leftRatio ?? rightRatio ?? 16 / 9
-    const CHROME = 72, GAP = 12
-    const measure = () => {
-      const w = el.clientWidth, h = el.clientHeight
-      const rowWidth = Math.min((w - GAP) / 2, Math.max(0, h - CHROME) * ratio)
-      const stackWidth = Math.min(w, Math.max(0, (h - GAP) / 2 - CHROME) * ratio)
-      setStacked(stackWidth > rowWidth * 1.08)
-    }
     /* ResizeObserver 在开始观察时会先回调一次，不必在 effect 里同步测量。 */
+    const measure = () => {
+      const next = { w: el.clientWidth, h: el.clientHeight }
+      setPairBox((old) => (old.w === next.w && old.h === next.h ? old : next))
+    }
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [leftRatio, rightRatio])
+  }, [])
+
+  /* 卡片按画面的真实宽高比装框：媒体区在「可用宽」与「可用高」里取放得下的最大尺寸，
+     卡片跟着画面收口，不再为了填满高度在画面上下留出大片底色。
+     cardChrome 是媒体区之外的卡片高度（底部引用条；分别定位时再加一条单侧进度条）。 */
+  const GAP = 12
+  const FALLBACK_RATIO = 16 / 9
+  const layoutRatio = ratioOf(left.id) ?? ratioOf(right.id) ?? FALLBACK_RATIO
+  const cardChrome = 44 + (mode === 'independent' ? 36 : 0)
+  const mediaBox = compareLayout(pairBox, layoutRatio, GAP, cardChrome)
+  const stacked = mediaBox.stacked
+  const mediaStyle = (visual: StageVisual): React.CSSProperties | undefined => {
+    if (!pairBox.w || !pairBox.h) return undefined
+    const ratio = ratioOf(visual.id) ?? layoutRatio
+    const width = Math.max(96, Math.min(mediaBox.width, mediaBox.height * ratio))
+    const size = sizes[visual.id]
+    return { width: `${Math.round(width)}px`, aspectRatio: size ? `${size.w} / ${size.h}` : `${FALLBACK_RATIO}` }
+  }
 
   const time = duration > 0 && mode === 'linked' ? Math.min(requestedTime, duration) : requestedTime
 
@@ -159,9 +249,10 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
       pauseAll()
       return
     }
-    if (time >= duration) seekLinked(0)
+    if (duration > 0 && time >= duration) seekLinked(0)
     try {
       await Promise.all(videos.current.map((v) => v?.play()))
+      setPlayError('')
       setPlaying(true)
       setSidePlaying([true, true])
     } catch {
@@ -180,11 +271,12 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
       return
     }
     const ownDuration = durations[visualId] ?? 0
-    if (v.currentTime >= ownDuration) {
+    if (ownDuration > 0 && v.currentTime >= ownDuration) {
       v.currentTime = 0
     }
     try {
       await v.play()
+      setPlayError('')
       setSidePlaying((old) => [index === 0 ? true : old[0], index === 1 ? true : old[1]])
     } catch {
       setPlayError(`${sides[index].id === left.id ? '基准' : '本轮'}画面播放没有开始，请再试一次。`)
@@ -197,23 +289,42 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
     setDisplayTimes((old) => ({ ...old, [visualId]: own }))
 
     if (mode === 'linked') {
-      if (own >= duration) {
+      /* 仅以 index === 0 为主时钟驱动同步（若左侧非视频则退回右侧），消除双主抢写抖动 */
+      const masterIndex = sides[0].media === 'video' ? 0 : 1
+      if (index !== masterIndex) return
+      if (duration > 0 && own >= duration) {
         pauseAll()
+        videos.current.forEach((v) => {
+          if (v && v.readyState >= 1 && v.currentTime > duration) v.currentTime = duration
+        })
+        visualTimes.current[left.id] = Math.min(visualTimes.current[left.id] ?? duration, duration)
+        visualTimes.current[right.id] = Math.min(visualTimes.current[right.id] ?? duration, duration)
+        setDisplayTimes({ [left.id]: duration, [right.id]: duration })
         setTime(duration)
         return
       }
       setTime(own)
-      const otherIdx = index === 0 ? 1 : 0
-      const other = videos.current[otherIdx]
-      if (other && Math.abs(other.currentTime - own) > 0.12) {
-        other.currentTime = own
+      if (index === 0 && duration > 0) {
+        const other = videos.current[1]
+        if (other && !other.seeking && other.readyState >= 1 && Math.abs(other.currentTime - own) > 0.12) {
+          other.currentTime = Math.min(own, duration)
+        }
       }
     }
+  }
+
+  const handleEnded = (index: number) => {
+    if (mode === 'independent') {
+      setSidePlaying((old) => [index === 0 ? false : old[0], index === 1 ? false : old[1]])
+      return
+    }
+    pauseAll()
   }
 
   const discuss = (index: number) => {
     pauseAll()
     const visual = sides[index]
+    if (failedIds[visual.id]) return
     const isBaseline = visual.id === left.id
     const media = visual.media === 'video' ? videos.current[index] : stills.current[index]
     try {
@@ -228,11 +339,22 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
       const context = canvas.getContext('2d')
       if (!context) throw new Error('无法创建画布')
       context.drawImage(media, 0, 0, canvas.width, canvas.height)
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
       const seconds = visual.media === 'video' ? (media as HTMLVideoElement).currentTime : undefined
+      const nearRegionTime = visual.media !== 'video' || isCompareRegionNearTime(seconds ?? 0, initialTime)
 
-      // 关键防错：基准画面可带上原框；新版本画面绝不自动套用旧框（传 null，由用户重新框定新目标）
-      const regionToAttach = isBaseline ? bbox : null
-      onDiscuss(visual, seconds, canvas.toDataURL('image/jpeg', 0.85), regionToAttach)
+      // 关键防错：基准画面仅在原框当前仍可见（接近目标时刻）时才带上原框；新版本画面绝不自动套用旧框
+      const regionToAttach = isBaseline && nearRegionTime ? bbox : null
+      const capture = buildFrameCapture({
+        source: 'film',
+        seconds: seconds ?? 0,
+        frameWidth: width,
+        frameHeight: height,
+        image: dataUrl,
+        rect: regionToAttach,
+      })
+      setCaptureError('')
+      onDiscuss(visual, seconds, dataUrl, regionToAttach, { width, height, capture })
     } catch {
       setCaptureError('无法提取当前画面，请返回预览后重试。')
     }
@@ -242,40 +364,39 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
 
   return (
     <section className="wb-preview-compare" aria-label="真实预览对比">
-      <header>
-        {/* 标题写版本号（v2 ↔ v3），不写原始文件名（R5-F2） */}
-        <h2 className="wb-compare-title">{versionItemLabel(sides[0])} ↔ {versionItemLabel(sides[1])}</h2>
-        {/* 模式切换：联动同步 vs 分别定位 */}
-        <div className="flex items-center gap-1 bg-[var(--hole)] p-0.5 rounded-md border border-[var(--line)] text-xs">
-          <button
-            type="button"
-            className={`px-2 py-0.5 rounded transition-colors ${mode === 'linked' ? 'bg-[var(--surf)] font-medium text-[var(--tx)]' : 'text-[var(--tx3)] hover:text-[var(--tx)]'}`}
-            onClick={switchToLinked}
-            title="以当前画面时间为基准，对齐两侧并恢复联动同步"
-          >
-            联动同步
-          </button>
-          <button
-            type="button"
-            className={`px-2 py-0.5 rounded transition-colors flex items-center gap-1 ${mode === 'independent' ? 'bg-[var(--surf)] font-medium text-[var(--tx)]' : 'text-[var(--tx3)] hover:text-[var(--tx)]'}`}
-            onClick={() => {
-              pauseAll()
-              setMode('independent')
-            }}
-            title="当两版时长或剪辑变动导致时间偏移时，允许分别定位左右两侧画面"
-          >
-            <UiIcon icon={SemIcons.sliders} size="xs" />
-            分别定位
-          </button>
+      <header className="wb-compare-head">
+        {/* 一行页头：左「v1 ↔ v2」与联动方式，右交换与专注；版本号只在标题写一次（R5-F2） */}
+        <div className="wb-compare-head-main">
+          <h2 className="wb-compare-title">{versionItemLabel(sides[0])} ↔ {versionItemLabel(sides[1])}</h2>
+          {alignLabel && <small className="wb-compare-align">{alignLabel}</small>}
+          <HintTooltip side="bottom" label={mode === 'linked' ? '以当前画面时间为基准，对齐两侧并同步播放' : '两版时长或剪辑不同时，左右两侧各自定位画面时间'}>
+            <SegmentedControl<Mode>
+              className="wb-compare-mode"
+              ariaLabel="对比同步方式"
+              value={mode}
+              onChange={(next) => {
+                if (next === 'independent') {
+                  pauseAll()
+                  setMode('independent')
+                } else {
+                  switchToLinked()
+                }
+              }}
+              options={[
+                { value: 'linked', label: '联动同步' },
+                { value: 'independent', label: '分别定位', icon: <UiIcon icon={SemIcons.sliders} size="xs" /> },
+              ]}
+            />
+          </HintTooltip>
         </div>
-        {alignLabel && <small className="wb-compare-align">{alignLabel}</small>}
-
-        <button type="button" className="wb-compare-swap" onClick={swap} title="交换两侧位置">
-          <UiIcon icon={SemIcons.compare} size="sm" />交换
-        </button>
-        <button type="button" className="wb-compare-focus" onClick={onFocus}>
-          <UiIcon icon={SemIcons.maximize} size="sm" />{focused ? '展开审阅' : '专注画面'}
-        </button>
+        <div className="wb-compare-head-actions">
+          <Button type="button" variant="outline" size="sm" className="wb-compare-swap" onClick={swap}>
+            <UiIcon icon={SemIcons.compare} size="sm" />交换
+          </Button>
+          <Button type="button" variant="outline" size="sm" className="wb-compare-focus" onClick={onFocus}>
+            <UiIcon icon={SemIcons.maximize} size="sm" />{focused ? '展开审阅' : '专注画面'}
+          </Button>
+        </div>
         {/* 退出只留一个入口：顶栏「退出对比」（或 Esc），这里不再另放关闭钮 */}
       </header>
 
@@ -286,16 +407,13 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
           const ownDuration = durations[visual.id] ?? 0
           const currentVisualTime = displayTimes[visual.id] ?? startAt
           const isSidePlaying = sidePlaying[index]
+          const sideFailed = Boolean(failedIds[visual.id])
+          const nearRegionTime = visual.media !== 'video' || isCompareRegionNearTime(currentVisualTime, initialTime)
 
           return (
-            <figure key={`${index}:${visual.id}:${reloadAttempt}`} className="flex flex-col">
-              <figcaption title={versionItemLabel(visual)}>
-                <span>{isBaseline ? '基准' : '对比'}</span>
-                <b>{versionItemLabel(visual)}</b>
-                <small>{sizes[visual.id] ? `${sizes[visual.id].w}×${sizes[visual.id].h}` : ''}</small>
-              </figcaption>
-
-              <div className="wb-compare-media">
+            <figure key={`${index}:${visual.id}:${reloadAttempt}`} className="wb-compare-card">
+              {/* 「基准 / 对比」与分辨率画在画面角上，版本号只在页头标题写一次 */}
+              <div className="wb-compare-media" style={mediaStyle(visual)}>
                 {visual.media === 'video' ? (
                   <video
                     muted
@@ -303,23 +421,43 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
                     crossOrigin="anonymous"
                     preload="metadata"
                     src={visual.file}
-                    ref={(v) => { videos.current[index] = v }}
+                    {...(visual.posterUrl ? { poster: visual.posterUrl } : {})}
+                    ref={videoRefs[index]}
                     onLoadedMetadata={(e) => {
                       const media = e.currentTarget
                       noteSize(visual.id, media.videoWidth, media.videoHeight)
+                      setPlayError('')
+                      setCaptureError('')
                       const own = media.duration
                       if (Number.isFinite(own)) {
                         visualDurations.current[visual.id] = own
                         setDurations((old) => ({ ...old, [visual.id]: own }))
                       }
-                      // 关键修复：从 visualTimes 中读取该版本自己之前停留的时间，绝不重置回 startAt
+                      // 关键修复：从 visualTimes 读取该版本进度；联动模式下若两侧时长都已就绪，按较短一侧统一夹紧对齐
                       const savedTime = visualTimes.current[visual.id] ?? startAt
-                      if (media.readyState >= 1 && Number.isFinite(own)) {
-                        media.currentTime = Math.min(savedTime, own)
+                      const otherId = visual.id === left.id ? right.id : left.id
+                      const otherOwn = visualDurations.current[otherId]
+                      const effectiveCap = mode === 'linked' && Number.isFinite(otherOwn) && otherOwn > 0
+                        ? Math.min(own, otherOwn)
+                        : own
+                      if (media.readyState >= 1 && Number.isFinite(effectiveCap) && effectiveCap >= 0) {
+                        const clamped = Math.min(savedTime, effectiveCap)
+                        media.currentTime = clamped
+                        visualTimes.current[visual.id] = clamped
+                        setDisplayTimes((old) => ({ ...old, [visual.id]: clamped }))
+                        if (mode === 'linked' && Number.isFinite(otherOwn) && otherOwn > 0) {
+                          const otherEl = videos.current[index === 0 ? 1 : 0]
+                          if (otherEl && otherEl.readyState >= 1 && otherEl.currentTime > effectiveCap) {
+                            otherEl.currentTime = effectiveCap
+                            visualTimes.current[otherId] = effectiveCap
+                            setDisplayTimes((old) => ({ ...old, [otherId]: effectiveCap }))
+                          }
+                          setTime((prev) => Math.min(prev, effectiveCap))
+                        }
                       }
                     }}
                     onTimeUpdate={(e) => tick(index, visual.id, e.currentTarget)}
-                    onEnded={pauseAll}
+                    onEnded={() => handleEnded(index)}
                     onError={() => { pauseAll(); setFailed(visual.id) }}
                   />
                 ) : (
@@ -328,14 +466,20 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
                     src={visual.file}
                     alt={`${isBaseline ? '基准' : '对比'}：${versionItemLabel(visual)}`}
                     ref={(el) => { stills.current[index] = el }}
-                    onLoad={(e) => noteSize(visual.id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
+                    onLoad={(e) => {
+                      noteSize(visual.id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+                      setCaptureError('')
+                    }}
                     onError={() => setFailed(visual.id)}
                   />
                 )}
+                <span className="wb-compare-badge">{isBaseline ? '基准' : '对比'}</span>
+                {sizes[visual.id] && <span className="wb-compare-res">{sizes[visual.id].w}×{sizes[visual.id].h}</span>}
 
-                {/* 框选区域：基准画面绘制原目标区域；新版本画面若展示则明确标为原位置参考虚线 */}
-                {bbox && (isBaseline || !aspectDiffers) && (
+                {/* 框选区域：基准画面绘制原目标区域；新版本画面若展示则明确标为原位置参考虚线，且仅在接近 initialTime 时叠加 */}
+                {bbox && (isBaseline || !aspectDiffers) && nearRegionTime && (
                   <CompareRegionBox
+                    key={`${visual.id}:${bbox.x}:${bbox.y}:${bbox.w}:${bbox.h}`}
                     media={visual.media === 'video' ? videos : stills}
                     index={index}
                     bbox={bbox}
@@ -346,34 +490,45 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
 
               {/* 分别定位模式下的独立时间轴调节器 */}
               {mode === 'independent' && visual.media === 'video' && (
-                <div className="flex items-center gap-1.5 px-2 py-1.5 bg-[var(--hole)] border-t border-[var(--line)] text-xs">
-                  <button
+                <div className="wb-compare-side-transport">
+                  <Button
                     type="button"
-                    className="p-1 text-[var(--tx)] hover:text-[var(--acc-tx)]"
+                    variant="ghost"
+                    className="wb-compare-play is-compact"
+                    data-playing={isSidePlaying || undefined}
+                    disabled={!ownDuration}
                     onClick={() => void playSide(index, visual.id)}
                     aria-label={isSidePlaying ? '暂停' : '播放'}
                   >
                     {isSidePlaying ? <UiIcon icon={SemIcons.pause} size="xs" /> : <UiIcon icon={SemIcons.play} size="xs" />}
-                  </button>
-                  <time className="tabular-nums text-[11px] shrink-0 text-[var(--tx2)]" title={formatMediaTime(currentVisualTime)}>{formatTenths(currentVisualTime)}</time>
-                  <input
-                    type="range"
-                    aria-label={`单独调整${isBaseline ? '基准' : '本轮'}画面时间`}
-                    className="flex-1 accent-[var(--acc)] h-1"
-                    min={0}
-                    max={ownDuration || 0}
-                    step={0.001}
+                  </Button>
+                  <time className="wb-compare-time is-current" title={formatMediaTime(currentVisualTime)}>{formatTenths(currentVisualTime)}</time>
+                  <CompareScrubber
+                    ariaLabel={`单独调整${isBaseline ? '基准' : '本轮'}画面时间`}
                     value={Math.min(currentVisualTime, ownDuration || 0)}
+                    duration={ownDuration}
                     disabled={!ownDuration}
-                    onChange={(e) => seekSide(index, visual.id, Number(e.target.value))}
+                    compact
+                    onSeek={(seconds) => seekSide(index, visual.id, seconds)}
                   />
-                  <time className="tabular-nums text-[11px] shrink-0 text-[var(--tx3)]" title={formatMediaTime(ownDuration)}>{formatTenths(ownDuration)}</time>
+                  <time className="wb-compare-time" title={formatMediaTime(ownDuration)}>{formatTenths(ownDuration)}</time>
                 </div>
               )}
 
-              <button type="button" onClick={() => discuss(index)}>
-                针对{isBaseline ? '基准对照' : '本轮生成'}画面继续提意见
-              </button>
+              <div className="wb-compare-card-foot">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="wb-compare-discuss-btn"
+                  disabled={sideFailed}
+                  aria-label={`引用${isBaseline ? '基准' : '对比'}画面 ${versionItemLabel(visual)} 与当前时刻继续提意见`}
+                  onClick={() => discuss(index)}
+                >
+                  <UiIcon icon={SemIcons.chat} size="xs" />
+                  <span>引用 {versionItemLabel(visual)} 提意见</span>
+                </Button>
+              </div>
             </figure>
           )
         })}
@@ -391,27 +546,112 @@ export function WorkbenchPreviewCompare({ left, right, initialTime, bbox, onDisc
       {failed ? (
         <NoticeBanner tone="error" title="这一组无法并列对比"
           body={failedSides.map((v) => `${versionItemLabel(v)} 的文件无法读取，可能已被清理或移动。`).join(' ') + '用顶栏「退出对比」返回。'}
-          action={{ label: '重新加载画面', onClick: () => { setFailedIds({}); setReloadAttempt(n => n + 1) } }} />
-      ) : mode === 'linked' && left.media === 'video' && (
-        <div className="wb-compare-transport">
-          <button type="button" onClick={() => void playLinked()} disabled={!duration} aria-label={playing ? '暂停同步对比' : '播放同步对比'}>
-            {playing ? <UiIcon icon={SemIcons.pause} size="md" /> : <UiIcon icon={SemIcons.play} size="md" />}
-          </button>
-          <time title={formatMediaTime(time)}>{formatTenths(time)}</time>
-          <input
-            type="range"
-            aria-label="同步对比时间"
-            min={0}
-            max={duration || 0}
-            step={0.001}
-            value={Math.min(time, duration)}
+          action={{ label: '重新加载画面', onClick: () => { setFailedIds({}); setPlayError(''); setCaptureError(''); setReloadAttempt(n => n + 1) } }} />
+      ) : mode === 'linked' && (left.media === 'video' || right.media === 'video') && (
+        <div className="wb-compare-transport" data-disabled={!duration || undefined}>
+          <Button
+            type="button"
+            variant="ghost"
+            className="wb-compare-play"
+            data-playing={playing || undefined}
+            onClick={() => void playLinked()}
             disabled={!duration}
-            onChange={(e) => seekLinked(Number(e.target.value))}
+            aria-label={playing ? '暂停同步对比' : '播放同步对比'}
+          >
+            {playing ? <UiIcon icon={SemIcons.pause} size="sm" /> : <UiIcon icon={SemIcons.play} size="sm" />}
+          </Button>
+          <time className="wb-compare-time is-current" title={formatMediaTime(time)}>{formatTenths(time)}</time>
+          <CompareScrubber
+            ariaLabel="同步对比时间"
+            value={Math.min(time, duration)}
+            duration={duration}
+            disabled={!duration}
+            onSeek={seekLinked}
           />
-          <time title={formatMediaTime(duration)}>{formatTenths(duration)}</time>
+          <time className="wb-compare-time" title={formatMediaTime(duration)}>{formatTenths(duration)}</time>
         </div>
       )}
     </section>
+  )
+}
+
+type Mode = 'linked' | 'independent'
+
+function CompareScrubber({ ariaLabel, value, duration, disabled, compact = false, onSeek }: {
+  ariaLabel: string
+  value: number
+  duration: number
+  disabled: boolean
+  compact?: boolean
+  onSeek: (seconds: number) => void
+}) {
+  const [hoverTime, setHoverTime] = useState<number | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const off = disabled || !Number.isFinite(duration) || duration <= 0
+  const ratio = !off ? Math.min(1, Math.max(0, value / duration)) : 0
+  const clamp = (seconds: number) => Math.min(duration, Math.max(0, seconds))
+  const seekAt = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (off || rect.width <= 0) return
+    onSeek(clamp(((event.clientX - rect.left) / rect.width) * duration))
+  }
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (off) return
+    const step = event.shiftKey ? 1 : 0.1
+    if (event.key === 'ArrowLeft') onSeek(clamp(value - step))
+    else if (event.key === 'ArrowRight') onSeek(clamp(value + step))
+    else if (event.key === 'Home') onSeek(0)
+    else if (event.key === 'End') onSeek(duration)
+    else return
+    event.preventDefault()
+  }
+  return (
+    <div
+      className={compact ? 'wb-compare-scrub is-compact' : 'wb-compare-scrub'}
+      role="slider"
+      tabIndex={off ? -1 : 0}
+      aria-label={ariaLabel}
+      aria-valuemin={0}
+      aria-valuemax={Math.round((duration || 0) * 10) / 10}
+      aria-valuenow={Math.round(value * 10) / 10}
+      aria-disabled={off || undefined}
+      data-dragging={dragging || undefined}
+      onPointerDown={(event) => {
+        if (off || event.button !== 0) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setDragging(true)
+        seekAt(event)
+      }}
+      onPointerMove={(event) => {
+        if (off) return
+        const rect = event.currentTarget.getBoundingClientRect()
+        if (rect.width > 0) setHoverTime(clamp(((event.clientX - rect.left) / rect.width) * duration))
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) seekAt(event)
+      }}
+      onPointerUp={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+        setDragging(false)
+      }}
+      onPointerLeave={() => { setHoverTime(null); setDragging(false) }}
+      onPointerCancel={() => { setHoverTime(null); setDragging(false) }}
+      onKeyDown={onKeyDown}
+    >
+      <span className="wb-compare-scrub-track" aria-hidden="true">
+        <span className="wb-compare-scrub-fill" style={{ width: `${ratio * 100}%` }} />
+        <span className="wb-compare-scrub-thumb" style={{ left: `${ratio * 100}%` }} />
+      </span>
+      {!off && hoverTime !== null && (
+        <span
+          className="wb-compare-scrub-tip"
+          aria-hidden="true"
+          style={{ left: `clamp(28px, ${(hoverTime / duration) * 100}%, calc(100% - 28px))` }}
+        >
+          {formatTenths(hoverTime)}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -480,4 +720,12 @@ function CompareRegionBox({ media, index, bbox: { x, y, w, h }, isBaseline }: {
       </span>
     </div>
   )
+}
+
+/** 并排 / 堆叠两种排法下，单张画面能拿到的宽高；哪种排法画面更大就用哪种。 */
+function compareLayout(box: { w: number; h: number }, ratio: number, gap: number, chrome: number) {
+  const row = { width: (box.w - gap) / 2, height: Math.max(120, box.h - chrome) }
+  const stack = { width: box.w, height: Math.max(120, (box.h - gap) / 2 - chrome) }
+  const stacked = Math.min(stack.width, stack.height * ratio) > Math.min(row.width, row.height * ratio) * 1.08
+  return { stacked, ...(stacked ? stack : row) }
 }

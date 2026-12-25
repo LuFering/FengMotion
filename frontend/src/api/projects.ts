@@ -9,7 +9,6 @@
  * 02 §1 决定前缀延续 `/api`，且明确「绝不悄悄引入 `/api/v1`」，所以本文件不出现任何前缀。
  */
 import type {
-  ArtifactStatus,
   ArtifactType,
   Page,
   PageQuery,
@@ -19,17 +18,10 @@ import type {
   ProjectSummary,
   ProjectTracks,
   ProjectUpdateRequest,
-  ProjectVersion,
-  Scene,
-  ShotOverride,
-  ShotSettings,
-  StoryboardEntry,
-  TaskAcceptedResponse,
   Timeline,
   WorkbenchArtifact,
 } from '@/api/contracts'
 import type { HttpClient } from './http'
-import { ApiError } from './errors'
 import { asPage } from './pagination'
 
 export interface CreateProjectOptions {
@@ -42,31 +34,9 @@ export interface UpdateProjectOptions {
   signal?: AbortSignal
 }
 
-export interface CreateArtifactOptions {
-  idempotencyKey?: string
-  signal?: AbortSignal
-}
-
-export interface RestoreVersionOptions {
-  idempotencyKey?: string
-  signal?: AbortSignal
-}
-
 export interface ArtifactListQuery extends PageQuery {
   type?: ArtifactType
 }
-
-/**
- * 新建产物只接受这些字段（project.md §7）：`id`/`version`/`status`/`updatedAt`/`etag` 由服务端产生，
- * 用 `Pick` 从契约类型取而不是另抄一份，避免哪天实体加字段这里悄悄落后。
- */
-export type ArtifactCreateRequest = Pick<
-  WorkbenchArtifact,
-  'type' | 'title' | 'summary' | 'body' | 'relatedSceneIds'
->
-
-/** 更新产物同样带 `If-Match`（project.md §7）；status 用于 draft → needs-review → confirmed 流转。 */
-export type ArtifactUpdateRequest = Partial<ArtifactCreateRequest> & { status?: ArtifactStatus }
 
 export interface ProjectsResource {
   list(query?: ProjectListQuery): Promise<Page<ProjectSummary>>
@@ -85,35 +55,7 @@ export interface ProjectsResource {
   timeline(projectId: string): Promise<Timeline>
   /** 项目当前轨道（project.md §4.2）：随编辑变化，与某一版成片清单互不替代。 */
   tracks(projectId: string): Promise<ProjectTracks>
-  scenes(projectId: string, query?: PageQuery): Promise<Page<Scene>>
-  scene(projectId: string, sceneId: string): Promise<Scene>
-  storyboard(projectId: string, query?: PageQuery): Promise<Page<StoryboardEntry>>
-  getSceneOverride(projectId: string, sceneId: string): Promise<ShotOverride | null>
-  saveSceneOverride(
-    projectId: string,
-    sceneId: string,
-    settings: ShotSettings,
-    etag?: string,
-  ): Promise<ShotOverride>
   artifacts(projectId: string, query?: ArtifactListQuery): Promise<Page<WorkbenchArtifact>>
-  artifact(projectId: string, artifactId: string): Promise<WorkbenchArtifact>
-  createArtifact(
-    projectId: string,
-    body: ArtifactCreateRequest,
-    options?: CreateArtifactOptions,
-  ): Promise<WorkbenchArtifact>
-  updateArtifact(
-    projectId: string,
-    artifactId: string,
-    body: ArtifactUpdateRequest,
-    etag: string,
-  ): Promise<WorkbenchArtifact>
-  versions(projectId: string): Promise<ProjectVersion[]>
-  restoreVersion(
-    projectId: string,
-    versionId: string,
-    options?: RestoreVersionOptions,
-  ): Promise<TaskAcceptedResponse>
 }
 
 export function createProjectsResource(http: HttpClient): ProjectsResource {
@@ -171,50 +113,6 @@ export function createProjectsResource(http: HttpClient): ProjectsResource {
       return http.get<ProjectTracks>(`${projectPath(projectId)}/tracks`)
     },
 
-    async scenes(projectId, query) {
-      const payload = await http.get<unknown>(`${projectPath(projectId)}/scenes`, {
-        query: query ? { ...query } : undefined,
-      })
-      return asPage<Scene>(payload, { source: `GET /projects/${projectId}/scenes` })
-    },
-
-    scene(projectId, sceneId) {
-      // project.md §4.3：详情可能额外带 storyboard 段对象，契约类型没收录；多余字段忽略即可，
-      // 需要分镜时走 storyboard()，不在这里把额外字段塞进 Scene。
-      return http.get<Scene>(`${projectPath(projectId)}/scenes/${sceneId}`)
-    },
-
-    async storyboard(projectId, query) {
-      const payload = await http.get<unknown>(`${projectPath(projectId)}/storyboard`, {
-        query: query ? { ...query } : undefined,
-      })
-      // 分镜是只读规划数据（project.md §5）：timecode/duration 保留原始文本，不在传输层解析成毫秒。
-      return asPage<StoryboardEntry>(payload, { source: `GET /projects/${projectId}/storyboard` })
-    },
-
-    async getSceneOverride(projectId, sceneId) {
-      try {
-        return await http.get<ShotOverride>(`${projectPath(projectId)}/scenes/${sceneId}/override`)
-      } catch (error) {
-        // project.md §6：这个场景**没保存过**镜头参数时服务端返回 404。
-        // `null` 在这里表达「明确无此关联」（README §2.6 只允许 null 表达这个意思），
-        // 因此转成 null 不是吞错误：其它状态码、超时、断网、解析失败一律原样抛出。
-        // 存疑：若服务端也用 404 表示「项目/场景不存在」，这一层无法区分（见汇报）。
-        if (error instanceof ApiError && error.isNotFound) return null
-        throw error
-      }
-    },
-
-    saveSceneOverride(projectId, sceneId, settings, etag) {
-      // PUT 是整体替换：body 形状按 project.md §6 包一层 `settings`。
-      // 首次保存本就没有 etag，不带 If-Match；已经读到过 etag 就必须带，否则会静默覆盖别人的改动。
-      return http.put<ShotOverride>(
-        `${projectPath(projectId)}/scenes/${sceneId}/override`,
-        { settings },
-        { ifMatch: etag },
-      )
-    },
-
     async artifacts(projectId, query) {
       const payload = await http.get<unknown>(`${projectPath(projectId)}/artifacts`, {
         query: query ? { ...query } : undefined,
@@ -223,45 +121,5 @@ export function createProjectsResource(http: HttpClient): ProjectsResource {
       return asPage<WorkbenchArtifact>(payload, { source: `GET /projects/${projectId}/artifacts` })
     },
 
-    artifact(projectId, artifactId) {
-      return http.get<WorkbenchArtifact>(`${projectPath(projectId)}/artifacts/${artifactId}`)
-    },
-
-    createArtifact(projectId, body, options = {}) {
-      // 产物没有删除端点、只归档（project.md §7），所以「重复点击建出两份草稿」的代价尤其高；
-      // 同样按 README §2.7 支持调用方传入幂等键。
-      return http.post<WorkbenchArtifact>(`${projectPath(projectId)}/artifacts`, body, {
-        idempotencyKey: options.idempotencyKey,
-        signal: options.signal,
-      })
-    },
-
-    updateArtifact(projectId, artifactId, body, etag) {
-      // etag 必填的理由同 update()：project.md §7 要求带 If-Match，
-      // 且 confirmed 产物改内容必须回 needs-review，服务端要靠版本判断这是不是同一份内容。
-      return http.patch<WorkbenchArtifact>(`${projectPath(projectId)}/artifacts/${artifactId}`, body, {
-        ifMatch: etag,
-      })
-    },
-
-    async versions(projectId) {
-      // 裸数组而不是 Page（project.md §8）：版本是有限集合，不分页。
-      // 但仍借共享 asPage 做形状校验后取 items —— 认不出的形状必须抛错，
-      // 不能把 `{nope:true}` 当版本数组传下去；核心层只提供 asPage，没有数组版助手。
-      // restorable=false 的项（旧成片、分镜草稿）禁止显示可用恢复按钮，判定交给界面。
-      const payload = await http.get<unknown>(`${projectPath(projectId)}/versions`)
-      return asPage<ProjectVersion>(payload, { source: `GET /projects/${projectId}/versions` }).items
-    },
-
-    restoreVersion(projectId, versionId, options = {}) {
-      // 202 + TaskAcceptedResponse：只表示「受理了一个 restore 任务」（project.md §8、README §2.3），
-      // 恢复完成才改项目内容，所以调用方拿到后应订阅该任务的事件流。
-      // restorable=false 的来源服务端返回 422 capability_unavailable，这里如实抛出、不降级成 500 或空对象。
-      return http.post<TaskAcceptedResponse>(
-        `${projectPath(projectId)}/versions/${versionId}/restore`,
-        undefined,
-        { idempotencyKey: options.idempotencyKey, signal: options.signal },
-      )
-    },
   }
 }

@@ -14,7 +14,7 @@ export function deliveredReferences(items: DeliverableAsset[]): LibraryReference
     }
     if (item.source === 'fx') return {
       id: `technique:${item.fxId ?? item.assetId}`, kind: 'technique', role: 'context', label: item.name,
-      techniqueId: item.fxId ?? item.assetId, version: item.fxVersion,
+      techniqueId: item.fxId ?? item.assetId, version: item.fxVersion, techniqueVersion: item.fxVersion,
       intent: item.purpose === 'reference' ? 'reference' : 'apply',
     }
     return {

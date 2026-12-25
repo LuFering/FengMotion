@@ -131,7 +131,6 @@
 .ssw-canvas-caption b { color: var(--tx); font-weight: 550; }
 .ssw-cap-sep { opacity: .45; }
 .ssw-cap-num { color: var(--tx2); }
-.ssw-cap-cp { color: var(--tx3); }
 .ssw-cap-bar {
   width: 54px;
   height: 4px;
@@ -270,31 +269,6 @@
 }
 .ssw-card-sub svg { flex: none; opacity: .78; }
 
-.ssw-card-cp {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--tx) 5%, transparent);
-  color: var(--tx3);
-  font-size: 10.5px;
-  line-height: 14px;
-  white-space: nowrap;
-}
-.ssw-card-cp i {
-  width: 5px;
-  height: 5px;
-  transform: rotate(45deg);
-  background: color-mix(in srgb, var(--acc) 70%, transparent);
-  border-radius: 1px;
-}
-.ssw-card-cp[data-s='waiting'] {
-  background: color-mix(in srgb, var(--warn) 15%, transparent);
-  color: var(--warn);
-}
-.ssw-card-cp[data-s='waiting'] i { background: var(--warn); }
 
 /* 中部语义预览窗：严格固定高度 98px */
 .ssw-card-window {
@@ -523,7 +497,6 @@
 .ssw-panel-nav > i { width: 1px; height: 14px; margin: 0 4px; background: var(--line); }
 .ssw-panel-heading { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--tx); overflow-wrap: anywhere; }
 .ssw-panel-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.ssw-panel-cp { font-size: 11px; color: var(--tx3); }
 .ssw-panel-opt {
   font-size: 10.5px;
   padding: 1px 6px;
@@ -567,19 +540,6 @@
 .ssw-expected-dot { flex: none; width: 5px; height: 5px; margin-top: 7px; border-radius: 50%; background: color-mix(in srgb, var(--acc) 60%, var(--tx3)); }
 
 .ssw-instruction { font-size: 13px; color: var(--tx); line-height: 1.7; margin: 0 0 14px; }
-.ssw-checkpoint-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  margin: 0 0 14px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--acc) 7%, var(--panel2));
-  font-size: 12px;
-  color: var(--tx2);
-  line-height: 1.55;
-}
-.ssw-checkpoint-note svg { flex: none; margin-top: 2px; color: var(--acc-tx); }
 .ssw-details { margin: 10px 0; font-size: 12px; border-top: 1px solid color-mix(in srgb, var(--tx) 7%, transparent); padding-top: 10px; }
 .ssw-details summary { cursor: pointer; color: var(--tx2); font-weight: 500; }
 .ssw-details code { display: inline-block; margin-top: 6px; padding: 2px 6px; border-radius: 4px; background: var(--panel2); font-size: 11px; overflow-wrap: anywhere; color: var(--tx3); }
@@ -852,7 +812,6 @@
 .ssw-directory-item { width: 100%; justify-content: flex-start; min-height: 32px; height: auto; padding: 6px 8px; gap: 8px; font-size: 12px; white-space: normal; text-align: left; }
 .ssw-directory-item > span:first-child { color: var(--tx3); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
 .ssw-directory-item > span:nth-child(2) { flex: 1; min-width: 0; }
-.ssw-dir-cp { font-style: normal; font-size: var(--fm-text-mini, 10.5px); line-height: var(--fm-leading-mini, 14px); padding: 1px 5px; border-radius: 4px; background: var(--panel2); color: var(--tx3); flex: none; }
 .ssw-directory-item[aria-current] { background: var(--sel); color: var(--acc-tx); }
 
 /* Tactile 主题精细适配 */
@@ -864,7 +823,6 @@ html[data-theme='tactile'] .ssw-card-window:not([data-kind='video']):not([data-h
 html[data-theme='tactile'] .ssw-card-window[data-kind='video'] { background: #22231f; }
 html[data-theme='tactile'] .ssw-step-badge { border: 1.5px solid color-mix(in srgb, var(--line2) 45%, transparent); }
 html[data-theme='tactile'] .ssw-step-badge[data-current] { background: var(--acc); border-color: var(--line2); color: var(--acc-ink); }
-html[data-theme='tactile'] .ssw-card-cp i { background: var(--line2); }
 html[data-theme='tactile'] .ssw-corner-marks { stroke: color-mix(in srgb, var(--line2) 42%, transparent); }
 html[data-theme='tactile'] .ssw-card-window[data-kind='image'] .ssw-item-dot,
 html[data-theme='tactile'] .ssw-card-window[data-kind='audio'] .ssw-item-dot,
@@ -902,7 +860,7 @@ html[data-theme='tactile'] .ssw-upload-purpose {
   .ssw-project-pill { max-width: 110px; padding: 0 7px; }
   .ssw-panel { width: calc(100% - 24px); max-width: 360px; top: 8px; bottom: 8px; }
   .ssw-canvas-caption { left: 12px; top: 10px; max-width: calc(100% - 24px); }
-  .ssw-cap-cp, .ssw-cap-bar { display: none; }
+  .ssw-cap-bar { display: none; }
   .ssw-canvas-tools.wfe-dock { bottom: 12px; padding: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .ssw * { transition: none !important; animation: none !important; } }

@@ -1,5 +1,345 @@
 # 项目进度
 
+## 2026-12-26 · 工作台派遣 Bot 第一阶段
+
+- **源码已改**。工作台 Codex 改稿请求显式启用动态工具。小字接收正文和每行字数限制，独立核对后交付 JSON。父作业沿用原项目写入权，Bot 无需额外创作作业。未改页面布局。
+- **已通过**。隔离项目实测 GPT-6.3 Astra / medium 自动发现、派遣、查询、取回，原请求重复提交只交付一份报告。真实模型另测排队取消和冷续接。63 项后端专项及打包通过。前端类型检查、Lint、生产构建及分批 1102 项测试通过。后端 Node 测试 91 项通过，4 项显式浏览器渲染用例未启用。见[核验记录](backend/docs/audits/2026-12-26-Bot派遣核验.md)。
+- **未执行**。本轮止于受限字数报告。语义断行、字幕文件应用与视频预览属于 P0-2。仅源码与隔离构建，未部署或发布。
+
+## 2026-12-26 · Bot 真实模型验收
+
+- **源码已改**。小羽在普通追问下曾只给文字选项，界面把列表当成可采用稿。只读 Bot 现在通过作业 `intent` 提供选项卡规则，用户无需描述格式。消息与草稿保持原样。测试固定 Codex `gpt-6.3-astra` / medium，未改变日常引擎选择，未部署、未发布。
+- **已通过**。[在线验收](frontend/tests/bots-live.browser.mjs) 改用日常说法。在独立项目中，小羽按项目时长生成分镜，追问「茶篮上那个小细节」时将蓝丝带写进旁白。手动采用只追加新版一次。第三轮显示晨雾和夕阳两项，点选晨雾后生成对应旁白，第五轮从执行流停止，项目笔记不变。
+- **已查验**。五条 Codex `turn_context` 均为指定模型和强度。隔离库中十条会话消息均未夹带规则，作答轮的作业也未追加规则。复测期间曾有一次只收到计划条目、未返回正文，补充直接交付正文的指示后重新跑通，未验证长期稳定性。
+- **已通过**。前端类型检查、Lint、生产构建及 46 项 Bot 专项。全量测试分两段合计 1101 项通过，续跑与对照记录见[前端开发进度](frontend/docs/dev/开发进度.md)。
+
+## 2026-12-26 · 工作台第四轮收口（窄窗居中悬浮窗、双版对比/实时编辑加固、三库会话隔离与场景精修防丢稿）
+
+- **源码已改**。四路多模型（Codex-FM / OpenCode / Antigravity / DeepSeek Harness）只读深审后按独占写集并行实现，并经三路跨模型交叉复核与真机截图目视核对收口全部阻断与边界问题：
+  - **窄窗控制台居中悬浮窗与会话/草稿/Bot 隔离**：[topbar-tabs.css](frontend/src/features/workbench/styles/open-workbench/topbar-tabs.css) 与 [columns.css](frontend/src/features/workbench/styles/open-workbench/columns.css) 将 `≤960px` 窄窗 `.open-workbench-conversation` 由右侧贴边抽屉统一改为顶栏以下几何居中的 `16px` 圆角悬浮窗（避开 `40px` 标题栏遮挡、同步浅/深/触感三主题描边与投影，编辑态除外），并去除 `961–1023px` 停靠列多余左框线；[useReviewContext.ts](frontend/src/features/workbench/hooks/review/useReviewContext.ts) 为三库引用补齐 `(projectId, sessionId)` 会话隔离桶；[RightPanel.tsx](frontend/src/features/workbench/components/RightPanel.tsx) 按 `usageKey` 隔离上下文压缩锁、排队项快照 `mode`、只读提问卡前置校验、发送快照/失败回填/成功撤下三库与 `+` 上传引用并按 `sessionDraft.key` 隔离草稿同步不误删默认种子；[draftReferences.ts](frontend/src/features/workbench/model/draftReferences.ts) / [submitFilmCorrection.ts](frontend/src/features/workbench/services/submitFilmCorrection.ts) 拦截旧草稿无真实 `assetId` 的合成参考片并持久化 `refAvoid`；[draftImages.ts](frontend/src/features/chat/model/draft/draftImages.ts) 与 [useBoundSession.ts](frontend/src/features/workbench/hooks/session/useBoundSession.ts) 支持大截图 `previewImage` IndexedDB 外存、清理同步摘除内存槽位、异步读回期间改文字保留 `imageToken` 及 `__draft__` 换键完整迁移；删除零引用死组件 `ModifySettingsPanel.tsx`，[App.tsx](frontend/src/app/App.tsx) / [ProjectBotMenu.tsx](frontend/src/features/bots/components/ProjectBotMenu.tsx) / [botRunner.ts](frontend/src/features/bots/services/botRunner.ts) 修复 Bot 返回钉住态归属校验与离开自动释放、`unknown` 态始终可重读、首条消息失败回收空会话与按 `[adoptionId, mode]` 去重。
+  - **双版对比、实时辅助线、取帧取消与直接编辑加固**：[WorkbenchPreviewCompare.tsx](frontend/src/features/workbench/components/WorkbenchPreviewCompare.tsx) 与 [useStageVisuals.ts](frontend/src/features/workbench/hooks/stage/useStageVisuals.ts) 修复 React 19 StrictMode 首次挂载清 `src`、单主时钟同步与双版不同时长初始对齐/结束夹紧、`onDiscuss` 透传真图元与 `±0.35s` 框选可见窗口、优先对比 `[viewedPreview, newest]`；[MonitorVisual.tsx](frontend/src/features/workbench/components/stage/MonitorVisual.tsx) 与 [MonitorOverlayGuides.tsx](frontend/src/features/workbench/components/MonitorOverlayGuides.tsx) 为实时预览补齐辅助线并以 `film:`/`guides:` 独立 key 彻底消除成片换版残留重复 `<video>`；[useTargetReferences.ts](frontend/src/features/workbench/hooks/modify-target/useTargetReferences.ts) 与 [TopBarTools.tsx](frontend/src/features/workbench/components/topbar/TopBarTools.tsx) 透传 `live.capture` 并禁止实时态回退读取成片，PNG 导出改走 `toBlob` + 文件名清洗；[sourceRender.ts](frontend/src/api/sourceRender.ts) / [useLivePreview.ts](frontend/src/features/workbench/hooks/stage/useLivePreview.ts) / [HistoricalLivePreviewDialog.tsx](frontend/src/features/workbench/components/HistoricalLivePreviewDialog.tsx) / [LiveEditBar.tsx](frontend/src/features/workbench/components/stage/live-edit/LiveEditBar.tsx) / [fields.tsx](frontend/src/features/workbench/components/stage/live-edit/fields.tsx) 补齐后台取帧 `AbortSignal`、消除快关快开启停循环死锁并返回 `DELETE` Promise、统一 `settleCommit` 防止原址刷新或丢回执导致写回锁死、历史预览续期更新地址及禁用/失活预览回滚；[AnnotationDetails.tsx](frontend/src/features/workbench/components/rightpanel/AnnotationDetails.tsx) / [annotationItems.ts](frontend/src/features/workbench/model/annotationItems.ts) / [useAnnotationItems.ts](frontend/src/features/workbench/hooks/modify-target/useAnnotationItems.ts) / [FrameShortcut.tsx](frontend/src/features/workbench/components/rightpanel/FrameShortcut.tsx) 修复批注删除、Esc 穿透与切媒体清画布。
+  - **工作台主控接线、场景精修防丢稿与画面规格串行保存**：[Workbench.tsx](frontend/src/features/workbench/Workbench.tsx)、[WorkbenchTopBar.tsx](frontend/src/features/workbench/components/WorkbenchTopBar.tsx)、[WorkbenchConsole.tsx](frontend/src/features/workbench/components/console/WorkbenchConsole.tsx)、[TopBarElements.tsx](frontend/src/features/workbench/components/topbar/TopBarElements.tsx)、[useElementInspector.ts](frontend/src/features/workbench/hooks/stage/useElementInspector.ts) 补齐对比引用写回 `targetSnapshot`/代际刷新、切换草稿键清理局部目标、顶栏独立「打开场景编辑器」入口与「···」菜单中「源码异常恢复」去重、放开 `placement === null` 列表文字编辑；[SceneEditorWorkspace.tsx](frontend/src/features/scene-editor/SceneEditorWorkspace.tsx)、[document.ts](frontend/src/features/scene-editor/model/document.ts)、[sceneEditorService.ts](frontend/src/features/scene-editor/services/sceneEditorService.ts)、[sceneRender.ts](frontend/src/features/scene-editor/services/sceneRender.ts) 统一页签离开校验/落盘同步、未手动改 JSON 时不覆盖画布编辑、导出中离开提示、跨项目导入独立文档 ID、移除硬编码 `token` 路径并校验 `bridge.js` `r.ok`；[useProjects.ts](frontend/src/features/project/hooks/useProjects.ts) 与 [MonitorStageEmpty.tsx](frontend/src/features/workbench/components/MonitorStageEmpty.tsx) 按项目串行保存画面规格防 412、失败保留草稿支持重试且彻底删除项目等待清图。
+- **已通过**。`cd frontend && npx tsc -b --pretty false`、`npm run lint`（0 warnings / 0 errors，886 files）、`npm run build`（独立目录 `/tmp/fm-r4-dist`）、全量单测 `tests/*.test.mjs`（先跑全量 1099 项 1090 通过 / 8 跳过 / 1 源码格式断言未匹配，修复 `useLivePreview.ts` 格式并去重 `WorkbenchTopBar.tsx` 菜单项后复跑 `live-preview-lifecycle` 与第四轮 3 份专项测试共 61/61 全部通过）。
+- **已查验**。经三路跨模型交叉复核并吸收全部阻断与高价值修复；无头 Chromium 实拍核验 4 场景（0 页面报错）：`820×720` 窄窗控制台居中圆角悬浮窗（浅色与触感主题，`position:fixed`、`16px` 圆角、`left=rightGap=130px`、`top=56px` 严避 `40px` 顶栏且顶栏页签可点击）、`1440×900` 深色双版真实 MP4 对比视图（双 `<video>` `src` 完整解码 `640×360`、点击引用退出并落目标草稿）、`1440×900` 浅色主舞台（`v2→v1→v2` 换版后 DOM 仅存 1 个 `<video>`、辅助线浮层渲染、「···」菜单含独立「打开场景编辑器」且「源码异常恢复」不重复）。
+- **未执行**。使用模拟后端路由完成真机浏览器截图验收，未调用真实模型或执行后端 Maven 测试（当前容器无 JDK/Maven），未提交、部署、安装或发布。
+
+## 2026-12-25 · 工作台第三轮接线打通（源码恢复窗、记录/上传/SSE 对齐、时间线实时联动与预设解阻）
+
+- **源码已改**。四路多模型（Codex-FM / OpenCode / Antigravity / DeepSeek Harness）只读深审后按独占写集并行实现，并经三路跨模型交叉复核收口全部边界问题（严格保持原有界面设计，新弹窗统一采用居中圆角悬浮窗）：
+  - **源码异常恢复居中悬浮窗与顶栏/预设收口**：新增 [SourceRecoveryDialog.tsx](frontend/src/features/workbench/components/SourceRecoveryDialog.tsx)（样式收敛至 [console.css](frontend/src/features/workbench/components/console/console.css)）打通 `GET/POST /source/recovery`（支持锁/属主存活全候选校验、恢复失败自动重读与手动「重新读取」、恢复后切会话防旧错误重弹）；在 [Workbench.tsx](frontend/src/features/workbench/Workbench.tsx)、[WorkbenchTopBar.tsx](frontend/src/features/workbench/components/WorkbenchTopBar.tsx)、[MonitorStageEmpty.tsx](frontend/src/features/workbench/components/MonitorStageEmpty.tsx)、[WorkbenchProjectBar.tsx](frontend/src/features/workbench/components/WorkbenchProjectBar.tsx)、[useWorkbenchExport.tsx](frontend/src/features/workbench/hooks/stage/useWorkbenchExport.tsx)、[useProjectRender.ts](frontend/src/features/workbench/hooks/stage/useProjectRender.ts) 接入异常自动弹窗与「···」常驻入口、补齐 `workflowBinding` 不可用/读取失败阻断出片与常规空态阻塞说明、常驻「回到上一版」禁用原因与空态工作流入口、移除死分镜徽章、对齐导出目标文案、`SkillFilm` 权威版本读取与会话隔离派生态；[backend-source-tools.md](frontend/docs/contracts/backend-source-tools.md) 补齐 `POST /source/recovery` 422/409/500 错误码表。
+  - **预设工作流不再永久阻断出片**：[workflowProjectBinding.ts](frontend/src/features/workflow/services/workflowProjectBinding.ts) 仅对非预设来源技能写入 `sourceIntegrationRevision`，消费 `ApplyResult`（含补齐的 `supportFilesCopied`）与 `preset_not_active` 归档提示；[BriefDrawer.tsx](frontend/src/features/workbench/components/console/BriefDrawer.tsx) 在「项目要求」居中悬浮窗中只读展示当前项目已应用的视频类型预设。
+  - **对话竞态、任务记录、上传校验与 SSE 对齐**：[taskEvents.ts](frontend/src/api/streams/taskEvents.ts) 改拉 `/events/snapshot` 并兼容裸 `TaskEvent` 与扁平 `{ message }` 错误帧；[useWorkbenchSubmit.ts](frontend/src/features/workbench/hooks/submit/useWorkbenchSubmit.ts) 与 [RightPanel.tsx](frontend/src/features/workbench/components/RightPanel.tsx) 修复 `ask` 双发竞态、提问卡作答防重入及跳过残留批注格式拦截、打开「项目要求」不再卸载对话区露出废弃 `ModifySettingsPanel`、切会话清状态、补齐附件 `accept` 7 种后端支持格式；[useWorkbenchUploads.ts](frontend/src/features/workbench/hooks/rightpanel/useWorkbenchUploads.ts) 与 [errors.ts](frontend/src/api/errors.ts) 补齐扩展名大小预检（64/4/2 MiB、总计 256 MiB）与未知码 413 回退 `payload_too_large`；[consoleRecords.ts](frontend/src/features/workbench/components/console/consoleRecords.ts)、[useConsoleRecords.ts](frontend/src/features/workbench/hooks/rightpanel/useConsoleRecords.ts)、[RecordPanel.tsx](frontend/src/features/workbench/components/console/RecordPanel.tsx) 修复跨会话「回原对话」跳转、创作任务耗时兜底、白话失败+工作稿保留、进行中任务按精确 `requestId` 停止与 `cancelled` 重新编辑；[useComposerEngine.ts](frontend/src/features/workbench/hooks/rightpanel/useComposerEngine.ts)、[BottomTray.tsx](frontend/src/features/workbench/components/BottomTray.tsx)、[creationTurnsStore.ts](frontend/src/features/chat/services/creationTurnsStore.ts)、[library.ts](frontend/src/api/library.ts)、[ResourcePicker.tsx](frontend/src/features/workbench/components/ResourcePicker.tsx)、[CheckpointDrawer.tsx](frontend/src/features/chat/components/CheckpointDrawer.tsx) 补齐单引擎状态透传、`rendering` 态防空 SSE 重连、参考片单页分页+`AbortSignal` 及检查点回退 `safetyId` 实话提示。
+  - **时间线实时联动、轨道 AI 语义与混音波形**：[WorkbenchMonitor.tsx](frontend/src/features/workbench/components/stage/WorkbenchMonitor.tsx)、[WorkbenchTimeline.tsx](frontend/src/features/workbench/components/WorkbenchTimeline.tsx)、[TimelineRows.tsx](frontend/src/features/workbench/components/timeline/TimelineRows.tsx)、[multitrackUpgrade.ts](frontend/src/features/workbench/components/timeline/multitrackUpgrade.ts) 恢复实时模式 `tl.tracks` 优先与双向联动、`externalPick` 清空同步清轨道高亮、成片元素时段标记 `!tl?.meta` 守卫、`key={projectId}` 保留视野并按 `effectiveZoom`/`safeSearchIndex` 防换版越界、多片段整轨放开并明确标注「请求 AI 静音/隐藏」且实时缺 `liveDurationMs` 阻断、停用实时模式错位成片混音波形。
+  - 另记录审计定位的后端待开发机（含 JDK/Maven）补修项：`CreationScope.java:161` 顶层单条 `region` 暂不支持 `live`、`CreationJobs.Job` 缺 `updatedAt`、`SourceCheckpointService.java:181` 安全快照记录失败删备份、`ChatSessionDetailController` 无 `PATCH` 会话重命名、`SourceRenderJobs.submit` 未核对技能步骤台账 `canRender`。
+- **已通过**。`cd frontend && npx tsc -b --pretty false`、`npm run lint`（0 warnings / 0 errors，884 files）、`npm run build`（独立目录）、全量测试 `tests/*.test.mjs`（先跑全量 1060 项中 1049 项通过、8 项因默认未加载 Playwright 条件跳过，3 项受更新的守卫/契约测试复跑 26/26 全部通过；含第三轮新增 3 份专项测试共 32 项）。
+- **已查验**。经三路跨模型交叉复核并吸收全部加固；无头 Chromium（1440×900，浅色 / 深色 / 触感三主题，0 页面报错）实拍核验 4 场景：源码异常恢复居中悬浮窗（浅色与触感像素级居中并真实提交 `POST /source/recovery`）、「项目要求」预设展示且背后对话区保活、「记录」页签停止/耗时/白话失败/已停止重新编辑与正常态顶栏整洁度。
+- **未执行**。使用模拟后端路由完成浏览器截图验收，未调用真实模型或执行后端 Maven 测试（当前容器无 JDK/Maven），未提交、部署、安装或发布。
+
+## 2026-12-25 · 多引擎识别、启动与模型选择
+
+- 源码已改。桌面查找五种 CLI。OpenCode 和 Antigravity CLI 使用 ACP，DSH、Codex 和 Claude 保留各自协议。设置支持单项重测和按模型读取强度。首页交接、工作台排队与失败重试保留原选择，派发前重新校验。详见[接入决策](docs/decisions/2026-12-25-多Harness接入.md)。
+- 已通过 Linux 隔离应用实测。DSH Flash-1214 / max 与 OpenCode GLM 5.4 / high 在同一项目会话交替四轮，两者均复述前轮内容。已查验实际模型与强度诊断及 OpenCode 工作稿落盘。
+- 已通过 Chromium 工作台测试。OpenCode / high 的排队消息失败后留在队首，切至 Claude 后继续发送仍携带原选择。设置页另有模型选取、单项重测和重载恢复测试。
+- 未执行 AGY Neon / high 的真实回合，CLI 当前要求交互登录。未执行已安装桌面图标启动及 Windows、macOS 实机验收。未部署、未发布。
+
+## 2026-12-25 · 弹窗统一居中悬浮窗（去除残留贴边侧栏抽屉）
+
+- **源码已改**。排查全仓前端弹层并将残留的贴右侧全高侧栏抽屉统一改为居中圆角悬浮窗：
+  - **项目工作稿悬浮窗**（[WorkflowDraftsPanel.tsx](frontend/src/features/workflow/components/WorkflowDraftsPanel.tsx)、[workflow-editor.css](frontend/src/features/workflow/styles/workflow-editor.css)）：移除 `.wfe-drafts-overlay` 贴右滑出布局与通天高度，统一改为居中圆角悬浮窗（`border-radius: 16px`、固定顶栏与底栏、主体内部滚动、三等分工作稿页签、三主题描边与阴影对齐 `BriefDrawer` / `GithubImportPanel`），支持点击遮罩关闭（存在未保存修改时安全弹出确认提示）。
+  - **素材库窄窗详情悬浮窗**（[AssetInspector.tsx](frontend/src/features/assets/components/AssetInspector.tsx)、[library.css](frontend/src/features/assets/styles/myassets/library.css)、[responsive-themes.css](frontend/src/features/assets/styles/myassets/responsive-themes.css)）：将窄窗（`≤ 1200px`）弹出的 `<dialog className="mya-inspector">` 由贴右全高抽屉改为居中圆角悬浮窗，并补充点击外部遮罩关闭。
+- **已通过**。`cd frontend && npx tsc -b --pretty false`、`npm run lint`（0 warnings / 0 errors，877 files）、`node --test tests/workbench-brief-handoff-drafts.test.mjs`（8/8，含悬浮窗防回退断言）、`npm run build`（独立目录）。
+- **已查验**。无头 Chromium 实拍核对 4 场景截图（0 页面报错）：「项目工作稿」悬浮窗 1440×900 浅色 / 深色 / 触感三主题（像素级水平居中 `left=rightGap=350px`、`16px` 圆角、点击遮罩关闭与未保存更改确认拦截），以及素材库 1080×860 窄窗「素材详情」居中悬浮窗（`left=rightGap=320px`、`top=bottomGap=70px`、点击遮罩关闭）。
+- **未执行**。使用模拟路由完成截图验收，未执行后端测试，未提交、部署、安装或发布。
+
+## 2026-12-25 · 工作台第二轮接线打通（出片恢复、元素编辑、技能资格与跨页交接）
+
+- **源码已改**。严格保持原有工作台界面布局、轨道样式与弹窗风格不变，聚焦真实后端契约对齐与边界修复：
+  - **工作稿恢复 API、出片接回、工作稿防抖与版本封面**：[sourceRender.ts](frontend/src/api/sourceRender.ts) 补齐 `GET/POST /source/recovery` 封装、`renderFailureInfo` 全业务码映射及轮询 404 / 503 `render_unavailable` 清理；[useProjectRender.ts](frontend/src/features/workbench/hooks/stage/useProjectRender.ts) 统一挂载/重连/切回前台的去重接回（含 `in_flight` 接回、卸载保护、并发锁与 `cancelled` 终态不误报红错），空创作记录改为运行 4s / 空闲 15s 重试；[useWorktreeState.ts](frontend/src/features/workbench/hooks/stage/useWorktreeState.ts) 单次瞬时读取失败保留最近成功快照，连续 2 次或 404 `not_found` 才清空，切项目/禁用同步清理；[projectClient.ts](frontend/src/api/projectClient.ts) 补 `posterUrl(projectId, version)` 并在 `StageFrame`、`WorkbenchPreviewCompare`、`SceneVersionPanel` 为场景视频透传 `<video poster>`。
+  - **声明式元素编辑、局部技能同步与出片资格**：[useElementInspector.ts](frontend/src/features/workbench/hooks/stage/useElementInspector.ts) 修复读取态闪错、工作稿 `dirty` 提前拦截、409 点「重新读取」切回最新与 `useRef` 防同帧双击；[directorWorkflowDispatch.ts](frontend/src/features/workbench/services/directorWorkflowDispatch.ts) 与 [useWorkbenchSubmit.ts](frontend/src/features/workbench/hooks/submit/useWorkbenchSubmit.ts) 取消局部修改跳过技能绑定同步并容错 `syncBySkill` 失败，放行未建会话时截帧（`sessionId: null`）并修正 `targetEpoch !==` 代际守卫；[Workbench.tsx](frontend/src/features/workbench/Workbench.tsx)、[WorkbenchTopBar.tsx](frontend/src/features/workbench/components/WorkbenchTopBar.tsx)、[WorkbenchMonitor.tsx](frontend/src/features/workbench/components/stage/WorkbenchMonitor.tsx)、[MonitorVisual.tsx](frontend/src/features/workbench/components/stage/MonitorVisual.tsx)、[MonitorStageEmpty.tsx](frontend/src/features/workbench/components/MonitorStageEmpty.tsx) 仅对已绑定技能工作流的项目只读消费 `canRender` / `renderReadyReason` 并透出原因与禁用态。
+  - **原文完整性、工作稿错误分流与跨页交接**：[BriefDrawer.tsx](frontend/src/features/workbench/components/console/BriefDrawer.tsx) 与 [useConsoleRecords.ts](frontend/src/features/workbench/hooks/rightpanel/useConsoleRecords.ts) 接入 `originalIntegrity === 'suspect'` 警告横幅；[WorkflowDraftsPanel.tsx](frontend/src/features/workflow/components/WorkflowDraftsPanel.tsx) 细分 400 `workflow_not_initialized` 与 409 `project_busy` / `draft_unsafe` / `draft_conflict`、冲突刷新按当前页签隔离，并新增「关键决定（`decisions.md`）」第 3 页签；[Home.tsx](frontend/src/features/home/Home.tsx)、[useWorkbenchUploads.ts](frontend/src/features/workbench/hooks/rightpanel/useWorkbenchUploads.ts)、[RightPanel.tsx](frontend/src/features/workbench/components/RightPanel.tsx)、[App.tsx](frontend/src/app/App.tsx)、[Workflow.tsx](frontend/src/features/workflow/Workflow.tsx)、[botRunner.ts](frontend/src/features/bots/services/botRunner.ts) 修复 `reasoningEffort` 透传与清零、超额裁切 `dropped` 与纯附件提示、`.catch` 清理、离开清 `homeTransfer`、工作台直达绑定工作流画布与 Bot `draft_unsafe` 映射。
+- **已通过**。`cd frontend && npx tsc -b --pretty false`、`npm run lint`（0 warnings / 0 errors，877 files）、`npm run build`（独立目录）、6 组定向回归 67 项（含新增 3 份专项测试共 32 项）、全量单测 `node --test --test-concurrency=3 tests/*.test.mjs`（1020 项中 1012 项通过、0 失败、8 项因默认未加载 Playwright 条件跳过）。
+- **已查验**。经三路跨模型子代理交叉复核并修复 8 项边界问题；通过无头 Chromium（1440×900，深色 / 浅色 / 触感三主题，0 页面报错）实拍核验 4 场景：顶栏出片资格禁用与原因、「项目要求」原文完整性告警、主舞台与双版对比 `<video poster>`、工作台直达绑定工作流画布与 `decisions.md` 409 `project_busy` 分流。
+- **未执行**。使用模拟路由完成浏览器截图验收，未调用真实模型或真实后端渲染，未执行后端 Maven 回归（当前容器无 JDK/Maven），未部署、安装或发布。
+
+## 2026-12-25 · 工作台 Bot 项目入口与会话交接
+
+- **源码已改**。工作台顶栏增加本项目 Bot 任务与已采用记录入口。可返回指定成员会话、并肩镜头或执行流，查看最新任务状态并对未知状态只读重查。采用稿可预览全文或分镜口播并手动追加到当前会话草稿，重复引用不会重复追加。通过工作台「分配任务」选成员后直接打开可编辑确认卡，确认前不发送创作作业。
+- **源码已改**。Bot 草稿与发送状态按项目和角色保存在当前窗口内存，跨页切换保留；发送完成清理旧稿时保留同时输入的下一句，旧输入框卸载不会复活已发送草稿。回到工作台时固定原来的会话选择，包括最初没有工作台会话的情况。
+- **源码已改**。后端只读作业以 awaiting_info 结束时，带正文的普通 Bot 成稿在前端恢复为可采用的完成状态，结构化提问仍保留待补充状态。后端 API 和持久化规则没有更改。
+- **已通过**。`npx tsc -b`、`npm run lint`、独立目录生产构建、前端全量测试 1020 项（0 失败、0 跳过）、文档同步检查与 `git diff --check`。Chromium 真实 HTTP 联调使用独立 SQLite、项目文件和重建后端，覆盖任务确认、首轮、逐镜交接、方案换版、采用写入、口播引用、防重复、提问回复、停止及无工作台会话返回。模型 SDK 使用固定协议响应。桌面与 720px 窄窗在浅色、深色、触感主题下菜单均保持视口内。
+- **未执行**。未调用真实付费或在线模型，未连接用户项目服务，未安装、部署或发布。
+
+## 2026-12-25 · 工作台前后端接线加固与生命周期修复
+
+- **源码已改**。保持原有工作台界面布局、轨道样式与弹窗设计不变，聚焦真实后端契约对齐与异步生命周期修复：
+  - **预览生命周期与防竞态**：实时预览切出、切项目或卸载时按租约主动调用 `DELETE /live-preview` 释放后端进程，并串行等待在途启动/保活 `POST` 落定；`build-error`（仅非空错误）、`runtime-error`、`no-composition` 终态清掉「源码已更新」遮罩与时间线锁；`url` 切换在 effect 内重置写回状态与挂起截帧，轨道分组改为 O(n) 预计数。历史源码预览失败后重试会摘除旧失败租约并重新启动，关闭时等待在途 2 分钟保活续期落定再释放。
+  - **真实队列、三库投递与空白项目上下文**：排队续发与「现在开始」脱离 `MockStudioApi`，改走真实创作提交并共享提交在途锁、失败回填与工程忙碌/后端创作任务运行态判定；右栏排队出队增加在途防并发锁。参考片与特效经待发送抽屉投递到工作台统一使用真实片段 `segmentId`、`technique:` 去重键、意图与 `techniqueVersion` 校验字段。空白无会话项目支持预先选择技能并在建会话后迁移。上下文压缩后新消息到来自动解冻水位并拦截并发压缩。
+  - **项目要求与跨模块交接**：「项目要求」支持多行纠正记录解析、本机保留项切项目隔离，并只读展示 Bot 采用写入的 `decisions.md`（读取异常独立降级）。工作台内切项目走导航守卫并同步会话；Bot 跳工作台先记录目标会话并等待会话刷新后再切换；`WorkflowEditor` 优先走 `onOpenWorkbench`；挂载消费 `?panel` / `?edit` 后清理一次性参数。
+- **已通过**。`cd frontend && npx tsc -b --pretty false`、`npm run lint`（0 warnings / 0 errors）、8 组定向回归 74 项（含新增 `tests/live-preview-lifecycle.test.mjs` 23 项）、`npm run build`、全量前端单测 `node --test --test-concurrency=3 tests/*.test.mjs`（982 项中 974 项通过、0 失败、8 项因默认未设 `NODE_PATH` 加载 Playwright 跳过）；另在 Chromium 实拍验收中顺带修复了 `trackRequest` 的 `finally` 未捕获拒绝、`HistoricalLivePreviewDialog` 被默认 `sm:max-w-sm` 压窄裁切以及 `parseCorrections` 无前缀 `影响范围：` 元数据行截断，复跑类型、Lint 与定向 33 项均通过。
+- **已查验**。通过本机 Chromium（1440×900，浅色/深色/触感三主题，拦截模拟接口，0 页面报错）目视核验 4 场景截图：主工作台原设计无回归、一次性 `?panel` URL 参数自动清理、「项目要求」多行修改记录与 `decisions.md` 只读展示、历史版本预览首启失败点击「重试」恢复与关闭触发 `DELETE`、空白无会话项目预选技能控件可见。另查验后端两处既有小缺口待在含 JDK/Maven 环境中补修：`LivePreviewService.isActive` 未限定 `session.version == null`、`WorkflowProjectController.correction` 未透传 `clientRequestId`。
+- **未执行**。未连接真实模型或真实后端执行端到端制作与渲染，未执行后端 Maven 回归（当前容器不含 JDK/Maven），未部署、安装或发布。
+
+## 2026-12-25 · 双 Bot 并肩协作
+
+- **源码已改**。同一项目可在单人和并肩之间切换。两栏独立编辑和查看执行流，支持拖动、换位和窄窗切换。已完成的分镜可逐镜交给搭档，确认后才提交。按原运行和镜头行序关联方案，采用时附镜号。视觉导演仍以文字交付，配色取自回复，项目封面标明参考来源。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`、`npm run build`（独立输出目录）。`node --test --test-shard=N/3 --test-concurrency=3 tests/*.test.mjs` 分三批共 956 项通过，含 Bot 模型 38 项。
+- **已查验**。Chromium 使用模拟接口核对三主题、宽窄窗口、换位、换人、双向定位、单镜首轮和追问、换版后采用与刷新恢复、错误重试、项目隔离和已有多人分工。封面使用测试项目数据。
+- **未执行**。未连接真实引擎或写入用户项目，未安装或发布。
+
+## 2026-12-25 · 工作台历史版本源码只读预览
+
+- **源码已改**。版本行的更多菜单仅对有完整源码快照与指纹的工程版本显示「源码只读预览」。独立弹层通过历史预览接口启动指定快照，关闭、切换版本或卸载时停止临时预览；不接当前工作稿的轨道、修改目标和源码编辑。
+- **已查验**。后端历史预览接口使用指定版本快照，缺少快照时拒绝启动；工作台原有成片回看与时间线保持不变。
+- **已通过**。`cd frontend && npm run lint`、`npx tsc -b --pretty false`、`node --test --test-concurrency=3 tests/*.test.mjs`（953 项中 945 项通过、0 失败、8 项跳过）、`npm run build`；根目录 `node scripts/verify-docs-sync.mjs --working-tree` 与 `git diff --check` 均通过。版本面板定向测试 3 项通过。
+- **已查验**。入口按工程类型、源码快照和指纹判定；关闭或切换时按项目/版本租约释放临时预览。
+- **未执行**。尚未在真实桌面项目上启动历史预览或进行三主题浏览器截图验收。
+
+## 2026-12-25 · Bot 多人分工协作
+
+- **源码已改**。采用后可交给推荐成员，也可从「分工协作」或角色的「已采用」记录选择多人。按专长预览交接内容，分别准备草稿。项目成员入口显示待确认数量，每份草稿由用户确认发送。
+- **已查验**。Chromium 使用模拟项目核对三主题、宽窄窗口、取消、多人草稿、重复交接保留编辑、跨项目隔离与单人快捷交接。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`、`npm run build`（独立输出目录），根目录文档同步检查和 `git diff --check`。全量测试中断后按 `node --test --test-shard=N/3 tests/*.test.mjs` 分三批，共 952 项。第二批首次有 4 项工作台重发测试失败，单文件与降低并发后的整批复跑均已通过。
+- **已查验**。历史稿按所选版本交接，原文缺失时无交接入口，忙碌成员不可选。已查验执行流切换、停止及历史读取失败时的重试。
+- **未执行**。未连接真实模型，未写入用户项目，未安装或发布。
+
+## 2026-12-25 · Bot 角色概览与嵌入式右栏
+
+- **源码已改**。点击头像或名字查看当前项目的任务、已采用成果和角色专长。支持从头像旁的编辑按钮修改资料，从任务区进入分配确认。响应状态打开执行流，宽窗用竖线隔开，窄窗单栏查看。追问输入条单行起步，按内容增高。
+- **已查验**。Chromium 使用模拟项目和作业事件，查验三主题、宽窄窗口、角色与执行流切换、分配确认、采用与交接、停止及读取失败后重试。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`、`npm run build`（独立输出目录），`node --test --test-concurrency=5 tests/*.test.mjs` 共 951 项。根目录 `node scripts/verify-docs-sync.mjs --working-tree` 和 `git diff --check` 已通过。
+- **未执行**。未连接真实模型或写入用户项目，未部署、安装或发布。
+
+## 2026-12-25 · Bot 右侧执行流（初版）
+
+- **源码已改**。角色名旁的响应状态打开右侧浮窗，复用工作台消息线程、创作进度、工具调用和计时。主对话只接收用户要求与最终回复，保留提问、交付、采用和追问。任务结束后可回看，收起浮窗不会停止任务。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`、`npm run build`（独立输出目录）。首次全量测试因磁盘空间耗尽中断，清理过期 Vite 临时缓存后 `node --test --test-concurrency=3 tests/*.test.mjs` 已通过 949 项，Bot、工作台消息流与回合编排定向复跑 47 项已通过。根目录 `node scripts/verify-docs-sync.mjs --working-tree` 已通过。
+- **已查验**。Chromium 模拟创作作业和 SSE 增量，覆盖三主题、宽窄窗口、开关浮窗、切换成员、终态交付和回看。另查验停止只发送一次取消请求、停止后读取历史失败仍能从浮窗重试。
+- **未执行**。未连接真实模型，未操作真实项目，未部署或发布。
+
+## 2026-12-25 · Bot 项目成员与任务分配
+
+- **源码已改**。五位内置成员按职责提供不同的首轮选项，保留自定义资料与项目对话。成员面板显示分工、待确认草稿和运行状态。分配时核对项目、负责人、交付物与要求。
+- **源码已改**。标准分镜回复可以按镜号查看画面、口播和时长，结构明确的口播润色稿可与原稿对照。手动采用后可将同项目的结果交给下一位成员，保留已有输入和对话，确认后发送。
+- **已通过**。`npx tsc -b`、`npm run lint`、`npm run build`（独立输出目录）与根目录 `node scripts/verify-docs-sync.mjs --working-tree`。全量测试首次并发运行有一项工作台图片草稿清理用例失败，定向复跑 42 项已通过，`node --test --test-concurrency=3 tests/*.test.mjs` 已通过 945 项。补充交接断言后 `node --test tests/bots-model.test.mjs` 已通过 33 项。
+- **已查验**。Chromium 生产构建与模拟项目接口，核对三主题、1440 × 900 与 900 × 740、切换项目保留草稿、采用后交接、完整稿件、空项目及读取失败重试。确认分配前无发送请求，确认后包含选定的编导要求，模拟消息发送失败时保留输入与确认卡。
+- **未执行**。未连接真实模型或写入真实项目，未部署、未发布。
+
+## 2026-12-25 · 工作台区域批注随草稿恢复
+
+- **源码已改**。大截图按项目和会话存入本机独立图片库。刷新时匹配版本、来源和原始区域，保留读图期间的新输入。删除会话、永久删除项目或清理未发送草稿时同步清理图片，归档保留。成片元数据晚到时保留批注，交给提交校验器检查。
+- **已查验**。工作台、轨道、批注浮窗和请求结构沿用原设计。普通未批注的预览帧仍执行原内联上限。详见[本机恢复决策](docs/decisions/2026-12-25-批注截图本机恢复.md)。
+- **已查验**。Chromium 浅色成片、触感实时预览（1440 × 960）刷新后均按「区域、时间段、区域」发送一次，模拟失败保留正文与两张截图。深色窄窗（900 × 900）删除图片记录后提示第 1 条失效，未发出创作请求。
+- **已通过**。图片库按真实草稿键执行项目级清理，可移除已无文字草稿对应的截图，并保留相近名称项目与清理事务之后写入的记录。读图期间的正文、附件、版本和目标替换继续通过定向回归。
+- **已通过**。最新代码前端全量测试 950 项全部通过、无跳过；图片持久化专项 18 项、类型检查、Lint、生产构建和文档门禁也通过。
+- **已查验**。测试期间 Vite 临时缓存曾耗尽磁盘，空间恢复后以单并发重跑全量测试并通过 950 项。
+- **未执行**。浏览器使用隔离工程，在创作请求发出时拦截，未调用真实模型或渲染。未部署、未发布。
+
+## 2026-12-25 · Bot 对话与项目任务
+
+- **源码已改**。按项目进入最近的 Bot 对话。首轮根据项目名称和目标时长询问开场，点选会更新可编辑的要求。项目任务抽屉显示各环节的交付物、状态和上次请求摘要。采用后可进入下一环，预览并手动带入台词或全文。
+- **源码已改**。收到回复后继续停留在对话，读稿、采用和追问均从当前对话进入。保留原有工作台组件、会话和项目方案写入接口。
+- **已通过**。`npx tsc -b`、`npm run lint`、`npm run build`、`node --test tests/*.test.mjs`（通过 NODE_PATH 加载本机 Playwright，934 项）。另跑 `node --test tests/bots-model.test.mjs` 共 32 项，含首轮预览身份复用与防重复保存。根目录 `node scripts/verify-docs-sync.mjs --working-tree` 已通过。
+- **已查验**。Chromium 生产构建配合模拟接口，在 1440 × 900 与 900 × 740 核对浅色、深色、纸感的对话、任务、稿件与口播交接。核对无项目、未设片长、开场选项写入、项目间切换草稿、项目和历史读取失败后重试。浏览器断言窄窗四行台词完整落在输入框内。
+- **未执行**。本轮未接入真实模型或写入真实项目，未安装桌面包，未发布。
+
+## 2026-12-25 · Bot 任务单与稿件
+
+- **源码已改**。首轮按交付物填写要求，脚本可取项目名与目标时长。完成后优先读稿，可回看同一对话中本机保留的较早稿件，或回到工作台同款对话继续修改。任务栏区分已有任务与尚可添加的模板。
+- **源码已改**。下一项任务可引用同项目其他 Bot 最近一次采用的原文，标准分镜表可只取口播。引用保留原有输入，不自动发送。草稿、发送状态与报错按项目和 Bot 隔离。项目读取失败时可重试。
+- **已通过**。`npx tsc -b`、`npm run lint`、`npm run build`、`node --test tests/*.test.mjs`（通过 NODE_PATH 加载本机 Playwright，929 项全部通过，含 Bot 32 项）。
+- **已查验**。Chromium 模拟项目接口，核对 1440 × 900 与 900 × 740 的浅色、深色、纸感截图。检查首轮预填、切换项目保留草稿、切换稿件、复制原文、继续修改、采用后取出口播、项目空态与读取错误重试。
+- **未执行**。本轮使用浏览器模拟项目接口，未调用真实模型或写入用户项目。未部署、未发布。
+
+## 2026-12-25 · 工作台批注逐条调整
+
+- **源码已改**。展开主输入框上方的目标详情，可编辑、重选或删除某条批注。重选在原浮窗确认，取消保留整组。删除后按保留顺序编号，同步主引用、选区和截图。只剩一条时恢复单条请求，删除最后一条前提示发送范围。
+- **已通过**。前端定向回归 39 项，分组全量回归 124 个文件共 929 项，类型检查、静态检查、生产构建与文档校验。隔离 Chromium 核对成片区域、时间段和精确元素的提交，重选首项后仍按原顺序发送，删除末项后只提交保留的目标。首项从区域改为片段后，单条请求保留所选轨道及 400–1500 毫秒范围，不再携带旧截图。删除最后一条只保留通用文字。**已查验**浅色、触感和深色窄窗截图。
+- **未执行**。创作请求在浏览器端拦截，未调用外部模型、渲染、安装或发布。
+
+## 2026-12-25 · 实时预览多元素精确修改
+
+- **源码已改**。沿用画面批注条、引用详情和主输入框。对同一工作稿的 2–8 个独立 JSX 元素按顺序填写要求，发送时一次提交。后端按文件检查重叠、原文和候选间隙，使用同一副本和快照写回。详见[多元素精确修改](docs/decisions/2026-12-25-多元素精确修改.md)。
+- **已查验**。Chromium 隔离项目的浅色、触感和深色窄窗截图，覆盖批注浮窗、编号详情、重复选择。原轨道样式目录与此前版本一致。
+- **已通过**。浏览器在创建作业前截获两处真实元素的请求，二次编辑后的要求与点选顺序一致。将该请求交给隔离副本的后端，模拟模型生成修改，实际执行 JSX 校验和快照写回，逐字比对结果。前端类型、静态检查、构建和全量分组回归 911 项已通过。后端 Maven 定向 71 项及 Node 定向 7 项已通过。
+- **未执行**。未调用外部模型生成视频，未安装桌面包，未发布。
+
+## 2026-12-25 · 画面区域与轨道联合批注
+
+- **源码已改**。同一成片或工作稿中可将区域、片段和时间段合并为 2–8 条批注。主输入框和参考图的编号一致，后端逐条核对区域边界、时间、来源和基线。精确源码元素继续单独提交。
+- **已通过**。隔离项目 Chromium 验证跨帧选区，以及成片和工作稿中区域、时间段、区域的交错提交。三组浏览器请求的范围与参考图经 Java DTO 解析、范围校验、图像校验及回显核对。精确源码元素仍定位到原文件与行号。缺图和拼图期间切换会话或目标时拦截提交。
+- **已通过**。前端类型、静态检查和构建，全量测试启动时收录的 893 项及随后新增的 9 项参考图测试。后端隔离定向 48 项。文档门禁与差异检查。
+- **已查验**。浅色、触感和暗色窄窗截图，参考图保留完整画面且标明对应编号。本轮没有修改工作台或轨道样式。
+- **未执行**。浏览器在发送创作请求时拦截，未调用真实模型、未渲染成片，未部署或发布。
+
+## 2026-12-25 · 多条轨道批注一次提交
+
+- **源码已改**。同一成片或实时工作稿内可追加 2–8 处片段与时间段要求。沿用确认行、引用详情和主输入框。发送前复核编号与目标，服务端按同一工作稿基线逐项验证并生成一份修改说明。
+- **已通过**。前端类型检查、静态检查、构建及全量测试 888 项，后端隔离定向测试 40 项，文档门禁及差异检查。隔离项目 Chromium 检查成片双片段、实时片段与时间段组合、刷新后恢复、缺号拦截、正文重编后单次请求和窄窗选区。
+- **已查验**。三主题截图，轨道样式目录与原版一致。
+- **未执行**。浏览器拦截创作请求，未调用真实模型、未渲染，未部署或发布。多个画面区域和源码元素联合批注仍在规划中。
+
+## 2026-12-25 · 轨道片段与时间选区批注
+
+- **源码已改**。时间线顶部移除「引用给 AI」。选中片段或时间段后显示就地工具条，主动打开「AI 修改」才接受输入。回车将目标及文字追加到当前会话。实时选区独立校验工作稿基线与时长，片段沿用轨道和片段身份。
+- **已通过**。前端全量 873 项，最后调整取消选择后定向串行复测 64 项，后端结构化范围及模块边界 16 项。Chromium 复测选中、聚焦、取消、选区回填、切换目标、滚动与画面联动。已查验浅色、深色、触感主题与 900 px 窄窗截图，原轨道样式目录与 f18668f0 一致。
+- **已查验**。本轮前段整站构建已通过。收尾再次执行 npm run build 时，Bot 模块类型改动导致 thread 与 threads 等字段不匹配，报错均在 features/bots。最新工作台独立类型检查和前端 Vite 构建已通过。
+- **未执行**。隔离项目测试拦截创作作业，未实际调用模型或重新渲染。未更新桌面安装，未发布。
+
+## 2026-12-25 · 工作台画面批注
+
+- **源码已改**。实时与成片共用悬浮批注条。点选元素或框选后可直接编辑可用属性，也可写修改要求。回车追加到当前会话草稿，已有目标先确认替换。发送前复核源码定位，区域保留截图和时刻。同步修复主输入框首次加载时偶发空白和切回成片时落点标记缺失。
+- **已通过**。Chromium 三次冷启动、实时元素点选、成片点选、实时框选、中文组字回车保护、窄窗回填与焦点、空批注和替换确认。隔离项目真实定位返回右侧标签调用处，拦截的区域请求为 1100 ms，包含截图和像素矩形。
+- **已通过**。前端全量 866 项。最后调整播放器监听后重跑相关 52 项、构建、静态检查及浏览器点选与跳帧。模拟工作稿指纹变化时，提交被拦截，原草稿保留。
+- **已查验**。浅色、深色、触感主题与 900 px 窄窗截图。时间线样式与 f18668f0 一致。
+- **未执行**。为保留测试工作稿，创作作业在发出前拦截，未调用模型改稿或重新出片。未更新桌面安装，未发布。
+
+## 2026-12-25 · 多轨裁剪末帧与同名父级
+
+- **源码已改**。工作稿和成片按声明时长与祖先可见窗口计算片尾，重名场景补全到能区分的上级。轨道名、片段名和时间都相同的引用会提示改名。桌面资源核对两份共用脚本，旧工程图标包单独固定原版。
+- **已通过**。九轨实片的左右标签均为 [12, 45) 帧。GLM 5.4 指定右区只改一处文字，音频一致。工作台点选左区后拦截并核对下一次提交。详见[核验记录](backend/docs/audits/2026-12-25-嵌套多轨核验.md)。
+- **已通过**。Chromium 逐帧与 PCM 回归、实时预览往返、后端 Node 91 项、Java 定向 23 项、前端全量 855 项、前端类型检查与生产构建、预览壳类型检查、静态检查、桌面资源依赖 4 项与壳编译。**已查验**。轨道样式与 `f18668f0` 一致。
+- **未执行**。本轮聚焦工程源码，未批量重建旧清单，未制作安装包、更新本机安装或发布。
+
+## 2026-12-25 · 嵌套多轨实片回归
+
+- **源码已改**。工作稿和成片按父级内部时钟定位子片段，按祖先显示窗口裁剪。不同父级下的同名重叠片段带父级名称。引用成片时保留清单的末帧，发送给模型的提示按原整数帧还原。
+- **已通过**。DeepSeek V4.1 Flash-1214 与 GLM 5.4 分别将同一双星工程从 5 轨拆为 7 轨。两组拆分前后 MP4 逐字节一致，60 帧解码画面与 PCM 一致。GLM 追加定向修改仅改右区文字，音频一致。详见[核验记录](backend/docs/audits/2026-12-25-嵌套多轨核验.md)。
+- **已通过**。24 帧 Chromium 渲染、实时预览跳出再返回、22 项 Java 定向测试、前端类型检查、静态检查与构建。**已查验**。1440 与 900 像素窗口内均能辨认选中标签和时间，样式目录与 `f18668f0` 一致。
+- **已通过**。前端全量 845 项测试。后端轨道定向 14 项测试覆盖同名音频分段、部分重叠和同一音源循环重挂。
+- **未执行**。未对存量工程批量重建清单，未更新桌面安装，未发布。
+
+## 2026-12-25 · Bot 界面
+
+- **源码已改**。Bot 页改为「项目的 Bot 任务」：页头选视频项目，左侧按制作环节（前期 · 策划 / 前期 · 文案 / 后期 / 审看）列出 Bot 及其在该项目的任务状态（待开始 / 进行中 / 待采用 / 已采用 / 需处理），每个 Bot 声明交付物；新增「审片员」。对话线按项目分开，对话直接复用工作台的 `ChatMessage`、`AiMessageBlock`、`useCreationTurns` 与 `LeiBoxComposer`，消息读自服务端会话。
+- **源码已改**。新增「采用到项目」：把一轮结果作为一节追加进项目 `decisions.md`（制作 Agent 每轮沿用其中用户确认的规划），带 sha256 防并发，冲突只重试一次。后端工作稿白名单加入 `decisions`，`corrections` 等仍不可经此接口读写。
+- **源码已改**。按视觉与代码评审修复：首轮只保留一个发送入口（补充为空时为「生成{交付物}」）；用户气泡与 AI 回复行对齐工作台；「回到最新」居中；追问态不再显示无效的想法；采用过又有新结果时为「更新到项目」，采用后给出「下一步」；同一 Bot 的忙碌判断按项目区分；消息读失败不再误判首轮；停止统一走 `cancelBotRun`；首轮重试失败恢复原对话线；「结果尚未读取完整」标为状态未知。`LeiBoxComposer` 新增可选 `addMenuLabel`，不传时与原来一致。
+- **已通过**。后端 `WorkflowDraftApiTest`（12 项）、`ModuleLayoutTest`、`PresetBindingGuardTest`、`ProjectDeletionApiTest`；前端 `tests/bots-model.test.mjs`（30 项）、`npx tsc -b`、`npm run lint`、`npm run build`、`node --test tests/*.test.mjs`（902 项：901 通过、1 项因本机缺 `playwright-core` 跳过，与 Bot 无关）。
+- **已查验**。`/tmp` 下三主题截图覆盖零 Bot、首轮加追问并已采用、待采用、运行中、资料卡、首轮输入格与 900 像素窄窗。
+- **未执行**。未连接真实后端完成首轮、追问、停止与采用写入回归；后端改动未构建 JAR，未更新本机服务。
+
+以下为同日较早版本（界面已被替换）：
+
+- **源码已改**。按用户反馈参照 Meta Muse 改为消息式体验：左侧 Bot 联系人列表，右侧与所选 Bot 的对话；打开时进入最近用过的 Bot。首条为角色开场白和可点选的「想法」，点击只预填输入。完成后可在同一条「Bot · 名称」项目会话里追问，「新对话」重新开始。回复状态分三层：一句话进行中状态、真实收到的「过程」阶段、「技术细节」（引擎、发送内容、请求编号）。配置收进资料卡抽屉，变量名与指令模板放在「高级」。模板改为「脚本编导」「口播润色师」「字幕断句」，旧的本机 Bot 数据读取时补齐新字段。
+- **已通过**。`tests/bots-model.test.mjs`（26 项）及前端 `npx tsc -b`、`npm run lint`、`npm run build`、`node --test tests/*.test.mjs`（866 项）。
+- **已查验**。`/tmp` 下三主题 1440 与 900 像素截图覆盖零 Bot、首轮加追问、运行中展开过程、失败、资料卡与高级、窄窗对话与列表。
+- **未执行**。未连接真实后端完成首轮、追问、停止、会话丢失后重新开始的回归。
+
+以下为同日首版（已被上述改版替换界面层）：
+
+- **源码已改**。Bot 页从空白占位改为固定主从工作区：左侧 Bot 列表，右侧「运行 / 配置 / 记录」三个标签；零 Bot 时显示三个模板（短视频脚本撰写、口播稿润色、字幕断句）。配置与运行记录保存在本机 `fengmotion:bots:v1`。
+- **源码已改**。运行时在目标项目新建「Bot · 名称」会话，发送渲染后的指令，再带会话身份提交既有创作作业，结果可在工作台打开。输出方式只开放只回答和改工作稿，定时与事件触发标为规划中。刷新后接回未结束的运行，停止以作业终态为准。
+- **源码已改**。按代码与视觉评审补齐：删除 Bot 后不再写回后台结果，「状态未知」可按原请求重新读取，变量行使用稳定 key，删光后焦点移到模板区；纸感主题运行中圆点、必填开关、分段控件改用墨线与 `--acc-fg`，输入框报错与聚焦边框恢复，配置页输入框不再收窄。
+- **已通过**。`tests/bots-model.test.mjs`（20 项）及前端 `npx tsc -b`、`npm run lint`、`npm run build`、`node --test tests/*.test.mjs`（845 项）。
+- **已查验**。三主题 1440 与 900 像素截图覆盖零 Bot、运行完成、运行中、失败、配置、记录与窄窗，截图时后端未运行，界面如实显示引擎清单读取失败与受阻状态。
+- **未执行**。未连接真实后端完成一次 Bot 运行、停止与需要补充信息的回归。未更新桌面安装，未发布。
+
+## 2026-12-25 · 工作台恢复原版时间线
+
+- **源码已改**。恢复 12 月 23 日的轨头、标尺、片带、选中栏、确认条与单轨高度调节。轨名继续支持选片，「拆为多轨」复用更多菜单，只预填对话。播放器挂载时读取已加载视频的时长，避免错过加载事件后时间线停在零秒。
+- **已查验**。时间线样式目录与 `f18668f0` 一致。Chromium 下核对浅色整片、深色十轨、触感窄窗工作稿和清单异常。显隐与音频静音只在能定位到单个片段时提供确认，多片段轨保留只读状态。
+- **已通过**。浏览器展开分组、选副标题并引用、取消隐藏、调整单轨与十轨时间线高度并双击恢复。拦截确认隐藏主标题的请求，核对 `trackClip` 的成片版本、轨道和片段身份。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`、`npm run build`、`node --test tests/*.test.mjs`（841 项）、`node tests/workbench-round4.mjs` 及根目录文档同步校验。
+- **未执行**。本轮界面回归拦截制作请求，未让模型实际改稿或重新出片。未更新桌面安装，未发布。
+
+## 2026-12-25 · 工作台多轨制作与片段修改
+
+- **源码已改**。起稿指引要求为可独立修改的真实内容命名分层，旧工程按需拆分。实时工作稿和成片共用片段引用，发送时携带版本、源码指纹、轨道与片段身份和时间范围。失效引用须重选或主动移除。
+- **已通过**。隔离工程《潮汐》从单一合成拆为 10 条具名序列，重新出片后与原 MP4 逐字节一致。首版出片前另用 3 条序列验证实时引用，修改主标题后源码仅变化两个字。
+- **已查验**。浅色单轨入口仅预填，深色成片列出真实序列，触感窄窗可选择工作稿标题。仅源码与隔离工程验收，未更新桌面安装，未发布。
+- **已通过**。真实模型在未指定分轨的《晨光》新工程生成 7 条具名序列，出片清单为 7 轨。工作台选择《潮汐》v2 的副标题提交后，源码只替换一行可见文字。v3 清单的 10 条轨道与 v2 完全一致，已查验画面中的新文字。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`、`npm run build` 和 `node --test tests/*.test.mjs`（840 项）。后端 JDK 21 隔离执行 `mvn test`（1315 项通过、2 项条件跳过），`node --test src/test/*.test.mjs`（76 项通过、3 项条件跳过），另启用 Chromium 执行 `native-driver.browser.test.mjs` 2 项通过。
+- **未执行**。转写模型与直连文本服务的条件用例未启用，原生影片完整样例缺少上游模板。没有覆盖所有技能和模型组合。
+
+## 2026-12-25 · 工作台制作与出片接回
+
+- **源码已改**。起稿按项目规格显示构图，过程图与成片回看使用完整预览区。工作台只消费本项目真实运行与产物，清除演示场景、固定帧数和旧演示详情入口。顶栏根据工作稿指纹与查看版本提供出片、生成新版或下载。改稿后回到实时预览，出片后切回成片，历史版本修改需先切回或恢复。
+- **已通过**。隔离数据目录中用 JDK 21 和 Maven 构建后端 JAR，8 项定向测试通过。工作稿验收脚本以测试工程验证实时预览、热更新、撤销、防重复出片、历史预览与恢复到 v3。
+- **已查验**。浏览器检查浅色、深色、触感三主题在 1440 与 900 像素宽度下的起稿界面。真实模型首次制作触及测试设置的 150 秒上限，恢复默认时限后在原工程继续，后端返回 edited。
+- **已通过**。同一工程在工作台实时预览、提交出片、刷新接回并下载 v1。出片 POST 共 1 次，浏览器下载内容与后端文件逐字节一致，ffprobe 确认 H.264、960×540、30 fps、60 帧。刷新接回时右栏按出片状态展示，缺少开始时间不沿用上一条消息的时间。真实任务记录按所属项目隔离。
+- **已通过**。前端 `node --test tests/*.test.mjs`（810/810）、`npm run lint`、`workbench-brief.mjs` 和 `workbench-round3/4/5.mjs` 四组浏览器回归，以及根目录文档同步校验。
+- **已查验**。当前工作区 `npx tsc -b` 与 `npm run build` 在 `App.tsx` 的 Bot 页面调用处报告 TS2322 / TS7006，页面组件尚未声明新传入的参数。保留并行改动，在临时副本中仅将该调用恢复为原入口，工作台源码与工作区一致，`npm run build` 已通过。
+- **未执行**。工作台历史版源码实时预览入口仍未开放，桌面安装与公开发布不在本轮范围。
+
+## 2026-12-24 · 工作台改造：删冗余、补缺口、重做顶栏 / 时间线 / 右栏与版本对比
+
+- **源码已改**。
+  - **删除**：顶栏只弹提示的「框选区域」、「项目信息」子菜单、对比时重复的「v1 ↔ v2」、项目菜单里与返回重复的「全部项目」；时间线未接线的片段拖动 / 删除 / 拆分与轨道静音 / 隐藏「先写待确认请求再交 AI」交互；实时模式第二套播放条与重复撤销；底部托盘读 localStorage 的「工作流演示记录」；右栏不可达的 scene / task 分支与审阅定位残留；死组件与死样式（`StageTimeRange`、`TopBarTasksMenu`、`TopBarInfoContent`、`SceneTargetFacts`、`TaskPanel`、`timelineEdit`、`workbench-timerange.css`、顶栏私有 `--portal-menu-*` 色板）；工作台根节点无效的 `data-mode="dark"`；`WorkbenchMonitor` 不再从 `src/demo` 取帧率（改用 `DEFAULT_TIMELINE_FPS`）。
+  - **顶栏**：重排为三区单行（左：项目 · 版本 · 状态胶囊；中：实时 / 成片；右：画面、对比、单一主操作、更多）。工作稿有未出片改动时主操作为「出片」（独立图标），否则为「下载 vN」；窄窗只把文字收成图标，不再在按钮与菜单之间挪位。
+  - **主画面与时间线**：实时预览启动失败改为画面内下沿状态条（圆点 + 文字 + 「重启预览」），不再用右下角通知压住时间线；只有整片时时间线收成约 98px 的紧凑带（入点 / 出点、可拖动胶片条、缩放），去掉重复的「30 FPS」「成片 vN」和底部提示行；时间线私有色值改为基于主题 token 的 `color-mix`。
+  - **右栏与版本对比**：记录页只陈述任务事实（状态、耗时、产出版本、失败原因，支持「回原对话 / 重试 / 查看版本」）；版本页对比入口只保留「勾选两版」，当前版用状态圆点 + 文字标注；对比视图页头收成一行，版本号只写一次，画面按真实宽高比装框，消除上下大片灰边。
+  - **新增**：出片中可从画面状态行「停止」取消（接入已有 `POST /render-jobs/{requestId}/cancel`，用户主动取消按轻提示处理，不算失败）；源码检查点回退后自动刷新工作稿状态、实时预览与当前场景。
+  - **前后端死接口清理**（逐条 grep 确认零调用）：后端删除 `POST /workflow/render`、同步 `POST /renders`、`/workbench-jobs`、`/shot-candidates`、`/scenes*`、`/content-counts`、`/storyboard` 与 `POST /reviews` 及只服务它们的 Service；前端删除 `api/renders.ts`、`api/checks.ts`、`api/workflows.ts` 与一批后端不存在的客户端函数；`api-contract-check.ts`、后端验收脚本与契约文档同步。
+  - **步骤审看移除的收尾**：模型指令与 `CreateInstructionSkillGuideTest` 断言同步为「只在缺少必要信息或需选方向时提问」。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`、`npm run build`、`node --test tests/*.test.mjs`（799/799）、`tests/workbench-round3.mjs`、`tests/workbench-round4.mjs`（浅 / 深 / 纸三主题）、`tests/workbench-round5.mjs`；后端全量 `mvn test` 1310 项中，除已知环境性用例（`ProcessOutputTest`、`LivePreviewApiTest`、`LivePreviewRuntimeTest` 5 项、`WorkflowPresetApiTest` SQLite 锁偶发）外均通过，`CreateInstructionSkillGuideTest` 修正后单独复跑通过。已查验 1440 / 900 宽三主题工作台截图。
+- **未执行**。真实模型端到端制作与出片、桌面安装与发布；历史版本实时预览（后端已有接口，本轮未接入）。
+- **复审修正**（DeepSeek v4.1-flash-1214 只读复审 9 条，已逐条核对并修复）：取消先于提交受理时不再清掉请求身份（404 提示稍后再停，迟到的旧响应只清除同一 requestId）；记录页「重试」改为「重新编辑」——把原话放回输入框由用户确认发送，不再跨会话或沿用当前草稿目标直接重发；版本列表未加载完时从记录跳转仍能定位高亮；实时预览失败条可见时隐藏右下制作缩略浮层；顶栏只在真正出片时显示「出片中」，AI 修改工作稿时显示「正在修改工作稿…」；出片中或有未出片改动时「更多」里的下载标注「上一版成片」；对话卡「对比上一版」清掉上一次对比的时间与框选；记录页有未结束出片时每 3 秒重读；清理 `.fw-mon-delivery`、`.wb-topbar-facts`、`.wb-sel-layer`、`.wb-time-range` 死选择器与 `StageFrame` 最后一处裸 button。新增 `source-render` 用例覆盖「取消先于提交受理」。
+- **已知未决**：`api/streams/taskEvents.ts` 仍请求后端不存在的 `/tasks/{id}/events/history`（其流客户端目前无页面调用）；创作任务后端不返回结束时间，记录页暂不显示其耗时。
+
+## 2026-12-24 · 移除步骤审看与确认点（前后端）
+
+- **源码已改**。按用户决定整体移除「步骤审看 / 待拍板确认」机制，不再保留可选入口。
+  - **前端**：删除工作台 `DirectorStepBar`、`DirectorStagePanel`、`useWorkbenchDirectorFlow` 与 `workbench-director.css`，移除「开启分步审看」候选激活条、「步骤审看 / 实时画面」切换与顶栏相关菜单；`api/skillWorkflow.ts` 删除 `getCandidate` / `activate` / `confirm`；工作流画布 `SourceSkillWorkflowEditor` 去掉「确认并继续」，步骤卡与蓝图只显示运行中 / 需要补充 / 已完成等真实状态。显式选择技能与项目已有工作流绑定保留。
+  - **后端**：`SkillWorkflowController` 删除 `GET /candidate`、`POST /activate`、`POST /confirm`（现返回 404）；`SkillWorkflowLedger` 去掉 `awaiting_confirmation` 状态，步骤产物核对通过即记为 `completed`，完成后不自动启动下一步、不自动出片；`SkillStepProgress` 删除按 `checkpoint` 拦截跳步的逻辑；`SkillWorkflowService` 删除整片对话的步骤硬闸门与给模型的「逐步停下等确认」指令；`SkillWorkflowSummary` 去掉 `checkpointCount` 与步骤 `checkpoint` 标记；接入说明中的 `checkpoint` 字段仅作兼容读取，不参与执行。
+  - **旧数据兼容**：`SkillWorkflowLedgerStore` 读取旧台账时，在内存中把 `awaiting_confirmation` 步骤转换为 `completed`（作业已结束、登记了产物且磁盘文件与登记 hash 一致，同时清除旧的「可直接确认」提示）或 `needs_input`（缺产物或文件被改动）；不推断后续步骤、不启动作业。
+  - **模型指令**：`CreateAgentRunner`、`SkillBrief`、`SourceDraftService`、`CreationReferenceService`、`DirectionContext` 与项目 `AGENTS.md` 模板（`agent-guide:v33`）去掉「在停点停下等用户确认」，改为只在确实缺少必要信息或需要用户选方向时提问。顶栏「查看工作流流程图」恢复为常驻入口。
+- **已通过**。前端 `npx tsc -b`、`npm run lint`、全量单测 `node --test tests/*.test.mjs`（806/806）；后端步骤工作流、技能指令与 Agent 指南相关 10 个测试类共 84 项（含 confirm / activate / candidate 返回 404、完成当前步不自动启动下一步、旧台账转换与产物被改动时降为需要补充）。另经 Gemini Neon 只读复审，3 条问题已修复。后端全量 `mvn test` 1343 项中 8 项未通过，均不在本次改动模块：`ProcessOutputTest`、`LivePreviewApiTest` 各 1 项在未改动的 HEAD 上同样失败（本容器子进程回收问题）；`LivePreviewRuntimeTest` 5 项报「预览进程尚未完全退出」，推断同属进程回收（干净 HEAD 工作树缺少 Remotion 依赖而跳过，未能对照）；`WorkflowPresetApiTest` 1 项为 SQLite 锁偶发，单独运行通过。
+- **未执行**。真实模型多步技能端到端制作、桌面安装与发布未执行。决策见[移除步骤确认审看](docs/decisions/2026-12-24-移除步骤确认审看.md)。
+
+## 2026-12-24 · 工作台第五轮联调：高级工作流按需开放、旧兼容收敛与记录回溯闭环
+
+- **源码已改**（其中「多步技能导演工作流」部分已于同日撤回，见上方「移除步骤审看与确认点」）。
+  - ~~**多步技能导演工作流按需挂载与精修**~~（已撤回）：`Workbench.tsx` 在非对比/非编辑态下按需挂载 `DirectorStepBar`（普通未绑定且无候选的项目返回 `null` 零占位；检测到多步候选技能时提供轻量的「开启分步审看」可关闭条；已绑定多步技能项目展示真实步骤进度、确认点菱形标、`步骤审看 | 实时画面` 切换与流程图入口）；修复 `DirectorStepBar` 空闲态重复渲染两枚 `N/M` 徽标的问题；精修 `workbench-director.css` 适配浅/深/纸三主题；顶栏「更多」菜单中的 `workflowMenu` 亦按项目是否存在已绑定步骤/候选/工作流按需露出。
+  - **旧场景编辑器与外部成片登记按需收敛**：`WorkbenchTopBar` 仅在确实存在可编辑旧场景文档（`sceneEdit.allowed` 为真）时才露出「在场景编辑器中编辑」，默认源码工程彻底隐藏置灰不可执行的旧编辑器条目；外部技能自出成片仅在存在真实候选文件时在「更多」菜单露出「登记技能成片为版本」；`TopBarInfoContent` 入口文案同步统一为「查看项目要求」。
+  - **「记录」页签补齐回原对话与卡片视觉统一**：`consoleRecords.ts` 透传创作任务的 `userMessageId`，`RecordPanel` + `WorkbenchConsole` 为匹配当前会话的任务记录（特别是失败与未出片修改记录）提供一键「回原对话」直达原轮次，已有成片保留「查看 vN」；`console.css` 将记录项重设计为与「版本」页签一致的圆角卡片与柔和失败说明块。
+- **已通过 / 已查验**。新增 `tests/workbench-round5-units.test.mjs` 与 `tests/workbench-round5.mjs`（覆盖普通源码项目无导演条/无置灰旧编辑器/外部成片登记/失败记录回原对话、多步技能候选邀请激活、已绑定多步待拍板审看与确认推进不误触发渲染），已通过全量前端单测、类型检查、`oxlint`、生产构建与 3 组实拍截图目视核验。
+- **未执行**。后端新 JAR 编译（本机无 JDK/Maven）、真实模型端到端多轮制作与桌面安装未执行；本轮未发布。详见[工作台联调清单与方案](frontend/docs/dev/2026-12-24-工作台联调清单与方案.md)。
+
+## 2026-12-24 · 工作台第四轮联调：版本恢复未出片保护、逐版下载、双版对比、项目要求与视觉打磨
+
+- **源码已改**。
+  - **顶栏单行化、实时预览失败归位右下侧全局通知与双区独立槽位**：移除 `WorkbenchTopBar` 左下第二行冗余「实时预览不可用」堆叠（保留单行齐平并将未出片提示精修为柔和琥珀徽章）；将 `WorkbenchMonitor` 已有成片回看时的实时预览启动失败通知由画布内联条迁移至全站 `bottom-right` 全局 toast（带「重启预览」，切往历史版本/对比模式或重连后经 `dismissToast` 自动收起）；`AppToast` 将 `top-center` 与 `bottom-right` 拆为两个独立槽位互不覆盖；`useLivePreview` 解耦实时连接与工作稿脏状态追踪，查看历史版本时不误触实时预览失败且仍保留未出片告警判定。
+  - **版本列表精修与统一恢复确认弹窗**：`Workbench.tsx` 将工作稿未出片状态（`hasUnrenderedDraft`）透传至 `SceneVersionPanel` 与 `StepBackDialog`；重设计版本列表卡片间距、状态徽标与操作图标层级，并将版本列表、历史版本条、顶栏所有恢复入口统一收口至精修后的 `StepBackDialog` 弹窗（移除卡片内挤压确认框与弹窗内套框 `NoticeBanner`，改用柔和内联警示块与无硬分割线页脚）；版本列表支持逐版「下载 vN」，恢复后自动刷新工作稿与轨道。
+  - **双版本对比界面重绘**：`WorkbenchPreviewCompare` 将两张卡片底部文案与按钮重设计为带图标的精炼按钮（「引用 v1 提意见 / 引用 v2 提意见」），移除所有原生 `<input type="range">`，改为与 `MonitorTransport` 同设计语言的自定义可拖拽/键盘无障碍进度条与圆形播放键。
+  - **「项目要求」居中悬浮弹窗**：`WorkbenchProjectBar` 与 `BriefDrawer` 统一命名为「项目要求」，改为居中悬浮 `Dialog` 弹窗，重构为含副标题、分组胶囊标签、只读原文卡片、修改记录卡片、带保存状态提示的本机保留项编辑区与清爽操作脚。
+- **已通过 / 已查验**。更新 `tests/workbench-round4-units.test.mjs` 与 `tests/workbench-round4.mjs`（覆盖单行顶栏、右下侧通知、版本卡片与统一弹窗、对比自定义滑块与按钮、恢复弹窗与项目要求抽屉及视口边界断言），已通过全量单测、类型检查、`oxlint`、生产构建与 4 组最新实拍截图目视核验。
+- **未执行**。后端新 JAR 编译（本机无 JDK/Maven）、真实模型多轮制作与桌面安装未执行；本轮未发布。详见[工作台联调清单与方案](frontend/docs/dev/2026-12-24-工作台联调清单与方案.md)。
+
+## 2026-12-24 · 工作台第三轮联调：制作过程、待确认事项、实时预览与异常恢复
+
+- **源码已改**。
+  - **服务断开与读取失败不再伪装空项目**：新增纯模型 `stageRecovery.ts`（`stageAvailabilityOf` / `livePreviewFailureOf` / `pendingQuestionOf` / `isPlainAskTurn`），当本地服务断开（`connection_error`）或版本/会话历史读取失败时，`MonitorStageEmpty` 呈现专属恢复态（「连不上本地服务 / 重新连接」「项目数据读取失败 / 重新加载」），不再退回「等待首版画面」或空项目构图预览；当引擎目录无可用引擎时，按全站通知规范以右下侧全局 toast（`placement: 'bottom-right'`）弹出「AI 引擎尚未就绪 / 前往设置」，不塞入对话栏。
+  - **制作过程视觉重排与全局通知归位**：工作台所有轻量操作反馈（含插话转排队提示）统一收口至全站 `toast()` 总线（纯响应走中上方 `top-center`，移除画布左下黄条）；`MonitorStatusLine` 重设计为靠左对齐项目轴线的紧凑悬浮状态胶囊（不拉宽横条、不与中上方全局 toast 重叠）；`ProgressFrameStage` 居中装裱并将说明标签移至画面正下方胶囊；输入框上方 `.cv3-queue` 重设计为窄栏多行完整可读的「待发送」微卡。
+  - **实时预览启动失败闭环**：修复 `Workbench.tsx` 此前仅透传 `live.active` 导致 `live.status === 'unavailable' / 'starting'` 丢失的问题；无成片时展示「实时预览启动失败」（带「重启预览」与「直接生成成片」）与启动中状态；有上版成片回看时在画面下方明确标示「当前回看 成片 vN（未包含最新工作稿改动）」并提供「重启预览」。
+  - **待确认事项打磨与修复误显「回到最新」**：`useAwaitingSketch` 收窄到当前会话与当前会话消息；未作答 `<question-form>` 在画布呈现居中精修确认卡并配合重打磨后的 `QuestionFormCard`（整行描边选项卡片 + 全宽提交 + 独立跳过行）；修复 `useScrollFollow` 在无滚动溢出时误显示「回到最新」的缺陷；纯只读讨论（`ask`）结束返回 `awaiting_info` 时不再顶替空项目构图预览。
+- **已通过 / 已查验**。新增 `tests/workbench-stage-recovery.test.mjs` 与 `tests/workbench-round3.mjs`（覆盖制作过程样图/停止/插话转排队、待确认 `<question-form>` 交互卡与直达、无成片实时预览启动失败与重启、断连与引擎未就绪恢复），已通过类型检查、`oxlint`、生产构建、全量前端单测与 4 组场景 Playwright 实拍核验。
+- **未执行**。真实模型端到端制作与出片、后端新 JAR 重编译（本机无 JDK/Maven）与桌面安装未执行；本轮未发布。详见[工作台联调清单与方案](frontend/docs/dev/2026-12-24-工作台联调清单与方案.md)。
+
+## 2026-12-24 · 工作台画面规格归位项目设置、去文本注入与移除分镜方案
+
+- **源码已改（方案 A）**。
+  - **后端**：`projects` 表（`schema.sql` + `DatabaseMigration`）新增可空 `width / height / fps` 列；`POST /api/projects` 与 `PATCH /api/projects/{id}`（`ProjectService` / `ProjectUpdateService`）支持校验并持久化 `width / height / fps / targetDurationMs`；`ProjectQueryService` 返回已保存规格（空值回退工程/默认）；`ProjectCreationService.projectSpecNote` 将项目已保存的画面规格作为结构化上下文自动附给 Agent，不再要求前端拼入对话文本。补充 `ProjectApiTest` 与 `CorrectionFilterTest` 断言。
+  - **前端**：画布左下「画面规格」改为即改即存（调用 `PATCH /api/projects/{id}` 带 `If-Match`，自动展示「保存中… / 已保存」并支持「恢复默认」），彻底移除「加入制作要求」按钮与 `画面规格：...` 对话前缀注入（兼容旧版运行中后端 400 时将时长写库、宽高帧率暂存本机）；移除「先看分镜方案」与「按此方案制作」模板流程，保留输入框「＋」菜单的通用「只讨论 · 不改工程」只读模式与「用示例」入口。
+- **已查验 / 已通过**。前端 `tsc -b`、`oxlint`、`vite build`、全量前端单测与 Playwright `workbench-brief.mjs`（覆盖即改即存 `PATCH`、刷新持久化、纯净对话、只读讨论与失败恢复）及浅/深/纸三主题与 900px 窄窗实拍核验已通过。
+- **未执行**。后端 Maven 单测与 JAR 重编译（本机环境仅含 JRE 21，无 JDK / Maven）；真实模型生成、渲染、版本恢复与桌面安装未执行；本轮未发布。详见[工作台联调清单与方案](frontend/docs/dev/2026-12-24-工作台联调清单与方案.md)。
+
+## 2026-12-24 · 工作台控制台动效、输入框防闪色、单图标模型钮与引用菜单重设计
+
+- **修复浏览器残留右侧宽度缓存导致的对齐失效**：源码已改。`useWorkbenchSplit.ts` 不再读取/写入 `fengmotion:workbench:chat-width:v4/v5`，并在挂载时主动清理旧缓存；右侧宽度默认且持续跟随左侧导航栏展开宽度，仅本次会话内允许用分隔条临时微调（刷新后恢复与左侧对齐）。已在预设 `v5=216/390` 残留缓存下实测加载后左右均恢复 `244px`、内容实宽 `234px` 且缓存键已清除。
+- **窄窗断点左右抽屉宽度统一**：源码已改。`nav-tree.css` 新增共享 `--hm-drawer-w`（`min(260px, calc(100vw - 48px))`，`≤600px` 为 `min(272px, 86vw)`），同时驱动 `≤1023px` 左侧浮层抽屉与 `≤960px` 右侧浮层抽屉；`columns.css` 在 `961–1023px` 将右侧停靠控制台列宽锁定为同一 `--hm-drawer-w`（此前左侧为 260px 浮层抽屉、右侧仍为分隔条收敛的 216px）并隐藏该区间无效的拖拽分隔条；同时在该区间为右侧控制台补齐与左侧抽屉一致的可见面板（`--panel` 底色、1px 左边框与阴影，避免透明停靠列只露出 239px 输入框被看成比左侧窄）；`columns.css` / `topbar-tabs.css` / `console.css` 镜像左右抽屉水平内边距（`961–1023px` 可见面板均 260px、内容实宽均 239px，`≤960px` 计入右侧抽屉 1px 边框后仍均为 239px）。已在 `1440/1180/1100/1024/1023/1000/980/961/960/900/760/601/600px` 实测左右抽屉外宽与内容实宽完全一致：`1440/1180px` 244/234px、`1100/1024px` 216/206px、`961–1023px` 260/239px、`601–960px` 260/239px、`600px` 272/251px。
+- **控制台收起/展开动效与左右宽度对齐左侧导航栏**：源码已改。`Workbench.tsx`、`WorkbenchConsole.tsx`、`useWorkbenchSplit.ts`、`columns.css`、`console.css` 与 `topbar-tabs.css` 将工作台右栏第 3 列修正为纯长度 `var(--open-chat-width)` 并默认实时同步左侧 `--hm-expanded-width`（拖动左侧导航栏宽度时右侧同步跟随，旧版 `chat-width:v4` 缓存不再残留偏差），消除 `console.css` / `topbar-tabs.css` 更高权重内边距覆写后，桌面展开态内容实宽与留白（内容实宽 `234px`、距屏边 `8px`、距画布 `10px`、顶栏折叠钮 `y=44px`、输入框底边与画布底边平齐）以及收起态 `48px` 图标轨（`32×32` 按钮、距画布与屏边各 `12px`、顶对齐 `y=42px`）均与左侧精确镜像一致（窄窗 `<=960px` 保留抽屉内边距）；过渡按与 `#hm-sidebar` 一致的 `180ms cubic-bezier(.2, 0, 0, 1)` 真实逐帧滑移，过渡期临时裁剪防折行。
+- **消除抽屉展开时输入框由浅闪深（全三主题）**：源码已改。`useLeiBoxMount.ts` 在初次 `flatten()` 挂载期间同步置 `data-theme-switching` 并强制提交首帧样式后才解除隐藏，阻断 Shadow DOM 默认浅底向深色/纸感过渡时的 160ms 闪色。
+- **模型按钮消除双悬浮注释、缩小为单图标并 1:1 对齐全站 `.fm-tooltip`**：源码已改。`RightPanel.tsx` 将工作台输入框模型触发器切换为 `modelTrigger="square"`（`32×32` 紧凑单图标幽灵钮）；`leiboxOverrides.ts` 清除 Shadow DOM 内模型按钮及其子节点的原生 `title`；`leiboxStyles.ts` 将 Shadow DOM 内 `[data-slot="hover-card-content"]` / `[data-slot="tooltip-content"]` / `[data-spring-tone="hint"]` 的尺寸、圆角（`8px` / 纸感 `9px`，覆盖官方 `19.2px` 大药丸）、高度（`28px`）、内边距（`5px 10px`）、字体字重、毛玻璃、阴影与三主题配色（浅色纯白磨砂玻璃、深色半透石墨玻璃、纸感棉纸硬影）1:1 对齐全站 `.fm-tooltip`，并清除 `.ui-menu-surface` 内缩 `outline`。已实测浅/深/纸三主题与相邻 `+` 钮 `.fm-tooltip` 全部计算样式逐项一致，且点击模型钮弹出菜单不受影响。
+- **重设计「+」引用菜单与「从资源库引用」弹窗**：源码已改。`LeiBoxComposer.tsx`、`leibox-composer.css`、`RightPanel.tsx` 将「+」下拉菜单升级为带图标底槽、单行标题、辅助说明与分组分隔线的 `252px` 浮层；同步精修 `ResourcePicker.tsx` 与 `workbench-page-chrome.css` 的分段页签、用途切换组、双栏检索说明行与居中空态。
+- **验证结果**：已通过 `npx tsc -b`、`npm run lint`（0 警告 0 错误）、`npm run build`（0 警告）、前端全量单测 **801/801**、`workbench-resource-picker.mjs`（25,001 项素材三主题三视口）与 `verify-docs-sync`。已查验浅/深/纸三主题下的控制台平滑收起展开、桌面与窄窗暗色零闪白、32×32 单图标模型钮与单份三主题 HoverCard、新版「+」动作菜单及「从资源库引用」弹窗实拍截图。未执行桌面安装与公开发布。
+
+## 2026-12-24 · 全站悬浮注释统一与「我的创作」实时背景
+
+- **全站悬浮注释 100% 统一至 `.fm-tooltip` 体系**：源码已改。新增 `src/app/GlobalTooltipBridge.tsx` 与纯逻辑模块 `src/app/globalTooltipModel.ts` 并挂载于 `App.tsx` 根层，通过事件委托自动接管全站所有残留的原生 `title` 属性（抑制浏览器原生灰框、监听悬停期动态变更、离开后无损还原、跳过已由 Radix `HintTooltip` 接管的触发节点、自动拆出末尾快捷键键帽并在 40px 顶栏下方与视口边界内安全夹紧定位），以与侧栏完全一致的 `.fm-tooltip`（浅色/深色/纸感三主题）渲染；同步将 `ProjectsHome.tsx` 顶栏刷新按钮直接升级为 `<HintTooltip>`，新增 `tests/global-tooltip-bridge.test.mjs` 并在 `frontend/AGENTS.md` 固化规范。
+- **「我的创作」窗光与树影**　源码已改。默认按设备本地时段自动轮换，日期旁的「窗外景色」提供 8 幅独立窗光背景（含「跟随本地」共 3×3 宫格），均可固定单幅：山间晨雾、林间窗光、庭前竹影、湖畔水光、檐下樱雪、松间初雪、街灯暮雨、月下疏影。选景与光照解耦：`getWindowLight` 按设备本地时钟连续计算 24 小时太阳/月亮弧线，即使固定单幅背景，光影与关键景物仍随全天流动——林间窗光随时间自左向右移光并正午收短、晨昏拉长枝影；庭前竹影叠加纸窗格影、白昼微尘与暮夜渐亮的廊灯暖晕；湖畔水光以岸柳投影搭配随日照方向与昼夜强弱迁移的折射水波光斑；檐下樱雪以柔焦花枝配 3D 翻飞落瓣并由暖春过渡至夜樱；山间晨雾随日照升高变薄抬升；松间初雪在暮夜加深雪密；街灯暮雨在黄昏到夜间逐盏点亮 32 枚柔焦街灯、清晨熄灭；月下疏影在白昼隐去月亮、黄昏升起并在夜间跨零点平滑西移。用户只选整幅景色，应用主题保持原设置。
+- **本地时间**　清晨从 05:00 开始，白昼从 08:00 开始，黄昏从 16:30 开始，夜间从 20:00 开始。12 月至次年 2 月的 08:00 至 11:00 自动展示初雪，其他白昼展示林间窗光。每分钟、重新聚焦和可见性变化时校准，连续光照周期跨零点无跳变。固定背景不改变日期、问候或统计。天气为本地模拟，无定位与天气请求。
+- **验证**　已通过前端类型检查、`oxlint`（0 警告 0 错误）、生产构建（0 警告）、全量测试（801 项）及文档同步校验。已查验五幅背景全天四时段实拍（含跨午夜采样、三主题、窄窗、空态、错误态、目录、自动及固定选景与刷新保留）。浏览器连续画帧检查已通过，系统和应用减弱动效均可停止绘制。未执行桌面安装及公开发布。
+
+
 ## 2026-12-24 · 全局通知双区定位规范落地（中上响应 / 右下待执行）
 
 - **响应反馈统一居于界面中上方**：源码已改。`toast.ts` 新增 `toastPlacement()`，无操作按钮的纯响应弹窗（`AppToast` / `.fm-toast`）以及特效库 `.fx-toast`、项目 `.pj-notice` 统一固定在界面中上方（`top: 68px; left: 50%; transform: translateX(-50%)`），避开顶栏与右上角按钮并补齐浅/深/纸三主题与减弱动效适配。

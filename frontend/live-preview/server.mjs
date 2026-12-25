@@ -87,6 +87,9 @@ const registryFile = path.join(here, 'harness', 'registry.ts')
 const kitRoot = [opts['kit-root'], path.join(here, '..', 'remotion', 'kit'), path.join(here, '..', '..', 'backend', 'remotion', 'kit')]
   .filter(Boolean).map((dir) => path.resolve(dir)).find((dir) => existsSync(path.join(dir, 'resolve.mjs')))
 const kitApi = kitRoot ? await import(pathToFileURL(path.join(kitRoot, 'resolve.mjs')).href) : null
+const windowLoader = kitRoot && path.join(kitRoot, '..', 'sequence-window.mjs')
+const captureSequenceWindow = windowLoader && existsSync(windowLoader)
+  ? (await import(pathToFileURL(windowLoader).href)).default : null
 let kitEntryFile = null
 let kitError = kitApi ? null : '渲染运行时里找不到动效组件包（remotion/kit）'
 if (kitApi) {
@@ -112,6 +115,11 @@ const remotionShim = {
       if (a.pluginData?.real) return undefined
       return { path: 'fm:remotion-shim', namespace: 'fm' }
     })
+    if (captureSequenceWindow) {
+      build.onLoad({ filter: /[\\/]remotion[\\/]dist[\\/]esm[\\/]index\.mjs$/ }, async ({path: file}) => ({
+        contents: captureSequenceWindow(await readFile(file, 'utf8')), loader: 'js', resolveDir: path.dirname(file),
+      }))
+    }
     build.onResolve({ filter: /^fm-real-remotion$/ }, async () => {
       const real = await build.resolve('remotion', { kind: 'import-statement', resolveDir: here, pluginData: { real: true } })
       return { path: real.path }

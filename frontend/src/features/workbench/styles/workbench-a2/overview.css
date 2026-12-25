@@ -64,10 +64,6 @@
 }
 #pane-flow .wb-a2 .fw-mon-problem-detail .spacer { flex: 1; }
 #pane-flow .wb-a2 .fw-mon-problem-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#pane-flow .wb-a2 .fw-mon-delivery {
-  flex: none; display: flex; flex-wrap: wrap; gap: 6px 24px;
-  padding: 10px 16px 12px; font-size: 13px; color: var(--tx);
-}
 #pane-flow .wb-a2 .fw-mon-fact-label { color: var(--tx3); margin-right: 6px; }
 #pane-flow .wb-a2 .fw-mon-empty {
   flex: 1; min-height: 0; display: flex; flex-direction: column;
