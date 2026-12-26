@@ -2,6 +2,14 @@
 
 本目录维护 Electron 桌面壳、打包配置和安装脚本。应用界面与静态资源在 [frontend/](../frontend/README.md)，后端在 [backend/](../backend/README.md)。已有 Linux AppImage、Windows NSIS / portable 和 macOS DMG / ZIP 配置；2026-11-20 这轮安装态验证覆盖本机 Linux，其他平台不据此宣称已通过。实际发布资产以 [Releases](https://github.com/LuFering/FengMotion/releases) 为准。
 
+## 桌面偏好（2026-12-27，源码）
+
+主进程通过 `electron/preferences.ts` 读写用户数据目录的 `desktop-preferences.json`。窗口关闭行为与导出偏好即时生效。默认关窗退出，启用托盘后可从托盘恢复或退出。选择导出目录后，同名视频自动加序号，下载成功才定位文件。
+
+随包后端在启动时应用新工程目录、CLI 与 CODEX_HOME、Chrome、素材处理 FFmpeg、单轮超时、渲染并发、ASR 按需下载和服务凭据。已有项目不搬迁，素材库仅可打开。外接后端沿用其自身配置。凭据由 Electron safeStorage 加密，拒绝 Linux 明文后备。已有凭据环境变量优先，密钥在随包后端及其继承环境的子进程中可用。使用桌面保存的 DashScope 密钥时，检索地址固定为 DashScope 官方接口。详见[桌面偏好与凭据](../docs/decisions/2026-12-27-桌面偏好与凭据.md)。
+
+构建使用 `npm run build:shell`，回归使用 `node --test scripts/*.test.mjs`。本轮未更新安装版。
+
 ## 最近本机更新
 
 2026-12-17 · Linux 用户级 v0.2.0 安装已同步界面精修。默认启动器与版本启动器均指向本次更新的安装目录。保留已打开的窗口，保存工作后完全退出并重新打开即可使用新版。只替换了前端资源，未重打安装包。

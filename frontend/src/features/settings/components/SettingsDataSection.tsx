@@ -1,3 +1,4 @@
+import { DiskRows, StorageDirectories } from './DesktopSettings'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
@@ -106,7 +107,9 @@ export function SettingsDataSection({
 
   return (
     <section className="set-sec">
+      <StorageDirectories />
       <SettingsGroup title="本机占用">
+        <DiskRows />
         <Row label="素材库" hint={storageHint(stats)}>
           {stats ? (
             <span className="num" role="status">
@@ -188,14 +191,14 @@ export function SettingsDataSection({
       </SettingsGroup>
 
       <SettingsGroup title="重置">
-        <Row label="恢复默认设置" hint="重置主题、字号、输入方式与默认引擎，不影响项目与素材">
+        <Row label="恢复默认偏好" hint="重置主题、字号、输入方式与默认引擎，不影响项目与素材">
           {!confirmReset
             ? <Button variant="outline" size="sm" onClick={() => { setConfirmReset(true) }}>恢复默认…</Button>
             : <Button variant="outline" size="sm" onClick={() => setConfirmReset(false)}>取消</Button>}
         </Row>
         {confirmReset && (
-          <div className="set-hint set-confirm" role="alertdialog" aria-label="确认恢复默认设置">
-            <p>界面、对话与默认引擎设置将回到初始值，你的项目、工作流与素材库不受影响。</p>
+          <div className="set-hint set-confirm" role="alertdialog" aria-label="确认恢复默认偏好">
+            <p>界面、对话与默认引擎设置将回到初始值，桌面目录、凭据、项目和素材不受影响。</p>
             <Button
               variant="destructive"
               size="sm"

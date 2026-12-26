@@ -51,6 +51,7 @@ export interface BackendHandle {
 
 /** 启动参数。 */
 export interface StartOptions {
+  launch?: { args: string[]; env: NodeJS.ProcessEnv }
   /** 应用资源根目录（打包后是 process.resourcesPath，开发态是仓库根） */
   resourcesRoot: string
   /** 用户数据目录：数据库与附件都放这里 */
@@ -317,23 +318,23 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     }
   }
 
+  const overrides = options.launch?.args ?? []
+  const overridden = new Set(overrides.map(value => value.split('=', 1)[0]))
+  const defaults = [...remotionArgs, ...workflowArgs, ...harnessArgs, ...ffmpegArgs, ...asrArgs]
   const child: ChildProcess = spawn(java, [
     '-jar', jar,
     `--server.port=${port}`,
     `--fengmotion.data-dir=${options.dataDir}`,
     ...capabilityAssetsArgs,
     ...capabilitySourceArgs,
-    ...remotionArgs,
-    ...workflowArgs,
-    ...harnessArgs,
-    ...ffmpegArgs,
-    ...asrArgs,
+    ...defaults.filter(value => !overridden.has(value.split('=', 1)[0])),
+    ...overrides,
   ], {
     // POSIX 下以独立进程组启动，退出/强杀时可用 -pid 一并清掉衍生子进程
     detached: process.platform !== 'win32',
     stdio: ['ignore', logFd ?? 'ignore', logFd ?? 'ignore'],
     windowsHide: true,
-    env,
+    env: { ...env, ...options.launch?.env },
   })
 
   if (logFd !== undefined) closeSync(logFd)

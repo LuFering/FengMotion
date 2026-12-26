@@ -1,3 +1,4 @@
+import { DesktopSettings, ServicesSection, UpdatePreference } from './components/DesktopSettings'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { useIsMobile } from '@/shared/hooks/use-mobile'
 import { isDesktopShell } from '@/shared/lib/desktopBridge'
@@ -26,13 +27,14 @@ const APP_VERSION = pkg.version
 
 export type { Settings, ThemeId } from '@/features/settings/model/settings-model'
 
-type SectionId = 'general' | 'appearance' | 'ai' | 'data' | 'about'
+type SectionId = 'general' | 'appearance' | 'ai' | 'services' | 'data' | 'about'
 
 const SECTIONS: Array<{ id: SectionId; label: string; keywords: string }> = [
-  { id: 'general', label: '通用', keywords: '启动 首页 我的创作 上次项目 发送 回车 enter ctrl 插话 排队 队列 通知 提醒 提示音 审片' },
+  { id: 'general', label: '通用', keywords: '关闭 窗口 托盘 启动 首页 我的创作 上次项目 发送 回车 enter ctrl 插话 排队 队列 通知 提醒 提示音 审片' },
   { id: 'appearance', label: '外观', keywords: '主题 深色 浅色 纸感 跟随系统 字号 字体 大小 紧凑 舒适 动效 动画' },
-  { id: 'ai', label: 'AI 引擎', keywords: '模型 deepseek dsh claude codex opencode acp 默认引擎 思考强度 推理 思考过程 工具 重新检测' },
-  { id: 'data', label: '存储与数据', keywords: '占用 素材 偏好 导出 导入 恢复默认 重置' },
+  { id: 'ai', label: 'AI 引擎', keywords: '超时 CLI 路径 模型 deepseek dsh claude codex opencode acp 默认引擎 思考强度 推理 思考过程 工具 重新检测' },
+  { id: 'services', label: '能力服务与渲染', keywords: '导出 目录 文件 并发 chrome ffmpeg asr 转写 语音 离线 模型 下载 外部 密钥 github dashscope 语义检索' },
+  { id: 'data', label: '存储与数据', keywords: '目录 路径 工程 缓存 清理 磁盘 占用 素材 偏好 导出 导入 恢复默认 重置' },
   { id: 'about', label: '关于与诊断', keywords: '版本 更新 下载 反馈 github issue 仓库 后端 服务 地址 超时 连接 能力 体检 状态 日志 目录 草稿 清理 索引' },
 ]
 
@@ -226,7 +228,7 @@ export function SettingsScreen({
   if (!open) return null
 
   const q = query.trim().toLocaleLowerCase()
-  const filteredSections = SECTIONS.filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
+  const filteredSections = SECTIONS.filter(s => s.id !== 'services' || window.fengmotion?.desktopSettings).filter((s) => !q || `${s.label} ${s.keywords}`.toLocaleLowerCase().includes(q))
   const showBrand = !compact && !q
   const navSections = filteredSections.filter((s) => !showBrand || s.id !== 'about')
   const visibleSection = filteredSections.some((item) => item.id === section) ? section : filteredSections[0]?.id
@@ -241,6 +243,7 @@ export function SettingsScreen({
     general: SemIcons.sliders,
     appearance: SemIcons.palette,
     ai: SemIcons.cpu,
+    services: SemIcons.film,
     data: SemIcons.database,
     about: SemIcons.help,
   }
@@ -369,6 +372,7 @@ export function SettingsScreen({
             )}
           </aside>
 
+          <DesktopSettings>
           <main className="set-main">
             <header className="set-main-head">
               <div className="set-main-head-copy">
@@ -440,6 +444,8 @@ export function SettingsScreen({
                   />
                 )}
 
+                {visibleSection === 'services' && <ServicesSection />}
+
                 {visibleSection === 'data' && (
                   <SettingsDataSection
                     notice={notice}
@@ -461,9 +467,10 @@ export function SettingsScreen({
 
                     {(desktop || updateStatus) && (
                       <SettingsGroup title="软件更新">
+                        <UpdatePreference />
                         <Row
                           label="版本状态"
-                          hint={updateStatus || `当前运行桌面版 v${APP_VERSION}，启动时会自动检查新版本`}
+                          hint={updateStatus || `当前运行桌面版 v${APP_VERSION}`}
                         >
                           {canDownloadUpdate ? (
                             <Button
@@ -551,6 +558,7 @@ export function SettingsScreen({
               </div>
             </div>
           </main>
+          </DesktopSettings>
         </div>
       </div>
     </div>,

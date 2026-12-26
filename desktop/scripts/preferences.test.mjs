@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import ts from 'typescript'
+
+const nodeRequire = createRequire(import.meta.url)
+function load(name, overrides = {}, runtime = process) {
+  const source = readFileSync(new URL('../electron/' + name + '.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  })
+  const exports = {}
+  new Function('exports', 'require', 'process', '__dirname', outputText)(
+    exports, id => overrides[id] ?? nodeRequire(id), runtime, import.meta.dirname,
+  )
+  return exports
+}
+const prefs = load('preferences')
+
+function temp(t) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'fengmotion-prefs-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return root
+}
+function put(file, value) {
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, value)
+}
+
+test('配置仅持久化白名单，二进制参数保留空格，非法上限与相对路径回退', t => {
+  const root = temp(t)
+  const file = path.join(root, 'prefs.json')
+  const cmd = path.join(root, 'tools here', 'codex')
+  const settings = prefs.normalizePreferences({
+    timeout: 600, concurrency: 4, tray: true, autoAsr: false, workspace: root,
+    codexHome: root, binaries: { codex: cmd, chrome: 'relative', unknown: cmd }, exports: '../folder',
+  }, {})
+  prefs.persistPreferences(file, { ...settings, token: 'discard' })
+  assert.deepEqual(prefs.loadPreferences(file), settings)
+  assert.equal(readFileSync(file, 'utf8').includes('discard'), false)
+  assert.deepEqual(settings.binaries, { codex: cmd })
+  assert.equal(settings.exports, '')
+  const launch = prefs.backendSettings(settings)
+  assert.ok(launch.args.includes('--fengmotion.harness.codex-bin=' + cmd))
+  assert.ok(launch.args.includes('--fengmotion.harness.codex-home=' + root))
+  assert.equal(launch.env.FENGMOTION_AGENT_TIMEOUT, '600')
+  assert.equal(prefs.normalizePreferences({}, { FENGMOTION_AGENT_TIMEOUT: '7200' }).timeout, 7200)
+  assert.equal(launch.env.FENGMOTION_ASR_AUTO_DOWNLOAD, 'false')
+  assert.equal(launch.env.FENGMOTION_RENDER_CONCURRENCY, '4')
+  assert.equal(prefs.normalizePreferences({ concurrency: 99 }, {}).concurrency, 1)
+})
+
+test('只清理真实缓存命名，保留成片、软链目标、近期副本、标记不匹配目录及半成品', async t => {
+  const root = temp(t)
+  const roots = Object.fromEntries(['asr','previews','workspace','bundles'].map(k => [k, path.join(root, k)]))
+  const project = path.join(roots.workspace, 'video')
+  const identity = '{"id":"p"}'
+  put(path.join(project, 'project.json'), identity)
+  const film = path.join(project, 'renders', 'master.mp4')
+  put(film, 'movie')
+  const poster = path.join(project, '.fengmotion', 'posters', 'v3-' + 'a'.repeat(64) + '.webp')
+  put(poster, 'poster')
+  const preview = path.join(roots.previews, 'a'.repeat(20) + '-' + 'b'.repeat(12) + '.mp4')
+  put(preview, 'preview')
+  put(path.join(roots.previews, 'manual.mp4'), 'untouched')
+  const marker = k => path.join(roots.bundles, k.repeat(32), '.fengmotion-bundle-complete')
+  put(marker('a'), 'a'.repeat(32) + '\n')
+  utimesSync(marker('a'), new Date(0), new Date(0))
+  put(marker('b'), 'b'.repeat(32) + '\n')
+  put(marker('c'), 'b'.repeat(32) + '\n')
+  put(path.join(roots.bundles, '.tmp-test', 'draft'), 'tmp')
+  if (process.platform !== 'win32') symlinkSync(roots.workspace, path.join(roots.bundles, 'd'.repeat(32)), 'dir')
+  const before = await prefs.inspectStorage(roots)
+  assert.equal(before.projects, identity.length + 5)
+  assert.equal(before.cache, 6 + 7 + 66)
+  const after = await prefs.inspectStorage(roots, true)
+  assert.equal(after.removed, 6 + 7 + 33)
+  assert.equal(after.cache, 33)
+  assert.equal((await prefs.inspectStorage(roots, true)).removed, 0)
+  assert.equal(readFileSync(film, 'utf8'), 'movie')
+  assert.equal(existsSync(poster), false)
+  assert.equal(existsSync(preview), false)
+  for (const f of [marker('b'), marker('c'), path.join(roots.bundles, '.tmp-test', 'draft'), path.join(roots.previews, 'manual.mp4')]) assert.ok(existsSync(f))
+})
+
+test('模型就绪要求识别、词表与 VAD 文件都非空', async t => {
+  const root = temp(t)
+  const model = path.join(root, 'sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25')
+  put(path.join(model, 'model.int8.onnx'), 'model')
+  put(path.join(model, 'tokens.txt'), 'tokens')
+  put(path.join(root, 'silero_vad_v5.onnx'), '')
+  assert.equal(await prefs.modelReady(root), false)
+  put(path.join(root, 'silero_vad_v5.onnx'), 'vad')
+  assert.equal(await prefs.modelReady(root), true)
+})
+
+test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显、来源约束与退出', async t => {
+  const root = temp(t)
+  put(path.join(root, 'index.html'), '')
+  const frame = { url: 'fengmotion://app/index.html' }
+  const sender = Object.assign(new EventEmitter(), {
+    mainFrame: frame, session: new EventEmitter(), setWindowOpenHandler() {},
+  })
+  const handlers = new Map()
+  let win, hidden, revealed, request, launch, secure = false
+  const app = Object.assign(new EventEmitter(), {
+    getAppPath: () => root, getPath: () => root, setDesktopName() {}, setName() {},
+    requestSingleInstanceLock: () => true, whenReady: async () => {}, isPackaged: false,
+  })
+  const electron = {
+    app, ipcMain: { handle: (key, cb) => handlers.set(key, cb) },
+    protocol: { registerSchemesAsPrivileged() {}, handle() {} },
+    net: { fetch: async (url, options) => {
+      request = { url, options }
+      if (url.includes('github.com')) throw new Error(options.headers.Authorization)
+      return { ok: true }
+    } },
+    Menu: { setApplicationMenu() {}, buildFromTemplate() {} },
+    safeStorage: { isEncryptionAvailable: () => secure, getSelectedStorageBackend: () => 'gnome_libsecret',
+      encryptString: () => Buffer.from('ciphertext'), decryptString: () => 'test-input' },
+    BrowserWindow: class extends EventEmitter {
+      constructor() { super(); win = this; this.webContents = sender }
+      static getAllWindows() { return [win] }
+      loadURL() {}
+      hide() { hidden = true }
+      show() { hidden = false }
+      isMinimized() { return false }
+      focus() {}
+    },
+    dialog: { showOpenDialog: async () => ({ filePaths: [root] }) },
+    shell: { showItemInFolder: file => { revealed = file } },
+    nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize() {} }) },
+    Tray: class extends EventEmitter { setToolTip() {} setContextMenu() {} },
+  }
+  put(path.join(root, 'desktop-preferences.json'), JSON.stringify({ workspace: path.join(root, 'projects') }))
+  const runtime = { env: { FENGMOTION_DIST: root }, platform: 'linux', on() {} }
+  const boot = () => load('main', {
+    electron, './preferences': prefs, './harness-cli': { HARNESS_CLIS: [], planHarnessLaunch: () => ({ found: {} }) },
+    './backend': { startBackend: async options => { launch = options.launch; return null } }, './updater': { initUpdater() {} },
+  }, runtime)
+  boot()
+  await new Promise(resolve => setImmediate(resolve))
+  const ipc = handlers.get('fengmotion:preferences')
+  const send = (...args) => ipc({ sender, senderFrame: frame }, ...args)
+  await assert.rejects(ipc({ sender, senderFrame: { url: 'https://example.org/' } }, 'read'))
+  const disk = clear => handlers.get('fengmotion:disk')({ sender, senderFrame: frame }, clear)
+  const first = disk(false)
+  const second = disk(false)
+  await assert.rejects(disk(true))
+  assert.deepEqual(await first, await second)
+  await assert.rejects(send('secret', 'github', 'test-input'))
+  secure = true
+  const result = await send('secret', 'github', 'test-input')
+  assert.equal(result.github, 'configured')
+  assert.doesNotMatch(JSON.stringify(result), /test-input|ciphertext|encrypted/)
+  assert.doesNotMatch(readFileSync(path.join(root, 'desktop-preferences.json'), 'utf8'), /test-input/)
+  await assert.rejects(send('test', 'github'), { message: '服务验证失败' })
+  assert.equal(request.url, 'https://api.github.com/user')
+  assert.equal(request.options.redirect, 'error')
+  await send('secret', 'dashscope', 'test-input')
+  await send('test', 'dashscope')
+  assert.equal(new URL(request.url).hostname, 'dashscope.aliyuncs.com')
+  assert.equal(launch.env.DASHSCOPE_API_KEY, undefined)
+  await send('set', 'tray', true)
+  win.emit('close', { preventDefault() {} })
+  assert.equal(hidden, true)
+  app.emit('second-instance')
+  assert.equal(hidden, false)
+  await send('pick', 'exports')
+  await send('set', 'reveal', true)
+  put(path.join(root, 'demo.mp4'), 'first')
+  const item = Object.assign(new EventEmitter(), {
+    getFilename: () => 'demo.mp4', getURL: () => 'blob:fengmotion://app/video',
+    setSavePath(name) { this.file = name }, getSavePath() { return this.file },
+  })
+  sender.session.emit('will-download', {}, item, sender)
+  assert.equal(item.file, path.join(root, 'demo (1).mp4'))
+  assert.equal(revealed, undefined)
+  item.emit('done', {}, 'completed')
+  assert.equal(revealed, item.file)
+  assert.equal(readFileSync(path.join(root, 'demo.mp4'), 'utf8'), 'first')
+  app.emit('before-quit', {})
+  win.emit('close', { preventDefault: () => assert.fail('退出不应被托盘截留') })
+
+  runtime.env.FENGMOTION_EMBEDDING_ENDPOINT = 'https://example.org/custom'
+  boot()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(launch.env.DASHSCOPE_API_KEY, 'test-input')
+  assert.equal(launch.env.FENGMOTION_GITHUB_TOKEN, 'test-input')
+  assert.ok(launch.args.includes('--fengmotion.retrieval.embedding.endpoint=https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings'))
+  assert.doesNotMatch(launch.args.join(' '), /test-input/)
+})

@@ -815,7 +815,8 @@ html[data-theme='tactile'] .set-mailx .set-theme-grid .set-ck {
   .set-mailx .set-hcard .set-default-engine { grid-column: 3; }
   .set-mailx .set-hcard .set-hcard-stale { grid-column: 1 / -1; }
   .set-mailx .set-hcard[data-pending] .set-agent-who { display: contents; }
-  .set-mailx .set-hcard[data-pending] .set-agent-who small { grid-column: 1 / -1; }
+  .set-mailx .set-hcard[data-pending] .set-agent-who :is(small, details, .set-hcard-tools),
+  .set-mailx .set-hcard :is(.set-engine-path, .set-hcard-detail, .set-hcard-actions) { grid-column: 1 / -1; }
 }
 
 html[data-theme='tactile'] .set-mailx .set-hcard {
@@ -1099,6 +1100,18 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   .set-mailx .set-nav { scroll-padding-inline: 12px; }
 }
 
+@media (max-width: 640px) {
+  .set-mailx .set-nav-item :is(.ico, .ui-icon) { display: none; }
+  .set-mailx .set-nav-item { padding-inline: 8px; }
+  .set-mailx .set-engine-path .set-row { flex-direction: column; align-items: flex-start; }
+}
+
+@media (max-width: 475px) {
+  .set-mailx .set-nav-item { padding-inline: 5px; }
+  .set-mailx .set-nav-item .set-nav-txt b { font-size: 12px; }
+  .set-mailx .set-nav-group-items { gap: 2px; }
+}
+
 /* 关于与诊断 */
 .set-mailx .set-diagnostics > summary {
   padding: 12px 16px;
@@ -1336,4 +1349,22 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
 html[data-motion='reduce'] .set-backdrop,
 html[data-motion='reduce'] .set-dlg.set-mailx.set-refined {
   animation: none;
+}
+
+/* 桌面偏好沿用现有行和分组，路径允许断行。 */
+.set-mailx .set-paths summary { cursor: pointer; font-size: 13px; color: var(--fg); }
+.set-mailx :is(.set-engine-path, .set-paths, .set-service) .set-row {
+  padding: 0;
+  gap: 12px;
+  min-height: 36px;
+}
+.set-mailx .set-paths .set-row, .set-mailx .set-engine-path .set-row + .set-row { padding-top: 14px; }
+.set-mailx .set-engine-path { margin-block: 8px; white-space: normal; }
+.set-mailx .set-engine-path .set-row-label em { overflow-wrap: anywhere; white-space: normal; }
+.set-mailx .set-secret-editor { display: flex; gap: 8px; padding-top: 10px; }
+.set-mailx .set-secret-editor input { flex: 1 1 140px; font-size: 13px; }
+.set-mailx .set-row-control [role=checkbox] { border-color: var(--ph); }
+@media (max-width: 560px) {
+  .set-mailx .set-secret-editor { flex-wrap: wrap; }
+  .set-mailx .set-secret-editor input { flex-basis: 100%; }
 }

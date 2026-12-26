@@ -15,7 +15,7 @@
 
 | 数据 | 来源 | 说明 |
 |---|---|---|
-| 全部偏好 | 本机 `localStorage`：`fengmotion:settings` | `GET/PATCH /settings` 后端未实现（返回 404）；设置不跨设备、不上传 |
+| 界面、对话与引擎选择 | 本机 `localStorage`：`fengmotion:settings` | `GET/PATCH /settings` 后端未实现（返回 404）；设置不跨设备、不上传 |
 | 能力状态 | `GET /capabilities` | 按钮可用性唯一依据 |
 | 引擎清单 | `GET /harnesses`（`?refresh=true` 强制重测） | 兼容旧 ID `deepseek` |
 | 模型清单 | `GET /harnesses/{id}/models` | 默认模型字段实测为 `isDefault` |
@@ -41,3 +41,10 @@
 - `fengmotion:settings` 与 v2 备份共用白名单。保留三主题、系统跟随、字号、减弱动效、发送与排队、引擎模型强度和过程展开。启动项 `startup` 取 home、projects 或 last，显式深链优先。旧包内创作规格、导演说明和播放字段被忽略，工作台记忆与密钥不参与备份。
 - `notifyOnComplete` 默认关闭。仅在通知获准且窗口失焦时触发，`notificationSound` 交由系统通知设置处理。按项目版本去重成片，长回合阈值 60 秒，工作流以交付节点 awaiting_review 为准。测试按钮延迟三秒，仍检查焦点。
 - 关于与诊断读取 health、capabilities 与本机超时。仅开发浏览器可编辑地址。随包后端的 preload 提供 diagnosticPaths 与 openDiagnostic，后者只接受 data 或 log。外接后端不猜测本机路径。
+
+## 5. 桌面本机偏好（2026-12-27）
+
+- 新壳提供可选的 `desktopSettings(action, key?, value?)` 与 `diskUsage(clear?)`。设置按 `read / set / pick / reset / open / secret / test` 分派，路径仅由系统选择器产生。浏览器与旧壳没有此桥，不展示桌面行。外接后端只开放桌面窗口、导出与打包态更新偏好。
+- 快照区分下次启动的 `workspace` 与当前统计用的 `activeWorkspace`。模型文件状态 `ready` 表示识别模型、词表和 VAD 文件非空，无法读取时为 null。实际转写能力仍以服务报告为准。
+- `github` 与 `dashscope` 只返回 empty、env、configured 或 locked。连接测试使用固定服务地址，不接受前端提供的 URL。偏好备份、导入及重置仅处理网页偏好，不包含桌面路径、可执行文件或凭据。
+- `diskUsage` 返回以字节计的 projects、cache、models 与 removed。读取合并在途扫描，清理独占执行，仅在用户二次确认后传 true。素材去重统计沿用 `/assets/facets`。

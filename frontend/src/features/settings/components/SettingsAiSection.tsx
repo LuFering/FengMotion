@@ -1,3 +1,4 @@
+import { AgentTimeout, EnginePath } from './DesktopSettings'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import type * as React from 'react'
 import { useEffect, useState } from 'react'
@@ -352,6 +353,8 @@ export function SettingsAiSection({
                         </div>
                       </div>
                       {expanded && (
+                        <>
+                        <EnginePath id={normId} />
                         <dl className="set-hcard-detail">
                           <div><dt>引擎标识</dt><dd className="num">{targetId}</dd></div>
                           {desc?.kind && <div><dt>接入协议</dt><dd>{KIND_LABELS[desc.kind] ?? desc.kind}</dd></div>}
@@ -359,6 +362,7 @@ export function SettingsAiSection({
                           {cardChecked && <div><dt>最近检测</dt><dd className="num">{cardChecked}{desc?.stale ? '（缓存已过期）' : ''}</dd></div>}
                           {desc?.note && <div><dt>说明</dt><dd>{desc.note}</dd></div>}
                         </dl>
+                        </>
                       )}
                       {modelFailed && (
                         <p role="status" className="set-hcard-stale">
@@ -418,6 +422,7 @@ export function SettingsAiSection({
                               {desc?.version ? <span className="set-agent-ver num"> · {desc.version}</span> : null}
                             </b>
                             <small title={reason}>{reason}</small>
+                            <EnginePath id={normId} />
                             {desc?.stale && probe.modelsByHarness[targetId]?.length > 0 && (
                               <details>
                                 <summary>上次检测的模型（仅供查看）</summary>
@@ -488,6 +493,7 @@ export function SettingsAiSection({
       )}
 
       <SettingsGroup title="Agent 协作">
+        <AgentTimeout />
         <Row label="默认展开思考过程" hint="展示对话中的思考和工具步骤，单条回复可手动收起">
           <Checkbox
             checked={settings.autoExpandThinking}
@@ -497,7 +503,7 @@ export function SettingsAiSection({
         </Row>
       </SettingsGroup>
 
-      {!probe.stale && (
+      {!probe.stale && !listBroken && (
         <SettingsGroup title="连接与探测">
           <Row label="本机引擎与模型目录" hint={checkedLabel}>
             <Button variant="outline" size="sm" disabled={rechecking || listChecking} onClick={recheckAll}>

@@ -1,3 +1,4 @@
+import { CloseBehavior } from './DesktopSettings'
 import { notifyCompletion } from '../model/notifications'
 import { useEffect, useState } from 'react'
 import { Button } from '@/shared/ui/button'
@@ -66,12 +67,13 @@ export function SettingsGeneralSection({ settings, set }: SettingsGeneralSection
 
   return (
     <section className="set-sec">
-      <SettingsGroup title="启动">
+      <SettingsGroup title="启动与窗口">
         <Row label="启动时打开" hint="上次项目不可用时返回我的创作">
           <Seg ariaLabel="启动时打开" value={settings.startup} options={[
             { value: 'home', label: '首页创作' }, { value: 'projects', label: '我的创作' }, { value: 'last', label: '上次项目' },
           ]} onChange={v => set('startup', v as Settings['startup'])} />
         </Row>
+        <CloseBehavior />
       </SettingsGroup>
       <SettingsGroup title="对话与输入">
         <Row
