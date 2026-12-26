@@ -1,46 +1,55 @@
 <p align="center">
-  <a href="docs/assets/showcase/workbench.webp"><img src="docs/assets/showcase/desk.webp" width="100%" alt="FengMotion 桌面 AI 视频创作工作台。开发版正在播放《极光列车》第三版，时间线停在第 6 秒，右侧是改稿对话。" /></a>
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/showcase/compact-dark.png" />
+    <source media="(max-width: 600px)" srcset="docs/assets/showcase/compact-light.png" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase/title-dark.png" />
+    <img src="docs/assets/showcase/title-light.png" width="100%" alt="FengMotion · 本地 AI 视频创作工作台。从一句话，到一条片子。" />
+  </picture>
+  <br />
+  <a href="#下载"><img src="docs/assets/showcase/download.svg" width="143" alt="下载桌面版" /></a><a href="#样片"><img src="docs/assets/showcase/watch.svg" width="124" alt="观看样片" /></a>
 </p>
 
-<p align="center"><strong>用对话做视频，框选要改的地方。</strong><br />
-<sub>工作台为开发版实拍 · 当前下载版本为 v0.1.3</sub></p>
-
 <p align="center">
-  <a href="#下载"><img src="docs/assets/showcase/download.svg" width="146" alt="下载桌面版" /></a><a href="#样片"><img src="docs/assets/showcase/watch.svg" width="119" alt="看样片" /></a>
+  <a href="docs/assets/showcase/sunrise.webp"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase/sunrise-dark.webp" />
+    <img src="docs/assets/showcase/sunrise-light.webp" width="100%" alt="《日出》在工作台里播放，太阳从山谷升起，飞鸟掠过日轮，时间线随画面前进。" />
+  </picture></a>
+  <br />
+  <sub>《日出》 · 5 秒 · 开发版工作台实拍</sub>
 </p>
 
-## 《极光列车》是怎么改的
+## 直接在画面上改
 
-> 让火车穿过极光下的雪山。
+在 FengMotion 里写下想法，AI 会用代码生成视频。比如要改《极光列车》里的天空，就在第 6 秒框住极光，写下你的要求。
 
-**框选画面。** 在第 6 秒框住天空，写下「让这段极光慢一点，往山顶靠近」。按回车，批注就会带着选区和时间点进入对话框。
-
-<p align="center">
-  <img src="docs/assets/showcase/annotation.webp" width="100%" alt="框选极光后写下批注「让这段极光慢一点，往山顶靠近。」" />
-</p>
-
-**对比成片。** 这个项目之前改过车灯。联动播放已有的两版，左边是第一版，右边是第三版，车头灯照得更远。
-
-![《极光列车》同步对比，左边是第一版，右边是第三版。](docs/assets/showcase/compare.webp)
-
-## 样片
-
-用 FengMotion 代码制作的两支短片，各取 3 秒原速播放。
-
-<img src="docs/assets/showcase/ticket-motion.webp" width="100%" alt="《站台》横屏动画，红围巾少年追着风里的车票。" />
-
-<p align="center"><strong>站台</strong>　·　6 秒<br />列车还没进站，车票先飞出了手心。</p>
+> 让极光慢一点，往山顶靠近。
 
 <p align="center">
-  <a href="docs/assets/showcase/noon-motion.webp"><picture>
-    <source media="(max-width: 680px)" srcset="docs/assets/showcase/noon-motion.webp" />
-    <img src="docs/assets/showcase/noon-wide.webp" width="100%" alt="NOON 竖屏产品短片，冰块和橙片围绕罐身旋转。点击查看独立竖屏动图。" />
+  <a href="docs/assets/showcase/train.webp"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase/annotate-dark.webp" />
+    <img src="docs/assets/showcase/annotate-light.webp" width="100%" alt="在极光上框选一块区域，输入修改要求。点击查看批注加入对话框后的完整工作台。" />
   </picture></a>
 </p>
 
-<p align="center"><strong>NOON</strong>　·　8 秒<br />罐身一转，橙片和冰块落进水里。</p>
+按回车，把选区、时间点和批注一起带进对话框。发送后，在「实时」里预览改动，满意再点「出片」。
 
-<p align="center"><a href="docs/assets/showcase/README.md">看《深海回声》和制作记录 →</a></p>
+## 样片
+
+用 FengMotion 制作，各节选 3 秒。
+
+<p align="center">
+  <img src="docs/assets/showcase/ticket-motion.webp" width="100%" alt="夕阳下，少年的车票被风吹向站台外。" />
+  <br />
+  <sub><strong>站台</strong>　·　横屏动画　·　6 秒</sub>
+</p>
+
+<p align="center">
+  <img src="docs/assets/showcase/noon-motion.webp" width="342" alt="橙片与冰块落进水里，橙色饮料罐随着水花转动。" />
+  <br />
+  <sub><strong>NOON</strong>　·　竖屏广告　·　8 秒</sub>
+</p>
+
+<p align="center"><a href="docs/assets/showcase/README.md">看《深海回声》与制作记录 →</a></p>
 
 ## 下载
 
@@ -54,34 +63,50 @@
 
 **首次运行**　安装 Node.js，按[配置指南](docs/getting-started.md)接入 [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) 和模型。
 
-新建项目，描述画面和时长。在「实时」里看工作稿，满意后点「出片」渲染视频。
+新建项目，试着写下第一条需求。
+
+> 做一支 5 秒的日出动画。太阳从群山后升起，晨光洒进松林，一群鸟飞过天空。
 
 ## 开发版画廊
 
-以下界面来自各功能分支，尚未随 v0.1.3 发布。
-
-### 在画布上审片
-
-《潮汐》从创作需求走到成片。点开审片节点，边看视频边核对镜头、声音和节奏。
-
-![触感主题下的《潮汐》工作流，画布右侧打开了审片面板。](docs/assets/showcase/workflow.webp)
+在《潮汐》的审片节点，边看成片，边核对镜头、声音和节奏。文中界面来自开发分支，部分功能尚未随 v0.1.3 发布。
 
 <p align="center">
-  <img src="docs/assets/showcase/light.webp" width="49%" alt="浅色主题下的审片和交付节点" />
-  <img src="docs/assets/showcase/dark.webp" width="49%" alt="深色主题下的审片和交付节点" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase/canvas-dark.webp" />
+    <img src="docs/assets/showcase/canvas-light.webp" width="100%" alt="《潮汐》工作流画布，右侧打开了审片与修改面板。" />
+  </picture>
 </p>
 
-### 把想法交给分镜 Bot
+<details>
+<summary>切换主题看同一个工作流</summary>
 
-给创意编导一段画面描述，选择「只回复」，先讨论分镜，保留现有工作稿。
+![纸感主题下的完整工作流与审片面板。](docs/assets/showcase/canvas-paper.webp)
 
-<p align="center"><a href="docs/assets/showcase/bot-live.webp"><img src="docs/assets/showcase/bot-task.webp" width="648" alt="给创意编导小羽准备春茶短片的分镜任务，等待确认分配。" /></a></p>
+<p align="center">
+  <img src="docs/assets/showcase/canvas-light.webp" width="49%" alt="浅色主题" />
+  <img src="docs/assets/showcase/canvas-dark.webp" width="49%" alt="深色主题" />
+</p>
 
-### 选择创作引擎
+</details>
 
-在「AI 与模型」里查看本机检测到的引擎，选择默认模型和思考强度。
+<details>
+<summary>给 Bot 分配分镜任务</summary>
 
-<p align="center"><a href="docs/assets/showcase/settings.webp"><img src="docs/assets/showcase/models.webp" width="648" alt="模型设置实拍，列出 DeepSeek Harness、Codex、Claude Code 和 OpenCode。" /></a></p>
+选择「设计分镜」，把春茶短片的想法交给创意编导。用「只回复」讨论分镜，保留当前工作稿。
+
+<p align="center"><a href="docs/assets/showcase/bot-live.webp"><img src="docs/assets/showcase/bot-task.webp" width="648" alt="创意编导小羽的分镜任务确认页" /></a></p>
+
+</details>
+
+<details>
+<summary>选择本机引擎和模型</summary>
+
+在「AI 与模型」中查看可用引擎，选择默认模型和思考强度。
+
+<p align="center"><a href="docs/assets/showcase/settings.webp"><img src="docs/assets/showcase/models.webp" width="648" alt="DeepSeek Harness、Codex、Claude Code 和 OpenCode 的本机设置" /></a></p>
+
+</details>
 
 ## 本地开发
 

@@ -16,15 +16,14 @@
 | [NOON](noon-motion.webp) | 1080 × 1920，8 秒 | 540 × 960 | 0.50 秒 | [1.4 秒](noon.webp) |
 | [深海回声](echo-motion.webp) | 1920 × 1080，15 秒 | 960 × 540 | 10.40 秒 | [13.8 秒](echo.webp) |
 
-[NOON 横版排版](noon-wide.webp)保留了右侧完整的 9∶16 画面，背景取自同一短片。手机上直接播放竖屏动图。
+## 开发版实拍
 
-## 界面实拍
+截图来自本地运行的前端和 Spring Boot 后端，使用独立的示例工程。首页按阅读环境切换浅色和深色素材。字标、宋体标题、蓝色连线与圆印沿用应用[创作首页](../../../frontend/src/features/home/Home.tsx)的排版。
 
-这些截图来自本地运行的开发分支，前端连接各自的 Spring Boot 服务，使用隔离的演示项目。首页[封面](desk.webp)在完整窗口外加入了[字标](../brand/fengmotion-lockup.png)和[品牌蓝](../../../frontend/src/styles/brand.css)背景，窗口内的预览、对话和时间线都来自同一次截图。
-
-| 画面 | 分支与操作 |
+| 工程 | 操作与素材 |
 | --- | --- |
-| [工作台全图](workbench.webp) · [画面批注](annotation.webp) · [联动对比](compare.webp) | `feat/workbench-closure`。打开《极光列车》成片，在第 6 秒框选极光。批注只加入了输入框，未发送。对比图是这个项目已有的 v1 和 v3，停在约 5.8 秒。 |
-| [触感](workflow.webp) · [浅色](light.webp) · [深色](dark.webp) | `feat/workflow-editor`。进入《潮汐》工作流，打开审片节点，切换主题和窗口尺寸。 |
+| [日出](sunrise.webp) | 在 `feat/workbench-closure` 打开 5 秒成片，收起控制台并放大预览。从 1.1 秒到 4.3 秒每隔 0.1 秒截取一次完整窗口。每套动图各有 33 帧，[浅色](sunrise-light.webp)与[深色](sunrise-dark.webp)分别拍摄。 |
+| [极光列车](train.webp) | 在同一分支打开第三版，停在约 6 秒，框选极光并填写修改意见。[浅色](annotate-light.webp)与[深色](annotate-dark.webp)展示画面局部。批注只加入输入框，未发送。 |
+| 潮汐 | 在 `feat/workflow-editor` 打开工作流的审片节点，切换[浅色](canvas-light.webp)、[深色](canvas-dark.webp)和[纸感](canvas-paper.webp)主题。 |
 | [Bot 全图](bot-live.webp) · [分镜任务](bot-task.webp) | `feat/bot-employee`。给《山谷茶园》填写分镜要求，停在分配前的确认页。 |
 | [设置全图](settings.webp) · [模型列表](models.webp) | `feat/multi-harness`。打开本机引擎设置。检测结果只代表截图时的环境。 |
