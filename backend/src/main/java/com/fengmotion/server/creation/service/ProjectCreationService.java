@@ -446,6 +446,7 @@ public class ProjectCreationService {
                 /* 来源技能步骤：步骤身份 / 接入修订 / 台账修订都进幂等指纹，同一 requestId 不能复用到别的步骤。 */
                 if (draftRequest != null && draftRequest.skillStepRun()) requestHash += "|skillStep=" + draftRequest.skillStep();
                 if (selection != null) requestHash += "|engine=" + selection.harness() + "|model=" + selection.model() + "|effort=" + selection.reasoningEffort();
+                if (selection != null && selection.executionMode() != null) requestHash += "|mode=" + selection.executionMode();
                 String skillChoice = nonRenderMode && draftRequest.skill() != null ? draftRequest.skill() : requestedSkill.get();
                 if (skillChoice != null) requestHash += "|skill=" + skillChoice;
                 var existingTask = creationTasks.findByRequestId(requestId);

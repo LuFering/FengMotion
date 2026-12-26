@@ -5,6 +5,8 @@
 ### 引擎与模型参数
 
 - `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`。Antigravity CLI 仅为不可选占位，旧选择需用户改选。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。
+- 2026-12-27 起，模型目录条目可含 `executionModes` 字符串数组。Codex、Claude 返回 `standard` 及本机探测到的可选 `fast`，Claude 支持工作流与超高强度时还可返回 `ultracode`。字段缺失或为空时隐藏运行模式，不推断型号。此选择只在工作台当前项目、会话和模型范围生效，不写入全局偏好。账号权限与计费以服务商实际响应为准。
+- `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`、`agy`。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。
 - `GET /harnesses?refresh=true&harnessId=opencode` 强制重测指定引擎，仍返回全表。省略 ID 刷新全部。未知 ID 返回 404 `not_found`。
 - `GET /harnesses/{id}/models` 返回 `items`，条目含 `id`、`label`、`isDefault` 和可选 `reasoningEfforts`。用户选中 ACP 模型后，调用 `POST /harnesses/{id}/options`，请求体为 `{"model":"provider/model"}`，同形返回。只读取 ID 匹配项的强度列表。省略表示尚未确认，空数组表示没有可选档位。
 - 参数预检使用临时工作目录，不发送提示词。非 ACP 或参数错误返回 400 `validation_error`，协议读取失败返回 502 `capability_unavailable`。运行时仍需在实际会话校验。

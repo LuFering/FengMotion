@@ -181,7 +181,7 @@ export function refreshSkills(): Promise<void> {
   loading = listSkills()
     .then((list) => { skills = Array.isArray(list) ? list : []; skillsError = null })
     /* 失败不等于空清单；控件显示读取错误，不伪装成没有技能。 */
-    .catch((error: unknown) => { skills = []; skillsError = error instanceof Error ? error.message : '技能清单读取失败，请重试。' })
+    .catch((error: unknown) => { skills = []; skillsError = error instanceof Error && error.message.trim() ? error.message : '技能清单读取失败，请重试。' })
     .finally(() => { loading = null; skillListeners.forEach((l) => l()) })
   return loading
 }
@@ -213,7 +213,7 @@ export function refreshProjectSkill(projectId: string): Promise<void> {
   return getProjectSkillChoice(projectId)
     .then((choice) => { kept.set(projectId, choice && typeof choice === 'object' ? choice : null) })
     /* 读失败不能伪装成「没有绑定」或「自动」；保留明确错误供选择器和发送端拦截。 */
-    .catch((error: unknown) => { kept.set(projectId, { skillId: null, name: null, available: false, readError: error instanceof Error ? error.message : '项目技能状态读取失败，请重试。' }) })
+    .catch((error: unknown) => { kept.set(projectId, { skillId: null, name: null, available: false, readError: error instanceof Error && error.message.trim() ? error.message : '项目技能状态读取失败，请重试。' }) })
     .finally(() => keptListeners.forEach((l) => l()))
 }
 

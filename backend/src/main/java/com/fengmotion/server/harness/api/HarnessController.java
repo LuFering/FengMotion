@@ -82,7 +82,7 @@ public class HarnessController {
     private ModelListResponse modelsResponse(List<HarnessService.ModelEntry> models) {
         List<ModelEntryResponse> items = models.stream()
                 .map(m -> new ModelEntryResponse(
-                        m.id(), m.label(), m.isDefault(), m.contextWindow(), m.maxTokens(), m.reasoningEfforts()))
+                        m.id(), m.label(), m.isDefault(), m.contextWindow(), m.maxTokens(), m.reasoningEfforts(), m.executionModes()))
                 .toList();
         return new ModelListResponse(items);
     }
@@ -181,6 +181,6 @@ public class HarnessController {
             boolean isDefault,
             Long contextWindow,
             Long maxTokens,
-            List<String> reasoningEfforts) {
+            List<String> reasoningEfforts, List<String> executionModes) {
     }
 }

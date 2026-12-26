@@ -34,7 +34,7 @@ public class NativeHarnesses {
     private final Map<String, Object> probeLocks = new ConcurrentHashMap<>();
     /** Codex / Claude 长连接热进程池（按 cwd + model + effort + session + 权限模式严格隔离复用，空闲自动回收，退出统一释放）。 */
     private record CodexPoolKey(String cwd, String model, String effort, String threadId, boolean creationNetwork, boolean readOnlyPlan) { }
-    private record ClaudePoolKey(String cwd, String model, String effort, String sessionId, boolean creationNetwork, boolean readOnlyPlan) { }
+    private record ClaudePoolKey(String cwd, String model, String effort, String mode, String sessionId, boolean creationNetwork, boolean readOnlyPlan) { }
 
     public NativeHarnesses(ObjectMapper json, HarnessProperties properties, LocalApiUrl apiUrl) {
         this(json, properties, apiUrl, "");
@@ -117,7 +117,10 @@ public class NativeHarnesses {
             if (pool.remove(oldest.getKey(), oldest.getValue())) oldest.getValue().channel.close();
         }
     }
-    public record Selection(String harness, String model, String reasoningEffort) {
+    public record Selection(String harness, String model, String reasoningEffort, String executionMode) {
+        public Selection(String harness, String model, String reasoningEffort) {
+            this(harness, model, reasoningEffort, null);
+        }
         public boolean nativeEngine() { return HarnessEngine.selected(harness) != HarnessEngine.DSH; }
     }
     /** 携带原生会话标识与是否成功续接结果的执行返回值，供跨轮持久会话复用。 */
@@ -159,6 +162,34 @@ public class NativeHarnesses {
         }
     }
 
+    // 只消费当前 CLI 公开的能力，模型名、厂商别名和账号套餐均不作为推断依据。
+    static List<String> codexModes(JsonNode model) {
+        for (JsonNode tier : model.path("serviceTiers")) {
+            if ("priority".equals(tier.path("id").asText())) return List.of("standard", "fast");
+        }
+        for (JsonNode speed : model.path("additionalSpeedTiers")) {
+            if ("fast".equals(speed.asText())) return List.of("standard", "fast");
+        }
+        return List.of("standard");
+    }
+
+    static List<String> claudeModes(JsonNode init, JsonNode model, List<String> efforts) {
+        var modes = new ArrayList<>(List.of("standard"));
+        String reason = init.path("fast_mode_disabled_reason").asText("");
+        if (model.path("supportsFastMode").asBoolean() && (reason.isBlank() || "sdk_opt_in_required".equals(reason))) {
+            modes.add("fast");
+        }
+        if (efforts.contains("xhigh")) {
+            for (JsonNode cmd : init.path("commands")) {
+                if ("workflow-launch-exec".equals(cmd.path("name").asText())) {
+                    modes.add("ultracode");
+                    break;
+                }
+            }
+        }
+        return List.copyOf(modes);
+    }
+
     private Probe probeNative(String id) {
         try (Channel ch = open(id, Path.of(System.getProperty("java.io.tmpdir")))) {
             List<ModelEntry> models = new ArrayList<>();
@@ -174,7 +205,7 @@ public class NativeHarnesses {
                         List<String> efforts = new ArrayList<>();
                         for (JsonNode e : m.path("supportedReasoningEfforts")) efforts.add(e.path("reasoningEffort").asText());
                         models.add(new ModelEntry(m.path("id").asText(), m.path("displayName").asText(m.path("id").asText()),
-                                m.path("isDefault").asBoolean(), null, null, efforts));
+                                m.path("isDefault").asBoolean(), null, null, efforts, codexModes(m)));
                     }
                     cursor = response.path("nextCursor").isTextual() ? response.path("nextCursor").asText() : null;
                     if (models.size() > 2000) throw new IOException("模型目录过大");
@@ -185,7 +216,7 @@ public class NativeHarnesses {
                     List<String> efforts = new ArrayList<>();
                     for (JsonNode e : m.path("supportedEffortLevels")) efforts.add(e.asText());
                     String label = m.path("resolvedModel").asText(m.path("displayName").asText(m.path("value").asText()));
-                    models.add(new ModelEntry(m.path("value").asText(), label, "default".equals(m.path("value").asText()), null, null, efforts));
+                    models.add(new ModelEntry(m.path("value").asText(), label, "default".equals(m.path("value").asText()), null, null, efforts, claudeModes(data, m, efforts)));
                 }
             }
             return result(id, models.isEmpty() ? HarnessDescriptor.Status.MISCONFIGURED : HarnessDescriptor.Status.AVAILABLE,
@@ -218,6 +249,14 @@ public class NativeHarnesses {
         Probe p = probe(s.harness());
         if (p.descriptor().status() != HarnessDescriptor.Status.AVAILABLE) throw new IllegalArgumentException(p.descriptor().note());
         HarnessService.requireSelection(p.models(), s.model(), s.reasoningEffort(), HarnessEngine.selected(s.harness()).acp());
+        if (s.executionMode() != null) {
+            if (p.models().stream().noneMatch(m -> m.id().equals(s.model()) && m.executionModes().contains(s.executionMode()))) {
+                throw new IllegalArgumentException("当前模型不支持所选运行模式，请重新选择");
+            }
+            if ("ultracode".equals(s.executionMode()) && s.reasoningEffort() != null) {
+                throw new IllegalArgumentException("Ultracode 自动设置思考强度，不能再指定其他强度");
+            }
+        }
     }
 
     public String run(Selection s, Path cwd, String prompt, List<DshSdkSession.InlineImage> images,
@@ -362,7 +401,7 @@ public class NativeHarnesses {
                     else warm.channel.close();
                 }
             } else if ("claude".equals(s.harness())) {
-                WarmChannel warm = claudePool.remove(new ClaudePoolKey(normCwd, modelKey, effortKey, resumeSessionId, creationNetwork, readOnlyPlan));
+                WarmChannel warm = claudePool.remove(new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), resumeSessionId, creationNetwork, readOnlyPlan));
                 if (warm != null) {
                     if (warm.channel.process.isAlive()) { ch = warm.channel; warmHit = true; }
                     else warm.channel.close();
@@ -457,6 +496,9 @@ public class NativeHarnesses {
                 ObjectNode turn = json.createObjectNode().put("threadId", thread);
                 if (s.model() != null) turn.put("model", s.model());
                 turn.put("summary", "auto");
+                if (s.executionMode() != null) {
+                    turn.put("serviceTierForTurn", "fast".equals(s.executionMode()) ? "priority" : "default");
+                }
                 if (readOnlyPlan) {
                     turn.putObject("sandboxPolicy").put("type", "readOnly");
                 } else if (creationNetwork) {
@@ -785,7 +827,7 @@ public class NativeHarnesses {
                 }
                 if ((creationNetwork || readOnlyPlan) && activeSessionId != null && !activeSessionId.isBlank()) {
                     keepClaudeWarm = true;
-                    finalClaudeKey = new ClaudePoolKey(normCwd, modelKey, effortKey, activeSessionId, creationNetwork, readOnlyPlan);
+                    finalClaudeKey = new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), activeSessionId, creationNetwork, readOnlyPlan);
                 }
             }
             if (answer.isBlank()) throw new IOException("引擎结束但没有返回回复");
@@ -890,7 +932,11 @@ public class NativeHarnesses {
             }
             if (selection != null) {
                 if (selection.model() != null) Collections.addAll(command, "--model", selection.model());
-                String effort = selection.reasoningEffort();
+                String mode = selection.executionMode();
+                if (mode != null) {
+                    Collections.addAll(command, "--settings", json.createObjectNode().put("fastMode", "fast".equals(mode)).toString());
+                }
+                String effort = "ultracode".equals(mode) ? "ultracode" : selection.reasoningEffort();
                 if (effort != null) Collections.addAll(command, "--effort", effort);
             }
         }
@@ -1250,6 +1296,7 @@ public class NativeHarnesses {
         Channel ch = null;
         ClaudePoolKey matchedKey = null;
         for (var key : new ArrayList<>(claudePool.keySet())) {
+            if (!Objects.equals(key.mode(), s.executionMode())) continue;
             if (nativeSessionId.equals(key.sessionId()) && normCwd.equals(key.cwd())
                     && modelKey.equals(key.model()) && effortKey.equals(key.effort())) {
                 WarmChannel warm = claudePool.remove(key);
@@ -1264,7 +1311,7 @@ public class NativeHarnesses {
         }
         if (ch == null) {
             ch = open("claude", cwd, s, nativeSessionId, true, false);
-            matchedKey = new ClaudePoolKey(normCwd, modelKey, effortKey, nativeSessionId, true, false);
+            matchedKey = new ClaudePoolKey(normCwd, modelKey, effortKey, s.executionMode(), nativeSessionId, true, false);
         } else {
             ch.markIdle(false);
         }

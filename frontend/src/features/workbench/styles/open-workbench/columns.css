@@ -162,21 +162,6 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   border: 1px solid var(--line2); border-radius: var(--fm-radius-panel); background: var(--surf);
   box-shadow: var(--fm-shadow-card);
   transition: border-color var(--fm-dur-micro) var(--fm-ease), box-shadow var(--fm-dur-micro) var(--fm-ease);
-  --lbx-surface: transparent;
-  --lbx-surface-border: 0 solid transparent;
-  --lbx-surface-shadow: none;
-  --lbx-surface-shadow-focus: none;
-  --lbx-composer-radius: 0px;
-  --lbx-empty-height: clamp(36px, 4.7vh, 52px);
-  --lbx-input-max-height: min(180px, 25vh);
-  --lbx-toolbar-gap: 6px;
-  --lbx-placeholder: var(--tx3);
-}
-/* 输入引擎压平前会插入 600px 的隐藏舞台。只在挂载期预留单行高度，避免挤动消息流。 */
-#pane-flow .wb-a2.wb-studio .wb-compose-box > .lbx-host[data-mounting] {
-  height: calc(var(--lbx-empty-height) + 58px);
-  min-height: 0;
-  overflow: clip;
 }
 #pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within {
   border-color: var(--focus-ring, var(--acc));
@@ -193,30 +178,6 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .wb-reference-trigger:hover,
 #pane-flow .wb-a2.wb-studio .wb-reference-trigger[data-state='open'] { color: var(--tx); background: var(--hover); }
 #pane-flow .wb-a2.wb-studio .wb-compose-box { position: relative; container-type: inline-size; }
-#pane-flow .wb-a2.wb-studio .wb-compose-tools:has(> .fm-skill-picker-wrap:only-child:not(:has([role='status']))) { padding: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker-wrap:not(:has([role='status'])) {
-  position: absolute; left: 46px; bottom: 9px; z-index: 2; display: inline-flex; align-items: center; max-width: clamp(28px, 100cqw - 264px, 132px);
-}
-#pane-flow .wb-a2.wb-studio .wb-compose-box > .lbx-host { --lbx-model-limit: clamp(98px, 100cqw - 86px, 180px); }
-#pane-flow .wb-a2.wb-studio .wb-compose-box:has(.fm-skill-picker) > .lbx-host { --lbx-model-limit: clamp(100px, 100cqw - 180px, 122px); }
-#pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn { background: transparent; color: var(--tx2); border: 0; }
-#pane-flow .wb-a2.wb-studio .wb-compose-box .lbx-addbtn:hover { background: var(--hover); }
-#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker {
-  min-width: 0; max-width: 100%; flex: 0 1 auto; height: 28px;
-  padding: 0 6px; border: 0; background: transparent; color: var(--tx2); box-shadow: none; font-size: 11px;
-}
-#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker:hover { color: var(--tx); background: var(--hover); }
-@container (max-width: 326px) {
-  #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-skill-picker-wrap:not(:has([role='status'])) { max-width: 36px; }
-  #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-value,
-  #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { display: none; }
-}
-#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { display: none; }
-#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-label,
-#pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { flex: none; }
-#pane-flow .wb-a2.wb-studio .wb-compose-tools button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-#pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .lbx-host { opacity: .65; }
 #pane-flow .wb-a2.wb-studio .fw-compose-note { line-height: 18px; }
 
 /* 引用弹层经共享 Popover portal 挂到 body，不依赖工作台祖先的主题变量。 */

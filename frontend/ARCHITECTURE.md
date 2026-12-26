@@ -8,6 +8,8 @@
 
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
 
+- **工作台输入区**　`workbench/components/RightPanel` 持有会话草稿、引用、排队与发送。`rightpanel/WorkbenchComposer` 用 React 和共享控件承载文字、快捷键、拖放及单行工具栏，不加载 LeiBox 脚本。`rightpanel/ProjectFiles` 按需查询当前项目的文件。`workbench/hooks/rightpanel/useComposerEngine` 将局部运行模式与当前模型组合。`rightpanel/WorkbenchModelCapsule` 负责引擎与模型两级浏览、跨引擎搜索和运行模式选择。`rightpanel/ReasoningSlider` 用共享滑轨呈现当前模型的推理档位。
+
 - **批注截图**　`features/chat/model/draft/draftPersistence.ts` 同步保存草稿元数据，`draftImages.ts` 负责区域绑定与迟到读取失效，`draftImageDb.ts` 串行读写独立的 IndexedDB。`draftStore.ts` 负责回填当前会话、按项目清理或全清。
 
 - **批注单项操作**　`AnnotationDetails` 复用目标详情行，`useAnnotationItems` 协调重选和取消。`model/annotationItems.ts` 从当前草稿生成文字和快照，按最后一项同步主引用，只保留仍被引用的截图。单条区域使用 `workbenchTargetEvaluator` 核对目标、原帧及版本，`submitFilmCorrection` 发送前复查工作稿指纹。

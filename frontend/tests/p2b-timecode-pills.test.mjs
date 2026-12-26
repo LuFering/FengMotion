@@ -127,7 +127,10 @@ test('Batch 2B-3 源码契约：Markdown 胶囊上下文、无读数隐藏上下
   assert.match(md, /const SETTLED_COMPONENTS = markdownComponents\(false\)/)
 
   const rp = src('features/workbench/components/RightPanel.tsx')
-  assert.match(rp, /showContextRing=\{Boolean\(wbContextUsage \|\| \(typeof wbPromptTokens === 'number' && wbPromptTokens > 0\)\)\}/)
+  assert.match(rp, /tokens=\{wbPromptTokens\}/)
+  const composer = src('features/workbench/components/rightpanel/WorkbenchComposer.tsx')
+  assert.match(composer, /props.tokens > 0 && props.windowSize/)
+  assert.match(composer, /percentage != null \? <svg/)
 
   const thread = src('features/workbench/components/rightpanel/RightPanelThread.tsx')
   assert.match(thread, /className="wb-ref-chip is-seekable"/)

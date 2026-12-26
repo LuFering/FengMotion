@@ -356,39 +356,22 @@ async function queueCancel(size) {
   await page.close()
 }
 
-async function composerRetry(size, problem) {
+async function composerDraft(size) {
   let calls = 0
-  const gate = Promise.withResolvers()
   const { page } = await workspace({ ...size, savedText: text, script: async route => {
-    if (++calls !== 1) return
-    if (problem === 'timeout') await gate.promise
-    if (problem === 'missing') await route.abort()
-    else await route.fulfill({ body: '/* 无挂载工厂 */', contentType: 'application/javascript' })
+    calls++
+    await route.abort()
     return true
   } })
-  if (problem === 'timeout') {
-    await page.locator('.lbx-host').waitFor({ state: 'attached' })
-    await page.clock.fastForward(16_000)
-  }
-  const reload = page.getByRole('button', { name: '重新加载输入框' })
-  await reload.waitFor()
-  await layout(page, '.lbx-host, .lbx-load-error')
-  await capture(page, 'input-' + size.theme)
-  await reload.press('Enter')
-  const input = page.locator('textarea.composer-textarea')
+  const input = page.locator('.wc-text')
   await input.waitFor()
-  await page.waitForFunction(() => {
-    const root = document.querySelector('.lbx-host [data-motion-surface]')?.shadowRoot
-    return root?.activeElement === root?.querySelector('textarea.composer-textarea')
-  })
-  gate.resolve()
   assert.equal(await input.inputValue(), text)
-  assert.equal(await reload.count(), 0)
-  assert.equal(calls, 2)
-  await capture(page, 'input-recovered-' + size.theme)
-  await input.fill('重试后仍能继续编辑')
+  assert.equal(calls, 0, '工作台输入框不依赖外部挂载脚本')
+  await layout(page, '.wc-input, .wc-toolbar')
+  await capture(page, 'input-' + size.theme)
+  await input.fill('恢复后仍能继续编辑')
   await input.press('Tab')
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fengmotion:session-draft:v1:isolated:narration') || '{}').text === '重试后仍能继续编辑')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fengmotion:session-draft:v1:isolated:narration') || '{}').text === '恢复后仍能继续编辑')
   await page.close()
 }
 
@@ -401,15 +384,14 @@ async function contextMenu(size) {
     return true
   })
   await page.locator('textarea.composer-textarea').waitFor()
-  // 用量慢于输入框时也要更新 Shadow DOM 里的占位按钮与宽度。
+  // 用量慢于输入框时也要更新上下文按钮，且不能挤压主操作栏。
   gate.resolve()
   const ring = page.getByRole('button', { name: '上下文占用 31%' })
   const panel = page.getByRole('dialog', { name: '上下文组成' })
   await ring.waitFor()
-  const controls = await page.locator('.lbx-host').evaluate(host => {
-    const shadow = host.querySelector('[data-motion-surface]').shadowRoot
-    return [host, host.querySelector('.lbx-addbtn'), host.querySelector('.lbx-ctxring'),
-      shadow.querySelector('.fm-model-trigger'), shadow.querySelector('.composer-send-btn')].map(node => {
+  const controls = await page.locator('.wc-input').evaluate(host => {
+    return [host, host.querySelector('.wc-plus'), host.querySelector('.wc-model-trigger'),
+      host.querySelector('.wc-send')].map(node => {
       const rect = node.getBoundingClientRect()
       return { start: rect.left, end: rect.right, height: rect.height, width: rect.width }
     })
@@ -426,19 +408,19 @@ async function contextMenu(size) {
   assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height, JSON.stringify(box))
   await page.keyboard.press('Tab')
   assert.ok(await panel.evaluate(node => node.contains(document.activeElement)))
-  await layout(page, '.lbx-ctxpop, .lbx-ctxpop .ctx')
+  await layout(page, '.wc-context, .wc-context .ctx')
   await capture(page, 'context-' + size.theme)
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'detached' })
   assert.ok(await ring.evaluate(node => document.activeElement === node))
   assert.equal(await ring.getAttribute('aria-expanded'), 'false')
-  await ring.hover()
-  await panel.waitFor()
-  await page.mouse.move(15, 22)
+  // 仅点击或键盘打开可操作面板，悬停只显示统一的轻提示。
   await ring.hover()
   await page.clock.fastForward(800)
-  assert.ok(await panel.isVisible(), '旧的悬停关闭动作应被撤销')
-  await page.mouse.move(15, 22)
+  assert.equal(await panel.count(), 0)
+  await ring.click()
+  await panel.waitFor()
+  await page.mouse.click(15, 22)
   await panel.waitFor({ state: 'detached' })
   await page.close()
 }
@@ -458,7 +440,7 @@ async function agentTimeout() {
 
 async function runStates() {
   for (const size of [desktop, narrow, tactile]) {
-    for (const check of [homeStates, speech, modelCheck, harnessSelection, selectionHistory, queueCancel, contextMenu]) {
+    for (const check of [homeStates, speech, modelCheck, harnessSelection, selectionHistory, queueCancel, contextMenu, composerDraft]) {
       console.log(check.name, size.theme)
       await check(size)
     }

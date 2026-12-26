@@ -55,7 +55,12 @@ export interface HarnessList {
   cachedAt: string | null
 }
 
+export const EXECUTION_MODES = ['standard', 'fast', 'ultracode'] as const
+export type ExecutionMode = typeof EXECUTION_MODES[number]
+
 export interface HarnessModel {
+  /** 仅限后端探测到的工作台运行模式，不从模型名推测。 */
+  executionModes?: ExecutionMode[]
   id: string
   label: string
   /**
@@ -87,6 +92,8 @@ function parseModelEntries(payload: unknown, source: string): HarnessModel[] {
     default: item.default === true || item.isDefault === true,
     ...(typeof item.contextWindow === 'number' ? { contextWindow: item.contextWindow } : {}),
     ...(typeof item.maxTokens === 'number' ? { maxTokens: item.maxTokens } : {}),
+    ...(Array.isArray(item.executionModes)
+      ? { executionModes: EXECUTION_MODES.filter(mode => (item.executionModes as unknown[]).includes(mode)) } : {}),
     ...(Array.isArray(item.reasoningEfforts) && item.reasoningEfforts.every((v) => typeof v === 'string')
       ? { reasoningEfforts: item.reasoningEfforts as string[] } : {}),
   }))

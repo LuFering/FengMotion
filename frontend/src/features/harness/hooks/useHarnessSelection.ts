@@ -1,3 +1,4 @@
+import type { ExecutionMode } from '@/api/harnesses'
 import { useSyncExternalStore } from 'react'
 import { loadSettings } from '@/features/settings/model/settings-model'
 import { DEFAULT_HARNESS_ID, normalizeHarnessId } from '@/features/harness/model/harnesses'
@@ -6,6 +7,8 @@ export interface HarnessSelection {
   harness: string
   model?: string
   reasoningEffort?: string
+  /** 工作台当次选择。全局偏好不保存付费模式。 */
+  executionMode?: ExecutionMode
 }
 
 const STORAGE_KEY = 'fengmotion:engine-selection'

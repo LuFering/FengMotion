@@ -7,6 +7,7 @@
 ## 运行边界
 
 - 工作台的工程委托在 `BotTurn` 回合锁内校验工具键。`BotProjectTasks` 在核对用户意图、工作稿及续答来源后，只在本回合已创建的工程任务中查重。不同键可以指向同一任务，停止、取回和采用沿用同一任务编号。
+- 原生引擎的模型目录和速度选项由 `NativeHarnesses` 探测，经 `HarnessService.ModelEntry` 原样传给控制器。工作台创作请求把运行模式与模型一起传递，`CreationJobs` 保留请求选择用于重试。Codex 按轮指定服务等级，Claude 按运行模式隔离热进程。
 
 - 精确元素由 `CreateRequest.SourceNote` 配对要求与 JSX，`SourceTargetService` 负责按文件检测冲突并重新解析候选。单处与多处共用副本、写锁、快照和取消检查。
 

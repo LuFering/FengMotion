@@ -23,7 +23,18 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
                              */
                             @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode skillStep,
                             @JsonInclude(JsonInclude.Include.NON_NULL) List<SourceNote> sourceTargets,
-                            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean botDispatch) {
+                            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean botDispatch,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) String executionMode) {
+    public CreateRequest(String intent, JsonNode references, String previewImage, Long baseVersion,
+                         String correction, String requestId, String sessionId, String userMessageId,
+                         String harness, String model, String reasoningEffort, JsonNode workflow, String filmFormat,
+                         String outputMode, String sourceHash, SourceTarget target, CreationScope scope,
+                         String skill, JsonNode skillStep, List<SourceNote> sourceTargets, Boolean botDispatch) {
+        this(intent, references, previewImage, baseVersion, correction, requestId, sessionId, userMessageId,
+                harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope,
+                skill, skillStep, sourceTargets, botDispatch, null);
+    }
+
     public CreateRequest(String intent, JsonNode references, String previewImage, Long baseVersion,
                          String correction, String requestId, String sessionId, String userMessageId,
                          String harness, String model, String reasoningEffort, JsonNode workflow, String filmFormat,
@@ -63,7 +74,7 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
     /** 换掉技能选择，其余原样（服务层把「沿用」解析成具体技能时用）。 */
     public CreateRequest withSkill(String chosen) {
         return new CreateRequest(intent, references, previewImage, baseVersion, correction, requestId, sessionId,
-                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, chosen, skillStep, sourceTargets, botDispatch);
+                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, chosen, skillStep, sourceTargets, botDispatch, executionMode);
     }
 
     /** 不带结构化范围的写法：scope 为 null。旧调用方都走这里。 */
@@ -90,7 +101,7 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
     /** 换成另一份步骤元数据，其余原样（草稿作业重建请求时保留步骤身份）。 */
     public CreateRequest withSkillStep(JsonNode step) {
         return new CreateRequest(intent, references, previewImage, baseVersion, correction, requestId, sessionId,
-                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, skill, step, sourceTargets, botDispatch);
+                userMessageId, harness, model, reasoningEffort, workflow, filmFormat, outputMode, sourceHash, target, scope, skill, step, sourceTargets, botDispatch, executionMode);
     }
 
     /** 一次来源技能步骤作业的身份（契约 skills.md §9）；非步骤请求为 null。 */
@@ -113,6 +124,16 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
     public boolean skillStepRun() { return skillStep != null && !skillStep.isNull(); }
 
     public void validateOutputMode() {
+        if (executionMode != null) {
+            boolean supported = switch (executionMode) {
+                case "standard", "fast" -> "codex".equals(harness) || "claude".equals(harness);
+                case "ultracode" -> "claude".equals(harness) && reasoningEffort == null;
+                default -> false;
+            };
+            if (!supported || (!draftOnly() && !askOnly()) || model == null || model.isBlank()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "当前引擎、模型或任务不支持所选运行模式");
+            }
+        }
         if (Boolean.TRUE.equals(botDispatch)) {
             if (!"codex".equals(harness)) throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "capability_unavailable", "当前引擎尚未接入 Bot 派遣");
@@ -194,6 +215,6 @@ public record CreateRequest(String intent, JsonNode references, String previewIm
 
     public NativeHarnesses.Selection engineSelection() {
         return harness == null && model == null && reasoningEffort == null ? null
-                : new NativeHarnesses.Selection(harness, model, reasoningEffort);
+                : new NativeHarnesses.Selection(harness, model, reasoningEffort, executionMode);
     }
 }
