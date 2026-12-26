@@ -4,26 +4,33 @@ import { type TaskItem, type TaskStepChip } from '@/features/chat/components'
 import { ToolIcon } from '@/features/chat/components/ToolIcons'
 import { FileKindIcon } from '@/features/chat/components/FileKindIcon'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
+import { botTrace } from '@/features/chat/model/botTrace'
 
 /** 一行里最多直接显示几个文件，其余收成「+N」 */
 const MAX_CHIPS = 3
 
 const botActions = new Map([
   ['fm_bot_list', '查看可用成员'],
-  ['fm_bot_dispatch', '委托小字检查字幕'],
-  ['fm_bot_status', '查询检查进度'],
-  ['fm_bot_result', '取回检查报告'],
-  ['fm_bot_cancel', '请求停止检查'],
+  ['fm_bot_dispatch', '委托成员'],
+  ['fm_bot_status', '查询任务进度'],
+  ['fm_bot_result', '取回任务结果'],
+  ['fm_bot_cancel', '请求停止任务'],
+  ['fm_bot_apply', '采用到工作稿'],
 ])
-const botStates = new Map([
-  ['queued', '排队中'], ['running', '检查中'], ['delivered', '已交付'],
-  ['cancelling', '正在停止'], ['cancelled', '已停止'], ['failed', '检查失败'],
-])
+
+function botAction(call: ChatMessageToolCall) {
+  const name = call.name.toLowerCase()
+  const label = botActions.get(name)
+  if (!label) return undefined
+  const { ability, report } = botTrace(call)
+  if (name === 'fm_bot_dispatch') return ability?.action ?? label
+  if (report && name === 'fm_bot_result') return '取回检查报告'
+  return label
+}
 
 /** 自动任务只展示已知状态，工具参数中的任务编号不作为文案。 */
 function botStep(call: ChatMessageToolCall) {
-  if (call.isError || !call.arguments) return ''
-  try { return botStates.get(JSON.parse(call.arguments)?.state) ?? '' } catch { return '' }
+  return botTrace(call).state ?? ''
 }
 
 /**
@@ -50,7 +57,7 @@ export function toolCallsToTasks(calls: SearchCall[], running: boolean, stopped 
     const done = list.filter((c) => c.done === true).length
     const allDone = done === list.length
     const current = [...list].reverse().find((c) => c.done !== true)
-    const action = botActions.get(name)
+    const action = list.every(call => botAction(call) === botAction(list[0])) ? botAction(list[0]) : botActions.get(name)
     const detail = !action && current?.arguments ? shortArgs(current.arguments) : ''
     return {
       id: list[0].callId ?? `${name}-${start}`,
@@ -70,7 +77,8 @@ export function toolCallsToTasks(calls: SearchCall[], running: boolean, stopped 
           id: call.callId ?? `${name}-${start + i}`,
           /* 没参数（或参数是 `{}`）时依次兜底：
              中文说明 > 工具名。直接写「无参数」占一整行却什么也没说。 */
-          label: action ? botStep(call) || action : (call.arguments && shortArgs(call.arguments)) || NO_ARG_HINT[name] || name,
+          label: action ? [botAction(call) !== action && botAction(call), botStep(call)].filter(Boolean).join(' · ') || action
+            : (call.arguments && shortArgs(call.arguments)) || NO_ARG_HINT[name] || name,
           /* 还没收到结果帧的那一条在跑：这一行扫光 */
           running: running && call.done !== true,
           /* 失败标记优先：出错时最该看到的是「失败了」，不是它碰了哪个文件 */
@@ -277,7 +285,7 @@ export function truncate(t: string): string {
 /** 一行文案：动词按工具与状态选（正在读 / 读了），对象取最有信息量的那个字段，文件名另给图标。 */
 export function describeCall(call: ChatMessageToolCall, live: boolean): { verb: string; object: string; file: string | null } {
   const n = call.name.toLowerCase()
-  const action = botActions.get(n)
+  const action = botAction(call)
   if (action) return { verb: (live ? '正在' : '') + action, object: botStep(call), file: null }
   const raw = call.arguments ? stripWorktreePrefix(call.arguments) : ''
   let parsed: Record<string, unknown> | null = null

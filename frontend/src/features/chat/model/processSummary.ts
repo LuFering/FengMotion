@@ -1,4 +1,5 @@
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
+import { delegatedSummary } from './botTrace'
 
 export interface ProcessSummary {
   thoughts: number
@@ -13,8 +14,7 @@ export function processSummary(m: ChatMessage): ProcessSummary | null {
   const calls = m.executedTools ?? []
   const tools = calls.length || (m.toolCalls?.length ?? 0)
   if (thoughts === 0 && tools === 0) return null
-  // 首期唯一自动能力为小字检查字幕。仅发现能力或派遣失败时不标记成员参与。
-  const delegated = calls.some((c) => c.name === 'fm_bot_dispatch' && c.done && !c.isError)
+  const botTask = delegatedSummary(calls)
   return { thoughts, tools, failed: calls.filter((c) => c.isError).length,
-    ...(delegated ? { botTask: '小字 · 字幕检查' } : {}) }
+    ...(botTask ? { botTask } : {}) }
 }
