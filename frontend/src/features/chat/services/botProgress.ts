@@ -5,6 +5,8 @@ const labels = {
   queued: '核对排队中', running: '核对字幕字数', cancelling: '正在停止核对', cancelled: '已停止核对',
   delivered: '报告已就绪', retrieved: '已取回报告', failed: '核对失败',
 }
+export const isSubtitleRunning = (label: string) => label === labels.running
+
 export interface BotProgress {
   projectId: string
   sessionId: string

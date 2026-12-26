@@ -5,7 +5,7 @@ import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import { creationPhaseLabel, creationTimerStart, isRunningState } from '@/features/chat/model/creationTurn'
 import { botReplyState } from '@/features/bots/model/botModel'
 import type { Bot, BotRun } from '@/features/bots/model/types'
-import type { BotProgress } from '@/features/chat/services/botProgress'
+import { isSubtitleRunning, type BotProgress } from '@/features/chat/services/botProgress'
 import { TASK_STATUS_LABEL, type StatusKey } from '@/shared/lib/status'
 
 export interface IslandTarget {
@@ -20,6 +20,8 @@ export interface Activity extends IslandTarget {
   id: string
   status: Exclude<StatusKey, 'idle'> | 'cancelled' | 'unknown'
   stage: string
+  /** running 也包含排队、已受理和停止请求，只有实际执行阶段显示流光。 */
+  executing?: boolean
   source: 'creation' | 'render' | 'task' | 'chat'
   startedAt?: number | null
   botName?: string
@@ -45,8 +47,9 @@ export function creationActivity(update: CreationUpdate): Activity {
     const stage = state === 'cancelling' ? '正在停止' : queued ? (ahead != null && ahead > 0 ? '排队中 · 前方 ' + ahead + ' 项' : '排队中')
       : accepted ? '已受理' : phase === 'working' ? (mode === 'ask' ? '正在回复' : '正在制作') : creationPhaseLabel(phase)
     const startedAt = accepted ? null : creationTimerStart({ queued, phase, phaseStartedAt: time(job.phaseStartedAt), runStartedAt: time(job.startedAt) ?? time(job.createdAt) })
-    const canDelegate = !queued && !accepted && state !== 'cancelling' && phase !== 'rendering' && !workflowId
-    return { ...base, status: 'running', stage, startedAt, canDelegate }
+    const executing = !queued && !accepted && state !== 'cancelling'
+    const canDelegate = executing && phase !== 'rendering' && !workflowId
+    return { ...base, status: 'running', stage, startedAt, executing, canDelegate }
   }
   if (state === 'cancelled') return { ...base, status: 'cancelled', stage: '已停止' }
   if (state === 'failed' || state === 'interrupted' || result?.state === 'failed') {
@@ -60,6 +63,10 @@ export function creationActivity(update: CreationUpdate): Activity {
   if (state === 'edited') return { ...base, status: 'done', stage: '工作稿已更新' }
   if (state === 'rendered' && result.artifactPath) return { ...base, status: 'done', stage: '已出片' }
   return unknown
+}
+
+export function isStageExecuting(item: Activity) {
+  return item.status === 'running' && (item.delegation ? isSubtitleRunning(item.delegation) : !!item.executing)
 }
 
 export function matchingRun(update: CreationUpdate, runs: BotRun[]) {
@@ -81,7 +88,8 @@ export function renderActivity({ projectId, requestId, state, startedAt }: Rende
     cancelled: '已停止', failed: '出片失败', unknown: '出片结果待确认',
   }[state]
   return { id: JSON.stringify(['render', projectId, requestId]), projectId, requestId, source: 'render', stage,
-    status: state === 'rendered' || state === 'settled' ? 'done' : state === 'accepted' ? 'running' : state, startedAt: time(startedAt) }
+    status: state === 'rendered' || state === 'settled' ? 'done' : state === 'accepted' ? 'running' : state,
+    executing: state === 'running', startedAt: time(startedAt) }
 }
 
 /** 旧任务列表会混入整页历史。只对已经上岛的活动计算终态，切换会话丢失的消息不猜结果。 */
@@ -92,13 +100,14 @@ export function localActivities(messages: ChatMessage[], records: TaskRecord[], 
     const state = task.status
     items.push({ id: 'task:' + task.id, source: 'task', projectId: projectId ?? request?.projectId ?? null,
       status: state === 'awaiting_info' ? 'waiting' : state === 'completed' ? 'done' : state === 'failed' || state === 'cancelled' ? state : 'running',
+      executing: state === 'running' || state === 'building',
       stage: TASK_STATUS_LABEL[state], startedAt: state === 'queued' ? null : time(task.createdAt), mock: task.mock })
   }
   for (const msg of messages) {
     if (msg.role !== 'ai' || (msg.taskId && taskIds.has(msg.taskId))) continue
     const status = msg.streaming ? 'running' : msg.stopped ? 'cancelled' : msg.failed ? 'failed' : 'done'
     items.push({ id: 'chat:' + msg.id, source: 'chat', projectId: msg.projectId ?? openProject, sessionId: msg.sessionId,
-      status, stage: status === 'running' ? '正在回复' : status === 'failed' ? '回复失败' : '已答复', startedAt: msg.at, mock: msg.demo })
+      status, executing: status === 'running', stage: status === 'running' ? '正在回复' : status === 'failed' ? '回复失败' : '已答复', startedAt: msg.at, mock: msg.demo })
   }
   return items
 }

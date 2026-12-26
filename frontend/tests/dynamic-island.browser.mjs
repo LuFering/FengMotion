@@ -39,6 +39,11 @@ try {
     return route.fulfill({ status: 503, json: {} })
   })
   const island = page.locator('.fm-island')
+  const stage = island.locator('.fm-island-stage')
+  const checkShimmer = async expected => {
+    const active = await stage.evaluate(el => el.getAnimations().some(a => a.animationName === 'fm-island-shimmer'))
+    assert.equal(active, expected, '阶段流光：' + await stage.textContent())
+  }
   const trigger = island.locator('.fm-island-trigger')
   const satellite = island.locator('.fm-island-satellite')
   const expanded = async value => page.locator('.fm-island[data-expanded="' + value + '"]').waitFor()
@@ -185,10 +190,24 @@ try {
   const running = await start(0, 'rendering')
   await state('running')
   await shot('running')
+  await checkShimmer(true)
+  const originalTheme = await page.evaluate(() => document.documentElement.dataset.theme)
+  for (const theme of ['light', 'dark', 'tactile']) {
+    await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
+    await shot('running-' + theme)
+    const style = await stage.evaluate(el => {
+      const css = getComputedStyle(el)
+      return { color: css.color, mask: css.maskImage }
+    })
+    assert.equal(style.color, 'rgb(255, 255, 255)', '流光使用中性白色')
+    assert.notEqual(style.mask, 'none')
+  }
+  await page.evaluate(t => { document.documentElement.dataset.theme = t }, originalTheme)
   await checkBounds()
   await trigger.click()
   await expanded(false)
   await shot('minimized')
+  await checkShimmer(false)
   assert.equal((await island.boundingBox()).width, 30)
   await settle(await start(1, 'editing'), 'failed')
   await state('failed')
@@ -199,6 +218,7 @@ try {
   assert.doesNotMatch(await island.textContent(), /仅用于验证/)
   await page.mouse.move(200, 310)
   await shot('multiple')
+  await checkShimmer(false)
   await checkBounds()
   await dragPreview(island.locator('.fm-island-link'), async () => {
     await state('failed')
@@ -226,9 +246,11 @@ try {
   await next.click()
   await state('failed')
   await shot('failed')
+  await checkShimmer(false)
   await page.keyboard.press('ArrowRight')
   await state('running')
   await shot('third')
+  await checkShimmer(true)
   assert.deepEqual(await next.boundingBox(), nextPosition, '翻页键保持原位')
   await island.getByRole('button', { name: '上一项' }).click()
   await state('failed')
@@ -252,7 +274,6 @@ try {
     await page.setViewportSize({ width, height: 740 })
     await shot('width-' + width)
     await checkBounds()
-    const stage = island.locator('.fm-island-stage')
     assert.equal(await stage.textContent(), '等你补充')
     assert(await stage.evaluate(el => el.clientWidth >= el.scrollWidth && el.clientWidth > 0), width + 'px 窗口保留完整状态')
   }
@@ -262,6 +283,8 @@ try {
   await state('failed')
   await island.getByRole('button', { name: /隐藏动态 夜航/ }).click()
   await state('running')
+  await checkShimmer(false)
+  assert.equal(await stage.evaluate(el => getComputedStyle(el).maskImage), 'none')
   assert.equal(await island.locator('.fm-island-eq i').first().evaluate(el => getComputedStyle(el).animationName), 'none')
   await island.locator('.fm-island-link').hover()
   await settle(running, 'edited')

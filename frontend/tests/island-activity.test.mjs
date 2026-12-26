@@ -27,6 +27,25 @@ test('排队不计时，渲染取阶段起点，未知阶段不外泄原文', ()
   assert.doesNotMatch(JSON.stringify(activity({ phase: 'private text', result: { reply: 'private text' } })), /private/)
 })
 
+test('流光跟随当前显示的执行阶段，排队、停止和子任务回执保持静止', () => {
+  const { isStageExecuting, renderActivity, localActivities, applyBotProgress } = model
+  for (const state of ['accepted', 'queued', 'cancelling', 'cancelled', 'failed', 'awaiting_info', 'edited']) {
+    assert.equal(isStageExecuting(activity({ state, result: {} })), false, state)
+  }
+  assert.equal(isStageExecuting(activity({ queued: true })), false)
+  assert.equal(isStageExecuting(renderActivity({ ...ids, state: 'accepted' })), false)
+  assert.equal(isStageExecuting(renderActivity({ ...ids, state: 'running' })), true)
+  const parent = activity({ phase: 'working' })
+  assert.equal(isStageExecuting(parent), true)
+  for (const label of ['核对排队中', '核对字幕字数', '报告已就绪', '已取回报告', '核对失败']) {
+    const [item] = applyBotProgress([parent], { ...ids, label })
+    assert.equal(isStageExecuting(item), label === '核对字幕字数', label)
+  }
+  const tasks = ['queued', 'building', 'running'].map(status => ({ task: { id: status, status } }))
+  const local = localActivities([{ role: 'ai', streaming: true }], tasks, 'p')
+  assert.deepEqual(local.map(isStageExecuting), [false, true, true, true])
+})
+
 test('只读答复、需要选择、工作稿更新和返回成片分别判定', () => {
   const info = { state: 'awaiting_info', result: { reply: '已答复' } }
   assert.equal(activity(info, 'ask').status, 'done')

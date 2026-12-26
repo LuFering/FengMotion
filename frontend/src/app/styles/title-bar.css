@@ -357,6 +357,19 @@ html[data-theme="tactile"] .fm-island {
 .fm-island-project { max-width: 124px; color: var(--quiet); animation: fm-island-text-in .2s ease-out; }
 .fm-island-stage { flex: none; animation: fm-island-text-in .16s ease-out; }
 @keyframes fm-island-text-in { from { opacity: .35; transform: translateX(3px); } }
+/* 只改变字形的不透明度。亮带完全离开后稍停，再从左侧进入。 */
+@media (forced-colors: none) {
+  .fm-island[data-expanded="true"][data-reduced="false"] .fm-island-stage[data-executing="true"] {
+    color: var(--fm-caption-ink);
+    mask-image: linear-gradient(105deg, #000a 36%, #000 49%, #000 51%, #000a 64%);
+    mask-size: 300% 100%;
+    animation: fm-island-text-in .16s ease-out, fm-island-shimmer 2.4s linear infinite;
+  }
+}
+@keyframes fm-island-shimmer {
+  from { mask-position: 100% 0; }
+  75%, to { mask-position: 0 0; }
+}
 /* 连续翻页时，左右键保持原位，避免指针下一次落到隐藏按钮。 */
 .fm-island-line[data-multiple="true"] { width: 400px; container: island-list / inline-size; }
 .fm-island[data-state="idle"] .fm-island-line[data-multiple="true"] { width: 330px; }

@@ -10,7 +10,7 @@ import { HintTooltip } from '@/shared/ui/tooltip'
 import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
 import type { ProjectSummary } from '@/features/project/model/projects'
-import { activityPriority, type Activity, type IslandTarget } from './islandActivity'
+import { activityPriority, isStageExecuting, type Activity, type IslandTarget } from './islandActivity'
 import { IslandSatellite } from './IslandSatellite'
 import { useIslandSwipe } from './useIslandSwipe'
 import { useIslandActivities } from './useIslandActivities'
@@ -260,7 +260,7 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
                   {faceFor(current) && <MemberPortrait {...faceFor(current)!} size={24} />}
                   {person(current) && <strong className="fm-island-person">{person(current)}</strong>}
                   <span className="fm-island-project">{name ?? '创作任务'}</span>
-                  <span key={stageLabel(current)} className="fm-island-stage">{stageLabel(current)}</span>
+                  <span key={stageLabel(current)} className="fm-island-stage" data-executing={isStageExecuting(current)}>{stageLabel(current)}</span>
                   {expanded && current.status === 'running' && !!current.startedAt && <Elapsed key={current.startedAt} start={current.startedAt} />}
                   <span className="fm-island-signal"><Signal item={current} /></span>
                 </motion.span>
