@@ -79,7 +79,7 @@ export function HomeEnginePicker(props: PickerProps) {
   const trigger = useRef<HTMLButtonElement>(null)
   const popup = useRef<HTMLDivElement>(null)
   const popupId = useId()
-  const { mounted } = useHomeMorphMenu(open, trigger, popup, 'right', 'more-space')
+  const { mounted } = useHomeMorphMenu(open, trigger, popup, 'right')
   const { brand, availability, modelInvalid, requestedEffort, effectiveEffort } = resolved
   const available = availability.state === 'available'
   const checking = availability.state === 'checking'
@@ -89,7 +89,7 @@ export function HomeEnginePicker(props: PickerProps) {
   const modelName = !available ? AVAILABILITY_LABEL[availability.state]
     : resolved.modelLabel || (!emptyCatalog ? '读取模型…' : resolved.catalog.state === 'ready' ? '暂无模型' : '读取失败')
   const summary = emptyCatalog ? `${brand.short} · ${modelName}` : formatSelectionSummary(resolved)
-  const hint = resolved.modelInvalidReason || (!available && availability.note) || summary
+  const hint = resolved.modelInvalidReason || (!available && availability.note) || `切换模型 · ${summary}`
 
   useLayoutEffect(() => {
     if (!open) return
@@ -103,7 +103,7 @@ export function HomeEnginePicker(props: PickerProps) {
 
   return (
     <div className="hf-btnwrap hf-harnesswrap">
-      <HintTooltip label={<span className="hf-hp-hint">{hint}</span>} side="top">
+      <HintTooltip label={<span className="hf-action-hint">{hint}</span>} side="top">
         <Button ref={trigger} variant="ghost" className="hf-harness" type="button"
           aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? popupId : undefined}
           aria-label={`切换执行引擎 ${summary}`} data-off={warning || undefined}
@@ -191,7 +191,6 @@ function EngineList({ probe, resolved, onPaneChange }: PickerProps) {
 
 function ModelList({ paneId, probe, resolved, onPaneChange, onModelChange, onEffortChange }: PickerProps & { paneId: string }) {
   const [query, setQuery] = useState('')
-  const [resultHeight, setResultHeight] = useState<number>()
   const [collapsed, setCollapsed] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -210,8 +209,6 @@ function ModelList({ paneId, probe, resolved, onPaneChange, onModelChange, onEff
   const tabStop = models.find(m => m.id === selectedId) ?? models[0]
   const refresh = () => void probe.refreshHarness(paneId)
   const filter = (value: string) => {
-    // 向上打开时保留筛选前的列表高度，避免每输入一个字搜索框都跟着移动。
-    if (!query) setResultHeight(list.current?.offsetHeight)
     setQuery(value)
     list.current?.scrollTo(0, 0)
   }
@@ -228,14 +225,16 @@ function ModelList({ paneId, probe, resolved, onPaneChange, onModelChange, onEff
   return (
     <div className="hf-hp-pane hf-hp-models" data-active>
       <header className="hf-hp-head">
-        <Button type="button" variant="ghost" size="icon-sm" className="hf-hp-back"
-          onClick={() => onPaneChange(null)} aria-label="返回引擎列表">
-          <UiIcon icon={SemIcons.chevronLeft} size="sm" />
-        </Button>
+        <HintTooltip label="返回引擎列表" side="top">
+          <Button type="button" variant="ghost" size="icon-sm" className="hf-hp-back"
+            onClick={() => onPaneChange(null)} aria-label="返回引擎列表">
+            <UiIcon icon={SemIcons.chevronLeft} size="sm" />
+          </Button>
+        </HintTooltip>
         <BrandMark brand={brand} />
         <b>{brand.name}</b>
         {desc?.version && <span className="hf-hp-version">{desc.version}</span>}
-        <HintTooltip label={<span className="hf-hp-hint">重新检测 {brand.name}</span>} side="top">
+        <HintTooltip label={<span className="hf-action-hint">重新检测 {brand.name}</span>} side="top">
           <Button type="button" variant="ghost" size="icon-sm" className="hf-hp-refresh"
             aria-label={`重新检测 ${brand.name}`} disabled={loading} onClick={refresh}>
             <UiIcon icon={SemIcons.refresh} size="sm" className={loading ? 'animate-spin' : undefined} />
@@ -249,14 +248,16 @@ function ModelList({ paneId, probe, resolved, onPaneChange, onModelChange, onEff
             aria-label={`搜索 ${brand.name} 模型`}
             onChange={event => filter(event.target.value)} />
           {query && (
-            <Button type="button" variant="ghost" size="icon-xs" aria-label="清除搜索"
-              onClick={() => { filter(''); search.current?.focus({ preventScroll: true }) }}>
-              <UiIcon icon={SemIcons.close} size="xs" />
-            </Button>
+            <HintTooltip label="清除搜索" side="top">
+              <Button type="button" variant="ghost" size="icon-xs" aria-label="清除搜索"
+                onClick={() => { filter(''); search.current?.focus({ preventScroll: true }) }}>
+                <UiIcon icon={SemIcons.close} size="xs" />
+              </Button>
+            </HintTooltip>
           )}
         </div>
       )}
-      <div ref={list} className="hf-hp-scroll" style={{ height: query ? resultHeight : undefined }}>
+      <div ref={list} className="hf-hp-scroll">
         {current && resolved.modelInvalid && <div className="hf-hp-alert" role="alert">{resolved.modelInvalidReason}</div>}
         {!catalog.models.length ? (
           <div className="hf-hp-empty">

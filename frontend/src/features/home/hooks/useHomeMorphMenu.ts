@@ -6,13 +6,18 @@ export interface HomeMorphMenuState {
   mounted: boolean
 }
 
-/** 9px 锚点间距、至少 10px 视口余量，空间不足时在较宽一侧滚动。 */
-export function homeMenuPlacement(trigger: Pick<DOMRect, 'top' | 'bottom'>, viewport: Pick<DOMRect, 'top' | 'bottom'>, naturalHeight: number) {
-  const above = Math.max(0, Math.floor(trigger.top - viewport.top - 19))
-  const below = Math.max(0, Math.floor(viewport.bottom - trigger.bottom - 19))
-  return naturalHeight > below && above > below
-    ? { side: 'top', available: above }
-    : { side: 'bottom', available: below }
+// 两级目录共用锚点。为标题、搜索和展开的模型选项预留空间。
+const MENU_INSET = 9 + 10 // 按钮间距与内容区底部留白
+const MIN_MENU_SPACE = 224
+
+export function homeMenuPlacement(trigger: Pick<DOMRect, 'top' | 'bottom'>, viewport: Pick<DOMRect, 'top' | 'bottom'>) {
+  const below = Math.floor(viewport.bottom - trigger.bottom - MENU_INSET)
+  const room = Math.floor(trigger.top - viewport.top)
+  return {
+    side: 'bottom',
+    available: Math.max(0, below),
+    scrollBy: Math.max(0, Math.min(MIN_MENU_SPACE - below, room)),
+  }
 }
 
 export interface ReducedMotionEnv {
@@ -44,14 +49,13 @@ export function prefersReducedMotion(env?: ReducedMotionEnv): boolean {
  * 借鉴 LeiBox 输入框的欠阻尼弹簧动效（WAAPI + springEase）：
  * - 展开采用纯 GPU 合成变换（scaleX / scaleY / translateY / opacity），零布局重排、不折行抖动；
  * - 收起保留挂载直至退出动画结束；
- * - 自动检测底部视口边界，空间不足时向上翻转（data-side="top"）。
+ * - 根据按钮下方的可见空间限制目录高度，切换层级和搜索结果时保持锚点。
  */
 export function useHomeMorphMenu(
   open: boolean,
   triggerRef: React.RefObject<HTMLElement | null>,
   menuRef: React.RefObject<HTMLElement | null>,
   align: 'left' | 'right' = 'left',
-  placement: 'auto' | 'more-space' = 'auto',
 ): HomeMorphMenuState {
   const [prevOpen, setPrevOpen] = useState(open)
   const [closing, setClosing] = useState(false)
@@ -67,6 +71,14 @@ export function useHomeMorphMenu(
 
   const mounted = open || closing
 
+  // 桌面首页默认只有一屏。保留滚动余量到退出动画结束，防止菜单收起时跳位。
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current
+    if (!mounted || !trigger) return
+    trigger.style.setProperty('--hf-menu-reserve', MIN_MENU_SPACE + MENU_INSET + 'px')
+    return () => { trigger.style.removeProperty('--hf-menu-reserve') }
+  }, [mounted, triggerRef])
+
   useLayoutEffect(() => {
     if (!open) return
     const menuEl = menuRef.current
@@ -74,28 +86,36 @@ export function useHomeMorphMenu(
 
     const trigger = triggerRef.current
     if (!trigger) return
-    const viewport = trigger.closest('.hf-page')
+    const viewport = trigger.closest<HTMLElement>('.hf-page')
+    const measure = () => {
+      const bounds = viewport?.getBoundingClientRect()
+      return homeMenuPlacement(trigger.getBoundingClientRect(), {
+        top: bounds?.top ?? 0,
+        bottom: Math.min(window.innerHeight, bounds?.bottom ?? Infinity),
+      })
+    }
+    menuEl.style.transformOrigin = 'top ' + align
     const position = () => {
-      const bounds = viewport?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight }
-      // 多级菜单共用空间较大的一侧，避免切换目录或筛选时来回翻转。
-      const natural = placement === 'more-space' ? Infinity : menuEl.scrollHeight + 4
-      const { side, available } = homeMenuPlacement(trigger.getBoundingClientRect(), bounds, natural)
+      const { side, available } = measure()
       menuEl.dataset.side = side
       menuEl.style.setProperty('--hf-menu-space', available + 'px')
-      menuEl.style.transformOrigin = (side === 'top' ? 'bottom ' : 'top ') + align
     }
-    position()
-    // 二级模型目录和异步工作目录的高度与一级列表不同。
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position)
-    ro?.observe(menuEl)
+    // 只在打开和窗口变化时为列表让出空间，手动滚动时不抢回位置。
+    const fit = () => {
+      const { scrollBy } = measure()
+      if (viewport && scrollBy) viewport.scrollTop += scrollBy
+      position()
+    }
+    fit()
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
     ro?.observe(trigger)
     if (viewport) ro?.observe(viewport)
     viewport?.addEventListener('scroll', position, { passive: true })
-    window.addEventListener('resize', position)
+    window.addEventListener('resize', fit)
     const cleanup = () => {
       ro?.disconnect()
       viewport?.removeEventListener('scroll', position)
-      window.removeEventListener('resize', position)
+      window.removeEventListener('resize', fit)
     }
     if (prefersReducedMotion()) {
       menuEl.getAnimations().forEach((a) => a.cancel())
@@ -114,7 +134,7 @@ export function useHomeMorphMenu(
       const eh = easeH(t)
       const sx = 0.88 + 0.12 * ew
       const sy = 0.8 + 0.2 * eh
-      const ty = (menuEl.dataset.side === 'top' ? 6 : -6) * (1 - eh)
+      const ty = -6 * (1 - eh)
       const opacity = Math.min(1, t * 2.5)
       const blurPx = Math.max(0, 2 * (1 - t * 2.3))
       frames.push({
@@ -136,7 +156,7 @@ export function useHomeMorphMenu(
       openAnim.cancel()
       menuEl.style.transformOrigin = ''
     }
-  }, [open, align, placement, triggerRef, menuRef])
+  }, [open, align, triggerRef, menuRef])
 
   useEffect(() => {
     if (!closing || open) return
@@ -146,14 +166,13 @@ export function useHomeMorphMenu(
       return () => window.cancelAnimationFrame(id)
     }
 
-    const currentSide = (menuEl.dataset.side as 'top' | 'bottom' | undefined) ?? 'bottom'
     menuEl.getAnimations().forEach((a) => a.cancel())
-    menuEl.style.transformOrigin = `${currentSide === 'top' ? 'bottom' : 'top'} ${align}`
+    menuEl.style.transformOrigin = 'top ' + align
 
     const closeAnim = menuEl.animate(
       [
         { opacity: 1, transform: 'translateY(0px) scale(1)' },
-        { opacity: 0, transform: `translateY(${currentSide === 'top' ? 4 : -4}px) scale(0.95)` },
+        { opacity: 0, transform: 'translateY(-4px) scale(0.95)' },
       ],
       { duration: 150, easing: 'cubic-bezier(0.32, 0, 0.67, 0)', fill: 'forwards' },
     )

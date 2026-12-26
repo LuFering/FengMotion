@@ -68,14 +68,13 @@ test('tokens.css：同时定义 html[data-motion="reduce"] 与 prefers-reduced-m
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/)
 })
 
-test('首页菜单根据输入框与可见内容区定位，长模型目录在空间更大的一侧滚动', () => {
+test('首页两级菜单始终向下，短窗口为目录让出空间且不把按钮移出视口', () => {
   const place = morphMod.homeMenuPlacement
   const viewport = { top: 40, bottom: 872 }
-  const trigger = { top: 480, bottom: 512 }
-  assert.deepEqual(place(trigger, viewport, 195), { side: 'bottom', available: 341 })
-  assert.deepEqual(place(trigger, viewport, 738), { side: 'top', available: 421 })
-  assert.deepEqual(place({ top: 190.2, bottom: 222.2 }, { top: 40, bottom: 490 }, 738), { side: 'bottom', available: 248 })
-  assert.deepEqual(place({ top: 220, bottom: 252 }, { top: 40, bottom: 400 }, 738), { side: 'top', available: 161 })
+  assert.deepEqual(place({ top: 480, bottom: 512 }, viewport), { side: 'bottom', available: 341, scrollBy: 0 })
+  assert.deepEqual(place({ top: 190.2, bottom: 222.2 }, { top: 40, bottom: 490 }), { side: 'bottom', available: 248, scrollBy: 0 })
+  assert.deepEqual(place({ top: 220, bottom: 252 }, { top: 40, bottom: 400 }), { side: 'bottom', available: 129, scrollBy: 95 })
+  assert.deepEqual(place({ top: 80, bottom: 112 }, { top: 40, bottom: 128 }), { side: 'bottom', available: 0, scrollBy: 40 })
 })
 
 test('useHomeMorphMenu：prefersReducedMotion 同时识别系统偏好与 data-motion="reduce"', () => {

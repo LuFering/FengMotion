@@ -56,7 +56,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.hf-hp-hint { display: block; white-space: normal; overflow-wrap: anywhere; }
 .hf-harness-engine-short {
   flex: none;
   max-width: 76px;
@@ -84,6 +83,17 @@
   .hf-harness-engine-short { display: none; }
 }
 
+/* 绝对定位的面板收缩后仍可上移输入区，不让短窗口裁掉菜单。 */
+.hf-harnesswrap:has(.hf-harness-pop) .hf-harness::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 1px;
+  height: var(--hf-menu-reserve, 0px);
+  pointer-events: none;
+}
+
 /* 两级面板共用锚点，头部与搜索框留在滚动区外。 */
 .hf-harness-pop {
   position: absolute;
@@ -102,7 +112,6 @@
   font: 400 13px/1.4 var(--hf-sans);
   font-variant-numeric: tabular-nums;
 }
-.hf-harness-pop[data-side="top"] { top: auto; bottom: calc(100% + 9px); }
 .hf-hp-pane {
   display: flex;
   flex-direction: column;

@@ -141,6 +141,8 @@
 }
 .hf-count:not([data-show]) { display: none; }
 
+.hf-action-hint { display: block; white-space: normal; overflow-wrap: anywhere; }
+
 /* 两个弹层和技能下拉共用 Radix 的键盘、焦点与视口避让。 */
 .fm-menu.hf-action-menu {
   width: min(180px, 100vw - 24px);
