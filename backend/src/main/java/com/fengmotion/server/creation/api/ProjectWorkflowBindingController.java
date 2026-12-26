@@ -56,8 +56,11 @@ public class ProjectWorkflowBindingController {
     /** 按所选技能同步工作流绑定：传技能 ID 绑定对应工作流；传 null / auto / none 解绑以使用通用工作流。 */
     @PostMapping("/by-skill")
     public Object syncBySkill(@PathVariable String projectId,
-            @RequestBody(required = false) SkillBindingRequest request) {
-        var binding = bindings.syncBySkill(projectId, request == null ? null : request.skillId());
+            @RequestBody(required = false) SkillBindingRequest request,
+            @RequestParam(value = "expectedWorkflowId", required = false) String expectedWorkflowId) {
+        String skillId = request == null ? null : request.skillId();
+        var binding = expectedWorkflowId == null ? bindings.syncBySkill(projectId, skillId)
+                : bindings.syncBySkill(projectId, skillId, expectedWorkflowId);
         return binding == null ? NullNode.getInstance() : binding;
     }
 

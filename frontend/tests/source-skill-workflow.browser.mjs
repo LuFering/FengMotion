@@ -376,10 +376,35 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     })
     assert.ok(fontPx.size >= 12 && fontPx.width > 100, `卡片文字应可读，实际 ${JSON.stringify(fontPx)}`)
     await page.getByRole('button', { name: '适配' }).click()
-    await page.getByRole('button', { name: '当前步骤', exact: true }).click()
+    assert.equal(await page.getByRole('button', { name: /当前步骤/ }).count(), 1)
+    await page.getByRole('button', { name: '定位当前步骤', exact: true }).click()
     await sleep(300)
     /* 没有出片条件时不出现工作台按钮 */
     assert.equal(await page.getByRole('button', { name: '去工作台出片' }).count(), 0)
+    await page.close()
+  })
+
+  test('无成果先看要求，窄窗单列给详情留位，只有详情提交', async () => {
+    const page = await open({})
+    assert.equal(await page.getByRole('tab', { name: '步骤要求' }).getAttribute('aria-selected'), 'true')
+    assert.equal(await page.locator('.ssw-card-window').count(), 0)
+    assert.equal(await page.getByText('开始这一步', { exact: true }).count(), 1)
+    assert.equal(await page.getByText('填写需求', { exact: true }).count(), 1)
+    for (const theme of ['light', 'dark', 'tactile']) {
+      await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme)
+      for (const width of [1440, 760]) {
+        await page.setViewportSize({ width, height: width === 760 ? 720 : 900 })
+        await sleep(420)
+        if (process.env.UI_SHOTS) await page.screenshot({ path: process.env.UI_SHOTS + '/steps-' + width + '-' + theme + '.png' })
+        const { cards, panel } = await page.evaluate(() => ({
+          cards: [...document.querySelectorAll('.ssw-card')].map(el => el.getBoundingClientRect().toJSON()),
+          panel: document.querySelector('.ssw-panel').getBoundingClientRect().left,
+        }))
+        assert.ok(cards.every(card => card.left >= 0 && card.right <= panel + 1), JSON.stringify({ width, cards, panel }))
+        if (width === 760) assert.ok(cards.every(card => Math.abs(card.x - cards[0].x) < 1))
+      }
+    }
+    assert.equal((await log(page)).filter(entry => entry.path.endsWith('/run')).length, 0)
     await page.close()
   })
 

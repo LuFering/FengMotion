@@ -27,6 +27,12 @@
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
+.ssw-cmd .wfe-crumb { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ssw-cmd .wfe-titleblock { min-width: 0; }
+.ssw-cmd .wfe-name { max-width: 100%; text-overflow: ellipsis; }
+.ssw-cmd .wfe-crumb-back { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.ssw-cmd .wfe-crumb-sep { color: var(--tx3); }
+.ssw-cmd > button:last-child { flex: none; padding-inline: 12px; }
 .ssw-spacer { flex: 1; }
 .ssw-running-pill {
   display: inline-flex;
@@ -170,7 +176,9 @@
 .ssw-canvas-tools .ssw-zoom { min-width: 48px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .ssw-canvas-tools button { height: 28px; }
 
-/* ── 步骤节点卡片：精确等高 190px，消除连线折弯，突出类型与状态层次 ── */
+/* 实际成果保留预览区，未生成时仅列出预期产出。 */
+.ssw.wfe .ssw-card.wfn[data-compact] { height: auto; }
+.ssw-card-expected { margin: 3px 12px 6px; font-size: 12px; line-height: 1.6; color: var(--tx2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ssw.wfe .ssw-card.wfn {
   width: 272px;
   height: 190px;
@@ -300,8 +308,7 @@
   background: #12141b;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
-.ssw-screen-preview,
-.ssw-window-video-empty {
+.ssw-screen-preview {
   height: 100%;
   padding: 10px 12px;
   display: flex;
@@ -320,22 +327,8 @@
   background: rgba(255, 255, 255, 0.1);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
-.ssw-screen-glyph.is-muted { width: 24px; height: 24px; background: rgba(255, 255, 255, 0.07); }
 .ssw-screen-glyph svg { width: 14px; height: 14px; fill: rgba(237, 238, 243, 0.9); }
 .ssw-screen-name { font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(237, 238, 243, 0.78); }
-.ssw-window-video-empty ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  text-align: center;
-}
-.ssw-window-video-empty li { font-size: 11px; line-height: 15px; color: rgba(237, 238, 243, 0.84); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssw-window-video-empty li.is-empty { color: rgba(237, 238, 243, 0.54); }
-
 /* 音频已产出窗 */
 .ssw-audio-preview {
   height: 100%;
@@ -880,19 +873,19 @@ html[data-theme='tactile'] .ssw-upload-purpose {
     border-radius: 12px;
     box-shadow: var(--shadow-mid);
   }
-  .ssw[data-panel-open] .ssw-canvas-tools.wfe-dock { left: calc(50% - 172px); }
+  .ssw[data-panel-open] .ssw-canvas { margin-right: 344px; }
   .ssw-engine-btn { max-width: 200px; }
   .ssw-project-pill { max-width: 160px; }
 }
 @media (max-width: 960px) {
-  .ssw[data-panel-open] .ssw-dock-current { display: none; }
+  .ssw-cmd .ssw-engine { max-width: 156px; min-width: 0; }
+  .ssw-cmd .wfe-titleblock { max-width: 170px; }
 }
 @media (max-width: 760px) {
-  .ssw[data-panel-open] .ssw-canvas-tools.wfe-dock { left: calc(50% - 186px); }
+  .ssw[data-panel-open] .ssw-canvas { margin-right: min(368px, 51%); }
+  .ssw[data-panel-open] .ssw-panel { width: min(360px, 49%); }
   .ssw-cmd { gap: 6px; padding: 0 10px 0 max(8px, var(--hm-edge-inset, 0px)); }
-  .ssw-cmd .wfe-titleblock { max-width: 170px; }
-  .ssw-engine-btn { max-width: 108px; padding: 0 7px; gap: 5px; }
-  .ssw-engine-btn span { display: none; }
+  .ssw-cmd .ssw-engine { max-width: 128px; }
   .ssw-project-pill { max-width: 110px; padding: 0 7px; }
   .ssw-panel { width: calc(100% - 24px); max-width: 360px; top: 8px; bottom: 8px; }
   .ssw-canvas-caption { left: 12px; top: 10px; max-width: calc(100% - 24px); }

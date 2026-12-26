@@ -11,7 +11,7 @@ export type SpatialLayoutMode = 'stage' | 'orbit' | 'layered'
  * align: 'top' 时各列顶边对齐（画布上卡片高矮不一，居中会排成锯齿）。纯函数，不改入参。
  */
 export function layeredLayout(
-  nodes: Array<{ id: string; height?: number }>,
+  nodes: Array<{ id: string; height?: number; width?: number }>,
   edges: Array<{ source: string; target: string }>,
   opts: { width: number; height: number; colGap: number; rowGap: number; align?: 'center' | 'top' },
 ): { positions: Record<string, { x: number; y: number }>; columns: number; width: number; height: number } {
@@ -26,23 +26,30 @@ export function layeredLayout(
     visiting.delete(id); levels.set(id, depth)
     return depth
   }
+  const widths = new Map<number, number>()
   const cols = new Map<number, Array<{ id: string; h: number }>>()
   for (const node of nodes) {
     const col = level(node.id)
+    widths.set(col, Math.max(widths.get(col) ?? 0, node.width ?? opts.width))
     cols.set(col, [...(cols.get(col) ?? []), { id: node.id, h: node.height ?? opts.height }])
   }
   const colHeight = (list: Array<{ h: number }>) => list.reduce((sum, n) => sum + n.h, 0) + Math.max(0, list.length - 1) * opts.rowGap
   const tallest = Math.max(0, ...[...cols.values()].map(colHeight))
   const positions: Record<string, { x: number; y: number }> = {}
   const columns = cols.size ? Math.max(...cols.keys()) + 1 : 0
-  for (const [col, list] of cols) {
+  let width = 0
+  for (let col = 0; col < columns; col++) {
+    const list = cols.get(col) ?? []
+    if (col > 0) width += opts.colGap
+    const x = width
+    width += widths.get(col) ?? opts.width
     let y = opts.align === 'top' ? 0 : (tallest - colHeight(list)) / 2
     for (const n of list) {
-      positions[n.id] = { x: col * (opts.width + opts.colGap), y: Math.round(y) }
+      positions[n.id] = { x, y: Math.round(y) }
       y += n.h + opts.rowGap
     }
   }
-  return { positions, columns, width: columns ? columns * opts.width + (columns - 1) * opts.colGap : 0, height: tallest }
+  return { positions, columns, width, height: tallest }
 }
 
 /** 节点卡片的设计尺寸（workflow-nodes.css）：按角色分化视觉体量 */
@@ -57,7 +64,7 @@ export const CANVAS_LAYOUT = { width: NODE_WIDTH, colGap: 72, rowGap: 28 }
 
 /** 按连线分层排一张图，返回每个节点的左上角（原点 0,0） */
 export function canvasLayout(nodes: Array<{ id: string; type?: string; height?: number }>, edges: Array<{ source: string; target: string }>) {
-  const sized = nodes.map((n) => ({ id: n.id, height: n.height ?? nodeHeightEstimate(n.type ?? '') }))
+  const sized = nodes.map((n) => ({ id: n.id, width: nodeWidthEstimate(n.type ?? ''), height: n.height ?? nodeHeightEstimate(n.type ?? '') }))
   return layeredLayout(sized, edges, { ...CANVAS_LAYOUT, height: 130, align: 'top' }).positions
 }
 

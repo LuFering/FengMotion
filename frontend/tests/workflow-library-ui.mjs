@@ -89,6 +89,7 @@ try {
     })
     const shot = async name => {
       await page.evaluate(() => document.fonts.ready)
+      await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, { timeout: 3000 })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       if (output) await page.screenshot({ path: resolve(output, name + '-' + theme + '.png'), animations: 'disabled' })
     }
@@ -217,17 +218,36 @@ try {
     await focusIs('.wfe-more-trigger')
     await button('制作并渲染').click()
     await page.getByText('没有可用的制作引擎').waitFor()
+    assert.equal(await button('检查引擎').count(), 1)
+    assert.equal(await button('制作并渲染').count(), 0)
     await page.locator('.react-flow__node[data-id="n-create"]').click()
-    await shot('editor')
-    await page.setViewportSize({ width: 760, height: 720 })
+    for (const [width, height] of [[1440,900], [1280,800], [1024,680], [920,690], [761,720], [720,720], [760,720]]) {
+      await page.setViewportSize({ width, height })
+      await page.waitForFunction(() => {
+        const rect = selector => document.querySelector(selector)?.getBoundingClientRect()
+        const card = rect('.react-flow__node[data-id="n-create"]')
+        const panel = rect('.wfe-inspector')
+        const canvas = rect('.react-flow')
+        const alert = rect('.wfe-float-alerts')
+        const chip = rect('.wfe-project-chip')
+        return card && panel && canvas && alert && chip?.width > 12 && card.left >= canvas.left - 1
+          && card.right <= panel.left + 1 && alert.right <= panel.left + 1 && panel.right <= innerWidth
+      }, null, { timeout: 5000 })
+      await shot(width === 1440 ? 'editor' : 'editor-' + width)
+    }
+    await button('运行记录').click()
+    await page.locator('.wfe-drawer').waitFor()
+    assert.equal(await page.locator('.wfe-inspector').count(), 0)
     await page.waitForFunction(() => {
-      const card = document.querySelector('.react-flow__node[data-id="n-create"]')?.getBoundingClientRect()
-      const panel = document.querySelector('.wfe-inspector')?.getBoundingClientRect()
-      const canvas = document.querySelector('.react-flow')?.getBoundingClientRect()
-      const alert = document.querySelector('.wfe-float-alerts')?.getBoundingClientRect()
-      return card && panel && canvas && alert && card.left >= canvas.left && card.right <= panel.left && alert.right <= panel.left
+      const canvas = document.querySelector('.wfe-canvas').getBoundingClientRect()
+      return canvas.bottom <= document.querySelector('.wfe-drawer').getBoundingClientRect().top &&
+        [...document.querySelectorAll('.react-flow__node')].every(node => {
+          const rect = node.getBoundingClientRect()
+          return rect.left >= canvas.left && rect.right <= canvas.right
+        })
     }, null, { timeout: 5000 })
-    await shot('editor-760')
+    await shot('log-760')
+    await button('收起运行记录').click()
     await page.setViewportSize({ width: 1440, height: 900 })
     await button('单节点演示').click()
     await page.getByText('已演示').first().waitFor()

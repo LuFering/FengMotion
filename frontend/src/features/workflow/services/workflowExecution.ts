@@ -179,7 +179,9 @@ export async function executeWorkflow(wf: Pick<WorkflowDef, 'nodes' | 'edges'>, 
     } catch (error) {
       if ((error as { outcomeUnknown?: boolean }).outcomeUnknown) {
         nodeIO[node.id].error = error instanceof Error ? error.message : '结果未确认'
-        await deps.saveIO(nodeIO)
+        // 轮询和同步可能同时断线。已保存的请求仍需接回，不能把同步错误当成制作失败。
+        try { await deps.saveIO(nodeIO) }
+        catch { nodeIO[node.id].error += '。运行记录尚未同步，请恢复连接后重新核对。' }
         return { nodeIO, status: 'running', error: nodeIO[node.id].error }
       }
       if (deps.cancelled()) {

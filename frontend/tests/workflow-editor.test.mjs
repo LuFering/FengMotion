@@ -448,6 +448,19 @@ async function awaitingDeliveryRun() {
 }
 const quiet = { onEvent() {}, onNodeStatus() {} }
 
+test('返工得到下一版后回到待审片，原记录、新决定与缺片状态不被覆盖', async () => {
+  const { reviewParamsForRender } = await server.ssrLoadModule('/src/features/workflow/services/workflow/renderEvidence.ts')
+  const { run, id } = await awaitingDeliveryRun()
+  const reviewId = id('review')
+  const params = { checks: { rework: true }, issues: '调大字幕', decidedAt: 'before' }
+  run.definition.nodes.find(n => n.id === reviewId).params = params
+  run.submittedReworkSignature = 'sent'
+  assert.equal(reviewParamsForRender(run, reviewId, params).checks.rework, false)
+  assert.equal(params.checks.rework, true)
+  assert.equal(reviewParamsForRender(run, reviewId, { ...params, decidedAt: 'after' }).checks.rework, true)
+  assert.equal(reviewParamsForRender({ ...run, nodeIO: {} }, reviewId, params).checks.rework, true)
+})
+
 test('等待审片时定位接入交付的审片节点，仅同版通过后可交付', async () => {
   const { deliveryAction } = await server.ssrLoadModule('/src/features/workflow/services/workflow/renderEvidence.ts')
   const { workflowRunStatus } = await server.ssrLoadModule('/src/features/workflow/model/editorNodes.ts')
@@ -527,6 +540,7 @@ test('spatialLayout：剧场汇流打破单线平铺（右双翼审片/交付错
   assert.ok(orbit.c.y > orbit.p.y && orbit.v.y > orbit.c.y, '制作在中轨、审片反馈台在下轨')
 
   const layered = spatialLayout(sampleNodes, sampleEdges, 'layered')
+  assert.ok(layered.v.x - layered.c.x >= 316 + 72, '制作节点与下一列之间保留完整连线空间')
   assert.ok(layered.d.x > layered.v.x && layered.v.x > layered.c.x, '经典分层保持严格拓扑列序')
 })
 
@@ -606,4 +620,39 @@ test('independent production branches finish before delivery waits and cannot sh
   assert.deepEqual(calls, ['n-create', 'second'])
   assert.equal(outcome.status, 'awaiting_info')
   assert.equal(outcome.nodeIO['n-delivery'].outputs.delivered, false)
+})
+
+test('轮询与运行记录同步同时断线，保留原作业等待接回', async () => {
+  const { executeWorkflow } = await server.ssrLoadModule('/src/features/workflow/services/workflowExecution.ts')
+  const g = templates.promptFirstGraph('general')
+  g.nodes.find(n => n.type === 'prompt').params.text = '请求已受理'
+  let attempts = 0
+  const result = await executeWorkflow(g, {
+    create: async () => { attempts++; throw Object.assign(new Error('制作结果未知'), { outcomeUnknown: true }) },
+    resourceReferences: () => [], onStatus() {}, cancelled: () => false,
+    saveIO: async () => { if (attempts) throw new Error('记录未同步') },
+  })
+  assert.equal(attempts, 1)
+  assert.equal(result.status, 'running')
+  assert.match(result.error, /制作结果未知.*未同步/)
+})
+
+test('第 61 条记录进入历史，旧的在途和待审片记录仍可找回', async () => {
+  const { saveRuns, loadRuns, RUN_KEY } = await server.ssrLoadModule('/src/features/workflow/services/workflow/store.ts')
+  const prior = values.get(RUN_KEY)
+  try {
+    const runs = Array.from({ length: 61 }, (_, i) => ({
+      id: String(i), startedAt: new Date(1_000_000 + i * 1000).toISOString(), status: 'completed',
+    }))
+    const active = { ...runs[0], id: 'active', status: 'running' }
+    const review = { ...runs[0], id: 'review', status: 'awaiting_info' }
+    saveRuns([active, review, ...runs, runs[60]])
+    const ids = loadRuns().map(run => run.id)
+    assert.equal(ids[0], '60')
+    assert.equal(ids.length, 62)
+    assert.ok(!ids.includes('0') && ids.includes('active') && ids.includes('review'))
+  } finally {
+    if (prior === undefined) values.delete(RUN_KEY)
+    else values.set(RUN_KEY, prior)
+  }
 })

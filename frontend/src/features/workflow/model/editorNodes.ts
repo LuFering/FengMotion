@@ -10,8 +10,7 @@ export type FmNodeData = {
   laneSummary?: string
   onToggleLane?: () => void
   onQuickRun?: () => void
-  onQuickDuplicate?: () => void
-  onQuickDelete?: () => void
+  preparation?: string
   executionLabel?: string
   renderMode?: 'real' | 'demo'
   renderFile?: string

@@ -126,6 +126,10 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, snapshot, c
         ? deliverProjectRun(lastRun, workflowService.getWorkflow(lastRun.workflowId), callbacks)
         : (intent === 'retry' ? retryFailedProjectRun : resumeProjectRun)(lastRun, callbacks)
       setRunNotice('')
+      // 接回只会推送尚未结束的节点，前序状态沿用已记录的快照。
+      setNodes(prev => prev.map(n => n.type === 'fm' ? {
+        ...n, data: { ...n.data, status: lastRun.nodeStatus[n.id] ?? 'idle' },
+      } : n))
       setRunning(true)
       setActiveRunLabel((deliver ? '按最新审片继续交付' : '继续项目运行') + ' · 工作流 v' + lastRun.revision)
       setDrawerOpen(open => deliver || open || roomForRunLog())

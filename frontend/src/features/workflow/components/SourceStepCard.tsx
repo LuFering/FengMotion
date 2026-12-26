@@ -34,7 +34,7 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
   const isSkipped = view.status === 'completed' && !!view.skippedReason
   const statusText = isSkipped ? '已跳过' : isStartable ? '当前待开始' : state.label
   const actionCue = isStartable
-      ? '开始这一步'
+      ? '填写需求'
       : isSkipped
         ? '已跳过'
         : view.artifacts.length > 0
@@ -45,6 +45,7 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
     <div
       className="ssw-card wfn"
       data-selected={selected || undefined}
+      data-compact={!view.artifacts.length || undefined}
       data-status={view.status}
       data-state={state.s}
       data-kind={kind}
@@ -70,7 +71,11 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
         </span>
       </div>
 
-      <div className="ssw-card-window" data-kind={kind} data-has-media={!!(image && projectId) || undefined}>
+      {!view.artifacts.length ? (
+        <div className="ssw-card-expected" title={view.outputs.join('、')}>
+          {view.outputs.length ? '预期产出 · ' + view.outputs.map(value => sourceOutputLabel(value)).join('、') : '查看步骤要求'}
+        </div>
+      ) : <div className="ssw-card-window" data-kind={kind} data-has-media={!!(image && projectId) || undefined}>
         {image && projectId ? (
           <>
             <img src={skillWorkflowArtifactUrl(projectId, view.id, image.path)} alt={`${sourceStepTitle(view.title)}的实际成果`} loading="lazy" />
@@ -85,16 +90,6 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
           <div className="ssw-audio-preview">
             <span className="ssw-audio-bars" aria-hidden="true"><i /><i /><i /><i /><i /></span>
             <span className="ssw-audio-name" title={audio.path}>{audio.path.split('/').pop()}</span>
-          </div>
-        ) : kind === 'video' ? (
-          <div className="ssw-window-video-empty">
-            <span className="ssw-screen-glyph is-muted" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.5 7.5v9l7-4.5z" /></svg></span>
-            <ul>
-              {visibleItems.map((value, i) => (
-                <li key={i} title={value}><span>{sourceOutputLabel(value)}</span></li>
-              ))}
-              {!visibleItems.length && <li className="is-empty"><span>生成本步视频或审阅样片</span></li>}
-            </ul>
           </div>
         ) : (
           <div className="ssw-window-list">
@@ -115,7 +110,7 @@ export const SourceStepCard = memo(function SourceStepCard({ data }: NodeProps) 
             )}
           </div>
         )}
-      </div>
+      </div>}
 
       <div className="ssw-card-footer">
         <span className="ssw-card-status" data-s={state.s} data-current={isStartable || undefined}>

@@ -109,6 +109,8 @@ export interface UseEditorRunArgs {
  * 另检查项目原始需求文件的完整性，并清理旧版草稿字段。
  */
 export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirty, legacyDrafts, markDirty, name, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
+  const [blockedProject, setBlockedProject] = useState<string | null>(null)
+  const needsEngineCheck = !!blockedProject && blockedProject === workflow?.projectId
   const [runGate] = useState(() => new RunStartGate())
   const runHandle = useRef<DemoRunHandle | null>(null)
   const workflowId = workflow?.id
@@ -229,6 +231,9 @@ export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirt
       setRunning(false)
       if (run.status === 'failed') revealFailure(run)
       else if (run.status === 'cancelled' && run.executionMode === 'project') setRunNotice('本轮已停止，已保存的需求仍保留在项目中。')
+      else if (run.status === 'awaiting_info' && Object.values(run.nodeIO ?? {}).some(io =>
+        (io.outputs.render as { state?: string } | undefined)?.state === 'awaiting_info'
+      )) setRunNotice('本轮制作等待补充信息。请核对制作节点的输出，补充需求后再制作。')
       else if (run.status === 'running') setRunNotice('制作结果待确认，请接回原运行，避免重复提交。')
       else if (completedTab && run.status === 'completed') setDrawerTab(completedTab)
     }, (error) => {
@@ -271,7 +276,13 @@ export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirt
           }
           const create = caps.find(item => item.nodeType === 'create')
           if (!create?.available || create.execution !== 'agent') {
+            setBlockedProject(snap.projectId!)
             setRunNotice(create?.reason || '无法确认制作能力，请检查引擎后重试。')
+            return false
+          }
+          if (needsEngineCheck) {
+            setBlockedProject(null)
+            setRunNotice('')
             return false
           }
           return true
@@ -323,7 +334,7 @@ export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirt
     })
     /* 锁仍被另一次在途预检持有时，第二次点击不能把“正在检查”状态提前关掉。 */
     if (!launched && !runGate.held) setRunStarting(false)
-  }, [snapshot, running, dirty, runGate, observeRun, expectedBinding, skipDefault, clearOverride, setRunNotice, setNodes, setRunning,
+  }, [snapshot, running, dirty, runGate, needsEngineCheck, observeRun, expectedBinding, skipDefault, clearOverride, setRunNotice, setNodes, setRunning,
     setActiveRunLabel, setLiveEvents, setViewing, setDrawerOpen, setDrawerTab])
 
 
@@ -365,5 +376,5 @@ export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirt
     [snapshot, running, dirty, runGate, observeRun, setRunNotice, setNodes, setRunning,
     setActiveRunLabel, setLiveEvents, setViewing, setDrawerOpen, setDrawerTab],
   )
-  return { doSave, doRun, doRunNode, clearLegacyDraftKey, runStarting, cancelRun, canResume, observeRun, integrityWarn, dismissIntegrity }
+  return { doSave, doRun, doRunNode, needsEngineCheck, clearLegacyDraftKey, runStarting, cancelRun, canResume, observeRun, integrityWarn, dismissIntegrity }
 }

@@ -65,7 +65,7 @@ import {
   layoutSourceSteps,
   orderedSourceEdges,
   SOURCE_STEP_COL_GAP,
-  SOURCE_STEP_ROW_GAP,
+  stepRowGap,
 } from '@/features/workflow/model/sourceSkillGraph'
 import { artifactViewKind, downloadArtifactSafely, readArtifactText } from '@/features/workflow/model/sourceSkillArtifacts'
 
@@ -171,10 +171,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const [skipReason, setSkipReason] = useState('')
   const [panelOpen, setPanelOpen] = useState(false)
   const [projectOpen, setProjectOpen] = useState(false)
-  const [inspectorTab, setInspectorTab] = useState('results')
+  const [inspectorTab, setInspectorTab] = useState('')
   const [zoom, setZoom] = useState(1)
   const [canvasWidth, setCanvasWidth] = useState(1100)
-  const [surfaceWidth, setSurfaceWidth] = useState(typeof window === 'undefined' ? 1440 : window.innerWidth)
   const [directoryOpen, setDirectoryOpen] = useState(false)
 
   const projectBinding = useProjectWorkflowBinding(workflow?.projectId)
@@ -294,13 +293,12 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     updateReferencePurpose(ref.id, next, `${name} · ${UPLOAD_PURPOSE_LABEL[next]}`)
   }, [updateReferencePurpose])
 
-  const columns = columnsForWidth(surfaceWidth)
+  const columns = columnsForWidth(canvasWidth)
   useEffect(() => {
     const el = canvasRef.current
     if (!el) return
     const observer = new ResizeObserver(() => {
       setCanvasWidth(el.clientWidth)
-      setSurfaceWidth(el.closest('.ssw')?.clientWidth ?? el.clientWidth)
     })
     observer.observe(el)
     setCanvasWidth(el.clientWidth)
@@ -310,7 +308,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const onSelect = useCallback((stepId: string) => {
     setSelectedStepId(stepId)
     setPanelOpen(true)
-    setInspectorTab('results')
+    setInspectorTab('')
     setAffirmRerun(false)
     setSkipOpen(false)
     setSkipReason('')
@@ -354,41 +352,51 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     void flow.fitView({ padding: { top: '56px', left: '44px', right: '44px', bottom: '84px' }, duration: canvasDuration(), maxZoom: 1, minZoom: 0.25 })
   }, [flow])
 
+  const hasStepArtifacts = view.steps.some(step => step.artifacts.length > 0)
   const focusStep = useCallback((id: string, animate = true) => {
     const node = flow.getNode(`skill-step:${id}`)
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!node || !rect) return
     const panel = canvasRef.current?.parentElement?.querySelector<HTMLElement>('.ssw-panel:not([hidden])')
     const visibleWidth = panel ? Math.min(rect.width, panel.getBoundingClientRect().left - rect.left) : rect.width
-    const z = Math.min(1, Math.max(0.88, flow.getZoom()))
-    if (visibleWidth < rect.width) {
+    const rowGap = stepRowGap(columns)
+    const rows = Math.ceil(steps.length / columns)
+    const contentHeight = (rows - 1) * rowGap + (hasStepArtifacts ? 190 : 126)
+    const fitHeight = (rect.height - 146) / contentHeight
+    const z = Math.min(1, Math.max(0.88, Math.min(flow.getZoom(), fitHeight)))
+    if (visibleWidth < rect.width || columns === 1) {
       // 详情浮在画布上时，只使用左侧仍可见的区域定位当前步骤。
       void flow.setViewport({
         x: visibleWidth / 2 - (node.position.x + 136) * z,
-        y: 68 - node.position.y * z,
+        y: 68 - (fitHeight >= z ? 0 : node.position.y * z),
         zoom: z,
       }, { duration: animate ? canvasDuration() : 0 })
       return
     }
-    const gridW = columns * SOURCE_STEP_COL_GAP - (SOURCE_STEP_COL_GAP - 272)
+    const gridW = (Math.min(columns, steps.length) - 1) * SOURCE_STEP_COL_GAP + 272
     void flow.setViewport({
       x: Math.max(32, (rect.width - gridW * z) / 2),
-      y: Math.max(66, (rect.height - 3 * SOURCE_STEP_ROW_GAP * z) / 2) - Math.floor(node.position.y / SOURCE_STEP_ROW_GAP) * SOURCE_STEP_ROW_GAP * z,
+      y: Math.max(68, (rect.height - contentHeight * z) / 2 - 12) - (fitHeight >= z ? 0 : node.position.y * z),
       zoom: z,
     }, { duration: animate ? canvasDuration() : 0 })
     if (node.position.x < 0 || node.position.x * z > rect.width - 300 * z) {
       void flow.setCenter(node.position.x + 136, node.position.y + 96, { zoom: z, duration: animate ? canvasDuration() : 0 })
     }
-  }, [flow, columns])
+  }, [flow, columns, steps.length, hasStepArtifacts])
 
   useEffect(() => {
     if (!nodesInitialized || framed.current || !steps.length) return
     framed.current = true
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return
-    const gridW = columns * SOURCE_STEP_COL_GAP - (SOURCE_STEP_COL_GAP - 272)
+    const gridW = (Math.min(columns, steps.length) - 1) * SOURCE_STEP_COL_GAP + 272
+    const gridH = (Math.ceil(steps.length / columns) - 1) * stepRowGap(columns) + 190
     const z = Math.min(1, Math.max(0.84, (rect.width - 96) / gridW))
-    void flow.setViewport({ x: Math.max(32, (rect.width - gridW * z) / 2), y: 68, zoom: z }, { duration: 0 })
+    void flow.setViewport({
+      x: Math.max(32, (rect.width - gridW * z) / 2),
+      y: Math.max(68, (rect.height - gridH * z) / 2 - 12),
+      zoom: z,
+    }, { duration: 0 })
   }, [nodesInitialized, steps, columns, flow])
 
   const currentStepId = view.runningStepId ?? view.steps.find((step) => step.status !== 'completed')?.id ?? view.steps[0]?.id
@@ -775,7 +783,6 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                 </PopoverContent>
               </Popover>
               <i aria-hidden="true" />
-              <Button variant="ghost" size="sm" className="ssw-dock-current" onClick={focusCurrent} title="定位当前待处理步骤"><UiIcon icon={SemIcons.workflow} size="sm" />当前步骤</Button>
               <Button variant="ghost" size="icon-sm" onClick={tidy} aria-label="整理布局" title="按原顺序整理位置"><UiIcon icon={SemIcons.grid} size="sm" /></Button>
               <i aria-hidden="true" />
               <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomOut({ duration: canvasDuration('micro') })} aria-label="缩小"><UiIcon icon={SemIcons.minus} size="sm" /></Button>
@@ -817,7 +824,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                 </div>
               </header>
 
-              <Tabs value={inspectorTab} onValueChange={setInspectorTab} className="ssw-inspector-tabs">
+              <Tabs value={inspectorTab || (selected.artifacts.length || selected.message || selected.skippedReason || selected.status === 'running' ? 'results' : 'requirements')} onValueChange={setInspectorTab} className="ssw-inspector-tabs">
                 <TabsList className="ssw-tablist">
                   <TabsTrigger value="results">成果{selected.artifacts.length > 0 ? ` (${selected.artifacts.length})` : ''}</TabsTrigger>
                   <TabsTrigger value="requirements">步骤要求</TabsTrigger>

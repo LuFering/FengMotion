@@ -96,16 +96,23 @@ public class ProjectWorkflowBindingService {
      *    不因工作台开着实时预览或并发 GET 轮询（{@code participate}）而误报 409。</p>
      */
     public Binding syncBySkill(String projectId, String requestedSkillId) {
+        return syncBySkill(projectId, requestedSkillId, null);
+    }
+
+    public Binding syncBySkill(String projectId, String requestedSkillId, String expectedWorkflowId) {
         String normalized = requestedSkillId == null ? "" : requestedSkillId.strip();
         boolean clear = normalized.isEmpty() || "auto".equals(normalized) || "none".equals(normalized);
         if (clear) {
             try (var activity = operations.participate(projectId)) {
-                if (readStored(requireRoot(projectId)).isEmpty()) return null;
+                Binding previous = readStored(requireRoot(projectId)).orElse(null);
+                requireExpectedWorkflow(previous, expectedWorkflowId);
+                if (previous == null) return null;
             }
             operations.acquire(projectId);
             try {
                 requireIdle(projectId);
                 Path root = requireRoot(projectId);
+                requireExpectedWorkflow(readStored(root).orElse(null), expectedWorkflowId);
                 Files.deleteIfExists(safeFile(root));
                 return null;
             } catch (IOException failure) {
@@ -139,6 +146,7 @@ public class ProjectWorkflowBindingService {
         try (var activity = operations.participate(projectId)) {
             Path root = requireRoot(projectId);
             Binding previous = readStored(root).orElse(null);
+            requireExpectedWorkflow(previous, expectedWorkflowId);
             if (previous != null && skill.id().equals(previous.skillId())
                     && Objects.equals(previous.integrationRevision(), integrationRevision)) {
                 Binding checked = availability(projectId, previous);
@@ -150,6 +158,7 @@ public class ProjectWorkflowBindingService {
             requireIdle(projectId);
             Path root = requireRoot(projectId);
             Binding previous = readStored(root).orElse(null);
+            requireExpectedWorkflow(previous, expectedWorkflowId);
             if (previous != null && skill.id().equals(previous.skillId())
                     && Objects.equals(previous.integrationRevision(), integrationRevision)) {
                 Binding checked = availability(projectId, previous);

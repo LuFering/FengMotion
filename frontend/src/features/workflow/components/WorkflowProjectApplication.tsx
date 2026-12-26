@@ -2,10 +2,63 @@ import { errorMessage } from '@/shared/lib/errorMessage'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
+import { MenuSelect } from '@/shared/components/MenuSelect'
+import { syncProjectWorkflowBySkill, type ProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
+import { refreshProjectSkill, refreshSkills, useEnabledSkills, useSkillsLoadError } from '@/features/skills/model/skillChoice'
+import { loadMissingProjectWorkflow } from '@/shared/local-documents/localDocuments'
 import { WorkflowProjectPicker } from './WorkflowProjectPicker'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
 import { applyWorkflowToProject, WorkflowProjectApplyError, type WorkflowProjectApplyOutcome } from '@/features/workflow/services/workflowProjectBinding'
 import type { WorkflowDef } from '@/features/workflow/model/workflowTypes'
+
+function ProjectDefaultSkill({ projectId, binding, disabled, refresh }: {
+  projectId: string
+  binding: ProjectWorkflowBinding | null
+  disabled: boolean
+  refresh: () => Promise<void>
+}) {
+  const skills = useEnabledSkills()
+  const loadError = useSkillsLoadError()
+  const builtins = skills?.filter(skill => skill.builtin) ?? []
+  const current = binding?.skillId ?? ''
+  const [choice, setChoice] = useState(current)
+  const [busy, setBusy] = useState(false)
+  const [issue, setIssue] = useState('')
+  const saving = useRef(false)
+  const apply = async () => {
+    if (disabled || saving.current || choice === current) return
+    saving.current = true
+    setBusy(true)
+    setIssue('')
+    try {
+      const next = await syncProjectWorkflowBySkill(projectId, choice || null, binding?.workflowId ?? '')
+      void refreshProjectSkill(projectId)
+      if (next) await loadMissingProjectWorkflow(projectId, next.workflowId)
+    } catch (error) {
+      setIssue(errorMessage(error, '默认技能未能确认，请重新核对。'))
+      await refresh()
+    } finally {
+      saving.current = false
+      setBusy(false)
+    }
+  }
+  return <div className="wfe-default-skill">
+    <b>项目默认技能</b>
+    {loadError ? <Button variant="outline" size="sm" onClick={() => void refreshSkills()}>重新读取技能</Button> :
+      <MenuSelect label="" ariaLabel="项目默认技能" value={choice} disabled={disabled || busy || !skills}
+        options={[
+          { value: '', label: '不设默认技能' },
+          ...(binding && !builtins.some(skill => skill.id === current)
+            ? [{ value: current, label: binding.name || binding.workflowName }] : []),
+          ...builtins.map(skill => ({ value: skill.id, label: skill.name })),
+        ]}
+        onChange={value => { setChoice(value); setIssue('') }} />}
+    {choice !== current && <Button size="sm" className="wf-primary sm" disabled={busy || disabled} onClick={() => void apply()}>
+      {busy ? '正在保存…' : !choice ? '解除默认' : binding ? '替换默认' : '设为默认'}
+    </Button>}
+    {issue && <p role="alert">{issue}</p>}
+  </div>
+}
 
 export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty, onSaved, onOpenProject }: {
   workflow: WorkflowDef
@@ -63,17 +116,20 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
     </div>
     <div className="wfe-application-actions">
       <WorkflowProjectPicker projectId={projectId} disabled={disabled || applying} onChange={(id) => { setProjectId(id); setError(''); setErrorOutcome(null) }} />
-      <Button variant={applied && !dirty ? 'outline' : 'default'} size="sm" disabled={disabled || applying || !projectId || (isSkillWorkflow && (loading || !!readError))} onClick={() => void apply()}>
+      {(!applied || dirty || isSkillWorkflow || error) && <Button variant={applied && !dirty ? 'outline' : 'default'} size="sm" disabled={disabled || applying || !projectId || (isSkillWorkflow && (loading || !!readError))} onClick={() => void apply()}>
         {applying ? '正在应用…' : error ? errorOutcome === 'preset-incomplete' ? '重试预设资料' : errorOutcome === 'binding-unconfirmed' ? '重试核对并应用' : '重试应用' : !isSkillWorkflow ? applied ? '保存关联' : '关联制作项目' : applied ? '更新项目默认' : binding ? '替换默认技能' : '设为项目默认'}
-      </Button>
+      </Button>}
       {applied && !error && !unavailable && onOpenProject && <Button variant="outline" size="sm" disabled={disabled || applying || dirty} onClick={() => onOpenProject(projectId!)}>去创作</Button>}
     </div>
+    {applied && projectId && !isSkillWorkflow && !readError && !loading && workflow.path !== 'structured' &&
+      <ProjectDefaultSkill key={projectId + ':' + (binding?.boundAt ?? '')} projectId={projectId} binding={binding}
+        disabled={disabled || applying} refresh={refresh} />}
     {(error || (readError) || unavailable) ? (
       <NoticeBanner tone={unavailable && !error ? 'warn' : 'error'}
         title={error ? errorOutcome === 'preset-incomplete' ? '绑定已保存，预设资料应用未完成' : errorOutcome === 'binding-unconfirmed' ? '结果待核对' : '未应用' : unavailable ? '工作流不可用' : '无法确认项目工作流'}
         body={error || (unavailable ? `${binding?.unavailableReason || '源技能已删除或停用'}。请重新导入或启用后重试。` : readError)}
         action={readError && !error ? { label: '重新读取', disabled: applying, onClick: () => void refresh() } : undefined} />
-    ) : <p className="wfe-application-message" role="status">
+    ) : applied && !dirty && !isSkillWorkflow && !loading && workflow.path !== 'structured' ? null : <p className="wfe-application-message" role="status">
       {applying ? '正在保存…' : loading && projectId ? '正在核对项目默认技能…'
         : !projectId ? '选择要制作的项目。'
         : applied && dirty ? '画布有未保存的更改。'

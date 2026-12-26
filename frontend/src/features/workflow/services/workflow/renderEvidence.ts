@@ -63,6 +63,17 @@ export function connectedRender(run: WorkflowRun, current: WorkflowDef, nodeId: 
   return !io?.error && hasRenderEvidence(render) && render.runId === run.id ? render : null
 }
 
+/** 已随本轮提交的修改意见属于上一版。只重置显示的结论，保留历史输入和用户新作的决定。 */
+export function reviewParamsForRender(run: WorkflowRun, nodeId: string, params: Record<string, unknown>) {
+  const checks = params.checks as Record<string, unknown> | undefined
+  if (!checks?.rework || !run.definition || !run.submittedReworkSignature) return params
+  const submitted = run.definition.nodes.find(node => node.type === 'review' && node.id === nodeId)?.params
+  if (!(submitted?.checks as Record<string, unknown> | undefined)?.rework ||
+    submitted?.decidedAt !== params.decidedAt || submitted?.issues !== params.issues ||
+    !connectedRender(run, run.definition, nodeId)) return params
+  return { ...params, checks: { ...checks, done: false, rework: false } }
+}
+
 // 跟随等待交付节点的实际连线。只有这份成片的审片结论可以用于交付。
 export function deliveryAction(run: WorkflowRun, current: WorkflowDef) {
   if (run.status !== 'awaiting_info' || !sameProduction(run, current)) return null

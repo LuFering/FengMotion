@@ -189,7 +189,6 @@ export function EditorCanvas({
       }}
     >
       {/* 极轻画布中心光晕（无遮挡，纯背景氛围） */}
-      <div className="wfe-canvas-aura" aria-hidden="true" />
 
       {isStructured && activeStage !== null && (
         <div className="wfe-stage-context">

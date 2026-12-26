@@ -467,3 +467,73 @@ test('保存需求期间停止，返回初始化结果后不得提交制作', as
     selection.resetHarnessSelectionForTests()
   }
 })
+
+test('制作终态优先于阶段，明确取消不会显示成失败或仍在渲染', () => {
+  const progress = demoRunMod.workflowCreationProgress
+  assert.equal(progress({ state: 'cancelled', phase: 'failed' }), '制作已停止')
+  assert.equal(progress({ state: 'failed', phase: 'rendering' }), '制作失败')
+  assert.equal(progress({ state: 'rendered', phase: 'rendering' }), '渲染完成')
+  assert.equal(progress({ state: 'running', phase: 'rendering' }), '正在渲染视频')
+})
+
+for (const stage of ['保存请求编号', '等待制作回执', '取消被拒绝']) {
+  test(stage + '时停止，按原请求的实际终态收尾', async () => {
+    const projectId = 'stop-under-test'
+    const wf = storeMod.workflowService.createFromPath('prompt-first', 'general', stage, { projectId, seedPrompt: '测试需求' })
+    const selection = await server.ssrLoadModule('/src/features/harness/hooks/useHarnessSelection.ts')
+    selection.setHarnessSelection({ harness: 'codex', model: 'm-1' })
+    const response = deferred()
+    let handle, requestId
+    const originalWrite = localStorage.setItem
+    const mock = installFetch(({ path, body }) => {
+      if (path === '/api/harnesses') return respond(200, { items: [
+        { id: 'codex', name: 'Codex', kind: 'sdk', status: 'available', capabilities: { cancel: 'graceful' } },
+      ] })
+      if (path.startsWith('/api/harnesses/codex/')) return respond(200, { items: [{ id: 'm-1', default: true }] })
+      if (path.endsWith('/workflow/init')) return respond(200, { result: 'INITIALIZED' })
+      if (path.endsWith('/creation-jobs')) {
+        requestId = body.requestId
+        return response.promise
+      }
+      if (path.endsWith('/cancel')) return stage === '取消被拒绝' ? respond(409, {}) : respond(200, { projectId, requestId, state: 'cancelled' })
+      if (path.endsWith('/creation-jobs/' + requestId)) return respond(200, stage === '取消被拒绝'
+        ? { projectId, requestId, state: 'rendered', result: { state: 'rendered', version: 2, artifactPath: 'renders/final.mp4' } }
+        : { projectId, requestId, state: 'cancelled' })
+      return respond(200, {})
+    })
+    try {
+      let stopped = false
+      localStorage.setItem = (key, value) => {
+        originalWrite(key, value)
+        if (!stopped && stage === '保存请求编号' && value.includes('"nodeRequestIds"') &&
+          JSON.parse(value).some(run => run.id === handle?.runId && Object.keys(run.nodeRequestIds).length)) {
+          stopped = true
+          handle.cancel()
+        }
+      }
+      handle = demoRunMod.startDemoRun(wf, { projectId, onEvent() {}, onNodeStatus() {} })
+      if (stage !== '保存请求编号') {
+        await waitFor(() => requestId, '制作提交', 1000)
+        handle.cancel()
+        handle.cancel()
+        await waitFor(() => mock.calls.some(c => c.path.endsWith('/cancel')), '取消请求', 1000)
+        response.resolve(respond(202, { projectId, requestId, state: 'running', phase: 'creating' }))
+      }
+      const run = await handle.done
+      const jobs = mock.calls.filter(c => c.path.includes('/creation-jobs'))
+      if (stage === '保存请求编号') {
+        assert.ok(stopped)
+        assert.equal(jobs.length, 0)
+      } else {
+        assert.deepEqual(jobs.map(c => c.path.split('/creation-jobs')[1]), ['', '/' + requestId + '/cancel', '/' + requestId])
+      }
+      assert.equal(run.status, stage === '取消被拒绝' ? 'awaiting_info' : 'cancelled')
+      assert.equal(run.artifacts.length, stage === '取消被拒绝' ? 1 : 0)
+    } finally {
+      response.resolve(respond(200, {}))
+      localStorage.setItem = originalWrite
+      selection.resetHarnessSelectionForTests()
+      mock.reset()
+    }
+  })
+}

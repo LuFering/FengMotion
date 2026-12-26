@@ -414,6 +414,18 @@ class ProjectWorkflowBindingServiceTest {
     }
 
     @Test
+    void skillPickerRejectsStaleReplacementReuseAndClear() {
+        var initial = bindings.syncBySkill(a.id(), first.id(), "");
+        var current = bindings.syncBySkill(a.id(), second.id(), initial.workflowId());
+        assertCode("workflow_binding_changed", () -> bindings.syncBySkill(a.id(), first.id(), ""));
+        assertCode("workflow_binding_changed", () -> bindings.syncBySkill(a.id(), second.id(), initial.workflowId()));
+        assertCode("workflow_binding_changed", () -> bindings.syncBySkill(a.id(), null, initial.workflowId()));
+        assertEquals(current.workflowId(), bindings.read(a.id()).workflowId());
+        assertNull(bindings.syncBySkill(a.id(), null, current.workflowId()));
+        assertCode("workflow_binding_changed", () -> bindings.syncBySkill(a.id(), null, current.workflowId()));
+    }
+
+    @Test
     void syncBySkillBindsSelectedSkillAndUnbindsOnAutoOrNone() {
         var bound = bindings.syncBySkill(a.id(), first.id());
         assertNotNull(bound);

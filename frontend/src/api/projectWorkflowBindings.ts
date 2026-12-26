@@ -44,8 +44,9 @@ export function createProjectWorkflowBindingsResource(http: HttpClient) {
       await http.del(guarded(projectId, expected))
       listeners.forEach((listener) => listener(projectId, null))
     },
-    async syncBySkill(projectId: string, skillId: string | null): Promise<ProjectWorkflowBinding | null> {
-      const binding = await http.post<ProjectWorkflowBinding | null>(`${path(projectId)}/by-skill`, { skillId })
+    async syncBySkill(projectId: string, skillId: string | null, expected?: string): Promise<ProjectWorkflowBinding | null> {
+      const suffix = expected === undefined ? '' : '?expectedWorkflowId=' + encodeURIComponent(expected)
+      const binding = await http.post<ProjectWorkflowBinding | null>(`${path(projectId)}/by-skill${suffix}`, { skillId })
       listeners.forEach((listener) => listener(projectId, binding ?? null))
       return binding ?? null
     },
@@ -55,4 +56,4 @@ export function createProjectWorkflowBindingsResource(http: HttpClient) {
 export const getProjectWorkflowBinding = (projectId: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).get(projectId)
 export const putProjectWorkflowBinding = (projectId: string, input: ProjectWorkflowBindingInput, expected?: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).put(projectId, input, expected)
 export const deleteProjectWorkflowBinding = (projectId: string, expected?: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).remove(projectId, expected)
-export const syncProjectWorkflowBySkill = (projectId: string, skillId: string | null) => createProjectWorkflowBindingsResource(studioHttpApi().http).syncBySkill(projectId, skillId)
+export const syncProjectWorkflowBySkill = (projectId: string, skillId: string | null, expected?: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).syncBySkill(projectId, skillId, expected)

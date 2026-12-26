@@ -108,7 +108,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
   const running = data.status === 'running'
   const mappedSteps = Array.isArray(p.mappedSteps) ? p.mappedSteps.map(String).filter(Boolean) : []
 
-  const toolbar = (data.onQuickRun || data.onQuickDuplicate || data.onQuickDelete) ? (
+  const toolbar = data.onQuickRun ? (
     <NodeToolbar isVisible={Boolean(selected)} position={Position.Top} offset={10} className="wfn-toolbar nodrag nopan">
       {data.onQuickRun && (
         <button
@@ -120,28 +120,6 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
         >
           <UiIcon icon={SemIcons.play} size="xs" />
           <span>{data.defType === 'gate' || data.defType === 'artifact' ? '评估' : '演示'}</span>
-        </button>
-      )}
-      {data.onQuickDuplicate && (
-        <button
-          type="button"
-          className="wfn-tb-btn"
-          title="复制节点（⌘D）"
-          aria-label="快捷复制节点"
-          onClick={(e) => { e.stopPropagation(); data.onQuickDuplicate?.() }}
-        >
-          <UiIcon icon={SemIcons.copy} size="xs" />
-        </button>
-      )}
-      {data.onQuickDelete && (
-        <button
-          type="button"
-          className="wfn-tb-btn is-danger"
-          title="删除节点（Delete）"
-          aria-label="快捷删除节点"
-          onClick={(e) => { e.stopPropagation(); data.onQuickDelete?.() }}
-        >
-          <UiIcon icon={SemIcons.trash} size="xs" />
         </button>
       )}
     </NodeToolbar>
@@ -158,7 +136,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
             <span className="wfn-title-inline"><NodeMark type={data.defType} /><b>{title}</b></span>
             {data.status !== 'idle' && <NodeState status={data.status} label={data.executionLabel} />}
           </div>
-          {!data.renderFile && <p className="wfn-stage-empty">{data.renderMode === 'demo' ? '未关联项目 · 仅演示' : '暂无渲染成片'}</p>}
+          {!data.renderFile && <p className="wfn-stage-empty">{data.preparation}</p>}
         </>
       )
     }

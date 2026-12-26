@@ -1,3 +1,4 @@
+import { creationPhaseLabel } from '@/features/chat/model/creationTurn'
 import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { prepareEngineSelection } from '@/features/harness/model/selection'
 import { flushLocalDocuments } from '@/shared/local-documents/localDocuments'
@@ -384,6 +385,18 @@ export function activeWorkflowRun(workflowId:string):DemoRunHandle|undefined {
   return activeWorkflowRuns.get(workflowId)
 }
 
+export function workflowCreationProgress(job: Pick<CreationJob, 'state' | 'phase'>) {
+  switch (job.state) {
+    case 'cancelled': return '制作已停止'
+    case 'interrupted': return '制作中断'
+    case 'failed': return '制作失败'
+    case 'rendered': return '渲染完成'
+    case 'edited': return '工作稿已更新'
+    case 'awaiting_info': return '等待补充需求'
+    default: return creationPhaseLabel(job.phase)
+  }
+}
+
 export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof startDemoRun>[1],resume?:WorkflowRun,deliveryOnly=false):DemoRunHandle {
   if(resume&&activeGraphRuns.has(resume.id))return activeGraphRuns.get(resume.id)!
   const existing=activeWorkflowRuns.get(wf.id)
@@ -426,7 +439,7 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
           const onState = (job: CreationJob) => {
             if (job.state === 'cancelled') cancelled = true
             const event: TaskEvent = { id: uid('evt'), taskId: runId, kind: 'progress', status: 'running', mock: false,
-              message: '制作阶段：' + job.phase, at: new Date().toISOString() }
+              message: workflowCreationProgress(job), at: new Date().toISOString() }
             if (run.events.at(-1)?.message !== event.message) { run.events.push(event); callbacks.onEvent(event) }
           }
           const checkStop = () => { if (cancelled) throw new Error('工作流已取消') }
@@ -476,7 +489,15 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
           run.events.push(e);callbacks.onEvent(e)
         }
       }
-      if(result.error){const e:TaskEvent={id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:result.error,at:new Date().toISOString()};run.events.push(e);callbacks.onEvent(e)}
+      if (result.error) {
+        const pending = result.status === 'running'
+        const event: TaskEvent = {
+          id: uid('evt'), taskId: runId, kind: pending ? 'progress' : 'error',
+          status: pending ? 'running' : 'failed', mock: false, message: result.error, at: new Date().toISOString(),
+        }
+        run.events.push(event)
+        callbacks.onEvent(event)
+      }
     }catch(error){run.status='failed';run.task.status='failed';const e:TaskEvent={id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:error instanceof Error?error.message:'运行失败',at:new Date().toISOString()};run.events.push(e);callbacks.onEvent(e)}
     run.finishedAt=run.status==='running'?null:new Date().toISOString();activeGraphRuns.delete(runId);if(activeWorkflowRuns.get(wf.id)?.runId===runId)activeWorkflowRuns.delete(wf.id);try{await save()}catch(e){callbacks.onEvent({id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:e instanceof Error?e.message:'运行记录保存未完成',at:new Date().toISOString()})}return run
   })()

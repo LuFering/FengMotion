@@ -1,4 +1,4 @@
-import { approvedRender, connectedRender, workflowArtifactMedia } from '../../services/workflow/renderEvidence'
+import { approvedRender, connectedRender, reviewParamsForRender, workflowArtifactMedia } from '../../services/workflow/renderEvidence'
 import { useMemo } from 'react'
 import { defForNode, GATE_DEFS } from '@/features/workflow/model/workflowTemplates'
 import { MarkerType, type Edge } from '@xyflow/react'
@@ -16,8 +16,7 @@ export interface UseDisplayedGraphArgs {
   workflow: WorkflowDef | null
   onToggleLane: (id: string) => void
   onQuickRunNode?: (id: string) => void
-  onQuickDuplicateNode?: (id: string) => void
-  onQuickDeleteNode?: (id: string) => void
+  skillLabel?: string
 }
 
 /**
@@ -34,16 +33,18 @@ export function useDisplayedGraph({
   workflow,
   onToggleLane,
   onQuickRunNode,
-  onQuickDuplicateNode,
-  onQuickDeleteNode,
+  skillLabel,
 }: UseDisplayedGraphArgs) {
   const { displayedNodes, visibleEdges } = useMemo(() => {
     const structured = workflow?.path === 'structured'
     const lane = activeStage === null ? undefined : nodes.find((n) => n.type === 'lane' && Number(n.data.params.stage) === activeStage)
     const gate = activeStage === null ? undefined : Object.entries(GATE_DEFS).find(([, value]) => value.afterStage === activeStage)?.[0]
-    const shown = structured && activeStage !== null
+    const visible = structured && activeStage !== null
       ? nodes.filter((n) => n.id === lane?.id || n.parentId === lane?.id || (n.data.defType === 'gate' && n.data.params.gate === gate))
       : nodes
+    const shown = !running && runMatches && lastRun ? visible.map(n => n.data.defType !== 'review' ? n : {
+      ...n, data: { ...n.data, params: reviewParamsForRender(lastRun, n.id, n.data.params) },
+    }) : visible
     const ids = new Set(shown.filter((n) => !n.hidden).map((n) => n.id))
     const byId = new Map(nodes.map((n) => [n.id, n]))
     const baseEdges = edges.filter((e) => ids.has(e.source) && ids.has(e.target))
@@ -106,8 +107,6 @@ export function useDisplayedGraph({
         const executionLabel = status === 'completed' ? (structured ? '已评估' : lastRun?.demo || !workflow?.projectId ? '已演示' : undefined) : undefined
         const quickActions = n.type === 'fm' ? {
           onQuickRun: structured && onQuickRunNode ? () => onQuickRunNode(n.id) : undefined,
-          onQuickDuplicate: onQuickDuplicateNode ? () => onQuickDuplicateNode(n.id) : undefined,
-          onQuickDelete: onQuickDeleteNode ? () => onQuickDeleteNode(n.id) : undefined,
         } : { onToggleLane: () => onToggleLane(n.id) }
         const data: FmNodeData = {
           ...n.data,
@@ -121,10 +120,17 @@ export function useDisplayedGraph({
         }
         if (n.data.defType !== 'create') return { ...n, data }
         const renderFile = !running && runMatches ? workflowArtifactMedia(lastRun?.artifacts.find((a) => a.nodeId === n.id && !a.demo), lastRun) ?? undefined : undefined
+        const needsBrief = nodes.some(input => input.data.defType === 'prompt' && !String(input.data.params.text ?? '').trim()
+          && edges.some(edge => edge.source === input.id && edge.target === n.id))
+        const preparation = !workflow?.projectId ? '关联项目后可制作，未关联时仅演示'
+          : running ? '制作进度见运行记录'
+          : lastRun?.status === 'running' && runMatches ? '接回运行以查看进度'
+          : needsBrief ? '先填写上游创作需求' : '按上游输入制作并渲染'
+        data.preparation = skillLabel ? skillLabel + ' · ' + preparation : preparation
         return { ...n, data: { ...data, renderMode: workflow?.projectId ? 'real' as const : 'demo' as const, renderFile } }
       }),
       visibleEdges: styledEdges,
     }
-  }, [nodes, edges, activeStage, workflow?.path, workflow?.projectId, lastRun, runMatches, running, onToggleLane, onQuickRunNode, onQuickDuplicateNode, onQuickDeleteNode])
+  }, [nodes, edges, activeStage, workflow?.path, workflow?.projectId, lastRun, runMatches, running, onToggleLane, onQuickRunNode, skillLabel])
   return { displayedNodes, visibleEdges }
 }

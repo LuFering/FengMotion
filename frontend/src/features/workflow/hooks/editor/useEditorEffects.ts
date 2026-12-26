@@ -84,22 +84,43 @@ export function useEditorEffects({ flow, initial, nodesInitialized, setNodes, se
       const nextSize = { width: wrap.clientWidth, height: wrap.clientHeight }
       // 侧栏在窗口跨断点后还会继续收缩。每次尺寸变化都按选中节点定位，
       // 避免最后一次回调重新缩放整图，把选中节点推出可见区域。
-      const picked = nextSize.width < 1100 && layoutNodes(flow).find(n => n.selected)
+      const picked = nextSize.width < 760 && layoutNodes(flow).find(n => n.selected)
+      if (wrap.closest('.wfe[data-log]') && (size.width !== nextSize.width || size.height !== nextSize.height)) {
+        // 运行记录替代详情后按整图取景，避免沿用刚才聚焦的单个节点。
+        cancelAnimationFrame(frame)
+        viewport = next
+        size = nextSize
+        frame = requestAnimationFrame(() => { void fitCanvas(flow, wrap, { nodes: layoutNodes(flow).map(n => ({ id: n.id })) }) })
+        return
+      }
       if (picked && (size.width !== nextSize.width || size.height !== nextSize.height)) {
         cancelAnimationFrame(frame)
         viewport = next
         size = nextSize
         frame = requestAnimationFrame(() => {
-          const bounds = flow.getNodesBounds([picked])
+          const pair = new Set([picked.id])
+          for (const edge of flow.getEdges()) {
+            if (edge.sourceHandle !== 'notes') continue
+            if (edge.source === picked.id) pair.add(edge.target)
+            if (edge.target === picked.id) pair.add(edge.source)
+          }
+          const bounds = flow.getNodesBounds([...pair])
           const safe = canvasSafeArea(wrap)
           const available = wrap.clientWidth - safe.left - safe.right
-          const zoom = Math.min(1, Math.max(0.6, available / Math.max(1, bounds.width)))
+          const zoom = Math.min(1, Math.max(0.55, available / Math.max(1, bounds.width)))
           void flow.setViewport({
             x: safe.left + available / 2 - (bounds.x + bounds.width / 2) * zoom,
             y: wrap.clientHeight / 2 - (bounds.y + bounds.height / 2) * zoom,
             zoom,
           })
         })
+        return
+      }
+      if (size.width < 760 && nextSize.width >= 760) {
+        cancelAnimationFrame(frame)
+        viewport = next
+        size = nextSize
+        frame = requestAnimationFrame(() => { void fitCanvas(flow, wrap) })
         return
       }
       if (next === viewport) {

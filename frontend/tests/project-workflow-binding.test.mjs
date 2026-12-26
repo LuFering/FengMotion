@@ -244,3 +244,18 @@ test('reading a legacy skill reference never fabricates an editable graph or und
     assert.ok(!values.get('fm-workflow-versions-v1').includes('old@undefined'))
   } finally { values.set(key, saved) }
 })
+
+test('从画布设置默认技能按当前绑定做条件写，旧调用保留原路径', async () => {
+  const calls = []
+  const resource = bindingsApi.createProjectWorkflowBindingsResource({
+    post: async (path, body) => { calls.push([path, body]); return null },
+  })
+  await resource.syncBySkill('project one', 'builtin', '')
+  await resource.syncBySkill('project one', null, 'old/id')
+  await resource.syncBySkill('project one', 'builtin')
+  assert.deepEqual(calls, [
+    ['/projects/project%20one/workflow-binding/by-skill?expectedWorkflowId=', { skillId: 'builtin' }],
+    ['/projects/project%20one/workflow-binding/by-skill?expectedWorkflowId=old%2Fid', { skillId: null }],
+    ['/projects/project%20one/workflow-binding/by-skill', { skillId: 'builtin' }],
+  ])
+})

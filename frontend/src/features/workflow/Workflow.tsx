@@ -573,7 +573,7 @@ function WorkflowHome(props: {
             tabIndex={filter === 'skill' ? 0 : -1}
             onClick={() => setFilter('skill')}
           >
-            技能步骤 <span className="num">{skillCount}</span>
+            技能流程 <span className="num">{skillCount}</span>
           </button>
         )}
       </div>
@@ -603,11 +603,11 @@ function WorkflowHome(props: {
             <div className="wfh-head-left">
               <h1>工作流</h1>
               <span className="wfh-whisper num">
-                {props.workflows.length || props.backendReady ? props.workflows.length : '—'} 条制片线
+                {props.workflows.length || props.backendReady ? props.workflows.length : '—'} 条工作流
                 {runningCount > 0 ? ` · ${runningCount} 条运转中` : ''}
               </span>
             </div>
-            <div className="wfh-head-actions">
+            {!!props.workflows.length && <div className="wfh-head-actions">
               <div
                 className="wfh-search"
                 data-open={isSearchExpanded || undefined}
@@ -665,7 +665,7 @@ function WorkflowHome(props: {
                 <UiIcon icon={SemIcons.plus} size="xs" />
                 <span>新建</span>
               </button>
-            </div>
+            </div>}
           </header>
         )}
 
@@ -825,7 +825,7 @@ function WorkflowHome(props: {
                 ? <p>正在读取工作流…</p>
               : filter !== 'all'
                 ? <EmptyState icon="workflow" title={filter === 'used' ? '还没有运行记录' : '还没有技能工作流'} action={{ label: '查看全部工作流', onClick: () => setFilter('all') }} />
-                : <EmptyState icon="workflow" title="创建你的第一条工作流" action={{ label: '新建工作流', onClick: props.onCreate }} secondary={{ label: '从 GitHub 导入', onClick: props.onOpenPresets }} />}
+                : <EmptyState icon="workflow" title="创建你的第一条工作流" action={{ label: '新建工作流', onClick: props.onCreate }} secondary={{ label: '导入技能', onClick: props.onOpenPresets }} />}
           </div>
         ) : (
           <>

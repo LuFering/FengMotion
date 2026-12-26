@@ -10,12 +10,13 @@ import { MarkerType, type Edge, type Node } from '@xyflow/react'
 import type { SourceStepView } from '@/features/workflow/model/sourceSkillWorkflow'
 
 export function columnsForWidth(width: number): number {
-  if (width < 760) return 1
+  if (width <= 760) return 1
   return 3
 }
 
 export const SOURCE_STEP_COL_GAP = 336
 export const SOURCE_STEP_ROW_GAP = 256
+export const stepRowGap = (columns: number) => columns === 1 ? 216 : SOURCE_STEP_ROW_GAP
 
 export interface SourceStepPortMask {
   in: boolean
@@ -62,7 +63,7 @@ export function layoutSourceSteps(
     return {
       id: `skill-step:${view.id}`,
       type: 'skill-step',
-      position: saved ?? { x: col * SOURCE_STEP_COL_GAP, y: row * SOURCE_STEP_ROW_GAP },
+      position: saved ?? { x: col * SOURCE_STEP_COL_GAP, y: row * stepRowGap(columns) },
       data: { view, reverse, ports: sourceStepPorts(index, total, columns), ...nodeData },
       draggable: true,
       connectable: false,

@@ -103,7 +103,7 @@ export function EditorRunDrawer({
             {!runMatches && <span> · {dirty ? '画布有未保存的更改' : lastRun.projectId === undefined ? '旧记录未保存项目身份' : '与当前版本或项目不同'}，结果仅供历史查看。</span>}
           </p>
         )}
-        {!running && lastRun?.nodeIO && (
+        {!running && drawerTab === 'outputs' && lastRun?.nodeIO && (
           <details className="wfe-node-io">
             <summary>实际节点输入与输出</summary>
             <pre>{JSON.stringify(lastRun.nodeIO, null, 2)}</pre>
@@ -171,11 +171,17 @@ export function EditorRunDrawer({
               <div className="wfe-artifact-view">
                 <div className="wfe-artifact-view-head">
                   <b>{viewing.title}</b>
-                  <span>{viewing.filename}</span>
+                  <span title={viewing.filename}>{media ? viewing.summary : viewing.filename}</span>
                   <button type="button" className="wfe-btn sm" onClick={() => setViewing(null)}>返回产物列表</button>
                 </div>
                 {media && <video className="wfe-artifact-video" src={media} controls preload="metadata" aria-label="真实渲染产物预览" />}
-                <pre>{viewing.content}</pre>
+                {media ? (
+                  <details className="wfe-render-details">
+                    <summary>渲染详情</summary>
+                    <p>{viewing.filename}</p>
+                    <pre>{viewing.content}</pre>
+                  </details>
+                ) : <pre>{viewing.content}</pre>}
               </div>
             ) : (
               <>
