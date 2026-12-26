@@ -12,6 +12,8 @@ import { TASK_STATUS_LABEL } from '@/shared/lib/status'
 import type { ShellAgentActivity, ShellAgentStatus } from '@/app/AppTitleBar'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
 import { Home, type StartPayload } from '@/features/home/Home'
+import { HomeSendTransition, type HomeArrival } from './HomeSendTransition'
+import { prefersReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
 import { getSessionDraft, setSessionDraft, useSessionDraft } from '@/features/chat/hooks/useDraftStore'
 import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hooks/usePendingAssets'
@@ -55,7 +57,8 @@ type View = ViewId
 const NARROW_NAV_QUERY = '(max-width: 1023px)'
 const WORKBENCH_NAV_QUERY = '(max-width: 1199px)'
 
-const Workbench = lazy(() => import('@/features/workbench/Workbench').then(m => ({ default: m.Workbench })))
+const loadWorkbench = () => import('@/features/workbench/Workbench')
+const Workbench = lazy(() => loadWorkbench().then(m => ({ default: m.Workbench })))
 const ProjectsHome = lazy(() => import('@/features/project/ProjectsHome').then(m => ({ default: m.ProjectsHome })))
 const SettingsScreen = lazy(() => import('@/features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })))
 const Assets = lazy(() => import('@/features/assets/Assets').then((m) => ({ default: m.Assets })))
@@ -263,6 +266,12 @@ function AppContent() {
     return () => window.removeEventListener('message', onMsg)
   }, [navigation, openList, sessionForProject, setNavActiveSession])
   const [homeTransfer, setHomeTransfer] = useState<WorkbenchHomeTransfer | null>(null)
+  // 动效只留一份文本摘要和起点。工作台消费交接时可以立即上传、发送，不必等动画。
+  const [arrival, setArrival] = useState<HomeArrival | null>(null)
+  const finishArrival = useCallback(() => setArrival(null), [])
+  if (arrival && (view !== 'production' || arrival.projectId !== openProject || arrival.sessionId !== activeWorkbenchSessionId)) {
+    setArrival(null)
+  }
   // 离开工作台时清掉未消费的首页交接，防止跨视图残留后回到工作台误自动发送。
   if (view !== 'production' && homeTransfer) setHomeTransfer(null)
   const [botLaunch, setBotLaunch] = useState<BotLaunch>()
@@ -708,8 +717,11 @@ function AppContent() {
           <div id="pane-home">
             <Home projects={projects.list}
                   onStart={async (payload: StartPayload) => {
-              if (homeStarting.current) return
+              if (homeStarting.current) return false
               homeStarting.current = true
+              const source = document.querySelector<HTMLElement>('#pane-home .hf-composer')
+              // 与创建请求并行预取工作台和对话分包，不阻塞创建和发送。
+              void Promise.allSettled([loadWorkbench(), import('@/features/workbench/components/console/WorkbenchConsole')])
               try {
                 const project = payload.workdir ? projects.list.find((p) => p.path === payload.workdir!.path) : null
                 let projectId: string | null = project?.id ?? null
@@ -728,6 +740,17 @@ function AppContent() {
                   const result = await threads.create({ projectId, firstText: payload.draft, workdir: payload.workdir })
                   if (result.error || !result.session) throw new Error(result.error || '对话尚未准备好，请重试。')
                   sessionId = result.session.id
+                }
+                // 等待中离开首页，不能让旧回调把用户拉回工作台或清空新草稿。
+                if (source && !source.isConnected) {
+                  homePreparedProject.current = null
+                  return false
+                }
+                if (source && !prefersReducedMotion()) {
+                  setArrival({
+                    projectId, sessionId, origin: source.getBoundingClientRect(),
+                    text: payload.draft.trim().slice(0, 140), count: payload.attachments.length,
+                  })
                 }
                 // 首页选的引擎、模型、推理强度与技能交给新会话：避免用户在首页切了引擎进工作台却被静默忽略
                 const engine = payload.harness?.id ? {
@@ -785,8 +808,11 @@ function AppContent() {
             项目里点「带着这段对话去工作台」，被带到一堵墙前（真机验收可见）。
             工作台本身是完整的（Workbench.tsx），不该由项目 id 决定能不能进。 */}
         {isFlow && current && (
-          <div id="pane-flow">
-            <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作台" />}>
+          <div id="pane-flow" data-home-arrival={arrival ? '' : undefined}>
+            {arrival && <HomeSendTransition arrival={arrival} onFinish={finishArrival} />}
+            <Suspense fallback={arrival
+              ? <span className="sr-only" role="status">正在打开工作台对话</span>
+              : <LoadingState rows={4} variant="list" label="正在加载工作台" />}>
             <Workbench key={openProject!} chat={chat} tasks={tasks}
                        threads={threads}
                        sessionId={activeWorkbenchSessionId}

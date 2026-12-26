@@ -514,7 +514,7 @@ export function LeiBoxComposer({
     /* 圆钮必须放在 .lbx-host **内部** —— 那个容器是 position:relative，
        放外面的话 offsetParent 会一路找到 .cv3-seat，right 的参照系就错了
        （实测偏了 182px，正好压在模型胶囊上）。 */
-    <div ref={hostRef} className="lbx-host" data-ready={undefined}
+    <div ref={hostRef} className="lbx-host" data-mounting={!textareaReady && !loadError || undefined}
       style={{ '--lbx-engine-color': resolveHarnessBrand(harness).color } as CSSProperties}>
       {loadError && <div className="lbx-load-error" role="alert">
         <UiIcon icon={SemIcons.warning} size="sm" />

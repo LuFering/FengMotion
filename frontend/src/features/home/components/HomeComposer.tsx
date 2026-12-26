@@ -1,27 +1,13 @@
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { NOTICE_ICONS } from '@/shared/lib/status'
 import { Button } from '@/shared/ui/button'
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
 import type * as React from 'react'
 import { fmtSize, shortenDir } from '@/features/home/model/homeFormat'
-import {
-  describeHarnessReason,
-  formatEffortLabel,
-  isSameHarnessId,
-  normalizeHarnessId,
-  showModelId,
-  type Harness,
-} from '@/features/harness/model/harnesses'
-import {
-  AVAILABILITY_LABEL,
-  matchHarness,
-  type HarnessAvailability,
-  type HarnessProbe,
-  type modelsOf,
-} from '@/features/harness/hooks/useHarnesses'
-import { HarnessEffort } from '@/features/harness/components/HarnessEffort'
-import { formatSelectionSummary, type ResolvedEngineSelection } from '@/features/harness/model/selection'
+import { AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
+import type { useResolvedEngineSelection } from '@/features/harness/model/selection'
+import { HomeEnginePicker } from './HomeEnginePicker'
 import type { Attachment, Workdir } from '@/features/home/Home'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
 import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
@@ -29,7 +15,11 @@ import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { HOME_KEY } from '@/features/skills/model/skillChoice'
 import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
 import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
-import { useHomeMorphMenu } from '@/features/home/hooks/useHomeMorphMenu'
+import { HintTooltip } from '@/shared/ui/tooltip'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
 
 const HOME_STARTERS = [
   { label: '香水广告', prompt: '做一条 15 秒香水广告，画面简洁、有质感' },
@@ -38,106 +28,43 @@ const HOME_STARTERS = [
   { label: '科普动画', prompt: '做一条 30 秒科普视频，讲清什么是 Token' },
 ] as const
 
-/** 只滚动模型目录，不能让滚轮或键盘把整张输入卡推离视口。 */
-function revealHarnessItem(element: HTMLElement) {
-  const scroll = element.closest<HTMLElement>('.hf-hp-scroll')
-  const header = element.closest('.hf-hp-pane')?.querySelector<HTMLElement>('.hf-hp-head')
-  if (!scroll || !header) return
-  const item = element.closest<HTMLElement>('.hf-hp-modelwrap') ?? element
-  const top = item.offsetTop - header.offsetHeight - 4
-  const bottom = item.offsetTop + item.offsetHeight + 4 - scroll.clientHeight
-  if (scroll.scrollTop > top) scroll.scrollTop = top
-  else if (scroll.scrollTop < bottom) scroll.scrollTop = Math.min(top, bottom)
-}
-
-/** 方向键只浏览引擎和模型，按 Enter 确认。分段单选组沿用原生单选键盘行为。 */
-function navigateHarness(event: React.KeyboardEvent<HTMLDivElement>) {
-  if (event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) return
-  const target = event.target as HTMLElement
-  const pane = target.closest('.hf-hp-pane[data-active]')
-  if (!pane || (target.matches('input') && !['ArrowDown', 'ArrowUp'].includes(event.key))) return
-  if (target.closest('[role="radiogroup"]')) return
-  if (event.key === 'ArrowLeft' && pane.querySelector('.hf-hp-back')) {
-    event.preventDefault()
-    pane.querySelector<HTMLButtonElement>('.hf-hp-back')?.click()
-    return
-  }
-  if (event.key === 'ArrowRight' && target.matches('[role="option"]') && !pane.querySelector('.hf-hp-back')) {
-    event.preventDefault()
-    target.click()
-    return
-  }
-  const items = Array.from(pane.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)'))
-  if (!items.length) return
-  const current = items.indexOf(target as HTMLButtonElement)
-  let next: number
-  if (event.key === 'Home') next = 0
-  else if (event.key === 'End') next = items.length - 1
-  else if (event.key === 'ArrowDown') next = (current + 1) % items.length
-  else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1
-  else return
-  event.preventDefault()
-  items[next].focus({ preventScroll: true })
-  revealHarnessItem(items[next])
-}
-
-export interface HomeComposerProps {
+export interface HomeComposerProps extends ReturnType<typeof useResolvedEngineSelection> {
   projectId?: string | null
   addFiles: (files: File[], forced?: Attachment['kind']) => void
   attachments: Attachment[]
   currentWorkdir: Workdir | null
   dirInputRef: React.RefObject<HTMLInputElement | null>
-  displayHarnesses: Harness[]
   draft: string
   dragging: boolean
-  effectiveModel: string
   fileRef: React.RefObject<HTMLInputElement | null>
-  harness: Harness
-  harnessId: string
-  harnessPane: string | null
-  harnessState: { state: HarnessAvailability; note: string | null }
-  harnessStateOf: (id: string) => { state: HarnessAvailability; note: string | null }
   imageRef: React.RefObject<HTMLInputElement | null>
   menu: 'workdir' | 'add' | 'harness' | null
-  modelsOfHarness: (id: string) => ReturnType<typeof modelsOf>
   notReady: boolean
-  /** 引擎还在探测：不算未接入，发送键可点 */
-  engineChecking: boolean
   /** 探测中点了「开始」，正在等探测结论后自动发送 */
   queuedSend: boolean
   cancelQueuedSend: () => void
   phrase: string
   phraseChunks: RegExpMatchArray
-  probe: HarnessProbe & {
-    refresh: (force?: boolean) => Promise<void>
-    refreshHarness: (harnessId: string) => Promise<void>
-    ensureModelOptions: (harnessId: string, modelId: string, options?: { force?: boolean }) => Promise<void>
-  }
-  readyCount: number
   removeAttachment: (id: number) => void
-  resolved: ResolvedEngineSelection
   /** 附件用途切换（仅参考 ⇄ 缺省） */
   setAttachmentPurpose: (id: number, purpose: UploadPurpose) => void
   selectWorkdir: (path: string) => void
   send: () => Promise<void>
   setDraft: React.Dispatch<React.SetStateAction<string>>
   setDragging: React.Dispatch<React.SetStateAction<boolean>>
-  setHarnessId: (harness: string) => void
-  setHarnessPane: React.Dispatch<React.SetStateAction<string | null>>
   setMenu: React.Dispatch<React.SetStateAction<'workdir' | 'add' | 'harness' | null>>
-  setModel: (model: string) => void
+  setModel: (targetId: string, model: string) => void
   setReasoningEffort: (effort: string) => void
   setWorkdirPath: React.Dispatch<React.SetStateAction<string | null>>
   startError: string
   starting: boolean
   taRef: React.RefObject<HTMLTextAreaElement | null>
   videoRef: React.RefObject<HTMLInputElement | null>
-  workdirPath: string | null
   workdirs: Workdir[]
 }
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
-export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, displayHarnesses, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, engineChecking, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, readyCount, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setReasoningEffort, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
+export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, draft, dragging, fileRef, imageRef, menu, notReady, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setMenu, setModel, setReasoningEffort, setWorkdirPath, startError, starting, taRef, videoRef, workdirs }: HomeComposerProps) {
   const ime = useImeGuard()
   const sendKey = useSyncExternalStore(
     subscribeSettings,
@@ -146,55 +73,23 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
   )
   const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
   const [preview, setPreview] = useState('')
-  const [collapsedModel, setCollapsedModel] = useState<string | null>(null)
-  const [modelSearch, setModelSearch] = useState('')
-  const addBtnRef = useRef<HTMLButtonElement>(null)
-  const addMenuRef = useRef<HTMLDivElement>(null)
-  const wdBtnRef = useRef<HTMLButtonElement>(null)
-  const wdMenuRef = useRef<HTMLDivElement>(null)
-  const harnessBtnRef = useRef<HTMLButtonElement>(null)
-  const harnessPopRef = useRef<HTMLDivElement>(null)
-
-  const addMorph = useHomeMorphMenu(menu === 'add', addBtnRef, addMenuRef, 'left')
-  const wdMorph = useHomeMorphMenu(menu === 'workdir', wdBtnRef, wdMenuRef, 'left')
-  const harnessMorph = useHomeMorphMenu(menu === 'harness', harnessBtnRef, harnessPopRef, 'right')
-
-  const modelInvalid = resolved.modelInvalid
+  const [harnessPane, setHarnessPane] = useState<string | null>(null)
+  const { brand: harness, availability: harnessState, harnessId, modelInvalid } = resolved
   const invalidEffort = resolved.effortInvalid
   const selectionWarning = notReady || modelInvalid || invalidEffort
   const engineTone = harnessState.state === 'misconfigured' ? 'error' : 'warn'
   const sendDisabled = starting || queuedSend || selectionWarning || (!draft.trim() && !attachments.length)
   const busySending = starting || queuedSend
+  const sendHint = starting ? '正在准备项目与会话' : queuedSend ? '正在检查引擎'
+    : modelInvalid ? (resolved.modelInvalidReason ?? '请重新选择模型')
+    : invalidEffort ? `当前模型无法使用强度「${resolved.requestedEffort}」，请重选或恢复默认强度`
+    : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}`
+    : sendDisabled ? '先输入制作要求或添加素材'
+    : !draft.trim() ? '带素材进入工作台' : '发送到工作台'
   const hasInput = Boolean(draft) || attachments.length > 0
   const previewText = !hasInput && !notReady && !busySending ? preview : ''
   const suggestion = previewText || (attachments.length ? '想怎么使用这些素材？' : phrase)
-  const catalog = modelsOfHarness(harnessId)
-  const readingModels = catalog.state === 'loading' && !notReady
-  const fullSummary = formatSelectionSummary(resolved)
-  const compactSummary = formatSelectionSummary(resolved, { compact: true })
   const refreshEngines = () => { void probe.refresh(true) }
-  const refreshActiveEngine = () => { void probe.refreshHarness(harnessId) }
-  const efforts = resolved.availableEfforts
-  const hasEffortDrawer = resolved.availability.state === 'available' && catalog.state === 'ready'
-    && !modelInvalid
-    && (efforts.length > 0 || !!resolved.requestedEffort || (resolved.isAcp && (resolved.optionState === 'loading' || resolved.optionState === 'failed')))
-  const expandedModel = harnessPane !== null && hasEffortDrawer && collapsedModel !== effectiveModel ? effectiveModel : null
-  const filteredModels = !modelSearch.trim()
-    ? catalog.models
-    : catalog.models.filter((m) => {
-        const needle = modelSearch.trim().toLowerCase()
-        return m.id.toLowerCase().includes(needle) || (m.label ?? '').toLowerCase().includes(needle)
-      })
-
-  useLayoutEffect(() => {
-    if (menu !== 'harness') return
-    const pane = harnessPopRef.current?.querySelector('.hf-hp-pane[data-active]')
-    const item = pane?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]:not(:disabled), .hf-hp-empty button:not(:disabled)')
-      ?? pane?.querySelector<HTMLButtonElement>('.hf-hp-back, [role="option"]:not(:disabled)')
-    if (!item) return
-    item.focus({ preventScroll: true })
-    revealHarnessItem(item)
-  }, [menu, harnessPane, effectiveModel, expandedModel, catalog.models.length])
 
   return (
     <div className="hf-sample" onKeyDown={e => {
@@ -203,11 +98,11 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
       cancelQueuedSend()
     }}>
       <div className="hf-composer" data-drag={dragging || undefined}
-           inert={starting}
+           inert={starting} data-starting={starting || undefined}
            style={{ '--brand': harness.color } as React.CSSProperties}
            onMouseDown={(e) => {
              const target = e.target as HTMLElement
-             if (target.closest('button, a, input, textarea, select, [role="dialog"], .hf-menu, .hf-chip')) return
+             if (!e.currentTarget.contains(target) || target.closest('button, a, input, textarea, select, [role="dialog"], .hf-chip')) return
              e.preventDefault()
              taRef.current?.focus()
            }}
@@ -320,294 +215,87 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
           )}
         </div>
         <div className="hf-toolbar">
-          <div className="hf-btnwrap">
-            <button ref={addBtnRef} className="hf-ibtn" type="button" title="添加附件"
-                    aria-expanded={menu === 'add'} data-open={menu === 'add' || undefined}
-                    onClick={() => setMenu(menu === 'add' ? null : 'add')}>
-              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-            </button>
-            {addMorph.mounted && (
-              <div ref={addMenuRef} className="hf-menu"
-                   inert={menu !== 'add' || undefined}>
-                {/* 单行样式：左侧类型图标 + 名称，不接受更长的解释文字 */}
-                <button type="button" onClick={() => fileRef.current?.click()}>
-                  <span className="hf-mi-badge" data-kind="file" aria-hidden="true">
-                    <svg className="hf-mi" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
-                  </span>
-                  <span>文件</span>
-                </button>
-                <button type="button" onClick={() => imageRef.current?.click()}>
-                  <span className="hf-mi-badge" data-kind="image" aria-hidden="true">
-                    <svg className="hf-mi" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="1.6" /><path d="M4 17l5-4 4 3 3-2 4 3" /></svg>
-                  </span>
-                  <span>图片</span>
-                </button>
-                <button type="button" onClick={() => videoRef.current?.click()}>
-                  <span className="hf-mi-badge" data-kind="video" aria-hidden="true">
-                    <svg className="hf-mi" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M10 9l5 3-5 3z" /></svg>
-                  </span>
-                  <span>视频</span>
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="hf-modewrap" data-open={menu === 'workdir' || undefined}>
-            <button ref={wdBtnRef} className="hf-modechip hf-workdir-chip" type="button" aria-expanded={menu === 'workdir'} data-unset={currentWorkdir ? undefined : true}
-                    disabled={starting} onClick={() => setMenu(menu === 'workdir' ? null : 'workdir')}>
-              <svg className="hf-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-              {/* 按钮显示当前目录名（超长截到 6 个字符加省略号），未选时才是「工作目录」 */}
-              <span title={currentWorkdir ? currentWorkdir.path : undefined}>
-                {currentWorkdir ? shortenDir(currentWorkdir.label) : '新建项目'}
-              </span>
-              <svg className="hf-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
-            </button>
-            {wdMorph.mounted && (
-              <div ref={wdMenuRef} className="hf-menu hf-workdir-menu"
-                   inert={menu !== 'workdir' || undefined}>
+          <DropdownMenu modal={false} open={menu === 'add'} onOpenChange={open => setMenu(open ? 'add' : null)}>
+            <HintTooltip label="添加附件" meta={`已添加 ${attachments.length} / 6`} side="top">
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" size="icon" className="hf-ibtn" aria-label="添加附件">
+                  <UiIcon icon={SemIcons.plus} strokeWidth={2} />
+                </Button>
+              </DropdownMenuTrigger>
+            </HintTooltip>
+            <DropdownMenuContent className="fm-menu hf-action-menu" sideOffset={8} collisionPadding={10}>
+              <DropdownMenuLabel className="fm-menu-group">添加附件<span>{attachments.length} / 6</span></DropdownMenuLabel>
+              {([
+                ['图片', SemIcons.image, imageRef],
+                ['视频', SemIcons.film, videoRef],
+                ['文件', SemIcons.file, fileRef],
+              ] as const).map(([label, icon, input]) => (
+                <DropdownMenuItem key={label} disabled={attachments.length >= 6} onSelect={() => input.current?.click()}>
+                  <UiIcon icon={icon} />{label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu modal={false} open={menu === 'workdir'} onOpenChange={open => setMenu(open ? 'workdir' : null)}>
+            <HintTooltip label={currentWorkdir?.label ?? '选择项目'} side="top"
+                         meta={currentWorkdir?.path ?? '发送时新建，也可以选已有项目'}>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" className="hf-workdir-chip" data-on={currentWorkdir ? '' : undefined}
+                        aria-label={`选择项目：${currentWorkdir?.label ?? '新建项目'}`}>
+                  <UiIcon icon={currentWorkdir ? SemIcons.folderOpen : SemIcons.folderPlus} />
+                  <span>{currentWorkdir ? shortenDir(currentWorkdir.label) : '新建项目'}</span>
+                  <UiIcon icon={SemIcons.chevronDown} size="xs" className="hf-chev" />
+                </Button>
+              </DropdownMenuTrigger>
+            </HintTooltip>
+            <DropdownMenuContent className="fm-menu hf-action-menu hf-project-menu" sideOffset={8} collisionPadding={10}>
+              <DropdownMenuLabel className="fm-menu-group">选择项目</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={currentWorkdir?.path ?? ''}
+                                      onValueChange={path => path ? selectWorkdir(path) : setWorkdirPath(null)}>
+                <DropdownMenuRadioItem value=""><UiIcon icon={SemIcons.folderPlus} />发送时新建项目</DropdownMenuRadioItem>
                 <div className="hf-wd-list">
-                  <button type="button" className={workdirPath === null ? 'is-sel' : undefined} onClick={() => { setWorkdirPath(null); setMenu(null) }}>
-                    <span>发送时新建项目</span>
-                    <span className="hf-ck">✓</span>
-                  </button>
-                  {workdirs.map((d) => (
-                    <button key={d.path} type="button" className={workdirPath === d.path ? 'is-sel' : undefined}
-                            title={d.path}
-                            onClick={() => selectWorkdir(d.path)}>
-                      <svg className="hf-wd-folder" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-                      <span>{d.label}</span><span className="hf-ck">✓</span>
-                    </button>
+                  {workdirs.map(d => (
+                    <DropdownMenuRadioItem key={d.path} value={d.path}>
+                      <UiIcon icon={SemIcons.folder} />
+                      <span className="hf-project-info"><span>{d.label}</span><small>{d.path}</small></span>
+                    </DropdownMenuRadioItem>
                   ))}
                 </div>
-                <div className="hf-wd-sep" />
-                <button type="button" className="hf-wd-add" onClick={() => dirInputRef.current?.click()}>
-                  <svg className="hf-wd-plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                  <span>添加工作目录…</span>
-                </button>
-              </div>
-            )}
-          </div>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => dirInputRef.current?.click()}>
+                <UiIcon icon={SemIcons.plus} />添加工作目录…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {/* 技能选择：没有已启用的技能时不出现（见 SkillPicker） */}
           <SkillPicker choiceKey={HOME_KEY} projectId={projectId} disabled={starting} />
-          <span className="hf-spacer" />
           <div className="hf-send-group">
             <span className="hf-count" data-show={draft.length >= 1 ? '' : undefined}>{Array.from(draft).length} 字</span>
-            <div className="hf-btnwrap hf-harnesswrap"
-                 data-connected={harnessState.state === 'available' && !selectionWarning || undefined}
-                 style={{ '--brand': harness.color } as React.CSSProperties}>
-              {/* 引擎按钮：折叠展示「引擎 · 模型 · 强度」，窄窗优先保留模型名；不可用或模型失效明确提示 */}
-              <button ref={harnessBtnRef} className="hf-harness" type="button" aria-haspopup="dialog"
-                      aria-label={['切换执行引擎', fullSummary].join(' ').trim()}
-                      data-off={selectionWarning || undefined} data-tone={selectionWarning ? engineTone : undefined}
-                      onKeyDown={event => {
-                        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                          event.preventDefault()
-                          setHarnessPane(null)
-                          setModelSearch('')
-                          setMenu('harness')
-                        }
-                      }}
-                      aria-expanded={menu === 'harness'}
-                      title={modelInvalid ? (resolved.modelInvalidReason ?? fullSummary) : notReady ? (harnessState.note || AVAILABILITY_LABEL[harnessState.state]) : fullSummary}
-                      onClick={() => { setHarnessPane(null); setModelSearch(''); setMenu(menu === 'harness' ? null : 'harness') }}>
-                <span className="hf-harness-seg" data-off={selectionWarning || undefined} data-checking={engineChecking || undefined}>
-                  <i aria-hidden="true" />
-                  <span className="hf-harness-mark" aria-hidden="true"
-                        style={{ '--brand': harness.color, maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` } as React.CSSProperties} />
-                  {engineChecking ? <span className="hf-harness-checking">检测中…</span>
-                    : notReady ? <span className="hf-harness-off">{AVAILABILITY_LABEL[harnessState.state]}</span>
-                    : (
-                      <span className="hf-harness-summary" title={fullSummary}>
-                        <span className="hf-harness-engine-short">{harness.short} · </span>
-                        <span className="hf-harness-model">{resolved.effectiveEffort || invalidEffort ? resolved.modelLabel : compactSummary}</span>
-                        {invalidEffort && <span> · 强度失效</span>}
-                        {resolved.effectiveEffort && <span> · {formatEffortLabel(resolved.effectiveEffort)}</span>}
-                      </span>
-                    )}
-                </span>
-                <svg className="hf-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-              </button>
-              {harnessMorph.mounted && (
-                <div ref={harnessPopRef} className="hf-harness-pop" role="dialog" aria-label="执行引擎"
-                     data-pane={harnessPane || undefined} onKeyDown={navigateHarness}
-                     inert={menu !== 'harness' || undefined}>
-                  <div className="hf-hp-scroll">
-                    <div className="hf-hp-track" data-pane={harnessPane !== null ? 'model' : 'list'}>
-                      {/* 一级：引擎列表；二级：该引擎的模型（横向滑轨切换） */}
-                      <div className="hf-hp-pane" inert={harnessPane !== null} data-active={harnessPane === null || undefined}>
-                        <div className="hf-hp-head">
-                          <b>执行引擎</b>
-                          <span>
-                            {probe.listState === 'loading' ? '正在探测…' : probe.stale ? '上次检测结果' : probe.listState !== 'ready' ? '暂时无法检测' : `${readyCount} 个已接入`}
-                          </span>
-                        </div>
-                        <div className="hf-hp-list" role="listbox" aria-label="引擎">
-                          {displayHarnesses.map((h) => {
-                            const desc = matchHarness(probe.harnesses, h.id)
-                            const targetId = desc?.id ?? h.id
-                            const state = harnessStateOf(targetId)
-                            const reason = describeHarnessReason(desc?.reasonCode, desc?.status, state.note)
-                            const selected = !h.placeholderNote && isSameHarnessId(targetId, harnessId)
-                            const statusSub = h.placeholderNote ? '暂未开放' : state.state === 'available'
-                              ? (desc?.stale ? '目录过期' : AVAILABILITY_LABEL.available) + (desc?.version ? ` · ${desc.version}` : '')
-                              : `${reason.badge ?? AVAILABILITY_LABEL[state.state]}${state.state === 'not_connected' ? '，仅展示' : ''}`
-                            return (
-                            <button key={targetId} type="button" className="hf-hp-item" role="option"
-                                    aria-selected={selected}
-                                    disabled={!!h.placeholderNote}
-                                    tabIndex={selected ? 0 : -1}
-                                    data-off={state.state !== 'available' || undefined}
-                                    title={state.note ?? undefined}
-                                    onClick={() => {
-                                      if (!selected) {
-                                        const target = modelsOfHarness(targetId)
-                                        const models = target.state === 'ready' && state.state === 'available' ? target.models : []
-                                        const nextModel = (models.find(m => m.default) ?? models[0])?.id ?? ''
-                                        setHarnessId(targetId)
-                                        if (nextModel) setModel(nextModel)
-                                      }
-                                      setModelSearch('')
-                                      setCollapsedModel(null)
-                                      setHarnessPane(targetId)
-                                    }}>
-                              <span className="hf-hp-logo" aria-hidden="true"
-                                    style={{ '--brand': h.color, maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` } as React.CSSProperties} />
-                              <span className="hf-hp-txt">
-                                <b>{h.name}</b>
-                                <small>{statusSub}</small>
-                              </span>
-                              {selected && <UiIcon icon={SemIcons.check} size="xs" className="hf-hp-ck" />}
-                              {!h.placeholderNote && <svg className="hf-hp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>}
-                            </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                      <div className="hf-hp-pane hf-hp-models" inert={harnessPane === null} data-active={harnessPane !== null || undefined}>
-                        <div className="hf-hp-head">
-                          <button type="button" className="hf-hp-back" onClick={() => { setHarnessPane(null); setModelSearch('') }}>
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>引擎
-                          </button>
-                          <b>{harness.name}</b>
-                          <button
-                            type="button"
-                            className="hf-hp-back"
-                            disabled={Boolean(probe.probingHarnesses?.[normalizeHarnessId(harnessId)]) || engineChecking}
-                            onClick={refreshActiveEngine}
-                            aria-label={`重新检测 ${harness.name}`}
-                          >
-                            重测
-                          </button>
-                        </div>
-                        {modelInvalid && (
-                          <div className="hf-hp-empty" role="alert">
-                            <span>已选模型 <b>{effectiveModel}</b> 不在当前目录中，请重新选择</span>
-                          </div>
-                        )}
-                        {catalog.models.length > 5 && (
-                          <div className="hf-hp-search">
-                            <UiIcon icon={SemIcons.search} size="xs" />
-                            <input
-                              type="search"
-                              value={modelSearch}
-                              onChange={(e) => setModelSearch(e.target.value)}
-                              placeholder="搜索模型或提供商"
-                              aria-label={`搜索 ${harness.name} 模型`}
-                            />
-                          </div>
-                        )}
-                        {catalog.models.length > 0 && catalog.state === 'failed' && !probe.stale && (
-                          <div className="hf-hp-empty">
-                            <span role="status">更新失败，显示上次的模型</span>
-                            <Button type="button" size="sm" variant="outline" disabled={engineChecking} onClick={refreshActiveEngine}>重试</Button>
-                          </div>
-                        )}
-                        {!catalog.models.length && (
-                          <div className="hf-hp-empty">
-                            <span role="status">{engineChecking ? '正在检测引擎…' : notReady ? (harnessState.note || AVAILABILITY_LABEL[harnessState.state])
-                              : readingModels ? '正在读取模型目录…' : catalog.state === 'failed' ? '暂时读不到模型目录'
-                              : catalog.source === 'none' ? '引擎没有提供可选模型' : '暂未获取到模型目录'}</span>
-                            <Button type="button" size="sm" variant="outline" disabled={engineChecking || readingModels} onClick={refreshActiveEngine}>
-                              <UiIcon icon={SemIcons.refresh} size="xs" />重新检测
-                            </Button>
-                          </div>
-                        )}
-                        <div className="hf-hp-list" role="listbox" aria-label="模型">
-                          {filteredModels.map((m) => {
-                            const selected = m.id === effectiveModel && !modelInvalid
-                            const openDrawer = expandedModel === m.id && selected
-                            return (
-                            <div key={m.id} className="hf-hp-modelwrap" data-open={openDrawer || undefined}>
-                              <button type="button" className="hf-hp-item hf-hp-model" role="option" data-model-id={m.id}
-                                      aria-selected={selected} aria-expanded={openDrawer}
-                                      disabled={notReady || catalog.state !== 'ready'}
-                                      title={selected ? undefined : showModelId(m) ? `${m.label} (${m.id})` : m.id}
-                                      tabIndex={selected || (m === filteredModels[0] && !filteredModels.some(row => row.id === effectiveModel)) ? 0 : -1}
-                                      onClick={() => {
-                                        setCollapsedModel(openDrawer ? m.id : null)
-                                        setModel(m.id)
-                                      }}>
-                                <span className="hf-hp-txt">
-                                  <b>{m.label || m.id}</b>
-                                  {showModelId(m) && <small>{m.id}</small>}
-                                </span>
-                                {selected && <UiIcon icon={SemIcons.check} size="sm" className="hf-hp-ck" />}
-                              </button>
-                              {/* 选中模型下方展开真实思考强度抽屉：不展示未接线的假强度或上下文偏好 */}
-                              {openDrawer && (
-                                <div className="hf-hp-drawer">
-                                  {resolved.isAcp && resolved.optionState === 'loading' ? (
-                                    <div className="hf-hp-row">
-                                      <span className="hf-hp-label">思考强度</span>
-                                      <span className="hf-hp-label">正在读取可用强度…</span>
-                                    </div>
-                                  ) : resolved.isAcp && resolved.optionState === 'failed' ? (
-                                    <div className="hf-hp-row">
-                                      <span className="hf-hp-label">{resolved.optionError || '读取强度失败'}</span>
-                                      <Button
-                                        type="button"
-                                        size="xs"
-                                        variant="outline"
-                                        onClick={() => void probe.ensureModelOptions(harnessId, m.id, { force: true })}
-                                      >
-                                        重试
-                                      </Button>
-                                    </div>
-                                  ) : (
-                                    <div className="hf-hp-row">
-                                      {efforts.length > 0 && <span className="hf-hp-label">思考强度</span>}
-                                      <HarnessEffort efforts={efforts} value={resolved.requestedEffort} onChange={setReasoningEffort} />
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                            )
-                          })}
-                          {catalog.models.length > 0 && filteredModels.length === 0 && (
-                            <div className="hf-hp-empty"><span>没有匹配的模型</span></div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-            <button className="hf-send" type="button"
-                    disabled={sendDisabled}
-                    data-ready={!sendDisabled || undefined}
-                    data-busy={busySending || undefined}
-                    title={starting ? '正在准备…' : queuedSend ? '正在检查引擎…' : invalidEffort ? '请重新选择思考强度或恢复默认强度' : modelInvalid ? (resolved.modelInvalidReason ?? '请重新选择模型') : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}` : '开始制作：发送需求'}
-                    onClick={() => void send()} aria-label={starting ? '正在准备' : queuedSend ? '正在检查引擎' : '开始制作'}>
-              {busySending ? (
-                <svg className="hf-send-spin" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="8" strokeOpacity=".25" />
-                  <path d="M12 4a8 8 0 0 1 8 8" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-              )}
-            </button>
+            <HomeEnginePicker
+              open={menu === 'harness'}
+              onOpenChange={open => {
+                if (open) setHarnessPane(null)
+                setMenu(open ? 'harness' : null)
+              }}
+              paneId={harnessPane}
+              onPaneChange={setHarnessPane}
+              probe={probe}
+              resolved={resolved}
+              onModelChange={setModel}
+              onEffortChange={setReasoningEffort}
+            />
+            <HintTooltip side="top" label={sendHint}
+                         kbd={sendDisabled ? undefined : sendKey === 'mod-enter' ? [isMac ? '⌘' : 'Ctrl', 'Enter'] : 'Enter'}>
+              <span className="hf-send-wrap">
+                <Button className="hf-send" type="button" variant="ghost" size="icon"
+                        disabled={sendDisabled} data-busy={busySending || undefined}
+                        aria-busy={busySending} aria-label={starting ? '正在准备' : queuedSend ? '正在检查引擎' : '开始制作'}
+                        onClick={() => void send()}>
+                  <UiIcon icon={SemIcons.arrowUp} strokeWidth={2.4} />
+                </Button>
+              </span>
+            </HintTooltip>
           </div>
         </div>
       </div>
@@ -639,7 +327,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
         <span role="status">正在检查引擎…检查完成后自动发送</span>
         <Button type="button" variant="ghost" size="sm" onClick={cancelQueuedSend} aria-label="取消自动发送" title="取消自动发送 (Esc)">取消</Button>
       </div>}
-      {starting && <p className="hf-entry-status" role="status">正在准备项目与会话…</p>}
+      {starting && <p className="hf-entry-status" role="status">正在打开工作台对话…</p>}
       {startError && !notReady && !probe.stale && (
         <p className="fm-hint hf-entry-error" data-tone="error" role="alert">
           <UiIcon icon={SemIcons[NOTICE_ICONS.error]} size="sm" />
@@ -649,7 +337,18 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
       {modelInvalid ? (
         <p className="fm-hint hf-entry-blocked" data-tone="warn" role="status">
           <UiIcon icon={SemIcons[NOTICE_ICONS.warn]} size="sm" />
-          <span>{resolved.modelInvalidReason ?? `已选模型 ${effectiveModel} 已失效`}{hasInput ? '，草稿已保留' : ''}</span>
+          <span>{resolved.modelInvalidReason ?? `已选模型 ${resolved.modelId} 已失效`}{hasInput ? '，草稿已保留' : ''}</span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => { setHarnessPane(harnessId); setMenu('harness') }}>
+            重新选择
+          </Button>
+        </p>
+      ) : invalidEffort ? (
+        <p className="fm-hint hf-entry-blocked" data-tone="warn" role="status">
+          <UiIcon icon={SemIcons[NOTICE_ICONS.warn]} size="sm" />
+          <span>当前模型无法使用强度「{resolved.requestedEffort}」{hasInput ? '，草稿已保留' : ''}</span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setReasoningEffort('')}>
+            恢复默认强度
+          </Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => { setHarnessPane(harnessId); setMenu('harness') }}>
             重新选择
           </Button>
@@ -659,13 +358,9 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
           <UiIcon icon={SemIcons[NOTICE_ICONS[engineTone]]} size="sm" />
           <span>{probe.access === 'demo' ? '当前仅供演示，无法发送真实任务' : probe.stale ? '检测失败，仍显示上次结果' : probe.timedOut ? '引擎检测超时' : harnessState.state === 'unknown'
             ? '暂时无法检测本机引擎' : harness.name + ' ' + AVAILABILITY_LABEL[harnessState.state]}{hasInput ? '，草稿已保留' : ''}</span>
-          {harness.placeholderNote ? (
-            <Button type="button" size="sm" variant="ghost" onClick={() => { setHarnessPane(null); setMenu('harness') }}>选择其他引擎</Button>
-          ) : (
-            <Button type="button" size="sm" variant="ghost" onClick={refreshEngines} aria-label="重新检测执行引擎">
-              <UiIcon icon={SemIcons.refresh} size="xs" />重新检测
-            </Button>
-          )}
+          <Button type="button" size="sm" variant="ghost" onClick={refreshEngines} aria-label="重新检测执行引擎">
+            <UiIcon icon={SemIcons.refresh} size="xs" />重新检测
+          </Button>
         </p>
       ) : !busySending && !startError && (
         <div className="hf-sample-hint" data-empty={!hasInput || undefined}>

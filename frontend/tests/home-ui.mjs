@@ -22,6 +22,8 @@ try {
   const errors = []
   let offline = true
   let emptyCatalog = true
+  let failOther = false
+  const optionReads = []
   let releaseCatalog
   const pendingCatalog = new Promise(resolve => { releaseCatalog = resolve })
   page.on('pageerror', error => errors.push(error.message))
@@ -31,7 +33,19 @@ try {
     if (url.pathname.startsWith('/api/')) {
       if (url.pathname.endsWith('/harnesses')) {
         if (offline) return route.abort()
-        return route.fulfill({ json: { items: [{ id: 'deepseek', name: 'DeepSeek', kind: 'sdk', status: 'available' }] } })
+        return route.fulfill({ json: { items: [
+          { id: 'deepseek', name: 'DeepSeek', kind: 'sdk', status: 'available' },
+          { id: 'opencode', name: 'OpenCode', kind: 'acp', status: 'available' },
+          { id: 'claude', name: 'Claude Code', kind: 'headless', status: 'misconfigured', reasonCode: 'login_required' },
+        ] } })
+      }
+      if (url.pathname.endsWith('/opencode/models')) {
+        if (failOther) return route.abort()
+        return route.fulfill({ json: { items: [{ id: 'model-17', label: '同 ID 的另一个模型' }] } })
+      }
+      if (url.pathname.endsWith('/opencode/options')) {
+        optionReads.push(route.request().postDataJSON().model)
+        return route.fulfill({ json: { items: [{ id: 'model-17', reasoningEfforts: ['medium', 'high'] }] } })
       }
       if (url.pathname.endsWith('/models')) {
         if (emptyCatalog) return route.fulfill({ json: { items: [] } })
@@ -118,12 +132,14 @@ try {
     const key = value => page.keyboard.press(value)
     await page.locator('.hf-harness').press('ArrowDown')
     assert.ok(await selected.evaluate(el => el === document.activeElement))
+    const side = await page.locator('.hf-harness-pop').getAttribute('data-side')
     await key('ArrowDown')
     assert.ok(await selected.evaluate(el => el !== document.activeElement), '仅浏览不应更改选择')
     await key('Home')
     await key('ArrowRight')
     await page.locator('.hf-hp-pane[data-active] .hf-hp-model').first().waitFor()
     assert.ok(await selected.evaluate(el => el === document.activeElement))
+    assert.equal(await page.locator('.hf-harness-pop').getAttribute('data-side'), side)
     if (theme === 'light') {
       await key('End')
       await key('Enter')
@@ -152,6 +168,59 @@ try {
     assert.ok(await page.locator('.hf-harness').evaluate(el => el === document.activeElement))
     assert.equal(await page.locator('.hf-harness-model').textContent(), '模型 17')
   }
+
+  // 进入其他引擎只浏览，不写全局选择。即使模型 ID 相同也不能错标选中或加载强度。
+  const readSelection = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
+  const original = await readSelection()
+  const picker = page.locator('.hf-harness')
+  const engines = page.getByRole('listbox', { name: '引擎' })
+  const back = page.getByRole('button', { name: '返回引擎列表' })
+  await picker.click()
+  await engines.getByText('Claude Code').click()
+  await page.locator('.hf-hp-empty').getByText(/登录/).waitFor()
+  assert.deepEqual(await readSelection(), original)
+  await back.click()
+  await engines.getByText('OpenCode').click()
+  assert.equal(await page.locator('.hf-hp-model[aria-selected="true"]').count(), 0)
+  assert.equal(await page.locator('.hf-hp-seg').count(), 0)
+  assert.deepEqual(await readSelection(), original)
+  assert.deepEqual(optionReads, [])
+  failOther = true
+  await page.getByRole('button', { name: '重新检测 OpenCode' }).click()
+  await page.getByText(/仅供查看/).waitFor()
+  assert.ok(await page.locator('.hf-hp-model').isDisabled())
+  await capture('last-catalog')
+  failOther = false
+  await page.getByRole('button', { name: '重新检测 OpenCode' }).click()
+  await page.locator('.hf-hp-model:not(:disabled)').waitFor()
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await readSelection(), original)
+
+  await picker.click()
+  await engines.getByText('DeepSeek Harness').click()
+  const search = page.getByRole('textbox', { name: /搜索 DeepSeek/ })
+  const searchTop = (await search.boundingBox()).y
+  await search.fill('no-such-id')
+  await page.getByText('没有匹配的模型').waitFor()
+  assert.ok(Math.abs((await search.boundingBox()).y - searchTop) < 1, '筛选后搜索框应保持原位')
+  await search.press('ArrowLeft')
+  assert.equal(await search.evaluate(input => input.selectionStart), 9)
+  await page.getByRole('button', { name: '清除搜索' }).click()
+  assert.ok(await search.evaluate(input => input === document.activeElement))
+  await search.fill('MODEL-12')
+  await search.press('ArrowDown')
+  assert.equal(await page.locator('.hf-hp-model:focus b').textContent(), '模型 12')
+  assert.deepEqual(await readSelection(), original)
+  await page.keyboard.press('ArrowLeft')
+  await engines.getByText('OpenCode').click()
+  await page.locator('.hf-hp-model').click()
+  await page.getByRole('radio', { name: '中', exact: true }).waitFor()
+  assert.deepEqual(optionReads, ['model-17'])
+  assert.deepEqual(await readSelection(), { harness: 'opencode', model: 'model-17' })
+  await page.getByRole('radio', { name: '高', exact: true }).click()
+  await draft.click({ position: { x: 10, y: 10 } })
+  assert.equal(await picker.getAttribute('aria-expanded'), 'false')
+  assert.deepEqual(await readSelection(), { harness: 'opencode', model: 'model-17', reasoningEffort: 'high' })
 
   assert.equal(await page.locator('.hf-reel-controls').count(), 0, '右侧文案区恢复原版，不再展示底部样片切换条')
 

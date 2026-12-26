@@ -37,7 +37,7 @@
   color: var(--hf-accent);
   font: 500 17px var(--hf-sans);
 }
-.hf-entry-status { margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: var(--hf-tx2); text-align: center; }
+.hf-entry-status { min-height: 22px; margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: var(--hf-tx2); text-align: center; }
 .hf-entry-error, .hf-entry-blocked {
   position: relative;
   display: flex;
@@ -122,6 +122,11 @@ html[data-theme="tactile"] .hf-brandstart { color: #7A5B00; }
   .hf-l2 { padding-left: min(14cqi, 40px); }
   .hf-brandline { gap: 9px; }
   .hf-brandname { font-size: 20px; }
+}
+@media (max-width: 355px) {
+  .hf-brandline { gap: 6px; }
+  .hf-brandname { font-size: 18px; }
+  .hf-brandline img { width: 26px; height: 26px; }
 }
 html[data-motion='reduce'] .hf-ph > span,
 .hf-page[data-static] .hf-ph > span { animation: none; opacity: 1; filter: none; transform: none; }

@@ -51,6 +51,7 @@ export function useHomeMorphMenu(
   triggerRef: React.RefObject<HTMLElement | null>,
   menuRef: React.RefObject<HTMLElement | null>,
   align: 'left' | 'right' = 'left',
+  placement: 'auto' | 'more-space' = 'auto',
 ): HomeMorphMenuState {
   const [prevOpen, setPrevOpen] = useState(open)
   const [closing, setClosing] = useState(false)
@@ -74,14 +75,14 @@ export function useHomeMorphMenu(
     const trigger = triggerRef.current
     if (!trigger) return
     const viewport = trigger.closest('.hf-page')
-    const track = menuEl.querySelector('.hf-hp-track')
     const position = () => {
       const bounds = viewport?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight }
-      const natural = track ? track.clientHeight + 20 : menuEl.scrollHeight + 4
+      // 多级菜单共用空间较大的一侧，避免切换目录或筛选时来回翻转。
+      const natural = placement === 'more-space' ? Infinity : menuEl.scrollHeight + 4
       const { side, available } = homeMenuPlacement(trigger.getBoundingClientRect(), bounds, natural)
       menuEl.dataset.side = side
       // 目录首屏停在完整行的边界，选中模型展开后按实际高度重新计算。
-      const rows = track?.querySelectorAll<HTMLElement>('.hf-hp-pane[data-active] .hf-hp-list > *')
+      const rows = menuEl.querySelectorAll<HTMLElement>('.hf-hp-pane[data-active] .hf-hp-list > *')
       let height = available
       if (rows?.length) {
         const limit = Math.min(420, available - 20)
@@ -99,7 +100,7 @@ export function useHomeMorphMenu(
     position()
     // 二级模型目录和异步工作目录的高度与一级列表不同。
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position)
-    ro?.observe(track ?? menuEl)
+    ro?.observe(menuEl)
     ro?.observe(trigger)
     if (viewport) ro?.observe(viewport)
     viewport?.addEventListener('scroll', position, { passive: true })
@@ -148,7 +149,7 @@ export function useHomeMorphMenu(
       openAnim.cancel()
       menuEl.style.transformOrigin = ''
     }
-  }, [open, align, triggerRef, menuRef])
+  }, [open, align, placement, triggerRef, menuRef])
 
   useEffect(() => {
     if (!closing || open) return

@@ -27,6 +27,10 @@
 - **应用外壳**　App 按视图加载 Workbench 和 ProjectsHome。导航消息和场景文件校验分别在 app/navigationMessage、features/scene-editor/model/sceneFile。图标入口仍是 shared/icons/UiIcon，渲染器与映射分开。shared/hooks/useReducedMotion 同时订阅系统和应用设置。
 - **构建与实时预览**　live-preview/harness/entry 挂载 LivePreview。chat/services/codeHighlighter 缓存已加载的语法。build/packAudioWorker 仅压缩媒体库的内联 Worker，仍由上游创建 Blob。依赖升级后运行 tests/production-modules.mjs。
 - **对话与模型状态**　harness/hooks/useHarnesses 维护各引擎目录、单项重测和 ACP 模型选项。harness/model/selection 解析当前选择，harness/components/HarnessModelPicker 提供共享选择器。harness/components/HarnessEffort 统一首页、设置和工作台的档位、键盘操作与失效恢复。chat/services/creationTurnsStore 按项目与请求合并取消操作，chat/model/speechSummary 只将上传解析结果转为简短提示。
+
+- **对话与模型状态**　harness/hooks/useHarnesses 维护各引擎目录、单项重测和 ACP 模型选项。harness/model/selection 解析当前选择，harness/components/HarnessModelPicker 提供共享选择器。chat/services/creationTurnsStore 按项目与请求合并取消操作，chat/model/speechSummary 只将上传解析结果转为简短提示。
+- **首页发送**　`app/App` 并行准备工作台分包与创作会话，`app/HomeSendTransition` 仅显示短暂的草稿预览，根据 `workbench/components/RightPanel` 的会话标识定位消息或输入区。附件上传、草稿和自动发送仍由 `RightPanel` 管理，不等待动画结束。
+- **首页模型选择**　`home/components/HomeComposer` 协调输入栏菜单和当前浏览的引擎，`home/components/HomeEnginePicker` 负责两级目录、搜索、键盘与强度选项，复用 `home/hooks/useHomeMorphMenu` 定位。仅在选用模型或调整强度时由 `home/Home` 写入全局选择。
 - **创作与工作流**　project/model/projectList 提供项目列表和活动展示数据。workflow/components/tabNavigation 处理页签组焦点，WorkflowEditor 仅在进入画布时加载。useSourceSkillWorkflow 按项目和工作流身份校验异步回执。
 - **工作台 Bot 入口**　features/bots/components/ProjectBotMenu 只读取当前项目的本机任务与采用快照，任务行通过 model/workbench 的精确项目、Bot、会话和运行校验返回 Bot 对话、并肩镜头或执行流。采用稿通过 adoptedReference 取出全文或标准分镜口播，手动追加到当前工作台会话草稿；已包含相同引用时不重复添加。model/botDrafts 的确认草稿只存在当前窗口内存，页面切换保留，刷新不持久化。
 - **工作台与引用**　workbench/model 中 homeTransfer、monitorStatus、timelineControls 分别负责首页交接、监看状态和时间线控制。hooks/stage/useStageTimeRange 处理选段，ResourcePicker 独立加载每页 40 项。

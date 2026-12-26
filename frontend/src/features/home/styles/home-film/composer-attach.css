@@ -1,27 +1,4 @@
-/* ── 输入框交互：富媒体附件卡片 / 加号菜单 / 引擎异常标识 ─────── */
-.hf-btnwrap { position: relative; display: flex; }
-.hf-menu .hf-mt { display: flex; flex-direction: column; gap: 2px; }
-.hf-menu .hf-mt b { font-weight: 600; }
-.hf-menu .hf-mt small { color: var(--hf-tx3); font-size: 11px; }
-
-/* 类型由图形和文字区分，沿用主题墨色。 */
-.hf-mi-badge {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--hf-tx) 6%, transparent);
-  color: var(--hf-tx2);
-}
-.hf-menu .hf-mi {
-  box-sizing: content-box;
-  width: 15px; height: 15px; padding: 0; flex: 0 0 15px;
-  fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
-}
-.hf-mi-badge + span { flex: 1; min-width: 0; font-weight: 500; }
-
+/* 首页附件与用途 */
 /* 富媒体双行附件卡片 */
 .hf-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: 8px; padding: 14px 16px 0; }
 .hf-chip-summary { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; font: 500 11.5px var(--hf-sans); font-variant-numeric: tabular-nums; color: var(--hf-tx2); }
@@ -82,7 +59,6 @@
   white-space: nowrap; box-shadow: 0 12px 28px rgba(0, 0, 0, .2); z-index: 60;
 }
 html[data-theme="tactile"] .hf-chip { border: 1.5px solid var(--hf-line2); background: var(--hf-raised); box-shadow: 1.5px 1.5px 0 var(--hf-line2); }
-html[data-theme="tactile"] .hf-mi-badge[data-kind],
 html[data-theme="tactile"] .hf-chip-media[data-kind] {
   background: color-mix(in srgb, var(--hf-tx) 8%, transparent);
   color: var(--hf-tx);

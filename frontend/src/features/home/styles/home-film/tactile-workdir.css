@@ -10,52 +10,49 @@ html[data-theme="tactile"] .hf-composer:focus-within {
   box-shadow: var(--hf-shadow-focus);
 }
 
-/* 触感主题保留轻量幽灵默认，悬停/展开/已选呈现硬边键帽压感 */
-html[data-theme="tactile"] .hf-ibtn:hover,
-html[data-theme="tactile"] .hf-ibtn[data-open] {
+html[data-theme="tactile"] .hf-toolbar {
+  --tool-ink: var(--acc-fg, var(--acc));
+  --tool-tint: var(--hf-acc-tint);
+}
+html[data-theme="tactile"] .hf-toolbar :is(.hf-ibtn, .hf-workdir-chip, .fm-skill-picker.fm-menubtn) {
   border: 1.5px solid var(--hf-line2);
   background: var(--hf-raised);
   color: var(--hf-tx);
   box-shadow: 0 2px 0 var(--hf-line2);
 }
-html[data-theme="tactile"] .hf-ibtn:active {
-  transform: translateY(1px);
-  box-shadow: 0 1px 0 var(--hf-line2);
+html[data-theme="tactile"] .hf-toolbar :is(.hf-ibtn, .hf-workdir-chip, .fm-skill-picker.fm-menubtn):is([data-on], [aria-expanded=true], :hover) {
+  background: var(--tool-tint); color: var(--tool-ink);
 }
-html[data-theme="tactile"] .hf-modechip:hover:not(:disabled),
-html[data-theme="tactile"] .hf-modewrap[data-open] .hf-modechip,
-html[data-theme="tactile"] .hf-modechip.hf-workdir-chip:not([data-unset]),
-html[data-theme="tactile"] .hf-composer .hf-toolbar .fm-skill-picker.fm-menubtn:hover:not(:disabled),
-html[data-theme="tactile"] .hf-composer .hf-toolbar .fm-skill-picker.fm-menubtn[data-state='open'] {
+html[data-theme="tactile"] .hf-toolbar :is(.hf-ibtn, .hf-workdir-chip, .fm-skill-picker.fm-menubtn, .hf-send):active {
+  transform: translateY(2px); box-shadow: none;
+}
+html[data-theme="tactile"] .hf-harness {
   border: 1.5px solid var(--hf-line2);
   background: var(--hf-raised);
   color: var(--hf-tx);
   box-shadow: 0 2px 0 var(--hf-line2);
 }
-html[data-theme="tactile"] .hf-composer .hf-toolbar .fm-skill-picker.fm-menubtn[data-on] {
-  border: 1.5px solid var(--hf-line2);
-  background: rgba(247, 201, 72, .42);
-  color: #5c4300;
-  box-shadow: 0 2px 0 var(--hf-line2);
+html[data-theme="tactile"] .hf-harnesswrap { --picker-tint: var(--hf-acc-tint); --picker-ink: var(--acc-fg, var(--acc)); }
+html[data-theme="tactile"] .hf-harness[aria-expanded="true"] { background: var(--picker-tint); }
+html[data-theme="tactile"] .hf-harness:active { transform: translateY(2px); box-shadow: none; }
+html[data-theme="tactile"] .hf-harness-pop {
+  border: 2px solid var(--hf-line2);
+  background: var(--hf-panel-solid);
+  backdrop-filter: none;
+  box-shadow: 5px 5px 0 rgba(34, 35, 31, .85);
 }
-html[data-theme="tactile"] .hf-composer .hf-toolbar .fm-skill-picker.fm-menubtn[data-on] .fm-menubtn-value { color: #5c4300; }
-
-html[data-theme="tactile"] .hf-harness { border-color: var(--hf-line2); background: var(--hf-raised); }
-html[data-theme="tactile"] .hf-harness[data-off] { --fm-signal: var(--acc-fg, var(--acc)); }
-html[data-theme="tactile"] .hf-harness[data-off]:is(:hover, [aria-expanded="true"]) { background: var(--soft); }
-html[data-theme="tactile"] .hf-harness-seg:not([data-off], [data-checking]) i { background: var(--acc-fg, var(--acc)); }
-html[data-theme="tactile"] .hf-send:not(:disabled) { border: 1.5px solid var(--hf-line2); }
+html[data-theme="tactile"] .hf-hp-seg { border: 1.5px solid var(--hf-line2); }
+html[data-theme="tactile"] .hf-send { --hf-accent: var(--hf-send-bg); }
+html[data-theme="tactile"] .hf-send:not(:disabled) { border: 1.5px solid var(--hf-line2); box-shadow: 0 2px 0 #000; }
 html[data-theme="tactile"] .hf-send:disabled:not([data-busy]) {
   border: 1.5px solid rgba(34, 35, 31, .28);
   background: rgba(34, 35, 31, .08);
   color: rgba(34, 35, 31, .42);
   box-shadow: none;
 }
-html[data-theme="tactile"] .hf-menu {
-  border: 2px solid var(--hf-line2);
-  background: var(--hf-panel-solid);
-  backdrop-filter: none;
-  box-shadow: 5px 5px 0 rgba(34, 35, 31, .85);
+html[data-theme="tactile"] .hf-action-menu {
+  border: 2px solid var(--fg);
+  box-shadow: 4px 4px 0 var(--fg);
 }
 html[data-theme="tactile"] .hf-starter {
   border: 1.5px solid rgba(34, 35, 31, .35);
@@ -80,53 +77,6 @@ html[data-theme="tactile"] .hf-starter[data-preview] {
 /* 触感主题：印章圆环与文字统一为 v0.2.0 深金墨色，不再出现蓝圈 */
 html[data-theme="tactile"] .hf-seal { color: #7A5B00; }
 html[data-theme="tactile"] .hf-seal circle { stroke: currentColor; }
-
-.hf-wd-list button.is-sel > i { opacity: 1; }
-
-/* 工作目录胶囊：与「+」「技能」统一幽灵默认，仅选中非默认目录时给柔和底色 */
-.hf-workdir-chip { max-width: 150px; }
-.hf-workdir-chip .hf-folder { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
-.hf-workdir-chip > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hf-modechip.hf-workdir-chip:not([data-unset]) {
-  background: color-mix(in srgb, var(--hf-tx) 6.5%, transparent);
-  color: var(--hf-tx);
-  font-weight: 550;
-}
-
-/* 工作目录菜单：列表区最长 4 项，超出滚动；底部固定「添加工作目录…」 */
-.hf-workdir-menu { width: 222px; padding-bottom: 6px; }
-.hf-wd-list {
-  max-height: 152px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-.hf-wd-list button {
-  gap: 9px;
-  min-height: 36px;
-  padding: 7px 10px;
-}
-.hf-wd-list button > span:first-of-type {
-  flex: 1; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.hf-wd-folder {
-  width: 15px; height: 15px; flex: 0 0 15px;
-  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
-  color: var(--hf-tx2, var(--hf-tx));
-}
-.hf-wd-sep { height: 1px; margin: 5px 6px; background: var(--hf-line2); opacity: .65; }
-.hf-wd-add {
-  gap: 9px;
-  min-height: 36px;
-  padding: 7px 10px;
-  color: var(--hf-tx2, var(--hf-tx));
-}
-.hf-wd-add:hover { background: var(--hf-panel2); }
-.hf-wd-plus {
-  width: 14px; height: 14px; flex: 0 0 14px;
-  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
-}
 
 /* 雾现：空输入时提示短语与 textarea 排版完全对齐 */
 .hf-ta { position: relative; }

@@ -2,8 +2,8 @@ import { errorMessage } from '@/shared/lib/errorMessage'
 import { useHarnessSelection, setHarnessSelection, readHarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
-import { mergeHarnessesForDisplay } from '@/features/harness/model/harnesses'
-import { availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
+import { isSameHarnessId } from '@/features/harness/model/harnesses'
+import { modelsOf } from '@/features/harness/hooks/useHarnesses'
 import { prepareEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { shortenDir } from '@/features/home/model/homeFormat'
 import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model/attachmentKind'
@@ -202,7 +202,7 @@ export function resolveEffectiveReasoningEffort(
 }
 
 export function Home(props: {
-  onStart?: (payload: StartPayload) => Promise<void>
+  onStart?: (payload: StartPayload) => Promise<void | false>
   /** 真实项目列表 —— 工作目录下拉的目录来自它，路径与项目一一对应 */
   projects?: { id: string; name: string; path: string }[]
 }) {
@@ -271,33 +271,29 @@ export function Home(props: {
   }, [])
   const engineSelection = useHarnessSelection()
   const harnessId = engineSelection.harness
-  const setHarnessId = (harness: string) => setHarnessSelection({ harness, model: undefined, reasoningEffort: undefined })
   const model = engineSelection.model ?? ''
-  /* 引擎弹窗两级导航：null=一级引擎列表，'<harnessId>'=二级模型列表 */
-  const [harnessPane, setHarnessPane] = useState<string | null>(null)
   /** 统一引擎解析 + ACP 懒加载模型强度。 */
   const { probe, resolved } = useResolvedEngineSelection(engineSelection)
-  const harnessStateOf = (id: string) => availabilityOf(probe, id)
-  const modelsOfHarness = (id: string) => modelsOf(probe, id)
 
-  const setModel = (nextModel: string) => {
+  // 浏览目录不写入全局选择。跨引擎选用模型时一次性切换，并清除旧引擎的强度。
+  const setModel = (targetId: string, nextModel: string) => {
     const current = readHarnessSelection()
+    if (!isSameHarnessId(current.harness, targetId)) {
+      setHarnessSelection({ harness: targetId, model: nextModel, reasoningEffort: undefined })
+      return
+    }
     const nextEffort = resolveEffectiveReasoningEffort(
       current.reasoningEffort,
-      modelsOfHarness(current.harness).models,
+      modelsOf(probe, targetId).models,
       nextModel,
     )
     setHarnessSelection({ model: nextModel, reasoningEffort: nextEffort })
-    void probe.ensureModelOptions(current.harness, nextModel)
   }
 
   const setReasoningEffort = (effort: string) => {
     setHarnessSelection({ ...resolved.submission, reasoningEffort: effort || undefined })
   }
 
-  const displayHarnesses = useMemo(() => mergeHarnessesForDisplay(probe.harnesses), [probe.harnesses])
-  const effectiveModel = resolved.modelId ?? ''
-  const readyCount = displayHarnesses.filter((h) => harnessStateOf(h.id).state === 'available').length
   const [phraseIndex, setPhraseIndex] = useState(0)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const moduleRef = useRef<HTMLDivElement>(null)
@@ -381,14 +377,15 @@ export function Home(props: {
 
   // 点击当前菜单及其触发器以外的区域即关闭，Esc 归焦到原按钮。
   useEffect(() => {
-    if (!menu) return
-    const trigger = menu === 'harness' ? '.hf-harness' : menu === 'add' ? '.hf-ibtn' : '.hf-workdir-chip'
+    // 附件、项目和技能由共享下拉菜单管理焦点及关闭行为。
+    if (menu !== 'harness') return
+    const trigger = '.hf-harness'
     const dismissOutside = (event: Event) => {
       const wrapper = moduleRef.current?.querySelector(trigger)?.parentElement
       if (event.target instanceof Node && !wrapper?.contains(event.target)) setMenu(null)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
       moduleRef.current?.querySelector<HTMLButtonElement>(trigger)?.focus({ preventScroll: true })
       setMenu(null)
     }
@@ -490,24 +487,27 @@ export function Home(props: {
       startingRef.current = true
       setStarting(true)
       setStartError('')
-      try { await props.onStart({
-        intent: 'create',
-        draft,
-        attachments: attachments.map(({ file, kind, purpose }) => ({ file, kind, ...(purpose ? { purpose } : {}) })),
-        workdir: currentWorkdir,
-        harness: {
-          id: selected.harnessId,
-          name: selected.brand.name,
-          model: selected.requestModel ?? '',
-          ...(selected.effectiveEffort ? { reasoningEffort: selected.effectiveEffort } : {}),
-        },
-      })
-      /* 已交给对话页（失败时由对话页保留草稿与附件）：首页这份到此清空并释放本地预览 URL */
-      clearHomeDraft()
-      for (const att of attachments) {
-        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
-      }
-      setAttachments([]) } catch (error) {
+      try {
+        const accepted = await props.onStart({
+          intent: 'create',
+          draft,
+          attachments: attachments.map(({ file, kind, purpose }) => ({ file, kind, ...(purpose ? { purpose } : {}) })),
+          workdir: currentWorkdir,
+          harness: {
+            id: selected.harnessId,
+            name: selected.brand.name,
+            model: selected.requestModel ?? '',
+            ...(selected.effectiveEffort ? { reasoningEffort: selected.effectiveEffort } : {}),
+          },
+        })
+        if (accepted === false) return
+        /* 已交给对话页（失败时由对话页保留草稿与附件）：首页这份到此清空并释放本地预览 URL */
+        clearHomeDraft()
+        for (const att of attachments) {
+          if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
+        }
+        setAttachments([])
+      } catch (error) {
         setStartError(errorMessage(error, '准备失败，请重试。输入内容仍保留。'))
       } finally { startingRef.current = false; setStarting(false) }
       return
@@ -518,7 +518,6 @@ export function Home(props: {
   const harness = resolved.brand
   const harnessState = resolved.availability
   /* 探测中不算「未接入」：按钮可点，点了先排队（见 homeSendGate） */
-  const engineChecking = harnessState.state === 'checking'
   const notReady = homeSendGate(harnessState.state) === 'blocked'
   const phrase = MIST_PHRASES[phraseIndex]
   const phraseChunks = phrase.match(/.{1,3}/gu) ?? [phrase]
@@ -558,27 +557,17 @@ export function Home(props: {
               attachments={attachments}
               currentWorkdir={currentWorkdir}
               dirInputRef={dirInputRef}
-              displayHarnesses={displayHarnesses}
               draft={draft}
               dragging={dragging}
-              effectiveModel={effectiveModel}
               fileRef={fileRef}
-              harness={harness}
-              harnessId={resolved.harnessId}
-              harnessPane={harnessPane}
-              harnessState={harnessState}
-              harnessStateOf={harnessStateOf}
               imageRef={imageRef}
               menu={menu}
-              modelsOfHarness={modelsOfHarness}
               notReady={notReady}
-              engineChecking={engineChecking}
               queuedSend={queuedSend}
               cancelQueuedSend={cancelQueuedSend}
               phrase={phrase}
               phraseChunks={phraseChunks}
               probe={probe}
-              readyCount={readyCount}
               removeAttachment={removeAttachment}
               resolved={resolved}
               setAttachmentPurpose={setAttachmentPurpose}
@@ -586,8 +575,6 @@ export function Home(props: {
               send={send}
               setDraft={setDraft}
               setDragging={setDragging}
-              setHarnessId={setHarnessId}
-              setHarnessPane={setHarnessPane}
               setMenu={setMenu}
               setModel={setModel}
               setReasoningEffort={setReasoningEffort}
@@ -596,7 +583,6 @@ export function Home(props: {
               starting={starting}
               taRef={taRef}
               videoRef={videoRef}
-              workdirPath={workdirPath}
               workdirs={workdirs}
             />
           </div>
