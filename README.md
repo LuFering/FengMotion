@@ -1,64 +1,118 @@
-<div align="center">
-
-<img src="frontend/public/assets/brand/fengmotion-mark.png" alt="" width="84" />
-
-# FengMotion
-
-**用一句话做出第一版，选中画面继续改。**
-
-FengMotion 是本地运行的 AI 视频创作桌面应用。AI 把你的描述写成可编辑的 Remotion 工程，你可以预览、修改，再渲染出新版本。
-
-[下载安装](#下载安装) · [做一条短片](#做一条短片) · [本地开发](#本地开发) · [项目主页](https://lufering.github.io/FengMotion/) · [反馈问题](https://github.com/LuFering/FengMotion/issues)
-
-</div>
-
 <p align="center">
-  <img src="docs/assets/screenshots/workbench-coffee.png" alt="咖啡科普短片的工作台，预览中显示柱状图，时间线上选中了第 3 至 11 秒的片段" width="1100" />
-  <br />
-  <sub>30 秒咖啡科普短片 · 选中第 3 至 11 秒，点击「引用给 AI」，把修改意见和片段一起发出。</sub>
+  <img src="docs/assets/showcase/header.webp" width="100%" alt="FengMotion" />
 </p>
 
-## 下载安装
+<p align="center">
+  <strong>从一句话，到一条片子。</strong><br />
+  本地 AI 视频工作台，出片后还能接着改。
+</p>
 
-[**v0.1.3 发布页**](https://github.com/LuFering/FengMotion/releases/tag/v0.1.3) 提供以下桌面包。其他版本见 [全部发布记录](https://github.com/LuFering/FengMotion/releases)。
+<p align="center">
+  <a href="#下载"><img src="docs/assets/showcase/download.svg" width="186" alt="下载桌面版 v0.1.3" /></a>
+</p>
 
-| 系统 | 下载 |
+<p align="center">
+  <a href="#样片">看样片</a> · <a href="#快速开始">快速开始</a> · <a href="#界面画廊">界面画廊</a> · <a href="#本地开发">本地开发</a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/showcase/sail.png" alt="深色工作台中，一艘白帆船驶过海面。下方是日出、帆船和灯塔的时间线，右侧是创作对话。" width="100%" />
+  <br />
+  <sub>工作台开发版 · 海岸短片第 3 秒，白帆入画。</sub>
+</p>
+
+## 样片
+
+<p align="center">
+  <img src="docs/assets/showcase/abyss.gif" width="49%" alt="深海信号。橙色潜航器穿过水母群，一头鲸从深海中游来。" />
+  <img src="docs/assets/showcase/eclipse.gif" width="49%" alt="日冕观测。月球掠过太阳，日冕在全食时显现。" />
+  <br />
+  <sub>深海信号 · Abyss　 /　 日冕观测 · Eclipse</sub>
+</p>
+
+两支 9 秒短片均由 FengMotion 测试工程渲染，原片为 720p、30 fps。《深海信号》的初稿经人工调整后出片，《日冕观测》直接用了 AI 写出的工程。[查看素材来源与导出记录](docs/assets/showcase/README.md)
+
+## 快速开始
+
+[下载桌面版](#下载)，准备 Node.js 和 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/DeepSeek-Harness)，并[配置模型](#模型配置)。新建项目后，可以从这条需求开始。
+
+> 做个九秒短片，三个镜头依次拍日出、帆船、灯塔，配海浪声。
+
+**先看节奏，再改细节。** 在时间线上选中帆船出现的片段，点「引用给 AI」，再补一句“让船在画面中央多停一秒，结尾仍然留给灯塔”。如果只想改画面的一角，可以直接框选区域。
+
+<p align="center">
+  <img src="docs/assets/screenshots/workbench-coffee.png" width="49%" alt="咖啡短片中选中第 3 至 11 秒，准备引用给 AI" />
+  <img src="docs/assets/showcase/aurora.webp" width="49%" alt="极光列车工作台中，用户要求只调亮车头灯，对话栏保留了修改记录" />
+  <br />
+  <sub>咖啡短片选段　/　极光列车改稿（开发版）</sub>
+</p>
+
+**改标题时，切到「实时」。** 点选当前工程里的标题，能定位到可写源码时，就能直接调整文字、字号或颜色。遇到只读属性，可以把修改要求交给 AI。
+
+**满意后点「出片」。** 实时修改先保存到工作稿，渲染成功后才新增成片版本。切回「成片」看导出效果，也可以从版本菜单回看上一版。
+
+## 下载
+
+[v0.1.3 发布页](https://github.com/LuFering/FengMotion/releases/tag/v0.1.3) · [其他版本](https://github.com/LuFering/FengMotion/releases) · [更新记录](CHANGELOG.md)
+
+| 系统与架构 | 桌面包 |
 | --- | --- |
-| Windows · x64 | [安装程序](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-win-x64-setup.exe) · [便携版](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-win-x64-portable.exe) |
-| macOS · Apple 芯片 | [DMG](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.dmg) · [ZIP](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.zip) |
-| Linux · x86_64 | [AppImage](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-x86_64.AppImage) |
+| Windows x64 | [安装版](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-win-x64-setup.exe) · [便携版](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-win-x64-portable.exe) |
+| macOS ARM64 | [DMG](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.dmg) · [ZIP](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.zip) |
+| Linux x86_64 | [AppImage](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-x86_64.AppImage) |
 
-在 Linux 上，进入下载目录后执行以下命令。
+<details>
+<summary>Linux 上如何启动 AppImage？</summary>
+
+在下载目录执行以下命令。
 
 ```bash
 chmod +x FengMotion-0.1.3-x86_64.AppImage
 ./FengMotion-0.1.3-x86_64.AppImage
 ```
 
-### 首次创作前的准备
+</details>
 
-- **预览与渲染**需要 Node.js。桌面包自带 Java 运行时和后端，首次渲染可能需要联网下载 Chromium。
-- **AI 对话与创作**需要安装 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/DeepSeek-Harness)，配置可用的模型服务。请确认应用能找到 `dsh`，并核对 [后端配置](backend/src/main/resources/application.yml) 中的 `fengmotion.harness`。用 `FENGMOTION_DSH_PATCH` 指定本机配置文件，通过 `FENGMOTION_HARNESS_PROVIDER` 和 `FENGMOTION_HARNESS_MODEL` 指定匹配的服务商和模型。
+### 模型配置
 
-工程、素材和成片保存在本机。使用远程模型时，创作请求及相关上下文会发送到所配置的服务。请先确认素材可以分享。
+桌面包包含后端和 Java 运行时。预览与渲染需要 Node.js，首次渲染可能联网下载 Chromium。
 
-## 做一条短片
+v0.1.3 通过 DSH 调用模型。先确认应用能找到 `dsh`，再按[后端配置](backend/src/main/resources/application.yml)设置以下环境变量，重启应用后生效。
 
-新建项目，试着输入这段需求。你也可以带上自己的图片、视频或参考片段。
+- `FENGMOTION_DSH_PATCH` 指向本机的 DSH 配置文件。
+- `FENGMOTION_HARNESS_PROVIDER` 和 `FENGMOTION_HARNESS_MODEL` 分别指定配置中的服务商和模型。
 
-> 做一条 30 秒的横屏短片，介绍手冲咖啡。开头用特写展示咖啡豆，中段用动画演示注水，结尾用一张卡片总结步骤。用米白底和深棕色大字。
+## 界面画廊
 
-拿到第一版后，按修改目标选择操作。
+以下是**开发分支**的实际运行截图，使用测试项目和配置。v0.1.3 安装包不包含这些新界面。点击图片可以查看原图。
 
-| 想改什么 | 在工作台里怎么做 |
-| --- | --- |
-| 标题太小 | 在当前版本切到「实时」，点选标题。如果工具栏提供「字号与排版」，调大字号并查看效果。只有能定位到可写源码的属性支持直接修改。 |
-| 注水动画太快 | 在时间线上选中对应片段，点「引用给 AI」，补充“把注水动作放慢两秒，保留开场和结尾”。也可以框选画面区域，说明要改的位置。 |
-| 想保留改前和改后两个版本 | 实时编辑先写入工作稿。看到「有未出片的改动」时，点「出片」。渲染成功后再从版本菜单回看上一版。 |
+<p align="center">
+  <img src="docs/assets/showcase/bot.png" width="49%" alt="Bot 角色页显示创意编导的分镜脚本任务" />
+  <img src="docs/assets/showcase/engines.png" width="49%" alt="AI 与模型设置页列出 Codex、DeepSeek Harness、Claude Code 和 OpenCode" />
+  <br />
+  <sub>Bot 角色与任务　/　多引擎与模型设置</sub>
+</p>
 
-**「实时」显示当前工程，「成片」播放已渲染的视频。** 如果改过的标题还没出现在成片里，先检查工作稿是否已出片。了解更多可查看[实时预览](frontend/docs/contracts/live-preview.md)和[工作稿与版本](frontend/docs/contracts/workbench-source.md)。
+<p align="center">
+  <img src="docs/assets/showcase/workflow-light.png" width="32%" alt="浅色主题的工作流编辑台" />
+  <img src="docs/assets/showcase/workflow-dark.png" width="32%" alt="深色主题的工作流编辑台" />
+  <img src="docs/assets/showcase/workflow-tactile.png" width="32%" alt="触感主题的工作流编辑台" />
+  <br />
+  <sub>月升动画工作流 · 浅色、深色与触感主题</sub>
+</p>
+
+## 工程如何运转
+
+[Electron 桌面壳](desktop/README.md)启动本机服务。[React 工作台](frontend/ARCHITECTURE.md)接收需求和素材，[Java 后端](backend/SYSTEM_MAP.md)调度创作任务，用 SQLite 记录项目和版本。
+
+1. **写稿**　Agent 可根据需求和[工作流模板](frontend/workflow-v0.1.1/README.md)修改本地 Remotion 工程。
+2. **预览**　[实时预览服务](frontend/docs/contracts/live-preview.md)运行工作稿。修改写回源码后，可以停在同一帧查看变化。
+3. **渲染**　确认出片后，后端调用 Remotion 生成视频，保存源码快照并登记[成片版本](frontend/docs/contracts/workbench-source.md)。
 
 ## 本地开发
+
+<details>
+<summary><strong>启动前后端</strong> · Node.js 22.18+ / JDK 21 / Maven</summary>
 
 以下 Bash 命令启动 Spring Boot 后端和 Vite 前端。准备好 Git、Node.js 22.18+、npm、JDK 21、Maven、FFmpeg 和 ffprobe。构建 Electron 安装包另见[桌面开发指南](desktop/README.md)。
 
@@ -92,6 +146,8 @@ npm --prefix frontend run dev
 
 打开 Vite 输出的地址，通常是 `http://localhost:5173`。健康检查只验证后端可访问。若 AI 无法响应，先检查 DSH 和模型配置。若实时预览无法启动，检查 Node.js 路径、前端依赖和预览目录。
 
+</details>
+
 <details>
 <summary>测试与构建命令</summary>
 
@@ -111,15 +167,23 @@ npm --prefix desktop run build:shell
 
 </details>
 
-## 参与开发
+## 常见问题
 
-从 `main` 创建主题分支，提交前按[贡献指南](CONTRIBUTING.md)说明改动和验证范围。`feat/*` 分支包含开发中的工作。核对安装包行为时，请查看[对应版本的源码](https://github.com/LuFering/FengMotion/tree/v0.1.3)和[版本记录](CHANGELOG.md)。
+**我的项目存在哪里？**<br />
+默认项目目录是 `~/FengMotion/projects/`，数据库与上传文件在 `~/.config/FengMotion/data/`。备份时请同时保留这两处。
 
-| 方向 | 入口 |
-| --- | --- |
-| 工作台、时间线与资源库 | [React / TypeScript 前端](frontend/ARCHITECTURE.md) · [接口契约](frontend/docs/contracts/README.md) |
-| 项目、AI 创作与渲染 | [Java / Spring Boot / SQLite 后端](backend/README.md) · [系统地图](backend/SYSTEM_MAP.md) |
-| 桌面窗口与打包 | [Electron 桌面壳](desktop/README.md) |
-| 创作方法、模板与工具 | [工作流说明](frontend/workflow-v0.1.1/README.md) |
+**可以完全离线创作吗？**<br />
+编辑和渲染在本机进行。使用远程模型时，需求和相关上下文会发送给配置的服务，请提前确认素材可以分享。
 
-查看[开发进度](PROGRESS.md)和[路线图](ROADMAP.md)，或在 [Issues](https://github.com/LuFering/FengMotion/issues) 分享案例、报告问题。反馈时请附上版本、系统、复现步骤及相关时间点，分享日志和截图前请移除密钥与私人素材。
+**为什么预览已经变了，下载的视频还是旧版？**<br />
+「实时」显示当前工作稿，「成片」播放已渲染的视频。如果还有未出片的改动，请先点「出片」，等新版本生成后再下载。
+
+## 路线图与反馈
+
+接下来会继续完善画面元素编辑、长任务恢复与渲染诊断。具体范围见[路线图](ROADMAP.md)和[开发进度](PROGRESS.md)。
+
+欢迎从 `main` 创建主题分支，按[贡献指南](CONTRIBUTING.md)提交修改。报告问题时请附上系统、版本、复现步骤和相关时间点，并移除截图与日志中的密钥和私人素材。
+
+<p align="center">
+  <a href="https://lufering.github.io/FengMotion/">项目主页</a> · <a href="https://github.com/LuFering/FengMotion/issues">反馈问题</a> · <a href="#下载">下载桌面版</a>
+</p>
