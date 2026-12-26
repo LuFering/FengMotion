@@ -123,9 +123,9 @@ html[data-theme='tactile'] .wb-rec-item { border-color: var(--line2); box-shadow
 #pane-flow .wb-a2.wb-studio .fw-compose .wb-keep-summary:hover { background: transparent; color: var(--tx); }
 /* 排队条里的「现在开始 / 取消」是文字动作，不占胶囊内边距 */
 #pane-flow .wb-a2 .wb-queue-note .wb-queue-action { padding: 0 2px; font-weight: 500; }
-#pane-flow .wb-a2 .wb-chat-empty { padding: 20px 10px; color: var(--tx); text-align: left; }
+#pane-flow .wb-a2 .wb-chat-empty { padding: 12px 4px; color: var(--tx); text-align: left; }
 #pane-flow .wb-a2 .wb-chat-empty strong { font-size: var(--fm-text-view); font-weight: 600; text-wrap: balance; }
-#pane-flow .wb-a2 .wb-chat-empty p { margin: 8px 0 16px; max-width: 27em; font-size: 13px; line-height: 1.8; color: var(--tx2); }
+#pane-flow .wb-a2 .wb-chat-empty p { margin: 8px 0 12px; max-width: 27em; font-size: 13px; line-height: 1.65; text-wrap: pretty; color: var(--tx2); }
 #pane-flow .wb-a2 .wb-chat-empty button { color: var(--tx); font-size: 12px; gap: 6px; border-color: var(--line2); }
 .wb-brief-options { display: flex; gap: 6px; flex-wrap: wrap; }
 .wb-discussion-mode {

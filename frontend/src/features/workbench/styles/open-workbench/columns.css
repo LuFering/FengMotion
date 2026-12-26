@@ -3,13 +3,14 @@
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel='open'] {
   display: grid;
   /* 第 3 列使用纯长度（而非 minmax()），才能与收起态 48px 按与左侧导航栏一致的 180ms 曲线平滑插值。 */
-  grid-template-columns: minmax(0, 1fr) 0px var(--open-chat-width, var(--hm-expanded-width, 244px));
+  grid-template-columns: minmax(0, 1fr) 0px var(--open-chat-width, 244px);
   /* .fw 原本是三张卡片并排：gap 8 + padding 8。
      两列工作区里这两条会把对话列顶出内缩、底部留白，还让分隔条悬空。 */
   gap: 0;
   padding: 0;
   transition: grid-template-columns .18s cubic-bezier(.2, 0, 0, 1);
 }
+body.hm-resizing #pane-flow .wb-a2.wb-studio .open-workbench-layout,
 #pane-flow[data-home-arrival] .wb-a2.wb-studio .open-workbench-layout,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-resizing],
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='true'],
@@ -54,7 +55,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   overflow: hidden;
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-panel-animating='true'] .open-workbench-conversation > * {
-  min-width: var(--open-chat-width, var(--hm-expanded-width, 244px));
+  min-width: var(--open-chat-width, 244px);
 }
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation[data-collapsed='true'] {
   opacity: 0;
@@ -76,22 +77,6 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel { overflow: visible; }
 /* 对话区不设边框：它是背景上的一块文字与输入，不是并排的第二张卡片。 */
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation { background: transparent; }
-#pane-flow .wb-a2.wb-studio .open-workbench-resize {
-  cursor: col-resize; touch-action: none; position: relative; z-index: 8;
-  width: 10px; margin-left: -5px; border: 0; outline: none;
-}
-#pane-flow .wb-a2.wb-studio .open-workbench-resize-handle {
-  position: absolute; width: 80px; height: 160px; left: -34px; top: 50%;
-  transform: translateY(-50%); overflow: visible; pointer-events: none; opacity: 0;
-  transition: opacity 160ms ease;
-}
-#pane-flow .wb-a2.wb-studio .open-workbench-resize-handle path {
-  fill: none; stroke: var(--tx3); stroke-width: 5; stroke-linecap: round;
-  transition: d 180ms ease;
-}
-#pane-flow .wb-a2.wb-studio .open-workbench-resize:hover .open-workbench-resize-handle,
-#pane-flow .wb-a2.wb-studio .open-workbench-resize:focus-visible .open-workbench-resize-handle,
-#pane-flow .wb-a2.wb-studio .open-workbench-layout[data-resizing] .open-workbench-resize-handle { opacity: .8; }
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-resizing] { user-select: none; }
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation .fw-panel-reopen { display: flex; width: 100%; height: 100%; }
 #pane-flow .wb-a2.wb-studio .open-workbench-conversation .fw-panel-reopen-float { display: none; }

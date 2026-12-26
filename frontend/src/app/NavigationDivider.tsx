@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { PanelDivider } from '@/shared/components/PanelDivider'
+import { CANVAS_MIN, NAV_DEFAULT as DEFAULT, PANEL_GUTTERS, PANEL_MIN as MIN } from '@/shared/lib/panelWidths'
 
 const WIDTH_KEY = 'fengmotion:nav-width'
-const MIN = 216
-const DEFAULT = 244
 const RAIL = 48
 const SNAP = Math.round((RAIL + MIN) / 2)
 
@@ -17,26 +17,21 @@ function loadWidth() {
 /**
  * 导航栏与主内容浮岛之间的 8px 无感分隔槽（对齐 MailX nav-rail.tsx）：
  * - 常态完全透明，露出外壳画布底板
- * - 拖动调整展开宽度，拖至 SNAP 以下自动折合为 48px 图标轨，双击恢复默认宽度
+ * - 工作台与控制台共用弹性分隔条，其他页面保留拖至 SNAP 以下自动折合的行为
  */
-export function NavigationDivider({ workbench, onToggle }: { workbench: boolean; onToggle: () => void }) {
+export function NavigationDivider({ workbench, folded, onToggle }: { workbench: boolean; folded: boolean; onToggle: () => void }) {
   const [saved, setSaved] = useState(loadWidth)
   const [preview, setPreview] = useState<number | null>(null)
   const [viewport, setViewport] = useState(() => window.innerWidth)
-  const [folded, setFolded] = useState(() => document.body.classList.contains('hm-nav-hidden'))
   const drag = useRef<{ x: number; width: number; id: number } | null>(null)
-  const max = Math.max(MIN, Math.min(360, viewport - (workbench ? 910 : 780)))
+  const max = Math.max(MIN, Math.min(360, viewport - (workbench ? CANVAS_MIN + MIN + PANEL_GUTTERS : 780)))
   const clamp = (value: number) => Math.round(Math.max(MIN, Math.min(max, value)))
   const width = clamp(preview ?? saved)
 
   useLayoutEffect(() => {
-    const sync = () => setFolded(document.body.classList.contains('hm-nav-hidden'))
     const resize = () => setViewport(window.innerWidth)
-    const observer = new MutationObserver(sync)
-    observer.observe(document.body, { attributeFilter: ['class'] })
-    sync()
     window.addEventListener('resize', resize)
-    return () => { observer.disconnect(); window.removeEventListener('resize', resize) }
+    return () => window.removeEventListener('resize', resize)
   }, [])
 
   useLayoutEffect(() => {
@@ -58,6 +53,14 @@ export function NavigationDivider({ workbench, onToggle }: { workbench: boolean;
     const next = clamp(value)
     setSaved(next)
     try { localStorage.setItem(WIDTH_KEY, String(next)) } catch { /* 仍可在本次会话调整 */ }
+  }
+
+  if (workbench) {
+    if (folded) return <div className="hm-divider" aria-hidden="true" />
+    return (
+      <PanelDivider className="hm-divider" label="调整导航栏宽度" controls="hm-sidebar" side="left"
+        width={width} min={MIN} max={max} onPreview={setPreview} onCommit={commit} onReset={() => commit(DEFAULT)} />
+    )
   }
 
   return (

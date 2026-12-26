@@ -12,6 +12,7 @@
 
 body.studio-shell {
   --hm-rail-w: var(--hm-expanded-width, 244px);
+  --fm-panel-grip: var(--ph);
   --hm-sidebar: var(--hm-rail-w);
   /* 窄屏（≤1023px）左右两侧抽屉共用同一宽度，避免左右抽屉宽窄不一致 */
   --hm-drawer-w: min(260px, calc(100vw - 48px));
@@ -820,7 +821,15 @@ body.studio-shell .hm-sidebar-bottom .hm-pending .hm-pending-badge {
   cursor: col-resize;
 }
 
-.hm-divider::after {
+.hm-divider.fm-panel-divider {
+  flex-basis: 10px;
+  width: 10px;
+  margin-left: -2px;
+}
+
+.hm-divider[aria-hidden] { pointer-events: none; }
+
+.hm-divider:not(.fm-panel-divider)::after {
   content: '';
   position: absolute;
   inset: 8px 3.5px;
@@ -829,7 +838,7 @@ body.studio-shell .hm-sidebar-bottom .hm-pending .hm-pending-badge {
   transition: background-color .14s ease;
 }
 
-.hm-divider:is(:hover, :focus-visible, :active)::after {
+.hm-divider:not(.fm-panel-divider):is(:hover, :focus-visible, :active)::after {
   background: color-mix(in srgb, var(--fg) 24%, transparent);
 }
 

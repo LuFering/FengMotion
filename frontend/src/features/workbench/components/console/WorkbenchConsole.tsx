@@ -1,6 +1,7 @@
 import { type FrameAction } from '@/features/workbench/components/rightpanel/FrameShortcut'
 import { type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
 import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import type * as React from 'react'
 import { ConsoleChrome } from '@/features/workbench/components/ConsoleChrome'
@@ -150,7 +151,7 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
   /* 从「记录」跳过来时，让版本页定位并高亮那一版；版本页读过一次后清掉，避免每次刷新列表都再闪。 */
   const [revealVersion, setRevealVersion] = useState<number | null>(null)
   return (
-    <div className="open-workbench-conversation" role={narrow && !editMode ? 'dialog' : 'region'} aria-label="工作台控制台" aria-hidden={collapsed || undefined} inert={collapsed || undefined} data-collapsed={collapsed || undefined} onKeyDown={(event) => {
+    <div id="wb-console" className="open-workbench-conversation" role={narrow && !editMode ? 'dialog' : 'region'} aria-label="工作台控制台" aria-hidden={collapsed || undefined} inert={collapsed || undefined} data-collapsed={collapsed || undefined} onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || editMode
         || !narrow || !event.currentTarget.contains(event.target as Node)
         || event.currentTarget.querySelector('.tp-confirm, .tp-pop, [aria-expanded=true][aria-haspopup]')
@@ -184,9 +185,11 @@ export function WorkbenchConsole({ collapsed = false, messages, onRevealRound, n
                 options={projectSessions.map((x) => ({ value: x.id, label: sessionOptionText(x), title: sessionOptionLabel(x, projectName) }))}
               />
             )}
-            <Button type="button" size="icon-sm" variant="ghost" className="wb-console-toggle-btn" aria-label="收起控制台" title="收起控制台" onClick={onCollapse}>
-              <UiIcon icon={SemIcons.panelRight} size="md" />
-            </Button>
+            <HintTooltip label="收起控制台" side="left">
+              <Button type="button" size="icon-sm" variant="ghost" className="wb-console-toggle-btn" aria-label="收起控制台" onClick={onCollapse}>
+                <UiIcon icon={SemIcons.panelRight} size="md" />
+              </Button>
+            </HintTooltip>
           </div>
         )}
       />
