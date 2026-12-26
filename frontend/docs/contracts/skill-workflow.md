@@ -8,6 +8,8 @@
 
 `GET /api/projects/{projectId}/skill-workflow` → `SkillWorkflowState`（`Cache-Control: no-store`）
 
+步骤编辑器在项目绑定与当前工作流、技能身份相符，绑定可用且没有读取错误时才请求台账。绑定提供接入修订号时，还须与画布固定的版本相同。保存工作流定义与写入项目绑定之间不抢先读取，绑定写入成功后自动读取。此条件只约束编辑器，服务端的版本冲突与拒绝语义不变。
+
 > 2026-12-24 起已删除 `GET /skill-workflow/candidate`、`POST /skill-workflow/activate` 与 `POST /skill-workflow/confirm`（返回 404），见[决策记录](../../../docs/decisions/2026-12-24-移除步骤确认审看.md)。工作台不再探测或激活步骤工作流；项目绑定只来自显式选择技能或工作流页应用。
 
 批量列表摘要：`GET /api/skill-workflows/summaries?projectIds=p1,p2,...` → `{ "items": SkillWorkflowSummary[] }`（`Cache-Control: no-store`）。纯只读，供工作流列表卡片展示多个关联项目的真实步骤完成度（`stepsTotal` / `completedCount` / `overallStatus` / `currentStepId` / `steps[]`）及最新登记可预览产物（`latestPreviewArtifact`，前端仍通过受控 `/artifacts` 接口读取）；未绑定来源技能、项目不存在或不可用时静默跳过，不报错、不写磁盘台账。

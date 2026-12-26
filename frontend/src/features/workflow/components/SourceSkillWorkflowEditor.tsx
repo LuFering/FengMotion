@@ -202,8 +202,13 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     [projectId, projects.list],
   )
 
-  /* 2. 步骤状态：只 GET；运行中自动轮询。草稿/附件按当前步骤隔离 */
-  const api = useSourceSkillWorkflow({ workflowId, skillId, projectId, integrationRevision: revision ?? 0, steps, ready: !!integration, activeStepId: selectedStepId })
+  // 项目关联先于默认技能绑定落盘。等绑定与当前定义一致再读台账，避免提前读到 409 或其他流程。
+  const binding = projectBinding.binding
+  const projectMatches = !!projectId && !!workflow?.sourceSkillId && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
+  const revisionMatches = typeof binding?.integrationRevision !== 'number' || binding.integrationRevision === revision
+  const bindingHealthy = projectMatches && revisionMatches && !projectBinding.error && binding?.available !== false
+
+  const api = useSourceSkillWorkflow({ workflowId, skillId, projectId, integrationRevision: revision ?? 0, steps, ready: !!integration && bindingHealthy, activeStepId: selectedStepId })
   const { view, draft, setDraft, busy, notice: stateNotice, references, addReferences, updateReferencePurpose, removeReference } = api
   const [uploadPendingByStep, setUploadPendingByStep] = useState<Record<string, number>>({})
   const uploadScopeKey = JSON.stringify([projectId, workflowId, skillId, revision])
@@ -520,16 +525,13 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const saveError = saveFailure || savingState.error
   const saveFeedback = stepSaveStatus(saving, saveError)
   const dirty = saving || !!saveError
-  const binding = projectBinding.binding
-  const projectMatches = !!projectId && !!workflow?.sourceSkillId && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
-  const bindingHealthy = !!projectId && projectMatches && !projectBinding.error && binding?.available !== false
   const buildRefusal = !projectId
     ? '先把这份工作流应用到项目。'
     : !projectMatches
       ? '项目当前用的不是这份工作流，先在上面重新应用。'
       : binding?.available === false
         ? `源技能不可用：${binding.unavailableReason || '已删除或停用'}。请重新导入或启用后再开始。`
-        : typeof binding?.integrationRevision === 'number' && revision !== undefined && binding.integrationRevision !== revision
+        : !revisionMatches
           ? `项目用的是接入说明 v${binding.integrationRevision}，这份工作流固定 v${revision}。先重新应用这一版。`
           : !integration
             ? sourceError ? '接入说明读取失败，先点上面的「重新读取」。' : '正在读取接入说明…'

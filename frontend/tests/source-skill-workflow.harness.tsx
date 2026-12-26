@@ -16,12 +16,13 @@ import '@/features/workflow/styles/workflow-editor.css'
 import '@/features/workflow/styles/workflow.css'
 import { SourceSkillWorkflowEditor } from '@/features/workflow/components/SourceSkillWorkflowEditor'
 import { NavigationGuardProvider } from '@/shared/navigation/NavigationGuardProvider'
+import { putProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
 import { SourceSkillHookProbe } from './source-skill-workflow.probe'
 
 type Status = 'pending' | 'running' | 'needs_input' | 'completed' | 'failed' | 'cancelled' | 'stale'
 interface Step { id: string; title: string; instruction: string; sourceRef: string; outputs: string[]; status: Status; requestId: string | null; artifacts: { path: string; sha256: string; sizeBytes: number }[]; message: string | null }
 interface Ledger { projectId: string; workflowId: string; skillId: string; integrationRevision: number; revision: number; activeRequestId: string | null; steps: Step[]; canRender: boolean }
-interface Seed { steps?: Array<Partial<Step> & { id: string }>; canRender?: boolean; other?: Ledger; binding?: { available: boolean; unavailableReason?: string; integrationRevision?: number } }
+interface Seed { steps?: Array<Partial<Step> & { id: string }>; canRender?: boolean; other?: Ledger; binding?: null | { available: boolean; unavailableReason?: string; integrationRevision?: number } }
 
 interface Scenario {
   readonly ledger: Ledger
@@ -174,9 +175,10 @@ function installFetch() {
         checks: [], executionReady: true, checkedAt: null,
       })
     }
-    if (path.endsWith('/workflow-binding')) {
+    if (path.split('?')[0].endsWith('/workflow-binding')) {
       const at = current()
       const seed = JSON.parse(localStorage.getItem(SEED) ?? 'null') as Seed | null
+      if (seed?.binding === null && method === 'GET') return json(null)
       const binding = seed?.binding ?? { available: true, integrationRevision: at.integrationRevision }
       return json({ workflowId: at.workflowId, workflowName: 'wf', skillId: 'skill1', name: 'n', source: 's', commitSha: 'abc', skillPath: 's.md', packageId: 'pkg', boundAt: new Date().toISOString(), available: binding.available, unavailableReason: binding.unavailableReason, integrationRevision: binding.integrationRevision ?? at.integrationRevision })
     }
@@ -270,6 +272,12 @@ installUpload()
 seedWorkflow()
 ;(window as unknown as { __ssw: Scenario }).__ssw = scenario
 
+// 新绑定场景只挂编辑器，避免旁路探针也发出台账请求。
+const unbound = (JSON.parse(localStorage.getItem(SEED) ?? 'null') as Seed | null)?.binding === null
+if (unbound) Object.assign(window, {
+  __bind: () => putProjectWorkflowBinding('p1', { workflowId: 'wf1', workflowName: 'wf', skillId: 'skill1' }, ''),
+})
+
 const root = createRoot(document.getElementById('root')!)
 export function App() {
   const [projectId, setProjectId] = useState('p1')
@@ -289,11 +297,11 @@ export function App() {
           onOpenWorkbench={() => { (window as unknown as { __workbench: number }).__workbench = ((window as unknown as { __workbench: number }).__workbench ?? 0) + 1 }}
         />
         {/* 同一份真实 hook 的探针：直接调 act / cancelRunning，观察异步交错 */}
-        <SourceSkillHookProbe
+        {!unbound && <SourceSkillHookProbe
           projectKey={projectId}
           workflowId="wf1"
           rows={readTable().ledger.steps.map(({ id, title, instruction, sourceRef, outputs }) => ({ id, title, instruction, sourceRef, outputs }))}
-        />
+        />}
       </NavigationGuardProvider>
     </div>
   )

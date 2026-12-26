@@ -72,7 +72,7 @@ async function open(opts = {}) {
   await page.waitForFunction(() => !!window.__ssw && !!document.querySelector('.ssw-card'), null, { timeout: 3000 })
   await page.locator('.ssw-card').first().click()
   await sleep(200)
-  await page.evaluate(() => { window.__ssw.log.length = 0 })
+  if (!opts.keepLog) await page.evaluate(() => { window.__ssw.log.length = 0 })
   return page
 }
 
@@ -324,6 +324,17 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     await running
     await sleep(2600)
     assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /已停止制作/)
+    await page.close()
+  })
+
+  test('项目绑定保存后才读取步骤，不需手动刷新', async () => {
+    const page = await open({ ledger: { binding: null }, keepLog: true })
+    const reads = async () => (await log(page)).filter((entry) => entry.path.endsWith('/skill-workflow'))
+    assert.equal((await reads()).length, 0)
+    await page.evaluate(() => window.__bind())
+    await page.waitForFunction(() => document.querySelector('.ssw-draft textarea') && !document.querySelector('.ssw-hint[data-warn]'))
+    assert.equal((await reads()).length, 1)
+    assert.equal(await page.getByRole('button', { name: '开始这一步' }).isEnabled(), true)
     await page.close()
   })
 
