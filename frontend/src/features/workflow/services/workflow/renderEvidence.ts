@@ -1,5 +1,5 @@
 import { studioHttpApi } from '@/api'
-import type { WorkflowDef, WorkflowRun } from '../../model/workflowTypes'
+import type { WfArtifact, WorkflowDef, WorkflowRun } from '../../model/workflowTypes'
 import { stableStringify } from '@/features/chat/model/sendFingerprint'
 
 export interface RenderEvidence {
@@ -14,6 +14,21 @@ export function hasRenderEvidence(value: unknown): value is RenderEvidence {
   return r?.state === 'rendered' && Number.isSafeInteger(r.version) && Number(r.version) > 0
     && typeof r.artifactPath === 'string' && !!r.artifactPath.trim()
     && typeof r.runId === 'string' && !!r.runId.trim()
+}
+
+// 服务重启后端口可能改变。旧版真实产物只记录 real、版本和相对路径，不能复用 file 地址。
+export function workflowArtifactMedia(
+  artifact: Pick<WfArtifact, 'demo' | 'content'> | null | undefined,
+  run: Pick<WorkflowRun, 'demo' | 'id' | 'projectId'> | null | undefined,
+): string | null {
+  if (!artifact || artifact.demo || !run?.projectId || run.demo) return null
+  try {
+    const value = JSON.parse(artifact.content)
+    const render = value?.real === true && value.state === undefined && value.runId === undefined
+      ? { ...value, state: 'rendered', runId: run.id } : value
+    if (!hasRenderEvidence(render) || render.runId !== run.id) return null
+    return studioHttpApi().artifacts.contentUrl(run.projectId, render.artifactPath)
+  } catch { return null }
 }
 
 export function approvedRender(render: RenderEvidence | null, params?: Record<string, unknown>) {
@@ -46,6 +61,21 @@ export function connectedRender(run: WorkflowRun, current: WorkflowDef, nodeId: 
   const io = run.nodeIO?.[sources[0].source]
   const render = io?.outputs.render
   return !io?.error && hasRenderEvidence(render) && render.runId === run.id ? render : null
+}
+
+// 跟随等待交付节点的实际连线。只有这份成片的审片结论可以用于交付。
+export function deliveryAction(run: WorkflowRun, current: WorkflowDef) {
+  if (run.status !== 'awaiting_info' || !sameProduction(run, current)) return null
+  const delivery = current.nodes.find(n => n.type === 'delivery' && run.nodeIO?.[n.id]?.outputs.status === 'awaiting_review')
+  if (!delivery) return null
+  const source = current.edges.find(e => e.target === delivery.id && e.targetPort === 'notes' && e.sourcePort === 'notes')?.source
+  const review = current.nodes.find(n => n.type === 'review' && n.id === source)
+  if (!review) return null
+  const checks = review.params.checks as Record<string, unknown> | undefined
+  const approved = checks?.done === true && checks.rework !== true
+    && approvedRender(connectedRender(run, current, review.id), review.params)
+    && approvedRender(connectedRender(run, current, delivery.id), review.params)
+  return { reviewId: review.id, approved }
 }
 
 /** 只读首字节，按项目重新解析文件地址，忽略历史记录中的外部 URL。 */

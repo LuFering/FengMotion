@@ -1,5 +1,5 @@
 import { type Node } from '@xyflow/react'
-import { QUALITY_QUESTIONS, type GateEval, type WfNodeStatus } from '@/features/workflow/services/workflowService'
+import { QUALITY_QUESTIONS, type GateEval, type WorkflowRun, type WfNodeStatus } from '@/features/workflow/services/workflowService'
 import type { NodeCapability } from '@/features/workflow/services/workflowCapabilities'
 
 export type FmNodeData = {
@@ -91,6 +91,13 @@ export const RUN_STATUS_TXT: Record<string, string> = {
   skipped: '已跳过',
   awaiting_info: '等待补充',
   cancelled: '已取消',
+}
+
+export function workflowRunStatus(run: WorkflowRun) {
+  if (run.status === 'awaiting_info' && Object.values(run.nodeIO ?? {}).some(io => io.outputs.status === 'awaiting_review')) {
+    return '待审片交付'
+  }
+  return RUN_STATUS_TXT[run.status] ?? run.status
 }
 
 /** 方向键微移选中的节点（与 React Flow 原生键盘步进一致：5px，Shift 20px）。 */

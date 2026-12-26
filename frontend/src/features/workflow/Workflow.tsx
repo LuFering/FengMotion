@@ -11,7 +11,7 @@ import '@/features/workflow/styles/workflow-page-chrome.css'
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
-import { RUN_STATUS_TXT } from './model/editorNodes'
+import { workflowRunStatus } from './model/editorNodes'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
 import { documentsStatus, initializeDocuments, subscribeDocuments, loadMissingProjectWorkflow, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
@@ -19,7 +19,7 @@ import { toast } from '@/shared/lib/toast'
 import { WF_PRESETS, promptFirstGraph, structuredGraph, type WfPath } from './model/workflowTemplates'
 import { workflowService, type WorkflowDef, type WorkflowRun } from './services/workflowService'
 import { buildGraphFromSkillPreset } from './services/workflowPresetBinding'
-import { workflowArtifactMedia } from './services/workflowGraph'
+import { workflowArtifactMedia } from './services/workflow/renderEvidence'
 import { studioHttpApi } from '@/api'
 import type { WorkflowPreset } from '@/api/skillPresets'
 import type { AvailableSkill } from '@/api/skills'
@@ -370,7 +370,7 @@ function WorkflowHome(props: {
     for (const run of props.runs) {
       if (run.demo || !run.projectId || map.has(run.projectId + '/' + run.workflowId)) continue
       for (const artifact of run.artifacts) {
-        const file = workflowArtifactMedia(artifact)
+        const file = workflowArtifactMedia(artifact, run)
         if (file) { map.set(run.projectId + '/' + run.workflowId, { url: file, kind: 'video' }); break }
       }
     }
@@ -435,7 +435,7 @@ function WorkflowHome(props: {
         : last ? (last.status === 'completed' ? 'done' : last.status === 'failed' ? 'failed' : last.status === 'running' ? 'running' : last.status === 'awaiting_info' ? 'waiting' : 'idle') : 'idle'
       const runLabel = skillBadge
         ? skillBadge.text
-        : last ? `${last.demo ? '演示 · ' : ''}${RUN_STATUS_TXT[last.status] ?? last.status}` : '待启动'
+        : last ? `${last.demo ? '演示 · ' : ''}${workflowRunStatus(last)}` : '待启动'
       const shortStatus = last?.demo && !skillBadge ? runLabel : isSkillSteps && liveSummary
         ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步`
         : stateKey === 'running'

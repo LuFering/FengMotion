@@ -5,10 +5,9 @@ import { toast } from '@/shared/lib/toast'
 import { readJson, FX_OUTBOX_KEY, REF_CONSUMED_KEY, type FxIntent } from '@/features/workflow/model/editorStorage'
 import { pfDefaultParams } from '@/features/workflow/model/workflowTemplates'
 import { REFERENCE_SEGMENTS, REFERENCE_VIDEOS } from '@/features/reference/model/referenceLibrary'
-import { connectedRender, readableRender, sameProduction } from '../../services/workflow/renderEvidence'
+import { connectedRender, deliveryAction, readableRender, sameProduction, workflowArtifactMedia } from '../../services/workflow/renderEvidence'
 import { useState, useEffect, useMemo } from 'react'
 import { retryFailedProjectRun, resumeProjectRun, deliverProjectRun, workflowService, type WfArtifact, type WorkflowRun, type WorkflowDef } from '@/features/workflow/services/workflowService'
-import { workflowArtifactMedia } from '@/features/workflow/services/workflowGraph'
 import { runMatchesDefinition } from '@/features/workflow/services/workflowPresentation'
 import type { FmNode } from '@/features/workflow/model/editorNodes'
 import { roomForRunLog } from '@/features/workflow/hooks/editor/canvasFrame'
@@ -89,7 +88,7 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, snapshot, c
     if (downloading) return
     setDownloading(true)
     try {
-      const media = workflowArtifactMedia(a)
+      const media = workflowArtifactMedia(a, lastRun)
       if (!a.demo && !media) throw new Error('产物没有可读取的文件地址。')
       let blob: Blob
       if (media) {
@@ -129,8 +128,8 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, snapshot, c
       setRunNotice('')
       setRunning(true)
       setActiveRunLabel((deliver ? '按最新审片继续交付' : '继续项目运行') + ' · 工作流 v' + lastRun.revision)
-      setDrawerOpen(open => open || roomForRunLog())
-      observeRun(handle, deliver ? 'events' : 'artifacts')
+      setDrawerOpen(open => deliver || open || roomForRunLog())
+      observeRun(handle, 'artifacts')
     } catch (error) {
       setRunNotice(errorMessage(error, deliver ? '无法继续交付，请重试。' : '无法继续运行，请重试。'))
     }
@@ -138,9 +137,8 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, snapshot, c
   const resumeSavedRun = (retry = false) => continueRun(retry ? 'retry' : 'resume')
   /* 审片通过后从这里交付：读当前保存的审片结论，不重新渲染。 */
   const deliverSavedRun = () => continueRun('deliver')
-  const awaitingDelivery = lastRun?.status === 'awaiting_info' && Object.values(lastRun.nodeIO ?? {}).some((io) => io.outputs?.status === 'awaiting_review')
-
   const current = snapshot()
+  const awaitingDelivery = lastRun && current ? deliveryAction(lastRun, current) : null
   const runMatches = lastRun?.definition && lastRun.executionMode === 'project'
     ? !!current && sameProduction(lastRun, current)
     : runMatchesDefinition(lastRun, workflow, dirty)

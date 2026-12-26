@@ -30,7 +30,7 @@ const PROJECT_DETAIL: Record<string, { execution: NodeExecution; detail: string 
   refs: { execution: 'resolve', detail: '选中的素材和参考片段会一起交给制作' },
   capability: { execution: 'resolve', detail: '勾选的技法作为参考交给制作，不会自动套用' },
   create: { execution: 'agent', detail: '从顶栏提交后才会修改项目并渲染' },
-  review: { execution: 'manual', detail: '结论由你决定；选「需要修改」，下次运行会回到制作' },
+  review: { execution: 'manual', detail: '选择「需要修改」后，下次制作会带上修改意见。' },
   delivery: { execution: 'deterministic', detail: '审片通过的正是最新一次渲染时输出成片，不调用模型' },
 }
 

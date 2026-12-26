@@ -10,7 +10,7 @@ import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { ReactFlowProvider, useReactFlow, useNodesInitialized, type Edge } from '@xyflow/react'
-import { nudgeSelectedNodes, toggleLaneInNodes, type FmNode, RUN_STATUS_TXT } from '@/features/workflow/model/editorNodes'
+import { nudgeSelectedNodes, toggleLaneInNodes, type FmNode, workflowRunStatus } from '@/features/workflow/model/editorNodes'
 import type { SpatialLayoutMode } from '@/features/workflow/model/graphLayout'
 import '@xyflow/react/dist/style.css'
 import '@/features/workflow/styles/skill-presets.css'
@@ -363,7 +363,12 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
   const savePending = !!savingState.pending
   const eventsToShow = running || liveEvents.length > 0 ? liveEvents : (lastRun?.events ?? [])
   const artifactsToShow = running ? [] : lastRun?.artifacts ?? []
-  const selectedRunCaption = running ? activeRunLabel : lastRun ? `${workflowRunLabel(lastRun)} · 工作流 v${lastRun.revision} · ${RUN_STATUS_TXT[lastRun.status] ?? lastRun.status}` : ''
+  const locateNode = (id: string) => {
+    setDrawerOpen(false)
+    requestFocus(id)
+    setNodes(prev => prev.map(n => ({ ...n, selected: n.id === id })))
+  }
+  const selectedRunCaption = running ? activeRunLabel : lastRun ? `${workflowRunLabel(lastRun)} · 工作流 v${lastRun.revision} · ${workflowRunStatus(lastRun)}` : ''
 
   const focusStage = (index: number | null) => {
     setActiveStage(index)
@@ -531,11 +536,13 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
               重试失败
             </button>
           )}
-          {!running && sameProject && lastRun?.definition && awaitingDelivery && (
-            <button type="button" className="wfe-micro-pill-btn" disabled={dirty} title={dirty ? '先保存工作流' : '读取最新审片结论输出成片'} onClick={deliverSavedRun}>
+          {!running && awaitingDelivery && (awaitingDelivery.approved ? (
+            <button type="button" className="wfe-micro-pill-btn" disabled={dirty} title={dirty ? '先保存审片结论' : '使用已审片的版本，无需重新制作'} onClick={deliverSavedRun}>
               按审片交付
             </button>
-          )}
+          ) : (
+            <button type="button" className="wfe-micro-pill-btn" onClick={() => locateNode(awaitingDelivery.reviewId)}>去审片</button>
+          ))}
           <button
             type="button"
             className="wfe-micro-pill-btn wfe-save"
@@ -681,7 +688,7 @@ function EditorInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: Edi
         isStructured={isStructured}
         lastRun={lastRun}
         nodes={nodes}
-        onLocateNode={(id) => { setDrawerOpen(false); focusRequest.current = id; setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === id }))) }}
+        onLocateNode={locateNode}
         runMatches={runMatches}
         running={running}
         selectedRunCaption={selectedRunCaption}

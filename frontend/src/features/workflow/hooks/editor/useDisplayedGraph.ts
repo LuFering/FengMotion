@@ -1,9 +1,8 @@
-import { approvedRender, connectedRender } from '../../services/workflow/renderEvidence'
+import { approvedRender, connectedRender, workflowArtifactMedia } from '../../services/workflow/renderEvidence'
 import { useMemo } from 'react'
 import { defForNode, GATE_DEFS } from '@/features/workflow/model/workflowTemplates'
 import { MarkerType, type Edge } from '@xyflow/react'
 import type { FmNodeData, FmNode } from '@/features/workflow/model/editorNodes'
-import { workflowArtifactMedia } from '@/features/workflow/services/workflowGraph'
 import { nodeCapability, type NodeCapability } from '@/features/workflow/services/workflowCapabilities'
 import type { WorkflowRun, WorkflowDef } from '@/features/workflow/services/workflowService'
 
@@ -121,7 +120,7 @@ export function useDisplayedGraph({
           data.reviewMatches = approvedRender(connectedRender(lastRun, lastRun.definition, n.id), n.data.params)
         }
         if (n.data.defType !== 'create') return { ...n, data }
-        const renderFile = !running && runMatches ? workflowArtifactMedia(lastRun?.artifacts.find((a) => a.nodeId === n.id && !a.demo)) ?? undefined : undefined
+        const renderFile = !running && runMatches ? workflowArtifactMedia(lastRun?.artifacts.find((a) => a.nodeId === n.id && !a.demo), lastRun) ?? undefined : undefined
         return { ...n, data: { ...data, renderMode: workflow?.projectId ? 'real' as const : 'demo' as const, renderFile } }
       }),
       visibleEdges: styledEdges,

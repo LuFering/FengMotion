@@ -249,7 +249,6 @@ export function startDemoRun(
               content: json({
                 real: true,
                 artifactPath: rendered.artifactPath,
-                file: studioHttpApi().artifacts.contentUrl(callbacks.projectId, rendered.artifactPath),
                 version: rendered.version,
                 resources: rendered.resources,
                 agentReply: rendered.reply,
@@ -464,7 +463,7 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
             }
           } finally { activeRequest = null }
           callbacks.onCreateResult?.(result)
-          if(result.state==='rendered'&&result.artifactPath)run.artifacts.push({id:uid('art'),nodeId,nodeType:'create',kind:'render',title:'制作与渲染',filename:result.artifactPath.split('/').pop()??'film.mp4',summary:`版本 v${result.version}`,content:JSON.stringify({...result,runId,file:studioHttpApi().artifacts.contentUrl(callbacks.projectId!,result.artifactPath)}),demo:false})
+          if(result.state==='rendered'&&result.artifactPath)run.artifacts.push({id:uid('art'),nodeId,nodeType:'create',kind:'render',title:'制作与渲染',filename:result.artifactPath.split('/').pop()??'film.mp4',summary:`版本 v${result.version}`,content:JSON.stringify({...result,runId}),demo:false})
           return {...result,runId}
         },
       })

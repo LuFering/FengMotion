@@ -1,3 +1,4 @@
+import { studioHttpApi } from '@/api'
 import { approvedRender, type RenderEvidence } from '../services/workflow/renderEvidence'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -364,6 +365,13 @@ export function Inspector(props: {
         const lr = props.latestRender
         return (
           <>
+            {lr && props.workflow?.projectId && (
+              <div className="wfe-field">
+                <span>渲染版本 v{lr.version}</span>
+                <video className="wfe-artifact-video" controls preload="metadata" aria-label={`审片预览 v${lr.version}`}
+                  src={studioHttpApi().artifacts.contentUrl(props.workflow.projectId, lr.artifactPath)} />
+              </div>
+            )}
             <div className="wfe-field"><span>审片结论</span>
               <div className="wfe-seg" role="group" aria-label="审片结论">
                 <button

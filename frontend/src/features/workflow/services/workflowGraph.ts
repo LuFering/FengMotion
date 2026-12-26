@@ -61,14 +61,6 @@ export function workflowGraphProblems(nodes: WfNodeInstance[], edges: WfEdgeInst
   return problems
 }
 
-export function workflowArtifactMedia(artifact: { demo: boolean; content: string } | null | undefined): string | null {
-  if (!artifact || artifact.demo) return null
-  try {
-    const value = JSON.parse(artifact.content)
-    return typeof value.file === 'string' && /^(https?:\/\/|blob:|\/)/.test(value.file) ? value.file : null
-  } catch { return null }
-}
-
 /** Pure layout: Strict Mode may invoke a React updater twice. */
 export function workflowLayoutPositions(nodes: Array<{ id: string; height?: number }>, edges: Array<{ source: string; target: string }>): Record<string, { x: number; y: number }> {
   const ids = new Set(nodes.map((n) => n.id))

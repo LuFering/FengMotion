@@ -1022,7 +1022,7 @@ html[data-theme='tactile'] .wfe-drafts-tabs button[data-on] {
 }
 @media (max-width: 960px) {
   .wfe:has(.wfe-drawer[data-open]) .wfe-inspector { display: none; }
-  .wfe-hud-top { flex-wrap: wrap; }
+  .wfe-project-chip { min-width: 0; }
   .wfe-hud-cluster { max-width: 100%; }
   .wfe-pill-right { margin-left: auto; }
   .wfe-float-popover { position: absolute; top: 42px; z-index: 3; max-width: calc(100vw - 92px); }
@@ -1037,6 +1037,13 @@ html[data-theme='tactile'] .wfe-drafts-tabs button[data-on] {
   .wfe-inspector { top: 50px; right: 10px; width: min(296px, calc(100% - 20px)); max-height: calc(100% - 118px); }
   .wfe-dock { bottom: 10px; max-width: calc(100% - 20px); }
   .wfe-dock > .wfe-dock-add > span { display: none; }
+}
+
+/* 小窗固定两行，给检查器标题留出第二行操作区。 */
+@media (max-width: 680px) {
+  .wfe-hud-top { flex-direction: column; }
+  .wfe-pill-right .ssw-engine { max-width: 96px; }
+  .wfe-inspector { top: 90px; max-height: calc(100% - 158px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

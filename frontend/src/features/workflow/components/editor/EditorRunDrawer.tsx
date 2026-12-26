@@ -3,9 +3,9 @@ import type * as React from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { workflowService, type WfArtifact, type WorkflowRun } from '@/features/workflow/services/workflowService'
 import { workflowRunLabel } from '@/features/workflow/services/workflowPresentation'
-import { RUN_STATUS_TXT, type FmNode } from '@/features/workflow/model/editorNodes'
+import { RUN_STATUS_TXT, workflowRunStatus, type FmNode } from '@/features/workflow/model/editorNodes'
 import { defForNode } from '@/features/workflow/model/workflowTemplates'
-import { workflowArtifactMedia } from '@/features/workflow/services/workflowGraph'
+import { workflowArtifactMedia } from '@/features/workflow/services/workflow/renderEvidence'
 import { useEditorArtifacts } from '@/features/workflow/hooks/editor/useEditorArtifacts'
 import type { TaskEvent } from '@/api/studioApi'
 import type { EditorInnerProps } from '@/features/workflow/WorkflowEditor'
@@ -62,6 +62,7 @@ export function EditorRunDrawer({
   workflowId,
 }: EditorRunDrawerProps) {
   if (!drawerOpen && !running) return null
+  const media = workflowArtifactMedia(viewing, lastRun)
 
   if (!drawerOpen && running) {
     return (
@@ -129,7 +130,7 @@ export function EditorRunDrawer({
                   onClick={() => { setLastRun(run); setLiveEvents([]); setViewing(null); setDrawerTab('events') }}
                 >
                   <b>{new Date(run.startedAt).toLocaleString('zh-CN')}</b>
-                  <span>{workflowRunLabel(run)} · 工作流 v{run.revision} · {RUN_STATUS_TXT[run.status] ?? run.status} · {run.artifacts.length} 项产物</span>
+                  <span>{workflowRunLabel(run)} · 工作流 v{run.revision} · {workflowRunStatus(run)} · {run.artifacts.length} 项产物</span>
                 </button>
               ))
             )}
@@ -156,7 +157,7 @@ export function EditorRunDrawer({
                   <button type="button" className="wfe-step" disabled={!onCanvas} onClick={() => onLocateNode(id)} title={onCanvas ? '在画布上定位这个节点' : '这个节点已不在画布上'}>
                     <i className="fm-dot" data-s={st === 'completed' ? 'done' : st === 'failed' ? 'failed' : st === 'running' ? 'running' : st === 'awaiting_info' ? 'waiting' : 'idle'} />
                     <span>{label}</span>
-                    <em>{RUN_STATUS_TXT[st] ?? '未运行'}</em>
+                    <em>{lastRun?.nodeIO?.[id]?.outputs.status === 'awaiting_review' ? '待审片交付' : RUN_STATUS_TXT[st] ?? '未运行'}</em>
                   </button>
                 </li>
               )
@@ -173,7 +174,7 @@ export function EditorRunDrawer({
                   <span>{viewing.filename}</span>
                   <button type="button" className="wfe-btn sm" onClick={() => setViewing(null)}>返回产物列表</button>
                 </div>
-                {workflowArtifactMedia(viewing) && <video className="wfe-artifact-video" src={workflowArtifactMedia(viewing)!} controls preload="metadata" aria-label="真实渲染产物预览" />}
+                {media && <video className="wfe-artifact-video" src={media} controls preload="metadata" aria-label="真实渲染产物预览" />}
                 <pre>{viewing.content}</pre>
               </div>
             ) : (

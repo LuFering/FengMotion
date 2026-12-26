@@ -75,11 +75,23 @@ test('cycles and duplicate IDs cannot silently enter a run', () => {
   const edges = [edge('a', 'a', 'b', 'render', 'render'), edge('b', 'b', 'a', 'render', 'render')]
   assert.ok(graph.workflowGraphProblems(nodes, edges).some((p) => /循环/.test(p.message)))
 })
-test('actual artifact parser never presents demo JSON or unsafe URLs as real video', () => {
-  assert.equal(graph.workflowArtifactMedia({ demo: true, content: '{"file":"https://example.com/a.mp4"}' }), null)
-  assert.equal(graph.workflowArtifactMedia({ demo: false, content: 'broken' }), null)
-  assert.equal(graph.workflowArtifactMedia({ demo: false, content: '{"file":"javascript:alert(1)"}' }), null)
-  assert.equal(graph.workflowArtifactMedia({ demo: false, content: '{"file":"http://127.0.0.1:8080/a.mp4"}' }), 'http://127.0.0.1:8080/a.mp4')
+test('产物随当前服务和原项目解析，忽略旧端口及外部地址，拒绝串运行', async () => {
+  const { workflowArtifactMedia } = await server.ssrLoadModule('/src/features/workflow/services/workflow/renderEvidence.ts')
+  const run = { id: 'r', projectId: 'project-a', demo: false }
+  const ref = { state: 'rendered', version: 1, runId: 'r', artifactPath: 'out/成片 1.mp4', file: 'https://example.org/stale.mp4' }
+  const media = (data, owner = run) => workflowArtifactMedia({ demo: false, content: JSON.stringify(data) }, owner)
+  const url = new URL(media(ref))
+  assert.equal(url.pathname, '/api/projects/project-a/artifacts/content')
+  assert.equal(url.searchParams.get('path'), ref.artifactPath)
+  assert.equal(media({ ...ref, file: undefined }), url.href)
+  assert.equal(media({ real: true, artifactPath: ref.artifactPath, version: 1 }), url.href)
+  assert.equal(media({ file: ref.file }), null)
+  assert.equal(media(ref, { ...run, projectId: undefined }), null)
+  assert.equal(media(ref, { ...run, demo: true }), null)
+  assert.equal(media({ ...ref, runId: 'other' }), null)
+  assert.equal(media({ ...ref, state: 'awaiting_info' }), null)
+  assert.equal(workflowArtifactMedia({ demo: false, content: 'broken' }, run), null)
+  assert.equal(workflowArtifactMedia({ demo: true, content: JSON.stringify(ref) }, run), null)
 })
 test('无后端未就绪时不自动注入演示工作流，且忽略未同步的历史自动种子并保留用户工作流', () => {
   values.clear()
@@ -435,6 +447,21 @@ async function awaitingDeliveryRun() {
   return { mod, wf, id, run, setReview }
 }
 const quiet = { onEvent() {}, onNodeStatus() {} }
+
+test('等待审片时定位接入交付的审片节点，仅同版通过后可交付', async () => {
+  const { deliveryAction } = await server.ssrLoadModule('/src/features/workflow/services/workflow/renderEvidence.ts')
+  const { workflowRunStatus } = await server.ssrLoadModule('/src/features/workflow/model/editorNodes.ts')
+  const { wf, id, run, setReview } = await awaitingDeliveryRun()
+  assert.equal(workflowRunStatus(run), '待审片交付')
+  assert.equal(workflowRunStatus({ ...run, nodeIO: {} }), '等待补充')
+  assert.deepEqual(deliveryAction(run, wf), { reviewId: id('review'), approved: false })
+  const saved = setReview({ checks: { done: true }, reviewedVersion: 2, reviewedArtifactPath: 'renders/v2.mp4', reviewedRunId: run.id })
+  assert.equal(deliveryAction(run, saved).approved, true)
+  assert.equal(deliveryAction(run, setReview({ reviewedVersion: 1 })).approved, false)
+  assert.equal(deliveryAction(run, setReview({ reviewedVersion: 2, checks: { rework: true } })).approved, false)
+  assert.equal(deliveryAction(run, { ...saved, projectId: 'other' }), null)
+  assert.equal(deliveryAction({ ...run, status: 'completed' }, saved), null)
+})
 
 test('continue delivery uses the latest saved review verdict and does not re-render', async t => {
   const fetchVideo = t.mock.method(globalThis, 'fetch', async () => new Response('v', { status: 206, headers: { 'content-type': 'video/mp4' } }))
