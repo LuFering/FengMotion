@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="119" height="46" viewBox="0 0 119 46">
+  <title>看样片</title>
+  <rect x="4" y="1.5" width="113" height="43" rx="10" fill="#122848" stroke="#48648b"/>
+  <path d="M28 15l12 8-12 8z" fill="#80bafa" stroke="#80bafa" stroke-linejoin="round" stroke-width="1.5"/>
+  <text x="74" y="29" fill="white" text-anchor="middle" font-family="system-ui,sans-serif" font-size="16" font-weight="600">看样片</text>
+</svg>
