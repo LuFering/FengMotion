@@ -38,7 +38,7 @@ FengMotion 代码作品，每支节选 3 秒。
 
 ## 从第一版到下一版
 
-> 帮我做个极光下火车穿过雪山的视频。
+> 让一列火车在极光下穿过雪山。
 
 第一版出来后，在时间线上选中列车入画的几秒，点「引用给 AI」。
 
@@ -50,7 +50,7 @@ FengMotion 代码作品，每支节选 3 秒。
   <sub>《极光列车》 · 开发版工作台实拍</sub>
 </p>
 
-在「实时」里看修改效果，满意后点「出片」。渲染成功后，新旧两版都可以回看。
+切到「实时」看改动，满意后点「出片」。渲染成功后，两版都能回看。
 
 ## 下载
 
@@ -62,7 +62,7 @@ FengMotion 代码作品，每支节选 3 秒。
 | macOS ARM64 | [DMG](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.dmg) · [ZIP](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.zip) |
 | Linux x86_64 | [AppImage](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-x86_64.AppImage) |
 
-预览和渲染需要 Node.js，AI 创作需要 [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) 和可用模型。[首次运行与配置](docs/getting-started.md)
+渲染需要 Node.js，创作需要 [DSH](https://github.com/deepseek-ai/DeepSeek-Harness) 和可用模型。[首次运行与配置](docs/getting-started.md)
 
 ## 界面画廊
 
