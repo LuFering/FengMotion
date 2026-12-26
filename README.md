@@ -1,135 +1,125 @@
 <div align="center">
 
-<img src="frontend/public/assets/brand/fengmotion-mark.png" alt="FengMotion" width="88" />
+<img src="frontend/public/assets/brand/fengmotion-mark.png" alt="" width="84" />
 
 # FengMotion
 
-### 从一句话，到一条片子。
+**用一句话做出第一版，选中画面继续改。**
 
-用自然语言创作视频，在画面中提出修改，让每一轮结果都有迹可循。
+FengMotion 是本地运行的 AI 视频创作桌面应用。AI 把你的描述写成可编辑的 Remotion 工程，你可以预览、修改，再渲染出新版本。
 
-<p>
-  <img alt="开发版本 0.1.3" src="https://img.shields.io/badge/version-0.1.3-2463EB?style=flat-square" />
-  <img alt="持续开发中" src="https://img.shields.io/badge/status-in_development-64748B?style=flat-square" />
-  <img alt="Electron 桌面应用" src="https://img.shields.io/badge/desktop-Electron-1E293B?style=flat-square" />
-  <img alt="Remotion 视频渲染" src="https://img.shields.io/badge/video-Remotion-1E293B?style=flat-square" />
-</p>
-
-[下载试用](https://github.com/LuFering/FengMotion/releases) · [项目主页](https://lufering.github.io/FengMotion/) · [开发进度](PROGRESS.md) · [路线图](ROADMAP.md) · [反馈问题](https://github.com/LuFering/FengMotion/issues)
+[下载安装](#下载安装) · [做一条短片](#做一条短片) · [本地开发](#本地开发) · [项目主页](https://lufering.github.io/FengMotion/) · [反馈问题](https://github.com/LuFering/FengMotion/issues)
 
 </div>
 
 <p align="center">
-  <img src="docs/assets/screenshots/workbench-coffee.png" alt="FengMotion 桌面工作台：coffee 科普视频、柱状图画面、五段时间线与引用给 AI 入口" width="1100" />
+  <img src="docs/assets/screenshots/workbench-coffee.png" alt="咖啡科普短片的工作台，预览中显示柱状图，时间线上选中了第 3 至 11 秒的片段" width="1100" />
+  <br />
+  <sub>30 秒咖啡科普短片 · 选中第 3 至 11 秒，点击「引用给 AI」，把修改意见和片段一起发出。</sub>
 </p>
 
-<p align="center"><sub>真实桌面截图 · coffee 30 秒科普短片 · 成片预览、版本与片段定位<br />支持截图和区域引用。画面对象点选与属性面板尚未接入；后端已提供版本化文字编辑接口。</sub></p>
+## 下载安装
 
-## 把想法做成可继续修改的工程
+[**v0.1.3 发布页**](https://github.com/LuFering/FengMotion/releases/tag/v0.1.3) 提供以下桌面包。其他版本见 [全部发布记录](https://github.com/LuFering/FengMotion/releases)。
 
-FengMotion 是一款本地运行的 AI 视频创作桌面应用。你描述内容、风格和修改意图，Agent 编写或修改真实的 Remotion 工程，应用负责渲染、保存版本和展示结果。需求、源码、素材与成片留在自己的电脑里；模型调用仍取决于你配置的服务。
+| 系统 | 下载 |
+| --- | --- |
+| Windows · x64 | [安装程序](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-win-x64-setup.exe) · [便携版](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-win-x64-portable.exe) |
+| macOS · Apple 芯片 | [DMG](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.dmg) · [ZIP](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-mac-arm64.zip) |
+| Linux · x86_64 | [AppImage](https://github.com/LuFering/FengMotion/releases/download/v0.1.3/FengMotion-0.1.3-x86_64.AppImage) |
 
-可以从一句话开始，也可以带上图片、视频、参考片段或特效技法。不要求每次创作先写分镜或配置工作流。
-
-```text
-描述想法 → 选择参考与素材 → Agent 编写工程 → 渲染并保存版本
-    ↑                                         ↓
-    └──────── 引用画面 / 框选区域 / 指定时间段 ─────┘
-```
-
-| 创作 | 调整 | 积累 |
-| :--- | :--- | :--- |
-| 自然语言驱动代码与动画；过程展示阶段说明、工具调用和文件变更。 | 预览成片、定位片段、圈出画面区域，再把明确的修改要求交给 AI。 | 保留源码快照和视频版本，复用素材、参考片、技法与工作流预设。 |
-
-## 当前能做到哪里
-
-当前源码版本为 **0.1.3**，持续开发中。下表描述截至 **2026-11-20** 的实现；本地开发进展与公开安装包的发布时间分别记录。
-
-| 能力 | 当前状态 |
-| :--- | :--- |
-| 对话创作与渲染 | 已接通 Agent 修改工程、后台创作任务、渲染和结果回读；需配置可用引擎与模型。 |
-| 版本与轨道 | 源码快照、版本恢复、按视频保存轨道；有可靠历史来源时可补建轨道。已用 coffee 和独立样例实测。 |
-| 画面反馈 | 当前帧、框选区域、时间范围可随意见传递；轨道片段可定位并引用给 AI。 |
-| Skill → 工作流预设 | 支持导入、生成映射草稿、职责校验、人工审阅启用和关联项目。 |
-| 素材与参考 | 支持素材、参考片段和技法管理及引用；送入上下文不等于模型已正确采用。 |
-| 画面元素 | 后端提供按版本读取声明文字及修改文字、生成新版本的接口；当前桌面 UI 尚未接入元素点选与属性面板。 |
-| 自动审片与多平台 | 完整视觉审片、自动返工仍需开发；有多平台打包配置，本轮桌面实测覆盖 Linux。 |
-
-具体证据、限制和下一步见 [项目进度](PROGRESS.md)。新功能先在 [未发布记录](CHANGELOG.md) 中登记，不等同于已发布版本。
-
-## 下载与运行
-
-在 [GitHub Releases](https://github.com/LuFering/FengMotion/releases) 选择与你的系统匹配的实际发布资产。Linux AppImage 下载后赋予执行权限，例如：
+在 Linux 上，进入下载目录后执行以下命令。
 
 ```bash
-chmod +x './FengMotion-<版本>-x86_64.AppImage'
-'./FengMotion-<版本>-x86_64.AppImage'
+chmod +x FengMotion-0.1.3-x86_64.AppImage
+./FengMotion-0.1.3-x86_64.AppImage
 ```
 
-桌面包包含后端、Java 运行时和渲染资源。AI 创作还需要本机配置可用的执行引擎与模型；DSH 路径见 [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness)。渲染依赖 Node.js，首次使用可能下载 Chromium。跨机器与其他平台的安装兼容性以实际验证为准。
+### 首次创作前的准备
 
-<details>
-<summary><strong>本地开发：依赖、启动与检查</strong></summary>
+- **预览与渲染**需要 Node.js。桌面包自带 Java 运行时和后端，首次渲染可能需要联网下载 Chromium。
+- **AI 对话与创作**需要安装 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/DeepSeek-Harness)，配置可用的模型服务。请确认应用能找到 `dsh`，并核对 [后端配置](backend/src/main/resources/application.yml) 中的 `fengmotion.harness`。用 `FENGMOTION_DSH_PATCH` 指定本机配置文件，通过 `FENGMOTION_HARNESS_PROVIDER` 和 `FENGMOTION_HARNESS_MODEL` 指定匹配的服务商和模型。
 
-准备 Node.js 22.18+ 与 npm、Java 21、Maven；媒体元数据和缩略图需要 FFmpeg / ffprobe。Node.js 22.18+ 可直接运行仓库中导入 TypeScript 的 Node 测试。
+工程、素材和成片保存在本机。使用远程模型时，创作请求及相关上下文会发送到所配置的服务。请先确认素材可以分享。
 
-**1. 获取源码与依赖**
+## 做一条短片
+
+新建项目，试着输入这段需求。你也可以带上自己的图片、视频或参考片段。
+
+> 做一条 30 秒的横屏短片，介绍手冲咖啡。开头用特写展示咖啡豆，中段用动画演示注水，结尾用一张卡片总结步骤。用米白底和深棕色大字。
+
+拿到第一版后，按修改目标选择操作。
+
+| 想改什么 | 在工作台里怎么做 |
+| --- | --- |
+| 标题太小 | 在当前版本切到「实时」，点选标题。如果工具栏提供「字号与排版」，调大字号并查看效果。只有能定位到可写源码的属性支持直接修改。 |
+| 注水动画太快 | 在时间线上选中对应片段，点「引用给 AI」，补充“把注水动作放慢两秒，保留开场和结尾”。也可以框选画面区域，说明要改的位置。 |
+| 想保留改前和改后两个版本 | 实时编辑先写入工作稿。看到「有未出片的改动」时，点「出片」。渲染成功后再从版本菜单回看上一版。 |
+
+**「实时」显示当前工程，「成片」播放已渲染的视频。** 如果改过的标题还没出现在成片里，先检查工作稿是否已出片。了解更多可查看[实时预览](frontend/docs/contracts/live-preview.md)和[工作稿与版本](frontend/docs/contracts/workbench-source.md)。
+
+## 本地开发
+
+以下 Bash 命令启动 Spring Boot 后端和 Vite 前端。准备好 Git、Node.js 22.18+、npm、JDK 21、Maven、FFmpeg 和 ffprobe。构建 Electron 安装包另见[桌面开发指南](desktop/README.md)。
+
+**1. 获取源码并安装前端和渲染依赖**
 
 ```bash
 git clone https://github.com/LuFering/FengMotion.git
 cd FengMotion
 npm --prefix frontend ci
-npm --prefix desktop ci
 ```
 
-**2. 启动后端**（从仓库根目录执行）
+**2. 在仓库根目录启动后端**
+
+默认项目目录为 `~/FengMotion/projects/`，数据库与上传文件在 `~/.config/FengMotion/data/`。开发服务和桌面应用默认共用这些数据，启动前请退出使用同一数据库的实例。
 
 ```bash
+export FENGMOTION_NODE="$(command -v node)"
 export FENGMOTION_REMOTION_DIR="$PWD/backend/remotion"
 export FENGMOTION_NODE_MODULES="$PWD/frontend/node_modules"
+export FENGMOTION_LIVE_PREVIEW_DIR="$PWD/frontend/live-preview"
 export FENGMOTION_WORKFLOW_DIR="$PWD/frontend/workflow-v0.1.1"
-cd backend
-mvn spring-boot:run
+(cd backend && mvn spring-boot:run)
 ```
 
-显式指定目录可避免默认配置中的旧工作区相对路径影响首次启动。DSH 的 `patch`、provider 与 model 需按自己的环境设置，不能直接沿用示例值。详见 [后端说明](backend/README.md)。
-
-**3. 在另一终端启动前端**
+**3. 在另一个终端进入仓库根目录，检查后端并启动前端**
 
 ```bash
-cd FengMotion/frontend
-npm run dev
+curl --fail http://127.0.0.1:8080/api/health
+npm --prefix frontend run dev
 ```
 
-开发前端通常位于 `http://localhost:5173`，后端默认位于 `http://127.0.0.1:8080`。桌面壳启动后端时会选择端口并向前端传递实际地址。
+打开 Vite 输出的地址，通常是 `http://localhost:5173`。健康检查只验证后端可访问。若 AI 无法响应，先检查 DSH 和模型配置。若实时预览无法启动，检查 Node.js 路径、前端依赖和预览目录。
 
-**4. 检查与构建**（从仓库根目录执行）
+<details>
+<summary>测试与构建命令</summary>
+
+在仓库根目录执行。以下后端命令沿用 CI 的独立测试目录。
 
 ```bash
-curl http://127.0.0.1:8080/api/health
-(cd backend && mvn clean package && node --test src/test/*.test.mjs)
 (cd frontend && node --test tests/*.test.mjs && npm run build)
-(cd desktop && npm run build:shell)
+(cd backend && node --test src/test/*.test.mjs && mvn clean package \
+  -Dfengmotion.data-dir=./target/ci/data \
+  -Dfengmotion.workspace-root=./target/ci/projects \
+  -Dfengmotion.retrieval.enabled=false -Dfengmotion.retrieval.embedding.api-key=)
+npm --prefix desktop ci
+npm --prefix desktop run build:shell
 ```
 
-健康检查只证明服务启动，AI 创作和真实渲染需另行验证。桌面资源准备、安装和打包见 [desktop/README.md](desktop/README.md)。
+完整的持续集成步骤见[构建与测试](.github/workflows/checks.yml)。
 
 </details>
 
-## 工程与数据
+## 参与开发
 
-| 目录 | 职责 | 深入阅读 |
-| :--- | :--- | :--- |
-| `backend/` | Java 21 / Spring Boot / SQLite；项目、对话、创作、渲染与产物模块 | [体系地图](backend/SYSTEM_MAP.md) · [开发指南](backend/DEVELOPMENT.md) |
-| `frontend/` | React / TypeScript；工作台、场景编辑器、资源库与工作流 | [前端架构](frontend/ARCHITECTURE.md) |
-| `desktop/` | Electron；桌面窗口、内置服务、运行资源与打包 | [桌面开发](desktop/README.md) |
-| `frontend/workflow-v0.1.1/` | 创作方法、节点协议、模板与工具 | [工作流说明](frontend/workflow-v0.1.1/README.md) |
-| `docs/` | 项目展示网站、契约、研究记录与 README 截图 | [截图来源](docs/assets/screenshots/README.md) |
+从 `main` 创建主题分支，提交前按[贡献指南](CONTRIBUTING.md)说明改动和验证范围。`feat/*` 分支包含开发中的工作。核对安装包行为时，请查看[对应版本的源码](https://github.com/LuFering/FengMotion/tree/v0.1.3)和[版本记录](CHANGELOG.md)。
 
-Linux 默认项目目录为 `~/FengMotion/projects/`，应用数据位于 `~/.config/FengMotion/data/`。新渲染会保存源码快照、独立视频和对应轨道文件；恢复旧工程会新增版本，保留历史记录。请勿提交个人数据库、模型密钥或本机配置。
+| 方向 | 入口 |
+| --- | --- |
+| 工作台、时间线与资源库 | [React / TypeScript 前端](frontend/ARCHITECTURE.md) · [接口契约](frontend/docs/contracts/README.md) |
+| 项目、AI 创作与渲染 | [Java / Spring Boot / SQLite 后端](backend/README.md) · [系统地图](backend/SYSTEM_MAP.md) |
+| 桌面窗口与打包 | [Electron 桌面壳](desktop/README.md) |
+| 创作方法、模板与工具 | [工作流说明](frontend/workflow-v0.1.1/README.md) |
 
-## 接下来
-
-优先打通**工程版本 → 可编辑元素 → 受控修改 → 新版本渲染**：让画面中的标题、图形和图表参数能够绑定到真实工程。与此同时完善长任务恢复、错误诊断和部署一致性。具体拆分与验收条件见 [路线图](ROADMAP.md)。
-
-欢迎通过 [Issues](https://github.com/LuFering/FengMotion/issues) 提交使用问题或创作案例，通过 [贡献指南](CONTRIBUTING.md) 参与开发。反馈时带上操作步骤、系统环境、所用版本及可分享的截图，会更容易复现和解决。
+查看[开发进度](PROGRESS.md)和[路线图](ROADMAP.md)，或在 [Issues](https://github.com/LuFering/FengMotion/issues) 分享案例、报告问题。反馈时请附上版本、系统、复现步骤及相关时间点，分享日志和截图前请移除密钥与私人素材。
