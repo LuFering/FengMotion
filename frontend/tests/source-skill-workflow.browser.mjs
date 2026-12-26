@@ -184,7 +184,7 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     /* 先给 p2 建一条未确认身份，模拟「结果未知」 */
     await page.evaluate(() => {
       sessionStorage.setItem('fengmotion:source-skill-request:v1', JSON.stringify({
-        'p2|wf1|2|s1|run': { requestId: '11111111-1111-4111-8111-111111111111', projectId: 'p2', workflowId: 'wf1', integrationRevision: 2, stepId: 's1', action: 'run', instruction: 'x', expectedRevision: 7, engine: {}, createdAt: 'now' },
+        'p2|wf1|skill1|2|s1|run': { requestId: '11111111-1111-4111-8111-111111111111', projectId: 'p2', workflowId: 'wf1', skillId: 'skill1', integrationRevision: 2, stepId: 's1', action: 'run', instruction: 'x', expectedRevision: 7, engine: {}, createdAt: 'now' },
       }))
     })
     /* p1 的 GET 故意慢：切走之后才回来 */
@@ -198,7 +198,7 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     const view = await hookView(page)
     assert.equal(view.identity?.projectId, 'p2', '显示的是新项目')
     const saved = await stored(page)
-    assert.ok(saved['p2|wf1|2|s1|run'], '切项目不删除未确认的请求身份')
+    assert.ok(saved['p2|wf1|skill1|2|s1|run'], '切项目不删除未确认的请求身份')
     await page.close()
   })
 
@@ -222,7 +222,7 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     await page.evaluate(() => {
       window.__ssw.other = { ...window.__ssw.ledger, projectId: 'p2', revision: 9 }
       window.__ssw.behavior.holdNextRun = true
-      sessionStorage.setItem('fengmotion:source-skill-draft:p2:wf1', '另一个项目的意见')
+      sessionStorage.setItem('fengmotion:source-skill-draft:p2:wf1:skill1:2:s1', '另一个项目的意见')
     })
     const first = hookCall(page, 'act', 'start', 's1', '一封寄往冬天的信')
     await page.waitForFunction(() => !!window.__ssw.behavior.releaseRun)
@@ -231,7 +231,7 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     await page.evaluate(() => window.__ssw.behavior.releaseRun())
     await first
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    assert.ok((await stored(page))['p1|wf1|2|s1|run'])
+    assert.ok((await stored(page))['p1|wf1|skill1|2|s1|run'])
     assert.equal(await page.evaluate(() => window.__hook.draft), '另一个项目的意见')
     assert.equal(await page.evaluate(() => window.__hook.busy), null)
     await page.close()
@@ -270,7 +270,7 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     await first
     await page.waitForFunction(() => !window.__hook.busy)
     assert.equal(await page.evaluate(() => window.__hook.draft), '加一点镜头光晕')
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('fengmotion:source-skill-draft:p1:wf1')), '加一点镜头光晕')
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('fengmotion:source-skill-draft:p1:wf1:skill1:2:s1')), '加一点镜头光晕')
     assert.deepEqual(await page.evaluate(() => window.__hook.references.map(item => item.id)), ['ref-2'])
     await page.close()
   })
@@ -281,7 +281,7 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     await page.waitForFunction(() => window.__hook.draft === '四季轮转')
     await hookCall(page, 'act', 'start', 's1', '四季轮转')
     await page.waitForFunction(() => !window.__hook.busy && !window.__hook.draft)
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('fengmotion:source-skill-draft:p1:wf1')), null)
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('fengmotion:source-skill-draft:p1:wf1:skill1:2:s1')), null)
     await page.close()
   })
 
@@ -353,10 +353,178 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     })
     assert.ok(fontPx.size >= 12 && fontPx.width > 100, `卡片文字应可读，实际 ${JSON.stringify(fontPx)}`)
     await page.getByRole('button', { name: '适配' }).click()
-    await page.getByRole('button', { name: '当前步骤' }).click()
+    await page.getByRole('button', { name: '当前步骤', exact: true }).click()
     await sleep(300)
     /* 没有出片条件时不出现工作台按钮 */
     assert.equal(await page.getByRole('button', { name: '去工作台出片' }).count(), 0)
+    await page.close()
+  })
+
+  test('草稿与附件按步骤隔离；切换步骤与刷新保留未发内容', async () => {
+    const page = await open({
+      ledger: {
+        steps: [
+          { id: 's1', status: 'completed', artifacts: [{ path: 'out/plan.json', sha256: 'a'.repeat(64), sizeBytes: 12 }] },
+          { id: 's2', status: 'pending' },
+          { id: 's3', status: 'pending' },
+        ],
+      },
+    })
+    const draft = page.locator('.ssw-draft textarea')
+    await draft.fill('第一步未发送的重做要求')
+    await page.locator('.ssw-card').nth(1).click()
+    await sleep(120)
+    assert.equal(await draft.inputValue(), '', '第二步不继承第一步的草稿')
+    await draft.fill('第二步补充要求')
+    await page.locator('.ssw-card').first().click()
+    await sleep(120)
+    assert.equal(await draft.inputValue(), '第一步未发送的重做要求', '切回第一步保留原草稿')
+
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.waitForFunction(() => !!document.querySelector('.ssw-card'))
+    await page.locator('.ssw-card').first().click()
+    await page.waitForFunction(() => !!document.querySelector('.ssw-draft textarea'))
+    assert.equal(await page.locator('.ssw-draft textarea').inputValue(), '第一步未发送的重做要求', '刷新后保留未发送要求')
+    await page.locator('.ssw-card').nth(1).click()
+    await sleep(120)
+    assert.equal(await page.locator('.ssw-draft textarea').inputValue(), '第二步补充要求', '刷新后第二步草稿也不串步')
+    await page.close()
+  })
+
+  test('迟到上传只回填出发步骤，不串到后来切换的步骤', async () => {
+    const page = await open({
+      ledger: {
+        steps: [
+          { id: 's1', status: 'completed', artifacts: [{ path: 'out/plan.json', sha256: 'a'.repeat(64), sizeBytes: 12 }] },
+          { id: 's2', status: 'pending' },
+          { id: 's3', status: 'pending' },
+        ],
+      },
+    })
+    await page.evaluate(() => { window.__ssw.behavior.holdNextUpload = true })
+    await page.locator('.ssw-actions input[type=file]').setInputFiles({
+      name: 'voice.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('audio'),
+    })
+    await page.waitForFunction(() => !!window.__ssw.behavior.releaseUpload)
+    await page.locator('.ssw-card').nth(1).click()
+    await sleep(120)
+    assert.equal(await page.locator('.ssw-upload-chip').count(), 0)
+    await page.evaluate(() => window.__ssw.behavior.releaseUpload?.())
+    await page.waitForFunction(() => {
+      const raw = sessionStorage.getItem('fengmotion:source-skill-references:p1:wf1:skill1:2:s1')
+      return !!raw && raw.includes('voice.mp3')
+    })
+    assert.equal(await page.locator('.ssw-upload-chip').count(), 0, '迟到附件不回填当前查看的第二步')
+    await page.locator('.ssw-card').first().click()
+    await page.waitForFunction(() => document.querySelectorAll('.ssw-upload-chip').length === 1)
+    assert.match(await page.locator('.ssw-upload-chip').innerText(), /voice\.mp3/)
+    await page.close()
+  })
+
+  test('409 明确拒绝保留草稿与附件，刷新后仍可继续', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'pending' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await page.evaluate(() => { window.__ssw.behavior.runStatus = 409 })
+    await page.locator('.ssw-draft textarea').fill('被 409 挡住的要求')
+    await page.locator('.ssw-actions input[type=file]').setInputFiles({
+      name: 'brief.md', mimeType: 'text/markdown', buffer: Buffer.from('# brief'),
+    })
+    await page.waitForFunction(() => document.querySelectorAll('.ssw-upload-chip').length === 1)
+    await page.getByRole('button', { name: '开始这一步' }).click()
+    await page.waitForFunction(() => /已经变化/.test(document.querySelector('.ssw-alert')?.textContent ?? ''))
+    assert.equal(await page.locator('.ssw-draft textarea').inputValue(), '被 409 挡住的要求')
+    assert.match(await page.locator('.ssw-upload-chip').innerText(), /brief\.md/)
+
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.waitForFunction(() => !!document.querySelector('.ssw-card'))
+    await page.locator('.ssw-card').first().click()
+    await page.waitForFunction(() => !!document.querySelector('.ssw-draft textarea'))
+    assert.equal(await page.locator('.ssw-draft textarea').inputValue(), '被 409 挡住的要求')
+    await page.waitForFunction(() => document.querySelectorAll('.ssw-upload-chip').length === 1)
+    assert.match(await page.locator('.ssw-upload-chip').innerText(), /brief\.md/)
+    await page.close()
+  })
+
+  test('提交期间切步骤：只清理已发出步骤的内容，新步骤草稿与附件保留', async () => {
+    const page = await open({
+      ledger: {
+        steps: [
+          { id: 's1', status: 'completed', artifacts: [{ path: 'out/plan.json', sha256: 'a'.repeat(64), sizeBytes: 12 }] },
+          { id: 's2', status: 'pending' },
+          { id: 's3', status: 'pending' },
+        ],
+      },
+    })
+    const draft = page.locator('.ssw-draft textarea')
+    await draft.fill('第一步将发出')
+    await page.locator('.ssw-actions input[type=file]').setInputFiles({
+      name: 'voice.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('audio'),
+    })
+    await page.waitForFunction(() => document.querySelectorAll('.ssw-upload-chip').length === 1)
+    await page.locator('.ssw-card').nth(1).click()
+    await sleep(120)
+    await draft.fill('第二步未发出要求')
+    await page.locator('.ssw-actions input[type=file]').setInputFiles({
+      name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# notes'),
+    })
+    await page.waitForFunction(() => document.querySelectorAll('.ssw-upload-chip').length === 1)
+    await page.locator('.ssw-card').first().click()
+    await sleep(120)
+    await page.evaluate(() => { window.__ssw.behavior.holdNextRun = true })
+    await page.getByRole('button', { name: '确认重做' }).click()
+    await page.waitForFunction(() => !!window.__ssw.behavior.releaseRun)
+    await page.locator('.ssw-card').nth(1).click()
+    await sleep(120)
+    assert.equal(await page.locator('.ssw-draft textarea').inputValue(), '第二步未发出要求')
+    await page.evaluate(() => window.__ssw.behavior.releaseRun?.())
+    await page.waitForFunction(() => {
+      const s1Draft = sessionStorage.getItem('fengmotion:source-skill-draft:p1:wf1:skill1:2:s1')
+      const s1Refs = sessionStorage.getItem('fengmotion:source-skill-references:p1:wf1:skill1:2:s1')
+      const s2Draft = sessionStorage.getItem('fengmotion:source-skill-draft:p1:wf1:skill1:2:s2')
+      const s2Refs = sessionStorage.getItem('fengmotion:source-skill-references:p1:wf1:skill1:2:s2')
+      return !s1Draft && !s1Refs && s2Draft === '第二步未发出要求' && !!s2Refs && s2Refs.includes('notes.md')
+    })
+    assert.equal(await page.locator('.ssw-draft textarea').inputValue(), '第二步未发出要求')
+    assert.match(await page.locator('.ssw-upload-chip').innerText(), /notes\.md/)
+    await page.close()
+  })
+
+  test('顶部只定位当前步骤；重做前列出后续步骤与会失效的成果', async () => {
+    const page = await open({
+      ledger: {
+        steps: [
+          { id: 's1', status: 'completed', artifacts: [{ path: 'out/plan.json', sha256: 'a'.repeat(64), sizeBytes: 12 }] },
+          { id: 's2', status: 'completed', artifacts: [{ path: 'out/shot.png', sha256: 'b'.repeat(64), sizeBytes: 34 }] },
+          { id: 's3', status: 'pending' },
+        ],
+      },
+    })
+    assert.equal(await page.getByRole('button', { name: /开始制作|继续流程/ }).count(), 0)
+    const topLocate = page.getByRole('button', { name: '定位当前步骤' })
+    assert.equal(await topLocate.count(), 1)
+    await topLocate.click()
+    await sleep(120)
+    assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0, '顶部按钮只定位不提交')
+    assert.match(await page.locator('.ssw-panel-num').innerText(), /第 3 \/ 3 步/)
+
+    await page.locator('.ssw-card').first().click()
+    await sleep(120)
+    const impact = page.locator('.ssw-rerun-impact')
+    assert.match(await impact.innerText(), /第 2 步/)
+    assert.match(await impact.innerText(), /shot\.png/, '重做前列出将失效的成果')
+    assert.equal(await page.getByRole('button', { name: '确认重做' }).count(), 0)
+    await page.getByRole('button', { name: '重做这一步' }).click()
+    assert.equal(await page.getByRole('button', { name: '确认重做' }).count(), 1)
+    assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0, '确认前不提交')
+
+    await page.locator('.ssw-draft textarea').fill('重新做第一步')
+    await page.getByRole('button', { name: '确认重做' }).click()
+    await page.waitForFunction(() => window.__ssw.log.some((entry) => entry.path.endsWith('/run')))
+    const runs = (await log(page)).filter((entry) => entry.path.endsWith('/run'))
+    assert.equal(runs.length, 1)
+    assert.equal(runs[0].body.stepId, 's1')
+    assert.equal(runs[0].body.instruction, '重新做第一步')
     await page.close()
   })
 

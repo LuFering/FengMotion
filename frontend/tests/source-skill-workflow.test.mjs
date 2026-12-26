@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const src = (path) => readFileSync(`${root}/src/${path}`, 'utf8')
 
 let server
-let model, requests, graph, apiModule, apiIndex, presentation
+let model, requests, inputs, graph, apiModule, apiIndex, presentation
 const values = new Map()
 const sessionValues = new Map()
 
@@ -32,6 +32,7 @@ before(async () => {
   server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' })
   model = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillWorkflow.ts')
   requests = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillRequests.ts')
+  inputs = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillInputs.ts')
   graph = await server.ssrLoadModule('/src/features/workflow/model/sourceSkillGraph.ts')
   presentation = await server.ssrLoadModule('/src/features/workflow/model/sourceStepPresentation.ts')
   apiModule = await server.ssrLoadModule('/src/api/skillWorkflow.ts')
@@ -137,6 +138,22 @@ test('顺序与动作：前置未完成禁跳；首步开始、needs_input 继�
   assert.equal(rerun.kind, 'rerun')
   assert.equal(rerun.invalidatesFollowing, 2, '重做首步要让后面两步失效，界面必须明说')
   assert.equal(model.sourceStepAction(done.steps[2], done).invalidatesFollowing, 0)
+
+  const untouched = views(['completed', 'pending', 'pending'])
+  assert.equal(model.sourceStepAction(untouched.steps[0], untouched).invalidatesFollowing, 0, '后端不清未开始的 pending 步骤')
+  assert.deepEqual(model.rerunImpactSteps(untouched, 0), [])
+  const withArtifacts = model.buildSourceStepView({
+    steps,
+    state: state([
+      { id: 'a', status: 'completed', artifacts: [{ path: 'out/a.png', sha256: 'a', sizeBytes: 1 }] },
+      { id: 'b', status: 'completed', artifacts: [{ path: 'out/b.png', sha256: 'b', sizeBytes: 2 }] },
+      { id: 'c', status: 'pending' },
+    ]),
+  })
+  const impact = model.rerunImpactSteps(withArtifacts, 0)
+  assert.equal(impact.length, 1)
+  assert.equal(impact[0].id, 'b')
+  assert.deepEqual(impact[0].artifacts, ['out/b.png'])
 })
 
 test('当前步骤 = 第一个没完成的步骤；全完成时为 null', () => {
@@ -212,13 +229,16 @@ test('状态机：进入与刷新只 GET；运行中轮询；取消等服务确�
 
 test('身份：同一意图复用同一 requestId；不同步骤/项目各自独立；只记 UUID；切项目保留隔离身份', () => {
   requests.__resetSourceRequests()
-  const scope = { projectId: 'p1', workflowId: 'wf1', integrationRevision: 3, stepId: 's1', action: 'run', instruction: '做一支竖屏短片' }
+  const scope = { projectId: 'p1', workflowId: 'wf1', skillId: 'skill1', integrationRevision: 3, stepId: 's1', action: 'run', instruction: '做一支竖屏短片' }
   assert.equal(requests.readSourceRequest(scope), null)
   const first = requests.newRequestId()
   requests.writeSourceRequest({ requestId: first, ...scope, expectedRevision:4,engine:{harness:'codex',model:'m'},createdAt: new Date().toISOString() })
   assert.equal(requests.readSourceRequest(scope).requestId, first, '重复点击读到同一身份')
   const other = requests.readSourceRequest({ ...scope, stepId: 's2' })
   assert.equal(other, null, '不同步骤不复用身份')
+  assert.equal(requests.readSourceRequest({ ...scope, skillId: 'skill2' }), null, '不同技能不复用身份')
+  assert.equal(requests.readSourceRequest({ ...scope, workflowId: 'wf2' }), null, '不同定义不复用身份')
+  assert.equal(requests.readSourceRequest({ ...scope, integrationRevision: 4 }), null, '不同接入修订不复用身份')
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
   assert.match(first, uuid)
   requests.discardSourceRequest(scope)
@@ -226,6 +246,36 @@ test('身份：同一意图复用同一 requestId；不同步骤/项目各自独
   requests.writeSourceRequest({ requestId:first,...scope,expectedRevision:4,engine:{harness:'codex',model:'m'},createdAt:'now' })
   assert.equal(requests.readSourceRequest({...scope,projectId:'p2'}),null)
   assert.equal(requests.readSourceRequest(scope).requestId,first,'切项目只隔离，不能丢未确认身份')
+})
+
+test('草稿与附件键按项目/定义/技能/接入修订/步骤隔离；刷新可恢复且互不覆盖', () => {
+  const base = { projectId: 'p1', workflowId: 'wf1', skillId: 'skill1', integrationRevision: 2, stepId: 's1' }
+  const draftKey = inputs.sourceDraftStorageKey(base)
+  const refsKey = inputs.sourceReferencesStorageKey(base)
+  assert.equal(draftKey, 'fengmotion:source-skill-draft:p1:wf1:skill1:2:s1')
+  assert.equal(refsKey, 'fengmotion:source-skill-references:p1:wf1:skill1:2:s1')
+  const variants = [
+    { ...base, projectId: 'p2' },
+    { ...base, workflowId: 'wf2' },
+    { ...base, skillId: 'skill2' },
+    { ...base, integrationRevision: 3 },
+    { ...base, stepId: 's2' },
+  ]
+  for (const variant of variants) {
+    assert.notEqual(inputs.sourceDraftStorageKey(variant), draftKey)
+    assert.notEqual(inputs.sourceReferencesStorageKey(variant), refsKey)
+  }
+  const ref = { id: 'upload:f1', role: 'context', kind: 'upload', fileId: 'f1', name: 'a.mp3', purpose: 'audio', label: 'a.mp3' }
+  inputs.writeSourceDraft(draftKey, '第一步未发送要求')
+  inputs.writeSourceReferences(refsKey, [ref])
+  inputs.writeSourceDraft(inputs.sourceDraftStorageKey({ ...base, stepId: 's2' }), '第二步要求')
+  assert.equal(inputs.readSourceDraft(draftKey), '第一步未发送要求', '读回本步骤草稿')
+  assert.deepEqual(inputs.readSourceReferences(refsKey), [ref], '读回本步骤附件')
+  assert.equal(inputs.readSourceDraft(inputs.sourceDraftStorageKey({ ...base, stepId: 's2' })), '第二步要求')
+  assert.equal(inputs.readSourceReferences(inputs.sourceReferencesStorageKey({ ...base, skillId: 'skill2' })).length, 0)
+  inputs.writeSourceDraft(draftKey, '')
+  assert.equal(inputs.readSourceDraft(draftKey), '')
+  assert.equal(sessionValues.has(draftKey), false, '清空草稿时移除键')
 })
 
 test('身份共享在途请求：连点不会产生第二个 UUID / 第二次调用', async () => {
@@ -301,6 +351,11 @@ test('可选步骤识别、skippedReason 与 renderReadyReason 透传', () => {
   const editor = src('features/workflow/components/SourceSkillWorkflowEditor.tsx')
   assert.match(editor, /'\.srt',\s*'\.lrc',\s*'\.md',\s*'\.txt'/, '步骤上传支持 SRT/LRC 字幕歌词与 MD/TXT 资料')
   assert.match(editor, /toggleReferencePurpose/, '支持在素材胶囊上切换「用作素材 / 仅作参考」')
+  assert.match(editor, /定位当前步骤/, '顶部只定位的按钮如实写「定位当前步骤」')
+  assert.doesNotMatch(editor, /继续流程|开始制作/, '顶部不再用提交语义的文案')
+  assert.match(editor, /rerunImpactSteps\(view, selected\.index\)/, '重做前列出受影响的后续步骤与成果')
+  assert.match(editor, /activeStepId: selectedStepId/, '草稿与附件随当前步骤切换')
+  assert.match(editor, /addReferences\(\[[\s\S]*?\], originStepId\)/, '迟到上传只回填出发步骤')
 })
 
 test('请求使用当前引擎选择，不默认换模型', () => {

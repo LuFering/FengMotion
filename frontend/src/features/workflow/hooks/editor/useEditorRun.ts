@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { documentsStatus, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 import { workflowService, startDemoRun, startSingleNodeRun, type DemoRunHandle, type WorkflowRun, type WfArtifact, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import { activeWorkflowRun } from '@/features/workflow/services/workflow/demoRun'
+import { getProjectWorkflowBinding, type ProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
 import { studioHttpApi } from '@/api'
 import type { WorkflowLegacyDrafts } from '@/features/workflow/model/workflowTemplates'
 import { useUnsavedEditor } from '@/shared/navigation/navigationGuardContext'
@@ -79,6 +80,9 @@ export async function launchGuardedRun(args: GuardedRunLaunch): Promise<DemoRunH
 }
 
 export interface UseEditorRunArgs {
+  expectedBinding: ProjectWorkflowBinding | null
+  skipDefault: boolean
+  clearOverride: () => void
   dirty: boolean
   legacyDrafts: WorkflowLegacyDrafts | undefined
   markDirty: () => void
@@ -104,7 +108,7 @@ export interface UseEditorRunArgs {
  * 工作流编辑器的保存与运行：保存（含 Ctrl+S 与离开前提示）、整图运行与单节点运行；
  * 另检查项目原始需求文件的完整性，并清理旧版草稿字段。
  */
-export function useEditorRun({ dirty, legacyDrafts, markDirty, name, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
+export function useEditorRun({ expectedBinding, skipDefault, clearOverride, dirty, legacyDrafts, markDirty, name, running, setActiveRunLabel, setDirty, setDrawerOpen, setDrawerTab, setLastRun, setLegacyDrafts, setLiveEvents, setNodes, setRunNotice, setRunning, setViewing, setWorkflow, snapshot, workflow }: UseEditorRunArgs) {
   const [runGate] = useState(() => new RunStartGate())
   const runHandle = useRef<DemoRunHandle | null>(null)
   const workflowId = workflow?.id
@@ -224,6 +228,8 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, running, se
       setLastRun(run)
       setRunning(false)
       if (run.status === 'failed') revealFailure(run)
+      else if (run.status === 'cancelled' && run.executionMode === 'project') setRunNotice('本轮已停止，已保存的需求仍保留在项目中。')
+      else if (run.status === 'running') setRunNotice('制作结果待确认，请接回原运行，避免重复提交。')
       else if (completedTab && run.status === 'completed') setDrawerTab(completedTab)
     }, (error) => {
       if (runHandle.current !== handle) return
@@ -238,6 +244,7 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, running, se
   const doRun = useCallback(async () => {
     const snap = snapshot()
     if (!snap || running) return
+    const realRun = !!snap.projectId && snap.path !== 'structured' && snap.nodes.some(n => n.type === 'create')
     const launched = await launchGuardedRun({
       gate: runGate,
       canStart: () => {
@@ -248,8 +255,26 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, running, se
       },
       ...(snap.projectId ? {
         precheck: async () => {
-          try { await studioHttpApi().projects.get(snap.projectId!); return true }
+          try { await studioHttpApi().projects.get(snap.projectId!) }
           catch { setRunNotice('关联项目暂时无法读取。请在「关联项目」重新选择，保存后再运行。'); return false }
+          if (!realRun) return true
+          await flushLocalDocuments()
+          const [binding, caps] = await Promise.all([
+            getProjectWorkflowBinding(snap.projectId!),
+            studioHttpApi().http.get<{ nodeType: string; execution: string; available: boolean; reason?: string }[]>('/workflow/node-capabilities', {
+              query: { projectId: snap.projectId!, path: snap.path },
+            }),
+          ])
+          if (!skipDefault && (binding?.workflowId !== expectedBinding?.workflowId || binding?.boundAt !== expectedBinding?.boundAt || binding?.available === false)) {
+            setRunNotice('项目默认技能已变化或不可用，请重新打开关联项目核对。')
+            return false
+          }
+          const create = caps.find(item => item.nodeType === 'create')
+          if (!create?.available || create.execution !== 'agent') {
+            setRunNotice(create?.reason || '无法确认制作能力，请检查引擎后重试。')
+            return false
+          }
+          return true
         },
       } : {}),
       validate: () => {
@@ -269,6 +294,7 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, running, se
       beforeStart: () => {
         setRunNotice('')
         setRunStarting(false)
+        if (realRun && skipDefault) clearOverride()
         setRunning(true)
         setActiveRunLabel(`${snap.path === 'structured' ? '状态评估' : snap.projectId ? '项目运行' : '演示运行'} · 工作流 v${snap.revision}`)
         setLiveEvents([])
@@ -277,7 +303,7 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, running, se
         setDrawerTab('events')
         setNodes((prev) => prev.map((n) => (n.type === 'fm' ? { ...n, data: { ...n.data, status: 'pending' as const } } : n)))
       },
-      start: () => startDemoRun(snap, {
+      start: () => startDemoRun(realRun && skipDefault ? { ...snap, omitDefaultSkill: true } : snap, {
         onEvent: (e) => setLiveEvents((prev) => [...prev, e]),
         onNodeStatus: (nodeId, status) =>
           setNodes((prev) => prev.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, status } } : n))),
@@ -297,7 +323,7 @@ export function useEditorRun({ dirty, legacyDrafts, markDirty, name, running, se
     })
     /* 锁仍被另一次在途预检持有时，第二次点击不能把“正在检查”状态提前关掉。 */
     if (!launched && !runGate.held) setRunStarting(false)
-  }, [snapshot, running, dirty, runGate, observeRun, setRunNotice, setNodes, setRunning,
+  }, [snapshot, running, dirty, runGate, observeRun, expectedBinding, skipDefault, clearOverride, setRunNotice, setNodes, setRunning,
     setActiveRunLabel, setLiveEvents, setViewing, setDrawerOpen, setDrawerTab])
 
 

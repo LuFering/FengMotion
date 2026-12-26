@@ -303,6 +303,13 @@ html[data-theme='tactile'] .wfe-float-popover {
   pointer-events: none;
 }
 .wfe-float-alerts > * { pointer-events: auto; }
+/* 提示与关闭按钮都避开右侧检查器。 */
+.wfe[data-inspecting]:not(:has(.wfe-drawer[data-open])) .wfe-float-alerts {
+  left: max(14px, min(50% - 280px, 100% - 880px));
+  width: min(560px, max(240px, 100% - 332px));
+  transform: none;
+  z-index: 12;
+}
 .wfe-legacy-pill {
   display: flex;
   align-items: center;
@@ -324,6 +331,8 @@ html[data-theme='tactile'] .wfe-float-popover {
   left: 50%;
   bottom: 14px;
   z-index: 12;
+  width: max-content;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -996,11 +1005,33 @@ html[data-theme='tactile'] .wfe-drafts-tabs button[data-on] {
   .wfe-drafts-editor textarea { padding: 12px; min-height: 160px; }
 }
 
+.wfe-pill-left { max-width: 100%; min-width: 0; }
+.wfe-pill-right { flex-shrink: 0; white-space: nowrap; }
+.wfe-pill-right .ssw-engine { max-width: 180px; min-width: 0; }
+.wfe-skill-choice { padding: 0 14px 14px; font-size: 12px; line-height: 1.6; color: var(--tx2); }
+.wfe-skill-choice label { display: flex; align-items: center; gap: 8px; color: var(--tx); }
+.wfe-skill-summary { width: min(560px, 100% - 32px); margin: 9vh auto 0; }
+.wfe-skill-summary > h1 { font-size: 22px; margin: 12px 0 8px; overflow-wrap: anywhere; }
+.wfe-skill-summary > span { color: var(--dim); font-size: 12px; }
+.wfe-skill-summary > p { color: var(--tx2); font-size: 13px; line-height: 1.7; }
+.wfe-skill-summary .wfe-skill-actions { margin-top: 24px; }
+@media (max-width: 1060px) {
+  .wfe-name { max-width: 14ch; }
+  .wfe-hud-top { gap: 6px; }
+  .wfe-pill-right .ssw-engine { max-width: 130px; }
+}
+@media (max-width: 960px) {
+  .wfe:has(.wfe-drawer[data-open]) .wfe-inspector { display: none; }
+  .wfe-hud-top { flex-wrap: wrap; }
+  .wfe-hud-cluster { max-width: 100%; }
+  .wfe-pill-right { margin-left: auto; }
+  .wfe-float-popover { position: absolute; top: 42px; z-index: 3; max-width: calc(100vw - 92px); }
+}
 @media (max-width: 760px) {
   .wfe-hud-top { top: 10px; left: 10px; right: 10px; gap: 6px; }
   .wfe-pill { height: 34px; }
-  .wfe-savestate, .wfe-project-chip { display: none; }
-  .wfe-layout-seg { display: none; }
+  .wfe-savestate .wfe-revision { display: none; }
+
   .wfe-left { bottom: 56px; width: calc(100% - 20px); }
   .wfe-libgroup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wfe-inspector { top: 50px; right: 10px; width: min(296px, calc(100% - 20px)); max-height: calc(100% - 118px); }
@@ -1011,3 +1042,5 @@ html[data-theme='tactile'] .wfe-drafts-tabs button[data-on] {
 @media (prefers-reduced-motion: reduce) {
   .wfe-signal-pulse, .wfe-live-dot, .wfe-spin, .wfe-drafts-overlay, .wfe-drafts-panel { animation: none !important; }
 }
+
+.wfe-skill-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

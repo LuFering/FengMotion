@@ -667,6 +667,43 @@ async function hydrate() {
   }
 }
 
+// 补读工作台刚绑定的定义，不重新水合整个应用，也不覆盖浏览器里的未同步修改。
+export async function loadMissingProjectWorkflow(projectId: string, id: string): Promise<boolean> {
+  const storageKey = 'fm-workflows-v2'
+  const docKey = key('workflow', id)
+  const cursors = new Set<string>()
+  let cursor = ''
+  do {
+    if (cursors.has(cursor)) throw new Error('项目工作流分页异常，请重试。')
+    cursors.add(cursor)
+    const query = new URLSearchParams({ namespace: 'workflow', projectId })
+    if (cursor) query.set('cursor', cursor)
+    const page = await studioHttpApi().http.get<{ items: Document[]; nextCursor?: string }>('/local-documents/page?' + query)
+    const row = page.items.find(item => item.id === id && item.namespace === 'workflow' && item.projectId === projectId)
+    if (row) {
+      const data = row.data as { id?: string; projectId?: string } | null
+      if (row.deleted || data?.id !== id || data.projectId !== projectId) return false
+      await flushLocalDocuments()
+      const list = JSON.parse(localStorage.getItem(storageKey) ?? '[]') as { id: string; projectId?: string }[]
+      const local = list.find(item => item.id === id)
+      if (local) return local.projectId === projectId
+      if (!status.ready || activeConflicts.has(docKey) || rows.has(docKey)) return false
+      const marker = { revision: row.revision, data, deleted: false, windowId }
+      localStorage.setItem(storageKey, JSON.stringify([...list, data]))
+      rows.set(docKey, row)
+      setWindowBase(docKey, marker)
+      localStorage.setItem(SYNC_PREFIX + docKey, JSON.stringify(marker))
+      const members = baselineMembers.get(storageKey) ?? new Set<string>()
+      members.add(id)
+      baselineMembers.set(storageKey, members)
+      emit({ epoch: status.epoch + 1 })
+      return true
+    }
+    cursor = page.nextCursor ?? ''
+  } while (cursor)
+  return false
+}
+
 /** Called after a successful cache write. Sequential writes use the latest confirmed revision. */
 export function persistLocalDocument(storageKey: string, value: unknown) {
   const bind = binding(storageKey)

@@ -2,7 +2,8 @@ import { readHarnessSelection } from '@/features/harness/hooks/useHarnessSelecti
 import { prepareEngineSelection } from '@/features/harness/model/selection'
 import { flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 import { executeWorkflow, extractReworkCorrection } from '@/features/workflow/services/workflowExecution'
-import { submitCreation, cancelCreationJob } from '@/features/creation/services/creationClient'
+import { readableRender } from './renderEvidence'
+import { submitCreation, cancelCreationJob, pollCreationJob, type CreationJob } from '@/features/creation/services/creationClient'
 import { assertWorkflowProjectBinding } from '@/features/workflow/services/workflowProjectBinding'
 import type { AgentReference, AgentTask, ChangeSet, TaskEvent, TaskStatus } from '@/api/studioApi'
 import { studioHttpApi } from '@/api'
@@ -384,7 +385,7 @@ export function activeWorkflowRun(workflowId:string):DemoRunHandle|undefined {
   return activeWorkflowRuns.get(workflowId)
 }
 
-export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof startDemoRun>[1],resume?:WorkflowRun):DemoRunHandle {
+export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof startDemoRun>[1],resume?:WorkflowRun,deliveryOnly=false):DemoRunHandle {
   if(resume&&activeGraphRuns.has(resume.id))return activeGraphRuns.get(resume.id)!
   const existing=activeWorkflowRuns.get(wf.id)
   if(existing)return existing
@@ -409,35 +410,59 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
     try{
       run.status='running';run.task.status='running';run.finishedAt=null
       await save()
-      if(callbacks.projectId) await assertWorkflowProjectBinding(fixed,callbacks.projectId)
+      if (!resume && callbacks.projectId && !cancelled) await assertWorkflowProjectBinding(fixed, callbacks.projectId)
       const result=await executeWorkflow(fixed,{
         cancelled:()=>cancelled,
+        verifyRender: render => render.runId === runId && callbacks.projectId
+          ? readableRender(callbacks.projectId, render) : Promise.resolve(false),
         completedIO:run.nodeIO,
         correction:shouldSendCorrection?cycle.correction:'',
         resourceReferences:(id)=>workflowResourceReferences({...fixed,nodes:fixed.nodes.filter(n=>n.id===id)}),
         onStatus:(id,status)=>{run.nodeStatus[id]=status;callbacks.onNodeStatus(id,status)},
         saveIO:async io=>{run.nodeIO=structuredClone(io);await save()},
         create:async(nodeId,input)=>{
-          // 后台恢复的工作流不一定挂载了选择器。先等目录和模型参数就绪，再写入项目需求。
-          const selection=run.engineSelection??readHarnessSelection()
-          const resolvedSelection=await prepareEngineSelection(selection)
-          if(cancelled) throw new Error('工作流已取消')
-          if(!resolvedSelection||resolvedSelection.blockReason) throw new Error(resolvedSelection?.blockReason||'无法确认所选引擎。')
-          /* 每次运行都提交当前需求：后端和最近一次需求修改比较，相同不记，不同才追加到 corrections.md。
-             只在未初始化时提交的话，首次运行后再改「创作需求」节点，agent 永远看不到。 */
-          const context=await studioHttpApi().workflowContext.init(callbacks.projectId!,input.prompt)
-          if(context.result==='RECORDED_AS_CORRECTION'){
-            const event:TaskEvent={id:uid('evt'),taskId:runId,kind:'progress',status:'running',mock:false,message:'创作需求已修改，已作为纠正记入 corrections.md（原文未被覆盖）。',at:new Date().toISOString()}
-            run.events.push(event);callbacks.onEvent(event)
+          const projectId = callbacks.projectId!
+          const attemptKey = nodeId + ':' + (run.nodeAttempts?.[nodeId] ?? 0)
+          const previous = run.nodeRequestIds![attemptKey]
+          const onState = (job: CreationJob) => {
+            if (job.state === 'cancelled') cancelled = true
+            const event: TaskEvent = { id: uid('evt'), taskId: runId, kind: 'progress', status: 'running', mock: false,
+              message: '制作阶段：' + job.phase, at: new Date().toISOString() }
+            if (run.events.at(-1)?.message !== event.message) { run.events.push(event); callbacks.onEvent(event) }
           }
-          const attemptKey=`${nodeId}:${run.nodeAttempts?.[nodeId]??0}`
-          if(!run.nodeRequestIds![attemptKey]){run.nodeRequestIds![attemptKey]=newUuid();await save()}
-          activeRequest=run.nodeRequestIds![attemptKey]
-          const result=await submitCreation({projectId:callbacks.projectId!,requestId:activeRequest,intent:'',correction:input.correction,references:input.references as AgentReference[],selection:resolvedSelection.submission,skill:fixed.sourceSkillId,workflow:{id:fixed.id,revision:fixed.revision,nodeId,runId}},job=>{
-            const event:TaskEvent={id:uid('evt'),taskId:runId,kind:'progress',status:'running',mock:false,message:`制作阶段：${job.phase}`,at:new Date().toISOString()}
-            if(run.events.at(-1)?.message!==event.message){run.events.push(event);callbacks.onEvent(event)}
-          })
-          activeRequest=null
+          const checkStop = () => { if (cancelled) throw new Error('工作流已取消') }
+          let result: FilmCreateResult
+          try {
+            if (previous) {
+              // 请求可能已获受理，断线后只查询原任务，不能再次写需求或提交。
+              activeRequest = previous
+              result = await pollCreationJob({ projectId, requestId: previous }, onState)
+            } else {
+              if (deliveryOnly) throw new Error('交付缺少制作记录，请核对后重新制作')
+              const selection = await prepareEngineSelection(run.engineSelection ?? readHarnessSelection())
+              checkStop()
+              if (!selection || selection.blockReason) throw new Error(selection?.blockReason || '无法确认所选引擎。')
+              if (resume) await assertWorkflowProjectBinding(fixed, projectId)
+              checkStop()
+              const context = await studioHttpApi().workflowContext.init(projectId, input.prompt)
+              checkStop()
+              if (context.result === 'RECORDED_AS_CORRECTION') {
+                const event: TaskEvent = { id: uid('evt'), taskId: runId, kind: 'progress', status: 'running', mock: false,
+                  message: '创作需求已修改，已记录本次修改并保留原文。', at: new Date().toISOString() }
+                run.events.push(event)
+                callbacks.onEvent(event)
+              }
+              const requestId = newUuid()
+              run.nodeRequestIds![attemptKey] = requestId
+              await save()
+              checkStop()
+              activeRequest = requestId
+              result = await submitCreation({ projectId, requestId, intent: '', outputMode: 'render', correction: input.correction,
+                references: input.references as AgentReference[], selection: selection.submission,
+                skill: fixed.omitDefaultSkill ? 'none' : fixed.sourceSkillId,
+                workflow: { id: fixed.id, revision: fixed.revision, nodeId, runId } }, onState)
+            }
+          } finally { activeRequest = null }
           callbacks.onCreateResult?.(result)
           if(result.state==='rendered'&&result.artifactPath)run.artifacts.push({id:uid('art'),nodeId,nodeType:'create',kind:'render',title:'制作与渲染',filename:result.artifactPath.split('/').pop()??'film.mp4',summary:`版本 v${result.version}`,content:JSON.stringify({...result,runId,file:studioHttpApi().artifacts.contentUrl(callbacks.projectId!,result.artifactPath)}),demo:false})
           return {...result,runId}
@@ -456,7 +481,25 @@ export function startProjectGraph(wf:WorkflowDef,callbacks:Parameters<typeof sta
     }catch(error){run.status='failed';run.task.status='failed';const e:TaskEvent={id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:error instanceof Error?error.message:'运行失败',at:new Date().toISOString()};run.events.push(e);callbacks.onEvent(e)}
     run.finishedAt=run.status==='running'?null:new Date().toISOString();activeGraphRuns.delete(runId);if(activeWorkflowRuns.get(wf.id)?.runId===runId)activeWorkflowRuns.delete(wf.id);try{await save()}catch(e){callbacks.onEvent({id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:e instanceof Error?e.message:'运行记录保存未完成',at:new Date().toISOString()})}return run
   })()
-  const handle={runId,done,cancel:()=>{cancelled=true;if(activeRequest)void cancelCreationJob(callbacks.projectId!,activeRequest).catch(e=>{cancelled=false;callbacks.onEvent({id:uid('evt'),taskId:runId,kind:'error',status:'failed',mock:false,message:e instanceof Error?e.message:'取消未送达，任务仍可能执行',at:new Date().toISOString()})})}}
+  let stopping = false
+  const handle = { runId, done, cancel: () => {
+    if (!activeRequest) { cancelled = true; return }
+    if (stopping) return
+    stopping = true
+    // 发送取消不等于取消成功。作业轮询结果是唯一的终态依据。
+    const request = activeRequest
+    void cancelCreationJob(callbacks.projectId!, request).then(job => {
+      if (job?.requestId !== request || job.projectId !== callbacks.projectId || job.state !== 'cancelled') {
+        throw new Error('尚未确认停止，正在核对制作结果。')
+      }
+    }).catch(error => {
+      if (activeRequest !== request) return
+      const event: TaskEvent = { id: uid('evt'), taskId: runId, kind: 'error', status: 'running', mock: false,
+        message: error instanceof Error ? error.message : '未确认停止，任务仍可能执行', at: new Date().toISOString() }
+      run.events.push(event)
+      callbacks.onEvent(event)
+    }).finally(() => { stopping = false })
+  } }
   activeGraphRuns.set(runId,handle)
   activeWorkflowRuns.set(wf.id,handle)
   return handle

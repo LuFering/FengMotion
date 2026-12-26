@@ -17,6 +17,18 @@ const project = {
   id: 'fixture', name: '雨夜漫游', stage: 'draft', tagline: '城市光影与雨滴', durationMs: 13_000,
   updatedAt: new Date().toISOString(), rootPath: 'projects/fixture', counts: { storyboardSegments: 0, compositions: 0 },
 }
+const workflow = {
+  id: 'workflow-test', projectId: project.id, name: '雨夜漫游', description: '', path: 'prompt-first',
+  revision: 1, schemaVersion: 2, updatedAt: project.updatedAt, createdAt: project.updatedAt,
+  nodes: ['prompt', 'create', 'review', 'delivery'].map((type, index) => ({
+    id: 'n-' + type, type, position: { x: 60 + index * 370, y: 150 },
+    params: type === 'prompt' ? { text: '用城市的灯光和雨声串起夜归的路。' } : {},
+  })),
+  edges: [['prompt', 'doc', 'create', 'prompt'], ['create', 'render', 'review', 'render'],
+    ['create', 'render', 'delivery', 'render'], ['review', 'notes', 'delivery', 'notes']]
+    .map(([from, sourcePort, to, targetPort], i) => ({ id: 'edge' + i, source: 'n-' + from, sourcePort, target: 'n-' + to, targetPort })),
+}
+const asDocument = data => ({ id: data.id, projectId: project.id, namespace: 'workflow', revision: 1, data, deleted: false })
 const pkg = {
   id: 'package-fixture', owner: 'example', repo: 'studio', commitSha: 'f1ee2123456',
   subPath: '', report: null, importedAt: project.updatedAt, fileCount: 1, totalBytes: 1234,
@@ -31,6 +43,8 @@ try {
     await page.addInitScript(theme => localStorage.setItem('fengmotion:settings', JSON.stringify({ theme })), theme)
     let outage = 'jobs'
     let requests = 0
+    const writes = []
+    let fixture = [asDocument(workflow)]
     let releaseList
     const listReleased = new Promise(resolve => { releaseList = resolve })
     let releaseDocs
@@ -41,18 +55,22 @@ try {
         const endpoint = url.pathname.slice(4)
         const reply = json => route.fulfill({ json })
         const fail = () => route.fulfill({ status: 503, json: { error: { message: '' } } })
+        if (route.request().method() !== 'GET') writes.push(endpoint)
+        if (endpoint === '/projects/' + project.id) return reply(project)
+        if (endpoint.endsWith('/workflow-binding')) return reply(null)
+        if (endpoint === '/workflow/node-capabilities') return reply([{ nodeType: 'create', available: false, reason: '没有可用的制作引擎' }])
         if (endpoint === '/projects') return (outage === 'projects' || outage === 'offline') ? fail() : reply({ items: [project] })
         if (endpoint === '/local-documents') {
           if (outage === 'docs-loading') {
             await docsReleased
             return fail()
           }
-          return (outage === 'offline' || outage === 'docs-only') ? fail() : reply([])
+          return (outage === 'offline' || outage === 'docs-only') ? fail() : reply(fixture)
         }
         if (endpoint.endsWith('/creation-jobs')) return outage === 'jobs' ? fail() : reply([])
         if (endpoint.endsWith('/scene')) return reply({ projectId: project.id, initialized: false })
         if (endpoint.endsWith('/drafts')) return outage === 'drafts' ? fail() : reply([draft])
-        if (endpoint.includes('/drafts/')) return reply({ ...draft, name: endpoint.split('/').at(-1) })
+        if (endpoint.includes('/drafts/')) return outage === 'drafts' ? fail() : reply({ ...draft, name: endpoint.split('/').at(-1) })
         if (endpoint === '/workflow-presets' || endpoint.endsWith('/mapping-jobs')) return reply([])
         if (endpoint === '/skill-packages') {
           if (outage === 'delay') await listReleased
@@ -106,6 +124,7 @@ try {
     await sizes('projects-compact', '.pj-page,.pj-library,.pj-heading,.pj-location,.pj-actions,.pj-search,.pj-rows')
     await button('列表视图').click()
     await sizes('projects-list', '.pj-page,.pj-library,.pj-heading,.pj-location,.pj-actions,.pj-rows,.pj-meta')
+    await page.evaluate(() => localStorage.removeItem('fm-workflows-v2'))
     outage = 'docs-loading'
     await visit('methods')
     await page.getByText('正在读取工作流…').waitFor()
@@ -183,6 +202,8 @@ try {
     const draftTabs = page.getByRole('tablist', { name: '工作稿文件' })
     await draftTabs.getByRole('tab').first().focus()
     await page.keyboard.press('ArrowRight')
+    await focusIs('.wfe-drafts-tabs [aria-selected="true"]:nth-child(2)')
+    await page.keyboard.press('ArrowRight')
     await focusIs('.wfe-drafts-tabs [aria-selected="true"]:last-child')
     await page.keyboard.press('ArrowRight')
     await focusIs('.wfe-drafts-tabs [aria-selected="true"]:first-child')
@@ -194,6 +215,41 @@ try {
     await button('放弃修改并关闭').click()
     await page.locator('.wfe-drafts-overlay').waitFor({ state: 'hidden' })
     await focusIs('.wfe-more-trigger')
+    await button('制作并渲染').click()
+    await page.getByText('没有可用的制作引擎').waitFor()
+    await page.locator('.react-flow__node[data-id="n-create"]').click()
+    await shot('editor')
+    await page.setViewportSize({ width: 760, height: 720 })
+    await page.waitForFunction(() => {
+      const card = document.querySelector('.react-flow__node[data-id="n-create"]')?.getBoundingClientRect()
+      const panel = document.querySelector('.wfe-inspector')?.getBoundingClientRect()
+      const canvas = document.querySelector('.react-flow')?.getBoundingClientRect()
+      const alert = document.querySelector('.wfe-float-alerts')?.getBoundingClientRect()
+      return card && panel && canvas && alert && card.left >= canvas.left && card.right <= panel.left && alert.right <= panel.left
+    }, null, { timeout: 5000 })
+    await shot('editor-760')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await button('单节点演示').click()
+    await page.getByText('已演示').first().waitFor()
+    assert.equal(writes.some(p => p.endsWith('/creation-jobs') || p.endsWith('/workflow/init')), false)
+    await page.locator('.react-flow__node[data-id="n-review"]').click()
+    assert.equal(await button('审片通过').isDisabled(), true)
+    await page.setViewportSize({width: 760, height: 720})
+    assert.equal(await page.locator('.wfe-project-chip').isVisible(), true)
+    await page.setViewportSize({width: 1440, height: 900})
+    await page.evaluate(() => localStorage.clear())
+    fixture = []
+    writes.length = 0
+    await visit('methods')
+    await page.getByText('创建你的第一条工作流').waitFor()
+    assert.deepEqual(writes.filter(p => p.startsWith('/local-documents/')), [])
+    await shot('empty')
+    fixture = [asDocument({ id: 'wf-builtin', name: '产品宣传片工作流工作流', projectId: project.id, updatedAt: project.updatedAt,
+      sourceSkillId: 'builtin-test', sourceSkillMeta: { commitSha: 'builtin' } })]
+    await visit('methods')
+    await button('查看技能').click()
+    await page.getByRole('heading', { name: '产品宣传片工作流', exact: true }).waitFor()
+    assert.equal(await page.locator('.react-flow').count(), 0)
     assert.deepEqual(errors, [])
     console.log(theme, '项目、工作流、导入与草稿恢复通过')
     await page.close()

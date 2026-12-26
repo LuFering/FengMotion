@@ -43,6 +43,7 @@ import {
   formatBytes,
   isOptionalSourceStep,
   placeholderStepViews,
+  rerunImpactSteps,
   sourceSkillSteps,
   sourceStepAction,
   stepViewStatus,
@@ -200,24 +201,34 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     [projectId, projects.list],
   )
 
-  /* 2. 步骤状态：只 GET；运行中自动轮询 */
-  const api = useSourceSkillWorkflow({ workflowId, skillId, projectId, integrationRevision: revision ?? 0, steps, ready: !!integration })
+  /* 2. 步骤状态：只 GET；运行中自动轮询。草稿/附件按当前步骤隔离 */
+  const api = useSourceSkillWorkflow({ workflowId, skillId, projectId, integrationRevision: revision ?? 0, steps, ready: !!integration, activeStepId: selectedStepId })
   const { view, draft, setDraft, busy, notice: stateNotice, references, addReferences, updateReferencePurpose, removeReference } = api
-  const [uploadPending, setUploadPending] = useState(0)
+  const [uploadPendingByStep, setUploadPendingByStep] = useState<Record<string, number>>({})
+  const uploadScopeKey = JSON.stringify([projectId, workflowId, skillId, revision])
+  const [uploadScopeView, setUploadScopeView] = useState(uploadScopeKey)
   const uploadScope = useRef(0)
   const nameCancel = useRef(false)
+  if (uploadScopeView !== uploadScopeKey) {
+    setUploadScopeView(uploadScopeKey)
+    setUploadPendingByStep({})
+  }
   useLayoutEffect(() => {
     const token = uploadScope.current
     return () => { uploadScope.current = token + 1 }
-  }, [projectId, sourceKey])
+  }, [uploadScopeKey])
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
+  const uploadPending = selectedStepId ? (uploadPendingByStep[selectedStepId] ?? 0) : 0
   const uploadBusy = uploadPending > 0
   const uploadAccept = useMemo(() => [...FILM_UPLOAD_MIME, '.srt', '.lrc', '.md', '.txt'].join(','), [])
 
   const addStepFiles = useCallback((files: File[]) => {
     if (!files.length) return
+    const originStepId = selectedStepId
+    if (!originStepId) return
     const existing = references.filter((ref) => ref.kind === 'upload').length
-    const room = Math.max(0, MAX_STEP_UPLOADS - existing - uploadPending)
+    const pendingHere = uploadPendingByStep[originStepId] ?? 0
+    const room = Math.max(0, MAX_STEP_UPLOADS - existing - pendingHere)
     const unsupported = files.filter((f) => !isSupportedStepFile(f))
     const accepted = files.filter(isSupportedStepFile).slice(0, room)
     if (unsupported.length) {
@@ -231,7 +242,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     }
     const token = uploadScope.current
     for (const file of accepted) {
-      setUploadPending((n) => n + 1)
+      setUploadPendingByStep((prev) => ({ ...prev, [originStepId]: (prev[originStepId] ?? 0) + 1 }))
       void studioHttpApi().chat.uploadAttachment(file)
         .then((uploaded: { fileId: string; mimeType: string }) => {
           if (token !== uploadScope.current) return
@@ -248,16 +259,25 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
             purpose,
             mimeType: uploaded.mimeType,
             label: `${file.name} · ${tag}`,
-          }])
+          }], originStepId)
         })
         .catch((cause: unknown) => {
           if (token !== uploadScope.current) return
           const reason = errorMessage(cause, '检查本机服务后重试。')
           setNotice({ kind: 'warn', text: `「${file.name}」上传失败：${reason}` })
         })
-        .finally(() => { if (token === uploadScope.current) setUploadPending((n) => Math.max(0, n - 1)) })
+        .finally(() => {
+          if (token !== uploadScope.current) return
+          setUploadPendingByStep((prev) => {
+            const nextCount = Math.max(0, (prev[originStepId] ?? 0) - 1)
+            if (nextCount > 0) return { ...prev, [originStepId]: nextCount }
+            const next = { ...prev }
+            delete next[originStepId]
+            return next
+          })
+        })
     }
-  }, [addReferences, references, uploadPending])
+  }, [addReferences, references, selectedStepId, uploadPendingByStep])
 
   const toggleReferencePurpose = useCallback((ref: typeof references[number]) => {
     if (ref.kind !== 'upload') return
@@ -332,7 +352,18 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     const node = flow.getNode(`skill-step:${id}`)
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!node || !rect) return
+    const panel = canvasRef.current?.parentElement?.querySelector<HTMLElement>('.ssw-panel:not([hidden])')
+    const visibleWidth = panel ? Math.min(rect.width, panel.getBoundingClientRect().left - rect.left) : rect.width
     const z = Math.min(1, Math.max(0.88, flow.getZoom()))
+    if (visibleWidth < rect.width) {
+      // 详情浮在画布上时，只使用左侧仍可见的区域定位当前步骤。
+      void flow.setViewport({
+        x: visibleWidth / 2 - (node.position.x + 136) * z,
+        y: 68 - node.position.y * z,
+        zoom: z,
+      }, { duration: animate ? canvasDuration() : 0 })
+      return
+    }
     const gridW = columns * SOURCE_STEP_COL_GAP - (SOURCE_STEP_COL_GAP - 272)
     void flow.setViewport({
       x: Math.max(32, (rect.width - gridW * z) / 2),
@@ -381,9 +412,11 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     || action.kind === 'continue'
     || action.kind === 'retry'
     || action.kind === 'rerun'
+    || !!draft || references.length > 0 || uploadPending > 0
   )
   const allCompleted = steps.length > 0 && view.completedCount === steps.length
   const renderBlockedReason = allCompleted && !view.canRender && view.runningStepId === null ? view.renderReadyReason : null
+  const rerunAffected = selected && action?.kind === 'rerun' ? rerunImpactSteps(view, selected.index) : []
 
   /* 保存动作统一走这里：保存中 / 已保存 / 保存失败（含原因与重试），不静默吞掉错误 */
   const runSave = async (action: () => Promise<void>, retry?: () => Promise<void>): Promise<boolean> => {
@@ -618,9 +651,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
         <SourceEnginePicker disabled={!!busy || view.runningStepId !== null} />
 
         {!view.runningStepId && !view.canRender && (
-          <Button size="sm" className="ssw-primary" disabled={!steps.length} onClick={focusCurrent}>
-            <UiIcon icon={SemIcons.play} size="sm" />
-            {view.completedCount ? '继续流程' : '开始制作'}
+          <Button size="sm" variant="outline" disabled={!steps.length} onClick={focusCurrent} title="只定位到当前步骤，提交请在右侧操作">
+            <UiIcon icon={SemIcons.workflow} size="sm" />
+            定位当前步骤
           </Button>
         )}
         {view.runningStepId && (
@@ -642,7 +675,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
           dirty={dirty}
           onSaved={(saved) => {
             if (saved.projectId !== projectId || saved.sourceIntegrationRevision !== revision) {
-              setUploadPending(0)
+              setUploadPendingByStep({})
               setNotice(null)
             }
             setWorkflow(saved)
@@ -738,7 +771,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                 </PopoverContent>
               </Popover>
               <i aria-hidden="true" />
-              <Button variant="ghost" size="sm" onClick={focusCurrent} title="定位当前待处理步骤"><UiIcon icon={SemIcons.workflow} size="sm" />当前步骤</Button>
+              <Button variant="ghost" size="sm" className="ssw-dock-current" onClick={focusCurrent} title="定位当前待处理步骤"><UiIcon icon={SemIcons.workflow} size="sm" />当前步骤</Button>
               <Button variant="ghost" size="icon-sm" onClick={tidy} aria-label="整理布局" title="按原顺序整理位置"><UiIcon icon={SemIcons.grid} size="sm" /></Button>
               <i aria-hidden="true" />
               <Button variant="ghost" size="icon-sm" onClick={() => void flow.zoomOut({ duration: canvasDuration('micro') })} aria-label="缩小"><UiIcon icon={SemIcons.minus} size="sm" /></Button>
@@ -896,7 +929,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                     if (picked.length) addStepFiles(picked)
                   }}
                 />
-                {(action?.kind === 'start' || action?.kind === 'continue' || action?.kind === 'retry' || action?.kind === 'rerun') && (
+                {action && canUploadInAction && (
                   <label className="ssw-draft">
                     <span>{action.kind === 'start' && selected.index === 0 ? '你的想法 / 需求说明' : action.kind === 'continue' ? '补充回答或修改说明' : '补充要求（选填）'}</span>
                     <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder={action.kind === 'start' && selected.index === 0 ? '用一句话说明主题、风格，或粘贴产品仓库/参考资料说明…' : action.kind === 'continue' ? '逐项回复上方 AI 的问题，或说明你要补充的方向…' : '留空按这一步的要求继续'} />
@@ -960,11 +993,30 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                     )}
                   </div>
                 )}
-                {action?.kind === 'rerun' && action.invalidatesFollowing > 0 && (
-                  <p className="ssw-hint" data-warn>重做这一步会让后面已经做过的步骤失效，需要按顺序重来。</p>
+                {action?.kind === 'rerun' && rerunAffected.length > 0 && (
+                  <div className="ssw-rerun-impact" role="status">
+                    <p className="ssw-hint" data-warn>
+                      重做这一步会让后面 {rerunAffected.length} 个已有步骤失效，失效成果不能用于出片；完成后需按顺序重新运行：
+                    </p>
+                    <ul className="ssw-rerun-list">
+                      {rerunAffected.map((step) => (
+                        <li key={step.id}>
+                          <b>第 {step.index + 1} 步 {sourceStepTitle(step.title)}</b>
+                          {step.artifacts.length > 0 ? (
+                            <span>
+                              将失效成果：
+                              {step.artifacts.map((path) => path.split('/').pop() ?? path).join('、')}
+                            </span>
+                          ) : (
+                            <span>{stepViewStatus(step.status).label} · 尚无已登记成果</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
-                {action?.kind === 'rerun' && selected.index < view.steps.length - 1 && action.invalidatesFollowing === 0 && (
-                  <p className="ssw-hint" data-warn>重做已完成的一步后，后面的步骤需要按顺序重新运行。</p>
+                {action?.kind === 'rerun' && selected.index < view.steps.length - 1 && rerunAffected.length === 0 && (
+                  <p className="ssw-hint" data-warn>后面的步骤尚未开始，重做这一步不会清掉已有成果；完成后按顺序继续。</p>
                 )}
                 {action?.kind === 'wait' && <p className="ssw-hint" data-warn>{action.reason}</p>}
                 {buildRefusal && action?.kind !== 'wait' && <p className="ssw-hint" data-warn>{buildRefusal}</p>}

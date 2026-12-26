@@ -1,3 +1,4 @@
+import { approvedRender, hasRenderEvidence, type RenderEvidence } from './workflow/renderEvidence'
 import type { WorkflowDef } from './workflowService'
 import { defForNode } from '@/features/workflow/model/workflowTemplates'
 import { workflowGraphProblems } from './workflowGraph'
@@ -28,46 +29,12 @@ export function extractReworkCorrection(wf: Pick<WorkflowDef, 'nodes'>): { rewor
   return { rework, correction: issues.join('\n\n') }
 }
 
-function isLatestRenderApproved(render: unknown, notes: unknown): { ok: boolean; reason?: string } {
-  if (!render || typeof render !== 'object') {
-    return { ok: false, reason: '等待审片通过：尚未产出有效渲染' }
-  }
-  const r = render as Record<string, unknown>
-  if (r.state && r.state !== 'rendered' && !r.artifactPath) {
-    return { ok: false, reason: '等待审片通过：当前没有可交付的渲染成片' }
-  }
-  if (!notes || typeof notes !== 'object') {
-    return { ok: false, reason: '等待审片通过' }
-  }
-  const n = notes as Record<string, unknown>
-  if (n.approved !== true || n.rework === true) {
-    return { ok: false, reason: n.rework === true ? '等待审片通过（当前标记为需要修改）' : '等待审片通过' }
-  }
-  const hasRenderVersion = r.version !== undefined && r.version !== null && r.version !== ''
-  const hasRenderPath = typeof r.artifactPath === 'string' && r.artifactPath.trim() !== ''
-  const hasRenderRunId = typeof r.runId === 'string' && r.runId.trim() !== ''
-  const hasReviewedBinding =
-    (n.reviewedVersion !== undefined && n.reviewedVersion !== null && n.reviewedVersion !== '')
-    || (typeof n.reviewedArtifactPath === 'string' && n.reviewedArtifactPath.trim() !== '')
-    || (typeof n.reviewedRunId === 'string' && n.reviewedRunId.trim() !== '')
-
-  if ((hasRenderVersion || hasRenderPath || hasRenderRunId) && !hasReviewedBinding) {
-    return { ok: false, reason: '等待审片通过：请先针对本次渲染确认审片' }
-  }
-  if (n.reviewedVersion !== undefined && n.reviewedVersion !== null && n.reviewedVersion !== '' && hasRenderVersion) {
-    if (Number(n.reviewedVersion) !== Number(r.version)) {
-      return { ok: false, reason: '等待审片通过：已通过的审片对应旧版本渲染' }
-    }
-  }
-  if (typeof n.reviewedArtifactPath === 'string' && n.reviewedArtifactPath.trim() !== '' && hasRenderPath) {
-    if (n.reviewedArtifactPath !== r.artifactPath) {
-      return { ok: false, reason: '等待审片通过：已通过的审片对应其他渲染产物' }
-    }
-  }
-  if (typeof n.reviewedRunId === 'string' && n.reviewedRunId.trim() !== '' && hasRenderRunId) {
-    if (n.reviewedRunId !== r.runId) {
-      return { ok: false, reason: '等待审片通过：已通过的审片对应旧一次运行' }
-    }
+function isLatestRenderApproved(render: unknown, notes: unknown) {
+  if (!hasRenderEvidence(render)) return { ok: false, reason: '等待审片通过：缺少有效的渲染版本、文件或运行记录' }
+  const n = notes as Record<string, unknown> | undefined
+  if (!n?.approved || n.rework) return { ok: false, reason: '等待审片通过' }
+  if (!approvedRender(render, n) || !approvedRender(hasRenderEvidence(n.render) ? n.render : null, n)) {
+    return { ok: false, reason: '等待审片通过：审片对应旧版本或其他渲染产物' }
   }
   return { ok: true }
 }
@@ -79,6 +46,7 @@ export async function executeWorkflow(wf: Pick<WorkflowDef, 'nodes' | 'edges'>, 
   saveIO: (nodeIO: Record<string, NodeIO>) => Promise<void>
   onStatus: (id: string, status: 'running' | 'completed' | 'failed' | 'skipped' | 'awaiting_info') => void
   cancelled: () => boolean
+  verifyRender?: (render: RenderEvidence) => Promise<boolean>
   completedIO?: Record<string, NodeIO>
   correction?: string
 }): Promise<ExecutionResult> {
@@ -93,7 +61,7 @@ export async function executeWorkflow(wf: Pick<WorkflowDef, 'nodes' | 'edges'>, 
   }
 
   const cycle = extractReworkCorrection(wf)
-  if (cycle.rework) {
+  if (cycle.rework && deps.correction === undefined) {
     // 审片标记需要修改：清掉制作循环与交付节点旧结果，准备重跑制作循环
     for (const n of wf.nodes) {
       if (CYCLE_NODE_TYPES.has(n.type)) delete nodeIO[n.id]
@@ -113,9 +81,11 @@ export async function executeWorkflow(wf: Pick<WorkflowDef, 'nodes' | 'edges'>, 
 
   while (remaining.size) {
     if (deps.cancelled()) return { nodeIO, status: 'cancelled' }
-    const node = [...remaining.values()].find((n) =>
+    // 先收齐各制作分支的结果，避免第一条交付等待审片时阻断其他制作分支。
+    const ready = [...remaining.values()].filter((n) =>
       wf.edges.filter((e) => e.target === n.id).every((e) => nodeIO[e.source]),
     )
+    const node = ready.find(n => n.type !== 'delivery') ?? ready[0]
     if (!node) return { nodeIO, status: 'failed', error: '连接存在循环或缺少上游结果' }
     remaining.delete(node.id)
     const inputs: Record<string, unknown> = {}
@@ -177,7 +147,11 @@ export async function executeWorkflow(wf: Pick<WorkflowDef, 'nodes' | 'edges'>, 
         }
       } else {
         // delivery: 确定性交付节点，不调用 agent
-        const verdict = isLatestRenderApproved(inputs.render, inputs.notes)
+        let verdict = isLatestRenderApproved(inputs.render, inputs.notes)
+        if (verdict.ok && deps.verifyRender && hasRenderEvidence(inputs.render) && !await deps.verifyRender(inputs.render)) {
+          verdict = { ok: false, reason: '渲染文件暂时无法读取，请核对后重试交付' }
+        }
+        if (deps.cancelled()) return { nodeIO, status: 'cancelled' }
         if (!verdict.ok) {
           outputs = {
             render: null,

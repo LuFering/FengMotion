@@ -5,7 +5,7 @@ import { Handle, NodeToolbar, Position } from '@xyflow/react'
 import { ARTIFACT_KIND_MAP, WF_PORT_COLORS, defForNode, type WfPort, type WfPortType } from '@/features/workflow/model/workflowTemplates'
 import { BUILTIN_ASSETS } from '@/features/assets/model/myAssets'
 import { statusOf } from '@/shared/lib/status'
-import { type FmNodeData, NODE_COPY, creationModeLabel, reviewProgress, ARTIFACT_STATUS_LABEL } from '@/features/workflow/model/editorNodes'
+import { type FmNodeData, NODE_COPY, reviewProgress, ARTIFACT_STATUS_LABEL } from '@/features/workflow/model/editorNodes'
 import { nodeCategory } from '@/features/workflow/model/nodeCategories'
 
 function nodeRoleOf(defType: string): 'input' | 'stage' | 'review' | 'deliver' | 'doc' | 'gate' {
@@ -84,7 +84,7 @@ export function NodeState({ status, label }: { status: FmNodeData['status']; lab
   return <span className="wfn-state" data-s={status}><i className="fm-dot" data-s={state.s}/>{label ?? STATE_TEXT[status] ?? state.label}</span>
 }
 
-const VIEWFINDER = 'M10 24V10h14M136 10h14v14M150 66v14h-14M24 80H10V66'
+
 
 /**
  * 影棚器材化节点体系（按角色彻底分化视觉雕塑感，告别「白盒贴黑电视框 + 臃肿底栏」）：
@@ -114,13 +114,12 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
         <button
           type="button"
           className="wfn-tb-btn"
-          title="单独运行此节点"
-          aria-label="单独运行此节点"
+          aria-label={data.defType === 'gate' || data.defType === 'artifact' ? '评估此节点' : '单节点演示'}
           disabled={running}
           onClick={(e) => { e.stopPropagation(); data.onQuickRun?.() }}
         >
           <UiIcon icon={SemIcons.play} size="xs" />
-          <span>运行</span>
+          <span>{data.defType === 'gate' || data.defType === 'artifact' ? '评估' : '演示'}</span>
         </button>
       )}
       {data.onQuickDuplicate && (
@@ -149,49 +148,17 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
   ) : null
 
   const renderContent = () => {
-    /* 1. 旗舰导演监视器（制作与渲染） */
     if (data.defType === 'create') {
-      const resLabel = String(p.resolution ?? '1080p')
-      const modeLabel = creationModeLabel(p.mode)
       return (
         <>
-          <div className="wfn-stage-frame" data-running={running || undefined}>
-            {data.renderFile ? (
-              <video className="wfn-output-video nodrag nowheel" src={data.renderFile} controls preload="metadata" aria-label="这个节点最近一次真实渲染的成片" />
-            ) : (
-              <>
-                <svg className="wfn-stage-guides" viewBox="0 0 160 90" aria-hidden="true">
-                  <path d={VIEWFINDER} />
-                  <line x1="53.3" y1="12" x2="53.3" y2="78" opacity="0.28" />
-                  <line x1="106.6" y1="12" x2="106.6" y2="78" opacity="0.28" />
-                  <line x1="12" y1="30" x2="148" y2="30" opacity="0.28" />
-                  <line x1="12" y1="60" x2="148" y2="60" opacity="0.28" />
-                  <circle cx="80" cy="45" r="11" opacity="0.45" />
-                  <circle cx="80" cy="45" r="2.2" fill="currentColor" stroke="none" opacity="0.5" />
-                </svg>
-                <span className="wfn-stage-hud">
-                  <span className="wfn-stage-tally" data-live={running || undefined}>
-                    <i aria-hidden="true" />
-                    {running ? 'RENDERING' : 'MONITOR'}
-                  </span>
-                  <span className="wfn-stage-spec">{resLabel} · {modeLabel}</span>
-                </span>
-                <span className="wfn-stage-sub">{running ? '正在片场制作与渲染…' : '导演主监视器'}</span>
-                {running && <i className="wfn-scanline" aria-hidden="true" />}
-              </>
-            )}
-          </div>
+          {data.renderFile && <div className="wfn-stage-frame">
+            <video className="wfn-output-video nodrag nowheel" src={data.renderFile} controls preload="metadata" aria-label="这个节点最近一次真实渲染的成片" />
+          </div>}
           <div className="wfn-stage-chin">
-            <span className="wfn-title-inline">
-              <NodeMark type={data.defType} />
-              <b>{title}</b>
-            </span>
-            {data.status !== 'idle' ? (
-              <NodeState status={data.status} label={data.executionLabel} />
-            ) : (
-              <span className="wfn-meta-pill">{resLabel}</span>
-            )}
+            <span className="wfn-title-inline"><NodeMark type={data.defType} /><b>{title}</b></span>
+            {data.status !== 'idle' && <NodeState status={data.status} label={data.executionLabel} />}
           </div>
+          {!data.renderFile && <p className="wfn-stage-empty">{data.renderMode === 'demo' ? '未关联项目 · 仅演示' : '暂无渲染成片'}</p>}
         </>
       )
     }
@@ -199,7 +166,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
     /* 2. 精密审片仪（审片与修改 — 分段校验刻度条，告别黑电视框） */
     if (data.defType === 'review') {
       const { checks, allQuestions, doneCount } = reviewProgress(p)
-      const verdict = checks.done && !checks.rework ? 'ok' : checks.rework && !checks.done ? 'rework' : 'pending'
+      const verdict = data.reviewMatches && checks.done && !checks.rework ? 'ok' : checks.rework && !checks.done ? 'rework' : 'pending'
       const verdictLabel = verdict === 'ok' ? '已通过' : verdict === 'rework' ? '需修改' : '待审片'
       const nextQuestion = allQuestions.find((q) => !checks[q]) ?? '全部质量项已核对完成'
       const issues = String(p.issues ?? '').trim()
@@ -213,7 +180,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
             <span className="wfn-verdict" data-v={verdict}>
               <i aria-hidden="true" />
               {verdictLabel}
-              {p.reviewedVersion != null && <em>v{String(p.reviewedVersion)}</em>}
+              {verdict === 'ok' && p.reviewedVersion != null && <em>v{String(p.reviewedVersion)}</em>}
             </span>
           </div>
           <div className="wfn-meter-wrap" aria-label={`审片检查项 ${doneCount}/${allQuestions.length}`}>
@@ -233,7 +200,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
 
     /* 3. 封片印章舱（交付 — 雕塑感单行封片徽记，告别黑电视框） */
     if (data.defType === 'delivery') {
-      const done = data.status === 'completed'
+      const done = data.status === 'completed' && !data.executionLabel
       const note = String(p.notes ?? '').trim()
       return (
         <div className="wfn-deliver-pod" data-done={done || undefined}>
@@ -245,7 +212,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
               <b>{done ? '已封片交付' : '成片交付'}</b>
               {data.status !== 'idle' && <NodeState status={data.status} label={data.executionLabel} />}
             </div>
-            <p className="wfn-deliver-note">{note || (done ? '最新成片已输出' : '审片通过最新渲染后自动封片')}</p>
+            <p className="wfn-deliver-note">{note || (done ? '最新成片已输出' : '审片通过后按该版本交付')}</p>
           </div>
         </div>
       )
@@ -254,7 +221,6 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
     /* 4. 供料灵感芯片卡（创作需求 / 素材参考 / 创作能力） */
     if (data.defType === 'prompt') {
       const text = String(p.text ?? '').trim()
-      const spec = [p.ratio, p.duration].filter((x) => x && String(x).trim()).map(String).join(' · ')
       return (
         <div className="wfn-body-pad">
           <div className="wfn-row-head">
@@ -262,7 +228,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
               <NodeMark type={data.defType} />
               <b>{title}</b>
             </span>
-            {spec && <span className="wfn-meta-pill">{spec}</span>}
+
           </div>
           <p className="wfn-quote" data-empty={!text || undefined}>
             {text || (String(p.promptScaffold ?? '').trim() ? '按预设需求骨架填写…' : '写下创作目标与画面要求…')}
@@ -281,7 +247,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
             .map((x) => (typeof x === 'string' ? x : String(x?.label ?? '')))
             .filter(Boolean)
         : []
-      const count = assets.length || requiredInputs.length
+      const count = (Array.isArray(p.assetIds) ? p.assetIds.length : 0) + (Array.isArray(p.refSegmentIds) ? p.refSegmentIds.length : 0)
       return (
         <div className="wfn-body-pad">
           <div className="wfn-row-head">
@@ -301,7 +267,7 @@ export const FmNodeView = memo(function FmNodeView({ data, selected }: { data: F
               {requiredInputs.length > 3 && <span className="wfn-tag is-more">+{requiredInputs.length - 3}</span>}
             </div>
           ) : (
-            <p className="wfn-excerpt" data-empty="true">未挂载素材，可直接进入创作</p>
+            <p className="wfn-excerpt" data-empty="true">{count ? '已选择引用，点击查看' : '未添加素材'}</p>
           )}
         </div>
       )

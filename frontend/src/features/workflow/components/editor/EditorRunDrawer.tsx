@@ -90,21 +90,6 @@ export function EditorRunDrawer({
             <span className="wfe-drawer-meta">还没有运行过</span>
           )}
         </div>
-        {(running || (lastRun && runMatches)) && (
-          <ol className="wfe-progress" aria-label="节点进度">
-            {nodes.filter((n) => n.type === 'fm').map((n) => {
-              const st = running ? n.data.status : lastRun?.nodeStatus[n.id] ?? 'idle'
-              const label = defForNode({ type: n.data.defType, params: n.data.params })?.label ?? n.data.defType
-              return (
-                <li key={n.id}>
-                  <button type="button" data-s={st} onClick={() => onLocateNode(n.id)} title={`${label} · ${RUN_STATUS_TXT[st] ?? '未运行'}`}>
-                    <i aria-hidden="true" />{label}
-                  </button>
-                </li>
-              )
-            })}
-          </ol>
-        )}
         <button type="button" className="wfe-micro-btn" aria-label="收起运行记录" title="收起" onClick={() => setDrawerOpen(false)}>
           <UiIcon icon={SemIcons.close} size="xs" />
         </button>
@@ -152,7 +137,7 @@ export function EditorRunDrawer({
         )}
         {drawerTab === 'events' && (
           <ul className="wfe-events">
-            {eventsToShow.length === 0 && <li className="wfe-hint">还没有事件。点右上角「{isStructured ? '评估' : '运行'}」开始。</li>}
+            {eventsToShow.length === 0 && <li className="wfe-hint">还没有事件。</li>}
             {eventsToShow.map((e) => (
               <li key={e.id} data-k={e.kind}>
                 <span className="num">{new Date(e.at).toLocaleTimeString('zh-CN')}</span> {e.message}

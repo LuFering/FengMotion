@@ -19,7 +19,7 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState('')
   const [errorOutcome, setErrorOutcome] = useState<WorkflowProjectApplyOutcome | null>(null)
-  const [appliedProject, setAppliedProject] = useState<string | null>(null)
+
   /* 应用是异步的：保留最新的 snapshot / onSaved，预检与绑定期间用户新编辑/保存的 B 由服务层对照基线拒绝或跳过回滚。 */
   const snapshotRef = useRef(snapshot)
   const onSavedRef = useRef(onSaved)
@@ -31,7 +31,7 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
   const isSkillWorkflow = !!(workflow.sourceSkillId || workflow.skillPresetId)
   const matches = isSkillWorkflow && binding?.workflowId === workflow.id && binding.skillId === workflow.sourceSkillId
     && (binding.integrationRevision ?? undefined) === workflow.sourceIntegrationRevision
-  const applied = !!projectId && workflow.projectId === projectId && (isSkillWorkflow ? matches && !readError && !loading : appliedProject === projectId)
+  const applied = !!projectId && workflow.projectId === projectId && (isSkillWorkflow ? matches && !readError && !loading : true)
   const unavailable = binding?.workflowId === workflow.id && binding.available === false
   const apply = async () => {
     const next = snapshot()
@@ -39,14 +39,16 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
     setApplying(true)
     setError('')
     setErrorOutcome(null)
-    setAppliedProject(null)
+
     try {
       await applyWorkflowToProject(next, projectId, (saved) => onSavedRef.current(saved, next), {
+        expectedWorkflowId: binding?.workflowId ?? '',
         currentSnapshot: () => snapshotRef.current(),
       })
       await refresh()
-      setAppliedProject(projectId)
+
     } catch (failure) {
+      await refresh()
       setError(errorMessage(failure, '应用失败，请重试。'))
       setErrorOutcome(failure instanceof WorkflowProjectApplyError ? failure.outcome : 'not-applied')
     }
@@ -55,25 +57,29 @@ export function WorkflowProjectApplication({ workflow, snapshot, disabled, dirty
   const source = workflow.sourceSkillMeta
   return <div className="wfe-application" aria-label="应用工作流到项目">
     <div className="wfe-application-source">
-      <b>{source?.name || '项目工作流'}</b>
+      <b>{source?.name || (isSkillWorkflow ? '项目默认技能' : '制作项目')}</b>
       {source ? <span title={`${source.source} · ${source.commitSha} · ${source.skillPath}`}>{source.source} · {source.commitSha.slice(0, 7)} · {workflow.sourceIntegrationRevision ? '沿原技能步骤制作' : '创作会使用此技能'}</span>
-        : <span>{workflow.skillPresetId ? '使用已审阅的技能预设' : '选择项目后，保存并使用当前工作流'}</span>}
+        : <span>{workflow.skillPresetId ? '使用已审阅的技能预设' : '仅关联制作目标，保留项目的默认技能'}</span>}
     </div>
     <div className="wfe-application-actions">
-      <WorkflowProjectPicker projectId={projectId} disabled={disabled || applying} onChange={(id) => { setProjectId(id); setError(''); setAppliedProject(null) }} />
+      <WorkflowProjectPicker projectId={projectId} disabled={disabled || applying} onChange={(id) => { setProjectId(id); setError(''); setErrorOutcome(null) }} />
       <Button variant={applied && !dirty ? 'outline' : 'default'} size="sm" disabled={disabled || applying || !projectId || (isSkillWorkflow && (loading || !!readError))} onClick={() => void apply()}>
-        {applying ? '正在应用…' : error ? errorOutcome === 'preset-incomplete' ? '重试预设资料' : errorOutcome === 'binding-unconfirmed' ? '重试核对并应用' : '重试应用' : applied ? dirty ? '保存并重新应用' : '重新应用' : binding ? '替换项目工作流' : '应用到项目'}
+        {applying ? '正在应用…' : error ? errorOutcome === 'preset-incomplete' ? '重试预设资料' : errorOutcome === 'binding-unconfirmed' ? '重试核对并应用' : '重试应用' : !isSkillWorkflow ? applied ? '保存关联' : '关联制作项目' : applied ? '更新项目默认' : binding ? '替换默认技能' : '设为项目默认'}
       </Button>
       {applied && !error && !unavailable && onOpenProject && <Button variant="outline" size="sm" disabled={disabled || applying || dirty} onClick={() => onOpenProject(projectId!)}>去创作</Button>}
     </div>
-    {(error || (isSkillWorkflow && readError) || unavailable) ? (
+    {(error || (readError) || unavailable) ? (
       <NoticeBanner tone={unavailable && !error ? 'warn' : 'error'}
         title={error ? errorOutcome === 'preset-incomplete' ? '绑定已保存，预设资料应用未完成' : errorOutcome === 'binding-unconfirmed' ? '结果待核对' : '未应用' : unavailable ? '工作流不可用' : '无法确认项目工作流'}
         body={error || (unavailable ? `${binding?.unavailableReason || '源技能已删除或停用'}。请重新导入或启用后重试。` : readError)}
-        action={isSkillWorkflow && readError && !error ? { label: '重新读取', disabled: applying, onClick: () => void refresh() } : undefined} />
+        action={readError && !error ? { label: '重新读取', disabled: applying, onClick: () => void refresh() } : undefined} />
     ) : <p className="wfe-application-message" role="status">
-      {applying ? '正在保存工作流并应用到项目。' : loading && projectId ? '正在读取项目工作流…' : applied ? dirty ? '已有更改尚未保存。' : isSkillWorkflow ? '已应用到项目。下一轮创作将沿用此工作流和技能。' : '已关联项目；制作时会使用当前工作流。'
-        : projectId ? binding ? `未应用。项目当前使用「${binding.workflowName}」。` : '未应用。确认后再写入项目。' : '选择一个项目，再应用此工作流。'}
+      {applying ? '正在保存…' : loading && projectId ? '正在核对项目默认技能…'
+        : !projectId ? '选择要制作的项目。'
+        : applied && dirty ? '画布有未保存的更改。'
+        : isSkillWorkflow && applied ? '已设为项目默认技能。'
+        : binding ? `${applied ? '已关联。' : ''}项目默认技能：${binding.name || binding.workflowName}`
+        : applied ? '已关联，项目未指定默认技能。' : '项目未指定默认技能。'}
     </p>}
   </div>
 }

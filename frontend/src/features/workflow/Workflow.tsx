@@ -14,7 +14,7 @@ import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
 import { RUN_STATUS_TXT } from './model/editorNodes'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { ErrorState } from '@/shared/components/fm/ErrorState'
-import { documentsStatus, initializeDocuments, subscribeDocuments } from '@/shared/local-documents/localDocuments'
+import { documentsStatus, initializeDocuments, subscribeDocuments, loadMissingProjectWorkflow, flushLocalDocuments } from '@/shared/local-documents/localDocuments'
 import { toast } from '@/shared/lib/toast'
 import { WF_PRESETS, promptFirstGraph, structuredGraph, type WfPath } from './model/workflowTemplates'
 import { workflowService, type WorkflowDef, type WorkflowRun } from './services/workflowService'
@@ -36,7 +36,7 @@ import { displayWorkflowName, workflowDeleteWarning, workflowBrief, workflowProj
 import { WorkflowGraphPreview } from './components/WorkflowGraphPreview'
 import {
   WorkflowArchetypeGlyph,
-  WorkflowBlueprintStage,
+
   type BlueprintStateKey,
 } from './components/WorkflowBlueprintStage'
 import { MenuSelect } from '@/shared/components/MenuSelect'
@@ -88,13 +88,10 @@ export function resolveWorkflowLaunchId(
   bindingWorkflowId?: string | null,
 ): string | null {
   if (!launch) return null
-  const byId = new Set(workflows.map((w) => w.id))
-  if (launch.workflowId && byId.has(launch.workflowId)) return launch.workflowId
-  if (bindingWorkflowId !== undefined) {
-    if (bindingWorkflowId) return byId.has(bindingWorkflowId) ? bindingWorkflowId : null
-  }
-  const byProject = workflows.find((w) => w.projectId === launch.projectId)
-  return byProject?.id ?? null
+  const matches = workflows.filter(w => w.projectId === launch.projectId)
+  const target = launch.workflowId || bindingWorkflowId
+  if (target) return matches.some(w => w.id === target) ? target : null
+  return matches.length === 1 ? matches[0].id : null
 }
 
 export interface WorkflowProps {
@@ -106,12 +103,9 @@ export interface WorkflowProps {
 
 export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaunchConsumed }: WorkflowProps = {}) {
   const docState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
-  const [page, setPage] = useState<Page>(() => {
-    if (launch?.workflowId && workflowService.listWorkflows().some((w) => w.id === launch.workflowId)) {
-      return { kind: 'editor', id: launch.workflowId }
-    }
-    return { kind: 'home' }
-  })
+  const [page, setPage] = useState<Page>({ kind: 'home' })
+  const [failedLaunch, setFailedLaunch] = useState<WorkflowLaunch | null>(null)
+  const [retryLaunch, setRetryLaunch] = useState<WorkflowLaunch | null>(null)
   const [revision, setRevision] = useState(0)
   const [presetStudioOpen, setPresetStudioOpen] = useState(false)
   const [presetsTick, setPresetsTick] = useState(0)
@@ -129,25 +123,25 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
   useEffect(() => { onLaunchConsumedRef.current = onLaunchConsumed })
 
   useEffect(() => {
-    if (!launch || handledLaunchRef.current === launch) return
-    if (!library.ready && !library.error && library.workflows.length === 0) return
+    const request = launch ?? retryLaunch
+    if (!request || handledLaunchRef.current === request || !library.ready) return
     let alive = true
-    const directId = launch.workflowId && library.workflows.some((w) => w.id === launch.workflowId)
-      ? launch.workflowId
-      : null
-    const lookup = directId
-      ? Promise.resolve<string | null>(directId)
-      : getProjectWorkflowBinding(launch.projectId)
-          .then((binding) => resolveWorkflowLaunchId(launch, workflowService.listWorkflows(), binding?.workflowId ?? null))
-          .catch(() => resolveWorkflowLaunchId(launch, workflowService.listWorkflows(), undefined))
-    void lookup.then((targetId) => {
+    const lookup = async () => {
+      const target = request.workflowId || (await getProjectWorkflowBinding(request.projectId))?.workflowId
+      if (!alive) return null
+      if (target && !workflowService.getWorkflow(target)) await loadMissingProjectWorkflow(request.projectId, target)
+      return resolveWorkflowLaunchId(request, workflowService.listWorkflows(), target)
+    }
+    void lookup().catch(() => null).then(targetId => {
       if (!alive) return
-      handledLaunchRef.current = launch
+      handledLaunchRef.current = request
+      setRetryLaunch(null)
+      setFailedLaunch(targetId ? null : request)
       if (targetId) setPage({ kind: 'editor', id: targetId })
-      onLaunchConsumedRef.current?.()
+      if (launch) onLaunchConsumedRef.current?.()
     })
     return () => { alive = false }
-  }, [launch, library.ready, library.error, library.workflows])
+  }, [launch, retryLaunch, library.ready])
 
   const usePreset = (preset: WorkflowPreset) => {
     try {
@@ -201,7 +195,7 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
     return (
       <div className="wfl">
         <Suspense fallback={<LoadingState variant="list" rows={3} label="正在打开工作流" />}>
-          <WorkflowEditor workflowId={page.id} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
+          <WorkflowEditor workflowId={page.id} onOpenCanvas={id => setPage({ kind: 'editor', id })} onBack={() => { setPage({ kind: 'home' }); refresh() }} onOpenProject={onOpenProject} onOpenWorkbench={onOpenWorkbench} />
         </Suspense>
       </div>
     )
@@ -223,6 +217,10 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
 
   return (
     <div className="wfl">
+      {failedLaunch && <NoticeBanner tone="warn" title="无法定位项目工作流"
+        body="请重新读取，或从工作流库选择要打开的流程。"
+        action={{ label: '重新读取', onClick: () => { setRetryLaunch({ ...failedLaunch }); setFailedLaunch(null) } }}
+        dismiss={{ label: '关闭提示', onClick: () => setFailedLaunch(null) }} />}
       <WorkflowHome
         workflows={library.workflows}
         runs={library.runs}
@@ -288,7 +286,7 @@ function WorkflowHome(props: {
   /* 只读步骤进度。列表变化时不让旧响应覆盖新的工作流。 */
   const skillProjectKey = useMemo(() => {
     const ids = props.workflows
-      .filter((w) => w.sourceSkillId && w.projectId)
+      .filter((w) => w.sourceSkillId && w.sourceIntegrationRevision && w.projectId)
       .map((w) => w.projectId!)
     return ids.length ? JSON.stringify(Array.from(new Set(ids)).sort()) : ''
   }, [props.workflows])
@@ -353,7 +351,7 @@ function WorkflowHome(props: {
   useEffect(() => {
     if (!moreOpen) return
     const menu = moreRef.current?.querySelector('[role="menu"]')
-    menu?.querySelector<HTMLButtonElement>('button')?.focus()
+    menu?.querySelector<HTMLButtonElement>('button:enabled')?.focus()
     const onPointerDown = (e: PointerEvent) => {
       if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false)
     }
@@ -370,10 +368,10 @@ function WorkflowHome(props: {
   const posterById = useMemo(() => {
     const map = new Map<string, { url: string; kind: 'image' | 'video' }>()
     for (const run of props.runs) {
-      if (run.demo || map.has(run.workflowId)) continue
+      if (run.demo || !run.projectId || map.has(run.projectId + '/' + run.workflowId)) continue
       for (const artifact of run.artifacts) {
         const file = workflowArtifactMedia(artifact)
-        if (file) { map.set(run.workflowId, { url: file, kind: 'video' }); break }
+        if (file) { map.set(run.projectId + '/' + run.workflowId, { url: file, kind: 'video' }); break }
       }
     }
     return map
@@ -422,7 +420,7 @@ function WorkflowHome(props: {
 
     return filtered.map((w) => {
       const last = recentById.get(w.id)
-      const isSkillSteps = w.sourceGraphMode === 'steps-v1'
+      const isSkillSteps = !!w.sourceIntegrationRevision && !w.skillPresetId
       const rawSummary = w.projectId ? summaries[w.projectId] : undefined
       const liveSummary = rawSummary && rawSummary.workflowId === w.id
         && (w.sourceIntegrationRevision == null || rawSummary.integrationRevision === w.sourceIntegrationRevision)
@@ -438,7 +436,7 @@ function WorkflowHome(props: {
       const runLabel = skillBadge
         ? skillBadge.text
         : last ? `${last.demo ? '演示 · ' : ''}${RUN_STATUS_TXT[last.status] ?? last.status}` : '待启动'
-      const shortStatus = isSkillSteps && liveSummary
+      const shortStatus = last?.demo && !skillBadge ? runLabel : isSkillSteps && liveSummary
         ? `${liveSummary.completedCount}/${liveSummary.stepsTotal} 步`
         : stateKey === 'running'
           ? '制作中'
@@ -464,9 +462,11 @@ function WorkflowHome(props: {
             kind: liveSummary.latestPreviewArtifact.kind,
           }
         : null
-      const poster = livePreview ?? posterById.get(w.id) ?? null
-      const kind = isSkillSteps
-        ? `技能步骤${w.sourceSkillId ? ` · ${w.sourceSkillId}` : ''}`
+      const poster = livePreview ?? posterById.get(w.projectId + '/' + w.id) ?? null
+      const kind = w.definitionKind === 'skill-reference' && !isSkillSteps
+        ? w.sourceSkillMeta?.builtin || w.sourceSkillMeta?.commitSha === 'builtin' ? '内置技能' : '来源技能'
+        : isSkillSteps
+        ? '技能步骤'
         : w.path === 'structured'
           ? '分阶段评估'
           : w.skillPresetMeta?.sourceRepo
@@ -474,7 +474,7 @@ function WorkflowHome(props: {
             : '自由创作'
       const stamp = stampOf(w)
       const sameMinute = (minuteCount.get(`${displayWorkflowName(w.name)}|${fmtTime(stamp)}`) ?? 0) > 1
-      const briefText = brief || (count > 0
+      const briefText = brief || (w.definitionKind === 'skill-reference' ? '打开项目查看技能和制作进度' : count > 0
           ? '还没有填写创作需求，进入画布即可编辑节点与提示词'
           : '空白画布，进入后从底部节点库或双击空白处添加节点')
 
@@ -525,9 +525,21 @@ function WorkflowHome(props: {
     }
   }
 
-  const handleDeleteConfirm = (wf: WorkflowDef) => {
+  const [removing, setRemoving] = useState(false)
+  const handleDeleteConfirm = async (wf: WorkflowDef) => {
+    if (removing) return
+    setRemoving(true)
     try {
+      await flushLocalDocuments()
+      if (wf.projectId && wf.sourceSkillId) {
+        const current = await getProjectWorkflowBinding(wf.projectId)
+        if (current?.workflowId === wf.id) {
+          await workflowService.unbindProjectWorkflow(wf.projectId, wf.id)
+          if ((await getProjectWorkflowBinding(wf.projectId))?.workflowId === wf.id) throw new Error('默认技能尚未解除，请重新核对。')
+        }
+      }
       workflowService.deleteWorkflow(wf.id)
+      await flushLocalDocuments()
       props.onChanged()
       setDeleting(null)
       setMoreOpen(false)
@@ -535,8 +547,8 @@ function WorkflowHome(props: {
       setNotice('')
       toast('已删除工作流')
     } catch (e) {
-      setNotice(errorMessage(e, '删除失败，请重试。'))
-    }
+      setNotice(errorMessage(e, '删除未完成，请重新核对项目默认技能。'))
+    } finally { setRemoving(false) }
   }
 
   const isSearchExpanded = searchOpen || Boolean(query)
@@ -686,19 +698,7 @@ function WorkflowHome(props: {
 
         {activeItem && (
             <article className="wfh-stage" aria-label={`当前检视工作流：${displayWorkflowName(activeItem.w.name)}`}>
-              <div
-                className="wfh-stage-canvas"
-                role="button"
-                tabIndex={0}
-                aria-label={`进入「${displayWorkflowName(activeItem.w.name)}」无界画布`}
-                onClick={() => props.onOpen(activeItem.w.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    props.onOpen(activeItem.w.id)
-                  }
-                }}
-              >
+              <div className="wfh-stage-summary">
                 <div className="wfh-stage-hud">
                   <span className="wfh-hud-pill">
                     <span>{activeItem.kind}</span>
@@ -715,24 +715,6 @@ function WorkflowHome(props: {
                   </span>
                 </div>
 
-                <div className="wfh-stage-visual" key={activeItem.w.id}>
-                  <WorkflowBlueprintStage
-                    workflow={activeItem.w}
-                    liveSummary={activeItem.liveSummary}
-                    stateKey={activeItem.stateKey}
-                  />
-                </div>
-
-                {activeItem.poster && (
-                  <div className="wfh-stage-poster" aria-hidden="true">
-                    {activeItem.poster.kind === 'image'
-                      ? <img src={activeItem.poster.url} alt="" loading="lazy" />
-                      : <video src={`${activeItem.poster.url}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} />}
-                    <span>最新成片帧</span>
-                  </div>
-                )}
-
-                <span className="wfh-stage-enter-hint" aria-hidden="true">打开画布 ↗</span>
               </div>
 
               {deleting === activeItem.w.id ? (
@@ -743,18 +725,23 @@ function WorkflowHome(props: {
                       setDeleting(null)
                       requestAnimationFrame(() => moreRef.current?.querySelector('button')?.focus())
                     }}>取消</button>
-                    <button type="button" className="wfh-pill is-danger" onClick={() => handleDeleteConfirm(activeItem.w)}>确认删除</button>
+                    <button type="button" className="wfh-pill is-danger" disabled={removing} onClick={() => void handleDeleteConfirm(activeItem.w)}>{removing ? '删除中…' : '确认删除'}</button>
                   </div>
                 </div>
               ) : (
                 <div className="wfh-stage-caption">
+                  {activeItem.poster && <div className="wfh-latest">
+                    {activeItem.poster.kind === 'image'
+                      ? <img src={activeItem.poster.url} alt="最近成果" />
+                      : <video src={activeItem.poster.url} muted preload="metadata" aria-label="最近成果" />}
+                  </div>}
                   <div className="wfh-stage-meta">
                     <div className="wfh-stage-title-row">
                       <h2 className="wfh-stage-title" title={activeItem.w.name}>
                         {displayWorkflowName(activeItem.w.name)}
                       </h2>
                       <span className="wfh-stage-rev num">
-                        v{activeItem.w.revision} · {activeItem.count} {activeItem.isSkillSteps ? '步' : '节点'} · {fmtTime(activeItem.stamp, activeItem.sameMinute)}
+                        {activeItem.w.definitionKind !== 'skill-reference' && `v${activeItem.w.revision} · `}{activeItem.count > 0 && `${activeItem.count} ${activeItem.isSkillSteps ? '步' : '节点'} · `}{fmtTime(activeItem.stamp, activeItem.sameMinute)}
                       </span>
                     </div>
                     <p className="wfh-stage-desc" data-empty={!activeItem.hasBrief || undefined} title={activeItem.briefText}>
@@ -786,7 +773,7 @@ function WorkflowHome(props: {
                         onKeyDown={(event) => {
                           if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
                           event.preventDefault()
-                          const options = Array.from(event.currentTarget.querySelectorAll('button'))
+                          const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
                           const current = options.indexOf(event.target as HTMLButtonElement)
                           options[(current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus()
                         }}>
@@ -794,6 +781,7 @@ function WorkflowHome(props: {
                           type="button"
                           role="menuitem"
                           className="wfh-more-item"
+                          disabled={activeItem.w.definitionKind === 'skill-reference' && !activeItem.isSkillSteps}
                           onClick={() => handleDuplicate(activeItem.w)}
                         >
                           <UiIcon icon={SemIcons.copy} size="xs" />
@@ -806,7 +794,7 @@ function WorkflowHome(props: {
                           onClick={() => { setMoreOpen(false); setDeleting(activeItem.w.id) }}
                         >
                           <UiIcon icon={SemIcons.trash} size="xs" />
-                          <span>彻底删除</span>
+                          <span>删除工作流</span>
                         </button>
                       </div>
                     )}
@@ -816,7 +804,7 @@ function WorkflowHome(props: {
                       className="wfh-pill is-primary"
                       onClick={() => props.onOpen(activeItem.w.id)}
                     >
-                      <span>进入画布</span>
+                      <span>{activeItem.isSkillSteps ? '查看步骤' : activeItem.w.definitionKind === 'skill-reference' ? '查看技能' : '进入画布'}</span>
                       <UiIcon icon={SemIcons.forward} size="xs" />
                     </button>
                   </div>
@@ -886,7 +874,7 @@ function WorkflowHome(props: {
                             </span>
                           </span>
                           <span className="wfh-cart-sub" title={[item.kind, item.projectLabel, fmtTime(item.stamp, item.sameMinute)].join(' · ')}>
-                            {item.kind} · {item.count} {item.isSkillSteps ? '步' : '节点'}
+                            {item.kind}{item.count > 0 && ` · ${item.count} ${item.isSkillSteps ? '步' : '节点'}`}
                             {item.w.projectId && projectsById.has(item.w.projectId) && <span> · {item.projectLabel}</span>}
                           </span>
                         </span>

@@ -30,6 +30,15 @@ import {
   type SourceRequestRecord,
 } from '@/features/workflow/model/sourceSkillRequests'
 import {
+  readSourceDraft,
+  readSourceReferences,
+  sourceDraftStorageKey,
+  sourceInputKey,
+  sourceReferencesStorageKey,
+  writeSourceDraft,
+  writeSourceReferences,
+} from '@/features/workflow/model/sourceSkillInputs'
+import {
   buildSourceStepView,
   currentStepIndex,
   sourceStepAction,
@@ -56,6 +65,8 @@ export interface UseSourceSkillWorkflowInput {
   steps: SkillIntegrationStep[]
   /** 接入说明本身还没读到：此时不发状态请求 */
   ready: boolean
+  /** 当前查看的步骤；未指定时取第一步。草稿与附件按它切换，不跨步骤共用 */
+  activeStepId?: string | null
 }
 
 export interface SourceWorkflowApi {
@@ -63,12 +74,13 @@ export interface SourceWorkflowApi {
   loading: boolean
   busy: SourceWorkflowBusy | null
   notice: SourceWorkflowNotice | null
-  /** 本轮意见（brief / 短意见）：按项目+工作流存，切步骤不串味，409 时保留 */
+  /** 本轮意见（brief / 短意见）：按项目+定义+技能+接入修订+步骤存，切步骤不串味，409 时保留 */
   draft: string
   setDraft: (text: string) => void
   /** 本轮附带的上传素材、字幕或参考资料 */
   references: AgentReference[]
-  addReferences: (items: AgentReference[]) => void
+  /** 新附件默认落到当前步骤；传入 targetStepId 时只回填该步骤（迟到上传） */
+  addReferences: (items: AgentReference[], targetStepId?: string) => void
   updateReferencePurpose: (id: string, purpose: 'visual' | 'audio' | 'reference' | 'information', label: string) => void
   removeReference: (id: string) => void
   clearReferences: () => void
@@ -111,23 +123,30 @@ export function defaultInstruction(kind: SourceWorkflowActionKind, isFirst: bool
   return '按这一步的要求重做'
 }
 
-function readDraft(key: string): string {
-  try { return key ? sessionStorage.getItem(key) ?? '' : '' }
-  catch { return '' }
-}
-
 export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): SourceWorkflowApi {
   const { workflowId, skillId, projectId, integrationRevision, steps, ready } = input
+  const activeStepId = input.activeStepId !== undefined ? input.activeStepId : (steps[0]?.id ?? null)
   const [state, setState] = useState<SkillWorkflowState | null>(null)
   const scopeKey = JSON.stringify([projectId, workflowId, skillId, integrationRevision, ready])
   const [scope, setScope] = useState(scopeKey)
-  const draftKey = projectId ? 'fengmotion:source-skill-draft:' + projectId + ':' + workflowId : ''
+  const activeInputScope = useMemo(() => (
+    projectId && activeStepId
+      ? { projectId, workflowId, skillId, integrationRevision, stepId: activeStepId }
+      : null
+  ), [projectId, workflowId, skillId, integrationRevision, activeStepId])
+  const stepIdentity = activeInputScope ? sourceInputKey(activeInputScope) : ''
+  const draftKey = activeInputScope ? sourceDraftStorageKey(activeInputScope) : ''
+  const refsKey = activeInputScope ? sourceReferencesStorageKey(activeInputScope) : ''
+  const [inputKey, setInputKey] = useState(stepIdentity)
   const [loading, setLoading] = useState(!!projectId && ready)
   const [busy, setBusy] = useState<SourceWorkflowBusy | null>(null)
   const [notice, setNotice] = useState<SourceWorkflowNotice | null>(null)
-  const [draft, setDraftState] = useState(() => readDraft(draftKey))
+  const [draft, setDraftState] = useState(() => readSourceDraft(draftKey))
   const draftRef = useRef(draft)
-  const [references, setReferences] = useState<AgentReference[]>([])
+  const [references, setReferences] = useState<AgentReference[]>(() => readSourceReferences(refsKey))
+  const refsRef = useRef(references)
+  const activeStepKeyRef = useRef(stepIdentity)
+  const activeStepIdRef = useRef(activeStepId)
   const [fetchError, setFetchError] = useState('')
   const epoch = useRef(0)
   const stateRef = useRef<SkillWorkflowState | null>(null)
@@ -135,44 +154,90 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
   const pollSeq = useRef(0)
 
   // 身份变化时先隔离显示。React 会丢弃本次渲染，避免上一项目的意见和步骤闪现。
-  if (scope !== scopeKey) {
-    setScope(scopeKey)
-    setState(null)
-    setNotice(null)
-    setDraftState(readDraft(draftKey))
-    setReferences([])
-    setBusy(null)
-    setFetchError('')
-    setLoading(!!projectId && ready)
+  // 草稿/附件只在「项目+定义+技能+接入修订+步骤」变化时换一份，刷新与重读接入说明不丢未发内容。
+  if (scope !== scopeKey || inputKey !== stepIdentity) {
+    if (scope !== scopeKey) {
+      setScope(scopeKey)
+      setState(null)
+      setNotice(null)
+      setBusy(null)
+      setFetchError('')
+      setLoading(!!projectId && ready)
+    }
+    if (inputKey !== stepIdentity) {
+      setInputKey(stepIdentity)
+      const nextDraft = readSourceDraft(draftKey)
+      const nextRefs = readSourceReferences(refsKey)
+      setDraftState(nextDraft)
+      setReferences(nextRefs)
+    }
   }
   // 只在提交之后切换请求身份，渲染中断时不会提前作废仍在显示的项目。
   useLayoutEffect(() => {
     stateRef.current = null
     busyRef.current = false
-    draftRef.current = readDraft(draftKey)
     const generation = epoch.current
     return () => { epoch.current = generation + 1 }
-  }, [scopeKey, draftKey])
+  }, [scopeKey])
+
+  useLayoutEffect(() => {
+    draftRef.current = draft
+    refsRef.current = references
+    activeStepKeyRef.current = stepIdentity
+    activeStepIdRef.current = activeStepId
+  }, [stepIdentity, activeStepId, draft, references])
+
+  const storageForStep = useCallback((stepId: string) => {
+    if (!projectId) return null
+    const inputScope = { projectId, workflowId, skillId, integrationRevision, stepId }
+    return {
+      identity: sourceInputKey(inputScope),
+      draftKey: sourceDraftStorageKey(inputScope),
+      refsKey: sourceReferencesStorageKey(inputScope),
+    }
+  }, [projectId, workflowId, skillId, integrationRevision])
+
+  const referencesForStep = useCallback((stepId: string) => {
+    const target = storageForStep(stepId)
+    if (!target) return []
+    if (activeStepKeyRef.current === target.identity && activeStepIdRef.current === stepId) return refsRef.current
+    return readSourceReferences(target.refsKey)
+  }, [storageForStep])
 
   // 提交期间可能继续输入，只有仍是提交时的那份意见才可清空。
   const setDraft = useCallback((text: string) => {
     draftRef.current = text
     setDraftState(text)
-    if (!draftKey) return
-    try {
-      if (text) sessionStorage.setItem(draftKey, text)
-      else sessionStorage.removeItem(draftKey)
-    } catch { /* ignore */ }
+    writeSourceDraft(draftKey, text)
   }, [draftKey])
-  const clearSentDraft = useCallback(() => {
-    if (draftRef.current === draft) setDraft('')
-  }, [draft, setDraft])
 
-  const clearSentReferences = useCallback((sent?: AgentReference[]) => {
+  const clearSentDraft = useCallback((stepId: string, sentText: string) => {
+    const target = storageForStep(stepId)
+    if (!target) return
+    const active = activeStepKeyRef.current === target.identity && activeStepIdRef.current === stepId
+    const current = active ? draftRef.current : readSourceDraft(target.draftKey)
+    if (current.trim() !== sentText.trim()) return
+    if (active) {
+      draftRef.current = ''
+      setDraftState('')
+    }
+    writeSourceDraft(target.draftKey, '')
+  }, [storageForStep])
+
+  const clearSentReferences = useCallback((stepId: string, sent?: AgentReference[]) => {
     if (!sent?.length) return
+    const target = storageForStep(stepId)
+    if (!target) return
     const submitted = new Set(sent.map(item => item.id))
-    setReferences(current => current.filter(item => !submitted.has(item.id)))
-  }, [])
+    const active = activeStepKeyRef.current === target.identity && activeStepIdRef.current === stepId
+    const current = active ? refsRef.current : readSourceReferences(target.refsKey)
+    const next = current.filter(item => !submitted.has(item.id))
+    if (active) {
+      refsRef.current = next
+      setReferences(next)
+    }
+    writeSourceReferences(target.refsKey, next)
+  }, [storageForStep])
 
   const view = useMemo(
     () => buildSourceStepView({
@@ -261,7 +326,14 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
         const value = await readClient().get(projectId)
         if (!live(at)) return null
         applyState(value, at)
-        if (value && value.workflowId === workflowId && match(value)) return value
+        if (
+          value
+          && value.projectId === projectId
+          && value.workflowId === workflowId
+          && value.skillId === skillId
+          && value.integrationRevision === integrationRevision
+          && match(value)
+        ) return value
       } catch {
         /* 读不到就继续按同一身份重试；绝不改发 */
       }
@@ -269,7 +341,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       if (!live(at)) return null
     }
     return null
-  }, [projectId, workflowId, applyState, live])
+  }, [projectId, workflowId, skillId, integrationRevision, applyState, live])
 
 
   /**
@@ -283,7 +355,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
   ): Promise<SkillWorkflowState | null> => {
     if (!projectId) return null
     const client = readClient()
-    const key = `${projectId}|${workflowId}|${record.integrationRevision}|${record.stepId}|${record.action}`
+    const key = `${projectId}|${workflowId}|${skillId}|${record.integrationRevision}|${record.stepId}|${record.action}`
     const value = await shareInFlight(record.requestId, () => client.run(projectId, {
       requestId: record.requestId,
       expectedRevision: record.expectedRevision,
@@ -298,7 +370,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     if (!value) throw new Error('运行回执为空') // 空体不是成功：交给外层按「结果未知」接回
     applyState(value, at)
     return value
-  }, [projectId, workflowId, applyState, live])
+  }, [projectId, workflowId, skillId, applyState, live])
 
   /**
    * run 类动作的公共路径：校验 → 取/建身份 → 发送 → 成功移除 / 结果未知保留。
@@ -311,7 +383,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     refs?: AgentReference[],
   ): Promise<SkillWorkflowState | null> => {
     if (!projectId) return null
-    const scope = { projectId, workflowId, integrationRevision, stepId, action: 'run' as const }
+    const scope = { projectId, workflowId, skillId, integrationRevision, stepId, action: 'run' as const }
     /* 已有未确认的身份：原样重发，不重新读状态、不换内容（后端按同一内容回执） */
     const existing = readSourceRequest(scope)
     if (existing) {
@@ -319,8 +391,8 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
         const value = await submitRun(existing, at)
         if (!live(at) || !value) return null
         discardSourceRequest(scope)
-        if (existing.instruction.trim() === draft.trim()) clearSentDraft()
-        clearSentReferences(existing.references)
+        clearSentDraft(stepId, existing.instruction)
+        clearSentReferences(stepId, existing.references)
         return value
       } catch (error) {
         if (!live(at)) return null
@@ -360,8 +432,8 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       const value = await submitRun(record, at)
       if (!live(at) || !value) return null
       discardSourceRequest(scope)
-      clearSentDraft()
-      clearSentReferences(record.references)
+      clearSentDraft(stepId, text)
+      clearSentReferences(stepId, record.references)
       return value
     } catch (error) {
       if (!live(at)) return null
@@ -378,7 +450,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       else setNotice({ kind: 'error', text: '暂时读不到这一步的状态。请求已保留，稍后点刷新即可接回，不要重新开始。' })
       return null
     }
-  }, [integrationRevision, projectId, reconcile, refresh, submitRun, view.revision, workflowId, live, draft, clearSentDraft, clearSentReferences])
+  }, [integrationRevision, projectId, reconcile, refresh, submitRun, view.revision, workflowId, skillId, live, clearSentDraft, clearSentReferences])
 
   const act = useCallback(async (
     kind: SourceWorkflowActionKind,
@@ -404,7 +476,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     }
     const isFirst = step.index === 0
     const explicit = (instruction ?? '').trim()
-    const refs = explicitRefs ?? references
+    const refs = explicitRefs ?? referencesForStep(stepId)
     /* 跳过不需要必填原话；需要「跑一遍」的动作在首步要求写方向或先上传素材 */
     const text = (kind === 'skip')
       ? explicit
@@ -420,7 +492,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     setNotice(null)
     try {
       if (kind === 'skip') {
-        const skipScope = { projectId, workflowId, integrationRevision, stepId, action: 'skip' as const }
+        const skipScope = { projectId, workflowId, skillId, integrationRevision, stepId, action: 'skip' as const }
         const existingSkip = readSourceRequest(skipScope)
         const record: SourceRequestRecord = existingSkip ?? {
           requestId: newRequestId(),
@@ -444,7 +516,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
               stepId,
               reason: record.instruction || undefined,
             }),
-            `${projectId}|${workflowId}|${integrationRevision}|${stepId}|skip`,
+            `${projectId}|${workflowId}|${skillId}|${integrationRevision}|${stepId}|skip`,
           )
           if (!live(at)) return
           if (!skipped || stepState(skipped, stepId) !== 'completed') {
@@ -485,7 +557,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     } finally {
       if (live(at)) { busyRef.current = false; setBusy(null) }
     }
-  }, [integrationRevision, projectId, ready, loading, reconcile, references, refresh, runAction, view, workflowId,
+  }, [integrationRevision, projectId, ready, loading, reconcile, referencesForStep, refresh, runAction, view, workflowId, skillId,
     live, applyState])
 
   /** 取消：先确认后端接受，再等读到不再是 running 才说「已停止」。 */
@@ -534,23 +606,53 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
     }
   }, [projectId, live, applyState])
 
-  const addReferences = useCallback((items: AgentReference[]) => {
+  const addReferences = useCallback((items: AgentReference[], targetStepId?: string) => {
     if (!items.length) return
-    setReferences((prev) => {
-      const seen = new Set(prev.map((item) => item.id))
-      const added = items.filter((item) => !seen.has(item.id))
-      return added.length ? [...prev, ...added] : prev
-    })
-  }, [])
+    const stepId = targetStepId ?? activeStepIdRef.current
+    if (!stepId || !steps.some((step) => step.id === stepId)) return
+    const target = storageForStep(stepId)
+    if (!target) return
+    const active = activeStepKeyRef.current === target.identity && activeStepIdRef.current === stepId
+    const current = active ? refsRef.current : readSourceReferences(target.refsKey)
+    const seen = new Set(current.map((item) => item.id))
+    const added = items.filter((item) => !seen.has(item.id))
+    if (!added.length) return
+    const next = [...current, ...added]
+    if (active) {
+      refsRef.current = next
+      setReferences(next)
+    }
+    writeSourceReferences(target.refsKey, next)
+  }, [steps, storageForStep])
   const updateReferencePurpose = useCallback((id: string, purpose: 'visual' | 'audio' | 'reference' | 'information', label: string) => {
-    setReferences((prev) => prev.map((item) => (item.id === id ? { ...item, purpose, label } : item)))
-  }, [])
+    const stepId = activeStepIdRef.current
+    if (!stepId) return
+    const target = storageForStep(stepId)
+    if (!target || activeStepKeyRef.current !== target.identity) return
+    const next = refsRef.current.map((item) => (item.id === id ? { ...item, purpose, label } : item))
+    refsRef.current = next
+    setReferences(next)
+    writeSourceReferences(target.refsKey, next)
+  }, [storageForStep])
   const removeReference = useCallback((id: string) => {
-    setReferences((prev) => prev.filter((item) => item.id !== id))
-  }, [])
+    const stepId = activeStepIdRef.current
+    if (!stepId) return
+    const target = storageForStep(stepId)
+    if (!target || activeStepKeyRef.current !== target.identity) return
+    const next = refsRef.current.filter((item) => item.id !== id)
+    refsRef.current = next
+    setReferences(next)
+    writeSourceReferences(target.refsKey, next)
+  }, [storageForStep])
   const clearReferences = useCallback(() => {
+    const stepId = activeStepIdRef.current
+    if (!stepId) return
+    const target = storageForStep(stepId)
+    if (!target || activeStepKeyRef.current !== target.identity) return
+    refsRef.current = []
     setReferences([])
-  }, [])
+    writeSourceReferences(target.refsKey, [])
+  }, [storageForStep])
 
   return {
     view,

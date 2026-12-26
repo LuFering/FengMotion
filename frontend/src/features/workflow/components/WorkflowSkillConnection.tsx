@@ -14,7 +14,7 @@ export function WorkflowSkillConnection({ workflow }: { workflow: WorkflowDef })
   const [tick,setTick]=useState(0)
   const [project,setProject]=useState<ProjectSkillIntegration|null>(null)
   const [checking,setChecking]=useState(false)
-  const id=workflow.sourceSkillId
+  const id = workflow.sourceSkillMeta?.builtin || workflow.sourceSkillMeta?.commitSha === 'builtin' ? undefined : workflow.sourceSkillId
   const key=JSON.stringify([id, workflow.sourceIntegrationRevision, tick])
   useEffect(()=>{
     if(!id)return
@@ -26,10 +26,10 @@ export function WorkflowSkillConnection({ workflow }: { workflow: WorkflowDef })
   },[id,workflow.sourceIntegrationRevision,key])
   useEffect(()=>{
     let active=true
-    if(!workflow.projectId)return
+    if(!id || !workflow.projectId)return
     void getProjectSkillIntegration(workflow.projectId).then(result=>{if(active)setProject(result)}).catch(()=>{if(active)setProject(null)})
     return()=>{active=false}
-  },[workflow.projectId,tick])
+  },[id,workflow.projectId,tick])
   if(!id||!workflow.sourceSkillMeta)return null
   const fact=data?.key===key?data.value:null
   const readError = data?.key===key ? data.error : ''

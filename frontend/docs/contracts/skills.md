@@ -137,7 +137,14 @@
 - 完整对话页最后一轮已改稿可发起现有 `/render-jobs`，沿用版本/源码指纹校验与幂等；成功卡显示返回版本与文件，下载只取该卡的文件。历史修改卡不提供重新渲染旧稿的假入口。
 - 历史提问卡从下一条真实答案消息还原问题/答案，未取得答案时只说明后续已确认，不补造选择。
 
-## 11. 明确项目工作流绑定（2026-11-28）
+## 11. 明确项目工作流绑定（2026-12-26）
+
+普通画布保存 `projectId` 只改变制作目标。显式设为默认、替换默认、删除当前技能定义时才写项目绑定。工作台打开流程时重读绑定，必要时通过 `GET /api/local-documents/page` 按项目补读目标文档，未绑定且存在多张图时留给用户选择。
+
+- `PUT`、`DELETE` 支持可选查询参数 `expectedWorkflowId`。省略时兼容旧调用，空串表示预期没有绑定，其他值表示预期的原工作流 ID。服务端在项目锁内比较，不符返回 409 `workflow_binding_changed`。先解绑并核对，再删除原文档。默认绑定仍引用的定义不能软删除或移到其他项目，冲突返回 409 `workflow_binding_referenced`。
+- `POST /api/projects/{id}/workflow-binding/by-skill` 按所选技能同步。新建引用返回的对应本机文档带有 `definitionKind=skill-reference`、`revision`、`createdAt`、`updatedAt`、`sourceSkillMeta`，内置技能带 `builtin=true`。已检查的多步视频技能固定 `sourceIntegrationRevision`，绑定响应带 `integrationRevision`。已保存但未通过检查的说明不能绑定。无图引用不生成图版本快照。
+- 步骤草稿与附件按项目、工作流、来源技能、接入修订和步骤 ID 在当前窗口暂存。受理成功后只清除发出的内容，拒绝或迟到回执不能清空其他步骤。
+
 
 - `GET /api/projects/{id}/workflow-binding`：无绑定返回JSON `null`；有绑定返回 `{workflowId,workflowName,skillId,name,source,commitSha,skillPath,packageId,boundAt,available,unavailableReason?}`。不缓存，`available`按实际来源重新核对。
 - `PUT`同路径，请求 `{workflowId,workflowName,skillId}`：在项目锁内核对服务端已保存的workflow定义、projectId、sourceSkillId/sourceSkillMeta与catalog，元数据从catalog取值，原子写入`.fengmotion/workflow-binding.json`；重复请求保持时间，不自动制作。未同步报`workflow_not_synced`，不一致报`workflow_binding_mismatch`；任务中`project_busy`。

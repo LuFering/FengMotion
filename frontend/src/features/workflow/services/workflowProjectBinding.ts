@@ -51,6 +51,7 @@ export interface ApplyWorkflowToProjectOptions {
    * 读取编辑器中的最新工作流快照（含未保存修改）；用于发现应用期间的新编辑。
    * 不提供时按调用开始时的 snapshot 为准。
    */
+  expectedWorkflowId?: string
   currentSnapshot?: () => WorkflowDef | null
 }
 
@@ -120,7 +121,7 @@ export async function applyWorkflowToProject(
       : skills.find((item) => item.source === snapshot.skillPresetMeta?.sourceRepo && item.commitSha === snapshot.skillPresetMeta?.commitSha && item.skillPath === snapshot.skillPresetMeta?.skillPath)
     if (!skill?.enabled) throw new Error('源技能已删除或停用，未应用到项目。请重新导入或启用技能后重试。')
     sourceSkillId = skill.id
-    sourceSkillMeta = { name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId }
+    sourceSkillMeta = { ...(skill.builtin ? { builtin: true } : {}), name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId }
     if(!skill.builtin){
       const integration=await getSkillIntegration(skill.id)
       if(integration.revision>0){
@@ -134,7 +135,13 @@ export async function applyWorkflowToProject(
       }
     }
   }
+  if (sourceSkillId && snapshot.projectId && snapshot.projectId !== projectId) {
+    throw new Error('请先在工作流库复制一份，再将副本设为其他项目的默认技能。')
+  }
   const previousBinding = sourceSkillId ? await workflowService.getProjectBinding(projectId) : null
+  if (sourceSkillId && options.expectedWorkflowId !== undefined && options.expectedWorkflowId !== (previousBinding?.workflowId ?? '')) {
+    throw new Error('项目默认技能已变更，请核对后再设置。')
+  }
   /* 异步查询结束后、写本机前再核对一次：期间已有 B 保存或编辑就作废这次应用。 */
   assertApplyStillCurrent()
   const saved = workflowService.saveWorkflow(snapshot.id, {
@@ -168,7 +175,7 @@ export async function applyWorkflowToProject(
   if (sourceSkillId) {
     const request = { workflowId: saved.id, workflowName: saved.name, skillId: sourceSkillId }
     try {
-      binding = await workflowService.bindProjectWorkflow(projectId, request)
+      binding = await workflowService.bindProjectWorkflow(projectId, request, previousBinding?.workflowId ?? '')
     } catch (putError) {
       let current: ProjectWorkflowBinding | null
       try { current = await workflowService.getProjectBinding(projectId) }

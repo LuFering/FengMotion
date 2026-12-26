@@ -138,6 +138,39 @@ export type SourceStepAction =
   | { kind: 'rerun'; invalidatesFollowing: number }
   | { kind: 'wait'; reason: string }
 
+export interface RerunImpactStep {
+  id: string
+  index: number
+  title: string
+  status: SourceStepViewStatus
+  artifacts: string[]
+}
+
+/** 真正已有运行记录的步骤（后端只在重做时让非 pending 的后续步骤失效）。 */
+function hasStepProgress(step: Pick<SourceStepView, 'status'>): boolean {
+  return step.status !== 'not_started' && step.status !== 'pending'
+}
+
+/**
+ * 重做这一步会让哪些后续步骤失效：与后端一致，只算已有记录/成果的后续步骤。
+ * 界面据此在确认前列出会失效的步骤与成果，而不是只给一句笼统提示。
+ */
+export function rerunImpactSteps(
+  view: Pick<SourceStepStateView, 'steps'>,
+  stepIndex: number,
+): RerunImpactStep[] {
+  if (stepIndex < 0) return []
+  return view.steps.slice(stepIndex + 1)
+    .filter(hasStepProgress)
+    .map((step) => ({
+      id: step.id,
+      index: step.index,
+      title: step.title,
+      status: step.status,
+      artifacts: step.artifacts.map((artifact) => artifact.path),
+    }))
+}
+
 /** 前一步是否都已完成（`completed`） */
 export function previousStepsCompleted(steps: SourceStepView[], index: number): boolean {
   return steps.slice(0, index).every((step) => step.status === 'completed')
@@ -159,7 +192,7 @@ export function currentStepIndex(steps: SourceStepView[]): number | null {
 export function sourceStepAction(step: SourceStepView, view: Pick<SourceStepStateView, 'steps' | 'runningStepId'>): SourceStepAction {
   if (view.runningStepId && view.runningStepId !== step.id) return { kind: 'wait', reason: '另一个步骤正在进行，等它结束再继续。' }
   if (!previousStepsCompleted(view.steps, step.index)) return { kind: 'wait', reason: '前一步还没完成，按顺序来。' }
-  const laterIncomplete = view.steps.slice(step.index + 1).filter((next) => next.status !== 'not_started').length
+  const laterIncomplete = rerunImpactSteps(view, step.index).length
   switch (step.status) {
     case 'running': return { kind: 'wait', reason: '这一步正在进行。' }
     case 'not_started':

@@ -1,3 +1,4 @@
+import { approvedRender, connectedRender } from '../../services/workflow/renderEvidence'
 import { useMemo } from 'react'
 import { defForNode, GATE_DEFS } from '@/features/workflow/model/workflowTemplates'
 import { MarkerType, type Edge } from '@xyflow/react'
@@ -48,7 +49,8 @@ export function useDisplayedGraph({
     const byId = new Map(nodes.map((n) => [n.id, n]))
     const baseEdges = edges.filter((e) => ids.has(e.source) && ids.has(e.target))
     const reviewNode = !structured ? shown.find((n) => n.data.defType === 'review' && ids.has(n.id)) : undefined
-    const createNode = !structured ? shown.find((n) => n.data.defType === 'create' && ids.has(n.id)) : undefined
+    const renderInput = baseEdges.find(e => e.target === reviewNode?.id && e.targetHandle === 'render')
+    const createNode = renderInput ? byId.get(renderInput.source) : undefined
     if (reviewNode && createNode) {
       const checks = (reviewNode.data.params.checks as Record<string, unknown> | undefined) ?? {}
       const reworkActive = checks.rework === true && checks.done !== true
@@ -102,9 +104,9 @@ export function useDisplayedGraph({
       displayedNodes: shown.map((n) => {
         const status = running ? n.data.status : runMatches ? lastRun?.nodeStatus[n.id] ?? 'idle' : 'idle'
         const capability = n.type === 'lane' ? undefined : capOf(n.data.defType)
-        const executionLabel = status === 'completed' ? (structured ? '已评估' : !workflow?.projectId ? '已演示' : undefined) : undefined
+        const executionLabel = status === 'completed' ? (structured ? '已评估' : lastRun?.demo || !workflow?.projectId ? '已演示' : undefined) : undefined
         const quickActions = n.type === 'fm' ? {
-          onQuickRun: onQuickRunNode ? () => onQuickRunNode(n.id) : undefined,
+          onQuickRun: structured && onQuickRunNode ? () => onQuickRunNode(n.id) : undefined,
           onQuickDuplicate: onQuickDuplicateNode ? () => onQuickDuplicateNode(n.id) : undefined,
           onQuickDelete: onQuickDeleteNode ? () => onQuickDeleteNode(n.id) : undefined,
         } : { onToggleLane: () => onToggleLane(n.id) }
@@ -114,6 +116,9 @@ export function useDisplayedGraph({
           status: status as FmNodeData['status'],
           capability,
           executionLabel,
+        }
+        if (n.data.defType === 'review' && !running && runMatches && lastRun?.definition) {
+          data.reviewMatches = approvedRender(connectedRender(lastRun, lastRun.definition, n.id), n.data.params)
         }
         if (n.data.defType !== 'create') return { ...n, data }
         const renderFile = !running && runMatches ? workflowArtifactMedia(lastRun?.artifacts.find((a) => a.nodeId === n.id && !a.demo)) ?? undefined : undefined

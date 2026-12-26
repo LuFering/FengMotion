@@ -242,11 +242,10 @@
   box-shadow: inset 0 0 0 2px var(--acc);
 }
 
+.wfh-latest { width: 112px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 7px; }
+.wfh-latest :is(img, video) { width: 100%; height: 100%; object-fit: cover; }
+.wfh-stage-summary { padding: 12px 16px; }
 .wfh-stage-hud {
-  position: absolute;
-  top: 14px;
-  left: 16px;
-  right: 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;

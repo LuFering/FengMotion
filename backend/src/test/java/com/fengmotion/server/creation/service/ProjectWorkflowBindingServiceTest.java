@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.common.ApiException;
@@ -26,10 +27,12 @@ import com.fengmotion.server.project.domain.Project;
 import com.fengmotion.server.project.service.ProjectOperationLock;
 import com.fengmotion.server.project.store.LocalStateStore;
 import com.fengmotion.server.project.store.ProjectRepository;
+import com.fengmotion.server.skill.domain.SkillIntegration;
 import com.fengmotion.server.skill.domain.SkillInventory;
 import com.fengmotion.server.skill.domain.SkillPackage;
 import com.fengmotion.server.skill.service.BuiltinSkills;
 import com.fengmotion.server.skill.service.SkillCatalog;
+import com.fengmotion.server.skill.service.SkillIntegrationService;
 import com.fengmotion.server.skill.store.SkillPackageRepository;
 
 /** 独立凭据与真实技能目录的隔离测试；不启动服务、模型、渲染或任务线程。 */
@@ -451,5 +454,146 @@ class ProjectWorkflowBindingServiceTest {
 
     static void assertCode(String expected, org.junit.jupiter.api.function.Executable action) {
         assertEquals(expected, assertThrows(ApiException.class, action).getCode());
+    }
+
+    @Test
+    void expectedWorkflowIdGuardsReplaceAndDeleteWithinLock() throws Exception {
+        var initial = flow(a, first);
+        bindings.put(a.id(), initial);
+        String before = Files.readString(bindingFile(a));
+        var replacement = flow(a, second);
+
+        assertCode("workflow_binding_changed", () -> bindings.put(a.id(), replacement, ""));
+        assertCode("workflow_binding_changed", () -> bindings.put(a.id(), replacement, "wf-someone-else"));
+        assertCode("workflow_binding_changed", () -> bindings.delete(a.id(), "wf-someone-else"));
+        assertCode("workflow_binding_changed", () -> bindings.delete(a.id(), ""));
+        assertEquals(before, Files.readString(bindingFile(a)));
+
+        var switched = bindings.put(a.id(), replacement, initial.workflowId());
+        assertEquals(replacement.workflowId(), switched.workflowId());
+        String switchedBefore = Files.readString(bindingFile(a));
+        assertCode("workflow_binding_changed", () -> bindings.delete(a.id(), initial.workflowId()));
+        assertEquals(switchedBefore, Files.readString(bindingFile(a)));
+        assertTrue(bindings.read(a.id()).available());
+
+        bindings.delete(a.id(), replacement.workflowId());
+        assertNull(bindings.read(a.id()));
+        bindings.delete(a.id(), "");
+        var fresh = flow(a, first);
+        assertTrue(bindings.put(a.id(), fresh, "").available());
+        assertCode("workflow_binding_changed", () -> bindings.delete(a.id(), ""));
+        bindings.delete(a.id(), fresh.workflowId());
+        assertNull(bindings.read(a.id()));
+        assertFalse(operations.isBusy(a.id()));
+    }
+
+    @Test
+    void documentGuardReadsCurrentDefaultBindingReference() throws Exception {
+        var request = flow(a, first);
+        bindings.put(a.id(), request);
+        var guard = new ProjectWorkflowBindingDocumentGuard(projects);
+        assertTrue(guard.referencesWorkflow(a.id(), request.workflowId()));
+        assertFalse(guard.referencesWorkflow(b.id(), request.workflowId()));
+        assertFalse(guard.referencesWorkflow(a.id(), "wf-other"));
+        bindings.delete(a.id());
+        assertFalse(guard.referencesWorkflow(a.id(), request.workflowId()));
+    }
+
+    @Test
+    void syncBySkillCreatesReferenceWithoutReusingCanvasAndReusesLegacyReference() throws Exception {
+        String canvasId = "wf-canvas-" + UUID.randomUUID();
+        ObjectNode canvas = json.createObjectNode().put("id", canvasId).put("name", "手动画布")
+                .put("path", "prompt-first").put("projectId", a.id()).put("sourceSkillId", first.id());
+        canvas.putArray("nodes").addObject().put("id", "n1");
+        canvas.putArray("edges");
+        canvas.putObject("sourceSkillMeta").put("name", first.name()).put("packageId", first.packageId())
+                .put("source", first.source()).put("commitSha", first.commitSha()).put("skillPath", first.skillPath());
+        workflows.put(canvasId, new LocalStateStore.Document("workflow", canvasId, a.id(), 1, canvas, false, Instant.now().toString()));
+
+        var bound = bindings.syncBySkill(a.id(), first.id());
+        assertNotEquals(canvasId, bound.workflowId(), "普通画布不能被自动同步意外复用为技能引用");
+        JsonNode created = workflows.get(bound.workflowId()).data();
+        assertEquals("skill-reference", created.path("definitionKind").asText());
+        assertEquals(1, created.path("revision").asInt());
+        assertEquals("external-motion工作流", created.path("name").asText());
+        assertFalse(created.path("createdAt").asText().isBlank());
+        assertFalse(created.path("updatedAt").asText().isBlank());
+        assertEquals("external-motion", created.path("sourceSkillMeta").path("name").asText());
+        assertFalse(created.path("sourceSkillMeta").path("builtin").asBoolean());
+        assertFalse(created.has("path"));
+        assertFalse(created.has("nodes"));
+        var again = bindings.syncBySkill(a.id(), first.id());
+        assertEquals(bound.workflowId(), again.workflowId());
+        assertEquals(2, workflows.size(), "再次同步复用同一引用，不重复建定义");
+
+        // 旧记录没有 definitionKind/revision/时间，仍按无图引用兼容复用，并避免重复工作流后缀。
+        String legacyId = "wf-legacy-" + UUID.randomUUID();
+        ObjectNode legacy = json.createObjectNode().put("id", legacyId)
+                .put("name", first.name() + "工作流工作流").put("projectId", b.id()).put("sourceSkillId", first.id());
+        legacy.putObject("sourceSkillMeta").put("packageId", first.packageId()).put("source", first.source())
+                .put("commitSha", first.commitSha()).put("skillPath", first.skillPath());
+        workflows.put(legacyId, new LocalStateStore.Document("workflow", legacyId, b.id(), 1, legacy, false, Instant.now().toString()));
+        bindings.delete(a.id());
+        var reused = bindings.syncBySkill(b.id(), first.id());
+        assertEquals(legacyId, reused.workflowId());
+        assertEquals("external-motion工作流", reused.workflowName());
+        assertEquals(3, workflows.size());
+    }
+
+    @Test
+    void syncBySkillBuiltinMarksSourceAndAvoidsDuplicateWorkflowSuffix() {
+        SkillCatalog builtinCatalog = mock(SkillCatalog.class);
+        var meta = new SkillCatalog.AvailableSkill(BuiltinSkills.PACKAGE_ID + ".0123456789ab", BuiltinSkills.PACKAGE_ID,
+                BuiltinSkills.SOURCE, "builtin", "口播工作流", "描述", "fm-demo/SKILL.md", "fm-demo", true, 1, true);
+        when(builtinCatalog.find(meta.id())).thenReturn(Optional.of(meta));
+        BuiltinSkills builtins = mock(BuiltinSkills.class);
+        when(builtins.entries()).thenReturn(List.of(new BuiltinSkills.Entry("fm-demo", "口播工作流", "描述",
+                Map.of("SKILL.md", new byte[] { 1 }))));
+        var service = new ProjectWorkflowBindingService(projects, builtinCatalog, packages, documents, operations, jobs,
+                json, builtins, packageRoot.toString());
+
+        var bound = service.syncBySkill(a.id(), meta.id());
+        assertEquals("口播工作流", bound.workflowName());
+        assertEquals("口播工作流", bound.name());
+        JsonNode created = workflows.get(bound.workflowId()).data();
+        assertEquals("口播工作流", created.path("name").asText());
+        assertEquals("skill-reference", created.path("definitionKind").asText());
+        assertTrue(created.path("sourceSkillMeta").path("builtin").asBoolean());
+        assertEquals("口播工作流", created.path("sourceSkillMeta").path("name").asText());
+        assertEquals(1, created.path("revision").asInt());
+        assertFalse(created.path("createdAt").asText().isBlank());
+        assertFalse(created.path("updatedAt").asText().isBlank());
+    }
+
+    @Test
+    void syncBySkillPinsCheckedMultiStepRevisionAndRejectsUncheckedIntegration() throws Exception {
+        SkillIntegrationService integrations = mock(SkillIntegrationService.class);
+        bindings.setIntegrations(integrations);
+        JsonNode spec = json.readTree("{\"purpose\":\"video\"}");
+        var source = new SkillIntegration.Source(first.packageId(), first.commitSha(), first.skillPath(), "hash");
+        var checked = new SkillIntegration(first.id(), 4, "checked", source, spec, List.of(), true, Instant.now().toString());
+        when(integrations.read(first.id())).thenReturn(checked);
+        when(integrations.requireExecutable(first.id(), 4)).thenReturn(checked);
+
+        // 旧引用固定的是修订 3，不能被自动同步拿来当修订 4 的绑定；新建引用并固定 4。
+        String oldId = "wf-old-rev-" + UUID.randomUUID();
+        ObjectNode old = json.createObjectNode().put("id", oldId).put("name", "旧多步流程").put("projectId", a.id())
+                .put("sourceSkillId", first.id()).put("sourceIntegrationRevision", 3).put("definitionKind", "skill-reference");
+        old.putObject("sourceSkillMeta").put("name", first.name()).put("packageId", first.packageId())
+                .put("source", first.source()).put("commitSha", first.commitSha()).put("skillPath", first.skillPath());
+        workflows.put(oldId, new LocalStateStore.Document("workflow", oldId, a.id(), 3, old, false, Instant.now().toString()));
+
+        var bound = bindings.syncBySkill(a.id(), first.id());
+        assertNotEquals(oldId, bound.workflowId());
+        assertEquals(4L, bound.integrationRevision());
+        JsonNode created = workflows.get(bound.workflowId()).data();
+        assertEquals(4, created.path("sourceIntegrationRevision").asInt());
+        assertEquals("skill-reference", created.path("definitionKind").asText());
+        assertEquals("external-motion工作流", created.path("name").asText());
+
+        var draft = new SkillIntegration(first.id(), 5, "draft", source, spec, List.of(), false, null);
+        when(integrations.read(first.id())).thenReturn(draft);
+        assertCode("workflow_binding_mismatch", () -> bindings.syncBySkill(b.id(), first.id()));
+        assertNull(bindings.read(b.id()));
     }
 }

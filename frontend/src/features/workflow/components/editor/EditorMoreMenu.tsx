@@ -15,6 +15,7 @@ const SHORTCUTS: Array<[string[], string]> = [
 
 /** 编辑器顶栏「更多」：工作稿、进入工作台，以及快捷键表。次要入口集中在这里，顶栏只留主线操作。 */
 export function EditorMoreMenu(props: {
+  onDemo?: () => void
   showDrafts: boolean
   draftsNeedMigration: boolean
   onOpenDrafts: () => void
@@ -31,6 +32,9 @@ export function EditorMoreMenu(props: {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="wfe-menu">
+        {props.onDemo && <DropdownMenuItem className="wfe-menu-item" onClick={props.onDemo}>
+          <UiIcon icon={SemIcons.play} size="sm" />演示流程
+        </DropdownMenuItem>}
         {showDrafts && (
           <DropdownMenuItem className="wfe-menu-item" onClick={onOpenDrafts}>
             <UiIcon icon={SemIcons.file} size="sm" />工作稿

@@ -7,10 +7,10 @@
  * - 双击 / 连点：同步取用同一个身份，`inFlight` 里已有就直接复用 promise；
  * - 收到**服务回执**（成功返回、或 409 明确拒绝）才移除记录；超时 / 断网 / 5xx 一律**保留**，
  *   在记录还在时不得新建第二个身份；
- * - 按 scope（项目 + 工作流 + 接入说明版本）隔离即可；切项目**不删除**记录，
+ * - 按 scope（项目 + 定义 + 来源技能 + 接入说明版本 + 步骤）隔离即可；切项目**不删除**记录，
  *   只是界面按 epoch 丢弃旧响应，所以未确认的请求在切回来之后仍能接回。
  *
- * key 的构成：项目 + 工作流 + 接入说明版本 + 步骤 + 动作。key 相同则身份必须相同。
+ * key 的构成：项目 + 定义 + 技能 + 接入说明版本 + 步骤 + 动作。key 相同则身份必须相同。
  */
 
 import type { AgentReference } from '@/api/studioApi'
@@ -25,6 +25,7 @@ export interface SourceRequestRecord {
   requestId: string
   projectId: string
   workflowId: string
+  skillId: string
   integrationRevision: number
   stepId: string
   action: 'run' | 'skip'
@@ -42,6 +43,7 @@ export interface SourceRequestRecord {
 export interface SourceRequestScope {
   projectId: string
   workflowId: string
+  skillId: string
   integrationRevision: number
   stepId: string
   action: 'run' | 'skip'
@@ -49,7 +51,7 @@ export interface SourceRequestScope {
 
 const NS = 'fengmotion:source-skill-request:v1'
 const keyOf = (scope: SourceRequestScope) =>
-  [scope.projectId, scope.workflowId, scope.integrationRevision, scope.stepId, scope.action].join('|')
+  [scope.projectId, scope.workflowId, scope.skillId, scope.integrationRevision, scope.stepId, scope.action].join('|')
 
 function storage(): Storage | null {
   try {

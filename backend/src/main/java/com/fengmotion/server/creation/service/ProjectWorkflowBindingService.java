@@ -123,7 +123,11 @@ public class ProjectWorkflowBindingService {
         Long integrationRevision = null;
         if (!skill.builtin() && integrations != null) {
             var currentDesc = integrations.read(skill.id());
-            if (currentDesc != null && "checked".equals(currentDesc.status()) && currentDesc.executionReady()) {
+            if (currentDesc != null && currentDesc.revision() > 0) {
+                // 已保存的接入说明属于多步来源：必须核对通过并固定该修订，不能悄悄退化成无版本的普通引用。
+                if (!"checked".equals(currentDesc.status()) || !currentDesc.executionReady()) {
+                    throw mismatch("接入说明已保存但尚未通过运行条件检查，请先在接入说明中处理缺项");
+                }
                 String purpose = currentDesc.spec().path("purpose").asText("");
                 if (!"video".equals(purpose)) {
                     throw mismatch("辅助技能请通过检索用于制作，不作为项目唯一的工作流");
@@ -152,34 +156,41 @@ public class ProjectWorkflowBindingService {
                 if (checked.available()) return checked;
             }
             String workflowId = null;
-            String workflowName = skill.name() + "工作流";
+            String workflowName = workflowNameFor(skill.name());
             for (var doc : documents.list("workflow", projectId, 200)) {
                 if (doc.deleted()) continue;
                 JsonNode wf = doc.data();
-                if (skill.id().equals(wf.path("sourceSkillId").asText())
+                if (isReusableSkillReference(wf)
+                        && skill.id().equals(wf.path("sourceSkillId").asText())
                         && Objects.equals(integrationRevision, integrationRevisionOrNull(wf))
-                        && skill.commitSha().equals(wf.path("sourceSkillMeta").path("commitSha").asText())) {
+                        && matchesSourceSkillMeta(wf.path("sourceSkillMeta"), skill)) {
                     workflowId = doc.id();
-                    String existingName = wf.path("name").asText("").strip();
+                    String existingName = normalizeWorkflowName(wf.path("name").asText(""));
                     if (!existingName.isBlank()) workflowName = existingName;
                     break;
                 }
             }
             if (workflowId == null) {
                 workflowId = "wf-skill-" + UUID.randomUUID();
+                String now = Instant.now().toString();
                 var wfNode = json.createObjectNode();
                 wfNode.put("id", workflowId);
                 wfNode.put("name", workflowName);
                 wfNode.put("description", "按所选技能「" + skill.name() + "」自动绑定的工作流");
+                wfNode.put("definitionKind", "skill-reference");
                 wfNode.put("projectId", projectId);
                 wfNode.put("sourceSkillId", skill.id());
                 if (integrationRevision != null) wfNode.put("sourceIntegrationRevision", integrationRevision);
                 var meta = wfNode.putObject("sourceSkillMeta");
+                if (skill.builtin()) meta.put("builtin", true);
+                meta.put("name", skill.name());
                 meta.put("packageId", skill.packageId());
                 meta.put("source", skill.source());
                 meta.put("commitSha", skill.commitSha());
                 meta.put("skillPath", skill.skillPath());
-                wfNode.put("updatedAt", Instant.now().toString());
+                wfNode.put("revision", 1);
+                wfNode.put("createdAt", now);
+                wfNode.put("updatedAt", now);
                 documents.put("workflow", workflowId, projectId, 0, wfNode, false);
             }
             Binding next = new Binding(workflowId, workflowName, skill.id(), skill.name(), skill.source(),
@@ -198,11 +209,17 @@ public class ProjectWorkflowBindingService {
     }
 
     public Binding put(String projectId, Request request) {
+        return put(projectId, request, null);
+    }
+
+    public Binding put(String projectId, Request request, String expectedWorkflowId) {
         validate(request);
         operations.acquireIdleConfiguration(projectId);
         try {
             requireIdle(projectId);
             Path root = requireRoot(projectId);
+            Binding previous = readStored(root).orElse(null);
+            requireExpectedWorkflow(previous, expectedWorkflowId);
             var skill = catalog.find(request.skillId()).orElseThrow(() -> unavailable("来源技能已删除或不存在，请重新选择工作流"));
             requireEnabled(skill);
             requireSkillFiles(skill);
@@ -216,7 +233,6 @@ public class ProjectWorkflowBindingService {
             String workflowName = workflow.path("name").asText("").strip();
             if (!text(workflowName, 200)) throw mismatch("已保存的工作流没有有效名称，请重新保存后再绑定");
 
-            Binding previous = readStored(root).orElse(null);
             Binding next = new Binding(request.workflowId(), workflowName, skill.id(), skill.name(), skill.source(),
                     skill.commitSha(), skill.skillPath(), skill.packageId(), Instant.now().toString(), true, null,integrationRevision);
             // 同一请求重试保持原凭据和时间；刷新也不会重复改变项目默认值。
@@ -229,17 +245,69 @@ public class ProjectWorkflowBindingService {
     }
 
     public void delete(String projectId) {
+        delete(projectId, null);
+    }
+
+    public void delete(String projectId, String expectedWorkflowId) {
         operations.acquireIdleConfiguration(projectId);
         try {
             requireIdle(projectId);
             Path root = requireRoot(projectId);
             Path file = safeFile(root);
+            if (expectedWorkflowId != null) {
+                Binding previous = readStored(root).orElse(null);
+                requireExpectedWorkflow(previous, expectedWorkflowId);
+            }
             Files.deleteIfExists(file);
         } catch (IOException failure) {
             throw persistence(failure);
         } finally {
             operations.release(projectId);
         }
+    }
+
+    private static void requireExpectedWorkflow(Binding current, String expectedWorkflowId) {
+        if (expectedWorkflowId == null) return;
+        String actual = current == null ? "" : current.workflowId();
+        if (!actual.equals(expectedWorkflowId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "workflow_binding_changed",
+                    "项目默认技能已变更，请重新读取后再操作");
+        }
+    }
+
+    /** 旧版自动同步只写元数据、没有节点/路径；显式普通画布始终带 path 或节点列表。 */
+    static boolean isReusableSkillReference(JsonNode workflow) {
+        if (workflow == null || !workflow.isObject()) return false;
+        String kind = workflow.path("definitionKind").asText("");
+        if ("skill-reference".equals(kind)) return true;
+        if (!kind.isEmpty()) return false;
+        if (workflow.hasNonNull("skillPresetId") || workflow.hasNonNull("path") || workflow.hasNonNull("schemaVersion")) return false;
+        return emptyGraphValue(workflow.get("nodes")) && emptyGraphValue(workflow.get("edges"));
+    }
+
+    private static boolean emptyGraphValue(JsonNode value) {
+        return value == null || value.isNull() || value.isArray() && value.isEmpty();
+    }
+
+    private static boolean matchesSourceSkillMeta(JsonNode meta, SkillCatalog.AvailableSkill skill) {
+        return meta != null && skill.packageId().equals(meta.path("packageId").asText())
+                && skill.source().equals(meta.path("source").asText())
+                && skill.commitSha().equals(meta.path("commitSha").asText())
+                && skill.skillPath().equals(meta.path("skillPath").asText());
+    }
+
+    static String workflowNameFor(String skillName) {
+        String base = skillName == null ? "" : skillName.strip();
+        if (base.isEmpty()) base = "来源技能";
+        base = normalizeWorkflowName(base);
+        return base.endsWith("工作流") ? base : base + "工作流";
+    }
+
+    private static String normalizeWorkflowName(String name) {
+        String stripped = name == null ? "" : name.strip();
+        if (stripped.isEmpty()) return stripped;
+        while (stripped.endsWith("工作流工作流")) stripped = stripped.substring(0, stripped.length() - "工作流".length());
+        return stripped;
     }
 
     private Binding availability(String projectId, Binding binding) {

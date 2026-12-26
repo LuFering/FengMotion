@@ -5,7 +5,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fengmotion.server.common.ApiException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 class LocalStateStoreTest {
  @TempDir Path dir;
@@ -83,5 +86,38 @@ class LocalStateStoreTest {
   jdbc.update("UPDATE local_documents SET data='invalid-json' WHERE document_id='b'");
   assertEquals(1,store.page(java.util.Set.of("workflow"),null,null,1).items().size());
   assertEquals("document_corrupt",assertThrows(ApiException.class,()->store.page(java.util.Set.of("workflow"),null,first.nextCursor(),1)).getCode());
+ }
+
+ @Test void referencedWorkflowDocumentCannotBeDeletedOrMovedToAnotherProject() throws Exception {
+  var store=store();
+  var projects=org.mockito.Mockito.mock(com.fengmotion.server.project.store.ProjectRepository.class);
+  var projectA=new com.fengmotion.server.project.domain.Project("a","a",null,null,Files.createDirectory(dir.resolve("a")).toString(),Instant.now());
+  var projectB=new com.fengmotion.server.project.domain.Project("b","b",null,null,Files.createDirectory(dir.resolve("b")).toString(),Instant.now());
+  org.mockito.Mockito.when(projects.findById("a")).thenReturn(Optional.of(projectA));
+  org.mockito.Mockito.when(projects.findById("b")).thenReturn(Optional.of(projectB));
+  var controller=new com.fengmotion.server.project.api.LocalStateController(store,new com.fengmotion.server.project.service.ProjectOperationLock(),projects);
+  var guard=org.mockito.Mockito.mock(com.fengmotion.server.project.domain.WorkflowBindingReferenceGuard.class);
+  org.mockito.Mockito.when(guard.referencesWorkflow("a","wf-1")).thenReturn(true);
+  controller.setBindingGuard(guard);
+  var json=new ObjectMapper();
+  var data=json.createObjectNode().put("id","wf-1").put("name","流程").put("projectId","a");
+  var saved=controller.put("workflow","wf-1",new com.fengmotion.server.project.api.LocalStateController.Write("a",0,data,false));
+  assertEquals(1,saved.revision());
+  var updated=data.deepCopy().put("name","改名");
+  controller.put("workflow","wf-1",new com.fengmotion.server.project.api.LocalStateController.Write("a",1,updated,false));
+
+  var move=assertThrows(ApiException.class,()->controller.put("workflow","wf-1",
+          new com.fengmotion.server.project.api.LocalStateController.Write("b",2,updated,false)));
+  assertEquals("workflow_binding_referenced",move.getCode());
+  assertEquals("a",store.find("workflow","wf-1").orElseThrow().projectId());
+  var remove=assertThrows(ApiException.class,()->controller.put("workflow","wf-1",
+          new com.fengmotion.server.project.api.LocalStateController.Write("a",2,updated,true)));
+  assertEquals("workflow_binding_referenced",remove.getCode());
+  assertFalse(store.find("workflow","wf-1").orElseThrow().deleted());
+
+  // 解绑后引用核对为 false，才允许移动或删除。
+  org.mockito.Mockito.when(guard.referencesWorkflow("a","wf-1")).thenReturn(false);
+  controller.put("workflow","wf-1",new com.fengmotion.server.project.api.LocalStateController.Write("b",2,updated,false));
+  assertEquals("b",store.find("workflow","wf-1").orElseThrow().projectId());
  }
 }

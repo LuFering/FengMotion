@@ -15,6 +15,7 @@ export type FmNodeData = {
   executionLabel?: string
   renderMode?: 'real' | 'demo'
   renderFile?: string
+  reviewMatches?: boolean
   /** 这个节点在当前条件下怎么执行（services/workflowCapabilities.ts） */
   capability?: NodeCapability
 }
@@ -57,10 +58,10 @@ export function pfSummary(defType: string, p: Record<string, unknown>): string {
       return n ? `${n} 项能力候选（只检索）` : '未选择能力'
     }
     case 'create':
-      return `${String(p.mode ?? 'sketch')} · ${String(p.resolution ?? '1080p')}`
+      return '制作与渲染'
     case 'review': {
       const { checks, allQuestions, doneCount } = reviewProgress(p)
-      if (checks.done && !checks.rework) return '审片通过'
+      if (checks.done && !checks.rework && p.reviewedVersion) return '已审片 · v' + String(p.reviewedVersion)
       if (checks.rework && !checks.done) return '需要修改 · 待返工'
       return `质量要求已确认 ${doneCount}/${allQuestions.length}`
     }

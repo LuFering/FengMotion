@@ -763,6 +763,37 @@
 .ssw-skip-input:focus { outline: none; border-color: var(--acc); }
 .ssw-hint { margin: 0; font-size: 12px; color: var(--tx2); line-height: 1.55; }
 .ssw-hint[data-warn] { color: var(--warn); }
+.ssw-rerun-impact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 34%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 7%, var(--panel));
+}
+.ssw-rerun-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ssw-rerun-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--tx2);
+}
+.ssw-rerun-list b {
+  color: var(--tx);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.ssw-rerun-list span { overflow-wrap: anywhere; }
 
 /* 引擎选择 */
 .ssw-engine { position: relative; flex: none; }
@@ -849,10 +880,15 @@ html[data-theme='tactile'] .ssw-upload-purpose {
     border-radius: 12px;
     box-shadow: var(--shadow-mid);
   }
+  .ssw[data-panel-open] .ssw-canvas-tools.wfe-dock { left: calc(50% - 172px); }
   .ssw-engine-btn { max-width: 200px; }
   .ssw-project-pill { max-width: 160px; }
 }
+@media (max-width: 960px) {
+  .ssw[data-panel-open] .ssw-dock-current { display: none; }
+}
 @media (max-width: 760px) {
+  .ssw[data-panel-open] .ssw-canvas-tools.wfe-dock { left: calc(50% - 186px); }
   .ssw-cmd { gap: 6px; padding: 0 10px 0 max(8px, var(--hm-edge-inset, 0px)); }
   .ssw-cmd .wfe-titleblock { max-width: 170px; }
   .ssw-engine-btn { max-width: 108px; padding: 0 7px; gap: 5px; }
@@ -862,5 +898,8 @@ html[data-theme='tactile'] .ssw-upload-purpose {
   .ssw-canvas-caption { left: 12px; top: 10px; max-width: calc(100% - 24px); }
   .ssw-cap-bar { display: none; }
   .ssw-canvas-tools.wfe-dock { bottom: 12px; padding: 4px; }
+}
+@media (max-width: 700px) {
+  .ssw[data-panel-open] .ssw-canvas-tools.wfe-dock { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .ssw * { transition: none !important; animation: none !important; } }

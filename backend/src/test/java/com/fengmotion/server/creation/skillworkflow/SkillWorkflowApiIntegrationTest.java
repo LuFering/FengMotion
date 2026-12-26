@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.file.Files;
@@ -191,6 +192,43 @@ class SkillWorkflowApiIntegrationTest {
         var after2=postOk(base+"/skip",skip2);
         assertTrue(after2.path("canRender").asBoolean(),"all completed + film.config.json present => canRender=true");
         assertTrue(after2.path("renderReadyReason").isMissingNode() || after2.path("renderReadyReason").isNull());
+    }
+
+    @Test void boundWorkflowDocumentIsProtectedFromDeleteAndCrossProjectMove() throws Exception {
+        String pid=UUID.randomUUID().toString(),other=UUID.randomUUID().toString(),wid="wf-guard-"+pid;
+        Path root=Files.createDirectories(Path.of("target/skill-api-integration/projects").resolve(pid).toAbsolutePath());
+        Path otherRoot=Files.createDirectories(Path.of("target/skill-api-integration/projects").resolve(other).toAbsolutePath());
+        projects.save(new Project(pid,"绑定保护来源","general",null,root.toString(),Instant.now()));
+        projects.save(new Project(other,"绑定保护目标","general",null,otherRoot.toString(),Instant.now()));
+        var wf=json.createObjectNode().put("id",wid).put("name","流程").put("projectId",pid);
+        var doc=documents.put("workflow",wid,pid,0,wf,false);
+        Files.createDirectories(root.resolve(".fengmotion"));
+        var binding=json.createObjectNode().put("workflowId",wid).put("workflowName","流程")
+                .put("skillId","00000000-0000-4000-8000-000000000001.0123456789ab").put("name","技能")
+                .put("source","a/b").put("commitSha","a".repeat(40)).put("skillPath","SKILL.md")
+                .put("packageId","00000000-0000-4000-8000-000000000001").put("boundAt",Instant.now().toString());
+        Files.writeString(root.resolve(".fengmotion/workflow-binding.json"),binding.toString());
+        String path="/api/local-documents/workflow/"+wid;
+        var update=json.createObjectNode().put("projectId",pid).put("expectedRevision",doc.revision()).put("deleted",false)
+                .set("data",wf.deepCopy().put("name","改名"));
+        mvc.perform(put(path).contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(update.toString()))
+                .andExpect(status().isOk());
+        var move=json.createObjectNode().put("projectId",other).put("expectedRevision",doc.revision()+1).put("deleted",false)
+                .set("data",wf.deepCopy());
+        mvc.perform(put(path).contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(move.toString()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("workflow_binding_referenced"));
+        var remove=json.createObjectNode().put("projectId",pid).put("expectedRevision",doc.revision()+1).put("deleted",true)
+                .set("data",wf.deepCopy());
+        mvc.perform(put(path).contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(remove.toString()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("workflow_binding_referenced"));
+        var stored=documents.find("workflow",wid).orElseThrow();
+        assertEquals(pid,stored.projectId());
+        assertFalse(stored.deleted());
+        assertEquals("改名",stored.data().path("name").asText());
+        Files.delete(root.resolve(".fengmotion/workflow-binding.json"));
+        mvc.perform(put(path).contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(remove.toString()))
+                .andExpect(status().isOk());
+        assertTrue(documents.find("workflow",wid).orElseThrow().deleted());
     }
     private JsonNode read(String path)throws Exception{return json.readTree(mvc.perform(get(path)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));}
     private JsonNode postOk(String path,JsonNode data)throws Exception{return json.readTree(mvc.perform(post(path).contentType("application/json").content(data.toString())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));}

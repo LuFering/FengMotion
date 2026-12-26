@@ -207,3 +207,40 @@ test('preset material failure keeps the newly saved binding and reports the inco
     assert.ok(bindingPut >= 0 && presetPost > bindingPut)
   } finally { mock.reset() }
 })
+
+test('conditional binding writes distinguish no default from a specific previous workflow', async () => {
+  const paths = []
+  const resource = bindingsApi.createProjectWorkflowBindingsResource({
+    put: async (path, input) => { paths.push(path); return input },
+    del: async path => { paths.push(path) },
+  })
+  await resource.put('p', { workflowId: 'b', skillId: 's' }, '')
+  await resource.remove('p', 'a/b ?')
+  assert.deepEqual(paths, ['/projects/p/workflow-binding?expectedWorkflowId=', '/projects/p/workflow-binding?expectedWorkflowId=a%2Fb%20%3F'])
+})
+
+test('linking an ordinary canvas leaves the project default unchanged and duplication unlinks it', async t => {
+  const wf = workflowService.createFromPath('prompt-first', 'general', '普通画布')
+  const put = t.mock.method(workflowService, 'bindProjectWorkflow', async () => assert.fail('禁止改默认'))
+  const remove = t.mock.method(workflowService, 'unbindProjectWorkflow', async () => assert.fail('禁止解绑'))
+  const result = await applicationService.applyWorkflowToProject(wf, 'project-a', () => {})
+  assert.equal(result.workflow.projectId, 'project-a')
+  assert.equal(result.binding, null)
+  assert.equal(put.mock.callCount() + remove.mock.callCount(), 0)
+  assert.equal(workflowService.duplicateWorkflow(wf.id).projectId, null)
+})
+
+test('reading a legacy skill reference never fabricates an editable graph or undefined version', () => {
+  const legacy = { id: 'old', projectId: 'p', name: '旧工作流工作流', sourceSkillId: 'builtin', nodes: [], edges: [], updatedAt: '2026-01-01' }
+  const key = 'fm-workflows-v2'
+  const saved = values.get(key)
+  try {
+    values.set(key, JSON.stringify([legacy]))
+    const reference = workflowService.getWorkflow(legacy.id)
+    assert.equal(reference.definitionKind, 'skill-reference')
+    assert.equal(reference.name, '旧工作流')
+    workflowService.createFromPath('prompt-first', 'general')
+    assert.deepEqual(JSON.parse(values.get(key)).find(w => w.id === legacy.id), legacy)
+    assert.ok(!values.get('fm-workflow-versions-v1').includes('old@undefined'))
+  } finally { values.set(key, saved) }
+})

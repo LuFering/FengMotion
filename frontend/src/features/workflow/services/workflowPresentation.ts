@@ -47,10 +47,10 @@ export function workflowDeleteWarning(
   if (workflow.projectId) {
     const project = projectLabel.trim() || workflow.projectId
     const impact = isSkill
-      ? `该工作流已关联项目「${project}」并绑定来源技能步骤流程，删除后将解除项目关联与技能工作流绑定。`
+      ? `该工作流已关联项目「${project}」。若该来源技能步骤流程仍是项目默认，将先解除项目关联与技能工作流绑定。`
       : `该工作流已关联项目「${project}」，删除后将解除项目关联。`
     return `删除「${name}」？${impact}此操作不可撤销。`
   }
-  if (isSkill) return `删除「${name}」？该工作流绑定了来源技能步骤流程，删除后将解除技能工作流绑定。此操作不可撤销。`
+  if (isSkill) return `删除「${name}」？该流程未关联项目，删除不会解除技能工作流绑定。此操作不可撤销。`
   return `删除「${name}」？此操作不可撤销。`
 }

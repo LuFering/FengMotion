@@ -77,4 +77,36 @@ class ProjectWorkflowBindingControllerTest {
                         .content("{\"workflowId\":\"wf-1\",\"workflowName\":\"来源工作流\",\"skillId\":\"" + binding.skillId() + "\"}"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("workflow_not_synced"));
     }
+
+    @Test
+    void conditionalPutAndDeleteForwardExpectedWorkflowId() throws Exception {
+        when(bindings.put(eq("p-1"), any(), eq("wf-old"))).thenReturn(binding);
+        mvc.perform(put("/api/projects/p-1/workflow-binding").param("expectedWorkflowId", "wf-old")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"workflowId":"wf-1","workflowName":"来源工作流","skillId":"%s"}
+                                """.formatted(binding.skillId())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.workflowId").value("wf-1"));
+        verify(bindings).put("p-1", new ProjectWorkflowBindingService.Request("wf-1", "来源工作流", binding.skillId()), "wf-old");
+
+        mvc.perform(delete("/api/projects/p-1/workflow-binding").param("expectedWorkflowId", "wf-old"))
+                .andExpect(status().isNoContent());
+        verify(bindings).delete("p-1", "wf-old");
+
+        when(bindings.put(eq("p-1"), any(), eq(""))).thenThrow(new ApiException(
+                HttpStatus.CONFLICT, "workflow_binding_changed", "项目默认技能已变更"));
+        mvc.perform(put("/api/projects/p-1/workflow-binding").param("expectedWorkflowId", "")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"workflowId":"wf-1","workflowName":"来源工作流","skillId":"%s"}
+                                """.formatted(binding.skillId())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("workflow_binding_changed"));
+
+        doThrow(new ApiException(HttpStatus.CONFLICT, "workflow_binding_changed", "项目默认技能已变更"))
+                .when(bindings).delete("p-1", "");
+        mvc.perform(delete("/api/projects/p-1/workflow-binding").param("expectedWorkflowId", ""))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("workflow_binding_changed"));
+    }
 }

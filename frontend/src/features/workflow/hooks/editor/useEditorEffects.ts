@@ -4,7 +4,7 @@ import { evaluateGate, type GateEval, type WorkflowDef } from '@/features/workfl
 import { GATE_DEFS } from '@/features/workflow/model/workflowTemplates'
 import type { Edge, ReactFlowInstance, Node } from '@xyflow/react'
 import type { FmNode } from '@/features/workflow/model/editorNodes'
-import { fitCanvas, layoutNodes, reframeCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
+import { canvasSafeArea, fitCanvas, layoutNodes, reframeCanvas } from '@/features/workflow/hooks/editor/canvasFrame'
 
 export interface UseEditorEffectsArgs {
   flow: ReactFlowInstance<Node, Edge>
@@ -82,6 +82,26 @@ export function useEditorEffects({ flow, initial, nodesInitialized, setNodes, se
       if (!wrap) return
       const next = `${window.innerWidth}:${window.innerHeight}`
       const nextSize = { width: wrap.clientWidth, height: wrap.clientHeight }
+      // 侧栏在窗口跨断点后还会继续收缩。每次尺寸变化都按选中节点定位，
+      // 避免最后一次回调重新缩放整图，把选中节点推出可见区域。
+      const picked = nextSize.width < 1100 && layoutNodes(flow).find(n => n.selected)
+      if (picked && (size.width !== nextSize.width || size.height !== nextSize.height)) {
+        cancelAnimationFrame(frame)
+        viewport = next
+        size = nextSize
+        frame = requestAnimationFrame(() => {
+          const bounds = flow.getNodesBounds([picked])
+          const safe = canvasSafeArea(wrap)
+          const available = wrap.clientWidth - safe.left - safe.right
+          const zoom = Math.min(1, Math.max(0.6, available / Math.max(1, bounds.width)))
+          void flow.setViewport({
+            x: safe.left + available / 2 - (bounds.x + bounds.width / 2) * zoom,
+            y: wrap.clientHeight / 2 - (bounds.y + bounds.height / 2) * zoom,
+            zoom,
+          })
+        })
+        return
+      }
       if (next === viewport) {
         /* 窗口没变、画布尺寸变了（左栏 / 检查器 / 运行记录开合）：原来整张图都看得见，就按新区域重新适配，
            两侧节点不会被截或被盖；正放大看局部时只平移半个宽度差，画面中心不跟着跑 */
@@ -98,7 +118,7 @@ export function useEditorEffects({ flow, initial, nodesInitialized, setNodes, se
       size = nextSize
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        void fitCanvas(flow, wrapRef.current, { nodes: layoutNodes(flow).map((n) => ({ id: n.id })) })
+        void fitCanvas(flow, wrapRef.current, { nodes: layoutNodes(flow).map(n => ({ id: n.id })) })
       })
     })
     observer.observe(host)

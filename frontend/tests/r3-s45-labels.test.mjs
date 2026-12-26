@@ -19,7 +19,7 @@ after(async () => { await server?.close() })
 test('制作与渲染：关联项目时执行说明压成一句短话', () => {
   const c = cap.nodeCapability('create', { path: 'prompt-first', projectId: 'p1' })
   assert.equal(c.execution, 'agent')
-  assert.equal(c.detail, '调用 Agent 修改并渲染，每次出一个新版本')
+  assert.equal(c.detail, '从顶栏提交后才会修改项目并渲染')
   /* 原文「调用 Agent 修改项目并渲染，每次生成一个新版本」26 个字符，压短后不得回长 */
   assert.ok(c.detail.length < 26, `执行说明没有变短：${c.detail.length} 字符`)
 })

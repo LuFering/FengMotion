@@ -437,3 +437,33 @@ test('#15 应用成功仍保留绑定响应丢失后的读回校验', async () =
     mock.reset()
   }
 })
+
+test('保存需求期间停止，返回初始化结果后不得提交制作', async () => {
+  const wf = storeMod.workflowService.createFromPath('prompt-first', 'general', '取消提交', { projectId: 'cancel-test', seedPrompt: '测试需求' })
+  const selection = await server.ssrLoadModule('/src/features/harness/hooks/useHarnessSelection.ts')
+  selection.setHarnessSelection({ harness: 'codex', model: 'm-1' })
+  const init = deferred()
+  const mock = installFetch(({ path }) => {
+    if (path === '/api/harnesses') return respond(200, { items: [
+      { id: 'codex', name: 'Codex', kind: 'sdk', status: 'available', capabilities: { cancel: 'graceful' } },
+    ] })
+    if (path.startsWith('/api/harnesses/codex/')) return respond(200, { items: [{ id: 'm-1', label: 'M-1', default: true }] })
+    if (path.endsWith('/workflow/init')) return init.promise
+    return respond(200, {})
+  })
+  try {
+    const handle = demoRunMod.startDemoRun(wf, { projectId: 'cancel-test', onEvent() {}, onNodeStatus() {} })
+    await waitFor(() => mock.calls.some(call => call.path.endsWith('/workflow/init')), '保存需求', 1000)
+    handle.cancel()
+    init.resolve(respond(200, { result: 'INITIALIZED' }))
+    const run = await handle.done
+    assert.equal(run.status, 'cancelled')
+    assert.equal(mock.calls.filter(call => call.path.includes('/creation-jobs')).length, 0)
+    assert.deepEqual(run.nodeRequestIds, {})
+  } finally {
+    init.resolve(respond(200, {}))
+    mock.reset()
+    values.delete('fengmotion:engine-selection')
+    selection.resetHarnessSelectionForTests()
+  }
+})

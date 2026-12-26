@@ -38,57 +38,18 @@ export function writeJson(key: string, value: unknown): boolean {
 export function writeWorkflows(list: WorkflowDef[]) {
   const versions=readJson<Array<WorkflowDef & {definitionId:string}>>('fm-workflow-versions-v1',[])
   for(const wf of list) {
+    if (wf.definitionKind === 'skill-reference' || !Number.isSafeInteger(wf.revision) || wf.revision < 1) continue
     const id=`${wf.id}@${wf.revision}`
     if(!versions.some(v=>v.id===id))versions.push({...structuredClone(wf),definitionId:wf.id,id})
   }
   if(!writeJson('fm-workflow-versions-v1',versions))throw new Error('工作流版本快照未能保存')
-  if (!writeJson(WF_KEY, list)) throw new Error('工作流未能保存。浏览器存储可能已满或被禁用，请释放空间后重试。')
-}
-
-export function seedWorkflows(): WorkflowDef[] {
-  const now = new Date().toISOString()
-  const pf = promptFirstGraph('talking')
-  const st = structuredGraph()
-  const brief = st.nodes.find((n) => n.id === 'a-intent-brief')
-  if (brief) {
-    brief.params = {
-      kind: 'intent-brief',
-      status: 'draft',
-      version: 'v1',
-      summary: '面向 AI 初学者讲清 Token 的定义、计费与上下文（演示快照，整理自项目既有口播稿与分镜基线）',
-      fixture: true,
-    }
-  }
-  return [
-    {
-      id: 'wf-token-pf',
-      name: 'Token 科普视频',
-      description: '默认路径：从提示词直接创作。带 Token 项目的真实素材引用作基线。',
-      path: 'prompt-first',
-      presetId: 'talking',
-      projectId: 'token',
-      revision: 1,
-      schemaVersion: WORKFLOW_SCHEMA_VERSION,
-      createdAt: now,
-      updatedAt: now,
-      nodes: pf.nodes,
-      edges: pf.edges,
-    },
-    {
-      id: 'wf-token-structured',
-      name: 'Token 科普视频',
-      description: '按需路径：阶段泳道 + Gate 检查点的演示骨架；产物状态如实为空缺起步。',
-      path: 'structured',
-      presetId: 'talking',
-      projectId: 'token',
-      revision: 1,
-      schemaVersion: WORKFLOW_SCHEMA_VERSION,
-      createdAt: now,
-      updatedAt: now,
-      nodes: st.nodes,
-      edges: st.edges,
-    },
-  ]
+  // 只读技能引用在内存中补齐的显示字段不应被其他画布的保存写回服务端。
+  const references = new Map(readJson<WorkflowDef[]>(WF_KEY, []).map(raw => [raw.id, raw]))
+  const records = list.map(wf => {
+    const raw = references.get(wf.id)
+    return raw && wf.definitionKind === 'skill-reference' && raw.revision === wf.revision ? raw : wf
+  })
+  if (!writeJson(WF_KEY, records)) throw new Error('工作流未能保存。浏览器存储可能已满或被禁用，请释放空间后重试。')
 }
 
 const AUTO_SEED_IDS = new Set(['wf-token-pf', 'wf-token-structured'])
@@ -120,17 +81,23 @@ export function loadRawWorkflows(): WorkflowDef[] {
     return backendReady ? existing : existing.filter((item) => !isUnsyncedAutoSeed(item))
   }
 
-  // 无后端（服务未就绪或断连）时严禁自动注入演示数据，保持真实空态
-  if (!backendReady) return []
-
-  const seeded = seedWorkflows()
-  writeJson(WF_KEY, seeded)
-  return seeded
+  return []
 }
 
 export function loadWorkflows(): WorkflowDef[] {
   // 读取时仅做纯函数内存迁移，不回写存储；下次保存时再写回。
-  return loadRawWorkflows().map((w) => migrateWorkflowDefinition(w))
+  return loadRawWorkflows().map((raw) => {
+    const wf = migrateWorkflowDefinition(raw)
+    const reference = wf.definitionKind === 'skill-reference' ||
+      (!!wf.sourceSkillId && !wf.skillPresetId && !wf.nodes.length && (!Array.isArray(raw.nodes) || !raw.revision || !raw.path))
+    if (!reference) return wf
+    // 旧版绑定只保存技能来源，不能把空节点数组当作可编辑的图。
+    return {
+      ...wf, definitionKind: 'skill-reference' as const,
+      name: wf.name.replace(/工作流(?:工作流)+$/, '工作流'),
+      ...(wf.sourceIntegrationRevision ? { sourceGraphMode: 'steps-v1' as const } : {}),
+    }
+  })
 }
 
 export function loadRuns(): WorkflowRun[] {
@@ -138,7 +105,10 @@ export function loadRuns(): WorkflowRun[] {
 }
 
 export function saveRuns(runs: WorkflowRun[]) {
-  if(!writeJson(RUN_KEY, runs.slice(0,60)))throw new Error('运行记录未能保存，请释放存储空间后重试。')
+  const recent = [...new Map(runs.map(run => [run.id, run])).values()]
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .filter((run, index) => index < 60 || run.status === 'running' || run.status === 'awaiting_info')
+  if (!writeJson(RUN_KEY, recent))throw new Error('运行记录未能保存，请释放存储空间后重试。')
 }
 
 export const workflowService = {
@@ -217,7 +187,7 @@ export const workflowService = {
       id: uid('wf'), name: name?.trim() || `${skill.name}工作流`,
       description: seed || skill.description || '', path: 'prompt-first', presetId: 'general',
       projectId: opts?.projectId ?? null, sourceSkillId: skill.id,
-      sourceSkillMeta: { name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId },
+      sourceSkillMeta: { ...(skill.builtin ? { builtin: true } : {}), name: skill.name, source: skill.source, commitSha: skill.commitSha, skillPath: skill.skillPath, packageId: skill.packageId },
       ...(opts?.integrationRevision ? {sourceIntegrationRevision:opts.integrationRevision} : {}),
       ...(integration ? { sourceIntegrationRevision: integration.revision, sourceGraphMode: 'steps-v1' as const } : {}),
       resourceReferences: opts?.resourceReferences ? structuredClone(opts.resourceReferences) : undefined,
@@ -296,7 +266,7 @@ export const workflowService = {
       nodes: patch.nodes,
       edges: patch.edges,
       schemaVersion: WORKFLOW_SCHEMA_VERSION,
-      revision: list[at].revision + 1,
+      revision: (list[at].revision || 0) + 1,
       updatedAt: new Date().toISOString(),
     }
     if (patch.sourceSkillId !== undefined) {
@@ -327,6 +297,7 @@ export const workflowService = {
     const now = new Date().toISOString()
     const copy: WorkflowDef = {
       ...structuredClone(src),
+      projectId: null,
       id: uid('wf'),
       name: `${src.name} · 副本`,
       revision: 1,

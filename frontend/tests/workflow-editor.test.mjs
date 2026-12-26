@@ -328,7 +328,7 @@ test('delivery node is deterministic and cycle rerun clears create/review/delive
   // 1. 审片未通过 -> 停在等待审片通过
   const unreviewed = await executeWorkflow(g, {
     resourceReferences: () => [],
-    create: async () => ({ state: 'rendered', version: 2, artifactPath: 'renders/v2.mp4' }),
+    create: async () => ({ state: 'rendered', version: 2, artifactPath: 'renders/v2.mp4', runId: 'run-2' }),
     saveIO: async () => {},
     onStatus() {},
     cancelled: () => false,
@@ -341,12 +341,13 @@ test('delivery node is deterministic and cycle rerun clears create/review/delive
   const staleReview = structuredClone(g)
   staleReview.nodes.find((n) => n.type === 'review').params = {
     checks: { done: true, rework: false },
+    reviewedRunId: 'run-2',
     reviewedVersion: 1,
     reviewedArtifactPath: 'renders/v1.mp4',
   }
   const staleRes = await executeWorkflow(staleReview, {
     resourceReferences: () => [],
-    create: async () => ({ state: 'rendered', version: 2, artifactPath: 'renders/v2.mp4' }),
+    create: async () => ({ state: 'rendered', version: 2, artifactPath: 'renders/v2.mp4', runId: 'run-2' }),
     saveIO: async () => {},
     onStatus() {},
     cancelled: () => false,
@@ -358,12 +359,13 @@ test('delivery node is deterministic and cycle rerun clears create/review/delive
   const okReview = structuredClone(g)
   okReview.nodes.find((n) => n.type === 'review').params = {
     checks: { done: true, rework: false },
+    reviewedRunId: 'run-2',
     reviewedVersion: 2,
     reviewedArtifactPath: 'renders/v2.mp4',
   }
   const okRes = await executeWorkflow(okReview, {
     resourceReferences: () => [],
-    create: async () => ({ state: 'rendered', version: 2, artifactPath: 'renders/v2.mp4' }),
+    create: async () => ({ state: 'rendered', version: 2, artifactPath: 'renders/v2.mp4', runId: 'run-2' }),
     saveIO: async () => {},
     onStatus() {},
     cancelled: () => false,
@@ -391,7 +393,7 @@ test('delivery node is deterministic and cycle rerun clears create/review/delive
     create: async (_id, input) => {
       createCalls += 1
       receivedInput = input
-      return { state: 'rendered', version: 2, artifactPath: 'renders/v2.mp4' }
+      return { state: 'rendered', version: 2, artifactPath: 'renders/v2.mp4', runId: 'run-2' }
     },
     saveIO: async () => {},
     onStatus() {},
@@ -434,13 +436,16 @@ async function awaitingDeliveryRun() {
 }
 const quiet = { onEvent() {}, onNodeStatus() {} }
 
-test('continue delivery uses the latest saved review verdict and does not re-render', async () => {
+test('continue delivery uses the latest saved review verdict and does not re-render', async t => {
+  const fetchVideo = t.mock.method(globalThis, 'fetch', async () => new Response('v', { status: 206, headers: { 'content-type': 'video/mp4' } }))
   const { mod, wf, id, run, setReview } = await awaitingDeliveryRun()
   const saved = setReview({ checks: { done: true, rework: false }, reviewedVersion: 2, reviewedArtifactPath: 'renders/v2.mp4', reviewedRunId: 'run-deliver' })
   assert.notEqual(saved.revision, run.revision, '审片结论保存后 revision 会变，交付不能靠 revision 匹配')
 
   const finished = await mod.deliverProjectRun(run, mod.workflowService.getWorkflow(wf.id), quiet).done
   assert.equal(finished.status, 'completed', finished.events.map((e) => e.message).join(' / '))
+  assert.equal(fetchVideo.mock.callCount(), 1)
+  assert.equal(fetchVideo.mock.calls[0].arguments[1].headers.Range, 'bytes=0-0')
   assert.equal(finished.nodeIO[id('delivery')].outputs.delivered, true)
   assert.equal(finished.nodeIO[id('delivery')].outputs.render.version, 2)
   assert.deepEqual(finished.nodeIO[id('create')], run.nodeIO[id('create')], 'create 结果保留，不重新渲染')
@@ -496,4 +501,82 @@ test('spatialLayout：剧场汇流打破单线平铺（右双翼审片/交付错
 
   const layered = spatialLayout(sampleNodes, sampleEdges, 'layered')
   assert.ok(layered.d.x > layered.v.x && layered.v.x > layered.c.x, '经典分层保持严格拓扑列序')
+})
+
+test('review and delivery reject partial evidence and resolve renders via the connected output', async () => {
+  const { connectedRender, approvedRender } = await server.ssrLoadModule('/src/features/workflow/services/workflow/renderEvidence.ts')
+  const { run, wf, id } = await awaitingDeliveryRun()
+  const review = id('review')
+  const render = run.nodeIO[id('create')].outputs.render
+  run.artifacts.unshift({ kind: 'render', nodeId: 'unrelated', demo: false, content: '{}' })
+  assert.equal(connectedRender(run, wf, review), render)
+  assert.equal(connectedRender({ ...run, demo: true }, wf, review), null)
+  assert.equal(connectedRender(run, { ...wf, projectId: 'different' }, review), null)
+  for (const invalid of [{ version: null }, { version: 0 }, { artifactPath: '' }, { state: 'failed' }, { runId: 'other' }]) {
+    const copy = structuredClone(run)
+    Object.assign(copy.nodeIO[id('create')].outputs.render, invalid)
+    assert.equal(connectedRender(copy, wf, review), null)
+  }
+  const binding = { reviewedVersion: 2, reviewedArtifactPath: 'renders/v2.mp4', reviewedRunId: run.id }
+  for (const key of Object.keys(binding)) assert.equal(approvedRender(render, { ...binding, [key]: undefined }), false)
+  assert.equal(approvedRender(render, binding), true)
+})
+
+test('an unreadable file keeps delivery pending and changed production inputs block old operations', async t => {
+  const { mod, wf, run, id, setReview } = await awaitingDeliveryRun()
+  assert.throws(() => mod.retryFailedProjectRun({ ...run, status: 'failed' }, { ...quiet, projectId: 'foreign' }), /其他项目/)
+  const saved = setReview({ checks: { done: true }, reviewedVersion: 2, reviewedArtifactPath: 'renders/v2.mp4', reviewedRunId: run.id })
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }))
+  const finished = await mod.deliverProjectRun(run, saved, quiet).done
+  assert.equal(finished.status, 'awaiting_info')
+  assert.match(finished.nodeIO[id('delivery')].outputs.reason, /无法读取/)
+  const changed = mod.workflowService.saveWorkflow(wf.id, {
+    nodes: wf.nodes.map(n => n.type === 'prompt' ? { ...n, params: { text: '另一版' } } : n), edges: wf.edges,
+  })
+  assert.throws(() => mod.deliverProjectRun(run, changed, quiet), /制作输入/)
+  assert.throws(() => mod.resumeProjectRun(run, quiet), /制作输入/)
+  assert.throws(() => mod.retryFailedProjectRun({ ...run, status: 'failed' }, quiet), /制作输入/)
+})
+
+test('reconnection polls the recorded request without initializing project or submitting another job', async () => {
+  const { mod, run, id } = await awaitingDeliveryRun()
+  const api = await server.ssrLoadModule('/src/api/index.ts')
+  const calls = []
+  run.status = 'running'
+  run.nodeRequestIds[id('create') + ':0'] = 'previous-request'
+  const result = run.nodeIO[id('create')].outputs.render
+  for (const type of ['create', 'review', 'delivery']) delete run.nodeIO[id(type)]
+  api.installStudioHttpApi({
+    http: { get: async path => {
+      calls.push(path)
+      return { projectId: run.projectId, requestId: 'previous-request', state: 'rendered', result }
+    } },
+    artifacts: { contentUrl: () => 'fixture.mp4' },
+  })
+  try {
+    const finished = await mod.resumeProjectRun(run, quiet).done
+    assert.equal(finished.status, 'awaiting_info')
+    assert.deepEqual(calls, ['/projects/p-deliver/creation-jobs/previous-request'])
+  } finally { api.installStudioHttpApi(null) }
+})
+
+test('independent production branches finish before delivery waits and cannot share an approval', async () => {
+  const { executeWorkflow } = await server.ssrLoadModule('/src/features/workflow/services/workflowExecution.ts')
+  const g = templates.promptFirstGraph('general')
+  g.nodes.find(n => n.type === 'prompt').params.text = '两份成片'
+  const render = { state: 'rendered', version: 1, runId: 'run-branches', artifactPath: 'first.mp4' }
+  g.nodes.find(n => n.type === 'review').params = {
+    checks: { done: true }, reviewedVersion: 1, reviewedRunId: render.runId, reviewedArtifactPath: render.artifactPath,
+  }
+  g.nodes.push(node('second', 'create'))
+  g.edges.push(edge('other-prompt', 'n-prompt', 'second'))
+  g.edges.find(e => e.target === 'n-delivery' && e.targetPort === 'render').source = 'second'
+  const calls = []
+  const outcome = await executeWorkflow(g, {
+    create: async id => { calls.push(id); return id === 'second' ? { ...render, artifactPath: 'second.mp4' } : render },
+    resourceReferences: () => [], saveIO: async () => {}, onStatus() {}, cancelled: () => false,
+  })
+  assert.deepEqual(calls, ['n-create', 'second'])
+  assert.equal(outcome.status, 'awaiting_info')
+  assert.equal(outcome.nodeIO['n-delivery'].outputs.delivered, false)
 })

@@ -619,3 +619,30 @@ test('initializeDocuments failure exposes initError without polluting write erro
     await harness.server.close()
   }
 })
+
+test('按项目补读刚绑定的工作流，跨页定位并保留未同步的本地修改', async () => {
+  const local = createMemoryStorage()
+  const harness = await createIsolatedHarness(local, createMemoryStorage())
+  try {
+    harness.api.http.get = async () => []
+    await harness.store.initializeDocuments()
+    const rows = []
+    const data = { projectId: 'p', id: 'target', name: '技能引用' }
+    const record = { namespace: 'workflow', projectId: 'p', id: 'target', data, revision: 3, deleted: false }
+    harness.api.http.get = async path => {
+      rows.push(path)
+      if (!path.includes('cursor=')) return { items: [{ ...record, projectId: 'foreign' }], nextCursor: 'next' }
+      return { items: [record] }
+    }
+    const key = 'fm-workflows-v2'
+    const pending = { id: 'mine', name: '未保存草稿' }
+    local.setItem(key, JSON.stringify([pending]))
+    assert.equal(await harness.store.loadMissingProjectWorkflow('p', 'target'), true)
+    assert.deepEqual(rows, ['/local-documents/page?namespace=workflow&projectId=p', '/local-documents/page?namespace=workflow&projectId=p&cursor=next'])
+    assert.deepEqual(JSON.parse(local.getItem(key)), [pending, data])
+    const newer = { ...data, name: '本地重命名' }
+    local.setItem(key, JSON.stringify([pending, newer]))
+    assert.equal(await harness.store.loadMissingProjectWorkflow('p', 'target'), true)
+    assert.deepEqual(JSON.parse(local.getItem(key)), [pending, newer])
+  } finally { await harness.server.close() }
+})

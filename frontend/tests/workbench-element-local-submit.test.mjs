@@ -464,5 +464,5 @@ test('Workbench：只对绑定了可用技能工作流的项目读取步骤状�
   assert.match(wb, /const renderBlockedReason = skillWorkflowUnavailableReason[\s\S]*?skillRenderBlockReason\(skillWorkflow, workflowBinding\)/)
   assert.match(wb, /renderBlockedReason=\{renderBlockedReason\}/, '原因交给监看器')
   assert.match(read('components/stage/WorkbenchMonitor.tsx'), /renderBlockedReason\?: string \| null/, '监看器声明该属性')
-  assert.match(wb, /onOpenWorkflow \? \(\) => onOpenWorkflow\(\{ projectId, workflowId: progressWorkflow\?\.id \}\) : \(\) => onNavigate\('methods'\)/, '查看工作流流程图优先直达当前项目的工作流')
+  assert.match(wb, /onOpenWorkflow \? \(\) => onOpenWorkflow\(\{ projectId \}\) : \(\) => onNavigate\('methods'\)/, '查看流程时按当前项目重读绑定，不传旧进度中的工作流 ID')
 })

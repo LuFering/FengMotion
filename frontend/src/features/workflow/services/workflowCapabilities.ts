@@ -2,8 +2,7 @@
  * 节点执行能力：同一个节点在不同条件下做的事不同（关联项目时「制作与渲染」会真实调用 Agent，没关联时只是演示）。
  * 界面上的节点标签、检查器、运行按钮都从这里取，不在组件里各写一套判断。
  *
- * 契约 workflow-editor-ui.md §4：后端将提供 GET /api/workflow/node-capabilities；
- * 端点实现之前，按当前执行器（demoRun.ts / workflowExecution.ts）的事实在这里维护一份（§4.3）。
+ * 这里维护节点用途文案。真实运行前由 useEditorRun 核对后端 node-capabilities。
  */
 import type { WfPath } from '@/features/workflow/model/workflowTemplates'
 
@@ -18,7 +17,7 @@ export interface NodeCapability {
 }
 
 export const EXECUTION_LABEL: Record<NodeExecution, string> = {
-  agent: '真实制作',
+  agent: '整图制作',
   resolve: '读取资料',
   manual: '需要你确认',
   deterministic: '自动判定',
@@ -30,7 +29,7 @@ const PROJECT_DETAIL: Record<string, { execution: NodeExecution; detail: string 
   prompt: { execution: 'resolve', detail: '第一次运行时保存你的原话，之后的修改单独记录，原话不会被覆盖' },
   refs: { execution: 'resolve', detail: '选中的素材和参考片段会一起交给制作' },
   capability: { execution: 'resolve', detail: '勾选的技法作为参考交给制作，不会自动套用' },
-  create: { execution: 'agent', detail: '调用 Agent 修改并渲染，每次出一个新版本' },
+  create: { execution: 'agent', detail: '从顶栏提交后才会修改项目并渲染' },
   review: { execution: 'manual', detail: '结论由你决定；选「需要修改」，下次运行会回到制作' },
   delivery: { execution: 'deterministic', detail: '审片通过的正是最新一次渲染时输出成片，不调用模型' },
 }

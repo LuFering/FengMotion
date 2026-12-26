@@ -1,3 +1,4 @@
+import { MenuSelect } from '@/shared/components/MenuSelect'
 import { useState } from 'react'
 import type * as React from 'react'
 import { defForNode, pfDefaultParams, PF_NODE_DEFS, GATE_DEFS, STRUCTURED_STAGES } from '@/features/workflow/model/workflowTemplates'
@@ -233,19 +234,9 @@ export function EditorCanvas({
         {!isStructured && (
           <>
             <i aria-hidden="true" />
-            <div className="wfe-layout-seg" role="group" aria-label="空间编排形态">
-              {LAYOUT_MODES.map((item) => (
-                <button
-                  key={item.mode}
-                  type="button"
-                  aria-pressed={layoutMode === item.mode}
-                  title={item.title}
-                  onClick={() => applyLayout(item.mode)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <MenuSelect label="" ariaLabel="画布布局" value={layoutMode}
+              options={LAYOUT_MODES.map(({ mode, label }) => ({ value: mode, label }))}
+              onChange={value => applyLayout(value as SpatialLayoutMode)} />
           </>
         )}
         <button type="button" onClick={() => applyLayout(layoutMode)} title="按当前形态整理节点位置" aria-label="整理">

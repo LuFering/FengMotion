@@ -37,6 +37,10 @@ interface Scenario {
     releaseRead?: () => void
     releaseRun?: () => void
     cancelReturns?: 'ok' | 'error'
+    runStatus?: number
+    holdNextUpload?: boolean
+    releaseUpload?: () => void
+    uploadSeq?: number
   }
 }
 
@@ -139,6 +143,7 @@ function installFetch() {
         await new Promise<void>((resolve) => { behavior.releaseRun = resolve })
       }
       if (behavior.runDelayMs) await sleep(behavior.runDelayMs)
+      if (behavior.runStatus) return json({ code: 'skill_workflow_revision_conflict', message: '步骤已被另一轮更新，请刷新' }, behavior.runStatus)
       if (body.requestId === at.activeRequestId) return json(at) // 同身份重发：回执
       const next: Ledger = {
         ...at,
@@ -175,10 +180,77 @@ function installFetch() {
       const binding = seed?.binding ?? { available: true, integrationRevision: at.integrationRevision }
       return json({ workflowId: at.workflowId, workflowName: 'wf', skillId: 'skill1', name: 'n', source: 's', commitSha: 'abc', skillPath: 's.md', packageId: 'pkg', boundAt: new Date().toISOString(), available: binding.available, unavailableReason: binding.unavailableReason, integrationRevision: binding.integrationRevision ?? at.integrationRevision })
     }
-    if (path.endsWith('/harnesses')) return json({ harnesses: [{ id: 'codex', name: 'Codex', status: 'available' }] })
-    if (path.includes('/harnesses/')) return json([])
+    if (path.split('?')[0] === '/harnesses') {
+      return json({
+        items: [{
+          id: 'codex', name: 'Codex', kind: 'sdk', status: 'available', version: null, note: null,
+          capabilities: { streaming: 'token', cancel: 'graceful', resume: false, tools: true, reasoning: true },
+        }],
+        cachedAt: new Date().toISOString(),
+      })
+    }
+    if (/^\/harnesses\/[^/]+\/models$/.test(path)) {
+      return json({ items: [{ id: 'm-1', label: 'M-1', default: true, reasoningEfforts: ['high'] }] })
+    }
+    if (/^\/harnesses\/[^/]+\/options$/.test(path)) {
+      return json({ items: [{ id: 'm-1', label: 'M-1', default: true, reasoningEfforts: ['high'] }] })
+    }
+    if (path.includes('/harnesses/')) return json({ items: [] })
     return json({})
   }) as typeof fetch
+}
+
+/** 上传走 XMLHttpRequest（真实进度），夹具用最小的假 XHR 接住 POST /uploads */
+function installUpload() {
+  class FakeXMLHttpRequest {
+    status = 200
+    responseText = ''
+    timeout = 0
+    withCredentials = false
+    upload: { onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void } = {}
+    onloadend: (() => void) | null = null
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    ontimeout: (() => void) | null = null
+    onabort: (() => void) | null = null
+    private aborted = false
+    open() {}
+    setRequestHeader() {}
+    addEventListener() {}
+    removeEventListener() {}
+    abort() {
+      this.aborted = true
+      this.onabort?.()
+      this.onloadend?.()
+    }
+    send(form: FormData) {
+      const file = form.get('file')
+      const name = file instanceof File ? file.name : 'file'
+      const mimeType = file instanceof File ? (file.type || 'application/octet-stream') : 'application/octet-stream'
+      const size = file instanceof File ? file.size : 0
+      const run = async () => {
+        if (behavior.holdNextUpload) {
+          behavior.holdNextUpload = false
+          await new Promise<void>((resolve) => { behavior.releaseUpload = resolve })
+        }
+        if (this.aborted) return
+        behavior.uploadSeq = (behavior.uploadSeq ?? 0) + 1
+        const kind = mimeType.startsWith('image/') ? 'image'
+          : mimeType.startsWith('video/') ? 'video'
+            : mimeType.startsWith('audio/') ? 'audio' : 'file'
+        this.status = 200
+        this.responseText = JSON.stringify({
+          fileId: `upload-${behavior.uploadSeq}-${name}`,
+          name, size, kind, mimeType, sha256: 'h',
+        })
+        this.upload.onprogress?.({ lengthComputable: true, loaded: size, total: Math.max(size, 1) })
+        this.onload?.()
+        this.onloadend?.()
+      }
+      void run()
+    }
+  }
+  window.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest
 }
 
 function seedWorkflow() {
@@ -194,6 +266,7 @@ function seedWorkflow() {
 
 readTable()
 installFetch()
+installUpload()
 seedWorkflow()
 ;(window as unknown as { __ssw: Scenario }).__ssw = scenario
 

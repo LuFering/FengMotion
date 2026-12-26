@@ -4,6 +4,7 @@ import type { AgentReference, AgentTask, ChangeSet, TaskEvent, TaskStatus } from
 import { type WfEdgeInstance, type WfNodeInstance, type WfPath, type WorkflowLegacyDrafts, type WorkflowPresetMeta } from '@/features/workflow/model/workflowTemplates'
 
 export interface SourceSkillMeta {
+  builtin?: boolean
   name: string
   source: string
   commitSha: string
@@ -12,6 +13,9 @@ export interface SourceSkillMeta {
 }
 
 export interface WorkflowDef {
+  /** 仅保留在这次运行快照，不能写入项目默认。 */
+  omitDefaultSkill?: boolean
+  definitionKind?: 'skill-reference'
   id: string
   name: string
   description: string

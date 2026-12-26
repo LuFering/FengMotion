@@ -139,6 +139,10 @@ backend/
 
 渲染缓存迁移、常驻引擎进程和统一任务运行时仍需单独设计与验收；本轮拆分不引入这些行为变化。
 
+## 2026-12-26 工作流绑定与文档保护
+
+`ProjectWorkflowBindingService` 在项目配置锁内检查预期旧绑定。`LocalStateController` 在项目操作准入范围内通过 `project.domain.WorkflowBindingReferenceGuard` 核对删除或迁移，`creation.service.ProjectWorkflowBindingDocumentGuard` 负责读取实际绑定。项目模块保持对创作模块的单向依赖边界。
+
 ## 2026-11-28 源技能工作流绑定与原生影片桥
 
 `creation.service.ProjectWorkflowBindingService`/对应Controller保存独立项目默认来源凭据，检查已同步工作流定义和catalog；`SkillBrief`消费绑定，`ProjectSkillChoiceService`给UI回显。`SourceDraftService`通过ObjectProvider延迟核验绑定，避免CreationJobs装配环；无新package反向依赖。

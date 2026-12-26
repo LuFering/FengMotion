@@ -31,15 +31,17 @@ export const subscribeProjectWorkflowBindingChanges = (listener: (projectId: str
 
 export function createProjectWorkflowBindingsResource(http: HttpClient) {
   const path = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/workflow-binding`
+  const guarded = (projectId: string, expected?: string) =>
+    path(projectId) + (expected === undefined ? '' : '?expectedWorkflowId=' + encodeURIComponent(expected))
   return {
     get: (projectId: string) => http.get<ProjectWorkflowBinding | null>(path(projectId)),
-    async put(projectId: string, input: ProjectWorkflowBindingInput): Promise<ProjectWorkflowBinding> {
-      const binding = await http.put<ProjectWorkflowBinding>(path(projectId), input)
+    async put(projectId: string, input: ProjectWorkflowBindingInput, expected?: string): Promise<ProjectWorkflowBinding> {
+      const binding = await http.put<ProjectWorkflowBinding>(guarded(projectId, expected), input)
       listeners.forEach((listener) => listener(projectId, binding))
       return binding
     },
-    async remove(projectId: string): Promise<void> {
-      await http.del(path(projectId))
+    async remove(projectId: string, expected?: string): Promise<void> {
+      await http.del(guarded(projectId, expected))
       listeners.forEach((listener) => listener(projectId, null))
     },
     async syncBySkill(projectId: string, skillId: string | null): Promise<ProjectWorkflowBinding | null> {
@@ -51,6 +53,6 @@ export function createProjectWorkflowBindingsResource(http: HttpClient) {
 }
 
 export const getProjectWorkflowBinding = (projectId: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).get(projectId)
-export const putProjectWorkflowBinding = (projectId: string, input: ProjectWorkflowBindingInput) => createProjectWorkflowBindingsResource(studioHttpApi().http).put(projectId, input)
-export const deleteProjectWorkflowBinding = (projectId: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).remove(projectId)
+export const putProjectWorkflowBinding = (projectId: string, input: ProjectWorkflowBindingInput, expected?: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).put(projectId, input, expected)
+export const deleteProjectWorkflowBinding = (projectId: string, expected?: string) => createProjectWorkflowBindingsResource(studioHttpApi().http).remove(projectId, expected)
 export const syncProjectWorkflowBySkill = (projectId: string, skillId: string | null) => createProjectWorkflowBindingsResource(studioHttpApi().http).syncBySkill(projectId, skillId)

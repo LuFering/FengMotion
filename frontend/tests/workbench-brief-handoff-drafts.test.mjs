@@ -226,6 +226,8 @@ test('Workflow.resolveWorkflowLaunchId 优先命中 workflowId / 项目绑定，
   assert.equal(resolveWorkflowLaunchId({ projectId: 'p1' }, workflows, 'wf-b'), 'wf-b')
   assert.equal(resolveWorkflowLaunchId({ projectId: 'p1' }, workflows, 'wf-missing'), null)
   assert.equal(resolveWorkflowLaunchId({ projectId: 'p2' }, workflows, null), 'wf-c')
+  assert.equal(resolveWorkflowLaunchId({ projectId: 'p1' }, workflows, null), null, '多张普通图没有默认时不猜测目标')
+  assert.equal(resolveWorkflowLaunchId({ projectId: 'p2', workflowId: 'wf-a' }, workflows, null), null, '不打开其他项目的图')
   assert.equal(resolveWorkflowLaunchId({ projectId: 'p-none' }, workflows, null), null)
   assert.equal(resolveWorkflowLaunchId(null, workflows, 'wf-a'), null)
 
@@ -238,7 +240,9 @@ test('Workflow.resolveWorkflowLaunchId 优先命中 workflowId / 项目绑定，
   assert.match(appSrc, /<Workflow\s+launch=\{workflowLaunch\}[\s\S]*onLaunchConsumed=\{\(\)\s*=>\s*setWorkflowLaunch\(null\)\}/)
 
   const wfSrc = src('features/workflow/Workflow.tsx')
-  assert.match(wfSrc, /getProjectWorkflowBinding\(launch\.projectId\)/)
+  assert.match(src('features/workbench/Workbench.tsx'), /onOpenWorkflow\(\{ projectId \}\)/)
+  assert.match(wfSrc, /getProjectWorkflowBinding\(request\.projectId\)/)
+  assert.match(wfSrc, /loadMissingProjectWorkflow\(request\.projectId, target\)/)
   assert.match(wfSrc, /if\s*\(targetId\)\s*setPage\(\{\s*kind:\s*'editor',\s*id:\s*targetId\s*\}\)/)
   assert.match(wfSrc, /onLaunchConsumedRef\.current\?\.\(\)/)
 })

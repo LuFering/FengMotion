@@ -5,7 +5,8 @@ import { toast } from '@/shared/lib/toast'
 import { readJson, FX_OUTBOX_KEY, REF_CONSUMED_KEY, type FxIntent } from '@/features/workflow/model/editorStorage'
 import { pfDefaultParams } from '@/features/workflow/model/workflowTemplates'
 import { REFERENCE_SEGMENTS, REFERENCE_VIDEOS } from '@/features/reference/model/referenceLibrary'
-import { useState, useMemo } from 'react'
+import { connectedRender, readableRender, sameProduction } from '../../services/workflow/renderEvidence'
+import { useState, useEffect, useMemo } from 'react'
 import { retryFailedProjectRun, resumeProjectRun, deliverProjectRun, workflowService, type WfArtifact, type WorkflowRun, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import { workflowArtifactMedia } from '@/features/workflow/services/workflowGraph'
 import { runMatchesDefinition } from '@/features/workflow/services/workflowPresentation'
@@ -19,6 +20,7 @@ export interface UseEditorArtifactsArgs {
   dirty: boolean
   lastRun: WorkflowRun | null
   nodes: FmNode[]
+  snapshot: () => WorkflowDef | null
   canResume: ReturnType<typeof useEditorRun>['canResume']
   observeRun: ReturnType<typeof useEditorRun>['observeRun']
   running: boolean
@@ -38,7 +40,7 @@ export interface UseEditorArtifactsArgs {
  * 工作流编辑器的待接入资源与运行产物：把技法意向、参考片段接入画布节点，下载产物，继续、重试或交付已保存的项目运行；
  * 并判断上次运行是否与当前版本匹配、给出最近一次的渲染信息。
  */
-export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, canResume, observeRun, running, setActiveRunLabel, setDrawerOpen, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId }: UseEditorArtifactsArgs) {
+export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, snapshot, canResume, observeRun, running, setActiveRunLabel, setDrawerOpen, setLiveEvents, setNodes, setPendingTick, setRunNotice, setRunning, updateParams, workflow, workflowId }: UseEditorArtifactsArgs) {
   /* 待处理资源 */
   const addFxIntent = (intent: FxIntent) => {
     const capNode = nodes.find((n) => n.data.defType === 'capability')
@@ -114,6 +116,7 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, canResume, 
   const continueRun = (intent: 'resume' | 'retry' | 'deliver') => {
     if (!lastRun || running || dirty || !canResume()) return
     const callbacks: Parameters<typeof resumeProjectRun>[1] = {
+      projectId: workflow?.projectId ?? undefined,
       onEvent: e => setLiveEvents(prev => [...prev, e]),
       onNodeStatus: (id, status) => setNodes(prev => prev.map(n => n.id === id ? { ...n, data: { ...n.data, status } } : n)),
     }
@@ -137,28 +140,24 @@ export function useEditorArtifacts({ addNode, dirty, lastRun, nodes, canResume, 
   const deliverSavedRun = () => continueRun('deliver')
   const awaitingDelivery = lastRun?.status === 'awaiting_info' && Object.values(lastRun.nodeIO ?? {}).some((io) => io.outputs?.status === 'awaiting_review')
 
-  const runMatches = runMatchesDefinition(lastRun, workflow, dirty)
-
-  const latestRenderInfo = useMemo(() => {
-    if (!lastRun || !runMatches) return null
-    const renderArt = lastRun.artifacts.find((a) => a.kind === 'render' && !a.demo)
-    if (renderArt) {
-      try {
-        const parsed = JSON.parse(renderArt.content) as { version?: number; artifactPath?: string; runId?: string }
-        return {
-          version: parsed.version ?? null,
-          artifactPath: parsed.artifactPath ?? null,
-          runId: parsed.runId ?? lastRun.id,
-        }
-      } catch {
-        return { version: null, artifactPath: null, runId: lastRun.id }
-      }
-    }
-    const createNode = nodes.find((n) => n.data.defType === 'create')
-    if (createNode && lastRun.nodeStatus[createNode.id] === 'completed') {
-      return { version: null, artifactPath: null, runId: lastRun.id }
-    }
-    return null
-  }, [lastRun, runMatches, nodes])
+  const current = snapshot()
+  const runMatches = lastRun?.definition && lastRun.executionMode === 'project'
+    ? !!current && sameProduction(lastRun, current)
+    : runMatchesDefinition(lastRun, workflow, dirty)
+  const node = nodes.find(n => n.selected)
+  const render = !running && current && lastRun && node && ['review', 'delivery'].includes(node.data.defType)
+    ? connectedRender(lastRun, current, node.id) : null
+  const projectId = lastRun?.projectId
+  const check = useMemo(() => ({ projectId, render }), [projectId, render])
+  const [verified, setVerified] = useState<typeof check | null>(null)
+  useEffect(() => {
+    if (!projectId || !render) return
+    const controller = new AbortController()
+    void readableRender(projectId, render, controller.signal).then(ok => {
+      if (!controller.signal.aborted) setVerified(ok ? check : null)
+    })
+    return () => controller.abort()
+  }, [projectId, render, check])
+  const latestRenderInfo = verified === check ? render : null
   return { runMatches, resumeSavedRun, awaitingDelivery, deliverSavedRun, goReview, addFxIntent, addRefSegment, latestRenderInfo, downloading, downloadArtifact }
 }

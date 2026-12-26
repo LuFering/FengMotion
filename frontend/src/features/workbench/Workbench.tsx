@@ -1219,7 +1219,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
               label: stepBack.ok ? `回到上一版（v${stepBack.target}）` : '回到上一版',
               onOpen: () => { if (!stepBack.ok) return; sceneVersions.clearFailure(); setStepBackPending({ target: stepBack.target, current: stepBack.current }) },
             }}
-            onOpenWorkflowPage={onOpenWorkflow ? () => onOpenWorkflow({ projectId, workflowId: progressWorkflow?.id }) : () => onNavigate('methods')}
+            onOpenWorkflowPage={onOpenWorkflow ? () => onOpenWorkflow({ projectId }) : () => onNavigate('methods')}
           />
 
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
