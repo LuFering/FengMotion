@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fengmotion.server.harness.client.CodexTurnTools;
+import com.fengmotion.server.common.ApiException;
+import com.fengmotion.server.creation.domain.CreateRequest;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,7 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
-/** One validated draft request. Only immutable text enters the worker. No project job or engine recursion. */
+/** A single validated parent request. Engineering workers build isolated candidates without acquiring the parent lock. */
 final class BotTurn implements CodexTurnTools {
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
     private static final String BOT = "subtitle";
@@ -31,7 +33,21 @@ final class BotTurn implements CodexTurnTools {
     private final Check check;
     private final Map<String, Task> byKey = new HashMap<>();
     private final Map<String, Task> byId = new HashMap<>();
-    private boolean closed;
+    private volatile boolean closed;
+    private BotProjectTasks engineering;
+    private CreateRequest parent;
+    private String sourceHash;
+    private final Map<String, BotProjectTasks.Work> projectTasks = new HashMap<>();
+    private final Map<String, JsonNode> requests = new HashMap<>();
+    private final Map<String, BotProjectTasks.Work> keys = new HashMap<>();
+    private final java.util.Set<String> collected = new java.util.HashSet<>();
+
+    BotTurn(Path root, String projectId, CreateRequest request, BotProjectTasks engineering, String sourceHash) {
+        this(root, projectId, request.sessionId(), request.requestId());
+        this.parent = request;
+        this.engineering = engineering;
+        this.sourceHash = sourceHash;
+    }
 
     BotTurn(Path root, String projectId, String sessionId, String requestId) {
         this(root, projectId, sessionId, requestId, command -> Thread.ofVirtual().name("fm-bot").start(command));
@@ -50,9 +66,22 @@ final class BotTurn implements CodexTurnTools {
         this.executor = executor;
     }
 
-    @Override public ArrayNode definitions() { return DEFINITIONS.deepCopy(); }
+    @Override public ArrayNode definitions() {
+        var tools = DEFINITIONS.deepCopy();
+        if (engineering != null) {
+            var dispatch = (ObjectNode)tools.get(1);
+            dispatch.put("description", "委托项目成员。按 list 的能力传入 botId、capability、key 和 input。仅字数核查改传 text 和 maxChars。");
+            var schema = (ObjectNode)dispatch.path("inputSchema");
+            schema.putArray("required").add("key").add("botId").add("capability");
+            var fields = ((ObjectNode)schema.path("properties")).putObject("input").put("type", "object").put("additionalProperties", false).putObject("properties");
+            BotProjectTasks.describeInputs(fields);
+            define(tools, "apply", "工作台采用本轮已取回并验证的候选，写入当前工作稿。只检查或尚未确认时禁用。", "taskId");
+        }
+        return tools;
+    }
 
     @Override public boolean supports(String name) {
+        if (engineering != null && "fm_bot_apply".equals(name)) return true;
         for (var spec : DEFINITIONS) if (name.equals(spec.path("name").textValue())) return true;
         return false;
     }
@@ -64,7 +93,14 @@ final class BotTurn implements CodexTurnTools {
                 1. 调用 fm_bot_list 确认能力，再用 fm_bot_dispatch 只提交相关字幕原文与上限，保留空格和换行。重试沿用 key。
                 2. 用返回的 taskId 调用 fm_bot_status，再用 fm_bot_result 取回报告。根据报告逐行回答，列出超限行。
                 3. 要求撤回时直接调用 fm_bot_cancel，按实际状态答复。工具不可用或报告缺失时说明限制，不虚构交付。
-                只查字数时不修改工程。用户明确拒绝委托或任务与字数核查无关时，不调用这些工具。""";
+                只查字数时不修改工程。用户明确拒绝委托时，不调用这些工具。""" + (engineering == null ? "" : """
+
+                ## 工程任务
+                用户要求调整已有字幕的断句或分行时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。
+                参数只传 key、botId、capability、input（未指定时传 {}）。仅提供用户明确提及的目标。不要自行改文件或运行渲染命令。
+                每次先用 fm_bot_status 查询，在 running/queued 时继续查询直到结束。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question，下一轮用 input.previousTaskId 加上用户选择接续。
+                delivered 代表候选已试渲。用户要求修改时请调用 fm_bot_apply 并确认 applied 才能说已用于工作稿，尚未出片。用户只检查或要求先看候选时不调用 apply。
+                failed、cancelled 或能力不可用时说明原因并停止，不擅自代做或重复委托。与以上能力无关的需求照常处理。""");
     }
 
     private static ArrayNode definitionsForTurn() {
@@ -91,6 +127,14 @@ final class BotTurn implements CodexTurnTools {
     }
 
     @Override public ObjectNode invoke(String name, JsonNode args) {
+        if (engineering != null && args != null && args.isObject() && !closed) {
+            try {
+                var project = projectTool(name, args);
+                if (project != null) return project;
+            } catch (ApiException failure) {
+                return error(failure.getCode());
+            }
+        }
         ObjectNode result = invokeScoped(name, args);
         if (!result.has("report")) return result;
 
@@ -108,6 +152,56 @@ final class BotTurn implements CodexTurnTools {
         }
     }
 
+    private ObjectNode projectTool(String name, JsonNode args) {
+        BotProjectTasks.Work work;
+        synchronized (this) {
+            if (closed) return error("turn_closed");
+            if (name.equals("fm_bot_dispatch") && !CAPABILITY.equals(args.path("capability").asText())) {
+                String key = args.path("key").asText("");
+                if (!args.path("key").isTextual() || !key.matches("[a-zA-Z0-9._-]{1,64}")) return error("invalid_arguments");
+                if (byKey.containsKey(key)) return error("task_idempotency_conflict");
+                if (keys.containsKey(key)) return requests.get(key).equals(args) ? keys.get(key).status() : error("task_idempotency_conflict");
+                if (keys.size() + byKey.size() >= MAX_TASKS) return error("task_budget_exceeded");
+                work = engineering.start(root, projectId, parent, sourceHash, args);
+                requests.put(key, args.deepCopy());
+                keys.put(key, work);
+                projectTasks.put(work.id, work);
+                return work.status();
+            }
+            work = projectTasks.get(args.path("taskId").asText(""));
+            if (work == null) return name.equals("fm_bot_apply") ? error("task_not_found") : null;
+            if (args.size() != 1) return error("invalid_arguments");
+            if (name.equals("fm_bot_cancel")) work.stop();
+            else if (name.equals("fm_bot_apply")) {
+                if (!collected.contains(work.id)) return error("result_required");
+                if (!allowsAdoption(parent.intent()))
+                    return error("confirmation_required");
+            } else if (!name.equals("fm_bot_status") && !name.equals("fm_bot_result")) return error("invalid_arguments");
+        }
+        if (name.equals("fm_bot_apply")) {
+            var result = work.apply(() -> closed || CreationCancellation.isCancelled());
+            if (result.hasNonNull("afterHash")) sourceHash = result.get("afterHash").asText();
+            return result;
+        }
+        if (name.equals("fm_bot_status") && work.worker.isAlive()) {
+            try { work.worker.join(java.time.Duration.ofSeconds(4)); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return error("turn_closed"); }
+        }
+        synchronized (this) {
+            if (closed) return error("turn_closed");
+            ObjectNode result = work.status();
+            if (name.equals("fm_bot_result") && "delivered".equals(result.path("state").asText())) collected.add(work.id);
+            return result;
+        }
+    }
+
+    // 意图不清时保留待采用候选。用户仍可在角色页确认，不让模型自行授权写回。
+    static boolean allowsAdoption(String intent) {
+        if (intent == null || intent.isBlank()) return false;
+        if (intent.matches("(?is).*(?:[只仅](?:需|要)?(?:检查|准备|看|试渲|核查|给|供|预览|建议)|等我确认|确认后再|先问我|先.{0,5}(?:看看|预览|候选)|(?:请勿|别|不|不准|禁止|不要|无需|不用|不必|不能|不许)(?:直接|自动|马上|立即|真的|实际)?(?:应用|采用|写|修改|改稿|改工程|改动|改视频|改工作稿|覆盖|修复|替换|更新|断行|分行)|do not|don't|don’t|never |preview only|check only).*")) return false;
+        return intent.matches("(?is).*(?:应用|采用|写回|接入|恢复|修复|修好|补回|补上|断行|分行|分成.{0,3}行|重新排|改成|apply|fix|repair|restore|reflow).*");
+    }
+
     private synchronized ObjectNode invokeScoped(String name, JsonNode args) {
         if (closed) return error("turn_closed");
         if (!args.isObject()) return error("invalid_arguments");
@@ -118,6 +212,7 @@ final class BotTurn implements CodexTurnTools {
                 result.putArray("bots").addObject().put("botId", BOT).put("name", "小字")
                         .put("capability", CAPABILITY).put("description", "逐行按 Unicode 码点计数，包含空格与标点。只核对字数，不测像素或改稿。")
                         .put("limits", "1–200 字/行，最多 256 行，正文不超过 16384 个 UTF-16 单元，key 为 1–64 位字母数字或 ._-");
+                if (engineering != null) BotProjectTasks.listAbilities((ArrayNode)result.get("bots"));
                 yield result;
             }
             case "fm_bot_dispatch" -> dispatch(args);
@@ -147,7 +242,8 @@ final class BotTurn implements CodexTurnTools {
         var input = new Input(text, limit.intValue());
         var existing = byKey.get(key);
         if (existing != null) return existing.input.equals(input) ? existing.snapshot(false) : error("task_idempotency_conflict");
-        if (byKey.size() >= MAX_TASKS) return error("task_budget_exceeded");
+        if (keys.containsKey(key)) return error("task_idempotency_conflict");
+        if (byKey.size() + keys.size() >= MAX_TASKS) return error("task_budget_exceeded");
         Task task = new Task(input);
         byKey.put(key, task);
         byId.put(task.id, task);
@@ -163,6 +259,7 @@ final class BotTurn implements CodexTurnTools {
 
     @Override public synchronized void close() {
         closed = true;
+        projectTasks.values().forEach(BotProjectTasks.Work::stop);
         byId.values().forEach(Task::cancel);
         byId.clear();
         byKey.clear();

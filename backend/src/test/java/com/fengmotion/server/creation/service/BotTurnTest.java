@@ -27,6 +27,23 @@ class BotTurnTest {
     private BotTurn scope() { return new BotTurn(root, "project", "chat", "request", queue::add); }
     private ObjectNode ref(ObjectNode task) { return json.createObjectNode().put("taskId", task.get("taskId").textValue()); }
 
+    @Test void adoptionNeedsAnExplicitEditAndHonoursInspectionOnlyRequests() {
+        for (String instruction : List.of("只检查字幕，不要断行", "先别应用修复结果", "修好后等我确认", "请给建议，禁止写回", "preview only, fix later", "检查一下"))
+            assertFalse(BotTurn.allowsAdoption(instruction), instruction);
+        assertTrue(BotTurn.allowsAdoption("把字幕分成两行，不改原文。"));
+        assertTrue(BotProjectTasks.mentioned("用 captions/main.json。", "captions/main.json"));
+        assertFalse(BotProjectTasks.mentioned("用别的目录 other/captions/main.json", "captions/main.json"));
+        assertFalse(BotProjectTasks.mentioned("用 captions/main.json.bak", "captions/main.json"));
+    }
+
+    @Test void subtitleBreaksPreserveAllCodePointsAndNeverSplitWordsOrNumbers() throws Exception {
+        BotCaptionReflow.verify("山风🌙茶园", "山风🌙\n茶园", 3);
+        for (String bad : List.of("山风茶园", "山风🌙茶园", "山风\n🌙\n茶园", "山风🌙茶园\n"))
+            assertThrows(java.io.IOException.class, () -> BotCaptionReflow.verify("山风🌙茶园", bad, 3));
+        for (String bad : List.of("12\n%", "A\nI", "茶园\n，清晨"))
+            assertThrows(java.io.IOException.class, () -> BotCaptionReflow.verify(bad.replace("\n", ""), bad, 10));
+    }
+
     @Test void submitsOnceAndVerifiesRealFileWithoutEchoingText() throws Exception {
         try (var bots = scope()) {
             var list = bots.invoke("fm_bot_list", json.createObjectNode());

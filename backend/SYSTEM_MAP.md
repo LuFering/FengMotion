@@ -6,6 +6,8 @@
 
 ## 1. 系统定位
 
+- 2026-12-26 工程委托沿用 BotTurn，经 BotProjectTasks → SourceEditSession → RenderCheck → ProjectSourceSnapshots 交付。任务行属于内部 bot-task 命名空间，GET /api/projects/{projectId}/bot-tasks 返回脱敏视图。接口与状态见[工程派遣契约](../frontend/docs/contracts/bots-ui.md)。
+
 - 2026-12-26 工作台 Codex 改稿支持按需委托。调用链为 `SourceDraftService → CreateAgentRunner → NativeHarnesses → CodexTurnTools → BotTurn`。一个父作业占用一个项目制作名额。内置字幕字数核查只接收正文与字数限制，交付 JSON 报告。首阶段的任务和键在回合内有效，报告与父回合工具记录保留。见[派遣核验](docs/audits/2026-12-26-Bot派遣核验.md)。
 
 - 2026-12-25 精确元素组由 `ProjectWorktreeService.State.sourceTargetBatch` 声明能力，经 `CreationJobs` 和 `ProjectCreationService` 复核后进入 `SourceTargetService`。一个作业内按原始顺序传递要求，按文件及源码顺序验证修改，整批写回。

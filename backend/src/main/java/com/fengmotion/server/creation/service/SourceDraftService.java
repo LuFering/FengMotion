@@ -21,6 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class SourceDraftService {
     private final ProjectSourceSnapshots snapshots;
+    @Autowired private BotProjectTasks botTasks;
     private com.fengmotion.server.creation.domain.CreationSessionAccess sessionAccess;
 
     @Autowired
@@ -251,7 +252,7 @@ public class SourceDraftService {
                     workspace.path(), scopedInstruction, effectiveResources, request.previewImage(), projectId, request, skillsOff);
             CreateAgentRunner.AgentOutcome outcome;
             if (usePersistentSession && Boolean.TRUE.equals(request.botDispatch())) {
-                try (var bots = new BotTurn(root, projectId, request.sessionId(), request.requestId())) {
+                try (var bots = new BotTurn(root, projectId, request, botTasks, startHash)) {
                     outcome = agent.withPersistentSession(root, request.sessionId(), resumeTurnPrompt, bots, run);
                 }
             } else {

@@ -49,7 +49,7 @@ for await (const line of input) {
     send({ id, result: { data: [model], nextCursor: null } })
   }
   if (method === 'thread/start') {
-    assert.equal(params.dynamicTools.length, 5)
+    assert.equal(params.dynamicTools.length, 6)
     send({ id, result: { thread: { id: threadId } } })
   }
   if (method === 'turn/start') {

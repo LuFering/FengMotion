@@ -126,8 +126,21 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 - 取回已交付结果时返回 `artifact`（项目相对路径）和已核对的 `report`，含输入指纹、父请求、会话、项目、成员、任务、能力、字数限制、每行字数及从 1 开始的超限行号。报告保存在 `.fengmotion/bot-reports/`，未接入视频版本。在线验收见[核验记录](../../../backend/docs/audits/2026-12-26-Bot派遣核验.md)。
 - 同一轮同键同内容复用任务，换内容返回 `task_idempotency_conflict`。其余工具错误包括 `invalid_arguments`、`capability_unavailable`、`task_not_found`、`turn_closed`、`task_budget_exceeded`、`report_failed` 和 `report_unavailable`，通过原生工具结果返回。报告在取回时缺失或内容不符，返回 `report_unavailable`，不交付未经验证的文件。
 
-## 6. 后续规划
+## 6. 工作稿工程委托
+
+使用同一工作台入口。工具键和预算与字数检查共用。工程类 `fm_bot_dispatch` 传 `{key,botId,capability,input}`，input 为对象，序列化上限 2048 字符，拒绝能力未声明的字段。项目、父请求、会话、版本和工作稿指纹由服务端绑定。
+
+| 成员与能力 | input | 交付与约束 |
+|---|---|---|
+| 小字 subtitle / subtitle.reflow.v1 | track、maxChars（整数 2–80，默认 16） | staticFile 引用的 captions/ 句级 JSON 或 SRT。只允许变更换行，写入两种副本并替换引用。多轨或两行放不下时追问。 |
+
+- `GET /api/projects/{projectId}/bot-tasks` 按更新时间倒序返回最近 100 项 `{items}`。包含 taskId、projectId、sessionId、requestId、botId、capability、baseVersion、sourceHash、state、summary、updatedAt。按阶段附加 question、field、choices、previousTaskId、error、changedFiles、frames、candidateHash、afterHash 或 checkpointId。隐藏输入和快照路径。工具轨迹只保留标识、能力、状态和错误码。
+- 状态从 queued 到 running。awaiting_info 只返回问题，下一轮 input.previousTaskId 需匹配项目、会话、能力、原指纹和版本，并带用户确认的答案。失败 failed，停止 cancelling → cancelled，重启后未完成任务 interrupted。无变化 unchanged。通过试渲的改动为 delivered，写回后为 applied。未改稿时父作业可为 awaiting_info，子任务状态单独读取。
+- 本轮先 `fm_bot_result` 取回，明确授权后 `fm_bot_apply({taskId})` 才能写入。缺取回或确认返回 result_required、confirmation_required。只检查或要求先看候选不自动应用。已应用代表工作稿发生变更，出片另走 render-jobs。
+- `POST /api/projects/{projectId}/bot-tasks/{id}/cancel` 停止排队或执行中的任务。已结束任务返回原状态。`POST …/{id}/apply` 接收 `{sourceHash}`，取项目写权，核对版本、原稿和候选后建立检查点。两者均返回本项目单项视图，重复采用不重放。异项目任务 404 task_not_found，忙碌 409 project_busy，输入过期或未交付 409 source_changed，候选损坏 422 snapshot_corrupt。不会按新稿静默重算。
+
+## 7. 后续规划
 
 - [Bot 开发方案](../../../docs/research/2026-12-26-Bot开发方案.md) 将工作台 Harness 按需派遣列为首要目标。成员身份与能力在应用内复用，会话、授权、任务和成果按项目隔离。保留 Muse 角色空间与对话，首屏突出当前工作和真实成果。
-- 上述 `BotRun` 与 `creation-jobs` 描述现有手动链路。后续将区分成员已交付和工作台已应用。可恢复的任务持久化与通用产物契约尚未冻结，见[工程决策提议](../../../docs/decisions/2026-12-26-Harness派遣Bot.md)。
+- 手动成员配方和旧记录的服务端迁移仍待评估，见[工程决策提议](../../../docs/decisions/2026-12-26-Harness派遣Bot.md)。
 - 定时与事件触发留待后续评估。核心代码、版本、出片和工作流推进不授予自动派遣的 Bot。
