@@ -163,9 +163,11 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                                        disabled={starting}
                                        onChange={(p) => setAttachmentPurpose(a.id, p)} />
                 )}
-                <Button variant="ghost" size="icon-xs" className="hf-chip-del" type="button" onClick={() => removeAttachment(a.id)} aria-label={`移除 ${a.name}`}>
-                  <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                </Button>
+                <HintTooltip label="移除附件" side="top">
+                  <Button variant="ghost" size="icon-xs" className="hf-chip-del" type="button" onClick={() => removeAttachment(a.id)} aria-label={`移除 ${a.name}`}>
+                    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  </Button>
+                </HintTooltip>
               </span>
             ))}
           </div>
@@ -216,7 +218,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
         </div>
         <div className="hf-toolbar">
           <DropdownMenu modal={false} open={menu === 'add'} onOpenChange={open => setMenu(open ? 'add' : null)}>
-            <HintTooltip label="添加附件" meta={`已添加 ${attachments.length} / 6`} side="top">
+            <HintTooltip label="添加附件" meta={`${attachments.length} / 6`} side="top">
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="ghost" size="icon" className="hf-ibtn" aria-label="添加附件">
                   <UiIcon icon={SemIcons.plus} strokeWidth={2} />
@@ -237,8 +239,9 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
             </DropdownMenuContent>
           </DropdownMenu>
           <DropdownMenu modal={false} open={menu === 'workdir'} onOpenChange={open => setMenu(open ? 'workdir' : null)}>
-            <HintTooltip label={currentWorkdir?.label ?? '选择项目'} side="top"
-                         meta={currentWorkdir?.path ?? '发送时新建，也可以选已有项目'}>
+            <HintTooltip side="top" label={currentWorkdir
+              ? <span className="hf-action-hint">选择项目 · {currentWorkdir.label}</span>
+              : '选择项目'}>
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="ghost" className="hf-workdir-chip" data-on={currentWorkdir ? '' : undefined}
                         aria-label={`选择项目：${currentWorkdir?.label ?? '新建项目'}`}>
@@ -285,7 +288,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
               onModelChange={setModel}
               onEffortChange={setReasoningEffort}
             />
-            <HintTooltip side="top" label={sendHint}
+            <HintTooltip side="top" label={<span className="hf-action-hint">{sendHint}</span>}
                          kbd={sendDisabled ? undefined : sendKey === 'mod-enter' ? [isMac ? '⌘' : 'Ctrl', 'Enter'] : 'Enter'}>
               <span className="hf-send-wrap">
                 <Button className="hf-send" type="button" variant="ghost" size="icon"
@@ -325,7 +328,9 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
       )}
       {queuedSend && !starting && <div className="hf-entry-status hf-entry-queued">
         <span role="status">正在检查引擎…检查完成后自动发送</span>
-        <Button type="button" variant="ghost" size="sm" onClick={cancelQueuedSend} aria-label="取消自动发送" title="取消自动发送 (Esc)">取消</Button>
+        <HintTooltip label="取消自动发送" side="top" kbd="Esc">
+          <Button type="button" variant="ghost" size="sm" onClick={cancelQueuedSend} aria-label="取消自动发送">取消</Button>
+        </HintTooltip>
       </div>}
       {starting && <p className="hf-entry-status" role="status">正在打开工作台对话…</p>}
       {startError && !notReady && !probe.stale && (

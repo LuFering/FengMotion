@@ -391,11 +391,12 @@ export function Home(props: {
     }
     document.addEventListener('pointerdown', dismissOutside)
     document.addEventListener('focusin', dismissOutside)
-    document.addEventListener('keydown', onKey)
+    // 在菜单内的悬浮提示消费 Esc 之前关闭目录并归还焦点。
+    document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('pointerdown', dismissOutside)
       document.removeEventListener('focusin', dismissOutside)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [menu])
 

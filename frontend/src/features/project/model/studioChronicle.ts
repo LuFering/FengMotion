@@ -219,8 +219,12 @@ export function buildDateStamp(now: Date): string {
   return `${now.getFullYear()} · ${String(now.getMonth() + 1).padStart(2, '0')} · ${String(now.getDate()).padStart(2, '0')} · ${WEEKDAY_NAMES[now.getDay()]}`
 }
 
-export function buildGreetingTitle(now: Date): string {
+export function buildGreetingTitle(now: Date, projectCount: number): string {
   const hour = now.getHours()
+  if (!projectCount) {
+    const greeting = hour < 6 || hour >= 18 ? '晚上好' : hour < 12 ? '早上好' : '下午好'
+    return greeting + '，开始你的第一部作品'
+  }
   if (hour < 6 || hour >= 18) return '晚上好，继续雕琢你的光影'
   if (hour < 12) return '早上好，新的一场创作开始了'
   return '下午好，看看手头的片子'
@@ -237,7 +241,7 @@ function buildPoeticLine(
     return '近 ' + range + ' 天里，你有 ' + activeDays + ' 天在创作，为 ' + activeProjectCount + ' 部作品提交了 ' + totalRuns + ' 轮制作。'
   }
   if (projectCount > 0) return '近 ' + range + ' 天暂无制作记录。可以从上次的作品继续。'
-  return '第一部作品，从一个念头开始。'
+  return '创建项目后，就可以在工作台里写下你的想法。'
 }
 
 /** 汇总近 90 / 30 / 7 天的真实创作数据，输出帧格热力图、24h 生物钟、画幅与阶段构成。 */

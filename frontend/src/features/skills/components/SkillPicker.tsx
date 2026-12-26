@@ -64,6 +64,7 @@ export function SkillPicker({ choiceKey, projectId, disabled }: { choiceKey: str
       <MenuSelect quiet label="" alwaysShowValue
                   icon={<UiIcon className="fm-skill-ic" icon={SemIcons.aiSpark} size="sm" />}
                   className="fm-skill-picker" ariaLabel="本轮技能"
+                  hint={choiceKey === HOME_KEY ? '选择技能' : undefined}
                   title={kept?.readError || kept?.unavailableReason || choiceError || '沿用：继续按本项目已选用的技能做；自动：按需求选择内置制作技能或导入的技能'}
                   disabled={disabled} value={displayModel.value} allValue={neutralValue}
                   options={displayModel.options}

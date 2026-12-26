@@ -47,9 +47,15 @@ export function useSessionCreate({ begin, commitSessions, end, loadedRef, mounte
       return { session: s, error: null }
     }
 
+    // 新建项目的弹窗自行重试。失败时没有内容要保全，不应激活一条空的本地草稿。
+    const prepareEmpty = input.projectSetup && !input.firstText && !input.messages?.length && !input.workdir
     begin()
     try {
-      const created = await studioHttpApi().chat.createSession(projectId, {
+      // 建会话接口不保证幂等。上次可能只是响应丢失，重试前先查该项目，读取失败则保留重试入口。
+      const existing = prepareEmpty && input.projectSetup === 'retry'
+        ? (await studioHttpApi().chat.listSessions(projectId, { limit: 1 })).items[0]
+        : undefined
+      const created = existing ?? await studioHttpApi().chat.createSession(projectId, {
         projectId,
         // 空标题交给服务端生成「未命名对话」：不传空串冒充有效标题。
         title: input.firstText ? title : undefined,
@@ -79,12 +85,18 @@ export function useSessionCreate({ begin, commitSessions, end, loadedRef, mounte
         unsavedFirst,
       }
       commitSessions((list) => [s, ...list.filter((x) => x.id !== s.id)])
-      setActiveId(s.id)
+      if (!prepareEmpty) setActiveId(s.id)
       if (mountedRef.current) setCreateError(null)
       return { session: s, error: null }
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 'aborted') {
         return { session: null, error: '请求已取消，会话没有创建。' }
+      }
+      if (prepareEmpty) {
+        if (cause instanceof ApiError && ['network_error', 'timeout', 'agent_unavailable'].includes(cause.code)) {
+          return { session: null, error: '暂时无法确认对话状态，请稍后重试。' }
+        }
+        return { session: null, error: createErrorMessage(cause) }
       }
       const message = createErrorMessage(cause)
       if (mountedRef.current) setCreateError(message)

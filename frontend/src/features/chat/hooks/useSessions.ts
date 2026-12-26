@@ -12,6 +12,8 @@ export type { Session } from '@/features/chat/model/sessionMapping'
 export { UNGROUPED, sessionTitle } from '@/features/chat/model/sessionMapping'
 
 export interface CreateSessionInput {
+  /** 新建项目时只准备空对话，激活和失败重试由发起导航的一方负责。 */
+  projectSetup?: 'create' | 'retry'
   firstText?: string
   projectId?: string | null
   workdir?: { label: string; path: string } | null

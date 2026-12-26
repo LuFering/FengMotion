@@ -10,6 +10,7 @@ import {
 } from '@/shared/ui/dropdown-menu'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
+import { HintTooltip } from '@/shared/ui/tooltip'
 import '@/styles/menu-select.css'
 
 export interface MenuOption {
@@ -42,6 +43,8 @@ export interface MenuSelectProps {
   field?: boolean
   /** 当前值不在选项里时按钮上显示的文字 */
   placeholder?: string
+  /** 使用共享工具提示时，保留原有下拉按钮的键盘和焦点行为。 */
+  hint?: React.ReactNode
   /** 按钮的悬停提示 */
   title?: string
   ariaLabel: string
@@ -54,31 +57,33 @@ export interface MenuSelectProps {
  * 全站单选下拉（替换原生 <select>）。由特效库原 FxMenuSelect 提出（已删除），样式见 styles/menu-select.css。
  * 用共享 DropdownMenu（radix）：Esc 关闭、方向键选择、焦点归还都由组件负责，弹出样式跟随主题。
  */
-export function MenuSelect({ label, value, options, onChange, allValue, alwaysShowValue, icon, iconOnly, quiet, field, placeholder, title, ariaLabel, align = 'start', disabled, className }: MenuSelectProps) {
+export function MenuSelect({ label, value, options, onChange, allValue, alwaysShowValue, icon, iconOnly, quiet, field, placeholder, hint, title, ariaLabel, align = 'start', disabled, className }: MenuSelectProps) {
   const selected = options.find((o) => o.value === value)
   const active = allValue !== undefined && value !== allValue
   const showValue = alwaysShowValue || allValue === undefined || active
   const cls = ['fm-menubtn', quiet && 'is-quiet', field && 'is-field', className].filter(Boolean).join(' ')
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild disabled={disabled}>
-        <Button variant="ghost"
-          type="button"
-          className={cls}
-          data-on={active ? '' : undefined}
-          title={title}
-          aria-label={`${ariaLabel}：${selected?.label ?? placeholder ?? ''}`}
-        >
-          {icon}
-          {!iconOnly && label && <span className="fm-menubtn-label">{label}</span>}
-          {!iconOnly && showValue && (selected || placeholder) && (
-            <span className="fm-menubtn-value" data-sep={label ? '' : undefined} data-placeholder={selected ? undefined : ''}>
-              {selected?.label ?? placeholder}
-            </span>
-          )}
-          {!iconOnly && <UiIcon icon={SemIcons.collapse} size="xs" className="fm-menubtn-chev" aria-hidden="true" />}
-        </Button>
-      </DropdownMenuTrigger>
+      <HintTooltip enabled={hint != null} label={hint} side="top">
+        <DropdownMenuTrigger asChild disabled={disabled}>
+          <Button variant="ghost"
+            type="button"
+            className={cls}
+            data-on={active ? '' : undefined}
+            title={hint == null ? title : undefined}
+            aria-label={`${ariaLabel}：${selected?.label ?? placeholder ?? ''}`}
+          >
+            {icon}
+            {!iconOnly && label && <span className="fm-menubtn-label">{label}</span>}
+            {!iconOnly && showValue && (selected || placeholder) && (
+              <span className="fm-menubtn-value" data-sep={label ? '' : undefined} data-placeholder={selected ? undefined : ''}>
+                {selected?.label ?? placeholder}
+              </span>
+            )}
+            {!iconOnly && <UiIcon icon={SemIcons.collapse} size="xs" className="fm-menubtn-chev" aria-hidden="true" />}
+          </Button>
+        </DropdownMenuTrigger>
+      </HintTooltip>
       <DropdownMenuContent align={align} className={field ? 'fm-menu fm-menu-field w-auto' : 'fm-menu w-auto min-w-44'}>
         <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
           {options.map((o, i) => (

@@ -146,6 +146,14 @@ export class ProjectListStore {
   }
 }
 
+/** 使用当前列表中空闲的最小序号。实际目录重名仍由后端处理。 */
+export function suggestProjectName(projects: readonly Pick<ProjectSummary, 'name'>[]): string {
+  const names = new Set(projects.map(p => p.name.trim()))
+  let number = 1
+  while (names.has(`新项目 ${number}`)) number++
+  return `新项目 ${number}`
+}
+
 /** 项目元数据来自后端；工作台内容仍需单独接入。 */
 export function useProjects() {
   // 惰性初始化：每个组件实例一个 store，不在渲染期读写 ref。
@@ -168,21 +176,11 @@ export function useProjects() {
     return result
   }, [store])
 
-  /**
-   * 左栏「新建项目」：建一个空项目，建完在行内改名。
-   *
-   * 默认名带毫秒时间戳：原先是固定「未命名项目」，而项目目录由名称推导，
-   * 于是第二次新建必然撞上第一次的目录，报「项目目录已存在」。
-   * 后端现在也会自动避让重名，但名字本身唯一更好 ——
-   * 用户看到的行内名不会出现两个一模一样的「未命名项目」。
-   *
-   * <p>`onCreated` 在项目落库后、返回前立即回调：调用方（App）据此记住 projectId，
-   * 后续建会话失败时重试复用同一个项目，而不是再建一个。</p>
-   */
-  const createBlank = useCallback(async (name?: string, onCreated?: (id: string) => void) => {
+  /** 项目落库后立即通知调用方，便于首次对话失败时复用项目。 */
+  const createBlank = useCallback(async (name?: string, onCreated?: (id: string) => void, idempotencyKey?: string) => {
     const project = await studioHttpApi().projects.create({
-      name: name?.trim() || `未命名项目-${Date.now()}`,
-    })
+      name: name?.trim() || suggestProjectName(store.getState().list),
+    }, { idempotencyKey })
     const result = toProject(project)
     store.rememberCreated(result)
     onCreated?.(result.id)

@@ -2,8 +2,11 @@ import '@/styles/card-details.css'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/features/chat/hooks/useChat'
 import { initDesktopApiBase } from '@/api'
+import { newIdempotencyKey } from '@/api/config'
 import { useSessions } from '@/features/chat/hooks/useSessions'
-import { CreationGate, runCreationFlow, useProjects } from '@/features/project/hooks/useProjects'
+import { NewProjectDialog, type NewProjectState } from '@/features/project/components/NewProjectDialog'
+import { errorMessage } from '@/shared/lib/errorMessage'
+import { CreationGate, runCreationFlow, suggestProjectName, useProjects } from '@/features/project/hooks/useProjects'
 import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
 import { buildAppSearch, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
@@ -96,16 +99,18 @@ function AppContent() {
    * 共用一个 ViewId（production），但页面完全不同。
    */
   const [openProject, setOpenProject] = useState<string | null>(initialQuery.get('project'))
-  /** 新建项目对话卡（演示：只在内存里建，不落盘） */
   const tasks = useAgentTasks()
   const projects = useProjects()
   /**
    * 侧栏 / 列表「新建项目」的同步互斥锁（#12）：双击或两个入口同帧触发时只建一个项目 + 一个会话。
    * 用普通变量而不是 state，因为 `disabled` 要到下一次渲染才生效，挡不住同帧的第二下点击。
-   * 会话建失败时 `creationPendingProject` 记住已建好的项目，重试直接复用，不再多建。
    */
   const creationGate = useRef(new CreationGate()).current
-  const creationPendingProject = useRef<string | null>(null)
+  const [newProject, setNewProject] = useState<NewProjectState | null>(null)
+  const openNewProject = () => {
+    if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+    setNewProject({ name: suggestProjectName(projects.list), projectId: null, busy: false, error: '', requestKey: null })
+  }
   const threads = useSessions()
   /* 调试入口：?session=<id> 直达某条会话（配合 ?view=conversation&project=）。
      会话列表加载完成后才认这个 id，否则会被「默认选第一条」的逻辑覆盖掉。 */
@@ -351,15 +356,18 @@ function AppContent() {
    * 同步锁保证至多一个在途创建；项目建好但会话失败时保留 projectId 供重试；
    * 用户在等待期间切走则只建不导航。
    */
-  const startBlankCreation = async (): Promise<unknown> => {
-    if (!creationGate.tryAcquire()) return undefined
+  const startBlankCreation = async (name: string) => {
+    if (!newProject || !creationGate.tryAcquire()) return
+    // 创建可能已落盘但响应丢失。同一次命名确认重试时复用请求键，改名则另起一次。
+    const requestKey = newProject.name === name && newProject.requestKey ? newProject.requestKey : newIdempotencyKey()
+    setNewProject({ ...newProject, name, requestKey, busy: true, error: '' })
     const origin = { ...locationRef.current }
     try {
-      const { result } = await runCreationFlow({
-        pendingProjectId: creationPendingProject.current,
-        setPendingProjectId: (id) => { creationPendingProject.current = id },
-        createProject: (onCreated) => projects.createBlank(undefined, onCreated),
-        createSession: (projectId) => threads.create({ projectId }),
+      await runCreationFlow({
+        pendingProjectId: newProject.projectId,
+        setPendingProjectId: projectId => setNewProject(prev => prev && { ...prev, projectId }),
+        createProject: (onCreated) => projects.createBlank(name, onCreated, requestKey),
+        createSession: (projectId) => threads.create({ projectId, projectSetup: newProject.projectId ? 'retry' : 'create' }),
         isStale: () => {
           const now = locationRef.current
           return now.view !== origin.view || now.openProject !== origin.openProject
@@ -373,10 +381,9 @@ function AppContent() {
           setView('production')
         },
       })
-      return result
+      setNewProject(null)
     } catch (e) {
-      toast(e instanceof Error ? e.message : '新建项目失败')
-      return null
+      setNewProject(prev => prev && { ...prev, busy: false, error: errorMessage(e, '创建失败，请重试。') })
     } finally {
       creationGate.release()
     }
@@ -527,7 +534,10 @@ function AppContent() {
   const lastLocation = useRef<AppLocation | null>(null)
   const urlFor = (loc: AppLocation) => `${window.location.pathname}${buildAppSearch(loc, window.location.search)}${window.location.hash}`
   useEffect(() => {
-    const next = locationFor({ view, project: openProject, session: sessionInUrl ?? null })
+    // 列表仍在内存里记住焦点项目。带项目的 conversation 地址是旧版工作台深链。
+    const next = view === 'conversation'
+      ? { view, project: null, session: null }
+      : locationFor({ view, project: openProject, session: sessionInUrl ?? null })
     const mode = historyModeFor(lastLocation.current, next)
     lastLocation.current = next
     if (mode === 'none') return
@@ -691,10 +701,7 @@ function AppContent() {
                 openProject={openProject}
                 onOpenProject={openCreation}
                 agentStatus={shellAgentStatus}
-                onNewProject={() => navigation.request(() => {
-                  if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
-                  void startBlankCreation()
-                })}>
+                onNewProject={openNewProject}>
 
         {/* 桌面端软件更新通知：等待用户点击执行或关闭，统一位于界面右下侧。 */}
         {updateStatus && (
@@ -785,7 +792,7 @@ function AppContent() {
                 loading={projects.loading}
                 error={projects.error}
                 onRefresh={() => void projects.refresh()}
-                onCreate={startBlankCreation}
+                onCreate={openNewProject}
                 onOpen={openCreation}
                 onRename={projects.rename}
                 onArchive={async (id) => {
@@ -961,9 +968,13 @@ function AppContent() {
           </Suspense>
         )}
 
-
-        {/* 新建项目不再走弹窗：左栏「新建项目」直接建出来并就地改名
-            （dsh workspace.create 的语义 —— 只接管，不问片型/时长）。 */}
+        {newProject && (
+          <NewProjectDialog
+            state={newProject}
+            onConfirm={name => navigation.request(() => void startBlankCreation(name))}
+            onClose={() => setNewProject(null)}
+          />
+        )}
       </AppShell>
       <GlobalTooltipBridge />
     </TooltipProvider>

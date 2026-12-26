@@ -19,6 +19,12 @@ before(async () => {
 })
 after(async () => { await server?.close() })
 
+test('默认项目名不带时间戳，跳过已有名称并复用空缺序号', () => {
+  const { suggestProjectName } = projectsMod
+  assert.equal(suggestProjectName([]), '新项目 1')
+  assert.equal(suggestProjectName([{ name: '短片' }, { name: ' 新项目 1 ' }, { name: '新项目 3' }]), '新项目 2')
+})
+
 /** 手动控制的延迟响应。 */
 function deferred() {
   let resolve, reject

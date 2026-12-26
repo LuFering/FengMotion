@@ -56,19 +56,21 @@
 - `q` 只匹配项目名与 tagline，不搜内容。
 - `sort`：`updated_desc`（默认）/`updated_asc`/`name_asc`。
 - 返回 `Page<ProjectSummary>`。
+- 所有分页读取成功且项目总数为零时，「我的创作」显示零数据汇总。首次读取失败保留重试入口，刷新失败保留已有列表。
 
 ### 3.2 新建
 
 `POST /projects` + `Idempotency-Key`：
 
 ```json
-{ "name": "新片", "genomeId": "g-oral", "targetDurationMs": 180000, "width": 1080, "height": 1920, "fps": 30, "rootPath": "/Users/me/video-cut/xin-pian" }
+{ "name": "新片", "genomeId": "g-oral", "targetDurationMs": 180000, "width": 1080, "height": 1920, "fps": 30 }
 ```
 
 - `width` / `height`（16–7680）与 `fps`（1–240）均为可选；省略时由工程实际规格或默认 1920×1080@30 回退。
 
 - 成功 `201` + `ProjectDetail`。
-- `rootPath` 缺省时用 `workspaceRoot/slug(name)`；同名目录已存在返回 `409 conflict`。
+- `name` 必填，最长 200 个 UTF-16 码元。侧栏和项目页新建时只提交去除首尾空白的名称。同一弹窗内以相同名称重试复用 `Idempotency-Key`，更名后提交使用新键。服务端在 24 小时内对同键同请求返回已有项目。
+- `rootPath` 缺省时用 `workspaceRoot/slug(name)`，名称须至少含一个字母、数字或下划线（包括中文等 Unicode 文字）。目录重名时依次尝试 `-2` 到 `-1000`。显式指定的绝对路径已被占用，或自动避让次数耗尽时，返回 `409 conflict`。
 - 落盘失败（权限/磁盘）返回 `500 internal_error`，**不得**返回 `planned: true` 冒充成功。
 - 仅当后端明确处于「会话内草稿」模式时，才返回 `planned: true` 并在 UI 标注「仅本次会话有效」。
 

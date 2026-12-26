@@ -288,17 +288,19 @@ test('焦点选片：优先当前打开项目，其次活跃任务、最近制�
 
 /* ── 源码契约与双模式 SSR ─────────────────────────────────────── */
 
-test('契约：CreationGate 同步互斥与失败提示保留，页头与空态共用同一创建入口', () => {
-  assert.match(tsx, /new CreationGate\(\)/)
-  assert.match(tsx, /creationGate\.tryAcquire\(\)/)
-  assert.match(tsx, /creationGate\.release\(\)/)
-  assert.equal((tsx.match(/onCreate\(\)/g) || []).length, 1, '只有 handleCreate 一处发起创建')
+test('侧栏和项目页共用命名入口，确认时由 App 同步互斥', () => {
+  const app = src('app/App.tsx')
+  assert.match(app, /onNewProject=\{openNewProject\}/)
+  assert.match(app, /onCreate=\{openNewProject\}/)
+  assert.match(app, /creationGate\.tryAcquire\(\)/)
+  assert.match(app, /creationGate\.release\(\)/)
+  assert.match(tsx, /onClick=\{onCreate\}/)
   assert.match(tsx, /清空筛选/)
   assert.match(tsx, /setFilter\('all'\)/)
 })
 
 const render = (props = {}) => renderToString(React.createElement(ProjectsHome, {
-  projects: P, loading: false, error: null, onRefresh() {}, onCreate: async () => ({}), onOpen() {}, ...props,
+  projects: P, loading: false, error: null, onRefresh() {}, onCreate() {}, onOpen() {}, ...props,
 }))
 
 function assertButtons(html) {
@@ -345,7 +347,7 @@ test('实时背景与问候共用本地时间，装饰不拦截操作，减弱�
   assert.match(render(), /class="pj-ambient-sticky" aria-hidden="true"/)
   assert.match(css, /\.pj-ambient-sticky\s*\{[^}]*pointer-events: none/)
   assert.match(tsx, /<ChronicleAmbientBackdrop now=\{now\}/)
-  assert.match(tsx, /buildGreetingTitle\(now\)/)
+  assert.match(tsx, /buildGreetingTitle\(now, projects\.length\)/)
   const backdrop = src('features/project/components/ChronicleAmbientBackdrop.tsx')
   assert.match(backdrop, /useReducedMotion\(\)/)
   assert.match(backdrop, /if \(!reduced\) frame = requestAnimationFrame/)
@@ -387,20 +389,27 @@ test('真实封面优先，无图用取景框片名板，零时长不显示，�
   assert.match(html, /class="pj-duration">1:00</)
 })
 
-test('空目录只有一个新建入口', () => {
+test('零项目直接显示完整创作首页，只有一个新建入口，不展示虚假作品或目录筛选', () => {
   const empty = render({ projects: [] })
-  assert.match(empty, /还没有项目/)
-  assert.equal(empty.split('>新建项目<').length, 2)
-  assert.doesNotMatch(empty, /清空筛选|搜索项目|创作时间汇总/)
+  assert.match(empty, /data-mode="chronicle"/)
+  assert.match(empty, /开始你的第一部作品/)
+  assert.match(empty, /aria-label="创作时间汇总"/)
+  assert.match(empty, /创作光场/)
+  assert.match(empty, /画幅与阶段/)
+  assert.equal((empty.match(/新建项目/g) || []).length, 1)
+  assert.doesNotMatch(empty, /还没有项目|没有匹配|清空筛选|搜索项目|手头作品|近期创作脉络|目录管理/)
+  const embedded = render({ projects: [], embedded: true })
+  assert.match(embedded, /新建的项目会显示在这里/)
+  assert.doesNotMatch(embedded, /没有匹配|创作时间汇总/)
 })
 
 test('首次加载与读取错误可区分，刷新失败仍可打开原项目', () => {
   const loading = render({ projects: [], loading: true })
   assert.match(loading, /aria-label="正在读取项目"/)
-  assert.doesNotMatch(loading, /还没有项目|没有匹配/)
+  assert.doesNotMatch(loading, /还没有项目|没有匹配|创作时间汇总/)
   const error = render({ projects: [], error: '读取失败' })
   assert.match(error, /role="alert".*项目列表读取失败.*读取失败.*重试读取/)
-  assert.doesNotMatch(error, /还没有项目|没有匹配/)
+  assert.doesNotMatch(error, /还没有项目|没有匹配|创作时间汇总/)
   const refreshFail = render({ error: '读取失败' })
   assert.match(refreshFail, /刷新项目失败/)
   assert.match(refreshFail, /耳机宣传/)
