@@ -35,13 +35,15 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/projects/{projectId}/chat-sessions?cursor=` | 会话列表（最近更新倒序） |
+| GET | `/projects/{projectId}/chat-sessions?cursor=&limit=` | 会话列表（最近更新倒序，默认 50 条，每页 1–200 条） |
 | POST | `/projects/{projectId}/chat-sessions` | 新建会话 |
 | GET | `/chat-sessions/{sessionId}` | 会话详情 |
 | DELETE | `/chat-sessions/{sessionId}` | 删除会话（消息软删除，可审计） |
 | GET | `/chat-sessions/{sessionId}/messages?cursor=&limit=` | 历史消息（时间正序返回） |
 | POST | `/chat-sessions/{sessionId}/messages` | 发送消息 |
 | GET | `/chat-sessions/{sessionId}/stream` | SSE 回复流 |
+
+侧栏和「我的创作」新建项目时只创建空会话，不发送消息。首次创建会话未获确认时，前端保留项目 ID，不生成本地空草稿。点击「重试进入」先用 `limit=1` 读取该项目的会话，已有结果则复用，查到空列表才补建。列表读取失败可再次重试。当前会话创建接口没有服务端幂等保证，先读后建无法排除多客户端同时写入。
 
 ## 3. 消息
 

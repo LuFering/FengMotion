@@ -63,7 +63,7 @@ function takeRefCards(ids: string[]): PendingRefCard[] {
   }
 }
 
-/** 侧栏顶部「新建创作」动作行（同步互斥锁防双击重发） */
+/** 侧栏顶部「新建创作」与最近创作的加号共用命名入口 */
 function SidebarComposeButton({
   onNewProject,
   compact = false,
@@ -73,15 +73,6 @@ function SidebarComposeButton({
   compact?: boolean
   collapsed?: boolean
 }) {
-  const gate = useRef({ busy: false }).current
-  const [busy, setBusy] = useState(false)
-  const trigger = () => {
-    if (gate.busy) return
-    gate.busy = true
-    setBusy(true)
-    try { onNewProject() } finally { window.setTimeout(() => { gate.busy = false; setBusy(false) }, 800) }
-  }
-
   if (compact) {
     return (
       <Button
@@ -89,9 +80,8 @@ function SidebarComposeButton({
         type="button"
         className="hm-rail-recent-add"
         aria-label="新建创作"
-        aria-busy={busy || undefined}
-        disabled={busy}
-        onClick={trigger}
+        aria-haspopup="dialog"
+        onClick={onNewProject}
       >
         <UiIcon icon={SemIcons.plus} size="xs" />
       </Button>
@@ -105,9 +95,8 @@ function SidebarComposeButton({
         type="button"
         className="hm-rail-compose"
         aria-label="新建创作"
-        aria-busy={busy || undefined}
-        disabled={busy}
-        onClick={trigger}
+        aria-haspopup="dialog"
+        onClick={onNewProject}
       >
         <UiIcon icon={SemIcons.edit} size="md" strokeWidth={1.5} />
         <span className="hm-nav-text">新建创作</span>

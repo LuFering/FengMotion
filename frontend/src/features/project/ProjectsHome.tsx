@@ -39,7 +39,6 @@ import {
   projectHasRender, queryProjects, sortProjects,
   type ProjectsListState, type ProjectFilter, type ProjectSort, type ProjectView,
 } from './model/projectList'
-import { CreationGate } from './hooks/useProjects'
 import { ChronicleAmbientBackdrop } from './components/ChronicleAmbientBackdrop'
 import { WindowScenePicker } from './components/WindowScenePicker'
 import { loadScene, resolveScene, saveScene } from './model/windowScene'
@@ -127,8 +126,7 @@ export function ProjectsHome({
   error: string | null
   currentProjectId?: string | null
   onRefresh: () => void
-  /** 返回创建结果；返回 null 表示失败（原因已由调用方提示）。 */
-  onCreate: () => Promise<unknown>
+  onCreate: () => void
   onOpen: (id: string) => void
   onRename?: (id: string, name: string) => Promise<void>
   onArchive?: (id: string) => Promise<void>
@@ -146,10 +144,6 @@ export function ProjectsHome({
   const [range, setRange] = useState<ChronicleRange>(90)
   const [streamChip, setStreamChip] = useState<StreamChip>('all')
   const [revision, setRevision] = useState(0)
-  const [creating, setCreating] = useState(false)
-  /** 同步锁：`disabled` 要下一次渲染才生效，挡不住同帧内的第二下点击（#12）。 */
-  const [creationGate] = useState(() => new CreationGate())
-  const [failure, setFailure] = useState('')
   const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set())
   const [states, setStates] = useState<Record<string, Snapshot>>({})
   const [focusEditSummary, setFocusEditSummary] = useState<{ key: string; text: string }>({ key: '', text: '' })
@@ -164,9 +158,18 @@ export function ProjectsHome({
   const [now, setNow] = useState(() => new Date())
   const [sceneChoice, setSceneChoice] = useState(loadScene)
   const scene = resolveScene(sceneChoice, now)
-  const clockActive = !embedded && pageMode === 'chronicle' && projects.length > 0
+  const readError = error === null ? null : error.trim() || '暂时读不到项目，请稍后重试。'
+  const initialFailed = Boolean(readError && !projects.length && !loading)
+  // 确认项目为空后丢弃旧的搜索条件，避免首次建项返回时落到无匹配的目录。
+  const emptyLibrary = !loading && !readError && !projects.length
+  if (emptyLibrary && !embedded && pageMode === 'directory') {
+    setPageMode('chronicle')
+    setQ('')
+    setFilter('all')
+  }
+  const isChronicle = !embedded && !initialFailed && pageMode === 'chronicle'
   useEffect(() => {
-    if (!clockActive) return
+    if (!isChronicle) return
     const syncLocalTime = () => setNow(new Date())
     syncLocalTime()
     const timer = window.setInterval(syncLocalTime, 60_000)
@@ -177,7 +180,7 @@ export function ProjectsHome({
       document.removeEventListener('visibilitychange', syncLocalTime)
       window.removeEventListener('focus', syncLocalTime)
     }
-  }, [clockActive])
+  }, [isChronicle])
 
   const ids = JSON.stringify(projects.map((p) => p.id).sort())
 
@@ -276,9 +279,13 @@ export function ProjectsHome({
   }, [viewMode])
 
   useEffect(() => {
+    if (emptyLibrary) {
+      pendingScroll.current = 0
+      lastScroll.current = 0
+    }
     listState.current = { q, filter, sort, scrollTop: lastScroll.current }
     saveListState(listState.current)
-  }, [q, filter, sort])
+  }, [q, filter, sort, emptyLibrary])
 
   useEffect(() => {
     if (pageMode === 'directory' && pendingFocusSearch.current) {
@@ -399,7 +406,6 @@ export function ProjectsHome({
   const missingSnapshots = projects.filter(p => !states[p.id]).length
   const failedSnapshots = projects.filter(p => states[p.id]?.error).length
   const noSnapshots = projects.length > 0 && failedSnapshots === projects.length
-  const readError = error === null ? null : error.trim() || '暂时读不到项目，请稍后重试。'
   const waitingForVersions = pageMode === 'directory' && filter !== 'all' && missingSnapshots > 0
   const visible = queryProjects(projects, { q, filter, sort }, states)
 
@@ -408,21 +414,6 @@ export function ProjectsHome({
     setRevision((v) => v + 1)
     setFailedCovers(new Set())
     onRefresh()
-  }
-
-  const handleCreate = () => {
-    if (!creationGate.tryAcquire()) return
-    setCreating(true)
-    setFailure('')
-    void onCreate()
-      .then((result) => {
-        if (result == null) setFailure('新建项目未能完成，请重试')
-      })
-      .catch((e) => setFailure(errorMessage(e, '创建失败，请重试')))
-      .finally(() => {
-        creationGate.release()
-        setCreating(false)
-      })
   }
 
   const clearFilters = () => {
@@ -549,14 +540,12 @@ export function ProjectsHome({
   }
 
   const createButton = (
-    <Button className="pj-create-btn" onClick={handleCreate} disabled={creating}>
-      <UiIcon icon={creating ? SemIcons.loading : SemIcons.plus} size="sm" className={creating ? 'ico-spin' : undefined} />
-      {creating ? '新建中…' : '新建项目'}
+    <Button className="pj-create-btn" onClick={onCreate} aria-haspopup="dialog">
+      <UiIcon icon={SemIcons.plus} size="sm" />
+      新建项目
     </Button>
   )
 
-  const emptyLibrary = !loading && !readError && projects.length === 0
-  const initialFailed = Boolean(readError && !projects.length && !loading)
   const filters: MenuOption[] = [
     { value: 'all', label: '全部项目', count: projects.length },
     { value: 'draft', label: '暂无版本', count: draftCount },
@@ -572,7 +561,6 @@ export function ProjectsHome({
     />
   )
 
-  const isChronicle = !embedded && pageMode === 'chronicle' && !emptyLibrary && !initialFailed
   const focusSnap = focusProject ? states[focusProject.id] : undefined
   const focusCoverSrc = focusProject
     ? [focusProject.cover, focusSnap?.poster].find((src) => src && !failedCovers.has(coverKey(focusProject, focusSnap, src)))
@@ -604,15 +592,6 @@ export function ProjectsHome({
             retryLabel="重试读取"
           />
         </div>
-      ) : emptyLibrary ? (
-        <div className="pj-state-shell">
-          <EmptyState
-            icon="creations"
-            title="还没有项目"
-            body="在工作台里写下想法，开始第一部作品。"
-            action={{ label: creating ? '新建中…' : '新建项目', onClick: handleCreate, disabled: creating }}
-          />
-        </div>
       ) : isChronicle ? (
         <div className="pj-chronicle">
           {/* 1. 时序开场 */}
@@ -638,21 +617,23 @@ export function ProjectsHome({
                     <UiIcon icon={SemIcons.refresh} size="sm" className={loading ? 'ico-spin' : undefined} />
                   </Button>
                 </HintTooltip>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="pj-dir-toggle"
-                  onClick={() => openDirectory(false)}
-                >
-                  <UiIcon icon={SemIcons.gridView} size="xs" />
-                  <span>目录管理 · {projects.length}</span>
-                </Button>
+                {projects.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="pj-dir-toggle"
+                    onClick={() => openDirectory(false)}
+                  >
+                    <UiIcon icon={SemIcons.gridView} size="xs" />
+                    <span>目录管理 · {projects.length}</span>
+                  </Button>
+                )}
                 {createButton}
               </div>
             </div>
 
             <div className="pj-opening-title">
-              <h1>{buildGreetingTitle(now)}</h1>
+              <h1>{buildGreetingTitle(now, projects.length)}</h1>
             </div>
 
             <p className="pj-poetic">
@@ -671,14 +652,6 @@ export function ProjectsHome({
             />
           )}
           {statusWarning}
-          {failure && (
-            <NoticeBanner
-              tone="error"
-              title="新建项目失败"
-              body={failure}
-              dismiss={{ label: '关闭', onClick: () => setFailure('') }}
-            />
-          )}
 
           {/* 2. 创作光场 × 24h 片场生物钟 一体聚合台 */}
           {!noSnapshots && <StudioChronicleBoard
@@ -818,7 +791,7 @@ export function ProjectsHome({
           )}
 
           {/* 5. 近期脉络（轻盈无框时间流 + 状态快筛微胶囊） */}
-          <section className="pj-stream" aria-label="近期创作脉络">
+          {projects.length > 0 && <section className="pj-stream" aria-label="近期创作脉络">
             <div className="pj-stream-head">
               <div className="pj-chips" role="group" aria-label="脉络状态快筛">
                 <button
@@ -927,7 +900,7 @@ export function ProjectsHome({
               </button>
               <span className="pj-mono-meta">左侧导航栏可随时直达工作台</span>
             </div>
-          </section>
+          </section>}
         </div>
       ) : (
         /* 按需展开的完整目录管理视图（及 embedded 嵌入态） */
@@ -1069,14 +1042,6 @@ export function ProjectsHome({
             />
           )}
           {statusWarning}
-          {failure && (
-            <NoticeBanner
-              tone="error"
-              title="新建项目失败"
-              body={failure}
-              dismiss={{ label: '关闭', onClick: () => setFailure('') }}
-            />
-          )}
 
           {waitingForVersions ? (
             <ul className="pj-rows" data-view={viewMode} role="status" aria-label="正在读取项目">
@@ -1092,6 +1057,8 @@ export function ProjectsHome({
                 </li>
               ))}
             </ul>
+          ) : !projects.length ? (
+            <EmptyState icon="creations" title="新建的项目会显示在这里" />
           ) : !visible.length ? (
             <div className="pj-state-shell">
               <EmptyState

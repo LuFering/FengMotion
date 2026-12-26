@@ -80,7 +80,7 @@ export function StudioChronicleBoard({
   const totalCount = Math.max(1, projectTotal)
   const donePct = (summary.renderedProjectCount / totalCount) * 100
   const editPct = (summary.editingProjectCount / totalCount) * 100
-  const draftPct = Math.max(0, 100 - donePct - editPct)
+  const draftPct = (summary.draftProjectCount / totalCount) * 100
 
   const { circadian, aspects } = summary
 
