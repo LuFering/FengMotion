@@ -23,6 +23,16 @@
 
 ## 样片
 
+三支用 FengMotion 代码制作的真实成片，各节选 3 秒。左侧是 16:9 的水母与站台动画，右侧是 9:16 的 NOON 饮料短片。
+
+<p align="center">
+  <img src="docs/assets/showcase/films.gif" width="100%" alt="三支成片各截取 3 秒。左上是深海中发光的水母，左下是站台上飞走的车票，右侧是橙味饮料 NOON 的竖屏短片。" />
+  <br />
+  <sub><a href="docs/assets/showcase/echo.webp">深海回声</a>　/　<a href="docs/assets/showcase/ticket.webp">站台动画</a>　/　<a href="docs/assets/showcase/noon.webp">NOON</a> · 点击查看单帧</sub>
+</p>
+
+### 从工作稿到成片
+
 <p align="center">
   <img src="docs/assets/showcase/abyss.gif" width="49%" alt="深海信号。橙色潜航器穿过水母群，一头鲸从深海中游来。" />
   <img src="docs/assets/showcase/eclipse.gif" width="49%" alt="日冕观测。月球掠过太阳，日冕在全食时显现。" />
@@ -30,7 +40,7 @@
   <sub>深海信号 · Abyss　 /　 日冕观测 · Eclipse</sub>
 </p>
 
-两支 9 秒短片均由 FengMotion 测试工程渲染，原片为 720p、30 fps。《深海信号》的初稿经人工调整后出片，《日冕观测》直接用了 AI 写出的工程。[查看素材来源与导出记录](docs/assets/showcase/README.md)
+两支 9 秒短片来自 FengMotion 的 Remotion 测试工程。《深海信号》的初稿经人工调整后出片，《日冕观测》直接用了 AI 写出的工程。[查看素材来源与导出记录](docs/assets/showcase/README.md)
 
 ## 快速开始
 
