@@ -121,13 +121,14 @@ export function HarnessModelPicker({
       .filter((group) => !q || group.harnessHit || group.models.length > 0)
   }, [displayHarnesses, probe, q])
 
-  const hasWarning = resolved.availability.state !== 'available' && resolved.availability.state !== 'checking'
-  const dotStatus: StatusKey = resolved.modelInvalid
+  const hasWarning = resolved.effortInvalid
+    || (resolved.availability.state !== 'available' && resolved.availability.state !== 'checking')
+  const dotStatus: StatusKey = resolved.modelInvalid || resolved.effortInvalid
     ? 'waiting'
     : STATE_DOT[resolved.availability.state]
   const fullSummary = formatSelectionSummary(resolved)
   const compactSummary = formatSelectionSummary(resolved, { compact: true })
-  const tooltipText = resolved.modelInvalidReason
+  const tooltipText = resolved.effortInvalid ? fullSummary : resolved.modelInvalidReason
     ?? (hasWarning ? (resolved.availability.note || fullSummary) : fullSummary)
 
   const efforts = resolved.availableEfforts
@@ -257,7 +258,8 @@ export function HarnessModelPicker({
             const current = isSameHarnessId(targetId, resolved.harnessId)
             const expandedGroup = !!q || visibleId === targetId
             const busy = avail.state === 'checking' || catalog.state === 'loading'
-            const status = busy ? '检测中…' : catalog.state !== 'ready' ? '目录过期' : models.length + ' 个模型'
+            const status = busy ? '检测中…' : catalog.state !== 'ready' ? '目录过期'
+              : models.length + ' 个模型' + (expandedGroup && models.length > 5 ? ' · 可滚动' : '')
             const focusModel = current ? models.find(m => m.id === resolved.modelId) ?? models[0] : models[0]
             return (
               <section key={targetId} className="fm-hp-group">

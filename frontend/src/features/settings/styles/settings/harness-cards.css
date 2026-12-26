@@ -223,3 +223,7 @@ button.set-default-engine:hover {
 @media (max-width: 425px) {
   .set-engine-group .set-agent-checked { display: none; }
 }
+
+@media (max-width: 600px) {
+  .set-hcard small, .set-agent-tag, .set-hcard-detail, .set-hcard-stale { font-size: 12px; }
+}

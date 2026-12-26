@@ -33,6 +33,7 @@ async function openPicker(page, view, size) {
     await page.locator('.set-hcard .set-agent-pick:not(:disabled)').nth(3).waitFor()
   } else {
     if (size === 'narrow') await page.getByRole('button', { name: '显示控制台' }).click()
+    await page.locator('.fm-hp-trigger--square').waitFor({ timeout: 30000 })
     await page.locator('.fm-hp-trigger--square').click()
   }
 }
@@ -60,7 +61,11 @@ export async function harnessGallery({ fixture, capture, layout }) {
               return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && box.top >= 0 && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
             }), name + ' 模型与强度需同屏且可点击')
           }
+          if (view === 'settings' && size === 'narrow') {
+            await layout(page, '.set-nav')
+          }
           if (view === 'workbench') {
+            await panel.getByText('8 个模型 · 可滚动').waitFor()
             assert.equal(await panel.locator('.fm-hp-model-copy small').count(), 0)
             const search = panel.getByRole('textbox')
             await search.fill('long-namespace')
@@ -82,7 +87,7 @@ export async function harnessGallery({ fixture, capture, layout }) {
   // 保存的档位已失效，含模型不再声明任何强度的场景。
   for (const view of ['home', 'settings', 'workbench']) {
     const saved = { ...selection, reasoningEffort: 'retired' }
-    const { page } = await fixture({
+    const { page, posts } = await fixture({
       view: view === 'workbench' ? 'production' : 'home', theme: 'dark', width: 390, height: 720,
       selection: saved, defaults: saved,
       override: ctx => override({ ...ctx, reply: data => {
@@ -91,17 +96,40 @@ export async function harnessGallery({ fixture, capture, layout }) {
       } }),
     })
     try {
+      const draft = '恢复默认思考强度后保留我的草稿'
+      if (view === 'home') {
+        const composer = page.locator('.hf-composer textarea')
+        await composer.fill(draft)
+        await page.locator('.hf-harness[data-off]').waitFor()
+        assert(await page.locator('button.hf-send').isDisabled())
+        await composer.press('Enter')
+        assert.equal(await composer.inputValue(), draft)
+      }
       await openPicker(page, view, 'narrow')
       const restore = page.getByRole('button', { name: '恢复默认强度' })
       await restore.waitFor()
       await page.clock.fastForward(800)
       assert.equal(await page.locator('.fm-efforts [aria-checked=true]').count(), 0)
       await layout(page, '.fm-effort-warning, .fm-efforts')
+      if (view === 'home') {
+        const trigger = page.locator('.hf-harness[data-off]')
+        assert.match(await trigger.innerText(), /强度失效/)
+        await layout(page, '.hf-harness-summary > span:last-child')
+      }
+      if (view === 'workbench') {
+        const trigger = page.locator('.fm-hp-trigger--square[data-off]')
+        assert.match(await trigger.getAttribute('aria-label'), /强度失效/)
+      }
       await capture(page, 'retired-' + view)
       await restore.click()
       await restore.waitFor({ state: 'hidden' })
       const current = await page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
       assert.deepEqual(current, { harness: saved.harness, model: saved.model })
+      if (view === 'home') {
+        assert.equal(await page.locator('.hf-composer textarea').inputValue(), draft)
+        assert(await page.locator('button.hf-send').isEnabled())
+        assert.deepEqual(posts.filter(path => !path.endsWith('/options')), [])
+      }
       console.log('PASS retired', view)
     } finally { await page.close() }
   }

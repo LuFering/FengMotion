@@ -1159,6 +1159,15 @@ html[data-theme='tactile'] .set-mailx .set-about-hero {
   .set-mailx .set-nav { scroll-padding-inline: 12px; }
 }
 
+/* 小屏以完整分区名为主，保留超窄设备的横向滚动和键盘定位。 */
+@media (max-width: 460px) {
+  .set-mailx .set-nav-item > .ui-icon,
+  .set-mailx .set-nav-item > svg { display: none; }
+  .set-mailx .set-nav-item { padding-inline: 4px; }
+  .set-mailx .set-nav-item .set-nav-txt b { font-size: 12px; }
+  .set-mailx .set-nav-group-items { gap: 2px; }
+}
+
 /* ── 通用分区：本地服务连接、地址编辑与本机能力体检 ─────────────── */
 .set-mailx .set-svc-status {
   display: inline-flex;

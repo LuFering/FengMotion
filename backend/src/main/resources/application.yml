@@ -149,7 +149,7 @@ fengmotion:
     probe-timeout-ms: 5000
     # SDK 冷启动还需加载模型插件，仅放宽目录读取时限。
     dsh-catalog-timeout-ms: ${FENGMOTION_DSH_CATALOG_TIMEOUT_MS:30000}
-    # OpenCode 冷启动会依次调用 --version 和 models。两次命令共享时限。
+    # OpenCode 冷启动会依次调用 --version 和 models。两次命令共享时限，ACP 参数查询另用同一配置。
     opencode-catalog-timeout-ms: ${FENGMOTION_OPENCODE_CATALOG_TIMEOUT_MS:15000}
     probe-cache-ms: 60000
     # 前台等待上限。超过不是失败，而是把这一轮转后台继续跑（进程不杀、完成仍落库）。

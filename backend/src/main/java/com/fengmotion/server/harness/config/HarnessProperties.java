@@ -174,6 +174,11 @@ public class HarnessProperties {
         return opencodeCatalogTimeoutMs == null ? probeTimeoutMs : Math.clamp(opencodeCatalogTimeoutMs, 500, 600_000);
     }
 
+    /** 参数查询需单独冷启动 ACP 会话，保留原有十秒下限和显式提高的通用探测时限。 */
+    public long opencodeOptionsBudgetMs() {
+        return Math.max(10_000, Math.max(probeTimeoutMs, opencodeProbeBudgetMs()));
+    }
+
     /** 探测结果缓存时长（毫秒）；默认 10 分钟，显式点击刷新可立即清空重探。 */
     private long probeCacheMs = 600_000;
 

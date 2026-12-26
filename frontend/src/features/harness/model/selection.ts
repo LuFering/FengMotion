@@ -68,6 +68,8 @@ export interface ResolvedEngineSelection {
   availableEfforts: string[]
   /** 后端是否明确返回了该模型的强度支持集合 */
   effortKnown: boolean
+  /** 已从当前可用目录确认旧强度不再受支持，区别于等待查询。 */
+  effortInvalid: boolean
   /** ACP 懒加载选项状态 */
   optionState: ModelOptionState
   /** ACP 懒加载失败文案 */
@@ -183,6 +185,8 @@ export function resolveEngineSelection(
     requestModel,
     availableEfforts,
     effortKnown,
+    effortInvalid: Boolean(availability.state === 'available' && catalog.state === 'ready'
+      && matchedModel && effortKnown && requestedEffort && !effectiveEffort),
     optionState,
     optionError,
     effectiveEffort,
@@ -234,7 +238,8 @@ export function formatSelectionSummary(
   }
   const modelPart = resolved.modelLabel || (resolved.catalog.state === 'loading' ? '读取模型…' : '默认模型')
   const effortLabel = formatEffortLabel(resolved.requestedEffort)
-  const effortPart = effortLabel && !resolved.effectiveEffort ? effortLabel + "（待确认）" : effortLabel
+  const effortPart = resolved.effortInvalid ? '强度失效'
+    : effortLabel && !resolved.effectiveEffort ? effortLabel + '（待确认）' : effortLabel
   if (options.compact) {
     return effortPart ? `${modelPart} · ${effortPart}` : modelPart
   }

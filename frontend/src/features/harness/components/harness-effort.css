@@ -61,3 +61,7 @@
   flex-direction: column;
   align-items: stretch;
 }
+
+@media (max-width: 600px) {
+  .fm-efforts button[role='radio'], .fm-effort-warning { font-size: 12px; }
+}

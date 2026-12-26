@@ -8,7 +8,8 @@
 - `GET /harnesses?refresh=true&harnessId=opencode` 强制重测指定引擎，仍返回全表。省略 ID 刷新全部。未知 ID 返回 404 `not_found`。
 - `GET /harnesses/{id}/models` 返回 `items`，条目含 `id`、`label`、`isDefault` 和可选 `reasoningEfforts`。用户选中 ACP 模型后，调用 `POST /harnesses/{id}/options`，请求体为 `{"model":"provider/model"}`，同形返回。只读取 ID 匹配项的强度列表。省略表示尚未确认，空数组表示没有可选档位。
 - 参数预检使用临时工作目录，不发送提示词。非 ACP 或参数错误返回 400 `validation_error`，协议读取失败返回 502 `capability_unavailable`。运行时仍需在实际会话校验。
-- 参数读取中或失败时，界面不将上次保留的强度作为可用选项。显式强度必须得到当前模型的确认。
+- OpenCode 参数预检的 ACP 会话单独计时，默认 15 秒，取通用探测时限、OpenCode 目录时限和 10 秒三者中的最大值。与目录探测各用一次完整时限。
+- 参数读取中或失败时，界面不将上次保留的强度作为可用选项。显式强度必须得到当前模型的确认。仅在引擎可用、目录就绪、当前模型已返回强度列表且不含所选值时，才显示「强度失效」。此时首页保留草稿，禁用发送和回车提交，允许重新选择或恢复默认强度。等待确认时仍可排队发送。
 - 当前选择保存在 `fengmotion:engine-selection`，字段为 `harness`、可选 `model` 和 `reasoningEffort`。首页和工作台共用当前选择。`fengmotion:settings` 保存设置页默认值和导出预设，当前选择缺失时才回退到默认值。修改设置页的引擎、模型或强度会同步整组当前选择。Bot 可跟随全局，手动改选时固定到该 Bot。
 - 刷新后立即发送会等待目标目录与显式强度确认。撤回发送保留草稿，不中断其他视图的请求。422、502、503 均按探测失败处理，有旧目录时只供查阅。清单端点 404 才视为未实现。
 - DSH 补丁不存在时 `reasonCode=patch_missing`，默认路由缺失或默认模型不在目录中时为 `misconfigured`，SDK 未返回目录时为 `catalog_unavailable`。均禁止提交。

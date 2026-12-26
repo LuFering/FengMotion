@@ -138,7 +138,7 @@ public class NativeHarnesses {
     public List<ModelEntry> options(String id, String model) throws IOException {
         if (!HarnessEngine.selected(id).acp()) throw new IllegalArgumentException("该引擎不使用 ACP");
         validate(new Selection(id, model, null));
-        return acp.options(id, model, Duration.ofMillis(Math.max(10_000, properties.getProbeTimeoutMs())));
+        return acp.options(id, model, Duration.ofMillis(properties.opencodeOptionsBudgetMs()));
     }
     public Probe probe(String id) {
         if (!supports(id)) throw new IllegalArgumentException("未知引擎");

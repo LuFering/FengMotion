@@ -37,7 +37,10 @@ test('结构：首页 notReady 不再把检测中算作未接入；发送键检�
   assert.match(home, /queuedSendOutcome\(harnessState\.state\)/)
   const composer = src('features/home/components/HomeComposer.tsx')
   assert.match(composer, /正在检查引擎…检查完成后自动发送/)
-  assert.match(composer, /disabled=\{starting \|\| queuedSend \|\| notReady/)
+  assert.match(composer, /const selectionWarning = notReady \|\| modelInvalid \|\| invalidEffort/)
+  assert.match(composer, /const sendDisabled = starting \|\| queuedSend \|\| selectionWarning/)
+  assert.match(composer, /disabled=\{sendDisabled\}/)
+  assert.match(composer, /if \(!sendDisabled\) void send\(\)/)
 })
 
 test('创作请求等待模型目录，并拦截不在目录里的型号', () => {

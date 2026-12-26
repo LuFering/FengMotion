@@ -79,6 +79,15 @@ class AcpHarnessesTest {
         assertTrue(probe.models().isEmpty());
     }
 
+    @Test void optionsBudgetCoversAColdAcpSessionWithoutShorteningExistingTimeouts() {
+        properties.setProbeTimeoutMs(5_000);
+        assertEquals(10_000, properties.opencodeOptionsBudgetMs());
+        properties.setOpencodeCatalogTimeoutMs(15_000L);
+        assertEquals(15_000, properties.opencodeOptionsBudgetMs());
+        properties.setProbeTimeoutMs(18_000);
+        assertEquals(18_000, properties.opencodeOptionsBudgetMs());
+    }
+
     @Test void openCodeCatalogBudgetIsIndependentAndBounded() throws Exception {
         properties.setProbeTimeoutMs(500);
         assertEquals(500, properties.opencodeProbeBudgetMs());

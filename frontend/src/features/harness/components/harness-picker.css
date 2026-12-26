@@ -332,3 +332,7 @@ html[data-theme='tactile'] .fm-hp-trigger:not(.fm-hp-trigger--square) {
 .fm-hp-effort-label { color: var(--fg); flex: none; font-size: 12px; font-weight: 550; }
 .fm-hp-effort-model { overflow-wrap: anywhere; text-align: right; }
 .fm-hp-effort-err { color: var(--warn); overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .fm-hp-count, .fm-hp-effort, .fm-hp-group-msg { font-size: 12px; }
+}
