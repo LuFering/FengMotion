@@ -267,7 +267,6 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
           </DropdownMenu>
           {/* 技能选择：没有已启用的技能时不出现（见 SkillPicker） */}
           <SkillPicker choiceKey={HOME_KEY} projectId={projectId} disabled={starting} />
-          <span className="hf-spacer" />
           <div className="hf-send-group">
             <span className="hf-count" data-show={draft.length >= 1 ? '' : undefined}>{Array.from(draft).length} 字</span>
             <HomeEnginePicker

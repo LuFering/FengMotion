@@ -97,7 +97,7 @@
 .hf-toolbar .hf-ibtn[aria-expanded] { width: 32px; padding: 0; color: var(--hf-tx); }
 .hf-toolbar .hf-ibtn svg { width: 18px; height: 18px; transition: transform .2s var(--fm-ease); }
 .hf-ibtn[aria-expanded=true] svg { transform: rotate(45deg); }
-.hf-toolbar .hf-workdir-chip { max-width: 146px; }
+.hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { max-width: min(146px, 23cqi); }
 .hf-workdir-chip > span, .hf-toolbar .fm-skill-picker .fm-menubtn-value {
   min-width: 0;
   overflow: hidden;
@@ -122,10 +122,19 @@
 }
 .hf-toolbar :is(.hf-ibtn, .hf-workdir-chip, .fm-skill-picker):active { transform: scale(.96); }
 .hf-toolbar .fm-skill-picker-wrap { margin-left: 0; flex: 0 1 auto; }
-.hf-toolbar:has(.fm-skill-error) { flex-wrap: wrap; }
-.hf-toolbar:has(.fm-skill-error) .hf-spacer { display: none; }
-.hf-spacer { flex: 1; }
-.hf-send-group { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
+/* 右组取得剩余宽度，内部按实际空间决定保留哪些辅助信息。 */
+.hf-send-group {
+  container: home-send / inline-size;
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hf-toolbar:has(.fm-skill-error) { flex-wrap: wrap; row-gap: 9px; }
+.hf-toolbar:has(.fm-skill-error) .fm-skill-picker-wrap { max-width: 100%; }
+.hf-toolbar:has(.fm-skill-error) .hf-send-group { flex-basis: 184px; }
 .hf-count {
   margin-right: 2px; color: var(--hf-tx3); font: 11px var(--hf-sans);
   font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -157,26 +166,30 @@
 .hf-project-info span { overflow-wrap: anywhere; }
 .hf-project-info small { font-size: 11px; color: var(--dim); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 
-@container home-composer (max-width: 560px) {
+@container home-send (max-width: 315px) {
   .hf-count { display: none; }
-  .hf-toolbar .hf-workdir-chip { max-width: max(114px, 24cqi); }
 }
-@container home-composer (max-width: 495px) {
-  .hf-toolbar:has(.fm-skill-picker-wrap) { flex-wrap: wrap; row-gap: 9px; }
-  .hf-toolbar:has(.fm-skill-picker-wrap) .hf-send-group { flex-basis: 100%; justify-content: flex-end; }
-  .hf-toolbar .fm-skill-picker-wrap { max-width: calc(100% - 44px - max(114px, 24cqi)); }
-  .hf-toolbar .hf-spacer { display: none; }
+
+/* 双栏桌面先收紧按钮，再省略装饰图标。只有窄到容不下两组控件时才分行。 */
+@container home-composer (max-width: 510px) {
+  .hf-toolbar { padding-inline: 9px; gap: 4px; }
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker.fm-menubtn) { gap: 4px; padding-inline: 5px; }
 }
-@container home-composer (max-width: 385px) {
+@container home-composer (360px <= width <= 444px) {
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { max-width: 21cqi; }
+  .hf-toolbar :is(.hf-workdir-chip .hf-chev, .fm-menubtn-chev) { display: none; }
+}
+@container home-composer (360px <= width <= 400px) {
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { max-width: 18cqi; }
+  .hf-toolbar :is(.hf-workdir-chip > svg, .fm-skill-picker .fm-skill-ic) { display: none; }
+}
+@container home-composer (width < 360px) {
   .hf-toolbar { flex-wrap: wrap; row-gap: 9px; }
-  .hf-send-group { flex-basis: 100%; justify-content: flex-end; }
+  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { flex: 1 1 80px; min-width: 0; max-width: none; }
+  .hf-toolbar .fm-skill-picker { width: 100%; }
+  .hf-send-group { flex-basis: 100%; }
 }
-@container home-composer (max-width: 320px) {
-  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker.fm-menubtn) { gap: 4px; padding-inline: 6px; }
-  .hf-toolbar { padding-inline: 9px; gap: 5px; row-gap: 9px; }
-  .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker-wrap) { max-width: calc(50% - 21px); }
-}
-@container home-composer (max-width: 275px) {
+@container home-composer (width < 280px) {
   .hf-toolbar :is(.hf-workdir-chip, .fm-skill-picker.fm-menubtn) { padding-inline: 4px; }
   .hf-toolbar :is(.hf-workdir-chip .hf-chev, .fm-menubtn-chev) { display: none; }
 }

@@ -19,6 +19,31 @@ const other = { ...project, id: 'trip', name: '旅行素材与剪辑项目', roo
 const session = { id: 'first', projectId: project.id, title: project.name, createdAt: now, updatedAt: now, messageCount: 0 }
 const errors = []
 
+// 只检查水平溢出无法发现模型与发送按钮被整体推到下一行。
+async function checkToolbar(page, width) {
+  const layout = await page.locator('.hf-toolbar').evaluate(bar => {
+    const rect = selector => bar.querySelector(selector).getBoundingClientRect()
+    const buttons = ['.hf-ibtn', '.hf-workdir-chip', '.fm-skill-picker', '.hf-harness', '.hf-send'].map(rect)
+    const model = bar.querySelector('.hf-harness-model')
+    return {
+      centers: buttons.map(b => b.y + b.height / 2),
+      overflow: bar.scrollWidth > bar.clientWidth + 1,
+      modelFits: model.clientWidth > 0 && model.scrollWidth <= model.clientWidth + 1,
+      leftInset: buttons[3].left - buttons[0].left,
+      rightInset: buttons[4].right - buttons[2].right,
+    }
+  })
+  const { centers, overflow, modelFits, leftInset, rightInset } = layout
+  const aligned = row => Math.max(...row) - Math.min(...row) <= 1
+  assert.ok(!overflow && modelFits, `${width}px 下型号应可见，工具栏不应溢出`)
+  if (width >= 500) {
+    assert.ok(aligned(centers), `${width}px 桌面五个按钮应保持同一行`)
+  } else {
+    assert.ok(aligned(centers.slice(0, 3)) && aligned(centers.slice(3)) && centers[3] > centers[0])
+    assert.ok(Math.abs(leftInset) <= 1 && Math.abs(rightInset) <= 1, '窄窗两行的左右边缘应对齐')
+  }
+}
+
 async function scenario(theme, width, { reduce = false, fail = false, attachmentsOnly = false, leave = false, interrupt = false, replyTime } = {}) {
   const page = await browser.newPage({ viewport: { width, height: width < 500 ? 620 : 860 },
     reducedMotion: reduce ? 'reduce' : 'no-preference', serviceWorkers: 'block' })
@@ -100,6 +125,8 @@ async function scenario(theme, width, { reduce = false, fail = false, attachment
     const skill = page.locator('.hf-toolbar .fm-skill-picker')
     assert.ok(await send.isDisabled())
     await skill.waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    await checkToolbar(page, width)
     for (const label of [picker.locator('span'), skill.locator('.fm-menubtn-value')]) {
       assert.ok(await label.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
         `${width}px 下的「${await label.textContent()}」应完整显示`)
@@ -145,7 +172,7 @@ async function scenario(theme, width, { reduce = false, fail = false, attachment
     await page.locator('.hf-toolbar .fm-skill-picker[data-on]').waitFor()
     await page.getByRole('menuitemradio', { name: '旅行剪辑' }).waitFor({ state: 'detached' })
     await shot('selected')
-    assert.ok(await page.locator('.hf-toolbar').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    await checkToolbar(page, width)
     await picker.click()
     await page.getByRole('menuitemradio', { name: '发送时新建项目' }).click()
     await page.locator('.hf-workdir-chip:not([data-on])').waitFor()
