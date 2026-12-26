@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>从一句话，到一条片子。</strong><br />
-  本地 AI 视频工作台，出片后还能接着改。
+  本地 AI 视频工作台，出片后还能改。
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="#样片">看样片</a> · <a href="#快速开始">快速开始</a> · <a href="#界面画廊">界面画廊</a> · <a href="#本地开发">本地开发</a>
+  <a href="#样片">样片</a> · <a href="#快速开始">快速开始</a> · <a href="#界面画廊">画廊</a> · <a href="#本地开发">本地开发</a>
 </p>
 
 <p align="center">
@@ -112,7 +112,7 @@ v0.1.3 通过 DSH 调用模型。先确认应用能找到 `dsh`，再按[后端�
 ## 本地开发
 
 <details>
-<summary><strong>启动前后端</strong> · Node.js 22.18+ / JDK 21 / Maven</summary>
+<summary><strong>启动前后端</strong> · Node.js 22.18+ 与 JDK 21</summary>
 
 以下 Bash 命令启动 Spring Boot 后端和 Vite 前端。准备好 Git、Node.js 22.18+、npm、JDK 21、Maven、FFmpeg 和 ffprobe。构建 Electron 安装包另见[桌面开发指南](desktop/README.md)。
 
@@ -175,7 +175,7 @@ npm --prefix desktop run build:shell
 **可以完全离线创作吗？**<br />
 编辑和渲染在本机进行。使用远程模型时，需求和相关上下文会发送给配置的服务，请提前确认素材可以分享。
 
-**为什么预览已经变了，下载的视频还是旧版？**<br />
+**为什么下载的视频还是旧版？**<br />
 「实时」显示当前工作稿，「成片」播放已渲染的视频。如果还有未出片的改动，请先点「出片」，等新版本生成后再下载。
 
 ## 路线图与反馈
