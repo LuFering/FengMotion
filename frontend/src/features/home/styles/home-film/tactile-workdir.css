@@ -46,20 +46,16 @@ html[data-theme="tactile"] .hf-harness {
   color: var(--hf-tx);
   box-shadow: 0 2px 0 var(--hf-line2);
 }
-html[data-theme="tactile"] .hf-harness[data-off] { --fm-signal: var(--acc-fg, var(--acc)); }
-html[data-theme="tactile"] .hf-harness[data-off]:is(:hover, [aria-expanded="true"]) { background: var(--soft); }
+html[data-theme="tactile"] .hf-harnesswrap { --picker-tint: var(--hf-acc-tint); --picker-ink: var(--acc-fg, var(--acc)); }
+html[data-theme="tactile"] .hf-harness[aria-expanded="true"] { background: var(--picker-tint); }
 html[data-theme="tactile"] .hf-harness:active { transform: translateY(2px); box-shadow: none; }
-html[data-theme="tactile"] .hf-harness-seg:not([data-off], [data-checking]) i { background: var(--acc-fg, var(--acc)); box-shadow: none; }
 html[data-theme="tactile"] .hf-harness-pop {
   border: 2px solid var(--hf-line2);
   background: var(--hf-panel-solid);
   backdrop-filter: none;
   box-shadow: 5px 5px 0 rgba(34, 35, 31, .85);
 }
-html[data-theme="tactile"] .hf-hp-drawer { border: 1.5px solid var(--hf-line2); background: var(--hf-raised); }
 html[data-theme="tactile"] .hf-hp-seg { border: 1.5px solid var(--hf-line2); }
-html[data-theme="tactile"] .hf-hp-seg button.on { box-shadow: 2px 2px 0 rgba(34, 35, 31, .5); }
-html[data-theme="tactile"] .hf-hp-logo { opacity: .95; }
 html[data-theme="tactile"] .hf-send:not(:disabled) { border: 1.5px solid var(--hf-line2); box-shadow: 0 2px 0 #000; }
 html[data-theme="tactile"] .hf-send:disabled:not([data-busy]) {
   border: 1.5px solid rgba(34, 35, 31, .28);

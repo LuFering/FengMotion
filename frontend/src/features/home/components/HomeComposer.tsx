@@ -1,25 +1,13 @@
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { NOTICE_ICONS } from '@/shared/lib/status'
 import { Button } from '@/shared/ui/button'
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
 import type * as React from 'react'
 import { fmtSize, shortenDir } from '@/features/home/model/homeFormat'
-import {
-  describeHarnessReason,
-  formatEffortLabel,
-  isSameHarnessId,
-  normalizeHarnessId,
-  type Harness,
-} from '@/features/harness/model/harnesses'
-import {
-  AVAILABILITY_LABEL,
-  matchHarness,
-  type HarnessAvailability,
-  type HarnessProbe,
-  type modelsOf,
-} from '@/features/harness/hooks/useHarnesses'
-import { formatSelectionSummary, type ResolvedEngineSelection } from '@/features/harness/model/selection'
+import { AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
+import type { useResolvedEngineSelection } from '@/features/harness/model/selection'
+import { HomeEnginePicker } from './HomeEnginePicker'
 import type { Attachment, Workdir } from '@/features/home/Home'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
 import { UploadPurposeSelect } from '@/features/chat/components/UploadPurposeSelect'
@@ -36,95 +24,32 @@ const HOME_STARTERS = [
   { label: '科普动画', prompt: '做一条 30 秒科普视频，讲清什么是 Token' },
 ] as const
 
-/** 只滚动模型目录，不能让滚轮或键盘把整张输入卡推离视口。 */
-function revealHarnessItem(element: HTMLElement) {
-  const scroll = element.closest<HTMLElement>('.hf-hp-scroll')
-  const header = element.closest('.hf-hp-pane')?.querySelector<HTMLElement>('.hf-hp-head')
-  if (!scroll || !header) return
-  const item = element.closest<HTMLElement>('.hf-hp-modelwrap') ?? element
-  const top = item.offsetTop - header.offsetHeight - 4
-  const bottom = item.offsetTop + item.offsetHeight + 4 - scroll.clientHeight
-  if (scroll.scrollTop > top) scroll.scrollTop = top
-  else if (scroll.scrollTop < bottom) scroll.scrollTop = Math.min(top, bottom)
-}
-
-/** 方向键只浏览引擎和模型，按 Enter 确认。分段单选组沿用原生单选键盘行为。 */
-function navigateHarness(event: React.KeyboardEvent<HTMLDivElement>) {
-  if (event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) return
-  const target = event.target as HTMLElement
-  const pane = target.closest('.hf-hp-pane[data-active]')
-  if (!pane) return
-  const group = target.closest('[role="radiogroup"]')
-  if (!group && event.key === 'ArrowLeft' && pane.querySelector('.hf-hp-back')) {
-    event.preventDefault()
-    pane.querySelector<HTMLButtonElement>('.hf-hp-back')?.click()
-    return
-  }
-  if (!group && event.key === 'ArrowRight' && target.matches('[role="option"]') && !pane.querySelector('.hf-hp-back')) {
-    event.preventDefault()
-    target.click()
-    return
-  }
-  const items = Array.from((group ?? pane).querySelectorAll<HTMLButtonElement>(group ? '[role="radio"]' : '[role="option"]'))
-  if (!items.length) return
-  const current = items.indexOf(target as HTMLButtonElement)
-  let next: number
-  if (event.key === 'Home') next = 0
-  else if (event.key === 'End') next = items.length - 1
-  else if (event.key === 'ArrowDown' || (group && event.key === 'ArrowRight')) next = (current + 1) % items.length
-  else if (event.key === 'ArrowUp' || (group && event.key === 'ArrowLeft')) next = current <= 0 ? items.length - 1 : current - 1
-  else return
-  event.preventDefault()
-  items[next].focus({ preventScroll: true })
-  revealHarnessItem(items[next])
-  if (group) items[next].click()
-}
-
-export interface HomeComposerProps {
+export interface HomeComposerProps extends ReturnType<typeof useResolvedEngineSelection> {
   projectId?: string | null
   addFiles: (files: File[], forced?: Attachment['kind']) => void
   attachments: Attachment[]
   currentWorkdir: Workdir | null
   dirInputRef: React.RefObject<HTMLInputElement | null>
-  displayHarnesses: Harness[]
   draft: string
   dragging: boolean
-  effectiveModel: string
   fileRef: React.RefObject<HTMLInputElement | null>
-  harness: Harness
-  harnessId: string
-  harnessPane: string | null
-  harnessState: { state: HarnessAvailability; note: string | null }
-  harnessStateOf: (id: string) => { state: HarnessAvailability; note: string | null }
   imageRef: React.RefObject<HTMLInputElement | null>
   menu: 'workdir' | 'add' | 'harness' | null
-  modelsOfHarness: (id: string) => ReturnType<typeof modelsOf>
   notReady: boolean
-  /** 引擎还在探测：不算未接入，发送键可点 */
-  engineChecking: boolean
   /** 探测中点了「开始」，正在等探测结论后自动发送 */
   queuedSend: boolean
   cancelQueuedSend: () => void
   phrase: string
   phraseChunks: RegExpMatchArray
-  probe: HarnessProbe & {
-    refresh: (force?: boolean) => Promise<void>
-    refreshHarness: (harnessId: string) => Promise<void>
-    ensureModelOptions: (harnessId: string, modelId: string, options?: { force?: boolean }) => Promise<void>
-  }
-  readyCount: number
   removeAttachment: (id: number) => void
-  resolved: ResolvedEngineSelection
   /** 附件用途切换（仅参考 ⇄ 缺省） */
   setAttachmentPurpose: (id: number, purpose: UploadPurpose) => void
   selectWorkdir: (path: string) => void
   send: () => Promise<void>
   setDraft: React.Dispatch<React.SetStateAction<string>>
   setDragging: React.Dispatch<React.SetStateAction<boolean>>
-  setHarnessId: (harness: string) => void
-  setHarnessPane: React.Dispatch<React.SetStateAction<string | null>>
   setMenu: React.Dispatch<React.SetStateAction<'workdir' | 'add' | 'harness' | null>>
-  setModel: (model: string) => void
+  setModel: (targetId: string, model: string) => void
   setReasoningEffort: (effort: string) => void
   setWorkdirPath: React.Dispatch<React.SetStateAction<string | null>>
   startError: string
@@ -136,7 +61,7 @@ export interface HomeComposerProps {
 }
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
-export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, displayHarnesses, draft, dragging, effectiveModel, fileRef, harness, harnessId, harnessPane, harnessState, harnessStateOf, imageRef, menu, modelsOfHarness, notReady, engineChecking, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, readyCount, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setHarnessId, setHarnessPane, setMenu, setModel, setReasoningEffort, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
+export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, draft, dragging, fileRef, imageRef, menu, notReady, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setMenu, setModel, setReasoningEffort, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
   const ime = useImeGuard()
   const sendKey = useSyncExternalStore(
     subscribeSettings,
@@ -145,60 +70,23 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
   )
   const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
   const [preview, setPreview] = useState('')
-  const [collapsedModel, setCollapsedModel] = useState<string | null>(null)
-  const [modelSearch, setModelSearch] = useState('')
+  const [harnessPane, setHarnessPane] = useState<string | null>(null)
+  const { brand: harness, availability: harnessState, harnessId, modelInvalid } = resolved
   const addBtnRef = useRef<HTMLButtonElement>(null)
   const addMenuRef = useRef<HTMLDivElement>(null)
   const wdBtnRef = useRef<HTMLButtonElement>(null)
   const wdMenuRef = useRef<HTMLDivElement>(null)
-  const harnessBtnRef = useRef<HTMLButtonElement>(null)
-  const harnessPopRef = useRef<HTMLDivElement>(null)
 
   const addMorph = useHomeMorphMenu(menu === 'add', addBtnRef, addMenuRef, 'left')
   const wdMorph = useHomeMorphMenu(menu === 'workdir', wdBtnRef, wdMenuRef, 'left')
-  const harnessMorph = useHomeMorphMenu(menu === 'harness', harnessBtnRef, harnessPopRef, 'right')
 
-  const modelInvalid = resolved.modelInvalid
   const engineTone = harnessState.state === 'misconfigured' ? 'error' : 'warn'
   const sendDisabled = starting || queuedSend || notReady || modelInvalid || (!draft.trim() && !attachments.length)
   const busySending = starting || queuedSend
   const hasInput = Boolean(draft) || attachments.length > 0
   const previewText = !hasInput && !notReady && !busySending ? preview : ''
   const suggestion = previewText || (attachments.length ? '想怎么使用这些素材？' : phrase)
-  const catalog = modelsOfHarness(harnessId)
-  const readingModels = catalog.state === 'loading' && !notReady
-  const fullSummary = formatSelectionSummary(resolved)
-  const compactSummary = formatSelectionSummary(resolved, { compact: true })
   const refreshEngines = () => { void probe.refresh(true) }
-  const refreshActiveEngine = () => { void probe.refreshHarness(harnessId) }
-  const efforts = resolved.availableEfforts
-  const hasEffortDrawer = resolved.availability.state === 'available'
-    && !modelInvalid
-    && (efforts.length > 0 || (resolved.isAcp && (resolved.optionState === 'loading' || resolved.optionState === 'failed')))
-  const hasDefaultEffort = efforts.some((v) => v.toLowerCase() === 'default')
-  const effortOptions = efforts.length > 0
-    ? [
-        ...(hasDefaultEffort ? [] : [{ value: '', label: '默认' }]),
-        ...efforts.map((value) => ({ value, label: formatEffortLabel(value) })),
-      ]
-    : []
-  const expandedModel = harnessPane !== null && hasEffortDrawer && collapsedModel !== effectiveModel ? effectiveModel : null
-  const filteredModels = !modelSearch.trim()
-    ? catalog.models
-    : catalog.models.filter((m) => {
-        const needle = modelSearch.trim().toLowerCase()
-        return m.id.toLowerCase().includes(needle) || (m.label ?? '').toLowerCase().includes(needle)
-      })
-
-  useLayoutEffect(() => {
-    if (menu !== 'harness') return
-    const pane = harnessPopRef.current?.querySelector('.hf-hp-pane[data-active]')
-    const item = pane?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"], .hf-hp-empty button:not(:disabled)')
-      ?? pane?.querySelector<HTMLButtonElement>('.hf-hp-back, [role="option"]')
-    if (!item) return
-    item.focus({ preventScroll: true })
-    revealHarnessItem(item)
-  }, [menu, harnessPane, effectiveModel, expandedModel, catalog.models.length])
 
   return (
     <div className="hf-sample" onKeyDown={e => {
@@ -395,216 +283,19 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
           <span className="hf-spacer" />
           <div className="hf-send-group">
             <span className="hf-count" data-show={draft.length >= 1 ? '' : undefined}>{Array.from(draft).length} 字</span>
-            <div className="hf-btnwrap hf-harnesswrap"
-                 data-connected={harnessState.state === 'available' && !modelInvalid || undefined}
-                 style={{ '--brand': harness.color } as React.CSSProperties}>
-              {/* 引擎按钮：折叠展示「引擎 · 模型 · 强度」，窄窗优先保留模型名；不可用或模型失效明确提示 */}
-              <button ref={harnessBtnRef} className="hf-harness" type="button" aria-haspopup="dialog"
-                      aria-label={['切换执行引擎', fullSummary].join(' ').trim()}
-                      data-off={notReady || modelInvalid || undefined} data-tone={notReady || modelInvalid ? engineTone : undefined}
-                      onKeyDown={event => {
-                        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                          event.preventDefault()
-                          setHarnessPane(null)
-                          setModelSearch('')
-                          setMenu('harness')
-                        }
-                      }}
-                      aria-expanded={menu === 'harness'}
-                      title={modelInvalid ? (resolved.modelInvalidReason ?? fullSummary) : notReady ? (harnessState.note || AVAILABILITY_LABEL[harnessState.state]) : fullSummary}
-                      onClick={() => { setHarnessPane(null); setModelSearch(''); setMenu(menu === 'harness' ? null : 'harness') }}>
-                <span className="hf-harness-seg" data-off={notReady || modelInvalid || undefined} data-checking={engineChecking || undefined}>
-                  <i aria-hidden="true" />
-                  <span className="hf-harness-mark" aria-hidden="true"
-                        style={{ '--brand': harness.color, maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` } as React.CSSProperties} />
-                  {engineChecking ? <span className="hf-harness-checking">检测中…</span>
-                    : notReady ? <span className="hf-harness-off">{AVAILABILITY_LABEL[harnessState.state]}</span>
-                    : (
-                      <span className="hf-harness-model" title={fullSummary}>
-                        <span className="hf-harness-engine-short">{harness.short} · </span>
-                        {compactSummary}
-                      </span>
-                    )}
-                </span>
-                <svg className="hf-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-              </button>
-              {harnessMorph.mounted && (
-                <div ref={harnessPopRef} className="hf-harness-pop" role="dialog" aria-label="执行引擎"
-                     data-pane={harnessPane || undefined} onKeyDown={navigateHarness}
-                     inert={menu !== 'harness' || undefined}>
-                  <div className="hf-hp-scroll">
-                    <div className="hf-hp-track" data-pane={harnessPane !== null ? 'model' : 'list'}>
-                      {/* 一级：引擎列表；二级：该引擎的模型（横向滑轨切换） */}
-                      <div className="hf-hp-pane" inert={harnessPane !== null} data-active={harnessPane === null || undefined}>
-                        <div className="hf-hp-head">
-                          <b>执行引擎</b>
-                          <span>
-                            {probe.listState === 'loading' ? '正在探测…' : probe.stale ? '上次检测结果' : probe.listState !== 'ready' ? '暂时无法检测' : `${readyCount} 个已接入`}
-                          </span>
-                        </div>
-                        <div className="hf-hp-list" role="listbox" aria-label="引擎">
-                          {displayHarnesses.map((h) => {
-                            const desc = matchHarness(probe.harnesses, h.id)
-                            const targetId = desc?.id ?? h.id
-                            const state = harnessStateOf(targetId)
-                            const reason = describeHarnessReason(desc?.reasonCode, desc?.status, state.note)
-                            const selected = isSameHarnessId(targetId, harnessId)
-                            const statusSub = state.state === 'available'
-                              ? (desc?.stale ? '目录过期' : AVAILABILITY_LABEL.available) + (desc?.version ? ` · ${desc.version}` : '')
-                              : `${reason.badge ?? AVAILABILITY_LABEL[state.state]}${state.state === 'not_connected' ? '，仅展示' : ''}`
-                            return (
-                            <button key={targetId} type="button" className="hf-hp-item" role="option"
-                                    aria-selected={selected}
-                                    tabIndex={selected ? 0 : -1}
-                                    data-off={state.state !== 'available' || undefined}
-                                    title={state.note ?? undefined}
-                                    onClick={() => {
-                                      if (!selected) {
-                                        const models = modelsOfHarness(targetId).models
-                                        const nextModel = (models.find(m => m.default) ?? models[0])?.id ?? ''
-                                        setHarnessId(targetId)
-                                        if (nextModel) setModel(nextModel)
-                                      }
-                                      setModelSearch('')
-                                      setCollapsedModel(null)
-                                      setHarnessPane(targetId)
-                                    }}>
-                              <span className="hf-hp-logo" aria-hidden="true"
-                                    style={{ '--brand': h.color, maskImage: `url(${h.icon})`, WebkitMaskImage: `url(${h.icon})` } as React.CSSProperties} />
-                              <span className="hf-hp-txt">
-                                <b>{h.name}</b>
-                                <small>{statusSub}</small>
-                              </span>
-                              {selected && <span className="hf-hp-ck" aria-hidden="true">✓</span>}
-                              <svg className="hf-hp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-                            </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                      <div className="hf-hp-pane hf-hp-models" inert={harnessPane === null} data-active={harnessPane !== null || undefined}>
-                        <div className="hf-hp-head">
-                          <button type="button" className="hf-hp-back" onClick={() => { setHarnessPane(null); setModelSearch('') }}>
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>引擎
-                          </button>
-                          <b>{harness.name}</b>
-                          <button
-                            type="button"
-                            className="hf-hp-back"
-                            disabled={Boolean(probe.probingHarnesses?.[normalizeHarnessId(harnessId)]) || engineChecking}
-                            onClick={refreshActiveEngine}
-                            title={`重新检测 ${harness.name}`}
-                          >
-                            重测
-                          </button>
-                        </div>
-                        {modelInvalid && (
-                          <div className="hf-hp-empty" role="alert">
-                            <span>已选模型 <b>{effectiveModel}</b> 不在当前目录中，请重新选择</span>
-                          </div>
-                        )}
-                        {catalog.models.length > 5 && (
-                          <div className="hf-hp-search">
-                            <input
-                              type="text"
-                              value={modelSearch}
-                              onChange={(e) => setModelSearch(e.target.value)}
-                              placeholder="搜索模型名或 provider…"
-                              aria-label={`搜索 ${harness.name} 模型`}
-                            />
-                          </div>
-                        )}
-                        {catalog.models.length > 0 && catalog.state === 'failed' && !probe.stale && (
-                          <div className="hf-hp-empty">
-                            <span role="status">更新失败，显示上次的模型</span>
-                            <Button type="button" size="sm" variant="outline" disabled={engineChecking} onClick={refreshActiveEngine}>重试</Button>
-                          </div>
-                        )}
-                        {!catalog.models.length && (
-                          <div className="hf-hp-empty">
-                            <span role="status">{engineChecking ? '正在检测引擎…' : notReady ? (harnessState.note || AVAILABILITY_LABEL[harnessState.state])
-                              : readingModels ? '正在读取模型目录…' : catalog.state === 'failed' ? '暂时读不到模型目录'
-                              : catalog.source === 'none' ? '引擎没有提供可选模型' : '暂未获取到模型目录'}</span>
-                            <Button type="button" size="sm" variant="outline" disabled={engineChecking || readingModels} onClick={refreshActiveEngine}>
-                              <UiIcon icon={SemIcons.refresh} size="xs" />重新检测
-                            </Button>
-                          </div>
-                        )}
-                        <div className="hf-hp-list" role="listbox" aria-label="模型">
-                          {filteredModels.map((m) => {
-                            const selected = m.id === effectiveModel && !modelInvalid
-                            const openDrawer = expandedModel === m.id && selected
-                            return (
-                            <div key={m.id} className="hf-hp-modelwrap" data-open={openDrawer || undefined}>
-                              <button type="button" className="hf-hp-item hf-hp-model" role="option"
-                                      aria-selected={selected} aria-expanded={openDrawer}
-                                      title={m.label !== m.id ? `${m.label} (${m.id})` : m.label}
-                                      tabIndex={selected || (!effectiveModel && m === filteredModels[0]) ? 0 : -1}
-                                      onClick={() => {
-                                        setCollapsedModel(openDrawer ? m.id : null)
-                                        setModel(m.id)
-                                      }}>
-                                <span className="hf-hp-radio" aria-hidden="true" />
-                                <span className="hf-hp-txt">
-                                  <b>{m.label}</b>
-                                  {m.id !== m.label && <small>{m.id}</small>}
-                                </span>
-                                <span className="hf-hp-ck" aria-hidden="true">✓</span>
-                                {selected && hasEffortDrawer && (
-                                  <svg className="hf-hp-go hf-hp-go-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-                                )}
-                              </button>
-                              {/* 选中模型下方展开真实思考强度抽屉：不展示未接线的假强度或上下文偏好 */}
-                              {openDrawer && (
-                                <div className="hf-hp-drawer">
-                                  {resolved.isAcp && resolved.optionState === 'loading' ? (
-                                    <div className="hf-hp-row">
-                                      <span className="hf-hp-label">思考强度</span>
-                                      <span className="hf-hp-label">正在读取可用强度…</span>
-                                    </div>
-                                  ) : resolved.isAcp && resolved.optionState === 'failed' ? (
-                                    <div className="hf-hp-row">
-                                      <span className="hf-hp-label">{resolved.optionError || '读取强度失败'}</span>
-                                      <Button
-                                        type="button"
-                                        size="xs"
-                                        variant="outline"
-                                        onClick={() => void probe.ensureModelOptions(harnessId, m.id, { force: true })}
-                                      >
-                                        重试
-                                      </Button>
-                                    </div>
-                                  ) : effortOptions.length > 0 ? (
-                                    <div className="hf-hp-row">
-                                      <span className="hf-hp-label">思考强度</span>
-                                      <div className="hf-hp-seg" role="radiogroup" aria-label="思考强度">
-                                        {effortOptions.map(({ value, label }) => {
-                                          const checked = (resolved.effectiveEffort ?? (hasDefaultEffort ? 'default' : '')) === value
-                                          return (
-                                            <button key={value || '__default__'} type="button" role="radio" aria-checked={checked}
-                                                    tabIndex={checked ? 0 : -1}
-                                                    className={checked ? 'on' : undefined}
-                                                    onClick={() => setReasoningEffort(value)}>{label}</button>
-                                          )
-                                        })}
-                                      </div>
-                                    </div>
-                                  ) : null}
-                                </div>
-                              )}
-                            </div>
-                            )
-                          })}
-                          {catalog.models.length > 0 && filteredModels.length === 0 && (
-                            <div className="hf-hp-empty"><span>没有匹配的模型</span></div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+            <HomeEnginePicker
+              open={menu === 'harness'}
+              onOpenChange={open => {
+                if (open) setHarnessPane(null)
+                setMenu(open ? 'harness' : null)
+              }}
+              paneId={harnessPane}
+              onPaneChange={setHarnessPane}
+              probe={probe}
+              resolved={resolved}
+              onModelChange={setModel}
+              onEffortChange={setReasoningEffort}
+            />
             <button className="hf-send" type="button"
                     disabled={starting || queuedSend || notReady || modelInvalid || (!draft.trim() && !attachments.length)}
                     data-ready={!sendDisabled || undefined}
@@ -661,7 +352,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
       {modelInvalid ? (
         <p className="fm-hint hf-entry-blocked" data-tone="warn" role="status">
           <UiIcon icon={SemIcons[NOTICE_ICONS.warn]} size="sm" />
-          <span>{resolved.modelInvalidReason ?? `已选模型 ${effectiveModel} 已失效`}{hasInput ? '，草稿已保留' : ''}</span>
+          <span>{resolved.modelInvalidReason ?? `已选模型 ${resolved.modelId} 已失效`}{hasInput ? '，草稿已保留' : ''}</span>
           <Button type="button" size="sm" variant="ghost" onClick={() => { setHarnessPane(harnessId); setMenu('harness') }}>
             重新选择
           </Button>
