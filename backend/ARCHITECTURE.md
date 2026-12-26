@@ -6,6 +6,8 @@
 
 ## 运行边界
 
+- 原生引擎的模型目录和速度选项由 `NativeHarnesses` 探测，经 `HarnessService.ModelEntry` 原样传给控制器。工作台创作请求把运行模式与模型一起传递，`CreationJobs` 保留请求选择用于重试。Codex 按轮指定服务等级，Claude 按运行模式隔离热进程。
+
 - 精确元素由 `CreateRequest.SourceNote` 配对要求与 JSX，`SourceTargetService` 负责按文件检测冲突并重新解析候选。单处与多处共用副本、写锁、快照和取消检查。
 
 - `CreationScope` 的多条批注可含画面区域。按原始帧的几何和时间检查每个子范围。`CreateRequest` 限制参考图和范围的组合，图片仍经现有创作作业的单图通道传递。精确源码修改仍由 `SourceTargetService` 单独执行。

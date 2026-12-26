@@ -1,5 +1,11 @@
 # 契约 · 对话（ChatSession / ChatMessage / Stream）
 
+### 2026-12-27 · 工作台运行模式与上下文
+
+- `POST /api/projects/{projectId}/creation-jobs` 可在 `outputMode=draft|ask` 时带顶层 `executionMode`，需明确 `harness` 和 `model`。取值以[模型目录](settings-ui.md)为准。`ultracode` 与 `reasoningEffort` 互斥。组合非法返回 400 `validation_error`，模型支持情况在执行前复核。旧请求省略该字段时保留原行为。
+- 任务的 `selection.executionMode` 回显请求值，供重试恢复。该字段不能证明服务商实际提供了加速。插话沿用已启动回合的配置。
+- 会话路径 `/api/projects/{projectId}/chat-sessions/{sessionId}` 下的 `GET /context-usage?harness=…` 返回原生会话绑定和可选用量。有对应绑定且工程空闲时可 `POST /compact`，传递引擎及可用的模型和强度。压缩后刷新读数，聊天记录保留。无有效窗口与用量时不显示百分比。
+
 ### 2026-12-25 · 多引擎请求
 
 聊天和创作请求可传 `harness`、`model`、`reasoningEffort`。取值见[引擎与模型参数](settings-ui.md)。显式无效选择禁止自动切换。ACP 在发送提示词前校验所选模型与强度，失败时结束本轮。ACP 的 `selection` 诊断来自会话最终回读，包含引擎、模型和引擎返回的可选思考强度。只读提问对 OpenCode、AGY 返回 409 `capability_unavailable`，手动压缩返回 409 `compact_unsupported`。

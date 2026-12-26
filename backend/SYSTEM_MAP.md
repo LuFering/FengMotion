@@ -6,6 +6,8 @@
 
 ## 1. 系统定位
 
+- 2026-12-27 工作台改稿与只读讨论共用 `CreateRequest.engineSelection() → CreateAgentRunner → NativeHarnesses`。请求预检限定任务类型，原生适配器再按模型目录校验 `executionMode`。运行模式不修改项目路径、执行权限或全局引擎偏好。
+
 - 2026-12-26 工作台 Codex 改稿支持按需委托。调用链为 `SourceDraftService → CreateAgentRunner → NativeHarnesses → CodexTurnTools → BotTurn`。一个父作业占用一个项目制作名额。内置字幕字数核查只接收正文与字数限制，交付 JSON 报告。首阶段的任务和键在回合内有效，报告与父回合工具记录保留。见[派遣核验](docs/audits/2026-12-26-Bot派遣核验.md)。
 
 - 2026-12-25 精确元素组由 `ProjectWorktreeService.State.sourceTargetBatch` 声明能力，经 `CreationJobs` 和 `ProjectCreationService` 复核后进入 `SourceTargetService`。一个作业内按原始顺序传递要求，按文件及源码顺序验证修改，整批写回。

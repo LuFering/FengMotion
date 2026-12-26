@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fengmotion.server.common.ApiException;
 import com.fengmotion.server.creation.domain.CreateRequest;
 import com.fengmotion.server.creation.domain.CreationScope;
 import com.fengmotion.server.creation.domain.CreationSessionAccess;
@@ -25,6 +26,37 @@ import com.fengmotion.server.project.store.ProjectRepository;
 /** 创作任务结果原样回显 scope（契约 §12.2）。 */
 class CreationJobsScopeTest {
     @TempDir Path dir;
+
+    @Test void executionModeSurvivesRequestRebuildAndRetry() throws Exception {
+        var json = new ObjectMapper();
+        var request = json.readValue("""
+                {"intent":"测试","outputMode":"draft","harness":"codex","model":"a","executionMode":"fast","reasoningEffort":"high"}
+                """, CreateRequest.class).withSkill("none").withSkillStep(null);
+        request.validateOutputMode();
+        assertEquals("fast", request.engineSelection().executionMode());
+        assertEquals(new CreationJobs.RequestedSelection("codex", "a", "high", "fast"),
+                CreationJobs.RequestedSelection.from(json.valueToTree(request)));
+
+        var legacy = json.readValue("{\"intent\":\"测试\",\"outputMode\":\"draft\"}", CreateRequest.class);
+        legacy.validateOutputMode();
+        assertFalse(json.valueToTree(legacy).has("executionMode"));
+    }
+
+    @Test void unsupportedModesCannotBeSilentlyApplied() throws Exception {
+        var json = new ObjectMapper();
+        var input = json.createObjectNode().put("intent", "测试").put("outputMode", "ask")
+                .put("harness", "claude").put("model", "a").put("executionMode", "ultracode");
+        json.treeToValue(input, CreateRequest.class).validateOutputMode();
+        input.put("reasoningEffort", "high");
+        assertThrows(ApiException.class, () -> json.treeToValue(input, CreateRequest.class).validateOutputMode());
+        input.remove("reasoningEffort");
+        input.put("harness", "codex");
+        assertThrows(ApiException.class, () -> json.treeToValue(input, CreateRequest.class).validateOutputMode());
+        input.put("executionMode", "fast").put("outputMode", "render");
+        assertThrows(ApiException.class, () -> json.treeToValue(input, CreateRequest.class).validateOutputMode());
+        input.put("harness", "opencode").put("outputMode", "draft");
+        assertThrows(ApiException.class, () -> json.treeToValue(input, CreateRequest.class).validateOutputMode());
+    }
 
     @Test void resultEchoesTheScope() throws Exception {
         var json = new ObjectMapper();

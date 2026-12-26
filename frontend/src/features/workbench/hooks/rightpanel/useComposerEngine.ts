@@ -1,58 +1,39 @@
 import { useHarnessSelection, setHarnessSelection, type HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { AVAILABILITY_LABEL } from '@/features/harness/hooks/useHarnesses'
-import { toComposerHarnesses, useResolvedEngineSelection } from '@/features/harness/model/selection'
-import { useMemo } from 'react'
+import { resolveEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
+import { useState } from 'react'
+import type { ExecutionMode } from '@/api/harnesses'
 
 /** 工作台输入框的引擎选择：统一解析后端目录、ACP 懒加载强度、只读能力与失效模型保护。 */
-export function useComposerEngine() {
-  const engineSelection = useHarnessSelection()
-  const { probe, resolved } = useResolvedEngineSelection(engineSelection)
-
-  const setHarnessId = (harness: string) =>
-    setHarnessSelection({ harness, model: undefined, reasoningEffort: undefined })
-
-  const setModel = (model: string) => {
-    const matched = resolved.catalog.models.find((m) => m.id === model)
-    const nextEffort = engineSelection.reasoningEffort && matched?.reasoningEfforts?.includes(engineSelection.reasoningEffort)
-      ? engineSelection.reasoningEffort
-      : undefined
-    setHarnessSelection({ model, reasoningEffort: nextEffort })
-    if (resolved.isAcp) void probe.ensureModelOptions(resolved.harnessId, model)
+export function useComposerEngine(projectId: string, sessionId?: string | null) {
+  const global = useHarnessSelection()
+  const { probe, resolved: base } = useResolvedEngineSelection(global)
+  const [choice, setChoice] = useState<{ key: string; mode: ExecutionMode } | null>(null)
+  const key = JSON.stringify([projectId, sessionId, base.harnessId, base.modelId])
+  const modes = base.matchedModel?.executionModes
+  const executionMode = choice?.key === key && modes?.includes(choice.mode)
+    ? choice.mode : modes?.find(mode => mode === 'standard')
+  const resolved = resolveEngineSelection(probe, { ...global, executionMode })
+  const setSelection = (next: HarnessSelection) => {
+    if (next.harness !== base.harnessId || next.model !== base.modelId) setChoice(null)
+    setHarnessSelection(next)
+  }
+  const setMode = (mode: ExecutionMode) => {
+    if (modes?.includes(mode)) setChoice({ key, mode })
   }
 
-  const workbenchEffort = resolved.effectiveEffort ?? null
-  const setWorkbenchEffort = (level: string) => setHarnessSelection({ reasoningEffort: level || undefined })
-  const setSelection = (next: HarnessSelection) => setHarnessSelection(next)
-
-  const selectedHarness = resolved.descriptor ?? undefined
-  const composerHarnesses = useMemo(() => toComposerHarnesses(probe), [probe])
   const backendModels = resolved.catalog.models
   const effectiveModel = resolved.modelId ?? ''
-  const harnessLoading = probe.listState === 'loading'
   const selectedAvailability = resolved.availability.state
   const selectedEngineUnavailable = selectedAvailability !== 'available' && selectedAvailability !== 'checking'
   const engineUnavailable = selectedEngineUnavailable
-    || (probe.listState === 'ready' && !composerHarnesses.some((h) => h.available))
+    || (probe.listState === 'ready' && !probe.harnesses.some(h => h.status === 'available'))
   const engineStatusLabel = resolved.modelInvalid
     ? '模型已失效'
     : (selectedEngineUnavailable ? AVAILABILITY_LABEL[selectedAvailability] : null)
 
   return {
-    probe,
-    resolved,
-    engineSelection,
-    harnessLoading,
-    engineUnavailable,
-    selectedEngineUnavailable,
-    engineStatusLabel,
-    backendModels,
-    effectiveModel,
-    composerHarnesses,
-    selectedHarness,
-    setHarnessId,
-    setModel,
-    setWorkbenchEffort,
-    setSelection,
-    workbenchEffort,
+    probe, resolved, engineUnavailable, engineStatusLabel, backendModels,
+    effectiveModel, setSelection, setMode,
   }
 }

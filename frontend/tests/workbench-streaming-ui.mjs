@@ -346,7 +346,8 @@ try {
     const { pathname, origin } = new URL(route.request().url())
     if (origin !== 'http://127.0.0.1:5179') return route.abort()
     if (pathname === '/leibox-composer/composer-engine.js') {
-      return route.fulfill({ path: root + 'public/leibox-composer/composer-engine.js' })
+      errors.push('工作台意外请求了旧版输入框脚本')
+      return route.abort()
     }
     if (pathname === '/') {
       return route.fulfill({
@@ -367,18 +368,21 @@ try {
   await page.goto('http://127.0.0.1:5179/')
   await page.locator('.cv3-process-toggle').waitFor()
 
-  const picker = page.locator('.fm-hp-trigger--square')
+  const picker = page.locator('.wc-model-trigger')
   await picker.click()
-  await page.getByRole('textbox', { name: '搜索引擎、模型或 provider' }).fill('example/')
-  await page.getByRole('option', { name: 'example/glm' }).click()
-  await page.getByRole('radio', { name: '高', exact: true }).click()
+  await page.getByRole('button', { name: '搜索模型', exact: true }).click()
+  await page.getByRole('textbox', { name: '搜索引擎、模型或服务商' }).fill('example/')
+  await page.getByRole('option', { name: 'GLM' }).click()
+  await page.locator('.wc-model-dialog').waitFor({ state: 'detached' })
+  await picker.click()
+  await page.getByRole('button', { name: '高', exact: true }).click()
   const selection = await page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
   assert.deepEqual(selection, { harness: 'opencode', model: 'example/glm', reasoningEffort: 'high' })
-  await page.getByRole('button', { name: '清除搜索' }).click()
+  assert.ok(await page.locator('.wc-model-offline').filter({ hasText: 'Antigravity' }).isDisabled())
   await page.getByText('需登录', { exact: true }).first().waitFor()
   await page.screenshot({ path: shotDir + '/picker.png' })
   await page.keyboard.press('Escape')
-  await page.locator('.fm-hp-pop').waitFor({ state: 'hidden' })
+  await page.locator('.wc-model-dialog').waitFor({ state: 'hidden' })
 
   // 推送实时 SSE 流：思考段 -> 工具调用 -> 工具结果 -> 诊断 -> 逐行正文
   await page.evaluate(() => {

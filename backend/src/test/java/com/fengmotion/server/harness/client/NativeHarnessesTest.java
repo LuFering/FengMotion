@@ -28,12 +28,13 @@ for line in sys.stdin:
  if m=='initialize': print(json.dumps({'id':f['id'],'result':{}}),flush=True)
  if m=='model/list':
   a={'id':'a','displayName':'Local A','isDefault':True,'supportedReasoningEfforts':[{'reasoningEffort':'medium'}]}
-  b={'id':'b','displayName':'Local B'}
+  b={'id':'b','displayName':'Local B','serviceTiers':[{'id':'priority'}]}
   print(json.dumps({'id':f['id'],'result':{'data':[b if p.get('cursor') else a],'nextCursor':None if p.get('cursor') else 'next'}}),flush=True)
  if m=='thread/start':
   assert p['model']=='b' and p['sandbox']=='workspace-write'
   print(json.dumps({'id':f['id'],'result':{'thread':{'id':'test'}}}),flush=True)
  if m=='turn/start':
+  assert p['serviceTierForTurn']==('priority' if p['input'][0]['text']=='fast' else 'default')
   assert len(p['input'])==2 and p['input'][1]['type']=='image'
   assert 'sandboxPolicy' not in p
   print(json.dumps({'method':'item/agentMessage/delta','params':{'delta':'ok'}}),flush=True)
@@ -45,7 +46,12 @@ for line in sys.stdin:
         assertEquals(List.of("a", "b"), p.models().stream().map(m -> m.id()).toList());
         assertThrows(IllegalArgumentException.class, () -> harness.validate(new NativeHarnesses.Selection("codex", "missing", null)));
         var progress = new StringBuilder();
-        String reply = harness.run(new NativeHarnesses.Selection("codex", "b", null), dir, "hello",
+        assertEquals(List.of("standard","fast"), p.models().get(1).executionModes());
+        assertThrows(IllegalArgumentException.class, () -> harness.validate(new NativeHarnesses.Selection("codex","a",null,"fast")));
+        assertThrows(IllegalArgumentException.class, () -> harness.validate(new NativeHarnesses.Selection("codex","b",null,"ultracode")));
+        harness.run(new NativeHarnesses.Selection("codex", "b", null, "fast"), dir, "fast",
+            List.of(new DshSdkSession.InlineImage("abcd", "image/png")), new Listener(new StringBuilder()), Duration.ofSeconds(5), process -> {});
+        String reply = harness.run(new NativeHarnesses.Selection("codex", "b", null, "standard"), dir, "hello",
             List.of(new DshSdkSession.InlineImage("abcd", "image/png")), new Listener(progress), Duration.ofSeconds(5), process -> {});
         assertEquals("ok", reply); assertEquals("ok", progress.toString());
     }
@@ -596,6 +602,32 @@ for line in sys.stdin:
         assertFalse(NativeHarnesses.isClaudeResumeUnavailable("API Error: 529 overloaded"));
         assertEquals(600_000L, NativeHarnesses.PROVIDER_RETRY_BUDGET_MS);
         assertEquals(10_000L, ActiveProcessRegistry.DEFAULT_GRACE_MS);
+    }
+
+    @Test void claudeModeIsBoundToModelAndProcess() throws Exception {
+        var cli = adapter("claude", """
+import sys,json
+for line in sys.stdin:
+ f=json.loads(line)
+ if f.get('type')=='control_request':
+  data={'models':[{'value':'opus','supportsFastMode':True,'supportedEffortLevels':['high','xhigh']},{'value':'small'}],
+        'commands':[{'name':'workflow-launch-exec'}],'fast_mode_disabled_reason':'sdk_opt_in_required'}
+  print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':f['request_id'],'response':data}}),flush=True)
+ if f.get('type')=='user':
+  speed=json.loads(sys.argv[sys.argv.index('--settings')+1])['fastMode']
+  effort=sys.argv[sys.argv.index('--effort')+1]
+  answer=('fast' if speed else 'standard')+'-'+effort
+  print(json.dumps({'type':'result','session_id':'s1','is_error':False,'result':answer}),flush=True)
+""");
+        assertEquals(List.of("standard","fast","ultracode"), cli.probe("claude").models().getFirst().executionModes());
+        assertThrows(IllegalArgumentException.class, () -> cli.validate(new NativeHarnesses.Selection("claude","small",null,"fast")));
+        assertThrows(IllegalArgumentException.class, () -> cli.validate(new NativeHarnesses.Selection("claude","opus","high","ultracode")));
+        for (String mode : List.of("fast","standard","ultracode")) {
+            var selected = new NativeHarnesses.Selection("claude","opus",mode.equals("ultracode") ? null : "high",mode);
+            String reply = cli.run(selected,dir,"test",List.of(),new Listener(new StringBuilder()),Duration.ofSeconds(5),p -> {});
+            assertEquals(mode.equals("ultracode") ? "standard-ultracode" : mode+"-high", reply);
+        }
+        cli.shutdownPools();
     }
 
     @Test void claudeFinalAnswerIsOnlyTheLastMessageAndUnsupportedEffortIsRejected() throws Exception {

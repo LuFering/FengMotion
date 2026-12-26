@@ -84,7 +84,12 @@ public class HarnessService {
             boolean isDefault,
             Long contextWindow,
             Long maxTokens,
-            List<String> reasoningEfforts) {
+            List<String> reasoningEfforts,
+            List<String> executionModes) {
+        public ModelEntry(String id, String label, boolean isDefault, Long contextWindow,
+                          Long maxTokens, List<String> reasoningEfforts) {
+            this(id, label, isDefault, contextWindow, maxTokens, reasoningEfforts, List.of());
+        }
     }
 
     /**

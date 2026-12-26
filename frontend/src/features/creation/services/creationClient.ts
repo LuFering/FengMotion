@@ -1,3 +1,4 @@
+import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { studioHttpApi } from '@/api'
 import { stableStringify } from '@/features/chat/model/sendFingerprint'
 import { describeFailure } from '@/features/chat/model/creationTurn'
@@ -8,7 +9,7 @@ export interface CreationInput {
   projectId: string; requestId: string; sessionId?: string; userMessageId?: string
   intent: string; references?: AgentReference[]; previewImage?: string; baseVersion?: number; correction?: string
   workflow?:{id:string;revision:number;nodeId:string;runId:string}
-  selection?: { harness: string; model?: string; reasoningEffort?: string }
+  selection?: HarnessSelection
   outputMode?: 'draft' | 'render' | 'ask'
   botDispatch?: boolean
   sourceHash?: string

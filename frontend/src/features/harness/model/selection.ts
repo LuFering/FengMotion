@@ -78,7 +78,7 @@ export interface ResolvedEngineSelection {
   /** 阻止提交的原因（检测中为 null；不可用或模型失效时返回明确文案） */
   blockReason: string | null
   /** 供提交 / 压缩 / 重试共用的规范载荷 */
-  submission: { harness: string; model?: string; reasoningEffort?: string }
+  submission: HarnessSelection
 }
 
 export function resolveEngineSelection(
@@ -153,16 +153,19 @@ export function resolveEngineSelection(
     blockReason = modelInvalidReason
   } else if (catalog.state !== 'ready' || !matchedModel) {
     blockReason = catalog.state === 'loading' ? '正在读取模型目录，请稍候。' : '模型目录不可用，请重新检测。'
-  } else if (requestedEffort && !effectiveEffort) {
+  } else if (selection.executionMode && !matchedModel.executionModes?.includes(selection.executionMode)) {
+    blockReason = '当前模型不再支持所选运行模式，请重新选择。'
+  } else if (requestedEffort && !effectiveEffort && selection.executionMode !== 'ultracode') {
     blockReason = optionError || (isAcp && !effortKnown
       ? '正在确认所选思考强度，请稍候。'
       : `当前模型不支持思考强度「${requestedEffort}」，请重新选择模型或强度。`)
   }
 
-  const submission: { harness: string; model?: string; reasoningEffort?: string } = {
+  const submission: HarnessSelection = {
     harness: harnessId,
     ...(requestModel ? { model: requestModel } : {}),
-    ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
+    ...(effectiveEffort && selection.executionMode !== 'ultracode' ? { reasoningEffort: effectiveEffort } : {}),
+    ...(selection.executionMode ? { executionMode: selection.executionMode } : {}),
   }
 
   return {

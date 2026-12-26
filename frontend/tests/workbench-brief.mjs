@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdir } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { resolve, sep } from 'node:path'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
 const browser = await chromium.launch()
@@ -35,6 +35,15 @@ const shot = async name => {
   await page.screenshot({ path: resolve(output, name + '.png') })
 }
 try {
+  if (process.env.UI_DIST) {
+    const root = resolve(process.env.UI_DIST)
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url())
+      const file = resolve(root, decodeURIComponent(url.pathname.slice(1)) || 'index.html')
+      if (url.origin !== origin || !file.startsWith(root + sep)) return route.abort()
+      try { await route.fulfill({ path: file }) } catch { await route.abort() }
+    })
+  }
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const req = route.request()
     const path = new URL(req.url()).pathname
@@ -43,6 +52,7 @@ try {
     const patch = req.method() === 'PATCH'
     if (req.method() !== 'GET' && !path.startsWith('/api/local-documents/')) writes.push(`${req.method()} ${path}`)
     if (path === '/api/harnesses') return send({ items: [{ id: 'dsh-sdk', name: 'DeepSeek', status: 'available' }] })
+    if (path.endsWith('/models')) return send({ items: [{ id: 'local', label: '本地模型', isDefault: true }] })
     if (path === '/api/projects') return send({ items: [project] })
     if (path === '/api/projects/brief') {
       if (patch) {
@@ -146,7 +156,7 @@ try {
   // 「只讨论」发消息不注入任何模板前缀，也没有「按此方案制作」按钮
   await btn('引用与清空').click()
   await page.getByRole('menuitem', { name: /只讨论/ }).click()
-  await page.getByText('只讨论 · 不改工程').waitFor()
+  await btn('执行权限：只讨论').waitFor()
   assert.equal(await field.inputValue(), '清晨，街角的咖啡店开门了。')
   await field.press('Enter')
   await page.getByText('建议开场用清晨暖光空镜引入').waitFor()
@@ -159,7 +169,8 @@ try {
   await shot('ask-clean-light')
 
   // 切回制作发送自然语言：走 draft，不自动出片
-  await btn('切换到制作').click()
+  await btn('执行权限：只讨论').click()
+  await page.getByRole('menuitem', { name: /可制作/ }).click()
   await field.fill('按清晨咖啡店主题做一个 12 秒竖屏开场。')
   await field.press('Enter')
   await page.waitForFunction(() => document.querySelectorAll('.wb-user-turn').length >= 2)

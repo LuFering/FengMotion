@@ -104,12 +104,15 @@ public class CreationJobs implements ProjectCreationActivity {
 
     /** 只回显请求里的选择。实际回读值由该轮助手消息的 selection 诊断提供。 */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-    public record RequestedSelection(String harness, String model, String reasoningEffort) {
+    public record RequestedSelection(String harness, String model, String reasoningEffort, String executionMode) {
+        public RequestedSelection(String harness, String model, String reasoningEffort) {
+            this(harness, model, reasoningEffort, null);
+        }
         static RequestedSelection from(JsonNode request) {
             String id = request.path("harness").asText("").strip();
             if (id.isEmpty()) return null;
             return new RequestedSelection(HarnessEngine.find(id).map(h -> h.id).orElse(id),
-                    request.path("model").asText(null), request.path("reasoningEffort").asText(null));
+                    request.path("model").asText(null), request.path("reasoningEffort").asText(null), request.path("executionMode").asText(null));
         }
     }
     public synchronized Job submit(String projectId,CreateRequest request) {

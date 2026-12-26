@@ -12,7 +12,7 @@ import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 /* 下面几个子组件的引入顺序决定它们样式的注入顺序，与拆分前保持一致，不要调换。 */
 import { RightPanelThread } from '@/features/workbench/components/rightpanel/RightPanelThread'
-import { LeiBoxComposer, type ContextUsageSnapshot } from '@/features/chat/components/LeiBoxComposer'
+import { WorkbenchComposer } from './rightpanel/WorkbenchComposer'
 import { ContextMeter, type Kind } from '@/features/chat/components/bencho/ContextMeter'
 import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { getSkillChoice, moveSkillChoice, workbenchProjectSkillKey } from '@/features/skills/model/skillChoice'
@@ -34,7 +34,7 @@ import { type TimeSpan } from '@/features/workbench/model/timeRange'
 import { type SideTab, quickActions } from '@/features/workbench/model/workbenchConsole'
 import { useReplyStop } from '@/features/workbench/hooks/rightpanel/useReplyStop'
 import { useComposerEngine } from '@/features/workbench/hooks/rightpanel/useComposerEngine'
-import { HarnessModelPicker } from '@/features/harness/components/HarnessModelPicker'
+import { WorkbenchModelCapsule } from './rightpanel/WorkbenchModelCapsule'
 import type { HarnessSelection } from '@/features/harness/hooks/useHarnessSelection'
 import { isSameHarnessId, resolveHarnessBrand, formatEffortLabel } from '@/features/harness/model/harnesses'
 import type { WorkbenchSubmitOptions } from '@/features/workbench/hooks/submit/useWorkbenchSubmit'
@@ -102,7 +102,7 @@ function commitAttachments(projectId: string, sessionId: string | null, next: Dr
  */
 export function RightPanel({ projectId, preview, projectVersionNumber, projectVersionAuthoritative, projectVersion, chat, focusChatKey, scope,
   onOpenTask,
-  activeTask, cancelTask, records, onSubmit,
+  activeTask, cancelTask, records, onSubmit: submitWorkbench,
   pending, onStartQueued, onCancelQueued,
   onOpenSettings, references, onRemoveReference,
   onLocateReference, onToggleReferenceRole, onClearReferences, onAddReferences, onUpdateReference, onOpenResourcePicker,
@@ -192,7 +192,19 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
      与对话界面同一套派生逻辑：模型列表以**后端目录**为准
      （`/api/harnesses/{id}/models`），本地 harness.models 只是产品侧写的名字，
      与 DSH 实际路由的模型对不上。 */
-  const { resolved, engineSelection, harnessLoading, engineUnavailable, engineStatusLabel, backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, setSelection, workbenchEffort } = useComposerEngine()
+  const { probe, resolved, engineUnavailable, engineStatusLabel, backendModels, effectiveModel, setSelection, setMode } =
+    useComposerEngine(projectId, currentSession?.id)
+
+  // 首次发送、排队、重试与首页交接各自保留提交时的完整选择。
+  const onSubmit = useCallback((text: string, options?: WorkbenchSubmitOptions) => {
+    // 失效模型不会出现在规范载荷里，线程提问也须在覆盖全局选择前拦截。
+    if (!options?.engine && resolved.blockReason) {
+      onNotice?.(resolved.blockReason)
+      return Promise.resolve(false)
+    }
+    const engine = options?.engine ?? resolved.submission
+    return submitWorkbench(text, { ...options, engine })
+  }, [submitWorkbench, resolved.blockReason, resolved.submission, onNotice])
 
   /* AI 引擎未就绪属「带执行动作的通知」（前往设置），按全站规范发往右下侧全局 toast，不塞进对话栏内。 */
   const engineNotifiedRef = useRef(false)
@@ -402,7 +414,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
     const lastUser = [...messages].reverse().find((m) => m.role === 'user' && m.text.trim())
     if (!lastUser) return
     if ((lastUser.mode === 'ask') !== discussing) {
-      onNotice?.(discussing ? '请先切换到制作再重试。' : '请在「＋」中选择「只讨论」再重试。')
+      onNotice?.(discussing ? '请先切换到制作再重试。' : '请先切换到只讨论再重试。')
       return
     }
     setFollowSignal((n) => n + 1)
@@ -690,13 +702,15 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
   const activeSessionUsage = sessionUsage?.key === usageKey ? sessionUsage : null
   const canCompact = Boolean(
     supportsCompact && !resolved.blockReason && activeSessionUsage?.hasSession
-    && !isTurnRunning && !stopping && !creationStopping && !compacting,
+    && canChangeMode && !compacting,
   )
   const handleCompact = useCallback(() => {
     const sid = currentSession?.id
-    if (!projectId || !sid || !canCompact) return
+    if (!projectId || !sid || !canCompact || inFlightSendRef.current) return
     setCompactingKey(usageKey)
-    void compactSession(projectId, sid, resolved.submission)
+    void compactSession(projectId, sid, {
+      harness: resolved.harnessId, model: resolved.modelId, reasoningEffort: resolved.submission.reasoningEffort,
+    })
       .then((res) => {
         if (activeSession.current !== sid) return
         if (res.compacted && isSameHarnessId(res.harness, resolved.harnessId)) {
@@ -711,9 +725,9 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
         if (activeSession.current === sid) onNotice?.((err instanceof Error && err.message.trim()) || '压缩上下文失败，请稍后重试。')
       })
       .finally(() => setCompactingKey(current => current === usageKey ? null : current))
-  }, [projectId, currentSession?.id, canCompact, usageKey, resolved.submission, resolved.harnessId, onNotice])
+  }, [projectId, currentSession?.id, canCompact, usageKey, resolved.submission.reasoningEffort, resolved.modelId, resolved.harnessId, onNotice])
 
-  const { wbContextUsage, wbPromptTokens, wbMeterPanel } = useMemo(() => {
+  const { wbWindowSize, wbPromptTokens, wbMeterPanel } = useMemo(() => {
     const lastUsage = [...messages].reverse().find((m) => {
       if (m.role !== 'ai' || !m.usage || !m.taskId) return false
       return isSameHarnessId(turnOf(m.taskId)?.selection?.harness, resolved.harnessId)
@@ -739,9 +753,6 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
               ]
             : [{ id: 'chat', name: '当前上下文', k: promptTokens / 1000 }])
         : []
-    const usage: ContextUsageSnapshot | null = windowSize > 0 && promptTokens !== null && promptTokens > 0
-      ? { context_window: windowSize, blocks: [], projected_request_tokens: promptTokens }
-      : null
     const hasRealTokens = kinds.length > 0 && promptTokens !== null && promptTokens > 0
     const effectiveWindowK = windowSize > 0
       ? Math.round(windowSize / 1000)
@@ -760,7 +771,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
         canCompact={canCompact}
       />
     ) : null
-    return { wbContextUsage: usage, wbPromptTokens: promptTokens ?? undefined, wbMeterPanel: panel }
+    return { wbWindowSize: windowSize, wbPromptTokens: promptTokens ?? undefined, wbMeterPanel: panel }
   }, [messages, backendModels, effectiveModel, activeSessionUsage, turnOf, resolved.harnessId, supportsCompact, handleCompact, compacting, canCompact])
 
   return (
@@ -885,7 +896,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                       {queuedPrompts.map((item, idx) => (
                         <li key={item.id} className="cv3-queue-item">
                           <span className="cv3-queue-index num">{idx + 1}</span>
-                          <span className="cv3-queue-text">{item.text}<small className="ml-2 text-muted-foreground">{[resolveHarnessBrand(item.engine.harness).short, item.engine.model, formatEffortLabel(item.engine.reasoningEffort)].filter(Boolean).join(' · ')}</small></span>
+                          <span className="cv3-queue-text">{item.text}<small className="ml-2 text-muted-foreground">{[resolveHarnessBrand(item.engine.harness).short, item.engine.model, formatEffortLabel(item.engine.reasoningEffort), item.engine.executionMode === 'fast' ? '快速' : item.engine.executionMode === 'ultracode' ? 'Ultracode' : ''].filter(Boolean).join(' · ')}</small></span>
                           <Button type="button" variant="ghost" size="icon-xs" className="cv3-queue-x" aria-label="移除这条排队消息"
                                   onClick={() => removeQueuedPrompt(item.id)}>
                             <UiIcon icon={SemIcons.close} size="xs" />
@@ -926,20 +937,25 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
               <ReferenceChips references={references} locked={isTurnRunning || stopping || creationStopping}
                 onRemoveReference={onRemoveReference} onLocateReference={onLocateReference}
                 onToggleReferenceRole={onToggleReferenceRole} onUpdateReference={handleUpdateReference} />
-              <SkillPicker choiceKey={currentSession?.id ?? workbenchProjectSkillKey(projectId)} projectId={projectId} disabled={isTurnRunning || stopping || creationStopping} />
             </div>
-            {discussing && <div className="wb-discussion-mode">
-              <strong>
-                {resolved.readOnlyPlan ? '只讨论 · 不改工程' : `${resolved.brand.short} 暂不支持只读模式（只讨论 / ask）`}
-              </strong>
-              <Button type="button" variant="ghost" size="xs" disabled={!canChangeMode}
-                onClick={() => changeMode('modify', sessionDraft.draft.text)}>
-                切换到制作
-              </Button>
-            </div>}
-            <LeiBoxComposer
+            {discussing && !resolved.readOnlyPlan && (
+              <div className="wb-discussion-mode" role="status">
+                {resolved.brand.short} 不支持只读讨论，请切换模型或选择「可制作」。
+              </div>
+            )}
+            <WorkbenchComposer
+              key={sessionDraft.key}
+              projectId={projectId}
+              skillPicker={<SkillPicker choiceKey={currentSession?.id ?? workbenchProjectSkillKey(projectId)} projectId={projectId} compact disabled={isTurnRunning || stopping || creationStopping} />}
+              uploading={uploadBusy}
+              locked={composerHardLocked}
+              onFiles={uploadsAvailable ? addUploadFiles : undefined}
+              blockReason={resolved.blockReason || (discussing ? resolved.readOnlyPlanReason : null)}
+              discussing={discussing}
+              canChangeMode={canChangeMode && !compacting}
+              readOnlyPlan={resolved.readOnlyPlan}
+              onMode={readOnly => changeMode(readOnly ? 'query' : 'modify', sessionDraft.draft.text)}
               focusRequestKey={focusChatKey}
-              /* 「引用资源 / 上传 / 清理 / 压缩」并进输入框内左下的「+」（R5 F4-1），不再在输入区上方单占一行 */
               addMenu={[
                 {
                   id: 'pick',
@@ -951,7 +967,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                 ...(uploadsAvailable ? [{
                   id: 'upload',
                   label: uploadBusy ? `正在上传 ${uploadPending} 个文件…` : '上传本地文件',
-                  hint: '图片、视频或音频素材',
+                  hint: '可拖入或粘贴，支持影音、图片、字幕和文本',
                   icon: SemIcons.upload,
                   disabled: uploadBusy,
                   onSelect: openUploadPicker,
@@ -961,7 +977,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                   label: '只讨论',
                   hint: resolved.readOnlyPlan ? '询问或规划，不修改工程' : `${resolved.brand.short} 暂不支持只读模式`,
                   icon: SemIcons.chat,
-                  disabled: !canChangeMode || !resolved.readOnlyPlan,
+                  disabled: !canChangeMode || compacting || !resolved.readOnlyPlan,
                   onSelect: () => changeMode('query', sessionDraft.draft.text),
                 }] : []),
                 {
@@ -974,39 +990,26 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                   disabled: isTurnRunning || stopping || creationStopping || !references.some((r) => r.role !== 'target'),
                   onSelect: onClearReferences,
                 },
-                ...(projectId && currentSession?.id && supportsCompact ? [{
-                  id: 'compact',
-                  label: compacting ? '正在压缩上下文…' : '压缩上下文',
-                  hint: '精简历史对话以释放窗口',
-                  icon: SemIcons.minimize,
-                  disabled: !canCompact || compacting,
-                  onSelect: handleCompact,
-                }] : []),
               ]}
               /* 占位词随模式，与胶囊高亮同一判定（契约 §12.1） */
               placeholder={starting && composeMode === 'modify' ? '描述主题、画面或风格…' : composerPlaceholderFor(composeMode)}
-              harnesses={composerHarnesses}
-              harnessLoading={harnessLoading}
               engineStatusLabel={engineStatusLabel}
-              harness={selectedHarness?.id ?? resolved.harnessId}
-              onHarnessChange={setHarnessId}
-              selectedModel={backendModels.length ? effectiveModel : undefined}
-              onModelChange={setModel}
-              onThinkingChange={setWorkbenchEffort}
-              selectedEffort={workbenchEffort}
-              modelTrigger="square"
               modelPicker={
-                <HarnessModelPicker
-                  selection={engineSelection}
+                <WorkbenchModelCapsule
+                  probe={probe}
+                  resolved={resolved}
                   onSelect={setSelection}
-                  variant="square"
-                  disabled={composerHardLocked}
+                  onModeChange={setMode}
+                  disabled={composerHardLocked || compacting}
                   onOpenSettings={onOpenSettings}
                 />
               }
-              showContextRing={Boolean(wbContextUsage || (typeof wbPromptTokens === 'number' && wbPromptTokens > 0))}
-              contextUsage={wbContextUsage}
-              contextUsageFallbackTokens={wbPromptTokens}
+              tokens={wbPromptTokens}
+              windowSize={wbWindowSize}
+              supportsCompact={supportsCompact}
+              canCompact={canCompact}
+              compacting={compacting}
+              onCompact={handleCompact}
               contextPanel={wbMeterPanel}
               busy={sendingQuestion || isTurnRunning || stopping || creationStopping}
               /* 会话回复流或创作回合在跑时都给真实停止键；纯渲染等不可由聊天停止的工程任务仍保持锁定。 */
@@ -1073,7 +1076,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                 sessionDraft.updateDraft({ text })
               }}
               onFlush={(text) => {
-                /* 发出后输入框失焦 / 重建时，官方组件会把框里还没来得及清掉的原话 flush 回草稿：这一次不收。 */
+                /* 不把发出前的文本重新写回当前草稿。 */
                 if (isLateEcho(text)) return
                 sessionDraft.flushText(text)
               }}
