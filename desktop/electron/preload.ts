@@ -37,6 +37,16 @@ const bridge = {
   },
   /** 用户确认后开始下载更新（默认不自动下载，避免创作中途抢带宽）。 */
   downloadUpdate: () => ipcRenderer.invoke('fengmotion:download-update'),
+  /** 无边框顶栏：读取平台、按钮布局与当前窗口状态。 */
+  windowChrome: () => ipcRenderer.invoke('fengmotion:window-chrome'),
+  /** 无边框顶栏：执行窗口控制动作（关闭 / 最小化 / 最大化或还原 / 双击标题栏）。 */
+  windowControl: (action: string) => ipcRenderer.invoke('fengmotion:window-control', action),
+  /** 无边框顶栏：订阅窗口聚焦 / 最大化 / 全屏状态变化。 */
+  onWindowState: (handler: (state: { maximized: boolean; fullscreen: boolean; focused: boolean }) => void) => {
+    const listener = (_event: unknown, state: { maximized: boolean; fullscreen: boolean; focused: boolean }) => handler(state)
+    ipcRenderer.on('fengmotion:window-state', listener)
+    return () => ipcRenderer.removeListener('fengmotion:window-state', listener)
+  },
 }
 
 try {

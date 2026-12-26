@@ -16,13 +16,55 @@ body.studio-shell #app > header.fm-titlebar,
   height: var(--fm-titlebar-h, 40px);
   width: 100%;
   margin: 0;
-  padding: 0 12px 0 17px;
+  padding: 0 12px 0 14px;
   border: 0;
   background: transparent;
   color: var(--fg);
   user-select: none;
   overflow: visible;
   z-index: 45;
+}
+
+.fm-titlebar[data-platform="windows"][data-desktop="true"] {
+  padding-right: 0;
+}
+
+.fm-titlebar[data-platform="windows"][data-desktop="true"] .fm-tb-center {
+  inset: 0 360px;
+}
+
+.fm-titlebar[data-desktop="true"] {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.fm-titlebar[data-desktop="true"] button,
+.fm-titlebar[data-desktop="true"] a,
+.fm-titlebar[data-desktop="true"] input,
+.fm-titlebar[data-desktop="true"] select,
+.fm-titlebar[data-desktop="true"] [role="button"],
+.fm-titlebar[data-desktop="true"] .fm-traffic-lights,
+.fm-titlebar[data-desktop="true"] .fm-win-controls,
+.fm-titlebar[data-desktop="true"] .fm-tb-social,
+.fm-titlebar[data-desktop="true"] .fm-island-anchor,
+.fm-titlebar[data-desktop="true"] .fm-island {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 非最大化无边框桌面窗口：补一圈极细内描边，在任意桌面壁纸下都有干净边界 */
+html:has(.fm-titlebar[data-desktop="true"][data-maximized="false"]) #app::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent);
+  z-index: 999;
+}
+
+.fm-tb-macos-spacer {
+  width: 84px;
+  flex: 0 0 84px;
 }
 
 body.wb-fullscreen-active .fm-titlebar {
@@ -36,16 +78,17 @@ body.wb-fullscreen-active .fm-titlebar {
   gap: 6px;
   flex: 0 0 auto;
   min-width: 0;
+  height: 100%;
   z-index: 2;
 }
 
-/* ── macOS 风格三色窗口控制栏 ── */
+/* ── macOS 风格三色窗口控制栏（参考 MailX traffic lights 补丁）── */
 .fm-traffic-lights {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
-  margin-right: 12px;
+  padding: 4px 2px;
+  margin-right: 10px;
 }
 
 .fm-tl-btn {
@@ -57,40 +100,130 @@ body.wb-fullscreen-active .fm-titlebar {
   border: 0;
   border-radius: 50%;
   cursor: pointer;
-  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, .24);
-  transition: filter .12s ease, transform .1s ease;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15);
+  transition: background-color .1s ease, filter .12s ease, transform .1s ease;
+}
+
+html[data-theme="dark"] .fm-tl-btn {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
 }
 
 .fm-tl-btn:active {
-  filter: brightness(.86);
   transform: scale(.94);
 }
 
-.fm-tl-close { background: #ff5f57; }
-.fm-tl-min   { background: #febc2e; }
-.fm-tl-zoom  { background: #28c840; }
+.fm-tl-close { background: #ff5f57; color: #4d0000; }
+.fm-tl-min   { background: #febc2e; color: #995700; }
+.fm-tl-zoom  { background: #28c840; color: #006500; }
+
+.fm-tl-close:active { background: #e0443e; }
+.fm-tl-min:active   { background: #dea123; }
+.fm-tl-zoom:active  { background: #1aab29; }
+
+/* 窗口失焦时三色圆点柔和变灰；悬停到控制组时立刻恢复三色与符号 */
+.fm-titlebar[data-focused="false"] .fm-tl-btn {
+  background: color-mix(in srgb, var(--fg) 20%, transparent);
+}
+
+.fm-titlebar[data-focused="false"] .fm-traffic-lights:hover .fm-tl-close,
+.fm-titlebar[data-focused="false"] .fm-traffic-lights:focus-within .fm-tl-close {
+  background: #ff5f57;
+}
+
+.fm-titlebar[data-focused="false"] .fm-traffic-lights:hover .fm-tl-min,
+.fm-titlebar[data-focused="false"] .fm-traffic-lights:focus-within .fm-tl-min {
+  background: #febc2e;
+}
+
+.fm-titlebar[data-focused="false"] .fm-traffic-lights:hover .fm-tl-zoom,
+.fm-titlebar[data-focused="false"] .fm-traffic-lights:focus-within .fm-tl-zoom {
+  background: #28c840;
+}
 
 html[data-theme="tactile"] .fm-tl-btn { box-shadow: inset 0 0 0 1px var(--fg); }
-html[data-theme="tactile"] .fm-tl-close { background: var(--fg); }
-html[data-theme="tactile"] .fm-tl-min { background: var(--acc); }
-html[data-theme="tactile"] .fm-tl-zoom { background: var(--ht-rim); }
-html[data-theme="tactile"] .fm-tl-close svg { stroke: var(--ht-rim); }
+html[data-theme="tactile"] .fm-tl-close { background: var(--fg); color: var(--ht-rim); }
+html[data-theme="tactile"] .fm-tl-min { background: var(--acc); color: #22231f; }
+html[data-theme="tactile"] .fm-tl-zoom { background: var(--ht-rim); color: var(--fg); }
+html[data-theme="tactile"] .fm-titlebar[data-focused="false"] .fm-tl-btn {
+  background: color-mix(in srgb, var(--fg) 22%, var(--ht-rim));
+}
+html[data-theme="tactile"] .fm-titlebar[data-focused="false"] .fm-traffic-lights:hover .fm-tl-close,
+html[data-theme="tactile"] .fm-titlebar[data-focused="false"] .fm-traffic-lights:focus-within .fm-tl-close {
+  background: var(--fg);
+}
+html[data-theme="tactile"] .fm-titlebar[data-focused="false"] .fm-traffic-lights:hover .fm-tl-min,
+html[data-theme="tactile"] .fm-titlebar[data-focused="false"] .fm-traffic-lights:focus-within .fm-tl-min {
+  background: var(--acc);
+}
+html[data-theme="tactile"] .fm-titlebar[data-focused="false"] .fm-traffic-lights:hover .fm-tl-zoom,
+html[data-theme="tactile"] .fm-titlebar[data-focused="false"] .fm-traffic-lights:focus-within .fm-tl-zoom {
+  background: var(--ht-rim);
+}
 
 .fm-tl-btn svg {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
+  stroke: currentColor;
   fill: none;
-  stroke: rgba(0, 0, 0, .65);
-  stroke-width: 1.35;
-  stroke-linecap: round;
-  stroke-linejoin: round;
   opacity: 0;
-  transition: opacity .12s ease;
+  transition: opacity .08s ease;
 }
 
 .fm-traffic-lights:hover .fm-tl-btn svg,
 .fm-traffic-lights:focus-within .fm-tl-btn svg {
   opacity: 1;
+}
+
+/* ── Windows 11 风格扁平窗口控制栏（右置 46px 槽位）── */
+.fm-win-controls {
+  display: inline-flex;
+  align-items: stretch;
+  height: 100%;
+  margin-left: 4px;
+}
+
+.fm-win-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  transition: background-color .1s ease, color .1s ease;
+}
+
+.fm-titlebar[data-focused="false"] .fm-win-btn {
+  color: var(--dim);
+}
+
+.fm-win-btn:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.fm-win-btn:active {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.fm-win-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
+.fm-win-close:active {
+  background: #b22618;
+  color: rgba(255, 255, 255, .86);
+}
+
+.fm-win-btn svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  shape-rendering: crispEdges;
 }
 
 /* ── 右上方：关注作者 + GitHub 源码入口 ── */

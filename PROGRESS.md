@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-26 · 三分支集成与无边框一体化顶栏
+
+- **源码已改 / 本机桌面端已更新**。在独立集成分支 `feat/desktop-integrated-v0.2.1` 合入 `origin/feat/workflow-editor`、`origin/feat/bot-employee` 与 `origin/feat/multi-harness`（`origin/docs/readme-quickstart` 仅拉取为本地分支保留）。参考 MailX `window_chrome.rs` 与 macOS 交通灯补丁，新增桌面壳 `desktop/electron/window-chrome.ts`，在 Linux/Windows 使用 `frame: false` 隐藏系统顶部横栏、macOS 使用 `titleBarStyle: 'hidden'` 预留原生交通灯区域；Linux 读取 GTK `button-layout` 并在残缺布局（如 GNOME 默认 `appmenu:close`）时回退为左置完整三键 `close,minimize,maximize`；前端 `AppTitleBar.tsx` / `title-bar.css` / `desktopBridge.ts` 接入窗口控制 IPC、拖拽区域、失焦变灰悬停复色三色交通灯及最大化/还原态切换。
+- **已通过**。桌面壳编译与 20 项单测（含 `window-chrome.test.mjs`）；前端 `tsc -b`、`oxlint`（0 warnings / 0 errors）、`vite build`、1139 项单元测试（1131 通过、8 跳过、0 失败）；后端 `mvn test-compile`、`LocalStateStoreTest` + `SourceDraftServiceTest`（25/25）及可执行 JAR 打包；`verify-docs-sync`；本机 `~/.local/opt/fengmotion-desktop-v0.2.0` 全栈同步与 8 项关键文件 SHA256 对齐。启动器 `~/.local/bin/fengmotion` 与 `~/.local/bin/fengmotion-v0.2.0` 已移除 8090 自动探测覆盖，默认拉起最新随包后端（原文件已留 `.backup-20261226-pre-integrated`）。
+- **已查验**。隔离临时配置启动真实 Electron 45.2.3 桌面壳：随包后端就绪于 8080（379 条能力库、4 个内置技能），CDP 实测 `appRegion=drag`、`hdrHeight=40`、`buttons=["close","minimize","maximize"]`、`noOverlap=true`，并逐张目视核对浅色 / 深色 / 纸感三主题、悬停符号态与失焦变灰态截图。
+- **未执行**。Windows / macOS 实机验收、双击标题栏最大化实机手感验证、推送远程与公开发布。
+
 ## 2026-12-26 · 工作流编辑台逐项复验
 
 - **源码已改**。项目关联与默认技能分开操作，按技能设置时校验旧绑定。运行记录与检查器互斥，窄窗分区取景。补充断线接回、取消终态和返工后的审片状态。

@@ -22,6 +22,12 @@ import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { startBackend, type BackendHandle } from './backend'
 import { downloadUpdate, initUpdater, quitAndInstall } from './updater'
+import {
+  getWindowChrome,
+  performWindowAction,
+  watchWindowState,
+  type WindowAction,
+} from './window-chrome'
 
 /**
  * 关于模块格式（已实测，勿改回 ESM）：
@@ -157,6 +163,11 @@ function createWindow(): BrowserWindowType {
     backgroundColor: '#F2F1ED', // 与新版默认暖纸浅色主题的 --bg 一致，避免启动黑闪
     title: `${APP_NAME} · 创作空间`,
     ...(icon ? { icon } : {}),
+    resizable: true,
+    // 无边框一体化顶栏：macOS 保留原生交通灯；Linux/Windows 隐藏系统标题栏由前端绘制控制按钮
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 14 } }
+      : { frame: false }),
     // 双保险：即使有应用菜单，也让它默认隐藏（按 Alt 才出现）
     autoHideMenuBar: true,
     show: false, // 等首帧就绪再显示，避免看到空窗口
@@ -169,6 +180,8 @@ function createWindow(): BrowserWindowType {
       sandbox: true,
     },
   })
+
+  watchWindowState(win)
 
   // 禁止渲染层 window.open 弹出未受控的新 Electron 窗口；http/https 外链交由系统浏览器打开
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -379,6 +392,26 @@ if (!gotLock) {
       const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
       if (result.canceled || result.filePaths.length === 0) return null
       return result.filePaths[0]
+    })
+
+    // 无边框一体化顶栏 IPC：读取平台与按钮布局、执行窗口控制动作
+    ipcMain.handle('fengmotion:window-chrome', (event) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      return win ? getWindowChrome(win) : null
+    })
+    ipcMain.handle('fengmotion:window-control', (event, action: WindowAction) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win) return
+      const allowed: readonly string[] = [
+        'minimize',
+        'toggleMaximize',
+        'toggleFullscreen',
+        'close',
+        'titleBarDoubleClick',
+        'zoom',
+      ]
+      if (typeof action !== 'string' || !allowed.includes(action)) return
+      performWindowAction(win, action)
     })
 
     createWindow()

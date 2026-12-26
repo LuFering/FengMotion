@@ -9,6 +9,29 @@
  * 读不到（非桌面环境、preload 没注入）就返回 null，由调用方按原逻辑走默认配置。
  */
 
+export type WindowPlatform = 'macos' | 'windows' | 'linux'
+export type WindowButton = 'minimize' | 'maximize' | 'close'
+export type WindowAction =
+  | 'minimize'
+  | 'toggleMaximize'
+  | 'toggleFullscreen'
+  | 'close'
+  | 'titleBarDoubleClick'
+  | 'zoom'
+
+export interface WindowState {
+  maximized: boolean
+  fullscreen: boolean
+  focused: boolean
+}
+
+export interface WindowChrome {
+  platform: WindowPlatform
+  leading: WindowButton[]
+  trailing: WindowButton[]
+  state: WindowState
+}
+
 /** 壳注入到 window 上的对象（由 electron/preload.ts 的 contextBridge 暴露）。 */
 export interface DesktopBridge {
   runtimeConfig(): Promise<{ apiBaseUrl: string; packaged: boolean; platform: string; arch: string; distRoot?: string }>
@@ -23,6 +46,12 @@ export interface DesktopBridge {
   onUpdateStatus?(handler: (message: string) => void): () => void
   /** 用户确认后开始下载更新。 */
   downloadUpdate?(): Promise<void>
+  /** 无边框顶栏：读取平台、按钮布局与初始窗口状态。 */
+  windowChrome?(): Promise<WindowChrome | null>
+  /** 无边框顶栏：执行窗口控制动作。 */
+  windowControl?(action: WindowAction): Promise<void> | void
+  /** 无边框顶栏：订阅窗口聚焦 / 最大化 / 全屏状态变化。 */
+  onWindowState?(handler: (state: WindowState) => void): () => void
 }
 
 declare global {
@@ -34,6 +63,19 @@ declare global {
 /** 当前是否运行在 Electron 桌面壳中。 */
 export function isDesktopShell(): boolean {
   return typeof window !== 'undefined' && window.fengmotion?.isDesktop === true
+}
+
+/** 读取桌面壳提供的窗口装饰信息；不在桌面环境或老版本壳中返回 null。 */
+export async function readDesktopWindowChrome(): Promise<WindowChrome | null> {
+  const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
+  if (!bridge?.windowChrome) return null
+  try {
+    const chrome = await bridge.windowChrome()
+    if (!chrome || typeof chrome !== 'object') return null
+    return chrome
+  } catch {
+    return null
+  }
 }
 
 /** 读取壳给的运行时配置；不在桌面环境返回 null。 */

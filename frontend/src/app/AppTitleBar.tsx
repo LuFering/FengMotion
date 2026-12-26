@@ -1,6 +1,15 @@
+import { useEffect, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
+import {
+  isDesktopShell,
+  readDesktopWindowChrome,
+  type WindowAction,
+  type WindowButton,
+  type WindowPlatform,
+  type WindowState,
+} from '@/shared/lib/desktopBridge'
 import type { Settings } from '@/features/settings/model/settings-model'
 import { DynamicIsland } from './DynamicIsland'
 
@@ -34,6 +43,9 @@ const THEME_OPTIONS: readonly {
   { id: 'tactile', label: '纸感模式', icon: SemIcons.fileText },
 ]
 
+const DEFAULT_BUTTONS: WindowButton[] = ['close', 'minimize', 'maximize']
+const DEFAULT_STATE: WindowState = { maximized: false, fullscreen: false, focused: true }
+
 export interface AppTitleBarProps {
   navCollapsed?: boolean
   onToggleNav?: () => void
@@ -45,17 +57,13 @@ export interface AppTitleBarProps {
   onJumpToProject?: (projectId: string) => void
 }
 
-type WindowControlAction = 'close' | 'minimize' | 'zoom'
-
-function triggerWindowControl(action: WindowControlAction) {
-  const bridge = (window as Window & {
-    fengmotion?: { windowControl?: (act: WindowControlAction) => void }
-  }).fengmotion
+function triggerWindowControl(action: WindowAction) {
+  const bridge = typeof window === 'undefined' ? undefined : window.fengmotion
   if (bridge?.windowControl) {
-    bridge.windowControl(action)
+    void bridge.windowControl(action)
     return
   }
-  if (action === 'zoom' && typeof document !== 'undefined') {
+  if ((action === 'toggleMaximize' || action === 'zoom' || action === 'toggleFullscreen') && typeof document !== 'undefined') {
     if (document.fullscreenElement) {
       void document.exitFullscreen?.().catch(() => undefined)
     } else {
@@ -64,11 +72,145 @@ function triggerWindowControl(action: WindowControlAction) {
   }
 }
 
+function buttonMeta(button: WindowButton, maximized: boolean): {
+  label: string
+  ariaLabel: string
+  action: WindowAction
+  className: string
+} {
+  if (button === 'close') {
+    return { label: '关闭窗口', ariaLabel: '关闭窗口', action: 'close', className: 'fm-tl-close' }
+  }
+  if (button === 'minimize') {
+    return { label: '最小化', ariaLabel: '最小化窗口', action: 'minimize', className: 'fm-tl-min' }
+  }
+  return {
+    label: maximized ? '还原窗口' : '最大化窗口',
+    ariaLabel: maximized ? '还原窗口' : '最大化窗口',
+    action: 'toggleMaximize',
+    className: 'fm-tl-zoom',
+  }
+}
+
+function TrafficLightGlyph({ button, maximized }: { button: WindowButton; maximized: boolean }) {
+  if (button === 'close') {
+    return (
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M3.2 3.2l5.6 5.6M8.8 3.2l-5.6 5.6" strokeWidth={1.5} strokeLinecap="round" fill="none" />
+      </svg>
+    )
+  }
+  if (button === 'minimize') {
+    return (
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M2.5 6h7" strokeWidth={1.5} strokeLinecap="round" fill="none" />
+      </svg>
+    )
+  }
+  if (maximized) {
+    return (
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M2.2 6h3.8v3.8L2.2 6zm7.6 0H6V2.2L9.8 6z" stroke="none" fill="currentColor" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M3 7.5V3h4.5L3 7.5zm6-3V9H4.5L9 4.5z" stroke="none" fill="currentColor" />
+    </svg>
+  )
+}
+
+function WindowsGlyph({ button, maximized }: { button: WindowButton; maximized: boolean }) {
+  if (button === 'minimize') {
+    return (
+      <svg viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M1 5h8" />
+      </svg>
+    )
+  }
+  if (button === 'close') {
+    return (
+      <svg viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
+      </svg>
+    )
+  }
+  if (maximized) {
+    return (
+      <svg viewBox="0 0 10 10" aria-hidden="true">
+        <rect x="1.5" y="3" width="5.5" height="5.5" />
+        <path d="M3 3V1.5h5.5V7H7" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 10 10" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="7" height="7" />
+    </svg>
+  )
+}
+
+function WindowControls({
+  platform,
+  buttons,
+  maximized,
+}: {
+  platform: WindowPlatform
+  buttons: WindowButton[]
+  maximized: boolean
+}) {
+  if (buttons.length === 0) return null
+  if (platform === 'windows') {
+    return (
+      <div className="fm-win-controls" role="group" aria-label="窗口控制">
+        {buttons.map((btn) => {
+          const meta = buttonMeta(btn, maximized)
+          return (
+            <HintTooltip key={btn} label={meta.label} side="bottom" sideOffset={8}>
+              <button
+                type="button"
+                className={`fm-win-btn fm-win-${btn}`}
+                aria-label={meta.ariaLabel}
+                data-window-button={btn}
+                onClick={() => triggerWindowControl(meta.action)}
+              >
+                <WindowsGlyph button={btn} maximized={maximized} />
+              </button>
+            </HintTooltip>
+          )
+        })}
+      </div>
+    )
+  }
+
+  return (
+    <div className="fm-traffic-lights" role="group" aria-label="窗口控制">
+      {buttons.map((btn) => {
+        const meta = buttonMeta(btn, maximized)
+        return (
+          <HintTooltip key={btn} label={meta.label} side="bottom" sideOffset={8}>
+            <button
+              type="button"
+              className={`fm-tl-btn ${meta.className}`}
+              aria-label={meta.ariaLabel}
+              data-window-button={btn}
+              onClick={() => triggerWindowControl(meta.action)}
+            >
+              <TrafficLightGlyph button={btn} maximized={maximized} />
+            </button>
+          </HintTooltip>
+        )
+      })}
+    </div>
+  )
+}
+
 /**
- * 全宽一体化桌面顶栏（40px，与左侧导航共用无割裂画布底板）：
- * - 左区：macOS 三色窗口控制栏
+ * 全宽一体化桌面顶栏（40px，参考 MailX 无边框融合方案）：
+ * - 桌面端 Linux/Windows 隐藏系统标题栏，macOS 保留原生交通灯并预留 84px 安全区
  * - 中上侧：灵动岛（内嵌对话台同源跟随光标机器人 EyeTracker，支持弹簧形变展开控制台）
- * - 右区：关注作者与 GitHub 源码入口 + 全局搜索 + 三主题快速切换图标簇
+ * - 右区：关注作者与 GitHub 源码入口 + 全局搜索 + 三主题快速切换图标簇（Windows 时最右置窗口按钮）
  */
 export function AppTitleBar({
   onNavigateHome,
@@ -82,48 +224,49 @@ export function AppTitleBar({
   const activeTheme = THEME_OPTIONS[activeIndex >= 0 ? activeIndex : 0]
   const nextTheme = THEME_OPTIONS[((activeIndex >= 0 ? activeIndex : 0) + 1) % THEME_OPTIONS.length]
   const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+  const desktop = isDesktopShell()
+
+  const [platform, setPlatform] = useState<WindowPlatform>(isMac ? 'macos' : 'linux')
+  const [leadingButtons, setLeadingButtons] = useState<WindowButton[]>(
+    desktop && isMac ? [] : DEFAULT_BUTTONS,
+  )
+  const [trailingButtons, setTrailingButtons] = useState<WindowButton[]>([])
+  const [windowState, setWindowState] = useState<WindowState>(DEFAULT_STATE)
+
+  useEffect(() => {
+    if (!desktop) return
+    let active = true
+    void readDesktopWindowChrome().then((chrome) => {
+      if (!active || !chrome) return
+      setPlatform(chrome.platform)
+      setLeadingButtons(chrome.leading)
+      setTrailingButtons(chrome.trailing)
+      setWindowState(chrome.state)
+    })
+    const unsubscribe = window.fengmotion?.onWindowState?.((next) => {
+      if (active) setWindowState(next)
+    })
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [desktop])
 
   return (
-    <header className="fm-titlebar" data-slot="title-bar" aria-label="顶部工具与 Agent 灵动岛栏">
+    <header
+      className="fm-titlebar"
+      data-slot="title-bar"
+      data-platform={platform}
+      data-focused={windowState.focused ? 'true' : 'false'}
+      data-maximized={windowState.maximized ? 'true' : 'false'}
+      data-desktop={desktop ? 'true' : 'false'}
+      aria-label="顶部工具与 Agent 灵动岛栏"
+    >
       <div className="fm-tb-leading">
-        <div className="fm-traffic-lights" role="group" aria-label="窗口控制">
-          <HintTooltip label="关闭窗口" side="bottom" sideOffset={8}>
-            <button
-              type="button"
-              className="fm-tl-btn fm-tl-close"
-              aria-label="关闭窗口"
-              onClick={() => triggerWindowControl('close')}
-            >
-              <svg viewBox="0 0 8 8" aria-hidden="true">
-                <path d="M2 2l4 4M6 2l-4 4" />
-              </svg>
-            </button>
-          </HintTooltip>
-          <HintTooltip label="最小化" side="bottom" sideOffset={8}>
-            <button
-              type="button"
-              className="fm-tl-btn fm-tl-min"
-              aria-label="最小化窗口"
-              onClick={() => triggerWindowControl('minimize')}
-            >
-              <svg viewBox="0 0 8 8" aria-hidden="true">
-                <path d="M1.75 4h4.5" />
-              </svg>
-            </button>
-          </HintTooltip>
-          <HintTooltip label="切换全屏" side="bottom" sideOffset={8}>
-            <button
-              type="button"
-              className="fm-tl-btn fm-tl-zoom"
-              aria-label="切换全屏"
-              onClick={() => triggerWindowControl('zoom')}
-            >
-              <svg viewBox="0 0 8 8" aria-hidden="true">
-                <path d="M2 4.8V2h2.8M6 3.2V6H3.2" />
-              </svg>
-            </button>
-          </HintTooltip>
-        </div>
+        {desktop && platform === 'macos' && !windowState.fullscreen && (
+          <div className="fm-tb-macos-spacer" aria-hidden="true" />
+        )}
+        <WindowControls platform={platform} buttons={leadingButtons} maximized={windowState.maximized} />
       </div>
 
       <div className="fm-tb-center">
@@ -186,6 +329,8 @@ export function AppTitleBar({
             </Button>
           </HintTooltip>
         )}
+
+        <WindowControls platform={platform} buttons={trailingButtons} maximized={windowState.maximized} />
       </div>
     </header>
   )
