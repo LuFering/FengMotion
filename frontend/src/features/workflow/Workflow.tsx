@@ -23,7 +23,7 @@ import { workflowArtifactMedia } from './services/workflow/renderEvidence'
 import { studioHttpApi } from '@/api'
 import type { WorkflowPreset } from '@/api/skillPresets'
 import type { AvailableSkill } from '@/api/skills'
-import { getSkillIntegration } from '@/api/skillIntegrations'
+import type { SkillIntegration } from '@/api/skillIntegrations'
 import { getProjectWorkflowBinding } from '@/api/projectWorkflowBindings'
 import {
   listSkillWorkflowSummaries,
@@ -151,17 +151,9 @@ export function Workflow({ onOpenProject, onOpenWorkbench, launch = null, onLaun
     } catch (error) { toast(errorMessage(error, '工作流创建失败，请重试。')) }
   }
 
-  const createFromSkill = async (skill: AvailableSkill) => {
+  const createFromSkill = (skill: AvailableSkill, integration: SkillIntegration) => {
     try {
-      const integration = skill.builtin ? null : await getSkillIntegration(skill.id)
-      if (integration?.spec.purpose === 'helper') {
-        toast('这项技能用于辅助制作，可在已选工作流中通过检索使用。原文件已保留，无需另建出片工作流。')
-        return
-      }
-      const wf = workflowService.createFromSourceSkill(skill, undefined, {
-        integrationRevision: integration?.revision || undefined,
-        ...(integration && integration.revision > 0 && integration.spec.purpose === 'video' ? { integration } : {}),
-      })
+      const wf = workflowService.createFromSourceSkill(skill, undefined, { integration })
       setPresetStudioOpen(false)
       setPage({ kind: 'editor', id: wf.id })
     } catch (error) { toast(errorMessage(error, '工作流创建失败，请重试。')) }

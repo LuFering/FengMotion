@@ -74,6 +74,28 @@ test('API 包装：GET / PUT / POST 走冻结路径与 body，URL 编码技能 i
   assert.deepEqual(JSON.parse(calls[2].body), { expectedRevision: 3 })
 })
 
+test('自动整理只提交读取到的修订号，冲突不重试', async () => {
+  const { http, calls } = clientWith(() => ({ status: 409, body: { code: 'integration_revision_conflict', message: '已更新' } }))
+  const resource = apiMod.createSkillIntegrationsResource(http)
+  await assert.rejects(resource.generate('pkg/film', 4), e => e.httpStatus === 409)
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/skills\/pkg%2Ffilm\/integration\/generate$/)
+  assert.equal(calls[0].method, 'POST')
+  assert.deepEqual(JSON.parse(calls[0].body), { expectedRevision: 4 })
+})
+
+test('只为通过检查且有步骤的视频技能创建工作流，缺失时显示服务端原因', () => {
+  const spec = { purpose: 'video', execution: 'remotion', steps: [{ id: 'film' }] }
+  const ready = { ...integrationFixture(), status: 'checked', executionReady: true, spec }
+  const issue = draftMod.workflowGenerationIssue
+  assert.equal(issue(ready), null)
+  assert.ok(issue({ ...ready, status: 'draft' }))
+  assert.match(issue({ ...ready, spec: { ...spec, purpose: 'helper' } }), /辅助/)
+  assert.ok(issue({ ...ready, spec: { ...spec, steps: [] } }))
+  assert.ok(issue({ ...ready, spec: { ...spec, execution: 'tool' } }))
+  assert.equal(issue({ ...ready, executionReady: false, checks: [{ status: 'missing', message: '缺少依赖' }] }), '缺少依赖')
+})
+
 test('API 包装：412 变成 precondition_failed，界面据此走「重新读取」', async () => {
   const { http } = clientWith(() => ({ status: 412, body: { code: 'precondition_failed', message: 'revision mismatch' } }))
   const resource = apiMod.createSkillIntegrationsResource(http)

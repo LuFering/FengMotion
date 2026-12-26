@@ -17,6 +17,13 @@ import {
   type SkillIntegrationSpec,
 } from '@/api/skillIntegrations'
 
+export function workflowGenerationIssue({ status, executionReady, spec, checks }: SkillIntegration): string | null {
+  if (spec.purpose === 'helper') return '这项技能用于辅助制作，可在其他工作流中使用。'
+  const supported = spec.execution === 'remotion' || spec.execution === 'native-page'
+  if (status === 'checked' && executionReady && supported && spec.purpose === 'video' && spec.steps.length) return null
+  return checks.find(check => check.status === 'missing')?.message || '制作条件尚未满足，请打开接入说明查看检查结果。'
+}
+
 export type IntegrationJsonSection = 'inputs' | 'requirements' | 'reviewChecks' | 'outputs'
 
 export interface AdvancedSectionDef {

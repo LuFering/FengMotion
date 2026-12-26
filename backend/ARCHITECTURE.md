@@ -154,6 +154,8 @@ backend/
 
 ## 通用技能与辅助检索（2026-11-28）
 
+`skill/service/SkillSourceGuide` 只读取清单内的入口及相对链接 Markdown，为 Remotion 创作指南匹配来源位置，或为无工具文本模型提供带行号的原文。生成、保存和检查由 `SkillIntegrationService` 协调，工作流与制作作业仍由各自模块显式创建。
+
 `skill/SkillIntegrationService`与Validator、DraftModel负责只读包旁的独立接入说明；模型只有文本整理权限。`creation/SkillStepProgress`和RuntimeService负责项目进度/技术检查，绑定固定说明修订。`retrieval/ImportedSkillCorpus`、SourceService与Configuration负责辅助技能语料和真实来源文本读取，`creation-tools/library.mjs`为所有创作引擎提供search/read/use。`common/InstalledToolProbe`只执行固定环境探针。依赖仍保持creation→skill/retrieval，skill通过事件通知retrieval，模块无环测试覆盖。
 
 ## 来源技能步骤执行（2026-11-28）

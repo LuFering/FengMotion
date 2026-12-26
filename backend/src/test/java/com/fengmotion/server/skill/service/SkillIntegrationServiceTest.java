@@ -24,6 +24,9 @@ class SkillIntegrationServiceTest {
     @BeforeEach void setup() throws Exception {
         root=Files.createDirectories(temp.resolve("packages/new-studio/rev"));Files.createDirectories(root.resolve("skills/design"));
         Files.writeString(root.resolve("skills/design/SKILL.md"),"---\nname: unfamiliar-atelier\n---\n## 先选方向\n展示样图后确认。\n## 制作\n保留原画法。\n## 审阅\n检查画面与声音。\n");
+        scan();
+    }
+    private void scan() throws Exception {
         var report=new SkillInventoryScanner().scan(root);String pkgId="12345678-1234-4123-8123-123456789abc";
         var pkg=new SkillPackage(pkgId,"unknown-owner","new-studio",null,"a".repeat(40),"",root.toString(),report.files().size(),1,report,Instant.now());
         packages=mock(SkillPackageRepository.class);when(packages.findAll()).thenReturn(List.of(pkg));when(packages.findById(pkgId)).thenReturn(Optional.of(pkg));
@@ -113,4 +116,127 @@ class SkillIntegrationServiceTest {
         assertTrue(service.check(id,first.revision()).executionReady());
     }
 
+
+    @Test void generatesFromLinkedRulesAndReusesOnlyTheCheckedRevision() throws Exception {
+        Path skill = root.resolve("skills/design");
+        Files.writeString(skill.resolve("SKILL.md"), """
+                ---
+                name: motion-guide
+                ---
+                ## Creating a Remotion video
+                [设计](./design.md)
+                ## Installation
+                Do not run anything.
+                """);
+        Files.writeString(skill.resolve("design.md"), "Register <Composition>. See [Motion](../motion.md#time).");
+        Files.writeString(root.resolve("skills/motion.md"), "# Timing\nUse useCurrentFrame() with interpolate().");
+        scan();
+        service.setDraftModel(source -> { throw new AssertionError("本地有完整依据，不应调用模型"); });
+        var blocked = service.generate(id, 0);
+        assertFalse(blocked.executionReady(), "未配置 Remotion 依赖时不能报告就绪");
+        assertEquals(2, blocked.revision());
+        var steps = blocked.spec().path("steps");
+        assertEquals(2, steps.size());
+        assertEquals("skills/design/SKILL.md#L4", steps.get(0).path("sourceRef").asText());
+        assertEquals("skills/motion.md#L2", steps.get(1).path("sourceRef").asText());
+        assertTrue(steps.get(1).path("instruction").asText().contains(steps.get(0).path("outputs").get(0).asText()));
+        Path modules = temp.resolve("modules");
+        for (String name : List.of("react", "remotion"))
+            Files.writeString(Files.createDirectories(modules.resolve(name)).resolve("package.json"), "{}");
+        service = new SkillIntegrationService(catalog, packages, json, temp.resolve("packages").toString(),
+                temp.resolve("connections").toString(), modules.toString());
+        var checked = service.generate(id, blocked.revision());
+        assertTrue(checked.executionReady());
+        assertEquals(checked.revision(), service.generate(id, checked.revision()).revision());
+        assertEquals("integration_revision_conflict", assertThrows(ApiException.class, () -> service.generate(id, 0)).getCode());
+        Files.writeString(skill.resolve("design.md"), "changed");
+        assertEquals("integration_source_changed", assertThrows(ApiException.class, () -> service.generate(id, checked.revision())).getCode());
+    }
+
+    @Test void declarationAndManualDraftTakePrecedenceOverGeneration() throws Exception {
+        var declared = spec("video", "remotion");
+        Files.writeString(root.resolve("skills/design/fengmotion.integration.json"), declared.toString());
+        scan();
+        service.setDraftModel(source -> { throw new AssertionError("不能重写随包声明或用户草稿"); });
+        var checked = service.generate(id, 0);
+        assertTrue(checked.executionReady());
+        assertEquals(declared, checked.spec());
+        var manual = declared.deepCopy();
+        ((ObjectNode)manual.path("steps").get(0)).put("title", "用户改过的标题");
+        var draft = service.save(id, new SkillIntegrationService.Save(checked.revision(), manual));
+        assertEquals(manual, service.generate(id, draft.revision()).spec());
+    }
+
+    @Test void modelReadsOnlyLinkedMarkdownAndCannotOverwriteConcurrentEdit() throws Exception {
+        var doc = root.resolve("skills/design/SKILL.md");
+        Files.writeString(doc, Files.readString(doc) + """
+                [more](./guide.md)
+                [outside](../../../outside.md)
+                [remote](https://example.org/no.md)
+                ```md
+                [example](private.md)
+                ```
+                """);
+        Files.writeString(doc.resolveSibling("guide.md"), "linked prose [cycle](SKILL.md)");
+        Files.writeString(doc.resolveSibling("private.md"), "unlinked contents");
+        scan();
+        var proposed = spec("video", "remotion");
+        service.setDraftModel(source -> {
+            assertTrue(source.contains("L1: linked prose"));
+            assertFalse(source.contains("unlinked contents"));
+            assertEquals(source.indexOf("L1: linked prose"), source.lastIndexOf("L1: linked prose"));
+            service.save(id, new SkillIntegrationService.Save(0, proposed));
+            return proposed.toString();
+        });
+        assertEquals("integration_revision_conflict", assertThrows(ApiException.class, () -> service.generate(id, 0)).getCode());
+        assertEquals(1, service.read(id).revision());
+    }
+
+    @Test void explicitStagesStayInOrderWhenTheModelOrganizesAVideoGuide() throws Exception {
+        var doc = root.resolve("skills/design/SKILL.md");
+        Files.writeString(doc, Files.readString(doc) + """
+                ## Creating a Remotion video
+                ### Step 1: choose composition
+                Register <Composition>. Use useCurrentFrame() with interpolate().
+                """);
+        scan();
+        var proposed = spec("video", "remotion");
+        var steps = proposed.withArray("steps");
+        steps.remove(3);
+        ((ObjectNode) steps.get(0)).putArray("outputs").add("styles/plan.md");
+        ((ObjectNode) steps.get(1)).putArray("allowedWrites").add("src/").add("film.config.json");
+        ((ObjectNode) steps.get(1)).putArray("outputs").add("src/index.tsx").add("film.config.json");
+        ((ObjectNode) steps.get(2)).putArray("outputs").add("qa/review.md");
+        service.setDraftModel(source -> proposed.toString());
+        var generated = service.generate(id, 0);
+        assertEquals(proposed, generated.spec());
+        assertTrue(generated.executionReady());
+        assertEquals(2, generated.revision());
+    }
+
+    @Test void linkedExampleDoesNotConvertAHelperOrLetTheModelCiteAnUnreadFile() throws Exception {
+        var doc = root.resolve("skills/design/SKILL.md");
+        Files.writeString(doc, Files.readString(doc) + "[example](example.md)");
+        Files.writeString(doc.resolveSibling("example.md"), """
+                ## Creating a Remotion video
+                Register <Composition>. Use useCurrentFrame() with interpolate().
+                """);
+        Files.writeString(doc.resolveSibling("unread.md"), "unrelated");
+        scan();
+        var helper = spec("helper", "unknown");
+        var unrelated = helper.deepCopy();
+        ((ObjectNode) unrelated.path("steps").get(0)).put("sourceRef", "skills/design/unread.md#L1");
+        service.setDraftModel(source -> unrelated.toString());
+        assertThrows(ApiException.class, () -> service.generate(id, 0));
+        assertEquals(0, service.read(id).revision());
+        service.setDraftModel(source -> helper.toString());
+        assertEquals("helper", service.generate(id, 0).spec().path("purpose").asText());
+    }
+
+    @Test void ambiguousSkillWithoutModelOrWithBrokenModelOutputDoesNotProduceAWorkflow() {
+        assertEquals("integration_model_unavailable", assertThrows(ApiException.class, () -> service.generate(id, 0)).getCode());
+        service.setDraftModel(text -> "{}{}");
+        assertThrows(ApiException.class, () -> service.generate(id, 0));
+        assertEquals(0, service.read(id).revision());
+    }
 }

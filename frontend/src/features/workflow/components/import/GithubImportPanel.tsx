@@ -5,6 +5,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { studioHttpApi } from '@/api'
 import { extractPresetValidationErrors, type SkillPackage, type WorkflowPreset } from '@/api/skillPresets'
 import { ImportAddressStep } from './ImportAddressStep'
+import type { SkillIntegration } from '@/api/skillIntegrations'
 import { PackageInventoryStep } from './PackageInventoryStep'
 import { PresetReview } from './PresetReview'
 import { useMappingGeneration } from './useMappingGeneration'
@@ -22,7 +23,7 @@ export function GithubImportPanel(props: {
   onClose: () => void
   onPresetsChanged?: () => void
   onUsePreset: (preset: WorkflowPreset) => void
-  onCreateWorkflow: (skill: AvailableSkill) => void
+  onCreateWorkflow: (skill: AvailableSkill, integration: SkillIntegration) => void
 }) {
   const { open, onClose, onPresetsChanged, onUsePreset, onCreateWorkflow } = props
   const [packages, setPackages] = useState<SkillPackage[] | null>(null)
@@ -336,7 +337,7 @@ export function GithubImportPanel(props: {
                     <button type="button" className="wf-secondary sm" onClick={() => rereadDetail(current.id)}>重新读取</button>
                   </div>
                 : current
-                ? <PackageInventoryStep
+                ? <PackageInventoryStep key={current.id}
                     pkg={current}
                     presets={byPackage(current.id)}
                     availableSkills={availableSkills?.filter((skill) => skill.packageId === current.id) ?? null}

@@ -513,12 +513,14 @@ html[data-theme='tactile'] .gi-dialog {
 
 .gi-skill-main {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
 }
 
 .gi-skill-copy {
+  flex: 1 1 240px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -541,7 +543,8 @@ html[data-theme='tactile'] .gi-dialog {
 
 .gi-skill-actions {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
 }

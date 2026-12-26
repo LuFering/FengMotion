@@ -88,28 +88,77 @@ public class SkillIntegrationService {
                 List.of(new Check("runtime","实际工程","unverified","已保存说明，尚未检查运行条件，也未试运行工程")),false,null);
         write(next);return next;
     }
+    /** Only the explicit generate action may propose a new spec. Never replace saved edits. */
+    public SkillIntegration generate(String skillId, long expectedRevision) {
+        SkillIntegration current = read(skillId);
+        if (current.revision() != expectedRevision) throw conflict();
+        Context context = context(skillId);
+        if (!context.skill().enabled()) throw invalid("技能已停用，请先启用");
+        if (!verifyFiles(context)) throw new ApiException(HttpStatus.CONFLICT, "integration_source_changed", "原始技能文件已变化，请重新导入");
+        if (current.revision() > 0) {
+            if (current.executionReady()) return requireExecutable(skillId, expectedRevision);
+            return check(skillId, expectedRevision);
+        }
+        Path declaration = Path.of(context.skill().skillPath()).resolveSibling("fengmotion.integration.json");
+        SkillIntegration draft;
+        if (Files.exists(context.root().resolve(declaration), LinkOption.NOFOLLOW_LINKS)) {
+            if (current.checks().stream().anyMatch(c -> c.id().equals("declaration")))
+                throw invalid("随包接入说明无效，请在接入说明中核对后保存");
+            draft = save(skillId, new Save(expectedRevision, current.spec()));
+        } else {
+            var guide = guide(context);
+            var local = guide.remotion(json);
+            draft = local != null ? save(skillId, new Save(expectedRevision, local))
+                    : propose(context, expectedRevision, guide);
+        }
+        return check(skillId, draft.revision());
+    }
+
+    private SkillSourceGuide guide(Context context) {
+        try {
+            if (Files.size(safe(context.root(),context.skill().skillPath())) > 120000)
+                throw invalid("技能原文较长，请先按章节整理接入说明");
+            var files = context.pkg().report().files().stream().map(file -> file.path()).collect(java.util.stream.Collectors.toSet());
+            return new SkillSourceGuide(context.root(), context.skill().skillPath(), files);
+        } catch (IOException failure) { throw io("技能原文读取失败"); }
+    }
+
     public SkillIntegration propose(String skillId,long expectedRevision){
         Context context=context(skillId);SkillIntegration current=read(skillId);
         if(current.revision()!=expectedRevision)throw conflict();
+        if(!verifyFiles(context))throw invalid("原始技能文件已变化，请重新导入");
+        return propose(context, expectedRevision, guide(context));
+    }
+
+    private SkillIntegration propose(Context context, long expectedRevision, SkillSourceGuide guide) {
+        String skillId = context.skill().id();
         if(draftModel==null)throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"integration_model_unavailable","接入说明整理模型未配置");
-        String source;
+        StringBuilder text = new StringBuilder(guide.numberedText());
+        text.append("\n包文件清单（仅说明存在，不代表可执行）：\n");
+        for(var file:context.pkg().report().files())if(text.length()<180000)text.append(file.path()).append('\n');
+        String response = draftModel.propose(text.toString());
+        if (response == null || response.isBlank()) throw invalid("模型未返回接入说明，原草稿未变");
+        response = response.strip();
+        if (response.startsWith("```") && response.endsWith("```")) {
+            int line = response.indexOf('\n');
+            if (line > 0 && line < response.length() - 3) response = response.substring(line + 1, response.length() - 3).strip();
+        }
         try {
-            Path entry=safe(context.root(),context.skill().skillPath());
-            if(Files.size(entry)>120000)throw invalid("技能原文较长，请先按章节整理接入说明");
-            StringBuilder text=new StringBuilder("来源文件："+context.skill().skillPath()+"\n");
-            var lines=Files.readAllLines(entry);for(int i=0;i<lines.size();i++)text.append("L").append(i+1).append(": ").append(lines.get(i)).append('\n');
-            text.append("\n包文件清单（仅说明存在，不代表可执行）：\n");
-            for(var file:context.pkg().report().files())if(text.length()<180000)text.append(file.path()).append('\n');
-            source=text.toString();
-        }catch(IOException error){throw io("技能原文读取失败");}
-        String response=draftModel.propose(source).strip();
-        if(response.startsWith("```")){int line=response.indexOf('\n'),end=response.lastIndexOf("```");if(line>0&&end>line)response=response.substring(line+1,end).strip();}
-        try {
-            JsonNode spec=SkillIntegrationValidator.validate(json.readTree(response));
-            for(var step:spec.path("steps"))if(!"passed".equals(referenceCheck(context,step,"").status()))throw invalid("模型给出的步骤出处无法核对，原草稿未变");
-            for(var review:spec.path("reviewChecks"))if(!"passed".equals(referenceCheck(context,review,"").status()))throw invalid("模型给出的检查出处无法核对，原草稿未变");
-            return save(skillId,new Save(expectedRevision,spec));
-        }catch(IOException invalid){throw invalid("模型没有返回合法接入说明，原草稿未变");}
+            JsonNode spec = SkillIntegrationValidator.validate(json.reader()
+                    .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                            com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+                    .readTree(response));
+            for (String field : List.of("steps", "reviewChecks")) {
+                for (var item : spec.path(field)) {
+                    if (!guide.containsReference(item.path("sourceRef").asText())
+                            || !"passed".equals(referenceCheck(context, item, "").status()))
+                        throw invalid("模型给出的出处未在本次读取的原文中找到，原草稿未变");
+                }
+            }
+            return save(skillId, new Save(expectedRevision, spec));
+        } catch (IOException invalid) {
+            throw invalid("模型没有返回合法接入说明，原草稿未变");
+        }
     }
     public synchronized SkillIntegration check(String skillId,long expectedRevision) {
         Context context=context(skillId);SkillIntegration current=read(skillId);
@@ -269,7 +318,7 @@ public class SkillIntegrationService {
         }catch(IOException failure){try{Files.deleteIfExists(history);}catch(IOException ignored){}throw io("接入说明保存失败");}
         finally{if(temporary!=null)try{Files.deleteIfExists(temporary);}catch(IOException ignored){}}
     }
-    private static Path safe(Path root,String relative) {
+    static Path safe(Path root,String relative) {
         Path rel=SkillIntegrationValidator.relative(relative);Path result=root;
         for(Path part:rel){result=result.resolve(part);if(Files.isSymbolicLink(result))throw invalid("来源路径包含符号链接");}
         return result;

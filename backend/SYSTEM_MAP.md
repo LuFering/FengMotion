@@ -168,6 +168,8 @@ sequenceDiagram
 
 映射调用不创建工具型 Agent。生成、编辑、启用均校验结构/职责；状态 draft → active → archived，来源绑定 commit。`PresetApplyService` 获取项目锁、检查在途创作，把指引与候选源码落入项目，保护用户已修改的工作稿。详见 [Skill 契约](../frontend/docs/contracts/skill-package.md)、[预设契约](../frontend/docs/contracts/workflow-preset.md)。
 
+2026-12-26 导入清单的「生成工作流」调用 `SkillIntegrationController.generate`。服务读取当前修订，优先复用已有说明，再按包内声明、`SkillSourceGuide` 或文本模型整理，写入草稿并检查。前端只用已就绪的视频步骤创建固定版本的工作流。项目绑定与实际制作独立提交。
+
 2026-11-28 增量：源Skill可直接创建工作流并通过`/projects/{id}/workflow-binding`明确绑定；请求省略skill时严格使用绑定来源，单轮覆盖不改默认。读取/制作均校验workflow仍存在且归属本项目，失效明确拒绝。原生HTML页面通过kit v2 NativeFilm保留Canvas/DOM/GSAP，并由既有渲染/快照/版本链提交；详细接口见[技能契约§11](../frontend/docs/contracts/skills.md)。
 
 ### 3.6 素材、参考、技法与检索
@@ -225,6 +227,7 @@ sequenceDiagram
 | `/reference-segments`、`/reference-collections`、`/reference-preferences` | 片段 GET / PATCH / DELETE；集合 GET / POST / PATCH / DELETE；偏好 GET / PATCH | [reference/api](src/main/java/com/fengmotion/server/reference/api) |
 | `/fx-techniques` | GET 列表、`/facets`、`/{techniqueId}`；PATCH `/{techniqueId}/state`；POST `/github/import`；GET `/{id}/semantic-suggestions` | [fx/api](src/main/java/com/fengmotion/server/fx/api) |
 | `/retrieval/search` | GET q / kinds / limit | [RetrievalController](src/main/java/com/fengmotion/server/retrieval/RetrievalController.java) |
+| `/skills/{id}/integration` | GET 当前与历史，PUT 草稿，POST `/generate`、`/prepare`、`/check` | [SkillIntegrationController](src/main/java/com/fengmotion/server/skill/api/SkillIntegrationController.java) |
 | `/skill-packages` | POST `/import`；GET 列表 / `/{id}`；DELETE `/{id}` | [SkillPackageController](src/main/java/com/fengmotion/server/skill/api/SkillPackageController.java) |
 | `/skill-packages/{packageId}/mappings`、`/workflow-presets` | POST 生成；GET 列表 / `/{id}`；PUT `/{id}/mapping`；POST `/{id}/activate`；DELETE `/{id}` 归档 | [WorkflowPresetController](src/main/java/com/fengmotion/server/preset/api/WorkflowPresetController.java) |
 | `/projects/{projectId}/workflow/preset` | GET / POST | [ProjectPresetController](src/main/java/com/fengmotion/server/preset/api/ProjectPresetController.java) |

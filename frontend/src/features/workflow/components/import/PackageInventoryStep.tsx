@@ -1,14 +1,18 @@
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { SkillPackage, WorkflowPreset } from '@/api/skillPresets'
 import type { AvailableSkill } from '@/api/skills'
 import type { GenerationFailure, GenerationState } from './useMappingGeneration'
 import { STAGE_LABEL, STATUS_LABEL, formatBytes, formatElapsed, groupProblems, packageLabel, problemLabel, shortSha } from './importDisplay'
+import { generateSkillIntegration, getSkillIntegration, type SkillIntegration } from '@/api/skillIntegrations'
+import { errorMessage } from '@/shared/lib/errorMessage'
+import { Button } from '@/shared/ui/button'
+import { workflowGenerationIssue } from './skillIntegrationDraft'
 import { SkillIntegrationPanel } from './SkillIntegrationPanel'
 
 /**
- * 第 2、3 步：清点结果一屏摘要 + 选 SKILL.md 生成预设草稿。
+ * 清点导入内容，生成步骤工作流或选做预设。
  * 脚本、命令和依赖的明细收在下面，需要时再展开。
  */
 export function PackageInventoryStep(props: {
@@ -23,11 +27,39 @@ export function PackageInventoryStep(props: {
   onGenerate: (skillPath: string) => void
   onCancel: () => void
   onOpenPreset: (preset: WorkflowPreset) => void
-  onCreateWorkflow: (skill: AvailableSkill) => void
+  onCreateWorkflow: (skill: AvailableSkill, integration: SkillIntegration) => void
 }) {
   const { pkg, presets, availableSkills, skillListError, onRetrySkills, generating, elapsedMs, failure, onGenerate, onCancel, onOpenPreset, onCreateWorkflow } = props
   // 接入说明面板：每个技能行一个，展开时读取服务端事实；开在 report 判空之前，避免条件 Hook。
   const [integrationFor, setIntegrationFor] = useState<string | null>(null)
+  const [building, setBuilding] = useState<string | null>(null)
+  const [issue, setIssue] = useState<{ id: string; text: string } | null>(null)
+  const request = useRef<symbol | null>(null)
+  useLayoutEffect(() => () => { request.current = null }, [])
+
+  async function generate(skill: AvailableSkill) {
+    if (request.current) return
+    const token = Symbol()
+    request.current = token
+    setBuilding(skill.id)
+    setIssue(null)
+    try {
+      const current = await getSkillIntegration(skill.id)
+      if (request.current !== token) return
+      const result = await generateSkillIntegration(skill.id, current.revision)
+      if (request.current !== token) return
+      const reason = workflowGenerationIssue(result)
+      if (reason) setIssue({ id: skill.id, text: reason })
+      else onCreateWorkflow(skill, result)
+    } catch (error) {
+      if (request.current === token) setIssue({ id: skill.id, text: errorMessage(error, '生成失败，请重试或编辑接入说明。') })
+    } finally {
+      if (request.current === token) {
+        request.current = null
+        setBuilding(null)
+      }
+    }
+  }
   const report = pkg.report
   if (!report) return <p className="gi-muted">正在读取清点结果…</p>
 
@@ -64,6 +96,7 @@ export function PackageInventoryStep(props: {
 
       <section className="gi-section">
         <h4>{single ? '从 Skill 创建工作流' : '选择 Skill 创建工作流'}</h4>
+        {report.skills.length > 0 && <p className="gi-muted">优先读取已有说明和包内规则。必要时会把技能文档交给文本模型整理。生成后不会自动开始制作。</p>}
         {report.skills.length === 0 && <p className="gi-muted">这个包里没有 SKILL.md，不能创建工作流。</p>}
         {skillListError && <NoticeBanner tone="error" title="技能清单暂时读不到，不能创建工作流。"
           action={{ label: '重试读取', onClick: onRetrySkills }} />}
@@ -72,7 +105,7 @@ export function PackageInventoryStep(props: {
             const existing = presets.filter((p) => p.skillPath === s.path)
             const running = busyHere && generating?.skillPath === s.path
             const failed = failure?.skillPath === s.path && !running ? failure : null
-            const blocked = !!generating && !running
+            const blocked = !!building || (!!generating && !running)
             const sourceSkill = availableSkills?.find((skill) => skill.packageId === pkg.id && skill.skillPath === s.path)
             return (
               <li key={s.path} className="gi-skill" data-running={running || undefined}>
@@ -84,12 +117,15 @@ export function PackageInventoryStep(props: {
                     {s.frontmatterError && <p className="gi-bad-text">frontmatter 解析失败：{s.frontmatterError}</p>}
                   </div>
                   <div className="gi-skill-actions">
-                    {sourceSkill?.enabled && <button type="button" className="wf-primary sm" onClick={() => onCreateWorkflow(sourceSkill)}>创建工作流</button>}
+                    {sourceSkill?.enabled && <Button className="wf-primary sm" size="sm" disabled={!!building || !!generating} onClick={() => void generate(sourceSkill)}>
+                      {building === sourceSkill.id ? '正在解析与检查…' : '生成工作流'}
+                    </Button>}
                     {sourceSkill && !sourceSkill.enabled && <span className="gi-muted">技能已停用</span>}
                     {availableSkills && !sourceSkill && !skillListError && <span className="gi-muted">技能尚未进入可用清单</span>}
                     <button
                       type="button"
                       className="wf-secondary sm"
+                      disabled={!!building}
                       aria-expanded={integrationFor === s.path}
                       onClick={() => setIntegrationFor((prev) => (prev === s.path ? null : s.path))}
                     >
@@ -109,6 +145,10 @@ export function PackageInventoryStep(props: {
                   </div>
                 </div>
 
+                {sourceSkill && issue?.id === sourceSkill.id && (
+                  <NoticeBanner tone="warn" title={issue.text}
+                    action={{ label: '查看接入说明', onClick: () => setIntegrationFor(s.path) }} />
+                )}
                 {integrationFor === s.path && sourceSkill && (
                   <SkillIntegrationPanel
                     key={sourceSkill.id}
