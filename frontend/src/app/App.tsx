@@ -8,8 +8,7 @@ import { useAgentTasks } from '@/features/creation/hooks/useAgentTasks'
 import { VIEW_META, type ViewId } from '@/shared/navigation/views'
 import { buildAppSearch, historyModeFor, locationFor, readAppLocation, resolveStartView, type AppLocation } from '@/app/appLocation'
 import { AppShell } from '@/app/AppShell'
-import { TASK_STATUS_LABEL } from '@/shared/lib/status'
-import type { ShellAgentActivity, ShellAgentStatus } from '@/app/AppTitleBar'
+import { localActivities, type IslandTarget } from './islandActivity'
 import { loadSettings, saveSettings, type Settings } from '@/features/settings/model/settings-model'
 import { Home, type StartPayload } from '@/features/home/Home'
 import { prepareCreationEntry } from '@/features/creation/services/creationEntry'
@@ -18,6 +17,7 @@ import { deliverToComposer, type DeliverableAsset } from '@/features/assets/hook
 import { mergePendingDelivery, DRAFT_ATTACHMENT_LIMIT } from '@/app/pendingDelivery'
 import { toast } from '@/shared/lib/toast'
 import type { WorkbenchHomeTransfer } from '@/features/workbench/Workbench'
+import { prepareMember, type MemberTarget } from '@/features/bots/model/members'
 import type { BotLaunch } from '@/features/bots/model/types'
 import { ProjectBar } from '@/features/project/components/ProjectBar'
 import { EmptyState } from '@/shared/components/fm/EmptyState'
@@ -265,6 +265,7 @@ function AppContent() {
   const [homeTransfer, setHomeTransfer] = useState<WorkbenchHomeTransfer | null>(null)
   // 离开工作台时清掉未消费的首页交接，防止跨视图残留后回到工作台误自动发送。
   if (view !== 'production' && homeTransfer) setHomeTransfer(null)
+  const [botProject, setBotProject] = useState<string | null>(null)
   const [botLaunch, setBotLaunch] = useState<BotLaunch>()
   // 仅工作台内明确选择的那一次使用目标，日后从导航打开仍按 Bot 自己的偏好恢复。
   if (view !== 'bots' && botLaunch) setBotLaunch(undefined)
@@ -606,62 +607,41 @@ function AppContent() {
   const SUB_VIEWS = ['assets', 'render']
   const isSub = SUB_VIEWS.includes(view as string)
 
-  const shellAgentStatus = useMemo<ShellAgentStatus>(() => {
-    const projectNameById = new Map(projects.list.map((p) => [p.id, p.name]))
-    const items: ShellAgentActivity[] = []
-
-    for (const msg of chat.messages) {
-      if (msg.role !== 'ai' || !msg.streaming) continue
-      const runningTool = [...(msg.executedTools ?? [])].reverse().find((tool) => !tool.done)
-      const stageText = runningTool
-        ? `正在调用 ${runningTool.name}`
-        : msg.thinking && !msg.text
-          ? '正在思考创作方案'
-          : '正在生成回复'
-      const pid = msg.projectId ?? openProject ?? null
-      items.push({
-        id: `msg:${msg.id}`,
-        status: 'running',
-        projectId: pid,
-        projectName: (pid && projectNameById.get(pid)) || current?.name || '当前创作',
-        stageText,
-        startedAt: msg.at,
-        mock: msg.demo,
-      })
-    }
-
-    for (const record of tasks.records) {
-      const st = record.task.status
-      const running = st === 'queued' || st === 'running' || st === 'building'
-      const waiting = st === 'awaiting_info'
-      const failed = st === 'failed'
-      if (!running && !waiting && !failed && items.length >= 4) continue
-      const pid = record.projectId ?? record.request?.projectId ?? null
-      const lastEvent = record.events.at(-1)
-      items.push({
-        id: `task:${record.task.id}`,
-        status: running ? 'running' : waiting ? 'waiting' : failed ? 'failed' : st === 'cancelled' ? 'cancelled' : 'completed',
-        projectId: pid,
-        projectName: (pid && projectNameById.get(pid)) || '创作任务',
-        stageText: lastEvent?.message || record.task.title || TASK_STATUS_LABEL[st],
-        startedAt: Date.parse(record.task.createdAt) || undefined,
-        mock: record.task.mock,
-      })
-    }
-
-    const runningItems = items.filter((item) => item.status === 'running')
-    const failedItems = items.filter((item) => item.status === 'failed')
-    const waitingItems = items.filter((item) => item.status === 'waiting')
-    const primary = runningItems[0] ?? waitingItems[0] ?? failedItems[0] ?? null
-    return {
-      state: runningItems.length > 0 ? 'running' : waitingItems.length > 0 ? 'waiting' : failedItems.length > 0 ? 'failed' : 'idle',
-      runningCount: runningItems.length,
-      headline: primary ? primary.stageText : 'Agent 空闲',
-      projectName: primary ? primary.projectName : null,
-      startedAt: primary?.status === 'running' ? (primary.startedAt ?? null) : null,
-      items: [...runningItems, ...waitingItems, ...failedItems, ...items.filter(item => item.status === 'completed' || item.status === 'cancelled')].slice(0, 6),
-    }
-  }, [chat.messages, tasks.records, projects.list, openProject, current?.name])
+  const activities = useMemo(() => localActivities(chat.messages, tasks.records, openProject), [chat.messages, tasks.records, openProject])
+  const [activityRound, setActivityRound] = useState<{ projectId: string; sessionId: string; messageId: string } | null>(null)
+  if (activityRound && (view !== 'production' || activityRound.projectId !== openProject)) setActivityRound(null)
+  const openMember = (target: MemberTarget, excerpt?: string) => {
+    navigation.request(() => {
+      const project = projects.list.find(p => p.id === target.projectId)
+      if (!project) return
+      const launch = prepareMember(target, project, excerpt)
+      if (typeof launch === 'string') { toast(launch); return }
+      if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+      setBotLaunch(launch)
+      setView('bots')
+    })
+  }
+  const openActivity = ({ projectId, sessionId, messageId, workflowId, botId }: IslandTarget) => {
+    if (!projectId || !projects.list.some(p => p.id === projectId)) return
+    navigation.request(() => {
+      if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
+      if (botId) {
+        setBotLaunch({ view: 'chat', projectId, botId })
+        setView('bots')
+      } else if (workflowId) {
+        setWorkflowLaunch({ projectId, workflowId })
+        setView('methods')
+      } else {
+        const own = sessionId && threads.sessions.some(s => s.projectId === projectId && s.id === sessionId)
+        setBotReturnSession(null)
+        setOpenProject(projectId)
+        threads.setActiveId(own ? sessionId : sessionForProject(projectId))
+        if (own) rememberWorkbenchSession(projectId, sessionId)
+        setActivityRound(own && messageId ? { projectId, sessionId, messageId } : null)
+        setView('production')
+      }
+    })
+  }
 
   return (
     <TooltipProvider delayDuration={180} skipDelayDuration={260}>
@@ -681,7 +661,10 @@ function AppContent() {
                 onRetryProjects={() => void projects.refresh()}
                 openProject={openProject}
                 onOpenProject={openCreation}
-                agentStatus={shellAgentStatus}
+                activities={activities}
+                onOpenActivity={openActivity}
+                memberProjectId={view === 'bots' ? botProject : view === 'production' ? openProject : undefined}
+                onOpenMember={openMember}
                 onNewProject={() => navigation.request(() => {
                   if (window.matchMedia(NARROW_NAV_QUERY).matches) document.body.classList.add('hm-nav-hidden')
                   void startBlankCreation()
@@ -788,6 +771,8 @@ function AppContent() {
           <div id="pane-flow">
             <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载工作台" />}>
             <Workbench key={openProject!} chat={chat} tasks={tasks}
+                       activityRound={activityRound}
+                       onActivityConsumed={() => setActivityRound(null)}
                        threads={threads}
                        sessionId={activeWorkbenchSessionId}
                        sessionPinned={pinnedBotReturn !== null}
@@ -899,7 +884,7 @@ function AppContent() {
               {view === 'bots' && (
                 <Suspense fallback={<LoadingState rows={4} variant="list" label="正在加载 Bot" />}>
                   <Bots projects={projects.list} projectsLoading={projects.loading} projectError={!!projects.error}
-                        launch={botLaunch}
+                        launch={botLaunch} onProjectChange={setBotProject}
                         workbench={returnLocation?.view === 'production' && returnLocation.project && returnToCreation
                           ? { projectId: returnLocation.project, onReturn: returnToCreation.onReturn } : undefined}
                         onRetryProjects={() => void projects.refresh()} onHome={() => go('home')}

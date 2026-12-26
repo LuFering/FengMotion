@@ -1,473 +1,286 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { UiIcon, SemIcons, STATUS_ICONS } from '@/shared/icons/UiIcon'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { MemberPortrait } from '@/features/bots/components/BotParts'
+import type { MemberTarget } from '@/features/bots/model/members'
+import { CrewButton, IslandCrew } from './IslandCrew'
+import { useIslandCrew } from './useIslandCrew'
+import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
+import { useReducedMotion } from '@/shared/hooks/useReducedMotion'
 import { EyeTracker } from '@/features/workbench/components/EyeTracker'
-import type { ShellAgentActivity, ShellAgentStatus } from './AppTitleBar'
-
-const ACTIVITY_STATUS = {
-  running: { label: '执行中', icon: STATUS_ICONS.running },
-  waiting: { label: '待补充', icon: STATUS_ICONS.waiting },
-  failed: { label: '失败', icon: STATUS_ICONS.failed },
-  completed: { label: '已完成', icon: STATUS_ICONS.done },
-  cancelled: { label: '已取消', icon: STATUS_ICONS.idle },
-} as const
-
-function formatElapsed(startedAt: number | null, now: number): string {
-  if (!startedAt || !Number.isFinite(startedAt)) return ''
-  const sec = Math.max(0, Math.floor((now - startedAt) / 1000))
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-}
-
-function formatActivityTime(startedAt: number | undefined): string {
-  if (!startedAt || !Number.isFinite(startedAt)) return ''
-  return new Date(startedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-}
+import type { ProjectSummary } from '@/features/project/model/projects'
+import { activityPriority, type Activity, type IslandTarget } from './islandActivity'
+import { IslandSatellite } from './IslandSatellite'
+import { useIslandSwipe } from './useIslandSwipe'
+import { useIslandActivities } from './useIslandActivities'
 
 export interface DynamicIslandProps {
-  agentStatus: ShellAgentStatus
+  activities: Activity[]
+  projects: ProjectSummary[]
+  recent?: ProjectSummary[]
+  blocked?: boolean
+  memberProjectId?: string | null
+  onOpenMember?: (target: MemberTarget, excerpt?: string) => void
   onOpenSearch: () => void
-  onNavigateHome?: () => void
-  onJumpToProject?: (projectId: string) => void
+  onNewProject?: () => void
+  onOpenActivity?: (target: IslandTarget) => void
 }
 
-const ORB_SIZE = 30
-const COMPACT_HEIGHT = 30
-const EXPANDED_MAX_W = 416
-const FALLBACK_EXPANDED_H = 122
-
-/**
- * 顶部中枢灵动岛（Apple Dynamic Island × EyeTracker）：
- * - 使用单一容器的显式 width / height / borderRadius 弹簧形变 + 固定宽内部揭示层，
- *   避免 FLIP scaleX/Y 压扁文本、避免 AnimatePresence mode="wait" 的先停顿再弹出，
- *   并彻底隔离 CSS transform transition，保证 60/120fps 顺滑收放。
- */
-export function DynamicIsland({
-  agentStatus,
-  onOpenSearch,
-  onNavigateHome,
-  onJumpToProject,
-}: DynamicIslandProps) {
-  const [expanded, setExpanded] = useState(false)
-  const [settledExpanded, setSettledExpanded] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
-  const [viewportW, setViewportW] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
-  const [expandedH, setExpandedH] = useState(FALLBACK_EXPANDED_H)
-  const [compactW, setCompactW] = useState(260)
-
-  const shellRef = useRef<HTMLDivElement>(null)
-  const expandedContentRef = useRef<HTMLDivElement>(null)
-  const compactContentRef = useRef<HTMLDivElement>(null)
-
-  const osReduced = useReducedMotion()
-  const appReduced = typeof document !== 'undefined' && document.documentElement.dataset.motion === 'reduce'
-  const reduced = Boolean(osReduced || appReduced)
-
-  const isRunning = agentStatus.state === 'running'
-  const isWaiting = agentStatus.state === 'waiting'
-  const isFailed = agentStatus.state === 'failed'
-  const isIdle = agentStatus.state === 'idle'
-  const isOrb = isIdle && !expanded
-
+function Elapsed({ start }: { start: number }) {
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    if (typeof window === 'undefined') return
-    const onResize = () => setViewportW(window.innerWidth)
-    window.addEventListener('resize', onResize, { passive: true })
-    return () => window.removeEventListener('resize', onResize)
+    const refresh = () => setNow(Date.now())
+    const timer = window.setInterval(refresh, 1000)
+    return () => window.clearInterval(timer)
   }, [])
+  const total = Math.max(0, Math.floor((now - start) / 1000))
+  const two = (n: number) => String(n).padStart(2, '0')
+  return <span className="fm-island-time" role="timer">{two(Math.floor(total / 60))}:{two(total % 60)}</span>
+}
 
-  useEffect(() => {
-    if (!isRunning || !agentStatus.startedAt) return
-    const tick = window.requestAnimationFrame(() => setNow(Date.now()))
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => {
-      window.cancelAnimationFrame(tick)
-      window.clearInterval(timer)
-    }
-  }, [isRunning, agentStatus.startedAt])
+function Signal({ item, secondary = false }: { item: Activity; secondary?: boolean }) {
+  if (item.status === 'running' && item.startedAt) {
+    return <span className="fm-island-eq" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+  }
+  const icon = item.status === 'failed' ? SemIcons.error : item.status === 'unknown' ? SemIcons.help
+    : item.status === 'waiting' ? SemIcons.chat : item.status === 'done' ? SemIcons.check : SemIcons.clock
+  return <UiIcon icon={icon} size={secondary ? 'md' : 'sm'} />
+}
 
-  /* 点外部或按 Esc 立即收起灵动岛 */
-  useEffect(() => {
-    if (!expanded) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (shellRef.current && !shellRef.current.contains(e.target as Node)) {
-        setSettledExpanded(false)
-        setExpanded(false)
-      }
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
-        e.preventDefault()
-        setSettledExpanded(false)
-        setExpanded(false)
-      }
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [expanded])
+/** 每段代表一项活动，刻度并非完成百分比。 */
+function ActivityRing({ items, index }: { items: Activity[]; index: number }) {
+  const count = Math.min(12, items.length)
+  const arc = 360 / count
+  return <svg className="fm-island-ring" viewBox="0 0 30 30" aria-hidden="true">
+    {Array.from({ length: count }, (_, n) => {
+      const pos = items.length > count ? (index + n) % items.length : n
+      return <circle key={items[pos].id} data-state={items[pos].status} cx="15" cy="15" r="13.3" pathLength="360"
+        strokeDasharray={arc - (count === 1 ? 0 : 13) + ' 360'} strokeWidth={index === pos ? 2 : 1.15}
+        transform={'rotate(' + (arc * n - 83.5) + ' 15 15)'} />
+    })}
+  </svg>
+}
 
-  /* 实测展开层真实高度（固定宽度下测量，动画期间零文本折行） */
+const subtitleFace = { portrait: 'subtitle', icon: 'scan', tone: 3 } as const
+const faceFor = (item: Activity) => item.delegation ? subtitleFace : item.face
+const person = (item: Activity) => item.delegation ? '小字' : item.botName
+
+function actionFor(item: Activity) {
+  if (item.botId) return '看对话'
+  if (item.workflowId) return '看工作流'
+  if (item.status === 'waiting') return '去补充'
+  if (item.status === 'done') return '看结果'
+  return item.status === 'running' ? '看进度' : '去查看'
+}
+
+const spring = { type: 'spring', stiffness: 510, damping: 40, mass: 0.82 } as const
+const diameter = 30
+
+function projectName(projects: ProjectSummary[], item: Activity) {
+  return projects.find(p => p.id === item.projectId)?.name
+}
+
+function stageLabel(item: Activity) {
+  return (item.mock ? '演示 · ' : '') + (item.delegation ?? item.stage)
+}
+
+export function DynamicIsland({ activities, projects, recent = [], blocked, memberProjectId, onOpenMember, onOpenSearch, onNewProject, onOpenActivity }: DynamicIslandProps) {
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [minimized, setMinimized] = useState<string>()
+  const [selection, setSelection] = useState<{ priority: number; id: string }>()
+  const [direction, setDirection] = useState(1)
+  const [recentId, setRecentId] = useState<string>()
+  const [previewId, setPreviewId] = useState<string>()
+  const [hovering, setHovering] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const { items, dismiss } = useIslandActivities(activities, !blocked && !minimized && (hovering || focused))
+  const first = items[0]
+  const key = first && first.id + first.status
+  const priority = first && activityPriority(first)
+  const index = selection && priority === selection.priority ? Math.max(0, items.findIndex(item => item.id === selection.id)) : 0
+  const nextIndex = (index + 1) % Math.max(1, items.length)
+  const next = items.length > 1 ? items[nextIndex] : undefined
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const recentIndex = Math.max(0, recent.findIndex(p => p.id === recentId))
+  const project = onOpenActivity && recent[recentIndex]
+  const context = memberProjectId === undefined ? (first ? items[index].projectId : project?.id) : memberProjectId
+  const memberProject = onOpenMember && !blocked ? projects.find(p => p.id === context) : undefined
+  const picker = useIslandCrew(memberProject?.id, root, trigger)
+  const closePicker = useEffectEvent(picker.close)
+  const crew = picker.crew && !blocked ? projects.find(p => p.id === picker.crew?.projectId) : undefined
+  const expanded = !blocked && (!!crew || (first ? minimized !== key : toolsOpen))
+  const previewing = !crew && !!next && previewId === next.id && expanded
+  const shown = previewing ? nextIndex : index
+  const current = items[shown]
+  const name = current && projectName(projects, current)
+  const summary = crew ? '项目成员，' + crew.name : current ? [name ?? '创作任务', person(current), stageLabel(current), items.length > 1 && (shown + 1) + '/' + items.length].filter(Boolean).join('，') : '创作助手'
+  const multiple = !crew && (current ? !!next : !!project && recent.length > 1)
+  const split = expanded && (!!crew || (current ? !!next : !!onNewProject))
+  const reduced = useReducedMotion()
+  const lineId = useId()
+  const [width, setWidth] = useState(diameter)
+  if (toolsOpen && (first || blocked)) setToolsOpen(false)
+  if (!toolsOpen && recentId) setRecentId(undefined)
+  if (minimized && minimized !== key) setMinimized(undefined)
+  if (selection && (selection.priority !== priority || items[index]?.id !== selection.id)) setSelection(undefined)
+  if (previewId && !previewing) setPreviewId(undefined)
+
+  const step = (delta: number) => {
+    setPreviewId(undefined)
+    setDirection(delta)
+    if (next) {
+      const target = items[(index + delta + items.length) % items.length]
+      setSelection({ priority, id: target.id })
+    } else if (!first && recent.length > 1) {
+      setRecentId(recent[(recentIndex + delta + recent.length) % recent.length].id)
+    }
+  }
+  const { line, x, events } = useIslandSwipe(expanded && multiple, reduced, step)
+
+  // 主岛内容的自然宽度独立于弹簧，收拢时不会压缩文字或换行。
   useLayoutEffect(() => {
-    if (!expanded) return
-    const el = expandedContentRef.current
-    if (!el) return
-    const measure = () => {
-      const h = Math.ceil(el.getBoundingClientRect().height)
-      if (h > 40) setExpandedH(h)
-    }
+    const el = line.current!
+    const measure = () => setWidth(el.offsetWidth)
     measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [expanded, agentStatus.items.length, agentStatus.state, agentStatus.headline, viewportW])
-
-  /* 实测实时活动药丸的自然宽度 */
-  useLayoutEffect(() => {
-    if (expanded || isOrb) return
-    const el = compactContentRef.current
-    if (!el) return
-    const measure = () => {
-      const maxW = Math.max(160, Math.min(360, viewportW - 260))
-      const w = Math.ceil(el.scrollWidth)
-      if (w > 0) setCompactW(Math.min(maxW, Math.max(140, w)))
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [line])
+  const hasPicker = !!picker.crew
+  useEffect(() => {
+    if (!toolsOpen && !hasPicker) return
+    const close = () => { setToolsOpen(false); closePicker() }
+    if (hasPicker && !crew) { close(); return }
+    const outside = (e: Event) => { if (!root.current?.contains(e.target as Node)) close() }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', outside, true)
+    window.addEventListener('blur', close)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', outside, true)
+      window.removeEventListener('blur', close)
     }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [expanded, isOrb, agentStatus.state, agentStatus.headline, agentStatus.projectName, agentStatus.runningCount, viewportW])
+  }, [toolsOpen, hasPicker, crew])
 
-  const elapsed = isRunning ? formatElapsed(agentStatus.startedAt, now) : ''
-  const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
-  const expandedW = Math.max(260, Math.min(EXPANDED_MAX_W, viewportW - 24))
-
-  const botShape = isRunning ? 'Hexagon' : isFailed || isWaiting ? 'Cube' : 'Ball'
-  const botEyes = isFailed || isWaiting ? 'Dots' : 'Slant'
-
-  /* Apple 灵动岛弹簧曲线：展开柔韧带微回弹，收起干脆利落不发粘 */
-  const shellTransition = reduced
-    ? { duration: 0.01 }
-    : expanded
-      ? { type: 'spring' as const, stiffness: 390, damping: 29, mass: 0.74 }
-      : { type: 'spring' as const, stiffness: 460, damping: 35, mass: 0.72 }
-
-  const activeHeadline = agentStatus.items[0]?.mock
-    ? `演示 · ${agentStatus.headline}`
-    : agentStatus.headline
-
-  const openIsland = () => {
-    setSettledExpanded(false)
-    setExpanded(true)
+  const toggle = () => {
+    if (crew) { picker.close(); return }
+    if (first) setMinimized(expanded ? key : undefined)
+    else setToolsOpen(!expanded)
   }
-
-  const closeIsland = () => {
-    setSettledExpanded(false)
-    setExpanded(false)
+  const choose = (action: () => void) => {
+    trigger.current?.focus({ preventScroll: true })
+    setToolsOpen(false)
+    picker.close()
+    action()
   }
-
-  const jumpProject = (projectId: string) => {
-    closeIsland()
-    onJumpToProject?.(projectId)
-  }
-
-  const targetWidth = expanded ? expandedW : isOrb ? ORB_SIZE : compactW
-  const targetHeight = expanded ? expandedH : isOrb ? ORB_SIZE : COMPACT_HEIGHT
-  const targetRadius = expanded ? 22 : 15
-
+  const pager = multiple && <div className="fm-island-pager">
+    <Button variant="ghost" aria-label="上一项" onClick={() => step(-1)}><UiIcon icon={SemIcons.chevronLeft} size="sm" /></Button>
+    <Button variant="ghost" aria-label="下一项" onClick={() => step(1)}>
+      <span>{current ? shown + 1 : recentIndex + 1}/{current ? items.length : recent.length}</span><UiIcon icon={SemIcons.chevronRight} size="sm" />
+    </Button>
+  </div>
+  const newInMain = !project && onNewProject
+  const auxiliary = newInMain ? onOpenSearch : onNewProject
   return (
-    <div
-      ref={shellRef}
-      className="fm-agent-bar-shell fm-island-anchor"
-      data-state={agentStatus.state}
-      data-expanded={expanded || undefined}
-      data-orb={isOrb || undefined}
-    >
-      <motion.div
-        className="fm-island"
-        data-state={agentStatus.state}
-        data-expanded={expanded || undefined}
-        data-settled={settledExpanded || undefined}
-        data-orb={isOrb || undefined}
-        initial={false}
-        animate={{
-          width: targetWidth,
-          height: targetHeight,
-          borderRadius: targetRadius,
-        }}
-        whileHover={!expanded && !reduced ? { scale: isOrb ? 1.08 : 1.02 } : undefined}
-        whileTap={!expanded && !reduced ? { scale: 0.96 } : undefined}
-        transition={shellTransition}
-        onAnimationComplete={() => {
-          if (expanded) setSettledExpanded(true)
-        }}
-      >
-        {isRunning && <span className="fm-island-glow" aria-hidden="true" />}
-
-        <AnimatePresence initial={false}>
-          {isOrb && (
-            <motion.div
-              key="orb"
-              className="fm-island-layer fm-island-orb-wrap"
-              initial={reduced ? false : { opacity: 0, scale: 0.72 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
-              transition={{ duration: reduced ? 0.01 : 0.14, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <HintTooltip label="Agent 待机中" meta="点击展开" side="bottom" sideOffset={8}>
-                <button
-                  type="button"
-                  className="fm-island-orb-trigger"
-                  aria-expanded={false}
-                  aria-label="Agent 待机中，点击展开灵动岛"
-                  onClick={openIsland}
-                >
-                  <EyeTracker
-                    size={22}
-                    shape={botShape}
-                    eyes={botEyes}
-                    eyeScale={1.55}
-                    follow={72}
-                    bounce={36}
-                    within="#app"
-                    interactive={false}
-                    className="fm-island-eyt"
-                  />
-                </button>
-              </HintTooltip>
-            </motion.div>
-          )}
-
-          {!expanded && !isOrb && (
-            <motion.div
-              key="compact"
-              ref={compactContentRef}
-              className="fm-island-layer fm-island-compact"
-              initial={reduced ? false : { opacity: 0, scale: 0.94 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
-              transition={{ duration: reduced ? 0.01 : 0.14, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <button
-                type="button"
-                className="fm-island-main-trigger"
-                aria-expanded={false}
-                aria-label={`展开灵动岛：${activeHeadline}`}
-                onClick={openIsland}
-              >
-                <span className="fm-island-bot" data-state={agentStatus.state} aria-hidden="true">
-                  <EyeTracker
-                    size={20}
-                    shape={botShape}
-                    eyes={botEyes}
-                    eyeScale={1.55}
-                    follow={72}
-                    bounce={36}
-                    within="#app"
-                    interactive={false}
-                    className="fm-island-eyt"
-                  />
-                  <span className="fm-island-status-dot" data-state={agentStatus.state} />
-                </span>
-
-                <span className="fm-island-live-copy">
-                  {agentStatus.projectName && (
-                    <span className="fm-island-project">{agentStatus.projectName}</span>
-                  )}
-                  {agentStatus.projectName && <span className="fm-island-sep-dot" aria-hidden="true">·</span>}
-                  <span className="fm-island-headline">{activeHeadline}</span>
-                </span>
-
-                {isRunning && (
-                  <span className="fm-island-live-right">
-                    {agentStatus.runningCount > 1 && (
-                      <span className="fm-island-multi">+{agentStatus.runningCount - 1}</span>
-                    )}
-                    {elapsed && <span className="fm-island-elapsed">{elapsed}</span>}
-                    <span className="fm-island-eq" aria-hidden="true">
-                      <i /><i /><i /><i />
-                    </span>
-                  </span>
-                )}
-
-                {isWaiting && <span className="fm-island-pill-tag" data-tone="warn">待补充</span>}
-                {isFailed && <span className="fm-island-pill-tag" data-tone="bad">需处理</span>}
-              </button>
-            </motion.div>
-          )}
-
-          {expanded && (
-            <motion.div
-              key="expanded"
-              ref={expandedContentRef}
-              className="fm-island-layer fm-island-expanded"
-              style={{ width: expandedW }}
-              role="region"
-              aria-label="Agent 灵动岛控制台"
-              initial={reduced ? false : { opacity: 0, y: -6, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.96 }}
-              transition={reduced
-                ? { duration: 0.01 }
-                : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <div className="fm-island-exp-head">
-                <div className="fm-island-exp-hero">
-                  <span className="fm-island-exp-bot" data-state={agentStatus.state}>
-                    <EyeTracker
-                      size={36}
-                      shape={botShape}
-                      eyes={botEyes}
-                      eyeScale={1.4}
-                      follow={78}
-                      bounce={40}
-                      within="#app"
-                      interactive
-                      className="fm-island-eyt-lg"
-                    />
-                  </span>
-                  <div className="fm-island-exp-title">
-                    <div className="fm-island-exp-row">
-                      <strong>
-                        {isRunning
-                          ? (agentStatus.projectName || '正在创作')
-                          : isWaiting
-                            ? '等待你的补充'
-                            : isFailed
-                              ? '制作任务需要处理'
-                              : 'FengMotion Agent'}
-                      </strong>
-                      {isRunning && elapsed && <span className="fm-island-elapsed">{elapsed}</span>}
-                    </div>
-                    <p>
-                      {isIdle
-                        ? '随时待命 · 戳戳小机器人或按 Ctrl+K 快速跳转'
-                        : activeHeadline}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="fm-island-exp-tools">
-                  {isRunning && (
-                    <span className="fm-island-eq fm-island-eq-lg" aria-hidden="true">
-                      <i /><i /><i /><i />
-                    </span>
-                  )}
-                  <HintTooltip label="快速搜索" kbd={[isMac ? '⌘' : 'Ctrl', 'K']} side="bottom" sideOffset={8}>
-                    <button
-                      type="button"
-                      className="fm-island-exp-icon"
-                      aria-label="快速搜索"
-                      onClick={() => {
-                        closeIsland()
-                        onOpenSearch()
-                      }}
-                    >
-                      <UiIcon icon={SemIcons.search} size="xs" />
-                    </button>
-                  </HintTooltip>
-                  <HintTooltip label="收起灵动岛" kbd="Esc" side="bottom" sideOffset={8}>
-                    <button
-                      type="button"
-                      className="fm-island-exp-icon"
-                      aria-label="收起灵动岛"
-                      onClick={closeIsland}
-                    >
-                      <UiIcon icon={SemIcons.close} size="xs" />
-                    </button>
-                  </HintTooltip>
-                </div>
-              </div>
-
-              <div className="fm-island-exp-body">
-                {agentStatus.items.length === 0 ? (
-                  <div className="fm-island-exp-idle-actions">
-                    <button
-                      type="button"
-                      className="fm-island-quick-btn"
-                      onClick={() => {
-                        closeIsland()
-                        onNavigateHome?.()
-                      }}
-                    >
-                      <UiIcon icon={SemIcons.sparkles} size="xs" />
-                      <span>开始新创作</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="fm-island-quick-btn"
-                      onClick={() => {
-                        closeIsland()
-                        onOpenSearch()
-                      }}
-                    >
-                      <UiIcon icon={SemIcons.search} size="xs" />
-                      <span>快速检索项目</span>
-                      <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
-                    </button>
-                  </div>
-                ) : (
-                  <ul className="fm-island-act-list" aria-label="Agent 活动记录">
-                    {agentStatus.items.map((item: ShellAgentActivity) => {
-                      const st = ACTIVITY_STATUS[item.status]
-                      const itemElapsed = item.status === 'running'
-                        ? formatElapsed(item.startedAt ?? null, now)
-                        : formatActivityTime(item.startedAt)
-                      return (
-                        <li key={item.id} className="fm-island-act-row" data-status={item.status}>
-                          <span className="fm-island-act-ico" aria-hidden="true">
-                            <UiIcon
-                              icon={st.icon}
-                              size="sm"
-                              className={item.status === 'running' ? 'ico-spin' : undefined}
-                            />
-                          </span>
-                          <div className="fm-island-act-copy">
-                            <div className="fm-island-act-top">
-                              <strong>{item.projectName}</strong>
-                              <small>
-                                <span>{st.label}</span>
-                                {itemElapsed && <time>{itemElapsed}</time>}
-                              </small>
-                            </div>
-                            <p>{item.mock && '演示 · '}{item.stageText}</p>
-                            {item.detail && <span className="fm-island-act-detail">{item.detail}</span>}
-                          </div>
-                          {item.projectId && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              type="button"
-                              className="fm-island-act-jump"
-                              onClick={() => jumpProject(item.projectId!)}
-                            >
-                              打开
-                            </Button>
-                          )}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </div>
-
-              {isRunning && (
-                <div className="fm-island-progress-track" aria-hidden="true">
-                  <span className="fm-island-progress-bar" />
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
+    <div ref={root} className="fm-agent-bar-shell fm-island-anchor" {...picker.delivery}
+      onPointerEnter={e => { if (e.pointerType === 'mouse') setHovering(true) }}
+      onPointerLeave={() => setHovering(false)}
+      onFocus={e => setFocused(e.target.matches(':focus-visible'))}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false) }}
+      onKeyDown={e => {
+        if (crew && !e.altKey && !e.metaKey && !e.ctrlKey && ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Enter'].includes(e.key)) {
+          const faces = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-member]'))
+          const from = faces.findIndex(face => face.getAttribute('aria-pressed') === 'true')
+          if (e.key === 'Enter' && e.target !== trigger.current) return
+          e.preventDefault()
+          e.stopPropagation()
+          if (e.key === 'Enter') faces[from]?.click()
+          else {
+            const next = e.key === 'Home' ? 0 : e.key === 'End' ? faces.length - 1 : (from + (e.key === 'ArrowRight' ? 1 : -1) + faces.length) % faces.length
+            faces[next]?.focus({ preventScroll: true })
+          }
+        } else if (e.key === 'Escape' && expanded) {
+          e.stopPropagation()
+          e.preventDefault()
+          trigger.current?.focus({ preventScroll: true })
+          toggle()
+        } else if (!e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+          e.preventDefault()
+          e.stopPropagation()
+          const delta = e.key === 'ArrowRight' ? 1 : -1
+          if (!expanded) toggle()
+          else if (multiple && (first || e.target !== trigger.current)) step(delta)
+          else {
+            const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')).filter(b => b.offsetWidth)
+            const from = buttons.indexOf(e.target as HTMLButtonElement)
+            buttons[(from + delta + buttons.length) % buttons.length]?.focus({ preventScroll: true })
+          }
+        }
+      }}>
+      <div className="fm-island" data-state={current?.status ?? 'idle'} data-expanded={expanded} data-reduced={reduced}
+        data-split={split} data-preview={previewing} data-direction={previewing ? 1 : direction}
+        data-crew={!!crew} data-dropping={picker.dropping}>
+        <motion.div className="fm-island-core" initial={false} transition={reduced ? { duration: 0 } : spring}
+          animate={{ width: expanded ? width : diameter }}>
+          <Button ref={trigger} type="button" variant="ghost" className="fm-island-trigger"
+            aria-label={(expanded ? '收起' : '展开') + summary} aria-controls={lineId} aria-expanded={expanded}
+            aria-description={memberProject ? '按住横滑选择成员，拖入或粘贴文稿可预填草稿' : undefined}
+            disabled={blocked} {...picker.press} onClick={toggle}>
+            {!expanded && first && !blocked && <ActivityRing items={items} index={index} />}
+            <EyeTracker size={28} shape="Ball" eyes="Slant" eyeScale={1.69} follow={28} bounce={24} within="#app" interactive={false} />
+          </Button>
+          <div className="fm-island-line" data-multiple={multiple} id={lineId} ref={line} inert={!expanded}>
+            {crew ? <IslandCrew project={crew} excerpt={picker.crew?.excerpt} onSelect={target => {
+              const text = picker.takeExcerpt()
+              choose(() => onOpenMember?.(target, text))
+            }} /> : current ? <>
+              <Button variant="ghost" className="fm-island-link" disabled={!name || !onOpenActivity}
+                {...events} aria-label={actionFor(current) + '，' + summary} onClick={() => choose(() => onOpenActivity?.(current))}>
+                <motion.span key={current.id} className="fm-island-content" data-person={!!person(current)} style={{ x }}>
+                  {faceFor(current) && <MemberPortrait {...faceFor(current)!} size={24} />}
+                  {person(current) && <strong className="fm-island-person">{person(current)}</strong>}
+                  <span className="fm-island-project">{name ?? '创作任务'}</span>
+                  <span key={stageLabel(current)} className="fm-island-stage">{stageLabel(current)}</span>
+                  {expanded && current.status === 'running' && !!current.startedAt && <Elapsed key={current.startedAt} start={current.startedAt} />}
+                  <span className="fm-island-signal"><Signal item={current} /></span>
+                </motion.span>
+              </Button>
+              {memberProject && <CrewButton project={memberProject} onOpen={() => picker.open()} />}
+              {current.status !== 'running' && <HintTooltip label="仅隐藏这条动态" side="bottom">
+                <Button variant="ghost" className="fm-island-dismiss" aria-label={'隐藏动态 ' + (name ?? '创作任务')} onClick={() => {
+                  trigger.current?.focus({ preventScroll: true })
+                  dismiss(current.id)
+                }}><UiIcon icon={SemIcons.close} size="sm" /></Button>
+              </HintTooltip>}
+              {pager}
+            </> : <>
+              {project && <Button variant="ghost" className="fm-island-link fm-island-recent" {...events}
+                aria-label={'继续创作 ' + project.name} onClick={() => choose(() => onOpenActivity({ projectId: project.id }))}>
+                <motion.span className="fm-island-content" style={{ x }}>
+                  <span key={project.id} className="fm-island-project">{project.name}</span><span>继续创作</span><UiIcon icon={SemIcons.forward} size="sm" />
+                </motion.span>
+              </Button>}
+              {pager}
+              {memberProject && <CrewButton project={memberProject} onOpen={() => picker.open()} />}
+              {newInMain ? <Button variant="ghost" aria-label="新建创作" className="fm-island-new" onClick={() => choose(newInMain)}>
+                <UiIcon icon={SemIcons.plus} size="sm" /><span>新建创作</span>
+              </Button> : <Button variant="ghost" aria-label="全局搜索" className="fm-island-search" onClick={() => choose(onOpenSearch)}><UiIcon icon={SemIcons.search} size="sm" /></Button>}
+            </>}
+          </div>
+        </motion.div>
+        <IslandSatellite open={split} reduced={reduced}
+          label={crew ? '退出成员选择' : next ? '切换到下一项' : newInMain ? '全局搜索' : '新建创作'}
+          description={!crew && next ? [person(next), projectName(projects, next), stageLabel(next)].filter(Boolean).join('，') : undefined}
+          onPreview={!crew && next ? peek => setPreviewId(peek ? next.id : undefined) : undefined}
+          onActivate={() => { if (crew) { trigger.current?.focus({ preventScroll: true }); picker.close() } else if (next) step(1); else if (auxiliary) choose(auxiliary) }}>
+          {crew ? <UiIcon icon={SemIcons.undo} size="md" /> : next ? <span key={next.id} className="fm-island-signal" data-state={next.status}>
+            {previewing ? <UiIcon icon={SemIcons.swap} size="md" /> : faceFor(next) ? <MemberPortrait {...faceFor(next)!} size={24} /> : <Signal item={next} secondary />}
+          </span> : <UiIcon icon={newInMain ? SemIcons.search : SemIcons.plus} size="md" />}
+        </IslandSatellite>
+      </div>
+      <span className="sr-only" role="status" aria-atomic="true">{current || crew ? summary : toolsOpen && project?.name}</span>
     </div>
   )
 }

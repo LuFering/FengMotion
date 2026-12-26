@@ -134,6 +134,9 @@ export interface WorkbenchProps {
   threads?: SessionsState
   /** 切换或新建当前会话时的通知回调 */
   onSelectSession?: (id: string) => void
+  /** 从顶栏动态回到该项目下的原对话轮次。 */
+  activityRound?: { projectId: string; sessionId: string; messageId: string } | null
+  onActivityConsumed?: () => void
   /** 首页「开始」带过来的草稿与附件，进入对应项目工作台后自动发送一次 */
   homeTransfer?: WorkbenchHomeTransfer | null
   onHomeTransferConsumed?: () => void
@@ -176,7 +179,7 @@ function stripOneShotQuery(href: string, keys: string[] = ONE_SHOT_QUERY_KEYS): 
   }
 }
 
-export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
+export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, activityRound, onActivityConsumed, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
   const [workflowsSnapshot] = useState(() => workflowService.listWorkflows())
   const [runsTick, setRunsTick] = useState(0)
 
@@ -907,6 +910,17 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     setPanelOpen(true)
     selectSideTab('chat')
   }
+
+  const revealActivity = useEffectEvent((target: NonNullable<WorkbenchProps['activityRound']>) => {
+    revealRound(target.messageId, target.sessionId)
+    onActivityConsumed?.()
+  })
+  useEffect(() => {
+    if (!activityRound || activityRound.projectId !== projectId) return
+    // 等工作台挂载并完成窄窗面板初始化，再展开目标轮次。
+    const frame = requestAnimationFrame(() => revealActivity(activityRound))
+    return () => cancelAnimationFrame(frame)
+  }, [activityRound, projectId])
 
   const stageAvailability = useMemo(() => stageAvailabilityOf({
     backendStatus: backendCapability.status,

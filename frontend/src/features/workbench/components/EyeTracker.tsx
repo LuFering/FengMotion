@@ -288,7 +288,7 @@ export function EyeTracker({
         nextBlink = now + (idle ? 2000 : 2600 + Math.random() * 3200);
       }
       const since = now - blink;
-      if (since < 160) lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
+      if (blink && since < 160) lid = 1 - 0.9 * Math.sin((since / 160) * Math.PI);
 
       /* the turn that brings the front of the ball to the face's
          spot: yaw about the vertical, pitch about the horizontal */
@@ -353,6 +353,7 @@ export function EyeTracker({
       return;
     }
     let seen = true;
+    let wakeTimer = 0;
     const tick = (now: number) => {
       if (!seen || document.hidden) { raf = 0; prev = 0; return; }
       const dt = prev ? Math.min(2.5, (now - prev) / 16.67) : 1;
@@ -370,14 +371,22 @@ export function EyeTracker({
         t.y += t.vy * dt;
       }
       draw(now);
-      raf = requestAnimationFrame(tick);
+      // 顶栏常驻头像静止时不用每帧改写 SVG。指针移动或眨眼前再唤醒。
+      if (!interactive && !idle && now - blink >= 160 && Math.abs(t.tx - t.x) + Math.abs(t.ty - t.y) + Math.abs(t.vx) + Math.abs(t.vy) < 0.001) {
+        raf = 0;
+        prev = 0;
+        wakeTimer = window.setTimeout(resume, Math.max(0, nextBlink - now));
+      } else raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const resume = () => { if (!raf && seen && !document.hidden) raf = requestAnimationFrame(tick); };
+    const resume = () => {
+      window.clearTimeout(wakeTimer);
+      if (!raf && seen && !document.hidden) raf = requestAnimationFrame(tick);
+    };
     const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; resume(); });
     io.observe(el);
     document.addEventListener("visibilitychange", resume);
-    const unwatch = () => { io.disconnect(); document.removeEventListener("visibilitychange", resume); };
+    const unwatch = () => { window.clearTimeout(wakeTimer); io.disconnect(); document.removeEventListener("visibilitychange", resume); };
 
     /* ── the face goes where you are ──────────────────────────
        A spot out along the pointer's direction, further the
@@ -393,6 +402,7 @@ export function EyeTracker({
        as you arrive at its edge. */
     const frame = el.closest<HTMLElement>(within ?? ".bench-card, .dtl-block, .board, .sf-thumb") ?? el;
     const aim = (e: PointerEvent) => {
+      resume();
       const f = frame.getBoundingClientRect();
       /* The workbench also watches its navigation and header, but
          stops at the conversation edge and above the composer. */
@@ -412,7 +422,7 @@ export function EyeTracker({
       t.tx = (dx / d) * far;
       t.ty = (dy / d) * far;
     };
-    const rest = () => { t.tx = 0; t.ty = 0; };
+    const rest = () => { t.tx = 0; t.ty = 0; resume(); };
 
     /* ── idle: straight ahead, and now and then a glance ──────
        Every 5 seconds it looks off in a random direction,
@@ -445,7 +455,7 @@ export function EyeTracker({
       window.removeEventListener("pointermove", aim);
       document.documentElement.removeEventListener("pointerleave", rest);
     };
-  }, [still, idle, within, extendToViewportOrigin]);
+  }, [still, idle, within, extendToViewportOrigin, interactive]);
 
   const s = clamp(size, 16, 180);
   const [initialBody] = useState(() => SHAPES[shape] ?? SHAPES.Ball);

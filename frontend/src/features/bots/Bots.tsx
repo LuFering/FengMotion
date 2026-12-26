@@ -4,6 +4,7 @@ import { BotWorkspace } from './components/BotWorkspace'
 import { PairContext, type PairLocation } from './components/pairContext'
 import { pairedResults, partnerFor, prepareShot } from './model/pair'
 import { beginBotSend, setDrafts, taskKey, useBotDrafts } from './model/botDrafts'
+import { availableMembers, initialDraft, newPreviews } from './model/members'
 import { resolveBotLaunch } from './model/workbench'
 import { MemberFace } from './components/BotParts'
 import { Assignment } from './components/Assignment'
@@ -22,7 +23,7 @@ import { availabilityOf, refreshHarnesses } from '@/features/harness/hooks/useHa
 import { mergeHarnessesForDisplay } from '@/features/harness/model/harnesses'
 import { refreshCreation } from '@/features/chat/services/creationTurnsStore'
 import { BOT_TEMPLATES } from './model/templates'
-import { adoptedSources, canFollowUp, duplicateName, missingRequired, newBotFromTemplate, taskStateOf, threadOf, validateBot } from './model/botModel'
+import { adoptedSources, canFollowUp, duplicateName, missingRequired, taskStateOf, threadOf, validateBot } from './model/botModel'
 import { adoptionsOf, createBot, deleteBot, duplicateBot, lastUsedBotId, restoreBot, runsOf, setBotThread, updateBot, useBotStore } from './model/botStore'
 import { adoptRun, cancelBotRun, resetBotThread, resumeBotRuns, sendToBot, useStoppingRunIds, type SendToBotArgs } from './services/botRunner'
 import type { Bot, BotAdoption, BotRun, BotsPageProps, BotTemplate } from './model/types'
@@ -41,8 +42,6 @@ import './styles/bots.css'
 type SidePanel = { view: 'handoff'; runId: string } | { view: 'overview' } | { view: 'edit'; focus: ProfileSection | null } | { view: 'flow'; sessionId: string }
 
 const PROJECT_KEY = 'fengmotion:bots:project'
-const newPreviews = () => BOT_TEMPLATES.map((t) => newBotFromTemplate(t, new Date().toISOString(), crypto.randomUUID()))
-
 function readStoredProject(): string | null {
   try { return localStorage.getItem(PROJECT_KEY) } catch { return null }
 }
@@ -59,7 +58,9 @@ export function Bots(props: BotsPageProps) {
   const stopping = useStoppingRunIds()
   const { drafts, sending, sendErrors } = useBotDrafts()
   const [launch] = useState(() => props.projects.some((p) => p.id === props.launch?.projectId) ? props.launch : undefined)
-  const [entry] = useState(() => resolveBotLaunch(launch, bots, runs))
+  const [previews, setPreviews] = useState(newPreviews)
+  const available = useMemo(() => availableMembers(bots, previews), [bots, previews])
+  const [entry] = useState(() => resolveBotLaunch(launch, available, runs))
   useEffect(() => { if (launch) storeProject(launch.projectId) }, [launch])
 
   /* ── 项目：页头统一决定 ── */
@@ -69,6 +70,8 @@ export function Bots(props: BotsPageProps) {
     const lastRun = latestOf(runs.filter((r) => known(r.projectId)), (r) => r.startedAt)
     return known(pickedProject) ?? known(lastRun?.projectId) ?? props.projects[0]?.id ?? null
   }, [pickedProject, runs, props.projects])
+  const { onProjectChange } = props
+  useEffect(() => { onProjectChange?.(projectId) }, [onProjectChange, projectId])
   const project = props.projects.find((p) => p.id === projectId)
   const [panels, setPanels] = useState<Record<string, SidePanel | null>>(() => entry?.panel ? { [entry.botId]: entry.panel } : {})
   const [pair, setPair] = useState<{ project: string; ids: string[] } | null>(entry?.pair ?? null)
@@ -82,13 +85,6 @@ export function Bots(props: BotsPageProps) {
     storeProject(id)
   }
 
-  const [previews, setPreviews] = useState(newPreviews)
-  const available = useMemo(() => {
-    const missing = previews.filter((p) => !bots.some((b) => b.templateId === p.templateId))
-    const order = ['script', 'polish', 'visual', 'review', 'subtitle']
-    const rank = (bot: Bot) => bot.templateId ? order.indexOf(bot.templateId) : order.length
-    return [...bots, ...missing].sort((a, b) => rank(a) - rank(b))
-  }, [bots, previews])
   const [picked, setPicked] = useState<Record<string, string | null>>(() => launch && entry ? { [launch.projectId]: entry.botId } : {})
   const activate = (id: string | null) => {
     if (projectId) setPicked((prev) => prev[projectId] === id ? prev : { ...prev, [projectId]: id })
@@ -103,6 +99,20 @@ export function Bots(props: BotsPageProps) {
   const selected = available.find((b) => b.id === (projectId && picked[projectId]))
     ?? available.find((b) => b.id === recentId) ?? available[0]
   const [tasksOpen, setTasksOpen] = useState<string | null>(() => launch?.view === 'members' ? selected.id : null)
+  // 在 Bot 页内从顶栏切换成员，沿用页面的选择逻辑，不重挂整个工作区。
+  const lastLaunch = useRef(props.launch)
+  const followActivity = useEffectEvent(() => {
+    const target = props.launch
+    if ((target?.view !== 'chat' && target?.view !== 'template') || !props.projects.some(p => p.id === target.projectId)) return
+    const member = resolveBotLaunch(target, available, runs)
+    if (!member) return
+    pickProject(target.projectId)
+    setPicked(prev => ({ ...prev, [target.projectId]: member.botId }))
+  })
+  useEffect(() => {
+    if (props.launch !== lastLaunch.current) followActivity()
+    lastLaunch.current = props.launch
+  }, [props.launch])
   const assignOnFirstSelect = useRef(launch?.view === 'members' && launch.assign === true)
   const saveMember = (member: Bot) => {
     const template = BOT_TEMPLATES.find((t) => t.id === member.templateId)
@@ -192,13 +202,7 @@ export function Bots(props: BotsPageProps) {
     )
   }
 
-  const draftFor = (member: Bot): ComposerDraft => {
-    const values: Record<string, string> = {}
-    if (member.templateId === 'script' && member.inputs.some((i) => i.key === 'duration') && project.targetDuration && project.targetDuration > 0) {
-      values.duration = project.targetDuration + ' 秒'
-    }
-    return drafts[taskKey(projectId, member.id)] ?? { values, text: '' }
-  }
+  const draftFor = (member: Bot): ComposerDraft => drafts[taskKey(projectId, member.id)] ?? initialDraft(member, project)
   const switchTask = (id: string, assign = false, replace = selected.id) => {
     const member = available.find((b) => b.id === id)
     if (!member) return

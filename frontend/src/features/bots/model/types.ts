@@ -186,12 +186,14 @@ export interface BotTemplate {
 export type BotLaunch = { projectId: string } & (
   | { view: 'members'; assign?: boolean }
   | { view: 'chat'; botId: string }
+  | { view: 'template'; templateId: string }
   | { view: 'pair' | 'flow' | 'history'; botId: string; runId: string }
 )
 
 /** App 注入给 Bot 页的上下文（Bot 页不直接依赖 app/ 层）。 */
 export interface BotsPageProps {
   launch?: BotLaunch
+  onProjectChange?: (projectId: string | null) => void
   workbench?: { projectId: string; onReturn: () => void }
   /** 真实项目列表（App 的 useProjects） */
   projects: { id: string; name: string; cover?: string; targetDuration?: number; settings?: { width: number; height: number; fps: number } }[]

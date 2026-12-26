@@ -2,27 +2,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
 import type { Settings } from '@/features/settings/model/settings-model'
-import { DynamicIsland } from './DynamicIsland'
-
-export interface ShellAgentActivity {
-  id: string
-  status: 'running' | 'waiting' | 'failed' | 'completed' | 'cancelled'
-  projectId: string | null
-  projectName: string
-  stageText: string
-  detail?: string
-  startedAt?: number
-  mock?: boolean
-}
-
-export interface ShellAgentStatus {
-  state: 'idle' | 'running' | 'waiting' | 'failed'
-  runningCount: number
-  headline: string
-  projectName: string | null
-  startedAt: number | null
-  items: ShellAgentActivity[]
-}
+import { DynamicIsland, type DynamicIslandProps } from './DynamicIsland'
 
 const THEME_OPTIONS: readonly {
   id: Settings['theme']
@@ -37,12 +17,9 @@ const THEME_OPTIONS: readonly {
 export interface AppTitleBarProps {
   navCollapsed?: boolean
   onToggleNav?: () => void
-  onNavigateHome?: () => void
-  onOpenSearch: () => void
+  island: DynamicIslandProps
   theme: Settings['theme']
   onChangeTheme?: (next: Settings['theme']) => void
-  agentStatus: ShellAgentStatus
-  onJumpToProject?: (projectId: string) => void
 }
 
 type WindowControlAction = 'close' | 'minimize' | 'zoom'
@@ -67,16 +44,13 @@ function triggerWindowControl(action: WindowControlAction) {
 /**
  * 全宽一体化桌面顶栏（40px，与左侧导航共用无割裂画布底板）：
  * - 左区：macOS 三色窗口控制栏
- * - 中上侧：灵动岛（内嵌对话台同源跟随光标机器人 EyeTracker，支持弹簧形变展开控制台）
+ * - 中间的机器人与对话台共用 EyeTracker，创作动态只在顶栏内横向伸缩
  * - 右区：关注作者与 GitHub 源码入口 + 全局搜索 + 三主题快速切换图标簇
  */
 export function AppTitleBar({
-  onNavigateHome,
-  onOpenSearch,
+  island,
   theme,
   onChangeTheme,
-  agentStatus,
-  onJumpToProject,
 }: AppTitleBarProps) {
   const activeIndex = THEME_OPTIONS.findIndex((item) => item.id === theme)
   const activeTheme = THEME_OPTIONS[activeIndex >= 0 ? activeIndex : 0]
@@ -127,12 +101,7 @@ export function AppTitleBar({
       </div>
 
       <div className="fm-tb-center">
-        <DynamicIsland
-          agentStatus={agentStatus}
-          onOpenSearch={onOpenSearch}
-          onNavigateHome={onNavigateHome}
-          onJumpToProject={onJumpToProject}
-        />
+        <DynamicIsland {...island} />
       </div>
 
       <div className="fm-tb-trailing">
@@ -162,7 +131,7 @@ export function AppTitleBar({
             type="button"
             className="fm-tb-icon-btn"
             aria-label="快速搜索（Ctrl K）"
-            onClick={onOpenSearch}
+            onClick={island.onOpenSearch}
           >
             <UiIcon icon={SemIcons.search} size="md" strokeWidth={1.5} />
           </Button>

@@ -1,3 +1,4 @@
+import { jobUpdates } from '@/shared/lib/jobUpdates'
 import { studioHttpApi } from '@/api'
 import { stableStringify } from '@/features/chat/model/sendFingerprint'
 import { describeFailure } from '@/features/chat/model/creationTurn'
@@ -20,8 +21,12 @@ export interface CreationInput {
   skill?: string
 }
 export interface CreationJob { projectId:string; requestId:string; sessionId:string|null; userMessageId:string|null;state:string;phase:string;result:FilmCreateResult|null;error:string|null;createdAt:string
-  /** 失败原因码（契约 skills.md §9.4 RC7）：agent_timeout / agent_start_failed / agent_failed / render_check_failed …；旧后端没有 */
   selection?: CreationInput['selection'] | null
+  queued?: boolean | null
+  queueAhead?: number | null
+  startedAt?: string | null
+  phaseStartedAt?: string | null
+  /** 失败原因码（契约 skills.md §9.4 RC7），旧后端没有 */
   errorCode?:string|null
   /** true = 超时前做好的改动已写回工作稿，下一轮会接着做 */
   draftKept?:boolean|null }
@@ -65,15 +70,37 @@ export const isCreationJob=(v:unknown):v is CreationJob=>typeof v==='object'&&v!
 const EMPTY_JOB_TOLERANCE=5
 const EMPTY_JOB_REPLY='制作已提交，但暂时读不到这次任务的状态，原请求已保留。稍后在项目里重新读取，勿重复制作。'
 
+type PollInput = Pick<CreationInput, 'projectId' | 'requestId' | 'sessionId' | 'userMessageId' | 'outputMode' | 'workflow'>
+export interface CreationUpdate {
+  projectId: string
+  requestId: string
+  mode?: CreationInput['outputMode']
+  workflowId?: string
+  job: CreationJob | null
+}
+const updates = jobUpdates<CreationUpdate>()
+export const observeCreationJobs = updates.subscribe
+
 /**
  * 轮询已受理的 CreationJob（普通创作与多步工作流步骤共用）：实时回调 onState 驱动聊天/工作台流式进度，
  * 直至拿到真实 Agent 终态结果（不设 30 分钟前端硬截断）。
  */
 export async function pollCreationJob(
-  input: { projectId: string; requestId: string; sessionId?: string; userMessageId?: string },
+  input: PollInput,
   onState?: (job: CreationJob) => void,
   initialJob?: CreationJob,
 ): Promise<FilmCreateResult> {
+  const { projectId, requestId, outputMode: mode, workflow } = input
+  const report = (job: CreationJob | null) => updates.publish({ projectId, requestId, mode, workflowId: workflow?.id, job })
+  try {
+    return await readUntilSettled(input, job => { report(job); onState?.(job) }, initialJob)
+  } catch (error) {
+    report(null)
+    throw error
+  }
+}
+
+async function readUntilSettled(input: PollInput, onState: (job: CreationJob) => void, initialJob?: CreationJob): Promise<FilmCreateResult> {
   let job = initialJob
   if (!job) {
     try { job = await readCreationJob(input.projectId, input.requestId) } catch { job = undefined }
@@ -91,7 +118,7 @@ export async function pollCreationJob(
     if (job.projectId !== input.projectId || job.requestId !== input.requestId || input.sessionId && job.sessionId !== input.sessionId || input.userMessageId && job.userMessageId !== input.userMessageId) {
       throw new Error('制作返回的项目或会话身份不匹配，已停止接收。')
     }
-    onState?.(job)
+    onState(job)
     if (job.state === 'edited' || job.state === 'rendered' || job.state === 'awaiting_info') {
       if (!job.result) throw new Error('制作结果尚未读取完整，请稍后重新读取原任务。')
       return job.result
