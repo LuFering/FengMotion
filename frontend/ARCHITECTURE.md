@@ -90,7 +90,9 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 ### 工作台布局与时间线（2026-12-22）
 
-**右栏创作单（2026-12-27）**　`components/ConsoleChrome.tsx` 提供对话、创作单、版本、记录四个入口。`components/console/WorkbenchConsole.tsx` 控制切换，查看创作单期间保持对话挂载。`components/console/CreatorSheet.tsx` 展示步骤、已登记成果、创作要求和引用，复用 `useProjectBrief`、版本面板和资源选择器。
+**右栏创作单（2026-12-27）**　`components/ConsoleChrome.tsx` 提供对话、创作单、版本、记录四个入口，以及版本与记录共享的页头和加载态。`components/console/WorkbenchConsole.tsx` 控制切换，查看创作单期间保持对话挂载。`components/console/CreatorSheet.tsx` 展示步骤、已登记成果、创作要求和引用，复用 `useProjectBrief`、版本面板和资源选择器。
+
+`SceneVersionPanel.tsx` 在列表项首次可见时通过 `posterUrl` 取当前项目对应版本的封面。封面不可用时保留版本操作。制作记录由 `console/RecordPanel.tsx` 按原有顺序展示，`console/BriefDrawer.tsx` 区分项目原文与可编辑的本机保留项。`console/console.css` 管理资料页和对话空态，`styles/open-workbench/topbar-tabs.css` 按页签组实际可用宽度调整图标和文字。
 
 `Workbench.tsx` 订阅本机文档同步并读取绑定与台账。`model/creatorSheet.ts` 核对项目和修订、选择当前步骤、过滤成果，`hooks/review/useWorkflowDecisions.ts` 只采用明确绑定的工作流。`features/workflow/Workflow.tsx` 的 `WorkflowLaunch` 可携带步骤定位信息，`SourceSkillWorkflowEditor.tsx` 再核对身份后展开详情。工作台与编辑器共用 `features/workflow/components/ArtifactPreview.tsx`。
 

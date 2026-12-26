@@ -4,7 +4,7 @@ import { EmptyState } from '@/shared/components/fm/EmptyState'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Button } from '@/shared/ui/button'
-import { ChatSkeleton } from '@/features/chat/components/ChatSkeleton'
+import { HistoryHeader, HistoryLoading } from '../ConsoleChrome'
 import { useConsoleRecords } from '@/features/workbench/hooks/rightpanel/useConsoleRecords'
 import { recordDuration, recordTime, type RecordItem } from '@/features/workbench/components/console/consoleRecords'
 import '@/features/workbench/components/console/console.css'
@@ -19,7 +19,7 @@ export function RecordPanel({ projectId, messages, activeSessionId = null, onRev
   messages: readonly ChatMessage[]
   activeSessionId?: string | null
   onRevealRound?: (roundId: string, sessionId?: string | null) => void
-  /** 把这条任务的用户原话原样重新提交 */
+  /** 把用户原话放回输入框，等用户编辑或发送。 */
   onRetry?: (item: RecordItem) => void
   /** 跳到「版本」页签并定位到这一版 */
   onOpenVersions?: (version: number) => void
@@ -27,11 +27,14 @@ export function RecordPanel({ projectId, messages, activeSessionId = null, onRev
 }) {
   const { items, loaded, error, retry, cancelRecord, stoppingIds } = useConsoleRecords(projectId, messages, activeSessionId, onNotice)
   return (
-    <div className="fw-scroll wb-rec" role="tabpanel" aria-label="记录">
+    <div className="fw-scroll wb-side-page wb-rec" role="tabpanel" aria-label="记录" tabIndex={0}>
+      <HistoryHeader title="制作记录">
+        {items.length > 0 && <span>共 {items.length} 条</span>}
+      </HistoryHeader>
       {error ? <NoticeBanner className="wb-rec-error" tone="error" title="执行记录读取失败" body={error}
         action={{ label: '重试', icon: 'refresh', onClick: retry }} /> : null}
       {!loaded && !error ? (
-        <ChatSkeleton rows={3} />
+        <HistoryLoading label="正在读取制作记录" />
       ) : items.length === 0 ? (
         error ? null : <EmptyState icon="history" title="还没有执行记录" body="开始制作后，可在这里查看每次任务的结果和对应的成片版本。" />
       ) : (
@@ -46,17 +49,15 @@ export function RecordPanel({ projectId, messages, activeSessionId = null, onRev
             const failureText = it.failure?.text ?? it.detail
             const failureTitle = it.failure?.raw && it.failure.raw !== failureText ? it.failure.raw : undefined
             return (
-              <li key={it.id} className="wb-rec-item" data-tone={it.status.s}>
+              <li key={it.id} className="wb-rec-item">
                 <div className="wb-rec-meta">
                   <span className="wb-rec-status">
                     <span className="fm-dot" data-s={it.status.s} aria-hidden="true" />
                     {it.status.label}
                   </span>
-                  {it.version !== null && <span className="wb-rec-version">v{it.version}</span>}
-                  <span className="wb-rec-facts">
-                    {duration && <span>耗时 {duration}</span>}
-                    <time dateTime={it.at}>{recordTime(it.at)}</time>
-                  </span>
+                  {it.version !== null && !onOpenVersions && <span>v{it.version}</span>}
+                  <time dateTime={it.at}>{recordTime(it.at)}</time>
+                  {duration && <span>耗时 {duration}</span>}
                 </div>
                 <HintTooltip enabled={it.title.length > 22} label={it.title} side="left">
                   <p className="wb-rec-title">{it.kind === 'render' ? '渲染成片' : it.title}</p>

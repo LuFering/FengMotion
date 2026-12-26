@@ -24,7 +24,7 @@ import type { AgentTask, TaskEvent, TaskRequest } from '@/api/studioApi'
 import type { Session } from '@/features/chat/model/sessionMapping'
 import type { ChatMessage as ThreadMessage } from '@/features/chat/hooks/useChat'
 
-const BRIEF_EXAMPLE = '做一支咖啡店短片，从清晨开门拍到第一杯拿铁出杯，画面温暖，节奏舒缓。'
+const BRIEF_EXAMPLE = '清晨，阳光透过咖啡店的玻璃窗落在吧台上。镜头缓缓推近，定格在第一杯拿铁的拉花上。'
 
 type ThreadRef = NonNullable<ThreadMessage['references']>[number]
 type FrameFields = { kind?: string; label?: string; timeSeconds?: number; endTimeSeconds?: number; timecode?: string; source?: { revision?: number } }
@@ -340,28 +340,30 @@ function ThreadView({ execution, starter, onStartBrief, starting, discussing, ac
           running ? null : <p className="wb-chat-status">这段会话还没有消息</p>
         ) : messages.length === 0 ? (
           <div className="wb-chat-empty">
-            <strong>{discussing ? '先聊想法，不改工程' : starter?.stepWorkflow ? '继续这个项目' : starting ? '想做一支什么样的视频？' : '从画面开始调整'}</strong>
-            <p>{discussing ? '可以自由提问或讨论创意，期间 AI 不会修改当前工程。'
+            <img className="wb-starter-mark" src="./assets/brand/fengmotion-mark.png" width="40" height="40" alt="" />
+            <h2>{discussing ? '先聊想法，不改工程' : starter?.stepWorkflow ? '继续这个项目' : starting ? '想做一支什么样的视频？' : '从画面开始调整'}</h2>
+            <p>{discussing ? '说说你想表达什么，一起梳理脚本、风格和节奏。'
               : starter?.stepWorkflow ? '在这里讨论或修改整片。要继续某一步，请从创作单进入工作流。'
-              : starting ? '说说主题、画面或风格，先做一版工作稿。'
-              : '可以直接提问，或引用画面、选中时间段，说明想调整的地方。'}</p>
+              : starting ? '描述主题、画面或风格，先做一版工作稿。'
+              : '引用画面或选中时间段，说说想调整的地方。'}</p>
             {starting && !discussing && !starter?.stepWorkflow && onStartBrief && (
               <Button type="button" size="sm" variant="outline" className="wb-starter-sample" aria-label="用示例"
                 onClick={() => onStartBrief(BRIEF_EXAMPLE)}>
-                <span><UiIcon icon={SemIcons.sparkles} size="sm" />用示例<UiIcon icon={SemIcons.arrowDown} size="xs" /></span>
-                {BRIEF_EXAMPLE}
+                <span className="wb-sample-label"><UiIcon icon={SemIcons.sparkles} size="sm" />咖啡店短片</span>
+                <span className="wb-sample-use">用示例<UiIcon icon={SemIcons.arrowDown} size="xs" /></span>
+                <span className="wb-sample-copy">{BRIEF_EXAMPLE}</span>
               </Button>
             )}
             {starting && !discussing && starter && (
               <div className="wb-starter-actions">
-                <Button type="button" size="sm" variant="ghost" onClick={starter.pick}>
-                  <UiIcon icon={SemIcons.library} size="sm" />添加素材或参考片<UiIcon icon={SemIcons.chevronRight} size="xs" />
+                <Button type="button" size="sm" variant="ghost" onClick={starter.pick} aria-label="添加素材或参考片">
+                  <UiIcon icon={SemIcons.library} size="sm" /><span>添加素材<span className="wb-starter-extra">或参考片</span></span>
                 </Button>
                 {starter.browse && <Button type="button" size="sm" variant="ghost" onClick={starter.browse}>
-                  <UiIcon icon={SemIcons.workflow} size="sm" />{starter.projectHasWorkflow ? '查看项目工作流' : '浏览工作流'}<UiIcon icon={SemIcons.chevronRight} size="xs" />
+                  <UiIcon icon={SemIcons.workflow} size="sm" />{starter.projectHasWorkflow ? '查看项目工作流' : '浏览工作流'}
                 </Button>}
                 {starter.discuss && <Button type="button" size="sm" variant="ghost" onClick={starter.discuss}>
-                  <UiIcon icon={SemIcons.chat} size="sm" />先聊想法<UiIcon icon={SemIcons.chevronRight} size="xs" />
+                  <UiIcon icon={SemIcons.chat} size="sm" />先聊想法
                 </Button>}
               </div>
             )}
