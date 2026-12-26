@@ -1,4 +1,4 @@
-/** 「我的创作」空库与首次建项。在 Chromium 中拦截构建产物的接口，不写入真实项目。 */
+/** 「我的创作」单屏布局、空库与首次建项。在 Chromium 中拦截构建产物的接口，不写入真实项目。 */
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -13,12 +13,81 @@ const origin = 'http://127.0.0.1:5173'
 const browser = await chromium.launch()
 const now = new Date().toISOString()
 
+async function checkSingleScreen(page, shot) {
+  const fixed = async () => {
+    const overflow = await page.evaluate(() => {
+      const root = document.querySelector('.pj-page')
+      const nodes = [document.scrollingElement, root, ...root.querySelectorAll('.pj-chronicle, .pj-library')]
+      return nodes.filter(el => el.scrollTop || el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)
+        .map(el => [el.className, el.scrollTop, el.scrollHeight, el.clientHeight])
+    })
+    assert.deepEqual(overflow, [], '页面及主容器不应滚动或溢出')
+    const box = await page.locator('.pj-create-btn').boundingBox()
+    const viewport = page.viewportSize()
+    assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width
+      && box.y + box.height <= viewport.height, '新建入口应完整可见')
+  }
+  const scrollInside = async selector => {
+    const create = page.locator('.pj-create-btn')
+    const area = page.locator(selector)
+    // 等侧栏完成响应式收起，再记录滚动前的坐标。
+    await create.click({ trial: true })
+    await area.hover()
+    const position = await create.boundingBox()
+    await page.mouse.wheel(0, 800)
+    await page.waitForFunction(selector => document.querySelector(selector).scrollTop > 0, selector)
+    assert.deepEqual(await create.boundingBox(), position, selector + ' 滚动时新建入口应保持原位')
+    await fixed()
+  }
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.locator('.pj-board[aria-busy="false"]').waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  await fixed()
+  for (const selector of ['.pj-insights', '.pj-works', '.pj-stream-list']) {
+    assert.ok(await page.locator(selector).evaluate(el => el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 1),
+      selector + ' 桌面常规内容应完整显示')
+  }
+  await shot('desktop')
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await scrollInside('.pj-stream-list')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await scrollInside('.pj-works')
+  await page.getByRole('button', { name: '创作概览', exact: true }).click()
+  await scrollInside('.pj-insights')
+  await page.locator('.pj-frame-card').last().focus()
+  await fixed()
+  await page.getByRole('button', { name: '近期作品', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.pj-focus-main').scrollIntoViewIfNeeded()
+  await fixed()
+  await shot('compact')
+  await page.keyboard.press('/')
+  await page.locator('.pj-search input:focus').waitFor()
+  await scrollInside('.pj-results')
+  const saved = await page.locator('.pj-results').evaluate(el => el.scrollTop)
+  await page.locator('.pj-back-btn').click()
+  await fixed()
+  await page.locator('.pj-dir-toggle').click()
+  await page.waitForFunction(y => document.querySelector('.pj-results')?.scrollTop === y, saved)
+  await page.getByRole('button', { name: '列表视图' }).click()
+  await page.locator('.pj-open').last().focus()
+  await fixed()
+}
+
 async function scenario(theme, width, mode) {
   const page = await browser.newPage({ viewport: { width, height: 860 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
   page.setDefaultTimeout(12_000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   const projects = []
+  if (mode === 'layout') {
+    for (let i = 1; i <= 20; i++) {
+      const id = 'p' + i
+      projects.push({ id, name: (i === 3 ? '很长的项目名称'.repeat(6) : '城市漫游 ') + i,
+        stage: 'draft', durationMs: 42_000, updatedAt: new Date(Date.now() - i * 60_000).toISOString(),
+        counts: { storyboardSegments: 0, compositions: 0 }, rootPath: 'projects/' + id })
+    }
+  }
   const sessions = []
   const writes = []
   const projectKeys = []
@@ -100,6 +169,13 @@ async function scenario(theme, width, mode) {
     await go.click()
     await page.mouse.move(1, 1)
     const button = name => page.getByRole('button', { name, exact: true })
+    if (mode === 'layout') {
+      await checkSingleScreen(page, shot)
+      assert.deepEqual(writes, [])
+      assert.deepEqual(errors, [])
+      console.log('通过', theme, '单屏布局与局部滚动')
+      return
+    }
     if (readFailure) {
       await button('重试读取').waitFor()
       assert.equal(await page.locator('.pj-board').count(), 0)
@@ -109,7 +185,8 @@ async function scenario(theme, width, mode) {
     }
     await page.locator('.pj-board').waitFor()
     assert.equal(await page.locator('.pj-stream, .pj-focus, .pj-dir-toggle, .pj-state-shell').count(), 0)
-    assert.ok(await page.locator('.pj-page').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    assert.ok(await page.locator('.pj-page').evaluate(el =>
+      el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1))
     await shot('home')
     await button('画幅与阶段').click()
     assert.deepEqual(await page.locator('.pj-dist-num').allTextContents(), ['0', '0', '0'])
@@ -225,6 +302,7 @@ async function scenario(theme, width, mode) {
 }
 
 try {
+  await scenario('light', 1280, 'layout')
   await scenario('light', 1500, 'retry')
   await scenario('dark', 1280, 'dismiss')
   await scenario('tactile', 960, 'success')

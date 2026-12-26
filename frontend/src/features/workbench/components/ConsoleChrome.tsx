@@ -2,7 +2,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import type { ChatMessage } from '@/features/chat/hooks/useChat'
 import { useRef, type ReactNode } from 'react'
 import { UiIcon, SemIcons, type IconSource } from '@/shared/icons/UiIcon'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
+import { HintTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { type SideTab } from '@/features/workbench/model/workbenchConsole'
 
@@ -25,10 +25,12 @@ function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
 export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (tab?: SideTab) => void }) {
   return (
     <aside className="wb-console-rail" aria-label="工作台侧栏">
-      <Button type="button" className="wb-console-toggle" variant="ghost" size="icon-sm"
-        aria-label="展开控制台" title="展开控制台" onClick={() => onOpen()}>
-        <UiIcon icon={SemIcons.panelRight} size="md" />
-      </Button>
+      <HintTooltip label="展开控制台" side="left">
+        <Button type="button" className="wb-console-toggle" variant="ghost" size="icon-sm"
+          aria-label="展开控制台" onClick={() => onOpen()}>
+          <UiIcon icon={SemIcons.panelRight} size="md" />
+        </Button>
+      </HintTooltip>
       {CONSOLE_TABS.map(tab => (
         <Tooltip key={tab.id}>
           <TooltipTrigger asChild>

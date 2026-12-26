@@ -83,6 +83,9 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 - **工作流拖拽画布**由 `features/workflow/WorkflowEditor.tsx`、`components/editor/{EditorCanvas,SignalEdge,ReworkEdge,EditorRunDrawer}.tsx` 与 `model/graphLayout.ts` 组成：全幅画布搭配四角/底部悬浮微岛与按需浮层，通过 `spatialLayout` 支持剧场汇流 / 剪辑多轨 / 经典分层空间编排，复用 `canvasFrame.ts` 避让悬浮安全区。
 - **工作流管理页**由 `features/workflow/Workflow.tsx` 提供项目定位、选中项摘要、工作流列表与新建入口。无图技能引用由 `WorkflowEditor.tsx` 分流到技能概览或步骤编辑器。步骤输入由 `model/sourceSkillInputs.ts` 按步骤身份隔离，`services/workflow/renderEvidence.ts` 负责制作输入比较、上游渲染定位与文件可读性校验。
 - **我的创作**由 `features/project/ProjectsHome.tsx` 承接默认「时光汇总」与按需「目录管理」双模式，`model/studioChronicle.ts` 负责本地自然日热力光场、24h 片场生物钟与画幅/阶段纯函数聚合，`components/StudioChronicleBoard.tsx` 渲染一体化聚合台并复用项目打开入口。`model/localTimePhase.ts` 解析设备本地时段，`model/windowScene.ts` 负责按本地时钟选景与单项偏好持久化。`components/WindowScenePicker.tsx` 提供整幅背景单选，`components/ChronicleAmbientBackdrop.tsx` 管理画布尺寸、主题和动画生命周期，`components/windowLight.ts` 绘制风动枝叶与透光斑，`components/scenery.ts` 绘制雨雪和灯晕。
+
+- **工作流管理页**由 `features/workflow/Workflow.tsx`（`WorkflowHome`）承接活体蓝图展台 + 配方匣检视台，`components/WorkflowBlueprintStage.tsx` 以纯 SVG 按真实结构渲染自由创作 / 技能步骤 / 分阶段三类蓝图与配方匣结构剪影；新建页预设卡仍复用 `WorkflowGraphPreview`。
+- **我的创作**由 `features/project/ProjectsHome.tsx` 承接默认「时光汇总」与按需「目录管理」双模式。`styles/projects-home.css` 按容器宽高安排概览和近期作品的分区，`ProjectsHome` 在目录结果区保存和恢复滚动位置。`model/studioChronicle.ts` 负责本地自然日热力光场、24h 片场生物钟与画幅/阶段纯函数聚合，`components/StudioChronicleBoard.tsx` 渲染一体化聚合台并复用项目打开入口。`model/localTimePhase.ts` 解析设备本地时段，`model/windowScene.ts` 负责按本地时钟选景与单项偏好持久化。`components/WindowScenePicker.tsx` 提供整幅背景单选，`components/ChronicleAmbientBackdrop.tsx` 管理画布尺寸、主题和动画生命周期，`components/windowLight.ts` 绘制风动枝叶与透光斑，`components/scenery.ts` 绘制雨雪和灯晕。
 - **新建项目**由 `app/App.tsx` 统一接收侧栏与项目页的请求。`features/project/components/NewProjectDialog.tsx` 负责名称输入、确认和重试，`hooks/useProjects.ts` 提供默认名、创建互斥和项目复用。`features/chat/hooks/sessions/useSessionCreate.ts` 负责准备首个对话，由 App 在进入工作台时激活。首页发送仍走独立的草稿交接流程。
 - 顶栏与设置的主题缩略图共用 `src/shared/components/fm/ThemePreview.tsx`，样片配色由 `src/styles/fm-components.css` 统一维护。
 - **异常与恢复提示**由 `src/shared/components/fm/` 提供。无内容可展示时使用 `EmptyState` 或 `ErrorState`，保留原视图时使用 `NoticeBanner`，跨页同步状态使用其悬浮布局。操作组复用 `StateActions`，状态图标由 `src/shared/lib/status.ts` 定义，主题样式归入 `src/styles/fm-components.css`。
@@ -98,6 +101,8 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 - 给 AI 的工作约定：`CLAUDE.md`
 
 ### 工作台布局与时间线（2026-12-22）
+
+工作台的左右分隔条共用 `shared/components/PanelDivider.tsx`，负责指针捕获、键盘和弹性反馈。`shared/lib/panelWidths.ts` 集中定义展开下限与画布保留宽度。`app/NavigationDivider.tsx` 保存导航偏好，其他页面保留拖动折叠。`useWorkbenchSplit` 只按窗口与容器余量限制对话宽度，手动偏好仅在当前工作台生效。
 
 `features/workbench/Workbench.tsx` 组合中央画面及右侧控制台，`hooks/useWorkbenchSplit.ts` 管理自适应宽度与手动偏好。`components/stage/WorkbenchMonitor.tsx` 决定当前视频和可用轨道，`MonitorTransport.tsx` 负责播放控制，`components/WorkbenchTimeline.tsx` 负责标尺、片带、轨道与选区。两者用 `model/timelineGroups.ts` 的同一主序列判定、片段边界与缺省帧率 `DEFAULT_TIMELINE_FPS`（30 fps，项目或清单未声明 fps 时兜底）。`components/console/WorkbenchConsole.tsx` 负责对话、版本、记录和窄窗抽屉。`hooks/review/useSceneRefresh.ts` 在提交渲染成功后重读当前场景并刷新版本列表，避免后续提交沿用旧版本号触发冲突。`components/timeline/TimelineHead.tsx` 组合播放控制、轨道工具与选区操作。`components/Filmstrip.tsx` 与 `components/timeline/TimelineRows.tsx` 通过 `hooks/useFilmstripFrames.ts` 顺序抽取成片帧，片带按 `timelineDisplay.ts` 计算的时间格布局，对话中的 `MessageFilmstrip.tsx` 共用抽帧组件。`hooks/useAudioPeaks.ts` 从成片解码并缓存混音的峰值与均方根，`components/timeline/AudioWaveform.tsx` 只绘制当前可见区间。单独音轨的清单只提供片段信息。工作台在顶层合并当前会话消息，`model/reviewCues.ts` 过滤带版本的引用并计算标尺上意见标签的避让。页头目录和标尺使用同一消息标识定位原话。消息预览通过 `features/chat/model/timecodeTokens.ts` 提取可定位区间。`rightpanel/FrameShortcut.tsx` 从监看器视频更新当前帧小图，实际引用仍经 `useFrameCapture` 写入目标快照。`model/timeRange.ts` 解析播控输入，`model/draftReferences.ts` 在草稿附件和工作台引用之间统一标识，删除参考素材时保留目标快照。
 

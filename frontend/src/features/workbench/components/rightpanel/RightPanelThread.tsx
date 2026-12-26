@@ -1,3 +1,4 @@
+import { HintTooltip } from '@/shared/ui/tooltip'
 import { MessageFilmstrip, type CurrentFilm } from '@/features/workbench/components/rightpanel/MessageFilmstrip'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -333,14 +334,16 @@ function ThreadView({ execution, onStartBrief, starting, discussing, activeDone,
           <div className="wb-chat-empty">
             <strong>{discussing ? '先聊想法，不改工程' : starting ? '想做一支什么样的视频？' : '从画面开始调整'}</strong>
             <p>{discussing ? '可以自由提问或讨论创意，期间 AI 不会修改当前工程。'
-              : starting ? '从一句话开始，或用「＋」附上素材和参考片。生成工作稿后，你可以先预览，再出片。'
+              : starting ? '在下方描述画面，或用「＋」添加素材和参考片。'
               : '可以直接提问，或引用画面、选中时间段，说明想调整的地方。'}</p>
             {starting && !discussing && onStartBrief && (
               <div className="wb-brief-options">
-                <Button type="button" size="sm" variant="outline"
-                  onClick={() => onStartBrief('做一支咖啡店短片，从清晨开门拍到第一杯拿铁出杯，画面温暖，节奏舒缓。')}>
-                  <UiIcon icon={SemIcons.sparkles} size="sm" />用示例
-                </Button>
+                <HintTooltip label="填入示例，编辑后再发送" side="bottom">
+                  <Button type="button" size="sm" variant="outline"
+                    onClick={() => onStartBrief('做一支咖啡店短片，从清晨开门拍到第一杯拿铁出杯，画面温暖，节奏舒缓。')}>
+                    <UiIcon icon={SemIcons.sparkles} size="sm" />用示例
+                  </Button>
+                </HintTooltip>
               </div>
             )}
           </div>

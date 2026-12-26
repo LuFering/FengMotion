@@ -273,16 +273,18 @@ export function AppShell({
                 <span className="hm-nav-text">FengMotion</span>
               </Button>
 
-              <Button
-                variant="ghost"
-                type="button"
-                className="hm-rail-toggle"
-                aria-label="收起导航栏"
-                aria-expanded={!navCollapsed}
-                onClick={onToggleNav}
-              >
-                <UiIcon icon={SemIcons.panelLeftClose} size="md" strokeWidth={1.5} />
-              </Button>
+              <HintTooltip label="收起导航栏" kbd={['Ctrl', 'B']}>
+                <Button
+                  variant="ghost"
+                  type="button"
+                  className="hm-rail-toggle"
+                  aria-label="收起导航栏"
+                  aria-expanded={!navCollapsed}
+                  onClick={onToggleNav}
+                >
+                  <UiIcon icon={SemIcons.panelLeftClose} size="md" strokeWidth={1.5} />
+                </Button>
+              </HintTooltip>
 
               <HintTooltip enabled={navCollapsed} label="展开导航栏" kbd={['Ctrl', 'B']}>
                 <Button
@@ -349,25 +351,27 @@ export function AppShell({
                       const isSelected = project.id === openProject && (view === 'production' || view === 'conversation')
                       return (
                         <li key={project.id}>
-                          <button
-                            type="button"
-                            className="hm-rail-recent-item"
-                            aria-current={isSelected ? 'page' : undefined}
-                            onClick={() => onOpenProject?.(project.id)}
-                          >
-                            <ProjectThumb project={project} className="hm-rail-thumb" />
-                            <span className="hm-rail-recent-copy">
-                              <span className="hm-rail-recent-top">
-                                <strong>{project.name}</strong>
+                          <HintTooltip label={project.name}>
+                            <button
+                              type="button"
+                              className="hm-rail-recent-item"
+                              aria-current={isSelected ? 'page' : undefined}
+                              onClick={() => onOpenProject?.(project.id)}
+                            >
+                              <ProjectThumb project={project} className="hm-rail-thumb" />
+                              <span className="hm-rail-recent-copy">
+                                <span className="hm-rail-recent-top">
+                                  <strong>{project.name}</strong>
+                                </span>
+                                <span className="hm-rail-recent-meta">
+                                  <i className="hm-rail-stage-dot" data-stage={project.stage} aria-hidden="true" />
+                                  <span>{formatProjectMeta(project)}</span>
+                                  <small>{formatRecentTime(project.updatedAt)}</small>
+                                </span>
                               </span>
-                              <span className="hm-rail-recent-meta">
-                                <i className="hm-rail-stage-dot" data-stage={project.stage} aria-hidden="true" />
-                                <span>{formatProjectMeta(project)}</span>
-                                <small>{formatRecentTime(project.updatedAt)}</small>
-                              </span>
-                            </span>
-                            {isSelected && <span className="sr-only">（当前项目）</span>}
-                          </button>
+                              {isSelected && <span className="sr-only">（当前项目）</span>}
+                            </button>
+                          </HintTooltip>
                         </li>
                       )
                     })
@@ -405,7 +409,7 @@ export function AppShell({
             />
           </aside>
 
-          <NavigationDivider workbench={view === 'production'} onToggle={onToggleNav} />
+          <NavigationDivider workbench={view === 'production'} folded={navCollapsed} onToggle={onToggleNav} />
 
           <div className="hm-sheet-viewport" data-slot="island">
             {children}

@@ -142,6 +142,7 @@ export function ProjectsHome({
     embedded || initial.q.trim() !== '' || initial.filter !== 'all' ? 'directory' : 'chronicle',
   )
   const [range, setRange] = useState<ChronicleRange>(90)
+  const [panel, setPanel] = useState<'works' | 'insights'>('works')
   const [streamChip, setStreamChip] = useState<StreamChip>('all')
   const [revision, setRevision] = useState(0)
   const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set())
@@ -267,7 +268,9 @@ export function ProjectsHome({
     }
   }, [ids, revision])
 
-  const pageRef = useRef<HTMLElement>(null)
+  const initialLoading = loading && !projects.length
+  const directoryVisible = !initialLoading && !initialFailed && !isChronicle
+  const resultsRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const pendingFocusSearch = useRef(false)
   const listState = useRef<ProjectsListState>({ q, filter, sort, scrollTop: initial.scrollTop })
@@ -316,34 +319,35 @@ export function ProjectsHome({
   }, [projects.length, pageMode])
 
   useEffect(() => {
-    const page = pageRef.current
-    if (!page) return
+    const results = resultsRef.current
+    if (!directoryVisible || !results) return
     let frame = 0
     const save = () => {
       frame = 0
       saveListState({ ...listState.current, scrollTop: lastScroll.current })
     }
     const onScroll = () => {
-      if (pendingScroll.current || !page.isConnected) return
-      lastScroll.current = page.scrollTop
+      if (pendingScroll.current || !results.isConnected) return
+      lastScroll.current = results.scrollTop
       if (!frame) frame = requestAnimationFrame(save)
     }
-    page.addEventListener('scroll', onScroll, { passive: true })
+    results.addEventListener('scroll', onScroll, { passive: true })
     return () => {
-      page.removeEventListener('scroll', onScroll)
+      results.removeEventListener('scroll', onScroll)
       if (frame) cancelAnimationFrame(frame)
       save()
+      pendingScroll.current = lastScroll.current
     }
-  }, [])
+  }, [directoryVisible])
 
   useEffect(() => {
-    const page = pageRef.current
-    if (!page || !pendingScroll.current || loading || !projects.length) return
+    const results = resultsRef.current
+    if (!directoryVisible || !results || !pendingScroll.current || loading || !projects.length) return
     if (filter !== 'all' && projects.some((p) => !states[p.id])) return
-    page.scrollTop = pendingScroll.current
-    lastScroll.current = page.scrollTop
+    results.scrollTop = pendingScroll.current
+    lastScroll.current = results.scrollTop
     pendingScroll.current = 0
-  }, [projects, loading, states, filter])
+  }, [directoryVisible, projects, loading, states, filter])
 
   const focusProject = useMemo(
     () => pickFocusProject(projects, states, currentProjectId),
@@ -406,6 +410,8 @@ export function ProjectsHome({
   const missingSnapshots = projects.filter(p => !states[p.id]).length
   const failedSnapshots = projects.filter(p => states[p.id]?.error).length
   const noSnapshots = projects.length > 0 && failedSnapshots === projects.length
+  const hasInsights = !noSnapshots || contactItems.length >= 2
+  const hasBothPanels = hasInsights && projects.length > 0
   const waitingForVersions = pageMode === 'directory' && filter !== 'all' && missingSnapshots > 0
   const visible = queryProjects(projects, { q, filter, sort }, states)
 
@@ -572,10 +578,10 @@ export function ProjectsHome({
       : focusProject?.tagline || ''
 
   return (
-    <section ref={pageRef} className="pj-page" data-mode={isChronicle ? 'chronicle' : 'directory'} aria-label="我的创作项目">
+    <section className="pj-page" data-mode={isChronicle ? 'chronicle' : 'directory'} aria-label="我的创作项目">
       {isChronicle && <ChronicleAmbientBackdrop now={now} scene={scene} />}
 
-      {loading && !projects.length ? (
+      {initialLoading ? (
         <div className="pj-chronicle">
           <div className="pj-skeleton-stack" role="status" aria-label="正在读取项目">
             <span className="fm-skeleton-line fm-skeleton-line-wide" />
@@ -593,7 +599,7 @@ export function ProjectsHome({
           />
         </div>
       ) : isChronicle ? (
-        <div className="pj-chronicle">
+        <div className="pj-chronicle" key="chronicle">
           {/* 1. 时序开场 */}
           <header className="pj-opening">
             <div className="pj-opening-bar">
@@ -653,258 +659,269 @@ export function ProjectsHome({
           )}
           {statusWarning}
 
-          {/* 2. 创作光场 × 24h 片场生物钟 一体聚合台 */}
-          {!noSnapshots && <StudioChronicleBoard
-            loading={missingSnapshots > 0}
-            summary={chronicle}
-            range={range}
-            onRangeChange={setRange}
-            onOpenProject={onOpen}
-            projectTotal={projects.length}
-          />}
+          {hasBothPanels && (
+            <div className="pj-panel-switch pj-seg" role="group" aria-label="创作首页视图">
+              <Button variant="ghost" size="sm" className="pj-seg-btn" aria-pressed={panel === 'works'}
+                onClick={() => setPanel('works')}>近期作品</Button>
+              <Button variant="ghost" size="sm" className="pj-seg-btn" aria-pressed={panel === 'insights'}
+                onClick={() => setPanel('insights')}>{noSnapshots ? '近期定格' : '创作概览'}</Button>
+            </div>
+          )}
 
-          {/* 3. 轻盈「手头这部」单行焦点带 */}
-          {focusProject && (() => {
-            const status = describeStatus(focusProject, focusSnap)
-            const updated = formatRecentTime(focusProject.updatedAt)
-            const duration = focusProject.duration > 0 && Number.isFinite(focusProject.duration)
-              ? formatClock(focusProject.duration) : ''
-            const specs = [
-              focusCoverSrc ? '' : duration,
-              focusSnap?.version ? `v${focusSnap.version}` : '',
-              focusSnap?.size ? `${focusSnap.size.width}×${focusSnap.size.height}` : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')
-            return (
-              <section className="pj-focus" aria-label="手头作品">
-                <button
-                  type="button"
-                  className="pj-focus-main"
-                  onClick={() => onOpen(focusProject.id)}
-                  aria-label={`打开项目：${focusProject.name}（进入工作台）`}
-                >
-                  <span
-                    className="pj-focus-thumb fm-project-tone"
-                    data-tone={focusCoverSrc ? undefined : projectToneOf(focusProject.id)}
-                  >
-                    {focusCoverSrc ? (
-                      <img
-                        src={focusCoverSrc}
-                        alt=""
-                        loading="lazy"
-                        draggable={false}
-                        onError={() =>
-                          setFailedCovers((prev) => new Set([...prev, coverKey(focusProject, focusSnap, focusCoverSrc)]))
-                        }
-                      />
-                    ) : (
-                      <ViewfinderPlate name={focusProject.name} compact />
-                    )}
-                    {focusCoverSrc && duration && (
-                      <span className="pj-duration">{duration}</span>
-                    )}
-                  </span>
+          <div className="pj-dashboard" data-panel={hasBothPanels ? panel : undefined}>
+            {hasInsights && <div className="pj-insights">
+              {!noSnapshots && <StudioChronicleBoard
+                loading={missingSnapshots > 0}
+                summary={chronicle}
+                range={range}
+                onRangeChange={setRange}
+                onOpenProject={onOpen}
+                projectTotal={projects.length}
+              />}
 
-                  <span className="pj-focus-copy">
-                    <span className="pj-focus-kicker">
-                      <span className="pj-status" data-tone={status.tone}>
-                        <UiIcon
-                          icon={STATUS_ICONS[STATUS_ICON_KEY[status.tone]]}
-                          size="xs"
-                          className={status.tone === 'running' ? 'ico-spin' : undefined}
-                        />
-                        {status.label}
-                      </span>
-                      {specs && <span className="pj-mono-meta">{specs}</span>}
-                      {updated && (
-                        <time className="pj-mono-meta" dateTime={focusProject.updatedAt} title={formatProjectDateTitle(focusProject.updatedAt)}>
-                          {updated}
-                        </time>
-                      )}
-                    </span>
-                    <strong className="pj-focus-title">{focusProject.name}</strong>
-                    {focusNote && <span className="pj-focus-note">{focusNote}</span>}
-                  </span>
+              {contactItems.length >= 2 && (
+                <section className="pj-contact" aria-label="近期定格接触印相">
+                  <div className="pj-sec-head">
+                    <h2 className="pj-sec-title">接触印相 · 近期定格</h2>
+                    <span className="pj-mono-meta">最近 {contactItems.length} 部作品</span>
+                  </div>
+                  <div className="pj-contact-grid" data-count={contactItems.length}>
+                    {contactItems.map((p, idx) => {
+                      const s = states[p.id]
+                      const src = [p.cover, s?.poster].find((u) => u && !failedCovers.has(coverKey(p, s, u)))
+                      const aspect = formatAspectLabel(s?.size)
+                      const frameCode = String(idx + 1).padStart(2, '0')
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="pj-frame-card"
+                          onClick={() => onOpen(p.id)}
+                          aria-label={`进入作品：${p.name}`}
+                        >
+                          <span
+                            className="pj-frame-still fm-project-tone"
+                            data-tone={src ? undefined : projectToneOf(p.id)}
+                          >
+                            {src ? (
+                              <img
+                                src={src}
+                                alt=""
+                                loading="lazy"
+                                draggable={false}
+                                onError={() => setFailedCovers((prev) => new Set([...prev, coverKey(p, s, src)]))}
+                              />
+                            ) : (
+                              <ViewfinderPlate name={p.name} compact={viewMode === 'list'} />
+                            )}
+                            {p.duration > 0 && Number.isFinite(p.duration) && (
+                              <span className="pj-duration">{formatClock(p.duration)}</span>
+                            )}
+                          </span>
+                          <span className="pj-frame-foot">
+                            <span className="pj-frame-index" aria-hidden="true">{frameCode}</span>
+                            <strong className="pj-frame-name" title={p.name}>{p.name}</strong>
+                            {aspect && <span className="pj-frame-aspect">{aspect}</span>}
+                            <span className="pj-mono-meta">{s?.version ? `v${s.version}` : STAGE_LABEL[p.stage]}</span>
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </section>
+              )}
+            </div>}
 
-                  <span className="pj-focus-cta" aria-hidden="true">
-                    <span>{describeFocusAction(focusProject, focusSnap)}</span>
-                    <UiIcon icon={SemIcons.forward} size="xs" />
-                  </span>
-                </button>
-                {renderProjectMenu(focusProject, 'pj-focus-more')}
-              </section>
-            )
-          })()}
-
-          {/* 4. 接触印相 · 近期定格（>= 2 部作品时展示） */}
-          {contactItems.length >= 2 && (
-            <section className="pj-contact" aria-label="近期定格接触印相">
-              <div className="pj-sec-head">
-                <h2 className="pj-sec-title">接触印相 · 近期定格</h2>
-                <span className="pj-mono-meta">最近 {contactItems.length} 部作品</span>
-              </div>
-              <div className="pj-contact-grid" data-count={contactItems.length}>
-                {contactItems.map((p, idx) => {
-                  const s = states[p.id]
-                  const src = [p.cover, s?.poster].find((u) => u && !failedCovers.has(coverKey(p, s, u)))
-                  const aspect = formatAspectLabel(s?.size)
-                  const frameCode = String(idx + 1).padStart(2, '0')
-                  return (
+            {projects.length > 0 && <div className="pj-works">
+              {focusProject && (() => {
+                const status = describeStatus(focusProject, focusSnap)
+                const updated = formatRecentTime(focusProject.updatedAt)
+                const duration = focusProject.duration > 0 && Number.isFinite(focusProject.duration)
+                  ? formatClock(focusProject.duration) : ''
+                const specs = [
+                  focusCoverSrc ? '' : duration,
+                  focusSnap?.version ? `v${focusSnap.version}` : '',
+                  focusSnap?.size ? `${focusSnap.size.width}×${focusSnap.size.height}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+                return (
+                  <section className="pj-focus" aria-label="手头作品">
                     <button
-                      key={p.id}
                       type="button"
-                      className="pj-frame-card"
-                      onClick={() => onOpen(p.id)}
-                      aria-label={`进入作品：${p.name}`}
+                      className="pj-focus-main"
+                      onClick={() => onOpen(focusProject.id)}
+                      aria-label={`打开项目：${focusProject.name}（进入工作台）`}
                     >
                       <span
-                        className="pj-frame-still fm-project-tone"
-                        data-tone={src ? undefined : projectToneOf(p.id)}
+                        className="pj-focus-thumb fm-project-tone"
+                        data-tone={focusCoverSrc ? undefined : projectToneOf(focusProject.id)}
                       >
-                        {src ? (
+                        {focusCoverSrc ? (
                           <img
-                            src={src}
+                            src={focusCoverSrc}
                             alt=""
                             loading="lazy"
                             draggable={false}
-                            onError={() => setFailedCovers((prev) => new Set([...prev, coverKey(p, s, src)]))}
+                            onError={() =>
+                              setFailedCovers((prev) => new Set([...prev, coverKey(focusProject, focusSnap, focusCoverSrc)]))
+                            }
                           />
                         ) : (
-                          <ViewfinderPlate name={p.name} compact={viewMode === 'list'} />
+                          <ViewfinderPlate name={focusProject.name} compact />
                         )}
-                        {p.duration > 0 && Number.isFinite(p.duration) && (
-                          <span className="pj-duration">{formatClock(p.duration)}</span>
+                        {focusCoverSrc && duration && (
+                          <span className="pj-duration">{duration}</span>
                         )}
                       </span>
-                      <span className="pj-frame-foot">
-                        <span className="pj-frame-index" aria-hidden="true">{frameCode}</span>
-                        <strong className="pj-frame-name" title={p.name}>{p.name}</strong>
-                        {aspect && <span className="pj-frame-aspect">{aspect}</span>}
-                        <span className="pj-mono-meta">{s?.version ? `v${s.version}` : STAGE_LABEL[p.stage]}</span>
+
+                      <span className="pj-focus-copy">
+                        <span className="pj-focus-kicker">
+                          <span className="pj-status" data-tone={status.tone}>
+                            <UiIcon
+                              icon={STATUS_ICONS[STATUS_ICON_KEY[status.tone]]}
+                              size="xs"
+                              className={status.tone === 'running' ? 'ico-spin' : undefined}
+                            />
+                            {status.label}
+                          </span>
+                          {specs && <span className="pj-mono-meta">{specs}</span>}
+                          {updated && (
+                            <time className="pj-mono-meta" dateTime={focusProject.updatedAt} title={formatProjectDateTitle(focusProject.updatedAt)}>
+                              {updated}
+                            </time>
+                          )}
+                        </span>
+                        <strong className="pj-focus-title">{focusProject.name}</strong>
+                        {focusNote && <span className="pj-focus-note">{focusNote}</span>}
+                      </span>
+
+                      <span className="pj-focus-cta" aria-hidden="true">
+                        <span>{describeFocusAction(focusProject, focusSnap)}</span>
+                        <UiIcon icon={SemIcons.forward} size="xs" />
                       </span>
                     </button>
-                  )
-                })}
-              </div>
-            </section>
-          )}
+                    {renderProjectMenu(focusProject, 'pj-focus-more')}
+                  </section>
+                )
+              })()}
 
-          {/* 5. 近期脉络（轻盈无框时间流 + 状态快筛微胶囊） */}
-          {projects.length > 0 && <section className="pj-stream" aria-label="近期创作脉络">
-            <div className="pj-stream-head">
-              <div className="pj-chips" role="group" aria-label="脉络状态快筛">
-                <button
-                  type="button"
-                  className="pj-chip"
-                  aria-pressed={streamChip === 'all'}
-                  onClick={() => setStreamChip('all')}
-                >
-                  近期脉络
-                </button>
-                {streamAttentionCount > 0 && (
-                  <button
-                    type="button"
-                    className="pj-chip"
-                    aria-pressed={streamChip === 'attention'}
-                    onClick={() => setStreamChip('attention')}
-                  >
-                    <i className="pj-chip-dot" data-tone="warn" aria-hidden="true" />
-                    待处理 {streamAttentionCount}
-                  </button>
-                )}
-                {streamRunningCount > 0 && (
-                  <button
-                    type="button"
-                    className="pj-chip"
-                    aria-pressed={streamChip === 'running'}
-                    onClick={() => setStreamChip('running')}
-                  >
-                    <i className="pj-chip-dot" data-tone="running" aria-hidden="true" />
-                    制作中 {streamRunningCount}
-                  </button>
-                )}
-                {streamDoneCount > 0 && (
-                  <button
-                    type="button"
-                    className="pj-chip"
-                    aria-pressed={streamChip === 'done'}
-                    onClick={() => setStreamChip('done')}
-                  >
-                    已定稿 {streamDoneCount}
-                  </button>
-                )}
-              </div>
-
-              <button type="button" className="pj-kbd-trigger" onClick={() => openDirectory(true)}>
-                <span>检索全部</span>
-                <kbd aria-hidden="true">/</kbd>
-              </button>
-            </div>
-
-            <ul className="pj-stream-list" aria-label="近期项目脉络">
-              {streamItems.map((p) => {
-                const s = states[p.id]
-                const status = describeStatus(p, s)
-                const failed = status.tone === 'failed'
-                const note = failed ? s?.job?.error || '上次制作未完成' : p.tagline
-                const updated = formatRecentTime(p.updatedAt)
-                return (
-                  <li key={p.id} className="pj-stream-item">
+              <section className="pj-stream" aria-label="近期创作脉络">
+                <div className="pj-stream-head">
+                  <div className="pj-chips" role="group" aria-label="脉络状态快筛">
                     <button
                       type="button"
-                      className="pj-stream-open"
-                      onClick={() => onOpen(p.id)}
-                      aria-label={`进入工作台：${p.name}`}
+                      className="pj-chip"
+                      aria-pressed={streamChip === 'all'}
+                      onClick={() => setStreamChip('all')}
                     >
-                      <span className="pj-stream-badge fm-project-tone" data-tone={projectToneOf(p.id)} aria-hidden="true">
-                        {projectMonogramOf(p.name) || '片'}
-                      </span>
-                      <span className="pj-stream-main">
-                        <strong className="pj-stream-name">{p.name}</strong>
-                        {note && (
-                          <span className="pj-stream-note" data-failed={failed || undefined}>
-                            {note}
-                          </span>
-                        )}
-                      </span>
-                      <span className="pj-stream-right">
-                        <span className="pj-status" data-tone={status.tone}>
-                          <UiIcon
-                            icon={STATUS_ICONS[STATUS_ICON_KEY[status.tone]]}
-                            size="xs"
-                            className={status.tone === 'running' ? 'ico-spin' : undefined}
-                          />
-                          {status.label}
-                        </span>
-                        {p.duration > 0 && Number.isFinite(p.duration) && (
-                          <span className="pj-mono-meta">{formatClock(p.duration)}</span>
-                        )}
-                        {updated && (
-                          <time className="pj-mono-meta" dateTime={p.updatedAt} title={formatProjectDateTitle(p.updatedAt)}>
-                            {updated}
-                          </time>
-                        )}
-                      </span>
+                      近期脉络
                     </button>
-                    {renderProjectMenu(p, 'pj-stream-more')}
-                  </li>
-                )
-              })}
-            </ul>
+                    {streamAttentionCount > 0 && (
+                      <button
+                        type="button"
+                        className="pj-chip"
+                        aria-pressed={streamChip === 'attention'}
+                        onClick={() => setStreamChip('attention')}
+                      >
+                        <i className="pj-chip-dot" data-tone="warn" aria-hidden="true" />
+                        待处理 {streamAttentionCount}
+                      </button>
+                    )}
+                    {streamRunningCount > 0 && (
+                      <button
+                        type="button"
+                        className="pj-chip"
+                        aria-pressed={streamChip === 'running'}
+                        onClick={() => setStreamChip('running')}
+                      >
+                        <i className="pj-chip-dot" data-tone="running" aria-hidden="true" />
+                        制作中 {streamRunningCount}
+                      </button>
+                    )}
+                    {streamDoneCount > 0 && (
+                      <button
+                        type="button"
+                        className="pj-chip"
+                        aria-pressed={streamChip === 'done'}
+                        onClick={() => setStreamChip('done')}
+                      >
+                        已定稿 {streamDoneCount}
+                      </button>
+                    )}
+                  </div>
 
-            <div className="pj-stream-foot">
-              <button type="button" className="pj-expand-link" onClick={() => openDirectory(false)}>
-                <span>查看全部 {projects.length} 部作品 · 筛选与列表视图</span>
-                <UiIcon icon={SemIcons.forward} size="xs" />
-              </button>
-              <span className="pj-mono-meta">左侧导航栏可随时直达工作台</span>
-            </div>
-          </section>}
+                  <button type="button" className="pj-kbd-trigger" onClick={() => openDirectory(true)}>
+                    <span>检索全部</span>
+                    <kbd aria-hidden="true">/</kbd>
+                  </button>
+                </div>
+
+                <ul className="pj-stream-list" aria-label="近期项目脉络">
+                  {streamItems.map((p) => {
+                    const s = states[p.id]
+                    const status = describeStatus(p, s)
+                    const failed = status.tone === 'failed'
+                    const note = failed ? s?.job?.error || '上次制作未完成' : p.tagline
+                    const updated = formatRecentTime(p.updatedAt)
+                    return (
+                      <li key={p.id} className="pj-stream-item">
+                        <button
+                          type="button"
+                          className="pj-stream-open"
+                          onClick={() => onOpen(p.id)}
+                          aria-label={`进入工作台：${p.name}`}
+                        >
+                          <span className="pj-stream-badge fm-project-tone" data-tone={projectToneOf(p.id)} aria-hidden="true">
+                            {projectMonogramOf(p.name) || '片'}
+                          </span>
+                          <span className="pj-stream-main">
+                            <strong className="pj-stream-name">{p.name}</strong>
+                            {note && (
+                              <span className="pj-stream-note" data-failed={failed || undefined}>
+                                {note}
+                              </span>
+                            )}
+                          </span>
+                          <span className="pj-stream-right">
+                            <span className="pj-status" data-tone={status.tone}>
+                              <UiIcon
+                                icon={STATUS_ICONS[STATUS_ICON_KEY[status.tone]]}
+                                size="xs"
+                                className={status.tone === 'running' ? 'ico-spin' : undefined}
+                              />
+                              {status.label}
+                            </span>
+                            {p.duration > 0 && Number.isFinite(p.duration) && (
+                              <span className="pj-mono-meta">{formatClock(p.duration)}</span>
+                            )}
+                            {updated && (
+                              <time className="pj-mono-meta" dateTime={p.updatedAt} title={formatProjectDateTitle(p.updatedAt)}>
+                                {updated}
+                              </time>
+                            )}
+                          </span>
+                        </button>
+                        {renderProjectMenu(p, 'pj-stream-more')}
+                      </li>
+                    )
+                  })}
+                </ul>
+
+                <div className="pj-stream-foot">
+                  <button type="button" className="pj-expand-link" onClick={() => openDirectory(false)}>
+                    <span>查看全部 {projects.length} 部作品 · 筛选与列表视图</span>
+                    <UiIcon icon={SemIcons.forward} size="xs" />
+                  </button>
+                  <span className="pj-mono-meta">左侧导航栏可随时直达工作台</span>
+                </div>
+              </section>
+            </div>}
+          </div>
         </div>
       ) : (
         /* 按需展开的完整目录管理视图（及 embedded 嵌入态） */
-        <div className="pj-library">
+        <div className="pj-library" key="directory">
           <header className="pj-heading">
             <div className="pj-location">
               {!embedded && (
@@ -957,7 +974,7 @@ export function ProjectsHome({
                         else e.currentTarget.blur()
                       }
                       if (e.key === 'ArrowDown' || (e.key === 'Enter' && q.trim())) {
-                        const first = pageRef.current?.querySelector<HTMLButtonElement>('button.pj-open')
+                        const first = resultsRef.current?.querySelector<HTMLButtonElement>('button.pj-open')
                         if (first) {
                           e.preventDefault()
                           first.focus()
@@ -1043,102 +1060,104 @@ export function ProjectsHome({
           )}
           {statusWarning}
 
-          {waitingForVersions ? (
-            <ul className="pj-rows" data-view={viewMode} role="status" aria-label="正在读取项目">
-              {Array.from({ length: 4 }, (_, i) => (
-                <li key={i} className="pj-item" aria-hidden="true">
-                  <div className="pj-open">
-                    <span className="fm-skeleton-media pj-thumb" />
-                    <span className="pj-copy">
-                      <span className="fm-skeleton-line fm-skeleton-line-wide" />
-                      <span className="fm-skeleton-line" />
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : !projects.length ? (
-            <EmptyState icon="creations" title="新建的项目会显示在这里" />
-          ) : !visible.length ? (
-            <div className="pj-state-shell">
-              <EmptyState
-                icon="search"
-                title="没有匹配的项目"
-                body="换个关键词，或清空筛选查看全部项目。"
-                action={{ label: '清空筛选', onClick: clearFilters }}
-              />
-            </div>
-          ) : (
-            <ul className="pj-rows" data-view={viewMode} aria-label="项目列表">
-              {visible.map((p) => {
-                const s = states[p.id]
-                const coverSrc = [p.cover, s?.poster].find((src) => src && !failedCovers.has(coverKey(p, s, src)))
-                const status = describeStatus(p, s)
-                const failed = status.tone === 'failed'
-                const subtitle = failed ? s?.job?.error || '上次制作未完成' : p.tagline
-                const updated = formatRecentTime(p.updatedAt)
-                const facts = [s?.version ? `v${s.version}` : '', s?.size ? `${s.size.width}×${s.size.height}` : '']
-                  .filter(Boolean)
-                  .join(' · ')
-                return (
-                  <li key={p.id} className="pj-item" data-has-menu={hasActions || undefined}>
-                    <Button
-                      variant="ghost"
-                      className="pj-open"
-                      onClick={() => onOpen(p.id)}
-                      aria-label={`打开项目：${p.name}（进入工作台）`}
-                    >
-                      <span className="pj-thumb fm-project-tone" data-tone={coverSrc ? undefined : projectToneOf(p.id)}>
-                        {coverSrc ? (
-                          <img
-                            src={coverSrc}
-                            alt=""
-                            loading="lazy"
-                            draggable={false}
-                            onError={() => setFailedCovers((prev) => new Set([...prev, coverKey(p, s, coverSrc)]))}
-                          />
-                        ) : (
-                          <ViewfinderPlate name={p.name} compact={viewMode === 'list'} />
-                        )}
-                        {p.duration > 0 && Number.isFinite(p.duration) && (
-                          <span className="pj-duration">{formatClock(p.duration)}</span>
-                        )}
-                      </span>
+          <div className="pj-results" ref={resultsRef}>
+            {waitingForVersions ? (
+              <ul className="pj-rows" data-view={viewMode} role="status" aria-label="正在读取项目">
+                {Array.from({ length: 4 }, (_, i) => (
+                  <li key={i} className="pj-item" aria-hidden="true">
+                    <div className="pj-open">
+                      <span className="fm-skeleton-media pj-thumb" />
                       <span className="pj-copy">
-                        <strong title={p.name}>{p.name}</strong>
-                        {subtitle && (
-                          <span className="pj-summary" data-failed={failed || undefined} title={subtitle}>
-                            {subtitle}
-                          </span>
-                        )}
+                        <span className="fm-skeleton-line fm-skeleton-line-wide" />
+                        <span className="fm-skeleton-line" />
                       </span>
-                      <span className="pj-meta">
-                        <span className="pj-status" data-tone={status.tone} title={s?.error || undefined}>
-                          <UiIcon
-                            icon={STATUS_ICONS[STATUS_ICON_KEY[status.tone]]}
-                            size="xs"
-                            className={status.tone === 'running' ? 'ico-spin' : undefined}
-                          />
-                          {status.label}
-                        </span>
-                        {facts && (
-                          <span className="pj-facts" title={facts}>
-                            {facts}
-                          </span>
-                        )}
-                        {updated && (
-                          <time dateTime={p.updatedAt} title={formatProjectDateTitle(p.updatedAt)}>
-                            {updated}
-                          </time>
-                        )}
-                      </span>
-                    </Button>
-                    {renderProjectMenu(p, 'pj-more-btn')}
+                    </div>
                   </li>
-                )
-              })}
-            </ul>
-          )}
+                ))}
+              </ul>
+            ) : !projects.length ? (
+              <EmptyState icon="creations" title="新建的项目会显示在这里" />
+            ) : !visible.length ? (
+              <div className="pj-state-shell">
+                <EmptyState
+                  icon="search"
+                  title="没有匹配的项目"
+                  body="换个关键词，或清空筛选查看全部项目。"
+                  action={{ label: '清空筛选', onClick: clearFilters }}
+                />
+              </div>
+            ) : (
+              <ul className="pj-rows" data-view={viewMode} aria-label="项目列表">
+                {visible.map((p) => {
+                  const s = states[p.id]
+                  const coverSrc = [p.cover, s?.poster].find((src) => src && !failedCovers.has(coverKey(p, s, src)))
+                  const status = describeStatus(p, s)
+                  const failed = status.tone === 'failed'
+                  const subtitle = failed ? s?.job?.error || '上次制作未完成' : p.tagline
+                  const updated = formatRecentTime(p.updatedAt)
+                  const facts = [s?.version ? `v${s.version}` : '', s?.size ? `${s.size.width}×${s.size.height}` : '']
+                    .filter(Boolean)
+                    .join(' · ')
+                  return (
+                    <li key={p.id} className="pj-item" data-has-menu={hasActions || undefined}>
+                      <Button
+                        variant="ghost"
+                        className="pj-open"
+                        onClick={() => onOpen(p.id)}
+                        aria-label={`打开项目：${p.name}（进入工作台）`}
+                      >
+                        <span className="pj-thumb fm-project-tone" data-tone={coverSrc ? undefined : projectToneOf(p.id)}>
+                          {coverSrc ? (
+                            <img
+                              src={coverSrc}
+                              alt=""
+                              loading="lazy"
+                              draggable={false}
+                              onError={() => setFailedCovers((prev) => new Set([...prev, coverKey(p, s, coverSrc)]))}
+                            />
+                          ) : (
+                            <ViewfinderPlate name={p.name} compact={viewMode === 'list'} />
+                          )}
+                          {p.duration > 0 && Number.isFinite(p.duration) && (
+                            <span className="pj-duration">{formatClock(p.duration)}</span>
+                          )}
+                        </span>
+                        <span className="pj-copy">
+                          <strong title={p.name}>{p.name}</strong>
+                          {subtitle && (
+                            <span className="pj-summary" data-failed={failed || undefined} title={subtitle}>
+                              {subtitle}
+                            </span>
+                          )}
+                        </span>
+                        <span className="pj-meta">
+                          <span className="pj-status" data-tone={status.tone} title={s?.error || undefined}>
+                            <UiIcon
+                              icon={STATUS_ICONS[STATUS_ICON_KEY[status.tone]]}
+                              size="xs"
+                              className={status.tone === 'running' ? 'ico-spin' : undefined}
+                            />
+                            {status.label}
+                          </span>
+                          {facts && (
+                            <span className="pj-facts" title={facts}>
+                              {facts}
+                            </span>
+                          )}
+                          {updated && (
+                            <time dateTime={p.updatedAt} title={formatProjectDateTitle(p.updatedAt)}>
+                              {updated}
+                            </time>
+                          )}
+                        </span>
+                      </Button>
+                      {renderProjectMenu(p, 'pj-more-btn')}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
         </div>
       )}
 

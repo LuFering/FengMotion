@@ -21,13 +21,11 @@
 }
 
 .pj-page {
-  container: catalogue / inline-size;
+  container: catalogue / size;
   position: relative;
   width: 100%;
   height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scroll-padding-top: 112px;
+  overflow: clip;
   color: var(--fg);
   background: var(--surf);
   font: 400 13px/1.55 var(--font-sans);
@@ -82,7 +80,6 @@ html[data-theme='tactile'] .pj-page {
 
 /* 光线穿过整个汇总页。卡片只让少量环境光透过，文字与图表保持原色。 */
 .pj-page[data-mode='chronicle'] {
-  container-type: size;
   --pj-glass: color-mix(in srgb, var(--pj-card) 78%, transparent);
   --pj-edge: color-mix(in srgb, var(--fm-caption-ink) 72%, transparent);
 }
@@ -425,11 +422,40 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
   z-index: 1;
   max-width: var(--pj-column);
   margin: 0 auto;
-  padding: clamp(18px, 2.5cqw, 30px) clamp(20px, 4.2cqw, 48px) 52px;
+  --pj-gap: clamp(12px, 2.4cqh, 24px);
+  height: 100%;
+  padding: clamp(12px, 3cqh, 32px) clamp(14px, 2.6cqw, 40px);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--pj-gap);
 }
+
+/* 顶部操作常驻，概览与作品栏分别占用剩余高度。 */
+.pj-dashboard {
+  flex: 1;
+  min-height: 0;
+  /* 留出卡片投影和键盘焦点轮廓。 */
+  margin: -8px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: max(0px, var(--pj-gap) - 16px);
+}
+.pj-insights, .pj-works {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pj-gap);
+  min-width: 0;
+  padding: 8px;
+}
+.pj-works { container: works / size; }
+.pj-insights, .pj-works, .pj-stream-list, .pj-results,
+.pj-page > .pj-state-shell, .pj-chronicle > .fm-notice, .pj-library > .fm-notice {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pj-chronicle > .fm-notice, .pj-library > .fm-notice { max-height: 24cqh; }
+.pj-page > .pj-state-shell { height: 100%; }
 
 .pj-state-shell {
   min-height: 100%;
@@ -450,6 +476,7 @@ html[data-theme='tactile'] .pj-ambient[data-scene='blossom'] {
 
 /* ── 1. 时序开场 ──────────────────────────────────────────────── */
 .pj-opening {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -511,6 +538,7 @@ html[data-theme='tactile'] .pj-page .pj-create-btn {
 }
 
 .pj-opening-title h1 {
+  text-wrap: balance;
   margin: 0;
   font: 640 clamp(22px, 2.6cqw, 28px)/1.28 var(--font-sans);
   letter-spacing: -0.025em;
@@ -648,11 +676,12 @@ html[data-theme='tactile'] .pj-seg-btn[aria-pressed='true'] {
 
 .pj-instrument {
   display: grid;
-  grid-template-columns: minmax(0, 1.62fr) minmax(210px, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1.62fr) minmax(172px, 1fr);
+  gap: clamp(14px, 2cqw, 24px);
   align-items: stretch;
 }
 .pj-instrument-main {
+  container: instrument / inline-size;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1033,7 +1062,7 @@ html[data-theme='tactile'] .pj-focus {
 }
 .pj-focus-thumb {
   position: relative;
-  width: 112px;
+  width: clamp(72px, 22cqw, 112px);
   aspect-ratio: 16 / 9;
   border-radius: 8px;
   overflow: hidden;
@@ -1186,6 +1215,7 @@ html[data-theme='tactile'] .pj-frame-still {
   display: block;
 }
 .pj-frame-foot {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1206,38 +1236,9 @@ html[data-theme='tactile'] .pj-frame-still {
 @container (max-width: 220px) {
   .pj-frame-aspect { display: none; }
 }
-@container catalogue (min-width: 541px) and (max-width: 760px) {
-  .pj-contact-grid[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@container catalogue (max-width: 760px) {
-  .pj-heading { gap: 10px; padding-block: 14px; }
-  .pj-location { width: 100%; gap: 8px; }
-  .pj-location .pj-filter { margin-left: auto; }
-  .pj-actions { width: 100%; gap: 8px; }
-  .pj-search { flex: 1 1 130px; min-width: 0; }
-  .pj-search:focus-within { outline: 2px solid var(--fg); outline-offset: 2px; }
-  .pj-actions .pj-create-btn { margin-left: auto; }
-  .pj-rows { scroll-margin-top: 150px; }
-  .pj-open { scroll-margin-top: 44px; }
-}
-
-@container catalogue (max-width: 500px) {
-  .pj-library { --gutter: 16px; gap: 8px; }
-  .pj-actions { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; }
-  .pj-search { grid-column: 1 / 4; width: 100%; }
-  .pj-actions .pj-sort { justify-self: end; }
-  .pj-actions .pj-create-btn { grid-column: 3 / -1; }
-  .pj-actions .pj-refresh { width: 32px; height: 32px; }
-}
-
-@container catalogue (max-width: 310px) {
-  .pj-back-btn span { display: none; }
-  .pj-location h1 { font-size: 17px; }
-  .pj-location .pj-filter { padding-inline: 6px; }
-}
-
-@container catalogue (max-width: 540px) {
-  .pj-contact-grid[data-count="3"] .pj-frame-card:first-child { grid-column: span 2; }
+@container (max-width: 162px) {
+  .pj-frame-index { display: none; }
+  .pj-frame-still:has(.pj-duration) .pj-vf-label { -webkit-line-clamp: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pj-frame-card:is(:hover, :focus-visible) { transform: none; }
@@ -1273,6 +1274,7 @@ html[data-theme='tactile'] .pj-frame-still {
   opacity: 0.45;
 }
 .pj-vf-label {
+  overflow-wrap: anywhere;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
@@ -1287,6 +1289,7 @@ html[data-theme='tactile'] .pj-frame-still {
 
 /* ── 5. 近期脉络（轻盈无框时间流） ────────────────────────────── */
 .pj-stream {
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1422,6 +1425,9 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   gap: 10px;
 }
 .pj-stream-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   font-weight: 560;
   color: var(--fg);
@@ -1510,8 +1516,8 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   --gutter: clamp(20px, 4cqw, 56px);
   max-width: 1560px;
   margin: auto;
-  min-height: 100%;
-  padding: 0 var(--gutter) 48px;
+  height: 100%;
+  padding-inline: var(--gutter);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1525,10 +1531,14 @@ html[data-theme='tactile'] .pj-chip[aria-pressed='true'] {
   display: flex;
   align-items: center;
 }
+.pj-results {
+  flex: 1;
+  min-height: 0;
+  margin: -6px -6px 0;
+  padding: 6px 6px 24px;
+}
 .pj-heading {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  flex: none;
   gap: clamp(12px, 1.6cqw, 22px);
   background: var(--surf);
   padding-block: clamp(18px, 2.4cqw, 28px);
@@ -1707,22 +1717,63 @@ html[data-theme='tactile'] .pj-thumb {
 }
 
 /* ── 响应式容器适配 ──────────────────────────────────────────── */
-@container catalogue (max-width: 760px) {
-  .pj-cell { aspect-ratio: auto; height: 100%; }
-  .pj-instrument {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pj-circadian {
-    border-left: 0;
-    border-top: 1px solid var(--fm-divider);
-    padding-left: 0;
-    padding-top: 14px;
-  }
-  .pj-contact-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+@container catalogue (min-width: 900px) {
+  .pj-chronicle:has(.pj-dashboard[data-panel]) { max-width: 1360px; }
+  .pj-panel-switch { display: none; }
+  .pj-dashboard[data-panel] { grid-template-columns: minmax(0, 1.42fr) minmax(340px, 1fr); }
+  .pj-contact-grid[data-count="2"] { --prints: 3; }
 }
-
+@container catalogue (width < 900px) {
+  .pj-panel-switch { align-self: start; }
+  .pj-dashboard[data-panel='works'] .pj-insights,
+  .pj-dashboard[data-panel='insights'] .pj-works { display: none; }
+}
+@container catalogue (max-height: 730px) {
+  .pj-chronicle { padding-block: 14px; }
+  .pj-opening { gap: 5px; }
+  .pj-board { padding: 12px 14px; gap: 9px; }
+  .pj-metrics { padding-block: 8px; }
+  .pj-circadian { gap: 7px; }
+  .pj-clock-bars { height: 64px; }
+  .pj-contact, .pj-frame-card { gap: 6px; }
+}
+@container catalogue (max-height: 560px) {
+  .pj-poetic { display: none; }
+  .pj-heading { padding-block: 10px; }
+}
+@container instrument (max-width: 365px) {
+  .pj-dist-item { flex-direction: column; gap: 4px; padding: 6px 2px; }
+  .pj-dist-name { gap: 4px; }
+}
+/* 矮窗整栏滚动，避免把近期列表压成一行或产生内外两层滚动。 */
+@container works (max-height: 370px) {
+  .pj-stream { flex: none; }
+  .pj-stream-list { overflow: visible; }
+}
+@container works (max-width: 560px) {
+  .pj-stream-head { gap: 6px; }
+  .pj-chips { gap: 4px; }
+  .pj-chip { padding-inline: 6px; }
+  .pj-kbd-trigger { margin-left: auto; }
+  .pj-focus-main { gap: 10px; padding-right: 0; }
+  .pj-focus-kicker { gap: 3px 8px; }
+  .pj-focus-cta { padding-inline: 8px; }
+  .pj-stream-open { gap: 8px; padding: 7px 6px; }
+  .pj-stream-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .pj-stream-right { gap: 7px; }
+  .pj-stream-foot > .pj-mono-meta { display: none; }
+  .pj-stream-more { opacity: 1; }
+}
+@container works (max-width: 430px) {
+  .pj-stream-open { grid-template-columns: 34px minmax(0, 1fr); gap: 2px 10px; }
+  .pj-stream-badge { grid-row: span 2; }
+  .pj-stream-right { grid-column: 2; justify-self: start; }
+  .pj-stream-note:not([data-failed]) { display: none; }
+}
+@container works (max-width: 335px) {
+  .pj-focus-main { flex-wrap: wrap; }
+  .pj-focus-cta { width: 100%; justify-content: center; }
+}
 @container catalogue (max-width: 760px) {
   .pj-heading { gap: 10px; padding-block: 14px; }
   .pj-location { width: 100%; gap: 8px; }
@@ -1731,8 +1782,6 @@ html[data-theme='tactile'] .pj-thumb {
   .pj-search { flex: 1 1 130px; min-width: 0; }
   .pj-search:focus-within { outline: 2px solid var(--fg); outline-offset: 2px; }
   .pj-actions .pj-create-btn { margin-left: auto; }
-  .pj-rows { scroll-margin-top: 150px; }
-  .pj-open { scroll-margin-top: 44px; }
 }
 
 @container catalogue (max-width: 500px) {
@@ -1745,16 +1794,33 @@ html[data-theme='tactile'] .pj-thumb {
 }
 
 @container catalogue (max-width: 310px) {
+  .pj-date-stamp { font-family: var(--font-sans); letter-spacing: normal; }
+  .pj-opening-date { gap: 2px; }
+  .pj-opening-actions { gap: 3px; }
+  .pj-opening-actions :is(.pj-create-btn, .pj-dir-toggle) { padding-inline: 6px; }
+  .pj-opening-title h1 { font-size: 19px; }
   .pj-back-btn span { display: none; }
   .pj-location h1 { font-size: 17px; }
   .pj-location .pj-filter { padding-inline: 6px; }
 }
 
 @container catalogue (max-width: 540px) {
-  .pj-board { padding: 12px; }
+  .pj-chronicle { padding-block: 14px; --pj-gap: 12px; }
+  .pj-opening { gap: 5px; }
+  .pj-opening-bar { gap: 8px; }
+  .pj-panel-switch { align-self: stretch; }
+  .pj-contact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pj-board { padding: 12px; gap: 8px; }
+  .pj-board-foot { gap: 4px; }
+  .pj-cell { aspect-ratio: auto; height: 100%; }
   .pj-matrix-grid, .pj-months { gap: 2px; }
-  .pj-instrument { gap: 12px; }
-  .pj-circadian { gap: 6px; }
+  .pj-instrument { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pj-circadian {
+    gap: 6px;
+    border-left: 0;
+    border-top: 1px solid var(--fm-divider);
+    padding: 10px 0 0;
+  }
   .pj-clock-bars { height: 48px; }
   .pj-board:has(.pj-board-foot[data-pinned]) .pj-instrument { display: contents; }
   .pj-board:has(.pj-board-foot[data-pinned]) .pj-circadian { order: 1; }
@@ -1762,34 +1828,14 @@ html[data-theme='tactile'] .pj-thumb {
   .pj-seg-btn { flex: 1; min-height: 28px; padding-inline: 6px; }
   .pj-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 12px;
+    row-gap: 6px;
+    padding-block: 8px;
   }
   .pj-metric:nth-child(3)::before {
     display: none;
   }
   .pj-metric:nth-child(3) {
     padding-left: 2px;
-  }
-  .pj-focus-main {
-    flex-wrap: wrap;
-  }
-  .pj-focus-kicker { gap: 4px 8px; }
-  .pj-focus-thumb {
-    width: 76px;
-  }
-  .pj-focus-cta {
-    width: 100%;
-    justify-content: center;
-  }
-  .pj-stream-open {
-    grid-template-columns: 30px minmax(0, 1fr);
-  }
-  .pj-stream-right {
-    grid-column: 2;
-    justify-self: start;
-  }
-  .pj-stream-more {
-    opacity: 1;
   }
   .pj-dist-grid {
     grid-template-columns: 1fr;

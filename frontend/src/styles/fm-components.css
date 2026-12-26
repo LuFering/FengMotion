@@ -845,3 +845,30 @@ html[data-motion='reduce'] .fm-tooltip[data-state='closed'] { animation: none; }
 .fm-theme-preview { --preview-bg:#060606; --preview-panel:#121214; --preview-soft:#1a1a1d; --preview-accent:#e5e5e5; --preview-edge:rgba(255,255,255,.10); display: block; color: var(--preview-ink, var(--preview-accent)); height: auto; aspect-ratio: 9 / 5; background: var(--preview-bg); border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--preview-edge); }
 .fm-theme-preview[data-theme='light'] { --preview-bg:#EFEFEF; --preview-panel:#FFFFFF; --preview-soft:#F4F4F5; --preview-accent:#18181B; --preview-edge:rgba(0,0,0,.09); }
 .fm-theme-preview[data-theme='tactile'] { --preview-bg:#ddd6c5; --preview-panel:#f3efe4; --preview-soft:#e7e1d2; --preview-ink:#22231f; --preview-accent:#f7c948; --preview-edge:#22231f; }
+
+/* 分栏手柄沿用控制台的弹性曲线，命中区覆盖画布两侧的留白。 */
+.fm-panel-divider {
+  position: relative;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.fm-panel-divider > svg {
+  position: absolute;
+  left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 80px; height: 160px; overflow: visible; pointer-events: none;
+  opacity: 0; transition: opacity 160ms ease;
+}
+.fm-panel-divider > svg path {
+  fill: none; stroke: var(--fm-panel-grip, var(--ph)); stroke-width: 5; stroke-linecap: round;
+  transition: d 180ms ease;
+}
+.fm-panel-divider:is(:hover, :active, :focus-visible) > svg { opacity: .8; }
+.fm-panel-divider:focus-visible > svg path { stroke: var(--acc-fg, var(--acc)); }
+@media (prefers-reduced-motion: reduce) {
+  .fm-panel-divider > svg, .fm-panel-divider > svg path { transition: none; }
+}
+html[data-motion='reduce'] .fm-panel-divider > svg,
+html[data-motion='reduce'] .fm-panel-divider > svg path { transition: none; }

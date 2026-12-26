@@ -80,6 +80,7 @@ import { ConsoleRail } from './components/ConsoleChrome'
 import { lazy } from 'react'
 import { useDraftText } from '@/features/workbench/hooks/session/useDraftText'
 import { useBoundSession } from '@/features/workbench/hooks/session/useBoundSession'
+import { PanelDivider } from '@/shared/components/PanelDivider'
 import { useWorkbenchSplit } from '@/features/workbench/hooks/useWorkbenchSplit'
 import { useSceneEditEntry } from '@/features/workbench/hooks/stage/useSceneEditEntry'
 import { useProblemTracking } from '@/features/workbench/hooks/review/useProblemTracking'
@@ -1070,16 +1071,11 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             unsavedReplies={unsavedReplies}
             viewedPreview={viewedPreview}
           />}
-        {panelOpen && <div className="open-workbench-resize" role="separator" tabIndex={0}
-          aria-label="调整对话区宽度" aria-orientation="vertical"
-          aria-valuemin={split.bounds.min} aria-valuemax={split.bounds.max} aria-valuenow={split.width}
-          onPointerDown={split.onPointerDown} onPointerMove={split.onPointerMove}
-          onPointerUp={split.onPointerUp} onPointerCancel={split.onPointerCancel} onKeyDown={split.onKeyDown}
-          onDoubleClick={split.onDoubleClick}>
-          <svg className="open-workbench-resize-handle" viewBox="0 0 80 160" aria-hidden="true">
-            <path d={`M${40 + split.feedback.offset + split.feedback.stretch} 50 Q${40 + split.feedback.offset + split.feedback.stretch + split.feedback.bend * 2} 80 ${40 + split.feedback.offset + split.feedback.stretch} 110`} />
-          </svg>
-        </div>}
+        {panelOpen && !narrow && !editMode && !immersive && (
+          <PanelDivider className="open-workbench-resize" label="调整对话区宽度" controls="wb-console" side="right"
+            width={split.width} min={split.min} max={split.max}
+            onPreview={split.setPreview} onCommit={split.setPreferred} onReset={split.reset} />
+        )}
 
         {editMode ? <SceneEditorWorkspace key={projectId} leaveRef={editorRef} projectId={projectId} initialSceneId={selectedId} initialDocumentId={editorDocumentId} initialNotice={editorNotice} onClose={closeEdit} onRendered={() => { setSelectedVisual(null); setComparison(null); setEditorExportTick((n) => n + 1); /* 新试片产生了新的快照指纹，判定要重算 */ setDocumentsTick((n) => n + 1) }}/> : <>
         {/* 中栏：全局固定顶栏 + 下方内容区（监看器 / 创作要求 / 任务详情） */}
