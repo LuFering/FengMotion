@@ -33,6 +33,17 @@ final class BotCaptionReflow {
     private static final Pattern SRT = Pattern.compile("(?s)(?:[0-9]+\\n)?([0-9]{2}:[0-5][0-9]:[0-5][0-9][,.][0-9]{3}) --> ([0-9]{2}:[0-5][0-9]:[0-5][0-9][,.][0-9]{3})\\n(.+)");
     private static final int MAX_BYTES = 1_048_576;
 
+    // 模型有时只回传轨名。只补全用户原话里唯一明确写出的同名轨，之后仍核对实际引用。
+    static String explicitTrack(String value, String intent) {
+        if (value.contains("/") || intent == null) return value;
+        var options = new ArrayList<String>();
+        for (String suffix : List.of("", ".json", ".srt")) {
+            String path = "captions/" + value + suffix;
+            if (BotProjectTasks.mentioned(intent, path) || BotProjectTasks.mentioned(intent, "public/" + path)) options.add(path);
+        }
+        return options.size() == 1 ? options.getFirst() : value;
+    }
+
     ObjectNode prepare(Path workspace, ObjectNode input, NativeHarnesses.Selection engine, String taskId) throws IOException {
         var result = json.createObjectNode();
         var refs = references(workspace);

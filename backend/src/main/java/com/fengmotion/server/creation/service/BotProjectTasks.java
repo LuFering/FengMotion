@@ -52,7 +52,9 @@ public class BotProjectTasks {
     private record Ability(String bot, String name, String id, String action, String description, Set<String> fields) { }
     private static final List<Ability> ABILITIES = List.of(
             new Ability("subtitle", "小字", "subtitle.reflow.v1", "按语义调整字幕", "工程已有 staticFile 引用的句级 JSON 或 SRT 字幕。input 可指定 track 和每行 maxChars，默认 16 字。",
-                    Set.of("track", "maxChars")));
+                    Set.of("track", "maxChars")),
+            new Ability("visual", "小帧", "asset.repair.v1", "补回缺失图片", "核对 staticFile 图片引用。input 可传 missing（缺图）、replacement（用户指定的替代图片）及 expectedSha256（用户提供的原件指纹）。路径相对 public。无指定时传 {}，同名也要确认。",
+                    Set.of("missing", "replacement", "expectedSha256")));
 
     static void listAbilities(ArrayNode list) {
         for (var a : ABILITIES) list.addObject().put("botId", a.bot).put("name", a.name).put("capability", a.id).put("description", a.description);
@@ -147,7 +149,8 @@ public class BotProjectTasks {
         return view(row);
     }
 
-    Work start(Path root, String projectId, CreateRequest request, String sourceHash, JsonNode args) {
+    Work start(Path root, String projectId, CreateRequest request, String sourceHash,
+               ResourceContextBuilder.ResourceContext resources, JsonNode args) {
         var ability = ABILITIES.stream().filter(a -> a.bot.equals(args.path("botId").textValue()) && a.id.equals(args.path("capability").textValue()))
                 .findFirst().orElseThrow(() -> new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "capability_unavailable", "该成员暂不支持本次委托"));
         if (!(args.get("input") instanceof ObjectNode data) || args.size() != 4 || data.toString().length() > 2048)
@@ -161,6 +164,8 @@ public class BotProjectTasks {
                 if (!value.isInt() || value.intValue() < 2 || value.intValue() > 80) throw invalid();
             } else if (!value.isTextual() || value.asText().isBlank()) throw invalid();
         }
+        if (input.has("track")) input.put("track", BotCaptionReflow.explicitTrack(input.path("track").asText(), request.intent()));
+        if (ability.id.equals("asset.repair.v1")) BotAssetRepair.authorize(input, request.intent(), resources);
         var current = worktrees.read(projectId);
         if (!current.sourceHash().equals(sourceHash)) throw conflict("委托前工作稿已变化，请重新核对。");
         if (request.baseVersion() != null && request.baseVersion() != current.version()) throw conflict("委托前成片版本已变化。");
@@ -171,9 +176,10 @@ public class BotProjectTasks {
                     || !"awaiting_info".equals(prior.path("state").asText()) || !current.sourceHash().equals(prior.path("sourceHash").asText())
                     || prior.path("baseVersion").asLong() != current.version()) throw conflict("请在原项目对话中重新核对需求。");
             String field = prior.path("field").asText("");
+            if (field.equals("replacement") && input.has("expectedSha256")) field = "expectedSha256";
             if (!field.isBlank()) {
                 String answer = input.path(field).asText("").strip();
-                if (answer.isEmpty() || !mentioned(request.intent(), answer)) throw invalid();
+                if (answer.isEmpty() || !ability.id.equals("asset.repair.v1") && !mentioned(request.intent(), answer)) throw invalid();
             }
             ObjectNode saved = prior.path("input").deepCopy();
             for (var entry : input.properties()) {
@@ -263,6 +269,7 @@ public class BotProjectTasks {
                     ObjectNode result = switch (ability.id) {
                         case "subtitle.reflow.v1" -> captions.prepare(workspace, input,
                                 new NativeHarnesses.Selection(request.harness(), request.model(), request.reasoningEffort()), id);
+                        case "asset.repair.v1" -> BotAssetRepair.prepare(workspace, input);
                         default -> throw invalid();
                     };
                     CreationCancellation.requireRunning();

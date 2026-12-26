@@ -37,16 +37,19 @@ final class BotTurn implements CodexTurnTools {
     private BotProjectTasks engineering;
     private CreateRequest parent;
     private String sourceHash;
+    private ResourceContextBuilder.ResourceContext resources;
     private final Map<String, BotProjectTasks.Work> projectTasks = new HashMap<>();
     private final Map<String, JsonNode> requests = new HashMap<>();
     private final Map<String, BotProjectTasks.Work> keys = new HashMap<>();
     private final java.util.Set<String> collected = new java.util.HashSet<>();
 
-    BotTurn(Path root, String projectId, CreateRequest request, BotProjectTasks engineering, String sourceHash) {
+    BotTurn(Path root, String projectId, CreateRequest request, BotProjectTasks engineering, String sourceHash,
+            ResourceContextBuilder.ResourceContext resources) {
         this(root, projectId, request.sessionId(), request.requestId());
         this.parent = request;
         this.engineering = engineering;
         this.sourceHash = sourceHash;
+        this.resources = resources;
     }
 
     BotTurn(Path root, String projectId, String sessionId, String requestId) {
@@ -96,9 +99,10 @@ final class BotTurn implements CodexTurnTools {
                 只查字数时不修改工程。用户明确拒绝委托时，不调用这些工具。""" + (engineering == null ? "" : """
 
                 ## 工程任务
-                用户要求调整已有字幕的断句或分行时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。
+                调整已有字幕的断句或分行、找回或补齐缺图时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。用户拒绝委托时除外。
+                track、missing、replacement 必须按原文完整保留目录和扩展名。用户没指定的字段不要猜。没有指定原件指纹或替代图片时将 input 留空对象，交给成员查找并追问。
                 参数只传 key、botId、capability、input（未指定时传 {}）。仅提供用户明确提及的目标。不要自行改文件或运行渲染命令。
-                每次先用 fm_bot_status 查询，在 running/queued 时继续查询直到结束。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question，下一轮用 input.previousTaskId 加上用户选择接续。
+                每次先用 fm_bot_status 查询，在 running/queued 时继续查询直到结束。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。
                 delivered 代表候选已试渲。用户要求修改时请调用 fm_bot_apply 并确认 applied 才能说已用于工作稿，尚未出片。用户只检查或要求先看候选时不调用 apply。
                 failed、cancelled 或能力不可用时说明原因并停止，不擅自代做或重复委托。与以上能力无关的需求照常处理。""");
     }
@@ -162,7 +166,7 @@ final class BotTurn implements CodexTurnTools {
                 if (byKey.containsKey(key)) return error("task_idempotency_conflict");
                 if (keys.containsKey(key)) return requests.get(key).equals(args) ? keys.get(key).status() : error("task_idempotency_conflict");
                 if (keys.size() + byKey.size() >= MAX_TASKS) return error("task_budget_exceeded");
-                work = engineering.start(root, projectId, parent, sourceHash, args);
+                work = engineering.start(root, projectId, parent, sourceHash, resources, args);
                 requests.put(key, args.deepCopy());
                 keys.put(key, work);
                 projectTasks.put(work.id, work);

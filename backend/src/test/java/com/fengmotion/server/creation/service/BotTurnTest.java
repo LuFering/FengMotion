@@ -34,6 +34,9 @@ class BotTurnTest {
         assertTrue(BotProjectTasks.mentioned("用 captions/main.json。", "captions/main.json"));
         assertFalse(BotProjectTasks.mentioned("用别的目录 other/captions/main.json", "captions/main.json"));
         assertFalse(BotProjectTasks.mentioned("用 captions/main.json.bak", "captions/main.json"));
+        assertEquals("captions/main.json", BotCaptionReflow.explicitTrack("main", "选择 captions/main.json。"));
+        assertEquals("main", BotCaptionReflow.explicitTrack("main", "选择 captions/main.json 还是 captions/main.srt？"));
+        assertEquals("main", BotCaptionReflow.explicitTrack("main", "请检查字幕。"));
     }
 
     @Test void subtitleBreaksPreserveAllCodePointsAndNeverSplitWordsOrNumbers() throws Exception {

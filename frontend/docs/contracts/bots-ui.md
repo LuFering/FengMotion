@@ -132,6 +132,7 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 
 | 成员与能力 | input | 交付与约束 |
 |---|---|---|
+| 小帧 visual / asset.repair.v1 | missing、replacement、expectedSha256 | public 下的 PNG、JPEG、GIF 图片。缺件、替代图与原件指纹由当前请求确认。可用本轮明确指定的画面附件。无唯一原件时返回问题和最多 12 个路径。交付 missing、replacement、match、sha256、referencedBy 和变更文件。 |
 | 小字 subtitle / subtitle.reflow.v1 | track、maxChars（整数 2–80，默认 16） | staticFile 引用的 captions/ 句级 JSON 或 SRT。只允许变更换行，写入两种副本并替换引用。多轨或两行放不下时追问。 |
 
 - `GET /api/projects/{projectId}/bot-tasks` 按更新时间倒序返回最近 100 项 `{items}`。包含 taskId、projectId、sessionId、requestId、botId、capability、baseVersion、sourceHash、state、summary、updatedAt。按阶段附加 question、field、choices、previousTaskId、error、changedFiles、frames、candidateHash、afterHash 或 checkpointId。隐藏输入和快照路径。工具轨迹只保留标识、能力、状态和错误码。
