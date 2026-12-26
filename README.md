@@ -2,7 +2,7 @@
   <a href="docs/assets/showcase/workbench.webp"><img src="docs/assets/showcase/desk.webp" width="100%" alt="FengMotion 桌面 AI 视频创作工作台。开发版正在播放《极光列车》第三版，时间线停在第 6 秒，右侧是改稿对话。" /></a>
 </p>
 
-<p align="center"><strong>用对话做视频，框选画面告诉 AI 改哪里。</strong><br />
+<p align="center"><strong>用对话做视频，框选要改的地方。</strong><br />
 <sub>工作台为开发版实拍 · 当前下载版本为 v0.1.3</sub></p>
 
 <p align="center">
@@ -11,7 +11,7 @@
 
 ## 《极光列车》是怎么改的
 
-> 帮我做个极光下火车穿过雪山的视频。
+> 让火车穿过极光下的雪山。
 
 **框选画面。** 在第 6 秒框住天空，写下「让这段极光慢一点，往山顶靠近」。按回车，批注就会带着选区和时间点进入对话框。
 
