@@ -14,6 +14,7 @@
  *   node scripts/build-electron.mjs          # 编译
  *   node scripts/build-electron.mjs --watch  # 暂不实现，先保持简单
  */
+import { buildSync } from 'esbuild'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, renameSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -56,10 +57,14 @@ function compile(entry, moduleArgs, finalName) {
    但产出名是 .js —— 而 package.json 有 "type": "module"，
    这个 .js 会被当成 ESM，CJS 的 main.cjs require 它会拿到空对象（已实测）。
    所以显式再编译一次并改名 .cjs，让 require 走 CommonJS 解析。 */
-const sharedModules = ['backend', 'updater', 'harness-cli', 'preferences']
+const sharedModules = ['backend', 'updater', 'harness-cli', 'preferences', 'library', 'network']
 const cjsArgs = ['--module', 'commonjs', '--moduleResolution', 'node10']
 for (const mod of sharedModules) {
-  compile(path.join(repoRoot, 'electron', `${mod}.ts`), cjsArgs, `${mod}.cjs`)
+  const entry = path.join(repoRoot, 'electron', `${mod}.ts`)
+  if (mod === 'network') {
+    // 用户级安装只复制壳编译目录，主入口的 tsc 仍负责此模块的类型检查。
+    buildSync({ entryPoints: [entry], bundle: true, keepNames: true, platform: 'node', format: 'cjs', outfile: path.join(outDir, 'network.cjs') })
+  } else compile(entry, cjsArgs, `${mod}.cjs`)
 }
 // backend.cjs 依赖 harness-cli.cjs：补全扩展名，理由同下面 main.cjs 的说明。
 const backendPath = path.join(outDir, 'backend.cjs')

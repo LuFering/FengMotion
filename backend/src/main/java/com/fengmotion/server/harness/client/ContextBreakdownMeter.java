@@ -281,7 +281,8 @@ final class ContextBreakdownMeter {
         List<Path> roots = new ArrayList<>();
         String home = System.getProperty("user.home", "");
         if (!home.isEmpty()) {
-            roots.add(Path.of(home, ".dsh"));
+            var configured = System.getenv("DSH_HOME");
+            roots.add(configured == null || configured.isBlank() ? Path.of(home, ".dsh") : Path.of(configured));
         }
 
         List<Path> dirs = new ArrayList<>();

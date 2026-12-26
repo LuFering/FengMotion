@@ -51,7 +51,7 @@ export interface BackendHandle {
 
 /** 启动参数。 */
 export interface StartOptions {
-  launch?: { args: string[]; env: NodeJS.ProcessEnv }
+  launch?: { args: string[]; env: NodeJS.ProcessEnv; proxyPort?: number }
   /** 应用资源根目录（打包后是 process.resourcesPath，开发态是仓库根） */
   resourcesRoot: string
   /** 用户数据目录：数据库与附件都放这里 */
@@ -322,6 +322,7 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
   const overridden = new Set(overrides.map(value => value.split('=', 1)[0]))
   const defaults = [...remotionArgs, ...workflowArgs, ...harnessArgs, ...ffmpegArgs, ...asrArgs]
   const child: ChildProcess = spawn(java, [
+    ...(options.launch?.proxyPort ? ['-Dhttps.proxyHost=127.0.0.1', '-Dhttps.proxyPort=' + options.launch.proxyPort] : []),
     '-jar', jar,
     `--server.port=${port}`,
     `--fengmotion.data-dir=${options.dataDir}`,

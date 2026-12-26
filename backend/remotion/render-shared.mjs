@@ -870,6 +870,7 @@ export async function renderProject(options) {
     ...shared,
     codec: 'h264',
     ...quality.mediaOptions(composition),
+    hardwareAcceleration: renderAcceleration(),
     /* 桌面同时有制作、自检与预览；Remotion 按 CPU 默认开的页面会让 16GB 机器耗尽内存。
        默认单页渲染，显式环境变量可调到 2–4；只影响吞吐，不降低输出尺寸或帧率。 */
     concurrency: renderConcurrency(),
@@ -902,6 +903,11 @@ export async function renderProject(options) {
   } finally {
     await server.close()
   }
+}
+
+/** 编码器与 Chromium GL 后端独立。自动模式允许 Remotion 在设备不支持时回退。 */
+export function renderAcceleration(value = process.env.FENGMOTION_HARDWARE_ENCODING) {
+  return value === 'auto' ? 'if-possible' : 'disable'
 }
 
 export function renderConcurrency(value = process.env.FENGMOTION_RENDER_CONCURRENCY) {

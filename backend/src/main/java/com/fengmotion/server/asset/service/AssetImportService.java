@@ -32,6 +32,15 @@ public class AssetImportService {
     private final AssetRepository assets;
     private final AssetStorage storage;
     private final ThumbnailService thumbnails;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.context.ApplicationEventPublisher events;
+
+    private AssetService.ImportResult imported(Asset asset, boolean deduped) {
+        if (events != null && (asset.mediaType() == AssetStates.MediaType.AUDIO || asset.mediaType() == AssetStates.MediaType.VIDEO)) {
+            events.publishEvent(new ImportSpeechQueue.Imported(asset.fileUrl(), asset.contentHash()));
+        }
+        return new AssetService.ImportResult(asset, deduped);
+    }
 
     public AssetImportService(AssetRepository assets, AssetStorage storage, ThumbnailService thumbnails) {
         this.assets = assets;
@@ -93,19 +102,19 @@ public class AssetImportService {
             if (existing.isPresent() && !keepSeparateRecord) {
                 Files.deleteIfExists(tmp);
                 log.info("导入命中去重：{}（哈希 {}）", fileName, hash);
-                return new AssetService.ImportResult(placeInFolder(existing.get(), folderId, projectId), true);
+                return imported(placeInFolder(existing.get(), folderId, projectId), true);
             }
             if (existing.isPresent()) {
                 Files.deleteIfExists(tmp);
                 log.info("内容命中但保留独立记录：{}（哈希 {}）", fileName, hash);
-                return new AssetService.ImportResult(duplicateRecordOf(existing.get(), fileName, mimeType,
+                return imported(duplicateRecordOf(existing.get(), fileName, mimeType,
                         folderId, name, mediaType, hash, size, projectId), false);
             }
             if (size == 0) {
                 Files.deleteIfExists(tmp);
                 throw new ApiException(HttpStatus.BAD_REQUEST, "validation_error", "文件内容为空");
             }
-            return new AssetService.ImportResult(persist(tmp, fileName, mimeType, folderId, name,
+            return imported(persist(tmp, fileName, mimeType, folderId, name,
                     mediaType, hash, size, projectId), false);
         } catch (IOException failure) {
             log.error("导入文件失败：{}", fileName, failure);

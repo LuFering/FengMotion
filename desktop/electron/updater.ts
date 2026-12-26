@@ -22,7 +22,8 @@ let statusCallback: ((message: string) => void) | null = null
  *
  * @param onStatus 状态回调，用于把进度显示到界面
  */
-export function initUpdater(onStatus: (message: string) => void): void {
+export function initUpdater(onStatus: (message: string) => void,
+                            configureSession: (session: Electron.Session) => Promise<unknown>): void {
   statusCallback = onStatus
   if (!app.isPackaged) {
     console.log('[update] 开发态不检查更新')
@@ -34,6 +35,8 @@ export function initUpdater(onStatus: (message: string) => void): void {
       // 动态导入：开发态没装 electron-updater 时也不会因为静态 import 直接崩
       const mod = await import('electron-updater')
       const autoUpdater = mod.autoUpdater
+      // electron-updater 使用独立分区，默认窗口的代理不会传到这个会话。
+      await configureSession(autoUpdater.netSession)
       updater = autoUpdater
 
       // 不自动下载：先让用户知道有新版本，避免在创作中途突然占带宽

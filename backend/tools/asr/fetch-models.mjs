@@ -15,7 +15,7 @@
  * 结果写 stdout 一行 JSON；失败退出码非 0，stderr 末行 {"error": "..."}。
  */
 import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -70,15 +70,15 @@ export function missing(dir) {
 }
 
 async function download(url, target) {
-  const response = await fetch(url, { redirect: 'follow' })
+  const proxy = process.env.FENGMOTION_ASR_PROXY
+  const dispatcher = proxy ? new (await import('undici')).ProxyAgent(proxy) : undefined
+  const response = await fetch(url, { redirect: 'follow', dispatcher })
   if (!response.ok || !response.body) throw new Error(`下载失败（HTTP ${response.status}）：${path.basename(url)}`)
   await pipeline(Readable.fromWeb(response.body), createWriteStream(target))
 }
 
 async function fetchModel(dir, m) {
-  const partial = path.join(dir, `.partial-${m.id}-${process.pid}`)
-  rmSync(partial, { recursive: true, force: true })
-  mkdirSync(partial, { recursive: true })
+  const partial = mkdtempSync(path.join(dir, `.partial-${m.id}-`))
   try {
     if (m.url) {
       const file = path.join(partial, m.file)
@@ -100,8 +100,10 @@ async function fetchModel(dir, m) {
     // 样例音频不需要
     rmSync(path.join(extracted, 'test_wavs'), { recursive: true, force: true })
     const final = path.join(dir, m.dir)
-    rmSync(final, { recursive: true, force: true })
-    renameSync(extracted, final)
+    // 仅替换已校验的模型清单文件，保留模型目录中的其它内容。
+    mkdirSync(final, { recursive: true })
+    if (lstatSync(final).isSymbolicLink()) throw new Error('模型目录不可为符号链接')
+    for (const name of Object.keys(m.files)) renameSync(path.join(extracted, name), path.join(final, name))
   } finally {
     rmSync(partial, { recursive: true, force: true })
   }
@@ -112,6 +114,7 @@ async function main() {
   if (!opts.dir || opts.dir === true) throw new Error('缺少参数 --dir')
   const dir = path.resolve(String(opts.dir))
   mkdirSync(dir, { recursive: true })
+  if (lstatSync(dir).isSymbolicLink()) throw new Error('模型根目录不可为符号链接')
   const before = missing(dir)
   if (opts.status) {
     process.stdout.write(JSON.stringify({ ready: before.length === 0, missing: before }) + '\n')

@@ -22,6 +22,7 @@ const bridge = {
   isDesktop: true,
   desktopSettings: (action: string, key?: string, value?: string | boolean | number) =>
     ipcRenderer.invoke('fengmotion:preferences', action, key, value),
+  asrModels: (action: string) => ipcRenderer.invoke('fengmotion:asr', action),
   diskUsage: (clear?: boolean) => ipcRenderer.invoke('fengmotion:disk', clear),
   diagnosticPaths: () => ipcRenderer.invoke('fengmotion:diagnostic-paths'),
   openDiagnostic: (key: 'data' | 'log') => ipcRenderer.invoke('fengmotion:open-diagnostic', key),

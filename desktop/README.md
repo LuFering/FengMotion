@@ -6,7 +6,11 @@
 
 主进程通过 `electron/preferences.ts` 读写用户数据目录的 `desktop-preferences.json`。窗口关闭行为与导出偏好即时生效。默认关窗退出，启用托盘后可从托盘恢复或退出。选择导出目录后，同名视频自动加序号，下载成功才定位文件。
 
-随包后端在启动时应用新工程目录、CLI 与 CODEX_HOME、Chrome、素材处理 FFmpeg、单轮超时、渲染并发、ASR 按需下载和服务凭据。已有项目不搬迁，素材库仅可打开。外接后端沿用其自身配置。凭据由 Electron safeStorage 加密，拒绝 Linux 明文后备。已有凭据环境变量优先，密钥在随包后端及其继承环境的子进程中可用。使用桌面保存的 DashScope 密钥时，检索地址固定为 DashScope 官方接口。详见[桌面偏好与凭据](../docs/decisions/2026-12-27-桌面偏好与凭据.md)。
+网络支持跟随系统、直连或不带账号密码的 HTTP、HTTPS、SOCKS5。重启时应用到更新、连接测试、GitHub、语义检索和模型下载。第三方 CLI 如何处理代理环境变量由各工具决定。见[网络与迁移](../docs/decisions/2026-12-27-桌面网络与素材迁移.md)。
+
+随包后端可设置 DSH_HOME、新项目首轮创作节奏、硬件编码自动选择或仅软件，以及导入音视频时在后台转写前十分钟。手动下载和删除模型即时执行，其余重启生效。
+
+随包后端在启动时应用新工程目录、CLI 与 CODEX_HOME、Chrome、素材处理 FFmpeg、单轮超时、渲染并发、ASR 按需下载和服务凭据。已有项目不搬迁。素材库可选择新父目录，下次启动先复制到新的 FengMotion-library 子目录，逐文件校验后切换并保留原库。启动前可取消计划。外接后端沿用其自身配置。凭据由 Electron safeStorage 加密，拒绝 Linux 明文后备。已有凭据环境变量优先，密钥在随包后端及其继承环境的子进程中可用。使用桌面保存的 DashScope 密钥时，检索地址固定为 DashScope 官方接口。详见[桌面偏好与凭据](../docs/decisions/2026-12-27-桌面偏好与凭据.md)。
 
 构建使用 `npm run build:shell`，回归使用 `node --test scripts/*.test.mjs`。本轮未更新安装版。
 

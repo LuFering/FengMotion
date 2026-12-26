@@ -2,6 +2,10 @@
 
 本文只描述相对稳定的系统边界、目录职责与核心链路，帮助贡献者判断「一个改动应该落在哪里」。它不替代模块内的设计文档与源码注释；改动不熟悉的模块前，先读对应章节，再用符号搜索定位实现。
 
+## 桌面设置（2026-12-27）
+
+`features/settings/components/DesktopSettings.tsx` 消费 `shared/lib/desktopBridge.ts` 的可选能力。主进程负责原生选择、代理、迁移与凭据，随包后端管理模型和转写队列。前端只轮询进行中的下载。见[设置契约](docs/contracts/settings-ui.md)。
+
 ## 加载与交互边界
 
 - **批注截图**　`features/chat/model/draft/draftPersistence.ts` 同步保存草稿元数据，`draftImages.ts` 负责区域绑定与迟到读取失效，`draftImageDb.ts` 串行读写独立的 IndexedDB。`draftStore.ts` 负责回填当前会话、按项目清理或全清。

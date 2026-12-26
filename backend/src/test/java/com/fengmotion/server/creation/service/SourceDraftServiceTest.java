@@ -326,4 +326,12 @@ class SourceDraftServiceTest {
         assertDoesNotThrow(this::run, "自然对话不应因绑定核对失败整轮 409");
         assertTrue(seen.get().contains("原始技能文件已变化"), "核对结果应作为一行提示交给模型");
     }
+
+    @org.junit.jupiter.api.Test
+    void firstTurnPaceExcludesEditsAndWorkflowSteps() {
+        org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("sketch", true, false).contains("方向样帧"));
+        org.junit.jupiter.api.Assertions.assertTrue(ProjectCreationService.firstTurnNote("direct", true, false).contains("首版"));
+        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("sketch", false, false));
+        org.junit.jupiter.api.Assertions.assertEquals("", ProjectCreationService.firstTurnNote("direct", true, true));
+    }
 }

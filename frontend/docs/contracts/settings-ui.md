@@ -48,3 +48,10 @@
 - 快照区分下次启动的 `workspace` 与当前统计用的 `activeWorkspace`。模型文件状态 `ready` 表示识别模型、词表和 VAD 文件非空，无法读取时为 null。实际转写能力仍以服务报告为准。
 - `github` 与 `dashscope` 只返回 empty、env、configured 或 locked。连接测试使用固定服务地址，不接受前端提供的 URL。偏好备份、导入及重置仅处理网页偏好，不包含桌面路径、可执行文件或凭据。
 - `diskUsage` 返回以字节计的 projects、cache、models 与 removed。读取合并在途扫描，清理独占执行，仅在用户二次确认后传 true。素材去重统计沿用 `/assets/facets`。
+
+## 6. 桌面网络、存储与模型管理（2026-12-27）
+
+- 随包后端的桌面快照增加 `pace`（direct 或 sketch）、`encoding`（auto 或 software）、`transcribeImports`、`dshHome`、`proxyMode`（system、direct、custom）和不含账号密码的 `proxy`。写代理时向 `set` 传键 proxy，值为 system、direct 或 HTTP、HTTPS、SOCKS5 地址。这些偏好重启生效。
+- `library` 表示当前库。对 library 执行 pick 经原生确认生成 `pendingLibrary`，reset 只取消待迁移计划。旧壳没有该字段时隐藏迁移操作。
+- 可选桥 `asrModels(action)` 只允许 status、download、delete。主进程请求随包后端 `POST /desktop/asr/{action}`，无请求体，带每次启动新生成的 `X-FengMotion-Desktop` 请求头。令牌不返回网页。操作即时生效，返回四个布尔值 `ready`、`downloading`、`failed`、`canDownload`，分别表示文件齐全、正在下载、上次下载失败、下载工具可用。查询不会启动下载。下载在后台执行，重复请求复用正在进行的下载。下载中每两秒查询一次，删除需确认。
+- 未授权返回 403 `forbidden`，未知操作返回 400 `validation_error`，资源占用返回 409 `asr_busy`，工具缺失或文件操作失败返回 503 `capability_unavailable`。异步失败通过状态报告。删除只处理模型、词表和 VAD 文件，保留已有转写。

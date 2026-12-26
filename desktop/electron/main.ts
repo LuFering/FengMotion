@@ -17,6 +17,10 @@
 
 import electron from 'electron'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { copyLibrary, libraryDestination } from './library'
+import { configureNetwork, proxyAddress } from './network'
 import { accessSync, constants, existsSync, closeSync, openSync, statSync, unlinkSync } from 'node:fs'
 import { HARNESS_CLIS, planHarnessLaunch } from './harness-cli'
 import { backendSettings, executables, inspectStorage, loadPreferences, modelReady, normalizePreferences, persistPreferences, storageRoots,
@@ -202,7 +206,7 @@ function credential(key: Credential) {
   try { return electron.safeStorage.decryptString(Buffer.from(cipher, 'base64')) } catch { return undefined }
 }
 
-function configureDesktop() {
+async function configureDesktop() {
   const file = path.join(app.getPath('userData'), 'desktop-preferences.json')
   try { preferences = loadPreferences(file) } catch {
     preferences = normalizePreferences({})
@@ -210,11 +214,58 @@ function configureDesktop() {
     console.warn('[settings] 无法读取桌面偏好，保留原文件')
   }
   const managed = !process.env.FENGMOTION_API_BASE
-  const launch = backendSettings(preferences)
-  const env: NodeJS.ProcessEnv = { ...launch.env }
+  const save = (patch: Partial<DesktopPreferences>) => {
+    preferences = persistPreferences(file, { ...preferences, ...patch })
+  }
   const roots = storageRoots(path.join(app.getPath('userData'), 'data'), preferences.workspace)
+  if (preferences.library) roots.library = preferences.library
+  if (managed && preferences.pendingLibrary) {
+    const target = preferences.pendingLibrary
+    try {
+      await copyLibrary(roots.library, target)
+      save({ library: target, pendingLibrary: '' })
+      roots.library = target
+    } catch {
+      dialog.showErrorBox('素材库迁移未完成', '继续使用原目录。请检查磁盘空间、写入权限与目标位置，或在设置中取消迁移。')
+    }
+  }
+  const launch = backendSettings(preferences)
+  const control = randomUUID()
+  const env: NodeJS.ProcessEnv = { ...launch.env, FENGMOTION_DESKTOP_CONTROL: control }
+  let relay
+  try {
+    relay = await configureNetwork(electron.session.defaultSession, preferences.proxyMode, preferences.proxy, managed)
+  } catch {
+    dialog.showErrorBox('网络代理启动失败', '请在设置中检查代理配置并重启。已暂停外部服务访问。')
+    await electron.session.defaultSession.setProxy({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:1' })
+    relay = { port: 1, close: async () => {} }
+  }
+  if (relay) {
+    env.FENGMOTION_ASR_PROXY = 'http://127.0.0.1:' + relay.port
+    app.once('will-quit', () => { void relay.close(true) })
+  }
+  if (preferences.proxyMode !== 'system') {
+    for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) {
+      env[key] = preferences.proxyMode === 'direct' ? undefined : preferences.proxy
+    }
+    env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1'
+  }
+  ipcMain.handle('fengmotion:asr', async (event, action: unknown) => {
+    trusted(event)
+    if (!managed || !backendHandle?.alive() || !['status', 'download', 'delete'].includes(String(action)) || typeof action !== 'string') {
+      throw new Error('转写服务不可用')
+    }
+    const response = await fetch(backendHandle.apiBase + '/desktop/asr/' + action, {
+      method: 'POST', headers: { 'X-FengMotion-Desktop': control }, redirect: 'error', signal: AbortSignal.timeout(5000),
+    })
+    if (!response.ok) throw new Error(response.status === 409 ? '模型正在使用' : '无法管理转写模型')
+    const state = await response.json() as Record<string, unknown>
+    if (['ready', 'downloading', 'failed', 'canDownload'].some(key => typeof state[key] !== 'boolean')) throw new Error('无效的转写状态')
+    return { ready: state.ready, downloading: state.downloading, failed: state.failed, canDownload: state.canDownload }
+  })
   const cli = planHarnessLaunch({ env: process.env })
   const detected: Record<string, string | undefined> = {
+    dshHome: process.env.DSH_HOME,
     codexHome: process.env.FENGMOTION_HARNESS_CODEX_HOME || process.env.CODEX_HOME,
   }
   for (const spec of HARNESS_CLIS) {
@@ -227,9 +278,6 @@ function configureDesktop() {
     // 桌面保存的凭据只用于对应的官方服务，避免被自定义检索地址意外接收。
     if (key === 'dashscope') launch.args.push('--fengmotion.retrieval.embedding.endpoint=https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings')
     env[providers[key].variable] = token
-  }
-  const save = (patch: Partial<DesktopPreferences>) => {
-    preferences = persistPreferences(file, { ...preferences, ...patch })
   }
   let scan: Promise<Awaited<ReturnType<typeof inspectStorage>>> | null = null
   ipcMain.handle('fengmotion:disk', async (event, clear) => {
@@ -246,7 +294,7 @@ function configureDesktop() {
       throw new Error('外接后端不可配置')
     }
     if (action === 'pick' && typeof key === 'string') {
-      const folder = key === 'workspace' || key === 'exports' || key === 'codexHome'
+      const folder = ['workspace', 'exports', 'codexHome', 'dshHome', 'library'].includes(key)
       if (!folder && !executables.includes(key as Executable)) throw new Error('无效路径项')
       const result = await dialog.showOpenDialog({ properties: folder ? ['openDirectory', 'createDirectory'] : ['openFile'] })
       const selected = result.filePaths[0]
@@ -255,7 +303,16 @@ function configureDesktop() {
           if (path.parse(selected).root === selected) throw new Error('请选择子目录')
           if (!statSync(selected).isDirectory()) throw new Error('请选择目录')
           accessSync(selected, constants.W_OK)
-          save({ [key]: selected })
+          if (key === 'library') {
+            if (!preferences.library) await mkdir(roots.library, { recursive: true })
+            const target = await libraryDestination(roots.library, selected)
+            const choice = await dialog.showMessageBox({
+              type: 'question', message: '下次启动时复制并校验素材库？',
+              detail: '新目录：' + target + '\n仅在校验通过后切换，原目录会保留。请确保空间足够，迁移期间不要修改原库。',
+              buttons: ['取消', '安排迁移'], defaultId: 0, cancelId: 0,
+            })
+            if (choice.response === 1) save({ pendingLibrary: target })
+          } else save({ [key]: selected })
         } else {
           if (!statSync(selected).isFile()) throw new Error('请选择可执行文件')
           accessSync(selected, constants.X_OK)
@@ -264,14 +321,20 @@ function configureDesktop() {
       }
     } else if (action === 'reset' && typeof key === 'string') {
       if (key === 'exports') save({ exports: '' })
-      else if (key === 'workspace' || key === 'codexHome') save({ [key]: '' })
+      else if (key === 'library') save({ pendingLibrary: '' })
+      else if (key === 'workspace' || key === 'codexHome' || key === 'dshHome') save({ [key]: '' })
       else if (executables.includes(key as Executable)) save({ binaries: { ...preferences.binaries, [key]: undefined } })
       else throw new Error('无效路径项')
-    } else if (action === 'open' && (key === 'workspace' || key === 'library' || key === 'exports' || key === 'codexHome')) {
+    } else if (action === 'open' && (key === 'workspace' || key === 'library' || key === 'exports' || key === 'codexHome' || key === 'dshHome')) {
       const target = key === 'library' ? roots.library : preferences[key]
       if (!target || !statSync(target).isDirectory() || await shell.openPath(target)) throw new Error('目录不可用')
     } else if (action === 'set') {
-      if ((key === 'tray' || key === 'reveal' || key === 'updates' || key === 'autoAsr') && typeof value === 'boolean') {
+      if (key === 'proxy' && typeof value === 'string') {
+        if (value === 'system' || value === 'direct') save({ proxyMode: value })
+        else save({ proxyMode: 'custom', proxy: proxyAddress(value) })
+      } else if (key === 'encoding' && (value === 'auto' || value === 'software')) save({ encoding: value })
+      else if (key === 'pace' && (value === 'sketch' || value === 'direct')) save({ pace: value })
+      else if ((key === 'transcribeImports' || key === 'tray' || key === 'reveal' || key === 'updates' || key === 'autoAsr') && typeof value === 'boolean') {
         if (key === 'tray' && value && !ensureTray()) throw new Error('无法创建系统托盘')
         save({ [key]: value })
         if (key === 'tray' && !value) { tray?.destroy(); tray = null }
@@ -308,12 +371,14 @@ function configureDesktop() {
       managed, packaged: app.isPackaged, tray: preferences.tray, reveal: preferences.reveal, updates: preferences.updates,
       exports: preferences.exports, autoAsr: preferences.autoAsr, timeout: preferences.timeout, concurrency: preferences.concurrency,
       workspace: preferences.workspace, activeWorkspace: roots.workspace, library: roots.library, binaries: preferences.binaries,
+      proxyMode: preferences.proxyMode, proxy: preferences.proxy, encoding: preferences.encoding, pace: preferences.pace,
+      transcribeImports: preferences.transcribeImports, pendingLibrary: preferences.pendingLibrary, dshHome: preferences.dshHome,
       detected, codexHome: preferences.codexHome, defaultWorkspace: normalizePreferences({}).workspace,
       ready: managed && await modelReady(roots.asr).catch(() => null),
       secure: managed && secureStore(), github: status('github'), dashscope: status('dashscope'),
     }
   })
-  return { args: launch.args, env }
+  return { args: launch.args, env, proxyPort: relay?.port }
 }
 
 function configureExports(win: BrowserWindowType) {
@@ -484,7 +549,7 @@ if (!gotLock) {
 
   void app.whenReady().then(async () => {
     DIST_ROOT = resolveDistRoot()
-    const launch = configureDesktop()
+    const launch = await configureDesktop()
 
     /* 先起后端再建窗口：前端首屏就会探测 /api/capabilities 与 /api/harnesses，
        后端没起来的话用户会看到「Agent 不可用」闪一下，还得手动刷新。
@@ -612,7 +677,7 @@ if (!gotLock) {
       console.log('[update]', message)
       const win = BrowserWindow.getAllWindows()[0]
       win?.webContents.send('fengmotion:update-status', message)
-    })
+    }, session => configureNetwork(session, preferences.proxyMode, preferences.proxy, false))
 
     app.on('activate', () => {
       // macOS：点 dock 图标时若无窗口则重建

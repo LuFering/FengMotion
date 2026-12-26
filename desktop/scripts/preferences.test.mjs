@@ -112,7 +112,7 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
     requestSingleInstanceLock: () => true, whenReady: async () => {}, isPackaged: false,
   })
   const electron = {
-    app, ipcMain: { handle: (key, cb) => handlers.set(key, cb) },
+    app, session: { defaultSession: {} }, ipcMain: { handle: (key, cb) => handlers.set(key, cb) },
     protocol: { registerSchemesAsPrivileged() {}, handle() {} },
     net: { fetch: async (url, options) => {
       request = { url, options }
@@ -139,7 +139,7 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
   put(path.join(root, 'desktop-preferences.json'), JSON.stringify({ workspace: path.join(root, 'projects') }))
   const runtime = { env: { FENGMOTION_DIST: root }, platform: 'linux', on() {} }
   const boot = () => load('main', {
-    electron, './preferences': prefs, './harness-cli': { HARNESS_CLIS: [], planHarnessLaunch: () => ({ found: {} }) },
+    electron, './network': { configureNetwork: async () => null }, './library': load('library'), './preferences': prefs, './harness-cli': { HARNESS_CLIS: [], planHarnessLaunch: () => ({ found: {} }) },
     './backend': { startBackend: async options => { launch = options.launch; return null } }, './updater': { initUpdater() {} },
   }, runtime)
   boot()
@@ -193,4 +193,58 @@ test('主进程隔离测试覆盖托盘恢复、同名导出、密钥不回显�
   assert.equal(launch.env.FENGMOTION_GITHUB_TOKEN, 'test-input')
   assert.ok(launch.args.includes('--fengmotion.retrieval.embedding.endpoint=https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings'))
   assert.doesNotMatch(launch.args.join(' '), /test-input/)
+})
+
+test('随包后端启动参数接通协作节奏、硬件编码、素材库、转写与 DSH 配置', t => {
+  const root = temp(t)
+  const patch = path.join(root, 'profiles', 'desktop', 'cordis.patch.yml')
+  put(patch, '')
+  const value = prefs.normalizePreferences({ pace: 'sketch', encoding: 'software', dshHome: root,
+    library: root, transcribeImports: true, proxyMode: 'custom', proxy: 'http://name:pass@localhost' }, {})
+  assert.equal(value.proxy, '')
+  const { args, env } = prefs.backendSettings(value)
+  assert.ok(args.includes('--fengmotion.creation.pace=sketch'))
+  assert.ok(args.includes('--fengmotion.asset.library-root=' + root))
+  assert.ok(args.includes('--fengmotion.harness.patch=' + patch))
+  assert.ok(args.includes('--fengmotion.asr.transcribe-imports=true'))
+  assert.equal(env.DSH_HOME, root)
+  assert.equal(env.FENGMOTION_HARDWARE_ENCODING, 'software')
+  assert.equal(prefs.normalizePreferences({}, {}).transcribeImports, false)
+})
+
+test('素材迁移校验副本，原库、冲突目标、软链与未完成上传隔离', async t => {
+  const { libraryDestination, copyLibrary } = load('library')
+  const root = temp(t)
+  const from = path.join(root, 'source')
+  const dest = path.join(root, 'disk')
+  mkdirSync(dest)
+  const key = path.join('assets', 'ab', 'original.mp4')
+  put(path.join(from, key), 'original')
+  put(path.join(from, '.uploads', 'part'), 'unfinished')
+  await assert.rejects(libraryDestination(from, from))
+  const to = await libraryDestination(from, dest)
+  if (process.platform !== 'win32') {
+    symlinkSync(root, path.join(from, 'link'))
+    await assert.rejects(copyLibrary(from, to))
+    assert.equal(existsSync(to), false)
+    rmSync(path.join(from, 'link'))
+  }
+  await copyLibrary(from, to)
+  assert.equal(readFileSync(path.join(to, key), 'utf8'), 'original')
+  assert.equal(readFileSync(path.join(from, key), 'utf8'), 'original')
+  assert.equal(existsSync(path.join(to, '.uploads')), false)
+  await assert.rejects(copyLibrary(from, to))
+  assert.equal(readFileSync(path.join(to, key), 'utf8'), 'original')
+})
+
+test('自动更新在首次检查前为独立分区应用代理', async () => {
+  const calls = []
+  const netSession = {}
+  const autoUpdater = Object.assign(new EventEmitter(), {
+    netSession, checkForUpdates() { calls.push('check') },
+  })
+  const { initUpdater } = load('updater', { electron: { app: { isPackaged: true } }, 'electron-updater': { autoUpdater } })
+  initUpdater(() => {}, async session => { await Promise.resolve(); calls.push(session) })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, [netSession, 'check'])
 })

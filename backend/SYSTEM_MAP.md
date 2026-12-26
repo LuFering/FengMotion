@@ -4,6 +4,10 @@
 
 [运行说明](README.md) · [目录架构](ARCHITECTURE.md) · [开发指南](DEVELOPMENT.md) · [本轮核对记录](docs/audits/2026-11-20-system-baseline.md) · [项目进度](../PROGRESS.md)
 
+### 桌面能力补充（2026-12-27）
+
+桌面单实例启动前复制校验素材库，成功后才指定 `fengmotion.asset.library-root`。随包后端通过桌面控制令牌接受模型管理。音视频入库经 AssetImportService → 提交后事件 → ImportSpeechQueue → SpeechTranscriber，串行写入逐字缓存。重启丢弃待处理队列，保留文件缓存。创作引用通过 ResourceContextBuilder 取摘录。配置和验证边界见[专项核验](docs/audits/2026-12-27-设置与本机能力.md)。
+
 ## 1. 系统定位
 
 - 2026-12-26 工作台 Codex 改稿支持按需委托。调用链为 `SourceDraftService → CreateAgentRunner → NativeHarnesses → CodexTurnTools → BotTurn`。一个父作业占用一个项目制作名额。内置字幕字数核查只接收正文与字数限制，交付 JSON 报告。首阶段的任务和键在回合内有效，报告与父回合工具记录保留。见[派遣核验](docs/audits/2026-12-26-Bot派遣核验.md)。

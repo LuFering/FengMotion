@@ -12,6 +12,14 @@ export type DesktopPreferences = {
   reveal: boolean
   updates: boolean
   autoAsr: boolean
+  transcribeImports: boolean
+  encoding: 'auto' | 'software'
+  pace: 'sketch' | 'direct'
+  proxyMode: 'system' | 'direct' | 'custom'
+  proxy: string
+  library: string
+  pendingLibrary: string
+  dshHome: string
   concurrency: number
   timeout: number
   workspace: string
@@ -38,6 +46,12 @@ export function normalizePreferences(raw: Partial<DesktopPreferences>, env = pro
     if (typeof cipher === 'string' && cipher) encrypted[key] = cipher
   }
   return {
+    library: directory(raw.library), pendingLibrary: directory(raw.pendingLibrary), dshHome: directory(raw.dshHome),
+    transcribeImports: raw.transcribeImports === true,
+    pace: raw.pace === 'sketch' ? 'sketch' : 'direct',
+    encoding: raw.encoding === 'software' ? 'software' : 'auto',
+    proxyMode: raw.proxyMode === 'direct' || raw.proxyMode === 'custom' ? raw.proxyMode : 'system',
+    proxy: typeof raw.proxy === 'string' && !raw.proxy.includes('@') ? raw.proxy : '',
     tray: raw.tray === true, reveal: raw.reveal === true, updates: raw.updates !== false,
     autoAsr: typeof raw.autoAsr === 'boolean' ? raw.autoAsr : !/^(false|off|no|0)$/i.test(env.FENGMOTION_ASR_AUTO_DOWNLOAD ?? ''),
     concurrency: choice(raw.concurrency, [1, 2, 3, 4], choice(Number(env.FENGMOTION_RENDER_CONCURRENCY), [1, 2, 3, 4], 1)),
@@ -67,6 +81,12 @@ export function persistPreferences(file: string, value: DesktopPreferences) {
 
 export function backendSettings(prefs: DesktopPreferences) {
   const args = [`--fengmotion.workspace-root=${prefs.workspace}`]
+  args.push(`--fengmotion.asr.transcribe-imports=${prefs.transcribeImports}`, `--fengmotion.creation.pace=${prefs.pace}`)
+  if (prefs.library) args.push(`--fengmotion.asset.library-root=${prefs.library}`)
+  if (prefs.dshHome) {
+    const patch = path.join(prefs.dshHome, 'profiles', 'desktop', 'cordis.patch.yml')
+    args.push(`--fengmotion.harness.patch=${existsSync(patch) ? patch : ''}`)
+  }
   if (prefs.codexHome) args.push(`--fengmotion.harness.codex-home=${prefs.codexHome}`)
   const properties = {
     chrome: 'remotion.browser', ffmpeg: 'asset.ffmpeg', dsh: 'harness.bin',
@@ -78,6 +98,8 @@ export function backendSettings(prefs: DesktopPreferences) {
   return {
     args,
     env: {
+      ...(prefs.dshHome ? { DSH_HOME: prefs.dshHome } : {}),
+      FENGMOTION_HARDWARE_ENCODING: prefs.encoding,
       FENGMOTION_AGENT_TIMEOUT: String(prefs.timeout),
       FENGMOTION_RENDER_CONCURRENCY: String(prefs.concurrency),
       FENGMOTION_ASR_AUTO_DOWNLOAD: String(prefs.autoAsr),
