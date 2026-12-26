@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 const [, , mode, jar, kind, flag, selected, ...rest] = process.argv
 const offline = mode === '--protocol'
 const cases = ['success', 'failure', 'recovery', 'cancel', 'question', 'apply', 'stale', 'restart']
+if (offline && kind === 'subtitle') cases.push('distinct')
 assert((offline || mode === '--live') && jar && existsSync(jar), '需显式指定 --protocol 或 --live 及后端 JAR')
 assert(['subtitle', 'asset', 'render'].includes(kind), '请指定 subtitle、asset 或 render')
 assert(rest.length === 0 && ((!flag || flag === '--extended') && !selected || flag === '--case' && cases.includes(selected)),
@@ -118,7 +119,7 @@ async function fixture(scenario) {
   mkdirSync(tracks, { recursive: true })
   const layout = { ...film, entry: 'src/index.tsx', compositionId: 'Main' }
   let scene
-  const ask = scenario === 'question'
+  const ask = scenario === 'question' || scenario === 'distinct'
   if (kind === 'subtitle') {
     const row = scenario === 'failure' ? { ...cue, endMs: -1 } : cue
     writeFileSync(join(tracks, 'main.json'), JSON.stringify([row]))
@@ -178,6 +179,7 @@ ${kind === 'render' && scenario === 'failure' ? '' : 'registerRoot(Root)'}
 }
 
 function intentFor(scenario, previous) {
+  if (scenario === 'distinct') return '【工程核验 subtitle distinct】请分别按每行 10 字和默认 16 字准备两种断行方案，多轨先问我。'
   const detail = scenario === 'question' ? '如有多个选项，请等我确认。' : {
     subtitle: '选择 captions/main.json。', asset: '请用 uploads/hero.png 补回 images/hero.png。', render: '选择 Main 合成。',
   }[kind]
@@ -223,6 +225,17 @@ async function dispatch(project, previous, label = '') {
   const tools = answer?.toolCalls || []
   save(label + scenario + '-job', { job, rows, tools })
   console.log(scenario, job.state, rows.map(t => t.state), [...new Set(tools.map(t => t.name))], job.error || answer?.text)
+  if (scenario === 'distinct') {
+    assert.equal(job.state, 'awaiting_info')
+    assert.equal(rows.length, 2, '相同行宽只派遣一次，不同行宽须独立派遣')
+    for (const row of rows) {
+      assert.equal(row.projectId, id)
+      assert.equal(row.sessionId, sessionId)
+      assert.equal(row.sourceHash, before.sourceHash)
+      assert.equal(row.state, 'awaiting_info')
+    }
+    return rows
+  }
   assert.equal(rows.length, 1, '同一请求应只派遣一次')
   const [task] = rows
   assert.equal(task.projectId, id)
@@ -454,6 +467,17 @@ async function parallelRestart() {
 
 async function run(scenario) {
   if (scenario === 'restart') return parallelRestart()
+  if (scenario === 'distinct') {
+    const a = await fixture(scenario)
+    const b = await fixture(scenario)
+    assert.notEqual(a.id, b.id)
+    assert.equal(a.before.sourceHash, b.before.sourceHash)
+    const groups = await Promise.all([dispatch(a, null, 'a-'), dispatch(b, null, 'b-')])
+    assert.equal(new Set(groups.flat().map(row => row.taskId)).size, 4)
+    await Promise.all([checkUnchanged(a), checkUnchanged(b)])
+    console.log('已核对相同工作稿跨项目隔离、默认行宽等价和不同参数分别派遣')
+    return
+  }
   const project = await fixture(scenario === 'recovery' ? 'failure' : scenario)
   let beforeFrame
   if (scenario === 'success') {
@@ -488,6 +512,10 @@ async function run(scenario) {
     const answer = await dispatch(project, task)
     assert.notEqual(answer.requestId, task.requestId)
     assert.equal(answer.sessionId, task.sessionId)
+    if (kind === 'subtitle') {
+      assert.deepEqual(readJson(join(project.tracks, 'other.json')), [{ ...cue, text: '薄雾从山间升起，露珠还挂在叶尖' }])
+      assert(readFileSync(project.source, 'utf8').includes("staticFile('captions/other.json')"))
+    }
     await verifyApplied(project, answer)
   } else if (scenario === 'apply' || scenario === 'stale') {
     await manualApply(project, task)

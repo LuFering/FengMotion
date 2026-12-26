@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
 @Component
 @RequiredArgsConstructor
 final class BotCaptionReflow {
+    static final int DEFAULT_WIDTH = 16;
     private final ObjectMapper json;
     private final NativeHarnesses engines;
     private static final Pattern REFERENCE = Pattern.compile(
@@ -55,7 +56,7 @@ final class BotCaptionReflow {
         }
         if (track.isBlank()) track = refs.firstKey();
         if (!refs.containsKey(track)) throw new IOException("选择的字幕没有被当前工程引用。");
-        int width = input.path("maxChars").asInt(16);
+        int width = input.path("maxChars").asInt(DEFAULT_WIDTH);
         if (width < 2 || width > 80 || input.has("maxChars") && !input.path("maxChars").isInt())
             throw new IOException("每行字数应在 2 到 80 之间。");
         ArrayNode cues = readTrack(workspace.resolve("public").resolve(track));

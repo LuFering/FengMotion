@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -153,7 +154,7 @@ public class BotProjectTasks {
     }
 
     Work start(Path root, String projectId, CreateRequest request, String sourceHash,
-               ResourceContextBuilder.ResourceContext resources, JsonNode args) {
+               ResourceContextBuilder.ResourceContext resources, JsonNode args, Collection<Work> turnTasks) {
         var ability = ABILITIES.stream().filter(a -> a.bot.equals(args.path("botId").textValue()) && a.id.equals(args.path("capability").textValue()))
                 .findFirst().orElseThrow(() -> new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "capability_unavailable", "该成员暂不支持本次委托"));
         if (!(args.get("input") instanceof ObjectNode data) || args.size() != 4 || data.toString().length() > 2048)
@@ -199,16 +200,42 @@ public class BotProjectTasks {
             }
             input = saved.setAll(input);
         }
-        String id = UUID.randomUUID().toString();
-        var row = json.createObjectNode().put("taskId", id).put("projectId", projectId).put("sessionId", request.sessionId())
+        var row = json.createObjectNode().put("projectId", projectId).put("sessionId", request.sessionId())
                 .put("requestId", request.requestId()).put("botId", ability.bot).put("capability", ability.id)
                 .put("state", "queued").put("summary", ability.action).put("baseVersion", current.version()).put("sourceHash", current.sourceHash());
         row.set("input", input);
         if (previous != null) row.set("previousTaskId", previous);
+        // 模型可能换键猜选多条字幕轨。校验并合并续答后，在父回合锁内复用同一项工作。
+        for (var task : turnTasks) if (sameDispatch(row, task.document.data())) return task;
+        String id = UUID.randomUUID().toString();
+        row.put("taskId", id);
         var work = new Work(projectId, root, request, id, ability, input, save(row, 0));
         live.put(id, work);
         work.worker.start();
         return work;
+    }
+
+    static boolean sameDispatch(JsonNode first, JsonNode second) {
+        for (String field : List.of("projectId", "sessionId", "requestId", "capability", "botId", "sourceHash", "previousTaskId")) {
+            if (!first.path(field).equals(second.path(field))) return false;
+        }
+        return first.path("baseVersion").asLong() == second.path("baseVersion").asLong()
+                && effectiveInput(first).equals(effectiveInput(second));
+    }
+
+    // 比较时和执行器采用相同的默认值与路径规则，原始授权及交付记录保持不变。
+    private static ObjectNode effectiveInput(JsonNode row) {
+        ObjectNode input = row.path("input").deepCopy();
+        if ("subtitle.reflow.v1".equals(row.path("capability").asText()) && !input.has("maxChars"))
+            input.put("maxChars", BotCaptionReflow.DEFAULT_WIDTH);
+        for (String field : List.of("track", "missing", "replacement")) {
+            if (input.has(field)) input.put(field, input.get(field).asText().replaceFirst("^public/", ""));
+        }
+        if (input.has("expectedSha256")) input.put("expectedSha256", input.get("expectedSha256").asText().toLowerCase(java.util.Locale.ROOT));
+        for (String field : List.of("entry", "compositionId")) {
+            if (input.has(field)) input.put(field, input.get(field).asText().trim());
+        }
+        return input;
     }
 
     static boolean mentioned(String intent, String value) {

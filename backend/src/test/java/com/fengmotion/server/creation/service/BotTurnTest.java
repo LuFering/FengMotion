@@ -27,6 +27,30 @@ class BotTurnTest {
     private BotTurn scope() { return new BotTurn(root, "project", "chat", "request", queue::add); }
     private ObjectNode ref(ObjectNode task) { return json.createObjectNode().put("taskId", task.get("taskId").textValue()); }
 
+    @Test void onlyEquivalentEngineeringInputsInTheSameTurnAndSourceAreReused() {
+        var row = json.createObjectNode().put("projectId", "p").put("sessionId", "s").put("requestId", "r")
+                .put("botId", "subtitle").put("capability", "subtitle.reflow.v1").put("sourceHash", "source").put("baseVersion", 0);
+        row.putObject("input").put("track", "public/captions/main.json");
+        var alias = row.deepCopy().put("taskId", "first").put("state", "awaiting_info").put("baseVersion", 0L);
+        alias.putObject("input").put("maxChars", 16).put("track", "captions/main.json");
+        assertTrue(BotProjectTasks.sameDispatch(row, alias));
+        assertFalse(row.path("input").has("maxChars"));
+        for (String field : List.of("projectId", "sessionId", "requestId", "botId", "capability", "sourceHash", "previousTaskId"))
+            assertFalse(BotProjectTasks.sameDispatch(row, alias.deepCopy().put(field, "other")), field);
+        assertFalse(BotProjectTasks.sameDispatch(row, alias.deepCopy().put("baseVersion", 1)));
+        alias.withObject("input").put("maxChars", 10);
+        assertFalse(BotProjectTasks.sameDispatch(row, alias));
+        alias.withObject("input").put("maxChars", 16).put("track", "captions/other.json");
+        assertFalse(BotProjectTasks.sameDispatch(row, alias));
+        row.put("botId", "visual").put("capability", "asset.repair.v1");
+        row.putObject("input").put("replacement", "public/uploads/a.png").put("expectedSha256", "AA".repeat(32));
+        var photo = row.deepCopy();
+        photo.putObject("input").put("replacement", "uploads/a.png").put("expectedSha256", "aa".repeat(32));
+        assertTrue(BotProjectTasks.sameDispatch(row, photo));
+        photo.withObject("input").put("replacement", "uploads/b.png");
+        assertFalse(BotProjectTasks.sameDispatch(row, photo));
+    }
+
     @Test void adoptionNeedsAnExplicitEditAndHonoursInspectionOnlyRequests() {
         for (String instruction : List.of("只检查字幕，不要断行", "先别应用修复结果", "修好后等我确认", "请给建议，禁止写回", "preview only, fix later", "检查一下"))
             assertFalse(BotTurn.allowsAdoption(instruction), instruction);

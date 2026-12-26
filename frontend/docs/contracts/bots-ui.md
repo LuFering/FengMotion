@@ -130,6 +130,8 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 
 使用同一工作台入口。工具键和预算与字数检查共用。工程类 `fm_bot_dispatch` 传 `{key,botId,capability,input}`，input 为对象，序列化上限 2048 字符，拒绝能力未声明的字段。项目、父请求、会话、版本和工作稿指纹由服务端绑定。
 
+同键换内容仍返回 `task_idempotency_conflict`。不同键各占一个键名额，若同回合的项目、会话、父请求、成员、能力、版本、工作稿指纹、原问题及有效输入一致，则返回同一 taskId。先核对授权和续答，再比较默认行宽、public 相对路径等有效值。未获用户确认的猜选字幕轨会被移除。重复状态查询、取回和停止均指向同一任务。用户回答问题后会在新回合产生带 previousTaskId 的独立任务。
+
 | 成员与能力 | input | 交付与约束 |
 |---|---|---|
 | 白白 review / render.repair.v1 | entry、compositionId | 静态核对 registerRoot 与 Composition，只修正失效的 film.config.json 字段。多个目标需确认，动态注册无法判定时报错。交付入口、合成、帧号与变更文件。 |

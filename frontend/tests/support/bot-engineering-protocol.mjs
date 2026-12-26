@@ -40,7 +40,7 @@ async function turn(prompt) {
     asset: { replacement: 'uploads/hero.png' },
     render: { compositionId: 'Main' },
   }[kind]
-  if (scenario === 'question') {
+  if (scenario === 'question' || scenario === 'distinct') {
     delete input.track
     delete input.replacement
     delete input.compositionId
@@ -51,6 +51,20 @@ async function turn(prompt) {
   const { taskId } = await tool('dispatch', args)
   assert(taskId)
   assert.equal((await tool('dispatch', args)).taskId, taskId, '重复派遣应复用同一任务')
+  assert.equal((await tool('dispatch', { ...args, key: key + '-alias' })).taskId, taskId, '同一回合换键仍应复用任务')
+  if (scenario === 'distinct') {
+    const wide = await tool('dispatch', { ...args, key: 'default-width', input: {} })
+    assert.notEqual(wide.taskId, taskId, '10 字与默认行宽是两项委托')
+    const explicit = await tool('dispatch', { ...args, key: 'explicit-width', input: { maxChars: 16 } })
+    assert.equal(explicit.taskId, wide.taskId, '默认值与显式 16 字应复用任务')
+    assert.equal((await tool('status', { taskId: wide.taskId })).state, 'awaiting_info')
+  }
+  if (scenario === 'question' && kind === 'subtitle') {
+    for (const track of ['main', 'other']) {
+      const guess = { ...args, key: 'guess-' + track, input: { ...input, track: 'captions/' + track + '.json' } }
+      assert.equal((await tool('dispatch', guess)).taskId, taskId, '换键猜选未经确认的字幕轨应复用同一追问')
+    }
+  }
   const deadline = Date.now() + 240_000
   let task
   do {

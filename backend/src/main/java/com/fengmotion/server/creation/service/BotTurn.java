@@ -36,7 +36,7 @@ final class BotTurn implements CodexTurnTools {
     private volatile boolean closed;
     private BotProjectTasks engineering;
     private CreateRequest parent;
-    private String sourceHash;
+    private volatile String sourceHash;
     private ResourceContextBuilder.ResourceContext resources;
     private final Map<String, BotProjectTasks.Work> projectTasks = new HashMap<>();
     private final Map<String, JsonNode> requests = new HashMap<>();
@@ -103,7 +103,7 @@ final class BotTurn implements CodexTurnTools {
                 ## 工程任务
                 调整已有字幕的断句或分行、找回或补齐缺图、试渲检查或修复工程入口与合成时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。用户拒绝委托时除外。
                 track、missing、replacement 必须按原文完整保留目录和扩展名。用户没指定的字段不要猜。没有指定原件指纹或替代图片时将 input 留空对象，交给成员查找并追问。
-                参数只传 key、botId、capability、input（未指定时传 {}）。仅提供用户明确提及的目标。不要自行改文件或运行渲染命令。
+                参数只传 key、botId、capability、input（未指定时传 {}）。仅提供用户明确提及的目标。每个目标仅派遣一次。不要用命令探查文件、猜选路径、按备选项拆单或代做。
                 每次先用 fm_bot_status 查询。实际试渲可能需要几分钟，running/queued 时继续查到终态，不要提前结束回合（会停止执行）。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。
                 delivered 代表候选已试渲。用户要求修改时请调用 fm_bot_apply 并确认 applied 才能说已用于工作稿，尚未出片。用户只检查或要求先看候选时不调用 apply。
                 failed、cancelled 或能力不可用时说明原因并停止，不擅自代做或重复委托。与以上能力无关的需求照常处理。""");
@@ -168,7 +168,7 @@ final class BotTurn implements CodexTurnTools {
                 if (byKey.containsKey(key)) return error("task_idempotency_conflict");
                 if (keys.containsKey(key)) return requests.get(key).equals(args) ? keys.get(key).status() : error("task_idempotency_conflict");
                 if (keys.size() + byKey.size() >= MAX_TASKS) return error("task_budget_exceeded");
-                work = engineering.start(root, projectId, parent, sourceHash, resources, args);
+                work = engineering.start(root, projectId, parent, sourceHash, resources, args, projectTasks.values());
                 requests.put(key, args.deepCopy());
                 keys.put(key, work);
                 projectTasks.put(work.id, work);

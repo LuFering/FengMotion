@@ -6,6 +6,8 @@
 
 ## 运行边界
 
+- 工作台的工程委托在 `BotTurn` 回合锁内校验工具键。`BotProjectTasks` 在核对用户意图、工作稿及续答来源后，只在本回合已创建的工程任务中查重。不同键可以指向同一任务，停止、取回和采用沿用同一任务编号。
+
 - 精确元素由 `CreateRequest.SourceNote` 配对要求与 JSX，`SourceTargetService` 负责按文件检测冲突并重新解析候选。单处与多处共用副本、写锁、快照和取消检查。
 
 - `CreationScope` 的多条批注可含画面区域。按原始帧的几何和时间检查每个子范围。`CreateRequest` 限制参考图和范围的组合，图片仍经现有创作作业的单图通道传递。精确源码修改仍由 `SourceTargetService` 单独执行。
