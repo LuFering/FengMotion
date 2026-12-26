@@ -1,10 +1,10 @@
 # 契约 · 设置界面与现有后端
 
-2026-12-25。配合 [settings.md](settings.md)。以下接口相对于 `/api`。
+2026-12-27。配合 [settings.md](settings.md)。以下接口相对于 `/api`。
 
 ### 引擎与模型参数
 
-- `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`、`agy`。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。
+- `GET /harnesses` 返回 `items`。每项含 `checkedAt`、`stale`、可选 `reasonCode`、`note` 和 `capabilities.readOnlyPlan`。规范 ID 为 `dsh-sdk`、`codex`、`claude`、`opencode`、`agy`。设置页隐藏占位的 `agy`。旧值 `deepseek` 映射到 `dsh-sdk`。目录可读不保证模型调用成功。检测失败时保留上次的目录供查阅，过期目录不能用于提交。
 - `GET /harnesses?refresh=true&harnessId=opencode` 强制重测指定引擎，仍返回全表。省略 ID 刷新全部。未知 ID 返回 404 `not_found`。
 - `GET /harnesses/{id}/models` 返回 `items`，条目含 `id`、`label`、`isDefault` 和可选 `reasoningEfforts`。用户选中 ACP 模型后，调用 `POST /harnesses/{id}/options`，请求体为 `{"model":"provider/model"}`，同形返回。只读取 ID 匹配项的强度列表。省略表示尚未确认，空数组表示没有可选档位。
 - 参数预检使用临时工作目录，不发送提示词。非 ACP 或参数错误返回 400 `validation_error`，协议读取失败返回 502 `capability_unavailable`。运行时仍需在实际会话校验。
@@ -24,7 +24,7 @@
 ## 2. 显示规则
 
 - **模型**：已保存模型在清单里→显示 `label`；不在清单里→显示「`<id>` · 不在列表中」并提示重新选择；**不得静默改写**已保存的 `model`。清单为空（读取失败）时显示「选择模型」。
-- **未接入分区**：导航中归到「尚未接入」小标签下；页面写明原因，不放开关。
+- 缺少真实能力时隐藏对应操作。
 - **破坏性操作**（清空旧素材索引、恢复默认设置）一律页内二次确认，写明影响；不使用浏览器原生 `confirm`。
 - **焦点**：打开时落在当前分区导航项；Esc 关闭。
 
@@ -36,17 +36,8 @@
 | 模型失效通知 | 前端比对 | 引擎模型下线时在 `/harnesses/{id}/models` 标 `deprecated`，前端据此提示 |
 
 
-## 2026-11-27 前端体验补充
+## 4. 全局偏好与诊断（2026-12-27）
 
-本轮仍未新增后端设置接口。`saveSettings` 现在返回布尔结果：成功写入本机存储才返回 true；失败时 App 保留本次内存状态，设置窗显示“尚未保存”与重试。备份导入遇到设置或模型偏好存储失败会明确抛错，并恢复本次已写入的旧值；不能提示已导入。
-
-搜索同时选择匹配的内容分区；无结果在右侧显示空态。主题/壁纸支持方向键与首尾键，未选择过的自定义图片不因方向键移动就弹出系统文件选择器。关闭设置后焦点回原入口，原入口在窄窗已隐藏时回导航恢复按钮。
-
-## 2026-12-23 · 设置页重构与创作预设补全
-
-- 导航重建为 **通用 / 外观 / 创作预设 / AI 与模型 / 数据与存储** + 底部 **关于与更新**，彻底移除启动页、只读快捷键表、壁纸全家桶与「插件 / 实验室」空壳。
-- **通用**：消费 `/api/health`、`/api/capabilities` 与 `fengmotion:api-config:v1`（自定义后端地址与 15/30/60s 超时），持久化实时生效的 `sendKey`、`followUpBehavior` 与 `notifyOnComplete`。
-- **外观**：三主题、`followSystemTheme` 跟随系统明暗、`fontScale` 界面字号、`timelineDensity` 工作台时间线默认密度与 `reduceMotion`。
-- **创作预设**：4 套一键场景规格预设包、`aspectRatio` / `targetDuration` / `fps` / `resolution` 默认规格，以及接通工作台播放器的 `previewLoop` / `loopSelectionByDefault` / `previewMuted` / `timeDisplay`。
-- **AI 与模型**：引擎版本、能力标签、`reasoningEffort` 默认思考强度、`directorPrompt` 全局导演风格预设与 `autoExpandThinking`。
-- **数据与存储 / 关于**：素材去重统计、预设配置包（v2）导出与预览导入、草稿与工作台布局缓存清理、仅在 `hasLegacyData()` 为真时展示旧索引清理，以及桌面端 `updateStatus` / `downloadUpdate`。
+- `fengmotion:settings` 与 v2 备份共用白名单。保留三主题、系统跟随、字号、减弱动效、发送与排队、引擎模型强度和过程展开。启动项 `startup` 取 home、projects 或 last，显式深链优先。旧包内创作规格、导演说明和播放字段被忽略，工作台记忆与密钥不参与备份。
+- `notifyOnComplete` 默认关闭。仅在通知获准且窗口失焦时触发，`notificationSound` 交由系统通知设置处理。按项目版本去重成片，长回合阈值 60 秒，工作流以交付节点 awaiting_review 为准。测试按钮延迟三秒，仍检查焦点。
+- 关于与诊断读取 health、capabilities 与本机超时。仅开发浏览器可编辑地址。随包后端的 preload 提供 diagnosticPaths 与 openDiagnostic，后者只接受 data 或 log。外接后端不猜测本机路径。

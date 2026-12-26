@@ -20,6 +20,8 @@ const bridge = {
   pickDirectory: () => ipcRenderer.invoke('fengmotion:pick-directory'),
   /** 让前端能判断自己是不是跑在壳里。 */
   isDesktop: true,
+  diagnosticPaths: () => ipcRenderer.invoke('fengmotion:diagnostic-paths'),
+  openDiagnostic: (key: 'data' | 'log') => ipcRenderer.invoke('fengmotion:open-diagnostic', key),
   /**
    * 订阅更新状态。
    *

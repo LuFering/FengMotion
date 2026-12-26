@@ -1,3 +1,5 @@
+import { loadSettings } from '@/features/settings/model/settings-model'
+import { notifyTurn } from '@/features/settings/model/notifications'
 import { listCreationJobs, cancelCreationJob, notifyCreationJobSignal } from '@/features/creation/services/creationClient'
 import { ApiError, studioHttpApi } from '@/api'
 import { readSseMessages } from '@/api/sse'
@@ -379,7 +381,7 @@ async function tick(projectId: string): Promise<void> {
     const jobs = merged(e, Array.isArray(listed) ? (listed as CreationJobLike[]) : [])
     const progress: CreationSnapshot['progress'] = {}
     const activeStreamSessions = new Set<string>()
-    for (const sid of e.sessions.keys()) {
+    for (const sid of pageHidden() ? [] : e.sessions.keys()) {
       const runningForSession = jobs.filter((j) => j.sessionId === sid && isRunningState(j.state))
       if (runningForSession.length === 0) continue
       const shouldStream = needsProgressStream(runningForSession, sid)
@@ -409,8 +411,9 @@ async function tick(projectId: string): Promise<void> {
     }
     for (const j of jobs) {
       if (isRunningState(j.state)) e.seenRunning.add(j.requestId)
-      else if (e.seenRunning.delete(j.requestId) && (j.state === 'rendered' || j.result?.state === 'rendered')) {
-        announceRendered(projectId, j.requestId, j.result?.version)
+      else if (e.seenRunning.delete(j.requestId)) {
+        if (j.state === 'rendered' || j.result?.state === 'rendered') announceRendered(projectId, j.requestId, j.result?.version)
+        if (j.result) notifyTurn(projectId, j.requestId, j.result)
       }
     }
     publish(e, { jobs, progress, loaded: true })
@@ -430,8 +433,8 @@ function schedule(projectId: string): void {
   if (e.timer) clearTimeout(e.timer)
   e.timer = null
   if (e.subs.size === 0) return
-  /* 页面隐藏时不排下一次：回到前台由 visibilitychange 立刻补读（出片通知靠 seenRunning 补发） */
-  if (pageHidden()) return
+  // 允许后台完成通知时只轮询任务列表，不保留隐藏页面的进度流。
+  if (pageHidden() && !loadSettings().notifyOnComplete) return
   const running = e.snap.jobs.some((j) => isRunningState(j.state))
   /* 对标 T3 Code：空闲时零后台轮询流量（新订阅/提交/停止/切回前台会自动刷新一次）；
      运行中若实时 SSE 已连通则放宽列表心跳至 3.5s，未连通时保持 2s 兜底。 */
@@ -452,9 +455,10 @@ function installWake(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       /* 已排好的下一次也撤掉，并断开实时 SSE；回到前台再自动恢复 */
-      for (const e of entries.values()) {
+      for (const [projectId, e] of entries) {
         if (e.timer) { clearTimeout(e.timer); e.timer = null }
         closeAllStreams(e)
+        schedule(projectId)
       }
       return
     }

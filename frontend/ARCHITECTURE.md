@@ -123,6 +123,7 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 - `app/AppToast.tsx` 统一通知生命周期（阅读时长、悬停/焦点暂停、关闭）；`app/pendingDelivery.ts` 负责跨库到指定会话草稿的整批去重与容量检查，界面不自动发送。
 - `app/LibraryDrawer.tsx` 复用共享 Popover 负责资源入口定位与键盘；`App.tsx` 保存返回创作的位置并处理跨库投递。
 - `app/QuickSearch.tsx` 渲染 Ctrl K 弹窗并管理键盘、输入法与焦点回收，排序、过滤、索引移动和时间格式放在可单测的 `app/quickSearchModel.ts`；检索范围只含项目与页面。
+- `features/settings/model/notifications.ts` 按真实事件、焦点与权限分发通知。服务诊断在 `SettingsDiagnostics.tsx`，播放记忆由 `features/workbench/model/playbackPreferences.ts` 独立维护。
 - `features/settings/model/choiceKey.ts` 统一外观选项键盘交互；设置持久化明确返回成功/失败供壳层与设置窗呈现。
 
 - 本轮新增 `features/home/model/homeDraft.ts`（首页页内附件与文字/目录恢复）、`features/chat/hooks/thread/useShippableVersions.ts`（历史改稿的后续出片事实）、`features/creation/styles/delivery.css`（真实成片交付布局）。原跨模块类型与HTTP接口保持兼容。

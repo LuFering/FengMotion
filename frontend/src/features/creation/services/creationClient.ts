@@ -1,3 +1,4 @@
+import { notifyTurn } from '@/features/settings/model/notifications'
 import { studioHttpApi } from '@/api'
 import { stableStringify } from '@/features/chat/model/sendFingerprint'
 import { describeFailure } from '@/features/chat/model/creationTurn'
@@ -94,6 +95,7 @@ export async function pollCreationJob(
     onState?.(job)
     if (job.state === 'edited' || job.state === 'rendered' || job.state === 'awaiting_info') {
       if (!job.result) throw new Error('制作结果尚未读取完整，请稍后重新读取原任务。')
+      notifyTurn(input.projectId, input.requestId, job.result)
       return job.result
     }
     /* R5 F3-6：取消时后端 error 写的是「已写入的工程更改仍保留」，实测取消后源码未变化 —— 不转述这句，如实说「已停止、没出片」，工作稿是否有改动以工作稿状态为准 */

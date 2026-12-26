@@ -13,6 +13,8 @@
 export interface DesktopBridge {
   runtimeConfig(): Promise<{ apiBaseUrl: string; packaged: boolean; platform: string; arch: string; distRoot?: string }>
   pickDirectory(): Promise<string | null>
+  diagnosticPaths?(): Promise<{ data: string; log: string } | null>
+  openDiagnostic?(key: 'data' | 'log'): Promise<string>
   isDesktop: boolean
   /**
    * 订阅更新状态。可缺省：老版本壳没有这个通道，调用方必须容错。

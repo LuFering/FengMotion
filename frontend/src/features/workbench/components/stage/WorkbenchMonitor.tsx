@@ -1,3 +1,4 @@
+import { playbackValue, rememberPlayback, usePlaybackPreference } from '@/features/workbench/model/playbackPreferences'
 import { versionBadgeLabel, type ProjectVersionInfo, type VersionStanding } from '@/features/workbench/model/versionIdentity'
 import type * as React from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -340,7 +341,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   /* 键里带上模式：实时 → 成片切换时片子 id 不变，但成片 <video> 这时才挂上，监听要重挂 */
   const filmPlaying = useMediaPlaying(previewMediaRef, `${tl?.meta ? 'live' : 'film'}:${viewedPreview?.id ?? ''}`)
   const [filmMuted, setFilmMuted] = useState(false)
-  const [repeatFilm, setRepeatFilm] = useState(false)
+  const [repeatFilm, setRepeatFilm] = usePlaybackPreference('repeat')
   useEffect(() => {
     const media = previewMediaRef.current
     if (!(media instanceof HTMLVideoElement) || tl?.meta) return
@@ -505,7 +506,10 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
       : null
   const toggleFilmMute = () => {
     const media = previewMediaRef.current
-    if (media instanceof HTMLVideoElement) media.muted = !media.muted
+    if (media instanceof HTMLVideoElement) {
+      media.muted = !media.muted
+      rememberPlayback('mute', media.muted)
+    }
   }
   const toggleFilm = () => {
     const media = previewMediaRef.current
@@ -531,7 +535,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
       onToggleImmersive()
     },
     repeat: repeatFilm,
-    onToggleRepeat: !tl?.meta && !loopSpan ? () => setRepeatFilm(value => !value) : undefined,
+    onToggleRepeat: !tl?.meta && !loopSpan ? () => setRepeatFilm(!repeatFilm) : undefined,
     cuts, playing: tl?.meta ? tl.playing : filmPlaying, onToggle: tl?.meta ? toggleLive : toggleFilm,
     muted: tl?.meta ? undefined : filmMuted,
     onToggleMuted: tl?.meta ? undefined : toggleFilmMute,
@@ -688,10 +692,14 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
             if (media.currentTime < range.span.start || media.currentTime >= range.span.end) media.currentTime = range.span.start
             void media.play().catch(() => setNotice('无法播放选区'))
           }
-          setLoopSpan((on) => !on)
+          rememberPlayback('selection', !loopSpan)
+          setLoopSpan(!loopSpan)
         }}
         onSeek={transportSeek}
-        onSpanChange={range.setSpan}
+        onSpanChange={span => {
+          range.setSpan(span)
+          setLoopSpan(Boolean(span && playbackValue('selection')))
+        }}
         onClearElement={() => {
           inspector.close()
           if (tl?.selection) tl.clearSelection()

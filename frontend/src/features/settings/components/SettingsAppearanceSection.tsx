@@ -1,4 +1,4 @@
-import { FONT_SCALES, THEMES, TIMELINE_DENSITIES } from '@/features/settings/model/settingsOptions'
+import { FONT_SCALES, THEMES } from '@/features/settings/model/settingsOptions'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Row, Seg, SettingsGroup } from '@/features/settings/components/SettingsParts'
 import { ThemePreview } from '@/shared/components/fm/ThemePreview'
@@ -9,7 +9,6 @@ import {
   type FontScale,
   type Settings,
   type ThemeId,
-  type TimelineDensity,
 } from '@/features/settings/model/settings-model'
 import { Checkbox } from '@/shared/ui/checkbox'
 
@@ -20,7 +19,7 @@ export interface SettingsAppearanceSectionProps {
   settings: Settings
 }
 
-/** 外观分区：主题、跟随系统明暗、界面字号、工作台时间线密度与减弱动效。 */
+/** 外观分区：主题、跟随系统明暗、界面字号与减弱动效。 */
 export function SettingsAppearanceSection({ onThemeChange, onChange, set, settings }: SettingsAppearanceSectionProps) {
   const selectTheme = (theme: ThemeId) => {
     onThemeChange(theme)
@@ -73,7 +72,7 @@ export function SettingsAppearanceSection({ onThemeChange, onChange, set, settin
         </Row>
       </SettingsGroup>
 
-      <SettingsGroup title="界面与工作台布局">
+      <SettingsGroup title="显示与动效">
         <Row label="界面字号" hint="调整界面与对话正文的阅读尺度">
           <Seg
             ariaLabel="界面字号"
@@ -82,15 +81,7 @@ export function SettingsAppearanceSection({ onThemeChange, onChange, set, settin
             onChange={(v) => set('fontScale', v as FontScale)}
           />
         </Row>
-        <Row label="工作台时间线密度" hint="进入工作台时时间线轨道的默认显示紧凑度">
-          <Seg
-            ariaLabel="工作台时间线密度"
-            value={settings.timelineDensity}
-            options={TIMELINE_DENSITIES}
-            onChange={(v) => set('timelineDensity', v as TimelineDensity)}
-          />
-        </Row>
-        <Row label="减弱动效" hint="减少界面动画和过渡，暂停首页样片轮播">
+        <Row label="减弱动效" hint="减少界面动画和过渡">
           <Checkbox
             checked={settings.reduceMotion}
             onCheckedChange={(v) => set('reduceMotion', v === true)}

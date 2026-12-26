@@ -15,7 +15,6 @@ import {
   type Harness,
 } from '@/features/harness/model/harnesses'
 import type { Settings } from '@/features/settings/model/settings-model'
-import { DIRECTOR_STYLE_PRESETS } from '@/features/settings/model/settingsOptions'
 import {
   AVAILABILITY_LABEL,
   matchHarness,
@@ -71,7 +70,7 @@ export interface SettingsAiSectionProps {
   stateOf: (id: string) => { state: HarnessAvailability; note: string | null }
 }
 
-/** AI 与模型分区：本机执行引擎清单（支持单项重测与展开详情）、默认模型、按模型真实思考强度与全局导演风格预设。 */
+/** AI 与模型分区：本机执行引擎清单（支持单项重测与展开详情）、默认模型、按模型真实思考强度与过程展示。 */
 export function SettingsAiSection({
   connectedHarnesses,
   modelsFor,
@@ -488,48 +487,8 @@ export function SettingsAiSection({
         ) : null
       )}
 
-      <SettingsGroup title="全局导演风格与过程预设">
-        <div className="set-director-block">
-          <div className="set-director-head">
-            <div className="set-row-label">
-              <b>全局创作风格说明</b>
-              <em>用于统一你偏好的节奏、字幕、配音与视觉习惯，随时可一键套用或清空</em>
-            </div>
-            {settings.directorPrompt.trim() && (
-              <Button variant="ghost" size="sm" onClick={() => onChange({ ...settings, directorPrompt: '' })}>
-                清空
-              </Button>
-            )}
-          </div>
-          <div className="set-director-chips" role="group" aria-label="快捷风格预设">
-            {DIRECTOR_STYLE_PRESETS.map((p) => {
-              const active = settings.directorPrompt.trim() === p.prompt
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="set-director-chip"
-                  data-on={active || undefined}
-                  onClick={() => onChange({ ...settings, directorPrompt: p.prompt })}
-                >
-                  {p.label}
-                </button>
-              )
-            })}
-          </div>
-          <textarea
-            className="set-director-input"
-            rows={3}
-            maxLength={600}
-            aria-label="全局创作风格说明"
-            placeholder="例如：默认使用简洁中文旁白、高对比大号字幕，节奏明快，避免高频闪烁…"
-            value={settings.directorPrompt}
-            onChange={(e) => onChange({ ...settings, directorPrompt: e.target.value.slice(0, 600) })}
-          />
-          <span className="set-director-count num">{settings.directorPrompt.length} / 600</span>
-        </div>
-
-        <Row label="默认展开思考过程" hint="工作台流式生成时默认展开 AI 思考与工具步骤详情">
+      <SettingsGroup title="Agent 协作">
+        <Row label="默认展开思考过程" hint="展示对话中的思考和工具步骤，单条回复可手动收起">
           <Checkbox
             checked={settings.autoExpandThinking}
             onCheckedChange={(v) => onChange({ ...settings, autoExpandThinking: v === true })}

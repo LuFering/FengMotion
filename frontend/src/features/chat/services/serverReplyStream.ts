@@ -1,3 +1,4 @@
+import { notifyCompletion } from '@/features/settings/model/notifications'
 import type * as React from 'react'
 import { studioHttpApi } from '@/api'
 import type { ChatStreamOptions } from '@/api/streams'
@@ -94,7 +95,10 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
   let receivedContextUsage = false
   /* 收到过 completed：失败时后端会先把已输出的内容存好并发 completed，再发 error，这时不再动这条消息 */
   let completedSeen = false
-  setPendingStartedAt(Date.now())
+  const started = Date.now()
+  let rendered = false
+  let failed = false
+  setPendingStartedAt(started)
   setPending(true)
   // 新的一轮从零开始记工具调用与产物：上一轮的记录属于上一条回复，留着会串味。
   deliverablesRef.current = []
@@ -107,6 +111,7 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
     },
     /* 这一轮改动了工程：后端自动渲染。结论挂到这一轮的成片卡上，出片后通知工作台刷新（只通知一次） */
     onRender: (render) => {
+      rendered ||= render.state === 'rendered'
       const outcome = outcomeFromRenderFrame(render)
       if (outcome && projectId && userMessageId) setStreamOutcome(projectId, sessionId, userMessageId, outcome)
       else if (render.message) setReplyNote(render.message)
@@ -131,6 +136,7 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
       if (isServerSession()) void loadMessages(sessionId, { force: true })
     },
     onError: (error) => {
+      failed = true
       chatStreamManager.notifyError(sessionId, error.message?.trim() || '回复流中断')
       const code = error.details?.rawCode
       if (code === 'turn_replay_expired') {
@@ -189,6 +195,9 @@ export function startReplyStream(input: ReplyStreamInput): ReplyStreamHandle {
       }
     },
     onState: (state) => {
+      if (state.phase === 'ended' && completedSeen && !rendered && !failed && Date.now() - started >= 60_000) {
+        notifyCompletion('reply:' + sessionId + ':' + (userMessageId ?? aiId), '本轮对话已结束')
+      }
       if (state.phase === 'ended' || state.phase === 'failed' || state.phase === 'aborted') {
         setPending(false)
         setAgentPhase(null)

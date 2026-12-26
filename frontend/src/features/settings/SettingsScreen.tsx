@@ -18,34 +18,22 @@ import pkg from '../../../package.json'
 import { Row, SettingsGroup } from '@/features/settings/components/SettingsParts'
 import { SettingsGeneralSection } from '@/features/settings/components/SettingsGeneralSection'
 import { SettingsAppearanceSection } from '@/features/settings/components/SettingsAppearanceSection'
-import { SettingsCreationSection } from '@/features/settings/components/SettingsCreationSection'
+import { SettingsDiagnostics } from './components/SettingsDiagnostics'
 import { SettingsAiSection } from '@/features/settings/components/SettingsAiSection'
 import { SettingsDataSection } from '@/features/settings/components/SettingsDataSection'
 
 const APP_VERSION = pkg.version
 
-/**
- * 设置 —— 居中悬浮双栏弹窗（Esc、遮罩点击、右上 X 均可关闭）。
- *
- * 信息架构收敛为 4 个真实生效的核心分区 + 底部「关于与更新」：
- *   · 通用       对话发送键、生成中插话/排队行为、本地服务地址与能力体检
- *   · 外观       三主题即时切换、界面字号、减弱动效
- *   · AI 与模型  本机执行引擎探测、默认引擎/模型、默认思考强度
- *   · 数据与存储 本机素材与偏好占用、恢复默认设置（旧 IndexedDB 仅条件出现）
- *   · 关于与更新 版本信息、桌面端软件更新、项目与反馈链接
- */
-
 export type { Settings, ThemeId } from '@/features/settings/model/settings-model'
 
-type SectionId = 'general' | 'appearance' | 'creation' | 'ai' | 'data' | 'about'
+type SectionId = 'general' | 'appearance' | 'ai' | 'data' | 'about'
 
 const SECTIONS: Array<{ id: SectionId; label: string; keywords: string }> = [
-  { id: 'general', label: '通用', keywords: '发送 回车 enter ctrl 插话 排队 队列 通知 提醒 后端 服务 地址 超时 连接 能力 体检 状态' },
-  { id: 'appearance', label: '外观', keywords: '主题 深色 浅色 纸感 跟随系统 字号 字体 大小 紧凑 舒适 时间线 密度 动效 减弱动效 动画' },
-  { id: 'creation', label: '创作预设', keywords: '预设 场景 横屏 竖屏 方形 画幅 比例 时长 帧率 fps 分辨率 4k 1080p 循环 静音 时间码 预览 回放' },
-  { id: 'ai', label: 'AI 与模型', keywords: '引擎 模型 deepseek dsh claude codex opencode agy antigravity acp 默认引擎 思考强度 推理 导演 风格 提示词 思考过程 重新检测' },
-  { id: 'data', label: '数据与存储', keywords: '存储 占用 素材 预设 导出 导入 草稿 缓存 面板 尺寸 清理 索引 恢复默认 重置' },
-  { id: 'about', label: '关于与更新', keywords: '版本 更新 下载 反馈 邮箱 邮件 github issue 仓库' },
+  { id: 'general', label: '通用', keywords: '启动 首页 我的创作 上次项目 发送 回车 enter ctrl 插话 排队 队列 通知 提醒 提示音 审片' },
+  { id: 'appearance', label: '外观', keywords: '主题 深色 浅色 纸感 跟随系统 字号 字体 大小 紧凑 舒适 动效 动画' },
+  { id: 'ai', label: 'AI 引擎', keywords: '模型 deepseek dsh claude codex opencode acp 默认引擎 思考强度 推理 思考过程 工具 重新检测' },
+  { id: 'data', label: '存储与数据', keywords: '占用 素材 偏好 导出 导入 恢复默认 重置' },
+  { id: 'about', label: '关于与诊断', keywords: '版本 更新 下载 反馈 github issue 仓库 后端 服务 地址 超时 连接 能力 体检 状态 日志 目录 草稿 清理 索引' },
 ]
 
 export function SettingsScreen({
@@ -109,7 +97,7 @@ export function SettingsScreen({
 
   const probe = useHarnesses()
   const stateOf = (id: string) => availabilityOf(probe, id)
-  const displayHarnesses = mergeHarnessesForDisplay(probe.harnesses)
+  const displayHarnesses = mergeHarnessesForDisplay(probe.harnesses).filter(h => normalizeHarnessId(h.id) !== 'agy')
   const connectedHarnesses = displayHarnesses.filter((h) => stateOf(h.id).state === 'available')
   const pendingHarnesses = displayHarnesses.filter((h) => stateOf(h.id).state !== 'available')
   const modelsFor = (harnessId: string) => modelsOf(probe, harnessId)
@@ -252,7 +240,6 @@ export function SettingsScreen({
   const navIcons = {
     general: SemIcons.sliders,
     appearance: SemIcons.palette,
-    creation: SemIcons.creations,
     ai: SemIcons.cpu,
     data: SemIcons.database,
     about: SemIcons.help,
@@ -366,13 +353,13 @@ export function SettingsScreen({
                   className="set-about-trigger set-nav-item"
                   data-on={visibleSection === 'about' || undefined}
                   aria-current={visibleSection === 'about' ? 'true' : undefined}
-                  aria-label="关于与更新"
+                  aria-label="关于与诊断"
                   onClick={() => selectSection('about')}
                 >
                   <span className="set-about-trigger-copy">
-                    <b>FengMotion</b>
+                    <b>关于与诊断</b>
                     <small className="num">
-                      v{APP_VERSION}
+                      FengMotion v{APP_VERSION}
                       {updateStatus ? ' · 有更新动态' : ''}
                     </small>
                   </span>
@@ -424,7 +411,6 @@ export function SettingsScreen({
                   <SettingsGeneralSection
                     settings={settings}
                     set={set}
-                    onServiceEndpointChanged={() => { void probe.refresh(true).catch(() => {}) }}
                   />
                 )}
 
@@ -434,14 +420,6 @@ export function SettingsScreen({
                     onChange={onChange}
                     set={set}
                     settings={settings}
-                  />
-                )}
-
-                {visibleSection === 'creation' && (
-                  <SettingsCreationSection
-                    settings={settings}
-                    set={set}
-                    onChange={onChange}
                   />
                 )}
 
@@ -464,12 +442,8 @@ export function SettingsScreen({
 
                 {visibleSection === 'data' && (
                   <SettingsDataSection
-                    confirmWipe={confirmWipe}
                     notice={notice}
                     onChange={onChange}
-                    onThemeChange={onThemeChange}
-                    onWipeLibrary={onWipeLibrary}
-                    setConfirmWipe={setConfirmWipe}
                     setNotice={setNotice}
                     settings={settings}
                   />
@@ -506,6 +480,13 @@ export function SettingsScreen({
                       </SettingsGroup>
                     )}
 
+                    <details className="set-diagnostics">
+                      <summary>本机诊断</summary>
+                      <SettingsDiagnostics
+                        onServiceEndpointChanged={() => { void probe.refresh(true).catch(() => {}) }}
+                        {...{ confirmWipe, setConfirmWipe, onWipeLibrary, setNotice, notice }}
+                      />
+                    </details>
                     <SettingsGroup title="项目与反馈" className="set-about-links-group">
                       <ul className="set-about-links">
                         <li>

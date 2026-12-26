@@ -1,3 +1,5 @@
+import { notifyRender } from '@/features/settings/model/notifications'
+import { onProjectRendered } from '@/features/project/services/projectRenderEvents'
 import '@/styles/card-details.css'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/features/chat/hooks/useChat'
@@ -72,7 +74,19 @@ function AppContent() {
   const navigation = useNavigationGuard()
   /** 开发调试入口：?view=production&project=token 直接进工作台；普通访问不变。 */
   /* 只在首次渲染读一次：之后会清掉地址栏里的调试参数，深链逻辑仍要用到首次的值 */
-  const [initialQuery] = useState(() => new URLSearchParams(window.location.search))
+  const [{ initialQuery, restoredId }] = useState(() => {
+    const initialQuery = new URLSearchParams(window.location.search)
+    let restoredId: string | null = null
+    if (!['view', 'project', 'session'].some(key => initialQuery.has(key))) {
+      const { startup } = loadSettings()
+      if (startup === 'last') {
+        try { restoredId = localStorage.getItem('fengmotion:last-project') } catch { /* 回到列表 */ }
+      }
+      if (startup !== 'home') initialQuery.set('view', restoredId ? 'production' : 'conversation')
+      if (restoredId) initialQuery.set('project', restoredId)
+    }
+    return { initialQuery, restoredId }
+  })
   /** 启动视图：?view= 参数（认 workbench 等别名）> 首页。
       独立对话页已移除：带 project 的 conversation/chat 深链一律直达该项目工作台；不带 project 时显示项目列表。 */
   const [view, setView] = useState<View>(() => {
@@ -124,6 +138,17 @@ function AppContent() {
   }, [deepLinkSession, threads])
   /** 当前项目 —— 项目管理组的每个视图都要它 */
   const current = projects.list.find((p) => p.id === openProject) ?? null
+  useEffect(() => onProjectRendered(({ projectId, version }) => {
+    if (version != null) notifyRender(projectId, version)
+  }), [])
+  if (view === 'production' && restoredId && openProject === restoredId && !current && !projects.loading && !projects.error) {
+    setOpenProject(null)
+    setView('conversation')
+  }
+  useEffect(() => {
+    if (view !== 'production' || !current) return
+    try { localStorage.setItem('fengmotion:last-project', current.id) } catch { /* 本机存储不可用 */ }
+  }, [view, current])
   const currentProjectName = current?.name
   useEffect(() => {
     const pageName = VIEW_META[view].title

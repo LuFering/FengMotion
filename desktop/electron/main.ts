@@ -375,6 +375,17 @@ if (!gotLock) {
       quitAndInstall()
     })
 
+    // 只允许打开壳自己管理的两个位置，外接后端没有可推断的本机路径。
+    const diagnosticPaths = process.env.FENGMOTION_API_BASE ? null : {
+      data: path.join(app.getPath('userData'), 'data'),
+      log: path.join(app.getPath('userData'), 'backend.log'),
+    }
+    ipcMain.handle('fengmotion:diagnostic-paths', () => diagnosticPaths)
+    ipcMain.handle('fengmotion:open-diagnostic', (_, key: unknown) => {
+      if (!diagnosticPaths || (key !== 'data' && key !== 'log')) return '无法定位随包后端'
+      return shell.openPath(diagnosticPaths[key])
+    })
+
     ipcMain.handle('fengmotion:pick-directory', async () => {
       const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
       if (result.canceled || result.filePaths.length === 0) return null

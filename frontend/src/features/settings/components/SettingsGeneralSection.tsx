@@ -1,94 +1,29 @@
+import { notifyCompletion } from '../model/notifications'
 import { useEffect, useState } from 'react'
-import {
-  CAPABILITY_LABELS,
-  DEFAULT_API_BASE_URL,
-  clearStoredConfig,
-  normalizeBaseUrl,
-  resetStudioHttpApi,
-  studioHttpApi,
-  writeStoredConfig,
-  type CapabilityKey,
-} from '@/api'
-import type { Capabilities, HealthStatus } from '@/api/contracts'
-import { errorMessage } from '@/shared/lib/errorMessage'
-import { isDesktopShell } from '@/shared/lib/desktopBridge'
-import { NoticeBanner } from '@/shared/components/fm/NoticeBanner'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { Row, Seg, SettingsGroup } from '@/features/settings/components/SettingsParts'
-import { FOLLOW_UP_OPTIONS, SEND_KEY_OPTIONS, TIMEOUT_OPTIONS } from '@/features/settings/model/settingsOptions'
+import { FOLLOW_UP_OPTIONS, SEND_KEY_OPTIONS } from '@/features/settings/model/settingsOptions'
 import type { FollowUpBehavior, SendKeyMode, Settings } from '@/features/settings/model/settings-model'
 
 export interface SettingsGeneralSectionProps {
   settings: Settings
   set: <K extends keyof Settings>(key: K, value: Settings[K]) => void
-  onServiceEndpointChanged: () => void
 }
 
-type ServiceSnapshot =
-  | { state: 'checking' }
-  | { state: 'online'; health: HealthStatus; capabilities: Capabilities | null }
-  | { state: 'offline'; error: string }
-
-const PRIMARY_CAPABILITIES: CapabilityKey[] = [
-  'agent',
-  'remotionEditor',
-  'previewVideo',
-  'asr',
-  'referenceAnalysis',
-  'cloudRender',
-]
-
-function formatUptime(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return ''
-  const sec = Math.floor(ms / 1000)
-  if (sec < 60) return `${sec} 秒`
-  const min = Math.floor(sec / 60)
-  if (min < 60) return `${min} 分钟`
-  const hr = Math.floor(min / 60)
-  const remMin = min % 60
-  return remMin > 0 ? `${hr} 小时 ${remMin} 分` : `${hr} 小时`
-}
-
-function nearestTimeoutOption(ms: number): string {
-  if (ms >= 50_000) return '60000'
-  if (ms >= 25_000) return '30000'
-  return '15000'
-}
-
-/** 通用分区：对话输入行为、通知、本地服务连接与本机能力就绪体检。 */
-export function SettingsGeneralSection({ settings, set, onServiceEndpointChanged }: SettingsGeneralSectionProps) {
-  const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
-  const desktopManaged = isDesktopShell()
-  const [editingBase, setEditingBase] = useState(false)
-  const [baseDraft, setBaseDraft] = useState(() => studioHttpApi().config.baseUrl)
-  const [currentBase, setCurrentBase] = useState(() => studioHttpApi().config.baseUrl)
-  const [timeoutMs, setTimeoutMs] = useState(() => nearestTimeoutOption(studioHttpApi().config.timeoutMs))
-  const [baseNotice, setBaseNotice] = useState<{ text: string; failed?: boolean } | null>(null)
+export function SettingsGeneralSection({ settings, set }: SettingsGeneralSectionProps) {
+  const isMac = /Mac/.test(navigator.platform)
   const [notifyHint, setNotifyHint] = useState('')
-  const [probeTick, setProbeTick] = useState(0)
-  const [service, setService] = useState<ServiceSnapshot>({ state: 'checking' })
-
-  const triggerProbe = () => {
-    setService({ state: 'checking' })
-    setProbeTick((n) => n + 1)
-  }
-
+  const [testing, setTesting] = useState(false)
   useEffect(() => {
-    let cancelled = false
-    const api = studioHttpApi()
-    void Promise.all([
-      api.system.health(),
-      api.system.capabilities().catch(() => null),
-    ]).then(([health, capabilities]) => {
-      if (!cancelled) setService({ state: 'online', health, capabilities })
-    }).catch((cause) => {
-      if (!cancelled) {
-        setService({ state: 'offline', error: errorMessage(cause, '连不上本地服务，请确认后端已启动。') })
-      }
-    })
-    return () => { cancelled = true }
-  }, [probeTick])
+    if (!testing || !settings.notifyOnComplete) return
+    const timer = window.setTimeout(() => {
+      const sent = notifyCompletion('test:' + Date.now(), '测试通知已送达')
+      setNotifyHint(sent ? '已请求系统发送测试通知' : document.hasFocus() ? '窗口仍在前台，未发送通知' : '通知不可用，请检查系统权限')
+      setTesting(false)
+    }, 3000)
+    return () => clearTimeout(timer)
+  }, [testing, settings.notifyOnComplete])
 
   const sendOptions = SEND_KEY_OPTIONS.map((opt) => ({
     value: opt.value,
@@ -97,13 +32,13 @@ export function SettingsGeneralSection({ settings, set, onServiceEndpointChanged
 
   const toggleNotify = async (checked: boolean) => {
     if (!checked) {
+      setTesting(false)
       set('notifyOnComplete', false)
       setNotifyHint('')
       return
     }
     if (typeof Notification === 'undefined') {
-      set('notifyOnComplete', true)
-      setNotifyHint('当前环境不支持系统弹窗，将使用应用内提醒')
+      setNotifyHint('当前环境不支持系统通知')
       return
     }
     if (Notification.permission === 'denied') {
@@ -129,50 +64,15 @@ export function SettingsGeneralSection({ settings, set, onServiceEndpointChanged
     setNotifyHint('')
   }
 
-  const applyBaseUrl = () => {
-    const raw = baseDraft.trim()
-    if (!raw) {
-      setBaseNotice({ text: '请输入有效的 http(s) 地址', failed: true })
-      return
-    }
-    if (!/^https?:\/\/\S+$/i.test(raw) && !raw.startsWith('/')) {
-      setBaseNotice({ text: '地址需以 http://、https:// 或 / 开头', failed: true })
-      return
-    }
-    const normalized = normalizeBaseUrl(raw)
-    const saved = writeStoredConfig({ baseUrl: normalized })
-    resetStudioHttpApi()
-    setCurrentBase(studioHttpApi().config.baseUrl)
-    setBaseDraft(studioHttpApi().config.baseUrl)
-    setEditingBase(false)
-    setBaseNotice(saved ? { text: '已更新服务地址并重新检测' } : { text: '仅在当前会话生效（本机存储不可用）', failed: true })
-    triggerProbe()
-    onServiceEndpointChanged()
-  }
-
-  const restoreDefaultBase = () => {
-    clearStoredConfig()
-    resetStudioHttpApi()
-    const next = studioHttpApi().config.baseUrl
-    setCurrentBase(next)
-    setBaseDraft(next)
-    setTimeoutMs(nearestTimeoutOption(studioHttpApi().config.timeoutMs))
-    setEditingBase(false)
-    setBaseNotice({ text: '已恢复默认服务地址' })
-    triggerProbe()
-    onServiceEndpointChanged()
-  }
-
-  const changeTimeout = (val: string) => {
-    const parsed = Number(val)
-    if (!Number.isFinite(parsed) || parsed <= 0) return
-    setTimeoutMs(val)
-    writeStoredConfig({ timeoutMs: parsed })
-    resetStudioHttpApi()
-  }
-
   return (
     <section className="set-sec">
+      <SettingsGroup title="启动">
+        <Row label="启动时打开" hint="上次项目不可用时返回我的创作">
+          <Seg ariaLabel="启动时打开" value={settings.startup} options={[
+            { value: 'home', label: '首页创作' }, { value: 'projects', label: '我的创作' }, { value: 'last', label: '上次项目' },
+          ]} onChange={v => set('startup', v as Settings['startup'])} />
+        </Row>
+      </SettingsGroup>
       <SettingsGroup title="对话与输入">
         <Row
           label="发送快捷键"
@@ -200,134 +100,28 @@ export function SettingsGeneralSection({ settings, set, onServiceEndpointChanged
             onChange={(v) => set('followUpBehavior', v as FollowUpBehavior)}
           />
         </Row>
+      </SettingsGroup>
+      <SettingsGroup title="通知">
         <Row
-          label="创作与渲染完成提醒"
-          hint={notifyHint || '成片渲染或长回合创作结束后弹出桌面提醒'}
+          label="完成提醒"
+          hint="仅在窗口失焦时提醒渲染完成、长回合结束（至少 60 秒）和等待审片"
         >
           <Checkbox
             checked={settings.notifyOnComplete}
             onCheckedChange={(v) => { void toggleNotify(v === true) }}
-            aria-label="创作与渲染完成提醒"
+            aria-label="完成提醒"
           />
         </Row>
+        {settings.notifyOnComplete && <>
+          <Row label="系统提示音" hint="遵循设备的通知和勿扰设置">
+            <Checkbox aria-label="系统提示音" checked={settings.notificationSound} onCheckedChange={v => set('notificationSound', v === true)} />
+          </Row>
+          <Row label="测试通知" hint={testing ? '请在 3 秒内切换到其他窗口' : '点击后切换到其他窗口，3 秒后发送'}>
+            <Button variant="outline" size="sm" disabled={testing} onClick={() => { setNotifyHint(''); setTesting(true) }}>测试通知</Button>
+          </Row>
+        </>}
+        {notifyHint && <p role="status" className="set-hint">{notifyHint}</p>}
       </SettingsGroup>
-
-      <SettingsGroup title="本地服务">
-        <Row
-          label="连接状态"
-          hint={
-            service.state === 'online'
-              ? `版本 ${service.health.version}${service.health.uptimeMs ? ` · 已运行 ${formatUptime(service.health.uptimeMs)}` : ''}`
-              : service.state === 'offline'
-                ? service.error
-                : '正在检测本地后端连接…'
-          }
-        >
-          <span className="set-svc-status" role="status">
-            <span
-              className="fm-dot"
-              data-s={service.state === 'online' ? 'done' : service.state === 'checking' ? 'running' : 'failed'}
-            />
-            <span>{service.state === 'online' ? '已连接' : service.state === 'checking' ? '检测中' : '未连接'}</span>
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={service.state === 'checking'}
-            onClick={triggerProbe}
-          >
-            重新检测
-          </Button>
-        </Row>
-
-        <Row
-          label="服务地址"
-          hint={desktopManaged ? '由桌面端随包后端自动分配' : '本地 Java 后端 API 地址'}
-        >
-          <code className="set-code-val">{currentBase}</code>
-          {!desktopManaged && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setBaseDraft(currentBase)
-                setBaseNotice(null)
-                setEditingBase((v) => !v)
-              }}
-            >
-              {editingBase ? '取消' : '更改…'}
-            </Button>
-          )}
-        </Row>
-
-        {editingBase && !desktopManaged && (
-          <div className="set-base-editor">
-            <input
-              type="url"
-              className="set-endpoint"
-              aria-label="自定义本地服务地址"
-              value={baseDraft}
-              placeholder={DEFAULT_API_BASE_URL}
-              onChange={(e) => setBaseDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  applyBaseUrl()
-                }
-              }}
-            />
-            <div className="set-base-editor-acts">
-              <Button size="sm" onClick={applyBaseUrl}>保存并检测</Button>
-              {currentBase !== DEFAULT_API_BASE_URL && (
-                <Button variant="ghost" size="sm" onClick={restoreDefaultBase}>恢复默认</Button>
-              )}
-            </div>
-          </div>
-        )}
-
-        <Row label="接口请求超时" hint="网络较慢或处理大型工程列表时可适当放宽">
-          <Seg
-            ariaLabel="接口请求超时"
-            value={timeoutMs}
-            options={TIMEOUT_OPTIONS}
-            onChange={changeTimeout}
-          />
-        </Row>
-
-        {baseNotice && (
-          <NoticeBanner
-            className="set-notice"
-            tone={baseNotice.failed ? 'error' : 'info'}
-            title={baseNotice.text}
-            dismiss={{ label: '关闭提示', onClick: () => setBaseNotice(null) }}
-          />
-        )}
-      </SettingsGroup>
-
-      {service.state === 'online' && service.capabilities && (
-        <SettingsGroup title="本机能力状态">
-          <div className="set-cap-list">
-            {PRIMARY_CAPABILITIES.map((key) => {
-              const cap = service.capabilities?.[key]
-              const status = cap?.status ?? 'unavailable'
-              const statusText = status === 'available' ? '可用' : status === 'demo' ? '仅演示' : '未就绪'
-              const dotState = status === 'available' ? 'done' : status === 'demo' ? 'waiting' : 'idle'
-              return (
-                <div className="set-cap-row" key={key}>
-                  <div className="set-cap-info">
-                    <b>{CAPABILITY_LABELS[key]}</b>
-                    {cap?.note && <small>{cap.note}</small>}
-                  </div>
-                  <span className="set-cap-badge" data-s={dotState}>
-                    <span className="fm-dot" data-s={dotState} />
-                    <span>{statusText}</span>
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        </SettingsGroup>
-      )}
     </section>
   )
 }

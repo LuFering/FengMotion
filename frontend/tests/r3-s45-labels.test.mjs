@@ -31,7 +31,7 @@ test('设置：仅保留真实生效分区，不再包含空壳规划中/暂未�
   assert.ok(!s.includes('规划中'), 'SettingsScreen 不应含「规划中」空壳标记')
   assert.ok(!s.includes("id: 'plugins'"), '不应再保留空壳「插件」分区')
   assert.ok(!s.includes("id: 'lab'"), '不应再保留空壳「实验室」分区')
-  assert.ok(s.includes("id: 'creation'"), '应包含真实生效的「创作预设」分区')
+  assert.ok(!s.includes("id: 'creation'"), '项目规格不进入全局设置')
   assert.ok(!s.includes('SHORTCUTS'), '已移除只读快捷键表')
   assert.ok(!s.includes('wallpaper'), '已移除壁纸设置')
 })
