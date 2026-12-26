@@ -10,6 +10,7 @@ import {
   formatEffortLabel,
   isSameHarnessId,
   normalizeHarnessId,
+  showModelId,
   type Harness,
 } from '@/features/harness/model/harnesses'
 import {
@@ -19,6 +20,7 @@ import {
   type HarnessProbe,
   type modelsOf,
 } from '@/features/harness/hooks/useHarnesses'
+import { HarnessEffort } from '@/features/harness/components/HarnessEffort'
 import { formatSelectionSummary, type ResolvedEngineSelection } from '@/features/harness/model/selection'
 import type { Attachment, Workdir } from '@/features/home/Home'
 import { useImeGuard } from '@/features/chat/hooks/composer/useImeGuard'
@@ -53,31 +55,30 @@ function navigateHarness(event: React.KeyboardEvent<HTMLDivElement>) {
   if (event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) return
   const target = event.target as HTMLElement
   const pane = target.closest('.hf-hp-pane[data-active]')
-  if (!pane) return
-  const group = target.closest('[role="radiogroup"]')
-  if (!group && event.key === 'ArrowLeft' && pane.querySelector('.hf-hp-back')) {
+  if (!pane || (target.matches('input') && !['ArrowDown', 'ArrowUp'].includes(event.key))) return
+  if (target.closest('[role="radiogroup"]')) return
+  if (event.key === 'ArrowLeft' && pane.querySelector('.hf-hp-back')) {
     event.preventDefault()
     pane.querySelector<HTMLButtonElement>('.hf-hp-back')?.click()
     return
   }
-  if (!group && event.key === 'ArrowRight' && target.matches('[role="option"]') && !pane.querySelector('.hf-hp-back')) {
+  if (event.key === 'ArrowRight' && target.matches('[role="option"]') && !pane.querySelector('.hf-hp-back')) {
     event.preventDefault()
     target.click()
     return
   }
-  const items = Array.from((group ?? pane).querySelectorAll<HTMLButtonElement>(group ? '[role="radio"]' : '[role="option"]'))
+  const items = Array.from(pane.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)'))
   if (!items.length) return
   const current = items.indexOf(target as HTMLButtonElement)
   let next: number
   if (event.key === 'Home') next = 0
   else if (event.key === 'End') next = items.length - 1
-  else if (event.key === 'ArrowDown' || (group && event.key === 'ArrowRight')) next = (current + 1) % items.length
-  else if (event.key === 'ArrowUp' || (group && event.key === 'ArrowLeft')) next = current <= 0 ? items.length - 1 : current - 1
+  else if (event.key === 'ArrowDown') next = (current + 1) % items.length
+  else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1
   else return
   event.preventDefault()
   items[next].focus({ preventScroll: true })
   revealHarnessItem(items[next])
-  if (group) items[next].click()
 }
 
 export interface HomeComposerProps {
@@ -159,8 +160,10 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
   const harnessMorph = useHomeMorphMenu(menu === 'harness', harnessBtnRef, harnessPopRef, 'right')
 
   const modelInvalid = resolved.modelInvalid
+  const invalidEffort = resolved.effortInvalid
+  const selectionWarning = notReady || modelInvalid || invalidEffort
   const engineTone = harnessState.state === 'misconfigured' ? 'error' : 'warn'
-  const sendDisabled = starting || queuedSend || notReady || modelInvalid || (!draft.trim() && !attachments.length)
+  const sendDisabled = starting || queuedSend || selectionWarning || (!draft.trim() && !attachments.length)
   const busySending = starting || queuedSend
   const hasInput = Boolean(draft) || attachments.length > 0
   const previewText = !hasInput && !notReady && !busySending ? preview : ''
@@ -172,16 +175,9 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
   const refreshEngines = () => { void probe.refresh(true) }
   const refreshActiveEngine = () => { void probe.refreshHarness(harnessId) }
   const efforts = resolved.availableEfforts
-  const hasEffortDrawer = resolved.availability.state === 'available'
+  const hasEffortDrawer = resolved.availability.state === 'available' && catalog.state === 'ready'
     && !modelInvalid
-    && (efforts.length > 0 || (resolved.isAcp && (resolved.optionState === 'loading' || resolved.optionState === 'failed')))
-  const hasDefaultEffort = efforts.some((v) => v.toLowerCase() === 'default')
-  const effortOptions = efforts.length > 0
-    ? [
-        ...(hasDefaultEffort ? [] : [{ value: '', label: '默认' }]),
-        ...efforts.map((value) => ({ value, label: formatEffortLabel(value) })),
-      ]
-    : []
+    && (efforts.length > 0 || !!resolved.requestedEffort || (resolved.isAcp && (resolved.optionState === 'loading' || resolved.optionState === 'failed')))
   const expandedModel = harnessPane !== null && hasEffortDrawer && collapsedModel !== effectiveModel ? effectiveModel : null
   const filteredModels = !modelSearch.trim()
     ? catalog.models
@@ -193,8 +189,8 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
   useLayoutEffect(() => {
     if (menu !== 'harness') return
     const pane = harnessPopRef.current?.querySelector('.hf-hp-pane[data-active]')
-    const item = pane?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"], .hf-hp-empty button:not(:disabled)')
-      ?? pane?.querySelector<HTMLButtonElement>('.hf-hp-back, [role="option"]')
+    const item = pane?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]:not(:disabled), .hf-hp-empty button:not(:disabled)')
+      ?? pane?.querySelector<HTMLButtonElement>('.hf-hp-back, [role="option"]:not(:disabled)')
     if (!item) return
     item.focus({ preventScroll: true })
     revealHarnessItem(item)
@@ -396,12 +392,12 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
           <div className="hf-send-group">
             <span className="hf-count" data-show={draft.length >= 1 ? '' : undefined}>{Array.from(draft).length} 字</span>
             <div className="hf-btnwrap hf-harnesswrap"
-                 data-connected={harnessState.state === 'available' && !modelInvalid || undefined}
+                 data-connected={harnessState.state === 'available' && !selectionWarning || undefined}
                  style={{ '--brand': harness.color } as React.CSSProperties}>
               {/* 引擎按钮：折叠展示「引擎 · 模型 · 强度」，窄窗优先保留模型名；不可用或模型失效明确提示 */}
               <button ref={harnessBtnRef} className="hf-harness" type="button" aria-haspopup="dialog"
                       aria-label={['切换执行引擎', fullSummary].join(' ').trim()}
-                      data-off={notReady || modelInvalid || undefined} data-tone={notReady || modelInvalid ? engineTone : undefined}
+                      data-off={selectionWarning || undefined} data-tone={selectionWarning ? engineTone : undefined}
                       onKeyDown={event => {
                         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                           event.preventDefault()
@@ -413,16 +409,18 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                       aria-expanded={menu === 'harness'}
                       title={modelInvalid ? (resolved.modelInvalidReason ?? fullSummary) : notReady ? (harnessState.note || AVAILABILITY_LABEL[harnessState.state]) : fullSummary}
                       onClick={() => { setHarnessPane(null); setModelSearch(''); setMenu(menu === 'harness' ? null : 'harness') }}>
-                <span className="hf-harness-seg" data-off={notReady || modelInvalid || undefined} data-checking={engineChecking || undefined}>
+                <span className="hf-harness-seg" data-off={selectionWarning || undefined} data-checking={engineChecking || undefined}>
                   <i aria-hidden="true" />
                   <span className="hf-harness-mark" aria-hidden="true"
                         style={{ '--brand': harness.color, maskImage: `url(${harness.icon})`, WebkitMaskImage: `url(${harness.icon})` } as React.CSSProperties} />
                   {engineChecking ? <span className="hf-harness-checking">检测中…</span>
                     : notReady ? <span className="hf-harness-off">{AVAILABILITY_LABEL[harnessState.state]}</span>
                     : (
-                      <span className="hf-harness-model" title={fullSummary}>
+                      <span className="hf-harness-summary" title={fullSummary}>
                         <span className="hf-harness-engine-short">{harness.short} · </span>
-                        {compactSummary}
+                        <span className="hf-harness-model">{resolved.effectiveEffort || invalidEffort ? resolved.modelLabel : compactSummary}</span>
+                        {invalidEffort && <span> · 强度失效</span>}
+                        {resolved.effectiveEffort && <span> · {formatEffortLabel(resolved.effectiveEffort)}</span>}
                       </span>
                     )}
                 </span>
@@ -448,19 +446,21 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                             const targetId = desc?.id ?? h.id
                             const state = harnessStateOf(targetId)
                             const reason = describeHarnessReason(desc?.reasonCode, desc?.status, state.note)
-                            const selected = isSameHarnessId(targetId, harnessId)
-                            const statusSub = state.state === 'available'
+                            const selected = !h.placeholderNote && isSameHarnessId(targetId, harnessId)
+                            const statusSub = h.placeholderNote ? '暂未开放' : state.state === 'available'
                               ? (desc?.stale ? '目录过期' : AVAILABILITY_LABEL.available) + (desc?.version ? ` · ${desc.version}` : '')
                               : `${reason.badge ?? AVAILABILITY_LABEL[state.state]}${state.state === 'not_connected' ? '，仅展示' : ''}`
                             return (
                             <button key={targetId} type="button" className="hf-hp-item" role="option"
                                     aria-selected={selected}
+                                    disabled={!!h.placeholderNote}
                                     tabIndex={selected ? 0 : -1}
                                     data-off={state.state !== 'available' || undefined}
                                     title={state.note ?? undefined}
                                     onClick={() => {
                                       if (!selected) {
-                                        const models = modelsOfHarness(targetId).models
+                                        const target = modelsOfHarness(targetId)
+                                        const models = target.state === 'ready' && state.state === 'available' ? target.models : []
                                         const nextModel = (models.find(m => m.default) ?? models[0])?.id ?? ''
                                         setHarnessId(targetId)
                                         if (nextModel) setModel(nextModel)
@@ -475,8 +475,8 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                                 <b>{h.name}</b>
                                 <small>{statusSub}</small>
                               </span>
-                              {selected && <span className="hf-hp-ck" aria-hidden="true">✓</span>}
-                              <svg className="hf-hp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                              {selected && <UiIcon icon={SemIcons.check} size="xs" className="hf-hp-ck" />}
+                              {!h.placeholderNote && <svg className="hf-hp-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>}
                             </button>
                             )
                           })}
@@ -493,7 +493,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                             className="hf-hp-back"
                             disabled={Boolean(probe.probingHarnesses?.[normalizeHarnessId(harnessId)]) || engineChecking}
                             onClick={refreshActiveEngine}
-                            title={`重新检测 ${harness.name}`}
+                            aria-label={`重新检测 ${harness.name}`}
                           >
                             重测
                           </button>
@@ -505,11 +505,12 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                         )}
                         {catalog.models.length > 5 && (
                           <div className="hf-hp-search">
+                            <UiIcon icon={SemIcons.search} size="xs" />
                             <input
-                              type="text"
+                              type="search"
                               value={modelSearch}
                               onChange={(e) => setModelSearch(e.target.value)}
-                              placeholder="搜索模型名或 provider…"
+                              placeholder="搜索模型或提供商"
                               aria-label={`搜索 ${harness.name} 模型`}
                             />
                           </div>
@@ -536,23 +537,20 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                             const openDrawer = expandedModel === m.id && selected
                             return (
                             <div key={m.id} className="hf-hp-modelwrap" data-open={openDrawer || undefined}>
-                              <button type="button" className="hf-hp-item hf-hp-model" role="option"
+                              <button type="button" className="hf-hp-item hf-hp-model" role="option" data-model-id={m.id}
                                       aria-selected={selected} aria-expanded={openDrawer}
-                                      title={m.label !== m.id ? `${m.label} (${m.id})` : m.label}
-                                      tabIndex={selected || (!effectiveModel && m === filteredModels[0]) ? 0 : -1}
+                                      disabled={notReady || catalog.state !== 'ready'}
+                                      title={selected ? undefined : showModelId(m) ? `${m.label} (${m.id})` : m.id}
+                                      tabIndex={selected || (m === filteredModels[0] && !filteredModels.some(row => row.id === effectiveModel)) ? 0 : -1}
                                       onClick={() => {
                                         setCollapsedModel(openDrawer ? m.id : null)
                                         setModel(m.id)
                                       }}>
-                                <span className="hf-hp-radio" aria-hidden="true" />
                                 <span className="hf-hp-txt">
-                                  <b>{m.label}</b>
-                                  {m.id !== m.label && <small>{m.id}</small>}
+                                  <b>{m.label || m.id}</b>
+                                  {showModelId(m) && <small>{m.id}</small>}
                                 </span>
-                                <span className="hf-hp-ck" aria-hidden="true">✓</span>
-                                {selected && hasEffortDrawer && (
-                                  <svg className="hf-hp-go hf-hp-go-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-                                )}
+                                {selected && <UiIcon icon={SemIcons.check} size="sm" className="hf-hp-ck" />}
                               </button>
                               {/* 选中模型下方展开真实思考强度抽屉：不展示未接线的假强度或上下文偏好 */}
                               {openDrawer && (
@@ -574,22 +572,12 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
                                         重试
                                       </Button>
                                     </div>
-                                  ) : effortOptions.length > 0 ? (
+                                  ) : (
                                     <div className="hf-hp-row">
-                                      <span className="hf-hp-label">思考强度</span>
-                                      <div className="hf-hp-seg" role="radiogroup" aria-label="思考强度">
-                                        {effortOptions.map(({ value, label }) => {
-                                          const checked = (resolved.effectiveEffort ?? (hasDefaultEffort ? 'default' : '')) === value
-                                          return (
-                                            <button key={value || '__default__'} type="button" role="radio" aria-checked={checked}
-                                                    tabIndex={checked ? 0 : -1}
-                                                    className={checked ? 'on' : undefined}
-                                                    onClick={() => setReasoningEffort(value)}>{label}</button>
-                                          )
-                                        })}
-                                      </div>
+                                      {efforts.length > 0 && <span className="hf-hp-label">思考强度</span>}
+                                      <HarnessEffort efforts={efforts} value={resolved.requestedEffort} onChange={setReasoningEffort} />
                                     </div>
-                                  ) : null}
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -606,10 +594,10 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
               )}
             </div>
             <button className="hf-send" type="button"
-                    disabled={starting || queuedSend || notReady || modelInvalid || (!draft.trim() && !attachments.length)}
+                    disabled={sendDisabled}
                     data-ready={!sendDisabled || undefined}
                     data-busy={busySending || undefined}
-                    title={starting ? '正在准备…' : queuedSend ? '正在检查引擎…' : modelInvalid ? (resolved.modelInvalidReason ?? '请重新选择模型') : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}` : '开始制作：发送需求'}
+                    title={starting ? '正在准备…' : queuedSend ? '正在检查引擎…' : invalidEffort ? '请重新选择思考强度或恢复默认强度' : modelInvalid ? (resolved.modelInvalidReason ?? '请重新选择模型') : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}` : '开始制作：发送需求'}
                     onClick={() => void send()} aria-label={starting ? '正在准备' : queuedSend ? '正在检查引擎' : '开始制作'}>
               {busySending ? (
                 <svg className="hf-send-spin" viewBox="0 0 24 24" aria-hidden="true">
@@ -671,9 +659,13 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
           <UiIcon icon={SemIcons[NOTICE_ICONS[engineTone]]} size="sm" />
           <span>{probe.access === 'demo' ? '当前仅供演示，无法发送真实任务' : probe.stale ? '检测失败，仍显示上次结果' : probe.timedOut ? '引擎检测超时' : harnessState.state === 'unknown'
             ? '暂时无法检测本机引擎' : harness.name + ' ' + AVAILABILITY_LABEL[harnessState.state]}{hasInput ? '，草稿已保留' : ''}</span>
-          <Button type="button" size="sm" variant="ghost" onClick={refreshEngines} aria-label="重新检测执行引擎">
-            <UiIcon icon={SemIcons.refresh} size="xs" />重新检测
-          </Button>
+          {harness.placeholderNote ? (
+            <Button type="button" size="sm" variant="ghost" onClick={() => { setHarnessPane(null); setMenu('harness') }}>选择其他引擎</Button>
+          ) : (
+            <Button type="button" size="sm" variant="ghost" onClick={refreshEngines} aria-label="重新检测执行引擎">
+              <UiIcon icon={SemIcons.refresh} size="xs" />重新检测
+            </Button>
+          )}
         </p>
       ) : !busySending && !startError && (
         <div className="hf-sample-hint" data-empty={!hasInput || undefined}>

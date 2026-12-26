@@ -53,10 +53,9 @@ test('macOS 图标启动：PATH 缺少的目录按引擎补到末尾，带空格
   const { planHarnessLaunch, applyPathEntries } = loadHarnessCli(t)
   const home = '/Users/Zhang San'
   const fs = fakeFileSystem()
-    .directory(path.posix.join(home, '.local', 'bin'))
     .directory(path.posix.join(home, '.opencode', 'bin'))
     .directory('/opt/homebrew/bin')
-    .executable(path.posix.join(home, '.local', 'bin', 'agy'), path.posix.join(home, '.opencode', 'bin', 'opencode'))
+    .executable(path.posix.join(home, '.opencode', 'bin', 'opencode'))
     .executable('/opt/homebrew/bin/codex', '/opt/homebrew/bin/claude', '/opt/homebrew/bin/node')
 
   const env = { PATH: DARWIN_GUI_PATH, HOME: home }
@@ -65,13 +64,11 @@ test('macOS 图标启动：PATH 缺少的目录按引擎补到末尾，带空格
   assert.deepEqual(plan.missing, ['dsh'])
   assert.deepEqual(plan.args, [], '类 Unix 平台优先只补 PATH，不传 --fengmotion.harness.*-bin')
   assert.deepEqual(plan.pathEntries, [
-    path.posix.join(home, '.local', 'bin'),
     path.posix.join(home, '.opencode', 'bin'),
     '/opt/homebrew/bin',
   ])
   assert.equal(plan.found.opencode, path.posix.join(home, '.opencode', 'bin', 'opencode'))
   assert.equal(plan.found.codex, '/opt/homebrew/bin/codex')
-  assert.equal(plan.found.agy, path.posix.join(home, '.local', 'bin', 'agy'))
   assert.equal(plan.node, '/opt/homebrew/bin/node')
   assert.ok(plan.warnings.some((warning) => warning.includes('dsh')), '缺失的引擎要如实提醒')
   assert.equal(env.PATH, DARWIN_GUI_PATH, '不修改传入的环境变量')
@@ -161,7 +158,7 @@ test('Windows：npm 的 .cmd 包装脚本必须显式传完整路径，.exe 只�
   ], '路径中的空格原样留在单个参数里，不加引号')
   assert.ok(!plan.args.some((arg) => arg.includes('dsh')), '.exe 可由后端按名字解析，不传参数')
   assert.deepEqual(plan.pathEntries, [npm, local, 'C:\\Program Files\\nodejs'])
-  assert.deepEqual(plan.missing, ['claude', 'agy'])
+  assert.deepEqual(plan.missing, ['claude'])
   assert.equal(plan.node, 'C:\\Program Files\\nodejs\\node.exe')
 
   const applied = applyPathEntries(env, plan.pathEntries, 'win32')
@@ -189,7 +186,7 @@ test('安全：相对路径、不可信目录与同名目录都不会被采用�
     .executable('/home/me/.opencode/bin/codex', '/usr/local/bin/claude', '/home/me/.local/bin/codex', '/usr/bin/node')
 
   const plan = planHarnessLaunch({ env: { PATH: '/usr/bin:.', APPDATA: '', USERPROFILE: '' }, platform: 'linux', home: '/home/me', probe: fs.probe })
-  assert.deepEqual(plan.missing, ['dsh', 'codex', 'claude', 'opencode', 'agy'])
+  assert.deepEqual(plan.missing, ['dsh', 'codex', 'claude', 'opencode'])
   assert.deepEqual(plan.pathEntries, [])
   assert.deepEqual(plan.args, [])
   assert.ok(plan.warnings.some((warning) => warning.includes('/home/me/.opencode/bin') && warning.includes('不属于当前用户或 root')))
@@ -199,7 +196,7 @@ test('安全：相对路径、不可信目录与同名目录都不会被采用�
   // 主目录或环境变量是相对路径时，不能拼出依赖工作目录的相对候选路径
   const relativeHome = planHarnessLaunch({ env: { PATH: '/usr/bin' }, platform: 'linux', home: 'me', probe: fs.probe })
   assert.deepEqual(relativeHome.pathEntries, [])
-  assert.deepEqual(relativeHome.missing, ['dsh', 'codex', 'claude', 'opencode', 'agy'])
+  assert.deepEqual(relativeHome.missing, ['dsh', 'codex', 'claude', 'opencode'])
   assert.ok(relativeHome.warnings.every((warning) => !warning.includes('/me/') || warning.includes('/home/me/')))
 })
 
@@ -214,17 +211,16 @@ test('找不到 node 时提醒：Node 脚本形式的引擎 CLI 会启动失败�
   const withoutEngine = planHarnessLaunch({ env: {}, platform: 'linux', home: '/home/me', probe: empty })
   assert.equal(withoutEngine.node, null)
   assert.ok(!withoutEngine.warnings.some((warning) => warning.includes('未找到 node')))
-  assert.equal(withoutEngine.warnings.filter((warning) => warning.includes('未找到 ')).length, 5)
+  assert.equal(withoutEngine.warnings.filter((warning) => warning.includes('未找到 ')).length, 4)
 })
 
-test('只登记五个引擎命令，属性名与后端 fengmotion.harness.* 对应', (t) => {
+test('只登记四个引擎命令，属性名与后端 fengmotion.harness.* 对应', (t) => {
   const { HARNESS_CLIS, applyPathEntries } = loadHarnessCli(t)
   assert.deepEqual(HARNESS_CLIS.map((spec) => [spec.id, spec.command, spec.property]), [
     ['dsh', 'dsh', 'bin'],
     ['codex', 'codex', 'codex-bin'],
     ['claude', 'claude', 'claude-bin'],
     ['opencode', 'opencode', 'opencode-bin'],
-    ['agy', 'agy', 'agy-bin'],
   ])
 
   assert.equal(applyPathEntries({ PATH: '/a::' }, ['/b', '/c'], 'linux').PATH, '/a:/b:/c')

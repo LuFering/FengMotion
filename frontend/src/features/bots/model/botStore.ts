@@ -6,6 +6,7 @@
  * 写入失败时保留内存态并给出 saveError，下一次写入成功才清除。
  */
 import { readShotSource } from './pair'
+import { normalizeHarnessId } from '@/features/harness/model/harnesses'
 import { useSyncExternalStore } from 'react'
 import { errorMessage } from '@/shared/lib/errorMessage'
 import { duplicateName, isTerminal, newBotFromTemplate, normalizeBot, normalizeRun } from './botModel'
@@ -108,13 +109,13 @@ function parseInput(value: unknown, label: string): BotInput {
 function parseEngine(value: unknown, label: string): Bot['engine'] {
   if (value === null) return null
   if (!isRecord(value)) throw new Error(`${label}的引擎设置无效`)
-  if (!isString(value.harness)) throw new Error(`${label}的引擎缺少 harness`)
+  if (!isString(value.harness) || !value.harness.trim()) throw new Error(`${label}的引擎缺少 harness`)
   if (value.model !== undefined && !isString(value.model)) throw new Error(`${label}的引擎模型无效`)
   if (value.reasoningEffort !== undefined && !isString(value.reasoningEffort)) {
     throw new Error(`${label}的引擎思考强度无效`)
   }
   return {
-    harness: value.harness,
+    harness: normalizeHarnessId(value.harness),
     ...(isString(value.model) ? { model: value.model } : {}),
     ...(isString(value.reasoningEffort) ? { reasoningEffort: value.reasoningEffort } : {}),
   }

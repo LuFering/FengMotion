@@ -73,7 +73,8 @@
   #pane-flow .wb-a2.wb-studio .open-workbench-conversation {
     position: fixed;
     top: calc(50% + var(--fm-titlebar-h, 40px) / 2); left: 50%; right: auto; bottom: auto;
-    transform: translate(-50%, -50%); z-index: 25;
+    /* 浮窗盖过收起的导航图标轨与分隔槽（35、36），展开的导航抽屉（50）仍在上方。 */
+    transform: translate(-50%, -50%); z-index: 40;
     width: min(560px, calc(100vw - 32px));
     height: min(720px, calc(100dvh - var(--fm-titlebar-h, 40px) - 32px));
     background: var(--panel); border-radius: 16px; border: 1px solid var(--line);
@@ -107,7 +108,7 @@
   /* 编辑态控制台只剩标题与页签（场景属性在编辑器自己的左栏）：不做居中悬浮窗，
      否则页签下面是一整块空底，正好盖住编辑器的属性栏。和宽屏一样排在编辑器上方。 */
   #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='true'] .open-workbench-conversation {
-    position: relative; top: auto; left: auto; right: auto; bottom: auto; inset: auto;
+    position: relative; z-index: 25; top: auto; left: auto; right: auto; bottom: auto; inset: auto;
     width: auto; height: auto; transform: none;
     border: 0; border-radius: 0; background: transparent; box-shadow: none;
   }

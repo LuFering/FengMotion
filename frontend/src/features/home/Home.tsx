@@ -3,8 +3,8 @@ import { useHarnessSelection, setHarnessSelection, readHarnessSelection } from '
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react'
 import { clearHomeDraft, readHomeDraft, writeHomeDraft } from '@/features/home/model/homeDraft'
 import { mergeHarnessesForDisplay } from '@/features/harness/model/harnesses'
-import { availabilityOf, getHarnessProbeSnapshot, modelsOf, waitForHarnessList } from '@/features/harness/hooks/useHarnesses'
-import { resolveEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
+import { availabilityOf, modelsOf } from '@/features/harness/hooks/useHarnesses'
+import { prepareEngineSelection, useResolvedEngineSelection } from '@/features/harness/model/selection'
 import { shortenDir } from '@/features/home/model/homeFormat'
 import { attachmentKindOf, type HomeAttachmentKind } from '@/features/home/model/attachmentKind'
 import { HomeComposer } from '@/features/home/components/HomeComposer'
@@ -292,7 +292,7 @@ export function Home(props: {
   }
 
   const setReasoningEffort = (effort: string) => {
-    setHarnessSelection({ reasoningEffort: effort || undefined })
+    setHarnessSelection({ ...resolved.submission, reasoningEffort: effort || undefined })
   }
 
   const displayHarnesses = useMemo(() => mergeHarnessesForDisplay(probe.harnesses), [probe.harnesses])
@@ -457,25 +457,20 @@ export function Home(props: {
     if (!draft.trim() && !attachments.length) return
     let selected = resolved
     const gate = homeSendGate(harnessState.state)
-    if (gate === 'queue') {
+    const waitingForOptions = resolved.isAcp && !!resolved.requestedEffort && !resolved.effortKnown
+      && (resolved.optionState === 'idle' || resolved.optionState === 'loading')
+    if (gate === 'queue' || (gate === 'send' && (resolved.catalog.state === 'loading' || waitingForOptions))) {
       const controller = new AbortController()
       waiting.current = controller
       setStartError('')
       setQueuedSend(true)
-      let result = await waitForHarnessList(controller.signal, resolved.harnessId)
-      if (result && !controller.signal.aborted && engineSelection.reasoningEffort) {
-        const current = resolveEngineSelection(result, engineSelection)
-        if (current.isAcp && current.matchedModel && !current.effortKnown) {
-          await probe.ensureModelOptions(current.harnessId, current.matchedModel.id)
-          result = getHarnessProbeSnapshot()
-        }
-      }
+      const result = await prepareEngineSelection(engineSelection, controller.signal)
       waiting.current = null
       setQueuedSend(false)
-      if (controller.signal.aborted || !result || result.stale) return
-      const harnessState = availabilityOf(result, resolved.harnessId)
+      if (controller.signal.aborted || !result) return
+      const harnessState = result.availability
       if (queuedSendOutcome(harnessState.state).kind !== 'send') return
-      selected = resolveEngineSelection(result, readHarnessSelection())
+      selected = result
     }
     if (gate === 'blocked') {
       toast(`${harness.name} 未接入：不会创建任务，请切回已配置引擎。`)

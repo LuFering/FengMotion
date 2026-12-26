@@ -1,5 +1,5 @@
 /**
- * 「DSH 接入判据」联调自检的打包配置（只服务这个自检，不改产品构建）。
+ * 多引擎目录联调自检的打包配置（只服务这个自检，不改产品构建）。
  *
  * 为什么单独一份配置：自检要跑在 node 里并直接打真实后端，而仓库的 `vite.config.ts`
  * 是给浏览器壳用的（react/tailwind 插件、`base: './'`）。把两种目标塞进一份配置，
@@ -11,7 +11,7 @@
  *
  * 用法：
  *   npx vite build --config scripts/vite.harness-check.config.ts
- *   FENGMOTION_API_BASE=http://127.0.0.1:18099/api node /tmp/fengmotion-harness-check/check-harness-access.mjs
+ *   FENGMOTION_API_BASE=http://127.0.0.1:18099/api node node_modules/.cache/fengmotion-harness-check/check-harness-access.mjs
  */
 import path from 'node:path'
 import { defineConfig } from 'vite'

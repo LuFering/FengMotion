@@ -152,7 +152,7 @@ class CreationAgentSessionStoreTest {
         assertEquals("sdk-1", CreationAgentSessionStore.findLatest(root, "chat-x", "deepseek").orElseThrow().nativeSessionId());
         CreationAgentSessionStore.clear(root, "chat-x", "dsh-sdk");
         assertTrue(CreationAgentSessionStore.findLatest(root, "chat-x", "dsh-sdk").isEmpty());
-        assertTrue(CreationAgentSessionStore.findLatest(root, "chat-x", "agy").isEmpty());
+        assertTrue(CreationAgentSessionStore.findLatest(root, "chat-x", "opencode").isEmpty());
         assertTrue(CreationAgentSessionStore.findLatest(root, "chat-x", null).isPresent());
         assertEquals("cl-1", CreationAgentSessionStore.findLatest(root, "chat-x", "claude").orElseThrow().nativeSessionId());
         CreationAgentSessionStore.clear(root, "chat-x");

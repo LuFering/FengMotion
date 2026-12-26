@@ -50,6 +50,8 @@ export interface Harness {
   color: string
   /** 是否命中已知前端品牌表；false 表示未知品牌（中性展示） */
   isKnownBrand?: boolean
+  /** 仅用于展示的占位，不参与目录、检测或执行。 */
+  placeholderNote?: string
 }
 
 /** 历史别名映射：旧存储/旧参数 `deepseek` 统一映射到规范 ID `dsh-sdk`。 */
@@ -61,7 +63,9 @@ const HARNESS_ALIAS: Record<string, string> = {
 export function normalizeHarnessId(id: string | null | undefined): string {
   const trimmed = typeof id === 'string' ? id.trim() : ''
   if (!trimmed) return ''
-  return HARNESS_ALIAS[trimmed.toLowerCase()] ?? trimmed
+  const lower = trimmed.toLowerCase()
+  if (Object.hasOwn(HARNESS_ALIAS, lower)) return HARNESS_ALIAS[lower]
+  return HARNESSES.some(h => h.id === lower) ? lower : trimmed
 }
 
 /** 判断两个引擎 ID 在规范化后是否指向同一引擎。 */
@@ -77,8 +81,13 @@ export const HARNESSES: Harness[] = [
   { id: 'codex', name: 'Codex', short: 'Codex', mark: 'CX', icon: './assets/brand/openai.svg', color: 'var(--fg)', isKnownBrand: true },
   { id: 'claude', name: 'Claude Code', short: 'Claude', mark: 'CC', icon: './assets/brand/claude.svg', color: '#D97757', isKnownBrand: true },
   { id: 'opencode', name: 'OpenCode', short: 'OpenCode', mark: 'OC', icon: OPENCODE_ICON, color: '#0D9488', isKnownBrand: true },
-  { id: 'agy', name: 'Antigravity CLI', short: 'AGY', mark: 'AG', icon: AGY_ICON, color: '#6366F1', isKnownBrand: true },
+  { id: 'agy', name: 'Antigravity CLI', short: 'AGY', mark: 'AG', placeholderNote: '暂未开放，请选择其他引擎。', icon: AGY_ICON, color: '#6366F1', isKnownBrand: true },
 ]
+
+export function isHarnessPlaceholder(id: string | null | undefined): boolean {
+  const normalized = normalizeHarnessId(id).toLowerCase()
+  return HARNESSES.some(h => h.id === normalized && !!h.placeholderNote)
+}
 
 function deriveMark(label: string): string {
   const clean = label.replace(/[^A-Za-z0-9\u4e00-\u9fff]+/g, ' ').trim()
@@ -117,7 +126,7 @@ export function mergeHarnessesForDisplay(discovered: readonly HarnessDescriptor[
   const seen = new Set<string>()
   for (const desc of discovered) {
     const normalized = normalizeHarnessId(desc.id)
-    if (!normalized || seen.has(normalized)) continue
+    if (!normalized || isHarnessPlaceholder(normalized) || seen.has(normalized)) continue
     seen.add(normalized)
     const brand = resolveHarnessBrand(desc.id, desc.name)
     result.push({
@@ -135,6 +144,12 @@ export function mergeHarnessesForDisplay(discovered: readonly HarnessDescriptor[
   return result
 }
 
+/** 仅在 ID 含有额外信息时另起一行。选择和搜索始终使用原始 ID。 */
+export function showModelId(model: { id: string; label?: string }): boolean {
+  const normalize = (name: string) => name.toLowerCase().replace(/[\s-]+/g, '-')
+  return !!model.label && normalize(model.label) !== normalize(model.id)
+}
+
 /** 后端真实思考强度枚举的中文展示名；未知档位原样透传，不丢弃也不伪造。 */
 export const EFFORT_LABELS: Record<string, string> = {
   none: '关闭',
@@ -146,7 +161,8 @@ export const EFFORT_LABELS: Record<string, string> = {
   high: '高',
   xhigh: '极高',
   max: '最高',
-  ultra: '极高',
+  ultra: '超强',
+  persistent: '持续',
   default: '默认',
 }
 

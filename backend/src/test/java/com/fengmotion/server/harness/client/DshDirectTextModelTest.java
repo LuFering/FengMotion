@@ -16,7 +16,9 @@ class DshDirectTextModelTest {
 
     private DshDirectTextModel model(String response) throws Exception {
         Path executable = temp.resolve("fake-dsh");
-        Files.writeString(executable, "#!/bin/sh\nprintf '%s' '" + response + "' > \"$FENGMOTION_DIRECT_RESULT\"\n");
+        // 与 dsh-direct-text/plugin.mjs 一样原子发布，避免读取刚创建但仍为空的文件。
+        Files.writeString(executable, "#!/bin/sh\nset -e\nprintf '%s' '" + response + "' > \"$FENGMOTION_DIRECT_RESULT.tmp\"\n"
+                + "mv \"$FENGMOTION_DIRECT_RESULT.tmp\" \"$FENGMOTION_DIRECT_RESULT\"\n");
         assertTrue(executable.toFile().setExecutable(true));
         HarnessProperties properties = new HarnessProperties();
         properties.setBin(executable.toString());

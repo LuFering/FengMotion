@@ -13,7 +13,9 @@ const dist = resolve(process.env.UI_DIST || fileURLToPath(new URL('../dist', imp
 const output = process.env.UI_SHOTS
 if (output) await mkdir(output, { recursive: true })
 const origin = 'http://127.0.0.1:5173'
-const models = Array.from({ length: 18 }, (_, i) => ({ id: 'model-' + i, label: '模型 ' + i, default: i === 2 }))
+const models = Array.from({ length: 18 }, (_, i) => ({
+  id: 'model-' + i, label: '模型 ' + i, isDefault: i === 2, reasoningEfforts: ['low', 'medium', 'high', 'max'],
+}))
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 880 }, reducedMotion: 'reduce' })
@@ -142,7 +144,7 @@ try {
     assert.equal(await selected.getAttribute('aria-expanded'), 'true')
     await key('Tab')
     await key('ArrowRight')
-    assert.ok(await page.locator('.hf-hp-seg [aria-checked="true"]:focus').count())
+    assert.ok(await page.locator('.hf-hp-drawer [aria-checked="true"]:focus').count())
     await key('Shift+Tab')
     await key('ArrowLeft')
     assert.ok(await page.locator('.hf-hp-pane[data-active] [aria-label="引擎"]').count())

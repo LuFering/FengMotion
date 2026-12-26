@@ -238,7 +238,7 @@ export async function startBackend(options: StartOptions): Promise<BackendHandle
     }
   }
 
-  /* 引擎 CLI（dsh / codex / claude / opencode / agy）与 Node 依赖的发现。
+  /* 引擎 CLI（dsh / codex / claude / opencode）与 Node 依赖的发现。
      application.yml 里写的是裸命令名，依赖服务进程的 PATH。
      但从桌面图标启动时 PATH 通常不含 ~/.local/bin、Homebrew、nvm 等目录（实测确认），
      于是后端找不到引擎，用户看到「未安装」却不知道原因。

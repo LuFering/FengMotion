@@ -123,7 +123,7 @@ installStudioHttpApi({
     list: async () => ({ items: [
       { id: 'claude', name: 'Claude', kind: 'headless', status: 'available' },
       { id: 'opencode', name: 'OpenCode', kind: 'acp', status: 'available', capabilities: { readOnlyPlan: false } },
-      { id: 'agy', name: 'Antigravity', kind: 'acp', status: 'misconfigured', reasonCode: 'auth_required' },
+      { id: 'codex', name: 'Codex', kind: 'headless', status: 'misconfigured', reasonCode: 'auth_required' },
     ] }),
     models: async (id: string) => id === 'opencode'
       ? [{ id: 'example/glm', label: 'GLM', default: true }]
@@ -374,7 +374,10 @@ try {
   await page.getByRole('radio', { name: '高', exact: true }).click()
   const selection = await page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
   assert.deepEqual(selection, { harness: 'opencode', model: 'example/glm', reasoningEffort: 'high' })
-  await page.getByRole('button', { name: '清除搜索' }).click()
+  assert.equal(await page.getByRole('textbox', { name: '搜索引擎、模型或 provider' }).inputValue(), '')
+  const unavailable = page.getByRole('button', { name: /暂不可用的引擎/ })
+  assert.equal(await unavailable.getAttribute('aria-expanded'), 'false')
+  await unavailable.click()
   await page.getByText('需登录', { exact: true }).first().waitFor()
   await page.screenshot({ path: shotDir + '/picker.png' })
   await page.keyboard.press('Escape')

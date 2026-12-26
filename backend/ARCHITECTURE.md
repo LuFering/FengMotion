@@ -54,7 +54,7 @@ backend/
 | `artifact` | 项目产物读取、下载与路径边界 | `ArtifactController` |
 | `task` | 原有场景数据修改/渲染任务、事件、取消和恢复 | `TaskService`、`ModifyTaskRunner`、`RenderTaskRunner` |
 | `chat` | 会话、消息、回复生命周期、阶段流与会话归属 | `ChatTurns`、`ChatStreamService`、`CreationSessionBridge` |
-| `harness` | 执行引擎、模型目录、SDK、原生及 ACP 进程适配 | `HarnessEngine`、`HarnessService`、`DshSdkSession`、`NativeHarnesses`、`AcpHarnesses`、`AcpSession` |
+| `harness` | 执行引擎、模型目录、SDK、原生及 ACP 进程适配 | `HarnessEngine`、`HarnessService`、`DshProfileDefaults`、`DshSdkSession`、`NativeHarnesses`、`AcpHarnesses`、`AcpSession` |
 | `skill` | Skill 包导入、静态清单、文件引用和依赖识别 | `SkillPackageService`、`SkillInventoryScanner` |
 | `preset` | Skill 映射、职责校验、预设生命周期及项目落地 | `WorkflowPresetService`、`PresetApplyService` |
 | `asset` | 本机素材、导入去重、元数据缩略图、引用保护与文件夹 | `AssetService`、`AssetImportService`、`AssetMediaTypes`、`AssetFolderService` |

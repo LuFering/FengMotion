@@ -33,12 +33,15 @@ const job = {
   }] },
 }
 
-async function fixture({ view = 'home', width = 1360, height = 830, theme = 'light', override, script, savedText } = {}) {
+async function fixture({ view = 'home', width = 1360, height = 830, theme = 'light', override, script, savedText, selection, defaults } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce', serviceWorkers: 'block' })
   page.setDefaultTimeout(8000)
   const posts = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.addInitScript(t => localStorage.setItem('fengmotion:settings', JSON.stringify({ theme: t, reduceMotion: true })), theme)
+  await page.addInitScript(value => localStorage.setItem('fengmotion:settings', JSON.stringify(value)), { theme, reduceMotion: true, ...defaults })
+  if (selection) await page.addInitScript(value => {
+    if (!localStorage.getItem('fengmotion:engine-selection')) localStorage.setItem('fengmotion:engine-selection', JSON.stringify(value))
+  }, selection)
   if (savedText) await page.addInitScript(({ key, value }) => {
     localStorage.setItem(key, JSON.stringify({ text: value, attachments: [], updatedAt: Date.now() }))
   }, { key: 'fengmotion:session-draft:v1:' + project.id + ':' + session.id, value: savedText })
@@ -194,12 +197,14 @@ async function harnessSelection(size) {
   const modelId = 'test-provider/glm-5.4'
   const capabilities = { streaming: 'token', cancel: 'graceful', tools: true, resume: true, reasoning: true, readOnlyPlan: false }
   const openCode = { id: 'opencode', name: 'OpenCode', kind: 'acp', status: 'available', capabilities, checkedAt: now }
-  const agy = { id: 'agy', name: 'Antigravity', kind: 'acp', status: 'misconfigured', capabilities, reasonCode: 'auth_required' }
-  const { page } = await fixture({ ...size, override: async ({ path, req, reply }) => {
+  const codex = { id: 'codex', name: 'Codex', kind: 'headless', status: 'misconfigured', capabilities, reasonCode: 'auth_required' }
+  const { page } = await fixture({ ...size, selection: { harness: 'opencode', model: modelId }, override: async ({ path, req, reply }) => {
     if (path === '/harnesses') {
       const params = new URL(req.url()).searchParams
       if (params.has('refresh')) refreshes.push(params.get('harnessId'))
-      await reply({ items: [engine, openCode, agy], cachedAt: now })
+      await reply({ items: [engine, openCode, codex], cachedAt: now })
+    } else if (path === '/harnesses/deepseek/models') {
+      await reply({ items: [{ ...models[0], reasoningEfforts: ['low', 'max'] }] })
     } else if (path === '/harnesses/opencode/models') {
       await reply({ items: ['test-provider/other', modelId].map(id => ({ id, label: id })) })
     } else if (path === '/harnesses/opencode/options') {
@@ -210,13 +215,17 @@ async function harnessSelection(size) {
   } })
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.locator('.set-nav-item').filter({ hasText: 'AI 与模型' }).click()
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
+  const effort = page.locator('[aria-label="默认思考强度"]')
+  // 当前引擎与设置默认值不同。只改默认强度时必须同时切回该默认引擎和模型。
+  assert.equal((await read()).harness, 'opencode')
+  await effort.getByText('最高', { exact: true }).click()
+  assert.deepEqual(await read(), { harness: 'dsh-sdk', model: models[0].id, reasoningEffort: 'max' })
   const card = page.locator('.set-hcard').filter({ hasText: 'OpenCode' }).first()
   await card.locator('.set-agent-pick').click()
   await page.locator('.set-pick-item').filter({ hasText: modelId }).click()
-  const effort = page.locator('[aria-label="默认思考强度"]')
   await effort.getByText('高', { exact: true }).click()
   assert.equal(await effort.getByText('中', { exact: true }).count(), 0)
-  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('fengmotion:engine-selection')))
   assert.deepEqual(await read(), { harness: 'opencode', model: modelId, reasoningEffort: 'high' })
   await capture(page, 'harness-' + size.theme)
   const refreshed = page.waitForResponse(r => r.url().includes('/harnesses?refresh=true'))
@@ -271,6 +280,28 @@ async function workspace(size, override) {
   const ctx = await fixture({ ...size, view: 'production', override })
   if (size.width < 640) await ctx.page.getByRole('button', { name: '显示控制台' }).click()
   return ctx
+}
+
+async function selectionHistory(size) {
+  const detail = 'DeepSeek · example/deepseek-v4.1-flash-1214 · max'
+  const { page } = await workspace(size, async ({ path, reply }) => {
+    if (!path.endsWith('/messages')) return
+    await reply({ items: [messages[0], { ...messages[1], diagnostics: [{ kind: 'selection', detail }] }] })
+    return true
+  })
+  const selection = page.locator('.cv3-diagnostic [data-kind="selection"]')
+  await selection.waitFor()
+  assert.equal(await selection.textContent(), detail)
+  await layout(page, '.cv3-divider-text:has(.cv3-diagnostic), .cv3-diagnostic, .cv3-diagnostic [data-kind="selection"]')
+  if (size.width < 640) {
+    await page.locator('.lbx-addbtn').waitFor()
+    assert.ok(await page.locator('.open-workbench-conversation').evaluate(panel => {
+      const rect = panel.getBoundingClientRect()
+      return panel.contains(document.elementFromPoint(rect.left + 12, rect.top + rect.height / 2))
+    }), '窄窗导航栏不可挡住工作台对话')
+  }
+  await capture(page, 'selection-' + size.theme)
+  await page.close()
 }
 
 async function speech(size) {
@@ -425,9 +456,9 @@ async function agentTimeout() {
   await page.close()
 }
 
-try {
+async function runStates() {
   for (const size of [desktop, narrow, tactile]) {
-    for (const check of [homeStates, speech, modelCheck, harnessSelection, queueCancel, contextMenu]) {
+    for (const check of [homeStates, speech, modelCheck, harnessSelection, selectionHistory, queueCancel, contextMenu]) {
       console.log(check.name, size.theme)
       await check(size)
     }
@@ -440,6 +471,13 @@ try {
     console.log('composerRetry', size.theme, problem)
     await composerRetry(size, problem)
   }
+}
+
+try {
+  if (process.argv.includes('--harness-gallery')) {
+    const { harnessGallery } = await import('./harness-gallery.mjs')
+    await harnessGallery({ fixture, capture, layout })
+  } else await runStates()
   assert.deepEqual(errors, [])
   console.log('AI 与字幕界面状态回归通过。仅使用本地替身。')
 } finally {

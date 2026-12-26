@@ -32,7 +32,7 @@ const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/ja
   '--fengmotion.harness.bin=' + join(output, 'disabled'),
   ...(offline ? ['--fengmotion.harness.codex-bin=' + join(frontend, 'tests/support/codex-bot-protocol.mjs')] : []),
   '--fengmotion.workflow.agent-timeout-seconds=150',
-  ...['agy', 'opencode', 'claude'].map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
+  ...['opencode', 'claude'].map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
 ], { cwd: output, stdio: ['ignore', 'pipe', 'pipe'] })
 const log = createWriteStream(join(output, 'server.log'))
 server.stdout.pipe(log, { end: false })

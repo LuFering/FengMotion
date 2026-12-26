@@ -37,13 +37,12 @@ class HarnessApiTest {
                 .andExpect(status().isOk())
                 // 关键断言：不是空数组。返回空列表会让前端以为「本机没装引擎」，
                 // 而真实原因是配置里关掉了接入。
-                .andExpect(jsonPath("$.items.length()").value(5))
+                .andExpect(jsonPath("$.items.length()").value(4))
                 .andExpect(jsonPath("$.items[3].kind").value("acp"))
                 .andExpect(jsonPath("$.items[3].id").value("opencode"))
                 .andExpect(jsonPath("$.items[3].capabilities.readOnlyPlan").value(false))
-                .andExpect(jsonPath("$.items[4].id").value("agy"))
-                .andExpect(jsonPath("$.items[4].checkedAt").exists())
-                .andExpect(jsonPath("$.items[4].status").value("unavailable"))
+                .andExpect(jsonPath("$.items[3].checkedAt").exists())
+                .andExpect(jsonPath("$.items[3].status").value("unavailable"))
                 .andExpect(jsonPath("$.items[0].id").value(HarnessService.DSH_ID))
                 .andExpect(jsonPath("$.items[0].status").value("unavailable"))
                 // 必须给出原因，否则用户无从排查。
@@ -81,7 +80,7 @@ class HarnessApiTest {
 
     @Test
     void onlyRegisteredEnginesCanBeProbedOrConfigured() throws Exception {
-        mvc.perform(get("/api/harnesses").param("refresh", "true").param("harnessId", "agy"))
+        mvc.perform(get("/api/harnesses").param("refresh", "true").param("harnessId", "opencode"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/harnesses").param("refresh", "true").param("harnessId", "unknown"))
                 .andExpect(status().isNotFound());
@@ -90,7 +89,7 @@ class HarnessApiTest {
                 .andExpect(status().isNotFound());
         mvc.perform(post("/api/harnesses/opencode/options").contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(post("/api/harnesses/agy/options").contentType("application/json").content("{\"model\":\"m\"}"))
+        mvc.perform(post("/api/harnesses/opencode/options").contentType("application/json").content("{\"model\":\"m\"}"))
                 .andExpect(status().isBadRequest());
     }
 }

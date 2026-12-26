@@ -1,5 +1,5 @@
 /**
- * 引擎 CLI 的发现与启动环境补全（dsh / codex / claude / opencode / agy）。
+ * 引擎 CLI 的发现与启动环境补全（dsh / codex / claude / opencode）。
  *
  * <p><strong>为什么需要</strong>：从桌面图标启动时，应用拿到的 PATH 通常不是终端里的那份 ——
  * macOS 的 GUI 会话只有 `/usr/bin:/bin:/usr/sbin:/sbin`，Linux 的桌面会话往往不含
@@ -28,7 +28,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 /** 引擎的规范 ID，与后端 `NativeHarnesses` / 注册表保持一致。 */
-export type HarnessId = 'dsh' | 'codex' | 'claude' | 'opencode' | 'agy'
+export type HarnessId = 'dsh' | 'codex' | 'claude' | 'opencode'
 
 /** 单个引擎 CLI 的登记信息。只运行这里登记的命令，不接受其它来源的可执行命令。 */
 export interface HarnessSpec {
@@ -47,7 +47,6 @@ export const HARNESS_CLIS: readonly HarnessSpec[] = [
   { id: 'codex', command: 'codex', property: 'codex-bin', envNames: ['FENGMOTION_HARNESS_CODEXBIN', 'FENGMOTION_HARNESS_CODEX_BIN'] },
   { id: 'claude', command: 'claude', property: 'claude-bin', envNames: ['FENGMOTION_HARNESS_CLAUDEBIN', 'FENGMOTION_HARNESS_CLAUDE_BIN'] },
   { id: 'opencode', command: 'opencode', property: 'opencode-bin', envNames: ['FENGMOTION_HARNESS_OPENCODEBIN', 'FENGMOTION_HARNESS_OPENCODE_BIN'] },
-  { id: 'agy', command: 'agy', property: 'agy-bin', envNames: ['FENGMOTION_HARNESS_AGYBIN', 'FENGMOTION_HARNESS_AGY_BIN'] },
 ]
 
 /** 文件系统探测接口；生产用真实 fs，测试用内存夹具替换。 */

@@ -726,13 +726,16 @@ for line in sys.stdin:
         assertEquals(0L, codexUsage[0].cacheReadTokens());
 
         // 验证只读回查 Codex rollout JSONL 的 token_count（兼容 model_context_window=null 及压缩后 total_tokens）
-        Path sessionsDir = dir.resolve("codex-sessions/2026/12/06");
+        Path sessionsDir = dir.resolve("codex home/sessions/2026/12/06");
         Files.createDirectories(sessionsDir);
         Files.writeString(sessionsDir.resolve("rollout-2026-12-06T16-09-44-01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92.jsonl"), """
                 {"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":120000,"cached_input_tokens":80000},"model_context_window":null}}}
                 {"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":325213,"cached_input_tokens":220821},"model_context_window":null}}}
                 """);
-        var rolled = NativeHarnesses.readCodexSessionUsage(dir.resolve("codex-sessions"), "01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92").orElseThrow();
+        var props = new HarnessProperties();
+        props.setCodexHome(dir.resolve("codex home").toString());
+        var configured = new NativeHarnesses(new ObjectMapper(), props, new LocalApiUrl());
+        var rolled = configured.readCodexSessionUsage("01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92").orElseThrow();
         assertEquals(325_213L, rolled.promptTokens());
         assertEquals(220_821L, rolled.cacheReadTokens());
         assertEquals(-1L, rolled.contextWindow());
@@ -741,7 +744,7 @@ for line in sys.stdin:
                 {"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":325213,"cached_input_tokens":220821,"total_tokens":326000},"model_context_window":null}}}
                 {"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0,"total_tokens":22930},"model_context_window":null}}}
                 """);
-        var afterCompact = NativeHarnesses.readCodexSessionUsage(dir.resolve("codex-sessions"), "01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92").orElseThrow();
+        var afterCompact = configured.readCodexSessionUsage("01a24a66-dccf-7dd1-b3b0-11fa2ca9ea92").orElseThrow();
         assertEquals(22_930L, afterCompact.promptTokens());
         assertEquals(0L, afterCompact.cacheReadTokens());
     }

@@ -80,7 +80,20 @@ export function useHomeMorphMenu(
       const natural = track ? track.clientHeight + 20 : menuEl.scrollHeight + 4
       const { side, available } = homeMenuPlacement(trigger.getBoundingClientRect(), bounds, natural)
       menuEl.dataset.side = side
-      menuEl.style.setProperty('--hf-menu-space', available + 'px')
+      // 目录首屏停在完整行的边界，选中模型展开后按实际高度重新计算。
+      const rows = track?.querySelectorAll<HTMLElement>('.hf-hp-pane[data-active] .hf-hp-list > *')
+      let height = available
+      if (rows?.length) {
+        const limit = Math.min(420, available - 20)
+        let end = 0
+        for (const row of rows) {
+          const bottom = row.offsetTop + row.offsetHeight
+          if (bottom > limit) break
+          end = bottom
+        }
+        if (end >= limit * .72) height = end + 20
+      }
+      menuEl.style.setProperty('--hf-menu-space', height + 'px')
       menuEl.style.transformOrigin = (side === 'top' ? 'bottom ' : 'top ') + align
     }
     position()

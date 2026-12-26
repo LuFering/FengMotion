@@ -8,8 +8,7 @@ public enum HarnessEngine {
     DSH("dsh-sdk", "DeepSeek", "sdk"),
     CODEX("codex", "Codex", "headless"),
     CLAUDE("claude", "Claude Code", "headless"),
-    OPENCODE("opencode", "OpenCode", "acp"),
-    AGY("agy", "Antigravity", "acp");
+    OPENCODE("opencode", "OpenCode", "acp");
 
     public final String id;
     public final String label;

@@ -81,16 +81,6 @@ html[data-theme='tactile'] .set-refined .set-nav-item[data-on] > svg { color: va
 .set-refined .set-wall-name { font-size: 10.5px; padding: 8px 9px; }
 /* 五个范围选项一行放得下（约 400px）；原来 330px 上限把最后一项挤到第二行，成了一个半空的框。 */
 .set-refined .set-row-control > [role='radiogroup'][aria-label='壁纸显示范围'] { max-width: 100%; justify-content: flex-start; }
-.set-refined .set-hcards { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 0; }
-.set-refined .set-hcard { border-radius: 10px; box-shadow: none; border: 1px solid var(--line); background: var(--hole); }
-.set-refined .set-hcard-side { width: 58px; background: transparent; padding: 16px; }
-.set-refined .set-hcard-side > i { width: 27px; height: 27px; }
-.set-refined .set-hcard-top { flex-wrap: wrap; gap: 12px; }
-.set-refined .set-hcard-main { padding: 17px 17px 17px 0; }
-.set-refined .set-agent-more { margin: 10px 0 0; }
-.set-refined .set-agent-more-head { font-size: 11px; }
-.set-refined .set-agent-pick { border: 1px solid var(--line); border-radius: 6px; padding: 7px; background: var(--surf); }
-.set-refined .set-agent-pick .v { font-size: 11px; }
 .set-refined .set-endpoint { font-family: var(--font-mono,monospace); font-size: 11px; width: 245px; border-radius: 6px; }
 /* 未接入分区：一个图标 + 一句状态，不再用描边底色卡片把一句话圈起来。 */
 .set-refined .set-unavailable { color: var(--dim); padding: 8px 0 4px; border: 0; border-radius: 0; background: transparent; }
@@ -101,31 +91,7 @@ html[data-theme='tactile'] .set-refined .set-nav-item[data-on] > svg { color: va
 .set-refined button:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
 .set-refined .set-wall-prev,.set-refined .set-wall-add { width:100%; aspect-ratio:auto; }
 .set-refined .set-row-control [data-slot='button'] { border-radius:6px; font-size:11px; }
-.set-refined .set-default-engine { margin-left:auto; display:inline-flex; align-items:center; gap:5px; color:var(--acc-fg, var(--acc)); font-size:10.5px; padding:5px 7px; border-radius:4px; background:color-mix(in srgb,var(--acc) 9%,transparent); }
 .set-refined .set-row-control { overflow-wrap:anywhere; }
-
-/* 已接入 Harness 固定三列；卡片内容纵向排布，模型选择器不挤占名称。 */
-.set-refined .set-hcard { position:relative; display:flex; flex-direction:column; gap:13px; min-width:0; min-height:174px; padding:14px; }
-.set-refined .set-hcard-side { flex:none; width:36px; height:36px; padding:6px; border-radius:10px; }
-.set-refined .set-hcard-side > i { width:24px; height:24px; }
-.set-refined .set-hcard-main { padding:0; min-width:0; }
-.set-refined .set-hcard-top { display:flex; flex-direction:column; align-items:stretch; gap:12px; }
-.set-refined .set-hcard-top > .set-agent-who { flex:none; width:100%; }
-.set-refined .set-agent-who b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
-.set-refined .set-agent-who small { font-size:10.5px; line-height:1.6; }
-.set-refined .set-hcard .set-agent-pick { width:100%; min-width:0; height:30px; justify-content:flex-start; }
-.set-refined .set-hcard .set-agent-pick .v { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; text-align:left; }
-html[data-theme="tactile"] .set-refined .set-default-engine { color: var(--acc-tx); }
-.set-refined .set-hcard .set-default-engine { position:absolute; top:18px; right:12px; margin:0; }
-@media(max-width:900px) { .set-refined .set-hcards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media(max-width:650px) { .set-refined .set-hcards { grid-template-columns:minmax(0,1fr); } }
-/* 待接入引擎与已接入引擎使用同一套三列网格。 */
-.set-refined .set-agent-more { max-width:none; }
-.set-refined .set-pending-hcards { margin-top:12px; }
-.set-refined .set-pending-hcards .set-hcard { min-height:146px; justify-content:flex-start; }
-.set-refined .set-hcard[data-pending] .set-agent-tag { position:absolute; top:18px; right:12px; font-size:10.5px; padding:3px 6px; border-radius:4px; }
-.set-refined .set-hcard[data-pending] .set-agent-who { margin-top:2px; }
-.set-refined .set-hcard[data-pending] .set-agent-who small { display:block; margin-top:7px; color:var(--dim); }
 
 /* ═══ 2026-11-23 打磨（docs/design/设置界面打磨方案-2026-11-23.md §3） ═══ */
 
@@ -133,11 +99,10 @@ html[data-theme="tactile"] .set-refined .set-default-engine { color: var(--acc-t
 [data-slot='dialog-overlay']:has(+ .set-dlg) { background: rgb(5 5 8 / .52); backdrop-filter: none; -webkit-backdrop-filter: none; }
 html[data-theme='light'] [data-slot='dialog-overlay']:has(+ .set-dlg) { background: rgb(23 23 27 / .22); }
 html[data-theme='tactile'] [data-slot='dialog-overlay']:has(+ .set-dlg) { background: rgb(34 35 31 / .28); }
-html[data-theme='tactile'] .set-refined .set-hcard,
 html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn { border: 1px solid var(--line2); }
 html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), var(--fm-shadow-card); }
 
-/* 最小字号 11px（待接入小标签 10.5px） */
+/* 分区字号 */
 .set-refined .set-local-label { font-size: 10.5px; }
 .set-refined .set-nav-search input { font-size: 12px; }
 .set-refined .set-key { font-size: 12.5px; }
@@ -146,11 +111,6 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
 .set-refined .set-theme-grid .set-rowtxt b { font-size: 12.5px; }
 .set-refined .set-theme-grid .set-rowtxt small { font-size: 11px; }
 .set-refined .set-wall-name { font-size: 11.5px; }
-.set-refined .set-default-engine { font-size: 11px; }
-.set-refined .set-agent-who b { font-size: 13px; }
-.set-refined .set-agent-who small { font-size: 11px; }
-.set-refined .set-agent-pick .v { font-size: 12px; }
-.set-refined .set-hcard[data-pending] .set-agent-tag { font-size: 10.5px; }
 .set-refined .set-row-label b { font-size: 12.5px; }
 .set-refined .set-row-label em { font-size: 11.5px; }
 .set-refined .set-row-control { font-size: 12px; }
@@ -158,11 +118,6 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
 .set-refined .set-row-control [data-slot='button'] { font-size: 12px; }
 .set-refined .set-hint { font-size: 11.5px; }
 .set-refined .set-endpoint { font-size: 12px; }
-.set-refined .set-agent-more-head { font-size: 12px; }
-
-/* 模型不在清单里：不再整框橙色警示，按钮保持常态，原因在卡片下单独一行（状态文字 + 图标前缀之外不靠颜色） */
-.set-refined .set-hcard-stale { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
-
 /* 导航：规划中 / 暂未生效的分区归在同名小标签下，弱化 */
 .set-refined .set-nav-label { margin: 14px 10px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; color: var(--ph); }
 .set-refined .set-nav-item[data-pending]:not([data-on]) { color: var(--ph); }
@@ -188,18 +143,7 @@ html[data-theme='tactile'] .set-refined .set-theme-grid .set-rowbtn[data-on] { b
 .set-refined .set-confirm { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bad, #e5534b) 8%, transparent); }
 .set-refined .set-confirm p { margin: 0; color: var(--fg); line-height: 1.7; }
 
-/* ═══ 2026-11-25 S5b：引擎整体状态与状态标签 ═══
-   探测中 / 清单读不到时，引擎区先给一条整体状态（圆点 + 文字 + 原因 + 重试），
-   不对单个引擎下「未接入」的结论。圆点颜色走 .fm-dot[data-s]。 */
-.set-refined .set-probe { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 6px; background: var(--hole); color: var(--fg); font-size: 13px; }
-.set-refined .set-probe em { margin-left: 8px; font-style: normal; color: var(--dim); font-size: 11px; }
-/* 状态标签按可用性着色，文字即状态词（与首页引擎选择器同一套 AVAILABILITY_LABEL） */
-.set-refined .set-agent-tag[data-s="idle"] { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--dim); }
-.set-refined .set-agent-tag[data-s="failed"] { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
-.set-refined .set-agent-tag[data-s="waiting"] { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
-/* 不可用原因带恢复出口，允许两行，不再一行截断 */
-.set-refined .set-hcard[data-pending] .set-agent-who small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.55; }
-.set-refined .set-agent-more-head:focus-visible, .set-refined .set-nav-item:focus-visible, .set-refined .set-default-engine:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
+.set-refined .set-nav-item:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: 2px; }
 
 /* 搜索无结果：复用共享 EmptyState，只在窄导航栏里收紧尺寸（不改共享样式） */
 .set-refined .set-search-empty { padding: 4px 0; }
@@ -379,10 +323,6 @@ html[data-theme='tactile'] .set-fullscreen.set-refined .set-unavailable {
   margin-top: 12px;
   padding-top: 12px;
 }
-.set-fullscreen.set-refined .set-group > .set-agent-more {
-  margin-top: 12px;
-  padding-top: 10px;
-}
 .set-fullscreen.set-refined .set-group > .set-links {
   display: flex;
   flex-wrap: wrap;
@@ -449,42 +389,6 @@ html[data-theme='tactile'] .set-fullscreen.set-refined .set-theme-grid .set-rowb
   box-shadow: 0 0 0 1px var(--acc);
 }
 
-/* AI 引擎卡片：在纸本卡内保持凹槽层级，悬停柔边柔影，无硬阴影与生硬位移 */
-.set-fullscreen.set-refined .set-hcard {
-  border: 1px solid var(--fm-divider, var(--line));
-  border-radius: 10px;
-  background: var(--hole);
-  box-shadow: none;
-  transition: border-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease),
-              background-color var(--fm-dur-micro, 140ms) var(--fm-ease, ease),
-              box-shadow var(--fm-dur-micro, 140ms) var(--fm-ease, ease);
-}
-.set-fullscreen.set-refined .set-hcard:not([data-pending]):hover {
-  border-color: var(--line2, var(--line));
-  box-shadow: var(--fm-shadow-card);
-  transform: none;
-}
-.set-fullscreen.set-refined .set-hcard[data-on] {
-  border-color: color-mix(in srgb, var(--acc) 55%, var(--line));
-  background: color-mix(in srgb, var(--acc) 4%, var(--surf));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 22%, transparent);
-}
-html[data-theme='tactile'] .set-fullscreen.set-refined .set-hcard {
-  border-color: var(--line);
-  background: var(--bg);
-}
-html[data-theme='tactile'] .set-fullscreen.set-refined .set-hcard:not([data-pending]):hover {
-  border-color: var(--line2);
-  background: var(--surf);
-  box-shadow: var(--fm-shadow-card);
-  transform: none;
-}
-html[data-theme='tactile'] .set-fullscreen.set-refined .set-hcard[data-on] {
-  border-color: color-mix(in srgb, var(--acc) 60%, var(--line));
-  background: color-mix(in srgb, var(--acc) 6%, var(--surf));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 26%, transparent);
-}
-
 /* 快捷键：名称 / 作用范围 / 键位三列，键位列定宽靠右，多键组合右缘对齐 */
 .set-fullscreen.set-refined .set-keys { display: flex; flex-direction: column; }
 .set-fullscreen.set-refined .set-key {
@@ -542,17 +446,6 @@ html[data-theme='dark'] .set-fullscreen.set-refined .set-key kbd {
 .set-fullscreen.set-refined .set-confirm ul { margin: 0; padding-left: 18px; list-style: disc; color: var(--fg); }
 .set-fullscreen.set-refined .set-confirm b { font-weight: 600; }
 .set-fullscreen.set-refined .set-confirm [data-slot='button'] { height: 30px; padding: 0 12px; font-size: 12px; }
-
-/* AI：「默认」是状态（浅品牌底 + 勾），「设为默认」是动作（透明底灰字，悬停才出底色） */
-.set-fullscreen.set-refined button.set-default-engine { border: 0; background: transparent; color: var(--dim); cursor: pointer; transition: background-color .12s, color .12s; }
-.set-fullscreen.set-refined button.set-default-engine:hover { background: var(--hm-hover, color-mix(in srgb, var(--fg) 7%, transparent)); color: var(--fg); }
-
-/* 模型菜单（portal 渲染在设置页之外，挂自身类名）：三主题统一柔浮影 */
-html[data-theme='light'] .set-pick,
-html[data-theme='tactile'] .set-pick { box-shadow: var(--fm-shadow-float); }
-html[data-theme='tactile'] .set-pick { border-color: var(--line2); }
-.set-pick-head { font-size: 11px; letter-spacing: .02em; text-transform: none; color: var(--dim); }
-.set-pick-note { margin: 0 2px 6px; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 11px; line-height: 1.5; color: var(--fg); overflow-wrap: anywhere; }
 
 .set-fullscreen.set-refined .set-theme-grid .set-ck {
   top: 10px;

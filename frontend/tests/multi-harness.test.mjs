@@ -105,7 +105,9 @@ test('规范 ID、历史别名迁移、未知品牌中性展示与设置/全局�
   assert.equal(harnessesModelMod.normalizeHarnessId('deepseek'), 'dsh-sdk')
   assert.equal(harnessesModelMod.normalizeHarnessId('dsh-sdk'), 'dsh-sdk')
   assert.equal(harnessesModelMod.normalizeHarnessId('opencode'), 'opencode')
-  assert.equal(harnessesModelMod.normalizeHarnessId('agy'), 'agy')
+  assert.equal(harnessesModelMod.normalizeHarnessId(' Codex '), 'codex')
+  assert.equal(harnessesModelMod.normalizeHarnessId('MyProvider'), 'MyProvider')
+  assert.equal(harnessesModelMod.normalizeHarnessId('constructor'), 'constructor')
   assert.equal(harnessesModelMod.normalizeHarnessId('custom-agent'), 'custom-agent')
 
   const unknownBrand = harnessesModelMod.resolveHarnessBrand('custom-agent', 'My Custom Agent')
@@ -114,21 +116,19 @@ test('规范 ID、历史别名迁移、未知品牌中性展示与设置/全局�
   assert.equal(unknownBrand.icon, harnessesModelMod.NEUTRAL_HARNESS_ICON)
   assert.notEqual(unknownBrand.icon, './assets/brand/deepseek.svg')
 
-  // 设置持久化：迁移 deepseek -> dsh-sdk，保留 opencode / agy / 未知品牌，不填充假模型 deepseek-chat
+  // 设置持久化：迁移 deepseek -> dsh-sdk，保留 opencode / 未知品牌，不填充假模型 deepseek-chat
   installMemoryStorage()
   assert.equal(settingsModelMod.DEFAULT_SETTINGS.harness, 'dsh-sdk')
   assert.equal(settingsModelMod.DEFAULT_SETTINGS.model, '')
   assert.equal(settingsModelMod.normalizeSettings({ harness: 'deepseek', model: '' }).harness, 'dsh-sdk')
   assert.equal(settingsModelMod.normalizeSettings({ harness: 'deepseek', model: '' }).model, '')
   assert.equal(settingsModelMod.normalizeSettings({ harness: 'opencode', model: 'glm-5.4', reasoningEffort: 'high' }).harness, 'opencode')
-  assert.equal(settingsModelMod.normalizeSettings({ harness: 'agy', model: 'neon' }).harness, 'agy')
   assert.equal(settingsModelMod.normalizeSettings({ harness: 'custom-acp', model: 'x' }).harness, 'custom-acp')
 
   // 全局选择持久化：支持全部新引擎与未知引擎 + 历史 deepseek 迁移
   for (const [saved, expected] of [
     ['deepseek', 'dsh-sdk'],
     ['opencode', 'opencode'],
-    ['agy', 'agy'],
     ['codex', 'codex'],
     ['claude', 'claude'],
     ['custom-acp', 'custom-acp'],
@@ -161,10 +161,10 @@ test('单项重探（refreshHarness）与 ACP 模型懒加载（去重、失败�
     checkedAt: '2026-12-25T10:00:00Z',
     capabilities: { streaming: 'token', cancel: 'graceful', resume: true, tools: true, reasoning: true, readOnlyPlan: true },
   }
-  const agyDesc = {
-    id: 'agy',
-    name: 'Antigravity CLI',
-    kind: 'acp',
+  const codexDesc = {
+    id: 'codex',
+    name: 'Codex',
+    kind: 'headless',
     status: 'misconfigured',
     version: '1.6.3',
     note: '未登录',
@@ -178,7 +178,7 @@ test('单项重探（refreshHarness）与 ACP 模型懒加载（去重、失败�
     harnesses: {
       list: async (opts = {}) => {
         listCalls.push(opts)
-        return { items: [opencodeDesc, agyDesc], cachedAt: '2026-12-25T10:00:00Z' }
+        return { items: [opencodeDesc, codexDesc], cachedAt: '2026-12-25T10:00:00Z' }
       },
       models: async (id) => {
         modelCalls.push(id)
@@ -229,11 +229,11 @@ test('单项重探（refreshHarness）与 ACP 模型懒加载（去重、失败�
   assert.match(snapAfterFail.modelOptionErrors[qwenKey], /options endpoint failed/)
   assert.equal(harnessesHookMod.modelsOf(snapAfterFail, 'opencode').models.find((m) => m.id === 'qwen-3').reasoningEfforts, undefined)
 
-  // 单项重探：带 harnessId=agy，仅重拉 agy 模型，不破坏 opencode 缓存
+  // 单项重探：带 harnessId=codex，仅重拉 codex 模型，不破坏 opencode 缓存
   modelCalls.length = 0
-  await harnessesHookMod.refreshHarness('agy')
-  assert.deepEqual(listCalls.at(-1), { refresh: true, harnessId: 'agy' })
-  assert.deepEqual(modelCalls, ['agy'])
+  await harnessesHookMod.refreshHarness('codex')
+  assert.deepEqual(listCalls.at(-1), { refresh: true, harnessId: 'codex' })
+  assert.deepEqual(modelCalls, ['codex'])
   assert.equal(harnessesHookMod.modelsOf(harnessesHookMod.getHarnessProbeSnapshot(), 'opencode').models.length, 2)
 })
 
@@ -425,7 +425,7 @@ test('结构卫生：无硬编码 deepseek 状态栏、无静态白名单、首�
 
 test('并行单项重测只合并目标，失败的目录可查看但不能提交', async () => {
   harnessesHookMod.resetHarnessProbeCache()
-  const ids = ['opencode', 'agy']
+  const ids = ['opencode', 'codex']
   const late = Promise.withResolvers()
   let fail = false
   apiMod.installStudioHttpApi({
@@ -433,7 +433,7 @@ test('并行单项重测只合并目标，失败的目录可查看但不能提�
     harnesses: {
       list: async ({ harnessId }) => {
         if (fail) throw new Error('offline')
-        return { items: ids.map(id => ({ id, name: id, status: 'available', kind: 'acp',
+        return { items: ids.map(id => ({ id, name: id, status: 'available', kind: id === 'opencode' ? 'acp' : 'headless',
           version: harnessId === id ? 'new' : 'old', capabilities: { readOnlyPlan: false } })) }
       },
       models: async id => {
@@ -446,20 +446,20 @@ test('并行单项重测只合并目标，失败的目录可查看但不能提�
   await harnessesHookMod.refreshHarnesses(true)
   const first = harnessesHookMod.refreshHarness('opencode')
   const queued = harnessesHookMod.waitForHarnessList(new AbortController().signal, 'opencode')
-  await harnessesHookMod.refreshHarness('agy')
+  await harnessesHookMod.refreshHarness('codex')
   late.resolve([{ id: 'verified', default: true }])
   await first
   assert.equal((await queued).modelsByHarness.opencode[0].id, 'verified')
   const snap = harnessesHookMod.getHarnessProbeSnapshot
   assert.deepEqual(snap().harnesses.map(h => h.version), ['new', 'new'])
-  assert.deepEqual(snap().modelStates, { opencode: 'ready', agy: 'ready' })
+  assert.deepEqual(snap().modelStates, { opencode: 'ready', codex: 'ready' })
   await harnessesHookMod.ensureModelOptions('opencode', 'verified')
   assert.equal(snap().modelOptionStates[harnessesHookMod.modelOptionKey('opencode', 'verified')], 'failed')
   fail = true
   await harnessesHookMod.refreshHarness('opencode')
   assert.equal(snap().modelsByHarness.opencode[0].id, 'verified')
   assert.match(selectionModelMod.resolveEngineSelection(snap(), { harness: 'opencode' }).blockReason, /过期/)
-  assert.equal(harnessesHookMod.availabilityOf(snap(), 'agy').state, 'available')
+  assert.equal(harnessesHookMod.availabilityOf(snap(), 'codex').state, 'available')
 })
 
 test('发送预检等待冷目录，并拒绝刷新中或刷新失败的旧 ACP 强度', async () => {
@@ -491,10 +491,98 @@ test('发送预检等待冷目录，并拒绝刷新中或刷新失败的旧 ACP 
   const loading = selectionModelMod.resolveEngineSelection(harnessesHookMod.getHarnessProbeSnapshot(), chosen)
   assert.deepEqual(loading.availableEfforts, [])
   assert.ok(loading.blockReason)
+  assert.equal(loading.effortInvalid, false)
+  assert.match(selectionModelMod.formatSelectionSummary(loading), /待确认/)
   const checking = selectionModelMod.prepareEngineSelection(chosen)
   optionsRefresh.reject(new Error('options unavailable'))
   const [blocked] = await Promise.all([checking, refreshing])
   assert.match(blocked.blockReason, /options unavailable/)
+  assert.equal(blocked.effortInvalid, false)
   assert.equal(blocked.submission.reasoningEffort, undefined)
   assert.equal(blocked.requestedEffort, 'high')
+})
+
+test('DSH、Codex、Claude 仅按本引擎目录提交，清单以外的强度保留并阻断', async () => {
+  const ids = ['dsh-sdk', 'codex', 'claude']
+  harnessesHookMod.resetHarnessProbeCache()
+  let optionsCalls = 0
+  apiMod.installStudioHttpApi({
+    system: { capabilities: async () => ({ agent: { status: 'unavailable' } }) },
+    harnesses: {
+      list: async () => ({ items: ids.map(id => ({ id, name: id, status: 'available', kind: id === 'dsh-sdk' ? 'sdk' : 'headless' })) }),
+      models: async id => [
+        { id: 'shared', default: true, reasoningEfforts: [id === 'dsh-sdk' ? 'max' : 'medium'] },
+        { id: 'unknown-efforts' }, { id: 'no-efforts', reasoningEfforts: [] },
+      ],
+      options: async () => { optionsCalls++; return [] },
+    },
+  })
+  for (const harness of ids) {
+    const selection = { harness, model: 'shared', reasoningEffort: harness === 'dsh-sdk' ? 'max' : 'medium' }
+    const result = await selectionModelMod.prepareEngineSelection(selection)
+    assert.equal(result.blockReason, null)
+    assert.deepEqual(result.submission, selection)
+    const missing = await selectionModelMod.prepareEngineSelection({ ...selection, model: 'unknown-efforts' })
+    assert.equal(missing.effortKnown, false)
+    assert.match(missing.blockReason, /无法确认/)
+    const empty = await selectionModelMod.prepareEngineSelection({ ...selection, model: 'no-efforts' })
+    assert.equal(empty.effortKnown, true)
+    assert.match(empty.blockReason, /不支持/)
+    const invalid = await selectionModelMod.prepareEngineSelection({ ...selection, reasoningEffort: 'retired' })
+    assert.equal(invalid.requestedEffort, 'retired')
+    assert.equal(invalid.effortInvalid, true)
+    assert.match(selectionModelMod.formatSelectionSummary(invalid), /强度失效/)
+    assert.equal(invalid.submission.reasoningEffort, undefined)
+    assert.match(invalid.blockReason, /重新选择/)
+  }
+  assert.equal(optionsCalls, 0)
+  const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+  assert.equal(new Set(efforts.map(harnessesModelMod.formatEffortLabel)).size, efforts.length)
+})
+
+test('取消只撤回本次发送，参数读取仍能服务其他视图', async () => {
+  const gate = Promise.withResolvers()
+  const started = Promise.withResolvers()
+  let calls = 0
+  harnessesHookMod.resetHarnessProbeCache()
+  apiMod.installStudioHttpApi({
+    system: { capabilities: async () => ({}) },
+    harnesses: {
+      list: async () => ({ items: [{ id: 'opencode', kind: 'acp', status: 'available' }] }),
+      models: async () => [{ id: 'provider/model' }],
+      options: async () => { calls++; started.resolve(); return gate.promise },
+    },
+  })
+  const selection = { harness: 'opencode', model: 'provider/model', reasoningEffort: 'high' }
+  const controller = new AbortController()
+  const cancelled = selectionModelMod.prepareEngineSelection(selection, controller.signal)
+  await started.promise
+  const pending = selectionModelMod.prepareEngineSelection(selection)
+  controller.abort()
+  assert.equal(await cancelled, null)
+  gate.resolve([{ id: selection.model, reasoningEfforts: ['high'] }])
+  assert.deepEqual((await pending).submission, selection)
+  assert.equal(calls, 1)
+})
+
+test('服务暂不可用时保留目录，过期模型和演示引擎不可提交，压缩错误保留原码', async () => {
+  const { ApiError, userMessageForError } = await server.ssrLoadModule('/src/api/errors.ts')
+  const prevReady = {
+    access: 'available', harnesses: [{ id: 'codex', status: 'available' }],
+    cachedAt: null, modelsByHarness: { codex: [{ id: 'm' }] },
+  }
+  for (const [code, status] of [['agent_unavailable', 503], ['capability_unavailable', 502], ['capability_unavailable', 422]]) {
+    const { probe } = harnessesHookMod.mergeHarnessProbeResult({
+      prevReady, currentModels: prevReady.modelsByHarness,
+      accessResult: { status: 'fulfilled', value: { agent: { status: 'available' } } },
+      listResult: { status: 'rejected', reason: ApiError.fromResponse(status, { error: { code, message: '暂停服务' } }, null) },
+    })
+    assert.equal(probe.stale, true)
+    assert.equal(probe.modelsByHarness.codex[0].id, 'm')
+    assert.equal(selectionModelMod.toComposerHarnesses(probe)[0].available, false)
+    assert.equal(selectionModelMod.toComposerHarnesses({ ...probe, stale: false, access: 'demo' })[0].available, false)
+  }
+  const conflict = ApiError.fromResponse(409, { error: { code: 'compact_unsupported', message: '' } }, null)
+  assert.equal(conflict.code, 'compact_unsupported')
+  assert.match(userMessageForError(conflict), /不支持手动压缩/)
 })
