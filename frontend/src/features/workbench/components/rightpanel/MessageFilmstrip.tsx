@@ -1,7 +1,7 @@
 import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { firstPreviewRange } from '@/features/chat/model/timecodeTokens'
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
-import { formatDuration, formatTenthsRange } from '@/shared/lib/time'
+import { formatDuration, formatSelectionRange } from '@/shared/lib/time'
 import { Button } from '@/shared/ui/button'
 import { Filmstrip } from '../Filmstrip'
 import { lastFrameOfRange, playbackClock } from '../timeline/timelineDisplay'
@@ -78,7 +78,7 @@ export const MessageFilmstrip = memo(function MessageFilmstrip({ src, duration, 
   const replay = useRef<HTMLButtonElement>(null)
   const range = firstPreviewRange(text, duration)
   if (!range) return null
-  const time = formatTenthsRange(range.start, range.end)
+  const time = formatSelectionRange(range.start, range.end)
   const lastFrame = lastFrameOfRange(range.start, range.end, fps)
   const seek = (seconds: number) => { setPlaying(false); onSeek(seconds) }
   return (

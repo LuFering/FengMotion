@@ -4,7 +4,7 @@ import { Popover as PopoverPrimitive } from 'radix-ui'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import type { SequenceEntry, SequenceTrack } from '@/features/workbench/model/sequenceManifest'
 import type { SpanElement } from '@/features/workbench/model/timelineGroups'
-import { formatMediaTime, formatTenthsRange } from '@/shared/lib/time'
+import { formatMediaTime, formatSelectionRange } from '@/shared/lib/time'
 import { SpanElements } from '@/features/workbench/components/timeline/SpanElements'
 import { sliderToZoom, zoomToSlider } from '@/features/workbench/components/timeline/timelineDisplay'
 import { Button } from '@/shared/ui/button'
@@ -73,7 +73,7 @@ function TimelineFocusDock({
         <div className="wb-tl-focus-pill" role="status">
           <span className="wb-tl-focus-label">已选</span>
           <span className="wb-tl-focus-name" title={pickedTrack && pickedTrack.name !== picked.name ? `${pickedTrack.name} · ${picked.name}` : picked.name}>{picked.name}</span>
-          <span className="wb-tl-focus-range" title={`${formatMediaTime(picked.start)}–${formatMediaTime(picked.start + picked.duration)}`}>{formatTenthsRange(picked.start, picked.start + picked.duration)}</span>
+          <span className="wb-tl-focus-range" title={`${formatMediaTime(picked.start)}–${formatMediaTime(picked.start + picked.duration)}`}>{formatSelectionRange(picked.start, picked.start + picked.duration)}</span>
           {(!tracksVerified || trackClipCapability?.allowed === false) && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -94,8 +94,8 @@ function TimelineFocusDock({
       ) : span ? (
         <div className="wb-tl-focus-pill" role="status" data-signal="range">
           <span className="wb-tl-focus-label">选区</span>
-          <span className="wb-tl-focus-range" title={`${formatMediaTime(span.start)}–${formatMediaTime(span.end)}`}>{formatTenthsRange(span.start, span.end)}</span>
-          <SpanElements span={span} elements={spanElements} fps={frameFps} onPick={onSpanPick} />
+          <span className="wb-tl-focus-range" title={`${formatMediaTime(span.start)}–${formatMediaTime(span.end)}`}>{formatSelectionRange(span.start, span.end)}</span>
+          {spanElements.length > 0 && <SpanElements span={span} elements={spanElements} fps={frameFps} onPick={onSpanPick} />}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -188,16 +188,16 @@ export function TimelineHead(props: TimelineHeadProps) {
     <div className="wb-tl-range-markers" role="group" aria-label="设置选区范围">
       <Tooltip>
         <TooltipTrigger asChild>
-          <button type="button" className="wb-tl-icon" aria-label="设为选区起点" disabled={unavailable || currentTime >= limit - 0.05} onClick={() => markBoundary('start')}>
-            <span className="wb-tl-io-key">I</span><span className="wb-tl-io-word">入点</span>
+          <button type="button" className="wb-tl-icon" aria-label="设为选区起点" disabled={unavailable || currentTime >= limit} onClick={() => markBoundary('start')}>
+            <span className="wb-tl-io-key">I</span><span className="wb-tl-io-word">起点</span>
           </button>
         </TooltipTrigger>
         <TooltipContent>{unavailable ? opsDisabledReason : <>设为选区起点 <kbd>I</kbd></>}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <button type="button" className="wb-tl-icon" aria-label="设为选区终点" disabled={unavailable || currentTime <= 0.05} onClick={() => markBoundary('end')}>
-            <span className="wb-tl-io-key">O</span><span className="wb-tl-io-word">出点</span>
+          <button type="button" className="wb-tl-icon" aria-label="设为选区终点" disabled={unavailable || currentTime <= 0} onClick={() => markBoundary('end')}>
+            <span className="wb-tl-io-key">O</span><span className="wb-tl-io-word">终点</span>
           </button>
         </TooltipTrigger>
         <TooltipContent>{unavailable ? opsDisabledReason : <>设为选区终点 <kbd>O</kbd></>}</TooltipContent>

@@ -96,9 +96,11 @@ export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, a
     if (picking) items.cancel()
     close()
   }
+  // 未展开的时间线操作在选区名称旁渲染，不覆盖其他可点击的轨道。
+  if (compact) return compact
   return createPortal(
     <div ref={ref} className="lve wb-annotation" role="dialog" aria-label={timeline ? '时间线批注' : '画面批注'}
-      data-timeline={timeline || undefined} data-compact={collapsed || undefined}
+      data-timeline={timeline || undefined}
       data-up={position?.side === 'above' || undefined} data-stale={disabled || undefined}
       style={{ visibility: hidden ? 'hidden' : undefined, left: position?.left ?? -9999, top: position?.top ?? -9999 }}
       onPointerDown={e => e.stopPropagation()}
@@ -111,7 +113,7 @@ export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, a
         else if (expanded) { collapse(); if (!timeline) input.current?.focus() }
         else close()
       }}>
-      {compact || <div className="wb-annotation-card">
+      <div className="wb-annotation-card">
         <div className="lve-bar" role="toolbar" aria-label={label + ' 的编辑工具'}>
           {tools}
           <span className="wb-annotation-time num">{time}</span>
@@ -151,7 +153,7 @@ export function AnnotationEditor({ anchor, stage, label, hasTarget, canAppend, a
           <Button type="button" size="xs" disabled={pending || disabled} onClick={() => void confirm()}>替换</Button>
         </div>}
         {error && <div className="wb-annotation-error" role="alert">{error}</div>}
-      </div>}
+      </div>
       {children}
     </div>, document.getElementById('pane-flow') ?? document.body)
 }

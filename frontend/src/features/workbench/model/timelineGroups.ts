@@ -162,6 +162,26 @@ export function clipMatches(clip: SequenceEntry, query: string): boolean {
 
 export interface ClipRef { track: SequenceTrack; clip: SequenceEntry }
 
+/** 播放头下的片段逐轨列出。不同轨道即使共用源码位置也各自保留。 */
+export function clipsAtPlayhead(tracks: SequenceTrack[], time: number, duration: number): ClipRef[] {
+  if (!Number.isFinite(time) || !Number.isFinite(duration) || duration <= 0 || time < 0 || time > duration) return []
+  const out: ClipRef[] = []
+  for (const track of tracks) {
+    if (track.hidden) continue
+    for (const clip of track.clips) {
+      const end = clip.start + clip.duration
+      // 普通切点属于下一段。播放结束时播放器仍显示末帧。
+      const contains = time === duration
+        ? clip.start < duration && end >= duration - 1e-6
+        : clip.start <= time + 1e-7 && time < end - 1e-7
+      if (!clip.hidden && contains) {
+        out.push({ track, clip })
+      }
+    }
+  }
+  return out
+}
+
 /** 命中的片段，按时间先后排 */
 export function searchClips(tracks: SequenceTrack[], query: string): ClipRef[] {
   const out: ClipRef[] = []

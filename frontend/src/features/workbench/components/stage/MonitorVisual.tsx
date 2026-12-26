@@ -155,22 +155,6 @@ export function MonitorVisual({ availability = null, onRetryAvailability, livePr
               {notice}<UiIcon icon={SemIcons.close} className="ml-1 inline size-3" />
             </Button>
           )}
-          {/* 实时预览启动失败但先回看成片：画面内下沿一条状态条，带重启预览；切历史版本 / 对比 / 重连成功时自然消失 */}
-          {livePreviewFailure?.hasFilm && viewedPreview && (
-            <div className="fw-live-fallback" role="status" data-tone="error">
-              <span className="fm-dot" data-s={liveFailureStatus.s} aria-hidden="true" />
-              <span className="fw-live-fallback-copy">
-                <strong>{livePreviewFailure.title}</strong>
-                <span>{livePreviewFailure.note}</span>
-                {livePreviewFailure.detail && <small title={livePreviewFailure.detail}>{livePreviewFailure.detail}</small>}
-              </span>
-              {onReconnectLive && (
-                <Button type="button" size="xs" variant="secondary" className="fw-live-fallback-btn" onClick={onReconnectLive}>
-                  <UiIcon icon={SemIcons.refresh} size="xs" />重启预览
-                </Button>
-              )}
-            </div>
-          )}
           {/* 画面元素标注：可点选元素的描边、选中框、落点与框选 */}
           <ElementLayer inspector={inspector} />
           {/* 辅助查看覆盖层（紧密贴合真实画面矩形，无画面不猜数值；key 随版本刷新防止 ResizeObserver 留在旧视频上） */}
@@ -229,7 +213,22 @@ export function MonitorVisual({ availability = null, onRetryAvailability, livePr
           <div className="wb-making-preview-image"><img src={progressFrame.url} alt="本轮最新制作画面，还未出片" draggable={false} /></div>
         </details>
       ) : null}
-      {/* 实时预览启动失败但有成片可回看时已由 WorkbenchMonitor 走右下侧全局通知，不再塞进画面区压低播放器 */}
+      {/* 恢复操作留在播放器外，避免挡住字幕和画面批注。 */}
+      {livePreviewFailure?.hasFilm && viewedPreview && liveStage !== 'live' && (
+        <div className="fw-live-fallback" role="status" data-tone="error">
+          <span className="fm-dot" data-s={liveFailureStatus.s} aria-hidden="true" />
+          <span className="fw-live-fallback-copy">
+            <strong>{livePreviewFailure.title}</strong>
+            <span>{livePreviewFailure.note}</span>
+            {livePreviewFailure.detail && <small title={livePreviewFailure.detail}>{livePreviewFailure.detail}</small>}
+          </span>
+          {onReconnectLive && (
+            <Button type="button" size="xs" variant="secondary" className="fw-live-fallback-btn" onClick={onReconnectLive}>
+              <UiIcon icon={SemIcons.refresh} size="xs" />重启预览
+            </Button>
+          )}
+        </div>
+      )}
       {/* 实时预览出错：画面下方一条，不遮画面；详细报错放进 title，悬停可见 */}
       {issue && viewedPreview && (
         <NoticeBanner className="fw-live-issue" tone="error" title={issue.kind} meta={issue.note} tooltip={issue.detail}

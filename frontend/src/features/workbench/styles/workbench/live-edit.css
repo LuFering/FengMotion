@@ -484,15 +484,13 @@ html[data-theme="tactile"] #pane-flow .lve-drawer { border: 1px solid var(--line
   #pane-flow .lve-drawer { animation: none; }
 }
 
-/* 轨道工具浮在可见片段上方，不参与时间线排版。 */
-#pane-flow .wb-annotation[data-compact] { width: max-content; }
+/* 时间线工具紧挨选中项，只有写批注时才浮出输入框。 */
 #pane-flow .wb-annotation[data-timeline] .wb-annotation-label { flex: 1; min-width: 0; max-width: none; }
 #pane-flow .wb-timeline-actions {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 2px;
-  padding: 3px;
-  border-radius: 11px;
 }
 #pane-flow .wb-timeline-actions .lve-btn:first-child {
   color: var(--acc-fg, var(--acc));

@@ -5,10 +5,30 @@ import { toTimecode } from '@/features/workbench/model/liveEdit'
 
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 
+// 时间输入和拖动保存到毫秒。还原帧格时忽略半毫秒以内的取整误差。
+function framePosition(seconds: number, fps: number) {
+  const raw = seconds * fps
+  const nearest = Math.round(raw)
+  return Math.abs(raw - nearest) <= fps * 0.0005 + 1e-7 ? nearest : raw
+}
+
 /** 右开区间取末帧，结束点在两帧之间时也不退到前一帧。 */
 export function lastFrameOfRange(start: number, end: number, fps?: number) {
-  const at = fps && Number.isFinite(fps) && fps > 0 ? (Math.ceil(end * fps - 1e-7) - 1) / fps : end - 0.001
+  const at = fps && Number.isFinite(fps) && fps > 0 ? (Math.ceil(framePosition(end, fps)) - 1) / fps : end - 0.001
   return Math.max(start, at)
+}
+
+/** 选区右端可以到达片尾，播放头最多停在最后一帧。 */
+export function adjacentBoundary(time: number, direction: -1 | 1, fps: number, duration: number) {
+  const at = framePosition(time, fps)
+  const frame = direction < 0 ? Math.ceil(at) - 1 : Math.floor(at) + 1
+  return clamp(frame / fps, 0, duration)
+}
+
+export function adjacentFrame(time: number, direction: -1 | 1, fps: number, duration: number) {
+  const last = lastFrameOfRange(0, duration, fps)
+  if (direction === 1 && time >= last) return Math.min(time, duration)
+  return Math.min(adjacentBoundary(time, direction, fps, duration), last)
 }
 
 /** 对数缩放滑块换算：低倍率区间（1×–4×）占足手感行程，高倍率也能顺滑拉到单帧精度。 */
@@ -94,7 +114,7 @@ export function playbackClock(seconds: number) {
 
 /** 旗标里的帧号：与 formatFrame「第 81 帧」同一口径（帧号从 0 起），旗标里省掉「第」字 */
 export function frameTag(seconds: number, fps: number, limit: number) {
-  return `${Math.min(Math.max(0, Math.round(seconds * fps)), Math.max(0, Math.round(limit * fps)))} 帧`
+  return `${Math.min(Math.max(0, Math.round(seconds * fps)), Math.max(0, Math.round(limit * fps) - 1))} 帧`
 }
 
 /** 估算一行文字的像素宽（不做 DOM 测量）：CJK 按字号、拉丁按常见字宽，用来决定片段里放得下几级元数据 */

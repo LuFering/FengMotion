@@ -97,6 +97,22 @@ export function parsePlaybackTime(text: string, duration: number): number | null
   return time !== null && time <= duration ? time : null
 }
 
+/** 以提交使用的毫秒精度核对两个输入，允许视频总长显示时的四舍五入。 */
+export function parseTimelineRange(from: string, to: string, duration: number): SpanParseResult {
+  const max = Math.round(duration * 1000) / 1000
+  const value = (input: string) => {
+    const seconds = parsePlaybackTime(input, max)
+    return seconds === null ? null : Math.min(duration, Math.round(seconds * 1000) / 1000)
+  }
+  const start = value(from)
+  const end = value(to)
+  if (start === null || end === null) {
+    return { span: null, problem: `${start === null ? '开始' : '结束'}时间应在 0 到 ${max} 秒之间` }
+  }
+  if (end <= start) return { span: null, problem: '结束时间要晚于开始时间' }
+  return { span: { start, end }, problem: null }
+}
+
 /**
  * 从用户输入里解析时间段。
  *

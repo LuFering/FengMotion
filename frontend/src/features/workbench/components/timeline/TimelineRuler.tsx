@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { visibleCues, type TimelineReview } from '../../model/reviewCues'
-import { formatTimecode } from '@/features/workbench/model/timeRange'
-import { clamp, frameTag, playbackClock, textWidth, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
+import { formatMediaTime } from '@/shared/lib/time'
+import { adjacentFrame, clamp, frameTag, playbackClock, textWidth, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
 
 export interface TimelineRulerProps {
   currentTime: number
@@ -70,7 +70,7 @@ export function TimelineRuler({
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={Math.min(currentTime, limit)}
-        aria-valuetext={formatTimecode(currentTime, true)}
+        aria-valuetext={formatMediaTime(currentTime)}
         aria-disabled={unavailable}
         onPointerDown={(e) => {
           if (unavailable || e.button !== 0) return
@@ -88,10 +88,10 @@ export function TimelineRuler({
         }}
         onDoubleClick={() => { if (!unavailable) onResetZoom?.() }}
         onKeyDown={(e) => {
-          const frame = frameFps ? 1 / frameFps : 0.1
           if (unavailable || e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
           e.preventDefault()
-          onSeek(clamp(currentTime + (e.key === 'ArrowLeft' ? -frame : frame), 0, limit))
+          const dir = e.key === 'ArrowLeft' ? -1 : 1
+          onSeek(frameFps ? adjacentFrame(currentTime, dir, frameFps, limit) : clamp(currentTime + dir * 0.1, 0, limit))
         }}
       >
         {/* 入出点：选区或选中片段的范围，底边细带 + 两端括角，端点在视野内才画括角 */}

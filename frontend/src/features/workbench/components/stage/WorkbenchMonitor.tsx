@@ -5,6 +5,7 @@ import { cutPoints, DEFAULT_TIMELINE_FPS, primarySequence } from '@/features/wor
 import { timelineArtifactPath } from '@/features/workbench/services/videoTimeline'
 import { AMBIGUOUS_CLIP_NOTICE, hasAmbiguousClip } from '@/features/workbench/services/workbenchTargetEvaluator'
 import { evaluateMultitrackSplitAction, planMultitrackPrefill, planTrackAction, resolveTimelineTrackDisplay } from '@/features/workbench/components/timeline/multitrackUpgrade'
+import { lastFrameOfRange } from '../timeline/timelineDisplay'
 import { useFirstContentFrame } from '@/features/workbench/hooks/stage/useFirstContentFrame'
 import { useActiveCreation, useProgressClock, type ActiveCreationLiveActivity } from '@/features/workbench/hooks/stage/useActiveCreation'
 import { cancelCreationTurn } from '@/features/chat/services/creationTurnsStore'
@@ -41,7 +42,7 @@ import { sequenceClipKey } from '@/features/workbench/model/sequenceManifest'
 import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice'
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import { useMediaPlaying } from '@/features/workbench/hooks/stage/useMediaPlaying'
-import { nativeTimelineForWorktree } from '@/features/workbench/model/nativeTimelineIdentity'
+import { canUseLiveFilmstrip, nativeTimelineForWorktree } from '@/features/workbench/model/nativeTimelineIdentity'
 import { useProjectTracks } from '@/features/workbench/hooks/projectTracks'
 import { useAwaitingSketch } from '@/features/workbench/hooks/stage/useAwaitingSketch'
 import { isPlainAskTurn, livePreviewFailureOf, pendingQuestionOf, type StageAvailabilityIssue } from '@/features/workbench/model/stageRecovery'
@@ -186,7 +187,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
       })
     : null
   const liveStarting = Boolean(liveConnection?.enabled && liveConnection.status === 'starting' && !viewedPreview)
-  /* 实时预览启动失败但已有成片可回看：由画面内下沿的状态条呈现（MonitorVisual），
+  /* 实时预览启动失败但已有成片可回看：由画面下方的状态条呈现（MonitorVisual），
      切到历史版本、对比模式或重连成功后自动收起。 */
   const { height: timelineHeight, containerRef: monitorRef, handle: splitHandle } = useTimelineSplit(projectId)
   const [timelineOpen, setTimelineOpen] = useState(true)
@@ -245,6 +246,8 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   const projectTracks = useProjectTracks(projectId)
   const fallbackTracks = !tl?.meta && !timelineManifest && !referenceTimeline ? projectTracks.tracks : NO_TRACKS
   const artifactPath = timelineArtifactPath(projectId, viewedPreview)
+  const filmstripAvailable = !tl || (tl.meta && !tl.reloading && !tl.buildError && !tl.runtimeError
+    && canUseLiveFilmstrip(tl.worktree, projectId, artifactPath, sceneFilmMeta, tl.meta))
   /* 实时模式优先用运行中登记的 tl.tracks：它带画面元素片段（el:），点元素轨能联动画面、画面选元素能高亮轨道、「改过」标记也对得上。
      成片清单恢复出的 nativeTimeline 只在 tl.tracks 还为空时兜底。 */
   const liveTracks = tl?.meta ? (tl.tracks.length > 0 ? tl.tracks : nativeTimeline?.tracks ?? NO_TRACKS) : NO_TRACKS
@@ -341,6 +344,17 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   const filmPlaying = useMediaPlaying(previewMediaRef, `${tl?.meta ? 'live' : 'film'}:${viewedPreview?.id ?? ''}`)
   const [filmMuted, setFilmMuted] = useState(false)
   const [repeatFilm, setRepeatFilm] = useState(false)
+  // 实时预览的播放器在 iframe 内，不能依赖 StageFrame 的 video 事件。循环边界按它上报的帧号核对。
+  const checkLiveLoop = useEffectEvent(() => {
+    if (!tl?.meta || !tl.playing || !loopSpan || !range.span) return
+    const { start, end } = range.span
+    const from = Math.min(tl.meta.durationInFrames - 1, Math.round(start * tl.fps))
+    const last = Math.round(lastFrameOfRange(start, end, tl.fps) * tl.fps)
+    if (tl.frame < from || tl.frame > last) tl.seekFrame(from)
+  })
+  useEffect(() => {
+    checkLiveLoop()
+  }, [tl?.frame, tl?.playing, tl?.meta, loopSpan, range.span?.start, range.span?.end])
   useEffect(() => {
     const media = previewMediaRef.current
     if (!(media instanceof HTMLVideoElement) || tl?.meta) return
@@ -513,10 +527,25 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     if (media.paused || media.ended) void media.play().catch(() => setNotice('无法播放'))
     else media.pause()
   }
+  // 选段、查找和逐帧定位都先停住。成片直接读播放器，避免 timeupdate 延迟导致选到上一段。
+  const pausePreview = () => {
+    autoAt.current = null
+    if (tl) { tl.pause(); return tl.time }
+    const media = previewMediaRef.current
+    if (!(media instanceof HTMLVideoElement)) return previewTime
+    media.pause()
+    setPreviewTime(media.currentTime)
+    return media.currentTime
+  }
   const transportSeek = (seconds: number) => {
+    autoAt.current = null
     if (tl) { tl.pause(); tl.seekSeconds(seconds); return }
     const media = previewMediaRef.current
-    if (media instanceof HTMLVideoElement) { media.currentTime = seconds; setPreviewTime(seconds) }
+    if (media instanceof HTMLVideoElement) {
+      media.pause()
+      media.currentTime = seconds
+      setPreviewTime(seconds)
+    }
   }
   const showTimeline = timelineOpen && !immersive
   const transportProps = {
@@ -538,8 +567,8 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     currentTime: tl ? tl.time : previewTime, duration: monitorDuration,
     fps: tl?.meta ? tl.fps : timelineFps, disabled: tl ? !tl.meta : !previewReady,
   }
-  const transport = (reveal?: (time: number) => void) => (
-    <MonitorTransport key={viewKey} {...transportProps} onSeek={time => { reveal?.(time); transportSeek(time) }} />
+  const transport = (reveal: (time: number) => void, locator: React.ReactNode) => (
+    <MonitorTransport key={viewKey} {...transportProps} locator={locator} onSeek={time => { reveal(time); transportSeek(time) }} />
   )
   return (
     <div className="fw-monitor" ref={monitorRef}>
@@ -627,11 +656,12 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
            style={timelineHeight !== null ? { height: timelineHeight } : undefined}>
       <WorkbenchTimeline
         transport={showTimeline ? transport : undefined}
+        onPause={pausePreview}
         reviewCues={reviewCues}
         filmMediaRef={tl?.meta ? undefined : previewMediaRef}
         filmPlaying={!tl?.meta && filmPlaying}
         /* 同一项目内实时预览与成片互切、或切换成片版本时不重挂载：缩放、搜索与选中状态都保留；换项目才重置 */
-        key={projectId} videoUrl={viewedPreview?.file ?? ''}
+        key={projectId} videoUrl={filmstripAvailable ? viewedPreview?.file ?? '' : ''}
         duration={tl?.meta ? tl.duration : previewDuration} currentTime={tl ? tl.time : previewTime} span={range.span}
         fps={tl?.meta ? tl.fps : timelineFps}
         /* 实时模式的轨道来自运行中的片段登记（和出片时采集的是同一套），一定属于当前源码 */
@@ -684,7 +714,10 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
         disabled={(tl ? !tl.meta : !previewReady) || realModifyBusy || realRenderBusy || remoteCreationBusy}
         onToggleLoop={() => {
           const media = previewMediaRef.current
-          if (!loopSpan && range.span && media instanceof HTMLVideoElement) {
+          if (!loopSpan && range.span && tl?.meta) {
+            tl.seekSeconds(range.span.start)
+            tl.play()
+          } else if (!loopSpan && range.span && media instanceof HTMLVideoElement) {
             if (media.currentTime < range.span.start || media.currentTime >= range.span.end) media.currentTime = range.span.start
             void media.play().catch(() => setNotice('无法播放选区'))
           }

@@ -185,3 +185,61 @@ test('密集切点限制解码量，无主序列时均匀取帧，无效区间�
   assert.deepEqual(display.filmstripCells(2, 2, 6), [])
   assert.deepEqual(display.filmstripCells(0, 10, 0), [])
 })
+
+test('此刻片段按轨道身份保留重名内容，切点右开，片尾取末帧，排除隐藏内容和空隙', async () => {
+  const { clipsAtPlayhead } = await server.ssrLoadModule('/src/features/workbench/model/timelineGroups.ts')
+  const first = { id: 'a', name: '标题', start: 0, duration: 1, kind: 'text', src: 'Title' }
+  const second = { ...first, id: 'b', start: 1, duration: 1 }
+  const tracks = [
+    { id: 'one', name: '标题', clips: [first, second] },
+    { id: 'two', name: '标题', clips: [second] },
+    { id: 'three', name: '隐藏轨', hidden: true, clips: [first] },
+    { id: 'four', name: '隐藏片段', clips: [{ ...first, hidden: true }] },
+  ]
+  const at = (seconds, limit = 2) => clipsAtPlayhead(tracks, seconds, limit)
+    .map(({ track, clip }) => [track.id, clip.id])
+  assert.deepEqual(at(0), [['one', 'a']])
+  assert.deepEqual(at(1), [['one', 'b'], ['two', 'b']])
+  assert.deepEqual(at(2), at(1))
+  assert.deepEqual(at(2, 3), [])
+  assert.deepEqual(at(2.4, 3), [])
+  assert.deepEqual(at(NaN), [])
+  assert.deepEqual(at(0, 0), [])
+})
+
+test('逐帧定位对齐帧边界，非整帧向指定方向前进，片尾停在真实末帧', () => {
+  assert.equal(display.adjacentFrame(1.26, -1, 12, 4), 15 / 12)
+  assert.equal(display.adjacentFrame(1.26, 1, 12, 4), 16 / 12)
+  assert.equal(display.adjacentFrame(1.25, -1, 12, 4), 14 / 12)
+  assert.equal(display.adjacentFrame(4, -1, 12, 4), 47 / 12)
+  assert.equal(display.adjacentFrame(4, 1, 12, 4), 4)
+  assert.equal(display.adjacentFrame(47 / 12, 1, 12, 4), 47 / 12)
+  assert.equal(display.adjacentFrame(0, -1, 12, 4), 0)
+  assert.equal(display.frameTag(4, 12, 4), '47 帧')
+})
+
+test('时间段输入复用定位格式，严格区分越界、无效与反选，精确到毫秒', async () => {
+  const { parseTimelineRange } = await server.ssrLoadModule('/src/features/workbench/model/timeRange.ts')
+  assert.deepEqual(parseTimelineRange('1：01.125', '64', 64).span, { start: 61.125, end: 64 })
+  for (const [start, end] of [['', '1'], ['-1', '2'], ['0:65', '75'], ['4', '4'], ['1', '4.01'], ['2', '1'], ['1', '1.0001']]) {
+    assert.ok(parseTimelineRange(start, end, 4).problem)
+    assert.equal(parseTimelineRange(start, end, 4).span, null)
+  }
+  assert.equal(parseTimelineRange('0', '00:04.004', 4.00399).span.end, 4.00399)
+})
+
+test('选区读数保留有效毫秒，不把相邻两帧压成同一时刻', async () => {
+  const { formatSelectionRange } = await server.ssrLoadModule('/src/shared/lib/time.ts')
+  assert.equal(formatSelectionRange(1.25, 2.5), '0:01.25–0:02.5')
+  assert.equal(formatSelectionRange(1, 1 + 1 / 30), '0:01.0–0:01.033')
+  assert.equal(formatSelectionRange(59.9998, 60.007), '1:00.0–1:00.007')
+  assert.equal(formatSelectionRange(600, 602), '10:00.0–10:02.0')
+})
+
+test('选区手柄识别已取整到毫秒的帧格，可反复步进至片尾', () => {
+  assert.equal(display.adjacentBoundary(1.333, 1, 12, 4), 17 / 12)
+  assert.equal(display.adjacentBoundary(1.417, -1, 12, 4), 16 / 12)
+  assert.equal(display.adjacentBoundary(47 / 12, 1, 12, 4), 4)
+  assert.equal(display.lastFrameOfRange(1, 1.417, 12), 16 / 12)
+  assert.equal(display.lastFrameOfRange(1, 1.418, 12), 17 / 12)
+})

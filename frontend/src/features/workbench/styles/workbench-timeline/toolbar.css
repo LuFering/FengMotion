@@ -198,6 +198,79 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl {
   --c-live-strip: var(--raised);
 }
 
+/* 播放器旁明确区分「选一条轨道上的片段」和「选一段时间」。 */
+.wb-tl-locator {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding-right: 6px;
+  margin-right: 3px;
+  border-right: 1px solid var(--line);
+}
+.wb-tl-locator button {
+  height: 28px; padding: 0 7px; gap: 5px;
+  color: var(--tx2); font-size: 12px; font-weight: 500;
+}
+.wb-tl-locator button:is(:hover, [aria-expanded='true']) { background: var(--hover); color: var(--tx); }
+.wb-locator-pop[data-slot='popover-content'] {
+  z-index: 80;
+  display: block;
+  width: min(338px, calc(100vw - 24px));
+  padding: 10px;
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  border: 1px solid var(--line2);
+  border-radius: var(--fm-radius-card);
+  box-shadow: var(--fm-shadow-float);
+  background: var(--surf);
+  color: var(--fg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-locator-title, .wb-locator-footer, .wb-locator-field, .wb-locator-field label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wb-locator-title { padding: 2px 4px 9px; }
+.wb-locator-title strong { font-size: 13px; font-weight: 600; }
+.wb-locator-title span, .wb-locator-footer > span, .wb-locator-pop p { color: var(--dim); }
+.wb-locator-pop p { padding: 8px 4px; }
+.wb-locator-list {
+  max-height: 214px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.wb-locator-list button {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 8px; align-items: center; padding: 4px 6px;
+  height: auto; width: 100%; text-align: left; color: var(--fg);
+}
+.wb-locator-list button:focus-visible { outline-offset: -2px; background: var(--hover); }
+.wb-locator-name { display: grid; gap: 2px; min-width: 0; }
+.wb-locator-name strong, .wb-locator-name small {
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
+}
+.wb-locator-name strong { font-size: 12px; font-weight: 550; }
+.wb-locator-name small, .wb-locator-times {
+  color: var(--dim); font-size: 11px; font-weight: 400;
+}
+.wb-locator-field { margin: 4px 0 8px; padding-left: 4px; }
+.wb-locator-field label { flex: 1; min-width: 0; gap: 14px; white-space: nowrap; }
+.wb-locator-field input { font: 500 13px/1 var(--font-mono); color: var(--fg); min-width: 0; }
+.wb-locator-field button { font-size: 11.5px; color: var(--dim); }
+.wb-locator-footer { padding: 10px 2px 0 4px; margin-top: 12px; border-top: 1px solid var(--line); }
+.wb-locator-footer [role='alert'] { color: var(--bad); }
+@container (width < 700px) {
+  .wb-tl-locator button span { display: none; }
+  .wb-tl-locator { margin: 0; padding-right: 3px; }
+}
+@container (width < 520px) {
+  .wb-tl-locator button { width: 25px; padding-inline: 0; }
+  .wb-tl-locator { padding-right: 0; border: 0; }
+}
+
 /* ── 播控与控制台工具栏双行网格 ─────────────────────────────── */
 .wb-tl-head {
   position: relative;
@@ -805,8 +878,23 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-selection .wb-tl-action-btn.
 
 /* 选中态收窄保护：先隐藏可见窗，再把入出点收成键帽，保留片段名 */
 #pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection) .wb-tl-view-window { display: none; }
-#pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection) .wb-tl-well[data-well='io'] .wb-tl-io-word { display: none; }
-#pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection) .wb-tl-well[data-well='io'] .wb-tl-icon { padding: 0 3px; }
+#pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection) .wb-tl-well[data-well='io'] { display: none; }
+/* 选中时优先保留目标、时间和批注。缩放与入出点也在「更多」中。 */
+@container (width < 975px) {
+  #pane-flow .wb-a2 .wb-tl-head:has(.wb-timeline-actions) .wb-tl-tools .wb-tl-density-seg { display: none; }
+}
+@container (width < 850px) {
+  #pane-flow .wb-a2 .wb-tl-head:has(.wb-timeline-actions) .wb-tl-tools .wb-tl-zoom { display: none; }
+  .wb-timeline-actions .lve-btn span { display: none; }
+}
+@container (width < 715px) {
+  #pane-flow .wb-a2 .wb-tl-head:has(.wb-timeline-actions) .wb-tl-tools :is(.wb-tl-title, .wb-tl-layers) { display: none; }
+}
+@container (width < 540px) {
+  #pane-flow .wb-a2 .wb-tl-head:has(.wb-tl-selection):has(.wb-tl-search:is(:focus-within, [data-active])) .wb-tl-tools .wb-tl-focus-range { display: none; }
+  .wb-tl-head .wb-tl-head-left { gap: 3px; }
+  .wb-tl-head .wb-tl-head-note { display: none; }
+}
 
 /* 待确认修改浮动条 */
 .wb-tl-pending {
