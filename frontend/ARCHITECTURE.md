@@ -96,6 +96,8 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 `useWorktreeState` 负责读取工作稿指纹，`hooks/stage/useProjectRender.ts` 负责出片、取消和重连。`api/sourceRender.ts` 按项目复用正在查询的请求，使用标签页存储保留请求身份。工作台顶栏按工作稿、当前查看版本与真实成片决定主操作，对话区回显轮次结果。
 
+`api/sourceRender.ts` 按项目发布当前请求的运行进度，顶栏、画面状态行和对话区共用这一份数据。`live-preview/preview-events.mjs` 在工程代码之外监听首次构建、热重载及断线。`hooks/stage/useLivePreview.ts` 核对消息来源并维护播放状态，`components/stage/LiveStage.tsx` 在画面挂载期间等待就绪。画面和时间线按 `model/liveFallback.ts` 的判断一起回到成片。
+
 ### 工作台本地审阅（2026-10-29）
 
 `features/workbench/services/workbenchReviewService.ts` 按项目保存本地原始需求、纠正与特别保留要求。`features/workbench/hooks/useWorkbenchReview.ts` 管理这几项与保存失败状态，项目菜单内的「创作要求」抽屉（`components/console/BriefDrawer.tsx`）读写它。旧的「看片意见」快照（`opinions`）自 2026-11-26（R6-G1）起不再写入，旧数据仍按原格式读入、不再增长。`WorkbenchPreviewCompare.tsx` 只比较现有真实文件。该链路不生成媒体，也不把用户标记当作检查运行。

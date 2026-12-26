@@ -72,6 +72,7 @@ export interface WorkbenchTopBarProps {
     version?: number
     busy: boolean
     rendering?: boolean
+    renderLabel?: string
     reconnect?: boolean
     readFailed?: boolean
     onRefresh?: () => void
@@ -158,7 +159,7 @@ export function WorkbenchTopBar({
   const renderBlockedNote = renderBlocked
     ? (skillFilmReady ? `${renderBlocked} · 技能已生成成片，可在「更多」里登记为版本` : renderBlocked)
     : ''
-  const headNote: HeadNote | null = draft?.rendering ? { tone: 'busy', text: '正在出片…' }
+  const headNote: HeadNote | null = draft?.rendering ? { tone: 'busy', text: draft.renderLabel ?? '正在出片…' }
     : draft?.reconnect ? { tone: 'dirty', text: '出片结果待确认' }
     : renderBlockedNote ? { tone: 'quiet', text: renderBlockedNote }
     : pastVersion ? { tone: 'quiet', text: isHistorical ? '历史版本 · 仅供回看' : '较早版本' }
@@ -181,6 +182,8 @@ export function WorkbenchTopBar({
     return () => ro.disconnect()
   }, [])
   const compact = width < COMPACT_BELOW
+  // 留出版本和实时切换的完整点击区域。先收起辅助操作文字，主操作仍展示版本。
+  const compactTools = compact || (hasVersion && width < 750)
 
   const exportVersion = exportTarget ?? deliverableLead
   const exportTip = exportVersion
@@ -278,12 +281,12 @@ export function WorkbenchTopBar({
                         <Button
                           type="button"
                           variant="ghost"
-                          size={compact ? 'icon-sm' : 'sm'}
-                          className={`wb-topbar-icon-btn wb-picture-settings ${compact ? '' : 'wb-topbar-text-btn'}`.trim()}
+                          size={compactTools ? 'icon-sm' : 'sm'}
+                          className={`wb-topbar-icon-btn wb-picture-settings ${compactTools ? '' : 'wb-topbar-text-btn'}`.trim()}
                           aria-label="画面工具"
                         >
                           <UiIcon icon={SemIcons.sliders} size="md" />
-                          {!compact && <span className="wb-topbar-btn-text">画面</span>}
+                          {!compactTools && <span className="wb-topbar-btn-text">画面</span>}
                         </Button>
                       </PopoverTrigger>
                     </TooltipTrigger>
@@ -312,7 +315,7 @@ export function WorkbenchTopBar({
                   active={Boolean(comparison)}
                   onClick={comparison ? onCloseCompare : onStartCompare}
                   suppressTooltip={isAnyMenuOpen}
-                  text={compact ? undefined : comparison ? '退出对比' : '对比'}
+                  text={compactTools ? undefined : comparison ? '退出对比' : '对比'}
                 />
               )}
 
@@ -337,7 +340,7 @@ export function WorkbenchTopBar({
                       className={`wb-topbar-primary-btn ${compact ? 'wb-topbar-primary-icon' : ''}`.trim()}
                       disabled={draft.busy || Boolean(renderBlocked)}
                       onClick={draft.onRender}
-                      aria-label={draft.rendering ? '正在出片…' : draft.busy ? '工程处理中，稍后可出片' : hasVersion ? '出片（工作稿有未出片改动，生成新版本）' : '出片（渲染导出 MP4 成片）'}
+                      aria-label={draft.rendering ? draft.renderLabel ?? '正在出片…' : draft.busy ? '工程处理中，稍后可出片' : hasVersion ? '出片（工作稿有未出片改动，生成新版本）' : '出片（渲染导出 MP4 成片）'}
                     >
                       {draft.rendering ? <UiIcon icon={STATUS_ICONS.running} size="sm" /> : <UiIcon icon={SemIcons.sparkles} size="sm" />}
                       {!compact && <span className="wb-topbar-btn-text">{draft.rendering ? '出片中…' : hasVersion ? '生成新版' : '出片'}</span>}
@@ -459,7 +462,7 @@ export function WorkbenchTopBar({
                 className="wb-console-toggle"
                 icon={<UiIcon icon={SemIcons.panelRight} size="md" />}
                 label="显示控制台"
-                text={compact ? undefined : '对话'}
+                text={compactTools ? undefined : '对话'}
                 tooltip="显示对话、版本与记录"
                 onClick={onShowConsole}
               />

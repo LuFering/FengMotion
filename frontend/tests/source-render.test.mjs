@@ -16,6 +16,44 @@ after(async () => { await server?.close(); delete globalThis.window; delete glob
 const source = projectId => ({ projectId, version: 2, sourceHash: 'working-hash' })
 const complete = (projectId, requestId) => ({ projectId, requestId, state: 'rendered', result: { version: 3, artifactPath: 'renders/v3.mp4' } })
 
+test('长片接回超过 1800 次查询仍跟踪原作业，并接收最后一次读取的成功结果', async () => {
+  const projectId = 'long-film', requestId = 'render-long'
+  saved.set('fm-source-render:long-film', JSON.stringify({ requestId, sourceHash: 'hash', baseVersion: 2, prompt: '' }))
+  const timer = window.setTimeout
+  let reads = 0
+  try {
+    window.setTimeout = callback => queueMicrotask(callback)
+    const result = await resumeWorktreeRender({ get: async path => {
+      assert.equal(path, '/projects/long-film/render-jobs/render-long')
+      if (++reads > 1801) return complete(projectId, requestId)
+      return { projectId, requestId, state: 'running', progressPercent: Math.floor(reads / 19) }
+    } }, projectId)
+    assert.equal(result.version, 3)
+    assert.equal(reads, 1802)
+    assert.equal(hasPendingSourceRender(projectId), false)
+  } finally { window.setTimeout = timer }
+})
+
+test('接回只展示本项目已确认的渲染百分比，断线后清空样本并保留请求身份', async () => {
+  const { sourceRenderProgress, subscribeRenderProgress, renderFailureInfo } = await server.ssrLoadModule('/src/api/sourceRender.ts')
+  const projectId = 'progress', requestId = 'active'
+  const samples = []
+  const off = subscribeRenderProgress(() => samples.push([sourceRenderProgress(projectId), sourceRenderProgress('other')]))
+  saved.set('fm-source-render:progress', JSON.stringify({ requestId, sourceHash: 'hash', baseVersion: 2, prompt: '' }))
+  const values = [undefined, -1, 0, 63, 63, 100.1, 101]
+  try {
+    await assert.rejects(resumeWorktreeRender({ get: async () => {
+      if (!values.length) throw new Error('offline')
+      return { projectId, requestId, state: 'running', progressPercent: values.shift() }
+    } }, projectId), /offline/)
+    assert.deepEqual(samples, [[0, null], [63, null], [null, null]])
+    assert.ok(hasPendingSourceRender(projectId))
+    await resumeWorktreeRender({ get: async () => complete(projectId, requestId) }, projectId)
+    assert.equal(hasPendingSourceRender(projectId), false)
+    assert.match(renderFailureInfo({ code: 'render_timeout' }).message, /工作稿已保留.*重新出片/)
+  } finally { off() }
+})
+
 test('render binds the server baseline and coalesces concurrent clicks', async () => {
   const projectId = 'render-once'
   let posted, calls = 0

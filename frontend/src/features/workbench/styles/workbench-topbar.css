@@ -44,7 +44,9 @@
 }
 
 .wb-topbar-left {
-  flex: 1 1 auto;
+  /* 以操作区实际让出的空间为准。开关控制台或切换版本会改变可用宽度。 */
+  container: wb-topbar-left / inline-size;
+  flex: 1 1 50%;
   justify-content: flex-start;
   gap: 4px;
   min-width: 0;
@@ -94,7 +96,8 @@
 }
 
 .wb-topbar-identity {
-  flex: 0 1 auto;
+  flex: none;
+  max-width: max(100px, calc(100% - 140px));
   min-width: 0;
   gap: 6px;
 }
@@ -557,6 +560,11 @@ html[data-theme="tactile"] .wb-topbar-source button[aria-checked="true"] {
   border-radius: var(--fm-radius-pill, 999px);
   background: var(--acc-fg, var(--acc));
   box-shadow: 0 0 0 1.5px var(--surf);
+}
+
+/* 空间不足时整枚收起，版本组仍保留状态说明，出片进度也在画面旁显示。 */
+@container wb-topbar-left (width < 350px) {
+  .wb-topbar-note { display: none; }
 }
 
 /* ── 紧凑宽度（<600px）：文字收成图标，状态胶囊让位，按钮保持原位 ── */

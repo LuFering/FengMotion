@@ -123,14 +123,16 @@ function firstLine(text: string | null | undefined): string | null {
 const versionOf = (r: { result?: { version?: number | null } | null }) =>
   typeof r.result?.version === 'number' ? r.result.version : null
 
-function turnStatus(job: CreationJobRow, user?: ChatMessage, reply?: ChatMessage): RecordItem['status'] {
+function turnStatus(job: CreationJobRow, user?: ChatMessage, reply?: ChatMessage, followedUp = false): RecordItem['status'] {
   if (job.state !== 'awaiting_info') return creationStatus(job.state)
   if (job.result?.sketches?.length || reply?.render?.sketches?.length) return { label: '待选样图', s: 'waiting' }
-  const question = (reply && pendingQuestionOf([reply])) ||
-    pendingQuestionOf([{ id: job.requestId, role: 'ai', text: job.result?.reply ?? '' }])
+  const question = (reply && pendingQuestionOf([reply], true)) ||
+    pendingQuestionOf([{ id: job.requestId, role: 'ai', text: job.result?.reply ?? '' }], true)
   if (user && isPlainAskTurn([user], Boolean(question), false) && (job.result?.reply?.trim() || reply?.text.trim())) {
     return { label: '已答复', s: 'done' }
   }
+  // 同一会话已有后续消息时，历史提问不再提示还要补充。任务原始状态保留。
+  if (question && followedUp) return { label: '已提问', s: 'done' }
   return creationStatus(job.state)
 }
 
@@ -157,6 +159,15 @@ export function buildRecords(
 ): RecordItem[] {
   const users = new Map(messages?.filter(m => m.role === 'user').map(m => [m.id, m]))
   const replies = new Map(messages?.filter(m => m.role === 'ai' && m.taskId).map(m => [m.taskId, m]))
+  // messages 是当前会话的有序消息。只使用能定位到原提问的记录，跨会话或历史未加载时不推测。
+  const followedUp = new Set<string>()
+  const laterUsers = new Set<string>()
+  for (let i = (messages?.length ?? 0) - 1; messages && i >= 0; i--) {
+    const message = messages[i]
+    const sid = message.sessionId || activeSessionId || ''
+    if (message.role === 'user') laterUsers.add(sid)
+    else if (message.role === 'ai' && message.taskId && laterUsers.has(sid)) followedUp.add(message.taskId)
+  }
   const said = new Map(corrections.filter((c) => c.requestId).map((c) => [c.requestId as string, c.text]))
   const items: RecordItem[] = []
   const push = (
@@ -210,7 +221,7 @@ export function buildRecords(
     const reply = user && replies.get(user.id)
     const saidText = said.get(job.requestId) || user?.text.trim() || ''
     const title = saidText || firstLine(job.result?.reply) || '一轮修改'
-    push('creation', job, title, id, turnStatus(job, user, reply), saidText || null, jobSid ?? user?.sessionId ?? null)
+    push('creation', job, title, id, turnStatus(job, user, reply, Boolean(user && followedUp.has(user.id))), saidText || null, jobSid ?? user?.sessionId ?? null)
   }
   for (const r of renders) push('render', r, '出片', null)
   return items.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))

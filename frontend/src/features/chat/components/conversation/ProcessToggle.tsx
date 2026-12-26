@@ -24,12 +24,14 @@ export function ProcessToggle({ summary, open, onToggle, state = 'done', elapsed
   summary: ProcessSummary
   open: boolean
   onToggle: () => void
-  state?: 'done' | 'failed' | 'stopped'
+  state?: 'done' | 'failed' | 'stopped' | 'waiting' | 'asked'
   elapsedMs?: number | null
   skillName?: string | null
 }) {
   const actions = summary.tools + summary.thoughts
-  const lead = state === 'failed' ? '未完成' : state === 'stopped' ? '已停止' : elapsedMs ? `用时 ${formatTurnDuration(elapsedMs)}` : '已完成'
+  const lead = state === 'waiting' ? '等待补充' : state === 'asked' ? '已提问'
+    : state === 'failed' ? '未完成' : state === 'stopped' ? '已停止'
+      : elapsedMs ? '用时 ' + formatTurnDuration(elapsedMs) : '已完成'
   return (
     <button type="button" className="cv3-process-toggle" aria-expanded={open} onClick={onToggle}>
       <UiIcon icon={SemIcons.expand} size="sm" className={`cv3-process-caret${open ? ' is-open' : ''}`} aria-hidden />

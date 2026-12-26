@@ -24,6 +24,16 @@ class LivePreviewRuntimeTest {
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
 
+    @Test void onlyADeadChildCanReleaseThePreviewLease() {
+        assertTrue(LivePreviewProcess.exitedChild("123 (esbuild) Z 1 123 123 0"));
+        assertTrue(LivePreviewProcess.exitedChild("123 (child) with spaces) X 1 123 123 0"));
+        for (String state : List.of("R", "S", "D", "T", "I")) {
+            assertFalse(LivePreviewProcess.exitedChild("123 (runner) Z test) " + state + " 1 123 123 0"));
+        }
+        assertFalse(LivePreviewProcess.exitedChild(""));
+        assertFalse(LivePreviewProcess.exitedChild("123 (esbuild)"));
+    }
+
     @Test void capabilityProbeIncludesTheActualBundlerDependencies() throws Exception {
         Path script = Files.createDirectories(temporary.resolve("shell"));
         Files.writeString(script.resolve("server.mjs"), "");

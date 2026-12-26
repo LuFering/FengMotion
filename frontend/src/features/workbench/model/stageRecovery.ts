@@ -9,6 +9,8 @@
  *    只有未作答的提问卡或非只读制作提问才切换为待确认状态。
  */
 
+import { isQuestionToolName, recommendedQuestions } from '@/features/chat/model/questionForm'
+
 export interface StageAvailabilityIssue {
   kind: 'offline' | 'load_error'
   title: string
@@ -97,6 +99,7 @@ export function livePreviewFailureOf(args: {
  */
 export function pendingQuestionOf(
   messages: readonly { id: string; role: 'user' | 'ai'; text?: string; streaming?: boolean; failed?: boolean | string; stopped?: boolean; executedTools?: readonly { name: string }[] }[],
+  awaitingInfo = false,
 ): PendingQuestionInfo | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
@@ -104,7 +107,9 @@ export function pendingQuestionOf(
     if (m.streaming || m.failed || m.stopped) return null
     const text = m.text ?? ''
     const match = QUESTION_TAG_RE.exec(text)
-    const hasToolForm = Boolean(m.executedTools?.some((t) => /ask_user_question|question/i.test(t.name)))
+    const hasToolForm = Boolean(m.executedTools?.some((t) => isQuestionToolName(t.name)))
+    const choices = awaitingInfo && !match && !hasToolForm ? recommendedQuestions(text) : null
+    if (choices) return { messageId: m.id, title: choices.form.title }
     if (!match && !hasToolForm) return null
     const titleMatch = match?.[2]?.match(/\btitle\s*=\s*["']([^"']+)["']/i)
     return {

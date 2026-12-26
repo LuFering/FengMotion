@@ -5,6 +5,8 @@
  */
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
@@ -27,6 +29,8 @@ const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
 test('parseTimecodeSeconds：正确解析 MM:SS / MM:SS.d+ / HH:MM:SS / HH:MM:SS.d+', () => {
   assert.equal(tc.parseTimecodeSeconds('00:00'), 0)
   assert.equal(tc.parseTimecodeSeconds('00:03'), 3)
+  assert.equal(tc.parseTimecodeSeconds('9:16'), 556)
+  assert.equal(tc.parseTimecodeSeconds('16:10'), 970)
   assert.equal(tc.parseTimecodeSeconds('0:05.4'), 5.4)
   assert.equal(tc.parseTimecodeSeconds('1:25.5'), 85.5)
   assert.equal(tc.parseTimecodeSeconds('01:12'), 72)
@@ -100,6 +104,93 @@ test('splitTimecodeSegments：严格忽略画幅比、URL/端口、日期、标�
   }
 })
 
+test('splitTimecodeSegments：画幅语境下的 9:16 / 16:10 不误判为时间点', () => {
+  const aspectCases = [
+    '竖屏 9:16',
+    '生成竖屏 9:16 短视频',
+    '画幅设为 9:16，竖屏 9:16 输出',
+    '画面比例：9:16',
+    '9:16 竖屏',
+    '9:16 的视频',
+    '输出 9:16 视频',
+    '比例 9:16 的视频',
+    '画幅 16:10',
+    '横屏 16:10 与竖屏 9:16',
+    '分辨率 1080×1920（9:16）',
+    '9:16（1080×1920）',
+    '支持 9:16、16:9、4:3、1:1 等常见比例',
+    '支持 9:16、16:9、4:3、1:1',
+    '常见比例：9:16 / 16:10',
+    '支持 9:16、16:10 两种竖屏比例',
+    '16:9、4:3、9:16 是常用画幅',
+    'portrait video 9:16 与 aspect ratio of 16:10',
+  ]
+  for (const input of aspectCases) {
+    assert.deepEqual(tc.splitTimecodeSegments(input), [{ kind: 'text', text: input }], `不应把画幅当时间点：${input}`)
+  }
+})
+
+test('splitTimecodeSegments：真实分钟时间、范围与显式时间语义仍按时间码解析', () => {
+  const timeCases = [
+    ['9:16', [{ kind: 'timecode', text: '9:16', startSeconds: 556 }]],
+    ['16:10', [{ kind: 'timecode', text: '16:10', startSeconds: 970 }]],
+    ['在 9:16 处加字幕', [
+      { kind: 'text', text: '在 ' },
+      { kind: 'timecode', text: '9:16', startSeconds: 556 },
+      { kind: 'text', text: ' 处加字幕' },
+    ]],
+    ['竖屏 9:16 处添加字幕', [
+      { kind: 'text', text: '竖屏 ' },
+      { kind: 'timecode', text: '9:16', startSeconds: 556 },
+      { kind: 'text', text: ' 处添加字幕' },
+    ]],
+    ['竖屏 9:16 秒', [
+      { kind: 'text', text: '竖屏 ' },
+      { kind: 'timecode', text: '9:16', startSeconds: 556 },
+      { kind: 'text', text: ' 秒' },
+    ]],
+    ['竖屏 9:16–9:20', [
+      { kind: 'text', text: '竖屏 ' },
+      { kind: 'timecode', text: '9:16–9:20', startSeconds: 556, endSeconds: 560 },
+    ]],
+    ['竖屏 09:16', [
+      { kind: 'text', text: '竖屏 ' },
+      { kind: 'timecode', text: '09:16', startSeconds: 556 },
+    ]],
+    ['竖屏 9:16.5', [
+      { kind: 'text', text: '竖屏 ' },
+      { kind: 'timecode', text: '9:16.5', startSeconds: 556.5 },
+    ]],
+    ['竖屏 00:09:16', [
+      { kind: 'text', text: '竖屏 ' },
+      { kind: 'timecode', text: '00:09:16', startSeconds: 556 },
+    ]],
+    ['第 9:16 竖屏镜头', [
+      { kind: 'text', text: '第 ' },
+      { kind: 'timecode', text: '9:16', startSeconds: 556 },
+      { kind: 'text', text: ' 竖屏镜头' },
+    ]],
+  ]
+  for (const [input, expected] of timeCases) {
+    assert.deepEqual(tc.splitTimecodeSegments(input), expected, `不应误伤真实时间码：${input}`)
+  }
+})
+
+test('splitTimecodeSegments：画幅与时间戳混排时只把真实时间码切成胶囊', () => {
+  const input = '生成竖屏 9:16 视频，在 9:16 处添加字幕，并检查 00:00–00:03。'
+  assert.deepEqual(tc.splitTimecodeSegments(input), [
+    { kind: 'text', text: '生成竖屏 9:16 视频，在 ' },
+    { kind: 'timecode', text: '9:16', startSeconds: 556 },
+    { kind: 'text', text: ' 处添加字幕，并检查 ' },
+    { kind: 'timecode', text: '00:00–00:03', startSeconds: 0, endSeconds: 3 },
+    { kind: 'text', text: '。' },
+  ])
+  assert.deepEqual(
+    tc.firstPreviewRange('竖屏 9:16 视频，在 9:16 处加字幕，00:00–00:02', 10),
+    { start: 0, end: 2 },
+  )
+})
+
 test('splitTimecodeSegments：混合文本拼接后严格还原原文', () => {
   const samples = [
     '',
@@ -132,6 +223,15 @@ test('Batch 2B-3 源码契约：Markdown 胶囊上下文、无读数隐藏上下
   const thread = src('features/workbench/components/rightpanel/RightPanelThread.tsx')
   assert.match(thread, /className="wb-ref-chip is-seekable"/)
   assert.match(thread, /onSeekTime\(targetSeconds\)/)
+})
+
+test('MarkdownText：竖屏 9:16 渲染为正文，9:16 处的真实时间码仍可点击', async () => {
+  const md = await server.ssrLoadModule('/src/features/chat/components/MarkdownText.tsx')
+  const text = '生成竖屏 9:16 的视频，在 9:16 处添加字幕'
+  const html = renderToString(createElement(md.MarkdownText, { text, onSeekTime: () => {} }))
+  assert.equal((html.match(/class="md-timecode num"/g) ?? []).length, 1)
+  assert.match(html, /生成竖屏 9:16 的视频，在 /)
+  assert.match(html, /aria-label="跳转到时间点 9:16"/)
 })
 
 test('片段预览只取正文里首个在当前成片内的有效时间段', () => {

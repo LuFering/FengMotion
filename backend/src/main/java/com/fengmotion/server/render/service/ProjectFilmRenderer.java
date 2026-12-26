@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -81,7 +82,7 @@ public class ProjectFilmRenderer {
 
     /**
      * 渲染总时长下限（秒），默认 15 分钟。脚本报出帧数后，实际上限取
-     * {@code max(本值, 300 + 帧数 × frame-budget-seconds)}，长片不再被固定值误杀。
+     * {@code max(本值, 300 + 帧数 × frame-budget-seconds)}。到期时仍在推进可按实测速度延长一次。
      */
     @Value("${fengmotion.remotion.project-timeout-seconds:900}")
     private long timeoutSeconds;
@@ -104,6 +105,8 @@ public class ProjectFilmRenderer {
 
     private static final java.util.regex.Pattern RENDER_FRAMES =
             java.util.regex.Pattern.compile("stage render (\\d+) frames");
+    private static final java.util.regex.Pattern RENDER_PROGRESS = java.util.regex.Pattern.compile(
+            "(?m)^progress (\\d{1,3})% frames \\d+/\\d+ encoded \\d+$");
 
     /**
      * 渲染一个项目工程。
@@ -116,6 +119,11 @@ public class ProjectFilmRenderer {
      */
     public Result render(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output) {
         return render(projectRoot, config, output, Quality.FINAL);
+    }
+
+    /** 只转发渲染器报告的百分比，日志与工程路径留在本机。 */
+    public Result renderWithProgress(Path root, ProjectFilmConfig.FilmConfig config, Path output, IntConsumer onProgress) {
+        return run(root, config, output, null, Quality.FINAL, false, null, null, onProgress);
     }
 
     /**
@@ -154,7 +162,7 @@ public class ProjectFilmRenderer {
         if (frames == null || frames.isEmpty() || frames.size() > 24 || frames.stream().anyMatch(f -> f == null || f < 0)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "frame_out_of_range", "需要 1–24 个非负帧号");
         }
-        return run(root, config, null, null, null, false, frames, outDir);
+        return run(root, config, null, null, null, false, frames, outDir, null);
     }
 
     /** quality 为 null 时不传 --quality（取帧、只读轨道不出视频）。 */
@@ -165,11 +173,11 @@ public class ProjectFilmRenderer {
 
     private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
                        Quality quality, boolean metaOnly) {
-        return run(projectRoot, config, output, frame, quality, metaOnly, null, null);
+        return run(projectRoot, config, output, frame, quality, metaOnly, null, null, null);
     }
 
     private Result run(Path projectRoot, ProjectFilmConfig.FilmConfig config, Path output, Integer frame,
-                       Quality quality, boolean metaOnly, List<Integer> stills, Path stillsDir) {
+                       Quality quality, boolean metaOnly, List<Integer> stills, Path stillsDir, IntConsumer onProgress) {
         Path script = resolveScript();
 
         List<String> command = new ArrayList<>();
@@ -227,7 +235,7 @@ public class ProjectFilmRenderer {
             process = builder.start();
             String timedOut;
             try {
-                timedOut = awaitRender(process, stderrFile);
+                timedOut = awaitRender(process, stderrFile, onProgress);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 killTree(process);
@@ -261,10 +269,13 @@ public class ProjectFilmRenderer {
      *
      * @return null 表示正常结束；否则为给用户看的超时原因
      */
-    private String awaitRender(Process process, Path stderrFile) throws InterruptedException {
+    private String awaitRender(Process process, Path stderrFile, IntConsumer onProgress) throws InterruptedException {
         long start = System.nanoTime();
         long limitSeconds = timeoutSeconds;
         boolean scaled = frameBudgetSeconds <= 0;
+        boolean extended = false;
+        int percent = -1;
+        long lastAdvance = start;
         long lastSize = -1;
         long lastChange = start;
         for (;;) {
@@ -274,12 +285,19 @@ public class ProjectFilmRenderer {
             if (size != lastSize) {
                 lastSize = size;
                 lastChange = now;
-            }
-            if (!scaled) {
-                Integer frames = renderFrames(stderrFile);
-                if (frames != null) {
-                    limitSeconds = Math.max(timeoutSeconds, 300 + (long) Math.ceil(frames * frameBudgetSeconds));
-                    scaled = true;
+                String tail = progressTail(stderrFile);
+                if (!scaled) {
+                    Integer frames = renderFrames(tail);
+                    if (frames != null) {
+                        limitSeconds = Math.max(timeoutSeconds, 300 + (long) Math.ceil(frames * frameBudgetSeconds));
+                        scaled = true;
+                    }
+                }
+                int next = renderPercent(tail);
+                if (next > percent) {
+                    lastAdvance = now;
+                    percent = next;
+                    if (onProgress != null) onProgress.accept(next);
                 }
             }
             if (stallSeconds > 0 && now - lastChange > TimeUnit.SECONDS.toNanos(stallSeconds)) {
@@ -287,6 +305,15 @@ public class ProjectFilmRenderer {
                         + "fengmotion.remotion.project-stall-seconds 后重试。";
             }
             if (now - start > TimeUnit.SECONDS.toNanos(limitSeconds)) {
+                if (scaled && frameBudgetSeconds > 0 && !extended) {
+                    long revised = progressDeadline(limitSeconds, percent, TimeUnit.NANOSECONDS.toSeconds(now - lastAdvance));
+                    if (revised > limitSeconds) {
+                        log.info("出片进度 {}%，总时限由 {} 秒延至 {} 秒", percent, limitSeconds, revised);
+                        limitSeconds = revised;
+                        extended = true;
+                        continue;
+                    }
+                }
                 return "渲染超时（超过 " + limitSeconds + " 秒）。可以调大 "
                         + "fengmotion.remotion.project-timeout-seconds 后重试。";
             }
@@ -301,13 +328,35 @@ public class ProjectFilmRenderer {
         }
     }
 
-    /** 读脚本报出的总帧数；阶段行之后才有进度行，所以只看尾部即可。 */
-    private static Integer renderFrames(Path stderrFile) {
+    /** 仅给最近仍在推进的渲染一次余量，按当前速度估计并留 25%，最多为原时限的两倍。 */
+    static long progressDeadline(long limit, int percent, long secondsSinceAdvance) {
+        if (percent <= 0 || percent >= 100 || secondsSinceAdvance > 60) return limit;
+        return (long) Math.ceil(limit * Math.min(2.0, 125.0 / percent));
+    }
+
+    static int renderPercent(String tail) {
+        int percent = -1;
+        var matcher = RENDER_PROGRESS.matcher(tail);
+        while (matcher.find()) {
+            int value = Integer.parseInt(matcher.group(1));
+            if (value <= 100) percent = Math.max(percent, value);
+        }
+        return percent;
+    }
+
+    private static String progressTail(Path file) {
         try {
-            java.util.regex.Matcher matcher = RENDER_FRAMES.matcher(
-                    com.fengmotion.server.common.ProcessOutput.tail(stderrFile, 16384));
+            return com.fengmotion.server.common.ProcessOutput.tail(file, 16384);
+        } catch (IOException unreadable) {
+            return "";
+        }
+    }
+
+    private static Integer renderFrames(String tail) {
+        try {
+            var matcher = RENDER_FRAMES.matcher(tail);
             return matcher.find() ? Integer.valueOf(matcher.group(1)) : null;
-        } catch (IOException | NumberFormatException unreadable) {
+        } catch (NumberFormatException unreadable) {
             return null;
         }
     }

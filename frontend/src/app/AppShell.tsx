@@ -254,6 +254,50 @@ export function AppShell({
     return () => mo.disconnect()
   }, [])
 
+  // 窄窗可以从控制台用 Ctrl+B 再打开导航。底层面板保持原状，不接收焦点或 Escape。
+  useEffect(() => {
+    if (view !== 'production' || navCollapsed) return
+    const island = document.querySelector<HTMLElement>('.hm-sheet-viewport')
+    const nav = document.getElementById('hm-sidebar')
+    if (!island || !nav) return
+    const narrow = window.matchMedia('(max-width: 1023px)')
+    const previous = document.activeElement
+    const sync = () => {
+      island.inert = narrow.matches && !document.body.classList.contains('wb-fullscreen-active')
+      if (island.inert) nav.querySelector<HTMLElement>('.hm-rail-toggle')?.focus({ preventScroll: true })
+    }
+    sync()
+    narrow.addEventListener('change', sync)
+    const observer = new MutationObserver(() => {
+      if (island.inert !== (narrow.matches && !document.body.classList.contains('wb-fullscreen-active'))) sync()
+    })
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] })
+    return () => {
+      observer.disconnect()
+      narrow.removeEventListener('change', sync)
+      const restore = island.inert && document.body.classList.contains('hm-nav-hidden')
+      island.inert = false
+      if (restore) {
+        const target = previous instanceof HTMLElement && previous.isConnected && island.contains(previous)
+          ? previous : nav.querySelector<HTMLElement>('.hm-rail-brand-expand')
+        target?.focus({ preventScroll: true })
+      }
+    }
+  }, [view, navCollapsed])
+
+  useEffect(() => {
+    if (view !== 'production' || navCollapsed || searchOpen || settingsOpen || drawerOpen || libOpen) return
+    const closeNav = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (!window.matchMedia('(max-width: 1023px)').matches || document.body.classList.contains('wb-fullscreen-active')) return
+      if (document.querySelector(':is([role="dialog"], [role="menu"]):not([inert] *):not([inert])')) return
+      event.preventDefault()
+      onToggleNav()
+    }
+    window.addEventListener('keydown', closeNav)
+    return () => window.removeEventListener('keydown', closeNav)
+  }, [view, navCollapsed, searchOpen, settingsOpen, drawerOpen, libOpen, onToggleNav])
+
   const openPendingDrawer = useCallback(() => setDrawerOpen(true), [])
 
   return (
@@ -271,6 +315,9 @@ export function AppShell({
         />
 
         <div className="fm-shell-body">
+          {view === 'production' && !navCollapsed && (
+            <div className="hm-workbench-nav-backdrop" aria-hidden="true" onPointerDown={onToggleNav} />
+          )}
           <aside className="hm-sidebar" data-workbench={view === 'production' || undefined} id="hm-sidebar" aria-label="主导航">
             <div className="hm-sidebar-brand-row">
               <Button

@@ -20,12 +20,14 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 class LivePreviewProcess {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
+    private static final boolean LINUX = "Linux".equalsIgnoreCase(System.getProperty("os.name"));
     private final Process process;
     private final Path stdout;
     private final Path stderr;
     private final ObjectMapper json;
     private final java.util.List<PreviewLogSink> logSinks;
     private final AtomicBoolean stopped = new AtomicBoolean();
+    private volatile boolean ready;
     private final AtomicBoolean logsClosed = new AtomicBoolean();
     private final Runnable afterLogsClosed;
     private java.util.List<ProcessHandle> stoppingChildren = java.util.List.of();
@@ -71,6 +73,7 @@ class LivePreviewProcess {
                         throw unavailable("预览进程未返回有效的本机地址");
                     }
                     if (!healthy(url)) throw unavailable("预览进程已就绪，但页面无法访问");
+                    ready = true;
                     return url;
                 }
                 if (bytes.length > 16_384) throw unavailable("预览进程就绪信号过长");
@@ -103,33 +106,59 @@ class LivePreviewProcess {
     }
 
     synchronized void stop() {
-        if (stopped.compareAndSet(false, true)) stoppingChildren=process.descendants().toList();
-        var children = stoppingChildren;
-        children.forEach(ProcessHandle::destroy);
-        process.destroy();
+        if (stopped.compareAndSet(false, true)) stoppingChildren = process.descendants().toList();
+        boolean interrupted = false;
         try {
-            process.waitFor(500, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        } finally {
-            children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-            if (process.isAlive()) process.destroyForcibly();
-            boolean interrupted=Thread.interrupted();
-            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
-            while(System.nanoTime()<deadline && (process.isAlive() || children.stream().anyMatch(ProcessHandle::isAlive))) {
-                try { Thread.sleep(10); }
-                catch(InterruptedException failure) { interrupted=true; }
+            // 就绪前可能还没安装退出处理器。先通知子进程，留出让父进程回收它们的时间。
+            if (!ready && process.isAlive() && !stoppingChildren.isEmpty()) {
+                stoppingChildren.stream().filter(LivePreviewProcess::stillRunning).forEach(ProcessHandle::destroy);
+                long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(250);
+                while (process.isAlive() && stoppingChildren.stream().anyMatch(ProcessHandle::isAlive)
+                        && System.nanoTime() < until) {
+                    try { Thread.sleep(10); }
+                    catch (InterruptedException failure) { interrupted = true; break; }
+                }
             }
-            if(interrupted) Thread.currentThread().interrupt();
+            // 正常关闭时让 Node 自己释放监听、构建上下文和 esbuild。
+            process.destroy();
             try {
-                if(process.isAlive() || children.stream().anyMatch(ProcessHandle::isAlive)) {
+                process.waitFor(500, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException failure) {
+                interrupted = true;
+            }
+            stoppingChildren.stream().filter(LivePreviewProcess::stillRunning).forEach(ProcessHandle::destroyForcibly);
+            if (process.isAlive()) process.destroyForcibly();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (process.isAlive() || stoppingChildren.stream().anyMatch(LivePreviewProcess::stillRunning)) {
+                if (System.nanoTime() >= deadline) {
                     throw unavailable("预览进程尚未完全退出，项目继续保持占用，请检查进程后重试");
                 }
-            } finally {
-                logSinks.forEach(PreviewLogSink::close);
-                if (logsClosed.compareAndSet(false, true)) afterLogsClosed.run();
+                try { Thread.sleep(10); }
+                catch (InterruptedException failure) { interrupted = true; }
             }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+            logSinks.forEach(PreviewLogSink::close);
+            if (logsClosed.compareAndSet(false, true)) afterLogsClosed.run();
         }
+    }
+
+    private static boolean stillRunning(ProcessHandle child) {
+        if (!child.isAlive()) return false;
+        if (!LINUX) return true;
+        // 容器的 PID 1 可能不回收孙进程。JDK 对僵尸仍报告 isAlive，但它已不持有任何文件或端口。
+        try {
+            String stat = Files.readString(Path.of("/proc", Long.toString(child.pid()), "stat"), StandardCharsets.ISO_8859_1);
+            return !exitedChild(stat);
+        } catch (IOException | SecurityException unavailable) {
+            return child.isAlive();
+        }
+    }
+
+    static boolean exitedChild(String stat) {
+        // /proc/PID/stat 的进程名可以含空格和右括号，状态字段在最后一个右括号之后。
+        int end = stat.lastIndexOf(')');
+        return end > 0 && (stat.startsWith(" Z ", end + 1) || stat.startsWith(" X ", end + 1));
     }
 
     void logExit(String projectId) {

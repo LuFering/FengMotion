@@ -73,6 +73,7 @@ export function useConsoleRecords(
   messages?: readonly ChatMessage[],
   activeSessionId?: string | null,
   onNotice?: (message: string) => void,
+  renderBusy = false,
 ) {
   const subscribe = useCallback((cb: () => void) => watchCreation(projectId, null, cb), [projectId])
   const snap = useSyncExternalStore(subscribe, () => creationSnapshot(projectId))
@@ -125,10 +126,10 @@ export function useConsoleRecords(
       }
     })()
     return () => { alive = false }
-  }, [projectId, jobsKey, attempt])
+  }, [projectId, jobsKey, attempt, renderBusy])
   const mine = side?.key === projectId ? side : null
-  /* 出片任务不在创作快照里：列表里还有未结束的出片时每 3 秒重读一次，结束后自然停下 */
-  const renderPending = Boolean(mine?.renders.some((r) => !['rendered', 'failed', 'interrupted', 'cancelled'].includes(r.state)))
+  // 用户可能先打开记录再点出片。任务刚提交时，第一次读列表还不一定能看到它。
+  const renderPending = renderBusy || Boolean(mine?.renders.some((r) => !['rendered', 'failed', 'interrupted', 'cancelled'].includes(r.state)))
   useEffect(() => {
     if (!renderPending) return
     const t = window.setTimeout(() => setAttempt((n) => n + 1), 3000)

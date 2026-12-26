@@ -8,7 +8,7 @@
  *
  * 严格规避：
  * - URL 与端口（`http://localhost:8090`、`https://...`、`127.0.0.1:8090`）
- * - 画幅比（`16:9`、`4:3`、`21:9`）
+ * - 画幅比（`16:9`、`4:3`、`21:9`、`1:1`；`9:16`、`16:10` 仅在画幅语境中忽略，独立出现仍按 MM:SS）
  * - 日期与非法时间（`2026-12-20`、`2026-12-20 14:30`、`00:75`、`99:99`、`01:65:00`）
  * - 嵌在字母/数字标识符内部（`foo01:23bar`、`v1.00:03`）
  */
@@ -64,10 +64,28 @@ const URL_SPAN_RE = /(?:https?|wss?|ftp|file):\/\/[^\s<>()[\]'"`，。；、！�
 const PRECEDING_DATE_RE = /(?:^|[^\d])\d{4}[-/]\d{1,2}[-/]\d{1,2}[T\s]+$/
 
 /**
+ * 画幅比例消歧：`9:16`、`16:10` 既符合 MM:SS 时间码，也常用来表示画幅比例。
+ * 只有紧邻画幅提示词、尺寸标注或比例清单时按画幅忽略；`在 9:16 处`、`9:16 秒`、
+ * `9:16–9:20`、`09:16` 等仍按时间码处理。
+ */
+const ASPECT_BEFORE = /(?:竖屏|横屏|竖版|横版|画幅比?|宽高比|长宽比|比例|尺寸|纵横比|\b(?:portrait|landscape|vertical|horizontal|aspect(?:[ _-]*ratio)?|ratio)\b)\s*(?:视频|短片|设为|设置为|改为|调整为|选择|为|是|推荐|video|of|to)?[\s：:=（(]*$|\d{3,4}\s*[×x*]\s*\d{3,4}\s*[（(]?\s*$/i
+const ASPECT_AFTER = /^[\s）)(（]*(?:的\s*)?(?:竖屏|横屏|竖版|横版|画幅|宽高比|比例|视频|短片|portrait\b|landscape\b|aspect\b|\d{3,4}\s*[×x*]\s*\d{3,4})/i
+const RATIO_NEIGHBOR = /(?:^|[^\d])(?:16:9|4:3|3:2|21:9|1:1|9:16|16:10)\s*[、,，/／|｜和与及或]\s*$/
+const NEXT_RATIO = /^\s*[、,，/／|｜和与及或]\s*(?:16:9|4:3|3:2|21:9|1:1|9:16|16:10)(?![\d.:])/
+
+function isAspectRatioMention(raw: string, before: string, after: string): boolean {
+  if (!/^(?:9:16|16:10|10:16|9:19|9:21)$/.test(raw)) return false
+  const left = before.slice(-48)
+  const right = after.slice(0, 48)
+  if (/(?:第|从|到|至|时间点|时间戳|停在|卡在)\s*$/.test(left) || /^\s*(?:秒|分钟|处|时刻|附近|前后|开始|结束|帧)/.test(right)) return false
+  return ASPECT_BEFORE.test(left) || ASPECT_AFTER.test(right) || RATIO_NEIGHBOR.test(left) || NEXT_RATIO.test(right)
+}
+
+/**
  * 行内时间码及可选范围正则：
  * - 前边界不能紧贴 ASCII 字母/数字/下划线/冒号/点/斜杠（允许中文、空格、括号、标点）
  * - 后边界不能紧贴 ASCII 字母/数字/下划线/冒号，也不能紧贴 `.数字`（保留英文句尾句号如 `at 00:03.`）
- * - 秒位强制 2 位数字（天然排除 `16:9`、`4:3`、`21:9` 等画幅比）
+ * - 秒位强制 2 位数字（天然排除 `16:9`、`4:3`、`21:9`、`1:1`，`9:16`/`16:10` 由画幅语境消歧）
  */
 const TC_ATOM = String.raw`\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,6})?`
 const INLINE_TIMECODE_RE = new RegExp(
@@ -113,9 +131,12 @@ export function splitTimecodeSegments(text: string): TimecodeSegment[] {
     const endRaw = match[3]
     const matchStart = match.index
     const matchEnd = matchStart + full.length
+    const before = text.slice(0, matchStart)
+    const after = text.slice(matchEnd)
 
     if (overlapsAny(matchStart, matchEnd, urlSpans)) continue
-    if (PRECEDING_DATE_RE.test(text.slice(0, matchStart))) continue
+    if (PRECEDING_DATE_RE.test(before)) continue
+    if (endRaw === undefined && isAspectRatioMention(startRaw, before, after)) continue
 
     const startSeconds = parseTimecodeSeconds(startRaw)
     if (startSeconds === null) continue

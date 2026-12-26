@@ -233,6 +233,16 @@ export function markDraftSent(projectId?: string | null, sessionId?: string | nu
   justSent.set(k, { text: normalizeForCompare(text), round: versionsOf(k).text })
 }
 
+/** 从历史消息重试。只取走失败时回填的同一段原话，保留其他草稿、附件及目标。 */
+export function takeRetryDraftText(projectId: string, sessionId: string, prompt: string): (() => void) | null {
+  const { text } = getSessionDraft(projectId, sessionId)
+  if (!text.trim() || normalizeForCompare(text) !== normalizeForCompare(prompt)) return null
+  setSessionDraft(projectId, sessionId, { text: '' })
+  markDraftSent(projectId, sessionId, text)
+  const version = currentFieldVersions(projectId, sessionId).text
+  return () => { restoreDraftTextIfUnedited(projectId, sessionId, text, version) }
+}
+
 /**
  * 判断草稿文本自给定基线（写入时刻的文本与版本号）之后是否已被用户编辑。
  * 用于首页慢上传自动发送防覆盖（#09）：用户一旦改过输入，自动发送必须让位。

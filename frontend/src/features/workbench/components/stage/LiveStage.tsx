@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type * as React from 'react'
 import type { AnnotationActions } from '../../model/annotation'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
@@ -12,14 +12,28 @@ import '@/features/workbench/styles/workbench/live-stage.css'
  * <p>播放控制由时间线上的播放条统一负责，不再在画面里重复一套播放条与撤销键；
  * 源码改了预览窗口会自己刷新并停回原来那一帧、选回原来的元素。</p>
  */
-export function LiveStage({ live, annotation, busy, fallbackRatio }: {
+export function LiveStage({ live, annotation, busy, fallbackRatio, loopSpan }: {
   live: LivePreview
+  loopSpan: { start: number; end: number } | null
   /** 工程 meta 到达前的画幅（宽 / 高，取当前这一版成片；N-FE-B）：没有才按 16:9 */
   fallbackRatio?: number | null
   annotation: AnnotationActions | null
   busy: boolean
 }) {
-  const { bindFrame } = live
+  const { bindFrame, disconnect, setLoop, meta } = live
+  const from = loopSpan?.start
+  const to = loopSpan?.end
+  useEffect(() => {
+    if (!meta) return
+    setLoop(from !== undefined && to !== undefined ? { start: from, end: to } : null)
+  }, [from, to, setLoop, meta])
+  const waiting = (!live.meta || live.reloading) && !live.buildError && !live.runtimeError
+  // URL 就绪只代表进程可访问。仅在实际挂载画面时等待首帧，超时后提供重试和成片回看。
+  useEffect(() => {
+    if (!live.url || !waiting) return
+    const timer = window.setTimeout(() => disconnect('等待实时画面超时，请重启预览。'), 30_000)
+    return () => window.clearTimeout(timer)
+  }, [live.url, waiting, live.reloading, disconnect])
   const ratio = live.meta ? live.meta.width / live.meta.height : fallbackRatio || 16 / 9
   /* 抽屉跟着「点中的那个元素」：写回源码后画面刷新、元素被选回来，抽屉还开着 */
   const [drawerState, setDrawerState] = useState<{ key: string; id: DrawerId | null } | null>(null)
@@ -38,13 +52,12 @@ export function LiveStage({ live, annotation, busy, fallbackRatio }: {
                   sandbox="allow-scripts allow-same-origin" allow="autoplay; fullscreen" />
         )}
 
-        {(!live.meta || live.reloading) && !live.missing && (
+        {waiting && (
           <div className="fw-live-veil" data-soft={live.reloading || undefined} role="status">
             <UiIcon icon={SemIcons.loading} size="sm" className="fw-live-spin" />
             {live.reloading ? '源码已更新' : '正在运行工程源码…'}
           </div>
         )}
-        {live.missing && <div className="fw-live-veil" role="alert">找不到要预览的画面；工程里只有 {live.missing.join('、') || '（无）'}</div>}
 
         {annotation && !(live.selection?.kind === 'element' && live.selection.fromTimeline) && <LiveEditBar live={live} drawer={drawer} setDrawer={setDrawer} annotation={annotation} busy={busy} />}
       </div>

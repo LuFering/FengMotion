@@ -518,6 +518,8 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const connKey = enabled && projectId ? projectId : null
   const [attempt, setAttempt] = useState(0)
   const [conn, setConn] = useState<LivePreviewConn | null>(null)
+  // 离开实时模式会释放进程。即使下次还是同一项目，旧端口也不能充当新连接的首次心跳。
+  if (conn && conn.key !== connKey) setConn(null)
   /** 截帧请求：requestId → 回话（预览窗口回 capture-result；旧外壳不认识这条命令，等到超时） */
   const captures = useRef(new Map<string, (r: LiveCaptureResult) => void>())
   /** 后台工作稿取帧的在途 AbortController 集合：断开/重连/卸载时统一取消并结算 */
@@ -526,9 +528,12 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     if (!connKey) return
     let alive = true
     let consecutiveFailures = 0
+    let starting = false
     const pendingCaptures = captures.current
     const activeAborts = inFlightCaptures.current
     const start = () => {
+      if (starting) return
+      starting = true
       if (!devUrl) livePreviewLeases.markStarted(connKey)
       const waitStop = devUrl ? Promise.resolve() : livePreviewLeases.awaitStop(connKey)
       return waitStop.then(() => {
@@ -558,7 +563,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         setConn((prev) => nextConnAfterHeartbeatFailure({
           prev, connKey, consecutiveFailures, isNotFound, message, devUrl,
         }))
-      })
+      }).finally(() => { starting = false })
     }
     void start()
     // 窗口隐藏/最小化时停止 2 分钟保活心跳，让后端 10 分钟空闲回收生效；切回前台立即恢复连接
@@ -600,6 +605,9 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const current = conn && conn.key === connKey ? conn : null
   const status: 'off' | 'starting' | 'ready' | 'unavailable' = !connKey ? 'off' : !current ? 'starting' : current.url ? 'ready' : 'unavailable'
   const url = current?.url ?? null
+  const disconnect = useCallback((message: string) => {
+    setConn(prev => prev?.key === connKey && prev.url === url && url ? { ...prev, url: null, message } : prev)
+  }, [connKey, url])
 
   /* ── 预览窗口里的状态：换了地址就从头来 ── */
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
@@ -621,7 +629,6 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [buildError, setBuildError] = useState<string | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   const [selection, setSelection] = useState<LiveSelection | null>(null)
-  const [missing, setMissing] = useState<string[] | null>(null)
   const [edits, setEdits] = useState(0)
   const [commit, setCommit] = useState<CommitState>({ pending: false, error: null })
   const settleCommit = useCallback((opts?: { error?: { code?: string; message: string } | null }) => {
@@ -640,7 +647,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   if (stateFor !== url) {
     setStateFor(url)
     setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
-    setRuntimeError(null); setSelection(null); setMissing(null); setEdits(0); setCommit({ pending: false, error: null })
+    setRuntimeError(null); setSelection(null); setEdits(0); setCommit({ pending: false, error: null })
   }
   /* 地址换了（换项目 / 重连后端口变了）：上一条连接里等回话的写回与截帧全部作废。
      ref 只在 effect 里写，不在渲染期碰它。 */
@@ -672,9 +679,10 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       const ev = e.data
       switch (ev.type) {
         case 'ready':
+          setPlaying(false)
           /* 原址刷新重连后旧页面不会再发 commit-result：收口挂起的写入锁，避免后续编辑/撤销永久卡死 */
           if (commitInFlight.current) settleCommit()
-          setMeta(ev.composition); setFrame(ev.frame); setRefresh((s) => ({ ...s, reloading: false })); setRuntimeError(null); setMissing(null)
+          setMeta(ev.composition); setFrame(ev.frame); setRefresh((s) => ({ ...s, reloading: false })); setRuntimeError(null)
           /* 刷新后预览窗口会自己选回原元素；选不回来（元素不在这一帧了）就收起工具条 */
           if (staleTimer !== null) window.clearTimeout(staleTimer)
           staleTimer = window.setTimeout(() => { staleTimer = null; setSelection((prev) => (prev?.stale ? null : prev)) }, 1500)
@@ -716,12 +724,29 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         case 'edits': setEdits(ev.edits); break
         case 'deselect': case 'escape': setSelection(null); break
         /* 刷新期间工具条留着（置灰），等选回来；改一下字号不该让工具条闪没再出现 */
-        case 'reloading': void refreshWorktree().catch(() => undefined); setRefresh({ reloading: true, layersPending: true }); setSelection((prev) => (prev ? { ...prev, stale: true } : prev)); break
+        case 'disconnected': disconnect('与实时预览的连接已断开，请重启预览。'); break
+        case 'reloading':
+          void refreshWorktree().catch(() => undefined)
+          setPlaying(false); setBuildError(null); setRuntimeError(null)
+          setRefresh({ reloading: true, layersPending: true })
+          setSelection((prev) => (prev ? { ...prev, stale: true } : prev))
+          break
         /* 编译失败 / 没有合成 / 运行时抛错后预览窗口不会再发 ready：这里必须一并收起「源码已更新」遮罩、
            解锁时间线，否则遮罩一直卡着。hello 正常握手会发 { type: 'build-error', message: null }，不得误清。 */
         case 'build-error': setBuildError(ev.message); if (ev.message) setRefresh(clearRefreshOnTerminalError); if (ev.message) settleCommit(); break
-        case 'runtime-error': settleCommit(); setRuntimeError(ev.message); setRefresh(clearRefreshOnTerminalError); break
-        case 'no-composition': settleCommit(); setMissing(ev.available); setRefresh(clearRefreshOnTerminalError); break
+        case 'runtime-error':
+        case 'no-composition': {
+          // 热更新后旧播放器已失效。错误放在工作台外层，回看成片时也能看到修复入口。
+          settleCommit()
+          setRefresh(clearRefreshOnTerminalError)
+          setPlaying(false); setMeta(null); setFrame(0); setSelection(null); setSequences([])
+          setLayerState({ items: [], changed: new Set(), seeded: false })
+          const available = ev.type === 'no-composition' && Array.isArray(ev.available) ? ev.available.join('、') : ''
+          setRuntimeError(ev.type === 'runtime-error'
+            ? ev.message || '实时画面运行失败，请检查工作稿。'
+            : '找不到要预览的画面。' + (available ? '工程中可用的画面有' + available + '。' : '请检查工程的画面设置。'))
+          break
+        }
         case 'capture-result': {
           const done = captures.current.get(ev.requestId)
           if (!done) break
@@ -744,7 +769,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       settlePendingCaptures(pendingCaptures)
       abortInFlightCaptures(activeAborts)
     }
-  }, [url, origin, toPage, boxToPage, refreshWorktree, settleCommit])
+  }, [url, origin, toPage, boxToPage, refreshWorktree, settleCommit, disconnect])
 
   const send = useCallback((cmd: LiveCommand extends infer C ? (C extends { fm: 'live' } ? Omit<C, 'fm'> : never) : never) => {
     if (!origin) return
@@ -761,6 +786,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   }, [])
 
   const fps = meta?.fps ?? 30
+  const setLoop = useCallback((span: { start: number; end: number } | null) => send({ type: 'loop', span }), [send])
   const tracks = useMemo(() => liveTracks(sequences, fps, layers, meta?.durationInFrames), [sequences, fps, layers, meta?.durationInFrames])
 
   return {
@@ -773,9 +799,9 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
       setAttempt((value) => value + 1)
     },
     projectId, status, url, message: current?.message ?? '', active: status === 'ready',
-    bindFrame, meta, frame,
+    bindFrame, meta, frame, disconnect, setLoop,
     /** 实时画面（iframe）在页面上的位置：工具条不出这个框 */
-    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing, tracks, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection, missing,
+    frameRect: () => iframeRef.current?.getBoundingClientRect() ?? null, playing, tracks, sequences, layers, layersPending: refresh.layersPending, buildError, runtimeError, reloading: refresh.reloading, selection,
     fps, time: frame / fps, duration: meta ? meta.durationInFrames / fps : 0,
     play: () => send({ type: 'play' }),
     pause: () => send({ type: 'pause' }),

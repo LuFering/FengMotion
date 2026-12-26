@@ -33,6 +33,8 @@ page.setDefaultTimeout(15000)
 
 let renderReads = 0
 let renderWrites = 0
+let previewUrl = null
+let filmOffline = true
 let currentVersion = 2
 let dirtyWorktree = true
 let restoreCalls = []
@@ -76,7 +78,7 @@ try {
     if (path.endsWith('/render-jobs') && req.method() === 'POST') renderWrites++
     if (path.endsWith('/render-jobs/resuming')) {
       renderReads++
-      return send({ projectId: 'r4', requestId: 'resuming', state: 'running', createdAt: now })
+      return send({ projectId: 'r4', requestId: 'resuming', state: 'running', progressPercent: 63, createdAt: now })
     }
     if (path === '/api/projects') return send({ items: [project] })
     if (path === '/api/projects/r4') return send(project)
@@ -102,6 +104,9 @@ try {
           contentType: 'text/markdown; charset=utf-8',
           body: '## 2026-12-24T10:05:00Z\n<!-- fengmotion-request:req-1 -->\n用户原话：把主标题配色改成暖琥珀色调，转场更利落。\n',
         })
+      }
+      if (filmOffline && p.includes('v2.mp4') && req.resourceType() === 'media') {
+        return route.fulfill({ contentType: 'video/mp4', body: Buffer.from('truncated') })
       }
       const body = p.includes('v1.mp4') ? videoV1 : videoV2
       return route.fulfill({ status: 200, contentType: 'video/mp4', body })
@@ -138,6 +143,7 @@ try {
       })
     }
     if (path.includes('/live-preview')) {
+      if (previewUrl) return send({ projectId: 'r4', status: 'ready', url: previewUrl })
       return route.fulfill({ status: 500, json: { error: { code: 'internal_error', message: '本地预览端口占用（模拟回看成片）' } } })
     }
     if (path.endsWith('/timeline')) {
@@ -181,14 +187,60 @@ try {
 
   // 1. 有成片 v2 且工作稿有未出片改动 + 实时预览失败 → 顶栏单行不堆叠、不再弹右下角全局通知；改为画面内下沿状态条（圆点+文字+「重启预览」）
   const liveBar = page.locator('.fw-live-fallback')
-  await liveBar.getByText('实时预览启动失败').waitFor()
+  await liveBar.getByText('实时预览启动失败').waitFor({ timeout: 45000 })
   await liveBar.getByText(/当前回看 成片 v2（未包含最新工作稿改动）/).waitFor()
   await liveBar.getByRole('button', { name: '重启预览', exact: true }).waitFor()
+  // 同版视频报错后换了元素，重试时播放状态、音量与整片循环都应跟随新视频。
+  const retryMedia = page.getByRole('button', { name: '重新加载预览', exact: true })
+  await retryMedia.waitFor()
+  filmOffline = false
+  await retryMedia.click()
   await page.locator('.wb-tl[data-preview="film"][aria-disabled="false"]').waitFor()
+  const control = name => page.getByRole('button', { name, exact: true })
+  await control('播放').click()
+  await control('暂停').click()
+  await control('播放').waitFor()
+  await control('静音').click()
+  await control('取消静音').click()
+  await control('静音').waitFor()
+  const film = page.locator('.fw-stage-media').first()
+  const repeat = control('循环整片')
+  const beforeLoop = await repeat.getAttribute('aria-pressed')
+  assert.equal(await film.evaluate(el => String(el.loop)), beforeLoop)
+  await repeat.click()
+  assert.notEqual(await film.evaluate(el => String(el.loop)), beforeLoop)
+  await repeat.click()
   await page.getByRole('separator', { name: '调整时间线高度' }).waitFor()
   assert.equal(await page.locator('.fm-toast[data-placement="bottom-right"]').count(), 0, '实时预览失败改由画面内状态条呈现，不再走右下角全局通知')
   assert.equal(await page.locator('.fw-mon-visual .fw-live-issue').count(), 0, '实时预览失败回看成片时不应在画面区插内联报错条')
   assert.equal(await page.locator('.wb-topbar-facts').count(), 0, '顶栏不应再堆叠第二行状态文本')
+
+  // 预览进程可用但找不到合成时，回看成片不能遮掉故障与修复入口。同址重载也必须停用旧播放器。
+  previewUrl = 'http://127.0.0.1:44419/'
+  await page.route(previewUrl, route => route.fulfill({ contentType: 'text/html', body: '<main>preview</main>' }))
+  await control('重启预览').click()
+  const preview = page.frameLocator('iframe.fw-live-frame').locator('main')
+  const emit = event => preview.evaluate((_, data) => parent.postMessage({ fm: 'live', ...data }, '*'), event)
+  const missing = { type: 'no-composition', available: ['Intro', 'Outro'] }
+  const issue = page.locator('.fw-mon-visual .fw-live-issue')
+  const standby = page.locator('.fw-stage-live[data-standby]')
+  await emit(missing)
+  await issue.getByText(/找不到要预览的画面.*Intro、Outro/).waitFor()
+  await issue.getByRole('button', { name: '交给 AI 修复' }).waitFor()
+  await standby.waitFor({ state: 'attached' })
+  await emit({ type: 'reloading' })
+  await emit({ type: 'ready', composition: { id: 'Main', width: 1280, height: 720, fps: 30, durationInFrames: 180 }, frame: 0 })
+  await page.locator('.fw-stage-live:not([data-standby])').waitFor()
+  await issue.waitFor({ state: 'detached' })
+  await emit({ type: 'reloading' })
+  await emit(missing)
+  await standby.waitFor({ state: 'attached' })
+  await issue.getByRole('button', { name: '交给 AI 修复' }).waitFor()
+  await page.locator('.wb-tl[data-preview="film"][aria-disabled="false"]').waitFor()
+  await page.screenshot({ path: resolve(output, 'missing-composition.png') })
+  previewUrl = null
+  await emit({ type: 'disconnected' })
+  await liveBar.waitFor()
 
   // 打开「版本」页签 → 校验卡片视觉结构，并确认列表恢复统一走恢复确认弹窗
   await page.getByRole('tab', { name: '版本' }).click()
@@ -269,11 +321,31 @@ try {
   await page.evaluate(() => sessionStorage.setItem('fm-source-render:r4', JSON.stringify({
     requestId: 'resuming', baseVersion: 2, sourceHash: 'old', prompt: '',
   })))
-  const secondRead = page.waitForResponse(response =>
-    new URL(response.url()).pathname.endsWith('/render-jobs/resuming') && renderReads >= 2)
-  await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.locator('.cv3-live-status').filter({ hasText: '正在出片' }).waitFor()
-  await secondRead
+  // Vite 重载全部模块的时间与作业轮询无关。等进度首次可见，再确认持续读取同一作业。
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 })
+  await page.locator('.cv3-live-status').filter({ hasText: '正在出片 63%' }).waitFor({ timeout: 45_000 })
+  await page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/render-jobs/resuming'))
+  await page.getByRole('button', { name: '正在出片 63%' }).waitFor()
+  await page.screenshot({ path: resolve(output, 'render-progress.png') })
+  // 窄窗会收起控制台。版本和切换键不能重叠，状态应完整显示或整体收起。
+  await page.setViewportSize({ width: 860, height: 760 })
+  for (const theme of ['light', 'dark', 'tactile']) {
+    if (theme !== 'light') await page.getByRole('button', { name: /^切换主题/ }).click()
+    await page.locator(`html[data-theme="${theme}"]`).waitFor()
+    await page.locator('.fw-mon-status-text').filter({ hasText: '正在出片 63%' }).waitFor()
+    await page.getByRole('button', { name: '停止', exact: true }).first().waitFor()
+    const version = await page.locator('.wb-topbar-version-pill').boundingBox()
+    const toggle = await page.locator('.wb-topbar-center').boundingBox()
+    assert.ok(version && toggle && version.x + version.width <= toggle.x, theme)
+    const note = page.locator('.wb-topbar-note')
+    if (await note.isVisible()) {
+      const rect = await note.boundingBox()
+      assert.ok(rect && rect.x + rect.width <= toggle.x, theme)
+      assert.ok(await note.locator('span').last().evaluate(e => e.clientWidth >= e.scrollWidth), theme)
+    }
+    await page.mouse.move(64, 36)
+    await page.screenshot({ path: resolve(output, `render-progress-narrow-${theme}.png`), animations: 'disabled' })
+  }
   assert.ok(renderReads >= 2)
   assert.equal(renderWrites, 0)
   assert.equal(await page.locator('.cv3-live-status').filter({ hasText: '正在执行修改' }).count(), 0)

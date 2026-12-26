@@ -14,8 +14,9 @@ import '@/features/workbench/components/console/console.css'
  * 状态、耗时、产出的版本、失败原因。失败且留有用户原话的任务可把原话放回输入框重新编辑；
  * 出了版本的从这里跳到「版本」页签，播放、下载、恢复都在那里。
  */
-export function RecordPanel({ projectId, messages, activeSessionId = null, onRevealRound, onRetry, onOpenVersions, onNotice }: {
+export function RecordPanel({ projectId, renderBusy = false, messages, activeSessionId = null, onRevealRound, onRetry, onOpenVersions, onNotice }: {
   projectId: string
+  renderBusy?: boolean
   messages: readonly ChatMessage[]
   activeSessionId?: string | null
   onRevealRound?: (roundId: string, sessionId?: string | null) => void
@@ -25,7 +26,7 @@ export function RecordPanel({ projectId, messages, activeSessionId = null, onRev
   onOpenVersions?: (version: number) => void
   onNotice?: (message: string) => void
 }) {
-  const { items, loaded, error, retry, cancelRecord, stoppingIds } = useConsoleRecords(projectId, messages, activeSessionId, onNotice)
+  const { items, loaded, error, retry, cancelRecord, stoppingIds } = useConsoleRecords(projectId, messages, activeSessionId, onNotice, renderBusy)
   return (
     <div className="fw-scroll wb-rec" role="tabpanel" aria-label="记录">
       {error ? <NoticeBanner className="wb-rec-error" tone="error" title="执行记录读取失败" body={error}

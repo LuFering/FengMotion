@@ -1,6 +1,6 @@
 import { versionBadgeLabel, type ProjectVersionInfo, type VersionStanding } from '@/features/workbench/model/versionIdentity'
 import type * as React from 'react'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { cutPoints, DEFAULT_TIMELINE_FPS, primarySequence } from '@/features/workbench/model/timelineGroups'
 import { timelineArtifactPath } from '@/features/workbench/services/videoTimeline'
 import { AMBIGUOUS_CLIP_NOTICE, hasAmbiguousClip } from '@/features/workbench/services/workbenchTargetEvaluator'
@@ -40,6 +40,7 @@ import { LAYER_CLIP_PREFIX, layerClipFor, type LivePreview } from '@/features/wo
 import { sequenceClipKey } from '@/features/workbench/model/sequenceManifest'
 import { monitorNoticePlacement } from '@/features/workbench/model/monitorNotice'
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
+import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
 import { useMediaPlaying } from '@/features/workbench/hooks/stage/useMediaPlaying'
 import { nativeTimelineForWorktree } from '@/features/workbench/model/nativeTimelineIdentity'
 import { useProjectTracks } from '@/features/workbench/hooks/projectTracks'
@@ -112,6 +113,7 @@ export interface WorkbenchMonitorProps {
   range: ReturnType<typeof useStageTimeRange>
   realModifyBusy: boolean
   realRenderBusy: ReturnType<typeof useProjectRender>['realRenderBusy']
+  renderLabel?: string
   referenceTimeline: ReturnType<typeof useTimelineManifest>['referenceTimeline']
   remoteCreationBusy: boolean
   retryBackendCapability: () => void
@@ -166,11 +168,11 @@ export interface WorkbenchMonitorProps {
  * 工作台中间的监看器：画面区，视频预览下方的时间线（片段与轨道操作转成待确认的修改请求），
  * 以及提示、进行中任务和问题列表。
  */
-export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, availability = null, onRetryAvailability, onAnswerQuestion, liveConnection, framing, reviewCues, projectName, immersive, onToggleImmersive, onStopTask, onCancelRender, cancellingRender = false, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, onTimelineNote, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewTime, projectTask, range, realModifyBusy, realRenderBusy, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectTimeRange, selectedVisual, sequenceManifest, setAgentReply, setBottomTab, setFilmRenderError, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview, viewedStanding = 'not_applicable', projectVersion, isHistoricalVersion = true, previewFailed = false, renderBlockedReason = null, draftComposeState }: WorkbenchMonitorProps) {
+export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, availability = null, onRetryAvailability, onAnswerQuestion, liveConnection, framing, reviewCues, projectName, immersive, onToggleImmersive, onStopTask, onCancelRender, cancellingRender = false, projectId, inspector, live, askAiLive, workbenchBusy, agentReply, askFix, awaitingActive, backendCapability, chat, onTimelineNote, expandedProblemId, filmProject, filmRenderError, focusFeedback, liveTask, locateProblem, loopSpan, manifestStatus, monitorProblems, notice, openEdit, openReview, overlayGuides, previewDuration, previewLocation, previewMediaRef, previewReady, previewTime, projectTask, range, realModifyBusy, realRenderBusy, renderLabel, referenceTimeline, remoteCreationBusy, retryBackendCapability, review, sceneFilmMeta, selectTimeRange, selectedVisual, sequenceManifest, setAgentReply, setBottomTab, setFilmRenderError, setLoopSpan, setNotice, setPreviewDuration, setPreviewFailed, setPreviewReady, setPreviewTime, setTrayOpen, setUsedResources, sourceCreationBusy, stage, stageLead, stageLive, stageRef, submit, submitProjectRender, submitRealModify, timelineFps, timelineManifest, timelineOpsCapability, toggleProblem, trackClipCapability, usedResources, viewedPreview, viewedStanding = 'not_applicable', projectVersion, isHistoricalVersion = true, previewFailed = false, renderBlockedReason = null, draftComposeState }: WorkbenchMonitorProps) {
   const threadMessages = sessionMessages ?? chat.messages
   /* 上一轮停在样图确认点：只看当前会话最新一轮；对话里选过就消失 */
   const awaitingSketch = useAwaitingSketch(projectId, currentSessionId, threadMessages)
-  const pendingQuestion = useMemo(() => pendingQuestionOf(threadMessages), [threadMessages])
+  const pendingQuestion = useMemo(() => pendingQuestionOf(threadMessages, Boolean(awaitingActive)), [threadMessages, awaitingActive])
   const plainAskTurn = useMemo(
     () => isPlainAskTurn(threadMessages, Boolean(pendingQuestion), Boolean(awaitingSketch)),
     [threadMessages, pendingQuestion, awaitingSketch],
@@ -337,16 +339,14 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   const pending = currentRequest && JSON.stringify(currentRequest) === JSON.stringify(pendingTrack) ? pendingTrack : null
   const mainTrack = useMemo(() => verified ? primarySequence(monitorTracks, monitorDuration) : null, [verified, monitorTracks, monitorDuration])
   const cuts = useMemo(() => verified ? cutPoints(mainTrack ? [mainTrack] : monitorTracks, monitorDuration) : [], [verified, mainTrack, monitorTracks, monitorDuration])
-  /* 键里带上模式：实时 → 成片切换时片子 id 不变，但成片 <video> 这时才挂上，监听要重挂 */
-  const filmPlaying = useMediaPlaying(previewMediaRef, `${tl?.meta ? 'live' : 'film'}:${viewedPreview?.id ?? ''}`)
+  /* 同一版本点“重新加载预览”也会换掉 video，重挂所有播放监听。 */
+  const viewKey = viewedPreview ? `${tl?.meta ? 'live' : 'film'}:${viewedPreview.id}` : null
+  const mediaKey = previewFailed ? null : viewKey
+  const filmPlaying = useMediaPlaying(previewMediaRef, mediaKey)
   const [filmMuted, setFilmMuted] = useState(false)
-  const [repeatFilm, setRepeatFilm] = useState(false)
-  useEffect(() => {
-    const media = previewMediaRef.current
-    if (!(media instanceof HTMLVideoElement) || tl?.meta) return
-    media.loop = repeatFilm && !loopSpan
-    return () => { media.loop = false }
-  }, [repeatFilm, loopSpan, previewMediaRef, previewReady, tl?.meta, viewedPreview?.id])
+  const defaultRepeat = useSyncExternalStore(subscribeSettings, () => loadSettings().previewLoop, () => true)
+  const [repeatOverride, setRepeatOverride] = useState<boolean | null>(null)
+  const repeatFilm = repeatOverride ?? defaultRepeat
   useEffect(() => {
     const media = previewMediaRef.current
     if (!(media instanceof HTMLVideoElement)) return
@@ -354,13 +354,12 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     sync()
     media.addEventListener('volumechange', sync)
     return () => media.removeEventListener('volumechange', sync)
-  }, [previewMediaRef, tl?.meta, viewedPreview?.id])
+  }, [previewMediaRef, mediaKey])
   /* 打开 / 切换版本时避开空白片头（R6-G1）：定位到首个有主体的帧，判不出就到片长 40%（model/openingFrame.ts）。
      实时与成片同一个结果、同一套条件：每个「模式 + 版本」只定位一次；播放头不在 0 或正在播（用户动过）就不动；
      有定位目标（审阅意见、引用）时让给它；刚出片要自动播放的版本也不动（从 0 播）。
      自动定位的那一帧记在 autoAt：用户按播放时若还停在那儿，先回到 0 再播（与成片卡一致）。 */
   const opening = useFirstContentFrame(viewedPreview?.media === 'video' ? viewedPreview.file : null)
-  const viewKey = viewedPreview ? `${tl?.meta ? 'live' : 'film'}:${viewedPreview.id}` : null
   const openedFor = useRef<string | null>(null)
   const autoAt = useRef<{ key: string; t: number } | null>(null)
   const autoplayFor = useRef<number | null>(null)
@@ -393,7 +392,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     media.addEventListener('loadeddata', seekFilm, { once: true })
     return () => media.removeEventListener('loadeddata', seekFilm)
   })
-  useEffect(() => positionOpening(), [viewKey, opening, previewReady, tl?.meta])
+  useEffect(() => positionOpening(), [mediaKey, opening, previewReady, tl?.meta])
   /* 成片：任何途径开始播放（播放键、空格）时，还停在自动定位处就先回到 0 */
   useEffect(() => {
     const media = previewMediaRef.current
@@ -405,7 +404,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     }
     media.addEventListener('play', onPlay)
     return () => media.removeEventListener('play', onPlay)
-  }, [previewMediaRef, tl?.meta, viewKey, setPreviewTime])
+  }, [previewMediaRef, tl?.meta, mediaKey, viewKey, setPreviewTime])
   /* 实时：时间线播放键与空格键走这里（实时画面的播放只经它和外壳，外壳不回报「按下播放」这一动作） */
   const toggleLive = () => {
     if (!tl) return
@@ -477,7 +476,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
     : null
   const runningLabel = liveTask ? `${liveTask.state} · ${liveTask.label}`
     : creationStatusText ? creationStatusText
-    : realRenderBusy ? '正在出片'
+    : realRenderBusy ? renderLabel ?? '正在出片'
     : realModifyBusy || remoteCreationBusy || sourceCreationBusy ? '正在修改工程'
     : null
   const [stopState, setStopState] = useState<{ id: string; error?: string } | null>(null)
@@ -531,7 +530,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
       onToggleImmersive()
     },
     repeat: repeatFilm,
-    onToggleRepeat: !tl?.meta && !loopSpan ? () => setRepeatFilm(value => !value) : undefined,
+    onToggleRepeat: !tl?.meta && !loopSpan ? () => setRepeatOverride(!repeatFilm) : undefined,
     cuts, playing: tl?.meta ? tl.playing : filmPlaying, onToggle: tl?.meta ? toggleLive : toggleFilm,
     muted: tl?.meta ? undefined : filmMuted,
     onToggleMuted: tl?.meta ? undefined : toggleFilmMute,
@@ -580,6 +579,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
         filmRenderError={filmRenderError}
         focusFeedback={focusFeedback}
         liveTask={liveTask}
+        repeatFilm={repeatFilm}
         loopSpan={loopSpan}
         notice={notice}
         openEdit={openEdit}
@@ -684,7 +684,10 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
         disabled={(tl ? !tl.meta : !previewReady) || realModifyBusy || realRenderBusy || remoteCreationBusy}
         onToggleLoop={() => {
           const media = previewMediaRef.current
-          if (!loopSpan && range.span && media instanceof HTMLVideoElement) {
+          if (!loopSpan && range.span && tl?.meta) {
+            if (tl.time < range.span.start || tl.time >= range.span.end) tl.seekSeconds(range.span.start)
+            tl.play()
+          } else if (!loopSpan && range.span && media instanceof HTMLVideoElement) {
             if (media.currentTime < range.span.start || media.currentTime >= range.span.end) media.currentTime = range.span.start
             void media.play().catch(() => setNotice('无法播放选区'))
           }

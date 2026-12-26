@@ -24,9 +24,9 @@ export function liveStageMode(live: LiveFallbackInput | null, hasFilm: boolean):
 }
 
 /** 画面下方提示条：实时预览出了什么问题；没有问题返回 null */
-export function liveIssue(live: { buildError: string | null; runtimeError: string | null } | null, mode: LiveStageMode): { kind: string; detail: string; note: string } | null {
+export function liveIssue(live: { buildError: string | null; runtimeError: string | null; meta?: unknown } | null, mode: LiveStageMode): { kind: string; detail: string; note: string } | null {
   if (!live) return null
   if (live.runtimeError) return { kind: '实时预览出错', detail: live.runtimeError, note: mode === 'standby' ? '正在播放成片' : '' }
-  if (live.buildError) return { kind: '编译失败', detail: live.buildError, note: mode === 'standby' ? '正在播放成片' : '画面停在上一次成功的结果' }
+  if (live.buildError) return { kind: '编译失败', detail: live.buildError, note: mode === 'standby' ? '正在播放成片' : live.meta === null ? '首版画面尚未生成' : '画面停在上一次成功的结果' }
   return null
 }

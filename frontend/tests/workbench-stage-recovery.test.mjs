@@ -128,3 +128,60 @@ test('MonitorStageEmpty：断连、实时预览失败、预览启动中与待确
   assert.match(questionHtml, /去回答/)
   assert.doesNotMatch(questionHtml, /等待首版画面/)
 })
+
+
+test('异步选择题只在等待补充时恢复，已回答和普通建议保持原样', async () => {
+  const { recommendedQuestions, extractStructuredToolForms } = await server.ssrLoadModule('/src/features/chat/model/questionForm.ts')
+  const { jobToTurn } = await server.ssrLoadModule('/src/features/chat/model/creationTurn.ts')
+  const text = '画幅\n- 横屏（推荐）\n- 竖屏 9:16\n\n时长\n- 15 秒（推荐）\n- 30 秒\n\n选完就开始。'
+  const msg = { id: 'answer', role: 'ai', text }
+  assert.equal(recovery.pendingQuestionOf([msg]), null)
+  assert.equal(recovery.pendingQuestionOf([msg], true).title, '确认制作方向')
+  assert.equal(recovery.pendingQuestionOf([msg, { role: 'user', id: 'u' }], true), null)
+  assert.equal(recovery.pendingQuestionOf([{ ...msg, failed: true }], true), null)
+  const { form, rest } = recommendedQuestions(text)
+  assert.equal(form.questions.length, 2)
+  assert.deepEqual(form.questions[0].options, ['横屏（推荐）', '竖屏 9:16'])
+  assert.equal(rest, '选完就开始。')
+  assert.equal(recommendedQuestions('计划\n- 一（推荐）\n- 二'), null)
+  assert.equal(recommendedQuestions(text.replaceAll('（推荐）', '')), null)
+  const tool = { name: 'request_user_input_async', arguments: JSON.stringify({ questions: [{ title: '时长', options: ['短', '长'] }] }) }
+  assert.equal(extractStructuredToolForms([tool])[0].questions[0].label, '时长')
+  assert.ok(recovery.pendingQuestionOf([{ ...msg, text: '', executedTools: [tool] }]))
+  assert.equal(jobToTurn({ state: 'awaiting_info', userMessageId: 'user', result: { reply: text } }).awaitingInfo, true)
+  assert.equal(jobToTurn({ state: 'edited', userMessageId: 'user', result: {} }).awaitingInfo, undefined)
+})
+
+test('同一段对话中用户接着说话后，提问在历史记录中不再等待补充', async () => {
+  const { buildRecords } = await server.ssrLoadModule('/src/features/workbench/components/console/consoleRecords.ts')
+  const text = '画幅\n- 横屏（推荐）\n- 竖屏 9:16\n\n时长\n- 15 秒（推荐）\n- 30 秒'
+  const job = { requestId: 'j', sessionId: 'a', userMessageId: 'u1', state: 'awaiting_info', result: { reply: text } }
+  const prompt = { id: 'u1', role: 'user', sessionId: 'a', text: '做个短片' }
+  const question = { id: 'r1', role: 'ai', sessionId: 'a', taskId: 'u1', text }
+  const follow = { id: 'u2', role: 'user', sessionId: 'a', text: '按推荐做' }
+  const record = (messages) => buildRecords([job], [], [], messages, 'a')[0]
+  assert.equal(record([prompt, question]).status.label, '等待补充')
+  assert.equal(record([prompt, question, { ...follow, sessionId: 'b' }]).status.label, '等待补充')
+  assert.equal(record([prompt, follow]).status.label, '等待补充')
+  assert.equal(record([prompt, question, follow]).status.label, '已提问')
+  assert.equal(record([prompt, question, follow]).rawState, 'awaiting_info')
+})
+
+test('工作台末条推荐问题渲染可操作卡片且不会重复出现普通列表和未改动说明', async () => {
+  const { AiMessageBlock } = await server.ssrLoadModule('/src/features/chat/components/conversation/AiMessageBlock.tsx')
+  const text = '先定方向\n- 自动（推荐）\n- 指定细节\n\n画幅\n- 横屏（推荐）\n- 竖屏 9:16\n\n请确认方向。'
+  const common = {
+    m: { id: 'a', text, role: 'ai' }, projectId: 'p', pending: false, send() {},
+    turn: { userMessageId: 'u', running: false, awaitingInfo: true },
+    noChange: { onDismiss() {} }, runVariant: 'compact',
+  }
+  const render = (isLast) => renderToStaticMarkup(React.createElement(AiMessageBlock, { ...common, isLast }))
+  const html = render(true)
+  assert.match(html, /data-question-form-interactive="true"/)
+  assert.equal((html.match(/role="radio"/g) || []).length, 4)
+  assert.equal((html.match(/竖屏 9:16/g) || []).length, 1)
+  assert.match(html, /跳过并按推荐继续/)
+  assert.match(html, /请确认方向/)
+  assert.doesNotMatch(html, /本轮没有改动工程|跳转到时间点 9:16/)
+  assert.doesNotMatch(render(false), /data-question-form-interactive="true"|本轮没有改动工程/)
+})

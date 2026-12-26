@@ -156,7 +156,7 @@ export interface RightPanelThreadProps {
   onSeekTime?: (seconds: number) => void
   /** 工作稿有未出片改动时的出片入口（与顶栏同一份）：只挂在最后一轮 */
   currentFilm?: CurrentFilm
-  draftRender?: { dirty: boolean | null; rendering: boolean } | null
+  draftRender?: { dirty: boolean | null; rendering: boolean; renderLabel?: string } | null
   /** 提问卡 / 样帧选择直接回发消息，发出后自动恢复贴底跟随 */
   send?: (text: string) => void
   /** 失败或停止后重试最后一轮 */
@@ -294,7 +294,7 @@ function ThreadView({ execution, onStartBrief, starting, discussing, activeDone,
   /* 出片的计时从开始出片那一刻算；沿用最后一条用户消息的时间会把几小时前的对话也算进去 */
   const runShown = execution ? items.some((i) => i.kind === 'ai' && i.turn?.running) : !!creation.running
   const runLabel = execution && realModifyBusy && !runShown ? executionPhase || '正在响应'
-    : draftRender?.rendering ? '正在出片'
+    : draftRender?.rendering ? draftRender.renderLabel ?? '正在出片'
     : realModifyBusy
       ? executionPhase ? creationPhaseLabel(executionPhase) : '正在执行修改'
       : undefined

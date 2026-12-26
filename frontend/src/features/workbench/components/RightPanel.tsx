@@ -21,7 +21,7 @@ import { ComposeContextBar } from '@/features/workbench/components/rightpanel/Co
 import { ReferenceChips } from '@/features/workbench/components/rightpanel/ReferenceChips'
 import { HistoryVersionNotice } from '@/features/workbench/components/rightpanel/HistoryVersionNotice'
 import { ComposeErrorBar } from '@/features/workbench/components/rightpanel/ComposeErrorBar'
-import { toast } from '@/shared/lib/toast'
+import { dismissToast, toast } from '@/shared/lib/toast'
 import { type TaskRecord } from '@/features/creation/hooks/useAgentTasks'
 import type { AgentReference, AgentTask, ModificationConstraints, TaskRequest } from '@/api/studioApi'
 import { type StageVisual } from '@/features/workbench/model/stageVisual'
@@ -45,9 +45,11 @@ import {
   currentFieldVersions,
   getSessionDraft,
   hasDraftTextChangedSince,
+  markDraftSent,
   noteDraftInput,
   restoreDraftTextIfUnedited,
   setSessionDraft,
+  takeRetryDraftText,
 } from '@/features/chat/model/draft/draftStore'
 import type { UploadReferenceScope } from '@/features/workbench/hooks/review/useReviewContext'
 import {
@@ -177,7 +179,7 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
     messages: import('@/features/chat/hooks/useChat').ChatMessage[]
     currentFilm?: CurrentFilm
     frameAction?: FrameAction
-    draftRender?: { dirty: boolean | null; rendering: boolean } | null
+    draftRender?: { dirty: boolean | null; rendering: boolean; renderLabel?: string } | null
     onClearRange?: () => void
     onResetScope?: () => void
     onRestoreVersion?: (version: number) => void
@@ -194,24 +196,18 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
      与 DSH 实际路由的模型对不上。 */
   const { resolved, engineSelection, harnessLoading, engineUnavailable, engineStatusLabel, backendModels, effectiveModel, composerHarnesses, selectedHarness, setHarnessId, setModel, setWorkbenchEffort, setSelection, workbenchEffort } = useComposerEngine()
 
-  /* AI 引擎未就绪属「带执行动作的通知」（前往设置），按全站规范发往右下侧全局 toast，不塞进对话栏内。 */
-  const engineNotifiedRef = useRef(false)
+  /* 引擎恢复或离开对话后撤回本条通知，不影响后来出现的其他操作。 */
   const onOpenSettingsRef = useRef(onOpenSettings)
   useEffect(() => { onOpenSettingsRef.current = onOpenSettings })
   useEffect(() => {
-    if (!engineUnavailable) {
-      engineNotifiedRef.current = false
-      return
-    }
-    if (engineNotifiedRef.current) return
-    engineNotifiedRef.current = true
-    toast('AI 引擎尚未就绪，请先检查引擎与模型配置。', {
-      placement: 'bottom-right',
+    if (!engineUnavailable) return
+    const id = toast('AI 引擎尚未就绪，请先检查引擎与模型配置。', {
       duration: 9000,
       ...(onOpenSettingsRef.current
         ? { action: { label: '前往设置', run: () => onOpenSettingsRef.current?.() } }
         : {}),
     })
+    return () => dismissToast(id)
   }, [engineUnavailable])
 
   /* 草稿发出即清空；没发出去时放回原话（onSubmit 返回是否成功），除非用户已经在输入新内容。 */
@@ -411,8 +407,17 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
       onNotice?.('这轮没有可恢复的模型记录。请复制原话，确认当前模型后发送新一轮。')
       return
     }
-    void onSubmit(lastUser.text.trim(), { engine })
-  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf])
+    const prompt = lastUser.text.trim()
+    const restore = activeSidKey ? takeRetryDraftText(projectId, activeSidKey, prompt) : null
+    if (restore) {
+      typedSinceSubmit.current = false
+      lastSubmitted.current = prompt
+      chat.setDraft('')
+    }
+    void Promise.resolve().then(() => onSubmit(prompt, { engine })).catch(() => false).then(ok => {
+      if (!ok) restore?.()
+    })
+  }, [isTurnRunning, stopping, creationStopping, messages, onSubmit, discussing, onNotice, turnOf, activeSidKey, projectId, chat])
 
   const starting = !preview && !draftRender && !activeLive && !engineeringBusy && !runningCreation && messages.length === 0 && !isSessionLoading
   const drainingQueueRef = useRef(false)
@@ -1143,6 +1148,8 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                 const sentLibraryRefs = references.filter((ref) => ref.kind !== 'upload' && ref.role !== 'target' && sentLibraryIds.includes(ref.id))
                 const sentAsk = discussing
                 clearComposerDraftPreservingTarget()
+                markDraftSent(projectId, submitSid, v)
+                const clearedTextVersion = currentFieldVersions(projectId, submitSid).text
                 typedSinceSubmit.current = false
                 lastSubmitted.current = v
                 setFollowSignal((n) => n + 1)
@@ -1164,7 +1171,8 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
                   restoreSessionLibraryReferences(projectId, doneSid, sentLibraryRefs)
                   if (typedSinceSubmit.current) return
                   const current = getSessionDraft(projectId, doneSid)
-                  if (current.text === '') restoreDraftTextIfUnedited(projectId, doneSid, v, currentFieldVersions(projectId, doneSid).text)
+                  if (current.text === '') restoreDraftTextIfUnedited(projectId, doneSid, v, doneSid === submitSid
+                    ? clearedTextVersion : currentFieldVersions(projectId, doneSid).text)
                   if (current.attachments.length === 0 && sentAttachments.length > 0) {
                     commitAttachments(projectId, doneSid, sentAttachments)
                   }

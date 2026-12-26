@@ -13,6 +13,7 @@ import { WebSearchTrace } from '@/features/chat/components/WebSearchTrace'
 import { toolCallsToTasks, toolCallsRevealed } from '@/features/chat/components/toolDisplay'
 import {
   extractStructuredToolForms,
+  recommendedQuestions,
   isFormAnswersMessage,
   isQuestionToolName,
   splitQuestionForms,
@@ -100,7 +101,14 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
     () => (m.streaming === true ? [] : extractStructuredToolForms(m.executedTools)),
     [m.streaming, m.executedTools],
   )
-  const asksUser = Boolean(sketchList?.length) || structuredToolForms.length > 0 || /<(question-form|ask-question)\b/i.test(m.text ?? '')
+  const hasForm = structuredToolForms.length > 0 || /<(question-form|ask-question)\b/i.test(m.text ?? '')
+  const choices = useMemo(() => {
+    if (!turn?.awaitingInfo || m.streaming || hasForm || sketchList?.length || m.failed || m.stopped) return null
+    return recommendedQuestions(m.text ?? '')
+  }, [turn?.awaitingInfo, m.streaming, m.text, m.failed, m.stopped, hasForm, sketchList])
+  const asksUser = Boolean(sketchList?.length) || hasForm || Boolean(choices)
+  // 已用普通消息回答的历史轮次保留原问题，避免把自然语言误标成表单选择。
+  const choiceCard = isLast || formAnswered ? choices : null
   const creationRunning = turn?.running === true
   /* 执行过程（思考、工具调用）在跑的时候展开，一轮结束后收成一行，点开可回看。
      中途失败的轮次保持展开：要看清卡在哪一步。用户手动开合过就以手动为准。 */
@@ -128,7 +136,9 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
       {!answerOnly && (process || narration) && m.streaming !== true && !creationRunning && (
         <ProcessToggle summary={process ?? { thoughts: 0, tools: 0, failed: 0 }} open={processOpen}
           onToggle={() => setProcessManual(!processOpen)}
-          state={m.failed ? 'failed' : m.stopped || turn?.cancelled ? 'stopped' : 'done'}
+          state={m.stopped || turn?.cancelled ? 'stopped'
+            : m.failed || turn?.outcome?.kind === 'failed' || outcome?.kind === 'failed' || m.render?.state === 'failed' ? 'failed'
+              : asksUser ? (isLast ? 'waiting' : 'asked') : 'done'}
           elapsedMs={m.render?.elapsedMs ?? null}
           skillName={usedSkill?.name ?? null} />
       )}
@@ -180,7 +190,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
           正文里还可能夹着 `<question-form>` 表单（模型提问的唯一方式，
           见 components/chat/questionForm.ts 的说明）。只在**流式结束后**
           解析：流到一半时 JSON 还没闭合，提前解析会得到半张表。 */}
-      <AssistantTurnContent text={m.text} tools={m.executedTools} reasoning={m.thinkingSegments} hideProcess={hideProcess}
+      <AssistantTurnContent text={choiceCard?.rest ?? m.text} tools={m.executedTools} reasoning={m.thinkingSegments} hideProcess={hideProcess}
         /* T3 风格流式思考块：限高自动滚底 + 多行逐次渐显，不再把整段塞进单个纯文本 StepRow */
         renderReasoning={(text, last) => (
           <StreamingReasoningBlock
@@ -233,7 +243,7 @@ export const AiMessageBlock = memo(function AiMessageBlock({ answerOnly = false,
       />
 
       {/* 原生结构化提问工具卡片（AskUserQuestion / request_user_input）：独立于 Markdown 正文渲染 */}
-      {structuredToolForms.map((form, i) => (
+      {(choiceCard ? [choiceCard.form] : structuredToolForms).map((form, i) => (
         <QuestionFormCard
           key={`tool-form-${form.id}-${i}`}
           form={form}

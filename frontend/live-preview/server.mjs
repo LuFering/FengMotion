@@ -221,7 +221,7 @@ const report = {
         outputs = next
         lastError = null
         buildVersion += 1
-        if (buildVersion > 1) broadcast('reload', { version: buildVersion })
+        broadcast('reload', { version: buildVersion })
       }
       firstBuild()
     })
@@ -251,10 +251,11 @@ await ctx.watch()
 await firstBuildDone
 
 /* public/ 不在打包图里：文件换了也要让预览刷新 */
+let publicWatcher
 if (existsSync(publicDir)) {
   let timer
   try {
-    watch(publicDir, { recursive: true }, () => {
+    publicWatcher = watch(publicDir, { recursive: true }, () => {
       clearTimeout(timer)
       timer = setTimeout(() => broadcast('reload', { version: buildVersion, reason: 'public' }), 150)
     })
@@ -272,15 +273,18 @@ const TYPES = {
 }
 const typeOf = (p) => TYPES[path.extname(p).toLowerCase()] ?? 'application/octet-stream'
 
+// 独立于工程构建。首轮编译失败、工程入口抛错时仍能报告错误和接收下一次成功构建。
+const eventsScript = await readFile(path.join(here, 'preview-events.mjs'))
 function page() {
   const css = outputs.has('/bundle.css') ? `<link rel="stylesheet" href="/bundle.css?v=${buildVersion}">` : ''
+  const bundle = outputs.has('/bundle.js') ? `<script type="module" src="/bundle.js?v=${buildVersion}"></script>` : ''
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>FengMotion 实时预览</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">${css}
 <script>window.remotion_staticBase = '/public'; window.__fmToken = ${JSON.stringify(token)};</script>
 <style>html,body,#root{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}</style>
 </head><body><div id="root"></div>
-<script type="module" src="/bundle.js?v=${buildVersion}"></script></body></html>`
+<script src="/preview-events.js" data-version="${buildVersion}"></script>${bundle}</body></html>`
 }
 
 function servePublic(req, res, rel) {
@@ -443,6 +447,9 @@ const server = http.createServer((req, res) => {
   if (pathname === '/' || pathname === '/index.html') {
     res.writeHead(200, { 'Content-Type': TYPES['.html'] }).end(page()); return
   }
+  if (pathname === '/preview-events.js') {
+    res.writeHead(200, { 'Content-Type': TYPES['.js'] }).end(eventsScript); return
+  }
   if (pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' })
     res.write(`event: hello\ndata: ${JSON.stringify({ version: buildVersion, error: lastError })}\n\n`)
@@ -471,7 +478,17 @@ server.listen(port, host, () => {
 /* SSE 保活：有的代理会掐掉长时间无数据的连接 */
 setInterval(() => { for (const res of clients) res.write(': ping\n\n') }, 25_000).unref()
 
-const stop = async () => { try { await ctx.dispose() } catch { /* 退出时不管 */ } process.exit(0) }
+let stopping = false
+const stop = async () => {
+  if (stopping) return
+  stopping = true
+  publicWatcher?.close()
+  server.close()
+  server.closeAllConnections?.()
+  try { await ctx.dispose() } catch (error) { log('关闭预览构建失败', error.message) }
+  // dispose 只释放构建上下文。关掉共享子进程，让 Node 处理退出事件后自行结束。
+  await esbuild.stop()
+}
 process.on('SIGTERM', stop)
 process.on('SIGINT', stop)
 

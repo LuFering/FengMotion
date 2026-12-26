@@ -13,7 +13,8 @@ import { appliesToFilm, reviewCues } from './model/reviewCues'
 import { useSkillFilms } from '@/features/workbench/hooks/stage/useSkillFilms'
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import '@/features/workbench/styles/workbench-page-chrome.css'
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { sourceRenderProgress, subscribeRenderProgress } from '@/api/sourceRender'
 import { studioHttpApi } from '@/api'
 import { loadSettings } from '@/features/settings/model/settings-model'
 import { toast } from '@/shared/lib/toast'
@@ -821,11 +822,13 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
     }
   }, [])
   const draftBusy = workbenchBusy || live.commit.pending || Boolean(live.worktree?.operationBusy)
+  const percent = useSyncExternalStore(subscribeRenderProgress, () => sourceRenderProgress(projectId))
   const delivery = liveFrameReady || filmProject?.ready || realRenderBusy || renderDisconnected
     ? {
         dirty: draftDirty,
         busy: draftBusy,
         rendering: realRenderBusy,
+        renderLabel: percent == null ? undefined : percent === 100 ? '正在保存成片' : `正在出片 ${percent}%`,
         reconnect: renderDisconnected,
         readFailed: live.worktreeFailed,
         version: live.worktree?.version,
@@ -1339,6 +1342,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
               range={range}
               realModifyBusy={realModifyBusy}
               realRenderBusy={realRenderBusy}
+              renderLabel={delivery?.renderLabel}
               referenceTimeline={referenceTimeline}
               remoteCreationBusy={remoteCreationBusy}
               retryBackendCapability={retryBackendCapability}

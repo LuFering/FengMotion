@@ -180,6 +180,8 @@ sequenceDiagram
 
 ### 3.7 实时工作稿与确认出片
 
+`ProjectFilmRenderer` 从渲染进程的 stderr 读取进度。经 `ProjectFilmRenderService` 传回 `SourceRenderJobs` 的运行中任务，查询返回 `progressPercent`。进度只在内存中保存，重启后仍以版本提交凭据和原作业记录恢复终态。创作与出片均按项目、请求和状态记日志。
+
 `GET /source/state` 读取当前工程指纹及已提交成片基线。实时工作台的 `creation-jobs` 请求携带 `outputMode: draft`；成功修改为 `edited`，不调用渲染器。选中元素时通过 `POST /source/target` 解析实际 JSX，并在制作请求中携带源码原文和文件指纹；精准 Agent 候选只允许修改目标 JSX，在副本验证后使用短期跨进程锁写回。
 
 确认出片通过 `POST /render-jobs` 受理，要求 `requestId`、`baseVersion` 和 `sourceHash`。后台冻结和复核快照，渲染期间后续修改继续留在工作稿。成片与轨道条件提交为新版本；请求重试、取消和服务重启的语义见 [workbench-source.md](../frontend/docs/contracts/workbench-source.md)。
@@ -341,7 +343,7 @@ DSH 的 provider 配置与外部会话属于本机引擎；只备份 SQLite 不�
 | 配置组 | 当前关键项 | 注意点 |
 |---|---|---|
 | 服务/目录 | loopback；data-dir、workspace-root、upload-root | 启动初始化读取Spring解析的目录与SQLite URL，创建目录并持数据库租约至Bean关闭结束 |
-| 渲染 | project-dir、node-modules、browser、node；场景 600 秒，源码 900 秒 | 源码超时默认在 Java；stdout 为结果 JSON，stderr 为诊断 |
+| 渲染 | project-dir、node-modules、browser、node。场景 600 秒，源码默认至少 900 秒 | 源码初始时限取配置值与 300 秒加帧预算的较大值。启用帧预算且已识别帧数时，最近 60 秒百分比仍在增长的未完成任务可延长一次，总时限最多为初始值的两倍。连续无输出 180 秒仍触发卡死保护。stdout 为结果 JSON，stderr 为进度与诊断 |
 | 创作 | workflow.dir；agent-timeout-seconds 默认 1200 | 初始化工具的 node/timeout 另有默认值 |
 | 对话 | bin/profile/patch/provider/model、探测缓存 | 当前 ChatStreamService.turnBudget 为 6 小时，旧 turn-timeout/background-budget 配置不是该入口实际上限 |
 | 映射 | mapping-timeout-ms 默认 120000；独立 provider/model | 默认沿用 harness，独立文本调用不走 Agent 会话 |

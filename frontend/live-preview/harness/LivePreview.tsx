@@ -5,7 +5,7 @@
  * 2. 把 Root 渲染在不可见的容器里，收集它声明的 <Composition>，挑出 film.config.json 指定的那个。
  * 3. Player 播放该 composition；外面包一层，登记播放时的片段（Sequence），实时报给工作台当轨道。
  * 4. 探针（probe.ts）负责悬停描边、点选、框选，把元素信息报给工作台。
- * 5. 监听预览服务的 /events：源码改了就记下当前帧再刷新，编译失败就报错误。
+ * 5. preview-events.mjs 收到源码更新后，在刷新前通知播放器保存当前帧。
  *
  * 和工作台之间只走 postMessage，格式见 src/features/workbench/model/livePreviewProtocol.ts。
  */
@@ -93,24 +93,6 @@ function sendTracks() {
 }
 registry.onSequencesChange(sendTracks)
 
-/* ── 预览服务推送：源码改了刷新，编译失败报错 ── */
-let playerApi: PlayerRef | null = null
-const events = new EventSource('/events')
-events.addEventListener('hello', (e) => {
-  const data = JSON.parse((e as MessageEvent).data) as { error: string | null }
-  post({ type: 'build-error', message: data.error })
-})
-events.addEventListener('build-error', (e) => {
-  post({ type: 'build-error', message: (JSON.parse((e as MessageEvent).data) as { message: string }).message })
-})
-events.addEventListener('reload', () => {
-  /* 刷新后停在同一帧：改完源码看的还是刚才那一帧 */
-  const frame = playerApi?.getCurrentFrame()
-  if (typeof frame === 'number') sessionStorage.setItem(FRAME_KEY, String(frame))
-  post({ type: 'reloading' })
-  window.location.reload()
-})
-
 function useStore<T>(get: () => T) {
   return useSyncExternalStore(registry.subscribe, get)
 }
@@ -141,6 +123,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
   const [failure, setFailure] = useState<{ entry: registry.CompositionEntry; message: string } | null>(null)
   const metaError = failure?.entry === entry ? failure.message : null
   const playerRef = useRef<PlayerRef>(null)
+  const [loopFrames, setLoopFrames] = useState<{ inFrame: number; outFrame: number } | null>(null)
   const stageHostRef = useRef<HTMLDivElement>(null)
   const [hasNativeFilm, setHasNativeFilm] = useState(false)
 
@@ -159,8 +142,11 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
         } })
       })
       .catch((error: unknown) => {
-        if (alive) setFailure({ entry, message: error instanceof Error && error.message.trim()
-          ? error.message : '工程没有返回完整的画面规格，请重新打开预览。' })
+        if (!alive) return
+        const message = error instanceof Error && error.message.trim()
+          ? error.message : '工程没有返回完整的画面规格，请重新打开预览。'
+        setFailure({ entry, message })
+        reportRuntime(new Error(message))
       })
     return () => { alive = false; controller.abort() }
   }, [entry, base])
@@ -174,7 +160,8 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
   useEffect(() => {
     const player = playerRef.current
     if (!player || !resolved) return
-    playerApi = player
+    const saveFrame = () => sessionStorage.setItem(FRAME_KEY, String(player.getCurrentFrame()))
+    window.addEventListener('fm-before-reload', saveFrame)
     const saved = Number(sessionStorage.getItem(FRAME_KEY))
     sessionStorage.removeItem(FRAME_KEY)
     if (Number.isFinite(saved) && saved > 0) player.seekTo(Math.min(saved, resolved.durationInFrames - 1))
@@ -194,6 +181,14 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
       if (cmd.type === 'play') player.play()
       else if (cmd.type === 'pause') player.pause()
       else if (cmd.type === 'toggle') player.toggle()
+      else if (cmd.type === 'loop') {
+        // 工作台区间为秒数、右端不含。Player 要求闭区间，且 outFrame 严格大于 inFrame。
+        const span = cmd.span
+        if (!span) { setLoopFrames(null); return }
+        const inFrame = Math.max(0, Math.round(span.start * resolved.fps))
+        const outFrame = Math.min(resolved.durationInFrames - 1, Math.ceil(span.end * resolved.fps) - 1)
+        setLoopFrames(outFrame > inFrame ? { inFrame, outFrame } : null)
+      }
       else if (cmd.type === 'seek') player.seekTo(Math.max(0, Math.min(resolved.durationInFrames - 1, Math.round(cmd.frame))))
       else if (cmd.type === 'capture') {
         /* 截帧：先停住（给了帧号就跳过去），等画面画完再截 */
@@ -212,6 +207,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     const uninstall = installProbe({ player, fps: resolved.fps, durationInFrames: resolved.durationInFrames })
     post({ type: 'ready', composition: { id: entry.id, width: resolved.width, height: resolved.height, fps: resolved.fps, durationInFrames: resolved.durationInFrames }, frame: player.getCurrentFrame() })
     return () => {
+      window.removeEventListener('fm-before-reload', saveFrame)
       player.removeEventListener('frameupdate', onFrame)
       player.removeEventListener('seeked', onSeeked)
       player.removeEventListener('play', onPlay)
@@ -255,6 +251,7 @@ function Stage({ entry }: { entry: registry.CompositionEntry }) {
     style: { width: '100%', height: '100%' },
     controls: false,
     loop: true,
+    ...loopFrames,
     clickToPlay: false,
     doubleClickToFullscreen: false,
     spaceKeyToPlayOrPause: false,

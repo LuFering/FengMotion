@@ -119,6 +119,7 @@ export type LiveEvent =
   | { fm: 'live'; type: 'deselect' }
   | { fm: 'live'; type: 'escape' }
   | { fm: 'live'; type: 'reloading' }
+  | { fm: 'live'; type: 'disconnected' }
   | { fm: 'live'; type: 'build-error'; message: string | null }
   | { fm: 'live'; type: 'runtime-error'; message: string }
   | { fm: 'live'; type: 'no-composition'; available: string[] }
@@ -141,6 +142,7 @@ export type LiveCommand =
   | { fm: 'live'; type: 'play' }
   | { fm: 'live'; type: 'pause' }
   | { fm: 'live'; type: 'toggle' }
+  | { fm: 'live'; type: 'loop'; span: { start: number; end: number } | null }
   | { fm: 'live'; type: 'seek'; frame: number }
   | { fm: 'live'; type: 'clear-selection' }
   /** 在组件链里换一层选中（0 = 页面元素本身） */

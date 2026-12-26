@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -64,29 +65,24 @@ public class ProjectFilmRenderService {
     }
 
     RenderResult render(String projectId, String prompt, boolean requireShots) {
-        return renderInternal(projectId, prompt, requireShots, null, () -> false);
+        return renderInternal(projectId, prompt, requireShots, null, () -> false, null, null);
     }
 
     RenderResult renderGuarded(String projectId, SourceRenderRequest request) {
-        return renderGuarded(projectId, request, () -> false);
+        return renderGuarded(projectId, request, () -> false, null);
     }
 
-    RenderResult renderGuarded(String projectId, SourceRenderRequest request, BooleanSupplier cancelled) {
+    RenderResult renderGuarded(String projectId, SourceRenderRequest request, BooleanSupplier cancelled, IntConsumer onProgress) {
         request.validate();
-        return renderInternal(projectId, request.prompt(), false, request, cancelled);
-    }
-
-    private RenderResult renderInternal(String projectId, String prompt, boolean requireShots,
-                                        SourceRenderRequest request, BooleanSupplier cancelled) {
-        return renderInternal(projectId,prompt,requireShots,request,cancelled,null);
+        return renderInternal(projectId, request.prompt(), false, request, cancelled, null, onProgress);
     }
 
     RenderResult renderCreation(String projectId,String prompt,boolean requireShots,String creationRequestId) {
-        return renderInternal(projectId,prompt,requireShots,null,()->false,creationRequestId);
+        return renderInternal(projectId,prompt,requireShots,null,()->false,creationRequestId,null);
     }
 
     private RenderResult renderInternal(String projectId,String prompt,boolean requireShots,SourceRenderRequest request,
-                                        BooleanSupplier cancelled,String creationRequestId) {
+                                        BooleanSupplier cancelled,String creationRequestId, IntConsumer onProgress) {
         requireRunning(cancelled);
         Project project = projects.findById(projectId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "项目不存在"));
@@ -122,7 +118,8 @@ public class ProjectFilmRenderService {
             if (requireShots && baseVersion != 0) {
                 throw new ApiException(HttpStatus.CONFLICT, "scene_version_conflict", "首次制作期间已有新场景版本，未覆盖");
             }
-            ProjectFilmRenderer.Result result = renderer.render(renderRoot, config, output);
+            ProjectFilmRenderer.Result result = onProgress == null ? renderer.render(renderRoot, config, output)
+                    : renderer.renderWithProgress(renderRoot, config, output, onProgress);
             requireRunning(cancelled);
             sourceSnapshots.resolve(root,sourceSnapshot);
             var timeline = config.shotTimeline();
