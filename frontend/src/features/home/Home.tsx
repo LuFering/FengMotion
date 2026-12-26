@@ -202,7 +202,7 @@ export function resolveEffectiveReasoningEffort(
 }
 
 export function Home(props: {
-  onStart?: (payload: StartPayload) => Promise<void>
+  onStart?: (payload: StartPayload) => Promise<void | false>
   /** 真实项目列表 —— 工作目录下拉的目录来自它，路径与项目一一对应 */
   projects?: { id: string; name: string; path: string }[]
 }) {
@@ -377,8 +377,9 @@ export function Home(props: {
 
   // 点击当前菜单及其触发器以外的区域即关闭，Esc 归焦到原按钮。
   useEffect(() => {
-    if (!menu) return
-    const trigger = menu === 'harness' ? '.hf-harness' : menu === 'add' ? '.hf-ibtn' : '.hf-workdir-chip'
+    // 附件、项目和技能由共享下拉菜单管理焦点及关闭行为。
+    if (menu !== 'harness') return
+    const trigger = '.hf-harness'
     const dismissOutside = (event: Event) => {
       const wrapper = moduleRef.current?.querySelector(trigger)?.parentElement
       if (event.target instanceof Node && !wrapper?.contains(event.target)) setMenu(null)
@@ -491,24 +492,27 @@ export function Home(props: {
       startingRef.current = true
       setStarting(true)
       setStartError('')
-      try { await props.onStart({
-        intent: 'create',
-        draft,
-        attachments: attachments.map(({ file, kind, purpose }) => ({ file, kind, ...(purpose ? { purpose } : {}) })),
-        workdir: currentWorkdir,
-        harness: {
-          id: selected.harnessId,
-          name: selected.brand.name,
-          model: selected.requestModel ?? '',
-          ...(selected.effectiveEffort ? { reasoningEffort: selected.effectiveEffort } : {}),
-        },
-      })
-      /* 已交给对话页（失败时由对话页保留草稿与附件）：首页这份到此清空并释放本地预览 URL */
-      clearHomeDraft()
-      for (const att of attachments) {
-        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
-      }
-      setAttachments([]) } catch (error) {
+      try {
+        const accepted = await props.onStart({
+          intent: 'create',
+          draft,
+          attachments: attachments.map(({ file, kind, purpose }) => ({ file, kind, ...(purpose ? { purpose } : {}) })),
+          workdir: currentWorkdir,
+          harness: {
+            id: selected.harnessId,
+            name: selected.brand.name,
+            model: selected.requestModel ?? '',
+            ...(selected.effectiveEffort ? { reasoningEffort: selected.effectiveEffort } : {}),
+          },
+        })
+        if (accepted === false) return
+        /* 已交给对话页（失败时由对话页保留草稿与附件）：首页这份到此清空并释放本地预览 URL */
+        clearHomeDraft()
+        for (const att of attachments) {
+          if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
+        }
+        setAttachments([])
+      } catch (error) {
         setStartError(errorMessage(error, '准备失败，请重试。输入内容仍保留。'))
       } finally { startingRef.current = false; setStarting(false) }
       return
@@ -584,7 +588,6 @@ export function Home(props: {
               starting={starting}
               taRef={taRef}
               videoRef={videoRef}
-              workdirPath={workdirPath}
               workdirs={workdirs}
             />
           </div>

@@ -266,39 +266,39 @@
   .hf-hp-engine { gap: 5px; padding-inline: 6px; }
 }
 
-/* 发送按钮（Tier 3 唯一实心焦点）：就绪高光渐变 + 发送态不闪灰 */
+/* 发送与排队共用同一点击区域。准备期间箭头退出，外圈接续显示忙碌状态。 */
+.hf-send-wrap { display: flex; flex: none; }
 .hf-send {
-  display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto;
+  position: relative;
+  width: 34px; height: 34px;
   padding: 0; border: 0; border-radius: 50%;
-  background: linear-gradient(180deg, color-mix(in srgb, #fff 14%, var(--hf-send-bg)), var(--hf-send-bg));
+  background: var(--hf-accent);
   color: var(--hf-send-fg);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--hf-send-bg) 36%, transparent),
-              inset 0 1px 0 rgba(255, 255, 255, .22);
   cursor: pointer;
-  transition: background .18s ease, color .16s ease, box-shadow .18s ease, transform .18s cubic-bezier(.34,1.56,.64,1);
+  transition: background-color .18s, color .16s, transform .16s var(--fm-ease);
 }
-.hf-send svg {
-  width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round;
-  transition: transform .16s ease;
-}
-.hf-send:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
-.hf-send:hover:not(:disabled) svg:not(.hf-send-spin) { transform: translateY(-1px); }
-.hf-send:active:not(:disabled) { transform: scale(.92); }
+.hf-send svg { width: 20px; height: 20px; transition: transform .2s var(--fm-ease), opacity .14s; }
+.hf-send:hover:not(:disabled) { background: color-mix(in srgb, var(--hf-accent) 88%, var(--hf-tx)); }
+.hf-send:hover:not(:disabled) svg { transform: translateY(-2px); }
+.hf-send:active:not(:disabled) { transform: scale(.91); }
+.hf-send:disabled { opacity: 1; }
 .hf-send:disabled:not([data-busy]) {
   background: color-mix(in srgb, var(--hf-tx) 7%, transparent);
-  color: color-mix(in srgb, var(--hf-tx) 30%, transparent);
-  box-shadow: none;
-  opacity: 1;
-  cursor: default;
+  color: color-mix(in srgb, var(--hf-tx) 38%, transparent);
 }
-.hf-send[data-busy]:disabled {
-  background: var(--hf-send-bg);
-  color: var(--hf-send-fg);
-  cursor: progress;
-  opacity: .92;
+.hf-send[data-busy] svg { transform: translateY(-7px); opacity: 0; }
+.hf-send[data-busy]::after {
+  content: ""; position: absolute; inset: 8px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: currentColor;
+  animation: hf-send-rotate .75s linear infinite;
 }
-.hf-send-spin { animation: hf-send-rotate .85s linear infinite; }
 @keyframes hf-send-rotate { to { transform: rotate(360deg); } }
+.hf-composer[data-starting] { border-color: color-mix(in srgb, var(--hf-accent) 52%, var(--hf-line)); }
+.hf-composer[data-starting] textarea { opacity: 1; }
+.hf-page[data-static] .hf-toolbar :is(button, svg) { transition: none; }
+.hf-page[data-static] .hf-send[data-busy]::after { animation: none; border-color: currentColor; border-style: dotted; }
+.hf-page[data-static] .hf-send svg { transform: none; }
 
 /* 空态灵感胶囊行：4 枚短标，有输入时淡出隐藏并保留占位防输入卡跳动 */
 .hf-starters {
@@ -338,7 +338,7 @@
 }
 .hf-starter:active { transform: translateY(0); }
 .hf-ph[data-preview] { color: var(--hf-tx2); }
-.hf-sample :is(.hf-starter, .hf-ibtn, .hf-modechip, .hf-harness, .hf-send, .hf-hp-item, .hf-menu button):focus-visible {
+.hf-sample :is(.hf-starter, .hf-ibtn, .hf-workdir-chip, .hf-harness, .hf-send, .hf-hp-item):focus-visible {
   outline: 2px solid var(--hf-acc);
   outline-offset: 2px;
 }

@@ -1,0 +1,33 @@
+/* 只在首页交接时挂载。浮层不接管焦点、点击和消息状态。 */
+.hf-transfer {
+  position: fixed;
+  z-index: 110;
+  width: fit-content;
+  height: 48px;
+  pointer-events: none;
+}
+.hf-transfer-paper {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--line2);
+  border-radius: 16px;
+  background: var(--raised, var(--surf));
+  box-shadow: var(--fm-shadow-card);
+}
+.hf-transfer-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 100%;
+  padding: 0 14px 0 18px;
+  gap: 12px;
+  color: var(--fg);
+  font: 500 14px/1.5 var(--font-sans);
+  white-space: nowrap;
+}
+.hf-transfer-content span { overflow: hidden; text-overflow: ellipsis; }
+.hf-transfer-content svg { flex: none; color: var(--acc-fg, var(--acc)); transform: rotate(45deg); }
+#pane-flow[data-home-arrival] .wb-studio { animation: hf-workbench-in .32s cubic-bezier(.2,.7,.2,1) both; }
+#pane-flow[data-home-arrival] .wb-chat-empty { visibility: hidden; }
+@keyframes hf-workbench-in { from { opacity: 0; } to { opacity: 1; } }

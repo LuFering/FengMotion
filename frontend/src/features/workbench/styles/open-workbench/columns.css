@@ -10,6 +10,7 @@
   padding: 0;
   transition: grid-template-columns .18s cubic-bezier(.2, 0, 0, 1);
 }
+#pane-flow[data-home-arrival] .wb-a2.wb-studio .open-workbench-layout,
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-resizing],
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-editor='true'],
 #pane-flow .wb-a2.wb-studio .open-workbench-layout[data-narrow='true'] {
@@ -185,6 +186,12 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
   --lbx-input-max-height: min(180px, 25vh);
   --lbx-toolbar-gap: 6px;
   --lbx-placeholder: var(--tx3);
+}
+/* 输入引擎压平前会插入 600px 的隐藏舞台。只在挂载期预留单行高度，避免挤动消息流。 */
+#pane-flow .wb-a2.wb-studio .wb-compose-box > .lbx-host[data-mounting] {
+  height: calc(var(--lbx-empty-height) + 58px);
+  min-height: 0;
+  overflow: clip;
 }
 #pane-flow .wb-a2.wb-studio .wb-compose-box:focus-within {
   border-color: var(--focus-ring, var(--acc));

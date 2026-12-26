@@ -1,7 +1,7 @@
 import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { NOTICE_ICONS } from '@/shared/lib/status'
 import { Button } from '@/shared/ui/button'
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { loadSettings, subscribeSettings } from '@/features/settings/model/settings-model'
 import type * as React from 'react'
 import { fmtSize, shortenDir } from '@/features/home/model/homeFormat'
@@ -15,7 +15,11 @@ import { SkillPicker } from '@/features/skills/components/SkillPicker'
 import { HOME_KEY } from '@/features/skills/model/skillChoice'
 import { FILM_UPLOAD_MIME } from '@/features/chat/model/sendRequest'
 import type { UploadPurpose } from '@/features/chat/model/uploadPurpose'
-import { useHomeMorphMenu } from '@/features/home/hooks/useHomeMorphMenu'
+import { HintTooltip } from '@/shared/ui/tooltip'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
 
 const HOME_STARTERS = [
   { label: '香水广告', prompt: '做一条 15 秒香水广告，画面简洁、有质感' },
@@ -56,12 +60,11 @@ export interface HomeComposerProps extends ReturnType<typeof useResolvedEngineSe
   starting: boolean
   taRef: React.RefObject<HTMLTextAreaElement | null>
   videoRef: React.RefObject<HTMLInputElement | null>
-  workdirPath: string | null
   workdirs: Workdir[]
 }
 
 /** 首页的需求输入框：文字与附件输入、工作目录选择、执行引擎与模型设置、发送按钮及下方的状态提示。 */
-export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, draft, dragging, fileRef, imageRef, menu, notReady, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setMenu, setModel, setReasoningEffort, setWorkdirPath, startError, starting, taRef, videoRef, workdirPath, workdirs }: HomeComposerProps) {
+export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir, dirInputRef, draft, dragging, fileRef, imageRef, menu, notReady, queuedSend, cancelQueuedSend, phrase, phraseChunks, probe, removeAttachment, resolved, setAttachmentPurpose, selectWorkdir, send, setDraft, setDragging, setMenu, setModel, setReasoningEffort, setWorkdirPath, startError, starting, taRef, videoRef, workdirs }: HomeComposerProps) {
   const ime = useImeGuard()
   const sendKey = useSyncExternalStore(
     subscribeSettings,
@@ -72,17 +75,14 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
   const [preview, setPreview] = useState('')
   const [harnessPane, setHarnessPane] = useState<string | null>(null)
   const { brand: harness, availability: harnessState, harnessId, modelInvalid } = resolved
-  const addBtnRef = useRef<HTMLButtonElement>(null)
-  const addMenuRef = useRef<HTMLDivElement>(null)
-  const wdBtnRef = useRef<HTMLButtonElement>(null)
-  const wdMenuRef = useRef<HTMLDivElement>(null)
-
-  const addMorph = useHomeMorphMenu(menu === 'add', addBtnRef, addMenuRef, 'left')
-  const wdMorph = useHomeMorphMenu(menu === 'workdir', wdBtnRef, wdMenuRef, 'left')
-
   const engineTone = harnessState.state === 'misconfigured' ? 'error' : 'warn'
   const sendDisabled = starting || queuedSend || notReady || modelInvalid || (!draft.trim() && !attachments.length)
   const busySending = starting || queuedSend
+  const sendHint = starting ? '正在准备项目与会话' : queuedSend ? '正在检查引擎'
+    : modelInvalid ? (resolved.modelInvalidReason ?? '请重新选择模型')
+    : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}`
+    : sendDisabled ? '先输入制作要求或添加素材'
+    : !draft.trim() ? '带素材进入工作台' : '发送到工作台'
   const hasInput = Boolean(draft) || attachments.length > 0
   const previewText = !hasInput && !notReady && !busySending ? preview : ''
   const suggestion = previewText || (attachments.length ? '想怎么使用这些素材？' : phrase)
@@ -95,11 +95,11 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
       cancelQueuedSend()
     }}>
       <div className="hf-composer" data-drag={dragging || undefined}
-           inert={starting}
+           inert={starting} data-starting={starting || undefined}
            style={{ '--brand': harness.color } as React.CSSProperties}
            onMouseDown={(e) => {
              const target = e.target as HTMLElement
-             if (target.closest('button, a, input, textarea, select, [role="dialog"], .hf-menu, .hf-chip')) return
+             if (!e.currentTarget.contains(target) || target.closest('button, a, input, textarea, select, [role="dialog"], .hf-chip')) return
              e.preventDefault()
              taRef.current?.focus()
            }}
@@ -212,72 +212,59 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
           )}
         </div>
         <div className="hf-toolbar">
-          <div className="hf-btnwrap">
-            <button ref={addBtnRef} className="hf-ibtn" type="button" title="添加附件"
-                    aria-expanded={menu === 'add'} data-open={menu === 'add' || undefined}
-                    onClick={() => setMenu(menu === 'add' ? null : 'add')}>
-              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-            </button>
-            {addMorph.mounted && (
-              <div ref={addMenuRef} className="hf-menu"
-                   inert={menu !== 'add' || undefined}>
-                {/* 单行样式：左侧类型图标 + 名称，不接受更长的解释文字 */}
-                <button type="button" onClick={() => fileRef.current?.click()}>
-                  <span className="hf-mi-badge" data-kind="file" aria-hidden="true">
-                    <svg className="hf-mi" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
-                  </span>
-                  <span>文件</span>
-                </button>
-                <button type="button" onClick={() => imageRef.current?.click()}>
-                  <span className="hf-mi-badge" data-kind="image" aria-hidden="true">
-                    <svg className="hf-mi" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="1.6" /><path d="M4 17l5-4 4 3 3-2 4 3" /></svg>
-                  </span>
-                  <span>图片</span>
-                </button>
-                <button type="button" onClick={() => videoRef.current?.click()}>
-                  <span className="hf-mi-badge" data-kind="video" aria-hidden="true">
-                    <svg className="hf-mi" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M10 9l5 3-5 3z" /></svg>
-                  </span>
-                  <span>视频</span>
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="hf-modewrap" data-open={menu === 'workdir' || undefined}>
-            <button ref={wdBtnRef} className="hf-modechip hf-workdir-chip" type="button" aria-expanded={menu === 'workdir'} data-unset={currentWorkdir ? undefined : true}
-                    disabled={starting} onClick={() => setMenu(menu === 'workdir' ? null : 'workdir')}>
-              <svg className="hf-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-              {/* 按钮显示当前目录名（超长截到 6 个字符加省略号），未选时才是「工作目录」 */}
-              <span title={currentWorkdir ? currentWorkdir.path : undefined}>
-                {currentWorkdir ? shortenDir(currentWorkdir.label) : '新建项目'}
-              </span>
-              <svg className="hf-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
-            </button>
-            {wdMorph.mounted && (
-              <div ref={wdMenuRef} className="hf-menu hf-workdir-menu"
-                   inert={menu !== 'workdir' || undefined}>
+          <DropdownMenu modal={false} open={menu === 'add'} onOpenChange={open => setMenu(open ? 'add' : null)}>
+            <HintTooltip label="添加附件" meta={`已添加 ${attachments.length} / 6`} side="top">
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" size="icon" className="hf-ibtn" aria-label="添加附件">
+                  <UiIcon icon={SemIcons.plus} strokeWidth={2} />
+                </Button>
+              </DropdownMenuTrigger>
+            </HintTooltip>
+            <DropdownMenuContent className="fm-menu hf-action-menu" sideOffset={8} collisionPadding={10}>
+              <DropdownMenuLabel className="fm-menu-group">添加附件<span>{attachments.length} / 6</span></DropdownMenuLabel>
+              {([
+                ['图片', SemIcons.image, imageRef],
+                ['视频', SemIcons.film, videoRef],
+                ['文件', SemIcons.file, fileRef],
+              ] as const).map(([label, icon, input]) => (
+                <DropdownMenuItem key={label} disabled={attachments.length >= 6} onSelect={() => input.current?.click()}>
+                  <UiIcon icon={icon} />{label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu modal={false} open={menu === 'workdir'} onOpenChange={open => setMenu(open ? 'workdir' : null)}>
+            <HintTooltip label={currentWorkdir?.label ?? '选择项目'} side="top"
+                         meta={currentWorkdir?.path ?? '发送时新建，也可以选已有项目'}>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" className="hf-workdir-chip" data-on={currentWorkdir ? '' : undefined}
+                        aria-label={`选择项目：${currentWorkdir?.label ?? '新建项目'}`}>
+                  <UiIcon icon={currentWorkdir ? SemIcons.folderOpen : SemIcons.folderPlus} />
+                  <span>{currentWorkdir ? shortenDir(currentWorkdir.label) : '新建项目'}</span>
+                  <UiIcon icon={SemIcons.chevronDown} size="xs" className="hf-chev" />
+                </Button>
+              </DropdownMenuTrigger>
+            </HintTooltip>
+            <DropdownMenuContent className="fm-menu hf-action-menu hf-project-menu" sideOffset={8} collisionPadding={10}>
+              <DropdownMenuLabel className="fm-menu-group">选择项目</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={currentWorkdir?.path ?? ''}
+                                      onValueChange={path => path ? selectWorkdir(path) : setWorkdirPath(null)}>
+                <DropdownMenuRadioItem value=""><UiIcon icon={SemIcons.folderPlus} />发送时新建项目</DropdownMenuRadioItem>
                 <div className="hf-wd-list">
-                  <button type="button" className={workdirPath === null ? 'is-sel' : undefined} onClick={() => { setWorkdirPath(null); setMenu(null) }}>
-                    <span>发送时新建项目</span>
-                    <span className="hf-ck">✓</span>
-                  </button>
-                  {workdirs.map((d) => (
-                    <button key={d.path} type="button" className={workdirPath === d.path ? 'is-sel' : undefined}
-                            title={d.path}
-                            onClick={() => selectWorkdir(d.path)}>
-                      <svg className="hf-wd-folder" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-                      <span>{d.label}</span><span className="hf-ck">✓</span>
-                    </button>
+                  {workdirs.map(d => (
+                    <DropdownMenuRadioItem key={d.path} value={d.path}>
+                      <UiIcon icon={SemIcons.folder} />
+                      <span className="hf-project-info"><span>{d.label}</span><small>{d.path}</small></span>
+                    </DropdownMenuRadioItem>
                   ))}
                 </div>
-                <div className="hf-wd-sep" />
-                <button type="button" className="hf-wd-add" onClick={() => dirInputRef.current?.click()}>
-                  <svg className="hf-wd-plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                  <span>添加工作目录…</span>
-                </button>
-              </div>
-            )}
-          </div>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => dirInputRef.current?.click()}>
+                <UiIcon icon={SemIcons.plus} />添加工作目录…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {/* 技能选择：没有已启用的技能时不出现（见 SkillPicker） */}
           <SkillPicker choiceKey={HOME_KEY} projectId={projectId} disabled={starting} />
           <span className="hf-spacer" />
@@ -296,21 +283,17 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
               onModelChange={setModel}
               onEffortChange={setReasoningEffort}
             />
-            <button className="hf-send" type="button"
-                    disabled={starting || queuedSend || notReady || modelInvalid || (!draft.trim() && !attachments.length)}
-                    data-ready={!sendDisabled || undefined}
-                    data-busy={busySending || undefined}
-                    title={starting ? '正在准备…' : queuedSend ? '正在检查引擎…' : modelInvalid ? (resolved.modelInvalidReason ?? '请重新选择模型') : notReady ? `${harness.name} ${AVAILABILITY_LABEL[harnessState.state]}` : '开始制作：发送需求'}
-                    onClick={() => void send()} aria-label={starting ? '正在准备' : queuedSend ? '正在检查引擎' : '开始制作'}>
-              {busySending ? (
-                <svg className="hf-send-spin" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="8" strokeOpacity=".25" />
-                  <path d="M12 4a8 8 0 0 1 8 8" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-              )}
-            </button>
+            <HintTooltip side="top" label={sendHint}
+                         kbd={sendDisabled ? undefined : sendKey === 'mod-enter' ? [isMac ? '⌘' : 'Ctrl', 'Enter'] : 'Enter'}>
+              <span className="hf-send-wrap">
+                <Button className="hf-send" type="button" variant="ghost" size="icon"
+                        disabled={sendDisabled} data-busy={busySending || undefined}
+                        aria-busy={busySending} aria-label={starting ? '正在准备' : queuedSend ? '正在检查引擎' : '开始制作'}
+                        onClick={() => void send()}>
+                  <UiIcon icon={SemIcons.arrowUp} strokeWidth={2.4} />
+                </Button>
+              </span>
+            </HintTooltip>
           </div>
         </div>
       </div>
@@ -342,7 +325,7 @@ export function HomeComposer({ projectId, addFiles, attachments, currentWorkdir,
         <span role="status">正在检查引擎…检查完成后自动发送</span>
         <Button type="button" variant="ghost" size="sm" onClick={cancelQueuedSend} aria-label="取消自动发送" title="取消自动发送 (Esc)">取消</Button>
       </div>}
-      {starting && <p className="hf-entry-status" role="status">正在准备项目与会话…</p>}
+      {starting && <p className="hf-entry-status" role="status">正在打开工作台对话…</p>}
       {startError && !notReady && !probe.stale && (
         <p className="fm-hint hf-entry-error" data-tone="error" role="alert">
           <UiIcon icon={SemIcons[NOTICE_ICONS.error]} size="sm" />
