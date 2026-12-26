@@ -207,21 +207,33 @@ public class ProjectFilmRenderService {
      * @return 渲染了哪些帧
      */
     List<Integer> probeRenderable(Path workspace) {
+        return probeRenderable(workspace, readMeta(workspace), -1, -1);
+    }
+
+    List<Integer> probeRenderable(Path workspace, RequirementChecks.Meta meta, long startMs, long endMs) {
         var config = configs.read(workspace);
-        int duration;
-        double fps;
-        if (config.shotTimeline() != null) {
-            duration = config.shotTimeline().durationInFrames();
-            fps = config.shotTimeline().fps();
-        } else {
-            var meta = renderer.inspectMeta(workspace, config);
-            duration = meta.durationInFrames();
-            fps = meta.fps();
-        }
-        /* RC8：短片约按秒、长片等距抽帧；检查结果仅代表样本，不能保证覆盖每一秒。 */
-        List<Integer> frames = FrameAudit.sample(duration, fps);
+        List<Integer> frames = probeFrames(meta, startMs, endMs);
         for (var batch : FrameAudit.batches(frames)) renderer.renderStills(workspace, config, batch, workspace.resolve(RenderCheck.OUT_DIR));
         return frames;
+    }
+
+    /** 额外核对首个实际变动的字幕区间。保留首、中、尾及原有采样上限。 */
+    static List<Integer> probeFrames(RequirementChecks.Meta meta, long startMs, long endMs) {
+        int duration = meta.durationInFrames();
+        var frames = FrameAudit.sample(duration, meta.fps());
+        if (startMs < 0) return frames;
+        int frame = (int) Math.ceil(startMs * meta.fps() / 1000.0);
+        if (frame >= duration || frame * 1000.0 >= endMs * meta.fps())
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "frame_out_of_range", "调整的字幕没有落在可显示的视频帧上");
+        if (frames.contains(frame)) return frames;
+        var selected = new java.util.TreeSet<>(frames);
+        if (selected.size() >= FrameAudit.MAX_FRAMES) {
+            var required = RenderCheck.frames(duration);
+            selected.remove(frames.stream().filter(f -> !required.contains(f))
+                    .min(java.util.Comparator.comparingInt(f -> Math.abs(f - frame))).orElseThrow());
+        }
+        selected.add(frame);
+        return List.copyOf(selected);
     }
 
     void requireProject(String projectId) {

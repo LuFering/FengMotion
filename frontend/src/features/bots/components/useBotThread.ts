@@ -20,7 +20,7 @@ export interface BotThreadState {
  * 运行中不轮询消息：运行中那一轮由创作回合（useCreationTurns）合成显示；
  * `refreshKey` 变化（运行结束、发出新消息）时重读一次，让真实回复接替合成条目。
  */
-export function useBotThread(sessionId: string | null, refreshKey: string): BotThreadState {
+export function useBotThread(projectId: string, sessionId: string | null, refreshKey: string): BotThreadState {
   const [state, setState] = useState<{ sid: string | null; messages: ViewMessage[]; loaded: boolean; error: string | null }>(
     { sid: null, messages: [], loaded: false, error: null },
   )
@@ -39,7 +39,7 @@ export function useBotThread(sessionId: string | null, refreshKey: string): BotT
         const seen = new Set<string>()
         let cursor: string | undefined
         do {
-          const page = await studioHttpApi().chat.listMessages(sessionId, { limit: 200, cursor, signal: controller.signal })
+          const page = await studioHttpApi().chat.listMessages(sessionId, { projectId, limit: 200, cursor, signal: controller.signal })
           items.push(...page.items)
           if (page.nextCursor && seen.has(page.nextCursor)) throw new Error('消息分页游标重复')
           if (page.nextCursor) seen.add(page.nextCursor)
@@ -56,7 +56,7 @@ export function useBotThread(sessionId: string | null, refreshKey: string): BotT
       }
     })()
     return () => controller.abort()
-  }, [sessionId, refreshKey, tick])
+  }, [projectId, sessionId, refreshKey, tick])
 
   if (!sessionId) return { messages: [], loaded: true, error: null, reload }
   if (state.sid !== sessionId) return { messages: [], loaded: false, error: null, reload }

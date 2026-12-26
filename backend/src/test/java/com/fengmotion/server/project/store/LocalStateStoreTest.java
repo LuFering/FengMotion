@@ -23,6 +23,23 @@ class LocalStateStoreTest {
   assertEquals("first",store.list("workbench-job","project",100).getFirst().id());
   assertThrows(ApiException.class,()->store.list("workbench-job","project",0));
  }
+ @Test void restartInterruptsOnlyUnfinishedDelegationsAndKeepsTheirProjectAndCandidates(){
+  var initial=store();
+  for (String state : java.util.List.of("queued","running","cancelling","delivered","applied","awaiting_info")) {
+   var row=new ObjectMapper().createObjectNode().put("state",state).put("summary","旧状态");
+   if (state.equals("delivered")) row.put("snapshot","candidate");
+   initial.put("bot-task",state,"project",0,row,false);
+  }
+  var restarted=store();
+  assertTrue(restarted.list("bot-task","another",100).isEmpty());
+  for (var doc : restarted.list("bot-task","project",100)) {
+   boolean active=java.util.Set.of("queued","running","cancelling").contains(doc.id());
+   assertEquals(active ? "interrupted" : doc.id(),doc.data().path("state").asText());
+   assertEquals(active,doc.data().has("error"));
+   if (active) assertEquals(doc.updatedAt(),doc.data().path("updatedAt").asText());
+   if (doc.id().equals("delivered")) assertEquals("candidate",doc.data().path("snapshot").asText());
+  }
+ }
  @Test void durableVersionsRetriesConflictsAndTombstones()throws Exception{
   var s=store();var json=new ObjectMapper();var first=s.put("workflow","a","p",0,json.readTree("{\"name\":\"旧\"}"),false);
   assertEquals(1,first.revision());assertEquals(1,s.put("workflow","a","p",0,first.data(),false).revision());

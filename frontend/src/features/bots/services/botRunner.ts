@@ -221,11 +221,11 @@ function startingKey(botId: string, projectId: string): string {
   return `${botId}\u0000${projectId}`
 }
 
-async function sendUserMessage(sessionId: string, bot: Bot, text: string): Promise<string> {
+async function sendUserMessage(projectId: string, sessionId: string, bot: Bot, text: string): Promise<string> {
   const message = await studioHttpApi().chat.sendMessage(
     sessionId,
     { text, ...(bot.outputMode === 'ask' ? { mode: 'ask' as const } : {}) },
-    { idempotencyKey: crypto.randomUUID() },
+    { projectId, idempotencyKey: crypto.randomUUID() },
   )
   if (!message || !message.id) throw new Error('服务端没有返回消息 id')
   return message.id
@@ -327,11 +327,11 @@ export async function sendToBot(args: SendToBotArgs): Promise<BotRun> {
 
     let userMessageId: string
     try {
-      userMessageId = await sendUserMessage(sessionId, bot, prompt)
+      userMessageId = await sendUserMessage(projectId, sessionId, bot, prompt)
     } catch (error) {
       if (mode === 'followup' && isMissingSessionError(error)) {
         setBotThread(bot.id, projectId, null)
-        throw new Error('原对话已不存在，已为你重新开始，请再发一次')
+        throw new Error('当前项目找不到原对话，已保留草稿，请重新发送')
       }
       if (createdSessionId) {
         // 首条消息没有发出去：刚建的会话里一条消息都没有，删掉它，也不记入对话线；

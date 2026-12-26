@@ -5,12 +5,14 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { BOT_STAGE_LABEL, type Bot, type BotTaskState, type BotTemplate } from '../model/types'
 import { identity, type ComposerDraft } from '../model/team'
 import { BotAvatar, MemberFace } from './BotParts'
+import { projectTaskState, projectTaskTitle, type ProjectBotTask } from '../model/projectTasks'
 import { TASK_STATE_VIEW } from './botFormat'
 
 export interface TaskItem {
   bot: Bot
   task: BotTaskState
   draft?: ComposerDraft
+  dispatch?: ProjectBotTask
 }
 
 export function NewBotMenu({ templates, onCreate, trigger, side = 'top' }: {
@@ -82,9 +84,10 @@ export function BotTaskList({ items, selectedId, onSelect, templates, onCreate }
         } />
       </header>
       <div ref={listRef} className="bt-task-scroll">
-        {items.map(({ bot, task, draft }) => {
+        {items.map(({ bot, task, draft, dispatch }) => {
           const pending = draft?.assigning && task !== 'running'
-          const view = pending ? { s: 'waiting', label: '待确认' } : TASK_STATE_VIEW[task]
+          const auto = dispatch && !pending && task !== 'running' ? dispatch : null
+          const view = auto ? projectTaskState(auto) : pending ? { s: 'waiting', label: '待确认' } : TASK_STATE_VIEW[task]
           return (
             <Button type="button" variant="ghost" className="bt-task" key={bot.id}
                     tabIndex={tabStop === bot.id ? 0 : -1} data-bot-id={bot.id} aria-pressed={bot.id === selectedId}
@@ -95,7 +98,7 @@ export function BotTaskList({ items, selectedId, onSelect, templates, onCreate }
                 <span className="bt-task-name">{identity(bot).title}</span>
                 <span className="bt-task-state" data-s={view.s}>
                   <i className="fm-dot" data-s={view.s} aria-hidden="true" />
-                  <span>{task === 'idle' && !pending ? '待分配任务' : bot.deliverable + ' · ' + view.label}</span>
+                  <span>{auto ? projectTaskTitle(auto) + ' · ' + view.label : task === 'idle' && !pending ? '待分配任务' : bot.deliverable + ' · ' + view.label}</span>
                 </span>
               </span>
             </Button>

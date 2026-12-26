@@ -5,7 +5,7 @@ import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { toast } from '@/shared/lib/toast'
 import type { Bot, BotRun } from '../model/types'
-import { fmtStamp } from './botFormat'
+import { fmtStamp, requirementText } from './botFormat'
 
 /** 只展示当前会话中本机留存的完成稿，采用和复制都使用同一份原文。 */
 export function BotManuscript({ bot, runs, extraFor, onRevise }: {
@@ -44,10 +44,10 @@ export function BotManuscript({ bot, runs, extraFor, onRevise }: {
         <details className="bt-request">
           <summary>
             <UiIcon icon={SemIcons.chevronRight} size="xs" />
-            <span>{run.userText || '查看本轮要求'}</span>
+            <span>{requirementText(run.userText) || '查看本轮要求'}</span>
             <span>本轮要求</span>
           </summary>
-          {run.userText || run.prompt}
+          {requirementText(run.userText || run.prompt)}
         </details>
         {bot.templateId === 'subtitle' ? <div className="bt-lines">{text}</div> :
           <MarkdownText text={text} projectId={run.projectId} />}

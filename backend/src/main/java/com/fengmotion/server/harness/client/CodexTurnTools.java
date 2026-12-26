@@ -27,9 +27,10 @@ public interface CodexTurnTools extends AutoCloseable {
             result = tools.invoke(name, params.path("arguments"));
             // Record only trusted identifiers and status, never the supplied subtitle text.
             ObjectNode trace = json.objectNode();
-            for (String field : new String[]{"taskId", "state", "error"}) {
+            for (String field : new String[]{"taskId", "state", "capability", "botId"}) {
                 if (result.has(field)) trace.set(field, result.get(field));
             }
+            if (result.has("error")) trace.put("error", result.has("capability") ? "task_failed" : result.path("error").asText());
             listener.onToolCall(callId, name, trace.toString());
             listener.onToolResult(callId, trace.toString(), result.has("error"));
         }

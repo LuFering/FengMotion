@@ -56,6 +56,29 @@ class ChatMessageApiTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Test
+    void scopesHistoryAndSendBeforeIdempotentReplay() throws Exception {
+        String session = createSession();
+        String project = sessions.findById(session).orElseThrow().projectId();
+        String other = createProject();
+        String path = "/api/chat-sessions/" + session + "/messages";
+        String key = UUID.randomUUID().toString();
+        String body = """
+                {"text":"仅属于当前项目"}
+                """;
+        mvc.perform(post(path).param("projectId", project).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isAccepted());
+        mvc.perform(get(path).param("projectId", other)).andExpect(status().isNotFound());
+        mvc.perform(post(path).param("projectId", other).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(path).param("projectId", other).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path).param("projectId", project)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+    }
+
     /** 发送消息返回 202 + { message }，消息本体带真实序号与用户角色。 */
     @Test
     void sendsMessageWithAcceptedEnvelope() throws Exception {

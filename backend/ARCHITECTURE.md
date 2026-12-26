@@ -6,6 +6,8 @@
 
 ## 运行边界
 
+- 工作台的工程委托在 `BotTurn` 回合锁内校验工具键。`BotProjectTasks` 在核对用户意图、工作稿及续答来源后，只在本回合已创建的工程任务中查重。不同键可以指向同一任务，停止、取回和采用沿用同一任务编号。
+
 - 精确元素由 `CreateRequest.SourceNote` 配对要求与 JSX，`SourceTargetService` 负责按文件检测冲突并重新解析候选。单处与多处共用副本、写锁、快照和取消检查。
 
 - `CreationScope` 的多条批注可含画面区域。按原始帧的几何和时间检查每个子范围。`CreateRequest` 限制参考图和范围的组合，图片仍经现有创作作业的单图通道传递。精确源码修改仍由 `SourceTargetService` 单独执行。
@@ -77,6 +79,10 @@ backend/
 持久化混用 MyBatis / MyBatis-Plus 和 JDBC。`SqliteProjectSceneRepository`、`SqliteProjectPurgeRepository`、`CreationTaskStore`、`LocalStateStore`、语义索引和语义建议等仍直接使用 JDBC；`CreationStateStore` 保存项目内最近创作状态文件。建表也分布在 schema.sql、DatabaseMigration 和 LocalStateStore 初始化中，详见体系地图。目录迁移不顺便替换持久化技术。
 
 ## 协作边界
+
+- `BotAssetRepair` 只扫描副本里的工程脚本与 public 图片，按本轮画面附件、用户指定路径或原件指纹核对输入。校验解码、大小与指纹后补回缺失位置。
+
+- 工程委托由 `BotTurn` 绑定已校验的工作台会话和基线，`BotProjectTasks` 管理候选、持久状态与试渲。小字由 `BotCaptionReflow` 校验字幕与断点。小帧由 `BotAssetRepair` 核对素材授权与原图。白白经 `BotRenderRepair` 调用 `remotion/inspect-bot-compositions.mjs` 静态分析注册入口和合成，试渲使用既有工程渲染器。`BotTaskController` 只提供项目范围内的读取、停止与手动采用。自动应用共享父回合检查点，手动应用单独建立检查点。
 
 - 工作台派遣的入口在 `creation.service.SourceDraftService`。每个允许派遣的父作业拥有一个 `BotTurn`，负责能力发现、任务键、状态和结果。内置 `SubtitleLineReport` 在独立虚拟线程执行字数核查。报告写在项目 `.fengmotion/bot-reports/`，与工作稿和渲染产物隔离。
 - `harness.client.CodexTurnTools` 隔离原生工具协议。`NativeHarnesses` 只在本轮持有回调时处理调用，按线程和回合校验并沿用父作业的取消与活动流。热进程不保存任务权限。

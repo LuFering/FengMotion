@@ -27,6 +27,50 @@ class BotTurnTest {
     private BotTurn scope() { return new BotTurn(root, "project", "chat", "request", queue::add); }
     private ObjectNode ref(ObjectNode task) { return json.createObjectNode().put("taskId", task.get("taskId").textValue()); }
 
+    @Test void onlyEquivalentEngineeringInputsInTheSameTurnAndSourceAreReused() {
+        var row = json.createObjectNode().put("projectId", "p").put("sessionId", "s").put("requestId", "r")
+                .put("botId", "subtitle").put("capability", "subtitle.reflow.v1").put("sourceHash", "source").put("baseVersion", 0);
+        row.putObject("input").put("track", "public/captions/main.json");
+        var alias = row.deepCopy().put("taskId", "first").put("state", "awaiting_info").put("baseVersion", 0L);
+        alias.putObject("input").put("maxChars", 16).put("track", "captions/main.json");
+        assertTrue(BotProjectTasks.sameDispatch(row, alias));
+        assertFalse(row.path("input").has("maxChars"));
+        for (String field : List.of("projectId", "sessionId", "requestId", "botId", "capability", "sourceHash", "previousTaskId"))
+            assertFalse(BotProjectTasks.sameDispatch(row, alias.deepCopy().put(field, "other")), field);
+        assertFalse(BotProjectTasks.sameDispatch(row, alias.deepCopy().put("baseVersion", 1)));
+        alias.withObject("input").put("maxChars", 10);
+        assertFalse(BotProjectTasks.sameDispatch(row, alias));
+        alias.withObject("input").put("maxChars", 16).put("track", "captions/other.json");
+        assertFalse(BotProjectTasks.sameDispatch(row, alias));
+        row.put("botId", "visual").put("capability", "asset.repair.v1");
+        row.putObject("input").put("replacement", "public/uploads/a.png").put("expectedSha256", "AA".repeat(32));
+        var photo = row.deepCopy();
+        photo.putObject("input").put("replacement", "uploads/a.png").put("expectedSha256", "aa".repeat(32));
+        assertTrue(BotProjectTasks.sameDispatch(row, photo));
+        photo.withObject("input").put("replacement", "uploads/b.png");
+        assertFalse(BotProjectTasks.sameDispatch(row, photo));
+    }
+
+    @Test void adoptionNeedsAnExplicitEditAndHonoursInspectionOnlyRequests() {
+        for (String instruction : List.of("只检查字幕，不要断行", "先别应用修复结果", "修好后等我确认", "请给建议，禁止写回", "preview only, fix later", "检查一下"))
+            assertFalse(BotTurn.allowsAdoption(instruction), instruction);
+        assertTrue(BotTurn.allowsAdoption("把字幕分成两行，不改原文。"));
+        assertTrue(BotProjectTasks.mentioned("用 captions/main.json。", "captions/main.json"));
+        assertFalse(BotProjectTasks.mentioned("用别的目录 other/captions/main.json", "captions/main.json"));
+        assertFalse(BotProjectTasks.mentioned("用 captions/main.json.bak", "captions/main.json"));
+        assertEquals("captions/main.json", BotCaptionReflow.explicitTrack("main", "选择 captions/main.json。"));
+        assertEquals("main", BotCaptionReflow.explicitTrack("main", "选择 captions/main.json 还是 captions/main.srt？"));
+        assertEquals("main", BotCaptionReflow.explicitTrack("main", "请检查字幕。"));
+    }
+
+    @Test void subtitleBreaksPreserveAllCodePointsAndNeverSplitWordsOrNumbers() throws Exception {
+        BotCaptionReflow.verify("山风🌙茶园", "山风🌙\n茶园", 3);
+        for (String bad : List.of("山风茶园", "山风🌙茶园", "山风\n🌙\n茶园", "山风🌙茶园\n"))
+            assertThrows(java.io.IOException.class, () -> BotCaptionReflow.verify("山风🌙茶园", bad, 3));
+        for (String bad : List.of("12\n%", "A\nI", "茶园\n，清晨"))
+            assertThrows(java.io.IOException.class, () -> BotCaptionReflow.verify(bad.replace("\n", ""), bad, 10));
+    }
+
     @Test void submitsOnceAndVerifiesRealFileWithoutEchoingText() throws Exception {
         try (var bots = scope()) {
             var list = bots.invoke("fm_bot_list", json.createObjectNode());

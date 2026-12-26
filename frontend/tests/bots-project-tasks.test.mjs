@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup as render } from 'react-dom/server'
+import { fakeStudio, startViteForModules } from './support/fake-studio.mjs'
+
+let server, api, tasks, service, bot, botModel, Assignment, ProjectTaskDetails, BotExecution
+const project = { id: 'project-a', name: '春日茶园' }
+const task = {
+  projectId: project.id, sessionId: 'session-a', requestId: 'request-a', taskId: 'task-a',
+  botId: 'subtitle', capability: 'subtitle.reflow.v1', state: 'delivered', updatedAt: '2026-12-25T12:00:00.000Z',
+  summary: '字幕已按语义断行', changedFiles: ['captions/main.json'], sourceHash: 'hash-a',
+}
+
+before(async () => {
+  server = await startViteForModules()
+  api = await server.ssrLoadModule('/src/api/index.ts')
+  tasks = await server.ssrLoadModule('/src/features/bots/model/projectTasks.ts')
+  service = await server.ssrLoadModule('/src/features/bots/services/projectTasks.ts')
+  const { BOT_TEMPLATES } = await server.ssrLoadModule('/src/features/bots/model/templates.ts')
+  botModel = await server.ssrLoadModule('/src/features/bots/model/botModel.ts')
+  bot = botModel.newBotFromTemplate(BOT_TEMPLATES.find(t => t.id === task.botId), task.updatedAt, 'local-owner')
+  ;({ Assignment } = await server.ssrLoadModule('/src/features/bots/components/Assignment.tsx'))
+  ;({ ProjectTaskDetails } = await server.ssrLoadModule('/src/features/bots/components/ProjectTask.tsx'))
+  ;({ BotExecution } = await server.ssrLoadModule('/src/features/bots/components/BotExecution.tsx'))
+})
+
+after(async () => {
+  api?.installStudioHttpApi(null)
+  await server?.close()
+})
+
+test('同一角色的本机副本不重复认领派遣，当前项目按运行、待答、最近结果展示', () => {
+  const copy = { ...bot, id: 'local-copy', createdAt: '2026-12-26T00:00:00.000Z' }
+  const waiting = { ...task, taskId: 'ask', state: 'awaiting_info' }
+  const active = { ...task, taskId: 'active', state: 'running' }
+  const list = [task, waiting, active, { ...task, projectId: 'project-b' }, { ...task, capability: 'subtitle.line_length.v1' }]
+  const owned = tasks.tasksByMember(project.id, [copy, bot], list)
+  assert.deepEqual([...owned.keys()], [bot.id])
+  assert.deepEqual(owned.get(bot.id), [task, waiting, active])
+  assert.equal(tasks.featuredTask(owned.get(bot.id)), active)
+  assert.equal(tasks.featuredTask([task, waiting]), waiting)
+  assert.equal(tasks.featuredTask([task]), task)
+  assert.equal(tasks.featuredTask([]), undefined)
+})
+
+test('派遣读取传取消信号并隔离异项目，不把格式错误当成空清单', async () => {
+  const signal = new AbortController().signal
+  const payload = { items: [task, null, { ...task, projectId: 'project-b' }, { ...task, botId: 'review' },
+    { ...task, requestId: '' }, { ...task, botId: undefined, capability: undefined }] }
+  const studio = fakeStudio({ 'http.get': async () => payload })
+  api.installStudioHttpApi(studio.client)
+  assert.deepEqual(await service.readProjectTasks(project.id, signal), [task])
+  assert.deepEqual(studio.calls[0], ['http.get', '/projects/project-a/bot-tasks', { signal }])
+  delete payload.items
+  await assert.rejects(service.readProjectTasks(project.id, signal), /列表格式异常/)
+})
+
+test('只有同一项目、会话和能力下的明确续答才会关闭旧问题入口', () => {
+  const question = { ...task, taskId: 'q1', state: 'awaiting_info', summary: '选哪条字幕？', question: '选哪条字幕？' }
+  const reply = { ...task, previousTaskId: question.taskId, state: 'applied' }
+  const list = tasks.markAnsweredTasks([reply, question])
+  assert.equal(tasks.featuredTask(list), reply)
+  assert.equal(tasks.projectTaskState(list[1]).label, '已回答')
+  assert.equal(question.answered, undefined)
+  const html = render(h(ProjectTaskDetails, { bot, projectName: project.name, task: list[1] }))
+  assert.doesNotMatch(html, /去工作台回答|待确认/)
+  assert.equal(html.match(/选哪条字幕？/g)?.length, 1)
+  for (const field of ['sessionId', 'projectId', 'capability', 'previousTaskId']) {
+    assert.equal(tasks.featuredTask(tasks.markAnsweredTasks([{ ...reply, [field]: 'other' }, question])), question)
+  }
+})
+
+test('首轮重试逐字还原含快捷意图的补充要求，修改指令或写权限后不能直接重放', () => {
+  const extra = '只保留口播。\n补充要求：需要短一点。'
+  const inputs = { draft: '今天在山谷采茶。' }
+  const first = { turn: 'brief', inputs, outputMode: bot.outputMode, prompt: botModel.renderBrief(bot, inputs, extra) }
+  assert.equal(botModel.retryBriefExtra(bot, first), extra)
+  assert.equal(botModel.retryBriefExtra(bot, { ...first, prompt: botModel.renderBrief(bot, inputs) }), '')
+  assert.equal(botModel.retryBriefExtra({ ...bot, instruction: '改了要求' }, first), null)
+  assert.equal(botModel.retryBriefExtra({ ...bot, outputMode: 'draft' }, first), null)
+})
+
+test('只有待应用候选能带原指纹提交，只有排队和运行可停止，越界响应不能更新当前任务', async () => {
+  const studio = fakeStudio({ 'http.post': async path => ({ ...task, state: path.endsWith('/apply') ? 'applied' : 'cancelling' }) })
+  api.installStudioHttpApi(studio.client)
+  assert.equal((await service.changeProjectTask(project.id, task, 'apply')).state, 'applied')
+  for (const state of ['queued', 'running']) {
+    assert.equal((await service.changeProjectTask(project.id, { ...task, state }, 'cancel')).state, 'cancelling')
+  }
+  for (const state of ['applied', 'unchanged', 'cancelled', 'cancelling', 'failed', 'interrupted', 'awaiting_info']) {
+    for (const action of ['apply', 'cancel']) {
+      await assert.rejects(service.changeProjectTask(project.id, { ...task, state }, action), /任务状态有变化/)
+    }
+  }
+  await assert.rejects(service.changeProjectTask(project.id, { ...task, sourceHash: ' ' }, 'apply'), /任务状态有变化/)
+  await assert.rejects(service.changeProjectTask(project.id, task, 'cancel'), /任务状态有变化/)
+  await assert.rejects(service.changeProjectTask('project-b', task, 'apply'), /不属于当前项目/)
+  assert.deepEqual(studio.calls, [
+    ['http.post', '/projects/project-a/bot-tasks/task-a/apply', { sourceHash: 'hash-a' }],
+    ['http.post', '/projects/project-a/bot-tasks/task-a/cancel', {}],
+    ['http.post', '/projects/project-a/bot-tasks/task-a/cancel', {}],
+  ])
+  for (const field of ['projectId', 'sessionId', 'requestId', 'taskId', 'botId', 'capability']) {
+    api.installStudioHttpApi(fakeStudio({ 'http.post': async () => ({ ...task, [field]: 'other' }) }).client)
+    await assert.rejects(service.changeProjectTask(project.id, task, 'apply'), /返回了其他任务/)
+  }
+})
+
+test('手动任务保留一份可编辑要求、来源、写入范围与唯一确认操作', () => {
+  const properties = { bot, project, draft: { assigning: true, source: { label: '小羽的口播' } } }
+  const editor = h('textarea', { defaultValue: '分行要求' })
+  const html = render(h(Assignment, properties, editor))
+  assert.match(html, /小字 负责 · 来自小羽的口播/)
+  assert.match(html, /只回复，不改工作稿/)
+  assert.equal(html.match(/确认分配/g)?.length, 1)
+  assert.equal(html.match(/分行要求/g)?.length, 1)
+  assert.doesNotMatch(html, /bt-send|bt-preview/)
+  assert.match(render(h(Assignment, { ...properties, bot: { ...bot, outputMode: 'draft' } }, editor)), /会直接修改工作稿/)
+})
+
+test('派遣详情展示来源、实际文件和阶段对应操作，追问回工作台，应用和出片分开', () => {
+  const detail = (overrides, stale = false) => render(h(ProjectTaskDetails, { bot, projectName: project.name, task: { ...task, ...overrides }, stale }))
+  assert.match(detail({}), /工作台派遣/)
+  assert.match(detail({}), /captions\/main.json/)
+  assert.match(detail({}), /采用到工作稿/)
+  assert.match(detail({ candidateHash: 'hash-c' }), /交付 <code>hash-c/)
+  const files = detail({ track: 'captions/main.json', maxChars: 10, changedFiles: ['public/captions/reflow-task-a.json', 'src/index.tsx'] })
+  assert.match(files, /原字幕轨.*main.json.*每行最多 10 字.*新版字幕轨 · JSON.*src\/index.tsx/)
+  assert.match(files, /<details.*文件路径和指纹.*reflow-task-a.json.*<\/details>/)
+  assert.match(files, /采用到工作稿.*<details/, '展开指纹时不应将采用按钮挤到折叠内容后方')
+  assert.match(detail({ botId: 'visual', replacement: 'uploads/hero.png', match: 'expectedSha256' }), /指纹匹配的原件.*hero.png/)
+  assert.doesNotMatch(detail({}), /已写入工作稿|已出片/)
+  assert.match(detail({}, true), /暂时无法更新任务/)
+  assert.doesNotMatch(detail({ sourceHash: null }), /采用到工作稿/)
+  assert.match(detail({ state: 'running' }), /停止任务/)
+  assert.match(detail({ state: 'awaiting_info', question: '使用哪条字幕？', choices: ['中文', '英文'] }), /中文.*英文.*去工作台回答/)
+  assert.match(detail({ state: 'applied', afterHash: 'hash-b' }), /已写入工作稿.*hash-b/)
+  assert.doesNotMatch(detail({ state: 'applied' }), /采用到工作稿|已出片/)
+  assert.match(detail({ state: 'failed', error: '找不到字幕' }), /执行失败.*找不到字幕/)
+  assert.match(detail({ state: 'cancelled' }), /已停止/)
+})
+
+test('本轮进度默认不展开历史和长表，区分停止、失败、未知与已采用', () => {
+  const latest = {
+    id: 'r1', projectId: project.id, userMessageId: 'u1', turn: 'brief', outputMode: 'ask', userText: '按语义断行',
+    phases: ['analyzing'], startedAt: task.updatedAt, finishedAt: '2026-12-25T12:00:08.000Z', reply: '一段较长的正文',
+  }
+  const panel = (state, extra = {}) => render(h(BotExecution, { bot, projectName: project.name, task: 'review',
+    thread: { messages: [] }, runs: [{ ...latest, state }], onRetry() {}, ...extra }))
+  const stopped = panel('cancelled')
+  assert.match(stopped, /查看完整执行记录/)
+  assert.match(stopped, /已停止.*8s.*按语义断行.*重新执行/)
+  assert.doesNotMatch(stopped, /一段较长的正文|open-workbench-thread|执行失败/)
+  assert.match(panel('unknown'), /重新读取状态/)
+  assert.doesNotMatch(panel('unknown'), /重新执行/)
+  assert.match(panel('completed', { adoptedAt: task.updatedAt }), /稿件采用.*已写入项目方案.*工作稿.*本轮只回复，未写入工作稿/)
+})

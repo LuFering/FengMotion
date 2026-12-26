@@ -151,7 +151,7 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
               <UiIcon icon={SemIcons.back} size="sm" />
             </Button>
           </HintTooltip>}
-          <strong>{source ? '引用采用稿' : 'Bot 任务'}</strong>
+          <strong>{source ? '引用采用稿' : '手动分配的任务'}</strong>
           <span>{projectName}</span>
         </header>
         {saveError && <p role="alert">{saveError}</p>}
@@ -172,14 +172,14 @@ export function ProjectBotMenu({ projectId, projectName, onOpen, onReference }: 
           <div className="bt-project-scroll" key={tab}>
             {tab === 'tasks' ? tasks.length ? tasks.map((task) => (
               <TaskRow key={task.bot.id} task={task} projectId={projectId} open={launch} stopping={!!task.run && stopping.has(task.run.id)} />
-            )) : !saveError && <EmptyState icon="bot" title="还没有 Bot 任务" body="选一位项目成员，写分镜、润色口播或讨论画面。" />
+            )) : !saveError && <EmptyState icon="bot" title="还没有手动分配的任务" body="选一位项目成员，写分镜、润色口播或讨论画面。" />
               : adopted.length ? adopted.map((item) => (
                 <AdoptedRow key={item.id} item={item} source={adoptedReference(projectId, item, bots, runs, adoptions)}
                   onPreview={() => { setVoice(false); setPreview(item.id) }} />
               )) : !saveError && <EmptyState icon="file-text" title="还没有采用稿" body="在 Bot 对话中采用稿件后，可以在这里预览和引用。" />}
           </div>
           <footer>
-            <small>{tab === 'tasks' ? '本机记录 · 每位成员最近一项' : '本机记录 · 采用时的原文'}</small>
+            <small>{tab === 'tasks' ? '每人最近一项 · 自动检查见对话' : '本机记录 · 采用时的原文'}</small>
             <Button type="button" variant="ghost" size="sm" onClick={() => launch({ projectId, view: 'members', assign: true })}>
               <UiIcon icon={SemIcons.plus} size="xs" />分配任务
             </Button>

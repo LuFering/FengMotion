@@ -287,6 +287,11 @@ public class ProjectSourceSnapshots {
     }
 
     public Recovery restore(Path root, String relative, String expectedHash) {
+        return restore(root, relative, expectedHash, null);
+    }
+
+    /** 采用候选时同时核对原稿和目标，覆盖快照读取及暂存期间的外部改动。 */
+    public Recovery restore(Path root, String relative, String expectedHash, String expectedSourceHash) {
         if (expectedHash == null || expectedHash.isBlank()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "snapshot_corrupt", "工程快照与该版本记录的内容不一致");
         }
@@ -315,7 +320,8 @@ public class ProjectSourceSnapshots {
             Files.createDirectory(original);
             for (String name : sourceEntries) if (Files.exists(root.resolve(name), LinkOption.NOFOLLOW_LINKS)) copy(root.resolve(name), original.resolve(name));
             String beforeHash = ProjectWorktreeService.fingerprint(original);
-            if (!beforeHash.equals(ProjectWorktreeService.fingerprint(root))
+            if ((expectedSourceHash != null && !expectedSourceHash.equals(beforeHash))
+                    || !beforeHash.equals(ProjectWorktreeService.fingerprint(root))
                     || !expectedHash.equals(ProjectWorktreeService.fingerprint(staged))) {
                 throw new ApiException(HttpStatus.CONFLICT, "source_changed", "准备恢复时工程或快照已变化，未替换工作稿");
             }

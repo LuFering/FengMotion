@@ -1,6 +1,8 @@
-// 显式启动的在线验收，普通 node --test tests/*.test.mjs 不会调用模型。
+// --protocol 使用本机协议替身，只有显式传入 --live 才调用真实模型。
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { openBotPage } from './support/bot-browser.mjs'
 import { once } from 'node:events'
 import { createWriteStream, existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,12 +10,15 @@ import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-const [, , flag, jar] = process.argv
-assert(flag === '--live' && jar && existsSync(jar), '需显式指定 --live <后端 JAR>，会调用在线模型')
+const [, , flag, jar, entry] = process.argv
+assert(!entry || entry === '--browser', '额外参数只支持 --browser')
+let client
+const offline = flag === '--protocol'
+assert((offline || flag === '--live') && jar && existsSync(jar), '需指定 --protocol 或 --live 及后端 JAR 路径')
 const frontend = fileURLToPath(new URL('..', import.meta.url))
-const engine = { harness: 'codex', model: 'gpt-6.3-astra', reasoningEffort: 'medium' }
+const engine = { harness: 'codex', model: offline ? 'fixture-subtitle' : 'gpt-6.3-astra', reasoningEffort: 'medium' }
 const output = mkdtempSync(join(tmpdir(), 'fm-dispatch-'))
-console.log('隔离验收目录', output)
+console.log(offline ? '离线协议替身' : '在线模型', '隔离验收目录', output)
 const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java', [
   '-jar', resolve(jar), '--server.address=127.0.0.1', '--server.port=0',
   '--fengmotion.data-dir=' + join(output, 'data'),
@@ -25,6 +30,7 @@ const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/ja
   '--fengmotion.live-preview.project-dir=' + join(frontend, 'live-preview'),
   '--fengmotion.harness.working-directory=' + output,
   '--fengmotion.harness.bin=' + join(output, 'disabled'),
+  ...(offline ? ['--fengmotion.harness.codex-bin=' + join(frontend, 'tests/support/codex-bot-protocol.mjs')] : []),
   '--fengmotion.workflow.agent-timeout-seconds=150',
   ...['agy', 'opencode', 'claude'].map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
 ], { cwd: output, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -50,10 +56,15 @@ async function ready() {
 }
 
 async function verify(origin) {
-  async function api(path, body) {
+  async function api(path, body, rejection) {
     const res = await fetch(origin + '/api' + path, body && {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
+    if (rejection) {
+      assert.equal(res.status, rejection[0], path)
+      assert.equal((await res.json()).error.code, rejection[1], path)
+      return
+    }
     if (!res.ok) throw new Error(path + ' HTTP ' + res.status + ' ' + (await res.text()).slice(0, 250))
     return res.json()
   }
@@ -67,16 +78,47 @@ async function verify(origin) {
   const root = '/projects/' + project.id
   assert(resolve(project.rootPath).startsWith(join(output, 'projects') + sep))
   await api(root + '/workflow/init', { prompt: '为山谷茶园写一条 15 秒的采茶短片，稍后检查字幕。' })
-  const session = await api(root + '/chat-sessions', { projectId: project.id, title: '检查字幕' })
-  const messages = '/chat-sessions/' + session.id + '/messages'
   const intent = '帮我看看下面这几行字幕，每行最多六个字，哪几行超了？告诉我每行有几个字就好，先别改视频。\n山风起\n茶山上的第一缕阳光\n采茶人出发了\n露水还挂在茶叶上'
-  const { message } = await api(messages, { text: intent })
   const before = await api(root + '/source/state')
-  const body = { ...engine, sessionId: session.id, userMessageId: message.id, requestId: message.id,
-    intent, outputMode: 'draft', sourceHash: before.sourceHash, baseVersion: before.version, botDispatch: true }
   const url = root + '/creation-jobs'
-  const job = await api(url, body)
+  let body, job
+  const errors = []
+  if (entry === '--browser') {
+    client = await openBotPage(origin, engine)
+    const { page } = client
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(origin + '/?view=production&project=' + project.id)
+    const input = page.locator('.lbx-host textarea:visible').first()
+    await input.fill(intent)
+    const response = page.waitForResponse(res => res.url() === origin + '/api' + url && res.request().method() === 'POST')
+    await input.press('Enter')
+    const submitted = await response
+    assert(submitted.ok(), '工作台提交失败 ' + submitted.status())
+    body = submitted.request().postDataJSON()
+    assert.equal(body.botDispatch, true)
+    assert.equal(body.outputMode, 'draft')
+    assert.equal(body.sourceHash, before.sourceHash)
+    assert.equal(body.requestId, body.userMessageId)
+    job = await submitted.json()
+  } else {
+    const session = await api(root + '/chat-sessions', { projectId: project.id, title: '检查字幕' })
+    const { message } = await api('/chat-sessions/' + session.id + '/messages', { text: intent })
+    body = { ...engine, sessionId: session.id, userMessageId: message.id, requestId: message.id,
+      intent, outputMode: 'draft', sourceHash: before.sourceHash, baseVersion: before.version, botDispatch: true }
+  }
+  const messages = '/chat-sessions/' + body.sessionId + '/messages'
+  if (offline && !client) {
+    const bad = [400, 'validation_error']
+    const unavailable = [422, 'capability_unavailable']
+    await api(root + '/workflow/create', body, bad)
+    await api(url, { ...body, outputMode: 'ask' }, bad)
+    await api(url, { ...body, userMessageId: 'missing' }, bad)
+    await api(url, { ...body, harness: 'claude' }, unavailable)
+    await api(url, { ...body, target: { file: 'src/Card.tsx', line: 1, column: 1, code: '<Title />' } }, unavailable)
+  }
+  job ??= await api(url, body)
   assert.equal((await api(url, body)).requestId, job.requestId)
+  if (offline) await api(url, { ...body, botDispatch: false }, [409, 'task_idempotency_conflict'])
   const deadline = Date.now() + 170000
   let current = job
   while (['accepted', 'queued', 'running', 'pending'].includes(current.state) && Date.now() < deadline) {
@@ -87,7 +129,11 @@ async function verify(origin) {
   assert.deepEqual(current.selection, engine)
   assert.equal(current.state, 'awaiting_info')
   assert.equal((await api(root + '/source/state')).sourceHash, before.sourceHash)
-  const last = (await api(messages)).items.at(-1)
+  const history = (await api(messages)).items
+  assert.equal(history.find(m => m.id === body.userMessageId)?.text, intent)
+  const last = history.at(-1)
+  assert.equal(last.role, 'assistant')
+  assert.equal(last.taskId, body.userMessageId)
   const tools = last.toolCalls || []
   console.log(tools.map(t => t.name))
   const successful = tools.filter(t => t.done && !t.isError)
@@ -97,7 +143,7 @@ async function verify(origin) {
   assert.equal(files.length, 1)
   const report = JSON.parse(readFileSync(join(reports, files[0])))
   assert.equal(report.projectId, project.id)
-  assert.equal(report.sessionId, session.id)
+  assert.equal(report.sessionId, body.sessionId)
   assert.equal(report.requestId, job.requestId)
   assert.equal(report.botId, 'subtitle')
   assert.equal(report.capability, 'subtitle.line_length.v1')
@@ -111,15 +157,76 @@ async function verify(origin) {
   }
   const botTrace = JSON.stringify(tools.filter(t => t.name.startsWith('fm_bot_') || t.name === 'dynamicToolCall'))
   for (const line of intent.split('\n').slice(1)) assert(!botTrace.includes(line))
+  assert.equal(report.inputSha256, createHash('sha256').update(intent.split('\n').slice(1).join('\n')).digest('hex'))
   assert.equal(report.maxChars, 6)
   assert.deepEqual(report.lengths, [3, 9, 6, 8])
   assert.deepEqual(report.overLimitLines, [2, 4])
-  console.log('派遣与报告核对已通过')
+  if (client) {
+    const { page } = client
+    const summary = page.locator('.cv3-process-toggle').filter({ hasText: '小字 · 字幕检查' })
+    await summary.waitFor()
+    const answer = page.locator('.cv3-ai-block').filter({ has: summary })
+    await answer.locator('.ai-answer-body').filter({ hasText: /超|过长|过多/ }).first().waitFor()
+    await page.locator('.cv3-live-status').waitFor({ state: 'hidden' })
+    await page.locator('.lbx-host textarea:visible:enabled').first().waitFor()
+    await page.screenshot({ path: join(output, 'workbench.png') })
+    await summary.click()
+    await answer.locator('.tl-task-title').filter({ hasText: '取回检查报告' }).waitFor()
+    const titles = await answer.locator('.tl-task-title').allInnerTexts()
+    assert.doesNotMatch(titles.join(' '), /fm_bot_|taskId/)
+    await page.screenshot({ path: join(output, 'workbench-steps.png') })
+    console.log('已通过 工作台输入框提交与回复显示')
+    if (offline) await checkWrongProject(page, origin, api, body.sessionId, history)
+    assert.deepEqual(errors, [])
+  }
+  console.log(offline ? '离线协议与报告核对已通过' : '在线派遣与报告核对已通过')
+}
+
+// 模拟旧本机记录指向另一个项目的会话。使用真实消息接口，不拦截或改写响应。
+async function checkWrongProject(page, origin, api, foreignSessionId, history) {
+  const second = await api('/projects', {
+    name: '海边灯塔 · 夏夜', targetDurationMs: 15000, width: 1280, height: 720, fps: 30,
+  })
+  const messages = '/chat-sessions/' + foreignSessionId + '/messages'
+  await page.evaluate(id => localStorage.setItem('fengmotion:bots:project', id), second.id)
+  await page.goto(origin + '/?view=bots')
+  await page.locator('.bt-project-pick').filter({ hasText: second.name }).waitFor()
+  await page.locator('.bt-assign').click()
+  await page.evaluate(({ id, foreignSessionId }) => {
+    const store = JSON.parse(localStorage.getItem('fengmotion:bots:v1'))
+    store.bots[0].threads[id] = foreignSessionId
+    localStorage.setItem('fengmotion:bots:v1', JSON.stringify(store))
+  }, { id: second.id, foreignSessionId })
+  const wrongRead = () => page.waitForResponse(res => {
+    const url = new URL(res.url())
+    return res.request().method() === 'GET' && url.pathname === '/api' + messages && url.searchParams.get('projectId') === second.id
+  })
+  const firstRead = wrongRead()
+  await page.reload()
+  assert.equal((await firstRead).status(), 404)
+  const error = page.locator('.bt-thread-error')
+  await error.waitFor()
+  const retry = wrongRead()
+  await error.getByRole('button', { name: '重新读取' }).click()
+  assert.equal((await retry).status(), 404)
+  await page.locator('.bt-lbx[data-blocked] textarea').first().waitFor()
+  assert.doesNotMatch(await page.locator('.bt-convo').innerText(), /山风起|茶山上|超限行号/)
+  await page.screenshot({ path: join(output, 'session-mismatch.png') })
+  await page.getByRole('button', { name: '更多操作' }).click()
+  await page.getByRole('menuitem', { name: '新对话', exact: true }).click()
+  await page.locator('.bt-entry textarea').waitFor()
+  assert.equal(await page.locator('.bt-entry textarea').inputValue(), '')
+  assert.deepEqual((await api(messages)).items, history)
+  console.log('已通过 跨项目错绑、重读拒绝与新对话恢复')
 }
 
 try {
   await verify(await ready())
+} catch (error) {
+  await client?.page.screenshot({ path: join(output, 'failure.png') }).catch(() => {})
+  throw error
 } finally {
+  await client?.browser.close()
   if (server.pid && server.exitCode === null && server.signalCode === null) {
     const closed = once(server, 'close')
     server.kill()

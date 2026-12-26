@@ -20,7 +20,7 @@ public class LocalStateStore {
     private final ObjectMapper mapper;
     @org.springframework.beans.factory.annotation.Value("${fengmotion.local-documents.max-bytes:16000000}")
     private int maxBytes;
-    private static final Set<String> NAMES = Set.of("workflow", "workflow-run", "review", "editor-document", "editor-render", "creation-request", "resource-evidence", "workflow-version", "source-render-request", "workbench-job", "version-review");
+    private static final Set<String> NAMES = Set.of("bot-task", "workflow", "workflow-run", "review", "editor-document", "editor-render", "creation-request", "resource-evidence", "workflow-version", "source-render-request", "workbench-job", "version-review");
 
     public List<Document> list(String namespace,String projectId,int limit) {
         if(!NAMES.contains(namespace) || limit<1 || limit>200) throw new ApiException(HttpStatus.BAD_REQUEST,"validation_error","文档查询参数无效");
@@ -47,15 +47,16 @@ public class LocalStateStore {
         String now = Instant.now().toString();
         var candidates = jdbc.query(
                 "SELECT namespace, document_id, revision, data FROM local_documents "
-                        + "WHERE deleted = 0 AND namespace IN ('creation-request','source-render-request','workbench-job')",
+                        + "WHERE deleted = 0 AND namespace IN ('creation-request','source-render-request','workbench-job','bot-task')",
                 (rs, row) -> new Object[]{rs.getString("namespace"), rs.getString("document_id"), rs.getLong("revision"), rs.getString("data")});
         for (Object[] item : candidates) {
             try {
                 JsonNode parsed = mapper.readTree((String) item[3]);
                 if (!(parsed instanceof com.fasterxml.jackson.databind.node.ObjectNode obj)) continue;
                 String state = obj.path("state").asText("");
-                if ("accepted".equals(state) || "queued".equals(state) || "running".equals(state)) {
+                if ("accepted".equals(state) || "queued".equals(state) || "running".equals(state) || "bot-task".equals(item[0]) && "cancelling".equals(state)) {
                     obj.put("state", "interrupted");
+                    if ("bot-task".equals(item[0])) obj.put("updatedAt", now).put("summary", "服务已重启，任务中断，请重新委托。");
                     if (!obj.hasNonNull("error") || obj.path("error").asText("").isBlank()) {
                         obj.put("error", "应用在制作过程中重启，未完成的改动未生效，可以重新发送");
                     }

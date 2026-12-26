@@ -4,9 +4,34 @@ import { type TaskItem, type TaskStepChip } from '@/features/chat/components'
 import { ToolIcon } from '@/features/chat/components/ToolIcons'
 import { FileKindIcon } from '@/features/chat/components/FileKindIcon'
 import { isKnownFileName } from '@/features/chat/model/fileKind'
+import { botTrace } from '@/features/chat/model/botTrace'
 
 /** 一行里最多直接显示几个文件，其余收成「+N」 */
 const MAX_CHIPS = 3
+
+const botActions = new Map([
+  ['fm_bot_list', '查看可用成员'],
+  ['fm_bot_dispatch', '委托成员'],
+  ['fm_bot_status', '查询任务进度'],
+  ['fm_bot_result', '取回任务结果'],
+  ['fm_bot_cancel', '请求停止任务'],
+  ['fm_bot_apply', '采用到工作稿'],
+])
+
+function botAction(call: ChatMessageToolCall) {
+  const name = call.name.toLowerCase()
+  const label = botActions.get(name)
+  if (!label) return undefined
+  const { ability, report } = botTrace(call)
+  if (name === 'fm_bot_dispatch') return ability?.action ?? label
+  if (report && name === 'fm_bot_result') return '取回检查报告'
+  return label
+}
+
+/** 自动任务只展示已知状态，工具参数中的任务编号不作为文案。 */
+function botStep(call: ChatMessageToolCall) {
+  return botTrace(call).state ?? ''
+}
 
 /**
  * 把工具调用转成 TaskList 的任务。
@@ -32,12 +57,13 @@ export function toolCallsToTasks(calls: SearchCall[], running: boolean, stopped 
     const done = list.filter((c) => c.done === true).length
     const allDone = done === list.length
     const current = [...list].reverse().find((c) => c.done !== true)
-    const detail = current?.arguments ? shortArgs(current.arguments) : ''
+    const action = list.every(call => botAction(call) === botAction(list[0])) ? botAction(list[0]) : botActions.get(name)
+    const detail = !action && current?.arguments ? shortArgs(current.arguments) : ''
     return {
       id: list[0].callId ?? `${name}-${start}`,
-      title: `${name} · ${list.length} 次${failed > 0 ? ` · ${failed} 失败` : ''}`,
+      title: `${action ?? name} · ${list.length} 次${failed > 0 ? ` · ${failed} 失败` : ''}`,
       /* 运行中的标题带上正在执行的那一条的说明，让人一眼知道它此刻在干什么 */
-      runningTitle: running && !allDone ? `正在执行 ${name}${detail ? ` · ${detail.length > 48 ? `${detail.slice(0, 48)}…` : detail}` : ''}` : undefined,
+      runningTitle: running && !allDone ? action ? `正在${action}` : `正在执行 ${name}${detail ? ` · ${detail.length > 48 ? `${detail.slice(0, 48)}…` : detail}` : ''}` : undefined,
       /* 每类工具一个图标：bash / read / write / web_fetch 之间要能一眼分开。
          ⚠️ 必须把 className 透传下去：TaskList 用它挂 .tl-task-icon
          （16px 盒 + --dim 颜色）。不透传的话图标会按 SVG 默认尺寸与继承色渲染，
@@ -46,12 +72,13 @@ export function toolCallsToTasks(calls: SearchCall[], running: boolean, stopped 
         return <ToolIcon name={name} className={className} />
       },
       steps: list.map((call, i) => {
-        const chips = call.arguments ? toolChips(call.arguments) : []
+        const chips = !action && call.arguments ? toolChips(call.arguments) : []
         return {
           id: call.callId ?? `${name}-${start + i}`,
           /* 没参数（或参数是 `{}`）时依次兜底：
              中文说明 > 工具名。直接写「无参数」占一整行却什么也没说。 */
-          label: (call.arguments && shortArgs(call.arguments)) || NO_ARG_HINT[name] || name,
+          label: action ? [botAction(call) !== action && botAction(call), botStep(call)].filter(Boolean).join(' · ') || action
+            : (call.arguments && shortArgs(call.arguments)) || NO_ARG_HINT[name] || name,
           /* 还没收到结果帧的那一条在跑：这一行扫光 */
           running: running && call.done !== true,
           /* 失败标记优先：出错时最该看到的是「失败了」，不是它碰了哪个文件 */
@@ -258,6 +285,8 @@ export function truncate(t: string): string {
 /** 一行文案：动词按工具与状态选（正在读 / 读了），对象取最有信息量的那个字段，文件名另给图标。 */
 export function describeCall(call: ChatMessageToolCall, live: boolean): { verb: string; object: string; file: string | null } {
   const n = call.name.toLowerCase()
+  const action = botAction(call)
+  if (action) return { verb: (live ? '正在' : '') + action, object: botStep(call), file: null }
   const raw = call.arguments ? stripWorktreePrefix(call.arguments) : ''
   let parsed: Record<string, unknown> | null = null
   try { const v = JSON.parse(raw); if (v && typeof v === 'object' && !Array.isArray(v)) parsed = v as Record<string, unknown> } catch { /* 非 JSON */ }
