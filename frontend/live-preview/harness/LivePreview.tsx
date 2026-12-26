@@ -15,6 +15,7 @@ import { Player, type PlayerRef } from '@remotion/player'
 import { Internals } from 'remotion'
 import * as registry from './registry'
 import { componentNameInside, installProbe, sequenceNamesFromTree } from './probe'
+import { trackKeys } from './trackSamples'
 import { LayerSampler } from './layers'
 import { post, CANVAS_ATTR } from './bridge'
 import { captureCanvas } from './capture'
@@ -65,6 +66,7 @@ function sendTracks() {
   if (tracksTimer) return
   tracksTimer = window.setTimeout(() => {
     tracksTimer = 0
+    const keys = trackKeys(registry.getSequences())
     const byKey = sequenceNamesFromTree()
     const used = new Map<string, number>()
     const sequences = [...registry.getSequences().values()]
@@ -82,7 +84,7 @@ function sendTracks() {
             if (found) registry.setDisplayName(s.id, found)
           }
         }
-        return { id: s.id, ...placement, name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type,
+        return { id: s.id, sampleKey: keys.get(s.id), ...placement, name: s.displayName || registry.displayNameOf(s.id) || registry.sequenceName(s), type: s.type,
           ...(s.fmNativeTrack ? {fmNativeTrack: s.fmNativeTrack, fmNativeKind: s.fmNativeKind} : {}) }
       })
     const key = JSON.stringify(sequences)

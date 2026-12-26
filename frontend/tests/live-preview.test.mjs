@@ -535,3 +535,82 @@ test('祖先路径超 80 UTF16 时优先保留区分关键层与片段名，仍�
   assert.notEqual(emojiCards[0].clipName, emojiCards[1].clipName)
   assert.notEqual(emojiTags[0].clipName, emojiTags[1].clipName)
 })
+
+test('多镜头工作稿保留真实时段与叠放顺序，纯音频容器只占一条音轨', () => {
+  const seq = (id, name, from, duration, order) => ({
+    id, name, type: 'sequence', parent: null, from, duration, sample: { order, image: id },
+  })
+  const audio = { peaks: new Float32Array([0.2, 0.7]), duration: 9 }
+  const rows = [
+    seq('sky', '海面', 0, 270, 0), seq('birds', '海鸟', 0, 270, 2),
+    seq('boat', '白帆', 90, 90, 1), seq('tower', '灯塔', 180, 90, 1),
+    { ...seq('wrap', '海浪声', 0, 270, 3), sample: { order: 3, singleMedia: 'audio' } },
+    { id: 'wav', type: 'audio', parent: 'wrap', from: 0, duration: 270, name: 'surf.wav', sample: { audio } },
+  ]
+  const tracks = live.liveTracks(rows, 30)
+  assert.deepEqual(tracks.map(t => t.clips.map(c => c.name)), [['海鸟'], ['白帆', '灯塔'], ['海面'], ['海浪声']])
+  assert.deepEqual(tracks[1].clips.map(c => [c.start, c.duration, c.thumbnail]), [[3, 3, 'boat'], [6, 3, 'tower']])
+  assert.equal(tracks[3].category, 'audio')
+  assert.equal(tracks[3].clips[0].audio, audio)
+  assert.deepEqual(groups.cutPoints(tracks, 9), [0, 3, 6, 9])
+  const child = rows.at(-1)
+  for (const changed of [
+    [...rows.slice(0, -1), { ...child, duration: 210 }],
+    [...rows, { ...child, id: 'music' }],
+    rows.map(row => row.id === 'wrap' ? { ...row, sample: undefined } : row),
+  ]) assert.equal(live.mergeMediaWrappers(changed).length, changed.length)
+})
+
+test('成片只复用同项目同指纹的唯一匹配样本，保留成片引用身份与原清单', async () => {
+  const { withFilmSamples } = await server.ssrLoadModule('/src/features/workbench/model/trackSamples.ts')
+  const row = (id, name, kind = 'shape') => ({ id, name, clips: [{ id, name, kind, start: 0, duration: 3 }] })
+  const manifest = { sourceHash: 'v1', origin: 'render-runtime', tracks: [
+    row('bg', '背景'), row('sound', '海浪声'), row('fg', '前景'), row('file', 'surf.wav', 'audio'),
+  ] }
+  const samples = { sourceHash: 'v1', projectId: 'p', tracks: [
+    { category: 'scene', clips: [{ ...manifest.tracks[2].clips[0], id: 'live-fg', thumbnail: 'fg.png' }] },
+    { category: 'scene', clips: [{ ...manifest.tracks[0].clips[0], thumbnail: 'bg.png' }] },
+    { category: 'audio', clips: [{ ...manifest.tracks[1].clips[0], kind: 'audio', mediaName: 'surf.wav' }] },
+  ] }
+  const result = withFilmSamples(manifest, 'p', samples)
+  assert.deepEqual(result.map(t => t.id), ['fg', 'bg', 'file'])
+  assert.equal(result[0].clips[0].id, 'fg')
+  assert.equal(result[0].clips[0].thumbnail, 'fg.png')
+  assert.equal(result[2].clips[0].name, 'surf.wav')
+  assert.equal(result[2].clips[0].displayName, '海浪声')
+  assert.equal(manifest.tracks.length, 4)
+  assert.equal(manifest.tracks[0].clips[0].thumbnail, undefined)
+  assert.equal(withFilmSamples(manifest, 'other', samples), manifest.tracks)
+  assert.equal(withFilmSamples(manifest, 'p', { ...samples, sourceHash: 'v2' }), manifest.tracks)
+  const duplicate = { ...manifest, tracks: [...manifest.tracks, row('other', '背景')] }
+  assert.ok(withFilmSamples(duplicate, 'p', samples).filter(t => t.name === '背景').every(t => !t.clips[0].thumbnail))
+})
+
+test('具名图片保留原画面层级，透明容器不再额外占一条素材轨', () => {
+  const base = { from: 0, duration: 450, parent: null, type: 'sequence' }
+  const tracks = live.liveTracks([
+    { ...base, id: 'sky', name: '星空', sample: { order: 0 } },
+    { ...base, id: 'trees', name: '松林', sample: { order: 1, singleMedia: 'image', image: 'woods' } },
+    { ...base, id: 'img', name: 'woods.png', type: 'image', parent: 'trees' },
+    { ...base, id: 'snow', name: '风雪', sample: { order: 2 } },
+  ], 30)
+  assert.deepEqual(tracks.map(t => t.name), ['风雪', '松林', '星空'])
+  assert.equal(tracks[1].category, 'scene')
+  assert.equal(tracks[1].clips[0].kind, 'image')
+  assert.equal(tracks[1].clips[0].thumbnail, 'woods')
+})
+
+test('渲染清单同名图片只在每个具名外层均可核对时整组去重', async () => {
+  const { withFilmSamples } = await server.ssrLoadModule('/src/features/workbench/model/trackSamples.ts')
+  const row = (id, name, kind) => ({ id, name, clips: [{ id, name, kind, start: 0, duration: 15 }] })
+  const manifest = { origin: 'render-runtime', sourceHash: 'v', tracks: [
+    row('a', '雾', 'shape'), row('b', '山', 'shape'), row('1', '<Img>', 'image'), row('2', '<Img>', 'image'),
+  ] }
+  const samples = { projectId: 'p', sourceHash: 'v', tracks: ['山', '雾'].map(name => ({
+    category: 'scene', clips: [{ name, start: 0, duration: 15, kind: 'image', mediaName: '<Img>', thumbnail: name }],
+  })) }
+  const result = withFilmSamples(manifest, 'p', samples)
+  assert.deepEqual(result.map(t => [t.id, t.clips[0].thumbnail]), [['b', '山'], ['a', '雾']])
+  samples.tracks.pop()
+  assert.equal(withFilmSamples(manifest, 'p', samples).length, 4)
+})

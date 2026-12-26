@@ -78,9 +78,12 @@ export interface SequenceEntry {
   trimBefore?: number | null
   fmDeclaredDuration?: number | null
   duration: number
-  refForOutline?: { current: HTMLElement | null } | null
+  src?: string
+  playbackRate?: number
+  startMediaFrom?: number
+  refForOutline?: { current: Element | null } | null
   showInTimeline?: boolean
-  singleChildComponent?: { displayName?: string; name?: string } | null
+  singleChildComponent?: unknown
   fmNativeTrack?: {id: string; name: string}
   fmNativeKind?: 'shape' | 'text' | 'audio' | 'image' | 'video'
 }
@@ -103,7 +106,9 @@ export function isTimelineSequence(seq: SequenceEntry): boolean {
 
 /** 片段名：没起名字的用它唯一的子组件名（<Sequence><Hook/></Sequence> → Hook），同出片时的轨道采集 */
 export function sequenceName(seq: SequenceEntry): string {
-  return seq.displayName || seq.singleChildComponent?.displayName || seq.singleChildComponent?.name || '片段'
+  const child = seq.singleChildComponent as { displayName?: unknown; name?: unknown } | null
+  const name = child?.displayName || child?.name
+  return seq.displayName || (typeof name === 'string' && name) || '片段'
 }
 
 /* 补到的片段名（来自组件树，见 probe.sequenceNamesFromTree）：轨道与属性小窗共用 */
@@ -116,7 +121,7 @@ export function declaredDuration(row: SequenceEntry) {
 }
 
 /** 先按父级时钟定位，再与所有祖先的显示窗口求交。布局容器只参与计时。 */
-export function timelinePlacement(seq: SequenceEntry) {
+export function timelinePlacement(seq: SequenceEntry, rows = sequences) {
   const chain: SequenceEntry[] = []
   const seen = new Set<string>()
   let current: SequenceEntry | undefined = seq
@@ -125,7 +130,7 @@ export function timelinePlacement(seq: SequenceEntry) {
     seen.add(current.id)
     chain.push(current)
     if (!current.parent) break
-    current = sequences.get(current.parent)
+    current = rows.get(current.parent)
     // 挂载期间父级可能还未登记，下一轮再发送，避免先把相对时间当成绝对时间。
     if (!current) return null
   }

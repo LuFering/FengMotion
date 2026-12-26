@@ -42,6 +42,13 @@ export interface LiveChainItem {
   source?: LiveSourceInfo | null
 }
 
+export interface TrackSample {
+  audio?: import('../hooks/useAudioPeaks').AudioPeaksResult
+  order: number
+  image?: string
+  singleMedia?: 'audio' | 'image' | 'video'
+}
+
 /** 一个片段（Remotion Sequence）：起止已换算成整片的绝对帧 */
 export interface LiveSequence {
   id: string
@@ -50,6 +57,9 @@ export interface LiveSequence {
   type: string
   from: number
   duration: number
+  mediaName?: string
+  sampleKey?: string
+  sample?: TrackSample
   fmNativeTrack?: {id: string; name: string}
   fmNativeKind?: 'shape' | 'text' | 'audio' | 'image' | 'video'
 }
@@ -112,6 +122,7 @@ export type LiveEvent =
   | { fm: 'live'; type: 'ready'; composition: LiveCompositionMeta; frame: number }
   | { fm: 'live'; type: 'frame'; frame: number }
   | { fm: 'live'; type: 'playing'; playing: boolean }
+  | { fm: 'live'; type: 'track-samples'; samples: Record<string, TrackSample> }
   | { fm: 'live'; type: 'tracks'; sequences: LiveSequence[] }
   /** client 是 iframe 视口里的坐标（工作台加上 iframe 的位置再摆小窗） */
   | { fm: 'live'; type: 'select'; fromTimeline?: boolean; element: LiveElementInfo; client: { x: number; y: number } }

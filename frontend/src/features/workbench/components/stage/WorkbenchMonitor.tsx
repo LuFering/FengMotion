@@ -1,6 +1,7 @@
 import { versionBadgeLabel, type ProjectVersionInfo, type VersionStanding } from '@/features/workbench/model/versionIdentity'
 import type * as React from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { withFilmSamples, type FilmSamples } from '../../model/trackSamples'
 import { cutPoints, DEFAULT_TIMELINE_FPS, primarySequence } from '@/features/workbench/model/timelineGroups'
 import { timelineArtifactPath } from '@/features/workbench/services/videoTimeline'
 import { AMBIGUOUS_CLIP_NOTICE, hasAmbiguousClip } from '@/features/workbench/services/workbenchTargetEvaluator'
@@ -265,7 +266,17 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
       duration: previewDuration,
     },
   })
-  const monitorTracks = timelineDisplay.tracks
+  // 切到成片会卸载播放器。仅保留这个工作台最近一次完整采样，跨工程或换版禁止复用。
+  const [filmSamples, setFilmSamples] = useState<FilmSamples | null>(null)
+  const sampledHash = tl?.meta && !tl.layersPending && !tl.reloading && !tl.runtimeError && !tl.buildError &&
+    tl.worktree?.projectId === projectId && !tl.worktree.operationBusy ? tl.worktree.sourceHash : null
+  if (projectId && sampledHash && filmSamples?.tracks !== liveTracks &&
+    liveTracks.some(t => t.clips.some(c => c.thumbnail || c.audio || c.mediaName))) {
+    setFilmSamples({ projectId, sourceHash: sampledHash, tracks: liveTracks })
+  }
+  const monitorTracks = useMemo(() => !tl?.meta && timelineManifest && projectId
+    ? withFilmSamples(timelineManifest, projectId, filmSamples) : timelineDisplay.tracks,
+  [tl?.meta, timelineManifest, projectId, filmSamples, timelineDisplay.tracks])
   const monitorDuration = tl?.meta ? tl.duration : previewDuration
   const verified = timelineDisplay.verified
   const multitrackSplitState = evaluateMultitrackSplitAction({
@@ -338,7 +349,7 @@ export function WorkbenchMonitor({ currentSessionId = null, sessionMessages, ava
   // 预览重载、切换来源、换版或重新采集时，旧确认不得套用到另一条轨道。
   const pending = currentRequest && JSON.stringify(currentRequest) === JSON.stringify(pendingTrack) ? pendingTrack : null
   const mainTrack = useMemo(() => verified ? primarySequence(monitorTracks, monitorDuration) : null, [verified, monitorTracks, monitorDuration])
-  const cuts = useMemo(() => verified ? cutPoints(mainTrack ? [mainTrack] : monitorTracks, monitorDuration) : [], [verified, mainTrack, monitorTracks, monitorDuration])
+  const cuts = useMemo(() => verified ? cutPoints(mainTrack && mainTrack.clips.length > 1 ? [mainTrack] : monitorTracks, monitorDuration) : [], [verified, mainTrack, monitorTracks, monitorDuration])
   /* 同一版本点“重新加载预览”也会换掉 video，重挂所有播放监听。 */
   const viewKey = viewedPreview ? `${tl?.meta ? 'live' : 'film'}:${viewedPreview.id}` : null
   const mediaKey = previewFailed ? null : viewKey

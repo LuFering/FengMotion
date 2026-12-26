@@ -22,6 +22,11 @@ export interface SequenceEntry {
   id: string
   name: string
   kind: SequenceKind
+  /** 仅供显示的离屏采样，不参与片段身份或清单写回。 */
+  thumbnail?: string
+  mediaName?: string
+  displayName?: string
+  audio?: import('../hooks/useAudioPeaks').AudioPeaksResult
   /** 在成片里的起始秒数。 */
   start: number
   /** 持续秒数，必须大于 0。 */

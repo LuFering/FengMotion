@@ -5,9 +5,11 @@
  * 为什么不用 <Sequence> 登记：coffee 这类工程里的标题、标签、图表是靠帧数算透明度和位移做动画的，
  * 根本没有 Sequence，只看登记的话轨道上只剩几个场景。这里看的是渲染出来的真实页面。
  *
- * 用 Remotion 的 <Thumbnail> 单独渲染（不包片段登记那一层，不会污染轨道登记），放在屏幕外，
+ * 用 Remotion 的 <Thumbnail> 单独渲染（使用独立的片段登记表），放在屏幕外，
  * 用户看到的实时画面不受影响。每次源码刷新后重新采集。
  */
+import { Internals } from 'remotion'
+import { createTrackSampler } from './trackSamples'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { Thumbnail } from '@remotion/player'
 import { post, SAMPLE_ATTR } from './bridge'
@@ -132,7 +134,8 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
   sceneNames: () => Set<string>
   onDone?: () => void
 }) {
-  const step = Math.max(1, Math.ceil(durationInFrames / MAX_SAMPLES))
+  const [step, setStep] = useState(Math.max(1, Math.ceil(durationInFrames / MAX_SAMPLES)))
+  const [sampler] = useState(createTrackSampler)
   const [frame, setFrame] = useState(0)
   const hostRef = useRef<HTMLDivElement>(null)
   const seen = useRef(new Map<string, { owner: Owner; frames: number[] }>())
@@ -171,12 +174,21 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
           }
         }
         if (root && ready) {
+          // 密集矢量画面只稀疏采集元素可见性，Sequence 仍用精确的声明帧。
+          if (frame === 0 && step < 4 && root.querySelectorAll('svg *').length > 400) {
+            setStep(4)
+            return
+          }
+          sampler.visit(frame, step, root)
           const rootBox = root.getBoundingClientRect()
           const opacity = new Map<Element, number>()
           const owners = new Map<Element, Owner | null>()
           const scenes = sceneNames()
           const hit = new Set<string>()
           for (const el of root.querySelectorAll('[data-fm-src]')) {
+            // SVG 按根图形采集。数百条路径是绘制细节，保留可独立选中的文字。
+            if (el instanceof SVGElement && el.ownerSVGElement && !hasOwnText(el)) continue
+            if (sampler.surfaces.has(el)) continue
             if (!visible(el, root, rootBox, opacity)) continue
             let owner = owners.get(el)
             if (owner === undefined) {
@@ -205,11 +217,12 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
           return { ...owner, ranges }
         })
         post({ type: 'layers', items, step, fps })
+        void sampler.finish().then(samples => post({ type: 'track-samples', samples }))
         onDone?.()
       }
     })
     return () => { cancelled = true }
-  }, [frame, waitTick, step, durationInFrames, fps, sceneNames, onDone])
+  }, [frame, waitTick, step, durationInFrames, fps, sceneNames, onDone, sampler])
 
   /* 缩小渲染省工夫：只量相对位置和可见性，尺寸无所谓 */
   const scale = Math.min(1, 480 / width)
@@ -218,7 +231,7 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
          style={{ position: 'fixed', left: -100000, top: 0, width: width * scale, height: height * scale, opacity: 0, pointerEvents: 'none', overflow: 'hidden' }}>
       <Thumbnail
         component={SampleRoot}
-        inputProps={{ __fmInner: component, __fmProps: props }}
+        inputProps={{ __fmInner: component, __fmProps: props, manager: sampler.manager }}
         frameToDisplay={frame}
         durationInFrames={durationInFrames}
         fps={fps}
@@ -239,10 +252,14 @@ export function LayerSampler({ component, props, width, height, fps, durationInF
 }
 
 /** 采样画面的根：带上 data-fm-sample，探针沿 fiber 往上找组件链时在这里停 */
-function SampleRoot({ __fmInner: Inner, __fmProps }: { __fmInner: ComponentType<Record<string, unknown>>; __fmProps: Record<string, unknown> }) {
+function SampleRoot({ __fmInner: Inner, __fmProps: props, manager }: { manager: ReturnType<typeof createTrackSampler>['manager']; __fmInner: ComponentType<Record<string, unknown>>; __fmProps: Record<string, unknown> }) {
   return (
     <div {...{ [SAMPLE_ATTR]: '' }} style={{ position: 'absolute', inset: 0 }}>
-      <Inner {...__fmProps} />
+      <Internals.SequenceRegistrationContext.Provider value={true}>
+        <Internals.SequenceManager.Provider value={manager}>
+          <Inner {...props} />
+        </Internals.SequenceManager.Provider>
+      </Internals.SequenceRegistrationContext.Provider>
     </div>
   )
 }

@@ -7,7 +7,7 @@ import type { SequenceEntry, SequenceTrack, TrackCategory } from '@/features/wor
 import { diffLayers } from '@/features/workbench/model/layerChanges'
 import { useWorktreeState } from './useWorktreeState'
 import {
-  isLiveEvent, type LiveCommand, type LiveCompositionMeta, type LiveElementInfo, type LiveLayerItem, type LiveRect, type LiveSequence,
+  isLiveEvent, type LiveCommand, type LiveCompositionMeta, type LiveElementInfo, type LiveLayerItem, type LiveRect, type LiveSequence, type TrackSample,
 } from '@/features/workbench/model/livePreviewProtocol'
 
 /** 心跳间隔：后端 10 分钟没收到就回收预览进程（契约 live-preview.md） */
@@ -346,6 +346,22 @@ function hashClipIdentity(input: string): string {
 
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
+/** 只有离屏采样已确认纯媒体、且子项与容器时间完全一致时才合并。 */
+export function mergeMediaWrappers(sequences: LiveSequence[]) {
+  const merged = new Map<string, LiveSequence>()
+  const removed = new Set<string>()
+  for (const parent of sequences) {
+    if (!parent.sample?.singleMedia || parent.fmNativeTrack) continue
+    const children = sequences.filter(s => s.parent === parent.id)
+    const child = children[0]
+    if (children.length !== 1 || child.fmNativeTrack || child.type !== parent.sample.singleMedia ||
+      child.from !== parent.from || child.duration !== parent.duration) continue
+    merged.set(parent.id, { ...parent, type: child.type, mediaName: child.name, sample: { ...parent.sample, audio: child.sample?.audio } })
+    removed.add(child.id)
+  }
+  return sequences.filter(s => !removed.has(s.id)).map(s => merged.get(s.id) ?? s)
+}
+
 /**
  * 实时数据 → 时间线轨道，规则与出片时的轨道采集一致（backend/remotion/timeline.mjs）：
  * - 片段（Sequence）按嵌套深度分「场景层 1 / 场景层 2 …」，媒体按类型分「视频 / 图片 / 音频」；
@@ -355,6 +371,7 @@ const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
  * 同一组内按起点排，放进第一条放得下的轨（同一轨内不重叠）。
  */
 export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveLayerItem[] = [], durationInFrames?: number): SequenceTrack[] {
+  sequences = mergeMediaWrappers(sequences)
   const byId = new Map(sequences.map((s) => [s.id, s]))
   const limit = typeof durationInFrames === 'number' && Number.isFinite(durationInFrames) && durationInFrames > 0
     ? durationInFrames : null
@@ -385,6 +402,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
     label: string
     category: TrackCategory
     order: number
+    stackOrder?: number
     sortKey: string
     ancestorNames: string[]
     clip: SequenceEntry
@@ -430,19 +448,25 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
     const media = seq.type === 'audio' || seq.type === 'video' || seq.type === 'image' ? MEDIA[seq.type] : null
     const native = seq.fmNativeTrack
     const kind = seq.fmNativeKind ?? (media ? seq.type as SequenceEntry['kind'] : 'shape')
-    const kindMedia = kind === 'audio' || kind === 'video' || kind === 'image' ? MEDIA[kind] : null
+    // 只有图片或视频的具名场景仍属于原来的画面层，保留它与其它图层的叠放关系。
+    const namedVisual = seq.mediaName && (kind === 'image' || kind === 'video')
+    const kindMedia = !namedVisual && (kind === 'audio' || kind === 'video' || kind === 'image') ? MEDIA[kind] : null
     const identity = identities.get(seq.id)!
     const rawClipId = `seq:${identity}`
     const clipId = native ? seq.id : rawClipId.length <= 240 ? rawClipId : `seq:h:${hashClipIdentity(identity)}`
-    const label = native?.name ? cleanTrackText(native.name, 60, `场景层 ${depth}`) : (media ? media[0] : `场景层 ${depth}`)
+    const label = native?.name ? cleanTrackText(native.name, 60, `场景层 ${depth}`) : (kindMedia ? kindMedia[0] : `场景层 ${depth}`)
     pending.push({
-      group: native ? `native:${native.id}` : media ? media[0] : `场景层 ${depth}`,
+      group: native ? `native:${native.id}` : kindMedia ? kindMedia[0] : `场景层 ${depth}`,
       label,
       category: kind === 'text' ? 'text' : kindMedia ? kindMedia[1] : 'scene',
       order: kind === 'text' ? 500 : kindMedia ? kindMedia[2] : depth,
+      stackOrder: seq.sample?.order,
       sortKey: native ? `native:${native.id}:${seq.id}` : identity,
       ancestorNames,
-      clip: { id: clipId, name: rawName, kind, start: frames.start / fps, duration: frames.duration / fps },
+      clip: { id: clipId, name: rawName, kind, start: frames.start / fps, duration: frames.duration / fps,
+        ...(seq.mediaName ? { mediaName: seq.mediaName } : {}),
+        ...(seq.sample?.image ? { thumbnail: seq.sample.image } : {}),
+        ...(seq.sample?.audio ? { audio: seq.sample.audio } : {}) },
     })
   }
   // 先保留所有原名，避免前一条路径的格式化结果干扰后一条的重名判断。
@@ -483,12 +507,18 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
   const groupSizes = new Map<string, number>()
   for (const lane of lanes) groupSizes.set(lane.p.group, (groupSizes.get(lane.p.group) ?? 0) + 1)
   const counts = new Map<string, number>()
-  return lanes.map((lane) => {
+  const tracks = lanes.map((lane) => {
     const n = (counts.get(lane.p.group) ?? 0) + 1
     counts.set(lane.p.group, n)
     const many = groupSizes.get(lane.p.group)! > 1
     const namedLayer = many && lane.p.group.startsWith('场景层 ') && lane.clips.length === 1 && cleanTrackText(lane.clips[0].name, 60, '')
     return { id: `live:${lane.p.group}:${n}`, name: namedLayer || (many ? `${lane.p.label} ${n}` : lane.p.label), category: lane.p.category, clips: lane.clips }
+  })
+  // 先分配稳定 ID 再按画面顺序展示，样本到达时不能把选区换到另一条轨。
+  const drawingOrder = new Map(tracks.map((track, i) => [track, lanes[i].p]))
+  return tracks.sort((a, b) => {
+    const left = drawingOrder.get(a)!, right = drawingOrder.get(b)!
+    return left.order - right.order || (right.stackOrder ?? 0) - (left.stackOrder ?? 0)
   })
 }
 
@@ -614,6 +644,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [meta, setMeta] = useState<LiveCompositionMeta | null>(null)
   const [frame, setFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [samples, setSamples] = useState<Record<string, TrackSample>>({})
   const [sequences, setSequences] = useState<LiveSequence[]>([])
   /* 元素采集结果和「改过的元素」放一起：改动要拿新旧两次采集比，必须在同一次更新里算 */
   const [layerState, setLayerState] = useState<{ items: LiveLayerItem[]; changed: Set<string>; seeded: boolean }>(() => ({ items: [], changed: new Set(), seeded: false }))
@@ -646,7 +677,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   const [stateFor, setStateFor] = useState(url)
   if (stateFor !== url) {
     setStateFor(url)
-    setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
+    setMeta(null); setFrame(0); setPlaying(false); setSequences([]); setSamples({}); setLayerState({ items: [], changed: new Set(), seeded: false }); setRefresh({ reloading: false, layersPending: true }); setBuildError(null)
     setRuntimeError(null); setSelection(null); setEdits(0); setCommit({ pending: false, error: null })
   }
   /* 地址换了（换项目 / 重连后端口变了）：上一条连接里等回话的写回与截帧全部作废。
@@ -689,6 +720,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           break
         case 'frame': setFrame(ev.frame); break
         case 'playing': setPlaying(ev.playing); if (ev.playing) setSelection(null); break
+        case 'track-samples': setSamples(ev.samples); break
         case 'tracks': setSequences(ev.sequences); break
         case 'layers':
           /* 第一次采集是基线；之后每次刷新都和上一次比，改过的元素记下来 */
@@ -726,6 +758,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
         /* 刷新期间工具条留着（置灰），等选回来；改一下字号不该让工具条闪没再出现 */
         case 'disconnected': disconnect('与实时预览的连接已断开，请重启预览。'); break
         case 'reloading':
+          setSamples({})
           void refreshWorktree().catch(() => undefined)
           setPlaying(false); setBuildError(null); setRuntimeError(null)
           setRefresh({ reloading: true, layersPending: true })
@@ -739,7 +772,7 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
           // 热更新后旧播放器已失效。错误放在工作台外层，回看成片时也能看到修复入口。
           settleCommit()
           setRefresh(clearRefreshOnTerminalError)
-          setPlaying(false); setMeta(null); setFrame(0); setSelection(null); setSequences([])
+          setPlaying(false); setMeta(null); setFrame(0); setSelection(null); setSequences([]); setSamples({})
           setLayerState({ items: [], changed: new Set(), seeded: false })
           const available = ev.type === 'no-composition' && Array.isArray(ev.available) ? ev.available.join('、') : ''
           setRuntimeError(ev.type === 'runtime-error'
@@ -787,7 +820,9 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
 
   const fps = meta?.fps ?? 30
   const setLoop = useCallback((span: { start: number; end: number } | null) => send({ type: 'loop', span }), [send])
-  const tracks = useMemo(() => liveTracks(sequences, fps, layers, meta?.durationInFrames), [sequences, fps, layers, meta?.durationInFrames])
+  const tracks = useMemo(() => liveTracks(sequences.map(s => s.sampleKey && samples[s.sampleKey]
+    ? { ...s, sample: samples[s.sampleKey] } : s), fps, layers, meta?.durationInFrames),
+  [sequences, samples, fps, layers, meta?.durationInFrames])
 
   return {
     reconnect: () => {
