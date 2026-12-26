@@ -3,7 +3,7 @@ import { getBotDrafts, setDrafts, taskKey } from './botDrafts'
 import { createBot, getBotStoreSnapshot } from './botStore'
 import { primaryField, type ComposerDraft } from './team'
 import { BOT_TEMPLATES } from './templates'
-import type { Bot, BotLaunch, BotsPageProps } from './types'
+import type { Bot, BotLaunch, BotRun, BotsPageProps } from './types'
 
 export const newPreviews = () => BOT_TEMPLATES.map(t => newBotFromTemplate(t, new Date().toISOString(), crypto.randomUUID()))
 
@@ -23,6 +23,11 @@ export function initialDraft(member: Bot, project: Project): ComposerDraft {
     values.duration = project.targetDuration + ' 秒'
   }
   return { values, text: '' }
+}
+
+// 成员栏的预检和准备草稿使用同一判断，旧对话中未结束的任务也要拦截。
+export function memberBusy(projectId: string, botId: string, runs: BotRun[], sending: Record<string, boolean>) {
+  return !!sending[taskKey(projectId, botId)] || runs.some(r => r.projectId === projectId && r.botId === botId && !isTerminal(r.state))
 }
 
 export const maxExcerpt = 20000
@@ -51,7 +56,7 @@ export function prepareMember(target: MemberTarget, project: Project, excerpt?: 
   if (excerpt) {
     const key = taskKey(projectId, botId)
     const { drafts, sending } = getBotDrafts()
-    if (sending[key] || runs.some(r => r.projectId === projectId && r.botId === botId && !isTerminal(r.state))) {
+    if (memberBusy(projectId, botId, runs, sending)) {
       return '成员正在处理上一条消息，请稍后再投递'
     }
     const current = drafts[key] ?? initialDraft(member, project)

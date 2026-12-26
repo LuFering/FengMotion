@@ -1,10 +1,15 @@
-import { useEffect, useEffectEvent, useRef, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { animate, useMotionValue } from 'motion/react'
 
-/** 只在主岛的文字区拖动。松手后回弹，越过阈值才换项，拖动产生的 click 不执行跳转。 */
+const switchDistance = 28
+const direction = (dx: number) => Math.abs(dx) >= switchDistance ? -Math.sign(dx) : 0
+
+/** 越过阈值先预览，拖回原位即可撤销。只有松手才真正翻页。 */
 export function useIslandSwipe(enabled: boolean, reduced: boolean, step: (delta: number) => void) {
   const line = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: number; start: number; moved: boolean } | null>(null)
+  const [preview, setPreview] = useState(0)
+  if (!enabled && preview) setPreview(0)
   const suppressClick = useRef(false)
   const x = useMotionValue(0)
   const move = useEffectEvent(step)
@@ -23,7 +28,7 @@ export function useIslandSwipe(enabled: boolean, reduced: boolean, step: (delta:
       }
       last = e.timeStamp
       total += e.deltaX * (e.deltaMode === 1 ? 16 : 1)
-      if (!advanced && Math.abs(total) >= 28) {
+      if (!advanced && Math.abs(total) >= switchDistance) {
         advanced = true
         move(Math.sign(total))
       }
@@ -47,13 +52,14 @@ export function useIslandSwipe(enabled: boolean, reduced: boolean, step: (delta:
         || e.clientY < box.top || e.clientY >= box.bottom
       return
     }
+    setPreview(0)
     if (reduced) x.jump(0)
     else void animate(x, 0, { type: 'spring', stiffness: 550, damping: 35 })
-    const dx = e.clientX - active.start
-    if (e.type === 'pointerup' && Math.abs(dx) >= 28) step(-Math.sign(dx))
+    const delta = direction(e.clientX - active.start)
+    if (e.type === 'pointerup' && delta) step(delta)
   }
   return {
-    line, x,
+    line, x, preview,
     events: enabled ? {
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {
         if (!e.isPrimary || e.button !== 0) return
@@ -69,7 +75,9 @@ export function useIslandSwipe(enabled: boolean, reduced: boolean, step: (delta:
         if (!active.moved) x.stop()
         active.moved = true
         suppressClick.current = true
-        if (!reduced) x.set(18 * Math.tanh(dx / 45))
+        const delta = direction(dx)
+        if (preview !== delta) setPreview(delta)
+        if (!reduced) x.set(delta ? 0 : 14 * Math.tanh(dx / 34))
       },
       onPointerUp: finish,
       onPointerCancel: finish,

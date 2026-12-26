@@ -47,3 +47,15 @@ test('拒绝空内容、超限内容和成员执行中的投递', () => {
   bots.upsertRun({ id: 'active', projectId: project.id, botId: created.id, sessionId: 's', userMessageId: 'm', outputMode: 'ask', state: 'running', turn: 'brief', phases: [], phase: null, inputs: {}, prompt: '', userText: '', reply: null, note: null, engine: null, startedAt: new Date().toISOString(), finishedAt: null, error: null })
   assert.match(model.prepareMember({ view: 'chat', projectId: project.id, botId: created.id }, project, '不可插队'), /正在处理/)
 })
+test('拖稿点名只拦截同项目同成员的发出中和运行中状态', () => {
+  const id = 'island-member'
+  const key = drafts.taskKey(project.id, id)
+  const running = { botId: id, projectId: project.id, state: 'running' }
+  assert.equal(model.memberBusy(project.id, id, [running], {}), true)
+  assert.equal(model.memberBusy(project.id, id, [], { [key]: true }), true)
+  assert.equal(model.memberBusy('another-project', id, [running], { [key]: true }), false)
+  assert.equal(model.memberBusy(project.id, 'another-member', [running], { [key]: true }), false)
+  for (const state of ['completed', 'failed', 'cancelled', 'awaiting_info', 'unknown']) {
+    assert.equal(model.memberBusy(project.id, id, [{ ...running, state }], {}), false)
+  }
+})

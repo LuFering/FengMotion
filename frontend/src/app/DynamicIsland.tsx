@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { MemberPortrait } from '@/features/bots/components/BotParts'
 import type { MemberTarget } from '@/features/bots/model/members'
 import { CrewButton, IslandCrew } from './IslandCrew'
-import { useIslandCrew } from './useIslandCrew'
+import { crewPageDelay, nextCrewPage, useIslandCrew } from './useIslandCrew'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { HintTooltip } from '@/shared/ui/tooltip'
@@ -94,6 +94,7 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
   const [previewId, setPreviewId] = useState<string>()
   const [hovering, setHovering] = useState(false)
   const [focused, setFocused] = useState(false)
+  const [moreMembers, setMoreMembers] = useState(false)
   const { items, dismiss } = useIslandActivities(activities, !blocked && !minimized && (hovering || focused))
   const first = items[0]
   const key = first && first.id + first.status
@@ -107,17 +108,13 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
   const project = onOpenActivity && recent[recentIndex]
   const context = memberProjectId === undefined ? (first ? items[index].projectId : project?.id) : memberProjectId
   const memberProject = onOpenMember && !blocked ? projects.find(p => p.id === context) : undefined
-  const picker = useIslandCrew(memberProject?.id, root, trigger)
+  const picker = useIslandCrew(memberProject?.id, root, trigger, moreMembers)
   const closePicker = useEffectEvent(picker.close)
   const crew = picker.crew && !blocked ? projects.find(p => p.id === picker.crew?.projectId) : undefined
   const expanded = !blocked && (!!crew || (first ? minimized !== key : toolsOpen))
-  const previewing = !crew && !!next && previewId === next.id && expanded
-  const shown = previewing ? nextIndex : index
-  const current = items[shown]
-  const name = current && projectName(projects, current)
-  const summary = crew ? '项目成员，' + crew.name : current ? [name ?? '创作任务', person(current), stageLabel(current), items.length > 1 && (shown + 1) + '/' + items.length].filter(Boolean).join('，') : '创作助手'
-  const multiple = !crew && (current ? !!next : !!project && recent.length > 1)
-  const split = expanded && (!!crew || (current ? !!next : !!onNewProject))
+  const multiple = !crew && (first ? !!next : !!project && recent.length > 1)
+  const split = expanded && (!!crew || (first ? !!next : !!onNewProject))
+  const peeking = !crew && !!next && previewId === next.id && expanded
   const reduced = useReducedMotion()
   const lineId = useId()
   const [width, setWidth] = useState(diameter)
@@ -125,7 +122,7 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
   if (!toolsOpen && recentId) setRecentId(undefined)
   if (minimized && minimized !== key) setMinimized(undefined)
   if (selection && (selection.priority !== priority || items[index]?.id !== selection.id)) setSelection(undefined)
-  if (previewId && !previewing) setPreviewId(undefined)
+  if (previewId && !peeking) setPreviewId(undefined)
 
   const step = (delta: number) => {
     setPreviewId(undefined)
@@ -137,8 +134,15 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
       setRecentId(recent[(recentIndex + delta + recent.length) % recent.length].id)
     }
   }
-  const { line, x, events } = useIslandSwipe(expanded && multiple, reduced, step)
-
+  const { line, x, events, preview } = useIslandSwipe(expanded && multiple, reduced, step)
+  const delta = preview || (peeking ? 1 : 0)
+  const shown = (index + delta + items.length) % Math.max(1, items.length)
+  const current = items[shown]
+  const shownRecent = (recentIndex + preview + recent.length) % Math.max(1, recent.length)
+  const visibleProject = onOpenActivity && recent[shownRecent]
+  const name = current && projectName(projects, current)
+  const summary = crew ? '项目成员，' + crew.name : current ? [name ?? '创作任务', person(current), stageLabel(current), items.length > 1 && (shown + 1) + '/' + items.length].filter(Boolean).join('，') : '创作助手'
+  const crewAction = moreMembers ? '下一组成员' : '退出成员选择'
   // 主岛内容的自然宽度独立于弹簧，收拢时不会压缩文字或换行。
   useLayoutEffect(() => {
     const el = line.current!
@@ -178,11 +182,19 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
   const pager = multiple && <div className="fm-island-pager">
     <Button variant="ghost" aria-label="上一项" onClick={() => step(-1)}><UiIcon icon={SemIcons.chevronLeft} size="sm" /></Button>
     <Button variant="ghost" aria-label="下一项" onClick={() => step(1)}>
-      <span>{current ? shown + 1 : recentIndex + 1}/{current ? items.length : recent.length}</span><UiIcon icon={SemIcons.chevronRight} size="sm" />
+      <span>{current ? shown + 1 : shownRecent + 1}/{current ? items.length : recent.length}</span><UiIcon icon={SemIcons.chevronRight} size="sm" />
     </Button>
   </div>
   const newInMain = !project && onNewProject
   const auxiliary = newInMain ? onOpenSearch : onNewProject
+  const activateSatellite = () => {
+    if (crew) {
+      if (moreMembers) nextCrewPage(root.current)
+      else { trigger.current?.focus({ preventScroll: true }); picker.close() }
+    } else if (next) step(1)
+    else if (auxiliary) choose(auxiliary)
+  }
+
   return (
     <div ref={root} className="fm-agent-bar-shell fm-island-anchor" {...picker.delivery}
       onPointerEnter={e => { if (e.pointerType === 'mouse') setHovering(true) }}
@@ -190,10 +202,14 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
       onFocus={e => setFocused(e.target.matches(':focus-visible'))}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false) }}
       onKeyDown={e => {
-        if (crew && !e.altKey && !e.metaKey && !e.ctrlKey && ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Enter'].includes(e.key)) {
+        if (e.key === 'Enter' && e.shiftKey && !crew && memberProject && e.target === trigger.current) {
+          e.preventDefault()
+          e.stopPropagation()
+          picker.open()
+        } else if (crew && !e.altKey && !e.metaKey && !e.ctrlKey && ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Enter'].includes(e.key)) {
           const faces = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-member]'))
           const from = faces.findIndex(face => face.getAttribute('aria-pressed') === 'true')
-          if (e.key === 'Enter' && e.target !== trigger.current) return
+          if (e.key === 'Enter' && (e.target as HTMLElement).closest('.fm-island-satellite')) return
           e.preventDefault()
           e.stopPropagation()
           if (e.key === 'Enter') faces[from]?.click()
@@ -220,22 +236,24 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
         }
       }}>
       <div className="fm-island" data-state={current?.status ?? 'idle'} data-expanded={expanded} data-reduced={reduced}
-        data-split={split} data-preview={previewing} data-direction={previewing ? 1 : direction}
+        data-split={split} data-preview={!!delta} data-direction={delta || direction}
         data-crew={!!crew} data-dropping={picker.dropping}>
         <motion.div className="fm-island-core" initial={false} transition={reduced ? { duration: 0 } : spring}
           animate={{ width: expanded ? width : diameter }}>
           <Button ref={trigger} type="button" variant="ghost" className="fm-island-trigger"
-            aria-label={(expanded ? '收起' : '展开') + summary} aria-controls={lineId} aria-expanded={expanded}
-            aria-description={memberProject ? '按住横滑选择成员，拖入或粘贴文稿可预填草稿' : undefined}
+            aria-label={crew ? '退出成员选择，' + crew.name : (expanded ? '收起' : '展开') + summary} aria-controls={lineId} aria-expanded={expanded}
+            aria-keyshortcuts={memberProject && !crew ? 'Shift+Enter' : undefined}
+            aria-description={crew ? '方向键选择成员，回车确认，Esc 返回' : memberProject ? '长按横滑或 Shift + Enter 点名，拖入或粘贴文稿可预填草稿' : undefined}
             disabled={blocked} {...picker.press} onClick={toggle}>
             {!expanded && first && !blocked && <ActivityRing items={items} index={index} />}
             <EyeTracker size={28} shape="Ball" eyes="Slant" eyeScale={1.69} follow={28} bounce={24} within="#app" interactive={false} />
           </Button>
           <div className="fm-island-line" data-multiple={multiple} id={lineId} ref={line} inert={!expanded}>
-            {crew ? <IslandCrew project={crew} excerpt={picker.crew?.excerpt} onSelect={target => {
-              const text = picker.takeExcerpt()
-              choose(() => onOpenMember?.(target, text))
-            }} /> : current ? <>
+            {crew ? <IslandCrew project={crew} excerpt={picker.crew?.excerpt}
+              dragging={picker.dropping} dragMember={picker.dragMember} onOverflow={setMoreMembers} onSelect={target => {
+                const text = picker.takeExcerpt()
+                choose(() => onOpenMember?.(target, text))
+              }} /> : current ? <>
               <Button variant="ghost" className="fm-island-link" disabled={!name || !onOpenActivity}
                 {...events} aria-label={actionFor(current) + '，' + summary} onClick={() => choose(() => onOpenActivity?.(current))}>
                 <motion.span key={current.id} className="fm-island-content" data-person={!!person(current)} style={{ x }}>
@@ -256,10 +274,10 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
               </HintTooltip>}
               {pager}
             </> : <>
-              {project && <Button variant="ghost" className="fm-island-link fm-island-recent" {...events}
-                aria-label={'继续创作 ' + project.name} onClick={() => choose(() => onOpenActivity({ projectId: project.id }))}>
+              {visibleProject && <Button variant="ghost" className="fm-island-link fm-island-recent" {...events}
+                aria-label={'继续创作 ' + visibleProject.name} onClick={() => choose(() => onOpenActivity({ projectId: visibleProject.id }))}>
                 <motion.span className="fm-island-content" style={{ x }}>
-                  <span key={project.id} className="fm-island-project">{project.name}</span><span>继续创作</span><UiIcon icon={SemIcons.forward} size="sm" />
+                  <span key={visibleProject.id} className="fm-island-project">{visibleProject.name}</span><span>继续创作</span><UiIcon icon={SemIcons.forward} size="sm" />
                 </motion.span>
               </Button>}
               {pager}
@@ -271,16 +289,20 @@ export function DynamicIsland({ activities, projects, recent = [], blocked, memb
           </div>
         </motion.div>
         <IslandSatellite open={split} reduced={reduced}
-          label={crew ? '退出成员选择' : next ? '切换到下一项' : newInMain ? '全局搜索' : '新建创作'}
+          label={crew ? crewAction : next ? '切换到下一项' : newInMain ? '全局搜索' : '新建创作'}
           description={!crew && next ? [person(next), projectName(projects, next), stageLabel(next)].filter(Boolean).join('，') : undefined}
           onPreview={!crew && next ? peek => setPreviewId(peek ? next.id : undefined) : undefined}
-          onActivate={() => { if (crew) { trigger.current?.focus({ preventScroll: true }); picker.close() } else if (next) step(1); else if (auxiliary) choose(auxiliary) }}>
-          {crew ? <UiIcon icon={SemIcons.undo} size="md" /> : next ? <span key={next.id} className="fm-island-signal" data-state={next.status}>
-            {previewing ? <UiIcon icon={SemIcons.swap} size="md" /> : faceFor(next) ? <MemberPortrait {...faceFor(next)!} size={24} /> : <Signal item={next} secondary />}
+          onActivate={activateSatellite}>
+          {crew && picker.paging && <svg className="fm-island-ring" viewBox="0 0 30 30" aria-hidden="true">
+            <motion.circle cx="15" cy="15" r="13.3" strokeWidth="2" data-state="running" initial={{ pathLength: reduced ? 1 : 0 }}
+              animate={{ pathLength: 1 }} transition={{ duration: crewPageDelay / 1000, ease: 'linear' }} />
+          </svg>}
+          {crew ? <UiIcon icon={moreMembers ? SemIcons.chevronRight : SemIcons.undo} size="md" /> : next ? <span key={next.id} className="fm-island-signal" data-state={next.status}>
+            {delta ? <UiIcon icon={SemIcons.swap} size="md" /> : faceFor(next) ? <MemberPortrait {...faceFor(next)!} size={24} /> : <Signal item={next} secondary />}
           </span> : <UiIcon icon={newInMain ? SemIcons.search : SemIcons.plus} size="md" />}
         </IslandSatellite>
       </div>
-      <span className="sr-only" role="status" aria-atomic="true">{current || crew ? summary : toolsOpen && project?.name}</span>
+      <span className="sr-only" role="status" aria-atomic="true">{current || crew ? summary : toolsOpen && visibleProject?.name}</span>
     </div>
   )
 }
