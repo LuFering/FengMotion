@@ -24,6 +24,8 @@ import type { AgentTask, TaskEvent, TaskRequest } from '@/api/studioApi'
 import type { Session } from '@/features/chat/model/sessionMapping'
 import type { ChatMessage as ThreadMessage } from '@/features/chat/hooks/useChat'
 
+const BRIEF_EXAMPLE = '做一支咖啡店短片，从清晨开门拍到第一杯拿铁出杯，画面温暖，节奏舒缓。'
+
 type ThreadRef = NonNullable<ThreadMessage['references']>[number]
 type FrameFields = { kind?: string; label?: string; timeSeconds?: number; endTimeSeconds?: number; timecode?: string; source?: { revision?: number } }
 type FrameChip = { time?: string; startSeconds?: number; version?: number; title: string }
@@ -120,6 +122,13 @@ const UserMessage = memo(function UserMessage({ m, onSeekTime }: { m: ThreadMess
 
 export interface RightPanelThreadProps {
   onStartBrief?: (text: string) => void
+  starter?: {
+    pick: () => void
+    discuss?: () => void
+    browse?: () => void
+    projectHasWorkflow?: boolean
+    stepWorkflow?: boolean
+  }
   starting?: boolean
   discussing?: boolean
   activeDone: boolean
@@ -197,7 +206,7 @@ export function ExecutionThread(props: ExecutionThreadProps) {
   return <ThreadView {...props} />
 }
 
-function ThreadView({ execution, onStartBrief, starting, discussing, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending = [], projectId, realModifyBusy, renderStartedAt = null, records = [], unsavedReplies = [], versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null, send, retryLastRound, followSignal = 0, onSourceReverted }: ThreadViewProps) {
+function ThreadView({ execution, starter, onStartBrief, starting, discussing, activeDone, activeLive, activeRecord, activeTask, cancelTask, currentSession, executionPhase, getRoundOutcome, isSessionLoading, latestEvent, messages, onCancelQueued, onClearRoundOutcome, onOpenTask, onResumeRequest, onRetryMessages, onRetrySaveAllReplies, onRetrySaveReply, onStartQueued, pending = [], projectId, realModifyBusy, renderStartedAt = null, records = [], unsavedReplies = [], versionVisuals = [], onShowPreview, onCompareVersions, onSeekTime, currentFilm, draftRender = null, send, retryLastRound, followSignal = 0, onSourceReverted }: ThreadViewProps) {
   /* 跟随最新内容与「回到最新」：规则与原对话页同一套（useScrollFollow） */
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -331,16 +340,29 @@ function ThreadView({ execution, onStartBrief, starting, discussing, activeDone,
           running ? null : <p className="wb-chat-status">这段会话还没有消息</p>
         ) : messages.length === 0 ? (
           <div className="wb-chat-empty">
-            <strong>{discussing ? '先聊想法，不改工程' : starting ? '想做一支什么样的视频？' : '从画面开始调整'}</strong>
+            <strong>{discussing ? '先聊想法，不改工程' : starter?.stepWorkflow ? '继续这个项目' : starting ? '想做一支什么样的视频？' : '从画面开始调整'}</strong>
             <p>{discussing ? '可以自由提问或讨论创意，期间 AI 不会修改当前工程。'
-              : starting ? '从一句话开始，或用「＋」附上素材和参考片。生成工作稿后，你可以先预览，再出片。'
+              : starter?.stepWorkflow ? '在这里讨论或修改整片。要继续某一步，请从创作单进入工作流。'
+              : starting ? '说说主题、画面或风格，先做一版工作稿。'
               : '可以直接提问，或引用画面、选中时间段，说明想调整的地方。'}</p>
-            {starting && !discussing && onStartBrief && (
-              <div className="wb-brief-options">
-                <Button type="button" size="sm" variant="outline"
-                  onClick={() => onStartBrief('做一支咖啡店短片，从清晨开门拍到第一杯拿铁出杯，画面温暖，节奏舒缓。')}>
-                  <UiIcon icon={SemIcons.sparkles} size="sm" />用示例
+            {starting && !discussing && !starter?.stepWorkflow && onStartBrief && (
+              <Button type="button" size="sm" variant="outline" className="wb-starter-sample" aria-label="用示例"
+                onClick={() => onStartBrief(BRIEF_EXAMPLE)}>
+                <span><UiIcon icon={SemIcons.sparkles} size="sm" />用示例<UiIcon icon={SemIcons.arrowDown} size="xs" /></span>
+                {BRIEF_EXAMPLE}
+              </Button>
+            )}
+            {starting && !discussing && starter && (
+              <div className="wb-starter-actions">
+                <Button type="button" size="sm" variant="ghost" onClick={starter.pick}>
+                  <UiIcon icon={SemIcons.library} size="sm" />添加素材或参考片<UiIcon icon={SemIcons.chevronRight} size="xs" />
                 </Button>
+                {starter.browse && <Button type="button" size="sm" variant="ghost" onClick={starter.browse}>
+                  <UiIcon icon={SemIcons.workflow} size="sm" />{starter.projectHasWorkflow ? '查看项目工作流' : '浏览工作流'}<UiIcon icon={SemIcons.chevronRight} size="xs" />
+                </Button>}
+                {starter.discuss && <Button type="button" size="sm" variant="ghost" onClick={starter.discuss}>
+                  <UiIcon icon={SemIcons.chat} size="sm" />先聊想法<UiIcon icon={SemIcons.chevronRight} size="xs" />
+                </Button>}
               </div>
             )}
           </div>

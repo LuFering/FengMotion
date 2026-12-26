@@ -6,17 +6,18 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { type SideTab } from '@/features/workbench/model/workbenchConsole'
 
-/* 控制台三个页签：对话 / 版本 / 记录。
+/* 控制台页签：对话 / 创作单 / 版本 / 记录。
    「记录」合并了原「执行记录」与「修改审阅」（沿用 sideTab 的 'task' 取值，'review' 也归到这里）。
    会话切换在 trailing，回合菜单只导航当前会话。 */
-const CONSOLE_TABS: { id: 'chat' | 'versions' | 'task'; label: string; icon: IconSource }[] = [
+const CONSOLE_TABS: { id: 'chat' | 'sheet' | 'versions' | 'task'; label: string; icon: IconSource }[] = [
   { id: 'chat', label: '对话', icon: SemIcons.chat },
+  { id: 'sheet', label: '创作单', icon: SemIcons.queue },
   { id: 'versions', label: '版本', icon: SemIcons.clock },
   { id: 'task', label: '记录', icon: SemIcons.listView },
 ]
 
-function consoleTabOf(sideTab: SideTab): 'chat' | 'versions' | 'task' {
-  if (sideTab === 'versions') return 'versions'
+function consoleTabOf(sideTab: SideTab): 'chat' | 'sheet' | 'versions' | 'task' {
+  if (sideTab === 'versions' || sideTab === 'sheet') return sideTab
   if (sideTab === 'task' || sideTab === 'review') return 'task'
   return 'chat'
 }
@@ -44,7 +45,7 @@ export function ConsoleRail({ sideTab, onOpen }: { sideTab: SideTab; onOpen: (ta
   )
 }
 
-/** 控制台页签栏：三个常驻入口，任何子视图（含编辑态）下都在。 */
+/** 控制台页签栏：四个常驻入口，任何子视图（含编辑态）下都在。 */
 export function ConsoleChrome({ rounds, onRevealRound, sideTab, onChange, editing = false, trailing }: {
   rounds: ChatMessage[]
   onRevealRound: (id: string) => void

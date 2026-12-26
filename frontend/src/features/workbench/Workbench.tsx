@@ -13,7 +13,8 @@ import { appliesToFilm, reviewCues } from './model/reviewCues'
 import { useSkillFilms } from '@/features/workbench/hooks/stage/useSkillFilms'
 import { liveStageMode } from '@/features/workbench/model/liveFallback'
 import '@/features/workbench/styles/workbench-page-chrome.css'
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { documentsStatus, subscribeDocuments } from '@/shared/local-documents/localDocuments'
 import { studioHttpApi } from '@/api'
 import { loadSettings } from '@/features/settings/model/settings-model'
 import { toast } from '@/shared/lib/toast'
@@ -25,6 +26,8 @@ import type { ProjectSceneState } from '@/api/taskClient'
 import type { ModificationConstraints } from '@/api/studioApi'
 import { workflowService } from '@/features/workflow/services/workflowService'
 import { useProjectWorkflowBinding } from '@/features/workflow/hooks/useProjectWorkflowBinding'
+import { matchesLedger } from './model/creatorSheet'
+import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { getSkillWorkflow, type SkillWorkflowState } from '@/api/skillWorkflow'
 import { skillRenderBlockReason } from '@/features/workbench/services/directorWorkflowDispatch'
 import { type StageVisual } from '@/features/workbench/model/stageVisual'
@@ -121,7 +124,7 @@ export interface WorkbenchProps {
   onOpenSettings?: () => void
   onOpenBots?: (target: BotLaunch) => void
   /** 打开当前项目的工作流页面；给了就直达该项目的工作流（带 workflowId 时定位到那一份），不给则回到制作方式页 */
-  onOpenWorkflow?: (target: { projectId: string; workflowId?: string }) => void
+  onOpenWorkflow?: (target: WorkflowLaunch) => void
   /** 返回项目列表 */
   onBack: () => void
   /** 换一个项目（工作台里直接切，不用先回列表） */
@@ -177,7 +180,12 @@ function stripOneShotQuery(href: string, keys: string[] = ONE_SHOT_QUERY_KEYS): 
 }
 
 export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpdatePictureSpec, onOpenSettings, onOpenBots, onOpenWorkflow, onBack, onSwitchProject, sessionId: propSessionId, sessionPinned = false, threads, onSelectSession, homeTransfer = null, onHomeTransferConsumed }: WorkbenchProps) {
-  const [workflowsSnapshot] = useState(() => workflowService.listWorkflows())
+  // 本机文档在首屏之后才可能就绪。同步完成时一起刷新关联画布和真实运行。
+  const { epoch } = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
+  const workflowsSnapshot = useMemo(() => {
+    void epoch
+    return workflowService.listWorkflows()
+  }, [epoch])
   const [runsTick, setRunsTick] = useState(0)
 
   /** 当前工作台绑定的会话 ID */
@@ -401,7 +409,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   /* 场景版本自带的视频：修改/创建任务真正提交过的那条片子。
      它与工作流产物是两条来源，但用户只关心「现在这条片子长什么样」，
      所以并进同一份画面列表；origin 标成 scene，让界面能说清它是哪来的。 */
-  const { outline, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, projectVersionNumber, projectVersionVisual, sceneVisuals } = useStageVisuals({ currentSceneState, editorPreviews, projectId, projectWorkflows, referencesEdited, runsTick, sceneVersions, setReferences, stageLive, workflowsSnapshot })
+  const { outline, runs, projectVersion, stage, stageLead, projectVersionLead, deliverableLead, stageDeliverable, projectVersionNumber, projectVersionVisual, sceneVisuals } = useStageVisuals({ currentSceneState, editorPreviews, projectId, projectWorkflows, referencesEdited, runsTick, sceneVersions, setReferences, stageLive, workflowsSnapshot })
   const comparisonExpired = !!comparison && !sceneVersions.loading && !sceneVersions.loadError
     && comparison.some(side => !stage.visuals.some(item => item.id === side.id))
   const activeComparison = comparisonExpired ? null : comparison
@@ -419,7 +427,7 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   /* 右栏默认就是对话：场景详情、执行记录、修改设置是次级视图，按需打开。
      ?panel 仍可深链到指定视图。 */
   const [sideTab, setSideTab] = useState<SideTab>(
-    new URLSearchParams(window.location.search).get('edit') === '1' ? 'edit' : initialPanel === 'scene' || initialPanel === 'chat' || initialPanel === 'task' || initialPanel === 'edit' || initialPanel === 'settings' || initialPanel === 'versions' || initialPanel === 'review'
+    new URLSearchParams(window.location.search).get('edit') === '1' ? 'edit' : initialPanel === 'sheet' || initialPanel === 'scene' || initialPanel === 'chat' || initialPanel === 'task' || initialPanel === 'edit' || initialPanel === 'settings' || initialPanel === 'versions' || initialPanel === 'review'
       ? initialPanel as SideTab
       : 'chat')
   /* ?panel / ?edit 只在这次挂载时生效：消费完就从地址栏抹掉（其余 query 与 hash 保留，不产生历史记录），
@@ -547,30 +555,43 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
   }, [operationRunning, runsTick])
   /* 技能工作流的步骤状态：只有项目确实绑定了可用的技能工作流（固定了接入说明版本）才读，
      普通项目不发这个请求。只读，不会触发步骤运行；随运行记录刷新与每轮制作结束重新读取。 */
-  const { binding: workflowBinding, error: workflowBindingError } = useProjectWorkflowBinding(projectId)
+  const projectBinding = useProjectWorkflowBinding(projectId)
+  const workflowBinding = projectBinding.error || projectBinding.loading ? null : projectBinding.binding
   const skillWorkflowBound = Boolean(workflowBinding && (workflowBinding.available === false || workflowBinding.integrationRevision != null))
-  /* 读到的状态连同它属于的项目一起存：切项目后在渲染时就能判定它是否过期，不必在 effect 里同步清掉 */
-  const [skillWorkflowRead, setSkillWorkflowRead] = useState<{ projectId: string; state: SkillWorkflowState | null; error?: boolean } | null>(null)
+  // 刷新、同项目重新绑定或切换项目时，上一轮回执和错误均失效。
+  const [skillWorkflowRead, setSkillWorkflowRead] = useState<{
+    projectId: string; binding: typeof workflowBinding; runsTick: number; state: SkillWorkflowState | null
+  } | null>(null)
   useEffect(() => {
     if (!skillWorkflowBound || operationRunning) return
     if (workflowBinding?.available === false) return
     let alive = true
-    getSkillWorkflow(projectId)
-      .then((state) => { if (alive) setSkillWorkflowRead({ projectId, state }) })
-      .catch(() => { if (alive) setSkillWorkflowRead({ projectId, state: null, error: true }) })
-    return () => { alive = false }
+    let timer: number | undefined
+    const read = () => getSkillWorkflow(projectId)
+      .then((state) => {
+        if (!alive) return
+        const ledger = matchesLedger(projectId, workflowBinding, state) ? state : null
+        setSkillWorkflowRead({ projectId, binding: workflowBinding, runsTick, state: ledger })
+        // 从画布返回时，后台步骤可能还在执行。只在台账仍有活动作业时串行跟读。
+        if (ledger?.activeRequestId || ledger?.steps.some(step => step.status === 'running')) {
+          timer = window.setTimeout(read, 3000)
+        }
+      })
+      .catch(() => { if (alive) setSkillWorkflowRead({ projectId, binding: workflowBinding, runsTick, state: null }) })
+    void read()
+    return () => { alive = false; window.clearTimeout(timer) }
   }, [projectId, skillWorkflowBound, runsTick, operationRunning, workflowBinding])
-  const skillWorkflow = skillWorkflowBound && skillWorkflowRead?.projectId === projectId ? skillWorkflowRead.state : null
-  /* 工作流步骤还没走到能出片的那一步：顶栏与画面区据此说明为什么现在不能直接出片 */
-  const skillWorkflowUnavailableReason = workflowBindingError && !workflowBinding
+  const read = skillWorkflowBound && skillWorkflowRead?.projectId === projectId
+    && skillWorkflowRead.binding === workflowBinding && skillWorkflowRead.runsTick === runsTick ? skillWorkflowRead : null
+  const skillWorkflow = read?.state ?? null
+  const skillWorkflowUnavailableReason = projectBinding.error
     ? '无法确认项目工作流，请稍后重试'
     : workflowBinding?.available === false
       ? '技能工作流不可用：' + (workflowBinding.unavailableReason || '源技能已删除或停用')
-      : skillWorkflowRead?.projectId === projectId && skillWorkflowRead.error
-        ? '无法确认技能步骤状态，请打开工作流页刷新'
-        : null
+      : read && !skillWorkflow ? '无法确认技能步骤状态，请打开工作流页刷新' : null
+  const workflowLoading = projectBinding.loading || (skillWorkflowBound && !read && !skillWorkflowUnavailableReason)
   const renderBlockedReason = skillWorkflowUnavailableReason
-    ?? (skillWorkflowBound ? skillRenderBlockReason(skillWorkflow, workflowBinding) : null)
+    ?? (workflowLoading ? '正在核对项目工作流' : skillRenderBlockReason(skillWorkflow, workflowBinding))
   useLayoutEffect(() => {
     refreshWorktreeAfterRestoreRef.current = () => { void refreshWorktree().catch(() => undefined) }
     return () => { refreshWorktreeAfterRestoreRef.current = null }
@@ -1021,6 +1042,10 @@ export function Workbench({ chat, tasks, onNavigate, projectId, projects, onUpda
             projectVersion={projectVersion}
             projectVersionNumber={projectVersionNumber}
             projectWorkflows={projectWorkflows}
+            projectRuns={runs}
+            workflow={{ binding: workflowBinding, ledger: skillWorkflow, error: skillWorkflowUnavailableReason,
+              loading: workflowLoading, refresh: projectBinding.refresh }}
+            onOpenWorkflow={onOpenWorkflow}
             range={range}
             realModifyBusy={realModifyBusy}
             realModifyError={realModifyError}

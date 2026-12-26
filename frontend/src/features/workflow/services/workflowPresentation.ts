@@ -1,5 +1,10 @@
 import type { WorkflowDef, WorkflowRun } from './workflowService'
 
+/** 旧绑定文档可能只有项目、名称和来源。没有时间的排在最后，不补写当前时间。 */
+export function workflowUpdatedAt(workflow: WorkflowDef): string {
+  return typeof workflow.updatedAt === 'string' ? workflow.updatedAt : ''
+}
+
 export function workflowBrief(workflow: WorkflowDef) {
   const prompt = workflow.nodes.find((n) => n.type === 'prompt')?.params.text
   const fallback = typeof workflow.description === 'string' ? workflow.description : ''

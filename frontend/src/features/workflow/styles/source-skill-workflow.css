@@ -538,34 +538,6 @@
 .ssw-details code { display: inline-block; margin-top: 6px; padding: 2px 6px; border-radius: 4px; background: var(--panel2); font-size: 11px; overflow-wrap: anywhere; color: var(--tx3); }
 .ssw-source-text { color: var(--tx2); line-height: 1.7; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 6px; }
 
-/* 成果卡片 */
-.ssw-artifacts { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
-.ssw-artifact {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--tx) 8%, transparent);
-  background: var(--panel2);
-  overflow: hidden;
-}
-.ssw-artifact-media { background: #0c0d12; }
-.ssw-artifact-media img,
-.ssw-artifact-media video { width: 100%; max-height: 210px; object-fit: contain; display: block; }
-.ssw-artifact-audio { padding: 10px 10px 2px; }
-.ssw-artifact-audio audio { width: 100%; height: 36px; }
-.ssw-artifact-text { font-size: 11.5px; line-height: 1.6; max-height: 170px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--canvas); margin: 0; padding: 10px 12px; border-bottom: 1px solid color-mix(in srgb, var(--tx) 6%, transparent); }
-.ssw-artifact-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-}
-.ssw-artifact-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.ssw-artifact-meta b { font-size: 12px; font-weight: 550; color: var(--tx); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ssw-artifact-meta span { font-size: 10.5px; color: var(--tx3); font-variant-numeric: tabular-nums; }
-.ssw-artifact-dl { flex: none; gap: 4px; }
 .ssw-message {
   margin: 0 0 12px;
   padding: 10px 12px;

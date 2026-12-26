@@ -2,9 +2,19 @@
 
 > 前端客户端：`src/api/skillWorkflow.ts`；界面：`features/workflow/components/SourceSkillWorkflowEditor.tsx`。
 > 后端：`backend/.../creation/skillworkflow/api/SkillWorkflowController.java`（`/api/projects/{projectId}/skill-workflow`）。
-> 状态口径：步骤记为完成只表示产物已登记且 hash 核对一致，不代表作品质量通过。
+> 状态口径：有成果的步骤按登记文件与哈希核对。手动跳过也返回 `completed`，由 `skippedReason` 标识。两种情况均不代表作品质量已通过。
 
 ## 1. 读取
+
+### 工作台创作单（2026-12-27）
+
+复用现有读取接口，无新增 HTTP 字段或写操作。项目默认绑定可用且固定了 `integrationRevision` 时，工作台才读取步骤。返回的 `projectId`、`workflowId`、`skillId` 和 `integrationRevision` 必须匹配，步骤须非空且标识唯一。绑定读取失败、修订不符或台账异常时隐藏旧成果，允许重读，不能据此开放出片。存在 `activeRequestId` 或运行中步骤时串行跟读，切换项目或绑定后丢弃迟到响应。
+
+- 优先定位正在运行的步骤，其次是第一个未完成步骤。展示当前步骤的 `message`。有跳过记录时分别列出完成数与跳过数。全部步骤完成后仍检查 `canRender` 与 `renderReadyReason`。
+- `outputs` 是应交清单。只有 `completed` 且未跳过的步骤才列出 `artifacts`。展开后使用同项目的 `GET /api/projects/{projectId}/skill-workflow/artifacts`，请求参数为 `stepId` 和登记的 `path`。文本按纯文本展示。
+- `panel=sheet` 为工作台一次性入口。内部导航携带项目、工作流和可选的步骤标识、技能及固定修订。编辑器只在绑定匹配、状态已连接且步骤存在时自动展开，不提交运行请求。
+
+### 步骤编辑器与列表
 
 导入清单可经[自动整理与检查](skill-integration.md#21-从导入清单生成工作流2026-12-26)生成固定接入版本的步骤。生成时不创建项目运行记录。应用为项目默认后，沿用以下台账读取和步骤运行接口。
 

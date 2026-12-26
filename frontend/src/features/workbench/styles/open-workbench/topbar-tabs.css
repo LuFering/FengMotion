@@ -113,7 +113,7 @@
   }
 }
 
-/* 页签直达对话、版本和记录，去底线避免与中栏白岛圆角错层冲撞。 */
+/* 页签直达对话、创作单、版本和记录，去底线避免与中栏白岛圆角错层冲撞。 */
 #pane-flow .wb-a2.wb-studio .wb-console-tabs {
   display: flex; align-items: center; gap: 6px;
   min-height: 46px; padding: 0 12px 0 14px; border-bottom: 0;
@@ -150,20 +150,20 @@ html[data-theme='tactile'] #pane-flow .wb-a2.wb-studio .wb-console-tab[data-acti
   background: var(--acc); color: var(--acc-ink);
   box-shadow: inset 0 0 0 1px var(--line2);
 }
-@container wb-console-tabs (max-width: 318px) {
+@container wb-console-tabs (max-width: 338px) {
   #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 8px; }
   .wb-console-heading button { padding-inline: 4px; }
 }
-@container wb-console-tabs (max-width: 255px) {
+@container wb-console-tabs (max-width: 299px) {
   #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 6px; font-size: 11.5px; height: 24px; }
   .wb-console-heading button { gap: 2px; font-size: 11px; }
 }
-@container wb-console-tabs (min-width: 340px) {
+@container wb-console-tabs (min-width: 410px) {
   #pane-flow .wb-a2.wb-studio .wb-console-tab svg { display: block; }
   #pane-flow .wb-a2.wb-studio .wb-console-tab { gap: 5px; }
 }
-@container wb-console-tabs (max-width: 216px) {
-  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 5px; }
+@container wb-console-tabs (max-width: 279px) {
+  #pane-flow .wb-a2.wb-studio .wb-console-tab { padding-inline: 4px; width: 24px; }
   #pane-flow .wb-a2.wb-studio .wb-console-tab svg { display: block; }
   .wb-console-tab-text { display: none; }
 }

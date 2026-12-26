@@ -234,7 +234,7 @@ test('Workflow.resolveWorkflowLaunchId 优先命中 workflowId / 项目绑定，
   const appSrc = src('app/App.tsx')
   assert.match(appSrc, /reasoningEffort:\s*payload\.harness\.reasoningEffort/)
   assert.match(appSrc, /if\s*\(view !== 'production' && homeTransfer\)\s*setHomeTransfer\(null\)/)
-  assert.match(appSrc, /const \[workflowLaunch, setWorkflowLaunch\] = useState<\{\s*projectId:\s*string;\s*workflowId\?:\s*string\s*\}\s*\|\s*null>\(null\)/)
+  assert.match(appSrc, /const \[workflowLaunch, setWorkflowLaunch\] = useState<WorkflowLaunch\s*\|\s*null>\(null\)/)
   assert.match(appSrc, /if\s*\(view !== 'methods' && workflowLaunch\)\s*setWorkflowLaunch\(null\)/)
   assert.match(appSrc, /onOpenWorkflow=\{\(target(?::\s*\{[^}]*\})?\)\s*=>/)
   assert.match(appSrc, /<Workflow\s+launch=\{workflowLaunch\}[\s\S]*onLaunchConsumed=\{\(\)\s*=>\s*setWorkflowLaunch\(null\)\}/)
@@ -243,7 +243,7 @@ test('Workflow.resolveWorkflowLaunchId 优先命中 workflowId / 项目绑定，
   assert.match(src('features/workbench/Workbench.tsx'), /onOpenWorkflow\(\{ projectId \}\)/)
   assert.match(wfSrc, /getProjectWorkflowBinding\(request\.projectId\)/)
   assert.match(wfSrc, /loadMissingProjectWorkflow\(request\.projectId, target\)/)
-  assert.match(wfSrc, /if\s*\(targetId\)\s*setPage\(\{\s*kind:\s*'editor',\s*id:\s*targetId\s*\}\)/)
+  assert.match(wfSrc, /if\s*\(targetId\)\s*setPage\(\{\s*kind:\s*'editor',\s*id:\s*targetId,\s*step:\s*request\.step\s*\}\)/)
   assert.match(wfSrc, /onLaunchConsumedRef\.current\?\.\(\)/)
 })
 

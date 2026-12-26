@@ -1,3 +1,4 @@
+import type { WorkflowLaunch } from './Workflow'
 import { SourceEnginePicker } from './components/SourceEnginePicker'
 import { Button } from '@/shared/ui/button'
 /**
@@ -48,7 +49,7 @@ import { useProjects } from '@/features/project/hooks/useProjects'
 /** 节点库开关（只记用户手动的开 / 关，本机，不上传） */
 const PANEL_OPEN_KEY = 'fm-wf-library-open'
 
-export function WorkflowEditor(props: EditorInnerProps & { onOpenCanvas?: (id: string) => void }) {
+export function WorkflowEditor(props: EditorInnerProps & { initialStep?: WorkflowLaunch['step']; onOpenCanvas?: (id: string) => void }) {
   const definition = workflowService.getWorkflow(props.workflowId)
   if (definition?.sourceSkillId && definition.sourceIntegrationRevision && !definition.skillPresetId) {
     return <SourceSkillWorkflowEditor key={props.workflowId} {...props} />

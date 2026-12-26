@@ -100,7 +100,7 @@ function commitAttachments(projectId: string, sessionId: string | null, next: Dr
  * **明确降级**：宁可不显示，也不把结论贴到可能错误的轮次上。
  * 这正是此前「上一轮结果贴到下一轮」的根因。</p>
  */
-export function RightPanel({ projectId, preview, projectVersionNumber, projectVersionAuthoritative, projectVersion, chat, focusChatKey, scope,
+export function RightPanel({ sideTab, onBrowseWorkflows, projectHasWorkflow, stepWorkflow, projectId, preview, projectVersionNumber, projectVersionAuthoritative, projectVersion, chat, focusChatKey, scope,
   onOpenTask,
   activeTask, cancelTask, records, onSubmit,
   pending, onStartQueued, onCancelQueued,
@@ -119,6 +119,9 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
   messages, onStartBrief, rangeSpan, onCompareVersions, onShowPreview, onSeekTime, versionVisuals = [], currentFilm, frameAction, draftRender = null, onClearRange, onResetScope,
   onRestoreVersion, onViewLead, sessionDraft, onPersistSteerMessage, onSourceReverted }:
   { projectId: string; target: AgentReference; preview: StageVisual | null; stageLead?: StageVisual | null; projectVersionNumber?: number | null; projectVersionAuthoritative?: boolean; projectVersion?: ProjectVersionInfo; chat: ChatState; sideTab: SideTab; setSideTab: (v: SideTab) => void; focusChatKey: number
+    onBrowseWorkflows?: () => void
+    projectHasWorkflow?: boolean
+    stepWorkflow?: boolean
     scope: 'project'|'scene'|'selection'
     scopeShort: string
     onOpenTask: () => void
@@ -764,13 +767,17 @@ export function RightPanel({ projectId, preview, projectVersionNumber, projectVe
   }, [messages, backendModels, effectiveModel, activeSessionUsage, turnOf, resolved.harnessId, supportsCompact, handleCompact, compacting, canCompact])
 
   return (
-    <aside className="fw-panel" aria-label="AI 对话">
-      {/* 标题与页签栏已上移到底座（ConsoleChrome）：三个面板共用同一条页签，
+    <aside className="fw-panel" aria-label="AI 对话" hidden={sideTab === 'sheet'}>
+      {/* 标题与页签栏已上移到底座（ConsoleChrome）：创作单打开时保留对话、草稿和追问队列，
           否则切到「场景版本」时整条页签会跟着旧面板一起消失。
           打开「项目要求」弹窗（brief / settings / scene）时弹窗浮在上方，对话区与输入框始终保持挂载不卸载。 */}
       <RightPanelThread
             starting={starting}
             discussing={discussing}
+            starter={canChangeMode ? {
+              pick: onOpenResourcePicker, browse: onBrowseWorkflows, projectHasWorkflow, stepWorkflow,
+              discuss: resolved.readOnlyPlan && !resolved.blockReason ? () => changeMode('query', sessionDraft.draft.text) : undefined,
+            } : undefined}
             onStartBrief={canChangeMode && canStartBrief(sessionDraft.draft.text)
               ? text => onStartBrief(withExample(sessionDraft.draft.text, text)) : undefined}
             currentFilm={currentFilm}

@@ -51,6 +51,7 @@ try {
       if (path === '/api/projects/r5-plain') return send(proj)
       if (path === '/api/harnesses') return send({ items: [{ id: 'dsh-sdk', name: 'DeepSeek', status: 'available' }] })
       if (path.endsWith('/models')) return send({ items: [{ id: 'deepseek-chat', label: 'DeepSeek Chat', default: true }] })
+      if (path.endsWith('/workflow-binding')) return send(null)
       if (path.endsWith('/chat-sessions')) return send({ items: [sess] })
       if (path.endsWith('/messages')) {
         return send({
@@ -63,6 +64,7 @@ try {
       }
       if (path.endsWith('/artifacts/content')) {
         const p = urlObj.searchParams.get('path') || ''
+        if (p === 'prompt.original.md') return route.fulfill({ contentType: 'text/markdown; charset=utf-8', body: '做一支 6 秒几何动效开场' })
         if (p === 'corrections.md') {
           return route.fulfill({
             status: 200, contentType: 'text/markdown; charset=utf-8',
@@ -117,9 +119,15 @@ try {
     assert.equal(await page.getByText(/步骤审看|分步审看/).count(), 0)
     await page.keyboard.press('Escape')
 
+    // 工程版本来自当前项目。创作单沿用版本面板的定位，不发起回退。
+    await page.getByRole('tab', { name: '创作单' }).click()
+    await page.getByRole('tabpanel', { name: '创作单' }).getByText('做一支 6 秒几何动效开场').waitFor()
+    await page.getByRole('button', { name: '工程 v1', exact: true }).click()
+    await page.getByRole('tab', { name: '版本', selected: true }).waitFor()
     // 3. 切到「记录」页签：查看失败记录卡片 + 一键「回原对话」
     await page.getByRole('tab', { name: '记录' }).click()
-    await page.getByText('模型响应超时，请稍后重试').waitFor()
+    await page.getByText('这一轮做了太久还没完成，已自动停下').waitFor()
+    assert.equal(await page.locator('.wb-rec-detail').first().getAttribute('title'), '模型响应超时，请稍后重试')
     await page.getByRole('button', { name: '回原对话' }).first().waitFor()
     await page.locator('.wb-rec-title').filter({ hasText: '做一支 6 秒几何动效开场' }).waitFor()
     await page.waitForTimeout(250)
@@ -149,6 +157,7 @@ try {
       if (path === '/api/projects/r5-director') return send(proj)
       if (path === '/api/harnesses') return send({ items: [{ id: 'dsh-sdk', name: 'DeepSeek', status: 'available' }] })
       if (path.endsWith('/models')) return send({ items: [{ id: 'deepseek-chat', label: 'DeepSeek Chat', default: true }] })
+      if (path.endsWith('/workflow-binding')) return send(null)
       if (path.endsWith('/chat-sessions')) return send({ items: [sess] })
       if (path.endsWith('/messages')) return send({ items: [] })
       if (path.includes('/skill-workflow') || (req.method() === 'POST' && path.endsWith('/render-jobs'))) requests.push(path)

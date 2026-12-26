@@ -30,7 +30,8 @@ import '@/features/workflow/styles/source-skill-workflow.css'
 import { Button } from '@/shared/ui/button'
 import { Textarea } from '@/shared/ui/textarea'
 import { studioHttpApi } from '@/api'
-import { skillWorkflowArtifactUrl } from '@/api/skillWorkflow'
+import { ArtifactPreview } from './ArtifactPreview'
+import type { WorkflowLaunch } from '@/features/workflow/Workflow'
 import { getSkillIntegrationRevision, INPUT_KIND_LABEL, type SkillIntegration } from '@/api/skillIntegrations'
 import { workflowService, type WorkflowDef } from '@/features/workflow/services/workflowService'
 import { WorkflowProjectApplication } from '@/features/workflow/components/WorkflowProjectApplication'
@@ -40,7 +41,6 @@ import { FILM_UPLOAD_MIME, isSupportedUploadAttachment } from '@/features/chat/m
 import { defaultUploadPurpose, UPLOAD_PURPOSE_LABEL } from '@/features/chat/model/uploadPurpose'
 import {
   briefInstruction,
-  formatBytes,
   isOptionalSourceStep,
   placeholderStepViews,
   rerunImpactSteps,
@@ -67,10 +67,10 @@ import {
   SOURCE_STEP_COL_GAP,
   stepRowGap,
 } from '@/features/workflow/model/sourceSkillGraph'
-import { artifactViewKind, downloadArtifactSafely, readArtifactText } from '@/features/workflow/model/sourceSkillArtifacts'
 
 export interface SourceSkillWorkflowEditorProps {
   workflowId: string
+  initialStep?: WorkflowLaunch['step']
   onBack: () => void
   /** 去创作：只在「应用 / 去创作」这类入口使用 */
   onOpenProject?: (projectId: string) => void
@@ -86,59 +86,6 @@ function isSupportedStepFile(file: File): boolean {
   return isSupportedUploadAttachment({ mimeType: file.type, name: file.name })
 }
 
-function ArtifactPreview({ projectId, stepId, artifact }: {
-  projectId: string | null
-  stepId: string
-  artifact: { path: string; sha256: string; sizeBytes: number }
-}) {
-  const kind = artifactViewKind(artifact.path)
-  const name = artifact.path.split('/').pop() ?? artifact.path
-  const url = projectId ? skillWorkflowArtifactUrl(projectId, stepId, artifact.path) : ''
-  const [failed, setFailed] = useState(false)
-  const [text, setText] = useState<{ text: string; truncated: boolean } | null>(null)
-  const [downloadState, setDownloadState] = useState<'idle' | 'busy' | 'error'>('idle')
-  useEffect(() => {
-    if (kind !== 'text' || !url) return
-    let active = true
-    readArtifactText(url).then((value) => { if (active) setText(value) }).catch(() => { if (active) setFailed(true) })
-    return () => { active = false }
-  }, [kind, url])
-  if (!projectId) return <li className="ssw-artifact"><span>{name}</span></li>
-  const download = async () => {
-    setDownloadState('busy')
-    try {
-      await downloadArtifactSafely(url, name)
-      setDownloadState('idle')
-    } catch {
-      setDownloadState('error')
-    }
-  }
-  return (
-    <li className="ssw-artifact" data-kind={kind} title={`${artifact.path} · ${artifact.sha256.slice(0, 10)}… · ${formatBytes(artifact.sizeBytes)}`}>
-      {kind === 'image' && !failed
-        ? <div className="ssw-artifact-media"><img src={url} alt={name} loading="lazy" onError={() => setFailed(true)} /></div>
-        : kind === 'video'
-          ? <div className="ssw-artifact-media"><video src={url} controls preload="metadata" onError={() => setFailed(true)} /></div>
-          : kind === 'audio'
-            ? <div className="ssw-artifact-audio"><audio src={url} controls preload="metadata" onError={() => setFailed(true)} /></div>
-            : null}
-      {kind === 'text' && text && (
-        <pre className="ssw-artifact-text">{text.text}{text.truncated ? '\n…（只显示前 200 KB，完整内容请下载）' : ''}</pre>
-      )}
-      <div className="ssw-artifact-foot">
-        <div className="ssw-artifact-meta">
-          <b>{name}</b>
-          <span>{formatBytes(artifact.sizeBytes)}{kind === 'file' ? ' · 需下载查看' : kind === 'text' && failed ? ' · 文本不可读' : ''}</span>
-        </div>
-        <Button variant="ghost" size="xs" className="ssw-artifact-dl" disabled={downloadState === 'busy'} onClick={() => void download()}>
-          <UiIcon icon={SemIcons.download} size="xs" />
-          {downloadState === 'busy' ? '下载中…' : downloadState === 'error' ? '重试' : '下载'}
-        </Button>
-      </div>
-    </li>
-  )
-}
-
 export function SourceSkillWorkflowEditor(props: SourceSkillWorkflowEditorProps) {
   return (
     <ReactFlowProvider key={props.workflowId}>
@@ -147,7 +94,7 @@ export function SourceSkillWorkflowEditor(props: SourceSkillWorkflowEditorProps)
   )
 }
 
-function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWorkbench }: SourceSkillWorkflowEditorProps) {
+function SourceSkillWorkflowInner({ workflowId, initialStep, onBack, onOpenProject, onOpenWorkbench }: SourceSkillWorkflowEditorProps) {
   const navigation = useNavigationGuard()
   const savingState = useSyncExternalStore(subscribeDocuments, documentsStatus, documentsStatus)
   const projects = useProjects()
@@ -157,7 +104,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const nameDraft = editedName ?? workflow?.name ?? ''
   const [source, setSource] = useState<{ key: string; integration?: SkillIntegration; error?: string }>()
   const [sourceTick, setSourceTick] = useState(0)
-  const [stepChoice, setSelectedStepId] = useState<string | null>(null)
+  const stepFromSheet = initialStep && initialStep.skillId === initial?.sourceSkillId
+    && initialStep.integrationRevision === initial?.sourceIntegrationRevision ? initialStep.id : null
+  const [stepChoice, setSelectedStepId] = useState<string | null>(stepFromSheet)
   const [notice, setNotice] = useState<{ kind: 'warn' | 'error'; text: string } | null>(null)
   const [saveBusy, setSaveBusy] = useState(false)
   const [saveFailure, setSaveFailure] = useState('')
@@ -169,7 +118,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const [affirmRerun, setAffirmRerun] = useState(false)
   const [skipOpen, setSkipOpen] = useState(false)
   const [skipReason, setSkipReason] = useState('')
-  const [panelOpen, setPanelOpen] = useState(false)
+  const [userPanelOpen, setPanelOpen] = useState<boolean | null>(null)
   const [projectOpen, setProjectOpen] = useState(false)
   const [inspectorTab, setInspectorTab] = useState('')
   const [zoom, setZoom] = useState(1)
@@ -313,6 +262,9 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
     setSkipOpen(false)
     setSkipReason('')
   }, [])
+
+  // 创作单只定位到同一份接入说明里的步骤。绑定变化或目标缺失时不弹出其他步骤。
+  const panelOpen = userPanelOpen ?? Boolean(stepFromSheet && selectedStepId === stepFromSheet && view.connected && bindingHealthy)
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges] = useEdgesState<Edge>([])
@@ -630,7 +582,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
             />
           </span>
           <span className="wfe-savestate" data-state={saveFeedback.state} title={saveFeedback.state === 'error' ? saveFeedback.text : undefined}>
-            <span className="wfe-revision">v{workflow.revision}</span>
+            {Number.isSafeInteger(workflow.revision) && <span className="wfe-revision">v{workflow.revision}</span>}
             <i aria-hidden="true" />
             {saveFeedback.text}
             {saveFeedback.state === 'error' && (
@@ -863,7 +815,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                   {selected.artifacts.length > 0 ? (
                     <ul className="ssw-artifacts">
                       {selected.artifacts.map((artifact) => (
-                        <ArtifactPreview key={artifact.path} projectId={projectId} stepId={selected.id} artifact={artifact} />
+                        <ArtifactPreview key={JSON.stringify([projectId, selected.id, artifact.path, artifact.sha256])} projectId={projectId} stepId={selected.id} artifact={artifact} />
                       ))}
                     </ul>
                   ) : !selected.skippedReason ? (

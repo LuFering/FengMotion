@@ -123,11 +123,80 @@ html[data-theme='tactile'] .wb-rec-item { border-color: var(--line2); box-shadow
 #pane-flow .wb-a2.wb-studio .fw-compose .wb-keep-summary:hover { background: transparent; color: var(--tx); }
 /* 排队条里的「现在开始 / 取消」是文字动作，不占胶囊内边距 */
 #pane-flow .wb-a2 .wb-queue-note .wb-queue-action { padding: 0 2px; font-weight: 500; }
-#pane-flow .wb-a2 .wb-chat-empty { padding: 20px 10px; color: var(--tx); text-align: left; }
+#pane-flow .wb-a2 .wb-chat-empty { padding: 20px 6px; color: var(--tx); text-align: left; max-width: 540px; }
 #pane-flow .wb-a2 .wb-chat-empty strong { font-size: var(--fm-text-view); font-weight: 600; text-wrap: balance; }
-#pane-flow .wb-a2 .wb-chat-empty p { margin: 8px 0 16px; max-width: 27em; font-size: 13px; line-height: 1.8; color: var(--tx2); }
-#pane-flow .wb-a2 .wb-chat-empty button { color: var(--tx); font-size: 12px; gap: 6px; border-color: var(--line2); }
-.wb-brief-options { display: flex; gap: 6px; flex-wrap: wrap; }
+#pane-flow .wb-a2 .wb-chat-empty p { margin: 6px 0 16px; font-size: 13px; line-height: 1.8; color: var(--tx2); }
+#pane-flow .wb-a2 .wb-starter-sample {
+  display: flex; flex-direction: column; align-items: start; gap: 6px; margin-bottom: 12px;
+  height: auto; width: 100%; border: 1px solid var(--line); border-radius: var(--fm-radius-card);
+  padding: 12px 14px; color: var(--tx2); background: var(--raised); box-shadow: none;
+  text-align: left; white-space: normal; font-size: 13px; line-height: 1.7; font-weight: 400;
+}
+#pane-flow .wb-a2 .wb-starter-sample:hover { border-color: var(--line2); background: var(--hover); }
+.wb-starter-sample > span {
+  display: flex; align-items: center; gap: 6px; width: 100%; font-size: 12px; font-weight: 550; color: var(--tx);
+}
+.wb-starter-sample svg:first-child { color: var(--acc-fg, var(--acc)); }
+.wb-starter-sample svg:last-child, .wb-starter-actions svg:last-child { margin-left: auto; color: var(--tx3); }
+.wb-starter-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.wb-starter-actions button {
+  width: 100%; min-height: 36px; height: auto; justify-content: start; padding: 8px 10px;
+  gap: 9px; font-size: 13px; color: var(--tx); white-space: normal; text-align: left;
+}
+.wb-starter-actions svg:first-child { color: var(--tx2); }
+
+#pane-flow .wb-a2.wb-studio .open-workbench-conversation > .fw-panel[hidden] { display: none; }
+.wb-creator-cue {
+  flex: none; display: flex; align-items: center; margin: 4px 0 2px 10px; gap: 7px; padding: 6px 9px;
+  min-height: 32px; background: var(--soft); color: var(--tx2); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.wb-creator-cue .wb-cue-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tx); text-align: left; font-size: 12px; }
+.wb-creator-sheet {
+  min-height: 0; min-width: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain;
+  padding: 2px 8px 12px 16px; color: var(--tx); font-size: 13px; line-height: 1.65;
+  scrollbar-width: thin; scrollbar-color: var(--line2) transparent; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.wb-creator-sheet:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+@media (max-width: 1023px) {
+  .wb-creator-cue { margin-right: 10px; }
+  .wb-creator-sheet { padding-right: 16px; }
+}
+.wb-creator-sheet section { padding: 14px 0 16px; border-bottom: 1px solid var(--line); }
+.wb-creator-sheet h3, .wb-creator-sheet h4 { font-size: 13px; font-weight: 600; margin: 0; color: var(--tx); }
+.wb-creator-sheet h4 { font-size: 12px; color: var(--tx2); font-weight: 500; margin-top: 12px; }
+.wb-creator-sheet section:first-child > h4 { font-size: 15px; font-weight: 600; margin-top: 6px; color: var(--tx); }
+.wb-creator-sheet p { font-size: 13px; line-height: 1.7; color: var(--tx2); margin: 6px 0 0; white-space: pre-wrap; }
+.wb-creator-sheet button { font-size: 12px; }
+.wb-sheet-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.wb-sheet-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.wb-sheet-row > button[data-variant=ghost] { color: var(--tx2); padding-inline: 5px; }
+.wb-sheet-row > button[data-variant=ghost]:hover { color: var(--tx); }
+.wb-sheet-skill { margin-top: 2px; color: var(--tx2); font-size: 12px; }
+.wb-sheet-progress, .wb-sheet-footer { margin-top: 10px; color: var(--tx2); font-size: 11px; }
+.wb-sheet-progress button, .wb-sheet-footer button:last-child { color: var(--tx); background: var(--raised); border-color: var(--line2); }
+.wb-sheet-progress button:hover, .wb-sheet-footer button:last-child:hover { background: var(--hover); }
+.wb-sheet-steps, .wb-sheet-refs { list-style: none; padding: 0; margin: 10px 0 0; }
+.wb-sheet-steps li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 9px; align-items: baseline;
+  padding: 7px 9px; border-radius: 8px; color: var(--tx2); font-size: 13px;
+}
+.wb-sheet-steps li[aria-current] { color: var(--tx); background: var(--soft); font-weight: 550; }
+.wb-step-index, .wb-step-status, .wb-sheet-files h4 span { color: var(--tx2); font-size: 11px; font-weight: 400; }
+.wb-step-status { display: inline-flex; align-items: center; gap: 5px; }
+.wb-creator-sheet .wb-sheet-message { grid-column: 2 / -1; margin: 2px 0 6px; font-weight: 400; font-size: 12px; }
+.wb-sheet-message i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.wb-sheet-files { margin-top: 14px; }
+.wb-sheet-files h4 { margin-bottom: 3px; }
+.wb-sheet-files h4 span { margin-left: 4px; }
+.wb-creator-sheet .wb-sheet-file {
+  width: 100%; height: auto; padding: 8px; gap: 9px; justify-content: start; white-space: normal;
+  text-align: left; color: var(--tx2); line-height: 1.55;
+}
+.wb-sheet-file > span { flex: 1; min-width: 0; font-size: 13px; color: var(--tx); }
+.wb-sheet-file small { display: block; color: var(--tx2); font-weight: 400; font-size: 11px; }
+.wb-sheet-refs li { display: flex; gap: 6px; align-items: center; color: var(--tx2); }
+.wb-sheet-refs svg { flex: none; }
+.wb-sheet-footer button:last-child { margin-left: auto; }
 .wb-discussion-mode {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
   font-size: 12px; color: var(--tx2); padding: 7px 6px 3px 12px;

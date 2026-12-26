@@ -151,7 +151,7 @@ export function useConsoleRecords(
 }
 
 /** 创作要求抽屉：打开时读项目真实的原始需求、纠正记录、已采用决定与原文完整性状态。 */
-export function useProjectBrief(projectId: string, open: boolean) {
+export function useProjectBrief(projectId: string, open: boolean, refreshKey = '') {
   const [state, setState] = useState<{
     key: string
     original: string | null
@@ -196,7 +196,7 @@ export function useProjectBrief(projectId: string, open: boolean) {
       }
     })()
     return () => { alive = false }
-  }, [projectId, open])
+  }, [projectId, open, refreshKey])
   const mine = state?.key === projectId ? state : null
   return {
     loaded: mine !== null,

@@ -460,7 +460,7 @@ export function WorkbenchTopBar({
                 icon={<UiIcon icon={SemIcons.panelRight} size="md" />}
                 label="显示控制台"
                 text={compact ? undefined : '对话'}
-                tooltip="显示对话、版本与记录"
+                tooltip="显示对话、创作单、版本与记录"
                 onClick={onShowConsole}
               />
             </>

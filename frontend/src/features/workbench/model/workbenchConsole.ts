@@ -1,8 +1,7 @@
 import { SemIcons, type IconSource } from '@/shared/icons/UiIcon'
 
-/* 控制台的全部视图：五大常驻入口（对话 / 创作要求 / 执行记录 / 版本 / 修改审阅）
-   兼容历史枚举：scene 映射至对话目标摘要，settings 映射至创作要求，edit 映射至场景编辑器。 */
-export type SideTab = 'chat' | 'brief' | 'task' | 'versions' | 'review' | 'scene' | 'settings' | 'edit'
+/* 常驻页签为对话、创作单、版本和记录。保留旧深链及项目要求弹窗入口。 */
+export type SideTab = 'chat' | 'sheet' | 'brief' | 'task' | 'versions' | 'review' | 'scene' | 'settings' | 'edit'
 
 export type ConstraintKey = 'preserveCamera' | 'preserveCaptions' | 'limitToSelection' | 'reuseExistingComponents' | 'preserveOutsideSelection'
 
