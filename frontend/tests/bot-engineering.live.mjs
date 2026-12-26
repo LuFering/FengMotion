@@ -17,8 +17,8 @@ const cases = ['success', 'failure', 'recovery', 'cancel', 'question', 'apply', 
 if (offline && kind === 'subtitle') cases.push('distinct')
 assert((offline || mode === '--live') && jar && existsSync(jar), '需显式指定 --protocol 或 --live 及后端 JAR')
 assert(['subtitle', 'asset', 'render'].includes(kind), '请指定 subtitle、asset 或 render')
-assert(rest.length === 0 && ((!flag || flag === '--extended') && !selected || flag === '--case' && cases.includes(selected)),
-  '可选 --extended 或 --case ' + cases.join('|'))
+assert(rest.length === 0 && ((!flag || flag === '--extended') && !selected || flag === '--case' && (cases.includes(selected) || selected === 'browser')),
+  '可选 --extended 或 --case ' + [...cases, 'browser'].join('|'))
 const kinds = {
   subtitle: ['subtitle', 'subtitle.reflow.v1', '字幕太挤，请按语义分成两行，每行最多 10 个字，不改原文和时间。'],
   asset: ['visual', 'asset.repair.v1', '片头的图片缺了，请帮我恢复。'],
@@ -476,6 +476,19 @@ async function run(scenario) {
     assert.equal(new Set(groups.flat().map(row => row.taskId)).size, 4)
     await Promise.all([checkUnchanged(a), checkUnchanged(b)])
     console.log('已核对相同工作稿跨项目隔离、默认行宽等价和不同参数分别派遣')
+    return
+  }
+  if (scenario === 'browser') {
+    const { adoptFromRole } = await import('./support/bot-engineering-browser.mjs')
+    const project = await fixture('apply')
+    const task = await dispatch(project)
+    await checkUnchanged(project)
+    await adoptFromRole(new URL(base).origin, engine, task, output)
+    const [current] = await tasks(project)
+    assert.equal(current.taskId, task.taskId)
+    assert.equal(current.state, 'applied')
+    assert.equal(current.afterHash, task.candidateHash)
+    await verifyApplied(project, current)
     return
   }
   const project = await fixture(scenario === 'recovery' ? 'failure' : scenario)

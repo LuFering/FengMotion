@@ -1,5 +1,5 @@
 // 显式启动的在线验收，普通 node --test tests/*.test.mjs 不会调用模型。
-// 在 frontend 完成生产构建后执行 node tests/bots-live.browser.mjs --live <后端 JAR>。
+// 在 frontend 完成生产构建后执行 node tests/bots-live.browser.mjs --live <后端 JAR>，或用 --protocol 离线验证。
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -11,9 +11,10 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
 const [, , flag, jar] = process.argv
-assert(flag === '--live' && jar && existsSync(jar), '需显式指定 --live <后端 JAR>，会调用在线模型')
+const offline = flag === '--protocol'
+assert((flag === '--live' || offline) && jar && existsSync(jar), '需指定 --live（调用在线模型）或 --protocol（协议替身）及后端 JAR')
 const frontend = fileURLToPath(new URL('..', import.meta.url))
-const engine = { harness: 'codex', model: 'gpt-6.3-astra', reasoningEffort: 'medium' }
+const engine = { harness: 'codex', model: offline ? 'fixture-role' : 'gpt-6.3-astra', reasoningEffort: 'medium' }
 const output = mkdtempSync(join(tmpdir(), 'fm-bots-live-'))
 console.log('隔离验收目录', output)
 const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java', [
@@ -27,6 +28,7 @@ const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/ja
   '--fengmotion.live-preview.project-dir=' + join(frontend, 'live-preview'),
   '--fengmotion.harness.working-directory=' + output,
   '--fengmotion.harness.bin=' + join(output, 'disabled'),
+  ...(offline ? ['--fengmotion.harness.codex-bin=' + join(frontend, 'tests/support/codex-bot-role-protocol.mjs')] : []),
   '--fengmotion.workflow.agent-timeout-seconds=150',
   ...['agy', 'opencode', 'claude'].map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
 ], { cwd: output, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -106,6 +108,16 @@ async function verify(origin, page) {
         const box = await page.locator(selector).boundingBox()
         assert(box && box.x >= 0 && box.x + box.width <= width + 1 && box.y < height, scene + ' ' + theme)
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        const panel = page.locator('.bt-side')
+        if (await panel.count()) {
+          assert.equal(await page.locator('.bt-convo').isVisible(), width > 960, '窄窗详情独占一栏')
+          assert(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1), scene + ' 详情横向溢出')
+        }
+        if (scene === 'execution') assert(await button('停止当前任务').isEnabled())
+        if (scene === 'assignment' || scene === 'expanded') {
+          const confirm = await button('确认分配').boundingBox()
+          assert(confirm && confirm.y + confirm.height <= height - 8, scene + ' 的确认按钮必须在可视区内')
+        }
         await screenshot([scene, theme, width].join('-'))
       }
       await page.setViewportSize({ width: 1440, height: 900 })
@@ -178,27 +190,50 @@ async function verify(origin, page) {
   await selectProject(project.name)
   assert.equal(await page.locator('.bt-entry textarea').inputValue(), '')
   await captureThemes('conversation', '.bt-entry')
+  await button('设计分镜').click()
+  assert.equal(await page.locator('.bt-assignment textarea').inputValue(), project.name)
+  await button('收起任务确认').click()
+  assert.equal(await page.locator('.bt-entry textarea').inputValue(), project.name)
+  await button('设计分镜').click()
+  await page.locator('.bt-entry textarea').fill('')
   await page.locator('.bt-who').click()
   await captureThemes('profile', '.bt-portrait')
   await button('收起角色资料').click()
   await page.locator('.bt-assign').click()
   await page.locator('.bt-entry textarea').fill('想给山里的茶园拍条春天采茶的小视频，茶篮上那根蓝丝带要拍到。')
   assert.match(await page.locator('.bt-assignment').innerText(), /只回复/)
+  assert.equal(await page.locator('.bt-entry').count(), 1)
+  assert.equal(await page.locator('.bt-assignment textarea').count(), 1)
+  assert.equal(await page.locator('.bt-send,.bt-preview').count(), 0)
+  assert.equal(await button('确认分配').count(), 1)
   await captureThemes('assignment', '.bt-assignment')
+  if (offline) {
+    const editor = page.locator('.bt-assignment textarea').first()
+    const text = await editor.inputValue()
+    await editor.fill((text + '\n').repeat(12) + 'TeaGarden'.repeat(20))
+    await page.locator('.bt-settings').click()
+    await captureThemes('expanded', '.bt-assignment')
+    await page.locator('.bt-settings').click()
+    await editor.fill(text)
+    assert.deepEqual(posts.filter(path => path.endsWith('/creation-jobs')), [])
+  }
   await button('确认分配').click()
   const first = await checkTurn(1, 'completed')
   assert.match(first.reply, /蓝.{0,5}带/)
   await page.locator('.bt-delivery').waitFor()
   assert.doesNotMatch(await page.locator('.bt-delivery').innerText(), /\*\*[^*]+\*\*/)
   await screenshot('storyboard')
+  await captureThemes('delivery', '.bt-delivery')
   await send('把茶篮上那个小细节也说进旁白里，发我改好的整版吧。')
   const revision = await checkTurn(2, 'completed')
   await page.locator('.bt-delivery').waitFor()
   assert(revision.reply.split('\n').some(line => /蓝.{0,5}带/.test(line.split('|')[3] ?? '')), '新版旁白没有沿用茶篮上的细节')
   assert.notEqual(revision.reply, first.reply)
   assert.equal((await decisions()).content, before.content)
+  assert.match(await page.locator('.bt-adopt').last().innerText(), /写入项目方案/)
   await button('采用分镜').click()
   await page.locator('.bt-adopted').waitFor()
+  assert.match(await page.locator('.bt-adopted').innerText(), /已写入项目方案/)
   const saved = readFileSync(join(project.rootPath, 'decisions.md'), 'utf8')
   assert(saved.startsWith(before.content ?? ''))
   assert.equal(saved.split(revision.id).length, 2)
@@ -222,10 +257,18 @@ async function verify(origin, page) {
   const jobUrl = origin + '/api' + root + '/creation-jobs/' + active.id
   await page.waitForResponse(async res => res.url() === jobUrl && res.request().method() === 'GET'
     && res.ok() && (await res.json()).state === 'running')
+  assert.equal(await page.locator('.bt-flow .open-workbench-thread').count(), 0)
+  await captureThemes('execution', '.bt-flow-summary')
   await button('停止当前任务').click()
   const stopped = await checkTurn(5, 'cancelled')
   await page.locator('.bt-flow-trigger').filter({ hasText: '已停止' }).waitFor()
   await screenshot('stopped')
+  await page.locator('.bt-flow-state').filter({ hasText: '已停止' }).waitFor()
+  await captureThemes('stopped', '.bt-flow-summary')
+  await button('查看完整执行记录').click()
+  await page.locator('.bt-flow .open-workbench-thread').waitFor()
+  await button('返回本轮进度').click()
+  await page.locator('.bt-flow-summary').waitFor()
   assert.deepEqual(posts.filter(p => p.endsWith('/cancel')), ['/api' + root + '/creation-jobs/' + stopped.id + '/cancel'])
   assert.equal(posts.filter(p => p.endsWith('/creation-jobs')).length, 5)
   assert.equal(posts.filter(p => p.endsWith('/chat-sessions')).length, 1)
@@ -284,6 +327,41 @@ async function verify(origin, page) {
   await button('取消').click()
   assert.deepEqual((await store()).runs, snapshot.runs)
   console.log('已通过 两项目共享成员、草稿与会话分离、采用与停止状态还原、取消全局删除')
+  if (offline) {
+    // 固定的错误轮只在协议测试中运行，绝不把故障指令发送给在线模型。
+    await button('更多操作').click()
+    await page.getByRole('menuitem', { name: '新对话', exact: true }).click()
+    await button('设计分镜').click()
+    await page.locator('.bt-entry textarea').first().fill('【中断协议】为茶园设计片头。')
+    await page.locator('.bt-settings').click()
+    await page.locator('#bt-extra').fill('请保留早晨的鸟鸣。')
+    await button('确认分配').click()
+    const failedTurn = async count => {
+      await page.waitForFunction(n => {
+        const { runs } = JSON.parse(localStorage.getItem('fengmotion:bots:v1'))
+        return runs.length === n && runs[0].finishedAt
+      }, count, { timeout: 60000 })
+      const run = (await store()).runs[0]
+      const job = await api(root + '/creation-jobs/' + run.id)
+      assert.equal(job.state, 'failed')
+      assert.equal(run.state, 'failed')
+      assert.equal(run.turn, 'brief')
+      assert.equal(job.sessionId, run.sessionId)
+      assert.match(run.prompt, /补充要求：设计分镜.*\n请保留早晨的鸟鸣。/)
+      assert.equal((await decisions()).content, saved)
+      return run
+    }
+    const failed = await failedTurn(7)
+    await page.locator('.bt-flow-trigger').filter({ hasText: '没有完成' }).click()
+    await page.locator('.bt-flow-summary .bt-err').waitFor()
+    await captureThemes('failure', '.bt-flow-summary')
+    await page.locator('.bt-flow-summary').getByRole('button', { name: '重新执行' }).click()
+    const retried = await failedTurn(8)
+    assert.notEqual(failed.sessionId, retried.sessionId)
+    assert.notEqual(failed.id, retried.id)
+    assert.equal(retried.prompt, failed.prompt)
+    console.log('已通过 首轮失败、原要求完整重试与项目原文核对')
+  }
   assert.deepEqual(errors, [])
 }
 
@@ -292,7 +370,7 @@ try {
   const origin = await ready()
   client = await openBotPage(origin, engine)
   await verify(origin, client.page)
-  console.log('Bot 在线验收已通过')
+  console.log(offline ? 'Bot 角色页离线协议验收已通过' : 'Bot 在线验收已通过')
 } catch (error) {
   await client?.page.screenshot({ path: join(output, 'failure.png') }).catch(() => {})
   throw error

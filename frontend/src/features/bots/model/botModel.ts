@@ -305,6 +305,17 @@ export function renderBrief(bot: Bot, values: Record<string, string>, extra = ''
   return extraText ? `${base}\n\n补充要求：${extraText}` : base
 }
 
+/** 仅在当前指令能逐字还原原始要求时允许首轮重试，避免丢失补充要求或无意改写工作稿。 */
+export function retryBriefExtra(bot: Bot, run: BotRun): string | null {
+  if (run.turn !== 'brief' || run.outputMode !== bot.outputMode) return null
+  const base = renderBrief(bot, run.inputs)
+  if (run.prompt === base) return ''
+  const prefix = base + '\n\n补充要求：'
+  if (!run.prompt.startsWith(prefix)) return null
+  const extra = run.prompt.slice(prefix.length)
+  return renderBrief(bot, run.inputs, extra) === run.prompt ? extra : null
+}
+
 /** 仅供创作作业使用。会话消息、重试和本机运行记录保留原始输入。 */
 export function botJobIntent(run: Pick<BotRun, 'prompt' | 'outputMode'>): string {
   if (run.outputMode !== 'ask' || isFormAnswersMessage(run.prompt)) return run.prompt

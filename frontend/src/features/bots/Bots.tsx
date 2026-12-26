@@ -6,7 +6,11 @@ import { pairedResults, partnerFor, prepareShot } from './model/pair'
 import { beginBotSend, setDrafts, taskKey, useBotDrafts } from './model/botDrafts'
 import { resolveBotLaunch } from './model/workbench'
 import { MemberFace } from './components/BotParts'
-import { Assignment } from './components/Assignment'
+import { FollowupAssignment } from './components/Assignment'
+import { useProjectTasks } from './components/useProjectTasks'
+import { featuredTask, projectTaskActive, tasksByMember, type ProjectBotTask } from './model/projectTasks'
+import { ProjectTaskDetails, ProjectTaskLink } from './components/ProjectTask'
+import { creationPhaseLabel, creationRunLabel } from '@/features/chat/model/creationTurn'
 import { handoffDraft, handoffRun, identity, nextMember, type ComposerDraft } from './model/team'
 import { BotBrief } from './components/BotBrief'
 import { BotManuscript } from './components/BotManuscript'
@@ -23,7 +27,7 @@ import { availabilityOf, refreshHarnesses } from '@/features/harness/hooks/useHa
 import { mergeHarnessesForDisplay } from '@/features/harness/model/harnesses'
 import { refreshCreation } from '@/features/chat/services/creationTurnsStore'
 import { BOT_TEMPLATES } from './model/templates'
-import { adoptedSources, canFollowUp, duplicateName, missingRequired, newBotFromTemplate, taskStateOf, threadOf, validateBot } from './model/botModel'
+import { adoptedSources, canFollowUp, duplicateName, missingRequired, newBotFromTemplate, retryBriefExtra, taskStateOf, threadOf, validateBot } from './model/botModel'
 import { adoptionsOf, createBot, deleteBot, duplicateBot, lastUsedBotId, restoreBot, runsOf, setBotThread, updateBot, useBotStore } from './model/botStore'
 import { adoptRun, cancelBotRun, resetBotThread, resumeBotRuns, sendToBot, useStoppingRunIds, type SendToBotArgs } from './services/botRunner'
 import type { Bot, BotAdoption, BotRun, BotsPageProps, BotTemplate } from './model/types'
@@ -36,10 +40,10 @@ import { BotComposer } from './components/BotComposer'
 import { BotProfile, type ProfileSection } from './components/BotProfile'
 import { useBotEngine } from './components/useBotEngine'
 import { useBotThread, useBotTurns } from './components/useBotThread'
-import { TASK_STATE_VIEW, fmtStamp, isActiveRun, taskSentence } from './components/botFormat'
+import { TASK_STATE_VIEW, fmtStamp, isActiveRun, runStateView, plainFirstLine } from './components/botFormat'
 import './styles/bots.css'
 
-type SidePanel = { view: 'handoff'; runId: string } | { view: 'overview' } | { view: 'edit'; focus: ProfileSection | null } | { view: 'flow'; sessionId: string }
+type SidePanel = { view: 'dispatch'; taskId: string } | { view: 'handoff'; runId: string } | { view: 'overview' } | { view: 'edit'; focus: ProfileSection | null } | { view: 'flow'; sessionId: string }
 
 const PROJECT_KEY = 'fengmotion:bots:project'
 const newPreviews = () => BOT_TEMPLATES.map((t) => newBotFromTemplate(t, new Date().toISOString(), crypto.randomUUID()))
@@ -103,7 +107,16 @@ export function Bots(props: BotsPageProps) {
   /* 每次运行记录变化都交给 runner：同一 run 只接一次由它内部的 attachedRunIds 去重 */
   useEffect(() => { resumeBotRuns(runs) }, [runs])
 
-  const recentId = lastUsedBotId(bots, runs.filter((r) => r.projectId === projectId))
+  const dispatch = useProjectTasks(projectId)
+  const byMember = useMemo(() => tasksByMember(projectId, available, dispatch.items), [projectId, available, dispatch.items])
+  const priority = featuredTask(dispatch.items)
+  const owner = priority && available.find((member) => byMember.get(member.id)?.includes(priority))
+  const manualRuns = runs.filter((r) => r.projectId === projectId)
+  const lastManual = latestOf(manualRuns, (run) => run.startedAt)
+  // 明确选择后始终留在该成员。手动选人浮窗打开期间不因首批任务到达而切换。
+  const useOwner = owner && launch?.view !== 'members' && (!lastManual || (!isActiveRun(lastManual)
+    && (projectTaskActive(priority) || priority.state === 'awaiting_info' || Date.parse(priority.updatedAt) > Date.parse(lastManual.startedAt))))
+  const recentId = useOwner ? owner.id : lastUsedBotId(bots, manualRuns)
   const selected = available.find((b) => b.id === (projectId && picked[projectId]))
     ?? available.find((b) => b.id === recentId) ?? available[0]
   const [tasksOpen, setTasksOpen] = useState<string | null>(() => launch?.view === 'members' ? selected.id : null)
@@ -126,8 +139,8 @@ export function Bots(props: BotsPageProps) {
   const items = useMemo<TaskItem[]>(() => !projectId ? [] : available.map((bot) => {
     const id = taskKey(projectId, bot.id)
     const task = sending[id] ? 'running' : taskStateOf(bot, projectId, runs, adoptions)
-    return { bot, task, draft: drafts[id] }
-  }), [available, runs, adoptions, projectId, sending, drafts])
+    return { bot, task, draft: drafts[id], dispatch: featuredTask(byMember.get(bot.id) ?? []) }
+  }), [available, runs, adoptions, projectId, sending, drafts, byMember])
 
   const onCreate = (template: BotTemplate | null) => {
     assignOnFirstSelect.current = false
@@ -325,7 +338,7 @@ export function Bots(props: BotsPageProps) {
               pass: (run, index) => pass(member, partner, run, index), locate,
               jump: jump?.botId === member.id ? jump : undefined,
             } : null}>
-              <BotConversation bot={member} project={project} props={props} allRuns={runs} adoptions={adoptions} saveError={saveError}
+              <BotConversation dispatch={dispatch} delegated={byMember.get(member.id) ?? []} bot={member} project={project} props={props} allRuns={runs} adoptions={adoptions} saveError={saveError}
                 task={items.find((i) => i.bot.id === member.id)?.task ?? 'idle'}
                 items={items} onSwitch={(id, assign) => switchTask(id, assign, member.id)}
                 onPrepare={(runId, ids) => prepareDrafts(member, runId, ids)} saved={bots.some((b) => b.id === member.id)}
@@ -347,9 +360,11 @@ export function Bots(props: BotsPageProps) {
 
 type SendFn = (bot: Bot, args: Omit<SendToBotArgs, 'bot' | 'onSessionCreated'>, clearDraft: boolean) => Promise<boolean>
 
-function BotConversation({ bot, project, props, allRuns, adoptions, saveError, task, items, onSwitch, onPrepare, draft, onDraft, sending, sendError, stoppingIds, saved, focusKey, onSend, tools, panel, onPanel, onDuplicate, onDelete }: {
+function BotConversation({ dispatch, delegated, bot, project, props, allRuns, adoptions, saveError, task, items, onSwitch, onPrepare, draft, onDraft, sending, sendError, stoppingIds, saved, focusKey, onSend, tools, panel, onPanel, onDuplicate, onDelete }: {
   bot: Bot
   project: BotsPageProps['projects'][number]
+  dispatch: ReturnType<typeof useProjectTasks>
+  delegated: ProjectBotTask[]
   props: BotsPageProps
   allRuns: BotRun[]
   adoptions: BotAdoption[]
@@ -414,7 +429,7 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
 
   /* 必填缺失的提示与引擎状态无关：引擎状态未知时也照样告诉用户还缺什么 */
   const block = issues.length === 0 && mode === 'brief' && missing.length > 0
-    ? draft.intent?.startsWith('优化脚本') && missing.includes('主题') ? '请在下方粘贴想优化的原稿' : `还缺：${missing.join('、')}` : null
+    ? draft.intent?.startsWith('优化脚本') && missing.includes('主题') ? '请粘贴想优化的原稿' : `还缺：${missing.join('、')}` : null
   const engineReady = engine.state === 'available'
   const askBlocked = bot.outputMode === 'ask' && !engine.readOnlyPlan
   const sendDisabled = (!!sessionId && !thread.loaded)
@@ -445,13 +460,18 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
     void onSend(bot, { projectId, mode: 'followup', text }, false)
   }, [bot, allRuns, projectId, onSend])
   const retryLast = () => {
-    if (!latest) return
-    if (latest.turn === 'followup' && canFollowUp(bot, allRuns, projectId)) void onSend(bot, { projectId, mode: 'followup', text: latest.prompt, shot: latest.shot }, false)
-    else {
+    if (!latest || running || sendDisabled) return
+    if (latest.outputMode !== bot.outputMode) return toast('输出方式已修改，请重新确认分配。')
+    if (latest.turn === 'followup') {
+      if (!canFollowUp(bot, allRuns, projectId)) return toast('当前对话还不能继续，请重新读取任务状态。')
+      void onSend(bot, { projectId, mode: 'followup', text: latest.prompt, shot: latest.shot }, false)
+    } else {
+      const extra = retryBriefExtra(bot, latest)
+      if (extra === null) return toast('角色指令已修改，请重新确认分配。')
       /* 首轮重试要新开会话：先记下旧线，没发出去就恢复，不让原来的对话线丢失 */
       const oldSession = sessionId
       resetBotThread(bot.id, projectId)
-      void onSend(bot, { projectId, mode: 'brief', values: latest.inputs, extra: '', shot: latest.shot }, false).then((ok) => {
+      void onSend(bot, { projectId, mode: 'brief', values: latest.inputs, extra, shot: latest.shot }, false).then((ok) => {
         if (!ok && oldSession) setBotThread(bot.id, projectId, oldSession)
       })
     }
@@ -461,18 +481,17 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
   }
   const openWorkbench = () => { if (sessionId) props.onOpenRun(projectId, sessionId) }
 
-  /* ── 采用到项目：最近一条已完成、还没采用的回复下方 ── */
+  /* ── 手动稿件追加到项目方案，工程候选由派遣详情处理 ── */
   const runByUserMessage = useMemo(() => new Map(lineRuns.map((r) => [r.userMessageId, r])), [lineRuns])
   const adoptable = [...lineRuns].reverse().find((r) => r.state === 'completed' && r.reply?.trim()) ?? null
   const adoptableOpen = adoptable && !projectAdoptions.some((a) => a.runId === adoptable.id) ? adoptable : null
   const manuscript = latest?.state === 'completed' && latest.reply?.trim() && !running && !threadBroken && !sendError ? latest : null
   const showPaper = manuscript && paper?.id === manuscript.id && paper.jump === pair?.jump && !draft.assigning
-  const updating = projectAdoptions.length > 0
   const adopt = (run: BotRun) => {
     setAdopting(run.id)
     adoptRun({ bot, run })
-      .then(() => toast(updating ? '已更新到项目' : '已采用到项目'))
-      .catch((error: unknown) => toast(error instanceof Error ? error.message : '没能采用到项目'))
+      .then(() => toast('已追加到项目方案'))
+      .catch((error: unknown) => toast(error instanceof Error ? error.message : '没能写入项目方案'))
       .finally(() => setAdopting(null))
   }
   const next = pair?.partner ?? nextMember(bot, items.map((i) => i.bot))
@@ -488,7 +507,7 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
       const isLatestAdoption = lastAdoption?.runId === run.id && !adoptableOpen
       return (
         <div className="bt-adopted-row">
-          <p className="bt-adopted"><i className="fm-dot" data-s="done" aria-hidden="true" />已采用 · {fmtStamp(adoption.adoptedAt)}</p>
+          <p className="bt-adopted"><i className="fm-dot" data-s="done" aria-hidden="true" />已写入项目方案 · {fmtStamp(adoption.adoptedAt)}</p>
           {isLatestAdoption && !running && (
             <div className="bt-next-actions">
               <Button type="button" variant="ghost" size="sm" className="bt-next" disabled={nextBusy}
@@ -507,6 +526,9 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
     }
     const linked = pair && run.shot && run.state === 'completed' && run.reply?.trim()
     if ((adoptableOpen?.id === run.id || linked) && !running) {
+      const current = latest?.id === run.id
+      const shortcut = linked && bot.templateId === 'visual' ? '采用这版'
+        : !projectAdoptions.length && bot.templateId === 'script' ? '采用分镜' : null
       return (
         <div className="bt-adopt">
           {pair && bot.templateId === 'visual' && latest?.id === run.id && canReply && (
@@ -517,18 +539,15 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
             </Button>
           )}
           <HintTooltip label="将这份原文追加到项目方案" side="top">
-            <Button type="button" size="sm" className="bt-adopt-btn" disabled={adopting === run.id} onClick={() => adopt(run)}>
+            <Button type="button" size="sm" variant={current ? 'default' : 'outline'} className={current ? 'bt-adopt-btn' : 'bt-read'}
+              disabled={adopting === run.id} onClick={() => adopt(run)}>
               <UiIcon icon={adopting === run.id ? SemIcons.loading : SemIcons.check} size="xs" className={adopting === run.id ? 'animate-spin' : undefined} />
-              {adopting === run.id ? (updating ? '正在更新…' : '正在采用…') : pair && bot.templateId === 'visual' ? '采用这版' : (updating ? '更新到项目' : bot.templateId === 'script' ? '采用分镜' : '采用到项目')}
+              {adopting === run.id ? '正在写入…' : shortcut || '追加到项目方案'}
             </Button>
           </HintTooltip>
+          {shortcut && <small className="bt-readonly">写入项目方案</small>}
           {!showPaper && !pair && <Button type="button" variant="ghost" size="sm" className="bt-read"
               onClick={() => setReviseKey((n) => n + 1)}>再改一处</Button>}
-          {manuscript?.id === run.id && !showPaper && !pair && (
-            <Button type="button" variant="ghost" size="sm" className="bt-read" onClick={() => setPaperFor(run.id)}>
-              <UiIcon icon={SemIcons.fileText} size="xs" />查看全稿
-            </Button>
-          )}
         </div>
       )
     }
@@ -572,17 +591,21 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
   ) : null
 
   const flowAvailable = sessionId && (running || latest || thread.error || thread.messages.length > 0)
-  const status = latest?.state === 'cancelled' ? '已停止 · 查看执行流'
-    : task === 'idle' ? '查看执行流'
-    : [bot.deliverable, taskSentence(task, lastAdoption?.adoptedAt ?? null, { updating, awaiting: latest?.state === 'awaiting_info' })].filter(Boolean).join(' · ')
+  const adoptedAt = projectAdoptions.find((item) => item.runId === latest?.id)?.adoptedAt
+  const viewStatus = latest && latest.state !== 'completed' ? runStateView(latest.state) : TASK_STATE_VIEW[task]
+  const status = latest ? viewStatus.label : '执行记录'
   const canReply = !running && canFollowUp(bot, allRuns, projectId)
   const stopping = !!latest && stoppingIds.has(latest.id)
   const note = BOT_TEMPLATES.find((t) => t.id === bot.templateId)?.note ?? null
 
-  const label = stopping ? '正在停止' : active?.queued ? '排队中' : latest?.state === 'submitting' ? '正在发送' : '正在响应'
-  const state = running ? 'running' : TASK_STATE_VIEW[task].s
+  const label = stopping ? '正在停止' : active ? creationRunLabel(active) : latest?.state === 'submitting' ? '正在发送'
+    : isActiveRun(latest) && latest?.phase ? creationPhaseLabel(latest.phase) : '正在响应'
+  const state = running ? 'running' : viewStatus.s
+  const highlighted = featuredTask(delegated)
+  const currentTask = panel?.view === 'dispatch' ? delegated.find((item) => item.taskId === panel.taskId) : undefined
+  const showTask = (task: ProjectBotTask) => onPanel({ view: 'dispatch', taskId: task.taskId })
   const view = (panel?.view === 'flow' && (!flowAvailable || panel.sessionId !== sessionId))
-    || (panel?.view === 'handoff' && !handoff) ? null : panel?.view
+    || (panel?.view === 'handoff' && !handoff) ? null : panel?.view === 'dispatch' && !currentTask ? 'overview' : panel?.view
   const flowOpen = view === 'flow'
   const closePanel = () => {
     onPanel(null)
@@ -603,35 +626,45 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
     return () => document.removeEventListener('keydown', handleKey)
   }, [view])
 
+  const role = (
+    <div className="bt-identity" data-live={running && sessionId ? true : undefined}>
+      <Button type="button" variant="ghost" className="bt-who" ref={profileButton}
+              onClick={() => view === 'overview' ? closePanel() : showOverview()}
+              aria-expanded={view === 'overview'} aria-controls={view === 'overview' ? panelId : undefined}
+              aria-label={`${view === 'overview' ? '收起' : '打开'} ${member.name} 的角色资料`}>
+        <MemberFace bot={bot} size={80} />
+        <span className="bt-name"><b>{member.title}</b><UiIcon icon={SemIcons.chevronDown} size="xs" /></span>
+      </Button>
+      {sessionId && flowAvailable && (
+        <HintTooltip label={flowOpen ? '收起执行流' : running ? '查看实时执行流' : '回看执行流'} side="bottom">
+          <Button ref={flowButton} type="button" variant="ghost" size="xs" className="bt-flow-trigger" data-s={state}
+                  aria-expanded={flowOpen} aria-controls={flowOpen ? panelId : undefined}
+                  aria-label={`${running ? label : status}，${flowOpen ? '收起' : '查看'}执行流`}
+                  onClick={() => onPanel(flowOpen ? null : { view: 'flow', sessionId })}>
+            <i className="fm-dot" data-s={state} aria-hidden="true" />
+            <span>{running ? label : status}</span>
+            <UiIcon icon={SemIcons.panelRight} size="xs" />
+          </Button>
+        </HintTooltip>
+      )}
+    </div>
+  )
+  const lastDelivery = lastAdoption && allRuns.find((run) => run.projectId === projectId && run.botId === bot.id && run.id === lastAdoption.runId)
+  const dispatchLink = highlighted && <ProjectTaskLink task={highlighted} projectName={projectName} expanded={currentTask?.taskId === highlighted.taskId}
+    onOpen={() => currentTask?.taskId === highlighted.taskId ? closePanel() : showTask(highlighted)} />
+  const recent = dispatchLink || (lastDelivery && <Button type="button" variant="ghost" className="bt-dispatch-link"
+    onClick={() => props.onOpenRun(projectId, lastDelivery.sessionId)}>
+    <span className="bt-record-icon"><UiIcon icon={SemIcons.fileText} size="sm" /></span>
+    <span><b>{plainFirstLine(lastAdoption.heading)}</b><small>已写入项目方案 · {fmtStamp(lastAdoption.adoptedAt)}</small></span>
+    <UiIcon icon={SemIcons.external} size="sm" />
+  </Button>)
+
   return (
     <main className="bt-chat" aria-label={member.title}>
       <div className="bt-convo">
-        {tools}
-        <header className="bt-convo-head">
-          <div className="bt-identity" data-live={running && sessionId ? true : undefined}>
-            <Button type="button" variant="ghost" className="bt-who" ref={profileButton}
-                    onClick={() => view === 'overview' ? closePanel() : showOverview()}
-                    aria-expanded={view === 'overview'} aria-controls={view === 'overview' ? panelId : undefined}
-                    aria-label={`${view === 'overview' ? '收起' : '打开'} ${member.name} 的角色资料`}>
-              <MemberFace bot={bot} size={80} />
-              <span className="bt-name"><b>{member.title}</b><UiIcon icon={SemIcons.chevronDown} size="xs" /></span>
-            </Button>
-            {sessionId && flowAvailable && (
-              <HintTooltip label={flowOpen ? '收起执行流' : running ? '查看实时执行流' : '回看执行流'} side="bottom">
-                <Button ref={flowButton} type="button" variant="ghost" size="xs" className="bt-flow-trigger" data-s={state}
-                        aria-expanded={flowOpen} aria-controls={flowOpen ? panelId : undefined}
-                        aria-label={`${running ? label : status}，${flowOpen ? '收起' : '查看'}执行流`}
-                        onClick={() => onPanel(flowOpen ? null : { view: 'flow', sessionId })}>
-                  <i className="fm-dot" data-s={state} aria-hidden="true" />
-                  <span>{running ? label : status}</span>
-                  <UiIcon icon={SemIcons.panelRight} size="xs" />
-                </Button>
-              </HintTooltip>
-            )}
-          </div>
-          {(!flowAvailable || running) && <span className="bt-specialty">
-            {draft.assigning || running ? `负责《${projectName}》的${bot.deliverable || '新任务'}` : member.specialty}
-          </span>}
+        <header className="bt-convo-bar">
+          {tools}
+          {mode !== 'brief' && role}
           <div className="bt-convo-actions">
             {manuscript && (
               <Button type="button" variant="ghost" size="sm" className="bt-paper-toggle" onClick={() => setPaperFor(showPaper ? null : manuscript.id)}>
@@ -680,9 +713,14 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
         </header>
 
         {mode === 'brief' ? (
-          <BotBrief idPrefix={pair ? panelId + '-' : undefined} bot={bot} project={project} draft={draft} onDraft={onDraft} sources={sources}
-                    note={note} notice={notice} engine={engine} onEngine={() => onProfile('how')}
-                    disabled={sendDisabled} running={running} block={block} onStart={startBrief} focusKey={focusKey} />
+          <div className="bt-opening">
+            <div className="bt-welcome">
+              {role}
+              <BotBrief recent={recent} delegated={!!highlighted} idPrefix={pair ? panelId + '-' : undefined} bot={bot} project={project} draft={draft} onDraft={onDraft} sources={sources}
+                        note={note} notice={notice} engine={engine} onEngine={() => onProfile('how')}
+                        disabled={sendDisabled} running={running} block={block} onStart={startBrief} focusKey={focusKey} />
+            </div>
+          </div>
         ) : showPaper ? (
           <>
             <BotManuscript key={manuscript.id} bot={bot} runs={lineRuns} extraFor={extraFor}
@@ -691,42 +729,49 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
           </>
         ) : (
           <>
+            {dispatchLink && <div className="bt-in-thread">{dispatchLink}</div>}
             <BotThread bot={bot} projectId={projectId} sessionId={sessionId} thread={thread} runs={lineRuns}
                        onSend={canReply ? followUp : undefined}
-                       onOverview={showOverview} onOpenWorkbench={openWorkbench} onRetryLast={latest && !running ? retryLast : undefined}
+                       onOverview={showOverview} onOpenWorkbench={openWorkbench} onRetryLast={latest && !running && !sendDisabled ? retryLast : undefined}
                        turns={turns} running={running} extraFor={extraFor} followSignal={followSignal} />
             <div className="bt-composer-zone">
               {notice}
-              {draft.assigning && <Assignment bot={bot} project={project} draft={draft} summary={draft.text}
-                disabled={running || sendDisabled || !draft.text.trim()} onConfirm={startBrief}
-                onAdjust={() => setReviseKey((n) => n + 1)} onCancel={() => onDraft({ ...draft, assigning: false })} />}
-              <BotComposer bot={bot} draftKey={taskKey(projectId, bot.id)} text={draft.text} probe={probe} engine={engine}
-                           running={running} canStop={isActiveRun(latest)} stopping={stopping}
-                           sendDisabled={sendDisabled} block={block}
-                           onSubmit={submit} onStop={stop}
-                           focusKey={focusKey + reviseKey}
-                           addMenu={[
-                             { id: 'assign', label: '分配任务', icon: SemIcons.checkSquare, disabled: running, onSelect: () => onDraft({ ...draft, assigning: true }) },
-                             { id: 'asks', label: '改它要问的信息', hint: '资料卡 · 它会问你要什么', icon: SemIcons.sliders, onSelect: () => onProfile('asks') },
-                             { id: 'how', label: '换引擎或输出方式', hint: '资料卡 · 它怎么做', icon: SemIcons.settings, onSelect: () => onProfile('how') },
-                             ...(sessionId ? [
-                               { id: 'new', label: '开始新对话', hint: '当前对话留在工作台里', icon: SemIcons.plus, separatorBefore: true, disabled: running, onSelect: () => resetBotThread(bot.id, projectId) },
-                               { id: 'open', label: '在工作台打开这段对话', icon: SemIcons.external, onSelect: openWorkbench },
-                             ] : []),
-                           ]} />
+              {draft.assigning ? (
+                <FollowupAssignment bot={bot} project={project} draft={draft} onDraft={onDraft}
+                  disabled={sendDisabled || !draft.text.trim()} running={running} onConfirm={startBrief} />
+              ) : (
+                <BotComposer bot={bot} draftKey={taskKey(projectId, bot.id)} text={draft.text} probe={probe} engine={engine}
+                             running={running} canStop={isActiveRun(latest)} stopping={stopping}
+                             sendDisabled={sendDisabled} block={block}
+                             onSubmit={submit} onStop={stop}
+                             focusKey={focusKey + reviseKey}
+                             addMenu={[
+                               { id: 'assign', label: '分配任务', icon: SemIcons.checkSquare, disabled: running, onSelect: () => onDraft({ ...draft, assigning: true }) },
+                               { id: 'asks', label: '改它要问的信息', hint: '资料卡 · 它会问你要什么', icon: SemIcons.sliders, onSelect: () => onProfile('asks') },
+                               { id: 'how', label: '换引擎或输出方式', hint: '资料卡 · 它怎么做', icon: SemIcons.settings, onSelect: () => onProfile('how') },
+                               ...(sessionId ? [
+                                 { id: 'new', label: '开始新对话', hint: '当前对话留在工作台里', icon: SemIcons.plus, separatorBefore: true, disabled: running, onSelect: () => resetBotThread(bot.id, projectId) },
+                                 { id: 'open', label: '在工作台打开这段对话', icon: SemIcons.external, onSelect: openWorkbench },
+                               ] : []),
+                             ]} />
+              )}
             </div>
           </>
         )}
       </div>
       {view && (
         <aside id={panelId} ref={side} tabIndex={-1} className={`bt-side bt-${view === 'edit' ? 'sheet' : view}`}
-               aria-label={`${member.name} · ${flowOpen ? '执行流' : view === 'edit' ? '编辑资料' : handoff ? '分工协作' : '角色资料'}`}>
+               aria-label={`${member.name} · ${flowOpen ? '执行流' : currentTask ? '派遣详情' : view === 'edit' ? '编辑资料' : handoff ? '分工协作' : '角色资料'}`}>
           {handoff && (
             <BotHandoff key={handoff.id} from={bot} run={handoff} items={items}
                         onPrepare={(ids) => onPrepare(handoff.id, ids)} onClose={closePanel} />
           )}
+          {currentTask && <ProjectTaskDetails key={currentTask.taskId} bot={bot} task={currentTask} projectName={projectName}
+            onChange={dispatch.change} stale={!!dispatch.error} onOpen={() => props.onOpenRun(projectId, currentTask.sessionId)}
+            onBack={showOverview} onClose={closePanel} />}
           {view === 'overview' && (
-            <BotOverview bot={bot} projectName={projectName} runs={runsOf(allRuns, bot.id).filter((r) => r.projectId === projectId)}
+            <BotOverview delegated={delegated} dispatchError={dispatch.error} reload={dispatch.reload} onTask={showTask}
+                         bot={bot} projectName={projectName} runs={runsOf(allRuns, bot.id).filter((r) => r.projectId === projectId)}
                          adoptions={projectAdoptions} running={running} assigning={!!draft.assigning}
                          onHandoff={showHandoff} onEdit={() => onProfile('who')} onOpenRun={(r) => props.onOpenRun(projectId, r.sessionId)}
                          onAssign={() => { setPaperFor(null); onSwitch(bot.id, true) }} onClose={closePanel} />
@@ -739,11 +784,11 @@ function BotConversation({ bot, project, props, allRuns, adoptions, saveError, t
           )}
           {flowOpen && sessionId && (
             <BotExecution key={sessionId} label={label} onClose={closePanel} bot={bot} projectId={projectId} sessionId={sessionId}
-              thread={thread} runs={lineRuns} task={task} status={status}
+              thread={thread} runs={lineRuns} task={task} projectName={projectName} adoptedAt={adoptedAt}
               running={running} stopping={stopping} queued={!!active?.queued}
               onCancel={latest && isActiveRun(latest) && !stopping ? () => cancelBotRun(latest) : undefined}
               onOpenWorkbench={openWorkbench} onSend={canReply ? followUp : undefined}
-              onRetry={latest && !running ? retryLast : undefined} followSignal={followSignal} />
+              onRetry={latest && !running && !sendDisabled ? retryLast : undefined} followSignal={followSignal} />
           )}
         </aside>
       )}

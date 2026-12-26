@@ -2,6 +2,7 @@ import { PairContext } from './pairContext'
 import { PairShots, VisualReference } from './PairDelivery'
 import { useContext, useState } from 'react'
 import { Button } from '@/shared/ui/button'
+import { SemIcons, UiIcon } from '@/shared/icons/UiIcon'
 import { shotPreviewText } from './botFormat'
 import { scriptShots } from '../model/botModel'
 import { polishedCopy } from '../model/team'
@@ -31,7 +32,7 @@ export function Delivery({ bot, run }: { bot: Bot; run: BotRun }) {
           <div className="bt-shots" role="group" aria-label="选择镜头">
             {shots.map((shot, i) => (
               <Button type="button" variant="ghost" key={i} className="bt-shot" aria-pressed={i === index} onClick={() => setIndex(i)}>
-                <span><b>{shotPreviewText(shot.number)}</b>{shotPreviewText(shot.duration)}</span>
+                <span><b>{shotPreviewText(shot.number)}{i === index && <UiIcon icon={SemIcons.check} size="xs" />}</b>{shotPreviewText(shot.duration)}</span>
                 <span>{shotPreviewText(shot.scene)}</span>
               </Button>
             ))}

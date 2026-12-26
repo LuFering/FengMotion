@@ -1,6 +1,6 @@
 import { PairContext } from './pairContext'
 import { ShotLink } from './PairDelivery'
-import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/shared/ui/button'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { ChatMessage, ChatSkeleton } from '@/features/chat/components'
@@ -41,6 +41,7 @@ export function BotThread({ bot, projectId, sessionId, thread, runs, onSend, onO
   const { away, toBottom } = useScrollFollow(scrollRef, contentRef, sessionId ? `bot:${sessionId}` : null, '[data-question-form-interactive="true"]')
   const runByUser = useMemo(() => new Map(runs.map((r) => [r.userMessageId, r])), [runs])
   const latest = runs.at(-1)
+  const delivered = runs.findLast((run) => run.state === 'completed' && !!run.reply?.trim())
   const activeUserId = latest?.state === 'running' || latest?.state === 'submitting' ? latest.userMessageId : undefined
   const items = useMemo(() => conversationItems(thread.messages, turns, activeUserId), [thread.messages, turns, activeUserId])
   const lastItem = items.at(-1)
@@ -88,32 +89,37 @@ export function BotThread({ bot, projectId, sessionId, thread, runs, onSend, onO
               const isLast = index === items.length - 1
               const next = items[index + 1]
               const run = runByUser.get(item.userMessageId ?? '')
-              const preview = (isLast || (pair && bot.templateId === 'script')) && matchesDelivery(run, item.m)
+              const preview = (run === delivered || (pair && bot.templateId === 'script')) && matchesDelivery(run, item.m)
+              const stopped = !item.m.failed && (run?.state === 'cancelled' || item.m.stopped || item.turn?.cancelled)
               const outcome = item.turn?.outcome ?? outcomeFromStoredRender(item.m.render)
-              return (
-                <Fragment key={item.key}>
-                  <AiMessageBlock
-                    answerOnly m={item.m}
-                    isLast={isLast}
-                    nextUserText={next?.kind === 'user' ? next.m.text : null}
-                    pending={isLast ? running : false}
-                    projectId={projectId}
-                    turn={item.turn}
-                    /* Bot 默认「只回答」：只有真的改了工作稿 / 出片 / 失败才挂结论卡 */
-                    outcome={run?.outputMode === 'ask' && outcome?.kind === 'edited' ? null : outcome}
-                    onOpenWorkbench={onOpenWorkbench}
-                    allowRenderDraft={false}
-                    runVariant="compact"
-                    retryLastRound={isLast ? onRetryLast : undefined}
-                    send={sendAndFollow}
-                    extra={<>
-                      {preview && <Delivery key={run.id} bot={bot} run={run} />}
-                      {extraFor(item.userMessageId, isLast && lastItem === item)}
-                    </>}
-                    avatar={avatar}
-                  />
-                </Fragment>
+              const message = (
+                <AiMessageBlock key={item.key}
+                  answerOnly m={item.m}
+                  isLast={isLast}
+                  nextUserText={next?.kind === 'user' ? next.m.text : null}
+                  pending={isLast ? running : false}
+                  projectId={projectId}
+                  turn={item.turn}
+                  /* Bot 默认「只回答」：只有真的改了工作稿 / 出片 / 失败才挂结论卡 */
+                  outcome={run?.outputMode === 'ask' && outcome?.kind === 'edited' ? null : outcome}
+                  onOpenWorkbench={onOpenWorkbench}
+                  allowRenderDraft={false}
+                  runVariant="compact"
+                  retryLastRound={isLast ? onRetryLast : undefined}
+                  send={stopped ? undefined : sendAndFollow}
+                  extra={<>
+                    {preview && <Delivery key={run.id} bot={bot} run={run} />}
+                    {extraFor(item.userMessageId, isLast && lastItem === item)}
+                  </>}
+                  avatar={avatar}
+                />
               )
+              return stopped && item.m.text?.trim() ? (
+                <details key={item.key} className="bt-stopped">
+                  <summary>已停止 · 查看未完成的回复</summary>
+                  {message}
+                </details>
+              ) : message
             })())}
           </div>
         )}

@@ -4,6 +4,8 @@
 
 ## 加载与交互边界
 
+- **角色空间**　`features/bots/components/useProjectTasks.ts` 在页面可见时共享项目任务轮询。`services/projectTasks.ts` 负责查询、停止、采用和响应身份校验，`model/projectTasks.ts` 负责成员归属、追问关联与状态映射。`ProjectTask.tsx` 显示工程任务与工作稿操作，手动任务继续沿用本机记录和项目方案。
+
 - **工作台的成员进度**　`features/chat/model/botTrace.ts` 解析服务端保存的工具记录。执行摘要按任务编号合并状态，工具详情保留调用顺序。两处只展示已知能力与状态，不回显工具入参。
 
 - **批注截图**　`features/chat/model/draft/draftPersistence.ts` 同步保存草稿元数据，`draftImages.ts` 负责区域绑定与迟到读取失效，`draftImageDb.ts` 串行读写独立的 IndexedDB。`draftStore.ts` 负责回填当前会话、按项目清理或全清。

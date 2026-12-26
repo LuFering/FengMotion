@@ -120,8 +120,8 @@ export function taskSentence(task: BotTaskState, adoptedAt: string | null, opts:
   switch (task) {
     case 'idle': return '这个项目里还没开始'
     case 'running': return '正在处理'
-    case 'review': return opts.updating ? '有新结果，可更新到项目' : '有结果还没采用'
-    case 'adopted': return adoptedAt ? `已采用到项目 · ${fmtStamp(adoptedAt)}` : '已采用到项目'
+    case 'review': return opts.updating ? '有新稿，可追加到项目方案' : '有结果还没采用'
+    case 'adopted': return adoptedAt ? `已写入项目方案 · ${fmtStamp(adoptedAt)}` : '已写入项目方案'
     default: return opts.awaiting ? '等你补充信息' : '上一轮需要处理'
   }
 }
