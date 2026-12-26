@@ -218,6 +218,21 @@ test('逐帧定位对齐帧边界，非整帧向指定方向前进，片尾停�
   assert.equal(display.frameTag(4, 12, 4), '47 帧')
 })
 
+test('标尺补充帧号，未知帧率显示时码，标签按实际像素宽度避开两端', () => {
+  assert.equal(display.playheadLabel(1.25, 12, 4, 31.25, 800).label, '15 帧')
+  assert.equal(display.playheadLabel(1.25, undefined, 4, 31.25, 800).label, '00:01.25')
+  assert.equal(display.playheadLabel(4, 12, 4, 100, 300).label, '47 帧')
+  for (const width of [190, 300, 970]) {
+    for (const pct of [0, 7, 51, 92, 100]) {
+      const flag = display.playheadLabel(7200 * pct / 100, 30, 7200, pct, width)
+      assert.ok(flag.left >= 0 && flag.right <= width)
+      assert.ok(flag.left <= width * pct / 100 && flag.right >= width * pct / 100)
+    }
+  }
+  assert.equal(display.playheadLabel(504, 30, 7200, 7, 190).edge, 'start')
+  assert.equal(display.playheadLabel(504, 30, 7200, 7, 970).edge, 'mid')
+})
+
 test('时间段输入复用定位格式，严格区分越界、无效与反选，精确到毫秒', async () => {
   const { parseTimelineRange } = await server.ssrLoadModule('/src/features/workbench/model/timeRange.ts')
   assert.deepEqual(parseTimelineRange('1：01.125', '64', 64).span, { start: 61.125, end: 64 })

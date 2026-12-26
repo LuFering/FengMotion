@@ -35,39 +35,16 @@
   padding: 0 0 var(--c-pad);
 }
 
-/* 左侧轨道控制面板：sticky 段与轨道段无缝拼成一整块圆角面板 */
-#pane-flow .wb-a2 .wb-tl-sticky-head::before,
-#pane-flow .wb-a2 .wb-tl-rows::before {
+/* 固定轨头与内容区共用一条分界线。 */
+.wb-tl-sticky-head::before, .wb-tl-rows::before {
   content: '';
   position: absolute;
-  left: 0;
+  left: calc(var(--wb-tl-gutter) - 9px);
   top: 0;
   bottom: 0;
-  z-index: -1;
+  width: 1px;
+  background: var(--line);
   pointer-events: none;
-  width: calc(var(--wb-tl-gutter) - 8px);
-  background: var(--c-plate);
-  box-shadow: var(--c-plate-ring);
-}
-#pane-flow .wb-a2 .wb-tl-sticky-head::before { border-radius: var(--c-r-plate) var(--c-r-plate) 0 0; }
-#pane-flow .wb-a2 .wb-tl-rows::before { border-radius: 0 0 var(--c-r-plate) var(--c-r-plate); }
-#pane-flow .wb-a2 .wb-tl:is([data-reel], [data-whole]) .wb-tl-sticky-head::before { border-radius: var(--c-r-plate); }
-#pane-flow .wb-a2 .wb-tl:is([data-reel], [data-whole]) .wb-tl-rows::before { content: none; }
-/* 接缝处外伸 2px 再裁掉内环，避免中间出现横缝 */
-#pane-flow .wb-a2 .wb-tl:not([data-reel], [data-whole]) .wb-tl-sticky-head::before {
-  bottom: -2px;
-  clip-path: inset(-4px -4px 2px -4px);
-}
-#pane-flow .wb-a2 .wb-tl:not([data-reel], [data-whole]) .wb-tl-rows::before {
-  top: -2px;
-  clip-path: inset(2px -4px -4px -4px);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-rows::before,
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl:is([data-reel], [data-whole]) .wb-tl-sticky-head::before {
-  box-shadow: var(--c-plate-ring), var(--c-plate-lift);
-}
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl:not([data-reel], [data-whole]) .wb-tl-sticky-head::before {
-  box-shadow: var(--c-plate-ring), 2px 0 0 #22231f;
 }
 
 /* 选区与播放头覆盖层：严格对齐右侧轨道槽，不穿透左侧轨头 */
@@ -104,18 +81,9 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl:not([data-reel], [data-whole
 }
 
 #pane-flow .wb-a2 .wb-tl-fps-label {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  margin-left: calc(var(--c-pad) + 2px);
-  padding: 0 6px;
-  border-radius: 5px;
-  background: var(--c-well);
-  box-shadow: var(--c-well-sh);
-  font: 500 10.5px/1 var(--p-mono);
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--tx3);
+  margin-left: 8px;
+  font: 500 11px/1 var(--p-mono);
+  color: var(--tx2);
 }
 #pane-flow .wb-a2 .wb-tl-fps-label:empty { display: none; }
 
@@ -181,9 +149,9 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-cut { background: #222
   bottom: 0;
   display: flex;
   align-items: flex-start;
-  padding: 6px 0 0 6px;
+  padding: 7px 0 0 6px;
   color: var(--tx2);
-  font: 400 10.5px/1 var(--p-mono);
+  font: 400 11px/1 var(--p-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
@@ -202,7 +170,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-ruler-cut { background: #222
 html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #22231f; }
 .wb-tl-tick[data-last] {
   transform: translateX(-100%);
-  padding: 6px 6px 0 0;
+  padding: 7px 6px 0 0;
 }
 .wb-tl-tick[data-last]::after { left: auto; right: 0; }
 
@@ -223,7 +191,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #2
   position: absolute;
   left: 4px;
   bottom: calc(var(--wb-tl-ruler-h) - 16.5px);
-  font: 400 10.5px/1 var(--p-mono);
+  font: 400 11px/1 var(--p-mono);
   font-variant-numeric: tabular-nums;
   color: color-mix(in srgb, var(--p-meta) 62%, transparent);
   white-space: nowrap;
@@ -240,31 +208,22 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #2
   pointer-events: none;
 }
 
-/* 播放头旗标（mono 时码 + 帧号）与贯穿竖线 */
-.wb-tl-playhead-cap { display: none; }
+/* 播放头在可用时提供帧号，未知帧率回退到时码。 */
 #pane-flow .wb-a2 .wb-tl-playhead-flag {
   position: absolute;
   top: 4px;
   z-index: 9;
   transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 16px;
   padding: 0 6px;
   border-radius: var(--p-r-mark);
   background: var(--p-flag-bg);
   color: var(--p-flag-fg);
-  font: 400 10.5px/16px var(--p-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
-}
-#pane-flow .wb-a2 .wb-tl-playhead-flag b { font-weight: 600; }
-#pane-flow .wb-a2 .wb-tl-playhead-flag i {
-  font-style: normal;
-  font-family: var(--font-sans);
-  opacity: .62;
 }
 #pane-flow .wb-a2 .wb-tl-playhead-flag::after {
   content: '';
@@ -272,7 +231,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #2
   top: 100%;
   left: calc(50% - .75px);
   width: 1.5px;
-  height: calc(var(--wb-tl-ruler-h) - 20px);
+  height: calc(var(--wb-tl-ruler-h) - 22px);
   background: var(--p-flag-bg);
 }
 #pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='start'] {
@@ -285,8 +244,6 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-tick::after { background: #2
   border-bottom-right-radius: 0;
 }
 #pane-flow .wb-a2 .wb-tl-playhead-flag[data-edge='end']::after { left: auto; right: 0; }
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-playhead-flag b { color: #f7c948; }
-html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-playhead-flag i { color: #f3efe4; opacity: .8; }
 
 #pane-flow .wb-a2 .wb-tl .wb-tl-playhead {
   position: absolute;
@@ -304,7 +261,6 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-playhead-flag i { color: #f3
 #pane-flow .wb-a2 :is(.wb-tl-rows-overlay, .wb-tl-mix-lane, .wb-tl-track) > .wb-tl-playhead[style*="left: 0%"] {
   opacity: 0;
 }
-#pane-flow .wb-a2 .wb-tl-track > .wb-tl-playhead { bottom: var(--p-band); }
 
 @media (prefers-reduced-motion: reduce) {
   #pane-flow .wb-a2 .wb-tl .wb-tl-playhead,

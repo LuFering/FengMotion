@@ -265,14 +265,20 @@ export function TimelineHead(props: TimelineHeadProps) {
         <TooltipTrigger asChild>
           <PopoverPrimitive.Trigger asChild>
             <button type="button" className="wb-tl-icon wb-tl-more" aria-label="更多时间线工具">
-              <UiIcon icon={SemIcons.more} size="sm" />
+              <UiIcon icon={SemIcons.sliders} size="md" />
             </button>
           </PopoverPrimitive.Trigger>
         </TooltipTrigger>
-        <TooltipContent>更多：逐帧、选区起止、缩放</TooltipContent>
+        <TooltipContent>时间线工具与轨道高度</TooltipContent>
       </Tooltip>
       <PopoverPrimitive.Portal container={paneFlow ?? undefined}>
         <PopoverPrimitive.Content className="wb-tl-more-pop" side="bottom" align="end" sideOffset={8} collisionPadding={12} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus() }} onKeyDown={(e) => e.stopPropagation()}>
+          {densityAction && (
+            <div className="wb-tl-more-row">
+              <span className="wb-tl-more-label">轨道高度</span>
+              {densityAction}
+            </div>
+          )}
           {multitrackSplit && (
             <div className="wb-tl-more-row" title={multitrackSplit.reason}>
               <span className="wb-tl-more-label">无独立轨道</span>
@@ -306,12 +312,12 @@ export function TimelineHead(props: TimelineHeadProps) {
         {layerSwitch}
         {/* 找元素：命中的高亮、其余变淡，回车跳到下一个 */}
         {trackCount > 0 && <label title="搜片段（/）" className="wb-tl-search" data-active={search.query ? true : undefined}>
-          <UiIcon icon={SemIcons.search} size="xs" />
+          <UiIcon icon={SemIcons.search} size="sm" />
           <input
             ref={searchInput}
             type="search"
             value={search.query}
-            placeholder="搜片段"
+            placeholder="搜索片段"
             aria-label="在轨道上找元素"
             onChange={(e) => search.setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -340,7 +346,6 @@ export function TimelineHead(props: TimelineHeadProps) {
         </div>
 
         <div className="wb-tl-head-right">
-          {densityAction}
           {viewWindow && <span className="wb-tl-view-window" title="当前可见时间窗">{viewWindow}</span>}
           {zoomControls}
           {moreMenu}

@@ -117,6 +117,16 @@ export function frameTag(seconds: number, fps: number, limit: number) {
   return `${Math.min(Math.max(0, Math.round(seconds * fps)), Math.max(0, Math.round(limit * fps) - 1))} 帧`
 }
 
+/** 播控已给出时码，标尺优先补充帧号。用像素而非固定百分比给两端的标签让位。 */
+export function playheadLabel(seconds: number, fps: number | undefined, limit: number, pct: number, laneWidth: number) {
+  const label = fps ? frameTag(seconds, fps, limit) : playbackClock(seconds)
+  const width = Math.ceil(textWidth(label, 11) + 16)
+  const x = pct * laneWidth / 100
+  const edge = x < width / 2 ? 'start' : x > laneWidth - width / 2 ? 'end' : 'mid'
+  const left = edge === 'start' ? x : edge === 'end' ? x - width : x - width / 2
+  return { label, edge, left, right: left + width }
+}
+
 /** 估算一行文字的像素宽（不做 DOM 测量）：CJK 按字号、拉丁按常见字宽，用来决定片段里放得下几级元数据 */
 export function textWidth(text: string, size = 12, mono = false) {
   let w = 0

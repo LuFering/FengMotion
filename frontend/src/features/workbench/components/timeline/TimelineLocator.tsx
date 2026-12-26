@@ -27,8 +27,19 @@ interface Props {
 export function TimelineLocator({ time, duration, tracks, referenceOnly, selected, disabled, pause, focusTimeline, onClip, onRange }: Props) {
   const [open, setOpen] = useState<'clips' | 'range' | null>(null)
   const applied = useRef(false)
+  const activePopover = useRef<'clips' | 'range' | null>(null)
+  const show = (next: 'clips' | 'range' | null) => {
+    if (next) applied.current = false
+    activePopover.current = next
+    setOpen(next)
+  }
   const restoreFocus = (event: Event) => {
     // 提交后可直接逐帧检查。取消则由弹层将焦点归还给原按钮。
+    // Radix 在退出动画结束后才还焦点。此时另一个定位弹层可能已经接管输入。
+    if (activePopover.current) {
+      event.preventDefault()
+      return
+    }
     if (!applied.current) return
     event.preventDefault()
     applied.current = false
@@ -42,14 +53,14 @@ export function TimelineLocator({ time, duration, tracks, referenceOnly, selecte
     const at = pause()
     setFrom(formatMediaTime(selected?.start ?? (at < duration ? at : 0)))
     setTo(formatMediaTime(selected?.end ?? duration))
-    setOpen('range')
+    show('range')
   }
 
   return <div className="wb-tl-locator" role="group" aria-label="定位修改范围">
     {tracks.length > 0 && (
       <Popover open={open === 'clips'} onOpenChange={next => {
         if (next) pause()
-        setOpen(next ? 'clips' : null)
+        show(next ? 'clips' : null)
       }}>
         <HintTooltip label="暂停并查看播放头处的片段" side="top">
           <PopoverTrigger asChild>
@@ -74,7 +85,7 @@ export function TimelineLocator({ time, duration, tracks, referenceOnly, selecte
                 <Button key={sequenceClipKey(track.id, clip.id)} type="button" variant="ghost" size="sm"
                   disabled={disabled} onClick={() => {
                     applied.current = true
-                    setOpen(null)
+                    show(null)
                     onClip(item, time)
                   }}>
                   <UiIcon icon={CATEGORY_ICON[category]} size="sm" />
@@ -90,7 +101,7 @@ export function TimelineLocator({ time, duration, tracks, referenceOnly, selecte
         </PopoverContent>
       </Popover>
     )}
-    <Popover open={open === 'range'} onOpenChange={next => next ? beginRange() : setOpen(null)}>
+    <Popover open={open === 'range'} onOpenChange={next => next ? beginRange() : show(null)}>
       <HintTooltip label="输入起止时间，也可在画面条上拖选" side="top">
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" size="xs" aria-label="选时间段" disabled={disabled}>
@@ -104,7 +115,7 @@ export function TimelineLocator({ time, duration, tracks, referenceOnly, selecte
           event.preventDefault()
           if (!span || disabled) return
           applied.current = true
-          setOpen(null)
+          show(null)
           onRange(span)
         }}>
           <div className="wb-locator-title">

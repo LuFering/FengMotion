@@ -510,9 +510,18 @@ function FramingPreview({ framing, onWrite }: { framing: FramingOptions; onWrite
       <div className="wb-framing-stage">
         <div className="wb-framing-header">
           <span className="wb-framing-heading">
-            <UiIcon icon={SemIcons.film} size="sm" />
+            <UiIcon icon={SemIcons.monitor} size="md" />
             <span>画面预览</span>
           </span>
+          {!open && statusText && (
+            <div className="wb-framing-save wb-spec-status" role="status" data-state={saveError ? 'error' : justSaved ? 'saved' : undefined}>
+              {saveError ? (
+                <Button type="button" variant="ghost" size="xs" onClick={() => commitSpec(lastAttempt.current)}>
+                  <UiIcon icon={SemIcons.refresh} size="xs" />保存失败，重试
+                </Button>
+              ) : statusText}
+            </div>
+          )}
           <HintTooltip label={guides ? '隐藏构图与安全区辅助线' : '显示构图与安全区辅助线'} side="bottom" sideOffset={6}>
             <Button type="button" variant="ghost" size="xs" className="wb-framing-guide-btn" aria-pressed={guides} onClick={() => setGuides(!guides)}>
               <UiIcon icon={SemIcons.thirdsGuides} size="sm" />构图线
@@ -524,12 +533,15 @@ function FramingPreview({ framing, onWrite }: { framing: FramingOptions; onWrite
             <div className="wb-framing-paper" data-guides={guides || undefined}
               style={{ aspectRatio: ratio, width: `min(100cqw, calc((100cqh - var(--framing-controls)) * ${ratio}))` }}>
               {guides && <i className="wb-framing-safe" aria-hidden="true" />}
-              <i className="wb-framing-corners" aria-hidden="true" />
               <div className="wb-framing-placeholder">
+                <span className="wb-framing-mark" aria-hidden="true">
+                  <span><UiIcon icon={SemIcons.play} size="lg" /></span>
+                </span>
                 <span className="wb-framing-title">工作稿将在这里预览</span>
                 {onWrite && (
                   <Button type="button" variant="ghost" size="sm" className="wb-write-brief" onClick={onWrite}>
-                    <UiIcon icon={SemIcons.edit} size="sm" />{framing.showChat ? '打开对话' : '描述想法'}
+                    {framing.showChat ? '打开对话' : '描述想法'}
+                    <UiIcon icon={SemIcons.chevronRight} size="sm" />
                   </Button>
                 )}
               </div>
@@ -610,15 +622,6 @@ function FramingPreview({ framing, onWrite }: { framing: FramingOptions; onWrite
                   </div>
                 </PopoverContent>
               </Popover>
-              {!open && statusText && (
-                <div className="wb-framing-save wb-spec-status" role="status" data-state={saveError ? 'error' : justSaved ? 'saved' : undefined}>
-                  {saveError ? (
-                    <Button type="button" variant="ghost" size="xs" onClick={() => commitSpec(lastAttempt.current)}>
-                      <UiIcon icon={SemIcons.refresh} size="xs" />保存失败，重试
-                    </Button>
-                  ) : statusText}
-                </div>
-              )}
             </div>
           </div>
         </div>

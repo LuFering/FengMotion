@@ -4,7 +4,7 @@ import { useAudioPeaks } from '../hooks/useAudioPeaks'
 import { AudioWaveform } from './timeline/AudioWaveform'
 import type { TimelinePlayback } from '@/features/workbench/components/timeline/TimelineHead'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 /* 时间轨道图标全部用 lucide（第三轮统一）：选区起止用 |< >|，与原 phosphor CaretLine 语义一致。 */
 import { loadSettings } from '@/features/settings/model/settings-model'
 import { formatMediaTime, formatTenths } from '@/shared/lib/time'
@@ -14,7 +14,7 @@ import '@/features/workbench/styles/workbench-timeline.css'
 import { TimelineAnnotation, type TimelineTarget } from './timeline/TimelineAnnotation'
 import { TimelineLocator } from './timeline/TimelineLocator'
 import { TimelineHead } from '@/features/workbench/components/timeline/TimelineHead'
-import { adjacentBoundary, adjacentFrame, lastFrameOfRange, anchoredViewStart, clamp, clipLabel, displayClip, filmstripSampleCount, focusWindow, frameTag, playbackClock, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
+import { adjacentBoundary, adjacentFrame, lastFrameOfRange, anchoredViewStart, clamp, clipLabel, displayClip, filmstripSampleCount, focusWindow, playheadLabel, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { Button } from '@/shared/ui/button'
 import { TimelineRows, TrackControls } from '@/features/workbench/components/timeline/TimelineRows'
@@ -107,10 +107,10 @@ type Drag = {
 const round = (v: number) => Math.round(v * 1000) / 1000
 const NO_TRACKS: SequenceTrack[] = []
 const TICK_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]
-/** 刻度步长：按轨道区实际宽度定刻度数（每个时码至少留 58px），窄面板上不会叠字 */
+/** 刻度步长：按轨道区实际宽度定刻度数（每个时码至少留 80px），窄面板上不会叠字 */
 const tickStepFor = (visible: number, maxTicks = 7) => TICK_STEPS.find((s) => visible / s <= maxTicks) ?? 7200
-const TICK_MIN_PX = 58
-const TICK_CHAR_PX = 6.4
+const TICK_MIN_PX = 80
+const TICK_CHAR_PX = 7
 /** 拖动 / 点击离切点这么近（像素）就贴上去 */
 const SNAP_PX = 6
 
@@ -558,21 +558,19 @@ export function WorkbenchTimeline({
     const tick = () => {
       const pctVal = ((media.currentTime - viewStart) / width) * 100
       const left = `${pctVal}%`
-      host.querySelectorAll<HTMLElement>('.wb-tl-playhead, .wb-tl-playhead-cap').forEach((el) => { el.style.left = left })
+      host.querySelectorAll<HTMLElement>('.wb-tl-playhead').forEach((el) => { el.style.left = left })
       const flag = host.querySelector<HTMLElement>('.wb-tl-playhead-flag')
       if (flag) {
         flag.style.left = left
-        flag.dataset.edge = pctVal < 6 ? 'start' : pctVal > 94 ? 'end' : 'mid'
-        const clock = flag.querySelector('b')
-        const frame = flag.querySelector('i')
-        if (clock) clock.textContent = playbackClock(media.currentTime)
-        if (frame && frameFps) frame.textContent = frameTag(media.currentTime, frameFps, limit)
+        const { label, edge } = playheadLabel(media.currentTime, frameFps, limit, pctVal, laneWidth)
+        if (flag.dataset.edge !== edge) flag.dataset.edge = edge
+        if (flag.textContent !== label) flag.textContent = label
       }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [filmMediaRef, filmPlaying, viewStart, width, frameFps, limit])
+  }, [filmMediaRef, filmPlaying, viewStart, width, frameFps, limit, laneWidth])
   const playhead = playheadVisible ? <span className="wb-tl-playhead" style={{ left: `${pct(currentTime)}%` }} aria-hidden="true" /> : null
   const reply = !span && !unavailable && reviewCues?.cues.find(cue => cue.reply)
   const hoverGuide = <>
@@ -677,7 +675,7 @@ export function WorkbenchTimeline({
             disabled={layersRequired}
             aria-label={compactFilm ? '展开图层轨道' : '收起图层轨道'} onClick={() => setShowLayers(!showLayers)}>
             <UiIcon icon={SemIcons.layers} size="xs" />
-            <span>时间线</span><span className="wb-tl-track-count">{tracks.length}</span>
+            <span>时间线</span><span className="wb-tl-track-count">{tracks.length} 轨</span>
             <UiIcon icon={compactFilm ? SemIcons.chevronDown : SemIcons.chevronUp} size="xs" />
           </Button>
         ) : <span className="wb-tl-title">时间线</span>}
@@ -747,7 +745,7 @@ export function WorkbenchTimeline({
         trackStatus={trackStatus}
         multitrackSplit={multitrackSplit}
         note={note}
-        viewWindow={`${formatTenths(viewStart)}–${formatTenths(viewEnd)}`}
+        viewWindow={effectiveZoom > 1.001 ? `${formatTenths(viewStart)}–${formatTenths(viewEnd)}` : undefined}
       />
 
       {/* ── 2. 待确认修改浮层（若存在，浮在顶部通知，不挤压内容） ── */}
@@ -856,14 +854,14 @@ export function WorkbenchTimeline({
                               data-dim={hitKeys && !hitKeys.has(key) || undefined}
                               data-focus={hits && safeSearchIndex >= 0 && hits[safeSearchIndex] && clipKey(hits[safeSearchIndex].track.id, hits[safeSearchIndex].clip.id) === key || undefined}
                               style={{ left: `${pct(left)}%`, width: `${widthPct}%` }}
-                              title={`${lead} · ${Number(clip.duration.toFixed(2))}s`}
+                              title={`${lead} · ${formatTenths(clip.start)}–${formatTenths(clip.start + clip.duration)} · ${Number(clip.duration.toFixed(2))}s`}
                               onClick={(event) => { if (!event.detail && filmMainSeq) pickClip(clip, filmMainSeq) }}
                             >
                               {pixels >= 42 && (
-                                <span className="wb-tl-film-seg-meta" style={liveSeg ? { '--clip-progress': clamp((currentTime - clip.start) / clip.duration, 0, 1) } as CSSProperties : undefined}>
+                                <span className="wb-tl-film-seg-meta">
+                                  {pixels >= 92 && <span className="wb-tl-film-seg-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>}
                                   <span className="wb-tl-film-seg-name">{lead}</span>
-                                  {pixels >= 168 && <span className="wb-tl-film-seg-in">{formatTenths(clip.start)}</span>}
-                                  {pixels >= 96 && <span className="wb-tl-film-seg-dur">{clip.duration.toFixed(1)}s</span>}
+                                  {pixels >= 136 && <span className="wb-tl-film-seg-dur">{Number(clip.duration.toFixed(1))}s</span>}
                                 </span>
                               )}
                             </Button>

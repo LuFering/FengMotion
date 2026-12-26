@@ -3,7 +3,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { Button } from '@/shared/ui/button'
 import { visibleCues, type TimelineReview } from '../../model/reviewCues'
 import { formatMediaTime } from '@/shared/lib/time'
-import { adjacentFrame, clamp, frameTag, playbackClock, textWidth, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
+import { adjacentFrame, clamp, playbackClock, playheadLabel, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
 
 export interface TimelineRulerProps {
   currentTime: number
@@ -44,20 +44,13 @@ export function TimelineRuler({
   const playheadPct = pct(currentTime)
   const io = spanRange ?? markRange
   const ioKind = spanRange ? 'span' : 'clip'
-  /* 旗标按真实读数估宽（mono 10.5px ≈ 6.3px/字 + 内距），贴近两端时单侧对齐；与它相交的刻度字让位 */
-  const edge = playheadPct < 6 ? 'start' : playheadPct > 94 ? 'end' : 'mid'
-  /* 第 0 帧不挂帧号：时码 00:00.00 已说明，旗标收窄后 1s 刻度字不必让位 */
-  const showFrame = !!frameFps && Math.round(currentTime * frameFps) > 0
-  const flagW = 12 + 8 * 6.3 + (showFrame && frameFps ? 6 + textWidth(frameTag(currentTime, frameFps, limit), 10.5) : 0)
-  const playX = playheadPct * laneWidth / 100
-  const flagFrom = edge === 'start' ? playX : edge === 'end' ? playX - flagW : playX - flagW / 2
-  const flagTo = flagFrom + flagW
+  const flag = playheadLabel(currentTime, frameFps, limit, playheadPct, laneWidth)
   const underFlag = (t: number, chars: number, flip = false) => {
     if (!playheadVisible || !laneWidth) return false
     const x = pct(t) * laneWidth / 100
-    const from = flip ? x - chars * 6.4 - 6 : x + 2
-    const to = flip ? x : x + 6 + chars * 6.4
-    return to > flagFrom - 4 && from < flagTo + 4
+    const from = flip ? x - chars * 7 - 6 : x + 2
+    const to = flip ? x : x + 6 + chars * 7
+    return to > flag.left - 4 && from < flag.right + 4
   }
   return (
     <div className="wb-tl-ruler-row">
@@ -70,7 +63,7 @@ export function TimelineRuler({
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={Math.min(currentTime, limit)}
-        aria-valuetext={formatMediaTime(currentTime)}
+        aria-valuetext={frameFps ? formatMediaTime(currentTime) + '，' + flag.label : formatMediaTime(currentTime)}
         aria-disabled={unavailable}
         onPointerDown={(e) => {
           if (unavailable || e.button !== 0) return
@@ -137,16 +130,9 @@ export function TimelineRuler({
         {hoverRatio != null && !unavailable && (
           <span className="wb-tl-hover-guide" style={{ left: `${hoverRatio * 100}%` }} aria-hidden="true" />
         )}
-        {/* 播放头顶部标记 */}
-        {playheadVisible && <span className="wb-tl-playhead-cap" style={{ left: `${playheadPct}%` }} aria-hidden="true" />}
-        {/* 播放头时码旗标：mono 时码 + 帧号，贴近两端时改为单侧对齐 */}
         {playheadVisible && (
-          <span className="wb-tl-playhead-flag" aria-hidden="true"
-            data-edge={edge}
-            style={{ left: `${playheadPct}%` }}>
-            <b>{playbackClock(currentTime)}</b>
-            {showFrame && frameFps && <i>{frameTag(currentTime, frameFps, limit)}</i>}
-          </span>
+          <span className="wb-tl-playhead-flag" aria-hidden="true" data-edge={flag.edge}
+            style={{ left: `${playheadPct}%` }}>{flag.label}</span>
         )}
       </div>
     </div>

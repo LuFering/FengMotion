@@ -23,6 +23,14 @@ const tracks = [
   { id: 'shape', name: '几何图形', clips: [clip('a', '圆形转场', 'shape', 1, 1.5)] },
   { id: 'background', name: '背景', clips: [clip('a', '浅色底纹', 'shape', 0, 4)] },
 ]
+const layers = [
+  ...tracks.slice(0, 3),
+  { id: 'geometry', name: '几何图形', clips: [clip('a', '圆形转场', 'shape', .25, 1.5), clip('b', '矩形阵列', 'shape', 2, 1.8)] },
+  tracks[4],
+  { id: 'footage', name: '视频素材', clips: [clip('a', '排版特写', 'video', 0.5, 2), clip('b', '尾帧', 'image', 3, 1)] },
+  { id: 'score', name: '配乐', clips: [clip('a', 'score.wav', 'audio', 0, 4)] },
+  { id: 'sfx', name: '音效', clips: [clip('a', '切入', 'audio', .25, .9), clip('b', '回响', 'audio', 1.75, 1.5), clip('c', '尾音', 'audio', 3.6, .35)] },
+]
 const browser = await chromium.launch()
 const errors = []
 const writes = []
@@ -100,7 +108,7 @@ async function open(mode, theme = 'dark', width = 1440, height = 900) {
     if (path.endsWith('/timeline')) return send({ schemaVersion: 2, fps: 12, durationSeconds: 4, artifactPath,
       sourceHash: mode === 'reference' ? 'mismatch' : sourceHash,
       detail: mode === 'whole' ? 'composition' : 'sequences',
-      tracks: mode === 'whole' ? [tracks[4]] : tracks })
+      tracks: mode === 'whole' ? [tracks[4]] : mode === 'layers' ? layers : tracks })
     if (path.endsWith('/workflow')) return send({ initialized: !empty, toolAvailable: true })
     if (path.endsWith('/workflow/film')) return send({ ready: !empty })
     if (path.endsWith('/workflow/preview-image-capability')) return send({ supported: true, baseVersionCheck: true, atomicCorrection: true, correctionRetryId: true })
@@ -295,6 +303,74 @@ try {
   }
   assert.ok(!writes.some(write => write.endsWith('/creation-jobs')))
   {
+    const { page, shot, button, checkControls } = await open('layers', 'dark', 1440, 960)
+    await page.getByRole('radio', { name: '成片' }).click()
+    const rows = page.locator('.wb-tl-rows')
+    await rows.locator('.wb-tl-sound-ribbon').first().waitFor()
+    assert.equal(await rows.locator('.wb-tl-quote').count(), 6)
+    assert.equal(await rows.locator('.wb-tl-shape-mark').count(), 2)
+    assert.equal(await rows.locator('[data-cat="background"] .wb-tl-continuation').count(), 1)
+    await rows.locator('.wb-tl-clip-strip canvas').first().waitFor()
+    const framesPainted = () => page.waitForFunction(() => [...document.querySelectorAll('.wb-tl-clip-strip canvas, .wb-tl-filmstrip canvas')]
+      .every(canvas => canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0))
+    await framesPainted()
+    // 测试视频无声音，只有装饰性音纹。不能以混音冒充单轨波形。
+    assert.equal(await page.locator('.wb-tl-audio-wave').count(), 0)
+    const score = rows.locator('.wb-tl-clip[data-cat="audio"]').first()
+    await page.mouse.move(1200, 380)
+    await shot('13-layers')
+    if (output) await page.locator('.wb-tl-workspace').screenshot({ path: resolve(output, '13-track-detail.png') })
+    await button('收起音频').click()
+    const density = rows.locator('.wb-tl-group[data-cat="audio"] .wb-tl-density')
+    await density.waitFor()
+    assert.equal(await density.locator('span').count(), 4)
+    const search = page.getByRole('searchbox', { name: '在轨道上找元素' })
+    await search.fill('尾音')
+    await search.press('Enter')
+    const last = rows.locator('.wb-tl-clip[aria-label^="尾音"]')
+    await rows.locator('.wb-tl-clip[data-picked][aria-label^="尾音"]').waitFor()
+    await search.press('Escape')
+    const small = await last.boundingBox()
+    assert.ok(small.width < 84)
+    await last.dblclick()
+    await page.waitForFunction(w => document.querySelector('.wb-tl-clip[aria-label^="尾音"]')?.getBoundingClientRect().width > 2 * w, small.width)
+    assert.equal(await last.locator('.wb-tl-clip-name').isVisible(), true)
+    assert.equal(await rows.locator('.wb-tl-clip[data-picked] .wb-tl-sound-ribbon').count(), 1)
+    assert.equal(await page.locator('.wb-tl-film-seg-index').last().textContent(), '02')
+    await page.mouse.move(1200, 380)
+    await page.waitForFunction(() => {
+      const selected = document.querySelector('.wb-tl-clip[data-picked]')
+      return selected.getBoundingClientRect().bottom <= selected.closest('.wb-tl-scroller').getBoundingClientRect().bottom + 1
+    })
+    await framesPainted()
+    await shot('13-zoom')
+    await page.getByRole('slider', { name: '缩放比例' }).press('Home')
+    await page.waitForFunction(w => document.querySelector('.wb-tl-clip[aria-label^="尾音"]')?.getBoundingClientRect().width === w, small.width)
+    await score.click()
+    await button('AI 修改').waitFor()
+    assert.equal(await score.getAttribute('aria-pressed'), 'true')
+    await page.mouse.move(1200, 380)
+    await framesPainted()
+    await shot('14-audio')
+    await button('更多时间线工具').click()
+    await button('紧凑轨道').click()
+    await page.keyboard.press('Escape')
+    await page.mouse.move(1200, 380)
+    await page.locator('.wb-tl').focus()
+    await shot('15-compact')
+    for (const [theme, width] of [['light', 1360], ['tactile', 1100]]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
+      if (width === 1100) await page.getByRole('separator', { name: '调整对话区宽度' }).press('End')
+      await checkControls()
+      await shot('16-layers-' + theme)
+      const version = await page.locator('.wb-topbar-version-pill').boundingBox()
+      const toggle = await page.locator('.wb-topbar-center').boundingBox()
+      assert.ok(version.x + version.width <= toggle.x)
+    }
+    await page.close()
+  }
+  {
     const { page, button } = await open('live')
     const clock = page.locator('button.fw-clock')
     const at = time => clock.filter({ hasText: time }).waitFor()
@@ -322,7 +398,7 @@ try {
     await page.close()
   }
   assert.deepEqual(errors, [])
-  console.log('工作台空项目、保存重试、同帧定位、选段回看、批注草稿、参考轨与整片、实时预览指令、三主题和窄窗已通过')
+  console.log('工作台空项目、保存重试、同帧定位、选段回看、批注草稿、参考轨与整片、实时预览指令、八轨折叠与缩放、三主题和窄窗已通过')
 } finally {
   await browser.close()
 }

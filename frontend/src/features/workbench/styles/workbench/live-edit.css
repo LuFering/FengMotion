@@ -493,6 +493,12 @@ html[data-theme="tactile"] #pane-flow .lve-drawer { border: 1px solid var(--line
   gap: 2px;
 }
 #pane-flow .wb-timeline-actions .lve-btn:first-child {
-  color: var(--acc-fg, var(--acc));
+  color: var(--acc-tx);
+  background: var(--sel);
+  padding-inline: 9px;
   font-weight: 600;
+}
+#pane-flow .wb-timeline-actions .lve-btn:first-child:hover:not(:disabled) {
+  background: var(--acc);
+  color: var(--acc-ink);
 }
