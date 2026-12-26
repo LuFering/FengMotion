@@ -256,6 +256,11 @@ export function briefInstruction(text: string, max = 120): { brief: string; full
   return { brief: firstSentence, full, clipped: full.length > firstSentence.length }
 }
 
+/** 手动跳过的步骤没有制作请求，不能把下一步的默认指令当成项目原始需求。 */
+export function isFirstSourceRun(steps: SourceStepView[], index: number): boolean {
+  return steps.slice(0, index).every((step) => step.status === 'completed' && !!step.skippedReason && !step.requestId)
+}
+
 /** 没写原话时下一步用的指令（首步之后不必每步手写） */
 export function defaultNextInstruction(index: number): string {
   return index === 0 ? '' : '继续下一步'

@@ -51,6 +51,8 @@
 ```
 
 - 返回同样是 `SkillWorkflowState`；进度由 GET 轮询（界面 3s）。
+- 首次实际运行时台账记录该次 `instruction`。已登记作业仅在项目缺少 `prompt.original.md` 时按最初需求初始化，重试和后续要求不覆盖原文。只读、跳过、修订冲突不创建该文件。若前序步骤均由用户跳过且没有制作请求，界面仍要求提供方向或素材，不默认提交“继续下一步”。
+- `GET /api/projects/{projectId}/workflow/unsaved-replies` 只列出能关联到会话和用户消息、尚未补存且有回复的作业。可用 `sessionId` 过滤。画布单独提交且没有会话关联的步骤仍可从制作作业及步骤台账查询。
 - `POST /run` 支持透传 `references`（通过既有上传接口上传的音/视/图素材、`.srt` 字幕及 `.md/.txt` 资料文档），后端将其写入 `public/uploads/`、`public/captions/` 或 `reference-uploads/`；即使首轮 Agent 返回 `awaiting_user` 未修改源码，步骤工作流也会将上传文件持久保留在项目中，并在每步指令自动列出当前工程已有的全部上传素材与参考/字幕清单；对 `native-page` 技能不再注入 Remotion `OffthreadVideo`/`staticFile` 强指令。
 - 来源技能步骤工作流通过 `SkillWorkspaceFiles` 跨步骤增量持久化项目根下的非源码工作目录与中间产物（如 `mv/`、`evidence/`、`fixtures/`、`lib/`、`kit/`、`fonts/`、`voice/`、`out/`、`renders/`、`covers/`、`reference-uploads/`、`lyrics.srt` 等），跳过隐藏目录与依赖缓存并逐级校验符号链接与 SHA-256 基线。
 - 前置产物通过 `StepInputs` 核对 hash 并复制到 `.fengmotion/step-inputs/`（上限 200 文件 / 512MB）；所有前置产物先全量核对真实存在与 hash 一致性，仅缺失或被篡改时 409 拦截，完好但超出本轮副本预算的较早产物按近期优先复制并记入 `omitted`，避免长流程触发不可解除的 409 死锁。

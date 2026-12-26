@@ -110,7 +110,7 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     await hookCall(page, 'act', 'start', 's1', '   ')
     await sleep(100)
     assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0, '首步空需求不发 run')
-    assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /第一步需要你来定方向/)
+    assert.match(await page.evaluate(() => window.__hook.notice?.text ?? ''), /请先说明制作需求，或上传参考素材/)
 
     const completed = await page.evaluate(() => { const steps = window.__ssw.ledger.steps.map((s) => (s.id === 's1' ? { ...s, status: 'completed' } : s)); window.__ssw.ledger.steps = steps; return steps[0].status })
     await hookCall(page, 'refresh')
@@ -123,6 +123,18 @@ describe('技能步骤画布 · 真实 hook 异步交错', { skip: skipReason ||
     const runs = (await log(page)).filter((entry) => entry.path.endsWith('/run'))
     assert.equal(runs.length, 1)
     assert.equal(runs[0].body.instruction, '继续下一步', '后续步骤不必每步手写')
+    await page.close()
+  })
+
+  test('前序步骤全部手动跳过时，首次制作仍需要真实需求', async () => {
+    const page = await open({
+      ledger: { steps: [{ id: 's1', status: 'completed', skippedReason: '无参考片' }, { id: 's2', status: 'pending' }, { id: 's3', status: 'pending' }] },
+    })
+    await hookCall(page, 'act', 'start', 's2', '')
+    assert.equal((await log(page)).filter((entry) => entry.path.endsWith('/run')).length, 0)
+    await hookCall(page, 'act', 'start', 's2', '海上月升')
+    const runs = (await log(page)).filter((entry) => entry.path.endsWith('/run'))
+    assert.deepEqual(runs.map((entry) => entry.body.instruction), ['海上月升'])
     await page.close()
   })
 

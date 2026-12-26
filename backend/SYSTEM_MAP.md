@@ -6,6 +6,8 @@
 
 ## 1. 系统定位
 
+- 2026-12-26 多步技能从步骤页提交后，`SkillWorkflowService` 记录最初需求，`SourceDraftService` 在打开隔离副本前按需初始化项目。步骤完成登记产物，可渲染时由工作台单独提交出片。见[两步制作验收](docs/audits/2026-12-26-多步技能真实制作与渲染验收.md)。
+
 - 2026-12-26 工作台 Codex 改稿支持按需委托。调用链为 `SourceDraftService → CreateAgentRunner → NativeHarnesses → CodexTurnTools → BotTurn`。一个父作业占用一个项目制作名额。内置字幕字数核查只接收正文与字数限制，交付 JSON 报告。首阶段的任务和键在回合内有效，报告与父回合工具记录保留。见[派遣核验](docs/audits/2026-12-26-Bot派遣核验.md)。
 
 - 2026-12-25 精确元素组由 `ProjectWorktreeService.State.sourceTargetBatch` 声明能力，经 `CreationJobs` 和 `ProjectCreationService` 复核后进入 `SourceTargetService`。一个作业内按原始顺序传递要求，按文件及源码顺序验证修改，整批写回。

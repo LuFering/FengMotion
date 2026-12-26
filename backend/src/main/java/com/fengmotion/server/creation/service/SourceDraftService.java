@@ -1,5 +1,7 @@
 package com.fengmotion.server.creation.service;
 
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Function;
@@ -124,6 +126,12 @@ public class SourceDraftService {
                     environmentNotes.add("项目绑定的工作流核对未通过（" + unavailable.getMessage() + "）；按技能目录里现有文件继续，遇到缺失时如实告诉用户。");
                 }
             }
+        }
+        // 从步骤页直接启动的新项目还没有原始需求。只在已登记的制作作业内初始化，
+        // 使用台账里的首条用户原话，不把技能说明、后续步骤指令或重试意见写成原文。
+        if (step.isPresent() && workflowTools != null
+                && Files.notExists(root.resolve("prompt.original.md"), LinkOption.NOFOLLOW_LINKS)) {
+            workflowTools.initPromptFirstProject(root, projectId, step.get().originalBrief());
         }
         boolean usePersistentSession = step.isEmpty() && request.sessionId() != null && !request.sessionId().isBlank();
         try (var workspace = usePersistentSession

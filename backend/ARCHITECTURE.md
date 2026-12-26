@@ -158,4 +158,6 @@ backend/
 
 ## 来源技能步骤执行（2026-11-28）
 
+2026-12-26 更新。步骤台账的 `originalBrief` 通过 `StepContext` 传入制作作业。核实请求身份后，`SourceDraftService` 仅在缺少原文时复用 `WorkflowToolRunner.initPromptFirstProject`，随后打开候选副本。查询、跳过、版本冲突均不触发项目初始化。
+
 `creation.skillworkflow`内API/domain/service负责固定接入步骤的运行记录、跳过与受控成果，仍属于creation域；作业执行复用CreationJobs，SourceDraftService在候选副本中带入StepInputs、核对StepWriteGuard并暂存本轮报告。步骤服务按真实作业终态登记，不以临时目录路径、mtime或旧视频推断完成。`allowedWrites`来自独立接入说明，源包仍只读。

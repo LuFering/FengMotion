@@ -41,6 +41,7 @@ import {
 import {
   buildSourceStepView,
   currentStepIndex,
+  isFirstSourceRun,
   sourceStepAction,
   type SourceStepStateView,
 } from '@/features/workflow/model/sourceSkillWorkflow'
@@ -474,7 +475,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       setNotice({ kind: 'warn', text: allowed.kind === 'wait' ? allowed.reason : '这一步现在不能这样做。' })
       return
     }
-    const isFirst = step.index === 0
+    const isFirst = isFirstSourceRun(view.steps, step.index)
     const explicit = (instruction ?? '').trim()
     const refs = explicitRefs ?? referencesForStep(stepId)
     /* 跳过不需要必填原话；需要「跑一遍」的动作在首步要求写方向或先上传素材 */
@@ -482,7 +483,7 @@ export function useSourceSkillWorkflow(input: UseSourceSkillWorkflowInput): Sour
       ? explicit
       : explicit || (isFirst && refs.length > 0 ? '按所附素材开始制作' : defaultInstruction(kind, isFirst))
     if (kind !== 'skip' && !text) {
-      setNotice({ kind: 'warn', text: '先用一句话说说你想怎么做，或先上传素材（第一步需要你来定方向）。' })
+      setNotice({ kind: 'warn', text: '请先说明制作需求，或上传参考素材。' })
       return
     }
     busyRef.current = true

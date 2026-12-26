@@ -178,6 +178,15 @@ class SkillWorkflowServiceTest {
         assertTrue(done.steps().get(1).artifacts().get(0).path().endsWith("/research/调研.md"));
     }
 
+    @Test void skippingBeforeFirstRunDoesNotSetTheOriginalBrief() throws Exception {
+        var skipped = service.skip("p-1", new SkillWorkflowService.SkipRequest(UUID.randomUUID(), 1L, 3L, "plan", "已有方向稿"));
+        assertFalse(ledger().has("originalBrief"));
+        agent("调研.md", write("调研.md", "调研内容"));
+        service.run("p-1", run("research", "调研夜间城市交通", skipped.revision()));
+        awaitStep("research", "completed");
+        assertEquals("调研夜间城市交通", ledger().path("originalBrief").asText());
+    }
+
     @Test void definitionInstructionIsNeverOverwrittenAndContextIsRebuiltFromLedger() throws Exception {
         agent("需求确认.md", write("需求确认.md", "确认内容"));
         var started0 = service.run("p-1", run("plan", "用户这句只属于本轮", 1));
@@ -196,6 +205,8 @@ class SkillWorkflowServiceTest {
         var researchRequest = running.steps().get(1).requestId();
         var researchContext = service.contextForRegisteredRequest("p-1", researchRequest).orElseThrow();
         awaitStep("research", "completed");
+        assertEquals("用户这句只属于本轮", researchContext.originalBrief());
+        assertEquals("调研这件事", researchContext.instruction());
         assertFalse(researchContext.confirmedArtifacts().isEmpty(), "第二步上下文必须带上已确认的前置产物");
         assertTrue(researchContext.confirmedArtifacts().get(0).startsWith(".fengmotion/skill-workflow-artifacts/"));
     }

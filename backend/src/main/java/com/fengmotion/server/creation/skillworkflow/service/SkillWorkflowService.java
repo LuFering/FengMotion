@@ -126,14 +126,14 @@ public class SkillWorkflowService {
     public record StepContext(String projectId, String requestId, String workflowId, String skillId,
                               long integrationRevision, long revision, String stepId, String instruction,
                               List<SkillWorkflowStep> steps, List<String> confirmedArtifacts,
-                              boolean sourceDraft, List<SkillStepArtifact> confirmedArtifactRecords) {
+                              boolean sourceDraft, List<SkillStepArtifact> confirmedArtifactRecords, String originalBrief) {
         /** 只要路径清单的旧写法（没有登记 hash）。 */
         public StepContext(String projectId, String requestId, String workflowId, String skillId,
                            long integrationRevision, long revision, String stepId, String instruction,
                            List<SkillWorkflowStep> steps, List<String> confirmedArtifacts,
                            boolean sourceDraft) {
             this(projectId, requestId, workflowId, skillId, integrationRevision, revision, stepId, instruction,
-                    steps, confirmedArtifacts, sourceDraft, List.of());
+                    steps, confirmedArtifacts, sourceDraft, List.of(), instruction);
         }
     }
 
@@ -462,9 +462,9 @@ public class SkillWorkflowService {
             for (int later = index + 1; later < ledger.path("steps").size(); later++) {
                 if (!Status.PENDING.equals(ledger.path("steps").get(later).path("state").asText())) invalidate((ObjectNode) ledger.path("steps").get(later));
             }
-            if (index == 0 && !ledger.path("originalBrief").isTextual()) {
-                // 首步的需求原话就是这条工作流的原始需求：落进台账，不随本轮 instruction 用完即弃。
-                    ledger.put("originalBrief", request.instruction().strip());
+            if (!ledger.path("originalBrief").isTextual()) {
+                // 前面的可选步骤可能已跳过。首次实际运行的用户原话只记录一次，重试沿用。
+                ledger.put("originalBrief", request.instruction().strip());
                 ledger.put("originalBriefAt", Instant.now().toString());
             }
             ledger.put("pendingRequestId", requestId);
@@ -473,7 +473,7 @@ public class SkillWorkflowService {
 
             StepContext context = new StepContext(projectId, requestId, binding.workflowId(), binding.skillId(),
                     integrationRevision, revision + 1, request.stepId(), request.instruction().strip(),
-                    frozenSteps(ledger), prior, true, priorRecords);
+                    frozenSteps(ledger), prior, true, priorRecords, ledger.path("originalBrief").asText());
             String sid = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId().strip();
             String msgId = request.userMessageId() == null || request.userMessageId().isBlank() ? null : request.userMessageId().strip();
             CreateRequest creation = new CreateRequest(instructionOf(ledger, index, request.instruction().strip(), prior, existingUploads(root)),
@@ -918,7 +918,7 @@ public class SkillWorkflowService {
                     ledger.path("revision").asLong(), step.path("id").asText(),
                     step.path("userInstruction").asText(step.path("instruction").asText("")),
                     frozenSteps(ledger), priorArtifacts(ledger, index), true,
-                    priorArtifactRecords(ledger, index)));
+                    priorArtifactRecords(ledger, index), ledger.path("originalBrief").asText(null)));
         } catch (RuntimeException failure) {
             return Optional.empty();
         }

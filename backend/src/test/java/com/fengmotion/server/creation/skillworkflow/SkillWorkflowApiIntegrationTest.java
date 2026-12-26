@@ -15,6 +15,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +27,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fengmotion.server.creation.service.CreateAgentRunner;
 import com.fengmotion.server.creation.service.ProjectWorkflowBindingService;
+import com.fengmotion.server.creation.store.CreationTaskStore;
 import com.fengmotion.server.project.domain.Project;
 import com.fengmotion.server.project.service.ProjectWorktreeService;
 import com.fengmotion.server.project.store.LocalStateStore;
@@ -36,11 +39,12 @@ import com.fengmotion.server.skill.service.SkillInventoryScanner;
 import com.fengmotion.server.skill.store.SkillPackageRepository;
 
 /** Real HTTP -> job -> candidate -> archive -> confirmation; only the model call is replaced. */
-@SpringBootTest
+@SpringBootTest(properties = "fengmotion.workflow.dir=../frontend/workflow-v0.1.1")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class SkillWorkflowApiIntegrationTest {
     @Autowired MockMvc mvc;
+    @Autowired CreationTaskStore tasks;
     @Autowired ObjectMapper json;
     @Autowired ProjectRepository projects;
     @Autowired SkillPackageRepository packages;
@@ -50,11 +54,15 @@ class SkillWorkflowApiIntegrationTest {
     @Autowired LocalStateStore documents;
     @MockBean CreateAgentRunner agent;
 
-    @Test void realCandidateArtifactsSurviveAndConfirmedInputIsReadableByTheNextStep() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void realCandidateArtifactsSurviveAndConfirmedInputIsReadableByTheNextStep(boolean initialized) throws Exception {
         String pid=UUID.randomUUID().toString(),pkgId=UUID.randomUUID().toString(),wid="wf-step-"+pid;
         Path root=Files.createDirectories(Path.of("target/skill-api-integration/projects").resolve(pid).toAbsolutePath());
         Files.createDirectories(root.resolve("src"));Files.writeString(root.resolve("src/index.tsx"),"export const Main=()=>null;");
         Files.writeString(root.resolve("AGENTS.md"),"Make only the requested step.");
+        String original = initialized ? "已有项目需求" : "做一个简单片头";
+        if (initialized) Files.writeString(root.resolve("prompt.original.md"), original);
         projects.save(new Project(pid,"步骤集成夹具","general",null,root.toString(),Instant.now()));
         Path pkg=Files.createDirectories(Path.of("target/fengmotion-test-skill-packages").resolve(pkgId).toAbsolutePath());
         Files.writeString(pkg.resolve("SKILL.md"),"---\nname: step-integration-fixture\ndescription: test source steps\n---\n## Plan\nWrite a plan and await approval.\n## Continue\nRead the plan and write the next result.\n");
@@ -77,6 +85,8 @@ class SkillWorkflowApiIntegrationTest {
         AtomicInteger calls=new AtomicInteger();AtomicReference<Path> candidate=new AtomicReference<>();
         when(agent.run(any(),any(),any(),any(),any(),any(),any(),any())).thenAnswer(invocation->{
             Path workspace=invocation.getArgument(0);String prompt=invocation.getArgument(1),requestId=invocation.getArgument(6);
+            assertEquals(original, Files.readString(workspace.resolve("prompt.original.md")).strip());
+            assertEquals(original, Files.readString(root.resolve("prompt.original.md")).strip());
             candidate.set(workspace);int call=calls.incrementAndGet();String step=call==1?"plan":"next";
             assertTrue(prompt.contains(step));assertTrue(prompt.contains(call==1?"写方向小稿":"读取已确认的方向小稿"));assertNotEquals(root,workspace);
             if(call==2){
@@ -103,6 +113,7 @@ class SkillWorkflowApiIntegrationTest {
         var run=json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",initial.path("revision").asLong()).put("integrationRevision",checked.revision()).put("stepId","plan").put("instruction","做一个简单片头");
         mvc.perform(post(base+"/run").contentType("application/json").content(run.deepCopy().put("integrationRevision",checked.revision()+1).toString())).andExpect(status().isConflict());
         assertEquals(0,calls.get());
+        assertEquals(initialized, Files.exists(root.resolve("prompt.original.md")), "读取和被拒的提交不初始化需求");
         postOk(base+"/run",run);var waiting=awaitStatus(base,0,"completed");assertEquals(1,calls.get());assertFalse(Files.exists(candidate.get()));
         var waitingSummaries=read("/api/skill-workflows/summaries?projectIds="+pid);
         assertEquals("next",waitingSummaries.path("items").get(0).path("currentStepId").asText());
@@ -119,6 +130,7 @@ class SkillWorkflowApiIntegrationTest {
         assertEquals(1,calls.get());
         var next=run.deepCopy().put("requestId",UUID.randomUUID().toString()).put("expectedRevision",done.path("revision").asLong()).put("stepId","next").put("instruction","继续下一步");
         postOk(base+"/run",next);var finished=awaitStatus(base,1,"completed");assertEquals(2,calls.get());assertEquals("completed",finished.path("steps").get(0).path("status").asText());
+        assertEquals(0, read("/api/projects/" + pid + "/workflow/unsaved-replies").size());
         assertFalse(finished.path("canRender").asBoolean(),"missing film.config.json must keep canRender=false");
         assertTrue(finished.path("renderReadyReason").asText().contains("film.config.json"));
         Files.writeString(root.resolve("film.config.json"),"{\"width\":1920,\"height\":1080,\"fps\":30,\"durationInFrames\":90}");
@@ -192,6 +204,27 @@ class SkillWorkflowApiIntegrationTest {
         var after2=postOk(base+"/skip",skip2);
         assertTrue(after2.path("canRender").asBoolean(),"all completed + film.config.json present => canRender=true");
         assertTrue(after2.path("renderReadyReason").isMissingNode() || after2.path("renderReadyReason").isNull());
+    }
+
+    @Test void unsavedRepliesRequireBothSessionAndUserMessage() throws Exception {
+        String projectId = UUID.randomUUID().toString();
+        Path root = Files.createDirectories(Path.of("target/skill-api-integration/projects").resolve(projectId).toAbsolutePath());
+        projects.save(new Project(projectId, "补存测试", "general", null, root.toString(), Instant.now()));
+        String endpoint = "/api/projects/" + projectId + "/workflow/unsaved-replies";
+        for (String session : new String[]{null, "", "s1", "s2"}) {
+            for (String user : new String[]{null, " ", "u1"}) {
+                String id = UUID.randomUUID().toString();
+                tasks.insert(id, projectId, session, user, "hash", "running", "working", "test");
+                tasks.updateCompleted(id, "edited", "edited", "已完成", null, null, false);
+            }
+        }
+        assertEquals(2, read(endpoint).size());
+        var filtered = read(endpoint + "?sessionId=s1");
+        assertEquals(1, filtered.size());
+        assertEquals("u1", filtered.get(0).path("userMessageId").asText());
+        tasks.updateSessionSaved(filtered.get(0).path("requestId").asText(), true);
+        assertEquals(0, read(endpoint + "?sessionId=s1").size());
+        assertEquals("s2", read(endpoint).get(0).path("sessionId").asText());
     }
 
     @Test void boundWorkflowDocumentIsProtectedFromDeleteAndCrossProjectMove() throws Exception {

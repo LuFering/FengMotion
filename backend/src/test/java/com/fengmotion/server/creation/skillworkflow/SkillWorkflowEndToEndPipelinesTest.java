@@ -170,7 +170,7 @@ class SkillWorkflowEndToEndPipelinesTest {
         var last = new SkillWorkflowStep("s2", "交付", "审片并交付", "SKILL.md#L2",
                 List.of("renders/final.mp4"), List.of());
         var context = new SkillWorkflowService.StepContext("p1", "req-step-1", "wf-1", "sk-native",
-                4L, 2L, "s1", "请按歌词和风格图规划", List.of(step, last), List.of(), true, List.of());
+                4L, 2L, "s1", "请按歌词和风格图规划", List.of(step, last), List.of(), true, List.of(), "请按歌词和风格图规划");
         var swService = mock(SkillWorkflowService.class);
         when(swService.stepContext()).thenReturn(java.util.Optional.of(context));
 

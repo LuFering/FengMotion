@@ -45,6 +45,7 @@ import {
   placeholderStepViews,
   rerunImpactSteps,
   sourceSkillSteps,
+  isFirstSourceRun,
   sourceStepAction,
   stepViewStatus,
 } from '@/features/workflow/model/sourceSkillWorkflow'
@@ -401,6 +402,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
   const selected = view.steps.find((step) => step.id === selectedStepId) ?? null
   const brief = briefInstruction(selected?.instruction ?? '')
   const action = selected ? sourceStepAction(selected, view) : null
+  const firstRun = !!selected && isFirstSourceRun(view.steps, selected.index)
   const skillInputs = useMemo(() => integration?.spec?.inputs ?? [], [integration])
   const hasFileInput = useMemo(() => skillInputs.some((item) => item.kind === 'file'), [skillInputs])
   const optionalStep = !!selected && selected.index > 0 && selected.index < view.steps.length - 1 && isOptionalSourceStep(selected)
@@ -864,7 +866,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                       </div>
                     </div>
                   ) : null}
-                  {selected.index === 0 && skillInputs.length > 0 && selected.artifacts.length === 0 && (
+                  {firstRun && skillInputs.length > 0 && selected.artifacts.length === 0 && (
                     <section className="ssw-inputs">
                       <h3>本流程所需输入</h3>
                       <ul>
@@ -931,8 +933,8 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                 />
                 {action && canUploadInAction && (
                   <label className="ssw-draft">
-                    <span>{action.kind === 'start' && selected.index === 0 ? '你的想法 / 需求说明' : action.kind === 'continue' ? '补充回答或修改说明' : '补充要求（选填）'}</span>
-                    <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder={action.kind === 'start' && selected.index === 0 ? '用一句话说明主题、风格，或粘贴产品仓库/参考资料说明…' : action.kind === 'continue' ? '逐项回复上方 AI 的问题，或说明你要补充的方向…' : '留空按这一步的要求继续'} />
+                    <span>{firstRun && action.kind !== 'continue' ? '你的想法 / 需求说明' : action.kind === 'continue' ? '补充回答或修改说明' : '补充要求（选填）'}</span>
+                    <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} maxLength={2000} placeholder={firstRun && action.kind !== 'continue' ? '用一句话说明主题、风格，或粘贴产品仓库/参考资料说明…' : action.kind === 'continue' ? '逐项回复上方 AI 的问题，或说明你要补充的方向…' : '留空按这一步的要求继续'} />
                   </label>
                 )}
                 {canUploadInAction && (
@@ -988,7 +990,7 @@ function SourceSkillWorkflowInner({ workflowId, onBack, onOpenProject, onOpenWor
                         })}
                       </ul>
                     )}
-                    {hasFileInput && selected.index === 0 && (
+                    {hasFileInput && firstRun && (
                       <p className="ssw-upload-tip">如需提供本地代码仓库、文档目录或字幕/脚本文件，直接将本机路径贴进上方文本框即可。</p>
                     )}
                   </div>

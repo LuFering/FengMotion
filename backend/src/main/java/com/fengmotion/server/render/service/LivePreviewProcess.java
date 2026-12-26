@@ -106,6 +106,13 @@ class LivePreviewProcess {
         if (stopped.compareAndSet(false, true)) stoppingChildren=process.descendants().toList();
         var children = stoppingChildren;
         children.forEach(ProcessHandle::destroy);
+        // 给 Node 留出回收 esbuild 的机会。同时终止父子进程会让未回收的子进程
+        // 留给 PID 1，某些 Linux 环境会一直把它报告为存活，导致项目无法释放。
+        long reapDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(250);
+        while (process.isAlive() && System.nanoTime() < reapDeadline && children.stream().anyMatch(ProcessHandle::isAlive)) {
+            try { Thread.sleep(10); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); break; }
+        }
         process.destroy();
         try {
             process.waitFor(500, TimeUnit.MILLISECONDS);
