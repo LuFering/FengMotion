@@ -91,7 +91,10 @@ final class BotCaptionReflow {
             String value = edited.get(i).textValue();
             verify(sentences.get(i), value, width);
             var cue = (ObjectNode)cues.get(indices.get(i));
-            if (!value.equals(cue.path("text").textValue())) count++;
+            if (!value.equals(cue.path("text").textValue())) {
+                if (count == 0) result.put("sampleMs", cue.path("startMs").asLong()).put("sampleEndMs", cue.path("endMs").asLong());
+                count++;
+            }
             cue.put("text", value);
         }
         if (count == 0) return result.put("summary", "语义断点与原字幕一致，原稿保持不变。");
@@ -117,7 +120,6 @@ final class BotCaptionReflow {
             changed.add(workspace.relativize(path).toString().replace('\\','/'));
         }
         return result.put("track", track).put("outputTrack", newTrack).put("reflowed", count).put("maxChars", width)
-                .put("sampleMs", cues.get(indices.getFirst()).path("startMs").asLong())
                 .put("summary", "已按语义调整 " + count + " 条字幕，正文和时间码保持不变。");
     }
 

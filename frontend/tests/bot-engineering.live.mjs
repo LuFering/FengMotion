@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 
 const [, , mode, jar, kind, flag, selected, ...rest] = process.argv
 const offline = mode === '--protocol'
-const cases = ['success', 'failure', 'recovery', 'cancel', 'question', 'apply', 'stale']
+const cases = ['success', 'failure', 'recovery', 'cancel', 'question', 'apply', 'stale', 'restart']
 assert((offline || mode === '--live') && jar && existsSync(jar), '需显式指定 --protocol 或 --live 及后端 JAR')
 assert(['subtitle', 'asset', 'render'].includes(kind), '请指定 subtitle、asset 或 render')
 assert(rest.length === 0 && ((!flag || flag === '--extended') && !selected || flag === '--case' && cases.includes(selected)),
@@ -34,7 +34,7 @@ const readJson = file => JSON.parse(readFileSync(file, 'utf8'))
 const save = (name, data) => writeFileSync(join(output, name + '.json'), JSON.stringify(data, null, 2) + '\n')
 console.log(offline ? '离线协议替身' : '真实 Codex 模型', kind, '隔离验收目录', output)
 
-const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java', [
+const launch = () => spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java', [
   '-jar', resolve(jar), '--server.address=127.0.0.1', '--server.port=0',
   '--fengmotion.data-dir=' + join(output, 'data'),
   '--fengmotion.workspace-root=' + join(output, 'projects'),
@@ -50,10 +50,11 @@ const server = spawn(process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/ja
   ...['agy', 'opencode', 'claude'].map(id => '--fengmotion.harness.' + id + '-bin=' + join(output, 'disabled')),
 ], { cwd: output, stdio: ['ignore', 'pipe', 'pipe'] })
 const log = createWriteStream(join(output, 'server.log'))
-server.stdout.pipe(log, { end: false })
-server.stderr.pipe(log, { end: false })
-let base
+let base, server
 async function ready() {
+  server = launch()
+  server.stdout.pipe(log, { end: false })
+  server.stderr.pipe(log, { end: false })
   const lines = createInterface({ input: server.stdout })
   const timeout = setTimeout(() => lines.close(), 60_000)
   server.once('error', error => lines.emit('error', error))
@@ -68,6 +69,14 @@ async function ready() {
     lines.close()
     server.stdout.resume()
   }
+}
+
+async function shutdown() {
+  if (!server?.pid || server.exitCode !== null || server.signalCode !== null) return
+  const closed = once(server, 'close')
+  server.kill()
+  const timeout = setTimeout(() => server.kill('SIGKILL'), 20_000)
+  try { await closed } finally { clearTimeout(timeout) }
 }
 
 async function api(path, body, rejectStatus) {
@@ -179,7 +188,7 @@ function intentFor(scenario, previous) {
 
 const busy = value => ['queued', 'accepted', 'running', 'pending', 'cancelling'].includes(value.state)
 const tasks = async project => (await api(project.path + '/bot-tasks')).items
-async function dispatch(project, previous) {
+async function dispatch(project, previous, label = '') {
   const { id, path, before, sessionId } = project
   const scenario = previous ? 'answer' : project.scenario
   const other = scenario === 'cancel' ? await fixture('unrelated') : null
@@ -212,7 +221,7 @@ async function dispatch(project, previous) {
   const answer = history.find(m => m.role === 'assistant' && m.taskId === requestId)
   const rows = await mine()
   const tools = answer?.toolCalls || []
-  save(scenario + '-job', { job, rows, tools })
+  save(label + scenario + '-job', { job, rows, tools })
   console.log(scenario, job.state, rows.map(t => t.state), [...new Set(tools.map(t => t.name))], job.error || answer?.text)
   assert.equal(rows.length, 1, '同一请求应只派遣一次')
   const [task] = rows
@@ -411,7 +420,40 @@ async function recover(project, failed) {
   await verifyApplied(retry, applied)
 }
 
+// 同一成员、不同工程内容和父会话。重启后只凭持久记录接收，不能依赖旧进程的内存句柄。
+async function parallelRestart() {
+  const a = await fixture('apply')
+  const b = await fixture('apply')
+  writeFileSync(b.source, '\n// 另一项目独有的画面说明\n', { flag: 'a' })
+  b.before = await b.state()
+  assert.notEqual(a.before.sourceHash, b.before.sourceHash)
+  assert.notEqual(a.sessionId, b.sessionId)
+  const [first, second] = await Promise.all([dispatch(a, null, 'a-'), dispatch(b, null, 'b-')])
+  assert.notEqual(first.taskId, second.taskId)
+  assert.notEqual(first.candidateHash, second.candidateHash)
+  await checkUnchanged(a)
+  await checkUnchanged(b)
+  await shutdown()
+  base = await ready()
+  for (const [project, own, foreign] of [[a, first, second], [b, second, first]]) {
+    assert.deepEqual(await tasks(project), [own])
+    const refused = await api(project.path + '/bot-tasks/' + foreign.taskId + '/apply', { sourceHash: foreign.sourceHash }, 404)
+    assert.equal(refused.error.code, 'task_not_found')
+    await checkUnchanged(project)
+    const applied = await api(project.path + '/bot-tasks/' + own.taskId + '/apply', { sourceHash: own.sourceHash })
+    assert.equal(applied.state, 'applied')
+    assert.equal(applied.afterHash, own.candidateHash)
+    assert.equal((await project.state()).sourceHash, own.candidateHash)
+    assert.equal(readFileSync(project.source, 'utf8').includes('另一项目独有的画面说明'), project === b)
+    if (project === a) await checkUnchanged(b)
+  }
+  assert.equal((await a.state()).sourceHash, first.candidateHash)
+  save('restart', { a: await tasks(a), b: await tasks(b) })
+  console.log('已核对双项目并发派遣、重启后恢复、互相拒绝采用和分项目写回', kind)
+}
+
 async function run(scenario) {
+  if (scenario === 'restart') return parallelRestart()
   const project = await fixture(scenario === 'recovery' ? 'failure' : scenario)
   let beforeFrame
   if (scenario === 'success') {
@@ -471,12 +513,6 @@ try {
   for (const scenario of flag === '--extended' ? cases.filter(c => c !== 'failure') : [selected || 'success']) await run(scenario)
   console.log(mode, kind, '工程验收已通过')
 } finally {
-  if (server.pid && server.exitCode === null && server.signalCode === null) {
-    const closed = once(server, 'close')
-    server.kill()
-    const timeout = setTimeout(() => server.kill('SIGKILL'), 20_000)
-    await closed
-    clearTimeout(timeout)
-  }
+  await shutdown()
   log.end()
 }

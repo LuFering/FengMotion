@@ -74,6 +74,8 @@ final class BotTurn implements CodexTurnTools {
         if (engineering != null) {
             var dispatch = (ObjectNode)tools.get(1);
             dispatch.put("description", "委托项目成员。按 list 的能力传入 botId、capability、key 和 input。仅字数核查改传 text 和 maxChars。");
+            ((ObjectNode)tools.get(2)).put("description", "等待一次任务进度。工程试渲可能持续数分钟，queued 或 running 时继续查询。");
+            ((ObjectNode)tools.get(3)).put("description", "取回已完成的检查报告或工程候选，未完成时继续查询进度。");
             var schema = (ObjectNode)dispatch.path("inputSchema");
             schema.putArray("required").add("key").add("botId").add("capability");
             var fields = ((ObjectNode)schema.path("properties")).putObject("input").put("type", "object").put("additionalProperties", false).putObject("properties");
@@ -99,10 +101,10 @@ final class BotTurn implements CodexTurnTools {
                 只查字数时不修改工程。用户明确拒绝委托时，不调用这些工具。""" + (engineering == null ? "" : """
 
                 ## 工程任务
-                调整已有字幕的断句或分行、找回或补齐缺图时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。用户拒绝委托时除外。
+                调整已有字幕的断句或分行、找回或补齐缺图、试渲检查或修复工程入口与合成时，必须先用 fm_bot_list 找到对应工程能力，再 fm_bot_dispatch 交由成员独立处理。用户拒绝委托时除外。
                 track、missing、replacement 必须按原文完整保留目录和扩展名。用户没指定的字段不要猜。没有指定原件指纹或替代图片时将 input 留空对象，交给成员查找并追问。
                 参数只传 key、botId、capability、input（未指定时传 {}）。仅提供用户明确提及的目标。不要自行改文件或运行渲染命令。
-                每次先用 fm_bot_status 查询，在 running/queued 时继续查询直到结束。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。
+                每次先用 fm_bot_status 查询。实际试渲可能需要几分钟，running/queued 时继续查到终态，不要提前结束回合（会停止执行）。用 fm_bot_result 取回。若 awaiting_info，向用户提出 question 并列出 choices。下一轮仍要先 list 再派遣，用 input.previousTaskId 加上用户选择接续。
                 delivered 代表候选已试渲。用户要求修改时请调用 fm_bot_apply 并确认 applied 才能说已用于工作稿，尚未出片。用户只检查或要求先看候选时不调用 apply。
                 failed、cancelled 或能力不可用时说明原因并停止，不擅自代做或重复委托。与以上能力无关的需求照常处理。""");
     }
@@ -187,9 +189,20 @@ final class BotTurn implements CodexTurnTools {
             if (result.hasNonNull("afterHash")) sourceHash = result.get("afterHash").asText();
             return result;
         }
-        if (name.equals("fm_bot_status") && work.worker.isAlive()) {
-            try { work.worker.join(java.time.Duration.ofSeconds(4)); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); return error("turn_closed"); }
+        if (name.equals("fm_bot_status") || name.equals("fm_bot_result")) {
+            // 试渲常跨多个查询。限时等待，期间不占用作用域锁，用户停止时及时退出。
+            try {
+                for (int i = 0; i < 60 && work.worker.isAlive(); i++) {
+                    if (closed || CreationCancellation.isCancelled()) {
+                        work.stop();
+                        return error("turn_closed");
+                    }
+                    work.worker.join(250);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return error("turn_closed");
+            }
         }
         synchronized (this) {
             if (closed) return error("turn_closed");

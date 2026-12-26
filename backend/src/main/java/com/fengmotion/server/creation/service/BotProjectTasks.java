@@ -46,6 +46,7 @@ public class BotProjectTasks {
     private final ProjectFilmRenderService films;
     private final ObjectMapper json;
     private final BotCaptionReflow captions;
+    private final BotRenderRepair renders;
     private final Map<String, Work> live = new ConcurrentHashMap<>();
     private final Semaphore capacity = new Semaphore(2, true);
 
@@ -54,7 +55,9 @@ public class BotProjectTasks {
             new Ability("subtitle", "小字", "subtitle.reflow.v1", "按语义调整字幕", "工程已有 staticFile 引用的句级 JSON 或 SRT 字幕。input 可指定 track 和每行 maxChars，默认 16 字。",
                     Set.of("track", "maxChars")),
             new Ability("visual", "小帧", "asset.repair.v1", "补回缺失图片", "核对 staticFile 图片引用。input 可传 missing（缺图）、replacement（用户指定的替代图片）及 expectedSha256（用户提供的原件指纹）。路径相对 public。无指定时传 {}，同名也要确认。",
-                    Set.of("missing", "replacement", "expectedSha256")));
+                    Set.of("missing", "replacement", "expectedSha256")),
+            new Ability("review", "白白", "render.repair.v1", "试渲并核对工程入口", "核对 film.config.json 与实际注册的入口和合成。input 默认为 {}，只有用户指定时才提供 entry 或 compositionId。多选需确认，试渲通过才能交付。",
+                    Set.of("entry", "compositionId")));
 
     static void listAbilities(ArrayNode list) {
         for (var a : ABILITIES) list.addObject().put("botId", a.bot).put("name", a.name).put("capability", a.id).put("description", a.description);
@@ -165,6 +168,14 @@ public class BotProjectTasks {
             } else if (!value.isTextual() || value.asText().isBlank()) throw invalid();
         }
         if (input.has("track")) input.put("track", BotCaptionReflow.explicitTrack(input.path("track").asText(), request.intent()));
+        // 未指定目标时交给检查器枚举实际引用和注册项。多选时必须追问，不能让模型替用户选。
+        for (String field : List.of("track", "entry", "compositionId")) {
+            if (!input.has(field)) continue;
+            String value = input.path(field).asText();
+            if (mentioned(request.intent(), value)) continue;
+            if (field.equals("track") && mentioned(request.intent(), "public/" + value)) input.put(field, "public/" + value);
+            else input.remove(field);
+        }
         if (ability.id.equals("asset.repair.v1")) BotAssetRepair.authorize(input, request.intent(), resources);
         var current = worktrees.read(projectId);
         if (!current.sourceHash().equals(sourceHash)) throw conflict("委托前工作稿已变化，请重新核对。");
@@ -270,6 +281,7 @@ public class BotProjectTasks {
                         case "subtitle.reflow.v1" -> captions.prepare(workspace, input,
                                 new NativeHarnesses.Selection(request.harness(), request.model(), request.reasoningEffort()), id);
                         case "asset.repair.v1" -> BotAssetRepair.prepare(workspace, input);
+                        case "render.repair.v1" -> renders.prepare(workspace, input);
                         default -> throw invalid();
                     };
                     CreationCancellation.requireRunning();
@@ -316,11 +328,14 @@ public class BotProjectTasks {
 
     private void probe(Path workspace, ObjectNode result) throws IOException {
         var measured = new java.util.ArrayList<FrameAudit.Frame>();
-        var check = RenderCheck.run(films::probeRenderable, workspace, dir -> measured.addAll(FrameAudit.measureAll(dir)));
+        var meta = films.readMeta(workspace);
+        var check = RenderCheck.run(dir -> films.probeRenderable(dir, meta, result.path("sampleMs").asLong(-1),
+                        result.path("sampleEndMs").asLong(-1)),
+                workspace, dir -> measured.addAll(FrameAudit.measureAll(dir)));
         if (!check.passed() || check.frames().isEmpty() || !FrameAudit.complete(measured, check.frames()))
             throw new IOException(check.skipped() ? "试渲环境不可用，未应用改动。" : "试渲未能完整出帧，请检查工程文件。");
         result.set("frames", json.valueToTree(check.frames()));
-        var dark = FrameAudit.longestBlack(measured, films.readMeta(workspace).fps());
+        var dark = FrameAudit.longestBlack(measured, meta.fps());
         if (dark != null) result.put("summary", result.path("summary").asText() + " " + dark.label() + " 抽样画面较暗或细节少，请复核。");
     }
 }

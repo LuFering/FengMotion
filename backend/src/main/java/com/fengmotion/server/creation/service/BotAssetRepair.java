@@ -125,7 +125,7 @@ final class BotAssetRepair extends SimpleFileVisitor<Path> {
         if (!format.equals(format(replacement))) throw new Problem("替代图片与缺件的格式不一致，请选择同格式图片");
         String digest = restore(missing, replacement, expected, format);
         ObjectNode result = JsonNodeFactory.instance.objectNode()
-                .put("summary", "已在候选副本中补回「" + missing + "」，原图片和源码引用均保留。")
+                .put("summary", "补回图片「" + missing + "」，原图片和源码引用均保留。")
                 .put("missing", missing).put("replacement", replacement).put("sha256", digest)
                 .put("match", expected.isEmpty() ? "replacement" : "expectedSha256")
                 .put("referencedBy", references.get(missing));

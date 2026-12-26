@@ -41,6 +41,16 @@ class RenderCheckTest {
     private final List<String> instructions = new ArrayList<>();
     private CreateRequest request;
 
+    @Test void probeIncludesAFrameInsideTheChangedCaptionWithoutDroppingRequiredSamples() {
+        var meta = new RequirementChecks.Meta(6000, 640, 360, 10);
+        var frames = ProjectFilmRenderService.probeFrames(meta, 1125, 1240);
+        assertTrue(frames.containsAll(List.of(0, 12, 3000, 5999)));
+        assertTrue(frames.size() <= FrameAudit.MAX_FRAMES);
+        assertEquals(FrameAudit.sample(6000, 10), ProjectFilmRenderService.probeFrames(meta, -1, -1));
+        assertThrows(ApiException.class, () -> ProjectFilmRenderService.probeFrames(meta, 1125, 1200));
+        assertThrows(ApiException.class, () -> ProjectFilmRenderService.probeFrames(meta, 600000, 600300));
+    }
+
     @BeforeEach void setup() throws Exception {
         Files.createDirectory(root.resolve("src"));
         Files.writeString(root.resolve("src/index.tsx"), "export const Main = () => <div>Original</div>");

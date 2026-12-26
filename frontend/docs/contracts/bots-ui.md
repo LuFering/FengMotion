@@ -132,12 +132,13 @@ node tests/bots-live.browser.mjs --live ../backend/target/fengmotion-server-*.ja
 
 | 成员与能力 | input | 交付与约束 |
 |---|---|---|
+| 白白 review / render.repair.v1 | entry、compositionId | 静态核对 registerRoot 与 Composition，只修正失效的 film.config.json 字段。多个目标需确认，动态注册无法判定时报错。交付入口、合成、帧号与变更文件。 |
 | 小帧 visual / asset.repair.v1 | missing、replacement、expectedSha256 | public 下的 PNG、JPEG、GIF 图片。缺件、替代图与原件指纹由当前请求确认。可用本轮明确指定的画面附件。无唯一原件时返回问题和最多 12 个路径。交付 missing、replacement、match、sha256、referencedBy 和变更文件。 |
 | 小字 subtitle / subtitle.reflow.v1 | track、maxChars（整数 2–80，默认 16） | staticFile 引用的 captions/ 句级 JSON 或 SRT。只允许变更换行，写入两种副本并替换引用。多轨或两行放不下时追问。 |
 
 - `GET /api/projects/{projectId}/bot-tasks` 按更新时间倒序返回最近 100 项 `{items}`。包含 taskId、projectId、sessionId、requestId、botId、capability、baseVersion、sourceHash、state、summary、updatedAt。按阶段附加 question、field、choices、previousTaskId、error、changedFiles、frames、candidateHash、afterHash 或 checkpointId。隐藏输入和快照路径。工具轨迹只保留标识、能力、状态和错误码。
 - 状态从 queued 到 running。awaiting_info 只返回问题，下一轮 input.previousTaskId 需匹配项目、会话、能力、原指纹和版本，并带用户确认的答案。失败 failed，停止 cancelling → cancelled，重启后未完成任务 interrupted。无变化 unchanged。通过试渲的改动为 delivered，写回后为 applied。未改稿时父作业可为 awaiting_info，子任务状态单独读取。
-- 本轮先 `fm_bot_result` 取回，明确授权后 `fm_bot_apply({taskId})` 才能写入。缺取回或确认返回 result_required、confirmation_required。只检查或要求先看候选不自动应用。已应用代表工作稿发生变更，出片另走 render-jobs。
+- 工程查询和取回单次最多等待约 15 秒。未完成时继续查询，结束父回合会停止未完成的任务。本轮先 `fm_bot_result` 取回，明确授权后 `fm_bot_apply({taskId})` 才能写入。缺取回或确认返回 result_required、confirmation_required。只检查或要求先看候选不自动应用。已应用代表工作稿发生变更，出片另走 render-jobs。
 - `POST /api/projects/{projectId}/bot-tasks/{id}/cancel` 停止排队或执行中的任务。已结束任务返回原状态。`POST …/{id}/apply` 接收 `{sourceHash}`，取项目写权，核对版本、原稿和候选后建立检查点。两者均返回本项目单项视图，重复采用不重放。异项目任务 404 task_not_found，忙碌 409 project_busy，输入过期或未交付 409 source_changed，候选损坏 422 snapshot_corrupt。不会按新稿静默重算。
 
 ## 7. 后续规划

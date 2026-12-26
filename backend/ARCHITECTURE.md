@@ -80,7 +80,7 @@ backend/
 
 - `BotAssetRepair` 只扫描副本里的工程脚本与 public 图片，按本轮画面附件、用户指定路径或原件指纹核对输入。校验解码、大小与指纹后补回缺失位置。
 
-- 工程委托由 `BotTurn` 绑定已校验的工作台会话和基线，`BotProjectTasks` 管理候选、持久状态与试渲。小字由 `BotCaptionReflow` 校验字幕与断点。`BotTaskController` 只提供项目范围内的读取、停止与手动采用。自动应用共享父回合检查点，手动应用单独建立检查点。
+- 工程委托由 `BotTurn` 绑定已校验的工作台会话和基线，`BotProjectTasks` 管理候选、持久状态与试渲。小字由 `BotCaptionReflow` 校验字幕与断点。小帧由 `BotAssetRepair` 核对素材授权与原图。白白经 `BotRenderRepair` 调用 `remotion/inspect-bot-compositions.mjs` 静态分析注册入口和合成，试渲使用既有工程渲染器。`BotTaskController` 只提供项目范围内的读取、停止与手动采用。自动应用共享父回合检查点，手动应用单独建立检查点。
 
 - 工作台派遣的入口在 `creation.service.SourceDraftService`。每个允许派遣的父作业拥有一个 `BotTurn`，负责能力发现、任务键、状态和结果。内置 `SubtitleLineReport` 在独立虚拟线程执行字数核查。报告写在项目 `.fengmotion/bot-reports/`，与工作稿和渲染产物隔离。
 - `harness.client.CodexTurnTools` 隔离原生工具协议。`NativeHarnesses` 只在本轮持有回调时处理调用，按线程和回合校验并沿用父作业的取消与活动流。热进程不保存任务权限。
