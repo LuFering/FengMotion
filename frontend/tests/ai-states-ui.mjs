@@ -33,12 +33,13 @@ const job = {
   }] },
 }
 
-async function fixture({ view = 'home', width = 1360, height = 830, theme = 'light', override, script, savedText } = {}) {
+async function fixture({ view = 'home', width = 1360, height = 830, theme = 'light', override, script, savedText, harness } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce', serviceWorkers: 'block' })
   page.setDefaultTimeout(8000)
   const posts = []
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(t => localStorage.setItem('fengmotion:settings', JSON.stringify({ theme: t, reduceMotion: true })), theme)
+  if (harness) await page.addInitScript(id => localStorage.setItem('fengmotion:engine-selection', JSON.stringify({ harness: id })), harness)
   if (savedText) await page.addInitScript(({ key, value }) => {
     localStorage.setItem(key, JSON.stringify({ text: value, attachments: [], updatedAt: Date.now() }))
   }, { key: 'fengmotion:session-draft:v1:' + project.id + ':' + session.id, value: savedText })
@@ -412,6 +413,103 @@ async function contextMenu(size) {
   await page.close()
 }
 
+async function compactContext(size) {
+  const gate = Promise.withResolvers()
+  let attempts = 0
+  let tokens = 39762
+  const { page, posts } = await workspace({ ...size, harness: 'codex', savedText: text }, async ({ path, req, reply }) => {
+    if (path === '/harnesses') await reply({ items: [{ id: 'codex', name: 'Codex', status: 'available', kind: 'native' }] })
+    else if (path.endsWith('/context-usage')) {
+      await reply({ hasSession: true, harness: 'codex', promptTokens: tokens, contextWindow: 128000, cacheReadTokens: 5100 })
+    } else if (path.endsWith('/compact')) {
+      assert.equal(req.postDataJSON().harness, 'codex')
+      attempts++
+      if (attempts === 1) {
+        await gate.promise
+        await reply({ compacted: false, harness: 'codex', message: '本次未能生成摘要。' })
+      } else {
+        tokens = 12600
+        await reply({ compacted: true, harness: 'codex', promptTokens: tokens, contextWindow: 128000 })
+      }
+    } else return
+    return true
+  })
+  const panel = page.getByRole('dialog', { name: '上下文组成' })
+  const ring = page.getByRole('button', { name: '上下文占用 31%' })
+  await ring.hover()
+  await panel.waitFor()
+  await ring.click()
+  await page.mouse.move(5, 5)
+  await page.clock.fastForward(500)
+  assert.ok(await panel.isVisible())
+  await panel.locator('.ctx-title').click()
+  assert.ok(await panel.isVisible())
+  await page.keyboard.press('Escape')
+  await page.locator('.lbx-addbtn').click()
+  await page.getByRole('menuitem', { name: /压缩上下文/ }).click()
+  await panel.waitFor()
+  assert.equal(attempts, 0)
+  await capture(page, 'compact-ready-' + size.theme)
+  await page.keyboard.press('Tab')
+  const action = panel.getByRole('button', { name: '压缩上下文' })
+  assert.ok(await action.evaluate(node => document.activeElement === node))
+  await action.press('Enter')
+  const pending = panel.getByRole('button', { name: '正在压缩…' })
+  await pending.waitFor()
+  assert.ok(await pending.isDisabled())
+  await pending.press('Enter')
+  assert.equal(await panel.evaluate(node => getComputedStyle(node.closest('.lbx-host')).opacity), '1')
+  await page.clock.fastForward(3500)
+  await page.waitForFunction(() => {
+    const [minutes, seconds] = (document.querySelector('.ctx-elapsed')?.textContent || '').split(':').map(Number)
+    return minutes * 60 + seconds >= 3
+  })
+  assert.equal(await page.locator('.fm-tooltip:visible').count(), 0)
+  await capture(page, 'compact-busy-' + size.theme)
+  await panel.getByRole('button', { name: '收起用量面板' }).click()
+  await panel.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '正在压缩上下文' }).click()
+  await pending.waitFor()
+  gate.resolve()
+  const retry = panel.getByRole('button', { name: '重试压缩' })
+  await retry.waitFor()
+  assert.equal(attempts, 1)
+  assert.match(await panel.innerText(), /本次未能生成摘要/)
+  await capture(page, 'compact-failed-' + size.theme)
+  await retry.click()
+  await panel.getByText(/释放 27,162/).waitFor()
+  await page.getByRole('button', { name: '上下文占用 10%' }).waitFor()
+  await panel.getByRole('button', { name: '再次压缩' }).waitFor()
+  assert.equal(await page.locator('textarea.composer-textarea').inputValue(), text)
+  assert.equal(posts.filter(path => path.endsWith('/narration/compact')).length, 2)
+  await layout(page, '.lbx-ctxpop, .ctx-action, .ctx-detail')
+  await capture(page, 'compact-done-' + size.theme)
+  await page.close()
+}
+
+async function compactWithoutUsage() {
+  let loaded = false
+  const { page, posts } = await workspace({ ...narrow, harness: 'claude' }, async ({ path, route, reply }) => {
+    if (path === '/harnesses') await reply({ items: [{ id: 'claude', name: 'Claude', status: 'available', kind: 'native' }] })
+    else if (path.endsWith('/context-usage')) {
+      if (!loaded) await emptyFailure(route)
+      else await reply({ hasSession: true, harness: 'claude' })
+    } else return
+    return true
+  })
+  await page.locator('.lbx-ctxring').click()
+  const panel = page.getByRole('dialog', { name: '上下文组成' })
+  await panel.getByRole('button', { name: '重新加载' }).waitFor()
+  loaded = true
+  await panel.getByRole('button', { name: '重新加载' }).click()
+  await panel.getByText(/保留聊天记录/).waitFor()
+  assert.ok(await panel.getByRole('button', { name: '压缩上下文' }).isEnabled())
+  assert.equal(await panel.locator('.ctx-bar, .ctx-percent').count(), 0)
+  assert.ok(!posts.some(path => path.endsWith('/compact')))
+  await capture(page, 'compact-empty')
+  await page.close()
+}
+
 async function agentTimeout() {
   const { page } = await workspace(desktop, async ({ path, reply }) => {
     if (path.endsWith('/messages')) await reply({ items: messages.slice(0, 1) })
@@ -427,12 +525,12 @@ async function agentTimeout() {
 
 try {
   for (const size of [desktop, narrow, tactile]) {
-    for (const check of [homeStates, speech, modelCheck, harnessSelection, queueCancel, contextMenu]) {
+    for (const check of [homeStates, speech, modelCheck, harnessSelection, queueCancel, contextMenu, compactContext]) {
       console.log(check.name, size.theme)
       await check(size)
     }
   }
-  for (const check of [cancelBeforeSend, waitTimeout, demoOnly, agentTimeout]) {
+  for (const check of [cancelBeforeSend, waitTimeout, demoOnly, agentTimeout, compactWithoutUsage]) {
     console.log(check.name)
     await check()
   }

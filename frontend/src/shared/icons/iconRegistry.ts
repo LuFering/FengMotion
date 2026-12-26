@@ -140,6 +140,7 @@ import {
 import {
   FmAiSparkIcon,
   FmCompareSplitIcon,
+  FmCompactContextIcon,
   FmFrameRefIcon,
   FmFxIcon,
   FmPauseSolidIcon,
@@ -281,6 +282,7 @@ export const SemIcons = {
   scissors: Scissor01Icon,
   maximize: Maximize01Icon,
   minimize: Minimize01Icon,
+  compactContext: FmCompactContextIcon,
   scan: ScanIcon,
   target: Target02Icon,
   shield: Shield01Icon,
@@ -457,6 +459,7 @@ export function resolveSpriteIcon(name: string): { icon: IconSource; filled: boo
 export {
   FmAiSparkIcon,
   FmCompareSplitIcon,
+  FmCompactContextIcon,
   FmCreationsIcon,
   FmFrameRefIcon,
   FmFxIcon,

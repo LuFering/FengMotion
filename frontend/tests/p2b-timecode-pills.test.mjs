@@ -210,7 +210,7 @@ test('splitTimecodeSegments：混合文本拼接后严格还原原文', () => {
   ])
 })
 
-test('Batch 2B-3 源码契约：Markdown 胶囊上下文、无读数隐藏上下文圆环与可点击引用筹码', () => {
+test('Batch 2B-3 源码契约：Markdown 胶囊上下文、用量卡与上下文圆环同步与可点击引用筹码', () => {
   const md = src('features/chat/components/MarkdownText.tsx')
   assert.match(md, /MarkdownTimecodeContext/)
   assert.match(md, /className="md-timecode num"/)
@@ -218,7 +218,8 @@ test('Batch 2B-3 源码契约：Markdown 胶囊上下文、无读数隐藏上下
   assert.match(md, /const SETTLED_COMPONENTS = markdownComponents\(false\)/)
 
   const rp = src('features/workbench/components/RightPanel.tsx')
-  assert.match(rp, /showContextRing=\{Boolean\(wbContextUsage \|\| \(typeof wbPromptTokens === 'number' && wbPromptTokens > 0\)\)\}/)
+  assert.match(rp, /showContextRing=\{Boolean\(wbMeterPanel\)\}/)
+  assert.match(rp, /const panel = hasRealTokens \|\| \(projectId && currentSession\?\.id && supportsCompact\)/)
 
   const thread = src('features/workbench/components/rightpanel/RightPanelThread.tsx')
   assert.match(thread, /className="wb-ref-chip is-seekable"/)

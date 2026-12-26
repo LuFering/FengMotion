@@ -42,6 +42,13 @@
 | GET | `/chat-sessions/{sessionId}/messages?cursor=&limit=` | 历史消息（时间正序返回） |
 | POST | `/chat-sessions/{sessionId}/messages` | 发送消息 |
 | GET | `/chat-sessions/{sessionId}/stream` | SSE 回复流 |
+| GET | `/projects/{projectId}/chat-sessions/{sessionId}/context-usage?harness=…` | 返回 `hasSession` 和可空的 `harness`、`promptTokens`、`cacheReadTokens`、`contextWindow`。 |
+| POST | `/projects/{projectId}/chat-sessions/{sessionId}/compact` | 请求沿用当前选择的 `harness`、`model`、`reasoningEffort`。返回 `compacted`、`harness`、`message` 与可空的 `promptTokens`、`contextWindow`。 |
+
+### 工作台手动压缩（2026-12-26）
+
+- 现有接口不变。Codex 和 Claude 共用用量卡。菜单只打开卡片，用户点击卡内压缩操作才发起请求。要有匹配的原生会话，项目空闲时才可压缩。缺少 token 读数不等于没有会话。用量读取失败可以单独重试读取。
+- 压缩期间后端持有项目操作锁，前端阻止重复提交。只接受同一项目、会话、引擎和消息数的结果。仅匹配引擎且 `compacted=true` 才显示成功，前后实测值均为正且有减少时显示差额。失败保留草稿，可手动重试。容量未知时不画百分比与容量条。
 
 ## 3. 消息
 

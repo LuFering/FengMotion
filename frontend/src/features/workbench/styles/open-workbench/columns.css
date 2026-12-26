@@ -224,7 +224,7 @@ body.wb-fullscreen-active .fw-panel-reopen-float {
 #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-label,
 #pane-flow .wb-a2.wb-studio .wb-compose-tools .fm-menubtn-chev { flex: none; }
 #pane-flow .wb-a2.wb-studio .wb-compose-tools button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-#pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .lbx-host { opacity: .65; }
+#pane-flow .wb-a2.wb-studio .fw-compose[data-locked] .lbx-host [data-motion-surface] { opacity: .65; }
 #pane-flow .wb-a2.wb-studio .fw-compose-note { line-height: 18px; }
 
 /* 引用弹层经共享 Popover portal 挂到 body，不依赖工作台祖先的主题变量。 */

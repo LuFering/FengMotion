@@ -329,12 +329,12 @@
 }
 
 /* 工程任务进行中输入框被锁（LeiBoxComposer 给宿主加 data-locked-by-task，官方组件转成 inert）。
-   发送键在 shadow DOM 里改不到，整体降一档对比 + 禁用光标，让「现在点不了」一眼可见；
+   发送键在 shadow DOM 里改不到，只降低输入框对比，保留用量浮窗的清晰度，让「现在点不了」一眼可见；
    悬停仍有宿主 title「工程任务进行中，完成后可以继续输入」。对话页与工作台右栏共用。 */
-.lbx-host[data-locked-by-task] {
+.lbx-host[data-locked-by-task] [data-motion-surface] {
   opacity: .55;
   cursor: not-allowed;
   filter: saturate(.6);
   transition: opacity .16s ease, filter .16s ease;
 }
-html[data-motion="reduce"] .lbx-host[data-locked-by-task] { transition: none; }
+html[data-motion="reduce"] .lbx-host[data-locked-by-task] [data-motion-surface] { transition: none; }

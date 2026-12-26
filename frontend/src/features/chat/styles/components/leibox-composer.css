@@ -60,10 +60,10 @@
   transition: background-color var(--fm-dur-micro) var(--fm-ease);
 }
 .lbx-ctxring:hover, .lbx-ctxring[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 7%, transparent); }
-.lbx-ctxring > svg { width: 26px; height: 26px; transition: scale var(--fm-dur-micro) var(--fm-ease); }
+.lbx-ctxring > svg { width: 29px; height: 29px; transition: scale var(--fm-dur-micro) var(--fm-ease); }
 .lbx-ctxring:active > svg { scale: .95; }
 .lbx-ctxring-trail { stroke: color-mix(in srgb, var(--fg) 25%, transparent); }
-.lbx-ctxring-path { stroke: var(--fg); transition: stroke-dashoffset var(--fm-dur-panel) var(--fm-ease); }
+.lbx-ctxring-path { stroke: var(--brand-blue); transition: stroke-dashoffset var(--fm-dur-panel) var(--fm-ease); }
 .lbx-ctxpop {
   position: absolute;
   right: 0;
@@ -75,17 +75,32 @@
   pointer-events: auto;
   border-radius: 14px;
   outline: 1px solid var(--line);
-  box-shadow: 0 8px 30px rgb(0 0 0 / 14%);
+  box-shadow: var(--fm-shadow-float);
   background: var(--surf);
-  transform-origin: 22% bottom;
+  transform-origin: 78% bottom;
   animation: lbx-open var(--fm-dur-panel) var(--fm-ease);
 }
-.lbx-ctxpop > .ctx { width: 100%; padding: 12px; }
-.lbx-ctxpop .ctx-chips { gap: 4px; margin-top: 10px; }
-.lbx-ctxpop .ctx-chip { padding-inline: 8px; font-size: 12px; }
-.lbx-ctxpop .ctx-bar { height: 22px; }
+.lbx-ctxpop > .ctx {
+  width: 100%;
+  padding: 15px;
+  --k-chat: var(--brand-blue);
+  --k-files: color-mix(in srgb, var(--brand-blue) 46%, var(--surf));
+}
+.lbx-ctxpop .ctx-title { font-size: 13px; font-weight: 600; }
+.lbx-ctxpop .ctx-figure { margin: 8px 0 10px; flex-wrap: wrap; }
+.lbx-ctxpop .ctx-of { font-size: 12px; color: var(--dim); }
+.lbx-ctxpop .lbx-ctx-close {
+  position: absolute; top: 10px; right: 10px;
+  width: 28px; height: 28px; color: var(--dim);
+}
+.lbx-ctxpop .lbx-ctx-close:hover { color: var(--fg); background: var(--hole); }
+.lbx-ctxpop .ctx-bar { height: 8px; gap: 2px; }
 .lbx-ctxpop .ctx-num { font-size: 23px; }
-.lbx-ctxpop .ctx-act { min-height: 30px; }
+.lbx-ctxring[aria-busy="true"] .lbx-ctxring-path { stroke: var(--acc-fg, var(--acc)); }
+@media (prefers-reduced-motion: no-preference) {
+  .lbx-ctxring[aria-busy="true"] > svg, .ctx-act[aria-busy="true"] svg { animation: lbx-rotate 1s linear infinite; }
+}
+@keyframes lbx-rotate { to { transform: rotate(360deg); } }
 @keyframes lbx-open {
   from { opacity: 0; transform: translateY(4px) scale(.985); }
   to { opacity: 1; transform: none; }
@@ -226,7 +241,17 @@ html[data-theme="tactile"] .lbx-addmenu[data-slot="dropdown-menu-content"] {
 
 /* 占用环明确为容量数值，避免静止圆环被理解为一直在加载。 */
 .lbx-ctx-value { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; line-height: 1; }
-.lbx-ctx-value[data-compact] { font-size: 8px; letter-spacing: -0.05em; }
+/* 用量数字仅在可读时入环，悬停或打开面板时切换为压缩图标。 */
+.lbx-ctx-value > * { grid-area: 1 / 1; }
+.lbx-ctx-value > svg { color: var(--acc-fg, var(--acc)); }
+.lbx-ctx-value > svg:has(+ span) { opacity: 0; }
+.lbx-ctxring:is(:hover, :focus-visible, [aria-expanded="true"]) .lbx-ctx-value > svg { opacity: 1; }
+.lbx-ctxring:is(:hover, :focus-visible, [aria-expanded="true"]) .lbx-ctx-value > svg + span { opacity: 0; }
+.lbx-ctxring:focus-visible { outline: 2px solid var(--acc-fg, var(--acc)); outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .lbx-ctx-value > * { transition: opacity var(--fm-dur-micro) var(--fm-ease); }
+}
+html[data-motion="reduce"] :is(.lbx-ctxring, .ctx-act)[aria-busy="true"] > svg { animation: none; }
 
 /* 脚本加载失败时仍占用输入框原有高度，重试时也不移动对话内容。 */
 .lbx-load-error {
