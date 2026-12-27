@@ -9,7 +9,7 @@ import { CATEGORY_ICON, clipLabel, clipTime, displayClip, textWidth } from '@/fe
 import { useFilmstripFrames } from '../../hooks/useFilmstripFrames'
 import { AudioWaveform } from './AudioWaveform'
 import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack, type TrackCategory } from '@/features/workbench/model/sequenceManifest'
-import type { TrackGroup } from '@/features/workbench/model/timelineGroups'
+import { defaultCollapsed, densityBins, type TrackGroup } from '@/features/workbench/model/timelineGroups'
 import { shortSrc } from '@/features/workbench/model/liveEdit'
 import { UiIcon, SemIcons } from '@/shared/icons/UiIcon'
 import { bindTimelineProgress } from './timelineProgress'
@@ -72,8 +72,8 @@ function cleanTrackName(name: string, groupLabel: string): string {
   return stripped || name.trim()
 }
 /** 仅在多片段轨或折叠组补充数量 */
-function CountBadge({ count, title }: { count: number; title: string }) {
-  if (count === 1) return null
+function CountBadge({ count, title, folded }: { count: number; title: string; folded?: boolean }) {
+  if (!folded && count === 1) return null
   return <span className="wb-tl-head-count" title={title} aria-label={title}>{count}</span>
 }
 /** 缝隙只占右侧，片段起点始终与标尺对齐。 */
@@ -112,7 +112,7 @@ function ShapeMark() {
 type Tip = { clip: SequenceEntry; track: SequenceTrack; rect: DOMRect }
 
 /**
- * 时间线的轨道列表：按类别（场景 / 文字 / 图形 / 背景 / 图片与视频 / 音频）收成抽屉。
+ * 时间线的轨道列表：按类别（场景 / 文字 / 图片与视频 / 图形 / 背景 / 音频）收成抽屉。
  * 抽屉收起时只留一组按真实起止画出的基线，看得出这一类东西在哪些时间出现，点一下就跳过去选中那一刻最显眼的一个；
  * 展开后每条轨一行，同时出现的元素分在不同的轨上。只有一条轨的类别直接摊开，不多占一行。
  */
@@ -145,7 +145,7 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
     observer.observe(host)
     return () => observer.disconnect()
   }, [pickedId, rowCount])
-  const countOf = (group: TrackGroup) => group.tracks.length === 1 ? 1
+  const countOf = (group: TrackGroup) => !defaultCollapsed(group) ? group.tracks.length
     : isCollapsed(group) ? 0 : visibleCount?.(group) ?? group.tracks.length
   const folded = groups.map(countOf).join(',')
   useLayoutEffect(() => {
@@ -378,9 +378,9 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
                   <span className="wb-tl-head-text">
                     <span className="wb-tl-group-name">{firstTitle}</span>
                     {!single && collapsed
-                      ? <CountBadge count={group.count} title={`${group.tracks.length} 轨 · ${group.count} 段`} />
+                      ? <CountBadge count={group.count} title={countText} folded />
                       : <CountBadge count={firstTrack.clips.length} title={`${firstTrack.clips.length} 段`} />}
-                    {!single && (
+                    {defaultCollapsed(group) && (
                       <button
                         type="button"
                         className="wb-tl-track-fold"
@@ -400,10 +400,10 @@ export const TimelineRows = memo(function TimelineRows(props: TimelineRowsProps)
                       {changedSrcs.size}
                     </button>
                   )}
-                  {(!collapsed || single)
-                    ? <TrackControls track={firstTrack} title={firstTitle} audio={group.category === 'audio'}
-                        disabled={unavailable} blockedReason={trackActionBlockedReason} onTrackAction={onTrackAction} />
-                    : <span className="wb-tl-track-ctls" data-placeholder aria-hidden="true" />}
+                  {(!collapsed || single) && (
+                    <TrackControls track={firstTrack} title={firstTitle} audio={group.category === 'audio'}
+                      disabled={unavailable} blockedReason={trackActionBlockedReason} onTrackAction={onTrackAction} />
+                  )}
                 </div>
                 <div className="wb-tl-lane wb-tl-group-lane">
                   {collapsed && !single
@@ -493,14 +493,14 @@ export function TrackControls({ track, title, audio, disabled, blockedReason, on
   )
 }
 
-/** 收起的抽屉：按每条轨真实起止画出的分层细条，一眼看出多轨节奏与分布 */
+/** 折叠时按当前可见时间范围显示语义元素密度，点选仍使用原始时间。 */
 function Density({ group, viewStart, viewEnd, disabled, onPick }: { group: TrackGroup; viewStart: number; viewEnd: number; disabled: boolean; onPick: (seconds: number) => void }) {
   const range = viewEnd - viewStart
-  const lanes = Math.min(group.tracks.length, 4)
+  // 每格只统计不同的可见元素，不把重复的帧段叠加成噪点。
+  const bins = useMemo(() => densityBins(group, viewStart, viewEnd, 96), [group, viewStart, viewEnd])
   return (
     <div
       className="wb-tl-density"
-      style={{ '--density-lanes': lanes } as React.CSSProperties}
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-label={`${group.label}的分布，点一下跳到那里并选中`}
@@ -508,7 +508,7 @@ function Density({ group, viewStart, viewEnd, disabled, onPick }: { group: Track
       onKeyDown={(event) => {
         if (disabled || (event.key !== 'Enter' && event.key !== ' ')) return
         event.preventDefault()
-        const first = group.tracks.flatMap((track) => track.clips).filter((clip) => clip.start < viewEnd && clip.start + clip.duration > viewStart)
+        const first = group.tracks.flatMap((track) => track.hidden ? [] : track.clips).filter((clip) => !clip.hidden && clip.start < viewEnd && clip.start + clip.duration > viewStart)
           .reduce((earliest, clip) => Math.min(earliest, Math.max(clip.start, viewStart)), viewEnd)
         if (first < viewEnd) onPick(first)
       }}
@@ -519,27 +519,12 @@ function Density({ group, viewStart, viewEnd, disabled, onPick }: { group: Track
         onPick(viewStart + ((e.clientX - rect.left) / rect.width) * range)
       }}
     >
-      {range > 0 && group.tracks.flatMap((track, trackIdx) => {
-        const laneIndex = trackIdx % lanes
-        const topPct = lanes <= 1 ? 50 : 20 + (laneIndex / (lanes - 1)) * 60
-        return track.clips.map((clip) => {
-          const left = Math.max(clip.start, viewStart)
-          const right = Math.min(clip.start + clip.duration, viewEnd)
-          if (right <= left) return null
-          return (
-            <span
-              key={clipKey(track.id, clip.id)}
-              data-muted={track.muted || undefined}
-              data-hidden={track.hidden || clip.hidden || undefined}
-              style={{
-                left: `${((left - viewStart) / range) * 100}%`,
-                width: `max(3px, calc(${((right - left) / range) * 100}% - ${CLIP_GAP}px))`,
-                top: `${topPct}%`,
-              }}
-            />
-          )
-        })
-      })}
+      {range > 0 && bins.map((count, i) => count > 0 && (
+        <span key={i} data-count={count} style={{
+          left: `${i * 100 / bins.length}%`, width: `${100 / bins.length}%`,
+          top: '50%', height: `${Math.min(4, count) * 4}px`,
+        }} />
+      ))}
     </div>
   )
 }

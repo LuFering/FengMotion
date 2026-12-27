@@ -788,6 +788,7 @@ export const WorkbenchMonitor = memo(function WorkbenchMonitor({ currentSessionI
         fps={tl?.meta ? tl.fps : timelineFps}
         /* 实时模式的轨道来自运行中的片段登记（和出片时采集的是同一套），一定属于当前源码 */
         tracks={monitorTracks}
+        inspectFrame={tl?.meta && !tl.playing && !tl.reloading && !tl.buildError && !tl.runtimeError ? tl.inspectFrame : undefined}
         versionLabel={tl?.meta ? '实时' : previewRenderActive ? '预渲染' : viewedPreview?.origin === 'scene' ? `成片 ${versionBadgeLabel(viewedPreview)}` : versionBadgeLabel(viewedPreview)}
         tracksVerified={verified}
         multitrackSplit={multitrackSplitState.visible && draftComposeState

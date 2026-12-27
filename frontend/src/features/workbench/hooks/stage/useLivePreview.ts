@@ -368,7 +368,7 @@ export function mergeMediaWrappers(sequences: LiveSequence[]) {
 /**
  * 实时数据 → 时间线轨道，规则与出片时的轨道采集一致（backend/remotion/timeline.mjs）：
  * - 片段（Sequence）按嵌套深度分「场景层 1 / 场景层 2 …」，媒体按类型分「视频 / 图片 / 音频」；
- * - 画面元素按真正出现的帧段、按类别（文字 / 图形 / 背景 / 图片与视频）排轨，同时出现的分到同类的不同轨；
+ * - 画面元素按真正出现的帧段、按类别（文字 / 图片与视频 / 图形 / 背景）排轨，同时出现的分到同类的不同轨；
  * - 片段引用身份沿可见祖先链分层生成，父子同名、不同父级下同名或挂载顺序变化均保持稳定且不冲突；
  * - 同组同名重叠场景子片段按最短足以区分所有重叠兄弟的可见祖先路径命名（如「父名 · 片段名」或「左区 · 卡片 · 标签」），保留原始 ID。
  * 同一组内按起点排，放进第一条放得下的轨（同一轨内不重叠）。
@@ -411,7 +411,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
     clip: SequenceEntry
   }
   const pending: Pending[] = []
-  const MEDIA = { video: ['视频', 'media', 900], image: ['图片', 'media', 901], audio: ['音频', 'audio', 950] } as const
+  const MEDIA = { video: ['视频', 'media', 550], image: ['图片', 'media', 551], audio: ['音频', 'audio', 950] } as const
 
   // 先整理有效序列，按嵌套深度从浅到深分配祖先链身份，避免子级先挂载时扰乱父级同名序号。
   const prepared = sequences.flatMap((seq, index) => {
@@ -480,7 +480,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
   paths.forEach((path, i) => { pending[i].clip.name = qualifiedName(path, paths) })
   for (const item of layers) {
     const [label, category, order]: [string, TrackCategory, number] = item.kind === 'text' ? ['文字', 'text', 500]
-      : item.kind === 'image' || item.kind === 'video' ? ['画面素材', 'media', 800]
+      : item.kind === 'image' || item.kind === 'video' ? ['画面素材', 'media', 552]
       : item.full ? ['背景', 'background', 700] : ['图形', 'shape', 600]
     for (const [from, to] of item.ranges) {
       if (to <= from) continue
@@ -489,7 +489,7 @@ export function liveTracks(sequences: LiveSequence[], fps: number, layers: LiveL
         group: label, label, category, order, sortKey: clipId, ancestorNames: [],
         clip: {
           id: clipId, name: item.name, kind: item.kind, start: from / fps, duration: (to - from) / fps,
-          src: item.src, ...(item.text ? { text: item.text } : {}),
+          src: item.src, prominence: item.prominence, ...(item.text ? { text: item.text } : {}),
         },
       })
     }
@@ -861,6 +861,21 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
   }, [])
 
   const fps = meta?.fps ?? 30
+  const depthSeq = useRef(0)
+  const inspectFrame = useCallback((sources: string[], receive: (depths: Record<string, number>) => void) => {
+    if (!origin || playing || !sources.length) return
+    const requestId = ++depthSeq.current
+    const listener = (e: MessageEvent) => {
+      const ev = e.data
+      if (e.source !== iframeRef.current?.contentWindow || e.origin !== origin || !isLiveEvent(ev) ||
+          ev.type !== 'frame-depth' || ev.requestId !== requestId || ev.frame !== frame) return
+      window.removeEventListener('message', listener)
+      receive(ev.depths)
+    }
+    window.addEventListener('message', listener)
+    send({ type: 'frame-depth', frame, requestId, sources })
+    return () => window.removeEventListener('message', listener)
+  }, [frame, origin, playing, send])
   const setLoop = useCallback((span: { start: number; end: number } | null) => send({ type: 'loop', span }), [send])
   const tracks = useMemo(() => liveTracks(sequences.map(s => s.sampleKey && samples[s.sampleKey]
     ? { ...s, sample: samples[s.sampleKey] } : s), fps, layers, meta?.durationInFrames),
@@ -885,6 +900,8 @@ export function useLivePreview({ projectId, enabled, trackWorktree = enabled }: 
     toggle: () => send({ type: 'toggle' }),
     seekFrame: (f: number) => send({ type: 'seek', frame: f }),
     seekSeconds: (s: number) => send({ type: 'seek', frame: Math.round(s * fps) }),
+    inspectFrame,
+    selectOverlap: (token: number, index: number) => send({ type: 'select-overlap', token, index }),
     selectLevel: (level: number) => send({ type: 'select-level', level }),
     /** 从元素轨选元素：跳到这一帧并在画面里选中它 */
     selectSource: (src: string, atFrame: number) => send({ type: 'select-src', src, frame: atFrame }),

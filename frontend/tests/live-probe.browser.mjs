@@ -181,7 +181,7 @@ test('同级音频、透明全屏 Sequence 下点选和拖选一致，播放优�
   await wait('track-samples')
   const layers = await latest('layers')
   assert.equal(layers.partial, false)
-  assert.ok(layers.items.some(item => item.kind === 'shape' && item.ranges.some(([from]) => from === 300)))
+  assert.ok(layers.items.some(item => item.kind === 'image' && item.name === '画布' && item.ranges.some(([from]) => from === 300)))
   assert.ok(await previewFrame.evaluate(() => !!sessionStorage.getItem('fm-peaks-v1:/public/tone.wav')))
   // 刷新后必须校验同名音频，未变化时只读 HEAD 并复用峰值。
   const fetches = []

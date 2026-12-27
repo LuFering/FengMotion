@@ -1,6 +1,5 @@
 /**
- * 元素轨采集：在离屏缩略画面里分两轮采样，记录每个可见元素的近似帧段，
- * 报给工作台排成元素轨（同时出现的元素分到不同的轨上 —— PRODUCT.md：同时出现的内容需要分轨）。
+ * 离屏缩略画面分两轮采样，按创作对象记录可见帧段。命中与源码选择仍使用原始组件链。
  *
  * 为什么不用 <Sequence> 登记：coffee 这类工程里的标题、标签、图表是靠帧数算透明度和位移做动画的，
  * 根本没有 Sequence，只看登记的话轨道上只剩几个场景。这里看的是渲染出来的真实页面。
@@ -13,7 +12,8 @@ import { createTrackSampler } from './trackSamples'
 import { useEffect, useRef, useState, type ComponentType, type RefObject } from 'react'
 import { Thumbnail, type PlayerRef } from '@remotion/player'
 import { post, SAMPLE_ATTR } from './bridge'
-import { chainOf, fiberOf, hostsOf, type Level } from './probe'
+import { chainOf, hostsOf, type Fiber } from './probe'
+import type { LiveLayerItem } from '../../src/features/workbench/model/livePreviewProtocol'
 
 const COARSE_SAMPLES = 24
 const MAX_SAMPLES = 120
@@ -21,80 +21,105 @@ const MAX_LAYERS = 160
 const SLICE_MS = 6
 /** 这些组件只是排版或分段用的壳，不当成元素 */
 const STRUCTURAL = /^(AbsoluteFill|Sequence|Series|Fragment|Component|Freeze|Loop|Folder)$/
-const MEDIA = new Set(['img', 'video', 'canvas', 'svg', 'picture'])
-
-export interface LayerItem {
-  key: string
-  src: string
-  name: string
-  kind: 'text' | 'shape' | 'image' | 'video'
-  ranges: [number, number][]
-  text?: string
-  full?: boolean
-}
-
-interface Owner { key: string; src: string; name: string; kind: LayerItem['kind']; text?: string; full?: boolean }
+type Owner = Omit<LiveLayerItem, 'ranges'>
+const TITLE = /title|caption|heading|headline|标题|字幕/i
+const MODULE = /^(section|figure|article|aside|nav|table|ul|ol|fieldset)$/i
 
 const snippet = (t: string) => {
   const s = t.replace(/\s+/g, ' ').trim()
   return s.length > 40 ? `${s.slice(0, 40)}…` : s
 }
 
-/** 节点自己画了东西：底色、渐变 / 背景图、边框，或者本身是图片、视频、图形 */
-function paints(el: Element): boolean {
-  if (MEDIA.has(el.tagName.toLowerCase())) return true
+function paints(el: Element) {
+  if (el instanceof SVGSVGElement) return true
   const cs = getComputedStyle(el)
-  return cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0
+  return cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' ||
+    [cs.borderTopWidth, cs.borderLeftWidth, cs.borderBottomWidth, cs.borderRightWidth].some(w => parseFloat(w) > 0)
 }
 
-/** 组件收的 children 是元素（不是一段文字）：它是个包内容的壳 */
-function isWrapper(props: Record<string, unknown> | null): boolean {
-  const children = props?.children
-  if (children == null || typeof children === 'string' || typeof children === 'number') return false
-  return true
-}
-
-function hasOwnText(el: Element) {
-  for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim()) return true
+function ownText(el: Element) {
+  for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) return true
   return false
 }
 
-/**
- * 一个页面节点算哪个元素：组件链上第一个「项目源码里写的、不是排版壳」的组件；
- * 但如果那个组件铺满整个画面（场景、包装层）而这个节点只是其中一小块，就把节点自己当元素 ——
- * 否则一整个场景里直接写的标签、横线都会被并成一个「Scene」。
- */
-function ownerOf(el: Element, levels: Level[], root: DOMRect, sceneNames: Set<string>): Owner | null {
-  const area = root.width * root.height
-  const host = levels[0]
-  if (!host?.item.src) return null
-  const box = el.getBoundingClientRect()
-  const hostFull = box.width * box.height >= area * 0.9
-  for (const level of levels) {
-    if (level.item.kind !== 'component' || !level.item.src) continue
-    if (STRUCTURAL.test(level.item.name)) continue
-    if (sceneNames.has(level.item.name) && !hostFull) break
-    /* 包内容的壳（<In><div>单份浓缩</div></In>）：内容是在调用处写的，算内容自己，不算壳 */
-    if (isWrapper(level.fiber.memoizedProps)) break
-    const comp = hostsOf(level.fiber)
-    const r = comp[0]?.getBoundingClientRect()
-    const compFull = r ? r.width * r.height >= area * 0.9 : false
-    if (compFull && !hostFull) break
-    /* 铺满画面的组件只有真的画了东西（底色、渐变、图片）才算元素，例如背景；纯排版的场景壳不算 */
-    if (compFull && !paints(el) && !hasOwnText(el)) break
-    const text = snippet(comp.map((h) => h.textContent ?? '').join(' '))
-    return { key: level.item.src, src: level.item.src, name: level.item.name, kind: text ? 'text' : 'shape', ...(text ? { text } : {}), ...(compFull ? { full: true } : {}) }
+/** 每个采样帧独立记住模块边界，后续刻度、图标与小字直接复用。只保留源码坐标，不跨帧持有 DOM。 */
+function frameOwners(root: Element, bounds: DOMRect, scenes: Set<string>) {
+  const modules = new WeakMap<Element, Owner>()
+  const components = new WeakMap<Fiber, { owner: Owner; host: Element } | null>()
+  const area = bounds.width * bounds.height
+  const full = (box: DOMRect) => box.width * box.height >= area * .9
+  const component = (el: Element) => {
+    for (const { item, fiber } of chainOf(el)) {
+      if (item.kind !== 'component' || !item.src || STRUCTURAL.test(item.name)) continue
+      if (components.has(fiber)) return components.get(fiber)
+      const children = fiber.memoizedProps?.children
+      const host = hostsOf(fiber)[0]
+      const shell = !host || scenes.has(item.name) || full(host.getBoundingClientRect()) ||
+        (children != null && typeof children === 'object')
+      const owner: Owner = { key: item.src, src: item.src, name: item.name, kind: 'shape', prominence: 2 }
+      const result = shell ? null : { owner, host }
+      components.set(fiber, result)
+      return result
+    }
   }
-  /* 没有合适的组件：节点本身是「叶子」（有文字、是媒体、或者画了底色 / 边框）才算元素 */
-  const tag = el.tagName.toLowerCase()
-  const painted = paints(el)
-  if (MEDIA.has(tag)) return { key: host.item.src, src: host.item.src, name: tag === 'img' ? '图片' : tag === 'video' ? '视频' : '图形', kind: tag === 'img' ? 'image' : tag === 'video' ? 'video' : 'shape' }
-  if (hasOwnText(el)) {
-    const t = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
-    return { key: host.item.src, src: host.item.src, name: t.length > 14 ? `${t.slice(0, 14)}…` : t, kind: 'text', text: snippet(t) }
+  return (el: Element): Owner | null => {
+    const src = el.getAttribute('data-fm-src')
+    if (!src) return null
+    const tag = el.tagName.toLowerCase()
+    const label = el.getAttribute('aria-label')?.trim() || el.getAttribute('title')?.trim()
+    const box = el.getBoundingClientRect()
+    const fraction = box.width * box.height / area
+    const key = src
+    // 真实媒体不跟随外层图表或卡片合并。picture 的实际图像由内部 img 代表。
+    if (tag === 'img' || tag === 'video' || tag === 'canvas') {
+      const name = label || el.getAttribute('alt') || (tag === 'canvas' ? '画布' : tag === 'video' ? '视频' : '图片')
+      return { key, src, name: snippet(name), kind: tag === 'video' ? 'video' : 'image', prominence: 3 }
+    }
+    const text = ownText(el) ? snippet(el.textContent ?? '') : ''
+    const painted = paints(el)
+    if (full(box) && painted && !text) return { key, src, name: label || '背景', kind: 'shape', full: true, prominence: 3 }
+
+    let parent: Owner | undefined
+    for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+      parent = modules.get(p)
+      if (parent) break
+    }
+    const interactive = el.matches('button,a[href],input,[role="button"],[tabindex]')
+    const tiny = fraction < .00045 || box.width / bounds.width < .003 || box.height / bounds.height < .004
+    if (!text && tiny && !label && !interactive) return painted ? parent ?? null : null
+
+    // 逐字动画的 span 共享整行标题，画布探针仍然能选到每个字。
+    if (parent?.kind === 'text' && !interactive && !label) return parent
+    const named = component(el)
+    const module = named && named.owner.src !== parent?.src ? named.owner : null
+    const atCall = named?.host === el ? module : null
+    const heading = el.matches('h1,h2,h3,h4,h5,h6,[role="heading"]')
+    const title = heading || TITLE.test([el.id, el.getAttribute('class'), label, atCall?.name].join(' '))
+    const value = text || (title ? snippet(el.textContent ?? '') : '')
+    // 全幅布局里没有模块边界的密集小刻度也不单独铺轨。
+    const tick = !parent && !module && !title && !label && !interactive && value.length <= 4 &&
+      box.height < bounds.height * .03 && (el.parentElement?.childElementCount ?? 0) >= 10
+    if (tick && value) return null
+    if (value && (title || interactive || label || (!parent && (!module || atCall)) || box.height >= bounds.height * .055)) {
+      const target = atCall ? atCall.src : src
+      const name = value.length > 14 ? value.slice(0, 14) + '…' : value
+      const owner: Owner = { key: target, src: target, name, kind: 'text', text: value, prominence: heading ? 5 : title ? 4 : 1 }
+      modules.set(el, owner)
+      return owner
+    }
+    if (parent && !label && !interactive && fraction < .005) return painted || text ? parent : null
+    const block = !full(box) && (MODULE.test(tag) || label || interactive ||
+      !parent && el.childElementCount >= 3 && fraction >= .005)
+    if (module || block) {
+      const owner: Owner = module ?? { key, src, name: snippet(label || '图形组'), kind: 'shape', prominence: 2 }
+      modules.set(el, owner)
+      return painted || text ? owner : null
+    }
+    if (!painted && !text) return null
+    if (parent) return parent
+    if (fraction < .002 && !interactive) return null
+    return { key, src, name: '图形', kind: 'shape', prominence: fraction >= .04 ? 1 : 0 }
   }
-  if (painted) return { key: host.item.src, src: host.item.src, name: hostFull ? '背景' : '形状', kind: 'shape', full: hostFull }
-  return null
 }
 
 /** 节点在这一帧看不看得见：有大小、在画面里、自身与所有上层的透明度乘积不为 0、没被隐藏 */
@@ -192,7 +217,7 @@ function useSamplingWindow(playerRef: RefObject<PlayerRef | null>, done: boolean
 }
 
 type Seen = Map<string, { owner: Owner; frames: Set<number> }>
-function layerItems(seen: Seen, step: number, duration: number): LayerItem[] {
+function layerItems(seen: Seen, step: number, duration: number): LiveLayerItem[] {
   return [...seen.values()].map(({ owner, frames }) => {
     const ranges: [number, number][] = []
     for (const f of [...frames].sort((a, b) => a - b)) {
@@ -266,16 +291,27 @@ export function LayerSampler({ playerRef, component, props, width, height, fps, 
       yield* sampler.visit(frame, step, root)
       const bounds = root.getBoundingClientRect()
       const opacity = new Map<Element, number>()
-      const scenes = sceneNames()
+      const ownerOf = frameOwners(root, bounds, sceneNames())
       for (const el of root.querySelectorAll('[data-fm-src]')) {
         yield
-        if (el instanceof SVGElement && el.ownerSVGElement && !hasOwnText(el)) continue
+        if (el instanceof SVGElement && el.ownerSVGElement) continue
         if (sampler.surfaces.has(el) || !visible(el, root, bounds, opacity)) continue
-        const owner = fiberOf(el) ? ownerOf(el, chainOf(el), bounds, scenes) : null
+        const owner = ownerOf(el)
         if (!owner) continue
         const prev = seen.current.get(owner.key)
         if (prev) prev.frames.add(frame)
-        else if (seen.current.size < MAX_LAYERS) seen.current.set(owner.key, { owner, frames: new Set([frame]) })
+        else {
+          // 采样上限保护内存，后半段出现的字幕、媒体等不能被先出现的普通图形挤掉。
+          if (seen.current.size >= MAX_LAYERS) {
+            let lowest = owner
+            for (const entry of seen.current.values()) {
+              if ((entry.owner.prominence ?? 0) < (lowest.prominence ?? 0)) lowest = entry.owner
+            }
+            if (lowest === owner) continue
+            seen.current.delete(lowest.key)
+          }
+          seen.current.set(owner.key, { owner, frames: new Set([frame]) })
+        }
       }
       const next = index + 1
       const final = next === plan.frames.length

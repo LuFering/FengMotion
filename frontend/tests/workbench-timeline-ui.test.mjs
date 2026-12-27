@@ -271,12 +271,24 @@ test('片段定位优先保留当前或明确指定的时刻，跨段跳过淡�
   assert.equal(display.clipPickTime(clip, 0), 2.5)
 })
 
-test('默认先展开六条核心轨，不让大量文字挤掉场景和音频', async () => {
-  const { initialTrackCounts } = await server.ssrLoadModule('/src/features/workbench/model/timelineGroups.ts')
-  const group = (category, count) => ({ category, tracks: Array(count) })
-  const counts = initialTrackCounts([group('shape', 100), group('scene', 1), group('text', 21), group('audio', 2)])
-  assert.deepEqual(Object.fromEntries(counts), { scene: 1, text: 3, audio: 2 })
-  assert.deepEqual(Object.fromEntries(initialTrackCounts([group('shape', 3), group('background', 2)])), { shape: 3, background: 2 })
+test('时间线按创作类别展示，少量轨道平铺，其余按类别折叠', async () => {
+  const { CATEGORY_ORDER, defaultCollapsed, groupTracks, densityBins, prominentClipAt } = await server.ssrLoadModule('/src/features/workbench/model/timelineGroups.ts')
+  const order = ['scene', 'text', 'media', 'shape', 'background', 'audio']
+  assert.deepEqual(CATEGORY_ORDER, order)
+  const clip = (id, start = 0, prominence = 0) => ({ id, name:id, kind:'shape', start, duration:4, src:id, prominence })
+  const row = (id, category, item) => ({ id, category, name:id, clips:[item] })
+  const groups = groupTracks(order.toReversed().map(cat => row(cat, cat, clip(cat))))
+  assert.deepEqual(groups.map(g => g.category), order)
+  assert.ok(groups.every(g => !defaultCollapsed(g)))
+  const [mixed] = groupTracks([
+    row('a', 'shape', clip('chart', 0, 2)), row('b', 'shape', clip('chart', 0, 2)),
+    row('c', 'shape', clip('badge', 1)), { ...row('d', 'shape', clip('hidden', 1, 3)), hidden:true },
+  ])
+  assert.equal(mixed.count, 2)
+  assert.equal(defaultCollapsed(mixed), true)
+  assert.equal(defaultCollapsed({...mixed, tracks:mixed.tracks.slice(0, 2)}), false)
+  assert.deepEqual(densityBins(mixed, 0, 4, 4), [1, 2, 2, 2])
+  assert.equal(prominentClipAt(mixed, 2).clip.name, 'chart')
 })
 
 test('播放头按时钟跨边界与反向寻帧，逐帧不查询 DOM，释放订阅后停止更新', async () => {

@@ -128,6 +128,8 @@ FengMotion Desktop 是自然语言驱动的视频创作工作台（桌面优先�
 
 ### 工作台布局与时间线（2026-12-28）
 
+`live-preview/harness/layers.tsx` 在离屏帧识别组件、模块和独立标题。`hooks/stage/useLivePreview.ts` 合并序列与采样时段，`model/timelineGroups.ts` 负责分类、计数与折叠点选。`live-preview/harness/probe.ts` 保留真实节点和源码链，只在点选或打开暂停帧列表时测量遮挡。`LiveEditBar` 展示该点的命中栈与组件路径，`SpanElements` 复用当前帧和区间列表。轨道位置不会改写 JSX 顺序。
+
 工作台的左右分隔条共用 `shared/components/PanelDivider.tsx`，负责指针捕获、键盘和弹性反馈。`shared/lib/panelWidths.ts` 集中定义展开下限与画布保留宽度。`app/NavigationDivider.tsx` 保存导航偏好，其他页面保留拖动折叠。`useWorkbenchSplit` 只按窗口与容器余量限制对话宽度，手动偏好仅在当前工作台生效。
 **右栏创作单（2026-12-27）**　`components/ConsoleChrome.tsx` 提供对话、版本、创作单三个文字页签和独立的记录图标，以及版本与记录共享的页头和加载态。`components/console/WorkbenchConsole.tsx` 控制切换，查看创作单期间保持对话挂载。`components/console/CreatorSheet.tsx` 展示步骤、已登记成果、创作要求和引用，复用 `useProjectBrief`、版本面板和资源选择器。
 

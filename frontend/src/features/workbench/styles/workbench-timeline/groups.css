@@ -83,7 +83,7 @@
   font-variant-numeric: tabular-nums;
 }
 @container (width < 685px) {
-  .wb-tl-head-count { display: none; }
+  .wb-tl-group:not([data-collapsed]) .wb-tl-head-count { display: none; }
   .wb-tl-gutter-icon.is-sub { margin-left: 0; }
   #pane-flow .wb-a2 .wb-tl-group[data-cat='audio'] :is(.wb-tl-group-label, .wb-tl-lane-label) {
     padding-inline: 1px;
@@ -213,32 +213,15 @@
 }
 :is(.wb-tl-group-head-row, .wb-tl-lane-row):hover .wb-tl-lane { background: var(--c-lane-hover); }
 
-/* 收起时仍按每条轨道的实际时间排布，压缩纹理而不合并相邻片段。 */
+/* 每个时间格的点数表示可见元素数量，最多四行。 */
 .wb-tl-density { position: absolute; inset: 0; z-index: 2; cursor: pointer; }
 .wb-tl-density span {
   position: absolute;
-  height: max(3px, calc(16px / var(--density-lanes)));
   transform: translateY(-50%);
-  border-radius: 2px;
-  background: var(--track-ink);
-  opacity: .62;
+  background: radial-gradient(circle, var(--track-ink) 1.25px, transparent 1.5px) center top / 100% 4px;
+  opacity: .72;
 }
 .wb-tl-density:hover span { opacity: 1; }
-.wb-tl-group[data-cat='audio'] .wb-tl-density span {
-  background: repeating-linear-gradient(90deg, var(--track-ink) 0 2px, transparent 2px 4px);
-}
-.wb-tl-group[data-cat='text'] .wb-tl-density span {
-  background: radial-gradient(circle, var(--track-ink) 1.25px, transparent 1.5px) left center / 5px 100%;
-  border-inline: 3px solid var(--track-ink);
-}
-.wb-tl-group[data-cat='shape'] .wb-tl-density span {
-  height: 2px;
-  border-radius: 50%;
-}
-.wb-tl-group[data-cat='background'] .wb-tl-density span {
-  background: radial-gradient(circle, currentColor .85px, transparent 1px) center / 4px 3px;
-}
-.wb-tl-group .wb-tl-density span:is([data-muted], [data-hidden]) { opacity: .28; }
 .wb-tl-density:focus-visible { outline: 2px solid var(--focus-ring, var(--acc)); outline-offset: -2px; }
 .wb-tl-density[aria-disabled='true'] { cursor: default; }
 
@@ -719,7 +702,8 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
 .wb-tl-span-list button {
   --c: var(--tx2);
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  height: auto;
   align-items: center;
   gap: 7px;
   width: 100%;
@@ -733,6 +717,7 @@ html[data-theme='tactile'] #pane-flow .wb-a2 .wb-tl-group .wb-tl-clip[data-film]
 }
 .wb-tl-span-list button:hover { background: var(--hover); }
 .wb-tl-span-list button > svg { color: var(--c); }
+.wb-tl-span-list button > .num { color: var(--tx2); text-align: center; }
 .wb-tl-span-name {
   display: flex;
   flex-direction: column;

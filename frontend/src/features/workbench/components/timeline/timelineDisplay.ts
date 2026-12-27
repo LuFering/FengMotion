@@ -179,9 +179,9 @@ export const trackVisualKind = (track: SequenceTrack): TrackVisualKind => {
 export const CATEGORY_ICON: Record<TrackCategory, IconSource> = {
   scene: SemIcons.creations,
   text: SemIcons.text,
+  media: SemIcons.image,
   shape: SemIcons.square,
   background: SemIcons.layers,
-  media: SemIcons.image,
   audio: SemIcons.audio,
 }
 

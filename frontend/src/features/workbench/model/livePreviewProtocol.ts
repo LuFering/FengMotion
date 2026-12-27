@@ -90,6 +90,8 @@ export interface LiveElementInfo {
   rect: LiveRect
   /** 选中框在预览窗口里的像素位置（工作台据此摆工具条） */
   box: { x: number; y: number; w: number; h: number }
+  /** 点击坐标实际绘制的元素，按浏览器命中顺序排列。实例只在当前帧和这次点选内有效。 */
+  overlap?: { token: number; index: number; items: { src: string; name: string }[] }
   /** 选中的是组件链上的第几层 */
   level: number
   /** 包住它的最近一个片段 */
@@ -105,6 +107,7 @@ export interface LiveLayerItem {
   name: string
   kind: 'text' | 'shape' | 'image' | 'video'
   ranges: [number, number][]
+  prominence?: number
   /** 元素里的文字（截断），用于搜索 */
   text?: string
   /** 铺满画面且画了东西：背景 */
@@ -126,6 +129,7 @@ export type LiveEvent =
   | { fm: 'live'; type: 'ready'; composition: LiveCompositionMeta; frame: number }
   | { fm: 'live'; type: 'frame'; frame: number }
   | { fm: 'live'; type: 'playing'; playing: boolean }
+  | { fm: 'live'; type: 'frame-depth'; frame: number; requestId: number; depths: Record<string, number> }
   | { fm: 'live'; type: 'track-samples'; samples: Record<string, TrackSample> }
   | { fm: 'live'; type: 'tracks'; sequences: LiveSequence[] }
   /** client 是 iframe 视口里的坐标（工作台加上 iframe 的位置再摆小窗） */
@@ -161,6 +165,8 @@ export type LiveCommand =
   | { fm: 'live'; type: 'loop'; span: { start: number; end: number } | null }
   | { fm: 'live'; type: 'seek'; frame: number }
   | { fm: 'live'; type: 'clear-selection' }
+  | { fm: 'live'; type: 'frame-depth'; frame: number; requestId: number; sources: string[] }
+  | { fm: 'live'; type: 'select-overlap'; token: number; index: number }
   /** 在组件链里换一层选中（0 = 页面元素本身） */
   | { fm: 'live'; type: 'select-level'; level: number }
   /** 拖动中：直接改画面上那几个节点的样式，不写源码（level = 样式写在组件链的哪一层） */

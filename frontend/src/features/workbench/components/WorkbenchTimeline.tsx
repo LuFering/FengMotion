@@ -13,7 +13,7 @@ import { sequenceClipKey as clipKey, type SequenceEntry, type SequenceTrack } fr
 import type { CapabilityResult } from '@/features/workbench/services/workbenchCapabilityEvaluator'
 import '@/features/workbench/styles/workbench-timeline.css'
 import { TimelineAnnotation, type TimelineTarget } from './timeline/TimelineAnnotation'
-import { SpanElements } from './timeline/SpanElements'
+import { SpanElements, type FrameView } from './timeline/SpanElements'
 import { TimelineLocator } from './timeline/TimelineLocator'
 import { TimelineHead } from '@/features/workbench/components/timeline/TimelineHead'
 import { adjacentBoundary, adjacentFrame, lastFrameOfRange, anchoredViewStart, clamp, clipLabel, clipPickTime, displayClip, filmstripSampleCount, focusWindow, tickLabel } from '@/features/workbench/components/timeline/timelineDisplay'
@@ -23,7 +23,7 @@ import { TimelineRows, TrackControls, TrackPick } from '@/features/workbench/com
 import { TimelineRuler, TimelineNotes } from '@/features/workbench/components/timeline/TimelineRuler'
 import { HoverFrame } from '@/features/workbench/components/timeline/HoverFrame'
 import {
-  adjacentCut, categoryOf, cutPoints, initialTrackCounts, elementsInSpan, groupTracks, primarySequence, sceneIndexAt, prominentClipAt, searchClips, snapTo,
+  adjacentCut, categoryOf, cutPoints, defaultCollapsed, elementsInSpan, groupTracks, primarySequence, sceneIndexAt, prominentClipAt, searchClips, snapTo,
   type SpanElement, type TrackGroup,
 } from '@/features/workbench/model/timelineGroups'
 
@@ -33,6 +33,7 @@ export interface WorkbenchTimelineProps {
   transport?: (reveal: (time: number) => void, tools: { start: ReactNode; end: ReactNode }) => ReactNode
   clock?: PlaybackClock
   onRevealTimeline?: () => void
+  inspectFrame?: FrameView['inspect']
   onPause: () => number
   reviewCues?: import('../model/reviewCues').TimelineReview
   videoUrl: string
@@ -120,7 +121,7 @@ const TICK_CHAR_PX = 7
 const SNAP_PX = 6
 
 export const WorkbenchTimeline = memo(function WorkbenchTimeline({
-  transport, onRevealTimeline, onPause, reviewCues, clock, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
+  transport, onRevealTimeline, onPause, inspectFrame, reviewCues, clock, videoUrl, duration, currentTime, fps, tracks = NO_TRACKS, span, disabled, editsDisabled = false, looping, maxZoom,
   onSeek, onSpanChange, onClearElement, annotation, onClear, onToggleLoop, pending, onPendingAccept, onPendingDrop, trackStatus, tracksVerified = false,
   timelineOpsCapability, trackClipCapability, marker, onClipPick, externalPick, note, versionLabel, multitrackSplit,
   trackActionBlockedReason, trackReplacesRange, persistKey, changed, onClearChanges, previewNote, filmMix = true, onTrackAction,
@@ -367,13 +368,11 @@ export const WorkbenchTimeline = memo(function WorkbenchTimeline({
   const hits = useMemo(() => (query.trim() ? searchClips(tracks, query) : null), [tracks, query])
   const hitKeys = useMemo(() => (hits ? new Set(hits.map((h) => clipKey(h.track.id, h.clip.id))) : null), [hits])
   const hitCats = useMemo(() => new Set(hits?.map((h) => categoryOf(h.track)) ?? []), [hits])
-  const defaults = useMemo(() => initialTrackCounts(rowGroups), [rowGroups])
-  // 用户选择与搜索优先，未设置的分组只展开核心轨道。
+  // 少量轨道始终平铺。搜索、点选和手动展开优先于默认折叠。
   const visibleCount = (g: TrackGroup) => {
-    if (g.tracks.length === 1 || hitCats.has(g.category) || (pickedTrack && g.tracks.includes(pickedTrack))) return g.tracks.length
+    if (!defaultCollapsed(g) || hitCats.has(g.category) || (pickedTrack && g.tracks.includes(pickedTrack))) return g.tracks.length
     const collapsed = groupCollapsed[g.category]
-    if (collapsed !== undefined) return collapsed ? 0 : g.tracks.length
-    return defaults.get(g.category) ?? 0
+    return collapsed === false ? g.tracks.length : 0
   }
   const isCollapsed = (g: TrackGroup) => visibleCount(g) === 0
   const layersRequired = !!hits || !!changed?.size || (!!pickedTrack && pickedTrack !== filmMainSeq)
@@ -429,8 +428,10 @@ export const WorkbenchTimeline = memo(function WorkbenchTimeline({
   }
   const changedCount = new Set(changedClips(tracks).map((x) => x.clip.src)).size
   const spanElements = useMemo(() => (span ? elementsInSpan(tracks, span) : []), [tracks, span])
-  const pickSpanElement = ({ track: row, clip }: SpanElement) => {
-    const at = span ? clamp(span.start, clip.start, clip.start + clip.duration - 1e-3) : undefined
+  const frameView = useMemo(() => inspectFrame ? { time: currentTime, tracks, duration, inspect: inspectFrame } : undefined,
+    [inspectFrame, currentTime, tracks, duration])
+  const pickSpanElement = ({ track: row, clip }: SpanElement, atFrame?: number) => {
+    const at = atFrame ?? (span ? clamp(span.start, clip.start, clip.start + clip.duration - 1e-3) : undefined)
     const group = groups.find((entry) => entry.tracks.includes(row))
     if (group && isCollapsed(group)) setCollapsedFor(group.category, false)
     pickClip(clip, row, at)
@@ -655,14 +656,15 @@ export const WorkbenchTimeline = memo(function WorkbenchTimeline({
       {/* ── 1. 播放与时间线工具 ── */}
       <TimelineHead
         transport={transport && (tools => transport(reveal, tools))}
-        layerSwitch={rowGroups.length > 0 ? (
+        layerSwitch={rowGroups.length > 0 ? (<>
           <Button type="button" size="xs" variant="ghost" className="wb-tl-layers" aria-expanded={!compactFilm}
             disabled={layersRequired}
             aria-label={compactFilm ? '展开图层轨道' : '收起图层轨道'} onClick={() => setShowLayers(!showLayers)}>
             <UiIcon icon={SemIcons.layers} size="xs" />
             <span className="wb-tl-track-count">{tracks.length} 轨</span>
           </Button>
-        ) : <span className="wb-tl-title">时间线</span>}
+          {frameView && <SpanElements frame={frameView} fps={frameFps} onPick={pickSpanElement} />}
+        </>) : <span className="wb-tl-title">时间线</span>}
         densityAction={rowGroups.length > 0 && !compactFilm ? (
           <div className="wb-tl-well wb-tl-density-seg" role="group" aria-label="轨道高度">
             <Button type="button" variant="ghost" size="xs" className="wb-tl-seg-btn" aria-pressed={!dense}
@@ -723,7 +725,7 @@ export const WorkbenchTimeline = memo(function WorkbenchTimeline({
               }
             }} />}
           elements={!picked && span && spanElements.length > 0
-            ? <SpanElements span={span} elements={spanElements} fps={frameFps} onPick={pickSpanElement} /> : undefined}
+            ? <SpanElements frame={frameView} span={span} elements={spanElements} fps={frameFps} onPick={pickSpanElement} /> : undefined}
           focus={() => applyWindow(focusTarget ?? { start: 0, zoom: 1 })}
           seek={edge => {
             const { start, end } = timelineTarget.span
